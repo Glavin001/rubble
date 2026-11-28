@@ -218,21 +218,20 @@ size the host set. The other seven:
 | Loop | Ends because | Cap |
 |---|---|---|
 | `coupling.slang:348`, the insertion sort's inner `while` | `b` steps down to the segment's start | the segment's length |
-| `fracture.slang:498`, `find`, and `fr_uf_union`'s retry | the parent chain ends at a root; the hook succeeds | `guard < 2^20`; `guard < 4096` |
+| `fracture.slang:498`, `find`, and `fr_uf_union`'s retry | the parent chain ends at a root; the hook succeeds | `guard < 2^20` (since 2026-11-28 reported as `C_ERROR` 4, as the retry already was); `guard < 4096` |
 | `blast_native.slang:290`, the solve's iterations | converged or failed | `params.max_iterations` |
 | `blast_topology.slang:335`, `sort_list`'s `span` | `span` doubles past `n` | none needed below 2^31 items |
-| **`blast_topology.slang:77`, `find`** | a parent only ever moves to a smaller root | **none** |
-| **`fracture.slang:2271`, `il_run`'s rounds** | every round passes a further interval's end, at most the tube's count of rounds | **none** |
-| **`blast_motion.slang:539`, the levels** | a round that levels no node ends it, at most the island's node count of rounds | **none** |
+| `blast_topology.slang:77`, `find` | a parent only ever moves to a smaller root | `guard < params.node_count`, reported in `topo`'s "union did not settle" word (`t_total() + 3`) |
+| `fracture.slang:2271`, `il_run`'s rounds | every round passes a further interval's end, at most the tube's count of rounds | `count + 1` rounds (`group_uniform`), reported as `C_ERROR` 256 |
+| `blast_motion.slang:539`, the levels | a round that levels no node ends it, at most the island's node count of rounds | `n1 - n0 + 1` rounds (uniform: the island record is), reported as `FRAME_ERROR_TOPOLOGY` |
 
-The three without a cap end by an argument about their data, so a corrupted table (a
-parent cycle, a NaN that compares false is safe, a list that never empties) would run
-them for ever. Each gets a cap it can never reach when its data is sound (the node count,
-the tube's count, the island's node count; uniform across the group where the loop has
-barriers) and a status bit the host fails the step on. That is a kernel edit: the
-generated Metal and WGSL change, so it goes up the ladder (the stress suites, Chrome's
-validation) by itself. It does not block CUDA runs on Modal, whose containers are capped
-by time; the Mac already runs these loops today.
+The last three ended only by an argument about their data, so a corrupted table (a
+parent cycle, a list that never empties) would have run them for ever. Since 2026-11-28
+each has a cap it can never reach when its data is sound, so results are bit for bit
+unchanged (the stress suites print the same numbers before and after; Chrome compiles the
+three modules). Reaching a cap sets a status word: `fracture::Counters::error` and the
+island frame's error reach the host; `topo`'s word at `t_total() + 3` (bt_union's retry
+writes it too) is not read by the host yet.
 
 Verdict: `stress-rubble/tests/fracture_models.rs` and the threshold tests on a T4; two
 CUDA runs of each scene bit for bit; CUDA against wgpu on the same scene (first break

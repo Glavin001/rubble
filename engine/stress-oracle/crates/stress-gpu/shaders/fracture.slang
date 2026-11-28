@@ -201,7 +201,8 @@ static const uint C_BROKEN = 1;       // bonds broken in all
 static const uint C_PIECES = 2;       // new bodies in all
 static const uint C_ERROR = 3;        // bits: 1 no free slot, 2 a mass sum out of range, 4 a union did not settle, 8 a pulse found no room,
                                       // 16 a crush found the fragment pool spent, 32 more crushes than the events' room,
-                                      // 64 a load-path block was not positive definite, 128 an event list was full
+                                      // 64 a load-path block was not positive definite, 128 an event list was full,
+                                      // 256 a strike's run did not settle (`il_run`)
 static const uint C_SPLIT_FRAMES = 4;
 static const uint C_POOL_TOP = 5;     // + the half: pulses claimed in it this frame (5, 6)
 // 7..10: chunk crushing's (`C_CRUSH_EVENTS`, below).
@@ -506,6 +507,8 @@ uint find(uint x)
         x = p;
         p = gp;
     }
+    if (p != x)
+        atom[a_counters() + C_ERROR].or(4u);
     return x;
 }
 
@@ -2268,7 +2271,11 @@ void il_run<let SRC : uint>(uint b, uint i)
     uint base = atom[a_il(b) + 4].load();
     uint count = atom[a_il(b) + 1].load();
     float end = group_uniform_float(asfloat(atom[a_il(b)].load()), i);
-    for (;;)
+    // At most `count + 1` rounds (the last reaches no further); the bound only stops a
+    // runaway, reported (C_ERROR 256).
+    uint rounds = group_uniform(count, i);
+    uint r = 0;
+    for (; r <= rounds; r++)
     {
         float best = end;
         for (uint j = i; j < count; j += IL_GROUP)
@@ -2292,7 +2299,11 @@ void il_run<let SRC : uint>(uint b, uint i)
         end = next;
     }
     if (i == 0)
+    {
         atom[a_il(b)].store(asuint(end));
+        if (r > rounds)
+            atom[a_counters() + C_ERROR].or(256u);
+    }
 }
 
 // An impulse `j` along the path (the stress frame's `d`) from the striker (body `sb`, of

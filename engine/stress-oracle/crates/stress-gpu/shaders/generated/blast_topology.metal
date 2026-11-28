@@ -206,42 +206,59 @@ bool is_dynamic_0(uint i_1, KernelContext_0 thread* kernelContext_7)
     return (kernelContext_7->nodes_0[i_1].w_lin_0) > 0.0f;
 }
 
-uint find_0(uint i_2, KernelContext_0 thread* kernelContext_8)
+uint t_total_0(KernelContext_0 thread* kernelContext_8)
+{
+    return topo_total_0(kernelContext_8->params_0->node_count_2);
+}
+
+uint find_0(uint i_2, KernelContext_0 thread* kernelContext_9)
 {
     uint _S8 = t_parent_0();
-    uint _S9 = atomic_load_explicit(kernelContext_8->topo_0+(_S8 + i_2), memory_order_relaxed);
+    uint _S9 = atomic_load_explicit(kernelContext_9->topo_0+(_S8 + i_2), memory_order_relaxed);
     uint p_0 = _S9;
     uint _S10 = i_2;
+    uint guard_0 = 0U;
     for(;;)
     {
-        if(p_0 != _S10)
+        bool _S11;
+        if(guard_0 < (kernelContext_9->params_0->node_count_2))
+        {
+            _S11 = p_0 != _S10;
+        }
+        else
+        {
+            _S11 = false;
+        }
+        if(_S11)
         {
         }
         else
         {
             break;
         }
-        uint _S11 = _S8 + p_0;
-        uint g_0 = atomic_load_explicit(kernelContext_8->topo_0+_S11, memory_order_relaxed);
+        uint _S12 = _S8 + p_0;
+        uint g_0 = atomic_load_explicit(kernelContext_9->topo_0+_S12, memory_order_relaxed);
         if(g_0 != p_0)
         {
-            uint _S12;
+            uint _S13;
             {
             uint _metal_cas_comparand = p_0;
-            atomic_compare_exchange_weak_explicit(kernelContext_8->topo_0+(_S8 + _S10), &_metal_cas_comparand, g_0, memory_order_relaxed, memory_order_relaxed);
-            _S12 = _metal_cas_comparand;
+            atomic_compare_exchange_weak_explicit(kernelContext_9->topo_0+(_S8 + _S10), &_metal_cas_comparand, g_0, memory_order_relaxed, memory_order_relaxed);
+            _S13 = _metal_cas_comparand;
             }
         }
-        uint _S13 = atomic_load_explicit(kernelContext_8->topo_0+_S11, memory_order_relaxed);
+        uint _S14 = atomic_load_explicit(kernelContext_9->topo_0+_S12, memory_order_relaxed);
+        uint _S15 = guard_0 + 1U;
         _S10 = p_0;
-        p_0 = _S13;
+        p_0 = _S14;
+        guard_0 = _S15;
+    }
+    if(p_0 != _S10)
+    {
+        uint _S16 = t_total_0(kernelContext_9);
+        atomic_store_explicit(kernelContext_9->topo_0+(_S16 + 3U), 1U, memory_order_relaxed);
     }
     return _S10;
-}
-
-uint t_total_0(KernelContext_0 thread* kernelContext_9)
-{
-    return topo_total_0(kernelContext_9->params_0->node_count_2);
 }
 
 [[kernel]] void bt_union(uint3 id_2 [[thread_position_in_grid]], BlastParams_0 constant* params_3 [[buffer(0)]], atomic<uint> device* topo_3 [[buffer(3)]], uint device* args_3 [[buffer(7)]], BlastBond_natural_0 device* bonds_3 [[buffer(2)]], BlastNode_natural_0 device* nodes_3 [[buffer(1)]], packed_uint4 device* islands_3 [[buffer(4)]], packed_uint4 device* report_3 [[buffer(6)]], uint device* lists_3 [[buffer(5)]])
@@ -263,66 +280,66 @@ uint t_total_0(KernelContext_0 thread* kernelContext_9)
         return;
     }
     BlastBond_natural_0 b_0 = (&kernelContext_10)->bonds_0[j_0];
-    bool _S14;
+    bool _S17;
     if(!((b_0.health_0) > 0.0f))
     {
-        _S14 = true;
+        _S17 = true;
     }
     else
     {
-        bool _S15 = is_dynamic_0(b_0.n0_0, &kernelContext_10);
-        _S14 = !_S15;
+        bool _S18 = is_dynamic_0(b_0.n0_0, &kernelContext_10);
+        _S17 = !_S18;
     }
-    if(_S14)
+    if(_S17)
     {
-        _S14 = true;
+        _S17 = true;
     }
     else
     {
-        bool _S16 = is_dynamic_0(b_0.n1_0, &kernelContext_10);
-        _S14 = !_S16;
+        bool _S19 = is_dynamic_0(b_0.n1_0, &kernelContext_10);
+        _S17 = !_S19;
     }
-    if(_S14)
+    if(_S17)
     {
         return;
     }
     uint a_0 = b_0.n0_0;
     uint c_0 = b_0.n1_0;
-    uint guard_0 = 0U;
+    uint guard_1 = 0U;
     for(;;)
     {
-        if(guard_0 < 4096U)
+        if(guard_1 < 4096U)
         {
         }
         else
         {
             break;
         }
-        uint _S17 = find_0(a_0, &kernelContext_10);
-        uint _S18 = find_0(c_0, &kernelContext_10);
-        if(_S17 == _S18)
+        uint _S20 = find_0(a_0, &kernelContext_10);
+        uint _S21 = find_0(c_0, &kernelContext_10);
+        if(_S20 == _S21)
         {
             return;
         }
-        uint _S19 = max(_S17, _S18);
-        uint _S20 = min(_S17, _S18);
-        uint _S21;
+        uint _S22 = max(_S20, _S21);
+        uint _S23 = min(_S20, _S21);
+        uint _S24;
         {
-        uint _metal_cas_comparand = _S19;
-        atomic_compare_exchange_weak_explicit((&kernelContext_10)->topo_0+(t_parent_0() + _S19), &_metal_cas_comparand, _S20, memory_order_relaxed, memory_order_relaxed);
-        _S21 = _metal_cas_comparand;
+        uint _metal_cas_comparand = _S22;
+        atomic_compare_exchange_weak_explicit((&kernelContext_10)->topo_0+(t_parent_0() + _S22), &_metal_cas_comparand, _S23, memory_order_relaxed, memory_order_relaxed);
+        _S24 = _metal_cas_comparand;
         }
-        if(_S21 == _S19)
+        if(_S24 == _S22)
         {
             return;
         }
-        uint _S22 = guard_0 + 1U;
-        a_0 = _S19;
-        c_0 = _S20;
-        guard_0 = _S22;
+        uint _S25 = guard_1 + 1U;
+        a_0 = _S22;
+        c_0 = _S23;
+        guard_1 = _S25;
     }
-    uint _S23 = t_total_0(&kernelContext_10);
-    atomic_store_explicit((&kernelContext_10)->topo_0+(_S23 + 3U), 1U, memory_order_relaxed);
+    uint _S26 = t_total_0(&kernelContext_10);
+    atomic_store_explicit((&kernelContext_10)->topo_0+(_S26 + 3U), 1U, memory_order_relaxed);
     return;
 }
 
@@ -349,20 +366,20 @@ uint t_label_0(KernelContext_0 thread* kernelContext_11)
     {
         return;
     }
-    uint _S24 = t_label_0(&kernelContext_12);
-    atomic<uint> device* _S25 = (&kernelContext_12)->topo_0+(_S24 + i_3);
-    bool _S26 = is_dynamic_0(i_3, &kernelContext_12);
-    uint _S27;
-    if(_S26)
+    uint _S27 = t_label_0(&kernelContext_12);
+    atomic<uint> device* _S28 = (&kernelContext_12)->topo_0+(_S27 + i_3);
+    bool _S29 = is_dynamic_0(i_3, &kernelContext_12);
+    uint _S30;
+    if(_S29)
     {
-        uint _S28 = find_0(i_3, &kernelContext_12);
-        _S27 = _S28;
+        uint _S31 = find_0(i_3, &kernelContext_12);
+        _S30 = _S31;
     }
     else
     {
-        _S27 = 4294967295U;
+        _S30 = 4294967295U;
     }
-    atomic_store_explicit(_S25, _S27, memory_order_relaxed);
+    atomic_store_explicit(_S28, _S30, memory_order_relaxed);
     return;
 }
 
@@ -380,66 +397,66 @@ uint t_label_0(KernelContext_0 thread* kernelContext_11)
     threadgroup array<uint3, int(1024)> g_scan_5;
     (&kernelContext_13)->g_scan_0 = &g_scan_5;
     uint i_4 = id_4.x;
-    bool _S29;
+    bool _S32;
     if(i_4 >= (params_5->node_count_2))
     {
-        _S29 = true;
+        _S32 = true;
     }
     else
     {
-        bool _S30 = is_dynamic_0(i_4, &kernelContext_13);
-        _S29 = !_S30;
+        bool _S33 = is_dynamic_0(i_4, &kernelContext_13);
+        _S32 = !_S33;
     }
-    if(_S29)
+    if(_S32)
     {
         return;
     }
-    uint _S31 = t_nodes_0(&kernelContext_13);
-    uint _S32 = t_label_0(&kernelContext_13);
-    uint _S33 = atomic_load_explicit((&kernelContext_13)->topo_0+(_S32 + i_4), memory_order_relaxed);
-    uint _S34 = atomic_fetch_add_explicit((&kernelContext_13)->topo_0+(_S31 + _S33), 1U, memory_order_relaxed);
+    uint _S34 = t_nodes_0(&kernelContext_13);
+    uint _S35 = t_label_0(&kernelContext_13);
+    uint _S36 = atomic_load_explicit((&kernelContext_13)->topo_0+(_S35 + i_4), memory_order_relaxed);
+    uint _S37 = atomic_fetch_add_explicit((&kernelContext_13)->topo_0+(_S34 + _S36), 1U, memory_order_relaxed);
     return;
 }
 
 bool couples_0(const BlastBond_natural_0 thread* b_1, KernelContext_0 thread* kernelContext_14)
 {
-    bool _S35;
+    bool _S38;
     if((b_1->health_0) > 0.0f)
     {
-        bool _S36 = is_dynamic_0(b_1->n0_0, kernelContext_14);
-        if(_S36)
+        bool _S39 = is_dynamic_0(b_1->n0_0, kernelContext_14);
+        if(_S39)
         {
-            _S35 = true;
+            _S38 = true;
         }
         else
         {
-            bool _S37 = is_dynamic_0(b_1->n1_0, kernelContext_14);
-            _S35 = _S37;
+            bool _S40 = is_dynamic_0(b_1->n1_0, kernelContext_14);
+            _S38 = _S40;
         }
     }
     else
     {
-        _S35 = false;
+        _S38 = false;
     }
-    return _S35;
+    return _S38;
 }
 
 uint bond_root_0(const BlastBond_natural_0 thread* b_2, KernelContext_0 thread* kernelContext_15)
 {
-    uint _S38 = t_label_0(kernelContext_15);
-    uint _S39 = b_2->n0_0;
-    bool _S40 = is_dynamic_0(b_2->n0_0, kernelContext_15);
-    uint _S41;
-    if(_S40)
+    uint _S41 = t_label_0(kernelContext_15);
+    uint _S42 = b_2->n0_0;
+    bool _S43 = is_dynamic_0(b_2->n0_0, kernelContext_15);
+    uint _S44;
+    if(_S43)
     {
-        _S41 = _S39;
+        _S44 = _S42;
     }
     else
     {
-        _S41 = b_2->n1_0;
+        _S44 = b_2->n1_0;
     }
-    uint _S42 = atomic_load_explicit(kernelContext_15->topo_0+(_S38 + _S41), memory_order_relaxed);
-    return _S42;
+    uint _S45 = atomic_load_explicit(kernelContext_15->topo_0+(_S41 + _S44), memory_order_relaxed);
+    return _S45;
 }
 
 [[kernel]] void bt_count_bonds(uint3 id_5 [[thread_position_in_grid]], BlastParams_0 constant* params_6 [[buffer(0)]], atomic<uint> device* topo_6 [[buffer(3)]], uint device* args_6 [[buffer(7)]], BlastBond_natural_0 device* bonds_6 [[buffer(2)]], BlastNode_natural_0 device* nodes_6 [[buffer(1)]], packed_uint4 device* islands_6 [[buffer(4)]], packed_uint4 device* report_6 [[buffer(6)]], uint device* lists_6 [[buffer(5)]])
@@ -460,48 +477,48 @@ uint bond_root_0(const BlastBond_natural_0 thread* b_2, KernelContext_0 thread* 
     {
         return;
     }
-    thread BlastBond_natural_0 _S43 = (&kernelContext_16)->bonds_0[j_1];
-    bool _S44 = couples_0(&_S43, &kernelContext_16);
-    if(_S44)
+    thread BlastBond_natural_0 _S46 = (&kernelContext_16)->bonds_0[j_1];
+    bool _S47 = couples_0(&_S46, &kernelContext_16);
+    if(_S47)
     {
-        uint _S45 = t_bonds_0(&kernelContext_16);
-        uint _S46 = bond_root_0(&_S43, &kernelContext_16);
-        uint _S47 = atomic_fetch_add_explicit((&kernelContext_16)->topo_0+(_S45 + _S46), 1U, memory_order_relaxed);
+        uint _S48 = t_bonds_0(&kernelContext_16);
+        uint _S49 = bond_root_0(&_S46, &kernelContext_16);
+        uint _S50 = atomic_fetch_add_explicit((&kernelContext_16)->topo_0+(_S48 + _S49), 1U, memory_order_relaxed);
     }
     return;
 }
 
 uint3 scan_input_0(uint e_0, KernelContext_0 thread* kernelContext_17)
 {
-    bool _S48;
+    bool _S51;
     if(e_0 >= (kernelContext_17->params_0->node_count_2))
     {
-        _S48 = true;
+        _S51 = true;
     }
     else
     {
-        uint _S49 = t_label_0(kernelContext_17);
-        uint _S50 = atomic_load_explicit(kernelContext_17->topo_0+(_S49 + e_0), memory_order_relaxed);
-        _S48 = _S50 != e_0;
+        uint _S52 = t_label_0(kernelContext_17);
+        uint _S53 = atomic_load_explicit(kernelContext_17->topo_0+(_S52 + e_0), memory_order_relaxed);
+        _S51 = _S53 != e_0;
     }
-    if(_S48)
+    if(_S51)
     {
         return uint3(int3(int(0)) );
     }
-    uint _S51 = t_bonds_0(kernelContext_17);
-    uint nb_0 = atomic_load_explicit(kernelContext_17->topo_0+(_S51 + e_0), memory_order_relaxed);
-    uint3 _S52;
+    uint _S54 = t_bonds_0(kernelContext_17);
+    uint nb_0 = atomic_load_explicit(kernelContext_17->topo_0+(_S54 + e_0), memory_order_relaxed);
+    uint3 _S55;
     if(nb_0 > 0U)
     {
-        uint _S53 = t_nodes_0(kernelContext_17);
-        uint _S54 = atomic_load_explicit(kernelContext_17->topo_0+(_S53 + e_0), memory_order_relaxed);
-        _S52 = uint3(1U, _S54, nb_0);
+        uint _S56 = t_nodes_0(kernelContext_17);
+        uint _S57 = atomic_load_explicit(kernelContext_17->topo_0+(_S56 + e_0), memory_order_relaxed);
+        _S55 = uint3(1U, _S57, nb_0);
     }
     else
     {
-        _S52 = uint3(int3(int(0)) );
+        _S55 = uint3(int3(int(0)) );
     }
-    return _S52;
+    return _S55;
 }
 
 uint3 group_exclusive_scan_0(uint tid_0, uint3 v_0, uint3 thread* total_0, KernelContext_0 thread* kernelContext_18)
@@ -561,26 +578,26 @@ uint t_blocks_0(KernelContext_0 thread* kernelContext_20)
     threadgroup array<uint3, int(1024)> g_scan_7;
     (&kernelContext_21)->g_scan_0 = &g_scan_7;
     uint tid_1 = thread_0.x;
-    uint _S55 = group_0.x;
-    uint e_1 = _S55 * 1024U + tid_1;
-    uint3 _S56 = scan_input_0(e_1, &kernelContext_21);
+    uint _S58 = group_0.x;
+    uint e_1 = _S58 * 1024U + tid_1;
+    uint3 _S59 = scan_input_0(e_1, &kernelContext_21);
     thread uint3 total_1;
-    uint3 _S57 = group_exclusive_scan_0(tid_1, _S56, &total_1, &kernelContext_21);
+    uint3 _S60 = group_exclusive_scan_0(tid_1, _S59, &total_1, &kernelContext_21);
     if(e_1 < ((&kernelContext_21)->params_0->node_count_2))
     {
-        uint _S58 = t_scan_0(&kernelContext_21);
-        uint _S59 = _S58 + 3U * e_1;
-        atomic_store_explicit((&kernelContext_21)->topo_0+_S59, _S57.x, memory_order_relaxed);
-        atomic_store_explicit((&kernelContext_21)->topo_0+(_S59 + 1U), _S57.y, memory_order_relaxed);
-        atomic_store_explicit((&kernelContext_21)->topo_0+(_S59 + 2U), _S57.z, memory_order_relaxed);
+        uint _S61 = t_scan_0(&kernelContext_21);
+        uint _S62 = _S61 + 3U * e_1;
+        atomic_store_explicit((&kernelContext_21)->topo_0+_S62, _S60.x, memory_order_relaxed);
+        atomic_store_explicit((&kernelContext_21)->topo_0+(_S62 + 1U), _S60.y, memory_order_relaxed);
+        atomic_store_explicit((&kernelContext_21)->topo_0+(_S62 + 2U), _S60.z, memory_order_relaxed);
     }
     if(tid_1 == 0U)
     {
-        uint _S60 = t_blocks_0(&kernelContext_21);
-        uint _S61 = _S60 + 3U * _S55;
-        atomic_store_explicit((&kernelContext_21)->topo_0+_S61, total_1.x, memory_order_relaxed);
-        atomic_store_explicit((&kernelContext_21)->topo_0+(_S61 + 1U), total_1.y, memory_order_relaxed);
-        atomic_store_explicit((&kernelContext_21)->topo_0+(_S61 + 2U), total_1.z, memory_order_relaxed);
+        uint _S63 = t_blocks_0(&kernelContext_21);
+        uint _S64 = _S63 + 3U * _S58;
+        atomic_store_explicit((&kernelContext_21)->topo_0+_S64, total_1.x, memory_order_relaxed);
+        atomic_store_explicit((&kernelContext_21)->topo_0+(_S64 + 1U), total_1.y, memory_order_relaxed);
+        atomic_store_explicit((&kernelContext_21)->topo_0+(_S64 + 2U), total_1.z, memory_order_relaxed);
     }
     return;
 }
@@ -599,37 +616,37 @@ uint t_blocks_0(KernelContext_0 thread* kernelContext_20)
     threadgroup array<uint3, int(1024)> g_scan_8;
     (&kernelContext_22)->g_scan_0 = &g_scan_8;
     uint tid_2 = thread_1.x;
-    bool _S62 = tid_2 < ((params_8->node_count_2 + 1024U - 1U) / 1024U);
+    bool _S65 = tid_2 < ((params_8->node_count_2 + 1024U - 1U) / 1024U);
     uint3 v_1;
-    if(_S62)
+    if(_S65)
     {
-        uint _S63 = t_blocks_0(&kernelContext_22);
-        uint _S64 = _S63 + 3U * tid_2;
-        uint _S65 = atomic_load_explicit((&kernelContext_22)->topo_0+_S64, memory_order_relaxed);
-        uint _S66 = atomic_load_explicit((&kernelContext_22)->topo_0+(_S64 + 1U), memory_order_relaxed);
-        uint _S67 = atomic_load_explicit((&kernelContext_22)->topo_0+(_S64 + 2U), memory_order_relaxed);
-        v_1 = uint3(_S65, _S66, _S67);
+        uint _S66 = t_blocks_0(&kernelContext_22);
+        uint _S67 = _S66 + 3U * tid_2;
+        uint _S68 = atomic_load_explicit((&kernelContext_22)->topo_0+_S67, memory_order_relaxed);
+        uint _S69 = atomic_load_explicit((&kernelContext_22)->topo_0+(_S67 + 1U), memory_order_relaxed);
+        uint _S70 = atomic_load_explicit((&kernelContext_22)->topo_0+(_S67 + 2U), memory_order_relaxed);
+        v_1 = uint3(_S68, _S69, _S70);
     }
     else
     {
         v_1 = uint3(int3(int(0)) );
     }
     thread uint3 total_2;
-    uint3 _S68 = group_exclusive_scan_0(tid_2, v_1, &total_2, &kernelContext_22);
-    if(_S62)
+    uint3 _S71 = group_exclusive_scan_0(tid_2, v_1, &total_2, &kernelContext_22);
+    if(_S65)
     {
-        uint _S69 = t_blocks_0(&kernelContext_22);
-        uint _S70 = _S69 + 3U * tid_2;
-        atomic_store_explicit((&kernelContext_22)->topo_0+_S70, _S68.x, memory_order_relaxed);
-        atomic_store_explicit((&kernelContext_22)->topo_0+(_S70 + 1U), _S68.y, memory_order_relaxed);
-        atomic_store_explicit((&kernelContext_22)->topo_0+(_S70 + 2U), _S68.z, memory_order_relaxed);
+        uint _S72 = t_blocks_0(&kernelContext_22);
+        uint _S73 = _S72 + 3U * tid_2;
+        atomic_store_explicit((&kernelContext_22)->topo_0+_S73, _S71.x, memory_order_relaxed);
+        atomic_store_explicit((&kernelContext_22)->topo_0+(_S73 + 1U), _S71.y, memory_order_relaxed);
+        atomic_store_explicit((&kernelContext_22)->topo_0+(_S73 + 2U), _S71.z, memory_order_relaxed);
     }
     if(tid_2 == 0U)
     {
-        uint _S71 = t_total_0(&kernelContext_22);
-        atomic_store_explicit((&kernelContext_22)->topo_0+_S71, total_2.x, memory_order_relaxed);
-        atomic_store_explicit((&kernelContext_22)->topo_0+(_S71 + 1U), total_2.y, memory_order_relaxed);
-        atomic_store_explicit((&kernelContext_22)->topo_0+(_S71 + 2U), total_2.z, memory_order_relaxed);
+        uint _S74 = t_total_0(&kernelContext_22);
+        atomic_store_explicit((&kernelContext_22)->topo_0+_S74, total_2.x, memory_order_relaxed);
+        atomic_store_explicit((&kernelContext_22)->topo_0+(_S74 + 1U), total_2.y, memory_order_relaxed);
+        atomic_store_explicit((&kernelContext_22)->topo_0+(_S74 + 2U), total_2.z, memory_order_relaxed);
         set_args_0(0U, total_2.x, &kernelContext_22);
         *((&kernelContext_22)->args_0+3U) = total_2.x;
         set_args_0(16U, total_2.x, &kernelContext_22);
@@ -650,8 +667,8 @@ uint t_blocks_0(KernelContext_0 thread* kernelContext_20)
     (&kernelContext_23)->lists_0 = lists_9;
     threadgroup array<uint3, int(1024)> g_scan_9;
     (&kernelContext_23)->g_scan_0 = &g_scan_9;
-    uint _S72 = group_1.x;
-    uint e_2 = _S72 * 1024U + thread_2.x;
+    uint _S75 = group_1.x;
+    uint e_2 = _S75 * 1024U + thread_2.x;
     if(e_2 >= (params_9->node_count_2))
     {
         return;
@@ -666,11 +683,11 @@ uint t_blocks_0(KernelContext_0 thread* kernelContext_20)
         {
             break;
         }
-        uint _S73 = t_scan_0(&kernelContext_23);
-        atomic<uint> device* _S74 = (&kernelContext_23)->topo_0+(_S73 + 3U * e_2 + k_0);
-        uint _S75 = t_blocks_0(&kernelContext_23);
-        uint _S76 = atomic_load_explicit((&kernelContext_23)->topo_0+(_S75 + 3U * _S72 + k_0), memory_order_relaxed);
-        uint _S77 = atomic_fetch_add_explicit(_S74, _S76, memory_order_relaxed);
+        uint _S76 = t_scan_0(&kernelContext_23);
+        atomic<uint> device* _S77 = (&kernelContext_23)->topo_0+(_S76 + 3U * e_2 + k_0);
+        uint _S78 = t_blocks_0(&kernelContext_23);
+        uint _S79 = atomic_load_explicit((&kernelContext_23)->topo_0+(_S78 + 3U * _S75 + k_0), memory_order_relaxed);
+        uint _S80 = atomic_fetch_add_explicit(_S77, _S79, memory_order_relaxed);
         k_0 = k_0 + 1U;
     }
     return;
@@ -699,22 +716,22 @@ uint t_island_of_0(KernelContext_0 thread* kernelContext_24)
     {
         return;
     }
-    uint3 _S78 = scan_input_0(e_3, &kernelContext_25);
-    if((_S78.x) == 0U)
+    uint3 _S81 = scan_input_0(e_3, &kernelContext_25);
+    if((_S81.x) == 0U)
     {
         return;
     }
-    uint _S79 = t_scan_0(&kernelContext_25);
-    uint _S80 = _S79 + 3U * e_3;
-    uint k_1 = atomic_load_explicit((&kernelContext_25)->topo_0+_S80, memory_order_relaxed);
-    uint n0_1 = atomic_load_explicit((&kernelContext_25)->topo_0+(_S80 + 1U), memory_order_relaxed);
-    uint _S81 = t_total_0(&kernelContext_25);
-    uint _S82 = atomic_load_explicit((&kernelContext_25)->topo_0+(_S81 + 1U), memory_order_relaxed);
-    uint _S83 = atomic_load_explicit((&kernelContext_25)->topo_0+(_S80 + 2U), memory_order_relaxed);
-    uint b0_0 = _S82 + _S83;
-    *((&kernelContext_25)->islands_0+k_1) = packed_uint4(uint4(n0_1, n0_1 + _S78.y, b0_0, b0_0 + _S78.z)) ;
-    uint _S84 = t_island_of_0(&kernelContext_25);
-    atomic_store_explicit((&kernelContext_25)->topo_0+(_S84 + e_3), k_1, memory_order_relaxed);
+    uint _S82 = t_scan_0(&kernelContext_25);
+    uint _S83 = _S82 + 3U * e_3;
+    uint k_1 = atomic_load_explicit((&kernelContext_25)->topo_0+_S83, memory_order_relaxed);
+    uint n0_1 = atomic_load_explicit((&kernelContext_25)->topo_0+(_S83 + 1U), memory_order_relaxed);
+    uint _S84 = t_total_0(&kernelContext_25);
+    uint _S85 = atomic_load_explicit((&kernelContext_25)->topo_0+(_S84 + 1U), memory_order_relaxed);
+    uint _S86 = atomic_load_explicit((&kernelContext_25)->topo_0+(_S83 + 2U), memory_order_relaxed);
+    uint b0_0 = _S85 + _S86;
+    *((&kernelContext_25)->islands_0+k_1) = packed_uint4(uint4(n0_1, n0_1 + _S81.y, b0_0, b0_0 + _S81.z)) ;
+    uint _S87 = t_island_of_0(&kernelContext_25);
+    atomic_store_explicit((&kernelContext_25)->topo_0+(_S87 + e_3), k_1, memory_order_relaxed);
     *((&kernelContext_25)->report_0+k_1) = packed_uint4(uint4(int4(int(0)) )) ;
     return;
 }
@@ -733,34 +750,34 @@ uint t_island_of_0(KernelContext_0 thread* kernelContext_24)
     threadgroup array<uint3, int(1024)> g_scan_11;
     (&kernelContext_26)->g_scan_0 = &g_scan_11;
     uint i_5 = id_7.x;
-    bool _S85;
+    bool _S88;
     if(i_5 >= (params_11->node_count_2))
     {
-        _S85 = true;
+        _S88 = true;
     }
     else
     {
-        bool _S86 = is_dynamic_0(i_5, &kernelContext_26);
-        _S85 = !_S86;
+        bool _S89 = is_dynamic_0(i_5, &kernelContext_26);
+        _S88 = !_S89;
     }
-    if(_S85)
+    if(_S88)
     {
         return;
     }
-    uint _S87 = t_label_0(&kernelContext_26);
-    uint r_0 = atomic_load_explicit((&kernelContext_26)->topo_0+(_S87 + i_5), memory_order_relaxed);
-    uint _S88 = t_bonds_0(&kernelContext_26);
-    uint _S89 = atomic_load_explicit((&kernelContext_26)->topo_0+(_S88 + r_0), memory_order_relaxed);
-    if(_S89 == 0U)
+    uint _S90 = t_label_0(&kernelContext_26);
+    uint r_0 = atomic_load_explicit((&kernelContext_26)->topo_0+(_S90 + i_5), memory_order_relaxed);
+    uint _S91 = t_bonds_0(&kernelContext_26);
+    uint _S92 = atomic_load_explicit((&kernelContext_26)->topo_0+(_S91 + r_0), memory_order_relaxed);
+    if(_S92 == 0U)
     {
         return;
     }
-    uint _S90 = t_island_of_0(&kernelContext_26);
-    uint k_2 = atomic_load_explicit((&kernelContext_26)->topo_0+(_S90 + r_0), memory_order_relaxed);
-    uint _S91 = (uint4(*((&kernelContext_26)->islands_0+k_2)) ).x;
-    uint _S92 = t_node_cursor_0(&kernelContext_26);
-    uint _S93 = atomic_fetch_add_explicit((&kernelContext_26)->topo_0+(_S92 + r_0), 1U, memory_order_relaxed);
-    *((&kernelContext_26)->lists_0+(_S91 + _S93)) = i_5;
+    uint _S93 = t_island_of_0(&kernelContext_26);
+    uint k_2 = atomic_load_explicit((&kernelContext_26)->topo_0+(_S93 + r_0), memory_order_relaxed);
+    uint _S94 = (uint4(*((&kernelContext_26)->islands_0+k_2)) ).x;
+    uint _S95 = t_node_cursor_0(&kernelContext_26);
+    uint _S96 = atomic_fetch_add_explicit((&kernelContext_26)->topo_0+(_S95 + r_0), 1U, memory_order_relaxed);
+    *((&kernelContext_26)->lists_0+(_S94 + _S96)) = i_5;
     return;
 }
 
@@ -782,19 +799,19 @@ uint t_island_of_0(KernelContext_0 thread* kernelContext_24)
     {
         return;
     }
-    thread BlastBond_natural_0 _S94 = (&kernelContext_27)->bonds_0[j_2];
-    bool _S95 = couples_0(&_S94, &kernelContext_27);
-    if(!_S95)
+    thread BlastBond_natural_0 _S97 = (&kernelContext_27)->bonds_0[j_2];
+    bool _S98 = couples_0(&_S97, &kernelContext_27);
+    if(!_S98)
     {
         return;
     }
-    uint _S96 = bond_root_0(&_S94, &kernelContext_27);
-    uint _S97 = t_island_of_0(&kernelContext_27);
-    uint k_3 = atomic_load_explicit((&kernelContext_27)->topo_0+(_S97 + _S96), memory_order_relaxed);
-    uint _S98 = (uint4(*((&kernelContext_27)->islands_0+k_3)) ).z;
-    uint _S99 = t_bond_cursor_0(&kernelContext_27);
-    uint _S100 = atomic_fetch_add_explicit((&kernelContext_27)->topo_0+(_S99 + _S96), 1U, memory_order_relaxed);
-    *((&kernelContext_27)->lists_0+(_S98 + _S100)) = j_2;
+    uint _S99 = bond_root_0(&_S97, &kernelContext_27);
+    uint _S100 = t_island_of_0(&kernelContext_27);
+    uint k_3 = atomic_load_explicit((&kernelContext_27)->topo_0+(_S100 + _S99), memory_order_relaxed);
+    uint _S101 = (uint4(*((&kernelContext_27)->islands_0+k_3)) ).z;
+    uint _S102 = t_bond_cursor_0(&kernelContext_27);
+    uint _S103 = atomic_fetch_add_explicit((&kernelContext_27)->topo_0+(_S102 + _S99), 1U, memory_order_relaxed);
+    *((&kernelContext_27)->lists_0+(_S101 + _S103)) = j_2;
     return;
 }
 
@@ -827,8 +844,8 @@ void sort_list_0(uint tid_3, uint begin_0, uint n_0, KernelContext_0 thread* ker
         {
             break;
         }
-        uint _S101 = k_4 >> 1U;
-        uint j_3 = _S101;
+        uint _S104 = k_4 >> 1U;
+        uint j_3 = _S104;
         for(;;)
         {
             if(j_3 > 0U)
@@ -849,7 +866,7 @@ void sort_list_0(uint tid_3, uint begin_0, uint n_0, KernelContext_0 thread* ker
                     break;
                 }
                 uint l_0;
-                if(j_3 == _S101)
+                if(j_3 == _S104)
                 {
                     l_0 = t_0 ^ (k_4 - 1U);
                 }
@@ -857,27 +874,27 @@ void sort_list_0(uint tid_3, uint begin_0, uint n_0, KernelContext_0 thread* ker
                 {
                     l_0 = t_0 ^ j_3;
                 }
-                bool _S102;
+                bool _S105;
                 if(l_0 > t_0)
                 {
-                    _S102 = l_0 < n_0;
+                    _S105 = l_0 < n_0;
                 }
                 else
                 {
-                    _S102 = false;
+                    _S105 = false;
                 }
-                if(_S102)
+                if(_S105)
                 {
-                    uint _S103 = begin_0 + t_0;
-                    uint device* _S104 = kernelContext_28->lists_0+_S103;
-                    uint a_1 = *_S104;
-                    uint _S105 = begin_0 + l_0;
-                    uint device* _S106 = kernelContext_28->lists_0+_S105;
-                    uint b_3 = *_S106;
-                    if((*_S104) > (*_S106))
+                    uint _S106 = begin_0 + t_0;
+                    uint device* _S107 = kernelContext_28->lists_0+_S106;
+                    uint a_1 = *_S107;
+                    uint _S108 = begin_0 + l_0;
+                    uint device* _S109 = kernelContext_28->lists_0+_S108;
+                    uint b_3 = *_S109;
+                    if((*_S107) > (*_S109))
                     {
-                        *(kernelContext_28->lists_0+_S103) = b_3;
-                        *(kernelContext_28->lists_0+_S105) = a_1;
+                        *(kernelContext_28->lists_0+_S106) = b_3;
+                        *(kernelContext_28->lists_0+_S108) = a_1;
                     }
                 }
                 t_0 = t_0 + 1024U;
@@ -904,10 +921,10 @@ void sort_list_0(uint tid_3, uint begin_0, uint n_0, KernelContext_0 thread* ker
     threadgroup array<uint3, int(1024)> g_scan_13;
     (&kernelContext_29)->g_scan_0 = &g_scan_13;
     uint tid_4 = thread_4.x;
-    uint4 _S107 = uint4(*(islands_13+group_2.x)) ;
-    uint _S108 = _S107.x;
-    uint _S109 = _S107.z;
-    uint4 u_0 = group_uniform4_0(uint4(_S108, _S107.y - _S108, _S109, _S107.w - _S109), tid_4);
+    uint4 _S110 = uint4(*(islands_13+group_2.x)) ;
+    uint _S111 = _S110.x;
+    uint _S112 = _S110.z;
+    uint4 u_0 = group_uniform4_0(uint4(_S111, _S110.y - _S111, _S112, _S110.w - _S112), tid_4);
     sort_list_0(tid_4, u_0.x, u_0.y, &kernelContext_29);
     sort_list_0(tid_4, u_0.z, u_0.w, &kernelContext_29);
     return;
