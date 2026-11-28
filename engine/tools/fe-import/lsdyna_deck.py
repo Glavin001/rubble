@@ -34,6 +34,12 @@ W8 = {  # keywords whose cards use 8-wide integer fields
 }
 
 
+import math  # noqa: E402
+
+FUNCS = {n: getattr(math, n) for n in ("sin", "cos", "tan", "asin", "acos", "atan", "sqrt", "exp", "log", "log10")}
+FUNCS["abs"] = abs
+
+
 class Deck:
     def __init__(self):
         self.params = {}
@@ -89,12 +95,20 @@ class Deck:
 
     def eval_expr(self, expr):
         expr = expr.split("$")[0].strip()
-        tok = re.sub(r"&([A-Za-z_][A-Za-z0-9_]*)",
-                     lambda m: repr(self.params[m.group(1).upper()]), expr)
-        if not re.fullmatch(r"[0-9eE+\-*/(). ]+", tok):
+
+        def name(m):  # a parameter (with or without &) becomes its number; a function stays
+            n = m.group(1)
+            if n.lower() in FUNCS and m.group(0)[0] != "&":
+                return n.lower()
+            if n.upper() not in self.params:
+                raise ValueError("unknown name %s in parameter expression: %s" % (n, expr))
+            return repr(self.params[n.upper()])
+        tok = re.sub(r"&?\b([A-Za-z_][A-Za-z0-9_]*)\b", name, expr.replace("**", "^").replace("^", "**"))
+        rest = re.sub("|".join(r"\b%s\b" % n for n in FUNCS), "", tok)
+        if not re.fullmatch(r"[0-9eE+\-*/(). ]+", rest):
             raise ValueError("unsupported parameter expression: " + expr)
-        # arithmetic on numbers only (checked above); no names reach eval
-        return float(eval(tok, {"__builtins__": {}}, {}))
+        # numbers, arithmetic and the listed numeric functions only (checked above)
+        return float(eval(tok, {"__builtins__": {}}, FUNCS))
 
     # ---------------- reading ----------------
     def read(self, path, source="vehicle"):
@@ -156,9 +170,16 @@ class Deck:
             self.shell_pid.append(int(f[1])); self.shell_n.extend(n)
         elif kw == "*ELEMENT_SOLID":
             f = self.fields(line, W8[kw], lf)
-            if len([x for x in f if x is not None]) <= 2:
-                raise ValueError("two-line *ELEMENT_SOLID format not supported")
-            n = [int(x) for x in f[2:10] if x is not None]
+            pend = getattr(self, "_solid_pid", None)
+            if pend is not None:  # the node line of a two-line element
+                self._solid_pid = None
+                f = [None, pend] + f
+            elif len([x for x in f if x is not None]) <= 2:
+                self._solid_pid = int(f[1])
+                return
+            n = [int(x) for x in f[2:12] if x is not None]
+            if len(n) == 10:  # a 10-node tetrahedron: its 4 corner nodes
+                n = n[:4]
             if len(n) == 4:
                 n = [n[0], n[1], n[2], n[2], n[3], n[3], n[3], n[3]]
             elif len(n) == 6:
@@ -186,11 +207,13 @@ class Deck:
         F = lambda line, n=8, w=10: self.fields(line, [w] * n, lf)
         if kw == "*PARAMETER":
             for line in block:
-                typ, name, v = line[0:1], line[1:10].strip().upper(), line[10:30]
-                if typ.strip() in ("R", "I"):
-                    self.params[name] = float(v)
-                else:  # older layout: name and value in 10-wide fields
-                    self.params[line[0:10].strip().upper()] = float(line[10:20])
+                # up to four (type, name, value) triples a line, 20 columns each
+                for p in range(0, len(line.rstrip()), 20):
+                    typ, name, v = line[p:p + 1], line[p + 1:p + 10].strip().upper(), line[p + 10:p + 20]
+                    if typ.strip() in ("R", "I"):
+                        self.params[name] = float(v)
+                    elif p == 0:  # older layout: name and value in 10-wide fields
+                        self.params[line[0:10].strip().upper()] = float(line[10:20])
         elif kw == "*PARAMETER_EXPRESSION":
             for line in block:
                 name = line[1:10].strip().upper()
@@ -282,7 +305,8 @@ class Deck:
         elif kw == "*CONSTRAINED_NODAL_RIGID_BODY":
             for line in block:
                 f = F(line)
-                self.nrb.append((int(f[0]), int(f[2])))
+                if isinstance(f[0], float) and len(f) > 2 and isinstance(f[2], float):
+                    self.nrb.append((int(f[0]), int(f[2])))
         elif kw == "*CONSTRAINED_EXTRA_NODES_SET":
             for line in block:
                 f = F(line)
