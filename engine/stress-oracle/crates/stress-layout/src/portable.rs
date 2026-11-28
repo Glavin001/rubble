@@ -196,8 +196,20 @@ pub mod world {
     }
 
     impl SolverRecord {
-        pub fn opts(&self) -> crate::plan::solver::Opts {
-            crate::plan::solver::Opts { nodes: self.nodes as u64, bonds: self.bonds as u64, native: self.native != 0, iterations: self.iterations, virial: self.virial != 0, stress_view: false }
+        /// `wide`: whether an island can ever be wide (`blast_islands`, from the world's
+        /// solver buffers and parameters: [`Self::opts_of`]).
+        pub fn opts(&self, wide: bool) -> crate::plan::solver::Opts {
+            crate::plan::solver::Opts { nodes: self.nodes as u64, bonds: self.bonds as u64, native: self.native != 0, iterations: self.iterations, virial: self.virial != 0, stress_view: false, wide }
+        }
+
+        /// [`Self::opts`] with the wide path decided from the world's solver buffers (their
+        /// node and bond records) and its frame's parameters (`wide_min`, the same cold and warm).
+        pub fn opts_of(&self, specs: &[crate::fracture_setup::BufferSpec<crate::blast_setup::Buffer>], params: &[crate::blast_setup::Params; 2]) -> Result<crate::plan::solver::Opts, String> {
+            if params[0].wide_min != params[1].wide_min {
+                return Err(format!("the stress solver's wide_min: {} cold, {} warm", params[0].wide_min, params[1].wide_min));
+            }
+            let largest = crate::blast_islands::largest_island_of_specs(specs)?;
+            Ok(self.opts(crate::blast_islands::wide_reachable(largest, params[0].wide_min)))
         }
     }
 

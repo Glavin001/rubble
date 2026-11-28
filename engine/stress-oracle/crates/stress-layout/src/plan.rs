@@ -749,6 +749,10 @@ pub mod solver {
         /// The bonds' virial, for crushing.
         pub virial: bool,
         pub stress_view: bool,
+        /// Whether any island can ever be wide (`blast_islands::wide_reachable` of the
+        /// graph's largest island bound and `wide_min`): false leaves the wide path out of
+        /// the list, whose launches would then dispatch nothing a later kernel reads.
+        pub wide: bool,
     }
 
     fn pass(out: &mut Vec<Cmd>) {
@@ -782,7 +786,7 @@ pub mod solver {
         pass(out);
         let (module, entry) = if o.native { (Module::BlastNative, "blast_native") } else { (Module::BlastCgls, "blast_solve") };
         out.push(Cmd::IndirectAt { module, entry, args: Buf::SolverDispatch, offset: 4 * slot::SOLVE });
-        if o.native {
+        if o.native && o.wide {
             wide(out, o);
         }
     }
@@ -961,7 +965,7 @@ mod tests {
     /// path's 3 + 4 + 16 x (its gate + 28) + 2, the stress, the breaks.
     #[test]
     fn the_solver_s_frame() {
-        let o = solver::Opts { nodes: 3711, bonds: 9000, native: true, iterations: 16, virial: false, stress_view: false };
+        let o = solver::Opts { nodes: 3711, bonds: 9000, native: true, iterations: 16, virial: false, stress_view: false, wide: true };
         let f = solver::frame(&o);
         let launches = f.iter().filter(|c| matches!(c, Cmd::Dispatch { .. } | Cmd::Groups { .. } | Cmd::IndirectAt { .. })).count();
         assert_eq!(solver::WIDE_ITERATION.len(), 28);

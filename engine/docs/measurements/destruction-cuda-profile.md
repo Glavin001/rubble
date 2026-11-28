@@ -199,3 +199,44 @@ rows, not the chunks: 0.004 ms on the idle house, 0.25 ms on the struck wall, 0.
 two walls, 0.51 ms on the scale row. Across every row the rigid step is the larger part of
 the frame (0.72 to 2.63 ms; `primal` the largest phase), and in every row but the stress
 solver's the fracture stage is under 1 ms.
+
+## 2026-11-28: the wide solve left out when no island can be wide
+
+**What changed.** The stress solver's frame list (`plan::solver::frame`) takes a new
+schedule option, `solver::Opts::wide`: whether any island can ever take the wide path. It
+is decided at set-up from the solver's own node and bond records
+(`stress_layout::blast_islands`): the largest component over every bond between two
+dynamic nodes, whatever its health, bounds every island the topology can build (breaking
+only splits; a bond's ends and the nodes' weights are never written after set-up; a
+`blast_gpu` structure placed later makes a new solver). When that bound is at most
+`wide_min`, `w_classify` lists no row on any frame and every wide launch past `w_reset`,
+`w_classify` and `w_args` dispatches no groups; those three write only what the wide
+kernels and their gate read, so the 33-entry group (454 launches a frame at 16
+iterations) is left out. Both hosts pass it: wgpu (`GpuBlastSolver`, from the specs it
+makes) and CUDA (`SolverRecord::opts_of`, from the world's saved solver buffers and
+parameters). The fixture layout is unchanged. A new matrix row needs the wide path:
+`wall_shot_spall.blast_wide` (`make.sh`: `STRESS_BLAST_WIDE_MIN=64` when written, so the
+wall's 200-node island is wide; the bound is 200 against `wide_min` 64 and the group stays).
+Not done: dropping the group later in a run once the one-frame-late status shows no wide
+row (it would need a status word, and a host's health write could rejoin an island).
+
+**Commands.** `tools/destruction-matrix/run.sh` (one build, the working tree) and
+`tools/destruction-matrix/run.sh --base fdb983127` (two builds, head the working tree;
+container 102 s, $0.020). Mac: stress-rubble's `fracture_fixture --scene wall_shot_spall
+--profile blast_gpu --frames 60` under the GPU lock, the head build three times and the
+same build with `wide_reachable` forced true (the base's list) twice, median wall ms of
+frames 10 to 59 of each trace; the lock queues GPU jobs but does not keep other users off
+the GPU.
+
+| row | T4 base ms | T4 head ms | launches a frame (base, head) | Mac base-list ms | Mac head ms | bit for bit |
+|---|---|---|---|---|---|---|
+| wall_shot_spall.blast_gpu | 4.644 | 2.747 (-40.8 %) | 175+532, 175+59 | 5.46, 5.48 | 3.30, 3.51, 3.53 | yes (T4 both builds; the Mac trace's hashes equal the base's on all 60 frames) |
+| wall_shot_spall.blast_wide | 5.109 | 5.117 (+0.2 %) | 175+532, 175+532 | not measured | not measured | yes |
+| the other 12 rows | | -1.0 % to +0.9 % | unchanged | not affected (no solver) | | yes |
+
+Verdict: PASS (every row bit for bit within and across the builds, none slower past the
+threshold). The blast_gpu row's fracture stage, timed launch by launch: 3.76 ms in 532
+launches before, 1.15 ms in 59 after (`blast_native` 0.53 ms and `ingest_merge` 0.26 ms
+now its largest). The Mac suites (fracture 7/7, ingest_gpu, threshold_split, fracture_log,
+fracture_models 11/11, threshold_crush 2/2, blast_gpu_world 9/9, fracture_setup 2/2,
+blast_native_vs_reference 11/11, blast_motion 3/3) pass.

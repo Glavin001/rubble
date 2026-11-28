@@ -206,6 +206,9 @@ struct Wide {
     rows: u32,
     blocks: u32,
     min: u32,
+    /// Whether any island can ever be over `min` nodes (`stress_layout::blast_islands`): if
+    /// not, the wide path is left out of every list (its launches would dispatch nothing).
+    reachable: bool,
 }
 
 /// Islands over this many nodes take the wide solve (`STRESS_BLAST_WIDE_MIN`; `0` sends every
@@ -222,7 +225,11 @@ impl GpuBlastSolver {
     /// `new`, the native solve taking islands over `wide_min` nodes to its many-group path.
     pub fn with_wide_min(gpu: &Gpu, graph: BlastGraph, materials: Vec<BlastMaterial>, wide_min: u32) -> GpuBlastSolver {
         // Every buffer as the set-up describes it, in `Buffer::SOLVER` order.
-        let mut made = setup::solver(&graph, &materials).into_iter().map(|spec| crate::fracture::make(gpu, &spec));
+        let specs = setup::solver(&graph, &materials);
+        // The largest island any frame can build (`stress_layout::blast_islands`): whether the
+        // wide path can ever have a row.
+        let largest = stress_layout::blast_islands::largest_island_of_specs(&specs).expect("the solver's node and bond records");
+        let mut made = specs.into_iter().map(|spec| crate::fracture::make(gpu, &spec));
         let mut next = || made.next().expect("a solver buffer");
         let buffers = BlastBuffers {
             params: next(),
@@ -293,13 +300,13 @@ impl GpuBlastSolver {
             let b = &s.buffers;
             let bind = gpu.bind(&motion.group, &slots(&setup::MOTION, |x| if x == Buffer::Motion { &words } else { b.solver(x) }, None));
             s.motion = Some((motion, bind, words));
-            s.wide = Some(s.build_wide(gpu, wide_min));
+            s.wide = Some(s.build_wide(gpu, wide_min, largest));
         }
         s.write_params(&s.params(false, false, 0.0, false));
         s
     }
 
-    fn build_wide(&self, gpu: &Gpu, min: u32) -> Wide {
+    fn build_wide(&self, gpu: &Gpu, min: u32, largest: u32) -> Wide {
         let w = setup::wide(&self.graph, min);
         let (rows, blocks) = (w.rows, w.blocks);
         let [wide, meta, dispatch] = w.buffers.map(|spec| crate::fracture::make(gpu, &spec));
@@ -323,7 +330,8 @@ impl GpuBlastSolver {
             .collect();
         let gate = gpu.compute(&shaders::BLAST_WIDE_GATE, "w_gate", &WIDE_GATE_BINDINGS);
         let gate_bind = gpu.bind(&gate.group, &slots(&setup::WIDE_GATE, own, None));
-        Wide { kernels, gate: (gate, gate_bind), state: wide, meta, dispatch, rows, blocks, min }
+        let reachable = stress_layout::blast_islands::wide_reachable(largest, min);
+        Wide { kernels, gate: (gate, gate_bind), state: wide, meta, dispatch, rows, blocks, min, reachable }
     }
 
     /// The materials it was made with.
@@ -412,7 +420,7 @@ impl GpuBlastSolver {
             pass.set_bind_group(0, &self.solve_bind, &[]);
             pass.dispatch_workgroups_indirect(&self.buffers.dispatch, 4 * A_SOLVE);
         }
-        if let Some(w) = &self.wide {
+        if let Some(w) = self.wide.as_ref().filter(|w| w.reachable) {
             self.record_wide(encoder, w);
         }
     }
@@ -908,6 +916,7 @@ impl BlastFrame {
             nodes: self.solver.graph.node_count() as u64,
             bonds: self.solver.graph.bond_count() as u64,
             native: self.solver.wide.is_some(),
+            wide: self.solver.wide.as_ref().is_some_and(|w| w.reachable),
             iterations: self.solver.graph.settings.max_iterations,
             virial: self.virial_bind.is_some(),
             stress_view: self.stress_view,

@@ -590,7 +590,12 @@ impl FractureFixture {
             engine,
             solver,
         };
-        let opts = self.solver.as_ref().map(|(_, _, r)| r.opts());
+        let opts = match &self.solver {
+            Some((specs, params, r)) => {
+                Some(r.opts_of(specs, params).map_err(|e| anyhow::anyhow!("{e}"))?)
+            }
+            None => None,
+        };
         let banks = b.banks(opts.as_ref()).map_err(|e| anyhow::anyhow!("{e}"))?;
         let mut state = stress_layout::fracture_writes::FrameState::default();
         let (l, prm) = (&self.setup.layout, &self.setup.params);

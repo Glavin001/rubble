@@ -9,7 +9,8 @@
 #
 #   tools/destruction-matrix/make.sh [ROW ...]     (default: every row)
 #
-# The rows (ROW: the file's name, then the fixture writer's arguments): see run.sh and
+# The rows (ROW: the file's name, then the writer's environment, VAR=value words, and its
+# arguments): see run.sh and
 # docs/measurements/destruction-cuda-profile.md.
 here="$(cd "$(dirname "$0")" && pwd)"
 engine="$(cd "$here/../.." && pwd)"
@@ -21,6 +22,7 @@ wall_shot_spall.threshold      --scene wall_shot_spall --profile threshold
 wall_shot_spall.load_path      --scene wall_shot_spall --profile load_path
 wall_shot_spall.impact_local   --scene wall_shot_spall --profile impact_local
 wall_shot_spall.blast_gpu      --scene wall_shot_spall --profile blast_gpu
+wall_shot_spall.blast_wide     STRESS_BLAST_WIDE_MIN=64 --scene wall_shot_spall --profile blast_gpu
 wall_shot_gated.threshold      --scene wall_shot_spall --profile threshold --gated --delay 6
 wall_shot_gated.load_path      --scene wall_shot_spall --profile load_path --gated --delay 6
 wall_shot_late.load_path       --scene wall_shot_spall --profile load_path --delay 6
@@ -46,8 +48,16 @@ rows | while read -r row args; do
   else
     dest="$out/$row.ffx"
   fi
+  # Leading VAR=value words are the writer's environment (the wide row's STRESS_BLAST_WIDE_MIN).
+  envs=""
+  while :; do
+    case "$args" in
+      [A-Z]*=*) envs="$envs ${args%% *}"; args="${args#* }" ;;
+      *) break ;;
+    esac
+  done
   # shellcheck disable=SC2086
-  python3 scripts/with-gpu-lock.py --limit 240 -- env RUBBLE_GPU_LOCK=0 "$bin" $args --frames "${FRAMES:-60}" --out "$dest" </dev/null >"$out/.make.$row.log" 2>&1 || { echo "$row: failed (see $out/.make.$row.log)"; tail -5 "$out/.make.$row.log"; continue; }
+  python3 scripts/with-gpu-lock.py --limit 240 -- env RUBBLE_GPU_LOCK=0 $envs "$bin" $args --frames "${FRAMES:-60}" --out "$dest" </dev/null >"$out/.make.$row.log" 2>&1 || { echo "$row: failed (see $out/.make.$row.log)"; tail -5 "$out/.make.$row.log"; continue; }
   if [ "$dest" != "$out/$row.ffx" ]; then
     mv "$dest.wgpu.txt" "$out/$row.ffx.wgpu.txt"; rm -f "$dest"
   fi

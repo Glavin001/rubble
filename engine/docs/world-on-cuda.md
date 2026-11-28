@@ -341,7 +341,7 @@ legacy recorder on the M3 Max: stress-gpu `fracture` 7/7 (and with
 `fracture_log` 1/1, `fracture_models` 11/11, `threshold_crush` 2/2, `blast_gpu_world` 9/9.
 The plan's launch counts match the inventory above: a threshold frame 28 and the ingest's
 9; the in-step contact fracture 34 (threshold), 37 (load path), 42 (analytic strike); the
-solver's frame 492 at 16 iterations. Found on the way, broken on main since the quiet
+solver's frame 492 at 16 iterations (38 without the wide path). Found on the way, broken on main since the quiet
 gate: `ingest_any`, `ingest_gate` and `fr_quiet` were not in the hand-kept entry tables,
 so the Metal library path could not build their pipelines (stress-gpu's `fracture` tests
 failed); the new CPU test `entry_tables` holds every table against the generated WGSL.
@@ -398,8 +398,9 @@ replayed in one T4 container by `tools/destruction-matrix/run.sh`: every row bit
 across two CUDA runs, nine equal to the Mac's bond states on all 60 frames and four chaotic
 once their bodies have moved apart; the two-build form (`--base REF --head REF`) with a
 threshold set from the build against itself; `fracture_world` clean under synccheck and
-memcheck; and the time by kernel (the stress solver's 454 wide launches a frame are its
-2.5 ms; the contact ingest's merge is the largest kernel elsewhere).
+memcheck; and the time by kernel (the stress solver's 454 wide launches a frame were its
+2.5 ms; since 2026-11-28 they are left out when no island can be wide, `solver::Opts::wide`,
+4.64 to 2.75 ms on the wall row; the contact ingest's merge is the largest kernel elsewhere).
 `docs/measurements/destruction-cuda-profile.md`.
 
 Corrections to this document's earlier text, from the code: the split records 19 indirect

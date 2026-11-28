@@ -14,6 +14,7 @@ pub mod portable;
 pub mod ingest_setup;
 pub mod blast_setup;
 pub mod blast_writes;
+pub mod blast_islands;
 
 
 use stress_ref::math::{Mat3, Quat, Vec3};

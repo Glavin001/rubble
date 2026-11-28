@@ -333,12 +333,15 @@ impl CudaFracture {
                 engine,
                 solver: solver_bufs,
             },
-            solver: solver.map(|(_, params, r)| SolverState {
-                params,
-                written: None,
-                has_warm_start: false,
-                opts: r.opts(),
-            }),
+            solver: match solver {
+                Some((specs, params, r)) => Some(SolverState {
+                    params,
+                    written: None,
+                    has_warm_start: false,
+                    opts: r.opts_of(specs, &params).map_err(err)?,
+                }),
+                None => None,
+            },
             kernels: HashMap::new(),
             layout: s.layout,
             params: s.params,

@@ -218,6 +218,7 @@ fn every_bank_resolves() {
         iterations: 4,
         virial: true,
         stress_view: true,
+        wide: true,
     };
     let n = with.banks(Some(&native)).expect("the solver's banks");
     assert!(n > banks, "{n} banks with the solver");
