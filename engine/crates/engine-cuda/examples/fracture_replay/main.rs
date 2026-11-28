@@ -22,12 +22,15 @@
 //! differs: a race, reported, never hidden). `--quiet`: no frame lines. `--machine`: one
 //! `result` line (key=value) for the matrix's two-build driver.
 //!
+//! `--merge-stats`: each frame, what the contact ingest's merge had to do (`merge_stats.rs`).
+//!
 //! `--matrix DIR [ROW ...]`: every fixture in DIR (or the rows named), one table
 //! (`matrix.rs`); `--two-builds` there compares two builds (`BASE_BIN`, `HEAD_BIN`).
 //!
 //!   cargo run --release -p engine-cuda --features stress --example fracture_replay -- --fixture F
 
 mod matrix;
+mod merge_stats;
 
 use engine_cuda::fracture_profile::KernelTime;
 use engine_cuda::fracture_world::{CudaFractureWorld, FrameProfile};
@@ -103,6 +106,9 @@ pub fn run(
         let count = crush.iter().map(|x| x.1.len() / 24).sum::<usize>();
         let events = crush.iter().fold(FNV_START, |h, x| fnv1a(h, &x.1));
         let quiet = w.fracture.quiet_skipped().map_err(e)?;
+        if flag("--merge-stats") {
+            merge_stats::print(&w, k)?;
+        }
         let text = format!(
             "frame {k} broken {} pieces {} split_frames {} error {} contact_strikes {} contact_breaks {} crushed {} crush_events {count} quiet {} alive {alive:016x} bodies {bodies:016x} events {events:016x} ms {ms:.3}",
             c.broken, c.pieces, c.split_frames, c.error, c.contact_strikes, c.contact_breaks, c.crushed, quiet as u32
@@ -219,7 +225,10 @@ fn main() -> anyhow::Result<()> {
     if let Some(dir) = arg("--matrix") {
         return matrix::main(&dir);
     }
-    let file = arg("--fixture").ok_or_else(|| anyhow::anyhow!("--fixture FILE | --matrix DIR"))?;
+    // `FRACTURE_FIXTURE`: the file from the environment (gpu_run's `--variant`s, one a row).
+    let file = arg("--fixture")
+        .or_else(|| std::env::var("FRACTURE_FIXTURE").ok())
+        .ok_or_else(|| anyhow::anyhow!("--fixture FILE | --matrix DIR"))?;
     let p = read(&file)?;
     let frames = frames_of(&p)?;
     let runs: u32 = arg("--runs")

@@ -769,6 +769,11 @@ impl CudaFracture {
         self.own(b)
     }
 
+    /// The ingest's own buffer (diagnostic reads).
+    pub fn ingest_buffer(&self, b: ingest_setup::Buffer) -> DevBuf {
+        self.ingest_own(b)
+    }
+
     /// Bytes of the counters and where they are in `atom`.
     pub fn counters_at(&self) -> (DevBuf, u64, usize) {
         (
