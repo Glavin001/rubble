@@ -98,6 +98,31 @@ def main():
     # Without the vectors, the exit speed: 15 > max(1, 2) reads as through.
     assert ds.outcome({"ram": 15.0, "broken_bonds": 0}, "impact", [0, 20, 0]) == "through"
 
+    # The damage class: with one on both lines the class is the pair, and both must match;
+    # with one on either side only, passage alone (older lines carry none).
+    holed = {"shot_depth": 0.5, "ram": 30.0, "broken_bonds": 40, "damage": {"class": "holed"}}
+    toppled = dict(holed, damage={"class": "toppled"})
+    bare = {k: v for k, v in holed.items() if k != "damage"}
+    v0 = [0, 40, 0]
+    assert ds.classed(holed, "impact", v0, toppled) == "through, holed"
+    assert ds.classed(toppled, "impact", v0, holed) == "through, toppled"
+    assert ds.classed(holed, "impact", v0, bare) == "through" and ds.classed(bare, "impact", v0, holed) == "through"
+    assert ds.classed({"broken_bonds": 1, "damage": {"class": "held"}}, "standing", None, {"damage": {"class": "held"}}) == "breaks"
+    # Scored: the same passage, another damage class, is a class miss (0 of the 50); the
+    # same damage class with the same speed and bonds is 100.
+    rl = dict(toppled, regime="ram", shot_v0=v0, fragments=3)
+    run = dict(holed, regime="ram", fragments=3)
+    r2 = ds.score([rl], {"m": [run], "n": [dict(run, damage={"class": "toppled"})], "o": [dict(run, damage=None)]}, {})
+    c = r2["scenes"][0]["configs"]
+    assert r2["scenes"][0]["reference"]["damage"] == "toppled"
+    assert c["m"]["outcome"] == "through, holed" and not c["m"]["match"]
+    close(c["m"]["score"], 100 * (0.25 + 0.25))
+    assert c["n"]["match"] and c["n"]["score"] == 100.0
+    # A line without a class (None): passage alone, so it matches.
+    assert c["o"]["outcome"] == "through" and c["o"]["match"]
+    md = ds.markdown(r2)
+    assert "| reference | through, toppled |" in md and "**through, holed**" in md, md
+
     # The command line, and a cpu_run bench record as the reference.
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
