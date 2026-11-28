@@ -78,6 +78,22 @@ fn skin_nodes(d: &Draft, samples: &[Vec<Sample>]) -> (Vec<Vec<usize>>, Vec<f64>)
             by[g].push(i);
         }
     }
+    // the right half is the left's mirror image, as the nodes are (placed on the left and
+    // mirrored; a right door its left twin's mirror): a right node is a skin node when its
+    // left mirror is, so the skin is as symmetric as the nodes. Judged on the right's own FE
+    // panels, which lie 1-2 cm off the left's mirror, the 3 cm rule kept 7 of the Taurus's
+    // left rear door's 9 skin nodes on the right door: too few for a patch.
+    let left: BTreeSet<usize> = by.iter().flatten().copied().collect();
+    for (g, v) in by.iter_mut().enumerate() {
+        v.retain(|&i| d.nodes[i].pos.x >= 0.0 || d.mirror(i).is_none());
+        for i in d.of(g) {
+            let m = d.mirror(i).filter(|_| d.nodes[i].pos.x < 0.0);
+            if m.is_some_and(|m| left.contains(&m) && d.nodes[m].pos.x > 0.0) && !d.rigid.contains(&i) {
+                v.push(i);
+            }
+        }
+        v.sort_unstable();
+    }
     (by, own)
 }
 

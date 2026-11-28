@@ -158,6 +158,11 @@ fn nearest_group(cls: &Classification, p: DVec3) -> Option<usize> {
 /// The farthest a point of a sheet group's own outer surface may lie from its nearest skin
 /// node before [`surface_nodes`] asks for one there (m).
 pub const SURFACE_GAP: f64 = 0.2;
+/// A node covers a point of the surface only where the surface faces its way there: their
+/// outward normals within 60°. A node on a wheelhouse's lip does not carry the bed floor
+/// beside it, nor one on the floor the sill's face (the Silverado's bed floor got no node
+/// past ±0.25 m, a 2.2 m round island the hole rule drops).
+pub const COVER_COS: f64 = 0.5;
 /// The same on a bumper (m): its visible face is often a strip 15-25 cm tall, which needs
 /// nodes on both its edges to carry triangles.
 pub const SURFACE_GAP_BUMPER: f64 = 0.13;
@@ -193,23 +198,25 @@ pub fn surface_nodes(samples: &[Sample], have: &[DVec3], cls: &Classification, g
     let mut count = have.len();
     let cap = node_cap(kind, mass_kg);
     let all = super::summary::Grid::new(samples.iter().map(|s| s.p).collect(), 0.05);
-    let cand: Vec<DVec3> = samples.iter().filter(|s| s.kind != GLASS && s.p.y >= ground && (!mirror || s.p.x > -snap)).map(|s| s.p).collect();
-    let both = |q: DVec3| if mirror { vec![q, DVec3::new(-q.x, q.y, q.z)] } else { vec![q] };
+    let cand: Vec<(DVec3, DVec3)> = samples.iter().filter(|s| s.kind != GLASS && s.p.y >= ground && (!mirror || s.p.x > -snap)).map(|s| (s.p, s.n)).collect();
+    let flip = |v: DVec3| DVec3::new(-v.x, v.y, v.z);
+    let both = |q: DVec3, n: DVec3| if mirror { vec![(q, n), (flip(q), flip(n))] } else { vec![(q, n)] };
     let mut near = vec![f64::MAX; cand.len()];
     let mut skin = vec![f64::MAX; cand.len()];
-    let add = |q: DVec3, on: bool, near: &mut Vec<f64>, skin: &mut Vec<f64>| {
-        for m in both(q) {
-            for (i, c) in cand.iter().enumerate() {
+    // a node on the surface (`on`: its outward normal there) covers the samples facing its way
+    let add = |q: DVec3, on: Option<DVec3>, near: &mut Vec<f64>, skin: &mut Vec<f64>| {
+        for (m, mn) in both(q, on.unwrap_or(DVec3::ZERO)) {
+            for (i, (c, cn)) in cand.iter().enumerate() {
                 let e = c.distance(m);
                 near[i] = near[i].min(e);
-                if on {
+                if on.is_some() && cn.dot(mn) >= COVER_COS {
                     skin[i] = skin[i].min(e);
                 }
             }
         }
     };
     for &h in have {
-        add(h, all.dist(h, 0.1) < 0.03, &mut near, &mut skin);
+        add(h, all.nearest(h, 0.03).map(|(k, _)| samples[k as usize].n), &mut near, &mut skin);
     }
     let mut out = Vec::new();
     loop {
@@ -218,14 +225,17 @@ pub fn surface_nodes(samples: &[Sample], have: &[DVec3], cls: &Classification, g
         if skin[i] < if kind == Kind::Bumper { SURFACE_GAP_BUMPER } else { SURFACE_GAP } {
             break;
         }
-        let p = cand[i];
+        let (p, pn) = cand[i];
         let q = if mirror && p.x.abs() < snap { DVec3::new(0.0, p.y, p.z) } else { p };
         if count + units(&q) > cap {
+            if std::env::var("FE_SKIN_DEBUG").is_ok() {
+                eprintln!("surface nodes {}: cap {cap} reached ({} added), gap left {:.2} m at {:.2}", cls.groups[g].name, out.len(), skin[i], p);
+            }
             break;
         }
         count += units(&q);
         out.push(q);
-        add(q, true, &mut near, &mut skin);
+        add(q, Some(pn), &mut near, &mut skin);
     }
     out
 }

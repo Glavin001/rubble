@@ -125,30 +125,6 @@ pub fn patch(pos: &[DVec3], samples: &[Sample]) -> Patch {
     let adj = neighbours(pos, samples, &surf);
     let mut kept: Vec<([usize; 3], f64)> = Vec::new();
     let mut n_cand = 0;
-    // TEMP probe
-    let probe: Option<(DVec3, f64)> = std::env::var("FE_SKIN_PROBE").ok().map(|v| {
-        let f: Vec<f64> = v.split(',').map(|x| x.parse().unwrap()).collect();
-        (DVec3::new(f[0], f[1], f[2]), f[3])
-    });
-    if let Some((c0, r)) = probe {
-        let ids: Vec<usize> = (0..n).filter(|&i| pos[i].distance(c0) < r).collect();
-        for &a in &ids {
-            eprintln!("   probe node {a} {:.2} adj {:?}", pos[a], adj[a].iter().filter(|j| ids.contains(j)).collect::<Vec<_>>());
-        }
-        for &a in &ids {
-            for &b in ids.iter().filter(|&&b| b > a) {
-                for &c in ids.iter().filter(|&&c| c > b) {
-                    let [pa, pb, pc] = [pos[a], pos[b], pos[c]];
-                    let tol = on_tol(longest(pa, pb, pc));
-                    let cen = (pa + pb + pc) / 3.0;
-                    let on: Vec<bool> = [cen, 0.5 * (pa + pb), 0.5 * (pb + pc), 0.5 * (pc + pa)].iter().map(|&q| surf.on(q, tol)).collect();
-                    let nr = surf.normal(cen, 0.12_f64.max(0.5 * longest(pa, pb, pc)));
-                    let nn = (pb - pa).cross(pc - pa).normalize_or_zero();
-                    eprintln!("   probe tri {a} {b} {c}: adj {} {} {}, sliver {}, on {:?}, cos {:.2}", adj[a].contains(&b), adj[b].contains(&c), adj[a].contains(&c), sliver(pa, pb, pc), on, nn.dot(nr));
-                }
-            }
-        }
-    }
     for a in 0..n {
         for &b in adj[a].range(a + 1..) {
             for &c in adj[b].range(b + 1..) {

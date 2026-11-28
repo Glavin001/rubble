@@ -195,13 +195,6 @@ pub fn close(pos: &[DVec3], surf: &Surface, sheet: &mut Sheet) -> usize {
                 let cen = (pa + pb + pc) / 3.0;
                 let nn = (pb - pa).cross(pc - pa).normalize_or_zero();
                 let cos = nn.dot(surf.normal(cen, 0.12_f64.max(0.5 * skin_mesh::longest(pa, pb, pc))));
-                if let Ok(v) = std::env::var("FE_FRONT_PROBE") {
-                    let f: Vec<f64> = v.split(',').map(|x| x.parse().unwrap()).collect();
-                    let c0 = DVec3::new(f[0], f[1], f[2]);
-                    if [pa, pb, pc].iter().all(|p| p.distance(c0) < f[3]) {
-                        eprintln!("   front {:?}: {pa:.2} {pb:.2} {pc:.2} cos {cos:.2} on {} fits? crosses {}", t, on_surface(pos, surf, &t), sheet.crosses(&t));
-                    }
-                }
                 if cos < LEAN {
                     continue;
                 }
