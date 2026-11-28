@@ -132,6 +132,7 @@ fn matches_setup(gpu: &Gpu, f: &GpuFracture, s: &setup::Setup, case: &str) {
             Kind::Uniform => wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             Kind::Storage => wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
             Kind::Indirect => wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_DST,
+            Kind::IndirectStorage => wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         };
         assert_eq!(buf.usage(), usage, "{case}: {id:?}'s usage");
         if usage.contains(wgpu::BufferUsages::COPY_SRC) {
@@ -258,6 +259,99 @@ fn the_fracture_buffers_set_up_and_written() {
     }
     print!("{out}");
     if let Ok(path) = std::env::var("FRACTURE_SETUP_DIGEST") {
+        std::fs::write(path, &out).expect("digest");
+    }
+}
+
+/// The stress solver's buffers (vibe-land's GPU stress solver, `blast.rs`) as made and as its
+/// host writes change them: the host path and the native solve (with its rigid-mode frames
+/// and its wide path) on a small frame and the house.
+#[test]
+fn the_stress_solver_buffers_set_up_and_written() {
+    use stress_gpu::blast::{BlastFrame, ChunkLoad, GpuBlastSolver};
+    use stress_ref::blast_bond::{AngLin, BlastAuthoring, BlastBond, BlastGraph, BlastMaterial, BlastNode, BlastSettings};
+    use stress_ref::math::Vec3;
+    let Ok(gpu) = Gpu::new() else {
+        eprintln!("no GPU; skipping");
+        return;
+    };
+    let portal = |settings: BlastSettings| {
+        let node = |x: f64, y: f64, mass: f64| BlastNode { position: Vec3::new(x, y, 0.0), mass, inertia: 0.0, volume: 0.5 };
+        let nodes = vec![node(0.0, 0.0, 0.0), node(4.0, 0.0, 0.0), node(0.0, 1.0, 8.0), node(4.0, 1.0, 12.0), node(0.0, 2.0, 8.0), node(2.0, 2.0, 6.0), node(4.0, 2.0, 9.0)];
+        let pairs = [(0, 2), (2, 4), (1, 3), (3, 6), (4, 5), (5, 6), (2, 5)];
+        let bonds = pairs.iter().enumerate().map(|(k, &(a, b))| {
+            let (pa, pb): (Vec3, Vec3) = (nodes[a].position, nodes[b].position);
+            BlastBond { nodes: [a, b], centroid: (pa + pb) * 0.5, normal: (pb - pa).normalized(), area: 0.2 + 0.1 * k as f64, modulus: 10e9 + 5e9 * k as f64, material: 0 }
+        }).collect();
+        (BlastGraph::new(nodes, bonds, settings).unwrap(), vec![BlastMaterial::CONCRETE])
+    };
+    let house = |settings: BlastSettings| {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/house-1story.json");
+        let options = stress_ref::scene_pack::ImportOptions { authored_strengths: true, authored_fatal: true, pack_masses: true, pack_modulus: true, blast_authoring: true };
+        let scene = stress_ref::scene_pack::import_with(&path, "house", "house", options).expect("house-1story");
+        BlastAuthoring::graph(&scene, settings).unwrap()
+    };
+    let cases = [("portal host", portal(BlastSettings::default()), 4096), ("portal native", portal(BlastSettings::native()), 4096), ("portal wide", portal(BlastSettings::native()), 0), ("house native", house(BlastSettings::native()), 4096)];
+    let mut out = String::new();
+    let read = |buf: &wgpu::Buffer| if buf.usage().contains(wgpu::BufferUsages::COPY_SRC) {
+        let w: Vec<u32> = gpu.read(buf);
+        format!("{:016x}", fnv(bytemuck::cast_slice(&w)))
+    } else {
+        "-".into()
+    };
+    for (name, (graph, materials), min) in cases {
+        let (n, m) = (graph.node_count(), graph.bond_count());
+        let before = gpu.upload_bytes();
+        let mut s = GpuBlastSolver::with_wide_min(&gpu, graph.clone(), materials.clone(), min);
+        out.push_str(&format!("{name} solver set-up ({} bytes sent)\n", gpu.upload_bytes() - before));
+        for (b, buf) in s.owned_buffers() {
+            out.push_str(&format!("  {b:?} {} {:?} {}\n", buf.size(), buf.usage(), read(buf)));
+        }
+        // Each as the solver's set-up says (`stress_layout::blast_setup`).
+        let mut specs = stress_layout::blast_setup::solver(&graph, &materials);
+        if graph.settings.solver == stress_ref::blast_bond::SolverKind::Native {
+            specs.push(stress_layout::blast_setup::motion(&graph));
+            specs.extend(stress_layout::blast_setup::wide(&graph, min).buffers);
+        }
+        assert_eq!(specs.len(), s.owned_buffers().len(), "{name}: one buffer per set-up entry");
+        for ((id, buf), spec) in s.owned_buffers().into_iter().zip(&specs) {
+            assert_eq!((id, buf.size()), (spec.buf, spec.size), "{name}: {id:?}'s size");
+            if buf.usage().contains(wgpu::BufferUsages::COPY_SRC) {
+                let w: Vec<u32> = gpu.read(buf);
+                assert!(bytemuck::cast_slice::<u32, u8>(&w) == &spec.contents()[..], "{name}: {id:?}'s contents");
+            }
+        }
+        for p in [s.params(false, false, 0.0, false), s.params(true, true, 0.02, true)] {
+            out.push_str(&format!("  host params {:016x}\n", fnv(bytemuck::bytes_of(&p))));
+        }
+        let before = gpu.upload_bytes();
+        s.set_solution(&(0..m).map(|j| AngLin { ang: Vec3::new(j as f64, 0.5, 0.0), lin: Vec3::new(0.0, 0.25, j as f64) }).collect::<Vec<_>>());
+        s.set_health(1, 0.0);
+        s.set_health(2, 0.5);
+        s.write_params(&s.params(true, false, 0.1, true));
+        s.write_params(&s.params(true, false, 0.1, true));
+        out.push_str(&format!("{name} solver writes ({} bytes sent)\n", gpu.upload_bytes() - before));
+        for (b, buf) in s.owned_buffers() {
+            out.push_str(&format!("  {b:?} {} {:?} {}\n", buf.size(), buf.usage(), read(buf)));
+        }
+        let before = gpu.upload_bytes();
+        let mut f = BlastFrame::new(&gpu, graph, materials, Vec3::new(0.0, 0.0, -9.81));
+        out.push_str(&format!("{name} frame set-up ({} bytes sent)\n", gpu.upload_bytes() - before));
+        for (b, buf) in f.owned_buffers().into_iter().chain(f.solver.owned_buffers()) {
+            out.push_str(&format!("  {b:?} {} {:?} {}\n", buf.size(), buf.usage(), read(buf)));
+        }
+        let before = gpu.upload_bytes();
+        let load = |chunk: u32| ChunkLoad { chunk, force: Vec3::new(1.0, 2.0, 3.0), impulse: Vec3::new(0.5, 0.0, 0.0), torque: Vec3::new(0.0, 0.0, chunk as f64), angular_impulse: Vec3::ZERO };
+        f.set_chunk_loads(&gpu, &[load(1), load(n as u32 - 1)]).expect("loads");
+        f.set_chunk_loads(&gpu, &[load(2)]).expect("loads");
+        assert!(f.set_chunk_loads(&gpu, &[load(n as u32)]).is_err());
+        out.push_str(&format!("{name} frame writes ({} bytes sent)\n", gpu.upload_bytes() - before));
+        for (b, buf) in f.owned_buffers() {
+            out.push_str(&format!("  {b:?} {} {:?} {}\n", buf.size(), buf.usage(), read(buf)));
+        }
+    }
+    print!("{out}");
+    if let Ok(path) = std::env::var("BLAST_SETUP_DIGEST") {
         std::fs::write(path, &out).expect("digest");
     }
 }

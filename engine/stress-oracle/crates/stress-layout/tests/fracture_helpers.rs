@@ -238,3 +238,70 @@ fn the_ingest_is_set_up_by_its_table() {
     assert_eq!(ingest::table_bytes(3, 9), 32 * 9);
     assert_eq!(ingest::table_bytes(0, 0), 32);
 }
+
+#[test]
+fn the_stress_solvers_tables_and_writes() {
+    use stress_layout::blast_setup::{self as blast, Slot};
+    use stress_layout::blast_writes as bw;
+    use stress_ref::blast_bond::{AngLin, BlastBond, BlastGraph, BlastMaterial, BlastNode, BlastSettings};
+    use stress_ref::math::Vec3;
+    let kinds = |t: &[(Slot, Access)]| -> String {
+        t.iter().map(|(_, a)| match a {
+            Access::Uniform => 'U',
+            Access::Read => 'R',
+            Access::ReadWrite => 'W',
+        }).collect()
+    };
+    // Each module's slots as its shader declares them.
+    assert_eq!(kinds(&blast::CGLS), "URRRWRWWWR");
+    assert_eq!(kinds(&blast::NATIVE), "UWRRWRWWWRR");
+    assert_eq!(kinds(&blast::MATERIAL), "UWWRRWWRR");
+    assert_eq!(kinds(&blast::TOPOLOGY), "URRWWWWW");
+    assert_eq!(kinds(&blast::MOTION), "UWWRRRW");
+    assert_eq!(kinds(&blast::FRACTURE), "UWWRRRRWWWW");
+    assert_eq!(kinds(&blast::VIRIAL), "URRRRRRRW");
+    assert_eq!(kinds(&blast::VIEW), "URRRRW");
+    assert_eq!(kinds(&blast::WIDE), "UWRRWRWWWRRWWR");
+    assert_eq!(kinds(&blast::WIDE_GATE), "URRW");
+    for t in [&blast::CGLS[..], &blast::NATIVE, &blast::MATERIAL, &blast::TOPOLOGY, &blast::MOTION, &blast::FRACTURE, &blast::VIRIAL, &blast::VIEW, &blast::WIDE, &blast::WIDE_GATE] {
+        assert_eq!(t[0].0, Slot::Own(blast::Buffer::Params), "the params first");
+        for (i, s) in t.iter().enumerate() {
+            assert!(!t[..i].iter().any(|x| x.0 == s.0), "{:?} bound twice", s.0);
+        }
+    }
+    // A bar of three nodes.
+    let node = |x: f64| BlastNode { position: Vec3::new(x, 0.0, 0.0), mass: 1.0, inertia: 0.0, volume: 1.0 };
+    let nodes = vec![node(0.0), node(1.0), node(2.0)];
+    let bond = |a: usize, b: usize| BlastBond { nodes: [a, b], centroid: Vec3::new(a as f64 + 0.5, 0.0, 0.0), normal: Vec3::X, area: 0.5, modulus: 0.0, material: 0 };
+    let graph = BlastGraph::new(nodes, vec![bond(0, 1), bond(1, 2)], BlastSettings::native()).unwrap();
+    let specs = blast::solver(&graph, &[BlastMaterial::CONCRETE]);
+    assert_eq!(specs.iter().map(|s| s.buf).collect::<Vec<_>>(), blast::Buffer::SOLVER.to_vec());
+    let size = |b: blast::Buffer| specs.iter().find(|s| s.buf == b).unwrap().size;
+    assert_eq!(size(blast::Buffer::Bonds), 48 * 2);
+    assert_eq!(size(blast::Buffer::X), 32 * 2);
+    assert_eq!(size(blast::Buffer::Topo), 4 * (blast::topo_total(3) + 5) as u64);
+    // The topology's pending rebuild is set.
+    let topo = specs.iter().find(|s| s.buf == blast::Buffer::Topo).unwrap().contents();
+    let at = 4 * (blast::topo_total(3) + 4);
+    assert_eq!(&topo[at..at + 4], &1u32.to_le_bytes());
+    let w = blast::wide(&graph, 0);
+    assert_eq!((w.rows, w.blocks), (4, 2));
+    assert_eq!(w.buffers[2].kind, Kind::IndirectStorage);
+    // Parameters written only when they change.
+    let p = bw::params(&graph, false, Some((w.min, w.rows, w.blocks)), true, false, 0.0, false);
+    assert_eq!((p.warm, p.wide_rows, p.node_count), (0, 4, 3), "no warm start before a solve");
+    let mut written = None;
+    assert!(bw::params_if_changed(&mut written, &p).is_some());
+    assert!(bw::params_if_changed(&mut written, &p).is_none());
+    // A broken bond's health, its impulse cleared, the rebuild pending.
+    let ws = bw::health(&graph, 1, 0.0);
+    assert_eq!(ws.iter().map(|w| (w.buf, w.offset)).collect::<Vec<_>>(), [(blast::Buffer::Bonds, 48 + 12), (blast::Buffer::X, 32), (blast::Buffer::Topo, at as u64)]);
+    assert_eq!(bw::health(&graph, 0, 0.5).len(), 2);
+    assert!(bw::accel(&[]).is_none());
+    assert_eq!(bw::solution(&[AngLin::ZERO; 2]).unwrap().bytes.len(), 64);
+    // Chunk loads: the last ones cleared, then the new ones.
+    let load = bw::ChunkLoad { chunk: 2, force: Vec3::X, ..Default::default() };
+    let ws = bw::chunk_loads(3, &[0], &[load]).expect("loads");
+    assert_eq!(ws.iter().map(|w| (w.offset, w.bytes.len())).collect::<Vec<_>>(), [(32, 64), (16 * (6 * 2 + 2), 64)]);
+    assert!(bw::chunk_loads(3, &[], &[bw::ChunkLoad { chunk: 3, ..Default::default() }]).is_err());
+}

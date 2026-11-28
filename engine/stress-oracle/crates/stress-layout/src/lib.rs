@@ -10,6 +10,8 @@ pub mod fracture;
 pub mod fracture_setup;
 pub mod fracture_writes;
 pub mod ingest_setup;
+pub mod blast_setup;
+pub mod blast_writes;
 
 
 use stress_ref::math::{Mat3, Quat, Vec3};

@@ -521,6 +521,7 @@ pub(crate) fn make<B>(gpu: &Gpu, spec: &setup::BufferSpec<B>) -> wgpu::Buffer {
                 Kind::Uniform => wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 Kind::Storage => wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
                 Kind::Indirect => wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_DST,
+                Kind::IndirectStorage => wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             };
             let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor { label: Some(spec.label), size: spec.size, usage, mapped_at_creation: false });
             if let Init::Bytes(b) = init {

@@ -10,16 +10,17 @@ use crate::fracture_setup::{Buffer, NONE};
 use crate::plan::arg;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// `bytes` written into `buf` at byte `offset`.
+/// `bytes` written into `buf` at byte `offset`: `B` names the buffer (the fracture's
+/// [`Buffer`], the stress solver's `blast_setup::Buffer`).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Write {
-    pub buf: Buffer,
+pub struct Write<B = Buffer> {
+    pub buf: B,
     pub offset: u64,
     pub bytes: Vec<u8>,
 }
 
-impl Write {
-    fn of<T: bytemuck::Pod>(buf: Buffer, offset: u64, v: &[T]) -> Write {
+impl<B> Write<B> {
+    pub fn of<T: bytemuck::Pod>(buf: B, offset: u64, v: &[T]) -> Write<B> {
         Write { buf, offset, bytes: bytemuck::cast_slice(v).to_vec() }
     }
 }

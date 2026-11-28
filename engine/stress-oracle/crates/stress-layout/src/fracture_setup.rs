@@ -97,6 +97,8 @@ pub enum Kind {
     Storage,
     /// Indirect dispatch arguments (copied into, never bound).
     Indirect,
+    /// Indirect dispatch arguments a kernel also writes (bound as storage).
+    IndirectStorage,
 }
 
 /// A buffer's first contents.
