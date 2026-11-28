@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import blender_fe_visual_check as vc  # noqa: E402
 import blender_fe_visual_mat as vmat  # noqa: E402
 import blender_fe_visual_mesh as vm  # noqa: E402
+import blender_fe_visual_solid as vs  # noqa: E402
 import blender_fe_visual_vis as vv  # noqa: E402
 import fe_visual_classify as fc  # noqa: E402
 import fe_visual_groups as fg  # noqa: E402
@@ -156,11 +157,10 @@ def main(job_path):
             where = "door_" + g[5:] if g.startswith("door_") else fg.glass_where(cen, 0, ext)
         name = fg.unique(fg.mesh_name(g, lk, where), taken)
         V, F, kept = vm.weld(P, T[ids])
-        whole = np.nonzero(np.isin(tpart, pis))[0]
-        Vw, Fw, _ = vm.weld(P, T[whole])
         meshes.append({"name": name, "group": g, "look": lk, "parts": [parts[i]["id"] for i in pis],
                        "V": V, "F": F, "votes": votes[ids[kept]], "tri_area": vis.area[ids[kept]],
-                       "area": float(vis.area[ids[kept]].sum()), "edges": vm.border_points(Vw, Fw)})
+                       "area": float(vis.area[ids[kept]].sum()),
+                       "gauge": gauges(parts, pis, lk, mclass)[tpart[ids[kept]]]})
     log("%d render meshes" % len(meshes))
 
     # seams: vertices another mesh also has (locked in decimation, so no gap opens)
@@ -174,10 +174,10 @@ def main(job_path):
     for m in meshes:
         n = len(m["V"])
         m["lock"] = np.nonzero(multi[inv[off:off + n]])[0]
-        m["accept"] = vm.wall_filter(m["edges"], m["V"][m["lock"]])
         off += n
 
-    # budget: by kept area and the look's importance; 8 % kept for edge walls
+    # budget: by kept area and the look's importance; the closed solids' inner faces and rims
+    # are estimated per attempt from each outer face's triangles and open borders
     budget = int(job["budget"])
     want = {k: fc.LOOK_WEIGHT[m["look"]] * m["area"] for k, m in enumerate(meshes)}
     target = _water_fill(want, {k: len(m["F"]) for k, m in enumerate(meshes)}, int(budget * 0.95))
@@ -198,8 +198,11 @@ def main(job_path):
         wa = m["tri_area"] * (sign != 0)
         m["outward_share"] = round(float((wa * (sign > 0)).sum() / max(wa.sum(), 1e-12)), 4)
         objs.append(ob)
-    # decimate; if the result and its edge walls pass the budget, again with smaller targets
-    for attempt in range(4):
+    # decimate, then close each mesh into solids (inner face at the FE gauge, a rim on every
+    # open border); if the result passes the budget, again with smaller targets
+    dg = bpy.context.evaluated_depsgraph_get()
+    t_solid = 0.0
+    for attempt in range(5):
         for k, m in enumerate(meshes):
             ob = m["obj"]
             if attempt:
@@ -211,30 +214,34 @@ def main(job_path):
             if len(ob.data.polygons) > 1.5 * target[k] + 50:
                 m["clustered_mm"] = round(vm.cluster_to(ob, target[k]) * 1e3, 1)
             m["border_after"] = vm.border_edges(ob.data)
-            depth = fc.LOOK_EDGE.get(m["look"])
-            m["wall_est"] = 2 * vm.wall_edges(ob, m["accept"]) if depth else 0
+            ts = time.time()
+            th = vc.vertex_gauge(ob, m["fe_obj"], m["gauge"], dg)
+            m["solid"] = vs.solidify(ob, th, fc.LOOK_INNER[m["look"]], coll)
+            t_solid += time.time() - ts
         total = sum(len(o.data.polygons) for o in objs)
-        est = total + sum(m["wall_est"] for m in meshes)
-        log("attempt %d: %d triangles + %d edge walls" % (attempt, total, est - total))
-        if est <= budget:
+        outer = sum(m["solid"]["outer_triangles"] for m in meshes)
+        log("attempt %d: %d triangles (%d outer)" % (attempt, total, outer))
+        if total <= budget:
             break
-        f = max(0.3, (budget - (est - total)) / max(total, 1) * 0.98)
+        f = max(0.3, (budget / total) * 0.98)
         target = {k: max(24, int(v * f)) for k, v in target.items()}
-    times["decimate_s"] = round(time.time() - t, 1)
-    log("decimated to %d triangles in %.1f s" % (total, time.time() - t))
+    times["decimate_s"] = round(time.time() - t - t_solid, 1)
+    times["solid_s"] = round(t_solid, 1)
+    log("decimated and closed: %d triangles in %.1f s" % (total, time.time() - t))
 
-    # ---- checks before the edge walls (surface distances are of the decimated surface)
+    # ---- checks (surface distances and coincident faces are of the outer faces)
     t = time.time()
-    dg = bpy.context.evaluated_depsgraph_get()
-    for m in meshes:
-        m["surface"] = vc.surface(m["obj"], m["fe_obj"], dg, cap=20000)
-    times["checks_s"] = round(time.time() - t, 1)
-
     walls = 0
     for m in meshes:
-        depth = fc.LOOK_EDGE.get(m["look"])
-        m["walls"] = vm.edge_walls(m["obj"], depth, m["accept"]) if depth else 0
+        n = m["solid"]["outer_triangles"]
+        m["surface"] = vc.surface(m["obj"], m["fe_obj"], dg, cap=20000, n_outer=n)
+        m["solid"].update(vs.check_solid(m["obj"], n))
+        m["walls"] = m["solid"]["wall_triangles"]
         walls += m["walls"]
+    coincident = {g: vc.coincident_remaining([(m["obj"], m["solid"]["outer_triangles"]) for m in meshes
+                                              if m["group"] == g]) for g in grp_names}
+    times["checks_s"] = round(time.time() - t, 1)
+    for m in meshes:
         vm.canonical(m["obj"])
         vm.shade(m["obj"])
         m["obj"].data.materials.append(mats[fc.LOOK_MATERIAL[m["look"]]])
@@ -244,7 +251,6 @@ def main(job_path):
         ob["rigid"] = m["look"] in fc.RIGID_LOOKS
         ob["glass"] = m["look"] == "glass"
         ob["fe_parts"] = m["parts"]
-    coincident = {g: vc.coincident_remaining([m["obj"] for m in meshes if m["group"] == g]) for g in grp_names}
 
     # ---- wheels on the summary's axles: origin at the wheel centre
     wheel_off = {}
@@ -286,16 +292,22 @@ def main(job_path):
     final = sum(len(o.data.polygons) for o in objs)
     by_look = {}
     for m in meshes:
-        x = by_look.setdefault(m["look"], [0, 0])
+        x = by_look.setdefault(m["look"], [0, 0, 0, 0, 0])
         x[0] += m["fe_tris"]
         x[1] += len(m["obj"].data.polygons)
+        x[2] += m["solid"]["outer_triangles"]
+        x[3] += m["solid"]["inner_triangles"]
+        x[4] += m["solid"]["wall_triangles"]
     rep = {
         "format": 1, "name": job["name"], "glb": os.path.basename(glb),
         "axes": "Rubble's: +X left, +Y up, +Z forward, metres; glTF the same",
         "triangles": {"summary": int(len(tris)), "drawable": int(len(T)), "kept_fe": int(keep.sum()),
                       "budget": budget, "final": int(final), "edge_walls": int(walls),
-                      "doubled_dropped": int(doubled.sum())},
-        "budget_split": {k: {"fe": v[0], "final": v[1]} for k, v in sorted(by_look.items())},
+                      "doubled_dropped": int(doubled.sum()),
+                      "outer": int(sum(m["solid"]["outer_triangles"] for m in meshes)),
+                      "inner": int(sum(m["solid"]["inner_triangles"] for m in meshes))},
+        "budget_split": {k: {"fe": v[0], "final": v[1], "outer": v[2], "inner": v[3], "rim": v[4]}
+                         for k, v in sorted(by_look.items())},
         "cell_mm": round(cell * 1e3, 2), "times": times,
         "bbox": {"visual_lo": [round(float(x), 4) for x in lo_b], "visual_hi": [round(float(x), 4) for x in hi_b],
                  "fe_lo": [round(float(x), 4) for x in lo], "fe_hi": [round(float(x), 4) for x in hi],
@@ -310,7 +322,7 @@ def main(job_path):
                     "border_edges_fe": m["border_fe"], "border_edges_after": m["border_after"],
                     "edge_wall_triangles": m["walls"], "locked_seam_vertices": int(len(m["lock"])),
                     "clustered_mm": m.get("clustered_mm"),
-                    "surface": m["surface"], "outward_share": m["outward_share"],
+                    "surface": m["surface"], "outward_share": m["outward_share"], "solid": m["solid"],
                     "origin": [round(float(x), 4) for x in vm.from_blender(np.array([m["obj"].location]))[0]]}
                    for m in meshes],
         "parts": [{"id": parts[pi]["id"], "name": parts[pi]["name"], "group": groups.get(parts[pi]["id"]),
@@ -324,6 +336,27 @@ def main(job_path):
     with open(os.path.join(out, "visual.json"), "w") as f:
         json.dump(rep, f, indent=1)
     log("wrote %s: %d triangles (%d edge walls), %.1f s" % (glb, final, walls, time.time() - t0))
+
+
+def gauges(parts, pis, look, mclass):
+    """Per part index: the drawn thickness (m) of its sheet, 0 for FE solids (already closed).
+    A sheet at its gauge, at least the look's visible minimum; a glass pane at the sum of its
+    layers and the interlayers lying on them."""
+    lo = fc.LOOK_MIN_THICK[look]
+    g = np.zeros(len(parts))
+    if look == "glass":
+        ids = {parts[i]["id"] for i in pis}
+        t = sum(parts[i].get("thickness_m") or 0.0 for i in pis)
+        for p in parts:
+            c, why = mclass[p["id"]]
+            if c == "interlayer" and any(("glass part %d" % k) in why for k in ids):
+                t += p.get("thickness_m") or 0.0
+        g[list(pis)] = max(t, lo)
+        return g
+    for i in pis:
+        p = parts[i]
+        g[i] = 0.0 if p["kind"] == "solid" else max(p.get("thickness_m") or 0.0, lo)
+    return g
 
 
 def _water_fill(want, cap, total):

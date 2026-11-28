@@ -39,12 +39,26 @@ LOOK_WEIGHT = {
     "interior_soft": 0.28, "underbody": 0.22, "structure": 0.015, "cast": 0.08,
 }
 
-# The edge wall (m) round a mesh's open borders, so panels seen edge-on have thickness.
-LOOK_EDGE = {
-    "paint": 0.003, "paint_open": 0.002, "glass": 0.0045, "lamp_front": 0.003,
-    "lamp_rear": 0.003, "tyre": None, "rim": 0.003, "brake": None, "trim": 0.0025,
-    "chrome": 0.002, "interior": 0.002, "interior_soft": 0.002, "underbody": None,
-    "structure": None, "cast": None,
+# Closed solids (rules section 8 V6): a sheet is drawn at its FE gauge, at least this
+# visible minimum (m). 2 mm: what a real panel shows edge-on at a shut line is its hem (the
+# outer skin folded over the inner, three gauges of 0.65-0.95 mm), and at arm's length (0.6 m,
+# 60 degrees across 1920 pixels: 0.36 mm a pixel) 2 mm is 5-6 pixels, a lit edge, where a
+# 0.7 mm gauge is 2 pixels and shimmers. Glass at least 3 mm (a tempered side pane; a
+# laminate is drawn at the sum of its layers and interlayer).
+LOOK_MIN_THICK = {
+    "paint": 0.002, "paint_open": 0.002, "glass": 0.003, "lamp_front": 0.002,
+    "lamp_rear": 0.002, "tyre": 0.002, "rim": 0.002, "brake": 0.002, "trim": 0.002,
+    "chrome": 0.002, "interior": 0.002, "interior_soft": 0.002, "underbody": 0.002,
+    "structure": 0.002, "cast": 0.002,
+}
+
+# The inner face's triangles against the outer's (its borders are kept exactly; inside them
+# it decimates further): inner faces show only through openings, from below and with a
+# closure open, and glass's inner face is seen through the pane.
+LOOK_INNER = {
+    "paint": 0.3, "paint_open": 0.25, "glass": 0.5, "lamp_front": 0.3, "lamp_rear": 0.3,
+    "tyre": 0.3, "rim": 0.3, "brake": 0.25, "trim": 0.3, "chrome": 0.3, "interior": 0.3,
+    "interior_soft": 0.3, "underbody": 0.2, "structure": 0.2, "cast": 0.2,
 }
 
 RIGID_LOOKS = ("lamp_front", "lamp_rear", "tyre", "rim", "brake")

@@ -1,0 +1,305 @@
+"""Closed solid panels for the visual mesh (rules section 8 V6).
+
+Each sheet of a render mesh (its outer face: the decimated FE mid-surface, oriented so the
+side the visibility passes saw faces out) becomes a closed solid:
+
+* outer face: the decimated sheet itself, untouched (paint stays on the FE surface);
+* inner face: a copy of the sheet decimated further with its open borders and its
+  non-manifold edges locked (inner faces are seen only through openings, from below, with a
+  closure open), each vertex moved back along its normal by the local thickness (the FE
+  part's gauge, at least the look's visible minimum; even thickness at creases, at most 2x),
+  winding reversed;
+* rim: two triangles per open border edge joining the outer edge to its inner copy.
+
+Islands made of FE solid elements (cast lumps, foam blocks) are already closed surfaces and
+are kept as they are. The checks (`check_solid`) count open, non-manifold and misoriented
+edges of the result, the signed volume per closed island (outward when positive) and inner
+samples lying in front of the outer face (an inner face poking through).
+
+Coordinates are Blender's (the mesh's own); thickness in metres.
+"""
+
+import bpy
+import numpy as np
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+from mathutils.kdtree import KDTree
+
+import blender_fe_visual_mesh as vm
+
+
+def _edges(F):
+    """Directed edges of F (3 per face), the undirected key and the face of each."""
+    a = np.concatenate([F[:, 0], F[:, 1], F[:, 2]])
+    b = np.concatenate([F[:, 1], F[:, 2], F[:, 0]])
+    fi = np.tile(np.arange(len(F)), 3)
+    return a, b, fi
+
+
+def edge_census(F, nv):
+    """(open, non-manifold, misoriented) undirected edge counts and the open directed edges."""
+    a, b, _ = _edges(F)
+    lo, hi = np.minimum(a, b), np.maximum(a, b)
+    key = lo * nv + hi
+    u, inv, cnt = np.unique(key, return_inverse=True, return_counts=True)
+    inv = inv.ravel()
+    fwd = np.bincount(inv, weights=(a < b).astype(np.float64), minlength=len(u))
+    two = cnt == 2
+    mis = int((two & (fwd != 1)).sum())
+    one = cnt[inv] == 1
+    return int((cnt == 1).sum()), int((cnt > 2).sum()), mis, np.stack([a[one], b[one]], 1)
+
+
+def vertex_normals(V, F):
+    """Area-weighted vertex normals and the even-thickness factor (1 / the smallest cosine to
+    an adjacent face, at most 2); where the faces round a vertex nearly cancel (a fold back on
+    itself) the largest adjacent face's normal."""
+    cr = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
+    ln = np.linalg.norm(cr, axis=1)
+    fn = cr / np.maximum(ln, 1e-20)[:, None]
+    n = np.zeros_like(V)
+    for k in range(3):
+        np.add.at(n, F[:, k], cr)
+    tot = np.zeros(len(V))
+    for k in range(3):
+        np.add.at(tot, F[:, k], ln)
+    big = np.full(len(V), -1)
+    best = np.zeros(len(V))
+    order = np.argsort(ln, kind="stable")
+    for k in range(3):
+        big[F[order, k]] = order
+        best[F[order, k]] = ln[order]
+    m = np.linalg.norm(n, axis=1)
+    weak = m < 0.3 * np.maximum(tot, 1e-20)
+    n = n / np.maximum(m, 1e-20)[:, None]
+    n[weak] = fn[np.maximum(big[weak], 0)]
+    cmin = np.ones(len(V))
+    for k in range(3):
+        np.minimum.at(cmin, F[:, k], np.einsum("ij,ij->i", n[F[:, k]], fn))
+    return n, 1.0 / np.clip(cmin, 0.5, 1.0)
+
+
+def _islands(F, nv):
+    """Connected components of faces over shared vertices (edge-connected is not needed:
+    a solid's rim follows every open edge either way)."""
+    lab = np.arange(nv)
+    for _ in range(400):
+        old = lab.copy()
+        for x, y in ((0, 1), (1, 2), (2, 0)):
+            m = np.minimum(lab[F[:, x]], lab[F[:, y]])
+            np.minimum.at(lab, F[:, x], m)
+            np.minimum.at(lab, F[:, y], m)
+        lab = lab[lab]
+        if np.array_equal(lab, old):
+            break
+    return lab[F[:, 0]]
+
+
+def unpinch(F, nv):
+    """Split the sheet at every edge that is not a clean pair (three or more faces: a flange
+    or bracket welded on by shared nodes; two faces wound against each other) and at every
+    vertex where sheets touch only at a point, so each sheet is a manifold of its own and
+    closes with its own rim. Corners are joined across clean edges only; each group of
+    corners is one vertex. Returns (F', the original vertex of each new one, edges split)."""
+    nf = len(F)
+    a, b, _ = _edges(F)
+    j = np.arange(3 * nf)
+    start = j                                   # corner id k * nf + f of the edge's start
+    end = ((j // nf + 1) % 3) * nf + j % nf     # and of its end
+    key = np.minimum(a, b) * nv + np.maximum(a, b)
+    order = np.argsort(key, kind="stable")
+    ks = key[order]
+    first = np.r_[True, ks[1:] != ks[:-1]]
+    gid = np.cumsum(first) - 1
+    cnt = np.bincount(gid)
+    c = cnt[gid]
+    pair = np.nonzero((c == 2) & first)[0]
+    e1, e2 = order[pair], order[pair + 1]
+    clean = a[e1] == b[e2]
+    bad = int((cnt > 2).sum() + (~clean).sum())
+    e1, e2 = e1[clean], e2[clean]
+    u = np.concatenate([start[e1], end[e1]])
+    v = np.concatenate([end[e2], start[e2]])
+    lab = np.arange(3 * nf)
+    for _ in range(400):
+        old = lab.copy()
+        m = np.minimum(lab[u], lab[v])
+        np.minimum.at(lab, u, m)
+        np.minimum.at(lab, v, m)
+        lab = lab[lab]
+        if np.array_equal(lab, old):
+            break
+    _, newv = np.unique(lab, return_inverse=True)
+    newv = newv.ravel()
+    Fn = np.stack([newv[k * nf + np.arange(nf)] for k in range(3)], 1)
+    orig = np.zeros(int(newv.max()) + 1, np.int64)
+    orig[newv] = np.concatenate([F[:, 0], F[:, 1], F[:, 2]])
+    return Fn, orig, bad
+
+
+def solidify(ob, thick, inner_ratio, collection):
+    """Make `ob` (a sheet mesh, Blender coordinates) closed. `thick`: per vertex thickness
+    (m), 0 where the vertex belongs to an FE solid. Returns a dict of counts."""
+    V0, F0 = vm.mesh_arrays(ob.data)
+    out = {"outer_triangles": int(len(F0)), "inner_triangles": 0, "wall_triangles": 0,
+           "kept_solid_islands": 0, "inner_fallback_islands": 0, "split_edges": 0}
+    if len(F0) == 0:
+        return out
+    F, orig, out["split_edges"] = unpinch(F0.astype(np.int64), len(V0))
+    V = V0.astype(np.float64)[orig]
+    thick = thick[orig]
+    cr = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
+    farea = 0.5 * np.linalg.norm(cr, axis=1)
+    _, iinv = np.unique(_islands(F, len(V)), return_inverse=True)
+    iinv = iinv.ravel()
+    ft = thick[F].min(1)
+    zero_area = np.bincount(iinv, weights=farea * (ft <= 0))
+    all_area = np.bincount(iinv, weights=farea)
+    solid_isl = zero_area > 0.5 * all_area
+    out["kept_solid_islands"] = int(solid_isl.sum())
+    sheet = ~solid_isl[iinv]
+    t = thick.copy()
+    pos = t[F[sheet]][t[F[sheet]] > 0]
+    # a sheet vertex that touches an FE solid takes the thinnest sheet thickness
+    t[t <= 0] = pos.min() if len(pos) else 0.002
+    n_out, even = vertex_normals(V, F)
+    Vin, Fin, rims = [], [], []
+    base = len(V)
+    q = lambda X: np.round(X / 1e-7).astype(np.int64)
+    for i in np.nonzero(~solid_isl)[0]:
+        Fs = F[iinv == i]
+        used = np.unique(Fs)
+        remap = np.full(len(V), -1)
+        remap[used] = np.arange(len(used))
+        _, _, _, open_dir = edge_census(Fs, len(V))
+        lock = np.unique(open_dir.ravel())
+        W, G, src = None, None, None
+        if inner_ratio < 0.999 and len(Fs) >= 40:
+            # the inner face: the sheet decimated further with its borders locked; the locked
+            # vertices found again by position (unique within a manifold sheet)
+            tmp = vm.new_object(ob.name + "_inner", vm.from_blender(V[used]), remap[Fs], collection)
+            vm.decimate(tmp, inner_ratio, remap[lock])
+            W, G = vm.mesh_arrays(tmp.data)
+            bpy.data.objects.remove(tmp)
+            W, G = W.astype(np.float64), G.astype(np.int64)
+            qo = q(V[lock])
+            key_o = {tuple(k): int(x) for k, x in zip(qo, lock)}
+            src = np.array([key_o.get(tuple(k), -1) for k in q(W)], np.int64)
+            if len(key_o) != len(lock) or not _same_border(open_dir, src, G):
+                W = None
+                out["inner_fallback_islands"] += 1
+        if W is None:
+            W, G, src = V[used], remap[Fs], used.copy()
+        n_in, even_in = vertex_normals(W, G)
+        have = src >= 0
+        t_in = np.empty(len(W))
+        t_in[have] = t[src[have]]
+        if (~have).any():
+            kd = KDTree(len(used))
+            for k, x in enumerate(V[used]):
+                kd.insert(x, k)
+            kd.balance()
+            t_in[~have] = [t[used[kd.find(Vector(x))[1]]] for x in W[~have]]
+        n_in[have] = n_out[src[have]]
+        even_in[have] = even[src[have]]
+        inner_of = np.full(len(V), -1)
+        inner_of[src[have]] = np.nonzero(have)[0] + base
+        Vin.append(W - n_in * (t_in * even_in)[:, None])
+        Fin.append(G[:, ::-1] + base)
+        a, b = open_dir[:, 0], open_dir[:, 1]
+        a2, b2 = inner_of[a], inner_of[b]
+        rims.append(np.concatenate([np.stack([b, a, a2], 1), np.stack([b, a2, b2], 1)]))
+        base += len(W)
+    if not Vin:
+        return out
+    Gi, rim = np.concatenate(Fin), np.concatenate(rims)
+    _replace(ob, np.concatenate([V] + Vin), np.concatenate([F, Gi, rim]))
+    out["inner_triangles"] = int(len(Gi))
+    out["wall_triangles"] = int(len(rim))
+    out["sheet_area_m2"] = round(float(farea[sheet].sum()), 5)
+    ts = t[np.unique(F[sheet])]
+    out["thickness_mm"] = {"min": round(float(ts.min()) * 1e3, 2), "median": round(float(np.median(ts)) * 1e3, 2),
+                           "max": round(float(ts.max()) * 1e3, 2)}
+    return out
+
+
+def _same_border(open_dir, src, G):
+    """Every open edge of the outer sheet is an open edge of the decimated inner copy (the
+    locked borders survived decimation exactly)."""
+    if len(G) == 0:
+        return False
+    nv = max(int(src.max()) + 1, int(open_dir.max()) + 1 if len(open_dir) else 1)
+    _, _, _, od = edge_census(G, len(src))
+    if len(od) != len(open_dir) or (src[od] < 0).any():
+        return False
+    got = set((src[od[:, 0]] * nv + src[od[:, 1]]).tolist())
+    want = set((open_dir[:, 0] * nv + open_dir[:, 1]).tolist())
+    return got == want
+
+
+def _replace(ob, V, F):
+    old = ob.data
+    me = bpy.data.meshes.new(ob.name)
+    me.vertices.add(len(V))
+    me.vertices.foreach_set("co", V.astype(np.float32).ravel())
+    me.loops.add(len(F) * 3)
+    me.loops.foreach_set("vertex_index", F.astype(np.int32).ravel())
+    me.polygons.add(len(F))
+    me.polygons.foreach_set("loop_start", np.arange(0, len(F) * 3, 3, dtype=np.int32))
+    me.update()
+    for m in old.materials:
+        me.materials.append(m)
+    ob.data = me
+    bpy.data.meshes.remove(old)
+
+
+def check_solid(ob, n_outer, cap=6000):
+    """Closedness, orientation by signed volume and inner faces in front of the outer one.
+    `n_outer`: the first n_outer faces of `ob` are its outer face (as `solidify` leaves it)."""
+    V, F = vm.mesh_arrays(ob.data)
+    V = V.astype(np.float64)
+    F = F.astype(np.int64)
+    if len(F) == 0:
+        return {"open_edges": 0, "nonmanifold_edges": 0, "misoriented_edges": 0}
+    n_open, n_nm, n_mis, _ = edge_census(F, len(V))
+    isl = _islands(F, len(V))
+    vol6 = np.einsum("ij,ij->i", V[F[:, 0]], np.cross(V[F[:, 1]], V[F[:, 2]]))
+    a, b, fi = _edges(F)
+    key = np.minimum(a, b) * len(V) + np.maximum(a, b)
+    _, inv, cnt = np.unique(key, return_inverse=True, return_counts=True)
+    bad_face = np.zeros(len(F), bool)
+    bad_face[fi[cnt[inv.ravel()] != 2]] = True
+    u, iinv = np.unique(isl, return_inverse=True)
+    iinv = iinv.ravel()
+    closed = np.bincount(iinv, weights=bad_face, minlength=len(u)) == 0
+    vol = np.bincount(iinv, weights=vol6, minlength=len(u)) / 6.0
+    res = {"open_edges": n_open, "nonmanifold_edges": n_nm, "misoriented_edges": n_mis,
+           "islands": int(len(u)), "closed_islands": int(closed.sum()),
+           "volume_cm3": round(float(vol[closed].sum()) * 1e6, 3),
+           "negative_volume_islands": int((closed & (vol < 0)).sum())}
+    # inner poking through: samples of the faces not in the outer surface, signed distance to
+    # the nearest outer face of the same sheet along its normal (positive: in front of the
+    # paint). Where one sheet ends on another (a flange on a panel, split at the junction),
+    # its inner face lies in front of the other sheet by construction: counted apart.
+    if n_outer < len(F):
+        t_out = BVHTree.FromPolygons([tuple(x) for x in V], [tuple(int(i) for i in f) for f in F[:n_outer]])
+        inner = np.arange(n_outer, len(F))
+        if len(inner):
+            rng = np.random.default_rng(11)
+            pick = inner if len(inner) <= cap else np.sort(rng.choice(inner, cap, replace=False))
+            pts = V[F[pick]].mean(1)
+            worst, poke, other = 0.0, 0, 0
+            for p, f in zip(pts, pick):
+                hit = t_out.find_nearest(Vector(p))
+                if hit[0] is None:
+                    continue
+                s = float(np.dot(np.array(p) - np.array(hit[0]), np.array(hit[1])))
+                if s > 5e-5:
+                    if iinv[hit[2]] != iinv[f]:
+                        other += 1
+                        continue
+                    poke += 1
+                    worst = max(worst, s)
+            res["inner_poking"] = {"samples": int(len(pts)), "in_front": poke,
+                                   "max_mm": round(worst * 1e3, 3), "in_front_of_another_sheet": other}
+    return res
