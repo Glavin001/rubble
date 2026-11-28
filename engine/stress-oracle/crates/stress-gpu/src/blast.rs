@@ -9,7 +9,6 @@
 //! Nodes and bonds keep their indices (the structure's chunks and bonds): an island is a list
 //! of each, which the GPU rebuilds when a bond breaks, so a frame reads nothing back to run.
 
-use bytemuck::{Pod, Zeroable};
 use stress_ref::blast_bond::{sym_apply, RigidFrame, SolverKind, 
     AngLin, BlastGraph, BlastMaterial, BondStress, Damage, IslandReport, Islands, NO_ISLAND,
 };
@@ -21,96 +20,64 @@ use stress_layout::plan::solver::{Grid, WIDE_END, WIDE_ITERATION, WIDE_SETUP};
 use stress_layout::plan::{self, Buf, Cmd, Module};
 use crate::shaders;
 
-const REF_SECOND: u32 = 0x8000_0000;
-const NODE_VECTORS: usize = 10;
-/// `blast_native.slang` `NV`: its scratch float4s per node.
-const NATIVE_NODE_VECTORS: usize = 24;
-/// With the shear stiffness: the node's whole 6x6 block and its inverse (`N_FULL_INV` + 6).
-const NATIVE_NODE_VECTORS_SHEAR: usize = 30;
-/// `blast_native_ops.slangh` `STIFFNESS_WORDS`: per bond A, W, Al, Wl.
-const STIFFNESS_WORDS: usize = 6;
-const SCAN_BLOCK: usize = 1024;
+// The solver's records, buffers and binding tables as data live in stress-layout
+// (`blast_setup`), its parameters and host writes in `blast_writes`: this host makes, binds,
+// writes and dispatches them.
+pub use stress_layout::blast_setup::Params;
+pub use stress_layout::blast_writes::ChunkLoad;
+use stress_layout::blast_setup::{self as setup, BondGpu, Buffer, NodeGpu, Slot, FRAME_ROWS};
+use stress_layout::blast_writes as writes;
+use stress_layout::fracture_setup::Access;
+use stress_layout::fracture_writes::Write;
 const REPORT_CONVERGED: u32 = 1;
 const REPORT_SKIPPED: u32 = 2;
 
-/// `blast_common.slang` `BlastParams`.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
-pub struct Params {
-    pub island_count: u32,
-    pub max_iterations: u32,
-    pub warm: u32,
-    pub skip_settled: u32,
-    pub tolerance: f32,
-    pub recip_length: f32,
-    pub node_count: u32,
-    pub bond_count: u32,
-    pub linear_scale: f32,
-    pub angular_scale: f32,
-    pub bend_gain_max: f32,
-    pub fibres: u32,
-    pub dt: f32,
-    pub damage_rate: f32,
-    pub apply_damage: u32,
-    pub force_tolerance: f32,
-    pub gravity: [f32; 4],
-    pub w_alive: u32,
-    pub a_dirty: u32,
-    pub a_counters: u32,
-    pub wide_min: u32,
-    pub wide_rows: u32,
-    pub wide_blocks: u32,
-    /// 0 (`blast_common.slang` `opaque_zero`).
-    pub opaque_zero: u32,
-    pub first_polynomial: u32,
-    /// 0 none, 1 rotational stiffness, 2 also shear stiffness (`BlastGraph::rotation`, `shear`).
-    pub rotation: u32,
-    pub node_vectors: u32,
-    /// Krylov carry on this (warm) solve (`BlastSettings::carry_krylov`).
-    pub carry: u32,
-    pub section_bending: u32,
-    pub chunk_loads: u32,
-    pub r_virial: u32,
-    /// The fracture's broken-bond event list in `atom`, and its room (0: none).
-    pub a_events: u32,
-    pub ev_broken_cap: u32,
+/// A module's binding kinds from its table (`stress_layout::blast_setup`).
+const fn binding<const N: usize>(a: [Access; N]) -> [Binding; N] {
+    let mut out = [Binding::Uniform; N];
+    let mut i = 0;
+    while i < N {
+        out[i] = match a[i] {
+            Access::Uniform => Binding::Uniform,
+            Access::Read => Binding::Storage,
+            Access::ReadWrite => Binding::StorageRw,
+        };
+        i += 1;
+    }
+    out
 }
+const CGLS_BINDINGS: [Binding; 10] = binding(setup::access(setup::CGLS));
+const NATIVE_BINDINGS: [Binding; 11] = binding(setup::access(setup::NATIVE));
+const MATERIAL_BINDINGS: [Binding; 9] = binding(setup::access(setup::MATERIAL));
+const TOPOLOGY_BINDINGS: [Binding; 8] = binding(setup::access(setup::TOPOLOGY));
+const MOTION_BINDINGS: [Binding; 7] = binding(setup::access(setup::MOTION));
+const FRACTURE_BINDINGS: [Binding; 11] = binding(setup::access(setup::FRACTURE));
+const VIRIAL_BINDINGS: [Binding; 9] = binding(setup::access(setup::VIRIAL));
+const VIEW_BINDINGS: [Binding; 6] = binding(setup::access(setup::VIEW));
+const WIDE_BINDINGS: [Binding; 14] = binding(setup::access(setup::WIDE));
+const WIDE_GATE_BINDINGS: [Binding; 4] = binding(setup::access(setup::WIDE_GATE));
 
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
-struct NodeGpu {
-    w_ang: f32,
-    w_lin: f32,
-    ref_begin: u32,
-    ref_end: u32,
-    /// Over the length scale (the native solve's rigid modes).
-    position: [f32; 4],
+/// A module's buffers in its table's order: `own` the solver's, `fracture` the fracture's.
+fn slots<'a>(table: &[(Slot, Access)], own: impl Fn(Buffer) -> &'a wgpu::Buffer, fracture: Option<&FractureBuffers<'a>>) -> Vec<&'a wgpu::Buffer> {
+    table
+        .iter()
+        .map(|&(slot, _)| match slot {
+            Slot::Own(b) => own(b),
+            other => {
+                let f = fracture.expect("the fracture's buffers");
+                match other {
+                    Slot::FractureWork => f.work,
+                    Slot::FractureAtom => f.atom,
+                    Slot::FractureFrames => f.frames,
+                    Slot::EngineBodies => f.bodies,
+                    Slot::FractureLoads => f.loads,
+                    Slot::CrushRw => f.crush.expect("crushing").0,
+                    Slot::Own(_) => unreachable!(),
+                }
+            }
+        })
+        .collect()
 }
-
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
-struct BondGpu {
-    n0: u32,
-    n1: u32,
-    s: f32,
-    health: f32,
-    o0: [f32; 4],
-    o1: [f32; 4],
-}
-
-use Binding::{Storage as R, StorageRw as W, Uniform as U};
-const CGLS_BINDINGS: [Binding; 10] = [U, R, R, R, W, R, W, W, W, R];
-const NATIVE_BINDINGS: [Binding; 11] = [U, W, R, R, W, R, W, W, W, R, R];
-const MATERIAL_BINDINGS: [Binding; 9] = [U, W, W, R, R, W, W, R, R];
-const TOPOLOGY_BINDINGS: [Binding; 8] = [U, R, R, W, W, W, W, W];
-const MOTION_BINDINGS: [Binding; 7] = [U, W, W, R, R, R, W];
-/// `blast_common.slang` `FRAME_WORDS` / 4: each island's rigid-mode frame, in `islands` after
-/// the island records; `blast_motion.slang` `MOTION_WORDS`: its per-node float4s.
-const FRAME_ROWS: usize = 10;
-const MOTION_WORDS: usize = 7;
-const FRACTURE_BINDINGS: [Binding; 11] = [U, W, W, R, R, R, R, W, W, W, W];
-const VIRIAL_BINDINGS: [Binding; 9] = [U, R, R, R, R, R, R, R, W];
-const VIEW_BINDINGS: [Binding; 6] = [U, R, R, R, R, W];
 
 /// The topology kernels and their indirect sizes (`blast_topology.slang` `A_*`, words).
 const TOPOLOGY: [(&str, u64); 12] = plan::solver::TOPOLOGY;
@@ -121,84 +88,10 @@ const A_BONDS: u64 = 7;
 const A_SCAN: u64 = 10;
 const A_ONE: u64 = 13;
 const A_SORT: u64 = 16;
-const ARGS_BYTES: u64 = 80;
-
-fn f4(v: Vec3) -> [f32; 4] {
-    [v.x as f32, v.y as f32, v.z as f32, 0.0]
-}
-
-/// `blast_common.slang` `rotation`.
-fn rotation_mode(g: &BlastGraph) -> u32 {
-    if !g.shear.is_empty() {
-        2
-    } else if !g.rotation.is_empty() {
-        1
-    } else {
-        0
-    }
-}
-
-fn native_node_vectors(g: &BlastGraph) -> usize {
-    if g.shear.is_empty() {
-        NATIVE_NODE_VECTORS
-    } else {
-        NATIVE_NODE_VECTORS_SHEAR
-    }
-}
-
-/// Each bond's section and the lever from the chunks' midpoint to its centroid, where the
-/// section's moment is taken (zero against a support, or with the rotational stiffness, whose
-/// springs already sit at the centroid), as `blast_material.slang` reads them.
-fn section_rows(g: &BlastGraph) -> Vec<[f32; 4]> {
-    let m = g.bond_count();
-    let mut rows = vec![[0.0f32; 4]; 3 * m.max(1)];
-    for j in 0..m {
-        let s = g.sections.get(j).copied().unwrap_or_default();
-        let b = &g.bonds[j];
-        let [n0, n1] = b.nodes;
-        let lever = if g.rotation.is_empty() && !g.weight[n0].is_static() && !g.weight[n1].is_static() {
-            b.centroid - (g.nodes[n0].position + g.nodes[n1].position) * 0.5
-        } else {
-            Vec3::ZERO
-        };
-        rows[3 * j] = [s.axis.x as f32, s.axis.y as f32, s.axis.z as f32, s.bend_modulus0 as f32];
-        rows[3 * j + 1] = [s.bend_modulus1 as f32, s.twist_modulus as f32, s.bearing_depth0 as f32, s.bearing_depth1 as f32];
-        rows[3 * j + 2] = f4(lever);
-    }
-    rows
-}
-
-/// The per-bond stiffness tensors as `blast_native_ops.slangh` reads them (zeros when unset).
-fn stiffness_rows(g: &BlastGraph) -> Vec<[f32; 4]> {
-    let m = g.bond_count();
-    let mut rows = vec![[0.0f32; 4]; STIFFNESS_WORDS * m.max(1)];
-    for j in 0..m {
-        let mut w = [0.0f32; 24];
-        for (k, which) in [g.rotation.get(j).map(|r| r[0]), g.rotation.get(j).map(|r| r[1]), g.shear.get(j).map(|r| r[0]), g.shear.get(j).map(|r| r[1])]
-            .into_iter()
-            .enumerate()
-        {
-            if let Some(t) = which {
-                for i in 0..6 {
-                    w[6 * k + i] = t[i] as f32;
-                }
-            }
-        }
-        for q in 0..STIFFNESS_WORDS {
-            rows[STIFFNESS_WORDS * j + q] = [w[4 * q], w[4 * q + 1], w[4 * q + 2], w[4 * q + 3]];
-        }
-    }
-    rows
-}
+use stress_layout::blast_setup::ARGS_BYTES;
 
 fn v3(a: [f32; 4]) -> Vec3 {
     Vec3::new(a[0] as f64, a[1] as f64, a[2] as f64)
-}
-
-/// Where `blast_topology.slang`'s `topo` keeps its totals (`blast_common.slang` `topo_total`):
-/// islands, nodes, bonds, a union that did not settle, a pending rebuild.
-fn topo_total(nodes: usize) -> usize {
-    10 * nodes + 3 * nodes.div_ceil(SCAN_BLOCK)
 }
 
 /// A bond's results after a solve.
@@ -240,6 +133,37 @@ pub struct BlastBuffers {
     pub sections: wgpu::Buffer,
 }
 
+impl BlastBuffers {
+    /// The solver's own buffer `b` (`None`: the native solve's or the frame's).
+    fn own(&self, b: Buffer) -> Option<&wgpu::Buffer> {
+        Some(match b {
+            Buffer::Params => &self.params,
+            Buffer::Islands => &self.islands,
+            Buffer::Nodes => &self.nodes,
+            Buffer::Refs => &self.refs,
+            Buffer::Bonds => &self.bonds,
+            Buffer::Accel => &self.accel,
+            Buffer::X => &self.x,
+            Buffer::Scratch => &self.scratch,
+            Buffer::Report => &self.report,
+            Buffer::Lists => &self.lists,
+            Buffer::Topo => &self.topo,
+            Buffer::Args => &self.args,
+            Buffer::Dispatch => &self.dispatch,
+            Buffer::Geometry => &self.geometry,
+            Buffer::Materials => &self.materials,
+            Buffer::Out => &self.out,
+            Buffer::Stiffness => &self.stiffness,
+            Buffer::Sections => &self.sections,
+            Buffer::Motion | Buffer::Wide | Buffer::WideMeta | Buffer::WideDispatch | Buffer::NodeFrame | Buffer::Centroids | Buffer::View => return None,
+        })
+    }
+
+    fn solver(&self, b: Buffer) -> &wgpu::Buffer {
+        self.own(b).unwrap_or_else(|| panic!("{b:?}: not the solver's own"))
+    }
+}
+
 /// Blast's stress solver on a device, for one support graph.
 pub struct GpuBlastSolver {
     gpu: Gpu,
@@ -271,6 +195,8 @@ struct Wide {
     /// `blast_wide_gate.slang`: before each iteration, the iterations' sizes zeroed once no
     /// row is active.
     gate: (Kernel, wgpu::BindGroup),
+    /// Its state and partial sums (`blast_native_wide.slang` `wide`).
+    state: wgpu::Buffer,
     meta: wgpu::Buffer,
     /// The indirect sizes: the iterations' (the gate zeroes them; bytes 0..48), then the
     /// set-up's and the end's (48..96).
@@ -279,14 +205,6 @@ struct Wide {
     blocks: u32,
     min: u32,
 }
-
-const WIDE_BINDINGS: [Binding; 14] = [U, W, R, R, W, R, W, W, W, R, R, W, W, R];
-const WIDE_GATE_BINDINGS: [Binding; 4] = [U, R, R, W];
-/// `blast_native_wide.slang` `ROW_WORDS`, `PARTIAL`, `M_ROWS`.
-const WIDE_ROW_WORDS: u32 = 16;
-const WIDE_PARTIAL: u32 = 6;
-const WIDE_META_ROWS: u32 = 16;
-const WIDE_THREADS: usize = 1024;
 
 /// Islands over this many nodes take the wide solve (`STRESS_BLAST_WIDE_MIN`; `0` sends every
 /// island there, a large number none).
@@ -301,99 +219,28 @@ impl GpuBlastSolver {
 
     /// `new`, the native solve taking islands over `wide_min` nodes to its many-group path.
     pub fn with_wide_min(gpu: &Gpu, graph: BlastGraph, materials: Vec<BlastMaterial>, wide_min: u32) -> GpuBlastSolver {
-        let (n, m) = (graph.node_count(), graph.bond_count());
-        let mut nodes = vec![NodeGpu::default(); n.max(1)];
-        let mut refs = Vec::new();
-        for i in 0..n {
-            let begin = refs.len() as u32;
-            for &(j, second) in &graph.node_refs[graph.node_begin[i]..graph.node_begin[i + 1]] {
-                refs.push(j as u32 | if second { REF_SECOND } else { 0 });
-            }
-            nodes[i] = NodeGpu {
-                w_ang: graph.weight[i].ang as f32,
-                w_lin: graph.weight[i].lin as f32,
-                ref_begin: begin,
-                ref_end: refs.len() as u32,
-                position: f4(graph.nodes[i].position * (1.0 / graph.length_scale)),
-            };
-        }
-        let mut bonds = vec![BondGpu::default(); m.max(1)];
-        let mut geometry = vec![[0.0f32; 4]; 2 * m.max(1)];
-        for (j, b) in graph.bonds.iter().enumerate() {
-            bonds[j] = BondGpu {
-                n0: b.nodes[0] as u32,
-                n1: b.nodes[1] as u32,
-                s: graph.col_scale[j] as f32,
-                health: b.area.max(0.0) as f32,
-                o0: f4(graph.offset0[j]),
-                o1: f4(graph.offset1[j]),
-            };
-            let nrm = graph.normal[j];
-            geometry[2 * j] = [
-                nrm.x as f32,
-                nrm.y as f32,
-                nrm.z as f32,
-                graph.node_distance[j] as f32,
-            ];
-            geometry[2 * j + 1] = [b.area as f32, f32::from_bits(b.material as u32), 0.0, 0.0];
-        }
-        let mut material_rows: Vec<[f32; 4]> = materials
-            .iter()
-            .flat_map(|m| {
-                [
-                    [
-                        m.compression_elastic as f32,
-                        m.compression_fatal as f32,
-                        m.tension_elastic as f32,
-                        m.tension_fatal as f32,
-                    ],
-                    [
-                        m.shear_elastic as f32,
-                        m.shear_fatal as f32,
-                        m.residual_area_fraction as f32,
-                        0.0,
-                    ],
-                    [m.shear_friction as f32, m.shear_capacity_limit as f32, 0.0, 0.0],
-                ]
-            })
-            .collect();
-        if material_rows.is_empty() {
-            material_rows = vec![[0.0; 4]; 3];
-        }
-        // The islands are built before the first solve (a pending rebuild).
-        let mut topo = vec![0u32; topo_total(n.max(1)) + 5];
-        topo[topo_total(n.max(1)) + 4] = 1;
+        // Every buffer as the set-up describes it, in `Buffer::SOLVER` order.
+        let mut made = setup::solver(&graph, &materials).into_iter().map(|spec| crate::fracture::make(gpu, &spec));
+        let mut next = || made.next().expect("a solver buffer");
         let buffers = BlastBuffers {
-            params: gpu.uniform("blast params", &Params::default()),
-            // The island records, then each island's rigid-mode frame.
-            islands: gpu.storage("blast islands", &vec![[0u32; 4]; n.max(1) * (1 + FRAME_ROWS)]),
-            nodes: gpu.storage("blast nodes", &nodes),
-            refs: gpu.storage(
-                "blast refs",
-                &if refs.is_empty() { vec![0u32] } else { refs },
-            ),
-            bonds: gpu.storage("blast bonds", &bonds),
-            accel: gpu.storage("blast accel", &vec![[0.0f32; 4]; 2 * n.max(1)]),
-            x: gpu.storage("blast x", &vec![[0.0f32; 4]; 2 * m.max(1)]),
-            scratch: gpu.storage(
-                "blast scratch",
-                &vec![[0.0f32; 4]; NODE_VECTORS.max(native_node_vectors(&graph)) * n.max(1) + 2 * m.max(1)],
-            ),
-            report: gpu.storage("blast report", &vec![[0u32; 4]; n.max(1)]),
-            lists: gpu.storage("blast lists", &vec![0u32; (n + m).max(1)]),
-            topo: gpu.storage("blast topology", &topo),
-            args: gpu.storage("blast args", &[0u32; ARGS_BYTES as usize / 4]),
-            dispatch: gpu.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("blast dispatch"),
-                size: ARGS_BYTES,
-                usage: wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }),
-            geometry: gpu.storage("blast geometry", &geometry),
-            materials: gpu.storage("blast materials", &material_rows),
-            out: gpu.storage("blast out", &vec![[0.0f32; 4]; 4 * m.max(1)]),
-            stiffness: gpu.storage("blast stiffness", &stiffness_rows(&graph)),
-            sections: gpu.storage("blast sections", &section_rows(&graph)),
+            params: next(),
+            islands: next(),
+            nodes: next(),
+            refs: next(),
+            bonds: next(),
+            accel: next(),
+            x: next(),
+            scratch: next(),
+            report: next(),
+            lists: next(),
+            topo: next(),
+            args: next(),
+            dispatch: next(),
+            geometry: next(),
+            materials: next(),
+            out: next(),
+            stiffness: next(),
+            sections: next(),
         };
         let native = graph.settings.solver == SolverKind::Native;
         let solve = if native {
@@ -417,28 +264,9 @@ impl GpuBlastSolver {
             })
             .collect();
         let b = &buffers;
-        let solve_buffers = [&b.params, &b.islands, &b.nodes, &b.refs, &b.bonds, &b.accel, &b.x, &b.scratch, &b.report, &b.lists, &b.stiffness];
-        let solve_bind = gpu.bind(&solve.group, &solve_buffers[..if native { 11 } else { 10 }]);
-        let stress_bind = gpu.bind(
-            &stress.group,
-            &[
-                &b.params,
-                &b.bonds,
-                &b.x,
-                &b.geometry,
-                &b.materials,
-                &b.out,
-                &b.topo,
-                &b.stiffness,
-                &b.sections,
-            ],
-        );
-        let topology_bind = gpu.bind(
-            &gate.group,
-            &[
-                &b.params, &b.nodes, &b.bonds, &b.topo, &b.islands, &b.lists, &b.report, &b.args,
-            ],
-        );
+        let solve_bind = gpu.bind(&solve.group, &slots(if native { &setup::NATIVE[..] } else { &setup::CGLS[..] }, |x| b.solver(x), None));
+        let stress_bind = gpu.bind(&stress.group, &slots(&setup::MATERIAL, |x| b.solver(x), None));
+        let topology_bind = gpu.bind(&gate.group, &slots(&setup::TOPOLOGY, |x| b.solver(x), None));
         let s = GpuBlastSolver {
             gpu: gpu.clone(),
             graph,
@@ -458,9 +286,9 @@ impl GpuBlastSolver {
         let mut s = s;
         if native {
             let motion = gpu.compute(&shaders::BLAST_MOTION, "blast_motion", &MOTION_BINDINGS);
-            let words = gpu.storage("blast motion", &vec![[0.0f32; 4]; MOTION_WORDS * n.max(1)]);
+            let words = crate::fracture::make(gpu, &setup::motion(&s.graph));
             let b = &s.buffers;
-            let bind = gpu.bind(&motion.group, &[&b.params, &b.islands, &b.nodes, &b.refs, &b.bonds, &b.lists, &words]);
+            let bind = gpu.bind(&motion.group, &slots(&setup::MOTION, |x| if x == Buffer::Motion { &words } else { b.solver(x) }, None));
             s.motion = Some((motion, bind, words));
             s.wide = Some(s.build_wide(gpu, wide_min));
         }
@@ -469,21 +297,17 @@ impl GpuBlastSolver {
     }
 
     fn build_wide(&self, gpu: &Gpu, min: u32) -> Wide {
-        let (n, m) = (self.graph.node_count().max(1), self.graph.bond_count().max(1));
-
-        let rows = (n as u32 / min.max(1)) + 1;
-        let blocks = (n.max(m).div_ceil(WIDE_THREADS) + 1) as u32;
-        let words = (rows * WIDE_ROW_WORDS + rows * blocks * WIDE_PARTIAL) as usize;
-        let wide = gpu.storage("blast wide", &vec![[0.0f32; 4]; words]);
-        let meta = gpu.storage("blast wide meta", &vec![0u32; (WIDE_META_ROWS + rows) as usize]);
-        let dispatch = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("blast wide dispatch"),
-            size: 96,
-            usage: wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let w = setup::wide(&self.graph, min);
+        let (rows, blocks) = (w.rows, w.blocks);
+        let [wide, meta, dispatch] = w.buffers.map(|spec| crate::fracture::make(gpu, &spec));
         let b = &self.buffers;
-        let buffers = [&b.params, &b.islands, &b.nodes, &b.refs, &b.bonds, &b.accel, &b.x, &b.scratch, &b.report, &b.lists, &b.stiffness, &wide, &meta, &b.args];
+        let own = |x: Buffer| match x {
+            Buffer::Wide => &wide,
+            Buffer::WideMeta => &meta,
+            Buffer::WideDispatch => &dispatch,
+            x => b.solver(x),
+        };
+        let buffers = slots(&setup::WIDE, own, None);
         let kernels = WIDE_SETUP
             .iter()
             .chain(WIDE_ITERATION)
@@ -495,53 +319,41 @@ impl GpuBlastSolver {
             })
             .collect();
         let gate = gpu.compute(&shaders::BLAST_WIDE_GATE, "w_gate", &WIDE_GATE_BINDINGS);
-        let gate_bind = gpu.bind(&gate.group, &[&b.params, &wide, &meta, &dispatch]);
-        Wide { kernels, gate: (gate, gate_bind), meta, dispatch, rows, blocks, min }
+        let gate_bind = gpu.bind(&gate.group, &slots(&setup::WIDE_GATE, own, None));
+        Wide { kernels, gate: (gate, gate_bind), state: wide, meta, dispatch, rows, blocks, min }
+    }
+
+    /// Diagnostic (the set-up's check, `tests/fracture_setup.rs`): every buffer the solver
+    /// owns, by its set-up id.
+    #[doc(hidden)]
+    pub fn owned_buffers(&self) -> Vec<(Buffer, &wgpu::Buffer)> {
+        let mut out: Vec<(Buffer, &wgpu::Buffer)> = Buffer::SOLVER.iter().map(|&b| (b, self.buffers.solver(b))).collect();
+        if let Some((_, _, words)) = &self.motion {
+            out.push((Buffer::Motion, words));
+        }
+        if let Some(w) = &self.wide {
+            out.extend([(Buffer::Wide, &w.state), (Buffer::WideMeta, &w.meta), (Buffer::WideDispatch, &w.dispatch)]);
+        }
+        out
     }
 
     /// The parameters of a solve (`blast_common.slang` `BlastParams`); `warm` as the settings
     /// allow it, once a solve has run.
     pub fn params(&self, warm: bool, skip_settled: bool, dt: f64, apply_damage: bool) -> Params {
-        let g = &self.graph;
-        let s = &g.settings;
-        Params {
-            // The dispatch is sized on the GPU (`args`); this only bounds it.
-            island_count: g.node_count() as u32,
-            max_iterations: s.max_iterations,
-            warm: (warm && s.warm_start && self.has_warm_start) as u32,
-            skip_settled: skip_settled as u32,
-            tolerance: s.tolerance as f32,
-            recip_length: (1.0 / g.length_scale) as f32,
-            node_count: g.node_count() as u32,
-            bond_count: g.bond_count() as u32,
-            linear_scale: (g.length_scale * g.mass_scale) as f32,
-            angular_scale: (g.length_scale * g.length_scale * g.mass_scale) as f32,
-            bend_gain_max: s.bend_gain_max as f32,
-            fibres: s.fibres as u32,
-            dt: dt as f32,
-            damage_rate: s.damage_rate as f32,
-            apply_damage: apply_damage as u32,
-            force_tolerance: s.force_tolerance as f32,
-            wide_min: self.wide.as_ref().map_or(u32::MAX, |w| w.min),
-            wide_rows: self.wide.as_ref().map_or(0, |w| w.rows),
-            wide_blocks: self.wide.as_ref().map_or(0, |w| w.blocks),
-            rotation: rotation_mode(g),
-            node_vectors: native_node_vectors(g) as u32,
-            section_bending: (s.section_bending || !g.rotation.is_empty()) as u32,
-            carry: (warm && s.warm_start && self.has_warm_start && s.carry_krylov.unwrap_or(!g.rotation.is_empty())) as u32,
-            first_polynomial: s.first_preconditioner.polynomial_first(warm && s.warm_start && self.has_warm_start) as u32,
-            ..Default::default()
-        }
+        writes::params(&self.graph, self.has_warm_start, self.wide.as_ref().map(|w| (w.min, w.rows, w.blocks)), warm, skip_settled, dt, apply_damage)
+    }
+
+    /// A host write (`stress_layout::blast_writes`) to the solver's own buffers.
+    fn apply(&self, w: &Write<Buffer>) {
+        self.gpu.write_buffer(self.buffers.solver(w.buf), w.offset, &w.bytes);
     }
 
     /// The solve's parameters, written only when they changed (a steady frame writes none).
     pub fn write_params(&self, p: &Params) {
-        let mut written = self.written.lock().unwrap();
-        if written.as_ref().is_some_and(|w| bytemuck::bytes_of(w) == bytemuck::bytes_of(p)) {
-            return;
+        let w = writes::params_if_changed(&mut self.written.lock().unwrap(), p);
+        if let Some(w) = w {
+            self.apply(&w);
         }
-        self.gpu.write_buffer(&self.buffers.params, 0, bytemuck::bytes_of(p));
-        *written = Some(*p);
     }
 
     /// Record the islands' rebuild from the bonds' health. It runs only when a bond broke since
@@ -656,9 +468,8 @@ impl GpuBlastSolver {
             self.graph.node_count(),
             "one acceleration per node"
         );
-        let a: Vec<[f32; 4]> = accel.iter().flat_map(|v| [f4(v.ang), f4(v.lin)]).collect();
-        if !a.is_empty() {
-            self.gpu.write_buffer(&self.buffers.accel, 0, bytemuck::cast_slice(&a));
+        if let Some(w) = writes::accel(accel) {
+            self.apply(&w);
         }
         self.write_params(&self.params(true, skip_settled, 0.0, false));
         let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
@@ -823,9 +634,8 @@ impl GpuBlastSolver {
     /// Start the next solve warm from `x` (scaled units, as `BlastSolver::set_solution`).
     pub fn set_solution(&mut self, x: &[AngLin]) {
         assert_eq!(x.len(), self.graph.bond_count());
-        let words: Vec<[f32; 4]> = x.iter().flat_map(|v| [f4(v.ang), f4(v.lin)]).collect();
-        if !words.is_empty() {
-            self.gpu.write_buffer(&self.buffers.x, 0, bytemuck::cast_slice(&words));
+        if let Some(w) = writes::solution(x) {
+            self.apply(&w);
         }
         self.has_warm_start = true;
     }
@@ -846,14 +656,9 @@ impl GpuBlastSolver {
     /// Set a bond's health (0 breaks it, and clears its impulse): its islands are rebuilt before
     /// the next solve.
     pub fn set_health(&mut self, bond: usize, health: f64) {
-        let h = health.max(0.0) as f32;
-        let at = (bond * std::mem::size_of::<BondGpu>() + 12) as u64;
-        self.gpu.write_buffer(&self.buffers.bonds, at, bytemuck::bytes_of(&h));
-        if !(h > 0.0) {
-            self.gpu.write_buffer(&self.buffers.x, (bond * 32) as u64, &[0u8; 32]);
+        for w in writes::health(&self.graph, bond, health) {
+            self.apply(&w);
         }
-        let dirty = 4 * (topo_total(self.graph.node_count().max(1)) + 4) as u64;
-        self.gpu.write_buffer(&self.buffers.topo, dirty, bytemuck::bytes_of(&1u32));
     }
 }
 
@@ -878,23 +683,8 @@ pub struct FractureBuffers<'a> {
 /// Blast's solver in the GPU fracture's frame (`Profile::BlastGpu`): each frame, after the
 /// fracture's loads, Blast's inputs, its islands (when a bond broke), the solve, the stresses
 /// and damage, and the bonds that broke marked in the fracture for its split. The fracture's
-/// chunks and bonds are the graph's nodes and bonds, index for index.
-/// A host's load on one chunk for one frame (PhysX's `PxDestructionChunkLoad`), in the
-/// fracture's world frame (Z up): the stress solve takes `(force + impulse / dt) / mass` and
-/// `-(torque + angular_impulse / dt) / inertia` on the chunk. The rigid bodies are the host's
-/// to push.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct ChunkLoad {
-    pub chunk: u32,
-    pub force: Vec3,
-    pub impulse: Vec3,
-    pub torque: Vec3,
-    pub angular_impulse: Vec3,
-}
-
-/// `blast_fracture.slang` `NODE_FRAME`: float4s per node.
-const NODE_FRAME: usize = 6;
-
+/// chunks and bonds are the graph's nodes and bonds, index for index. A host's chunk loads
+/// for a frame: [`ChunkLoad`].
 pub struct BlastFrame {
     pub solver: GpuBlastSolver,
     node_frame: wgpu::Buffer,
@@ -933,36 +723,16 @@ impl BlastFrame {
         materials: Vec<BlastMaterial>,
         gravity: Vec3,
     ) -> BlastFrame {
-        let node_frame: Vec<[f32; 4]> = graph
-            .nodes
-            .iter()
-            .flat_map(|n| {
-                let mut rows = [[0.0f32; 4]; NODE_FRAME];
-                rows[0] = [n.position.x as f32, n.position.y as f32, n.position.z as f32, n.mass as f32];
-                rows[1][0] = n.effective_inertia() as f32;
-                rows
-            })
-            .collect();
-        let node_frame = gpu.storage(
-            "blast node frame",
-            &if node_frame.is_empty() {
-                vec![[0.0f32; 4]]
-            } else {
-                node_frame
-            },
-        );
+        let [node_frame, centroids, view] = setup::frame(&graph).map(|spec| crate::fracture::make(gpu, &spec));
         let sync = gpu.compute(&shaders::BLAST_FRACTURE, "blast_sync", &FRACTURE_BINDINGS);
         let virial = gpu.compute(&shaders::BLAST_VIRIAL, "blast_virial", &VIRIAL_BINDINGS);
-        let centroids: Vec<[f32; 4]> = graph.bonds.iter().map(|b| f4(b.centroid)).collect();
-        let centroids = gpu.storage("blast bond centroids", &if centroids.is_empty() { vec![[0.0f32; 4]] } else { centroids });
         let loads = gpu.compute(&shaders::BLAST_FRACTURE, "blast_loads", &FRACTURE_BINDINGS);
         let breaks = gpu.compute(&shaders::BLAST_FRACTURE, "blast_breaks", &FRACTURE_BINDINGS);
         let solver = GpuBlastSolver::new(gpu, graph, materials);
-        let view = gpu.storage("blast stress view", &vec![0u32; solver.graph.node_count().max(1)]);
         let view_kernels = [gpu.compute(&shaders::BLAST_VIEW, "blast_view_clear", &VIEW_BINDINGS), gpu.compute(&shaders::BLAST_VIEW, "blast_view", &VIEW_BINDINGS)];
         let view_bind = {
             let b = &solver.buffers;
-            gpu.bind(&view_kernels[0].group, &[&b.params, &b.bonds, &b.out, &b.geometry, &b.materials, &view])
+            gpu.bind(&view_kernels[0].group, &slots(&setup::VIEW, |x| if x == Buffer::View { &view } else { b.solver(x) }, None))
         };
         BlastFrame {
             stress_view: false,
@@ -989,20 +759,18 @@ impl BlastFrame {
         }
     }
 
+    /// Diagnostic (the set-up's check): the frame's own buffers, by name.
+    #[doc(hidden)]
+    pub fn owned_buffers(&self) -> Vec<(Buffer, &wgpu::Buffer)> {
+        [Buffer::NodeFrame, Buffer::Centroids, Buffer::View].iter().map(|&b| (b, self.own(b))).collect()
+    }
+
     /// Loads on chunks for the coming frame alone (PhysX's `setChunkLoads`: a frame without
     /// new loads has none). A host stimulus: the only upload it makes.
     pub fn set_chunk_loads(&mut self, gpu: &Gpu, loads: &[ChunkLoad]) -> Result<(), String> {
-        let n = self.solver.graph.node_count();
-        if let Some(l) = loads.iter().find(|l| l.chunk as usize >= n) {
-            return Err(format!("chunk load on chunk {} of {n}", l.chunk));
-        }
         // The last loads' rows cleared, then the new ones written.
-        for &k in &self.loaded {
-            gpu.write_buffer(&self.node_frame, (16 * (NODE_FRAME * k as usize + 2)) as u64, bytemuck::cast_slice(&[[0.0f32; 4]; 4]));
-        }
-        for l in loads {
-            let rows = [f4(l.force), f4(l.impulse), f4(l.torque), f4(l.angular_impulse)];
-            gpu.write_buffer(&self.node_frame, (16 * (NODE_FRAME * l.chunk as usize + 2)) as u64, bytemuck::cast_slice(&rows));
+        for w in writes::chunk_loads(self.solver.graph.node_count(), &self.loaded, loads)? {
+            gpu.write_buffer(self.own(w.buf), w.offset, &w.bytes);
         }
         self.loaded = loads.iter().map(|l| l.chunk).collect();
         self.chunk_loads = !loads.is_empty();
@@ -1011,30 +779,23 @@ impl BlastFrame {
 
     /// Bind the fracture's buffers (again whenever they change).
     pub fn bind(&mut self, gpu: &Gpu, f: &FractureBuffers) {
-        let b = &self.solver.buffers;
-        self.bind = Some(gpu.bind(
-            &self.loads.group,
-            &[
-                &b.params,
-                f.work,
-                f.atom,
-                f.frames,
-                f.bodies,
-                f.loads,
-                &self.node_frame,
-                &b.accel,
-                &b.bonds,
-                &b.topo,
-                &b.x,
-            ],
-        ));
+        self.bind = Some(gpu.bind(&self.loads.group, &slots(&setup::FRACTURE, |x| self.own(x), Some(f))));
         (self.w_alive, self.a_dirty, self.a_counters) = (f.w_alive, f.a_dirty, f.a_counters);
         (self.a_events, self.ev_broken_cap) = (f.a_events, f.ev_broken_cap);
-        self.virial_bind = f.crush.map(|(crush_rw, at)| {
-            let b = &self.solver.buffers;
-            let bind = gpu.bind(&self.virial.group, &[&b.params, &b.nodes, &b.refs, &b.bonds, &b.x, &b.stiffness, &self.centroids, &self.node_frame, crush_rw]);
+        self.virial_bind = f.crush.map(|(_, at)| {
+            let bind = gpu.bind(&self.virial.group, &slots(&setup::VIRIAL, |x| self.own(x), Some(f)));
             (bind, at)
         });
+    }
+
+    /// The frame's own buffer `b`, else the solver's.
+    fn own(&self, b: Buffer) -> &wgpu::Buffer {
+        match b {
+            Buffer::NodeFrame => &self.node_frame,
+            Buffer::Centroids => &self.centroids,
+            Buffer::View => &self.view,
+            b => self.solver.buffers.solver(b),
+        }
     }
 
     /// The plan's commands (`stress_layout::plan::solver`), in order.
@@ -1123,13 +884,8 @@ impl BlastFrame {
     /// gradual damage), before the fracture's gate and split.
     pub fn record(&mut self, encoder: &mut wgpu::CommandEncoder, dt: f64) {
         let bind = self.bind.as_ref().expect("BlastFrame::bind before record");
-        let mut p = self.solver.params(true, true, dt, true);
-        let g = self.gravity;
-        p.gravity = [g.x as f32, g.y as f32, g.z as f32, 0.0];
-        (p.w_alive, p.a_dirty, p.a_counters) = (self.w_alive, self.a_dirty, self.a_counters);
-        (p.a_events, p.ev_broken_cap) = (self.a_events, self.ev_broken_cap);
-        p.chunk_loads = self.chunk_loads as u32;
-        p.r_virial = self.virial_bind.as_ref().map_or(0, |v| v.1);
+        let words = writes::FractureWords { w_alive: self.w_alive, a_dirty: self.a_dirty, a_counters: self.a_counters, a_events: self.a_events, ev_broken_cap: self.ev_broken_cap };
+        let p = writes::frame_params(self.solver.params(true, true, dt, true), self.gravity, words, self.chunk_loads, self.virial_bind.as_ref().map_or(0, |v| v.1));
         self.chunk_loads = false;
         self.solver.write_params(&p);
         let (n, m) = (
