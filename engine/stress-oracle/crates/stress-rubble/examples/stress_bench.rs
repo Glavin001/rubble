@@ -27,6 +27,12 @@
 //!       [--set shots]       (the fracture world's regimes: shots into anchored walls, a
 //!                           weight on a cantilever plate, the idle house; run the oracle on
 //!                           them with `--config realtime` for the reference)
+//!       fracture-gpu only, the fracture world's options (`threshold::FractureOptions`;
+//!       unset: the profile's own):
+//!       [--contact-fracture on|off] [--strike hertz|analytic|analytic-no-work|radial:MM]
+//!       [--strike-prediction on|off] [--impact-response off|static|dynamic]
+//!       [--toi-ccd on|off] [--crush on|off]; `--config blast_gpu` runs vibe-land's GPU
+//!       stress solver deciding the bonds
 
 use std::time::Instant;
 
@@ -75,6 +81,54 @@ static PACK_MASSES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBoo
 /// `--config PROFILE`: a capability profile (`stress_ref::capability`), set before the
 /// scenes load.
 static PROFILE: std::sync::OnceLock<stress_ref::capability::Profile> = std::sync::OnceLock::new();
+/// The fracture world's options (`--solver fracture-gpu`): `--contact-fracture`,
+/// `--strike`, `--strike-prediction`, `--impact-response`, `--toi-ccd`, `--crush` (each
+/// `None` / off unless given: the profile's own, `threshold::FractureOptions`).
+#[cfg(feature = "gpu")]
+static FRACTURE_OPTIONS: std::sync::Mutex<stress_rubble::threshold::FractureOptions> = std::sync::Mutex::new(stress_rubble::threshold::FractureOptions { contact: None, toi_ccd: None, crush: false, strike_prediction: None, strike: None, impact_response: None });
+
+/// `on` / `off` (a fracture-gpu switch).
+#[cfg(feature = "gpu")]
+fn on_off(flag: &str, v: &str) -> bool {
+    match v {
+        "on" => true,
+        "off" => false,
+        _ => panic!("{flag} {v}: on or off"),
+    }
+}
+
+/// A fracture-gpu option flag and its value, set into `FRACTURE_OPTIONS`; false when
+/// `flag` is not one.
+#[cfg(feature = "gpu")]
+fn fracture_flag(flag: &str, v: &str) -> bool {
+    use stress_ref::capability::{ImpactResponse, PulseModel, StrikeModel};
+    let mut o = FRACTURE_OPTIONS.lock().unwrap();
+    match flag {
+        "--contact-fracture" => o.contact = Some(on_off(flag, v)),
+        "--strike-prediction" => o.strike_prediction = Some(on_off(flag, v)),
+        "--toi-ccd" => o.toi_ccd = Some(on_off(flag, v)),
+        "--crush" => o.crush = on_off(flag, v),
+        "--strike" => {
+            o.strike = Some(match v {
+                "hertz" => StrikeModel::Hertz,
+                "analytic" => StrikeModel::Analytic { fracture_work: true },
+                "analytic-no-work" => StrikeModel::Analytic { fracture_work: false },
+                r if r.starts_with("radial:") => StrikeModel::Radial { radius_mm: r["radial:".len()..].parse().unwrap_or_else(|_| panic!("--strike {v}: radial:MILLIMETRES")) },
+                _ => panic!("--strike {v}: hertz, analytic, analytic-no-work or radial:MM"),
+            })
+        }
+        "--impact-response" => {
+            o.impact_response = match v {
+                "off" => None,
+                "static" => Some(ImpactResponse { pulse: PulseModel::Static, ..ImpactResponse::default() }),
+                "dynamic" => Some(ImpactResponse { pulse: PulseModel::Dynamic, ..ImpactResponse::default() }),
+                _ => panic!("--impact-response {v}: off, static or dynamic"),
+            }
+        }
+        _ => return false,
+    }
+    true
+}
 
 /// Any scene packs (`--pack PATH`, repeatable), each intact (idle) and rammed, as `packs`.
 pub fn packs_at(paths: &[std::path::PathBuf], seconds: f64) -> Vec<(String, Scene)> {
@@ -451,7 +505,8 @@ fn run_fracture_gpu(gpu: &stress_gpu::gpu::Gpu, scene: &Scene) -> Run {
     });
     let mut s = scene.clone();
     s.materials.entry("projectile".into()).or_insert_with(stress_ref::builders::elastic_steel);
-    let mut w = stress_rubble::threshold::ThresholdWorld::with_profile(gpu, &s, radius, mass, profile).unwrap_or_else(|e| panic!("fracture world: {e}"));
+    let options = *FRACTURE_OPTIONS.lock().unwrap();
+    let mut w = stress_rubble::threshold::ThresholdWorld::with_options(gpu, &s, radius, mass, profile, options).unwrap_or_else(|e| panic!("fracture world: {e}"));
     if let Some(i) = shot {
         w.launch(gpu, i);
     }
@@ -479,7 +534,7 @@ fn run_fracture_gpu(gpu: &stress_gpu::gpu::Gpu, scene: &Scene) -> Run {
     let wall = w.tables.chunk_body.first().map_or(0, |&b| b as usize);
     let record = w.fracture.strike_records(gpu).get(wall).copied().unwrap_or_default();
     let fracture = serde_json::json!({
-        "profile": profile.name(), "error": c.error, "pieces": c.pieces,
+        "profile": profile.name(), "options": format!("{options:?}"), "error": c.error, "pieces": c.pieces,
         "strikes": {"bounce": c.bounces, "crater": c.craters, "spall": c.spalls, "perforate": c.perforations},
         "peak_utilization": c.peak_utilization,
         "last_strike": {"thickness": record.thickness, "ballistic_speed": record.ballistic_speed, "residual_speed": record.residual_speed, "outcome": record.outcome},
@@ -708,6 +763,12 @@ fn main() {
             }
             "--seconds" => seconds = args.next().and_then(|v| v.parse().ok()).expect("--seconds S"),
             "--repeats" => repeats = args.next().and_then(|v| v.parse().ok()).expect("--repeats N"),
+            // The fracture world's options (`--solver fracture-gpu`; FRACTURE_OPTIONS).
+            #[cfg(feature = "gpu")]
+            flag @ ("--contact-fracture" | "--strike" | "--strike-prediction" | "--impact-response" | "--toi-ccd" | "--crush") => {
+                let v = args.next().unwrap_or_else(|| panic!("{flag} VALUE"));
+                fracture_flag(flag, &v);
+            }
             other => panic!("unknown argument {other}"),
         }
     }
