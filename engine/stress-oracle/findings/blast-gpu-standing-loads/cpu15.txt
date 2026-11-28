@@ -1,0 +1,66 @@
+plate_weight under blast_gpu: 24 nodes, 37 bonds, 1 materials; gravity [0.0, 0.0, -9.81]; settings BlastSettings { max_iterations: 16, tolerance: 0.001, warm_start: true, mass_weighting: Native, compliance: true, bend_gain_max: 3.0, fibres: true, damage_rate: 2.0, solver: Native, force_tolerance: 0.0, first_preconditioner: Identity, carry_krylov: None, section_bending: false }
+  scene.blast authored: false; methods.blast_model true
+  material 0: BlastMaterial { compression_elastic: 30000000.0, compression_fatal: 30000000.0, tension_elastic: 3000000.0, tension_fatal: 3000000.0, shear_elastic: 4500000.0, shear_fatal: 4500000.0, residual_area_fraction: 0.0, modulus: 30000000000.0, shear_friction: 0.0, shear_capacity_limit: 0.0 }
+  length scale 0.0500 m, mass scale 2.4000 kg; tip node 15 at Vec3 { x: 0.75, y: 2.7755575615628914e-17, z: 1.05 } mass 2.4000 kg
+  root bond 0: nodes [0, 1] centroid Vec3 { x: 0.1, y: -0.09999999999999999, z: 1.05 } normal Vec3 { x: 1.0, y: 0.0, z: 0.0 } area 1.0000e-2 node distance 0.1000 | S_t1 3.3333e-3 S_t2 3.3333e-3 m^3 under blast_model (this profile's scene), 1.6667e-4 1.6667e-4 geometric (load_path's scene), width [0.1, 0.10000000000000009]
+    bending stress per N m: solver 3.0000e2 (gain 3.000 / area), square patch 6/a^3 6.0000e3, geometric 1/S 6.0000e3: the solver's is 20.00x below the section's
+  root bond 15: nodes [8, 9] centroid Vec3 { x: 0.1, y: 2.7755575615628914e-17, z: 1.05 } normal Vec3 { x: 1.0, y: 0.0, z: 0.0 } area 1.0000e-2 node distance 0.1000 | S_t1 3.3333e-3 S_t2 3.3333e-3 m^3 under blast_model (this profile's scene), 1.6667e-4 1.6667e-4 geometric (load_path's scene), width [0.1, 0.10000000000000009]
+    bending stress per N m: solver 3.0000e2 (gain 3.000 / area), square patch 6/a^3 6.0000e3, geometric 1/S 6.0000e3: the solver's is 20.00x below the section's
+  root bond 30: nodes [16, 17] centroid Vec3 { x: 0.1, y: 0.1, z: 1.05 } normal Vec3 { x: 1.0, y: 0.0, z: 0.0 } area 1.0000e-2 node distance 0.1000 | S_t1 3.3333e-3 S_t2 3.3333e-3 m^3 under blast_model (this profile's scene), 1.6667e-4 1.6667e-4 geometric (load_path's scene), width [0.10000000000000002, 0.10000000000000009]
+    bending stress per N m: solver 3.0000e2 (gain 3.000 / area), square patch 6/a^3 6.0000e3, geometric 1/S 6.0000e3: the solver's is 20.00x below the section's
+
+== gravity alone (tip input Vec3 { x: 0.0, y: 0.0, z: -9.81 } m/s^2) ==
+  frame 0: 1 islands, iterations [16], converged [false], skipped [false]; largest stress/fatal 0.0058 (bond 0), damage commands 0, would break 0
+  frame 1: 1 islands, iterations [7], converged [true], skipped [false]; largest stress/fatal 0.0058 (bond 0), damage commands 0, would break 0
+  frame 2: 1 islands, iterations [0], converged [true], skipped [false]; largest stress/fatal 0.0058 (bond 0), damage commands 0, would break 0
+  frame 14: 1 islands, iterations [0], converged [true], skipped [true]; largest stress/fatal 0.0058 (bond 0), damage commands 0, would break 0
+  converged solve: iterations [29] converged [true]
+  root bond 0: converged force Vec3 { x: 0.0, y: 0.0, z: -164.80799999999303 } N, moment Vec3 { x: -8.024950364903245e-13, y: -57.68280000000007, z: 0.0 } N m; per-frame solve after 15 frames force Vec3 { x: 0.0, y: 0.0, z: -164.8103963412468 } moment Vec3 { x: -1.3453674291567169e-5, y: -57.682929571361925, z: 0.0 }
+    solver's stress (bend gain capped at 3): normal +0.0000e0 shear 1.6481e4 bend 1.7305e4 -> tension 1.7305e4 compression 1.7305e4 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 0.0058
+    verdict: multiplier 0.0000e0, command false, damage 0.0000e0 of health 1.0000e-2
+    same wrench, uncapped square-patch section (6/a^3, a measurement): normal +0.0000e0 shear 1.6481e4 bend 3.4610e5 -> tension 3.4610e5 compression 3.4610e5 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 0.1154
+    verdict uncapped: multiplier 0.0000e0, command false, breaks false
+  root bond 15: converged force Vec3 { x: 0.0, y: 0.0, z: -164.8080000000129 } N, moment Vec3 { x: -1.552402728363934e-15, y: -57.68280000000014, z: 0.0 } N m; per-frame solve after 15 frames force Vec3 { x: 0.0, y: 0.0, z: -164.81113938474306 } moment Vec3 { x: -1.2752515633282263e-15, y: -57.68287812357296, z: 0.0 }
+    solver's stress (bend gain capped at 3): normal +0.0000e0 shear 1.6481e4 bend 1.7305e4 -> tension 1.7305e4 compression 1.7305e4 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 0.0058
+    verdict: multiplier 0.0000e0, command false, damage 0.0000e0 of health 1.0000e-2
+    same wrench, uncapped square-patch section (6/a^3, a measurement): normal +0.0000e0 shear 1.6481e4 bend 3.4610e5 -> tension 3.4610e5 compression 3.4610e5 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 0.1154
+    verdict uncapped: multiplier 0.0000e0, command false, breaks false
+  root bond 30: converged force Vec3 { x: 0.0, y: 0.0, z: -164.8079999999926 } N, moment Vec3 { x: 7.979382929147108e-13, y: -57.682800000000086, z: 0.0 } N m; per-frame solve after 15 frames force Vec3 { x: 0.0, y: 0.0, z: -164.81039634124664 } moment Vec3 { x: 1.3453674287950062e-5, y: -57.682929571361925, z: 0.0 }
+    solver's stress (bend gain capped at 3): normal +0.0000e0 shear 1.6481e4 bend 1.7305e4 -> tension 1.7305e4 compression 1.7305e4 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 0.0058
+    verdict: multiplier 0.0000e0, command false, damage 0.0000e0 of health 1.0000e-2
+    same wrench, uncapped square-patch section (6/a^3, a measurement): normal +0.0000e0 shear 1.6481e4 bend 3.4610e5 -> tension 3.4610e5 compression 3.4610e5 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 0.1154
+    verdict uncapped: multiplier 0.0000e0, command false, breaks false
+  root bonds' sum: force Vec3 { x: 0.0, y: 0.0, z: -494.4239999999985 } N, moment Vec3 { x: -6.109146303977668e-15, y: -173.0484000000003, z: 0.0 } N m
+  beam theory: root shear 494.4 N, root moment 173.0 N m (the ball's arm 0.620 m); section 0.30 x 0.10 m, S = b h^2/6 = 5.0000e-4 m^3: bending stress M/S = 3.4610e5 Pa against tensile 3.00e6
+  load path (load_path's scene: geometric sections and stiffnesses; f64 direct CG, 34 iterations, residual 4.2e-14):
+    root bond 0: local force (s1, s2, n) Vec3 { x: 0.0, y: -164.80799999999894, z: 0.0 } N, moment (b1, b2, t) Vec3 { x: 57.68279999999994, y: 0.0, z: 8.543211050659879e-15 } N m; fibre tension N/A + |M1|/S1 + |M2|/S2 = 3.4610e5 Pa = 0.115 x tensile 3.00e6
+    root bond 15: local force (s1, s2, n) Vec3 { x: 0.0, y: -164.80799999999945, z: 0.0 } N, moment (b1, b2, t) Vec3 { x: 57.682799999999915, y: 0.0, z: 8.545260450796892e-15 } N m; fibre tension N/A + |M1|/S1 + |M2|/S2 = 3.4610e5 Pa = 0.115 x tensile 3.00e6
+    root bond 30: local force (s1, s2, n) Vec3 { x: 0.0, y: -164.80799999999846, z: 0.0 } N, moment (b1, b2, t) Vec3 { x: 57.68279999999994, y: 0.0, z: 3.141805685691814e-15 } N m; fibre tension N/A + |M1|/S1 + |M2|/S2 = 3.4610e5 Pa = 0.115 x tensile 3.00e6
+
+== gravity + the ball's weight on the tip (tip input Vec3 { x: 0.0, y: 0.0, z: -1031.685 } m/s^2) ==
+  frame 0: 1 islands, iterations [16], converged [false], skipped [false]; largest stress/fatal 0.0589 (bond 15), damage commands 0, would break 0
+  frame 1: 1 islands, iterations [8], converged [true], skipped [false]; largest stress/fatal 0.0589 (bond 15), damage commands 0, would break 0
+  frame 2: 1 islands, iterations [0], converged [true], skipped [false]; largest stress/fatal 0.0589 (bond 15), damage commands 0, would break 0
+  frame 14: 1 islands, iterations [0], converged [true], skipped [true]; largest stress/fatal 0.0589 (bond 15), damage commands 0, would break 0
+  converged solve: iterations [28] converged [true]
+  root bond 0: converged force Vec3 { x: 0.0, y: 0.0, z: -981.9518311101732 } N, moment Vec3 { x: 0.09197773275549131, y: -589.0437810271602, z: 0.0 } N m; per-frame solve after 15 frames force Vec3 { x: 0.0, y: 0.0, z: -981.7149299134143 } moment Vec3 { x: 0.09176218332835705, y: -589.0023030327692, z: 0.0 }
+    solver's stress (bend gain capped at 3): normal +0.0000e0 shear 9.8223e4 bend 1.7671e5 -> tension 1.7671e5 compression 1.7671e5 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 0.0589
+    verdict: multiplier 0.0000e0, command false, damage 0.0000e0 of health 1.0000e-2
+    same wrench, uncapped square-patch section (6/a^3, a measurement): normal +0.0000e0 shear 9.8638e4 bend 3.5343e6 -> tension 3.5343e6 compression 3.5343e6 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 1.1781
+    verdict uncapped: multiplier 5.3426e5, command true, breaks true
+  root bond 15: converged force Vec3 { x: 0.0, y: 0.0, z: -983.020337789119 } N, moment Vec3 { x: 9.806940280027621e-15, y: -589.0858379453491, z: 0.0 } N m; per-frame solve after 15 frames force Vec3 { x: 0.0, y: 0.0, z: -982.7401151484119 } moment Vec3 { x: -1.7012170782684278e-14, y: -589.0433101323146, z: 0.0 }
+    solver's stress (bend gain capped at 3): normal +0.0000e0 shear 9.8302e4 bend 1.7673e5 -> tension 1.7673e5 compression 1.7673e5 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 0.0589
+    verdict: multiplier 0.0000e0, command false, damage 0.0000e0 of health 1.0000e-2
+    same wrench, uncapped square-patch section (6/a^3, a measurement): normal +0.0000e0 shear 9.8302e4 bend 3.5345e6 -> tension 3.5345e6 compression 3.5345e6 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 1.1782
+    verdict uncapped: multiplier 5.3452e5, command true, breaks true
+  root bond 30: converged force Vec3 { x: 0.0, y: 0.0, z: -981.9518311101697 } N, moment Vec3 { x: -0.09197773275552021, y: -589.0437810271603, z: 0.0 } N m; per-frame solve after 15 frames force Vec3 { x: 0.0, y: 0.0, z: -981.7149299134137 } moment Vec3 { x: -0.0917621833284033, y: -589.0023030327692, z: 0.0 }
+    solver's stress (bend gain capped at 3): normal +0.0000e0 shear 9.8223e4 bend 1.7671e5 -> tension 1.7671e5 compression 1.7671e5 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 0.0589
+    verdict: multiplier 0.0000e0, command false, damage 0.0000e0 of health 1.0000e-2
+    same wrench, uncapped square-patch section (6/a^3, a measurement): normal +0.0000e0 shear 9.8638e4 bend 3.5343e6 -> tension 3.5343e6 compression 3.5343e6 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 1.1781
+    verdict uncapped: multiplier 5.3426e5, command true, breaks true
+  root bonds' sum: force Vec3 { x: 0.0, y: 0.0, z: -2946.924000009462 } N, moment Vec3 { x: -1.9081958235744878e-14, y: -1767.1733999996698, z: 0.0 } N m
+  beam theory: root shear 2946.9 N, root moment 1693.6 N m (the ball's arm 0.620 m); section 0.30 x 0.10 m, S = b h^2/6 = 5.0000e-4 m^3: bending stress M/S = 3.3872e6 Pa against tensile 3.00e6
+  load path (load_path's scene: geometric sections and stiffnesses; f64 direct CG, 34 iterations, residual 2.1e-13):
+    root bond 0: local force (s1, s2, n) Vec3 { x: 0.0, y: -982.1702534173295, z: 0.0 } N, moment (b1, b2, t) Vec3 { x: 564.5241324970361, y: 0.0, z: -0.030663086195832273 } N m; fibre tension N/A + |M1|/S1 + |M2|/S2 = 3.3871e6 Pa = 1.129 x tensile 3.00e6
+    root bond 15: local force (s1, s2, n) Vec3 { x: 0.0, y: -982.5834931653518, z: 0.0 } N, moment (b1, b2, t) Vec3 { x: 564.5501350059327, y: 0.0, z: 1.970190828866147e-13 } N m; fibre tension N/A + |M1|/S1 + |M2|/S2 = 3.3873e6 Pa = 1.129 x tensile 3.00e6
+    root bond 30: local force (s1, s2, n) Vec3 { x: 0.0, y: -982.1702534173214, z: 0.0 } N, moment (b1, b2, t) Vec3 { x: 564.5241324970359, y: 0.0, z: 0.030663086196029494 } N m; fibre tension N/A + |M1|/S1 + |M2|/S2 = 3.3871e6 Pa = 1.129 x tensile 3.00e6
