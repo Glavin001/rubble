@@ -79,6 +79,18 @@ def main():
     assert sm["impact"]["matches"] == 2 and sm["impact"]["scenes"] == 2
     close(sm["standing"]["score"], pa["score"] / 2)
     assert sm["standing"]["matches"] == 0 and sm["standing"]["scenes"] == 2
+    # Frame time: only "shot" has frames after the first 5 (6..10 and 5..10 over its two
+    # repeats, worst 10 ms): one timed scene, past 120 Hz (8.33 ms), not 60 Hz (16.7 ms);
+    # the fixture has no frame_dt, so no scene counts against its own frame.
+    fr = sm["frames"]
+    close(fr["steady_worst_ms"], 10.0)
+    assert fr["steady_worst_scene"] == "shot" and fr["scenes_timed"] == 1
+    assert (fr["over_120hz"], fr["over_60hz"], fr["over_own_frame"]) == (1, 0, 0)
+    # A scene at 1 ms frames counts against its own frame past 1 ms.
+    one = {"regime": "x", "frame_dt": 1e-3, "configs": {"m": {"frames": {"worst_after_warmup_ms": 1.5}}}}
+    sixty = {"regime": "y", "frame_dt": 1 / 60, "configs": {"m": {"frames": {"worst_after_warmup_ms": 9.0}}}}
+    f2 = ds.frame_summary([one, sixty], "m")
+    assert (f2["over_120hz"], f2["over_60hz"], f2["over_own_frame"], f2["steady_worst_scene"]) == (1, 0, 1, "y")
 
     # shot_depth decides when present: beyond the structures is through, whatever the speed.
     assert ds.outcome({"shot_depth": 0.3, "ram": 1.0, "broken_bonds": 9}, "impact", [0, 250, 0]) == "through"
@@ -96,6 +108,7 @@ def main():
         ds.main(["--reference", str(recs), "--run", f"a={FIX / 'model_a.jsonl'}", "--kind", "idle=standing", "--md", str(d / "o.md"), "--json", str(d / "o.json")])
         md = (d / "o.md").read_text()
         assert "| a | 8 (0/2 outcomes) | 86 (2/2 outcomes) |" in md, md
+        assert "| a | 8 (0/2 outcomes) | 86 (2/2 outcomes) | 10.0 (shot) | 1 / 0 / 0 of 1 |" in md, md
         assert "**stands**" in md and "failed: frame: out of contacts" in md
         close(json.loads((d / "o.json").read_text())["summary"]["a"]["impact"]["score"], sm["impact"]["score"])
     print("test_destruction_score: ok")

@@ -40,6 +40,11 @@ the configuration lacks or failed scores 0):
 - standing scene: 100 x (0.5 x class match + 0.5 x max(0, 1 - |log2 bonds ratio| / 3)).
 A bond count 8 times off (or 1/8) gets no bond credit. Fragments and frame time are shown
 but not scored. The formula is fixed here, not fitted to any model.
+
+Frame time per configuration (shown, not scored): its steady frame, the largest "worst after
+the first 5 frames" over its scenes, and how many scenes' steady frame exceeds 8.33 ms
+(120 Hz), 16.7 ms (60 Hz) and the scene's own frame (`frame_dt`; a scene stepped at
+1 ms frames is real time only under 1 ms).
 """
 
 import argparse
@@ -54,6 +59,8 @@ THROUGH_FRACTION = 0.05  # of the initial speed
 THROUGH_FLOOR = 2.0  # m/s
 BOND_SPAN = 3.0  # log2 units: |ratio| of 8 gets no bond credit
 WARMUP = 5  # frames left out of "worst after warm-up"
+HZ120_MS = 1000.0 / 120.0
+HZ60_MS = 1000.0 / 60.0
 
 
 def load_lines(path: Path) -> list[dict]:
@@ -156,6 +163,7 @@ def score(reference: list[dict], runs: dict[str, list[dict]], kinds: dict[str, s
             "regime": regime,
             "kind": kind,
             "initial_speed": s0,
+            "frame_dt": ref.get("frame_dt"),
             "reference": {"outcome": outcome(ref, kind, v0), "exit_speed": ref["ram"], "broken_bonds": ref["broken_bonds"], "fragments": ref["fragments"], "digest": ref.get("digest"), "frames": frame_stats(rlines)},
             "configs": {},
         }
@@ -196,7 +204,27 @@ def score(reference: list[dict], runs: dict[str, list[dict]], kinds: dict[str, s
         for kind in ("standing", "impact"):
             xs = [s["configs"][name]["score"] for s in scenes if s["kind"] == kind]
             summary[name][kind] = {"score": sum(xs) / len(xs) if xs else None, "scenes": len(xs), "matches": sum(1 for s in scenes if s["kind"] == kind and s["configs"][name].get("match"))}
+        summary[name]["frames"] = frame_summary(scenes, name)
     return {"scenes": scenes, "summary": summary}
+
+
+def frame_summary(scenes: list[dict], name: str) -> dict:
+    """`name`'s steady frame over the scenes (worst after warm-up), and the scenes past
+    120 Hz, 60 Hz and their own frame."""
+    steady = []
+    for s in scenes:
+        f = (s["configs"][name].get("frames") or {}).get("worst_after_warmup_ms")
+        if f is not None:
+            steady.append((f, s["regime"], s.get("frame_dt")))
+    worst = max(steady) if steady else None
+    return {
+        "steady_worst_ms": worst[0] if worst else None,
+        "steady_worst_scene": worst[1] if worst else None,
+        "scenes_timed": len(steady),
+        "over_120hz": sum(1 for f, _, _ in steady if f > HZ120_MS),
+        "over_60hz": sum(1 for f, _, _ in steady if f > HZ60_MS),
+        "over_own_frame": sum(1 for f, _, dt in steady if dt and f > 1000.0 * dt),
+    }
 
 
 def fmt(x, digits=1):
@@ -211,7 +239,9 @@ def markdown(result: dict) -> str:
         exit_ref = fmt(r["exit_speed"]) if s["kind"] == "impact" else "—"
         rf = r["frames"]
         frames = f"{fmt(rf['median_ms'])} / {fmt(rf['p95_ms'])} / {fmt(rf['worst_after_warmup_ms'])}" if rf else "—"
-        out.append(f"| {s['regime']} ({s['kind']}, {fmt(s['initial_speed'], 0)} m/s) | reference | {r['outcome']} | {exit_ref} | {r['broken_bonds']:.0f} | {r['fragments']:.0f} | {frames} | |")
+        dt = s.get("frame_dt")
+        frame = f", {fmt(1000 * dt, 0)} ms frames" if dt and abs(dt - 1 / 60) > 1e-9 else ""
+        out.append(f"| {s['regime']} ({s['kind']}, {fmt(s['initial_speed'], 0)} m/s{frame}) | reference | {r['outcome']} | {exit_ref} | {r['broken_bonds']:.0f} | {r['fragments']:.0f} | {frames} | |")
         for n in names:
             c = s["configs"][n]
             if c.get("missing") or c.get("failed"):
@@ -224,11 +254,13 @@ def markdown(result: dict) -> str:
             frames = f"{fmt(f['median_ms'])} / {fmt(f['p95_ms'])} / {fmt(f['worst_after_warmup_ms'])}" if f else "—"
             note = "" if c["repeats_agree"] else " (repeats differ)"
             out.append(f"| | {n} | {mark}{note} | {exit_} | {c['broken_bonds']:.0f} ({c['bonds_log2']:+.2f}) | {c['fragments']:.0f} ({c['fragments_log2']:+.2f}) | {frames} | {c['score']:.0f} |")
-    out += ["", "| Model | Standing-load score | Impact score |", "|---|---|---|"]
+    out += ["", "| Model | Standing-load score | Impact score | Steady frame ms, worst (scene) | Scenes over 8.3 / 16.7 ms / own frame |", "|---|---|---|---|---|"]
     for n in names:
         sm = result["summary"][n]
         cell = lambda k: f"{fmt(sm[k]['score'], 0)} ({sm[k]['matches']}/{sm[k]['scenes']} outcomes)" if sm[k]["scenes"] else "—"
-        out.append(f"| {n} | {cell('standing')} | {cell('impact')} |")
+        fr = sm["frames"]
+        steady = f"{fmt(fr['steady_worst_ms'])} ({fr['steady_worst_scene']})" if fr["steady_worst_ms"] is not None else "—"
+        out.append(f"| {n} | {cell('standing')} | {cell('impact')} | {steady} | {fr['over_120hz']} / {fr['over_60hz']} / {fr['over_own_frame']} of {fr['scenes_timed']} |")
     return "\n".join(out) + "\n"
 
 
