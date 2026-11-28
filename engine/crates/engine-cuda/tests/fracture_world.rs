@@ -142,6 +142,12 @@ fn the_coverage_fixtures_take_their_paths_and_repeat_bit_for_bit() {
         ("wall_shot_gated.threshold", 10),
         ("house_breaks.threshold", 12),
         ("crush_wall.threshold", 8),
+        // When present (make.sh writes them; not committed): the other profiles' wall
+        // shot, so a sanitizer run covers the load path's, the analytic strike's and the
+        // stress solver's kernels too.
+        ("wall_shot_spall.load_path", 4),
+        ("wall_shot_spall.impact_local", 4),
+        ("wall_shot_spall.blast_gpu", 4),
     ] {
         let path = format!("{dir}/{name}.ffx");
         let Ok(bytes) = std::fs::read(&path) else {
@@ -178,7 +184,7 @@ fn the_coverage_fixtures_take_their_paths_and_repeat_bit_for_bit() {
                 assert_eq!(a[9].0, 0, "{name}: bonds broke before the host's breaks");
                 assert_eq!(a[10].0, 40, "{name}: the host's 40 breaks at frame 10");
             }
-            _ => {
+            "crush_wall.threshold" => {
                 assert!(last.1 > 0, "{name}: no chunk crushed");
                 assert_eq!(
                     a.iter().map(|f| f.2).sum::<usize>() as u32,
@@ -186,6 +192,7 @@ fn the_coverage_fixtures_take_their_paths_and_repeat_bit_for_bit() {
                     "{name}: every crush's event read back"
                 );
             }
+            _ => assert!(last.0 > 0, "{name}: the shot broke nothing"),
         }
         eprintln!("{name}: {frames} frames, last {last:?}");
         ran += 1;
