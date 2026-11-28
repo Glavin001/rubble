@@ -1858,3 +1858,26 @@ crossings.
 
 Failed: the rounds do not fall. They come from rows linearised again as their features turn within
 the solve (the re-linearisation above), not from pairs missing at the start.
+
+**Why the rounds continue: the solve does not settle, not new rows** (`DAT_VDBG`, head 100, 0.3 s,
+2026-11-28; each pass's rounds by their index):
+
+| round | passes still running | hits | fresh rows | re-linearised rows | the solve before settled |
+|---|---|---|---|---|---|
+| 0 | 662 | 90,630 | 90,630 | 0 | |
+| 1 | 300 | 46,233 | 2,413 | 1,246 | 16 |
+| 2 | 266 | 46,681 | 458 | 428 | 0 |
+| 3 | 261 | 46,988 | 194 | 189 | 0 |
+| 4 | 251 | 46,721 | 104 | 104 | 0 |
+| 5-7 | 249-241 | ~46,500 | 82-47 | 82-47 | 0 |
+
+- 362 of the 662 passes end after one round. About 250 (38 %) run all eight: their solves never
+  settle within 32 iterations, so each round tests the same ~185 pairs again (hits stay ~46,500
+  a round) and adds under one row a pass. Those passes are the zones and most of the cost: 8 ×
+  32 iterations.
+- So the iterations go to one problem: on the hard passes, the solve does not reach the settle
+  tolerance. It stalls on rows with small weights at crowded nodes (the trace above). Re-fitted
+  rows are a small share.
+- The settle test is part of the energy guarantee: a row pushing past its bound does work
+  λ·excess/2, so loosening it creates energy (the loosened run, +3.8 kJ in ball 100). The lever is
+  a solve that converges on those passes, not a looser test.

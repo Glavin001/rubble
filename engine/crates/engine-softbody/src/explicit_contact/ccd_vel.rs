@@ -728,7 +728,7 @@ impl Ctx<'_> {
             }
             st.spec_rows += rows.len() as u64;
         }
-        for _ in 0..rounds {
+        for round_no in 0..rounds {
             let hit = collide(x1);
             st.rounds += 1;
             if hit.is_empty() {
@@ -852,7 +852,7 @@ impl Ctx<'_> {
                 { let done = Self::keep(&rows, warm, true); *out = rows; return done; }
             }
             if std::env::var("DAT_VDBG").is_ok() {
-                eprintln!("vdbg round {} hits {} fresh {} relin {} settled {} rows {}", st.rounds, hit.len(), fresh, relin, settled, rows.len());
+                eprintln!("vdbg round {} in {round_no} hits {} fresh {} relin {} settled {} rows {}", st.rounds, hit.len(), fresh, relin, settled, rows.len());
             }
             settled = self.solve(&mut rows, &vb, vel, st);
             for v in 0..x1.len() {
