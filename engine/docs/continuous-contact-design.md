@@ -1678,3 +1678,29 @@ the run. Logs in `out/meas/fuse/`.
   automatically cheaper.
 - The 20-30 nodes "inside" by winding number in the velocity runs are counted against a hull
   with 222 open edges. No skin edge crosses a triangle, and none is held.
+
+## The collision skin's open edges, mapped (2026-11-28)
+
+`collision_skin_open_edges` (the ratchet) counts 172 open collision edges of 932 on the
+generated sedan. `vehicle_c2c_overlap` with `LOOPS=1` and `OPEN=1` locates them
+(`out/meas/fuse/loops.txt`, `open_front.txt`):
+
+- **The front metre has 10 open edges, all on the front wheel arches' rims** (`bf_o00-whefr_ao`,
+  `feL_00-whefl_f3`, `feL_02-bf_o06`, ...). The gaps known-bugs S4 traced (the bumper's top and
+  bottom, the hood-fender seams, the corners over the lamps, the belly) are closed by the rigger
+  already: `fill_holes` closes every loop up to 2.5 m round, on by default since 2026-11-24, plus
+  the belly cap and the seam bridges.
+- **The rest are loops longer than 2.5 m**, openings rather than faults: the window openings
+  (glass is visual only, a generated-vehicle principle), the four wheel arches, the doors' and
+  the trunk lid's outlines at their shut lines, and the underside's outlines. The loop walk joins
+  some of them through non-manifold nodes (27 non-manifold edges), so one loop can span a wheel
+  arch and a window. There are also three zero-area slits of 2-3 collinear edges on the rear
+  doors (T-junction cracks).
+- **Evidence that they do not cause the fusion:** in the velocity-contact head-on at 100 + 100
+  (`vel_100.txt`), 12 nodes per car entered the other's hull without crossing a live triangle.
+  Of those, 3 and 1 passed within 5 cm of an open edge (a rear door's outline, the side body
+  behind it), and 6 passed more than 20 cm from any. The cars backed apart.
+- Closing the openings would change the design rather than fix a fault. Covering the windows
+  makes glass a collision surface. Covering a wheel arch flat stands in for the tyre, which
+  steers and turns. A wheelhouse liner, as on a real car, needs nodes of its own, and adding
+  nodes changes the physics (AGENTS.md).
