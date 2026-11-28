@@ -1436,14 +1436,15 @@ struct BlastNode_0
 
 [[kernel]] void blast_motion(uint3 group_0 [[threadgroup_position_in_grid]], uint3 thread_2 [[thread_position_in_threadgroup]], packed_uint4 device* islands_1 [[buffer(1)]], uint device* lists_1 [[buffer(5)]], BlastBond_natural_0 device* bonds_1 [[buffer(4)]], BlastNode_natural_0 device* nodes_1 [[buffer(2)]], BlastParams_0 constant* params_1 [[buffer(0)]], packed_float4 device* motion_1 [[buffer(6)]], uint device* refs_1 [[buffer(3)]])
 {
-    bool second_0;
-    float changed_0;
-    float changed_1;
-    uint best_0;
-    uint other_0;
+    bool centre_ok_0;
+    uint _S182;
+    float unreached_0;
+    float locked_0;
+    uint seed_0;
+    uint seed_1;
     uint r_14;
-    bool _S182;
     bool _S183;
+    bool _S184;
     uint row_0;
     uint col_0;
     float2 value_3;
@@ -1469,7 +1470,7 @@ struct BlastNode_0
     uint k_7 = group_0.x;
     uint4 range_0 = group_uniform4_0(uint4(*(islands_1+k_7)) , tid_3);
     uint n0_1 = range_0.x;
-    uint _S184 = range_0.y;
+    uint n1_1 = range_0.y;
     uint _S185 = range_0.w;
     uint _S186 = range_0.z + tid_3;
     float anchor_0 = 0.0f;
@@ -1488,18 +1489,18 @@ struct BlastNode_0
         {
             if(!((((&kernelContext_40)->nodes_0+b_23.n0_0)->w_lin_0) > 0.0f))
             {
-                second_0 = true;
+                centre_ok_0 = true;
             }
             else
             {
-                second_0 = !((((&kernelContext_40)->nodes_0+b_23.n1_0)->w_lin_0) > 0.0f);
+                centre_ok_0 = !((((&kernelContext_40)->nodes_0+b_23.n1_0)->w_lin_0) > 0.0f);
             }
         }
         else
         {
-            second_0 = false;
+            centre_ok_0 = false;
         }
-        if(second_0)
+        if(centre_ok_0)
         {
             anchor_0 = 1.0f;
         }
@@ -1538,7 +1539,7 @@ struct BlastNode_0
     p_5 = _S189;
     for(;;)
     {
-        if(p_5 < _S184)
+        if(p_5 < n1_1)
         {
         }
         else
@@ -1568,11 +1569,20 @@ struct BlastNode_0
     uint l_1 = 0U;
     for(;;)
     {
-        changed_0 = 0.0f;
+        uint _S192 = n1_1 - n0_1;
+        _S182 = _S192;
+        if(l_1 <= _S192)
+        {
+        }
+        else
+        {
+            break;
+        }
+        unreached_0 = 0.0f;
         p_5 = _S189;
         for(;;)
         {
-            if(p_5 < _S184)
+            if(p_5 < n1_1)
             {
             }
             else
@@ -1580,133 +1590,141 @@ struct BlastNode_0
                 break;
             }
             uint i_12 = (&kernelContext_40)->lists_0[p_5];
-            uint _S192 = level_0(i_12, &kernelContext_40);
-            if(_S192 != 4294967295U)
+            uint _S193 = level_0(i_12, &kernelContext_40);
+            if(_S193 != 4294967295U)
             {
                 p_5 = p_5 + 1024U;
                 continue;
             }
-            BlastNode_natural_0 device* _S193 = (&kernelContext_40)->nodes_0+i_12;
-            BlastNode_natural_0 n_4 = *_S193;
-            best_0 = 4294967295U;
-            second_0 = false;
-            r_14 = (*_S193).ref_begin_0;
+            BlastNode_natural_0 device* _S194 = (&kernelContext_40)->nodes_0+i_12;
+            BlastNode_natural_0 n_4 = *_S194;
+            seed_0 = 4294967295U;
+            centre_ok_0 = false;
+            seed_1 = (*_S194).ref_begin_0;
             for(;;)
             {
-                if(r_14 < (n_4.ref_end_0))
+                if(seed_1 < (n_4.ref_end_0))
                 {
                 }
                 else
                 {
                     break;
                 }
-                uint ref_0 = (&kernelContext_40)->refs_0[r_14];
+                uint ref_0 = (&kernelContext_40)->refs_0[seed_1];
                 uint j_1 = ref_0 & 2147483647U;
                 BlastBond_natural_0 b_24 = (&kernelContext_40)->bonds_0[j_1];
-                bool _S194 = (ref_0 & 2147483648U) != 0U;
-                if(_S194)
+                bool _S195 = (ref_0 & 2147483648U) != 0U;
+                if(_S195)
                 {
-                    other_0 = b_24.n0_0;
+                    r_14 = b_24.n0_0;
                 }
                 else
                 {
-                    other_0 = b_24.n1_0;
+                    r_14 = b_24.n1_0;
                 }
                 if((b_24.health_0) > 0.0f)
                 {
-                    _S182 = (((&kernelContext_40)->nodes_0+other_0)->w_lin_0) > 0.0f;
-                }
-                else
-                {
-                    _S182 = false;
-                }
-                if(_S182)
-                {
-                    uint _S195 = level_0(other_0, &kernelContext_40);
-                    _S183 = _S195 == l_1;
+                    _S183 = (((&kernelContext_40)->nodes_0+r_14)->w_lin_0) > 0.0f;
                 }
                 else
                 {
                     _S183 = false;
                 }
-                bool _S196;
                 if(_S183)
                 {
-                    _S196 = j_1 < best_0;
+                    uint _S196 = level_0(r_14, &kernelContext_40);
+                    _S184 = _S196 == l_1;
                 }
                 else
                 {
-                    _S196 = false;
+                    _S184 = false;
                 }
-                if(_S196)
+                bool _S197;
+                if(_S184)
                 {
-                    best_0 = j_1;
-                    second_0 = _S194;
+                    _S197 = j_1 < seed_0;
                 }
-                r_14 = r_14 + 1U;
+                else
+                {
+                    _S197 = false;
+                }
+                if(_S197)
+                {
+                    seed_0 = j_1;
+                    centre_ok_0 = _S195;
+                }
+                seed_1 = seed_1 + 1U;
             }
-            if(best_0 != 4294967295U)
+            if(seed_0 != 4294967295U)
             {
-                thread BlastBond_natural_0 _S197 = (&kernelContext_40)->bonds_0[best_0];
-                Ex3_0 _S198 = offset_0(&_S197, &exact_10, &kernelContext_40);
+                thread BlastBond_natural_0 _S198 = (&kernelContext_40)->bonds_0[seed_0];
+                Ex3_0 _S199 = offset_0(&_S198, &exact_10, &kernelContext_40);
                 Ex3_0 at_1;
-                if(second_0)
+                if(centre_ok_0)
                 {
-                    Ex3_0 _S199 = position_1((&_S197)->n0_0, &kernelContext_40);
-                    thread Ex3_0 _S200 = _S199;
-                    thread Ex3_0 _S201 = _S198;
-                    Ex3_0 _S202 = ex3_add_0(&_S200, &_S201, &exact_10, &kernelContext_40);
-                    at_1 = _S202;
+                    Ex3_0 _S200 = position_1((&_S198)->n0_0, &kernelContext_40);
+                    thread Ex3_0 _S201 = _S200;
+                    thread Ex3_0 _S202 = _S199;
+                    Ex3_0 _S203 = ex3_add_0(&_S201, &_S202, &exact_10, &kernelContext_40);
+                    at_1 = _S203;
                 }
                 else
                 {
-                    Ex3_0 _S203 = position_1((&_S197)->n1_0, &kernelContext_40);
-                    thread Ex3_0 _S204 = _S198;
-                    Ex3_0 _S205 = ex3_neg_0(&_S204);
-                    thread Ex3_0 _S206 = _S203;
-                    thread Ex3_0 _S207 = _S205;
-                    Ex3_0 _S208 = ex3_add_0(&_S206, &_S207, &exact_10, &kernelContext_40);
-                    at_1 = _S208;
+                    Ex3_0 _S204 = position_1((&_S198)->n1_0, &kernelContext_40);
+                    thread Ex3_0 _S205 = _S199;
+                    Ex3_0 _S206 = ex3_neg_0(&_S205);
+                    thread Ex3_0 _S207 = _S204;
+                    thread Ex3_0 _S208 = _S206;
+                    Ex3_0 _S209 = ex3_add_0(&_S207, &_S208, &exact_10, &kernelContext_40);
+                    at_1 = _S209;
                 }
-                thread Ex3_0 _S209 = at_1;
-                set_position_0(i_12, &_S209, &kernelContext_40);
+                thread Ex3_0 _S210 = at_1;
+                set_position_0(i_12, &_S210, &kernelContext_40);
                 set_level_0(i_12, l_1 + 1U, &kernelContext_40);
-                changed_1 = 1.0f;
+                locked_0 = 1.0f;
             }
             else
             {
-                changed_1 = changed_0;
+                locked_0 = unreached_0;
             }
-            changed_0 = changed_1;
+            unreached_0 = locked_0;
             p_5 = p_5 + 1024U;
         }
         threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
-        float2 _S210 = blast_group_sum_0(tid_3, float2(changed_0, 0.0f), &kernelContext_40);
-        if((_S210.x) == 0.0f)
+        float2 _S211 = blast_group_sum_0(tid_3, float2(unreached_0, 0.0f), &kernelContext_40);
+        if((_S211.x) == 0.0f)
         {
             break;
         }
         l_1 = l_1 + 1U;
     }
-    changed_1 = 0.0f;
+    if(l_1 > _S182)
+    {
+        anchor_0 = 1.0f;
+    }
+    else
+    {
+        anchor_0 = 0.0f;
+    }
+    unreached_0 = anchor_0;
     p_5 = _S189;
     for(;;)
     {
-        if(p_5 < _S184)
+        if(p_5 < n1_1)
         {
         }
         else
         {
             break;
         }
-        uint _S211 = level_0((&kernelContext_40)->lists_0[p_5], &kernelContext_40);
-        if(_S211 == 4294967295U)
+        uint _S212 = level_0((&kernelContext_40)->lists_0[p_5], &kernelContext_40);
+        if(_S212 == 4294967295U)
         {
-            changed_1 = 1.0f;
+            unreached_0 = 1.0f;
         }
         p_5 = p_5 + 1024U;
     }
-    best_0 = 4294967295U;
+    seed_0 = 4294967295U;
     q_0 = _S186;
     for(;;)
     {
@@ -1718,41 +1736,41 @@ struct BlastNode_0
             break;
         }
         uint j_2 = (&kernelContext_40)->lists_0[q_0];
-        thread BlastBond_natural_0 _S212 = (&kernelContext_40)->bonds_0[j_2];
-        if(!(((&_S212)->health_0) > 0.0f))
+        thread BlastBond_natural_0 _S213 = (&kernelContext_40)->bonds_0[j_2];
+        if(!(((&_S213)->health_0) > 0.0f))
         {
             q_0 = q_0 + 1024U;
             continue;
         }
-        Ex3_0 _S213 = closure_0(&_S212, &exact_10, &kernelContext_40);
-        thread Ex3_0 _S214 = _S213;
-        bool _S215 = ex3_nonzero_0(&_S214);
-        if(_S215)
+        Ex3_0 _S214 = closure_0(&_S213, &exact_10, &kernelContext_40);
+        thread Ex3_0 _S215 = _S214;
+        bool _S216 = ex3_nonzero_0(&_S215);
+        if(_S216)
         {
-            thread Ex3_0 _S216 = _S213;
-            bool _S217 = significant_0(&_S212, &_S216, &kernelContext_40);
-            second_0 = _S217;
+            thread Ex3_0 _S217 = _S214;
+            bool _S218 = significant_0(&_S213, &_S217, &kernelContext_40);
+            centre_ok_0 = _S218;
         }
         else
         {
-            second_0 = false;
+            centre_ok_0 = false;
         }
-        if(second_0)
+        if(centre_ok_0)
         {
-            other_0 = min(best_0, j_2);
+            seed_1 = min(seed_0, j_2);
         }
         else
         {
-            other_0 = best_0;
+            seed_1 = seed_0;
         }
-        best_0 = other_0;
+        seed_0 = seed_1;
         q_0 = q_0 + 1024U;
     }
-    uint _S218 = word_min_0(tid_3, best_0, &kernelContext_40);
+    uint _S219 = word_min_0(tid_3, seed_0, &kernelContext_40);
     float2 value_4;
     if(_S187)
     {
-        if(_S218 == 4294967295U)
+        if(_S219 == 4294967295U)
         {
             q_0 = 3U;
         }
@@ -1761,61 +1779,60 @@ struct BlastNode_0
             q_0 = 1U;
         }
         *(&kernelContext_40)->g_rotations_0 = q_0;
-        if(_S218 != 4294967295U)
+        if(_S219 != 4294967295U)
         {
             thread bool e2_0 = true;
-            thread BlastBond_natural_0 _S219 = (&kernelContext_40)->bonds_0[_S218];
-            Ex3_0 _S220 = closure_0(&_S219, &e2_0, &kernelContext_40);
-            thread Ex3_0 _S221 = _S220;
-            P3_0 _S222 = ex3_pair_0(&_S221, &kernelContext_40);
-            float2 maximum_0 = p_abs_0(_S222.x_2);
-            if((abs(_S222.y_1.x)) > (maximum_0.x))
+            thread BlastBond_natural_0 _S220 = (&kernelContext_40)->bonds_0[_S219];
+            Ex3_0 _S221 = closure_0(&_S220, &e2_0, &kernelContext_40);
+            thread Ex3_0 _S222 = _S221;
+            P3_0 _S223 = ex3_pair_0(&_S222, &kernelContext_40);
+            float2 maximum_0 = p_abs_0(_S223.x_2);
+            if((abs(_S223.y_1.x)) > (maximum_0.x))
             {
-                value_4 = p_abs_0(_S222.y_1);
+                value_4 = p_abs_0(_S223.y_1);
             }
             else
             {
                 value_4 = maximum_0;
             }
-            if((abs(_S222.z_1.x)) > (value_4.x))
+            if((abs(_S223.z_1.x)) > (value_4.x))
             {
-                value_4 = p_abs_0(_S222.z_1);
+                value_4 = p_abs_0(_S223.z_1);
             }
             if(!((value_4.x) > 0.0f))
             {
-                second_0 = true;
+                centre_ok_0 = true;
             }
             else
             {
-                second_0 = !p_finite_0(value_4);
+                centre_ok_0 = !p_finite_0(value_4);
             }
-            if(second_0)
+            if(centre_ok_0)
             {
                 set_frame_0(k_7, 2U, 4U, &kernelContext_40);
             }
-            float2 _S223 = float2(1.0f, 0.0f);
-            float2 _S224 = p_div_0(_S223, value_4, &kernelContext_40);
-            thread P3_0 _S225 = _S222;
-            P3_0 _S226 = p3_scale_0(&_S225, _S224, &kernelContext_40);
-            thread P3_0 _S227 = _S226;
-            thread P3_0 _S228 = _S226;
-            float2 _S229 = p3_dot_0(&_S227, &_S228, &kernelContext_40);
-            float2 _S230 = p_sqrt_0(_S229, &kernelContext_40);
-            float2 _S231 = p_div_0(_S223, _S230, &kernelContext_40);
-            thread P3_0 _S232 = _S226;
-            P3_0 _S233 = p3_scale_0(&_S232, _S231, &kernelContext_40);
-            (*(&kernelContext_40)->g_frame_0)[int(21)] = _S233.x_2;
-            (*(&kernelContext_40)->g_frame_0)[int(22)] = _S233.y_1;
-            (*(&kernelContext_40)->g_frame_0)[int(23)] = _S233.z_1;
+            float2 _S224 = float2(1.0f, 0.0f);
+            float2 _S225 = p_div_0(_S224, value_4, &kernelContext_40);
+            thread P3_0 _S226 = _S223;
+            P3_0 _S227 = p3_scale_0(&_S226, _S225, &kernelContext_40);
+            thread P3_0 _S228 = _S227;
+            thread P3_0 _S229 = _S227;
+            float2 _S230 = p3_dot_0(&_S228, &_S229, &kernelContext_40);
+            float2 _S231 = p_sqrt_0(_S230, &kernelContext_40);
+            float2 _S232 = p_div_0(_S224, _S231, &kernelContext_40);
+            thread P3_0 _S233 = _S227;
+            P3_0 _S234 = p3_scale_0(&_S233, _S232, &kernelContext_40);
+            (*(&kernelContext_40)->g_frame_0)[int(21)] = _S234.x_2;
+            (*(&kernelContext_40)->g_frame_0)[int(22)] = _S234.y_1;
+            (*(&kernelContext_40)->g_frame_0)[int(23)] = _S234.z_1;
         }
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    float locked_0;
-    if(_S218 != 4294967295U)
+    if(_S219 != 4294967295U)
     {
         thread bool e2_1 = true;
-        thread BlastBond_natural_0 _S234 = (&kernelContext_40)->bonds_0[_S218];
-        Ex3_0 _S235 = closure_0(&_S234, &e2_1, &kernelContext_40);
+        thread BlastBond_natural_0 _S235 = (&kernelContext_40)->bonds_0[_S219];
+        Ex3_0 _S236 = closure_0(&_S235, &e2_1, &kernelContext_40);
         locked_0 = 0.0f;
         q_0 = _S186;
         for(;;)
@@ -1827,35 +1844,35 @@ struct BlastNode_0
             {
                 break;
             }
-            thread BlastBond_natural_0 _S236 = (&kernelContext_40)->bonds_0[(&kernelContext_40)->lists_0[q_0]];
-            if(!(((&_S236)->health_0) > 0.0f))
+            thread BlastBond_natural_0 _S237 = (&kernelContext_40)->bonds_0[(&kernelContext_40)->lists_0[q_0]];
+            if(!(((&_S237)->health_0) > 0.0f))
             {
                 q_0 = q_0 + 1024U;
                 continue;
             }
-            Ex3_0 _S237 = closure_0(&_S236, &exact_10, &kernelContext_40);
-            thread Ex3_0 _S238 = _S237;
-            bool _S239 = ex3_nonzero_0(&_S238);
-            if(!_S239)
+            Ex3_0 _S238 = closure_0(&_S237, &exact_10, &kernelContext_40);
+            thread Ex3_0 _S239 = _S238;
+            bool _S240 = ex3_nonzero_0(&_S239);
+            if(!_S240)
             {
-                second_0 = true;
+                centre_ok_0 = true;
             }
             else
             {
-                thread Ex3_0 _S240 = _S237;
-                bool _S241 = significant_0(&_S236, &_S240, &kernelContext_40);
-                second_0 = !_S241;
+                thread Ex3_0 _S241 = _S238;
+                bool _S242 = significant_0(&_S237, &_S241, &kernelContext_40);
+                centre_ok_0 = !_S242;
             }
-            if(second_0)
+            if(centre_ok_0)
             {
                 q_0 = q_0 + 1024U;
                 continue;
             }
-            thread Ex3_0 _S242 = _S235;
-            thread Ex3_0 _S243 = _S237;
-            bool _S244 = ex3_collinear_0(&_S242, &_S243, &exact_10, &kernelContext_40);
+            thread Ex3_0 _S243 = _S236;
+            thread Ex3_0 _S244 = _S238;
+            bool _S245 = ex3_collinear_0(&_S243, &_S244, &exact_10, &kernelContext_40);
             float locked_1;
-            if(!_S244)
+            if(!_S245)
             {
                 locked_1 = 1.0f;
             }
@@ -1879,10 +1896,10 @@ struct BlastNode_0
     {
         anchor_0 = 1.0f;
     }
-    float2 _S245 = blast_group_sum_0(tid_3, float2(locked_0, anchor_0), &kernelContext_40);
-    float2 _S246 = blast_group_sum_0(tid_3, float2(changed_1, 0.0f), &kernelContext_40);
-    bool unconnected_0 = (_S246.x) > 0.0f;
-    if((_S245.x) > 0.0f)
+    float2 _S246 = blast_group_sum_0(tid_3, float2(locked_0, anchor_0), &kernelContext_40);
+    float2 _S247 = blast_group_sum_0(tid_3, float2(unreached_0, 0.0f), &kernelContext_40);
+    bool unconnected_0 = (_S247.x) > 0.0f;
+    if((_S246.x) > 0.0f)
     {
         q_0 = 0U;
     }
@@ -1896,23 +1913,23 @@ struct BlastNode_0
     (&axis_0)->y_1 = (*(&kernelContext_40)->g_frame_0)[int(22)];
     (&axis_0)->z_1 = (*(&kernelContext_40)->g_frame_0)[int(23)];
     thread array<float2, int(4)> sums_0;
-    other_0 = 0U;
+    seed_1 = 0U;
     for(;;)
     {
-        if(other_0 < 4U)
+        if(seed_1 < 4U)
         {
         }
         else
         {
             break;
         }
-        sums_0[other_0] = float2(0.0f) ;
-        other_0 = other_0 + 1U;
+        sums_0[seed_1] = float2(0.0f) ;
+        seed_1 = seed_1 + 1U;
     }
     p_5 = _S189;
     for(;;)
     {
-        if(p_5 < _S184)
+        if(p_5 < n1_1)
         {
         }
         else
@@ -1920,88 +1937,88 @@ struct BlastNode_0
             break;
         }
         uint i_13 = (&kernelContext_40)->lists_0[p_5];
-        float2 _S247 = p_inverse_square_0(((&kernelContext_40)->nodes_0+i_13)->w_lin_0, &kernelContext_40);
-        Ex3_0 _S248 = position_1(i_13, &kernelContext_40);
-        thread Ex3_0 _S249 = _S248;
-        P3_0 _S250 = ex3_pair_0(&_S249, &kernelContext_40);
-        float2 _S251 = p_add_0(sums_0[int(0)], _S247, &kernelContext_40);
-        sums_0[int(0)] = _S251;
-        float2 _S252 = p_mul_0(_S250.x_2, _S247, &kernelContext_40);
-        float2 _S253 = p_add_0(sums_0[int(1)], _S252, &kernelContext_40);
-        sums_0[int(1)] = _S253;
-        float2 _S254 = p_mul_0(_S250.y_1, _S247, &kernelContext_40);
-        float2 _S255 = p_add_0(sums_0[int(2)], _S254, &kernelContext_40);
-        sums_0[int(2)] = _S255;
-        float2 _S256 = p_mul_0(_S250.z_1, _S247, &kernelContext_40);
-        float2 _S257 = p_add_0(sums_0[int(3)], _S256, &kernelContext_40);
-        sums_0[int(3)] = _S257;
+        float2 _S248 = p_inverse_square_0(((&kernelContext_40)->nodes_0+i_13)->w_lin_0, &kernelContext_40);
+        Ex3_0 _S249 = position_1(i_13, &kernelContext_40);
+        thread Ex3_0 _S250 = _S249;
+        P3_0 _S251 = ex3_pair_0(&_S250, &kernelContext_40);
+        float2 _S252 = p_add_0(sums_0[int(0)], _S248, &kernelContext_40);
+        sums_0[int(0)] = _S252;
+        float2 _S253 = p_mul_0(_S251.x_2, _S248, &kernelContext_40);
+        float2 _S254 = p_add_0(sums_0[int(1)], _S253, &kernelContext_40);
+        sums_0[int(1)] = _S254;
+        float2 _S255 = p_mul_0(_S251.y_1, _S248, &kernelContext_40);
+        float2 _S256 = p_add_0(sums_0[int(2)], _S255, &kernelContext_40);
+        sums_0[int(2)] = _S256;
+        float2 _S257 = p_mul_0(_S251.z_1, _S248, &kernelContext_40);
+        float2 _S258 = p_add_0(sums_0[int(3)], _S257, &kernelContext_40);
+        sums_0[int(3)] = _S258;
         p_5 = p_5 + 1024U;
     }
-    other_0 = 0U;
+    seed_1 = 0U;
     for(;;)
     {
-        if(other_0 < 4U)
+        if(seed_1 < 4U)
         {
         }
         else
         {
             break;
         }
-        float2 _S258 = pair_sum_0(tid_3, sums_0[other_0], &kernelContext_40);
+        float2 _S259 = pair_sum_0(tid_3, sums_0[seed_1], &kernelContext_40);
         if(_S187)
         {
-            (*(&kernelContext_40)->g_frame_0)[other_0] = _S258;
+            (*(&kernelContext_40)->g_frame_0)[seed_1] = _S259;
         }
-        other_0 = other_0 + 1U;
+        seed_1 = seed_1 + 1U;
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
     thread P3_0 centre_0;
-    float2 _S259 = p_div_0((*(&kernelContext_40)->g_frame_0)[int(1)], (*(&kernelContext_40)->g_frame_0)[int(0)], &kernelContext_40);
-    (&centre_0)->x_2 = _S259;
-    float2 _S260 = p_div_0((*(&kernelContext_40)->g_frame_0)[int(2)], (*(&kernelContext_40)->g_frame_0)[int(0)], &kernelContext_40);
-    (&centre_0)->y_1 = _S260;
-    float2 _S261 = p_div_0((*(&kernelContext_40)->g_frame_0)[int(3)], (*(&kernelContext_40)->g_frame_0)[int(0)], &kernelContext_40);
-    (&centre_0)->z_1 = _S261;
+    float2 _S260 = p_div_0((*(&kernelContext_40)->g_frame_0)[int(1)], (*(&kernelContext_40)->g_frame_0)[int(0)], &kernelContext_40);
+    (&centre_0)->x_2 = _S260;
+    float2 _S261 = p_div_0((*(&kernelContext_40)->g_frame_0)[int(2)], (*(&kernelContext_40)->g_frame_0)[int(0)], &kernelContext_40);
+    (&centre_0)->y_1 = _S261;
+    float2 _S262 = p_div_0((*(&kernelContext_40)->g_frame_0)[int(3)], (*(&kernelContext_40)->g_frame_0)[int(0)], &kernelContext_40);
+    (&centre_0)->z_1 = _S262;
     if(((*(&kernelContext_40)->g_frame_0)[int(0)].x) > 0.0f)
     {
-        second_0 = p_finite_0((*(&kernelContext_40)->g_frame_0)[int(0)]);
+        centre_ok_0 = p_finite_0((*(&kernelContext_40)->g_frame_0)[int(0)]);
     }
     else
     {
-        second_0 = false;
+        centre_ok_0 = false;
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    uint _S262 = rotations_0 + 3U;
-    bool _S263 = rotations_0 == 1U;
-    if(_S263)
+    uint _S263 = rotations_0 + 3U;
+    bool _S264 = rotations_0 == 1U;
+    if(_S264)
     {
-        thread P3_0 _S264 = axis_0;
         thread P3_0 _S265 = axis_0;
-        float2 _S266 = p3_dot_0(&_S264, &_S265, &kernelContext_40);
-        value_4 = _S266;
+        thread P3_0 _S266 = axis_0;
+        float2 _S267 = p3_dot_0(&_S265, &_S266, &kernelContext_40);
+        value_4 = _S267;
     }
     else
     {
         value_4 = float2(1.0f, 0.0f);
     }
     thread array<float2, int(21)> gram_0;
-    other_0 = 0U;
+    seed_1 = 0U;
     for(;;)
     {
-        if(other_0 < 21U)
+        if(seed_1 < 21U)
         {
         }
         else
         {
             break;
         }
-        gram_0[other_0] = float2(0.0f) ;
-        other_0 = other_0 + 1U;
+        gram_0[seed_1] = float2(0.0f) ;
+        seed_1 = seed_1 + 1U;
     }
     p_5 = _S189;
     for(;;)
     {
-        if(p_5 < _S184)
+        if(p_5 < n1_1)
         {
         }
         else
@@ -2009,29 +2026,29 @@ struct BlastNode_0
             break;
         }
         uint i_14 = (&kernelContext_40)->lists_0[p_5];
-        BlastNode_natural_0 device* _S267 = (&kernelContext_40)->nodes_0+i_14;
-        float4 _S268 = float4((*_S267).position_0) ;
+        BlastNode_natural_0 device* _S268 = (&kernelContext_40)->nodes_0+i_14;
+        float4 _S269 = float4((*_S268).position_0) ;
         thread BlastNode_0 n_5;
-        (&n_5)->w_ang_0 = (*_S267).w_ang_0;
-        (&n_5)->w_lin_0 = (*_S267).w_lin_0;
-        (&n_5)->ref_begin_0 = (*_S267).ref_begin_0;
-        (&n_5)->ref_end_0 = (*_S267).ref_end_0;
-        (&n_5)->position_0 = _S268;
-        Ex3_0 _S269 = position_1(i_14, &kernelContext_40);
-        thread Ex3_0 _S270 = _S269;
-        P3_0 _S271 = ex3_pair_0(&_S270, &kernelContext_40);
-        thread P3_0 _S272 = _S271;
-        thread P3_0 _S273 = centre_0;
-        P3_0 _S274 = p3_sub_0(&_S272, &_S273, &kernelContext_40);
-        float2 _S275 = p_inverse_square_0((&n_5)->w_lin_0, &kernelContext_40);
-        float2 _S276 = p_inverse_square_0((&n_5)->w_ang_0, &kernelContext_40);
-        (&n_5)->position_0 = float4(_S274.x_2.x, _S274.y_1.x, _S274.z_1.x, 0.0f);
-        BlastNode_natural_0 device* _S277 = (&kernelContext_40)->nodes_0+i_14;
-        _S277->w_ang_0 = n_5.w_ang_0;
-        _S277->w_lin_0 = n_5.w_lin_0;
-        _S277->ref_begin_0 = n_5.ref_begin_0;
-        _S277->ref_end_0 = n_5.ref_end_0;
-        _S277->position_0 = packed_float4(n_5.position_0) ;
+        (&n_5)->w_ang_0 = (*_S268).w_ang_0;
+        (&n_5)->w_lin_0 = (*_S268).w_lin_0;
+        (&n_5)->ref_begin_0 = (*_S268).ref_begin_0;
+        (&n_5)->ref_end_0 = (*_S268).ref_end_0;
+        (&n_5)->position_0 = _S269;
+        Ex3_0 _S270 = position_1(i_14, &kernelContext_40);
+        thread Ex3_0 _S271 = _S270;
+        P3_0 _S272 = ex3_pair_0(&_S271, &kernelContext_40);
+        thread P3_0 _S273 = _S272;
+        thread P3_0 _S274 = centre_0;
+        P3_0 _S275 = p3_sub_0(&_S273, &_S274, &kernelContext_40);
+        float2 _S276 = p_inverse_square_0((&n_5)->w_lin_0, &kernelContext_40);
+        float2 _S277 = p_inverse_square_0((&n_5)->w_ang_0, &kernelContext_40);
+        (&n_5)->position_0 = float4(_S275.x_2.x, _S275.y_1.x, _S275.z_1.x, 0.0f);
+        BlastNode_natural_0 device* _S278 = (&kernelContext_40)->nodes_0+i_14;
+        _S278->w_ang_0 = n_5.w_ang_0;
+        _S278->w_lin_0 = n_5.w_lin_0;
+        _S278->ref_begin_0 = n_5.ref_begin_0;
+        _S278->ref_end_0 = n_5.ref_end_0;
+        _S278->position_0 = packed_float4(n_5.position_0) ;
         thread array<P3_0, int(3)> moment_0;
         r_14 = 0U;
         for(;;)
@@ -2043,12 +2060,12 @@ struct BlastNode_0
             {
                 break;
             }
-            if(_S263)
+            if(_S264)
             {
-                thread P3_0 _S278 = _S274;
-                thread P3_0 _S279 = axis_0;
-                P3_0 _S280 = p3_cross_0(&_S278, &_S279, &kernelContext_40);
-                moment_0[r_14] = _S280;
+                thread P3_0 _S279 = _S275;
+                thread P3_0 _S280 = axis_0;
+                P3_0 _S281 = p3_cross_0(&_S279, &_S280, &kernelContext_40);
+                moment_0[r_14] = _S281;
             }
             else
             {
@@ -2064,33 +2081,33 @@ struct BlastNode_0
                 (&e_11)->x_2 = float2(anchor_0, 0.0f);
                 if(r_14 == 1U)
                 {
-                    changed_0 = 1.0f;
+                    unreached_0 = 1.0f;
                 }
                 else
                 {
-                    changed_0 = 0.0f;
+                    unreached_0 = 0.0f;
                 }
-                (&e_11)->y_1 = float2(changed_0, 0.0f);
+                (&e_11)->y_1 = float2(unreached_0, 0.0f);
                 if(r_14 == 2U)
                 {
-                    changed_1 = 1.0f;
+                    locked_0 = 1.0f;
                 }
                 else
                 {
-                    changed_1 = 0.0f;
+                    locked_0 = 0.0f;
                 }
-                (&e_11)->z_1 = float2(changed_1, 0.0f);
-                thread P3_0 _S281 = _S274;
-                thread P3_0 _S282 = e_11;
-                P3_0 _S283 = p3_cross_0(&_S281, &_S282, &kernelContext_40);
-                moment_0[r_14] = _S283;
+                (&e_11)->z_1 = float2(locked_0, 0.0f);
+                thread P3_0 _S282 = _S275;
+                thread P3_0 _S283 = e_11;
+                P3_0 _S284 = p3_cross_0(&_S282, &_S283, &kernelContext_40);
+                moment_0[r_14] = _S284;
             }
             r_14 = r_14 + 1U;
         }
         row_0 = 0U;
         for(;;)
         {
-            if(row_0 < _S262)
+            if(row_0 < _S263)
             {
             }
             else
@@ -2107,71 +2124,71 @@ struct BlastNode_0
                 {
                     break;
                 }
-                float2 _S284 = float2(0.0f) ;
+                float2 _S285 = float2(0.0f) ;
                 if(row_0 < rotations_0)
                 {
                     if(row_0 == col_0)
                     {
-                        float2 _S285 = p_mul_0(_S276, value_4, &kernelContext_40);
-                        value_3 = _S285;
+                        float2 _S286 = p_mul_0(_S277, value_4, &kernelContext_40);
+                        value_3 = _S286;
                     }
                     else
                     {
-                        value_3 = _S284;
+                        value_3 = _S285;
                     }
-                    thread P3_0 _S286 = moment_0[row_0];
-                    thread P3_0 _S287 = moment_0[col_0];
-                    float2 _S288 = p3_dot_0(&_S286, &_S287, &kernelContext_40);
-                    float2 _S289 = p_mul_0(_S275, _S288, &kernelContext_40);
-                    float2 _S290 = p_add_0(value_3, _S289, &kernelContext_40);
-                    value_3 = _S290;
+                    thread P3_0 _S287 = moment_0[row_0];
+                    thread P3_0 _S288 = moment_0[col_0];
+                    float2 _S289 = p3_dot_0(&_S287, &_S288, &kernelContext_40);
+                    float2 _S290 = p_mul_0(_S276, _S289, &kernelContext_40);
+                    float2 _S291 = p_add_0(value_3, _S290, &kernelContext_40);
+                    value_3 = _S291;
                 }
                 else
                 {
                     if(col_0 < rotations_0)
                     {
-                        uint _S291 = row_0 - rotations_0;
-                        thread P3_0 _S292 = moment_0[col_0];
-                        float2 _S293 = p3_at_0(&_S292, _S291);
-                        float2 _S294 = p_mul_0(_S275, _S293, &kernelContext_40);
-                        value_3 = _S294;
+                        uint _S292 = row_0 - rotations_0;
+                        thread P3_0 _S293 = moment_0[col_0];
+                        float2 _S294 = p3_at_0(&_S293, _S292);
+                        float2 _S295 = p_mul_0(_S276, _S294, &kernelContext_40);
+                        value_3 = _S295;
                     }
                     else
                     {
                         if(row_0 == col_0)
                         {
-                            value_3 = _S275;
+                            value_3 = _S276;
                         }
                         else
                         {
-                            value_3 = _S284;
+                            value_3 = _S285;
                         }
                     }
                 }
-                float2 _S295 = p_add_0(gram_0[row_0 * (row_0 + 1U) / 2U + col_0], value_3, &kernelContext_40);
-                gram_0[row_0 * (row_0 + 1U) / 2U + col_0] = _S295;
+                float2 _S296 = p_add_0(gram_0[row_0 * (row_0 + 1U) / 2U + col_0], value_3, &kernelContext_40);
+                gram_0[row_0 * (row_0 + 1U) / 2U + col_0] = _S296;
                 col_0 = col_0 + 1U;
             }
             row_0 = row_0 + 1U;
         }
         p_5 = p_5 + 1024U;
     }
-    other_0 = 0U;
+    seed_1 = 0U;
     for(;;)
     {
-        if(other_0 < 21U)
+        if(seed_1 < 21U)
         {
         }
         else
         {
             break;
         }
-        float2 _S296 = pair_sum_0(tid_3, gram_0[other_0], &kernelContext_40);
+        float2 _S297 = pair_sum_0(tid_3, gram_0[seed_1], &kernelContext_40);
         if(_S187)
         {
-            gram_0[other_0] = _S296;
+            gram_0[seed_1] = _S297;
         }
-        other_0 = other_0 + 1U;
+        seed_1 = seed_1 + 1U;
     }
     if(tid_3 != 0U)
     {
@@ -2185,7 +2202,7 @@ struct BlastNode_0
     {
         q_0 = 0U;
     }
-    if((_S245.y) > 0.0f)
+    if((_S246.y) > 0.0f)
     {
         p_5 = 16U;
     }
@@ -2194,7 +2211,7 @@ struct BlastNode_0
         p_5 = 0U;
     }
     uint error_0 = q_0 | p_5;
-    if(!second_0)
+    if(!centre_ok_0)
     {
         r_14 = error_0 | 4U;
     }
@@ -2204,85 +2221,85 @@ struct BlastNode_0
     }
     thread array<float2, int(6)> scale_0;
     thread array<float2, int(21)> factor_0;
-    other_0 = 0U;
+    seed_1 = 0U;
     for(;;)
     {
-        if(other_0 < 6U)
+        if(seed_1 < 6U)
         {
         }
         else
         {
             break;
         }
-        scale_0[other_0] = float2(0.0f) ;
-        other_0 = other_0 + 1U;
+        scale_0[seed_1] = float2(0.0f) ;
+        seed_1 = seed_1 + 1U;
     }
-    other_0 = 0U;
+    seed_1 = 0U;
     for(;;)
     {
-        if(other_0 < 21U)
+        if(seed_1 < 21U)
         {
         }
         else
         {
             break;
         }
-        factor_0[other_0] = float2(0.0f) ;
-        other_0 = other_0 + 1U;
+        factor_0[seed_1] = float2(0.0f) ;
+        seed_1 = seed_1 + 1U;
     }
     uint i_15 = 0U;
     for(;;)
     {
-        if(i_15 < _S262)
+        if(i_15 < _S263)
         {
-            second_0 = r_14 == 0U;
+            centre_ok_0 = r_14 == 0U;
         }
         else
         {
-            second_0 = false;
+            centre_ok_0 = false;
         }
-        if(second_0)
+        if(centre_ok_0)
         {
         }
         else
         {
             break;
         }
-        uint _S297 = i_15 + 1U;
-        float2 diagonal_0 = gram_0[i_15 * _S297 / 2U + i_15];
-        if(!((gram_0[i_15 * _S297 / 2U + i_15].x) > 0.0f))
+        uint _S298 = i_15 + 1U;
+        float2 diagonal_0 = gram_0[i_15 * _S298 / 2U + i_15];
+        if(!((gram_0[i_15 * _S298 / 2U + i_15].x) > 0.0f))
         {
-            _S182 = true;
+            _S183 = true;
         }
         else
         {
-            _S182 = !p_finite_0(diagonal_0);
+            _S183 = !p_finite_0(diagonal_0);
         }
-        if(_S182)
+        if(_S183)
         {
             r_14 = r_14 | 4U;
         }
         else
         {
-            float2 _S298 = float2(1.0f, 0.0f);
-            float2 _S299 = p_sqrt_0(diagonal_0, &kernelContext_40);
-            float2 _S300 = p_div_0(_S298, _S299, &kernelContext_40);
-            scale_0[i_15] = _S300;
+            float2 _S299 = float2(1.0f, 0.0f);
+            float2 _S300 = p_sqrt_0(diagonal_0, &kernelContext_40);
+            float2 _S301 = p_div_0(_S299, _S300, &kernelContext_40);
+            scale_0[i_15] = _S301;
         }
-        i_15 = _S297;
+        i_15 = _S298;
     }
     row_0 = 0U;
     for(;;)
     {
-        if(row_0 < _S262)
+        if(row_0 < _S263)
         {
-            second_0 = r_14 == 0U;
+            centre_ok_0 = r_14 == 0U;
         }
         else
         {
-            second_0 = false;
+            centre_ok_0 = false;
         }
-        if(second_0)
+        if(centre_ok_0)
         {
         }
         else
@@ -2295,23 +2312,23 @@ struct BlastNode_0
         {
             if(col_0 <= row_0)
             {
-                _S182 = error_1 == 0U;
+                _S183 = error_1 == 0U;
             }
             else
             {
-                _S182 = false;
+                _S183 = false;
             }
-            if(_S182)
+            if(_S183)
             {
             }
             else
             {
                 break;
             }
-            uint _S301 = row_0 * (row_0 + 1U);
-            float2 _S302 = p_mul_0(gram_0[_S301 / 2U + col_0], scale_0[row_0], &kernelContext_40);
-            float2 _S303 = p_mul_0(_S302, scale_0[col_0], &kernelContext_40);
-            value_4 = _S303;
+            uint _S302 = row_0 * (row_0 + 1U);
+            float2 _S303 = p_mul_0(gram_0[_S302 / 2U + col_0], scale_0[row_0], &kernelContext_40);
+            float2 _S304 = p_mul_0(_S303, scale_0[col_0], &kernelContext_40);
+            value_4 = _S304;
             uint m_1 = 0U;
             for(;;)
             {
@@ -2322,24 +2339,24 @@ struct BlastNode_0
                 {
                     break;
                 }
-                float2 _S304 = p_mul_0(factor_0[_S301 / 2U + m_1], factor_0[col_0 * (col_0 + 1U) / 2U + m_1], &kernelContext_40);
-                float2 _S305 = p_sub_0(value_4, _S304, &kernelContext_40);
-                uint _S306 = m_1 + 1U;
-                value_4 = _S305;
-                m_1 = _S306;
+                float2 _S305 = p_mul_0(factor_0[_S302 / 2U + m_1], factor_0[col_0 * (col_0 + 1U) / 2U + m_1], &kernelContext_40);
+                float2 _S306 = p_sub_0(value_4, _S305, &kernelContext_40);
+                uint _S307 = m_1 + 1U;
+                value_4 = _S306;
+                m_1 = _S307;
             }
             if(row_0 == col_0)
             {
                 if(!((value_4.x) > 0.0f))
                 {
-                    _S183 = true;
+                    _S184 = true;
                 }
                 else
                 {
-                    _S183 = !p_finite_0(value_4);
+                    _S184 = !p_finite_0(value_4);
                 }
                 uint error_2;
-                if(_S183)
+                if(_S184)
                 {
                     error_2 = error_1 | 4U;
                 }
@@ -2347,16 +2364,16 @@ struct BlastNode_0
                 {
                     error_2 = error_1;
                 }
-                float2 _S307 = p_sqrt_0(value_4, &kernelContext_40);
-                value_3 = _S307;
+                float2 _S308 = p_sqrt_0(value_4, &kernelContext_40);
+                value_3 = _S308;
                 error_1 = error_2;
             }
             else
             {
-                float2 _S308 = p_div_0(value_4, factor_0[col_0 * (col_0 + 1U) / 2U + col_0], &kernelContext_40);
-                value_3 = _S308;
+                float2 _S309 = p_div_0(value_4, factor_0[col_0 * (col_0 + 1U) / 2U + col_0], &kernelContext_40);
+                value_3 = _S309;
             }
-            factor_0[_S301 / 2U + col_0] = value_3;
+            factor_0[_S302 / 2U + col_0] = value_3;
             col_0 = col_0 + 1U;
         }
         row_0 = row_0 + 1U;
@@ -2377,16 +2394,16 @@ struct BlastNode_0
         {
             break;
         }
-        uint _S309 = 8U + i_15;
-        if(i_15 < _S262)
+        uint _S310 = 8U + i_15;
+        if(i_15 < _S263)
         {
-            second_0 = r_14 == 0U;
+            centre_ok_0 = r_14 == 0U;
         }
         else
         {
-            second_0 = false;
+            centre_ok_0 = false;
         }
-        if(second_0)
+        if(centre_ok_0)
         {
             anchor_0 = scale_0[i_15].x;
         }
@@ -2394,7 +2411,7 @@ struct BlastNode_0
         {
             anchor_0 = 0.0f;
         }
-        set_frame_0(k_7, _S309, (as_type<uint>((anchor_0))), &kernelContext_40);
+        set_frame_0(k_7, _S310, (as_type<uint>((anchor_0))), &kernelContext_40);
         i_15 = i_15 + 1U;
     }
     col_0 = 0U;
@@ -2407,16 +2424,16 @@ struct BlastNode_0
         {
             break;
         }
-        uint _S310 = 14U + col_0;
-        if(col_0 < (_S262 * (_S262 + 1U) / 2U))
+        uint _S311 = 14U + col_0;
+        if(col_0 < (_S263 * (_S263 + 1U) / 2U))
         {
-            second_0 = r_14 == 0U;
+            centre_ok_0 = r_14 == 0U;
         }
         else
         {
-            second_0 = false;
+            centre_ok_0 = false;
         }
-        if(second_0)
+        if(centre_ok_0)
         {
             anchor_0 = factor_0[col_0].x;
         }
@@ -2424,7 +2441,7 @@ struct BlastNode_0
         {
             anchor_0 = 0.0f;
         }
-        set_frame_0(k_7, _S310, (as_type<uint>((anchor_0))), &kernelContext_40);
+        set_frame_0(k_7, _S311, (as_type<uint>((anchor_0))), &kernelContext_40);
         col_0 = col_0 + 1U;
     }
     return;
@@ -2455,15 +2472,15 @@ struct BlastNode_0
     {
         return;
     }
-    uint _S311 = 2U * i_16;
-    float4 _S312 = float4(*((&kernelContext_41)->motion_0+_S311)) ;
+    uint _S312 = 2U * i_16;
+    float4 _S313 = float4(*((&kernelContext_41)->motion_0+_S312)) ;
     thread float s_11;
     thread float e_12;
-    two_sum_0(_S312.x, _S312.y, &s_11, &e_12, &kernelContext_41);
+    two_sum_0(_S313.x, _S313.y, &s_11, &e_12, &kernelContext_41);
     thread float p_6;
     thread float pe_1;
-    two_prod_0(_S312.z, _S312.w, &p_6, &pe_1, &kernelContext_41);
-    *((&kernelContext_41)->motion_0+(_S311 + 1U)) = packed_float4(float4(s_11, e_12, p_6, pe_1)) ;
+    two_prod_0(_S313.z, _S313.w, &p_6, &pe_1, &kernelContext_41);
+    *((&kernelContext_41)->motion_0+(_S312 + 1U)) = packed_float4(float4(s_11, e_12, p_6, pe_1)) ;
     return;
 }
 

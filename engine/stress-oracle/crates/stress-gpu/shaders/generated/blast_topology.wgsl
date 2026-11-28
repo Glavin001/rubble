@@ -182,37 +182,53 @@ fn is_dynamic_0( i_1 : u32) -> bool
     return (nodes_0[i_1].w_lin_0) > 0.0f;
 }
 
+fn t_total_0() -> u32
+{
+    return topo_total_0(params_0.node_count_0);
+}
+
 fn find_0( i_2 : u32) -> u32
 {
     var _S4 : u32 = t_parent_0();
     var _S5 : u32 = atomicLoad(&(topo_0[_S4 + i_2]));
     var p_0 : u32 = _S5;
     var _S6 : u32 = i_2;
+    var guard_0 : u32 = u32(0);
     loop
     {
-        if(p_0 != _S6)
+        var _S7 : bool;
+        if(guard_0 < (params_0.node_count_0))
+        {
+            _S7 = p_0 != _S6;
+        }
+        else
+        {
+            _S7 = false;
+        }
+        if(_S7)
         {
         }
         else
         {
             break;
         }
-        var _S7 : u32 = _S4 + p_0;
-        var g_0 : u32 = atomicLoad(&(topo_0[_S7]));
+        var _S8 : u32 = _S4 + p_0;
+        var g_0 : u32 = atomicLoad(&(topo_0[_S8]));
         if(g_0 != p_0)
         {
-            var _S8 : u32 = atomicCompareExchangeWeak(&(topo_0[_S4 + _S6]), p_0, g_0).old_value;
+            var _S9 : u32 = atomicCompareExchangeWeak(&(topo_0[_S4 + _S6]), p_0, g_0).old_value;
         }
-        var _S9 : u32 = atomicLoad(&(topo_0[_S7]));
+        var _S10 : u32 = atomicLoad(&(topo_0[_S8]));
+        var _S11 : u32 = guard_0 + u32(1);
         _S6 = p_0;
-        p_0 = _S9;
+        p_0 = _S10;
+        guard_0 = _S11;
+    }
+    if(p_0 != _S6)
+    {
+        atomicStore(&(topo_0[t_total_0() + u32(3)]), u32(1));
     }
     return _S6;
-}
-
-fn t_total_0() -> u32
-{
-    return topo_total_0(params_0.node_count_0);
 }
 
 @compute
@@ -225,33 +241,33 @@ fn bt_union(@builtin(global_invocation_id) id_2 : vec3<u32>)
         return;
     }
     var b_0 : BlastBond_std430_0 = bonds_0[j_0];
-    var _S10 : bool;
+    var _S12 : bool;
     if(!((b_0.health_0) > 0.0f))
     {
-        _S10 = true;
+        _S12 = true;
     }
     else
     {
-        _S10 = !is_dynamic_0(b_0.n0_0);
+        _S12 = !is_dynamic_0(b_0.n0_0);
     }
-    if(_S10)
+    if(_S12)
     {
-        _S10 = true;
+        _S12 = true;
     }
     else
     {
-        _S10 = !is_dynamic_0(b_0.n1_0);
+        _S12 = !is_dynamic_0(b_0.n1_0);
     }
-    if(_S10)
+    if(_S12)
     {
         return;
     }
     var a_0 : u32 = b_0.n0_0;
     var c_0 : u32 = b_0.n1_0;
-    var guard_0 : u32 = u32(0);
+    var guard_1 : u32 = u32(0);
     loop
     {
-        if(guard_0 < u32(4096))
+        if(guard_1 < u32(4096))
         {
         }
         else
@@ -264,17 +280,17 @@ fn bt_union(@builtin(global_invocation_id) id_2 : vec3<u32>)
         {
             return;
         }
-        var _S11 : u32 = max(a_1, c_1);
-        var _S12 : u32 = min(a_1, c_1);
-        var _S13 : u32 = atomicCompareExchangeWeak(&(topo_0[t_parent_0() + _S11]), _S11, _S12).old_value;
-        if(_S13 == _S11)
+        var _S13 : u32 = max(a_1, c_1);
+        var _S14 : u32 = min(a_1, c_1);
+        var _S15 : u32 = atomicCompareExchangeWeak(&(topo_0[t_parent_0() + _S13]), _S13, _S14).old_value;
+        if(_S15 == _S13)
         {
             return;
         }
-        var _S14 : u32 = guard_0 + u32(1);
-        a_0 = _S11;
-        c_0 = _S12;
-        guard_0 = _S14;
+        var _S16 : u32 = guard_1 + u32(1);
+        a_0 = _S13;
+        c_0 = _S14;
+        guard_1 = _S16;
     }
     atomicStore(&(topo_0[t_total_0() + u32(3)]), u32(1));
     return;
@@ -294,17 +310,17 @@ fn bt_flatten(@builtin(global_invocation_id) id_3 : vec3<u32>)
     {
         return;
     }
-    var _S15 : u32;
+    var _S17 : u32;
     if(is_dynamic_0(i_3))
     {
-        var _S16 : u32 = find_0(i_3);
-        _S15 = _S16;
+        var _S18 : u32 = find_0(i_3);
+        _S17 = _S18;
     }
     else
     {
-        _S15 = u32(4294967295);
+        _S17 = u32(4294967295);
     }
-    atomicStore(&(topo_0[t_label_0() + i_3]), _S15);
+    atomicStore(&(topo_0[t_label_0() + i_3]), _S17);
     return;
 }
 
@@ -313,61 +329,61 @@ fn bt_flatten(@builtin(global_invocation_id) id_3 : vec3<u32>)
 fn bt_count_nodes(@builtin(global_invocation_id) id_4 : vec3<u32>)
 {
     var i_4 : u32 = id_4.x;
-    var _S17 : bool;
+    var _S19 : bool;
     if(i_4 >= (params_0.node_count_0))
     {
-        _S17 = true;
+        _S19 = true;
     }
     else
     {
-        _S17 = !is_dynamic_0(i_4);
+        _S19 = !is_dynamic_0(i_4);
     }
-    if(_S17)
+    if(_S19)
     {
         return;
     }
-    var _S18 : u32 = t_nodes_0();
-    var _S19 : u32 = atomicLoad(&(topo_0[t_label_0() + i_4]));
-    var _S20 : u32 = atomicAdd(&(topo_0[_S18 + _S19]), u32(1));
+    var _S20 : u32 = t_nodes_0();
+    var _S21 : u32 = atomicLoad(&(topo_0[t_label_0() + i_4]));
+    var _S22 : u32 = atomicAdd(&(topo_0[_S20 + _S21]), u32(1));
     return;
 }
 
 fn couples_0( b_1 : ptr<function, BlastBond_std430_0>) -> bool
 {
-    var _S21 : bool;
+    var _S23 : bool;
     if(((*b_1).health_0) > 0.0f)
     {
         if(is_dynamic_0((*b_1).n0_0))
         {
-            _S21 = true;
+            _S23 = true;
         }
         else
         {
-            _S21 = is_dynamic_0((*b_1).n1_0);
+            _S23 = is_dynamic_0((*b_1).n1_0);
         }
     }
     else
     {
-        _S21 = false;
+        _S23 = false;
     }
-    return _S21;
+    return _S23;
 }
 
 fn bond_root_0( b_2 : ptr<function, BlastBond_std430_0>) -> u32
 {
-    var _S22 : u32 = t_label_0();
-    var _S23 : u32 = (*b_2).n0_0;
-    var _S24 : u32;
+    var _S24 : u32 = t_label_0();
+    var _S25 : u32 = (*b_2).n0_0;
+    var _S26 : u32;
     if(is_dynamic_0((*b_2).n0_0))
     {
-        _S24 = _S23;
+        _S26 = _S25;
     }
     else
     {
-        _S24 = (*b_2).n1_0;
+        _S26 = (*b_2).n1_0;
     }
-    var _S25 : u32 = atomicLoad(&(topo_0[_S22 + _S24]));
-    return _S25;
+    var _S27 : u32 = atomicLoad(&(topo_0[_S24 + _S26]));
+    return _S27;
 }
 
 @compute
@@ -379,45 +395,45 @@ fn bt_count_bonds(@builtin(global_invocation_id) id_5 : vec3<u32>)
     {
         return;
     }
-    var _S26 : BlastBond_std430_0 = bonds_0[j_1];
-    var _S27 : bool = couples_0(&(_S26));
-    if(_S27)
+    var _S28 : BlastBond_std430_0 = bonds_0[j_1];
+    var _S29 : bool = couples_0(&(_S28));
+    if(_S29)
     {
-        var _S28 : u32 = t_bonds_0();
-        var _S29 : u32 = bond_root_0(&(_S26));
-        var _S30 : u32 = atomicAdd(&(topo_0[_S28 + _S29]), u32(1));
+        var _S30 : u32 = t_bonds_0();
+        var _S31 : u32 = bond_root_0(&(_S28));
+        var _S32 : u32 = atomicAdd(&(topo_0[_S30 + _S31]), u32(1));
     }
     return;
 }
 
 fn scan_input_0( e_0 : u32) -> vec3<u32>
 {
-    var _S31 : bool;
+    var _S33 : bool;
     if(e_0 >= (params_0.node_count_0))
     {
-        _S31 = true;
+        _S33 = true;
     }
     else
     {
-        var _S32 : u32 = atomicLoad(&(topo_0[t_label_0() + e_0]));
-        _S31 = _S32 != e_0;
+        var _S34 : u32 = atomicLoad(&(topo_0[t_label_0() + e_0]));
+        _S33 = _S34 != e_0;
     }
-    if(_S31)
+    if(_S33)
     {
         return vec3<u32>(vec3<i32>(i32(0)));
     }
     var nb_0 : u32 = atomicLoad(&(topo_0[t_bonds_0() + e_0]));
-    var _S33 : vec3<u32>;
+    var _S35 : vec3<u32>;
     if(nb_0 > u32(0))
     {
-        var _S34 : u32 = atomicLoad(&(topo_0[t_nodes_0() + e_0]));
-        _S33 = vec3<u32>(u32(1), _S34, nb_0);
+        var _S36 : u32 = atomicLoad(&(topo_0[t_nodes_0() + e_0]));
+        _S35 = vec3<u32>(u32(1), _S36, nb_0);
     }
     else
     {
-        _S33 = vec3<u32>(vec3<i32>(i32(0)));
+        _S35 = vec3<u32>(vec3<i32>(i32(0)));
     }
-    return _S33;
+    return _S35;
 }
 
 var<workgroup> g_scan_0 : array<vec3<u32>, i32(1024)>;
@@ -471,24 +487,24 @@ fn t_blocks_0() -> u32
 fn bt_scan_blocks(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invocation_id) thread_0 : vec3<u32>)
 {
     var tid_1 : u32 = thread_0.x;
-    var _S35 : u32 = group_0.x;
-    var e_1 : u32 = _S35 * u32(1024) + tid_1;
+    var _S37 : u32 = group_0.x;
+    var e_1 : u32 = _S37 * u32(1024) + tid_1;
     var v_1 : vec3<u32> = scan_input_0(e_1);
     var total_1 : vec3<u32>;
     var ex_0 : vec3<u32> = group_exclusive_scan_0(tid_1, v_1, &(total_1));
     if(e_1 < (params_0.node_count_0))
     {
-        var _S36 : u32 = t_scan_0() + u32(3) * e_1;
-        atomicStore(&(topo_0[_S36]), ex_0.x);
-        atomicStore(&(topo_0[_S36 + u32(1)]), ex_0.y);
-        atomicStore(&(topo_0[_S36 + u32(2)]), ex_0.z);
+        var _S38 : u32 = t_scan_0() + u32(3) * e_1;
+        atomicStore(&(topo_0[_S38]), ex_0.x);
+        atomicStore(&(topo_0[_S38 + u32(1)]), ex_0.y);
+        atomicStore(&(topo_0[_S38 + u32(2)]), ex_0.z);
     }
     if(tid_1 == u32(0))
     {
-        var _S37 : u32 = t_blocks_0() + u32(3) * _S35;
-        atomicStore(&(topo_0[_S37]), total_1.x);
-        atomicStore(&(topo_0[_S37 + u32(1)]), total_1.y);
-        atomicStore(&(topo_0[_S37 + u32(2)]), total_1.z);
+        var _S39 : u32 = t_blocks_0() + u32(3) * _S37;
+        atomicStore(&(topo_0[_S39]), total_1.x);
+        atomicStore(&(topo_0[_S39 + u32(1)]), total_1.y);
+        atomicStore(&(topo_0[_S39 + u32(2)]), total_1.z);
     }
     return;
 }
@@ -498,15 +514,15 @@ fn bt_scan_blocks(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_inv
 fn bt_scan_top(@builtin(local_invocation_id) thread_1 : vec3<u32>)
 {
     var tid_2 : u32 = thread_1.x;
-    var _S38 : bool = tid_2 < ((params_0.node_count_0 + u32(1024) - u32(1)) / u32(1024));
+    var _S40 : bool = tid_2 < ((params_0.node_count_0 + u32(1024) - u32(1)) / u32(1024));
     var v_2 : vec3<u32>;
-    if(_S38)
+    if(_S40)
     {
-        var _S39 : u32 = t_blocks_0() + u32(3) * tid_2;
-        var _S40 : u32 = atomicLoad(&(topo_0[_S39]));
-        var _S41 : u32 = atomicLoad(&(topo_0[_S39 + u32(1)]));
-        var _S42 : u32 = atomicLoad(&(topo_0[_S39 + u32(2)]));
-        v_2 = vec3<u32>(_S40, _S41, _S42);
+        var _S41 : u32 = t_blocks_0() + u32(3) * tid_2;
+        var _S42 : u32 = atomicLoad(&(topo_0[_S41]));
+        var _S43 : u32 = atomicLoad(&(topo_0[_S41 + u32(1)]));
+        var _S44 : u32 = atomicLoad(&(topo_0[_S41 + u32(2)]));
+        v_2 = vec3<u32>(_S42, _S43, _S44);
     }
     else
     {
@@ -514,19 +530,19 @@ fn bt_scan_top(@builtin(local_invocation_id) thread_1 : vec3<u32>)
     }
     var total_2 : vec3<u32>;
     var ex_1 : vec3<u32> = group_exclusive_scan_0(tid_2, v_2, &(total_2));
-    if(_S38)
+    if(_S40)
     {
-        var _S43 : u32 = t_blocks_0() + u32(3) * tid_2;
-        atomicStore(&(topo_0[_S43]), ex_1.x);
-        atomicStore(&(topo_0[_S43 + u32(1)]), ex_1.y);
-        atomicStore(&(topo_0[_S43 + u32(2)]), ex_1.z);
+        var _S45 : u32 = t_blocks_0() + u32(3) * tid_2;
+        atomicStore(&(topo_0[_S45]), ex_1.x);
+        atomicStore(&(topo_0[_S45 + u32(1)]), ex_1.y);
+        atomicStore(&(topo_0[_S45 + u32(2)]), ex_1.z);
     }
     if(tid_2 == u32(0))
     {
-        var _S44 : u32 = t_total_0();
-        atomicStore(&(topo_0[_S44]), total_2.x);
-        atomicStore(&(topo_0[_S44 + u32(1)]), total_2.y);
-        atomicStore(&(topo_0[_S44 + u32(2)]), total_2.z);
+        var _S46 : u32 = t_total_0();
+        atomicStore(&(topo_0[_S46]), total_2.x);
+        atomicStore(&(topo_0[_S46 + u32(1)]), total_2.y);
+        atomicStore(&(topo_0[_S46 + u32(2)]), total_2.z);
         set_args_0(u32(0), total_2.x);
         args_0[u32(3)] = total_2.x;
         set_args_0(u32(16), total_2.x);
@@ -538,8 +554,8 @@ fn bt_scan_top(@builtin(local_invocation_id) thread_1 : vec3<u32>)
 @workgroup_size(1024, 1, 1)
 fn bt_scan_add(@builtin(workgroup_id) group_1 : vec3<u32>, @builtin(local_invocation_id) thread_2 : vec3<u32>)
 {
-    var _S45 : u32 = group_1.x;
-    var e_2 : u32 = _S45 * u32(1024) + thread_2.x;
+    var _S47 : u32 = group_1.x;
+    var e_2 : u32 = _S47 * u32(1024) + thread_2.x;
     if(e_2 >= (params_0.node_count_0))
     {
         return;
@@ -554,8 +570,8 @@ fn bt_scan_add(@builtin(workgroup_id) group_1 : vec3<u32>, @builtin(local_invoca
         {
             break;
         }
-        var _S46 : u32 = atomicLoad(&(topo_0[t_blocks_0() + u32(3) * _S45 + k_0]));
-        var _S47 : u32 = atomicAdd(&(topo_0[t_scan_0() + u32(3) * e_2 + k_0]), _S46);
+        var _S48 : u32 = atomicLoad(&(topo_0[t_blocks_0() + u32(3) * _S47 + k_0]));
+        var _S49 : u32 = atomicAdd(&(topo_0[t_scan_0() + u32(3) * e_2 + k_0]), _S48);
         k_0 = k_0 + u32(1);
     }
     return;
@@ -580,12 +596,12 @@ fn bt_islands(@builtin(global_invocation_id) id_6 : vec3<u32>)
     {
         return;
     }
-    var _S48 : u32 = t_scan_0() + u32(3) * e_3;
-    var k_1 : u32 = atomicLoad(&(topo_0[_S48]));
-    var n0_1 : u32 = atomicLoad(&(topo_0[_S48 + u32(1)]));
-    var _S49 : u32 = atomicLoad(&(topo_0[t_total_0() + u32(1)]));
-    var _S50 : u32 = atomicLoad(&(topo_0[_S48 + u32(2)]));
-    var b0_0 : u32 = _S49 + _S50;
+    var _S50 : u32 = t_scan_0() + u32(3) * e_3;
+    var k_1 : u32 = atomicLoad(&(topo_0[_S50]));
+    var n0_1 : u32 = atomicLoad(&(topo_0[_S50 + u32(1)]));
+    var _S51 : u32 = atomicLoad(&(topo_0[t_total_0() + u32(1)]));
+    var _S52 : u32 = atomicLoad(&(topo_0[_S50 + u32(2)]));
+    var b0_0 : u32 = _S51 + _S52;
     islands_0[k_1] = vec4<u32>(n0_1, n0_1 + v_3.y, b0_0, b0_0 + v_3.z);
     atomicStore(&(topo_0[t_island_of_0() + e_3]), k_1);
     report_0[k_1] = vec4<u32>(vec4<i32>(i32(0)));
@@ -597,29 +613,29 @@ fn bt_islands(@builtin(global_invocation_id) id_6 : vec3<u32>)
 fn bt_scatter_nodes(@builtin(global_invocation_id) id_7 : vec3<u32>)
 {
     var i_5 : u32 = id_7.x;
-    var _S51 : bool;
+    var _S53 : bool;
     if(i_5 >= (params_0.node_count_0))
     {
-        _S51 = true;
+        _S53 = true;
     }
     else
     {
-        _S51 = !is_dynamic_0(i_5);
+        _S53 = !is_dynamic_0(i_5);
     }
-    if(_S51)
+    if(_S53)
     {
         return;
     }
     var r_0 : u32 = atomicLoad(&(topo_0[t_label_0() + i_5]));
-    var _S52 : u32 = atomicLoad(&(topo_0[t_bonds_0() + r_0]));
-    if(_S52 == u32(0))
+    var _S54 : u32 = atomicLoad(&(topo_0[t_bonds_0() + r_0]));
+    if(_S54 == u32(0))
     {
         return;
     }
     var k_2 : u32 = atomicLoad(&(topo_0[t_island_of_0() + r_0]));
-    var _S53 : u32 = islands_0[k_2].x;
-    var _S54 : u32 = atomicAdd(&(topo_0[t_node_cursor_0() + r_0]), u32(1));
-    lists_0[_S53 + _S54] = i_5;
+    var _S55 : u32 = islands_0[k_2].x;
+    var _S56 : u32 = atomicAdd(&(topo_0[t_node_cursor_0() + r_0]), u32(1));
+    lists_0[_S55 + _S56] = i_5;
     return;
 }
 
@@ -632,17 +648,17 @@ fn bt_scatter_bonds(@builtin(global_invocation_id) id_8 : vec3<u32>)
     {
         return;
     }
-    var _S55 : BlastBond_std430_0 = bonds_0[j_2];
-    var _S56 : bool = couples_0(&(_S55));
-    if(!_S56)
+    var _S57 : BlastBond_std430_0 = bonds_0[j_2];
+    var _S58 : bool = couples_0(&(_S57));
+    if(!_S58)
     {
         return;
     }
-    var _S57 : u32 = bond_root_0(&(_S55));
-    var k_3 : u32 = atomicLoad(&(topo_0[t_island_of_0() + _S57]));
-    var _S58 : u32 = islands_0[k_3].z;
-    var _S59 : u32 = atomicAdd(&(topo_0[t_bond_cursor_0() + _S57]), u32(1));
-    lists_0[_S58 + _S59] = j_2;
+    var _S59 : u32 = bond_root_0(&(_S57));
+    var k_3 : u32 = atomicLoad(&(topo_0[t_island_of_0() + _S59]));
+    var _S60 : u32 = islands_0[k_3].z;
+    var _S61 : u32 = atomicAdd(&(topo_0[t_bond_cursor_0() + _S59]), u32(1));
+    lists_0[_S60 + _S61] = j_2;
     return;
 }
 
@@ -654,8 +670,8 @@ fn group_uniform4_0( value_0 : vec4<u32>,  thread_3 : u32) -> vec4<u32>
     {
         g_group_uniform4_0 = value_0;
     }
-    var _S60 : vec4<u32> = (workgroupUniformLoad(&((g_group_uniform4_0))));
-    return _S60;
+    var _S62 : vec4<u32> = (workgroupUniformLoad(&((g_group_uniform4_0))));
+    return _S62;
 }
 
 fn device_group_barrier_0()
@@ -688,8 +704,8 @@ fn sort_list_0( tid_3 : u32,  begin_0 : u32,  n_0 : u32)
         {
             break;
         }
-        var _S61 : u32 = (k_4 >> (u32(1)));
-        var j_3 : u32 = _S61;
+        var _S63 : u32 = (k_4 >> (u32(1)));
+        var j_3 : u32 = _S63;
         loop
         {
             if(j_3 > u32(0))
@@ -710,7 +726,7 @@ fn sort_list_0( tid_3 : u32,  begin_0 : u32,  n_0 : u32)
                     break;
                 }
                 var l_0 : u32;
-                if(j_3 == _S61)
+                if(j_3 == _S63)
                 {
                     l_0 = (t_0 ^ ((k_4 - u32(1))));
                 }
@@ -718,25 +734,25 @@ fn sort_list_0( tid_3 : u32,  begin_0 : u32,  n_0 : u32)
                 {
                     l_0 = (t_0 ^ (j_3));
                 }
-                var _S62 : bool;
+                var _S64 : bool;
                 if(l_0 > t_0)
                 {
-                    _S62 = l_0 < n_0;
+                    _S64 = l_0 < n_0;
                 }
                 else
                 {
-                    _S62 = false;
+                    _S64 = false;
                 }
-                if(_S62)
+                if(_S64)
                 {
-                    var _S63 : u32 = begin_0 + t_0;
-                    var a_2 : u32 = lists_0[_S63];
-                    var _S64 : u32 = begin_0 + l_0;
-                    var b_3 : u32 = lists_0[_S64];
-                    if(lists_0[_S63] > lists_0[_S64])
+                    var _S65 : u32 = begin_0 + t_0;
+                    var a_2 : u32 = lists_0[_S65];
+                    var _S66 : u32 = begin_0 + l_0;
+                    var b_3 : u32 = lists_0[_S66];
+                    if(lists_0[_S65] > lists_0[_S66])
                     {
-                        lists_0[_S63] = b_3;
-                        lists_0[_S64] = a_2;
+                        lists_0[_S65] = b_3;
+                        lists_0[_S66] = a_2;
                     }
                 }
                 t_0 = t_0 + u32(1024);
@@ -754,9 +770,9 @@ fn sort_list_0( tid_3 : u32,  begin_0 : u32,  n_0 : u32)
 fn bt_sort(@builtin(workgroup_id) group_2 : vec3<u32>, @builtin(local_invocation_id) thread_4 : vec3<u32>)
 {
     var tid_4 : u32 = thread_4.x;
-    var _S65 : u32 = islands_0[group_2.x].x;
-    var _S66 : u32 = islands_0[group_2.x].z;
-    var u_0 : vec4<u32> = group_uniform4_0(vec4<u32>(_S65, islands_0[group_2.x].y - _S65, _S66, islands_0[group_2.x].w - _S66), tid_4);
+    var _S67 : u32 = islands_0[group_2.x].x;
+    var _S68 : u32 = islands_0[group_2.x].z;
+    var u_0 : vec4<u32> = group_uniform4_0(vec4<u32>(_S67, islands_0[group_2.x].y - _S67, _S68, islands_0[group_2.x].w - _S68), tid_4);
     sort_list_0(tid_4, u_0.x, u_0.y);
     sort_list_0(tid_4, u_0.z, u_0.w);
     return;

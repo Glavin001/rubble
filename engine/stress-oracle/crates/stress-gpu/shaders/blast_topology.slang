@@ -74,7 +74,9 @@ bool couples(BlastBond b)
 uint find(uint i)
 {
     uint p = topo[t_parent() + i].load();
-    while (p != i)
+    // A path visits ever smaller nodes: fewer than `node_count` steps. The bound only stops
+    // a runaway; reaching it is reported (`t_total() + 3`).
+    for (uint guard = 0; guard < params.node_count && p != i; guard++)
     {
         uint g = topo[t_parent() + p].load();
         // Path halving: harmless under races (a parent only ever moves to a smaller root).
@@ -83,6 +85,8 @@ uint find(uint i)
         i = p;
         p = topo[t_parent() + i].load();
     }
+    if (p != i)
+        topo[t_total() + 3].store(1);
     return i;
 }
 
