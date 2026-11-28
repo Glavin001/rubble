@@ -206,6 +206,9 @@ def main(job_path):
                 ob.data = m["fe_obj"].data.copy()
                 bpy.data.meshes.remove(old)
             vm.decimate(ob, target[k] / max(len(m["F"]), 1), m["lock"])
+            m["clustered_mm"] = None
+            if len(ob.data.polygons) > 1.5 * target[k] + 50:
+                m["clustered_mm"] = round(vm.cluster_to(ob, target[k]) * 1e3, 1)
             m["border_after"] = vm.border_edges(ob.data)
             depth = fc.LOOK_EDGE.get(m["look"])
             m["wall_est"] = 2 * vm.wall_edges(ob, m["accept"]) if depth else 0
@@ -305,6 +308,7 @@ def main(job_path):
                     "vertices": len(m["obj"].data.vertices), "fe_triangles": m["fe_tris"],
                     "border_edges_fe": m["border_fe"], "border_edges_after": m["border_after"],
                     "edge_wall_triangles": m["walls"], "locked_seam_vertices": int(len(m["lock"])),
+                    "clustered_mm": m.get("clustered_mm"),
                     "surface": m["surface"], "outward_share": m["outward_share"],
                     "origin": [round(float(x), 4) for x in vm.from_blender(np.array([m["obj"].location]))[0]]}
                    for m in meshes],

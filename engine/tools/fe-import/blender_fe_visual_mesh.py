@@ -201,6 +201,47 @@ def decimate(ob, ratio, lock_verts):
     bpy.data.meshes.remove(old)
 
 
+def cluster_to(ob, target):
+    """Vertex clustering on a grid, coarsened until the mesh has about `target` triangles:
+    the fallback where collapse decimation stalls (solids' faces, non-manifold soups)."""
+    V, F = mesh_arrays(ob.data)
+    V = V.astype(np.float64)
+    a, b, c = V[F[:, 0]], V[F[:, 1]], V[F[:, 2]]
+    area = 0.5 * np.linalg.norm(np.cross(b - a, c - a), axis=1).sum()
+    s = max(np.sqrt(area / max(target, 1)) * 0.8, 1e-3)
+    for _ in range(12):
+        q = np.floor(V / s).astype(np.int64)
+        _, inv = np.unique(q, axis=0, return_inverse=True)
+        inv = inv.ravel()
+        n = inv.max() + 1
+        W = np.zeros((n, 3))
+        np.add.at(W, inv, V)
+        W /= np.bincount(inv, minlength=n)[:, None]
+        G = inv[F]
+        ok = (G[:, 0] != G[:, 1]) & (G[:, 1] != G[:, 2]) & (G[:, 0] != G[:, 2])
+        G = G[ok]
+        _, k = np.unique(np.sort(G, axis=1), axis=0, return_index=True)
+        G = G[np.sort(k)]
+        if len(G) <= 1.2 * target:
+            break
+        s *= 1.35
+    used = np.unique(G)
+    remap = np.full(len(W), -1)
+    remap[used] = np.arange(len(used))
+    old = ob.data
+    me = bpy.data.meshes.new(ob.name)
+    me.vertices.add(len(used))
+    me.vertices.foreach_set("co", W[used].astype(np.float32).ravel())
+    me.loops.add(len(G) * 3)
+    me.loops.foreach_set("vertex_index", remap[G].astype(np.int32).ravel())
+    me.polygons.add(len(G))
+    me.polygons.foreach_set("loop_start", np.arange(0, len(G) * 3, 3, dtype=np.int32))
+    me.update()
+    ob.data = me
+    bpy.data.meshes.remove(old)
+    return s
+
+
 def border_edges(me):
     bm = bmesh.new()
     bm.from_mesh(me)

@@ -36,7 +36,7 @@ LOOK_MATERIAL = {
 LOOK_WEIGHT = {
     "paint": 1.0, "paint_open": 0.20, "glass": 0.25, "lamp_front": 1.6, "lamp_rear": 1.6,
     "tyre": 0.9, "rim": 2.0, "brake": 0.25, "trim": 0.6, "chrome": 1.0, "interior": 0.28,
-    "interior_soft": 0.28, "underbody": 0.10, "structure": 0.04, "cast": 0.08,
+    "interior_soft": 0.28, "underbody": 0.10, "structure": 0.015, "cast": 0.08,
 }
 
 # The edge wall (m) round a mesh's open borders, so panels seen edge-on have thickness.
@@ -97,17 +97,25 @@ def material_class(part, model):
     wheel, reach = wheel_of(part, model)
     rubbery = any(n in name for n in RUBBER_MODELS) or (
         name == "ELASTIC" and e is not None and e < 1e9 and 700 < rho < 2200)
-    if wheel is not None and reach > 0.5:
-        if rubbery:
-            return "tyre", "rubber (%s, %.0f kg/m3) in wheel %d's cylinder" % (name, rho, wheel)
-        if rho > 2000 and reach < 0.97:
-            return "rim", "metal (%.0f kg/m3) in wheel %d, reaching %.2f of the tyre radius" % (
+    if wheel is not None:
+        lo, hi = part["box_lo_m"], part["box_hi_m"]
+        dy, dz = hi[1] - lo[1], hi[2] - lo[2]
+        round_ = dz > 0 and 0.7 < dy / dz < 1.4 and hi[0] - lo[0] < 0.45
+        if round_ and (rubbery or (reach > 0.5 and rho < 2600)):
+            return "tyre", "rubber-like (%s, %.0f kg/m3), round in wheel %d's cylinder, reaching %.2f of the tyre radius" % (
+                name, rho, wheel, reach)
+        if round_ and reach > 0.5 and reach < 0.97:
+            return "rim", "metal (%.0f kg/m3), round in wheel %d, reaching %.2f of the tyre radius" % (
                 rho, wheel, reach)
-    if wheel is not None and reach <= 0.5 and rho > 2000:
-        return "brake", "metal in wheel %d's cylinder, within %.2f of the tyre radius" % (wheel, reach)
+        if round_ and reach >= 0.97:
+            return "tyre", "round, reaching the tyre radius in wheel %d (%s, %.0f kg/m3): the tyre" % (wheel, name, rho)
+        if reach <= 0.5 and rho > 2000:
+            return "brake", "metal in wheel %d's cylinder, within %.2f of the tyre radius" % (wheel, reach)
     y = (part.get("material") or {}).get("yield_pa")
     if part["kind"] == "shell" and 2050 <= rho <= 2660 and 0.0015 <= t <= 0.008 and (
-            e is None or 3e9 <= e <= 95e9) and (y is None or y < 150e6):
+            e is None or 3e9 <= e <= 95e9) and (y is None or y < 150e6) or (
+            part["kind"] == "shell" and 2000 <= rho <= 3600 and t >= 0.0035 and t <= 0.008 and
+            e is not None and 60e9 <= e <= 80e9 and y is not None and y < 150e6):
         return "glass", "sheet of %.1f mm at %.0f kg/m3 (E %s): glass" % (
             t * 1e3, rho, "%.0f GPa" % (e / 1e9) if e else "?")
     if part["kind"] == "shell" and 700 <= rho <= 1400 and 0 < t <= 0.0012:
@@ -184,7 +192,7 @@ def final_look(part, mclass, vis, ext, group):
             if area > 0.6 and a_up > 0.4:
                 return "paint", "%s; a large outside panel; %s" % (why, tag)
         return "trim", "%s; outside, small, low or not metal: black trim; %s" % (why, tag)
-    if b >= 0.12:
+    if b >= 0.05:
         return ("interior_soft" if c == "foam" else "interior"), "%s; seen through the glass; %s" % (why, tag)
     if a_down >= 0.12:
         if c in ("plastic", "rubber", "foam"):
