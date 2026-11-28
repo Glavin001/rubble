@@ -71,8 +71,8 @@ modulus and Poisson's ratio only: the converter must handle each or state what i
 | 2010 Toyota Yaris (detailed v2j, coarse v1l) (CCSA, George Mason University) | `yaris-2010-ccsa` 2010-toyota-yaris-detailed-v2j | 1,488,733 | 1,255,039 | 259,803 | 4,802 | 942 | 3,110 | 864 | 44 | none |
 | 2010 Toyota Yaris (GWU NCAC) | `yaris-2010-ncac` | 1,480,578 | 1,250,470 | 258,898 | 4,738 | 919 | 4,107 | 742 | 44 | none |
 
-The 2012 Camry (`inspiration/ccsa-camry-2012`, the spike's) reads as before: 2,032,594 vehicle
-shells, 218,794 solids, 5,886 beams, 1,088 parts, 7,209 spot welds, 1,166 rigid bodies.
+The 2012 Camry (`inspiration/ccsa-camry-2012`, the spike's) reads as before: 2,032,640 shells
+(the vehicle and its run deck, wall included), 218,794 solids, 5,886 beams, 1,088 parts, 7,209 spot welds, 1,166 rigid bodies.
 
 What the reader needed for the fleet (2026-11-28; it read 19 of the 28 decks unchanged):
 two-line `*ELEMENT_SOLID` cards and 10-node tetrahedra (the EDAG Accords, the Venzas);
