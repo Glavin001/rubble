@@ -1844,3 +1844,17 @@ Not adopted: no real gain. The stalled rows' crowded nodes are the triangle-side
 weights, and those nodes are shared by many groups, so the splitting still divides their step,
 as Gershgorin's bound did. The count is near the cap (32 a round) times the rounds, so most solves
 stop at the cap unsettled whatever the inner method.
+
+**One solve a step, tried: speculative rows** (`DAT_SPEC=1`, 2026-11-28, 0.3 s). The aim was one
+round a step, so that the work falls about 4× (the owner's bar: real time with headroom at the
+hardest step, rejecting a slowdown and cut iterations). Stop rule: under 1.5 rounds a step without
+crossings.
+
+| | CCD rounds a step | iterations a step | zones | crossings |
+|---|---|---|---|---|
+| head 100, default / speculative | 4.8 / 4.8 | 119 / 108 | 5,858 / 4,347 | 0 / 0 |
+| side 60, speculative | 4.2 | 99 | 2,520 | 0 |
+| ball 100, speculative | 2.5 | 27 | 163 | 0 |
+
+Failed: the rounds do not fall. They come from rows linearised again as their features turn within
+the solve (the re-linearisation above), not from pairs missing at the start.
