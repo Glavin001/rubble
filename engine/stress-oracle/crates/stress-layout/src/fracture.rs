@@ -553,3 +553,34 @@ pub const LP_BODY: u32 = 7;
 /// The shots strike prediction checks, at most.
 pub const MAX_SHOTS: usize = crate::plan::MAX_SHOTS as usize;
 pub const BODY_WORDS: u32 = 7;
+
+/// The counters (`fracture.slang` `C_*`), from their [`COUNTER_WORDS`] words at
+/// [`Layout::a_counters`] of `atom`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Counters {
+    pub broken: u32,
+    pub pieces: u32,
+    /// Bits: 1 no free slot, 2 a mass sum out of range, 4 a union did not settle, 8 the
+    /// impact pulse pool overflowed (`pool_cap`), 16 a crush found the fragment pool spent
+    /// ([`CRUSH_ERROR_FRAGMENTS`]), 32 more crushes in a frame than the events' room
+    /// ([`CRUSH_ERROR_EVENTS`]), 64 a load-path block was not positive definite.
+    pub error: u32,
+    pub split_frames: u32,
+    /// Analytic strikes by outcome (`fr_il_strike`), in all.
+    pub bounces: u32,
+    pub craters: u32,
+    pub spalls: u32,
+    pub perforations: u32,
+    /// The load path's largest failure index (1: a bond's strength), in all.
+    pub peak_utilization: f32,
+    /// The in-step contact fracture's strikes solved and the bonds they broke, in all.
+    pub contact_strikes: u32,
+    pub contact_breaks: u32,
+}
+
+impl Counters {
+    /// From the counter words.
+    pub fn from_words(c: &[u32]) -> Counters {
+        Counters { broken: c[1], pieces: c[2], error: c[3], split_frames: c[4], bounces: c[11], craters: c[12], spalls: c[13], perforations: c[14], peak_utilization: f32::from_bits(c[15]), contact_strikes: c[16], contact_breaks: c[17] }
+    }
+}

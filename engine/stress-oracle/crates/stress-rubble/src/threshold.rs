@@ -393,6 +393,28 @@ impl ThresholdWorld {
         ThresholdWorld::with_options(gpu, scene, shot_radius, shot_mass, profile, FractureOptions { contact, ..FractureOptions::default() })
     }
 
+    /// The world of `scene` under `profile` with the scene's first impactor launched at the
+    /// start as its shot (its sphere's radius, or a box's smallest half extent, and its
+    /// mass; the shots' material steel when the scene has no "projectile"): stress_bench's
+    /// `--solver fracture-gpu` and the portable fixtures' scenes.
+    pub fn with_first_shot(gpu: &Gpu, scene: &Scene, profile: Profile) -> Result<ThresholdWorld, String> {
+        let shot = scene.impactors.first();
+        let (radius, mass) = shot.map_or((0.1, 1.0), |i| {
+            let r = match i.shape {
+                stress_ref::scene::ImpactorShape::Sphere { radius } => radius,
+                stress_ref::scene::ImpactorShape::Box { half_extents } => half_extents.iter().copied().fold(f64::INFINITY, f64::min),
+            };
+            (r, i.mass)
+        });
+        let mut s = scene.clone();
+        s.materials.entry("projectile".into()).or_insert_with(stress_ref::builders::elastic_steel);
+        let mut w = ThresholdWorld::with_profile(gpu, &s, radius, mass, profile)?;
+        if let Some(i) = shot {
+            w.launch(gpu, i);
+        }
+        Ok(w)
+    }
+
     /// [`Self::with_contact_fracture`] with [`FractureOptions`].
     pub fn with_options(gpu: &Gpu, scene: &Scene, shot_radius: f64, shot_mass: f64, profile: Profile, options: FractureOptions) -> Result<ThresholdWorld, String> {
         let crush = options.crush;
@@ -685,6 +707,15 @@ impl ThresholdWorld {
         self.contact_sweeps
     }
 
+    /// The engine's parameters each frame: a step of the frame's length, the resident
+    /// frame's speculative contact range (`ResidentEngine::step_resident`).
+    pub fn frame_params(&self) -> engine_schema::AvbdParams {
+        let mut params = self.engine.sim.params();
+        params.dt = self.frame_dt as f32;
+        params.contact_offset = 0.01;
+        params
+    }
+
     /// One frame: rubble's step, its contacts ingested, the loads, breaks and splits. One
     /// submission; nothing waited for.
     pub fn step_frame(&mut self, gpu: &Gpu) -> Result<(), String> {
@@ -714,10 +745,7 @@ impl ThresholdWorld {
         }
         let e = self.engine.engine_buffers_now();
         self.ingest.begin_frame(&mut enc, &e);
-        let mut params = self.engine.sim.params();
-        params.dt = self.frame_dt as f32;
-        // The resident frame's speculative contact range (`ResidentEngine::step_resident`).
-        params.contact_offset = 0.01;
+        let params = self.frame_params();
         self.engine.sim.set_params(params);
         // `STRESS_THRESHOLD_SUBMIT=1` (a diagnostic): rubble's step its own submission.
         if std::env::var("STRESS_THRESHOLD_SUBMIT").is_ok_and(|v| v == "1") {

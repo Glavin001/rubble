@@ -8,6 +8,13 @@ use crate::rigid_plan;
 use engine_schema::convex::CollisionFilter;
 use engine_schema::{BodyFlags, BodyState, Collider, Joint, ShapeType, BODY_CCD, BODY_CCD_FAST};
 
+/// The rigid plan's bindings of the bodies (current rows, then the previous ones), the
+/// colliders and the contact rows (two halves that swap every step), as a pass of another
+/// stage binds them beside its own (`rigid_plan::COUNTERS_BINDING`: the counters).
+pub const BODIES_BINDING: u32 = 0;
+pub const COLLIDERS_BINDING: u32 = 2;
+pub const CONTACTS_BINDING: u32 = 4;
+
 /// What uploaded bodies turn on: `(ccd, kinematic)` — a CCD body (either CCD flag), a
 /// kinematic body (kinematic and not dynamic).
 pub fn body_motion_flags(bodies: &[BodyState]) -> (bool, bool) {

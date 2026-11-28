@@ -38,8 +38,13 @@ pub mod explicit;
 pub use explicit::{CudaExplicitBeams, CudaSnapshot, CUDA_EXPLICIT_KERNELS, CUDA_LOOP_CAP_TEST};
 pub mod world;
 mod hooks;
+mod sim_portable;
 #[cfg(feature = "stress")]
 pub mod fracture;
+#[cfg(feature = "stress")]
+pub mod fracture_host;
+#[cfg(feature = "stress")]
+pub mod fracture_world;
 pub use world::{CouplingDef, CouplingState, CudaWorld, StepTimes, CUDA_COUPLING_KERNELS};
 
 /// Binding 23: colour slots, work slots and convex slots, three words each.
@@ -102,6 +107,8 @@ pub struct CudaSim {
     /// A height field in the hull arena has a soil (`rigid_host::records_have_soil`).
     has_soil: bool,
     grid_levels: u32,
+    /// The grid is sized for a moving collider this large (`set_movable_radius`).
+    movable_radius: f32,
     sleep_island_rounds: u32,
     last_counters: StepCounters,
     last_timings: PhaseTimingsMs,
@@ -306,6 +313,7 @@ impl CudaSim {
             free_joints: Vec::new(),
             has_soil: false,
             grid_levels: 0,
+            movable_radius: 0.0,
             sleep_island_rounds: 8,
             last_counters: StepCounters::default(),
             last_timings: PhaseTimingsMs::default(),
@@ -324,46 +332,6 @@ impl CudaSim {
             profiling: false,
             phase_events: Vec::new(),
         })
-    }
-
-    /// The rigid scene of a portable World (`engine_exec::world_portable`): its bodies
-    /// (current and previous rows), colliders, hull arena, joints, materials and
-    /// parameters in a world of its capacity, with this host's own step modes. The
-    /// contacts start cold (the file holds the scene, not the solver's caches).
-    pub fn from_portable(w: &engine_exec::world_portable::PortableWorld) -> anyhow::Result<Self> {
-        let r = &w.header.rigid;
-        let mut sim = Self::new(r.capacity.clone())?;
-        let e = |e: ExecError| anyhow::anyhow!("{e}");
-        sim.set_params(r.params);
-        sim.set_sleep_island_rounds(r.sleep_island_rounds);
-        let mats: Vec<Material> = pods(w.blob("materials"));
-        anyhow::ensure!(mats.len() <= 64, "{} materials, the table holds 64", mats.len());
-        sim.set_materials(&mats).map_err(e)?;
-        let hulls = w.blob("hulls");
-        anyhow::ensure!(
-            hulls.len() as u64 <= sim.sizes[18],
-            "the hull arena's {} records exceed the capacity's {}",
-            hulls.len() / 16,
-            sim.sizes[18] / 16
-        );
-        let records: Vec<[u32; 4]> = pods(hulls);
-        sim.has_soil |= rigid_host::records_have_soil(&records);
-        sim.upload(18, 0, hulls).map_err(e)?;
-        let bodies: Vec<BodyState> = pods(w.blob("bodies"));
-        anyhow::ensure!(bodies.len() as u32 <= r.capacity.max_bodies, "more bodies than the capacity");
-        sim.add_bodies(&bodies);
-        let stride = std::mem::size_of::<BodyState>() as u64;
-        sim.upload(0, u64::from(r.capacity.max_bodies) * stride, w.blob("bodies_previous")).map_err(e)?;
-        let colliders: Vec<Collider> = pods(w.blob("colliders"));
-        anyhow::ensure!(colliders.len() as u32 <= r.capacity.max_colliders, "more colliders than the capacity");
-        sim.add_colliders(&colliders);
-        anyhow::ensure!(r.joint_count <= r.capacity.max_joints, "more joints than the capacity");
-        if r.joint_count > 0 {
-            sim.upload(5, rigid_host::joint_offset(0), w.blob("joints")).map_err(e)?;
-        }
-        sim.joint_count = r.joint_count;
-        sim.free_joints = r.free_joints.clone();
-        Ok(sim)
     }
 
     /// Indirect commands read their workgroup counts on the GPU (the default), or
@@ -813,7 +781,7 @@ impl CudaSim {
             &self.host_bodies,
             None,
             self.col_flags.convex,
-            0.0,
+            self.movable_radius,
         );
         self.params.grid_cell_size = cell;
         self.grid_levels = levels;

@@ -18,7 +18,7 @@ use crate::shaders;
 use stress_layout::plan::{self, arg, Buf, Cmd};
 use stress_layout::fracture::{CrushParams, FractureParams, BODY_WORDS, CS_STATE, LP_CHUNK};
 pub use stress_layout::fracture::{
-    Base, Capacity, ChunkRecord, CrushTables, Events, ExtTables, FractureTables, FrameRecord, Layout, PartRecord, Shot, COUNTER_WORDS, CRUSH_ERROR_EVENTS, CRUSH_ERROR_FRAGMENTS, CRUSH_EVENT_WORDS, CRUSH_POOL_SPAN, C_CRUSH_EVENTS, ERROR_EVENTS, INFO_SUPPORT, LP_BODY, MAX_SHOTS,
+    Base, Capacity, ChunkRecord, Counters, CrushTables, Events, ExtTables, FractureTables, FrameRecord, Layout, PartRecord, Shot, COUNTER_WORDS, CRUSH_ERROR_EVENTS, CRUSH_ERROR_FRAGMENTS, CRUSH_EVENT_WORDS, CRUSH_POOL_SPAN, C_CRUSH_EVENTS, ERROR_EVENTS, INFO_SUPPORT, LP_BODY, MAX_SHOTS,
 };
 use stress_layout::fracture_setup::{self as setup, Bind, Buffer};
 use stress_layout::fracture_writes::{self as writes, FrameState, Write};
@@ -100,36 +100,6 @@ const ARG_CRUSH_ONE: u64 = arg::CRUSH_ONE;
 const ARG_Q_CHUNKS: u64 = arg::Q_CHUNKS;
 const ARG_Q_BONDS: u64 = arg::Q_BONDS;
 const ARG_Q_STATE: u64 = arg::Q_STATE;
-
-/// The counters (`fracture.slang` `C_*`).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Counters {
-    pub broken: u32,
-    pub pieces: u32,
-    /// Bits: 1 no free slot, 2 a mass sum out of range, 4 a union did not settle, 8 the
-    /// impact pulse pool overflowed (`pool_cap`), 16 a crush found the fragment pool spent
-    /// ([`CRUSH_ERROR_FRAGMENTS`]), 32 more crushes in a frame than the events' room
-    /// ([`CRUSH_ERROR_EVENTS`]), 64 a load-path block was not positive definite.
-    pub error: u32,
-    pub split_frames: u32,
-    /// Analytic strikes by outcome (`fr_il_strike`), in all.
-    pub bounces: u32,
-    pub craters: u32,
-    pub spalls: u32,
-    pub perforations: u32,
-    /// The load path's largest failure index (1: a bond's strength), in all.
-    pub peak_utilization: f32,
-    /// The in-step contact fracture's strikes solved and the bonds they broke, in all.
-    pub contact_strikes: u32,
-    pub contact_breaks: u32,
-}
-
-impl Counters {
-    /// From the 16 counter words.
-    pub fn from_words(c: &[u32]) -> Counters {
-        Counters { broken: c[1], pieces: c[2], error: c[3], split_frames: c[4], bounces: c[11], craters: c[12], spalls: c[13], perforations: c[14], peak_utilization: f32::from_bits(c[15]), contact_strikes: c[16], contact_breaks: c[17] }
-    }
-}
 
 /// An in-step contact strike's record (`fr_cs_record`), per body slot struck in the last
 /// step that had one: the contact point and the direction the striker pushes in (the
@@ -447,6 +417,8 @@ impl CsTiming {
 
 pub struct GpuFracture {
     pub layout: Layout,
+    /// The room it was made with.
+    room: Capacity,
     /// One per `ENTRIES` entry; `None` for the crush entries without crushing.
     kernels: Vec<Option<Kernel>>,
     params: FractureParams,
@@ -614,6 +586,7 @@ impl GpuFracture {
         let mut f = GpuFracture {
             stress_view: false,
             layout,
+            room,
             kernels,
             params,
             params_buf: take(Buffer::Params),
@@ -701,6 +674,11 @@ impl GpuFracture {
     #[doc(hidden)]
     pub fn uniform_bytes(&self) -> Vec<(&'static str, Vec<u8>)> {
         vec![("params", bytemuck::bytes_of(&self.params).to_vec()), ("crush_params", bytemuck::bytes_of(&self.crush).to_vec())]
+    }
+
+    /// The room it was made with (`stress_layout::fracture_setup::setup`'s).
+    pub fn room(&self) -> Capacity {
+        self.room
     }
 
     /// Chunks and bonds in use (the high-water marks [`Self::append`] raised).
@@ -947,31 +925,10 @@ impl GpuFracture {
         }
         let host_breaks = self.upload_host_breaks(gpu) as u64;
         // Opened before the step's in-step contact fracture, which recorded into them.
-        let events = self.layout.events != Events::default() && !std::mem::take(&mut self.events_opened);
+        let events = self.state.frame_events(&self.layout);
         let load_path = self.params.load_model == 1;
-        let opts = plan::FrameOpts {
-            gated,
-            // The chunks and bonds in use (a shared fracture's tables are sized for its room).
-            chunks: self.params.chunk_used as u64,
-            bonds: self.params.bond_used as u64,
-            bodies: self.layout.b as u64,
-            table_chunks: self.layout.n as u64,
-            crush: self.crush.enabled != 0,
-            solver: self.blast.is_some(),
-            load_path: load_path.then_some(self.params.sweeps),
-            strike: match self.params.strike_model {
-                0 => plan::Strike::Hertz,
-                2 => plan::Strike::Radial,
-                _ => plan::Strike::Analytic,
-            },
-            response: self.params.gi_mode != 0,
-            shots: self.params.shot_count,
-            stress_view: self.stress_view,
-            events,
-            host_breaks,
-            timed: self.cs_timing.is_some(),
-            split: split_on(),
-        };
+        let host = writes::FrameHost { gated, solver: self.blast.is_some(), stress_view: self.stress_view, events, host_breaks, timed: self.cs_timing.is_some(), split: split_on() };
+        let opts = writes::frame_opts(&self.params, &self.layout, &self.crush, host);
         self.replay(encoder, &plan::frame(&opts), merge.map(|m| (gpu, m.0, m.1, m.2, m.3)));
         if let (true, Some(t)) = (load_path, &self.cs_timing) {
             encoder.resolve_query_set(&t.queries, CS_STAMPS..CS_STAMPS + LP_STAMPS, &t.resolve, 256);
@@ -1383,18 +1340,8 @@ impl GpuFracture {
             return self.contact_fracture_recorded(encoder);
         }
         // The step's event lists start here (`encode_frame` then keeps them).
-        let events = self.layout.events != Events::default();
-        self.events_opened |= events;
-        let load_path = self.params.load_model == 1;
-        let opts = plan::ContactOpts {
-            events,
-            rows_word: self.layout.w_cs_rows() as u64,
-            load_path,
-            analytic: !load_path && self.params.strike_model == 1,
-            response: self.params.gi_mode != 0,
-            timed: self.cs_timing.is_some(),
-            split: split_on(),
-        };
+        let events = self.state.contact_events(&self.layout);
+        let opts = writes::contact_opts(&self.params, &self.layout, events, self.cs_timing.is_some(), split_on()).expect("the in-step contact fracture's sweeps");
         self.replay(encoder, &plan::contact_fracture(&opts), None);
         if let Some(t) = &self.cs_timing {
             encoder.resolve_query_set(&t.queries, 0..CS_STAMPS, &t.resolve, 0);

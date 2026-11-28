@@ -16,16 +16,24 @@ log.workspace = true
 # Driver API only, loaded at run time: builds without CUDA installed and needs
 # just the NVIDIA driver (libcuda) where it runs.
 cudarc = { version = "0.19", default-features = false, features = ["std", "driver", "dynamic-loading", "cuda-12060"] }
+# `stress` only: the fracture world's set-ups, binding tables, plan and host writes as
+# data (GPU-free), and the rigid header of a portable fracture world (JSON).
+stress-layout = { path = "../../stress-oracle/crates/stress-layout", optional = true }
+serde_json = { workspace = true, optional = true }
 
 [features]
 # The fracture world's kernels (the stress solver's shaders in
 # engine/stress-oracle/crates/stress-gpu/shaders), built for CUDA.
-stress = []
+stress = ["dep:stress-layout", "dep:serde_json"]
 
 [build-dependencies]
 engine-kernel-manifest.workspace = true
 engine-slang-build.workspace = true
 anyhow.workspace = true
+
+[[example]]
+name = "fracture_replay"
+required-features = ["stress"]
 
 [dev-dependencies]
 # Path, not the workspace entry: without the default `metal` feature (Linux builds).

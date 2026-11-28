@@ -5,9 +5,9 @@
 //! as its queue writes (the wgpu host: `Gpu::write_buffer` before the next submission),
 //! so every target writes the same bytes in the same frame.
 
-use crate::fracture::{Base, CrushParams, FractureParams, FractureTables, FrameRecord, Layout, ScanParams, Shot, MAX_SHOTS};
+use crate::fracture::{Base, CrushParams, Events, FractureParams, FractureTables, FrameRecord, Layout, ScanParams, Shot, MAX_SHOTS};
 use crate::fracture_setup::{Buffer, NONE};
-use crate::plan::arg;
+use crate::plan::{self, arg};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// `bytes` written into `buf` at byte `offset`: `B` names the buffer (the fracture's
@@ -37,11 +37,14 @@ pub struct FrameState {
     quiet_reset: AtomicBool,
     /// Bonds the host broke since the last frame was recorded, broken by the next one.
     host_breaks: Vec<u32>,
+    /// This step's event lists were opened by the in-step contact fracture (which records
+    /// its breaks and splits into them before the frame's own): the frame keeps them.
+    events_opened: bool,
 }
 
 impl Default for FrameState {
     fn default() -> Self {
-        FrameState { frame: None, quiet_reset: AtomicBool::new(true), host_breaks: Vec::new() }
+        FrameState { frame: None, quiet_reset: AtomicBool::new(true), host_breaks: Vec::new(), events_opened: false }
     }
 }
 
@@ -80,6 +83,20 @@ impl FrameState {
             self.reset_quiet();
         }
         write
+    }
+
+    /// The in-step contact fracture's event lists: they start there (the step's first breaks
+    /// and splits) when the fracture keeps any, and the frame then keeps them.
+    pub fn contact_events(&mut self, l: &Layout) -> bool {
+        let events = l.events != Events::default();
+        self.events_opened |= events;
+        events
+    }
+
+    /// Whether a frame opens its event lists (not already opened by the step's in-step
+    /// contact fracture).
+    pub fn frame_events(&mut self, l: &Layout) -> bool {
+        l.events != Events::default() && !std::mem::take(&mut self.events_opened)
     }
 
     /// Break `bonds` with the next recorded frame (or split).
@@ -277,4 +294,57 @@ pub fn break_bonds(l: &Layout, bonds: &[u32], intact: &[bool], chunk_body: &[u32
         Write::of(Buffer::Atom, 4 * l.a_dirty() as u64, &dirty),
         Write::of(Buffer::Atom, 4 * l.a_counters() as u64, &[count]),
     ]
+}
+
+/// What a frame's list depends on that the host decides, beside its uniforms' records.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FrameHost {
+    /// Behind the quiet gate (the ingest's merge in the frame).
+    pub gated: bool,
+    /// The stress solver decides the bonds.
+    pub solver: bool,
+    pub stress_view: bool,
+    /// The frame opens its event lists ([`FrameState::frame_events`]).
+    pub events: bool,
+    /// The host's breaks this frame ([`FrameState::host_breaks`]).
+    pub host_breaks: u64,
+    pub timed: bool,
+    pub split: bool,
+}
+
+/// A frame's list's options (`plan::frame`) from the host's records of its uniforms.
+pub fn frame_opts(p: &FractureParams, l: &Layout, c: &CrushParams, h: FrameHost) -> plan::FrameOpts {
+    plan::FrameOpts {
+        gated: h.gated,
+        // The chunks and bonds in use (a shared fracture's tables are sized for its room).
+        chunks: p.chunk_used as u64,
+        bonds: p.bond_used as u64,
+        bodies: l.b as u64,
+        table_chunks: l.n as u64,
+        crush: c.enabled != 0,
+        solver: h.solver,
+        load_path: (p.load_model == 1).then_some(p.sweeps),
+        strike: match p.strike_model {
+            0 => plan::Strike::Hertz,
+            2 => plan::Strike::Radial,
+            _ => plan::Strike::Analytic,
+        },
+        response: p.gi_mode != 0,
+        shots: p.shot_count,
+        stress_view: h.stress_view,
+        events: h.events,
+        host_breaks: h.host_breaks,
+        timed: h.timed,
+        split: h.split,
+    }
+}
+
+/// The in-step contact fracture's list's options (`plan::contact_fracture`); `None` when the
+/// fracture has none (`cs_sweeps` 0). `events`: [`FrameState::contact_events`].
+pub fn contact_opts(p: &FractureParams, l: &Layout, events: bool, timed: bool, split: bool) -> Option<plan::ContactOpts> {
+    if p.cs_sweeps == 0 {
+        return None;
+    }
+    let load_path = p.load_model == 1;
+    Some(plan::ContactOpts { events, rows_word: l.w_cs_rows() as u64, load_path, analytic: !load_path && p.strike_model == 1, response: p.gi_mode != 0, timed, split })
 }
