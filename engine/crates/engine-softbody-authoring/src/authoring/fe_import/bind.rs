@@ -10,7 +10,7 @@
 //!
 //! | mesh | fit |
 //! |---|---|
-//! | `rigid` (lamps, tyres, rims, brakes), or a part of fewer than [`flexskin::MIN_NODES`] nodes (a hub's four) | one frame for the piece: [`flexskin::bind_rigid`], or on four nodes the affine field of their tetrahedron ([`frame_bind`]) |
+//! | `rigid` (lamps, tyres, rims, brakes), a lump's meshes when its own beams never yield or no fit within [`AMP_MAX`] exists (engine, seats, tank, subframes: V4), or a part of fewer than [`flexskin::MIN_NODES`] nodes (a hub's four) | one frame for the piece: [`flexskin::bind_rigid`], or on four nodes the affine field of their tetrahedron ([`frame_bind`]) |
 //! | glass | [`flexskin::bind_with`] at the rulebook's glass bound (V3, [`gen3::GLASS_AMP_MAX`]) |
 //! | outer paint (look `paint`) | a sheet over the part's nodes on the outer collision skin (V2, [`flexskin::bind_sheet`]) within [`AMP_MAX`]; where none exists (too few skin nodes, or a sheet that extrapolates past it), the volume fit below (reported) |
 //! | the rest (jambs, trim, interior, underbody, structure) | the volume fit over the part's nodes within [`AMP_MAX`] ([`flexskin::bind_with`]); where none exists, without the bound (reported) |
@@ -218,9 +218,11 @@ pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Gl
             vn.extend(p.nrm.iter().map(|q| to_jbeam(Vec3::from_array(*q)) - to_jbeam(Vec3::ZERO)));
         }
         let pool: Vec<u32> = (0..cc.nodes.len() as u32).filter(|&i| cc.nodes[i as usize].part == part).collect();
+        // A lump whose own beams never yield moves as one piece: its meshes ride one frame.
         let class = cc.parts.iter().find(|p| p.name == part).map(|p| p.class);
+        let stiff = cc.beams.iter().all(|b| b.part != part || b.yield_n.is_none());
         let tris: Vec<[usize; 3]> = skin_tris.iter().filter(|t| t.0 == part).map(|t| t.1).collect();
-        let (verts, method, scale, note, used) = bind_mesh(mi, class, &pool, &on_skin, &tris, &rest, &vp, &vn).map_err(|e| format!("{}: {e}", m.name))?;
+        let (verts, method, scale, note, used) = bind_mesh(mi, class, stiff, &pool, &on_skin, &tris, &rest, &vp, &vn).map_err(|e| format!("{}: {e}", m.name))?;
         if let Some(k) = verts.iter().position(|v| v.off.iter().chain(&v.nrm).any(|x| !x.is_finite())) {
             return Err(format!("{}: vertex {k}'s skin is not finite ({:?} binding)", m.name, method));
         }
@@ -315,22 +317,33 @@ type Fitted = (Vec<Vert>, Method, f64, String, usize);
 /// One mesh's skins by its kind (the module's table), with the method, the kernels' scale,
 /// a note on any fallback and the size of the pool it used.
 #[allow(clippy::too_many_arguments)]
-fn bind_mesh(mi: &MeshInfo, class: Option<PartClass>, pool: &[u32], on_skin: &[bool], skin_tris: &[[usize; 3]], rest: &[Vec3], vp: &[Vec3], vn: &[Vec3]) -> Result<Fitted, String> {
+fn bind_mesh(mi: &MeshInfo, class: Option<PartClass>, stiff: bool, pool: &[u32], on_skin: &[bool], skin_tris: &[[usize; 3]], rest: &[Vec3], vp: &[Vec3], vn: &[Vec3]) -> Result<Fitted, String> {
     let at = |ids: &[u32]| ids.iter().map(|&i| rest[i as usize]).collect::<Vec<Vec3>>();
     let few = pool.len() < flexskin::MIN_NODES;
-    if mi.rigid || few || class == Some(PartClass::Wheel) {
-        let note = if mi.rigid { String::new() } else { format!("one frame: its part has {} nodes", pool.len()) };
+    let lump = class == Some(PartClass::Lump);
+    let one_frame = |note: String| -> Result<Fitted, String> {
         if few {
             return Ok((frame_bind(pool, rest, vp, vn)?, Method::Frame, 1.0, note, pool.len()));
         }
         let (v, s) = flexskin::bind_rigid(pool, &at(pool), vp, vn)?;
-        return Ok((v, Method::Rigid, s, note, pool.len()));
+        Ok((v, Method::Rigid, s, note, pool.len()))
+    };
+    if mi.rigid {
+        return one_frame(String::new());
     }
-    if mi.is_glass() {
-        let (v, s) = flexskin::bind_with(pool, &at(pool), vp, vn, Some(GLASS_AMP_MAX))?;
-        return Ok((v, Method::Glass, s, String::new(), pool.len()));
+    if few || class == Some(PartClass::Wheel) {
+        return one_frame(format!("one frame: its part has {} nodes", pool.len()));
+    }
+    if lump && stiff {
+        return one_frame("one frame: a lump whose own beams never yield".into());
     }
     let mut why = String::new();
+    if mi.is_glass() {
+        match flexskin::bind_with(pool, &at(pool), vp, vn, Some(GLASS_AMP_MAX)) {
+            Ok((v, s)) => return Ok((v, Method::Glass, s, String::new(), pool.len())),
+            Err(_) => why = "glass: no fit within the glass bound".into(),
+        }
+    }
     if mi.look == "paint" {
         let sk: Vec<u32> = pool.iter().copied().filter(|&i| on_skin[i as usize]).collect();
         why = if sk.len() < flexskin::MIN_NODES {
@@ -357,9 +370,16 @@ fn bind_mesh(mi: &MeshInfo, class: Option<PartClass>, pool: &[u32], on_skin: &[b
         let note = if why.is_empty() { why } else { format!("{why}: the volume fit") };
         return Ok((v, Method::Volume, s, note, pool.len()));
     }
-    let (v, s) = flexskin::bind(pool, &at(pool), vp, vn)?;
-    let note = if why.is_empty() { format!("no fit within Σ|A| {AMP_MAX}") } else { format!("{why}; no volume fit within Σ|A| {AMP_MAX}") };
-    Ok((v, Method::Volume, s, note, pool.len()))
+    let why = if why.is_empty() { format!("no fit within Σ|A| {AMP_MAX}") } else { format!("{why}; no volume fit within Σ|A| {AMP_MAX}") };
+    // A lump's pieces ride its frame rather than extrapolate from its eight nodes; the rest
+    // take the unbounded fit, and one frame only where none is well posed.
+    if lump {
+        return one_frame(format!("{why}: one frame (a lump)"));
+    }
+    match flexskin::bind(pool, &at(pool), vp, vn) {
+        Ok((v, s)) => Ok((v, Method::Volume, s, why, pool.len())),
+        Err(e) => one_frame(format!("{why}; {e}: one frame")),
+    }
 }
 
 /// A rigid piece on four nodes: every vertex takes the affine field of their tetrahedron at
@@ -389,7 +409,7 @@ pub fn frame_bind(ids: &[u32], rest: &[Vec3], verts: &[Vec3], nrms: &[Vec3]) -> 
     let n0 = DVec3::Y;
     let t = n0.any_orthonormal_vector();
     let bb = n0.cross(t);
-    let qa = flexskin::quantise(&lam, flexskin::Q_A, 1.0).ok_or("weights out of the sidecar's range")?;
+    let qa = flexskin::quantise(&lam, flexskin::Q_A, 1.0).ok_or_else(|| format!("weights {lam:?} out of the sidecar's range"))?;
     let qt = flexskin::quantise(&g.map(|v| v.dot(t)), flexskin::Q_D, 0.0).ok_or("gradients out of the sidecar's range")?;
     let qb = flexskin::quantise(&g.map(|v| v.dot(bb)), flexskin::Q_D, 0.0).ok_or("gradients out of the sidecar's range")?;
     let w: Vec<(u32, f32, f32, f32)> = (0..4).map(|k| (ids[k], qa[k], qt[k], qb[k])).collect();
