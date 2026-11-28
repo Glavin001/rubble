@@ -2,7 +2,11 @@
 //!
 //! Every included FE triangle is rasterised into [`VOXEL`] cells, and the grid closed by
 //! one cell (dilated, then eroded: gaps under about 3 cm, shut lines and grille slots, are
-//! solid). **Outer air** is air that is both:
+//! solid). The ground (y = 0) is solid too: the car stands on it, so the slot under the
+//! floor is no wider than the ground clearance and the envelope's ball never rolls under
+//! the car. Without it the air under the floor was outer air seen sideways, and the walls
+//! there (a tunnel's, a tank's, a sill's inner face 0.4 m inside the Camry's footprint)
+//! took surface nodes and counted in coverage (C1). **Outer air** is air that is both:
 //! * in the car's envelope: within [`ENVELOPE`] of the centre of a ball of that radius that
 //!   rolls in from outside without touching the car (a closing by that ball). Openings
 //!   narrower than the ball (window apertures without glass, a cage's sides, the gap behind
@@ -264,6 +268,16 @@ pub fn grid(s: &Summary, parts: &[usize]) -> Vox {
     for f in v.f.iter_mut() {
         if *f & RAW != 0 {
             *f |= CLOSED;
+        }
+    }
+    // the ground (y = 0, the summary's frame) is solid: the car stands on it
+    let below = ((-v.lo.y) / VOXEL - 0.5).ceil().max(0.0) as usize;
+    for x in 0..v.n[0] {
+        for y in 0..below.min(v.n[1]) {
+            for z in 0..v.n[2] {
+                let i = (x * v.n[1] + y) * v.n[2] + z;
+                v.f[i] |= CLOSED;
+            }
         }
     }
     v.envelope();

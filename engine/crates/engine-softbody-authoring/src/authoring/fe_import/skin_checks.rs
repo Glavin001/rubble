@@ -135,8 +135,8 @@ pub fn measure(d: &Draft, g: usize, samples: &[Sample], method: &str, skin_nodes
     let mut el: Vec<f64> = edges.iter().map(|&(a, b)| d.len(a, b)).collect();
     el.sort_by(|a, b| a.total_cmp(b));
     let (mut holes, mut openings) = (0, 0);
-    for lp in skin_mesh::holes(&tris) {
-        let round: f64 = (0..lp.len()).map(|k| d.len(lp[k], lp[(k + 1) % lp.len()])).sum();
+    let pos: Vec<DVec3> = (0..d.nodes.len()).map(|i| d.p(i)).collect();
+    for round in skin_mesh::loop_lengths(&pos, &tris) {
         if round < skin_mesh::FILL_MAX {
             holes += 1;
         } else {

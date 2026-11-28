@@ -3,12 +3,16 @@
 //! skin (no fallback to the hull); the skin follows the car, not its convex hull (the hood's
 //! triangles lie on the hood, 0.47 m under the roof, and the roof's inside the cabin's width,
 //! narrower than the doors); the FE outer surface lies near the skin; each door has its own
-//! patch and is an opening of the body's; the same skin twice. Parking 1 s within 5 mm and a
+//! patch and is an opening of the body's; the same skin twice; the ground is solid (no outer
+//! air under the floor); every surface node is held in three directions. On synthetic
+//! planes: a piece meeting the patch at one node stays, and the front closes a strip below
+//! its lowest row of nodes. Parking 1 s within 5 mm and a
 //! 30 km/h wall creating no energy are `fe_import_reduce`'s tests, on this same skin.
 //!
 //! `cargo test --release -p engine-softbody-authoring --test fe_import_skin -- --nocapture`
 
-use engine_softbody_authoring::authoring::fe_import::{self, reduce, summary::Summary};
+use engine_softbody_authoring::authoring::fe_import::skin_surface::{self, Sample};
+use engine_softbody_authoring::authoring::fe_import::{self, reduce, skin_mesh, skin_voxels, summary::Summary};
 use engine_softbody_authoring::authoring::lint::Level;
 use glam::DVec3;
 use std::collections::HashMap;
@@ -125,13 +129,111 @@ fn the_fe_outer_surface_lies_near_the_skin() {
         );
     }
     println!("whole car: mean {:.3} p99 {:.3} max {:.3} m (v1 hull {:?})", k.fe_to_skin[0], k.fe_to_skin[1], k.fe_to_skin[2], k.hull_fe_to_skin);
-    // the closures (doors, hood): p99 within 0.25 m of their own skin (measured 0.11 and
-    // 0.17); the whole car's mean within 0.08 m (measured 0.073: the body's pillars and sills,
-    // 6 cm wide members, carry no triangles at this node spacing)
+    // the closures (doors, hood): p99 within 0.25 m of their own skin (measured 0.10 and
+    // 0.12); the whole car's mean within 0.17 m (measured 0.153). The box car's cabin is open
+    // behind its C pillars: the floor's top inside it is outer surface (a strip |x| < 0.27,
+    // where the envelope's ball reaches between the rails), with one row of floor nodes on it
+    // (x = 0) and the body at its node cap: no triangles. Before the ground was solid that
+    // floor was outer from below too and its down-facing normal won, which hid it (0.073).
+    // The pillars and sills, 6 cm wide members, carry no triangles at this node spacing.
     for p in k.parts.iter().filter(|p| p.part != "body") {
         assert!(p.fe_to_skin_p99_m <= 0.25, "{}: p99 {:.3} m", p.part, p.fe_to_skin_p99_m);
     }
-    assert!(k.fe_to_skin[0] <= 0.08, "mean {:.3} m", k.fe_to_skin[0]);
+    assert!(k.fe_to_skin[0] <= 0.17, "mean {:.3} m", k.fe_to_skin[0]);
+}
+
+#[test]
+fn the_ground_is_solid_so_no_air_under_the_car_is_outer() {
+    // the box car's floor is at y 0.25 over the ground (y 0): the slot under it, a quarter
+    // of the envelope ball's width, is closed. With no ground the ball rolled under the car
+    // and the air there was outer air seen sideways (every wall under a real car's floor
+    // took surface nodes and counted in coverage)
+    let s = summary();
+    let parts: Vec<usize> = (0..s.model.parts.len()).filter(|&p| s.model.parts[p].excluded.is_none()).collect();
+    let v = skin_voxels::grid(s, &parts);
+    for x in [0.0, 0.3, 0.6] {
+        for z in [-0.9, -1.5, -2.1] {
+            for y in [0.05, 0.12, 0.2] {
+                assert!(!v.has(v.cell(DVec3::new(x, y, z)), skin_voxels::OUTER), "outer air under the floor at ({x}, {y}, {z})");
+            }
+        }
+    }
+    // beside the car it is outer
+    assert!(v.has(v.cell(DVec3::new(1.3, 0.12, -1.5)), skin_voxels::OUTER));
+    // and no part's outer surface lies under the floor inside the sills
+    let (samples, _) = skin_surface::outer_samples(s, &fe_import::classify::classify(s, &Default::default()).unwrap());
+    for p in samples.iter().flatten() {
+        assert!(!(p.p.y < 0.24 && p.p.x.abs() < 0.68 && (-2.4..=-0.5).contains(&p.p.z)), "outer surface under the floor at {:?}", p.p);
+    }
+}
+
+/// Points over the plane y = 0 (outward +y) inside `rects` (x0, z0, x1, z1), 1.5 cm apart.
+fn plane(rects: &[(f64, f64, f64, f64)]) -> Vec<Sample> {
+    let mut v = Vec::new();
+    for &(x0, z0, x1, z1) in rects {
+        let (nx, nz) = (((x1 - x0) / 0.015).round() as usize, ((z1 - z0) / 0.015).round() as usize);
+        for i in 0..=nx {
+            for j in 0..=nz {
+                v.push(Sample { p: DVec3::new(x0 + (x1 - x0) * i as f64 / nx as f64, 0.0, z0 + (z1 - z0) * j as f64 / nz as f64), n: DVec3::Y, area: 2.25e-4, kind: skin_surface::OWN });
+            }
+        }
+    }
+    v
+}
+
+#[test]
+fn a_piece_meeting_the_patch_at_one_node_stays() {
+    // a 2 x 1 m panel and a 0.5 m square meeting it at one corner (a fender meeting the
+    // body's skin only at the A-pillar's foot): the square's two triangles have a 2 m
+    // outline, but the lint joins open edges at shared nodes, so it is part of the panel's
+    // outline, not a hole. The patch dropped such pieces (the Camry's fenders)
+    let pos: Vec<DVec3> = [(0.0, 0.0), (1.0, 0.0), (2.0, 0.0), (0.0, 1.0), (1.0, 1.0), (2.0, 1.0), (2.5, 1.0), (2.0, 1.5), (2.5, 1.5)].iter().map(|&(x, z)| DVec3::new(x, 0.0, z)).collect();
+    let p = skin_mesh::patch(&pos, &plane(&[(0.0, 0.0, 2.0, 1.0), (2.0, 1.0, 2.5, 1.5)]));
+    let square = p.tris.iter().filter(|t| t.iter().all(|&i| pos[i].x >= 2.0 && pos[i].z >= 1.0)).count();
+    assert_eq!(square, 2, "{:?}", p.tris);
+    assert!(p.tris.len() >= 6, "{:?}", p.tris);
+}
+
+#[test]
+fn the_front_closes_a_strip_below_the_lowest_row() {
+    // a door's bottom: a 1 m x 0.3 m strip with three nodes along its top and one at each
+    // bottom corner. The middle node's cell reaches the bottom edge, so the bottom corners'
+    // cells never meet and the Delaunay pass leaves the triangle along the bottom out (the
+    // Camry's doors below their lowest row); the front closes it with the nodes there
+    let pos: Vec<DVec3> = [(0.0, 0.3), (0.5, 0.3), (1.0, 0.3), (0.0, 0.0), (1.0, 0.0)].iter().map(|&(x, z)| DVec3::new(x, 0.0, z)).collect();
+    let p = skin_mesh::patch(&pos, &plane(&[(0.0, 0.0, 1.0, 0.3)]));
+    let area: f64 = p.tris.iter().map(|t| 0.5 * (pos[t[1]] - pos[t[0]]).cross(pos[t[2]] - pos[t[0]]).length()).sum();
+    assert!((area - 0.3).abs() < 1e-9, "covered {area:.3} of 0.3 m2: {:?}", p.tris);
+    assert!(p.tris.iter().all(|t| (pos[t[1]] - pos[t[0]]).cross(pos[t[2]] - pos[t[0]]).y > 0.0), "wound outward: {:?}", p.tris);
+}
+
+#[test]
+fn every_surface_node_is_held_in_three_directions() {
+    // a surface node held only by nodes in one plane (a flat roof's) sags: the Yaris parked
+    // 6.8 mm off at a roof surface node; skin_nodes::hold adds one out of the plane
+    let c = &reduced().car;
+    let at: HashMap<&str, DVec3> = c.nodes.iter().map(|n| (n.name.as_str(), DVec3::from_array(n.pos))).collect();
+    let surface = |n: &str| {
+        let b = n.trim_end_matches(['l', 'r', 'c']);
+        let digits = b.len() - b.trim_end_matches(|ch: char| ch.is_ascii_digit()).len();
+        digits > 0 && b[..b.len() - digits].ends_with('s') && b.len() - digits >= 2
+    };
+    let mut seen = 0;
+    for n in c.nodes.iter().filter(|n| surface(&n.name)) {
+        let p = at[n.name.as_str()];
+        let dirs: Vec<DVec3> = c.beams.iter().filter_map(|b| if b.a == n.name { Some(at[b.b.as_str()]) } else if b.b == n.name { Some(at[b.a.as_str()]) } else { None }).map(|q| (q - p).normalize()).collect();
+        let mut best = 0.0f64;
+        for i in 0..dirs.len() {
+            for j in i + 1..dirs.len() {
+                for k in j + 1..dirs.len() {
+                    best = best.max(dirs[i].cross(dirs[j]).dot(dirs[k]).abs());
+                }
+            }
+        }
+        assert!(best >= 0.1, "{}: its beams lie in one plane (best triple {best:.3})", n.name);
+        seen += 1;
+    }
+    assert!(seen >= 4, "{seen} surface nodes");
 }
 
 #[test]

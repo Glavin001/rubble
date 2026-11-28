@@ -28,6 +28,31 @@ pub const HOLD: usize = 5;
 /// Their reach (m).
 pub const HOLD_REACH: f64 = 0.6;
 
+/// When every hold of node `n` lies near one plane through it (a node on a flat roof held
+/// only by the roof's nodes: the Yaris's sagged 6.8 mm parked), its nearest node of the part
+/// out of that plane (|cos| to the plane's normal at least [`OUT_OF_PLANE`], within
+/// [`OUT_OF_PLANE_REACH`]), so the node is held in all three directions.
+fn out_of_plane(d: &Draft, n: usize, targets: &[usize], picks: &[usize]) -> Option<usize> {
+    let dir = |t: usize| (d.p(t) - d.p(n)).normalize_or_zero();
+    let (&a, rest) = picks.split_first()?;
+    let b = rest.iter().copied().max_by(|&x, &y| dir(x).cross(dir(a)).length().total_cmp(&dir(y).cross(dir(a)).length()).then(y.cmp(&x)))?;
+    let nrm = dir(a).cross(dir(b)).normalize_or_zero();
+    if nrm == glam::DVec3::ZERO || picks.iter().any(|&t| dir(t).dot(nrm).abs() >= OUT_OF_PLANE) {
+        return None;
+    }
+    targets
+        .iter()
+        .copied()
+        .filter(|&t| t != n && !picks.contains(&t) && !d.has(n, t) && dir(t).dot(nrm).abs() >= OUT_OF_PLANE)
+        .filter(|&t| (MIN_BEAM..=OUT_OF_PLANE_REACH).contains(&d.len(n, t)))
+        .min_by(|&x, &y| d.len(n, x).total_cmp(&d.len(n, y)).then(x.cmp(&y)))
+}
+
+/// A hold out of the others' plane leans at least this far out of it (|cos| to its normal).
+pub const OUT_OF_PLANE: f64 = 0.3;
+/// Its reach (m).
+pub const OUT_OF_PLANE_REACH: f64 = 1.2;
+
 fn hold(d: &mut Draft, cls: &Classification, g: usize, n: usize) {
     let kind = d.groups[g].kind;
     let role = if matches!(kind, Kind::Body | Kind::Frame) { BeamRole::Structure } else { BeamRole::Panel };
@@ -36,6 +61,7 @@ fn hold(d: &mut Draft, cls: &Classification, g: usize, n: usize) {
     // and its part's nearest rigidifier (behind the skin: a thin panel's depth)
     let rig = targets.iter().copied().filter(|t| d.rigid.contains(t) && !picks.contains(t)).min_by(|&a, &b| d.len(n, a).total_cmp(&d.len(n, b)).then(a.cmp(&b)));
     picks.extend(rig);
+    picks.extend(out_of_plane(d, n, &targets, &picks));
     for t in picks {
         let y = yield_for(kind, role, zone_at(cls, 0.5 * (d.p(n) + d.p(t))));
         d.beam(DBeam { a: n, b: t, group: g, kind: BeamKind::Normal, role, yield_n: y, break_n: None, k: None, break_group: None });
