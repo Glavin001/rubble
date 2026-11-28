@@ -192,3 +192,62 @@ pub fn shots(seconds: f64) -> Vec<(&'static str, Scene)> {
         ("house_idle", idle),
     ]
 }
+
+/// [`cantilever_plate`]'s plate (0.8 m along +x, 0.3 m wide, 0.1 m thick, its top at
+/// z = 1.1, the first 0.1 m of it fixed) cut into cubes of `cell` m (0.1 is
+/// `cantilever_plate(8)`'s chunks; `cell` must divide 0.1). The same body at another chunk
+/// size: beam theory gives the same root stress at every `cell`.
+pub fn cantilever_plate_cells(cell: f64) -> Scene {
+    use stress_ref::builders::*;
+    use stress_ref::math::Vec3;
+    use stress_ref::scene::Support;
+    let per = (0.1 / cell).round() as usize;
+    assert!(per >= 1 && (per as f64 * cell - 0.1).abs() < 1e-12, "cantilever_plate_cells: {cell} m does not divide 0.1 m");
+    let mut s = new_scene(&format!("cantilever_plate_cells{cell}"), "concrete cantilever plate under gravity, at a chunk size");
+    s.materials.insert("concrete".into(), oracle_concrete(None));
+    s.materials.insert("projectile".into(), elastic_steel());
+    let counts = [8 * per, 3 * per, per];
+    let mut chunks = grid(Vec3::new(0.0, -0.15, 1.0), counts, Vec3::splat(cell), "concrete");
+    for k in 0..counts[2] {
+        for j in 0..counts[1] {
+            for i in 0..per {
+                chunks[grid_index(counts, i, j, k)].support = Support::Fixed;
+            }
+        }
+    }
+    let bonds = auto_bonds(&chunks, |_, _| "concrete".into());
+    s.bodies.push(body("plate", chunks, bonds));
+    s
+}
+
+/// The standing set (`stress_bench --set standing`, and the oracle on it for the reference;
+/// the destruction scorecard runs it with `--seconds 1`): standing loads the fracture world
+/// can express (no scene loads, no scheduled events):
+/// - the cantilever plate at 0.1 m and 0.05 m chunks, with the shots set's 250 kg ball on its
+///   tip (`plate_weight_a10`, `_a05`) and under gravity alone (`plate_idle_a10`, `_a05`);
+/// - the thin and the thick overhang (stress-ref `s_overhang_thin`, `s_overhang_thick`: a
+///   slab on a neck at 97 % and 40 % of its bending strength);
+/// - the masonry arch under its own weight (`s_arch`);
+/// - a slab dropped 1 m onto a corner-supported slab (`s_floor_drop`).
+pub fn standing(seconds: f64) -> Vec<(&'static str, Scene)> {
+    let named = |n: &str| stress_ref::showcases::catalog().into_iter().find(|s| s.name == n).unwrap_or_else(|| panic!("no scene {n}"));
+    let plate = |cell: f64, weight: bool| {
+        let mut s = cantilever_plate_cells(cell);
+        if weight {
+            let mut w = shot_at(0.15, 250.0, [0.72, 0.0, 1.1 + 0.15 + 5e-4], [0.0; 3]);
+            w.name = "ram".into();
+            s.impactors.push(w);
+        }
+        realtime(s, seconds)
+    };
+    let mut out = vec![("plate_weight_a10", plate(0.1, true)), ("plate_weight_a05", plate(0.05, true)), ("plate_idle_a10", plate(0.1, false)), ("plate_idle_a05", plate(0.05, false))];
+    for (label, n) in [("overhang_thin", "s_overhang_thin"), ("overhang_thick", "s_overhang_thick"), ("arch", "s_arch"), ("floor_drop_1m", "s_floor_drop")] {
+        let mut s = realtime(named(n), seconds);
+        s.name = label.into();
+        out.push((label, s));
+    }
+    for (label, s) in &mut out {
+        s.name = label.to_string();
+    }
+    out
+}

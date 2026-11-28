@@ -5,7 +5,7 @@
 //! that way on Modal's CPUs (no GPU, no Slang) for the destruction scorecard's reference.
 //!
 //!   cargo run --release -p stress-rubble --example stress_bench_oracle -- \
-//!       --set shots|accuracy|realtime [--only REGIME] [--config realtime] [--seconds 0.25]
+//!       --set shots|accuracy|realtime|standing [--only REGIME] [--config realtime] [--seconds 0.25]
 //!       [--repeats 1] [--feature NAME=on|off ...] [--method NAME=on|off ...]
 //!
 //! A line matches `stress_bench --solver oracle`'s for the same arguments (its digest the
@@ -32,7 +32,7 @@ fn main() {
     while let Some(a) = args.next() {
         match a.as_str() {
             "--only" => only = args.next(),
-            "--set" => set = args.next().expect("--set realtime|accuracy|shots"),
+            "--set" => set = args.next().expect("--set realtime|accuracy|shots|standing"),
             "--config" => config = args.next().expect("--config LADDER-RUNG"),
             "--feature" => {
                 let v = args.next().expect("--feature NAME=on|off");
@@ -52,8 +52,9 @@ fn main() {
     let list: Vec<(&'static str, Scene)> = match set.as_str() {
         "accuracy" => bench_sets::accuracy(seconds),
         "shots" => bench_sets::shots(seconds),
+        "standing" => scenes::standing(seconds),
         "realtime" => bench_sets::regimes(seconds),
-        other => panic!("--set {other}: stress_bench_oracle runs realtime, accuracy or shots (the others need stress_bench)"),
+        other => panic!("--set {other}: stress_bench_oracle runs realtime, accuracy, shots or standing (the others need stress_bench)"),
     };
     let solver = "oracle";
     for (name, scene) in list {

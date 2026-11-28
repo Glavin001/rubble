@@ -1149,5 +1149,13 @@ fn blast_settings() -> Result<stress_ref::blast_bond::BlastSettings, String> {
     if let Ok(t) = std::env::var("STRESS_BLAST_FORCE_TOL") {
         s.force_tolerance = t.parse().map_err(|_| format!("STRESS_BLAST_FORCE_TOL={t}: expected a number"))?;
     }
+    // `STRESS_BLAST_SECTION_BENDING=1` (a measurement, off by default): bending and twist
+    // from each bond's own section (`BlastSettings::section_bending`: the square patch
+    // `6 M / a^3` for a bond without an authored section) instead of the capped gain.
+    match std::env::var("STRESS_BLAST_SECTION_BENDING").as_deref() {
+        Err(_) | Ok("0") => {}
+        Ok("1") => s.section_bending = true,
+        Ok(other) => return Err(format!("STRESS_BLAST_SECTION_BENDING={other}: expected 0 or 1")),
+    }
     Ok(s)
 }

@@ -32,7 +32,15 @@
 //!       [--contact-fracture on|off] [--strike hertz|analytic|analytic-no-work|radial:MM]
 //!       [--strike-prediction on|off] [--impact-response off|static|dynamic]
 //!       [--toi-ccd on|off] [--crush on|off]; `--config blast_gpu` runs vibe-land's GPU
-//!       stress solver deciding the bonds
+//!       stress solver deciding the bonds, and with it [--section-bending on|off] (a
+//!       measurement, off by default: the solver's bending from each bond's own section,
+//!       `BlastSettings::section_bending`, instead of its capped gain)
+//!       [--set standing]    (standing loads in the fracture world: cantilever plates at two
+//!                           chunk sizes with and without a weight, the overhangs, the arch,
+//!                           the floor drop; run with `--seconds 1`)
+//!       [--only A,B,...]    (those regimes of the set)
+//!       fracture-gpu refuses a scene with loads or scheduled events (the fracture world
+//!       applies neither) and records when it stands a box impactor in as a sphere
 
 use std::time::Instant;
 
@@ -495,7 +503,11 @@ struct Run {
 #[cfg(feature = "gpu")]
 fn run_fracture_gpu(gpu: &stress_gpu::gpu::Gpu, scene: &Scene) -> Run {
     let profile = PROFILE.get().copied().unwrap_or(stress_ref::capability::Profile::Threshold);
+    // The fracture world applies no scene loads and no scheduled events (support or chunk
+    // removal): a scene that has them would run as another scene.
+    assert!(scene.loads.is_empty() && scene.events.is_empty(), "the fracture world applies no scene loads or events; {} has {} loads and {} events", scene.name, scene.loads.len(), scene.events.len());
     let shot = scene.impactors.first();
+    let box_shot = shot.is_some_and(|i| matches!(i.shape, stress_ref::scene::ImpactorShape::Box { .. }));
     let (radius, mass) = shot.map_or((0.1, 1.0), |i| {
         let r = match i.shape {
             stress_ref::scene::ImpactorShape::Sphere { radius } => radius,
@@ -538,6 +550,10 @@ fn run_fracture_gpu(gpu: &stress_gpu::gpu::Gpu, scene: &Scene) -> Run {
         "strikes": {"bounce": c.bounces, "crater": c.craters, "spall": c.spalls, "perforate": c.perforations},
         "peak_utilization": c.peak_utilization,
         "last_strike": {"thickness": record.thickness, "ballistic_speed": record.ballistic_speed, "residual_speed": record.residual_speed, "outcome": record.outcome},
+        "section_bending": std::env::var("STRESS_BLAST_SECTION_BENDING").is_ok_and(|v| v == "1"),
+        // The shot as launched: a sphere of this radius and mass (a box impactor stands in
+        // as the sphere of its smallest half extent).
+        "shot": {"radius": radius, "mass": mass, "box_as_sphere": box_shot},
     });
     Run { frames, waits: Vec::new(), ram, shot_v, shot_p, fragments, broken: c.broken as f64, redone: 0, unverified: 0, profile: fracture, metrics: serde_json::Value::Null, digest: format!("{h:016x}") }
 }
@@ -729,12 +745,14 @@ fn main() {
     let mut config = "realtime".to_string();
     let mut overrides: Vec<(String, bool)> = Vec::new();
     let mut methods: Vec<(String, bool)> = Vec::new();
+    #[cfg(feature = "gpu")]
+    let mut section_bending: Option<bool> = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--solver" => solver = args.next().expect("--solver NAME"),
             "--only" => only = args.next(),
-            "--set" => set = args.next().expect("--set realtime|accuracy|towns|scale|packs|shots"),
+            "--set" => set = args.next().expect("--set realtime|accuracy|towns|scale|packs|shots|standing"),
             "--config" => config = args.next().expect("--config LADDER-RUNG"),
             // A model feature on or off on top of the configuration (e.g. crushing=off).
             "--feature" => {
@@ -769,11 +787,24 @@ fn main() {
                 let v = args.next().unwrap_or_else(|| panic!("{flag} VALUE"));
                 fracture_flag(flag, &v);
             }
+            // `blast_gpu`'s section bending (a measurement; `threshold::blast_settings` reads
+            // it when the world is made).
+            #[cfg(feature = "gpu")]
+            "--section-bending" => {
+                let v = args.next().expect("--section-bending on|off");
+                section_bending = Some(on_off("--section-bending", &v));
+            }
             other => panic!("unknown argument {other}"),
         }
     }
     if let Some(p) = stress_ref::capability::Profile::parse(&config) {
         let _ = PROFILE.set(p);
+    }
+    #[cfg(feature = "gpu")]
+    if let Some(on) = section_bending {
+        assert!(solver == "fracture-gpu" && config == "blast_gpu", "--section-bending: --solver fracture-gpu --config blast_gpu only (it is that solver's setting)");
+        // Set before any thread starts and before the world is made.
+        std::env::set_var("STRESS_BLAST_SECTION_BENDING", if on { "1" } else { "0" });
     }
     #[cfg(feature = "gpu")]
     let gpu = (solver != "oracle").then(|| stress_gpu::gpu::Gpu::new().expect("GPU"));
@@ -783,12 +814,13 @@ fn main() {
         "towns" => named(towns(seconds)),
         "scale" => named(scale(seconds)),
         "shots" => named(shots(seconds)),
+        "standing" => named(stress_rubble::scenes::standing(seconds)),
         "packs" if !pack_paths.is_empty() => packs_at(&pack_paths, seconds),
         "packs" => packs(seconds),
         _ => named(regimes(seconds)),
     };
     for (name, scene) in list {
-        if only.as_ref().is_some_and(|o| *o != name) {
+        if only.as_ref().is_some_and(|o| !o.split(',').any(|o| o == name)) {
             continue;
         }
         let (scene, islands) = prepare(scene, &config, &overrides, &methods);
