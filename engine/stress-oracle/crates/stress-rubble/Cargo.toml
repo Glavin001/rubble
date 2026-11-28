@@ -52,6 +52,10 @@ required-features = ["gpu"]
 name = "fracture_fixture"
 required-features = ["gpu"]
 
+[[example]]
+name = "blast_standing_loads"
+required-features = ["gpu"]
+
 [dev-dependencies]
 # `fracture_fixture`: a portable fracture world's set-ups and file (GPU-free).
 stress-layout = { path = "../stress-layout" }
