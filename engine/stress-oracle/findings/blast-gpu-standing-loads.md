@@ -372,7 +372,7 @@ joint carries: with the capped gain the same wrench is at 1 to 4 % of the limit.
   force between two far-apart chunk centres), not in the wall.
 
 **What it means.** On a pack with large chunks joined through small, off-centre patches
-(every Shardwright house), the section-bending option of vibe-land's GPU stress solver turns
+(as this house pack is; other packs not checked), the section-bending option of vibe-land's GPU stress solver turns
 the transfer from the centre midpoint to the centroid into bending that the joint does not
 carry, and breaks sound mortar joints under the house's own weight. On the cantilever plate
 (cubes, centroid on the line between centres) the transfer is zero and the option is right.
