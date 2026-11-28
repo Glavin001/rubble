@@ -9,7 +9,8 @@ stage 1 of the earlier spike is `fe-import-spike.md`.
 
 **State (2026-11-28): the models are downloaded and the reader reads all of them. The back
 end (the coarse car, its fit, the emitter and the lint gate) exists and is tested on a
-hand-built car; no reduction from a deck to a coarse car yet.**
+hand-built car. The reduction (summary to coarse car, "The reduction" below) converts the
+box car and five real models with no hard lint failure; four of the five park within 5 mm.**
 
 ## The models
 
@@ -289,3 +290,67 @@ energy created (0.065 % of the start), the engine mounts' group broken, nothing 
 group. S11 (`--set car=local:...`, 56.3 km/h full width): runs to the end and the law criteria
 pass (finite, no energy created, nothing into the box); crush peak 0.116 m, residual 0.085 m,
 rebound 0.065, peak 92 g (a stiff box), zone and gauge metrics present.
+
+## The reduction
+
+A neutral summary (about a million shells) to a coarse car (about 400-500 nodes), in Rust:
+`engine-softbody-authoring` `authoring::fe_import::reduce` and its step modules; CLI
+`fe_convert`; tests `tests/fe_import_reduce.rs` on the committed box car summary.
+
+```bash
+cargo run --release -p engine-softbody-lab --example fe_convert -- SUMMARY_DIR --out DIR [--nodes 550] [--hints FILE] [--name NAME] [--coarse-only] [--park SECONDS]
+RUBBLE_LOCAL_MODS=<parent of DIR> cargo run --release -p engine-softbody-lab --example crash_ref -- S11 --set car=local:<DIR name>/<name>/<name>.pc --json
+```
+
+It writes `DIR/coarse.json`, `DIR/reduce_report.json` and (unless `--coarse-only`) the
+vehicle folder through `fe_import::convert` (fit, emit, gate). Deterministic: the same
+summary and options give the same bytes (tested). The Camry (2.35 M summary nodes, 4.3 M
+triangles) reduces in under a second.
+
+### The steps
+
+| step | module | what it does |
+|---|---|---|
+| load | `summary.rs` | the three files, validated (ranges, finite values, the node mass total against `mass.total_kg`, two axles of two wheels); a uniform grid for neighbour queries; `Summary::cut_mesh` gives the strength module's mesh arrays (`CutMeshData`: the fields of its `CutMesh`) |
+| classify | `classify.rs`, `classify_gear.rs`, `classify_parts.rs` | running gear (parts inside each wheel's cylinder: reaching past 0.55 of the tyre radius the wheel, else the hub; light parts joined to them within 0.9 m: suspension); welded components of metal sheets (spot welds, weld beams, shared nodes, tied contacts), the heaviest the body; the others by position against the car's extents and lighter than 0.12 of the body: doors, hood, trunk (lid or tailgate), bumpers (plastic covers included), subframes (joined to the running gear, near an axle), a frame (a second long heavy component under the body); compact heavy groups (8 kg, 1.3 m) and solids or rigid parts of 8 kg are lumps (joined lumps are one; the heaviest in the front half is `engine`); other components joined to the body are the body's; everything else is trim, carried as mass by the group fewest joins away. Each part's decision and reason is in the report; a hints file (`{"class": {"<id>": "trim"}}`) overrides by id |
+| sites | `hardware.rs` | every join between parts carried by two groups is a hold point. Closures: split at the hinge edge (door front, hood rear, lid front, tailgate top) into two hinges and a latch; with no join, the rulebook's layout on the closure's own geometry (reported). Bumpers and lumps: join points clustered (0.2 m, 0.15 m), four lower corners when none. A body on a frame: its joins to the frame clustered |
+| nodes | `nodes.rs` | sheet groups: voxel candidates of the group's FE surface (3 cm body, 2 cm others) weighted by crease (normal spread), sheet junction and gauge × flow stress; a weighted farthest-point sample with the sites (and the suspension's strut and arm points) as seeds, at least 0.12 m apart, none under 5 cm above the ground; symmetric groups sampled on the left and mirrored exactly (centre-plane candidates within 6 cm put on it), a right door the mirror of the left. Budget: the group's mass at the rulebook's node mass (body 3.5 kg, door 1.6, hood 1.0, lid 1.1, bumper 0.6, frame 6) within the node bands (the body at most 0.36 of `--nodes`). Lumps: 8 nodes at the centroid ± the mass-weighted standard deviation per axis (their own second moments). Closures and bumpers: rigidifiers 0.22 m behind the skin (rulebook B15) |
+| mass | `mass.rs` | every summary node's mass to the nearest coarse node of the group that carries its part; tyres and rims on the raycast wheel, half of them on the hub's two axle nodes; a hub under 20 kg takes the rest from its wheel; rigidifiers take 4 % of their group each; nodes under 0.2 kg topped up from their group. The total is exact; CG and inertia against the summary are reported |
+| beams | `connect.rs` | between neighbouring nodes of a group (12 nearest within 1 m) where its own steel runs between them (seven samples each within max(3.5 cm, min(8 cm, 0.22 L)) of its surface), so none crosses a door aperture, glass or the cabin; rigidifiers to all their group's nodes; braces (within 1 m, 1.6 m when nothing nearer lies off the node's plane; never through another group's surface or glass) until each node's direction spread is 0.03 and it is a corner of a beamed tetrahedron over 0.2 % of its longest edge cubed; loose pieces tied by 8 braces; symmetric groups' beams mirrored. Yield: one placeholder function, `connect::yield_for`, by group and zone (body 80 kN front lower, 50 front upper, 150 cabin, 100 rear; braces half; a frame twice; closures 15; bumpers 30), for the strength module to replace. No body beam breaks |
+| hardware | `hardware.rs` | per site the held group's 2-3 nearest nodes, each beamed to three carrier nodes spanning three directions (within 0.6 m, at least 0.12 m), in the site's named break group at the rulebook's strengths (door hinge 40 kN, latch 50; hood 40 and 30; lid 25 and 45; bumper bolt 20; engine mounts 90 kN asking 5e5 N/m; other lumps 45; subframes 400; body mounts 200). SUPPORT seals: each closure's 12 nearest pairs to the body within 0.3 m; stops: 5 per engine node, 2 per other lump node |
+| wheels | `wheels.rs` | the v1 substitution: raycast wheels at the summary's axles (centres symmetric per axle) with its tyre radius and the FE wheel parts' width; a 4-node hub per wheel (axle nodes 0.25 m apart, knuckle top and bottom) held by 12 links (3 per hub node; the first the steepest upward, a strut, except the knuckle bottom's, inboard, an arm) at 155 kN yield and 300 kN break; front steered; rear driven when a heavy non-body part sits on the rear axle's line, else the engine's end |
+| skin | `skin.rs` | v1: the convex hull of the outer groups' colliding nodes (closures and bumpers first, nodes 3 cm apart), wound outward; a node within 4 mm of a triangle or edge it is not on is dropped and the hull made again. Closed, outward and uncrossed by construction; the concave places (windscreen base, notchback, wheel arches, a pickup's bed) are spanned flat. A bridging triangle is owned by the moving part and goes with its latch or first bolt group |
+| report | `report.rs` | `reduce_report.json`: classes (parts, kg), groups (nodes, kg, node mass p50, min, max), every part's decision, the sites (FE or rulebook layout), mass, CG and inertia, beams per node, the topology per group, every rulebook row it can evaluate (N1-N9, B2-B12, M1-M3, W1, W6, C9, C12, P2-P8, Y10: value, band, pass), the substitutions and anything dropped; `fe_convert` adds the lint's hard failures, ω·h and `--park` |
+
+Deviations from the rulebook, each measured: the engine mounts are NORMAL beams asking a
+rubber mount's 5e5 N/m, not BOUNDED (on the box car a bounded mount's limit spring broke the
+mounts in a 30 km/h wall and created 58 J, 0.21 % of the start; plain mounts created none);
+12 hub links, not 6 (with 2 per hub node the box car's rail node moved 18 mm parked; the
+first link of each a strut brought it to 2.5 mm).
+
+### Results (2026-11-28, CPU reference)
+
+The box car summary (`tests/data/fe_import/box_car`): classes as the deck says (body 20
+parts, 201 kg; two doors; the hood; the 389 kg engine; four tyres); 119 nodes, 612 beams, 106
+triangles; mass exact (800.527 kg), CG 17 mm off, inertia within 1 %; the hinge and latch
+groups within 21 and 32 mm of the deck's joins; the hood's hinges and latch from the
+rulebook's layout (the deck does not join it); 0 hard lint failures, ω·h 1.35; parked 1 s:
+2.5 mm worst, nothing broken; 30 km/h wall: 0 J created, nothing broken.
+
+Real models (local, not committed; the 550-node target, no hints):
+
+| model | nodes / beams / triangles | mass error; CG; inertia xx/yy/zz | hard lint | ω·h | parked 1 s | S11 crush peak / residual (m) | restitution | stop (ms) | energy created |
+|---|---|---|---|---|---|---|---|---|---|
+| 2012 Camry | 407 / 2666 / 180 | 0; 17 mm; +0.4/+2.1/+6.8 % | 0 | 1.51 | 2.8 mm | 0.444 / 0.073 | 0.49 | 33 | 0 J |
+| 2010 Yaris (CCSA detailed) | 393 / 2649 / 174 | 0; 22 mm; -1.3/+0.7/+3.3 % | 0 | 1.44 | 2.4 mm | 0.416 / 0.062 | 0.62 | 33 | 0 J |
+| 2001 Taurus | 454 / 3099 / 180 | 0; 14 mm; -0.7/+0.5/+2.9 % | 0 | 1.41 | 4.8 mm | 0.606 / 0.116 | 0.43 | 58 | 0 J |
+| 2020 Rogue | 413 / 2929 / 204 | 0; 17 mm; -0.4/+0.4/+1.2 % | 0 | 1.41 | 3.4 mm | 0.494 / 0.128 | 0.48 | 47 | 0 J |
+| 2007 Silverado (CCSA detailed) | 490 / 3328 / 164 | 0; 5 mm; +0.3/+0.9/+3.6 % | 0 | 1.46 | 42 mm (fails) | 0.524 / 0.088 | 0.46 | 47 | 0 J |
+
+Restitution is the COM's (`car.com.restitution`). The cars are stiff and springy against a
+real car: the yields are placeholders, and the lattice stores ½F²/k at yield (rulebook §3).
+Known: the Silverado's frame (the bed bolted to it) sags 42 mm between the axles parked (a
+ladder frame's rails give a lattice little depth); its left rear door is welded into the
+body in the deck, so three doors are closures; its rear axle assembly is a 152 kg lump. The
+skin's 164-204 triangles are under the census band (519-611), and N1 (460-680 nodes) is short
+on four models: seats, exhaust and suspension members are mass only.
