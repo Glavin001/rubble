@@ -1,0 +1,398 @@
+# FE import: the rulebook for the converter
+
+2026-11-28. The rules an automatic converter follows to turn a finite-element (FE) car model
+(an LS-DYNA deck, [fe-import.md](fe-import.md)) into a node-beam car for Rubble's explicit
+2 kHz solver. Every rule has a number or a testable condition, its source, its level and how
+the converter meets it from the model's data. Nothing here is new research: it collects what
+the repo's documents and code already say.
+
+**Levels.** **H** hard: the conversion fails. **B** band: scored, printed beside its band.
+"No number in the sources" marks a rule the sources state without a number.
+
+**What the FE model gives** (`fe-import-spike.md` §3–4, `fe-import.md`): parts with shell
+thickness and material (yield σ_y and the stress–strain curve, so the flow stress σ₀ as the
+curve's mean over plastic strain 0–0.2), the shell mid-surface mesh, solids (engine,
+transmission), joins (spot welds, nodal rigid bodies for bolts and clinches, revolute and
+other joints, discrete springs and dampers), and masses (element mass, added part masses,
+point masses, fuel). Units are tonne, mm, s, N.
+
+**Source keys.** *Study* = `beamng-structure-study.md`. *Lessons* = `generated-vehicles-lessons.md`.
+*GenV* = `generated-vehicles.md`. *Census* = `beamng-authoring-census.md`. *SecM* =
+`section-matching.md`. *Yield* = `beam-yield-law.md`. *Spike* = `fe-import-spike.md`. Code
+paths are under `engine/crates/engine-softbody-authoring/src/authoring/` unless they start
+with a crate name: `lint.rs`, `lint_skin.rs`, `gen2/shell.rs`, `gen2/build.rs`,
+`gen2/body2.rs`, `gen2/rig/zones.rs`, `gen2/parts_rig.rs`, `gen2/gen3.rs`;
+`engine-softbody-authoring/src/flexskin.rs`; `engine-softbody/src/explicit_beams.rs`;
+`engine-vehiclegen/src/mechanical.rs`. "Study rule n" is the study's §10.7 list.
+
+**Rules of method that bind every section** (AGENTS.md, `deciding-tradeoffs`,
+`physics-evidence-first`): explicit 2 kHz only; no lossy change on the converter's own
+initiative; no energy created; momentum conserved; collision meshes never cross; strength
+calibrated to the real car (Lessons §29). A limit is an explicit setting that fails with a
+clear error, never a silent cut. Neither a model nor a car converted from one is committed.
+
+## 1. Node budget and placement
+
+| id | rule | level | source | from the FE model |
+|---|---|---|---|---|
+| N1 | Whole car (tyres excluded) 460–680 nodes; target about 550 | B | Study §2.1 (five cars); fe-import.md; the generated sedan 548 (Lessons §18) | count after reduction |
+| N2 | Body shell 110–140 nodes (BeamNG 118–138) | B (see §11) | Study rule 1, §3.1; `Report::failures` (shell.rs:862) makes it hard | the spot-welded body-in-white is the shell; nodes from §1 placement |
+| N3 | Closures, node counts: door 13–17, hood 21–30, boot lid 12–17, fender 10–13, bumper cover 19–28, bumper beam 10 | B | Study §10.6; lint bands differ (§11) | each FE closure part (and its inner panel) is one physics part |
+| N4 | Mechanical lumps: engine 8 block corners + 2 at 18–22 kg; transmission 2 nodes (45 kg); differential 3 at 14 kg; front subframe 7 (46.5 kg), rear 6 at 7 kg; hub 4; wheel 2 axle + 3 frame; exhaust 12–15 at 1.4 kg; fuel tank 8 at 4.5–5.5 kg; radiator 4 at 1.4 kg; seat 6–8 at 2.5–3 kg; rack 2 at 5 kg | B | Study §10.5, §4.2; `mechanical.rs` | the FE solid's or part group's bounding box corners; masses from §9 |
+| N5 | Node mass p50 by part (kg): body 2.4–4.0 (shell 3.0–4.0), door 1.2–1.9, hood 0.55–1.5, boot 0.6–1.6, fender 0.4–0.8, bumper 0.3–0.9 | B | `lint.rs:142-147`; Study §10.6 | follows from N2–N3 and the part's real mass |
+| N6 | Shell nodes on their member's surface: ≥ 80 % within 2 cm, none over 5 cm unless a declared rigidifier | H | Study rule 2, §3.1 | distance to the FE part's mid-surface; the FE mesh is the member |
+| N7 | Panel nodes on creases, panel edges and shut lines (within 4 cm) and on the surface (within 4 cm) | B | Census "Authoring rules", §5 (a crease: faces over 30° apart) | creases from the FE surface's dihedral angles; edges from part boundaries |
+| N8 | A boxed member's nodes on opposite faces (rail lower and upper, sill bottom and top), so the box has depth; floor four across plus the tunnel top | B | Study §10.3, §3.2 | section cuts through the FE rail and sill (Spike §4 method) give the box's faces |
+| N9 | Spacing along members 0.25–0.50 m; nearest-neighbour p50 0.16–0.22 m | B | Study §10.3, §3.1 | station spacing chosen along each member's axis |
+| N10 | Mount nodes (subframe, strut, engine, transmission mounts land on them) ≥ 1.3 × the shell median mass | H | Study rule 11, §3.3 | the FE nodal rigid bodies and joints at mounts mark those nodes |
+| N11 | Shut-line edge nodes on both sides of every shut line, every 0.22 m; an edge node only where its ties span three directions (spread ≥ 0.05) | H (spread) / B | `zones.rs:58` `EDGE_SPACING`, `zones.rs:577` `EDGE_SPREAD`; Lessons §15 | shut lines = boundaries between FE parts not joined by spot welds |
+| N12 | Hinge and latch nodes: hardware within 0.15 m of its marker; a hinge's body nodes within 0.6 m and spanning three directions | H | `lint.rs:53` `HARDWARE_REACH` (rule `hardware`); `zones.rs:254` `HINGE_REACH`, `spread_pick` | revolute joints give hinge axes; the converter must emit `hinge_*`, `latch_*`, `bolt_*`, `wheel_center_*` markers (`Expect::markers`) |
+| N13 | Symmetry: a mount's beams chosen by a rule the same on every corner (never "nearest n" with ties); mirrored beams get the lower of their two springs; centre-plane nodes exactly on the plane | H | Lessons §15 (hub caps), §23 (`parts_rig::mirror_springs`, `signum(0.0)`) | the FE model is near but not exactly symmetric (Spike: CG y −1.6 mm); see §11 |
+| N14 | No light contact-only lane nodes (0.15 kg nodes as triangle corners injected 3.7e29 J) | H | Lessons §4 (known-bugs S1) | do not add lanes; use surface contact |
+| N15 | Paint binding: each vertex has ≥ 5 nodes in reach; the nodes span ≥ 0.04 m RMS in their thinnest direction; a sheet fit ignores spreads under 0.05 m | H | `flexskin.rs:45` `MIN_NODES`, `body2.rs:80` `THICK`, `flexskin.rs:54` `SHEET_SPREAD` | follows from N3 and N7 |
+| N16 | Nodes per m² of panel 4.5–11; vertex-to-node reach p50 0.08–0.20 m; node to skin p50 0.01–0.04 m | B | `lint.rs:168-170` (`nodes_per_m2`, `vertex_reach_p50`, `node_to_skin_p50`) | FE panel area from the mesh |
+
+Detail belongs in the skinned mesh, not in the node count: more, lighter nodes made a car
+softer, not more detailed (Lessons §3). Spacing sets how a car deforms, never what it touches
+(Lessons §4).
+
+## 2. Beams
+
+| id | rule | level | source | from the FE model |
+|---|---|---|---|---|
+| B1 | No free mechanism: every node held in three directions by bilateral beams (no direction under 1 Hz), the beam graph one piece | H | `lint.rs:51` `MECHANISM_HZ`, rule `free_mechanism` | — |
+| B2 | Every shell node a corner of a non-flat tetrahedron (volume > 0.2 % of its longest edge cubed) | H | Study rule 3, §3.1; shell.rs:865 | brace the flattest nodes first (Lessons §12) |
+| B3 | Beam-direction spread ≥ 0.02 at every shell node | H | Study rule 5; shell.rs:883 | — |
+| B4 | Shell beams per node 5.0–5.8; neighbours p50 9–11, min 5 | H | Study rule 4; shell.rs:871-877 | — |
+| B5 | Skip beams 12–28 % of shell beams; cross-car beams 8–10 % | B | Study rule 6, §3.5 | skips along rails, sills, roof rails; cross beams at FE cross members |
+| B6 | At most 6 braces over 0.9 m through the cabin (lengths scale with a cabin taller than 1.07 m) | H | Study rule 7; shell.rs:889; Lessons §18 | no formula for the scaling in the sources |
+| B7 | No beam across an opening (door apertures, cabin, engine bay, boot) | H | GenV "What the rigger builds"; Study §1.2 [W-construct] | openings are holes in the FE surface between parts |
+| B8 | No SUPPORT inside the shell; damping-only beams ≤ 1 % of the car | H | Study rule 8, §3.1, §8 | — |
+| B9 | 10–20 four-node torsion bars along the floor rows (5–8e5 N·m/rad, deform 7,000–8,000 N) | B | Study §10.4, §3.5 | floor rows from the FE floor pan |
+| B10 | Rest length ≥ 0.1 m on every JBeam beam (`MIN_REST`); hardware and mount beams ≥ 0.12 m; a crush chord ≥ 0.37 m to reach 73 % stroke, or the shortfall stated | H / H / B | `explicit_beams.rs:43`; `zones.rs:259`, `parts_rig.rs:50`; SecM §3–4 | stations chosen so chords meet it |
+| B11 | Beams shorter than 0.4 m take the spring of a 0.4 m beam | — (builder rule) | `build.rs:38` `SPRING_LENGTH` | — |
+| B12 | Kinds: NORMAL for structure (83–92 % of beams); SUPPORT 6–15 % (all between parts, 36–46 % precompressed at 0.5–0.95); BOUNDED 1.7–2.4 % for rubber mounts and dampers | B | Study §3.6, §11; lint `support_share` 10–17 % (§11) | SUPPORT at every shut line and engine stop (§5) |
+| B13 | A stop is SUPPORT with rest length = the length it engages at; never a spring-less BOUNDED beam | H | Lessons §14; lint `bound_wall`, `tether` | — |
+| B14 | A part's mount holds it in all three directions (not only in a plane) | H (via B1) | Lessons §23 | brackets fore and aft between stations |
+| B15 | Each closure and fender has 1–3 rigidifier nodes 0.2–0.4 m behind its skin (the builder uses 0.22 m), non-colliding, beamed to ≥ half its nodes with beams yielding below the surface beams | H | Study rule 20, §5.1; `zones.rs:278` | the inner panel's FE nodes or the door's intrusion beam give the depth |
+
+## 3. Stiffness and damping at 2 kHz
+
+The law (Lessons §2): at h = 0.5 ms an explicit step is stable only while ω·h ≲ 2, so a
+member needs L ≥ c·h; real steel would need 2.5 m beams. Per node k ≲ m(2/h)²/n. Heavier
+nodes allow stiffer beams; k·L ∝ m·L/n. Stiffness is bought with node mass and nothing else
+(Study §7.1).
+
+| id | rule | level | source | from the FE model |
+|---|---|---|---|---|
+| S1 | Σk/m ≤ 8.5e6 s⁻² at every structural node (all beams at the node, any part); p50 ≥ 6.5e6 | H / B | Study rule 9; `shell.rs:31`, `build.rs:268` `NODE_BUDGET`; shell.rs:895 | springs set from node masses, never from E·A |
+| S2 | Whole-car ω·h by power iteration ≤ 1.85 at build; lint pass ≤ 1.92, fail > 2.0; under 1.5 is stiffness left unused | H | `build.rs:262`, `body2.rs:83`; `lint.rs:47-48` (`stability`); Study rule 10, §10.6 | power iteration on k + 2c/h |
+| S3 | Per-beam spring ≤ 7e6 N/m in the shell | H (builder) | `shell.rs:653` `K_MAX` | — |
+| S4 | k·L p50 by part (N): body 0.8–1.1e6, door 0.4–1.0e6, hood 2.2–4.7e5, boot 2.2–5.0e5, fender 1.5–4.3e5, bumper 0.4–1.3e5 | B | `lint.rs:148-153`; Census | follows from S1 and N5 |
+| S5 | Damping ratio ζ = 0.04 per spring beam (census 0.03–0.05); bumper covers 0.16 (0.07–0.33); a defined damping is a floor, raised to ζ on the final spring | H (builder) / B | `build.rs:243` `ZETA`, `build.rs:252` `defined_damping`; `zones.rs:64`; `lint.rs:159-160` | — |
+| S6 | Row cap: Σ(h²k + 2hc)(1/m + 1/√(m·m′)) ≤ `GEN2_ROW` (default 3.0) × 4.8 | H (builder) | `build.rs:29` `ROW_BOUND`, `build.rs:1188`; Lessons §12 | — |
+| S7 | A latch is as stiff as its nodes are heavy (coupler k = 0.16·μ/h²): latch 2.5 kg (door), 1.0 (hood), 1.5 (lid); striker 2.5 kg taken from the member's nodes | H (builder) | Lessons §15; `zones.rs:218-224` | FE latch parts' mass when present |
+| S8 | A heavy parts-only vehicle may ask Σk/m 2.0e7 and let the ω·h bound take back the excess | — (setting) | `parts_rig.rs:48` `HEAVY_BUDGET`; Lessons §23 | for trucks (§11) |
+| S9 | Panel first modes with neighbours held (Hz): door 16–35, hood 11–19, lid 23–40, fender 17–55, bumper cover 9–24 | B | Study §7.2, §10.6 | measured by `sedan_stiffness` |
+
+**What cannot be carried from real steel** (GenV "Real steel to 2 kHz"; Lessons §29; Yield
+§9): elastic stiffness E·A (the lattice is 24–76 × softer), wave speed, the first peak of a
+member's crush curve, and strain at yield (the lattice yields at 1–3 %, steel at 0.1–0.3 %).
+So a beam at yield stores ½F²/k, 2–3 orders of magnitude more than the steel; the sedan's
+shell holds 58.9 kJ with every beam at yield. Record the softening as one factor per part
+(Lessons §2). Mass, yield force and break force can stay real.
+
+## 4. Strength
+
+| id | rule | level | source | from the FE model |
+|---|---|---|---|---|
+| Y1 | A crush member's axial yield = its section's mean crush force P_m = 13.06 σ₀ t² (C/t)^(1/3), C = (b + h)/2, × the crash character's multiple (1 in `real_crash`, the default) | H | Spike §4 (Abramowicz–Jones); GenV "Real steel to 2 kHz" (`Member::crush_n`); Lessons §29 | section cuts through the FE member: box b × h, equivalent gauge t, σ₀ from the part's curve |
+| Y2 | Crash rate: × the deck's own Cowper–Symonds factor at 15.6 m/s (Camry deck 1.51–1.54) only with rule 6 `crush_from_section`, off by default | B (stated) | Lessons §25.6, §25.8; Spike §4 | the deck's rate constants (C, p) per material |
+| Y3 | Share a member's P_m among its parallel beams: the longitudinal beams of a boxed member share it; in a closed cell the face diagonals carry at most 1/4 (estimate), braces across the bay at most 0.10 of the bay (estimate), end-face ties yield at no less than the bay | H (sum) / B (shares) | shell.rs header; front-load-path.md §3.1 rules 2–5; SecM §4 rule 1 | — |
+| Y4 | By role: axial members (crash boxes, rails ahead of the firewall) matched to P_m; bending members (sill, B-pillar, bumper beam, frame rail) matched to the plastic moment σ_y·Z; state which per member | B | SecM §2 option 3, §4 rule 4 | Z and A from the FE section cut |
+| Y5 | Crush order: Σ yield of longitudinal beams by station rises nose → front axle → firewall; the cabin ≥ 2 × the front's peak | H | Study rule 12, §3.4; shell.rs:907-920 | follows from Y1 on real sections |
+| Y6 | Front load path by height (beams ahead of s 0.2, all parts): ≥ 55 % below 0.45 m, ≤ 6 % above 0.75 m | H | Study rule 13; shell.rs:922-931 | band edges are fixed heights (§11) |
+| Y7 | Station targets for a 1,450 kg car: bumper and crash boxes 120–180 kN, rails 200–300 kN, towers to firewall 400–570 kN, cabin ≥ 1.2 MN, rear rails 250–400 kN | B | Study §10.4 | a sanity band only; the FE sections are the rule (§11) |
+| Y8 | `deformLimitExpansion` 1.2 in front, rear and tail zones, 1.1 in cabin, primaries and pillars | B | `shell.rs:64-72` zone table | zone from the member type (`crash::member_zone`) |
+| Y9 | A crush member's chords: `deformLimit` 0.73 and `deformLimitStress` = their yield (a flat plateau, no 1/L hardening) | B (switch `crash_box_stroke`, off) | SecM §4 rule 2; Lessons §25.3; Yield §3 | — |
+| Y10 | Shell beams with finite strength ≤ 3 % (glass triggers excepted); the main shape does not break | H | Study rule 15, §3.1 | spot-welded joins become unbreakable shell beams |
+| Y11 | Stops and supports in a crush zone yield no harder than the strongest panel beam at their weaker end | B (switch `yielding_stops`, off) | SecM §4 rule 3; Lessons §25.4 | — |
+| Y12 | Panels' yield strain p50: body 1.0–1.3 %, door 1.3–1.6 %, hood 1.5–5.5 %, boot 2–5 %, bumper 3–21 % (builder: body 1.15 %, doors 1.45 %, hood, lid, fenders 3 %, bumpers 8 %) | B | `lint.rs:154-158`; `build.rs:228` `sheet_eps` | panel gauge and σ_y let the converter use the buckling force instead (Y13) |
+| Y13 | A panel's largest cut carries no more than Σ σ_y·t·b_e over its strips (b_e Winter's effective width, ≈ 1.9 t √(E/σ_y)) | B (switch `hood_fold_row`, off) | Lessons §25.5 | FE panel gauge and σ_y |
+| Y14 | Yield strain by zone: front 0.35–0.7 %, cabin 1–2.4 % | B (report) | Study rule 14 | conflicts with the real-section mapping (§11) |
+| Y15 | Stiffness against strength: report each crush member's elastic rotation to its collapse moment M_c/(k·h²) and shortening to its peak P/k (steel rail 0.02 rad, 0.6 mm) | B (no pass number in the sources) | Lessons §28; Yield §9 | — |
+
+**The rail-buckling finding, for a converter** (Yield §9, Lessons §28). With chords at the
+node budget's spring (1.3 MN/m on the sedan's rail, 69 × below E·A/4/L), a lattice rail
+buckles elastically as a whole (Euler load 23–58 kN) long before its cells reach their crush
+force. No cell yielded in S11 or S12. No content change measured (Camry sections, chord share,
+compression-strong diagonals, no first peak) folds a rail bay. So: (1) carry each member's
+mean crush force and absorbed energy, not its first peak; (2) do not expect section-matched
+cells to fold axially; the front's crush comes from elastic buckling and the parts around it;
+(3) judge the car on whole-car crash numbers against the model's own tests (crush, time of
+maximum crush, restitution), not on member folding; (4) folding needs a solver or cost
+decision (implicit cell modes, sub-stepping, heavier or more stations), which is the owner's.
+
+**Hardware strengths** (N per beam). The FE model gives no joint strengths the sources use,
+so these come from the generator's definitions: door hinge 40 kN, door latch 50 kN, hood
+hinge 40 kN, hood latch 30 kN, trunk hinge 25 kN, trunk latch 45 kN, fender bolt 25 kN,
+fender row bolt 16 kN, bumper bolt 20 kN, bumper side bolt 15 kN (GenV "The PHYSICS block").
+A hinge beam yields at 0.4 × its strength (`build.rs:210` `HINGE_YIELD_SHARE`): hardware that
+should bend needs a finite deform below its strength (Lessons §16). Seats to FMVSS 207/210:
+frame 15 kN a beam, feet 12 kN yield, 45 kN break (GenV "Crash character"). Bumper beam to
+crash box: three M10 10.9 bolts' proof load, 144 kN (estimate; front-load-path.md §3.1 rule 6).
+
+## 5. Parts, slots, hardware
+
+| id | rule | level | source | from the FE model |
+|---|---|---|---|---|
+| P1 | Separate parts, each with its own nodes, mesh and named break groups: each door, hood, boot lid, each fender, bumper covers and bumper beams, lamps, engine, transmission, front and rear subframes, hubs, wheels, exhaust, fuel tank, radiator, seats, instrument panel | H | Study §1.5 [D-split], §2.3; `mechanical.rs` | FE parts grouped by name and position (Spike §3 method); parts not joined by spot welds to the body-in-white |
+| P2 | Every part that owns nodes (the shell excepted) has a mount with finite strength in a named break group; no group over 16 beams except subframe mounts | H | Study rule 18, §5.2 | FE nodal rigid bodies (bolts) and joints locate mounts |
+| P3 | Break groups small and per joint: fender 4 groups of 5–6 beams at 12 kN; bumper cover 3 to the body and 2 to the fenders at 6–12 kN; lamps 1 group of 12–16 at 15–26 kN | B | Study §10.5, §5.2 | — |
+| P4 | Door hinges: ≥ 2 break groups (upper, lower) of 4–14 beams; 3 × 3 beams so the door cannot swing on its latch | B | `lint.rs:830` (`hinges`); Census §3; Lessons §3 | revolute joint axis gives the two hinge points |
+| P5 | Door latch: one coupler at 35–85 kN; hood two couplers at 30 kN; boot one at 40–50 kN | B | `lint.rs:852` (`latch`); Census "Authoring rules" | — |
+| P6 | Seals: 4–30 SUPPORT stops per door to its opening, preloaded (150 N, 2 per edge node, reach 0.30 m) | B | `lint.rs:865` (`seals_support`); `zones.rs:88-90` | — |
+| P7 | Bolt rows built before seals, so a seal never takes a bolt's node pair | H (builder) | Lessons §15 | — |
+| P8 | Engine: two mounts of 3 BOUNDED beams (32,000 N/m, 600 N·s/m, 20 kN deform, 90 kN break) on the front subframe; 40–50 SUPPORT stops (1–3e6 N/m, 20–50 kN, precompression 0.85–0.95; builder 5 per block corner at 1e6, 35 kN, 0.90); stops engage where the block meets what they bear on (gap 0.03 m, rest ≥ 0.12 m) | B (≥ 36 stops: rule 19) | Study §10.5, rule 19; `body2.rs:59-61`; front-load-path.md §3.1 rule 10 | free distances engine–firewall from the FE geometry |
+| P9 | No energy bombs: `bound_wall` ΔF·h²/(m·z) ≤ 1 for every BOUNDED beam; no `tether` (a beam between parts that holds nothing at rest, can pull, never breaks) | H | `lint.rs:1070` `BOUND_WALL_MAX`, `energy_bombs`; GenV "The lint" | — |
+| P10 | Tear-off and fling: every part that can leave, torn off, flung at 15 m/s and spun at 5 and 20 m/s: the energy ledger rises ≤ 2 % of the part's kinetic energy | H | GenV "The lint" (`tests/sedan_energy.rs`) | — |
+| P11 | Failure ladder: toe link bends (85 kN) < arm bends (155) < wheel leaves (168) < strut breaks (180) < toe link breaks (250) < arm breaks (300) < subframe leaves (400 per beam) | H | Study rule 17, §10.5; `engine-vehiclegen/tests/mechanical.rs` | — |
+| P12 | Subframe mounts on the rail stations above its own corners, not on the crash box, radiator support or apron | B (switch `subframe_mounts_off_crash_box`, off) | Lessons §25.1; front-load-path.md §3.1 rule 7 | FE subframe bolt locations |
+| P13 | Passive members (`breakGroupType` 1) for rests and straps that go with a part: 3–10 % of grouped beams | B | Study §5.2 | — |
+| P14 | Parked 3 s on raycast wheels: drift ≤ 5 mm of design, 0 broken, 0 bent, lowest point within 30 mm of the ground | H | Lessons §18 (`every_design`) | — |
+
+## 6. Collision skin
+
+| id | rule | level | source | from the FE model |
+|---|---|---|---|---|
+| C1 | Coverage: p99 of outer render vertices within 0.127 m of a collision triangle (warn past 0.05 m); every face checked, front and rear included | H | `lint.rs:43-44` (`skin_coverage`); Lessons §4 | — |
+| C2 | Outer edges walked oppositely by their two triangles (winding) | H | `lint_skin.rs` `skin_winding` | — |
+| C3 | Outer triangles face out | H | `lint_skin.rs` `skin_facing` | — |
+| C4 | No skin edge through the skin at rest | H | `lint_skin.rs` `skin_self_crossing` | — |
+| C5 | A car's own primitives sharing no node ≥ 2 mm apart at rest | H | `lint_skin.rs:15` `SKIN_CLEARANCE` | — |
+| C6 | No hole (loop of open edges) under 2.5 m round | H | `lint_skin.rs:9` `SKIN_HOLE_MAX` | — |
+| C7 | No contacter node inside another part's closed solid deeper than 5 mm at rest; report contacter–triangle pairs within 2 cm, which never collide | H / B | `lint.rs:1198-1200`, `rest_penetration`; GenV "Parts collide" | — |
+| C8 | Slivers (height < 0.1 × longest edge) 0; no edge on three or more triangles | B | `lint_skin.rs:12`, `skin_manifold`; `lint.rs` `sliver_tris` | — |
+| C9 | Collision triangles 519–611; edge p50 0.36–0.54 m; one per 2–3 of a panel's nodes, on the part's own nodes | B | `lint.rs:887`, `lint.rs:900`; Census §4 | hard cap: no number in the sources |
+| C10 | Skin from surface nodes only (\|sdf\| < 3 cm); a triangle judged by its cells' area-weighted normal; both triangles per quad; seam bridges owned by the moving part; a cone per wheel | H (builder) | GenV "What the rigger builds"; Lessons §4 | the FE outer surface is the sdf's surface |
+| C11 | Interior solids (seats, panel, engine, tank, radiator) get faces on their own nodes (hulls), inner faces with `dragCoef` 0; sills, floor, tunnel, firewall faces on the shell | B | GenV "Parts collide inside one car"; Lessons §15 | — |
+| C12 | Contacters 85–90 % of nodes, engine and suspension nodes included | B | Census "Authoring rules" | — |
+| C13 | Self-collision: a pair inside 2 cm at spawn never collides; real shut lines are 4–6 mm, so neighbouring panels' edge nodes never collide with each other | Fact (solver) | GenV "Parts collide"; Lessons §15 | BeamNG's 3 cm (3.5 cm flexible) spawn clearance is [Doc], unmeasured (Study §1.7, §12) |
+| C14 | Triangle aero only (no per-node drag): `dragCoef` sized so the skin drags ½ρ·C_d·A·v² head on | H (builder) | GenV "What the rigger builds"; Lessons §9 | frontal area rasterised from the FE outer surface; C_d from the source car |
+
+## 7. Wheels and suspension
+
+| id | rule | level | source | from the FE model |
+|---|---|---|---|---|
+| W1 | Raycast wheels on real hubs: per wheel a 4-node hub tetrahedron (front 17 kg, rear 24 kg; nodes 4–6 kg), held by exactly six named links | H | Study rule 16, §4.5, §10.5; GenV "Body structure" | FE knuckle and hub mass |
+| W2 | Wheel part: 2 axle nodes on the spin axis, 0.25–0.27 m apart, 4.0 kg each, plus 3 frame nodes at 0.5 kg; 8 beams to the hub in one break group, 168 kN | H | Study §10.5; `body2.rs:54-56` | — |
+| W3 | Brake and torque reaction nodes ≥ 2 kg | H | Study §1.5 [D-wheels] | — |
+| W4 | Raycast wheel mass = the defined wheel less the wheel part's own nodes (`raycastWheelMass`; the loader's default 20 kg) | B | GenV "Crash character" (Mass) | FE tyre and rim mass |
+| W5 | Suspension springs sized per axle for its own static load (`suspension_by_load`) when axle loads differ | B | Lessons §23 | the FE model's axle split |
+| W6 | Suspension and subframes 17–19 % of kerb mass (100–215 kg per axle) | B | Study §10.1; Census §6 | FE wheel-and-suspension parts |
+| W7 | The strut is a rigid link (the raycast wheel owns the travel) | — (study choice) | Study §10.5 | costs kerb ripple at the towers (GenV "Jello") |
+
+From the model the converter must take: track (`half_track`), wheel centre height (`wheel_y`),
+axle positions (`zf`, `zr`), tyre and rim diameter and width, the nose and tail faces
+(`mechanical::Gear`, Lessons §18), unsprung mass (FE hubs, knuckles, brake rotors 7.4 kg each,
+tyres, rims: Spike §3) and the axle split. Spring and damper rates from the FE discrete springs
+and tyre air volumes: no rule in the sources.
+
+## 8. Visual mesh and binding
+
+| id | rule | level | source | from the FE model |
+|---|---|---|---|---|
+| V1 | One mesh per physics part, bound to its own part's nodes only (shared hardware nodes listed) | H | Study rule 23, §6.1; etkk-audit.md "Design goals" | FE part = render part |
+| V2 | Body paint binds only to nodes on the outer collision skin; 0 vertices weighted off it; every vertex within 1 mm of the art at rest | H | Lessons §21; `tests/paint_binds_skin.rs` | — |
+| V3 | Glass binds so a pane interpolates its frame: amplification Σ\|A\| ≤ 3.0 | H | `gen3.rs:32` `GLASS_AMP_MAX`; Lessons §20 | — |
+| V4 | Rigid pieces (lamps, mirrors, seats, wheels, wheel-well liners) ride one frame | B | GenV "What the rigger builds" | — |
+| V5 | Glass is a deform group, visual only: ≥ 12 trigger beams per pane at ratio 0.005–0.05 (builder: screens 0.02, 12 and 8 kg) | H | Study rule 24, §5.4; `body2.rs:71` `SCREENS` | FE laminated glass parts give pane mass |
+| V6 | Parts are closed solids (outer, edges, inner); a closed solid's back face is not drawn (`_SURFACE` tag) | H | Lessons §1, §6, §17 | FE shells are mid-surfaces: extrude by the part's thickness (inner face on the skin's topology, edge walls: Lessons §6 method) |
+| V7 | Rest fidelity: within 1 mm and 1° of the art, at spawn and parked | H | Lessons §10; `gen3_rig` | — |
+| V8 | Third-nearest node of a vertex's part: median ≤ 0.40 m, worst ≤ 0.60 m | B | Study rule 22, §6.2 | — |
+| V9 | After a 56 km/h wall: stretch p99 ≤ 1.6, fold p99 ≤ 31°; at the pole dihedral change p99 ≤ 15°, 0 seams opened past 5 cm, flipped triangles in the hundreds | B | GenV "Results"; etkk-audit.md "Design goals" | — |
+| V10 | Triangle budget: the art spec's 600k total (structure 40k, mechanical 60k); the sedan 466k in 103 parts; the ETK 75k | B | GenV "Body structure"; etkk-audit.md finding 9 | FE models have 0.18–2.7 M shells (fe-import.md): see §11 |
+
+## 9. Mass
+
+| id | rule | level | source | from the FE model |
+|---|---|---|---|---|
+| M1 | Node mass total within ± 10 % of the design (pass ± 3 %) | H | `lint.rs:466-496` (`mass`) | design mass = the FE model's mass in the stated trim (Spike §3: elements + added + point, no fuel, matches the published 1,462 kg within 1.8 %) |
+| M2 | Body shell 23–38 % of the total | B | `lint.rs:799` (`body_mass_share`); Census §6 | — |
+| M3 | Class shares: closures and panels 9–11 %, glass 2–3 %, interior 6–8 %, suspension 17–19 %, wheels 5 %, engine 10–13 %, driveline 4–5 %, exhaust, tank and radiator 5 % | B | Study §10.1 | FE part groups (Spike §3 sections) |
+| M4 | Part masses real: every part's mass from its own definition, never fitted to the kerb and never scaled by a factor | H | Lessons §22 | FE element mass plus `*ELEMENT_MASS_PART` spread over the part |
+| M5 | Within a part: members' kg/m × length (half to each end), sheet area a third to each corner, a floor of half the mean share; named masses on the nodes within their radius by 1/(d + 0.15) | H (builder) | `build.rs:958` `assign_masses` | the FE part's own element masses at its nodes |
+| M6 | Body nodes with no defined mass (strikers, hinge leaves) 0.6 kg each, edge nodes 0.15 kg, both taken from the shell's total | H (builder) | `body2.rs:86` `BODY_HARDWARE_KG`, `build.rs:33` `EDGE_MASS`, `body2.rs:635` `masses` | — |
+| M7 | An occupant's mass where the belt takes it (the cushion node), not the seat back | B | Lessons §13; GenV "Crash character" | FE dummies are excluded from the kerb |
+| M8 | Mass a part by its geometry (a 136 mm centre cap is 0.12 kg, not a full cover's 0.6 kg) | B | Lessons §13 | FE part mass |
+
+Centre of mass: the sources compare it (Spike §3: within 11 mm and 8 mm of published) but give
+no tolerance. No number in the sources.
+
+## 10. The checklist as scorecard rows
+
+"New" = no existing function checks it.
+
+| id | quantity | pass band | level | checked by |
+|---|---|---|---|---|
+| N1 | nodes, tyres excluded | 460–680 | B | new check |
+| N2 | shell nodes | 110–140 | B (§11) | `gen2::shell::Report::failures` (rule 1) |
+| N3 | nodes per closure | §1 N3 | B | `lint::lint` `nodes` (other bands, §11) |
+| N4 | mechanical part nodes, masses | §1 N4 | B | `engine-vehiclegen/tests/mechanical.rs` `node_counts_and_masses_follow_the_study` (definitions only); new for a converted car |
+| N5 | node mass p50 per part | `lint.rs:142-147` | B | `lint::lint` `node_kg` |
+| N6 | shell nodes within 2 cm / over 5 cm of member surface | ≥ 80 % / 0 | H | new check (study rule 2 not built) |
+| N7 | panel nodes within 4 cm of a crease or edge | no pass share in the sources | B | new check |
+| N8 | boxed members with nodes on two faces | all | B | new check |
+| N9 | spacing along members; NN p50 | 0.25–0.50 m; 0.16–0.22 m | B | new check |
+| N10 | mount node mass / shell median | ≥ 1.3 | H | new check (study rule 11 not built) |
+| N11 | edge node tie spread | ≥ 0.05 | H | builder (`EDGE_SPREAD`); new check on output |
+| N12 | hardware within reach of markers | 0.15 m | H | `lint::lint` `hardware` |
+| N13 | mirrored beams' springs differ | 0 | H | `parts_rig::mirror_springs` (parts rig only); new check |
+| N14 | contact-only lane nodes | 0 | H | new check |
+| N15 | nodes in reach, thin-direction spread | ≥ 5; ≥ 0.04 m | H | `flexskin::bind` (fails to fit) |
+| N16 | nodes per m²; vertex reach p50; node to skin p50 | 4.5–11; 0.08–0.20 m; 0.01–0.04 m | B | `lint::lint` `nodes_per_m2`, `vertex_reach_p50`, `node_to_skin_p50` |
+| B1 | free nodes; pieces | 0; 1 | H | `lint::mechanisms` (`free_mechanism`) |
+| B2 | shell nodes in no tetrahedron | 0 | H | `Report::failures` (rule 3) |
+| B3 | least beam-direction spread | ≥ 0.02 | H | `Report::failures` (rule 5) |
+| B4 | beams per node; neighbours min | 5.0–5.8; ≥ 5 | H | `Report::failures` (rule 4) |
+| B5 | skip share; cross-car share | 12–28 %; 8–10 % | B | `shell::report` (`skip_share`, `cross_share`) |
+| B6 | braces > 0.9 m in the cabin | ≤ 6 | H | `Report::failures` (rule 7) |
+| B7 | beams across an opening | 0 | H | new check |
+| B8 | SUPPORT inside the shell; damping-only share | 0; ≤ 1 % | H | new check (study rule 8 not built) |
+| B9 | floor torsion bars | 10–20 | B | new check |
+| B10 | beams under 0.1 m; hardware under 0.12 m | 0; 0 | H | new check (builder rules `HINGE_MIN_LEN`, `MOUNT_MIN_LEN`) |
+| B12 | SUPPORT share; share precompressed | 7–11 % (§11); 36–46 % | B | `lint::lint` `support_share` (band 10–17 %) |
+| B13 | spring-less BOUNDED stops | 0 | H | `lint::energy_bombs` (`bound_wall`, `tether`) |
+| B15 | rigidifiers per closure and fender | 1–3 at 0.2–0.4 m | H | new check (builder places them) |
+| S1 | Σk/m max; p50 | ≤ 8.5e6; ≥ 6.5e6 | H / B | `Report::failures` (rule 9, shell only); new check for the whole car |
+| S2 | whole-car ω·h | ≤ 1.92 pass, > 2.0 fail; target 1.85 | H | `lint::omega_h` (`stability`) |
+| S4 | k·L p50 per part | `lint.rs:148-153` | B | `lint::lint` `kL_p50` |
+| S5 | ζ p50 per part | body 0.03–0.04; bumper 0.07–0.33 | B | `lint::lint` `zeta` |
+| S7 | latch and striker node mass | 2.5 / 1.0 / 1.5; 2.5 kg | H | `rig::zones::hardware_mass` (builder); new check |
+| S9 | panel first modes | §3 S9 | B | `sedan_stiffness` example (not a lint) |
+| Y1 | crush member yield / section P_m | 1.0 × character multiple | H | `examples/strength_map` (prints); new check |
+| Y5 | crush force by station rises; cabin / front peak | monotone; ≥ 2 | H | `Report::failures` (rule 12) |
+| Y6 | low-band share; hood-band share | ≥ 55 %; ≤ 6 % | H | `Report::failures` (rule 13) |
+| Y7 | station Σ yield | §4 Y7 | B | `shell::report` (`crush`) |
+| Y10 | shell beams with finite strength | ≤ 3 % | H | new check (study rule 15 not built) |
+| Y12 | yield strain p50 per part | `lint.rs:154-158` | B | `lint::lint` `eps` |
+| Y14 | yield strain by zone | 0.35–0.7 %; 1–2.4 % | B | new check |
+| Y15 | M_c/(k·h²); P/k per crush member | no band in the sources | B | `front_fold` example (prints); new check |
+| P1 | separate parts present | §5 P1 list | H | new check |
+| P2 | parts with a breakable named mount; groups over 16 beams | all; 0 (subframes excepted) | H | new check (study rule 18 not built) |
+| P3 | bolt-on groups and strengths | §5 P3 | B | new check |
+| P4 | door hinge groups | ≥ 2 of 4–14 beams | B | `lint::lint` `hinges` |
+| P5 | latch couplers | door 35–85 kN | B | `lint::lint` `latch` (doors only); new for hood and lid |
+| P6 | door seals | 4–30 | B | `lint::lint` `seals_support` |
+| P8 | engine stops | ≥ 36 | B | new check (study rule 19 not built) |
+| P9 | bound walls; tethers | ≤ 1 zone a step; 0 | H | `lint::energy_bombs` |
+| P10 | ledger rise in tear-off and fling | ≤ 2 % | H | `tests/sedan_energy.rs` (sedan only); new for a converted car |
+| P11 | failure ladder ordered | ordered | H | `engine-vehiclegen/tests/mechanical.rs` `each_hub_is_held_by_six_members_and_the_ladder_is_ordered` (definitions); new on the rigged car |
+| P14 | parked drift; broken; bent; lowest point | ≤ 5 mm; 0; 0; ≤ 30 mm | H | `tests/every_design.rs` (registry designs); new for a converted car |
+| C1 | coverage p99 | ≤ 0.127 m | H | `lint::lint` `skin_coverage` |
+| C2–C6 | winding, facing, crossing, clearance, holes | 0 each | H | `lint::collision_skin` (`skin_winding`, `skin_facing`, `skin_self_crossing`, `skin_clearance`, `skin_holes`) |
+| C7 | rest penetration | 0 past 5 mm | H | `lint::rest_penetration` |
+| C8 | slivers; non-manifold edges | 0; 0 | B | `lint::lint` `sliver_tris`; `skin_slivers`, `skin_manifold` |
+| C9 | collision triangles; edge p50 | 519–611; 0.36–0.54 m | B | `lint::lint` `collision_tris`, `tri_edge_p50` |
+| C12 | contacter share | 85–90 % | B | new check |
+| C14 | triangle aero, no node drag | `dragCoef` from C_d·A | H | `lint::lint` `tri_aero` (reports only) |
+| W1 | hub nodes; links | 4; 6 | H | `tests/mechanical.rs` (definitions); new on the rigged car |
+| W2 | wheel group | 1 group of 8 at 168 kN | H | new check |
+| W3 | brake and torque node mass | ≥ 2 kg | H | new check |
+| W6 | suspension share | 17–19 % | B | new check |
+| V1 | meshes bound off their part | 0 | H | new check (study rule 23) |
+| V2 | paint vertices off the outer skin; rest error | 0; ≤ 1 mm | H | `tests/paint_binds_skin.rs` `every_body_paint_vertex_binds_to_the_collision_skin` |
+| V3 | glass amplification | ≤ 3.0 | H | `flexskin::amplification`; `tests/every_design.rs` |
+| V5 | pane trigger beams; ratio | ≥ 12; 0.005–0.05 | H | new check (study rule 24) |
+| V6 | parts closed | all | H | `engine-vehiclegen/tests/registry.rs` (generator parts); new for FE parts |
+| V7 | rest fidelity | ≤ 1 mm, ≤ 1° | H | `gen3_rig::rest_fidelity_at_spawn_and_parked` |
+| V8 | third-nearest reach median; worst | ≤ 0.40 m; ≤ 0.60 m | B | new check (study rule 22) |
+| V9 | wall and pole mesh metrics | §8 V9 | B | `etkk-audit` harness, `frontal_compare` |
+| V10 | render triangles | ≤ 600k | B | `reference_sedan_is_pinned` (sedan only); new check |
+| M1 | mass error | ± 10 % (pass ± 3 %) | H | `lint::lint` `mass` |
+| M2 | body share | 23–38 % | B | `lint::lint` `body_mass_share` |
+| M3 | class shares | §9 M3 | B | new check (study rule 21) |
+| M4 | part mass against FE part mass | no tolerance in the sources | H | new check |
+
+## 11. Open conflicts
+
+**Rules derived for the hand-designed sedan that do not transfer** (and what to do):
+
+1. **Exactly 110–140 shell nodes in 24 named groups** (Study §10.3, rule 1; hard in
+   `Report::failures`). The 131 nodes and their groups (A1–E7, masses per group) are the
+   sedan's body-in-white layout. Keep the count as a **band** (scored), drop the named groups
+   and per-group masses: an FE model's members, sections and masses set placement and mass.
+   The lint's own body band is 96–138 and the census's 100–140; the SUV's body plus frame is
+   148 nodes (Study §3.1). Newest: the study (2026-11-12) over the census (2026-11-06).
+2. **At most 12 distinct node masses on the shell** (Study §10.3). A hand-tuning rule. Drop:
+   masses come from the FE parts (M4–M5).
+3. **The zone table's springs and yields** (`shell.rs:64-72`, Study §10.4). Hand values
+   from five cars. Drop the yields (the FE sections give them, Y1, Y4); keep the springs only
+   as proportions, since the budget sets them (`budget`: "the budget, not the table, is the
+   rule"). Keep `deformLimitExpansion` by zone as a band.
+4. **The station force targets for a 1,450 kg car** (Y7, Study §10.4) were derived when the
+   ETK's feel was the bar. Since 2026-11-27 the real car is the target (Lessons §29,
+   `real_crash` default). Keep them as a sanity band only.
+5. **Yield strain by zone** (Y14, rule 14) and the census panel strains (Y12) describe
+   BeamNG's tuning. With real sections the lattice yields at 1.1–3.1 % (Lessons §29 table).
+   Report only.
+6. **Rule 13's fixed heights** (0.45 m, 0.75 m). The owner has not decided whether the band
+   follows the car's own centre of mass (Lessons §12). For pickups and vans a fixed 0.45 m is
+   not the rail height. Open; keep as hard on cars, band on others until decided.
+7. **Rule 7's 0.9 m and six braces**: set for a 1.07 m cabin and already scaled for the 4x4
+   (Lessons §18). No formula is stated. Band.
+8. **The door's 17-node closed box** (Study §10.5 [+]) against the lint's 9–13
+   (`lint.rs:162`, census) and the sedan's 19-node doors (GenV "Parts collide"). The lint band
+   is older (2026-11-06). Use the study's 13–17 and flag the lint band as stale.
+
+**Disagreements between sources** (newer named):
+
+9. **SUPPORT share**: lint 10–17 % (`lint.rs:880`), study target 7–11 % (§10.5, rule 19),
+   measured 6–15 % on the five cars (§3.6). The study is newer than the lint's census band.
+10. **ω·h**: builder 1.85 (`build.rs:262`), lint pass 1.92 and fail 2.0 (`lint.rs:47`),
+    shell report fail 1.95 (shell.rs:901), study band 1.6–1.95. Layered, not contradictory:
+    build to 1.85, fail past 2.0.
+11. **Engine mount strength**: 60 kN in the census rigger (`rig.rs` `ENGINE_MOUNT`, GenV
+    PHYSICS `engine_mount`) against 90 kN in the study and the body definitions (§10.5;
+    Lessons §22). The definitions (2026-11-13) are newer and are what the six designs use.
+12. **Latches**: etkk-audit.md (2026-11-06) says latch lids with break-group beams, not
+    couplers, because couplers were not simulated then. Couplers are simulated now and the
+    lint requires them (`latch`, Lessons §15). Couplers win.
+13. **Pole lanes**: vehicle-authoring.md (2026-11-05) and etkk-audit.md ask for shell
+    spacing ≤ 0.24–0.254 m so a pole meets a node. The newer work drops lanes (light lane
+    nodes blew up, S1) and relies on surface contact (Lessons §4; deformable-vehicles.md §4).
+    Drop the spacing rule.
+14. **Two-tier frame and skin** (vehicle-authoring.md "Mass and the explicit step: two tiers")
+    against one tier (the study, the census, the generated cars). One tier is newer and is
+    the rule.
+15. **`jbeam.rs` header** (lines 18–21) says LBEAM, torsion bars, rails and slidenodes are
+    skipped; the loader reads LBEAM (line 1477), torsion bars (2061), rails and slidenodes
+    (2099, 2138) and couplers. The header is stale.
+16. **The front rules are all off by default** (Lessons §25.8, §26.5, §27), while
+    `real_crash` is the default (§29). So by default no crash-rate factor, no flat stroke and no
+    yielding stops are applied. The converter must state which switches it uses.
+
+**Gaps a converter meets**:
+
+17. **Body-on-frame vehicles** (F-250, Silverados, Ram, Econoline, Explorer 2003 in the fleet):
+    the car rigger cannot rig a ladder frame; `parts_rig` can, with convex hull skins per
+    part (Lessons §23). The 4x4's ladder frame is mass only (Lessons §22).
+18. **Joint geometry** (which nodes, which axis) is only counted by the reader (fe-import.md).
+    Hinges, mounts and markers (N12, P2, P4) need it.
+19. **No joint strengths from the model**: hardware strengths are the generator's literals
+    (§4). Whether bolt and spot-weld failure data in a deck should replace them: no rule.
+20. **Materials not understood** (honeycomb, foam, viscoelastic, Johnson–Cook, laminated
+    glass; the EDAG Accords' materials unread) leave σ₀ undefined for those parts (fe-import.md).
+21. **Visual budget**: FE shell meshes are 0.18–2.7 M elements against a 600k triangle
+    budget, and they are mid-surfaces, not closed solids. Reducing the render mesh is a visual
+    step, not a physics one, but no rule in the sources says how far or by what method. A
+    decision for the owner if it changes the look.
+22. **Symmetry**: the generator mirrors by construction; an FE model is not exactly
+    symmetric. No rule says whether to symmetrize the geometry or only the springs (N13).
+23. **No hard cap on collision triangles**, no tolerance on centre of mass, no pass share for
+    nodes on creases, no band for Y15: no number in the sources.
+24. **The crash box's stroke**: with `MIN_REST` 0.1 m a 0.18 m box crushes 44 % of its length,
+    not 73 % (Lessons §26.4). A shorter FE crash zone meets the same limit; the options
+    (a `MIN_REST` setting, longer physics members) are the owner's.
+25. **Members fold only with a solver decision** (Yield §9.4): the converter can match
+    strength and energy, not folding.
