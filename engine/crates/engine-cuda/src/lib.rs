@@ -44,6 +44,8 @@ pub mod fracture;
 #[cfg(feature = "stress")]
 pub mod fracture_host;
 #[cfg(feature = "stress")]
+pub mod fracture_profile;
+#[cfg(feature = "stress")]
 pub mod fracture_world;
 pub use world::{CouplingDef, CouplingState, CudaWorld, StepTimes, CUDA_COUPLING_KERNELS};
 
@@ -133,6 +135,8 @@ pub struct CudaSim {
     sync_each: bool,
     /// Last kernel queued (error context: faults surface at the next sync).
     last_kernel: &'static str,
+    /// Kernel launches queued (an empty direct grid is not one).
+    pub launches: u64,
     /// Events at each `Cmd::Phase` of a profiled step.
     profiling: bool,
     phase_events: Vec<(&'static str, sys::CUevent)>,
@@ -339,6 +343,7 @@ impl CudaSim {
             last_kernel: "",
             profiling: false,
             phase_events: Vec::new(),
+            launches: 0,
         })
     }
 
@@ -734,6 +739,7 @@ impl CudaSim {
         if k.writes_indirect {
             self.indirect_dirty = true;
         }
+        self.launches += 1;
         if self.sync_each {
             unsafe { result::stream::synchronize(stream) }.map_err(|e| {
                 ExecError::Backend(format!(
@@ -929,6 +935,20 @@ impl CudaSim {
         self.profiling = false;
         r?;
         self.drain()?;
+        let out = self.phase_ms(start)?;
+        self.last_timings.total_gpu = out.iter().map(|(_, ms)| ms).sum();
+        Ok(out)
+    }
+
+    /// Record an event at each `Cmd::Phase` of the steps queued from now (read by
+    /// [`Self::phase_ms`]; [`Self::step_profiled`] for one step).
+    pub fn set_profiling(&mut self, on: bool) {
+        self.profiling = on;
+    }
+
+    /// GPU ms of each phase since `start` (an event recorded on the stream before the
+    /// profiled steps; destroyed here), summed by name. The stream must be done.
+    pub fn phase_ms(&mut self, start: sys::CUevent) -> Result<Vec<(&'static str, f64)>, ExecError> {
         let mut out: Vec<(&'static str, f64)> = Vec::new();
         let mut prev = start;
         for (name, ev) in std::mem::take(&mut self.phase_events) {
@@ -941,7 +961,6 @@ impl CudaSim {
             prev = ev;
         }
         unsafe { result::event::destroy(prev) }.map_err(backend)?;
-        self.last_timings.total_gpu = out.iter().map(|(_, ms)| ms).sum();
         Ok(out)
     }
 

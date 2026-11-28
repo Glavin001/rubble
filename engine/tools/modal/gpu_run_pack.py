@@ -124,6 +124,11 @@ def main() -> None:
         kind = m["target"]["kind"][0]
         name = m["target"]["name"]
         pkg_dir = Path(m["manifest_path"]).parent
+        # A tree reached through /repo (Modal's builder links it from /work/<key>/repo):
+        # the test's working directory is the crate's under /repo, where its data lands.
+        real = REPO.resolve()
+        if real != REPO and pkg_dir.is_relative_to(real):
+            pkg_dir = REPO / pkg_dir.relative_to(real)
         is_probe = name == "gpu_adapter"
         if is_probe and "gpu_adapter" not in " ".join(cargo_args):
             role = "probe"

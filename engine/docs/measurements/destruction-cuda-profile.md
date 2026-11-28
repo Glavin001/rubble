@@ -1,0 +1,201 @@
+# Destruction on CUDA: the matrix and where the time goes
+
+Measured 2026-11-28 on Modal, Tesla T4 (driver 620.70.06, SASS 75, fast floats: the
+default), one container of 2 cores and 4 GiB; branch `claude/doc-cudacover`, commit
+`0ac460966` (the noise runs and the two-build run on `23935b631`'s code, which differs
+only in the matrix tool). Measurement only: no kernel, shader or physics changed.
+
+```sh
+cd engine
+tools/destruction-matrix/make.sh            # the fixtures, on the Mac (GPU lock), ~1 min
+tools/destruction-matrix/run.sh             # one build: the table and the time by kernel
+TOP=80 tools/destruction-matrix/run.sh      # every kernel a row (this page's breakdown)
+tools/destruction-matrix/run.sh --noise     # the build against itself (3 times for the noise)
+tools/destruction-matrix/run.sh --base REF [--head REF]   # two commits
+```
+
+## The rows
+
+Each row is a portable fracture world (`crates/engine-cuda/tests/fixtures/ROW.ffx`)
+written by stress-rubble's `fracture_fixture` the moment the scene's shots are launched,
+with its wgpu trace beside it (`ROW.ffx.wgpu.txt`, 60 frames on the M3 Max). Untracked and
+regenerable with `make.sh ROW` (they go stale when a buffer layout changes), except the four
+committed for `tests/fracture_world.rs` (marked c).
+
+| row | scene, profile | what it covers |
+|---|---|---|
+| `wall_shot_spall.threshold` (c) | 0.2 m anchored wall, 4.1 kg ball at 100 m/s | the threshold rule, a predicted strike |
+| `wall_shot_spall.load_path` | same, load path | the in-step contact fracture, the load path's sweeps |
+| `wall_shot_spall.impact_local` | same, analytic local impact | the analytic strike |
+| `wall_shot_spall.blast_gpu` | same, the stress solver | vibe-land's GPU stress solver in the frame |
+| `wall_shot_gated.threshold` (c) | the shot 6 frames later, gated | frames behind the quiet gate (`fr_quiet`, `Cmd::IngestMerge`), skipped frames 2 to 5, then the strike |
+| `wall_shot_gated.load_path` | same, load path | the gate with the load path |
+| `wall_shot_late.load_path` | the shot 6 frames later, not gated | the control for the gated load-path row |
+| `house_breaks.threshold` (c) | the idle house, gated, the host breaks 40 bonds before frames 10 and 30 | `fr_host_breaks`, in quiet frames; 29 frames skipped |
+| `house_idle.threshold` | the idle house | a frame where nothing happens |
+| `crush_wall.threshold` (c) | the crush tests' wall and ball, crushing on | `fr_crush_*`, crush events read back through the status ring |
+| `plate_weight.load_path` | a 250 kg weight set on a cantilever plate's tip, no shot | a standing load: the load path breaks the root at frame 3 |
+| `wall_row_shot.threshold` | two walls in a row, a ball at 250 m/s | two structures |
+| `shot_grid.threshold` | 8 x 6 anchored walls (10,560 chunks, 24,384 bonds), a shot into each front wall, 2 frames apart | scale |
+
+The scale row is walls, not `engine-world/src/city.rs`'s house grid: the city's houses are
+built for `engine_world::World` (Shardwright packs placed by the World), not as a
+stress-ref `Scene`, which is what `ThresholdWorld` takes. 10,560 chunks is past the
+project's 10,000-body target; at frame 60 5,348 bonds are broken into 1,562 pieces.
+
+## The table (one build, `run.sh`)
+
+`1st brk`: the first frame with a broken bond and how many; `broken`, `pieces`, `crush`:
+after frame 59; `quiet`: frames the gate skipped; `repeat`: two CUDA runs bit for bit
+(bond states, bodies and crush events, every frame); `vs wgpu`: frames whose bond-state
+hash equals the Mac trace's; `ms`: median GPU ms a frame, frames 10 to 59 of the second
+run (events on the stream); launches a frame, rigid + fracture.
+
+| row | 1st brk (frame, bonds) | broken | pieces | crush | quiet | repeat | vs wgpu | T4 ms | M3 Max ms | launches |
+|---|---|---|---|---|---|---|---|---|---|---|
+| crush_wall.threshold | 4, 181 | 182 | 57 | 2 | 0 | yes | 7/60 | 2.347 | 3.27 | 181+56 |
+| house_breaks.threshold | 10, 40 | 80 | 8 | 0 | 29 | yes | 60/60 | 1.593 | 2.40 | 181+44 |
+| house_idle.threshold | none | 0 | 0 | 0 | 0 | yes | 60/60 | 0.867 | 2.97 | 181+41 |
+| plate_weight.load_path | 3, 3 | 6 | 2 | 0 | 0 | yes | 60/60 | 1.342 | 3.14 | 189+90 |
+| shot_grid.threshold | 0, 238 | 5348 | 1562 | 0 | 0 | yes | 2/60 | 3.451 | 6.44 | 177+41 |
+| wall_row_shot.threshold | 0, 776 | 776 | 278 | 0 | 0 | yes | 60/60 | 2.574 | 3.14 | 175+41 |
+| wall_shot_gated.load_path | 7, 328 | 329 | 101 | 0 | 5 | yes | 10/60 | 3.004 | 3.51 | 189+93 |
+| wall_shot_gated.threshold | 6, 118 | 118 | 33 | 0 | 5 | yes | 60/60 | 1.914 | 2.78 | 175+44 |
+| wall_shot_late.load_path | 7, 328 | 329 | 101 | 0 | 0 | yes | 10/60 | 2.971 | 3.39 | 189+90 |
+| wall_shot_spall.blast_gpu | 0, 119 | 119 | 34 | 0 | 0 | yes | 60/60 | 4.577 | 6.29 | 175+532 |
+| wall_shot_spall.impact_local | 0, 45 | 45 | 2 | 0 | 0 | yes | 60/60 | 1.397 | 2.66 | 175+51 |
+| wall_shot_spall.load_path | 1, 356 | 356 | 111 | 0 | 0 | yes | 60/60 | 3.137 | 3.67 | 189+90 |
+| wall_shot_spall.threshold | 0, 119 | 119 | 34 | 0 | 0 | yes | 60/60 | 1.924 | 3.56 | 175+41 |
+
+M3 Max: the median wall time of a waited frame, frames 10 to 59 of the wgpu trace (not like
+for like with the T4's GPU time; under the GPU lock, which queues other jobs but does not
+keep other users off the GPU). The scale row:
+3.45 ms a frame on the T4, 6.4 ms on the Mac (the first frame 818 ms there: pipelines).
+
+**CUDA against wgpu.** Nine rows match the Mac's bond states on all 60 frames. The other
+four are chaotic past a point, and each diverges only after the bodies already have: the
+body hashes are equal across hosts on every frame before the first split (a static scene
+steps the same) and differ from the first frame bodies move apart (native wgpu and CUDA
+round differently), and the bond states follow later, through a break that depends on
+moved bodies:
+
+- `crush_wall.threshold`: equal through frame 6 (the strike's 181 breaks and both crushes
+  at frame 4 identical); at frame 7 CUDA breaks one more bond (182 against 181).
+- `shot_grid.threshold`: equal on frames 0 and 1 (the first shot's 238 breaks, the
+  second's 356); from frame 2 the later shots' predicted breaks differ by a few bonds a
+  shot (887 against 885 at frame 2; 5,348 against 5,329 at frame 59).
+- `wall_shot_gated.load_path` and its ungated control `wall_shot_late.load_path`: equal
+  through frame 9 (the strike's 328 and 329 identical); at frame 10 wgpu breaks 18 more
+  (347 against 329). The gate is not the cause: on each host the gated and ungated runs
+  are bit for bit the same (bond states and bodies, every frame), on CUDA and on wgpu.
+
+The quiet gate is lossless on both hosts: on wgpu the fixture writer's check of the words
+a skipped frame leaves (`GpuFracture::quiet_frame`) found none wrong on any frame of the
+three gated rows, and the two load-path rows above are bit for bit with and without it on
+each host. The Mac's own traces repeat run to run (the gated rows written twice: the same
+bond-state and body hashes every frame). Crush events
+read back through the CUDA status ring equal the crushes counted (2 events, 2 chunks).
+
+## Noise and the threshold (two builds)
+
+`run.sh --noise` runs the two-build form with one build on both sides: per row, 3
+processes of each side in alternating order (base head, head base, base head), each
+process two runs of the fixture (bit for bit, else the row fails), its time the median of
+frames 10+ of its second run; a side's time is its processes' median. Three such runs (each
+one container: 78 to 110 s, $0.015 to $0.022):
+
+| row | median ms (3 runs) | head − base, ms (runs 1, 2, 3) | % | widest process spread, ms |
+|---|---|---|---|---|
+| crush_wall.threshold | 2.333 | +0.004, -0.001, +0.013 | +0.2, -0.0, +0.6 | 0.018 |
+| house_breaks.threshold | 1.603 | -0.003, +0.004, -0.000 | -0.2, +0.3, -0.0 | 0.413 |
+| house_idle.threshold | 1.234 | +0.019, -0.012, +0.232 | +1.5, -1.1, +18.7 | 0.659 |
+| plate_weight.load_path | 1.344 | -0.000, -0.006, -0.001 | -0.0, -0.5, -0.1 | 0.684 |
+| shot_grid.threshold | 3.391 | +0.004, +0.017, +0.004 | +0.1, +0.5, +0.1 | 0.019 |
+| wall_row_shot.threshold | 2.587 | +0.011, +0.007, +0.000 | +0.4, +0.3, +0.0 | 0.017 |
+| wall_shot_gated.load_path | 3.015 | +0.009, -0.006, -0.013 | +0.3, -0.2, -0.4 | 0.036 |
+| wall_shot_gated.threshold | 1.930 | +0.026, +0.003, -0.007 | +1.4, +0.2, -0.4 | 0.034 |
+| wall_shot_late.load_path | 2.971 | +0.004, +0.012, +0.007 | +0.1, +0.4, +0.2 | 0.025 |
+| wall_shot_spall.blast_gpu | 4.600 | +0.002, +0.001, +0.015 | +0.0, +0.0, +0.3 | 0.040 |
+| wall_shot_spall.impact_local | 1.404 | +0.002, -0.002, +0.009 | +0.1, -0.1, +0.6 | 0.264 |
+| wall_shot_spall.load_path | 3.143 | -0.016, +0.001, -0.010 | -0.5, +0.0, -0.3 | 0.035 |
+| wall_shot_spall.threshold | 1.947 | -0.109, -0.008, +0.009 | -5.2, -0.4, +0.4 | 0.115 |
+
+Within a process a row's frames are steady (the idle house: 1.253 to 1.283 ms over 60
+frames); what moves is a process's level, now and then by a few tenths of a ms (one process
+of the plate, of the idle house, of the house's breaks), as the vehicle matrix's one-car rows
+do. The median of three absorbs a single slow process, except on the idle house, whose
+level moved in two of its six processes in run 3 (+18.7 %).
+
+**The threshold** (`THRESHOLD`, `NOISE_MS`, the defaults of `fracture_replay --two-builds`):
+a row is slower only when the head's median is more than **5 %** and more than **0.05 ms**
+over the base's, **and** more than either side's own process spread. The fixed part is the
+vehicle matrix's; the noise above stays inside it for every row but the idle house (worst
+1.5 % and 0.026 ms on the rows without a moving level), and the spread part keeps a row
+whose level moves from failing on its own noise (the idle house's +0.232 ms against a spread
+of 0.659 ms; it failed run 3 before the spread rule was added). Bit for bit is exact.
+
+**Two builds** (`run.sh --base 8626ff6ae --head 23935b631`: two commits built by
+`build_ref.sh` in local Docker, 66 s and 11 s, then one container 93 s, $0.019): every row
+bit for bit within and across the builds, the largest difference +0.067 ms (+5.8 %) on the
+idle house inside its spread (0.257 ms), every other row within ±0.5 %: PASS.
+
+## Sanitizers
+
+`run_cuda_tests.sh --features stress --tests fracture_world --sanitize synccheck --filter
+bit_for_bit` and the same with `memcheck` (a local Docker build, then a T4 with
+compute-sanitizer 12.8; the six fixtures under 1 MB ship in the archive): both tests pass,
+**0 errors** under each tool, over the threshold wall shot, the gated wall shot, the host's
+breaks, crushing, and 4 frames each of the load path, the analytic strike and the stress
+solver (synccheck container 14.4 s, memcheck 21.4 s).
+
+## Where the time goes
+
+A third run of each row times every launch of the fracture stage between two events on
+the stream (`CudaFracture::profile`), and the rigid step by its plan's phases
+(`CudaSim::set_profiling`); frames 10 to 59 averaged. The events cost GPU time of their
+own: the sums run 3 % (41 fracture launches) to 14 % (532) over the table's ms, so a
+launch's time here includes an event pair's.
+
+| row | frame ms | rigid step ms (launches) | fracture stage ms (launches) | top fracture kernels, ms a frame (launches) |
+|---|---|---|---|---|
+| wall_shot_spall.threshold | 1.92 | 1.49 (175): primal 0.91, broadphase 0.25 | 0.49 (41) | ingest_merge 0.250 (1), fr_loads 0.014, fr_strike_find 0.012, the split's three scans 0.011 each (2) |
+| wall_shot_spall.impact_local | 1.40 | 1.15 (175) | 0.33 (51) | ingest_merge 0.065, fr_strike_find 0.012 |
+| wall_shot_spall.load_path | 3.14 | 2.61 (189): primal 1.36, graph 0.57, broadphaseGrid 0.34 | 0.91 (90) | ingest_merge 0.309, fr_lp_sweep_even 0.088 (8), fr_lp_sweep_odd 0.088 (8); the in-step contact fracture 0.201 (36) |
+| wall_shot_spall.blast_gpu | 4.58 | 1.49 (175) | 3.74 (532) | blast_native_wide 2.549 (454 launches of 33 entries), blast_native 0.533 (1), ingest_merge 0.267, blast_topology 0.068 (12), blast_wide_gate 0.049 (16) |
+| crush_wall.threshold | 2.35 | 1.85 (181) | 0.61 (56) | ingest_merge 0.132, fr_strike_crush 0.093, fr_crush_bill 0.042, the status ring copy 0.026 (with 98 KB of crush events) |
+| plate_weight.load_path | 1.34 | 1.17 (189) | 0.58 (90) | fr_lp_sweep_even 0.082 (8), fr_lp_sweep_odd 0.080 (8), contact fracture 0.201 (36) |
+| house_idle.threshold | 0.87 | 0.72 (181) | 0.23 (41) | none above 0.012 ms: 40 launches of 5 µs |
+| house_breaks.threshold | 1.59 | 1.05 (181) | 0.34 (44) | ingest_merge 0.082 |
+| wall_row_shot.threshold | 2.57 | 2.00 (175): primal 1.15, broadphase 0.42 | 0.65 (41) | ingest_merge 0.410, ingest_rows 0.011, fr_loads 0.017 |
+| shot_grid.threshold (10,560 chunks) | 3.45 | 2.63 (177): primal 1.34, broadphase 0.61 | 0.86 (41) | ingest_merge 0.513, ingest_rows 0.058, fr_loads 0.027, fr_strike_bounds 0.019, fr_strike_find 0.019 |
+
+What the numbers say about the candidate costs:
+
+- **The stress solver's launches: supported, the largest destruction cost.** A `blast_gpu`
+  frame queues 532 fracture launches (the brief's estimate: about 490). 454 of them are the
+  wide solve's: 26 entries launched once an iteration and `w_proj_solve` twice (16
+  iterations), and 6 once a frame, at 5.6 µs each with the events, near a launch's floor:
+  2.55 ms a frame, though no island of this wall needs the wide path's width; the native
+  solve itself is one launch of 0.53 ms. Without the events the row's frame is 2.65 ms over
+  the threshold row's (4.58 against 1.92 ms), about the wide launches' sum.
+- **The load path's sweeps: small.** 16 launches, 0.18 ms a frame. A load-path frame is
+  1.2 ms over a threshold frame, but most of that is the rigid step (2.61 against 1.49 ms:
+  the profile's step with the shots as TOI CCD bodies, `graph` 0.57 against 0.11 ms and the
+  grid broadphase 0.34 ms) and the in-step contact fracture (36 launches, 0.20 ms).
+- **A quiet frame's launches: supported, but about 0.2 ms.** An idle or skipped frame
+  still queues 41 to 44 fracture launches (the brief's estimate: about 38) of about 5 µs:
+  0.21 ms a frame on the idle house. Its rigid step costs 3.4 times that (181 launches,
+  0.72 ms).
+- **`fr_loads` and `fr_breaks` over every chunk and bond: not supported.** `fr_loads` is
+  0.006 to 0.027 ms (the latter at 10,560 chunks), `fr_breaks` 0.004 to 0.006 ms.
+- **The per-frame readback: not supported.** The status ring's copy (counters, the engine's
+  counters, crush events when crushing) is 0.009 ms a frame, 0.026 ms with crush events.
+
+Not on the list, and the largest fracture-stage kernel in eight of the thirteen rows: the
+contact ingest's merge, `coupling.ingest_merge`, 0.25 to 0.51 ms in one launch (a thread
+a chunk; each sorts its records by insertion and finds its manifolds by a linear search,
+so a chunk with many contact rows runs long while the rest wait). It grows with the contact
+rows, not the chunks: 0.004 ms on the idle house, 0.25 ms on the struck wall, 0.41 ms on the
+two walls, 0.51 ms on the scale row. Across every row the rigid step is the larger part of
+the frame (0.72 to 2.63 ms; `primal` the largest phase), and in every row but the stress
+solver's the fracture stage is under 1 ms.

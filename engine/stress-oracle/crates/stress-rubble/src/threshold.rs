@@ -343,6 +343,10 @@ pub struct ThresholdWorld {
     /// for a host's dust; [`Self::take_crush_events`] drains them. A frame whose counters
     /// found no free ring slot is not read, so this can miss events (never the physics).
     crush_events: Vec<(u64, fracture::CrushEvent)>,
+    /// Each frame's ingest merge and fracture frame behind the quiet gate
+    /// (`GpuFracture::encode_frame_merged`, as engine-world's `World` runs them; one substep,
+    /// no own rows). Off (the default): the merge, then the frame (`encode_frame`).
+    pub gated: bool,
 }
 
 const RING: usize = 4;
@@ -398,6 +402,13 @@ impl ThresholdWorld {
     /// mass; the shots' material steel when the scene has no "projectile"): stress_bench's
     /// `--solver fracture-gpu` and the portable fixtures' scenes.
     pub fn with_first_shot(gpu: &Gpu, scene: &Scene, profile: Profile) -> Result<ThresholdWorld, String> {
+        ThresholdWorld::with_impactors(gpu, scene, profile, FractureOptions::default(), false)
+    }
+
+    /// [`Self::with_first_shot`] with `options` (chunk crushing, ...), and with `all` every
+    /// impactor of the scene launched at the start, in order (the shots made the first's
+    /// size: radius and mass), not the first alone (the portable fixtures' scenes).
+    pub fn with_impactors(gpu: &Gpu, scene: &Scene, profile: Profile, options: FractureOptions, all: bool) -> Result<ThresholdWorld, String> {
         let shot = scene.impactors.first();
         let (radius, mass) = shot.map_or((0.1, 1.0), |i| {
             let r = match i.shape {
@@ -408,8 +419,8 @@ impl ThresholdWorld {
         });
         let mut s = scene.clone();
         s.materials.entry("projectile".into()).or_insert_with(stress_ref::builders::elastic_steel);
-        let mut w = ThresholdWorld::with_profile(gpu, &s, radius, mass, profile)?;
-        if let Some(i) = shot {
+        let mut w = ThresholdWorld::with_options(gpu, &s, radius, mass, profile, options)?;
+        for i in scene.impactors.iter().take(if all { usize::MAX } else { 1 }) {
             w.launch(gpu, i);
         }
         Ok(w)
@@ -636,7 +647,7 @@ impl ThresholdWorld {
             })
             .collect();
         let mirror = world.solver.clone();
-        Ok(ThresholdWorld { profile, mirror, scene: scene.clone(), engine, ingest, fracture, tables: t, chunk_of, frame_dt: scene.sim.frame_dt, frame: 0, shots, fired: 0, ring, ring_next: 0, last: ThresholdStats::default(), initial_bodies: m.clusters.len() as u32, phases: Vec::new(), frame_timer: stress_gpu::frame_timer::FrameTimer::new(gpu, "threshold frame"), gpu_frame_ms: None, ground_modulus, projectile_modulus: projectile.youngs_modulus, shot_radius, strikes, bond_source, predict_strikes, contact_sweeps, crush_events: Vec::new() })
+        Ok(ThresholdWorld { profile, mirror, scene: scene.clone(), engine, ingest, fracture, tables: t, chunk_of, frame_dt: scene.sim.frame_dt, frame: 0, shots, fired: 0, ring, ring_next: 0, last: ThresholdStats::default(), initial_bodies: m.clusters.len() as u32, phases: Vec::new(), frame_timer: stress_gpu::frame_timer::FrameTimer::new(gpu, "threshold frame"), gpu_frame_ms: None, ground_modulus, projectile_modulus: projectile.youngs_modulus, shot_radius, strikes, bond_source, predict_strikes, contact_sweeps, crush_events: Vec::new(), gated: false })
     }
 
     /// Launch a shot (`desc`: the stress frame, its pose and velocity): its record written
@@ -764,10 +775,15 @@ impl ThresholdWorld {
         mark("rubble step", &mut enc, &mut self.phases);
         let e = self.engine.engine_buffers_now();
         self.ingest.substep(gpu, &mut enc, &e, self.engine.sim.last_contact_offset(), 0, self.frame_dt);
-        self.ingest.merge(gpu, &mut enc, &e, 1);
-        mark("ingest", &mut enc, &mut self.phases);
-        self.fracture.encode_frame(gpu, &mut enc, self.engine.sim.steps_done());
-        mark("fracture", &mut enc, &mut self.phases);
+        if self.gated {
+            self.fracture.encode_frame_merged(gpu, &mut enc, self.engine.sim.steps_done(), &self.ingest, &e, 1, None);
+            mark("ingest and fracture", &mut enc, &mut self.phases);
+        } else {
+            self.ingest.merge(gpu, &mut enc, &e, 1);
+            mark("ingest", &mut enc, &mut self.phases);
+            self.fracture.encode_frame(gpu, &mut enc, self.engine.sim.steps_done());
+            mark("fracture", &mut enc, &mut self.phases);
+        }
         self.frame += 1;
         // The counters into the ring's next free slot (a read when the host polls).
         let slot = self.ring_next;

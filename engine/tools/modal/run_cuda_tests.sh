@@ -5,18 +5,26 @@
 # arguments (engine/target/cuda-green); --force runs it anyway.
 #
 # Arguments go to cuda_tests.py (--gpu, --perf, --filter, --sync, --sanitize,
-# --env). Build-time switches (ENGINE_CUDA_LOAD_CACHE, ...) come from the
-# environment.
+# --env), but two for the build: --features F (engine-cuda's features, e.g. stress:
+# the fracture world's tests, and its fixtures shipped beside them) and --tests T[,T2]
+# (only those test targets). Build-time switches (ENGINE_CUDA_LOAD_CACHE, ...) come from
+# the environment.
 #
 #   engine/tools/modal/run_cuda_tests.sh
 #   engine/tools/modal/run_cuda_tests.sh --perf --gpu L40S
+#   engine/tools/modal/run_cuda_tests.sh --features stress --tests fracture_world --sanitize synccheck
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 cd "$here/../../.."
 force=0
 args=()
-for a in "$@"; do
-  if [ "$a" = "--force" ]; then force=1; else args+=("$a"); fi
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --force) force=1; shift ;;
+    --features) export ENGINE_CUDA_TEST_FEATURES="$2"; shift 2 ;;
+    --tests) export ENGINE_CUDA_TESTS="$2"; shift 2 ;;
+    *) args+=("$1"); shift ;;
+  esac
 done
 archive=engine/target/cuda-tests.tar.gz
 engine/tools/cuda/build_tests_in_docker.sh "$archive"

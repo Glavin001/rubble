@@ -21,7 +21,11 @@ done < <(env)
 tty=()
 if [ -t 1 ]; then tty=(-t); fi
 start=$(date +%s)
+# nvcc's fatbins and slangc's CUDA sources by content in the volume gpu_run.sh's and
+# build_ref.sh's CUDA builds share: a module compiled before is copied, not compiled.
 docker run --rm --platform linux/amd64 ${tty[@]+"${tty[@]}"} ${envs[@]+"${envs[@]}"} \
+  -v rubble-cuda-kernels:/cache/kernels -v "$repo/engine/tools/modal/fatbin_cache.py:/opt/rubble/fatbin_cache.py:ro" \
+  -e ENGINE_CUDA_FATBIN_CACHE=/cache/kernels/fatbins -e RUBBLE_SLANG_OBJ_CACHE=/cache/kernels/slang \
   -v "$repo:/repo" \
   -v rubble-cuda-cargo:/cache/cargo \
   -v rubble-cuda-target:/cache/target \

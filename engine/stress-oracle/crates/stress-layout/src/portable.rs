@@ -219,6 +219,35 @@ pub mod world {
         /// The frames the saving host ran past the moment (its trace's), for the record.
         pub frames: u32,
     }
+
+    /// How the frames are driven past the defaults ([`Drive`]; absent: [`Drive::default`]),
+    /// and the host's breaks the frames take ([`HostBreak`]s; absent: none).
+    pub const DRIVE: &str = "world.drive";
+    pub const HOST_BREAKS: &str = "world.host_breaks";
+
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, bytemuck::Pod, bytemuck::Zeroable)]
+    pub struct Drive {
+        /// 1: each frame's ingest merge and fracture frame behind the quiet gate (engine-world
+        /// `World`'s path, `GpuFracture::encode_frame_merged` with one substep and no own
+        /// rows); 0: the merge, then the frame (`ThresholdWorld::step_frame`'s default).
+        pub gated: u32,
+        pub pad: [u32; 3],
+    }
+
+    /// A bond the host breaks before frame `frame` (`break_bonds_sparse`: the frame's
+    /// `fr_host_breaks`), frames counted from the moment.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, bytemuck::Pod, bytemuck::Zeroable)]
+    pub struct HostBreak {
+        pub frame: u32,
+        pub bond: u32,
+    }
+
+    /// The host's breaks before frame `frame`, in the order they were written.
+    pub fn breaks_before(breaks: &[HostBreak], frame: u32) -> Vec<u32> {
+        breaks.iter().filter(|b| b.frame == frame).map(|b| b.bond).collect()
+    }
 }
 
 /// A spec's size (u64), kind (u32), whether it has bytes (u32), then its bytes.

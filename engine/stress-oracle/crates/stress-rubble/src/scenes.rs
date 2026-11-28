@@ -251,3 +251,58 @@ pub fn standing(seconds: f64) -> Vec<(&'static str, Scene)> {
     }
     out
 }
+
+/// The scale scene of the portable fracture fixtures: `nx` by `ny` anchored walls of
+/// [`shot_wall`]'s (2 layers: 220 chunks each), 1.5 m apart along x and 0.5 m along +y,
+/// and a 4.1 kg steel ball at `speed` into each wall of the front row, the ball into column
+/// `i` starting `2 i` frames further back (the strikes spread over the frames).
+pub fn shot_grid(nx: usize, ny: usize, speed: f64, seconds: f64) -> Scene {
+    use stress_ref::builders::*;
+    use stress_ref::math::Vec3;
+    use stress_ref::scene::Support;
+    let layers = 2;
+    let mut s = new_scene(&format!("shot_grid{nx}x{ny}"), "a grid of anchored concrete walls, a shot into each of the front row");
+    s.materials.insert("concrete".into(), oracle_concrete(None));
+    s.materials.insert("projectile".into(), elastic_steel());
+    let counts = [10, layers, 11];
+    for i in 0..nx {
+        for j in 0..ny {
+            let origin = Vec3::new(-0.5 + 1.5 * i as f64, j as f64 * (0.1 * layers as f64 + 0.3), 0.0);
+            let mut chunks = grid(origin, counts, Vec3::splat(0.1), "concrete");
+            for a in 0..counts[0] {
+                for b in 0..counts[1] {
+                    chunks[grid_index(counts, a, b, 0)].support = Support::Fixed;
+                }
+            }
+            let bonds = auto_bonds(&chunks, |_, _| "concrete".into());
+            s.bodies.push(body(&format!("wall{i}_{j}"), chunks, bonds));
+        }
+    }
+    let dt = s.sim.frame_dt;
+    let r = 0.05;
+    let mass = 7850.0 * 4.0 / 3.0 * std::f64::consts::PI * r * r * r;
+    for i in 0..nx {
+        let back = (1.5 + 2.0 * i as f64) * speed * dt + 0.2;
+        let mut shot = shot_at(r, mass, [0.05 + 1.5 * i as f64, -back, 0.55], [0.0, speed, 0.0]);
+        shot.name = format!("ram{i}");
+        s.impactors.push(shot);
+    }
+    realtime(s, seconds)
+}
+
+/// The punch-through wall of the crush tests (`engine-webgpu/fracture/packs/crush-wall.json`,
+/// ScenePack v3 with crush parameters) under `profile`, and its pack's ball (0.45 m, 4800 kg,
+/// 35 m/s into the wall's middle) as its impactor (stress-rubble tests/threshold_crush.rs).
+pub fn crush_wall(profile: stress_ref::capability::Profile) -> Scene {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../crates/engine-webgpu/fracture/packs/crush-wall.json");
+    let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).expect("crush-wall pack")).expect("crush-wall json");
+    let (scene, _) = stress_ref::scene_pack::import_value_with(&json, "crush-wall", "structure", "crush-wall", profile.import_options()).expect("crush-wall import");
+    scene.validate().expect("crush-wall scene");
+    let mut scene = scene.with_derived();
+    scene.sim.methods = Methods::established();
+    profile.apply_scene(&mut scene);
+    scene.materials.entry("projectile".into()).or_insert_with(stress_ref::builders::elastic_steel);
+    // The pack is Y-up; the stress frame Z-up: (x, y, z) -> (x, -z, y).
+    scene.impactors = vec![stress_ref::scene::ImpactorDesc { name: "ball".into(), velocity: [-35.0, 0.0, 0.0], ..shot_at(0.45, 4800.0, [4.0, -0.2, 1.8], [0.0; 3]) }];
+    scene
+}
