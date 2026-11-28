@@ -1,0 +1,71 @@
+{
+ "format": 1,
+ "name": "box_car",
+ "glb": "box_car.glb",
+ "note": "Trimmed from selftest_visual.py's run with the reduction's groups (6,000 triangles) on our own box car: the fields fe_import::bind reads.",
+ "meshes": [
+  {
+   "name": "body",
+   "part": "body",
+   "look": "paint",
+   "material": "paint",
+   "rigid": false
+  },
+  {
+   "name": "door_FL",
+   "part": "door_FL",
+   "look": "paint",
+   "material": "paint",
+   "rigid": false
+  },
+  {
+   "name": "door_FR",
+   "part": "door_FR",
+   "look": "paint",
+   "material": "paint",
+   "rigid": false
+  },
+  {
+   "name": "engine_block_cast",
+   "part": "engine",
+   "look": "cast",
+   "material": "metal_cast",
+   "rigid": false
+  },
+  {
+   "name": "hood",
+   "part": "hood",
+   "look": "paint",
+   "material": "paint",
+   "rigid": false
+  },
+  {
+   "name": "tyre_FL",
+   "part": "wheel_FL",
+   "look": "tyre",
+   "material": "rubber",
+   "rigid": true
+  },
+  {
+   "name": "tyre_FR",
+   "part": "wheel_FR",
+   "look": "tyre",
+   "material": "rubber",
+   "rigid": true
+  },
+  {
+   "name": "tyre_RL",
+   "part": "wheel_RL",
+   "look": "tyre",
+   "material": "rubber",
+   "rigid": true
+  },
+  {
+   "name": "tyre_RR",
+   "part": "wheel_RR",
+   "look": "tyre",
+   "material": "rubber",
+   "rigid": true
+  }
+ ]
+}

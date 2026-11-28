@@ -51,7 +51,7 @@ print(json.dumps({
     "label": label or f"FE {model} (converted)",
     "vehicle": name,
     "megabytes": round(size / 1e5) / 10,
-    "note": "converted from a finite-element model (fe_convert); no painted mesh",
+    "note": "converted from a finite-element model (fe_convert); " + ("painted mesh bound to its nodes (fe_import::bind)" if any(f.endswith(".rskin") for f in files) else "no painted mesh"),
     "configs": [{"pc": pc, "nodes": nodes} for pc in pcs],
 }))
 PY

@@ -770,22 +770,7 @@ pub fn jbeam_visual_skin(
     let sim_nodes = &sim_nodes[..];
     let to_r = |p: Vec3| Vec3::from_array(engine_softbody::jbeam::to_rubble(p.to_array()));
     // Desc node → solver node (same rest position).
-    let key = |p: Vec3| ((p.x * 500.0).round() as i32, (p.y * 500.0).round() as i32, (p.z * 500.0).round() as i32);
-    let mut at: HashMap<(i32, i32, i32), u32> = HashMap::new();
-    for (i, p) in sim_nodes.iter().enumerate() {
-        at.entry(key(*p)).or_insert(i as u32);
-    }
-    let sim_of: Vec<Option<u32>> = desc
-        .nodes
-        .iter()
-        .map(|n| {
-            let p = Vec3::from_array(n.position);
-            let k = key(p);
-            (-1..=1)
-                .flat_map(|dx| (-1..=1).flat_map(move |dy| (-1..=1).map(move |dz| (k.0 + dx, k.1 + dy, k.2 + dz))))
-                .find_map(|k| at.get(&k).copied())
-        })
-        .collect();
+    let sim_of = crate::flexmesh_map::sim_of(desc, sim_nodes);
     let by_name: HashMap<&str, u32> = desc
         .nodes
         .iter()

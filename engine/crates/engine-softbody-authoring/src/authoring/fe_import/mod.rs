@@ -11,6 +11,7 @@
 //! CLI: `cargo run --release -p engine-softbody-lab --example fe_emit -- COARSE.json --out DIR`.
 //! Guide: `engine/docs/fe-import.md`, "The coarse car".
 
+pub mod bind;
 pub mod classify;
 mod classify_gear;
 mod classify_parts;
@@ -50,19 +51,32 @@ pub struct Converted {
     pub files: Vec<(String, Vec<u8>)>,
     pub fit: fit::FitReport,
     pub gate: gate::Gate,
+    /// The visual mesh's binding, when one was given ([`convert_with`]).
+    pub bind: Option<bind::BindReport>,
 }
 
 /// Everything from a coarse car's JSON to the gated files. Err: the coarse car is invalid,
 /// or its files do not load.
 pub fn convert(text: &str) -> Result<Converted, String> {
+    convert_with(text, None)
+}
+
+/// [`convert`] with the visual mesh (`fe_visual.py`'s `.glb` as `glb::read` gives it, and its
+/// `visual.json` meshes) bound to the car's nodes ([`bind`]) and written into the folder.
+pub fn convert_with(text: &str, visual: Option<(&crate::glb::Glb, &[bind::MeshInfo])>) -> Result<Converted, String> {
     let car = CoarseCar::from_json(text)?;
     let fitted = fit::fit(&car);
-    let files = emit::files(&car, &fitted);
+    let bound = match visual {
+        Some((g, info)) => Some(bind::bind(&car, &fitted.rig.car, &|p| fitted.rig.to_jbeam(p), g, info)?),
+        None => None,
+    };
+    let files = emit::files_with(&car, &fitted, bound.as_ref());
     let gate = gate::gate(&car, &files)?;
     Ok(Converted {
         car,
         files,
         fit: fitted.report,
         gate,
+        bind: bound.map(|b| b.report),
     })
 }

@@ -511,3 +511,109 @@ coincident to 2 cm); exterior paint `outward_share` is 0.84-0.91 (sheets seen fr
 vote both ways; no black faces showed with the double-sided materials); remaining coincident
 pairs 545-1,222 per car (flanges under 1 mm the detector's 1.8 mm search keeps apart).
 Open against rules §8 V6: panels are sheets with edge walls, not closed solids.
+
+## Binding the visual mesh
+
+The visual mesh (`fe_visual.py`'s `.glb` and `visual.json`) bound to the converted car's nodes
+in the generated cars' format: a weighted skin per render vertex (`flexskin`, the `.rskin`
+sidecar) and one flexbody row per mesh naming it (`rubbleSkin`). The loader, the lab page and
+the native tools then draw the converted car exactly as they draw the generated sedan; with
+no visual the folder is as before (the collision skin is drawn).
+
+```bash
+# with the conversion
+cargo run --release -p engine-softbody-lab --example fe_convert -- SUMMARY_DIR --out DIR --visual VISUAL_DIR
+# or afterwards, on its coarse car
+cargo run --release -p engine-softbody-lab --example fe_emit -- DIR/coarse.json --out DIR --visual VISUAL_DIR
+# checked as the loader draws it; S11 on the CPU reference; stills
+cargo run --release -p engine-softbody-lab --example fe_bind_check -- DIR --crash --film FILM [--skin-film SKIN_FILM] [--json FILE]
+python3 engine/scripts/with-gpu-lock.py --limit 280 -- Blender -b --factory-startup --python engine/tools/fe-import/blender_fe_bind_stills.py -- FILM OUT_DIR
+```
+
+`VISUAL_DIR` is `fe_visual.py`'s `OUT_DIR`. Written: `<name>/<name>.glb` (the meshes in world
+space, Rubble's axes), `<name>/<name>.rskin`, the flexbody rows in each part's JBeam file,
+`files.json` listing both, and `DIR/bind_report.json`. Code: `authoring::fe_import::bind`
+(`fe_import::convert_with`); test `tests/fe_import_bind.rs`.
+
+### The rules
+
+Each mesh binds to the nodes of its own physics part only (rulebook V1): the part its
+`visual.json` `part` names (exactly, else the one coarse part of that name in any case:
+the visual tool's `hub_FL` is the reduction's `hub_fl`; `wheel_X` is raycast wheel `X`, whose
+pieces ride its hub's part). A mesh with no such part is an error naming it. By the mesh:
+
+| mesh | fit |
+|---|---|
+| `rigid` (tyres, rims, brakes, lamps), a hub's meshes (four nodes), a lump whose own beams never yield | one frame (V4): `flexskin::bind_rigid`, or on four nodes the affine field of their tetrahedron (`bind::frame_bind`, anchored at the piece's centroid, or at the tetrahedron's when the piece is centred well outside it) |
+| glass | the volume fit within the glass bound, Σ\|A\| ≤ 3.0 (V3) |
+| outer paint (look `paint`) | a sheet over the part's outer-skin nodes (V2) within Σ\|A\| ≤ 3.0; where none exists, the volume fit below |
+| everything else | the volume fit over the part's nodes within Σ\|A\| ≤ 3.0; where none exists, a lump's meshes ride one frame and the others take the unbounded fit; one frame where no fit is well posed |
+
+Every fit reproduces the rest pose exactly (offsets measured with the quantised weights from
+the node positions the JBeam file holds, 0.1 mm) and any rigid motion of the nodes. Every
+fallback is in the report's note per mesh.
+
+Two faults found on the way, fixed: a sheet fit's tangents from the vertex's own normal
+gave the paint's edge walls (normals along the sheet) a frame of zero area: NaN at rest and
+6x spikes in a crash; the sheet's tangents now come from the part's nearest outer skin
+triangle and the vertex's normal is put back after. And the loader mapped a desc node to the
+first solver node in its 2 mm key cell: the Camry's body node `b0l` lies 3.6 mm from the door
+node `dfl0`, so body paint followed the door; `flexmesh_map::sim_of` now takes the same index
+when that node is at the position.
+
+**The extrapolation bound (decided, measured).** The rulebook's V2 binds body paint to the
+outer collision skin. On the 2012 Camry the body has 56 of its 243 nodes on the skin; a sheet
+over them reaches Σ\|A\| 7.4 and in S11 stretched paint triangles 6.2x at 60 ms (568 past 3x),
+against 1.45x for the collision skin itself. No sheet over them exists within Σ\|A\| 3, the glass
+bound, so the body's paint takes the volume fit over all 243 nodes (Σ\|A\| 2.9): paint stretch at
+most 1.47x, none past 1.6. Doors, hood, trunk lid and bumpers stay sheets (V2 holds for them).
+The same holds on the Yaris, Rogue and Silverado: their bodies' skins carry 52-78 nodes.
+
+### Results (2026-11-28, CPU reference, S11 at 56.3 km/h, edge contact)
+
+Local, not committed. The Camry is the merged conversion (`merged/camry/coarse.json`, 552
+nodes); Yaris, Rogue and Silverado were converted from their summaries on this branch. Stretch:
+each triangle's longest edge over that edge at rest. Far: vertices whose third-nearest node of
+their part is past 0.6 m (V8). Depth: the deepest point inside the wall at 60 ms.
+
+| model | meshes / vertices | `.rskin` | rest error max (as loaded) | far | paint stretch at 60 ms: p99 / max / past 1.6 | all triangles: max / past 1.6 / past 3 | paint at the end: max | collision skin at 60 ms: max | paint / nodes in the wall |
+|---|---|---|---|---|---|---|---|---|---|
+| 2012 Camry | 99 / 299,853 | 97 MB | 0.0014 mm | 10,839 | 1.17 / 1.47 / 0 | 1.85 (body trim) / 12 / 0 | 1.32 | 1.45 | 72 mm (body) / 0 |
+| 2010 Yaris | 110 / 282,818 | | 0.0012 mm | 8,868 | 1.11 / 3.78 / 37 (front bumper) | 3.78 / 60 / 2 | 1.33 | 1.23 | 211 mm (body), engine 132 mm / 0 |
+| 2020 Rogue | 109 / 470,154 | | 0.0012 mm | 39,156 | 1.11 / 1.85 / 3 (front bumper) | 1.85 / 3 / 0 | 1.26 | 1.17 | 237 mm (`hub_FR`'s meshes) / 12 mm |
+| 2007 Silverado | 88 / 270,780 | | 0.0025 mm | 2,853 | 1.12 / 1.30 / 0 | 3.00 (hood underside) / 30 / 0 | 1.29 | 1.31 | 33 mm (frame) / 0 |
+
+Every vertex has weights, no entry is on another part's node, the loader leaves none unbound,
+and the four wheels are drawn by the skin (the page adds no stand-in wheels). A bind takes
+about 3 s on the Camry. No beam breaks in S11 on the Camry, Yaris or Silverado (9 front
+bumper mount beams on the Rogue).
+
+What the far vertices are: meshes the reduction's groups give to a hub (the Camry's rear
+seats and rear axle beam are in `hub_RL` and `hub_RR`; the Rogue's front crossmember in
+`hub_FR`) and the front subframe's trim. They ride their part's frame, so they cannot spike,
+but they move with the wrong part: a rear seat with a wheel's knuckle. The fix is in the
+groups (`groups.json` / the reduction's trim hosts), not the binding.
+
+What the stills show (`engine/out/fe-import/bind/stills/`, `blender_fe_bind_stills.py`;
+`camry_film_<frame>_<camera>.png`, frames 0 rest, 1 at 60 ms, 2 the end): the Camry reads as the
+car at rest (paint, shut lines, glass, steel wheels); at 60 ms its front is crushed against
+the wall and the right front door's rear edge stands proud of the rear door (no beam is
+broken: the lattice's own deformation); at the end the hood is buckled and lifted, the
+fender-to-hood seam is open onto the engine bay, the doors carry creases along the sills.
+
+Open, in the order they matter:
+- **Paint ahead of the collision skin goes into the wall**: 72 mm on the Camry, 211 mm on the
+  Yaris (its body's front), while no node enters. The paint keeps its rest offset from its part's
+  nodes, and where the skin's front lies behind the paint's, the paint goes where contact
+  never reaches (the guard is 7 cm during a hit). The fix is the skin's coverage of the paint
+  (rules §6 C1), not the binding.
+- **Groups**: seats, an axle beam and a crossmember assigned to hubs (above).
+- **Glass breaks**: the panes are not deform groups yet (V5): the coarse car's beams need a
+  `deform_group` around each pane.
+- **Wheels do not spin**: tyres and rims ride the hub's frame (they steer and travel with it).
+  Spinning needs the loader's raycast-wheel path (`skin::bind_raycast_wheels`) for skinned
+  meshes, which the skinned visual skips today.
+- The Neon has a visual mesh but no summary here, so it was not converted.
+- **Not yet seen on the lab page.** The folder loads through the same path as the generated sedan's
+  (`beamng-mod.mjs` picks up the `.glb` and `.rskin`; `web_view.sh` links it), and the fast web build
+  of this branch succeeds, but no page screenshot of the painted Camry exists yet.

@@ -5,8 +5,12 @@
 //! written unless `--allow-lint-failures` (for debugging).
 //!
 //! ```bash
-//! cargo run --release -p engine-softbody-lab --example fe_emit -- COARSE.json --out DIR [--allow-lint-failures]
+//! cargo run --release -p engine-softbody-lab --example fe_emit -- COARSE.json --out DIR [--visual VISUAL_DIR] [--allow-lint-failures]
 //! ```
+//! `--visual VISUAL_DIR`: `fe_visual.py`'s output (`visual.json` and its `.glb`) bound to the
+//! car's nodes (`fe_import::bind`) and written with it (`<name>.glb`, `<name>.rskin`, the
+//! flexbody rows): the follow-up to an `fe_convert` run, `fe_emit DIR/coarse.json --out DIR
+//! --visual VISUAL_DIR`.
 //! The folder then runs in the crash suite as `RUBBLE_LOCAL_MODS=<parent of DIR> crash_ref S11
 //! --set car=local:<DIR's name>/<name>/<name>.pc`. Guide: `engine/docs/fe-import.md`.
 
@@ -31,12 +35,19 @@ fn run() -> Result<(), String> {
     let input = a
         .first()
         .filter(|x| !x.starts_with("--"))
-        .ok_or("usage: fe_emit COARSE.json --out DIR [--allow-lint-failures]")?;
+        .ok_or("usage: fe_emit COARSE.json --out DIR [--visual VISUAL_DIR] [--allow-lint-failures]")?;
     let out = PathBuf::from(opt("--out").ok_or("--out DIR")?);
     let allow = a.iter().any(|x| x == "--allow-lint-failures");
     let text = std::fs::read_to_string(input).map_err(|e| format!("{input}: {e}"))?;
-    let c = fe_import::convert(&text)?;
+    let visual = opt("--visual").map(|d| fe_import::bind::load_visual(std::path::Path::new(&d))).transpose()?;
+    let c = fe_import::convert_with(&text, visual.as_ref().map(|(g, i)| (g, &i[..])))?;
     print!("{}", c.fit.text());
+    if let Some(b) = &c.bind {
+        print!("{}", b.text());
+        let path = out.join("bind_report.json");
+        std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
+        std::fs::write(&path, serde_json::to_string_pretty(b).unwrap()).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
     lint::print(
         &format!("{}: lint (no render mesh)", c.car.name),
         &c.gate.findings,

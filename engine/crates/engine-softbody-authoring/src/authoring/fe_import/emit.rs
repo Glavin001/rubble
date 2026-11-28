@@ -136,8 +136,16 @@ pub fn zone_map(cc: &CoarseCar) -> ZoneMap {
 
 /// The folder's files (path relative to the output directory, bytes), `files.json` last.
 pub fn files(cc: &CoarseCar, f: &Fitted) -> Vec<(String, Vec<u8>)> {
+    files_with(cc, f, None)
+}
+
+/// [`files`] with a bound visual mesh ([`super::bind`]): its flexbody rows in each part, the
+/// render model `<name>/<name>.glb` and its skins `<name>/<name>.rskin`, as the generated
+/// cars' folders have them (what the lab page and the native tools load).
+pub fn files_with(cc: &CoarseCar, f: &Fitted, visual: Option<&super::bind::Bound>) -> Vec<(String, Vec<u8>)> {
     let body = format!("{}/{}_body.jbeam", cc.name, cc.name);
-    let mut out: Vec<(String, Vec<u8>)> = export::jbeam_files(&f.rig.car, &[], &[])
+    let flex = visual.map_or(&[][..], |v| &v.flex[..]);
+    let mut out: Vec<(String, Vec<u8>)> = export::jbeam_files(&f.rig.car, flex, &[])
         .into_iter()
         .map(|(p, t)| {
             let p = p.replace("gen2", &cc.name);
@@ -150,6 +158,10 @@ pub fn files(cc: &CoarseCar, f: &Fitted) -> Vec<(String, Vec<u8>)> {
         .collect();
     let zones = serde_json::to_vec_pretty(&zone_map(cc)).expect("a zone map serialises");
     out.push((format!("{}/{}", cc.name, crash_zones::FILE), zones));
+    if let Some(v) = visual {
+        out.push((format!("{}/{}", cc.name, super::bind::glb_file(cc)), crate::glb::write(&v.glb)));
+        out.push((format!("{}/{}", cc.name, super::bind::skin_file(cc)), v.skin.encode()));
+    }
     let list: Vec<&str> = out.iter().map(|(p, _)| p.as_str()).collect();
     let index = serde_json::to_string(&list).unwrap();
     out.push(("files.json".into(), index.into_bytes()));
