@@ -292,8 +292,12 @@ fn report(cc: &CoarseCar, car: &Car, m: &[f32], requested: usize, mirrored: usiz
     order.sort_by(|&x, &y| car.beams[y].k.total_cmp(&car.beams[x].k).then(x.cmp(&y)));
     let stiffest = order.iter().take(5).map(|&j| note(j)).collect();
     let softest = order.iter().rev().take(5).map(|&j| note(j)).collect();
+    // (below its budget and below its own request, if any)
     let softened = (0..car.beams.len())
-        .filter(|&j| car.beams[j].k < 0.99 * car.k_rule.get(j).copied().unwrap_or(0.0))
+        .filter(|&j| {
+            let asked = cc.beams[j].k.map_or(f32::INFINITY, |k| k as f32);
+            car.beams[j].k < 0.99 * car.k_rule.get(j).copied().unwrap_or(0.0).min(asked)
+        })
         .count();
     let (mut normal, mut all) = (vec![0.0f64; m.len()], vec![0.0f64; m.len()]);
     for (j, b) in car.beams.iter().enumerate() {

@@ -7,8 +7,9 @@ programmatic, repeatable and scored, so every change to the conversion can be te
 The plan and its stages (read, reduce, emit, scorecard) are in the branch's first commits;
 stage 1 of the earlier spike is `fe-import-spike.md`.
 
-**State (2026-11-28): the models are downloaded and the reader reads all of them. No
-converter yet.**
+**State (2026-11-28): the models are downloaded and the reader reads all of them. The back
+end (the coarse car, its fit, the emitter and the lint gate) exists and is tested on a
+hand-built car; no reduction from a deck to a coarse car yet.**
 
 ## The models
 
@@ -194,3 +195,97 @@ CCSA decks differ by 295 kg. These are the decks' contents, not the reader's. Op
 by nearest node (no projection on the master surface); `*ELEMENT_MASS_NODE_SET` is read as a total
 shared by the set's nodes (unverified against the manual); set forms other than lists, ADD,
 COLLECT, GENERATE and GENERAL with ALL/NODE/PART stay empty (named in the notes).
+
+## The coarse car
+
+The format between the reduction (a finite-element summary reduced to a node–beam car) and
+the emitter: everything a converter decides, and nothing the emitter derives. Code:
+`engine-softbody-authoring` `authoring::fe_import` (`coarse.rs` the format, `validate.rs` its
+checks, `fit.rs`, `emit.rs`, `gate.rs`; `fe_import::convert` runs them all); CLI `fe_emit`;
+tests `tests/fe_import_emit.rs` on `tests/data/fe_import/box_coarse.json` (a 67-node box car,
+ours, written by `tests/fe_import_box`).
+
+```bash
+cargo run --release -p engine-softbody-lab --example fe_emit -- COARSE.json --out DIR [--allow-lint-failures]
+RUBBLE_LOCAL_MODS=<parent of DIR> cargo run --release -p engine-softbody-lab --example crash_ref -- S11 --set car=local:<DIR name>/<name>/<name>.pc
+```
+
+### The format (`"format": 1`)
+
+JSON; SI units (m, kg, N, N/m); Rubble's axes: +X left, +Y up, +Z forward, the ground at
+y = 0, the front axle at z = 0. Unknown keys are errors; references are by name.
+
+| Key | What |
+|---|---|
+| `format` | 1 |
+| `name` | the folder and JBeam name: lowercase letters, digits, `_`, a letter first, no `gen2` |
+| `source` | where it came from (model, converter, version); written into the main part's `authors` |
+| `parts[]` | `name` (letters, digits, `_`; one of the generator's part names `body`, `engine`, `door_FL` ... `bumper_R` is written into that standard part), `class` (`body`, `closure`, `lump`, `bumper`, `wheel`, `other`), `zone` (`front_lower`, `front_upper`, `cabin`, `door`, `rear`, `wheel`, `other`: `engine_vehiclegen::crash::Zone`), `self_group` (optional: parts in one group do not collide with each other; default the part's own) |
+| `nodes[]` | `name` (unique), `part`, `pos` [x, y, z], `mass` (kg, the real mass it stands for, > 0), `contact` (it collides: JBeam `collision` and `selfCollision`), `zone` (optional: its own crash zone) |
+| `beams[]` | `a`, `b` (node names), `part`, `kind` (`"normal"`, `"support"` push only, or `{"bounded": {"travel": share of its length, "limit_k": N/m, optional}}`), `role` (`structure`, `brace`, `panel`, `mount`, `hinge`, `latch`, `stop`: a tag), `yield_n` (optional, N; absent: never yields), `break_n` (optional, N; absent: never breaks on its own), `k` (optional: the spring asked for, N/m; the fit gives the lower of it and what the step allows), `deform_limit`, `deform_limit_expansion` (optional: JBeam `deformLimit` / `deformLimitExpansion`, shares of its length), `break_group` (optional), `deform_group` (optional: `{"name", "trigger_ratio"}`) |
+| `triangles[]` | `nodes` [3 names], wound so a→b × a→c faces out; `part`; `inner` (default false; true: inside the car, it collides and has no air); `break_group` (optional) |
+| `wheels[]` | `name` (unique; a name starting with `R` has the parking brake), `center` (the hub nodes' midpoint, within 1 cm), `radius`, `width`, `mass` (rim and tyre: on the raycast wheel, half on each hub node, not on any node), `hub` [inner, outer node], `arm` (optional, default the inner hub node), `driven`, `steered` (only the front axle: within 0.3 m of the foremost wheels) |
+| `refs` | `ref`, `back`, `left`, `up`: the JBeam reference nodes |
+| `gauges[]` | `name`, `a`, `b`: node pairs the crash suite measures (`wheelbase_left`, `wheelbase_right`, `door_left`, `door_right`, `cabin_width`, `roof_height`, `front_overhang`, or any) |
+| `expect` | `total_mass`: every node and every wheel (kg); the lint's mass rule |
+| `tri_aero` | optional [dragCoef, liftCoef] of every outer triangle (default the JBeam defaults, 100 / 100) |
+| `visual` | optional `{"glb", "meshes": [{"mesh", "part"}]}`: carried for the paint binding, not read here |
+
+Validation, each with a test (`each_validation_error`): unknown keys; the format; names (the
+car's, parts', nodes', groups'); unique part, node, wheel and gauge names; every reference
+resolves (part, node, hub, arm, refs, gauges, visual meshes' parts); masses, forces, springs,
+radii and widths positive; no zero-length beam (under 1 mm) and no pair twice (either order);
+deform limits and bounded travel in range; triangles with area and not repeated; a wheel's
+centre at its hub nodes' midpoint; steered wheels on the front axle only.
+
+### The fit (`fit.rs`)
+
+The generator's own fit for defined beams, as the parts-only rigger (`gen2::parts_rig`) uses
+it, not a copy: the coarse car becomes a `gen2::build::Car` of `Fixed` beams (each node's
+mass, each beam's yield, strength, kind and groups as given; a raycast wheel's mass on its hub
+nodes, as the solver adds it); `Car::assign_springs` gives each beam with no spring of its own
+its nodes' budget (Σk/m ≤ 8.5e6 s⁻² shared by the NORMAL beams at its fuller end), applies the
+Gershgorin row cap, and softens the beams that carry the highest mode until ω·h ≤ 1.85
+(centred damping); a beam that asked for less gets its request (lowering a spring never raises
+ω); every damper at ζ = 0.04 of its pair (`build::defined_damping`; the push-only and bounded
+beams too); a bounded beam's limit spring, when not given, is never below its own spring (a
+softer one is a force drop at the bound); `parts_rig::mirror_springs` gives mirrored pairs the
+lower spring. The report: ω·h, the largest Σk/m, the stiffest and softest beams, the beams
+softened, and every beam whose yield in compression comes only after its length reaches the
+solver's least rest length (L − F_y/k ≤ `MIN_REST`, 0.1 m: its rest length locks first).
+
+### The files (`emit.rs`) and the gate (`gate.rs`)
+
+Written by the generator's exporter (`gen2::export::jbeam_files` on the fitted car, renamed
+from `gen2` to the car's name as the vehicle-gen designs are): `<name>/<name>.jbeam` (slots,
+reference nodes), one `<name>_<part>.jbeam` per part (the twelve standard parts always, empty
+when unused, as every generated car has them), `<name>/<name>.pc`, `<name>/crash.json` (each
+node's zone as the fewest name prefixes, `crash_zones::prefixes`, and the gauges) and
+`files.json`. Two things the exporter cannot say are added to the body part: each wheel's own
+`raycastWheelMass` as a row option, and a `powertrain` section (an engine and a shaft per
+driven wheel: what the loader reads to mark them driven; with no driven wheel the solver drives
+the rear axle). Deterministic: the same coarse car gives the same bytes. Why this path and not
+a writer from `SoftVehicleDesc`: there is no JBeam writer for a desc, and this exporter is what
+every generated car ships through, so a converted car is the same kind of file as theirs.
+
+The gate reloads the files with `jbeam::load_jbeam` and runs `lint::lint` with no render mesh
+(its hard rules, the energy bombs, rest penetration and the collision skin's rules). Not
+judged without a render mesh or the art's markers: `skin_coverage` and `hardware`. `fe_emit`
+prints the fit, the lint table and the counts, mass and ω·h against the coarse car; a hard
+failure writes nothing and exits non-zero (`--allow-lint-failures`: written, still non-zero).
+`crash_templates::local_template` reads the folder's `crash.json` (zone metrics and gauges in
+the crash suite); a folder without one loads as before.
+
+### The box car (2026-11-28, CPU reference)
+
+67 nodes, 303 beams, 56 triangles, 4 wheels, 1,172 kg (1,100 on nodes, 72 on wheels). Fit:
+ω·h 1.575 (the node budget binds before the step's bound), largest Σk/m 8.5e6 s⁻² over the
+NORMAL beams; the loaded springs at ω·h 1.847 by `lint::omega_h`, which leaves the wheels'
+mass off the hubs. Lint: 0 hard failures; the warnings are the census bands (a coarse car's
+nodes are 4-25 kg against BeamNG's 1-4) and 52 contacter-triangle pairs inside the 20 mm
+contact range at rest (the doors' 10 mm shut gaps: such pairs never collide). Parked 1 s:
+1.75 mm worst drift (the engine on its rubber mounts), nothing broken. 30 km/h wall: 26 J of
+energy created (0.065 % of the start), the engine mounts' group broken, nothing outside a break
+group. S11 (`--set car=local:...`, 56.3 km/h full width): runs to the end and the law criteria
+pass (finite, no energy created, nothing into the box); crush peak 0.116 m, residual 0.085 m,
+rebound 0.065, peak 92 g (a stiff box), zone and gauge metrics present.
