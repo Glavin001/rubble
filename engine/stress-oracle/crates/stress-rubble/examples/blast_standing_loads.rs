@@ -16,6 +16,13 @@
 //!                   and the frame's breaks by cause (the solver's own or the fracture's).
 //!
 //!                   BLAST_DIAG_BALL_MASS=kg sets the scene's first impactor's mass.
+//!                   BLAST_DIAG_BONDS=1 prints each bond the frame breaks: its nodes,
+//!                   centroid, normal, area, the solver's wrench and stress that frame.
+//!   house [FRAMES]  house_idle's solver graph (as `cpu`), solved to convergence under
+//!                   gravity: every bond the solver's stress puts over a limit, with the
+//!                   capped-gain stress and the load path's f64 twin on the same bond for
+//!                   comparison (run with STRESS_BLAST_SECTION_BENDING=1 for the section
+//!                   bending the scorecard's `blast_gpu_section` row runs). No GPU.
 //!
 //!   cargo build --release -p stress-rubble --features gpu --example blast_standing_loads
 #![cfg(feature = "gpu")]
@@ -85,6 +92,88 @@ fn ratio(s: &BondStress, m: &BlastMaterial) -> f64 {
 
 fn print_stress(label: &str, s: &BondStress, m: &BlastMaterial) {
     println!("    {label}: normal {:+.4e} shear {:.4e} bend {:.4e} -> tension {:.4e} compression {:.4e} Pa; over fatal (t {:.2e}, c {:.2e}, s {:.2e}): {:.4}", s.normal, s.shear, s.bend, s.tension, s.compression, m.tension_fatal, m.compression_fatal, m.shear_fatal, ratio(s, m));
+}
+
+/// The house's bonds over a limit under the solver's converged gravity solve, against the
+/// capped gain and the load path's twin (findings/blast-gpu-standing-loads.md, addendum).
+fn house(frames: usize) {
+    let s = scene("house_idle", Profile::BlastGpu, 0.25);
+    let (graph, materials, m, bond_source) = graph_of(&s);
+    let s_lp = scene("house_idle", Profile::LoadPath, 0.25);
+    let m_lp = stress_ref::world::World::new(&s_lp).solver;
+    let g = Vec3::from_array(s.gravity);
+    println!("house_idle under blast_gpu: {} nodes ({} static), {} bonds, {} materials; section_bending {}; settings {:?}", graph.node_count(), graph.nodes.iter().filter(|n| n.mass <= 0.0).count(), graph.bond_count(), materials.len(), graph.settings.section_bending, graph.settings);
+    for (k, mat) in materials.iter().enumerate() {
+        println!("  material {k}: {mat:?}");
+    }
+    let accel: Vec<AngLin> = (0..graph.node_count()).map(|_| AngLin { ang: Vec3::ZERO, lin: g }).collect();
+    let mut capped = graph.clone();
+    capped.settings.section_bending = false;
+    // The per-frame budget, frame after frame (as the GPU runs it), and the converged solve.
+    let mut solver = BlastSolver::new(graph.clone());
+    let mut over_budget = Vec::new();
+    for f in 0..frames {
+        solver.solve(&accel, true);
+        let over: Vec<usize> = (0..graph.bond_count()).filter(|&j| ratio(&solver.stress(j), &materials[graph.bonds[j].material]) > 1.0).collect();
+        if f < 3 || f + 1 == frames {
+            println!("  per-frame budget, frame {f}: {} bonds over a limit {:?}", over.len(), over);
+        }
+        if f == 0 {
+            over_budget = over;
+        }
+    }
+    let mut exact_graph = graph.clone();
+    exact_graph.settings.max_iterations = 20_000;
+    exact_graph.settings.tolerance = 1e-10;
+    let mut exact = BlastSolver::new(exact_graph);
+    let rep = exact.solve(&accel, false);
+    println!("  converged solve: iterations {:?} converged {:?}", rep.iter().map(|x| x.iterations).collect::<Vec<_>>(), rep.iter().map(|x| x.converged).collect::<Vec<_>>());
+    // The load path's twin under gravity (its scene's geometric sections and stiffnesses).
+    let st = &m_lp.structures[0];
+    assert_eq!(m_lp.structures.len(), 1, "one structure");
+    let chunks: Vec<_> = st.chunks.iter().map(|c| stress_ref::load_path::Chunk { centre: c.center, mass: c.mass, inertia: c.inertia, body: 0, support: c.support != Support::None }).collect();
+    let bonds: Vec<_> = bond_source.iter().map(|&(si, bi)| { let b = &m_lp.bonds[si][bi]; stress_ref::load_path::Bond::new(b.geometry.a, b.geometry.b, &b.geometry, &b.stiffness) }).collect();
+    let net = stress_ref::load_path::Network::new(chunks, bonds);
+    let f: Vec<[f64; 6]> = net.chunks.iter().map(|c| { let w = g * c.mass; [w.x, w.y, w.z, 0.0, 0.0, 0.0] }).collect();
+    let fixed = net.fixed();
+    let alive = vec![true; net.bonds.len()];
+    let mut x = vec![[0.0; 6]; net.chunks.len()];
+    let (its, rel) = net.solve(&f, &fixed, &alive, &mut x, 1e-12, 200_000);
+    println!("  load path twin: f64 CG {its} iterations, residual {rel:.1e}");
+    let lp_ratio = |j: usize| {
+        let q = net.force(j, &x);
+        let rb = &m_lp.bonds[bond_source[j].0][bond_source[j].1];
+        let gm = &rb.geometry;
+        let bend = q.ang.x.abs() / gm.s_t1 + q.ang.y.abs() / gm.s_t2;
+        let tension = q.lin.z / gm.area + bend;
+        let compression = -q.lin.z / gm.area + bend;
+        let shear = (q.lin.x * q.lin.x + q.lin.y * q.lin.y).sqrt() / gm.area;
+        (q, tension, compression, shear, rb.strength.tensile, rb.strength.compressive, gm.s_t1, gm.s_t2)
+    };
+    let mut worst_lp = (0.0f64, 0usize);
+    for j in 0..graph.bond_count() {
+        let (_, t, c, _, ft, fc, _, _) = lp_ratio(j);
+        let r = (t / ft).max(c / fc);
+        if r > worst_lp.0 {
+            worst_lp = (r, j);
+        }
+    }
+    println!("  load path twin's largest fibre stress / strength over every bond: {:.4} (bond {})", worst_lp.0, worst_lp.1);
+    let over: Vec<usize> = (0..graph.bond_count()).filter(|&j| ratio(&exact.stress(j), &materials[graph.bonds[j].material]) > 1.0).collect();
+    println!("  converged: {} bonds over a limit {:?} (per-frame budget's frame 0: {:?})", over.len(), over, over_budget);
+    for &j in over.iter().chain(over_budget.iter().filter(|j| !over.contains(j))) {
+        let b = &graph.bonds[j];
+        let [n0, n1] = b.nodes;
+        let mat = &materials[b.material];
+        let w = exact.impulse(j);
+        println!("  bond {j} (structure bond {:?}): nodes {n0} at {:?} mass {:.2} kg, {n1} at {:?} mass {:.2} kg; centroid {:?} normal {:?} area {:.4e} m^2 (side {:.3} m), node distance {:.4}", bond_source[j], graph.nodes[n0].position, graph.nodes[n0].mass, graph.nodes[n1].position, graph.nodes[n1].mass, b.centroid, graph.normal[j], b.area, b.area.sqrt(), graph.node_distance[j]);
+        println!("    converged wrench: force {:?} N, moment {:?} N m", w.lin, w.ang);
+        print_stress("solver's stress (section bending)", &exact.stress(j), mat);
+        print_stress("same wrench, capped gain", &capped.bond_stress_of(j, w, exact.health[j]), mat);
+        print_stress("per-frame budget's frame-0 stress", &BlastSolver::stress(&solver, j), mat);
+        let (q, t, c, sh, ft, fc, s1, s2) = lp_ratio(j);
+        println!("    load path twin: local force (s1, s2, n) {:?} N, moment (b1, b2, t) {:?} N m; S_t1 {s1:.4e} S_t2 {s2:.4e} m^3; fibre tension {t:.4e} Pa = {:.3} x {ft:.2e}, compression {c:.4e} = {:.3} x {fc:.2e}, shear {sh:.4e}", q.lin, q.ang, t / ft, c / fc);
+    }
 }
 
 fn cpu(frames: usize) {
@@ -251,6 +340,8 @@ fn gpu(name: &str, frames: usize, profile: Profile) {
     let mut last_loaded = 0usize;
     for f in 0..frames {
         let before = w.fracture.bonds_intact(&gpu);
+        // The solver's wrenches before the frame (a broken bond's are zeroed by its own frame).
+        let pre: Vec<AngLin> = w.fracture.blast().map(|b| b.solver.impulses()).unwrap_or_default();
         w.step_frame(&gpu).expect("frame");
         let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
         let after = w.fracture.bonds_intact(&gpu);
@@ -271,6 +362,15 @@ fn gpu(name: &str, frames: usize, profile: Profile) {
             for j in 0..g.bond_count() {
                 if before[j] && !after[j] {
                     if health[j] > 0.0 { ff += 1 } else { fs += 1 }
+                }
+            }
+            if std::env::var("BLAST_DIAG_BONDS").is_ok_and(|v| v == "1") {
+                for j in (0..g.bond_count()).filter(|&j| before[j] && !after[j]) {
+                    let b = &g.bonds[j];
+                    let [n0, n1] = b.nodes;
+                    let st = g.bond_stress_of(j, pre[j], b.area);
+                    println!("  frame {f} breaks bond {j} ({}): nodes {n0} at {:?} ({:.2} kg), {n1} at {:?} ({:.2} kg); centroid {:?} normal {:?} area {:.4e}; the wrench before this frame (the last frame's solve) force {:?} moment {:?}", if health[j] > 0.0 { "fracture" } else { "solver" }, g.nodes[n0].position, g.nodes[n0].mass, g.nodes[n1].position, g.nodes[n1].mass, b.centroid, g.normal[j], b.area, pre[j].lin, pre[j].ang);
+                    print_stress("that wrench's stress at full area", &st, &materials[b.material]);
                 }
             }
             by_solver += fs;
@@ -310,6 +410,7 @@ fn gpu(name: &str, frames: usize, profile: Profile) {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
+        Some("house") => house(args.get(1).and_then(|v| v.parse().ok()).unwrap_or(15)),
         Some("cpu") => cpu(args.get(1).and_then(|v| v.parse().ok()).unwrap_or(15)),
         Some("gpu") => {
             let name = args.get(1).expect("gpu SCENE [FRAMES] [PROFILE]");
