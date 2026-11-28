@@ -1742,3 +1742,23 @@ atomics, 2 barriers an iteration (velocities and sums 14.4 KB, under WebGPU's 16
   page would have to request more); several crashes run side by side at no extra latency.
   Splitting one crash over several workgroups costs a dispatch per iteration (tens of µs), so
   that is worse.
+
+**Fewer iterations: what the levers give** (2026-11-28). The iteration count is set by the cap
+(32 a round) times the rounds, because a round's solve rarely settles inside it (the table
+above, 2026-11-27: 23,672 iterations over 745 solves). Projected Gauss-Seidel (23,558), a larger
+step (`DAT_PRECOND=power`), the Jacobi-scaled diagonal and adaptive restarts each change the
+zones by 16 % or less, so a better ordering or step does not cut the count. The cheap
+configuration (`DAT_ZONES=0 DAT_CCD=2`, which backed the cars apart in `vehicle_c2c_overlap`)
+was measured on the crash probe, 0.3 s:
+
+| | iterations a step | crossings (car-car and own, every 20 ms) | paint worst |
+|---|---|---|---|
+| head 100, default | 119 | 0 | 0 mm |
+| head 100, zones off, 2 rounds | 66 | **130** | 21.9 mm |
+| side 60, zones off, 2 rounds | 35 | 0 | 37.2 mm |
+| ball 100, zones off, 2 rounds | 12 | 0 | 42.1 mm |
+
+The cheap configuration halves head 100's work but lets meshes cross (130; `vehicle_c2c_overlap`'s
+0 counts car-to-car edges only, and these include the cars' own panels). So it is not a safe
+setting: the iterations are what keep the meshes apart. At 119 iterations and 2.3 µs each
+(`contact_phase_cost`, 1,024 threads), a hard crash needs about 0.3 ms a step on one GPU core.
