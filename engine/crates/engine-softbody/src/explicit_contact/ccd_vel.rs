@@ -92,6 +92,11 @@ fn pgs() -> bool {
     std::env::var("DAT_PGS").is_ok_and(|v| v == "1")
 }
 
+/// `DAT_BLOCK=n`, a measurement: block Jacobi ([`Ctx::solve_block`]) with `n` inner sweeps.
+fn block_sweeps() -> u32 {
+    std::env::var("DAT_BLOCK").ok().and_then(|v| v.parse().ok()).unwrap_or(0)
+}
+
 /// Units in the last place a row's closing may sit past its bound by rounding ([`Ctx::precision`]).
 pub(super) const ROUND_ULPS: f32 = 4.0;
 
@@ -274,6 +279,9 @@ impl Ctx<'_> {
     fn solve(&self, rows: &mut [VRow], base: &[Vec<Vec3>], vel: &mut [Vec<Vec3>], st: &mut CcdStats) -> bool {
         if pgs() {
             return self.solve_pgs(rows, base, vel, st);
+        }
+        if block_sweeps() > 0 {
+            return self.solve_block(rows, base, vel, st, block_sweeps());
         }
         // The preconditioner D ⪰ A (Gershgorin): row i's D is Σⱼ |wᵢⱼ|·sⱼ/mⱼ, sⱼ the sum of the
         // |w| of every row at node j. (Mass splitting's Σⱼ cⱼ·wᵢⱼ²/mⱼ, cⱼ the rows at j, falls
@@ -592,6 +600,81 @@ impl Ctx<'_> {
                     l[i] = nl;
                 }
             }
+            self.velocities(rows, &l, 1.0, base, vel);
+            ok = self.settled(rows, &l, vel);
+        }
+        st.row_iters += used as u64;
+        for (r, l) in rows.iter_mut().zip(l) {
+            r.l = l;
+        }
+        ok
+    }
+
+    /// Block Jacobi (`DAT_BLOCK=n`, a measurement): the rows grouped by their main node (the
+    /// largest |w|: a node-against-triangle pair's node), each group's rows solved together by `n`
+    /// projected Gauss-Seidel sweeps with every other group's impulses held, the groups combined
+    /// as mass splitting does rows (each node's inverse mass times the groups it is in), so the
+    /// sum of all groups' changes is a convergent Jacobi step. Impulses stay on rows, equal and
+    /// opposite: momentum is kept. A group's rows at a crowded node are solved together, where
+    /// Gershgorin's per-row step is hundreds of times too small (the stall traced 2026-11-27).
+    fn solve_block(&self, rows: &mut [VRow], base: &[Vec<Vec3>], vel: &mut [Vec<Vec3>], st: &mut CcdStats, sweeps: u32) -> bool {
+        let main = |r: &VRow| r.k[(0..4).max_by(|&a, &b| r.w[a].abs().total_cmp(&r.w[b].abs())).unwrap_or(0)];
+        let mut groups: HashMap<(usize, u32), Vec<usize>> = HashMap::new();
+        for (i, r) in rows.iter().enumerate() {
+            groups.entry(main(r)).or_default().push(i);
+        }
+        let mut groups: Vec<Vec<usize>> = groups.into_values().collect();
+        groups.sort();
+        let mut in_groups: HashMap<(usize, u32), u32> = HashMap::new();
+        for g in &groups {
+            let nodes: std::collections::HashSet<(usize, u32)> = g.iter().flat_map(|&i| rows[i].k).collect();
+            for k in nodes {
+                *in_groups.entry(k).or_default() += 1;
+            }
+        }
+        let ms = |k: (usize, u32)| self.mi(k) as f64 * in_groups.get(&k).copied().unwrap_or(1) as f64;
+        let d: Vec<f64> = rows.iter().map(|r| (0..4).map(|j| (r.w[j] as f64).powi(2) * ms(r.k[j])).sum()).collect();
+        let mut l: Vec<f32> = rows.iter().map(|r| r.l).collect();
+        let at = |v: &[Vec<glam::DVec3>], k: (usize, u32)| v[k.0][k.1 as usize];
+        let rebuild = |l: &[f32]| -> Vec<Vec<glam::DVec3>> {
+            let mut v: Vec<Vec<glam::DVec3>> = base.iter().map(|x| x.iter().map(|u| u.as_dvec3()).collect()).collect();
+            for (r, &lr) in rows.iter().zip(l) {
+                for j in 0..4 {
+                    v[r.k[j].0][r.k[j].1 as usize] += r.n.as_dvec3() * (r.w[j] as f64 * self.mi(r.k[j]) as f64 * lr as f64);
+                }
+            }
+            v
+        };
+        self.velocities(rows, &l, 1.0, base, vel);
+        let mut ok = self.settled(rows, &l, vel);
+        let mut used = 0u32;
+        while !ok && used < self.iters {
+            used += 1;
+            let v = rebuild(&l);
+            let mut next = l.clone();
+            for g in &groups {
+                // This group's own change of velocity, by its split masses, over the held state.
+                let mut dv: HashMap<(usize, u32), glam::DVec3> = HashMap::new();
+                for _ in 0..sweeps {
+                    for &i in g {
+                        let r = &rows[i];
+                        if d[i] <= 0.0 {
+                            continue;
+                        }
+                        let n = r.n.as_dvec3();
+                        let cv: f64 = (0..4).map(|j| r.w[j] as f64 * n.dot(at(&v, r.k[j]) + dv.get(&r.k[j]).copied().unwrap_or_default())).sum();
+                        let nl = (next[i] as f64 - (cv + r.b as f64) / d[i]).max(0.0);
+                        let dl = nl - next[i] as f64;
+                        if dl != 0.0 {
+                            for j in 0..4 {
+                                *dv.entry(r.k[j]).or_default() += n * (r.w[j] as f64 * ms(r.k[j]) * dl);
+                            }
+                            next[i] = nl as f32;
+                        }
+                    }
+                }
+            }
+            l = next;
             self.velocities(rows, &l, 1.0, base, vel);
             ok = self.settled(rows, &l, vel);
         }

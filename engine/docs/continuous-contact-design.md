@@ -1828,3 +1828,19 @@ runs of 0.6 s; `out/meas/iter_knobs.txt`):
 - Gauss-Seidel cuts 31 %, but on the GPU each of its iterations is one phase per graph colour,
   and nodes holding about 11 rows need many colours, so it costs more there, not less.
 - None changes the order: the count stays near 100 a step, and the energy stays at 11-16 %.
+
+**Block Jacobi by main node** (`DAT_BLOCK=n`, a measurement, 2026-11-28): rows grouped by their
+largest-weight node, each group solved by `n` Gauss-Seidel sweeps with the others held,
+groups combined by mass splitting over the groups at each node (momentum kept). Head 100, 0.3 s:
+
+| inner sweeps | iterations a step | CCD rounds | zones | crossings |
+|---|---|---|---|---|
+| (default APGD) | 119 | 4.8 | 5,858 | 0 |
+| 1 | 117 | 4.8 | 5,399 | 0 |
+| 4 | 125 | 5.0 | 7,335 | 0 |
+| 8 | 95 | 4.3 | 4,955 | 0 |
+
+Not adopted: no real gain. The stalled rows' crowded nodes are the triangle-side nodes with small
+weights, and those nodes are shared by many groups, so the splitting still divides their step,
+as Gershgorin's bound did. The count is near the cap (32 a round) times the rounds, so most solves
+stop at the cap unsettled whatever the inner method.
