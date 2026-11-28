@@ -77,9 +77,15 @@ pub fn hub_nodes(cls: &Classification, d: &mut Draft) {
 /// The driven axle: true for the rear (see the module docs), and why.
 pub fn rear_driven(s: &Summary, cls: &Classification) -> (bool, String) {
     let wy = cls.wheels.iter().map(|w| w.centre.y).fold(0.0, f64::max);
-    for p in &s.model.parts {
+    for (pi, p) in s.model.parts.iter().enumerate() {
         if p.excluded.is_some() || p.box_lo_m.is_none() || p.total_kg() < 15.0 {
             continue;
+        }
+        // (the body's own sheets are not a driveline)
+        if let super::classify::Host::Group(g) = cls.host[pi] {
+            if matches!(cls.groups[g].kind, Kind::Body | Kind::Frame | Kind::Door | Kind::Hood | Kind::Trunk | Kind::Bumper) {
+                continue;
+            }
         }
         let c = p.centroid();
         let wx = (p.hi() - p.lo()).x;

@@ -10,8 +10,9 @@
 //!    between the axles), **hood** (top front), **trunk** (top or back at the rear),
 //!    **bumpers** (wide, low, past an axle; plastic covers included), **subframes** (low,
 //!    joined to the running gear, near an axle), a **frame** (a second long heavy component
-//!    under the body: body-on-frame trucks).
-//! 4. The rest: compact and heavy (8 kg, 1 m) is a **lump**; joined to the body is the
+//!    under the body: body-on-frame trucks). A closure or bumper weighs at most 0.12 of the
+//!    body's component.
+//! 4. The rest: compact and heavy (8 kg, 1.3 m) is a **lump**; joined to the body is the
 //!    body's (fenders, brackets, panels bolted or riveted); else trim.
 //! 5. Solids and rigid parts of 8 kg or more are **lumps** (lumps joined together are one).
 //! 6. **Trim** (everything else) is carried as mass by the group it is joined to, fewest

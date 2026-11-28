@@ -4,6 +4,11 @@
 use super::classify::{extent, hops, label, Class, Classification, Ctx, Decision, Group, Host, Kind, WheelDef};
 use glam::DVec3;
 
+/// A closure or a bumper weighs at most this share of the body's welded component.
+pub const CLOSURE_SHARE: f64 = 0.12;
+/// A welded group of 8 kg or more no longer than this (m) is a lump.
+pub const LUMP_SIZE: f64 = 1.3;
+
 pub(super) struct Sorter<'a> {
     cx: &'a Ctx<'a>,
     wheels: Vec<WheelDef>,
@@ -73,25 +78,28 @@ impl<'a> Sorter<'a> {
     }
 
     /// The slot a welded component takes by its position, if any.
-    fn slot(&self, e: &Ext, gear: bool) -> Option<(&'static str, String)> {
+    fn slot(&self, e: &Ext, gear: bool, body_kg: f64) -> Option<(&'static str, String)> {
         let (w, h, zf, zr) = (self.w, self.h, self.zf, self.zr);
         let sz = e.size();
         let c = e.cg;
+        // (a closure or bumper is light against the body: a pickup's bed or a test
+        // equipment plate in a bumper's place is not one)
+        let light = e.m <= CLOSURE_SHARE * body_kg;
         let at = format!(
             "{:.1} kg at ({:.2}, {:.2}, {:.2}), {:.2} x {:.2} x {:.2} m",
             e.m, c.x, c.y, c.z, sz.x, sz.y, sz.z
         );
-        if e.m >= 3.0 && c.x.abs() >= 0.3 * w && sz.y >= 0.35 && sz.z >= 0.45 && c.z < zf - 0.2 && c.z > zr + 0.2 && c.y > 0.25 * h {
+        if light && e.m >= 3.0 && c.x.abs() >= 0.3 * w && sz.y >= 0.35 && sz.z >= 0.45 && c.z < zf - 0.2 && c.z > zr + 0.2 && c.y > 0.25 * h {
             return Some(("door", format!("{at}: on the side between the axles (door)")));
         }
         let centred = c.x.abs() < 0.1 * w;
-        if e.m >= 3.0 && centred && c.z > zf - 0.5 && c.y >= 0.5 * h && sz.x >= 0.45 * w && sz.z >= 0.35 {
+        if light && e.m >= 3.0 && centred && c.z > zf - 0.5 && c.y >= 0.5 * h && sz.x >= 0.45 * w && sz.z >= 0.35 {
             return Some(("hood", format!("{at}: wide, on top, ahead of the front axle less 0.5 m (hood)")));
         }
-        if e.m >= 3.0 && centred && c.z < zr + 0.4 && c.y >= 0.4 * h && sz.x >= 0.4 * w && (sz.z >= 0.3 || sz.y >= 0.3) {
+        if light && e.m >= 3.0 && centred && c.z < zr + 0.4 && c.y >= 0.4 * h && sz.x >= 0.4 * w && (sz.z >= 0.3 || sz.y >= 0.3) {
             return Some(("trunk", format!("{at}: wide, high, behind the rear axle plus 0.4 m (boot lid or tailgate)")));
         }
-        if e.m >= 1.0 && centred && sz.x >= 0.4 * w && c.y < 0.55 * h && (c.z > zf + 0.4 || c.z < zr - 0.4) {
+        if light && e.m >= 1.0 && centred && sz.x >= 0.4 * w && c.y < 0.55 * h && (c.z > zf + 0.4 || c.z < zr - 0.4) {
             let fr = if c.z > zf + 0.4 { "F" } else { "R" };
             return Some((if fr == "F" { "bumper_F" } else { "bumper_R" }, format!("{at}: wide, low, past an axle by 0.4 m (bumper)")));
         }
@@ -117,7 +125,7 @@ impl<'a> Sorter<'a> {
             let gear = !self.join_to(c, |k| k == Class::RunningGear).is_empty();
             if e.m >= 0.25 * be.m && e.size().z >= 0.6 * wb && e.cg.y < be.cg.y - 0.1 {
                 slots.push(("frame".into(), ci, format!("{:.1} kg, {:.2} m long, under the body: a second heavy welded component (frame)", e.m, e.size().z)));
-            } else if let Some((s, why)) = self.slot(&e, gear) {
+            } else if let Some((s, why)) = self.slot(&e, gear, be.m) {
                 slots.push((s.into(), ci, why));
             } else {
                 rest.push(ci);
@@ -133,7 +141,7 @@ impl<'a> Sorter<'a> {
         let mut cover_slots: Vec<(String, usize, String)> = Vec::new();
         for p in covers {
             let e = self.ext(&[p]);
-            if let Some((s, why)) = self.slot(&e, false).filter(|(s, _)| s.starts_with("bumper")) {
+            if let Some((s, why)) = self.slot(&e, false, be.m).filter(|(s, _)| s.starts_with("bumper")) {
                 cover_slots.push((s.into(), p, format!("{why} (a cover)")));
             }
         }
@@ -214,7 +222,7 @@ impl<'a> Sorter<'a> {
                     continue;
                 }
                 let e = self.ext(c);
-                if e.m >= 8.0 && e.size().max_element() <= 1.0 {
+                if e.m >= 8.0 && e.size().max_element() <= LUMP_SIZE {
                     lumps.push(ci);
                     continue;
                 }
@@ -241,7 +249,7 @@ impl<'a> Sorter<'a> {
         }
         for ci in lumps {
             for &p in &comps[ci] {
-                self.reason[p] = "a compact heavy welded group (8 kg, 1 m): a lump".into();
+                self.reason[p] = "a compact heavy welded group (8 kg, 1.3 m): a lump".into();
             }
             self.lump_seeds.push(comps[ci].clone());
         }

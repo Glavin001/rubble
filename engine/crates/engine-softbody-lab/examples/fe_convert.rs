@@ -142,7 +142,7 @@ fn park(desc: &engine_softbody::desc::SoftVehicleDesc, secs: f64) -> Result<(f32
     let fit = rigid_fit(&design, &now, &ids);
     let mut drift: Vec<(f32, u32)> = ids.iter().map(|&i| ((fit.to_rest(now[i as usize]) - design[i as usize]).length(), i)).collect();
     drift.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-    for &(dd, i) in drift.iter().take(8) {
+    for &(dd, i) in drift.iter().take(std::env::var("FE_DRIFT_ROWS").ok().and_then(|x| x.parse().ok()).unwrap_or(8)) {
         let v = fit.to_rest(now[i as usize]) - design[i as usize];
         println!("  drift {:.1} mm at {} {:?}: {:?}", dd * 1e3, desc.nodes[i as usize].name, design[i as usize], v);
     }

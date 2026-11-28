@@ -17,6 +17,9 @@ pub const RIGID_SHARE: f64 = 0.04;
 pub const MIN_NODE_KG: f64 = 0.2;
 /// A hub's least mass (kg), taken from its wheel when the FE hub is lighter.
 pub const HUB_MIN_KG: f64 = 20.0;
+/// The share of the FE tyre and rim on the hub's two axle nodes (the rest on the raycast
+/// wheel).
+pub const WHEEL_ON_AXLE: f64 = 0.5;
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct MassReport {
@@ -83,20 +86,28 @@ pub fn assign(s: &Summary, cls: &Classification, d: &mut Draft) -> Result<MassRe
         d.nodes[i].mass = m;
     }
     let mut rep = MassReport::default();
-    // a hub lighter than HUB_MIN_KG takes the rest from its wheel (rulebook W1: hubs of 17-24
-    // kg; W4: the raycast wheel is the wheel less the nodes that carry it)
+    // the wheel's axle nodes carry WHEEL_ON_AXLE of the tyre and rim, as a generated car's
+    // wheel part does (rulebook W2, W4: the raycast wheel is the wheel less the nodes that
+    // carry it); a hub still lighter than HUB_MIN_KG takes the rest from its wheel (W1)
     for g in 0..ng {
         let Kind::Hub(w) = d.groups[g].kind else { continue };
         let ns = d.of(g);
+        let axle = WHEEL_ON_AXLE * wheel[w];
+        wheel[w] -= axle;
+        for &i in ns.iter().take(2) {
+            d.nodes[i].mass += 0.5 * axle;
+        }
         let have: f64 = ns.iter().map(|&i| d.nodes[i].mass).sum();
+        let mut moved = axle;
         if have < HUB_MIN_KG && wheel[w] > 2.0 * HUB_MIN_KG {
             let need = HUB_MIN_KG - have;
             wheel[w] -= need;
             for &i in &ns {
                 d.nodes[i].mass += need / ns.len() as f64;
             }
-            rep.hub_from_wheel_kg += need;
+            moved += need;
         }
+        rep.hub_from_wheel_kg += moved;
     }
     // rigidifiers: a share of their group's mass
     for g in 0..ng {

@@ -11,7 +11,7 @@
 //! within 1 m lies off the node's plane) that are not
 //! through another group's surface or glass (a sample within 4 cm of it and not of the
 //! group's own), the one most along the weak direction per unit length first. (4) One
-//! piece: the nearest pair of two pieces braced until there is one. A symmetric group's
+//! piece: each loose piece tied to the rest by up to 8 braces from its nodes nearest it. A symmetric group's
 //! beams are mirrored (each beam's image added), a mirrored door's are its twin's.
 //!
 //! **Lumps and hubs**: every pair of their nodes.
@@ -35,6 +35,8 @@ pub const SPREAD_MIN: f64 = 0.03;
 pub const TETRA_MIN: f64 = 0.002;
 /// Longest brace (m).
 pub const BRACE_REACH: f64 = 1.0;
+/// Braces that tie a loose piece of a group (a pickup's bed on its frame) to the rest.
+pub const PIECE_TIES: usize = 8;
 /// When nothing within [`BRACE_REACH`] lies off a node's plane (a flat sheet with no depth
 /// near it), braces reach this far (m).
 pub const BRACE_REACH_FLAT: f64 = 1.6;
@@ -297,18 +299,37 @@ fn pieces(d: &mut Draft, g: usize, gg: &mut G, kind: Kind, cls: &Classification)
         if k <= 1 {
             return joined;
         }
-        let mut best: Option<(f64, usize, usize)> = None;
+        // the piece nearest the first (node 0's), held by up to PIECE_TIES braces from its
+        // nodes nearest the rest, each to its nearest node there
+        let mut best: Option<(f64, usize)> = None;
         for &a in nodes.iter().filter(|&&a| comp[&a] == 0) {
             for &b in nodes.iter().filter(|&&b| comp[&b] != 0) {
                 let l = d.len(a, b);
-                if l >= MIN_BEAM && best.is_none_or(|x| l < x.0) && !gg.crosses(d.p(a), d.p(b)) {
-                    best = Some((l, a, b));
+                if best.is_none_or(|x| l < x.0) {
+                    best = Some((l, comp[&b]));
                 }
             }
         }
-        let Some((_, a, b)) = best else { return joined };
-        let y = yield_for(kind, BeamRole::Brace, zone_at(cls, 0.5 * (d.p(a) + d.p(b))));
-        gg.add(d, a, b, g, BeamRole::Brace, y);
+        let Some((_, piece)) = best else { return joined };
+        let mut ties: Vec<(f64, usize, usize)> = Vec::new();
+        for &b in nodes.iter().filter(|&&b| comp[&b] == piece) {
+            let near = nodes
+                .iter()
+                .filter(|&&a| comp[&a] != piece && d.len(a, b) >= MIN_BEAM && !gg.crosses(d.p(a), d.p(b)))
+                .min_by(|&&x, &&y| d.len(x, b).total_cmp(&d.len(y, b)).then(x.cmp(&y)));
+            if let Some(&a) = near {
+                ties.push((d.len(a, b), a, b));
+            }
+        }
+        ties.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)).then(x.2.cmp(&y.2)));
+        let mut added = 0;
+        for &(_, a, b) in ties.iter().take(PIECE_TIES) {
+            let y = yield_for(kind, BeamRole::Brace, zone_at(cls, 0.5 * (d.p(a) + d.p(b))));
+            added += gg.add(d, a, b, g, BeamRole::Brace, y) as usize;
+        }
+        if added == 0 {
+            return joined;
+        }
         joined += 1;
     }
 }
