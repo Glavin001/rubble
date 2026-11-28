@@ -161,3 +161,34 @@ pub fn shot_at(radius: f64, mass: f64, position: [f64; 3], velocity: [f64; 3]) -
         crush: None,
     }
 }
+
+/// The shots set (the fracture world's models; `--solver fracture-gpu` and the oracle):
+/// a 4.1 kg steel ball (radius 0.05 m) into a 0.2 m anchored concrete wall above and below
+/// its ballistic limit (about 151 m/s, stress-ref impact_local.rs) and into a row of two,
+/// a 250 kg ball set on a cantilever plate's tip, and the idle house. Each shot starts more
+/// than a frame's travel away (the fracture world predicts a strike at the end of a frame).
+pub fn shots(seconds: f64) -> Vec<(&'static str, Scene)> {
+    let ball = |mut s: Scene, speed: f64| {
+        let dt = s.sim.frame_dt;
+        let r = 0.05;
+        let mass = 7850.0 * 4.0 / 3.0 * std::f64::consts::PI * r * r * r;
+        let mut shot = shot_at(r, mass, [0.05, -(1.5 * speed * dt + 0.2), 0.55], [0.0, speed, 0.0]);
+        shot.name = "ram".into();
+        s.impactors.push(shot);
+        realtime(s, seconds)
+    };
+    let mut plate = cantilever_plate(8);
+    let mut weight = shot_at(0.15, 250.0, [0.72, 0.0, 1.1 + 0.15 + 5e-4], [0.0; 3]);
+    weight.name = "ram".into();
+    plate.impactors.push(weight);
+    let mut idle = realtime(house(), seconds);
+    idle.name = "house_idle".into();
+    idle.materials.entry("projectile".into()).or_insert_with(stress_ref::builders::elastic_steel);
+    vec![
+        ("wall_shot_spall", ball(shot_wall(2, true), 100.0)),
+        ("wall_shot_perforate", ball(shot_wall(2, true), 250.0)),
+        ("wall_row_shot", ball(shot_row(2, 2, true), 250.0)),
+        ("plate_weight", realtime(plate, seconds)),
+        ("house_idle", idle),
+    ]
+}

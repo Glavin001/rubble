@@ -32,7 +32,7 @@ use std::time::Instant;
 
 use stress_ref::scene::{Scene, SolveMode};
 
-use stress_rubble::scenes::{house, later, realtime as configure, wall_ram, wall_ram_late, wall_row_late};
+use stress_rubble::scenes::{house, later, realtime as configure, shots, wall_ram, wall_ram_late, wall_row_late};
 
 /// The fidelity ladder (`--config`): from the Blast-equivalent configuration to the full
 /// real-time one, one switch per rung (each rung keeps every switch of the rungs before).
@@ -321,38 +321,6 @@ pub fn scale(seconds: f64) -> Vec<(&'static str, Scene)> {
     out
 }
 
-/// The shots set (the fracture world's models; `--solver fracture-gpu` and the oracle):
-/// a 4.1 kg steel ball (radius 0.05 m) into a 0.2 m anchored concrete wall above and below
-/// its ballistic limit (about 151 m/s, stress-ref impact_local.rs) and into a row of two,
-/// a 250 kg ball set on a cantilever plate's tip, and the idle house. Each shot starts more
-/// than a frame's travel away (the fracture world predicts a strike at the end of a frame).
-pub fn shots(seconds: f64) -> Vec<(&'static str, Scene)> {
-    use stress_rubble::scenes::{cantilever_plate, shot_at, shot_row, shot_wall};
-    let ball = |mut s: Scene, speed: f64| {
-        let dt = s.sim.frame_dt;
-        let r = 0.05;
-        let mass = 7850.0 * 4.0 / 3.0 * std::f64::consts::PI * r * r * r;
-        let mut shot = shot_at(r, mass, [0.05, -(1.5 * speed * dt + 0.2), 0.55], [0.0, speed, 0.0]);
-        shot.name = "ram".into();
-        s.impactors.push(shot);
-        configure(s, seconds)
-    };
-    let mut plate = cantilever_plate(8);
-    let mut weight = shot_at(0.15, 250.0, [0.72, 0.0, 1.1 + 0.15 + 5e-4], [0.0; 3]);
-    weight.name = "ram".into();
-    plate.impactors.push(weight);
-    let mut idle = configure(house(), seconds);
-    idle.name = "house_idle".into();
-    idle.materials.entry("projectile".into()).or_insert_with(stress_ref::builders::elastic_steel);
-    vec![
-        ("wall_shot_spall", ball(shot_wall(2, true), 100.0)),
-        ("wall_shot_perforate", ball(shot_wall(2, true), 250.0)),
-        ("wall_row_shot", ball(shot_row(2, 2, true), 250.0)),
-        ("plate_weight", configure(plate, seconds)),
-        ("house_idle", idle),
-    ]
-}
-
 pub fn regimes(seconds: f64) -> Vec<(&'static str, Scene)> {
     let mut idle = configure(house(), seconds);
     idle.name = "house_idle".into();
@@ -591,20 +559,7 @@ fn run_oracle(scene: &Scene) -> Run {
 #[cfg(feature = "gpu")]
 fn run_fracture_gpu(gpu: &stress_gpu::gpu::Gpu, scene: &Scene) -> Run {
     let profile = PROFILE.get().copied().unwrap_or(stress_ref::capability::Profile::Threshold);
-    let shot = scene.impactors.first();
-    let (radius, mass) = shot.map_or((0.1, 1.0), |i| {
-        let r = match i.shape {
-            stress_ref::scene::ImpactorShape::Sphere { radius } => radius,
-            stress_ref::scene::ImpactorShape::Box { half_extents } => half_extents.iter().copied().fold(f64::INFINITY, f64::min),
-        };
-        (r, i.mass)
-    });
-    let mut s = scene.clone();
-    s.materials.entry("projectile".into()).or_insert_with(stress_ref::builders::elastic_steel);
-    let mut w = stress_rubble::threshold::ThresholdWorld::with_profile(gpu, &s, radius, mass, profile).unwrap_or_else(|e| panic!("fracture world: {e}"));
-    if let Some(i) = shot {
-        w.launch(gpu, i);
-    }
+    let mut w = stress_rubble::threshold::ThresholdWorld::with_first_shot(gpu, scene, profile).unwrap_or_else(|e| panic!("fracture world: {e}"));
     let n = (scene.sim.duration / scene.sim.frame_dt).round() as usize;
     let mut frames = Vec::with_capacity(n);
     for _ in 0..n {

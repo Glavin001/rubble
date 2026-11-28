@@ -37,6 +37,11 @@ pub struct RigidHeader {
     pub steps_done: u32,
     /// The saving host's step modes, for the record (a loading host runs its own).
     pub host_modes: String,
+    /// The radius (m) the broadphase grid is sized for a moving collider of even while none
+    /// moves on the host's mirror (colliders a GPU pass puts on dynamic bodies: a
+    /// fracture's split); 0 when none was reserved.
+    #[serde(default)]
+    pub movable_radius: f32,
 }
 
 /// The coupling's carried state (`explicit_plan::coupling::world`); its work buffer is a
@@ -271,6 +276,7 @@ mod tests {
                 sleep_island_rounds: 8,
                 steps_done: 90,
                 host_modes: String::new(),
+                movable_radius: 0.0,
             },
             coupling: CouplingHeader {
                 layout: up.layout.coupling.expect("coupling room"),
