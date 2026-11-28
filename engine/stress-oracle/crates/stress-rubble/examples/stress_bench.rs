@@ -38,7 +38,12 @@
 //!       [--set standing]    (standing loads in the fracture world: cantilever plates at two
 //!                           chunk sizes with and without a weight, the overhangs, the arch,
 //!                           the floor drop; run with `--seconds 1`)
+//!       [--set impacts]     (sphere strikers started more than a frame's travel away:
+//!                           the box rams' like-for-like balls, a house, a three-storey wall,
+//!                           a glancing hit; `scenes::impacts`)
 //!       [--only A,B,...]    (those regimes of the set)
+//!       Every line with a striker carries `damage`: held / holed / toppled per structure
+//!       (`bench_sets::damage`, the same function for the reference and the fracture world)
 //!       fracture-gpu refuses a scene with loads or scheduled events (the fracture world
 //!       applies neither) and records when it stands a box impactor in as a sphere
 
@@ -495,6 +500,8 @@ struct Run {
     /// FNV-1a of the end state (cluster motion and membership, chunk hidden states,
     /// impactors), so a lossless change is checked bit for bit.
     digest: String,
+    /// The damage class (`bench_sets::damage`, the same function on both sides).
+    damage: Option<serde_json::Value>,
 }
 
 /// The GPU-resident fracture world (`stress_rubble::threshold::ThresholdWorld`) under the
@@ -555,7 +562,16 @@ fn run_fracture_gpu(gpu: &stress_gpu::gpu::Gpu, scene: &Scene) -> Run {
         // as the sphere of its smallest half extent).
         "shot": {"radius": radius, "mass": mass, "box_as_sphere": box_shot},
     });
-    Run { frames, waits: Vec::new(), ram, shot_v, shot_p, fragments, broken: c.broken as f64, redone: 0, unverified: 0, profile: fracture, metrics: serde_json::Value::Null, digest: format!("{h:016x}") }
+    // Each scene chunk's body (the fracture world's chunks are the scene's, structure by
+    // structure: `tables.chunk_count` of them), for the damage class.
+    let mut fragment = Vec::with_capacity(scene.bodies.len());
+    let mut k = 0usize;
+    for b in &scene.bodies {
+        fragment.push(bodies.get(k..k + b.chunks.len()).map(|f| f.iter().map(|&x| x as i64).collect::<Vec<_>>()).unwrap_or_default());
+        k += b.chunks.len();
+    }
+    let damage = if k == bodies.len() { stress_rubble::bench_sets::damage(scene, &fragment) } else { None };
+    Run { frames, waits: Vec::new(), ram, shot_v, shot_p, fragments, broken: c.broken as f64, redone: 0, unverified: 0, profile: fracture, metrics: serde_json::Value::Null, digest: format!("{h:016x}"), damage }
 }
 
 #[cfg(feature = "gpu")]
@@ -732,7 +748,8 @@ fn run_rubble_gpu(gpu: &stress_gpu::gpu::Gpu, scene: &Scene, two_devices: bool, 
         std::fs::write(path, serde_json::json!({"u": u, "th": th, "v": v, "w": wv, "clusters": clusters, "cluster_v": cv, "cluster_w": cw, "cluster_rot": cr, "impactors": imps, "imp_v": iv, "imp_w": iw}).to_string()).expect("dump");
     }
     let metrics = metrics(scene, &o);
-    Run { frames, waits, ram, shot_v, shot_p, fragments: o.values["fragments"], broken: o.values["broken_bonds"], redone: w.redone_frames(), unverified: w.unverified_fractures, profile, metrics, digest }
+    let damage = stress_rubble::bench_sets::oracle_fragments(scene, &o).and_then(|f| stress_rubble::bench_sets::damage(scene, &f));
+    Run { frames, waits, ram, shot_v, shot_p, fragments: o.values["fragments"], broken: o.values["broken_bonds"], redone: w.redone_frames(), unverified: w.unverified_fractures, profile, metrics, digest, damage }
 }
 
 fn main() {
@@ -752,7 +769,7 @@ fn main() {
         match a.as_str() {
             "--solver" => solver = args.next().expect("--solver NAME"),
             "--only" => only = args.next(),
-            "--set" => set = args.next().expect("--set realtime|accuracy|towns|scale|packs|shots|standing"),
+            "--set" => set = args.next().expect("--set realtime|accuracy|towns|scale|packs|shots|standing|impacts"),
             "--config" => config = args.next().expect("--config LADDER-RUNG"),
             // A model feature on or off on top of the configuration (e.g. crushing=off).
             "--feature" => {
@@ -815,6 +832,7 @@ fn main() {
         "scale" => named(scale(seconds)),
         "shots" => named(shots(seconds)),
         "standing" => named(stress_rubble::scenes::standing(seconds)),
+        "impacts" => named(stress_rubble::scenes::impacts(seconds)),
         "packs" if !pack_paths.is_empty() => packs_at(&pack_paths, seconds),
         "packs" => packs(seconds),
         _ => named(regimes(seconds)),
@@ -831,7 +849,7 @@ fn main() {
             let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match solver.as_str() {
                 "oracle" => {
                     let r = stress_rubble::bench_sets::run_oracle(&scene);
-                    Run { frames: r.frames, waits: Vec::new(), ram: r.ram, shot_v: r.shot_v, shot_p: r.shot_p, fragments: r.fragments, broken: r.broken, redone: r.redone, unverified: 0, profile: serde_json::Value::Null, metrics: r.metrics, digest: r.digest }
+                    Run { frames: r.frames, waits: Vec::new(), ram: r.ram, shot_v: r.shot_v, shot_p: r.shot_p, fragments: r.fragments, broken: r.broken, redone: r.redone, unverified: 0, profile: serde_json::Value::Null, metrics: r.metrics, digest: r.digest, damage: r.damage }
                 }
                 #[cfg(feature = "gpu")]
                 "rubble-gpu" => run_rubble_gpu(gpu.as_ref().unwrap(), &scene, false, true, islands),
@@ -854,7 +872,7 @@ fn main() {
             println!(
                 "{}",
                 serde_json::json!({"solver": solver, "config": config, "features": overrides.iter().map(|(n, on)| format!("{n}={}", if *on { "on" } else { "off" })).collect::<Vec<_>>(), "regime": name, "repeat": repeat, "seconds": seconds, "frame_dt": scene.sim.frame_dt,
-                    "frame_ms": run.frames, "frame_wait_ms": run.waits, "engine_ms": stress_rubble::profile::take(), "ram": run.ram, "shot_v0": stress_rubble::bench_sets::shot_v0(&scene), "shot_v": run.shot_v, "shot_depth": run.shot_p.and_then(|p| stress_rubble::bench_sets::shot_depth(&scene, p)), "fragments": run.fragments, "broken_bonds": run.broken, "redone_frames": run.redone, "unverified_fractures": run.unverified, "profile": run.profile, "metrics": run.metrics, "digest": run.digest})
+                    "frame_ms": run.frames, "frame_wait_ms": run.waits, "engine_ms": stress_rubble::profile::take(), "ram": run.ram, "shot_v0": stress_rubble::bench_sets::shot_v0(&scene), "shot_v": run.shot_v, "shot_depth": run.shot_p.and_then(|p| stress_rubble::bench_sets::shot_depth(&scene, p)), "fragments": run.fragments, "broken_bonds": run.broken, "redone_frames": run.redone, "unverified_fractures": run.unverified, "profile": run.profile, "metrics": run.metrics, "damage": run.damage, "digest": run.digest})
             );
         }
     }
