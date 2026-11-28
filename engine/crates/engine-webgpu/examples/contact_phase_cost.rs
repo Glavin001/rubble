@@ -14,85 +14,7 @@
 //! ```
 //! Prints the time per dispatch with 0 and with the iterations, and per iteration.
 
-const WGSL: &str = r#"
-const NODES: u32 = 600u;
-const ROWS: u32 = 700u;
-const T: u32 = {T}u;
-const PER: u32 = {PER}u; // rows per thread: ceil(700 / T)
-const SCALE: f32 = 65536.0;
-
-struct Row { k: vec4<u32>, w: vec4<f32>, n: vec4<f32> } // n.xyz normal, n.w = b
-@group(0) @binding(0) var<storage, read> rows: array<Row>;
-@group(0) @binding(1) var<storage, read_write> io: array<vec4<f32>>; // NODES: xyz velocity, w inverse mass
-@group(0) @binding(2) var<storage, read> wsum: array<f32>;            // ROWS
-@group(0) @binding(3) var<uniform> P: vec4<u32>;                      // x: iterations
-
-var<workgroup> vx: array<f32, NODES>;
-var<workgroup> vy: array<f32, NODES>;
-var<workgroup> vz: array<f32, NODES>;
-var<workgroup> ax: array<atomic<i32>, NODES>;
-var<workgroup> ay: array<atomic<i32>, NODES>;
-var<workgroup> az: array<atomic<i32>, NODES>;
-
-@compute @workgroup_size({T})
-fn main(@builtin(local_invocation_index) t: u32) {
-    for (var i = t; i < NODES; i += T) {
-        let v = io[i];
-        vx[i] = v.x; vy[i] = v.y; vz[i] = v.z;
-        atomicStore(&ax[i], 0); atomicStore(&ay[i], 0); atomicStore(&az[i], 0);
-    }
-    workgroupBarrier();
-    var lam: array<f32, {PER}>;
-    // Each thread's rows and their effective masses, read once (`P.y == 1`: re-read every
-    // iteration from device memory instead).
-    var mine: array<Row, {PER}>;
-    var mw: array<f32, {PER}>;
-    for (var j = 0u; j < PER; j++) {
-        let r = min(t + j * T, ROWS - 1u);
-        mine[j] = rows[r];
-        mw[j] = wsum[r];
-    }
-    let iters = min(P.x, 4096u); // a bound, whatever the host sends
-    for (var it = 0u; it < iters; it++) {
-        // (`P.y == 3`: the barriers alone.)
-        for (var j = 0u; j < PER; j++) {
-            let r = t + j * T;
-            if (r < ROWS && P.y != 3u) {
-                var row = mine[j];
-                var ws = mw[j];
-                if (P.y == 1u) { row = rows[r]; ws = wsum[r]; }
-                let n = row.n.xyz;
-                var jv = 0.0;
-                for (var q = 0u; q < 4u; q++) {
-                    let k = row.k[q];
-                    jv += row.w[q] * dot(n, vec3<f32>(vx[k], vy[k], vz[k]));
-                }
-                let nl = max(lam[j] - (jv + row.n.w) / ws, 0.0);
-                let d = nl - lam[j];
-                lam[j] = nl;
-                // (`P.y == 2`: no scatter, the rows' computation and the barriers only.)
-                for (var q = 0u; q < 4u; q++) {
-                    if (P.y == 2u) { break; }
-                    let k = row.k[q];
-                    let f = n * (d * row.w[q] * SCALE);
-                    atomicAdd(&ax[k], i32(f.x)); atomicAdd(&ay[k], i32(f.y)); atomicAdd(&az[k], i32(f.z));
-                }
-            }
-        }
-        workgroupBarrier();
-        for (var i = t; i < select(NODES, 0u, P.y == 3u); i += T) {
-            let im = io[i].w / SCALE;
-            vx[i] += im * f32(atomicExchange(&ax[i], 0));
-            vy[i] += im * f32(atomicExchange(&ay[i], 0));
-            vz[i] += im * f32(atomicExchange(&az[i], 0));
-        }
-        workgroupBarrier();
-    }
-    for (var i = t; i < NODES; i += T) {
-        io[i] = vec4<f32>(vx[i], vy[i], vz[i], io[i].w);
-    }
-}
-"#;
+const WGSL: &str = include_str!("contact_phase_cost.wgsl");
 
 use wgpu::util::DeviceExt;
 
@@ -144,6 +66,16 @@ fn main() -> anyhow::Result<()> {
         ws.push((0..4).map(|q| w[q] * w[q] * im(k[q]) * count[k[q] as usize] as f32).sum());
     }
     let io0: Vec<f32> = (0..nodes as u32).flat_map(|k| [0.0, 0.0, 0.0, im(k) * count[k as usize].max(1) as f32]).collect();
+    // DUMP_DIR=d: write the data (rows.bin, io.bin, wsum.bin: little-endian f32/u32) for the
+    // Chrome runner, then stop.
+    if let Ok(d) = std::env::var("DUMP_DIR") {
+        std::fs::create_dir_all(&d)?;
+        std::fs::write(format!("{d}/rows.bin"), bytemuck::cast_slice(&rdata))?;
+        std::fs::write(format!("{d}/io.bin"), bytemuck::cast_slice(&io0))?;
+        std::fs::write(format!("{d}/wsum.bin"), bytemuck::cast_slice(&ws))?;
+        println!("wrote {d}: {rows} rows, {nodes} nodes");
+        return Ok(());
+    }
     let buf = |label: &str, data: &[u8], usage: wgpu::BufferUsages| device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents: data, usage });
     let b_rows = buf("rows", bytemuck::cast_slice(&rdata), wgpu::BufferUsages::STORAGE);
     let b_io = buf("io", bytemuck::cast_slice(&io0), wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST);
@@ -151,7 +83,7 @@ fn main() -> anyhow::Result<()> {
     let b_p = device.create_buffer(&wgpu::BufferDescriptor { label: Some("P"), size: 16, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
     // THREADS=n: the workgroup's size (256, WebGPU's default limit; up to the adapter's).
     let threads: u32 = std::env::var("THREADS").ok().and_then(|s| s.parse().ok()).unwrap_or(256);
-    let wgsl = WGSL.replace("{T}", &threads.to_string()).replace("{PER}", &rows.div_ceil(threads as usize).to_string());
+    let wgsl = WGSL.replace("{NODES}", &nodes.to_string()).replace("{ROWS}", &rows.to_string()).replace("{T}", &threads.to_string()).replace("{PER}", &rows.div_ceil(threads as usize).to_string());
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("contact_phase_cost"), source: wgpu::ShaderSource::Wgsl(wgsl.into()) });
     let pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some("contact_phase_cost"), layout: None, module: &module, entry_point: Some("main"), compilation_options: Default::default(), cache: None });
     let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {

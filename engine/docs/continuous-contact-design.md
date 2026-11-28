@@ -1762,3 +1762,24 @@ The cheap configuration halves head 100's work but lets meshes cross (130; `vehi
 0 counts car-to-car edges only, and these include the cars' own panels). So it is not a safe
 setting: the iterations are what keep the meshes apart. At 119 iterations and 2.3 µs each
 (`contact_phase_cost`, 1,024 threads), a hard crash needs about 0.3 ms a step on one GPU core.
+
+**In Chrome, and on a real crash's rows** (2026-11-28). The same kernel and data in headless
+Chrome's WebGPU (Dawn/Tint, Apple M3 Max; `tools/contact-phase-cost/chrome.mjs`, 120 iterations,
+200 dispatches, best of 5). The real rows are head 100's largest solve, dumped by the CPU solver
+(`DAT_DUMP_ROWS=dir`): 661 rows over 239 nodes, about 11 rows a node, with the solver's own
+Gershgorin step diagonal.
+
+| | µs an iteration, 256 threads | 1,024 threads | a step's solve (best) |
+|---|---|---|---|
+| native wgpu (Metal), synthetic | 3.37 | 2.32 | 0.31 ms |
+| Chrome, synthetic (700 rows, 600 nodes) | 2.08 | 1.67 | 0.21 ms |
+| Chrome, head 100's largest solve | 2.19 | 2.09 | 0.26 ms |
+
+- **Chrome is faster than native wgpu here** (Tint's Metal output against naga's, with the same
+  checks on), and this Mac's Chrome allows 1,024 threads a workgroup when the page asks.
+- **A real crash's crowding** (11 rows a node) costs the 1,024-thread setting most: more threads
+  add into the same nodes.
+- **Against the frame:** about 0.26 ms a step at the CPU's 120 iterations, so 4.4 ms of a 120 Hz
+  frame's 17 steps, or 8.8 ms of a 60 Hz frame's 34, during a hard crash, on one GPU core. Many
+  crashes run on cores of their own at that same latency.
+- Not measured: CUDA (it needs the kernel ported), and the World's step around it in the page.

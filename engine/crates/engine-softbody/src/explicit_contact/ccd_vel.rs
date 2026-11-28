@@ -237,6 +237,34 @@ impl Ctx<'_> {
         }).collect()).collect()
     }
 
+    /// `DAT_DUMP_ROWS=dir`, a measurement: the largest solve so far written in
+    /// `contact_phase_cost`'s format (rows.bin: 4 node indices, 4 weights, normal and bound;
+    /// io.bin: velocity and inverse mass a node; wsum.bin: the solve's own step diagonal), to
+    /// time the GPU on a real crash's rows.
+    fn dump_rows(&self, dir: &str, rows: &[VRow], d: &[f32], base: &[Vec<Vec3>]) {
+        static MOST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        if rows.len() <= MOST.fetch_max(rows.len(), std::sync::atomic::Ordering::Relaxed) {
+            return;
+        }
+        let mut at: HashMap<(usize, u32), u32> = HashMap::new();
+        let (mut rb, mut io) = (Vec::<f32>::new(), Vec::<f32>::new());
+        for r in rows {
+            let k = r.k.map(|key| *at.entry(key).or_insert_with(|| {
+                let v = base[key.0][key.1 as usize];
+                io.extend([v.x, v.y, v.z, self.mi(key)]);
+                (io.len() / 4 - 1) as u32
+            }));
+            rb.extend(k.map(f32::from_bits));
+            rb.extend(r.w);
+            rb.extend([r.n.x, r.n.y, r.n.z, r.b]);
+        }
+        let le = |x: &[f32]| x.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+        let _ = std::fs::create_dir_all(dir);
+        let _ = std::fs::write(format!("{dir}/rows.bin"), le(&rb));
+        let _ = std::fs::write(format!("{dir}/io.bin"), le(&io));
+        let _ = std::fs::write(format!("{dir}/wsum.bin"), le(d));
+    }
+
     /// APGD on the rows from their current λ: λ ≥ 0 ⟂ J v + b ≥ 0, v = base + M⁻¹Jᵀλ. Leaves
     /// `vel` at the final λ; true when settled.
     fn solve(&self, rows: &mut [VRow], base: &[Vec<Vec3>], vel: &mut [Vec<Vec3>], st: &mut CcdStats) -> bool {
@@ -276,6 +304,9 @@ impl Ctx<'_> {
             Ok("scaled") => self.scaled_diag(rows, base, &dup),
             _ => d,
         };
+        if let Ok(dir) = std::env::var("DAT_DUMP_ROWS") {
+            self.dump_rows(&dir, rows, &d, base);
+        }
         let mut l: Vec<f32> = rows.iter().map(|r| r.l).collect();
         let mut y = l.clone();
         let mut vy = base.to_vec();
