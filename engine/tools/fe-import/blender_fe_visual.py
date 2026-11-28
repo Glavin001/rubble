@@ -1,0 +1,353 @@
+"""Blender side of fe_visual.py: a neutral summary to a render mesh (GLB) and visual.json.
+
+    Blender -b --factory-startup -P blender_fe_visual.py -- JOB.json
+
+JOB.json (written by fe_visual.py): summary, out, name, budget, paint, groups {part id:
+group}, mclass {part id: [class, reason]}. Steps: visibility passes, looks, doubled sheets,
+render meshes (weld, orient, decimate with seams locked, edge walls, shading), wheels on the
+summary's axles, materials, export, checks.
+"""
+
+import json
+import os
+import sys
+import time
+
+import bpy
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import blender_fe_visual_check as vc  # noqa: E402
+import blender_fe_visual_mat as vmat  # noqa: E402
+import blender_fe_visual_mesh as vm  # noqa: E402
+import blender_fe_visual_vis as vv  # noqa: E402
+import fe_visual_classify as fc  # noqa: E402
+import fe_visual_groups as fg  # noqa: E402
+
+CLOSURES = ("door_", "hood", "trunk")
+
+
+def log(*a):
+    print("[fe_visual]", *a, flush=True)
+
+
+def main(job_path):
+    t0 = time.time()
+    job = json.load(open(job_path))
+    sd = job["summary"]
+    model = json.load(open(os.path.join(sd, "model.json")))
+    nodes = np.fromfile(os.path.join(sd, "nodes.f32"), np.float32).reshape(-1, 4)
+    tris = np.fromfile(os.path.join(sd, "tris.u32"), np.uint32).reshape(-1, 3).astype(np.int64)
+    P = nodes[:, :3].astype(np.float64)
+    parts = model["parts"]
+    groups = {int(k): v for k, v in job["groups"].items()}
+    mclass = {int(k): tuple(v) for k, v in job["mclass"].items()}
+    times = {}
+
+    # ---- the drawable triangles
+    sel, tpart = [], []
+    for pi, p in enumerate(parts):
+        c = mclass[p["id"]][0]
+        if c in ("never", "interlayer") or groups.get(p["id"]) is None or p["tri_count"] == 0:
+            continue
+        sel.append(np.arange(p["tri_start"], p["tri_start"] + p["tri_count"]))
+        tpart.append(np.full(p["tri_count"], pi))
+    sel, tpart = np.concatenate(sel), np.concatenate(tpart)
+    T = tris[sel]
+    nparts = len(parts)
+    grp_names = sorted({groups[parts[i]["id"]] for i in np.unique(tpart)})
+    gidx = {g: i for i, g in enumerate(grp_names)}
+    tgroup = np.array([gidx[groups[p["id"]]] if groups.get(p["id"]) else -1 for p in parts])[tpart]
+    is_glass = np.array([mclass[p["id"]][0] == "glass" for p in parts])[tpart]
+    closure = np.array([g.startswith(CLOSURES) for g in grp_names])[tgroup]
+    _, _, _, maxedge = vv.tri_geometry(P, T)
+    cell = float(np.clip(1.5 * np.median(maxedge), 0.006, 0.03))
+    log("drawable triangles %d of %d, cell %.1f mm" % (len(T), len(tris), cell * 1e3))
+
+    # ---- visibility
+    t = time.time()
+    vis = vv.Visibility(P, T, cell)
+    votes = np.zeros(len(T), np.float32)
+    dall = vv.directions("all")
+    below = [v[1] > 0.25 for v in dall]
+    everything = np.ones(len(T), bool)
+    a_up, a_down = vis.run(everything, dall, 3.0, votes, below=below)
+    b = vis.run(~is_glass, vv.directions("upper"), 2.0, votes)
+    c = vis.run(~is_glass & ~closure, vv.directions("upper"), 1.0, votes)
+    d = np.zeros(len(T), np.float32)
+    for gi in range(len(grp_names)):
+        m = (tgroup == gi) & ~is_glass
+        if m.any():
+            np.maximum(d, vis.run(m, vv.directions("few"), 0.5, votes), out=d)
+    times["visibility_s"] = round(time.time() - t, 1)
+    log("visibility %.1f s (%d samples)" % (time.time() - t, len(vis.S)))
+    shares = np.stack([vv.part_shares(x, tpart, vis.area, nparts) for x in (a_up, a_down, b, c, d)], 1)
+    tri_seen = np.maximum.reduce([a_up, a_down, b, c, d])
+
+    # ---- looks
+    lo = P[np.unique(T)].min(0)
+    hi = P[np.unique(T)].max(0)
+    ext = {"z_front": float(hi[2]), "z_rear": float(lo[2])}
+    look, why = {}, {}
+    for pi in np.unique(tpart):
+        p = parts[pi]
+        lk, r = fc.final_look(p, mclass[p["id"]], tuple(float(x) for x in shares[pi]), ext,
+                              groups[p["id"]])
+        look[pi], why[pi] = lk, r
+    tlook = np.array([look.get(pi) or "" for pi in range(nparts)], dtype=object)[tpart]
+    # hidden triangles are dropped from the detailed looks; low-detail parts stay whole sheets
+    # (their scraps decimate into shards)
+    whole = np.isin(tlook, ["tyre", "rim", "paint_open", "structure", "underbody", "cast", "brake",
+                            "interior", "interior_soft"])
+    keep = (tlook != "") & ((tri_seen > 0) | whole)
+
+    # ---- doubled sheets (weld flanges, laminate layers), per group
+    t = time.time()
+    prio_part = shares[:, 0] * 4 + shares[:, 2] * 2 + shares.max(1)
+    order = np.lexsort((-np.arange(len(T)), tri_seen, prio_part[tpart]))
+    prio = np.empty(len(T), np.int64)
+    prio[order] = np.arange(len(T))
+    doubled = np.zeros(len(T), bool)
+    for gi in range(len(grp_names)):
+        ids = np.nonzero(keep & (tgroup == gi))[0]
+        if len(ids) < 2:
+            continue
+        pairs = vm.coincident_pairs(vis.cen[ids], vis.nrm[ids], vis.area[ids], tpart[ids])
+        doubled[ids[vm.drop_doubled(pairs, prio[ids])]] = True
+    keep &= ~doubled
+    times["doubled_s"] = round(time.time() - t, 1)
+    log("doubled sheets: %d triangles dropped" % int(doubled.sum()))
+
+    # ---- render meshes
+    specs = {}
+    for pi in sorted(look):
+        lk = look[pi]
+        if lk is None:
+            continue
+        p = parts[pi]
+        g = groups[p["id"]]
+        where = None
+        if lk == "glass":
+            where = "pane%d" % p["id"]
+        elif lk in ("lamp_front", "lamp_rear"):
+            where = fg.side_of(p["centroid_m"][0])
+        specs.setdefault((g, lk, where), []).append(pi)
+    # laminate layers and panes: glass parts whose boxes coincide are one pane
+    for key in sorted([k for k in specs if k[1] == "glass"]):
+        if key not in specs:
+            continue
+        for other in sorted([k for k in specs if k[1] == "glass" and k[0] == key[0] and k != key]):
+            if other in specs and fc.boxes_coincide(parts[specs[key][0]], parts[specs[other][0]], 0.02):
+                specs[key] += specs.pop(other)
+    taken = set()
+    meshes = []
+    coll = bpy.data.collections.new("visual")
+    bpy.context.scene.collection.children.link(coll)
+    fecoll = bpy.data.collections.new("fe_reference")
+    bpy.context.scene.collection.children.link(fecoll)
+    for key in sorted(specs, key=lambda k: (k[0], k[1], str(k[2]))):
+        g, lk, where = key
+        pis = specs[key]
+        ids = np.nonzero(keep & np.isin(tpart, pis))[0]
+        if len(ids) == 0:
+            continue
+        if lk == "glass":
+            cen = (vis.cen[ids] * vis.area[ids, None]).sum(0) / vis.area[ids].sum()
+            where = "door_" + g[5:] if g.startswith("door_") else fg.glass_where(cen, 0, ext)
+        name = fg.unique(fg.mesh_name(g, lk, where), taken)
+        V, F, kept = vm.weld(P, T[ids])
+        whole = np.nonzero(np.isin(tpart, pis))[0]
+        Vw, Fw, _ = vm.weld(P, T[whole])
+        meshes.append({"name": name, "group": g, "look": lk, "parts": [parts[i]["id"] for i in pis],
+                       "V": V, "F": F, "votes": votes[ids[kept]], "tri_area": vis.area[ids[kept]],
+                       "area": float(vis.area[ids[kept]].sum()), "edges": vm.border_points(Vw, Fw)})
+    log("%d render meshes" % len(meshes))
+
+    # seams: vertices another mesh also has (locked in decimation, so no gap opens)
+    allq = np.concatenate([np.round(m["V"] / 1e-3).astype(np.int64) for m in meshes])
+    mid = np.concatenate([np.full(len(m["V"]), k) for k, m in enumerate(meshes)])
+    _, inv = np.unique(allq, axis=0, return_inverse=True)
+    inv = inv.ravel()
+    pair = np.unique(np.stack([inv, mid], 1), axis=0)
+    multi = np.bincount(pair[:, 0]) > 1
+    off = 0
+    for m in meshes:
+        n = len(m["V"])
+        m["lock"] = np.nonzero(multi[inv[off:off + n]])[0]
+        m["accept"] = vm.wall_filter(m["edges"], m["V"][m["lock"]])
+        off += n
+
+    # budget: by kept area and the look's importance; 8 % kept for edge walls
+    budget = int(job["budget"])
+    want = {k: fc.LOOK_WEIGHT[m["look"]] * m["area"] for k, m in enumerate(meshes)}
+    target = _water_fill(want, {k: len(m["F"]) for k, m in enumerate(meshes)}, int(budget * 0.95))
+
+    t = time.time()
+    mats = vmat.materials(job["paint"])
+    objs = []
+    for k, m in enumerate(meshes):
+        ob = vm.new_object(m["name"], m["V"], m["F"], coll)
+        sign = vm.orient(ob, m["votes"])
+        m["fe_tris"] = len(m["F"])
+        m["border_fe"] = vm.border_edges(ob.data)
+        fe = ob.copy()
+        fe.data = ob.data.copy()
+        fe.name = "fe_" + m["name"]
+        fecoll.objects.link(fe)
+        m["fe_obj"], m["obj"] = fe, ob
+        wa = m["tri_area"] * (sign != 0)
+        m["outward_share"] = round(float((wa * (sign > 0)).sum() / max(wa.sum(), 1e-12)), 4)
+        objs.append(ob)
+    # decimate; if the result and its edge walls pass the budget, again with smaller targets
+    for attempt in range(4):
+        for k, m in enumerate(meshes):
+            ob = m["obj"]
+            if attempt:
+                old = ob.data
+                ob.data = m["fe_obj"].data.copy()
+                bpy.data.meshes.remove(old)
+            vm.decimate(ob, target[k] / max(len(m["F"]), 1), m["lock"])
+            m["clustered_mm"] = None
+            if len(ob.data.polygons) > 1.5 * target[k] + 50:
+                m["clustered_mm"] = round(vm.cluster_to(ob, target[k]) * 1e3, 1)
+            m["border_after"] = vm.border_edges(ob.data)
+            depth = fc.LOOK_EDGE.get(m["look"])
+            m["wall_est"] = 2 * vm.wall_edges(ob, m["accept"]) if depth else 0
+        total = sum(len(o.data.polygons) for o in objs)
+        est = total + sum(m["wall_est"] for m in meshes)
+        log("attempt %d: %d triangles + %d edge walls" % (attempt, total, est - total))
+        if est <= budget:
+            break
+        f = max(0.3, (budget - (est - total)) / max(total, 1) * 0.98)
+        target = {k: max(24, int(v * f)) for k, v in target.items()}
+    times["decimate_s"] = round(time.time() - t, 1)
+    log("decimated to %d triangles in %.1f s" % (total, time.time() - t))
+
+    # ---- checks before the edge walls (surface distances are of the decimated surface)
+    t = time.time()
+    dg = bpy.context.evaluated_depsgraph_get()
+    for m in meshes:
+        m["surface"] = vc.surface(m["obj"], m["fe_obj"], dg, cap=20000)
+    times["checks_s"] = round(time.time() - t, 1)
+
+    walls = 0
+    for m in meshes:
+        depth = fc.LOOK_EDGE.get(m["look"])
+        m["walls"] = vm.edge_walls(m["obj"], depth, m["accept"]) if depth else 0
+        walls += m["walls"]
+        vm.canonical(m["obj"])
+        vm.shade(m["obj"])
+        m["obj"].data.materials.append(mats[fc.LOOK_MATERIAL[m["look"]]])
+        ob = m["obj"]
+        ob["part"] = m["group"]
+        ob["look"] = m["look"]
+        ob["rigid"] = m["look"] in fc.RIGID_LOOKS
+        ob["glass"] = m["look"] == "glass"
+        ob["fe_parts"] = m["parts"]
+    coincident = {g: vc.coincident_remaining([m["obj"] for m in meshes if m["group"] == g]) for g in grp_names}
+
+    # ---- wheels on the summary's axles: origin at the wheel centre
+    wheel_off = {}
+    ws = fc.wheels(model)
+    for k, (w, r) in enumerate(ws):
+        wn = fc.wheel_name(model, k)
+        mine = [m for m in meshes if m["look"] in ("tyre", "rim", "brake") and m["name"].endswith("_" + wn)]
+        tyres = [m for m in mine if m["look"] == "tyre"]
+        if not tyres:
+            continue
+        lo_w, hi_w = vc.bbox([m["obj"] for m in tyres])
+        cen = 0.5 * (lo_w + hi_w)
+        shift = np.array(w) - cen
+        wheel_off[wn] = [round(float(x) * 1e3, 2) for x in shift]
+        for m in mine:
+            me = m["obj"].data
+            V, _ = vm.mesh_arrays(me)
+            loc = vm.to_blender(np.array([w]))[0]
+            V = V + vm.to_blender(shift[None, :])[0] - loc
+            me.vertices.foreach_set("co", V.astype(np.float32).ravel())
+            me.update()
+            m["obj"].location = loc
+    lo_b, hi_b = vc.bbox(objs)
+
+    # ---- export
+    out = job["out"]
+    os.makedirs(out, exist_ok=True)
+    glb = os.path.join(out, job["name"] + ".glb")
+    bpy.ops.object.select_all(action="DESELECT")
+    for ob in objs:
+        ob.select_set(True)
+    bpy.ops.export_scene.gltf(filepath=glb, export_format="GLB", use_selection=True,
+                              export_extras=True, export_yup=True, export_apply=True,
+                              export_normals=True, export_texcoords=False, export_materials="EXPORT",
+                              export_animations=False, export_skins=False, export_morph=False)
+    times["total_s"] = round(time.time() - t0, 1)
+
+    # ---- visual.json
+    final = sum(len(o.data.polygons) for o in objs)
+    by_look = {}
+    for m in meshes:
+        x = by_look.setdefault(m["look"], [0, 0])
+        x[0] += m["fe_tris"]
+        x[1] += len(m["obj"].data.polygons)
+    rep = {
+        "format": 1, "name": job["name"], "glb": os.path.basename(glb),
+        "axes": "Rubble's: +X left, +Y up, +Z forward, metres; glTF the same",
+        "triangles": {"summary": int(len(tris)), "drawable": int(len(T)), "kept_fe": int(keep.sum()),
+                      "budget": budget, "final": int(final), "edge_walls": int(walls),
+                      "doubled_dropped": int(doubled.sum())},
+        "budget_split": {k: {"fe": v[0], "final": v[1]} for k, v in sorted(by_look.items())},
+        "cell_mm": round(cell * 1e3, 2), "times": times,
+        "bbox": {"visual_lo": [round(float(x), 4) for x in lo_b], "visual_hi": [round(float(x), 4) for x in hi_b],
+                 "fe_lo": [round(float(x), 4) for x in lo], "fe_hi": [round(float(x), 4) for x in hi],
+                 "summary_lwh": [model.get("length_m"), model.get("width_m"), model.get("height_m")]},
+        "wheel_shift_mm": wheel_off,
+        "coincident_remaining": coincident,
+        "groups": {g: sorted(m["name"] for m in meshes if m["group"] == g) for g in grp_names},
+        "meshes": [{"name": m["name"], "part": m["group"], "look": m["look"],
+                    "material": fc.LOOK_MATERIAL[m["look"]], "rigid": m["look"] in fc.RIGID_LOOKS,
+                    "fe_parts": m["parts"], "triangles": len(m["obj"].data.polygons),
+                    "vertices": len(m["obj"].data.vertices), "fe_triangles": m["fe_tris"],
+                    "border_edges_fe": m["border_fe"], "border_edges_after": m["border_after"],
+                    "edge_wall_triangles": m["walls"], "locked_seam_vertices": int(len(m["lock"])),
+                    "clustered_mm": m.get("clustered_mm"),
+                    "surface": m["surface"], "outward_share": m["outward_share"],
+                    "origin": [round(float(x), 4) for x in vm.from_blender(np.array([m["obj"].location]))[0]]}
+                   for m in meshes],
+        "parts": [{"id": parts[pi]["id"], "name": parts[pi]["name"], "group": groups.get(parts[pi]["id"]),
+                   "class": mclass[parts[pi]["id"]][0], "look": look.get(pi),
+                   "visible": {"outside": round(float(shares[pi, 0]), 3), "below": round(float(shares[pi, 1]), 3),
+                               "through_glass": round(float(shares[pi, 2]), 3),
+                               "closures_off": round(float(shares[pi, 3]), 3), "alone": round(float(shares[pi, 4]), 3)}
+                   if pi in look else None,
+                   "reason": why.get(pi, mclass[parts[pi]["id"]][1])} for pi in range(nparts)],
+    }
+    with open(os.path.join(out, "visual.json"), "w") as f:
+        json.dump(rep, f, indent=1)
+    log("wrote %s: %d triangles (%d edge walls), %.1f s" % (glb, final, walls, time.time() - t0))
+
+
+def _water_fill(want, cap, total):
+    """Split `total` in proportion to `want`, no mesh above its `cap`; at least 24 each."""
+    out = {k: 0 for k in want}
+    free = dict(want)
+    left = total
+    while free and left > 0:
+        s = sum(free.values()) or 1.0
+        done = []
+        for k, w in free.items():
+            share = left * w / s
+            if share >= cap[k]:
+                out[k] = cap[k]
+                done.append(k)
+        if not done:
+            for k, w in free.items():
+                out[k] = left * w / s
+            break
+        for k in done:
+            free.pop(k)
+        left = total - sum(out.values())
+    return {k: int(min(cap[k], max(24, round(v)))) for k, v in out.items()}
+
+
+if __name__ == "__main__":
+    main(sys.argv[sys.argv.index("--") + 1])
