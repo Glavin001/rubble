@@ -1,0 +1,216 @@
+//! `stress_bench`'s scene sets and its reference (oracle) run, on stress-ref alone: the
+//! regimes, accuracy and shots sets, the fidelity ladder (`--config`), and the CPU
+//! reference's run of a scene with its JSON line. Moved here unchanged from
+//! examples/stress_bench.rs so that `examples/stress_bench_oracle.rs` (and
+//! engine/tools/modal/cpu_run.py, which builds that example on a machine with no GPU and
+//! no Slang) runs the same scenes: this file and `scenes.rs` need nothing but stress-ref
+//! and serde_json (`cpu_run.py` compiles them with only those).
+
+use std::time::Instant;
+
+use stress_ref::scene::{Scene, SolveMode};
+
+use crate::scenes::{house, later, realtime as configure, wall_ram, wall_ram_late, wall_row_late};
+
+/// The fidelity ladder (`--config`): from the Blast-equivalent configuration to the full
+/// real-time one, one switch per rung (each rung keeps every switch of the rungs before).
+/// What each configuration changes on top of `configure`, and whether impact islands run.
+///   blast         quasi-static equilibrium every frame with same-step cascade, threshold
+///                 bonds (no softening, Weibull, crack contact, rate, fatigue, buckling,
+///                 rebar, dashpots), the engine drives every body (contacts only as loads):
+///                 what the Blast ExtStressSolver computes, solved to convergence
+///   adaptive      + explicit dynamics while loaded (adaptive mode), still no islands
+///   islands       + impact islands routed before the step
+///   softening, weibull, crack_contact, rate_effects, static_fatigue, buckling, rebar,
+///   damping       + that model feature, in this order
+///   realtime      the full real-time configuration (= damping, every feature on)
+///   qs            realtime's features, quasi-static everywhere, impacts included
+///                 (no islands), budgeted static solves (`STRESS_QS_BUDGET`)
+///   tiered        realtime's features, quasi-static outside impact islands (the
+///                 tiered coupling, `GpuWorld::set_tiered`)
+pub const LADDER: [&str; 12] = ["blast", "adaptive", "islands", "softening", "weibull", "crack_contact", "rate_effects", "static_fatigue", "buckling", "rebar", "damping", "realtime"];
+const LADDER_FEATURES: [&str; 8] = ["softening", "weibull", "crack_contact", "rate_effects", "static_fatigue", "buckling", "rebar", "damping"];
+
+/// `scene` (already `configure`d) under ladder configuration `config`; whether islands run.
+pub fn ladder(mut s: Scene, config: &str) -> (Scene, bool) {
+    if let Some(p) = stress_ref::capability::Profile::parse(config) {
+        p.apply_scene(&mut s);
+        return (s, p.impact_islands());
+    }
+    if config == "realtime" {
+        return (s, true);
+    }
+    if config == "qs" {
+        // Quasi-static impacts: realtime's features, every body the engine's, the frame's
+        // static solve for every structure (Blast's model; STRESS_QS_BUDGET=newton,cg).
+        s.sim.solve_mode = SolveMode::QuasiStatic;
+        return (s, false);
+    }
+    if config == "tiered" {
+        // The tiered coupling: impact islands explicit, everything else quasi-static.
+        s.sim.solve_mode = SolveMode::QuasiStatic;
+        return (s, true);
+    }
+    let rung = LADDER.iter().position(|&c| c == config).unwrap_or_else(|| panic!("unknown --config {config} (known: {})", LADDER.join(", ")));
+    for (i, f) in LADDER_FEATURES.iter().enumerate() {
+        // Feature i is on from rung 3 + i.
+        s.sim.features.set(f, rung >= 3 + i).unwrap();
+    }
+    if rung == 0 {
+        s.sim.solve_mode = SolveMode::QuasiStatic;
+    }
+    (s, rung >= 2)
+}
+
+/// A set's scene as the bench runs it: `ladder(scene, config)`, then the bench's
+/// measurement overrides (`STRESS_BENCH_FRAME_DT`, `STRESS_BENCH_STRESS_SAFETY`), the
+/// `--feature` and the `--method` switches. Whether impact islands run.
+pub fn prepare(scene: Scene, config: &str, features: &[(String, bool)], methods: &[(String, bool)]) -> (Scene, bool) {
+    let (mut scene, islands) = ladder(scene, config);
+    // STRESS_BENCH_FRAME_DT=s: the frame's duration (a measurement: how the quasi-static
+    // loads' averaging window bears on an impact).
+    if let Some(dt) = std::env::var("STRESS_BENCH_FRAME_DT").ok().and_then(|v| v.parse().ok()) {
+        scene.sim.frame_dt = dt;
+    }
+    // STRESS_BENCH_STRESS_SAFETY=x: the bond network's step safety (a measurement).
+    if let Some(x) = std::env::var("STRESS_BENCH_STRESS_SAFETY").ok().and_then(|v| v.parse().ok()) {
+        scene.sim.stress_courant_safety = Some(x);
+    }
+    for (n, on) in features {
+        scene.sim.features.set(n, *on).unwrap_or_else(|e| panic!("--feature: {e}"));
+    }
+    for (n, on) in methods {
+        scene.sim.methods.set(n, *on).unwrap_or_else(|e| panic!("--method: {e}"));
+    }
+    (scene, islands)
+}
+
+/// The accuracy set: the realtime regimes plus the oracle's gate cases, each in the same
+/// real-time configuration (so solvers differ only by pipeline).
+pub fn accuracy(seconds: f64) -> Vec<(&'static str, Scene)> {
+    let named = |n: &str| {
+        stress_ref::builders::catalog().into_iter().chain(stress_ref::showcases::catalog()).find(|s| s.name == n).unwrap_or_else(|| panic!("no scene {n}"))
+    };
+    let mut out = regimes(seconds);
+    for (label, v) in [("b5_v10", 10.0), ("b5_v15", 15.0), ("b5_v30", 30.0), ("b5_v40", 40.0)] {
+        out.push((label, configure(stress_ref::builders::wall_impact(v, label), seconds)));
+    }
+    for (label, n) in [("b8_sudden", "b8_frame_sudden"), ("b4_sudden", "b4_support_loss_sudden"), ("house_car", "s_house_car"), ("floor_drop", "s_floor_drop")] {
+        let mut s = configure(named(n), seconds);
+        s.name = label.into();
+        out.push((label, s));
+    }
+    out
+}
+
+/// The shots set (the fracture world's models; `--solver fracture-gpu` and the oracle):
+/// a 4.1 kg steel ball (radius 0.05 m) into a 0.2 m anchored concrete wall above and below
+/// its ballistic limit (about 151 m/s, stress-ref impact_local.rs) and into a row of two,
+/// a 250 kg ball set on a cantilever plate's tip, and the idle house. Each shot starts more
+/// than a frame's travel away (the fracture world predicts a strike at the end of a frame).
+pub fn shots(seconds: f64) -> Vec<(&'static str, Scene)> {
+    use crate::scenes::{cantilever_plate, shot_at, shot_row, shot_wall};
+    let ball = |mut s: Scene, speed: f64| {
+        let dt = s.sim.frame_dt;
+        let r = 0.05;
+        let mass = 7850.0 * 4.0 / 3.0 * std::f64::consts::PI * r * r * r;
+        let mut shot = shot_at(r, mass, [0.05, -(1.5 * speed * dt + 0.2), 0.55], [0.0, speed, 0.0]);
+        shot.name = "ram".into();
+        s.impactors.push(shot);
+        configure(s, seconds)
+    };
+    let mut plate = cantilever_plate(8);
+    let mut weight = shot_at(0.15, 250.0, [0.72, 0.0, 1.1 + 0.15 + 5e-4], [0.0; 3]);
+    weight.name = "ram".into();
+    plate.impactors.push(weight);
+    let mut idle = configure(house(), seconds);
+    idle.name = "house_idle".into();
+    idle.materials.entry("projectile".into()).or_insert_with(stress_ref::builders::elastic_steel);
+    vec![
+        ("wall_shot_spall", ball(shot_wall(2, true), 100.0)),
+        ("wall_shot_perforate", ball(shot_wall(2, true), 250.0)),
+        ("wall_row_shot", ball(shot_row(2, 2, true), 250.0)),
+        ("plate_weight", configure(plate, seconds)),
+        ("house_idle", idle),
+    ]
+}
+
+pub fn regimes(seconds: f64) -> Vec<(&'static str, Scene)> {
+    let mut idle = configure(house(), seconds);
+    idle.name = "house_idle".into();
+    let mut house_ram = configure(stress_ref::scenes::rammed(house()), seconds);
+    house_ram.name = "house_ram".into();
+    let b5 = configure(stress_ref::builders::wall_impact(20.0, "b5_v20"), seconds);
+    vec![("house_idle", idle), ("wall_ram", configure(wall_ram(), seconds)), ("wall_ram_late", configure(wall_ram_late(), seconds)), ("wall_row2_late", configure(wall_row_late(2), seconds)), ("wall_ram_late2", configure(later(wall_ram_late(), 2), seconds)), ("wall_row2_late2", configure(later(wall_row_late(2), 2), seconds)), ("house_ram", house_ram), ("b5_v20", b5)]
+}
+
+/// FNV-1a of the end state (cluster motion and membership, chunk hidden states,
+/// impactors), so a lossless change is checked bit for bit.
+pub fn digest(m: &stress_ref::solver::ReferenceSolver, impactors: &[stress_ref::world::Impactor]) -> String {
+    let mut h: u64 = 0xcbf29ce484222325;
+    let mut eat = |s: String| {
+        for b in s.bytes() {
+            h = (h ^ b as u64).wrapping_mul(0x100000001b3);
+        }
+    };
+    for cl in &m.clusters {
+        eat(format!("{} {:?} {:?} {:?} {:?}", cl.id, cl.chunks, cl.pose, cl.velocity, cl.angular_velocity));
+    }
+    for st in m.chunks.iter().flatten() {
+        eat(format!("{:?} {:?} {:?} {:?} {}", st.u, st.th, st.v, st.w, st.removed));
+    }
+    for i in impactors {
+        eat(format!("{:?} {:?} {:?}", i.pose, i.velocity, i.angular_velocity));
+    }
+    format!("{h:016x}")
+}
+
+/// The scene's own metrics (b5: failure mode hole / push_over, hole area, speed lost).
+pub fn metrics(scene: &Scene, o: &stress_ref::observation::Observation) -> serde_json::Value {
+    let mut out = serde_json::Map::new();
+    for m in &scene.metrics {
+        if let Ok(v) = stress_ref::metrics::evaluate(scene, m, o) {
+            out.insert(m.name.clone(), serde_json::to_value(v).unwrap_or(serde_json::Value::Null));
+        }
+    }
+    serde_json::Value::Object(out)
+}
+
+/// The reference's run of a scene (`run_oracle`).
+pub struct OracleRun {
+    pub frames: Vec<f64>,
+    /// The first impactor's speed at the end (0 without one).
+    pub ram: f64,
+    /// The first impactor's velocity at the end.
+    pub shot_v: Option<[f64; 3]>,
+    pub fragments: f64,
+    pub broken: f64,
+    pub redone: u64,
+    pub metrics: serde_json::Value,
+    pub digest: String,
+}
+
+/// The stress-ref standalone world (CPU f64, its own rigid bodies) through `scene`, each
+/// frame timed.
+pub fn run_oracle(scene: &Scene) -> OracleRun {
+    let mut w = stress_ref::world::World::new(scene);
+    let n = (scene.sim.duration / scene.sim.frame_dt).round() as usize;
+    let mut frames = Vec::with_capacity(n);
+    for _ in 0..n {
+        let t = Instant::now();
+        w.step_frame();
+        frames.push(t.elapsed().as_secs_f64() * 1e3);
+    }
+    let o = w.observation();
+    let ram = w.impactors.first().map_or(0.0, |i| i.velocity.norm());
+    let shot_v = w.impactors.first().map(|i| i.velocity.to_array());
+    let digest = digest(&w.solver, &w.impactors);
+    let metrics = metrics(scene, &o);
+    OracleRun { frames, ram, shot_v, fragments: o.values["fragments"], broken: o.values["broken_bonds"], redone: w.redone_frames, metrics, digest }
+}
+
+/// The scene's first impactor's velocity at the start (the scorecard's initial speed and
+/// direction: engine/stress-oracle/scripts/destruction_score.py).
+pub fn shot_v0(scene: &Scene) -> Option<[f64; 3]> {
+    scene.impactors.first().map(|i| i.velocity)
+}

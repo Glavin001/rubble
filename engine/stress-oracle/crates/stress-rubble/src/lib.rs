@@ -48,6 +48,7 @@
 //! rebuilt body; `RubbleEngine::with_capacity` sizes it.
 
 pub mod scenes;
+pub mod bench_sets;
 #[cfg(feature = "gpu")]
 pub mod ingest_check;
 #[cfg(feature = "gpu")]
