@@ -1811,3 +1811,20 @@ iteration (under 30 rows) to 2.1-2.3 µs (500-613 rows); a line fits them as 0.5
 Against the beams' 0.27 ms a step (head-on row, native), contact adds about 55 % on average
 during the crash and up to 130 % at its hardest steps. The scenario rows' target is about
 1.29 ms a frame, and the beams alone are already 7× over it.
+
+**The solver's switches against the iteration count** (2026-11-28, head 100, 0.3 s; energy: 2
+runs of 0.6 s; `out/meas/iter_knobs.txt`):
+
+| | iterations a step | CCD rounds | zones | crossings | contact's energy |
+|---|---|---|---|---|---|
+| default | 119 | 4.8 | 5,858 | 0 | 12.5-12.7 % |
+| duplicate rows inactive (`DAT_DEDUP=1`) | 130 | 5.1 | 6,049 | 0 | |
+| power-iteration step (`DAT_PRECOND=power`) | 253 | 7.9 | 14,903 | 0 | |
+| Jacobi-scaled Gershgorin (`DAT_PRECOND=scaled`) | 101 | 4.4 | 5,210 | 0 | 12.3-15.9 % |
+| projected Gauss-Seidel (`DAT_PGS=1`) | 82 | 4.1 | 4,856 | 0 | 10.8-12.2 % |
+| adaptive restart (`DAT_RESTART=adaptive`) | 123 | 5.0 | 5,243 | 0 | |
+
+- The Jacobi-scaled diagonal cuts 15 % of the iterations at no extra cost a GPU iteration.
+- Gauss-Seidel cuts 31 %, but on the GPU each of its iterations is one phase per graph colour,
+  and nodes holding about 11 rows need many colours, so it costs more there, not less.
+- None changes the order: the count stays near 100 a step, and the energy stays at 11-16 %.
