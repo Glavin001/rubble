@@ -138,6 +138,9 @@ BENCH_SETS["accuracy"] = BENCH_SETS["realtime"] + ["b5_v10", "b5_v15", "b5_v30",
 # The destruction scorecard's standing loads (`scenes::standing`; it runs them with
 # `--args "--seconds 1"`).
 BENCH_SETS["standing"] = ["plate_weight_a10", "plate_weight_a05", "plate_idle_a10", "plate_idle_a05", "overhang_thin", "overhang_thick", "arch", "floor_drop_1m"]
+# The destruction scorecard's impact scenes (`scenes::impacts`: sphere strikers started
+# more than a frame's travel away; it runs them with `--args "--seconds 0.5"`).
+BENCH_SETS["impacts"] = ["wall_ball_ram", "wall_row2_ball", "b5_ball_v10", "b5_ball_v15", "b5_ball_v20", "b5_ball_v30", "b5_ball_v40", "house_ball_ram", "house_ball_v60", "house_heavy_ram_v5", "tall_wall_ball_v25", "tall_wall_ball_v75", "wall_glance45_v60"]
 
 # What `stress_bench_oracle` compiles: its source, the two modules it includes, and the
 # pack `scenes::house` reads (`packs_dir()`: two up from the crate's manifest).

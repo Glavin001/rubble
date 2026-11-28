@@ -146,6 +146,90 @@ pub fn metrics(scene: &Scene, o: &stress_ref::observation::Observation) -> serde
     serde_json::Value::Object(out)
 }
 
+/// The damage class of a struck scene, from each chunk's fragment at the end (`fragment[s][c]`:
+/// structure `s`'s chunk `c`, chunks with one id moved as one body; -1 removed), the same
+/// function for the reference and every real-time row (engine/stress-oracle/scripts/
+/// destruction_score.py scores it). Per structure, as stress-ref's own `failure_mode`
+/// (metrics.rs, b5's hole / push_over) but with the striker's path for its impact region:
+/// - main piece: the fragments holding a supported chunk; for a structure without supports,
+///   the heaviest fragment (stress-ref observation.rs's "main piece");
+/// - path chunks: the chunks whose starting centre lies ahead of the striker's starting
+///   centre and within its radius plus the chunk's bounding radius of its starting line;
+/// - **toppled** when the main piece keeps less than half the structure's mass (for an
+///   unsupported structure: no piece kept half), else **holed** when a path chunk is off
+///   the main piece, else **held**.
+/// Chunk mass: 8 x the product of its half extents x its material's density (stress-ref
+/// `metrics::chunk_mass`). The scene's class joins its structures' with "+". `None`
+/// without a striker or when `fragment` does not match the scene's chunks.
+pub fn damage(scene: &Scene, fragment: &[Vec<i64>]) -> Option<serde_json::Value> {
+    let shot = scene.impactors.first()?;
+    let v = shot.velocity;
+    let speed = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    if speed < 1e-9 || fragment.len() != scene.bodies.len() || scene.bodies.iter().zip(fragment).any(|(b, f)| b.chunks.len() != f.len()) {
+        return None;
+    }
+    let d = [v[0] / speed, v[1] / speed, v[2] / speed];
+    let radius = match shot.shape {
+        stress_ref::scene::ImpactorShape::Sphere { radius } => radius,
+        stress_ref::scene::ImpactorShape::Box { half_extents } => (half_extents[0].powi(2) + half_extents[1].powi(2) + half_extents[2].powi(2)).sqrt(),
+    };
+    let p0 = shot.position;
+    let frames = crate::scenes::chunk_frames(scene);
+    let mut classes = Vec::new();
+    let mut parts = Vec::new();
+    for (s, b) in scene.bodies.iter().enumerate() {
+        let mass = |c: usize| {
+            let ch = &b.chunks[c];
+            8.0 * ch.half_extents.iter().product::<f64>() * scene.material(&ch.material).density
+        };
+        let total: f64 = (0..b.chunks.len()).filter(|&c| fragment[s][c] >= 0).map(mass).sum();
+        let supported = b.chunks.iter().any(|c| c.support != stress_ref::scene::Support::None);
+        let mut by_fragment: std::collections::BTreeMap<i64, f64> = std::collections::BTreeMap::new();
+        for c in 0..b.chunks.len() {
+            if fragment[s][c] >= 0 {
+                *by_fragment.entry(fragment[s][c]).or_default() += mass(c);
+            }
+        }
+        let main: std::collections::BTreeSet<i64> = if supported {
+            (0..b.chunks.len()).filter(|&c| fragment[s][c] >= 0 && b.chunks[c].support != stress_ref::scene::Support::None).map(|c| fragment[s][c]).collect()
+        } else {
+            // The heaviest; on a tie, the lowest id (ids differ between solvers, so a tie
+            // can classify differently: only an exact split in two, not seen here).
+            by_fragment.iter().fold(None::<(i64, f64)>, |best, (&id, &m)| if best.is_none_or(|(_, bm)| m > bm) { Some((id, m)) } else { best }).map(|(id, _)| id).into_iter().collect()
+        };
+        let main_mass: f64 = main.iter().map(|id| by_fragment.get(id).copied().unwrap_or(0.0)).sum();
+        let (mut path, mut path_off) = (0usize, 0usize);
+        for (c, (centre, _, h, hull, _)) in frames[s].iter().enumerate() {
+            let r = [centre[0] - p0[0], centre[1] - p0[1], centre[2] - p0[2]];
+            let t = r[0] * d[0] + r[1] * d[1] + r[2] * d[2];
+            let perp = [r[0] - t * d[0], r[1] - t * d[1], r[2] - t * d[2]];
+            let bound = hull.unwrap_or_else(|| (h[0] * h[0] + h[1] * h[1] + h[2] * h[2]).sqrt());
+            if t >= 0.0 && (perp[0] * perp[0] + perp[1] * perp[1] + perp[2] * perp[2]).sqrt() <= radius + bound {
+                path += 1;
+                if fragment[s][c] < 0 || !main.contains(&fragment[s][c]) {
+                    path_off += 1;
+                }
+            }
+        }
+        let fraction = if total > 0.0 { main_mass / total } else { 0.0 };
+        let class = if fraction < 0.5 {
+            "toppled"
+        } else if path_off > 0 {
+            "holed"
+        } else {
+            "held"
+        };
+        classes.push(class);
+        parts.push(serde_json::json!({"structure": b.name, "class": class, "main_mass_fraction": fraction, "supported": supported, "fragments": by_fragment.len(), "path_chunks": path, "path_chunks_off": path_off}));
+    }
+    Some(serde_json::json!({"class": classes.join("+"), "structures": parts}))
+}
+
+/// The reference's chunk fragments (`damage`'s input) from its observation.
+pub fn oracle_fragments(scene: &Scene, o: &stress_ref::observation::Observation) -> Option<Vec<Vec<i64>>> {
+    scene.bodies.iter().map(|b| o.bodies.get(&b.name).map(|cs| cs.iter().map(|c| if c.removed { -1 } else { c.fragment }).collect())).collect()
+}
+
 /// The reference's run of a scene (`run_oracle`).
 pub struct OracleRun {
     pub frames: Vec<f64>,
@@ -159,6 +243,8 @@ pub struct OracleRun {
     pub redone: u64,
     pub metrics: serde_json::Value,
     pub digest: String,
+    /// The damage class (`damage`), `None` without a striker.
+    pub damage: Option<serde_json::Value>,
 }
 
 /// The stress-ref standalone world (CPU f64, its own rigid bodies) through `scene`, each
@@ -178,7 +264,8 @@ pub fn run_oracle(scene: &Scene) -> OracleRun {
     let shot_p = w.impactors.first().map(|i| i.pose.position.to_array());
     let digest = digest(&w.solver, &w.impactors);
     let metrics = metrics(scene, &o);
-    OracleRun { frames, ram, shot_v, shot_p, fragments: o.values["fragments"], broken: o.values["broken_bonds"], redone: w.redone_frames, metrics, digest }
+    let damage = oracle_fragments(scene, &o).and_then(|f| damage(scene, &f));
+    OracleRun { frames, ram, shot_v, shot_p, fragments: o.values["fragments"], broken: o.values["broken_bonds"], redone: w.redone_frames, metrics, digest, damage }
 }
 
 /// The scene's first impactor's velocity at the start (the scorecard's initial speed and

@@ -5,7 +5,7 @@
 //! that way on Modal's CPUs (no GPU, no Slang) for the destruction scorecard's reference.
 //!
 //!   cargo run --release -p stress-rubble --example stress_bench_oracle -- \
-//!       --set shots|accuracy|realtime|standing [--only REGIME] [--config realtime] [--seconds 0.25]
+//!       --set shots|accuracy|realtime|standing|impacts [--only REGIME] [--config realtime] [--seconds 0.25]
 //!       [--repeats 1] [--feature NAME=on|off ...] [--method NAME=on|off ...]
 //!
 //! A line matches `stress_bench --solver oracle`'s for the same arguments (its digest the
@@ -53,6 +53,7 @@ fn main() {
         "accuracy" => bench_sets::accuracy(seconds),
         "shots" => bench_sets::shots(seconds),
         "standing" => scenes::standing(seconds),
+        "impacts" => scenes::impacts(seconds),
         "realtime" => bench_sets::regimes(seconds),
         other => panic!("--set {other}: stress_bench_oracle runs realtime, accuracy, shots or standing (the others need stress_bench)"),
     };
@@ -74,7 +75,7 @@ fn main() {
             println!(
                 "{}",
                 serde_json::json!({"solver": solver, "config": config, "features": overrides.iter().map(|(n, on)| format!("{n}={}", if *on { "on" } else { "off" })).collect::<Vec<_>>(), "regime": name, "repeat": repeat, "seconds": seconds, "frame_dt": scene.sim.frame_dt,
-                    "frame_ms": run.frames, "frame_wait_ms": Vec::<f64>::new(), "ram": run.ram, "shot_v0": bench_sets::shot_v0(&scene), "shot_v": run.shot_v, "shot_depth": run.shot_p.and_then(|p| bench_sets::shot_depth(&scene, p)), "fragments": run.fragments, "broken_bonds": run.broken, "redone_frames": run.redone, "unverified_fractures": 0, "profile": serde_json::Value::Null, "metrics": run.metrics, "digest": run.digest})
+                    "frame_ms": run.frames, "frame_wait_ms": Vec::<f64>::new(), "ram": run.ram, "shot_v0": bench_sets::shot_v0(&scene), "shot_v": run.shot_v, "shot_depth": run.shot_p.and_then(|p| bench_sets::shot_depth(&scene, p)), "fragments": run.fragments, "broken_bonds": run.broken, "redone_frames": run.redone, "unverified_fractures": 0, "profile": serde_json::Value::Null, "metrics": run.metrics, "damage": run.damage, "digest": run.digest})
             );
         }
     }

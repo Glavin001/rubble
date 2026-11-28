@@ -293,3 +293,90 @@ scale, and not a defect.
    skyline-stable's bonds, and which of its bonds carry bending.
 3. Score a pack with authored limits (elastic below fatal) on a standing-load scene. That
    measures the gradual damage path, which this plate does not exercise.
+
+## Addendum (2026-11-28): the 13 bonds section bending breaks in the idle house
+
+The second destruction scorecard's `blast_gpu_section` row (`stress_bench --solver
+fracture-gpu --config blast_gpu --section-bending on`) breaks 13 bonds of `house_idle`;
+the reference breaks none. Which bonds, carrying what, and is the reference right?
+
+- Date 2026-11-28. M3 Max, wgpu on Metal, release builds, branch `claude/doc-impacts`
+  (the instrument's `house` mode and `BLAST_DIAG_BONDS` are in commit `a21a701db`, on top of
+  `01cf3132e`). No solver behaviour, shader, limit or default was changed.
+- Raw outputs: `blast-gpu-standing-loads/house_section_cpu.txt`, `house_section_gpu.txt`.
+
+```bash
+cd engine/stress-oracle
+cargo build --offline --release -p stress-rubble --features gpu --example blast_standing_loads
+STRESS_BLAST_SECTION_BENDING=1 target/release/examples/blast_standing_loads house 15        # CPU, f64
+cd ../.. && python3 engine/scripts/with-gpu-lock.py --limit 240 -- env RUBBLE_GPU_LOCK=0 \
+  STRESS_BLAST_SECTION_BENDING=1 BLAST_DIAG_BONDS=1 \
+  engine/stress-oracle/target/release/examples/blast_standing_loads gpu house_idle 15
+```
+
+**Which bonds.** The GPU breaks 11 bonds in frame 0 (363, 621, 622, 633, 634, 655, 656, 666,
+667, 668, 674) and 2 in frame 1 (388, 650), all by the solver (health 0), none by the
+fracture; no piece separates (0 pieces: the house stays one body with 13 bonds gone). The
+CPU f64 solve of the same graph (`house`, the solver's per-frame budget) puts exactly the
+same 11 over a limit in frame 0, and its converged solve 12 (those 11 and 864). The GPU's
+two in frame 1 (388 is 363's mirror on the other long wall; 650 is a wall-top bond like 621)
+are the redistribution after the first 11: in frame 1's input they were at 0.80 and 0.94 of
+their limit. After frame 1 nothing more breaks; the most loaded remaining bond (109) sits at
+0.997 of its limit at frame 14.
+
+**What they are.** All are mortar joints (the house pack's brick and stone joints:
+tension 0.3 MPa, compression 8 MPa, shear 0.4 MPa, stress-ref `Material::mortar`), at the
+wall tops (z = 2.7 to 2.9 m) and two in the roof (z = 3.57, 4.21). Each joins two large
+chunks (140 to 270 kg) whose centres are 0.9 to 3.2 m apart through a small shared patch
+(0.13 to 0.33 m on a side), and the patch's centroid lies 0.8 to 1.4 m off the midpoint
+between the two centres (363: 0.10 m).
+
+| Bond | Side m | Centres apart m | Centroid off midpoint m | Section bending / limit | Capped gain / limit | Load path twin: tension, compression / strength |
+|---|---|---|---|---|---|---|
+| 363 | 0.143 | 0.88 | 0.10 | 1.39 | 0.11 | 0.033, 0.000 |
+| 621 | 0.327 | 2.04 | 0.86 | 1.12 | 0.016 | -0.085, 0.006 |
+| 622 | 0.272 | 3.01 | 1.28 | 1.89 | 0.014 | -0.137, 0.011 |
+| 633 | 0.212 | 2.04 | 0.99 | 1.38 | 0.012 | -0.022, 0.004 |
+| 634 | 0.212 | 2.87 | 1.41 | 1.88 | 0.017 | -0.041, 0.005 |
+| 655 | 0.325 | 1.92 | 0.95 | 1.01 | 0.016 | -0.084, 0.005 |
+| 656 | 0.131 | 3.20 | 1.33 | 3.71 | 0.017 | -0.126, 0.008 |
+| 666 | 0.331 | 2.72 | 1.40 | 1.31 | 0.013 | -0.062, 0.005 |
+| 667 | 0.212 | 2.03 | 0.98 | 1.51 | 0.012 | -0.024, 0.004 |
+| 668 | 0.212 | 2.87 | 1.41 | 2.26 | 0.016 | -0.053, 0.005 |
+| 674 | 0.178 | 2.43 | 0.81 | 3.21 | 0.018 | -0.101, 0.007 |
+| 864 | 0.133 | 2.01 | 0.97 | 1.09 | 0.037 | -0.177, 0.020 |
+
+(CPU, f64 converged solve under gravity; "limit" is the largest of tension, compression
+and shear over the material's fatal limit.)
+
+**Why the solver puts them over.** The solver's wrench for a bond acts at the midpoint
+between the two chunk centres. With section bending on it is moved to the bond's centroid,
+`M_c = M_P + (c - P) x F` (stress-ref `bond_stress_of`; the GPU's `blast_material.slang` does
+the same), and the bending is `6 |M_c| / a^3` on the square patch of the bond's area. On these
+bonds the transfer term dominates: bond 621 carries 2.7 kN, nearly vertical, and its centroid
+is 0.86 m off the midpoint, so `|M_c|` is about 2.3 kN m (the solver's own moment at the
+midpoint is 0.18 kN m), and on a 0.327 m patch `6 x 2.3e3 / 0.035 = 0.39 MPa` of bending
+against mortar's 0.3 MPa tension. The tension is the transferred moment's, not a load the
+joint carries: with the capped gain the same wrench is at 1 to 4 % of the limit.
+
+**Is the reference right that they hold?** Yes, by two independent checks:
+- The load path's f64 twin (stress-ref `load_path`, the house's geometric sections and
+  stiffnesses, gravity on every chunk; the model the `load_path*` rows run) puts all twelve
+  in compression or at most 3 % of the tensile strength (363), with compression at most 2 %
+  of 8 MPa, and its largest fibre stress over every bond of the house is 0.37 of the
+  strength (bond 600, not one of these).
+- Statics: these are bed joints under the wall tops and the roof, loaded by the weight
+  above them. Bond 621's 2.7 kN over its 0.107 m^2 patch is 25 kPa of compression, 0.3 % of
+  the mortar's strength; a joint under a vertical load whose resultant lies within its patch
+  carries no tension. The 0.8 to 1.4 m lever exists only in the solver's representation (a
+  force between two far-apart chunk centres), not in the wall.
+
+**What it means.** On a pack with large chunks joined through small, off-centre patches
+(as this house pack is; other packs not checked), the section-bending option of vibe-land's GPU stress solver turns
+the transfer from the centre midpoint to the centroid into bending that the joint does not
+carry, and breaks sound mortar joints under the house's own weight. On the cantilever plate
+(cubes, centroid on the line between centres) the transfer is zero and the option is right.
+So the option is not usable on packs as it stands; the load path does not have this error
+(it holds every one of these bonds and breaks the plate). Not measured: an authored section
+(Shardwright moduli) for these bonds, and whether the solver's wrench taken at the centroid
+in the first place (rather than moved there) would remove the excess.

@@ -21,6 +21,10 @@ Per scene and configuration:
     initial direction (`shot_v` on `shot_v0`) above max(5 % of its initial speed, 2 m/s),
     and lines without the vectors (older benches) to its exit speed `ram` (a ball that
     rebounds fast then counts as through): each less exact than the one before.
+    With a damage class on both lines (`damage.class`: held / holed / toppled per
+    structure, joined by "+": crates/stress-rubble/src/bench_sets.rs `damage`, one function
+    for the reference and the fracture world), the class is the pair, "through, holed",
+    and both must match; a line without one (older benches) is classed by passage alone.
   - standing scenes (no shot, `shot_v0` null, or one at rest, such as a weight set on a
     plate; a line with no `shot_v0` at all needs `--kind`):
     **breaks** when at least one bond broke, else **stands**. (Not "collapse": a single
@@ -119,6 +123,20 @@ def outcome(line: dict, kind: str, v0) -> str:
     return "breaks" if line["broken_bonds"] >= 1 else "stands"
 
 
+def damage_class(line: dict) -> str | None:
+    """The line's damage class (held / holed / toppled per structure), if it has one."""
+    return (line.get("damage") or {}).get("class")
+
+
+def classed(line: dict, kind: str, v0, ref: dict) -> str:
+    """The outcome class: passage (through / stops, or breaks / stands), and for an impact
+    with a damage class on both `line` and the reference `ref`, the pair."""
+    passage = outcome(line, kind, v0)
+    if kind == "impact" and damage_class(line) and damage_class(ref):
+        return f"{passage}, {damage_class(line)}"
+    return passage
+
+
 def log2_ratio(x: float, ref: float) -> float:
     return math.log2((x + 1.0) / (ref + 1.0))
 
@@ -164,7 +182,7 @@ def score(reference: list[dict], runs: dict[str, list[dict]], kinds: dict[str, s
             "kind": kind,
             "initial_speed": s0,
             "frame_dt": ref.get("frame_dt"),
-            "reference": {"outcome": outcome(ref, kind, v0), "exit_speed": ref["ram"], "broken_bonds": ref["broken_bonds"], "fragments": ref["fragments"], "digest": ref.get("digest"), "frames": frame_stats(rlines)},
+            "reference": {"outcome": outcome(ref, kind, v0), "damage": damage_class(ref), "exit_speed": ref["ram"], "broken_bonds": ref["broken_bonds"], "fragments": ref["fragments"], "digest": ref.get("digest"), "frames": frame_stats(rlines)},
             "configs": {},
         }
         for name, lines in runs.items():
@@ -176,13 +194,15 @@ def score(reference: list[dict], runs: dict[str, list[dict]], kinds: dict[str, s
             if "failed" in first:
                 scene["configs"][name] = {"failed": first["failed"], "score": 0.0}
                 continue
-            got = outcome(first, kind, v0)
+            got = classed(first, kind, v0, ref)
+            want = classed(ref, kind, v0, first)
             err = first["ram"] - ref["ram"]
             bonds = log2_ratio(first["broken_bonds"], ref["broken_bonds"])
             digests = sorted({l.get("digest") for l in mine if "failed" not in l})
             scene["configs"][name] = {
                 "outcome": got,
-                "match": got == scene["reference"]["outcome"],
+                "match": got == want,
+                "reference_outcome": want,
                 "exit_speed": first["ram"],
                 "exit_speed_error": err,
                 "broken_bonds": first["broken_bonds"],
@@ -192,7 +212,7 @@ def score(reference: list[dict], runs: dict[str, list[dict]], kinds: dict[str, s
                 "frames": frame_stats(mine),
                 "repeats": len(mine),
                 "repeats_agree": len(digests) <= 1,
-                "score": score_scene(kind, got == scene["reference"]["outcome"], err, s0, bonds),
+                "score": score_scene(kind, got == want, err, s0, bonds),
             }
         scenes.append(scene)
     # The scenes in the first run's order (the bench's set order), then the rest.
@@ -241,7 +261,8 @@ def markdown(result: dict) -> str:
         frames = f"{fmt(rf['median_ms'])} / {fmt(rf['p95_ms'])} / {fmt(rf['worst_after_warmup_ms'])}" if rf else "—"
         dt = s.get("frame_dt")
         frame = f", {fmt(1000 * dt, 0)} ms frames" if dt and abs(dt - 1 / 60) > 1e-9 else ""
-        out.append(f"| {s['regime']} ({s['kind']}, {fmt(s['initial_speed'], 0)} m/s{frame}) | reference | {r['outcome']} | {exit_ref} | {r['broken_bonds']:.0f} | {r['fragments']:.0f} | {frames} | |")
+        rclass = f"{r['outcome']}, {r['damage']}" if r.get("damage") else r["outcome"]
+        out.append(f"| {s['regime']} ({s['kind']}, {fmt(s['initial_speed'], 0)} m/s{frame}) | reference | {rclass} | {exit_ref} | {r['broken_bonds']:.0f} | {r['fragments']:.0f} | {frames} | |")
         for n in names:
             c = s["configs"][n]
             if c.get("missing") or c.get("failed"):
