@@ -311,6 +311,10 @@ impl CudaFractureWorld {
         let (atom, at, bytes) = self.fracture.counters_at();
         let host = self.slots[k].host;
         let stream = self.sim.stream;
+        let before = match self.fracture.profile.as_mut() {
+            Some(p) => Some(p.mark(stream)?),
+            None => None,
+        };
         let (counters, _) = self
             .sim
             .buffer(engine_exec::rigid_plan::COUNTERS_BINDING as usize);
@@ -328,6 +332,11 @@ impl CudaFractureWorld {
                 .map_err(backend)?;
             }
             result::event::record(self.slots[k].event, stream).map_err(backend)?;
+        }
+        if let (Some(p), Some(a)) = (self.fracture.profile.as_mut(), before) {
+            let b = p.mark(stream)?;
+            p.group = "readback";
+            p.copied("status ring copy", a, b);
         }
         self.slots[k].frame = self.frame;
         self.in_flight.push_back(k);

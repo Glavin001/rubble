@@ -22,6 +22,7 @@
 #   tools/destruction-matrix/run.sh --noise [ROW ...]   the two-build form with the working
 #       tree's build against itself (the noise the threshold is set from).
 #   FRAMES=n frames a row (default: the fixture's, 60). LINES=1 each row's frame lines.
+#   TOP=n the kernels listed a row (default 8).
 #   MODAL_OPTS="--gpu L4 ..." passes gpu_run options.
 #
 # The fixtures are untracked but three (make.sh writes them; the scale row's is 6.5 MB):
@@ -43,6 +44,7 @@ done
 extra=""
 [ -n "${FRAMES:-}" ] && extra="$extra --frames $FRAMES"
 [ "${LINES:-}" = 1 ] && extra="$extra --lines"
+[ -n "${TOP:-}" ] && extra="$extra --top $TOP"
 envs=""
 for k in THRESHOLD NOISE_MS PROCS; do
   v="$(printenv "$k" || true)"

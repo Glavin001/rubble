@@ -26,8 +26,8 @@ pub struct LaunchTimes {
     /// Events made so far, reused frame to frame.
     pool: Vec<sys::CUevent>,
     used: usize,
-    /// Each launch: its group, module, entry and its two events' places in `pool`.
-    marks: Vec<(&'static str, Module, &'static str, usize, usize)>,
+    /// Each launch (or copy): its group, its name and its two events' places in `pool`.
+    marks: Vec<(&'static str, String, usize, usize)>,
     /// The group the next launches belong to.
     pub group: &'static str,
 }
@@ -57,18 +57,23 @@ impl LaunchTimes {
 
     /// The launch between events `a` and `b` (from [`Self::mark`]).
     pub fn launched(&mut self, module: Module, entry: &'static str, a: usize, b: usize) {
-        self.marks.push((self.group, module, entry, a, b));
+        self.marks
+            .push((self.group, format!("{}.{entry}", module.name()), a, b));
+    }
+
+    /// A copy between events `a` and `b` (the status ring's readback), named `what`.
+    pub fn copied(&mut self, what: &'static str, a: usize, b: usize) {
+        self.marks.push((self.group, what.to_string(), a, b));
     }
 
     /// The launches since the last call, summed by group and kernel in their first
     /// launch's order; the events are kept for the next frame. The stream must be done.
     pub fn take(&mut self) -> Result<Vec<KernelTime>, ExecError> {
         let mut out: Vec<KernelTime> = Vec::new();
-        for (group, module, entry, a, b) in std::mem::take(&mut self.marks) {
+        for (group, kernel, a, b) in std::mem::take(&mut self.marks) {
             let ms = f64::from(
                 unsafe { result::event::elapsed(self.pool[a], self.pool[b]) }.map_err(backend)?,
             );
-            let kernel = format!("{}.{entry}", module.name());
             match out
                 .iter_mut()
                 .find(|t| t.group == group && t.kernel == kernel)
