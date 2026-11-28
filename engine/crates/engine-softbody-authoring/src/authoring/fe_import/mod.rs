@@ -1,0 +1,44 @@
+//! FE import's back end: the **coarse car** ([`coarse`]), the format a converter of
+//! finite-element car models writes (every node, mass, beam, yield, break and group it
+//! decides, and nothing the emitter derives), its checks ([`validate`]), the springs and
+//! dampers fitted to the 2 kHz step by the generator's fit ([`fit`]), the vehicle folder the
+//! generated cars have ([`emit`]), and the gate: the folder reloaded and linted ([`gate`]).
+//!
+//! ```text
+//! coarse.json --CoarseCar::from_json--> fit::fit --emit::files--> <name>/... --gate::gate--> lint
+//! ```
+//!
+//! CLI: `cargo run --release -p engine-softbody-lab --example fe_emit -- COARSE.json --out DIR`.
+//! Guide: `engine/docs/fe-import.md`, "The coarse car".
+
+pub mod coarse;
+pub mod emit;
+pub mod fit;
+pub mod gate;
+pub mod validate;
+
+pub use coarse::CoarseCar;
+
+/// A coarse car converted: the car, its files (path relative to the output directory,
+/// bytes), what the fit did, and the gate's verdict on the files.
+pub struct Converted {
+    pub car: CoarseCar,
+    pub files: Vec<(String, Vec<u8>)>,
+    pub fit: fit::FitReport,
+    pub gate: gate::Gate,
+}
+
+/// Everything from a coarse car's JSON to the gated files. Err: the coarse car is invalid,
+/// or its files do not load.
+pub fn convert(text: &str) -> Result<Converted, String> {
+    let car = CoarseCar::from_json(text)?;
+    let fitted = fit::fit(&car);
+    let files = emit::files(&car, &fitted);
+    let gate = gate::gate(&car, &files)?;
+    Ok(Converted {
+        car,
+        files,
+        fit: fitted.report,
+        gate,
+    })
+}

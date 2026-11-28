@@ -40,14 +40,17 @@ pub fn template_with(design: &str, params: Option<&str>) -> Result<Template, Str
 /// A local imported vehicle (`local:<folder>/<pc>`, `crash_reference::family::LOCAL`): the
 /// folder's `.jbeam` files and that `.pc` under `RUBBLE_LOCAL_MODS` (the directory of converted
 /// mods, e.g. a checkout's `engine/crates/engine-webgpu/__mods`). Local content only: nothing
-/// in the repo's tests or builds names one.
+/// in the repo's tests or builds names one. The `crash.json` beside the `.pc`, when the folder
+/// lists one (an FE-converted car's, `authoring::fe_import::emit`), gives its crash zones and
+/// gauges; a folder without one (a converted BeamNG car) has none, as before.
 fn local_template(design: &str, local: &str) -> Result<Template, String> {
     let root = std::env::var("RUBBLE_LOCAL_MODS").map_err(|_| format!("{design}: set RUBBLE_LOCAL_MODS to the directory of converted mods (it holds {})", local.split('/').next().unwrap_or(local)))?;
     let (folder, pc) = local.split_once('/').ok_or_else(|| format!("{design}: local:<folder>/<path of its .pc>"))?;
     let base = std::path::Path::new(&root).join(folder);
     let list: Vec<String> = serde_json::from_slice(&std::fs::read(base.join("files.json")).map_err(|e| format!("{design}: {}: {e}", base.join("files.json").display()))?).map_err(|e| format!("{design}: files.json: {e}"))?;
+    let zones = std::path::Path::new(pc).with_file_name("crash.json");
     let mut files = Vec::new();
-    for f in list.iter().filter(|f| f.ends_with(".jbeam") || f.as_str() == pc) {
+    for f in list.iter().filter(|f| f.ends_with(".jbeam") || f.as_str() == pc || std::path::Path::new(f) == zones) {
         files.push((f.clone(), std::fs::read(base.join(f)).map_err(|e| format!("{design}: {f}: {e}"))?));
     }
     if !files.iter().any(|(f, _)| f == pc) {

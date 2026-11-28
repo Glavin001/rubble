@@ -540,7 +540,7 @@ fn bind_meshes(r: &mut Rig, parts: &[MechPart], ids: &HashMap<String, usize>) {
 /// wall broke the left cab mount alone. Each beam whose mirror image (x → −x, within
 /// 1 mm, the design's positions) is a beam takes the lower of the two springs and that
 /// one's damping: only ever lower, so the bound still holds. Returns the beams changed.
-fn mirror_springs(r: &mut Rig) -> usize {
+pub fn mirror_springs(r: &mut Rig) -> usize {
     let key = |g: Vec3| {
         (
             (g.x * 1e3).round() as i64,
