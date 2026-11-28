@@ -175,8 +175,9 @@ pub fn node_cap(kind: Kind, mass_kg: f64) -> usize {
 }
 
 
-/// Where group `g` needs surface nodes ([`super::skin_nodes::add`] adds them): where its own
-/// outer surface (its steel, not the glass or trim standing in) lies farther than
+/// Where group `g` needs surface nodes ([`super::skin_nodes::add`] adds them): where its
+/// outer surface (its steel and the trim it carries, a bolted fender, a cover; not glass)
+/// lies farther than
 /// [`SURFACE_GAP`] from every node of the group on it (within 3 cm), a node there, farthest
 /// first, at least `min_sep` from every node of the group (its beams' least length), not
 /// under `ground`, and up to the group's [`node_cap`]. `have`: the group's nodes; `mirror`:
@@ -189,11 +190,11 @@ pub fn surface_nodes(samples: &[Sample], have: &[DVec3], cls: &Classification, g
     let mut count = have.len();
     let cap = node_cap(kind, mass_kg);
     let all = super::summary::Grid::new(samples.iter().map(|s| s.p).collect(), 0.05);
-    let cand: Vec<DVec3> = samples.iter().filter(|s| s.kind == OWN && s.p.y >= ground && (!mirror || s.p.x > -snap)).map(|s| s.p).collect();
+    let cand: Vec<DVec3> = samples.iter().filter(|s| s.kind != GLASS && s.p.y >= ground && (!mirror || s.p.x > -snap)).map(|s| s.p).collect();
     let both = |q: DVec3| if mirror { vec![q, DVec3::new(-q.x, q.y, q.z)] } else { vec![q] };
     let mut near = vec![f64::MAX; cand.len()];
     let mut skin = vec![f64::MAX; cand.len()];
-    let mut add = |q: DVec3, on: bool, near: &mut Vec<f64>, skin: &mut Vec<f64>| {
+    let add = |q: DVec3, on: bool, near: &mut Vec<f64>, skin: &mut Vec<f64>| {
         for m in both(q) {
             for (i, c) in cand.iter().enumerate() {
                 let e = c.distance(m);
