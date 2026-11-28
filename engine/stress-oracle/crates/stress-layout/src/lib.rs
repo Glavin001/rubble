@@ -6,6 +6,9 @@
 
 pub mod joint;
 pub mod plan;
+pub mod fracture;
+pub mod fracture_setup;
+pub mod fracture_writes;
 
 
 use stress_ref::math::{Mat3, Quat, Vec3};

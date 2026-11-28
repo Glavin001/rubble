@@ -1,0 +1,206 @@
+//! The fracture's set-up and frame writes as data (`fracture_setup`, `fracture_writes`),
+//! on the CPU: the binding table, every buffer once and sized by the layout, and the
+//! host's writes (the frame state written only off its sequence, the quiet gate, the
+//! host's breaks once each, placed and retired tables). stress-gpu's
+//! `tests/fracture_setup.rs` checks the wgpu host makes and writes exactly these.
+
+use stress_layout::fracture::{Base, Capacity, CrushTables, Events, FractureTables, Layout, Shot, MAX_SHOTS};
+use stress_layout::fracture_setup::{self as setup, Access, Bind, Buffer, Init, Kind, BINDINGS};
+use stress_layout::fracture_writes::{self as writes, FrameState};
+use stress_layout::plan::arg;
+
+/// A row of `n` unit chunks bonded in a line on body 0, with strike geometry.
+fn row(n: u32) -> FractureTables {
+    let mut t = FractureTables { max_bodies: n + 8, pool_cap: 16, dt: 1.0 / 60.0, band: 0.1, ..Default::default() };
+    for k in 0..n {
+        t.chunks.push([[k as f32, 0.0, 0.0, 1.0], [0.2; 4], [0.0, 0.0, f32::from_bits(k), f32::from_bits(1)], [3e10, 0.2, 1.0, 0.5]]);
+        t.info.push(0);
+        t.parts.push([[k as f32, 0.0, 0.0, f32::from_bits(k)], [0.0, 0.0, 0.0, 1.0]]);
+        t.chunk_body.push(0);
+        t.geometry.push([[k as f32, 0.0, 0.0, 0.87], [0.5, 0.5, 0.5, 2e10], [0.0, 0.0, 0.0, 1.0]]);
+        if k + 1 < n {
+            t.bonds.push([k, k + 1, 1f32.to_bits(), 0]);
+        }
+    }
+    let b = n + 2;
+    t.frames = vec![[[0.0; 4], [0.0, 0.0, 0.0, 1.0]]; b as usize];
+    t.free = (0..b).map(|s| (s != 0) as u32).collect();
+    t
+}
+
+fn room(t: &FractureTables) -> Capacity {
+    Capacity { chunks: t.chunk_count() + 3, bonds: t.bond_count() + 2, parts: t.parts.len() as u32 + 1, events: Events { broken: 8, moved: 4, frames: 2 } }
+}
+
+#[test]
+fn the_binding_table_names_each_slot_once() {
+    for (i, b) in BINDINGS.iter().enumerate() {
+        assert!(!BINDINGS[..i].contains(b), "{b:?} bound twice");
+    }
+    // The fracture module's slots as `fracture.slang` declares them: U uniform, R
+    // read-only storage, W read-write storage.
+    let access: String = BINDINGS.iter().map(|b| match b.access() {
+        Access::Uniform => 'U',
+        Access::Read => 'R',
+        Access::ReadWrite => 'W',
+    }).collect();
+    assert_eq!(access, "URRRWWWWWWRRWWURURWWRRRRWWRWU");
+    // Every slot but the engine's and the ingest's is the fracture's own, of the slot's kind.
+    let s = setup::setup(&row(4), room(&row(4))).expect("set-up");
+    for b in BINDINGS {
+        let external = matches!(b, Bind::EngineBodies | Bind::EngineColliders | Bind::EngineContacts | Bind::IngestColliderInfo | Bind::IngestManifolds | Bind::IngestSort);
+        match b.own() {
+            None => assert!(external, "{b:?}"),
+            Some(own) => {
+                assert!(!external, "{b:?}");
+                let kind = s.buffer(own).kind;
+                assert_eq!(kind == Kind::Uniform, b.access() == Access::Uniform, "{b:?} is {own:?}, {kind:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn every_buffer_is_set_up_once_and_sized_by_the_layout() {
+    for crush in [false, true] {
+        let mut t = row(5);
+        if crush {
+            let (n, e) = (t.chunks.len(), t.bonds.len());
+            t.crush = Some(CrushTables { chunks: vec![[[1e6, 1e5, 0.4, 1e3], [1.0, 1.0, f32::from_bits(1), 1.0]]; n], bonds: vec![[0.0, 0.0, 0.0, 1.0]; e], conserve: true, fragments: 2, pool: vec![[9, 10]; 3], max_events: 2, ..Default::default() });
+        }
+        let room = if crush { Capacity { chunks: t.chunk_count(), ..room(&t) } } else { room(&t) };
+        let s = setup::setup(&t, room).expect("set-up");
+        let ids: Vec<Buffer> = s.buffers.iter().map(|b| b.buf).collect();
+        assert_eq!(ids, Buffer::ALL.to_vec(), "every buffer once, in order");
+        let l: Layout = s.layout;
+        assert_eq!((l.n, l.e, l.b), (room.chunks, room.bonds, t.body_count()));
+        for spec in &s.buffers {
+            assert!(spec.size >= 16, "{:?}", spec.buf);
+            if let Init::Bytes(b) = &spec.init {
+                assert!(b.len() as u64 <= spec.size, "{:?}", spec.buf);
+            }
+            if spec.kind == Kind::Uniform {
+                assert_eq!(spec.size % 16, 0, "{:?}", spec.buf);
+            }
+        }
+        let size = |b: Buffer| s.buffer(b).size;
+        assert_eq!(size(Buffer::Work), 4 * l.work_words() as u64);
+        let cover = if crush { l.cover_words() } else { 0 };
+        assert_eq!(size(Buffer::Atom), (4 * (l.atom_words() + cover) as u64).next_multiple_of(16));
+        assert_eq!(size(Buffer::Chunks), 64 * l.n as u64);
+        assert_eq!(size(Buffer::Bonds), 16 * l.e as u64);
+        assert_eq!(size(Buffer::Info), 4 * l.n as u64);
+        assert_eq!(size(Buffer::Frames), 16 * (2 * l.b + 9 * l.n + 3 * l.b + 3 * room.events.frames) as u64);
+        assert_eq!(size(Buffer::Args), 12 * arg::COUNT);
+        assert_eq!(size(Buffer::Geometry), 48 * l.n as u64);
+        assert_eq!(size(Buffer::Shots), 32 * MAX_SHOTS as u64);
+        assert_eq!(s.buffer(Buffer::Args).kind, Kind::Indirect);
+        assert_eq!(s.crush_on, crush);
+        assert_eq!(s.crush.enabled, crush as u32);
+        // work: the chunks' bodies (NONE past those in use), the bonds in use intact.
+        let work = s.buffer(Buffer::Work).contents();
+        let word = |i: u32| u32::from_le_bytes(work[4 * i as usize..4 * i as usize + 4].try_into().unwrap());
+        assert_eq!(word(0), 0);
+        assert_eq!(word(l.n - 1), if crush { 0 } else { setup::NONE });
+        assert_eq!(word(l.w_alive()), 1);
+        assert_eq!(word(l.w_alive() + l.e - 1), 0, "a bond past those in use is broken");
+        assert_eq!(word(l.w_free()), 0);
+        assert_eq!(word(l.w_free() + 1), 1);
+        // The params as set up.
+        assert_eq!((s.params.chunk_count, s.params.chunk_used, s.params.bond_count, s.params.bond_used), (l.n, t.chunk_count(), l.e, t.bond_count()));
+    }
+}
+
+#[test]
+fn set_up_errors_are_the_hosts() {
+    let t = row(3);
+    let tight = Capacity { chunks: 2, ..room(&t) };
+    assert!(setup::setup(&t, tight).unwrap_err().contains("room for"));
+    let mut odd = row(3);
+    odd.contact_sweeps = 3;
+    assert!(setup::setup(&odd, room(&odd)).unwrap_err().contains("even count"));
+}
+
+#[test]
+fn the_frame_state_is_written_only_off_its_sequence() {
+    let t = row(4);
+    let l = setup::setup(&t, room(&t)).expect("set-up").layout;
+    let mut st = FrameState::default();
+    // The first frame writes the words before its advance.
+    let w = st.sync_frame(&l, 10, None, true).expect("first frame");
+    assert_eq!((w.buf, w.offset), (Buffer::Work, 4 * l.w_frame() as u64));
+    assert_eq!(w.bytes, bytemuck::cast_slice::<u32, u8>(&[0, 9, 9]).to_vec());
+    // In sequence: nothing.
+    assert!(st.sync_frame(&l, 11, None, true).is_none());
+    assert!(st.sync_frame(&l, 12, None, true).is_none());
+    // A split at the same step without an advance: nothing; a skipped step writes.
+    assert!(st.sync_frame(&l, 12, None, false).is_none());
+    let w = st.sync_frame(&l, 15, None, true).expect("off the sequence");
+    // Parity after 3 advances is 1; the words before this one's advance.
+    assert_eq!(w.bytes, bytemuck::cast_slice::<u32, u8>(&[1, 14, 14]).to_vec());
+    // A log stamp of the host's own.
+    let w = st.sync_frame(&l, 16, Some(100), true).expect("a new stamp");
+    assert_eq!(w.bytes, bytemuck::cast_slice::<u32, u8>(&[0, 15, 99]).to_vec());
+}
+
+#[test]
+fn the_quiet_gate_resets_once() {
+    let st = FrameState::default();
+    let w = st.quiet(true).expect("the first gated frame zeroes the streak");
+    assert_eq!((w.buf, w.offset, w.bytes.len()), (Buffer::Sizes, 12 * arg::Q_STATE + 4, 4));
+    assert!(st.quiet(true).is_none());
+    // A frame without the gate resets it for the next gated one.
+    assert!(st.quiet(false).is_none());
+    assert!(st.quiet(true).is_some());
+    st.reset_quiet();
+    assert!(st.quiet(true).is_some());
+    assert!(st.quiet(true).is_none());
+}
+
+#[test]
+fn host_breaks_are_written_once_each() {
+    let t = row(6);
+    let l = setup::setup(&t, room(&t)).expect("set-up").layout;
+    let mut st = FrameState::default();
+    assert_eq!(st.host_breaks(&l), (None, 0));
+    st.break_bonds_sparse(&l, &[4, 1, 4, 2]);
+    let (w, n) = st.host_breaks(&l);
+    let w = w.expect("breaks");
+    assert_eq!(n, 3);
+    assert_eq!((w.buf, w.offset), (Buffer::Work, 4 * l.w_host_breaks() as u64));
+    assert_eq!(w.bytes, bytemuck::cast_slice::<u32, u8>(&[3, 1, 2, 4]).to_vec());
+    assert_eq!(st.host_breaks(&l), (None, 0), "written once");
+}
+
+#[test]
+fn appends_retires_and_shots_write_their_words() {
+    let t = row(4);
+    let s = setup::setup(&t, room(&t)).expect("set-up");
+    let (l, mut p) = (s.layout, s.params);
+    let geometry = s.buffer(Buffer::Geometry).size;
+    let mut more = row(2);
+    more.bonds = vec![[4, 5, 2f32.to_bits(), 0]];
+    let at = Base { chunk: 4, bond: 3, part: 4 };
+    let (ws, r) = writes::append(&l, &mut p, 8, geometry, at, &more, &[(1, [[1.0; 4], [0.0, 0.0, 0.0, 1.0]])], &[3, 2, 5], None);
+    r.expect("placed");
+    let bufs: Vec<Buffer> = ws.iter().map(|w| w.buf).collect();
+    // chunks, info, bodies, geometry, bonds, alive, parts, a frame, the free slots (a write
+    // per run: 2..=3, then 5), the params, the scan.
+    assert_eq!(bufs, [Buffer::Chunks, Buffer::Info, Buffer::Work, Buffer::Geometry, Buffer::Bonds, Buffer::Work, Buffer::Parts, Buffer::Frames, Buffer::Work, Buffer::Work, Buffer::Params, Buffer::ScanNew]);
+    assert_eq!((ws[8].offset, ws[8].bytes.len()), (4 * (l.w_free() + 2) as u64, 8));
+    assert_eq!((ws[9].offset, ws[9].bytes.len()), (4 * (l.w_free() + 5) as u64, 4));
+    assert_eq!((p.chunk_used, p.bond_used), (6, 4));
+    // Past the room: an error and nothing written.
+    let (ws, r) = writes::append(&l, &mut p, 6, geometry, Base { chunk: 6, bond: 0, part: 0 }, &more, &[], &[], None);
+    assert!(r.is_err() && ws.is_empty());
+    let ws = writes::retire(&l, Base { chunk: 1, bond: 0, part: 0 }, 2, 1, &[4]);
+    assert_eq!(ws.len(), 3);
+    assert_eq!(ws[0].bytes, bytemuck::cast_slice::<u32, u8>(&[setup::NONE; 2]).to_vec());
+    let shot = Shot { body: 2, bound: 0.1, face: 0.05, mass: 1.0, modulus: 1e11, launch: 1 };
+    let ws = writes::shots(&l, &mut p, geometry, &[shot]).expect("shots");
+    assert_eq!((ws.len(), ws[0].buf, ws[0].bytes.len(), p.shot_count), (2, Buffer::Shots, 32, 1));
+    assert!(writes::shots(&l, &mut p, 16, &[shot]).is_err(), "shots need the strike geometry");
+    assert!(writes::contact_rows(&mut p, 0).is_none());
+    assert!(writes::contact_rows(&mut p, 9).is_some());
+    assert!(writes::contact_rows(&mut p, 9).is_none());
+}
