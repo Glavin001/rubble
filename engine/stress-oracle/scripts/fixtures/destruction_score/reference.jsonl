@@ -1,0 +1,4 @@
+{"solver":"oracle","config":"realtime","regime":"shot","repeat":0,"frame_ms":[100,100,100],"ram":40.0,"fragments":10,"broken_bonds":63,"digest":"r1","shot_v0":[0,100,0],"shot_v":[0,40,-1]}
+{"solver":"oracle","config":"realtime","regime":"bounce","repeat":0,"frame_ms":[],"ram":3.0,"fragments":1,"broken_bonds":0,"digest":"r2","shot_v0":[0,20,0],"shot_v":[0,-3,0]}
+{"solver":"oracle","config":"realtime","regime":"plate","repeat":0,"frame_ms":[],"ram":2.0,"fragments":2,"broken_bonds":3,"digest":"r3","shot_v0":[0,0,0],"shot_v":[0,0,-2]}
+{"solver":"oracle","config":"realtime","regime":"idle","repeat":0,"frame_ms":[],"ram":0.0,"fragments":1,"broken_bonds":0,"digest":"r4"}

@@ -1,0 +1,5 @@
+{"solver":"fracture-gpu","config":"a","regime":"shot","repeat":0,"frame_ms":[50,1,2,3,4,5,6,7,8,9],"ram":20.0,"fragments":10,"broken_bonds":127,"digest":"a1","shot_v0":[0,100,0],"shot_v":[0,20,0]}
+{"solver":"fracture-gpu","config":"a","regime":"shot","repeat":1,"frame_ms":[60,1,2,3,4,5,6,7,8,10],"ram":20.0,"fragments":10,"broken_bonds":127,"digest":"a2","shot_v0":[0,100,0],"shot_v":[0,20,0]}
+{"solver":"fracture-gpu","config":"a","regime":"bounce","repeat":0,"frame_ms":[1],"ram":15.0,"fragments":1,"broken_bonds":0,"digest":"a3","shot_v0":[0,20,0],"shot_v":[0,-15,0]}
+{"solver":"fracture-gpu","config":"a","regime":"plate","repeat":0,"frame_ms":[1],"ram":0.0,"fragments":1,"broken_bonds":0,"digest":"a4","shot_v0":[0,0,0],"shot_v":[0,0,0]}
+{"solver":"fracture-gpu","config":"a","regime":"idle","failed":"frame: out of contacts"}
