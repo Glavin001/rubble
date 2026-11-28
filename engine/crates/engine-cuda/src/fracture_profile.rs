@@ -30,6 +30,10 @@ pub struct LaunchTimes {
     marks: Vec<(&'static str, String, usize, usize)>,
     /// The group the next launches belong to.
     pub group: &'static str,
+    /// `FRACTURE_PROFILE_EMPTY=1`: after each indirect launch the stream is waited for and
+    /// its workgroup counts read; a launch of no workgroups is named `kernel [empty]` (a
+    /// measurement of launches that do no work; the waits change no result).
+    pub empty_check: bool,
 }
 
 impl LaunchTimes {
@@ -39,6 +43,7 @@ impl LaunchTimes {
             used: 0,
             marks: Vec::new(),
             group: "fracture",
+            empty_check: std::env::var("FRACTURE_PROFILE_EMPTY").as_deref() == Ok("1"),
         }
     }
 
@@ -59,6 +64,13 @@ impl LaunchTimes {
     pub fn launched(&mut self, module: Module, entry: &'static str, a: usize, b: usize) {
         self.marks
             .push((self.group, format!("{}.{entry}", module.name()), a, b));
+    }
+
+    /// The last launch ran no workgroups ([`Self::empty_check`]).
+    pub fn last_was_empty(&mut self) {
+        if let Some(m) = self.marks.last_mut() {
+            m.1.push_str(" [empty]");
+        }
     }
 
     /// A copy between events `a` and `b` (the status ring's readback), named `what`.

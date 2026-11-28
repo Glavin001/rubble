@@ -308,3 +308,73 @@ blast_native_vs_reference 11/11, blast_motion 3/3, binding_limits 4/4, entry_tab
 kernel_limits' threadgroup memory and threadgroup size checks; Chrome compiles the module
 (`chrome_wgsl_check.mjs coupling`); `compile_shaders.sh --check` current. Not measured:
 `tools/build-time/compile_cost.py` covers the engine's explicit modules only, not stress-gpu's.
+
+## 2026-11-28: launch overhead (measurement and a proposal; nothing changed in the step)
+
+**The floor** (`fracture_replay --launch-floor` after the idle house's frames:
+`CudaFracture::launch_floor`, `crates/engine-cuda/src/fracture_host_floor.rs`; events
+around a run of launches of `fracture.fr_loads`, not around each; three repeats in one
+T4 container, the first one noisier):
+
+| launches | empty `_gs` (640 blocks, counts 0) | direct, one block | in a CUDA graph: empty `_gs`, one block |
+|---|---|---|---|
+| 200 back to back | 5.03 to 5.07 µs | 4.36 to 4.37 µs | 4.63, 3.92 µs a node |
+| 2000 back to back | 5.02 to 5.06 µs | 4.06 to 4.35 µs | 3.81 to 4.64, 3.22 to 3.92 µs a node |
+
+So a launch that does nothing costs about 4 to 5 µs of GPU time on the T4 here, and a
+CUDA graph of the same launches saves only 0.5 to 1 µs of it: the cost is the GPU's own
+per-kernel overhead (dependent kernels on one stream), not the host's submission. An
+empty event pair read 0.9 to 6.2 µs (unreliable; it is why the profile's per-launch times
+run high).
+
+**Launches that do no work** (`TOP=300 MODAL_OPTS="--env FRACTURE_PROFILE_EMPTY=1"
+tools/destruction-matrix/run.sh`: with `FRACTURE_PROFILE_EMPTY=1` the profiled run waits
+after each indirect fracture launch and reads the workgroup counts it used; one of zero is
+listed as `kernel [empty]`). In every row the empty ones are the split's 19 passes and the
+log's 3 behind `fr_gate` on frames without a new break, and on the load-path rows also the
+in-step contact fracture's split and passes (53 a frame). Shares below use 4.2 µs a launch
+and the frame ms of the merge change's head build:
+
+| row | frame ms | launches (rigid+fracture) | all launches at the floor | empty fracture launches a frame | their floor |
+|---|---|---|---|---|---|
+| crush_wall.threshold | 2.225 | 181+56 | 1.00 ms (45 %) | 27 | 0.113 ms (5 %) |
+| house_breaks.threshold | 1.472 | 181+44 | 0.94 ms (64 %) | 25 | 0.106 ms (7 %) |
+| house_idle.threshold | 1.103 | 181+41 | 0.93 ms (85 %) | 22 | 0.092 ms (8 %) |
+| plate_weight.load_path | 1.346 | 189+90 | 1.17 ms (87 %) | 53 | 0.223 ms (17 %) |
+| shot_grid.threshold | 2.956 | 177+41 | 0.92 ms (31 %) | 18 | 0.074 ms (3 %) |
+| wall_row_shot.threshold | 2.279 | 175+41 | 0.91 ms (40 %) | 22 | 0.092 ms (4 %) |
+| wall_shot_gated.load_path | 2.751 | 189+93 | 1.18 ms (43 %) | 53 | 0.223 ms (8 %) |
+| wall_shot_gated.threshold | 1.715 | 175+44 | 0.92 ms (54 %) | 22 | 0.092 ms (5 %) |
+| wall_shot_late.load_path | 2.726 | 189+90 | 1.17 ms (43 %) | 53 | 0.223 ms (8 %) |
+| wall_shot_spall.blast_gpu | 2.456 | 175+59 | 0.98 ms (40 %) | 35 | 0.147 ms (6 %) |
+| wall_shot_spall.impact_local | 1.348 | 175+51 | 0.95 ms (70 %) | 22 | 0.092 ms (7 %) |
+| wall_shot_spall.load_path | 2.892 | 189+90 | 1.17 ms (41 %) | 53 | 0.223 ms (8 %) |
+| wall_shot_spall.threshold | 1.716 | 175+41 | 0.91 ms (53 %) | 22 | 0.092 ms (5 %) |
+
+The rigid step's empty launches were not counted: its launcher is in
+`crates/engine-cuda/src/lib.rs`, at its size cap, and this task does not change the rigid
+step. Its idle-house time, 0.70 ms for 181 launches (3.9 µs each), is the floor: there the
+rigid step is all launch overhead.
+
+**Proposal** (none adopted; each is lossless by construction, same kernels in the same
+order on the same data, and would be proven by the two-build matrix):
+
+1. *The split behind a device-side condition.* `fr_gate` already decides on the GPU
+   whether the split runs; on CUDA (12.4+ drivers) its 19 passes and the log's 3 can sit in
+   a conditional graph node whose handle `fr_gate` sets (`cudaGraphSetConditional`), so a
+   frame without a break launches none of them: 0.09 ms a threshold frame, about 0.2 ms a
+   load-path frame (its contact split too), no readback. On wgpu there is no equivalent
+   (WebGPU has no conditional or indirect command buffers); the same list would stay.
+2. *The rigid step as a replayed graph.* Its list is fixed between host inputs; captured
+   once (with its pass-slot copies as copy nodes) and relaunched, it saves 0.5 to 1 µs of
+   the 4 µs a launch: about 0.1 to 0.17 ms a frame over 175 to 189 launches. Small next to
+   (3), cheap to prove.
+3. *Fewer launches for a fixed sequence.* A run of short passes that always follow one
+   another (the split's 19, the rigid step's per-colour passes) as one kernel with the pass
+   boundaries kept as grid-wide barriers (a cooperative launch over the resident blocks):
+   one launch's floor in place of n. The largest possible gain (on the idle house most of
+   0.93 ms), the most work, and each fused kernel must keep its pass order and its
+   bounds; Metal and WebGPU have no grid-wide barrier, so it would be CUDA's executor only.
+4. *One-frame-late host gating* is not lossless for the split (a break in frame k is not
+   known from frame k-1's status); it fits only conditions that cannot turn back on (the
+   wide path above, a profile with no crushing).

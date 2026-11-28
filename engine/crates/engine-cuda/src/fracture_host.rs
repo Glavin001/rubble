@@ -519,6 +519,9 @@ impl CudaFracture {
             let b = p.mark(self.stream)?;
             p.launched(module, entry, a, b);
         }
+        if before.is_some() && self.launched_nothing(how)? {
+            self.profile.as_mut().map(|p| p.last_was_empty());
+        }
         self.launches += 1;
         if self.sync_each {
             // `ENGINE_CUDA_SYNC=1` (as `CudaSim`'s): a fault names its kernel.
@@ -945,6 +948,10 @@ impl Drop for CudaFracture {
         }
     }
 }
+
+#[path = "fracture_host_floor.rs"]
+mod floor;
+pub use floor::LaunchFloor;
 
 #[cfg(test)]
 #[path = "fracture_host_tests.rs"]

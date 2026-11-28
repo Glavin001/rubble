@@ -22,6 +22,9 @@
 //! differs: a race, reported, never hidden). `--quiet`: no frame lines. `--machine`: one
 //! `result` line (key=value) for the matrix's two-build driver.
 //!
+//! `--launch-floor`: after the frames, a launch's GPU time when it does no work
+//! (`CudaFracture::launch_floor`).
+//!
 //! `--merge-stats`: each frame, what the contact ingest's merge had to do (`merge_stats.rs`).
 //!
 //! `--matrix DIR [ROW ...]`: every fixture in DIR (or the rows named), one table
@@ -133,6 +136,16 @@ pub fn run(
         });
     }
     let s = w.wait().map_err(e)?;
+    if flag("--launch-floor") {
+        let m = stress_layout::plan::Module::Fracture;
+        for n in [200, 2000] {
+            let f = w.fracture.launch_floor(m, "fr_loads", n).map_err(e)?;
+            println!(
+                "launch floor (fracture.fr_loads, {n} launches each, GPU us a launch): empty _gs over {} blocks {:.2}, direct one block {:.2}; in a graph of {n} nodes {:.2} and {:.2}; an event pair alone {:.2}",
+                f.gs_blocks, f.indirect_empty_us, f.direct_one_block_us, f.graph_indirect_empty_us, f.graph_direct_one_block_us, f.event_pair_us
+            );
+        }
+    }
     if print {
         println!(
             "status (one frame late): frame {} broken {} contacts {} awake {} ring waits {}",
