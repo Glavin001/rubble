@@ -198,9 +198,37 @@ fn stretch(v: &ShowcaseVisual, p: &[Vec3], label: &str) -> serde_json::Value {
         "pieces_past_v9": top.iter().map(|(n, (c, s))| json!({"piece": n, "triangles": c, "worst": s})).collect::<Vec<_>>()})
 }
 
+/// The deepest point of `p` inside any of the boxes (its distance to the nearest face; 0
+/// outside them all).
+fn depth_in(boxes: &[(Vec3, Vec3)], p: &[Vec3]) -> f32 {
+    let mut d = 0f32;
+    for q in p.iter().filter(|q| q.is_finite()) {
+        for (c, h) in boxes {
+            let r = (*q - *c).abs();
+            if r.x < h.x && r.y < h.y && r.z < h.z {
+                d = d.max((*h - r).min_element());
+            }
+        }
+    }
+    d
+}
+
+/// The collision skin's own triangles' stretch (the physics the paint follows), the same
+/// measure as [`stretch`].
+fn skin_stretch(tris: &[[u32; 3]], rest: &[Vec3], now: &[Vec3], label: &str) -> serde_json::Value {
+    let mut all: Vec<f32> = tris
+        .iter()
+        .map(|t| (0..3).map(|k| now[t[k] as usize].distance(now[t[(k + 1) % 3] as usize]) / rest[t[k] as usize].distance(rest[t[(k + 1) % 3] as usize]).max(1e-4)).fold(0.0, f32::max))
+        .collect();
+    let (n_v9, n_long) = (all.iter().filter(|&&s| s > V9).count(), all.iter().filter(|&&s| s > LONG).count());
+    let (p99, max) = (quantile(&mut all, 0.99), quantile(&mut all, 1.0));
+    println!("STRETCH {label}: {} triangles: p99 {p99:.3}, max {max:.2}; past {V9}: {n_v9}, past {LONG}: {n_long}", all.len());
+    json!({"label": label, "p99": p99, "max": max, "past_v9": n_v9, "past_long": n_long})
+}
+
 /// S11 on the car (CPU reference, edge contact): its node positions at rest, 60 ms after
 /// impact and at the end, and the wall's boxes.
-fn crash(dir: &Path, car: &Car) -> Result<(Vec<(String, f32, Vec<Vec3>)>, Vec<(Vec3, Vec3)>, serde_json::Value), String> {
+fn crash(dir: &Path, car: &Car) -> Result<(Vec<(String, f32, Vec<Vec3>)>, Vec<(Vec3, Vec3)>, Vec<[u32; 3]>, serde_json::Value), String> {
     let abs = std::fs::canonicalize(dir).map_err(|e| e.to_string())?;
     let parent = abs.parent().ok_or("CAR_DIR has no parent")?;
     let folder = abs.file_name().and_then(|f| f.to_str()).ok_or("CAR_DIR name")?;
@@ -228,6 +256,15 @@ fn crash(dir: &Path, car: &Car) -> Result<(Vec<(String, f32, Vec<Vec3>)>, Vec<(V
             best = Some((x.t, p.clone()));
         }
         last = Some((x.t, p));
+        if (x.t - want).abs() < 0.002 || x.t >= built.layout.impact_s + s.secs_after_impact - 0.002 {
+            let mut parts: std::collections::BTreeMap<String, usize> = Default::default();
+            for (j, b) in x.beams[0].iter().enumerate().filter(|(_, b)| b.broken) {
+                let bm = &built.fleet[0].beams[j];
+                let name = |i: u32| car.desc.nodes.get(i as usize).map_or("?".to_string(), |n| n.name.clone());
+                *parts.entry(format!("{}-{}", name(bm.a), name(bm.b))).or_default() += 1;
+            }
+            println!("BROKEN at {:.3} s: {} beams {:?}", x.t, parts.len(), parts.keys().take(24).collect::<Vec<_>>());
+        }
     })?;
     let (t60, p60) = best.ok_or("no samples")?;
     let (tend, pend) = last.ok_or("no samples")?;
@@ -240,7 +277,8 @@ fn crash(dir: &Path, car: &Car) -> Result<(Vec<(String, f32, Vec<Vec3>)>, Vec<(V
         m("car.crush_peak"), m("car.crush_residual"), m("car.com.restitution"), m("all.energy_gain_j")
     );
     let metrics = json!({"impact_s": impact, "failures": fails, "metrics": report.metrics});
-    Ok((frames, built.layout.boxes.clone(), metrics))
+    let tris = built.fleet[0].triangles.iter().map(|t| t.nodes).collect();
+    Ok((frames, built.layout.boxes.clone(), tris, metrics))
 }
 
 /// A film for `render_film.py`: the visual's colours and triangles, one frame per entry.
@@ -275,8 +313,8 @@ fn run() -> Result<(), String> {
     let car = load(&dir)?;
     println!("loaded {} in {:.1} s: {} flexbodies", dir.display(), t0.elapsed().as_secs_f32(), car.report.flexbodies);
     let mut out = json!({"rest": rest(&car)});
-    if a.iter().any(|x| x == "--crash") || opt("--film").is_some() {
-        let (frames, boxes, metrics) = crash(&dir, &car)?;
+    if a.iter().any(|x| x == "--crash") || opt("--film").is_some() || opt("--skin-film").is_some() {
+        let (frames, boxes, tris, metrics) = crash(&dir, &car)?;
         out["s11"] = metrics;
         let mut drawn = Vec::new();
         let mut st = Vec::new();
@@ -284,10 +322,34 @@ fn run() -> Result<(), String> {
             let (q, _) = deform(&car.vis, p);
             if label != "rest" {
                 st.push(stretch(&car.vis, &q, &format!("{label} (t {t:.3} s)")));
+                st.push(skin_stretch(&tris, &frames[0].2, p, &format!("collision skin, {label}")));
+                let (dp, dn) = (depth_in(&boxes, &q), depth_in(&boxes, p));
+                let pieces = piece_of(&car.vis);
+                let mut deep: std::collections::BTreeMap<&str, f32> = Default::default();
+                for (i, x) in q.iter().enumerate() {
+                    let d = depth_in(&boxes, std::slice::from_ref(x));
+                    if d > 0.01 {
+                        let e = deep.entry(car.vis.pieces[pieces[i]].0.as_str()).or_default();
+                        *e = e.max(d);
+                    }
+                }
+                println!("DEPTH {label}: deepest paint vertex {:.1} mm into the wall, deepest node {:.1} mm; pieces past 10 mm: {:?}", dp * 1e3, dn * 1e3, deep.iter().map(|(k, d)| format!("{k} {:.0} mm", d * 1e3)).collect::<Vec<_>>());
+                st.push(json!({"label": format!("depth, {label}"), "paint_m": dp, "node_m": dn}));
             }
             drawn.push(q);
         }
         out["stretch"] = json!(st);
+        if let Some(f) = opt("--skin-film") {
+            // The collision skin itself (the solver's triangles on its nodes), grey, for a look
+            // at what the paint follows.
+            let sk = ShowcaseVisual {
+                positions: frames[0].2.iter().map(|p| p.to_array()).collect(),
+                colors: vec![[0.6, 0.6, 0.6]; frames[0].2.len()],
+                indices: tris.iter().flatten().copied().collect(),
+                ..Default::default()
+            };
+            film(Path::new(&f), &sk, &frames.iter().map(|x| x.2.clone()).collect::<Vec<_>>(), &boxes)?;
+        }
         if let Some(f) = opt("--film") {
             film(Path::new(&f), &car.vis, &drawn, &boxes)?;
             println!("film: {f} ({} frames: {:?})", drawn.len(), frames.iter().map(|f| f.0.clone()).collect::<Vec<_>>());

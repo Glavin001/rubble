@@ -12,8 +12,8 @@
 //! |---|---|
 //! | `rigid` (lamps, tyres, rims, brakes), or a part of fewer than [`flexskin::MIN_NODES`] nodes (a hub's four) | one frame for the piece: [`flexskin::bind_rigid`], or on four nodes the affine field of their tetrahedron ([`frame_bind`]) |
 //! | glass | [`flexskin::bind_with`] at the rulebook's glass bound (V3, [`gen3::GLASS_AMP_MAX`]) |
-//! | outer paint (look `paint`) | a sheet over the part's nodes on the outer collision skin (V2, [`flexskin::bind_sheet`]); where they are too few for a well-posed sheet, the volume fit over all its nodes (reported) |
-//! | the rest (jambs, trim, interior, underbody, structure) | the volume fit over the part's nodes ([`flexskin::bind`]) |
+//! | outer paint (look `paint`) | a sheet over the part's nodes on the outer collision skin (V2, [`flexskin::bind_sheet`]) within [`AMP_MAX`]; where none exists (too few skin nodes, or a sheet that extrapolates past it), the volume fit below (reported) |
+//! | the rest (jambs, trim, interior, underbody, structure) | the volume fit over the part's nodes within [`AMP_MAX`] ([`flexskin::bind_with`]); where none exists, without the bound (reported) |
 //!
 //! Every fit reproduces the rest pose exactly (its offset is measured with the quantised
 //! weights) and any rigid motion of its nodes; [`BindReport`] says how exactly, how far each
@@ -139,6 +139,16 @@ pub struct BindReport {
     pub far: usize,
     pub off_part: usize,
 }
+
+/// The most a deforming (not rigid) vertex may amplify its nodes' motion apart
+/// ([`flexskin::amplification`], Σ|Aⱼ|): the glass bound ([`GLASS_AMP_MAX`], V3) for every
+/// mesh. A fit that extrapolates past it grows its kernels until the nodes on every side are
+/// in reach; one that cannot binds as the next row of the module's table says. Measured on
+/// the 2012 Camry in S11 (CPU reference): the body's paint as a sheet over its 56 outer-skin
+/// nodes reaches Σ|A| 7.4 and stretches triangles 6.2× at 60 ms (568 past 3×); within this
+/// bound no sheet exists, and the volume fit over its 243 nodes (Σ|A| 2.9) stretches 1.9× at
+/// most (the collision skin itself 1.45×).
+pub const AMP_MAX: f64 = GLASS_AMP_MAX;
 
 /// The rulebook's V8 worst third-nearest node (m): a vertex past it is "far" from its part.
 pub const FAR_M: f64 = 0.60;
@@ -320,9 +330,10 @@ fn bind_mesh(mi: &MeshInfo, class: Option<PartClass>, pool: &[u32], on_skin: &[b
         let (v, s) = flexskin::bind_with(pool, &at(pool), vp, vn, Some(GLASS_AMP_MAX))?;
         return Ok((v, Method::Glass, s, String::new(), pool.len()));
     }
+    let mut why = String::new();
     if mi.look == "paint" {
         let sk: Vec<u32> = pool.iter().copied().filter(|&i| on_skin[i as usize]).collect();
-        let why = if sk.len() < flexskin::MIN_NODES {
+        why = if sk.len() < flexskin::MIN_NODES {
             format!("{} of its {} nodes on the outer skin", sk.len(), pool.len())
         } else {
             // The frame's tangents in the skin's plane (the normal of the part's nearest outer
@@ -331,21 +342,24 @@ fn bind_mesh(mi: &MeshInfo, class: Option<PartClass>, pool: &[u32], on_skin: &[b
             // give a frame of zero area (a NaN at rest, a spike in a crash). The vertex's own
             // normal is put back after ([`renormal`]).
             let nf: Vec<Vec3> = vp.iter().zip(vn).map(|(x, n)| skin_normal(skin_tris, rest, *x).unwrap_or(*n)).collect();
-            match flexskin::bind_sheet(&sk, &at(&sk), vp, &nf, None) {
+            match flexskin::bind_sheet(&sk, &at(&sk), vp, &nf, Some(AMP_MAX)) {
                 Ok((mut v, s)) => {
                     for (x, n) in v.iter_mut().zip(vn) {
                         renormal(x, rest, *n);
                     }
                     return Ok((v, Method::Sheet, s, String::new(), sk.len()));
                 }
-                Err(e) => format!("no sheet over its {} skin nodes ({e})", sk.len()),
+                Err(_) => format!("no sheet over its {} outer-skin nodes within Σ|A| {AMP_MAX}", sk.len()),
             }
         };
-        let (v, s) = flexskin::bind(pool, &at(pool), vp, vn)?;
-        return Ok((v, Method::Volume, s, format!("{why}: the volume fit"), pool.len()));
+    }
+    if let Ok((v, s)) = flexskin::bind_with(pool, &at(pool), vp, vn, Some(AMP_MAX)) {
+        let note = if why.is_empty() { why } else { format!("{why}: the volume fit") };
+        return Ok((v, Method::Volume, s, note, pool.len()));
     }
     let (v, s) = flexskin::bind(pool, &at(pool), vp, vn)?;
-    Ok((v, Method::Volume, s, String::new(), pool.len()))
+    let note = if why.is_empty() { format!("no fit within Σ|A| {AMP_MAX}") } else { format!("{why}; no volume fit within Σ|A| {AMP_MAX}") };
+    Ok((v, Method::Volume, s, note, pool.len()))
 }
 
 /// A rigid piece on four nodes: every vertex takes the affine field of their tetrahedron at
