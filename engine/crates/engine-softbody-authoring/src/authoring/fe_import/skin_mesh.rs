@@ -20,10 +20,11 @@
 //! the patch at one node (the Camry's fender at the A-pillar's foot, between the hood, the
 //! door, the bumper and the wheel opening) is part of the rest's outline and stays.
 
+use super::skin_front::{self, Sheet};
 use super::skin_surface::Sample;
 use super::skin_voxels::VOXEL;
 use super::summary::Grid;
-use glam::{DVec2, DVec3};
+use glam::DVec3;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Samples of two cells nearer than this make the cells neighbours (m).
@@ -56,7 +57,7 @@ fn quality(a: DVec3, b: DVec3, c: DVec3) -> f64 {
     ang(a, b, c).min(ang(b, c, a)).min(ang(c, a, b))
 }
 
-fn longest(a: DVec3, b: DVec3, c: DVec3) -> f64 {
+pub fn longest(a: DVec3, b: DVec3, c: DVec3) -> f64 {
     (a - b).length().max((b - c).length()).max((c - a).length())
 }
 
@@ -65,23 +66,23 @@ pub fn sliver(a: DVec3, b: DVec3, c: DVec3) -> bool {
     l <= 0.0 || (b - a).cross(c - a).length() / l < SLIVER * l
 }
 
-fn circumradius(a: DVec3, b: DVec3, c: DVec3) -> f64 {
+pub fn circumradius(a: DVec3, b: DVec3, c: DVec3) -> f64 {
     let (x, y, z) = (a.distance(b), b.distance(c), c.distance(a));
     let area2 = (b - a).cross(c - a).length();
     x * y * z / (2.0 * area2).max(1e-12)
 }
 
-struct Surface<'a> {
+pub struct Surface<'a> {
     s: &'a [Sample],
     grid: Grid,
 }
 
 impl Surface<'_> {
-    fn on(&self, p: DVec3, tol: f64) -> bool {
+    pub fn on(&self, p: DVec3, tol: f64) -> bool {
         self.grid.nearest(p, tol).is_some()
     }
     /// The samples' outward normal round `p` (area-weighted, within `r`).
-    fn normal(&self, p: DVec3, r: f64) -> DVec3 {
+    pub fn normal(&self, p: DVec3, r: f64) -> DVec3 {
         let mut n = DVec3::ZERO;
         self.grid.within(p, r, |i, _| n += self.s[i as usize].n * self.s[i as usize].area);
         n.normalize_or_zero()
@@ -124,6 +125,30 @@ pub fn patch(pos: &[DVec3], samples: &[Sample]) -> Patch {
     let adj = neighbours(pos, samples, &surf);
     let mut kept: Vec<([usize; 3], f64)> = Vec::new();
     let mut n_cand = 0;
+    // TEMP probe
+    let probe: Option<(DVec3, f64)> = std::env::var("FE_SKIN_PROBE").ok().map(|v| {
+        let f: Vec<f64> = v.split(',').map(|x| x.parse().unwrap()).collect();
+        (DVec3::new(f[0], f[1], f[2]), f[3])
+    });
+    if let Some((c0, r)) = probe {
+        let ids: Vec<usize> = (0..n).filter(|&i| pos[i].distance(c0) < r).collect();
+        for &a in &ids {
+            eprintln!("   probe node {a} {:.2} adj {:?}", pos[a], adj[a].iter().filter(|j| ids.contains(j)).collect::<Vec<_>>());
+        }
+        for &a in &ids {
+            for &b in ids.iter().filter(|&&b| b > a) {
+                for &c in ids.iter().filter(|&&c| c > b) {
+                    let [pa, pb, pc] = [pos[a], pos[b], pos[c]];
+                    let tol = on_tol(longest(pa, pb, pc));
+                    let cen = (pa + pb + pc) / 3.0;
+                    let on: Vec<bool> = [cen, 0.5 * (pa + pb), 0.5 * (pb + pc), 0.5 * (pc + pa)].iter().map(|&q| surf.on(q, tol)).collect();
+                    let nr = surf.normal(cen, 0.12_f64.max(0.5 * longest(pa, pb, pc)));
+                    let nn = (pb - pa).cross(pc - pa).normalize_or_zero();
+                    eprintln!("   probe tri {a} {b} {c}: adj {} {} {}, sliver {}, on {:?}, cos {:.2}", adj[a].contains(&b), adj[b].contains(&c), adj[a].contains(&c), sliver(pa, pb, pc), on, nn.dot(nr));
+                }
+            }
+        }
+    }
     for a in 0..n {
         for &b in adj[a].range(a + 1..) {
             for &c in adj[b].range(b + 1..) {
@@ -153,90 +178,31 @@ pub fn patch(pos: &[DVec3], samples: &[Sample]) -> Patch {
     kept.sort_by(|x, y| x.1.total_cmp(&y.1).then(x.0.cmp(&y.0)));
     let n_kept = kept.len();
     let cands: Vec<[usize; 3]> = kept.iter().map(|x| x.0).collect();
-    let mut tris = manifold(pos, kept.into_iter().map(|x| x.0));
-    let n_man = tris.len();
+    let mut sheet = manifold(pos, kept.into_iter().map(|x| x.0));
+    let n_man = sheet.tris.len();
+    let n_front = skin_front::close(pos, &surf, &mut sheet);
+    let mut tris = sheet.tris;
     fill(pos, &surf, &mut tris);
     let n_fill = tris.len();
     drop_islands(pos, &mut tris);
     if std::env::var("FE_SKIN_DEBUG").is_ok() {
-        eprintln!("  patch: {n} nodes, {} samples, {n_cand} candidates, {n_kept} on the surface, {n_man} manifold, {n_fill} filled, {} kept", samples.len(), tris.len());
+        eprintln!("  patch: {n} nodes, {} samples, {n_cand} candidates, {n_kept} on the surface, {n_man} manifold, {n_front} on the front, {n_fill} filled, {} kept", samples.len(), tris.len());
     }
     Patch { tris, cands }
 }
 
-/// Whether triangles `t` and `u` overlap in `t`'s plane (each shrunk 2 % about its centroid,
-/// so a shared edge or corner is no overlap).
-fn overlap(pos: &[DVec3], t: &[usize; 3], u: &[usize; 3]) -> bool {
-    let [a, b, c] = t.map(|i| pos[i]);
-    let n = (b - a).cross(c - a).normalize_or_zero();
-    let e1 = (b - a).normalize_or_zero();
-    let e2 = n.cross(e1);
-    let proj = |tr: &[usize; 3]| {
-        let p = tr.map(|i| pos[i]);
-        let cen = (p[0] + p[1] + p[2]) / 3.0;
-        p.map(|q| {
-            let q = cen + (q - cen) * 0.98;
-            DVec2::new((q - a).dot(e1), (q - a).dot(e2))
-        })
-    };
-    let (p, q) = (proj(t), proj(u));
-    for tri in [&p, &q] {
-        for k in 0..3 {
-            let d = tri[(k + 1) % 3] - tri[k];
-            let ax = DVec2::new(-d.y, d.x);
-            let (lo1, hi1) = p.iter().fold((f64::MAX, f64::MIN), |(l, h), v| (l.min(v.dot(ax)), h.max(v.dot(ax))));
-            let (lo2, hi2) = q.iter().fold((f64::MAX, f64::MIN), |(l, h), v| (l.min(v.dot(ax)), h.max(v.dot(ax))));
-            if hi1 <= lo2 || hi2 <= lo1 {
-                return false;
-            }
+/// Take triangles in the given order while each fits the manifold ([`skin_front::Sheet`]).
+pub fn manifold<'a>(pos: &'a [DVec3], order: impl Iterator<Item = [usize; 3]>) -> Sheet<'a> {
+    let mut sheet = Sheet::new(pos);
+    for t in order {
+        if sheet.fits(&t) {
+            sheet.add(t);
         }
-    }
-    true
-}
-
-/// Take triangles in the given order while every edge keeps at most two, walked opposite
-/// ways, not folded onto each other, and none overlaps one taken.
-pub fn manifold(pos: &[DVec3], order: impl Iterator<Item = [usize; 3]>) -> Vec<[usize; 3]> {
-    let mut walk: HashMap<(usize, usize), usize> = HashMap::new();
-    let mut out: Vec<[usize; 3]> = Vec::new();
-    let nrm = |t: &[usize; 3]| (pos[t[1]] - pos[t[0]]).cross(pos[t[2]] - pos[t[0]]).normalize_or_zero();
-    let bbox = |t: &[usize; 3]| (pos[t[0]].min(pos[t[1]]).min(pos[t[2]]), pos[t[0]].max(pos[t[1]]).max(pos[t[2]]));
-    let mut why = [0usize; 3];
-    'next: for t in order {
-        let n0 = nrm(&t);
-        for k in 0..3 {
-            let (a, b) = (t[k], t[(k + 1) % 3]);
-            if walk.contains_key(&(a, b)) {
-                why[0] += 1;
-                continue 'next;
-            }
-            if let Some(&o) = walk.get(&(b, a)) {
-                if nrm(&out[o]).dot(n0) < -0.2 {
-                    why[1] += 1;
-                    continue 'next;
-                }
-            }
-        }
-        let (lo, hi) = bbox(&t);
-        for u in &out {
-            let (l2, h2) = bbox(u);
-            if hi.cmplt(l2).any() || h2.cmplt(lo).any() || nrm(u).dot(n0) < 0.3 {
-                continue;
-            }
-            if overlap(pos, &t, u) {
-                why[2] += 1;
-                continue 'next;
-            }
-        }
-        for k in 0..3 {
-            walk.insert((t[k], t[(k + 1) % 3]), out.len());
-        }
-        out.push(t);
     }
     if std::env::var("FE_SKIN_DEBUG").is_ok() {
-        eprintln!("    manifold rejects: edge walked {}, folded {}, overlap {}", why[0], why[1], why[2]);
+        eprintln!("    manifold rejects: edge walked {}, folded {}, overlap {}", sheet.why[0], sheet.why[1], sheet.why[2]);
     }
-    out
+    sheet
 }
 
 /// Loops of open edges, each as the walk that fills it (each open edge reversed).
