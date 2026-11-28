@@ -240,3 +240,71 @@ launches before, 1.15 ms in 59 after (`blast_native` 0.53 ms and `ingest_merge` 
 now its largest). The Mac suites (fracture 7/7, ingest_gpu, threshold_split, fracture_log,
 fracture_models 11/11, threshold_crush 2/2, blast_gpu_world 9/9, fracture_setup 2/2,
 blast_native_vs_reference 11/11, blast_motion 3/3) pass.
+
+## 2026-11-28: the contact ingest's merge, a group a chunk tile
+
+**What the merge did** (`fracture_replay --merge-stats`, a measurement that reads the
+ingest's buffers back after each frame; T4, the old kernel). The struck walls' chunks
+with records hold 9 to 32 records each (at most 22 to 40 a chunk; 546 to 606 records in
+56 to 60 chunks on `wall_shot_spall.threshold`, 4,340 in 355 on `wall_row_shot`, 28,000
+in 2,600 of 10,560 on `shot_grid`), a handful of manifolds each (3 to 4 records a
+manifold). One thread a chunk sorted by insertion (k(k-1)/2 comparisons at worst, each a
+slot and then a key read from device memory, one after the other) and searched its
+manifolds in device memory: the warp's longest lane, up to about 250 dependent read
+pairs, set the kernel's time, and only a few warps had work (the records sit in a few
+chunks), so it was latency, not bandwidth or arithmetic: 0.25 ms for 600 records. The idle
+house has no records (0.004 ms).
+
+**What changed** (`coupling.slang` `ingest_merge`; the regenerated Metal and WGSL). The
+same grid (a group per 64 chunks, `plan::ingest::merge`, the quiet gate's slot), 256
+threads a group. The group's threads read their chunks' segments; thread 0 lists the
+chunks with records in chunk order and takes them in batches of at most 320 records; all
+256 threads then merge a batch at once in workgroup memory: each record's place in its
+chunk's contact order by counting the records before it (`record_before` is a total
+order, keys then slots, so the places are the insertion sort's), whether the record at
+each place is its other body's first, and one thread per manifold merging that body's
+records in place order through the same `merge_record` as before. A chunk of more than
+320 records is merged by thread 0 alone with the old code (`merge_serial`). The output is
+the same words: the sorted slots, the manifolds and their counts. Every loop is bounded
+(rounds by the 64 chunks, the tile by 320, the owner search by 8 steps, the serial path by
+its segment). Checked with the tile set to 8 records (most chunks by the serial path,
+many batches a group): every row's bond states equal the Mac trace as with the old kernel.
+
+**Commands.** `tools/destruction-matrix/run.sh` (one build) and `run.sh --base 4ed66485b`
+(two builds, head the working tree; 127 s on Modal); then `PROCS=5 run.sh --base
+4ed66485b house_idle.threshold plate_weight.load_path` twice (the idle house's level).
+Mac: stress-rubble's `fracture_fixture` for four rows under the GPU lock, the head build,
+the base's coupling files (`git checkout 4ed66485b --` the four files, rebuilt) twice, the
+head again; median wall ms of frames 10 to 59; the lock queues GPU jobs, it does not keep
+other users off the GPU.
+
+| row | merge ms before, after (profile) | T4 base ms | T4 head ms | Mac base ms (2 runs) | Mac head ms (2 runs) |
+|---|---|---|---|---|---|
+| wall_shot_spall.threshold | 0.284, 0.051 | 1.949 | 1.716 (-12.0 %) | 2.776, 2.758 | 2.715, 2.745 |
+| wall_shot_spall.load_path | 0.312, 0.075 | 3.144 | 2.892 (-8.0 %) | 3.803, 3.805 | 3.763, 3.747 |
+| wall_shot_spall.impact_local | 0.065, 0.018 | 1.402 | 1.348 (-3.9 %) | not measured | |
+| wall_shot_spall.blast_gpu | 0.258, 0.050 | 2.696 | 2.456 (-8.9 %) | not measured | |
+| wall_shot_spall.blast_wide | 0.270, not listed | 5.036 | 4.813 (-4.4 %) | not measured | |
+| wall_shot_gated.threshold | not listed, 0.048 | 1.922 | 1.715 (-10.8 %) | not measured | |
+| wall_shot_gated.load_path | not listed, 0.079 | 3.006 | 2.751 (-8.5 %) | not measured | |
+| wall_shot_late.load_path | not listed, 0.074 | 2.966 | 2.726 (-8.1 %) | not measured | |
+| wall_row_shot.threshold | 0.410, 0.097 | 2.597 | 2.279 (-12.3 %) | 3.290, 3.292 | 3.246, 3.247 |
+| shot_grid.threshold | 0.513, 0.077 | 3.392 | 2.956 (-12.9 %) | 3.691, 3.705 | 3.583, 3.595 |
+| crush_wall.threshold | 0.132, 0.019 | 2.333 | 2.225 (-4.6 %) | not measured | |
+| house_breaks.threshold | 0.082, 0.016 | 1.593 | 1.472 (-7.6 %) | not measured | |
+| house_idle.threshold | 0.004, 0.007 | 1.051 | 1.103 (+4.9 %, spread 0.18/0.33) | not measured | |
+| plate_weight.load_path | not in the top kernels | 1.335 | 1.346 (+0.8 %) | not measured | |
+
+Verdict: PASS, every row bit for bit within and across the builds; the Mac's traces' bond
+state and body hashes equal the stored traces on all 60 frames of the four rows. The idle
+house's +0.05 ms is its moving level (the reruns: -0.082 ms and +0.147 ms, spreads 0.35 to
+0.44 ms); its merge itself went from 0.004 to 0.007 ms (a group's set-up over 319 empty
+chunks). On the Mac the merge is a small part of a frame: 1 to 3 % faster on the four rows.
+Mac suites: fracture 7/7 (+1 ignored), ingest_gpu 1/1, threshold_split 1/1, fracture_log
+1/1, fracture_models 11/11, threshold_crush 2/2, blast_gpu_world 9/9 (one run failed its
+timing test, `a_frames_gpu_time_is_measured_without_waiting`, GPU 1.92 against wall 1.41 ms;
+it passed three times alone and in the next full run), fracture_setup 2/2,
+blast_native_vs_reference 11/11, blast_motion 3/3, binding_limits 4/4, entry_tables 1/1,
+kernel_limits' threadgroup memory and threadgroup size checks; Chrome compiles the module
+(`chrome_wgsl_check.mjs coupling`); `compile_shaders.sh --check` current. Not measured:
+`tools/build-time/compile_cost.py` covers the engine's explicit modules only, not stress-gpu's.
