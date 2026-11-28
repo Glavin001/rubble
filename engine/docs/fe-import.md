@@ -614,3 +614,6 @@ Open, in the order they matter:
   Spinning needs the loader's raycast-wheel path (`skin::bind_raycast_wheels`) for skinned
   meshes, which the skinned visual skips today.
 - The Neon has a visual mesh but no summary here, so it was not converted.
+- **Not yet seen on the lab page.** The folder loads through the same path as the generated sedan's
+  (`beamng-mod.mjs` picks up the `.glb` and `.rskin`; `web_view.sh` links it), and the fast web build
+  of this branch succeeds, but no page screenshot of the painted Camry exists yet.
