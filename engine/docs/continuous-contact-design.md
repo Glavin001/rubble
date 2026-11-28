@@ -1783,3 +1783,12 @@ Gershgorin step diagonal.
   frame's 17 steps, or 8.8 ms of a 60 Hz frame's 34, during a hard crash, on one GPU core. Many
   crashes run on cores of their own at that same latency.
 - Not measured: CUDA (it needs the kernel ported), and the World's step around it in the page.
+
+**The step around it** (2026-11-28, `tools/scenario-matrix/run.sh --baseline headon pile2`,
+native Metal, M3 Max, generated sedan `sedan_new`, without continuous contact): head-on mid-crush
+at 50 km/h each 9.24 ms a 34-step frame (worst 13.5), pile of two 9.03 ms. That is 0.27 ms a step,
+against the rows' target of about 1.29 ms a frame. With the contact solve's 0.26 ms a step
+(Chrome, head 100's largest solve), a hard crash would take about 0.53 ms a step: 18 ms a 60 Hz
+frame (16.7 ms) and 9.0 ms a 120 Hz frame (8.3 ms), about 1.1× over real time for the crash's
+0.1-0.2 s, and real time outside it. (The beams were timed natively, the contact in Chrome; the
+page's own step has not been timed.)
