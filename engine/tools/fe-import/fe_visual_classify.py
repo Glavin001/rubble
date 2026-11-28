@@ -36,7 +36,7 @@ LOOK_MATERIAL = {
 LOOK_WEIGHT = {
     "paint": 1.0, "paint_open": 0.20, "glass": 0.25, "lamp_front": 1.6, "lamp_rear": 1.6,
     "tyre": 0.9, "rim": 2.0, "brake": 0.25, "trim": 0.6, "chrome": 1.0, "interior": 0.28,
-    "interior_soft": 0.28, "underbody": 0.10, "structure": 0.015, "cast": 0.08,
+    "interior_soft": 0.28, "underbody": 0.22, "structure": 0.015, "cast": 0.08,
 }
 
 # The edge wall (m) round a mesh's open borders, so panels seen edge-on have thickness.

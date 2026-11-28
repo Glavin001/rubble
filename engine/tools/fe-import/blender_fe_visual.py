@@ -97,7 +97,8 @@ def main(job_path):
     tlook = np.array([look.get(pi) or "" for pi in range(nparts)], dtype=object)[tpart]
     # hidden triangles are dropped from the detailed looks; low-detail parts stay whole sheets
     # (their scraps decimate into shards)
-    whole = np.isin(tlook, ["tyre", "rim", "paint_open", "structure", "underbody", "cast", "brake"])
+    whole = np.isin(tlook, ["tyre", "rim", "paint_open", "structure", "underbody", "cast", "brake",
+                            "interior", "interior_soft"])
     keep = (tlook != "") & ((tri_seen > 0) | whole)
 
     # ---- doubled sheets (weld flanges, laminate layers), per group
