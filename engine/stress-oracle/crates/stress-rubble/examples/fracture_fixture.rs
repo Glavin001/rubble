@@ -14,8 +14,24 @@
 //! written them). Then `--frames N` frames (default 60) on wgpu, each waited for, printed
 //! as `fracture_replay` prints them and saved beside the file (`FILE.wgpu.txt`).
 //!
+//! `--scene`: a `--set shots` scene, `crush_wall` (the crush tests' punch-through wall and
+//! ball, chunk crushing on) or `shot_grid` (the scale scene, `--grid NXxNY` walls, default
+//! 8x6: 10,560 chunks, a shot into each front wall). Every impactor of the scene is launched
+//! at the start. `--crush`: chunk crushing (`FractureOptions::crush`). `--gated`: each
+//! frame's merge and fracture behind the quiet gate (`ThresholdWorld::gated`, the World's
+//! path; the file's `world.drive`). `--delay N`: the shots N frames further back
+//! (`scenes::later`: quiet frames before the strike). `--host-breaks F:FIRST:COUNT[,...]`:
+//! before frame F the host breaks bonds FIRST.. (COUNT of them; `break_bonds_sparse`, the
+//! frame's `fr_host_breaks`; the file's `world.host_breaks`).
+//!
+//! Each trace line also holds the chunks crushed in all, this frame's crush events and the
+//! FNV-1a of their words, and whether the quiet gate skipped the frame (`quiet`).
+//!
 //!   cargo run --release -p stress-rubble --features gpu --example fracture_fixture -- \
 //!     --scene wall_shot_spall --profile threshold --frames 60 --out out/fracture/wall_shot_spall.ffx
+//!
+//! The fixtures of engine-cuda's destruction matrix (engine/tools/destruction-matrix) and
+//! their commands: engine/docs/measurements/destruction-cuda-profile.md.
 
 use std::time::Instant;
 use stress_layout::fracture_setup::{self as setup, BufferSpec, Init, Kind};
@@ -50,9 +66,42 @@ fn main() {
     let profile = stress_ref::capability::Profile::parse(&profile_name).unwrap_or_else(|| panic!("--profile {profile_name}: not a profile"));
     let frames: u32 = arg("--frames").and_then(|v| v.parse().ok()).unwrap_or(60);
     let out = arg("--out").unwrap_or_else(|| format!("out/fracture/{name}.{profile_name}.ffx"));
-    let scene = stress_rubble::scenes::shots(frames as f64 / 60.0).into_iter().find(|(n, _)| *n == name).unwrap_or_else(|| panic!("--scene {name}: not a shots scene")).1;
+    let flag = |n: &str| std::env::args().any(|a| a == n);
+    let seconds = frames as f64 / 60.0;
+    let mut crush = flag("--crush");
+    let scene = match name.as_str() {
+        "crush_wall" => {
+            crush = true;
+            stress_rubble::scenes::crush_wall(profile)
+        }
+        "shot_grid" => {
+            let g = arg("--grid").unwrap_or_else(|| "8x6".into());
+            let (nx, ny) = g.split_once('x').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))).unwrap_or_else(|| panic!("--grid {g}: NXxNY"));
+            stress_rubble::scenes::shot_grid(nx, ny, 100.0, seconds)
+        }
+        _ => stress_rubble::scenes::shots(seconds).into_iter().find(|(n, _)| *n == name).unwrap_or_else(|| panic!("--scene {name}: not a shots scene, crush_wall or shot_grid")).1,
+    };
+    let scene = match arg("--delay").and_then(|v| v.parse::<usize>().ok()) {
+        Some(n) if n > 0 => stress_rubble::scenes::later(scene, n),
+        _ => scene,
+    };
+    let drive = names::Drive { gated: flag("--gated") as u32, ..Default::default() };
     let gpu = stress_gpu::gpu::Gpu::new().expect("GPU");
-    let mut w = ThresholdWorld::with_first_shot(&gpu, &scene, profile).unwrap_or_else(|e| panic!("fracture world: {e}"));
+    let options = stress_rubble::threshold::FractureOptions { crush, ..Default::default() };
+    let mut w = ThresholdWorld::with_impactors(&gpu, &scene, profile, options, true).unwrap_or_else(|e| panic!("fracture world: {e}"));
+    w.gated = drive.gated != 0;
+    let e = w.fracture.layout.e;
+    let host_breaks: Vec<names::HostBreak> = arg("--host-breaks")
+        .map(|v| {
+            v.split(',')
+                .flat_map(|part| {
+                    let f: Vec<u32> = part.split(':').map(|x| x.parse().unwrap_or_else(|_| panic!("--host-breaks {part}: F:FIRST:COUNT"))).collect();
+                    assert_eq!(f.len(), 3, "--host-breaks {part}: F:FIRST:COUNT");
+                    (f[1]..(f[1] + f[2]).min(e)).map(move |bond| names::HostBreak { frame: f[0], bond })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
 
     let mut p = Portable { note: format!("{name} under {profile_name}: the first shot launched, before frame 0 (written on {})", gpu.adapter_info.name), ..Default::default() };
     let (header, blobs) = w.engine.sim.portable_rigid();
@@ -64,6 +113,10 @@ fn main() {
     let hints = w.engine.sim.last_counters();
     p.put_pod(names::RECORD, &[names::Record { frame_dt: w.frame_dt, contact_sweeps: w.contact_fracture(), plan_contacts: hints.contact_count, plan_colors: hints.color_count, frames }]);
     p.put(names::PHASE, CONTACT_PHASE.as_bytes().to_vec());
+    p.put_pod(names::DRIVE, &[drive]);
+    if !host_breaks.is_empty() {
+        p.put_pod(names::HOST_BREAKS, &host_breaks);
+    }
     // The fracture: the helper's set-up of the world's tables and room, its contents now.
     let mut s = setup::setup(&w.tables, w.fracture.room()).expect("the fracture's set-up");
     read_back(&gpu, &mut s.buffers, &w.fracture.owned_buffers());
@@ -111,13 +164,20 @@ fn main() {
         std::fs::create_dir_all(dir).expect("the fixture's folder");
     }
     std::fs::write(&out, p.to_bytes()).expect("the fixture");
-    println!("wrote {out}: {} ({} chunks, {} bonds, {} body slots, {} colliders)", p.note, w.fracture.layout.n, w.fracture.layout.e, w.fracture.layout.b, header.collider_count);
+    println!(
+        "wrote {out}: {} ({} chunks, {} bonds, {} body slots, {} colliders; gated {}, crush {crush}, {} shots, {} host breaks)",
+        p.note, w.fracture.layout.n, w.fracture.layout.e, w.fracture.layout.b, header.collider_count, w.gated, scene.impactors.len(), host_breaks.len()
+    );
 
     // The reference trace: the same lines fracture_replay prints.
     let mut lines = Vec::new();
     let l = w.fracture.layout;
     let body_words = std::mem::size_of::<engine_schema::BodyState>() / 4;
     for k in 0..frames {
+        let breaks = names::breaks_before(&host_breaks, k);
+        if !breaks.is_empty() {
+            w.fracture.break_bonds_sparse(&breaks);
+        }
         let t = Instant::now();
         w.step_frame(&gpu).unwrap_or_else(|e| panic!("frame {k}: {e}"));
         let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
@@ -125,9 +185,18 @@ fn main() {
         let c = w.fracture.counters(&gpu);
         let alive = fnv1a(FNV_START, &gpu.read_range::<u32>(&w.fracture.work, l.w_alive() as usize, l.e as usize));
         let bodies = fnv1a(FNV_START, &gpu.read_range::<u32>(w.engine.sim.body_buffer(), 0, w.engine.sim.body_count() as usize * body_words));
+        // This frame's crush events (the words fr_crush_apply wrote; as many as it counted).
+        let (at, room) = w.fracture.crush_events_range();
+        let count = if w.fracture.crushes() { (c.crush_events as u64).min(room / 96) } else { 0 };
+        let events = if count > 0 { fnv1a(FNV_START, &gpu.read_range::<u32>(&w.fracture.crush_rw, at as usize / 4, 24 * count as usize)) } else { FNV_START };
+        let (quiet, wrong) = w.fracture.quiet_frame(&gpu, &w.ingest);
+        if wrong > 0 {
+            println!("frame {k}: the quiet gate skipped the frame with {wrong} words not as the passes would write them");
+        }
+        let quiet = quiet as u32;
         let line = format!(
-            "frame {k} broken {} pieces {} split_frames {} error {} contact_strikes {} contact_breaks {} alive {alive:016x} bodies {bodies:016x} ms {ms:.3}",
-            c.broken, c.pieces, c.split_frames, c.error, c.contact_strikes, c.contact_breaks
+            "frame {k} broken {} pieces {} split_frames {} error {} contact_strikes {} contact_breaks {} crushed {} crush_events {count} quiet {quiet} alive {alive:016x} bodies {bodies:016x} events {events:016x} ms {ms:.3}",
+            c.broken, c.pieces, c.split_frames, c.error, c.contact_strikes, c.contact_breaks, c.crushed
         );
         println!("{line}");
         lines.push(line);

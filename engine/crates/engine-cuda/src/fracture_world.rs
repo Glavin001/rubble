@@ -16,7 +16,14 @@
 //!    stream synchronise in a frame.
 //!
 //! [`CudaFractureWorld::from_portable`] makes one from a portable fracture world
-//! (`stress_layout::portable`, written on the Mac by stress-rubble `fracture_fixture`).
+//! (`stress_layout::portable`, written on the Mac by stress-rubble `fracture_fixture`),
+//! with the file's drive: the merge and the frame behind the quiet gate (`gated`, the
+//! World's path: steps 4 and 5 as one list, `Cmd::IngestMerge` placing the merge) and the
+//! host's breaks before given frames.
+//!
+//! With chunk crushing the status ring also brings back each frame's crush events
+//! ([`CudaFractureWorld::take_crush_events`]). [`CudaFractureWorld::enable_profile`] times
+//! each frame's launches ([`FrameProfile`]).
 
 use crate::fracture_host::CudaFracture;
 use crate::CudaSim;
@@ -68,6 +75,26 @@ pub struct CudaFractureWorld {
     timing: Option<Vec<(sys::CUevent, sys::CUevent)>>,
     /// Host waits a frame took because every ring slot was in flight.
     pub ring_waits: u64,
+    /// The merge and the frame behind the quiet gate (`Drive::gated`).
+    pub gated: bool,
+    /// The host's breaks, each before its frame (`portable::world::HostBreak`).
+    pub host_breaks: Vec<names::HostBreak>,
+    /// The crush events the ring brought back (frame, the event words), oldest first.
+    crush_events: Vec<(u64, Vec<u32>)>,
+    /// Profiling: the frame's event before its rigid step, and the launches queued before
+    /// the frame (rigid, fracture).
+    profile: Option<(Option<sys::CUevent>, u64, u64)>,
+}
+
+/// A profiled frame's GPU time: the rigid step's phases (the in-step contact fracture's
+/// launches inside the phase after `"warm"`), the fracture stage's launches by group and
+/// kernel, and the launches queued.
+#[derive(Clone, Debug, Default)]
+pub struct FrameProfile {
+    pub rigid: Vec<(&'static str, f64)>,
+    pub kernels: Vec<crate::fracture_profile::KernelTime>,
+    pub rigid_launches: u64,
+    pub fracture_launches: u64,
 }
 
 const COUNTER_BYTES: usize = std::mem::size_of::<StepCounters>();
@@ -82,9 +109,10 @@ impl CudaFractureWorld {
     ) -> Result<Self, ExecError> {
         unsafe { result::ctx::set_current(sim.ctx) }.map_err(backend)?;
         let (_, _, fracture_bytes) = fracture.counters_at();
+        let events = fracture.crush_events_at().map_or(0, |e| e.2 as usize);
         let mut slots = Vec::with_capacity(RING);
         for _ in 0..RING {
-            let host = unsafe { result::malloc_host(fracture_bytes + COUNTER_BYTES, 0) }
+            let host = unsafe { result::malloc_host(fracture_bytes + COUNTER_BYTES + events, 0) }
                 .map_err(backend)? as *mut u8;
             let event =
                 result::event::create(sys::CUevent_flags::CU_EVENT_DEFAULT).map_err(backend)?;
@@ -106,6 +134,10 @@ impl CudaFractureWorld {
             last: FrameStatus::default(),
             timing: None,
             ring_waits: 0,
+            gated: false,
+            host_breaks: Vec::new(),
+            crush_events: Vec::new(),
+            profile: None,
         })
     }
 
@@ -125,8 +157,55 @@ impl CudaFractureWorld {
             .map(|(specs, params, r)| (&specs[..], *params, *r));
         let fracture = CudaFracture::new(&sim, &f.setup, &f.log, f.dims, &f.ingest, solver)
             .map_err(|x| anyhow::anyhow!("{x}"))?;
-        Self::new(sim, fracture, f.frame_params, f.record.frame_dt, f.phase)
-            .map_err(|x| anyhow::anyhow!("{x}"))
+        let mut w = Self::new(sim, fracture, f.frame_params, f.record.frame_dt, f.phase)
+            .map_err(|x| anyhow::anyhow!("{x}"))?;
+        w.gated = f.drive.gated != 0;
+        w.host_breaks = f.host_breaks;
+        Ok(w)
+    }
+
+    /// The crush events read back since the last call (frame, the event words), oldest
+    /// first.
+    pub fn take_crush_events(&mut self) -> Vec<(u64, Vec<u32>)> {
+        std::mem::take(&mut self.crush_events)
+    }
+
+    /// Time the next frames launch by launch ([`Self::frame_profile`]).
+    pub fn enable_profile(&mut self) {
+        self.sim.set_profiling(true);
+        self.fracture.profile = Some(crate::fracture_profile::LaunchTimes::new());
+        self.profile = Some((None, self.sim.launches, self.fracture.launches));
+    }
+
+    /// The last frame's profile (waits): call after each profiled frame.
+    pub fn frame_profile(&mut self) -> Result<FrameProfile, ExecError> {
+        self.wait()?;
+        let Some((start, rigid0, fracture0)) = self.profile.as_mut() else {
+            return Ok(FrameProfile::default());
+        };
+        let (start, rigid0, fracture0) = (start.take(), *rigid0, *fracture0);
+        let rigid = match start {
+            Some(start) => self.sim.phase_ms(start)?,
+            None => Vec::new(),
+        };
+        let kernels = match self.fracture.profile.as_mut() {
+            Some(p) => p.take()?,
+            None => Vec::new(),
+        };
+        let out = FrameProfile {
+            rigid,
+            kernels,
+            rigid_launches: self.sim.launches - rigid0,
+            fracture_launches: self.fracture.launches - fracture0,
+        };
+        self.profile = Some((None, self.sim.launches, self.fracture.launches));
+        Ok(out)
+    }
+
+    fn group(&mut self, g: &'static str) {
+        if let Some(p) = self.fracture.profile.as_mut() {
+            p.group = g;
+        }
     }
 
     /// Time the next frames on the stream ([`Self::frame_ms`]).
@@ -151,6 +230,11 @@ impl CudaFractureWorld {
             None => None,
         };
         self.sim.set_params(self.frame_params);
+        // 0. The host's breaks before this frame (written with the frame's own writes).
+        let breaks = names::breaks_before(&self.host_breaks, self.frame as u32);
+        if !breaks.is_empty() {
+            self.fracture.break_bonds_sparse(&breaks);
+        }
         // 1. The host's writes, before the frame's launches: the in-step contact fracture's
         // rows (this step's half of the contacts), then the frame's own. `step_submit`
         // counts every call, so the frame's step is the next count.
@@ -158,12 +242,18 @@ impl CudaFractureWorld {
             .fracture
             .contact_fracture(self.sim.next_contact_offset())?;
         let step = self.sim.steps_done.wrapping_add(1);
-        let frame = self.fracture.frame(step, false)?;
+        let frame = self.fracture.frame(step, self.gated)?;
         // 2. The ingest's frame start.
         let dims = self.fracture.dims;
+        self.group("ingest");
         self.fracture
             .replay(&plan::ingest::begin_frame(&dims), None)?;
         // 3. The rigid step, the contact fracture within it.
+        self.group("contact");
+        if self.profile.is_some() {
+            let start = self.stamp()?;
+            self.profile.as_mut().expect("profile").0 = Some(start);
+        }
         match contact {
             Some(cmds) => {
                 let fracture = &mut self.fracture;
@@ -179,17 +269,25 @@ impl CudaFractureWorld {
             }
             None => self.sim.step_submit()?,
         }
-        // 4. Its contact rows ingested and merged; 5. the frame.
+        // 4. Its contact rows ingested and merged; 5. the frame. Gated: the merge where the
+        // frame's list places it (`Cmd::IngestMerge`, one substep, no own rows).
         let rows = self.sim.last_contact_offset();
+        self.group("ingest");
         self.fracture.replay(
             &plan::ingest::substep(&dims, rows, 0, self.frame_dt as f32),
             None,
         )?;
-        self.fracture.replay(
-            &plan::ingest::merge(&dims, plan::ingest::record_count(&dims, 1, None), None),
-            None,
-        )?;
-        self.fracture.replay(&frame, None)?;
+        if self.gated {
+            self.group("frame");
+            self.fracture.replay(&frame, Some((1, None)))?;
+        } else {
+            self.fracture.replay(
+                &plan::ingest::merge(&dims, plan::ingest::record_count(&dims, 1, None), None),
+                None,
+            )?;
+            self.group("frame");
+            self.fracture.replay(&frame, None)?;
+        }
         self.frame += 1;
         // 6. The status words.
         self.read_status()?;
@@ -221,6 +319,14 @@ impl CudaFractureWorld {
             result::memcpy_dtoh_async(dst(0, bytes), atom.ptr + at, stream).map_err(backend)?;
             result::memcpy_dtoh_async(dst(bytes, COUNTER_BYTES), counters, stream)
                 .map_err(backend)?;
+            if let Some((rw, at, n)) = self.fracture.crush_events_at() {
+                result::memcpy_dtoh_async(
+                    dst(bytes + COUNTER_BYTES, n as usize),
+                    rw.ptr + at,
+                    stream,
+                )
+                .map_err(backend)?;
+            }
             result::event::record(self.slots[k].event, stream).map_err(backend)?;
         }
         self.slots[k].frame = self.frame;
@@ -232,21 +338,34 @@ impl CudaFractureWorld {
     /// waited for the stream).
     fn adopt(&mut self, all: bool) -> Result<(), ExecError> {
         let (_, _, bytes) = self.fracture.counters_at();
+        let events = self.fracture.crush_events_at().map_or(0, |e| e.2 as usize);
         let mut failed = None;
         while let Some(&k) = self.in_flight.front() {
             if !all && unsafe { result::event::query(self.slots[k].event) }.is_err() {
                 break;
             }
             self.in_flight.pop_front();
-            let raw =
-                unsafe { std::slice::from_raw_parts(self.slots[k].host, bytes + COUNTER_BYTES) };
+            let raw = unsafe {
+                std::slice::from_raw_parts(self.slots[k].host, bytes + COUNTER_BYTES + events)
+            };
             let words: Vec<u32> = raw[..bytes]
                 .chunks_exact(4)
                 .map(|w| u32::from_le_bytes(w.try_into().unwrap()))
                 .collect();
-            let engine: StepCounters = bytemuck::pod_read_unaligned(&raw[bytes..]);
+            let engine: StepCounters =
+                bytemuck::pod_read_unaligned(&raw[bytes..bytes + COUNTER_BYTES]);
             let fracture = Counters::from_words(&words);
             let frame = self.slots[k].frame;
+            // This frame's crush events (as many as it counted, at most the room).
+            let n = (fracture.crush_events as usize).min(events / 96);
+            if n > 0 {
+                let at = bytes + COUNTER_BYTES;
+                let w: Vec<u32> = raw[at..at + 96 * n]
+                    .chunks_exact(4)
+                    .map(|x| u32::from_le_bytes(x.try_into().unwrap()))
+                    .collect();
+                self.crush_events.push((frame, w));
+            }
             if engine.overflow_flags != 0 {
                 failed.get_or_insert(format!(
                     "frame {frame}: the rigid step overflowed (flags 0x{:x})",
@@ -327,6 +446,9 @@ pub struct FractureFixture {
     pub ingest: Vec<stress_layout::fracture_setup::BufferSpec<ingest_setup::Buffer>>,
     pub dims: plan::ingest::Dims,
     pub phase: String,
+    /// How the frames are driven (absent from the file: the defaults) and the host's breaks.
+    pub drive: names::Drive,
+    pub host_breaks: Vec<names::HostBreak>,
     /// The stress solver in the fracture's frame (`blast_gpu`): its buffers, its frame's
     /// parameters cold and warm, its list's options.
     pub solver: Option<(
@@ -381,6 +503,14 @@ impl FractureFixture {
                 chunk_count: d[3],
             },
             phase: String::from_utf8(p.blob(names::PHASE).map_err(e)?.to_vec())?,
+            drive: match p.get(names::DRIVE) {
+                Some(_) => p.pod(names::DRIVE).map_err(e)?,
+                None => names::Drive::default(),
+            },
+            host_breaks: match p.get(names::HOST_BREAKS) {
+                Some(_) => p.pods(names::HOST_BREAKS).map_err(e)?,
+                None => Vec::new(),
+            },
             solver: match p.get(&format!("{}.count", names::SOLVER)) {
                 None => None,
                 Some(_) => {
@@ -477,7 +607,7 @@ impl FractureFixture {
             cmds += plan::solver::frame(o).len();
         }
         let host = stress_layout::fracture_writes::FrameHost {
-            gated: false,
+            gated: self.drive.gated != 0,
             solver: opts.is_some(),
             stress_view: false,
             events: state.frame_events(l),

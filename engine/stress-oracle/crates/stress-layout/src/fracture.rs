@@ -151,6 +151,15 @@ pub struct CrushParams {
     pub pad1: f32,
 }
 
+impl CrushParams {
+    /// Where a frame's crush events are in `crush_rw` (bytes: offset, size): the room for
+    /// `max_events` events of [`CRUSH_EVENT_WORDS`] words; the frame's count is the
+    /// counters' word [`C_CRUSH_EVENTS`].
+    pub fn events_range(&self) -> (u64, u64) {
+        (16 * self.r_events as u64, 4 * CRUSH_EVENT_WORDS as u64 * self.max_events as u64)
+    }
+}
+
 /// What the load path and the analytic strike read (`fracture.slang` `ext`).
 #[derive(Clone, Debug, Default)]
 pub struct ExtTables {
@@ -576,11 +585,15 @@ pub struct Counters {
     /// The in-step contact fracture's strikes solved and the bonds they broke, in all.
     pub contact_strikes: u32,
     pub contact_breaks: u32,
+    /// Chunk crushing: the chunks crushed in all, and this frame's crush events
+    /// ([`C_CRUSH_EVENTS`]; their words at [`CrushParams::events_range`] of `crush_rw`).
+    pub crushed: u32,
+    pub crush_events: u32,
 }
 
 impl Counters {
     /// From the counter words.
     pub fn from_words(c: &[u32]) -> Counters {
-        Counters { broken: c[1], pieces: c[2], error: c[3], split_frames: c[4], bounces: c[11], craters: c[12], spalls: c[13], perforations: c[14], peak_utilization: f32::from_bits(c[15]), contact_strikes: c[16], contact_breaks: c[17] }
+        Counters { broken: c[1], pieces: c[2], error: c[3], split_frames: c[4], bounces: c[11], craters: c[12], spalls: c[13], perforations: c[14], peak_utilization: f32::from_bits(c[15]), contact_strikes: c[16], contact_breaks: c[17], crushed: c[9], crush_events: c[C_CRUSH_EVENTS] }
     }
 }

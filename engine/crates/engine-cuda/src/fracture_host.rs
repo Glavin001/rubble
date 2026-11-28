@@ -230,6 +230,8 @@ pub struct CudaFracture {
     pub launches: u64,
     /// `ENGINE_CUDA_SYNC=1`: wait after every launch so a fault names its kernel.
     sync_each: bool,
+    /// Set: each launch timed between two events (a measurement; `fracture_profile`).
+    pub profile: Option<crate::fracture_profile::LaunchTimes>,
 }
 
 fn alloc<B>(spec: &BufferSpec<B>) -> Result<DevBuf, ExecError> {
@@ -345,6 +347,7 @@ impl CudaFracture {
             dims,
             launches: 0,
             sync_each: std::env::var("ENGINE_CUDA_SYNC").as_deref() == Ok("1"),
+            profile: None,
         };
         f.load()?;
         Ok(f)
@@ -472,16 +475,21 @@ impl CudaFracture {
                 module.name()
             ))
         })?;
+        let (function, gs, blocks, threads) = (k.function, k.gs, k.blocks, k.threads);
+        if matches!(how, Launch::Grid(g) if g.0 == 0 || g.1 == 0 || g.2 == 0) {
+            return Ok(());
+        }
+        let before = match self.profile.as_mut() {
+            Some(p) => Some(p.mark(self.stream)?),
+            None => None,
+        };
         let r = match how {
             Launch::Grid(g) => {
-                if g.0 == 0 || g.1 == 0 || g.2 == 0 {
-                    return Ok(());
-                }
                 unsafe {
                     result::launch_kernel(
-                        k.function,
+                        function,
                         g,
-                        (k.threads[0], k.threads[1], k.threads[2]),
+                        (threads[0], threads[1], threads[2]),
                         0,
                         self.stream,
                         &mut [],
@@ -493,9 +501,9 @@ impl CudaFracture {
                 let mut params = [&mut counts as *mut sys::CUdeviceptr as *mut c_void];
                 unsafe {
                     result::launch_kernel(
-                        k.gs,
-                        (k.blocks, 1, 1),
-                        (k.threads[0], k.threads[1], k.threads[2]),
+                        gs,
+                        (blocks, 1, 1),
+                        (threads[0], threads[1], threads[2]),
                         0,
                         self.stream,
                         &mut params,
@@ -504,6 +512,10 @@ impl CudaFracture {
             }
         };
         r.map_err(|e| err(format!("CUDA: launch {}.{entry}: {e:?}", module.name())))?;
+        if let (Some(p), Some(a)) = (self.profile.as_mut(), before) {
+            let b = p.mark(self.stream)?;
+            p.launched(module, entry, a, b);
+        }
         self.launches += 1;
         if self.sync_each {
             // `ENGINE_CUDA_SYNC=1` (as `CudaSim`'s): a fault names its kernel.
@@ -725,6 +737,28 @@ impl CudaFracture {
             writes::contact_opts(&self.params, &self.layout, events, false, true)
                 .map(|o| plan::contact_fracture(&o)),
         )
+    }
+
+    /// Break `bonds` with the next frame (its `fr_host_breaks`), as stress-gpu
+    /// `GpuFracture::break_bonds_sparse`.
+    pub fn break_bonds_sparse(&mut self, bonds: &[u32]) {
+        self.state.break_bonds_sparse(&self.layout, bonds);
+    }
+
+    /// Whether the fracture crushes chunks, and where a frame's crush events are
+    /// (`crush_rw`, bytes: `CrushParams::events_range`).
+    pub fn crush_events_at(&self) -> Option<(DevBuf, u64, u64)> {
+        (self.crush.enabled != 0).then(|| {
+            let (at, bytes) = self.crush.events_range();
+            (self.own(setup::Buffer::CrushRw), at, bytes)
+        })
+    }
+
+    /// Whether the quiet gate skipped the last frame's merge, loads and breaks (`fr_quiet`'s
+    /// word in `Sizes`, as `GpuFracture::quiet_frame` reads it; waits).
+    pub fn quiet_skipped(&self) -> Result<bool, ExecError> {
+        let w = self.read_words(self.own(setup::Buffer::Sizes), 3 * plan::arg::Q_STATE + 2, 1)?;
+        Ok(w[0] != 0)
     }
 
     /// The fracture's own buffer (diagnostic reads, the status ring).

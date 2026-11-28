@@ -1295,7 +1295,7 @@ impl GpuFracture {
     /// Where this frame's crush events are in `crush_rw` (bytes: offset, size), for a
     /// readback; their count is the counters' word [`C_CRUSH_EVENTS`].
     pub fn crush_events_range(&self) -> (u64, u64) {
-        (16 * self.crush.r_events as u64, 16 * 6 * self.crush.max_events as u64)
+        self.crush.events_range()
     }
 
     /// Diagnostic read: each chunk's crush state (damage, peak p, peak q, flags as bits:
