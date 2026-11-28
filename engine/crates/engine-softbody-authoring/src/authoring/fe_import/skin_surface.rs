@@ -158,6 +158,9 @@ fn nearest_group(cls: &Classification, p: DVec3) -> Option<usize> {
 /// The farthest a point of a sheet group's own outer surface may lie from its nearest skin
 /// node before [`surface_nodes`] asks for one there (m).
 pub const SURFACE_GAP: f64 = 0.2;
+/// The same on a bumper (m): its visible face is often a strip 15-25 cm tall, which needs
+/// nodes on both its edges to carry triangles.
+pub const SURFACE_GAP_BUMPER: f64 = 0.13;
 /// The most nodes a group may have with surface nodes added: its mass over the lower end
 /// of the rulebook's node mass band (N5: body 2.4 kg, door 1.2, hood 0.55, lid 0.6, bumper
 /// 0.3; a frame as the body), less a tenth for its rigidifiers' share and the mass
@@ -178,7 +181,7 @@ pub fn node_cap(kind: Kind, mass_kg: f64) -> usize {
 /// Where group `g` needs surface nodes ([`super::skin_nodes::add`] adds them): where its
 /// outer surface (its steel and the trim it carries, a bolted fender, a cover; not glass)
 /// lies farther than
-/// [`SURFACE_GAP`] from every node of the group on it (within 3 cm), a node there, farthest
+/// [`SURFACE_GAP`] ([`SURFACE_GAP_BUMPER`]) from every node of the group on it (within 3 cm), a node there, farthest
 /// first, at least `min_sep` from every node of the group (its beams' least length), not
 /// under `ground`, and up to the group's [`node_cap`]. `have`: the group's nodes; `mirror`:
 /// a symmetric group, sampled on the left (x > -`snap`; within `snap` of the centre plane
@@ -212,7 +215,7 @@ pub fn surface_nodes(samples: &[Sample], have: &[DVec3], cls: &Classification, g
     loop {
         let best = (0..cand.len()).filter(|&i| near[i] >= min_sep).max_by(|&a, &b| skin[a].total_cmp(&skin[b]).then(b.cmp(&a)));
         let Some(i) = best else { break };
-        if skin[i] < SURFACE_GAP {
+        if skin[i] < if kind == Kind::Bumper { SURFACE_GAP_BUMPER } else { SURFACE_GAP } {
             break;
         }
         let p = cand[i];
