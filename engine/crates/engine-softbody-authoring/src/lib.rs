@@ -11,6 +11,7 @@ pub mod crash_templates;
 pub mod paint_overlap;
 pub mod authoring;
 pub mod flexmesh;
+pub mod flexmesh_map;
 pub mod flexskin;
 pub mod glb;
 pub mod vehicle_compare;

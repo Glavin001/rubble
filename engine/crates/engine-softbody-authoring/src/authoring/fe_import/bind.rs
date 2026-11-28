@@ -1,0 +1,462 @@
+//! The visual mesh (`fe_visual.py`'s `.glb` and `visual.json`) bound to a fitted coarse car's
+//! nodes in the generated cars' format: a weighted skin per render vertex (`flexskin`, the
+//! `.rskin` sidecar) and one flexbody row per mesh naming it, so the loader, the lab page and
+//! the native tools draw a converted car exactly as they draw the generated sedan.
+//!
+//! Each mesh binds to the nodes of its own physics part only (rulebook V1): the part named by
+//! its `visual.json` `part` (exact, else the one coarse part of that name in any case, the
+//! visual tool's `hub_FL` for the reduction's `hub_fl`; `wheel_X` is the raycast wheel `X`,
+//! whose pieces ride its hub's nodes). How, by the mesh's look and kind:
+//!
+//! | mesh | fit |
+//! |---|---|
+//! | `rigid` (lamps, tyres, rims, brakes), or a part of fewer than [`flexskin::MIN_NODES`] nodes (a hub's four) | one frame for the piece: [`flexskin::bind_rigid`], or on four nodes the affine field of their tetrahedron ([`frame_bind`]) |
+//! | glass | [`flexskin::bind_with`] at the rulebook's glass bound (V3, [`gen3::GLASS_AMP_MAX`]) |
+//! | outer paint (look `paint`) | a sheet over the part's nodes on the outer collision skin (V2, [`flexskin::bind_sheet`]); where they are too few for a well-posed sheet, the volume fit over all its nodes (reported) |
+//! | the rest (jambs, trim, interior, underbody, structure) | the volume fit over the part's nodes ([`flexskin::bind`]) |
+//!
+//! Every fit reproduces the rest pose exactly (its offset is measured with the quantised
+//! weights) and any rigid motion of its nodes; [`BindReport`] says how exactly, how far each
+//! mesh's vertices are from their nodes (V8) and how far the fits extrapolate.
+
+use super::coarse::{CoarseCar, PartClass};
+use super::fit::{gen2_name, unit};
+use crate::authoring::gen2::build::{Car, Part};
+use crate::authoring::gen2::export::Flex;
+use crate::authoring::gen2::gen3::GLASS_AMP_MAX;
+use crate::flexskin::{self, MeshSkin, Skin, Vert};
+use crate::glb::Glb;
+use glam::{DMat3, DVec3, Vec3};
+use serde::{Deserialize, Serialize};
+
+/// A mesh's entry in `visual.json` (the fields the binding reads; the others are ignored).
+#[derive(Clone, Debug, Deserialize)]
+pub struct MeshInfo {
+    pub name: String,
+    /// Its physics part (the reduction's group).
+    pub part: String,
+    #[serde(default)]
+    pub look: String,
+    #[serde(default)]
+    pub material: String,
+    /// One frame for the piece (lamps, tyres, rims, brakes).
+    #[serde(default)]
+    pub rigid: bool,
+    /// A pane (a deform group); a glass look or material is read as one too.
+    #[serde(default)]
+    pub glass: Option<serde_json::Value>,
+}
+
+impl MeshInfo {
+    fn is_glass(&self) -> bool {
+        self.glass.as_ref().is_some_and(|g| !g.is_null() && g != &serde_json::Value::Bool(false))
+            || self.look == "glass"
+            || self.material == "glass"
+    }
+}
+
+/// `visual.json`'s meshes.
+pub fn read_visual_json(text: &str) -> Result<Vec<MeshInfo>, String> {
+    #[derive(Deserialize)]
+    struct V {
+        meshes: Vec<MeshInfo>,
+    }
+    serde_json::from_str::<V>(text)
+        .map(|v| v.meshes)
+        .map_err(|e| format!("visual.json: {e}"))
+}
+
+/// `fe_visual.py`'s output folder: its `visual.json` meshes and the `.glb` it names (`glb`,
+/// beside it), read as `glb::read` reads it (every mesh in world space).
+pub fn load_visual(dir: &std::path::Path) -> Result<(Glb, Vec<MeshInfo>), String> {
+    let vj = dir.join("visual.json");
+    let text = std::fs::read_to_string(&vj).map_err(|e| format!("{}: {e}", vj.display()))?;
+    let name = serde_json::from_str::<serde_json::Value>(&text)
+        .map_err(|e| format!("{}: {e}", vj.display()))?["glb"]
+        .as_str()
+        .ok_or_else(|| format!("{}: no `glb`", vj.display()))?
+        .to_string();
+    let path = dir.join(&name);
+    let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok((crate::glb::read(&bytes)?, read_visual_json(&text)?))
+}
+
+/// How a mesh was bound.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Method {
+    /// A sheet over its part's outer-skin nodes.
+    Sheet,
+    /// The volume fit over its part's nodes.
+    Volume,
+    /// The volume fit within the glass bound.
+    Glass,
+    /// One frame for the piece over its part's nodes.
+    Rigid,
+    /// One frame on its part's four nodes (their tetrahedron's affine field).
+    Frame,
+}
+
+/// What [`bind`] did with one mesh.
+#[derive(Clone, Debug, Serialize)]
+pub struct MeshReport {
+    pub mesh: String,
+    /// The visual tool's part and the coarse part it binds to.
+    pub fe_part: String,
+    pub part: String,
+    pub method: Method,
+    /// Why another method than the look's own (a fallback), else empty.
+    pub note: String,
+    pub vertices: usize,
+    pub triangles: usize,
+    /// Nodes it may bind to, and the kernels' growth the fit needed (1: none).
+    pub pool: usize,
+    pub scale: f64,
+    /// Rest pose: the worst vertex's distance from the mesh (m).
+    pub rest_err_m: f64,
+    /// The most a vertex amplifies its nodes' motion apart (Σ|A|, 1 interpolating).
+    pub amp_max: f64,
+    /// Distance to the third-nearest node of its part (V8): median and worst (m).
+    pub near3_p50_m: f64,
+    pub near3_max_m: f64,
+    /// Vertices whose third-nearest node of their part is past [`FAR_M`].
+    pub far: usize,
+    /// Entries on a node of another part (0 by construction, checked).
+    pub off_part: usize,
+}
+
+/// The whole binding.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct BindReport {
+    pub meshes: Vec<MeshReport>,
+    pub vertices: usize,
+    pub triangles: usize,
+    pub entries: usize,
+    /// Vertices with no weights (0 by construction, checked).
+    pub unweighted: usize,
+    pub rest_err_max_m: f64,
+    pub rest_err_mesh: String,
+    pub far: usize,
+    pub off_part: usize,
+}
+
+/// The rulebook's V8 worst third-nearest node (m): a vertex past it is "far" from its part.
+pub const FAR_M: f64 = 0.60;
+
+/// A visual mesh bound: the render model as written (every mesh in world space, Rubble's
+/// axes), its skins, the flexbody rows that name them, and the report.
+pub struct Bound {
+    pub glb: Glb,
+    pub skin: Skin,
+    pub flex: Vec<(Part, Flex)>,
+    pub report: BindReport,
+}
+
+/// The coarse part a visual part binds to: the same name, else the one of that name in any
+/// case, else for `wheel_X` the part of raycast wheel `X`'s hub.
+pub fn coarse_part<'a>(cc: &'a CoarseCar, fe: &str) -> Option<&'a str> {
+    if let Some(p) = cc.parts.iter().find(|p| p.name == fe) {
+        return Some(&p.name);
+    }
+    let ci: Vec<&str> = cc.parts.iter().filter(|p| p.name.eq_ignore_ascii_case(fe)).map(|p| p.name.as_str()).collect();
+    if let [p] = ci[..] {
+        return Some(p);
+    }
+    let w = fe.strip_prefix("wheel_")?;
+    let wh = cc.wheels.iter().find(|x| x.name.eq_ignore_ascii_case(w))?;
+    cc.nodes.iter().find(|n| n.name == wh.hub[0]).map(|n| n.part.as_str())
+}
+
+/// The skin file's name in the car's folder.
+pub fn skin_file(cc: &CoarseCar) -> String {
+    format!("{}.rskin", cc.name)
+}
+
+/// The render model's file name in the car's folder.
+pub fn glb_file(cc: &CoarseCar) -> String {
+    format!("{}.glb", cc.name)
+}
+
+/// Bind every mesh of `glb` (as `glb::read` gives it: world space) described by `info` to
+/// the fitted car `car` (`fit::fit(cc).rig.car`, nodes in `cc`'s order, JBeam frame;
+/// `to_jbeam` its glTF-to-JBeam map). A mesh `info` does not name, or whose part is not the
+/// car's, is an error naming it.
+pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Glb, info: &[MeshInfo]) -> Result<Bound, String> {
+    let names: Vec<String> = car.nodes.iter().map(|n| n.name.clone()).collect();
+    // The nodes where the JBeam puts them (the exporter writes 0.1 mm): the fit's offsets are
+    // measured from the positions the loader reads, so the rest pose is exact as loaded.
+    let file = |x: f32| (((x as f64) * 1e4).round() / 1e4) as f32;
+    let rest: Vec<Vec3> = car.nodes.iter().map(|n| Vec3::new(file(n.p.x), file(n.p.y), file(n.p.z))).collect();
+    let on_skin = outer_skin(cc);
+    let skin_tris = outer_tris(cc);
+    let mut unknown = Vec::new();
+    let mut skin = Skin { nodes: names, meshes: Vec::new() };
+    let mut flex = Vec::new();
+    let mut rep = BindReport::default();
+    for m in &glb.meshes {
+        let Some(mi) = info.iter().find(|x| x.name == m.name) else {
+            unknown.push(format!("{} (not in visual.json)", m.name));
+            continue;
+        };
+        let Some(part) = coarse_part(cc, &mi.part) else {
+            unknown.push(format!("{} (part {} is not the car's)", m.name, mi.part));
+            continue;
+        };
+        let (mut vp, mut vn) = (Vec::new(), Vec::new());
+        for p in &m.prims {
+            vp.extend(p.pos.iter().map(|q| to_jbeam(Vec3::from_array(*q))));
+            vn.extend(p.nrm.iter().map(|q| to_jbeam(Vec3::from_array(*q)) - to_jbeam(Vec3::ZERO)));
+        }
+        let pool: Vec<u32> = (0..cc.nodes.len() as u32).filter(|&i| cc.nodes[i as usize].part == part).collect();
+        let class = cc.parts.iter().find(|p| p.name == part).map(|p| p.class);
+        let tris: Vec<[usize; 3]> = skin_tris.iter().filter(|t| t.0 == part).map(|t| t.1).collect();
+        let (verts, method, scale, note, used) = bind_mesh(mi, class, &pool, &on_skin, &tris, &rest, &vp, &vn).map_err(|e| format!("{}: {e}", m.name))?;
+        if let Some(k) = verts.iter().position(|v| v.off.iter().chain(&v.nrm).any(|x| !x.is_finite())) {
+            return Err(format!("{}: vertex {k}'s skin is not finite ({:?} binding)", m.name, method));
+        }
+        let r = mesh_report(m, mi, part, method, scale, note, &pool, used, &rest, &vp, &verts);
+        rep.vertices += r.vertices;
+        rep.triangles += r.triangles;
+        rep.entries += verts.iter().map(|v| v.w.len()).sum::<usize>();
+        rep.unweighted += verts.iter().filter(|v| v.w.is_empty()).count();
+        rep.far += r.far;
+        rep.off_part += r.off_part;
+        if r.rest_err_m > rep.rest_err_max_m || rep.rest_err_mesh.is_empty() {
+            rep.rest_err_max_m = rep.rest_err_max_m.max(r.rest_err_m);
+            rep.rest_err_mesh = r.mesh.clone();
+        }
+        rep.meshes.push(r);
+        skin.meshes.push(MeshSkin { name: m.name.clone(), verts });
+        let (p, sub) = unit(part);
+        flex.push((
+            p,
+            Flex {
+                mesh: m.name.clone(),
+                groups: vec![gen2_name(part)],
+                deform_group: None,
+                skin: Some(skin_file(cc)),
+                pos: None,
+                owner: sub,
+            },
+        ));
+    }
+    if !unknown.is_empty() {
+        return Err(format!("visual meshes with no part to bind to: {}", unknown.join(", ")));
+    }
+    skin.packable()?;
+    Ok(Bound { glb: glb.clone(), skin, flex, report: rep })
+}
+
+/// Per node: a corner of an outer (not inner) collision triangle.
+fn outer_skin(cc: &CoarseCar) -> Vec<bool> {
+    let at: std::collections::HashMap<&str, usize> = cc.nodes.iter().enumerate().map(|(i, n)| (n.name.as_str(), i)).collect();
+    let mut on = vec![false; cc.nodes.len()];
+    for t in cc.triangles.iter().filter(|t| !t.inner) {
+        for n in &t.nodes {
+            on[at[n.as_str()]] = true;
+        }
+    }
+    on
+}
+
+/// The outer (not inner) collision triangles: (part, node indices).
+fn outer_tris(cc: &CoarseCar) -> Vec<(&str, [usize; 3])> {
+    let at: std::collections::HashMap<&str, usize> = cc.nodes.iter().enumerate().map(|(i, n)| (n.name.as_str(), i)).collect();
+    cc.triangles
+        .iter()
+        .filter(|t| !t.inner)
+        .map(|t| (t.part.as_str(), [0, 1, 2].map(|k| at[t.nodes[k].as_str()])))
+        .collect()
+}
+
+/// The unit normal of the triangle of `tris` nearest `x` (None: no triangle with area).
+fn skin_normal(tris: &[[usize; 3]], rest: &[Vec3], x: Vec3) -> Option<Vec3> {
+    let mut best: Option<(f32, Vec3)> = None;
+    for t in tris {
+        let [a, b, c] = t.map(|i| rest[i]);
+        let n = (b - a).cross(c - a);
+        if n.length_squared() < 1e-12 {
+            continue;
+        }
+        let d = crate::authoring::lint::tri_dist_pub(x, a, b, c);
+        if best.is_none_or(|q| d < q.0) {
+            best = Some((d, n.normalize()));
+        }
+    }
+    best.map(|b| b.1)
+}
+
+/// A skin's rest normal coefficients for normal `n` (the frame its weights give at rest:
+/// `flexskin::bind_vertex`'s), so the skinned normal is `n` at rest and turns with the frame.
+fn renormal(v: &mut Vert, rest: &[Vec3], n: Vec3) {
+    let (mut u, mut w) = (DVec3::ZERO, DVec3::ZERO);
+    for &(j, _, a, b) in &v.w {
+        let p = rest[j as usize].as_dvec3();
+        u += p * a as f64;
+        w += p * b as f64;
+    }
+    let e = DMat3::from_cols(u, w, u.cross(w).normalize());
+    let c = e.transpose() * n.as_dvec3().normalize_or(DVec3::Y);
+    v.nrm = [c.x as f32, c.y as f32, c.z as f32];
+}
+
+type Fitted = (Vec<Vert>, Method, f64, String, usize);
+
+/// One mesh's skins by its kind (the module's table), with the method, the kernels' scale,
+/// a note on any fallback and the size of the pool it used.
+#[allow(clippy::too_many_arguments)]
+fn bind_mesh(mi: &MeshInfo, class: Option<PartClass>, pool: &[u32], on_skin: &[bool], skin_tris: &[[usize; 3]], rest: &[Vec3], vp: &[Vec3], vn: &[Vec3]) -> Result<Fitted, String> {
+    let at = |ids: &[u32]| ids.iter().map(|&i| rest[i as usize]).collect::<Vec<Vec3>>();
+    let few = pool.len() < flexskin::MIN_NODES;
+    if mi.rigid || few || class == Some(PartClass::Wheel) {
+        let note = if mi.rigid { String::new() } else { format!("one frame: its part has {} nodes", pool.len()) };
+        if few {
+            return Ok((frame_bind(pool, rest, vp, vn)?, Method::Frame, 1.0, note, pool.len()));
+        }
+        let (v, s) = flexskin::bind_rigid(pool, &at(pool), vp, vn)?;
+        return Ok((v, Method::Rigid, s, note, pool.len()));
+    }
+    if mi.is_glass() {
+        let (v, s) = flexskin::bind_with(pool, &at(pool), vp, vn, Some(GLASS_AMP_MAX))?;
+        return Ok((v, Method::Glass, s, String::new(), pool.len()));
+    }
+    if mi.look == "paint" {
+        let sk: Vec<u32> = pool.iter().copied().filter(|&i| on_skin[i as usize]).collect();
+        let why = if sk.len() < flexskin::MIN_NODES {
+            format!("{} of its {} nodes on the outer skin", sk.len(), pool.len())
+        } else {
+            // The frame's tangents in the skin's plane (the normal of the part's nearest outer
+            // skin triangle), not the vertex's: a panel's edge wall faces along the sheet, and
+            // a sheet fit has no gradient across the sheet, so tangents from its own normal
+            // give a frame of zero area (a NaN at rest, a spike in a crash). The vertex's own
+            // normal is put back after ([`renormal`]).
+            let nf: Vec<Vec3> = vp.iter().zip(vn).map(|(x, n)| skin_normal(skin_tris, rest, *x).unwrap_or(*n)).collect();
+            match flexskin::bind_sheet(&sk, &at(&sk), vp, &nf, None) {
+                Ok((mut v, s)) => {
+                    for (x, n) in v.iter_mut().zip(vn) {
+                        renormal(x, rest, *n);
+                    }
+                    return Ok((v, Method::Sheet, s, String::new(), sk.len()));
+                }
+                Err(e) => format!("no sheet over its {} skin nodes ({e})", sk.len()),
+            }
+        };
+        let (v, s) = flexskin::bind(pool, &at(pool), vp, vn)?;
+        return Ok((v, Method::Volume, s, format!("{why}: the volume fit"), pool.len()));
+    }
+    let (v, s) = flexskin::bind(pool, &at(pool), vp, vn)?;
+    Ok((v, Method::Volume, s, String::new(), pool.len()))
+}
+
+/// A rigid piece on four nodes: every vertex takes the affine field of their tetrahedron at
+/// the piece's centroid (its barycentric weights and their constant gradients), quantised as
+/// the sidecar stores them, so the piece moves with the four nodes' rigid motion and never
+/// warps; its offsets are measured with the quantised weights (rest exact).
+pub fn frame_bind(ids: &[u32], rest: &[Vec3], verts: &[Vec3], nrms: &[Vec3]) -> Result<Vec<Vert>, String> {
+    let [a, b, c, d] = ids[..] else {
+        return Err(format!("one frame needs four nodes, the part has {}", ids.len()));
+    };
+    let p = [a, b, c, d].map(|i| rest[i as usize].as_dvec3());
+    let e = DMat3::from_cols(p[1] - p[0], p[2] - p[0], p[3] - p[0]);
+    if e.determinant().abs() < 1e-6 {
+        return Err("its four nodes are coplanar".into());
+    }
+    let inv = e.inverse();
+    let x = verts.iter().map(|v| v.as_dvec3()).sum::<DVec3>() / verts.len().max(1) as f64;
+    let l = inv * (x - p[0]);
+    let mut lam = [1.0 - l.x - l.y - l.z, l.x, l.y, l.z];
+    // A piece centred well outside its tetrahedron (a seat a hub carries) is anchored at the
+    // tetrahedron's centroid instead: the same rigid frame, weights within the sidecar's range.
+    if lam.iter().any(|&a| !(-1.0..=2.0).contains(&a)) {
+        lam = [0.25; 4];
+    }
+    let r = inv.transpose();
+    let g = [-(r.x_axis + r.y_axis + r.z_axis), r.x_axis, r.y_axis, r.z_axis];
+    let n0 = DVec3::Y;
+    let t = n0.any_orthonormal_vector();
+    let bb = n0.cross(t);
+    let qa = flexskin::quantise(&lam, flexskin::Q_A, 1.0).ok_or("weights out of the sidecar's range")?;
+    let qt = flexskin::quantise(&g.map(|v| v.dot(t)), flexskin::Q_D, 0.0).ok_or("gradients out of the sidecar's range")?;
+    let qb = flexskin::quantise(&g.map(|v| v.dot(bb)), flexskin::Q_D, 0.0).ok_or("gradients out of the sidecar's range")?;
+    let w: Vec<(u32, f32, f32, f32)> = (0..4).map(|k| (ids[k], qa[k], qt[k], qb[k])).collect();
+    let (mut pp, mut u, mut v) = (DVec3::ZERO, DVec3::ZERO, DVec3::ZERO);
+    for k in 0..4 {
+        pp += p[k] * qa[k] as f64;
+        u += p[k] * qt[k] as f64;
+        v += p[k] * qb[k] as f64;
+    }
+    let wn = u.cross(v).normalize();
+    let un = u.normalize();
+    let vn = wn.cross(un);
+    let basis = DMat3::from_cols(u, v, wn);
+    Ok(verts
+        .iter()
+        .zip(nrms)
+        .map(|(x, n)| {
+            let dd = x.as_dvec3() - pp;
+            let cn = basis.transpose() * n.as_dvec3().normalize_or(DVec3::Y);
+            Vert {
+                w: w.clone(),
+                off: [dd.dot(un) as f32, dd.dot(vn) as f32, dd.dot(wn) as f32],
+                nrm: [cn.x as f32, cn.y as f32, cn.z as f32],
+            }
+        })
+        .collect())
+}
+
+/// The measures of one bound mesh (see [`MeshReport`]).
+#[allow(clippy::too_many_arguments)]
+fn mesh_report(m: &crate::glb::Mesh, mi: &MeshInfo, part: &str, method: Method, scale: f64, note: String, pool: &[u32], used: usize, rest: &[Vec3], vp: &[Vec3], verts: &[Vert]) -> MeshReport {
+    let mut err: f64 = 0.0;
+    let mut amp: f64 = 0.0;
+    let mut off = 0;
+    let mut near3 = Vec::with_capacity(vp.len());
+    let pos: Vec<Vec3> = pool.iter().map(|&i| rest[i as usize]).collect();
+    for (x, v) in vp.iter().zip(verts) {
+        let (q, _) = flexskin::eval(&v.w, v.off, v.nrm, rest);
+        let e = q.distance(*x) as f64;
+        err = if e.is_finite() { err.max(e) } else { f64::INFINITY };
+        amp = amp.max(flexskin::amplification(v));
+        off += v.w.iter().filter(|e| !pool.contains(&e.0)).count();
+        let mut d: Vec<f32> = pos.iter().map(|p| p.distance(*x)).collect();
+        d.sort_by(f32::total_cmp);
+        near3.push(d.get(2).or(d.last()).copied().unwrap_or(f32::MAX) as f64);
+    }
+    near3.sort_by(f64::total_cmp);
+    let q = |f: f64| near3.get(((near3.len().max(1) - 1) as f64 * f) as usize).copied().unwrap_or(0.0);
+    MeshReport {
+        mesh: m.name.clone(),
+        fe_part: mi.part.clone(),
+        part: part.to_string(),
+        method,
+        note,
+        vertices: vp.len(),
+        triangles: m.prims.iter().map(|p| p.idx.len() / 3).sum(),
+        pool: used,
+        scale,
+        rest_err_m: err,
+        amp_max: amp,
+        near3_p50_m: q(0.5),
+        near3_max_m: q(1.0),
+        far: near3.iter().filter(|&&d| d > FAR_M).count(),
+        off_part: off,
+    }
+}
+
+impl BindReport {
+    /// One line a mesh, then the totals.
+    pub fn text(&self) -> String {
+        let mut o = String::from("bind: mesh, part, method, vertices, pool, kernel scale, rest err mm, amp max, 3rd-nearest node p50/max m, far, note\n");
+        for r in &self.meshes {
+            o += &format!(
+                "  {:<28} {:<22} {:<6} {:>6} {:>4} {:>5.2} {:>7.4} {:>5.2} {:.3}/{:.3} {:>5} {}\n",
+                r.mesh, r.part, format!("{:?}", r.method).to_lowercase(), r.vertices, r.pool, r.scale, r.rest_err_m * 1e3, r.amp_max, r.near3_p50_m, r.near3_max_m, r.far, r.note
+            );
+        }
+        o += &format!(
+            "bind: {} meshes, {} vertices, {} triangles, {} entries; unweighted {}; entries off their part {}; rest error max {:.4} mm ({}); vertices past {FAR_M} m from their part's third-nearest node {}\n",
+            self.meshes.len(), self.vertices, self.triangles, self.entries, self.unweighted, self.off_part, self.rest_err_max_m * 1e3, self.rest_err_mesh, self.far
+        );
+        o
+    }
+}

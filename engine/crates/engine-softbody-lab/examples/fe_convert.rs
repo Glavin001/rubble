@@ -4,8 +4,11 @@
 //! and (unless `--coarse-only`) the vehicle folder `DIR/<name>/...` with `DIR/files.json`.
 //!
 //! ```bash
-//! cargo run --release -p engine-softbody-lab --example fe_convert -- SUMMARY_DIR --out DIR [--nodes 550] [--hints FILE] [--name NAME] [--coarse-only] [--park SECONDS] [--skin-ply]
+//! cargo run --release -p engine-softbody-lab --example fe_convert -- SUMMARY_DIR --out DIR [--nodes 550] [--hints FILE] [--name NAME] [--coarse-only] [--park SECONDS] [--skin-ply] [--visual VISUAL_DIR]
 //! ```
+//! `--visual VISUAL_DIR`: `fe_visual.py`'s output bound to the car's nodes and written with it
+//! (`fe_import::bind`; `DIR/bind_report.json`). Without it, `fe_emit DIR/coarse.json --out DIR
+//! --visual VISUAL_DIR` does the same afterwards.
 //! Then `RUBBLE_LOCAL_MODS=<parent of DIR> crash_ref S11 --set car=local:<DIR's name>/<name>/<name>.pc`.
 //! A hard lint failure is a non-zero exit (the folder is written anyway, for study).
 //! `--skin-ply` also writes `DIR/skin.ply` (the collision skin, a colour per part) and
@@ -104,8 +107,13 @@ fn run() -> Result<(), String> {
         write(&out.join("reduce_report.json"), pretty(&rep).as_bytes())?;
         return Ok(());
     }
-    let c = fe_import::convert(&coarse)?;
+    let visual = opt("--visual").map(|d| fe_import::bind::load_visual(Path::new(&d))).transpose()?;
+    let c = fe_import::convert_with(&coarse, visual.as_ref().map(|(g, i)| (g, &i[..])))?;
     print!("{}", c.fit.text());
+    if let Some(b) = &c.bind {
+        print!("{}", b.text());
+        write(&out.join("bind_report.json"), pretty(&serde_json::to_value(b).map_err(|e| e.to_string())?).as_bytes())?;
+    }
     lint::print(&format!("{}: lint (no render mesh)", c.car.name), &c.gate.findings);
     print!("{}", c.gate.summary(&c.car));
     let hard: Vec<String> = c
