@@ -22,11 +22,6 @@ pub const SLEEP_NEVER_S: f32 = 1.0e5;
 pub const COUNTER_UPLOAD: u32 = u32::MAX;
 /// Host binding of the counters, and of the params/host uniform.
 pub const COUNTERS_BINDING: u32 = 7;
-/// Host bindings of the bodies (current rows, then the previous ones), the colliders and
-/// the contact rows (two halves that swap every step), as a pass of another stage binds them.
-pub const BODIES_BINDING: u32 = 0;
-pub const COLLIDERS_BINDING: u32 = 2;
-pub const CONTACTS_BINDING: u32 = 4;
 pub const HOST_UNIFORM_BINDING: u32 = 6;
 /// Byte offset of `HostUniforms.s[k]` (after the 80-byte `AvbdParams`).
 pub const fn host_word_offset(k: u32) -> u32 {
