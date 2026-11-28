@@ -56,6 +56,9 @@ pub struct Report {
     pub substitutions: Vec<String>,
     pub dropped: Vec<(String, f64)>,
     pub decisions: Vec<Decision>,
+    /// The strength module's rows and the station-force table.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub strength: Option<super::strength_wire::StrengthReport>,
 }
 
 fn p50(v: &mut [f64]) -> f64 {
@@ -162,6 +165,7 @@ pub fn report(
         substitutions: subs,
         dropped,
         decisions: cls.decisions.clone(),
+        strength: None,
     }
 }
 
