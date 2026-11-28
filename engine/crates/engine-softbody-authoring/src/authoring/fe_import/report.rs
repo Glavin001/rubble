@@ -1,0 +1,271 @@
+//! `reduce_report.json`: the classification, the node budget per group, the mass, CG and
+//! inertia against the summary, beams per node, the topology checks, every rulebook row
+//! the reduction can evaluate (`fe-import-rules.md` §10: id, value, band, pass), every
+//! substitution and everything dropped.
+
+use super::classify::{Classification, Decision, Host, Kind};
+use super::coarse::{BeamKind, BeamRole, CoarseCar};
+use super::connect::{zone_at, Topo};
+use super::draft::Draft;
+use super::hardware::{Site, SiteKind};
+use super::mass::MassReport;
+use super::nodes::Cands;
+use super::summary::Summary;
+use engine_vehiclegen::crash::Zone;
+use serde::Serialize;
+use std::collections::BTreeMap;
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Rule {
+    pub id: String,
+    pub quantity: String,
+    pub value: String,
+    pub band: String,
+    /// None: reported, no pass band.
+    pub pass: Option<bool>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct GroupRow {
+    pub name: String,
+    pub kind: Kind,
+    pub fe_parts: usize,
+    pub kg: f64,
+    pub nodes: usize,
+    pub node_kg_p50: f64,
+    pub node_kg_min: f64,
+    pub node_kg_max: f64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Report {
+    pub format: u32,
+    pub model: String,
+    pub car: String,
+    /// Per class: parts and kg.
+    pub classes: BTreeMap<String, (usize, f64)>,
+    pub groups: Vec<GroupRow>,
+    pub driven: String,
+    pub mass: MassReport,
+    pub counts: BTreeMap<String, usize>,
+    /// Beams at a node (all its beams) -> nodes with that many.
+    pub beams_per_node: BTreeMap<usize, usize>,
+    pub topology: Vec<Topo>,
+    pub sites: Vec<Site>,
+    pub rules: Vec<Rule>,
+    pub substitutions: Vec<String>,
+    pub dropped: Vec<(String, f64)>,
+    pub decisions: Vec<Decision>,
+}
+
+fn p50(v: &mut [f64]) -> f64 {
+    if v.is_empty() {
+        return 0.0;
+    }
+    v.sort_by(|a, b| a.total_cmp(b));
+    v[v.len() / 2]
+}
+
+fn rule(id: &str, q: &str, value: String, band: &str, pass: Option<bool>) -> Rule {
+    Rule { id: id.into(), quantity: q.into(), value, band: band.into(), pass }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn report(
+    s: &Summary,
+    cls: &Classification,
+    d: &Draft,
+    car: &CoarseCar,
+    sites: &[Site],
+    mass: MassReport,
+    topology: Vec<Topo>,
+    skin_dropped: usize,
+    driven: String,
+    cands: &[Option<Cands>],
+) -> Report {
+    let mut classes: BTreeMap<String, (usize, f64)> = BTreeMap::new();
+    for dc in &cls.decisions {
+        let e = classes.entry(format!("{:?}", dc.class).to_lowercase()).or_insert((0, 0.0));
+        e.0 += 1;
+        e.1 += dc.kg;
+    }
+    let groups: Vec<GroupRow> = cls
+        .groups
+        .iter()
+        .enumerate()
+        .map(|(g, gr)| {
+            let mut m: Vec<f64> = d.of(g).iter().map(|&i| d.nodes[i].mass).collect();
+            GroupRow {
+                name: gr.name.clone(),
+                kind: gr.kind,
+                fe_parts: gr.parts.len(),
+                kg: gr.mass_kg,
+                nodes: m.len(),
+                node_kg_min: m.iter().copied().fold(f64::MAX, f64::min),
+                node_kg_max: m.iter().copied().fold(0.0, f64::max),
+                node_kg_p50: p50(&mut m),
+            }
+        })
+        .collect();
+    let mut deg = vec![0usize; d.nodes.len()];
+    for b in &d.beams {
+        deg[b.a] += 1;
+        deg[b.b] += 1;
+    }
+    let mut beams_per_node = BTreeMap::new();
+    for x in deg {
+        *beams_per_node.entry(x).or_insert(0) += 1;
+    }
+    let mut counts = BTreeMap::new();
+    counts.insert("nodes".into(), car.nodes.len());
+    counts.insert("beams".into(), car.beams.len());
+    counts.insert("triangles".into(), car.triangles.len());
+    counts.insert("wheels".into(), car.wheels.len());
+    counts.insert("skin_nodes_left_out_for_clearance".into(), skin_dropped);
+    counts.insert("rigidifiers".into(), d.rigid.len());
+    let rules = rules(cls, d, car, sites, &mass, &topology, cands);
+    let mut subs = vec![
+        "wheels: raycast wheels at the summary's axles (centres symmetric per axle) with the FE tyres' and rims' mass, on 4-node hubs held by 8 links (rulebook: 6 named members)".to_string(),
+        "collision skin: the convex hull of the outer groups' nodes (concave places spanned flat)".into(),
+        "yield: a placeholder by group and zone (connect::yield_for) until the strength module sets each member's from its section".into(),
+        "hardware strengths: the rulebook's defaults (the FE models give none)".into(),
+        format!("rigidifiers: {} nodes 0.22 m behind the closures' and bumpers' skin carry {:.1} kg taken from their groups' nodes", d.rigid.len(), mass.rigidifier_kg),
+        "trim (interior, glass, seats' foam, wiring ...): mass only, on the nodes of the group it is joined to".into(),
+        "lumps: 8 nodes at the centroid ± the standard deviation of their FE nodes; lumps joined together are one".into(),
+    ];
+    if !mass.topped_up.is_empty() {
+        subs.push(format!("{} nodes under 0.2 kg topped up from their group's nearest node ({:.2} kg in all)", mass.topped_up.len(), mass.topped_up.iter().map(|x| x.1).sum::<f64>()));
+    }
+    for st in sites.iter().filter(|x| !x.from_fe) {
+        subs.push(format!("site {}: no FE join, the rulebook's layout at ({:.2}, {:.2}, {:.2})", st.name, st.at[0], st.at[1], st.at[2]));
+    }
+    let dropped: Vec<(String, f64)> = cls
+        .host
+        .iter()
+        .enumerate()
+        .filter(|(p, h)| **h == Host::None && s.part_node_mass(*p) > 0.0)
+        .map(|(p, _)| (format!("{} {}", s.model.parts[p].id, s.model.parts[p].name), s.part_node_mass(p)))
+        .collect();
+    Report {
+        format: 1,
+        model: s.model.name.clone(),
+        car: car.name.clone(),
+        classes,
+        groups,
+        driven,
+        mass,
+        counts,
+        beams_per_node,
+        topology,
+        sites: sites.to_vec(),
+        rules,
+        substitutions: subs,
+        dropped,
+        decisions: cls.decisions.clone(),
+    }
+}
+
+fn rules(cls: &Classification, d: &Draft, car: &CoarseCar, sites: &[Site], mass: &MassReport, topo: &[Topo], cands: &[Option<Cands>]) -> Vec<Rule> {
+    let mut r = Vec::new();
+    let band = |x: f64, lo: f64, hi: f64| Some(x >= lo && x <= hi);
+    let n = car.nodes.len() as f64;
+    r.push(rule("N1", "nodes", format!("{n}"), "460-680", band(n, 460.0, 680.0)));
+    let total = mass.coarse_kg;
+    for (g, gr) in cls.groups.iter().enumerate() {
+        let ns: Vec<usize> = d.of(g).into_iter().filter(|i| !d.rigid.contains(i)).collect();
+        let c = ns.len() as f64;
+        let mut m: Vec<f64> = ns.iter().map(|&i| d.nodes[i].mass).collect();
+        let mp = p50(&mut m);
+        let (cb, mb) = match gr.kind {
+            Kind::Body => (Some((110.0, 140.0)), Some((2.4, 4.0))),
+            Kind::Door => (Some((13.0, 17.0)), Some((1.2, 1.9))),
+            Kind::Hood => (Some((21.0, 30.0)), Some((0.55, 1.5))),
+            Kind::Trunk => (Some((12.0, 17.0)), Some((0.6, 1.6))),
+            Kind::Bumper => (Some((19.0, 38.0)), Some((0.3, 0.9))),
+            _ => (None, None),
+        };
+        if let Some((lo, hi)) = cb {
+            r.push(rule(if gr.kind == Kind::Body { "N2" } else { "N3" }, &format!("{} nodes", gr.name), format!("{c}"), &format!("{lo}-{hi}"), band(c, lo, hi)));
+        }
+        if let Some((lo, hi)) = mb {
+            r.push(rule("N5", &format!("{} node kg p50", gr.name), format!("{mp:.2}"), &format!("{lo}-{hi}"), band(mp, lo, hi)));
+        }
+        if gr.kind == Kind::Lump || gr.kind == Kind::Subframe {
+            r.push(rule("N4", &format!("{} nodes, kg each p50", gr.name), format!("{c}, {mp:.1}"), "8 corners", Some(c == 8.0)));
+        }
+        if let Some(cd) = &cands[g] {
+            let dist: Vec<f64> = ns.iter().map(|&i| cd.grid.dist(d.p(i), 0.2)).collect();
+            let near = dist.iter().filter(|&&x| x <= 0.02).count() as f64 / dist.len().max(1) as f64;
+            let far = dist.iter().filter(|&&x| x > 0.05).count();
+            r.push(rule("N6", &format!("{} nodes within 2 cm of its FE surface; over 5 cm", gr.name), format!("{:.0} %; {far}", 100.0 * near), ">= 80 %; 0", Some(near >= 0.8 && far == 0)));
+        }
+    }
+    // N9: nearest-neighbour p50 in the body
+    let body = d.of(0);
+    let mut nn: Vec<f64> = body.iter().map(|&a| body.iter().filter(|&&b| b != a).map(|&b| d.len(a, b)).fold(f64::MAX, f64::min)).collect();
+    let v = p50(&mut nn);
+    r.push(rule("N9", "body nearest-neighbour p50 (m)", format!("{v:.3}"), "0.16-0.22", band(v, 0.16, 0.22)));
+    let flat: usize = topo.iter().map(|t| t.flat_nodes.len()).sum();
+    let tet: usize = topo.iter().map(|t| t.no_tetra.len()).sum();
+    r.push(rule("B2", "sheet nodes in no non-flat beamed tetrahedron", format!("{tet}"), "0", Some(tet == 0)));
+    r.push(rule("B3", "sheet nodes with direction spread under 0.03 (B3: 0.02)", format!("{flat}"), "0", Some(flat == 0)));
+    let in_body = |b: &super::draft::DBeam| d.nodes[b.a].group == 0 && d.nodes[b.b].group == 0;
+    let bb = d.beams.iter().filter(|b| in_body(b)).count() as f64;
+    let bpn = bb / body.len().max(1) as f64;
+    r.push(rule("B4", "body beams per node", format!("{bpn:.2}"), "5.0-5.8", band(bpn, 5.0, 5.8)));
+    let long = d.beams.iter().filter(|b| in_body(b) && b.role == BeamRole::Brace && d.len(b.a, b.b) > 0.9 && zone_at(cls, 0.5 * (d.p(b.a) + d.p(b.b))) == Zone::Cabin).count();
+    r.push(rule("B6", "body braces over 0.9 m in the cabin", format!("{long}"), "<= 6", Some(long <= 6)));
+    let short = d.beams.iter().filter(|b| d.len(b.a, b.b) < 0.12).count();
+    r.push(rule("B10", "beams under 0.12 m", format!("{short}"), "0", Some(short == 0)));
+    let sup = car.beams.iter().filter(|b| b.kind == BeamKind::Support).count() as f64 / car.beams.len().max(1) as f64;
+    r.push(rule("B12", "SUPPORT share", format!("{:.1} %", 100.0 * sup), "7-11 %", band(100.0 * sup, 7.0, 11.0)));
+    let me = 100.0 * (mass.coarse_kg / mass.summary_kg - 1.0);
+    r.push(rule("M1", "mass error", format!("{me:+.6} %"), "+-3 %", Some(me.abs() <= 3.0)));
+    let kg = |f: &dyn Fn(Kind) -> bool| car.nodes.iter().zip(&d.nodes).filter(|(_, dn)| f(d.groups[dn.group].kind)).map(|(n, _)| n.mass).sum::<f64>();
+    let share = |x: f64| 100.0 * x / total;
+    let body_s = share(kg(&|k| k == Kind::Body));
+    r.push(rule("M2", "body share of the mass", format!("{body_s:.1} %"), "23-38 %", band(body_s, 23.0, 38.0)));
+    let clo = share(kg(&|k| matches!(k, Kind::Door | Kind::Hood | Kind::Trunk)));
+    r.push(rule("M3", "closures' share", format!("{clo:.1} %"), "9-11 %", band(clo, 9.0, 11.0)));
+    let wheels = share(car.wheels.iter().map(|w| w.mass).sum::<f64>());
+    r.push(rule("M3", "wheels' share (raycast)", format!("{wheels:.1} %"), "5 %", None));
+    let susp = share(kg(&|k| matches!(k, Kind::Hub(_) | Kind::Subframe)));
+    r.push(rule("W6", "hubs and subframes' share", format!("{susp:.1} %"), "17-19 %", band(susp, 17.0, 19.0)));
+    let eng = share(car.nodes.iter().filter(|x| x.part == "engine").map(|x| x.mass).sum::<f64>());
+    r.push(rule("M3", "engine's share", format!("{eng:.1} %"), "10-13 %", band(eng, 10.0, 13.0)));
+    r.push(rule("CG", "CG error (mm)", format!("{:.1}", mass.cg_error_mm), "no number in the sources", None));
+    r.push(rule("I", "inertia error xx, yy, zz", format!("{:+.1} %, {:+.1} %, {:+.1} %", 100.0 * mass.inertia_error[0], 100.0 * mass.inertia_error[1], 100.0 * mass.inertia_error[2]), "no number in the sources", None));
+    let nt = car.triangles.len() as f64;
+    r.push(rule("C9", "collision triangles", format!("{nt}"), "519-611", band(nt, 519.0, 611.0)));
+    let ct = 100.0 * car.nodes.iter().filter(|x| x.contact).count() as f64 / n.max(1.0);
+    r.push(rule("C12", "contacter share", format!("{ct:.1} %"), "85-90 %", band(ct, 85.0, 90.0)));
+    for (g, gr) in cls.groups.iter().enumerate() {
+        let groups_of = |k: SiteKind| sites.iter().filter(|s| s.g == g && s.kind == k).map(|s| (s.name.clone(), car.beams.iter().filter(|b| b.break_group.as_deref() == Some(&s.name)).count())).collect::<Vec<_>>();
+        if gr.kind == Kind::Door {
+            let h = groups_of(SiteKind::Hinge);
+            let ok = h.len() >= 2 && h.iter().all(|x| (4..=14).contains(&x.1));
+            r.push(rule("P4", &format!("{} hinge groups (beams)", gr.name), format!("{h:?}"), ">= 2 of 4-14", Some(ok)));
+            let seals = car.beams.iter().zip(&d.beams).filter(|(b, db)| b.kind == BeamKind::Support && db.group == g).count();
+            r.push(rule("P6", &format!("{} seals", gr.name), format!("{seals}"), "4-30", Some((4..=30).contains(&seals))));
+        }
+        if matches!(gr.kind, Kind::Door | Kind::Hood | Kind::Trunk) {
+            let l = groups_of(SiteKind::Latch);
+            r.push(rule("P5", &format!("{} latch group (beams)", gr.name), format!("{l:?}"), "1 group", Some(l.len() == 1 && l[0].1 > 0)));
+        }
+        if gr.name == "engine" {
+            let st = d.beams.iter().filter(|b| b.group == g && b.kind == BeamKind::Support).count();
+            r.push(rule("P8", "engine stops", format!("{st}"), ">= 36", Some(st >= 36)));
+        }
+        if !matches!(gr.kind, Kind::Body | Kind::Hub(_)) {
+            let held = d.beams.iter().any(|b| b.break_group.is_some() && (d.nodes[b.a].group == g || d.nodes[b.b].group == g) && d.nodes[b.a].group != d.nodes[b.b].group);
+            r.push(rule("P2", &format!("{} has a breakable named mount", gr.name), format!("{held}"), "true", Some(held)));
+        }
+        if let Kind::Hub(_) = gr.kind {
+            let links = d.beams.iter().filter(|b| b.group == g && d.nodes[b.a].group != d.nodes[b.b].group).count();
+            r.push(rule("W1", &format!("{} nodes; links", gr.name), format!("{}; {links}", d.of(g).len()), "4; 6", Some(links >= 6)));
+        }
+    }
+    let fin = d.beams.iter().filter(|b| in_body(b) && b.break_n.is_some()).count();
+    r.push(rule("Y10", "body beams with a break force", format!("{fin}"), "<= 3 %", Some((fin as f64) <= 0.03 * bb)));
+    r
+}

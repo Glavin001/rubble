@@ -1,0 +1,324 @@
+//! Beams inside each group.
+//!
+//! **Sheet groups**: (1) a beam between two of the group's nodes (each node's 12 nearest
+//! within 1 m) wherever the group's own FE steel runs between them: seven points along it
+//! each within max(0.035, min(0.08, 0.22 L)) of the group's surface. Openings (door
+//! apertures, glass, the cabin) have no steel, so no beam crosses them. (2) A closure's
+//! rigidifiers to all its nodes. (3) Bracing until each
+//! node holds in three directions (the least eigenvalue of Σ u uᵀ over its beams at least
+//! [`SPREAD_MIN`] of the trace) and is a corner of a beamed tetrahedron whose volume is over
+//! 0.2 % of its longest edge cubed: braces to the group's nodes within 1 m (1.6 m when none
+//! within 1 m lies off the node's plane) that are not
+//! through another group's surface or glass (a sample within 4 cm of it and not of the
+//! group's own), the one most along the weak direction per unit length first. (4) One
+//! piece: the nearest pair of two pieces braced until there is one. A symmetric group's
+//! beams are mirrored (each beam's image added), a mirrored door's are its twin's.
+//!
+//! **Lumps and hubs**: every pair of their nodes.
+//!
+//! Yield: [`yield_for`], a placeholder by group and zone until the strength module sets
+//! each member's from its section.
+
+use super::classify::{Classification, Kind};
+use super::coarse::BeamRole;
+use super::draft::{dir_tensor, spread, Draft, MIN_BEAM};
+use super::nodes::Cands;
+use super::summary::Grid;
+use engine_vehiclegen::crash::Zone;
+use glam::DVec3;
+use serde::Serialize;
+use std::collections::HashMap;
+
+/// A node's least direction spread (B3's bound is 0.02; this leaves a margin).
+pub const SPREAD_MIN: f64 = 0.03;
+/// A beamed tetrahedron's least volume over its longest edge cubed (B2).
+pub const TETRA_MIN: f64 = 0.002;
+/// Longest brace (m).
+pub const BRACE_REACH: f64 = 1.0;
+/// When nothing within [`BRACE_REACH`] lies off a node's plane (a flat sheet with no depth
+/// near it), braces reach this far (m).
+pub const BRACE_REACH_FLAT: f64 = 1.6;
+
+/// A beam's yield force (N): the placeholder the strength module replaces (one place).
+pub fn yield_for(kind: Kind, role: BeamRole, zone: Zone) -> Option<f64> {
+    let brace = matches!(role, BeamRole::Brace);
+    let base = match kind {
+        Kind::Body | Kind::Frame => {
+            let z = match zone {
+                Zone::FrontLower => 80e3,
+                Zone::FrontUpper => 50e3,
+                Zone::Rear => 100e3,
+                _ => 150e3,
+            };
+            if kind == Kind::Frame {
+                2.0 * z
+            } else {
+                z
+            }
+        }
+        Kind::Door | Kind::Hood | Kind::Trunk => 15e3,
+        Kind::Bumper => 30e3,
+        _ => return None,
+    };
+    Some(if brace { 0.5 * base } else { base })
+}
+
+/// A body node's crash zone by position: ahead of the front axle less 0.45 m the front
+/// (below 0.6 m the lower load path), behind the rear axle plus 0.2 m the rear, else the
+/// cabin.
+pub fn zone_at(cls: &Classification, p: DVec3) -> Zone {
+    if p.z > cls.zf - 0.45 {
+        if p.y < 0.6 {
+            Zone::FrontLower
+        } else {
+            Zone::FrontUpper
+        }
+    } else if p.z < cls.zr + 0.2 {
+        Zone::Rear
+    } else {
+        Zone::Cabin
+    }
+}
+
+/// A group's topology after the beams, for the report.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Topo {
+    pub group: String,
+    pub nodes: usize,
+    pub steel: usize,
+    pub braces: usize,
+    pub rigidifier: usize,
+    pub pieces_joined: usize,
+    /// Nodes left under the spread, or in no non-flat tetrahedron.
+    pub flat_nodes: Vec<String>,
+    pub no_tetra: Vec<String>,
+}
+
+struct G<'a> {
+    own: &'a Grid,
+    foreign: Option<&'a Grid>,
+    nodes: Vec<usize>,
+    adj: HashMap<usize, Vec<usize>>,
+}
+
+fn samples(p: DVec3, q: DVec3) -> impl Iterator<Item = DVec3> {
+    (1..8).map(move |k| p + (q - p) * (k as f64 / 8.0))
+}
+
+impl G<'_> {
+    fn steel(&self, p: DVec3, q: DVec3) -> bool {
+        let tol = (0.22 * p.distance(q)).clamp(0.035, 0.08);
+        samples(p, q).all(|x| self.own.dist(x, tol) < tol)
+    }
+    fn crosses(&self, p: DVec3, q: DVec3) -> bool {
+        self.foreign.is_some_and(|f| samples(p, q).any(|x| f.dist(x, 0.04) < 0.04 && self.own.dist(x, 0.04) >= 0.04))
+    }
+    fn add(&mut self, d: &mut Draft, a: usize, b: usize, g: usize, role: BeamRole, y: Option<f64>) -> bool {
+        if d.plain(a, b, g, role, y) {
+            self.adj.entry(a).or_default().push(b);
+            self.adj.entry(b).or_default().push(a);
+            true
+        } else {
+            false
+        }
+    }
+    fn nb(&self, n: usize) -> Vec<usize> {
+        self.adj.get(&n).cloned().unwrap_or_default()
+    }
+    fn has_tetra(&self, d: &Draft, n: usize) -> bool {
+        let nb = self.nb(n);
+        for (i, &a) in nb.iter().enumerate() {
+            for (j, &b) in nb.iter().enumerate().skip(i + 1) {
+                if !d.has(a, b) {
+                    continue;
+                }
+                for &c in nb.iter().skip(j + 1) {
+                    if c == a || !d.has(a, c) || !d.has(b, c) {
+                        continue;
+                    }
+                    let (pn, pa, pb, pc) = (d.p(n), d.p(a), d.p(b), d.p(c));
+                    let v = (pa - pn).dot((pb - pn).cross(pc - pn)).abs() / 6.0;
+                    let l = [pa - pn, pb - pn, pc - pn, pb - pa, pc - pa, pc - pb].iter().map(|e| e.length()).fold(0.0, f64::max);
+                    if v > TETRA_MIN * l.powi(3) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+    fn node_spread(&self, d: &Draft, n: usize) -> (f64, DVec3) {
+        spread(dir_tensor(self.nb(n).iter().map(|&m| d.p(m) - d.p(n))))
+    }
+    /// Brace candidates from n: group nodes within reach, not beamed, not through an opening.
+    fn cands(&self, d: &Draft, n: usize, reach: f64) -> Vec<(usize, f64)> {
+        self.nodes
+            .iter()
+            .filter(|&&m| m != n && !d.has(n, m))
+            .map(|&m| (m, d.len(n, m)))
+            .filter(|&(m, l)| (MIN_BEAM..=reach).contains(&l) && !self.crosses(d.p(n), d.p(m)))
+            .collect()
+    }
+}
+
+/// A sheet group's beams (see the module docs).
+pub fn sheet(d: &mut Draft, cls: &Classification, g: usize, own: &Cands, foreign: Option<&Grid>) -> Topo {
+    let kind = d.groups[g].kind;
+    let start = d.beams.len();
+    let nodes = d.of(g);
+    let mut t = Topo { group: d.groups[g].name.clone(), nodes: nodes.len(), ..Default::default() };
+    let mut gg = G { own: &own.grid, foreign, nodes: nodes.clone(), adj: HashMap::new() };
+    let role = if matches!(kind, Kind::Body | Kind::Frame) { BeamRole::Structure } else { BeamRole::Panel };
+    let yf = |d: &Draft, a: usize, b: usize, r: BeamRole| yield_for(kind, r, zone_at(cls, 0.5 * (d.p(a) + d.p(b))));
+    let solid: Vec<usize> = nodes.iter().copied().filter(|i| !d.rigid.contains(i)).collect();
+    for &a in &solid {
+        let mut near: Vec<(f64, usize)> = solid.iter().filter(|&&b| b != a).map(|&b| (d.len(a, b), b)).filter(|x| x.0 <= 1.0).collect();
+        near.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)));
+        for &(_, b) in near.iter().take(12) {
+            if !d.has(a, b) && gg.steel(d.p(a), d.p(b)) {
+                let y = yf(d, a, b, role);
+                t.steel += gg.add(d, a, b, g, role, y) as usize;
+            }
+        }
+    }
+    let rigs: Vec<usize> = nodes.iter().copied().filter(|i| d.rigid.contains(i)).collect();
+    for r in rigs {
+        let mut near: Vec<(f64, usize)> = solid.iter().map(|&b| (d.len(r, b), b)).collect();
+        near.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)));
+        for &(_, b) in near.iter() {
+            {
+                let y = yf(d, r, b, BeamRole::Brace).map(|y| 0.5 * y);
+                t.rigidifier += gg.add(d, r, b, g, BeamRole::Brace, y) as usize;
+            }
+        }
+    }
+    brace(d, cls, g, &mut gg, &mut t);
+    t.pieces_joined = pieces(d, g, &mut gg, kind, cls);
+    if matches!(kind, Kind::Body | Kind::Frame | Kind::Hood | Kind::Trunk | Kind::Bumper) || cls.groups.iter().any(|o| o.mirror == Some(g)) {
+        d.mirror_beams(start);
+    }
+    for &n in &nodes {
+        if gg.node_spread(d, n).0 < SPREAD_MIN {
+            t.flat_nodes.push(d.nodes[n].name.clone());
+        }
+        if !gg.has_tetra(d, n) {
+            t.no_tetra.push(d.nodes[n].name.clone());
+        }
+    }
+    t
+}
+
+fn brace(d: &mut Draft, cls: &Classification, g: usize, gg: &mut G, t: &mut Topo) {
+    let kind = d.groups[g].kind;
+    let yf = |d: &Draft, a: usize, b: usize| yield_for(kind, BeamRole::Brace, zone_at(cls, 0.5 * (d.p(a) + d.p(b))));
+    for n in gg.nodes.clone() {
+        for _ in 0..5 {
+            let (sp, weak) = gg.node_spread(d, n);
+            let tet = gg.has_tetra(d, n);
+            if sp >= SPREAD_MIN && tet {
+                break;
+            }
+            let mut cands = gg.cands(d, n, BRACE_REACH);
+            let dir = if sp < SPREAD_MIN {
+                weak
+            } else {
+                // out of the plane of n and its two nearest neighbours
+                let mut nb = gg.nb(n);
+                nb.sort_by(|&a, &b| d.len(n, a).total_cmp(&d.len(n, b)).then(a.cmp(&b)));
+                if nb.len() >= 2 {
+                    if !d.has(nb[0], nb[1]) {
+                        let y = yf(d, nb[0], nb[1]);
+                        t.braces += gg.add(d, nb[0], nb[1], g, BeamRole::Brace, y) as usize;
+                    }
+                    (d.p(nb[0]) - d.p(n)).cross(d.p(nb[1]) - d.p(n)).normalize_or_zero()
+                } else {
+                    weak
+                }
+            };
+            let pn = d.p(n);
+            let along = |c: &(usize, f64)| ((d.p(c.0) - pn) / c.1).dot(dir).abs();
+            if cands.iter().all(|c| along(c) < 0.3) {
+                cands = gg.cands(d, n, BRACE_REACH_FLAT);
+            }
+            // (a brace that does not reach out of the node's plane holds nothing new)
+            cands.retain(|c| along(c) >= 0.3);
+            if cands.is_empty() {
+                break;
+            }
+            let best = cands
+                .iter()
+                .max_by(|a, b| {
+                    let s = |c: &(usize, f64)| ((d.p(c.0) - pn) / c.1).dot(dir).abs() / (0.3 + c.1);
+                    s(a).total_cmp(&s(b)).then(b.0.cmp(&a.0))
+                })
+                .map(|c| c.0)
+                .unwrap();
+            let y = yf(d, n, best);
+            t.braces += gg.add(d, n, best, g, BeamRole::Brace, y) as usize;
+            if sp >= SPREAD_MIN {
+                // close the tetrahedron on n's two nearest neighbours
+                let mut nb = gg.nb(n);
+                nb.retain(|&m| m != best);
+                nb.sort_by(|&a, &b| d.len(n, a).total_cmp(&d.len(n, b)).then(a.cmp(&b)));
+                for &m in nb.iter().take(2) {
+                    if !d.has(m, best) && !gg.crosses(d.p(m), d.p(best)) {
+                        let y = yf(d, m, best);
+                        t.braces += gg.add(d, m, best, g, BeamRole::Brace, y) as usize;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Brace the group's pieces into one: the nearest pair across two pieces each time.
+fn pieces(d: &mut Draft, g: usize, gg: &mut G, kind: Kind, cls: &Classification) -> usize {
+    let mut joined = 0;
+    loop {
+        let nodes = gg.nodes.clone();
+        let mut comp: HashMap<usize, usize> = HashMap::new();
+        let mut k = 0;
+        for &s in &nodes {
+            if comp.contains_key(&s) {
+                continue;
+            }
+            let mut st = vec![s];
+            comp.insert(s, k);
+            while let Some(x) = st.pop() {
+                for y in gg.nb(x) {
+                    if let std::collections::hash_map::Entry::Vacant(e) = comp.entry(y) {
+                        e.insert(k);
+                        st.push(y);
+                    }
+                }
+            }
+            k += 1;
+        }
+        if k <= 1 {
+            return joined;
+        }
+        let mut best: Option<(f64, usize, usize)> = None;
+        for &a in nodes.iter().filter(|&&a| comp[&a] == 0) {
+            for &b in nodes.iter().filter(|&&b| comp[&b] != 0) {
+                let l = d.len(a, b);
+                if l >= MIN_BEAM && best.is_none_or(|x| l < x.0) && !gg.crosses(d.p(a), d.p(b)) {
+                    best = Some((l, a, b));
+                }
+            }
+        }
+        let Some((_, a, b)) = best else { return joined };
+        let y = yield_for(kind, BeamRole::Brace, zone_at(cls, 0.5 * (d.p(a) + d.p(b))));
+        gg.add(d, a, b, g, BeamRole::Brace, y);
+        joined += 1;
+    }
+}
+
+/// Every pair of a lump's or a hub's nodes.
+pub fn complete(d: &mut Draft, g: usize) {
+    let nodes = d.of(g);
+    for (i, &a) in nodes.iter().enumerate() {
+        for &b in &nodes[i + 1..] {
+            d.plain(a, b, g, BeamRole::Structure, None);
+        }
+    }
+}

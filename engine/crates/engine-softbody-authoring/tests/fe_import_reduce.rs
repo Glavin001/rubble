@@ -1,0 +1,205 @@
+//! The reduction (`fe_import::reduce`) on the committed box car summary
+//! (`tests/data/fe_import/box_car/`, the reader's output for our synthetic deck, with its
+//! exact values in `box_car.expected.json`): the classification finds the body, two doors,
+//! the hood, the engine and four wheels; the mass is exact, the CG within 30 mm and the
+//! inertia within 15 %; hinge and latch groups sit at the deck's join points (50 mm); no
+//! free mechanism; the same bytes twice; the converted car has no hard lint failure, parks
+//! 1 s within 5 mm with nothing broken, and a 30 km/h wall creates no energy and breaks
+//! only break-group beams.
+//!
+//! `cargo test --release -p engine-softbody-authoring --test fe_import_reduce -- --nocapture`
+
+use engine_softbody::crash_reference::{self as cr, families, Contact, CpuRunner, Jitter, Templates};
+use engine_softbody::explicit_beams::ExplicitBeams;
+use engine_softbody_authoring::authoring::fe_import::{self, classify::Class, emit, reduce, summary::Summary};
+use engine_softbody_authoring::authoring::lint::Level;
+use engine_softbody_authoring::crash_templates;
+use engine_softbody_authoring::vehicle_compare::{lowest_point, rigid_fit, settings};
+use glam::{DVec3, Vec3};
+use std::path::PathBuf;
+use std::sync::OnceLock;
+
+fn summary() -> &'static Summary {
+    static S: OnceLock<Summary> = OnceLock::new();
+    S.get_or_init(|| Summary::load(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/fe_import/box_car")).unwrap())
+}
+
+fn reduced() -> &'static reduce::Reduced {
+    static R: OnceLock<reduce::Reduced> = OnceLock::new();
+    R.get_or_init(|| reduce::reduce(summary(), &reduce::Options::default()).unwrap())
+}
+
+fn expected() -> serde_json::Value {
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/fe_import/box_car.expected.json");
+    serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap()
+}
+
+#[test]
+fn classification_finds_body_doors_hood_engine_and_wheels() {
+    let r = reduced();
+    let groups: Vec<&str> = r.report.groups.iter().map(|g| g.name.as_str()).collect();
+    println!("groups {groups:?}");
+    for want in ["body", "door_FL", "door_FR", "hood", "engine", "hub_fl", "hub_fr", "hub_rl", "hub_rr"] {
+        assert!(groups.contains(&want), "no group {want} in {groups:?}");
+    }
+    assert_eq!(r.car.wheels.len(), 4);
+    let e = expected();
+    let class_of = |id: i64| r.report.decisions.iter().find(|d| d.id == id).unwrap();
+    // by the expected file's names: every part of the deck, its class
+    for (id, p) in e["parts"].as_object().unwrap() {
+        let id: i64 = id.parse().unwrap();
+        let name = p["name"].as_str().unwrap();
+        let d = class_of(id);
+        let want = if name.starts_with("front door") {
+            Some((Class::Closure, if name.ends_with(" l") { "door_FL" } else { "door_FR" }))
+        } else if name == "hood" {
+            Some((Class::Closure, "hood"))
+        } else if name == "engine block" {
+            Some((Class::Lump, "engine"))
+        } else if name.starts_with("tyre") {
+            Some((Class::RunningGear, ""))
+        } else if ["rail", "floor", "sill", "firewall", "pillar", "roof"].iter().any(|w| name.contains(w)) {
+            Some((Class::Body, "body"))
+        } else {
+            None
+        };
+        if let Some((c, host)) = want {
+            assert_eq!(d.class, c, "{id} {name}: {d:?}");
+            if !host.is_empty() {
+                assert_eq!(d.host, host, "{id} {name}: {d:?}");
+            } else {
+                assert!(d.host.starts_with("wheel "), "{id} {name}: {d:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn mass_is_exact_cg_and_inertia_close() {
+    let r = reduced();
+    let s = summary();
+    let total = s.node_mass_total();
+    let m = &r.report.mass;
+    println!("mass {:.6} against {total:.6} (model.json {:.6}); CG error {:.1} mm; inertia error {:?}", m.coarse_kg, s.model.mass.total_kg, m.cg_error_mm, m.inertia_error);
+    assert!((r.car.total_mass() - total).abs() <= 1e-6 * total);
+    assert!((r.car.total_mass() - s.model.mass.total_kg).abs() <= 1e-6 * total);
+    assert!((r.car.expect.total_mass - total).abs() <= 1e-6 * total);
+    assert!(m.cg_error_mm <= 30.0, "CG {:.1} mm off", m.cg_error_mm);
+    for (k, e) in m.inertia_error.iter().enumerate() {
+        assert!(e.abs() <= 0.15, "inertia {k}: {:+.1} %", 100.0 * e);
+    }
+}
+
+#[test]
+fn hinges_and_latches_sit_at_the_decks_join_points() {
+    let r = reduced();
+    let c = &r.car;
+    let pos = |n: &str| DVec3::from_array(c.nodes.iter().find(|x| x.name == n).unwrap().pos);
+    for (door, s) in [("door_FL", 1.0), ("door_FR", -1.0)] {
+        for (what, p) in [("hinge_u", DVec3::new(s * 0.83, 1.11, -0.695)), ("hinge_d", DVec3::new(s * 0.83, 0.56, -0.695)), ("latch", DVec3::new(s * 0.81, 0.835, -1.66))] {
+            let g = format!("{door}_{what}");
+            let beams: Vec<_> = c.beams.iter().filter(|b| b.break_group.as_deref() == Some(&g)).collect();
+            assert!(!beams.is_empty(), "no break group {g}");
+            let near = beams.iter().flat_map(|b| [pos(&b.a), pos(&b.b)]).map(|q| q.distance(p)).fold(f64::MAX, f64::min);
+            println!("{g}: {} beams, nearest end {:.1} mm from the deck's join", beams.len(), near * 1e3);
+            assert!(near <= 0.05, "{g}: nearest end {:.1} mm from {p:?}", near * 1e3);
+        }
+    }
+}
+
+#[test]
+fn the_same_bytes_twice() {
+    let a = reduce::reduce(summary(), &reduce::Options::default()).unwrap();
+    let b = reduce::reduce(summary(), &reduce::Options::default()).unwrap();
+    assert_eq!(a.car.to_json(), b.car.to_json());
+    assert_eq!(serde_json::to_string(&a.report).unwrap(), serde_json::to_string(&b.report).unwrap());
+}
+
+/// The converted folder under the test target dir.
+fn written(tag: &str) -> (PathBuf, fe_import::Converted) {
+    let c = fe_import::convert(&reduced().car.to_json()).unwrap();
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("fe_reduce_{tag}"));
+    for (p, bytes) in &c.files {
+        let path = dir.join(p);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, bytes).unwrap();
+    }
+    (dir, c)
+}
+
+#[test]
+fn the_converted_car_has_no_hard_lint_failure_and_no_free_mechanism() {
+    let (_, c) = written("lint");
+    engine_softbody_authoring::authoring::lint::print("fe_box_car", &c.gate.findings);
+    print!("{}{}", c.fit.text(), c.gate.summary(&c.car));
+    for x in &reduced().report.rules {
+        println!("{} {}: {} (band {}) {:?}", x.id, x.quantity, x.value, x.band, x.pass);
+    }
+    let hard: Vec<String> = c.gate.findings.iter().filter(|f| f.hard && f.level == Level::Fail).map(|f| format!("{}: {} {:?}", f.rule, f.value, f.offenders)).collect();
+    assert!(hard.is_empty(), "{hard:#?}");
+    let fm = c.gate.findings.iter().find(|f| f.rule == "free_mechanism").unwrap();
+    assert_eq!(fm.level, Level::Pass, "{}", fm.value);
+}
+
+fn load(dir: &std::path::Path, name: &str) -> engine_softbody::desc::SoftVehicleDesc {
+    let files = engine_softbody::jbeam::read_vehicle_dir(dir, name).unwrap();
+    let pc = std::fs::read_to_string(dir.join(name).join(format!("{name}.pc"))).ok();
+    let refs: Vec<(&str, &str)> = files.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    engine_softbody::jbeam::load_jbeam(&refs, pc.as_deref()).unwrap()
+}
+
+#[test]
+fn it_parks_for_1_s() {
+    let (dir, c) = written("park");
+    let desc = load(&dir, &c.car.name);
+    let (mut sim, _) = ExplicitBeams::from_desc_jbeam_raycast(&desc, Vec3::ZERO, Vec3::ZERO, settings()).unwrap();
+    sim.surface_contact = true;
+    let nd = desc.nodes.len();
+    let design: Vec<Vec3> = desc.nodes.iter().map(|n| Vec3::from(n.position)).collect();
+    let low = lowest_point(&sim);
+    for n in &mut sim.nodes {
+        n.pos.y += 0.02 - low;
+    }
+    for _ in 0..2000 {
+        sim.step();
+    }
+    let now: Vec<Vec3> = (0..nd).map(|i| sim.origin + sim.nodes[i].pos).collect();
+    assert!(now.iter().all(|p| p.is_finite()));
+    let ids: Vec<u32> = (0..nd as u32).filter(|&i| !desc.nodes[i as usize].name.starts_with("hub")).collect();
+    let fit = rigid_fit(&design, &now, &ids);
+    let mut d: Vec<(f32, &str)> = ids.iter().map(|&i| ((fit.to_rest(now[i as usize]) - design[i as usize]).length(), desc.nodes[i as usize].name.as_str())).collect();
+    d.sort_by(|a, b| b.0.total_cmp(&a.0));
+    for (dd, n) in d.iter().take(6) {
+        let i = desc.nodes.iter().position(|x| x.name == *n).unwrap();
+        println!("  {n} at {:?}: moved {:?} ({:.1} mm)", design[i], fit.to_rest(now[i]) - design[i], dd * 1e3);
+    }
+    let broken = sim.beams.iter().filter(|b| b.broken).count();
+    println!("parked 1 s: largest drifts {:?}, broken {broken}, lowest point {:.1} mm", &d[..6.min(d.len())], lowest_point(&sim) * 1e3);
+    assert_eq!(broken, 0);
+    assert!(d[0].0 <= 0.005, "drift {:.2} mm at {}", d[0].0 * 1e3, d[0].1);
+}
+
+#[test]
+fn a_30_kmh_wall_creates_no_energy_and_breaks_only_break_groups() {
+    let (dir, c) = written("wall");
+    std::env::set_var("RUBBLE_LOCAL_MODS", env!("CARGO_TARGET_TMPDIR"));
+    let design = format!("local:{}/{}", dir.file_name().unwrap().to_string_lossy(), emit::pc_path(&c.car));
+    let mut t = Templates::new();
+    t.insert(design.clone(), crash_templates::template(&design).unwrap());
+    let fam = &families::BLOCK;
+    let sets = [("car".to_string(), design.clone()), ("speed".to_string(), "30".to_string())];
+    let v = fam.parse_onto(&fam.values(&Default::default()).unwrap(), &sets).unwrap();
+    let s = cr::family::scenario(fam, &v).unwrap();
+    let built = s.build(&t, Jitter::run(0), Contact::Edge).unwrap();
+    let mut runner = CpuRunner::new(&built);
+    let report = cr::run(&s, &t, &built, 0, &mut runner, &mut |_| {}).unwrap();
+    print!("{}", report.table());
+    let m = |k: &str| report.metrics.get(k).copied().unwrap_or(f64::NAN);
+    assert_eq!(m("all.finite"), 1.0);
+    let veh = &runner.0.vehicles[0];
+    let loose: Vec<String> = veh.beams.iter().filter(|b| b.broken && b.group == 0).map(|b| format!("{}-{}", b.a, b.b)).collect();
+    let broken = veh.beams.iter().filter(|b| b.broken).count();
+    println!("30 km/h wall: {broken} beams broken, {} outside a break group; energy gain {:.1} J ({:.5} of the start), crush peak {:.3} m", loose.len(), m("all.energy_gain_j"), m("all.energy_gain_frac"), m("car.crush_peak"));
+    assert!(m("all.energy_gain_frac") <= 1e-3, "energy created: {} J", m("all.energy_gain_j"));
+    assert!(loose.is_empty(), "broken outside a break group: {loose:?}");
+}

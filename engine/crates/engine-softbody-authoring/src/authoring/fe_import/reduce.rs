@@ -1,0 +1,234 @@
+//! The reduction: a neutral summary (about a million shells) to a coarse car (about 550
+//! nodes) for the emitter. Steps, each its own module: [`super::classify`] (every part into
+//! a class), [`super::hardware::sites`] (where closures, bumpers and lumps are held),
+//! [`super::nodes`] (placement), rigidifiers, hubs ([`super::wheels`]), [`super::mass`],
+//! [`super::connect`] (beams), [`super::hardware::build`], [`super::wheels::build`],
+//! [`super::skin`]; then reference nodes, gauges and the report ([`super::report`]).
+//! Deterministic: the same summary and options give the same bytes.
+
+use super::classify::{self, Classification, Hints, Kind};
+use super::coarse::{CoarseCar, CoarseGauge, Refs};
+use super::draft::{DGroup, Draft};
+use super::hardware::{self, Site, SiteKind};
+use super::nodes::{self, Cands};
+use super::summary::{Grid, Summary};
+use super::{connect, mass, report, skin, wheels};
+use engine_vehiclegen::crash::Zone;
+use glam::DVec3;
+
+/// What to make.
+#[derive(Clone, Debug)]
+pub struct Options {
+    /// The whole car's node target.
+    pub nodes: usize,
+    pub hints: Hints,
+    /// The car's name (else `fe_` and the summary's name).
+    pub name: Option<String>,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options { nodes: 550, hints: Hints::default(), name: None }
+    }
+}
+
+pub struct Reduced {
+    pub car: CoarseCar,
+    pub report: report::Report,
+}
+
+/// The car's name from a free one: lowercase letters, digits and `_`, a letter first.
+pub fn car_name(s: &str) -> String {
+    let mut n: String = s.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect();
+    while n.contains("__") {
+        n = n.replace("__", "_");
+    }
+    let n = n.trim_matches('_').replace("gen2", "gen_2");
+    if n.starts_with(|c: char| c.is_ascii_alphabetic()) {
+        n
+    } else {
+        format!("fe_{n}")
+    }
+}
+
+fn zone_of(k: Kind, name: &str) -> Zone {
+    match k {
+        Kind::Body | Kind::Frame => Zone::Cabin,
+        Kind::Door => Zone::Door,
+        Kind::Hood => Zone::FrontUpper,
+        Kind::Trunk => Zone::Rear,
+        Kind::Bumper | Kind::Subframe => {
+            if name.ends_with('F') {
+                Zone::FrontLower
+            } else {
+                Zone::Rear
+            }
+        }
+        Kind::Lump => Zone::Other,
+        Kind::Hub(_) => Zone::Wheel,
+    }
+}
+
+/// Each closure's and bumper's rigidifiers (rulebook B15): 0.22 m behind its skin, toward
+/// the car, at the centroids of its nodes' two halves (front and rear for a door, left and
+/// right for the rest); a mirrored door's are its twin's mirrored.
+fn rigidifiers(cls: &Classification, d: &mut Draft) {
+    for (g, gr) in cls.groups.iter().enumerate() {
+        if !matches!(gr.kind, Kind::Door | Kind::Hood | Kind::Trunk | Kind::Bumper) {
+            continue;
+        }
+        let pre = d.groups[g].prefix.clone();
+        if let Some(src) = gr.mirror {
+            let theirs: Vec<usize> = d.of(src).into_iter().filter(|i| d.rigid.contains(i)).collect();
+            for (k, r) in theirs.into_iter().enumerate() {
+                let p = d.p(r);
+                let i = d.node(g, format!("{pre}rg{}", k + 1), DVec3::new(-p.x, p.y, p.z), false);
+                d.rigid.insert(i);
+            }
+            continue;
+        }
+        let ns = d.of(g);
+        let pts: Vec<DVec3> = ns.iter().map(|&i| d.p(i)).collect();
+        let c = pts.iter().copied().sum::<DVec3>() / pts.len().max(1) as f64;
+        let ext = gr.hi - gr.lo;
+        let inward = match gr.kind {
+            Kind::Door => DVec3::new(-c.x.signum(), 0.0, 0.0),
+            Kind::Trunk if ext.y > ext.z => DVec3::new(0.0, 0.0, if c.z > 0.5 * (cls.zf + cls.zr) { -1.0 } else { 1.0 }),
+            Kind::Bumper => DVec3::new(0.0, 0.0, if c.z > 0.5 * (cls.zf + cls.zr) { -1.0 } else { 1.0 }),
+            _ => DVec3::NEG_Y,
+        };
+        let halves: Vec<Vec<DVec3>> = if gr.kind == Kind::Door {
+            let (a, b): (Vec<DVec3>, Vec<DVec3>) = pts.iter().copied().partition(|p| p.z >= c.z);
+            vec![a, b]
+        } else {
+            vec![pts.iter().copied().filter(|p| p.x >= 0.0).collect()]
+        };
+        let mut k = 0;
+        for h in halves {
+            if h.is_empty() {
+                continue;
+            }
+            let hc = h.iter().copied().sum::<DVec3>() / h.len() as f64 + 0.22 * inward;
+            k += 1;
+            if gr.kind == Kind::Door || hc.x.abs() < 0.05 {
+                let i = d.node(g, format!("{pre}rg{k}"), hc, false);
+                d.rigid.insert(i);
+            } else {
+                let i = d.node(g, format!("{pre}rg{k}l"), hc, false);
+                d.rigid.insert(i);
+                let j = d.node(g, format!("{pre}rg{k}r"), DVec3::new(-hc.x, hc.y, hc.z), false);
+                d.rigid.insert(j);
+            }
+        }
+    }
+}
+
+/// Glass and the closures' surfaces: what a body beam must not pass through.
+fn foreign(s: &Summary, cls: &Classification, cands: &[Option<Cands>], body: bool) -> Grid {
+    let mut pts: Vec<DVec3> = Vec::new();
+    if body {
+        for (g, c) in cands.iter().enumerate() {
+            if let (Some(c), Kind::Door | Kind::Hood | Kind::Trunk) = (c, cls.groups[g].kind) {
+                pts.extend(c.grid.pts.iter().copied());
+            }
+        }
+    }
+    let glass: Vec<usize> = (0..s.model.parts.len()).filter(|&p| s.model.parts[p].is_glass() && s.model.parts[p].excluded.is_none()).collect();
+    pts.extend(nodes::candidates(s, &glass, 0.03).grid.pts);
+    Grid::new(pts, 0.05)
+}
+
+fn nearest_of(d: &Draft, set: &[usize], p: DVec3, not: &[usize]) -> Option<usize> {
+    set.iter().copied().filter(|i| !not.contains(i)).min_by(|&a, &b| d.p(a).distance(p).total_cmp(&d.p(b).distance(p)).then(a.cmp(&b)))
+}
+
+fn refs_and_gauges(cls: &Classification, d: &Draft, sites: &[Site]) -> Result<(Refs, Vec<CoarseGauge>), String> {
+    let body: Vec<usize> = d.of(0).into_iter().filter(|i| !d.rigid.contains(i)).collect();
+    let lo = body.iter().map(|&i| d.p(i).y).fold(f64::MAX, f64::min);
+    let mid = 0.5 * (cls.zf + cls.zr);
+    let r = nearest_of(d, &body, DVec3::new(0.0, lo + 0.2, mid), &[]).ok_or("no body nodes")?;
+    let pr = d.p(r);
+    let back = nearest_of(d, &body, pr + DVec3::new(0.0, 0.0, -0.6), &[r]).unwrap();
+    let left = nearest_of(d, &body, pr + DVec3::new(0.6, 0.0, 0.0), &[r, back]).unwrap();
+    let up = nearest_of(d, &body, pr + DVec3::new(0.0, 0.6, 0.0), &[r, back, left]).unwrap();
+    let nm = |i: usize| d.nodes[i].name.clone();
+    let refs = Refs { origin: nm(r), back: nm(back), left: nm(left), up: nm(up) };
+    let mut g: Vec<CoarseGauge> = Vec::new();
+    let mut push = |name: &str, a: Option<usize>, b: Option<usize>| {
+        if let (Some(a), Some(b)) = (a, b) {
+            if a != b {
+                g.push(CoarseGauge { name: name.into(), a: nm(a), b: nm(b) });
+            }
+        }
+    };
+    let hub = |w: &str| d.wheels.iter().find(|x| x.name == w).and_then(|x| d.nodes.iter().position(|n| n.name == x.hub[0]));
+    push("wheelbase_left", hub("FL"), hub("RL"));
+    push("wheelbase_right", hub("FR"), hub("RR"));
+    let (w, h) = (cls.width, cls.height);
+    push("cabin_width", nearest_of(d, &body, DVec3::new(0.45 * w, 0.7 * h, mid), &[]), nearest_of(d, &body, DVec3::new(-0.45 * w, 0.7 * h, mid), &[]));
+    push("roof_height", nearest_of(d, &body, DVec3::new(0.0, 0.2 * h, mid), &[]), nearest_of(d, &body, DVec3::new(0.0, h, mid), &[]));
+    for (door, gname) in [("door_left", "door_FL"), ("door_right", "door_FR")] {
+        let at = |k: SiteKind, tag: &str| sites.iter().find(|s| d.groups[s.g].name == gname && s.kind == k && s.name.ends_with(tag)).map(|s| DVec3::from_array(s.to_at));
+        if let (Some(a), Some(b)) = (at(SiteKind::Hinge, "hinge_u"), at(SiteKind::Latch, "latch")) {
+            push(door, nearest_of(d, &body, a, &[]), nearest_of(d, &body, b, &[]));
+        }
+    }
+    let nose = body.iter().copied().max_by(|&a, &b| (d.p(a).z - d.p(a).x.abs()).total_cmp(&(d.p(b).z - d.p(b).x.abs())).then(b.cmp(&a)));
+    if let Some(n) = nose {
+        let pn = d.p(n);
+        push("front_overhang", Some(n), nearest_of(d, &body, DVec3::new(pn.x, pn.y, cls.zf), &[n]));
+    }
+    Ok((refs, g))
+}
+
+/// Summary to coarse car (see the module docs).
+pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
+    let cls = classify::classify(s, &o.hints)?;
+    let sites = hardware::sites(s, &cls);
+    let mut d = Draft::default();
+    for gr in &cls.groups {
+        d.groups.push(DGroup { name: gr.name.clone(), kind: gr.kind, zone: zone_of(gr.kind, &gr.name), mirror: gr.mirror, prefix: nodes::prefix(&gr.name, gr.kind) });
+    }
+    let mut seeds: Vec<Vec<DVec3>> = vec![Vec::new(); cls.groups.len()];
+    for st in &sites {
+        seeds[st.g].push(DVec3::from_array(st.at));
+        seeds[st.to].push(DVec3::from_array(st.to_at));
+    }
+    let carrier = cls.groups.iter().position(|g| g.kind == Kind::Frame).unwrap_or(0);
+    seeds[carrier].extend(wheels::seeds(&cls));
+    let cands = nodes::place(s, &cls, &seeds, o.nodes, &mut d);
+    rigidifiers(&cls, &mut d);
+    wheels::hub_nodes(&cls, &mut d);
+    let mrep = mass::assign(s, &cls, &mut d)?;
+    let fb = foreign(s, &cls, &cands, true);
+    let fc = foreign(s, &cls, &cands, false);
+    let mut topo = Vec::new();
+    for (g, gr) in cls.groups.iter().enumerate() {
+        match (&cands[g], gr.kind) {
+            (Some(c), k) if gr.mirror.is_none() => {
+                let f = if matches!(k, Kind::Body | Kind::Frame) { &fb } else { &fc };
+                topo.push(connect::sheet(&mut d, &cls, g, c, Some(f)));
+            }
+            (_, Kind::Lump | Kind::Subframe) => connect::complete(&mut d, g),
+            _ => {}
+        }
+    }
+    hardware::build(&mut d, &sites);
+    let driven = wheels::build(s, &cls, &mut d, &mrep.wheel_kg.clone());
+    let dropped = skin::build(&mut d, &sites);
+    for i in 0..d.nodes.len() {
+        if matches!(d.groups[d.nodes[i].group].kind, Kind::Body | Kind::Frame) {
+            let z = connect::zone_at(&cls, d.p(i));
+            if z != Zone::Cabin {
+                d.nodes[i].zone = Some(z);
+            }
+        }
+    }
+    let (refs, gauges) = refs_and_gauges(&cls, &d, &sites)?;
+    let name = o.name.clone().unwrap_or_else(|| car_name(&format!("fe_{}", s.model.name)));
+    let source = format!("FE model `{}` reduced by Rubble's fe_import::reduce (nodes {})", s.model.name, o.nodes);
+    let car = d.to_coarse(&name, &source, refs, gauges);
+    car.validate()?;
+    let rep = report::report(s, &cls, &d, &car, &sites, mrep, topo, dropped, driven, &cands);
+    Ok(Reduced { car, report: rep })
+}

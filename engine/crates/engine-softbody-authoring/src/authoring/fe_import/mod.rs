@@ -11,11 +11,24 @@
 //! CLI: `cargo run --release -p engine-softbody-lab --example fe_emit -- COARSE.json --out DIR`.
 //! Guide: `engine/docs/fe-import.md`, "The coarse car".
 
+pub mod classify;
+mod classify_gear;
+mod classify_parts;
 pub mod coarse;
+pub mod connect;
+pub mod draft;
 pub mod emit;
 pub mod fit;
 pub mod gate;
+pub mod hardware;
+pub mod mass;
+pub mod nodes;
+pub mod reduce;
+pub mod report;
+pub mod skin;
+pub mod summary;
 pub mod validate;
+pub mod wheels;
 
 pub use coarse::CoarseCar;
 
