@@ -10,49 +10,10 @@ use crate::gpu::{groups, Binding, Gpu, Kernel};
 use stress_layout::plan::{self, Buf, Cmd};
 use crate::shaders;
 
-/// What the coupling knows of an engine collider (coupling.slang `ColliderInfo`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
-pub struct ColliderInfo {
-    /// (GPU chunk or `NONE`, body code, kind, chunk side taken (0/1)).
-    pub a: [u32; 4],
-    /// (mass (inf: anchored or static), Young's modulus, radius, -) as the other side of
-    /// a contact sees this collider's body.
-    pub b: [f32; 4],
-}
-
-pub const NONE: u32 = u32::MAX;
-pub const KIND_SKIP: u32 = 0;
-pub const KIND_STATIC: u32 = 1;
-pub const KIND_BODY: u32 = 2;
-
-/// A chunk-side record or a manifold (coupling.slang `Record`): `ids` = (GPU chunk,
-/// other body code, slot, valid); `point` (w: |impulse| summed); `impulse` (w: closing
-/// speed, impulse-weighted); `other` (mass, modulus, radius).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
-pub struct Record {
-    pub ids: [u32; 4],
-    pub point: [f32; 4],
-    pub impulse: [f32; 4],
-    pub other: [f32; 4],
-    /// The contact's identity (coupling.slang `Record::key`): substep, this side's
-    /// collider, the other's, feature id * 2 + side.
-    pub key: [u32; 4],
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
-struct IngestParams {
-    row_offset: u32,
-    max_rows: u32,
-    substep: u32,
-    chunk_count: u32,
-    record_count: u32,
-    max_bodies: u32,
-    h: f32,
-    gate: u32,
-}
+// The ingest's records and buffers as data live in stress-layout (`ingest_setup`); this
+// host makes, binds and dispatches them.
+pub use stress_layout::ingest_setup::{ColliderInfo, Record, KIND_BODY, KIND_SKIP, KIND_STATIC, NONE};
+use stress_layout::ingest_setup::{self as setup, table, Bind, Buffer, IngestParams, BODY_BYTES};
 
 /// The engine's buffers the ingest reads.
 pub struct EngineBuffers<'a> {
@@ -62,33 +23,20 @@ pub struct EngineBuffers<'a> {
     pub counters: &'a wgpu::Buffer,
 }
 
-const BINDINGS: [Binding; 14] = [
-    Binding::Uniform,   // params
-    Binding::Storage,   // contacts
-    Binding::Storage,   // colliders
-    Binding::Storage,   // bodies (substep end)
-    Binding::Storage,   // start bodies
-    Binding::Storage,   // counters
-    Binding::Storage,   // collider info
-    Binding::StorageRw, // records
-    Binding::StorageRw, // sort
-    Binding::StorageRw, // manifolds
-    Binding::StorageRw, // counts
-    Binding::StorageRw, // row counts (per substep)
-    Binding::StorageRw, // scan blocks (per 1024 chunks)
-    Binding::StorageRw, // the quiet gate's sizes (`merge_gated`: the fracture's)
-];
-
-const BODY_BYTES: u64 = 112;
-const EMPTY_TABLE: [ColliderInfo; 1] = [ColliderInfo { a: [NONE, NONE, KIND_SKIP, 0], b: [0.0; 4] }];
-
-fn table(colliders: &[ColliderInfo]) -> &[ColliderInfo] {
-    if colliders.is_empty() {
-        &EMPTY_TABLE
-    } else {
-        colliders
+/// The coupling module's binding slots (`stress_layout::ingest_setup::BINDINGS`).
+const BINDINGS: [Binding; 14] = {
+    let mut out = [Binding::Uniform; 14];
+    let mut i = 0;
+    while i < 14 {
+        out[i] = match setup::BINDINGS[i].access() {
+            stress_layout::fracture_setup::Access::Uniform => Binding::Uniform,
+            stress_layout::fracture_setup::Access::Read => Binding::Storage,
+            stress_layout::fracture_setup::Access::ReadWrite => Binding::StorageRw,
+        };
+        i += 1;
     }
-}
+    out
+};
 
 pub struct EngineIngest {
     rows: Kernel,
@@ -138,16 +86,9 @@ impl EngineIngest {
     /// bodies; `colliders` is the collider table (indexed by engine collider id).
     pub fn new(gpu: &Gpu, max_rows: u32, max_substeps: u32, max_bodies: u32, chunk_count: u32, colliders: &[ColliderInfo]) -> EngineIngest {
         let k = |e: &str| gpu.compute(&shaders::COUPLING, e, &BINDINGS);
-        let records = (2 * max_rows as u64 * max_substeps as u64).max(1);
-        let storage = |label: &str, bytes: u64| {
-            gpu.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
-                size: bytes.max(16),
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            })
-        };
-        let n = chunk_count as u64;
+        // Every buffer as the set-up describes it, in `Buffer::ALL` order.
+        let mut made: Vec<Option<wgpu::Buffer>> = setup::setup(max_rows, max_substeps, max_bodies, chunk_count, colliders).iter().map(|spec| Some(crate::fracture::make(gpu, spec))).collect();
+        let mut take = |b: Buffer| made[Buffer::ALL.iter().position(|&a| a == b).expect("an ingest buffer")].take().expect("set up once");
         EngineIngest {
             rows: k("ingest_rows"),
             clear: k("ingest_clear"),
@@ -159,20 +100,20 @@ impl EngineIngest {
             merge: k("ingest_merge"),
             any: k("ingest_any"),
             gate: k("ingest_gate"),
-            no_gate: storage("ingest no gate", 16),
+            no_gate: take(Buffer::NoGate),
             max_rows,
             max_substeps,
             max_bodies,
             chunk_count,
-            start_bodies: storage("ingest start bodies", BODY_BYTES * max_bodies as u64),
-            collider_info: gpu.storage("ingest collider info", table(colliders)),
-            records: storage("ingest records", std::mem::size_of::<Record>() as u64 * records),
-            sort: storage("ingest sort", 4 * (2 * n + 1 + records)),
-            manifolds: storage("ingest manifolds", std::mem::size_of::<Record>() as u64 * records),
-            counts: storage("ingest counts", 4 * (2 * n + 1)),
-            row_counts: storage("ingest row counts", 4 * 1024),
+            start_bodies: take(Buffer::StartBodies),
+            collider_info: take(Buffer::ColliderInfo),
+            records: take(Buffer::Records),
+            sort: take(Buffer::Sort),
+            manifolds: take(Buffer::Manifolds),
+            counts: take(Buffer::Counts),
+            row_counts: take(Buffer::RowCounts),
             cache: std::sync::Mutex::new(Vec::new()),
-            scan_blocks: storage("ingest scan blocks", 4 * n.div_ceil(1024)),
+            scan_blocks: take(Buffer::ScanBlocks),
         }
     }
 
@@ -201,6 +142,28 @@ impl EngineIngest {
         self.chunk_count
     }
 
+    /// Diagnostic (the set-up's check, `tests/fracture_setup.rs`): every buffer the ingest
+    /// owns, by its set-up id (`stress_layout::ingest_setup::Buffer::ALL` order).
+    #[doc(hidden)]
+    pub fn owned_buffers(&self) -> Vec<(Buffer, &wgpu::Buffer)> {
+        Buffer::ALL.iter().map(|&b| (b, self.own(b))).collect()
+    }
+
+    /// The ingest's own buffer `b`.
+    fn own(&self, b: Buffer) -> &wgpu::Buffer {
+        match b {
+            Buffer::NoGate => &self.no_gate,
+            Buffer::StartBodies => &self.start_bodies,
+            Buffer::ColliderInfo => &self.collider_info,
+            Buffer::Records => &self.records,
+            Buffer::Sort => &self.sort,
+            Buffer::Manifolds => &self.manifolds,
+            Buffer::Counts => &self.counts,
+            Buffer::RowCounts => &self.row_counts,
+            Buffer::ScanBlocks => &self.scan_blocks,
+        }
+    }
+
     /// The per-substep row counts (`ingest_rows` writes slot k's; a host writing its own
     /// records into a slot writes that slot's count).
     pub fn row_counts_buffer(&self) -> &wgpu::Buffer {
@@ -218,19 +181,8 @@ impl EngineIngest {
         if max_substeps <= self.max_substeps {
             return;
         }
-        let records = (2 * self.max_rows as u64 * max_substeps as u64).max(1);
-        let storage = |label: &str, bytes: u64| {
-            gpu.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
-                size: bytes.max(16),
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            })
-        };
-        let n = self.chunk_count as u64;
-        self.records = storage("ingest records", std::mem::size_of::<Record>() as u64 * records);
-        self.sort = storage("ingest sort", 4 * (2 * n + 1 + records));
-        self.manifolds = storage("ingest manifolds", std::mem::size_of::<Record>() as u64 * records);
+        let [records, sort, manifolds] = setup::per_substep(self.max_rows, max_substeps, self.chunk_count).map(|spec| crate::fracture::make(gpu, &spec));
+        (self.records, self.sort, self.manifolds) = (records, sort, manifolds);
         self.max_substeps = max_substeps;
     }
 
@@ -242,7 +194,7 @@ impl EngineIngest {
     /// `set_colliders` into a table with room for `capacity` colliders (the GPU keeps the
     /// rest current: colliders.rs): the entries past the host's are left as they are.
     pub fn set_colliders_with_room(&mut self, gpu: &Gpu, colliders: &[ColliderInfo], capacity: u32) {
-        let bytes = (std::mem::size_of::<ColliderInfo>() * colliders.len().max(capacity as usize).max(1)) as u64;
+        let bytes = setup::table_bytes(colliders.len(), capacity);
         if self.collider_info.size() < bytes {
             self.collider_info = gpu.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("ingest collider info"),
@@ -255,7 +207,17 @@ impl EngineIngest {
     }
 
     fn bind(&self, gpu: &Gpu, kernel: &Kernel, params: &wgpu::Buffer, e: &EngineBuffers, gate: &wgpu::Buffer) -> wgpu::BindGroup {
-        gpu.bind(&kernel.group, &[params, e.contacts, e.colliders, e.bodies, &self.start_bodies, e.counters, &self.collider_info, &self.records, &self.sort, &self.manifolds, &self.counts, &self.row_counts, &self.scan_blocks, gate])
+        // The slots in `stress_layout::ingest_setup::BINDINGS` order.
+        let buffers: [&wgpu::Buffer; 14] = std::array::from_fn(|i| match setup::BINDINGS[i] {
+            Bind::Params => params,
+            Bind::Contacts => e.contacts,
+            Bind::Colliders => e.colliders,
+            Bind::Bodies => e.bodies,
+            Bind::Counters => e.counters,
+            Bind::Gate => gate,
+            b => self.own(b.own().expect("the ingest's own")),
+        });
+        gpu.bind(&kernel.group, &buffers)
     }
 
     /// What the ingest was made for (the plan's lists are sized by it).

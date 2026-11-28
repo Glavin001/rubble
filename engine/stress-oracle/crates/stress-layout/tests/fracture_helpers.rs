@@ -204,3 +204,37 @@ fn appends_retires_and_shots_write_their_words() {
     assert!(writes::contact_rows(&mut p, 9).is_some());
     assert!(writes::contact_rows(&mut p, 9).is_none());
 }
+
+#[test]
+fn the_ingest_is_set_up_by_its_table() {
+    use stress_layout::ingest_setup::{self as ingest, ColliderInfo, Record, BODY_BYTES};
+    for (i, b) in ingest::BINDINGS.iter().enumerate() {
+        assert!(!ingest::BINDINGS[..i].contains(b), "{b:?} bound twice");
+    }
+    let access: String = ingest::BINDINGS.iter().map(|b| match b.access() {
+        Access::Uniform => 'U',
+        Access::Read => 'R',
+        Access::ReadWrite => 'W',
+    }).collect();
+    assert_eq!(access, "URRRRRRWWWWWWW");
+    let colliders = [ColliderInfo::default(); 3];
+    let specs = ingest::setup(64, 2, 10, 2049, &colliders);
+    assert_eq!(specs.iter().map(|s| s.buf).collect::<Vec<_>>(), ingest::Buffer::ALL.to_vec());
+    let size = |b: ingest::Buffer| specs.iter().find(|s| s.buf == b).unwrap().size;
+    let records = 2 * 64 * 2;
+    assert_eq!(size(ingest::Buffer::Records), std::mem::size_of::<Record>() as u64 * records);
+    assert_eq!(size(ingest::Buffer::Sort), 4 * (2 * 2049 + 1 + records));
+    assert_eq!(size(ingest::Buffer::StartBodies), BODY_BYTES * 10);
+    assert_eq!(size(ingest::Buffer::ScanBlocks), 16, "3 blocks of 1024 chunks, at least 16 bytes");
+    assert_eq!(size(ingest::Buffer::ColliderInfo), 32 * 3);
+    // No colliders: one skipped entry.
+    let empty = ingest::setup(1, 1, 1, 1, &[]);
+    assert_eq!(empty[2].size, 32);
+    assert_eq!(&empty[2].contents()[..4], &u32::MAX.to_le_bytes());
+    for s in &specs {
+        assert_eq!(s.kind, Kind::Storage);
+        assert!(s.size >= 16);
+    }
+    assert_eq!(ingest::table_bytes(3, 9), 32 * 9);
+    assert_eq!(ingest::table_bytes(0, 0), 32);
+}

@@ -160,6 +160,14 @@ fn digest(gpu: &Gpu, f: &GpuFracture, out: &mut String) {
     }
 }
 
+fn ingest_digest(gpu: &Gpu, ingest: &EngineIngest, out: &mut String) {
+    for (id, buf) in ingest.owned_buffers() {
+        let name = format!("{id:?}");
+        let w: Vec<u32> = gpu.read(buf);
+        out.push_str(&format!("  {name} {} {:?} {:016x}\n", buf.size(), buf.usage(), fnv(bytemuck::cast_slice(&w))));
+    }
+}
+
 /// The host's writes of a few frames: shots, contact rows, host breaks, a split, an
 /// append and a retire, a frame without the gate and one with it.
 fn frames(gpu: &Gpu, f: &mut GpuFracture, t: &FractureTables, engine: &EngineBuffers, ingest: &EngineIngest) {
@@ -229,6 +237,24 @@ fn the_fracture_buffers_set_up_and_written() {
         frames(&gpu, &mut f, &t, &e.buffers(), &ingest);
         out.push_str(&format!("{name} after the writes ({} bytes sent)\n", gpu.upload_bytes() - before));
         digest(&gpu, &f, &mut out);
+    }
+    // The ingest as made, its substeps grown, its collider table replaced with room.
+    let table: Vec<ColliderInfo> = (0..5u32).map(|k| ColliderInfo { a: [k, 7, KIND_BODY, k & 1], b: [1.0 + k as f32, 3e10, 0.5, 0.0] }).collect();
+    for (rows, substeps, bodies, chunks, colliders) in [(64u32, 1u32, 20u32, 12u32, &table[..]), (100, 3, 7, 2100, &[][..])] {
+        let mut ingest = EngineIngest::new(&gpu, rows, substeps, bodies, chunks, colliders);
+        out.push_str(&format!("ingest {rows} {substeps} {bodies} {chunks} {}\n", colliders.len()));
+        ingest_digest(&gpu, &ingest, &mut out);
+        // Each as the ingest's set-up says (all storage).
+        let specs = stress_layout::ingest_setup::setup(rows, substeps, bodies, chunks, colliders);
+        for ((id, buf), spec) in ingest.owned_buffers().into_iter().zip(&specs) {
+            assert_eq!((id, buf.size()), (spec.buf, spec.size), "ingest {id:?}'s size");
+            let w: Vec<u32> = gpu.read(buf);
+            assert!(bytemuck::cast_slice::<u32, u8>(&w) == &spec.contents()[..], "ingest {id:?}'s contents");
+        }
+        ingest.grow_substeps(&gpu, substeps + 2);
+        ingest.set_colliders_with_room(&gpu, &table[..3], 9);
+        out.push_str("ingest grown\n");
+        ingest_digest(&gpu, &ingest, &mut out);
     }
     print!("{out}");
     if let Ok(path) = std::env::var("FRACTURE_SETUP_DIGEST") {

@@ -108,16 +108,18 @@ pub enum Init {
     Bytes(Vec<u8>),
 }
 
+/// A buffer to make: `B` names it (the fracture's [`Buffer`], the ingest's
+/// `ingest_setup::Buffer`).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BufferSpec {
-    pub buf: Buffer,
+pub struct BufferSpec<B = Buffer> {
+    pub buf: B,
     pub label: &'static str,
     pub size: u64,
     pub kind: Kind,
     pub init: Init,
 }
 
-impl BufferSpec {
+impl<B> BufferSpec<B> {
     /// Its whole first contents.
     pub fn contents(&self) -> Vec<u8> {
         let mut out = match &self.init {

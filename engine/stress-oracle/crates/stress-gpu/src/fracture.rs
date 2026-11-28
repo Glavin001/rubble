@@ -510,8 +510,8 @@ pub struct GpuFracture {
     log_stamp: Option<u32>,
 }
 
-/// A buffer as the set-up describes it (`stress_layout::fracture_setup`).
-fn make(gpu: &Gpu, spec: &setup::BufferSpec) -> wgpu::Buffer {
+/// A buffer as a set-up describes it (`stress_layout::fracture_setup`, `ingest_setup`).
+pub(crate) fn make<B>(gpu: &Gpu, spec: &setup::BufferSpec<B>) -> wgpu::Buffer {
     use setup::{Init, Kind};
     match (spec.kind, &spec.init) {
         (Kind::Uniform, Init::Bytes(b)) if b.len() as u64 == spec.size => gpu.uniform_slice(spec.label, b),
