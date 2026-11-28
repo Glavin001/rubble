@@ -368,6 +368,16 @@
         GENERATED.push(key);
       }
     } catch { /* an older build: the generated sedan only */ }
+    // This server's converted local vehicles (__mods/index.json, the crash lab's list:
+    // community_cache's BeamNG cars, engine/tools/fe-import/web_view.sh's cars converted
+    // from a finite-element model; local only, never shipped): each configuration a car
+    // named `local:<folder>/<pc>`, the crash lab's and crash_ref's name for it.
+    try {
+      const r = await fetch('./__mods/index.json');
+      if (r.ok) for (const c of await r.json()) for (const g of c.configs ?? []) {
+        MODS[`local:${c.folder}/${g.pc}`] = { base: `./__mods/${c.folder}`, pc: g.pc, name: `${c.label} · ${g.pc.split('/').pop().replace(/\.pc$/, '')} (local)`, missing: 'local only' };
+      }
+    } catch { /* no local vehicles on this server */ }
     const have = {};
     await Promise.all(Object.entries(MODS).map(async ([k, m]) => { try { have[k] = (await fetch(`${m.base}/files.json`, { method: 'HEAD' })).ok; } catch { have[k] = false; } }));
     $('car').add(new Option('Soft-body sedan (authored)', 'sedan'));
