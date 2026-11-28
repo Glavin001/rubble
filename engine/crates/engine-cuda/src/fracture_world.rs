@@ -115,7 +115,9 @@ impl CudaFractureWorld {
     pub fn from_portable(p: &Portable) -> anyhow::Result<Self> {
         let f = FractureFixture::read(p)?;
         let blob = |name: &str| p.get(&format!("rigid.{name}")).unwrap_or(&[]);
-        let mut sim = CudaSim::from_rigid(&f.rigid, &blob)?;
+        // Canonical contacts: the ingest and the in-step contact fracture read the rows as
+        // engine-schema `Contact` records (the wgpu host's default storage).
+        let mut sim = CudaSim::from_rigid(&f.rigid, &blob, true)?;
         sim.set_plan_hints(f.record.plan_contacts, f.record.plan_colors);
         let solver = f
             .solver
@@ -424,7 +426,7 @@ impl FractureFixture {
         let fracture = self.setup.buffers.iter().map(|s| fake(s.size)).collect();
         let log = self.log.iter().map(|s| fake(s.size)).collect();
         let ingest = self.ingest.iter().map(|s| fake(s.size)).collect();
-        let sizes = engine_exec::rigid_plan::buffer_sizes(&self.rigid.capacity, true, true);
+        let sizes = engine_exec::rigid_plan::buffer_sizes(&self.rigid.capacity, false, false);
         let rigid = |slot: u32| sizes[slot as usize];
         use engine_exec::rigid_host::{BODIES_BINDING, COLLIDERS_BINDING, CONTACTS_BINDING};
         use engine_exec::rigid_plan::COUNTERS_BINDING;

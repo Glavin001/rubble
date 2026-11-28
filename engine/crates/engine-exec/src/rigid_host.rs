@@ -237,3 +237,19 @@ impl GpuImpulses {
         self.pending = false;
     }
 }
+
+/// `m` with the canonical contact storage (the contact rows as engine-schema `Contact`
+/// records in their two halves: WebGPU's `ContactStorage::Canonical`): neither compact nor
+/// persistent, and without the reuse modes only persistent contacts have (the WebGPU
+/// host gates them on persistent storage).
+pub fn canonical_modes(m: rigid_plan::StepModes) -> rigid_plan::StepModes {
+    rigid_plan::StepModes {
+        compact_contacts: false,
+        persistent_contacts: false,
+        manifold_insert: false,
+        copy_reuse: false,
+        split_np: false,
+        listed_persist: false,
+        ..m
+    }
+}

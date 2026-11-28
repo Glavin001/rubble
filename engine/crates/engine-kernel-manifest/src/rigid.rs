@@ -142,6 +142,27 @@ pub const PERSISTENT_ENTRIES: &[&str] = &[
     "sleep_island_commit",
 ];
 
+/// Entries a canonical-contact host replays beyond [`PERSISTENT_ENTRIES`]: the contact
+/// rows as engine-schema `Contact` records in their two halves (the storage the WebGPU
+/// host ships by default, and the one the fracture world's contact readers read). The
+/// rest of a canonical plan's entries are the persistent host's own.
+pub const CANONICAL_ENTRIES: &[&str] = &[
+    "ccd_emit",
+    "contact_events",
+    "contact_hash_insert",
+    "convex_classify",
+    "convex_manifold",
+    "csr_degree_contacts",
+    "csr_scatter_contacts",
+    "narrowphase",
+    "persist_contacts",
+    "reuse_all_manifolds",
+    "solve_dual",
+    "solve_primal_color",
+    "solve_primal_sparse",
+    "solve_primal_sparse_loop",
+];
+
 /// Character, query and projectile entries (`character_step.slang`).
 pub const CHARACTER_ENTRIES: &[&str] = &["char_move", "char_post", "query_batch", "projectile_step"];
 /// Soft-body entries (`soft_step.slang`).

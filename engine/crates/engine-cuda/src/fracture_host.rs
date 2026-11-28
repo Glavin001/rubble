@@ -228,6 +228,8 @@ pub struct CudaFracture {
     pub dims: Dims,
     /// Launches queued.
     pub launches: u64,
+    /// `ENGINE_CUDA_SYNC=1`: wait after every launch so a fault names its kernel.
+    sync_each: bool,
 }
 
 fn alloc<B>(spec: &BufferSpec<B>) -> Result<DevBuf, ExecError> {
@@ -286,6 +288,9 @@ impl CudaFracture {
         )>,
     ) -> Result<CudaFracture, ExecError> {
         anyhow_ctx(sim)?;
+        if sim.modes.persistent_contacts {
+            return Err(err("the fracture stage reads the rigid step's contact rows as engine-schema `Contact` records: make the CudaSim with the canonical contact storage (`CudaSim::with_storage(capacity, true)`)".into()));
+        }
         // The stress solver's buffers, those it makes.
         let solver_bufs = match solver {
             Some((specs, ..)) => Some(
@@ -339,6 +344,7 @@ impl CudaFracture {
             state: FrameState::default(),
             dims,
             launches: 0,
+            sync_each: std::env::var("ENGINE_CUDA_SYNC").as_deref() == Ok("1"),
         };
         f.load()?;
         Ok(f)
@@ -499,6 +505,15 @@ impl CudaFracture {
         };
         r.map_err(|e| err(format!("CUDA: launch {}.{entry}: {e:?}", module.name())))?;
         self.launches += 1;
+        if self.sync_each {
+            // `ENGINE_CUDA_SYNC=1` (as `CudaSim`'s): a fault names its kernel.
+            unsafe { result::stream::synchronize(self.stream) }.map_err(|e| {
+                err(format!(
+                    "CUDA: {}.{entry} ({v:?}, {how:?}): {e:?}",
+                    module.name()
+                ))
+            })?;
+        }
         Ok(())
     }
 
@@ -785,7 +800,7 @@ fn anyhow_ctx(sim: &CudaSim) -> Result<(), ExecError> {
     unsafe { result::ctx::set_current(sim.ctx) }.map_err(backend)
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 enum Launch {
     Grid((u32, u32, u32)),
     Indirect(sys::CUdeviceptr),

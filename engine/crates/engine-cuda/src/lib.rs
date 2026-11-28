@@ -155,6 +155,13 @@ impl CudaSim {
 
     /// Persistent-contact world with every default the WebGPU host ships.
     pub fn new(capacity: WorldCapacity) -> anyhow::Result<Self> {
+        Self::with_storage(capacity, false)
+    }
+
+    /// `canonical`: the contact rows as engine-schema `Contact` records in their two halves
+    /// (WebGPU's `ContactStorage::Canonical`), which a stage reading them needs (the fracture
+    /// world's ingest and in-step contact fracture); its entries are built with `stress`.
+    pub fn with_storage(capacity: WorldCapacity, canonical: bool) -> anyhow::Result<Self> {
         anyhow::ensure!(
             Self::has_ptx(),
             "engine-cuda was built without nvcc: no PTX embedded (see engine/TOOLCHAIN.md)"
@@ -175,7 +182,7 @@ impl CudaSim {
         let stream =
             result::stream::create(result::stream::StreamKind::NonBlocking).map_err(map)?;
 
-        let sizes = rigid_plan::buffer_sizes(&capacity, true, true);
+        let sizes = rigid_plan::buffer_sizes(&capacity, !canonical, !canonical);
         let mut bufs = Vec::with_capacity(BIND_COUNT);
         for &size in &sizes {
             let bytes = size.max(16) as usize;
@@ -291,6 +298,7 @@ impl CudaSim {
             pose_output: false,
             ..StepModes::default()
         };
+        let modes = if canonical { rigid_host::canonical_modes(modes) } else { modes };
         let indirect = vec![0u32; (sizes[INDIRECT_BINDING as usize] / 4) as usize];
         Ok(Self {
             ctx,
@@ -635,8 +643,8 @@ impl CudaSim {
         }
     }
 
-    fn kernel_index(logical: &'static str) -> Result<usize, ExecError> {
-        let entry = rigid_plan::resolve_entry(logical, true);
+    fn kernel_index(logical: &'static str, persistent: bool) -> Result<usize, ExecError> {
+        let entry = rigid_plan::resolve_entry(logical, persistent);
         CUDA_KERNELS
             .iter()
             .position(|k| k.entry == entry)
@@ -662,7 +670,7 @@ impl CudaSim {
         pass: u32,
         counts: Option<sys::CUdeviceptr>,
     ) -> Result<(), ExecError> {
-        let idx = Self::kernel_index(logical)?;
+        let idx = Self::kernel_index(logical, self.modes.persistent_contacts)?;
         let threads = CUDA_KERNELS[idx].threads;
         self.last_kernel = logical;
         let stream = self.stream;

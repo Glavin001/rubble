@@ -16,7 +16,7 @@
 //! Modal archives).
 
 use anyhow::{anyhow, Context, Result};
-use engine_kernel_manifest::rigid::{kernel_source, PERSISTENT_ENTRIES};
+use engine_kernel_manifest::rigid::{kernel_source, CANONICAL_ENTRIES, PERSISTENT_ENTRIES};
 use engine_slang_build::cuda_layout::{compile_kernel, deferred_load_hazards, fatbin, CudaKernel};
 use engine_slang_build::msl_layout::bind_slots;
 use engine_slang_build::{find_nvcc, find_slangc};
@@ -68,6 +68,12 @@ fn main() -> Result<()> {
         root.join("physics/contact_storage.slang"),
     ])?;
 
+    // The persistent host's entries; with `stress` also the canonical-contact host's (the
+    // fracture world reads the contact rows as `Contact` records: `CudaSim::canonical`).
+    let mut entries: Vec<&str> = PERSISTENT_ENTRIES.to_vec();
+    if env::var_os("CARGO_FEATURE_STRESS").is_some() {
+        entries.extend_from_slice(CANONICAL_ENTRIES);
+    }
     // world_step entries are large and nvcc is slow: compile in parallel.
     let threads = engine_slang_build::build_jobs();
     let next = std::sync::atomic::AtomicUsize::new(0);
@@ -78,7 +84,7 @@ fn main() -> Result<()> {
                     let mut done = Vec::new();
                     loop {
                         let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        let Some(&entry) = PERSISTENT_ENTRIES.get(k) else {
+                        let Some(&entry) = entries.get(k) else {
                             break;
                         };
                         let cu = dir.join(format!("{entry}.cu"));
@@ -142,7 +148,7 @@ fn main() -> Result<()> {
         }
     );
     for (k, r) in compiled {
-        let entry = PERSISTENT_ENTRIES[k];
+        let entry = entries[k];
         let (kernel, cu_bytes, has_image, writes_indirect) = r?;
         let mut binds = String::new();
         let mut params_bytes = 0;

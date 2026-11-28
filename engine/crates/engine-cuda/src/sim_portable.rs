@@ -14,16 +14,18 @@ impl CudaSim {
     /// parameters in a world of its capacity, with this host's own step modes. The
     /// contacts start cold (the file holds the scene, not the solver's caches).
     pub fn from_portable(w: &PortableWorld) -> anyhow::Result<Self> {
-        Self::from_rigid(&w.header.rigid, &|name| w.blob(name))
+        Self::from_rigid(&w.header.rigid, &|name| w.blob(name), false)
     }
 
     /// [`Self::from_portable`] from the rigid part alone: its header and `blob(name)` for
-    /// `bodies`, `bodies_previous`, `colliders`, `hulls`, `joints` and `materials`.
+    /// `bodies`, `bodies_previous`, `colliders`, `hulls`, `joints` and `materials`;
+    /// `canonical`: its contacts in the canonical storage ([`Self::with_storage`]).
     pub fn from_rigid<'a>(
         r: &RigidHeader,
         blob: &dyn Fn(&str) -> &'a [u8],
+        canonical: bool,
     ) -> anyhow::Result<Self> {
-        let mut sim = Self::new(r.capacity.clone())?;
+        let mut sim = Self::with_storage(r.capacity.clone(), canonical)?;
         let e = |e: ExecError| anyhow::anyhow!("{e}");
         sim.set_params(r.params);
         sim.set_sleep_island_rounds(r.sleep_island_rounds);
