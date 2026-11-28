@@ -34,6 +34,8 @@ use std::collections::BTreeSet;
 pub const ON_SURFACE: f64 = 0.03;
 /// Nodes left out to satisfy the rules, at most.
 pub const REPAIRS: usize = 80;
+/// A skin node this near another part's patch is on that part's skin (m).
+pub const SEAM: f64 = 0.01;
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct SkinReport {
@@ -88,7 +90,15 @@ fn patches(d: &mut Draft, samples: &[Vec<Sample>], nodes: &[Vec<usize>], out: &B
             continue;
         }
         let pos: Vec<DVec3> = ids.iter().map(|&i| d.p(i)).collect();
+        if std::env::var("FE_SKIN_DEBUG").is_ok() {
+            eprintln!(" {}:", d.groups[g].name);
+        }
         let p = skin_mesh::patch(&pos, &samples[g]);
+        if let Ok(dir) = std::env::var("FE_SKIN_DUMP") {
+            let sm: Vec<[f64; 6]> = samples[g].iter().step_by(4).map(|s| [s.p.x, s.p.y, s.p.z, s.n.x, s.n.y, s.n.z]).collect();
+            let v = serde_json::json!({"pos": pos.iter().map(|p| p.to_array()).collect::<Vec<_>>(), "names": ids.iter().map(|&i| d.nodes[i].name.clone()).collect::<Vec<_>>(), "samples": sm, "cands": p.cands, "tris": p.tris});
+            let _ = std::fs::write(format!("{dir}/{}.json", d.groups[g].name), v.to_string());
+        }
         for t in p.tris {
             d.tris.push(DTri { n: t.map(|k| ids[k]), group: g, break_group: None });
         }
@@ -103,6 +113,42 @@ fn worst(d: &Draft, named: &[usize], own: &[f64], out: &BTreeSet<usize>) -> Opti
         .copied()
         .filter(|i| !out.contains(i) && own[*i] < f64::MAX)
         .max_by(|&a, &b| (body(a), own[a]).partial_cmp(&(body(b), own[b])).unwrap().then(a.cmp(&b)))
+}
+
+/// Skin nodes lying on another part's patch (within [`SEAM`] of one of its triangles): a
+/// body node under a bumper's edge, at a seam. The other part's skin is there; this node
+/// leaves its own.
+fn seam_nodes(d: &Draft, nodes: &[Vec<usize>], out: &BTreeSet<usize>) -> Vec<usize> {
+    let world: Vec<([DVec3; 3], usize)> = d.tris.iter().map(|t| (t.n.map(|i| d.p(i)), t.group)).collect();
+    let mut found = Vec::new();
+    for ns in nodes {
+        for &i in ns.iter().filter(|i| !out.contains(i)) {
+            let (p, g) = (d.p(i), d.nodes[i].group);
+            let on = world.iter().any(|(w, h)| {
+                *h != g && {
+                    let (lo, hi) = (w[0].min(w[1]).min(w[2]), w[0].max(w[1]).max(w[2]));
+                    !(p.cmplt(lo - SEAM).any() || p.cmpgt(hi + SEAM).any()) && skin_checks::tri_dist(p, w[0], w[1], w[2]) < SEAM
+                }
+            });
+            if on {
+                found.push(i);
+            }
+        }
+    }
+    found
+}
+
+/// Leave out node `i` and its mirror image (when that is a skin node too): the skins stay
+/// as symmetric as the nodes.
+fn leave_out(d: &Draft, i: usize, nodes: &[Vec<usize>], out: &mut BTreeSet<usize>) -> Vec<usize> {
+    let mut v = vec![i];
+    if let Some(m) = d.mirror(i) {
+        if m != i && nodes[d.nodes[m].group].contains(&m) {
+            v.push(m);
+        }
+    }
+    v.retain(|j| out.insert(*j));
+    v
 }
 
 fn whole(samples: &[Vec<Sample>], d: &Draft) -> [f64; 3] {
@@ -131,14 +177,24 @@ pub fn build(d: &mut Draft, sites: &[Site], s: &Summary, surface: (Vec<Vec<Sampl
     if !keep_hull {
         for _ in 0..=REPAIRS {
             patches(d, &samples, &nodes, &out);
+            let seam = seam_nodes(d, &nodes, &out);
+            if !seam.is_empty() {
+                for i in seam {
+                    for j in leave_out(d, i, &nodes, &mut out) {
+                        rep.left_out.push((d.nodes[j].name.clone(), "on another part's skin".into()));
+                    }
+                }
+                continue;
+            }
             fails = skin_checks::failures(d);
             let Some((f, who)) = fails.first() else { break };
             let Some(i) = worst(d, who, &own, &out) else { break };
             if std::env::var("FE_SKIN_DEBUG").is_ok() {
                 eprintln!("skin repair: {} {} {:?} -> leave out {}", f.rule, f.value, f.offenders, d.nodes[i].name);
             }
-            out.insert(i);
-            rep.left_out.push((d.nodes[i].name.clone(), f.rule.to_string()));
+            for j in leave_out(d, i, &nodes, &mut out) {
+                rep.left_out.push((d.nodes[j].name.clone(), f.rule.to_string()));
+            }
         }
     }
     rep.failing = fails.iter().map(|(f, _)| format!("{}: {}", f.rule, f.value)).collect();

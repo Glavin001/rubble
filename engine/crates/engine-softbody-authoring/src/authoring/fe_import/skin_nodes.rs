@@ -1,0 +1,84 @@
+//! The collision skin's surface nodes: where a part's outer surface has no node of the part
+//! on it within [`super::skin_surface::SURFACE_GAP`] (a wheel-arch lip, the cowl, a roof's
+//! corner, a bumper's corner), a node there (`skin_surface::surface_nodes`).
+//!
+//! They are added after the part's beams, the hardware and the suspension links are made:
+//! those take the nearest nodes of their part whatever their mass, and a surface node placed
+//! with the others moved them (on the box car a 0.4 kg surface node took a rear arm link and
+//! the car parked 6.6-22 mm off design against 2.5; the Yaris 6.8 mm). Each is held to its
+//! own part by [`HOLD`] beams spanning three directions and one to its nearest rigidifier
+//! (a closure's or bumper's depth behind its skin; `hardware::spread_pick`, within
+//! [`HOLD_REACH`], at least the solver's least length), with the part's own beam role and
+//! placeholder yield (`connect::yield_for`); a symmetric part's are mirrored, and a right
+//! door gets its left twin's mirror images. The reduction then gives every node its FE mass
+//! again (`mass::assign`): a surface node takes the FE mass nearest it, as every node does,
+//! never invented mass. Named `<prefix>s<k>` (`l`, `r`, `c` on a symmetric part).
+
+use super::classify::{Classification, Kind};
+use super::coarse::{BeamKind, BeamRole};
+use super::connect::{yield_for, zone_at};
+use super::draft::{DBeam, Draft, MIN_BEAM};
+use super::hardware::spread_pick;
+use super::nodes::{GROUND_CLEAR, SNAP};
+use super::skin_surface::{self, Sample};
+use glam::DVec3;
+
+/// Beams holding each surface node to its part.
+pub const HOLD: usize = 5;
+/// Their reach (m).
+pub const HOLD_REACH: f64 = 0.6;
+
+fn hold(d: &mut Draft, cls: &Classification, g: usize, n: usize) {
+    let kind = d.groups[g].kind;
+    let role = if matches!(kind, Kind::Body | Kind::Frame) { BeamRole::Structure } else { BeamRole::Panel };
+    let targets: Vec<usize> = d.of(g).into_iter().filter(|&t| t != n).collect();
+    let mut picks = spread_pick(d, n, &targets, HOLD, HOLD_REACH, MIN_BEAM);
+    // and its part's nearest rigidifier (behind the skin: a thin panel's depth)
+    let rig = targets.iter().copied().filter(|t| d.rigid.contains(t) && !picks.contains(t)).min_by(|&a, &b| d.len(n, a).total_cmp(&d.len(n, b)).then(a.cmp(&b)));
+    picks.extend(rig);
+    for t in picks {
+        let y = yield_for(kind, role, zone_at(cls, 0.5 * (d.p(n) + d.p(t))));
+        d.beam(DBeam { a: n, b: t, group: g, kind: BeamKind::Normal, role, yield_n: y, break_n: None, k: None, break_group: None });
+    }
+}
+
+/// Add every skinned part's surface nodes and their beams; returns how many nodes.
+pub fn add(d: &mut Draft, cls: &Classification, surface: &[Vec<Sample>]) -> usize {
+    let before = d.nodes.len();
+    for (g, gr) in cls.groups.iter().enumerate() {
+        if !skin_surface::skinned(gr.kind) || gr.mirror.is_some() {
+            continue;
+        }
+        let sym = !matches!(gr.kind, Kind::Door);
+        let have: Vec<DVec3> = d.of(g).into_iter().filter(|i| !d.rigid.contains(i)).map(|i| d.p(i)).collect();
+        let pts = skin_surface::surface_nodes(&surface[g], &have, cls, g, sym, MIN_BEAM, GROUND_CLEAR, SNAP);
+        if pts.is_empty() {
+            continue;
+        }
+        let twin = cls.groups.iter().position(|o| o.mirror == Some(g));
+        let start = d.beams.len();
+        let pre = d.groups[g].prefix.clone();
+        let mut new = Vec::new();
+        for (k, p) in pts.iter().enumerate() {
+            if !sym {
+                new.push(d.node(g, format!("{pre}s{k}"), *p, true));
+                if let Some(t) = twin {
+                    let tp = d.groups[t].prefix.clone();
+                    d.node(t, format!("{tp}s{k}"), DVec3::new(-p.x, p.y, p.z), true);
+                }
+            } else if p.x == 0.0 {
+                new.push(d.node(g, format!("{pre}s{k}c"), *p, true));
+            } else {
+                new.push(d.node(g, format!("{pre}s{k}l"), *p, true));
+                d.node(g, format!("{pre}s{k}r"), DVec3::new(-p.x, p.y, p.z), true);
+            }
+        }
+        for n in new {
+            hold(d, cls, g, n);
+        }
+        if sym || twin.is_some() {
+            d.mirror_beams(start);
+        }
+    }
+    d.nodes.len() - before
+}

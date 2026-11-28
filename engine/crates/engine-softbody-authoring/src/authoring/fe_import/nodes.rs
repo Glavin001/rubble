@@ -17,7 +17,6 @@
 
 use super::classify::{Classification, Kind};
 use super::draft::{Draft, MIN_BEAM};
-use super::skin_surface::{self, Sample};
 use super::summary::{Grid, Summary};
 use glam::DVec3;
 use std::collections::HashMap;
@@ -196,10 +195,8 @@ pub fn prefix(name: &str, kind: Kind) -> String {
 
 /// Place every group's nodes into `d` (whose groups match `cls.groups` by index), except
 /// the hubs (`wheels::hub_nodes`). `seeds[g]`: the group's fixed sites. Returns each sheet
-/// group's candidates (for the beams and the report). `surface`: each group's outer surface
-/// (`skin_surface::outer_samples`): a sheet group also gets the surface nodes its collision
-/// skin asks for (`skin_surface::surface_nodes`, after its own sample).
-pub fn place(s: &Summary, cls: &Classification, seeds: &[Vec<DVec3>], n: usize, d: &mut Draft, surface: &[Vec<Sample>]) -> Vec<Option<Cands>> {
+/// group's candidates (for the beams and the report).
+pub fn place(s: &Summary, cls: &Classification, seeds: &[Vec<DVec3>], n: usize, d: &mut Draft) -> Vec<Option<Cands>> {
     let mut cands: Vec<Option<Cands>> = Vec::new();
     for (g, gr) in cls.groups.iter().enumerate() {
         let pre = d.groups[g].prefix.clone();
@@ -214,8 +211,7 @@ pub fn place(s: &Summary, cls: &Classification, seeds: &[Vec<DVec3>], n: usize, 
                 }
             } else {
                 let sym = !matches!(gr.kind, Kind::Door);
-                let mut pts = fps(&c, &seeds[g], budget(cls, g, n), sym);
-                pts.extend(skin_surface::surface_nodes(&surface[g], &pts, &seeds[g], sym, MIN_SEP, GROUND_CLEAR, SNAP));
+                let pts = fps(&c, &seeds[g], budget(cls, g, n), sym);
                 for (k, p) in pts.iter().enumerate() {
                     if !sym {
                         d.node(g, format!("{pre}{k}"), *p, true);

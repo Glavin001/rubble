@@ -1,67 +1,100 @@
-//! One part's collision patch: the restricted Delaunay triangulation of its skin nodes on
-//! its outer surface samples ([`super::skin_surface`]), the method of the generated cars'
-//! `gen2::rig::skin_hull` on the FE surface in place of the render skin.
+//! One part's collision patch: a triangulation of its skin nodes on its outer surface
+//! samples ([`super::skin_surface`]), after the generated cars' `gen2::rig::skin_hull`
+//! (the render skin's restricted Delaunay triangles) with the FE surface in its place.
 //!
-//! Each sample's cell is its nearest skin node; two nodes are neighbours where their cells
-//! meet (samples of the two within [`TOUCH`]); every triple of pairwise neighbours is a
-//! candidate, and of four mutual neighbours the longer diagonal is left out (a quad keeps
-//! its shorter one). A candidate is kept when it is no sliver (height at least
-//! [`SLIVER`] of its longest edge) and faces its three cells' area-weighted outward normal
-//! (|cos| at least [`LEAN`]), wound along that normal. Then a manifold is taken greedily,
-//! best triangles first: a triangle goes in only when each of its edges has at most one
-//! triangle already, walked the other way, and the two do not fold onto each other. Last,
-//! every loop of open edges shorter than [`FILL_MAX`] round is filled by ear clipping
-//! (the ear whose least angle is largest first, facing its corners' cells).
+//! Each sample's cell is its nearest skin node. Two nodes are neighbours where their cells
+//! meet (samples of the two within [`TOUCH`]: the restricted Delaunay edges, which span glass
+//! and wide panels), or where they are within [`REACH`] and the straight line between them
+//! runs on the surface (a strip one cell wide, a bumper's face, has no cells meeting three at
+//! a time). Every triple of neighbours is a candidate; it is kept when it is no sliver
+//! (height at least [`SLIVER`] of its longest edge), its centroid and edge midpoints lie on
+//! the surface ([`on_tol`]: it does not span a concave place), and it faces the samples'
+//! outward normal round its centroid (|cos| at least [`LEAN`]), wound along it. Then a
+//! manifold is taken greedily, smallest circumradius first (as a Delaunay triangulation
+//! would): a triangle goes in only when each of its edges has at most one triangle already,
+//! walked the other way, not folded onto it, and it overlaps no triangle taken (in its own
+//! plane). Last, each piece's holes (its loops of open edges but the outline) under
+//! [`FILL_MAX`] round are filled by ear clipping, and a piece whose outline is under
+//! [`FILL_MAX`] is dropped: by the lint's rule it would be a hole, not skin.
 
 use super::skin_surface::Sample;
 use super::skin_voxels::VOXEL;
 use super::summary::Grid;
-use glam::DVec3;
+use glam::{DVec2, DVec3};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Samples of two cells nearer than this make the cells neighbours (m).
 pub const TOUCH: f64 = 1.9 * VOXEL;
+/// Nodes this near whose line runs on the surface are neighbours (m).
+pub const REACH: f64 = 0.7;
 /// A triangle's least height over its longest edge (the lint's sliver).
 pub const SLIVER: f64 = 0.1;
-/// A triangle's least |cos| to its cells' outward normal.
+/// A triangle's least |cos| to the surface's outward normal round it.
 pub const LEAN: f64 = 0.7;
-/// Holes shorter than this round are filled (the lint's `SKIN_HOLE_MAX`).
+/// Holes shorter than this round are filled, pieces with a shorter outline dropped (the
+/// lint's `SKIN_HOLE_MAX`).
 pub const FILL_MAX: f64 = 2.5;
 
-/// A patch: triangles over the nodes' indices (into `pos`), and each node's cell normal.
+/// How far a point of a candidate with longest edge `l` may lie from the surface (m): 4 cm
+/// and the sag of a chord of that length on a 1.25 m radius (10 cm a metre).
+pub fn on_tol(l: f64) -> f64 {
+    0.04 + 0.1 * l
+}
+
+/// A patch: triangles over the nodes' indices (into `pos`).
 pub struct Patch {
     pub tris: Vec<[usize; 3]>,
-    pub normal: Vec<DVec3>,
-    /// Each sample's cell (node index).
-    pub cell: Vec<usize>,
+    /// The candidates on the surface, oriented (for a look).
+    pub cands: Vec<[usize; 3]>,
 }
 
 fn quality(a: DVec3, b: DVec3, c: DVec3) -> f64 {
-    // the least angle (rad)
     let ang = |p: DVec3, q: DVec3, r: DVec3| (q - p).angle_between(r - p);
     ang(a, b, c).min(ang(b, c, a)).min(ang(c, a, b))
 }
 
-fn sliver(a: DVec3, b: DVec3, c: DVec3) -> bool {
-    let l = (a - b).length().max((b - c).length()).max((c - a).length());
+fn longest(a: DVec3, b: DVec3, c: DVec3) -> f64 {
+    (a - b).length().max((b - c).length()).max((c - a).length())
+}
+
+pub fn sliver(a: DVec3, b: DVec3, c: DVec3) -> bool {
+    let l = longest(a, b, c);
     l <= 0.0 || (b - a).cross(c - a).length() / l < SLIVER * l
 }
 
-/// The patch over `pos` (the part's skin nodes) from `samples` (its outer surface).
-pub fn patch(pos: &[DVec3], samples: &[Sample]) -> Patch {
+fn circumradius(a: DVec3, b: DVec3, c: DVec3) -> f64 {
+    let (x, y, z) = (a.distance(b), b.distance(c), c.distance(a));
+    let area2 = (b - a).cross(c - a).length();
+    x * y * z / (2.0 * area2).max(1e-12)
+}
+
+struct Surface<'a> {
+    s: &'a [Sample],
+    grid: Grid,
+}
+
+impl Surface<'_> {
+    fn on(&self, p: DVec3, tol: f64) -> bool {
+        self.grid.nearest(p, tol).is_some()
+    }
+    /// The samples' outward normal round `p` (area-weighted, within `r`).
+    fn normal(&self, p: DVec3, r: f64) -> DVec3 {
+        let mut n = DVec3::ZERO;
+        self.grid.within(p, r, |i, _| n += self.s[i as usize].n * self.s[i as usize].area);
+        n.normalize_or_zero()
+    }
+}
+
+/// The neighbours (see the module docs).
+fn neighbours(pos: &[DVec3], samples: &[Sample], surf: &Surface) -> Vec<BTreeSet<usize>> {
     let n = pos.len();
     let cell: Vec<usize> = samples
         .iter()
         .map(|s| (0..n).min_by(|&a, &b| pos[a].distance_squared(s.p).total_cmp(&pos[b].distance_squared(s.p)).then(a.cmp(&b))).unwrap_or(0))
         .collect();
-    let mut normal = vec![DVec3::ZERO; n];
-    for (s, &c) in samples.iter().zip(&cell) {
-        normal[c] += s.n * s.area;
-    }
-    let grid = Grid::new(samples.iter().map(|s| s.p).collect(), TOUCH);
     let mut adj: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); n];
     for (i, s) in samples.iter().enumerate() {
-        grid.within(s.p, TOUCH, |j, _| {
+        surf.grid.within(s.p, TOUCH, |j, _| {
             let (a, b) = (cell[i], cell[j as usize]);
             if a != b {
                 adj[a].insert(b);
@@ -69,129 +102,136 @@ pub fn patch(pos: &[DVec3], samples: &[Sample]) -> Patch {
             }
         });
     }
-    let mut cands: BTreeSet<[usize; 3]> = BTreeSet::new();
+    for a in 0..n {
+        for b in a + 1..n {
+            let l = pos[a].distance(pos[b]);
+            if l <= REACH && [0.25, 0.5, 0.75].iter().all(|&t| surf.on(pos[a].lerp(pos[b], t), on_tol(l))) {
+                adj[a].insert(b);
+                adj[b].insert(a);
+            }
+        }
+    }
+    adj
+}
+
+/// The patch over `pos` (the part's skin nodes) from `samples` (its outer surface).
+pub fn patch(pos: &[DVec3], samples: &[Sample]) -> Patch {
+    let n = pos.len();
+    let surf = Surface { s: samples, grid: Grid::new(samples.iter().map(|s| s.p).collect(), 0.05) };
+    let adj = neighbours(pos, samples, &surf);
+    let mut kept: Vec<([usize; 3], f64)> = Vec::new();
+    let mut n_cand = 0;
     for a in 0..n {
         for &b in adj[a].range(a + 1..) {
             for &c in adj[b].range(b + 1..) {
-                if adj[a].contains(&c) {
-                    cands.insert([a, b, c]);
+                if !adj[a].contains(&c) {
+                    continue;
                 }
+                n_cand += 1;
+                let [pa, pb, pc] = [pos[a], pos[b], pos[c]];
+                if sliver(pa, pb, pc) {
+                    continue;
+                }
+                let tol = on_tol(longest(pa, pb, pc));
+                let cen = (pa + pb + pc) / 3.0;
+                if ![cen, 0.5 * (pa + pb), 0.5 * (pb + pc), 0.5 * (pc + pa)].iter().all(|&q| surf.on(q, tol)) {
+                    continue;
+                }
+                let nr = surf.normal(cen, 0.12_f64.max(0.5 * longest(pa, pb, pc)));
+                let nn = (pb - pa).cross(pc - pa).normalize_or_zero();
+                let cos = nn.dot(nr);
+                if cos.abs() < LEAN {
+                    continue;
+                }
+                kept.push((if cos < 0.0 { [a, c, b] } else { [a, b, c] }, circumradius(pa, pb, pc)));
             }
         }
     }
-    let mut drop: BTreeSet<(usize, usize)> = BTreeSet::new();
-    for &[a, b, c] in &cands {
-        for &e in adj[c].range(c + 1..) {
-            if !(adj[a].contains(&e) && adj[b].contains(&e)) {
-                continue;
-            }
-            let q = [a, b, c, e];
-            let dd = |i: usize, j: usize| pos[q[i]].distance(pos[q[j]]);
-            let pairings = [((0, 1), (2, 3)), ((0, 2), (1, 3)), ((0, 3), (1, 2))];
-            let ((i0, j0), (i1, j1)) = *pairings.iter().max_by(|x, y| (dd(x.0 .0, x.0 .1) + dd(x.1 .0, x.1 .1)).total_cmp(&(dd(y.0 .0, y.0 .1) + dd(y.1 .0, y.1 .1)))).unwrap();
-            let long = if dd(i0, j0) > dd(i1, j1) { (q[i0], q[j0]) } else { (q[i1], q[j1]) };
-            drop.insert((long.0.min(long.1), long.0.max(long.1)));
-        }
+    kept.sort_by(|x, y| x.1.total_cmp(&y.1).then(x.0.cmp(&y.0)));
+    let n_kept = kept.len();
+    let cands: Vec<[usize; 3]> = kept.iter().map(|x| x.0).collect();
+    let mut tris = manifold(pos, kept.into_iter().map(|x| x.0));
+    let n_man = tris.len();
+    fill(pos, &surf, &mut tris);
+    let n_fill = tris.len();
+    drop_islands(pos, &mut tris);
+    if std::env::var("FE_SKIN_DEBUG").is_ok() {
+        eprintln!("  patch: {n} nodes, {} samples, {n_cand} candidates, {n_kept} on the surface, {n_man} manifold, {n_fill} filled, {} kept", samples.len(), tris.len());
     }
-    let mut kept: Vec<([usize; 3], f64)> = Vec::new();
-    for t in cands {
-        if [(t[0], t[1]), (t[0], t[2]), (t[1], t[2])].iter().any(|e| drop.contains(e)) {
-            continue;
-        }
-        let [a, b, c] = t.map(|i| pos[i]);
-        if sliver(a, b, c) {
-            continue;
-        }
-        let nr = (normal[t[0]] + normal[t[1]] + normal[t[2]]).normalize_or_zero();
-        let nn = (b - a).cross(c - a).normalize_or_zero();
-        let cos = nn.dot(nr);
-        if cos.abs() < LEAN {
-            continue;
-        }
-        let w = if cos < 0.0 { [t[0], t[2], t[1]] } else { t };
-        kept.push((w, quality(a, b, c) * cos.abs()));
-    }
-    kept.sort_by(|x, y| y.1.total_cmp(&x.1).then(x.0.cmp(&y.0)));
-    let tris = manifold(pos, kept.into_iter().map(|x| x.0));
-    let mut p = Patch { tris, normal, cell };
-    fill(pos, &mut p);
-    drop_islands(pos, &mut p.tris);
-    p
+    Patch { tris, cands }
 }
 
-/// Drop every piece of the patch (triangles joined by edges) whose open edges total under
-/// [`FILL_MAX`]: a fragment small enough to be a hole by the lint's rule, not skin.
-fn drop_islands(pos: &[DVec3], tris: &mut Vec<[usize; 3]>) {
-    let mut by: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
-    for (k, t) in tris.iter().enumerate() {
-        for e in 0..3 {
-            let (a, b) = (t[e], t[(e + 1) % 3]);
-            by.entry((a.min(b), a.max(b))).or_default().push(k);
-        }
-    }
-    let mut comp = vec![usize::MAX; tris.len()];
-    let mut keep = vec![true; tris.len()];
-    for s in 0..tris.len() {
-        if comp[s] != usize::MAX {
-            continue;
-        }
-        let (mut stack, mut members) = (vec![s], vec![s]);
-        comp[s] = s;
-        while let Some(k) = stack.pop() {
-            for e in 0..3 {
-                let (a, b) = (tris[k][e], tris[k][(e + 1) % 3]);
-                for &j in &by[&(a.min(b), a.max(b))] {
-                    if comp[j] == usize::MAX {
-                        comp[j] = s;
-                        stack.push(j);
-                        members.push(j);
-                    }
-                }
-            }
-        }
-        let tr: &[[usize; 3]] = tris;
-        let open: f64 = members
-            .iter()
-            .flat_map(|&k| (0..3).map(move |e| (tr[k][e], tr[k][(e + 1) % 3])))
-            .filter(|&(a, b)| by[&(a.min(b), a.max(b))].len() == 1)
-            .map(|(a, b)| pos[a].distance(pos[b]))
-            .sum();
-        if open < FILL_MAX {
-            for k in members {
-                keep[k] = false;
+/// Whether triangles `t` and `u` overlap in `t`'s plane (each shrunk 2 % about its centroid,
+/// so a shared edge or corner is no overlap).
+fn overlap(pos: &[DVec3], t: &[usize; 3], u: &[usize; 3]) -> bool {
+    let [a, b, c] = t.map(|i| pos[i]);
+    let n = (b - a).cross(c - a).normalize_or_zero();
+    let e1 = (b - a).normalize_or_zero();
+    let e2 = n.cross(e1);
+    let proj = |tr: &[usize; 3]| {
+        let p = tr.map(|i| pos[i]);
+        let cen = (p[0] + p[1] + p[2]) / 3.0;
+        p.map(|q| {
+            let q = cen + (q - cen) * 0.98;
+            DVec2::new((q - a).dot(e1), (q - a).dot(e2))
+        })
+    };
+    let (p, q) = (proj(t), proj(u));
+    for tri in [&p, &q] {
+        for k in 0..3 {
+            let d = tri[(k + 1) % 3] - tri[k];
+            let ax = DVec2::new(-d.y, d.x);
+            let (lo1, hi1) = p.iter().fold((f64::MAX, f64::MIN), |(l, h), v| (l.min(v.dot(ax)), h.max(v.dot(ax))));
+            let (lo2, hi2) = q.iter().fold((f64::MAX, f64::MIN), |(l, h), v| (l.min(v.dot(ax)), h.max(v.dot(ax))));
+            if hi1 <= lo2 || hi2 <= lo1 {
+                return false;
             }
         }
     }
-    let mut k = 0;
-    tris.retain(|_| {
-        k += 1;
-        keep[k - 1]
-    });
+    true
 }
 
 /// Take triangles in the given order while every edge keeps at most two, walked opposite
-/// ways, not folded onto each other.
+/// ways, not folded onto each other, and none overlaps one taken.
 pub fn manifold(pos: &[DVec3], order: impl Iterator<Item = [usize; 3]>) -> Vec<[usize; 3]> {
     let mut walk: HashMap<(usize, usize), usize> = HashMap::new();
     let mut out: Vec<[usize; 3]> = Vec::new();
     let nrm = |t: &[usize; 3]| (pos[t[1]] - pos[t[0]]).cross(pos[t[2]] - pos[t[0]]).normalize_or_zero();
+    let bbox = |t: &[usize; 3]| (pos[t[0]].min(pos[t[1]]).min(pos[t[2]]), pos[t[0]].max(pos[t[1]]).max(pos[t[2]]));
+    let mut why = [0usize; 3];
     'next: for t in order {
         let n0 = nrm(&t);
         for k in 0..3 {
             let (a, b) = (t[k], t[(k + 1) % 3]);
             if walk.contains_key(&(a, b)) {
+                why[0] += 1;
                 continue 'next;
             }
             if let Some(&o) = walk.get(&(b, a)) {
                 if nrm(&out[o]).dot(n0) < -0.2 {
+                    why[1] += 1;
                     continue 'next;
                 }
+            }
+        }
+        let (lo, hi) = bbox(&t);
+        for u in &out {
+            let (l2, h2) = bbox(u);
+            if hi.cmplt(l2).any() || h2.cmplt(lo).any() || nrm(u).dot(n0) < 0.3 {
+                continue;
+            }
+            if overlap(pos, &t, u) {
+                why[2] += 1;
+                continue 'next;
             }
         }
         for k in 0..3 {
             walk.insert((t[k], t[(k + 1) % 3]), out.len());
         }
         out.push(t);
+    }
+    if std::env::var("FE_SKIN_DEBUG").is_ok() {
+        eprintln!("    manifold rejects: edge walked {}, folded {}, overlap {}", why[0], why[1], why[2]);
     }
     out
 }
@@ -243,12 +283,58 @@ pub fn holes(tris: &[[usize; 3]]) -> Vec<Vec<usize>> {
     loops
 }
 
-/// Fill every hole under [`FILL_MAX`] round (see the module docs).
-fn fill(pos: &[DVec3], p: &mut Patch) {
-    let mut have: BTreeSet<[usize; 3]> = p.tris.iter().map(|t| { let mut k = *t; k.sort(); k }).collect();
-    for lp in holes(&p.tris) {
-        let round: f64 = (0..lp.len()).map(|k| pos[lp[k]].distance(pos[lp[(k + 1) % lp.len()]])).sum();
-        if round >= FILL_MAX {
+/// Each triangle's piece (triangles joined by edges), as the index of its first triangle.
+fn pieces(tris: &[[usize; 3]]) -> (Vec<usize>, HashMap<(usize, usize), Vec<usize>>) {
+    let mut by: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
+    for (k, t) in tris.iter().enumerate() {
+        for e in 0..3 {
+            let (a, b) = (t[e], t[(e + 1) % 3]);
+            by.entry((a.min(b), a.max(b))).or_default().push(k);
+        }
+    }
+    let mut comp = vec![usize::MAX; tris.len()];
+    for s in 0..tris.len() {
+        if comp[s] != usize::MAX {
+            continue;
+        }
+        comp[s] = s;
+        let mut stack = vec![s];
+        while let Some(k) = stack.pop() {
+            for e in 0..3 {
+                let (a, b) = (tris[k][e], tris[k][(e + 1) % 3]);
+                for &j in &by[&(a.min(b), a.max(b))] {
+                    if comp[j] == usize::MAX {
+                        comp[j] = s;
+                        stack.push(j);
+                    }
+                }
+            }
+        }
+    }
+    (comp, by)
+}
+
+fn round(pos: &[DVec3], lp: &[usize]) -> f64 {
+    (0..lp.len()).map(|k| pos[lp[k]].distance(pos[lp[(k + 1) % lp.len()]])).sum()
+}
+
+/// Fill each piece's holes under [`FILL_MAX`] round (its loops but the longest, the outline).
+fn fill(pos: &[DVec3], surf: &Surface, tris: &mut Vec<[usize; 3]>) {
+    let (comp, by) = pieces(tris);
+    let loops = holes(tris);
+    // a loop's piece: the triangle on its first edge
+    let piece = |lp: &Vec<usize>| by[&(lp[0].min(lp[1]), lp[0].max(lp[1]))].first().map(|&k| comp[k]);
+    let mut outline: BTreeMap<usize, f64> = BTreeMap::new();
+    for lp in &loops {
+        if let Some(p) = piece(lp) {
+            let e = outline.entry(p).or_insert(0.0);
+            *e = e.max(round(pos, lp));
+        }
+    }
+    let mut have: BTreeSet<[usize; 3]> = tris.iter().map(|t| { let mut k = *t; k.sort(); k }).collect();
+    for lp in loops {
+        let r = round(pos, &lp);
+        if r >= FILL_MAX || piece(&lp).is_none_or(|p| outline[&p] <= r) {
             continue;
         }
         let mut v = lp.clone();
@@ -260,8 +346,7 @@ fn fill(pos: &[DVec3], p: &mut Patch) {
                     let t = [v[(i + m - 1) % m], v[i], v[(i + 1) % m]];
                     let [a, b, c] = t.map(|j| pos[j]);
                     let nn = (b - a).cross(c - a).normalize_or_zero();
-                    let nr = (p.normal[t[0]] + p.normal[t[1]] + p.normal[t[2]]).normalize_or_zero();
-                    let ok = nn.dot(nr) > 0.0 && !sliver(a, b, c);
+                    let ok = nn.dot(surf.normal((a + b + c) / 3.0, 0.3)) > 0.0 && !sliver(a, b, c);
                     (i, ok, quality(a, b, c))
                 })
                 .max_by(|x, y| (x.1, x.2).partial_cmp(&(y.1, y.2)).unwrap().then(y.0.cmp(&x.0)))
@@ -278,7 +363,27 @@ fn fill(pos: &[DVec3], p: &mut Patch) {
             let mut k = t;
             k.sort();
             have.insert(k);
-            p.tris.push(t);
+            tris.push(t);
         }
     }
+}
+
+/// Drop every piece whose open edges total under [`FILL_MAX`] (see the module docs).
+fn drop_islands(pos: &[DVec3], tris: &mut Vec<[usize; 3]>) {
+    let (comp, by) = pieces(tris);
+    let mut open: BTreeMap<usize, f64> = BTreeMap::new();
+    for (k, t) in tris.iter().enumerate() {
+        let e = open.entry(comp[k]).or_insert(0.0);
+        for j in 0..3 {
+            let (a, b) = (t[j], t[(j + 1) % 3]);
+            if by[&(a.min(b), a.max(b))].len() == 1 {
+                *e += pos[a].distance(pos[b]);
+            }
+        }
+    }
+    let mut k = 0;
+    tris.retain(|_| {
+        k += 1;
+        open[&comp[k - 1]] >= FILL_MAX
+    });
 }

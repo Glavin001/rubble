@@ -26,9 +26,9 @@ pub struct Sample {
     pub kind: u8,
 }
 
-/// A surface facing the ground more steeply than this (its outward normal's -y) is left
+/// A surface facing the ground more than this (its outward normal's -y; 17° below the horizontal) is left
 /// out: the skin is open underneath (the floor pan, a sill's or a bumper's underside).
-pub const FACING_DOWN: f64 = 0.7;
+pub const FACING_DOWN: f64 = 0.3;
 
 pub const OWN: u8 = 0;
 pub const TRIM: u8 = 1;
@@ -157,24 +157,39 @@ fn nearest_group(cls: &Classification, p: DVec3) -> Option<usize> {
 
 /// The farthest a point of a sheet group's own outer surface may lie from its nearest skin
 /// node before [`surface_nodes`] asks for one there (m).
-pub const SURFACE_GAP: f64 = 0.25;
-/// No surface node nearer a hardware or suspension site than this (m).
-pub const SITE_CLEAR: f64 = 0.3;
+pub const SURFACE_GAP: f64 = 0.2;
+/// The most nodes a group may have with surface nodes added: its mass over the lower end
+/// of the rulebook's node mass band (N5: body 2.4 kg, door 1.2, hood 0.55, lid 0.6, bumper
+/// 0.3; a frame as the body), less a tenth for its rigidifiers' share and the mass
+/// top-ups. Stiffness at 2 kHz is bought with node mass (rulebook §3): no lighter nodes.
+pub fn node_cap(kind: Kind, mass_kg: f64) -> usize {
+    let low = match kind {
+        Kind::Body | Kind::Frame => 2.4,
+        Kind::Door => 1.2,
+        Kind::Hood => 0.55,
+        Kind::Trunk => 0.6,
+        Kind::Bumper => 0.3,
+        _ => return 0,
+    };
+    (0.9 * mass_kg / low).floor() as usize
+}
 
-/// The node placement's request for surface nodes (`nodes::place` calls it after a sheet
-/// group's own sample): where the group's own outer surface (its steel, not the glass or
-/// trim standing in) lies farther than [`SURFACE_GAP`] from every node of the group on it
-/// (within 3 cm), a node there, farthest first, at least `min_sep` from every node of the
-/// group (its beams' least length) and not under `ground`. `have`: the group's nodes so far;
-/// `mirror`: a symmetric group, sampled on the left (x > -`snap`; within `snap` of the centre
-/// plane put on it) and mirrored as the placement does. Deterministic: ties to the lower
-/// sample. Their mass is the FE mass nearest them, as every node's (`mass::assign`). None
-/// within [`SITE_CLEAR`] of a `sites` point (the group's hardware and suspension seeds): the
-/// hinges, latches and mounts keep the nodes the placement gave them.
-pub fn surface_nodes(samples: &[Sample], have: &[DVec3], sites: &[DVec3], mirror: bool, min_sep: f64, ground: f64, snap: f64) -> Vec<DVec3> {
+
+/// Where group `g` needs surface nodes ([`super::skin_nodes::add`] adds them): where its own
+/// outer surface (its steel, not the glass or trim standing in) lies farther than
+/// [`SURFACE_GAP`] from every node of the group on it (within 3 cm), a node there, farthest
+/// first, at least `min_sep` from every node of the group (its beams' least length), not
+/// under `ground`, and up to the group's [`node_cap`]. `have`: the group's nodes; `mirror`:
+/// a symmetric group, sampled on the left (x > -`snap`; within `snap` of the centre plane
+/// put on it) and mirrored as the placement does. Deterministic: ties to the lower sample.
+#[allow(clippy::too_many_arguments)]
+pub fn surface_nodes(samples: &[Sample], have: &[DVec3], cls: &Classification, g: usize, mirror: bool, min_sep: f64, ground: f64, snap: f64) -> Vec<DVec3> {
+    let (kind, mass_kg) = (cls.groups[g].kind, cls.groups[g].mass_kg);
+    let units = |q: &DVec3| if mirror && q.x != 0.0 { 2 } else { 1 };
+    let mut count = have.len();
+    let cap = node_cap(kind, mass_kg);
     let all = super::summary::Grid::new(samples.iter().map(|s| s.p).collect(), 0.05);
-    let off = |p: DVec3| sites.iter().all(|q| q.distance(p) >= SITE_CLEAR && DVec3::new(-q.x, q.y, q.z).distance(p) >= SITE_CLEAR);
-    let cand: Vec<DVec3> = samples.iter().filter(|s| s.kind == OWN && s.p.y >= ground && (!mirror || s.p.x > -snap) && off(s.p)).map(|s| s.p).collect();
+    let cand: Vec<DVec3> = samples.iter().filter(|s| s.kind == OWN && s.p.y >= ground && (!mirror || s.p.x > -snap)).map(|s| s.p).collect();
     let both = |q: DVec3| if mirror { vec![q, DVec3::new(-q.x, q.y, q.z)] } else { vec![q] };
     let mut near = vec![f64::MAX; cand.len()];
     let mut skin = vec![f64::MAX; cand.len()];
@@ -201,6 +216,10 @@ pub fn surface_nodes(samples: &[Sample], have: &[DVec3], sites: &[DVec3], mirror
         }
         let p = cand[i];
         let q = if mirror && p.x.abs() < snap { DVec3::new(0.0, p.y, p.z) } else { p };
+        if count + units(&q) > cap {
+            break;
+        }
+        count += units(&q);
         out.push(q);
         add(q, true, &mut near, &mut skin);
     }

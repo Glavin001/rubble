@@ -82,7 +82,7 @@ pub struct PartSkin {
     pub lost_m2: f64,
 }
 
-fn tri_dist(p: DVec3, a: DVec3, b: DVec3, c: DVec3) -> f64 {
+pub fn tri_dist(p: DVec3, a: DVec3, b: DVec3, c: DVec3) -> f64 {
     lint::tri_dist_pub(p.as_vec3(), a.as_vec3(), b.as_vec3(), c.as_vec3()) as f64
 }
 
@@ -161,8 +161,8 @@ pub fn measure(d: &Draft, g: usize, samples: &[Sample], method: &str, skin_nodes
             e.2 |= 1 << s.kind;
         }
         let mut v: Vec<_> = at.into_iter().collect();
-        v.sort_by(|a, b| b.1 .0.total_cmp(&a.1 .0));
-        for (k, (a, m, kinds)) in v.iter().take(6) {
+        v.sort_by(|a, b| (b.1 .1).total_cmp(&(a.1 .1)));
+        for (k, (a, m, kinds)) in v.iter().take(8) {
             eprintln!("  lost {}: {:.3} m2 at ({:.2}, {:.2}, {:.2}), up to {:.2} m, kinds {kinds:b}", d.groups[g].name, a, k[0] as f64 * 0.3 + 0.15, k[1] as f64 * 0.3 + 0.15, k[2] as f64 * 0.3 + 0.15, m);
         }
     }

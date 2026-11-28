@@ -29,6 +29,7 @@ pub mod skin;
 pub mod skin_checks;
 pub mod skin_hull;
 pub mod skin_mesh;
+pub mod skin_nodes;
 pub mod skin_surface;
 pub mod skin_voxels;
 pub mod summary;

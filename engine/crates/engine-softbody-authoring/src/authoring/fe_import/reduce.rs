@@ -12,7 +12,7 @@ use super::draft::{DGroup, Draft};
 use super::hardware::{self, Site, SiteKind};
 use super::nodes::{self, Cands};
 use super::summary::{Grid, Summary};
-use super::{connect, mass, report, skin, skin_surface, wheels};
+use super::{connect, mass, report, skin, skin_nodes, skin_surface, wheels};
 use engine_vehiclegen::crash::Zone;
 use glam::DVec3;
 
@@ -197,10 +197,10 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     let carrier = cls.groups.iter().position(|g| g.kind == Kind::Frame).unwrap_or(0);
     seeds[carrier].extend(wheels::seeds(&cls));
     let surface = skin_surface::outer_samples(s, &cls);
-    let cands = nodes::place(s, &cls, &seeds, o.nodes, &mut d, &surface.0);
+    let cands = nodes::place(s, &cls, &seeds, o.nodes, &mut d);
     rigidifiers(&cls, &mut d);
     wheels::hub_nodes(&cls, &mut d);
-    let mrep = mass::assign(s, &cls, &mut d)?;
+    let mut mrep = mass::assign(s, &cls, &mut d)?;
     let fb = foreign(s, &cls, &cands, true);
     let fc = foreign(s, &cls, &cands, false);
     let mut topo = Vec::new();
@@ -216,6 +216,13 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     }
     hardware::build(&mut d, &sites);
     let driven = wheels::build(s, &cls, &mut d, &mrep.wheel_kg.clone());
+    // the collision skin's surface nodes, once the structure, hardware and links are set
+    // (they take the nearest nodes): each held to its part by beams, the FE mass again to
+    // the nearest node (the wheels' share does not change)
+    let added = skin_nodes::add(&mut d, &cls, &surface.0);
+    if added > 0 {
+        mrep = mass::assign(s, &cls, &mut d)?;
+    }
     let skin_rep = skin::build(&mut d, &sites, s, surface);
     for i in 0..d.nodes.len() {
         if matches!(d.groups[d.nodes[i].group].kind, Kind::Body | Kind::Frame) {
