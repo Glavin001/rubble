@@ -1704,3 +1704,41 @@ generated sedan. `vehicle_c2c_overlap` with `LOOPS=1` and `OPEN=1` locates them
   makes glass a collision surface. Covering a wheel arch flat stands in for the tyre, which
   steers and turns. A wheelhouse liner, as on a real car, needs nodes of its own, and adding
   nodes changes the physics (AGENTS.md).
+
+## Can the GPU solve it in real time? One iteration's cost, measured (2026-11-28)
+
+The CPU's velocity contact needs, per 2 kHz step (`continuous_probe`, 0.3 s, warm starts on):
+head 100 4.8 CCD rounds, 119 solver iterations, 701 pairs hit; side 60 4.3 rounds, 103
+iterations, 123 pairs. The cost on the GPU is those iterations, one after the other, times what
+one iteration costs.
+
+`engine-webgpu --example contact_phase_cost` (Apple M3 Max, Metal; best of 5 over 200
+dispatches) times that solve with a crash's state in workgroup memory: 700 synthetic rows of 4
+nodes over 600 nodes (head 100's size), Jacobi with mass splitting, fixed-point workgroup
+atomics, 2 barriers an iteration (velocities and sums 14.4 KB, under WebGPU's 16 KB).
+
+| variant (120 iterations) | µs an iteration | a step's solve | 17 steps (120 Hz frame) |
+|---|---|---|---|
+| 256 threads, rows re-read from device memory | 3.59 | | |
+| 256 threads, rows held in registers | 3.37 | 0.44 ms | 7.5 ms |
+| the same, barriers alone | 0.13-0.25 | | |
+| the same, rows computed, no scatter | 2.42 | | |
+| 512 threads | 2.73 | 0.37 ms | 6.2 ms |
+| 1,024 threads (one row each) | 2.32 | 0.31 ms | 5.3 ms |
+
+- **Barriers are cheap** (0.1 µs each). The earlier port's ~4 µs a phase was its device-memory
+  loads, not synchronization.
+- **What costs is latency on one core:** one workgroup runs on one of the GPU's cores, and each
+  thread's rows are a chain of dependent loads from workgroup memory. More threads shorten each
+  chain (3.4 → 2.3 µs). Holding rows in registers barely helps, so device memory is not the
+  limit either.
+- **Against the frame:** at the CPU's 120 iterations, the contact solve is ~0.3 ms a step, about
+  10 ms of a 60 Hz frame's 34 steps. The head-on scenario row without continuous contact is
+  already 15.4 ms (T4, CUDA). During a hard crash's ~0.1-0.2 s, then, two cars would run about
+  1.5-2× slower than real time. Outside contact the solve costs nothing.
+- **Levers, all lossless:** fewer iterations to the same tolerance (better ordering, such as
+  Gauss-Seidel by graph colour, which converges in fewer sweeps; warm starts are already in the
+  CPU's count); one row per thread with 1,024 threads (Chrome's default limit is 256, so the
+  page would have to request more); several crashes run side by side at no extra latency.
+  Splitting one crash over several workgroups costs a dispatch per iteration (tens of µs), so
+  that is worse.
