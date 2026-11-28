@@ -14,12 +14,15 @@ Inputs (all `stress_bench` JSON lines, crates/stress-rubble/examples/stress_benc
 
 Per scene and configuration:
 - outcome class, and whether it matches the reference's:
-  - impact scenes (the shot starts at 1 m/s or more): **through** when the shot's final
-    velocity along its initial direction is above max(5 % of its initial speed, 2 m/s),
-    else **stops**. Lines without the velocity vectors (`shot_v0`, `shot_v`; older benches)
-    use the exit speed `ram` in place of the forward component (a ball that rebounds fast
-    then counts as through: less exact).
-  - standing scenes (no shot, or one at rest, such as a weight set on a plate):
+  - impact scenes (the shot starts at 1 m/s or more): **through** when the shot ended
+    beyond every structure along its initial direction (`shot_depth` > 0: its centre past
+    the structures' far side, each chunk bounded by its sphere where it started), else
+    **stops**. Lines without `shot_depth` fall back to the shot's final velocity along its
+    initial direction (`shot_v` on `shot_v0`) above max(5 % of its initial speed, 2 m/s),
+    and lines without the vectors (older benches) to its exit speed `ram` (a ball that
+    rebounds fast then counts as through): each less exact than the one before.
+  - standing scenes (no shot, `shot_v0` null, or one at rest, such as a weight set on a
+    plate; a line with no `shot_v0` at all needs `--kind`):
     **breaks** when at least one bond broke, else **stands**. (Not "collapse": a single
     cracked bond counts as breaking; the scenes so far either keep every bond or lose a
     load-bearing set.)
@@ -84,6 +87,8 @@ def norm(v) -> float:
 def kind_of(ref: dict, override: str | None) -> str:
     if override:
         return override
+    if "shot_v0" in ref and ref["shot_v0"] is None:
+        return "standing"  # no shot at all
     v0 = ref.get("shot_v0")
     if v0 is None:
         raise SystemExit(f"destruction_score: {ref['regime']}: the reference line has no shot_v0; pass --kind {ref['regime']}=impact|standing")
@@ -99,6 +104,8 @@ def forward_speed(line: dict, v0) -> float:
 
 
 def outcome(line: dict, kind: str, v0) -> str:
+    if kind == "impact" and line.get("shot_depth") is not None:
+        return "through" if line["shot_depth"] > 0 else "stops"
     if kind == "impact":
         s0 = norm(v0) if v0 else 0.0
         return "through" if forward_speed(line, v0) > max(THROUGH_FRACTION * s0, THROUGH_FLOOR) else "stops"
@@ -180,6 +187,9 @@ def score(reference: list[dict], runs: dict[str, list[dict]], kinds: dict[str, s
                 "score": score_scene(kind, got == scene["reference"]["outcome"], err, s0, bonds),
             }
         scenes.append(scene)
+    # The scenes in the first run's order (the bench's set order), then the rest.
+    order = [l["regime"] for lines in list(runs.values())[:1] for l in lines]
+    scenes.sort(key=lambda s: order.index(s["regime"]) if s["regime"] in order else len(order))
     summary = {}
     for name in runs:
         summary[name] = {}

@@ -181,8 +181,9 @@ pub struct OracleRun {
     pub frames: Vec<f64>,
     /// The first impactor's speed at the end (0 without one).
     pub ram: f64,
-    /// The first impactor's velocity at the end.
+    /// The first impactor's velocity and position at the end.
     pub shot_v: Option<[f64; 3]>,
+    pub shot_p: Option<[f64; 3]>,
     pub fragments: f64,
     pub broken: f64,
     pub redone: u64,
@@ -204,13 +205,51 @@ pub fn run_oracle(scene: &Scene) -> OracleRun {
     let o = w.observation();
     let ram = w.impactors.first().map_or(0.0, |i| i.velocity.norm());
     let shot_v = w.impactors.first().map(|i| i.velocity.to_array());
+    let shot_p = w.impactors.first().map(|i| i.pose.position.to_array());
     let digest = digest(&w.solver, &w.impactors);
     let metrics = metrics(scene, &o);
-    OracleRun { frames, ram, shot_v, fragments: o.values["fragments"], broken: o.values["broken_bonds"], redone: w.redone_frames, metrics, digest }
+    OracleRun { frames, ram, shot_v, shot_p, fragments: o.values["fragments"], broken: o.values["broken_bonds"], redone: w.redone_frames, metrics, digest }
 }
 
 /// The scene's first impactor's velocity at the start (the scorecard's initial speed and
 /// direction: engine/stress-oracle/scripts/destruction_score.py).
 pub fn shot_v0(scene: &Scene) -> Option<[f64; 3]> {
     scene.impactors.first().map(|i| i.velocity)
+}
+
+/// How far the shot ended beyond every structure along its initial direction (m): its
+/// centre's distance along that direction past the structures' far side, each chunk
+/// bounded by its sphere (hull or box corners) at its starting place. Positive: the shot
+/// went through everything; negative: it is still in front of or inside a structure.
+/// `None` without a moving shot or a structure. The scorecard's through/stops class
+/// (engine/stress-oracle/scripts/destruction_score.py).
+pub fn shot_depth(scene: &Scene, position: [f64; 3]) -> Option<f64> {
+    let v0 = shot_v0(scene)?;
+    let n = (v0[0] * v0[0] + v0[1] * v0[1] + v0[2] * v0[2]).sqrt();
+    if n < 1e-9 {
+        return None;
+    }
+    let d = [v0[0] / n, v0[1] / n, v0[2] / n];
+    let dot = |a: [f64; 3]| a[0] * d[0] + a[1] * d[1] + a[2] * d[2];
+    // q = [w, x, y, z] rotating v: v + 2w (q x v) + 2 q x (q x v).
+    let rotate = |q: [f64; 4], v: [f64; 3]| {
+        let (w, u) = (q[0], [q[1], q[2], q[3]]);
+        let cross = |a: [f64; 3], b: [f64; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+        let t = cross(u, v);
+        let t2 = cross(u, t);
+        [v[0] + 2.0 * (w * t[0] + t2[0]), v[1] + 2.0 * (w * t[1] + t2[1]), v[2] + 2.0 * (w * t[2] + t2[2])]
+    };
+    let mut far = f64::NEG_INFINITY;
+    for b in &scene.bodies {
+        for c in &b.chunks {
+            let p = rotate(b.orientation, c.center);
+            let centre = [b.position[0] + p[0], b.position[1] + p[1], b.position[2] + p[2]];
+            let r = match &c.hull {
+                Some(h) => h.iter().map(|v| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()).fold(0.0, f64::max),
+                None => (c.half_extents[0].powi(2) + c.half_extents[1].powi(2) + c.half_extents[2].powi(2)).sqrt(),
+            };
+            far = far.max(dot(centre) + r);
+        }
+    }
+    far.is_finite().then(|| dot(position) - far)
 }

@@ -420,8 +420,9 @@ struct Run {
     /// Per frame, the time spent waiting on the GPU in reads (the rest is the host's).
     waits: Vec<f64>,
     ram: f64,
-    /// The first shot's velocity at the end (the scorecard's outcome class).
+    /// The first shot's velocity and position at the end (the scorecard's outcome class).
     shot_v: Option<[f64; 3]>,
+    shot_p: Option<[f64; 3]>,
     fragments: f64,
     broken: f64,
     redone: u64,
@@ -465,7 +466,8 @@ fn run_fracture_gpu(gpu: &stress_gpu::gpu::Gpu, scene: &Scene) -> Run {
     let c = w.fracture.counters(gpu);
     let bodies = w.fracture.chunk_bodies(gpu);
     let fragments = bodies.iter().collect::<std::collections::HashSet<_>>().len() as f64;
-    let shot_v = w.shot_states(gpu).first().map(|(_, v, _)| *v);
+    let shot = w.shot_states(gpu).first().map(|(p, v, _)| (*p, *v));
+    let (shot_p, shot_v) = (shot.map(|s| s.0), shot.map(|s| s.1));
     let ram = shot_v.map_or(0.0, |v| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt());
     // FNV-1a of the bonds' states and the chunks' bodies.
     let mut h: u64 = 0xcbf29ce484222325;
@@ -482,7 +484,7 @@ fn run_fracture_gpu(gpu: &stress_gpu::gpu::Gpu, scene: &Scene) -> Run {
         "peak_utilization": c.peak_utilization,
         "last_strike": {"thickness": record.thickness, "ballistic_speed": record.ballistic_speed, "residual_speed": record.residual_speed, "outcome": record.outcome},
     });
-    Run { frames, waits: Vec::new(), ram, shot_v, fragments, broken: c.broken as f64, redone: 0, unverified: 0, profile: fracture, metrics: serde_json::Value::Null, digest: format!("{h:016x}") }
+    Run { frames, waits: Vec::new(), ram, shot_v, shot_p, fragments, broken: c.broken as f64, redone: 0, unverified: 0, profile: fracture, metrics: serde_json::Value::Null, digest: format!("{h:016x}") }
 }
 
 #[cfg(feature = "gpu")]
@@ -635,6 +637,7 @@ fn run_rubble_gpu(gpu: &stress_gpu::gpu::Gpu, scene: &Scene, two_devices: bool, 
     let o = w.observation();
     let ram = w.solver.impactors.first().map_or(0.0, |i| i.velocity.norm());
     let shot_v = w.solver.impactors.first().map(|i| i.velocity.to_array());
+    let shot_p = w.solver.impactors.first().map(|i| i.pose.position.to_array());
     let p = &w.solver.profile;
     let profile = serde_json::json!({"build_s": p.build, "gpu_s": p.gpu, "readback_s": p.readback, "download_s": p.download, "split_s": p.split, "encode_s": p.encode,
         "batches": p.batches, "substeps": p.substeps, "resident_frames": w.resident_frames, "coupled_frames": w.coupled_frames, "quiet_clusters": w.solver.quiet_count(), "host_splits": w.solver.host_splits, "replans": w.solver.replans, "resumed_halts": w.solver.resumed_halts, "tail_s": w.tail_seconds, "segment_retries": w.segment_retries, "plan_check": format!("{:?}", w.solver.plan_check), "split_check": format!("{:?}", w.solver.split_check), "spawn_check": format!("{:?}", w.solver.spawn_check), "layout_check": format!("{:?}", w.solver.split_layout_check), "collider_check": format!("{:?}", w.solver.collider_check), "island_check": format!("{:?}", w.solver.island_check),
@@ -658,7 +661,7 @@ fn run_rubble_gpu(gpu: &stress_gpu::gpu::Gpu, scene: &Scene, two_devices: bool, 
         std::fs::write(path, serde_json::json!({"u": u, "th": th, "v": v, "w": wv, "clusters": clusters, "cluster_v": cv, "cluster_w": cw, "cluster_rot": cr, "impactors": imps, "imp_v": iv, "imp_w": iw}).to_string()).expect("dump");
     }
     let metrics = metrics(scene, &o);
-    Run { frames, waits, ram, shot_v, fragments: o.values["fragments"], broken: o.values["broken_bonds"], redone: w.redone_frames(), unverified: w.unverified_fractures, profile, metrics, digest }
+    Run { frames, waits, ram, shot_v, shot_p, fragments: o.values["fragments"], broken: o.values["broken_bonds"], redone: w.redone_frames(), unverified: w.unverified_fractures, profile, metrics, digest }
 }
 
 fn main() {
@@ -735,7 +738,7 @@ fn main() {
             let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match solver.as_str() {
                 "oracle" => {
                     let r = stress_rubble::bench_sets::run_oracle(&scene);
-                    Run { frames: r.frames, waits: Vec::new(), ram: r.ram, shot_v: r.shot_v, fragments: r.fragments, broken: r.broken, redone: r.redone, unverified: 0, profile: serde_json::Value::Null, metrics: r.metrics, digest: r.digest }
+                    Run { frames: r.frames, waits: Vec::new(), ram: r.ram, shot_v: r.shot_v, shot_p: r.shot_p, fragments: r.fragments, broken: r.broken, redone: r.redone, unverified: 0, profile: serde_json::Value::Null, metrics: r.metrics, digest: r.digest }
                 }
                 #[cfg(feature = "gpu")]
                 "rubble-gpu" => run_rubble_gpu(gpu.as_ref().unwrap(), &scene, false, true, islands),
@@ -758,7 +761,7 @@ fn main() {
             println!(
                 "{}",
                 serde_json::json!({"solver": solver, "config": config, "features": overrides.iter().map(|(n, on)| format!("{n}={}", if *on { "on" } else { "off" })).collect::<Vec<_>>(), "regime": name, "repeat": repeat, "seconds": seconds, "frame_dt": scene.sim.frame_dt,
-                    "frame_ms": run.frames, "frame_wait_ms": run.waits, "engine_ms": stress_rubble::profile::take(), "ram": run.ram, "shot_v0": stress_rubble::bench_sets::shot_v0(&scene), "shot_v": run.shot_v, "fragments": run.fragments, "broken_bonds": run.broken, "redone_frames": run.redone, "unverified_fractures": run.unverified, "profile": run.profile, "metrics": run.metrics, "digest": run.digest})
+                    "frame_ms": run.frames, "frame_wait_ms": run.waits, "engine_ms": stress_rubble::profile::take(), "ram": run.ram, "shot_v0": stress_rubble::bench_sets::shot_v0(&scene), "shot_v": run.shot_v, "shot_depth": run.shot_p.and_then(|p| stress_rubble::bench_sets::shot_depth(&scene, p)), "fragments": run.fragments, "broken_bonds": run.broken, "redone_frames": run.redone, "unverified_fractures": run.unverified, "profile": run.profile, "metrics": run.metrics, "digest": run.digest})
             );
         }
     }

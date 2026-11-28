@@ -33,6 +33,8 @@ def main():
         raise AssertionError("expected a refusal for a reference line without shot_v0")
     except SystemExit as e:
         assert "idle" in str(e)
+    # shot_v0 null (no shot in the scene): standing without --kind.
+    assert ds.kind_of({"regime": "x", "shot_v0": None}, None) == "standing"
     r = ds.score(ref, runs, {"idle": "standing"})
     s = {x["regime"]: x for x in r["scenes"]}
 
@@ -77,6 +79,12 @@ def main():
     assert sm["impact"]["matches"] == 2 and sm["impact"]["scenes"] == 2
     close(sm["standing"]["score"], pa["score"] / 2)
     assert sm["standing"]["matches"] == 0 and sm["standing"]["scenes"] == 2
+
+    # shot_depth decides when present: beyond the structures is through, whatever the speed.
+    assert ds.outcome({"shot_depth": 0.3, "ram": 1.0, "broken_bonds": 9}, "impact", [0, 250, 0]) == "through"
+    assert ds.outcome({"shot_depth": -0.1, "ram": 90.0, "shot_v": [0, 90, 0], "broken_bonds": 9}, "impact", [0, 250, 0]) == "stops"
+    # Without the vectors, the exit speed: 15 > max(1, 2) reads as through.
+    assert ds.outcome({"ram": 15.0, "broken_bonds": 0}, "impact", [0, 20, 0]) == "through"
 
     # The command line, and a cpu_run bench record as the reference.
     with tempfile.TemporaryDirectory() as d:
