@@ -165,10 +165,9 @@ def mesh_name(group, look, where=None):
         if group == "trunk":
             return "glass_tailgate"
         return "glass_" + (where or "pane")
-    if group.startswith("hub_"):
-        return "hub_%s%s" % (group[4:], "" if look in ("structure", "cast", "underbody") else "_" + look)
-    if group.startswith("wheel_"):
-        return "wheel_%s_%s" % (group[6:], look)
+    if group.startswith(("hub_", "wheel_")):
+        kind, side = group.split("_", 1)
+        return "%s%s_%s" % (kind, "" if look == "cast" else SUFFIX.get(look, "_" + look), side)
     return BASE.get(group, group) + SUFFIX.get(look, "_" + look)
 
 

@@ -64,7 +64,7 @@ def main(argv=None):
     ap.add_argument("out")
     ap.add_argument("--groups")
     ap.add_argument("--tris", type=int, default=300000)
-    ap.add_argument("--paint", default="0.12,0.26,0.52")
+    ap.add_argument("--paint", default="0.05,0.12,0.30")
     ap.add_argument("--name")
     ap.add_argument("--stills", action="store_true")
     a = ap.parse_args(argv)

@@ -97,13 +97,13 @@ def material_class(part, model):
     wheel, reach = wheel_of(part, model)
     rubbery = any(n in name for n in RUBBER_MODELS) or (
         name == "ELASTIC" and e is not None and e < 1e9 and 700 < rho < 2200)
-    if wheel is not None and reach > 0.55:
+    if wheel is not None and reach > 0.5:
         if rubbery:
             return "tyre", "rubber (%s, %.0f kg/m3) in wheel %d's cylinder" % (name, rho, wheel)
         if rho > 2000 and reach < 0.97:
             return "rim", "metal (%.0f kg/m3) in wheel %d, reaching %.2f of the tyre radius" % (
                 rho, wheel, reach)
-    if wheel is not None and reach <= 0.55 and rho > 2000:
+    if wheel is not None and reach <= 0.5 and rho > 2000:
         return "brake", "metal in wheel %d's cylinder, within %.2f of the tyre radius" % (wheel, reach)
     y = (part.get("material") or {}).get("yield_pa")
     if part["kind"] == "shell" and 2050 <= rho <= 2660 and 0.0015 <= t <= 0.008 and (

@@ -95,7 +95,10 @@ def main(job_path):
                               groups[p["id"]])
         look[pi], why[pi] = lk, r
     tlook = np.array([look.get(pi) or "" for pi in range(nparts)], dtype=object)[tpart]
-    keep = (tlook != "") & ((tri_seen > 0) | np.isin(tlook, ["tyre", "rim"]))
+    # hidden triangles are dropped from the detailed looks; low-detail parts stay whole sheets
+    # (their scraps decimate into shards)
+    whole = np.isin(tlook, ["tyre", "rim", "paint_open", "structure", "underbody", "cast", "brake"])
+    keep = (tlook != "") & ((tri_seen > 0) | whole)
 
     # ---- doubled sheets (weld flanges, laminate layers), per group
     t = time.time()
@@ -152,9 +155,11 @@ def main(job_path):
             where = "door_" + g[5:] if g.startswith("door_") else fg.glass_where(cen, 0, ext)
         name = fg.unique(fg.mesh_name(g, lk, where), taken)
         V, F, kept = vm.weld(P, T[ids])
+        whole = np.nonzero(np.isin(tpart, pis))[0]
+        Vw, Fw, _ = vm.weld(P, T[whole])
         meshes.append({"name": name, "group": g, "look": lk, "parts": [parts[i]["id"] for i in pis],
                        "V": V, "F": F, "votes": votes[ids[kept]], "tri_area": vis.area[ids[kept]],
-                       "area": float(vis.area[ids[kept]].sum())})
+                       "area": float(vis.area[ids[kept]].sum()), "edges": vm.border_points(Vw, Fw)})
     log("%d render meshes" % len(meshes))
 
     # seams: vertices another mesh also has (locked in decimation, so no gap opens)
@@ -168,12 +173,13 @@ def main(job_path):
     for m in meshes:
         n = len(m["V"])
         m["lock"] = np.nonzero(multi[inv[off:off + n]])[0]
+        m["accept"] = vm.wall_filter(m["edges"], m["V"][m["lock"]])
         off += n
 
     # budget: by kept area and the look's importance; 8 % kept for edge walls
     budget = int(job["budget"])
     want = {k: fc.LOOK_WEIGHT[m["look"]] * m["area"] for k, m in enumerate(meshes)}
-    target = _water_fill(want, {k: len(m["F"]) for k, m in enumerate(meshes)}, int(budget * 0.92))
+    target = _water_fill(want, {k: len(m["F"]) for k, m in enumerate(meshes)}, int(budget * 0.95))
 
     t = time.time()
     mats = vmat.materials(job["paint"])
@@ -187,13 +193,29 @@ def main(job_path):
         fe.data = ob.data.copy()
         fe.name = "fe_" + m["name"]
         fecoll.objects.link(fe)
-        vm.decimate(ob, target[k] / max(len(m["F"]), 1), m["lock"])
-        m["border_after"] = vm.border_edges(ob.data)
         m["fe_obj"], m["obj"] = fe, ob
         wa = m["tri_area"] * (sign != 0)
         m["outward_share"] = round(float((wa * (sign > 0)).sum() / max(wa.sum(), 1e-12)), 4)
         objs.append(ob)
-    total = sum(len(o.data.polygons) for o in objs)
+    # decimate; if the result and its edge walls pass the budget, again with smaller targets
+    for attempt in range(4):
+        for k, m in enumerate(meshes):
+            ob = m["obj"]
+            if attempt:
+                old = ob.data
+                ob.data = m["fe_obj"].data.copy()
+                bpy.data.meshes.remove(old)
+            vm.decimate(ob, target[k] / max(len(m["F"]), 1), m["lock"])
+            m["border_after"] = vm.border_edges(ob.data)
+            depth = fc.LOOK_EDGE.get(m["look"])
+            m["wall_est"] = 2 * vm.wall_edges(ob, m["accept"]) if depth else 0
+        total = sum(len(o.data.polygons) for o in objs)
+        est = total + sum(m["wall_est"] for m in meshes)
+        log("attempt %d: %d triangles + %d edge walls" % (attempt, total, est - total))
+        if est <= budget:
+            break
+        f = max(0.3, (budget - (est - total)) / max(total, 1) * 0.98)
+        target = {k: max(24, int(v * f)) for k, v in target.items()}
     times["decimate_s"] = round(time.time() - t, 1)
     log("decimated to %d triangles in %.1f s" % (total, time.time() - t))
 
@@ -207,8 +229,9 @@ def main(job_path):
     walls = 0
     for m in meshes:
         depth = fc.LOOK_EDGE.get(m["look"])
-        m["walls"] = vm.edge_walls(m["obj"], depth) if depth else 0
+        m["walls"] = vm.edge_walls(m["obj"], depth, m["accept"]) if depth else 0
         walls += m["walls"]
+        vm.canonical(m["obj"])
         vm.shade(m["obj"])
         m["obj"].data.materials.append(mats[fc.LOOK_MATERIAL[m["look"]]])
         ob = m["obj"]

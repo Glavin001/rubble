@@ -209,12 +209,56 @@ def border_edges(me):
     return n
 
 
-def edge_walls(ob, depth):
-    """A wall `depth` deep behind every open border (the panel's edge seen edge-on).
-    Returns the triangles added."""
+def border_points(V, F):
+    """Points along the open borders of a mesh (its true panel edges), Rubble coordinates."""
+    e = np.sort(np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), axis=1)
+    u, c = np.unique(e, axis=0, return_counts=True)
+    b = u[c == 1]
+    if len(b) == 0:
+        return np.zeros((0, 3))
+    a, z = V[b[:, 0]], V[b[:, 1]]
+    return np.concatenate([a + t * (z - a) for t in (0.0, 0.25, 0.5, 0.75)])
+
+
+def wall_filter(edge_pts, seam_pts, tol=0.003):
+    """accept(co0, co1): a border edge of the decimated mesh lies on a true panel edge
+    (not a cut where hidden triangles were dropped) and not on a seam with another mesh."""
+    from mathutils.kdtree import KDTree
+    def tree(p):
+        t = KDTree(max(len(p), 1))
+        for i, x in enumerate(to_blender(p) if len(p) else []):
+            t.insert(x, i)
+        t.balance()
+        return t, len(p)
+    te, ne = tree(edge_pts)
+    ts, ns = tree(seam_pts)
+
+    def accept(a, b):
+        if ne == 0:
+            return False
+        for q in (a, b, (a + b) * 0.5):
+            if te.find(q)[2] > tol:
+                return False
+        if ns and ts.find(a)[2] < 5e-4 and ts.find(b)[2] < 5e-4:
+            return False
+        return True
+    return accept
+
+
+def wall_edges(ob, accept):
     bm = bmesh.new()
     bm.from_mesh(ob.data)
-    bnd = [e for e in bm.edges if e.is_boundary]
+    n = sum(1 for e in bm.edges if e.is_boundary and accept(e.verts[0].co, e.verts[1].co))
+    bm.free()
+    return n
+
+
+def edge_walls(ob, depth, accept):
+    """A wall `depth` deep behind each open border that is a true panel edge (the panel seen
+    edge-on: shut lines, glass edges, lips). Returns the triangles added."""
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    bnd = [e for e in bm.edges if e.is_boundary and accept(e.verts[0].co, e.verts[1].co)]
     if not bnd:
         bm.free()
         return 0
@@ -240,7 +284,8 @@ def edge_walls(ob, depth):
                 break
         if src is not None:
             v.co = src.co - vn[src] * depth
-    walls = list(set(new_faces))
+    bm.faces.index_update()
+    walls = sorted(set(new_faces), key=lambda f: f.index)
     bm.normal_update()
     # a wall faces away from its panel
     rev = []
@@ -256,6 +301,34 @@ def edge_walls(ob, depth):
     bm.free()
     ob.data.update()
     return added
+
+
+def canonical(ob):
+    """Rebuild the mesh with vertices and faces in an order fixed by the geometry alone
+    (bmesh operators' output order is not stable between runs)."""
+    V, F = mesh_arrays(ob.data)
+    q = np.round(V.astype(np.float64) / 1e-6).astype(np.int64)
+    vo = np.lexsort((q[:, 2], q[:, 1], q[:, 0]))
+    rank = np.empty(len(V), np.int64)
+    rank[vo] = np.arange(len(V))
+    G = rank[F]
+    r = np.argmin(G, axis=1)
+    G = np.stack([G[np.arange(len(G)), (r + k) % 3] for k in range(3)], 1)
+    fo = np.lexsort((G[:, 2], G[:, 1], G[:, 0]))
+    G = G[fo]
+    old = ob.data
+    me = bpy.data.meshes.new(ob.name)
+    me.vertices.add(len(V))
+    me.vertices.foreach_set("co", V[vo].astype(np.float32).ravel())
+    me.loops.add(len(G) * 3)
+    me.loops.foreach_set("vertex_index", G.astype(np.int32).ravel())
+    me.polygons.add(len(G))
+    me.polygons.foreach_set("loop_start", np.arange(0, len(G) * 3, 3, dtype=np.int32))
+    me.update()
+    for m in old.materials:
+        me.materials.append(m)
+    ob.data = me
+    bpy.data.meshes.remove(old)
 
 
 def shade(ob, angle_deg=38.0):
