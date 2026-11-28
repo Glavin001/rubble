@@ -20,6 +20,22 @@ Usage from the repo root (`modal.sh` runs the pinned Modal CLI in Docker):
 `--args "--mode explicit --feature softening=off"` passes options to `stress-ref run`
 (part of the result's key). `--sets` lists the named scene sets.
 
+`stress_bench`'s own regimes (its `shots`, `accuracy` and `realtime` sets: scenes built in
+code, not in stress-ref's catalogue) run the same way through `stress_bench_oracle`
+(crates/stress-rubble/examples/stress_bench_oracle.rs: `stress_bench --solver oracle` on
+stress-ref alone, so it builds here with no GPU crate and no Slang), one regime a
+container:
+
+    engine/tools/modal/modal.sh run engine/tools/modal/cpu_run.py::submit --bench shots
+    engine/tools/modal/modal.sh run engine/tools/modal/cpu_run.py::submit --bench shots --scenes wall_shot_spall,plate_weight
+    engine/tools/modal/modal.sh run engine/tools/modal/cpu_run.py::collect
+
+Its records (the bench's JSON line under `"line"`, for
+engine/stress-oracle/scripts/destruction_score.py) go under
+engine/stress-oracle/reference/modal/bench-<key>/<set>__<regime>__<args>.json; the key
+covers stress-ref, the example and the files it compiles in, and the house pack. `--args`
+are the bench's (`--seconds 1 --config realtime`; default its own: 0.25 s, realtime).
+
 Cost: 2 cores and 2 GiB a scene, about $0.00003 a second; the catalogue's scenes take
 0.5 s to 2 minutes each, `house_1story_ram`-sized ones about 11 minutes.
 """
@@ -27,6 +43,7 @@ Cost: 2 cores and 2 GiB a scene, about $0.00003 a second; the catalogue's scenes
 import hashlib
 import io
 import json
+import shutil
 import subprocess
 import tarfile
 import time
@@ -112,6 +129,67 @@ def crate_archive() -> tuple[bytes, str]:
     return buffer.getvalue(), digest.hexdigest()[:16]
 
 
+# stress_bench's sets (crates/stress-rubble/src/bench_sets.rs), by regime.
+BENCH_SETS = {
+    "shots": ["wall_shot_spall", "wall_shot_perforate", "wall_row_shot", "plate_weight", "house_idle"],
+    "realtime": ["house_idle", "wall_ram", "wall_ram_late", "wall_row2_late", "wall_ram_late2", "wall_row2_late2", "house_ram", "b5_v20"],
+}
+BENCH_SETS["accuracy"] = BENCH_SETS["realtime"] + ["b5_v10", "b5_v15", "b5_v30", "b5_v40", "b8_sudden", "b4_sudden", "house_car", "floor_drop"]
+
+# What `stress_bench_oracle` compiles: its source, the two modules it includes, and the
+# pack `scenes::house` reads (`packs_dir()`: two up from the crate's manifest).
+BENCH_FILES = [
+    "stress-oracle/crates/stress-rubble/examples/stress_bench_oracle.rs",
+    "stress-oracle/crates/stress-rubble/src/bench_sets.rs",
+    "stress-oracle/crates/stress-rubble/src/scenes.rs",
+    "stress-oracle/packs/house-1story.json",
+]
+# Its manifest here: stress-ref and serde_json only (no GPU crate), at the crate's own
+# directory so `CARGO_MANIFEST_DIR` and the pack path are the repository's.
+BENCH_MANIFEST = """[package]
+name = "stress-bench-oracle"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+
+[dependencies]
+stress-ref = { path = "../stress-ref" }
+serde_json = "1"
+
+[[bin]]
+name = "stress_bench_oracle"
+path = "examples/stress_bench_oracle.rs"
+"""
+
+
+def bench_archive() -> tuple[bytes, str]:
+    """`crate_archive`'s files, the bench's, and its manifest (as crates/stress-rubble/
+    Cargo.toml) as a tar.xz (under Modal's 512 KiB
+    inline argument: a larger one goes through a blob upload), and its key."""
+    root = ENGINE / CRATE
+    names = [f"{CRATE}/{p.relative_to(root).as_posix()}" for p in root.rglob("*") if p.is_file() and "target" not in p.relative_to(root).parts and not p.name.startswith(".")]
+    names = sorted(names + ["stress-oracle/Cargo.lock"] + BENCH_FILES)
+    digest = hashlib.sha256(BENCH_MANIFEST.encode() + b"\0")
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:xz", preset=9) as tar:
+        for name in names:
+            data = (ENGINE / name).read_bytes()
+            digest.update(name.encode() + b"\0" + data)
+            info = tarfile.TarInfo(name.removeprefix("stress-oracle/"))
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+        manifest = BENCH_MANIFEST.encode()
+        info = tarfile.TarInfo("crates/stress-rubble/Cargo.toml")
+        info.size = len(manifest)
+        tar.addfile(info, io.BytesIO(manifest))
+    return buffer.getvalue(), "bench-" + digest.hexdigest()[:16]
+
+
 def run_key(scene: str, args: str) -> str:
     tag = hashlib.sha256(args.encode()).hexdigest()[:8] if args else "default"
     return f"{scene}__{tag}"
@@ -186,6 +264,65 @@ def run(key: str, scene: str, args: str) -> str:
     return f"{seconds:.1f} s"
 
 
+@app.function(image=image, volumes={"/store": store}, cpu=8, memory=8192, timeout=1500)
+def build_bench(archive: bytes, key: str) -> str:
+    """`stress_bench_oracle` built from `archive` (`bench_archive`), kept at /store/bin/<key>."""
+    out = Path(f"/store/bin/{key}/stress_bench_oracle")
+    if out.is_file():
+        return "kept"
+    work = Path("/tmp/build-bench")
+    work.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:xz") as tar:
+        tar.extractall(work)
+    (work / "Cargo.toml").write_text(WORKSPACE.replace('members = ["crates/stress-ref"]', 'members = ["crates/stress-ref", "crates/stress-rubble"]'))
+    t0 = time.time()
+    subprocess.run(["/opt/cargo/bin/cargo", "build", "--release", "-p", "stress-bench-oracle", "--bin", "stress_bench_oracle"], cwd=work, check=True)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes((work / "target/release/stress_bench_oracle").read_bytes())
+    out.chmod(0o755)
+    # The packs it reads at run time, from where it was compiled (`scenes::packs_dir`).
+    shutil.copytree(work / "packs", out.parent / "packs")
+    store.commit()
+    return f"built in {time.time() - t0:.0f} s"
+
+
+@app.function(image=image, volumes={"/store": store}, cpu=2, memory=2048, timeout=3600)
+def run_bench(key: str, bench_set: str, regime: str, args: str) -> str:
+    """One regime of a `stress_bench` set through `stress_bench_oracle`; its JSON line and
+    how it was made, kept at /store/results/<key>/<set>__<run>.json."""
+    name = f"{bench_set}__{run_key(regime, args)}"
+    result = Path(f"/store/results/{key}/{name}.json")
+    failed = result.with_suffix(".failed")
+    store.reload()
+    if result.is_file():
+        return "kept"
+
+    def fail(why: str) -> str:
+        failed.parent.mkdir(parents=True, exist_ok=True)
+        failed.write_text(why)
+        store.commit()
+        return f"failed: {why[:200]}"
+
+    binary = f"/store/bin/{key}/stress_bench_oracle"
+    # `scenes::packs_dir()` is the build's path, compiled in (crates/stress-rubble/../../
+    # packs: the crate's directory must exist for the `..`): the packs back there.
+    Path("/tmp/build-bench/crates/stress-rubble").mkdir(parents=True, exist_ok=True)
+    shutil.copytree(f"/store/bin/{key}/packs", "/tmp/build-bench/packs", dirs_exist_ok=True)
+    t0 = time.time()
+    done = subprocess.run([binary, "--set", bench_set, "--only", regime, *args.split()], capture_output=True, text=True)
+    seconds = time.time() - t0
+    lines = [json.loads(l) for l in done.stdout.splitlines() if l.startswith("{")]
+    if done.returncode != 0 or len(lines) != 1 or "failed" in lines[0]:
+        return fail(f"{bench_set}/{regime}: exited {done.returncode} after {seconds:.0f} s, {len(lines)} lines:\n{done.stdout[-2000:]}\n{done.stderr[-2000:]}")
+    if failed.is_file():
+        failed.unlink()
+    record = {"set": bench_set, "regime": regime, "args": args, "stress_bench_oracle": key, "seconds": round(seconds, 2), "cores": 2, "log": done.stderr[-2000:], "line": lines[0]}
+    result.parent.mkdir(parents=True, exist_ok=True)
+    result.write_text(json.dumps(record, indent=1))
+    store.commit()
+    return f"{seconds:.1f} s"
+
+
 @app.function(image=image, volumes={"/store": store}, timeout=120)
 def results(key: str) -> dict[str, str]:
     """Every finished run of `key`: name -> its record's text."""
@@ -221,11 +358,28 @@ def expand(scenes: str) -> list[str]:
 
 
 @app.local_entrypoint()
-def submit(scenes: str = "", args: str = "", sets: bool = False):
-    """Start each scene's run and return: the runs go on without this command."""
+def submit(scenes: str = "", args: str = "", sets: bool = False, bench: str = ""):
+    """Start each scene's run and return: the runs go on without this command. With
+    `--bench SET`: that `stress_bench` set's regimes (`--scenes` picks some)."""
     if sets:
         for name, members in SETS.items():
             print(f"@{name}: {', '.join(members)}")
+        for name, members in BENCH_SETS.items():
+            print(f"--bench {name}: {', '.join(members)}")
+        return
+    if bench:
+        if bench not in BENCH_SETS:
+            raise SystemExit(f"cpu_run: no bench set {bench} (sets: {', '.join(BENCH_SETS)})")
+        regimes = [r.strip() for r in scenes.split(",") if r.strip()] or BENCH_SETS[bench]
+        unknown = [r for r in regimes if r not in BENCH_SETS[bench]]
+        if unknown:
+            raise SystemExit(f"cpu_run: not in --bench {bench}: {', '.join(unknown)}")
+        archive, key = bench_archive()
+        print(f"cpu_run: stress_bench_oracle {key} ({len(archive) / 1e6:.2f} MB of source): {deployed('build_bench').remote(archive, key)}")
+        for regime in regimes:
+            call = deployed("run_bench").spawn(key, bench, regime, args)
+            print(f"cpu_run: {bench}__{run_key(regime, args)} started ({call.object_id})")
+        print(f"cpu_run: {len(regimes)} runs started; `cpu_run.py::collect` writes the finished ones")
         return
     names = expand(scenes)
     if not names:
@@ -242,18 +396,19 @@ def submit(scenes: str = "", args: str = "", sets: bool = False):
 @app.local_entrypoint()
 def collect(out: str = ""):
     """Write every finished observation of this checkout's `stress-ref` under
-    engine/stress-oracle/reference/modal/<key>/ (or `--out DIR`)."""
-    _, key = crate_archive()
-    done = deployed("results").remote(key)
-    folder = Path(out) if out else ENGINE / "stress-oracle/reference/modal" / key
-    folder.mkdir(parents=True, exist_ok=True)
-    failures = 0
-    for name, text in done.items():
-        if name.endswith(".failed"):
-            failures += 1
-            print(f"cpu_run: {name}: {text.splitlines()[0][:200]}")
-            continue
-        (folder / f"{name}.json").write_text(text)
-        record = json.loads(text)
-        print(f"cpu_run: {name}: {record['seconds']} s")
-    print(f"cpu_run: {len(done) - failures} observations of stress-ref {key} in {folder}; {failures} failed")
+    engine/stress-oracle/reference/modal/<key>/, and every finished bench run of its
+    `stress_bench_oracle` under .../bench-<key>/ (or under `--out DIR`)."""
+    for key in (crate_archive()[1], bench_archive()[1]):
+        done = deployed("results").remote(key)
+        folder = (Path(out) if out else ENGINE / "stress-oracle/reference/modal") / key
+        folder.mkdir(parents=True, exist_ok=True)
+        failures = 0
+        for name, text in done.items():
+            if name.endswith(".failed"):
+                failures += 1
+                print(f"cpu_run: {name}: {text.splitlines()[0][:200]}")
+                continue
+            (folder / f"{name}.json").write_text(text)
+            record = json.loads(text)
+            print(f"cpu_run: {name}: {record['seconds']} s")
+        print(f"cpu_run: {len(done) - failures} results of {key} in {folder}; {failures} failed")

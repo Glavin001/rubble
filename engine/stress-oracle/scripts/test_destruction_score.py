@@ -1,0 +1,105 @@
+"""Plain-assert checks of destruction_score.py on a small committed fixture (CPU only).
+
+    python3 -I engine/stress-oracle/scripts/test_destruction_score.py
+
+Each expected number is worked out by hand from the formulas in destruction_score.py's
+docstring (comments below), not recorded from a run.
+"""
+
+import json
+import math
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(HERE))
+import destruction_score as ds  # noqa: E402
+
+FIX = HERE / "fixtures" / "destruction_score"
+
+
+def close(a, b, tol=1e-9):
+    assert math.isclose(a, b, abs_tol=tol), (a, b)
+
+
+def main():
+    ref = ds.load_lines(FIX / "reference.jsonl")
+    runs = {"a": ds.load_lines(FIX / "model_a.jsonl")}
+    # The idle line has no shot vectors: without --kind the scorer refuses it.
+    try:
+        ds.score(ref, runs, {})
+        raise AssertionError("expected a refusal for a reference line without shot_v0")
+    except SystemExit as e:
+        assert "idle" in str(e)
+    # shot_v0 null (no shot in the scene): standing without --kind.
+    assert ds.kind_of({"regime": "x", "shot_v0": None}, None) == "standing"
+    r = ds.score(ref, runs, {"idle": "standing"})
+    s = {x["regime"]: x for x in r["scenes"]}
+
+    # shot: 100 m/s; reference forward 40 > max(5, 2): through. a: forward 20, through.
+    shot = s["shot"]
+    assert shot["kind"] == "impact" and shot["reference"]["outcome"] == "through"
+    a = shot["configs"]["a"]
+    assert a["outcome"] == "through" and a["match"]
+    close(a["exit_speed_error"], -20.0)
+    close(a["bonds_log2"], 1.0)  # (127 + 1) / (63 + 1) = 2
+    # 100 x (0.5 + 0.25 x (1 - 20/100) + 0.25 x (1 - 1/3))
+    close(a["score"], 100 * (0.5 + 0.25 * 0.8 + 0.25 * (2 / 3)))
+    assert a["repeats"] == 2 and not a["repeats_agree"]  # digests a1, a2
+    # 20 frames pooled: sorted 1,1,2,2,...,9,9,10,50,60.
+    f = a["frames"]
+    assert f["frames"] == 20
+    close(f["median_ms"], 5.5)
+    close(f["p95_ms"], 50.0)  # nearest rank 19 of 20
+    close(f["worst_ms"], 60.0)
+    close(f["worst_after_warmup_ms"], 10.0)
+
+    # bounce: both rebound (negative forward speed): stops. The exit speed 15 alone would
+    # read as through; the vectors decide.
+    b = s["bounce"]["configs"]["a"]
+    assert s["bounce"]["reference"]["outcome"] == "stops" and b["outcome"] == "stops" and b["match"]
+    close(b["score"], 100 * (0.5 + 0.25 * (1 - 12 / 20) + 0.25 * 1.0))
+
+    # plate: standing (the weight starts at rest). Reference breaks 3 bonds; a breaks none.
+    p = s["plate"]
+    assert p["kind"] == "standing" and p["reference"]["outcome"] == "breaks"
+    pa = p["configs"]["a"]
+    assert pa["outcome"] == "stands" and not pa["match"]
+    close(pa["bonds_log2"], -2.0)  # 1 / 4
+    close(pa["score"], 100 * 0.5 * (1 - 2 / 3))
+
+    # idle: a failed line scores 0.
+    i = s["idle"]["configs"]["a"]
+    assert i["failed"].startswith("frame") and i["score"] == 0.0
+
+    sm = r["summary"]["a"]
+    close(sm["impact"]["score"], (shot["configs"]["a"]["score"] + b["score"]) / 2)
+    assert sm["impact"]["matches"] == 2 and sm["impact"]["scenes"] == 2
+    close(sm["standing"]["score"], pa["score"] / 2)
+    assert sm["standing"]["matches"] == 0 and sm["standing"]["scenes"] == 2
+
+    # shot_depth decides when present: beyond the structures is through, whatever the speed.
+    assert ds.outcome({"shot_depth": 0.3, "ram": 1.0, "broken_bonds": 9}, "impact", [0, 250, 0]) == "through"
+    assert ds.outcome({"shot_depth": -0.1, "ram": 90.0, "shot_v": [0, 90, 0], "broken_bonds": 9}, "impact", [0, 250, 0]) == "stops"
+    # Without the vectors, the exit speed: 15 > max(1, 2) reads as through.
+    assert ds.outcome({"ram": 15.0, "broken_bonds": 0}, "impact", [0, 20, 0]) == "through"
+
+    # The command line, and a cpu_run bench record as the reference.
+    with tempfile.TemporaryDirectory() as d:
+        d = Path(d)
+        recs = d / "ref"
+        recs.mkdir()
+        for line in ref:
+            (recs / f"{line['regime']}.json").write_text(json.dumps({"regime": line["regime"], "line": line}))
+        ds.main(["--reference", str(recs), "--run", f"a={FIX / 'model_a.jsonl'}", "--kind", "idle=standing", "--md", str(d / "o.md"), "--json", str(d / "o.json")])
+        md = (d / "o.md").read_text()
+        assert "| a | 8 (0/2 outcomes) | 86 (2/2 outcomes) |" in md, md
+        assert "**stands**" in md and "failed: frame: out of contacts" in md
+        close(json.loads((d / "o.json").read_text())["summary"]["a"]["impact"]["score"], sm["impact"]["score"])
+    print("test_destruction_score: ok")
+
+
+if __name__ == "__main__":
+    main()
