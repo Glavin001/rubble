@@ -12,6 +12,8 @@ use super::draft::{DGroup, Draft};
 use super::hardware::{self, Site, SiteKind};
 use super::nodes::{self, Cands};
 use super::summary::{Grid, Summary};
+use super::cut::CutIndex;
+use super::strength_wire::{self, StrengthOptions};
 use super::{connect, mass, report, skin, skin_nodes, skin_surface, wheels};
 use engine_vehiclegen::crash::Zone;
 use glam::DVec3;
@@ -24,11 +26,13 @@ pub struct Options {
     pub hints: Hints,
     /// The car's name (else `fe_` and the summary's name).
     pub name: Option<String>,
+    /// Yields from the real sections ([`super::strength_wire`]).
+    pub strength: StrengthOptions,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { nodes: 550, hints: Hints::default(), name: None }
+        Options { nodes: 550, hints: Hints::default(), name: None, strength: StrengthOptions::default() }
     }
 }
 
@@ -214,6 +218,9 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
             _ => {}
         }
     }
+    let index = CutIndex::new(s.cut_mesh());
+    let srep = strength_wire::assign(&mut d, &cls, &index, &o.strength);
+    drop(index);
     hardware::build(&mut d, &sites);
     let driven = wheels::build(s, &cls, &mut d, &mrep.wheel_kg.clone());
     // the collision skin's surface nodes, once the structure, hardware and links are set
@@ -237,6 +244,12 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     let source = format!("FE model `{}` reduced by Rubble's fe_import::reduce (nodes {})", s.model.name, o.nodes);
     let car = d.to_coarse(&name, &source, refs, gauges);
     car.validate()?;
-    let rep = report::report(s, &cls, &d, &car, &sites, mrep, topo, skin_rep, driven, &cands);
+    let mut rep = report::report(s, &cls, &d, &car, &sites, mrep, topo, skin_rep, driven, &cands);
+    rep.rules.extend(strength_wire::rules(&srep, &cls));
+    if srep.enabled {
+        rep.substitutions.retain(|x| !x.starts_with("yield:"));
+        rep.substitutions.push(format!("yield: from the real sections (strength module; braces {:?}, crash rate {}); beams with no steel between their nodes keep the placeholder (connect::yield_for)", srep.braces, if srep.crash_rate { "applied" } else { "not applied" }));
+    }
+    rep.strength = Some(srep);
     Ok(Reduced { car, report: rep })
 }

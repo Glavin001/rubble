@@ -59,6 +59,9 @@ pub struct Report {
     pub decisions: Vec<Decision>,
     /// The collision skin per part, against the v1 hull.
     pub skin: SkinReport,
+    /// The strength module's rows and the station-force table.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub strength: Option<super::strength_wire::StrengthReport>,
 }
 
 fn p50(v: &mut [f64]) -> f64 {
@@ -167,6 +170,7 @@ pub fn report(
         dropped,
         decisions: cls.decisions.clone(),
         skin,
+        strength: None,
     }
 }
 

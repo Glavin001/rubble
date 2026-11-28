@@ -4,6 +4,7 @@
 //! triangle, contiguous per part). SI units, Rubble's axes. Loaded whole: the 2012 Camry is
 //! 2.3 M nodes (37 MB) and 4 M triangles (48 MB).
 
+pub use super::cut::CutMesh;
 use glam::DVec3;
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -74,6 +75,11 @@ pub struct Material {
     pub yield_pa: Option<f64>,
     #[serde(default)]
     pub flow_pa: Option<f64>,
+    /// Cowper-Symonds C (1/s) and p.
+    #[serde(default)]
+    pub cs_c: Option<f64>,
+    #[serde(default)]
+    pub cs_p: Option<f64>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -311,38 +317,34 @@ impl Summary {
         self.part_nodes(pi).map(|i| self.mass(i)).sum()
     }
 
-    /// The mesh as the strength module cuts it (see [`CutMeshData`]).
-    pub fn cut_mesh(&self) -> CutMeshData {
+    /// The mesh as the strength module cuts it ([`CutMesh`]): a part's steel counts when it
+    /// is a deformable metal shell, not excluded, with a gauge and a yield stress (its flow
+    /// stress the yield where the deck gives no curve).
+    pub fn cut_mesh(&self) -> CutMesh {
         let mut tri_part = vec![0u32; self.tris.len()];
         for pi in 0..self.model.parts.len() {
             for t in self.part_tris(pi) {
                 tri_part[t] = pi as u32;
             }
         }
+        let ps = &self.model.parts;
         let mat = |p: &FePart, f: fn(&Material) -> Option<f64>| f(&p.mat()).unwrap_or(0.0) as f32;
-        CutMeshData {
+        let steel = |p: &FePart| {
+            let m = p.mat();
+            p.excluded.is_none() && p.is_metal_shell() && p.thickness_m.unwrap_or(0.0) > 0.0 && m.yield_pa.unwrap_or(0.0) > 0.0
+        };
+        CutMesh {
             positions: self.nodes.iter().map(|n| [n[0], n[1], n[2]]).collect(),
             triangles: self.tris.clone(),
             tri_part,
-            part_thickness_m: self.model.parts.iter().map(|p| p.thickness_m.unwrap_or(0.0) as f32).collect(),
-            part_flow_pa: self.model.parts.iter().map(|p| mat(p, |m| m.flow_pa.or(m.yield_pa))).collect(),
-            part_yield_pa: self.model.parts.iter().map(|p| mat(p, |m| m.yield_pa)).collect(),
+            part_thickness_m: ps.iter().map(|p| p.thickness_m.unwrap_or(0.0) as f32).collect(),
+            part_flow_pa: ps.iter().map(|p| mat(p, |m| m.flow_pa.or(m.yield_pa))).collect(),
+            part_yield_pa: ps.iter().map(|p| mat(p, |m| m.yield_pa)).collect(),
+            part_e_pa: ps.iter().map(|p| mat(p, |m| m.e_pa)).collect(),
+            part_cs: ps.iter().map(|p| [mat(p, |m| m.cs_c), mat(p, |m| m.cs_p)]).collect(),
+            part_steel: ps.iter().map(steel).collect(),
         }
     }
-}
-
-/// The mesh in plain arrays for cutting member sections: the fields of the strength
-/// module's `CutMesh` (another stage's; `cut.rs` defines it when merged). Triangles index
-/// `positions`; `tri_part` indexes the per-part arrays (the summary's part order); a part
-/// with no thickness or no curve has 0.
-#[derive(Clone, Debug)]
-pub struct CutMeshData {
-    pub positions: Vec<[f32; 3]>,
-    pub triangles: Vec<[u32; 3]>,
-    pub tri_part: Vec<u32>,
-    pub part_thickness_m: Vec<f32>,
-    pub part_flow_pa: Vec<f32>,
-    pub part_yield_pa: Vec<f32>,
 }
 
 /// A uniform grid over points for neighbour queries.
