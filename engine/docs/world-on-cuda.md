@@ -1,8 +1,8 @@
 # The World on CUDA (Modal): plan
 
-Status (2026-11-28): **C0 to C4 done and measured; C6 steps 1 and 2 done** (§6: the
-fracture world's kernels are built for CUDA by a crate, and its frame is a command list
-the wgpu host replays; no CUDA host runs it yet). The World
+Status (2026-11-28): **C0 to C4 done and measured; the fracture world runs on CUDA**
+(§6, "The fracture world on a T4": every stress model's wall shot, bond states equal to the
+wgpu host's on every frame). `World` itself is still wgpu only. The World
 step of the `run.sh --world` gate (the coupling's emit, the rigid step, the plan, the
 explicit frame, the loads) runs on CUDA in one context on one stream: `CudaWorld`,
 `run.sh --world --cuda`. Next: C6 steps 3 to 5 (the destruction plan below).
@@ -356,6 +356,42 @@ recorder: `stress_models` 3/3, `strike_prediction` 4/4, `support_loss` 10/10, `b
 C0 again on this branch (2026-11-28, `gpu_run.sh --build modal -- -p engine-cuda --test
 cudasim`): 13 of 13 on a T4, 12.7 container seconds, $0.0036; the first build of the
 branch on Modal took 650 s, the next 11 s.
+
+**The fracture world on a T4 (2026-11-28).** `engine-cuda` (feature `stress`):
+`CudaFracture` and `CudaFractureWorld` compose the shared helpers in `stress-layout`
+(`plan`, `fracture_setup`, `fracture_writes`, `ingest_setup`, `blast_setup`,
+`blast_writes`, `fracture_log_setup`, `portable`): buffers from the helpers' specs, each
+kernel's bank from their binding tables, the command lists replayed on the rigid step's
+stream (`{entry}_gs` for the indirect dispatches), the in-step contact fracture through
+`CudaSim::step_submit_with("warm", ..)`, the counters read from pinned memory one frame
+late. The wgpu hosts build from the same helpers. The rigid step under it runs canonical
+contacts (`CudaSim::with_storage(.., true)`): the fracture's contact readers read
+binding 4 as engine-schema `Contact` rows, which the persistent storage does not keep
+there (the first run's illegal address in frame 1).
+
+A fixture written on the Mac (stress-rubble `fracture_fixture`: the moment after the
+first shot is launched) is replayed by `examples/fracture_replay`:
+
+    gpu_run.sh --build modal --data engine/crates/engine-cuda/tests/fixtures -- \
+      -p engine-cuda --features stress --example fracture_replay -- \
+      --fixture crates/engine-cuda/tests/fixtures/wall_shot_spall.<profile>.ffx --frames 60 --runs 2
+
+| Profile (wall shot, 100 m/s) | First break: frame, bonds | After 60 frames | T4 ms a frame | M3 Max wgpu ms a frame |
+|---|---|---|---|---|
+| `threshold` | 0, 119 | 119 broken, 34 pieces | 2.35 | 2.77 |
+| `load_path` | 1, 356 | 356 broken, 111 pieces | 3.16 | 3.81 |
+| `impact_local` | 0, 45 | 45 broken, 2 pieces | 1.62 | 2.03 |
+| `blast_gpu` | 0, 119 | 119 broken, 34 pieces | 4.61 | 5.28 |
+
+For every profile: two CUDA runs are bit for bit (bond states and bodies, every frame), and
+the bond-state hash equals the wgpu host's on all 60 frames (the same bonds broken; the
+bodies differ across hosts, as native wgpu's do run to run). One counter differs: the load
+path counts 5 contact strikes on CUDA against 4 on wgpu from frame 3; the extra one breaks
+nothing. Times: the median of frames 10 to 59 of the second run; GPU time from stream
+events on the T4, wall time a waited frame on the Mac, so they are not like for like.
+Not run: the sanitizers (`cuda_tests.py` does not build the feature or ship the fixture
+yet). Not exercised by these fixtures: frames behind the quiet gate, the host's own
+breaks, crushing. Not on CUDA: the stress view, timestamps, crush-event readback.
 
 Corrections to this document's earlier text, from the code: the split records 19 indirect
 dispatches; the stress shaders are 44 `.slang` files of which 32 are compute modules; the
