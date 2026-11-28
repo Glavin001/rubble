@@ -37,6 +37,7 @@ pub use table::{CudaKernel, CUDA_KERNELS, CUDA_TERRAIN_KERNELS, PTX_ARCH, SASS_A
 pub mod explicit;
 pub use explicit::{CudaExplicitBeams, CudaSnapshot, CUDA_EXPLICIT_KERNELS, CUDA_LOOP_CAP_TEST};
 pub mod world;
+mod hooks;
 #[cfg(feature = "stress")]
 pub mod fracture;
 pub use world::{CouplingDef, CouplingState, CudaWorld, StepTimes, CUDA_COUPLING_KERNELS};
@@ -792,13 +793,19 @@ impl CudaSim {
 
     /// Encode and queue one step without waiting (except for indirect counts).
     pub fn step_submit(&mut self) -> Result<(), ExecError> {
+        self.step_submit_hooked(None).map(|_| ())
+    }
+
+    /// [`Self::step_submit`]; `hook`: see `hooks.rs` `step_submit_with`.
+    pub(crate) fn step_submit_hooked(&mut self, mut hook: Option<hooks::Hook<'_>>) -> Result<bool, ExecError> {
         self.bind_ctx()?;
+        let mut hooked = false;
         // Skip only when the counters describe the latest step.
         if !self.next_step_runs() {
             self.counted_steps += 1;
             self.steps_done += 1;
             self.last_step_ran = false;
-            return Ok(());
+            return Ok(false);
         }
         self.last_step_ran = true;
         let (cell, levels, _) = rigid_host::choose_grid(
@@ -872,6 +879,10 @@ impl CudaSim {
                         unsafe { result::event::record(ev, self.stream) }.map_err(backend)?;
                         self.phase_events.push((name, ev));
                     }
+                    if let Some((_, h)) = hook.as_mut().filter(|h| h.0 == name) {
+                        h(self)?;
+                        hooked = true;
+                    }
                 }
                 Cmd::Dispatch {
                     kernel,
@@ -905,7 +916,7 @@ impl CudaSim {
         self.steps_done = self.steps_done.saturating_add(1);
         self.gpu_impulses.applied();
         self.wake_pending = false;
-        Ok(())
+        Ok(hooked)
     }
 
     /// Wait for every queued step and read the counters.
