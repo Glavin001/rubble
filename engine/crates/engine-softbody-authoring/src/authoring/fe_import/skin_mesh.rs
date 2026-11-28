@@ -14,8 +14,11 @@
 //! would): a triangle goes in only when each of its edges has at most one triangle already,
 //! walked the other way, not folded onto it, and it overlaps no triangle taken (in its own
 //! plane). Last, each piece's holes (its loops of open edges but the outline) under
-//! [`FILL_MAX`] round are filled by ear clipping, and a piece whose outline is under
-//! [`FILL_MAX`] is dropped: by the lint's rule it would be a hole, not skin.
+//! [`FILL_MAX`] round are filled by ear clipping, and a piece whose open edges all lie on
+//! loops under [`FILL_MAX`] is dropped: by the lint's rule it would be a hole, not skin.
+//! Loops are joined at shared nodes as the lint joins them: a piece meeting the rest of
+//! the patch at one node (the Camry's fender at the A-pillar's foot, between the hood, the
+//! door, the bumper and the wheel opening) is part of the rest's outline and stays.
 
 use super::skin_surface::Sample;
 use super::skin_voxels::VOXEL;
@@ -368,22 +371,80 @@ fn fill(pos: &[DVec3], surf: &Surface, tris: &mut Vec<[usize; 3]>) {
     }
 }
 
-/// Drop every piece whose open edges total under [`FILL_MAX`] (see the module docs).
-fn drop_islands(pos: &[DVec3], tris: &mut Vec<[usize; 3]>) {
-    let (comp, by) = pieces(tris);
-    let mut open: BTreeMap<usize, f64> = BTreeMap::new();
-    for (k, t) in tris.iter().enumerate() {
-        let e = open.entry(comp[k]).or_insert(0.0);
-        for j in 0..3 {
-            let (a, b) = (t[j], t[(j + 1) % 3]);
-            if by[&(a.min(b), a.max(b))].len() == 1 {
-                *e += pos[a].distance(pos[b]);
+/// Each open edge's loop, as the lint's `skin_holes` finds them: the open edges joined at
+/// shared nodes, with each loop's length. `(edge -> loop, loop lengths)`.
+fn open_loops(pos: &[DVec3], by: &HashMap<(usize, usize), Vec<usize>>) -> (BTreeMap<(usize, usize), usize>, Vec<f64>) {
+    let open: BTreeSet<(usize, usize)> = by.iter().filter(|(_, v)| v.len() == 1).map(|(&e, _)| e).collect();
+    let mut nb: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for &(a, b) in &open {
+        nb.entry(a).or_default().push(b);
+        nb.entry(b).or_default().push(a);
+    }
+    let mut node_loop: BTreeMap<usize, usize> = BTreeMap::new();
+    let mut len: Vec<f64> = Vec::new();
+    for &s in nb.keys() {
+        if node_loop.contains_key(&s) {
+            continue;
+        }
+        let id = len.len();
+        len.push(0.0);
+        node_loop.insert(s, id);
+        let mut stack = vec![s];
+        while let Some(x) = stack.pop() {
+            for &y in &nb[&x] {
+                if let std::collections::btree_map::Entry::Vacant(e) = node_loop.entry(y) {
+                    e.insert(id);
+                    stack.push(y);
+                }
             }
         }
     }
-    let mut k = 0;
-    tris.retain(|_| {
-        k += 1;
-        open[&comp[k - 1]] >= FILL_MAX
-    });
+    for &(a, b) in &open {
+        len[node_loop[&a]] += pos[a].distance(pos[b]);
+    }
+    (open.iter().map(|&(a, b)| ((a, b), node_loop[&a])).collect(), len)
+}
+
+/// The lengths of the loops of open edges, joined at shared nodes as the lint joins them.
+pub fn loop_lengths(pos: &[DVec3], tris: &[[usize; 3]]) -> Vec<f64> {
+    open_loops(pos, &pieces(tris).1).1
+}
+
+/// Drop every piece whose open edges all lie on loops under [`FILL_MAX`] round, the loops
+/// joined at shared nodes as the lint joins them (a piece meeting the rest at a corner is
+/// part of the rest's outline, not a hole), until none is left (see the module docs).
+fn drop_islands(pos: &[DVec3], tris: &mut Vec<[usize; 3]>) {
+    loop {
+        let (comp, by) = pieces(tris);
+        let (edge_loop, len) = open_loops(pos, &by);
+        // a piece is kept when one of its open edges is on a long loop (or it has none)
+        let mut keep: BTreeMap<usize, bool> = (0..tris.len()).map(|k| (comp[k], true)).collect();
+        let mut short: BTreeMap<usize, bool> = BTreeMap::new();
+        for (k, t) in tris.iter().enumerate() {
+            for j in 0..3 {
+                let (a, b) = (t[j], t[(j + 1) % 3]);
+                if let Some(&l) = edge_loop.get(&(a.min(b), a.max(b))) {
+                    *short.entry(comp[k]).or_insert(true) &= len[l] < FILL_MAX;
+                }
+            }
+        }
+        for (c, s) in short {
+            keep.insert(c, !s);
+        }
+        if keep.values().all(|&v| v) {
+            return;
+        }
+        if std::env::var("FE_SKIN_DEBUG").is_ok() {
+            for (&c, _) in keep.iter().filter(|x| !*x.1) {
+                let ts: Vec<&[usize; 3]> = tris.iter().enumerate().filter(|(k, _)| comp[*k] == c).map(|x| x.1).collect();
+                let cen = ts.iter().flat_map(|t| t.iter()).map(|&i| pos[i]).sum::<DVec3>() / (3 * ts.len()) as f64;
+                eprintln!("    dropped piece: {} triangles at {cen:.2}", ts.len());
+            }
+        }
+        let mut k = 0;
+        tris.retain(|_| {
+            k += 1;
+            keep[&comp[k - 1]]
+        });
+    }
 }
