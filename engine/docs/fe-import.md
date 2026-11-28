@@ -354,3 +354,36 @@ ladder frame's rails give a lattice little depth); its left rear door is welded 
 body in the deck, so three doors are closures; its rear axle assembly is a 152 kg lump. The
 skin's 164-204 triangles are under the census band (519-611), and N1 (460-680 nodes) is short
 on four models: seats, exhaust and suspension members are mass only.
+
+## Viewing a converted car in the browser
+
+`engine/tools/fe-import/web_view.sh CAR_DIR [NAME] [LABEL]` shows a converted car (the
+`fe_convert --out` folder) on the web pages. It links the folder (never copies it: the cars
+stay in the gitignored `engine/out/`) into the gitignored `engine/crates/engine-webgpu/__mods/`
+(and `engine/web-dist/__mods/` when there is a site build) and lists it in `__mods/index.json`,
+the local-vehicles list both pages read, then prints the URLs.
+
+```bash
+# once (or after a Rust change): the kernels and the world wasm, a fast build
+RUBBLE_WEB_PROFILE=fast RUBBLE_WEB_PARTS="kernels world" bash engine/scripts/build-web.sh
+engine/tools/fe-import/web_view.sh engine/out/fe-import/merged/camry
+python3 -m http.server 8080 -d engine/crates/engine-webgpu   # never file://
+```
+
+- Vehicle lab: the Car menu's "FE ... (converted) · ... (local)" entry, or
+  `vehicle-lab.html?mode=drive&car=local:camry/fe_camry_2012_ccsa/fe_camry_2012_ccsa.pc`
+  (URL-encoded). Drive (parked until driven: arrows/WASD, or Scenario `drive-wall`), Crash test
+  (`&mode=crash&crashKind=wall&kmh=56`: the full wall at 56 km/h), and the other modes.
+- Crash reference: `crash-lab.html?crashRef=S11&f.car=local:camry/fe_camry_2012_ccsa/fe_camry_2012_ccsa.pc`,
+  the car parameter's "(imported, local)" group; headless:
+  `node crash-ref-record.mjs --crashRef S11 --query "f.car=local:camry/..."` (under the GPU lock).
+
+The car is named `local:<folder>/<pc>` on both pages, as `crash_ref --set car=` names it. With
+no painted mesh (no flexbody or prop) the vehicle lab draws the car's collision skin, the
+solver's own triangles in the paint colour (`flexmesh::jbeam_visual_skin`'s fallback, Rust),
+so its gaps are the skin's gaps; the crash lab draws its skeleton and ghost body. Measured
+2026-11-28 on the 2012 Camry (552 nodes, 4060 beams; fast build, Apple GPU): parked 6 s with
+0 broken and 4 mm deformation in real time; the lab's full wall at 56 km/h: first contact
+55.9 km/h, 0 broken, 500 yielded, 0.60 m peak deformation, 57.7 g peak, rebound 13 km/h; driven
+by `drive-wall` to 63.6 km/h into the wall; S11 on the crash lab ran to the end with no console
+error. Stills: `engine/out/fe-import/web/` (gitignored).
