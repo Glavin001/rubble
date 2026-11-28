@@ -117,7 +117,11 @@ impl CudaFractureWorld {
         let blob = |name: &str| p.get(&format!("rigid.{name}")).unwrap_or(&[]);
         let mut sim = CudaSim::from_rigid(&f.rigid, &blob)?;
         sim.set_plan_hints(f.record.plan_contacts, f.record.plan_colors);
-        let fracture = CudaFracture::new(&sim, &f.setup, &f.log, f.dims, &f.ingest)
+        let solver = f
+            .solver
+            .as_ref()
+            .map(|(specs, params, r)| (&specs[..], *params, *r));
+        let fracture = CudaFracture::new(&sim, &f.setup, &f.log, f.dims, &f.ingest, solver)
             .map_err(|x| anyhow::anyhow!("{x}"))?;
         Self::new(sim, fracture, f.frame_params, f.record.frame_dt, f.phase)
             .map_err(|x| anyhow::anyhow!("{x}"))
@@ -321,6 +325,13 @@ pub struct FractureFixture {
     pub ingest: Vec<stress_layout::fracture_setup::BufferSpec<ingest_setup::Buffer>>,
     pub dims: plan::ingest::Dims,
     pub phase: String,
+    /// The stress solver in the fracture's frame (`blast_gpu`): its buffers, its frame's
+    /// parameters cold and warm, its list's options.
+    pub solver: Option<(
+        Vec<stress_layout::fracture_setup::BufferSpec<stress_layout::blast_setup::Buffer>>,
+        [stress_layout::blast_setup::Params; 2],
+        names::SolverRecord,
+    )>,
 }
 
 impl FractureFixture {
@@ -368,6 +379,31 @@ impl FractureFixture {
                 chunk_count: d[3],
             },
             phase: String::from_utf8(p.blob(names::PHASE).map_err(e)?.to_vec())?,
+            solver: match p.get(&format!("{}.count", names::SOLVER)) {
+                None => None,
+                Some(_) => {
+                    let specs = p
+                        .specs_present(
+                            names::SOLVER,
+                            &stress_layout::blast_setup::Buffer::ALL,
+                            "stress solver (portable)",
+                        )
+                        .map_err(e)?;
+                    let params: Vec<stress_layout::blast_setup::Params> =
+                        p.pods(names::SOLVER_PARAMS).map_err(e)?;
+                    anyhow::ensure!(
+                        params.len() == 2,
+                        "{}: {} records, two expected",
+                        names::SOLVER_PARAMS,
+                        params.len()
+                    );
+                    Some((
+                        specs,
+                        [params[0], params[1]],
+                        p.pod(names::SOLVER_RECORD).map_err(e)?,
+                    ))
+                }
+            },
         })
     }
 
@@ -398,14 +434,23 @@ impl FractureFixture {
             contacts: fake(rigid(CONTACTS_BINDING)),
             counters: fake(rigid(COUNTERS_BINDING)),
         };
+        let solver = self.solver.as_ref().map(|(specs, ..)| {
+            stress_layout::blast_setup::Buffer::ALL
+                .iter()
+                .map(|&x| specs.iter().find(|s| s.buf == x).map(|s| s.size))
+                .collect::<Vec<_>>()
+        });
+        let solver = solver.map(|sizes| sizes.into_iter().map(|s| s.map(&mut fake)).collect());
         let b = Buffers {
             fracture,
             log,
             ingest,
             ingest_params: fake(32),
             engine,
+            solver,
         };
-        let banks = b.banks().map_err(|e| anyhow::anyhow!("{e}"))?;
+        let opts = self.solver.as_ref().map(|(_, _, r)| r.opts());
+        let banks = b.banks(opts.as_ref()).map_err(|e| anyhow::anyhow!("{e}"))?;
         let mut state = stress_layout::fracture_writes::FrameState::default();
         let (l, prm) = (&self.setup.layout, &self.setup.params);
         let mut cmds = 0;
@@ -426,9 +471,12 @@ impl FractureFixture {
             None,
         )
         .len();
+        if let Some(o) = &opts {
+            cmds += plan::solver::frame(o).len();
+        }
         let host = stress_layout::fracture_writes::FrameHost {
             gated: false,
-            solver: false,
+            solver: opts.is_some(),
             stress_view: false,
             events: state.frame_events(l),
             host_breaks: 0,

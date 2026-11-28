@@ -215,6 +215,9 @@ pub enum Buffer {
 }
 
 impl Buffer {
+    /// Every buffer: the solver's own, the native solve's, the fracture frame's.
+    pub const ALL: [Buffer; 25] = [Buffer::Params, Buffer::Islands, Buffer::Nodes, Buffer::Refs, Buffer::Bonds, Buffer::Accel, Buffer::X, Buffer::Scratch, Buffer::Report, Buffer::Lists, Buffer::Topo, Buffer::Args, Buffer::Dispatch, Buffer::Geometry, Buffer::Materials, Buffer::Out, Buffer::Stiffness, Buffer::Sections, Buffer::Motion, Buffer::Wide, Buffer::WideMeta, Buffer::WideDispatch, Buffer::NodeFrame, Buffer::Centroids, Buffer::View];
+
     /// The solver's own (every solver has them, in [`solver`] order).
     pub const SOLVER: [Buffer; 18] = [Buffer::Params, Buffer::Islands, Buffer::Nodes, Buffer::Refs, Buffer::Bonds, Buffer::Accel, Buffer::X, Buffer::Scratch, Buffer::Report, Buffer::Lists, Buffer::Topo, Buffer::Args, Buffer::Dispatch, Buffer::Geometry, Buffer::Materials, Buffer::Out, Buffer::Stiffness, Buffer::Sections];
 }
@@ -387,4 +390,23 @@ pub const fn access<const N: usize>(table: [(Slot, Access); N]) -> [Access; N] {
         i += 1;
     }
     out
+}
+
+/// A module's binding table (`plan::Module`): which buffer each slot takes; `None` for a
+/// module not the stress solver's.
+pub fn table(m: crate::plan::Module) -> Option<&'static [(Slot, Access)]> {
+    use crate::plan::Module as M;
+    Some(match m {
+        M::BlastCgls => &CGLS,
+        M::BlastNative => &NATIVE,
+        M::BlastMaterial => &MATERIAL,
+        M::BlastTopology => &TOPOLOGY,
+        M::BlastMotion => &MOTION,
+        M::BlastFracture => &FRACTURE,
+        M::BlastVirial => &VIRIAL,
+        M::BlastView => &VIEW,
+        M::BlastNativeWide => &WIDE,
+        M::BlastWideGate => &WIDE_GATE,
+        M::Fracture | M::FractureLog | M::Coupling => return None,
+    })
 }

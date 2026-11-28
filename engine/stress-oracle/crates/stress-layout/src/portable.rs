@@ -128,6 +128,17 @@ impl Portable {
         all.iter().enumerate().map(|(i, &b)| spec_from_bytes(b, label, self.blob(&format!("{prefix}.{i}"))?)).collect()
     }
 
+    /// The specs [`Self::put_specs`] wrote for some of `all` (a set-up that makes only
+    /// some of its buffers), in `all` order.
+    pub fn specs_present<B: Copy>(&self, prefix: &str, all: &[B], label: &'static str) -> Result<Vec<BufferSpec<B>>, String> {
+        let n = self.pod::<u32>(&format!("{prefix}.count"))? as usize;
+        let out: Vec<BufferSpec<B>> = all.iter().enumerate().filter_map(|(i, &b)| self.get(&format!("{prefix}.{i}")).map(|bytes| spec_from_bytes(b, label, bytes))).collect::<Result<_, _>>()?;
+        if out.len() != n {
+            return Err(format!("{prefix}: {n} buffers written, {} read", out.len()));
+        }
+        Ok(out)
+    }
+
     /// A fracture's set-up (its layout, uniforms' records, kernels' switches and buffers).
     pub fn put_setup(&mut self, prefix: &str, s: &Setup) {
         let l = &s.layout;
@@ -165,6 +176,31 @@ pub mod world {
     pub const LOG: &str = "log";
     pub const INGEST: &str = "ingest";
     pub const INGEST_DIMS: &str = "ingest.dims";
+    /// The stress solver in the fracture's frame (`blast_gpu`), when the world has it: its
+    /// buffers ([`super::Portable::put_specs`] by `blast_setup::Buffer::ALL`, those it
+    /// makes), its frame's parameters cold and warm (`blast_setup::Params`, two), and
+    /// [`SolverRecord`].
+    pub const SOLVER: &str = "solver";
+    pub const SOLVER_PARAMS: &str = "solver.params";
+    pub const SOLVER_RECORD: &str = "solver.record";
+
+    /// What the solver's frame list depends on (`plan::solver::Opts`, without the view).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, bytemuck::Pod, bytemuck::Zeroable)]
+    pub struct SolverRecord {
+        pub nodes: u32,
+        pub bonds: u32,
+        pub native: u32,
+        pub iterations: u32,
+        pub virial: u32,
+    }
+
+    impl SolverRecord {
+        pub fn opts(&self) -> crate::plan::solver::Opts {
+            crate::plan::solver::Opts { nodes: self.nodes as u64, bonds: self.bonds as u64, native: self.native != 0, iterations: self.iterations, virial: self.virial != 0, stress_view: false }
+        }
+    }
+
     /// [`Record`], and the rigid plan's phase the in-step contact fracture runs at (UTF-8).
     pub const RECORD: &str = "world";
     pub const PHASE: &str = "world.phase";

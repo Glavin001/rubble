@@ -19,12 +19,14 @@ use engine_exec::rigid_plan::COUNTERS_BINDING;
 use engine_exec::ExecError;
 use std::collections::HashMap;
 use std::ffi::{c_void, CString};
+use stress_layout::blast_setup::{self as solver_setup, Params as SolverParams};
 use stress_layout::fracture::{Counters, Layout, COUNTER_WORDS};
 use stress_layout::fracture_log_setup as log_setup;
 use stress_layout::fracture_setup::{self as setup, BufferSpec, Setup};
 use stress_layout::fracture_writes::{self as writes, FrameHost, FrameState, Write};
 use stress_layout::ingest_setup::{self, IngestParams};
 use stress_layout::plan::{self, ingest::Dims, Buf, Cmd, Module};
+use stress_layout::portable::world::SolverRecord;
 
 fn backend(e: cudarc::driver::DriverError) -> ExecError {
     ExecError::Backend(format!("CUDA: {e:?}"))
@@ -123,6 +125,9 @@ pub struct Buffers {
     /// The ingest's parameter block (`Cmd::Params`, written in stream order).
     pub ingest_params: DevBuf,
     pub engine: Engine,
+    /// The stress solver's (`blast_setup::Buffer::ALL` order; `None`: one it does not make),
+    /// when the fracture's frame has it.
+    pub solver: Option<Vec<Option<DevBuf>>>,
 }
 
 impl Buffers {
@@ -165,15 +170,26 @@ impl Buffers {
                 ingest_setup::Bind::Gate if v == Variant::Gated => self.own(setup::Buffer::Sizes),
                 b => self.ingest_own(b.own()?),
             },
-            _ => return None,
+            m => {
+                let solver = self.solver.as_ref()?;
+                match solver_setup::table(m)?.get(i)?.0 {
+                    solver_setup::Slot::Own(b) => solver[index_of(&solver_setup::Buffer::ALL, b)]?,
+                    solver_setup::Slot::FractureWork => self.own(setup::Buffer::Work),
+                    solver_setup::Slot::FractureAtom => self.own(setup::Buffer::Atom),
+                    solver_setup::Slot::FractureFrames => self.own(setup::Buffer::Frames),
+                    solver_setup::Slot::EngineBodies => self.engine.bodies,
+                    solver_setup::Slot::FractureLoads => self.own(setup::Buffer::Loads),
+                    solver_setup::Slot::CrushRw => self.own(setup::Buffer::CrushRw),
+                }
+            }
         })
     }
 
     /// Every bank the stage fills ([`stage_entries`]), from these buffers: the first
     /// global no table resolves is the error. The banks' count.
-    pub fn banks(&self) -> Result<usize, String> {
+    pub fn banks(&self, solver: Option<&plan::solver::Opts>) -> Result<usize, String> {
         let mut n = 0;
-        for (module, entries) in stage_entries() {
+        for (module, entries) in stage_entries(solver) {
             for (entry, variants) in entries {
                 let t = crate::fracture::kernel(module.name(), entry)
                     .ok_or_else(|| format!("{}.{entry}: not built", module.name()))?;
@@ -190,9 +206,19 @@ impl Buffers {
     }
 }
 
+/// The stress solver's frame in the fracture's (`blast_gpu`): its parameters cold and
+/// warm (its first frame's, and every later one's), those last written, its list's options.
+pub struct SolverState {
+    pub params: [SolverParams; 2],
+    pub written: Option<SolverParams>,
+    pub has_warm_start: bool,
+    pub opts: plan::solver::Opts,
+}
+
 pub struct CudaFracture {
     stream: sys::CUstream,
     bufs: Buffers,
+    pub solver: Option<SolverState>,
     kernels: HashMap<(Module, &'static str, Variant), Kernel>,
     pub layout: Layout,
     /// The host's records of the fracture's uniforms (`fracture_writes` keeps them current).
@@ -253,8 +279,23 @@ impl CudaFracture {
         log: &[BufferSpec<log_setup::Buffer>],
         dims: Dims,
         ingest: &[BufferSpec<ingest_setup::Buffer>],
+        solver: Option<(
+            &[BufferSpec<solver_setup::Buffer>],
+            [SolverParams; 2],
+            SolverRecord,
+        )>,
     ) -> Result<CudaFracture, ExecError> {
         anyhow_ctx(sim)?;
+        // The stress solver's buffers, those it makes.
+        let solver_bufs = match solver {
+            Some((specs, ..)) => Some(
+                solver_setup::Buffer::ALL
+                    .iter()
+                    .map(|&b| specs.iter().find(|s| s.buf == b).map(alloc).transpose())
+                    .collect::<Result<Vec<_>, _>>()?,
+            ),
+            None => None,
+        };
         let fracture = ordered(&s.buffers, &setup::Buffer::ALL)?;
         let log = ordered(log, &log_setup::Buffer::ALL)?;
         let ingest = ordered(ingest, &ingest_setup::Buffer::ALL)?;
@@ -283,7 +324,14 @@ impl CudaFracture {
                 ingest,
                 ingest_params,
                 engine,
+                solver: solver_bufs,
             },
+            solver: solver.map(|(_, params, r)| SolverState {
+                params,
+                written: None,
+                has_warm_start: false,
+                opts: r.opts(),
+            }),
             kernels: HashMap::new(),
             layout: s.layout,
             params: s.params,
@@ -314,7 +362,8 @@ impl CudaFracture {
             )
         }
         .map_err(backend)? as u32;
-        for (module, entries) in stage_entries() {
+        let opts = self.solver.as_ref().map(|s| s.opts);
+        for (module, entries) in stage_entries(opts.as_ref()) {
             for (entry, variants) in entries {
                 let t = crate::fracture::kernel(module.name(), entry)
                     .ok_or_else(|| err(format!("{}.{entry}: not built for CUDA", module.name())))?;
@@ -389,12 +438,19 @@ impl CudaFracture {
             Buf::EngineCounters => self.bufs.engine.counters,
             Buf::EngineBodies => self.bufs.engine.bodies,
             Buf::StartBodies => self.ingest_own(ingest_setup::Buffer::StartBodies),
-            Buf::SolverArgs | Buf::SolverDispatch | Buf::WideMeta | Buf::WideDispatch => {
-                return Err(err(
-                    "CUDA: the stress solver's frame is not on CUDA yet".into()
-                ))
-            }
+            Buf::SolverArgs => self.solver_buf(solver_setup::Buffer::Args)?,
+            Buf::SolverDispatch => self.solver_buf(solver_setup::Buffer::Dispatch)?,
+            Buf::WideMeta => self.solver_buf(solver_setup::Buffer::WideMeta)?,
+            Buf::WideDispatch => self.solver_buf(solver_setup::Buffer::WideDispatch)?,
         })
+    }
+
+    fn solver_buf(&self, b: solver_setup::Buffer) -> Result<DevBuf, ExecError> {
+        self.bufs
+            .solver
+            .as_ref()
+            .and_then(|s| s[index_of(&solver_setup::Buffer::ALL, b)])
+            .ok_or_else(|| err(format!("the stress solver's {b:?}: none made")))
     }
 
     fn launch(
@@ -565,10 +621,43 @@ impl CudaFracture {
                         plan::ingest::merge(&self.dims, count, Some(plan::arg::Q_CHUNKS as u32));
                     self.replay_in(&cmds, None, true)?;
                 }
-                Cmd::IndirectAt { .. } | Cmd::Solver => {
-                    return Err(err(
-                        "CUDA: the stress solver's frame is not on CUDA yet".into()
-                    ))
+                Cmd::IndirectAt {
+                    module,
+                    entry,
+                    args,
+                    offset,
+                } => {
+                    let a = self.buf(args)?;
+                    if offset + 12 > a.bytes {
+                        return Err(err(format!(
+                            "{entry}: indirect arguments at {offset} past {args:?}"
+                        )));
+                    }
+                    self.launch(
+                        module,
+                        entry,
+                        Variant::Base,
+                        Launch::Indirect(a.ptr + offset),
+                    )?;
+                }
+                Cmd::Solver => {
+                    // The solve's parameters (written when they changed), its frame, and the
+                    // next frame's solve warm from this one (stress-gpu `BlastFrame::record`).
+                    let st = self.solver.as_mut().ok_or_else(|| {
+                        err("a frame with the stress solver, and none set up".into())
+                    })?;
+                    let p = st.params[st.has_warm_start as usize];
+                    let w = solver_setup_write(&mut st.written, &p);
+                    let cmds = plan::solver::frame(&st.opts);
+                    st.has_warm_start = true;
+                    if let Some(w) = w {
+                        let b = self.solver_buf(w.buf)?;
+                        unsafe {
+                            result::memcpy_htod_async(b.ptr + w.offset, &w.bytes, self.stream)
+                        }
+                        .map_err(backend)?;
+                    }
+                    self.replay_in(&cmds, None, false)?;
                 }
             }
         }
@@ -592,7 +681,7 @@ impl CudaFracture {
         let events = self.state.frame_events(&self.layout);
         let host = FrameHost {
             gated,
-            solver: false,
+            solver: self.solver.is_some(),
             stress_view: false,
             events,
             host_breaks: host_breaks as u64,
@@ -684,6 +773,14 @@ impl CudaFracture {
     }
 }
 
+/// The solve's parameters when they changed (`blast_writes::params_if_changed`).
+fn solver_setup_write(
+    written: &mut Option<SolverParams>,
+    p: &SolverParams,
+) -> Option<Write<solver_setup::Buffer>> {
+    stress_layout::blast_writes::params_if_changed(written, p)
+}
+
 fn anyhow_ctx(sim: &CudaSim) -> Result<(), ExecError> {
     unsafe { result::ctx::set_current(sim.ctx) }.map_err(backend)
 }
@@ -697,7 +794,9 @@ enum Launch {
 /// The entries the stage launches, by module, each with the banks it is launched with:
 /// every entry of the fracture (the free slots' scan also with [`Variant::ScanFree`]), of the
 /// log, of the ingest (also [`Variant::Gated`]).
-pub fn stage_entries() -> Vec<(Module, Vec<(&'static str, Vec<Variant>)>)> {
+pub fn stage_entries(
+    solver: Option<&plan::solver::Opts>,
+) -> Vec<(Module, Vec<(&'static str, Vec<Variant>)>)> {
     let of = |m: Module,
               extra: &dyn Fn(&str) -> bool,
               v: Variant|
@@ -732,11 +831,40 @@ pub fn stage_entries() -> Vec<(Module, Vec<(&'static str, Vec<Variant>)>)> {
             scans.push(entry);
         }
     }
-    vec![
+    let mut out = vec![
         of(Module::Fracture, &|e| scans.contains(&e), Variant::ScanFree),
         of(Module::FractureLog, &|_| false, Variant::Base),
         of(Module::Coupling, &|_| true, Variant::Gated),
-    ]
+    ];
+    // The stress solver's: the entries its frame's list launches.
+    if let Some(o) = solver {
+        let mut seen: Vec<(Module, &'static str)> = Vec::new();
+        for c in plan::solver::frame(o) {
+            if let Cmd::Dispatch { module, entry, .. }
+            | Cmd::Groups { module, entry, .. }
+            | Cmd::IndirectAt { module, entry, .. } = c
+            {
+                if !seen.contains(&(module, entry)) {
+                    seen.push((module, entry));
+                }
+            }
+        }
+        let mut modules: Vec<Module> = seen.iter().map(|x| x.0).collect();
+        modules.dedup();
+        for m in modules {
+            let entries = seen
+                .iter()
+                .filter(|x| x.0 == m)
+                .map(|x| (x.1, vec![Variant::Base]))
+                .collect();
+            if let Some(e) = out.iter_mut().find(|e| e.0 == m) {
+                e.1 = entries;
+            } else {
+                out.push((m, entries));
+            }
+        }
+    }
+    out
 }
 
 impl Drop for CudaFracture {
@@ -753,6 +881,7 @@ impl Drop for CudaFracture {
                 .chain(&self.bufs.log)
                 .chain(&self.bufs.ingest)
                 .chain(std::iter::once(&self.bufs.ingest_params))
+                .chain(self.bufs.solver.iter().flatten().flatten())
             {
                 let _ = result::free_sync(b.ptr);
             }
@@ -761,228 +890,5 @@ impl Drop for CudaFracture {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn dev(ptr: u64, bytes: u64) -> DevBuf {
-        DevBuf { ptr, bytes }
-    }
-
-    /// Each field takes its binding's pointer; a structured buffer's count is its words.
-    #[test]
-    fn a_bank_is_its_bindings_pointers() {
-        let binds = [(0, 8, 0), (8, 16, 3), (24, 16, 1)];
-        let src = |b: u32| Some(dev(0x1000 * (b as u64 + 1), 64 * (b as u64 + 1)));
-        let bank = fill_bank(40, &binds, &src).expect("a bank");
-        let word = |o: usize| u64::from_le_bytes(bank[o..o + 8].try_into().unwrap());
-        assert_eq!(word(0), 0x1000);
-        assert_eq!((word(8), word(16)), (0x4000, 64));
-        assert_eq!((word(24), word(32)), (0x2000, 32));
-        assert!(fill_bank(40, &[(0, 8, 9)], &|_| None).is_err());
-        assert!(fill_bank(16, &[(8, 16, 0)], &src).is_err());
-    }
-
-    /// The wgpu host's grids: `ceil(items / workgroup)` (one at least), rows along x then y.
-    #[test]
-    fn grids_are_the_wgpu_host_s() {
-        let d = |items| Cmd::Dispatch {
-            module: Module::Fracture,
-            entry: "fr_loads",
-            items,
-        };
-        assert_eq!(grid(&d(0), [64, 1, 1]), Some((1, 1, 1)));
-        assert_eq!(grid(&d(64), [64, 1, 1]), Some((1, 1, 1)));
-        assert_eq!(grid(&d(65), [64, 1, 1]), Some((2, 1, 1)));
-        assert_eq!(grid(&d(1000), [256, 1, 1]), Some((4, 1, 1)));
-        let rows = |groups| Cmd::DispatchRows {
-            module: Module::Fracture,
-            entry: "fr_il_run",
-            groups,
-            row: plan::RUN_ROW,
-        };
-        assert_eq!(grid(&rows(0), [64, 1, 1]), Some((1, 1, 1)));
-        assert_eq!(grid(&rows(70_000), [64, 1, 1]), Some((65_535, 2, 1)));
-        assert_eq!(
-            grid(
-                &Cmd::Groups {
-                    module: Module::Coupling,
-                    entry: "ingest_gate",
-                    groups: 3
-                },
-                [64, 1, 1]
-            ),
-            Some((3, 1, 1))
-        );
-        assert_eq!(
-            grid(
-                &Cmd::Pass {
-                    label: None,
-                    stamp: None
-                },
-                [64, 1, 1]
-            ),
-            None
-        );
-    }
-
-    /// The stage loads every entry its lists launch, in the bank each is launched with.
-    #[test]
-    fn the_stage_loads_what_its_lists_launch() {
-        let loaded: std::collections::HashSet<(Module, &str, Variant)> = stage_entries()
-            .into_iter()
-            .flat_map(|(m, es)| {
-                es.into_iter()
-                    .flat_map(move |(e, vs)| vs.into_iter().map(move |v| (m, e, v)))
-            })
-            .collect();
-        let d = Dims {
-            max_rows: 4096,
-            max_substeps: 2,
-            max_bodies: 1000,
-            chunk_count: 500,
-        };
-        let mut lists = vec![
-            plan::frame(&plan::FrameOpts {
-                gated: false,
-                chunks: 10,
-                bonds: 20,
-                bodies: 10,
-                table_chunks: 10,
-                crush: true,
-                solver: false,
-                load_path: Some(4),
-                strike: plan::Strike::Analytic,
-                response: true,
-                shots: 2,
-                stress_view: true,
-                events: true,
-                host_breaks: 3,
-                timed: false,
-                split: true,
-            }),
-            plan::contact_fracture(&plan::ContactOpts {
-                events: true,
-                rows_word: 0,
-                load_path: false,
-                analytic: true,
-                response: false,
-                timed: false,
-                split: true,
-            }),
-            plan::ingest::substep(&d, 0, 0, 0.01),
-            plan::ingest::merge(&d, 100, None),
-        ];
-        lists.push(plan::split_only(1, Some(true), 10, 20, true));
-        for list in &lists {
-            for c in list {
-                let (m, e, v) = match *c {
-                    Cmd::Dispatch { module, entry, .. }
-                    | Cmd::DispatchRows { module, entry, .. }
-                    | Cmd::Groups { module, entry, .. } => (module, entry, Variant::Base),
-                    Cmd::Indirect {
-                        module,
-                        entry,
-                        scan,
-                        ..
-                    } => (
-                        module,
-                        entry,
-                        if scan.is_some() {
-                            Variant::ScanFree
-                        } else {
-                            Variant::Base
-                        },
-                    ),
-                    _ => continue,
-                };
-                assert!(
-                    loaded.contains(&(m, e, v)),
-                    "{}.{e} ({v:?}) is launched and not loaded",
-                    m.name()
-                );
-            }
-        }
-        for c in plan::ingest::merge(&d, 100, Some(plan::arg::Q_CHUNKS as u32)) {
-            if let Cmd::Indirect { module, entry, .. } | Cmd::Groups { module, entry, .. } = c {
-                assert!(
-                    loaded.contains(&(module, entry, Variant::Gated)),
-                    "{entry} gated"
-                );
-            }
-        }
-    }
-
-    /// Every global of every entry the stage launches, in each bank, resolves to a buffer
-    /// through the helpers' binding tables (each buffer at its own address).
-    #[test]
-    fn every_bank_resolves() {
-        let mut at = 0u64;
-        let mut next = |bytes: u64| {
-            at += 0x1_0000;
-            dev(at, bytes)
-        };
-        let fracture = setup::Buffer::ALL.iter().map(|_| next(256)).collect();
-        let log = log_setup::Buffer::ALL.iter().map(|_| next(256)).collect();
-        let ingest = ingest_setup::Buffer::ALL
-            .iter()
-            .map(|_| next(256))
-            .collect();
-        let b = Buffers {
-            fracture,
-            log,
-            ingest,
-            ingest_params: next(32),
-            engine: Engine {
-                bodies: next(1024),
-                colliders: next(1024),
-                contacts: next(1024),
-                counters: next(64),
-            },
-        };
-        let banks = b.banks().expect("every bank");
-        // 96 fracture entries and 3 more for the free slots' scan, 3 log, 10 + 10 ingest.
-        assert_eq!(banks, 96 + 3 + 3 + 20);
-        // The free slots' scan and the gated ingest take their own buffer in that slot.
-        let scan = setup::BINDINGS
-            .iter()
-            .position(|&x| x == setup::Bind::Scan)
-            .unwrap() as u32;
-        assert_ne!(
-            b.source(Module::Fracture, Variant::Base, scan),
-            b.source(Module::Fracture, Variant::ScanFree, scan)
-        );
-        let gate = ingest_setup::BINDINGS
-            .iter()
-            .position(|&x| x == ingest_setup::Bind::Gate)
-            .unwrap() as u32;
-        assert_eq!(
-            b.source(Module::Coupling, Variant::Gated, gate),
-            Some(b.own(setup::Buffer::Sizes))
-        );
-        assert_eq!(
-            b.source(Module::Coupling, Variant::Base, gate),
-            Some(b.ingest_own(ingest_setup::Buffer::NoGate))
-        );
-    }
-
-    /// No stress kernel asks a structured buffer for its count, so the count written after
-    /// each pointer ([`fill_bank`]) cannot change a result.
-    #[test]
-    fn no_kernel_reads_a_buffer_count() {
-        let dir = concat!(env!("OUT_DIR"), "/cuda_fracture");
-        let mut seen = 0;
-        for e in std::fs::read_dir(dir).expect("the build's CUDA sources") {
-            let path = e.expect("an entry").path();
-            if path.extension().is_some_and(|x| x == "cu") {
-                let text = std::fs::read_to_string(&path).expect("a CUDA source");
-                assert!(
-                    !text.contains(".count") && !text.contains("GetDimensions"),
-                    "{}: reads a buffer's count",
-                    path.display()
-                );
-                seen += 1;
-            }
-        }
-        assert_eq!(seen, CUDA_FRACTURE_KERNELS.len());
-    }
-}
+#[path = "fracture_host_tests.rs"]
+mod tests;

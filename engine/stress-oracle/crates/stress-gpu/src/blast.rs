@@ -168,6 +168,8 @@ impl BlastBuffers {
 pub struct GpuBlastSolver {
     gpu: Gpu,
     pub graph: BlastGraph,
+    /// The materials it was made with.
+    materials: Vec<BlastMaterial>,
     pub buffers: BlastBuffers,
     solve: Kernel,
     stress: Kernel,
@@ -270,6 +272,7 @@ impl GpuBlastSolver {
         let s = GpuBlastSolver {
             gpu: gpu.clone(),
             graph,
+            materials,
             buffers,
             solve,
             stress,
@@ -321,6 +324,16 @@ impl GpuBlastSolver {
         let gate = gpu.compute(&shaders::BLAST_WIDE_GATE, "w_gate", &WIDE_GATE_BINDINGS);
         let gate_bind = gpu.bind(&gate.group, &slots(&setup::WIDE_GATE, own, None));
         Wide { kernels, gate: (gate, gate_bind), state: wide, meta, dispatch, rows, blocks, min }
+    }
+
+    /// The materials it was made with.
+    pub fn materials(&self) -> &[BlastMaterial] {
+        &self.materials
+    }
+
+    /// The wide solve's set-up (`stress_layout::blast_setup::wide`), when the native solve has it.
+    pub fn wide_setup(&self) -> Option<setup::WideSetup> {
+        self.wide.as_ref().map(|w| setup::wide(&self.graph, w.min))
     }
 
     /// Diagnostic (the set-up's check, `tests/fracture_setup.rs`): every buffer the solver
@@ -880,12 +893,32 @@ impl BlastFrame {
         }
     }
 
+    /// A frame's parameters (`dt`: its duration, for the gradual damage), its solve warm
+    /// from the last when `has_warm_start`, with the host's chunk loads when `chunk_loads`.
+    pub fn frame_params(&self, dt: f64, has_warm_start: bool, chunk_loads: bool) -> Params {
+        let words = writes::FractureWords { w_alive: self.w_alive, a_dirty: self.a_dirty, a_counters: self.a_counters, a_events: self.a_events, ev_broken_cap: self.ev_broken_cap };
+        let wide = self.solver.wide.as_ref().map(|w| (w.min, w.rows, w.blocks));
+        let solve = writes::params(&self.solver.graph, has_warm_start, wide, true, true, dt, true);
+        writes::frame_params(solve, self.gravity, words, chunk_loads, self.virial_bind.as_ref().map_or(0, |v| v.1))
+    }
+
+    /// What the frame's list (`plan::solver::frame`) depends on.
+    pub fn opts(&self) -> plan::solver::Opts {
+        plan::solver::Opts {
+            nodes: self.solver.graph.node_count() as u64,
+            bonds: self.solver.graph.bond_count() as u64,
+            native: self.solver.wide.is_some(),
+            iterations: self.solver.graph.settings.max_iterations,
+            virial: self.virial_bind.is_some(),
+            stress_view: self.stress_view,
+        }
+    }
+
     /// Record the frame's Blast work after `fr_loads` (`dt`: the frame's duration, for the
     /// gradual damage), before the fracture's gate and split.
     pub fn record(&mut self, encoder: &mut wgpu::CommandEncoder, dt: f64) {
         let bind = self.bind.as_ref().expect("BlastFrame::bind before record");
-        let words = writes::FractureWords { w_alive: self.w_alive, a_dirty: self.a_dirty, a_counters: self.a_counters, a_events: self.a_events, ev_broken_cap: self.ev_broken_cap };
-        let p = writes::frame_params(self.solver.params(true, true, dt, true), self.gravity, words, self.chunk_loads, self.virial_bind.as_ref().map_or(0, |v| v.1));
+        let p = self.frame_params(dt, self.solver.has_warm_start, self.chunk_loads);
         self.chunk_loads = false;
         self.solver.write_params(&p);
         let (n, m) = (
@@ -893,15 +926,7 @@ impl BlastFrame {
             self.solver.graph.bond_count(),
         );
         if !legacy_recorder() {
-            let opts = plan::solver::Opts {
-                nodes: n as u64,
-                bonds: m as u64,
-                native: self.solver.wide.is_some(),
-                iterations: self.solver.graph.settings.max_iterations,
-                virial: self.virial_bind.is_some(),
-                stress_view: self.stress_view,
-            };
-            self.replay(encoder, &plan::solver::frame(&opts));
+            self.replay(encoder, &plan::solver::frame(&self.opts()));
             self.solver.mark_solved();
             return;
         }

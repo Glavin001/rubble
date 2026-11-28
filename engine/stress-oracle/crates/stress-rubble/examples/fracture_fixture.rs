@@ -86,6 +86,27 @@ fn main() {
     read_back(&gpu, &mut ingest, &w.ingest.owned_buffers());
     p.put_specs(names::INGEST, &ingest, |b| ingest_setup::Buffer::ALL.iter().position(|&a| a == b).expect("an ingest buffer"));
     p.put_pod(names::INGEST_DIMS, &[[d.max_rows, d.max_substeps, d.max_bodies, d.chunk_count]]);
+    if let Some(b) = w.fracture.blast() {
+        // The stress solver (`blast_gpu`): its buffers as the helper makes them, read back.
+        use stress_layout::blast_setup as bs;
+        let owned: Vec<(bs::Buffer, &wgpu::Buffer)> = b.solver.owned_buffers().into_iter().chain(b.owned_buffers()).collect();
+        let g = &b.solver.graph;
+        let mut specs = bs::solver(g, b.solver.materials());
+        if owned.iter().any(|(x, _)| *x == bs::Buffer::Motion) {
+            specs.push(bs::motion(g));
+        }
+        if let Some(wide) = b.solver.wide_setup() {
+            specs.extend(wide.buffers);
+        }
+        specs.extend(bs::frame(g));
+        read_back(&gpu, &mut specs, &owned);
+        p.put_specs(names::SOLVER, &specs, |x| bs::Buffer::ALL.iter().position(|&a| a == x).expect("a solver buffer"));
+        // The duration the fracture's frame gives the solver (`GpuFracture`'s replay of `Cmd::Solver`).
+        let frame_dt = s.params.dt as f64;
+        p.put_pod(names::SOLVER_PARAMS, &[b.frame_params(frame_dt, false, false), b.frame_params(frame_dt, true, false)]);
+        let o = b.opts();
+        p.put_pod(names::SOLVER_RECORD, &[names::SolverRecord { nodes: o.nodes as u32, bonds: o.bonds as u32, native: o.native as u32, iterations: o.iterations, virial: o.virial as u32 }]);
+    }
     if let Some(dir) = std::path::Path::new(&out).parent() {
         std::fs::create_dir_all(dir).expect("the fixture's folder");
     }
