@@ -1,0 +1,208 @@
+//! The car's outer surface per part, from the FE triangles: what can be seen from outside
+//! the whole car, from the side or from above (outer air: [`super::skin_voxels`]).
+//!
+//! A point of a skinned group's FE triangles (or of glass that group carries; points half a
+//! cell apart over each triangle) is on the outer surface when a cell next to its own (6
+//! neighbours) is outer air and its normal's side toward it is too (the cell at 0.7 or 1.4
+//! cells along the normal, either way); that side is its outward normal. The points are
+//! pooled per group into [`VOXEL`] samples: the mean position, the area-weighted outward
+//! normal, the area.
+
+use super::classify::{Classification, Host, Kind};
+use super::skin_voxels::{grid, OUTER, VOXEL};
+use super::summary::Summary;
+use glam::DVec3;
+use std::collections::BTreeMap;
+
+/// One pooled piece of a group's outer surface.
+#[derive(Clone, Copy, Debug)]
+pub struct Sample {
+    pub p: DVec3,
+    /// Outward, unit.
+    pub n: DVec3,
+    /// m².
+    pub area: f64,
+    /// [`OWN`] (the group's own steel), [`TRIM`] or [`GLASS`] (stand-ins for its skin).
+    pub kind: u8,
+}
+
+/// A surface facing the ground more steeply than this (its outward normal's -y) is left
+/// out: the skin is open underneath (the floor pan, a sill's or a bumper's underside).
+pub const FACING_DOWN: f64 = 0.7;
+
+pub const OWN: u8 = 0;
+pub const TRIM: u8 = 1;
+pub const GLASS: u8 = 2;
+
+/// Whether a group gets a surface skin.
+pub fn skinned(k: Kind) -> bool {
+    matches!(k, Kind::Body | Kind::Frame | Kind::Door | Kind::Hood | Kind::Trunk | Kind::Bumper)
+}
+
+/// Each FE part's skinned group: a skinned group's own shells; glass and the other trim
+/// shells (door glass, lamps, covers, a bolted fender) by the group that carries their mass,
+/// else (glass and unjoined trim) the group whose box is nearest the part's centroid: they
+/// stand in as that group's skin. Second: the stand-ins alone.
+fn owners(s: &Summary, cls: &Classification, parts: &[usize]) -> (BTreeMap<usize, usize>, BTreeMap<usize, usize>) {
+    let mut owner: BTreeMap<usize, usize> = BTreeMap::new();
+    let mut glass: BTreeMap<usize, usize> = BTreeMap::new();
+    for (g, gr) in cls.groups.iter().enumerate() {
+        if skinned(gr.kind) {
+            for &p in &gr.parts {
+                if s.model.parts[p].kind == "shell" && s.model.parts[p].excluded.is_none() {
+                    owner.insert(p, g);
+                }
+            }
+        }
+    }
+    for &p in parts {
+        let fp = &s.model.parts[p];
+        if fp.kind != "shell" || owner.contains_key(&p) {
+            continue;
+        }
+        let g = match cls.host[p] {
+            Host::Group(g) if skinned(cls.groups[g].kind) => Some(g),
+            Host::Nearest => nearest_group(cls, fp.centroid()),
+            _ if fp.is_glass() => nearest_group(cls, fp.centroid()),
+            _ => None,
+        };
+        if let Some(g) = g {
+            owner.insert(p, g);
+            glass.insert(p, g);
+        }
+    }
+    (owner, glass)
+}
+
+/// The outer surface's samples per group (index = group; empty for groups not skinned),
+/// and the glass parts each group took (part index to group).
+pub fn outer_samples(s: &Summary, cls: &Classification) -> (Vec<Vec<Sample>>, BTreeMap<usize, usize>) {
+    let parts: Vec<usize> = (0..s.model.parts.len()).filter(|&p| s.model.parts[p].excluded.is_none()).collect();
+    let v = grid(s, &parts);
+    let (owner, glass) = owners(s, cls, &parts);
+    type Pool = BTreeMap<([i64; 3], u8), (DVec3, DVec3, f64, u32)>;
+    let mut pools: Vec<Pool> = vec![BTreeMap::new(); cls.groups.len()];
+    const SIX: [[i64; 3]; 6] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+    for (&p, &g) in &owner {
+        let kind = if !glass.contains_key(&p) {
+            OWN
+        } else if s.model.parts[p].is_glass() {
+            GLASS
+        } else {
+            TRIM
+        };
+        for t in s.part_tris(p) {
+            let [a, b, c] = s.tris[t].map(|i| s.pos(i as usize));
+            let cr = (b - a).cross(c - a);
+            let area = 0.5 * cr.length();
+            if area <= 0.0 {
+                continue;
+            }
+            let u = cr.normalize();
+            // points over the triangle at most half a cell apart, each its share of the area
+            let l = (a - b).length().max((b - c).length()).max((c - a).length());
+            let m = ((l / (0.5 * VOXEL)).ceil() as usize).max(1);
+            let share = area / ((m + 1) * (m + 2) / 2) as f64;
+            for i in 0..=m {
+                for j in 0..=(m - i) {
+                    let pos = a + (b - a) * (i as f64 / m as f64) + (c - a) * (j as f64 / m as f64);
+                    let cl = v.cell(pos);
+                    if !SIX.iter().any(|o| v.has([cl[0] + o[0], cl[1] + o[1], cl[2] + o[2]], OUTER)) {
+                        continue;
+                    }
+                    let side = |sg: f64| [0.7, 1.4].iter().filter(|&&k| v.has(v.cell(pos + sg * k * VOXEL * u), OUTER)).count();
+                    let (up, dn) = (side(1.0), side(-1.0));
+                    if up == 0 && dn == 0 {
+                        continue;
+                    }
+                    let on = if up >= dn { u } else { -u };
+                    if on.y < -FACING_DOWN {
+                        continue;
+                    }
+                    let e = pools[g].entry((cl, kind)).or_insert((DVec3::ZERO, DVec3::ZERO, 0.0, 0));
+                    e.0 += pos;
+                    e.1 += on * share;
+                    e.2 += share;
+                    e.3 += 1;
+                }
+            }
+        }
+    }
+    let samples = pools
+        .into_iter()
+        .map(|m| {
+            m.into_iter()
+                .filter(|x| x.1 .1.length() > 0.0)
+                .map(|((_, kind), (sum, nn, area, k))| Sample { p: sum / k as f64, n: nn.normalize(), area, kind })
+                .collect()
+        })
+        .collect();
+    (samples, glass)
+}
+
+fn nearest_group(cls: &Classification, p: DVec3) -> Option<usize> {
+    // the skinned group whose box is nearest (inside: 0), ties to the lower index
+    let mut best: Option<(f64, usize)> = None;
+    for (g, gr) in cls.groups.iter().enumerate() {
+        if !skinned(gr.kind) {
+            continue;
+        }
+        let d = (gr.lo - p).max(p - gr.hi).max(DVec3::ZERO).length();
+        if best.is_none_or(|(b, _)| d < b) {
+            best = Some((d, g));
+        }
+    }
+    best.map(|x| x.1)
+}
+
+/// The farthest a point of a sheet group's own outer surface may lie from its nearest skin
+/// node before [`surface_nodes`] asks for one there (m).
+pub const SURFACE_GAP: f64 = 0.25;
+/// No surface node nearer a hardware or suspension site than this (m).
+pub const SITE_CLEAR: f64 = 0.3;
+
+/// The node placement's request for surface nodes (`nodes::place` calls it after a sheet
+/// group's own sample): where the group's own outer surface (its steel, not the glass or
+/// trim standing in) lies farther than [`SURFACE_GAP`] from every node of the group on it
+/// (within 3 cm), a node there, farthest first, at least `min_sep` from every node of the
+/// group (its beams' least length) and not under `ground`. `have`: the group's nodes so far;
+/// `mirror`: a symmetric group, sampled on the left (x > -`snap`; within `snap` of the centre
+/// plane put on it) and mirrored as the placement does. Deterministic: ties to the lower
+/// sample. Their mass is the FE mass nearest them, as every node's (`mass::assign`). None
+/// within [`SITE_CLEAR`] of a `sites` point (the group's hardware and suspension seeds): the
+/// hinges, latches and mounts keep the nodes the placement gave them.
+pub fn surface_nodes(samples: &[Sample], have: &[DVec3], sites: &[DVec3], mirror: bool, min_sep: f64, ground: f64, snap: f64) -> Vec<DVec3> {
+    let all = super::summary::Grid::new(samples.iter().map(|s| s.p).collect(), 0.05);
+    let off = |p: DVec3| sites.iter().all(|q| q.distance(p) >= SITE_CLEAR && DVec3::new(-q.x, q.y, q.z).distance(p) >= SITE_CLEAR);
+    let cand: Vec<DVec3> = samples.iter().filter(|s| s.kind == OWN && s.p.y >= ground && (!mirror || s.p.x > -snap) && off(s.p)).map(|s| s.p).collect();
+    let both = |q: DVec3| if mirror { vec![q, DVec3::new(-q.x, q.y, q.z)] } else { vec![q] };
+    let mut near = vec![f64::MAX; cand.len()];
+    let mut skin = vec![f64::MAX; cand.len()];
+    let mut add = |q: DVec3, on: bool, near: &mut Vec<f64>, skin: &mut Vec<f64>| {
+        for m in both(q) {
+            for (i, c) in cand.iter().enumerate() {
+                let e = c.distance(m);
+                near[i] = near[i].min(e);
+                if on {
+                    skin[i] = skin[i].min(e);
+                }
+            }
+        }
+    };
+    for &h in have {
+        add(h, all.dist(h, 0.1) < 0.03, &mut near, &mut skin);
+    }
+    let mut out = Vec::new();
+    loop {
+        let best = (0..cand.len()).filter(|&i| near[i] >= min_sep).max_by(|&a, &b| skin[a].total_cmp(&skin[b]).then(b.cmp(&a)));
+        let Some(i) = best else { break };
+        if skin[i] < SURFACE_GAP {
+            break;
+        }
+        let p = cand[i];
+        let q = if mirror && p.x.abs() < snap { DVec3::new(0.0, p.y, p.z) } else { p };
+        out.push(q);
+        add(q, true, &mut near, &mut skin);
+    }
+    out
+}

@@ -3,7 +3,7 @@
 //! a class), [`super::hardware::sites`] (where closures, bumpers and lumps are held),
 //! [`super::nodes`] (placement), rigidifiers, hubs ([`super::wheels`]), [`super::mass`],
 //! [`super::connect`] (beams), [`super::hardware::build`], [`super::wheels::build`],
-//! [`super::skin`]; then reference nodes, gauges and the report ([`super::report`]).
+//! [`super::skin`] (the collision skin on the FE outer surface); then reference nodes, gauges and the report ([`super::report`]).
 //! Deterministic: the same summary and options give the same bytes.
 
 use super::classify::{self, Classification, Hints, Kind};
@@ -12,7 +12,7 @@ use super::draft::{DGroup, Draft};
 use super::hardware::{self, Site, SiteKind};
 use super::nodes::{self, Cands};
 use super::summary::{Grid, Summary};
-use super::{connect, mass, report, skin, wheels};
+use super::{connect, mass, report, skin, skin_surface, wheels};
 use engine_vehiclegen::crash::Zone;
 use glam::DVec3;
 
@@ -196,7 +196,8 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     }
     let carrier = cls.groups.iter().position(|g| g.kind == Kind::Frame).unwrap_or(0);
     seeds[carrier].extend(wheels::seeds(&cls));
-    let cands = nodes::place(s, &cls, &seeds, o.nodes, &mut d);
+    let surface = skin_surface::outer_samples(s, &cls);
+    let cands = nodes::place(s, &cls, &seeds, o.nodes, &mut d, &surface.0);
     rigidifiers(&cls, &mut d);
     wheels::hub_nodes(&cls, &mut d);
     let mrep = mass::assign(s, &cls, &mut d)?;
@@ -215,7 +216,7 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     }
     hardware::build(&mut d, &sites);
     let driven = wheels::build(s, &cls, &mut d, &mrep.wheel_kg.clone());
-    let dropped = skin::build(&mut d, &sites);
+    let skin_rep = skin::build(&mut d, &sites, s, surface);
     for i in 0..d.nodes.len() {
         if matches!(d.groups[d.nodes[i].group].kind, Kind::Body | Kind::Frame) {
             let z = connect::zone_at(&cls, d.p(i));
@@ -229,6 +230,6 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     let source = format!("FE model `{}` reduced by Rubble's fe_import::reduce (nodes {})", s.model.name, o.nodes);
     let car = d.to_coarse(&name, &source, refs, gauges);
     car.validate()?;
-    let rep = report::report(s, &cls, &d, &car, &sites, mrep, topo, dropped, driven, &cands);
+    let rep = report::report(s, &cls, &d, &car, &sites, mrep, topo, skin_rep, driven, &cands);
     Ok(Reduced { car, report: rep })
 }

@@ -1,187 +1,168 @@
-//! The collision skin, v1: the convex hull of the outer groups' colliding nodes (body,
-//! frame, closures, bumpers; not lumps, hubs or rigidifiers), wound outward. A hull is
-//! closed, faces out and does not cross itself by construction, so the skin's hard rules
-//! hold; what it does not do is follow the car's concave places (the windscreen's base, a
-//! notchback's rear window, the wheel arches, a pickup's bed), which it spans flat. Nodes
-//! nearer than [`SKIN_GAP`] to one already taken are left out (closures and bumpers are
-//! taken first), and a hull node within [`CLEAR`] of a triangle or an edge it is not on is
-//! dropped and the hull made again, so no two of the skin's primitives start within the
-//! lint's 2 mm. A triangle owned by a closure or bumper when one of its nodes is one (the
-//! moving part owns the bridge), and in that part's latch or first bolt group when it also
-//! has a node of another part.
+//! The collision skin: one patch per physics part (body, frame, each closure, each bumper)
+//! on the car's real outer surface.
+//!
+//! 1. The outer surface from the FE triangles ([`super::skin_surface`]): what is seen from
+//!    outside the whole car from the side or above, per part, glass with the part that
+//!    carries it (glass stands in as skin, as on the generated cars).
+//! 2. A part's skin nodes: its colliding nodes (not rigidifiers) within [`ON_SURFACE`] of
+//!    its own outer surface and no farther from it than from another part's (a body node
+//!    under a door's edge is the door's place). Lumps, hubs and wheels get no skin.
+//! 3. Each part's patch ([`super::skin_mesh`]): the restricted Delaunay triangulation of its
+//!    skin nodes on its own outer surface, wound outward, small holes filled. The parts'
+//!    patches share no node: a door's outline is an opening of the body's patch and the door
+//!    has its own, the shut gap between them as the nodes stand.
+//! 4. The lint's own skin rules run on the draft ([`super::skin_checks`]); while a hard one
+//!    fails, the skin node it names that is the worst placed (a body or frame node before a
+//!    closure's, then the farthest from its surface) is left out and the patches made
+//!    again, at most [`REPAIRS`] times. If the rules still fail, the whole skin falls back to
+//!    the convex hull ([`super::skin_hull`], v1), reported.
+//!
+//! The v1 hull is built first and measured the same way, so the report says what the
+//! surface skin changed (`hull_*`). `FE_SKIN=hull` keeps the hull.
 
-use super::classify::Kind;
 use super::draft::{DTri, Draft};
 use super::hardware::Site;
+use super::skin_checks::{self, PartSkin};
+use super::skin_mesh;
+use super::skin_surface::{self, Sample};
+use super::summary::{Grid, Summary};
 use glam::DVec3;
-use std::collections::HashMap;
+use serde::Serialize;
+use std::collections::BTreeSet;
 
-pub const SKIN_GAP: f64 = 0.03;
-pub const CLEAR: f64 = 0.004;
+/// A skin node lies within this of its part's outer surface (m; rulebook C10, 3 cm).
+pub const ON_SURFACE: f64 = 0.03;
+/// Nodes left out to satisfy the rules, at most.
+pub const REPAIRS: usize = 80;
 
-/// The convex hull of `pts` (indices into it), wound so a→b × a→c faces out. Points on a
-/// face's plane are left inside.
-pub fn hull(pts: &[DVec3]) -> Vec<[usize; 3]> {
-    let n = pts.len();
-    if n < 4 {
-        return Vec::new();
-    }
-    let scale = pts.iter().fold(0.0f64, |a, p| a.max(p.abs().max_element())).max(1.0);
-    let eps = 1e-9 * scale;
-    let i0 = (0..n).min_by(|&a, &b| pts[a].x.total_cmp(&pts[b].x).then(a.cmp(&b))).unwrap();
-    let far = |f: &dyn Fn(usize) -> f64| (0..n).max_by(|&a, &b| f(a).total_cmp(&f(b)).then(b.cmp(&a))).unwrap();
-    let i1 = far(&|i| pts[i].distance(pts[i0]));
-    let i2 = far(&|i| (pts[i] - pts[i0]).cross(pts[i1] - pts[i0]).length());
-    let nrm = (pts[i1] - pts[i0]).cross(pts[i2] - pts[i0]);
-    let i3 = far(&|i| (pts[i] - pts[i0]).dot(nrm).abs());
-    if (pts[i3] - pts[i0]).dot(nrm).abs() < eps * scale {
-        return Vec::new();
-    }
-    let inside = (pts[i0] + pts[i1] + pts[i2] + pts[i3]) / 4.0;
-    let plane = |f: [usize; 3]| {
-        let nn = (pts[f[1]] - pts[f[0]]).cross(pts[f[2]] - pts[f[0]]).normalize_or_zero();
-        (nn, nn.dot(pts[f[0]]))
-    };
-    let mut faces: Vec<([usize; 3], DVec3, f64, bool)> = Vec::new();
-    for f in [[i0, i1, i2], [i0, i1, i3], [i0, i2, i3], [i1, i2, i3]] {
-        let (nn, off) = plane(f);
-        let f = if nn.dot(inside) - off > 0.0 { [f[0], f[2], f[1]] } else { f };
-        let (nn, off) = plane(f);
-        faces.push((f, nn, off, true));
-    }
-    for p in 0..n {
-        if [i0, i1, i2, i3].contains(&p) {
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct SkinReport {
+    /// "surface", or "hull" with the reason.
+    pub method: String,
+    pub parts: Vec<PartSkin>,
+    /// Skin nodes left out by the repairs, with the rule that named them.
+    pub left_out: Vec<(String, String)>,
+    /// The hull's nodes left out for clearance (v1).
+    pub hull_dropped: usize,
+    /// Whole car: FE outer surface to any skin triangle (m), mean, p99, max; the same for
+    /// the v1 hull; collision triangles of each.
+    pub fe_to_skin: [f64; 3],
+    pub hull_fe_to_skin: [f64; 3],
+    pub triangles: usize,
+    pub hull_triangles: usize,
+    /// The whole skin's edge length p50 (m).
+    pub edge_p50_m: f64,
+    /// The hard skin rules still failing (empty: all pass).
+    pub failing: Vec<String>,
+    /// Glass and trim parts and the part whose skin they stand in for.
+    pub glass: Vec<(String, String)>,
+}
+
+/// Each skinned group's candidate skin nodes (see the module docs), by group.
+fn skin_nodes(d: &Draft, samples: &[Vec<Sample>]) -> (Vec<Vec<usize>>, Vec<f64>) {
+    let grids: Vec<Option<Grid>> = samples.iter().map(|s| (!s.is_empty()).then(|| Grid::new(s.iter().map(|x| x.p).collect(), 0.05))).collect();
+    let mut own = vec![f64::MAX; d.nodes.len()];
+    let mut by = vec![Vec::new(); d.groups.len()];
+    for (i, n) in d.nodes.iter().enumerate() {
+        let g = n.group;
+        if !n.contact || d.rigid.contains(&i) || !skin_surface::skinned(d.groups[g].kind) {
             continue;
         }
-        let q = pts[p];
-        let vis: Vec<usize> = (0..faces.len()).filter(|&k| faces[k].3 && faces[k].1.dot(q) - faces[k].2 > eps).collect();
-        if vis.is_empty() {
+        let Some(gg) = &grids[g] else { continue };
+        let mine = gg.dist(n.pos, 0.2);
+        let other = grids.iter().enumerate().filter(|(h, _)| *h != g).filter_map(|(_, x)| x.as_ref()).map(|x| x.dist(n.pos, 0.2)).fold(f64::MAX, f64::min);
+        own[i] = mine;
+        if mine < ON_SURFACE && mine <= other + 0.005 {
+            by[g].push(i);
+        }
+    }
+    (by, own)
+}
+
+/// Every part's patch into `d.tris` (the skin replaced).
+fn patches(d: &mut Draft, samples: &[Vec<Sample>], nodes: &[Vec<usize>], out: &BTreeSet<usize>) {
+    d.tris.clear();
+    for (g, ns) in nodes.iter().enumerate() {
+        let ids: Vec<usize> = ns.iter().copied().filter(|i| !out.contains(i)).collect();
+        if ids.len() < 3 {
             continue;
         }
-        let mut edges: HashMap<(usize, usize), usize> = HashMap::new();
-        for (k, f) in faces.iter().enumerate().filter(|(_, f)| f.3) {
-            for e in 0..3 {
-                edges.insert((f.0[e], f.0[(e + 1) % 3]), k);
-            }
-        }
-        let mut horizon = Vec::new();
-        for &k in &vis {
-            let f = faces[k].0;
-            for e in 0..3 {
-                let (a, b) = (f[e], f[(e + 1) % 3]);
-                if let Some(&o) = edges.get(&(b, a)) {
-                    if !vis.contains(&o) {
-                        horizon.push((a, b));
-                    }
-                }
-            }
-        }
-        for &k in &vis {
-            faces[k].3 = false;
-        }
-        for (a, b) in horizon {
-            let f = [a, b, p];
-            let (nn, off) = plane(f);
-            faces.push((f, nn, off, true));
+        let pos: Vec<DVec3> = ids.iter().map(|&i| d.p(i)).collect();
+        let p = skin_mesh::patch(&pos, &samples[g]);
+        for t in p.tris {
+            d.tris.push(DTri { n: t.map(|k| ids[k]), group: g, break_group: None });
         }
     }
-    faces.into_iter().filter(|f| f.3).map(|f| f.0).collect()
 }
 
-fn seg_dist(p: DVec3, q: DVec3, a: DVec3, b: DVec3) -> f64 {
-    // closest points of two segments (clamped)
-    let (d1, d2, r) = (q - p, b - a, p - a);
-    let (aa, ee, ff) = (d1.dot(d1), d2.dot(d2), d2.dot(r));
-    let (c, bb) = (d1.dot(r), d1.dot(d2));
-    let den = aa * ee - bb * bb;
-    let mut s = if den > 1e-12 { ((bb * ff - c * ee) / den).clamp(0.0, 1.0) } else { 0.0 };
-    let mut t = (bb * s + ff) / ee.max(1e-12);
-    if t < 0.0 {
-        t = 0.0;
-        s = (-c / aa.max(1e-12)).clamp(0.0, 1.0);
-    } else if t > 1.0 {
-        t = 1.0;
-        s = ((bb - c) / aa.max(1e-12)).clamp(0.0, 1.0);
-    }
-    (p + d1 * s).distance(a + d2 * t)
+/// The node to leave out of those a failing rule names.
+fn worst(d: &Draft, named: &[usize], own: &[f64], out: &BTreeSet<usize>) -> Option<usize> {
+    let body = |i: usize| matches!(d.groups[d.nodes[i].group].kind, super::classify::Kind::Body | super::classify::Kind::Frame);
+    named
+        .iter()
+        .copied()
+        .filter(|i| !out.contains(i) && own[*i] < f64::MAX)
+        .max_by(|&a, &b| (body(a), own[a]).partial_cmp(&(body(b), own[b])).unwrap().then(a.cmp(&b)))
 }
 
-fn tri_dist(p: DVec3, a: DVec3, b: DVec3, c: DVec3) -> f64 {
-    let n = (b - a).cross(c - a);
-    let nn = n.length_squared();
-    if nn > 1e-18 {
-        let t = (p - a).dot(n) / nn;
-        let q = p - n * t;
-        let inside = [(a, b), (b, c), (c, a)].iter().all(|&(u, v)| (v - u).cross(q - u).dot(n) >= 0.0);
-        if inside {
-            return (p - q).length();
-        }
-    }
-    seg_dist(p, p, a, b).min(seg_dist(p, p, b, c)).min(seg_dist(p, p, c, a))
+fn whole(samples: &[Vec<Sample>], d: &Draft) -> [f64; 3] {
+    let all: Vec<Sample> = samples.iter().flatten().copied().collect();
+    let world: Vec<[DVec3; 3]> = d.tris.iter().map(|t| t.n.map(|i| d.p(i))).collect();
+    let dist = skin_checks::distances(&all, &world);
+    let (a, b, c) = skin_checks::weighted(&all, &dist);
+    [a, b, c]
 }
 
-/// The first offending hull node (by index), if any primitive pair is nearer than CLEAR.
-fn offender(pts: &[DVec3], tris: &[[usize; 3]]) -> Option<usize> {
-    let mut verts: Vec<usize> = tris.iter().flatten().copied().collect();
-    verts.sort_unstable();
-    verts.dedup();
-    for &v in &verts {
-        for t in tris {
-            if !t.contains(&v) && tri_dist(pts[v], pts[t[0]], pts[t[1]], pts[t[2]]) < CLEAR {
-                return Some(v);
+/// The skin into `d.tris` (see the module docs).
+/// `surface`: the outer surface per group and the stand-in parts (`skin_surface::outer_samples`).
+pub fn build(d: &mut Draft, sites: &[Site], s: &Summary, surface: (Vec<Vec<Sample>>, std::collections::BTreeMap<usize, usize>)) -> SkinReport {
+    let (samples, glass) = surface;
+    let mut rep = SkinReport::default();
+    rep.glass = glass.iter().map(|(&p, &g)| (format!("{} {}", s.model.parts[p].id, s.model.parts[p].name), d.groups[g].name.clone())).collect();
+    // the v1 hull, measured
+    rep.hull_dropped = super::skin_hull::build(d, sites);
+    rep.hull_fe_to_skin = whole(&samples, d);
+    rep.hull_triangles = d.tris.len();
+    let hull_tris = std::mem::take(&mut d.tris);
+    let (nodes, own) = skin_nodes(d, &samples);
+    let mut out: BTreeSet<usize> = BTreeSet::new();
+    let keep_hull = std::env::var("FE_SKIN").is_ok_and(|v| v == "hull");
+    let mut fails = Vec::new();
+    if !keep_hull {
+        for _ in 0..=REPAIRS {
+            patches(d, &samples, &nodes, &out);
+            fails = skin_checks::failures(d);
+            let Some((f, who)) = fails.first() else { break };
+            let Some(i) = worst(d, who, &own, &out) else { break };
+            if std::env::var("FE_SKIN_DEBUG").is_ok() {
+                eprintln!("skin repair: {} {} {:?} -> leave out {}", f.rule, f.value, f.offenders, d.nodes[i].name);
             }
+            out.insert(i);
+            rep.left_out.push((d.nodes[i].name.clone(), f.rule.to_string()));
         }
     }
-    let mut edges: Vec<(usize, usize)> = tris.iter().flat_map(|t| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]).map(|(a, b)| (a.min(b), a.max(b))).collect();
-    edges.sort_unstable();
-    edges.dedup();
-    for (x, &(a, b)) in edges.iter().enumerate() {
-        for &(c, e) in &edges[x + 1..] {
-            if [c, e].contains(&a) || [c, e].contains(&b) {
-                continue;
-            }
-            if seg_dist(pts[a], pts[b], pts[c], pts[e]) < CLEAR {
-                return Some(a.max(c));
-            }
+    rep.failing = fails.iter().map(|(f, _)| format!("{}: {}", f.rule, f.value)).collect();
+    if keep_hull || !fails.is_empty() {
+        rep.method = if keep_hull { "hull (FE_SKIN=hull)".into() } else { format!("hull: the surface skin still fails {:?}", rep.failing) };
+        d.tris = hull_tris;
+        rep.failing = skin_checks::failures(d).iter().map(|(f, _)| format!("{}: {}", f.rule, f.value)).collect();
+    } else {
+        rep.method = "surface".into();
+    }
+    for (g, ns) in nodes.iter().enumerate() {
+        if skin_surface::skinned(d.groups[g].kind) {
+            let left = ns.iter().filter(|i| out.contains(i)).count();
+            let m = if rep.method == "surface" { "surface" } else { "hull" };
+            rep.parts.push(skin_checks::measure(d, g, &samples[g], m, ns.len() - left, left));
         }
     }
-    None
-}
-
-/// The skin into `d.tris`; returns the nodes left out for clearance.
-pub fn build(d: &mut Draft, sites: &[Site]) -> usize {
-    let outer = |k: Kind| matches!(k, Kind::Body | Kind::Frame | Kind::Door | Kind::Hood | Kind::Trunk | Kind::Bumper);
-    let movable = |k: Kind| matches!(k, Kind::Door | Kind::Hood | Kind::Trunk | Kind::Bumper);
-    let mut order: Vec<usize> = (0..d.nodes.len()).filter(|&i| d.nodes[i].contact && !d.rigid.contains(&i) && outer(d.groups[d.nodes[i].group].kind)).collect();
-    order.sort_by_key(|&i| (!movable(d.groups[d.nodes[i].group].kind), i));
-    let mut take: Vec<usize> = Vec::new();
-    for i in order {
-        if take.iter().all(|&j| d.len(i, j) >= SKIN_GAP) {
-            take.push(i);
-        }
-    }
-    let mut dropped = 0;
-    let tris = loop {
-        let pts: Vec<DVec3> = take.iter().map(|&i| d.p(i)).collect();
-        let t = hull(&pts);
-        match offender(&pts, &t) {
-            Some(v) if dropped < 60 => {
-                take.remove(v);
-                dropped += 1;
-            }
-            _ => break t.into_iter().map(|f| f.map(|k| take[k])).collect::<Vec<[usize; 3]>>(),
-        }
-    };
-    for t in tris {
-        let gs = t.map(|i| d.nodes[i].group);
-        let own = gs.iter().copied().find(|&g| movable(d.groups[g].kind)).unwrap_or(gs[0]);
-        let mixed = gs.iter().any(|&g| g != own);
-        let bg = if mixed && movable(d.groups[own].kind) {
-            sites.iter().filter(|s| s.g == own).max_by_key(|s| (s.kind == super::hardware::SiteKind::Latch) as u8).map(|s| s.name.clone())
-        } else {
-            None
-        };
-        d.tris.push(DTri { n: t, group: own, break_group: bg });
-    }
-    dropped
+    rep.fe_to_skin = whole(&samples, d);
+    rep.triangles = d.tris.len();
+    let mut e: Vec<(usize, usize)> = d.tris.iter().flat_map(|t| [(t.n[0], t.n[1]), (t.n[1], t.n[2]), (t.n[2], t.n[0])]).map(|(a, b)| (a.min(b), a.max(b))).collect();
+    e.sort_unstable();
+    e.dedup();
+    let mut el: Vec<f64> = e.iter().map(|&(a, b)| d.len(a, b)).collect();
+    el.sort_by(|a, b| a.total_cmp(b));
+    rep.edge_p50_m = el.get(el.len() / 2).copied().unwrap_or(0.0);
+    rep
 }

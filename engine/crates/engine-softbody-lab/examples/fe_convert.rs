@@ -4,10 +4,12 @@
 //! and (unless `--coarse-only`) the vehicle folder `DIR/<name>/...` with `DIR/files.json`.
 //!
 //! ```bash
-//! cargo run --release -p engine-softbody-lab --example fe_convert -- SUMMARY_DIR --out DIR [--nodes 550] [--hints FILE] [--name NAME] [--coarse-only] [--park SECONDS]
+//! cargo run --release -p engine-softbody-lab --example fe_convert -- SUMMARY_DIR --out DIR [--nodes 550] [--hints FILE] [--name NAME] [--coarse-only] [--park SECONDS] [--skin-ply]
 //! ```
 //! Then `RUBBLE_LOCAL_MODS=<parent of DIR> crash_ref S11 --set car=local:<DIR's name>/<name>/<name>.pc`.
 //! A hard lint failure is a non-zero exit (the folder is written anyway, for study).
+//! `--skin-ply` also writes `DIR/skin.ply` (the collision skin, a colour per part) and
+//! `DIR/fe_outer.ply` (the FE triangles of the skinned parts and glass), for a look.
 //! Guide: `engine/docs/fe-import.md`, "The reduction".
 
 use engine_softbody_authoring::authoring::fe_import::{self, classify::Hints, reduce, summary::Summary};
@@ -84,6 +86,20 @@ fn run() -> Result<(), String> {
         };
         println!("  {} {}: {} (band {}) {p}", x.id, x.quantity, x.value, x.band);
     }
+    let k = &r.report.skin;
+    println!(
+        "  skin: {}; {} triangles (v1 hull {}), edge p50 {:.3} m; FE outer surface to skin mean {:.3} / p99 {:.3} / max {:.3} m (hull {:.3} / {:.3} / {:.3}); {} nodes left out; failing {:?}",
+        k.method, k.triangles, k.hull_triangles, k.edge_p50_m, k.fe_to_skin[0], k.fe_to_skin[1], k.fe_to_skin[2], k.hull_fe_to_skin[0], k.hull_fe_to_skin[1], k.hull_fe_to_skin[2], k.left_out.len(), k.failing
+    );
+    for p in &k.parts {
+        println!(
+            "    {:<10} {:<8} skin nodes {:>3} (left out {}), triangles {:>3}, edge p50 {:.3}, holes {}, openings {}, slivers {}, surface {:.2} m2 (stand-ins {:.2}), FE to skin {:.3} / {:.3} / {:.3} m, lost {:.2} m2",
+            p.part, p.method, p.skin_nodes, p.nodes_left_out, p.triangles, p.edge_p50_m, p.holes, p.openings, p.slivers, p.surface_m2, p.stand_in_m2, p.fe_to_skin_mean_m, p.fe_to_skin_p99_m, p.fe_to_skin_max_m, p.lost_m2
+        );
+    }
+    if a.iter().any(|x| x == "--skin-ply") {
+        skin_ply(&s, &o, &r.car, &out)?;
+    }
     if a.iter().any(|x| x == "--coarse-only") {
         write(&out.join("reduce_report.json"), pretty(&rep).as_bytes())?;
         return Ok(());
@@ -148,6 +164,56 @@ fn park(desc: &engine_softbody::desc::SoftVehicleDesc, secs: f64) -> Result<(f32
     }
     let (w, at) = drift.first().copied().unwrap_or((0.0, 0));
     Ok((w, desc.nodes[at as usize].name.clone(), sim.beams.iter().filter(|b| b.broken).count(), lowest_point(&sim)))
+}
+
+/// `skin.ply` (the coarse car's collision triangles, a colour per part) and `fe_outer.ply`
+/// (the FE triangles of the skinned groups' shells and of glass), ASCII.
+fn skin_ply(s: &Summary, o: &reduce::Options, car: &fe_import::CoarseCar, out: &Path) -> Result<(), String> {
+    use engine_softbody_authoring::authoring::fe_import::{classify, skin_surface};
+    let at: std::collections::HashMap<&str, [f64; 3]> = car.nodes.iter().map(|n| (n.name.as_str(), n.pos)).collect();
+    let parts: Vec<&str> = car.parts.iter().map(|p| p.name.as_str()).collect();
+    let colour = |k: usize| {
+        let h = (k as f64 * 0.618034) % 1.0;
+        let f = |o: f64| (((h + o) * std::f64::consts::TAU).sin() * 0.5 + 0.5) * 200.0 + 40.0;
+        [f(0.0) as u8, f(0.33) as u8, f(0.67) as u8]
+    };
+    let mut t = String::new();
+    let n = car.triangles.len();
+    t += &format!("ply\nformat ascii 1.0\nelement vertex {}\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nelement face {n}\nproperty list uchar int vertex_indices\nend_header\n", 3 * n);
+    for tr in &car.triangles {
+        let c = colour(parts.iter().position(|p| *p == tr.part).unwrap_or(0));
+        for nm in &tr.nodes {
+            let p = at[nm.as_str()];
+            t += &format!("{} {} {} {} {} {}\n", p[0], p[1], p[2], c[0], c[1], c[2]);
+        }
+    }
+    for k in 0..n {
+        t += &format!("3 {} {} {}\n", 3 * k, 3 * k + 1, 3 * k + 2);
+    }
+    write(&out.join("skin.ply"), t.as_bytes())?;
+    let cls = classify::classify(s, &o.hints)?;
+    let mut keep: Vec<usize> = cls.groups.iter().filter(|g| skin_surface::skinned(g.kind)).flat_map(|g| g.parts.iter().copied()).collect();
+    keep.extend((0..s.model.parts.len()).filter(|&p| s.model.parts[p].is_glass() && s.model.parts[p].excluded.is_none()));
+    keep.sort_unstable();
+    keep.dedup();
+    let tris: Vec<[u32; 3]> = keep.iter().flat_map(|&p| s.part_tris(p).map(|t| s.tris[t])).collect();
+    let mut used: Vec<u32> = tris.iter().flatten().copied().collect();
+    used.sort_unstable();
+    used.dedup();
+    let idx: std::collections::HashMap<u32, usize> = used.iter().enumerate().map(|(k, &i)| (i, k)).collect();
+    let mut b: Vec<u8> = format!("ply\nformat binary_little_endian 1.0\nelement vertex {}\nproperty float x\nproperty float y\nproperty float z\nelement face {}\nproperty list uchar int vertex_indices\nend_header\n", used.len(), tris.len()).into_bytes();
+    for &i in &used {
+        for k in 0..3 {
+            b.extend_from_slice(&s.nodes[i as usize][k].to_le_bytes());
+        }
+    }
+    for tr in &tris {
+        b.push(3);
+        for &i in tr {
+            b.extend_from_slice(&(idx[&i] as i32).to_le_bytes());
+        }
+    }
+    write(&out.join("fe_outer.ply"), &b)
 }
 
 fn pretty(v: &serde_json::Value) -> String {

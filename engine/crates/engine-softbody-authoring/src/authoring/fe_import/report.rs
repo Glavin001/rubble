@@ -10,6 +10,7 @@ use super::draft::Draft;
 use super::hardware::{Site, SiteKind};
 use super::mass::MassReport;
 use super::nodes::Cands;
+use super::skin::SkinReport;
 use super::summary::Summary;
 use engine_vehiclegen::crash::Zone;
 use serde::Serialize;
@@ -56,6 +57,8 @@ pub struct Report {
     pub substitutions: Vec<String>,
     pub dropped: Vec<(String, f64)>,
     pub decisions: Vec<Decision>,
+    /// The collision skin per part, against the v1 hull.
+    pub skin: SkinReport,
 }
 
 fn p50(v: &mut [f64]) -> f64 {
@@ -79,7 +82,7 @@ pub fn report(
     sites: &[Site],
     mass: MassReport,
     topology: Vec<Topo>,
-    skin_dropped: usize,
+    skin: SkinReport,
     driven: String,
     cands: &[Option<Cands>],
 ) -> Report {
@@ -121,12 +124,13 @@ pub fn report(
     counts.insert("beams".into(), car.beams.len());
     counts.insert("triangles".into(), car.triangles.len());
     counts.insert("wheels".into(), car.wheels.len());
-    counts.insert("skin_nodes_left_out_for_clearance".into(), skin_dropped);
+    counts.insert("skin_nodes_left_out".into(), skin.left_out.len());
     counts.insert("rigidifiers".into(), d.rigid.len());
-    let rules = rules(cls, d, car, sites, &mass, &topology, cands);
+    let mut rules = rules(cls, d, car, sites, &mass, &topology, cands);
+    rules.extend(skin_rules(&skin));
     let mut subs = vec![
         "wheels: raycast wheels at the summary's axles (centres symmetric per axle) with the FE tyres' and rims' mass, on 4-node hubs held by 8 links (rulebook: 6 named members)".to_string(),
-        "collision skin: the convex hull of the outer groups' nodes (concave places spanned flat)".into(),
+        format!("collision skin: {} (one patch per part on the FE outer surface; glass stands in as skin; open underneath)", skin.method),
         "yield: a placeholder by group and zone (connect::yield_for) until the strength module sets each member's from its section".into(),
         "hardware strengths: the rulebook's defaults (the FE models give none)".into(),
         format!("rigidifiers: {} nodes 0.22 m behind the closures' and bumpers' skin carry {:.1} kg taken from their groups' nodes", d.rigid.len(), mass.rigidifier_kg),
@@ -162,6 +166,7 @@ pub fn report(
         substitutions: subs,
         dropped,
         decisions: cls.decisions.clone(),
+        skin,
     }
 }
 
@@ -267,5 +272,25 @@ fn rules(cls: &Classification, d: &Draft, car: &CoarseCar, sites: &[Site], mass:
     }
     let fin = d.beams.iter().filter(|b| in_body(b) && b.break_n.is_some()).count();
     r.push(rule("Y10", "body beams with a break force", format!("{fin}"), "<= 3 %", Some((fin as f64) <= 0.03 * bb)));
+    r
+}
+
+/// The collision skin's rows (rulebook C1-C10): coverage against the FE outer surface (no
+/// render mesh yet), the hard rules as the lint runs them on the draft, slivers, the edge
+/// length.
+fn skin_rules(k: &SkinReport) -> Vec<Rule> {
+    let mut r = Vec::new();
+    let [mean, p99, max] = k.fe_to_skin;
+    r.push(rule("C1", "coverage: FE outer surface to the skin p99 (m; mean, max)", format!("{p99:.3} ({mean:.3}, {max:.3}); v1 hull {:.3}", k.hull_fe_to_skin[1]), "<= 0.127", Some(p99 <= 0.127)));
+    for (id, name) in [("C2", "skin_winding"), ("C3", "skin_facing"), ("C4", "skin_self_crossing"), ("C5", "skin_clearance"), ("C6", "skin_holes"), ("C7", "rest_penetration")] {
+        let bad = k.failing.iter().any(|f| f.starts_with(name));
+        r.push(rule(id, name, if bad { "fails".into() } else { "0".into() }, "0", Some(!bad)));
+    }
+    let sl: usize = k.parts.iter().map(|p| p.slivers).sum();
+    r.push(rule("C8", "skin slivers", format!("{sl}"), "0", Some(sl == 0)));
+    let ep = k.edge_p50_m;
+    r.push(rule("C9", "skin edge p50 (m)", format!("{ep:.3}"), "0.36-0.54", Some((0.36..=0.54).contains(&ep))));
+    let holes: usize = k.parts.iter().map(|p| p.holes).sum();
+    r.push(rule("C10", "skin: surface patches per part; holes under 2.5 m", format!("{}; {holes}", k.method), "surface; 0", Some(k.method == "surface" && holes == 0)));
     r
 }
