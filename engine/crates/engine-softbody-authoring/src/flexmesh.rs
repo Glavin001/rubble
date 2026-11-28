@@ -1178,6 +1178,14 @@ pub fn jbeam_visual_skin(
             rep.props += 1;
         }
     }
+    // A vehicle with no mesh to draw (no flexbody or prop bound: a car converted from a
+    // finite-element model before its painted mesh exists) draws its collision skin: the
+    // solver's own triangles, each vertex on its node and bound to its own triangle, so
+    // the picture is the surface contact sees, deformed as the solver deforms it.
+    if out.positions.is_empty() {
+        collision_skin(sim_nodes, &sim.triangles, paint, &mut out);
+        rep.vertices += out.positions.len();
+    }
     rep.triangles = out.indices.len() / 3;
     out.unit.resize(out.positions.len(), u32::MAX);
     if !out.wt_node.is_empty() {
@@ -1304,6 +1312,42 @@ pub fn jbeam_visual_skin(
     Ok((out, rep))
 }
 
+/// The solver's collision triangles as the drawn mesh (`jbeam_visual_skin`'s fallback for
+/// a vehicle with no flexbody or prop): three vertices a triangle (flat shaded), each at
+/// its node and bound to that triangle's nodes, painted `paint`; one piece,
+/// `collision skin`. Degenerate triangles are left out.
+fn collision_skin(nodes: &[Vec3], tris: &[engine_softbody::explicit_beams::Triangle], paint: [f32; 3], out: &mut ShowcaseVisual) {
+    let first = out.positions.len() as u32;
+    for t in tris {
+        let p = t.nodes.map(|i| nodes[i as usize]);
+        let n = (p[1] - p[0]).cross(p[2] - p[0]).normalize_or_zero();
+        if n == Vec3::ZERO {
+            continue;
+        }
+        for &q in &p {
+            let (c, nl) = crate::authoring::skin::frame_coords(nodes, t.nodes, q, n);
+            out.indices.push(out.positions.len() as u32);
+            out.positions.push(q.to_array());
+            out.normals.push(n.to_array());
+            out.uvs.push([0.0; 2]);
+            out.bind_nodes.push(t.nodes);
+            out.bind_coords.push(c);
+            out.bind_normal.push(nl);
+            out.bind_rest.push([p[1].distance(p[0]), p[2].distance(p[0])]);
+            out.ao.push(1.0);
+            out.smooth.push(0);
+            out.rigid.push(0);
+            out.material.push(mat::PAINT);
+            out.colors.push(paint);
+            out.tex.push(u16::MAX);
+        }
+    }
+    let count = out.positions.len() as u32 - first;
+    if count > 0 {
+        out.pieces.push(("collision skin".to_string(), first, count));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1348,5 +1392,32 @@ mod tests {
         }
         // Rubble's frame: JBeam z up is Rubble's y.
         assert!((v.positions[0][1] - 0.5).abs() < 1e-6);
+    }
+
+    /// A vehicle with no flexbody or prop (a car converted from a finite-element model
+    /// before its painted mesh exists) draws its collision triangles: one vertex a corner,
+    /// each at its node, and the rest pose reproduces them.
+    #[test]
+    fn a_vehicle_with_no_mesh_draws_its_collision_triangles() {
+        let jbeam = r#"{ "toy": { "slotType": "main", "information": {"name": "toy"},
+          "nodes": [ ["id", "posX", "posY", "posZ"],
+            ["a", 0, 0, 0], ["b", 1, 0, 0], ["c", 0, 1, 0], ["d", 0, 0, 1] ],
+          "beams": [ ["id1:", "id2:"], ["a","b"],["a","c"],["a","d"],["b","c"],["b","d"],["c","d"] ],
+          "triangles": [ ["id1:", "id2:", "id3:"], ["a","b","c"], ["a","b","d"] ] } }"#;
+        let files = [("toy.jbeam", jbeam)];
+        let desc = engine_softbody::jbeam::load_jbeam(&files, None).unwrap();
+        let sim = engine_softbody::explicit_beams::ExplicitBeams::new(&desc, Vec3::ZERO, Vec3::ZERO, Default::default());
+        assert_eq!(sim.triangles.len(), 2);
+        let (v, rep) = jbeam_visual(&[], &[], &desc, &sim, &[], &HashMap::new(), [0.5; 3]).unwrap();
+        assert_eq!((rep.vertices, rep.triangles), (6, 2), "{rep:?}");
+        assert_eq!(v.pieces, vec![("collision skin".to_string(), 0, 6)]);
+        let nodes: Vec<Vec3> = sim.nodes.iter().map(|n| n.pos).collect();
+        for (k, t) in sim.triangles.iter().flat_map(|t| t.nodes).enumerate() {
+            assert!(Vec3::from_array(v.positions[k]).distance(nodes[t as usize]) < 1e-6, "vertex {k} on its node");
+        }
+        let (p, _) = crate::authoring::skin::deform(&v, &nodes);
+        for (a, b) in p.iter().zip(&v.positions) {
+            assert!(a.distance(Vec3::from_array(*b)) < 1e-5);
+        }
     }
 }
