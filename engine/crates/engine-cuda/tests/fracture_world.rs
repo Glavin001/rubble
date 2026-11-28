@@ -2,7 +2,7 @@
 //! fracture world written on the Mac (stress-rubble `fracture_fixture`): a threshold wall
 //! shot breaks bonds and splits bodies, and two replays from the file are bit for bit the
 //! same every frame (bond states and bodies). `RUBBLE_FRACTURE_FIXTURE` names the file
-//! (default `engine/out/fracture/wall_shot_spall.threshold.ffx`); without it, or without a
+//! (default `tests/fixtures/wall_shot_spall.threshold.ffx`, then `engine/out/fracture/`); without it, or without a
 //! device, the test returns early. The sanitizer's check of the stage
 //! (`run_cuda_tests.sh --sanitize synccheck --filter fracture_world`).
 //!
@@ -16,13 +16,16 @@ use stress_layout::portable::{fnv1a, Portable, FNV_START};
 const FRAMES: u32 = 8;
 
 fn fixture() -> Option<Portable> {
-    let path = std::env::var("RUBBLE_FRACTURE_FIXTURE").unwrap_or_else(|_| {
-        concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../out/fracture/wall_shot_spall.threshold.ffx"
-        )
-        .into()
-    });
+    // The named file, else the copy beside the tests, else the writer's own output.
+    let named = std::env::var("RUBBLE_FRACTURE_FIXTURE").ok();
+    let dir = env!("CARGO_MANIFEST_DIR");
+    let path = named
+        .into_iter()
+        .chain([
+            format!("{dir}/tests/fixtures/wall_shot_spall.threshold.ffx"),
+            format!("{dir}/../../out/fracture/wall_shot_spall.threshold.ffx"),
+        ])
+        .find(|p| std::path::Path::new(p).exists())?;
     let bytes = std::fs::read(&path).ok()?;
     Some(Portable::from_bytes(&bytes).unwrap_or_else(|e| panic!("{path}: {e}")))
 }
