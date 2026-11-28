@@ -389,9 +389,18 @@ bodies differ across hosts, as native wgpu's do run to run). One counter differs
 path counts 5 contact strikes on CUDA against 4 on wgpu from frame 3; the extra one breaks
 nothing. Times: the median of frames 10 to 59 of the second run; GPU time from stream
 events on the T4, wall time a waited frame on the Mac, so they are not like for like.
-Not run: the sanitizers (`cuda_tests.py` does not build the feature or ship the fixture
-yet). Not exercised by these fixtures: frames behind the quiet gate, the host's own
-breaks, crushing. Not on CUDA: the stress view, timestamps, crush-event readback.
+Not on CUDA: the stress view, timestamps.
+
+**The destruction matrix (2026-11-28).** Thirteen fixtures (the four above; frames behind
+the quiet gate, the host's breaks, crushing with its events read back through the status
+ring, a standing load, two structures, the idle house, and a scale row of 10,560 chunks)
+replayed in one T4 container by `tools/destruction-matrix/run.sh`: every row bit for bit
+across two CUDA runs, nine equal to the Mac's bond states on all 60 frames and four chaotic
+once their bodies have moved apart; the two-build form (`--base REF --head REF`) with a
+threshold set from the build against itself; `fracture_world` clean under synccheck and
+memcheck; and the time by kernel (the stress solver's 454 wide launches a frame are its
+2.5 ms; the contact ingest's merge is the largest kernel elsewhere).
+`docs/measurements/destruction-cuda-profile.md`.
 
 Corrections to this document's earlier text, from the code: the split records 19 indirect
 dispatches; the stress shaders are 44 `.slang` files of which 32 are compute modules; the
