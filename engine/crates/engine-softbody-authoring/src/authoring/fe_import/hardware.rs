@@ -7,7 +7,8 @@
 //! two hinges (split at the edge's middle), the others its latch. A closure the FE model
 //! does not join (the box car's hood, the Camry's doors) gets the rulebook's layout on its
 //! own geometry (hinges at 0.3 and 0.75 of the hinge edge, the latch at the middle of the
-//! opposite edge), stated in the report. Bumpers: bolts left and right. Lumps and
+//! opposite edge), stated in the report. Bumpers: their join points clustered within 0.2 m
+//! (two bolts, left and right, when none). Lumps and
 //! subframes: their join points clustered within 0.15 m (four lower corners when none).
 //!
 //! **Beams** ([`build`]): each site's 2-3 nearest nodes of the held group, each beamed to
@@ -173,14 +174,17 @@ pub fn sites(s: &Summary, cls: &Classification) -> Vec<Site> {
                 }
             }
             Kind::Bumper => {
-                let (l, r): (Vec<DVec3>, Vec<DVec3>) = pts.iter().copied().partition(|p| p.x >= 0.0);
-                let near_body = if gr.cg.z > 0.0 { lo.z } else { hi.z };
-                for (tag, set, sx) in [("bolt_l", l, 1.0), ("bolt_r", r, -1.0)] {
-                    if set.is_empty() {
+                // every cluster of its joins (beam bolts, cover clips), else two bolts
+                let cl = cluster(&pts, 0.2);
+                if cl.is_empty() {
+                    let near_body = if gr.cg.z > 0.0 { lo.z } else { hi.z };
+                    for (tag, sx) in [("bolt_l", 1.0), ("bolt_r", -1.0)] {
                         let q = DVec3::new(sx * 0.35 * ext.x, mid.y, near_body);
                         site(SiteKind::Bolt, tag, nearest_fe(s, &gr.parts, q), false, &mut out);
-                    } else {
-                        site(SiteKind::Bolt, tag, mean(&set), true, &mut out);
+                    }
+                } else {
+                    for (k, c) in cl.iter().take(8).enumerate() {
+                        site(SiteKind::Bolt, &format!("bolt_{}", k + 1), *c, true, &mut out);
                     }
                 }
             }

@@ -7,7 +7,7 @@
 //! (thickness × flow stress against 1.2 mm of 400 MPa). The nodes are a weighted farthest-
 //! point sample with the hardware and suspension sites as fixed seeds: each next node the
 //! candidate whose distance to the chosen ones, times its weight, is largest, never within
-//! [`MIN_SEP`] of one. A symmetric group is sampled on the left (x >= 0, the centre plane
+//! [`MIN_SEP`] of one, nor under [`GROUND_CLEAR`]. A symmetric group is sampled on the left (x >= 0, the centre plane
 //! within [`SNAP`] put on it) and mirrored exactly. Deterministic: no random seed; ties go
 //! to the lower candidate (voxels sorted by position).
 //!
@@ -25,6 +25,9 @@ use std::collections::HashMap;
 pub const MIN_SEP: f64 = MIN_BEAM;
 /// Candidates nearer the centre plane than this (m) are placed on it.
 pub const SNAP: f64 = 0.06;
+/// No sheet node lower than this above the ground (m): a node there stands on the ground
+/// at rest (the Camry's front cover reaches y = 0).
+pub const GROUND_CLEAR: f64 = 0.05;
 /// A lump's least half size (m): its corners are at least 0.14 m apart.
 pub const LUMP_HALF: f64 = 0.07;
 
@@ -96,7 +99,7 @@ pub fn candidates(s: &Summary, parts: &[usize], voxel: f64) -> Cands {
 /// `mirror` (its image is placed too). Returns positions (x >= 0 when mirrored).
 pub fn fps(c: &Cands, seeds: &[DVec3], budget: usize, mirror: bool) -> Vec<DVec3> {
     let pts = &c.grid.pts;
-    let ok: Vec<bool> = pts.iter().map(|p| !mirror || p.x > -SNAP).collect();
+    let ok: Vec<bool> = pts.iter().map(|p| (!mirror || p.x > -SNAP) && p.y >= GROUND_CLEAR).collect();
     let snap = |p: DVec3| if mirror && p.x.abs() < SNAP { DVec3::new(0.0, p.y, p.z) } else { p };
     let mut dist: Vec<f64> = vec![f64::MAX; pts.len()];
     let mut out: Vec<DVec3> = Vec::new();

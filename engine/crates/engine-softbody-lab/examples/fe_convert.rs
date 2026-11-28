@@ -4,7 +4,7 @@
 //! and (unless `--coarse-only`) the vehicle folder `DIR/<name>/...` with `DIR/files.json`.
 //!
 //! ```bash
-//! cargo run --release -p engine-softbody-lab --example fe_convert -- SUMMARY_DIR --out DIR [--nodes 550] [--hints FILE] [--name NAME] [--coarse-only]
+//! cargo run --release -p engine-softbody-lab --example fe_convert -- SUMMARY_DIR --out DIR [--nodes 550] [--hints FILE] [--name NAME] [--coarse-only] [--park SECONDS]
 //! ```
 //! Then `RUBBLE_LOCAL_MODS=<parent of DIR> crash_ref S11 --set car=local:<DIR's name>/<name>/<name>.pc`.
 //! A hard lint failure is a non-zero exit (the folder is written anyway, for study).
@@ -105,10 +105,49 @@ fn run() -> Result<(), String> {
         write(&out.join(p), data)?;
     }
     println!("wrote {} ({} files); pc {}", out.display(), c.files.len(), fe_import::emit::pc_path(&c.car));
+    if let Some(t) = opt("--park") {
+        let secs: f64 = t.parse().map_err(|_| format!("--park {t}"))?;
+        let (worst, at, broken, low) = park(&c.gate.desc, secs)?;
+        println!("parked {secs} s: worst drift {:.2} mm at {at}, {broken} beams broken, lowest point {:.1} mm", worst * 1e3, low * 1e3);
+        rep["park"] = serde_json::json!({ "seconds": secs, "worst_drift_m": worst, "at": at, "broken": broken });
+        write(&out.join("reduce_report.json"), pretty(&rep).as_bytes())?;
+    }
     if c.gate.hard > 0 {
         return Err(format!("{} hard lint failures: {hard:?}", c.gate.hard));
     }
     Ok(())
+}
+
+/// Parked on raycast wheels for `secs` (CPU, as the tests do): the worst drift from the
+/// design after a rigid fit (hub nodes left out), where, beams broken, the lowest point.
+fn park(desc: &engine_softbody::desc::SoftVehicleDesc, secs: f64) -> Result<(f32, String, usize, f32), String> {
+    use engine_softbody_authoring::vehicle_compare::{lowest_point, rigid_fit, settings};
+    use glam::Vec3;
+    let (mut sim, _) = engine_softbody::explicit_beams::ExplicitBeams::from_desc_jbeam_raycast(desc, Vec3::ZERO, Vec3::ZERO, settings())?;
+    sim.surface_contact = true;
+    let nd = desc.nodes.len();
+    let design: Vec<Vec3> = desc.nodes.iter().map(|n| Vec3::from(n.position)).collect();
+    let low = lowest_point(&sim);
+    for n in &mut sim.nodes {
+        n.pos.y += 0.02 - low;
+    }
+    for _ in 0..(secs * 2000.0).round() as usize {
+        sim.step();
+    }
+    let now: Vec<Vec3> = (0..nd).map(|i| sim.origin + sim.nodes[i].pos).collect();
+    if !now.iter().all(|p| p.is_finite()) {
+        return Err("parked: a node is not finite".into());
+    }
+    let ids: Vec<u32> = (0..nd as u32).filter(|&i| !desc.nodes[i as usize].name.starts_with("hub")).collect();
+    let fit = rigid_fit(&design, &now, &ids);
+    let mut drift: Vec<(f32, u32)> = ids.iter().map(|&i| ((fit.to_rest(now[i as usize]) - design[i as usize]).length(), i)).collect();
+    drift.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    for &(dd, i) in drift.iter().take(8) {
+        let v = fit.to_rest(now[i as usize]) - design[i as usize];
+        println!("  drift {:.1} mm at {} {:?}: {:?}", dd * 1e3, desc.nodes[i as usize].name, design[i as usize], v);
+    }
+    let (w, at) = drift.first().copied().unwrap_or((0.0, 0));
+    Ok((w, desc.nodes[at as usize].name.clone(), sim.beams.iter().filter(|b| b.broken).count(), lowest_point(&sim)))
 }
 
 fn pretty(v: &serde_json::Value) -> String {
