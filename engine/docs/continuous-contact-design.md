@@ -1792,3 +1792,22 @@ against the rows' target of about 1.29 ms a frame. With the contact solve's 0.26
 frame (16.7 ms) and 9.0 ms a 120 Hz frame (8.3 ms), about 1.1× over real time for the crash's
 0.1-0.2 s, and real time outside it. (The beams were timed natively, the contact in Chrome; the
 page's own step has not been timed.)
+
+**Over the whole crash, from sampled real solves** (2026-11-28). The CPU logs every solve's rows,
+nodes and iterations (`DAT_SOLVE_LOG=file`) and dumps every 150th solve (`DAT_DUMP_EVERY=150`
+with `DAT_DUMP_ROWS`). Head 100, 0.3 s: 2,473 solves, 71,387 iterations, rows median 216, p90
+606, max 661. The 17 samples timed in Chrome (best of 256 and 1,024 threads) run from 0.57 µs an
+iteration (under 30 rows) to 2.1-2.3 µs (500-613 rows); a line fits them as 0.52 µs + 2.5 µs per
+1,000 rows. Applied to every logged solve:
+
+| | contact solve |
+|---|---|
+| 0.3 s of head 100 in all | 92.5 ms |
+| a step, on average | 154 µs |
+| a step: median / p90 / max (solves split evenly over the steps) | 137 / 268 / 346 µs |
+| a 60 Hz frame (34 steps) at the average | 5.2 ms |
+| a 120 Hz frame (17 steps) at the average | 2.6 ms |
+
+Against the beams' 0.27 ms a step (head-on row, native), contact adds about 55 % on average
+during the crash and up to 130 % at its hardest steps. The scenario rows' target is about
+1.29 ms a frame, and the beams alone are already 7× over it.

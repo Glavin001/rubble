@@ -246,6 +246,10 @@ impl Ctx<'_> {
         if rows.len() <= MOST.fetch_max(rows.len(), std::sync::atomic::Ordering::Relaxed) {
             return;
         }
+        self.dump_rows_to(dir, rows, d, base);
+    }
+
+    fn dump_rows_to(&self, dir: &str, rows: &[VRow], d: &[f32], base: &[Vec<Vec3>]) {
         let mut at: HashMap<(usize, u32), u32> = HashMap::new();
         let (mut rb, mut io) = (Vec::<f32>::new(), Vec::<f32>::new());
         for r in rows {
@@ -307,6 +311,14 @@ impl Ctx<'_> {
         if let Ok(dir) = std::env::var("DAT_DUMP_ROWS") {
             self.dump_rows(&dir, rows, &d, base);
         }
+        // (`DAT_DUMP_EVERY=n` with `DAT_DUMP_ROWS`: also every n-th solve, to `dir/s<number>`.)
+        static SOLVES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let solve_no = SOLVES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if let (Ok(dir), Some(n)) = (std::env::var("DAT_DUMP_ROWS"), std::env::var("DAT_DUMP_EVERY").ok().and_then(|v| v.parse::<usize>().ok())) {
+            if n > 0 && solve_no % n == 0 {
+                self.dump_rows_to(&format!("{dir}/s{solve_no:05}"), rows, &d, base);
+            }
+        }
         let mut l: Vec<f32> = rows.iter().map(|r| r.l).collect();
         let mut y = l.clone();
         let mut vy = base.to_vec();
@@ -347,6 +359,14 @@ impl Ctx<'_> {
             ok = self.settled(rows, &l, vel);
         }
         st.row_iters += used as u64;
+        // (`DAT_SOLVE_LOG=file`, a measurement: a line a solve, "solve rows nodes iterations".)
+        if let Ok(f) = std::env::var("DAT_SOLVE_LOG") {
+            let nodes: std::collections::HashSet<(usize, u32)> = rows.iter().flat_map(|r| r.k).collect();
+            use std::io::Write;
+            if let Ok(mut fh) = std::fs::OpenOptions::new().create(true).append(true).open(f) {
+                let _ = writeln!(fh, "{solve_no} {} {} {used}", rows.len(), nodes.len());
+            }
+        }
         if !ok && std::env::var("DAT_SOLVE_TRACE").is_ok() && !TRACED.swap(true, std::sync::atomic::Ordering::Relaxed) {
             self.solve_trace(rows, &d, &l, base);
         }
