@@ -12,8 +12,8 @@ Mass rules (what LS-DYNA does for a lumped-mass explicit model):
   planar quad, the triangle area when n3 == n4); lumped equally to its distinct nodes;
 - solid: volume of the trilinear hexahedron (24 tetrahedra through face centres and
   the element centre; degenerate tets/pentas handled by repeated nodes) * rho;
-- beam: rho * A * L with A from the section (circular, diameter ts1, for the spot-weld
-  formulation 9; tubular with inner diameter tt1 when set) + NSM * L;
+- beam: rho * A * L with A from the section (fe_common.beam_mass_rule: rectangle, tube or the
+  card's A by formulation; a discrete beam's VOL) + NSM * L;
 - *ELEMENT_MASS: a point mass on its node; *ELEMENT_MASS_PART: ADDMASS spread over the
   part's nodes in proportion to their element mass (FINMASS > 0 sets the part total).
 """
@@ -22,6 +22,9 @@ import os
 import pickle
 import sys
 from array import array
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from fe_common import FACES, beam_mass_rule, shell_area, solid_volume  # noqa: E402
 
 
 def main():
@@ -81,10 +84,7 @@ def main():
         pid = sp[e]
         n1, n2, n3, n4 = sn[4 * e], sn[4 * e + 1], sn[4 * e + 2], sn[4 * e + 3]
         a, b, c, q = P(n1), P(n2), P(n3), P(n4)
-        ux, uy, uz = c[0] - a[0], c[1] - a[1], c[2] - a[2]
-        vx, vy, vz = q[0] - b[0], q[1] - b[1], q[2] - b[2]
-        cx, cy, cz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
-        area = 0.5 * math.sqrt(cx * cx + cy * cy + cz * cz)
+        area = shell_area(a, b, c, q)
         tm = cache_t.get(pid)
         if tm is None:
             sec = secs.get(parts[pid]["secid"], {})
@@ -112,25 +112,12 @@ def main():
             s["nodes"].add(n)
 
     # ---- solids
-    FACES = ((0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0))
     so, sn8 = d["solid_pid"], d["solid_n"]
     for e in range(len(so)):
         pid = so[e]
         ids = sn8[8 * e:8 * e + 8]
         pts = [P(n) for n in ids]
-        cx = sum(p[0] for p in pts) / 8; cy = sum(p[1] for p in pts) / 8; cz = sum(p[2] for p in pts) / 8
-        vol = 0.0
-        for f in FACES:
-            q = [pts[k] for k in f]
-            fx = sum(p[0] for p in q) / 4; fy = sum(p[1] for p in q) / 4; fz = sum(p[2] for p in q) / 4
-            for k in range(4):
-                a, b = q[k], q[(k + 1) % 4]
-                # tet (centre, face centre, a, b), outward-ordered faces give positive volume
-                ax, ay, az = a[0] - cx, a[1] - cy, a[2] - cz
-                bx, by, bz = b[0] - cx, b[1] - cy, b[2] - cz
-                gx, gy, gz = fx - cx, fy - cy, fz - cz
-                vol += (ax * (by * gz - bz * gy) - ay * (bx * gz - bz * gx) + az * (bx * gy - by * gx)) / 6.0
-        vol = abs(vol)
+        vol = solid_volume(pts)
         m = vol * rho(pid)
         cw = wave(pid, "solid")
         if cw and vol > 0:
@@ -162,11 +149,8 @@ def main():
         a, b = P(bn[2 * e]), P(bn[2 * e + 1])
         L = math.dist(a, b)
         sec = secs.get(parts[pid]["secid"], {})
-        c2 = sec.get("card2") or []
-        do = c2[0] if c2 and isinstance(c2[0], float) else 0.0
-        di = c2[2] if len(c2) > 2 and isinstance(c2[2], float) else 0.0
-        A = math.pi / 4 * (do * do - di * di)
-        m = rho(pid) * A * L + (sec.get("nsm") or 0.0) * L
+        A, V = beam_mass_rule(sec) if sec else (0.0, None)
+        m = rho(pid) * (V if V is not None else A * L) + (sec.get("nsm") or 0.0) * L
         s = stat(pid)
         s["n_beam"] += 1; s["length"] += L; s["mass"] += m
         for n, p in ((bn[2 * e], a), (bn[2 * e + 1], b)):
@@ -178,13 +162,13 @@ def main():
     layers = {k: array("d", bytes(8 * N)) for k in ("added_parts", "point_main", "fuel", "dummies_cargo")}
     layer_items = {k: [] for k in layers}
     set_file_payload_pids = set()
-    for (eid, n, m, pid, src) in d["elmass"]:
+    for (eid, n, m, pid, src, *_) in d["elmass"]:
         # main deck point masses (instrument/bookkeeping nodes) vs the set file's dummy masses
         key = "dummies_cargo" if eid >= 9200000 else "point_main"
         layers[key][nid[n]] += m
         layer_items[key].append((eid, n, m))
     FUEL = {2000609, 2000610}
-    for (pid, add, fin, src) in d["mass_part"]:
+    for (pid, add, fin, src, *_) in d["mass_part"]:
         s = pm.get(pid)
         if not s:
             continue

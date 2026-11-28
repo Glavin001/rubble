@@ -87,3 +87,110 @@ Open for the reader, from the census:
   faces and some bumper foam), viscoelastic, plastic kinematic, simplified Johnson-Cook,
   orthotropic elastic, laminated glass, nonlinear springs and dampers.
 - Joint geometry (which nodes, which axis) is still only counted.
+
+## The neutral summary (stage 1 of the converter, 2026-11-28)
+
+One command turns any of the decks into a format-independent summary that a later Rust stage
+reduces to about 550 nodes:
+
+```
+python3 -I engine/tools/fe-import/fe_model.py RUN_DECK OUT_DIR [--hints FILE] [--name NAME]
+python3 -I engine/tools/fe-import/fe_fleet.py inspiration/fe-models --out engine/out/fe-import --extra camry-2012-ccsa=inspiration/ccsa-camry-2012/model/2012-toyota-camry-detailed-v5a/combine.key
+python3 -I engine/tools/fe-import/selftest.py
+```
+
+**Output (format 1).** SI units and Rubble's axes (+X left, +Y up, +Z forward; ground at y = 0,
+the centre plane at x = 0, the front axle at z = 0). `model.json`: source (files, units, how the
+axes were decided), mass (total, CG, inertia about the CG with I_xy = -sum m x y, layers
+`elements` / `part_added` / `point` / `excluded`, `mass_scaling` when estimated, excluded mass by
+reason, the deck's total), axles (z, track, wheel centres, tyre radius, how found), wheelbase and
+extents, parts (id, name, kind, material with density, E, yield, flow stress over plastic strain
+0-0.2, Cowper-Symonds C and p; thickness, element mass, added mass, centroid, box, counts, area or
+volume, node and triangle ranges, exclusion reason, defining file), joins (part pair, kind,
+count, up to 16 points, a joint's type and n1 -> n3 axis) and notes (every assumption and every
+keyword or material not read, with what was done). `nodes.f32`: x, y, z, mass per node, float32,
+contiguous per part (a deck node used by several parts appears once in each, with the mass that
+part's elements lump on it). `tris.u32`: 3 global node indices per triangle (shells 1 or 2,
+solids their part's boundary faces). Node masses plus the excluded mass equal the deck's total;
+`fe_model.py` stops if they do not.
+
+**What decides what** (each is stated in the output): units from the commonest steel's density;
+up from `*LOAD_BODY_*`, else the smallest extent; forward from the `*INITIAL_VELOCITY*` whose
+target is mostly the car (a moving barrier's velocity is not used), else a hint, else it stops;
+the axles from the tyres (parts 0.25-1.3 m across, round about a lateral axis in 16 sectors,
+clustered into wheels, near the ground, two per axle; names are only reported); the ground at
+the lowest tyre point; the centre plane where the lateral mass quantiles are symmetric. Excluded:
+parts of a transformed include or of a barrier-named file (barrier), of a dummy-named file
+(dummy), of a set file (instrumentation, or dummy by name), accelerometer parts, parts with no
+node 5 mm above the lowest tyre point (ground), and whatever the hints name. Joins cover the whole
+car: shared nodes, `*CONSTRAINED_SPOTWELD` and generalized weld spots, nodal rigid bodies and
+merged rigid bodies, extra nodes, joints (nodes mapped through elements, extra nodes, then nodal
+rigid bodies), discrete springs and dampers, spot-weld beams and hexes and other tied contacts
+(nearest master-part node within 8 mm, one grid pass).
+
+**Hints** (`engine/tools/fe-import/models/<id>.json`, every key optional): `exclude_part_ids`,
+`exclude_element_id_ranges`, `exclude_part_name_patterns`, `exclude_mass_parameters` (an added
+mass given by that `*PARAMETER` is excluded with the stated reason), `fuel_part_ids`,
+`forward_axis`, `up_axis`, `axles`, `dt2ms`, `note`. Four models need one: the 2012 Camry
+(its dummies, cargo and fuel, to compare as delivered without fuel), the 2015 Camry (no initial
+velocity), and the two EDAG sets (only the barrier moves; forward is -x).
+
+**Self-test.** `make_box_car.py` writes our own deck (committed with its expected values and the
+reader's output in `engine/crates/engine-softbody-authoring/tests/data/fe_import/`): 7,000 shells,
+1,536 hexes, 36 weld beams, every connection kind above, a wall through `*INCLUDE_TRANSFORM`.
+The self-test passes: mass to 1e-8, CG exact, inertia within 0.24 %, all 44 joins, byte-identical
+on a second run.
+
+**The 2012 Camry against the spike** (as delivered without fuel): 1435.6 kg (spike 1436.2: the
+0.6 kg accelerometer block is now excluded), CG 1074 mm behind the front axle (1075), 568 mm high
+(568), roll / pitch / yaw 569.2 / 2525.6 / 2808.8 kg m2 (569 / 2526 / 2810), I_xz 77.2 (77), axle
+to axle 2789.9 mm (2790). With the deck's DT2MS as a hint the mass-scaling estimate is 7.80 kg,
+as before. 27 s.
+
+**The fleet** (every run deck; the EDAG sets run from their full-model decks, not the census's
+BIW file; each 2-60 s). Every deck reads; the totals are the decks' own (no fuel or occupants
+removed except where named). Connections are counts of node pairs, nodes or elements by kind
+(shared nodes, spot welds, rigid bodies, weld beams, tied nodes, extra nodes, joints, discrete).
+
+| Model (run deck) | Mass (kg) | Wheelbase (m) | CG aft of front axle / height (m) | Hints | Connections by kind | Excluded parts | Time (s) |
+|---|---|---|---|---|---|---|---|
+| accord-2014-edag-updated: 01_LEFT_SIDE_IMPACT/25_50_NHTSA_OBLIQUE_L-ACCORD_Full_model.key | 1569.6 | 2.797 | 1.139 / 0.540 | forward | shared 129,947, wb 58,937, tied 37,424, rb 5,225, xn 1,437, sw 538, joint 94, disc 8 | 189 barrier, 1 instrumentation | 59 |
+| accord-2014-edag-updated: 02_RIGHT_SIDE_IMPACT/25_50_NHTSA_OBLIQUE_R-ACCORD_Full_model.key | 1569.6 | 2.797 | 1.139 / 0.540 | forward | shared 129,947, wb 58,937, tied 37,424, rb 5,199, xn 1,437, sw 538, joint 94, disc 8 | 189 barrier, 1 instrumentation | 59 |
+| camry-2015-ccsa | 1752.7 | 2.790 | 1.226 / 0.536 | forward | shared 125,792, sw 9,260, wb 5,102, rb 1,687, xn 307, joint 33, disc 15 | 1 dummy, 1 instrumentation | 30 |
+| caravan-1997-ncac | 2027.4 | 3.039 | 1.345 / 0.638 | none | shared 9,237, sw 5,052, rb 1,343, xn 560, joint 16 | 36 barrier, 8 instrumentation | 4 |
+| econoline-1999-ncac | 2197.2 | 3.523 | 1.606 / 0.729 | none | shared 18,825, sw 4,704, rb 2,193, xn 128, joint 58, disc 6 | 36 barrier, 12 instrumentation | 3 |
+| explorer-2003-ncac | 2243.4 | 2.887 | 1.419 / 0.634 | none | shared 34,791, sw 7,349, rb 4,468, tied 2,066, xn 481, joint 54, disc 22 | 1 barrier, 1 instrumentation | 9 |
+| f250-2006-ncac | 2997.3 | 3.602 | 1.502 / 0.737 | none | shared 30,645, sw 2,627, wb 1,862, rb 1,160, xn 234, joint 43, disc 23 | 128 barrier, 4 instrumentation | 9 |
+| generic-ads-2019-ccsa: 2019-generic-large-ads-vehicle-v1 | 4171.2 | 3.644 | 1.999 / 0.911 | none | shared 15,868, sw 3,288, rb 310, xn 214, wb 37, joint 28, disc 12 | 1 barrier, 1 instrumentation | 4 |
+| generic-ads-2019-ccsa: 2019-generic-mid-size-ads-vehicle-v1 | 1443.9 | 2.539 | 1.248 / 0.592 | none | shared 28,072, tied 1,473, wb 1,343, sw 1,094, rb 287, xn 248, joint 36, disc 14 | 1 barrier, 1 instrumentation | 8 |
+| generic-ads-2019-ccsa: 2019-generic-small-ads-vehicle-v1 | 772.4 | 1.325 | 0.614 / 0.620 | none | shared 20,226, tied 1,119, sw 893, wb 724, rb 267, xn 248, joint 36, disc 14 | 1 barrier, 1 instrumentation | 3 |
+| generic-ads-2019-ccsa: 2019-generic-tractor-ads-vehicle-v1 | 3372.7 | 3.644 | 1.969 / 0.647 | none | shared 8,718, sw 3,303, rb 311, xn 214, wb 37, joint 28, disc 12 | 1 barrier, 1 instrumentation | 2 |
+| neon-1996-ncac | 1316.5 | 2.644 | 0.994 / 0.509 | none | sw 4,249, shared 4,227, rb 994, xn 294, wb 28, joint 12 | 36 barrier, 7 instrumentation | 3 |
+| ram-2018-ccsa: 2018-dodge-ram-coarse-v3d | 2307.9 | 3.561 | 1.499 / 0.734 | none | shared 57,934, sw 7,454, wb 3,526, rb 1,275, xn 204, joint 54, disc 12 | 1 barrier, 1 dummy, 1 ground, 6 instrumentation | 10 |
+| ram-2018-ccsa: 2018-dodge-ram-detailed-v3a | 2473.2 | 3.561 | 1.615 / 0.742 | none | shared 112,370, sw 12,611, wb 3,754, rb 1,513, xn 228, joint 56, disc 12 | 1 barrier, 1 dummy, 1 ground, 6 instrumentation | 31 |
+| rav4-1997-ncac | 1462.4 | 2.411 | 0.434 / 0.687 | none | shared 17,641, sw 3,938, rb 1,226, xn 507, joint 15 | none | 5 |
+| rogue-2020-ccsa | 1806.0 | 2.702 | 0.993 / 0.649 | none | shared 80,111, wb 6,090, sw 5,755, rb 5,267, tied 1,808, xn 63, joint 30, disc 12 | 2 barrier, 1 instrumentation | 58 |
+| silverado-2007-ccsa: 2007-chevrolet-silverado-coarse-v3a/2007-chevrolet-silverado-course-v3a | 2270.3 | 3.644 | 1.522 / 0.731 | none | shared 17,522, sw 4,827, rb 861, xn 394, wb 69, joint 40, disc 12 | 1 barrier, 2 instrumentation | 3 |
+| silverado-2007-ccsa: 2007-chevrolet-silverado-detailed-v3e | 2270.3 | 3.644 | 1.522 / 0.729 | none | shared 42,122, sw 7,477, wb 2,807, rb 1,184, xn 687, joint 40, disc 21 | 1 barrier, 2 instrumentation | 13 |
+| silverado-2007-ncac | 2565.5 | 3.644 | 1.642 / 0.733 | none | shared 42,122, sw 7,467, wb 2,780, rb 1,184, xn 687, joint 40, disc 33 | 2 instrumentation | 13 |
+| silverado-2014-ccsa: 2014-chevy-silverado-coarse-v3a | 1977.9 | 3.649 | 1.674 / 0.736 | none | shared 95,198, wb 31,552, tied 8,444, sw 6,327, rb 909, xn 909, joint 52, disc 28 | 1 barrier, 7 instrumentation | 18 |
+| silverado-2014-ccsa: 2014-chevy-silverado-detailed-v3a | 1993.5 | 3.649 | 1.675 / 0.735 | none | shared 124,440, wb 32,692, sw 11,467, tied 8,906, xn 979, rb 953, joint 46, disc 28 | 1 barrier, 4 instrumentation | 39 |
+| structural-countermeasure-edag: Accord/OBLIQUE/BASELINE/25_50_NHTSA_OBLIQUE_L-ACCORD.key | 1722.4 | 2.797 | 1.139 / 0.518 | forward | wb 58,985, shared 43,850, rb 4,255, xn 1,442, tied 1,423, sw 538, joint 56, disc 4 | 142 barrier, 1 instrumentation | 40 |
+| structural-countermeasure-edag: Accord/OBLIQUE/COUNTERMEASURE/25_50_CM13_NHTSA_OBLIQUE_L-ACCORD.key | 1726.6 | 2.797 | 1.137 / 0.517 | forward | wb 59,193, shared 43,971, rb 4,255, xn 1,442, tied 1,423, sw 538, joint 56, disc 4 | 142 barrier, 1 instrumentation | 40 |
+| structural-countermeasure-edag: Silverado/OBLIQUE/BASELINE/OBLIQUE_56MPH.key | 2347.2 | 3.649 | 1.714 / 0.719 | forward | shared 100,550, wb 32,403, rb 10,312, tied 5,652, sw 2,083, xn 526, joint 39, disc 28 | 142 barrier, 3 dummy, 26 instrumentation | 45 |
+| structural-countermeasure-edag: Silverado/OBLIQUE/COUNTERMEASURE/OBLIQUE_56MPH.key | 2354.7 | 3.649 | 1.708 / 0.718 | forward | shared 100,550, wb 32,403, rb 10,700, tied 5,652, sw 2,083, xn 526, joint 39, disc 28 | 142 barrier, 3 dummy, 26 instrumentation | 45 |
+| taurus-2001-ncac | 1734.1 | 2.760 | 1.054 / 0.542 | none | shared 64,720, sw 5,706, rb 4,590, xn 676, joint 38, disc 12, wb 1 | 1 barrier, 1 instrumentation | 13 |
+| venza-baseline-lotus | 1759.1 | 2.772 | 1.248 / 0.583 | none | shared 31,446, wb 7,368, tied 3,880, sw 2,989, xn 2,266, rb 1,104, joint 66, disc 4 | 1 barrier | 19 |
+| venza-high-lotus | 1127.5 | 2.930 | 1.285 / 0.583 | none | shared 100,768, tied 88,479, wb 3,459, rb 627, xn 500, joint 47, disc 17 | 1 barrier | 21 |
+| venza-low-lotus | 1452.5 | 2.772 | 1.163 / 0.567 | none | shared 32,720, wb 10,969, tied 3,880, sw 3,064, xn 2,246, rb 1,106, joint 66, disc 4 | 1 barrier | 19 |
+| yaris-2010-ccsa: 2010-toyota-yaris-coarse-v1l | 1251.5 | 2.539 | 1.069 / 0.547 | none | shared 22,709, sw 3,016, wb 2,944, rb 1,236, xn 248, joint 44, disc 19 | 1 barrier, 1 dummy, 1 instrumentation | 5 |
+| yaris-2010-ccsa: 2010-toyota-yaris-detailed-v2j | 1252.1 | 2.539 | 1.066 / 0.546 | none | shared 127,601, wb 4,477, sw 3,323, rb 1,568, xn 269, joint 44, disc 19 | 1 barrier, 1 dummy, 1 instrumentation | 21 |
+| yaris-2010-ncac | 1251.8 | 2.539 | 1.066 / 0.548 | none | shared 126,781, sw 5,393, wb 4,413, rb 1,206, xn 269, joint 44, disc 19 | 1 barrier, 1 instrumentation | 21 |
+| camry-2012-ccsa | 1435.6 | 2.790 | 1.074 / 0.568 | none | shared 118,056, sw 8,687, wb 5,102, rb 1,656, xn 307, joint 32, disc 15 | 1 barrier, 1 dummy, 1 instrumentation | 28 |
+
+Read with care: the RAV4's radiator is a 393 kg honeycomb block (hence its CG 0.43 m behind the
+front axle); the large ADS and the tractor each carry one part of 741-882 kg; the Silverado NCAC and
+CCSA decks differ by 295 kg. These are the decks' contents, not the reader's. Open: tied ties are
+by nearest node (no projection on the master surface); `*ELEMENT_MASS_NODE_SET` is read as a total
+shared by the set's nodes (unverified against the manual); set forms other than lists, ADD,
+COLLECT, GENERATE and GENERAL with ALL/NODE/PART stay empty (named in the notes).
