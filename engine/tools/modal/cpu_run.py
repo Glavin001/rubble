@@ -20,7 +20,7 @@ Usage from the repo root (`modal.sh` runs the pinned Modal CLI in Docker):
 `--args "--mode explicit --feature softening=off"` passes options to `stress-ref run`
 (part of the result's key). `--sets` lists the named scene sets.
 
-`stress_bench`'s own regimes (its `shots`, `accuracy` and `realtime` sets: scenes built in
+`stress_bench`'s own regimes (its `shots`, `standing`, `accuracy` and `realtime` sets: scenes built in
 code, not in stress-ref's catalogue) run the same way through `stress_bench_oracle`
 (crates/stress-rubble/examples/stress_bench_oracle.rs: `stress_bench --solver oracle` on
 stress-ref alone, so it builds here with no GPU crate and no Slang), one regime a
@@ -135,6 +135,9 @@ BENCH_SETS = {
     "realtime": ["house_idle", "wall_ram", "wall_ram_late", "wall_row2_late", "wall_ram_late2", "wall_row2_late2", "house_ram", "b5_v20"],
 }
 BENCH_SETS["accuracy"] = BENCH_SETS["realtime"] + ["b5_v10", "b5_v15", "b5_v30", "b5_v40", "b8_sudden", "b4_sudden", "house_car", "floor_drop"]
+# The destruction scorecard's standing loads (`scenes::standing`; it runs them with
+# `--args "--seconds 1"`).
+BENCH_SETS["standing"] = ["plate_weight_a10", "plate_weight_a05", "plate_idle_a10", "plate_idle_a05", "overhang_thin", "overhang_thick", "arch", "floor_drop_1m"]
 
 # What `stress_bench_oracle` compiles: its source, the two modules it includes, and the
 # pack `scenes::house` reads (`packs_dir()`: two up from the crate's manifest).
