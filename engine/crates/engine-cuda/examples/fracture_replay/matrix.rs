@@ -16,8 +16,10 @@
 //! every frame (digests over every frame's hashes), each build's repeat, and the head's ms
 //! against the base's. PASS only if every row is bit for bit and none is slower than the
 //! base past the noise threshold (`THRESHOLD` % and `NOISE_MS` ms, both; defaults in
-//! engine/docs/measurements/destruction-cuda-profile.md); a row past it runs twice more
-//! each and the median of the three decides.
+//! engine/docs/measurements/destruction-cuda-profile.md). Each build runs `PROCS`
+//! (default 3) processes a row in alternating order (as the vehicle matrix's
+//! `--two-builds`); a build's ms is their median; the table shows each build's spread
+//! (fastest to slowest process), and a row is slower only past that spread too.
 
 use crate::{arg, flag, frames_of, median_ms, profile_summary, read, run};
 use std::path::{Path, PathBuf};
@@ -233,17 +235,24 @@ fn machine(bin: &str, fixture: &Path) -> anyhow::Result<(bool, String, f64)> {
     ))
 }
 
-fn median3(v: &mut [f64]) -> f64 {
+fn median(v: &mut [f64]) -> f64 {
     v.sort_by(f64::total_cmp);
     v[v.len() / 2]
+}
+
+fn env_or<T: std::str::FromStr>(k: &str, d: T) -> T {
+    std::env::var(k)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(d)
 }
 
 fn two_builds(dir: &str) -> anyhow::Result<()> {
     let me = std::env::current_exe()?.display().to_string();
     let noise = flag("--noise");
     let base = match std::env::var("BASE_BIN") {
-        Ok(b) if !noise => b,
         _ if noise => me.clone(),
+        Ok(b) => b,
         _ => anyhow::bail!("--two-builds: BASE_BIN names the base build (gpu_run.sh --base REF); --noise: this build against itself"),
     };
     let head = if noise {
@@ -251,43 +260,66 @@ fn two_builds(dir: &str) -> anyhow::Result<()> {
     } else {
         std::env::var("HEAD_BIN").unwrap_or(me.clone())
     };
-    let pct: f64 = std::env::var("THRESHOLD")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(5.0);
-    let noise_ms: f64 = std::env::var("NOISE_MS")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(0.05);
+    let pct: f64 = env_or("THRESHOLD", 5.0);
+    let noise_ms: f64 = env_or("NOISE_MS", 0.05);
+    let procs: usize = env_or("PROCS", 3usize).max(1);
     let rows = rows(dir)?;
-    println!("destruction matrix, two builds{}: base {base}, head {head}; slower = past {pct} % and {noise_ms} ms (both)", if noise { " (noise: one build against itself)" } else { "" });
     println!(
-        "{:<28} {:>9} {:>9} {:>9} {:>9} {:>9} {:>8} {:>7}",
-        "row", "same", "repeat", "base ms", "head ms", "diff ms", "diff %", "verdict"
+        "destruction matrix, two builds{}: base {base}, head {head}; {procs} processes of each a row, alternating; a build's ms: its processes' median (each the median of frames 10+ of its second run); slower = past {pct} % and {noise_ms} ms and either build's spread",
+        if noise { " (noise: one build against itself)" } else { "" }
+    );
+    println!(
+        "{:<28} {:>5} {:>9} {:>9} {:>9} {:>9} {:>8} {:>15} {:>7}",
+        "row",
+        "same",
+        "repeat",
+        "base ms",
+        "head ms",
+        "diff ms",
+        "diff %",
+        "spread b/h ms",
+        "verdict"
     );
     let mut pass = true;
     for (row, path) in &rows {
         let (mut b_ms, mut h_ms) = (Vec::new(), Vec::new());
-        let (rb, sb, mb) = machine(&base, path)?;
-        let (rh, sh, mh) = machine(&head, path)?;
-        b_ms.push(mb);
-        h_ms.push(mh);
-        let slower = |b: f64, h: f64| h - b > noise_ms && h - b > b * pct / 100.0;
-        let mut rounds = 1;
-        if slower(mb, mh) {
-            // Past the threshold: twice more each, in turn; the median of three decides.
-            for _ in 0..2 {
-                b_ms.push(machine(&base, path)?.2);
-                h_ms.push(machine(&head, path)?.2);
+        let (mut rb, mut rh, mut sb, mut sh) = (true, true, Vec::new(), Vec::new());
+        for k in 0..procs {
+            let order = if k % 2 == 0 {
+                [false, true]
+            } else {
+                [true, false]
+            };
+            for is_head in order {
+                let (r, st, ms) = machine(if is_head { &head } else { &base }, path)?;
+                let (rep, states, times) = if is_head {
+                    (&mut rh, &mut sh, &mut h_ms)
+                } else {
+                    (&mut rb, &mut sb, &mut b_ms)
+                };
+                *rep &= r;
+                states.push(st);
+                times.push(ms);
             }
-            rounds = 3;
         }
-        let (b, h) = (median3(&mut b_ms), median3(&mut h_ms));
-        let same = sb == sh;
-        let ok = same && rb && rh && !slower(b, h);
+        // Every process of a build ends in the same states (else it does not repeat).
+        rb &= sb.iter().all(|x| *x == sb[0]);
+        rh &= sh.iter().all(|x| *x == sh[0]);
+        let same = sb[0] == sh[0];
+        let spread = |v: &[f64]| {
+            v.iter().cloned().fold(f64::NEG_INFINITY, f64::max)
+                - v.iter().cloned().fold(f64::INFINITY, f64::min)
+        };
+        let (bs, hs) = (spread(&b_ms), spread(&h_ms));
+        let (b, h) = (median(&mut b_ms), median(&mut h_ms));
+        // Slower: past both thresholds and past either build's own spread over its
+        // processes (a row whose level moves process to process, as the idle house's does
+        // by up to 0.66 ms, is judged against that, not against the fixed floor alone).
+        let slower = h - b > noise_ms && h - b > b * pct / 100.0 && h - b > bs.max(hs);
+        let ok = same && rb && rh && !slower;
         pass &= ok;
         println!(
-            "{:<28} {:>9} {:>9} {:>9.4} {:>9.4} {:>+9.4} {:>+7.1}% {:>7}{}",
+            "{:<28} {:>5} {:>9} {:>9.4} {:>9.4} {:>+9.4} {:>+7.1}% {:>15} {:>7}",
             row,
             if same { "yes" } else { "NO" },
             format!(
@@ -299,8 +331,14 @@ fn two_builds(dir: &str) -> anyhow::Result<()> {
             h,
             h - b,
             100.0 * (h - b) / b,
-            if ok { "ok" } else { "FAIL" },
-            if rounds > 1 { " (median of 3)" } else { "" }
+            format!("{bs:.4}/{hs:.4}"),
+            if ok {
+                "ok"
+            } else if slower {
+                "SLOWER"
+            } else {
+                "FAIL"
+            },
         );
     }
     println!(
