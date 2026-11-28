@@ -42,6 +42,57 @@ pub fn fixed_overflows() -> u64 {
 static ZONE_WHY: [std::sync::atomic::AtomicU64; 16] = [const { std::sync::atomic::AtomicU64::new(0) }; 16];
 static ZONED_BEFORE: std::sync::Mutex<Option<std::collections::HashSet<(usize, u32)>>> = std::sync::Mutex::new(None);
 
+/// `DAT_ZONE_WHY`: each vehicle's node pairs one beam apart and two beams apart (set once by
+/// [`set_beam_hops`]), and the first-round zones' pairs counted by how far apart their two sides
+/// are along the beams: [one beam, two beams, farther, across bodies].
+static HOPS: std::sync::OnceLock<Vec<(std::collections::HashSet<(u32, u32)>, std::collections::HashSet<(u32, u32)>)>> = std::sync::OnceLock::new();
+static HOP_COUNT: [std::sync::atomic::AtomicU64; 4] = [const { std::sync::atomic::AtomicU64::new(0) }; 4];
+
+/// Sets [`HOPS`] from each vehicle's beams (a measurement; once a process).
+pub(super) fn set_beam_hops(beams: Vec<Vec<(u32, u32)>>) {
+    HOPS.get_or_init(|| {
+        beams.into_iter().map(|bs| {
+            let mut nb: std::collections::HashMap<u32, Vec<u32>> = Default::default();
+            for &(a, b) in &bs {
+                nb.entry(a).or_default().push(b);
+                nb.entry(b).or_default().push(a);
+            }
+            let one: std::collections::HashSet<(u32, u32)> = bs.iter().map(|&(a, b)| (a.min(b), a.max(b))).collect();
+            let mut two = std::collections::HashSet::new();
+            for (&a, l) in &nb {
+                for &b in l {
+                    for &c in &nb[&b] {
+                        if c != a {
+                            two.insert((a.min(c), a.max(c)));
+                        }
+                    }
+                }
+            }
+            (one, two)
+        }).collect()
+    });
+}
+
+/// [`HOP_COUNT`] so far: [one beam, two beams, farther, across bodies].
+pub fn zone_hops() -> [u64; 4] {
+    std::array::from_fn(|i| HOP_COUNT[i].load(std::sync::atomic::Ordering::Relaxed))
+}
+
+fn count_hops(pr: &CcdPair) {
+    let v = pr.k[0].0;
+    let slot = if !pr.k.iter().all(|k| k.0 == v) {
+        3
+    } else if let Some((one, two)) = HOPS.get().and_then(|h| h.get(v)) {
+        let side = |r: std::ops::Range<usize>| r.map(|j| pr.k[j].1).collect::<Vec<u32>>();
+        let (a, b) = (side(0..pr.nn), side(pr.nn..4));
+        let has = |s: &std::collections::HashSet<(u32, u32)>| a.iter().any(|&x| b.iter().any(|&y| x == y || s.contains(&(x.min(y), x.max(y)))));
+        if has(one) { 0 } else if has(two) { 1 } else { 2 }
+    } else {
+        return;
+    };
+    HOP_COUNT[slot].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// [`ZONE_WHY`] so far: [zones, one pair, opposite, own, repeated, pairs, and of the one-pair
 /// zones: inside their gap at the start, sharing a node, edge-edge; their end gap over the gap
 /// kept, signed along the start's normal: < 0 (crossed), < 0.5, < 0.9, < 1, ≥ 1 (dips mid-path);
@@ -56,6 +107,7 @@ fn classify_zones(pairs: &[CcdPair], x0: &[Vec<Vec3>], x1: &[Vec<Vec3>], hit: &[
     let mut per: HashMap<usize, (u64, bool, bool, bool, bool, f32)> = HashMap::new();
     for &(q, _) in hit {
         let pr = &pairs[q];
+        count_hops(pr);
         let (w, gv) = closest(pr.nn, pr.k.map(|(v, i)| x0[v][i as usize]));
         let n = gv.normalize_or_zero();
         for j in 0..4 {

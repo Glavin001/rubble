@@ -1881,3 +1881,16 @@ the solve (the re-linearisation above), not from pairs missing at the start.
 - The settle test is part of the energy guarantee: a row pushing past its bound does work
   λ·excess/2, so loosening it creates energy (the loosened run, +3.8 kJ in ball 100). The lever is
   a solve that converges on those passes, not a looser test.
+
+**The zones' pairs by how far apart along the beams** (`DAT_ZONE_WHY`, `ccd::zone_hops`,
+2026-11-28, 0.3 s; first-round zone pairs; own pairs by the fewest beams between their sides):
+
+| | across bodies (car against car, car against ball) | own, one beam apart | own, two beams | own, farther |
+|---|---|---|---|---|
+| head 100 (46,657 pairs) | 40,081 (86 %) | 4,485 | 929 | 1,162 |
+| side 60 (6,813) | 4,508 (66 %) | 1,938 | 0 | 367 |
+
+A correction to the census above: "with a car's own pair" counted a zone holding any own pair,
+and by pairs the zones are mostly car against car (86 % in head 100). Of the own pairs, most are
+one beam apart: a node and a feature its own beam ties it to, which the beam holds as well. Not
+acted on: excluding those pairs would drop contacts, a lossy change (AGENTS.md).

@@ -39,7 +39,7 @@ fn continuous_probe() {
         e("DAT_SOFT", "0"), x[6] * 1e3, x[8] * 1e3, r[0].1, x[12], c.zones, c.zone_nodes, c.zone_spin, c.zones_relist, c.soft_rounds, c.soft_rows, c.soft_left, c.unresolved, c.ke, c.dp, c.dl, engine_softbody::explicit_contact::fixed_overflows(), c.exact, c.exact_rows, c.exact_pivots, c.exact_big, c.exact_left, c.barrier_iters, c.barrier_unconverged, t.elapsed().as_secs_f32());
     let steps = (secs * 2000.0) as f64;
     println!("ITERS per step: CCD rounds {:.2}, solver iterations {:.1}, pairs hit {:.0} (over {steps} steps)", c.rounds as f64 / steps, c.row_iters as f64 / steps, c.hits as f64 / steps);
-    if std::env::var("DAT_ZONE_WHY").is_ok() { println!("ZONE_WHY [zones, one pair, opposite, own, repeated, pairs; one pair: inside its gap at the start, shared node, edge-edge, end gap/gap <0 <.5 <.9 <1 >=1; mJ removed by zones of <=4 nodes, larger] {:?}", engine_softbody::explicit_contact::zone_why()); }
+    if std::env::var("DAT_ZONE_WHY").is_ok() { println!("ZONE_WHY [zones, one pair, opposite, own, repeated, pairs; one pair: inside its gap at the start, shared node, edge-edge, end gap/gap <0 <.5 <.9 <1 >=1; mJ removed by zones of <=4 nodes, larger] {:?}", engine_softbody::explicit_contact::zone_why()); println!("ZONE_HOPS first-round zone pairs [one beam apart, two beams, farther, across bodies] {:?}", engine_softbody::explicit_contact::zone_hops()); }
 }
 
 /// Contact never stands in for metal (AGENTS.md): over a crash the contact pass changes the

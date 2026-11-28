@@ -10,6 +10,9 @@ use glam::Vec3;
 /// proxies' spheres as bodies of their own, and [`relist_velocity`].
 #[allow(clippy::too_many_arguments)]
 pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], surf: &[Surface], off: &[Vec<Vec3>], x0: &[Vec<Vec3>], x1: &mut Vec<Vec<Vec3>>, vs: &mut Vec<Vec<Vec3>>, m: &[Vec<f32>], im: &[Vec<f32>], vpre: &[Vec<Vec3>], reach_v: &[f32], pairs: &[super::super::ccd::CcdPair], st: &mut DatStats) {
+    if std::env::var("DAT_ZONE_WHY").is_ok() {
+        super::super::ccd::set_beam_hops(vehicles.iter().map(|v| v.beams.iter().map(|b| (b.a, b.b)).collect()).collect());
+    }
     // The spheres the vehicles' rigid proxies carry are bodies of the solve too (a
     // fast rigid body into a car): one node each after the vehicles', its centre
     // against the vehicle's collision triangles with the gap grown by its radius.
