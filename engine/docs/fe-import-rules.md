@@ -40,7 +40,7 @@ clear error, never a silent cut. Neither a model nor a car converted from one is
 | N3 | Closures, node counts: door 13–17, hood 21–30, boot lid 12–17, fender 10–13, bumper cover 19–28, bumper beam 10 | B | Study §10.6; lint bands differ (§11) | each FE closure part (and its inner panel) is one physics part |
 | N4 | Mechanical lumps: engine 8 block corners + 2 at 18–22 kg; transmission 2 nodes (45 kg); differential 3 at 14 kg; front subframe 7 (46.5 kg), rear 6 at 7 kg; hub 4; wheel 2 axle + 3 frame; exhaust 12–15 at 1.4 kg; fuel tank 8 at 4.5–5.5 kg; radiator 4 at 1.4 kg; seat 6–8 at 2.5–3 kg; rack 2 at 5 kg | B | Study §10.5, §4.2; `mechanical.rs` | the FE solid's or part group's bounding box corners; masses from §9 |
 | N5 | Node mass p50 by part (kg): body 2.4–4.0 (shell 3.0–4.0), door 1.2–1.9, hood 0.55–1.5, boot 0.6–1.6, fender 0.4–0.8, bumper 0.3–0.9 | B | `lint.rs:142-147`; Study §10.6 | follows from N2–N3 and the part's real mass |
-| N6 | Shell nodes on their member's surface: ≥ 80 % within 2 cm, none over 5 cm unless a declared rigidifier | H | Study rule 2, §3.1 | distance to the FE part's mid-surface; the FE mesh is the member |
+| N6 | Shell nodes on their member's surface: ≥ 80 % within 2 cm, none over 5 cm unless a declared rigidifier; a skinned closure's (door, hood, lid, tailgate) nodes on the part's OUTER surface, its hinge, latch and bolt nodes at their FE joins | H | Study rule 2, §3.1; Census §5 (bonnet nodes 1.7-2.3 cm off the visible mesh, doors 2.7-4.4, boot 1.0-3.1, bumpers 0.8-3.7: on the face, 1-4 cm from its creases and edges) | distance to the FE part's mid-surface; the FE mesh is the member; for a closure the outer panel's (§1 "A skinned panel"; reported per part, `report::panel_face_rules`; not yet by construction: §12.u) |
 | N7 | Panel nodes on creases, panel edges and shut lines (within 4 cm) and on the surface (within 4 cm) | B | Census "Authoring rules", §5 (a crease: faces over 30° apart) | creases from the FE surface's dihedral angles; edges from part boundaries |
 | N8 | A boxed member's nodes on opposite faces (rail lower and upper, sill bottom and top), so the box has depth; floor four across plus the tunnel top | B | Study §10.3, §3.2 | section cuts through the FE rail and sill (Spike §4 method) give the box's faces |
 | N9 | Spacing along members 0.25–0.50 m; nearest-neighbour p50 0.16–0.22 m | B | Study §10.3, §3.1 | station spacing chosen along each member's axis |
@@ -69,6 +69,22 @@ steel, outer surface 2 ×) fills the count, the skin's share last (at most 0.2, 
 runs along each member between its stations (`connect`; `chord_members` adds any missing), and
 the bays' diagonals give it the depth of its own section or of the steel above it. N9's spacing
 yields on a light member (its bays are up to 0.9 m) and the count band yields as in §12: N5 holds.
+
+**A skinned panel (`nodes::panel_fps`, 2026-11-29, `fe/panels`; built and tested, OFF by
+default: it created energy in S11, §12.u; `FE_PANEL_FACE=closures` to measure).** A closure (door,
+hood, boot lid, tailgate) puts its structure nodes on its visible face, in this order, each from
+the part's count until it is spent: (1) its sites at their FE joins (hinges, latch: the hardware
+holds the nodes nearest them, wherever the FE joins them); (2) the **outline** of its outer
+surface (the part's own outer samples, glass left out, whose neighbours within 6 cm lean to one
+side: both edges of each strip, the leading and trailing edges, the corners, a window's frame)
+until every outline point is within the skin's gap of a node (0.2 m); (3) the **crests and the
+fill** on the outer face (the candidates' crease weight). The inner panel, the intrusion beam and
+the brackets give the depth through the rigidifiers behind (B15), not through the main nodes. The
+reason is the census's: a BeamNG bonnet's nodes sit 1.7-2.3 cm off its visible mesh and 2.3-4.0
+cm from its creases (5x nearer than a random point on it), a door's 2.7-4.4 cm off it (Census
+§5): the nodes are the panel's own face, which the collision triangles then span. A bumper
+cover keeps the weighted sample (its few nodes are mostly its bolts', §12.u) with its count
+exact (by default); its face is its skin's (share 0.5).
 
 Detail belongs in the skinned mesh, not in the node count: more, lighter nodes made a car
 softer, not more detailed (Lessons §3). Spacing sets how a car deforms, never what it touches
@@ -867,6 +883,62 @@ p50 1.40, `FE_CRASH_RATE=1`, not adopted: the owner's decision) 0.656 / 0.684 m 
 restitution 0.23 / 0.22, peak 0.86 / 0.99 MN, against NHTSA 8545 / 7520's 0.663 / 0.685 m at 71 /
 76 ms, 0.095 / 0.057; Y1 then reads 1.23-1.57 against the static sections (its band does not
 include the rate).
+
+### 12.u Panels on their face, covers' counts exact, the Yaris hood (2026-11-29, `fe/panels`)
+
+**The Yaris "hood" was its instrument-panel beam (classification, by construction now).** Its
+hood slot went to `543_ipbeamlarge` and its 26 sibling parts (23.2 kg, 1.35 x 0.62 x 0.45 m at z
+-0.43, under the windscreen inside the cabin), the heaviest component passing "wide, on top,
+ahead of the front axle less 0.5 m"; the real hood (`1_hood`, `85_hoodinner`, 7.5 kg, 1.38 x
+0.18 x 0.72 m at z +0.29) then joined the body by its rigid-body hinge joins. A hood is now also a
+panel (height at most 0.6 of its lesser plan extent: the five hoods 0.21-0.26) ahead of the
+windscreen's base (the front edge of the largest centred high glass pane, 0.4 m2 or more, in the
+front half of the wheelbase: Camry -0.21, Yaris -0.09, Taurus -0.14, Rogue -0.11; the
+Silverado's deck has no such pane and the rule stands without it). Every class of the other four
+is unchanged. The Yaris hood is 7.5 kg: at N5's least 0.55 kg a node it gets 13 nodes (the
+census bonnets weigh 11-37 kg on 14-30), and N3 is judged on that count (`bumper::bands`, as a
+cover's: the budget's rule that a part too light keeps N5's node mass). Hood skin 0 -> 15
+triangles, p99 1.0 -> 0.077 m.
+
+**Covers' counts exact (N3, by construction).** A symmetric cover's structure leaves its skin an
+even room, and the skin refills when it would end one unit short with no centre-plane place
+(`skin_surface::surface_nodes_within` passes over the centre place it took earlier). Taurus rear
+cover 11 -> 12 (N3 met; its B3 nodes `bpr1c`, `bprs*` are gone too); the Camry front cover keeps
+19. Held to the structure's exact share whatever the room, the Yaris front cover's C1 went 0.231
+-> 0.367 m: the structure keeps its last pair when the room it leaves is even.
+
+**Closures on their outer face (`nodes::panel_fps`, built, tested, OFF).** Sites at their joins,
+then the outer face's outline to the skin's 0.2 m gap, then the crests and fill (§1 "A skinned
+panel"). Measured on (`FE_PANEL_FACE=closures`), against off: C1 Camry 0.112 -> 0.109, Yaris
+0.235 -> 0.231, Taurus 0.100 -> 0.109, Rogue 0.189 -> 0.151 m; the Taurus rear doors' p99 0.245
+-> 0.171-0.210; but fewer, larger closure triangles (C9's count Rogue 214 -> 208, band 210;
+Silverado 255 -> 241, band 247), the Yaris right front door's lower hinge group 12 -> 15 beams
+(P4's 4-14: its FE hinge joins are not the left's mirror and `mirror_beams` adds the left's
+images), park Yaris 4.7 -> 4.5, Taurus 6.2 -> 6.7, Rogue 3.0 -> 2.8 mm, and **energy created in
+S11**: the Rogue 8.3 J in one of two runs, the Yaris 390 J in one (0 J in both with it off,
+everything else the same). Off by deciding-tradeoffs rule 1. Hypothesis, not proven: the outer
+panel's nodes take less of the FE mass than the inner panel's (a node carries the FE mass nearest
+it) and stand on the contact's front, the light, stiffly held contact node of §"Energy created in
+S11" (`energy_probe` on the failing runs is the next step). Applied to covers too, it made C1
+worse (Yaris 0.231 -> 0.367, Taurus 0.105 -> 0.205 m): a cover's few nodes are mostly its bolt
+sites, and the outline's farthest points are its wrap's far ends; covers keep the weighted sample.
+
+**Measured** (local; default as committed; park 1 s; S11 `crash_ref --runs 2`, runs 0 / 1;
+before = `claude/fe-import` df29da3b5, park and C1 from §12.v, S11 from §12.w):
+
+| model | rules failing before -> after | C1 p99 (m) | triangles (C9 band) | park (mm) | S11 crush (m) | restitution | created (J) |
+|---|---|---|---|---|---|---|---|
+| 2012 Camry | none -> none | 0.112 -> 0.112 | 262 -> 262 | (not run) | (not run) | | |
+| 2010 Yaris | B3 C1 C9 -> B3 C1 C9 | 0.264 -> 0.235 | 151 -> 177 (191-335) | 4.0 -> 4.7 (a seat-bracket lump) | 0.734 -> 0.648 / 0.665 | 0.22 -> 0.25 / 0.25 | 0.02 -> 0 / 0 |
+| 2001 Taurus | N3 N9 B3 Y1 -> N9 Y1 | 0.096 -> 0.100 | 228 -> 231 (223-392) | 6.2 -> 6.2 (`b50r`) | 0.945 -> 0.898 / 0.914 | 0.14 -> 0.13 / 0.13 | 0 -> 0 / 0 |
+| 2020 Rogue | B3 C1 C9e -> B3 C1 C9e | 0.189 -> 0.189 | 214 -> 214 (210-369) | 3.1 -> 3.0 | 0.761 -> 0.752 / 0.768 | 0.20 -> 0.23 / 0.20 | 0 -> 0 / 0 |
+| 2007 Silverado | N6 B3 C1 -> N6 B3 C1 | 0.733 -> 0.733 | 257 -> 255 | (not run) | | | |
+
+Hard lint failures 0 on all three. The Yaris's crush and park moved with its classification (the
+real hood a closure, the 23 kg beam in the body). Still open: Yaris B3 (`bpr0`, `bpr1`: its 6-node
+rear cover, all six its bolts' nodes, 0 triangles) and C1/C9 (its covers' 9 and 6 nodes, 6 and 6
+of them bolt nodes: 0 and 0 triangles); Rogue B3 (`bprs0c`, `bprs1`), C1 (rear cover 4
+triangles, rear doors 0.21 m) and C9's edge (body); the Silverado's as §12.v.
 
 ### 12.v The body's bottom, the skin's share per part, C9's count by area (2026-11-29, `fe/skin5`)
 

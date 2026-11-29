@@ -78,6 +78,11 @@ pub fn bands(kind: Kind, name: &str, mass_kg: f64) -> Option<([f64; 2], [f64; 2]
         (BEAM_BAND, b.1)
     } else if kind == Kind::Bumper && cover_most(mass_kg) < b.0[0] {
         ([cover_most(mass_kg), b.0[1]], b.1)
+    } else if matches!(kind, Kind::Door | Kind::Hood | Kind::Trunk) && (mass_kg / b.1[0]).floor().max(super::budget::least(kind)) < b.0[0] {
+        // a closure too light for N3's count at N5's least node mass: N5 holds and the count
+        // yields, as `budget::part` decides it (the 2010 Yaris's 7.5 kg hood: 13 nodes of
+        // 0.55 kg against the census bonnets' 11-37 kg on 14-30)
+        ([(mass_kg / b.1[0]).floor().max(super::budget::least(kind)), b.0[1]], b.1)
     } else {
         b
     })

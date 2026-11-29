@@ -173,3 +173,76 @@ fn the_body_beams_per_node_are_in_band() {
     let t = engine_softbody_authoring::authoring::fe_import::report::no_tetra_nodes(&d);
     assert!(r.is_empty() && t.is_empty(), "{r:?} {t:?}");
 }
+
+/// A synthetic hood: an outer panel 1.4 m wide and 1.0 m long at y = 1.0 and an inner panel
+/// (a frame round the edge and ribs) 0.12 m under it, both the part's own steel, as an FE
+/// hood's candidates are.
+fn hood_cands() -> (engine_softbody_authoring::authoring::fe_import::nodes::Cands, Vec<Sample>) {
+    use engine_softbody_authoring::authoring::fe_import::nodes::Cands;
+    use engine_softbody_authoring::authoring::fe_import::summary::Grid;
+    let (mut pts, mut outer) = (Vec::new(), Vec::new());
+    for i in 0..=35 {
+        for k in 0..=25 {
+            let (x, z) = (-0.7 + 0.04 * i as f64, 0.04 * k as f64);
+            pts.push(DVec3::new(x, 1.0, z));
+            outer.push(Sample { p: DVec3::new(x, 1.0, z), n: DVec3::Y, area: 0.0016, kind: OWN });
+            if i < 3 || i > 32 || k < 3 || k > 22 || i % 12 == 0 {
+                pts.push(DVec3::new(x, 0.88, z));
+            }
+        }
+    }
+    let w = vec![1.0; pts.len()];
+    (Cands { grid: Grid::new(pts, 0.05), w }, outer)
+}
+
+/// Rulebook N6 on a skinned panel (`nodes::panel_fps`): a hood's structure nodes stand on its
+/// OUTER panel, its outline first (every edge point within the skin's gap of a node), its count
+/// exact; the hinge seeds stay at their joins on the inner panel. The old weighted sample, at
+/// the same count, also puts nodes on the inner panel.
+#[test]
+fn a_hood_puts_its_nodes_on_its_outer_panel_outline_first() {
+    use engine_softbody_authoring::authoring::fe_import::nodes::{fps, outline_gap, panel_fps, panel_masks};
+    let (c, outer) = hood_cands();
+    let masks = panel_masks(&c, &outer).expect("an outer face");
+    let hinges = [DVec3::new(0.6, 0.88, 0.02), DVec3::new(-0.6, 0.88, 0.02)];
+    let gap = outline_gap(Kind::Hood);
+    let pts = panel_fps(&c, &hinges, 20, true, &masks, gap);
+    println!("{pts:?}");
+    let all: Vec<DVec3> = pts.iter().flat_map(|p| [*p, DVec3::new(-p.x, p.y, p.z)]).collect();
+    let units: usize = pts.iter().map(|p| if p.x != 0.0 { 2 } else { 1 }).sum();
+    assert_eq!(units, 20, "the count exactly");
+    let hinge = |p: &DVec3| hinges.iter().any(|h| (h.x.abs() - p.x.abs()).abs() < 0.05 && (h.z - p.z).abs() < 0.05);
+    let off: Vec<&DVec3> = pts.iter().filter(|p| (p.y - 1.0).abs() > 0.02 && !hinge(p)).collect();
+    assert!(off.is_empty(), "nodes off the outer panel: {off:?}");
+    for s in outer.iter().filter(|s| s.p.x.abs() > 0.69 || s.p.z < 0.01 || s.p.z > 0.99) {
+        let d = all.iter().map(|q| q.distance(s.p)).fold(f64::MAX, f64::min);
+        assert!(d <= gap + 0.03, "edge point {:?} {d:.3} m from a node", s.p);
+    }
+    let old = fps(&c, &hinges, 20, true);
+    assert!(old.iter().any(|p| (p.y - 0.88).abs() < 0.02 && !hinge(p)), "the old sample used only the outer panel: {old:?}");
+}
+
+/// A strip (a bumper cover's face, 1.6 m by 0.24 m): its outline is its two long edges and its
+/// ends, and a panel of 6 nodes placed by `panel_fps` stands on that outline, none inside.
+#[test]
+fn a_strip_panel_of_six_nodes_stands_on_its_outline() {
+    use engine_softbody_authoring::authoring::fe_import::nodes::{panel_fps, panel_masks, Cands};
+    use engine_softbody_authoring::authoring::fe_import::summary::Grid;
+    let (mut pts, mut outer) = (Vec::new(), Vec::new());
+    for i in 0..=40 {
+        for k in 0..=12 {
+            let p = DVec3::new(-0.8 + 0.04 * i as f64, 0.3 + 0.02 * k as f64, 2.0);
+            pts.push(p);
+            outer.push(Sample { p, n: DVec3::Z, area: 0.0008, kind: OWN });
+        }
+    }
+    let c = Cands { grid: Grid::new(pts, 0.05), w: vec![1.0; 41 * 13] };
+    let masks = panel_masks(&c, &outer).expect("an outer face");
+    let p = panel_fps(&c, &[], 6, true, &masks, 0.13);
+    println!("{p:?}");
+    let units: usize = p.iter().map(|q| if q.x != 0.0 { 2 } else { 1 }).sum();
+    assert_eq!(units, 6);
+    for q in &p {
+        assert!(q.y < 0.33 || q.y > 0.51 || q.x.abs() > 0.75, "a node inside the strip: {q:?}");
+    }
+}
