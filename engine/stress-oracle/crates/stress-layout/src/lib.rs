@@ -9,6 +9,7 @@ pub mod plan;
 pub mod fracture;
 pub mod fracture_setup;
 pub mod fracture_writes;
+pub mod host_events;
 pub mod fracture_log_setup;
 pub mod portable;
 pub mod ingest_setup;

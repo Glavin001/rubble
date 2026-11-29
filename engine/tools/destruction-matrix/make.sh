@@ -32,6 +32,8 @@ crush_wall.threshold           --scene crush_wall --profile threshold
 plate_weight.load_path         --scene plate_weight --profile load_path
 wall_row_shot.threshold        --scene wall_row_shot --profile threshold
 shot_grid.threshold            --scene shot_grid --profile threshold --grid 8x6
+b8_sudden.load_path            --scene b8_frame_sudden --profile load_path --frames 250
+house_settlement.threshold     --scene s_house_settlement --profile threshold
 ROWS
 }
 (cd stress-oracle && cargo build -q --offline --release -p stress-rubble --features gpu --example fracture_fixture 2>&1 | grep -E "^error" -A12)

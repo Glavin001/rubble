@@ -40,11 +40,13 @@ pub struct FrameState {
     /// This step's event lists were opened by the in-step contact fracture (which records
     /// its breaks and splits into them before the frame's own): the frame keeps them.
     events_opened: bool,
+    /// The host's events (`crate::host_events`), when the fracture takes them.
+    pub host: Option<crate::host_events::HostState>,
 }
 
 impl Default for FrameState {
     fn default() -> Self {
-        FrameState { frame: None, quiet_reset: AtomicBool::new(true), host_breaks: Vec::new(), events_opened: false }
+        FrameState { frame: None, quiet_reset: AtomicBool::new(true), host_breaks: Vec::new(), events_opened: false, host: None }
     }
 }
 
@@ -97,6 +99,45 @@ impl FrameState {
     /// contact fracture).
     pub fn frame_events(&mut self, l: &Layout) -> bool {
         l.events != Events::default() && !std::mem::take(&mut self.events_opened)
+    }
+
+    /// The state of a fracture of set-up `s`: with its host's events' mirror when on.
+    pub fn of_setup(s: &crate::fracture_setup::Setup) -> FrameState {
+        FrameState { host: crate::host_events::HostState::from_setup(s), ..FrameState::default() }
+    }
+
+    fn host_mut(&mut self) -> Result<&mut crate::host_events::HostState, String> {
+        self.host.as_mut().ok_or_else(|| "fracture: the host's events (chunk removal, supports, per-chunk loads) need FractureTables::host, set when the fracture is made".to_string())
+    }
+
+    /// Remove `chunks` with the next frame (`crate::host_events`): their bonds cut after the
+    /// frame's verdicts, their bodies parked after its split. Their mass leaves the
+    /// simulation.
+    pub fn remove_chunks(&mut self, chunks: &[u32]) -> Result<crate::host_events::Removal, String> {
+        let r = self.host_mut()?.remove_chunks(chunks)?;
+        self.reset_quiet();
+        Ok(r)
+    }
+
+    /// Each `(chunk, supported)` with the next frame: the writes (now), the bodies
+    /// re-decided by the frame's split.
+    pub fn set_supports(&mut self, changes: &[(u32, bool)]) -> Result<Vec<Write>, String> {
+        let w = self.host_mut()?.set_supports(changes)?;
+        self.reset_quiet();
+        Ok(w)
+    }
+
+    /// The per-chunk loads, persistent until set again (an empty list: none).
+    pub fn chunk_loads(&mut self, l: &Layout, loads: &[crate::host_events::ChunkLoad]) -> Result<Vec<Write>, String> {
+        self.host_mut()?.chunk_loads(l, loads)
+    }
+
+    /// The host's events of this frame: their writes and dispatches (none without them).
+    pub fn host_frame(&mut self, l: &Layout) -> (Vec<Write>, crate::host_events::HostOpts) {
+        match self.host.as_mut() {
+            Some(h) => h.frame(l),
+            None => (Vec::new(), Default::default()),
+        }
     }
 
     /// Break `bonds` with the next recorded frame (or split).
@@ -310,6 +351,8 @@ pub struct FrameHost {
     pub host_breaks: u64,
     pub timed: bool,
     pub split: bool,
+    /// The host's events this frame ([`FrameState::host_frame`]).
+    pub host: crate::host_events::HostOpts,
 }
 
 /// A frame's list's options (`plan::frame`) from the host's records of its uniforms.
@@ -336,6 +379,7 @@ pub fn frame_opts(p: &FractureParams, l: &Layout, c: &CrushParams, h: FrameHost)
         host_breaks: h.host_breaks,
         timed: h.timed,
         split: h.split,
+        host: h.host,
     }
 }
 

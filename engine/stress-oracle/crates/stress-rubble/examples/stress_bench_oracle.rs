@@ -17,6 +17,9 @@ mod bench_sets;
 #[path = "../src/scenes.rs"]
 #[allow(dead_code)]
 mod scenes;
+#[path = "../src/lost_supports.rs"]
+#[allow(dead_code)]
+mod lost_supports;
 
 use stress_ref::scene::Scene;
 
@@ -55,6 +58,8 @@ fn main() {
         "standing" => scenes::standing(seconds),
         "impacts" => scenes::impacts(seconds),
         "realtime" => bench_sets::regimes(seconds),
+        // Each scene at its own duration (`--seconds` does not apply).
+        "lost_supports" => lost_supports::lost_supports(),
         other => panic!("--set {other}: stress_bench_oracle runs realtime, accuracy, shots or standing (the others need stress_bench)"),
     };
     let solver = "oracle";
@@ -64,7 +69,8 @@ fn main() {
         }
         let (scene, _) = bench_sets::prepare(scene, &config, &overrides, &methods);
         for repeat in 0..repeats.max(1) {
-            let run = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| bench_sets::run_oracle(&scene))) {
+            let sampled = set == "lost_supports";
+            let run = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| bench_sets::run_oracle_sampled(&scene, sampled))) {
                 Ok(run) => run,
                 Err(e) => {
                     let why = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
@@ -72,11 +78,13 @@ fn main() {
                     continue;
                 }
             };
-            println!(
-                "{}",
-                serde_json::json!({"solver": solver, "config": config, "features": overrides.iter().map(|(n, on)| format!("{n}={}", if *on { "on" } else { "off" })).collect::<Vec<_>>(), "regime": name, "repeat": repeat, "seconds": seconds, "frame_dt": scene.sim.frame_dt,
-                    "frame_ms": run.frames, "frame_wait_ms": Vec::<f64>::new(), "ram": run.ram, "shot_v0": bench_sets::shot_v0(&scene), "shot_v": run.shot_v, "shot_depth": run.shot_p.and_then(|p| bench_sets::shot_depth(&scene, p)), "fragments": run.fragments, "broken_bonds": run.broken, "redone_frames": run.redone, "unverified_fractures": 0, "profile": serde_json::Value::Null, "metrics": run.metrics, "damage": run.damage, "digest": run.digest})
-            );
+            let mut line = serde_json::json!({"solver": solver, "config": config, "features": overrides.iter().map(|(n, on)| format!("{n}={}", if *on { "on" } else { "off" })).collect::<Vec<_>>(), "regime": name, "repeat": repeat, "seconds": seconds, "frame_dt": scene.sim.frame_dt,
+                    "frame_ms": run.frames, "frame_wait_ms": Vec::<f64>::new(), "ram": run.ram, "shot_v0": bench_sets::shot_v0(&scene), "shot_v": run.shot_v, "shot_depth": run.shot_p.and_then(|p| bench_sets::shot_depth(&scene, p)), "fragments": run.fragments, "broken_bonds": run.broken, "redone_frames": run.redone, "unverified_fractures": 0, "profile": serde_json::Value::Null, "metrics": run.metrics, "damage": run.damage, "digest": run.digest});
+            // The lost-support record only on its set's lines (every other line as before).
+            if let Some(lost) = run.lost {
+                line["lost"] = lost;
+            }
+            println!("{line}");
         }
     }
 }

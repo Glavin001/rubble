@@ -141,13 +141,17 @@ BENCH_SETS["standing"] = ["plate_weight_a10", "plate_weight_a05", "plate_idle_a1
 # The destruction scorecard's impact scenes (`scenes::impacts`: sphere strikers started
 # more than a frame's travel away; it runs them with `--args "--seconds 0.5"`).
 BENCH_SETS["impacts"] = ["wall_ball_ram", "wall_row2_ball", "b5_ball_v10", "b5_ball_v15", "b5_ball_v20", "b5_ball_v30", "b5_ball_v40", "house_ball_ram", "house_ball_v60", "house_heavy_ram_v5", "tall_wall_ball_v25", "tall_wall_ball_v75", "wall_glance45_v60"]
+# The lost-support group: scheduled removals of chunks and supports and scene loads, each
+# scene at its own duration (`lost_supports::lost_supports`; `--seconds` does not apply).
+BENCH_SETS["lost_supports"] = ["b4_support_loss_sudden", "b4_support_loss_gradual", "b8_frame_sudden", "b8_frame_gradual", "s_arch_keystone_removed", "s_supports_one_by_one", "s_house_settlement", "house_car_ball"]
 
-# What `stress_bench_oracle` compiles: its source, the two modules it includes, and the
+# What `stress_bench_oracle` compiles: its source, the three modules it includes, and the
 # pack `scenes::house` reads (`packs_dir()`: two up from the crate's manifest).
 BENCH_FILES = [
     "stress-oracle/crates/stress-rubble/examples/stress_bench_oracle.rs",
     "stress-oracle/crates/stress-rubble/src/bench_sets.rs",
     "stress-oracle/crates/stress-rubble/src/scenes.rs",
+    "stress-oracle/crates/stress-rubble/src/lost_supports.rs",
     "stress-oracle/packs/house-1story.json",
 ]
 # Its manifest here: stress-ref and serde_json only (no GPU crate), at the crate's own

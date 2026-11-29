@@ -1,12 +1,14 @@
-# Lost supports in the fracture world: what a faithful test needs (design, 2026-11-28)
+# Lost supports in the fracture world: what a faithful test needs (design, then built, 2026-11-28)
 
 The destruction scorecard cannot score a lost support (b4, b8, the arch without its
 keystone, supports removed one by one, house settlement, the house's roof load):
 `ThresholdWorld` applies no scheduled scene event and no scene load, and `stress_bench`
 refuses such a scene for `--solver fracture-gpu`. This note says what the reference does,
 what exists on the GPU side, and the smallest host API that would let a bench remove a
-support faithfully. Design only: nothing here is implemented, and no solver changes.
-File and line references are at commit `01cf3132e`; paths from `engine/`.
+support faithfully. The design (the sections up to "Not covered") was written before any code, file and line
+references at commit `01cf3132e`, paths from `engine/`; what was built, and where it
+differs from the design, is in "What was built" at the end (commit `c60584f9d` and after,
+branch `claude/doc-lostsupport`).
 
 ## What the reference does
 
@@ -101,3 +103,108 @@ back once) or, for the sudden cases (b4, b8, the arch, all with `duration` 0), n
 How a removal is expressed in a World scene definition (`DestructibleDef`), the cost of the
 per-chunk load buffer at 10,000 bodies, and whether vibe-land's stress solver should take the
 same loads (it already has its own per-frame entry).
+
+## What was built (2026-11-28)
+
+The three host calls exist, opt-in (`FractureTables::host`, stress-layout `host_events.rs`;
+`ThresholdWorld::with_options_host` / `with_impactors_host`), on the wgpu host
+(`GpuFracture::remove_chunks`, `set_supports`, `set_chunk_loads`, `host_counts`) and the CUDA
+host (`CudaFracture`, `engine-cuda/src/fracture_host_events.rs`), both from the same helpers
+(`FrameState::host_frame`, `plan::frame`'s `HostOpts`). Absent, nothing changes: no buffer,
+binding, uniform field or dispatch is added (`host_events` tests `off_changes_nothing`,
+`plan` test `the_host_s_events`), and every scorecard row's 26 scenes gave the committed
+digests (below). Six new kernels at the end of `fracture.slang` (`fr_host_*`), each in its own
+function, every loop bounded; no existing kernel changed (the generated Metal and WGSL only
+gain lines).
+
+| Call | What it does | Where it differs from the design |
+|---|---|---|
+| `remove_chunks(&[u32]) -> Removal` | every bond touching the chunks is cut in the next frame **after its verdicts** and before its gate (`fr_host_cut`), the split leaves each chunk alone, `fr_host_park` writes that body static at `(slot % 1024) step, park_y, (slot / 1024) step` (default y -2e4, below crushing's -1e4). The mass leaves the simulation; the call returns the chunks and their mass, the GPU counts the bodies parked and the bonds cut (`host_counts`) | Not crushing's kernels: those are built only with crushing (and bind 10 buffers). The design's "break with `fr_host_breaks`" put the cuts before the frame's load path, which then saw a chunk with no bonds in a supported body and reported a non-positive-definite block (error 64); cut after the verdicts, the frame judges the structure the step had, and the next step runs without the chunk. |
+| `set_supports(&[(u32, bool)])` | the `info` word written now; the body marked for the frame's split (`fr_host_dirty`, which also opens the split's gate), which re-decides every piece's anchoring from its chunks' bits: a body left with no support becomes dynamic with its pose and slot (its velocity zero), one given a support static | The design left open whether an unsplit body can be re-decided: it can, by the split itself (one piece, the best root, keeps the slot; `fr_piece` rewrites its record). |
+| `set_chunk_loads(&[ChunkLoad])` | a force and moment per chunk (the stress frame, world; moment about the chunk's centre), persistent: added after `fr_loads` to the frame's chunk load (`fr_host_loads`: the threshold rule's magnitude, the stress solver's force, the load path's force and moment) and, after the split, to every dynamic body as the engine's `add_force` (`fr_host_sum`: per-body 64-bit fixed-point sums, scale from the largest term so a term stays under 2^30, `fr_host_apply`: `v += F dt / m`, `w += I^-1 tau dt`, woken) | As designed. Not with the quiet gate: a quiet frame skips `fr_loads`, so the in-place add would count twice (`plan::frame` refuses it with a message). |
+
+The words live in `atom` after the contact patches' room (`host_events::h_base`), not in a
+buffer of their own: on Metal every kernel of the module takes every one of its 29 slots,
+the device's limit (a 30th binding failed every pipeline: "limit is 29, count was 30").
+
+The scene side (stress-rubble `host_events.rs`): `scene_chunk_loads` (the reference's own
+scripted loads at a time, `stress_ref::world::World::scene_loads_at`, new: a pressure over
+each face's exposed area **at the start**: the reference re-computes the exposure as bonds
+break, the bench does not), `settle_load_path` (the load path's warm start under gravity and
+the scene's loads, as its set-up's is under gravity alone), `replacement_loads`, and
+`SceneEvents`, the scheduler: each event is made before the frame whose end precedes the
+event's time (its cuts and split at that frame's end), so the step starting at the event's
+time is the first without the chunk or support, as the reference's `process_events` at that
+step; the loads rewritten whenever a ramp or time function moves them, a removed chunk's
+dropped.
+
+**The ramp.** The reference's replacement load (a removed bond's force on the kept chunk, a
+removed support's last reaction) ramps to zero over the event's duration, and with duration
+0 it is zero (`ReplacementLoad::factor`): the sudden scenes (b4 sudden, b8 sudden, the arch)
+need none. Four scored scenes have a duration (b4 gradual 0.1 s, b8 gradual 1 s, supports
+one by one 0.3 s each, the house's settlement 1 s), so the ramp is built. Its size is not the
+reference's own bond forces (those are the reference's dynamic state, not the model's):
+`replacement_loads` solves the linear-elastic equilibrium of the GPU world's structure as it
+stands at the event (bonds intact now, bodies now, supports before the change, under gravity
+and the scene's loads; the load path's f64 twin, conjugate gradients to 1e-10) and takes each
+cut bond's load on its kept chunk and each support's reaction. The same for every model.
+
+**Checks** (M3 Max, 2026-11-28, branch `claude/doc-lostsupport`; GPU runs one at a time under
+the lock, `--limit 240`):
+
+- stress-rubble `tests/host_events_gpu.rs` (4/4): every column's top removed, the slab falls
+  at g (0.21255 m in 12 frames, the engine's semi-implicit Euler's 0.21255), four bodies
+  parked, eight bonds cut, the slab body of the slab's mass alone; the feet's supports off, the
+  table falls at g, nothing breaks; a load of its weight on the free slab, 2 g (0.19620 m in 8
+  frames); the load path's feet carry the table (4 x 2207.25 N against 8829.0 N), and after one
+  column's top goes the other three carry the rest and the stub its own weight (367.9 N),
+  within 2 % at frame 67 and settled by about 300; a 2000 N load adds itself to the feet.
+- stress-layout units (17), plan and writes, the scorer's hand-worked test, stress-ref
+  `tests/scene_loads.rs` (2/2); the known-good GPU suites unchanged (fracture 7 + 1 ignored,
+  ingest_gpu 1, threshold_split 1, fracture_log 1, fracture_models 11, threshold_crush 2,
+  blast_gpu_world 9, fracture_setup 2, strike_verdict_gpu 1, binding_limits 4); Chrome
+  compiles the regenerated `fracture.wgsl`; engine-cuda `--lib` (5); the build-time check.
+  `cargo test -p stress-ref` (all) passed every binary it reached in its 290 s cap (13 binaries,
+  0 failures); the only stress-ref change is the new `scene_loads_at`.
+- Inert when absent: every scorecard row's 26 scenes (16 rows, 416 lines) gave the committed
+  digests; the CUDA destruction matrix's 14 rows, `run.sh --base 4eb3b124e --head 805c82f0e`
+  on a T4: every row bit for bit, none slower (PASS; about $0.02).
+- On CUDA (`tools/destruction-matrix/run.sh b8_sudden.load_path house_settlement.threshold`,
+  the fixtures `make.sh` writes with `world.host_calls`; T4, about $0.001): both rows repeat bit
+  for bit; `house_settlement.threshold` (supports off at frame 2, the roof's and the ramp's loads
+  rewritten every frame) equals the Mac's trace on all 60 frames; `b8_sudden.load_path` (the
+  column removed at frame 49, the beams' loads, the load path's first breaks at frames 59 and
+  60) equals it to frame 68 and then drifts, as the matrix's other load-path rows do once a
+  cascade starts (10/60 on `wall_shot_gated.load_path`): the backends' float order differs.
+
+**What each model does** (the scorecard's "Lost supports" section, scores and commands):
+the threshold rule and the analytic strike stand on every lost support (no contact load on a
+static body: the building hangs, whole, for as long as the run); the load path collapses
+wherever the reference does, about twice as much, its fall within 0.1 s of the reference's on
+b8 and the arch at 1 ms frames; the stress solver stands as well, and refuses `set_supports`.
+The load path's failure index rises past 1 within 10 frames (b8) and 4 (the arch) of a sudden
+loss, at any frame rate; a loss that only just overloads takes the slow modes' 70 to 300
+frames, 1 to 5 s at 60 Hz.
+
+## Bringing it to `World` (not done here)
+
+`World` drives the same `GpuFracture`, so the calls are there; what it lacks:
+
+- **The quiet gate.** `World` runs every frame gated (`encode_frame_merged`), and the per-chunk
+  loads refuse the gate (`plan::frame`). Either the host's loads keep a frame from being quiet
+  (the gate's state written not-quiet while loads are on), or `fr_host_loads` writes the sum
+  into a word of its own instead of adding in place.
+- **The shared fracture.** A world's destructibles share one fracture placed by `append`, and
+  the host events' mirror (`HostState`: bonds, masses, supports) is the set-up's: after an
+  append it refuses (`mark_stale`). The mirror needs each placed table's bonds, masses and
+  supports, and `retire`'s too.
+- **The API and the scene.** `World` calls (`destructible_remove_chunks`, `_set_supports`,
+  `_set_chunk_loads`, in a destructible's chunk numbering), and `DestructibleDef` scheduled
+  events and loads (the reference's `EventDesc` and `LoadDesc`), with the replacement ramp the
+  bench's `SceneEvents` applies.
+- **The support-loss flow.** `support_loss` reacts to a frame's broken bonds
+  (`lost_support`); a removal's cut bonds arrive in the frame's broken events and would
+  trigger it, a `set_supports` makes none, so its trigger also needs a changed support set.
+- **Events for the host.** A removal's bodies are parked and its chunks' bodies change slot in
+  the split; `World`'s body map follows the frame log as for any split, and the removed mass
+  needs reporting on the World's event stream.

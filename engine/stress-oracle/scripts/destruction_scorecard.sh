@@ -18,7 +18,10 @@
 #   - standing with --seconds 1 (`scenes::standing`): the plates at two chunk sizes, the
 #     overhangs, the arch, the floor drop;
 #   - impacts with --seconds 0.5 (`scenes::impacts`): sphere strikers started more than a
-#     frame's travel away, like for like on both sides.
+#     frame's travel away, like for like on both sides;
+#   - lost_supports (`lost_supports::lost_supports`, each scene at its own duration):
+#     scheduled removals of chunks and supports and scene loads (the reference's
+#     lost_supports__* records: `submit --bench lost_supports`).
 # On the release build of the example (built first: `cargo build --release -p stress-rubble
 # --example stress_bench` in engine/stress-oracle). The rows are the ones in
 # engine/docs/measurements/destruction-scorecard.md.
@@ -40,7 +43,7 @@ row() {
   [ "$ONLY" = "  " ] || [[ "$ONLY" == *" $name "* ]] || return 0
   : > "$OUT/$name.jsonl"
   : > "$OUT/$name.err"
-  for part in "--set shots" "--set standing --seconds 1" "--set impacts --seconds 0.5"; do
+  for part in "--set shots" "--set standing --seconds 1" "--set impacts --seconds 0.5" "--set lost_supports"; do
     # shellcheck disable=SC2086
     "${L[@]}" "$B" --solver fracture-gpu $part --repeats 3 "$@" >> "$OUT/$name.jsonl" 2>> "$OUT/$name.err" < /dev/null
     echo "destruction_scorecard: $name ($part) exit $?"
@@ -71,6 +74,9 @@ done
 REFS=("$REF")
 if [ -d "$REF" ]; then
   REFS=("$REF"/shots__*.json "$REF"/standing__*.json "$REF"/impacts__*.json)
+  for f in "$REF"/lost_supports__*.json; do
+    [ -e "$f" ] && REFS+=("$f")
+  done
 fi
 python3 engine/stress-oracle/scripts/destruction_score.py --reference "${REFS[@]}" "${RUNS[@]}" --md "$OUT/score.md" --json "$OUT/score.json"
 echo "destruction_scorecard: $OUT/score.md"

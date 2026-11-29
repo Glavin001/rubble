@@ -245,18 +245,34 @@ pub struct OracleRun {
     pub digest: String,
     /// The damage class (`damage`), `None` without a striker.
     pub damage: Option<serde_json::Value>,
+    /// The lost-support record (`crate::lost_supports::Sampler`), when sampled.
+    pub lost: Option<serde_json::Value>,
 }
 
 /// The stress-ref standalone world (CPU f64, its own rigid bodies) through `scene`, each
 /// frame timed.
 pub fn run_oracle(scene: &Scene) -> OracleRun {
+    run_oracle_sampled(scene, false)
+}
+
+/// [`run_oracle`], with the lost-support record when `lost` (each frame sampled after its
+/// time is taken: the frame times are the same work).
+pub fn run_oracle_sampled(scene: &Scene, lost: bool) -> OracleRun {
     let mut w = stress_ref::world::World::new(scene);
     let n = (scene.sim.duration / scene.sim.frame_dt).round() as usize;
     let mut frames = Vec::with_capacity(n);
-    for _ in 0..n {
+    let mut sampler = lost.then(|| {
+        let (z, mass) = crate::lost_supports::reference_chunks(&w);
+        crate::lost_supports::Sampler::new(z.iter().map(|h| h.unwrap_or(0.0)).collect(), mass)
+    });
+    for f in 0..n {
         let t = Instant::now();
         w.step_frame();
         frames.push(t.elapsed().as_secs_f64() * 1e3);
+        if let Some(s) = sampler.as_mut() {
+            let (z, _) = crate::lost_supports::reference_chunks(&w);
+            s.sample((f + 1) as f64 * scene.sim.frame_dt, w.solver.broken_bond_count() as f64, &z);
+        }
     }
     let o = w.observation();
     let ram = w.impactors.first().map_or(0.0, |i| i.velocity.norm());
@@ -265,7 +281,8 @@ pub fn run_oracle(scene: &Scene) -> OracleRun {
     let digest = digest(&w.solver, &w.impactors);
     let metrics = metrics(scene, &o);
     let damage = oracle_fragments(scene, &o).and_then(|f| damage(scene, &f));
-    OracleRun { frames, ram, shot_v, shot_p, fragments: o.values["fragments"], broken: o.values["broken_bonds"], redone: w.redone_frames, metrics, digest, damage }
+    let lost = sampler.map(|s| s.finish(scene));
+    OracleRun { frames, ram, shot_v, shot_p, fragments: o.values["fragments"], broken: o.values["broken_bonds"], redone: w.redone_frames, metrics, digest, damage, lost }
 }
 
 /// The scene's first impactor's velocity at the start (the scorecard's initial speed and

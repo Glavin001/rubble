@@ -142,7 +142,12 @@ impl Portable {
     /// A fracture's set-up (its layout, uniforms' records, kernels' switches and buffers).
     pub fn put_setup(&mut self, prefix: &str, s: &Setup) {
         let l = &s.layout;
-        self.put_pod(format!("{prefix}.layout"), &[l.n, l.e, l.b, l.events.broken, l.events.moved, l.events.frames, s.crush_on as u32, s.models_on as u32]);
+        // The ninth word (the host's events) only when on: a world without them saves as before.
+        let mut words = vec![l.n, l.e, l.b, l.events.broken, l.events.moved, l.events.frames, s.crush_on as u32, s.models_on as u32];
+        if s.host_on {
+            words.push(1);
+        }
+        self.put_pod(format!("{prefix}.layout"), &words);
         self.put_pod(format!("{prefix}.params"), std::slice::from_ref(&s.params));
         self.put_pod(format!("{prefix}.crush"), std::slice::from_ref(&s.crush));
         let all = crate::fracture_setup::Buffer::ALL;
@@ -151,14 +156,15 @@ impl Portable {
 
     pub fn setup(&self, prefix: &str) -> Result<Setup, String> {
         let w = self.pods::<u32>(&format!("{prefix}.layout"))?;
-        if w.len() != 8 {
+        if w.len() != 8 && w.len() != 9 {
             return Err(format!("{prefix}.layout: {} words", w.len()));
         }
         let layout = Layout { n: w[0], e: w[1], b: w[2], events: Events { broken: w[3], moved: w[4], frames: w[5] } };
         let params: FractureParams = self.pod(&format!("{prefix}.params"))?;
         let crush: CrushParams = self.pod(&format!("{prefix}.crush"))?;
+        let host_on = w.get(8).is_some_and(|&x| x != 0);
         let buffers = self.specs(&format!("{prefix}.buffers"), &crate::fracture_setup::Buffer::ALL, "fracture (portable)")?;
-        Ok(Setup { layout, params, crush, crush_on: w[6] != 0, models_on: w[7] != 0, buffers })
+        Ok(Setup { layout, params, crush, crush_on: w[6] != 0, models_on: w[7] != 0, host_on, buffers })
     }
 }
 
@@ -259,6 +265,50 @@ pub mod world {
     /// The host's breaks before frame `frame`, in the order they were written.
     pub fn breaks_before(breaks: &[HostBreak], frame: u32) -> Vec<u32> {
         breaks.iter().filter(|b| b.frame == frame).map(|b| b.bond).collect()
+    }
+
+    /// The host's events the frames take (`crate::host_events`; absent: none), [`HostCall`]s.
+    pub const HOST_CALLS: &str = "world.host_calls";
+
+    /// A host event before frame `frame` (frames counted from the moment): `kind`
+    /// [`HostCall::REMOVE`] (the chunk removed), [`HostCall::SUPPORT_OFF`] /
+    /// [`HostCall::SUPPORT_ON`] (its support bit), [`HostCall::LOAD`] (its load, one record per
+    /// loaded chunk of a frame that sets them), [`HostCall::LOADS`] (that frame sets the loads:
+    /// its `LOAD` records are all of them, none for no loads).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+    pub struct HostCall {
+        pub frame: u32,
+        pub kind: u32,
+        pub chunk: u32,
+        pub pad: u32,
+        pub force: [f32; 4],
+        pub moment: [f32; 4],
+    }
+
+    impl HostCall {
+        pub const REMOVE: u32 = 0;
+        pub const SUPPORT_OFF: u32 = 1;
+        pub const SUPPORT_ON: u32 = 2;
+        pub const LOAD: u32 = 3;
+        pub const LOADS: u32 = 4;
+    }
+
+    /// The host's events of frame `frame`: the chunks removed, the support changes, and the
+    /// loads when the frame sets them, each as the calls take them.
+    pub type FrameCalls = (Vec<u32>, Vec<(u32, bool)>, Option<Vec<crate::host_events::ChunkLoad>>);
+
+    pub fn calls_before(calls: &[HostCall], frame: u32) -> FrameCalls {
+        let mine: Vec<&HostCall> = calls.iter().filter(|c| c.frame == frame).collect();
+        let removed = mine.iter().filter(|c| c.kind == HostCall::REMOVE).map(|c| c.chunk).collect();
+        let supports = mine.iter().filter(|c| c.kind == HostCall::SUPPORT_OFF || c.kind == HostCall::SUPPORT_ON).map(|c| (c.chunk, c.kind == HostCall::SUPPORT_ON)).collect();
+        let loads = mine.iter().any(|c| c.kind == HostCall::LOADS).then(|| {
+            mine.iter()
+                .filter(|c| c.kind == HostCall::LOAD)
+                .map(|c| crate::host_events::ChunkLoad { chunk: c.chunk, force: [c.force[0], c.force[1], c.force[2]], moment: [c.moment[0], c.moment[1], c.moment[2]] })
+                .collect()
+        });
+        (removed, supports, loads)
     }
 }
 

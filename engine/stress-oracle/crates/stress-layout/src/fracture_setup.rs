@@ -275,6 +275,9 @@ pub struct Setup {
     pub crush_on: bool,
     /// The load path's, analytic strike's and in-step contact fracture's kernels are built.
     pub models_on: bool,
+    /// The host's events' kernels are built, and `atom` holds their words
+    /// (`FractureTables::host`; `crate::host_events`).
+    pub host_on: bool,
     /// Every buffer the fracture owns, in [`Buffer::ALL`] order.
     pub buffers: Vec<BufferSpec>,
 }
@@ -338,7 +341,7 @@ pub fn setup(t: &FractureTables, room: Capacity) -> Result<Setup, String> {
     let mut buffers = buffers;
     buffers.extend([crush_tab, crush_rw, uniform(Buffer::CrushParams, "fracture crush params", bytemuck::bytes_of(&crush))]);
     buffers.sort_by_key(|s| Buffer::ALL.iter().position(|&b| b == s.buf));
-    Ok(Setup { layout, params, crush, crush_on: t.crush.is_some(), models_on: needs_ext || t.contact_sweeps > 0, buffers })
+    Ok(Setup { layout, params, crush, crush_on: t.crush.is_some(), models_on: needs_ext || t.contact_sweeps > 0, host_on: t.host.is_some(), buffers })
 }
 
 /// The fracture's uniform at set-up, after the models' checks.
@@ -467,7 +470,16 @@ fn buffers(t: &FractureTables, room: Capacity, layout: &Layout, params: &Fractur
     words[layout.w_free() as usize..(layout.w_free() + b) as usize].copy_from_slice(&t.free);
     out.push(storage(Buffer::Work, "fracture work", bytes(&words)));
     let cover = if t.crush.is_some() { layout.cover_words() } else { 0 };
-    out.push(storage_sized(Buffer::Atom, "fracture atom", 4 * (layout.atom_words() + cover) as u64, Vec::new()));
+    // With the host's events their words follow the contact patches' room (crushing's or
+    // not), their header written at set-up.
+    let atom = match &t.host {
+        None => storage_sized(Buffer::Atom, "fracture atom", 4 * (layout.atom_words() + cover) as u64, Vec::new()),
+        Some(h) => {
+            let (words, head) = crate::host_events::host_init(layout, h);
+            storage_sized(Buffer::Atom, "fracture atom", 4 * words as u64, head)
+        }
+    };
+    out.push(atom);
     let mut frames: Vec<[f32; 4]> = t.frames.iter().flatten().copied().collect();
     // + staging (9 per chunk) + the strikes (3 per body slot) + the frame events.
     frames.resize((2 * b + 9 * n + 3 * b + 3 * room.events.frames) as usize, [0.0; 4]);

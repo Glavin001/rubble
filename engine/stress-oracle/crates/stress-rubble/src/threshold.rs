@@ -409,6 +409,12 @@ impl ThresholdWorld {
     /// impactor of the scene launched at the start, in order (the shots made the first's
     /// size: radius and mass), not the first alone (the portable fixtures' scenes).
     pub fn with_impactors(gpu: &Gpu, scene: &Scene, profile: Profile, options: FractureOptions, all: bool) -> Result<ThresholdWorld, String> {
+        ThresholdWorld::with_impactors_host(gpu, scene, profile, options, all, None)
+    }
+
+    /// [`Self::with_impactors`], taking the host's events when `host` is set (chunk removal,
+    /// supports, per-chunk loads: `crate::host_events`; opt-in, off in every other maker).
+    pub fn with_impactors_host(gpu: &Gpu, scene: &Scene, profile: Profile, options: FractureOptions, all: bool, host: Option<fracture::HostTables>) -> Result<ThresholdWorld, String> {
         let shot = scene.impactors.first();
         let (radius, mass) = shot.map_or((0.1, 1.0), |i| {
             let r = match i.shape {
@@ -419,7 +425,7 @@ impl ThresholdWorld {
         });
         let mut s = scene.clone();
         s.materials.entry("projectile".into()).or_insert_with(stress_ref::builders::elastic_steel);
-        let mut w = ThresholdWorld::with_options(gpu, &s, radius, mass, profile, options)?;
+        let mut w = ThresholdWorld::with_options_host(gpu, &s, radius, mass, profile, options, host)?;
         for i in scene.impactors.iter().take(if all { usize::MAX } else { 1 }) {
             w.launch(gpu, i);
         }
@@ -428,6 +434,11 @@ impl ThresholdWorld {
 
     /// [`Self::with_contact_fracture`] with [`FractureOptions`].
     pub fn with_options(gpu: &Gpu, scene: &Scene, shot_radius: f64, shot_mass: f64, profile: Profile, options: FractureOptions) -> Result<ThresholdWorld, String> {
+        ThresholdWorld::with_options_host(gpu, scene, shot_radius, shot_mass, profile, options, None)
+    }
+
+    /// [`Self::with_options`], taking the host's events when `host` is set.
+    pub fn with_options_host(gpu: &Gpu, scene: &Scene, shot_radius: f64, shot_mass: f64, profile: Profile, options: FractureOptions, host: Option<fracture::HostTables>) -> Result<ThresholdWorld, String> {
         let crush = options.crush;
         let setup = ProfileSetup::new(profile, &options)?;
         let contact_sweeps = setup.contact_sweeps;
@@ -617,6 +628,7 @@ impl ThresholdWorld {
             table[sh.collider as usize] = ColliderInfo { a: [NONE, sh.body, KIND_BODY, 0], b: [shot_mass as f32, projectile.youngs_modulus as f32, shot_radius as f32, 0.0] };
         }
         let ingest = EngineIngest::new(gpu, capacity.max_contacts, 1, capacity.max_bodies, chunk_count as u32, &table);
+        t.host = host;
         let mut fracture = GpuFracture::new(gpu, &t, &engine.engine_buffers_now(), &ingest)?;
         if let Some(blast) = &blast {
             fracture.set_blast(gpu, blast.frame(gpu, scene.gravity)?)?;

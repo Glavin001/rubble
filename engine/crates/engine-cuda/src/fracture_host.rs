@@ -346,7 +346,7 @@ impl CudaFracture {
             layout: s.layout,
             params: s.params,
             crush: s.crush,
-            state: FrameState::default(),
+            state: FrameState::of_setup(s),
             dims,
             launches: 0,
             sync_each: std::env::var("ENGINE_CUDA_SYNC").as_deref() == Ok("1"),
@@ -711,6 +711,10 @@ impl CudaFracture {
         if let Some(w) = w {
             self.apply(&w)?;
         }
+        let (ws, host_events) = self.state.host_frame(&self.layout);
+        for w in &ws {
+            self.apply(w)?;
+        }
         let events = self.state.frame_events(&self.layout);
         let host = FrameHost {
             gated,
@@ -720,6 +724,7 @@ impl CudaFracture {
             host_breaks: host_breaks as u64,
             timed: false,
             split: true,
+            host: host_events,
         };
         Ok(plan::frame(&writes::frame_opts(
             &self.params,
@@ -951,6 +956,9 @@ impl Drop for CudaFracture {
 
 #[path = "fracture_host_floor.rs"]
 mod floor;
+
+#[path = "fracture_host_events.rs"]
+mod host_events;
 pub use floor::LaunchFloor;
 
 #[cfg(test)]

@@ -4884,3 +4884,227 @@ void fr_crush_end(uint3 id: SV_DispatchThreadID)
     atom[a_counters() + C_CRUSHED].add(events);
     atom[a_counters() + C_FRAGMENTS].add(total & CRUSH_POOL_SPAN);
 }
+
+// ---- The host's events (opt-in, `FractureTables::host`; stress-layout `host_events`) ----
+//
+// What a host changes in a structure at run time, forward only, each in its own kernel that
+// only the host's events dispatch (absent, nothing here runs and nothing else reads it):
+//
+//   fr_host_dirty  one thread per listed chunk, after the host's breaks: its body marked
+//                  for the frame's split, which re-decides each piece's anchoring from its
+//                  chunks' `INFO_SUPPORT` bits (the host rewrote them: `set_supports`);
+//   fr_host_loads  one thread per chunk, after `fr_loads`: the host's persistent load added
+//                  to the frame's chunk load (the threshold rule's, the stress solver's and
+//                  the load path's force and moment);
+//   fr_host_cut    one thread per removed chunk's bond, after the frame's verdicts (they
+//                  judged the structure the step had) and before its gate: each still intact
+//                  breaks, as `fr_host_breaks` breaks one;
+//   fr_host_park   one thread per removed chunk, after the split (its bonds cut, so its body
+//                  holds it alone): the body static at its park position, out of every pair;
+//                  its mass leaves the simulation;
+//   fr_host_sum, fr_host_apply
+//                  after the split: each dynamic body's sum of its chunks' loads (64-bit
+//                  fixed point, order-free), then applied as the engine's `add_force` for
+//                  a step (v += F dt / m, w += I^-1 tau dt, woken), before the next step.
+//
+// Their words are in `atom`, after chunk crushing's contact patches (`h_base`; the buffer
+// holds them only with the host's events): the header (`H_*`), the removed and dirty lists
+// (a word per chunk each), per chunk its load (force, -, moment, -: the stress frame, world;
+// the moment about the chunk's centre), per body slot its sums (force, torque; (lo, hi)
+// each). No binding of their own: every kernel of the module binds the same slots.
+
+static const uint H_HEAD = 12;
+static const uint H_REMOVED_COUNT = 0;
+static const uint H_DIRTY_COUNT = 1;
+static const uint H_PARK_Y = 3;
+static const uint H_PARK_STEP = 4;
+static const uint H_SCALE = 5;
+static const uint H_PARKED = 6;
+static const uint H_ERROR = 7;
+static const uint H_CUT_COUNT = 8;
+static const uint H_CUT_DONE = 9;
+static const uint H_LOAD_WORDS = 8;
+static const uint H_SUM_WORDS = 12;
+
+uint h_base() { return a_cover() + 2 * COVER_SAMPLES * params.body_count; }
+uint h_removed() { return h_base() + H_HEAD; }
+uint h_dirty() { return h_removed() + params.chunk_count; }
+uint h_loads() { return h_dirty() + params.chunk_count; }
+uint h_sums() { return h_loads() + H_LOAD_WORDS * params.chunk_count; }
+uint h_cut() { return h_sums() + H_SUM_WORDS * params.body_count; }
+
+float h_float(uint at) { return asfloat(atom[at].load()); }
+
+float3 h_load(uint at) { return float3(h_float(at), h_float(at + 1), h_float(at + 2)); }
+
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void fr_host_dirty(uint3 id: SV_DispatchThreadID)
+{
+    uint i = id.x;
+    if (i >= atom[h_base() + H_DIRTY_COUNT].load())
+        return;
+    uint c = atom[h_dirty() + i].load();
+    if (!live(c))
+        return;
+    atom[a_dirty() + body_of(c)].or(1u);
+    // The gate runs the split this frame (no bond is counted broken).
+    atom[a_counters() + C_FRAME_BROKEN].add(1u);
+}
+
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void fr_host_loads(uint3 id: SV_DispatchThreadID)
+{
+    uint k = id.x;
+    if (!live(k))
+        return;
+    uint at = h_loads() + H_LOAD_WORDS * k;
+    float3 f = h_load(at);
+    float3 m = h_load(at + 4);
+    if (all(f == float3(0.0)) && all(m == float3(0.0)))
+        return;
+    // Every read before any store (Slang's CUDA output may defer a load past a store).
+    float3 total = loads[k].yzw + f;
+    bool lp_on = params.load_model == 1;
+    float4 lf = lp_on ? loads[l_vec() + 2 * k] : float4(0.0);
+    float4 lm = lp_on ? loads[l_vec() + 2 * k + 1] : float4(0.0);
+    loads[k] = float4(length(total), total);
+    if (lp_on)
+    {
+        loads[l_vec() + 2 * k] = float4(lf.xyz + f, lf.w);
+        loads[l_vec() + 2 * k + 1] = float4(lm.xyz + m, lm.w);
+    }
+}
+
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void fr_host_cut(uint3 id: SV_DispatchThreadID)
+{
+    uint i = id.x;
+    if (i >= atom[h_base() + H_CUT_COUNT].load())
+        return;
+    uint b = atom[h_cut() + i].load();
+    if (b >= params.bond_count || work[w_alive() + b] == 0)
+        return;
+    work[w_alive() + b] = 0;
+    atom[a_dirty() + body_of(bonds[b].x)].or(1u);
+    atom[a_counters() + C_FRAME_BROKEN].add(1u);
+    atom[a_counters() + C_BROKEN].add(1u);
+    event_broken(b);
+    atom[h_base() + H_CUT_DONE].add(1u);
+}
+
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void fr_host_park(uint3 id: SV_DispatchThreadID)
+{
+    uint i = id.x;
+    if (i >= atom[h_base() + H_REMOVED_COUNT].load())
+        return;
+    uint c = atom[h_removed() + i].load();
+    if (!live(c))
+        return;
+    uint slot = body_of(c);
+    Quat orientation = quat_of(bodies[BODY_WORDS * slot + 1]);
+    float step = h_float(h_base() + H_PARK_STEP);
+    float3 park = float3(float(slot % 1024) * step, h_float(h_base() + H_PARK_Y), float(slot / 1024) * step);
+    write_body(slot, park, 0.0, orientation, float3(0.0), 0u, float3(0.0), float3(0.0));
+    atom[h_base() + H_PARKED].add(1u);
+}
+
+// `add64` into the host's sums (the same fixed point; a term out of range is dropped and
+// reported, never wrapped).
+void h_add64(uint at, float value, float scale)
+{
+    float x = round(value * scale);
+    if (!(abs(x) < 1073741824.0))
+    {
+        atom[h_base() + H_ERROR].or(1u);
+        return;
+    }
+    int v = int(x);
+    uint lo = asuint(v);
+    uint old;
+    old = atom[at].add(lo);
+    uint carry = old + lo < old ? 1u : 0u;
+    uint hi = (v < 0 ? 0xffffffffu : 0u) + carry;
+    if (hi != 0)
+        atom[at + 1].add(hi);
+}
+
+float h_read64(uint at, float scale)
+{
+    int hi = asint(atom[at + 1].load());
+    uint lo = atom[at].load();
+    return (float(hi) * 4294967296.0 + float(lo)) / scale;
+}
+
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void fr_host_sum(uint3 id: SV_DispatchThreadID)
+{
+    uint k = id.x;
+    if (!live(k))
+        return;
+    uint at = h_loads() + H_LOAD_WORDS * k;
+    float3 f = h_load(at);
+    float3 m = h_load(at + 4);
+    if (all(f == float3(0.0)) && all(m == float3(0.0)))
+        return;
+    uint slot = body_of(k);
+    uint b = BODY_WORDS * slot;
+    if (!(bodies[b].w > 0.0))
+        return;
+    Quat q;
+    float3 origin;
+    structure_pose(slot, b, q, origin);
+    float3 centre = origin + rotate(q, chunks[4 * k].xyz);
+    float3 torque = cross(centre - from_rubble(bodies[b].xyz), f) + m;
+    float scale = h_float(h_base() + H_SCALE);
+    uint s = h_sums() + H_SUM_WORDS * slot;
+    for (uint a = 0; a < 3; a++)
+    {
+        h_add64(s + 2 * a, f[a], scale);
+        h_add64(s + 6 + 2 * a, torque[a], scale);
+    }
+}
+
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void fr_host_apply(uint3 id: SV_DispatchThreadID)
+{
+    uint slot = id.x;
+    if (slot >= params.body_count)
+        return;
+    uint s = h_sums() + H_SUM_WORDS * slot;
+    float scale = h_float(h_base() + H_SCALE);
+    float3 f = float3(h_read64(s, scale), h_read64(s + 2, scale), h_read64(s + 4, scale));
+    float3 t = float3(h_read64(s + 6, scale), h_read64(s + 8, scale), h_read64(s + 10, scale));
+    for (uint w = 0; w < H_SUM_WORDS; w++)
+        atom[s + w].store(0u);
+    if (all(f == float3(0.0)) && all(t == float3(0.0)))
+        return;
+    uint b = BODY_WORDS * slot;
+    float4 b0 = bodies[b];
+    if (!(b0.w > 0.0))
+        return;
+    Quat q = quat_of(bodies[b + 1]);
+    float4 b2 = bodies[b + 2];
+    float4 b3 = bodies[b + 3];
+    float4 b4 = bodies[b + 4];
+    float dt = params.dt;
+    float3 fr = to_rubble(f);
+    float3 tr = to_rubble(t);
+    float3 v = b3.xyz + fr * (b0.w * dt);
+    float3 w = b4.xyz + rotate(q, b2.xyz * inverse_rotate(q, tr)) * dt;
+    // Woken, its sleep timer reset (world_step.slang `wakeBody`), in both rows.
+    uint flags = (asuint(b2.w) & ~4u) | FLAG_AWAKE;
+    for (uint region = 0; region < 2; region++)
+    {
+        uint r = BODY_WORDS * (slot + region * params.max_bodies);
+        bodies[r + 2] = float4(b2.xyz, asfloat(flags));
+        bodies[r + 3] = float4(v, 0.0);
+        bodies[r + 4] = float4(w, b4.w);
+    }
+}

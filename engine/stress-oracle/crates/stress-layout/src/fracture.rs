@@ -74,6 +74,9 @@ pub struct FractureTables {
     pub max_contacts: u32,
     /// Chunk crushing (`fracture.slang` `fr_crush_*`), opt-in: `None` runs none of it.
     pub crush: Option<CrushTables>,
+    /// The host's events (chunks removed, supports changed, per-chunk loads;
+    /// `crate::host_events`), opt-in: `None` builds and runs none of it.
+    pub host: Option<crate::host_events::HostTables>,
 }
 
 /// What chunk crushing is made from (engine/docs/destruction-reactions.md section 1).

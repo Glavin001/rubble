@@ -11141,3 +11141,363 @@ fn fr_crush_end(@builtin(global_invocation_id) id_93 : vec3<u32>)
     return;
 }
 
+fn h_base_0() -> u32
+{
+    return a_cover_0() + u32(128) * params_0.body_count_0;
+}
+
+fn h_removed_0() -> u32
+{
+    return h_base_0() + u32(12);
+}
+
+fn h_dirty_0() -> u32
+{
+    return h_removed_0() + params_0.chunk_count_0;
+}
+
+@compute
+@workgroup_size(64, 1, 1)
+fn fr_host_dirty(@builtin(global_invocation_id) id_94 : vec3<u32>)
+{
+    var i_38 : u32 = id_94.x;
+    var _S1077 : u32 = atomicLoad(&(atom_0[h_base_0() + u32(1)]));
+    if(i_38 >= _S1077)
+    {
+        return;
+    }
+    var c_36 : u32 = atomicLoad(&(atom_0[h_dirty_0() + i_38]));
+    if(!live_0(c_36))
+    {
+        return;
+    }
+    var _S1078 : u32 = atomicOr(&(atom_0[a_dirty_0() + body_of_0(c_36)]), u32(1));
+    var _S1079 : u32 = atomicAdd(&(atom_0[a_counters_0()]), u32(1));
+    return;
+}
+
+fn h_loads_0() -> u32
+{
+    return h_dirty_0() + params_0.chunk_count_0;
+}
+
+fn h_float_0( at_34 : u32) -> f32
+{
+    var _S1080 : u32 = atomicLoad(&(atom_0[at_34]));
+    return (bitcast<f32>((_S1080)));
+}
+
+fn h_load_0( at_35 : u32) -> vec3<f32>
+{
+    var _S1081 : f32 = h_float_0(at_35);
+    var _S1082 : f32 = h_float_0(at_35 + u32(1));
+    var _S1083 : f32 = h_float_0(at_35 + u32(2));
+    return vec3<f32>(_S1081, _S1082, _S1083);
+}
+
+@compute
+@workgroup_size(64, 1, 1)
+fn fr_host_loads(@builtin(global_invocation_id) id_95 : vec3<u32>)
+{
+    var k_84 : u32 = id_95.x;
+    if(!live_0(k_84))
+    {
+        return;
+    }
+    var at_36 : u32 = h_loads_0() + u32(8) * k_84;
+    var f_20 : vec3<f32> = h_load_0(at_36);
+    var m_12 : vec3<f32> = h_load_0(at_36 + u32(4));
+    var _S1084 : vec3<f32> = vec3<f32>(0.0f);
+    var _S1085 : bool;
+    if((all((f_20 == _S1084))))
+    {
+        _S1085 = (all((m_12 == _S1084)));
+    }
+    else
+    {
+        _S1085 = false;
+    }
+    if(_S1085)
+    {
+        return;
+    }
+    var total_4 : vec3<f32> = loads_0[k_84].yzw + f_20;
+    var lp_on_0 : bool = (params_0.load_model_0) == u32(1);
+    var lf_1 : vec4<f32>;
+    if(lp_on_0)
+    {
+        lf_1 = loads_0[l_vec_0() + u32(2) * k_84];
+    }
+    else
+    {
+        lf_1 = vec4<f32>(0.0f);
+    }
+    var lm_1 : vec4<f32>;
+    if(lp_on_0)
+    {
+        lm_1 = loads_0[l_vec_0() + u32(2) * k_84 + u32(1)];
+    }
+    else
+    {
+        lm_1 = vec4<f32>(0.0f);
+    }
+    loads_0[k_84] = vec4<f32>(length(total_4), total_4);
+    if(lp_on_0)
+    {
+        var _S1086 : u32 = l_vec_0() + u32(2) * k_84;
+        loads_0[_S1086] = vec4<f32>(lf_1.xyz + f_20, lf_1.w);
+        loads_0[_S1086 + u32(1)] = vec4<f32>(lm_1.xyz + m_12, lm_1.w);
+    }
+    return;
+}
+
+fn h_sums_0() -> u32
+{
+    return h_loads_0() + u32(8) * params_0.chunk_count_0;
+}
+
+fn h_cut_0() -> u32
+{
+    return h_sums_0() + u32(12) * params_0.body_count_0;
+}
+
+@compute
+@workgroup_size(64, 1, 1)
+fn fr_host_cut(@builtin(global_invocation_id) id_96 : vec3<u32>)
+{
+    var i_39 : u32 = id_96.x;
+    var _S1087 : u32 = h_base_0();
+    var _S1088 : u32 = atomicLoad(&(atom_0[_S1087 + u32(8)]));
+    if(i_39 >= _S1088)
+    {
+        return;
+    }
+    var b_98 : u32 = atomicLoad(&(atom_0[h_cut_0() + i_39]));
+    var _S1089 : bool;
+    if(b_98 >= (params_0.bond_count_0))
+    {
+        _S1089 = true;
+    }
+    else
+    {
+        _S1089 = work_0[w_alive_0() + b_98] == u32(0);
+    }
+    if(_S1089)
+    {
+        return;
+    }
+    work_0[w_alive_0() + b_98] = u32(0);
+    var _S1090 : u32 = atomicOr(&(atom_0[a_dirty_0() + body_of_0(bonds_0[b_98].x)]), u32(1));
+    var _S1091 : u32 = a_counters_0();
+    var _S1092 : u32 = atomicAdd(&(atom_0[_S1091]), u32(1));
+    var _S1093 : u32 = atomicAdd(&(atom_0[_S1091 + u32(1)]), u32(1));
+    event_broken_0(b_98);
+    var _S1094 : u32 = atomicAdd(&(atom_0[_S1087 + u32(9)]), u32(1));
+    return;
+}
+
+@compute
+@workgroup_size(64, 1, 1)
+fn fr_host_park(@builtin(global_invocation_id) id_97 : vec3<u32>)
+{
+    var i_40 : u32 = id_97.x;
+    var _S1095 : u32 = h_base_0();
+    var _S1096 : u32 = atomicLoad(&(atom_0[_S1095]));
+    if(i_40 >= _S1096)
+    {
+        return;
+    }
+    var c_37 : u32 = atomicLoad(&(atom_0[h_removed_0() + i_40]));
+    if(!live_0(c_37))
+    {
+        return;
+    }
+    var slot_26 : u32 = body_of_0(c_37);
+    var orientation_3 : Quat_0 = quat_of_0(bodies_0[u32(7) * slot_26 + u32(1)]);
+    var step_11 : f32 = h_float_0(_S1095 + u32(4));
+    var _S1097 : f32 = f32(slot_26 % u32(1024)) * step_11;
+    var _S1098 : f32 = h_float_0(_S1095 + u32(3));
+    var _S1099 : vec3<f32> = vec3<f32>(0.0f);
+    write_body_0(slot_26, vec3<f32>(_S1097, _S1098, f32(slot_26 / u32(1024)) * step_11), 0.0f, orientation_3, _S1099, u32(0), _S1099, _S1099);
+    var _S1100 : u32 = atomicAdd(&(atom_0[_S1095 + u32(6)]), u32(1));
+    return;
+}
+
+fn h_add64_0( at_37 : u32,  value_5 : f32,  scale_12 : f32)
+{
+    var x_14 : f32 = round(value_5 * scale_12);
+    if(!((abs(x_14)) < 1.073741824e+09f))
+    {
+        var _S1101 : u32 = atomicOr(&(atom_0[h_base_0() + u32(7)]), u32(1));
+        return;
+    }
+    var v_27 : i32 = i32(x_14);
+    var lo_9 : u32 = (bitcast<u32>((v_27)));
+    var old_2 : u32 = atomicAdd(&(atom_0[at_37]), lo_9);
+    var carry_2 : u32;
+    if((old_2 + lo_9) < old_2)
+    {
+        carry_2 = u32(1);
+    }
+    else
+    {
+        carry_2 = u32(0);
+    }
+    var _S1102 : u32;
+    if(v_27 < i32(0))
+    {
+        _S1102 = u32(4294967295);
+    }
+    else
+    {
+        _S1102 = u32(0);
+    }
+    var hi_9 : u32 = _S1102 + carry_2;
+    if(hi_9 != u32(0))
+    {
+        var _S1103 : u32 = atomicAdd(&(atom_0[at_37 + u32(1)]), hi_9);
+    }
+    return;
+}
+
+@compute
+@workgroup_size(64, 1, 1)
+fn fr_host_sum(@builtin(global_invocation_id) id_98 : vec3<u32>)
+{
+    var k_85 : u32 = id_98.x;
+    if(!live_0(k_85))
+    {
+        return;
+    }
+    var at_38 : u32 = h_loads_0() + u32(8) * k_85;
+    var f_21 : vec3<f32> = h_load_0(at_38);
+    var m_13 : vec3<f32> = h_load_0(at_38 + u32(4));
+    var _S1104 : vec3<f32> = vec3<f32>(0.0f);
+    var _S1105 : bool;
+    if((all((f_21 == _S1104))))
+    {
+        _S1105 = (all((m_13 == _S1104)));
+    }
+    else
+    {
+        _S1105 = false;
+    }
+    if(_S1105)
+    {
+        return;
+    }
+    var slot_27 : u32 = body_of_0(k_85);
+    var b_99 : u32 = u32(7) * slot_27;
+    if(!((bodies_0[b_99].w) > 0.0f))
+    {
+        return;
+    }
+    var q_47 : Quat_0;
+    var origin_24 : vec3<f32>;
+    structure_pose_5(slot_27, b_99, &(q_47), &(origin_24));
+    var _S1106 : vec3<f32> = cross(origin_24 + rotate_0(q_47, chunks_0[u32(4) * k_85].xyz) - from_rubble_0(bodies_0[b_99].xyz), f_21) + m_13;
+    var _S1107 : f32 = h_float_0(h_base_0() + u32(5));
+    var _S1108 : u32 = h_sums_0() + u32(12) * slot_27;
+    var a_22 : u32 = u32(0);
+    loop
+    {
+        if(a_22 < u32(3))
+        {
+        }
+        else
+        {
+            break;
+        }
+        var _S1109 : u32 = u32(2) * a_22;
+        h_add64_0(_S1108 + _S1109, f_21[a_22], _S1107);
+        h_add64_0(_S1108 + u32(6) + _S1109, _S1106[a_22], _S1107);
+        a_22 = a_22 + u32(1);
+    }
+    return;
+}
+
+fn h_read64_0( at_39 : u32,  scale_13 : f32) -> f32
+{
+    var _S1110 : u32 = atomicLoad(&(atom_0[at_39 + u32(1)]));
+    var hi_10 : i32 = (bitcast<i32>((_S1110)));
+    var lo_10 : u32 = atomicLoad(&(atom_0[at_39]));
+    return (f32(hi_10) * 4.294967296e+09f + f32(lo_10)) / scale_13;
+}
+
+@compute
+@workgroup_size(64, 1, 1)
+fn fr_host_apply(@builtin(global_invocation_id) id_99 : vec3<u32>)
+{
+    var slot_28 : u32 = id_99.x;
+    if(slot_28 >= (params_0.body_count_0))
+    {
+        return;
+    }
+    var s_48 : u32 = h_sums_0() + u32(12) * slot_28;
+    var scale_14 : f32 = h_float_0(h_base_0() + u32(5));
+    var _S1111 : f32 = h_read64_0(s_48, scale_14);
+    var _S1112 : f32 = h_read64_0(s_48 + u32(2), scale_14);
+    var _S1113 : f32 = h_read64_0(s_48 + u32(4), scale_14);
+    var f_22 : vec3<f32> = vec3<f32>(_S1111, _S1112, _S1113);
+    var _S1114 : f32 = h_read64_0(s_48 + u32(6), scale_14);
+    var _S1115 : f32 = h_read64_0(s_48 + u32(8), scale_14);
+    var _S1116 : f32 = h_read64_0(s_48 + u32(10), scale_14);
+    var t_24 : vec3<f32> = vec3<f32>(_S1114, _S1115, _S1116);
+    var w_21 : u32 = u32(0);
+    loop
+    {
+        if(w_21 < u32(12))
+        {
+        }
+        else
+        {
+            break;
+        }
+        atomicStore(&(atom_0[s_48 + w_21]), u32(0));
+        w_21 = w_21 + u32(1);
+    }
+    var _S1117 : vec3<f32> = vec3<f32>(0.0f);
+    var _S1118 : bool;
+    if((all((f_22 == _S1117))))
+    {
+        _S1118 = (all((t_24 == _S1117)));
+    }
+    else
+    {
+        _S1118 = false;
+    }
+    if(_S1118)
+    {
+        return;
+    }
+    var b_100 : u32 = u32(7) * slot_28;
+    var _S1119 : f32 = bodies_0[b_100].w;
+    if(!(_S1119 > 0.0f))
+    {
+        return;
+    }
+    var q_48 : Quat_0 = quat_of_0(bodies_0[b_100 + u32(1)]);
+    var b4_0 : vec4<f32> = bodies_0[b_100 + u32(4)];
+    var _S1120 : vec3<f32> = bodies_0[b_100 + u32(3)].xyz + to_rubble_0(f_22) * vec3<f32>((_S1119 * params_0.dt_0));
+    var _S1121 : vec3<f32> = bodies_0[b_100 + u32(2)].xyz;
+    var _S1122 : vec3<f32> = bodies_0[b_100 + u32(4)].xyz + rotate_0(q_48, _S1121 * inverse_rotate_0(q_48, to_rubble_0(t_24))) * vec3<f32>(params_0.dt_0);
+    var _S1123 : u32 = ((((bitcast<u32>((bodies_0[b_100 + u32(2)].w))) & (u32(4294967291)))) | (u32(8)));
+    var region_9 : u32 = u32(0);
+    loop
+    {
+        if(region_9 < u32(2))
+        {
+        }
+        else
+        {
+            break;
+        }
+        var r_40 : u32 = u32(7) * (slot_28 + region_9 * params_0.max_bodies_0);
+        bodies_0[r_40 + u32(2)] = vec4<f32>(_S1121, (bitcast<f32>((_S1123))));
+        bodies_0[r_40 + u32(3)] = vec4<f32>(_S1120, 0.0f);
+        bodies_0[r_40 + u32(4)] = vec4<f32>(_S1122, b4_0.w);
+        region_9 = region_9 + u32(1);
+    }
+    return;
+}
+

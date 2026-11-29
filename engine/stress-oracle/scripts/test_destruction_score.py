@@ -136,6 +136,40 @@ def main():
         assert "| a | 8 (0/2 outcomes) | 86 (2/2 outcomes) | 10.0 (shot) | 1 / 0 / 0 of 1 |" in md, md
         assert "**stands**" in md and "failed: frame: out of contacts" in md
         close(json.loads((d / "o.json").read_text())["summary"]["a"]["impact"]["score"], sm["impact"]["score"])
+    # Lost supports: the reference collapses (chunks 3, 4, 5 down, half of them 0.15 s after
+    # the event at 0.05 s) with 10 bonds; frame 1 ms. Timing by the half, not the onset.
+    lost = lambda fallen, onset, first, broken: {"regime": "loss", "shot_v0": None, "frame_dt": 1e-3, "ram": 0.0, "broken_bonds": broken, "fragments": 2, "lost": {"event_s": 0.05, "fallen": fallen, "fall_onset_s": None if onset is None else onset - 0.01, "fall_half_s": onset, "first_break_s": first, "fallen_mass_fraction": 0.3}}
+    rl = lost([3, 4, 5], 0.20, 0.06, 10)
+    runs = {
+        "same": [lost([3, 4, 5], 0.20, 0.06, 10)],
+        # Two of the three and one more: Jaccard 2 / 4; half down 0.35 s after: log2(0.351 / 0.151).
+        "late": [lost([3, 4, 9], 0.40, 0.06, 40)],
+        # Cracks, nothing falls: class wrong, extent 0; timing by the first break would not
+        # apply (the reference collapses): first breaks 0.05 against 0.01 s after the event.
+        "hangs": [lost([], None, 0.10, 4)],
+        "stands": [lost([], None, None, 0)],
+    }
+    r3 = ds.score([rl], runs, {})
+    sc = r3["scenes"][0]
+    assert sc["kind"] == "lost" and sc["reference"]["outcome"] == "collapses"
+    c = sc["configs"]
+    assert c["same"]["match"] and c["same"]["score"] == 100.0
+    assert c["late"]["match"]
+    close(c["late"]["lost"]["extent"], 0.5)
+    close(c["late"]["lost"]["timing"], 1 - abs(math.log2(0.351 / 0.151)) / 2)
+    close(c["late"]["score"], 100 * (0.5 + 0.25 * 0.5 + 0.25 * (1 - math.log2(0.351 / 0.151) / 2)))
+    assert c["hangs"]["outcome"] == "cracks" and not c["hangs"]["match"]
+    # Neither collapses on both sides: timed by the first break, 0.05 against 0.01 s.
+    assert c["hangs"]["lost"]["timed_by"] == "first break"
+    close(c["hangs"]["lost"]["timing"], max(0.0, 1 - abs(math.log2(0.051 / 0.011)) / 2))
+    close(c["hangs"]["score"], 100 * 0.25 * c["hangs"]["lost"]["timing"])
+    # Stands: no break where the reference broke: timing 0.
+    assert c["stands"]["outcome"] == "stands" and c["stands"]["score"] == 0.0
+    sm3 = r3["summary"]["late"]["lost"]
+    assert sm3["scenes"] == 1 and sm3["matches"] == 1
+    md = ds.markdown(r3)
+    assert "Lost-support score" in md and "collapses (3 fallen, 30 % of the mass; down at +0.150 s) (first break +0.010 s)" in md, md
+    assert "| hangs | **cracks** (first break +0.050 s)" in md, md
     print("test_destruction_score: ok")
 
 

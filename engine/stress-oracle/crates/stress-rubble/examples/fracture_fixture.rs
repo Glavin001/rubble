@@ -22,7 +22,11 @@
 //! path; the file's `world.drive`). `--delay N`: the shots N frames further back
 //! (`scenes::later`: quiet frames before the strike). `--host-breaks F:FIRST:COUNT[,...]`:
 //! before frame F the host breaks bonds FIRST.. (COUNT of them; `break_bonds_sparse`, the
-//! frame's `fr_host_breaks`; the file's `world.host_breaks`).
+//! frame's `fr_host_breaks`; the file's `world.host_breaks`). A `--set lost_supports` scene
+//! (`lost_supports::lost_supports`) runs with the host's events: its scheduled removals,
+//! support changes and loads made by `host_events::SceneEvents` before each frame, as
+//! stress_bench makes them, recorded in the file's `world.host_calls` (the load path
+//! settled under the scene's loads before the moment).
 //!
 //! Each trace line also holds the chunks crushed in all, this frame's crush events and the
 //! FNV-1a of their words, and whether the quiet gate skipped the frame (`quiet`).
@@ -79,8 +83,12 @@ fn main() {
             let (nx, ny) = g.split_once('x').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))).unwrap_or_else(|| panic!("--grid {g}: NXxNY"));
             stress_rubble::scenes::shot_grid(nx, ny, 100.0, seconds)
         }
-        _ => stress_rubble::scenes::shots(seconds).into_iter().find(|(n, _)| *n == name).unwrap_or_else(|| panic!("--scene {name}: not a shots scene, crush_wall or shot_grid")).1,
+        _ => match stress_rubble::lost_supports::lost_supports().into_iter().find(|(n, _)| *n == name) {
+            Some((_, s)) => stress_rubble::bench_sets::prepare(s, &profile_name, &[], &[]).0,
+            None => stress_rubble::scenes::shots(seconds).into_iter().find(|(n, _)| *n == name).unwrap_or_else(|| panic!("--scene {name}: not a shots or lost_supports scene, crush_wall or shot_grid")).1,
+        },
     };
+    let host = !(scene.loads.is_empty() && scene.events.is_empty());
     let scene = match arg("--delay").and_then(|v| v.parse::<usize>().ok()) {
         Some(n) if n > 0 => stress_rubble::scenes::later(scene, n),
         _ => scene,
@@ -88,8 +96,15 @@ fn main() {
     let drive = names::Drive { gated: flag("--gated") as u32, ..Default::default() };
     let gpu = stress_gpu::gpu::Gpu::new().expect("GPU");
     let options = stress_rubble::threshold::FractureOptions { crush, ..Default::default() };
-    let mut w = ThresholdWorld::with_impactors(&gpu, &scene, profile, options, true).unwrap_or_else(|e| panic!("fracture world: {e}"));
+    let mut w = ThresholdWorld::with_impactors_host(&gpu, &scene, profile, options, true, host.then(Default::default)).unwrap_or_else(|e| panic!("fracture world: {e}"));
     w.gated = drive.gated != 0;
+    // The scene's events: the load path settled under its loads before the moment (in the
+    // file's buffers); every call from the first frame on recorded.
+    let mut events = host.then(|| stress_rubble::host_events::SceneEvents::new(&w).unwrap_or_else(|e| panic!("scene events: {e}")));
+    if let Some(ev) = events.as_mut() {
+        let loads = ev_base_loads(ev);
+        w.settle_load_path(&gpu, &loads).unwrap_or_else(|e| panic!("settle: {e}"));
+    }
     let e = w.fracture.layout.e;
     let host_breaks: Vec<names::HostBreak> = arg("--host-breaks")
         .map(|v| {
@@ -178,6 +193,9 @@ fn main() {
         if !breaks.is_empty() {
             w.fracture.break_bonds_sparse(&breaks);
         }
+        if let Some(ev) = events.as_mut() {
+            ev.before_frame(&gpu, &mut w, k as usize).unwrap_or_else(|e| panic!("scene events: {e}"));
+        }
         let t = Instant::now();
         w.step_frame(&gpu).unwrap_or_else(|e| panic!("frame {k}: {e}"));
         let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
@@ -202,4 +220,41 @@ fn main() {
         lines.push(line);
     }
     std::fs::write(format!("{out}.wgpu.txt"), lines.join("\n") + "\n").expect("the trace");
+    if let Some(ev) = &events {
+        // The calls, appended to the file written before the frames (the moment is before
+        // the first of them).
+        let calls = host_calls(&ev.calls);
+        p.put_pod(names::HOST_CALLS, &calls);
+        std::fs::write(&out, p.to_bytes()).expect("the fixture");
+        println!("{out}: {} host calls ({} records)", ev.calls.len(), calls.len());
+    }
+}
+
+/// The scene's loads at the start (`SceneEvents` writes them before the first frame).
+fn ev_base_loads(ev: &mut stress_rubble::host_events::SceneEvents) -> Vec<stress_gpu::fracture::ChunkLoad> {
+    ev.base_loads()
+}
+
+/// [`SceneEvents::calls`](stress_rubble::host_events::SceneEvents) as the file's records.
+fn host_calls(calls: &[stress_rubble::host_events::HostCall]) -> Vec<names::HostCall> {
+    use stress_rubble::host_events::HostCall as C;
+    let mut out = Vec::new();
+    for c in calls {
+        match c {
+            C::Remove { frame, chunks } => out.extend(chunks.iter().map(|&k| names::HostCall { frame: *frame as u32, kind: names::HostCall::REMOVE, chunk: k, ..Default::default() })),
+            C::Supports { frame, changes } => out.extend(changes.iter().map(|&(k, on)| names::HostCall { frame: *frame as u32, kind: if on { names::HostCall::SUPPORT_ON } else { names::HostCall::SUPPORT_OFF }, chunk: k, ..Default::default() })),
+            C::Loads { frame, loads } => {
+                out.push(names::HostCall { frame: *frame as u32, kind: names::HostCall::LOADS, ..Default::default() });
+                out.extend(loads.iter().map(|l| names::HostCall {
+                    frame: *frame as u32,
+                    kind: names::HostCall::LOAD,
+                    chunk: l.chunk,
+                    pad: 0,
+                    force: [l.force[0], l.force[1], l.force[2], 0.0],
+                    moment: [l.moment[0], l.moment[1], l.moment[2], 0.0],
+                }));
+            }
+        }
+    }
+    out
 }
