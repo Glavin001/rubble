@@ -84,6 +84,9 @@ pub struct StrengthReport {
     pub stations: Vec<StationRow>,
 }
 
+/// The real station force is the least of cuts this far either side of the station (m).
+pub const STATION_STEP: f64 = 0.05;
+
 fn p50(mut v: Vec<f64>) -> f64 {
     if v.is_empty() {
         return 0.0;
@@ -248,7 +251,11 @@ fn stations(d: &Draft, cls: &Classification, index: &CutIndex, el: &[usize], mas
     (0..n)
         .map(|k| {
             let z = hi.z - (k as f64 + 0.5) * (hi.z - lo.z) / n as f64;
-            let real = station_real(index, z, c, half, Some(&mask));
+            // members in series: the least of three cuts 5 cm apart, so a cross member or a
+            // panel lying in the cut's plane (its walls cut along their length: the Camry's
+            // 3.6-4.5 MN spikes at the dash and seat cross members) does not count as
+            // carrying load along the car
+            let real = [z - STATION_STEP, z, z + STATION_STEP].iter().map(|&zz| station_real(index, zz, c, half, Some(&mask))).min_by(|a, b| a.force_n.total_cmp(&b.force_n)).unwrap();
             let (mut coarse, mut beams) = (0.0, 0);
             for &i in el {
                 let b = &d.beams[i];
