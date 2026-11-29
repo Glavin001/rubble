@@ -329,6 +329,62 @@ def run_bench(key: str, bench_set: str, regime: str, args: str) -> str:
     return f"{seconds:.1f} s"
 
 
+@app.function(image=image, volumes={"/store": store}, cpu=8, memory=8192, timeout=1500)
+def build_demand(archive: bytes, key: str) -> str:
+    """stress-ref's `strike_demand` example (the strike's twin against the reference, bond
+    by bond: engine/stress-oracle/findings/load-path-strike-overbreak.md) built from
+    `archive` (`bench_archive`: it compiles in the bench's scene modules), kept at
+    /store/bin/<key>."""
+    out = Path(f"/store/bin/{key}/strike_demand")
+    if out.is_file():
+        return "kept"
+    work = Path("/tmp/build-bench")
+    work.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:xz") as tar:
+        tar.extractall(work)
+    (work / "Cargo.toml").write_text(WORKSPACE.replace('members = ["crates/stress-ref"]', 'members = ["crates/stress-ref", "crates/stress-rubble"]'))
+    t0 = time.time()
+    subprocess.run(["/opt/cargo/bin/cargo", "build", "--release", "-p", "stress-ref", "--example", "strike_demand"], cwd=work, check=True)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes((work / "target/release/examples/strike_demand").read_bytes())
+    out.chmod(0o755)
+    shutil.copytree(work / "packs", out.parent / "packs", dirs_exist_ok=True)
+    store.commit()
+    return f"built in {time.time() - t0:.0f} s"
+
+
+@app.function(image=image, volumes={"/store": store}, cpu=2, memory=4096, timeout=10800)
+def run_demand(key: str, scene: str, args: str) -> str:
+    """One scene through `strike_demand` (the reference's run, bond by bond); its printed
+    summary, bonds.csv and force.csv, kept at /store/results/<key>/<run>.json."""
+    name = run_key(scene, args)
+    result = Path(f"/store/results/{key}/{name}.json")
+    failed = result.with_suffix(".failed")
+    store.reload()
+    if result.is_file():
+        return "kept"
+    binary = f"/store/bin/{key}/strike_demand"
+    # `scenes::packs_dir()`: crates/stress-ref/../../packs of the build's directory.
+    Path("/tmp/build-bench/crates/stress-ref").mkdir(parents=True, exist_ok=True)
+    shutil.copytree(f"/store/bin/{key}/packs", "/tmp/build-bench/packs", dirs_exist_ok=True)
+    out = Path("/tmp/demand")
+    t0 = time.time()
+    done = subprocess.run([binary, scene, "--out", str(out), *args.split()], capture_output=True, text=True)
+    seconds = time.time() - t0
+    if done.returncode != 0:
+        failed.parent.mkdir(parents=True, exist_ok=True)
+        failed.write_text(f"{scene}: exited {done.returncode} after {seconds:.0f} s:\n{done.stdout[-2000:]}\n{done.stderr[-4000:]}")
+        store.commit()
+        return "failed"
+    if failed.is_file():
+        failed.unlink()
+    record = {"scene": scene, "args": args, "strike_demand": key, "seconds": round(seconds, 2), "cores": 2, "stdout": done.stdout, "bonds_csv": (out / "bonds.csv").read_text(), "force_csv": (out / "force.csv").read_text()}
+    result.parent.mkdir(parents=True, exist_ok=True)
+    result.write_text(json.dumps(record))
+    store.commit()
+    return f"{seconds:.1f} s"
+
+
 @app.function(image=image, volumes={"/store": store}, timeout=120)
 def results(key: str) -> dict[str, str]:
     """Every finished run of `key`: name -> its record's text."""
@@ -364,9 +420,19 @@ def expand(scenes: str) -> list[str]:
 
 
 @app.local_entrypoint()
-def submit(scenes: str = "", args: str = "", sets: bool = False, bench: str = ""):
+def submit(scenes: str = "", args: str = "", sets: bool = False, bench: str = "", demand: bool = False):
     """Start each scene's run and return: the runs go on without this command. With
-    `--bench SET`: that `stress_bench` set's regimes (`--scenes` picks some)."""
+    `--bench SET`: that `stress_bench` set's regimes (`--scenes` picks some). With
+    `--demand`: each scene (of the bench's shots or impacts) through stress-ref's
+    `strike_demand` example, `--args` its options (`--frames 30 --seconds 0.5`)."""
+    if demand:
+        archive, key = bench_archive()
+        key = "demand-" + key.removeprefix("bench-")
+        print(f"cpu_run: strike_demand {key}: {deployed('build_demand').remote(archive, key)}")
+        for scene in expand(scenes):
+            call = deployed("run_demand").spawn(key, scene, args)
+            print(f"cpu_run: {run_key(scene, args)} started ({call.object_id})")
+        return
     if sets:
         for name, members in SETS.items():
             print(f"@{name}: {', '.join(members)}")
@@ -400,11 +466,12 @@ def submit(scenes: str = "", args: str = "", sets: bool = False, bench: str = ""
 
 
 @app.local_entrypoint()
-def collect(out: str = ""):
+def collect(out: str = "", key: str = ""):
     """Write every finished observation of this checkout's `stress-ref` under
     engine/stress-oracle/reference/modal/<key>/, and every finished bench run of its
     `stress_bench_oracle` under .../bench-<key>/ (or under `--out DIR`)."""
-    for key in (crate_archive()[1], bench_archive()[1]):
+    keys = [key] if key else [crate_archive()[1], bench_archive()[1], "demand-" + bench_archive()[1].removeprefix("bench-")]
+    for key in keys:
         done = deployed("results").remote(key)
         folder = (Path(out) if out else ENGINE / "stress-oracle/reference/modal") / key
         folder.mkdir(parents=True, exist_ok=True)
