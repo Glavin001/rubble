@@ -838,7 +838,7 @@ pub const CONTACT_OFFSET_CAP: f32 = 0.12;
 /// option `rubbleContactOffset` (`RIG_CONTACT_OFFSET=0`: none, as before). From the car the
 /// files describe and its bound render skin.
 fn add_contact_offsets(b: &Built, out: &mut [(String, Vec<u8>)]) {
-    if std::env::var("RIG_CONTACT_OFFSET").is_ok_and(|v| v == "0") {
+    if !super::rig_v2() || std::env::var("RIG_CONTACT_OFFSET").is_ok_and(|v| v == "0") {
         return;
     }
     let refs: Vec<(String, String)> = out

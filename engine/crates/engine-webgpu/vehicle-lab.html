@@ -169,7 +169,7 @@
       </div>
       <h2>Options</h2>
       <div class="row"><span class="muted" title="How close two cars' contact surfaces come before they push each other apart. Wider stops fast impacts sharing space (50 mm: none in the measured crashes) but leaves resting cars a little apart (about 2 cm against 7 mm at 25 mm). 25 mm is each car's own band.">car-to-car band</span><input type="number" id="vvBandMm" data-opt="build" value="25" step="5" min="5" max="100" /> mm</div>
-      <div class="row"><label><input type="checkbox" id="surface" data-opt="build" /> surface contact</label><label title="Edge contact between cars: their skins' edges against each other's, and a car's corners against the other's edges, so panels cannot slide through each other between nodes (a pass of its own after car-to-car contact). On by default for up to three cars on the flat arena, off in larger scenes, where it is too slow. Rebuilds the scene."><input type="checkbox" id="edge" data-opt="build" /> edge contact</label><label><input type="checkbox" id="parked" data-opt="build" /> second car</label>
+      <div class="row"><label><input type="checkbox" id="surface" data-opt="build" /> surface contact</label><label title="Edge contact between cars: their skins' edges against each other's, and a car's corners against the other's edges, so panels cannot slide through each other between nodes (a pass of its own after car-to-car contact). Off by default (with edgeAuto=1 in the address, on for up to three cars on the flat arena; too slow in larger scenes). Rebuilds the scene."><input type="checkbox" id="edge" data-opt="build" /> edge contact</label><label><input type="checkbox" id="parked" data-opt="build" /> second car</label>
         <label title="Copies of the car in the run. On the mountain they leave the lip together, side by side and stacked, closing on the first car, so they crash into each other on the way down; on the flat arena the others stand in a row to one side. The numbers shown are the first car's. Rebuilds the lab in place (no reload).">cars <input type="number" id="cars" data-opt="build" value="1" min="1" max="32" step="1" /></label>
         <label><input type="checkbox" id="drag" data-opt="build" checked /> air drag</label><label><input type="checkbox" id="centred" data-opt="build" /> centred damping</label>
         <label><input type="checkbox" id="sleep" data-opt="build" checked /> rigid sleep</label>
@@ -226,7 +226,7 @@
       <div class="row"><span class="muted">Measurements</span><select id="monitor" data-opt="live"><option value="auto">15 times a second; every step while a shot, plate or crash is live</option><option value="1">every step</option><option value="4">15 times a second</option><option value="0">off (no readback: no numbers, no click aim)</option></select></div>
       <div class="note">These five and the car rebuild the simulation in place (its kernels differ; no page reload). Wheels: raycast (the lab's cars drive on raycast wheels and draw their own). Everything else applies as it runs.</div>
       <h2>Structure</h2>
-      <div class="row"><label><input type="checkbox" id="beams" data-opt="live" /> beams</label><label><input type="checkbox" id="nodes" data-opt="live" /> nodes</label>
+      <div class="row"><label title="Draw the cars' nodes interpolated between the last two World steps (node-blend.mjs) instead of carried forward along their velocities by the frame's lead. Off by default, as before. Rebuilds the scene."><input type="checkbox" id="blend" data-opt="build" /> blend steps</label><label><input type="checkbox" id="beams" data-opt="live" /> beams</label><label><input type="checkbox" id="nodes" data-opt="live" /> nodes</label>
         <label><input type="checkbox" id="body" data-opt="live" checked /> body</label>
         <span class="muted">beam colour</span><select id="beamColor" data-opt="live"><option value="damage">damage</option><option value="strain">strain</option><option value="part">part</option></select></div>
       <div class="note">Drawing only, live: the solver's beams as tubes and its nodes as dots (the crash lab's views). Damage: intact blue-grey, bent yellow to red; strain: the beam's force over its break strength; broken beams are not drawn. Turn the body off to see inside.</div>
@@ -405,7 +405,9 @@
     // it costs two cars 1 to 3 ms a frame and an 8-car pile three times its frame (CUDA T4,
     // docs/contact-design.md). A control, kept as chosen once it is.
     let edgeChosen = qs.has('edge');
-    const edgeDefault = () => GENERATED.includes(get('car')) && mode !== 'mountain' && mode !== 'derby' && get('cars') + (get('parked') ? 1 : 0) <= 3;
+    // (Off by default as on main; `edgeAuto=1` turns it on for up to three generated cars on the
+    // flat arena, a candidate default awaiting review.)
+    const edgeDefault = () => qs.get('edgeAuto') === '1' && GENERATED.includes(get('car')) && mode !== 'mountain' && mode !== 'derby' && get('cars') + (get('parked') ? 1 : 0) <= 3;
     const edgeFollow = () => { const on = edgeDefault(); if (edgeChosen || get('edge') === on) return false; put('edge', on); return true; };
     edgeFollow();
     function syncUrl() {
@@ -693,7 +695,8 @@
         // stepped states (node-blend.mjs: carried forward by their velocities, a crash's
         // ringing metal was drawn up to 25 cm from where it was, into the wall).
         const labRec = world.explicitLabRecords();
-        const blend = labRec ? createNodeBlend(device, { nodes: world.explicitNodesBuffer(), misc: world.explicitMiscBuffer(), nodeVehicles: labRec.nodeVehicles }) : null;
+        // (Opt in, `blend`: off draws as before, carried forward by the frame's lead.)
+        const blend = labRec && get('blend') ? createNodeBlend(device, { nodes: world.explicitNodesBuffer(), misc: world.explicitMiscBuffer(), nodeVehicles: labRec.nodeVehicles }) : null;
         const { env, cars, texBase, dataBase } = await gpuPhase(device, `building the ${car.name}'s renderers`, async () => {
           const env = createSceneRenderer(device, { format, depthFormat: DEPTH, sampleCount: SAMPLES, firstCollider: 1, sphereCols: 2048 });
           const cars = createShowcaseCarRenderer(device, { format, depthFormat: DEPTH, sampleCount: SAMPLES, perfSkip: ['reflect'], skinBatch: get('skinBatch') });

@@ -67,3 +67,15 @@ pub fn files_gen2() -> Vec<(String, Vec<u8>)> {
     out.push(("files.json".into(), index.into_bytes()));
     out
 }
+
+/// The rigger's second revision (`RIG_V2=1`; off by default, so every generated car is byte
+/// for byte as before until it is reviewed): the collision skin closed and kept apart (holes
+/// filled, the belly cap, a single floor, bare skin nodes covered, crossing hull and seam
+/// triangles dropped, B-pillar faces, interior fans chosen not to cross), doors' edge columns
+/// 2 cm inside their outline, fenders' top row outside the hood's edge, paint bound to the
+/// outer collision skin, glass skins capped in amplification, contact offsets written into the
+/// JBeam (`docs/continuous-contact-design.md`, `docs/generated-vehicles-lessons.md`). Each
+/// part keeps its own switch (`RIG_BELLY`, `RIG_FILL_HOLES_M`, ...) for use with it on.
+pub fn rig_v2() -> bool {
+    std::env::var("RIG_V2").is_ok_and(|v| v == "1")
+}

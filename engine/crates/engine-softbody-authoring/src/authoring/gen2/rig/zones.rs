@@ -387,7 +387,7 @@ pub(super) fn hull_faces(p: &[Vec3]) -> Vec<Vec<usize>> {
                 // the centre (0 mm apart, the lint's skin_clearance). The face starts at it
                 // instead: its fan is the centre's to each rim edge (the rim's last edge is
                 // closed by fill_holes, as it was where the sort happened to put it first).
-                if on.len() > 3 {
+                if super::super::rig_v2() && on.len() > 3 {
                     let inside = |k: usize| {
                         let rim: Vec<usize> = on.iter().copied().filter(|&i| i != k).collect();
                         let s: Vec<f32> = (0..rim.len())
@@ -426,6 +426,9 @@ pub(super) fn hull_faces(p: &[Vec3]) -> Vec<Vec<usize>> {
 /// went through the sill's top edge and the A-pillar, and nothing in the
 /// cabin could stop it or be pushed by it.
 pub(super) fn interior_skins(r: &mut Rig, inp: &dyn RigInput) {
+    if !super::super::rig_v2() {
+        return interior_skins_v1(r);
+    }
     let ix: HashMap<String, usize> = r
         .car
         .nodes
@@ -615,4 +618,117 @@ pub(super) fn edge_tie_spread(r: &Rig, g: Vec3, edge: &[usize]) -> f32 {
         return 0.0;
     }
     weakest_axis(moment(&tied)).0 / tied.len() as f32
+}
+
+/// The interior skins as before the second rigger revision (`RIG_V2` unset, the default: the
+/// generated cars byte for byte as on main): the shell, the doors, then the solids, each face's
+/// first fan.
+fn interior_skins_v1(r: &mut Rig) {
+    let ix: HashMap<String, usize> = r
+        .car
+        .nodes
+        .iter()
+        .enumerate()
+        .map(|(i, n)| (n.name.clone(), i))
+        .collect();
+    let mut have: std::collections::BTreeSet<[usize; 3]> = r
+        .car
+        .tris
+        .iter()
+        .map(|t| {
+            let mut k = t.n;
+            k.sort_unstable();
+            k
+        })
+        .collect();
+    let mut add: Vec<Tri> = Vec::new();
+    let pos: Vec<Vec3> = (0..r.car.nodes.len()).map(|i| r.g(i)).collect();
+    let mut poly = |ids: &[usize], part: Part, sub: Option<&str>| {
+        for k in 1..ids.len().saturating_sub(1) {
+            let n = [ids[0], ids[k], ids[k + 1]];
+            let area = (pos[n[1]] - pos[n[0]]).cross(pos[n[2]] - pos[n[0]]).length();
+            let mut key = n;
+            key.sort_unstable();
+            if area < 1e-5 || !have.insert(key) {
+                continue;
+            }
+            add.push(Tri {
+                n,
+                part,
+                group: None,
+                sub: sub.map(str::to_string),
+                inner: true,
+            });
+        }
+    };
+    let named = |names: &[String]| -> Option<Vec<usize>> {
+        names.iter().map(|n| ix.get(n).copied()).collect()
+    };
+    // The shell.
+    for s in ["l", "r"] {
+        for row in 1..=4 {
+            let (a, b) = (row, row + 1);
+            for q in [
+                // the sill's outer face
+                [format!("sh_c1_{a}o{s}"), format!("sh_c1_{b}o{s}"), format!("sh_c2_{b}{s}"), format!("sh_c2_{a}{s}")],
+                // the floor pan
+                [format!("sh_c1_{a}o{s}"), format!("sh_c1_{b}o{s}"), format!("sh_c1_{b}t{s}"), format!("sh_c1_{a}t{s}")],
+                // the tunnel's wall
+                [format!("sh_c1_{a}t{s}"), format!("sh_c1_{b}t{s}"), format!("sh_c3_{b}"), format!("sh_c3_{a}")],
+            ] {
+                if let Some(ids) = named(&q) {
+                    poly(&ids, Part::Body, None);
+                }
+            }
+        }
+    }
+    let across = ["ol", "il", "ir", "or"];
+    let floor1 = ["ol", "tl", "tr", "or"];
+    for k in 0..3 {
+        for q in [
+            [format!("sh_b2_{}", across[k]), format!("sh_b2_{}", across[k + 1]), format!("sh_b1_{}", across[k + 1]), format!("sh_b1_{}", across[k])],
+            [format!("sh_b1_{}", across[k]), format!("sh_b1_{}", across[k + 1]), format!("sh_c1_1{}", floor1[k + 1]), format!("sh_c1_1{}", floor1[k])],
+        ] {
+            if let Some(ids) = named(&q) {
+                poly(&ids, Part::Body, None);
+            }
+        }
+    }
+    // The doors.
+    for part in [Part::DoorFL, Part::DoorFR, Part::DoorRL, Part::DoorRR] {
+        let dn = part.name().trim_start_matches("gen2_").to_string();
+        let o = |row: usize, k: usize| format!("{dn}_o{row}{k}");
+        let i = |row: usize, k: usize| format!("{dn}_i{row}{k}");
+        for k in 0..2 {
+            for q in [
+                [i(0, k), i(0, k + 1), i(1, k + 1), i(1, k)],
+                [o(0, k), o(0, k + 1), i(0, k + 1), i(0, k)],
+                [o(2, k), o(2, k + 1), i(1, k + 1), i(1, k)],
+            ] {
+                if let Some(ids) = named(&q) {
+                    poly(&ids, part, None);
+                }
+            }
+        }
+        for k in [0, 2] {
+            if let Some(ids) = named(&[o(0, k), i(0, k), i(1, k), o(2, k)]) {
+                poly(&ids, part, None);
+            }
+        }
+    }
+    // The parts that are solids of their own.
+    for sub in HULL_PARTS {
+        let ids: Vec<usize> = (0..r.car.nodes.len())
+            .filter(|&i| r.car.nodes[i].sub.as_deref() == Some(sub))
+            .collect();
+        if ids.len() < 3 {
+            continue;
+        }
+        let pts: Vec<Vec3> = ids.iter().map(|&i| pos[i]).collect();
+        for face in hull_faces(&pts) {
+            let f: Vec<usize> = face.iter().map(|&k| ids[k]).collect();
+            poly(&f, Part::Engine, Some(sub));
+        }
+    }
+    r.car.tris.extend(add);
 }

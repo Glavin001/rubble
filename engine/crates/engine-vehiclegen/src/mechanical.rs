@@ -660,9 +660,12 @@ pub fn sedan_parts(g: &Gear, st: &Structure) -> Vec<MechPart> {
     {
         let mut p = MechPart::new("dash", "interior");
         // the cross-car beam under the cowl, behind the leaning firewall (b1-b2) by its radius + 1 cm
+        // (`RIG_V2=1`, the rigger's second revision; unset: between the hinge pillars as before,
+        // where it stood 3 mm into the engine bay)
         let (b1, b2) = (sh(st, "sh_b1_ol"), sh(st, "sh_b2_ol"));
         let (hx, yb) = (b2.x + 0.012, b2.y - 0.135);
-        let zb = b1.z + (b2.z - b1.z) * (yb - b1.y) / (b2.y - b1.y) - 0.036;
+        let v2 = std::env::var("RIG_V2").is_ok_and(|v| v == "1");
+        let zb = if v2 { b1.z + (b2.z - b1.z) * (yb - b1.y) / (b2.y - b1.y) - 0.036 } else { b2.z + 0.040 };
         let (yp, zp) = (b2.y - 0.075, sh(st, "sh_c3_1").z - 0.35);
         p.mesh.add(&cyl(DVec3::new(-hx, yb, zb), DVec3::new(hx, yb, zb), 0.026));
         p.mesh.add(&rbox(DVec3::new(0.0, yp, zp), DVec3::new(hx - 0.03, 0.105, 0.15), 0.05, 3, Mat::InteriorPlastic));
