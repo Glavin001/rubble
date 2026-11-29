@@ -76,6 +76,8 @@ fn skin_nodes(d: &Draft, samples: &[Vec<Sample>]) -> (Vec<Vec<usize>>, Vec<f64>)
         own[i] = mine;
         if mine < ON_SURFACE && mine <= other + 0.005 {
             by[g].push(i);
+        } else if std::env::var("FE_SKIN_DEBUG").is_ok() {
+            eprintln!("not skin {} {}: own {:.3} other {:.3} at {:.2}", d.groups[g].name, n.name, mine, other, n.pos);
         }
     }
     // the right half is the left's mirror image, as the nodes are (placed on the left and
@@ -179,6 +181,9 @@ fn whole(samples: &[Vec<Sample>], d: &Draft) -> [f64; 3] {
 /// `surface`: the outer surface per group and the stand-in parts (`skin_surface::outer_samples`).
 pub fn build(d: &mut Draft, sites: &[Site], s: &Summary, surface: (Vec<Vec<Sample>>, std::collections::BTreeMap<usize, usize>)) -> SkinReport {
     let (samples, glass) = surface;
+    if std::env::var("FE_SKIN_DEBUG").is_ok() {
+        eprintln!("flat sheet nodes (B3): {:?}", super::report::flat_nodes(d));
+    }
     let mut rep = SkinReport::default();
     rep.glass = glass.iter().map(|(&p, &g)| (format!("{} {}", s.model.parts[p].id, s.model.parts[p].name), d.groups[g].name.clone())).collect();
     // the v1 hull, measured

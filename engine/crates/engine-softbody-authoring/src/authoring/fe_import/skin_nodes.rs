@@ -17,7 +17,7 @@
 use super::classify::{Classification, Kind};
 use super::coarse::{BeamKind, BeamRole};
 use super::connect::{yield_for, zone_at};
-use super::draft::{DBeam, Draft, MIN_BEAM};
+use super::draft::{dir_tensor, spread, DBeam, Draft, MIN_BEAM};
 use super::hardware::spread_pick;
 use super::nodes::{GROUND_CLEAR, SNAP};
 use super::skin_surface::{self, Sample};
@@ -27,6 +27,9 @@ use glam::DVec3;
 pub const HOLD: usize = 5;
 /// Their reach (m).
 pub const HOLD_REACH: f64 = 0.6;
+/// The least beam-direction spread a hold leaves at the node it holds onto (the B3 braces'
+/// own target, `connect`).
+pub const HOLD_SPREAD: f64 = 0.03;
 
 /// When every hold of node `n` lies near one plane through it (a node on a flat roof held
 /// only by the roof's nodes: the Yaris's sagged 6.8 mm parked), its nearest node of the part
@@ -56,7 +59,27 @@ pub const OUT_OF_PLANE_REACH: f64 = 1.2;
 fn hold(d: &mut Draft, cls: &Classification, g: usize, n: usize) {
     let kind = d.groups[g].kind;
     let role = if matches!(kind, Kind::Body | Kind::Frame) { BeamRole::Structure } else { BeamRole::Panel };
-    let targets: Vec<usize> = d.of(g).into_iter().filter(|&t| t != n).collect();
+    // a hold lies in the panel's plane at the node it holds onto: it may not leave that node's
+    // own beams flatter than the B3 brace target (0.03; on the Camry the rear bumper's
+    // surface nodes left two of its nodes at 0.02, which the braces could not repair)
+    let mut dirs: std::collections::HashMap<usize, Vec<DVec3>> = Default::default();
+    for b in d.beams.iter().filter(|b| d.nodes[b.a].group == g && d.nodes[b.b].group == g) {
+        dirs.entry(b.a).or_default().push(d.p(b.b) - d.p(b.a));
+        dirs.entry(b.b).or_default().push(d.p(b.a) - d.p(b.b));
+    }
+    // (a symmetric part's holds stay on the node's own side, so the mirror image of a hold
+    // lands on the mirror of a node checked here; a centre-plane node takes both)
+    let (pn, sym) = (d.p(n), kind != Kind::Door);
+    let keeps = |t: usize| {
+        let pt = d.p(t);
+        let mut v = dirs.get(&t).cloned().unwrap_or_default();
+        v.push(pn - pt);
+        if sym && pt.x == 0.0 && pn.x != 0.0 {
+            v.push(DVec3::new(-pn.x, pn.y, pn.z) - pt);
+        }
+        (!sym || pt.x * pn.x >= 0.0) && spread(dir_tensor(v.into_iter())).0 >= HOLD_SPREAD
+    };
+    let targets: Vec<usize> = d.of(g).into_iter().filter(|&t| t != n && keeps(t)).collect();
     let mut picks = spread_pick(d, n, &targets, HOLD, HOLD_REACH, MIN_BEAM);
     // and its part's nearest rigidifier (behind the skin: a thin panel's depth)
     let rig = targets.iter().copied().filter(|t| d.rigid.contains(t) && !picks.contains(t)).min_by(|&a, &b| d.len(n, a).total_cmp(&d.len(n, b)).then(a.cmp(&b)));
@@ -68,11 +91,19 @@ fn hold(d: &mut Draft, cls: &Classification, g: usize, n: usize) {
     }
 }
 
-/// Add every skinned part's surface nodes and their beams, within each part's node budget
+/// Move the existing nodes near the paint onto it ([`super::skin_snap`]), then add every
+/// skinned part's surface nodes and their beams, within each part's node budget
 /// (`budget::Budget::room`: the skin's nodes are counted in the part's count, never on top);
-/// returns how many nodes.
+/// returns how many nodes were moved or added (the masses are assigned again when any).
 pub fn add(d: &mut Draft, cls: &Classification, surface: &[Vec<Sample>], budget: &super::budget::Budget) -> usize {
-    let before = d.nodes.len();
+    if std::env::var("FE_SKIN_DEBUG").is_ok() {
+        eprintln!("flat before the skin's nodes (B3): {:?}", super::report::flat_nodes(d));
+    }
+    let moved = if std::env::var("FE_SKIN_SNAP").is_ok_and(|v| v == "0") { Vec::new() } else { super::skin_snap::snap(d, cls, surface) };
+    if std::env::var("FE_SKIN_DEBUG").is_ok() {
+        eprintln!("snapped onto the paint: {} nodes {:?}", moved.len(), moved);
+    }
+    let before = d.nodes.len() - moved.len();
     for (g, gr) in cls.groups.iter().enumerate() {
         if !skin_surface::skinned(gr.kind) || gr.mirror.is_some() {
             continue;
@@ -112,12 +143,18 @@ pub fn add(d: &mut Draft, cls: &Classification, surface: &[Vec<Sample>], budget:
                 d.node(g, format!("{pre}s{k}r"), DVec3::new(-p.x, p.y, p.z), true);
             }
         }
+        // each node's holds mirrored before the next is held, so each sees the beams so far
         for n in new {
+            let from = d.beams.len();
             hold(d, cls, g, n);
+            if sym || twin.is_some() {
+                d.mirror_beams(from);
+            }
         }
-        if sym || twin.is_some() {
-            d.mirror_beams(start);
-        }
+        let _ = start;
+    }
+    if std::env::var("FE_SKIN_DEBUG").is_ok() {
+        eprintln!("flat after the skin's nodes (B3): {:?}", super::report::flat_nodes(d));
     }
     d.nodes.len() - before
 }

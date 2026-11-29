@@ -219,6 +219,24 @@ pub fn surface_nodes(samples: &[Sample], have: &[DVec3], cls: &Classification, g
         add(h, all.nearest(h, 0.03).map(|(k, _)| samples[k as usize].n), &mut near, &mut skin);
     }
     let mut out = Vec::new();
+    // the car's ends first: the paint that leads its part's nodes (`skin_ends`)
+    let centre = |p: DVec3| if mirror && p.x.abs() < snap { DVec3::new(0.0, p.y, p.z) } else { p };
+    let ok = |p: DVec3, nodes: &[DVec3]| {
+        let q = centre(p);
+        q.y >= ground && (q.x == 0.0 || !mirror || 2.0 * q.x.abs() >= min_sep) && nodes.iter().all(|h| h.distance(q) >= min_sep)
+    };
+    let places = |p: DVec3| both(centre(p), DVec3::ZERO).into_iter().map(|x| x.0).collect::<Vec<_>>();
+    let off = std::env::var("FE_SKIN_ENDS").is_ok_and(|v| v == "0");
+    for i in if off { Vec::new() } else { super::skin_ends::place(&cand, have, cls.zf, cls.zr, &ok, &places, usize::MAX) } {
+        let (p, pn) = cand[i];
+        let q = centre(p);
+        if count + units(&q) > cap {
+            break;
+        }
+        count += units(&q);
+        out.push(q);
+        add(q, Some(pn), &mut near, &mut skin);
+    }
     loop {
         let best = (0..cand.len()).filter(|&i| near[i] >= min_sep).max_by(|&a, &b| skin[a].total_cmp(&skin[b]).then(b.cmp(&a)));
         let Some(i) = best else { break };

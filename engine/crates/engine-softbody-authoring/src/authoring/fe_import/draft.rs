@@ -79,6 +79,16 @@ impl Draft {
         self.nodes.push(DNode { name, group, pos, mass: 0.0, contact, zone: None });
         i
     }
+    /// Move node `i` to `pos` (on the 0.1 mm grid; the position index follows it).
+    pub fn move_node(&mut self, i: usize, pos: DVec3) {
+        let old = key(self.nodes[i].pos);
+        if self.at.get(&old) == Some(&i) {
+            self.at.remove(&old);
+        }
+        let pos = round(pos);
+        self.at.entry(key(pos)).or_insert(i);
+        self.nodes[i].pos = pos;
+    }
     pub fn of(&self, g: usize) -> Vec<usize> {
         (0..self.nodes.len()).filter(|&i| self.nodes[i].group == g).collect()
     }
