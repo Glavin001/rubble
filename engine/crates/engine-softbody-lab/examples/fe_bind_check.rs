@@ -24,6 +24,9 @@ use glam::Vec3;
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
+/// The film's frames when `FE_FILM_EVERY_MS` asks for a moving picture (node positions).
+static MOVIE: std::sync::Mutex<Vec<Vec<Vec3>>> = std::sync::Mutex::new(Vec::new());
+
 /// The rulebook's V9 stretch p99 bound after a 56 km/h wall.
 const V9: f32 = 1.6;
 /// A "long stretched" triangle: an edge three times its rest length.
@@ -247,8 +250,18 @@ fn crash(dir: &Path, car: &Car) -> Result<(Vec<(String, f32, Vec<Vec3>)>, Vec<(V
     let mut frames: Vec<(String, f32, Vec<Vec3>)> = Vec::new();
     let mut best: Option<(f32, Vec<Vec3>)> = None;
     let mut last: Option<(f32, Vec<Vec3>)> = None;
+    // `FE_FILM_EVERY_MS=N`: the film is a frame every N ms from 20 ms before impact to 200 ms
+    // after it (a moving picture) instead of the three checked moments.
+    let every = std::env::var("FE_FILM_EVERY_MS").ok().and_then(|v| v.parse::<f32>().ok()).map(|ms| ms * 1e-3);
+    let mut next = impact - 0.020;
     let report = cr::run(&s, &templates, &built, 0, &mut CpuRunner::new(&built), &mut |x| {
         let p = x.pos[0].clone();
+        if let Some(e) = every {
+            if x.t >= next && x.t <= impact + 0.200 {
+                MOVIE.lock().unwrap().push(p.clone());
+                next += e;
+            }
+        }
         if x.t == 0.0 {
             frames.push(("rest".into(), 0.0, p.clone()));
         }
@@ -360,7 +373,8 @@ fn run() -> Result<(), String> {
             film(Path::new(&f), &sk, &frames.iter().map(|x| x.2.clone()).collect::<Vec<_>>(), &boxes)?;
         }
         if let Some(f) = opt("--film") {
-            film(Path::new(&f), &car.vis, &drawn, &boxes)?;
+            let movie: Vec<Vec<Vec3>> = MOVIE.lock().unwrap().iter().map(|p| deform(&car.vis, p).0).collect();
+            film(Path::new(&f), &car.vis, if movie.is_empty() { &drawn } else { &movie }, &boxes)?;
             println!("film: {f} ({} frames: {:?})", drawn.len(), frames.iter().map(|f| f.0.clone()).collect::<Vec<_>>());
         }
     }
