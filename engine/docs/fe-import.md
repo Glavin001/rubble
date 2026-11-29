@@ -796,16 +796,87 @@ triangles past 3x. Small off-skin pieces (under 0.3 or 0.6 m across) on one fram
 | 2020 Rogue | 193 → 193 / 2 | `hub_FR`'s meshes 0.68 m ahead of the hub's nodes (body 108 → 55 or less) | 0.0015 mm | 1.16 / 4.00 / 126 / 11 (unchanged) | 1.11 / 2.88 / 94 / 0 |
 | 2007 Silverado | 53 → 53 / 0 | hood 53 | 0.0029 mm | 1.25 / 2.57 / 161 / 0 (unchanged) | 1.24 / 2.33 / 106 / 0 |
 
-Open: the box car shows the same fault at the lowest rung
-(`fe_import_bind::paint_ahead_of_its_nodes_stops_where_its_nodes_stop`, ignored until it
-holds): its nodes pushed forward and stopped at a plane, the body's lower front corner (on the
-plane at rest) goes 80, 280 and 480 mm past it at 0.1, 0.3 and 0.5 m. The body's paint there is
-one piece whose median vertex is over the skin, so the piece rule keeps it on the skin's
-nodes, which the plane never reaches; the decision, or the fit, has to be made per vertex.
-What leads the paint now is not the binding: the bumper cover rides its skin at its rest
-height (47 mm, the skin's coverage, rules C1) turned 41°; a tyre and hub meshes ride their
-hub's one frame (the raycast wheel has no wall contact; Rogue's crossmember meshes are in the
-hub's group).
+**Per vertex: paint the skin does not reach (V10, 2026-11-29, measured).** The box car showed
+the fault at the lowest rung: its nodes pushed forward and stopped at a plane, the body's lower
+front corner went 80, 280 and 480 mm past it at pushes of 0.1, 0.3 and 0.5 m. Its body paint is
+one piece over the skin (so the piece rule kept it a sheet), but the fascia lies 0.65 m ahead of
+the body's front-most skin node: it rode skin nodes the plane never reaches. The rule now, per
+vertex (`bind::bind_mesh`): a sheet vertex whose distance from the convex hull of its skin
+nodes is more than `REACH_M` (10 cm) beyond its distance from the hull of all its part's nodes
+(`bind::lme` finds the hull's nearest point) takes the volume fit over all its part's nodes,
+blended over `REACH_BAND` (15 cm) so the seam does not tear: the volume fit's own affine
+weights and frame. The frame's first tangent is turned to the vertex's offset (the offset then
+rides the material line it lies along). `FE_BIND_REACH=0` binds as before.
+
+The bound: none is proved for affine weights (a negative weight on a node behind the plane
+carries a vertex past it); it is measured. Convex position weights (local maximum entropy,
+`FE_BIND_CONVEX=1`) prove one: past any plane its nodes stay behind, a vertex goes at most its
+offset (its rest distance from its nodes' hull). Measured and not kept: on the 2012 Camry its
+deepest panel went 117 mm into the wall (97 with convex weights only out of reach) against 77,
+stretch p99 1.72 against 1.20, 531 triangles past 3x: a vertex 0.18 m outside its part's hull
+(the body's lower front, no body node within 0.5 m) keeps its whole lead where the affine fit
+compresses it with its nodes. A reach of 5 cm took panels' own curvature (a door's bulge off
+its skin nodes' chords, 1,500 vertices a door on the Taurus) and its seams stretched 45x; at
+20 cm the box car's body paint went 45 mm past its lead.
+
+Tests: `fe_import_bind::paint_ahead_of_its_nodes_stops_where_its_nodes_stop` (no longer
+ignored): the body's paint, pushed front, at most 20 mm further past the plane than its rest
+lead over its part's nodes (57, 38, 7 mm past with leads of 54-71 mm); vertices on convex
+weights within their offset. Printed, open: the hood's front edge (an affine sheet within the
+skin's reach) 31 mm past its lead at a 0.1 m push; pushed from the side, the body's rear lower
+corner (no node outboard of it) 108 mm past. `engine-softbody-lab/tests/fe_bind_wall.rs`: the
+box car in S11 through `fe_bind_check`'s path: panels 0 mm in the wall at 60 ms and the end,
+nodes 0 (74 mm before V10, which fails its bound of 65 mm). The box car's test visual was remade
+from the current box car (`fe_visual.py`, 6,000 triangles, 166 kB).
+
+`fe_bind_check` now reports depth by class: `panels` (painted panels and trim: the paint
+limit is judged on these, the JSON's `paint_m`), `glass`, `frames` (one frame for the piece:
+lamps, a lump's or hub's meshes) and `wheels` (tyres, rims, brakes on their hub's frame:
+Rubble's raycast wheels have no wall contact, so a tyre at the wall plane is the wheel model's
+substitution, not a pass). `FRAMES` lists one-frame pieces reaching past 0.3 m from their
+nodes with their FE parts. `--film-front DIR` films from the front-left three-quarter, the
+wall drawn as its footprint.
+
+Five models (2026-11-29, this branch's cars, S11, CPU reference; depth at 60 ms in mm;
+stretch p99 / max / past 1.6 / past 3; nodes in the wall 0 except the Rogue's 1.5 mm):
+
+| model | panels (leading piece) | glass | frames | wheels | rest error | stretch at 60 ms | at the end | skin at 60 ms p99 / max |
+|---|---|---|---|---|---|---|---|---|
+| 2012 Camry | 77 (bumper cover) | 0 | 0 | 0 | 0.0014 mm | 1.20 / 4.76 / 86 / 22 | 1.16 / 3.41 / 56 / 8 | 1.17 / 1.21 |
+| 2010 Yaris | 25 (bumper cover) | 0 | 0 | 143 (`tyre_FR`) | 0.0012 mm | 1.27 / 3.20 / 1086 / 10 | 1.24 / 2.77 / 931 / 0 | 1.39 / 1.43 |
+| 2001 Taurus | 75 (bumper under-trim) | 0 | 0 | 0 | 0.0019 mm | 1.34 / 47.5 / 837 / 239 | 1.24 / 29.0 / 584 / 205 | 1.51 / 1.67 |
+| 2020 Rogue | 54 (bumper cover) | 30 | 193 (`hub_FR`) | 0 | 0.0015 mm | 1.16 / 3.95 / 130 / 10 | 1.11 / 2.88 / 78 / 0 | 1.17 / 1.18 |
+| 2007 Silverado | 53 (hood) | 0 | 9 (headlamp) | 0 | 0.0029 mm | 1.25 / 2.22 / 95 / 0 | 1.24 / 1.96 / 60 / 0 | 1.17 / 1.18 |
+
+Before V10 on the same cars (`FE_BIND_REACH=0`): Camry 77 mm, stretch 1.20 / 1.80 / 2 / 0;
+Taurus 75 mm, 1.34 / 6.69 / 559 / 2; Yaris 25 mm, 1.19 / 3.20 / 142 / 6. So on the real models
+V10 changes no depth and costs stretch: the Taurus body's out-of-reach vertices on its volume
+fit stretch up to 47x (a 30 cm band: 28x; not the tangent turn), open.
+
+What the binding cannot fix, by owner:
+- **Wheels** (the wheel model): the Yaris's `tyre_FR` 143 mm, its hub's frame carrying it into
+  the wall plane; reported as `wheels`, not judged as paint.
+- **Hub groups** (structure): every model's hub parts carry panels, trim and underbody FE parts
+  that reach 0.3-2.0 m from the hub's four nodes and ride its frame. Worst, by FE part ids
+  (`visual.json` `fe_parts`): Rogue `hub_FR` 0.82 m (2000632 2000639 2001367 2001368 2001380
+  2001382; 193 mm into the wall), `hub_FL` 0.82 m (2000609 2000611 2001361 2001365 2001377
+  2001379), `hub_under_FL` 1.18 m; Camry `hub_trim_RL` 1.38 m (2000390 2000391 2000503 2000504
+  2000528), `hub2_RL` 1.27 m (2000497 2000498 2000499 2000501 2000589 2000643 2000644), `hub_under_FL` 1.25 m;
+  Taurus `hub_under_RL` 1.24 m (2000683-2000686 2000710 2000714 2000715 2000721 2000753);
+  Yaris `hub_under_FL` 1.17 m; Silverado `lump_breakdrums_cabin` 2.03 m (2000340), `hub2_FL`
+  1.38 m (2000283 2000338 2000360 2000621). The full lists are in each check's JSON (`frames`).
+- **Covers off their skin** (skin): the leading panels are bumper covers (Camry 77, Taurus 75,
+  Rogue 54 mm), riding their skin at their rest height; the Camry's is unchanged at 77 mm.
+- **Parts with no node under their paint** (structure): the Camry body's lower front (body FE
+  parts 0.18 m outside the body's node hull, 50 mm into the wall) and the box car's rear lower
+  corner.
+
+Renders (`fe_bind_check --film-front`, `render_film.py`, 2.5 ms a frame, 56 frames to about
+120 ms after impact): `~/Development/rubble-artifacts/fe-import/paint3/camry_front.mp4` and
+stills at rest, 60 ms and the end. They show the front crushed against the wall's footprint,
+the hood lifted and buckled, the grille and headlamps torn open onto the engine bay; the
+windscreen reads as dark shards already at rest (its glass mesh), and in the crash it breaks
+up over the cowl; light fragments hang under the front bumper at rest.
 
 ### Results (2026-11-28, CPU reference, S11 at 56.3 km/h, edge contact)
 
