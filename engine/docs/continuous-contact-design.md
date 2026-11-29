@@ -2086,3 +2086,13 @@ The best combination measured on angular momentum and the lighter crashes; head 
 return in the crush after 0.3 s, and its rows alone remove 7 % (the impact law). Next: the 0.3-0.6 s
 crush's rounds, and Fable's bounded rounds (a row's direction frozen after two re-fits, then only
 its bound tightened, so the rounds end).
+
+**Bounded rounds** (`DAT_BOUNDED=1`, a measurement, with `DAT_LEVER=2`, the exact solve and the
+pass-level test): a pair's row re-fitted at most twice a pass, then its direction frozen and only
+its bound tightened, b ← max(min(b/2, b − deficit/(h·κ)), 0), never below 0 (a row may stop
+closing, never push apart), and a pair still failing at b = 0 runs the rounds out to the zones.
+Head 100, 0.3 s: 877 zones at 8 rounds and 549 at 16, against 436 without; angular momentum
+0.04-0.19 N·m·s a step; 0 crossings; products a pass mean 41, p90 96. Over 0.6 s: 1,111 zones.
+Not a gain: freezing a row's direction ends the cycle but does not resolve the pair, which still
+ends in a zone. (Zone counts in head 100 swing by about 2× between runs of nearby settings: one
+run does not rank two variants closer than that.)

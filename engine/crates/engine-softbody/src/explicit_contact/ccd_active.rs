@@ -314,3 +314,25 @@ pub(super) fn shift_weights(nn: usize, x: [Vec3; 4], n: Vec3) -> Option<[f32; 4]
         (mal > 0.0 && inside(s) && inside(t)).then(|| [-(1.0 - s) as f32, -s as f32, (1.0 - t) as f32, t as f32])
     }
 }
+
+impl Ctx<'_> {
+    /// The pass's work past the bounds as a whole (`DAT_SETTLE=sum`, a measurement): every row
+    /// closes to within its slack as [`Self::row_settled`], and ½Σ λ·g ≤ [`PUSH_TOL`], g taken
+    /// as 0 on a parting row within its rounding or push share. Near-copies of one contact (a
+    /// node against adjacent triangles) share an impulse in any split; their pushes past and
+    /// short of the bound cancel in the energy, which the per-row test does not see.
+    pub(super) fn settled_sum(&self, rows: &[VRow], l: &[f32], vel: &[Vec<Vec3>], prec: &[Vec<f32>]) -> bool {
+        let mut work = 0.0f64;
+        for (r, &l) in rows.iter().zip(l) {
+            let g = Self::normal(r, vel) + r.b;
+            if -g * self.h > super::gap_share() * self.pairs[r.q].xi.min(r.s0.max(0.0)) {
+                return false;
+            }
+            let rounding: f32 = (0..4).map(|j| r.w[j].abs() * prec[r.k[j].0][r.k[j].1 as usize]).sum();
+            if g < 0.0 || (g > super::push_share() * r.b.abs() && g > rounding) {
+                work += 0.5 * l as f64 * g as f64;
+            }
+        }
+        work <= super::push_tol() as f64
+    }
+}

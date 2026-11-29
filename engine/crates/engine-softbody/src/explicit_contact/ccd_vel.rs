@@ -217,26 +217,6 @@ impl Ctx<'_> {
         rows.iter().zip(l).all(|(r, &l)| self.row_settled(r, l, vel, &prec))
     }
 
-    /// The pass's work past the bounds as a whole (`DAT_SETTLE=sum`, a measurement): every row
-    /// closes to within its slack as [`Self::row_settled`], and ½Σ λ·g ≤ [`PUSH_TOL`], g taken
-    /// as 0 on a parting row within its rounding or push share. Near-copies of one contact (a
-    /// node against adjacent triangles) share an impulse in any split; their pushes past and
-    /// short of the bound cancel in the energy, which the per-row test does not see.
-    fn settled_sum(&self, rows: &[VRow], l: &[f32], vel: &[Vec<Vec3>], prec: &[Vec<f32>]) -> bool {
-        let mut work = 0.0f64;
-        for (r, &l) in rows.iter().zip(l) {
-            let g = Self::normal(r, vel) + r.b;
-            if -g * self.h > gap_share() * self.pairs[r.q].xi.min(r.s0.max(0.0)) {
-                return false;
-            }
-            let rounding: f32 = (0..4).map(|j| r.w[j].abs() * prec[r.k[j].0][r.k[j].1 as usize]).sum();
-            if g < 0.0 || (g > push_share() * r.b.abs() && g > rounding) {
-                work += 0.5 * l as f64 * g as f64;
-            }
-        }
-        work <= push_tol() as f64
-    }
-
     fn row_settled(&self, r: &VRow, l: f32, vel: &[Vec<Vec3>], prec: &[Vec<f32>]) -> bool {
         let g = Self::normal(r, vel) + r.b;
         // Closing past the bound by at most ROW_GAP_SHARE of what it may close to: its gap, or its
@@ -742,6 +722,10 @@ impl Ctx<'_> {
         let (vb, xb) = (vel.to_vec(), x1.to_vec());
         let mut rows: Vec<VRow> = Vec::new();
         let mut listed: std::collections::HashMap<usize, usize> = Default::default();
+        // (`DAT_BOUNDED=1`, a measurement; Fable's bounded rounds: a pair's row re-fitted at most
+        // twice a pass, then its direction frozen and only its bound tightened, one way.)
+        let bounded = std::env::var("DAT_BOUNDED").is_ok_and(|v| v == "1");
+        let mut refits: std::collections::HashMap<usize, u32> = Default::default();
         let mut settled = false;
         let keep_rows = std::env::var("DAT_KEEPROWS").is_ok_and(|v| v == "1");
         // Speculative rows (`DAT_SPEC=1`, a measurement; Catto's speculative contact): every pair
@@ -808,6 +792,24 @@ impl Ctx<'_> {
                     quiet = passes;
                     if passes && !(all && s_true > 0.0) {
                         continue;
+                    }
+                    if bounded && !passes {
+                        let c = refits.entry(q).or_insert(0);
+                        *c += 1;
+                        if *c > 2 {
+                            // b ← min(b/2, b − deficit/(h·κ)), κ the end gap's direction against
+                            // the row's, at least 0.5; never below 0 (a row may stop closing, never
+                            // push apart). Still a change: a pair failing at b = 0 runs the rounds
+                            // out to the zones.
+                            let lim = relin_share() * r.s0.min(pr.xi);
+                            let deficit = (lim - s_end.min(s_true)).max(0.0);
+                            let kappa = gt.normalize_or_zero().dot(r.n).max(0.5);
+                            let nb = (0.5 * r.b).min(r.b - deficit / (self.h * kappa)).max(0.0);
+                            rows[i].b = nb;
+                            relin += 1;
+                            fresh += 1;
+                            continue;
+                        }
                     }
                     if std::env::var("DAT_CORNERS").is_ok() && s_end > 0.0 && s_end >= relin_share() * r.s0.min(pr.xi) {
                         // (A measurement: a pair the true gap alone sends back; its corner pairs'
