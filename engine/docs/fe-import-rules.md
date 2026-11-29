@@ -487,6 +487,44 @@ small for C1 on two models (the skin's need at 0.2 m gaps against 0.2 of the cou
 front door 9 against 3; Silverado frame 69-71 against 16, doors 13 against 3, front bumper 36
 against 6, hood 15-16 against 4, tailgate 15 against 2.
 
+**The underside (C11) on the nodes the parts have (2026-11-28, `fe/skin4`).** The outer
+surface has a second part, the underside: the FE surface seen only from below or facing down,
+on a voxel grid with no ground, closed by a 0.2 m ball, every lattice line down included
+(`skin_voxels::under_grid`). Only the patches read it (placement, budget and C1 read the side
+and top as before); it takes no node, and `skin_snap` moves a part's own nodes within 10 cm of
+it onto it (when `reduce.rs` hands `skin_nodes::add` the whole `Outer`). Measured, base / now
+(underside off and the rear ends pass on / both changes): triangles Camry 258/283, Yaris
+187/202, Taurus 209/222, Rogue 220/228, Silverado 276/312; C1 p99 0.109/0.081, 0.085/0.074,
+0.120/0.107, 0.158/0.152, 0.787/0.239 m (the Silverado's bed floor now joins the frame's
+patch); body nodes on a triangle 45→53 %, 40→45 %, 36→40 %, 37→41 %, 59→61 %. Underside found
+2.1-3.1 m² on the unibody bodies (Silverado: body 1.0, frame 3.7); triangles facing down on it
+only 1-13 a body: it is not closed. Why, on the Camry (FE_SKIN_DEBUG): of the body's 165
+colliding nodes 19 lie within 3 cm of the underside after the snap; the floor-level nodes
+that do not are lump, subframe and suspension mount nodes (gas tank, steering rack, front and
+rear subframes: 12-20 cm above the pan, they stay where the joint is) and the rockers' and
+seat cross members' lines 10-20 cm inside. So the census's skin, two triangles a shell node on
+88-97 % of a unibody's nodes, needs nodes on the floor pan, the sills' lower faces and the
+inner arches that our structure does not place: with every colliding node on a triangle the
+Camry's 362 contacters carry about 450 (the census's ratio), still under 519. **C9's count
+(evidence for the row):** it is the census's whole skin on 457-680 nodes; it scales with the
+nodes on a surface, so for a converted car it is the census's triangles per skinned node
+(about 2 on a closed shell) times the nodes the budget puts on the outer surface and the
+underside, not a fixed 519-611. What the census skins have that ours lack: the floor pan
+between the sills (Camry: no node on it between z -2.6 and -1.6 m but the tunnel's `b42c`),
+the sills' lower faces, the inner wheel arches and firewall faces (C11, `dragCoef` 0: the
+coarse format has no inner-face flag yet), the engine bay's underside (hidden by the
+subframe and engine lumps, which take no skin). **C12 (evidence):** the converted cars' only
+non-contacters are the rigidifiers (2 a closure or bumper) and the hubs' 16 nodes; the
+Silverado's 93.7 % is its 82 frame nodes and 155 body nodes, all colliding as they must (the
+frame tips are the first structure in S11, 55 mm of the paint at 60 ms is the frame's). A
+body-on-frame census car (fullsuv) is 88 %, its non-colliding nodes internal ones our lattice
+does not have. Making frame nodes non-colliding would let a barrier or another car's skin pass
+through the rails: the upper end of the band is a contact cost, not accuracy.
+**The ends pass at the front only:** on the Camry the rear end's two nodes took the rear
+bumper's room from a low one that braced its side (`bpr3l`: B3 3 → 5, C1 0.081 → 0.091 m);
+S11's wall meets the front. Surface nodes also brace a flat node of their part out of its
+plane (`brace_flat`: the Yaris doors, B3 4 → 0).
+
 Classification fixes found by W6: a small part in a wheel's box farther than 0.8 of the tyre
 radius from its centre is not the hub's (a Camry rear seat bracket drew the rear seat's side
 parts into the rear hubs), and the suspension walk does not cross a part joined to a heavy part

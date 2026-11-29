@@ -338,7 +338,12 @@ fn run() -> Result<(), String> {
                 // each piece's deepest vertex, and where it is at rest
                 let at = |i: usize| car.vis.positions[i].map(|v| (v * 100.0).round() / 100.0);
                 println!("DEPTH {label}: deepest paint vertex {:.1} mm into the wall, deepest node {:.1} mm; pieces past 10 mm: {:?}", dp * 1e3, dn * 1e3, deep.iter().map(|(k, (d, i))| format!("{k} {:.0} mm (rest {:?})", d * 1e3, at(*i))).collect::<Vec<_>>());
-                st.push(json!({"label": format!("depth, {label}"), "paint_m": dp, "node_m": dn}));
+                // and in the JSON, deepest first: which piece leads the paint into the wall and
+                // from where (the end nodes it needs)
+                let mut by: Vec<(&&str, &(f32, usize))> = deep.iter().collect();
+                by.sort_by(|x, y| y.1 .0.total_cmp(&x.1 .0));
+                let pj: Vec<_> = by.iter().map(|(k, (d, i))| json!({"piece": k, "depth_m": d, "rest": at(*i)})).collect();
+                st.push(json!({"label": format!("depth, {label}"), "paint_m": dp, "node_m": dn, "pieces": pj}));
             }
             drawn.push(q);
         }
