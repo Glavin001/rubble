@@ -271,7 +271,7 @@ def main(job_path):
         total = sum(len(o.data.polygons) for o in objs)
         outer = sum(m["solid"]["outer_triangles"] for m in meshes)
         log("attempt %d: %d triangles (%d outer)" % (attempt, total, outer))
-        if 0.94 * budget <= total <= budget or (attempt == 4 and total <= budget):
+        if attempt and 0.94 * budget <= total <= budget or (attempt == 4 and total <= budget):
             break
         _even_paint(meshes, want, dg)
         target = _refill(want, cap, target, meshes, objs, budget)
@@ -286,6 +286,12 @@ def main(job_path):
         n = m["solid"]["outer_triangles"]
         m["surface"] = vc.surface(m["obj"], m["fe_obj"], dg, cap=20000, n_outer=n)
         m["solid"].update(vs.check_solid(m["obj"], n))
+        if "_pokes" in m["solid"]:
+            pk = m["solid"].pop("_pokes")
+            near = vc.nearest_points(m["fe_obj"], [c for c, _ in pk], dg)
+            m["solid"]["inner_poking"]["worst"] = [
+                {"fe_part": int(m["fpart"][f]) if f >= 0 else None, "mm": round(d, 2),
+                 "at": [round(float(x), 3) for x in vm.from_blender(np.array([c]))[0]]} for (c, d), f in zip(pk, near)]
         if "_negative" in m["solid"]:
             near = vc.nearest_points(m["fe_obj"], [c for c, _, _ in m["solid"]["_negative"]], dg)
             m["solid"]["negative_islands"] = [

@@ -117,11 +117,22 @@ def close(ob, prep, thick, pinch, back_seen, inner_ratio, collection, seen_any=N
     """Make `ob` closed from its prepared sheets. `thick`, `pinch`, `back_seen`, `seen_any`:
     per prepared vertex (thickness m, 0 on FE solids; no thickness here; the sheet's back
     seen here; seen in some pass). A piece with no vertex seen in any pass is not drawn (the
-    never-drawn rule, per piece: low-detail looks keep their hidden triangles)."""
+    never-drawn rule, per piece: low-detail looks keep their hidden triangles), nor is a
+    piece the fragment rule would drop (under 6 faces and 2 cm2 after decimation)."""
     V, F, iinv = prep["V"], prep["F"], prep["iinv"]
     dropped = (0, 0)
     if seen_any is not None and len(F):
-        isl_seen = np.bincount(iinv, weights=seen_any[F].any(1), minlength=int(iinv.max()) + 1) > 0
+        n0 = int(iinv.max()) + 1
+        isl_seen = np.bincount(iinv, weights=seen_any[F].any(1), minlength=n0) > 0
+        # and the fragment rule again after decimation: pieces of under 6 faces and 2 cm2
+        ar = 0.5 * np.linalg.norm(np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]), axis=1)
+        nf = np.bincount(iinv, minlength=n0)
+        isl_seen &= ~((nf < 6) & (np.bincount(iinv, weights=ar, minlength=n0) < 2e-4))
+        # and two faces back to back (decimation folds a strip onto itself): closed, no volume
+        _, _, _, od = vs.edge_census(F, len(V))
+        has_open = np.zeros(len(V), bool)
+        has_open[od.ravel()] = True
+        isl_seen &= ~((nf < 4) & (np.bincount(iinv, weights=has_open[F].any(1), minlength=n0) == 0))
         kf = isl_seen[iinv]
         if not kf.all():
             dropped = (int((~isl_seen).sum()), int((~kf).sum()))
@@ -153,11 +164,19 @@ def close(ob, prep, thick, pinch, back_seen, inner_ratio, collection, seen_any=N
     k_ = np.minimum(a_, b_) * len(V) + np.maximum(a_, b_)
     _, inv_, cnt_ = np.unique(k_, return_inverse=True, return_counts=True)
     open_isl = np.bincount(iinv[fi_[cnt_[inv_.ravel()] == 1]], minlength=nisl) > 0
-    solid_isl &= ~open_isl
+    from_solid = solid_isl.copy()
+    # a piece that is closed already (an FE solid's surface, or a sheet part that closes on
+    # itself: a spindle, a foam cover) is a solid as it is: an inner face would be a
+    # cavity inside it
+    solid_isl = ~open_isl
     out["kept_solid_islands"] = int(solid_isl.sum())
-    # a closed FE solid faces out by its signed volume (the visibility vote can turn one)
-    vol = np.bincount(iinv, weights=np.einsum("ij,ij->i", V[F[:, 0]], np.cross(V[F[:, 1]], V[F[:, 2]])), minlength=nisl)
-    turn = solid_isl & (vol < 0)
+    # an FE solid's surface faces out by its signed volume (about its own centre: the
+    # visibility vote can turn one, and one cut open is drawn as a sheet wound the same way)
+    cnt = np.bincount(iinv, minlength=nisl)
+    cen = np.stack([np.bincount(iinv, weights=V[F].mean(1)[:, k], minlength=nisl) for k in range(3)], 1) / np.maximum(cnt, 1)[:, None]
+    X = V[F] - cen[iinv][:, None, :]
+    vol = np.bincount(iinv, weights=np.einsum("ij,ij->i", X[:, 0], np.cross(X[:, 1], X[:, 2])), minlength=nisl)
+    turn = (from_solid | solid_isl) & (vol < 0)
     if turn.any():
         F = F.copy()
         F[turn[iinv]] = F[turn[iinv]][:, ::-1]
@@ -214,9 +233,9 @@ def close(ob, prep, thick, pinch, back_seen, inner_ratio, collection, seen_any=N
                 tree = BVHTree.FromPolygons([tuple(x) for x in V[used]], [tuple(int(j) for j in f) for f in remap[Fs]])
                 full = vs._offset(V[used], remap[Fs], used.copy(), V, used, t, n_out, even)
                 fj = _join(full, remap[Fs], used.copy(), pinch, base)
-                base_front = _bad_faces(tree, V, fj, Fs, base)[0]
-            soft, hard = _bad_faces(tree, V, got, Fs, base)
-            if hard == 0 and soft <= base_front + max(1, 0.002 * len(G)):
+                base_front, _, base_max = _bad_faces(tree, V, fj, Fs, base)
+            soft, hard, worst = _bad_faces(tree, V, got, Fs, base)
+            if hard == 0 and soft <= base_front + max(1, 0.002 * len(G)) and worst <= max(base_max, 5e-4):
                 break
             out["inner_refined_islands"] = out.get("inner_refined_islands", 0) + 1
         if ratio >= 1.0:
@@ -288,7 +307,7 @@ def _bad_faces(tree, V, got, Fs, base):
     X = np.where(own[:, :, None], V[np.where(own, G, 0)], Wk[np.where(own, 0, G - base)] if len(Wk) else 0.0)
     cen = X.mean(1)
     allpin = own.all(1)
-    n, hard = 0, 0
+    n, hard, worst = 0, 0, 0.0
     for c, ap in zip(cen, allpin):
         hit = tree.find_nearest(Vector(c))
         if hit[0] is None:
@@ -296,6 +315,7 @@ def _bad_faces(tree, V, got, Fs, base):
         s = (Vector(c) - hit[0]).dot(hit[1])
         if s > 5e-5:
             n += 1
+            worst = max(worst, s)
         elif ap and s > -5e-4:
             hard += 1
     if allpin.any():
@@ -307,4 +327,4 @@ def _bad_faces(tree, V, got, Fs, base):
     if len(e):
         ins = {tuple(x) for x in _inside_edges(Fs).tolist()}
         hard += sum(1 for x in np.unique(e, axis=0).tolist() if tuple(x) in ins)
-    return n, hard
+    return n, hard, worst

@@ -360,6 +360,7 @@ def check_solid(ob, n_outer, cap=6000):
             pick = inner if len(inner) <= cap else np.sort(rng.choice(inner, cap, replace=False))
             pts = V[F[pick]].mean(1)
             worst, poke, other = 0.0, 0, 0
+            bad = []
             for p, f in zip(pts, pick):
                 hit = t_out.find_nearest(Vector(p))
                 if hit[0] is None:
@@ -371,6 +372,9 @@ def check_solid(ob, n_outer, cap=6000):
                         continue
                     poke += 1
                     worst = max(worst, s)
+                    bad.append((s, p))
+            bad.sort(key=lambda x: -x[0])
+            res["_pokes"] = [(p, s * 1e3) for s, p in bad[:6]]
             res["inner_poking"] = {"samples": int(len(pts)), "in_front": poke,
                                    "max_mm": round(worst * 1e3, 3), "in_front_of_another_sheet": other}
     return res
