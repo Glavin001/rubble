@@ -322,3 +322,16 @@ e 0.225; peak 530 kN at 32 ms; cabin `bent_frac` 0.056.
 Not proposed: yields × 0.8 or damping changes. They move crush and restitution by
 measurement, but they would be lossy tuning against the real sections. Rate (Y2, × 1.39) would
 raise force: it is left for after fixes 1-2, judged on the same table.
+
+## 8. On `fe/integrate2` (2026-11-29): the placement's bays, fixed
+
+The merge of members-first placement and §7's fixes 1-2 crushed 0.77-0.80 m at the model's
+mass. The cause was the placement, not the front fixes: members took bays up to 0.90 m, so the
+front rail was one 0.85 m bay with no chord along it and the floor rails 0.78 m bays
+(`fe-import-rules.md` 12.z: evidence, the strength and stop measurements that did not move it,
+and why `fe/front`'s 0.51-0.58 m had its bumper bolts bypassing the rails). With members at N9's
+0.50 m bays on the body: 0.62-0.65 m at 71 ms, restitution 0.25, peak 0.62-0.66 MN (crash_ref,
+4 runs, 0 J created); at the tests' mass 0.72-0.74 m at 84-85 ms against the tests' 0.66-0.69 m
+at 71-76 ms. Force by 0.1 m of crush at the tests' mass: 64-72, 177-184, 309-311, 371-392,
+617-644, 592-618, 254-284 kN (the tests' in §1). What is left: the engine stage 0.1 m late and
+its lump's rebound, and the crash rate (Y2) not applied.

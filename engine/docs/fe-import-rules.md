@@ -732,3 +732,70 @@ against NHTSA 8545/7520's 0.663/0.685 m, 71/76 ms, 0.095/0.057 (`fe/front` alone
 67.5 ms, 0.20-0.21). The merge commit before P16 gives the same at the model's mass (0.77 m, 1
 run): the Camry's extra crush comes with members-first placement under the front fixes, not
 with P16. Not yet found.
+
+### 12.z Members at N9's spacing where N5 allows (2026-11-29, `fe/integrate2`)
+
+**The Camry's over-crush on the merge of members-first placement and the front fixes was the
+placement's bay rule.** `members::bay` stretched a light member's bays up to 0.90 m so its nodes
+carried its own steel at N5's floor. The Camry's front rail (130 kN, 5.2 kg/m) was one 0.85 m bay
+from the radiator support to the firewall: lower nodes at its ends only, its one upper node on the
+apron (`b32l`, 0.64, 0.66, 0.24), no chord along it (at z 0.1 the only strong beam crossing the
+rail's line ran from the firewall foot up to the apron, 85 kN) and the floor rails behind it two
+0.78 m bays. Evidence (S11, CPU reference, 1,436 kg, `fe_crash_audit`):
+- force by 0.1 m of crush 52, 130, 270, 330, 480, 507, 308, 187 kN; the front lower zone absorbed
+  33 kJ at maximum crush against `fe/front`'s 60 kJ and the firewall and toe board (1.0-1.3 m from
+  the front) shortened 0.19-0.35 m against 0.02-0.15 m;
+- insensitive to strength: body chords × 1.5 0.73 m, all body beams × 1.5 0.72 m, braces × 5
+  0.73 m, hood × 3 0.74 m; engine stops' yield × 5 0.78 m; the front cradle's mounts or all its
+  beams × 10 0.79 m; stops' gaps × 0.5 0.78 m, gaps 0 0.715 m (non-physical, measured only): a
+  mechanism, not a strength;
+- station table (Y1) 0.84-0.99 in front of the firewall: the coarse sum of yield × cos counts the
+  apron diagonal as if it stood for the rail, so Y1 cannot see a member with no chord;
+- `fe/front`'s 0.51-0.58 m came with placement faults the merge removed: with no body node at
+  the rail's nose its bumper bolts reached 0.37-0.56 m back (to `b24l`, `b25l`, `b22c`, `b6c`)
+  and carried 154 kN of mount and 95 kN of beam stops across z 0.45 beside the rails (at 20 ms
+  240 kN of the 455 kN there); on the merge the bolts land on the rail's nose (`b50l`, 0.16 m)
+  as the FE model joins them. `claude/fe-import`'s 0.60 m had the zero-gap stops' 165-205 kN.
+
+**The rule (N9 over N5 where both can hold).** Bays are at most N9's 0.50 m (`members::S_N9`)
+unless the part's count is set by N5's floor (its nodes as light as its mass allows: the box car,
+2.4 kg a node; every FE model's body is 4.0-4.5 kg a node at N2's count): there the stretch to
+0.90 m stays (at 0.50 m the box car parked 9.7 mm and a firewall station fell to Y1 0.62, the
+member share spent on the strong members' inner stations). A frame keeps 0.90 m: N9's bays on
+the Silverado's frame gave 0.57-0.58 m, restitution 0.26, peak 0.93 MN against 0.49-0.50 m,
+0.16, 0.81 MN, and the frame has no N5 or N9 band or reference: measured, not adopted. A bay
+whose straight line leaves its member's cells by over 35 mm also splits at the bend
+(`members::kink`; alone, on 0.90 m bays, it gave the Camry's rail a station at its bend and
+0.74-0.76 m: the floor rails' long bays were the rest).
+
+Measured (local, `fe_convert --park 1`; S11 at the model's mass, `crash_ref`, the range over the runs):
+
+| model | rules failing (before → after) | parked 1 s | lump sag | S11 crush (m) | t max (ms) | restitution | created (J) | peak (MN) |
+|---|---|---|---|---|---|---|---|---|
+| 2012 Camry (4 runs) | B3 C1 C9 C9-edge → B3 B4 (5.84, band ≤ 5.8) C1 C9 | 3.8 → 2.4 mm | 1.53 | 0.77-0.80 → 0.62-0.65 | 84.5 → 71.0-71.8 | 0.27-0.28 → 0.25 | 0 | 0.57-0.59 → 0.62-0.66 |
+| 2010 Yaris (2) | B3 C1 C9 C9-edge → B3 C1 C9 | 4.2 → 4.1 | 2.23 | 0.65-0.67 → 0.66-0.67 | 79 → 82 | 0.20 → 0.21-0.24 | 0 | 0.48-0.49 → 0.44 |
+| 2001 Taurus (2) | unchanged (N9 B3 C1 C9 Y1) | 6.1 | 2.29 | 0.97-1.00 (same car) | 115 | 0.25 | 0 | 0.64-0.65 |
+| 2020 Rogue (2) | B2 B3 C1 C9 Y1 → B2 B3 C1 C9 C9-edge (0.569) | 3.2 → 3.0 | 2.24 | 0.72-0.73 → 0.72-0.73 | 66 → 68 | 0.31 → 0.30-0.33 | 0 | 1.08-1.12 → 1.10-1.13 |
+| 2007 Silverado (2) | N6 B2 B3 B4 C1 C9 C9-edge → N6 B2 B3 C1 C9 C9-edge | 18.6 → 19.1 | 1.41 | 0.49-0.51 → 0.49-0.50 | 68-71 | 0.16 | 0 | 0.81 |
+
+The Camry at the tests' 1,663 kg (`fe_crash_audit --ballast 228`, 2 runs): 0.723-0.741 m at
+84-85.5 ms, restitution 0.21 (audit's definition), peak 0.90 MN (2 kHz), against NHTSA 8545/7520's
+0.663/0.685 m at 71/76 ms (was 0.885-0.905 m at 91-92 ms). Force by 0.1 m of crush (kN):
+
+| crush (m) | 0-0.1 | 0.1-0.2 | 0.2-0.3 | 0.3-0.4 | 0.4-0.5 | 0.5-0.6 | 0.6-0.7 | 0.7- |
+|---|---|---|---|---|---|---|---|---|
+| Camry, test mass | 64-72 | 177-184 | 309-311 | 371-392 | 617-644 | 592-618 | 254-284 | 123-134 |
+| NHTSA 8545 | 66 | 224 | 255 | 567 | 706 | 345 | 524 | |
+| NHTSA 7520 | 33 | 199 | 230 | 490 | 674 | 303 | 477 | |
+
+Still open: 0.04-0.08 m too much crush at the tests' mass; the engine stage comes 0.1 m late
+(0.3-0.4 m low, 0.5-0.6 m high) and the engine lump rebounds off the wall (its centre at -8 to
+-12 m/s at 45-55 ms: its own beams never yield); the crash rate (Y2, off by default, the deck's
+1.5) is not applied. **Paint (item 2, not fixed):** on this branch the deepest paint vertex at
+60 ms is the body's at rest (-0.03, 0.60, 0.83), 358 mm into the wall: the radiator support's
+middle bracket (`34_radiatorsupportmidbrkt`, 0.08 kg, z 0.71-0.83), whose tip leads the body's
+nearest node (`b6c`, z 0.70) by 0.13 m; the cover 70-77 mm at its upper corners. A structure node
+at each sheet part's front extreme (measured: the body got `b31c` at 0, 0.59, 0.82, 1 cm from the
+vertex) left it at 371 mm: the vertex goes in with no node near it lacking, so the cause is its
+binding (the bracket's paint weighted to nodes that the crush moves back), not placement. Not
+adopted; next: `bind.rs`'s weights for a vertex whose part has a node within 2 cm.
