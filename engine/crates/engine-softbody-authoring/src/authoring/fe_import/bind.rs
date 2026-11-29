@@ -1,4 +1,4 @@
-//! The visual mesh (`fe_visual.py`'s `.glb` and `visual.json`) bound to a fitted coarse car's
+//! The filter(|v| flexskin::amplification(v) <= cap)isual mesh (`fe_visual.py`'s `.glb` and `visual.json`) bound to a fitted coarse car's
 //! nodes in the generated cars' format: a weighted skin per render vertex (`flexskin`, the
 //! `.rskin` sidecar) and one flexbody row per mesh naming it, so the loader, the lab page and
 //! the native tools draw a converted car exactly as they draw the generated sedan.
@@ -123,6 +123,9 @@ pub struct MeshReport {
     pub far: usize,
     /// Entries on a node of another part (0 by construction, checked).
     pub off_part: usize,
+    /// The largest offset a vertex rides off what its weights put together (m): how much
+    /// further than its nodes it can go past a plane they stop at.
+    pub lead_max_m: f64,
 }
 
 /// The whole binding.
@@ -222,7 +225,7 @@ pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Gl
         let class = cc.parts.iter().find(|p| p.name == part).map(|p| p.class);
         let stiff = cc.beams.iter().all(|b| b.part != part || b.yield_n.is_none());
         let tris: Vec<[usize; 3]> = skin_tris.iter().filter(|t| t.0 == part).map(|t| t.1).collect();
-        let (verts, method, scale, note, used) = bind_mesh(mi, class, stiff, &pool, &on_skin, &tris, &rest, &vp, &vn).map_err(|e| format!("{}: {e}", m.name))?;
+        let (verts, method, scale, note, used) = bind_pieces(m, mi, class, stiff, &pool, &on_skin, &tris, &rest, &vp, &vn).map_err(|e| format!("{}: {e}", m.name))?;
         if let Some(k) = verts.iter().position(|v| v.off.iter().chain(&v.nrm).any(|x| !x.is_finite())) {
             return Err(format!("{}: vertex {k}'s skin is not finite ({:?} binding)", m.name, method));
         }
@@ -317,7 +320,7 @@ type Fitted = (Vec<Vert>, Method, f64, String, usize);
 /// One mesh's skins by its kind (the module's table), with the method, the kernels' scale,
 /// a note on any fallback and the size of the pool it used.
 #[allow(clippy::too_many_arguments)]
-fn bind_mesh(mi: &MeshInfo, class: Option<PartClass>, stiff: bool, pool: &[u32], on_skin: &[bool], skin_tris: &[[usize; 3]], rest: &[Vec3], vp: &[Vec3], vn: &[Vec3]) -> Result<Fitted, String> {
+fn bind_mesh(mi: &MeshInfo, class: Option<PartClass>, stiff: bool, pool: &[u32], on_skin: &[bool], skin_tris: &[[usize; 3]], rest: &[Vec3], vp: &[Vec3], vn: &[Vec3], paint: bool) -> Result<Fitted, String> {
     let at = |ids: &[u32]| ids.iter().map(|&i| rest[i as usize]).collect::<Vec<Vec3>>();
     let few = pool.len() < flexskin::MIN_NODES;
     let lump = class == Some(PartClass::Lump);
@@ -344,7 +347,7 @@ fn bind_mesh(mi: &MeshInfo, class: Option<PartClass>, stiff: bool, pool: &[u32],
             Err(_) => why = "glass: no fit within the glass bound".into(),
         }
     }
-    if mi.look == "paint" {
+    if paint {
         let sk: Vec<u32> = pool.iter().copied().filter(|&i| on_skin[i as usize]).collect();
         why = if sk.len() < flexskin::MIN_NODES {
             format!("{} of its {} nodes on the outer skin", sk.len(), pool.len())
@@ -380,6 +383,149 @@ fn bind_mesh(mi: &MeshInfo, class: Option<PartClass>, stiff: bool, pool: &[u32],
         Ok((v, s)) => Ok((v, Method::Volume, s, why, pool.len())),
         Err(e) => one_frame(format!("{why}; {e}: one frame")),
     }
+}
+
+/// Per vertex of `m` its piece: the connected parts of its triangles, vertices at one position
+/// (to 0.1 mm) joined, numbered in first-vertex order.
+pub fn components(m: &crate::glb::Mesh) -> Vec<usize> {
+    fn find(p: &mut [usize], mut i: usize) -> usize {
+        while p[i] != i {
+            p[i] = p[p[i]];
+            i = p[i];
+        }
+        i
+    }
+    let n: usize = m.prims.iter().map(|p| p.pos.len()).sum();
+    let mut parent: Vec<usize> = (0..n).collect();
+    let join = |p: &mut Vec<usize>, a: usize, b: usize| {
+        let (ra, rb) = (find(p, a), find(p, b));
+        if ra != rb {
+            p[ra.max(rb)] = ra.min(rb);
+        }
+    };
+    let mut at: std::collections::HashMap<[i64; 3], usize> = Default::default();
+    let mut base = 0;
+    for pr in &m.prims {
+        for t in pr.idx.chunks_exact(3) {
+            join(&mut parent, base + t[0] as usize, base + t[1] as usize);
+            join(&mut parent, base + t[0] as usize, base + t[2] as usize);
+        }
+        for (i, p) in pr.pos.iter().enumerate() {
+            let k = p.map(|x| (x as f64 * 1e4).round() as i64);
+            match at.get(&k) {
+                Some(&j) => join(&mut parent, j, base + i),
+                None => {
+                    at.insert(k, base + i);
+                }
+            }
+        }
+        base += pr.pos.len();
+    }
+    let mut label = vec![usize::MAX; n];
+    let mut out = vec![0; n];
+    let mut next = 0;
+    for i in 0..n {
+        let r = find(&mut parent, i);
+        if label[r] == usize::MAX {
+            label[r] = next;
+            next += 1;
+        }
+        out[i] = label[r];
+    }
+    out
+}
+
+/// A piece of a paint mesh binds to its part's outer-skin nodes (V2) where every vertex of it
+/// lies within this of the part's outer collision triangles (m: the generated cars' reach for
+/// the skin under a paint vertex, `gen3::UNDER_REACH`). A piece further off is not over the
+/// skin (the 2012 Camry's radiator support bracket, 0.6 m ahead of the body's skin, under the
+/// hood) and binds to all its part's nodes, the nearest of which carry it.
+pub const SKIN_REACH: f32 = 0.15;
+fn over_frac() -> f64 {
+    std::env::var("FE_BIND_OVER").ok().and_then(|v| v.parse().ok()).unwrap_or(0.5)
+}
+
+/// [`bind_mesh`] piece by piece ([`components`]): each piece's kernels grow for its own
+/// vertices alone, and a paint mesh's piece is a sheet over the skin only where it lies over
+/// the skin ([`SKIN_REACH`]). A rigid piece, a part of a few nodes, a wheel's, a stiff lump's
+/// and glass bind as one mesh (their one frame, their pane). The report's method is the most
+/// vertices', its scale the largest a piece needed; the note counts the pieces.
+#[allow(clippy::too_many_arguments)]
+fn bind_pieces(m: &crate::glb::Mesh, mi: &MeshInfo, class: Option<PartClass>, stiff: bool, pool: &[u32], on_skin: &[bool], skin_tris: &[[usize; 3]], rest: &[Vec3], vp: &[Vec3], vn: &[Vec3]) -> Result<Fitted, String> {
+    let paint = mi.look == "paint";
+    let whole = mi.rigid
+        || pool.len() < flexskin::MIN_NODES
+        || class == Some(PartClass::Wheel)
+        || (class == Some(PartClass::Lump) && stiff)
+        || mi.is_glass()
+        || std::env::var("FE_BIND_WHOLE").is_ok_and(|v| v == "1");
+    if whole || !paint {
+        return bind_mesh(mi, class, stiff, pool, on_skin, skin_tris, rest, vp, vn, paint);
+    }
+    let comps = components(m);
+    let n = comps.iter().max().map_or(0, |c| c + 1);
+    let mut members: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for (i, &c) in comps.iter().enumerate() {
+        members[c].push(i);
+    }
+    // Each piece over the skin or off it; then bound as two sets (each one field, its kernels
+    // grown for its own vertices), or with FE_BIND_PIECES=1 piece by piece.
+    let per_piece = std::env::var("FE_BIND_PIECES").is_ok_and(|v| v == "1");
+    let mut sets: Vec<(Vec<usize>, bool, usize)> = Vec::new();
+    let mut off_skin = (0usize, 0usize);
+    for mem in &members {
+        let near = mem.iter().filter(|&&i| skin_tris.iter().any(|t| crate::authoring::lint::tri_dist_pub(vp[i], rest[t[0]], rest[t[1]], rest[t[2]]) <= SKIN_REACH)).count();
+        let over = near as f64 >= over_frac() * mem.len() as f64;
+        if !over {
+            off_skin.0 += 1;
+            off_skin.1 += mem.len();
+        }
+        match sets.iter_mut().find(|s| !per_piece && s.1 == over) {
+            Some(s) => {
+                s.0.extend(mem);
+                s.2 += 1;
+            }
+            None => sets.push((mem.clone(), over, 1)),
+        }
+    }
+    let mut out: Vec<Vert> = vec![Vert::default(); vp.len()];
+    let (mut scale, mut used) = (1.0f64, 0usize);
+    let mut by: std::collections::BTreeMap<String, (usize, usize)> = Default::default();
+    let mut notes: Vec<String> = Vec::new();
+    for (mem, over, pieces) in &sets {
+        let (mem, over) = (mem, *over);
+        let pv: Vec<Vec3> = mem.iter().map(|&i| vp[i]).collect();
+        let pn: Vec<Vec3> = mem.iter().map(|&i| vn[i]).collect();
+        let (v, method, s, note, u) = bind_mesh(mi, class, stiff, pool, on_skin, skin_tris, rest, &pv, &pn, over)?;
+        for (&i, x) in mem.iter().zip(v) {
+            out[i] = x;
+        }
+        scale = scale.max(s);
+        used = used.max(u);
+        let e = by.entry(format!("{method:?}").to_lowercase()).or_default();
+        e.0 += pieces;
+        e.1 += mem.len();
+        if !note.is_empty() && !notes.contains(&note) {
+            notes.push(note);
+        }
+    }
+    let method = match by.iter().max_by_key(|(_, c)| c.1).map(|(k, _)| k.as_str()) {
+        Some("sheet") => Method::Sheet,
+        Some("rigid") => Method::Rigid,
+        Some("frame") => Method::Frame,
+        _ => Method::Volume,
+    };
+    let mut note = format!("{n} pieces: {}", by.iter().map(|(k, c)| format!("{} {k} ({} vertices)", c.0, c.1)).collect::<Vec<_>>().join(", "));
+    if off_skin.0 > 0 {
+        note += &format!("; {} pieces ({} vertices) off the skin on the part's nodes", off_skin.0, off_skin.1);
+    }
+    if !notes.is_empty() {
+        note += &format!("; {}", notes.join("; "));
+    }
+    if off_skin.0 == 0 && notes.is_empty() {
+        note.clear();
+    }
+    Ok((out, method, scale, note, used))
 }
 
 /// A rigid piece on four nodes: every vertex takes the affine field of their tetrahedron at
@@ -474,17 +620,18 @@ fn mesh_report(m: &crate::glb::Mesh, mi: &MeshInfo, part: &str, method: Method, 
         near3_max_m: q(1.0),
         far: near3.iter().filter(|&&d| d > FAR_M).count(),
         off_part: off,
+        lead_max_m: verts.iter().map(|v| Vec3::from_array(v.off).length() as f64).fold(0.0, f64::max),
     }
 }
 
 impl BindReport {
     /// One line a mesh, then the totals.
     pub fn text(&self) -> String {
-        let mut o = String::from("bind: mesh, part, method, vertices, pool, kernel scale, rest err mm, amp max, 3rd-nearest node p50/max m, far, note\n");
+        let mut o = String::from("bind: mesh, part, method, vertices, pool, kernel scale, rest err mm, amp max, 3rd-nearest node p50/max m, far, lead mm, note\n");
         for r in &self.meshes {
             o += &format!(
-                "  {:<28} {:<22} {:<6} {:>6} {:>4} {:>5.2} {:>7.4} {:>5.2} {:.3}/{:.3} {:>5} {}\n",
-                r.mesh, r.part, format!("{:?}", r.method).to_lowercase(), r.vertices, r.pool, r.scale, r.rest_err_m * 1e3, r.amp_max, r.near3_p50_m, r.near3_max_m, r.far, r.note
+                "  {:<28} {:<22} {:<6} {:>6} {:>4} {:>5.2} {:>7.4} {:>5.2} {:.3}/{:.3} {:>5} {:>4.0} {}\n",
+                r.mesh, r.part, format!("{:?}", r.method).to_lowercase(), r.vertices, r.pool, r.scale, r.rest_err_m * 1e3, r.amp_max, r.near3_p50_m, r.near3_max_m, r.far, r.lead_max_m * 1e3, r.note
             );
         }
         o += &format!(
