@@ -53,7 +53,7 @@ impl<'a> Sorter<'a> {
     fn group(&mut self, name: &str, kind: Kind, parts: &[usize], why: &str) -> usize {
         let g = self.groups.len();
         let e = self.ext(parts);
-        self.groups.push(Group { name: name.into(), kind, parts: parts.to_vec(), mass_kg: 0.0, cg: e.cg, lo: e.lo, hi: e.hi, mirror: None });
+        self.groups.push(Group { name: name.into(), kind, parts: parts.to_vec(), joined: Vec::new(), mass_kg: 0.0, cg: e.cg, lo: e.lo, hi: e.hi, mirror: None });
         for &p in parts {
             self.class[p] = Some(kind.class());
             self.host[p] = Host::Group(g);
@@ -239,6 +239,7 @@ impl<'a> Sorter<'a> {
                         self.reason[p] = why.clone();
                     }
                     self.groups[g].parts.extend(c.iter().copied());
+                    self.groups[g].joined.extend(c.iter().copied());
                     changed = true;
                     break;
                 }
@@ -379,7 +380,7 @@ impl<'a> Sorter<'a> {
             let parts: Vec<usize> = (0..self.class.len()).filter(|&p| self.host[p] == Host::Hub(wi)).collect();
             let name = format!("hub_{}", self.wheels[wi].name.to_ascii_lowercase());
             let c = self.wheels[wi].centre;
-            self.groups.push(Group { name, kind: Kind::Hub(wi), parts, mass_kg: 0.0, cg: c, lo: c, hi: c, mirror: None });
+            self.groups.push(Group { name, kind: Kind::Hub(wi), parts, joined: Vec::new(), mass_kg: 0.0, cg: c, lo: c, hi: c, mirror: None });
         }
         for g in 0..self.groups.len() {
             if let Kind::Hub(w) = self.groups[g].kind {

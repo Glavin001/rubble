@@ -71,14 +71,24 @@ def pc_of(m):
     return None if c is None else f"{c['name']}/{c['name']}.pc"
 
 
+def hints(m):
+    """`--hints FILE` when the model has a hints file (`models/<summary id>.json`): its class
+    overrides and any waiver with a stated physical reason (rulebook section 12)."""
+    sid = MODELS[m].split("/")[0]
+    h = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models", sid + ".json")
+    # the same folder holds the summary's mass hints (fe_model.py); only a file with the
+    # converter's keys is passed
+    return ["--hints", h] if os.path.exists(h) and ({"class", "waive"} & set(load(h) or {})) else []
+
+
 def step(what, m):
     src, d = f"{ROOT}/{MODELS[m]}", f"{OUT}/{m}"
     if what == "reduce":
-        return run([f"{BIN}/fe_convert", src, "--out", f"{d}/car", "--coarse-only"], f"{d}/reduce.log")
+        return run([f"{BIN}/fe_convert", src, "--out", f"{d}/car", "--coarse-only"] + hints(m), f"{d}/reduce.log")
     if what == "visual":
         return run([sys.executable, "-I", "tools/fe-import/fe_visual.py", src, f"{d}/visual", "--groups", f"{d}/car/reduce_report.json", "--name", m], f"{d}/visual.log")
     if what == "convert":
-        return run([f"{BIN}/fe_convert", src, "--out", f"{d}/car", "--park", "1", "--visual", f"{d}/visual"], f"{d}/convert.log")
+        return run([f"{BIN}/fe_convert", src, "--out", f"{d}/car", "--park", "1", "--visual", f"{d}/visual"] + hints(m), f"{d}/convert.log")
     if what == "check":
         return run([f"{BIN}/fe_bind_check", f"{d}/car", "--crash", "--json", f"{d}/check.json"], f"{d}/check.log")
     if what == "s11":

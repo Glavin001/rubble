@@ -210,10 +210,22 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     }
     let carrier = cls.groups.iter().position(|g| g.kind == Kind::Frame).unwrap_or(0);
     seeds[carrier].extend(wheels::seeds(&cls));
+    let index = CutIndex::new(s.cut_mesh());
     let surface = skin_surface::outer_samples(s, &cls);
     // one node budget for the whole car, before any node is placed (`budget`)
     let mut budget = Budget::plan(&cls, &surface.0);
     let outer: Vec<Vec<DVec3>> = surface.0.iter().map(|v| v.iter().filter(|x| x.kind != skin_surface::GLASS).map(|x| x.p).collect()).collect();
+    // members first, with depth (rulebook N8-N10): after the mounts, the real members' stations
+    // (inner, then their ends), within members::MEMBER_SHARE of the group's count
+    for (g, m) in super::members::seeds(&cls, &index, &outer).into_iter().enumerate() {
+        let most = (super::members::MEMBER_SHARE * budget.count(g).unwrap_or(0) as f64) as usize;
+        let kept = super::members::within(m, most);
+        if std::env::var("FE_MEMBERS_DEBUG").is_ok() && !kept.is_empty() {
+            let units: usize = kept.iter().map(|p| if p.x.abs() < nodes::SNAP { 1 } else { 2 }).sum();
+            eprintln!("members: group {} {} member seeds kept ({units} nodes with images) of the count {}", cls.groups[g].name, kept.len(), budget.count(g).unwrap_or(0));
+        }
+        seeds[g].extend(kept);
+    }
     let need = |g: usize, have: &[DVec3]| -> usize {
         let sym = cls.groups[g].kind != Kind::Door;
         let pts = skin_surface::surface_nodes(&surface.0[g], have, &cls, g, sym, draft::MIN_BEAM, nodes::GROUND_CLEAR, nodes::SNAP);
@@ -241,7 +253,7 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     // the collision skin's surface nodes, once the structure, hardware and links are set
     // (they take the nearest nodes): each held to its part by beams, the FE mass again to
     // the nearest node (the wheels' share does not change)
-    let added = skin_nodes::add(&mut d, &cls, &surface.0, &budget);
+    let added = skin_nodes::add(&mut d, &cls, &surface, &budget);
     if added > 0 {
         mrep = mass::assign(s, &cls, &mut d)?;
     }
@@ -258,9 +270,15 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
         }
     }
     hardware::support_share(&mut d, &sites);
+    // rulebook N13: every beam's mirror image where both mirrored nodes exist (the hardware's
+    // and the seals' nearest-node picks break ties by index; a centre-plane site would hold
+    // one side only)
+    d.mirror_beams(0);
     // every part's beams are made: yields from the real sections (the skin's holds too)
-    let index = CutIndex::new(s.cut_mesh());
-    let srep = strength_wire::assign(&mut d, &cls, &index, &o.strength);
+    // every real member a chord along it (Y1), then the yields
+    let member_chords = strength_wire::chord_members(&mut d, &cls, &index, &cands);
+    let mut srep = strength_wire::assign(&mut d, &cls, &index, &o.strength);
+    srep.member_chords = member_chords;
     drop(index);
     budget.whole(d.nodes.len());
     let skin_rep = skin::build(&mut d, &sites, s, surface);
@@ -286,6 +304,7 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
         .collect();
     let mut rep = report::report(s, &cls, &d, &car, &sites, mrep, topo, skin_rep, driven, &members);
     rep.rules.extend(strength_wire::rules(&srep, &cls));
+    rep.rules.push(super::mount_check::rule(&cls, &d));
     if srep.enabled {
         rep.substitutions.retain(|x| !x.starts_with("yield:"));
         rep.substitutions.push(format!("yield: from the real sections (strength module; braces {:?}, crash rate {}); beams with no steel between their nodes keep the placeholder (connect::yield_for)", srep.braces, if srep.crash_rate { "applied" } else { "not applied" }));

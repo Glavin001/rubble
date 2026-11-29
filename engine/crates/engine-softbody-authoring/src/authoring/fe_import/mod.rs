@@ -26,6 +26,8 @@ pub mod fit;
 pub mod gate;
 pub mod hardware;
 pub mod mass;
+pub mod members;
+pub mod mount_check;
 pub mod nodes;
 pub mod reduce;
 pub mod rule_gate;
@@ -43,6 +45,7 @@ pub mod skin_voxels;
 pub mod strength;
 pub mod strength_wire;
 pub mod summary;
+pub mod symmetry;
 pub mod validate;
 pub mod wheels;
 

@@ -326,6 +326,7 @@ fn spec(d: &Draft, site: &Site) -> (usize, usize, f64, f64, BeamKind, BeamRole) 
 
 /// Every site's beams, the seals and the lump stops.
 pub fn build(d: &mut Draft, sites: &[Site]) {
+    let start = d.beams.len();
     for site in sites {
         let (nf, nt, y, br, kind, role) = spec(d, site);
         let from = nearest_nodes(d, site.g, DVec3::from_array(site.at), nf);
@@ -342,6 +343,9 @@ pub fn build(d: &mut Draft, sites: &[Site]) {
             }
         }
     }
+    // rulebook N13: a centre-plane site's nearest nodes tie between a node and its image (the
+    // lower index won): each hardware beam's image too, before the seals take any pair
+    d.mirror_beams(start);
     stops(d, sites);
 }
 

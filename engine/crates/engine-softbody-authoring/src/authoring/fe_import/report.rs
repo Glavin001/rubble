@@ -294,9 +294,14 @@ fn rules(cls: &Classification, d: &Draft, car: &CoarseCar, sites: &[Site], mass:
     r.push(rule("CG", "CG error (mm)", format!("{:.1}", mass.cg_error_mm), "no number in the sources", None));
     r.push(rule("I", "inertia error xx, yy, zz", format!("{:+.1} %, {:+.1} %, {:+.1} %", 100.0 * mass.inertia_error[0], 100.0 * mass.inertia_error[1], 100.0 * mass.inertia_error[2]), "no number in the sources", None));
     let nt = car.triangles.len() as f64;
-    r.push(rule("C9", "collision triangles", format!("{nt}"), "519-611", band(nt, 519.0, 611.0)));
+    // C9: the census's 519-611 triangles on 457-680 nodes, per node (rulebook §12)
+    let (tlo, thi) = (n * 519.0 / 680.0, n * 611.0 / 457.0);
+    r.push(rule("C9", "collision triangles (census 519-611 on 457-680 nodes: 0.76-1.34 a node)", format!("{nt}"), &format!("{tlo:.0}-{thi:.0}"), band(nt, tlo, thi)));
     let ct = 100.0 * car.nodes.iter().filter(|x| x.contact).count() as f64 / n.max(1.0);
-    r.push(rule("C12", "contacter share", format!("{ct:.1} %"), "85-90 %", band(ct, 85.0, 90.0)));
+    // a body on a frame: every frame node collides (the frame tips lead into a wall), so
+    // only the hubs and rigidifiers do not (rulebook §12)
+    let (clo, chi) = if cls.groups.iter().any(|g| g.kind == Kind::Frame) { (88.0, 95.0) } else { (88.0, 92.0) };
+    r.push(rule("C12", "contacter share", format!("{ct:.1} %"), &format!("{clo:.0}-{chi:.0} %"), band(ct, clo, chi)));
     for (g, gr) in cls.groups.iter().enumerate() {
         let groups_of = |k: SiteKind| sites.iter().filter(|s| s.g == g && s.kind == k).map(|s| (s.name.clone(), car.beams.iter().filter(|b| b.break_group.as_deref() == Some(&s.name)).count())).collect::<Vec<_>>();
         if gr.kind == Kind::Door {

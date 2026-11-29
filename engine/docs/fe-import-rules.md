@@ -52,6 +52,24 @@ clear error, never a silent cut. Neither a model nor a car converted from one is
 | N15 | Paint binding: each vertex has ≥ 5 nodes in reach; the nodes span ≥ 0.04 m RMS in their thinnest direction; a sheet fit ignores spreads under 0.05 m | H | `flexskin.rs:45` `MIN_NODES`, `body2.rs:80` `THICK`, `flexskin.rs:54` `SHEET_SPREAD` | follows from N3 and N7 |
 | N16 | Nodes per m² of panel 4.5–11; vertex-to-node reach p50 0.08–0.20 m; node to skin p50 0.01–0.04 m | B | `lint.rs:168-170` (`nodes_per_m2`, `vertex_reach_p50`, `node_to_skin_p50`) | FE panel area from the mesh |
 
+**Placement, as built (`fe_import::members`, 2026-11-29; the default for the body and the
+frame).** In priority order, each taking from the part's count (`budget.rs`) until it is spent:
+(1) the hardware and suspension sites (the FE joins); (2) **members**: every closed cell of the
+part's own welded steel of 30 kN or more (rails, sills, rockers, pillars, towers, cross members,
+roof rails, a tunnel), found by cuts every 5 cm normal to each axis and chained cut to cut, gets
+n = max(1, round(L/s), ⌈L/0.9⌉) bays of s = clamp(2 m_lo / λ, 0.25, 0.90) m (λ = 2(b+h)·t·ρ,
+the member's steel per metre; m_lo N5's node-mass floor, body 2.4 kg: a light member gets fewer,
+heavier nodes), as a Warren truss: lower nodes at the stations on the cell's low corner, upper
+nodes at each bay's middle on the highest steel of the part above the cell within 0.5 m (an
+upper rail, an apron, a tower, the tunnel's top) or else the member's own top wall, each on the
+wall nearer the outer surface; strongest member first, inner stations of every member before
+(3) the **members' ends** (both extremes); at most 0.6 of the count (an off-centre node and its
+image count two); then (4) the **surface**: the weighted farthest-point sample (crease, junction,
+steel, outer surface 2 ×) fills the count, the skin's share last (at most 0.2, §12). A chord then
+runs along each member between its stations (`connect`; `chord_members` adds any missing), and
+the bays' diagonals give it the depth of its own section or of the steel above it. N9's spacing
+yields on a light member (its bays are up to 0.9 m) and the count band yields as in §12: N5 holds.
+
 Detail belongs in the skinned mesh, not in the node count: more, lighter nodes made a car
 softer, not more detailed (Lessons §3). Spacing sets how a car deforms, never what it touches
 (Lessons §4).
@@ -159,6 +177,7 @@ crash box: three M10 10.9 bolts' proof load, 144 kN (estimate; front-load-path.m
 | P11 | Failure ladder: toe link bends (85 kN) < arm bends (155) < wheel leaves (168) < strut breaks (180) < toe link breaks (250) < arm breaks (300) < subframe leaves (400 per beam) | H | Study rule 17, §10.5; `engine-vehiclegen/tests/mechanical.rs` | — |
 | P12 | Subframe mounts on the rail stations above its own corners, not on the crash box, radiator support or apron | B (switch `subframe_mounts_off_crash_box`, off) | Lessons §25.1; front-load-path.md §3.1 rule 7 | FE subframe bolt locations |
 | P13 | Passive members (`breakGroupType` 1) for rests and straps that go with a part: 3–10 % of grouped beams | B | Study §5.2 | — |
+| P15 | A mount node's own beams hold its parked load: Σ yield × \|cos\| to the vertical ≥ 1.5 × the static load its links bring (hub: the wheel's static load; lump: its weight) | H | EN 1990 6.4.3.2 (dead-load factor); §12 "Mounts" (2026-11-29) | the FE joins locate the mounts |
 | P14 | Parked 3 s on raycast wheels: drift ≤ 5 mm of design, 0 broken, 0 bent, lowest point within 30 mm of the ground | H | Lessons §18 (`every_design`) | — |
 
 ## 6. Collision skin
@@ -452,6 +471,22 @@ bumper stops until SUPPORT is 9 % of the beams (B12).
 | Y1 (real side) | one cut at each station | one cut, the parts whose steel runs along the car (2026-11-29; was the least of three cuts 5 cm apart) | a cross member in the cut's plane has its walls cut along their length and counted as carrying load along the car (Camry 3.6-4.5 MN at the dash and seat cross members). Excluded now by direction, not by where the cut falls: each part's area-weighted principal axes; a member (variance ratio ≥ 4) counts when its axis is within 60° of the cut's normal, a panel unless its normal is within 45° of it (dash panels, bulkheads). The same filter on every member's own cut (`strength_wire::PartShape`) |
 | Y3 (braces) | a brace 0.10 of the strongest member at its nodes, on top of the chords' share | out of the member's force: the chords' share counts the braces crossing the member's section (0.10 × their \|cos\|, at most half the force) | the station table's brace part was 10-35 % of the coarse sum (Camry 27-463 kN a station) |
 | Y5 | cabin ≥ 2 × the front's peak | the FE model's own ratio from its real sections, × 0.75-1.25 (Y1's band) | the real sections' cabin least / front-lower peak: Camry 1.21 (1,433 / 1,183 kN), Yaris 0.59 (1,180 / 2,013), Taurus 0.52 (1,207 / 2,304), Rogue 0.28 (827 / 2,916), Silverado 0.51 (1,589 / 3,105). Quasi-static section estimates (Abramowicz-Jones, Winter strips): the study's ≥ 2 is a hand-made BeamNG car's, not these cars' steel |
+| Y1 (reference, 2026-11-29, `fe/rules3`) | the whole real cut at the station | each real member at its WEAKEST section across the bay the crossing chords span | decision (the coordinator's, by the owner's trade-off rules): members in series fold at their weakest section, and a coarse beam of 0.3-0.5 m stands for its member over all of it. Measured on the Camry: a Σ over per-member minima with members tracked cut to cut by their walls' box fell to 0.1-0.6 of the least whole cut and dropped further with finer member splits (the sum of minima of noisy pieces), so member identity comes from the chords: each cut across the car (every 4 cm) is partitioned among the chords crossing it (a closed cell to the chords inside its box, else the nearest within 8 cm; a strip to the chords within 8 cm of it, else the nearest within 25 cm); a member's force over a chord's span is its median share there times the weakest whole cut over the span (stations 0.1-0.9) against the median one. The single-cut share swings ±30 % cut to cut with the cell finder (a cell in one cut, strips the next): reported (`real_single_n`), not judged |
+| Y1 (coarse side) | each chord the nearest cell or strips at its own three stations; braces 0.10 of the strongest member at their nodes; beams with no steel on the placeholder (50-150 kN) | by construction: each chord along the car its member's share as above (so Σ yield·cos = the real members, no beam above the steel it is given); braces 0.10 of the strongest chord at their nodes × their span's weakest cut, at most 0.10 of each cut's steel together (Y3's own text), taken out of the chords at the chords' governing cut; a beam with no steel of its own: a brace of the strongest chord at its nodes, or of its group's p50 chord; no placeholder; only beams along the car (\|cos\| ≥ 0.5) and braces in the station sum, as the real side counts only steel along the car | the placeholder carried 1.3-1.4 MN of the Camry's 2.1-2.4 MN at the dash stations and 0.9 MN at the rear (100-150 kN on 135 body chords with no steel); the two rejected constructions scaled single beams 9-19 × their steel, this one gives no beam more than its share |
+| Y1 (section steel) | every part of a group | the group's welded component only: components joined on by bolts or rivets (seat rails, exhaust and catalyst pipes, alternator mount, steering column, fenders) carry mass and geometry, not section force | a bolted part passes along the car at most what its joins hold, not its section's crush force; on the Taurus, Rogue and Camry these parts were 50-175 kN members no node could carry (`classify::Group::joined`) |
+| Y1 (members' ends) | judged | a station whose crossing chords' weakest cut is under 0.25 of its median is reported, not judged | the Taurus nose (z 0.81): the body's chords there run from skin nodes at z 1.02 ahead of the rails' ends; the weakest cut over their spans is 0.07-0.08 of the median. No other station of the five is under 0.31 |
+| C9 (count) | 519-611 | the census's triangles per node, n × [519/680, 611/457] | the census's 519-611 triangles sit on 457-680 nodes; ours carry 393-478 nodes (coordinator's decision; the skin agent's evidence above) |
+| C12 | 85-90 % | unibody 88-92 % (the census table's measured range); body on a frame 88-95 % | every frame node collides (the frame tips lead into a wall), so only hubs and rigidifiers do not; the Silverado measures 93.7 % |
+
+**Members without chords (Y1, 2026-11-29).** `strength_wire::chord_members` adds a chord along
+a body or frame cell of 30 kN or more that no chord crosses within 8 cm at a cut, between the
+group's nodes ahead and behind on its own steel. On the five models it found no node pair for
+7-109 such cuts: the nodes are not on those members (placement, `nodes.rs`). Where Y1 still
+fails: Rogue z -1.58 (0.55: the inner rockers `449_rockerinnerdriver`, `327_rockerinnerdriverR`,
+`502_rockerfrontsuprt`, 84-93 kN each, no body node within 0.15 m of them over 1.4 m); Taurus z
+-0.39 to -1.58 (0.54-0.65: `BIW - A pillar lower 2` L/R, 70 kN, and the rear floor
+extensions, 45 kN, the same). Met only when the body's placement puts nodes on its members
+(the shell placement the skin needs too).
 
 | C9 (edge) | skin edge p50 over every collision triangle | the body's skin triangles' edge p50, 0.36-0.54 m | the census measures the band on the body only (§4 column "body: triangle edge p50": BX 0.43, ETK K 0.36, CCF 0.39, Vertex 0.45, fullsuv 0.54 m); a closure's and a bumper's triangles are smaller (a door's 0.7 m² carries 20-29 triangles on 9-13 nodes). The lint's `tri_edge_p50` takes every triangle too: the same mismatch |
 
@@ -530,3 +565,85 @@ radius from its centre is not the hub's (a Camry rear seat bracket drew the rear
 parts into the rear hubs), and the suspension walk does not cross a part joined to a heavy part
 that is neither body nor running gear (the drive shaft led it into the Camry's engine: 39 kg of
 null shells, manifold, alternator and pump on the front hubs).
+
+### 12.x Mounts, members first and the box car's mount structure (2026-11-29)
+
+**P15 (new, H): a mount node's beams hold the parked load.** `fe_import::mount_check`: each
+held group (hub, lump, subframe) puts its static weight on the carrier nodes its links land on
+(a hub its wheel's static load, the car's weight split between the axles by the centre of mass;
+a lump its own mass), shared among its links by the square of each link's vertical cosine. At
+each carrier node the capacity is the sum of its own group's beams' yield × |cos| to the
+vertical. Band: capacity / load ≥ 1.5, the dead-load factor of structural design (EN 1990
+6.4.3.2, 1.35-1.5 on permanent load). A node whose beams all lie flat (a mount on a 1 mm floor
+pan) has almost none: a failure is a conversion fault (the mount on the wrong steel), never a
+yield to raise. Box car: 8.6 at `b8r` (5.2 kN against 0.6 kN); Camry 14.2 (`b43r`), Rogue
+26.1 (`b6c`), Silverado 8.6 (`b16r`): the real cars' mounts are on real steel. The Camry and
+the Rogue fail the same rules as before this change (Camry B3 C9; Rogue C1 C9 Y1 Y5).
+
+**The box car had no rear mount structure** (`fe_import_reduce::it_parks_for_1_s`, 20.8 mm at
+`b8l`, the C pillar; `b31c`, the floor's middle, carried the rear hubs' links and yielded
+parked: 0.1-1.7 kN chords of a 1 mm pan). `make_box_car.py` now has what a real car has: a
+shock tower on each rear rail over the axle (100 × 70 mm box, 1.6 mm, on a nodal rigid body to
+the rail's top wall), a rear cross member between the rails at the axle, the seat cross member
+welded sill to sill (it floated on the pan) and a tunnel (200 × 150 mm box, firewall to the
+seat cross member). Parked drift 20.8 → 5.3 mm (`b19c`, the pan's middle on the tunnel's
+bottom wall: no node on the tunnel's top). Not yet ≤ 5 mm: see "members first".
+
+**Y3: a beam that stands for no member is a brace.** A structure beam with no steel chord at
+its nodes takes the brace share of its group's p50 chord; it now also counts in Y3's cap
+(the braces crossing a cut carry at most 0.10 of its steel), as a brace does. It escaped the
+cap before (the box car's roof: about 30 such beams at 0.6 kN crossed one cut, coarse/real 1.32).
+The box car's station at the firewall (z -0.65, the front rails' rear ends, 80-100 kN of steel
+no chord stands for) is 0.748 against 0.75: Y1 fails there by 0.002.
+
+**Members first, adopted with depth (2026-11-29, `fe/rules5`; the placement rule is in §1).**
+The box car's front rails were a bare 110 mm cantilever under the 389 kg engine, its rear towers
+and rear cross member were joined by nodal rigid bodies (read as bolted: no section steel) and its
+rear rails began 0.1 m behind the sills' ends (the 1 mm floor the only steel between, 6 kN).
+`make_box_car.py` now has what a real car has: front strut towers, upper rails from the firewall to
+radiator support posts on the rail noses, a strut brace over the engine between the tower tops,
+the rear towers and rear cross member spot-welded, the rear rails run forward to x 2900 under the
+rear seat. Box car, members first: parked 3.4 mm (`b12r`), Y1 0.83-1.07 over every judged
+station, P15 3.35 (`b6l`), mirror symmetric, 0 hard lint failures. Measured on the way: one node
+pair per station (both corners of a section at one station) left an 80 mm cross member's upper
+corner within the 0.12 m least beam, so it was dropped and the member was a straight line of
+chords (the rear floor sagged 14 mm): the Warren truss fixes it by construction; a brace across
+the engine bay between the tower tops at Y3's 0.10 share (870 N) yielded 8.4 mm parked until the
+deck had the strut brace that real cars hold their towers with. Box car rules still failing:
+N1-N3 (the 201 kg body allows 89 nodes at N5's floor: as before), C12 (as before), C1 0.37-0.40
+(was 0.153) and C9 103-109 triangles (band 130-227; passed before): at the box car's 89 body nodes
+the members take the nodes the farthest-point sample put on the outer surface, and the bare front
+structure (no fenders, no bumpers) is outer surface the skin cannot cover with its 0.2 share.
+
+**Members first on the five FE models** (local, `fe_convert --park 1`, the 550 target; before
+= `fe/rules4`, after = `fe/rules5`; "no chord": 30 kN cells with no node pair for a chord,
+`chord_members`; the lightest node is 0.2 kg on every model before and after, mass.rs's floor):
+
+| model | rules failing before → after | nodes (body) | body member seeds | no chord | Y1 stations | parked 1 s |
+|---|---|---|---|---|---|---|
+| 2012 Camry | B3 C9 → B3 C9 | 394 (165) | 99 | 5 → 7 | 0.87-1.05 → 0.84-1.03 | 2.2 → 3.2 mm |
+| 2010 Yaris | C9 → C1 C9 | 396 (138) | 73 | 6 → 2 | 0.92-1.07 → 0.92-1.09 | 2.2 → 4.0 mm |
+| 2001 Taurus | B2 B3 C12 C9 N9 Y1 Y5 → B3 C12 C9 N9 Y1 | 431 (165) | 8 | 9 → 9 | 0.49-1.05 → 0.47-1.08 | 3.4 → 5.3 mm |
+| 2020 Rogue | C1 C9 Y1 Y5 → C1 C9 Y1 | 400 (153) | 91 | 50 → 33 | 0.46-1.11 → 0.58-1.16 | 3.6 → 2.8 mm |
+| 2007 Silverado | B3 B4 C1 C9 N6 N9 → B2 B3 B4 C1 C9 N6 | 478 (155 + frame 82) | 24 (frame 49) | 15 → 6 | 0.76-1.01 → 0.88-1.04 | 22.8 → 14.4 mm |
+
+Caused here and not yet fixed: the Yaris's C1 (0.204 m p99; the far outer surface is the low
+front, y 0-0.25 m ahead of the axle) and the Silverado's B2 (one skin surface node, `bs15r`, in
+no non-flat tetrahedron). The Taurus's members are found in only 8 seeds: its closed cells of 30
+kN or more appear in single cuts and are read as strips in the next (the cell finder's swing,
+§12 Y1), so their chains are under 0.12 m even with two missed cuts bridged; its Y1 (0.47) is
+the members that still have no nodes. Every model: 0 hard lint failures, nothing broken parked.
+
+**Members first (N10 placement; measured, not adopted then: `FE_MEMBERS=1`, removed).** `fe_import::members`:
+after the mount sites, at cuts every 0.40 m along the car (and across it for cross members) each
+closed cell of the body's steel of 30 kN or more gets nodes at two opposite corners of its
+section, strongest first, within half the group's count; the farthest-point sample fills the
+rest. On the box car it brings the judged Y1 stations to 0.92-1.16 (from 0.75-1.32) but parks
+13-16 mm: the front rails' noses get many light nodes (0.5 kg), so at the per-node stability
+budget (Σ k/m ≤ 8.5e6 s⁻²) each chord is 0.39 MN/m and the 0.9 m cantilever of a 110 mm deep
+truss sags elastically under the hood and its own steel (W L³ / 3EI with EI ≈ 0.5 kN·m² a rail:
+about 25 mm). What blocks adoption is depth, not count: a member's nodes need a second load path
+above it (the upper rail, apron, strut tower: what the box car lacks and real cars have), and the
+placement must keep nodes heavy enough where the members are light (N5's floor). Next: members
+first with the cantilever's depth (an upper node per bay where a second member runs above
+within 0.5 m), then the fleet.
