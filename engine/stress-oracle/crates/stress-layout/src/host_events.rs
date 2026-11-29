@@ -77,6 +77,11 @@ pub const LOAD_WORDS: u32 = 8;
 /// Words per body slot's sums: force and torque, 64-bit each (lo, hi).
 pub const SUM_WORDS: u32 = 12;
 
+/// `set_supports` with the stress solver deciding the bonds: an error (its graph's supports
+/// are its nodes' weights, made with it; a support bit changed in the fracture would not
+/// reach it).
+pub const SOLVER_SUPPORTS: &str = "fracture: set_supports with the stress solver deciding the bonds: its graph's supports are its nodes' weights, fixed when the solver is made, and a run-time change would not reach it";
+
 /// The entry points only the host's events run: built only with them.
 pub const HOST_ENTRIES: [&str; 6] = ["fr_host_dirty", "fr_host_loads", "fr_host_cut", "fr_host_park", "fr_host_sum", "fr_host_apply"];
 

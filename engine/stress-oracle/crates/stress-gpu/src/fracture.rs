@@ -345,7 +345,7 @@ const ENTRIES: [&str; 102] = [
     "fr_host_apply",
 ];
 
-pub use stress_layout::host_events::{ChunkLoad, HostTables, Removal, HOST_ENTRIES};
+pub use stress_layout::host_events::{ChunkLoad, HostTables, Removal, HOST_ENTRIES, SOLVER_SUPPORTS};
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
@@ -1742,6 +1742,9 @@ impl GpuFracture {
     /// free, keeping its pose; one given a support becomes static). An error without
     /// `FractureTables::host`.
     pub fn set_supports(&mut self, gpu: &Gpu, changes: &[(u32, bool)]) -> Result<(), String> {
+        if self.blast.is_some() {
+            return Err(SOLVER_SUPPORTS.into());
+        }
         let ws = self.state.set_supports(changes)?;
         self.apply_all(gpu, &ws);
         Ok(())

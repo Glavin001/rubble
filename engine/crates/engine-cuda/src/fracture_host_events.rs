@@ -17,6 +17,9 @@ impl CudaFracture {
     /// Each `(chunk, supported)`: its support bit written now, its body re-decided by the
     /// next frame's split.
     pub fn set_supports(&mut self, changes: &[(u32, bool)]) -> Result<(), ExecError> {
+        if self.solver.is_some() {
+            return Err(err(h::SOLVER_SUPPORTS.into()));
+        }
         let ws = self.state.set_supports(changes).map_err(err)?;
         for w in &ws {
             self.apply(w)?;
