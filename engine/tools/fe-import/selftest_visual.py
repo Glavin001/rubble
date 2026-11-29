@@ -100,11 +100,22 @@ def main():
                   m["name"], s["closed_islands"], s["islands"], s["negative_volume_islands"], s["volume_cm3"]))
         if "inner_poking" in s:
             p = s["inner_poking"]
-            check(p["in_front"] == 0, "%s: no inner face in front of its own outer face (%d of %d samples)" % (
-                m["name"], p["in_front"], p["samples"]))
+            check(p["in_front"] == 0 and p["max_mm"] <= 2.0,
+                  "%s: no inner face in front of its own outer face (%d of %d samples, max %.2f mm)" % (
+                      m["name"], p["in_front"], p["samples"], p["max_mm"]))
         if m["look"] == "paint" and s["inner_triangles"]:
             check(s["thickness_mm"]["min"] >= 2.0, "%s drawn at least 2 mm thick (%.2f-%.2f mm)" % (
                 m["name"], s["thickness_mm"]["min"], s["thickness_mm"]["max"]))
+    for m in rep["meshes"]:
+        check(m.get("clustered_mm") is None,
+              "%s decimated by collapse, not clustered into shards" % m["name"])
+    # closing spent by what is seen: the body's buried and hidden borders pinched (no rim
+    # there), its inner faces and rims together under 0.6 of its outer face
+    s = meshes["body"]["solid"]
+    check(s["pinched_vertices"] > 0 and s["inner_triangles"] + s["wall_triangles"] <= 0.6 * s["outer_triangles"],
+          "body: %d of %d border vertices pinched, closing %d + %d against %d outer" % (
+              s["pinched_vertices"], s["border_vertices"], s["inner_triangles"], s["wall_triangles"],
+              s["outer_triangles"]))
     for name in ("door_FL", "hood"):
         s = meshes[name]["solid"]
         check(s["inner_triangles"] < 0.5 * s["outer_triangles"] and s["wall_triangles"] > 0,

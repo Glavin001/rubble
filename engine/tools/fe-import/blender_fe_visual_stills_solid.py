@@ -8,6 +8,7 @@ blender_fe_visual_stills.py after its studio shots, in its scene:
   corner from below;
 * shut_line: the whole car, close at the gap between the front left door and the front
   fender at the belt line;
+* grille: the whole car, close at the front bumper (and grille, where it is in that mesh);
 * section, section_door, section_sill: the whole car cut across through the front doors
   (the front part removed, each solid's cut capped in red): every panel's cut shows its
   thickness, looked at along the car (orthographic: the whole cut, the door's belt line,
@@ -106,6 +107,12 @@ def shots(sc, cam, car, part_of, ground, out):
     for o in car:
         o.hide_render = False
     ground.hide_render = False
+    front = [o for o in car if o.name == "bumper_front"]
+    if front:
+        # the front bumper and grille close, from ahead and a little left and above
+        lo, hi = _bbox(front)
+        _look(cam, 0.5 * (lo + hi), Vector((0.45, -1.15, 0.25)), 40)
+        _render(sc, out, "grille")
     if door:
         lo, hi = _bbox(door)
         tgt = Vector((hi.x - 0.02, lo.y + 0.005, lo.z + 0.62 * (hi.z - lo.z)))

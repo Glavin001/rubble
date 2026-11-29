@@ -78,13 +78,19 @@ def compact(V, F):
     return V[used], remap[F]
 
 
-def simplify_borders(ob, locked, tol, passes=6, min_cos=0.94):
+def simplify_borders(ob, locked, tol, passes=6, min_cos=0.94, hidden=None, hidden_tol=None):
     """Merge border vertices into a neighbour along the border where the border moves less
     than `tol` (m) and no face turns by more than acos(min_cos). `locked`: a set of positions
-    (float32 bytes, Blender coordinates) never moved (seams with other meshes). Returns the
-    vertices merged."""
+    (float32 bytes, Blender coordinates) never moved (seams with other meshes). `hidden`
+    (per vertex of `ob`): a border no pass saw with the car whole (the smoothed cut along
+    hidden triangles, edges inside the body), simplified to `hidden_tol` instead. Returns
+    the vertices merged."""
     bm = bmesh.new()
     bm.from_mesh(ob.data)
+    lay = bm.verts.layers.float.new("tol")
+    bm.verts.ensure_lookup_table()
+    for v in bm.verts:
+        v[lay] = hidden_tol if hidden is not None and hidden[v.index] else tol
     merged = 0
     carried = {}
     for _ in range(passes):
@@ -106,8 +112,8 @@ def simplify_borders(ob, locked, tol, passes=6, min_cos=0.94):
             # tol of the new edge too (no creep over passes)
             pts = [v.co] + carried.get(frozenset((v, a)), []) + carried.get(frozenset((v, b)), [])
             d = max(_seg_dist(q, a.co, b.co) for q in pts)
-            if d < tol:
-                cands.append((d, v.index))
+            if d < v[lay]:
+                cands.append((d / v[lay], v.index))
         cands.sort()
         touched = set()
         done = 0
@@ -125,7 +131,7 @@ def simplify_borders(ob, locked, tol, passes=6, min_cos=0.94):
             for w in nb:
                 if w.index in touched:
                     continue
-                if _turns(v, w, min_cos, tol):
+                if _turns(v, w, min_cos, v[lay]):
                     continue
                 target = w
                 break
@@ -135,6 +141,7 @@ def simplify_borders(ob, locked, tol, passes=6, min_cos=0.94):
                 touched.add(x.index)
             touched.add(i)
             tmap[v] = target
+            target[lay] = min(target[lay], v[lay])
             other = [e.other_vert(v) for e in be if e.other_vert(v) != target][0]
             carried[frozenset((target, other))] = ([v.co.copy()] + carried.pop(frozenset((v, target)), [])
                                                    + carried.pop(frozenset((v, other)), []))
