@@ -180,6 +180,12 @@ pub const OUTER_W: f64 = 1.0;
 /// node of a symmetric part counts twice, its image).
 pub type SkinNeed<'a> = &'a dyn Fn(usize, &[DVec3]) -> usize;
 
+/// A mirrored node this far (m) from its own side's FE surface stays the mirror image (N6's
+/// "within 2 cm").
+pub const MIRROR_ON: f64 = 0.02;
+/// How far (m) an image off its surface looks for the steel it stands for.
+pub const MIRROR_REACH: f64 = 0.5;
+
 /// Positions of a sampled symmetric group with their images.
 fn expand(pts: &[DVec3], sym: bool) -> Vec<DVec3> {
     let mut v = Vec::new();
@@ -257,7 +263,15 @@ pub fn place(s: &Summary, cls: &Classification, seeds: &[Vec<DVec3>], budget: &m
                         d.node(g, format!("{pre}{k}c"), *p, true);
                     } else {
                         d.node(g, format!("{pre}{k}l"), *p, true);
-                        d.node(g, format!("{pre}{k}r"), DVec3::new(-p.x, p.y, p.z), true);
+                        // an FE part is not always symmetric (the Camry's right side has no
+                        // steel at five of its left nodes' images, 7-20 cm away: rulebook N6):
+                        // an image off its own FE surface goes to the nearest steel there
+                        let q = DVec3::new(-p.x, p.y, p.z);
+                        let q = match c.grid.nearest(q, MIRROR_REACH) {
+                            Some((i, dist)) if dist > MIRROR_ON => c.grid.pts[i as usize],
+                            _ => q,
+                        };
+                        d.node(g, format!("{pre}{k}r"), q, true);
                     }
                 }
             }
