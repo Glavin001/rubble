@@ -380,7 +380,7 @@ fn along_car(d: &Draft, by_group: &BTreeMap<usize, (Vec<usize>, Vec<usize>)>, ma
     let copt = CutOptions { half: w.half, tol: super::cut::DEFAULT_TOL, connected: false, parts: Some(&w.mask) };
     let m = ((w.z[1] - w.z[0]) / BAY_STEP).ceil().max(1.0) as usize;
     let zs: Vec<f64> = (0..=m).map(|k| w.z[0] + (w.z[1] - w.z[0]) * k as f64 / m as f64).collect();
-    let mut shares: BTreeMap<usize, Vec<(usize, f64, f64)>> = BTreeMap::new();
+    let mut shares: BTreeMap<usize, Vec<(usize, f64, f64)>> = BTreeMap::new(); // (cut, braces' keep, share)
     let mut rz = Vec::new();
     let mut rate = Vec::new();
     for (k, &z) in zs.iter().enumerate() {
@@ -400,7 +400,7 @@ fn along_car(d: &Draft, by_group: &BTreeMap<usize, (Vec<usize>, Vec<usize>)>, ma
             let b: f64 = bs.iter().map(|c| brace_y.get(&c.0).copied().unwrap_or(0.0) * c.2).sum();
             let keep = if t > 0.0 { 1.0 - (b / t).min(BRACE_CAP) } else { 1.0 };
             for c in &cs {
-                shares.entry(c.0).or_default().push((k, keep * got.get(&c.0).copied().unwrap_or(0.0), got.get(&c.0).copied().unwrap_or(0.0)));
+                shares.entry(c.0).or_default().push((k, keep, got.get(&c.0).copied().unwrap_or(0.0)));
             }
         }
     }
@@ -412,12 +412,16 @@ fn along_car(d: &Draft, by_group: &BTreeMap<usize, (Vec<usize>, Vec<usize>)>, ma
         let (lo, hi) = (lo + s0 * (hi - lo), lo + s1 * (hi - lo));
         let inside: Vec<(usize, f64, f64)> = v.iter().copied().filter(|&(k, _, _)| zs[k] >= lo && zs[k] <= hi).collect();
         let v = if inside.is_empty() { v } else { inside };
-        let med = p50(v.iter().map(|x| x.1).collect());
+        let raw = p50(v.iter().map(|x| x.2).collect());
         let rs: Vec<f64> = v.iter().map(|x| rz[x.0]).filter(|&r| r > 0.0).collect();
         let rmed = p50(rs.clone());
         let weak = if rmed > 0.0 { rs.iter().copied().fold(f64::INFINITY, f64::min) / rmed } else { 0.0 };
+        // the braces' part is taken out at the governing (weakest) cut, where chords and
+        // braces together must not carry more than the steel
+        let gov = v.iter().filter(|x| rz[x.0] > 0.0).min_by(|a, b| rz[a.0].total_cmp(&rz[b.0])).map_or(1.0, |x| x.1);
+        let med = raw * gov;
         let rf = p50(v.iter().map(|x| rate[x.0]).collect());
-        out.insert(i, (med, weak, rf, p50(v.iter().map(|x| x.2).collect())));
+        out.insert(i, (med, weak, rf, raw));
     }
     (out, zs.into_iter().zip(rz).collect())
 }
@@ -569,6 +573,27 @@ fn set_yields(d: &mut Draft, el: &[usize], masks: &[Vec<bool>], index: &CutIndex
             *rep.counts.entry("fallback (placeholder)".into()).or_insert(0) += 1;
         }
     }
+    // rulebook Y3: the braces across a bay carry at most BRACE_SHARE of its steel; at each cut
+    // across the car where theirs is more, each brace crossing it is scaled down to that
+    let mut scale: BTreeMap<usize, f64> = BTreeMap::new();
+    for &(z, r) in &rgrid {
+        let cross: Vec<(usize, f64)> = brace_yield.keys().filter(|&&i| d.beams[i].role == BeamRole::Brace).filter_map(|&i| {
+            let (p, q) = (d.p(d.beams[i].a), d.p(d.beams[i].b));
+            ((p.z - z) * (q.z - z) < 0.0).then(|| (i, (q.z - p.z).abs() / p.distance(q)))
+        }).collect();
+        let b: f64 = cross.iter().map(|&(i, c)| brace_yield[&i] * c).sum();
+        if r > 0.0 && b > BRACE_SHARE * r {
+            for (i, _) in cross {
+                let e = scale.entry(i).or_insert(1.0);
+                *e = e.min(BRACE_SHARE * r / b);
+            }
+        }
+    }
+    for (i, f) in scale {
+        if let Some(y) = brace_yield.get_mut(&i) {
+            *y *= f;
+        }
+    }
     for (i, y) in chord_yield.into_iter().chain(brace_yield) {
         d.beams[i].yield_n = Some(y);
     }
@@ -615,6 +640,9 @@ fn crossing_z(d: &Draft, el: &[usize], z: f64) -> Vec<(usize, f64)> {
         .collect()
 }
 
+/// A station's crossing chords span a member's end when their weakest cut is under this
+/// share of the median one (reported, not judged).
+pub const ENDS_WEAK: f64 = 0.25;
 /// Cuts across a station's bay this far apart (m).
 pub const BAY_STEP: f64 = 0.04;
 /// The real side of a station (rulebook §12, Y1). The station's real cut (normal to the car)
@@ -694,9 +722,15 @@ pub fn rules(rep: &StrengthReport, cls: &Classification) -> Vec<Rule> {
         r("Y2", "crash-rate factor p50 (applied: yes / no)", format!("{:.2} ({})", rep.rate_factor_p50, if rep.crash_rate { "yes" } else { "no" }), "deck 1.51-1.54 (Camry)", None),
     ];
     if !rep.stations.is_empty() {
-        let ratios: Vec<f64> = rep.stations.iter().filter(|s| s.real_n > 0.0).map(|s| s.ratio).collect();
+        // a station whose crossing chords span the end of the car's members (their weakest cut
+        // under ENDS_WEAK of its median: the chords run on to skin nodes ahead of the rails'
+        // ends) is reported, not judged (rulebook §12, Y1)
+        let judged = |s: &&StationRow| s.real_n > 0.0 && s.weakest_p50 >= ENDS_WEAK;
+        let ratios: Vec<f64> = rep.stations.iter().filter(judged).map(|s| s.ratio).collect();
         let (mn, mx) = ratios.iter().fold((f64::MAX, f64::MIN), |(a, b), &x| (a.min(x), b.max(x)));
+        let ends: Vec<String> = rep.stations.iter().filter(|s| s.real_n > 0.0 && s.weakest_p50 < ENDS_WEAK).map(|s| format!("z {:.2}: {:.2}", s.z_m, s.ratio)).collect();
         out.push(r("Y1", "station force, coarse Σ yield·cos / real sections (min-max)", format!("{mn:.2}-{mx:.2}"), "0.75-1.25", Some(mn >= 0.75 && mx <= 1.25)));
+        out.push(r("Y1", "stations at the members' ends (weakest cut over the crossing chords' spans under 0.25 of its median), reported", if ends.is_empty() { "none".into() } else { ends.join(", ") }, "reported", None));
         let zone = |z: f64| zone_at(cls, DVec3::new(0.0, 0.3, z));
         let front: f64 = rep.stations.iter().filter(|s| zone(s.z_m) == Zone::FrontLower).map(|s| s.coarse_n).fold(0.0, f64::max);
         let cabin: f64 = rep.stations.iter().filter(|s| zone(s.z_m) == Zone::Cabin).map(|s| s.coarse_n).fold(f64::MAX, f64::min);
@@ -788,7 +822,7 @@ pub fn chord_members(d: &mut Draft, cls: &Classification, index: &CutIndex, cand
                 }
                 match best {
                     Some((_, a, b)) if d.plain(a, b, g, BeamRole::Structure, None) => added += 1,
-                    _ => { missing += 1; if std::env::var("FE_LOST").is_ok() { eprintln!("member without chord: {} kN at ({:.2}, {:.2}, {:.2}) part {} fw {} bw {}", (p.force_n * 1e-3).round(), at.x, at.y, at.z, p.part, fw.len(), bw.len()); } }
+                    _ => missing += 1,
                 }
             }
         }

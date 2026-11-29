@@ -204,25 +204,24 @@ fn a_30_kmh_wall_creates_no_energy_and_breaks_only_break_groups() {
     assert!(loose.is_empty(), "broken outside a break group: {loose:?}");
 }
 
-/// The strength module (`fe_import::strength_wire`): yields come from the real sections,
-/// few beams stay on the placeholder, and ahead of the engine, where the two front rails
-/// are the only steel, the coarse beams carry the rails section force within 25 %.
-/// The stations behind (panels counted by the coarse sum and not by the real one) are
-/// reported, not asserted: rule Y1 in the report says where they stand.
+/// The strength module (`fe_import::strength_wire`): yields come from the real sections
+/// (each cut across the car partitioned among the chords crossing it, a member at its weakest
+/// section over the chord's span), no beam keeps the placeholder, and at every station along
+/// the whole box car (the members' ends reported apart) the coarse beams carry the real
+/// members' force within Y1's band (rulebook §12).
 #[test]
 fn yields_come_from_the_real_sections() {
     let s = reduced().report.strength.as_ref().expect("the strength report");
     assert!(s.enabled);
     let n = |k: &str| s.counts.iter().filter(|(c, _)| c.contains(k)).map(|(_, v)| *v).sum::<usize>();
-    let (mapped, fallback) = (n("chord closed") + n("chord channel") + n("chord panel"), n("fallback"));
+    let (mapped, fallback) = (n("chord from its steel"), n("placeholder"));
     println!("mapped {mapped}, on the placeholder {fallback}; counts {:?}", s.counts);
-    assert!(n("chord closed") > 0 && fallback * 20 <= mapped, "{:?}", s.counts);
-    let front: Vec<_> = s.stations.iter().filter(|x| x.z_m > 0.4).collect();
-    assert!(!front.is_empty());
+    assert!(mapped > 0 && fallback == 0, "{:?}", s.counts);
+    assert!(s.stations.iter().any(|x| x.z_m > 0.4));
     for x in &s.stations {
-        println!("z {:6.2} real {:7.1} kN coarse {:7.1} kN ratio {:.2}", x.z_m, x.real_n / 1e3, x.coarse_n / 1e3, x.ratio);
+        println!("z {:6.2} real {:7.1} kN (one cut {:.1}, no chord {:.1}) coarse {:7.1} kN (braces {:.1}) ratio {:.2} weakest {:.2}", x.z_m, x.real_n / 1e3, x.real_single_n / 1e3, x.real_unchorded_n / 1e3, x.coarse_n / 1e3, x.coarse_brace_n / 1e3, x.ratio, x.weakest_p50);
     }
-    for x in front {
-        assert!(x.real_cells == 2 && (0.75..=1.25).contains(&x.ratio), "front rails at z {}: ratio {}", x.z_m, x.ratio);
+    for x in s.stations.iter().filter(|x| x.real_n > 0.0 && x.weakest_p50 >= engine_softbody_authoring::authoring::fe_import::strength_wire::ENDS_WEAK) {
+        assert!((0.75..=1.25).contains(&x.ratio), "station at z {}: ratio {}", x.z_m, x.ratio);
     }
 }
