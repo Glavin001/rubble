@@ -80,6 +80,12 @@ fn solve(mut a: Vec<Vec<f64>>, mut b: Vec<f64>) -> Option<Vec<f64>> {
 
 /// Every lump's sag (module docs).
 pub fn measure(cc: &CoarseCar, fitted: &Fitted) -> Vec<LumpSag> {
+    let k: Vec<f64> = fitted.rig.car.beams.iter().map(|b| b.k as f64).collect();
+    measure_k(cc, &k)
+}
+
+/// [`measure`] at the springs `k` (N/m, one per beam of `cc`).
+pub fn measure_k(cc: &CoarseCar, k: &[f64]) -> Vec<LumpSag> {
     let lump: HashMap<&str, bool> = cc.parts.iter().map(|p| (p.name.as_str(), p.class == PartClass::Lump)).collect();
     let id: HashMap<&str, usize> = cc.nodes.iter().enumerate().map(|(i, n)| (n.name.as_str(), i)).collect();
     // free: every lump's nodes and the carrier nodes their links land on (the mount's own wall:
@@ -90,6 +96,16 @@ pub fn measure(cc: &CoarseCar, fitted: &Fitted) -> Vec<LumpSag> {
         let (la, lb) = (lump[cc.nodes[ia].part.as_str()], lump[cc.nodes[ib].part.as_str()]);
         if la != lb {
             is_free[if la { ib } else { ia }] = true;
+        }
+    }
+    // FE_SAG_FIX (measuring only): "carriers" holds the carrier nodes, or a part's name holds
+    // that part's nodes
+    if let Ok(v) = std::env::var("FE_SAG_FIX") {
+        for i in 0..cc.nodes.len() {
+            let l = lump[cc.nodes[i].part.as_str()];
+            if (v == "carriers" && !l) || cc.nodes[i].part == v {
+                is_free[i] = false;
+            }
         }
     }
     let free: Vec<usize> = (0..cc.nodes.len()).filter(|&i| is_free[i]).collect();
@@ -107,7 +123,7 @@ pub fn measure(cc: &CoarseCar, fitted: &Fitted) -> Vec<LumpSag> {
             continue;
         }
         let u = (p(ib) - p(ia)).normalize_or_zero();
-        let k = fitted.rig.car.beams[j].k as f64;
+        let k = k[j];
         // k u uᵀ between the two ends (a fixed end drops out)
         for (x, sx) in [(ia, 1.0), (ib, -1.0)] {
             for (y, sy) in [(ia, 1.0), (ib, -1.0)] {
@@ -127,6 +143,19 @@ pub fn measure(cc: &CoarseCar, fitted: &Fitted) -> Vec<LumpSag> {
     }
     let u = solve(a, f).unwrap_or_else(|| vec![f64::NAN; n]);
     let disp = |i: usize| dof.get(&i).map_or(DVec3::ZERO, |&k| DVec3::new(u[3 * k], u[3 * k + 1], u[3 * k + 2]));
+    if let Ok(g) = std::env::var("FE_SAG_NODES") {
+        // each free node of the named lump and the carrier nodes its links land on: u (mm)
+        for &i in &free {
+            let n = &cc.nodes[i];
+            let linked = cc.beams.iter().any(|b| {
+                let (ia, ib) = (id[b.a.as_str()], id[b.b.as_str()]);
+                (ia == i && cc.nodes[ib].part == g) || (ib == i && cc.nodes[ia].part == g)
+            });
+            if n.part == g || linked {
+                eprintln!("sag node {} ({}) at {:?}: u {:.3?} mm", n.name, n.part, n.pos, (disp(i) * 1e3).to_array());
+            }
+        }
+    }
     let mut out = Vec::new();
     for part in cc.parts.iter().filter(|p| p.class == PartClass::Lump) {
         let mine: Vec<usize> = free.iter().copied().filter(|&i| cc.nodes[i].part == part.name).collect();
@@ -155,7 +184,7 @@ pub fn measure(cc: &CoarseCar, fitted: &Fitted) -> Vec<LumpSag> {
                 continue;
             }
             s.links += 1;
-            s.k_vertical += fitted.rig.car.beams[j].k as f64 * uu.y * uu.y;
+            s.k_vertical += k[j] * uu.y * uu.y;
         }
         s.rigid_m = kg * G / s.k_vertical.max(1e-9);
         let (sag, at) = mine.iter().map(|&i| (-disp(i).y, i)).fold((f64::MIN, 0), |m, x| if x.0 > m.0 { x } else { m });

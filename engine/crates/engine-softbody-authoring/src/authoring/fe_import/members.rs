@@ -88,6 +88,10 @@ pub const FRAME_KG_LO: f64 = 3.0;
 /// The members' seeds take at most this share of a group's node count (units: an off-centre
 /// node of a symmetric group and its image count two); the rest covers the surface.
 pub const MEMBER_SHARE: f64 = 0.6;
+/// An open member's section: the steel within this of its strongest piece (m), half of
+/// `strength_wire::PIECE_REACH` (a strip is a chord's within 0.25 m), so a node at the
+/// section's corner stands within reach of all of it.
+pub const OPEN_R: f64 = 0.125;
 
 /// One cell of a member at a cut.
 #[derive(Clone, Copy, Debug)]
@@ -106,6 +110,9 @@ pub struct Member {
     pub axis: usize,
     pub force_n: f64,
     pub kg_per_m: f64,
+    /// An open member: steel of 30 kN or more that no closed cell of 30 kN accounts for (a
+    /// roof rail at a pillar's junction, a floor pan's stiffened strip; module docs).
+    pub open: bool,
     cells: Vec<Cell>,
 }
 
@@ -192,6 +199,10 @@ pub fn find(cls: &Classification, index: &CutIndex, g: usize) -> Vec<Member> {
         // FE_MEMBER_TOL (m): the walls' join tolerance for measuring only (rulebook 12.w)
         let tol = std::env::var("FE_MEMBER_TOL").ok().and_then(|v| v.parse().ok()).unwrap_or(super::cut::DEFAULT_TOL);
         let o = CutOptions { half, tol, connected: false, parts: Some(&mask) };
+        // FE_OPEN_MEMBERS=1 measures with the open members (off by default: on the 2001 Taurus
+        // they fit the body's count only after the light lumps' mounts, which fails the 2010
+        // Yaris's seat frames' P16; rulebook 12.t)
+        let open_on = std::env::var("FE_OPEN_MEMBERS").is_ok_and(|v| v == "1");
         let all = CutOptions { half, tol: super::cut::DEFAULT_TOL, connected: false, parts: Some(&mine) };
         let c = 0.5 * (lo + hi);
         let (a, b) = if axis == 0 { (0.0f64.max(lo.x), hi.x) } else { (lo[axis], hi[axis]) };
@@ -210,7 +221,8 @@ pub fn find(cls: &Classification, index: &CutIndex, g: usize) -> Vec<Member> {
             }
             let steel = if axis == 1 { Vec::new() } else { pieces(index, &index.cut(&pl, &all)) };
             let mut cells: Vec<(Piece, Cell)> = Vec::new();
-            for p in ps.into_iter().filter(|p| p.cell && p.force_n >= MEMBER_CHORD_MIN) {
+            let (strong, rest): (Vec<Piece>, Vec<Piece>) = ps.into_iter().partition(|p| p.cell && p.force_n >= MEMBER_CHORD_MIN);
+            for p in strong.iter().copied() {
                 let (c0, c1) = (pl.at(p.lo), pl.at(p.hi));
                 let (clo, chi) = (c0.min(c1), c0.max(c1));
                 if axis != 0 && 0.5 * (clo.x + chi.x) < -super::nodes::SNAP {
@@ -219,9 +231,26 @@ pub fn find(cls: &Classification, index: &CutIndex, g: usize) -> Vec<Member> {
                 let up = upper(&pl, &steel, clo, chi, axis);
                 cells.push((p, Cell { s, lo: clo, hi: chi, up }));
             }
-            cells.sort_by(|x, y| y.0.force_n.total_cmp(&x.0.force_n).then(x.1.lo.x.total_cmp(&y.1.lo.x)).then(x.1.lo.y.total_cmp(&y.1.lo.y)));
+            // the open members along the car (module docs)
+            let mut open_cells: Vec<(Piece, Cell)> = if axis == 2 && open_on {
+                open_sections(&strong, rest)
+                    .into_iter()
+                    .filter_map(|p| {
+                        let (c0, c1) = (pl.at(p.lo), pl.at(p.hi));
+                        let (clo, chi) = (c0.min(c1), c0.max(c1));
+                        (0.5 * (clo.x + chi.x) >= -super::nodes::SNAP).then(|| (p, Cell { s, lo: clo, hi: chi, up: upper(&pl, &steel, clo, chi, axis) }))
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let by_force = |x: &(Piece, Cell), y: &(Piece, Cell)| y.0.force_n.total_cmp(&x.0.force_n).then(x.1.lo.x.total_cmp(&y.1.lo.x)).then(x.1.lo.y.total_cmp(&y.1.lo.y));
+            cells.sort_by(by_force);
+            open_cells.sort_by(by_force);
             let mut next: Vec<Member> = Vec::new();
-            for (p, cell) in cells {
+            // closed cells continue closed members, open sections open ones (two chains: an
+            // open section never stands in for a closed member's cell)
+            for (is_open, (p, cell)) in cells.into_iter().map(|c| (false, c)).chain(open_cells.into_iter().map(|c| (true, c))) {
                 let mid = 0.5 * (cell.lo + cell.hi);
                 let t = index.mesh.part_thickness_m[p.part] as f64;
                 let dims = cell.hi - cell.lo;
@@ -231,13 +260,14 @@ pub fn find(cls: &Classification, index: &CutIndex, g: usize) -> Vec<Member> {
                 let j = open
                     .iter()
                     .enumerate()
+                    .filter(|(_, m)| m.open == is_open)
                     .map(|(j, m)| (j, (0.5 * (m.cells.last().unwrap().lo + m.cells.last().unwrap().hi) - mid).length()))
                     .filter(|x| x.1 <= LINK)
                     .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))
                     .map(|x| x.0);
                 let mut m = match j {
                     Some(j) => open.remove(j),
-                    None => Member { part: p.part, axis, force_n: 0.0, kg_per_m: kg, cells: Vec::new() },
+                    None => Member { part: p.part, axis, force_n: 0.0, kg_per_m: kg, open: is_open, cells: Vec::new() },
                 };
                 m.force_n = m.force_n.max(p.force_n);
                 m.kg_per_m = m.kg_per_m.min(kg);
@@ -258,6 +288,44 @@ pub fn find(cls: &Classification, index: &CutIndex, g: usize) -> Vec<Member> {
     }
     out.retain(|m| m.length() >= super::nodes::MIN_SEP);
     out.sort_by(|a, b| b.force_n.total_cmp(&a.force_n).then(a.axis.cmp(&b.axis)).then(a.cells[0].s.total_cmp(&b.cells[0].s)).then(a.cells[0].lo.x.total_cmp(&b.cells[0].lo.x)));
+    out
+}
+
+fn box_gap(a: &Piece, b: &Piece) -> f64 {
+    let dx = (a.lo[0] - b.hi[0]).max(b.lo[0] - a.hi[0]).max(0.0);
+    let dy = (a.lo[1] - b.hi[1]).max(b.lo[1] - a.hi[1]).max(0.0);
+    dx.hypot(dy)
+}
+
+/// A cut's open sections: of the steel farther than `strength_wire::PIECE_REACH` from every
+/// closed cell of [`MEMBER_CHORD_MIN`] (`strong`; that steel is the cell's chords' own), the
+/// pieces within [`OPEN_R`] of the strongest one not yet taken, strongest first, as one piece
+/// (their force summed, their box) when they total [`MEMBER_CHORD_MIN`] or more.
+pub fn open_sections(strong: &[Piece], rest: Vec<Piece>) -> Vec<Piece> {
+    let mut rest: Vec<Piece> = rest.into_iter().filter(|p| p.force_n > 0.0 && strong.iter().all(|c| box_gap(p, c) > super::strength_wire::PIECE_REACH)).collect();
+    rest.sort_by(|a, b| b.force_n.total_cmp(&a.force_n).then(a.lo[0].total_cmp(&b.lo[0])).then(a.lo[1].total_cmp(&b.lo[1])));
+    let mut taken = vec![false; rest.len()];
+    let mut out = Vec::new();
+    for i in 0..rest.len() {
+        if taken[i] {
+            continue;
+        }
+        let near: Vec<usize> = (i..rest.len()).filter(|&j| !taken[j] && box_gap(&rest[i], &rest[j]) <= OPEN_R).collect();
+        let f: f64 = near.iter().map(|&j| rest[j].force_n).sum();
+        if f < MEMBER_CHORD_MIN {
+            continue;
+        }
+        let mut p = rest[i];
+        for &j in &near {
+            taken[j] = true;
+            for k in 0..2 {
+                p.lo[k] = p.lo[k].min(rest[j].lo[k]);
+                p.hi[k] = p.hi[k].max(rest[j].hi[k]);
+            }
+        }
+        p.force_n = f;
+        out.push(p);
+    }
     out
 }
 
@@ -353,13 +421,15 @@ pub fn seeds(cls: &Classification, index: &CutIndex, outer: &[Vec<DVec3>], count
             (outer_side(lower(c, axis), c, axis, og), up)
         };
         let (mut inner, mut ends) = (Vec::new(), Vec::new());
+        let (mut open_inner, mut open_ends) = (Vec::new(), Vec::new());
         for m in &ms {
+            let (inner, ends) = if m.open { (&mut open_inner, &mut open_ends) } else { (&mut inner, &mut ends) };
             let s_hi = bay_most(cls, g, counts.get(g).copied().flatten());
             let s_bay = bay(kg_lo(gr.kind), m.kg_per_m, s_hi);
             let (a, l) = (m.cells[0].s, m.length());
             let n = (((l / s_bay).round() as usize).max((l / s_hi).ceil() as usize)).max(1);
             if debug {
-                eprintln!("member {} axis {} {:.0} kN {:.1} kg/m, s {:.2}-{:.2} at {:?}: {} bays of {:.2} m", m.part, m.axis, m.force_n * 1e-3, m.kg_per_m, a, a + l, (0.5 * (m.cells[0].lo + m.cells[0].hi)).to_array().map(|x| (x * 100.0).round() / 100.0), n, l / n as f64);
+                eprintln!("member {}{} axis {} {:.0} kN {:.1} kg/m, s {:.2}-{:.2} at {:?}: {} bays of {:.2} m", m.part, if m.open { " (open)" } else { "" }, m.axis, m.force_n * 1e-3, m.kg_per_m, a, a + l, (0.5 * (m.cells[0].lo + m.cells[0].hi)).to_array().map(|x| (x * 100.0).round() / 100.0), n, l / n as f64);
             }
             // the stations, each bay split where its line leaves the member (module docs)
             let mut st: Vec<f64> = (0..=n).map(|k| a + l * k as f64 / n as f64).collect();
@@ -389,7 +459,9 @@ pub fn seeds(cls: &Classification, index: &CutIndex, outer: &[Vec<DVec3>], count
                 ends.push(up);
             }
         }
-        out[g] = inner.into_iter().chain(ends).collect();
+        // the closed members' inner stations and ends, then the open members' (measured, off by
+        // default: rulebook 12.t)
+        out[g] = inner.into_iter().chain(ends).chain(open_inner).chain(open_ends).collect();
     }
     out
 }

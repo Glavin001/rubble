@@ -3,7 +3,9 @@
 //! second moments exactly (`mass::lump_frame`); a lump stop has its gap (precompression
 //! 1 - gap / L) and a yield no harder than the body beam it bears on. The box car has no
 //! bumper: the bumper split is measured on the real models (`fleet_accept.py`).
-use engine_softbody_authoring::authoring::fe_import::{coarse::BeamKind, reduce, summary::Summary};
+use engine_softbody_authoring::authoring::fe_import::coarse::*;
+use engine_softbody_authoring::authoring::fe_import::{lump_sag, reduce, summary::Summary};
+use engine_vehiclegen::crash::Zone;
 use glam::DVec3;
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -82,4 +84,103 @@ fn a_lump_stop_has_its_gap_and_yields_at_the_body() {
     println!("engine stops {}: {gapped} with a gap", stops.len());
     assert!(stops.len() >= 36, "P8: {} stops", stops.len());
     assert!(gapped > 0, "no stop has a gap");
+}
+
+/// A cradle (its corners and centre, the centre also carrying 100 kg of an engine's share) on
+/// rail nodes: at each mount point two links from its nearest corners, and its centre tied to
+/// the first carrier. `mounts` are (x, z) of the carrier nodes; each rail node is held by three
+/// body beams to fixed body nodes. Returns the car and each beam's spring (N/m).
+fn cradle_car(mounts: &[(f64, f64)]) -> (CoarseCar, Vec<f64>) {
+    let mut car = CoarseCar {
+        format: FORMAT,
+        name: "cradle".into(),
+        source: String::new(),
+        parts: vec![
+            CoarsePart { name: "body".into(), class: PartClass::Body, zone: Zone::Cabin, self_group: None },
+            CoarsePart { name: "lump_cradle".into(), class: PartClass::Lump, zone: Zone::Other, self_group: None },
+        ],
+        nodes: Vec::new(),
+        beams: Vec::new(),
+        triangles: Vec::new(),
+        wheels: Vec::new(),
+        refs: Refs { origin: String::new(), back: String::new(), left: String::new(), up: String::new() },
+        gauges: Vec::new(),
+        expect: Expect { total_mass: 0.0 },
+        tri_aero: None,
+        visual: None,
+    };
+    let mut ks = Vec::new();
+    fn node(car: &mut CoarseCar, name: String, part: &str, p: [f64; 3], m: f64) {
+        car.nodes.push(CoarseNode { name, part: part.into(), pos: p, mass: m, contact: false, zone: None });
+    }
+    fn beam(car: &mut CoarseCar, ks: &mut Vec<f64>, a: &str, b: &str, part: &str, k: f64) {
+        car.beams.push(CoarseBeam { a: a.into(), b: b.into(), part: part.into(), kind: BeamKind::Normal, role: BeamRole::Structure, yield_n: None, break_n: None, k: Some(k), deform_limit: None, deform_limit_expansion: None, break_group: None, deform_group: None, precompression: None });
+        ks.push(k);
+    }
+    let mut corners = Vec::new();
+    for x in [-0.5f64, 0.5] {
+        for y in [0.15f64, 0.35] {
+            for z in [-0.35f64, 0.45] {
+                let name = format!("c{}", corners.len());
+                node(&mut car, name.clone(), "lump_cradle", [x, y, z], 2.0);
+                corners.push((name, DVec3::new(x, y, z)));
+            }
+        }
+    }
+    node(&mut car, "cc".into(), "lump_cradle", [0.0, 0.25, 0.05], 120.0);
+    let lump: Vec<String> = car.nodes.iter().map(|n| n.name.clone()).collect();
+    for i in 0..lump.len() {
+        for j in i + 1..lump.len() {
+            beam(&mut car, &mut ks, &lump[i], &lump[j], "lump_cradle", 3e6);
+        }
+    }
+    for (m, &(x, z)) in mounts.iter().enumerate() {
+        let c = DVec3::new(1.1 * x, 0.45, z);
+        let name = format!("r{m}");
+        node(&mut car, name.clone(), "body", c.to_array(), 4.0);
+        for (a, d) in [DVec3::new(0.0, 0.0, 0.4), DVec3::new(-0.3 * x.signum(), 0.3, 0.0), DVec3::new(0.0, 0.3, -0.2)].iter().enumerate() {
+            let an = format!("a{m}_{a}");
+            node(&mut car, an.clone(), "body", (c + *d).to_array(), 4.0);
+            beam(&mut car, &mut ks, &name, &an, "body", 5e6);
+        }
+        let mut near = corners.clone();
+        near.sort_by(|a, b| a.1.distance(c).total_cmp(&b.1.distance(c)));
+        for (cn, _) in near.iter().take(2) {
+            beam(&mut car, &mut ks, cn, &name, "lump_cradle", 1.5e6);
+        }
+    }
+    beam(&mut car, &mut ks, "cc", "r0", "lump_cradle", 1.5e6);
+    (car, ks)
+}
+
+/// Rulebook P16 on a cradle by formula and measured: on four mounts (the corners of its
+/// footprint) its rigid sag is W / Σ k cos²θ over its links, and the static solve (its lattice
+/// and the rails' nodes free) sags at least that and under 2.5 mm; on its two front mounts
+/// alone (the 2001 Taurus cradle's FE joins to the body) the same cradle sags more.
+#[test]
+fn a_cradle_on_four_mounts_sags_under_the_limit() {
+    let (car, ks) = cradle_car(&[(0.5, 0.45), (-0.5, 0.45), (0.5, -0.35), (-0.5, -0.35)]);
+    let all = lump_sag::measure_k(&car, &ks);
+    let s = all.iter().find(|s| s.group == "lump_cradle").expect("the cradle's sag");
+    let pos = |n: &str| DVec3::from_array(car.nodes.iter().find(|x| x.name == n).unwrap().pos);
+    let lump = |n: &str| n.starts_with('c');
+    let kv: f64 = car
+        .beams
+        .iter()
+        .zip(&ks)
+        .filter(|(b, _)| lump(&b.a) != lump(&b.b))
+        .map(|(b, k)| {
+            let u = (pos(&b.b) - pos(&b.a)).normalize();
+            k * u.y * u.y
+        })
+        .sum();
+    let w = car.nodes.iter().filter(|n| n.part == "lump_cradle").map(|n| n.mass).sum::<f64>() * 9.81;
+    println!("four mounts: rigid {:.3} mm (formula {:.3}), measured {:.3} mm at {}", s.rigid_m * 1e3, w / kv * 1e3, s.sag_m * 1e3, s.at);
+    assert!((s.rigid_m - w / kv).abs() <= 1e-9 * s.rigid_m);
+    assert!(s.sag_m >= s.rigid_m && s.sag_m <= lump_sag::SAG_MAX, "{} mm", s.sag_m * 1e3);
+    let (car2, ks2) = cradle_car(&[(0.5, 0.45), (-0.5, 0.45)]);
+    let all2 = lump_sag::measure_k(&car2, &ks2);
+    let s2 = all2.iter().find(|s| s.group == "lump_cradle").unwrap();
+    println!("two front mounts: rigid {:.3} mm, measured {:.3} mm at {}", s2.rigid_m * 1e3, s2.sag_m * 1e3, s2.at);
+    assert!(s2.sag_m > s.sag_m);
 }

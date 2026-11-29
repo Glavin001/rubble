@@ -415,6 +415,77 @@ fn welded_walls_close_a_cell_within_their_own_weld_gap() {
     assert_eq!(cells_at_z0(&fe_import::cut::CutIndex::new(far)), 0, "welds spanning 4 mm do not join walls 6 mm apart");
 }
 
+/// A roof rail through a pillar's junction: a hat of gauge `t` along the car from z -0.5 to
+/// 0.3, welded 6 mm over its closing plate from -0.5 to 0 (a closed cell there) and open from 0
+/// to 0.3 (the junction, where the pillar's panels take the plate's place: strips only).
+fn rail_through_junction(t: f32) -> fe_import::cut::CutIndex {
+    let hat = [[-0.06, 0.0], [-0.03, 0.0], [-0.03, 0.05], [0.03, 0.05], [0.03, 0.0], [0.06, 0.0]];
+    let plate = [[-0.08, -0.006], [0.0, -0.006], [0.08, -0.006]];
+    let mut m = fe_import::cut::CutMesh::default();
+    for (part, line, z1) in [(0u32, &hat[..], 0.3f32), (1u32, &plate[..], 0.0)] {
+        let base = m.positions.len() as u32;
+        for p in line {
+            m.positions.push([p[0], p[1], -0.5]);
+            m.positions.push([p[0], p[1], z1]);
+        }
+        for k in 0..line.len() as u32 - 1 {
+            let (a, b, c, d) = (base + 2 * k, base + 2 * k + 1, base + 2 * k + 2, base + 2 * k + 3);
+            m.triangles.push([a, c, b]);
+            m.triangles.push([b, c, d]);
+            m.tri_part.push(part);
+            m.tri_part.push(part);
+        }
+    }
+    m.part_thickness_m = vec![t; 2];
+    m.part_flow_pa = vec![3.5e8; 2];
+    m.part_yield_pa = vec![3.0e8; 2];
+    m.part_e_pa = vec![2.1e11; 2];
+    m.part_cs = vec![[0.0, 0.0]; 2];
+    m.part_steel = vec![true; 2];
+    for x in [-0.045f32, 0.045] {
+        for k in 0..13 {
+            m.welds.push(([x, -0.003, -0.48 + 0.04 * k as f32], 0.006, [0, 1]));
+        }
+    }
+    fe_import::cut::CutIndex::new(m)
+}
+
+/// The member finder's sections at a cut normal to the car at `z`: the closed cells of 30 kN
+/// or more, and the open sections (`members::open_sections`) of the rest.
+fn member_sections(index: &fe_import::cut::CutIndex, z: f64) -> (Vec<fe_import::strength::Piece>, Vec<fe_import::strength::Piece>) {
+    use fe_import::cut::{CutOptions, Plane, DEFAULT_TOL};
+    let o = CutOptions { half: [0.2, 0.2], tol: DEFAULT_TOL, connected: false, parts: None };
+    let ps = fe_import::strength::pieces(index, &index.cut(&Plane::new(DVec3::new(0.0, 0.0, z), DVec3::Z), &o));
+    let (strong, rest): (Vec<_>, Vec<_>) = ps.into_iter().partition(|p| p.cell && p.force_n >= fe_import::strength_wire::MEMBER_CHORD_MIN);
+    let open = fe_import::members::open_sections(&strong, rest);
+    (strong, open)
+}
+
+/// A roof rail is a member along its whole length, its pillar junction included (rulebook
+/// 12.t): where its closed cell is a member (z -0.25) its strips are that cell's; where it is
+/// open (z 0.15, the junction) its steel of 30 kN or more is one open section, so the member
+/// finder gives it stations and a chord there; a light open strip (0.4 mm) is a panel, not a
+/// member.
+#[test]
+fn a_roof_rail_is_a_member_through_its_pillar_junction() {
+    let rail = rail_through_junction(0.002);
+    let (closed, open) = member_sections(&rail, -0.25);
+    println!("closed part: cells {:?}, open {:?}", closed.iter().map(|p| p.force_n).collect::<Vec<_>>(), open.iter().map(|p| p.force_n).collect::<Vec<_>>());
+    assert_eq!(closed.len(), 1, "the closed rail is one cell of 30 kN or more");
+    assert!(open.is_empty(), "the closed cell's own strips are no open member");
+    let (closed, open) = member_sections(&rail, 0.15);
+    println!("junction: cells {}, open {:?}", closed.len(), open.iter().map(|p| (p.force_n, p.lo, p.hi)).collect::<Vec<_>>());
+    assert!(closed.is_empty());
+    assert_eq!(open.len(), 1, "the open rail is one section");
+    let o = &open[0];
+    assert!(o.force_n >= fe_import::strength_wire::MEMBER_CHORD_MIN);
+    // its box is the hat's (0.12 m across, 0.05 m deep)
+    let (a, b) = (o.hi[0] - o.lo[0], o.hi[1] - o.lo[1]);
+    assert!((a.max(b) - 0.12).abs() < 0.01 && (a.min(b) - 0.05).abs() < 0.01, "{:?}-{:?}", o.lo, o.hi);
+    let (_, open) = member_sections(&rail_through_junction(0.0004), 0.15);
+    assert!(open.is_empty(), "a light strip is a panel: {:?}", open.iter().map(|p| p.force_n).collect::<Vec<_>>());
+}
+
 /// The box car's summary carries its welds (format 2): the rails' spot welds span the 5 mm the
 /// deck builds them with, the sills' weld beams 2 mm.
 #[test]

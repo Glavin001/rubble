@@ -1059,3 +1059,67 @@ on two front mount clusters sags 2.72 mm against 2.29 (its links unchanged, Σk 
 2.143e7: the carrier nodes' own walls on the moved body nodes). Not fixed in this round; the
 park drift's worst node is the rear bumper cover (`bprs0r`, 10.2 mm, the same before and after:
 the cover's own layout).
+
+### 12.t The Taurus's open members and its cradle (2026-11-29, `fe/taurus2`; measured, not adopted)
+
+**Why the Taurus's station at z -2.48 is under Y1's band (0.74).** Its unchorded steel there
+(`FE_CHORD_DEBUG=2` lists every piece and chord) is open steel, not closed cells: the roof side
+rails at the C pillars are strips of 5-21 kN each (parts 73, 76, 92, 111, 114, 116, 161: about
+75 kN a side within 0.23 x 0.14 m; their closed cell is 12-24 kN, under the members' 30 kN), and
+the rear floor's middle is a 1.6 mm strip of 77 kN a side 0.16 m wide (parts 59, 150) with no
+chord within `PIECE_REACH` (the nearest at 0.25-0.29 m). The member finder (`members::find`)
+takes closed cells of 30 kN only, so neither has stations. N8 asks for both (a member's nodes
+along it; a floor four across).
+
+**The rule tried: open members.** At each cut along the car, the steel farther than
+`PIECE_REACH` from every 30 kN closed cell, gathered within `members::OPEN_R` (0.125 m) of its
+strongest piece, strongest first, is an open section when it totals 30 kN
+(`members::open_sections`); open sections chain into open members as cells do (never into a
+closed member) and take stations after the closed members. Test:
+`a_roof_rail_is_a_member_through_its_pillar_junction` (a hat closed by its plate is one cell, its
+strips no open member; open at the junction it is one open section of its own steel; a 0.4 mm
+strip is a panel). `FE_OPEN_MEMBERS=1` turns it on.
+
+**Why it is not adopted.** On the Taurus the open members take no node: the body's structure
+count (132 units of 165) is spent on seeds alone, the hardware sites first (82 units: nine light
+lumps' mounts 31 of them, the hinges, latches and bolts the rest) and the closed members after;
+the farthest-point sample places nothing. Ranked after the closed members the open members fit
+nowhere (the car is byte for byte the same); ranked before the closed members' ends (rulebook
+§1 order: every member's inner stations, then the ends) Y1 falls to 0.68. Only with the light
+lumps' mounts (not the engine, a subframe or a lump carrying or carried by another lump) seeded
+after all members does the Taurus pass, and the Yaris's front seat frames then fail P16:
+
+| model | base: failing; Y1; P16 | open members, light lumps' mounts after the members |
+|---|---|---|
+| 2012 Camry | none; 0.88-1.13; 1.52 mm | none; 0.87-1.13; 1.47 mm |
+| 2010 Yaris | B3 C1 C9; 0.92-1.10; 2.35 mm | B3 C1 C9 **P16** (5.32 mm, `lseatfrontfloorbr313`); 0.91-1.12 |
+| 2001 Taurus | C1 C9 P16 Y1; 0.74-1.06; 2.72 mm | **none**; 0.91-1.04; 2.08 mm |
+| 2020 Rogue | B3 C1 C9; 0.83-1.18; 2.24 mm | B3 C1; 0.85-1.18; 2.02 mm |
+| 2007 Silverado | B2 B3 C1 N6; 0.90-1.06; 1.53 mm | C1 **C9** N6; 0.88-1.10; 1.52 mm |
+
+A light lump's seed kept first when no other seed lies within 0.25 m of its join (and the rest
+after the members) leaves the Yaris at 5.32 mm and the Taurus failing Y1 (0.74): the seat frames
+need their own nodes at their joins. Open: a priority between the light lumps' mounts and the
+open members that holds both; or a count for the Taurus body's sites outside N2's structure share.
+
+**The Taurus cradle (P16 2.72 mm at `lsubframe2`, its rear lower corner).** The FE model bolts
+the cradle (`lump_subframe`, 35.8 kg) to the body only at the front rails (nodal rigid bodies at
+z 0.59, x ±0.6: "BIW rail L/R O"); its rear rests on the engine's rear mount (rubber, x -0.3, z
+-0.1), its left on the engine's left mount (the support I-beam, x 0.48, z 0.16), and on the
+suspension (control-arm joints to the hubs at z 0.01 and 0.35, the anti-roll bar bushings at z
+-0.27), which the coarse car's hubs do not reach (they hang on the body, `wheels.rs`). All its FE
+mounts to groups are used (two body clusters, three engine clusters). The static solve split
+(`FE_SAG_FIX`, measuring): carriers held 1.79 mm, the engine held 0.38 mm: the cradle's sag is
+the engine's, whose rear left drops 2.0 mm. The engine's "body" mounts are its own bolted
+accessories classified body (`f-mc-intakemanifold`, `mc-exhaustemanifold`, `MC - alternator
+mount.1`, `MC - engine mount 0 support 1`: rigid bodies to `engine_solids`), so its links land on
+body nodes the sample put on them in the engine bay (`b19l`/`b19r`, 1.4 kg, the cradle's centre
+tie). With those four parts as the engine's trim (a hints file, measured only) P16 is 1.70 mm
+with no code change (N6 then fails): a classification fix, `classify_parts.rs`. Mount carriers
+chosen by mass (rulebook N10, 1.3 x the carrier's median) were measured and rejected: all twelve
+nearest heavy Taurus 1.70 mm but Yaris 13.1 and Silverado 21.6 mm (heavy nodes far from the
+join); the centre tie alone 3.14; the heavy ones among the twelve nearest 3.0.
+
+**Tests.** `a_cradle_on_four_mounts_sags_under_the_limit` (`lump_sag::measure_k` on a cradle on
+four rail mounts: the rigid sag equals W / Σ k cos²θ, the solve sags at least that and under 2.5
+mm, and on its two front mounts alone more).
