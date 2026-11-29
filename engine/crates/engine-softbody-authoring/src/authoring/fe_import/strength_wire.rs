@@ -257,6 +257,9 @@ pub fn assign(d: &mut Draft, cls: &Classification, index: &CutIndex, o: &Strengt
             for &p in &g.parts {
                 m[p] = true;
             }
+            for &p in &g.joined {
+                m[p] = false;
+            }
             m
         })
         .collect();
@@ -410,7 +413,7 @@ fn along_car(d: &Draft, by_group: &BTreeMap<usize, (Vec<usize>, Vec<usize>)>, ma
         let inside: Vec<(usize, f64, f64)> = v.iter().copied().filter(|&(k, _, _)| zs[k] >= lo && zs[k] <= hi).collect();
         let v = if inside.is_empty() { v } else { inside };
         let med = p50(v.iter().map(|x| x.1).collect());
-        let rs: Vec<f64> = v.iter().map(|x| rz[x.0]).collect();
+        let rs: Vec<f64> = v.iter().map(|x| rz[x.0]).filter(|&r| r > 0.0).collect();
         let rmed = p50(rs.clone());
         let weak = if rmed > 0.0 { rs.iter().copied().fold(f64::INFINITY, f64::min) / rmed } else { 0.0 };
         let rf = p50(v.iter().map(|x| rate[x.0]).collect());
@@ -424,7 +427,8 @@ fn along_car(d: &Draft, by_group: &BTreeMap<usize, (Vec<usize>, Vec<usize>)>, ma
 fn span_weak(r: &[(f64, f64)], a: f64, b: f64) -> f64 {
     let (lo, hi) = (a.min(b), a.max(b));
     let (s0, s1) = (SPAN_STATIONS[0], SPAN_STATIONS[SPAN_STATIONS.len() - 1]);
-    let rs: Vec<f64> = r.iter().filter(|x| x.0 >= lo + s0 * (hi - lo) && x.0 <= lo + s1 * (hi - lo)).map(|x| x.1).collect();
+    // a cut with no steel at all is past the car's steel, not a section of the member
+    let rs: Vec<f64> = r.iter().filter(|x| x.0 >= lo + s0 * (hi - lo) && x.0 <= lo + s1 * (hi - lo) && x.1 > 0.0).map(|x| x.1).collect();
     let m = if rs.is_empty() { 0.0 } else { p50(rs.clone()) };
     if m > 0.0 { rs.iter().copied().fold(f64::INFINITY, f64::min) / m } else { 1.0 }
 }
@@ -633,7 +637,7 @@ fn stations(d: &Draft, el: &[usize], index: &CutIndex, w: &Window, n: usize, alo
     let rz: Vec<f64> = zs.iter().map(|&z| cut(z).1.iter().map(|p| p.force_n).sum()).collect();
     let least = |lo: f64, hi: f64, at: f64| -> f64 {
         let r0 = zs.iter().zip(&rz).min_by(|a, b| (a.0 - at).abs().total_cmp(&(b.0 - at).abs())).map_or(0.0, |x| *x.1);
-        let mn = zs.iter().zip(&rz).filter(|x| *x.0 >= lo && *x.0 <= hi).map(|x| *x.1).fold(r0, f64::min);
+        let mn = zs.iter().zip(&rz).filter(|x| *x.0 >= lo && *x.0 <= hi && *x.1 > 0.0).map(|x| *x.1).fold(r0, f64::min);
         if r0 > 0.0 { mn / r0 } else { 0.0 }
     };
     let chords: Vec<usize> = el.iter().copied().filter(|&i| d.beams[i].role != BeamRole::Brace).collect();
@@ -730,6 +734,9 @@ pub fn chord_members(d: &mut Draft, cls: &Classification, index: &CutIndex, cand
             for &p in &g.parts {
                 m[p] = true;
             }
+            for &p in &g.joined {
+                m[p] = false;
+            }
             m
         })
         .collect();
@@ -781,7 +788,7 @@ pub fn chord_members(d: &mut Draft, cls: &Classification, index: &CutIndex, cand
                 }
                 match best {
                     Some((_, a, b)) if d.plain(a, b, g, BeamRole::Structure, None) => added += 1,
-                    _ => missing += 1,
+                    _ => { missing += 1; if std::env::var("FE_LOST").is_ok() { eprintln!("member without chord: {} kN at ({:.2}, {:.2}, {:.2}) part {} fw {} bw {}", (p.force_n * 1e-3).round(), at.x, at.y, at.z, p.part, fw.len(), bw.len()); } }
                 }
             }
         }

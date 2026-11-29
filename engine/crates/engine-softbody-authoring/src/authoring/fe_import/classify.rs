@@ -79,6 +79,10 @@ pub struct Group {
     pub kind: Kind,
     /// Its own FE parts (their surfaces and nodes are its geometry).
     pub parts: Vec<usize>,
+    /// Of `parts`, the components joined on to its welded one (bolted, riveted: fenders,
+    /// brackets, seat rails, the exhaust): its geometry and mass, but not its section steel,
+    /// since a bolted part passes along the car at most what its joins hold (rulebook §12, Y1).
+    pub joined: Vec<usize>,
     /// Every part it carries the mass of (its own and its trim).
     pub mass_kg: f64,
     pub cg: DVec3,

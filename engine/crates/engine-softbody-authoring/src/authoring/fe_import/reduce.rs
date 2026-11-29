@@ -241,7 +241,7 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     // the collision skin's surface nodes, once the structure, hardware and links are set
     // (they take the nearest nodes): each held to its part by beams, the FE mass again to
     // the nearest node (the wheels' share does not change)
-    let added = skin_nodes::add(&mut d, &cls, &surface.0, &budget);
+    let added = skin_nodes::add(&mut d, &cls, &surface, &budget);
     if added > 0 {
         mrep = mass::assign(s, &cls, &mut d)?;
     }
