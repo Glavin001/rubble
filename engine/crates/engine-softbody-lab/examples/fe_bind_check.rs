@@ -13,9 +13,20 @@
 //!   (`local:<CAR_DIR's name>/<pc>`, `RUBBLE_LOCAL_MODS` set to CAR_DIR's parent), and at
 //!   60 ms after impact and at the end each triangle's stretch (its longest edge over that
 //!   edge at rest): p50, p99, max, how many past [`V9`] and [`LONG`], the worst pieces;
+//! - depth into the wall at 60 ms and the end, by class of piece: `panels` (painted panels and
+//!   trim: deforming meshes, the paint limit is judged on these; the JSON's `paint_m`),
+//!   `glass`, `frames` (one frame for the piece: lamps, a lump's or a hub's meshes) and
+//!   `wheels` (tyres, rims, brakes on their hub's frame: Rubble's raycast wheels have no wall
+//!   contact, so a tyre reaching the wall plane is the wheel model's substitution, not a pass);
+//!   classes from the folder's `bind_report.json` and the visual's `visual.json`
+//!   (`--visual DIR`, default `CAR_DIR/../visual`);
+//! - `FRAMES`: one-frame pieces (not wheels') reaching past [`FRAME_FAR`] from their nodes,
+//!   with their FE parts (a grouping fault where a panel rides a hub's four nodes);
 //! - `--film DIR`: the rest, 60 ms and end frames as `tools/vehicle-gen/render_film.py`
 //!   reads a film (`mesh.bin`, `frame_000k.bin`, `scene.json`), for native stills:
-//!   `Blender -b --python engine/tools/vehicle-gen/render_film.py -- DIR DIR/film.mp4 --stills DIR/stills`.
+//!   `Blender -b --python engine/tools/vehicle-gen/render_film.py -- DIR DIR/film.mp4 --stills DIR/stills`;
+//!   `--film-front DIR` the same from the car's front-left three-quarter, the wall drawn as
+//!   its footprint (the side camera sits behind the wall's edge and the wall hides the front).
 use engine_softbody::crash_reference::{self as cr, Contact, CpuRunner, Jitter};
 use engine_softbody::explicit_beams::ExplicitBeams;
 use engine_softbody_authoring::authoring::skin::{deform, mat, ShowcaseVisual};
@@ -39,14 +50,83 @@ fn main() {
     }
 }
 
-struct Car {
+pub struct Car {
     pc_path: String,
     desc: engine_softbody::desc::SoftVehicleDesc,
     vis: ShowcaseVisual,
     report: flexmesh::FlexReport,
+    /// Per piece (the visual's order) what it is, for the depth rows.
+    class: Vec<Class>,
+    /// Per piece: its mesh's FE parts (`visual.json`'s `fe_parts`, when found), its binding's
+    /// method and its largest offset off its nodes (`bind_report.json`).
+    fe_parts: Vec<Vec<serde_json::Value>>,
+    method: Vec<String>,
+    lead: Vec<f64>,
 }
 
-fn load(dir: &Path) -> Result<Car, String> {
+/// What a piece is, for the depth rows: the paint limit is judged on `Panel` alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Class {
+    /// A deforming mesh (sheet or volume: painted panels, trim, interior, underbody).
+    Panel,
+    /// A pane (the glass bound).
+    Glass,
+    /// One frame for the piece, not a wheel's (lamps, a lump's or a hub's meshes).
+    Frame,
+    /// A wheel's tyre, rim or brake: one frame on its hub (Rubble's raycast wheel has no wall
+    /// contact, so these reach the wall plane by the wheel model, not the binding).
+    Wheel,
+}
+
+impl Class {
+    pub const ALL: [Class; 4] = [Class::Panel, Class::Glass, Class::Frame, Class::Wheel];
+    pub fn name(self) -> &'static str {
+        match self {
+            Class::Panel => "panels",
+            Class::Glass => "glass",
+            Class::Frame => "frames",
+            Class::Wheel => "wheels",
+        }
+    }
+}
+
+type Classes = (Vec<Class>, Vec<Vec<serde_json::Value>>, Vec<String>, Vec<f64>);
+
+/// Each piece's class from the folder's `bind_report.json` (the binding's method) and the
+/// visual's `visual.json` (its look: `visual` if given, else `CAR_DIR/../visual`), by the
+/// piece's mesh (its name after the `:`). Without them: wheels by name (`tyre`, `rim`,
+/// `brake`), the rest panels.
+fn classify(dir: &Path, visual: Option<&Path>, vis: &ShowcaseVisual) -> Classes {
+    let read = |p: PathBuf| std::fs::read(&p).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+    let br = read(dir.join("bind_report.json"));
+    let vj = read(visual.map(Path::to_path_buf).unwrap_or_else(|| dir.join("../visual")).join("visual.json"));
+    let find = |v: &Option<serde_json::Value>, mesh: &str| v.as_ref().and_then(|v| v["meshes"].as_array()).and_then(|ms| ms.iter().find(|m| m["mesh"] == mesh || m["name"] == mesh)).cloned();
+    let mut out: Classes = Default::default();
+    for (name, _, _) in &vis.pieces {
+        let mesh = name.split_once(':').map_or(name.as_str(), |x| x.1);
+        let b = find(&br, mesh);
+        let m = find(&vj, mesh);
+        let look = m.as_ref().and_then(|m| m["look"].as_str()).unwrap_or("").to_string();
+        let method = b.as_ref().and_then(|b| b["method"].as_str()).unwrap_or("").to_string();
+        let wheel = matches!(look.as_str(), "tyre" | "rim" | "brake") || (look.is_empty() && ["tyre", "rim", "brake"].iter().any(|w| mesh.starts_with(w)));
+        let class = if wheel {
+            Class::Wheel
+        } else if method == "rigid" || method == "frame" {
+            Class::Frame
+        } else if method == "glass" || look == "glass" {
+            Class::Glass
+        } else {
+            Class::Panel
+        };
+        out.0.push(class);
+        out.1.push(m.as_ref().and_then(|m| m["fe_parts"].as_array().cloned()).unwrap_or_default());
+        out.2.push(method);
+        out.3.push(b.as_ref().and_then(|b| b["lead_max_m"].as_f64()).unwrap_or(0.0));
+    }
+    out
+}
+
+pub fn load(dir: &Path, visual: Option<&Path>) -> Result<Car, String> {
     let read = |f: &str| std::fs::read(dir.join(f)).map_err(|e| format!("{}: {e}", dir.join(f).display()));
     let list: Vec<String> = serde_json::from_slice(&read("files.json")?).map_err(|e| format!("files.json: {e}"))?;
     let mut refs = Vec::new();
@@ -67,7 +147,8 @@ fn load(dir: &Path) -> Result<Car, String> {
     let skin = flexskin::SkinBytes::parse(&skin_bytes)?;
     let paint = glb::paint_of(&g).unwrap_or([0.5, 0.05, 0.04]);
     let (vis, report) = flexmesh::jbeam_visual_skin(&flex, &[], &desc, &probe, &meshes, &Default::default(), paint, Some(flexskin::SkinRef::Bytes(&skin)))?;
-    Ok(Car { pc_path, desc, vis, report })
+    let (class, fe_parts, method, lead) = classify(dir, visual, &vis);
+    Ok(Car { pc_path, desc, vis, report, class, fe_parts, method, lead })
 }
 
 fn quantile(v: &mut [f32], f: f32) -> f32 {
@@ -216,6 +297,80 @@ fn depth_in(boxes: &[(Vec3, Vec3)], p: &[Vec3]) -> f32 {
     d
 }
 
+/// How deep the skinned mesh `q` and the nodes `p` are in the wall, by class ([`Class`]): the
+/// deepest vertex of each class and its piece, the deepest node, and every piece past 10 mm.
+/// `paint_m` is the panels' (the paint limit is judged on painted panels and trim); the wheels'
+/// pieces ride their hub's frame and the raycast wheel has no wall contact (a substitution of
+/// the wheel model, not a pass), the frames' their part's one frame.
+fn depth_rows(car: &Car, boxes: &[(Vec3, Vec3)], p: &[Vec3], q: &[Vec3], label: &str) -> serde_json::Value {
+    let dn = depth_in(boxes, p);
+    let pieces = piece_of(&car.vis);
+    let ci = |c: Class| Class::ALL.iter().position(|&x| x == c).unwrap();
+    let mut per: Vec<(f32, usize)> = vec![(0.0, usize::MAX); Class::ALL.len()];
+    let mut deep: std::collections::BTreeMap<usize, (f32, usize)> = Default::default();
+    for (i, x) in q.iter().enumerate() {
+        let d = depth_in(boxes, std::slice::from_ref(x));
+        let k = pieces[i];
+        let c = ci(car.class[k]);
+        if d > per[c].0 {
+            per[c] = (d, i);
+        }
+        if d > 0.01 {
+            let e = deep.entry(k).or_default();
+            if d > e.0 {
+                *e = (d, i);
+            }
+        }
+    }
+    let at = |i: usize| car.vis.positions[i].map(|v| (v * 100.0).round() / 100.0);
+    let pname = |i: usize| if i == usize::MAX { "-".to_string() } else { car.vis.pieces[pieces[i]].0.clone() };
+    let rows: Vec<String> = Class::ALL.iter().enumerate().map(|(c, k)| format!("{} {:.1} mm ({})", k.name(), per[c].0 * 1e3, pname(per[c].1))).collect();
+    let mut by: Vec<(usize, (f32, usize))> = deep.into_iter().collect();
+    by.sort_by(|x, y| y.1 .0.total_cmp(&x.1 .0));
+    println!(
+        "DEPTH {label}: {}; deepest node {:.1} mm; pieces past 10 mm: {:?}",
+        rows.join(", "),
+        dn * 1e3,
+        by.iter().map(|(k, (d, i))| format!("{} [{}] {:.0} mm (rest {:?})", car.vis.pieces[*k].0, car.class[*k].name(), d * 1e3, at(*i))).collect::<Vec<_>>()
+    );
+    let pj: Vec<_> = by.iter().map(|(k, (d, i))| json!({"piece": car.vis.pieces[*k].0, "class": car.class[*k].name(), "depth_m": d, "rest": at(*i), "fe_parts": car.fe_parts[*k]})).collect();
+    let mut o = json!({"label": format!("depth, {label}"), "paint_m": per[ci(Class::Panel)].0, "node_m": dn, "all_m": per.iter().map(|x| x.0).fold(0.0, f32::max), "pieces": pj});
+    for (c, k) in Class::ALL.iter().enumerate() {
+        o[format!("{}_m", k.name())] = json!(per[c].0);
+        o[format!("{}_piece", k.name())] = json!(pname(per[c].1));
+    }
+    o
+}
+
+/// The one-frame pieces (not wheels') whose vertices reach far past the nodes their frame
+/// rides (the farthest vertex's distance to the nearest of its own nodes, at rest): a lamp is
+/// a few centimetres off its nodes; a panel grouped with a hub's four nodes is a grouping
+/// fault of the structure (its FE parts belong to a part with nodes under them).
+fn frame_reach(car: &Car) -> serde_json::Value {
+    let v = &car.vis;
+    let rest: Vec<Vec3> = v.node_rest.iter().map(|q| Vec3::from_array(*q)).collect();
+    let mut out = Vec::new();
+    for (k, (name, first, count)) in v.pieces.iter().enumerate().filter(|(k, _)| car.class[*k] == Class::Frame) {
+        let mut reach = 0f32;
+        for i in *first as usize..(first + count) as usize {
+            let x = Vec3::from_array(v.positions[i]);
+            let near = v.wt_node[v.wt_start[i] as usize..v.wt_start[i + 1] as usize].iter().map(|&j| rest[j as usize].distance(x)).fold(f32::MAX, f32::min);
+            reach = reach.max(near);
+        }
+        out.push((reach, k, name.clone()));
+    }
+    out.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let far: Vec<_> = out.iter().filter(|x| x.0 > FRAME_FAR).collect();
+    println!("FRAMES {} one-frame pieces (not wheels'); reaching past {FRAME_FAR} m from their nodes: {}", out.len(), far.len());
+    for (r, k, n) in &far {
+        println!("  {n}: {:.2} m ({}; FE parts {})", r, car.method[*k], car.fe_parts[*k].iter().map(|v| v.to_string()).collect::<Vec<_>>().join(" "));
+    }
+    json!(out.iter().map(|(r, k, n)| json!({"piece": n, "reach_m": r, "method": car.method[*k], "lead_m": car.lead[*k], "fe_parts": car.fe_parts[*k]})).collect::<Vec<_>>())
+}
+
+/// A one-frame piece reaching past this from its nodes is listed (m).
+const FRAME_FAR: f32 = 0.30;
+
 /// How far `q` is inside the boxes along the nearest face (negative: outside, the distance
 /// to the nearest face's plane where only that axis is outside).
 fn signed_depth(boxes: &[(Vec3, Vec3)], q: Vec3) -> f32 {
@@ -357,7 +512,12 @@ fn crash(dir: &Path, car: &Car) -> Result<(Vec<(String, f32, Vec<Vec3>)>, Vec<(V
 }
 
 /// A film for `render_film.py`: the visual's colours and triangles, one frame per entry.
-fn film(out: &Path, v: &ShowcaseVisual, frames: &[Vec<Vec3>], boxes: &[(Vec3, Vec3)]) -> Result<(), String> {
+///
+/// `front`: from the car's front-left three-quarter (`render_film.py`'s camera for a `pole`
+/// scene, 6 m ahead and 6 m to the left of the car's start, which would be behind the wall), the
+/// wall drawn as a 2 cm slab on the ground over its footprint, so its face is marked and the
+/// car's front is seen against it.
+fn film(out: &Path, v: &ShowcaseVisual, frames: &[Vec<Vec3>], boxes: &[(Vec3, Vec3)], front: bool) -> Result<(), String> {
     std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
     let mut b: Vec<u8> = Vec::new();
     b.extend_from_slice(&(v.positions.len() as u32).to_le_bytes());
@@ -375,20 +535,36 @@ fn film(out: &Path, v: &ShowcaseVisual, frames: &[Vec<Vec3>], boxes: &[(Vec3, Ve
         let buf: Vec<u8> = p.iter().flat_map(|q| q.to_array()).flat_map(|x| if x.is_finite() { x } else { 0.0 }.to_le_bytes()).collect();
         std::fs::write(out.join(format!("frame_{k:04}.bin")), buf).map_err(|e| e.to_string())?;
     }
-    let obstacles: Vec<serde_json::Value> = boxes.iter().map(|(c, h)| json!({"box": {"centre": c.to_array(), "half": h.to_array()}})).collect();
-    let scene = json!({"scene": "wall", "design": "fe", "continuous": false, "dt": 0.0, "frames": frames.len(), "camera": "side", "obstacles": obstacles});
+    let obstacles: Vec<serde_json::Value> = boxes
+        .iter()
+        .map(|(c, h)| {
+            if front {
+                json!({"box": {"centre": [c.x, 0.01, c.z], "half": [h.x, 0.01, h.z]}})
+            } else {
+                json!({"box": {"centre": c.to_array(), "half": h.to_array()}})
+            }
+        })
+        .collect();
+    let (sc, note) = if front { ("pole", "a wall crash seen from the front-left three-quarter (render_film.py's pole camera); the wall drawn as its footprint, 2 cm tall") } else { ("wall", "") };
+    let scene = json!({"scene": sc, "note": note, "design": "fe", "continuous": false, "dt": 0.0, "frames": frames.len(), "camera": "side", "obstacles": obstacles});
     std::fs::write(out.join("scene.json"), serde_json::to_string_pretty(&scene).unwrap()).map_err(|e| e.to_string())
 }
 
 fn run() -> Result<(), String> {
     let a: Vec<String> = std::env::args().skip(1).collect();
+    check(&a).map(|_| ())
+}
+
+/// The whole check on the arguments as the command line gives them (`CAR_DIR [--crash] ...`):
+/// what `--json` writes.
+pub fn check(a: &[String]) -> Result<serde_json::Value, String> {
     let opt = |k: &str| a.iter().position(|x| x == k).and_then(|i| a.get(i + 1)).cloned();
-    let dir = PathBuf::from(a.first().filter(|x| !x.starts_with("--")).ok_or("usage: fe_bind_check CAR_DIR [--crash] [--film DIR] [--json FILE]")?);
+    let dir = PathBuf::from(a.first().filter(|x| !x.starts_with("--")).ok_or("usage: fe_bind_check CAR_DIR [--crash] [--film DIR] [--film-front DIR] [--visual DIR] [--json FILE]")?);
     let t0 = std::time::Instant::now();
-    let car = load(&dir)?;
+    let car = load(&dir, opt("--visual").as_deref().map(Path::new))?;
     println!("loaded {} in {:.1} s: {} flexbodies", dir.display(), t0.elapsed().as_secs_f32(), car.report.flexbodies);
-    let mut out = json!({"rest": rest(&car)});
-    if a.iter().any(|x| x == "--crash") || opt("--film").is_some() || opt("--skin-film").is_some() {
+    let mut out = json!({"rest": rest(&car), "frames": frame_reach(&car)});
+    if a.iter().any(|x| x == "--crash") || opt("--film").is_some() || opt("--film-front").is_some() || opt("--skin-film").is_some() {
         let (frames, boxes, tris, metrics) = crash(&dir, &car)?;
         out["s11"] = metrics;
         let mut drawn = Vec::new();
@@ -398,27 +574,7 @@ fn run() -> Result<(), String> {
             if label != "rest" {
                 st.push(stretch(&car.vis, &q, &format!("{label} (t {t:.3} s)")));
                 st.push(skin_stretch(&tris, &frames[0].2, p, &format!("collision skin, {label}")));
-                let (dp, dn) = (depth_in(&boxes, &q), depth_in(&boxes, p));
-                let pieces = piece_of(&car.vis);
-                let mut deep: std::collections::BTreeMap<&str, (f32, usize)> = Default::default();
-                for (i, x) in q.iter().enumerate() {
-                    let d = depth_in(&boxes, std::slice::from_ref(x));
-                    if d > 0.01 {
-                        let e = deep.entry(car.vis.pieces[pieces[i]].0.as_str()).or_default();
-                        if d > e.0 {
-                            *e = (d, i);
-                        }
-                    }
-                }
-                // each piece's deepest vertex, and where it is at rest
-                let at = |i: usize| car.vis.positions[i].map(|v| (v * 100.0).round() / 100.0);
-                println!("DEPTH {label}: deepest paint vertex {:.1} mm into the wall, deepest node {:.1} mm; pieces past 10 mm: {:?}", dp * 1e3, dn * 1e3, deep.iter().map(|(k, (d, i))| format!("{k} {:.0} mm (rest {:?})", d * 1e3, at(*i))).collect::<Vec<_>>());
-                // and in the JSON, deepest first: which piece leads the paint into the wall and
-                // from where (the end nodes it needs)
-                let mut by: Vec<(&&str, &(f32, usize))> = deep.iter().collect();
-                by.sort_by(|x, y| y.1 .0.total_cmp(&x.1 .0));
-                let pj: Vec<_> = by.iter().map(|(k, (d, i))| json!({"piece": k, "depth_m": d, "rest": at(*i)})).collect();
-                st.push(json!({"label": format!("depth, {label}"), "paint_m": dp, "node_m": dn, "pieces": pj}));
+                st.push(depth_rows(&car, &boxes, p, &q, label));
                 if let Some(n) = opt("--probe").and_then(|x| x.parse::<usize>().ok()) {
                     probe(&car, &boxes, p, &q, n);
                 }
@@ -435,17 +591,19 @@ fn run() -> Result<(), String> {
                 indices: tris.iter().flatten().copied().collect(),
                 ..Default::default()
             };
-            film(Path::new(&f), &sk, &frames.iter().map(|x| x.2.clone()).collect::<Vec<_>>(), &boxes)?;
+            film(Path::new(&f), &sk, &frames.iter().map(|x| x.2.clone()).collect::<Vec<_>>(), &boxes, false)?;
         }
-        if let Some(f) = opt("--film") {
-            let movie: Vec<Vec<Vec3>> = MOVIE.lock().unwrap().iter().map(|p| deform(&car.vis, p).0).collect();
-            film(Path::new(&f), &car.vis, if movie.is_empty() { &drawn } else { &movie }, &boxes)?;
-            println!("film: {f} ({} frames: {:?})", drawn.len(), frames.iter().map(|f| f.0.clone()).collect::<Vec<_>>());
+        let movie: Vec<Vec<Vec3>> = if opt("--film").is_some() || opt("--film-front").is_some() { MOVIE.lock().unwrap().iter().map(|p| deform(&car.vis, p).0).collect() } else { Vec::new() };
+        for (flag, front) in [("--film", false), ("--film-front", true)] {
+            if let Some(f) = opt(flag) {
+                film(Path::new(&f), &car.vis, if movie.is_empty() { &drawn } else { &movie }, &boxes, front)?;
+                println!("film: {f} ({} frames{})", if movie.is_empty() { drawn.len() } else { movie.len() }, if front { ", front-left three-quarter" } else { "" });
+            }
         }
     }
     if let Some(f) = opt("--json") {
         std::fs::write(&f, serde_json::to_string_pretty(&out).unwrap()).map_err(|e| format!("{f}: {e}"))?;
     }
     println!("done in {:.1} s", t0.elapsed().as_secs_f32());
-    Ok(())
+    Ok(out)
 }

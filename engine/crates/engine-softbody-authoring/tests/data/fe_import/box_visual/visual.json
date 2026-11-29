@@ -2,7 +2,7 @@
  "format": 1,
  "name": "box_car",
  "glb": "box_car.glb",
- "note": "Trimmed from selftest_visual.py's run with the reduction's groups (6,000 triangles) on our own box car: the fields fe_import::bind reads.",
+ "note": "Trimmed from fe_visual.py on our own box car (tests/data/fe_import/box_car, 6,000 triangles, default groups: the reduction's): the fields fe_import::bind reads.",
  "meshes": [
   {
    "name": "body",
