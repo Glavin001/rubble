@@ -255,12 +255,23 @@ def close(ob, prep, thick, pinch, back_seen, inner_ratio, collection, seen_any=N
         if ratio >= 1.0:
             out["inner_full_faces"] += len(Fs)
         Wk, Gk, inner_of = got
+        if len(Wk):
+            if tree is None:
+                tree = BVHTree.FromPolygons([tuple(x) for x in V[used]], [tuple(int(j) for j in f) for f in remap[Fs]])
+            out["inner_vertices_pulled"] = out.get("inner_vertices_pulled", 0) + _pull_behind(tree, Wk)
+        rim = _rim(open_dir, inner_of)
+        # a piece curled tighter than its thickness can still close inside out: drawn again
+        # on its own topology at half, then a quarter of its thickness
+        for scale in (0.5, 0.25, 0.1):
+            if _volume(V, Wk, base, np.concatenate([Fs, Gk[:, ::-1], rim])) >= 0:
+                break
+            Wi = vs._offset(V[used], remap[Fs], used.copy(), V, used, t * scale, n_out, even)
+            Wk, Gk, inner_of = _join(Wi, remap[Fs], used.copy(), pinch, base)
+            rim = _rim(open_dir, inner_of)
+            out["thinned_islands"] = out.get("thinned_islands", 0) + 1
         Vin.append(Wk)
         Fin.append(Gk[:, ::-1])
-        a, b = open_dir[:, 0], open_dir[:, 1]
-        a2, b2 = inner_of[a], inner_of[b]
-        rim = np.concatenate([np.stack([b, a, a2], 1), np.stack([b, a2, b2], 1)])
-        rims.append(rim[(rim[:, 0] != rim[:, 1]) & (rim[:, 1] != rim[:, 2]) & (rim[:, 0] != rim[:, 2])])
+        rims.append(rim)
         base += len(Wk)
     if not Vin:
         if dropped[1] or out.get("solid_islands_turned"):
@@ -294,6 +305,40 @@ def _bend_clamp(V, F, t, n, even, sv, k=0.6):
     cut = sv & (t * even > cap)
     t[cut] = cap[cut] / even[cut]
     return int(cut.sum())
+
+
+def _rim(open_dir, inner_of):
+    """Two triangles per border edge (outer a->b to its inner copy), one where an end is
+    pinched (its inner copy is itself), none where both are."""
+    a, b = open_dir[:, 0], open_dir[:, 1]
+    a2, b2 = inner_of[a], inner_of[b]
+    rim = np.concatenate([np.stack([b, a, a2], 1), np.stack([b, a2, b2], 1)])
+    return rim[(rim[:, 0] != rim[:, 1]) & (rim[:, 1] != rim[:, 2]) & (rim[:, 0] != rim[:, 2])]
+
+
+def _volume(V, Wk, base, G):
+    """Signed volume of the closed piece G (global ids: outer vertices below len(V), its
+    own inner ones from `base`)."""
+    own = G < len(V)
+    X = np.where(own[:, :, None], V[np.where(own, G, 0)], Wk[np.where(own, 0, G - base)] if len(Wk) else 0.0)
+    X = X - X.reshape(-1, 3).mean(0)
+    return float(np.einsum("ij,ij->i", X[:, 0], np.cross(X[:, 1], X[:, 2])).sum())
+
+
+def _pull_behind(tree, W, gap=2e-4):
+    """An inner vertex lying in front of its sheet's outer face (where the offset of a
+    tight fold or a coarse inner face crosses it) is moved back along the nearest outer
+    face's normal to `gap` behind it. Returns the vertices moved."""
+    n = 0
+    for i in range(len(W)):
+        hit = tree.find_nearest(Vector(tuple(W[i])))
+        if hit[0] is None:
+            continue
+        s = (Vector(tuple(W[i])) - hit[0]).dot(hit[1])
+        if s > -gap:
+            W[i] = np.array(W[i]) - np.array(hit[1]) * (s + gap)
+            n += 1
+    return n
 
 
 def _join(Wi, G, src, pinch, base):
