@@ -210,9 +210,18 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     }
     let carrier = cls.groups.iter().position(|g| g.kind == Kind::Frame).unwrap_or(0);
     seeds[carrier].extend(wheels::seeds(&cls));
+    let index = CutIndex::new(s.cut_mesh());
     let surface = skin_surface::outer_samples(s, &cls);
     // one node budget for the whole car, before any node is placed (`budget`)
     let mut budget = Budget::plan(&cls, &surface.0);
+    // members first (rulebook N10): after the mounts, the real members' bays, within
+    // members::MEMBER_SHARE of the group's count
+    if std::env::var("FE_MEMBERS").is_ok_and(|v| v == "1") {
+        for (g, m) in super::members::seeds(&cls, &index).into_iter().enumerate() {
+            let most = (super::members::MEMBER_SHARE * budget.count(g).unwrap_or(0) as f64) as usize;
+            seeds[g].extend(super::members::within(m, most));
+        }
+    }
     let outer: Vec<Vec<DVec3>> = surface.0.iter().map(|v| v.iter().filter(|x| x.kind != skin_surface::GLASS).map(|x| x.p).collect()).collect();
     let need = |g: usize, have: &[DVec3]| -> usize {
         let sym = cls.groups[g].kind != Kind::Door;
@@ -259,7 +268,6 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     }
     hardware::support_share(&mut d, &sites);
     // every part's beams are made: yields from the real sections (the skin's holds too)
-    let index = CutIndex::new(s.cut_mesh());
     // every real member a chord along it (Y1), then the yields
     let member_chords = strength_wire::chord_members(&mut d, &cls, &index, &cands);
     let mut srep = strength_wire::assign(&mut d, &cls, &index, &o.strength);
@@ -289,6 +297,7 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
         .collect();
     let mut rep = report::report(s, &cls, &d, &car, &sites, mrep, topo, skin_rep, driven, &members);
     rep.rules.extend(strength_wire::rules(&srep, &cls));
+    rep.rules.push(super::mount_check::rule(&cls, &d));
     if srep.enabled {
         rep.substitutions.retain(|x| !x.starts_with("yield:"));
         rep.substitutions.push(format!("yield: from the real sections (strength module; braces {:?}, crash rate {}); beams with no steel between their nodes keep the placeholder (connect::yield_for)", srep.braces, if srep.crash_rate { "applied" } else { "not applied" }));

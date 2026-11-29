@@ -159,6 +159,7 @@ crash box: three M10 10.9 bolts' proof load, 144 kN (estimate; front-load-path.m
 | P11 | Failure ladder: toe link bends (85 kN) < arm bends (155) < wheel leaves (168) < strut breaks (180) < toe link breaks (250) < arm breaks (300) < subframe leaves (400 per beam) | H | Study rule 17, §10.5; `engine-vehiclegen/tests/mechanical.rs` | — |
 | P12 | Subframe mounts on the rail stations above its own corners, not on the crash box, radiator support or apron | B (switch `subframe_mounts_off_crash_box`, off) | Lessons §25.1; front-load-path.md §3.1 rule 7 | FE subframe bolt locations |
 | P13 | Passive members (`breakGroupType` 1) for rests and straps that go with a part: 3–10 % of grouped beams | B | Study §5.2 | — |
+| P15 | A mount node's own beams hold its parked load: Σ yield × \|cos\| to the vertical ≥ 1.5 × the static load its links bring (hub: the wheel's static load; lump: its weight) | H | EN 1990 6.4.3.2 (dead-load factor); §12 "Mounts" (2026-11-29) | the FE joins locate the mounts |
 | P14 | Parked 3 s on raycast wheels: drift ≤ 5 mm of design, 0 broken, 0 bent, lowest point within 30 mm of the ground | H | Lessons §18 (`every_design`) | — |
 
 ## 6. Collision skin
@@ -546,3 +547,45 @@ radius from its centre is not the hub's (a Camry rear seat bracket drew the rear
 parts into the rear hubs), and the suspension walk does not cross a part joined to a heavy part
 that is neither body nor running gear (the drive shaft led it into the Camry's engine: 39 kg of
 null shells, manifold, alternator and pump on the front hubs).
+
+### 12.x Mounts, members first and the box car's mount structure (2026-11-29)
+
+**P15 (new, H): a mount node's beams hold the parked load.** `fe_import::mount_check`: each
+held group (hub, lump, subframe) puts its static weight on the carrier nodes its links land on
+(a hub its wheel's static load, the car's weight split between the axles by the centre of mass;
+a lump its own mass), shared among its links by the square of each link's vertical cosine. At
+each carrier node the capacity is the sum of its own group's beams' yield × |cos| to the
+vertical. Band: capacity / load ≥ 1.5, the dead-load factor of structural design (EN 1990
+6.4.3.2, 1.35-1.5 on permanent load). A node whose beams all lie flat (a mount on a 1 mm floor
+pan) has almost none: a failure is a conversion fault (the mount on the wrong steel), never a
+yield to raise. Box car: 8.6 at `b8r` (5.2 kN against 0.6 kN).
+
+**The box car had no rear mount structure** (`fe_import_reduce::it_parks_for_1_s`, 20.8 mm at
+`b8l`, the C pillar; `b31c`, the floor's middle, carried the rear hubs' links and yielded
+parked: 0.1-1.7 kN chords of a 1 mm pan). `make_box_car.py` now has what a real car has: a
+shock tower on each rear rail over the axle (100 × 70 mm box, 1.6 mm, on a nodal rigid body to
+the rail's top wall), a rear cross member between the rails at the axle, the seat cross member
+welded sill to sill (it floated on the pan) and a tunnel (200 × 150 mm box, firewall to the
+seat cross member). Parked drift 20.8 → 5.3 mm (`b19c`, the pan's middle on the tunnel's
+bottom wall: no node on the tunnel's top). Not yet ≤ 5 mm: see "members first".
+
+**Y3: a beam that stands for no member is a brace.** A structure beam with no steel chord at
+its nodes takes the brace share of its group's p50 chord; it now also counts in Y3's cap
+(the braces crossing a cut carry at most 0.10 of its steel), as a brace does. It escaped the
+cap before (the box car's roof: about 30 such beams at 0.6 kN crossed one cut, coarse/real 1.32).
+The box car's station at the firewall (z -0.65, the front rails' rear ends, 80-100 kN of steel
+no chord stands for) is 0.748 against 0.75: Y1 fails there by 0.002.
+
+**Members first (N10 placement; measured, not adopted: `FE_MEMBERS=1`).** `fe_import::members`:
+after the mount sites, at cuts every 0.40 m along the car (and across it for cross members) each
+closed cell of the body's steel of 30 kN or more gets nodes at two opposite corners of its
+section, strongest first, within half the group's count; the farthest-point sample fills the
+rest. On the box car it brings the judged Y1 stations to 0.92-1.16 (from 0.75-1.32) but parks
+13-16 mm: the front rails' noses get many light nodes (0.5 kg), so at the per-node stability
+budget (Σ k/m ≤ 8.5e6 s⁻²) each chord is 0.39 MN/m and the 0.9 m cantilever of a 110 mm deep
+truss sags elastically under the hood and its own steel (W L³ / 3EI with EI ≈ 0.5 kN·m² a rail:
+about 25 mm). What blocks adoption is depth, not count: a member's nodes need a second load path
+above it (the upper rail, apron, strut tower: what the box car lacks and real cars have), and the
+placement must keep nodes heavy enough where the members are light (N5's floor). Next: members
+first with the cantilever's depth (an upper node per bay where a second member runs above
+within 0.5 m), then the fleet.

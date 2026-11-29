@@ -577,7 +577,7 @@ fn set_yields(d: &mut Draft, el: &[usize], masks: &[Vec<bool>], index: &CutIndex
     // across the car where theirs is more, each brace crossing it is scaled down to that
     let mut scale: BTreeMap<usize, f64> = BTreeMap::new();
     for &(z, r) in &rgrid {
-        let cross: Vec<(usize, f64)> = brace_yield.keys().filter(|&&i| d.beams[i].role == BeamRole::Brace).filter_map(|&i| {
+        let cross: Vec<(usize, f64)> = brace_yield.keys().filter_map(|&i| {
             let (p, q) = (d.p(d.beams[i].a), d.p(d.beams[i].b));
             ((p.z - z) * (q.z - z) < 0.0).then(|| (i, (q.z - p.z).abs() / p.distance(q)))
         }).collect();
@@ -605,14 +605,14 @@ fn set_yields(d: &mut Draft, el: &[usize], masks: &[Vec<bool>], index: &CutIndex
 /// cross member or a panel lying in the cut's plane has its walls cut along their length, the
 /// Camry's 3.6-4.5 MN spikes at the dash and seat cross members, and carries no load along
 /// the car), the body's extents (z from its front to its back) and the window about them.
-struct Window {
-    mask: Vec<bool>,
-    c: [f64; 2],
-    half: [f64; 2],
-    z: [f64; 2],
+pub(super) struct Window {
+    pub(super) mask: Vec<bool>,
+    pub(super) c: [f64; 2],
+    pub(super) half: [f64; 2],
+    pub(super) z: [f64; 2],
 }
 
-fn window(cls: &Classification, index: &CutIndex, masks: &[Vec<bool>]) -> Option<Window> {
+pub(super) fn window(cls: &Classification, index: &CutIndex, masks: &[Vec<bool>]) -> Option<Window> {
     let body = cls.groups.first()?;
     let mut mask = vec![false; index.mesh.part_steel.len()];
     for (g, gr) in cls.groups.iter().enumerate() {

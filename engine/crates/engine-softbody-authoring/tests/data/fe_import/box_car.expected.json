@@ -9,22 +9,22 @@
   "ground_z": 50.0
  },
  "mass": {
-  "total_kg": 800.5268685873671,
+  "total_kg": 814.1541545873672,
   "cg_m": [
-   -1.0658141036401503e-17,
-   0.4734630749080226,
-   -0.591905448307365
+   -7.105427357601002e-18,
+   0.47191086684632977,
+   -0.6156587031571898
   ],
   "inertia_kgm2": {
-   "xx": 1243.0479281932128,
-   "yy": 1384.1495934185693,
-   "zz": 248.29116600365168,
-   "xy": -5.4569682106375695e-15,
-   "xz": -1.8189894035458565e-14,
-   "yz": -39.256589661297504
+   "xx": 1279.062636336179,
+   "yy": 1421.39544405418,
+   "zz": 250.2111986454078,
+   "xy": -1.8189894035458565e-15,
+   "xz": -1.4551915228366852e-14,
+   "yz": -40.50498576453142
   },
   "layers_kg": {
-   "elements": 740.5268685873672,
+   "elements": 754.1541545873671,
    "part_added": 50.0,
    "point": 10.0,
    "excluded": 353.25000000000006
@@ -52,6 +52,18 @@
   "104": {
    "name": "rear rail r",
    "mass_kg": 5.4259200000000005,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.0016
+  },
+  "105": {
+   "name": "rear shock tower l",
+   "mass_kg": 1.7081600000000003,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.0016
+  },
+  "106": {
+   "name": "rear shock tower r",
+   "mass_kg": 1.7081600000000003,
    "added_mass_kg": 0.0,
    "thickness_m": 0.0016
   },
@@ -141,9 +153,21 @@
   },
   "153": {
    "name": "floor cross member",
-   "mass_kg": 3.9187200000000004,
+   "mass_kg": 4.220160000000001,
    "added_mass_kg": 0.0,
    "thickness_m": 0.0012
+  },
+  "154": {
+   "name": "rear cross member",
+   "mass_kg": 4.139776,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.0016
+  },
+  "155": {
+   "name": "tunnel",
+   "mass_kg": 5.76975,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.001
   },
   "160": {
    "name": "roof",
@@ -341,13 +365,33 @@
   },
   {
    "a": 103,
+   "b": 105,
+   "kind": "rigid_body"
+  },
+  {
+   "a": 103,
    "b": 110,
    "kind": "spotweld"
+  },
+  {
+   "a": 103,
+   "b": 154,
+   "kind": "rigid_body"
+  },
+  {
+   "a": 104,
+   "b": 106,
+   "kind": "rigid_body"
   },
   {
    "a": 104,
    "b": 110,
    "kind": "spotweld"
+  },
+  {
+   "a": 104,
+   "b": 154,
+   "kind": "rigid_body"
   },
   {
    "a": 110,
@@ -380,6 +424,11 @@
    "kind": "spotweld"
   },
   {
+   "a": 110,
+   "b": 155,
+   "kind": "spotweld"
+  },
+  {
    "a": 111,
    "b": 131,
    "kind": "rigid_body"
@@ -390,6 +439,11 @@
    "kind": "rigid_body"
   },
   {
+   "a": 111,
+   "b": 153,
+   "kind": "rigid_body"
+  },
+  {
    "a": 112,
    "b": 132,
    "kind": "rigid_body"
@@ -397,6 +451,16 @@
   {
    "a": 112,
    "b": 134,
+   "kind": "rigid_body"
+  },
+  {
+   "a": 112,
+   "b": 153,
+   "kind": "rigid_body"
+  },
+  {
+   "a": 120,
+   "b": 155,
    "kind": "rigid_body"
   },
   {
@@ -490,6 +554,11 @@
    "kind": "tied_contact"
   },
   {
+   "a": 153,
+   "b": 155,
+   "kind": "rigid_body"
+  },
+  {
    "a": 171,
    "b": 181,
    "kind": "extra_nodes"
@@ -565,8 +634,8 @@
   }
  ],
  "counts": {
-  "nodes": 9997,
-  "shells": 7010,
+  "nodes": 10501,
+  "shells": 7482,
   "solids": 1536,
   "beams": 36
  }
