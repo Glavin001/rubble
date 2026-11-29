@@ -30,7 +30,7 @@
 //!       fracture-gpu only, the fracture world's options (`threshold::FractureOptions`;
 //!       unset: the profile's own):
 //!       [--contact-fracture on|off] [--strike hertz|analytic|analytic-no-work|radial:MM]
-//!       [--strike-prediction on|off] [--impact-response off|static|dynamic]
+//!       [--strike-prediction on|off] [--impact-response off|static|dynamic|split|pulse|energy]
 //!       [--toi-ccd on|off] [--crush on|off]; `--config blast_gpu` runs vibe-land's GPU
 //!       stress solver deciding the bonds, and with it [--section-bending on|off] (a
 //!       measurement, off by default: the solver's bending from each bond's own section,
@@ -135,7 +135,10 @@ fn fracture_flag(flag: &str, v: &str) -> bool {
                 "off" => None,
                 "static" => Some(ImpactResponse { pulse: PulseModel::Static, ..ImpactResponse::default() }),
                 "dynamic" => Some(ImpactResponse { pulse: PulseModel::Dynamic, ..ImpactResponse::default() }),
-                _ => panic!("--impact-response {v}: off, static or dynamic"),
+                "split" => Some(ImpactResponse { pulse: PulseModel::Split, ..ImpactResponse::default() }),
+                "pulse" => Some(ImpactResponse { pulse: PulseModel::Pulse, ..ImpactResponse::default() }),
+                "energy" => Some(ImpactResponse { pulse: PulseModel::Energy, ..ImpactResponse::default() }),
+                _ => panic!("--impact-response {v}: off, static, dynamic, split, pulse or energy"),
             }
         }
         _ => return false,
