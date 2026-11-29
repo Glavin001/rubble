@@ -49,6 +49,19 @@ pub const CREASE_REACH: f64 = 0.03;
 /// rigidifiers (parked 115 mm off), at 0.3 10 mm, at 0.2 3.7 mm (rulebook P14: 5 mm).
 pub const SKIN_SHARE: f64 = 0.2;
 
+/// The most of a part's count its skin's surface nodes may take, by what the part's structure
+/// needs (see [`SKIN_SHARE`]; `FE_SKIN_SHARE_<KIND>` overrides it for a measurement).
+pub fn skin_share(kind: Kind, name: &str) -> f64 {
+    let (key, v) = match kind {
+        Kind::Body => ("BODY", SKIN_SHARE),
+        Kind::Door => ("DOOR", SKIN_SHARE),
+        Kind::Hood | Kind::Trunk => ("LID", SKIN_SHARE),
+        Kind::Bumper if super::bumper::is_cover(kind, name) => ("COVER", 0.5),
+        _ => ("OTHER", SKIN_SHARE),
+    };
+    std::env::var(format!("FE_SKIN_SHARE_{key}")).ok().and_then(|x| x.parse().ok()).unwrap_or(v)
+}
+
 /// One part's budget.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct PartBudget {
@@ -65,6 +78,10 @@ pub struct PartBudget {
     /// Placed as structure; the skin's share.
     pub structure: usize,
     pub skin: usize,
+    /// The most of `count` the skin may take ([`skin_share`]) past [`SKIN_SHARE`], leaving the
+    /// structure at least `structure_least` ([`least`]).
+    pub skin_share: f64,
+    pub structure_least: usize,
     /// Rules this part's count does not meet, with why.
     pub yields: Vec<String>,
 }
@@ -127,7 +144,7 @@ pub fn part(name: &str, kind: Kind, mass_kg: f64, samples: &[Sample]) -> PartBud
     let n_geom = area / (0.75f64.sqrt() * EDGE * EDGE) + crease / (2.0 * EDGE);
     let r = crate::flexskin::R_MIN;
     let n_bind = 5.0 * area / (std::f64::consts::PI * r * r);
-    let mut pb = PartBudget { group: name.into(), area_m2: area, crease_m: crease, n_geom, n_bind, ..Default::default() };
+    let mut pb = PartBudget { group: name.into(), area_m2: area, crease_m: crease, n_geom, n_bind, skin_share: skin_share(kind, name), structure_least: if super::bumper::is_cover(kind, name) { super::bumper::COVER_LEAST as usize } else { least(kind) as usize }, ..Default::default() };
     let want = n_geom.max(n_bind);
     let Some((band, kg)) = bands(kind) else {
         // a frame: its mass at 6 kg a node, at least 30 (no band in the rulebook)
@@ -191,7 +208,10 @@ impl Budget {
     }
     /// The skin's most for a part's structure of `structure` nodes.
     pub fn skin_most(&self, g: usize) -> usize {
-        self.count(g).map_or(0, |n| (SKIN_SHARE * n as f64).floor() as usize)
+        self.parts.get(g).and_then(|p| p.as_ref()).map_or(0, |p| {
+            let base = (SKIN_SHARE * p.count as f64).floor() as usize;
+            base.max(((p.skin_share * p.count as f64).floor() as usize).min(p.count.saturating_sub(p.structure_least)))
+        })
     }
     /// How many more nodes group `g` may take with `have` (rigidifiers not counted); a group
     /// with no budget takes none.

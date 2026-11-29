@@ -140,6 +140,62 @@ fn brace_flat(d: &mut Draft, cls: &Classification, g: usize, new: &[usize]) {
     }
 }
 
+/// Rulebook B2 by construction: a node of part `g` that is no corner of a beamed tetrahedron
+/// of its part (`report::in_tetra`) once the skin's nodes took their share of the count (a
+/// cover's lower nodes, the Rogue's and the Yaris's `bpr0`, `bpr1`) gets one: two of its own
+/// neighbours and a third node of the part within [`OUT_OF_PLANE_REACH`], the fewest new
+/// beams first, then the fullest tetrahedron (volume over its longest edge cubed, at least
+/// twice `connect::TETRA_MIN`); on a symmetric part on the node's own side, mirrored
+/// (`left`: the left half and the centre plane only).
+fn close_tetra(d: &mut Draft, cls: &Classification, g: usize, left: bool) {
+    let kind = d.groups[g].kind;
+    let role = if matches!(kind, Kind::Body | Kind::Frame) { BeamRole::Structure } else { BeamRole::Panel };
+    let sym = kind != Kind::Door;
+    let side = |p: DVec3, q: DVec3| !sym || p.x * q.x >= 0.0 || q.x == 0.0;
+    for f in d.of(g) {
+        let pf = d.p(f);
+        if (left && sym && pf.x < 0.0) || super::report::in_tetra(d, f) {
+            continue;
+        }
+        // its own neighbours first (any node of the part within reach on its side)
+        let mut near: Vec<usize> = d.of(g).into_iter().filter(|&m| m != f && side(pf, d.p(m)) && (d.has(f, m) || (MIN_BEAM..=OUT_OF_PLANE_REACH).contains(&d.len(f, m)))).collect();
+        near.sort_by(|&x, &y| (!d.has(f, x), d.len(f, x)).partial_cmp(&(!d.has(f, y), d.len(f, y))).unwrap().then(x.cmp(&y)));
+        near.truncate(24);
+        let mut best: Option<(usize, f64, [usize; 3])> = None;
+        for (i, &a) in near.iter().enumerate() {
+            for (j, &b) in near.iter().enumerate().skip(i + 1) {
+                for &c in &near[j + 1..] {
+                    let pairs = [(f, a), (f, b), (f, c), (a, b), (a, c), (b, c)];
+                    if pairs.iter().any(|&(x, y)| !d.has(x, y) && (d.len(x, y) < MIN_BEAM || d.len(x, y) > OUT_OF_PLANE_REACH || !side(d.p(x), d.p(y)))) {
+                        continue;
+                    }
+                    let (pa, pb, pc) = (d.p(a), d.p(b), d.p(c));
+                    let v = (pa - pf).dot((pb - pf).cross(pc - pf)).abs() / 6.0;
+                    let l = [pa - pf, pb - pf, pc - pf, pb - pa, pc - pa, pc - pb].iter().map(|e| e.length()).fold(0.0, f64::max);
+                    let q = v / l.powi(3);
+                    if q < 2.0 * super::connect::TETRA_MIN {
+                        continue;
+                    }
+                    let new = pairs.iter().filter(|&&(x, y)| !d.has(x, y)).count();
+                    if best.is_none_or(|(bn, bq, _)| new < bn || (new == bn && q > bq)) {
+                        best = Some((new, q, [a, b, c]));
+                    }
+                }
+            }
+        }
+        if std::env::var("FE_SKIN_DEBUG").is_ok() {
+            eprintln!("close tetra {}: {:?}", d.nodes[f].name, best.map(|(n, q, t)| (n, q, t.map(|k| d.nodes[k].name.clone()))));
+        }
+        let Some((_, _, [a, b, c])) = best else { continue };
+        for (x, y) in [(f, a), (f, b), (f, c), (a, b), (a, c), (b, c)] {
+            if !d.has(x, y) {
+                let yv = yield_for(kind, role, zone_at(cls, 0.5 * (d.p(x) + d.p(y))));
+                d.beam(DBeam { a: x, b: y, group: g, kind: BeamKind::Normal, role, yield_n: yv, break_n: None, k: None, break_group: None });
+            }
+        }
+    }
+}
+
 /// Move the existing nodes near the paint onto it ([`super::skin_snap`]), then add every
 /// skinned part's surface nodes and their beams, within each part's node budget
 /// (`budget::Budget::room`: the skin's nodes are counted in the part's count, never on top);
@@ -149,7 +205,11 @@ pub fn add<F: skin_surface::Faces + ?Sized>(d: &mut Draft, cls: &Classification,
         eprintln!("flat before the skin's nodes (B3): {:?}", super::report::flat_nodes(d));
     }
     let surface = faces.side();
-    let moved = if std::env::var("FE_SKIN_SNAP").is_ok_and(|v| v == "0") { Vec::new() } else { super::skin_snap::snap(d, cls, surface, faces.under()) };
+    // the underside and the body's bottom: a floor's, a sill's or a rail's node within reach
+    // of the body's own lowest steel moves onto it, as onto the paint (placement is free,
+    // `deciding-tradeoffs` rule 7; mount nodes stay)
+    let low: Option<Vec<Vec<Sample>>> = faces.under().map(|u| u.iter().enumerate().map(|(g, v)| v.iter().chain(faces.bottom().and_then(|b| b.get(g)).into_iter().flatten()).copied().collect()).collect());
+    let moved = if std::env::var("FE_SKIN_SNAP").is_ok_and(|v| v == "0") { Vec::new() } else { super::skin_snap::snap(d, cls, surface, low.as_deref()) };
     if std::env::var("FE_SKIN_DEBUG").is_ok() {
         eprintln!("snapped onto the paint: {} nodes {:?}", moved.len(), moved);
     }
@@ -208,6 +268,22 @@ pub fn add<F: skin_surface::Faces + ?Sized>(d: &mut Draft, cls: &Classification,
             d.mirror_beams(from);
         }
         let _ = start;
+    }
+    // B2 on every skinned part once its skin's nodes are in (`close_tetra`)
+    for (g, gr) in cls.groups.iter().enumerate() {
+        if !skin_surface::skinned(gr.kind) || gr.mirror.is_some() {
+            continue;
+        }
+        let twin = cls.groups.iter().position(|o| o.mirror == Some(g));
+        // the left half and the centre plane, mirrored; then a right node whose left image
+        // is not its mirror (an FE part's asymmetry), mirrored back
+        for left in [true, false] {
+            let from = d.beams.len();
+            close_tetra(d, cls, g, left);
+            if gr.kind != Kind::Door || twin.is_some() {
+                d.mirror_beams(from);
+            }
+        }
     }
     if std::env::var("FE_SKIN_DEBUG").is_ok() {
         eprintln!("flat after the skin's nodes (B3): {:?}", super::report::flat_nodes(d));

@@ -303,9 +303,9 @@ fn rules(cls: &Classification, d: &Draft, car: &CoarseCar, sites: &[Site], mass:
     r.push(rule("CG", "CG error (mm)", format!("{:.1}", mass.cg_error_mm), "no number in the sources", None));
     r.push(rule("I", "inertia error xx, yy, zz", format!("{:+.1} %, {:+.1} %, {:+.1} %", 100.0 * mass.inertia_error[0], 100.0 * mass.inertia_error[1], 100.0 * mass.inertia_error[2]), "no number in the sources", None));
     let nt = car.triangles.len() as f64;
-    // C9: the census's 519-611 triangles on 457-680 nodes, per node (rulebook §12)
+    // C9's count by the census's triangles per node, reported (the band is by area: `skin_rules`)
     let (tlo, thi) = (n * 519.0 / 680.0, n * 611.0 / 457.0);
-    r.push(rule("C9", "collision triangles (census 519-611 on 457-680 nodes: 0.76-1.34 a node)", format!("{nt}"), &format!("{tlo:.0}-{thi:.0}"), band(nt, tlo, thi)));
+    r.push(rule("C9", "collision triangles per node (census 519-611 on 457-680 nodes: 0.76-1.34 a node; reported, rulebook §12)", format!("{nt} on {n:.0} nodes"), &format!("{tlo:.0}-{thi:.0}"), None));
     let ct = 100.0 * car.nodes.iter().filter(|x| x.contact).count() as f64 / n.max(1.0);
     // a body on a frame: every frame node collides (the frame tips lead into a wall), so
     // only the hubs and rigidifiers do not (rulebook §12)
@@ -345,6 +345,9 @@ fn rules(cls: &Classification, d: &Draft, car: &CoarseCar, sites: &[Site], mass:
 /// The collision skin's rows (rulebook C1-C10): coverage against the FE outer surface (no
 /// render mesh yet), the hard rules as the lint runs them on the draft, slivers, the edge
 /// length.
+/// The census's body triangle area, p50 range over its cars (m², rulebook §12).
+pub const CENSUS_TRI_M2: [f64; 2] = [0.045, 0.079];
+
 fn skin_rules(k: &SkinReport) -> Vec<Rule> {
     let mut r = Vec::new();
     let [mean, p99, max] = k.fe_to_skin;
@@ -355,6 +358,11 @@ fn skin_rules(k: &SkinReport) -> Vec<Rule> {
     }
     let sl: usize = k.parts.iter().map(|p| p.slivers).sum();
     r.push(rule("C8", "skin slivers", format!("{sl}"), "0", Some(sl == 0)));
+    // C9's count: the skinned area at the census's body triangle area (p50 0.045-0.079 m²,
+    // `beamng-authoring-census.md` §4), rulebook §12
+    let (nt, a) = (k.triangles as f64, k.skinned_m2);
+    let (tlo, thi) = (a / CENSUS_TRI_M2[1], a / CENSUS_TRI_M2[0]);
+    r.push(rule("C9", &format!("collision triangles on the skinned {a:.1} m2 (census triangle 0.045-0.079 m2)"), format!("{nt}"), &format!("{tlo:.0}-{thi:.0}"), Some(nt >= tlo && nt <= thi)));
     let ep = k.edge_p50_m;
     r.push(rule("C9", "skin edge p50 (m)", format!("{ep:.3}"), "0.36-0.54", Some((0.36..=0.54).contains(&ep))));
     let holes: usize = k.parts.iter().map(|p| p.holes).sum();

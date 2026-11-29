@@ -54,6 +54,9 @@ pub struct SkinReport {
     /// skin (m; mean, p99, max), not part of C1.
     pub under_m2: f64,
     pub under_to_skin: [f64; 3],
+    /// The area the skin covers (m²): every skinned part's outer surface seen from the side or
+    /// above (glass and trim standing in included) and the body's bottom (C9's count, §12).
+    pub skinned_m2: f64,
     pub triangles: usize,
     pub hull_triangles: usize,
     /// The body's skin edge length p50 (m), as the census measures C9's band.
@@ -207,11 +210,11 @@ fn whole(samples: &[Vec<Sample>], d: &Draft) -> [f64; 3] {
 /// The skin into `d.tris` (see the module docs).
 /// `surface`: the outer surface per group and the stand-in parts (`skin_surface::outer_samples`).
 pub fn build(d: &mut Draft, sites: &[Site], s: &Summary, surface: skin_surface::Outer) -> SkinReport {
-    let skin_surface::Outer(samples, glass, under) = surface;
-    // the patches lie on the whole surface, the underside included (rulebook C11: the shell
-    // closed underneath on the nodes it has); coverage (C1) is judged on what is seen from
-    // outside, as before, and the underside's reported apart
-    let whole_surface: Vec<Vec<Sample>> = samples.iter().zip(&under).map(|(a, b)| a.iter().chain(b).copied().collect()).collect();
+    let skin_surface::Outer(samples, glass, under, bottom) = surface;
+    // the patches lie on the whole surface, the underside and the body's bottom included
+    // (rulebook C11: the shell closed underneath on the nodes it has); coverage (C1) is judged
+    // on what is seen from outside, as before, and the underside's reported apart
+    let whole_surface: Vec<Vec<Sample>> = samples.iter().zip(&under).zip(&bottom).map(|((a, b), c)| a.iter().chain(b).chain(c).copied().collect()).collect();
     if std::env::var("FE_SKIN_DEBUG").is_ok() {
         eprintln!("flat sheet nodes (B3): {:?}", super::report::flat_nodes(d));
     }
@@ -279,6 +282,7 @@ pub fn build(d: &mut Draft, sites: &[Site], s: &Summary, surface: skin_surface::
     rep.fe_to_skin = whole(&samples, d);
     rep.under_to_skin = whole(&under, d);
     rep.under_m2 = under.iter().flatten().map(|s| s.area).sum();
+    rep.skinned_m2 = samples.iter().chain(&bottom).flatten().map(|s| s.area).sum();
     rep.triangles = d.tris.len();
     // C9's edge band is the census's body triangles' edge p50 (`beamng-authoring-census.md`
     // §4, "body: triangle edge p50"): measured on the body's skin, as there
