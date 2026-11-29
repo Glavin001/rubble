@@ -149,7 +149,11 @@ pub fn add<F: skin_surface::Faces + ?Sized>(d: &mut Draft, cls: &Classification,
         eprintln!("flat before the skin's nodes (B3): {:?}", super::report::flat_nodes(d));
     }
     let surface = faces.side();
-    let moved = if std::env::var("FE_SKIN_SNAP").is_ok_and(|v| v == "0") { Vec::new() } else { super::skin_snap::snap(d, cls, surface, faces.under()) };
+    // the underside and the body's bottom: a floor's, a sill's or a rail's node within reach
+    // of the body's own lowest steel moves onto it, as onto the paint (placement is free,
+    // `deciding-tradeoffs` rule 7; mount nodes stay)
+    let low: Option<Vec<Vec<Sample>>> = faces.under().map(|u| u.iter().enumerate().map(|(g, v)| v.iter().chain(faces.bottom().and_then(|b| b.get(g)).into_iter().flatten()).copied().collect()).collect());
+    let moved = if std::env::var("FE_SKIN_SNAP").is_ok_and(|v| v == "0") { Vec::new() } else { super::skin_snap::snap(d, cls, surface, low.as_deref()) };
     if std::env::var("FE_SKIN_DEBUG").is_ok() {
         eprintln!("snapped onto the paint: {} nodes {:?}", moved.len(), moved);
     }

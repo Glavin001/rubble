@@ -207,11 +207,11 @@ fn whole(samples: &[Vec<Sample>], d: &Draft) -> [f64; 3] {
 /// The skin into `d.tris` (see the module docs).
 /// `surface`: the outer surface per group and the stand-in parts (`skin_surface::outer_samples`).
 pub fn build(d: &mut Draft, sites: &[Site], s: &Summary, surface: skin_surface::Outer) -> SkinReport {
-    let skin_surface::Outer(samples, glass, under) = surface;
-    // the patches lie on the whole surface, the underside included (rulebook C11: the shell
-    // closed underneath on the nodes it has); coverage (C1) is judged on what is seen from
-    // outside, as before, and the underside's reported apart
-    let whole_surface: Vec<Vec<Sample>> = samples.iter().zip(&under).map(|(a, b)| a.iter().chain(b).copied().collect()).collect();
+    let skin_surface::Outer(samples, glass, under, bottom) = surface;
+    // the patches lie on the whole surface, the underside and the body's bottom included
+    // (rulebook C11: the shell closed underneath on the nodes it has); coverage (C1) is judged
+    // on what is seen from outside, as before, and the underside's reported apart
+    let whole_surface: Vec<Vec<Sample>> = samples.iter().zip(&under).zip(&bottom).map(|((a, b), c)| a.iter().chain(b).chain(c).copied().collect()).collect();
     if std::env::var("FE_SKIN_DEBUG").is_ok() {
         eprintln!("flat sheet nodes (B3): {:?}", super::report::flat_nodes(d));
     }

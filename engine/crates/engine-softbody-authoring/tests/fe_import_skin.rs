@@ -161,7 +161,7 @@ fn the_ground_is_solid_so_no_air_under_the_car_is_outer() {
     // beside the car it is outer
     assert!(v.has(v.cell(DVec3::new(1.3, 0.12, -1.5)), skin_voxels::OUTER));
     // and no part's outer surface lies under the floor inside the sills
-    let skin_surface::Outer(samples, _, _) = skin_surface::outer_samples(s, &fe_import::classify::classify(s, &Default::default()).unwrap());
+    let skin_surface::Outer(samples, ..) = skin_surface::outer_samples(s, &fe_import::classify::classify(s, &Default::default()).unwrap());
     for p in samples.iter().flatten() {
         assert!(!(p.p.y < 0.24 && p.p.x.abs() < 0.68 && (-2.4..=-0.5).contains(&p.p.z)), "outer surface under the floor at {:?}", p.p);
     }
@@ -174,7 +174,7 @@ fn the_underside_is_closed_on_the_floor_and_faces_down() {
     // under the car for the underside's ball), so it is the underside's (`Outer`'s `.2`),
     // facing down, and none of it is in the side's samples (the test above)
     let s = summary();
-    let skin_surface::Outer(side, _, under) = skin_surface::outer_samples(s, &fe_import::classify::classify(s, &Default::default()).unwrap());
+    let skin_surface::Outer(side, _, under, _) = skin_surface::outer_samples(s, &fe_import::classify::classify(s, &Default::default()).unwrap());
     let floor: Vec<&Sample> = under.iter().flatten().filter(|p| p.p.y < 0.3 && p.p.x.abs() < 0.68 && (-2.4..=-0.5).contains(&p.p.z)).collect();
     let area: f64 = floor.iter().map(|p| p.area).sum();
     println!("underside under the floor: {} samples, {area:.2} m2; whole underside {:.2} m2", floor.len(), under.iter().flatten().map(|p| p.area).sum::<f64>());
@@ -209,6 +209,51 @@ fn the_underside_is_closed_on_the_floor_and_faces_down() {
     }
     let r2 = &r.report.skin;
     println!("underside {:.2} m2, its distance to the skin p99 {:.3} m", r2.under_m2, r2.under_to_skin[1]);
+}
+
+#[test]
+fn the_body_bottom_is_its_lowest_steel_facing_down_with_the_wells_open() {
+    // rulebook C11, §12: the body's bottom (`Outer`'s `.3`) is its own steel seen from straight
+    // below with the other parts taken away: under the floor between the sills, facing down,
+    // nothing over a wheel's well, nothing up in the cabin
+    let s = summary();
+    let cls = fe_import::classify::classify(s, &Default::default()).unwrap();
+    let skin_surface::Outer(_, _, _, bottom) = skin_surface::outer_samples(s, &cls);
+    let body = cls.groups.iter().position(|g| g.name == "body").unwrap();
+    assert!(bottom.iter().enumerate().all(|(g, v)| g == body || v.is_empty()), "only the body has a bottom");
+    let b = &bottom[body];
+    let floor: Vec<&Sample> = b.iter().filter(|p| p.p.x.abs() < 0.68 && (-2.4..=-0.7).contains(&p.p.z)).collect();
+    let area: f64 = floor.iter().map(|p| p.area).sum();
+    let down: f64 = floor.iter().filter(|p| p.n.y < -0.3).map(|p| p.area).sum();
+    let high = b.iter().filter(|p| p.p.y > 0.7).count();
+    println!("bottom: {} samples; between the sills {area:.2} m2, {down:.2} facing down; over 0.7 m: {high}", b.len());
+    // 1.36 m by 1.7 m of floor, all of it the lowest steel in its column
+    assert!(area > 0.9 * 1.36 * 1.7, "the floor's bottom: {area:.2} m2");
+    assert!(down >= 0.9 * area, "facing down on {down:.2} of {area:.2} m2");
+    assert_eq!(high, 0, "nothing up in the cabin");
+    for w in &cls.wheels {
+        let n = b.iter().filter(|p| (p.p.z - w.centre.z).abs() < w.radius && (p.p.x - w.centre.x).abs() < 0.5 * w.width).count();
+        assert_eq!(n, 0, "{} samples over the well of {}", n, w.name);
+    }
+    // the skin closes the floor: down-facing body triangles under most of it, at the floor's
+    // height (not spanning up into the car)
+    let tris = skin();
+    let under = |x: f64, z: f64| {
+        tris.iter().filter(|(p, _)| p == "body").any(|(_, [a, b2, c])| {
+            let n = (*b2 - *a).cross(*c - *a);
+            if n.y >= 0.0 || n.normalize().y > -0.3 {
+                return false;
+            }
+            let (u, v, w2, q) = (DVec3::new(a.x, 0.0, a.z), DVec3::new(b2.x, 0.0, b2.z), DVec3::new(c.x, 0.0, c.z), DVec3::new(x, 0.0, z));
+            let ar = (v - u).cross(w2 - u).y;
+            let (l1, l2) = ((w2 - v).cross(q - v).y / ar, (u - w2).cross(q - w2).y / ar);
+            l1 >= 0.0 && l2 >= 0.0 && l1 + l2 <= 1.0 && a.y.max(b2.y).max(c.y) < 0.45
+        })
+    };
+    let pts: Vec<(f64, f64)> = (0..=12).flat_map(|i| (0..=16).map(move |j| (-0.6 + 0.1 * i as f64, -2.3 + 0.1 * j as f64))).collect();
+    let covered = pts.iter().filter(|&&(x, z)| under(x, z)).count();
+    println!("floor points under a down-facing body triangle: {covered} of {}", pts.len());
+    assert!(covered * 10 >= pts.len() * 8, "the floor is closed underneath at {covered} of {} points", pts.len());
 }
 
 /// Points over the plane y = 0 (outward +y) inside `rects` (x0, z0, x1, z1), 1.5 cm apart.

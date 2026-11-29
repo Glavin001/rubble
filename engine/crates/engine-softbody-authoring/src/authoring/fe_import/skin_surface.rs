@@ -78,14 +78,20 @@ fn owners(s: &Summary, cls: &Classification, parts: &[usize]) -> (BTreeMap<usize
 /// `.0` seen from the side or above (the placement, the budget and C1 read it), `.1` the
 /// glass parts each group took (part index to group), `.2` the underside (seen from below
 /// only, or facing down: the floor pan, the sills' lower and inner faces, the tunnel, a
-/// frame's rails), which only the skin's patches read: it takes no node (rulebook C11).
-pub struct Outer(pub Vec<Vec<Sample>>, pub BTreeMap<usize, usize>, pub Vec<Vec<Sample>>);
+/// frame's rails), which only the skin's patches read: it takes no node (rulebook C11);
+/// `.3` the body's bottom ([`bottom_samples`]: its own steel from straight below with the
+/// other parts taken away), which the skin's node choice and patches read.
+pub struct Outer(pub Vec<Vec<Sample>>, pub BTreeMap<usize, usize>, pub Vec<Vec<Sample>>, pub Vec<Vec<Sample>>);
 
 /// What `skin_nodes::add` reads: the surface seen from the side or above, and the underside
 /// when the caller has it ([`Outer`]; the side alone, a `Vec<Vec<Sample>>`, has none).
 pub trait Faces {
     fn side(&self) -> &[Vec<Sample>];
     fn under(&self) -> Option<&[Vec<Sample>]>;
+    /// The body's bottom ([`bottom_samples`]), when the caller has it.
+    fn bottom(&self) -> Option<&[Vec<Sample>]> {
+        None
+    }
 }
 
 impl Faces for Vec<Vec<Sample>> {
@@ -103,6 +109,9 @@ impl Faces for Outer {
     }
     fn under(&self) -> Option<&[Vec<Sample>]> {
         Some(&self.2)
+    }
+    fn bottom(&self) -> Option<&[Vec<Sample>]> {
+        Some(&self.3)
     }
 }
 
@@ -179,7 +188,71 @@ pub fn outer_samples(s: &Summary, cls: &Classification) -> Outer {
             })
             .collect()
     };
-    Outer(done(pools), glass, done(under_pools))
+    let bottom: Vec<Vec<Sample>> = (0..cls.groups.len())
+        .map(|g| if cls.groups[g].kind == Kind::Body && !std::env::var("FE_SKIN_BOTTOM").is_ok_and(|x| x == "0") { bottom_samples(s, cls, &owner, &glass, g) } else { Vec::new() })
+        .collect();
+    Outer(done(pools), glass, done(under_pools), bottom)
+}
+
+/// The column the body's bottom is pooled on (m): the samples' own cell, so two neighbouring columns touch ([`super::skin_mesh::TOUCH`]).
+pub const BOTTOM_CELL: f64 = VOXEL;
+/// The bottom reaches this far above its own floor (its columns' 10th percentile height, m):
+/// the floor pan, the sills, the rails and the cross members under it, the engine bay's
+/// rails; not the strut towers, the cowl or the roof seen through an opening.
+pub const BOTTOM_RISE: f64 = 0.30;
+/// A wheel's well, left open: within its tyre's radius and half width and this (m).
+pub const WELL_MARGIN: f64 = 0.10;
+
+/// The body's bottom (rulebook C11, §12 "the underside on the member nodes"): its own steel
+/// seen from straight below with every other part taken away (the subframes, the tank, the
+/// exhaust and the engine hide the rails and the floor from the voxel underside, `.2`, but a
+/// floor or rail is the body's bottom whatever hangs under it, as the census skins close the
+/// shell's floor on its own nodes). Per [`BOTTOM_CELL`] column the lowest point of the
+/// group's own shells (not glass or trim), its outward normal the triangle's turned down (a
+/// wall's turned away from the centre plane); columns over [`BOTTOM_RISE`] above the floor and
+/// over a wheel's well ([`WELL_MARGIN`]) left out. Read by the skin's node choice and patches
+/// only: it moves no node (`skin_snap` reads `.2`) and is not part of C1.
+fn bottom_samples(s: &Summary, cls: &Classification, owner: &BTreeMap<usize, usize>, glass: &BTreeMap<usize, usize>, g: usize) -> Vec<Sample> {
+    let mut col: BTreeMap<(i64, i64), (DVec3, DVec3)> = BTreeMap::new();
+    for (&p, &h) in owner {
+        if h != g || glass.contains_key(&p) {
+            continue;
+        }
+        for t in s.part_tris(p) {
+            let [a, b, c] = s.tris[t].map(|i| s.pos(i as usize));
+            let cr = (b - a).cross(c - a);
+            if cr.length() <= 0.0 {
+                continue;
+            }
+            let mut u = cr.normalize();
+            if u.y > 0.0 || (u.y.abs() < 1e-6 && u.x * (a.x + b.x + c.x) < 0.0) {
+                u = -u;
+            }
+            let l = (a - b).length().max((b - c).length()).max((c - a).length());
+            let m = ((l / (0.5 * BOTTOM_CELL)).ceil() as usize).max(1);
+            for i in 0..=m {
+                for j in 0..=(m - i) {
+                    let q = a + (b - a) * (i as f64 / m as f64) + (c - a) * (j as f64 / m as f64);
+                    let k = ((q.x / BOTTOM_CELL).floor() as i64, (q.z / BOTTOM_CELL).floor() as i64);
+                    let e = col.entry(k).or_insert((q, u));
+                    if q.y < e.0.y {
+                        *e = (q, u);
+                    }
+                }
+            }
+        }
+    }
+    if col.is_empty() {
+        return Vec::new();
+    }
+    let mut ys: Vec<f64> = col.values().map(|v| v.0.y).collect();
+    ys.sort_by(|a, b| a.total_cmp(b));
+    let cap = ys[ys.len() / 10] + BOTTOM_RISE;
+    let in_well = |p: DVec3| cls.wheels.iter().any(|w| (p.z - w.centre.z).abs() < w.radius + WELL_MARGIN && (p.x - w.centre.x).abs() < 0.5 * w.width + WELL_MARGIN);
+    col.values()
+        .filter(|(p, _)| p.y <= cap && !in_well(*p))
+        .map(|&(p, n)| Sample { p, n, area: BOTTOM_CELL * BOTTOM_CELL, kind: OWN })
+        .collect()
 }
 
 fn nearest_group(cls: &Classification, p: DVec3) -> Option<usize> {
