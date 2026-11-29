@@ -615,6 +615,25 @@ N1-N3 (the 201 kg body allows 89 nodes at N5's floor: as before), C12 (as before
 the members take the nodes the farthest-point sample put on the outer surface, and the bare front
 structure (no fenders, no bumpers) is outer surface the skin cannot cover with its 0.2 share.
 
+**Members first on the five FE models** (local, `fe_convert --park 1`, the 550 target; before
+= `fe/rules4`, after = `fe/rules5`; "no chord": 30 kN cells with no node pair for a chord,
+`chord_members`; the lightest node is 0.2 kg on every model before and after, mass.rs's floor):
+
+| model | rules failing before → after | nodes (body) | body member seeds | no chord | Y1 stations | parked 1 s |
+|---|---|---|---|---|---|---|
+| 2012 Camry | B3 C9 → B3 C9 | 394 (165) | 99 | 5 → 7 | 0.87-1.05 → 0.84-1.03 | 2.2 → 3.2 mm |
+| 2010 Yaris | C9 → C1 C9 | 396 (138) | 73 | 6 → 2 | 0.92-1.07 → 0.92-1.09 | 2.2 → 4.0 mm |
+| 2001 Taurus | B2 B3 C12 C9 N9 Y1 Y5 → B3 C12 C9 N9 Y1 | 431 (165) | 8 | 9 → 9 | 0.49-1.05 → 0.47-1.08 | 3.4 → 5.3 mm |
+| 2020 Rogue | C1 C9 Y1 Y5 → C1 C9 Y1 | 400 (153) | 91 | 50 → 33 | 0.46-1.11 → 0.58-1.16 | 3.6 → 2.8 mm |
+| 2007 Silverado | B3 B4 C1 C9 N6 N9 → B2 B3 B4 C1 C9 N6 | 478 (155 + frame 82) | 24 (frame 49) | 15 → 6 | 0.76-1.01 → 0.88-1.04 | 22.8 → 14.4 mm |
+
+Caused here and not yet fixed: the Yaris's C1 (0.204 m p99; the far outer surface is the low
+front, y 0-0.25 m ahead of the axle) and the Silverado's B2 (one skin surface node, `bs15r`, in
+no non-flat tetrahedron). The Taurus's members are found in only 8 seeds: its closed cells of 30
+kN or more appear in single cuts and are read as strips in the next (the cell finder's swing,
+§12 Y1), so their chains are under 0.12 m even with two missed cuts bridged; its Y1 (0.47) is
+the members that still have no nodes. Every model: 0 hard lint failures, nothing broken parked.
+
 **Members first (N10 placement; measured, not adopted then: `FE_MEMBERS=1`, removed).** `fe_import::members`:
 after the mount sites, at cuts every 0.40 m along the car (and across it for cross members) each
 closed cell of the body's steel of 30 kN or more gets nodes at two opposite corners of its

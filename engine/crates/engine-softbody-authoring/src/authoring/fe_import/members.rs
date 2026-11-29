@@ -6,7 +6,8 @@
 //! it normal to x, upright normal to y) find the group's closed cells of at least
 //! [`super::strength_wire::MEMBER_CHORD_MIN`] (30 kN: rails, sills, rockers, pillars, cross
 //! members, roof rails, a tunnel, towers). A cell continues the member of the cut before when
-//! it is of the same part and its centre within [`LINK`]; a member is its chain of cells.
+//! its centre is within [`LINK`] of that member's (of any part: a rail of two welded halves has
+//! its main part change from cut to cut); a member is its chain of cells.
 //!
 //! **Stations.** A member of length L gets n = max(1, round(L / s), ⌈L / S_HI⌉) bays with
 //! stations at both ends of each (so its front and rear extremes are stations):
@@ -50,6 +51,8 @@ use glam::DVec3;
 pub const CUT_STEP: f64 = 0.05;
 /// A cell continues a member when its centre is this near the member's last one (m).
 pub const LINK: f64 = 0.12;
+/// A member stays open across this many cut steps with no cell (its cell read as strips).
+pub const GAP_CUTS: f64 = 2.5;
 /// Bay length bounds (m): N9's lower end; the connection's reach less a margin.
 pub const S_LO: f64 = 0.25;
 pub const S_HI: f64 = 0.90;
@@ -182,7 +185,15 @@ pub fn find(cls: &Classification, index: &CutIndex, g: usize) -> Vec<Member> {
                 let t = index.mesh.part_thickness_m[p.part] as f64;
                 let dims = cell.hi - cell.lo;
                 let kg = 2.0 * (dims.x + dims.y + dims.z - dims[axis]) * t * STEEL_RHO;
-                let j = open.iter().position(|m| m.part == p.part && (0.5 * (m.cells.last().unwrap().lo + m.cells.last().unwrap().hi) - mid).length() <= LINK);
+                // any part: a member of two welded halves (an inner and an outer rail) has its main
+                // part change from cut to cut; the nearest open member within LINK
+                let j = open
+                    .iter()
+                    .enumerate()
+                    .map(|(j, m)| (j, (0.5 * (m.cells.last().unwrap().lo + m.cells.last().unwrap().hi) - mid).length()))
+                    .filter(|x| x.1 <= LINK)
+                    .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))
+                    .map(|x| x.0);
                 let mut m = match j {
                     Some(j) => open.remove(j),
                     None => Member { part: p.part, axis, force_n: 0.0, kg_per_m: kg, cells: Vec::new() },
@@ -192,7 +203,14 @@ pub fn find(cls: &Classification, index: &CutIndex, g: usize) -> Vec<Member> {
                 m.cells.push(cell);
                 next.push(m);
             }
-            out.extend(open.drain(..));
+            // a member missed at one or two cuts (its cell read as strips there) stays open
+            for m in open.drain(..) {
+                if s - m.cells.last().unwrap().s < GAP_CUTS * CUT_STEP {
+                    next.push(m);
+                } else {
+                    out.push(m);
+                }
+            }
             open = next;
         }
         out.extend(open);
