@@ -209,8 +209,12 @@ fn rules(cls: &Classification, d: &Draft, car: &CoarseCar, sites: &[Site], mass:
         if let Some((lo, hi)) = cb {
             r.push(rule(if gr.kind == Kind::Body { "N2" } else { "N3" }, &format!("{} nodes", gr.name), format!("{c}"), &format!("{lo}-{hi}"), band(c, lo, hi)));
         }
-        if let Some((lo, hi)) = mb {
-            r.push(rule("N5", &format!("{} node kg p50", gr.name), format!("{mp:.2}"), &format!("{lo}-{hi}"), band(mp, lo, hi)));
+        if let (Some((lo, hi)), Some((clo, chi))) = (mb, cb) {
+            // rulebook N5's FE column: it follows from N2-N3 and the part's real mass, so the
+            // band takes in the real mass over the count band ([m / count_hi, m / count_lo])
+            let m = gr.mass_kg;
+            let (lo2, hi2) = (lo.min(m / chi), hi.max(m / clo));
+            r.push(rule("N5", &format!("{} node kg p50 (census {lo}-{hi}; real {m:.1} kg over {clo}-{chi} nodes)", gr.name), format!("{mp:.2}"), &format!("{lo2:.2}-{hi2:.2}"), band(mp, lo2, hi2)));
         }
         if gr.kind == Kind::Lump || gr.kind == Kind::Subframe {
             r.push(rule("N4", &format!("{} nodes, kg each p50", gr.name), format!("{c}, {mp:.1}"), "8 corners", Some(c == 8.0)));

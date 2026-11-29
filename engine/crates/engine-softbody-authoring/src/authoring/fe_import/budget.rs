@@ -127,22 +127,24 @@ pub fn part(name: &str, kind: Kind, mass_kg: f64, samples: &[Sample]) -> PartBud
     let (lo, hi) = (band[0].max(by_mass[0].ceil()), band[1].min(by_mass[1].floor()));
     // one inside each end when the band allows: a symmetric part's nodes come in pairs, so
     // its skin may stop one short of the count
-    let n = if lo + 2.0 <= hi {
-        want.round().clamp(lo + 1.0, hi - 1.0)
+    let sym = kind != Kind::Door;
+    let pad = if sym { 1.0 } else { 0.0 };
+    let n = if lo + 2.0 * pad <= hi {
+        want.round().clamp(lo + pad, hi - pad)
     } else if lo <= hi {
         want.round().clamp(lo, hi)
     } else if by_mass[0] > band[1] {
         pb.yields.push(format!(
             "N5: {mass_kg:.1} kg on N2/N3's most {} nodes (one inside the band) is {:.2} kg a node, over N5's {}: the count band holds (stiffness is bought with node mass; a heavier node costs no stability)",
-            band[1] - 1.0, mass_kg / (band[1] - 1.0), kg[1]
+            band[1] - pad, mass_kg / (band[1] - pad), kg[1]
         ));
-        band[1] - 1.0
+        band[1] - pad
     } else {
         pb.yields.push(format!(
             "N5: {mass_kg:.1} kg on N2/N3's least {} nodes (one inside the band) is {:.2} kg a node, under N5's {}: the count band holds (the part is lighter than the band's parts)",
-            band[0] + 1.0, mass_kg / (band[0] + 1.0), kg[0]
+            band[0] + pad, mass_kg / (band[0] + pad), kg[0]
         ));
-        band[0] + 1.0
+        band[0] + pad
     };
     pb.count = n as usize;
     pb
