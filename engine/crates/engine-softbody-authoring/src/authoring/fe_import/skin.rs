@@ -65,6 +65,27 @@ pub struct SkinReport {
     pub failing: Vec<String>,
     /// Glass and trim parts and the part whose skin they stand in for.
     pub glass: Vec<(String, String)>,
+    /// Per symmetric part, its triangles off the centre plane whose mirror image (on the
+    /// nodes' images) is not in the skin (N13; 0 by construction where every node has its image).
+    pub unmirrored: Vec<(String, usize)>,
+}
+
+/// Triangles of group `g` (not spanning the centre plane, every node with an image) whose
+/// mirror image is not among the skin's triangles.
+pub fn unmirrored(d: &Draft, g: usize) -> usize {
+    let key = |t: [usize; 3]| {
+        let mut k = t;
+        k.sort_unstable();
+        k
+    };
+    let all: BTreeSet<[usize; 3]> = d.tris.iter().filter(|t| t.group == g).map(|t| key(t.n)).collect();
+    d.tris
+        .iter()
+        .filter(|t| t.group == g)
+        .filter(|t| !(t.n.iter().any(|&i| d.p(i).x > 0.0) && t.n.iter().any(|&i| d.p(i).x < 0.0)))
+        .filter_map(|t| t.n.iter().map(|&i| d.mirror(i)).collect::<Option<Vec<usize>>>())
+        .filter(|m| !all.contains(&key([m[0], m[1], m[2]])))
+        .count()
 }
 
 /// Each skinned group's candidate skin nodes (see the module docs), by group.
@@ -114,11 +135,28 @@ fn patches(d: &mut Draft, samples: &[Vec<Sample>], nodes: &[Vec<usize>], out: &B
         if ids.len() < 3 {
             continue;
         }
-        let pos: Vec<DVec3> = ids.iter().map(|&i| d.p(i)).collect();
+        let mut pos: Vec<DVec3> = ids.iter().map(|&i| d.p(i)).collect();
         if std::env::var("FE_SKIN_DEBUG").is_ok() {
             eprintln!(" {}:", d.groups[g].name);
         }
-        let p = skin_mesh::patch(&pos, &samples[g]);
+        // a symmetric part's patch is built mirror-symmetric (`skin_mesh::patch_mirrored`): each
+        // side on its own FE surface (a mirrored left surface put the Silverado's body over its
+        // right rear door, whose twin on the left is welded into the deck), the triangles taken
+        // in mirror pairs where both sides have them. A right node that is its left's image
+        // stands at it exactly; one moved to its own side's steel has no image
+        let sym = d.groups[g].kind != super::classify::Kind::Door && !std::env::var("FE_SKIN_SYM").is_ok_and(|v| v == "0");
+        let p = if sym {
+            let at: std::collections::HashMap<usize, usize> = ids.iter().enumerate().map(|(k, &i)| (i, k)).collect();
+            let mirror: Vec<Option<usize>> = ids.iter().map(|&i| d.mirror(i).and_then(|m| at.get(&m).copied())).collect();
+            for k in 0..pos.len() {
+                if let Some(m) = mirror[k].filter(|_| pos[k].x < 0.0) {
+                    pos[k] = DVec3::new(-pos[m].x, pos[m].y, pos[m].z);
+                }
+            }
+            skin_mesh::patch_mirrored(&pos, &samples[g], Some(&mirror))
+        } else {
+            skin_mesh::patch(&pos, &samples[g])
+        };
         if let Ok(dir) = std::env::var("FE_SKIN_DUMP") {
             let sm: Vec<[f64; 6]> = samples[g].iter().step_by(4).map(|s| [s.p.x, s.p.y, s.p.z, s.n.x, s.n.y, s.n.z]).collect();
             let v = serde_json::json!({"pos": pos.iter().map(|p| p.to_array()).collect::<Vec<_>>(), "names": ids.iter().map(|&i| d.nodes[i].name.clone()).collect::<Vec<_>>(), "samples": sm, "cands": p.cands, "tris": p.tris, "rejected": p.rejected, "adj": p.adj});
@@ -279,6 +317,7 @@ pub fn build(d: &mut Draft, sites: &[Site], s: &Summary, surface: skin_surface::
             rep.parts.push(p);
         }
     }
+    rep.unmirrored = (0..d.groups.len()).filter(|&g| skin_surface::skinned(d.groups[g].kind) && d.groups[g].kind != super::classify::Kind::Door).map(|g| (d.groups[g].name.clone(), unmirrored(d, g))).filter(|x| x.1 > 0).collect();
     rep.fe_to_skin = whole(&samples, d);
     rep.under_to_skin = whole(&under, d);
     rep.under_m2 = under.iter().flatten().map(|s| s.area).sum();

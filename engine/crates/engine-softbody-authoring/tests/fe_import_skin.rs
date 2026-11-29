@@ -432,3 +432,39 @@ fn the_same_skin_twice() {
     assert_eq!(serde_json::to_string(&a.car.triangles).unwrap(), serde_json::to_string(&b.car.triangles).unwrap());
     assert_eq!(serde_json::to_string(&a.report.skin).unwrap(), serde_json::to_string(&b.report.skin).unwrap());
 }
+
+/// Rulebook N13 on the patch builder (`skin_mesh::patch_mirrored`): a square lattice of nodes
+/// on a plane symmetric about x = 0 (every square's two diagonals tie, the choice the greedy
+/// order makes by index) gives a skin whose every triangle off the centre plane has its mirror
+/// image.
+#[test]
+fn the_patch_is_mirror_symmetric() {
+    let mut pos = Vec::new();
+    for i in -3i32..=3 {
+        for k in 0..4 {
+            pos.push(DVec3::new(0.3 * i as f64, 0.0, 0.3 * k as f64));
+        }
+    }
+    let key = |p: DVec3| ((p.x * 1e6).round() as i64, (p.z * 1e6).round() as i64);
+    let at: HashMap<(i64, i64), usize> = pos.iter().enumerate().map(|(k, &p)| (key(p), k)).collect();
+    let mirror: Vec<Option<usize>> = pos.iter().map(|p| at.get(&key(DVec3::new(-p.x, p.y, p.z))).copied()).collect();
+    let samples = plane(&[(-0.9, 0.0, 0.9, 0.9)]);
+    let p = skin_mesh::patch_mirrored(&pos, &samples, Some(&mirror));
+    let sorted = |t: [usize; 3]| {
+        let mut s = t;
+        s.sort_unstable();
+        s
+    };
+    let set: std::collections::BTreeSet<[usize; 3]> = p.tris.iter().map(|&t| sorted(t)).collect();
+    let spans = |t: &[usize; 3]| t.iter().any(|&i| pos[i].x > 0.0) && t.iter().any(|&i| pos[i].x < 0.0);
+    let lone: Vec<&[usize; 3]> = p.tris.iter().filter(|t| !spans(t) && !set.contains(&sorted(t.map(|i| mirror[i].unwrap())))).collect();
+    let plain = skin_mesh::patch(&pos, &samples);
+    let plain_set: std::collections::BTreeSet<[usize; 3]> = plain.tris.iter().map(|&t| sorted(t)).collect();
+    let plain_lone = plain.tris.iter().filter(|t| !spans(t) && !plain_set.contains(&sorted(t.map(|i| mirror[i].unwrap())))).count();
+    println!("{} triangles, {} without their image (unpaired builder: {} of {})", p.tris.len(), lone.len(), plain_lone, plain.tris.len());
+    assert!(p.tris.len() >= 30, "{:?}", p.tris);
+    assert!(lone.is_empty(), "{lone:?}");
+    // the box car's whole pipeline (the manifold paired, then the front's closing, the hole
+    // fill and the islands, which are not paired yet): reported, not yet zero
+    println!("box car parts with triangles missing their image: {:?}", reduced().report.skin.unmirrored);
+}

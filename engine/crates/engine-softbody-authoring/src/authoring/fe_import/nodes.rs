@@ -215,6 +215,74 @@ pub fn panel_fps(c: &Cands, seeds: &[DVec3], budget: usize, mirror: bool, masks:
     fps_in(c, &edge, budget, mirror, Some(on), 0.0, true)
 }
 
+/// Which parts' fill stands on their outer surface (`FE_FILL_OUTER`: `body`, `covers`,
+/// `both` or `none`; the default is [`FILL_OUTER_DEFAULT`]). Measured (2026-11-29, rulebook
+/// §12.s): `body` left the Camry, Yaris, Taurus and Rogue unchanged node for node (their fill
+/// already stands on the outer surface, which weighs it twice: [`OUTER_W`]) and moved only the
+/// Silverado (C1 body p99 0.203 -> 0.168 m, but C9 edge 0.383 -> 0.358 and B3 one node more);
+/// `covers` took the Taurus's front cover's triangles from 34 to 0. Neither is the default.
+pub const FILL_OUTER_DEFAULT: &str = "none";
+
+/// The candidates a part's fill takes first (rulebook N6, C1, C9): the body's within
+/// [`OUTER_NEAR`] of its outer surface (fenders, rear quarters, rocker faces, the roof, the
+/// pillars and the door surrounds: the places the skin needs a node), a cover's on its outer
+/// face ([`panel_masks`]). The sites, the mounts and the members (at most
+/// `members::MEMBER_SHARE` of the body's count) are seeds, placed wherever their joins and
+/// sections are; only what they leave is the fill. None: the part's fill is unrestricted.
+pub fn fill_mask(c: &Cands, kind: Kind, name: &str, outer: Option<&[DVec3]>, faces: Option<&[super::skin_surface::Sample]>) -> Option<Vec<bool>> {
+    let which = std::env::var("FE_FILL_OUTER").unwrap_or_else(|_| FILL_OUTER_DEFAULT.into());
+    let cover = super::bumper::is_cover(kind, name);
+    let body = kind == Kind::Body;
+    let on = match which.as_str() {
+        "body" => body,
+        "covers" => cover,
+        "both" => body || cover,
+        _ => false,
+    };
+    if !on {
+        return None;
+    }
+    if cover {
+        return panel_masks(c, faces?).map(|m| m.0);
+    }
+    let o = outer.filter(|o| !o.is_empty())?;
+    let og = Grid::new(o.to_vec(), 0.05);
+    let m: Vec<bool> = c.grid.pts.iter().map(|p| og.dist(*p, OUTER_NEAR) < OUTER_NEAR).collect();
+    (m.iter().filter(|&&x| x).count() >= 3).then_some(m)
+}
+
+/// [`fps_in`] with the fill inside `allowed` first, then (when that leaves the count short:
+/// every allowed candidate within `MIN_SEP` of a node) anywhere: the count is kept.
+pub fn fps_fill(c: &Cands, seeds: &[DVec3], budget: usize, mirror: bool, allowed: &[bool], exact: bool) -> Vec<DVec3> {
+    let a = fps_in(c, seeds, budget, mirror, Some(allowed), 0.0, exact);
+    let units: usize = a.iter().map(|p| if mirror && p.x != 0.0 { 2 } else { 1 }).sum();
+    if units + 1 >= budget {
+        return a;
+    }
+    fps_in(c, &a, budget, mirror, None, 0.0, exact)
+}
+
+/// How far (m) a cover's bolt seed looks for the cover's own outer face: rulebook N12's
+/// hardware reach (`hardware::HARDWARE_REACH`, 0.15 m), so the site's beams still find it.
+pub const BOLT_FACE_REACH: f64 = 0.15;
+
+/// A cover's bolt node where its FE join meets the cover's face (rulebook N6, N12): the cover's
+/// candidate on its outer face (`on`, [`panel_masks`]) nearest the join, within
+/// [`BOLT_FACE_REACH`]; with none there the join itself. A cover's clips sit on its flanges, at
+/// or near the face's outline, so its bolt nodes are face nodes too: on the Yaris's 9- and
+/// 6-node covers, 6 of each were bolt nodes on hidden brackets 10-20 cm behind the face and the
+/// face had 3 and 0 nodes of its own, no triangle on either.
+pub fn bolt_on_face(c: &Cands, on: &[bool], p: DVec3) -> DVec3 {
+    let mut best: Option<(f64, usize)> = None;
+    c.grid.within(p, BOLT_FACE_REACH, |i, d| {
+        let i = i as usize;
+        if on[i] && best.is_none_or(|(b, k)| d < b || (d == b && i < k)) {
+            best = Some((d, i));
+        }
+    });
+    best.map_or(p, |(_, i)| c.grid.pts[i])
+}
+
 /// A group's node name prefix.
 pub fn prefix(name: &str, kind: Kind) -> String {
     match kind {
@@ -383,6 +451,11 @@ pub fn place(s: &Summary, cls: &Classification, seeds: &[Vec<DVec3>], budget: &m
                 let sym = !matches!(gr.kind, Kind::Door);
                 let mut n = budget.count(g).unwrap_or(0);
                 let mut sd = seeds[g].clone();
+                if super::bumper::is_cover(gr.kind, &gr.name) {
+                    if let Some((on, _)) = faces.get(g).and_then(|f| panel_masks(&c, f)) {
+                        sd = sd.iter().map(|&p| bolt_on_face(&c, &on, p)).collect();
+                    }
+                }
                 // a closure's or a cover's nodes on its visible face first (`panel_fps`); the
                 // body, a frame and a bumper beam by the weighted sample
                 // (`FE_PANEL_FACE=closures` on, `=all` covers too, `=covers` covers only: measurements)
@@ -404,10 +477,15 @@ pub fn place(s: &Summary, cls: &Classification, seeds: &[Vec<DVec3>], budget: &m
                 let masks = if is_panel(gr.kind, &gr.name) && face_on { faces.get(g).and_then(|f| panel_masks(&c, f)) } else { None };
                 let gap = outline_gap(gr.kind);
                 let masks_r = &masks;
+                // the fill (what the sites, mounts and members leave) on the outer surface the
+                // skin needs (`fill_mask`)
+                let fill = fill_mask(&c, gr.kind, &gr.name, outer.get(g).map(|v| v.as_slice()), faces.get(g).map(|v| v.as_slice()));
+                let fill_r = &fill;
                 let place_with = |exact: bool| {
-                    move |c: &Cands, sd: &[DVec3], b: usize, m: bool| match masks_r {
-                        Some(mk) => panel_fps(c, sd, b, m, mk, gap),
-                        None => fps_in(c, sd, b, m, None, 0.0, exact),
+                    move |c: &Cands, sd: &[DVec3], b: usize, m: bool| match (masks_r, fill_r) {
+                        (Some(mk), _) => panel_fps(c, sd, b, m, mk, gap),
+                        (None, Some(f)) => fps_fill(c, sd, b, m, f, exact),
+                        (None, None) => fps_in(c, sd, b, m, None, 0.0, exact),
                     }
                 };
                 // rulebook N3, the count exactly: a symmetric cover's structure leaves its skin an

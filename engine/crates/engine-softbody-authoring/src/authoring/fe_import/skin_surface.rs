@@ -288,7 +288,15 @@ pub const SURFACE_GAP_BUMPER: f64 = 0.13;
 /// of the rulebook's node mass band (N5: body 2.4 kg, door 1.2, hood 0.55, lid 0.6, bumper
 /// 0.3; a frame as the body), less a tenth for its rigidifiers' share and the mass
 /// top-ups. Stiffness at 2 kHz is bought with node mass (rulebook §3): no lighter nodes.
+/// A bumper's cap is its mass at 0.3 kg a node with no tenth off (a cover has no rigidifiers):
+/// with the tenth off it was under the cover's own count (`bumper::COVER_NODE_KG`), so the
+/// skin's need on a placed structure read 0 once the structure neared it and the structure
+/// took the whole count (the Taurus's rear cover: 19 nodes, 8 on its hidden brackets, 0
+/// triangles).
 pub fn node_cap(kind: Kind, mass_kg: f64) -> usize {
+    if kind == Kind::Bumper {
+        return (mass_kg / super::bumper::COVER_NODE_KG).floor().max(super::bumper::COVER_LEAST) as usize;
+    }
     let low = match kind {
         Kind::Body | Kind::Frame => 2.4,
         Kind::Door => 1.2,
