@@ -221,9 +221,14 @@ def main(job_path):
                 ob.data = m["fe_obj"].data.copy()
                 bpy.data.meshes.remove(old)
             vm.decimate(ob, target[k] / max(len(m["F"]), 1), m["lock"])
-            m["clustered_mm"] = None
+            m["clustered_mm"] = m["remeshed_mm"] = None
             if len(ob.data.polygons) > 1.5 * target[k] + 50:
-                m["clustered_mm"] = round(vm.cluster_to(ob, target[k]) * 1e3, 1)
+                if (m["gauge"] <= 0).mean() > 0.5:
+                    # FE solids (seat foam) where collapse stalls: a voxel remesh is closed
+                    # by construction, so it stays one solid instead of a soup of pieces
+                    m["remeshed_mm"] = round(vm.remesh_to(ob, target[k]) * 1e3, 1)
+                else:
+                    m["clustered_mm"] = round(vm.cluster_to(ob, target[k]) * 1e3, 1)
             m["border_merged"] = vsh.simplify_borders(ob, seam_pos, fc.LOOK_BORDER_TOL[m["look"]])
             m["border_after"] = vm.border_edges(ob.data)
             ts = time.time()
@@ -335,7 +340,7 @@ def main(job_path):
                     "border_edges_fe": m["border_fe"], "border_edges_after": m["border_after"],
                     "edge_wall_triangles": m["walls"], "locked_seam_vertices": int(len(m["lock"])),
                     "border_vertices_merged": m["border_merged"],
-                    "clustered_mm": m.get("clustered_mm"),
+                    "clustered_mm": m.get("clustered_mm"), "remeshed_mm": m.get("remeshed_mm"),
                     "surface": m["surface"], "outward_share": m["outward_share"], "solid": m["solid"],
                     "origin": [round(float(x), 4) for x in vm.from_blender(np.array([m["obj"].location]))[0]]}
                    for m in meshes],

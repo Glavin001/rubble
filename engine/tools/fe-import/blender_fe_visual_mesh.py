@@ -245,6 +245,34 @@ def cluster_to(ob, target):
     return s
 
 
+def remesh_to(ob, target):
+    """Voxel remesh (a closed manifold surface) at a voxel size for about 3 x `target`
+    triangles, then collapse decimation to `target`. Returns the voxel size (m)."""
+    V, F = mesh_arrays(ob.data)
+    V = V.astype(np.float64)
+    area = 0.5 * np.linalg.norm(np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]), axis=1).sum()
+    s = max(np.sqrt(area / max(3 * target, 1)) * 1.2, 2e-3)
+    m = ob.modifiers.new("remesh", "REMESH")
+    m.mode = "VOXEL"
+    m.voxel_size = s
+    m.adaptivity = 0.0
+    m.use_smooth_shade = False
+    dg = bpy.context.evaluated_depsgraph_get()
+    me2 = bpy.data.meshes.new_from_object(ob.evaluated_get(dg))
+    ob.modifiers.clear()
+    old = ob.data
+    ob.data = me2
+    me2.name = old.name
+    bpy.data.meshes.remove(old)
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    bmesh.ops.triangulate(bm, faces=bm.faces)
+    bm.to_mesh(ob.data)
+    bm.free()
+    decimate(ob, target / max(len(ob.data.polygons), 1), [])
+    return s
+
+
 def border_edges(me):
     bm = bmesh.new()
     bm.from_mesh(me)
