@@ -105,7 +105,7 @@ fn run() -> Result<(), String> {
     }
     if a.iter().any(|x| x == "--coarse-only") {
         write(&out.join("reduce_report.json"), pretty(&rep).as_bytes())?;
-        return Ok(());
+        return fe_import::rule_gate::gate(&r.report.rules, &o.hints.waive);
     }
     let visual = opt("--visual").map(|d| fe_import::bind::load_visual(Path::new(&d))).transpose()?;
     let c = fe_import::convert_with(&coarse, visual.as_ref().map(|(g, i)| (g, &i[..])))?;
@@ -139,6 +139,8 @@ fn run() -> Result<(), String> {
     if c.gate.hard > 0 {
         return Err(format!("{} hard lint failures: {hard:?}", c.gate.hard));
     }
+    // every rulebook band rule met or waived by the hints with a reason (`rule_gate`)
+    fe_import::rule_gate::gate(&r.report.rules, &o.hints.waive)?;
     Ok(())
 }
 

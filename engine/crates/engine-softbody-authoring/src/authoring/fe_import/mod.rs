@@ -28,6 +28,7 @@ pub mod hardware;
 pub mod mass;
 pub mod nodes;
 pub mod reduce;
+pub mod rule_gate;
 pub mod report;
 pub mod skin;
 pub mod skin_checks;

@@ -440,3 +440,43 @@ pub fn fill_degree(d: &mut Draft, cls: &Classification, g: usize, own: &Cands, f
     }
     added
 }
+
+/// Rulebook B3 by construction on the finished part (its skin's nodes and holds in): every
+/// node of sheet group `g` whose own beams spread under [`SPREAD_MIN`] takes a brace to the
+/// group's node most along its weakest direction per unit length (|cos| at least 0.3, within
+/// [`BRACE_REACH_FLAT`], not through another part's surface or glass, no long brace in the
+/// cabin past the shell rule's six), up to four times. Returns the beams added.
+pub fn hold_all(d: &mut Draft, cls: &Classification, g: usize, own: &Cands, foreign: Option<&Grid>) -> usize {
+    let kind = d.groups[g].kind;
+    let nodes = d.of(g);
+    let gg = G { own: &own.grid, foreign, nodes: nodes.clone(), adj: HashMap::new() };
+    let long = 0.9 * cabin_scale(cls);
+    let mut added = 0;
+    for &n in &nodes {
+        for _ in 0..4 {
+            let dirs: Vec<DVec3> = d.beams.iter().filter(|b| (b.a == n || b.b == n) && d.nodes[b.a].group == g && d.nodes[b.b].group == g).map(|b| d.p(if b.a == n { b.b } else { b.a }) - d.p(n)).collect();
+            let (sp, weak) = spread(dir_tensor(dirs.into_iter()));
+            if sp >= SPREAD_MIN {
+                break;
+            }
+            let pn = d.p(n);
+            let best = nodes
+                .iter()
+                .copied()
+                .filter(|&m| m != n && !d.has(n, m))
+                .map(|m| (m, d.len(n, m)))
+                .filter(|&(m, l)| (MIN_BEAM..=BRACE_REACH_FLAT).contains(&l) && ((d.p(m) - pn) / l).dot(weak).abs() >= 0.3)
+                .filter(|&(m, l)| !(matches!(kind, Kind::Body | Kind::Frame) && l > long && zone_at(cls, 0.5 * (pn + d.p(m))) == Zone::Cabin))
+                .filter(|&(m, _)| !gg.crosses(pn, d.p(m)))
+                .max_by(|a, b| {
+                    let s = |c: &(usize, f64)| ((d.p(c.0) - pn) / c.1).dot(weak).abs() / (0.3 + c.1);
+                    s(a).total_cmp(&s(b)).then(b.0.cmp(&a.0))
+                })
+                .map(|c| c.0);
+            let Some(m) = best else { break };
+            let y = yield_for(kind, BeamRole::Brace, zone_at(cls, 0.5 * (pn + d.p(m))));
+            added += d.plain(n, m, g, BeamRole::Brace, y) as usize;
+        }
+    }
+    added
+}

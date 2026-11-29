@@ -74,7 +74,12 @@ fn zone_of(k: Kind, name: &str) -> Zone {
     }
 }
 
-/// Each closure's and bumper's rigidifiers (rulebook B15): 0.22 m behind its skin, toward
+/// A rigidifier's depth behind its skin (m, rulebook B15) and its lean: depth over the in-plane
+/// reach to its half's farthest node (tan 25 degrees).
+pub const RIGID_DEPTH: [f64; 2] = [0.22, 0.40];
+pub const RIGID_LEAN: f64 = 0.47;
+
+/// Each closure's and bumper's rigidifiers (rulebook B15): 0.22-0.40 m behind its skin, toward
 /// the car, at the centroids of its nodes' two halves (front and rear for a door, left and
 /// right for the rest); a mirrored door's are its twin's mirrored.
 fn rigidifiers(cls: &Classification, d: &mut Draft) {
@@ -113,7 +118,11 @@ fn rigidifiers(cls: &Classification, d: &mut Draft) {
             if h.is_empty() {
                 continue;
             }
-            let hc = h.iter().copied().sum::<DVec3>() / h.len() as f64 + 0.22 * inward;
+            // deep enough that its beams to the half's farthest node lean 25 degrees out of the
+            // panel (each node then holds out of its plane: rulebook B3), within B15's 0.2-0.4 m
+            let hc0 = h.iter().copied().sum::<DVec3>() / h.len() as f64;
+            let r_max = h.iter().map(|p| { let v = *p - hc0; (v - inward * v.dot(inward)).length() }).fold(0.0, f64::max);
+            let hc = hc0 + (RIGID_LEAN * r_max).clamp(RIGID_DEPTH[0], RIGID_DEPTH[1]) * inward;
             k += 1;
             if gr.kind == Kind::Door || hc.x.abs() < 0.05 {
                 let i = d.node(g, format!("{pre}rg{k}"), hc, false);
@@ -242,6 +251,12 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
             connect::fill_degree(&mut d, &cls, g, c, Some(&fb));
         }
     }
+    for (g, gr) in cls.groups.iter().enumerate() {
+        if let Some(c) = &cands[g] {
+            let f = if matches!(gr.kind, Kind::Body | Kind::Frame) { &fb } else { &fc };
+            connect::hold_all(&mut d, &cls, g, c, Some(f));
+        }
+    }
     hardware::support_share(&mut d, &sites);
     // every part's beams are made: yields from the real sections (the skin's holds too)
     let index = CutIndex::new(s.cut_mesh());
@@ -277,5 +292,8 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     }
     rep.strength = Some(srep);
     rep.budget = Some(budget);
+    let (failed, waived) = super::rule_gate::judge(&rep.rules, &o.hints.waive)?;
+    rep.waived = waived.into_iter().map(|(r, why)| (r.id, r.quantity, r.value, r.band, why)).collect();
+    rep.failed = failed.into_iter().map(|r| format!("{} {}: {} (band {})", r.id, r.quantity, r.value, r.band)).collect();
     Ok(Reduced { car, report: rep })
 }

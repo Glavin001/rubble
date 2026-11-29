@@ -65,6 +65,10 @@ pub struct Report {
     /// The node budget per part and the rules it yields.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub budget: Option<super::budget::Budget>,
+    /// Failed band rules the hints file waives: (id, quantity, value, band, reason).
+    pub waived: Vec<(String, String, String, String, String)>,
+    /// Failed band rules nothing waives (the conversion fails on them).
+    pub failed: Vec<String>,
 }
 
 fn p50(v: &mut [f64]) -> f64 {
@@ -175,6 +179,8 @@ pub fn report(
         skin,
         strength: None,
         budget: None,
+        waived: Vec::new(),
+        failed: Vec::new(),
     }
 }
 
