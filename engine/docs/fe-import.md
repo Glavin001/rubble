@@ -373,6 +373,18 @@ Real models (local, not committed; the 550-node target, no hints):
 | 2020 Rogue | 413 / 2929 / 204 | 0; 17 mm; -0.4/+0.4/+1.2 % | 0 | 1.41 | 3.4 mm | 0.494 / 0.128 | 0.48 | 47 | 0 J |
 | 2007 Silverado (CCSA detailed) | 490 / 3328 / 164 | 0; 5 mm; +0.3/+0.9/+3.6 % | 0 | 1.46 | 42 mm (fails) | 0.524 / 0.088 | 0.46 | 47 | 0 J |
 
+**Energy created in S11: the contact's position steps, not the conversion (2026-11-29,
+`fe/rules2`).** The crash report samples every 4 ms; `energy_probe` (lab example: S11 a step at
+a time with the solver's `EnergyLedger`) shows the 2012 Camry creating energy in single steps
+both at the tip (skin share 0.2: worst step +176 J at 149.5 ms) and at share 0.5 (+767 J at
+166 ms), where the 4 ms samples read 0 J. Every such step is the BeamNG profile's self-contact
+position step (jbeam-semantics-spec §37, `dissipative_contact`): `w_contact_shift` +419 J and
++834 J in those steps against the self-contact force's −375 and −289, over the run +2.7 kJ at
+0.2 and +27.9 kJ at 0.5. The step moves a front-bumper node of 0.2 kg (`bpf12r`, 23 beams)
+11 cm in one step against its beams; the cap δ ≤ dissipation/|fn| is first order and per hit,
+so the ½Σk·δ² a light, stiffly held node stores is not bounded. The share changed only which
+4 ms windows show it. A contact fault: reported, not patched in the converter.
+
 Restitution is the COM's (`car.com.restitution`). The cars are stiff and springy against a
 real car: the yields are placeholders, and the lattice stores ½F²/k at yield (rulebook §3).
 Known: the Silverado's frame (the bed bolted to it) sags 42 mm between the axles parked (a
