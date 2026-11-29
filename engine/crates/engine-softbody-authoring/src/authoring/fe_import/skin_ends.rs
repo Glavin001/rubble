@@ -1,7 +1,9 @@
 //! The car's ends first: where a part's paint faces forward ahead of the front axle (or
 //! rearward behind the rear axle) and leads every node of the part near it, a surface node
 //! there, farthest-ahead paint first ([`super::skin_surface::surface_nodes`] spends a part's
-//! allowance here before it fills gaps elsewhere).
+//! allowance here before it fills gaps elsewhere; the front end only, unless
+//! `FE_SKIN_ENDS=both`: at the rear the room went to the rear bumper's end and left its side
+//! flat, B3).
 //!
 //! A wall, a pole or another car meets the paint at the car's ends first; the paint is bound
 //! to its part's nodes and keeps its offset from them, so paint that leads its nodes by `l`

@@ -306,7 +306,12 @@ pub fn surface_nodes_within(samples: &[Sample], have: &[DVec3], cls: &Classifica
     };
     let places = |p: DVec3| both(centre(p), DVec3::ZERO).into_iter().map(|x| x.0).collect::<Vec<_>>();
     let off = std::env::var("FE_SKIN_ENDS").is_ok_and(|v| v == "0");
-    for i in if off { Vec::new() } else { super::skin_ends::place(&cand, &own, have, cls.zf, cls.zr, &ok, &places, usize::MAX) } {
+    // the front end only (`FE_SKIN_ENDS=both` adds the rear): behind the rear axle the farthest
+    // gaps come first, as elsewhere. On the 2012 Camry the rear end's two nodes took the rear
+    // bumper's room from a low one that braced its side (`bpr3l`, B3 3 -> 5), and C1 went from
+    // 0.081 to 0.091 m; the front is where S11's wall meets the paint
+    let zr = if std::env::var("FE_SKIN_ENDS").is_ok_and(|v| v == "both") { cls.zr } else { f64::NEG_INFINITY };
+    for i in if off { Vec::new() } else { super::skin_ends::place(&cand, &own, have, cls.zf, zr, &ok, &places, usize::MAX) } {
         let (p, pn) = cand[i];
         let q = centre(p);
         count += units(&q);
