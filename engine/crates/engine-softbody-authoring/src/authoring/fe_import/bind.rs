@@ -435,21 +435,36 @@ pub fn components(m: &crate::glb::Mesh) -> Vec<usize> {
     out
 }
 
-/// A piece of a paint mesh binds to its part's outer-skin nodes (V2) where every vertex of it
-/// lies within this of the part's outer collision triangles (m: the generated cars' reach for
-/// the skin under a paint vertex, `gen3::UNDER_REACH`). A piece further off is not over the
-/// skin (the 2012 Camry's radiator support bracket, 0.6 m ahead of the body's skin, under the
-/// hood) and binds to all its part's nodes, the nearest of which carry it.
-pub const SKIN_REACH: f32 = 0.15;
-fn over_frac() -> f64 {
-    std::env::var("FE_BIND_OVER").ok().and_then(|v| v.parse().ok()).unwrap_or(0.5)
+/// Whether a piece of a paint mesh (its vertices `mem` of `vp`) binds to its part's outer-skin
+/// nodes `skin` (V2) rather than to all its part's nodes `all`: unless the third-nearest skin
+/// node of its median vertex is past V8's worst reach ([`FAR_M`]) and its part has nodes
+/// nearer. A piece so far from its part's skin is not over it (the 2012 Camry's radiator
+/// support bracket, in the body's paint mesh, 0.6 m ahead of the body's skin under the hood:
+/// third-nearest skin node 1.0 m, part node 0.5 m) and a sheet over the skin carries it with
+/// nodes the crush never reaches; on its part's nodes the nearest carry it.
+fn over_skin(mem: &[usize], vp: &[Vec3], skin: &[Vec3], all: &[Vec3]) -> bool {
+    if skin.len() < flexskin::MIN_NODES {
+        return false;
+    }
+    let third = |x: Vec3, ps: &[Vec3]| {
+        let mut d: Vec<f32> = ps.iter().map(|p| p.distance(x)).collect();
+        d.sort_by(f32::total_cmp);
+        d[2.min(d.len() - 1)]
+    };
+    let median = |ps: &[Vec3]| {
+        let mut d: Vec<f32> = mem.iter().map(|&i| third(vp[i], ps)).collect();
+        d.sort_by(f32::total_cmp);
+        d[d.len() / 2]
+    };
+    let (s, a) = (median(skin), median(all));
+    !(s as f64 > FAR_M && a < s)
 }
 
-/// [`bind_mesh`] piece by piece ([`components`]): each piece's kernels grow for its own
-/// vertices alone, and a paint mesh's piece is a sheet over the skin only where it lies over
-/// the skin ([`SKIN_REACH`]). A rigid piece, a part of a few nodes, a wheel's, a stiff lump's
-/// and glass bind as one mesh (their one frame, their pane). The report's method is the most
-/// vertices', its scale the largest a piece needed; the note counts the pieces.
+/// [`bind_mesh`] for a paint mesh in two sets of its pieces ([`components`]): the pieces over
+/// its part's skin ([`over_skin`]) as one sheet over the skin's nodes, the others as one volume
+/// fit over all the part's nodes, each set's kernels grown for its own vertices. Every other
+/// mesh binds whole. The report's method is the most vertices', its scale the largest a set
+/// needed; the note counts the pieces.
 #[allow(clippy::too_many_arguments)]
 fn bind_pieces(m: &crate::glb::Mesh, mi: &MeshInfo, class: Option<PartClass>, stiff: bool, pool: &[u32], on_skin: &[bool], skin_tris: &[[usize; 3]], rest: &[Vec3], vp: &[Vec3], vn: &[Vec3]) -> Result<Fitted, String> {
     let paint = mi.look == "paint";
@@ -471,11 +486,12 @@ fn bind_pieces(m: &crate::glb::Mesh, mi: &MeshInfo, class: Option<PartClass>, st
     // Each piece over the skin or off it; then bound as two sets (each one field, its kernels
     // grown for its own vertices), or with FE_BIND_PIECES=1 piece by piece.
     let per_piece = std::env::var("FE_BIND_PIECES").is_ok_and(|v| v == "1");
+    let all_pos: Vec<Vec3> = pool.iter().map(|&i| rest[i as usize]).collect();
+    let skin_pos: Vec<Vec3> = pool.iter().filter(|&&i| on_skin[i as usize]).map(|&i| rest[i as usize]).collect();
     let mut sets: Vec<(Vec<usize>, bool, usize)> = Vec::new();
     let mut off_skin = (0usize, 0usize);
     for mem in &members {
-        let near = mem.iter().filter(|&&i| skin_tris.iter().any(|t| crate::authoring::lint::tri_dist_pub(vp[i], rest[t[0]], rest[t[1]], rest[t[2]]) <= SKIN_REACH)).count();
-        let over = near as f64 >= over_frac() * mem.len() as f64;
+        let over = over_skin(mem, vp, &skin_pos, &all_pos);
         if !over {
             off_skin.0 += 1;
             off_skin.1 += mem.len();
