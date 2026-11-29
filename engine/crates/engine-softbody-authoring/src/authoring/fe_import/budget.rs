@@ -91,6 +91,19 @@ pub fn bands(k: Kind) -> Option<([f64; 2], [f64; 2])> {
     })
 }
 
+/// The least nodes a part is built of whatever its mass: its hardware's nodes (a door's two
+/// hinges of 3 and latch of 2) and a shape with depth (the reduction's earlier minima).
+pub fn least(k: Kind) -> f64 {
+    match k {
+        Kind::Body => 40.0,
+        Kind::Door => 9.0,
+        Kind::Hood => 12.0,
+        Kind::Trunk => 10.0,
+        Kind::Bumper => 12.0,
+        _ => 8.0,
+    }
+}
+
 /// Outer area (m², glass left out) and character-line length (m) of a part's samples.
 pub fn surface_measure(samples: &[Sample]) -> (f64, f64) {
     let own: Vec<&Sample> = samples.iter().filter(|s| s.kind != GLASS).collect();
@@ -140,11 +153,15 @@ pub fn part(name: &str, kind: Kind, mass_kg: f64, samples: &[Sample]) -> PartBud
         ));
         band[1] - pad
     } else {
+        // too light for the count band at N5's least node mass: the node mass holds and the
+        // count yields (more, lighter nodes make a car softer, not more detailed: Lessons §3;
+        // on the box car 131 body nodes of 1.5 kg parked 6.4 mm off against 2.5)
+        let n = by_mass[1].floor().max(least(kind));
         pb.yields.push(format!(
-            "N5: {mass_kg:.1} kg on N2/N3's least {} nodes (one inside the band) is {:.2} kg a node, under N5's {}: the count band holds (the part is lighter than the band's parts)",
-            band[0] + pad, mass_kg / (band[0] + pad), kg[0]
+            "{}: {mass_kg:.1} kg at N5's least {} kg a node is {n} nodes, under the count band's {}: N5 holds (stiffness at 2 kHz is bought with node mass)",
+            if kind == Kind::Body { "N2" } else { "N3" }, kg[0], band[0]
         ));
-        band[0] + pad
+        n
     };
     pb.count = n as usize;
     pb

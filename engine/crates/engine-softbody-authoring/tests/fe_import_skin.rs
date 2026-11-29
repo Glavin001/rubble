@@ -233,7 +233,11 @@ fn every_surface_node_is_held_in_three_directions() {
         assert!(best >= 0.1, "{}: its beams lie in one plane (best triple {best:.3})", n.name);
         seen += 1;
     }
-    assert!(seen >= 4, "{seen} surface nodes");
+    // the node budget counts the skin's nodes inside each part's count and places the
+    // structure on the outer surface first, so the box car may need none of its own
+    let rep = &reduced().report;
+    let skin: usize = rep.budget.as_ref().unwrap().parts.iter().flatten().map(|p| p.skin).sum();
+    assert!(seen > 0 || skin == 0, "{seen} surface nodes, the budget reserved {skin}");
 }
 
 #[test]
