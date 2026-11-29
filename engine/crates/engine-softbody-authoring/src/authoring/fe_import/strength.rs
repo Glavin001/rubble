@@ -386,6 +386,8 @@ pub struct Piece {
     pub cell: bool,
     /// The strip (or cell) the piece is of: pieces with one id are one wall's straight run.
     pub run: usize,
+    /// The part with the most steel in the piece.
+    pub part: usize,
     pub force_n: f64,
     pub lo: [f64; 2],
     pub hi: [f64; 2],
@@ -407,7 +409,18 @@ pub fn pieces(index: &CutIndex, sec: &Section) -> Vec<Piece> {
     let g = &sec.graph;
     let stats: Vec<Stats> = (0..g.cells).map(|c| index.stats(&sec.walls, &all(sec), |(w, k)| g.seg_cell[w][k] == Some(c))).collect();
     let ok: Vec<bool> = stats.iter().map(cell_ok).collect();
-    let mut out: Vec<Piece> = stats.iter().zip(&ok).filter(|(_, &o)| o).map(|(st, _)| Piece { cell: true, run: 0, force_n: mean_crush(st), lo: st.lo, hi: st.hi }).collect();
+    let main = |c: usize| {
+        let mut by: std::collections::BTreeMap<usize, f64> = Default::default();
+        for (w, pl) in sec.walls.iter().enumerate() {
+            for (k, (a, b)) in pl.segs().enumerate() {
+                if g.seg_cell[w][k] == Some(c) {
+                    *by.entry(pl.part as usize).or_insert(0.0) += super::cut::dist(a, b) * index.mesh.part_thickness_m[pl.part as usize] as f64;
+                }
+            }
+        }
+        by.into_iter().max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0))).map_or(0, |x| x.0)
+    };
+    let mut out: Vec<Piece> = stats.iter().enumerate().filter(|(c, _)| ok[*c]).map(|(c, st)| Piece { cell: true, run: 0, part: main(c), force_n: mean_crush(st), lo: st.lo, hi: st.hi }).collect();
     for (k, p) in out.iter_mut().enumerate() {
         p.run = k;
     }
@@ -425,7 +438,7 @@ pub fn pieces(index: &CutIndex, sec: &Section) -> Vec<Piece> {
                 let f = sy * t * b * crush::winter_effective_width(b, t, e.max(1.0), sy.max(1.0));
                 runs += 1;
                 for &(a, c, l) in run.iter() {
-                    out.push(Piece { cell: false, run: runs, force_n: f * l / b, lo: [a[0].min(c[0]), a[1].min(c[1])], hi: [a[0].max(c[0]), a[1].max(c[1])] });
+                    out.push(Piece { cell: false, run: runs, part: p, force_n: f * l / b, lo: [a[0].min(c[0]), a[1].min(c[1])], hi: [a[0].max(c[0]), a[1].max(c[1])] });
                 }
             }
             run.clear();

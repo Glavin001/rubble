@@ -260,7 +260,10 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     hardware::support_share(&mut d, &sites);
     // every part's beams are made: yields from the real sections (the skin's holds too)
     let index = CutIndex::new(s.cut_mesh());
-    let srep = strength_wire::assign(&mut d, &cls, &index, &o.strength);
+    // every real member a chord along it (Y1), then the yields
+    let member_chords = strength_wire::chord_members(&mut d, &cls, &index, &cands);
+    let mut srep = strength_wire::assign(&mut d, &cls, &index, &o.strength);
+    srep.member_chords = member_chords;
     drop(index);
     budget.whole(d.nodes.len());
     let skin_rep = skin::build(&mut d, &sites, s, surface);

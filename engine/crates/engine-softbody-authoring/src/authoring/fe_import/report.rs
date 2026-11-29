@@ -296,7 +296,7 @@ fn rules(cls: &Classification, d: &Draft, car: &CoarseCar, sites: &[Site], mass:
     let nt = car.triangles.len() as f64;
     r.push(rule("C9", "collision triangles", format!("{nt}"), "519-611", band(nt, 519.0, 611.0)));
     let ct = 100.0 * car.nodes.iter().filter(|x| x.contact).count() as f64 / n.max(1.0);
-    r.push(rule("C12", "contacter share", format!("{ct:.1} %"), "85-90 %", band(ct, 85.0, 90.0)));
+    r.push(rule("C12", "contacter share", format!("{ct:.1} %"), "88-92 %", band(ct, 88.0, 92.0)));
     for (g, gr) in cls.groups.iter().enumerate() {
         let groups_of = |k: SiteKind| sites.iter().filter(|s| s.g == g && s.kind == k).map(|s| (s.name.clone(), car.beams.iter().filter(|b| b.break_group.as_deref() == Some(&s.name)).count())).collect::<Vec<_>>();
         if gr.kind == Kind::Door {
