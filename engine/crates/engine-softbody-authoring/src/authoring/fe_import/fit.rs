@@ -186,6 +186,9 @@ pub fn car_of(cc: &CoarseCar) -> (Rig, HashMap<usize, f32>) {
         if let Some(d) = b.deform_limit {
             r.car.fixed_limits.insert(j, (d as f32, f32::INFINITY));
         }
+        if let Some(p) = b.precompression {
+            r.car.precomp.insert(j, p as f32);
+        }
     }
     for t in &cc.triangles {
         let (part, sub) = unit(&t.part);

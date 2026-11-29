@@ -13,6 +13,7 @@
 
 pub mod bind;
 pub mod budget;
+pub mod bumper;
 pub mod classify;
 mod classify_gear;
 mod classify_parts;

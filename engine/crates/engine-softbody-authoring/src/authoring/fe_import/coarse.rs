@@ -173,6 +173,10 @@ pub struct CoarseBeam {
     /// when this beam deforms that much).
     #[serde(default)]
     pub deform_group: Option<DeformGroup>,
+    /// JBeam `beamPrecompression`: the rest length's share of the built length. A gapped
+    /// stop's is 1 - gap / L: it pushes only once it has closed the gap (rulebook P8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub precompression: Option<f64>,
 }
 
 /// A deform group trigger.

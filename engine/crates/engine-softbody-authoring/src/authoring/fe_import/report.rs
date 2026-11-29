@@ -65,6 +65,9 @@ pub struct Report {
     /// The node budget per part and the rules it yields.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub budget: Option<super::budget::Budget>,
+    /// The bumpers' strengths and the stops' gaps and yields (`hardware::after_strength`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub front: Option<super::hardware::FrontReport>,
     /// Failed band rules the hints file waives: (id, quantity, value, band, reason).
     pub waived: Vec<(String, String, String, String, String)>,
     /// Failed band rules nothing waives (the conversion fails on them).
@@ -179,6 +182,7 @@ pub fn report(
         skin,
         strength: None,
         budget: None,
+        front: None,
         waived: Vec::new(),
         failed: Vec::new(),
     }
@@ -194,7 +198,7 @@ fn rules(cls: &Classification, d: &Draft, car: &CoarseCar, sites: &[Site], mass:
     let (mut n_lo, mut n_hi) = (d.rigid.len() as f64, d.rigid.len() as f64);
     for (g, gr) in cls.groups.iter().enumerate() {
         let own = d.of(g).into_iter().filter(|i| !d.rigid.contains(i)).count() as f64;
-        let (lo, hi) = match super::budget::bands(gr.kind) {
+        let (lo, hi) = match super::bumper::bands(gr.kind, &gr.name, gr.mass_kg) {
             Some((b, _)) => (b[0], b[1]),
             None => (own, own),
         };
@@ -208,7 +212,7 @@ fn rules(cls: &Classification, d: &Draft, car: &CoarseCar, sites: &[Site], mass:
         let c = ns.len() as f64;
         let mut m: Vec<f64> = ns.iter().map(|&i| d.nodes[i].mass).collect();
         let mp = p50(&mut m);
-        let (cb, mb) = match super::budget::bands(gr.kind) {
+        let (cb, mb) = match super::bumper::bands(gr.kind, &gr.name, gr.mass_kg) {
             Some((c, m)) => (Some((c[0], c[1])), Some((m[0], m[1]))),
             None => (None, None),
         };
@@ -229,7 +233,9 @@ fn rules(cls: &Classification, d: &Draft, car: &CoarseCar, sites: &[Site], mass:
             r.push(rule("N5", &format!("{} node kg p50 (census {lo}-{hi})", gr.name), format!("{mp:.2}"), "reported", None));
         }
         if gr.kind == Kind::Lump || gr.kind == Kind::Subframe {
-            r.push(rule("N4", &format!("{} nodes, kg each p50", gr.name), format!("{c}, {mp:.1}"), "8 corners", Some(c == 8.0)));
+            // 8 corners at the lump's real extent, a centre and at most 4 axis nodes, so its
+            // mass, centre and second moments are its FE nodes' (`mass::lump_frame`)
+            r.push(rule("N4", &format!("{} nodes, kg each p50", gr.name), format!("{c}, {mp:.1}"), "8 corners + centre (+ 0-4 axis nodes)", Some((9.0..=13.0).contains(&c))));
         }
         if let Some(cd) = &cands[g] {
             let dist: Vec<f64> = ns.iter().map(|&i| cd.grid.dist(d.p(i), 0.2)).collect();
