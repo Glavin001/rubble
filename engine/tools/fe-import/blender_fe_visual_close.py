@@ -61,7 +61,8 @@ def prepare(ob):
 
 def buried(preps, dist=BURIED):
     """Per prepared mesh, per vertex: a border vertex within `dist` of an outer face of
-    another sheet (this mesh's or another's)."""
+    another sheet (this mesh's or another's), or of its own sheet beyond the two rings of
+    faces round it (a hem: the sheet folded back on itself)."""
     Vs, Fs, sheet = [], [], []
     base, sbase = 0, 0
     for p in preps:
@@ -75,18 +76,31 @@ def buried(preps, dist=BURIED):
         return out
     V, F, sheet = np.concatenate(Vs), np.concatenate(Fs), np.concatenate(sheet)
     tree = BVHTree.FromPolygons([tuple(x) for x in V], [tuple(int(i) for i in f) for f in F])
-    sbase = 0
+    sbase, fbase = 0, 0
     for k, p in enumerate(preps):
         if not len(p["F"]):
             continue
+        Fl = p["F"]
         vsheet = np.full(len(p["V"]), -1)
-        vsheet[p["F"].ravel()] = np.repeat(p["iinv"], 3) + sbase
+        vsheet[Fl.ravel()] = np.repeat(p["iinv"], 3) + sbase
+        # faces round each vertex (CSR), for the two rings of faces round a border vertex
+        vf = np.argsort(Fl.ravel(), kind="stable") // 3
+        st = np.searchsorted(np.sort(Fl.ravel()), np.arange(len(p["V"]) + 1))
         for v in np.nonzero(p["border"])[0]:
+            ring = None
             for hit in tree.find_nearest_range(Vector(tuple(p["V"][v])), dist):
                 if sheet[hit[2]] != vsheet[v]:
                     out[k][v] = True
                     break
+                # its own sheet folded back on it (a hem): a face beyond its two rings
+                if ring is None:
+                    r1 = np.unique(Fl[vf[st[v]:st[v + 1]]])
+                    ring = set((np.concatenate([vf[st[u]:st[u + 1]] for u in r1]) + fbase).tolist())
+                if hit[2] not in ring:
+                    out[k][v] = True
+                    break
         sbase += int(p["iinv"].max()) + 1
+        fbase += len(Fl)
     return out
 
 
@@ -249,7 +263,7 @@ def close(ob, prep, thick, pinch, back_seen, inner_ratio, collection, seen_any=N
         rims.append(rim[(rim[:, 0] != rim[:, 1]) & (rim[:, 1] != rim[:, 2]) & (rim[:, 0] != rim[:, 2])])
         base += len(Wk)
     if not Vin:
-        if dropped[1]:
+        if dropped[1] or out.get("solid_islands_turned"):
             vs._replace(ob, V, F)
         return out
     Gi, rim = np.concatenate(Fin), np.concatenate(rims)
