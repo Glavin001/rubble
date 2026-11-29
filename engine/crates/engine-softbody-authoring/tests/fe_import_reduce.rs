@@ -179,6 +179,86 @@ fn it_parks_for_1_s() {
     assert!(d[0].0 <= 0.005, "drift {:.2} mm at {}", d[0].0 * 1e3, d[0].1);
 }
 
+/// Rulebook P16 on the box car: the 389 kg engine hangs on its four mounts alone. Its sag by
+/// the static solve (`lump_sag`: the rigid lump's W / Σ k cos²θ, and the solve with its own
+/// lattice) is under the limit; parked 1 s, the engine's centre node falls by no more than the
+/// limit against its mounts' body nodes; no engine stop is compressed at rest (none carries).
+#[test]
+fn the_engine_hangs_on_its_mounts_and_no_stop_carries_at_rest() {
+    use fe_import::lump_sag::SAG_MAX;
+    let r = reduced();
+    let e = r.report.lump_sag.iter().find(|x| x.group == "engine").expect("the engine's sag");
+    println!("engine {:.1} kg: rigid {:.2} mm (Σk cos² {:.3e} N/m, {} links), solved {:.2} mm at {}, stops' margin {:.1} mm", e.kg, e.rigid_m * 1e3, e.k_vertical, e.links, e.sag_m * 1e3, e.at, e.stop_margin_m * 1e3);
+    assert!(e.rigid_m <= e.sag_m + 1e-9 && e.sag_m <= SAG_MAX, "engine sag {:.2} mm (rigid {:.2})", e.sag_m * 1e3, e.rigid_m * 1e3);
+    assert!(e.stop_margin_m > 0.0, "a stop closes at rest: {:.2} mm", e.stop_margin_m * 1e3);
+    let (dir, c) = written("sag");
+    let desc = load(&dir, &c.car.name);
+    let id = |n: &str| desc.nodes.iter().position(|x| x.name == n).unwrap();
+    let eng: Vec<usize> = c.car.nodes.iter().filter(|n| n.part == "engine").map(|n| id(&n.name)).collect();
+    let centre = id(&c.car.nodes.iter().find(|n| n.part == "engine" && !n.contact).unwrap().name);
+    let mut mounts: Vec<usize> = c
+        .car
+        .beams
+        .iter()
+        .filter(|b| b.part == "engine" && b.role == fe_import::coarse::BeamRole::Mount)
+        .map(|b| if eng.contains(&id(&b.a)) { id(&b.b) } else { id(&b.a) })
+        .collect();
+    mounts.sort();
+    mounts.dedup();
+    let (mut sim, _) = ExplicitBeams::from_desc_jbeam_raycast(&desc, Vec3::ZERO, Vec3::ZERO, settings()).unwrap();
+    sim.surface_contact = true;
+    let low = lowest_point(&sim);
+    for n in &mut sim.nodes {
+        n.pos.y += 0.02 - low;
+    }
+    // the solver's springs on the engine's links are the formula's
+    let kv: f64 = sim
+        .beams
+        .iter()
+        .filter(|b| eng.contains(&(b.a as usize)) != eng.contains(&(b.b as usize)) && !matches!(b.kind, engine_softbody::explicit_beams::ExplicitKind::Support | engine_softbody::explicit_beams::ExplicitKind::JbeamSupport))
+        .map(|b| {
+            let u = (sim.nodes[b.b as usize].pos - sim.nodes[b.a as usize].pos).normalize();
+            f64::from(b.k) * f64::from(u.y * u.y)
+        })
+        .sum();
+    println!("the solver's engine links: Σk cos² {kv:.3e} N/m");
+    assert!((kv - e.k_vertical).abs() <= 1e-3 * e.k_vertical, "the solver's Σk cos² {kv:.3e} against {:.3e}", e.k_vertical);
+    for _ in 0..2000 {
+        sim.step();
+    }
+    // the engine's centre against its mounts' body nodes as they moved (their rigid fit: the
+    // car's own drop and pitch on its tyres taken out)
+    let design: Vec<Vec3> = desc.nodes.iter().map(|n| Vec3::from(n.position)).collect();
+    let now: Vec<Vec3> = (0..desc.nodes.len()).map(|i| sim.origin + sim.nodes[i].pos).collect();
+    // (the two body nodes nearest each FE mount: the rails' own bending between the mounts is
+    // the body's, not the mount's)
+    let mut ids: Vec<u32> = Vec::new();
+    for st in r.report.sites.iter().filter(|s| s.name.starts_with("engine_mount")) {
+        let p = Vec3::from(st.to_at.map(|v| v as f32));
+        let mut near: Vec<usize> = mounts.clone();
+        near.sort_by(|&a, &b| design[a].distance(p).total_cmp(&design[b].distance(p)));
+        ids.extend(near.iter().take(2).map(|&i| i as u32));
+    }
+    ids.sort();
+    ids.dedup();
+    let fit = rigid_fit(&design, &now, &ids);
+    let measured = -f64::from((fit.to_rest(now[centre]) - design[centre]).y);
+    println!("parked 1 s: the engine's centre {:.2} mm below where its {} mount nodes carry it (formula {:.2} mm)", measured * 1e3, ids.len(), e.sag_m * 1e3);
+    assert!(measured <= SAG_MAX, "the engine sags {:.2} mm on its mounts", measured * 1e3);
+    let mut open = f32::MAX;
+    for b in desc.beams.iter().filter(|b| b.kind == engine_softbody::desc::BeamKind::Support) {
+        let (a, bb) = (b.a as usize, b.b as usize);
+        if !eng.contains(&a) && !eng.contains(&bb) {
+            continue;
+        }
+        let pre = b.jbeam.map_or(b.precompression, |j| j.precompression);
+        let rest = Vec3::from(desc.nodes[a].position).distance(Vec3::from(desc.nodes[bb].position)) * pre;
+        open = open.min(sim.nodes[a].pos.distance(sim.nodes[bb].pos) - rest);
+    }
+    println!("engine stops: least opening at rest {:.1} mm", open * 1e3);
+    assert!(open > 0.0, "an engine stop is compressed at rest ({:.2} mm)", open * 1e3);
+}
+
 #[test]
 fn a_30_kmh_wall_creates_no_energy_and_breaks_only_break_groups() {
     let (dir, c) = written("wall");

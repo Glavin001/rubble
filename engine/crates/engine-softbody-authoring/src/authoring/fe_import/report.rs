@@ -68,6 +68,8 @@ pub struct Report {
     /// The bumpers' strengths and the stops' gaps and yields (`hardware::after_strength`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub front: Option<super::hardware::FrontReport>,
+    /// Each lump's parked sag on its mounts (P16, `lump_sag`).
+    pub lump_sag: Vec<super::lump_sag::LumpSag>,
     /// Failed band rules the hints file waives: (id, quantity, value, band, reason).
     pub waived: Vec<(String, String, String, String, String)>,
     /// Failed band rules nothing waives (the conversion fails on them).
@@ -183,6 +185,7 @@ pub fn report(
         strength: None,
         budget: None,
         front: None,
+        lump_sag: Vec::new(),
         waived: Vec::new(),
         failed: Vec::new(),
     }

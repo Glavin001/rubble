@@ -375,13 +375,17 @@ def build():
         c.cards.append("*CONSTRAINED_SPOTWELD\n" + "".join("%10d%10d\n" % w for w in welds))
         J(154, 103 + k, "spotweld")
     c.plate(165, (0, Y(-700), 950), (1450, 0, 0), (0, 1400, 0), 29, 28, T["hood"], RHO_STEEL)
-    # engine block between the front rails, on two nodal rigid bodies
+    # engine block between the front rails, on four mounts (nodal rigid bodies): a front and a
+    # rear one on each rail, 0.35 m apart along the car, as a block is held at three points or
+    # more (on two it pivots about the line between them; rulebook P16)
     c.block(200, (300, Y(-300), 360), (900, Y(300), 760), (12, 12, 8), RHO_AL)
     for s in (-1, 1):
         k = 0 if s < 0 else 1
-        e = [c.nid_at(200, (x, Y(300 * s), 360)) for x in (500, 600)]
-        r = [c.nid_at(101 + k, (x, Y(415 * s), 360)) for x in (500, 600)]
-        c.nrb(200, e + r); J(200, 101 + k, "rigid_body")
+        for xs in ((400, 450), (750, 800)):
+            e = [c.nid_at(200, (x, Y(300 * s), 360)) for x in xs]
+            r = [c.nid_at(101 + k, (x, Y(415 * s), 360)) for x in xs]
+            c.nrb(200, e + r)
+        J(200, 101 + k, "rigid_body")
     # tyres: front axle x = 900, rear x = 3600, track 1560, outer radius 320 (bottoms at z = 50)
     tyre_m = []
     for k, (x, s) in enumerate(((900, -1), (900, 1), (3600, -1), (3600, 1))):

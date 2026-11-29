@@ -196,7 +196,10 @@ fn the_underside_is_closed_on_the_floor_and_faces_down() {
     let body: Vec<[&str; 3]> = c.triangles.iter().filter(|t| t.part == "body").map(|t| [0, 1, 2].map(|k| t.nodes[k].as_str())).collect();
     let nrm = |t: &[&str; 3]| (at[t[1]] - at[t[0]]).cross(at[t[2]] - at[t[0]]).normalize();
     let down: Vec<&[&str; 3]> = body.iter().filter(|t| nrm(t).y < -0.3).collect();
-    let low: Vec<&&[&str; 3]> = down.iter().filter(|t| t.iter().all(|n| at[n].y < 0.35)).collect();
+    // (under the floor: behind the firewall, deck x 1500 = z -0.6 m; ahead of it the front
+    // rails' bottom walls lie as low, a face of their own: with the engine on four mounts a
+    // rail's bottom is one triangle meeting the floor's patch at a node, as skin_mesh keeps)
+    let low: Vec<&&[&str; 3]> = down.iter().filter(|t| t.iter().all(|n| at[n].y < 0.35 && at[n].z < -0.6)).collect();
     println!("body: {} triangles, {} facing down, {} of them on the floor", body.len(), down.len(), low.len());
     // (the box car has one row of floor nodes, at x = 0, and its sills' nodes: two triangles)
     assert!(!low.is_empty(), "no triangle under the floor");

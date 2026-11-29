@@ -312,6 +312,15 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     let mut rep = report::report(s, &cls, &d, &car, &sites, mrep, topo, skin_rep, driven, &members);
     rep.rules.extend(strength_wire::rules(&srep, &cls));
     rep.rules.push(super::mount_check::rule(&cls, &d));
+    // P16: each lump's parked sag on its mounts, at the springs the fit will give
+    let sags = super::lump_sag::measure(&car, &super::fit::fit(&car));
+    rep.rules.push(super::lump_sag::rule(&sags));
+    if std::env::var("FE_SAG_DEBUG").is_ok() {
+        for x in &sags {
+            eprintln!("sag: {} {:.1} kg: {:.2} mm at {} (rigid {:.2} mm, {} links, Σk cos² {:.3e}); stops' margin {:.1} mm", x.group, x.kg, x.sag_m * 1e3, x.at, x.rigid_m * 1e3, x.links, x.k_vertical, x.stop_margin_m * 1e3);
+        }
+    }
+    rep.lump_sag = sags;
     if srep.enabled {
         rep.substitutions.retain(|x| !x.starts_with("yield:"));
         rep.substitutions.push(format!("yield: from the real sections (strength module; braces {:?}, crash rate {}); beams with no steel between their nodes keep the placeholder (connect::yield_for)", srep.braces, if srep.crash_rate { "applied" } else { "not applied" }));

@@ -127,6 +127,15 @@ pub fn sites(s: &Summary, cls: &Classification) -> Vec<Site> {
             .unwrap();
         let pts: Vec<DVec3> = mine.iter().filter(|x| x.0 == to).map(|x| x.1).collect();
         let gr = &cls.groups[g];
+        if std::env::var("FE_SAG_DEBUG").is_ok() && matches!(gr.kind, Kind::Lump | Kind::Subframe) {
+            for t in 0..cls.groups.len() {
+                let tp: Vec<DVec3> = jp.iter().filter(|x| x.0 == g && x.1 == t).map(|x| x.2).collect();
+                if !tp.is_empty() {
+                    let cl: Vec<[f64; 3]> = cluster(&tp, 0.15).iter().map(|c| (*c * 1000.0).round().to_array().map(|v| v / 1000.0)).collect();
+                    eprintln!("joins: {} cg {:?} to {} ({:?}, {} kg): {} points, clusters {:?}", gr.name, gr.cg, cls.groups[t].name, cls.groups[t].kind, cls.groups[t].mass_kg, tp.len(), cl);
+                }
+            }
+        }
         let name = gr.name.clone();
         let tparts = cls.groups[to].parts.clone();
         let site = |kind: SiteKind, tag: &str, at: DVec3, fe: bool, out: &mut Vec<Site>| {
@@ -213,11 +222,26 @@ pub fn sites(s: &Summary, cls: &Classification) -> Vec<Site> {
                         let (lo, hi) = held.clone().fold((f64::MAX, f64::MIN), |(l, h), c| (l.min(c[a]), h.max(c[a])));
                         gr.cg[a] >= lo - CANTILEVER && gr.cg[a] <= hi + CANTILEVER
                     };
-                    if gr.kind != Kind::Body && !(span(0) && span(2)) {
+                    // Its FE joins to another lump hold it too (rulebook P16), as the FE model
+                    // joins them: a heavier lump when its own mounts do not span its centre
+                    // of mass (above), and a lump that stands on its own mounts when it is
+                    // lighter (a cradle under an engine, the roll restrictors on it: the 2020
+                    // Rogue's engine pitched 2.4 mm on its three body mounts alone) or when
+                    // this one does not stand (the 2012 Camry's engine: two joins to the body,
+                    // three more to its cradle; a block on two points pivots about the line
+                    // between them). Never both ways.
+                    let me_stands = gr.kind != Kind::Body && cl.len() >= 3 && span(0) && span(2);
+                    if gr.kind != Kind::Body {
                         let mut k = cl.len().min(8);
                         for t in 0..cls.groups.len() {
                             let tg = &cls.groups[t];
-                            if t == g || cs.contains(&t) || tg.kind != Kind::Lump || tg.mass_kg <= gr.mass_kg {
+                            if t == g || cs.contains(&t) || tg.kind != Kind::Lump {
+                                continue;
+                            }
+                            let heavier = tg.mass_kg > gr.mass_kg;
+                            let cantilever = !(span(0) && span(2));
+                            let on_it = stands(cls, &jp, t) && (!heavier || !me_stands);
+                            if !(heavier && cantilever) && !on_it {
                                 continue;
                             }
                             let tp: Vec<DVec3> = jp.iter().filter(|x| x.0 == g && x.1 == t).map(|x| x.2).collect();
@@ -233,6 +257,21 @@ pub fn sites(s: &Summary, cls: &Classification) -> Vec<Site> {
         }
     }
     out
+}
+
+/// Whether lump `t` stands on its own mounts: at least three FE mount points to its carrier
+/// (the one with most) whose span holds its centre of mass (within [`CANTILEVER`]).
+fn stands(cls: &Classification, jp: &[(usize, usize, DVec3)], t: usize) -> bool {
+    let cs = carriers(cls, t);
+    let Some(to) = cs.iter().copied().max_by_key(|&c| (jp.iter().filter(|x| x.0 == t && x.1 == c).count(), std::cmp::Reverse(c))) else { return false };
+    let pts: Vec<DVec3> = jp.iter().filter(|x| x.0 == t && x.1 == to).map(|x| x.2).collect();
+    let cl: Vec<DVec3> = cluster(&pts, 0.15).into_iter().take(8).collect();
+    let cg = cls.groups[t].cg;
+    let span = |a: usize| {
+        let (lo, hi) = cl.iter().fold((f64::MAX, f64::MIN), |(l, h), c| (l.min(c[a]), h.max(c[a])));
+        cg[a] >= lo - CANTILEVER && cg[a] <= hi + CANTILEVER
+    };
+    cl.len() >= 3 && span(0) && span(2)
 }
 
 /// Points clustered within `r` (greedy, in order; largest clusters first).
@@ -332,6 +371,10 @@ pub fn build(d: &mut Draft, sites: &[Site]) {
     let start = d.beams.len();
     for site in sites {
         let (nf, nt, y, br, kind, role) = spec(d, site);
+        if matches!(d.groups[site.g].kind, Kind::Lump | Kind::Subframe) {
+            lump_mount(d, site, nf, nt, y, br, kind, role);
+            continue;
+        }
         let from = nearest_nodes(d, site.g, DVec3::from_array(site.at), nf);
         let targets: Vec<usize> = d.of(site.to).into_iter().filter(|i| !d.rigid.contains(i)).collect();
         let near_to = DVec3::from_array(site.to_at);
@@ -359,6 +402,39 @@ pub fn build(d: &mut Draft, sites: &[Site]) {
     // lower index won): each hardware beam's image too, before the seals take any pair
     d.mirror_beams(start);
     stops(d, sites);
+}
+
+/// A lump's mount (rulebook P16). The bracket as for any part: the lump's `nf` nodes nearest
+/// the FE join, each beamed to `nt` carrier nodes spanning three directions (`spread_pick`).
+/// Then the lump's centre node (most of its mass: a block's light corners hold it up only
+/// through beams their own node budget keeps soft, `mass::lump_frame`) tied to the carrier
+/// node near the mount that lies most above or below it (the most vertical beam: a horizontal
+/// one holds nothing up).
+#[allow(clippy::too_many_arguments)]
+fn lump_mount(d: &mut Draft, site: &Site, nf: usize, nt: usize, y: f64, br: f64, kind: BeamKind, role: BeamRole) {
+    let g = site.g;
+    let k = (d.groups[g].name == "engine").then_some(5e5);
+    let from = nearest_nodes(d, g, DVec3::from_array(site.at), nf);
+    let near_to = DVec3::from_array(site.to_at);
+    let mut ts: Vec<usize> = d.of(site.to).into_iter().filter(|i| !d.rigid.contains(i)).collect();
+    ts.sort_by(|&a, &b| d.p(a).distance(near_to).total_cmp(&d.p(b).distance(near_to)).then(a.cmp(&b)));
+    ts.truncate(12);
+    for f in from {
+        for t in spread_pick(d, f, &ts, nt, 0.6, MIN_BEAM) {
+            d.beam(DBeam { a: f, b: t, group: g, kind: kind.clone(), role, yield_n: Some(y), break_n: Some(br), k, break_group: Some(site.name.clone()) });
+        }
+    }
+    let Some(centre) = d.of(g).into_iter().find(|&i| super::mass::is_lump_centre(d, i)) else { return };
+    let pc = d.p(centre);
+    let vert = |c: usize| (pc - d.p(c)).normalize_or_zero().y.abs();
+    let best = ts
+        .iter()
+        .copied()
+        .filter(|&c| !d.has(c, centre) && (MIN_BEAM..=1.3).contains(&d.p(c).distance(pc)))
+        .max_by(|&a, &b| vert(a).total_cmp(&vert(b)).then(d.p(b).distance(near_to).total_cmp(&d.p(a).distance(near_to))).then(b.cmp(&a)));
+    if let Some(c) = best {
+        d.beam(DBeam { a: centre, b: c, group: g, kind, role, yield_n: Some(y), break_n: Some(br), k, break_group: Some(site.name.clone()) });
+    }
 }
 
 /// SUPPORT share of all beams the car is built to (rulebook B12: 7-11 %, the study's target).

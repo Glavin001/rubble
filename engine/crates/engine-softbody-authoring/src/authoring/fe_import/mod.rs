@@ -26,6 +26,7 @@ pub mod emit;
 pub mod fit;
 pub mod gate;
 pub mod hardware;
+pub mod lump_sag;
 pub mod mass;
 pub mod members;
 pub mod mount_check;
