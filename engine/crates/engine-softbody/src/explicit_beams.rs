@@ -4566,7 +4566,7 @@ impl ExplicitBeams {
 
     /// Adds position step `d` (m) to node `i`'s ([`Self::contact_shift`]).
     pub fn add_shift(&mut self, i: usize, d: Vec3) {
-        if std::env::var("DAT_NOSHIFT").is_ok() { return; }
+        static NO_SHIFT: std::sync::OnceLock<bool> = std::sync::OnceLock::new(); if *NO_SHIFT.get_or_init(|| std::env::var("DAT_NOSHIFT").is_ok()) { return; }
         if self.contact_shift.len() != self.nodes.len() {
             self.contact_shift = vec![[0; 3]; self.nodes.len()];
         }
