@@ -467,6 +467,109 @@ pub fn fill_degree(d: &mut Draft, cls: &Classification, g: usize, own: &Cands, f
     added
 }
 
+/// What [`trim_degree`] brings the body's beams per node down to (B4's band tops at 5.8).
+pub const BEAMS_PER_NODE_CAP: f64 = 5.7;
+/// B4's least neighbours a node keeps.
+pub const NEIGHBOURS_MIN: usize = 5;
+
+/// Rulebook B4's cap by construction, on the finished body (every beam made, the members'
+/// chords in): while its beams per node are over [`BEAMS_PER_NODE_CAP`], its longest brace
+/// (and its mirror image with it) is taken out, unless either end would keep under
+/// [`NEIGHBOURS_MIN`] beams of its part, or spread under [`SPREAD_MIN`] (B3), or be in no
+/// beamed tetrahedron (B2). Steel chords, rigidifiers' beams and hardware are never taken.
+/// The Camry's body was 5.84 a node after the shell rule's ten neighbours and B3's braces.
+/// Returns the beams taken out.
+pub fn trim_degree(d: &mut Draft, g: usize) -> usize {
+    use std::collections::HashSet;
+    let n = d.of(g).len();
+    let own: Vec<usize> = (0..d.beams.len()).filter(|&k| d.nodes[d.beams[k].a].group == g && d.nodes[d.beams[k].b].group == g).collect();
+    let cap = (BEAMS_PER_NODE_CAP * n as f64).floor() as usize;
+    if own.len() <= cap {
+        return 0;
+    }
+    let mut adj: HashMap<usize, HashSet<usize>> = HashMap::new();
+    let mut idx: HashMap<(usize, usize), usize> = HashMap::new();
+    for &k in &own {
+        let (a, b) = (d.beams[k].a, d.beams[k].b);
+        adj.entry(a).or_default().insert(b);
+        adj.entry(b).or_default().insert(a);
+        idx.insert((a.min(b), a.max(b)), k);
+    }
+    let tetra = |adj: &HashMap<usize, HashSet<usize>>, v: usize| {
+        let nb: Vec<usize> = adj.get(&v).map(|s| { let mut x: Vec<usize> = s.iter().copied().collect(); x.sort_unstable(); x }).unwrap_or_default();
+        let has = |a: usize, b: usize| adj.get(&a).is_some_and(|s| s.contains(&b));
+        for (i, &a) in nb.iter().enumerate() {
+            for (j, &b) in nb.iter().enumerate().skip(i + 1) {
+                if !has(a, b) {
+                    continue;
+                }
+                for &c in nb.iter().skip(j + 1) {
+                    if !has(a, c) || !has(b, c) {
+                        continue;
+                    }
+                    let (pn, pa, pb, pc) = (d.p(v), d.p(a), d.p(b), d.p(c));
+                    let vol = (pa - pn).dot((pb - pn).cross(pc - pn)).abs() / 6.0;
+                    let l = [pa - pn, pb - pn, pc - pn, pb - pa, pc - pa, pc - pb].iter().map(|e| e.length()).fold(0.0, f64::max);
+                    if vol > TETRA_MIN * l.powi(3) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    };
+    let holds = |adj: &HashMap<usize, HashSet<usize>>, v: usize| {
+        let nb = adj.get(&v).map(|s| s.len()).unwrap_or(0);
+        nb >= NEIGHBOURS_MIN && spread(dir_tensor(adj[&v].iter().map(|&m| d.p(m) - d.p(v)))).0 >= SPREAD_MIN && tetra(adj, v)
+    };
+    let mut cands: Vec<usize> = own
+        .iter()
+        .copied()
+        .filter(|&k| {
+            let b = &d.beams[k];
+            b.role == BeamRole::Brace && b.kind == super::coarse::BeamKind::Normal && b.break_group.is_none() && !d.rigid.contains(&b.a) && !d.rigid.contains(&b.b)
+        })
+        .collect();
+    cands.sort_by(|&x, &y| d.len(d.beams[y].a, d.beams[y].b).total_cmp(&d.len(d.beams[x].a, d.beams[x].b)).then(x.cmp(&y)));
+    let cand_set: HashSet<usize> = cands.iter().copied().collect();
+    let mut drop: HashSet<usize> = HashSet::new();
+    let mut count = own.len();
+    for k in cands {
+        if count <= cap {
+            break;
+        }
+        if drop.contains(&k) {
+            continue;
+        }
+        let (a, b) = (d.beams[k].a, d.beams[k].b);
+        let mut set = vec![(a, b, k)];
+        if let (Some(ma), Some(mb)) = (d.mirror(a), d.mirror(b)) {
+            match idx.get(&(ma.min(mb), ma.max(mb))) {
+                Some(&m) if m != k && cand_set.contains(&m) && !drop.contains(&m) => set.push((ma, mb, m)),
+                Some(&m) if m != k => continue,
+                _ => {}
+            }
+        }
+        for &(x, y, _) in &set {
+            adj.get_mut(&x).unwrap().remove(&y);
+            adj.get_mut(&y).unwrap().remove(&x);
+        }
+        if set.iter().all(|&(x, y, _)| holds(&adj, x) && holds(&adj, y)) {
+            for &(_, _, j) in &set {
+                drop.insert(j);
+            }
+            count -= set.len();
+        } else {
+            for &(x, y, _) in &set {
+                adj.get_mut(&x).unwrap().insert(y);
+                adj.get_mut(&y).unwrap().insert(x);
+            }
+        }
+    }
+    d.remove_beams(&drop);
+    drop.len()
+}
+
 /// Rulebook B3 by construction on the finished part (its skin's nodes and holds in): every
 /// node of sheet group `g` whose own beams spread under [`SPREAD_MIN`] takes a brace to the
 /// group's node most along its weakest direction per unit length (|cos| at least 0.3, within

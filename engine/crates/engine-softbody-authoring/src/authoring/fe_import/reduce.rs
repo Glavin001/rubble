@@ -272,7 +272,16 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     // the collision skin's surface nodes, once the structure, hardware and links are set
     // (they take the nearest nodes): each held to its part by beams, the FE mass again to
     // the nearest node (the wheels' share does not change)
+    let bpn = |d: &Draft, tag: &str| {
+        if std::env::var("FE_B4_DEBUG").is_ok() {
+            let n = d.of(0).len().max(1) as f64;
+            let b = d.beams.iter().filter(|b| d.nodes[b.a].group == 0 && d.nodes[b.b].group == 0).count() as f64;
+            eprintln!("B4 {tag}: {:.2} body beams a node ({b} on {n})", b / n);
+        }
+    };
+    bpn(&d, "sheet and hardware");
     let added = skin_nodes::add(&mut d, &cls, &surface, &budget);
+    bpn(&d, "skin nodes");
     if added > 0 {
         mrep = mass::assign(s, &cls, &mut d)?;
     }
@@ -282,12 +291,14 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
             connect::fill_degree(&mut d, &cls, g, c, Some(&fb));
         }
     }
+    bpn(&d, "fill_degree");
     for (g, gr) in cls.groups.iter().enumerate() {
         if let Some(c) = &cands[g] {
             let f = if matches!(gr.kind, Kind::Body | Kind::Frame) { &fb } else { &fc };
             connect::hold_all(&mut d, &cls, g, c, Some(f));
         }
     }
+    bpn(&d, "hold_all");
     hardware::support_share(&mut d, &sites);
     // rulebook N13: every beam's mirror image where both mirrored nodes exist (the hardware's
     // and the seals' nearest-node picks break ties by index; a centre-plane site would hold
@@ -295,7 +306,16 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     d.mirror_beams(0);
     // every part's beams are made: yields from the real sections (the skin's holds too)
     // every real member a chord along it (Y1), then the yields
+    bpn(&d, "mirror");
     let member_chords = strength_wire::chord_members(&mut d, &cls, &index, &cands);
+    bpn(&d, "chord_members");
+    // B4's cap on the finished body (its floor is fill_degree's)
+    for (g, gr) in cls.groups.iter().enumerate() {
+        if gr.kind == Kind::Body && cands[g].is_some() {
+            connect::trim_degree(&mut d, g);
+        }
+    }
+    bpn(&d, "trim_degree");
     let mut srep = strength_wire::assign(&mut d, &cls, &index, &o.strength);
     let front = hardware::after_strength(&mut d, s, &cls, &index);
     // the bumpers' and stops' yields and the stops' gaps are set after the strength module's

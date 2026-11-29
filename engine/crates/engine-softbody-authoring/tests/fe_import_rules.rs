@@ -137,3 +137,39 @@ fn a_flat_frame_takes_nodes_on_its_other_flange() {
     let again = depth_seeds(&c, &deep, false);
     assert!(again.is_empty(), "{again:?}");
 }
+
+/// Rulebook B4 by construction (floor `connect::fill_degree`, cap `connect::trim_degree`): the
+/// box car's body beams per node in 5.0-5.8; trimming a body over the cap brings it to
+/// `BEAMS_PER_NODE_CAP` and keeps every node's B2 and B3.
+#[test]
+fn the_body_beams_per_node_are_in_band() {
+    use engine_softbody_authoring::authoring::fe_import::connect;
+    let r = reduced();
+    let b4 = r.report.rules.iter().find(|x| x.id == "B4").expect("B4 row");
+    println!("{b4:?}");
+    assert_eq!(b4.pass, Some(true), "{b4:?}");
+    // a 3 x 3 x 3 lattice 0.3 m apart, every pair within 0.75 m braced: far over the cap
+    use engine_softbody_authoring::authoring::fe_import::coarse::BeamRole;
+    use engine_softbody_authoring::authoring::fe_import::draft::{DGroup, Draft};
+    let mut d = Draft::default();
+    d.groups.push(DGroup { name: "body".into(), kind: Kind::Body, zone: engine_vehiclegen::crash::Zone::Cabin, mirror: None, prefix: "b".into() });
+    for i in 0..27 {
+        let p = DVec3::new((i % 3) as f64, ((i / 3) % 3) as f64, (i / 9) as f64) * 0.3 + DVec3::new(0.45, 0.2, 0.0);
+        d.node(0, format!("b{i}"), p, true);
+    }
+    for a in 0..27 {
+        for b in a + 1..27 {
+            if d.len(a, b) <= 0.75 {
+                d.plain(a, b, 0, BeamRole::Brace, None);
+            }
+        }
+    }
+    let before = d.beams.len();
+    let taken = connect::trim_degree(&mut d, 0);
+    let after = d.beams.len() as f64 / 27.0;
+    println!("{before} beams, {taken} taken: {after:.2} a node");
+    assert!(taken > 0 && after <= connect::BEAMS_PER_NODE_CAP, "{after}");
+    let r = engine_softbody_authoring::authoring::fe_import::report::flat_nodes(&d);
+    let t = engine_softbody_authoring::authoring::fe_import::report::no_tetra_nodes(&d);
+    assert!(r.is_empty() && t.is_empty(), "{r:?} {t:?}");
+}

@@ -153,6 +153,22 @@ impl Draft {
         n
     }
 
+    /// Remove the beams at the indices in `drop` (the others keep their order; `precomp`
+    /// follows its beams).
+    pub fn remove_beams(&mut self, drop: &HashSet<usize>) {
+        let old = std::mem::take(&mut self.beams);
+        let mut remap: HashMap<usize, usize> = HashMap::new();
+        for (k, b) in old.into_iter().enumerate() {
+            if drop.contains(&k) {
+                self.pairs.remove(&(b.a.min(b.b), b.a.max(b.b)));
+            } else {
+                remap.insert(k, self.beams.len());
+                self.beams.push(b);
+            }
+        }
+        self.precomp = std::mem::take(&mut self.precomp).into_iter().filter_map(|(k, v)| remap.get(&k).map(|&j| (j, v))).collect();
+    }
+
     pub fn to_coarse(&self, name: &str, source: &str, refs: Refs, gauges: Vec<CoarseGauge>) -> CoarseCar {
         let nm = |i: usize| self.nodes[i].name.clone();
         let mut car = CoarseCar {
