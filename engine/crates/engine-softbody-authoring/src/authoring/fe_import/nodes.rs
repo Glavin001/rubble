@@ -184,7 +184,7 @@ pub type SkinNeed<'a> = &'a dyn Fn(usize, &[DVec3]) -> usize;
 /// "within 2 cm").
 pub const MIRROR_ON: f64 = 0.02;
 /// How far (m) an image off its surface looks for the steel it stands for.
-pub const MIRROR_REACH: f64 = 0.5;
+pub const MIRROR_REACH: f64 = 0.2;
 
 /// Positions of a sampled symmetric group with their images.
 fn expand(pts: &[DVec3], sym: bool) -> Vec<DVec3> {
@@ -265,13 +265,17 @@ pub fn place(s: &Summary, cls: &Classification, seeds: &[Vec<DVec3>], budget: &m
                         d.node(g, format!("{pre}{k}l"), *p, true);
                         // an FE part is not always symmetric (the Camry's right side has no
                         // steel at five of its left nodes' images, 7-20 cm away: rulebook N6):
-                        // an image off its own FE surface goes to the nearest steel there
+                        // an image off its own FE surface goes to the nearest steel there; with
+                        // none within reach it stands for nothing and is not placed
                         let q = DVec3::new(-p.x, p.y, p.z);
                         let q = match c.grid.nearest(q, MIRROR_REACH) {
-                            Some((i, dist)) if dist > MIRROR_ON => c.grid.pts[i as usize],
-                            _ => q,
+                            Some((_, dist)) if dist <= MIRROR_ON => Some(q),
+                            Some((i, _)) => Some(c.grid.pts[i as usize]),
+                            None => None,
                         };
-                        d.node(g, format!("{pre}{k}r"), q, true);
+                        if let Some(q) = q {
+                            d.node(g, format!("{pre}{k}r"), q, true);
+                        }
                     }
                 }
             }

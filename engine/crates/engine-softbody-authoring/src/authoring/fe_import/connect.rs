@@ -240,7 +240,22 @@ fn shell_rule(d: &mut Draft, cls: &Classification, g: usize, gg: &mut G, t: &mut
     let nodes = gg.nodes.clone();
     let local: HashMap<usize, usize> = nodes.iter().enumerate().map(|(k, &i)| (i, k)).collect();
     let pos: Vec<DVec3> = nodes.iter().map(|&i| d.p(i)).collect();
-    let mirror: Vec<usize> = nodes.iter().enumerate().map(|(k, &i)| d.mirror(i).and_then(|m| local.get(&m).copied()).unwrap_or(k)).collect();
+    // a node's twin by position, else by name (an image moved onto its own side's steel,
+    // `nodes::MIRROR_ON`, is still its left node's twin); none: itself
+    let by_name: HashMap<&str, usize> = nodes.iter().enumerate().map(|(k, &i)| (d.nodes[i].name.as_str(), k)).collect();
+    let twin_name = |s: &str| -> Option<String> {
+        let (stem, last) = s.split_at(s.len().saturating_sub(1));
+        match last {
+            "l" => Some(format!("{stem}r")),
+            "r" => Some(format!("{stem}l")),
+            _ => None,
+        }
+    };
+    let mirror: Vec<usize> = nodes
+        .iter()
+        .enumerate()
+        .map(|(k, &i)| d.mirror(i).and_then(|m| local.get(&m).copied()).or_else(|| twin_name(&d.nodes[i].name).and_then(|t| by_name.get(t.as_str()).copied())).unwrap_or(k))
+        .collect();
     let mut edges: Edges = HashMap::new();
     for (&i, nb) in &gg.adj {
         for &j in nb {
@@ -507,6 +522,9 @@ pub fn hold_all(d: &mut Draft, cls: &Classification, g: usize, own: &Cands, fore
 fn close_tetra(d: &mut Draft, cls: &Classification, g: usize, nodes: &[usize], gg: &G, n: usize) -> usize {
     let kind = d.groups[g].kind;
     let mut added = 0;
+    // no long brace in the cabin past the shell rule's six (B6), as B3's
+    let long = 0.9 * cabin_scale(cls);
+    let long_in_cabin = |p: DVec3, q: DVec3| matches!(kind, Kind::Body | Kind::Frame) && p.distance(q) > long && zone_at(cls, 0.5 * (p + q)) == Zone::Cabin;
     {
         {
             let pn = d.p(n);
@@ -516,7 +534,7 @@ fn close_tetra(d: &mut Draft, cls: &Classification, g: usize, nodes: &[usize], g
                 for &b in nb.iter().skip(i + 1).filter(|&&b| d.has(a, b)) {
                     for &m in nodes.iter().filter(|&&m| m != n && !d.has(n, m) && d.has(a, m) && d.has(b, m)) {
                         let l = d.len(n, m);
-                        if !(MIN_BEAM..=BRACE_REACH_FLAT).contains(&l) || gg.crosses(pn, d.p(m)) {
+                        if !(MIN_BEAM..=BRACE_REACH_FLAT).contains(&l) || gg.crosses(pn, d.p(m)) || long_in_cabin(pn, d.p(m)) {
                             continue;
                         }
                         let (pa, pb, pm) = (d.p(a), d.p(b), d.p(m));
@@ -537,7 +555,7 @@ fn close_tetra(d: &mut Draft, cls: &Classification, g: usize, nodes: &[usize], g
                 for (i, &a) in nb.iter().enumerate() {
                     for &b in nb.iter().skip(i + 1).filter(|&&b| !d.has(a, b)) {
                         let l = d.len(a, b);
-                        if (MIN_BEAM..=BRACE_REACH_FLAT).contains(&l) && !gg.crosses(d.p(a), d.p(b)) && pair.is_none_or(|x| l < x.0) {
+                        if (MIN_BEAM..=BRACE_REACH_FLAT).contains(&l) && !gg.crosses(d.p(a), d.p(b)) && !long_in_cabin(d.p(a), d.p(b)) && pair.is_none_or(|x| l < x.0) {
                             pair = Some((l, a, b));
                         }
                     }

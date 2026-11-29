@@ -256,7 +256,7 @@ fn rules(cls: &Classification, d: &Draft, car: &CoarseCar, sites: &[Site], mass:
     r.push(rule("B2", "sheet nodes in no non-flat beamed tetrahedron", format!("{tet}{names}"), "0", Some(tet == 0)));
     let _ = flat;
     let flat = flat_nodes(d);
-    r.push(rule("B3", "sheet nodes whose own part's beams spread under 0.02 (built to 0.03)", format!("{}", flat.len()), "0", Some(flat.is_empty())));
+    r.push(rule("B3", "sheet nodes whose own part's beams spread under 0.02 (built to 0.03)", if flat.is_empty() { "0".into() } else { format!("{} ({})", flat.len(), flat.iter().take(8).cloned().collect::<Vec<_>>().join(", ")) }, "0", Some(flat.is_empty())));
     let in_body = |b: &super::draft::DBeam| d.nodes[b.a].group == 0 && d.nodes[b.b].group == 0;
     let bb = d.beams.iter().filter(|b| in_body(b)).count() as f64;
     let bpn = bb / body.len().max(1) as f64;
