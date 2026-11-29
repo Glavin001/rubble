@@ -43,7 +43,7 @@ use engine_vehiclegen::structure::Structure;
 use glam::{DVec3, Vec3};
 use std::collections::{BTreeMap, HashMap};
 
-mod support;
+pub(crate) mod support;
 use support::*;
 
 /// A wheel part's axle node (kg). The definition gives the wheel 19 kg, but

@@ -269,6 +269,22 @@ pub fn fit(cc: &CoarseCar) -> Fitted {
             }
         }
     }
+    // A lump hangs on its mounts at its design position: their beams precompressed for its
+    // weight alone, the least strain energy with no moment (the generator's mount preload,
+    // `gen2::body2::support::preload`; its stops have a gap and carry nothing parked).
+    for p in cc.parts.iter().filter(|p| p.class == PartClass::Lump) {
+        let body: Vec<usize> = cc.nodes.iter().enumerate().filter(|(_, n)| n.part == p.name).map(|(i, _)| i).collect();
+        let beams: Vec<(usize, f64)> = cc
+            .beams
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| b.role == BeamRole::Mount && b.part == p.name)
+            .map(|(j, _)| (j, r.car.beams[j].k as f64))
+            .filter(|&(j, _)| body.contains(&r.car.beams[j].a) != body.contains(&r.car.beams[j].b))
+            .collect();
+        let mass: HashMap<usize, f64> = body.iter().map(|&i| (i, r.car.nodes[i].fixed_mass as f64)).collect();
+        crate::authoring::gen2::body2::support::preload(&mut r, &body, &beams, &|i| mass[&i]);
+    }
     let mirrored = mirror_springs(&mut r);
     let report = report(cc, &r.car, &m, requested, mirrored);
     Fitted {

@@ -173,7 +173,7 @@ pub(super) fn solve6(mut a: [[f64; 6]; 6], mut b: [f64; 6]) -> Option<[f64; 6]> 
 /// Precompress `beams` (each with its spring, from a node of `body` to a
 /// node outside it) so they carry `body`'s weight at the design position:
 /// the least strain energy that balances its weight and leaves no moment.
-pub(super) fn preload(r: &mut Rig, body: &[usize], beams: &[(usize, f64)], mass_of: &dyn Fn(usize) -> f64) {
+pub(crate) fn preload(r: &mut Rig, body: &[usize], beams: &[(usize, f64)], mass_of: &dyn Fn(usize) -> f64) {
     if beams.len() < 6 {
         return;
     }
