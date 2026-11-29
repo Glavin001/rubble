@@ -331,7 +331,11 @@ fn renormal(v: &mut Vert, rest: &[Vec3], n: Vec3) {
 /// The sheet's reach (m): where the part's own nodes put a vertex's position weights' point
 /// ([`lme`]) this much nearer to it than its skin nodes do, the vertex starts to take the
 /// part's nodes, over [`REACH_BAND`] (a smooth blend, so the seam does not tear): V10.
-pub const REACH_M: f64 = 0.05;
+/// Measured: at 5 cm a panel's own curvature over its skin (a door's bulge off the chords of
+/// its skin nodes) counted as out of reach, 1,500 vertices a door on the 2001 Taurus, and the
+/// seams stretched its paint 45x in S11; at 20 cm (full at 40) the box car's body paint went
+/// 45 mm past its lead at a 0.5 m push; 10 cm (full at 25) holds the box car's plane test.
+pub const REACH_M: f64 = 0.10;
 pub const REACH_BAND: f64 = 0.15;
 
 /// The locality of the position weights ([`lme`]): β = `LME_GAMMA` / h², h the vertex's mean
