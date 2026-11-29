@@ -454,3 +454,145 @@ fn the_reference_nodes_are_the_cars_axes() {
         }
     }
 }
+
+/// The box car's summary with parts added (each a line of nodes from `lo` to `hi`, its mass
+/// spread on them, a metal shell like the rails) and joins added: synthetic layouts for the
+/// classification's rules (no real model's data).
+fn with_parts(add: &[(i64, &str, f64, [f64; 3], [f64; 3])], joins: &[(i64, i64, &str, [f64; 3])]) -> Summary {
+    let base = summary();
+    let mut model = base.model.clone();
+    let mut nodes = base.nodes.clone();
+    let proto = model.parts[base.part_index[&101]].clone();
+    for &(id, name, kg, lo, hi) in add {
+        let mut p = proto.clone();
+        let n = 12;
+        p.id = id;
+        p.name = name.into();
+        p.mass_kg = kg;
+        p.added_mass_kg = 0.0;
+        p.node_start = nodes.len();
+        p.node_count = n;
+        p.tri_start = base.tris.len();
+        p.tri_count = 0;
+        p.box_lo_m = Some(lo);
+        p.box_hi_m = Some(hi);
+        p.centroid_m = Some([0.5 * (lo[0] + hi[0]), 0.5 * (lo[1] + hi[1]), 0.5 * (lo[2] + hi[2])]);
+        p.area_m2 = None;
+        for k in 0..n {
+            let t = k as f64 / (n - 1) as f64;
+            nodes.push([(lo[0] + t * (hi[0] - lo[0])) as f32, (lo[1] + t * (hi[1] - lo[1])) as f32, (lo[2] + t * (hi[2] - lo[2])) as f32, (kg / n as f64) as f32]);
+        }
+        model.mass.total_kg += nodes[p.node_start..].iter().map(|x| x[3] as f64).sum::<f64>();
+        model.parts.push(p);
+    }
+    for &(a, b, kind, at) in joins {
+        let mut j = model.joins[0].clone();
+        (j.a, j.b, j.kind, j.count, j.points_m, j.joint) = (a, b, kind.into(), 1, vec![at], None);
+        model.joins.push(j);
+    }
+    let mut s = Summary::new(model, nodes, base.tris.clone()).unwrap();
+    s.welds = base.welds.clone();
+    s
+}
+
+/// Rulebook W8: a hub carries what rides its wheel. The box car with a knuckle in the front
+/// left wheel, an arm pinned to the body by a joint, a strut top mount bolted to the strut
+/// tower, and an anti-roll bar across both front wheels bolted to the knuckle: the knuckle
+/// and the arm are the hub's; the top mount rides the body; the bar spans both wheels and
+/// rides neither hub; every part's mass lands on one group or wheel.
+#[test]
+fn a_hub_carries_only_what_rides_its_wheel() {
+    use fe_import::classify::{classify, Hints, Host};
+    let s = with_parts(
+        &[
+            (9001, "knuckle", 4.0, [0.62, 0.22, -0.08], [0.74, 0.44, 0.08]),
+            (9002, "lower arm", 2.0, [0.40, 0.20, -0.10], [0.66, 0.24, 0.10]),
+            (9003, "strut top mount", 1.0, [0.42, 0.66, -0.04], [0.47, 0.70, 0.04]),
+            (9004, "anti-roll bar", 2.0, [-0.70, 0.26, -0.30], [0.70, 0.30, -0.26]),
+        ],
+        &[
+            (9001, 9002, "spotweld", [0.64, 0.22, 0.0]),
+            (9002, 155, "joint", [0.40, 0.25, -0.6]),
+            (9001, 9003, "joint", [0.45, 0.66, 0.0]),
+            (9003, 107, "rigid_body", [0.45, 0.67, 0.0]),
+            (9004, 9001, "rigid_body", [0.66, 0.28, -0.27]),
+        ],
+    );
+    let c = classify(&s, &Hints::default()).unwrap();
+    let host = |id: i64| c.host[s.part_index[&id]];
+    let fl = c.wheels.iter().position(|w| w.name == "FL").unwrap();
+    assert_eq!(host(9001), Host::Hub(fl), "the knuckle rides its wheel");
+    assert_eq!(host(9002), Host::Hub(fl), "the arm is the hub's link (its mass on the hub)");
+    assert!(!matches!(host(9003), Host::Hub(_) | Host::Wheel(_)), "the strut's top mount is bolted to the body: {:?}", host(9003));
+    assert!(!matches!(host(9004), Host::Hub(_) | Host::Wheel(_)), "the bar spans both wheels: {:?}", host(9004));
+    for id in [9003, 9004] {
+        assert!(matches!(host(id), Host::Group(_)), "{id} carried by a group: {:?}", host(id));
+    }
+}
+
+/// Rulebook §12.t: a body on a ladder frame. The box car on two heavy rails welded into a
+/// ladder under it (bolted to the cab), with a load bed behind the cab bolted to the rails:
+/// the frame, the cab and the bed are three groups, the bed a frame-class part of its own,
+/// the class reported with its evidence.
+#[test]
+fn a_ladder_frame_with_a_cab_and_a_bed_classifies_as_body_on_frame() {
+    use fe_import::classify::{classify, Hints, Host};
+    let s = with_parts(
+        &[
+            (9101, "frame rail l", 45.0, [0.40, 0.12, -5.20], [0.48, 0.20, 1.00]),
+            (9102, "frame rail r", 45.0, [-0.48, 0.12, -5.20], [-0.40, 0.20, 1.00]),
+            (9103, "frame cross member", 6.0, [-0.48, 0.12, -1.80], [0.48, 0.20, -1.72]),
+            (9201, "bed floor", 30.0, [-0.70, 0.30, -5.20], [0.70, 0.32, -3.70]),
+            (9202, "bed side l", 10.0, [0.68, 0.30, -5.20], [0.72, 0.80, -3.70]),
+            (9203, "bed side r", 10.0, [-0.72, 0.30, -5.20], [-0.68, 0.80, -3.70]),
+        ],
+        &[
+            (9101, 9103, "spotweld", [0.44, 0.16, -1.76]),
+            (9102, 9103, "spotweld", [-0.44, 0.16, -1.76]),
+            (9101, 110, "rigid_body", [0.44, 0.22, -1.0]),
+            (9102, 110, "rigid_body", [-0.44, 0.22, -1.0]),
+            (9101, 110, "rigid_body", [0.44, 0.22, -3.0]),
+            (9102, 110, "rigid_body", [-0.44, 0.22, -3.0]),
+            (9201, 9202, "spotweld", [0.69, 0.31, -4.5]),
+            (9201, 9203, "spotweld", [-0.69, 0.31, -4.5]),
+            (9201, 9101, "rigid_body", [0.44, 0.25, -4.0]),
+            (9201, 9102, "rigid_body", [-0.44, 0.25, -4.0]),
+            (9201, 9101, "rigid_body", [0.44, 0.25, -5.0]),
+            (9201, 9102, "rigid_body", [-0.44, 0.25, -5.0]),
+        ],
+    );
+    let c = classify(&s, &Hints::default()).unwrap();
+    let bof = c.body_on_frame.as_ref().expect("a body on a frame");
+    assert_eq!(bof.frame, "frame");
+    assert_eq!(bof.cab, "body");
+    assert_eq!(bof.bed.as_deref(), Some("bed"));
+    let group = |id: i64| match c.host[s.part_index[&id]] {
+        Host::Group(g) => c.groups[g].name.clone(),
+        h => format!("{h:?}"),
+    };
+    for id in [9101, 9102, 9103] {
+        assert_eq!(group(id), "frame");
+    }
+    for id in [9201, 9202, 9203] {
+        assert_eq!(group(id), "bed");
+    }
+    assert_eq!(group(110), "body");
+    // the box car itself is a unibody
+    assert!(classify(summary(), &Hints::default()).unwrap().body_on_frame.is_none());
+}
+
+/// Rulebook §12.t: a waiver that names nodes covers its rule only while every node the
+/// failing row names is one of them.
+#[test]
+fn a_waiver_naming_nodes_covers_only_those_nodes() {
+    use fe_import::report::Rule;
+    use fe_import::rule_gate::{judge, Waiver};
+    let row = |v: &str| Rule { id: "B3".into(), quantity: "sheet nodes".into(), value: v.into(), band: "0".into(), pass: Some(false) };
+    let w = Waiver { rule: "B3".into(), at: vec!["bs16r".into()], reason: "a test: one node's spread, stated".into(), ..Default::default() };
+    let (failed, waived) = judge(&[row("1 (bs16r)")], std::slice::from_ref(&w)).unwrap();
+    assert!(failed.is_empty() && waived.len() == 1);
+    let (failed, _) = judge(&[row("2 (bs16r, b46r)")], std::slice::from_ref(&w)).unwrap();
+    assert_eq!(failed.len(), 1, "another node's B3 is not waived");
+    let (failed, _) = judge(&[row("9 (bs16r)")], std::slice::from_ref(&w)).unwrap();
+    assert_eq!(failed.len(), 1, "a row listing fewer names than it counts is not waived");
+}

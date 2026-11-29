@@ -8,6 +8,10 @@ use glam::DVec3;
 pub const CLOSURE_SHARE: f64 = 0.12;
 /// A welded group of 8 kg or more no longer than this (m) is a lump.
 pub const LUMP_SIZE: f64 = 1.3;
+/// Trim rides a lump (a rigid frame) when its centroid lies in the lump's box grown by this
+/// (m): the painted-mesh check's 0.3 m (rulebook W8; the Silverado's 2 m drive shaft, two
+/// joins from the rear axle, sat on the axle's frame 2.03 m from it).
+pub const LUMP_TRIM_REACH: f64 = 0.3;
 
 pub(super) struct Sorter<'a> {
     cx: &'a Ctx<'a>,
@@ -271,6 +275,28 @@ impl<'a> Sorter<'a> {
         self.rest(&comps, rest, body);
     }
 
+    /// A pickup's bed (rulebook §12.t): a welded component bolted to the frame (joined to the
+    /// frame's own parts, not to the cab), too heavy for a closure (over [`CLOSURE_SHARE`] of
+    /// the cab), wide (0.6 of the car's width), long (0.3 of the wheelbase), on the frame
+    /// (its centroid above the frame's) and behind the cab (its centroid behind the cab's
+    /// rear end). The Silverado's 138 kg of `bd-*` sheets are one such component, bolted to
+    /// the rear rails at eight points.
+    fn bed_test(&self, c: &[usize], e: &Ext, body: usize, frame: usize) -> Option<String> {
+        let (cab, fr) = (&self.groups[body], &self.groups[frame]);
+        let fparts: std::collections::HashSet<usize> = fr.parts.iter().copied().collect();
+        let cparts: std::collections::HashSet<usize> = cab.parts.iter().copied().collect();
+        let joined = |set: &std::collections::HashSet<usize>| c.iter().any(|&p| self.cx.adj[p].iter().any(|&(o, _)| set.contains(&o)));
+        let wb = (self.zf - self.zr).max(1.0);
+        let sz = e.size();
+        let ok = joined(&fparts) && !joined(&cparts) && e.m > CLOSURE_SHARE * cab.mass_kg.max(self.ext(&cab.parts).m) && sz.x >= 0.6 * self.w && sz.z >= 0.3 * wb && e.cg.y > fr.cg.y && e.cg.z < cab.lo.z;
+        ok.then(|| {
+            format!(
+                "{:.1} kg welded group bolted to the frame behind the cab ({:.2} x {:.2} x {:.2} m, centroid z {:.2} behind the cab's end {:.2}): the bed",
+                e.m, sz.x, sz.y, sz.z, e.cg.z, cab.lo.z
+            )
+        })
+    }
+
     /// Step 4: compact heavy components are lumps (later); those joined to the body (or the
     /// frame) are its; the rest are trim.
     fn rest(&mut self, comps: &[Vec<usize>], mut rest: Vec<usize>, body: usize) {
@@ -288,6 +314,27 @@ impl<'a> Sorter<'a> {
                 if e.m >= 8.0 && e.size().max_element() <= LUMP_SIZE {
                     lumps.push(ci);
                     continue;
+                }
+                if let Some(f) = frame {
+                    if let Some(why) = self.bed_test(c, &e, body, f) {
+                        let bed = match self.groups.iter().position(|g| g.is_bed()) {
+                            Some(b) => {
+                                for &p in c {
+                                    self.class[p] = Some(Class::Frame);
+                                    self.host[p] = Host::Group(b);
+                                    self.reason[p] = why.clone();
+                                }
+                                self.groups[b].parts.extend(c.iter().copied());
+                                let e2 = self.ext(&self.groups[b].parts.clone());
+                                (self.groups[b].lo, self.groups[b].hi, self.groups[b].cg) = (e2.lo, e2.hi, e2.cg);
+                                b
+                            }
+                            None => self.group(super::classify::BED, Kind::Frame, c, &why),
+                        };
+                        let _ = bed;
+                        changed = true;
+                        continue;
+                    }
                 }
                 for (target, cl) in [(Some(body), Class::Body), (frame, Class::Frame)] {
                     let Some(g) = target else { continue };
@@ -412,12 +459,38 @@ impl<'a> Sorter<'a> {
             }
         }
         let best = hops(self.cx, &src, n);
+        // a hub or a lump is a rigid frame: it carries trim that rides it (rulebook W8), on
+        // its wheel's side within SUSP_REACH of the wheel's centre, or with its centroid in
+        // the lump's box grown by LUMP_TRIM_REACH. Other trim goes to the deformable groups
+        // (body, frame, closures, bumpers, subframes), fewest joins away: an anti-roll bar to
+        // the subframe it is bracketed to, a drive shaft to the frame it runs under.
+        let deformable: Vec<(usize, usize)> = src.iter().copied().filter(|&(_, lab)| lab < 600_000 && lab / 100_000 > 0).collect();
+        let fallback = hops(self.cx, &deformable, n);
+        let s = self.cx.s;
+        let rides = |p: usize, lab: usize| -> bool {
+            let (pr, g) = (lab / 100_000, lab % 100_000);
+            let fp = &s.model.parts[p];
+            if pr >= 6 {
+                return super::classify_gear::hub_may_carry(fp, &self.wheels[g]);
+            }
+            if pr == 0 {
+                let gr = &self.groups[g];
+                let c = fp.centroid();
+                let m = DVec3::splat(LUMP_TRIM_REACH);
+                return fp.box_lo_m.is_some() && c.cmpge(gr.lo - m).all() && c.cmple(gr.hi + m).all();
+            }
+            true
+        };
         for p in 0..n {
             if self.class[p].is_some() {
                 continue;
             }
             self.class[p] = Some(Class::Trim);
-            match best[p] {
+            let pick = match best[p] {
+                Some((_, lab)) if !rides(p, lab) => fallback[p].or(best[p]),
+                b => b,
+            };
+            match pick {
                 Some((h, lab)) => {
                     let (pr, g) = (lab / 100_000, lab % 100_000);
                     let (hst, nm) = if pr >= 6 {
@@ -465,6 +538,8 @@ impl<'a> Sorter<'a> {
                 _ => {}
             }
         }
+        let body_on_frame = self.body_on_frame();
+        let deck_notes = self.deck_notes();
         let mut wheels = self.wheels;
         for w in wheels.iter_mut() {
             w.wheel_kg = 0.0;
@@ -487,7 +562,80 @@ impl<'a> Sorter<'a> {
                 Decision { id: fp.id, name: fp.name.clone(), class: self.class[p].unwrap_or(Class::Trim), host, kg: kg_of(fp), reason: self.reason[p].clone() }
             })
             .collect();
-        Classification { groups: self.groups, wheels, host: self.host, decisions, zf: self.zf, zr: self.zr, width: self.w, height: self.h }
+        Classification { groups: self.groups, wheels, host: self.host, decisions, zf: self.zf, zr: self.zr, width: self.w, height: self.h, body_on_frame, deck_notes }
+    }
+
+    /// A body on a ladder frame (rulebook §12.t), from the data: a frame group, the cab bolted
+    /// to it by its own mounts, the bed if one was found; the evidence for the report.
+    fn body_on_frame(&self) -> Option<super::classify::BodyOnFrame> {
+        let s = self.cx.s;
+        let f = self.groups.iter().position(|g| g.kind == Kind::Frame && !g.is_bed())?;
+        let b = self.groups.iter().position(|g| g.kind == Kind::Body)?;
+        let of = |p: usize| match self.host[p] {
+            Host::Group(g) => Some(g),
+            _ => None,
+        };
+        let (mut cab_joins, mut lumps) = (0usize, std::collections::BTreeSet::new());
+        for j in &s.model.joins {
+            let (Some(&a), Some(&c)) = (s.part_index.get(&j.a), s.part_index.get(&j.b)) else { continue };
+            let (ga, gc) = (of(a), of(c));
+            if (ga == Some(b) && gc == Some(f)) || (ga == Some(f) && gc == Some(b)) {
+                cab_joins += j.points_m.len().max(1);
+            }
+            for (x, y) in [(ga, gc), (gc, ga)] {
+                if let (Some(x), Some(y)) = (x, y) {
+                    if x == f && self.groups[y].kind == Kind::Lump {
+                        lumps.insert(self.groups[y].name.clone());
+                    }
+                }
+            }
+        }
+        let fp = self.groups[f].parts[0];
+        let mut why = vec![
+            format!("frame: {}", self.reason[fp]),
+            format!("cab: the body, joined to the frame at {cab_joins} FE join points (its mounts, clustered in `hardware`)"),
+            format!("on the frame: {}", if lumps.is_empty() { "no lump".into() } else { lumps.into_iter().collect::<Vec<_>>().join(", ") }),
+        ];
+        let bed = self.groups.iter().find(|g| g.is_bed()).map(|g| {
+            why.push(format!("bed: {}", self.reason[g.parts[0]]));
+            g.name.clone()
+        });
+        Some(super::classify::BodyOnFrame { frame: self.groups[f].name.clone(), cab: self.groups[b].name.clone(), bed, why })
+    }
+
+    /// An asymmetric deck: a closure's part whose mirror twin (the same name, its centroid
+    /// mirrored within 3 cm) is carried by a group that is not a closure (a door welded shut
+    /// into the body on one side only).
+    fn deck_notes(&self) -> Vec<String> {
+        let s = self.cx.s;
+        let mut out = Vec::new();
+        for gr in self.groups.iter().filter(|g| matches!(g.kind, Kind::Door | Kind::Hood | Kind::Trunk)) {
+            let mut twins: Vec<String> = Vec::new();
+            let mut kg = 0.0;
+            for &p in &gr.parts {
+                let fp = &s.model.parts[p];
+                let m = fp.centroid() * glam::DVec3::new(-1.0, 1.0, 1.0);
+                for (q, fq) in s.model.parts.iter().enumerate() {
+                    if q == p || fq.name != fp.name || fq.box_lo_m.is_none() || fq.centroid().distance(m) > 0.03 {
+                        continue;
+                    }
+                    if let Host::Group(h) = self.host[q] {
+                        if !matches!(self.groups[h].kind, Kind::Door | Kind::Hood | Kind::Trunk) {
+                            twins.push(format!("{} {} ({})", fq.id, fq.name, self.groups[h].name));
+                            kg += fq.total_kg();
+                        }
+                    }
+                }
+            }
+            if !twins.is_empty() {
+                out.push(format!(
+                    "asymmetric deck: {}'s mirror twin parts ({kg:.1} kg) are welded into another group, so that side has no closure there: {}",
+                    gr.name,
+                    twins.join(", ")
+                ));
+            }
+        }
+        out
     }
 }
 

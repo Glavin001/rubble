@@ -101,12 +101,75 @@ pub fn rear_driven(s: &Summary, cls: &Classification) -> (bool, String) {
     }
 }
 
+/// A painted piece of a rigid group (a hub, a lump) rides that group's frame: how far its FE
+/// parts reach from the group's own nodes (rulebook W8, reported). Per group the largest
+/// reach of any FE part it carries (own parts and trim: every summary node's distance to the
+/// group's nearest coarse node), and the parts reaching past [`FAR_REACH`].
+pub const FAR_REACH: f64 = 0.3;
+
+pub fn reach_rules(s: &Summary, cls: &Classification, d: &Draft) -> Vec<super::report::Rule> {
+    use super::classify::Host;
+    let mut out = Vec::new();
+    for kind_hub in [true, false] {
+        let (mut rows, mut far) = (Vec::new(), Vec::new());
+        for (g, gr) in cls.groups.iter().enumerate() {
+            let hub = match gr.kind {
+                Kind::Hub(w) => Some(w),
+                Kind::Lump => None,
+                _ => continue,
+            };
+            if hub.is_some() != kind_hub {
+                continue;
+            }
+            let ns: Vec<DVec3> = d.of(g).into_iter().map(|i| d.p(i)).collect();
+            if ns.is_empty() {
+                continue;
+            }
+            let reach_of = |pi: usize| {
+                let r = s.part_nodes(pi);
+                let step = (r.len() / 4000).max(1);
+                r.step_by(step).map(|i| ns.iter().map(|q| q.distance(s.pos(i))).fold(f64::MAX, f64::min)).fold(0.0, f64::max)
+            };
+            // a lump's 8 nodes stand at its solids' ± sigma, so its own parts reach past them:
+            // what is listed is what reaches farther than the lump's own parts (and 0.3 m)
+            let own = if hub.is_none() { gr.parts.iter().map(|&p| reach_of(p)).fold(0.0, f64::max) } else { 0.0 };
+            let mut worst = 0.0f64;
+            for (pi, h) in cls.host.iter().enumerate() {
+                let mine = match (h, hub) {
+                    (Host::Hub(w), Some(x)) => *w == x,
+                    (Host::Group(x), None) => *x == g,
+                    _ => false,
+                };
+                if !mine {
+                    continue;
+                }
+                let reach = reach_of(pi);
+                worst = worst.max(reach);
+                if reach > FAR_REACH.max(own) {
+                    far.push(format!("{} {} {:.2}", gr.name, s.model.parts[pi].id, reach));
+                }
+            }
+            rows.push(format!("{} {worst:.2}", gr.name));
+        }
+        let what = if kind_hub { "hub" } else { "lump" };
+        out.push(super::report::Rule {
+            id: "W8".into(),
+            quantity: format!("largest reach of a {what} group's FE parts from its nodes (m); the parts past {FAR_REACH} m{} (group, FE id, m)", if kind_hub { "" } else { " and past the lump's own parts" }),
+            value: format!("{}; past: {}", rows.join(", "), if far.is_empty() { "none".to_string() } else { far.join(", ") }),
+            band: "reported (arms and links reach their pivots)".into(),
+            pass: None,
+        });
+    }
+    out
+}
+
 /// The hubs' own beams, their links to the carriers, and the raycast wheels.
 pub fn build(s: &Summary, cls: &Classification, d: &mut Draft, wheel_kg: &[f64]) -> String {
     let cs = centres(cls);
     let (rear, why) = rear_driven(s, cls);
     let carriers: Vec<usize> = (0..d.nodes.len())
-        .filter(|&i| matches!(d.groups[d.nodes[i].group].kind, Kind::Body | Kind::Frame | Kind::Subframe) && !d.rigid.contains(&i))
+        // (a pickup's bed is bolted on the frame and carries no suspension)
+        .filter(|&i| matches!(d.groups[d.nodes[i].group].kind, Kind::Body | Kind::Frame | Kind::Subframe) && !cls.groups[d.nodes[i].group].is_bed() && !d.rigid.contains(&i))
         .collect();
     for (g, gr) in cls.groups.iter().enumerate() {
         let Kind::Hub(w) = gr.kind else { continue };

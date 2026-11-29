@@ -47,6 +47,12 @@ pub struct Report {
     pub classes: BTreeMap<String, (usize, f64)>,
     pub groups: Vec<GroupRow>,
     pub driven: String,
+    /// A body on a ladder frame: frame, cab, bed and the evidence (rulebook §12.t).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub body_on_frame: Option<super::classify::BodyOnFrame>,
+    /// Facts about the deck (an asymmetric deck: a door welded shut on one side).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub deck_notes: Vec<String>,
     pub mass: MassReport,
     pub counts: BTreeMap<String, usize>,
     /// Beams at a node (all its beams) -> nodes with that many.
@@ -172,6 +178,8 @@ pub fn report(
         classes,
         groups,
         driven,
+        body_on_frame: cls.body_on_frame.clone(),
+        deck_notes: cls.deck_notes.clone(),
         mass,
         counts,
         beams_per_node,

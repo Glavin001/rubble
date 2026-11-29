@@ -92,6 +92,27 @@ pub struct Group {
     pub mirror: Option<usize>,
 }
 
+/// A pickup's bed: a frame-class group (its nodes, beams, skin and sections are made as the
+/// frame's: a welded sheet structure bolted to the ladder frame), hung on the frame by its
+/// own bolts (`hardware`), never a hub's carrier (rulebook §12.t).
+pub const BED: &str = "bed";
+
+impl Group {
+    pub fn is_bed(&self) -> bool {
+        self.kind == Kind::Frame && self.name == BED
+    }
+}
+
+/// A body on a ladder frame (rulebook §12.t), decided from the data: the frame group, the
+/// cab (the body group) and the bed, if any, and the evidence.
+#[derive(Clone, Debug, Serialize)]
+pub struct BodyOnFrame {
+    pub frame: String,
+    pub cab: String,
+    pub bed: Option<String>,
+    pub why: Vec<String>,
+}
+
 /// A wheel: the axle's centre, the tyre, the FE parts of the wheel and of its hub.
 #[derive(Clone, Debug)]
 pub struct WheelDef {
@@ -139,6 +160,11 @@ pub struct Classification {
     pub zr: f64,
     pub width: f64,
     pub height: f64,
+    /// A body on a ladder frame, when the model is one.
+    pub body_on_frame: Option<BodyOnFrame>,
+    /// Facts about the deck the conversion reports (an asymmetric deck: a door welded shut on
+    /// one side whose twin is a closure on the other).
+    pub deck_notes: Vec<String>,
 }
 
 /// A hints file (`--hints`): every key optional.
