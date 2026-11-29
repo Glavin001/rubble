@@ -325,15 +325,19 @@ fn run() -> Result<(), String> {
                 st.push(skin_stretch(&tris, &frames[0].2, p, &format!("collision skin, {label}")));
                 let (dp, dn) = (depth_in(&boxes, &q), depth_in(&boxes, p));
                 let pieces = piece_of(&car.vis);
-                let mut deep: std::collections::BTreeMap<&str, f32> = Default::default();
+                let mut deep: std::collections::BTreeMap<&str, (f32, usize)> = Default::default();
                 for (i, x) in q.iter().enumerate() {
                     let d = depth_in(&boxes, std::slice::from_ref(x));
                     if d > 0.01 {
                         let e = deep.entry(car.vis.pieces[pieces[i]].0.as_str()).or_default();
-                        *e = e.max(d);
+                        if d > e.0 {
+                            *e = (d, i);
+                        }
                     }
                 }
-                println!("DEPTH {label}: deepest paint vertex {:.1} mm into the wall, deepest node {:.1} mm; pieces past 10 mm: {:?}", dp * 1e3, dn * 1e3, deep.iter().map(|(k, d)| format!("{k} {:.0} mm", d * 1e3)).collect::<Vec<_>>());
+                // each piece's deepest vertex, and where it is at rest
+                let at = |i: usize| car.vis.positions[i].map(|v| (v * 100.0).round() / 100.0);
+                println!("DEPTH {label}: deepest paint vertex {:.1} mm into the wall, deepest node {:.1} mm; pieces past 10 mm: {:?}", dp * 1e3, dn * 1e3, deep.iter().map(|(k, (d, i))| format!("{k} {:.0} mm (rest {:?})", d * 1e3, at(*i))).collect::<Vec<_>>());
                 st.push(json!({"label": format!("depth, {label}"), "paint_m": dp, "node_m": dn}));
             }
             drawn.push(q);
