@@ -980,6 +980,12 @@ impl ThresholdWorld {
         load_path_network(&self.tables, &bonds)
     }
 
+    /// Each table bond's reference bond (its strength, geometry and stiffness), in table
+    /// order: the host's twins judge the GPU's verdicts by them.
+    pub fn bond_laws(&self) -> Vec<&stress_ref::solver::RtBond> {
+        self.bond_source.iter().map(|&(s, i)| &self.mirror.bonds[s][i]).collect()
+    }
+
     /// Shots launched so far.
     pub fn fired(&self) -> usize {
         self.fired

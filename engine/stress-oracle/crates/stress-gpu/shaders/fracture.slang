@@ -95,7 +95,7 @@ struct FractureParams
     uint ext_sides;      // `ext` offset (float4s): the load path's bond sides (`lp_side`)
     float strike_radius; // radial damage's radius (m; strike_model 2)
     // A strike's structural response (`capability::ImpactResponse`, `fr_gi_solve`).
-    uint gi_mode;        // 0 off, 1 the pulse's peak as a static load, 2 its dynamic response
+    uint gi_mode;        // 0 off, 1 the pulse's peak as a static load, 2 its dynamic response; 3 split, 4 pulse, 5 energy (`gi_verdict`)
     float gi_scale;      // a factor on the structural load (1: as computed)
     uint gi_sweeps;      // its solve's sweeps at most (even; `response_sweeps`)
     uint gi_pad;
@@ -3582,6 +3582,166 @@ void gi_break(uint i, uint s, float scale, float3 contact, float local)
     }
 }
 
+// ---- The strike's verdict by the pulse's own rules (stress-ref strike_verdict.rs) ----
+//
+// Opt-in, measurement options of the structural response (`gi_mode` 3 split, 4 pulse, 5
+// energy; `capability::PulseModel::{Split, Pulse, Energy}`); `fr_gi_solve` hands them to
+// `gi_verdict` after its solve and nothing before that changes. Each bond under the
+// structure's own state plus the strike's static increment (the peak solved as a static
+// load):
+//   split   within the struck member's depth of the point struck (`gi_depth`: Saint-Venant's
+//           distance) the increment as solved, the strength rule; beyond it the increment
+//           times the dynamic load factor (`gi_factor`), the strength rule;
+//   pulse   split, with the far field judged by the fracture energy a pulse puts into a
+//           bond (`gi_energy_breaks`) instead of its strength;
+//   energy  the increment as solved, every bond by the fracture energy.
+
+static const uint GI_DEPTH_HOPS = 64;  // strike_verdict.rs `DEPTH_HOPS`
+static const uint ERROR_DEPTH = 512;   // C_ERROR: a member's depth walk passed its cap
+
+// strike_verdict.rs `member_depth`: from chunk `k` (struck at `contact`, along unit `u`,
+// the structure's frame), each step to the intact-bonded neighbour furthest along `u`
+// among those within 60 degrees of it (ties: the first in the chunk's bond list), until
+// there is none; the last chunk's advance past the contact and the first's. Past
+// `GI_DEPTH_HOPS` steps: 0 and the error bit.
+float gi_depth(uint k, float3 contact, float3 u)
+{
+    float first = max(dot(chunks[4 * k].xyz - contact, u), 0.0);
+    uint at = k;
+    for (uint hop = 0; hop < GI_DEPTH_HOPS; hop++)
+    {
+        float3 c = chunks[4 * at].xyz;
+        float4 range = ext[params.ext_chunks + 4 * at];
+        uint from = asuint(range.x);
+        uint n = asuint(range.y);
+        uint next = NONE;
+        float best = 0.0;
+        for (uint e = 0; e < n; e++)
+        {
+            uint i = adj_bond(from + e);
+            if (work[w_alive() + i] == 0)
+                continue;
+            uint4 bond = bonds[i];
+            uint o = bond.x == at ? bond.y : bond.x;
+            float3 d = chunks[4 * o].xyz - c;
+            float along = dot(d, u);
+            if (along > 0.0 && along * along >= 0.25 * dot(d, d) && along > best)
+            {
+                best = along;
+                next = o;
+            }
+        }
+        if (next == NONE)
+            return dot(chunks[4 * at].xyz - contact, u) + first;
+        at = next;
+    }
+    atom[a_counters() + C_ERROR].or(ERROR_DEPTH);
+    return 0.0;
+}
+
+// strike_verdict.rs `energy_breaks`: whether a bond whose deformation peaks at the local
+// force (`q_lin`, `q_ang`) has taken its fracture energy (the reference's brittle law at
+// its ductility: `psi >= G_f A lambda`, tension or shear by the larger index, crushing by
+// the compression index).
+bool gi_energy_breaks(JointMaterial mat, JointBond law, float4 idx, float3 q_lin, float3 q_ang)
+{
+    float kn = law.stiff0.x;
+    float ks = law.stiff0.y;
+    float psi_ts = 0.5 * ((ks > 0.0 ? (q_lin.x * q_lin.x + q_lin.y * q_lin.y) / ks : 0.0)
+        + (law.stiff0.z > 0.0 ? q_ang.x * q_ang.x / law.stiff0.z : 0.0)
+        + (law.stiff0.w > 0.0 ? q_ang.y * q_ang.y / law.stiff0.w : 0.0)
+        + (law.stiff1.x > 0.0 ? q_ang.z * q_ang.z / law.stiff1.x : 0.0)
+        + (q_lin.z > 0.0 && kn > 0.0 ? q_lin.z * q_lin.z / kn : 0.0));
+    float psi_c = q_lin.z < 0.0 && kn > 0.0 ? 0.5 * q_lin.z * q_lin.z / kn : 0.0;
+    bool tension = idx.x >= idx.y;
+    float l_ts = tension ? idx.x : idx.y;
+    float g_ts = tension ? mat.energy.y : mat.energy.z;
+    float l_c = max(idx.z, idx.w);
+    float a = law.geom0.x;
+    return (l_ts > 1.0 && psi_ts >= g_ts * a * l_ts) || (l_c > 1.0 && psi_c > 0.0 && psi_c >= mat.energy.w * a * l_c);
+}
+
+// Bond `i` of struck structure `s` by the verdict's rule (`gi_mode` 3, 4, 5): its centroid
+// within `depth` of `contact` is the near field; a predicted strike's own local zone
+// (within `local`) is its local model's, as `gi_break`.
+void gi_verdict_break(uint i, uint s, float scale, float3 contact, float depth, float local)
+{
+    uint4 bond = bonds[i];
+    LpBond b = lp_bond(i);
+    float r = length(b.centroid - contact);
+    if (r <= local)
+        return;
+    bool near = r <= depth;
+    float f = params.gi_mode == 5 || near ? params.gi_scale : scale;
+    float3 q_lin;
+    float3 q_ang;
+    st_force(b, bond.x, bond.y, CS_STATE, 0, q_lin, q_ang);
+    q_lin *= f;
+    q_ang *= f;
+    if (params.load_model == 1)
+    {
+        float3 b_lin;
+        float3 b_ang;
+        lp_force(b, bond.x, bond.y, 0, b_lin, b_ang);
+        q_lin += b_lin;
+        q_ang += b_ang;
+    }
+    Measures m = stress_measures(b.law, q_lin, q_ang);
+    JointMaterial mat = lp_material(b.law.ids.x);
+    float4 idx = failure_indices(mat, b.law, m, b.law.geom1.w);
+    bool energy = params.gi_mode == 5 || (params.gi_mode == 4 && !near);
+    bool broken = energy ? gi_energy_breaks(mat, b.law, idx, q_lin, q_ang) : max(max(idx.x, idx.y), max(idx.z, idx.w)) >= 1.0;
+    if (broken)
+    {
+        work[w_alive() + i] = 0;
+        atom[a_dirty() + s].or(1u);
+        atom[a_counters() + C_FRAME_BROKEN].add(1u);
+        atom[a_counters() + C_BROKEN].add(1u);
+        event_broken(i);
+        atom[a_counters() + C_CS_BREAKS].add(1u);
+    }
+}
+
+// `fr_gi_solve`'s verdict for `gi_mode` 3, 4, 5, after its solve (thread `t` of struck
+// structure `s`'s group; its chunks `count` from `base`). Call in uniform control flow: it
+// has barriers.
+void gi_verdict(uint s, uint t, uint base, uint count)
+{
+    float scale = params.gi_scale;
+    if (params.gi_mode != 5)
+    {
+        scale *= gi_factor(s, t, base, count);
+        device_group_barrier();
+    }
+    bool predicted = atom[a_cs(s) + 11].load() == 0;
+    float local = predicted ? lp[lp_body(s) + 4].x : 0.0;
+    Quat sq;
+    float3 s_origin;
+    structure_pose(s, BODY_WORDS * s, sq, s_origin);
+    float3 contact = rotate(conj(sq), lp[lp_body(s) + 2].xyz - s_origin);
+    // Every thread walks the same chunks (no write), before any bond breaks.
+    float depth = local;
+    if (!predicted && count > 0)
+    {
+        float3 u = rotate(conj(sq), lp[lp_body(s) + 3].xyz);
+        depth = gi_depth(atom[a_cs(s) + 1].load() - 1, contact, u);
+    }
+    device_group_barrier();
+    for (uint j = t; j < count; j += GI_GROUP)
+    {
+        uint k = work[w_cs_list() + base + j];
+        float4 range = ext[params.ext_chunks + 4 * k];
+        uint first = asuint(range.x);
+        uint n = asuint(range.y);
+        for (uint e = 0; e < n; e++)
+        {
+            uint i = adj_bond(first + e);
+            if (bonds[i].x == k && work[w_alive() + i] != 0)
+                gi_verdict_break(i, s, scale, contact, depth, local);
+        }
+    }
+}
+
 // The frame's structural strikes start empty (the in-step list's words, free between steps).
 [shader("compute")]
 [numthreads(1, 1, 1)]
@@ -3627,6 +3787,12 @@ void fr_gi_solve(uint3 group: SV_GroupID, uint3 thread: SV_GroupThreadID)
         for (uint j3 = t; j3 < count; j3 += GI_GROUP)
             st_sweep(work[w_cs_list() + base + j3], CS_STATE, sweep % 2, params.cs_c1, params.cs_c2);
         device_group_barrier();
+    }
+    // The pulse's own verdicts (opt-in measurement options, `gi_verdict`).
+    if (params.gi_mode >= 3)
+    {
+        gi_verdict(s, t, base, count);
+        return;
     }
     float scale = params.gi_scale;
     if (params.gi_mode == 2)

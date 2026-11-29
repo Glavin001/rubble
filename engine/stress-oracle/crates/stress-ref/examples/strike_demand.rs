@@ -1,0 +1,557 @@
+//! What the load path's in-step strike loads a structure's bonds with, against what the
+//! reference's explicit run loads them with over the same event (a diagnostic; nothing in
+//! the solvers changes). engine/stress-oracle/findings/load-path-strike-overbreak.md.
+//!
+//!   cargo run --release -p stress-ref --example strike_demand -- SCENE [--frames N]
+//!       [--fine-from T] [--fine-to T] [--fine-dt DT] [--out DIR] [--no-reference]
+//!       [--transients [--pulse-steps N] [--transient-end T]]
+//!
+//! SCENE: a scene of the shots or impacts set (`stress-rubble` `scenes::shots`,
+//! `scenes::impacts`), as the scorecard's reference runs it (`realtime`).
+//!
+//! The twin: the fracture world's in-step contact fracture on the load path
+//! (fracture.slang `fr_cs_record`, `cs_load`, `fr_cs_solve`, `cs_break`) in f64: the
+//! striker's first chunk on its path, the strike impulse `J = m_eff v` (an anchored
+//! structure is the engine's static body: `m_eff` is the striker's mass), the Hertz
+//! duration `tau` (api.rs `hertz_duration`, the striker's modulus and the chunk's plane
+//! strain one), its peak `pi J / (2 tau)` at the contact as a static load, solved through
+//! the bonds from rest (`CONTACT_SWEEPS` sweeps tuned to `IMPACT_LOWER`, and converged by
+//! conjugate gradients) on top of the standing state (gravity, converged), each bond's
+//! failure index (joint.rs `failure_indices` of `stress_measures`).
+//!
+//! The reference: `stress_ref::world::World` on the same scene, its striker's velocity
+//! sampled every `fine-dt` (the contact force), every bond's utilization at each of those
+//! samples while `fine-from <= t < fine-to` (frames of `fine-dt` there: the reference's
+//! substep is far shorter), and every bond's peak utilization and break time over the
+//! run. Writes `bonds.csv` and `force.csv` to `--out`, prints a summary.
+//!
+//! Also on the twin's increment: the structural response's factor (`gi_factor`, Rayleigh's
+//! quotient), the opt-in verdicts of `strike_verdict` (`PulseModel::{Split, Pulse, Energy}`
+//! beside `Static`, `Dynamic`), and with `--transients` the linear lattice's own transient
+//! under the half-sine (Newmark, `--pulse-steps` steps a pulse; with bonds removed at their
+//! strength or by the energy rule as they go), a measurement of what a dynamic strike solve
+//! would give.
+
+#[path = "../../stress-rubble/src/bench_sets.rs"]
+#[allow(dead_code)]
+mod bench_sets;
+#[path = "../../stress-rubble/src/scenes.rs"]
+#[allow(dead_code)]
+mod scenes;
+
+use std::f64::consts::PI;
+use std::io::Write;
+
+use stress_ref::joint::{failure_indices, stress_measures};
+use stress_ref::load_path::{Bond, Chunk, Dof, Network, IMPACT_LOWER};
+use stress_ref::math::{Mat3, Vec3};
+use stress_ref::scene::{ImpactorShape, Scene, Support};
+use stress_ref::solver::SolverEvent;
+use stress_ref::world::World;
+
+fn arg<T: std::str::FromStr>(args: &[String], name: &str) -> Option<T> {
+    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).and_then(|v| v.parse().ok())
+}
+
+/// The striker's first chunk: the least travel along `d` at which the sphere (centre `p`,
+/// radius `r`) touches a chunk's oriented box; the chunk, the travel, the contact point.
+fn first_touch(w: &World, p: Vec3, d: Vec3, r: f64) -> Option<(usize, usize, f64, Vec3)> {
+    let mut best: Option<(usize, usize, f64, Vec3)> = None;
+    for (s, st) in w.solver.structures.iter().enumerate() {
+        for (c, ch) in st.chunks.iter().enumerate() {
+            if !w.solver.chunks[s][c].active {
+                continue;
+            }
+            let centre = w.solver.chunk_position(s, c);
+            let rot = w.solver.structures[s].initial_rotation.to_mat3() * ch.rotation;
+            let h = ch.half_extents;
+            // The closest box point to a sphere centre q, in the world.
+            let closest = |q: Vec3| {
+                let l = rot.transpose() * (q - centre);
+                let cl = Vec3::new(l.x.clamp(-h.x, h.x), l.y.clamp(-h.y, h.y), l.z.clamp(-h.z, h.z));
+                centre + rot * cl
+            };
+            // March along the path (1 mm), then bisect the touching travel.
+            let reach = (centre - p).norm() + h.norm() + r;
+            let (mut lo, mut hi) = (None::<f64>, None::<f64>);
+            let mut t = 0.0;
+            while t <= reach {
+                let q = p + d * t;
+                if (closest(q) - q).norm() <= r {
+                    hi = Some(t);
+                    lo = Some((t - 1e-3).max(0.0));
+                    break;
+                }
+                t += 1e-3;
+            }
+            let (Some(mut a), Some(mut b)) = (lo, hi) else { continue };
+            for _ in 0..60 {
+                let m = 0.5 * (a + b);
+                let q = p + d * m;
+                if (closest(q) - q).norm() <= r {
+                    b = m;
+                } else {
+                    a = m;
+                }
+            }
+            let q = p + d * b;
+            if best.as_ref().is_none_or(|x| b < x.2 - 1e-9) {
+                best = Some((s, c, b, closest(q)));
+            }
+        }
+    }
+    best
+}
+
+fn lin(x: &Dof) -> Vec3 {
+    Vec3::new(x[0], x[1], x[2])
+}
+
+struct Local6Ext;
+impl Local6Ext {
+    /// Elementwise `q / k` (a bond force's deformation).
+    fn div(q: &stress_ref::bond::Local6, k: &stress_ref::bond::Local6) -> stress_ref::bond::Local6 {
+        let f = |a: f64, b: f64| if b != 0.0 { a / b } else { 0.0 };
+        stress_ref::bond::Local6 { lin: Vec3::new(f(q.lin.x, k.lin.x), f(q.lin.y, k.lin.y), f(q.lin.z, k.lin.z)), ang: Vec3::new(f(q.ang.x, k.ang.x), f(q.ang.y, k.ang.y), f(q.ang.z, k.ang.z)) }
+    }
+}
+
+/// `M x` per chunk (translation by its mass, rotation by its inertia).
+fn mass_times(net: &Network, x: &[Dof]) -> Vec<Dof> {
+    net.chunks
+        .iter()
+        .zip(x)
+        .map(|(c, x)| {
+            let th = c.inertia * Vec3::new(x[3], x[4], x[5]);
+            [c.mass * x[0], c.mass * x[1], c.mass * x[2], th.x, th.y, th.z]
+        })
+        .collect()
+}
+
+/// The lattice's transient under a half-sine pulse of peak `peak` (a load per chunk) and
+/// duration `tau`, from rest (on top of the standing state `x0`, which only enters the
+/// bonds' forces): Newmark's average acceleration (undamped), `steps` steps of `dt`, each
+/// solved by block-Jacobi conjugate gradients on `K + 4 M / dt^2`. Each bond's largest
+/// `eval` index, and whether `eval` broke it at some step. `remove`: 0 every bond stays
+/// (linear); 1 a bond whose index reaches 1 is removed after its step; 2 a bond `eval`
+/// breaks (the energy rule) is removed after its step (forward: damage committed after
+/// each step, as the reference's implicit mode).
+#[allow(clippy::too_many_arguments)]
+fn transient(net: &Network, fixed: &[bool], peak: &[Dof], x0: &[Dof], tau: f64, dt: f64, steps: usize, remove: u8, eval: &dyn Fn(usize, &stress_ref::bond::Local6) -> (f64, bool)) -> (Vec<f64>, Vec<bool>, Vec<f64>) {
+    let n = net.chunks.len();
+    let nb = net.bonds.len();
+    let mut alive = vec![true; nb];
+    let c = 4.0 / (dt * dt);
+    let factor = |k: usize, alive: &[bool]| -> Option<[f64; 21]> {
+        if fixed[k] {
+            return None;
+        }
+        let mut b = net.block(k, alive);
+        let ch = &net.chunks[k];
+        for a in 0..3 {
+            b[a][a] += c * ch.mass;
+            for e in 0..3 {
+                b[3 + a][3 + e] += c * ch.inertia.m[a][e];
+            }
+        }
+        stress_ref::load_path::cholesky6(&b)
+    };
+    let mut factors: Vec<Option<[f64; 21]>> = (0..n).map(|k| factor(k, &alive)).collect();
+    let zero = vec![[0.0; 6]; n];
+    let dotv = |a: &[Dof], b: &[Dof]| a.iter().zip(b).map(|(p, q)| (0..6).map(|j| p[j] * q[j]).sum::<f64>()).sum::<f64>();
+    let (mut x, mut v, mut acc) = (vec![[0.0; 6]; n], vec![[0.0; 6]; n], vec![[0.0; 6]; n]);
+    let mut best = vec![0.0f64; nb];
+    let mut broke = vec![false; nb];
+    let mut when = vec![f64::NAN; nb];
+    for step in 1..=steps {
+        let t = step as f64 * dt;
+        let shape = if t < tau { (PI * t / tau).sin() } else { 0.0 };
+        let apply = |x: &[Dof], alive: &[bool]| -> Vec<Dof> {
+            let kx = net.residual(&zero, x, alive);
+            let mx = mass_times(net, x);
+            (0..n).map(|k| if fixed[k] { [0.0; 6] } else { std::array::from_fn(|a| -kx[k][a] + c * mx[k][a]) }).collect()
+        };
+        let hist: Vec<Dof> = (0..n).map(|k| std::array::from_fn(|a| c * x[k][a] + 4.0 / dt * v[k][a] + acc[k][a])).collect();
+        let mh = mass_times(net, &hist);
+        let rhs: Vec<Dof> = (0..n).map(|k| if fixed[k] { [0.0; 6] } else { std::array::from_fn(|a| shape * peak[k][a] + mh[k][a]) }).collect();
+        let mut y = x.clone();
+        let ay = apply(&y, &alive);
+        let mut r: Vec<Dof> = (0..n).map(|k| std::array::from_fn(|a| rhs[k][a] - ay[k][a])).collect();
+        let pre = |r: &[Dof], f: &[Option<[f64; 21]>]| -> Vec<Dof> { (0..n).map(|k| f[k].as_ref().map_or([0.0; 6], |l| stress_ref::load_path::solve6(l, &r[k]))).collect() };
+        let mut z = pre(&r, &factors);
+        let mut p = z.clone();
+        let mut rz = dotv(&r, &z);
+        let norm = dotv(&rhs, &rhs).sqrt().max(1e-300);
+        for _ in 0..5000 {
+            if dotv(&r, &r).sqrt() <= 1e-10 * norm {
+                break;
+            }
+            let ap = apply(&p, &alive);
+            let pap = dotv(&p, &ap);
+            if !(pap > 0.0) {
+                break;
+            }
+            let alpha = rz / pap;
+            for k in 0..n {
+                for a in 0..6 {
+                    y[k][a] += alpha * p[k][a];
+                    r[k][a] -= alpha * ap[k][a];
+                }
+            }
+            z = pre(&r, &factors);
+            let rz2 = dotv(&r, &z);
+            let beta = rz2 / rz;
+            rz = rz2;
+            for k in 0..n {
+                for a in 0..6 {
+                    p[k][a] = z[k][a] + beta * p[k][a];
+                }
+            }
+        }
+        for k in 0..n {
+            for a in 0..6 {
+                let a1 = c * (y[k][a] - x[k][a]) - 4.0 / dt * v[k][a] - acc[k][a];
+                v[k][a] += 0.5 * dt * (acc[k][a] + a1);
+                acc[k][a] = a1;
+            }
+        }
+        x = y;
+        let mut changed = Vec::new();
+        for i in 0..nb {
+            if !alive[i] {
+                continue;
+            }
+            let q = net.force(i, x0).add(&net.force(i, &x));
+            let (idx, e) = eval(i, &q);
+            best[i] = best[i].max(idx);
+            let gone = match remove {
+                1 => idx >= 1.0,
+                2 => e,
+                _ => false,
+            };
+            if e || (remove == 1 && idx >= 1.0) {
+                if !broke[i] {
+                    when[i] = t;
+                }
+                broke[i] = true;
+            }
+            if gone {
+                changed.push(i);
+            }
+        }
+        for &i in &changed {
+            alive[i] = false;
+        }
+        for &i in &changed {
+            for k in [net.bonds[i].a, net.bonds[i].b] {
+                factors[k] = factor(k, &alive);
+            }
+        }
+    }
+    (best, broke, when)
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let name = args.first().cloned().expect("strike_demand SCENE");
+    let seconds = arg(&args, "--seconds").unwrap_or(0.5);
+    let frames: usize = arg(&args, "--frames").unwrap_or(6);
+    let fine_dt: f64 = arg(&args, "--fine-dt").unwrap_or(2e-5);
+    let out = std::path::PathBuf::from(arg::<String>(&args, "--out").unwrap_or_else(|| format!("out/strike_demand/{name}")));
+    let reference = !args.iter().any(|a| a == "--no-reference");
+    std::fs::create_dir_all(&out).expect("out dir");
+    let list: Vec<(&'static str, Scene)> = scenes::shots(seconds).into_iter().chain(scenes::impacts(seconds)).collect();
+    let (_, scene) = list.into_iter().find(|(n, _)| *n == name).unwrap_or_else(|| panic!("no scene {name} in the shots or impacts set"));
+    let (mut scene, _) = bench_sets::prepare(scene, "realtime", &[], &[]);
+    let frame_dt = scene.sim.frame_dt;
+    scene.sim.sample_interval = Some(fine_dt);
+    scene.sim.record_peak_utilization = true;
+    let shot = scene.impactors[0].clone();
+    let ImpactorShape::Sphere { radius } = shot.shape else { panic!("a sphere striker") };
+    scene.probes.push(stress_ref::builders::probe("shot_v", stress_ref::scene::ProbeKind::ImpactorVelocity { impactor: shot.name.clone(), axis: { let v = Vec3::from_array(shot.velocity).normalized(); v.to_array() } }));
+    let scene = scene.with_derived();
+    let mut w = World::new(&scene);
+
+    // ---- The strike as the fracture world's in-step pass takes it ----
+    let v0 = Vec3::from_array(shot.velocity);
+    let speed = v0.norm();
+    let u = v0 * (1.0 / speed);
+    let (s, k, travel, contact) = first_touch(&w, Vec3::from_array(shot.position), u, radius).expect("the striker reaches a chunk");
+    let st = w.solver.structures[s].clone();
+    let anchored = st.chunks.iter().any(|c| c.support != Support::None);
+    let chunks: Vec<Chunk> = st.chunks.iter().map(|c| Chunk { centre: c.center, mass: c.mass, inertia: c.inertia, body: 0, support: c.support != Support::None }).collect();
+    let bonds: Vec<Bond> = st.bonds.iter().map(|b| Bond::new(b.geometry.a, b.geometry.b, &b.geometry, &b.stiffness)).collect();
+    let net = Network::new(chunks, bonds);
+    let n = net.chunks.len();
+    let nb = net.bonds.len();
+    let alive = vec![true; nb];
+    let fixed = net.fixed();
+    // Structure frame = world for these scenes (asserted: identity pose).
+    // The strike in the structure's frame (the network's).
+    let rot = st.initial_rotation.to_mat3();
+    let contact = rot.transpose() * (contact - st.initial_position);
+    let us = rot.transpose() * u;
+    let m_struct: f64 = net.chunks.iter().map(|c| c.mass).sum();
+    let m_eff = if anchored {
+        shot.mass
+    } else {
+        let com = net.chunks.iter().fold(Vec3::ZERO, |a, c| a + c.centre * c.mass) * (1.0 / m_struct);
+        let mut inertia = Mat3::ZERO;
+        for c in &net.chunks {
+            let r = c.centre - com;
+            inertia += c.inertia + (Mat3::diag(Vec3::splat(r.norm2())) - Mat3::outer(r, r)) * c.mass;
+        }
+        let rc = (contact - com).cross(us);
+        1.0 / (1.0 / shot.mass + 1.0 / m_struct + rc.dot(inertia.inverse().unwrap() * rc))
+    };
+    let pm = scene.material(&shot.material);
+    let cm = scene.material(&st.chunks[k].material);
+    let e_chunk = cm.youngs_modulus * scene.sim.stiffness_scale / (1.0 - cm.poisson_ratio * cm.poisson_ratio);
+    let e_star = 1.0 / (1.0 / pm.youngs_modulus + 1.0 / e_chunk);
+    let j = m_eff * speed;
+    let tau = stress_ref::api::hertz_duration(m_eff, radius, e_star, speed);
+    let peak = PI * j / (2.0 * tau);
+    // Loads: gravity (the standing state), and the strike's peak on its chunk.
+    let g = Vec3::from_array(scene.gravity);
+    let gravity: Vec<Dof> = net.chunks.iter().map(|c| { let f = g * c.mass; [f.x, f.y, f.z, 0.0, 0.0, 0.0] }).collect();
+    let gravity = if anchored { gravity } else { net.relieve(&gravity) };
+    let mut strike = vec![[0.0; 6]; n];
+    let f = us * peak;
+    let t = (contact - net.chunks[k].centre).cross(f);
+    strike[k] = [f.x, f.y, f.z, t.x, t.y, t.z];
+    let strike_raw = strike.clone();
+    let strike = if anchored { strike } else { net.relieve(&strike) };
+    let mut x0 = vec![[0.0; 6]; n];
+    let (it0, rel0) = net.solve(&gravity, &fixed, &alive, &mut x0, 1e-10, 200_000);
+    let mut x_cg = vec![[0.0; 6]; n];
+    let (it1, rel1) = net.solve(&strike, &fixed, &alive, &mut x_cg, 1e-10, 200_000);
+    let mut x_sw = vec![[0.0; 6]; n];
+    let mut d = vec![[0.0; 6]; n];
+    net.sweep(&strike, &fixed, &alive, &mut x_sw, &mut d, stress_ref::capability::CONTACT_SWEEPS, IMPACT_LOWER);
+    let index = |i: usize, xs: &[&[Dof]]| {
+        let mut q = stress_ref::bond::Local6::ZERO;
+        for x in xs {
+            q = q.add(&net.force(i, x));
+        }
+        let b = &w.solver.bonds[s][i];
+        failure_indices(&b.strength, &stress_measures(&b.geometry, &q), b.weibull).max()
+    };
+    let twin_standing: Vec<f64> = (0..nb).map(|i| index(i, &[&x0])).collect();
+    let twin_sweeps: Vec<f64> = (0..nb).map(|i| index(i, &[&x0, &x_sw])).collect();
+    let twin_cg: Vec<f64> = (0..nb).map(|i| index(i, &[&x0, &x_cg])).collect();
+    // The structural response's factor (fracture.slang `gi_factor`): Rayleigh's quotient of
+    // the solved shape, the half-sine's dynamic load factor at it.
+    let (mut work, mut inertia_r) = (0.0, 0.0);
+    for kk in 0..n {
+        let x = &x_sw[kk];
+        work += (0..6).map(|a| strike[kk][a] * x[a]).sum::<f64>();
+        let th = Vec3::new(x[3], x[4], x[5]);
+        inertia_r += net.chunks[kk].mass * lin(x).norm2() + th.dot(net.chunks[kk].inertia * th);
+    }
+    let omega_r = stress_ref::impact_response::rayleigh_omega(work, inertia_r);
+    let dlf = stress_ref::impact_response::dynamic_factor(omega_r, tau);
+    let x_dyn: Vec<Dof> = x_sw.iter().map(|x| x.map(|c| c * dlf)).collect();
+    let twin_dyn: Vec<f64> = (0..nb).map(|i| index(i, &[&x0, &x_dyn])).collect();
+    // The reference's own break rule under a monotonic deformation (joint.rs: brittle
+    // linear softening, `D = 1` once the index reaches the ductility `r = G_f A lambda^2 /
+    // psi`): a bond breaks when its elastic energy at the peak reaches `G_f A lambda`.
+    let energy_breaks = |i: usize, q: &stress_ref::bond::Local6| -> bool {
+        let b = &w.solver.bonds[s][i];
+        stress_ref::strike_verdict::energy_breaks(&b.strength, &b.geometry, &b.stiffness, q, b.weibull)
+    };
+    let force_of = |i: usize, xs: &[&[Dof]]| {
+        let mut q = stress_ref::bond::Local6::ZERO;
+        for x in xs {
+            q = q.add(&net.force(i, x));
+        }
+        q
+    };
+    let twin_energy: Vec<bool> = (0..nb).map(|i| energy_breaks(i, &force_of(i, &[&x0, &x_sw]))).collect();
+    let twin_dyn_energy: Vec<bool> = (0..nb).map(|i| energy_breaks(i, &force_of(i, &[&x0, &x_dyn]))).collect();
+    // The opt-in verdicts (`strike_verdict::breaks`) on the converged increment.
+    let depth = stress_ref::strike_verdict::member_depth(&net, &alive, k, contact, us).unwrap_or(0.0);
+    let near: Vec<bool> = (0..nb).map(|i| (net.bonds[i].centroid - contact).norm() <= depth).collect();
+    use stress_ref::capability::PulseModel;
+    let models = [PulseModel::Static, PulseModel::Dynamic, PulseModel::Split, PulseModel::Pulse, PulseModel::Energy];
+    let verdicts: Vec<Vec<bool>> = models
+        .iter()
+        .map(|&pm| {
+            (0..nb)
+                .map(|i| {
+                    let b = &w.solver.bonds[s][i];
+                    stress_ref::strike_verdict::breaks(pm, near[i], dlf, &b.strength, &b.geometry, &b.stiffness, b.weibull, &net.force(i, &x0), &net.force(i, &x_cg))
+                })
+                .collect()
+        })
+        .collect();
+    println!("member depth {depth:.3} m ({} bonds near); verdicts (converged): {}", near.iter().filter(|&&b| b).count(), models.iter().zip(&verdicts).map(|(m, v)| format!("{m:?} {}", v.iter().filter(|&&b| b).count())).collect::<Vec<_>>().join(", "));
+    // The linear lattice's own transient (no damage): the half-sine pulse on the struck
+    // chunk, Newmark's average acceleration from rest, each bond's peak index over
+    // `[0, tau + a quarter of Rayleigh's period]` (`--transient-end` seconds instead).
+    let t_end: f64 = arg(&args, "--transient-end").unwrap_or(tau + 0.5 * PI / omega_r.max(1e-9));
+    let steps_pulse: usize = arg(&args, "--pulse-steps").unwrap_or(16);
+    let dt_n = tau / steps_pulse as f64;
+    let n_steps = ((t_end / dt_n).ceil() as usize).min(arg(&args, "--max-steps").unwrap_or(4000));
+    let tr_fixed: Vec<bool> = net.chunks.iter().map(|c| c.support).collect();
+    let eval = |i: usize, q: &stress_ref::bond::Local6| {
+        let b = &w.solver.bonds[s][i];
+        (failure_indices(&b.strength, &stress_measures(&b.geometry, q), b.weibull).max(), energy_breaks(i, q))
+    };
+    let none = || (vec![f64::NAN; nb], vec![false; nb], vec![f64::NAN; nb]);
+    let run_tr = args.iter().any(|a| a == "--transients");
+    let (tr_peak, tr_energy, _) = if run_tr { transient(&net, &tr_fixed, &strike_raw, &x0, tau, dt_n, n_steps, 0, &eval) } else { none() };
+    let (trs_peak, trs_broke, _) = if run_tr { transient(&net, &tr_fixed, &strike_raw, &x0, tau, dt_n, n_steps, 1, &eval) } else { none() };
+    let (tre_peak, tre_broke, _) = if run_tr { transient(&net, &tr_fixed, &strike_raw, &x0, tau, dt_n, n_steps, 2, &eval) } else { none() };
+    println!("transient: {n_steps} steps of {dt_n:.3e} s to {:.3e} s", n_steps as f64 * dt_n);
+    println!("rayleigh omega {omega_r:.1} rad/s (period {:.3e} s), dlf {dlf:.4}", 2.0 * PI / omega_r.max(1e-9));
+    // The structure as one spring and mass at the point struck (the converged shape): its
+    // stiffness there, the shape's modal mass, and the force a perfectly inelastic meeting
+    // of the striker with that mass sets the spring ringing with (`m_s v sqrt(k / (m_s +
+    // m_e))`: `J omega` for a light striker, `v sqrt(k m_s)` for a heavy one).
+    let x_hit = lin(&x_cg[k]).dot(us) + Vec3::new(x_cg[k][3], x_cg[k][4], x_cg[k][5]).cross(contact - net.chunks[k].centre).dot(us);
+    let k_s = peak / x_hit;
+    let shape_mass: f64 = (0..n).map(|kk| { let x = &x_cg[kk]; let th = Vec3::new(x[3], x[4], x[5]); net.chunks[kk].mass * lin(x).norm2() + th.dot(net.chunks[kk].inertia * th) }).sum();
+    let m_e = shape_mass / (x_hit * x_hit);
+    let f_s = shot.mass * speed * (k_s / (shot.mass + m_e)).sqrt();
+    println!("point struck: stiffness {k_s:.3e} N/m, modal mass {m_e:.1} kg (omega {:.1} rad/s); inelastic spring force {f_s:.4e} N ({:.3} of the peak)", (k_s / m_e).sqrt(), f_s / peak);
+    // What the struck chunk's bonds can carry before it is free: each bond's capacity
+    // along the strike (tension or shear by its orientation, its area).
+    let mut capacity = 0.0;
+    for &i in &net.list[net.start[k]..net.start[k + 1]] {
+        let b = &w.solver.bonds[s][i];
+        let along = b.geometry.normal.dot(u).abs();
+        let shear = b.strength.cohesion.min(b.strength.shear_cap);
+        capacity += b.geometry.area * (along * b.strength.compressive.min(1e12) + (1.0 - along) * shear);
+    }
+    let c_p = (cm.youngs_modulus * scene.sim.stiffness_scale / cm.density).sqrt();
+    println!("{name}: striker {:.2} kg r {radius} m at {speed} m/s; struck structure {s} ({} chunks, {:.0} kg, {}), chunk {k} ({:.2} kg) after {travel:.4} m", shot.mass, n, m_struct, if anchored { "anchored" } else { "free" }, net.chunks[k].mass);
+    println!("twin strike: m_eff {m_eff:.3} kg, J {j:.1} N s, E* {:.3e} Pa, tau {:.3e} s, peak {peak:.4e} N; struck chunk's bonds carry at most {capacity:.4e} N along the strike", e_star, tau);
+    println!("wave: c = sqrt(E/rho) {c_p:.0} m/s, c tau {:.3} m; CG gravity {it0} its ({rel0:.1e}), strike {it1} its ({rel1:.1e})", c_p * tau);
+    let hit = contact;
+
+    // ---- The reference over the same event ----
+    let mut ref_peak = vec![f64::NAN; nb];
+    let mut ref_break = vec![f64::NAN; nb];
+    let mut ref_first = vec![f64::NAN; nb];
+    let mut ref_util_at_tau = vec![f64::NAN; nb];
+    let mut ref_ductility = vec![f64::NAN; nb];
+    let mut force_rows: Vec<(f64, f64)> = Vec::new();
+    if reference {
+        let fine_from: f64 = arg(&args, "--fine-from").unwrap_or_else(|| ((travel / speed) / frame_dt).floor() * frame_dt);
+        let fine_to: f64 = arg(&args, "--fine-to").unwrap_or(fine_from + frame_dt);
+        let mut start_util: Option<Vec<f64>> = None;
+        let mut contact_t0: Option<f64> = None;
+        let mut frame = 0usize;
+        let wall = std::time::Instant::now();
+        loop {
+            let t = w.solver.time;
+            if frame >= frames && t >= fine_to - 1e-12 {
+                break;
+            }
+            let fine = t + 1e-12 >= fine_from && t < fine_to - 1e-12;
+            w.scene.sim.frame_dt = if fine { fine_dt } else { frame_dt };
+            if !fine {
+                // Back on the frame grid after the window.
+                let next = ((t / frame_dt) + 1e-9).floor() * frame_dt + frame_dt;
+                let rest = next - t;
+                if rest < frame_dt - 1e-9 {
+                    w.scene.sim.frame_dt = rest;
+                }
+            }
+            if fine && start_util.is_none() {
+                start_util = Some(w.solver.bonds[s].iter().map(|b| b.joint.utilization).collect());
+            }
+            w.step_frame();
+            if !fine && (w.solver.time / frame_dt - (w.solver.time / frame_dt).round()).abs() < 1e-6 {
+                frame += 1;
+            }
+            if fine {
+                let base = start_util.as_ref().unwrap();
+                // The contact's start: the striker's speed first drops.
+                if contact_t0.is_none() && w.impactors[0].velocity.dot(u) < speed - 1e-3 {
+                    contact_t0 = Some(w.solver.time);
+                }
+                for (i, b) in w.solver.bonds[s].iter().enumerate() {
+                    if ref_first[i].is_nan() && (b.joint.utilization - base[i]).abs() > 0.05 {
+                        ref_first[i] = w.solver.time;
+                    }
+                    if let Some(t0) = contact_t0 {
+                        if ref_util_at_tau[i].is_nan() && w.solver.time >= t0 + tau {
+                            ref_util_at_tau[i] = b.peak_utilization;
+                        }
+                    }
+                }
+            }
+        }
+        for (i, b) in w.solver.bonds[s].iter().enumerate() {
+            ref_peak[i] = b.peak_utilization;
+            ref_ductility[i] = b.joint.ductility;
+        }
+        for e in &w.solver.events {
+            if let SolverEvent::Broken { time, structure, bond, .. } = e {
+                if *structure == s && ref_break[*bond].is_nan() {
+                    ref_break[*bond] = *time;
+                }
+            }
+        }
+        let o = w.observation();
+        let series = &o.probes["shot_v"];
+        for i in 1..series.t.len() {
+            let dt = series.t[i] - series.t[i - 1];
+            if dt > 0.0 {
+                // Force on the striker along its path (gravity's share taken out).
+                let a = (series.v[i] - series.v[i - 1]) / dt - g.dot(u);
+                force_rows.push((0.5 * (series.t[i] + series.t[i - 1]), -shot.mass * a));
+            }
+        }
+        let t0 = contact_t0.unwrap_or(f64::NAN);
+        let peak_ref = force_rows.iter().map(|r| r.1).fold(0.0, f64::max);
+        let pulse: Vec<&(f64, f64)> = force_rows.iter().filter(|r| r.1 > 0.05 * peak_ref).collect();
+        let (first, last) = (pulse.first().map_or(f64::NAN, |r| r.0), pulse.last().map_or(f64::NAN, |r| r.0));
+        let impulse_first_tau: f64 = force_rows.windows(2).filter(|p| p[0].0 >= t0 - fine_dt && p[0].0 < t0 + 2.0 * tau).map(|p| p[0].1 * (p[1].0 - p[0].0)).sum();
+        println!(
+            "reference: contact from {t0:.5} s; striker force peak {peak_ref:.4e} N (twin {:.1}x), above 5 % of it from {first:.5} to {last:.5} s; impulse in [t0, t0 + 2 tau] {impulse_first_tau:.1} N s (twin J {j:.1}); exit speed {:.2} m/s after {:.3} s ({:.0} s wall)",
+            peak / peak_ref.max(1e-9),
+            w.impactors[0].velocity.dot(u),
+            w.solver.time,
+            wall.elapsed().as_secs_f64()
+        );
+    }
+
+    // ---- Per bond, by distance from the hit ----
+    let mut csv = std::fs::File::create(out.join("bonds.csv")).unwrap();
+    writeln!(csv, "a,b,support_a,support_b,mass_a,mass_b,bond,cx,cy,cz,dist,twin_standing,twin_sweeps,twin_cg,ref_peak,ref_break_t,ref_first_t,ref_peak_at_tau,twin_dyn,twin_energy,twin_dyn_energy,tr_peak,tr_energy,ref_ductility,trs_peak,trs_broke,tre_peak,tre_broke,near,v_static,v_dynamic,v_split,v_pulse,v_energy").unwrap();
+    for i in 0..nb {
+        let c = net.bonds[i].centroid;
+        let (ba, bb) = (net.bonds[i].a, net.bonds[i].b);
+        write!(csv, "{ba},{bb},{},{},{:.4},{:.4},", net.chunks[ba].support as u8, net.chunks[bb].support as u8, net.chunks[ba].mass, net.chunks[bb].mass).unwrap();
+        writeln!(csv, "{i},{:.4},{:.4},{:.4},{:.4},{:.5},{:.5},{:.5},{:.5},{:.6},{:.6},{:.5},{:.5},{},{},{:.5},{},{:.4},{:.5},{},{:.5},{},{},{},{},{},{},{}", c.x, c.y, c.z, (c - hit).norm(), twin_standing[i], twin_sweeps[i], twin_cg[i], ref_peak[i], ref_break[i], ref_first[i], ref_util_at_tau[i], twin_dyn[i], twin_energy[i] as u8, twin_dyn_energy[i] as u8, tr_peak[i], tr_energy[i] as u8, ref_ductility[i], trs_peak[i], trs_broke[i] as u8, tre_peak[i], tre_broke[i] as u8, near[i] as u8, verdicts[0][i] as u8, verdicts[1][i] as u8, verdicts[2][i] as u8, verdicts[3][i] as u8, verdicts[4][i] as u8).unwrap();
+    }
+    let mut fcsv = std::fs::File::create(out.join("force.csv")).unwrap();
+    writeln!(fcsv, "t,force").unwrap();
+    for (t, f) in &force_rows {
+        writeln!(fcsv, "{t:.7},{f:.5e}").unwrap();
+    }
+    let twin_broken = twin_sweeps.iter().filter(|&&x| x >= 1.0).count();
+    let twin_broken_cg = twin_cg.iter().filter(|&&x| x >= 1.0).count();
+    let ref_broken = ref_break.iter().filter(|x| !x.is_nan()).count();
+    println!("bonds {nb}: twin breaks {twin_broken} ({twin_broken_cg} converged) in the strike's step; reference broke {ref_broken}");
+    let cnt = |v: &[bool]| v.iter().filter(|&&b| b).count();
+    println!("variants: dynamic (dlf) {} ; energy rule {} ; dlf + energy {} ; transient strength {} ; transient energy {} ; transient removing at strength {} ; removing by energy {}", twin_dyn.iter().filter(|&&x| x >= 1.0).count(), cnt(&twin_energy), cnt(&twin_dyn_energy), tr_peak.iter().filter(|&&x| x >= 1.0).count(), cnt(&tr_energy), cnt(&trs_broke), cnt(&tre_broke));
+    println!("{:>10} {:>6} {:>8} {:>8} {:>8} {:>8} {:>10}", "dist m", "bonds", "twin", "ref", "both", "twin!ref", "ref med pk");
+    let edges = [0.0, 0.1, 0.2, 0.3, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 100.0];
+    for e in edges.windows(2) {
+        let sel: Vec<usize> = (0..nb).filter(|&i| { let r = (net.bonds[i].centroid - hit).norm(); r >= e[0] && r < e[1] }).collect();
+        if sel.is_empty() {
+            continue;
+        }
+        let tw = sel.iter().filter(|&&i| twin_sweeps[i] >= 1.0).count();
+        let rf = sel.iter().filter(|&&i| !ref_break[i].is_nan()).count();
+        let both = sel.iter().filter(|&&i| twin_sweeps[i] >= 1.0 && !ref_break[i].is_nan()).count();
+        let mut pk: Vec<f64> = sel.iter().map(|&i| ref_peak[i]).filter(|x| !x.is_nan()).collect();
+        pk.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let med = pk.get(pk.len() / 2).copied().unwrap_or(f64::NAN);
+        println!("{:>4.2}-{:<5.2} {:>6} {:>8} {:>8} {:>8} {:>8} {:>10.3}", e[0], e[1], sel.len(), tw, rf, both, tw - both, med);
+    }
+    let _ = lin;
+}

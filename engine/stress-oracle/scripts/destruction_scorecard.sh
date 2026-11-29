@@ -59,6 +59,11 @@ row blast_gpu --config blast_gpu
 row blast_gpu_section --config blast_gpu --section-bending on
 row threshold_ccd --config threshold --toi-ccd on
 row impact_local_ccd --config impact_local --toi-ccd on
+# Measurement rows of findings/load-path-strike-overbreak.md: the in-step strike's verdict by
+# the pulse's own rules (`--impact-response split|pulse|energy`, stress-ref strike_verdict.rs).
+row load_path_instep_split --config load_path --impact-response split
+row load_path_instep_pulse --config load_path --impact-response pulse
+row load_path_instep_energy --config load_path --impact-response energy
 RUNS=()
 for name in "${NAMES[@]}"; do
   [ -s "$OUT/$name.jsonl" ] && RUNS+=(--run "$name=$OUT/$name.jsonl")
