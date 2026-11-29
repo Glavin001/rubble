@@ -75,9 +75,9 @@ fn zone_of(k: Kind, name: &str) -> Zone {
 }
 
 /// A rigidifier's depth behind its skin (m, rulebook B15) and its lean: depth over the in-plane
-/// reach to its half's farthest node (tan 25 degrees).
+/// reach to its half's farthest node (tan 30 degrees: at 25 the Camry hood's hinge corner `hd0l`, beamed to 8 hood nodes in its plane, spread 0.019, under B3's 0.02).
 pub const RIGID_DEPTH: [f64; 2] = [0.22, 0.40];
-pub const RIGID_LEAN: f64 = 0.47;
+pub const RIGID_LEAN: f64 = 0.58;
 
 /// Each closure's and bumper's rigidifiers (rulebook B15): 0.22-0.40 m behind its skin, toward
 /// the car, at the centroids of its nodes' two halves (front and rear for a door, left and
@@ -118,12 +118,27 @@ fn rigidifiers(cls: &Classification, d: &mut Draft) {
             if h.is_empty() {
                 continue;
             }
-            // deep enough that its beams to the half's farthest node lean 25 degrees out of the
+            // deep enough that its beams to the half's farthest node lean 30 degrees out of the
             // panel (each node then holds out of its plane: rulebook B3), within B15's 0.2-0.4 m
             let hc0 = h.iter().copied().sum::<DVec3>() / h.len() as f64;
             let r_max = h.iter().map(|p| { let v = *p - hc0; (v - inward * v.dot(inward)).length() }).fold(0.0, f64::max);
-            let hc = hc0 + (RIGID_LEAN * r_max).clamp(RIGID_DEPTH[0], RIGID_DEPTH[1]) * inward;
+            let depth = (RIGID_LEAN * r_max).clamp(RIGID_DEPTH[0], RIGID_DEPTH[1]);
+            let hc = hc0 + depth * inward;
             k += 1;
+            if gr.kind == Kind::Bumper {
+                // a bumper beam is one long horizontal box: its nodes and rigidifiers at its own
+                // height lie in one plane (rulebook B3: the Camry's front beam, spread 0.014). Its
+                // rigidifiers stand above and below its centreline, leaning 30 degrees from its
+                // middle, so every node is held out of that plane (a cover has none: `nodes::depth_seeds`)
+                for (j, s) in [(1, 1.0), (2, -1.0)] {
+                    let q = hc + DVec3::Y * (s * RIGID_LEAN * depth);
+                    let i = d.node(g, format!("{pre}rg{j}l"), q, false);
+                    d.rigid.insert(i);
+                    let i = d.node(g, format!("{pre}rg{j}r"), DVec3::new(-q.x, q.y, q.z), false);
+                    d.rigid.insert(i);
+                }
+                continue;
+            }
             if gr.kind == Kind::Door || hc.x.abs() < 0.05 {
                 let i = d.node(g, format!("{pre}rg{k}"), hc, false);
                 d.rigid.insert(i);
@@ -256,7 +271,16 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     // the collision skin's surface nodes, once the structure, hardware and links are set
     // (they take the nearest nodes): each held to its part by beams, the FE mass again to
     // the nearest node (the wheels' share does not change)
+    let bpn = |d: &Draft, tag: &str| {
+        if std::env::var("FE_B4_DEBUG").is_ok() {
+            let n = d.of(0).len().max(1) as f64;
+            let b = d.beams.iter().filter(|b| d.nodes[b.a].group == 0 && d.nodes[b.b].group == 0).count() as f64;
+            eprintln!("B4 {tag}: {:.2} body beams a node ({b} on {n})", b / n);
+        }
+    };
+    bpn(&d, "sheet and hardware");
     let added = skin_nodes::add(&mut d, &cls, &surface, &budget);
+    bpn(&d, "skin nodes");
     if added > 0 {
         mrep = mass::assign(s, &cls, &mut d)?;
     }
@@ -266,12 +290,14 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
             connect::fill_degree(&mut d, &cls, g, c, Some(&fb));
         }
     }
+    bpn(&d, "fill_degree");
     for (g, gr) in cls.groups.iter().enumerate() {
         if let Some(c) = &cands[g] {
             let f = if matches!(gr.kind, Kind::Body | Kind::Frame) { &fb } else { &fc };
             connect::hold_all(&mut d, &cls, g, c, Some(f));
         }
     }
+    bpn(&d, "hold_all");
     hardware::support_share(&mut d, &sites);
     // rulebook N13: every beam's mirror image where both mirrored nodes exist (the hardware's
     // and the seals' nearest-node picks break ties by index; a centre-plane site would hold
@@ -279,7 +305,16 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     d.mirror_beams(0);
     // every part's beams are made: yields from the real sections (the skin's holds too)
     // every real member a chord along it (Y1), then the yields
+    bpn(&d, "mirror");
     let member_chords = strength_wire::chord_members(&mut d, &cls, &index, &cands);
+    bpn(&d, "chord_members");
+    // B4's cap on the finished body (its floor is fill_degree's)
+    for (g, gr) in cls.groups.iter().enumerate() {
+        if gr.kind == Kind::Body && cands[g].is_some() {
+            connect::trim_degree(&mut d, g);
+        }
+    }
+    bpn(&d, "trim_degree");
     let mut srep = strength_wire::assign(&mut d, &cls, &index, &o.strength);
     let front = hardware::after_strength(&mut d, s, &cls, &index);
     // the bumpers' and stops' yields and the stops' gaps are set after the strength module's

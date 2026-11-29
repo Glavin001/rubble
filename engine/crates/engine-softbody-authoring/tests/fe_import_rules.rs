@@ -95,3 +95,81 @@ fn the_budget_formula_on_a_flat_panel() {
     // 15 kg allows 10-27 nodes at N5's 0.55-1.5 kg; the band 21-30 (one inside: 22-29)
     assert_eq!(p.count, 22);
 }
+
+/// Rulebook B3 by construction on the finished box car: every sheet node (rigidifiers
+/// included) has its own part's beams spread at least 0.02, the hood and doors held out of
+/// their plane by rigidifiers leaning 30 degrees to their farthest node.
+#[test]
+fn every_sheet_node_is_held_out_of_its_plane() {
+    let b3 = reduced().report.rules.iter().find(|x| x.id == "B3").expect("B3 row");
+    println!("{b3:?}");
+    assert_eq!(b3.pass, Some(true), "{b3:?}");
+}
+
+/// Rulebook B3 at placement (`nodes::depth_seeds`): a flat row of nodes on a ladder frame's
+/// top flanges (both rails, one plane), with nothing of the part off its plane within reach, takes the part's own
+/// nodes on its lower flange 0.2 m below; with those in, it takes no more.
+#[test]
+fn a_flat_frame_takes_nodes_on_its_other_flange() {
+    use engine_softbody_authoring::authoring::fe_import::nodes::{depth_seeds, Cands};
+    use engine_softbody_authoring::authoring::fe_import::summary::Grid;
+    let mut pts = Vec::new();
+    for i in 0..60 {
+        let z = i as f64 * 0.05;
+        for s in [1.0, -1.0] {
+            for &(x, y) in &[(0.5, 0.5), (0.55, 0.5), (0.5, 0.3), (0.55, 0.3)] {
+                pts.push(DVec3::new(s * x, y, z));
+            }
+            // the web between the flanges
+            for k in 1..4 {
+                pts.push(DVec3::new(s * 0.5, 0.3 + 0.05 * k as f64, z));
+            }
+        }
+    }
+    let w = vec![1.0; pts.len()];
+    let c = Cands { grid: Grid::new(pts, 0.05), w };
+    let flat: Vec<DVec3> = (0..14).map(|i| DVec3::new(if i % 2 == 0 { 0.5 } else { -0.5 }, 0.5, 0.45 * (i / 2) as f64)).collect();
+    let more = depth_seeds(&c, &flat, false);
+    println!("{more:?}");
+    assert!(!more.is_empty() && more.iter().all(|p| p.y < 0.36), "{more:?}");
+    let mut deep = flat.clone();
+    deep.extend(more);
+    let again = depth_seeds(&c, &deep, false);
+    assert!(again.is_empty(), "{again:?}");
+}
+
+/// Rulebook B4 by construction (floor `connect::fill_degree`, cap `connect::trim_degree`): the
+/// box car's body beams per node in 5.0-5.8; trimming a body over the cap brings it to
+/// `BEAMS_PER_NODE_CAP` and keeps every node's B2 and B3.
+#[test]
+fn the_body_beams_per_node_are_in_band() {
+    use engine_softbody_authoring::authoring::fe_import::connect;
+    let r = reduced();
+    let b4 = r.report.rules.iter().find(|x| x.id == "B4").expect("B4 row");
+    println!("{b4:?}");
+    assert_eq!(b4.pass, Some(true), "{b4:?}");
+    // a 3 x 3 x 3 lattice 0.3 m apart, every pair within 0.75 m braced: far over the cap
+    use engine_softbody_authoring::authoring::fe_import::coarse::BeamRole;
+    use engine_softbody_authoring::authoring::fe_import::draft::{DGroup, Draft};
+    let mut d = Draft::default();
+    d.groups.push(DGroup { name: "body".into(), kind: Kind::Body, zone: engine_vehiclegen::crash::Zone::Cabin, mirror: None, prefix: "b".into() });
+    for i in 0..27 {
+        let p = DVec3::new((i % 3) as f64, ((i / 3) % 3) as f64, (i / 9) as f64) * 0.3 + DVec3::new(0.45, 0.2, 0.0);
+        d.node(0, format!("b{i}"), p, true);
+    }
+    for a in 0..27 {
+        for b in a + 1..27 {
+            if d.len(a, b) <= 0.75 {
+                d.plain(a, b, 0, BeamRole::Brace, None);
+            }
+        }
+    }
+    let before = d.beams.len();
+    let taken = connect::trim_degree(&mut d, 0);
+    let after = d.beams.len() as f64 / 27.0;
+    println!("{before} beams, {taken} taken: {after:.2} a node");
+    assert!(taken > 0 && after <= connect::BEAMS_PER_NODE_CAP, "{after}");
+    let r = engine_softbody_authoring::authoring::fe_import::report::flat_nodes(&d);
+    let t = engine_softbody_authoring::authoring::fe_import::report::no_tetra_nodes(&d);
+    assert!(r.is_empty() && t.is_empty(), "{r:?} {t:?}");
+}

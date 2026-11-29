@@ -298,7 +298,10 @@ pub fn assign(s: &Summary, cls: &Classification, d: &mut Draft) -> Result<MassRe
             continue;
         }
         let total: f64 = sets[g].iter().map(|&i| d.nodes[i].mass).sum();
-        let take = RIGID_SHARE * total * rig.len() as f64;
+        // (at most two rigidifiers' share: a bumper's four, above and below its centreline,
+        // share what its two at its own height took; four of 4 % left the Yaris's rear beam
+        // no node heavy enough to give its rigidifiers the 0.2 kg floor)
+        let take = RIGID_SHARE * total * rig.len().min(2) as f64;
         for &i in &sets[g] {
             d.nodes[i].mass *= 1.0 - take / total;
         }

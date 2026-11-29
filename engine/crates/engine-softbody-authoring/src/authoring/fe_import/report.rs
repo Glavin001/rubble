@@ -372,6 +372,17 @@ pub fn flat_nodes(d: &Draft) -> Vec<String> {
             dirs[b.b].push(d.p(b.a) - d.p(b.b));
         }
     }
+    if std::env::var("FE_B3_DEBUG").is_ok() {
+        for i in (0..d.nodes.len()).filter(|&i| d.groups[d.nodes[i].group].kind.sheet()) {
+            let (sp, weak) = super::draft::spread(super::draft::dir_tensor(dirs[i].iter().copied()));
+            if sp < B3_SPREAD {
+                let g = d.nodes[i].group;
+                let pi = d.p(i);
+                let off = d.of(g).into_iter().filter(|&m| m != i && !d.has(i, m) && (0.1..=1.6).contains(&d.len(i, m)) && ((d.p(m) - pi) / d.len(i, m)).dot(weak).abs() >= 0.3).count();
+                eprintln!("B3 {} ({}): spread {sp:.4} at {pi:.3}, {} own beams, weak {weak:.2}, {off} off-plane candidates of {}", d.nodes[i].name, d.groups[g].name, dirs[i].len(), d.of(g).len());
+            }
+        }
+    }
     (0..d.nodes.len())
         .filter(|&i| d.groups[d.nodes[i].group].kind.sheet())
         .filter(|&i| super::draft::spread(super::draft::dir_tensor(dirs[i].iter().copied())).0 < B3_SPREAD)

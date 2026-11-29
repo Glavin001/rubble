@@ -189,7 +189,9 @@ pub fn find(cls: &Classification, index: &CutIndex, g: usize) -> Vec<Member> {
         let n = axes[axis];
         let mask: Vec<bool> = (0..np).map(|p| mine[p] && if axis == 2 { w.mask[p] } else { dominant(shapes[p]) == Some(axis) }).collect();
         let half = [0.5 * (hi - lo).max_element() + 0.1; 2];
-        let o = CutOptions { half, tol: super::cut::DEFAULT_TOL, connected: false, parts: Some(&mask) };
+        // FE_MEMBER_TOL (m): the walls' join tolerance for measuring only (rulebook 12.w)
+        let tol = std::env::var("FE_MEMBER_TOL").ok().and_then(|v| v.parse().ok()).unwrap_or(super::cut::DEFAULT_TOL);
+        let o = CutOptions { half, tol, connected: false, parts: Some(&mask) };
         let all = CutOptions { half, tol: super::cut::DEFAULT_TOL, connected: false, parts: Some(&mine) };
         let c = 0.5 * (lo + hi);
         let (a, b) = if axis == 0 { (0.0f64.max(lo.x), hi.x) } else { (lo[axis], hi[axis]) };

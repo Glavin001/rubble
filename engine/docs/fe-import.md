@@ -345,7 +345,7 @@ apertures, rails at offsets from the track), takes its masses from the builder's
 constants, and would discard the FE model's own members, sections and masses (rulebook N6,
 N8, M4, Y1). Its rules are ported instead: nodes on the outer surface and feature lines (the
 candidates' crease, junction and outer weights), panels with depth (rigidifiers 0.22-0.40 m
-behind the skin, leaning 25° to their farthest node). `gen2::shell`'s bracing applies as is and
+behind the skin, leaning 30° to their farthest node; rulebook §12.w). `gen2::shell`'s bracing applies as is and
 is reused (above); its chains and rows are named for the sedan's 131 nodes and cannot.
 
 Deviations from the rulebook, each measured: the engine mounts are NORMAL beams asking a

@@ -221,6 +221,68 @@ fn settle(c: &Cands, seeds: &[DVec3], n: usize, skin_most: usize, sym: bool, nee
     (pts, st, s)
 }
 
+/// Rounds of [`depth_seeds`] a group's placement takes at most.
+pub const DEPTH_ROUNDS: usize = 3;
+/// How far (m) a depth node lies from the flat node it holds, and how steeply off its plane.
+pub const DEPTH_REACH: f64 = 0.6;
+pub const DEPTH_COS: f64 = 0.5;
+
+/// Rulebook B3 by construction at placement (panels with real depth). A node whose nearest
+/// neighbours (as its beams will be) lie in one plane, with no node of its part within
+/// `connect::BRACE_REACH_FLAT` off that plane (|cos| to its weak axis at least 0.3, what
+/// `connect::hold_all` braces to), cannot be held out of its plane by its own part's beams:
+/// the part's own steel off that plane (its candidate within [`DEPTH_REACH`] most along the
+/// weak axis, |cos| at least [`DEPTH_COS`], at least `MIN_SEP` from every node) becomes a seed,
+/// so one of the part's counted nodes stands there (a bumper beam's other wall, a cover's
+/// lower edge, a rail's other flange). The count is unchanged; with no such steel the part
+/// has no depth there and the node is left to the report.
+pub fn depth_seeds(c: &Cands, placed: &[DVec3], sym: bool) -> Vec<DVec3> {
+    use super::connect::BRACE_REACH_FLAT;
+    use super::draft::{dir_tensor, spread};
+    let mut all: Vec<DVec3> = placed.to_vec();
+    let mut out = Vec::new();
+    for &p in placed {
+        if sym && p.x < 0.0 {
+            continue;
+        }
+        // every node its beams and braces could ever reach: their least direction is the one
+        // no beam of its part can hold it in
+        let reach: Vec<DVec3> = all.iter().copied().filter(|&q| (MIN_SEP - 1e-9..=BRACE_REACH_FLAT).contains(&p.distance(q))).collect();
+        if reach.is_empty() {
+            continue;
+        }
+        let (_, weak) = spread(dir_tensor(reach.iter().map(|&q| q - p)));
+        let off = |q: DVec3| {
+            let l = p.distance(q);
+            (MIN_SEP - 1e-9..=BRACE_REACH_FLAT).contains(&l) && ((q - p) / l).dot(weak).abs() >= 0.3
+        };
+        if all.iter().any(|&q| off(q)) {
+            continue;
+        }
+        let best = c
+            .grid
+            .pts
+            .iter()
+            .filter(|q| (!sym || q.x > -SNAP) && q.y >= GROUND_CLEAR)
+            .map(|&q| (q, p.distance(q)))
+            .filter(|&(q, l)| (MIN_SEP..=DEPTH_REACH).contains(&l) && ((q - p) / l).dot(weak).abs() >= DEPTH_COS)
+            .filter(|&(q, _)| all.iter().all(|&o| o.distance(q) >= MIN_SEP && (!sym || o.distance(DVec3::new(-q.x, q.y, q.z)) >= MIN_SEP || q.x.abs() < SNAP)))
+            .max_by(|a, b| {
+                let s = |x: &(DVec3, f64)| ((x.0 - p) / x.1).dot(weak).abs() / (0.3 + x.1);
+                s(a).total_cmp(&s(b)).then_with(|| b.0.to_array().partial_cmp(&a.0.to_array()).unwrap_or(std::cmp::Ordering::Equal))
+            });
+        if let Some((q, _)) = best {
+            let q = if sym && q.x.abs() < SNAP { DVec3::new(0.0, q.y, q.z) } else { q };
+            all.push(q);
+            if sym && q.x != 0.0 {
+                all.push(DVec3::new(-q.x, q.y, q.z));
+            }
+            out.push(q);
+        }
+    }
+    out
+}
+
 /// Place every group's nodes into `d` (whose groups match `cls.groups` by index), except
 /// the hubs (`wheels::hub_nodes`): each sheet group's structure under its budget (the skin's
 /// share left for `skin_nodes::add`), `seeds[g]` its fixed sites, `outer[g]` its outer
@@ -251,8 +313,39 @@ pub fn place(s: &Summary, cls: &Classification, seeds: &[Vec<DVec3>], budget: &m
                 }
             } else {
                 let sym = !matches!(gr.kind, Kind::Door);
-                let n = budget.count(g).unwrap_or(0);
-                let (pts, st, sk) = settle(&c, &seeds[g], n, budget.skin_most(g), sym, &|h: &[DVec3]| need(g, h));
+                let mut n = budget.count(g).unwrap_or(0);
+                let mut sd = seeds[g].clone();
+                let (mut pts, mut st, mut sk) = settle(&c, &sd, n, budget.skin_most(g), sym, &|h: &[DVec3]| need(g, h));
+                // rulebook B3 by construction (panels with depth): a node with no node of its
+                // part off its plane takes one of the part's own nodes on its steel there
+                // (a frame and a bumper cover; closures and bumper beams are held out of their plane by
+                // their rigidifiers, rulebook B15, a unibody's shell by its bracing). A frame has no
+                // count band (N2, N3) and its count grows by these nodes: taken from its members'
+                // stations they softened the Silverado in S11 (crush 0.60 -> 0.71 m) with no reference
+                // to judge by; a cover keeps its count (N3). Rigidifiers on a cover were measured and
+                // rejected: its contact nodes lighter by their share, the Rogue created 10.5 J in S11
+                let frame = gr.kind == Kind::Frame;
+                let rounds = if frame || super::bumper::is_cover(gr.kind, &gr.name) { DEPTH_ROUNDS } else { 0 };
+                for _ in 0..rounds {
+                    let more = depth_seeds(&c, &expand(&pts, sym), sym);
+                    if more.is_empty() {
+                        break;
+                    }
+                    if std::env::var("FE_DEPTH_DEBUG").is_ok() {
+                        eprintln!("depth: {} takes {} seeds {:?}", gr.name, more.len(), more);
+                    }
+                    // first: a hard rule (B3) before the members' and the surface's nodes
+                    if frame {
+                        let k = expand(&more, sym).len();
+                        n += k;
+                        if let Some(b) = budget.parts[g].as_mut() {
+                            b.count = n;
+                            b.yields.push(format!("B3: {k} nodes on the frame's own steel off the plane of nodes with none (nodes::depth_seeds), added to the count"));
+                        }
+                    }
+                    sd.splice(0..0, more);
+                    (pts, st, sk) = settle(&c, &sd, n, budget.skin_most(g), sym, &|h: &[DVec3]| need(g, h));
+                }
                 if let Some(b) = budget.parts[g].as_mut() {
                     (b.structure, b.skin) = (st, sk);
                 }
