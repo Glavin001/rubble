@@ -215,6 +215,27 @@ pub fn panel_fps(c: &Cands, seeds: &[DVec3], budget: usize, mirror: bool, masks:
     fps_in(c, &edge, budget, mirror, Some(on), 0.0, true)
 }
 
+/// How far (m) a cover's bolt seed looks for the cover's own outer face: rulebook N12's
+/// hardware reach (`hardware::HARDWARE_REACH`, 0.15 m), so the site's beams still find it.
+pub const BOLT_FACE_REACH: f64 = 0.15;
+
+/// A cover's bolt node where its FE join meets the cover's face (rulebook N6, N12): the cover's
+/// candidate on its outer face (`on`, [`panel_masks`]) nearest the join, within
+/// [`BOLT_FACE_REACH`]; with none there the join itself. A cover's clips sit on its flanges, at
+/// or near the face's outline, so its bolt nodes are face nodes too: on the Yaris's 9- and
+/// 6-node covers, 6 of each were bolt nodes on hidden brackets 10-20 cm behind the face and the
+/// face had 3 and 0 nodes of its own, no triangle on either.
+pub fn bolt_on_face(c: &Cands, on: &[bool], p: DVec3) -> DVec3 {
+    let mut best: Option<(f64, usize)> = None;
+    c.grid.within(p, BOLT_FACE_REACH, |i, d| {
+        let i = i as usize;
+        if on[i] && best.is_none_or(|(b, k)| d < b || (d == b && i < k)) {
+            best = Some((d, i));
+        }
+    });
+    best.map_or(p, |(_, i)| c.grid.pts[i])
+}
+
 /// A group's node name prefix.
 pub fn prefix(name: &str, kind: Kind) -> String {
     match kind {
@@ -382,6 +403,11 @@ pub fn place(s: &Summary, cls: &Classification, seeds: &[Vec<DVec3>], budget: &m
                 let sym = !matches!(gr.kind, Kind::Door);
                 let mut n = budget.count(g).unwrap_or(0);
                 let mut sd = seeds[g].clone();
+                if super::bumper::is_cover(gr.kind, &gr.name) {
+                    if let Some((on, _)) = faces.get(g).and_then(|f| panel_masks(&c, f)) {
+                        sd = sd.iter().map(|&p| bolt_on_face(&c, &on, p)).collect();
+                    }
+                }
                 // a closure's or a cover's nodes on its visible face first (`panel_fps`); the
                 // body, a frame and a bumper beam by the weighted sample
                 // (`FE_PANEL_FACE=closures` on, `=all` covers too, `=covers` covers only: measurements)

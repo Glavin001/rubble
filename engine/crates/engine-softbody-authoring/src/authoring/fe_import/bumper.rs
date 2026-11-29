@@ -59,15 +59,19 @@ pub fn is_cover(kind: Kind, name: &str) -> bool {
     kind == Kind::Bumper && !is_beam(name)
 }
 
-/// A cover's nodes carry at least this mean mass (kg, inside N5's 0.3-0.9): a cover lighter
-/// than the count band at it has fewer nodes (the count yields, never under [`COVER_LEAST`]).
-/// At 0.3 the Yaris's 3.3 kg rear cover put nodes under the 0.2 kg floor with no node of its
-/// own heavy enough to give them the difference (`mass::MIN_NODE_KG`).
+/// The classification's least cover: a cover lighter than [`COVER_LEAST`] nodes of this (kg)
+/// stays its beam's (`classify_parts`; not the count's floor, which is [`COVER_NODE_KG`]).
 pub const COVER_KG_LO: f64 = 0.5;
 pub const COVER_LEAST: f64 = 6.0;
+/// A cover's node mass floor (kg): N5's least for a bumper (its band 0.3-0.9), so a light cover
+/// gets the count its N3 band and its face need (owner's decision 2026-11-29, by the rulebook's
+/// own band; it was 0.5, which left the Yaris's covers 9 and 6 nodes, 6 of each its bolts', and
+/// no triangle on either). A cover lighter than N3's 19 at it keeps the floor and its count
+/// yields, recorded. `mass::MIN_NODE_KG` (0.2) still floors every single node.
+pub const COVER_NODE_KG: f64 = 0.3;
 
 fn cover_most(mass_kg: f64) -> f64 {
-    (mass_kg / COVER_KG_LO).floor().max(COVER_LEAST)
+    (mass_kg / COVER_NODE_KG).floor().max(COVER_LEAST)
 }
 
 /// The count and node-mass bands a group is judged by: the beam's N3 row; a cover too light
@@ -95,7 +99,7 @@ pub fn budget(cls: &Classification, budget: &mut Budget) {
             let most = cover_most(gr.mass_kg) as usize;
             if let Some(pb) = budget.parts.get_mut(g).and_then(|p| p.as_mut()) {
                 if pb.count > most {
-                    pb.yields.push(format!("N3: the cover's {:.1} kg at N5's least {COVER_KG_LO} kg a node is {most} nodes, under {}: N5 holds", gr.mass_kg, pb.count));
+                    pb.yields.push(format!("N3: the cover's {:.1} kg at N5's least {COVER_NODE_KG} kg a node is {most} nodes, under {}: N5 holds", gr.mass_kg, pb.count));
                     pb.count = most;
                 }
             }
