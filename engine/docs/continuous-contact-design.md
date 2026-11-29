@@ -1985,3 +1985,42 @@ pair is back.
 So the hard passes' cost is the problem itself, not the method: a crushed region with nodes
 between surfaces of both cars, many nearly parallel but distinct constraints, which every
 first-order method measured needs hundreds of products for.
+
+## A direct solve's cost, and what is left: the rounds' cycle (measured 2026-11-28)
+
+**Lawson-Hanson on the dumped solves** (`tools/contact-phase-cost/active_set.py`, f64, the 19
+dumps of head 100 including its largest; `out/meas/active_set.txt`): every one solved to
+machine precision (worst closing 1e-10 m/s, worst λ·g 3e-12; one at 7e-8), its free set a basic
+(independent) set of 3-70 rows of scaled condition about 2e3 (2e5 in the two hardest), with at
+most 85 changes. The block form (primal-dual active set, a semismooth Newton, `PDAS=1`) fails on
+the near-copies: it cycles or diverges on 12 of 19, its free sets singular.
+
+**Clusters in parallel** (`CLUSTERS=1`): rows joined through shared nodes are independent
+problems. The hardest dump has 16 clusters; the deepest needs 36 changes on a free set of 28
+(of 541 rows), the next 16 and 10. Over all dumps the largest cluster needs at most 37 changes,
+free sets at most 28. A 28 × 28 factor is 3 KB of workgroup memory, and a change is a few
+dependent steps of size ≤ 28 (a triangular solve in one subgroup) plus the cluster's gradient:
+about 3 µs a change, estimated, not measured. The hardest pass at about 110 µs, against about
+600 µs for 256 iterative products, and exact.
+
+**On the CPU** (`DAT_EXACT=1 DAT_LEVER=1`, the exact solve after APGD; head 100, 0.3 s):
+
+| | zones | exact solves left unsettled | rounds a pass | products a pass, mean / p90 / max |
+|---|---|---|---|---|
+| exact + torque-free rows | 1,151 | 16 | 3.1 | 65 / 160 / 256 |
+| the same + pass-level test | 1,681 | 11 | 3.2 | 49 / 142 / 256 |
+| the same + monotone rows (`DAT_KEEPROWS=1`) | 1,481 | 162 | 3.7 | |
+| the same, 16 rounds | 884 | 401 | 4.4 | |
+
+The solves now settle (`DAT_VDBG`: in rounds 1-7, all but 1-3 passes' last solve settled), but
+about 66 passes still reach round 7, each adding about 2.5 rows a round, nearly all re-fitted
+(fresh ≈ re-linearised): the same pairs fitted again every round as their features turn within
+the step, a cycle. Keeping the old rows beside the new (monotone) makes the clusters larger and
+the exact solve fail more.
+
+**Where this leaves the hard passes.** The solve has a GPU-shaped exact answer (clusters in
+parallel, depth ≤ 37 changes); what remains is the rounds' termination: a linear row fitted at
+one instant cannot follow a pair whose closest features turn within the step, and re-fitting it
+cycles. A response whose iterations provably end needs the constraint on the true gap function
+(its nonlinearity inside the solve, as barrier methods and nonlinear complementarity do), not a
+re-fitted linear row.
