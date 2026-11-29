@@ -24,6 +24,7 @@
 //! connection's reach) so its nodes carry at least its own steel at the floor (Lessons §3; at
 //! 0.5 kg the box car's rail chords were 0.39 MN/m at the per-node stability budget and its
 //! nose sagged 13-16 mm; at 0.50 m bays it parked 9.7 mm). N9 and N5 conflict only there.
+//! A frame keeps [`S_HI`] ([`bay_most`]).
 //! Why N9 holds elsewhere: a member's load runs along the chords between its stations, and a
 //! bay longer than N9 leaves the member's crush and its bending to one beam and the truss's
 //! diagonals. The Camry's front rail (130 kN, 5.2 kg/m) was one 0.85 m bay from the radiator
@@ -321,12 +322,14 @@ fn outer_side(p: DVec3, c: &Cell, axis: usize, og: Option<&Grid>) -> DVec3 {
     if og.dist(q, 0.3) + 1e-6 < og.dist(p, 0.3) { q } else { p }
 }
 
-/// The bays' most for group `g` of `count` nodes: N9's [`S_N9`], or [`S_HI`] when the count is
-/// set by N5's floor (its nodes as light as the part allows; module docs).
+/// The bays' most for group `g` of `count` nodes: N9's [`S_N9`] on a body, or [`S_HI`] when
+/// the count is set by N5's floor (its nodes as light as the part allows; module docs). A frame
+/// keeps [`S_HI`]: N9 and N5 are the unibody study's bands, the frame has neither (6 kg a node),
+/// and N9's bays on the Silverado's frame were measured, not adopted (rulebook 12.z).
 pub fn bay_most(cls: &Classification, g: usize, count: Option<usize>) -> f64 {
     let gr = &cls.groups[g];
     match count {
-        Some(n) if (n as f64) < gr.mass_kg / kg_lo(gr.kind) - 1.0 => S_N9,
+        Some(n) if gr.kind == Kind::Body && (n as f64) < gr.mass_kg / kg_lo(gr.kind) - 1.0 => S_N9,
         _ => S_HI,
     }
 }
