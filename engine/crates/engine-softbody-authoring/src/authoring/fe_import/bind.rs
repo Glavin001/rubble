@@ -12,17 +12,20 @@
 //! |---|---|
 //! | `rigid` (lamps, tyres, rims, brakes), a lump's meshes when its own beams never yield or no fit within [`AMP_MAX`] exists (engine, seats, tank, subframes: V4), or a part of fewer than [`flexskin::MIN_NODES`] nodes (a hub's four) | one frame for the piece: [`flexskin::bind_rigid`], or on four nodes the affine field of their tetrahedron ([`frame_bind`]) |
 //! | glass | [`flexskin::bind_with`] at the rulebook's glass bound (V3, [`gen3::GLASS_AMP_MAX`]) |
-//! | outer paint (look `paint`) | by its pieces ([`components`]): those over the part's skin ([`over_skin`]) a sheet over the part's nodes on the outer collision skin (V2, [`flexskin::bind_sheet`]) within [`AMP_MAX`]; where none exists (too few skin nodes, or a sheet that extrapolates past it), the volume fit below (reported); pieces far from the skin (V8's reach) the volume fit below |
+//! | outer paint (look `paint`) | by its pieces ([`components`]): those over the part's skin ([`over_skin`]) a sheet over the part's nodes on the outer collision skin (V2, [`flexskin::bind_sheet`]) within [`AMP_MAX`]; where none exists (too few skin nodes, or a sheet that extrapolates past it), the volume fit below (reported); pieces far from the skin (V8's reach) the volume fit's frame on convex weights over the part's nodes; within a sheet, per vertex, the same where the skin does not reach (V10, below) |
 //! | the rest (jambs, trim, interior, underbody, structure) | the volume fit over the part's nodes within [`AMP_MAX`] ([`flexskin::bind_with`]); where none exists, without the bound (reported) |
 //!
-//! A deforming (sheet or volume) vertex takes its position weights by V10 ([`lme`], [`mix`]):
-//! local maximum-entropy weights, each at least 0 and summing to 1, over the sheet's skin nodes,
-//! blended per vertex toward the same over all its part's nodes where those are much nearer
-//! (a vertex the skin does not reach: [`REACH_M`], [`REACH_BAND`]); the frame (∂A/∂T, ∂A/∂B)
-//! stays the affine fit's, its first tangent turned to the vertex's offset. So the vertex is
-//! its offset from a point in its nodes' convex hull, and **past any plane its nodes stay
-//! behind, it is never further than its offset's length** (the report's `lead_max_m`: inside
-//! the hull a fraction of a millimetre, outside it the vertex's distance from it).
+//! V10, per vertex: a sheet vertex the skin's nodes do not reach (its distance from their
+//! convex hull, [`lme`], more than [`REACH_M`] beyond its distance from all its part's nodes'
+//! hull; blended over [`REACH_BAND`] so the seam does not tear: a fascia ahead of the skin)
+//! takes **convex position weights over its part's nearest nodes** ([`lme`]: each at least 0,
+//! summing to 1), as do pieces off the skin (V8's reach); within the skin's reach the sheet's
+//! own affine weights. The frame (∂A/∂T, ∂A/∂B) stays the affine fits', its first tangent
+//! turned to the vertex's offset ([`mix`]). The bound it proves: a vertex on convex weights is
+//! its offset from a point in the convex hull of its nodes, so **past any plane its nodes stay
+//! behind it goes at most its offset's length**, its rest distance from that hull (the report's
+//! `lead_max_m` bounds it). Convex weights everywhere (`FE_BIND_CONVEX=1`) prove it for every
+//! vertex but were measured worse on the real models (deeper and stretched: [`convex`]).
 //!
 //! Every fit reproduces the rest pose exactly (its offset is measured with the quantised
 //! weights) and any rigid motion of its nodes; [`BindReport`] says how exactly, how far each
@@ -474,18 +477,32 @@ fn mix(a: &[(u32, f64)], fits: &[(&Vert, f64)], rest: &[Vec3], x: Vec3, n: Vec3)
     Some(out)
 }
 
-/// Whether to keep the affine fits' own position weights (FE_BIND_AFFINE=1: the binding before
-/// V10, for measuring it).
+/// FE_BIND_REACH=0: a paint piece over the skin is one sheet over the skin's nodes, as before
+/// V10 (for measuring it).
 fn affine_only() -> bool {
-    std::env::var("FE_BIND_AFFINE").is_ok_and(|v| v == "1")
+    std::env::var("FE_BIND_REACH").is_ok_and(|v| v == "0")
+}
+
+/// FE_BIND_CONVEX=1: every deforming vertex's position weights are [`lme`]'s (convex), the
+/// frame the affine fits'. Measured and not the default (see `docs/fe-import.md`, "Binding the
+/// visual mesh"): it proves the plane bound but keeps a vertex's whole rest lead where the
+/// affine fit compresses it with its nodes, and it stretches the paint (the 2012 Camry's
+/// deepest panel 117 mm against 77, stretch p99 1.72 against 1.20 at 60 ms in S11).
+fn convex() -> bool {
+    std::env::var("FE_BIND_CONVEX").is_ok_and(|v| v == "1")
 }
 
 /// Every vertex of a deforming fit `v` over `pool` with [`lme`]'s position weights and the
-/// fit's frame ([`mix`]), its normal `vn`.
+/// fit's frame ([`mix`]), its normal `vn`, under [`convex`]; else `v` as it is.
 fn convex_all(v: Vec<Vert>, pool: &[u32], rest: &[Vec3], vp: &[Vec3], vn: &[Vec3]) -> Result<Vec<Vert>, String> {
-    if affine_only() {
+    if !convex() {
         return Ok(v);
     }
+    lme_all(v, pool, rest, vp, vn)
+}
+
+/// Every vertex of `v` on [`lme`]'s convex position weights over `pool`, the fit's frame.
+fn lme_all(v: Vec<Vert>, pool: &[u32], rest: &[Vec3], vp: &[Vec3], vn: &[Vec3]) -> Result<Vec<Vert>, String> {
     let pos: Vec<DVec3> = pool.iter().map(|&i| rest[i as usize].as_dvec3()).collect();
     v.iter()
         .zip(vp.iter().zip(vn))
@@ -563,21 +580,28 @@ fn bind_mesh(mi: &MeshInfo, class: Option<PartClass>, stiff: bool, pool: &[u32],
                     let alp: Vec<DVec3> = pool.iter().map(|&i| rest[i as usize].as_dvec3()).collect();
                     let mut out = Vec::with_capacity(vp.len());
                     let mut moved = 0usize;
+                    let affine = |v: &Vert, s: f64| v.w.iter().map(|e| (e.0, e.1 as f64 * s)).collect::<Vec<(u32, f64)>>();
                     for k in 0..vp.len() {
                         let x = vp[k].as_dvec3();
                         let (a_s, p_s) = lme(&sk, &skp, x);
-                        let mut a = a_s.clone();
+                        let mut a = if convex() { a_s.clone() } else { affine(&v[k], 1.0) };
                         let mut fits = vec![(&v[k], 1.0)];
                         if let Ok((vv, _)) = &vol {
                             let (a_v, p_v) = lme(pool, &alp, x);
                             let share = smooth((x.distance(p_s) - x.distance(p_v) - REACH_M) / REACH_BAND);
                             if share > 0.0 {
                                 moved += 1;
-                                a = a_s.iter().map(|&(j, w)| (j, w * (1.0 - share))).collect();
-                                for (j, w) in a_v {
-                                    match a.iter_mut().find(|e| e.0 == j) {
-                                        Some(e) => e.1 += w * share,
-                                        None => a.push((j, w * share)),
+                                // Out of the skin's reach the part's nearest nodes carry the
+                                // vertex by convex weights (no extrapolation from nodes the
+                                // crush does not reach: past a plane they stop at, at share 1 it
+                                // goes at most its offset); the sheet's own affine weights within.
+                                let pa = if convex() { a_s.iter().map(|&(j, w)| (j, w * (1.0 - share))).collect() } else { affine(&v[k], 1.0 - share) };
+                                let pb: Vec<(u32, f64)> = a_v.iter().map(|&(j, w)| (j, w * share)).collect();
+                                a = pa;
+                                for (j, w) in pb {
+                                    match a.iter_mut().find(|e: &&mut (u32, f64)| e.0 == j) {
+                                        Some(e) => e.1 += w,
+                                        None => a.push((j, w)),
                                     }
                                 }
                                 fits = vec![(&v[k], 1.0 - share), (&vv[k], share)];
@@ -735,7 +759,12 @@ fn bind_pieces(m: &crate::glb::Mesh, mi: &MeshInfo, class: Option<PartClass>, st
         let (mem, over) = (mem, *over);
         let pv: Vec<Vec3> = mem.iter().map(|&i| vp[i]).collect();
         let pn: Vec<Vec3> = mem.iter().map(|&i| vn[i]).collect();
-        let (v, method, s, note, u) = bind_mesh(mi, class, stiff, pool, on_skin, skin_tris, rest, &pv, &pn, over)?;
+        let (mut v, method, s, note, u) = bind_mesh(mi, class, stiff, pool, on_skin, skin_tris, rest, &pv, &pn, over)?;
+        // Pieces off the skin (V8's reach) on their part's nearest nodes by convex weights
+        // (V10), as a sheet's vertices out of its reach.
+        if !over && method == Method::Volume && !convex() && !affine_only() {
+            v = lme_all(v, pool, rest, &pv, &pn)?;
+        }
         for (&i, x) in mem.iter().zip(v) {
             out[i] = x;
         }

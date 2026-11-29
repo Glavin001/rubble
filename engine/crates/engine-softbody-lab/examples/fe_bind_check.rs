@@ -363,7 +363,7 @@ fn frame_reach(car: &Car) -> serde_json::Value {
     let far: Vec<_> = out.iter().filter(|x| x.0 > FRAME_FAR).collect();
     println!("FRAMES {} one-frame pieces (not wheels'); reaching past {FRAME_FAR} m from their nodes: {}", out.len(), far.len());
     for (r, k, n) in &far {
-        println!("  {n}: {:.2} m ({}; FE parts {:?})", r, car.method[*k], car.fe_parts[*k]);
+        println!("  {n}: {:.2} m ({}; FE parts {})", r, car.method[*k], car.fe_parts[*k].iter().map(|v| v.to_string()).collect::<Vec<_>>().join(" "));
     }
     json!(out.iter().map(|(r, k, n)| json!({"piece": n, "reach_m": r, "method": car.method[*k], "lead_m": car.lead[*k], "fe_parts": car.fe_parts[*k]})).collect::<Vec<_>>())
 }
