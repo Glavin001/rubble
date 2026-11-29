@@ -79,6 +79,10 @@ def vertex_normals(V, F):
     return n, 1.0 / np.clip(cmin, 0.5, 1.0)
 
 
+def face_islands(F, nv):
+    return _islands(F, nv)
+
+
 def _islands(F, nv):
     """Connected components of faces over shared vertices (edge-connected is not needed:
     a solid's rim follows every open edge either way)."""
@@ -95,13 +99,15 @@ def _islands(F, nv):
     return lab[F[:, 0]]
 
 
-def unpinch(F, nv):
-    """Split the sheet at every edge that is not a clean pair (three or more faces: a flange
-    or bracket welded on by shared nodes; two faces wound against each other) and at every
-    vertex where sheets touch only at a point, so each sheet is a manifold of its own and
-    closes with its own rim. Corners are joined across clean edges only; each group of
-    corners is one vertex. Returns (F', the original vertex of each new one, edges split)."""
-    nf = len(F)
+def unpinch(F, V):
+    """Split the sheet at every edge that is not a clean pair and at every vertex where
+    sheets touch only at a point, so each sheet is a manifold of its own and closes with its
+    own rim. Across an edge of three or more faces (a flange or bracket welded on by shared
+    nodes) the two faces wound against each other that are nearest to one plane stay joined
+    (the panel runs on), the others are split off; two faces wound alike are split. Corners
+    are joined across joined edges only; each group of corners is one vertex. Returns (F',
+    the original vertex of each new one, edges split)."""
+    nf, nv = len(F), len(V)
     a, b, _ = _edges(F)
     j = np.arange(3 * nf)
     start = j                                   # corner id k * nf + f of the edge's start
@@ -118,6 +124,69 @@ def unpinch(F, nv):
     clean = a[e1] == b[e2]
     bad = int((cnt > 2).sum() + (~clean).sum())
     e1, e2 = e1[clean], e2[clean]
+    cr = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
+    fn = cr / np.maximum(np.linalg.norm(cr, axis=1), 1e-20)[:, None]
+    extra = {}
+    for g0 in np.nonzero(first & (c > 2))[0]:
+        uses = order[g0:g0 + c[g0]]
+        best = None
+        for x in uses:
+            for y in uses:
+                if x != y and a[x] == b[y]:
+                    d = float(fn[x % nf] @ fn[y % nf])
+                    if best is None or d > best[0]:
+                        best = (d, x, y)
+        if best is not None:
+            extra[int(key[best[1]])] = (best[1], best[2])
+    # a kept pair can make the split-off faces meet the panel again round a vertex: drop the
+    # pairs of edges that come out non-manifold and group again
+    for _ in range(6):
+        x1 = np.array([p[0] for p in extra.values()], np.int64)
+        x2 = np.array([p[1] for p in extra.values()], np.int64)
+        Fn, orig = _group(F, nf, start, end, np.concatenate([e1, x1]), np.concatenate([e2, x2]))
+        an, bn, _ = _edges(Fn)
+        kn = np.minimum(an, bn) * (int(Fn.max()) + 1) + np.maximum(an, bn)
+        u, inv, cn = np.unique(kn, return_inverse=True, return_counts=True)
+        badk = set(key[(cn[inv.ravel()] > 2)].tolist())
+        drop = [k for k in extra if k in badk]
+        if not drop:
+            break
+        for k in drop:
+            extra.pop(k)
+    bad = int((cnt > 2).sum() + (~clean).sum()) - len(extra)
+    return Fn, orig, bad
+
+
+def _stray_faces(F0, F, nv, small=8):
+    """Faces of small pieces (at most `small` faces after `unpinch`) wound against a larger
+    piece they share an edge with: the decimation or a face's own visibility vote turned
+    them, and as they are each would close into a speck of its own. Turned back, they join."""
+    lab = _islands(F, int(F.max()) + 1)
+    _, inv, cnt = np.unique(lab, return_inverse=True, return_counts=True)
+    size = cnt[inv.ravel()]
+    a, b, fi = _edges(F0)
+    key = np.minimum(a, b) * nv + np.maximum(a, b)
+    order = np.argsort(key, kind="stable")
+    ks = key[order]
+    same = np.nonzero(ks[1:] == ks[:-1])[0]
+    x, y = order[same], order[same + 1]
+    two = np.ones(len(x), bool)
+    if len(same) > 1:
+        two &= np.r_[True, same[1:] != same[:-1] + 1] & np.r_[same[:-1] + 1 != same[1:], True]
+    x, y = x[two], y[two]
+    alike = a[x] == a[y]
+    fx, fy = fi[x[alike]], fi[y[alike]]
+    turn = np.zeros(len(F0), bool)
+    sx, sy = size[fx], size[fy]
+    pick = np.where(sx <= sy, fx, fy)
+    ok = np.minimum(sx, sy) <= small
+    lab_turn = np.unique(lab[pick[ok]])
+    turn[np.isin(lab, lab_turn)] = True
+    return turn
+
+
+def _group(F, nf, start, end, e1, e2):
+    """Corners joined across the edge pairs (e1, e2): one vertex per group."""
     u = np.concatenate([start[e1], end[e1]])
     v = np.concatenate([end[e2], start[e2]])
     lab = np.arange(3 * nf)
@@ -134,7 +203,7 @@ def unpinch(F, nv):
     Fn = np.stack([newv[k * nf + np.arange(nf)] for k in range(3)], 1)
     orig = np.zeros(int(newv.max()) + 1, np.int64)
     orig[newv] = np.concatenate([F[:, 0], F[:, 1], F[:, 2]])
-    return Fn, orig, bad
+    return Fn, orig
 
 
 def solidify(ob, thick, inner_ratio, collection):
@@ -146,7 +215,15 @@ def solidify(ob, thick, inner_ratio, collection):
            "inner_full_faces": 0, "inner_fallback_faces": 0, "small_islands": 0}
     if len(F0) == 0:
         return out
-    F, orig, out["split_edges"] = unpinch(F0.astype(np.int64), len(V0))
+    F0 = F0.astype(np.int64)
+    out["faces_turned"] = 0
+    for _ in range(4):
+        F, orig, out["split_edges"] = unpinch(F0, V0.astype(np.float64))
+        turn = _stray_faces(F0, F, len(V0))
+        if not turn.any():
+            break
+        F0[turn] = F0[turn][:, ::-1]
+        out["faces_turned"] += int(turn.sum())
     V = V0.astype(np.float64)[orig]
     thick = thick[orig]
     cr = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
@@ -171,6 +248,11 @@ def solidify(ob, thick, inner_ratio, collection):
     # a sheet vertex that touches an FE solid takes the thinnest sheet thickness
     t[t <= 0] = pos.min() if len(pos) else 0.002
     n_out, even = vertex_normals(V, F)
+    ts = t[np.unique(F[sheet])]
+    if len(ts):
+        out["thickness_mm"] = {"min": round(float(ts.min()) * 1e3, 2), "median": round(float(np.median(ts)) * 1e3, 2),
+                               "max": round(float(ts.max()) * 1e3, 2)}
+    out["clamped_vertices"] = _clamp(V, F, t, n_out, even, sheet)
     Vin, Fin, rims = [], [], []
     base = len(V)
     fo = np.argsort(iinv, kind="stable")
@@ -190,6 +272,7 @@ def solidify(ob, thick, inner_ratio, collection):
         if not ratios:
             out["small_islands"] += 1
         Wi = None
+        base_front = None
         for k, ratio in enumerate(ratios + [1.0]):
             if ratio < 1.0:
                 r = _inner(ob, V, Fs, used, remap, lock, ratio, collection)
@@ -204,7 +287,11 @@ def solidify(ob, thick, inner_ratio, collection):
                 break
             if tree is None:
                 tree = BVHTree.FromPolygons([tuple(x) for x in V[used]], [tuple(int(j) for j in f) for f in remap[Fs]])
-            if not _in_front(tree, Wi[G].mean(1)):
+                full = _offset(V[used], remap[Fs], used.copy(), V, used, t, n_out, even)
+                base_front = _in_front(tree, full[remap[Fs]].mean(1))
+            # kept unless more of it lies in front of the outer face than the outer's own
+            # topology would put there
+            if _in_front(tree, Wi[G].mean(1)) <= base_front + max(1, 0.002 * len(G)):
                 break
             out["inner_refined_islands"] = out.get("inner_refined_islands", 0) + 1
         if ratio >= 1.0:
@@ -225,10 +312,27 @@ def solidify(ob, thick, inner_ratio, collection):
     out["inner_triangles"] = int(len(Gi))
     out["wall_triangles"] = int(len(rim))
     out["sheet_area_m2"] = round(float(farea[sheet].sum()), 5)
-    ts = t[np.unique(F[sheet])]
-    out["thickness_mm"] = {"min": round(float(ts.min()) * 1e3, 2), "median": round(float(np.median(ts)) * 1e3, 2),
-                           "max": round(float(ts.max()) * 1e3, 2)}
+    out["clamped_share"] = round(out["clamped_vertices"] / max(len(np.unique(F[sheet])), 1), 4)
     return out
+
+
+def _clamp(V, F, t, n, even, sheet):
+    """A sheet is never drawn thicker than the room behind it: where another face of the
+    mesh lies behind a vertex (the hem's flange behind the outer skin, a reinforcement behind
+    a panel) closer than its offset, the thickness is cut to 0.45 of that gap, so the inner
+    faces of the two meet in the middle and neither passes through the other's paint.
+    Returns the vertices cut."""
+    tree = BVHTree.FromPolygons([tuple(x) for x in V], [tuple(int(i) for i in f) for f in F])
+    on = np.unique(F[sheet])
+    cut = 0
+    for v in on:
+        o = t[v] * even[v]
+        d = Vector(tuple(-n[v]))
+        hit = tree.ray_cast(Vector(tuple(V[v])) + d * 2e-5, d, 2.2 * o)
+        if hit[0] is not None and hit[3] < o / 0.45:
+            t[v] = max(0.45 * hit[3], 0.0) / even[v]
+            cut += 1
+    return cut
 
 
 def _offset(W, G, src, V, used, t, n_out, even):
@@ -251,12 +355,14 @@ def _offset(W, G, src, V, used, t, n_out, even):
 
 
 def _in_front(tree, pts, tol=5e-5):
-    """Any point in front of the surface in `tree` (signed along the nearest face's normal)."""
+    """How many points lie in front of the surface in `tree` (signed along the nearest face's
+    normal)."""
+    n = 0
     for p in pts:
         hit = tree.find_nearest(Vector(p))
         if hit[0] is not None and (Vector(p) - hit[0]).dot(hit[1]) > tol:
-            return True
-    return False
+            n += 1
+    return n
 
 
 def _inner(ob, V, Fs, used, remap, lock, ratio, collection):

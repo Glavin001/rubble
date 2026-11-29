@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import blender_fe_visual_check as vc  # noqa: E402
 import blender_fe_visual_mat as vmat  # noqa: E402
 import blender_fe_visual_mesh as vm  # noqa: E402
+import blender_fe_visual_sheet as vsh  # noqa: E402
 import blender_fe_visual_solid as vs  # noqa: E402
 import blender_fe_visual_vis as vv  # noqa: E402
 import fe_visual_classify as fc  # noqa: E402
@@ -144,6 +145,7 @@ def main(job_path):
                 specs[key] += specs.pop(other)
     taken = set()
     meshes = []
+    frag_drop = [0, 0.0]
     coll = bpy.data.collections.new("visual")
     bpy.context.scene.collection.children.link(coll)
     fecoll = bpy.data.collections.new("fe_reference")
@@ -151,7 +153,7 @@ def main(job_path):
     for key in sorted(specs, key=lambda k: (k[0], k[1], str(k[2]))):
         g, lk, where = key
         pis = specs[key]
-        ids = np.nonzero(keep & np.isin(tpart, pis))[0]
+        ids = vsh.smooth_cut(P, T, np.nonzero(np.isin(tpart, pis) & ~doubled & (tlook != ""))[0], keep)
         if len(ids) == 0:
             continue
         if lk == "glass":
@@ -159,11 +161,17 @@ def main(job_path):
             where = "door_" + g[5:] if g.startswith("door_") else fg.glass_where(cen, 0, ext)
         name = fg.unique(fg.mesh_name(g, lk, where), taken)
         V, F, kept = vm.weld(P, T[ids])
+        frag = vsh.fragments(V, F, vis.area[ids[kept]], vs.face_islands)
+        if frag.any():
+            frag_drop[0] += int(frag.sum())
+            frag_drop[1] += float(vis.area[ids[kept]][frag].sum())
+            kept = kept[~frag]
+            V, F = vsh.compact(V, F[~frag])
         meshes.append({"name": name, "group": g, "look": lk, "parts": [parts[i]["id"] for i in pis],
                        "V": V, "F": F, "votes": votes[ids[kept]], "tri_area": vis.area[ids[kept]],
                        "area": float(vis.area[ids[kept]].sum()),
                        "gauge": gauges(parts, pis, lk, mclass)[tpart[ids[kept]]]})
-    log("%d render meshes" % len(meshes))
+    log("%d render meshes; fragments dropped: %d triangles, %.4f m2" % (len(meshes), frag_drop[0], frag_drop[1]))
 
     # seams: vertices another mesh also has (locked in decimation, so no gap opens)
     allq = np.concatenate([np.round(m["V"] / 1e-3).astype(np.int64) for m in meshes])
@@ -204,6 +212,7 @@ def main(job_path):
     # open border); if the result passes the budget, again with smaller targets
     dg = bpy.context.evaluated_depsgraph_get()
     t_solid = 0.0
+    seam_pos = {x.tobytes() for m in meshes for x in vm.to_blender(m["V"][m["lock"]]).astype(np.float32)}
     for attempt in range(5):
         for k, m in enumerate(meshes):
             ob = m["obj"]
@@ -215,6 +224,7 @@ def main(job_path):
             m["clustered_mm"] = None
             if len(ob.data.polygons) > 1.5 * target[k] + 50:
                 m["clustered_mm"] = round(vm.cluster_to(ob, target[k]) * 1e3, 1)
+            m["border_merged"] = vsh.simplify_borders(ob, seam_pos, fc.LOOK_BORDER_TOL[m["look"]])
             m["border_after"] = vm.border_edges(ob.data)
             ts = time.time()
             th = vc.vertex_gauge(ob, m["fe_obj"], m["gauge"], dg)
@@ -305,7 +315,8 @@ def main(job_path):
         "axes": "Rubble's: +X left, +Y up, +Z forward, metres; glTF the same",
         "triangles": {"summary": int(len(tris)), "drawable": int(len(T)), "kept_fe": int(keep.sum()),
                       "budget": budget, "final": int(final), "edge_walls": int(walls),
-                      "doubled_dropped": int(doubled.sum()),
+                      "doubled_dropped": int(doubled.sum()), "fragments_dropped": frag_drop[0],
+                      "fragments_dropped_m2": round(frag_drop[1], 5),
                       "outer": int(sum(m["solid"]["outer_triangles"] for m in meshes)),
                       "inner": int(sum(m["solid"]["inner_triangles"] for m in meshes))},
         "budget_split": {k: {"fe": v[0], "final": v[1], "outer": v[2], "inner": v[3], "rim": v[4]}
@@ -323,6 +334,7 @@ def main(job_path):
                     "vertices": len(m["obj"].data.vertices), "fe_triangles": m["fe_tris"],
                     "border_edges_fe": m["border_fe"], "border_edges_after": m["border_after"],
                     "edge_wall_triangles": m["walls"], "locked_seam_vertices": int(len(m["lock"])),
+                    "border_vertices_merged": m["border_merged"],
                     "clustered_mm": m.get("clustered_mm"),
                     "surface": m["surface"], "outward_share": m["outward_share"], "solid": m["solid"],
                     "origin": [round(float(x), 4) for x in vm.from_blender(np.array([m["obj"].location]))[0]]}

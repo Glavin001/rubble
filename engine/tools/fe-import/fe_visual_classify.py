@@ -52,6 +52,16 @@ LOOK_MIN_THICK = {
     "structure": 0.002, "cast": 0.002,
 }
 
+# After decimation a border vertex is merged into its neighbour where the border moves less
+# than this (m): about the decimated surface's own error for the look (its p99 distance to
+# the FE surface), so a solid's rim and inner border strip are no denser than its surface.
+LOOK_BORDER_TOL = {
+    "paint": 0.0008, "paint_open": 0.0015, "glass": 0.0008, "lamp_front": 0.0008,
+    "lamp_rear": 0.0008, "tyre": 0.001, "rim": 0.0008, "brake": 0.0015, "trim": 0.001,
+    "chrome": 0.0008, "interior": 0.0015, "interior_soft": 0.0015, "underbody": 0.002,
+    "structure": 0.003, "cast": 0.002,
+}
+
 # The inner face's triangles against the outer's (its borders are kept exactly; inside them
 # it decimates further): inner faces show only through openings, from below and with a
 # closure open, and glass's inner face is seen through the pane.
