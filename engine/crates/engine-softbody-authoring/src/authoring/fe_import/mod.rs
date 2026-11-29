@@ -12,6 +12,7 @@
 //! Guide: `engine/docs/fe-import.md`, "The coarse car".
 
 pub mod bind;
+pub mod budget;
 pub mod classify;
 mod classify_gear;
 mod classify_parts;

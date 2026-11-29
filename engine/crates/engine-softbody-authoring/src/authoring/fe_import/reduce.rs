@@ -14,7 +14,8 @@ use super::nodes::{self, Cands};
 use super::summary::{Grid, Summary};
 use super::cut::CutIndex;
 use super::strength_wire::{self, StrengthOptions};
-use super::{connect, mass, report, skin, skin_nodes, skin_surface, wheels};
+use super::budget::Budget;
+use super::{connect, draft, mass, report, skin, skin_nodes, skin_surface, wheels};
 use engine_vehiclegen::crash::Zone;
 use glam::DVec3;
 
@@ -201,7 +202,15 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     let carrier = cls.groups.iter().position(|g| g.kind == Kind::Frame).unwrap_or(0);
     seeds[carrier].extend(wheels::seeds(&cls));
     let surface = skin_surface::outer_samples(s, &cls);
-    let cands = nodes::place(s, &cls, &seeds, o.nodes, &mut d);
+    // one node budget for the whole car, before any node is placed (`budget`)
+    let mut budget = Budget::plan(&cls, &surface.0);
+    let outer: Vec<Vec<DVec3>> = surface.0.iter().map(|v| v.iter().filter(|x| x.kind != skin_surface::GLASS).map(|x| x.p).collect()).collect();
+    let need = |g: usize, have: &[DVec3]| -> usize {
+        let sym = cls.groups[g].kind != Kind::Door;
+        let pts = skin_surface::surface_nodes(&surface.0[g], have, &cls, g, sym, draft::MIN_BEAM, nodes::GROUND_CLEAR, nodes::SNAP);
+        pts.iter().map(|p| if sym && p.x != 0.0 { 2 } else { 1 }).sum()
+    };
+    let cands = nodes::place(s, &cls, &seeds, &mut budget, &outer, &need, &mut d);
     rigidifiers(&cls, &mut d);
     wheels::hub_nodes(&cls, &mut d);
     let mut mrep = mass::assign(s, &cls, &mut d)?;
@@ -218,18 +227,20 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
             _ => {}
         }
     }
-    let index = CutIndex::new(s.cut_mesh());
-    let srep = strength_wire::assign(&mut d, &cls, &index, &o.strength);
-    drop(index);
     hardware::build(&mut d, &sites);
     let driven = wheels::build(s, &cls, &mut d, &mrep.wheel_kg.clone());
     // the collision skin's surface nodes, once the structure, hardware and links are set
     // (they take the nearest nodes): each held to its part by beams, the FE mass again to
     // the nearest node (the wheels' share does not change)
-    let added = skin_nodes::add(&mut d, &cls, &surface.0);
+    let added = skin_nodes::add(&mut d, &cls, &surface.0, &budget);
     if added > 0 {
         mrep = mass::assign(s, &cls, &mut d)?;
     }
+    // every part's beams are made: yields from the real sections (the skin's holds too)
+    let index = CutIndex::new(s.cut_mesh());
+    let srep = strength_wire::assign(&mut d, &cls, &index, &o.strength);
+    drop(index);
+    budget.whole(d.nodes.len());
     let skin_rep = skin::build(&mut d, &sites, s, surface);
     for i in 0..d.nodes.len() {
         if matches!(d.groups[d.nodes[i].group].kind, Kind::Body | Kind::Frame) {
@@ -251,5 +262,6 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
         rep.substitutions.push(format!("yield: from the real sections (strength module; braces {:?}, crash rate {}); beams with no steel between their nodes keep the placeholder (connect::yield_for)", srep.braces, if srep.crash_rate { "applied" } else { "not applied" }));
     }
     rep.strength = Some(srep);
+    rep.budget = Some(budget);
     Ok(Reduced { car, report: rep })
 }

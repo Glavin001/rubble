@@ -194,6 +194,7 @@ pub fn sheet(d: &mut Draft, cls: &Classification, g: usize, own: &Cands, foreign
             }
         }
     }
+    shell_rule(d, cls, g, &mut gg, &mut t);
     brace(d, cls, g, &mut gg, &mut t);
     t.pieces_joined = pieces(d, g, &mut gg, kind, cls);
     if matches!(kind, Kind::Body | Kind::Frame | Kind::Hood | Kind::Trunk | Kind::Bumper) || cls.groups.iter().any(|o| o.mirror == Some(g)) {
@@ -208,6 +209,44 @@ pub fn sheet(d: &mut Draft, cls: &Classification, g: usize, own: &Cands, foreign
         }
     }
     t
+}
+
+/// The generated shell's bracing rule (`gen2::shell_brace`, the study's §3.1, §3.5, rule 7)
+/// on the group's nodes: nearest neighbours to its DEGREE within its reach, then each flat
+/// node a fourth corner along its weak axis with at most six long braces, no brace through
+/// another group's surface or glass (B7). Its beams are braces with the group's yield.
+fn shell_rule(d: &mut Draft, cls: &Classification, g: usize, gg: &mut G, t: &mut Topo) {
+    use crate::authoring::gen2::shell::Class;
+    use crate::authoring::gen2::shell_brace::{brace as sbrace, BraceInput, Edges};
+    let kind = d.groups[g].kind;
+    let nodes = gg.nodes.clone();
+    let local: HashMap<usize, usize> = nodes.iter().enumerate().map(|(k, &i)| (i, k)).collect();
+    let pos: Vec<DVec3> = nodes.iter().map(|&i| d.p(i)).collect();
+    let mirror: Vec<usize> = nodes.iter().enumerate().map(|(k, &i)| d.mirror(i).and_then(|m| local.get(&m).copied()).unwrap_or(k)).collect();
+    let mut edges: Edges = HashMap::new();
+    for (&i, nb) in &gg.adj {
+        for &j in nb {
+            if let (Some(&a), Some(&b)) = (local.get(&i), local.get(&j)) {
+                edges.insert((a.min(b), a.max(b)), (Class::Edge, false));
+            }
+        }
+    }
+    let tall = if matches!(kind, Kind::Body | Kind::Frame) { ((cls.height - 0.3) / 1.07).max(1.0) } else { 1.0 };
+    let own = gg.own;
+    let foreign = gg.foreign;
+    let blocked = |a: usize, b: usize| {
+        let (p, q) = (pos[a], pos[b]);
+        p.distance(q) < MIN_BEAM || foreign.is_some_and(|f| samples(p, q).any(|x| f.dist(x, 0.04) < 0.04 && own.dist(x, 0.04) >= 0.04))
+    };
+    let before: std::collections::HashSet<(usize, usize)> = edges.keys().copied().collect();
+    sbrace(&BraceInput { pos: &pos, mirror: &mirror, tall, blocked: Some(&blocked) }, &mut edges);
+    let mut new: Vec<(usize, usize)> = edges.keys().copied().filter(|k| !before.contains(k)).collect();
+    new.sort_unstable();
+    for (a, b) in new {
+        let (a, b) = (nodes[a], nodes[b]);
+        let y = yield_for(kind, BeamRole::Brace, zone_at(cls, 0.5 * (d.p(a) + d.p(b))));
+        t.braces += gg.add(d, a, b, g, BeamRole::Brace, y) as usize;
+    }
 }
 
 fn brace(d: &mut Draft, cls: &Classification, g: usize, gg: &mut G, t: &mut Topo) {

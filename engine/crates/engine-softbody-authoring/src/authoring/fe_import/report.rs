@@ -62,6 +62,9 @@ pub struct Report {
     /// The strength module's rows and the station-force table.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub strength: Option<super::strength_wire::StrengthReport>,
+    /// The node budget per part and the rules it yields.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub budget: Option<super::budget::Budget>,
 }
 
 fn p50(v: &mut [f64]) -> f64 {
@@ -171,6 +174,7 @@ pub fn report(
         decisions: cls.decisions.clone(),
         skin,
         strength: None,
+        budget: None,
     }
 }
 
