@@ -433,3 +433,24 @@ fn the_summary_carries_each_welds_gap() {
     assert_eq!(sill.len(), 18);
     assert!(sill.iter().all(|g| (g - 0.002).abs() < 1e-6), "{sill:?}");
 }
+
+/// The reference nodes are the car's frame: `back` straight behind the origin, `left` straight
+/// to its left, `up` straight above, each within 5 degrees. (Found on the page: chosen as the
+/// nearest nodes to points 0.6 m away, the Camry's frame was 27 degrees off and the car drove
+/// crabwise.)
+#[test]
+fn the_reference_nodes_are_the_cars_axes() {
+    let car = &reduced().car;
+    let p = |n: &str| DVec3::from_array(car.nodes.iter().find(|x| x.name == n).unwrap_or_else(|| panic!("no node {n}")).pos);
+    let o = p(&car.refs.origin);
+    for (name, node, axis) in [("back", &car.refs.back, DVec3::NEG_Z), ("left", &car.refs.left, DVec3::X), ("up", &car.refs.up, DVec3::Y)] {
+        let v = p(node) - o;
+        let deg = v.normalize().dot(axis).clamp(-1.0, 1.0).acos().to_degrees();
+        println!("{name}: {node} {:.3} m from the origin, {deg:.1} degrees off its axis", v.length());
+        assert!(v.length() >= 0.4 && deg <= 5.0, "{name} ({node}) is {deg:.1} degrees off its axis");
+        if name == "back" {
+            let yaw = (v.x.abs() / v.z.abs()).atan().to_degrees();
+            assert!(yaw <= 0.5, "the heading (origin minus back) is {yaw:.2} degrees off straight ahead");
+        }
+    }
+}

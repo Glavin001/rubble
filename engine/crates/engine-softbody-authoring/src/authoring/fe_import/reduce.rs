@@ -175,11 +175,59 @@ fn refs_and_gauges(cls: &Classification, d: &Draft, sites: &[Site]) -> Result<(R
     let body: Vec<usize> = d.of(0).into_iter().filter(|i| !d.rigid.contains(i)).collect();
     let lo = body.iter().map(|&i| d.p(i).y).fold(f64::MAX, f64::min);
     let mid = 0.5 * (cls.zf + cls.zr);
-    let r = nearest_of(d, &body, DVec3::new(0.0, lo + 0.2, mid), &[]).ok_or("no body nodes")?;
+    // The reference nodes are the car's own frame (the page's and the drivetrain's forward,
+    // left and up): the origin on the centre plane where a body node is there, and each of
+    // the other three the node whose direction from it is nearest the axis (the least
+    // off-axis distance per metre along it, at least 0.4 m away), not the nearest point:
+    // the nearest node to a point 0.6 m behind can lie 27 degrees off straight behind.
+    let centre: Vec<usize> = body.iter().copied().filter(|&i| d.p(i).x.abs() < 1e-3).collect();
+    let target = DVec3::new(0.0, lo + 0.2, mid);
+    // Off-axis distance per metre along the axis from `o` (at least 0.4 m along it).
+    let score = |o: usize, i: usize, axis: DVec3| {
+        let v = d.p(i) - d.p(o);
+        let a = v.dot(axis);
+        if a < 0.4 { f64::MAX } else { (v - axis * a).length() / a }
+    };
+    let along = |o: usize, axis: DVec3, not: &[usize]| -> usize {
+        body.iter().copied().filter(|i| !not.contains(i)).min_by(|&x, &y| score(o, x, axis).total_cmp(&score(o, y, axis)).then(x.cmp(&y))).unwrap()
+    };
+    let (zb, xl, yu) = (DVec3::new(0.0, 0.0, -1.0), DVec3::new(1.0, 0.0, 0.0), DVec3::new(0.0, 1.0, 0.0));
+    let frame = |o: usize| {
+        // Straight behind first by the sideways offset alone (the heading), then the height.
+        let back = body
+            .iter()
+            .copied()
+            .filter(|&i| i != o)
+            .min_by(|&x, &y| {
+                let s = |i: usize| {
+                    let v = d.p(i) - d.p(o);
+                    if -v.z < 0.4 { f64::MAX } else { (4.0 * v.x.abs() + v.y.abs()) / -v.z }
+                };
+                s(x).total_cmp(&s(y)).then(x.cmp(&y))
+            })
+            .unwrap();
+        let left = along(o, xl, &[o, back]);
+        let up = along(o, yu, &[o, back, left]);
+        // The car's heading is origin minus back: its yaw error (sideways offset per metre)
+        // shows as a car that drives crabwise, so it counts three times more than the rest.
+        let v = d.p(back) - d.p(o);
+        let yaw = v.x.abs() / v.z.abs().max(1e-9);
+        (back, left, up, score(o, back, zb).max(score(o, left, xl)).max(score(o, up, yu)) + 3.0 * yaw)
+    };
+    // The origin: the centre-plane body node (any body node if none) whose three axes are
+    // straightest; among those within 2 % of the best, the one nearest the cabin floor's middle.
+    // (A centre-plane origin only when one has axes within 5 degrees: tan 5 = 0.087.)
+    let straightest = |set: &[usize]| set.iter().map(|&o| frame(o).3).fold(f64::MAX, f64::min);
+    let cands: &[usize] = if !centre.is_empty() && straightest(&centre) <= 0.087 { &centre } else { &body };
+    let best = straightest(cands);
+    let r = cands
+        .iter()
+        .copied()
+        .filter(|&o| frame(o).3 <= best + 0.02)
+        .min_by(|&x, &y| d.p(x).distance(target).total_cmp(&d.p(y).distance(target)).then(x.cmp(&y)))
+        .ok_or("no body nodes")?;
     let pr = d.p(r);
-    let back = nearest_of(d, &body, pr + DVec3::new(0.0, 0.0, -0.6), &[r]).unwrap();
-    let left = nearest_of(d, &body, pr + DVec3::new(0.6, 0.0, 0.0), &[r, back]).unwrap();
-    let up = nearest_of(d, &body, pr + DVec3::new(0.0, 0.6, 0.0), &[r, back, left]).unwrap();
+    let (back, left, up, _) = frame(r);
     let nm = |i: usize| d.nodes[i].name.clone();
     let refs = Refs { origin: nm(r), back: nm(back), left: nm(left), up: nm(up) };
     let mut g: Vec<CoarseGauge> = Vec::new();
