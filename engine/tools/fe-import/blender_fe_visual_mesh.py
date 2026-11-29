@@ -1,5 +1,6 @@
 """Mesh operations for the visual mesh: weld, doubled sheets, orientation, decimation,
-edge walls, shading. numpy for the arrays, bmesh and modifiers in Blender.
+shading (the closed solids: blender_fe_visual_solid.py). numpy for the arrays, bmesh and
+modifiers in Blender.
 
 Coordinates here are Rubble's (+X left, +Y up, +Z forward); `to_blender` maps them to
 Blender's (x, -z, y), which the glTF exporter's +Y-up conversion maps back.
@@ -175,8 +176,10 @@ def orient(ob, votes):
     return v
 
 
-def decimate(ob, ratio, lock_verts):
-    """Collapse decimation to `ratio` with `lock_verts` (seams with other meshes) fixed."""
+def decimate(ob, ratio, lock_verts, strength=1.0):
+    """Collapse decimation to `ratio` with `lock_verts` (seams with other meshes) fixed: a
+    locked vertex's edges cost `strength` x twice their length more (Blender's vertex-group
+    factor, at most 1000)."""
     if ratio >= 0.999:
         return
     if len(lock_verts):
@@ -189,7 +192,7 @@ def decimate(ob, ratio, lock_verts):
     m.use_collapse_triangulate = True
     if len(lock_verts):
         m.vertex_group = "free"
-        m.vertex_group_factor = 1.0
+        m.vertex_group_factor = strength
     dg = bpy.context.evaluated_depsgraph_get()
     me2 = bpy.data.meshes.new_from_object(ob.evaluated_get(dg))
     ob.modifiers.clear()
@@ -242,106 +245,40 @@ def cluster_to(ob, target):
     return s
 
 
+def remesh_to(ob, target):
+    """Voxel remesh (a closed manifold surface) at a voxel size for about 3 x `target`
+    triangles, then collapse decimation to `target`. Returns the voxel size (m)."""
+    V, F = mesh_arrays(ob.data)
+    V = V.astype(np.float64)
+    area = 0.5 * np.linalg.norm(np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]), axis=1).sum()
+    s = max(np.sqrt(area / max(3 * target, 1)) * 1.2, 2e-3)
+    m = ob.modifiers.new("remesh", "REMESH")
+    m.mode = "VOXEL"
+    m.voxel_size = s
+    m.adaptivity = 0.0
+    m.use_smooth_shade = False
+    dg = bpy.context.evaluated_depsgraph_get()
+    me2 = bpy.data.meshes.new_from_object(ob.evaluated_get(dg))
+    ob.modifiers.clear()
+    old = ob.data
+    ob.data = me2
+    me2.name = old.name
+    bpy.data.meshes.remove(old)
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    bmesh.ops.triangulate(bm, faces=bm.faces)
+    bm.to_mesh(ob.data)
+    bm.free()
+    decimate(ob, target / max(len(ob.data.polygons), 1), [])
+    return s
+
+
 def border_edges(me):
     bm = bmesh.new()
     bm.from_mesh(me)
     n = sum(1 for e in bm.edges if e.is_boundary)
     bm.free()
     return n
-
-
-def border_points(V, F):
-    """Points along the open borders of a mesh (its true panel edges), Rubble coordinates."""
-    e = np.sort(np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), axis=1)
-    u, c = np.unique(e, axis=0, return_counts=True)
-    b = u[c == 1]
-    if len(b) == 0:
-        return np.zeros((0, 3))
-    a, z = V[b[:, 0]], V[b[:, 1]]
-    return np.concatenate([a + t * (z - a) for t in (0.0, 0.25, 0.5, 0.75)])
-
-
-def wall_filter(edge_pts, seam_pts, tol=0.003):
-    """accept(co0, co1): a border edge of the decimated mesh lies on a true panel edge
-    (not a cut where hidden triangles were dropped) and not on a seam with another mesh."""
-    from mathutils.kdtree import KDTree
-    def tree(p):
-        t = KDTree(max(len(p), 1))
-        for i, x in enumerate(to_blender(p) if len(p) else []):
-            t.insert(x, i)
-        t.balance()
-        return t, len(p)
-    te, ne = tree(edge_pts)
-    ts, ns = tree(seam_pts)
-
-    def accept(a, b):
-        if ne == 0:
-            return False
-        for q in (a, b, (a + b) * 0.5):
-            if te.find(q)[2] > tol:
-                return False
-        if ns and ts.find(a)[2] < 5e-4 and ts.find(b)[2] < 5e-4:
-            return False
-        return True
-    return accept
-
-
-def wall_edges(ob, accept):
-    bm = bmesh.new()
-    bm.from_mesh(ob.data)
-    n = sum(1 for e in bm.edges if e.is_boundary and accept(e.verts[0].co, e.verts[1].co))
-    bm.free()
-    return n
-
-
-def edge_walls(ob, depth, accept):
-    """A wall `depth` deep behind each open border that is a true panel edge (the panel seen
-    edge-on: shut lines, glass edges, lips). Returns the triangles added."""
-    bm = bmesh.new()
-    bm.from_mesh(ob.data)
-    bnd = [e for e in bm.edges if e.is_boundary and accept(e.verts[0].co, e.verts[1].co)]
-    if not bnd:
-        bm.free()
-        return 0
-    vn = {v: v.normal.copy() for e in bnd for v in e.verts}
-    out_dir = {}
-    for e in bnd:
-        f = e.link_faces[0]
-        mid = (e.verts[0].co + e.verts[1].co) * 0.5
-        out_dir[e] = mid - f.calc_center_median()
-    res = bmesh.ops.extrude_edge_only(bm, edges=bnd)
-    new_verts = [g for g in res["geom"] if isinstance(g, bmesh.types.BMVert)]
-    new_faces = []
-    for g in res["geom"]:
-        if isinstance(g, bmesh.types.BMEdge):
-            for f in g.link_faces:
-                new_faces.append(f)
-    for v in new_verts:
-        src = None
-        for e in v.link_edges:
-            o = e.other_vert(v)
-            if o in vn:
-                src = o
-                break
-        if src is not None:
-            v.co = src.co - vn[src] * depth
-    bm.faces.index_update()
-    walls = sorted(set(new_faces), key=lambda f: f.index)
-    bm.normal_update()
-    # a wall faces away from its panel
-    rev = []
-    for f in walls:
-        e_old = [e for e in f.edges if e in out_dir]
-        if e_old and f.normal.dot(out_dir[e_old[0]]) < 0:
-            rev.append(f)
-    if rev:
-        bmesh.ops.reverse_faces(bm, faces=rev)
-    res = bmesh.ops.triangulate(bm, faces=walls)
-    added = len(res["faces"])
-    bm.to_mesh(ob.data)
-    bm.free()
-    ob.data.update()
-    return added
 
 
 def canonical(ob):

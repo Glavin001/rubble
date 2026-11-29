@@ -79,7 +79,7 @@ def main(argv=None):
         run_blender("blender_fe_visual_stills.py", glb, os.path.join(a.out, "visual.json"),
                     os.path.join(a.out, "stills"), log=os.path.join(a.out, "stills.log"))
     tr = rep["triangles"]
-    print("%s: %d summary triangles -> %d (budget %d, %d edge walls), %d meshes in %d groups; "
+    print("%s: %d summary triangles -> %d (budget %d, %d rim), %d meshes in %d groups; "
           "mesh %.0f s%s" % (job["name"], tr["summary"], tr["final"], tr["budget"], tr["edge_walls"],
                              len(rep["meshes"]), len(rep["groups"]), t1 - t0,
                              ", stills %.0f s" % (time.time() - t1) if a.stills else ""))

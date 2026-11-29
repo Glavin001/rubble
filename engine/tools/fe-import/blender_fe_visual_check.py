@@ -23,17 +23,22 @@ def _samples(V, F, cap, rng):
     return pts
 
 
-def surface(ob, fe_ob, depsgraph, cap=40000):
+def surface(ob, fe_ob, depsgraph, cap=40000, n_outer=None):
     """Distances reduced -> FE and FE -> reduced (vertices and face centroids), and the
-    share of the reduced area whose normal agrees with the FE surface's oriented normal."""
+    share of the reduced area whose normal agrees with the FE surface's oriented normal.
+    `n_outer`: only the first n_outer faces of `ob` (a closed solid's outer face)."""
     rng = np.random.default_rng(7)
     V, F = vm.mesh_arrays(ob.data)
+    nall = len(F)
+    if n_outer is not None:
+        F = F[:n_outer]
+        V = V[:int(F.max()) + 1] if len(F) else V[:0]
     W, G = vm.mesh_arrays(fe_ob.data)
     t_fe = BVHTree.FromObject(fe_ob, depsgraph)
-    t_re = BVHTree.FromObject(ob, depsgraph)
+    t_re = BVHTree.FromPolygons([tuple(x) for x in V], [tuple(int(i) for i in f) for f in F])
     a = [t_fe.find_nearest(Vector(p))[3] for p in _samples(V, F, cap, rng)]
     b = [t_re.find_nearest(Vector(p))[3] for p in _samples(W, G, cap, rng)]
-    n = vm.face_normals(ob.data)
+    n = vm.face_normals(ob.data)[:len(F)] if nall else np.zeros((0, 3))
     cen = V[F].mean(1)
     cr = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
     area = 0.5 * np.linalg.norm(cr, axis=1)
@@ -51,12 +56,27 @@ def surface(ob, fe_ob, depsgraph, cap=40000):
             "outward_share": round(agree / tot, 4) if tot else 1.0}
 
 
+def vertex_gauge(ob, fe_ob, face_gauge, depsgraph):
+    """Per vertex of `ob`, the drawn thickness of the FE triangle nearest it (`face_gauge`:
+    per face of `fe_ob`)."""
+    V, _ = vm.mesh_arrays(ob.data)
+    tree = BVHTree.FromObject(fe_ob, depsgraph)
+    out = np.zeros(len(V))
+    for i, p in enumerate(V):
+        hit = tree.find_nearest(Vector(p))
+        if hit[2] is not None:
+            out[i] = face_gauge[hit[2]]
+    return out
+
+
 def coincident_remaining(obs):
-    """Pairs of final triangles lying on each other (not neighbours), all meshes of a group."""
+    """Pairs of final outer triangles lying on each other (not neighbours), all meshes of a
+    group. `obs`: (object, its outer face count)."""
     cen, nrm, area, mid, vid = [], [], [], [], []
     base = 0
-    for k, ob in enumerate(obs):
+    for k, (ob, n_outer) in enumerate(obs):
         V, F = vm.mesh_arrays(ob.data)
+        F = F[:n_outer]
         if len(F) == 0:
             continue
         a, b, c = V[F[:, 0]], V[F[:, 1]], V[F[:, 2]]

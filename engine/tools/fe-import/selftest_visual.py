@@ -7,7 +7,10 @@ Runs fe_visual.py twice on tests/data/fe_import/box_car at a 6,000-triangle budg
 decimates) and checks: the default grouping finds the reduction's groups (body, two doors,
 hood, engine, four wheels) and the reduction's report, when given, gives the same; the
 budget is met; the bounding box is the summary's; closed exterior parts face out; the
-surface stays within 1 mm of the FE surface; the two runs' geometry is identical.
+surface stays within 1 mm of the FE surface; every mesh is a closed solid (every edge in two
+triangles wound against each other, positive signed volume, no inner face in front of its
+own outer face, paint at least 2 mm, volume over area within the drawn thickness, door and
+hood inner faces coarser than their outer); the two runs' geometry is identical.
 """
 
 import argparse
@@ -85,6 +88,33 @@ def main():
     check(worst <= 1.0, "paint within 1 mm of the FE surface (max %.3f mm)" % worst)
     worst = max(m["surface"]["fe_to_reduced"]["max_mm"] for m in rep["meshes"] if m["look"] == "paint")
     check(worst <= 1.0, "the FE paint surface within 1 mm of the mesh: no holes (max %.3f mm)" % worst)
+    # closed solids (rules section 8 V6)
+    for m in rep["meshes"]:
+        s = m["solid"]
+        check(s["open_edges"] == 0 and s["nonmanifold_edges"] == 0 and s["misoriented_edges"] == 0,
+              "%s closed: every edge in exactly two triangles, wound against each other "
+              "(open %d, non-manifold %d, misoriented %d)" % (
+                  m["name"], s["open_edges"], s["nonmanifold_edges"], s["misoriented_edges"]))
+        check(s["closed_islands"] == s["islands"] and s["negative_volume_islands"] == 0 and s["volume_cm3"] > 0,
+              "%s faces out by signed volume (%d of %d solids closed, %d negative, %.1f cm3)" % (
+                  m["name"], s["closed_islands"], s["islands"], s["negative_volume_islands"], s["volume_cm3"]))
+        if "inner_poking" in s:
+            p = s["inner_poking"]
+            check(p["in_front"] == 0, "%s: no inner face in front of its own outer face (%d of %d samples)" % (
+                m["name"], p["in_front"], p["samples"]))
+        if m["look"] == "paint" and s["inner_triangles"]:
+            check(s["thickness_mm"]["min"] >= 2.0, "%s drawn at least 2 mm thick (%.2f-%.2f mm)" % (
+                m["name"], s["thickness_mm"]["min"], s["thickness_mm"]["max"]))
+    for name in ("door_FL", "hood"):
+        s = meshes[name]["solid"]
+        check(s["inner_triangles"] < 0.5 * s["outer_triangles"] and s["wall_triangles"] > 0,
+              "%s: an inner face coarser than the outer (%d against %d) and a rim (%d)" % (
+                  name, s["inner_triangles"], s["outer_triangles"], s["wall_triangles"]))
+        # its volume is its area times its drawn thickness: the inner face lies one gauge back
+        th = s["thickness_mm"]
+        mean_mm = s["volume_cm3"] * 1e-6 / s["sheet_area_m2"] * 1e3
+        check(0.9 * th["min"] <= mean_mm <= 1.1 * th["max"],
+              "%s: volume / area %.2f mm, within its thickness %.2f-%.2f mm" % (name, mean_mm, th["min"], th["max"]))
     left = sum(rep["coincident_remaining"].values())
     check(left <= 0.001 * tr["final"], "coincident face pairs left: %d (at most 0.1 %% of the triangles)" % left)
     d0 = glb_geometry_digest(os.path.join(runs[0][0], rep["glb"]))

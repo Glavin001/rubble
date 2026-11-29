@@ -401,7 +401,8 @@ python3 -I engine/tools/fe-import/selftest_visual.py
 It writes `OUT_DIR/<name>.glb` (Rubble's axes, metres), `visual.json`, `groups.json` (FE part ->
 physics part, and how it was decided) and with `--stills` `stills/*.png`. `fe_visual.py` is
 standard library; the geometry runs in Blender (`blender_fe_visual.py` with `_vis`, `_mesh`,
-`_mat`, `_check`; stills `blender_fe_visual_stills.py`); classification and naming are
+`_mat`, `_check`, `_sheet`, `_solid`; stills `blender_fe_visual_stills.py` and `_stills_solid`);
+classification and naming are
 `fe_visual_classify.py` and `fe_visual_groups.py`, used by both sides.
 
 ### The method
@@ -439,78 +440,161 @@ standard library; the geometry runs in Blender (`blender_fe_visual.py` with `_vi
    `door_trim_FL`, `glass_door_FL`, `glass_windscreen`, `hood`, `trunk_lid`, `bumper_front`,
    `tyre_FL`, `rim_FL`, `brake_disc_FL`, `headlight_L`, ...; a side token last). No vertex is
    shared between meshes. Hidden triangles are dropped from the exterior looks (paint, glass,
-   trim, lamps); interior and low-detail looks keep whole parts (scraps decimate into shards).
+   trim, lamps); interior and low-detail looks keep whole parts (scraps decimate into shards),
+   and so do FE solids (their boundary is a closed surface). The cut along the hidden
+   triangles is smoothed: grown by two rings of hidden triangles and its notches filled (a cut
+   by visibility alone is a sawtooth of triangles touching at a corner, and closed into solids
+   each tooth would be a solid of its own). Pieces under 6 triangles and 2 cm2 are not drawn
+   (what the doubled and hidden cuts leave of a flange; 74-1,800 FE triangles, under 0.04 m2,
+   a car).
 6. **Doubled sheets**: per physics part, triangles within 1.8 mm of another part's parallel
    triangle (weld flanges, laminate layers) lose to the more visible part's.
 7. **Per mesh**: weld (0.2 mm), consistent winding (bmesh) and each island turned so the side
    the passes saw faces out; collapse decimation to its budget with the vertices it shares with
-   another mesh locked (vertex-group weight 0), so no gap opens at a seam; where collapse stalls
-   (solid seat foam: Rogue's seats did not reduce) a vertex-clustering fallback; edge walls
-   3 mm deep (paint; glass 4.5 mm, trim 2.5 mm) only on borders that are true panel edges (not
-   cuts where hidden triangles went, not seams); smooth shading, sharp above 38 degrees;
-   vertices and faces in an order fixed by the geometry (deterministic bytes).
-8. **Budget**: the total split by kept area times a weight per look (paint 1, rim 2, lamps 1.6,
+   another mesh locked (vertex-group weight 0), so no gap opens at a seam; where collapse stalls,
+   FE solids (the Rogue's seat foam) are voxel-remeshed and decimated (closed by construction),
+   sheets fall back to vertex clustering; then the borders are simplified: a border vertex
+   merges into its neighbour where the border, with every point merged into it before, moves
+   less than the look's tolerance (paint, glass, lamps, rims 0.8 mm; trim and tyres 1 mm;
+   interior and jambs 1.5 mm; underbody 2, structure 3), the merged vertex stays within it of
+   every face it reshapes and no face turns by more than 20 degrees (the decimation keeps
+   borders a hundred times stiffer than the surface, so a border keeps vertices far under the
+   surface's own error); smooth shading, sharp above 38 degrees; vertices and faces in an
+   order fixed by the geometry (deterministic bytes).
+8. **Closed solids** (rules §8 V6; `blender_fe_visual_solid.py`). Each mesh is split into
+   sheets that are manifolds of their own: at an edge of three or more faces (a flange or
+   bracket on a panel by shared nodes) the panel's two most coplanar faces wound against each
+   other stay joined and the others split off; sheets that touch only at a point are parted;
+   a small piece wound against its neighbour (decimation, or a face's own vote) is turned back.
+   Each sheet then gets:
+   - its **outer face**: the decimated FE mid-surface, untouched, so paint stays on the FE
+     surface;
+   - an **inner face** behind it by the drawn thickness: the FE part's gauge from the summary,
+     at least **2 mm** (glass at least 3 mm; a laminate the sum of its layers and interlayer),
+     even at creases (at most 2x); never more than 0.45 of the gap to another face of the mesh
+     behind it (a hem's flange behind the outer skin, a reinforcement behind a panel: 1-8 % of
+     the vertices), so neither sheet's inner face passes through the other's paint. 2 mm is
+     what a real panel shows edge-on at a shut line (its hem: the outer folded over the inner,
+     three gauges of 0.65-0.95 mm) and, at arm's length (0.6 m, 60 degrees across 1920 pixels:
+     0.36 mm a pixel), 5-6 pixels, a lit edge; the FE gauges (0.65-0.95 mm on the outer
+     panels) are 2 pixels and shimmer. The inner face is the sheet decimated further (paint
+     0.3 of the outer's triangles, glass 0.5, underbody and structure 0.2) with its borders
+     locked; if more of it lies in front of the outer face than a copy of the outer would put
+     there, 2.5 x finer, else the outer's own topology (and always for pieces under 24
+     triangles);
+   - a **rim**: two triangles per open border edge joining it to its inner copy.
+   Islands of FE solids that are closed (cast lumps, foam blocks, remeshed seats) are kept as
+   they are; an open one is drawn as a sheet. A door, hood or trunk lid is thus its outer
+   skin and its inner panel, each a solid of its own gauge, the cavity between them, meeting
+   at the hem (the FE models join outer and inner by spot welds or shared hem nodes, the
+   inner panel has its access holes and the belt-line slot: a single shell closing both into
+   one would be open there anyway, and the cavity is what a real door is).
+9. **Budget**: the total split by kept area times a weight per look (paint 1, rim 2, lamps 1.6,
    tyre 0.9, trim 0.6, interior 0.28, glass 0.25, underbody 0.22, painted jambs 0.2, cast 0.08,
-   structure 0.015), capped at each mesh's own count; if the result and its edge walls pass
-   the budget, decimated again with smaller targets.
-9. **Wheels**: tyre, rim and brake meshes moved so the tyre's box centre is the summary's
+   structure 0.015), capped at each mesh's own count; each attempt decimates and closes every
+   mesh and counts the real total (outer, inner, rim); over the budget, again with targets
+   scaled by budget / total.
+10. **Wheels**: tyre, rim and brake meshes moved so the tyre's box centre is the summary's
    wheel centre (the shift, under 0.3 mm on the five models, is reported) and their origin
    put there.
-10. **Materials** (glTF PBR): `paint` (`--paint`), `glass` (alpha 0.22), `rubber`, `rim_metal`,
+11. **Materials** (glTF PBR): `paint` (`--paint`), `glass` (alpha 0.22), `rubber`, `rim_metal`,
     `trim_black`, `chrome`, `lamp_lens` (white), `lamp_lens_red`, `interior_plastic`,
     `interior_fabric`, `metal_bare`, `metal_cast`; names as `engine-vehiclegen`'s where it has one.
 
 ### Checks (`visual.json`)
 
-Per mesh: triangles, vertices, FE triangles, open border edges before and after, locked seam
-vertices, edge-wall triangles, surface distance both ways (decimated to FE and FE to
-decimated: mean, p99, max over vertices and face centroids), the share of the seen area facing
-the way it was seen (`outward_share`) and the share the decimation keeps facing the FE
-surface's way; whole model: triangles (summary, drawable, kept, final, walls, doubled
-dropped), the split by look, bounding box against the drawn FE nodes and the summary's
-length, width and height, remaining coincident face pairs per group, times.
+Per mesh: triangles, vertices, FE triangles, open border edges before and after (of the
+outer face), border vertices merged, locked seam vertices, rim triangles
+(`edge_wall_triangles`), surface distance both ways (outer face to FE and FE to outer face:
+mean, p99, max over vertices and face centroids), the share of the seen area facing the way it
+was seen (`outward_share`) and the share the decimation keeps facing the FE surface's way; and
+`solid`: outer, inner and rim triangles, drawn thickness (min, median, max before the gap
+clamp), vertices clamped, edges split, faces turned, pieces kept as FE solids, inner faces
+made finer or copied, **open edges (in one triangle), non-manifold edges (in three or more),
+misoriented edges (two triangles wound alike), islands and closed islands, signed volume and
+islands of negative volume (inward)**, and `inner_poking`: samples of the inner and rim faces
+lying in front of the nearest outer face of their own sheet (and, apart, of another sheet:
+where one sheet ends on another its inner face lies in front of that one by construction).
+Whole model: triangles (summary, drawable, kept, final, outer, inner, rim as `edge_walls`,
+doubled and fragments dropped), the split by look (outer, inner, rim), bounding box against the
+drawn FE nodes and the summary's length, width and height, remaining coincident pairs of outer
+faces per group, times.
 
 ### For the binding
 
 Each mesh carries its physics part (`part`, also glTF node extras), look, material, `rigid`
 (lamps, tyres, rims, brakes: one frame), `glass` (a deform group: bind with the glass
 amplification bound) and its FE parts. Wheel meshes have their origin at the wheel centre.
-Panels are single sheets with edge walls on their visible edges, not closed solids (rules
-§8 V6 asks for solids; see below). Paint lies on the FE mid-surface, so the collision skin
-(rules §6) must be checked against it, not against an offset.
+Every mesh is closed solids (rules §8 V6): the renderer may treat them as closed (`_SURFACE`,
+Lessons §17: a back face in view is a solid turned through itself), though the materials stay
+double-sided. Paint lies on the FE mid-surface and the inner face behind it, so the collision
+skin (rules §6) must be checked against the paint, not against an offset. The binding fields
+are unchanged; an inner vertex binds like the outer vertex it was offset from.
 
 ### Box car (self-test)
 
 `selftest_visual.py` runs the box car twice at a 6,000-triangle budget: default groups are the
 reduction's (body, two doors, hood, engine, four wheels; the reduction's report gives the
-same); 17,248 -> 5,782 triangles (568 edge walls); bounding box exact; doors, hood and tyres
-face out (0.990-1.000 of their seen area; the open box frame's body 0.87: its sheets are seen
-from both sides); the box car's planes decimate with 0.000 mm surface error both ways; 0
-coincident pairs left except 1 in the body; byte-identical geometry on the second run. PASS,
-1 s.
+same); 17,248 -> 5,982 triangles (494 rim); bounding box exact; doors, hood and tyres face out
+(0.990-1.000 of their seen area); the box car's planes decimate with 0.000 mm surface error
+both ways; every mesh closed (0 open, non-manifold and misoriented edges), every solid of
+positive volume, no inner face in front of its own outer face, paint at least 2 mm, the door's
+and hood's volume over area within their drawn thickness (2.0-2.2 mm) and their inner faces
+under half their outer faces' triangles; 0 coincident pairs; byte-identical geometry on the
+second run. PASS, 2 s.
 
 ### Real models (2026-11-28, local, not committed; 300 k budget, the reduction's groups)
 
-| model | summary triangles | final (edge walls) | meshes / physics parts | doubled dropped | body, hood, trunk, front door paint p99 (to FE / FE to mesh) | time (mesh + stills) |
-|---|---|---|---|---|---|---|
-| 2012 Camry | 4,269,688 | 280,412 (48,152) | 99 / 23 | 143,273 | 1.09 / 0.95 mm | 116 + 9 s |
-| 2010 Yaris (CCSA detailed) | 2,678,052 | 285,735 (52,022) | 110 / 26 | 66,961 | 0.52 / 0.46 mm | 74 + 8 s |
-| 2020 Rogue | 7,991,089 | 296,425 (39,234) | 109 / 25 | 105,248 | 3.19 / 2.47 mm | 146 + 8 s |
-| 2007 Silverado (CCSA detailed) | 1,868,224 | 284,567 (62,890) | 88 / 24 | 20,097 | 0.61 / 0.57 mm | 53 + 8 s |
-| 1996 Neon | 534,049 | 291,712 (45,666) | 61 / 20 | 7,708 | 0.04 / 0.04 mm | 16 + 8 s |
+Closed solids (method step 8). Paint distance is the outer face's p99 to the FE surface.
 
-Paint takes 46-76 % of the triangles, rims 5-8 %, interior 14-36 % (the Rogue's solid seats
-26 %). Bounding boxes match the drawn FE nodes within 0.4 mm, except the Rogue's rear wheels:
-its rear tyres' box centres are 14.5 mm inboard of the summary's (symmetric) wheel centres,
-so they move out by that. Seen in the stills: the body, closures, shut lines, glass,
-interior through the glass, tyres and steel rims read as the car. Known: no deck models a lamp
-lens as its own part, so the lamp openings are painted housings or empty; grilles are
-painted where the deck makes them steel or large plastic; the engine bays' low-detail parts
-show shards when the hood is off; the Rogue's windscreen is three meshes (its layers are not
-coincident to 2 cm); exterior paint `outward_share` is 0.84-0.91 (sheets seen from both sides
-vote both ways; no black faces showed with the double-sided materials); remaining coincident
-pairs 545-1,222 per car (flanges under 1 mm the detector's 1.8 mm search keeps apart).
-Open against rules §8 V6: panels are sheets with edge walls, not closed solids.
+| model | final triangles | outer / inner / rim | closed solids | open / non-manifold / misoriented edges | solids of negative volume | body / front door / hood paint p99 (mm) | worst paint mesh p99 (mm) | inner samples in front of their own outer face | time (mesh) |
+|---|---|---|---|---|---|---|---|---|---|
+| 2012 Camry | 298,764 | 108,993 / 78,385 / 111,426 | 4,695 of 4,695 | 0 / 0 / 0 | 22 | 2.08 / 3.70 / 0.72 | subframe_rear 12.9 | 5,248 of 109,588 | 221 s |
+| 2010 Yaris (CCSA detailed) | 294,830 | 120,679 / 80,193 / 93,970 | 3,575 of 3,575 | 0 / 0 / 0 | 19 | 0.95 / 0.74 / (in body) | hub2_FL 6.5 | 1,835 of 109,831 | 122 s |
+| 2020 Rogue | 281,152 | 105,186 / 73,778 / 102,220 | 3,760 of 3,760 | 0 / 0 / 0 | 27 | 2.73 / 3.28 / 1.13 | hub_RR 6.7 | 5,165 of 107,382 | 237 s |
+| 2007 Silverado (CCSA detailed) | 298,925 | 128,534 / 83,464 / 86,940 | 2,035 of 2,035 | 0 / 0 / 0 | 17 | 0.84 / 0.79 / 0.61 | bumper_front 10.0 | 3,845 of 88,830 | 103 s |
+| 1996 Neon | 292,128 | 168,926 / 68,822 / 54,380 | 1,146 of 1,146 | 0 / 0 / 0 | 2 | 0.17 / 0.14 / 0.13 | bumper_front 0.2 | 387 of 64,225 | 49 s |
+
+The budget split: the outer faces get 36-58 % of the triangles, the inner faces 23-28 %, the
+rims 19-39 %. Paint, for example the Camry's: 55,867 outer, 41,495 inner, 51,490 rim; the
+inner faces come out at 0.4-0.7 of the outer, not the 0.3 asked, because a sheet's inner face
+keeps every border vertex (at least one triangle per border edge) and pieces under 24
+triangles keep their own topology. A closed solid costs about three triangles per open border
+edge, and an FE car is hundreds to thousands of separate stamped sheets (the Camry
+4,700 pieces after splitting at flanges), so the closing takes 42-64 % of the budget and the
+outer faces have about half the triangles the single sheets had (the Camry's 232 k outer with
+48 k walls before).
+
+Seen in the stills (`~/Development/rubble-artifacts/fe-import/visual-solid/<model>/`): the
+sections (`section`, `section_door`, `section_sill`, each solid's cut capped in red) show
+every panel as a band of its drawn thickness: the door's outer skin and inner panel meeting
+at the hem, the sill's rocker panels, the floor; `door_inside` the inner panel's access holes
+with their walls; `hood_below` and `hood_edge` the hood's inner panel and its front edge's
+rim; `shut_line` the edges either side of the door gap. The cars read as before from outside
+(`front_34`, `side`).
+
+What is wrong, plainly:
+- **Fewer outer triangles where the closing costs most.** The Camry's and the Rogue's doors
+  went from 0.75-0.79 mm p99 to 3.3-3.7 mm, their bodies from 1.1 and 3.2 to 2.1 and 2.7 mm;
+  the Silverado's front bumper (a chrome bumper and a slatted grille in one mesh, 305 pieces)
+  from 0.8 to 10 mm, and it shows: blotchy dents in the lower bumper in `front_34`. The Camry's
+  door cards (interior) are shards. The Yaris, the Silverado's body and doors and the whole
+  Neon are as good as or better than before (the Neon's paint 0.04 -> 0.2 mm p99).
+- **Inner faces in front of their own outer face**: 0.6-4.8 % of the samples, up to 2-4 mm
+  (the doors' hems, where outer skin and folded flange are one sheet a millimetre apart;
+  hub and underbody brackets folded tighter than their thickness; 10-22 mm on a few interior
+  and grille pieces). The gap clamp cut most of it; what is left is mostly hidden inside the
+  hem.
+- **Solids of negative volume**: 2-27 of 1,100-4,700 per car (sheets curled tighter than their
+  thickness, which turn inside out, and FE solids whose surface the visibility vote turned).
+- **Seams between looks inside a part** stay coincident on the outer face, but each side has
+  its own rim there: two walls back to back, hidden.
+- The rest as before: no deck models a lamp lens as its own part; grilles are painted where
+  the deck makes them steel or large plastic; the Rogue's windscreen is three meshes.
+
+Not done: a door's outer skin and inner panel closed into one shell round the cavity (they
+are two solids meeting at the hem, see step 8); a cheaper closure (an inner face that need
+not keep every border vertex) is what would give the outer faces their triangles back.
 
 ## Binding the visual mesh
 
