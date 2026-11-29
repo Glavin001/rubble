@@ -130,9 +130,9 @@ impl Vox {
         }
         d
     }
-    /// ENV: the closing by a ball of [`ENVELOPE`] (see the module docs).
-    fn envelope(&mut self) {
-        let r = ENVELOPE / VOXEL;
+    /// ENV: the closing by a ball of radius `ball` (m; see the module docs).
+    fn envelope(&mut self, ball: f64) {
+        let r = ball / VOXEL;
         let r2 = (r * r) as f32;
         let to_car = self.edt(|i| self.f[i] & CLOSED != 0);
         // the ball's centres it can reach from the grid's faces
@@ -171,8 +171,9 @@ impl Vox {
             }
         }
     }
-    /// OUTER: envelope air with a free lattice line out (see the module docs).
-    fn outer_air(&mut self) {
+    /// OUTER: envelope air with a free lattice line out (see the module docs); `down`: the
+    /// lines that point down count too (the underside's air, [`under_grid`]).
+    fn outer_air(&mut self, down: bool) {
         let [nx, ny, nz] = self.n;
         let order = |n: usize, s: i64| -> Vec<i64> {
             let v: Vec<i64> = (0..n as i64).collect();
@@ -183,7 +184,8 @@ impl Vox {
             }
         };
         let mut out = vec![false; self.f.len()];
-        for dy in [0i64, 1] {
+        let dys: &[i64] = if down { &[-1, 0, 1] } else { &[0, 1] };
+        for &dy in dys {
             for dx in [-1i64, 0, 1] {
                 for dz in [-1i64, 0, 1] {
                     if dx == 0 && dy == 0 && dz == 0 {
@@ -235,6 +237,55 @@ impl Vox {
 
 /// The grid with every triangle of `parts` in it, closed, its envelope and outer air marked.
 pub fn grid(s: &Summary, parts: &[usize]) -> Vox {
+    let mut v = raster(s, parts);
+    ground(&mut v);
+    v.envelope(ENVELOPE);
+    v.outer_air(false);
+    v
+}
+
+/// The underside's ball (m): it rolls in from below with no ground under the car, so the
+/// floor pan, the sills' lower and inner faces, the tunnel and the frame are reached where
+/// the gap is wider than its diameter (the wheelhouses behind the tyres are not).
+pub const UNDER_BALL: f64 = 0.2;
+
+/// The underside's grid: [`raster`]'s cells with no ground, closed by a ball of
+/// [`UNDER_BALL`], outer air seen along every lattice line, down included. What it sees and
+/// [`grid`] does not (or sees facing down) is the underside (`skin_surface::outer_samples`).
+pub fn under_grid(v: &Vox) -> Vox {
+    let mut u = Vox { lo: v.lo, n: v.n, f: v.f.iter().map(|f| f & (RAW | CLOSED)).collect() };
+    // the cells the ground filled are air again (RAW marks the car's own)
+    let below = ((-u.lo.y) / VOXEL - 0.5).ceil().max(0.0) as usize;
+    for x in 0..u.n[0] {
+        for y in 0..below.min(u.n[1]) {
+            for z in 0..u.n[2] {
+                let i = (x * u.n[1] + y) * u.n[2] + z;
+                if u.f[i] & RAW == 0 {
+                    u.f[i] &= !CLOSED;
+                }
+            }
+        }
+    }
+    u.envelope(UNDER_BALL);
+    u.outer_air(true);
+    u
+}
+
+fn ground(v: &mut Vox) {
+    // the ground (y = 0, the summary's frame) is solid: the car stands on it
+    let below = ((-v.lo.y) / VOXEL - 0.5).ceil().max(0.0) as usize;
+    for x in 0..v.n[0] {
+        for y in 0..below.min(v.n[1]) {
+            for z in 0..v.n[2] {
+                let i = (x * v.n[1] + y) * v.n[2] + z;
+                v.f[i] |= CLOSED;
+            }
+        }
+    }
+}
+
+/// Every triangle of `parts` rasterised (RAW) and the grid closed by one cell (CLOSED).
+fn raster(s: &Summary, parts: &[usize]) -> Vox {
     let (mut lo, mut hi) = (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN));
     for &p in parts {
         for i in s.part_nodes(p) {
@@ -270,17 +321,5 @@ pub fn grid(s: &Summary, parts: &[usize]) -> Vox {
             *f |= CLOSED;
         }
     }
-    // the ground (y = 0, the summary's frame) is solid: the car stands on it
-    let below = ((-v.lo.y) / VOXEL - 0.5).ceil().max(0.0) as usize;
-    for x in 0..v.n[0] {
-        for y in 0..below.min(v.n[1]) {
-            for z in 0..v.n[2] {
-                let i = (x * v.n[1] + y) * v.n[2] + z;
-                v.f[i] |= CLOSED;
-            }
-        }
-    }
-    v.envelope();
-    v.outer_air();
     v
 }

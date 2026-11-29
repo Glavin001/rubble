@@ -95,11 +95,12 @@ fn hold(d: &mut Draft, cls: &Classification, g: usize, n: usize) {
 /// skinned part's surface nodes and their beams, within each part's node budget
 /// (`budget::Budget::room`: the skin's nodes are counted in the part's count, never on top);
 /// returns how many nodes were moved or added (the masses are assigned again when any).
-pub fn add(d: &mut Draft, cls: &Classification, surface: &[Vec<Sample>], budget: &super::budget::Budget) -> usize {
+pub fn add<F: skin_surface::Faces + ?Sized>(d: &mut Draft, cls: &Classification, faces: &F, budget: &super::budget::Budget) -> usize {
     if std::env::var("FE_SKIN_DEBUG").is_ok() {
         eprintln!("flat before the skin's nodes (B3): {:?}", super::report::flat_nodes(d));
     }
-    let moved = if std::env::var("FE_SKIN_SNAP").is_ok_and(|v| v == "0") { Vec::new() } else { super::skin_snap::snap(d, cls, surface) };
+    let surface = faces.side();
+    let moved = if std::env::var("FE_SKIN_SNAP").is_ok_and(|v| v == "0") { Vec::new() } else { super::skin_snap::snap(d, cls, surface, faces.under()) };
     if std::env::var("FE_SKIN_DEBUG").is_ok() {
         eprintln!("snapped onto the paint: {} nodes {:?}", moved.len(), moved);
     }

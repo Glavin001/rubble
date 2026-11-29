@@ -50,6 +50,9 @@ pub struct Patch {
     pub tris: Vec<[usize; 3]>,
     /// The candidates on the surface, oriented (for a look).
     pub cands: Vec<[usize; 3]>,
+    /// With `FE_SKIN_DUMP`: the triples left out and why, and each node's neighbours.
+    pub rejected: Vec<([usize; 3], u8)>,
+    pub adj: Vec<Vec<usize>>,
 }
 
 fn quality(a: DVec3, b: DVec3, c: DVec3) -> f64 {
@@ -125,6 +128,10 @@ pub fn patch(pos: &[DVec3], samples: &[Sample]) -> Patch {
     let adj = neighbours(pos, samples, &surf);
     let mut kept: Vec<([usize; 3], f64)> = Vec::new();
     let mut n_cand = 0;
+    // for a look (`FE_SKIN_DUMP`): the triples left out and why (1 sliver, 2 off the
+    // surface, 3 leaning)
+    let dump = std::env::var("FE_SKIN_DUMP").is_ok();
+    let mut rejected: Vec<([usize; 3], u8)> = Vec::new();
     for a in 0..n {
         for &b in adj[a].range(a + 1..) {
             for &c in adj[b].range(b + 1..) {
@@ -134,17 +141,26 @@ pub fn patch(pos: &[DVec3], samples: &[Sample]) -> Patch {
                 n_cand += 1;
                 let [pa, pb, pc] = [pos[a], pos[b], pos[c]];
                 if sliver(pa, pb, pc) {
+                    if dump {
+                        rejected.push(([a, b, c], 1));
+                    }
                     continue;
                 }
                 let tol = on_tol(longest(pa, pb, pc));
                 let cen = (pa + pb + pc) / 3.0;
                 if ![cen, 0.5 * (pa + pb), 0.5 * (pb + pc), 0.5 * (pc + pa)].iter().all(|&q| surf.on(q, tol)) {
+                    if dump {
+                        rejected.push(([a, b, c], 2));
+                    }
                     continue;
                 }
                 let nr = surf.normal(cen, 0.12_f64.max(0.5 * longest(pa, pb, pc)));
                 let nn = (pb - pa).cross(pc - pa).normalize_or_zero();
                 let cos = nn.dot(nr);
                 if cos.abs() < LEAN {
+                    if dump {
+                        rejected.push(([a, b, c], 3));
+                    }
                     continue;
                 }
                 kept.push((if cos < 0.0 { [a, c, b] } else { [a, b, c] }, circumradius(pa, pb, pc)));
@@ -171,7 +187,7 @@ pub fn patch(pos: &[DVec3], samples: &[Sample]) -> Patch {
     if std::env::var("FE_SKIN_DEBUG").is_ok() {
         eprintln!("  patch: {n} nodes, {} samples, {n_cand} candidates, {n_kept} on the surface, {n_man} manifold, {n_front} on the front, {n_fill} filled, {} kept", samples.len(), tris.len());
     }
-    Patch { tris, cands }
+    Patch { tris, cands, rejected, adj: if dump { adj.iter().map(|s| s.iter().copied().collect()).collect() } else { Vec::new() } }
 }
 
 /// Take triangles in the given order while each fits the manifold ([`skin_front::Sheet`]).

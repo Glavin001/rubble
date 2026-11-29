@@ -50,6 +50,10 @@ pub struct SkinReport {
     /// the v1 hull; collision triangles of each.
     pub fe_to_skin: [f64; 3],
     pub hull_fe_to_skin: [f64; 3],
+    /// The underside (`skin_surface::Outer`'s `.2`): its area (m²) and its distance to the
+    /// skin (m; mean, p99, max), not part of C1.
+    pub under_m2: f64,
+    pub under_to_skin: [f64; 3],
     pub triangles: usize,
     pub hull_triangles: usize,
     /// The body's skin edge length p50 (m), as the census measures C9's band.
@@ -114,7 +118,7 @@ fn patches(d: &mut Draft, samples: &[Vec<Sample>], nodes: &[Vec<usize>], out: &B
         let p = skin_mesh::patch(&pos, &samples[g]);
         if let Ok(dir) = std::env::var("FE_SKIN_DUMP") {
             let sm: Vec<[f64; 6]> = samples[g].iter().step_by(4).map(|s| [s.p.x, s.p.y, s.p.z, s.n.x, s.n.y, s.n.z]).collect();
-            let v = serde_json::json!({"pos": pos.iter().map(|p| p.to_array()).collect::<Vec<_>>(), "names": ids.iter().map(|&i| d.nodes[i].name.clone()).collect::<Vec<_>>(), "samples": sm, "cands": p.cands, "tris": p.tris});
+            let v = serde_json::json!({"pos": pos.iter().map(|p| p.to_array()).collect::<Vec<_>>(), "names": ids.iter().map(|&i| d.nodes[i].name.clone()).collect::<Vec<_>>(), "samples": sm, "cands": p.cands, "tris": p.tris, "rejected": p.rejected, "adj": p.adj});
             let _ = std::fs::write(format!("{dir}/{}.json", d.groups[g].name), v.to_string());
         }
         for t in p.tris {
@@ -191,8 +195,12 @@ fn whole(samples: &[Vec<Sample>], d: &Draft) -> [f64; 3] {
 
 /// The skin into `d.tris` (see the module docs).
 /// `surface`: the outer surface per group and the stand-in parts (`skin_surface::outer_samples`).
-pub fn build(d: &mut Draft, sites: &[Site], s: &Summary, surface: (Vec<Vec<Sample>>, std::collections::BTreeMap<usize, usize>)) -> SkinReport {
-    let (samples, glass) = surface;
+pub fn build(d: &mut Draft, sites: &[Site], s: &Summary, surface: skin_surface::Outer) -> SkinReport {
+    let skin_surface::Outer(samples, glass, under) = surface;
+    // the patches lie on the whole surface, the underside included (rulebook C11: the shell
+    // closed underneath on the nodes it has); coverage (C1) is judged on what is seen from
+    // outside, as before, and the underside's reported apart
+    let whole_surface: Vec<Vec<Sample>> = samples.iter().zip(&under).map(|(a, b)| a.iter().chain(b).copied().collect()).collect();
     if std::env::var("FE_SKIN_DEBUG").is_ok() {
         eprintln!("flat sheet nodes (B3): {:?}", super::report::flat_nodes(d));
     }
@@ -203,13 +211,13 @@ pub fn build(d: &mut Draft, sites: &[Site], s: &Summary, surface: (Vec<Vec<Sampl
     rep.hull_fe_to_skin = whole(&samples, d);
     rep.hull_triangles = d.tris.len();
     let hull_tris = std::mem::take(&mut d.tris);
-    let (nodes, own) = skin_nodes(d, &samples);
+    let (nodes, own) = skin_nodes(d, &whole_surface);
     let mut out: BTreeSet<usize> = BTreeSet::new();
     let keep_hull = std::env::var("FE_SKIN").is_ok_and(|v| v == "hull");
     let mut fails = Vec::new();
     if !keep_hull {
         for _ in 0..=REPAIRS {
-            patches(d, &samples, &nodes, &out);
+            patches(d, &whole_surface, &nodes, &out);
             let seam = seam_nodes(d, &nodes, &out);
             if !seam.is_empty() {
                 for i in seam {
@@ -252,10 +260,14 @@ pub fn build(d: &mut Draft, sites: &[Site], s: &Summary, surface: (Vec<Vec<Sampl
         if skin_surface::skinned(d.groups[g].kind) {
             let left = ns.iter().filter(|i| out.contains(i)).count();
             let m = if rep.method == "surface" { "surface" } else { "hull" };
-            rep.parts.push(skin_checks::measure(d, g, &samples[g], m, ns.len() - left, left));
+            let mut p = skin_checks::measure(d, g, &samples[g], m, ns.len() - left, left);
+            skin_checks::measure_under(d, g, &under[g], &mut p);
+            rep.parts.push(p);
         }
     }
     rep.fe_to_skin = whole(&samples, d);
+    rep.under_to_skin = whole(&under, d);
+    rep.under_m2 = under.iter().flatten().map(|s| s.area).sum();
     rep.triangles = d.tris.len();
     // C9's edge band is the census's body triangles' edge p50 (`beamng-authoring-census.md`
     // §4, "body: triangle edge p50"): measured on the body's skin, as there
