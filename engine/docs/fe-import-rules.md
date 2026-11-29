@@ -454,7 +454,7 @@ to 10 within 0.8 m, then a fourth corner along each flat node's weak axis with a
 braces), with no brace through an opening or glass (B7); beams per node topped up to 5.3 once
 the skin's nodes are in (B4); every sheet node whose own part's beams spread under 0.03 takes a
 brace along its weak axis (B3, judged at 0.02); a closure's rigidifiers sit deep enough that
-their beams lean 25° out of the panel (0.22-0.40 m, B15); seals two a closure node within 0.6 m
+their beams lean 30° out of the panel (0.22-0.40 m, B15; a bumper beam's four above and below its centreline, §12.w); seals two a closure node within 0.6 m
 (at least 8, at most 30: P6), engine stops five a block node with the body (P8), then seals and
 bumper stops until SUPPORT is 9 % of the beams (B12).
 
@@ -799,3 +799,71 @@ at each sheet part's front extreme (measured: the body got `b31c` at 0, 0.59, 0.
 vertex) left it at 371 mm: the vertex goes in with no node near it lacking, so the cause is its
 binding (the bracket's paint weighted to nodes that the crush moves back), not placement. Not
 adopted; next: `bind.rs`'s weights for a vertex whose part has a node within 2 cm.
+
+### 12.w B3 and B4 by construction (2026-11-29, `fe/struct6`)
+
+**B3 (a sheet node's own part's beams spread at least 0.02).** Every node that failed had its
+weak axis vertical and no node of its part within `BRACE_REACH_FLAT` (1.6 m) off that plane
+(`FE_B3_DEBUG`), so `connect::hold_all` had nothing to brace to. By part:
+- **Bumper beams** (Camry `bpbeam_f0`, Yaris, Rogue, Silverado rear beams; spread 0.010-0.019):
+  ten nodes and two rigidifiers at the beam's own height. Its rigidifiers now stand above and
+  below its centreline (four: l/r × up/down, `reduce::rigidifiers`), leaning 30° from its
+  middle; they take two rigidifiers' share of its mass (`mass.rs`: four of 4 % left the Yaris
+  rear beam no node to give them the 0.2 kg floor). Met on all five.
+- **Closures**: the rigidifiers' lean rule tan 25° → tan 30° (`RIGID_LEAN` 0.47 → 0.58, depth
+  still 0.22-0.40 m, B15): at 25° the Camry hood's hinge corner `hd0l`, with eight hood beams
+  in its plane, spread 0.0191. Met on all five.
+- **Bumper covers** (no rigidifiers): `nodes::depth_seeds`, inside the cover's count (N3): a node
+  with no node of its part off the plane of every node it can reach takes one of the part's
+  nodes on its own steel there (within 0.6 m, |cos| ≥ 0.5 to that plane's normal). Met on the
+  Camry, Taurus and Rogue covers; the Yaris's 6-node rear cover (`bpr0`, `bpr1`) is still flat.
+  Measured and rejected: rigidifiers on the covers (B3 met on all five, but the Rogue created
+  10.5 J in S11 against 0 J: the covers' contact nodes lighter by the rigidifiers' share, the
+  contact position step of §"Energy created in S11"; deciding-tradeoffs rule 1).
+- **A frame** (the Silverado: `f0`, `f8`, `f11c`, `fs2`, `fs4`, a ladder in one plane):
+  `depth_seeds` with the nodes added to its count (a frame has no N2/N3 band). Taken out of the
+  count instead, the members' stations they displaced softened the frame: S11 crush 0.60 →
+  0.71 m. Added, S11 is still 0.70 m (restitution 0.16 → 0.11), parked drift 17 → 12.7 mm: the
+  frame's lower flange carries part of its mass and the springs follow the node masses. No
+  reference for the Silverado: reported, B3 being hard. Still failing: `b46r` (the right
+  C-pillar at the right rear door's rear edge): 36 of its 40 braces along its weak axis pass
+  through that door, the other 4 are long cabin braces past B6's six; its twin `b46l` is braced
+  on the left rear door's steel, which the deck welds into the body.
+
+**B4 (body beams per node 5.0-5.8).** The floor was by construction (`fill_degree`, 5.3), the
+cap was not: the Camry's shell rule (ten neighbours within 0.8 m) already gave 5.82 before any
+top-up (`FE_B4_DEBUG`), B3's braces and the mirror images 5.84. `connect::trim_degree` on the
+finished body (after the members' chords, before the strengths): while over 5.7 a node, the
+longest brace and its mirror image go, unless an end keeps under five beams of its part, its
+spread under 0.03 or no beamed tetrahedron. Chords, hardware and rigidifier beams stay.
+Camry 5.84 → 5.70 (24 braces); the other four were under the cap and are unchanged.
+
+**P6 (door seals ≤ 30)**: a seal's mirror image, added later by `mirror_beams`, is now
+counted on its twin when it is made (the Silverado's front doors had 31 with the new layout).
+
+**Taurus members (not fixed; measured).** Its 30 kN cells close in 62 cuts along the car against
+the Camry's 359: the deck's welded flanges stand 4-8 mm apart mid-surface to mid-surface and the
+cut graph joins walls within 4 mm (`cut::DEFAULT_TOL`). With the member finder's tolerance at
+6, 8, 12, 20 mm (`FE_MEMBER_TOL`, measuring only): cells 62 → 232-304, member seeds 4 → 35-45,
+N9 0.240 → 0.175-0.181 (passes), Y1 0.47 → 0.46-0.63 (still failing), but P16 2.29 → 2.69-2.98
+mm (fails) and on the other models the same tolerance moves Y1, B2, B3 (Rogue Y1 0.75, Silverado
+two new B2/B3 nodes). Not adopted: the tolerance must come from each deck's own flange gap
+(its spot welds' lengths), which the summary does not carry yet.
+
+**Measured** (local; `fe_convert --park 1`; S11 `crash_ref --runs 2` at the model's mass,
+median, crush as `fleet_accept.py table` reads it; before = `claude/fe-import` e4c66b02d):
+
+| model | structure rules failing | nodes | parked 1 s | lump sag | S11 crush (m) | t max (ms) | restitution | created (J) |
+|---|---|---|---|---|---|---|---|---|
+| 2012 Camry | B3 B4 → none | 408 → 410 | 2.41 (`b29l`) → 2.51 mm (`bpf7c`) | 1.53 | 0.671 → 0.686 | 65 → 67 | 0.22 → 0.23 | 0 → 0 |
+| 2010 Yaris | B3 → B3 (rear cover) | 418 → 422 | 4.05 → 3.90 mm (a seat frame) | 2.23 | 0.685 → 0.734 | 83 → 88 | 0.18 → 0.22 | 0 → 0.02 |
+| 2001 Taurus | N9 B3 Y1 → N9 Y1 | 470 → 472 | 6.12 → 6.14 mm (`b50r`) | 2.29 | 0.949 → 0.945 | 89 → 88 | 0.14 → 0.14 | 0 → 0 |
+| 2020 Rogue | B2 B3 → none | 437 → 441 | 3.04 → 2.93 mm (`b44l`) | 2.24 | 0.775 → 0.761 | 60 → 60 | 0.20 → 0.20 | 0 → 0 |
+| 2007 Silverado | N6 B2 B3 → N6 B2 B3 (`b46r`) | 475 → 488 | 19.1 (`fs8r`) → 12.7 mm (`fs8r`) | 1.41 → 1.76 | 0.603 → 0.702 | 70 → 81 | 0.16 → 0.11 | 0 → 0 |
+
+The Camry at the tests' 1,663 kg (`fe_crash_audit --ballast 227.4`, runs 0 and 1): 0.730 / 0.748 m
+at 85.5 / 87.5 ms, restitution 0.21 / 0.20, peak 0.89 / 0.91 MN; with the deck's crash rate (Y2,
+p50 1.40, `FE_CRASH_RATE=1`, not adopted: the owner's decision) 0.656 / 0.684 m at 69 / 74 ms,
+restitution 0.23 / 0.22, peak 0.86 / 0.99 MN, against NHTSA 8545 / 7520's 0.663 / 0.685 m at 71 /
+76 ms, 0.095 / 0.057; Y1 then reads 1.23-1.57 against the static sections (its band does not
+include the rate).
