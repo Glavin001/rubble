@@ -182,20 +182,29 @@ fn rules(cls: &Classification, d: &Draft, car: &CoarseCar, sites: &[Site], mass:
     let mut r = Vec::new();
     let band = |x: f64, lo: f64, hi: f64| Some(x >= lo && x <= hi);
     let n = car.nodes.len() as f64;
-    r.push(rule("N1", "nodes", format!("{n}"), "460-680", band(n, 460.0, 680.0)));
+    // N1's band for the parts this car has: the sum of their own bands (N2-N4: the study's
+    // 460-680 counts seats, exhaust, radiator, tank, fenders and wheel nodes, which a
+    // converted car carries as mass on the parts they are joined to)
+    let (mut n_lo, mut n_hi) = (d.rigid.len() as f64, d.rigid.len() as f64);
+    for (g, gr) in cls.groups.iter().enumerate() {
+        let own = d.of(g).into_iter().filter(|i| !d.rigid.contains(i)).count() as f64;
+        let (lo, hi) = match super::budget::bands(gr.kind) {
+            Some((b, _)) => (b[0], b[1]),
+            None => (own, own),
+        };
+        n_lo += lo;
+        n_hi += hi;
+    }
+    r.push(rule("N1", "nodes (band: the sum of the parts' bands; the study's whole car 460-680)", format!("{n}"), &format!("{n_lo}-{n_hi}"), band(n, n_lo, n_hi)));
     let total = mass.coarse_kg;
     for (g, gr) in cls.groups.iter().enumerate() {
         let ns: Vec<usize> = d.of(g).into_iter().filter(|i| !d.rigid.contains(i)).collect();
         let c = ns.len() as f64;
         let mut m: Vec<f64> = ns.iter().map(|&i| d.nodes[i].mass).collect();
         let mp = p50(&mut m);
-        let (cb, mb) = match gr.kind {
-            Kind::Body => (Some((110.0, 140.0)), Some((2.4, 4.0))),
-            Kind::Door => (Some((13.0, 17.0)), Some((1.2, 1.9))),
-            Kind::Hood => (Some((21.0, 30.0)), Some((0.55, 1.5))),
-            Kind::Trunk => (Some((12.0, 17.0)), Some((0.6, 1.6))),
-            Kind::Bumper => (Some((19.0, 38.0)), Some((0.3, 0.9))),
-            _ => (None, None),
+        let (cb, mb) = match super::budget::bands(gr.kind) {
+            Some((c, m)) => (Some((c[0], c[1])), Some((m[0], m[1]))),
+            None => (None, None),
         };
         if let Some((lo, hi)) = cb {
             r.push(rule(if gr.kind == Kind::Body { "N2" } else { "N3" }, &format!("{} nodes", gr.name), format!("{c}"), &format!("{lo}-{hi}"), band(c, lo, hi)));
@@ -221,31 +230,43 @@ fn rules(cls: &Classification, d: &Draft, car: &CoarseCar, sites: &[Site], mass:
     let flat: usize = topo.iter().map(|t| t.flat_nodes.len()).sum();
     let tet: usize = topo.iter().map(|t| t.no_tetra.len()).sum();
     r.push(rule("B2", "sheet nodes in no non-flat beamed tetrahedron", format!("{tet}"), "0", Some(tet == 0)));
-    r.push(rule("B3", "sheet nodes with direction spread under 0.03 (B3: 0.02)", format!("{flat}"), "0", Some(flat == 0)));
+    let _ = flat;
+    let flat = flat_nodes(d);
+    r.push(rule("B3", "sheet nodes whose own part's beams spread under 0.02 (built to 0.03)", format!("{}", flat.len()), "0", Some(flat.is_empty())));
     let in_body = |b: &super::draft::DBeam| d.nodes[b.a].group == 0 && d.nodes[b.b].group == 0;
     let bb = d.beams.iter().filter(|b| in_body(b)).count() as f64;
     let bpn = bb / body.len().max(1) as f64;
     r.push(rule("B4", "body beams per node", format!("{bpn:.2}"), "5.0-5.8", band(bpn, 5.0, 5.8)));
-    let long = d.beams.iter().filter(|b| in_body(b) && b.role == BeamRole::Brace && d.len(b.a, b.b) > 0.9 && zone_at(cls, 0.5 * (d.p(b.a) + d.p(b.b))) == Zone::Cabin).count();
-    r.push(rule("B6", "body braces over 0.9 m in the cabin", format!("{long}"), "<= 6", Some(long <= 6)));
+    let tall = super::connect::cabin_scale(cls);
+    let long = d.beams.iter().filter(|b| in_body(b) && b.role == BeamRole::Brace && d.len(b.a, b.b) > 0.9 * tall && zone_at(cls, 0.5 * (d.p(b.a) + d.p(b.b))) == Zone::Cabin).count();
+    r.push(rule("B6", &format!("body braces over {:.2} m (0.9 m x the cabin's height over 1.07 m) in the cabin", 0.9 * tall), format!("{long}"), "<= 6", Some(long <= 6)));
     let short = d.beams.iter().filter(|b| d.len(b.a, b.b) < 0.12).count();
     r.push(rule("B10", "beams under 0.12 m", format!("{short}"), "0", Some(short == 0)));
     let sup = car.beams.iter().filter(|b| b.kind == BeamKind::Support).count() as f64 / car.beams.len().max(1) as f64;
     r.push(rule("B12", "SUPPORT share", format!("{:.1} %", 100.0 * sup), "7-11 %", band(100.0 * sup, 7.0, 11.0)));
     let me = 100.0 * (mass.coarse_kg / mass.summary_kg - 1.0);
     r.push(rule("M1", "mass error", format!("{me:+.6} %"), "+-3 %", Some(me.abs() <= 3.0)));
+    // M2, M3, W6: the shares of the real car. Rulebook M4 (hard) makes every coarse part's
+    // mass its FE parts' own, so a converted car's split is the FE model's: the band is the
+    // FE model's own share (± 0.5 points), the census's BeamNG band beside it for comparison
+    // (five FE cars' bodies are 27-47 % of their mass, their closures 7-11 %: the census's
+    // bands describe hand-made BeamNG cars, not these)
     let kg = |f: &dyn Fn(Kind) -> bool| car.nodes.iter().zip(&d.nodes).filter(|(_, dn)| f(d.groups[dn.group].kind)).map(|(n, _)| n.mass).sum::<f64>();
+    let fe = |f: &dyn Fn(Kind) -> bool| cls.groups.iter().filter(|g| f(g.kind)).map(|g| g.mass_kg).sum::<f64>();
     let share = |x: f64| 100.0 * x / total;
-    let body_s = share(kg(&|k| k == Kind::Body));
-    r.push(rule("M2", "body share of the mass", format!("{body_s:.1} %"), "23-38 %", band(body_s, 23.0, 38.0)));
-    let clo = share(kg(&|k| matches!(k, Kind::Door | Kind::Hood | Kind::Trunk)));
-    r.push(rule("M3", "closures' share", format!("{clo:.1} %"), "9-11 %", band(clo, 9.0, 11.0)));
-    let wheels = share(car.wheels.iter().map(|w| w.mass).sum::<f64>());
-    r.push(rule("M3", "wheels' share (raycast)", format!("{wheels:.1} %"), "5 %", None));
-    let susp = share(kg(&|k| matches!(k, Kind::Hub(_) | Kind::Subframe)));
-    r.push(rule("W6", "hubs and subframes' share", format!("{susp:.1} %"), "17-19 %", band(susp, 17.0, 19.0)));
+    let fe_share = |x: f64| 100.0 * x / mass.summary_kg;
+    let mut split = |id: &str, what: &str, census: &str, f: &dyn Fn(Kind) -> bool, extra: f64, fe_extra: f64| {
+        let (c, e) = (share(kg(f) + extra), fe_share(fe(f) + fe_extra));
+        r.push(rule(id, &format!("{what} share of the mass (census {census})"), format!("{c:.1} %"), &format!("FE {e:.1} +-0.5 %"), band(c, e - 0.5, e + 0.5)));
+    };
+    split("M2", "body", "23-38 %", &|k| k == Kind::Body, 0.0, 0.0);
+    split("M3", "closures'", "9-11 %", &|k| matches!(k, Kind::Door | Kind::Hood | Kind::Trunk), 0.0, 0.0);
+    let wheels: f64 = car.wheels.iter().map(|w| w.mass).sum();
+    let fe_wheels: f64 = cls.wheels.iter().map(|w| w.wheel_kg).sum();
+    split("W6", "running gear's (hubs, subframes, tyres and rims)", "17-19 % without tyres", &|k| matches!(k, Kind::Hub(_) | Kind::Subframe), wheels, fe_wheels);
     let eng = share(car.nodes.iter().filter(|x| x.part == "engine").map(|x| x.mass).sum::<f64>());
-    r.push(rule("M3", "engine's share", format!("{eng:.1} %"), "10-13 %", band(eng, 10.0, 13.0)));
+    let fe_eng = fe_share(cls.groups.iter().filter(|g| g.name == "engine").map(|g| g.mass_kg).sum::<f64>());
+    r.push(rule("M3", "engine's share (with what is joined to it; census 10-13 %, driveline 4-5 %)", format!("{eng:.1} %"), &format!("FE {fe_eng:.1} +-0.5 %"), band(eng, fe_eng - 0.5, fe_eng + 0.5)));
     r.push(rule("CG", "CG error (mm)", format!("{:.1}", mass.cg_error_mm), "no number in the sources", None));
     r.push(rule("I", "inertia error xx, yy, zz", format!("{:+.1} %, {:+.1} %, {:+.1} %", 100.0 * mass.inertia_error[0], 100.0 * mass.inertia_error[1], 100.0 * mass.inertia_error[2]), "no number in the sources", None));
     let nt = car.triangles.len() as f64;
@@ -302,3 +323,23 @@ fn skin_rules(k: &SkinReport) -> Vec<Rule> {
     r.push(rule("C10", "skin: surface patches per part; holes under 2.5 m", format!("{}; {holes}", k.method), "surface; 0", Some(k.method == "surface" && holes == 0)));
     r
 }
+
+/// Sheet nodes (rigidifiers included) whose beams within their own part spread under the
+/// rulebook's B3 (0.02): every beam of the part at the node, the skin's holds too.
+pub fn flat_nodes(d: &Draft) -> Vec<String> {
+    let mut dirs: Vec<Vec<glam::DVec3>> = vec![Vec::new(); d.nodes.len()];
+    for b in &d.beams {
+        if d.nodes[b.a].group == d.nodes[b.b].group {
+            dirs[b.a].push(d.p(b.b) - d.p(b.a));
+            dirs[b.b].push(d.p(b.a) - d.p(b.b));
+        }
+    }
+    (0..d.nodes.len())
+        .filter(|&i| d.groups[d.nodes[i].group].kind.sheet())
+        .filter(|&i| super::draft::spread(super::draft::dir_tensor(dirs[i].iter().copied())).0 < B3_SPREAD)
+        .map(|i| d.nodes[i].name.clone())
+        .collect()
+}
+
+/// Rulebook B3's least beam-direction spread.
+pub const B3_SPREAD: f64 = 0.02;

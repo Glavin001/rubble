@@ -211,6 +211,13 @@ pub fn sheet(d: &mut Draft, cls: &Classification, g: usize, own: &Cands, foreign
     t
 }
 
+/// The cabin's height over the study's 1.07 m (at least 1): the long-brace lengths scale with
+/// it (rulebook B6; `gen2::shell` scales them the same way for the 4x4). The cabin's height
+/// is taken as the car's less 0.3 m (the floor's height above the ground).
+pub fn cabin_scale(cls: &Classification) -> f64 {
+    ((cls.height - 0.3) / 1.07).max(1.0)
+}
+
 /// The generated shell's bracing rule (`gen2::shell_brace`, the study's §3.1, §3.5, rule 7)
 /// on the group's nodes: nearest neighbours to its DEGREE within its reach, then each flat
 /// node a fourth corner along its weak axis with at most six long braces, no brace through
@@ -231,7 +238,7 @@ fn shell_rule(d: &mut Draft, cls: &Classification, g: usize, gg: &mut G, t: &mut
             }
         }
     }
-    let tall = if matches!(kind, Kind::Body | Kind::Frame) { ((cls.height - 0.3) / 1.07).max(1.0) } else { 1.0 };
+    let tall = if matches!(kind, Kind::Body | Kind::Frame) { cabin_scale(cls) } else { 1.0 };
     let own = gg.own;
     let foreign = gg.foreign;
     let blocked = |a: usize, b: usize| {
@@ -280,6 +287,11 @@ fn brace(d: &mut Draft, cls: &Classification, g: usize, gg: &mut G, t: &mut Topo
             let along = |c: &(usize, f64)| ((d.p(c.0) - pn) / c.1).dot(dir).abs();
             if cands.iter().all(|c| along(c) < 0.3) {
                 cands = gg.cands(d, n, BRACE_REACH_FLAT);
+            }
+            // the shell rule spent the cabin's long braces (B6): none more over its length there
+            if matches!(kind, Kind::Body | Kind::Frame) {
+                let long = 0.9 * cabin_scale(cls);
+                cands.retain(|c| c.1 <= long || zone_at(cls, 0.5 * (pn + d.p(c.0))) != Zone::Cabin);
             }
             // (a brace that does not reach out of the node's plane holds nothing new)
             cands.retain(|c| along(c) >= 0.3);
@@ -381,4 +393,50 @@ pub fn complete(d: &mut Draft, g: usize) {
             d.plain(a, b, g, BeamRole::Structure, None);
         }
     }
+}
+
+/// Rulebook B4's band for the shell's beams per node, and what [`fill_degree`] builds to.
+pub const BEAMS_PER_NODE: [f64; 2] = [5.0, 5.8];
+pub const BEAMS_PER_NODE_TARGET: f64 = 5.3;
+
+/// The body's beams per node by construction (rulebook B4), once its skin's nodes and their
+/// holds are made: while under [`BEAMS_PER_NODE_TARGET`], the shortest pair of body nodes not
+/// yet beamed (within the shell rule's reach, at least the solver's least length, not
+/// through another part's surface or glass, a pair and its mirror image together) is braced.
+/// Returns the beams added.
+pub fn fill_degree(d: &mut Draft, cls: &Classification, g: usize, own: &Cands, foreign: Option<&Grid>) -> usize {
+    use crate::authoring::gen2::shell_brace::REACH;
+    let kind = d.groups[g].kind;
+    let nodes: Vec<usize> = d.of(g);
+    let in_g = |d: &Draft| d.beams.iter().filter(|b| d.nodes[b.a].group == g && d.nodes[b.b].group == g).count();
+    let gg = G { own: &own.grid, foreign, nodes: nodes.clone(), adj: HashMap::new() };
+    let mut pairs: Vec<(f64, usize, usize)> = Vec::new();
+    for (k, &a) in nodes.iter().enumerate() {
+        for &b in &nodes[k + 1..] {
+            let l = d.len(a, b);
+            if (MIN_BEAM..=REACH).contains(&l) && !d.has(a, b) {
+                pairs.push((l, a, b));
+            }
+        }
+    }
+    pairs.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)).then(x.2.cmp(&y.2)));
+    let mut added = 0;
+    for (_, a, b) in pairs {
+        if in_g(d) as f64 >= BEAMS_PER_NODE_TARGET * nodes.len() as f64 {
+            break;
+        }
+        if d.has(a, b) || gg.crosses(d.p(a), d.p(b)) {
+            continue;
+        }
+        let y = yield_for(kind, BeamRole::Brace, zone_at(cls, 0.5 * (d.p(a) + d.p(b))));
+        if d.plain(a, b, g, BeamRole::Brace, y) {
+            added += 1;
+            if let (Some(ma), Some(mb)) = (d.mirror(a), d.mirror(b)) {
+                if d.nodes[ma].group == g && d.nodes[mb].group == g && !gg.crosses(d.p(ma), d.p(mb)) {
+                    added += d.plain(ma, mb, g, BeamRole::Brace, y) as usize;
+                }
+            }
+        }
+    }
+    added
 }

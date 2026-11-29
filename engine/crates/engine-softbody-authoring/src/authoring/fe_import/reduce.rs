@@ -236,6 +236,13 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     if added > 0 {
         mrep = mass::assign(s, &cls, &mut d)?;
     }
+    // the shell's beams per node (B4) with the skin's nodes in, then the SUPPORT share (B12)
+    for (g, gr) in cls.groups.iter().enumerate() {
+        if let (Some(c), Kind::Body | Kind::Frame) = (&cands[g], gr.kind) {
+            connect::fill_degree(&mut d, &cls, g, c, Some(&fb));
+        }
+    }
+    hardware::support_share(&mut d, &sites);
     // every part's beams are made: yields from the real sections (the skin's holds too)
     let index = CutIndex::new(s.cut_mesh());
     let srep = strength_wire::assign(&mut d, &cls, &index, &o.strength);

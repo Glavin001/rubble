@@ -76,9 +76,13 @@ pub struct Budget {
 }
 
 /// N2/N3 count bands and N5's node-mass band by part kind (rulebook §1; the report's rows).
+/// The body's is N2's shell (110-140) and its two front fenders (N3: 10-13 each): the five
+/// FE models' fenders are bolted to the body, which the classification makes one welded
+/// group with it (the Camry's 385/384_fenderfront, the Taurus's `OB - fender`, the
+/// Silverado's `ob-fender`), so the converted body carries them.
 pub fn bands(k: Kind) -> Option<([f64; 2], [f64; 2])> {
     Some(match k {
-        Kind::Body => ([110.0, 140.0], [2.4, 4.0]),
+        Kind::Body => ([130.0, 166.0], [2.4, 4.0]),
         Kind::Door => ([13.0, 17.0], [1.2, 1.9]),
         Kind::Hood => ([21.0, 30.0], [0.55, 1.5]),
         Kind::Trunk => ([12.0, 17.0], [0.6, 1.6]),

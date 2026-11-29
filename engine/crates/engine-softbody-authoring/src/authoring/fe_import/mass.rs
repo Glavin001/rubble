@@ -15,6 +15,9 @@ use serde::Serialize;
 
 pub const RIGID_SHARE: f64 = 0.04;
 pub const MIN_NODE_KG: f64 = 0.2;
+/// A sheet part's least node mass as a share of its mean (rulebook M5's floor, `build.rs`
+/// `assign_masses`).
+pub const FLOOR_SHARE: f64 = 0.5;
 /// A hub's least mass (kg), taken from its wheel when the FE hub is lighter.
 pub const HUB_MIN_KG: f64 = 20.0;
 /// The share of the FE tyre and rim on the hub's two axle nodes (the rest on the raycast
@@ -124,6 +127,35 @@ pub fn assign(s: &Summary, cls: &Classification, d: &mut Draft) -> Result<MassRe
             d.nodes[r].mass = take / rig.len() as f64;
         }
         rep.rigidifier_kg += take;
+    }
+    // rulebook M5: within a sheet part a floor of half the mean share, taken from the part's
+    // nodes above the mean in proportion to their excess (the part's total exact): the FE
+    // mass nearest a node is the part's own, but a node that took a sliver of it (a bumper
+    // cover's edge) is lighter than any share of the part it stands for
+    for g in 0..ng {
+        if !cls.groups[g].kind.sheet() {
+            continue;
+        }
+        let own: Vec<usize> = d.of(g).into_iter().filter(|i| !d.rigid.contains(i)).collect();
+        if own.len() < 2 {
+            continue;
+        }
+        let mean = own.iter().map(|&i| d.nodes[i].mass).sum::<f64>() / own.len() as f64;
+        let floor = (FLOOR_SHARE * mean).max(MIN_NODE_KG);
+        let need: f64 = own.iter().map(|&i| (floor - d.nodes[i].mass).max(0.0)).sum();
+        let excess: f64 = own.iter().map(|&i| (d.nodes[i].mass - mean).max(0.0)).sum();
+        if need <= 0.0 || excess <= need {
+            continue;
+        }
+        for &i in &own {
+            let m = d.nodes[i].mass;
+            if m < floor {
+                rep.topped_up.push((d.nodes[i].name.clone(), floor - m));
+                d.nodes[i].mass = floor;
+            } else if m > mean {
+                d.nodes[i].mass -= need * (m - mean) / excess;
+            }
+        }
     }
     // a floor under each node, from its group's nearest node
     for i in 0..d.nodes.len() {
