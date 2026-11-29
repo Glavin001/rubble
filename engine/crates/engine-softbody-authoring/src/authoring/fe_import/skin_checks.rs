@@ -151,9 +151,9 @@ pub fn measure(d: &Draft, g: usize, samples: &[Sample], method: &str, skin_nodes
     let (mean, p99, max) = weighted(samples, &dist);
     let lost = samples.iter().zip(&dist).filter(|(_, &x)| x > 0.05).map(|(s, _)| s.area).sum();
     if std::env::var("FE_SKIN_DEBUG").is_ok() {
-        // where the surface farther than 5 cm from the skin is, by 0.3 m cell
+        // where the surface farther than C1's 0.127 m from the skin is, by 0.3 m cell, most first
         let mut at: std::collections::BTreeMap<[i64; 3], (f64, f64, u8)> = Default::default();
-        for (s, &x) in samples.iter().zip(&dist).filter(|(_, &x)| x > 0.05) {
+        for (s, &x) in samples.iter().zip(&dist).filter(|(_, &x)| x > 0.127) {
             let k = (s.p / 0.3).floor();
             let e = at.entry([k.x as i64, k.y as i64, k.z as i64]).or_default();
             e.0 += s.area;
@@ -161,8 +161,8 @@ pub fn measure(d: &Draft, g: usize, samples: &[Sample], method: &str, skin_nodes
             e.2 |= 1 << s.kind;
         }
         let mut v: Vec<_> = at.into_iter().collect();
-        v.sort_by(|a, b| (b.1 .1).total_cmp(&(a.1 .1)));
-        for (k, (a, m, kinds)) in v.iter().take(8) {
+        v.sort_by(|a, b| (b.1 .0).total_cmp(&(a.1 .0)));
+        for (k, (a, m, kinds)) in v.iter().take(12) {
             eprintln!("  lost {}: {:.3} m2 at ({:.2}, {:.2}, {:.2}), up to {:.2} m, kinds {kinds:b}", d.groups[g].name, a, k[0] as f64 * 0.3 + 0.15, k[1] as f64 * 0.3 + 0.15, k[2] as f64 * 0.3 + 0.15, m);
         }
     }

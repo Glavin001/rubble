@@ -110,9 +110,9 @@ pub fn add(d: &mut Draft, cls: &Classification, surface: &[Vec<Sample>], budget:
         }
         let sym = !matches!(gr.kind, Kind::Door);
         let have: Vec<DVec3> = d.of(g).into_iter().filter(|i| !d.rigid.contains(i)).map(|i| d.p(i)).collect();
-        let mut pts = skin_surface::surface_nodes(&surface[g], &have, cls, g, sym, MIN_BEAM, GROUND_CLEAR, SNAP);
-        // the budget's cap (farthest gaps first, as surface_nodes orders them)
+        // within the budget's room (the car's ends first, then the farthest gaps)
         let mut room = budget.room(g, have.len());
+        let mut pts = skin_surface::surface_nodes_within(&surface[g], &have, cls, g, sym, MIN_BEAM, GROUND_CLEAR, SNAP, room);
         if std::env::var("FE_BUDGET_DEBUG").is_ok() {
             eprintln!("skin {}: have {}, room {room}, want {}", gr.name, have.len(), pts.len());
         }
