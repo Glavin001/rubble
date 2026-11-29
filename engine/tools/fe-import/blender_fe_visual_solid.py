@@ -342,6 +342,12 @@ def check_solid(ob, n_outer, cap=6000):
            "islands": int(len(u)), "closed_islands": int(closed.sum()),
            "volume_cm3": round(float(vol[closed].sum()) * 1e6, 3),
            "negative_volume_islands": int((closed & (vol < 0)).sum())}
+    neg = np.nonzero(closed & (vol < 0))[0][:12]
+    if len(neg):
+        cen = np.zeros((len(u), 3))
+        np.add.at(cen, iinv, V[F].mean(1))
+        cen /= np.bincount(iinv, minlength=len(u))[:, None]
+        res["_negative"] = [(cen[i], float(vol[i]) * 1e6, int((iinv == i).sum())) for i in neg]
     # inner poking through: samples of the faces not in the outer surface, signed distance to
     # the nearest outer face of the same sheet along its normal (positive: in front of the
     # paint). Where one sheet ends on another (a flange on a panel, split at the junction),

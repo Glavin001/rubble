@@ -105,8 +105,7 @@ def main(job_path):
     tlook = np.array([look.get(pi) or "" for pi in range(nparts)], dtype=object)[tpart]
     # hidden triangles are dropped from the detailed looks; low-detail parts stay whole sheets
     # (their scraps decimate into shards)
-    whole = np.isin(tlook, ["tyre", "rim", "paint_open", "structure", "underbody", "cast", "brake",
-                            "interior", "interior_soft"])
+    whole = np.isin(tlook, ["tyre", "rim", "paint_open", "structure", "underbody", "cast", "brake"])
     # FE solids (cast lumps, foam blocks) stay whole: their boundary is a closed surface
     whole |= np.array([p["kind"] == "solid" for p in parts])[tpart]
     keep = (tlook != "") & ((tri_seen > 0) | whole)
@@ -175,7 +174,8 @@ def main(job_path):
             V, F = vsh.compact(V, F[~frag])
         meshes.append({"name": name, "group": g, "look": lk, "parts": [parts[i]["id"] for i in pis],
                        "V": V, "F": F, "votes": votes[ids[kept]], "tri_area": vis.area[ids[kept]],
-                       "seen": whole_seen[ids[kept]] > 0, "seen_any": tri_seen[ids[kept]] > 0, "sides": sides[ids[kept]] > 0, "fe_nrm": vis.nrm[ids[kept]],
+                       "seen": whole_seen[ids[kept]] > 0,
+                       "fpart": np.array([parts[i]["id"] for i in tpart[ids[kept]]]), "seen_any": tri_seen[ids[kept]] > 0, "sides": sides[ids[kept]] > 0, "fe_nrm": vis.nrm[ids[kept]],
                        "area": float(vis.area[ids[kept]].sum()),
                        "gauge": gauges(parts, pis, lk, mclass)[tpart[ids[kept]]]})
     log("%d render meshes; fragments dropped: %d triangles, %.4f m2" % (len(meshes), frag_drop[0], frag_drop[1]))
@@ -261,6 +261,7 @@ def main(job_path):
         log("attempt %d: %d triangles (%d outer)" % (attempt, total, outer))
         if 0.94 * budget <= total <= budget or (attempt == 4 and total <= budget):
             break
+        _even_paint(meshes, want, dg)
         target = _refill(want, cap, target, meshes, objs, budget)
     times["decimate_s"] = round(time.time() - t - t_solid, 1)
     times["solid_s"] = round(t_solid, 1)
@@ -273,6 +274,12 @@ def main(job_path):
         n = m["solid"]["outer_triangles"]
         m["surface"] = vc.surface(m["obj"], m["fe_obj"], dg, cap=20000, n_outer=n)
         m["solid"].update(vs.check_solid(m["obj"], n))
+        if "_negative" in m["solid"]:
+            near = vc.nearest_points(m["fe_obj"], [c for c, _, _ in m["solid"]["_negative"]], dg)
+            m["solid"]["negative_islands"] = [
+                {"fe_part": int(m["fpart"][f]) if f >= 0 else None, "volume_cm3": round(v, 3), "faces": nf,
+                 "at": [round(float(x), 3) for x in vm.from_blender(np.array([c]))[0]]}
+                for (c, v, nf), f in zip(m["solid"].pop("_negative"), near)]
         m["walls"] = m["solid"]["wall_triangles"]
         walls += m["walls"]
     coincident = {g: vc.coincident_remaining([(m["obj"], m["solid"]["outer_triangles"]) for m in meshes
@@ -398,21 +405,40 @@ def gauges(parts, pis, look, mclass):
     return g
 
 
+def _even_paint(meshes, want, dg):
+    """Paint meshes' weights moved towards one surface error: each scaled by its outer face's
+    p99 distance to the FE surface over the paint's area-weighted mean (decimation error
+    goes as 1 / triangles), at most 3x a step and 4x in all either way."""
+    paint = [(k, m) for k, m in enumerate(meshes) if m["look"] == "paint" and m["solid"]["outer_triangles"]]
+    if len(paint) < 2:
+        return
+    err = {k: vc.p99_quick(m["obj"], m["fe_obj"], dg, m["solid"]["outer_triangles"]) for k, m in paint}
+    ref = sum(err[k] * m["area"] for k, m in paint) / sum(m["area"] for _, m in paint)
+    for k, m in paint:
+        f = float(np.clip(err[k] / max(ref, 1e-6), 1 / 3, 3))
+        g = float(np.clip(m.get("err_w", 1.0) * f, 0.25, 4.0))
+        want[k] *= g / m.get("err_w", 1.0)
+        m["err_w"] = g
+
+
 def _refill(want, cap, target, meshes, objs, budget):
     """Outer targets for the next attempt: each mesh's total modelled from this attempt as
     a x outer (its outer and inner faces) + rim x sqrt(outer / outer now) (a border shrinks
     as the square root of the faces), the water-fill total found by bisection so the sum
     comes to 97 % of the budget."""
-    model = {}
+    model, eff = {}, {}
     for k, m in enumerate(meshes):
         s = m["solid"]
         o = max(s["outer_triangles"], 1)
+        # a look's weight buys drawn triangles, closing included: a mesh that costs more to
+        # close gets fewer outer triangles for the same weight; paint buys outer triangles
+        eff[k] = want[k] if m["look"] == "paint" else want[k] * o / max(len(objs[k].data.polygons), o)
         e = o / max(target[k], 1)
         model[k] = (e * (o + s["inner_triangles"]) / o, s["wall_triangles"], o / e,
                     len(objs[k].data.polygons) - o - s["inner_triangles"] - s["wall_triangles"])
 
     def cost(T):
-        fill = _water_fill(want, cap, T)
+        fill = _water_fill(eff, cap, T)
         tot = 0.0
         for k, (a, rim, o, rest) in model.items():
             tot += a * fill[k] + rim * np.sqrt(fill[k] / o) + rest

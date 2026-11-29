@@ -91,16 +91,26 @@ def buried(preps, dist=BURIED):
 
 
 def pinch_set(F, border, buried_v, seen_v):
-    """Border vertices closed with no thickness (buried, or hidden), except where a face of
-    the outer would have all three corners pinched (its inner copy would be the face
-    itself): there one corner keeps its thickness."""
+    """Border vertices closed with no thickness (buried, or hidden), except where the inner
+    copy would repeat the outer: a face with all three corners pinched, or an edge inside
+    the sheet joining two pinched vertices (the inner face would have that edge too, and it
+    would be in four faces): there one end keeps its thickness."""
     P = border & (buried_v | ~seen_v)
+    inside = _inside_edges(F)
     for _ in range(50):
         bad = P[F].all(1)
-        if not bad.any():
+        be = P[inside[:, 0]] & P[inside[:, 1]]
+        if not bad.any() and not be.any():
             break
-        P[np.unique(F[bad].max(1))] = False
+        P[np.unique(np.concatenate([F[bad].max(1), inside[be].max(1)]))] = False
     return P
+
+
+def _inside_edges(F):
+    """Undirected edges in two faces, (lo, hi)."""
+    e = np.sort(np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), axis=1)
+    u, cnt = np.unique(e, axis=0, return_counts=True)
+    return u[cnt == 2]
 
 
 def close(ob, prep, thick, pinch, back_seen, inner_ratio, collection, seen_any=None):
@@ -196,8 +206,9 @@ def close(ob, prep, thick, pinch, back_seen, inner_ratio, collection, seen_any=N
                 tree = BVHTree.FromPolygons([tuple(x) for x in V[used]], [tuple(int(j) for j in f) for f in remap[Fs]])
                 full = vs._offset(V[used], remap[Fs], used.copy(), V, used, t, n_out, even)
                 fj = _join(full, remap[Fs], used.copy(), pinch, base)
-                base_front = _bad_faces(tree, V, fj, Fs, base)
-            if _bad_faces(tree, V, got, Fs, base) <= base_front + max(1, 0.002 * len(G)):
+                base_front = _bad_faces(tree, V, fj, Fs, base)[0]
+            soft, hard = _bad_faces(tree, V, got, Fs, base)
+            if hard == 0 and soft <= base_front + max(1, 0.002 * len(G)):
                 break
             out["inner_refined_islands"] = out.get("inner_refined_islands", 0) + 1
         if ratio >= 1.0:
@@ -240,23 +251,31 @@ def _join(Wi, G, src, pinch, base):
 
 
 def _bad_faces(tree, V, got, Fs, base):
-    """Inner faces in front of the outer face, or lying on it (all three corners pinched and
-    the centroid not behind it by a quarter of the thinnest drawn thickness), or repeating an
-    outer face."""
+    """(inner faces in front of the outer face; faces that cannot be: lying on it (all three
+    corners pinched and the centroid less than 0.5 mm behind), repeating an outer face, or
+    with an edge joining two pinched vertices inside the outer sheet)."""
     Wk, G, _ = got
     own = G < len(V)
     X = np.where(own[:, :, None], V[np.where(own, G, 0)], Wk[np.where(own, 0, G - base)] if len(Wk) else 0.0)
     cen = X.mean(1)
     allpin = own.all(1)
-    n = 0
+    n, hard = 0, 0
     for c, ap in zip(cen, allpin):
         hit = tree.find_nearest(Vector(c))
         if hit[0] is None:
             continue
         s = (Vector(c) - hit[0]).dot(hit[1])
-        if s > 5e-5 or (ap and s > -5e-4):
+        if s > 5e-5:
             n += 1
+        elif ap and s > -5e-4:
+            hard += 1
     if allpin.any():
         outer = {tuple(sorted(f)) for f in Fs.tolist()}
-        n += sum(1 for f in G[allpin].tolist() if tuple(sorted(f)) in outer)
-    return n
+        hard += sum(1 for f in G[allpin].tolist() if tuple(sorted(f)) in outer)
+    # an inner edge joining two pinched vertices along an edge inside the outer sheet
+    e = np.sort(np.concatenate([G[:, [0, 1]], G[:, [1, 2]], G[:, [2, 0]]]), axis=1)
+    e = e[(e < len(V)).all(1)]
+    if len(e):
+        ins = {tuple(x) for x in _inside_edges(Fs).tolist()}
+        hard += sum(1 for x in np.unique(e, axis=0).tolist() if tuple(x) in ins)
+    return n, hard

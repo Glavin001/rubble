@@ -56,6 +56,17 @@ def surface(ob, fe_ob, depsgraph, cap=40000, n_outer=None):
             "outward_share": round(agree / tot, 4) if tot else 1.0}
 
 
+def p99_quick(ob, fe_ob, depsgraph, n_outer, cap=3000):
+    """p99 distance (m) of the first n_outer faces' vertices and centroids to `fe_ob`."""
+    rng = np.random.default_rng(5)
+    V, F = vm.mesh_arrays(ob.data)
+    F = F[:n_outer]
+    t_fe = BVHTree.FromObject(fe_ob, depsgraph)
+    d = [t_fe.find_nearest(Vector(p))[3] for p in _samples(V[:int(F.max()) + 1], F, cap, rng)]
+    d = [x for x in d if x is not None]
+    return float(np.percentile(d, 99)) if d else 0.0
+
+
 def nearest_face(ob, fe_ob, depsgraph):
     """Per vertex of `ob`, the face of `fe_ob` nearest it (-1 if none)."""
     V, _ = vm.mesh_arrays(ob.data)
@@ -65,6 +76,16 @@ def nearest_face(ob, fe_ob, depsgraph):
         hit = tree.find_nearest(Vector(p))
         if hit[2] is not None:
             out[i] = hit[2]
+    return out
+
+
+def nearest_points(fe_ob, pts, depsgraph):
+    """The face of `fe_ob` nearest each point (-1 if none)."""
+    tree = BVHTree.FromObject(fe_ob, depsgraph)
+    out = []
+    for p in pts:
+        hit = tree.find_nearest(Vector(tuple(p)))
+        out.append(hit[2] if hit[2] is not None else -1)
     return out
 
 
