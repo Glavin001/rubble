@@ -77,7 +77,8 @@ fn reference_sedan_is_pinned() {
     assert_eq!(b.parts.len(), 103);
     assert_eq!(b.markers.len(), 42);
     let total: usize = b.parts.0.iter().map(|(_, m)| m.ntris()).sum();
-    assert_eq!(total, 465_982);
+    // (465_982 with `RIG_V2=1`: the dash beam behind the leaning firewall.)
+    assert_eq!(total, if std::env::var("RIG_V2").is_ok_and(|v| v == "1") { 465_982 } else { 465_998 });
     for (name, n) in [
         ("body_shell", 114_520),
         ("hood", 39_408),

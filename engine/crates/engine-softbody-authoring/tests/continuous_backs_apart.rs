@@ -80,6 +80,7 @@ fn backs_apart_at(kmh: f32, offset: f32, continuous: bool) {
 /// Velocity contact (`DAT_RESPONSE=vel`): the cars back apart.
 #[test]
 fn backs_apart_velocity_contact() {
+    std::env::set_var("RIG_V2", "1");
     std::env::set_var("DAT_RESPONSE", "vel");
     backs_apart(true);
 }
@@ -88,6 +89,7 @@ fn backs_apart_velocity_contact() {
 /// half overlap: corners and a side meet, the crash that twists the cars into each other).
 #[test]
 fn backs_apart_offset_velocity_contact() {
+    std::env::set_var("RIG_V2", "1");
     std::env::set_var("DAT_RESPONSE", "vel");
     backs_apart_at(60.0, 0.9, true);
 }
@@ -100,5 +102,6 @@ fn backs_apart_offset_velocity_contact() {
 #[test]
 #[ignore]
 fn backs_apart_default() {
+    std::env::set_var("RIG_V2", "1");
     backs_apart(false);
 }

@@ -84,7 +84,8 @@ fn a_blow_up_beside_another_car_still_trips() {
 /// the lowest energy since the start, 0 kJ parked, with no drive allowance.)
 #[test]
 fn a_part_left_behind_while_driving_on_does_not_trip() {
-    let mut g = StabilityGuard::new(4);
+    // (The windowed low and drive credit, `with_box_window`: off by default.)
+    let mut g = StabilityGuard::new(4).with_box_window(true);
     let parked = car(0.0, 0.38, 5.39, 0.0);
     let mut t = 0.0;
     let mut observe = |g: &mut StabilityGuard, t: f64, speed: f32, size: f32, extra: f64| {
@@ -119,7 +120,7 @@ fn a_part_left_behind_while_driving_on_does_not_trip() {
 /// energy all the whole car's motion. Its tyres did that: not a trip.
 #[test]
 fn accelerating_away_from_a_part_left_behind_does_not_trip() {
-    let mut g = StabilityGuard::new(3);
+    let mut g = StabilityGuard::new(3).with_box_window(true);
     let parked = car(0.0, 0.38, 5.4, 0.0);
     let mut t = 0.0;
     let mut speed = 0.0f32;

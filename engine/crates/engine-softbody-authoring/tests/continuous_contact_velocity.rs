@@ -30,8 +30,8 @@ fn velocity(scene: &str, kmh: f32, secs: f32) {
 }
 
 #[test]
-fn velocity_head_100() { velocity("head", 100.0, 0.3); }
+fn velocity_head_100() { std::env::set_var("RIG_V2", "1"); velocity("head", 100.0, 0.3); }
 #[test]
-fn velocity_side_60() { velocity("side", 60.0, 1.0); }
+fn velocity_side_60() { std::env::set_var("RIG_V2", "1"); velocity("side", 60.0, 1.0); }
 #[test]
-fn velocity_ball_100() { velocity("ball", 100.0, 0.5); }
+fn velocity_ball_100() { std::env::set_var("RIG_V2", "1"); velocity("ball", 100.0, 0.5); }

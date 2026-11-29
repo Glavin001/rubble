@@ -11,11 +11,11 @@ mod continuous_common;
 use continuous_common::*;
 
 #[test]
-fn continuous_head_100() { accept("head", 100.0, 1.0, false); }
+fn continuous_head_100() { std::env::set_var("RIG_V2", "1"); accept("head", 100.0, 1.0, false); }
 #[test]
-fn continuous_side_90() { accept("side", 90.0, 1.0, false); }
+fn continuous_side_90() { std::env::set_var("RIG_V2", "1"); accept("side", 90.0, 1.0, false); }
 /// Extremes: both cars at 130 km/h head on, and at 100 km/h with 40 % of the width overlapping.
 #[test]
-fn continuous_head_130() { accept("head", 130.0, 1.0, false); }
+fn continuous_head_130() { std::env::set_var("RIG_V2", "1"); accept("head", 130.0, 1.0, false); }
 #[test]
-fn continuous_offset_100() { accept("offset", 100.0, 1.0, false); }
+fn continuous_offset_100() { std::env::set_var("RIG_V2", "1"); accept("offset", 100.0, 1.0, false); }

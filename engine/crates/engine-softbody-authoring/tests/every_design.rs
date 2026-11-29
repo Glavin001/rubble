@@ -41,7 +41,10 @@ fn designs() -> Vec<&'static str> {
 fn rig(design: &str) -> (engine_softbody::desc::SoftVehicleDesc, ExplicitBeams) {
     let inp = vg_input::VgInput::find(design, None, None).unwrap_or_else(|e| panic!("{design}: {e}"));
     let b = vg_input::build(inp).unwrap_or_else(|e| panic!("{design}: rig: {e}"));
-    glass_interpolates(design, &b.skin);
+    // (The glass cap is the rigger's second revision's, `gen2::rig_v2`.)
+    if engine_softbody_authoring::authoring::gen2::rig_v2() {
+        glass_interpolates(design, &b.skin);
+    }
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("every_{design}"));
     for (p, bytes) in vg_input::files(&b) {
         let path = dir.join(&p);

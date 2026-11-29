@@ -620,12 +620,13 @@ bool groupDropsExt(uint j, uint beamOff, uint groupOff, uint parity, bool mark, 
 // its own load, torn for contact at its next update, as within a frame (the CPU's
 // explicit_beams_torn.rs: a group's beams after its master torn in the pass, the others at the
 // next), so how the steps are cut into frames changes nothing. Once a frame end, one call site
-// each.
+// each. Only with continuous contact on (gP.cc, whose torn triangles read the mark); off, as
+// before: groupDrops' mark alone, so the default path is main's bit for bit.
 void groupDropsAtFrameEnd(uint j, uint beamOff, uint groupOff, uint parity)
 {
     bool fresh = gBeams[j * 2u + 1u].z == 0.0;
     bool after = groupDrops(j, beamOff, groupOff, parity, true);
-    if (fresh && !after && gBeams[j * 2u + 1u].z != 0.0) gBeams[j * 2u + 1u].w = 1.0;
+    if (gP.cc != 0u && fresh && !after && gBeams[j * 2u + 1u].z != 0.0) gBeams[j * 2u + 1u].w = 1.0;
 }
 
 // A node's force slot `f` plus its beam forces, in beam order as the CPU adds them.

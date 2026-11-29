@@ -14,6 +14,7 @@ const OPEN_EDGES_MAX: usize = 172;
 
 #[test]
 fn the_generated_sedans_collision_skin_does_not_open_further() {
+    std::env::set_var("RIG_V2", "1");
     let built = rig::rig_vehicle("sedan", None, None).expect("the generated sedan");
     let files = rig::mod_files(&built);
     let refs: Vec<(String, String)> = files.iter().filter(|(p, _)| p.ends_with(".jbeam")).map(|(p, b)| (p.clone(), String::from_utf8_lossy(b).into_owned())).collect();

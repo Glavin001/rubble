@@ -12,22 +12,23 @@ use continuous_common::*;
 use engine_softbody_authoring::paint_overlap::crash_mode;
 
 #[test]
-fn continuous_side_30() { accept("side", 30.0, 1.0, false); }
+fn continuous_side_30() { std::env::set_var("RIG_V2", "1"); accept("side", 30.0, 1.0, false); }
 #[test]
-fn continuous_side_60() { accept("side", 60.0, 1.0, false); }
+fn continuous_side_60() { std::env::set_var("RIG_V2", "1"); accept("side", 60.0, 1.0, false); }
 #[test]
-fn continuous_head_30_pressed() { accept("head", 30.0, 2.0, true); }
+fn continuous_head_30_pressed() { std::env::set_var("RIG_V2", "1"); accept("head", 30.0, 2.0, true); }
 #[test]
-fn continuous_head_60() { accept("head", 60.0, 1.0, false); }
+fn continuous_head_60() { std::env::set_var("RIG_V2", "1"); accept("head", 60.0, 1.0, false); }
 /// A fast rigid body into a car: a 0.15 m steel ball (111 kg) into the door at 100 km/h.
 #[test]
-fn continuous_ball_100() { accept("ball", 100.0, 0.5, false); }
+fn continuous_ball_100() { std::env::set_var("RIG_V2", "1"); accept("ball", 100.0, 0.5, false); }
 
 /// A measurement (ignored): one run of `CC_SCENE` at `CC_KMH` (km/h) for `CC_SECS` s, its
 /// depths, crossings and response counters (`DAT_SOFT=N` compares non-rigid zones).
 #[test]
 #[ignore]
 fn continuous_probe() {
+    std::env::set_var("RIG_V2", "1");
     let e = |k: &str, d: &str| std::env::var(k).unwrap_or(d.into());
     let (scene, kmh, secs) = (e("CC_SCENE", "head"), e("CC_KMH", "100").parse().unwrap(), e("CC_SECS", "1").parse().unwrap());
     let t = std::time::Instant::now();
@@ -75,10 +76,10 @@ fn energy(scene: &str, kmh: f32, secs: f32) {
 
 /// FAILS today (2026-11-26): the inelastic impacts delete the struck nodes' closing energy.
 #[test]
-fn continuous_energy_head_100() { energy("head", 100.0, 0.6); }
+fn continuous_energy_head_100() { std::env::set_var("RIG_V2", "1"); energy("head", 100.0, 0.6); }
 /// FAILS today (2026-11-26), as `continuous_energy_head_100`.
 #[test]
-fn continuous_energy_side_60() { energy("side", 60.0, 0.6); }
+fn continuous_energy_side_60() { std::env::set_var("RIG_V2", "1"); energy("side", 60.0, 0.6); }
 /// FAILS today (2026-11-26), as `continuous_energy_head_100`.
 #[test]
-fn continuous_energy_ball_100() { energy("ball", 100.0, 0.5); }
+fn continuous_energy_ball_100() { std::env::set_var("RIG_V2", "1"); energy("ball", 100.0, 0.5); }

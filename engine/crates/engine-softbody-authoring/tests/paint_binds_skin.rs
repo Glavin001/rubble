@@ -27,6 +27,7 @@ const REST_MAX: f32 = 1e-3;
 
 #[test]
 fn every_body_paint_vertex_binds_to_the_collision_skin() {
+    std::env::set_var("RIG_V2", "1");
     let mut bad = Vec::new();
     for design in engine_vehiclegen::design_titles().into_iter().map(|d| d.0) {
         let built = rig::rig_vehicle(design, None, None).expect("rig");
