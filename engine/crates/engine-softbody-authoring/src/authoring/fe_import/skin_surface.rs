@@ -163,6 +163,9 @@ pub const SURFACE_GAP: f64 = 0.2;
 /// beside it, nor one on the floor the sill's face (the Silverado's bed floor got no node
 /// past ±0.25 m, a 2.2 m round island the hole rule drops).
 pub const COVER_COS: f64 = 0.5;
+/// A glass sample this near the part's own steel or trim is on its border, a place for a
+/// node (m).
+pub const GLASS_BORDER: f64 = 0.04;
 /// The same on a bumper (m): its visible face is often a strip 15-25 cm tall, which needs
 /// nodes on both its edges to carry triangles.
 pub const SURFACE_GAP_BUMPER: f64 = 0.13;
@@ -193,12 +196,37 @@ pub fn node_cap(kind: Kind, mass_kg: f64) -> usize {
 /// put on it) and mirrored as the placement does. Deterministic: ties to the lower sample.
 #[allow(clippy::too_many_arguments)]
 pub fn surface_nodes(samples: &[Sample], have: &[DVec3], cls: &Classification, g: usize, mirror: bool, min_sep: f64, ground: f64, snap: f64) -> Vec<DVec3> {
+    surface_nodes_within(samples, have, cls, g, mirror, min_sep, ground, snap, usize::MAX, None)
+}
+
+/// [`surface_nodes`] within `room` more nodes (the part's budget, `budget::Budget::room`): a
+/// place that needs more than is left (a pair on a symmetric part with one left) is passed
+/// over for the next, so a centre-plane place can take the last one. `others`: the other
+/// parts' outer surface, whose edge against this part's glass is its glass's border too (a
+/// backlight's lower edge meets the trunk lid, its own deck flange under the glass hidden).
+#[allow(clippy::too_many_arguments)]
+pub fn surface_nodes_within(samples: &[Sample], have: &[DVec3], cls: &Classification, g: usize, mirror: bool, min_sep: f64, ground: f64, snap: f64, room: usize, others: Option<&super::summary::Grid>) -> Vec<DVec3> {
     let (kind, mass_kg) = (cls.groups[g].kind, cls.groups[g].mass_kg);
     let units = |q: &DVec3| if mirror && q.x != 0.0 { 2 } else { 1 };
     let mut count = have.len();
-    let cap = node_cap(kind, mass_kg);
+    let cap = node_cap(kind, mass_kg).min(have.len().saturating_add(room));
     let all = super::summary::Grid::new(samples.iter().map(|s| s.p).collect(), 0.05);
-    let cand: Vec<(DVec3, DVec3)> = samples.iter().filter(|s| s.kind != GLASS && s.p.y >= ground && (!mirror || s.p.x > -snap)).map(|s| (s.p, s.n)).collect();
+    // glass is no place for a node but along its border, where the steel it sits in is (a
+    // rear window's lower edge on the deck: with no node there no triangle spans the Taurus's
+    // backlight, 0.5 m from the skin)
+    let steel = super::summary::Grid::new(samples.iter().filter(|s| s.kind != GLASS).map(|s| s.p).collect(), 0.05);
+    let border = |s: &Sample| s.kind != GLASS || steel.dist(s.p, 0.1) < GLASS_BORDER || others.is_some_and(|o| o.dist(s.p, 0.1) < GLASS_BORDER);
+    let keep: Vec<&Sample> = samples.iter().filter(|s| border(s) && s.p.y >= ground && (!mirror || s.p.x > -snap)).collect();
+    let cand: Vec<(DVec3, DVec3)> = keep.iter().map(|s| (s.p, s.n)).collect();
+    // the ends pass places nodes on the part's own steel or cover only: a trim the part carries
+    // (a plate, a grille insert ahead of the bumper on the Taurus's body) has no structure of
+    // the part behind it, and a node there held by beams 0.3-0.6 m long led its paint 91 mm
+    // into the wall in S11 (34 mm without)
+    // and on the panels that make the car's ends (bumpers, hood, boot lid or tailgate): a
+    // body's or a frame's front lies behind them, and ends nodes on the Silverado's frame led
+    // its front's paint 86 mm into the wall (56 mm without)
+    let end_part = matches!(kind, Kind::Bumper | Kind::Hood | Kind::Trunk);
+    let own: Vec<bool> = keep.iter().map(|s| end_part && s.kind == OWN).collect();
     let flip = |v: DVec3| DVec3::new(-v.x, v.y, v.z);
     let both = |q: DVec3, n: DVec3| if mirror { vec![(q, n), (flip(q), flip(n))] } else { vec![(q, n)] };
     let mut near = vec![f64::MAX; cand.len()];
@@ -219,8 +247,32 @@ pub fn surface_nodes(samples: &[Sample], have: &[DVec3], cls: &Classification, g
         add(h, all.nearest(h, 0.03).map(|(k, _)| samples[k as usize].n), &mut near, &mut skin);
     }
     let mut out = Vec::new();
+    // the car's ends first: the paint that leads its part's nodes (`skin_ends`)
+    let centre = |p: DVec3| if mirror && p.x.abs() < snap { DVec3::new(0.0, p.y, p.z) } else { p };
+    let used = std::cell::Cell::new(count);
+    let ok = |p: DVec3, nodes: &[DVec3]| {
+        let q = centre(p);
+        let fits = used.get() + units(&q) <= cap;
+        let ok = fits && q.y >= ground && (q.x == 0.0 || !mirror || 2.0 * q.x.abs() >= min_sep) && nodes.iter().all(|h| h.distance(q) >= min_sep);
+        if ok {
+            used.set(used.get() + units(&q));
+        }
+        ok
+    };
+    let places = |p: DVec3| both(centre(p), DVec3::ZERO).into_iter().map(|x| x.0).collect::<Vec<_>>();
+    let off = std::env::var("FE_SKIN_ENDS").is_ok_and(|v| v == "0");
+    for i in if off { Vec::new() } else { super::skin_ends::place(&cand, &own, have, cls.zf, cls.zr, &ok, &places, usize::MAX) } {
+        let (p, pn) = cand[i];
+        let q = centre(p);
+        count += units(&q);
+        out.push(q);
+        add(q, Some(pn), &mut near, &mut skin);
+    }
+    let mut passed = vec![false; cand.len()];
     loop {
-        let best = (0..cand.len()).filter(|&i| near[i] >= min_sep).max_by(|&a, &b| skin[a].total_cmp(&skin[b]).then(b.cmp(&a)));
+        // with one node left only a centre-plane place fits
+        let one = count + 1 == cap;
+        let best = (0..cand.len()).filter(|&i| near[i] >= min_sep && !passed[i] && (!one || units(&centre(cand[i].0)) == 1)).max_by(|&a, &b| skin[a].total_cmp(&skin[b]).then(b.cmp(&a)));
         let Some(i) = best else { break };
         if skin[i] < if kind == Kind::Bumper { SURFACE_GAP_BUMPER } else { SURFACE_GAP } {
             break;
@@ -228,10 +280,14 @@ pub fn surface_nodes(samples: &[Sample], have: &[DVec3], cls: &Classification, g
         let (p, pn) = cand[i];
         let q = if mirror && p.x.abs() < snap { DVec3::new(0.0, p.y, p.z) } else { p };
         if count + units(&q) > cap {
-            if std::env::var("FE_SKIN_DEBUG").is_ok() {
-                eprintln!("surface nodes {}: cap {cap} reached ({} added), gap left {:.2} m at {:.2}", cls.groups[g].name, out.len(), skin[i], p);
+            if count >= cap {
+                if std::env::var("FE_SKIN_DEBUG").is_ok() {
+                    eprintln!("surface nodes {}: cap {cap} reached ({} added), gap left {:.2} m at {:.2}", cls.groups[g].name, out.len(), skin[i], p);
+                }
+                break;
             }
-            break;
+            passed[i] = true;
+            continue;
         }
         count += units(&q);
         out.push(q);

@@ -1,0 +1,125 @@
+//! Existing nodes onto the paint: a part's colliding node that lies within [`SNAP_REACH`] of
+//! its own outer surface but farther than the skin's [`super::skin::ON_SURFACE`] moves onto
+//! it (the nearest outer sample), so the skin lies on the paint there with the nodes the part
+//! already has (rulebook C1, C10; `deciding-tradeoffs` rule 7: placement and skin fit are free,
+//! node count and mass are not the knob). A front bumper's nodes stood 5-9 cm behind its cover
+//! (on the beam behind it): the cover's paint led them into the wall in S11.
+//!
+//! A node that mounts a lump, a hub or a subframe (their mounts, the suspension's links) stays
+//! where the joint is; a closure's hinge and latch nodes, a bumper's bolted nodes and nodes
+//! with seals or stops move with their beams, which keep the hardware's least length (a door's
+//! hinge nodes stood 4-6 cm inside its skin and left its front 30 cm bare on the Rogue), only where the node is no
+//! nearer another part's outer surface (a seam is the other part's skin), and only when every
+//! beam at it keeps the solver's least length and it stays [`MIN_BEAM`] from every node. A
+//! symmetric part is decided on its left half and mirrored exactly (centre-plane nodes stay on
+//! it); a right door moves as its left twin's mirror. Run before the surface nodes are added,
+//! after the beams are made; the reduction gives every node its FE mass again afterwards.
+
+use super::classify::{Classification, Kind};
+use super::coarse::{BeamKind, BeamRole};
+use super::draft::{Draft, MIN_BEAM};
+use super::nodes::{GROUND_CLEAR, SNAP};
+use super::skin::ON_SURFACE;
+use super::skin_surface::{self, Sample, GLASS};
+use super::summary::Grid;
+use glam::DVec3;
+
+/// The farthest an existing node moves onto its part's outer surface (m): a bumper beam's
+/// 5-9 cm behind its cover, a door's hem 3-10 cm under its skin.
+pub const SNAP_REACH: f64 = 0.10;
+
+fn flip(p: DVec3) -> DVec3 {
+    DVec3::new(-p.x, p.y, p.z)
+}
+
+/// Move the nodes (see the module docs); returns the names of the nodes moved.
+pub fn snap(d: &mut Draft, cls: &Classification, surface: &[Vec<Sample>]) -> Vec<String> {
+    let pts = |g: usize| -> Vec<DVec3> { surface[g].iter().filter(|s| s.kind != GLASS).map(|s| s.p).collect() };
+    let n = d.nodes.len();
+    let mut nb: Vec<Vec<usize>> = vec![Vec::new(); n];
+    let mut foreign = vec![false; n];
+    for b in &d.beams {
+        nb[b.a].push(b.b);
+        nb[b.b].push(b.a);
+        if d.nodes[b.a].group != d.nodes[b.b].group && b.kind != BeamKind::Support {
+            // what holds a lump, a hub or a subframe (their mounts, the suspension's links)
+            // stays; a closure's hinges and latch and a bumper's bolts move with their node
+            let bumper = |i: usize| d.groups[d.nodes[i].group].kind == Kind::Bumper;
+            let holds = b.role == BeamRole::Mount && !bumper(b.a) && !bumper(b.b);
+            foreign[b.a] |= holds;
+            foreign[b.b] |= holds;
+        }
+    }
+    let mut moved = Vec::new();
+    for (g, gr) in cls.groups.iter().enumerate() {
+        if !skin_surface::skinned(gr.kind) || gr.mirror.is_some() {
+            continue;
+        }
+        let own_pts = pts(g);
+        if own_pts.is_empty() {
+            continue;
+        }
+        let own = Grid::new(own_pts.clone(), 0.05);
+        let other_pts: Vec<DVec3> = (0..cls.groups.len()).filter(|&h| h != g && skin_surface::skinned(cls.groups[h].kind)).flat_map(pts).collect();
+        let other = (!other_pts.is_empty()).then(|| Grid::new(other_pts, 0.05));
+        let sym = gr.kind != Kind::Door;
+        for i in d.of(g) {
+            let p = d.p(i);
+            if !d.nodes[i].contact || d.rigid.contains(&i) || (sym && p.x < 0.0) {
+                continue;
+            }
+            let dbg = std::env::var("FE_SKIN_DEBUG").is_ok();
+            if foreign[i] {
+                if dbg {
+                    let why: Vec<String> = d.beams.iter().filter(|b| (b.a == i || b.b == i) && d.nodes[b.a].group != d.nodes[b.b].group && b.kind != BeamKind::Support).map(|b| format!("{}-{} {:?} {:?} {:?}", d.nodes[b.a].name, d.nodes[b.b].name, b.kind, b.role, b.break_group)).collect();
+                    eprintln!("snap {}: held by another part {why:?}", d.nodes[i].name);
+                }
+                continue;
+            }
+            let Some((k, dist)) = own.nearest(p, SNAP_REACH) else { continue };
+            let o = other.as_ref().map_or(f64::MAX, |x| x.dist(p, 0.2));
+            if dist < ON_SURFACE || o <= dist + 0.005 {
+                continue;
+            }
+            let mut q = own_pts[k as usize];
+            let centre = p.x == 0.0;
+            if centre {
+                if q.x.abs() > SNAP {
+                    continue;
+                }
+                q.x = 0.0;
+            }
+            if q.y < GROUND_CLEAR {
+                continue;
+            }
+            let m = d.mirror(i).filter(|&m| m != i);
+            if m.is_some_and(|m| foreign[m] || d.rigid.contains(&m)) {
+                continue;
+            }
+            // the new places: this node's and its mirror's
+            let mut to: Vec<(usize, DVec3)> = vec![(i, q)];
+            if let Some(m) = m {
+                to.push((m, flip(q)));
+            }
+            let at = |j: usize| to.iter().find(|x| x.0 == j).map_or(d.p(j), |x| x.1);
+            // every beam keeps the least length; the part's nodes stay MIN_BEAM apart; another
+            // part's node comes no nearer than it was (or than MIN_BEAM)
+            let ok = to.iter().all(|&(j, pj)| {
+                nb[j].iter().all(|&b| at(b).distance(pj) >= MIN_BEAM)
+                    && (0..n).filter(|&o| o != j && !to.iter().any(|x| x.0 == o)).all(|o| {
+                        let e = d.p(o).distance(pj);
+                        if d.nodes[o].group == d.nodes[j].group { e >= MIN_BEAM } else { e >= MIN_BEAM.min(d.p(o).distance(d.p(j))) }
+                    })
+            }) && (to.len() < 2 || to[0].1.distance(to[1].1) >= MIN_BEAM);
+            if !ok {
+                if dbg { eprintln!("snap {}: {dist:.3} m off, a beam or node too near", d.nodes[i].name); }
+                continue;
+            }
+            for (j, pj) in to {
+                d.move_node(j, pj);
+                moved.push(d.nodes[j].name.clone());
+            }
+        }
+    }
+    moved
+}

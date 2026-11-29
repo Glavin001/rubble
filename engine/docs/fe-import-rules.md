@@ -453,6 +453,40 @@ bumper stops until SUPPORT is 9 % of the beams (B12).
 | Y3 (braces) | a brace 0.10 of the strongest member at its nodes, on top of the chords' share | out of the member's force: the chords' share counts the braces crossing the member's section (0.10 × their \|cos\|, at most half the force) | the station table's brace part was 10-35 % of the coarse sum (Camry 27-463 kN a station) |
 | Y5 | cabin ≥ 2 × the front's peak | the FE model's own ratio from its real sections, × 0.75-1.25 (Y1's band) | the real sections' cabin least / front-lower peak: Camry 1.21 (1,433 / 1,183 kN), Yaris 0.59 (1,180 / 2,013), Taurus 0.52 (1,207 / 2,304), Rogue 0.28 (827 / 2,916), Silverado 0.51 (1,589 / 3,105). Quasi-static section estimates (Abramowicz-Jones, Winter strips): the study's ≥ 2 is a hand-made BeamNG car's, not these cars' steel |
 
+| C9 (edge) | skin edge p50 over every collision triangle | the body's skin triangles' edge p50, 0.36-0.54 m | the census measures the band on the body only (§4 column "body: triangle edge p50": BX 0.43, ETK K 0.36, CCF 0.39, Vertex 0.45, fullsuv 0.54 m); a closure's and a bumper's triangles are smaller (a door's 0.7 m² carries 20-29 triangles on 9-13 nodes). The lint's `tri_edge_p50` takes every triangle too: the same mismatch |
+
+**What surface C9's count describes, and two bands proposed, not applied** (the rows are in
+`report.rs`; the band stays until its owner changes them). C9's 519-611 triangles are the
+census cars' whole collidable skin (476-571 collidable) on 457-680 nodes: their shells are the
+skin (study §3.1: 147-258 collision triangles on the shell's 118-148 nodes, 88-97 % of a
+unibody shell's nodes on one; the ETK's 258 on 124 nodes is two a node, a closed surface:
+floor, sills, inner arches and firewall faces, rulebook C11). The generated sedan's 944 at
+0.29 m are its art's closed outer surface (`skin_hull`, |sdf| < 2 cm) and its interior faces
+(`interior_skins`: sills, floor, tunnel, firewall). A converted car's skin is its outer surface
+seen from the side and above, open underneath (`skin_voxels`), 10.5-14.8 m² on the five
+models, on 393-477 nodes with each part's skin inside its node count (at most 0.2 of it). At
+the census's own body triangle area (p50 0.045-0.079 m²) that area carries 133-329 triangles;
+the five carry 189-268. Proposed: C9's count as the skinned area over the census's triangle
+area, [A/0.079, A/0.045], until the floor and inner faces (C11) are built. C12: the census
+table's contacter shares are 88-92 % (BX 90, ETK K 90, CCF 89, Vertex 92, fullsuv 88), not its
+summary's 85-90 %; proposed 88-92 % (the five: 91.8-93.7 %, rigidifiers the only
+non-contacters; more contacters cost contact work, not accuracy).
+
+**The skin's surface nodes and placement (2026-11-28, `fe/skin3`).** Existing nodes first: a
+skinned part's colliding node within 10 cm of its own outer surface moves onto it
+(`skin_snap`; not a node that mounts a lump, hub or subframe; hinge, latch and bumper bolt
+nodes move with their beams, every beam kept at 0.12 m): the Camry's front bumper nodes stood
+5-9 cm behind its cover, the Rogue's rear door hinge nodes 4-6 cm inside its skin. Then a
+part's allowance (`Budget::room`) goes to the car's ends (`skin_ends`: an end panel's own
+paint ahead of the front axle or behind the rear one that leads the part's nodes within 0.2 m
+across the car by over 3 cm, farthest ahead first), then the farthest gaps; a pair that does
+not fit the room is passed over for a centre-plane place. Glass takes a node only on its
+border (within 4 cm of steel or of another part). C8 by construction: a filled hole's sliver
+is flipped, else its neighbour split at its apex, else the apex left out. The allowance is too
+small for C1 on two models (the skin's need at 0.2 m gaps against 0.2 of the count): Rogue
+front door 9 against 3; Silverado frame 69-71 against 16, doors 13 against 3, front bumper 36
+against 6, hood 15-16 against 4, tailgate 15 against 2.
+
 Classification fixes found by W6: a small part in a wheel's box farther than 0.8 of the tyre
 radius from its centre is not the hub's (a Camry rear seat bracket drew the rear seat's side
 parts into the rear hubs), and the suspension walk does not cross a part joined to a heavy part
