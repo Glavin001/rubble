@@ -222,7 +222,11 @@ pub fn surface_nodes_within(samples: &[Sample], have: &[DVec3], cls: &Classifica
     // (a plate, a grille insert ahead of the bumper on the Taurus's body) has no structure of
     // the part behind it, and a node there held by beams 0.3-0.6 m long led its paint 91 mm
     // into the wall in S11 (34 mm without)
-    let own: Vec<bool> = keep.iter().map(|s| s.kind == OWN).collect();
+    // and on the panels that make the car's ends (bumpers, hood, boot lid or tailgate): a
+    // body's or a frame's front lies behind them, and ends nodes on the Silverado's frame led
+    // its front's paint 86 mm into the wall (56 mm without)
+    let end_part = matches!(kind, Kind::Bumper | Kind::Hood | Kind::Trunk);
+    let own: Vec<bool> = keep.iter().map(|s| end_part && s.kind == OWN).collect();
     let flip = |v: DVec3| DVec3::new(-v.x, v.y, v.z);
     let both = |q: DVec3, n: DVec3| if mirror { vec![(q, n), (flip(q), flip(n))] } else { vec![(q, n)] };
     let mut near = vec![f64::MAX; cand.len()];

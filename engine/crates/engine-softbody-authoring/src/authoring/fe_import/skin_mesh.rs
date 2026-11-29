@@ -160,6 +160,7 @@ pub fn patch(pos: &[DVec3], samples: &[Sample]) -> Patch {
     let mut tris = sheet.tris;
     let n_front_end = tris.len();
     fill(pos, &surf, &mut tris);
+    flip_slivers(pos, &surf, &mut tris);
     let n_fill = tris.len();
     if std::env::var("FE_SKIN_DEBUG").is_ok() {
         for (k, t) in tris.iter().enumerate().filter(|(_, t)| sliver(pos[t[0]], pos[t[1]], pos[t[2]])) {
@@ -315,6 +316,52 @@ fn fill(pos: &[DVec3], surf: &Surface, tris: &mut Vec<[usize; 3]>) {
             k.sort();
             have.insert(k);
             tris.push(t);
+        }
+    }
+}
+
+/// A sliver left by the hole filling (a hole whose nodes nearly line up has no other ear)
+/// shares its longest edge with a neighbour: the two make a quad, and the quad's other
+/// diagonal makes two triangles that are no slivers when the quad is convex (rulebook C8).
+/// The flip is kept when both new triangles are no slivers, face out (along the old pair and
+/// the surface's normal), lie within 60° of each other and the new edge is on no triangle yet.
+/// When the sliver's apex lies on its longest edge (a crack) the neighbour is split at the
+/// apex instead: two triangles for the two, the same outline.
+fn flip_slivers(pos: &[DVec3], surf: &Surface, tris: &mut [[usize; 3]]) {
+    let nrm = |t: &[usize; 3]| (pos[t[1]] - pos[t[0]]).cross(pos[t[2]] - pos[t[0]]).normalize_or_zero();
+    for k in 0..tris.len() {
+        let t = tris[k];
+        if !sliver(pos[t[0]], pos[t[1]], pos[t[2]]) {
+            continue;
+        }
+        // the longest edge a -> b, c opposite
+        let e = (0..3).max_by(|&i, &j| pos[t[i]].distance(pos[t[(i + 1) % 3]]).total_cmp(&pos[t[j]].distance(pos[t[(j + 1) % 3]]))).unwrap();
+        let (a, b, c) = (t[e], t[(e + 1) % 3], t[(e + 2) % 3]);
+        let Some(m) = (0..tris.len()).find(|&m| m != k && (0..3).any(|i| tris[m][i] == b && tris[m][(i + 1) % 3] == a)) else { continue };
+        let u = tris[m];
+        let d = u.iter().copied().find(|&x| x != a && x != b).unwrap();
+        let has_cd = tris.iter().any(|w| w.contains(&c) && w.contains(&d));
+        let (p, q) = ([a, d, c], [d, b, c]);
+        let side = nrm(&t) + nrm(&u);
+        let good = |w: &[usize; 3]| {
+            let [x, y, z] = w.map(|i| pos[i]);
+            let nn = nrm(w);
+            !sliver(x, y, z) && nn.dot(side) > 0.0 && nn.dot(surf.normal((x + y + z) / 3.0, 0.12_f64.max(0.5 * longest(x, y, z)))) > 0.0
+        };
+        if std::env::var("FE_SKIN_DEBUG").is_ok() {
+            eprintln!("    flip sliver {t:?} with {u:?}: new edge on a triangle {has_cd}, {} {}", good(&p), good(&q));
+        }
+        if !has_cd && good(&p) && good(&q) && nrm(&p).dot(nrm(&q)) > 0.5 {
+            tris[k] = p;
+            tris[m] = q;
+            continue;
+        }
+        // its apex on the longest edge (a crack, the quad not convex): the neighbour split at
+        // the apex instead, the sliver gone (its two short edges walked as before)
+        let (p2, q2) = ([b, c, d], [c, a, d]);
+        if !has_cd && good(&p2) && good(&q2) {
+            tris[k] = p2;
+            tris[m] = q2;
         }
     }
 }

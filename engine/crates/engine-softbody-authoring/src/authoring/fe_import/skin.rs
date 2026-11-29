@@ -52,7 +52,7 @@ pub struct SkinReport {
     pub hull_fe_to_skin: [f64; 3],
     pub triangles: usize,
     pub hull_triangles: usize,
-    /// The whole skin's edge length p50 (m).
+    /// The body's skin edge length p50 (m), as the census measures C9's band.
     pub edge_p50_m: f64,
     /// The hard skin rules still failing (empty: all pass).
     pub failing: Vec<String>,
@@ -156,6 +156,18 @@ fn seam_nodes(d: &Draft, nodes: &[Vec<usize>], out: &BTreeSet<usize>) -> Vec<usi
     found
 }
 
+/// The apex of the first sliver triangle of the skin (the corner opposite its longest edge).
+fn sliver_apex(d: &Draft, out: &BTreeSet<usize>) -> Option<usize> {
+    d.tris.iter().find_map(|t| {
+        let p = t.n.map(|i| d.p(i));
+        if !skin_mesh::sliver(p[0], p[1], p[2]) {
+            return None;
+        }
+        let e = (0..3).max_by(|&i, &j| p[i].distance(p[(i + 1) % 3]).total_cmp(&p[j].distance(p[(j + 1) % 3]))).unwrap();
+        Some(t.n[(e + 2) % 3]).filter(|i| !out.contains(i))
+    })
+}
+
 /// Leave out node `i` and its mirror image (when that is a skin node too): the skins stay
 /// as symmetric as the nodes.
 fn leave_out(d: &Draft, i: usize, nodes: &[Vec<usize>], out: &mut BTreeSet<usize>) -> Vec<usize> {
@@ -208,6 +220,16 @@ pub fn build(d: &mut Draft, sites: &[Site], s: &Summary, surface: (Vec<Vec<Sampl
                 continue;
             }
             fails = skin_checks::failures(d);
+            if fails.is_empty() {
+                // a sliver left (C8): its apex lies on its longest edge, a node of a row that
+                // nearly lines up (a roof rail's); the skin is the same without it
+                if let Some(i) = sliver_apex(d, &out) {
+                    for j in leave_out(d, i, &nodes, &mut out) {
+                        rep.left_out.push((d.nodes[j].name.clone(), "sliver (C8)".into()));
+                    }
+                    continue;
+                }
+            }
             let Some((f, who)) = fails.first() else { break };
             let Some(i) = worst(d, who, &own, &out) else { break };
             if std::env::var("FE_SKIN_DEBUG").is_ok() {
@@ -235,7 +257,10 @@ pub fn build(d: &mut Draft, sites: &[Site], s: &Summary, surface: (Vec<Vec<Sampl
     }
     rep.fe_to_skin = whole(&samples, d);
     rep.triangles = d.tris.len();
-    let mut e: Vec<(usize, usize)> = d.tris.iter().flat_map(|t| [(t.n[0], t.n[1]), (t.n[1], t.n[2]), (t.n[2], t.n[0])]).map(|(a, b)| (a.min(b), a.max(b))).collect();
+    // C9's edge band is the census's body triangles' edge p50 (`beamng-authoring-census.md`
+    // §4, "body: triangle edge p50"): measured on the body's skin, as there
+    let shell = |t: &&DTri| d.groups[t.group].kind == super::classify::Kind::Body;
+    let mut e: Vec<(usize, usize)> = d.tris.iter().filter(shell).flat_map(|t| [(t.n[0], t.n[1]), (t.n[1], t.n[2]), (t.n[2], t.n[0])]).map(|(a, b)| (a.min(b), a.max(b))).collect();
     e.sort_unstable();
     e.dedup();
     let mut el: Vec<f64> = e.iter().map(|&(a, b)| d.len(a, b)).collect();
