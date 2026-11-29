@@ -313,15 +313,19 @@ pub fn place(s: &Summary, cls: &Classification, seeds: &[Vec<DVec3>], budget: &m
                 }
             } else {
                 let sym = !matches!(gr.kind, Kind::Door);
-                let n = budget.count(g).unwrap_or(0);
+                let mut n = budget.count(g).unwrap_or(0);
                 let mut sd = seeds[g].clone();
                 let (mut pts, mut st, mut sk) = settle(&c, &sd, n, budget.skin_most(g), sym, &|h: &[DVec3]| need(g, h));
                 // rulebook B3 by construction (panels with depth): a node with no node of its
                 // part off its plane takes one of the part's own nodes on its steel there
-                // (a frame only: closures and bumpers are held out of their plane by their rigidifiers,
-                // rulebook B15, and a unibody's shell by its bracing; on the five models only the
-                // Silverado's ladder frame had nodes with no frame node off their plane)
-                let rounds = if gr.kind == Kind::Frame { DEPTH_ROUNDS } else { 0 };
+                // (a frame and a bumper cover; closures and bumper beams are held out of their plane by
+                // their rigidifiers, rulebook B15, a unibody's shell by its bracing). A frame has no
+                // count band (N2, N3) and its count grows by these nodes: taken from its members'
+                // stations they softened the Silverado in S11 (crush 0.60 -> 0.71 m) with no reference
+                // to judge by; a cover keeps its count (N3). Rigidifiers on a cover were measured and
+                // rejected: its contact nodes lighter by their share, the Rogue created 10.5 J in S11
+                let frame = gr.kind == Kind::Frame;
+                let rounds = if frame || super::bumper::is_cover(gr.kind, &gr.name) { DEPTH_ROUNDS } else { 0 };
                 for _ in 0..rounds {
                     let more = depth_seeds(&c, &expand(&pts, sym), sym);
                     if more.is_empty() {
@@ -331,6 +335,14 @@ pub fn place(s: &Summary, cls: &Classification, seeds: &[Vec<DVec3>], budget: &m
                         eprintln!("depth: {} takes {} seeds {:?}", gr.name, more.len(), more);
                     }
                     // first: a hard rule (B3) before the members' and the surface's nodes
+                    if frame {
+                        let k = expand(&more, sym).len();
+                        n += k;
+                        if let Some(b) = budget.parts[g].as_mut() {
+                            b.count = n;
+                            b.yields.push(format!("B3: {k} nodes on the frame's own steel off the plane of nodes with none (nodes::depth_seeds), added to the count"));
+                        }
+                    }
                     sd.splice(0..0, more);
                     (pts, st, sk) = settle(&c, &sd, n, budget.skin_most(g), sym, &|h: &[DVec3]| need(g, h));
                 }

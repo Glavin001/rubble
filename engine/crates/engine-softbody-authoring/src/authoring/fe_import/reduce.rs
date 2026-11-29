@@ -84,7 +84,7 @@ pub const RIGID_LEAN: f64 = 0.58;
 /// right for the rest); a mirrored door's are its twin's mirrored.
 fn rigidifiers(cls: &Classification, d: &mut Draft) {
     for (g, gr) in cls.groups.iter().enumerate() {
-        if !matches!(gr.kind, Kind::Door | Kind::Hood | Kind::Trunk | Kind::Bumper) {
+        if !matches!(gr.kind, Kind::Door | Kind::Hood | Kind::Trunk | Kind::Bumper) || super::bumper::is_cover(gr.kind, &gr.name) {
             continue;
         }
         let pre = d.groups[g].prefix.clone();
@@ -126,11 +126,10 @@ fn rigidifiers(cls: &Classification, d: &mut Draft) {
             let hc = hc0 + depth * inward;
             k += 1;
             if gr.kind == Kind::Bumper {
-                // a bumper (its beam, one long horizontal box, and its cover) is long and low: its
-                // nodes and rigidifiers at its own height lie in one plane (rulebook B3: the Camry's
-                // front beam, spread 0.014; the rear covers of the Taurus and the Rogue, 0.003-0.019,
-                // with no rigidifiers). Its rigidifiers stand above and below its centreline,
-                // leaning 30 degrees from its middle, so every node is held out of that plane
+                // a bumper beam is one long horizontal box: its nodes and rigidifiers at its own
+                // height lie in one plane (rulebook B3: the Camry's front beam, spread 0.014). Its
+                // rigidifiers stand above and below its centreline, leaning 30 degrees from its
+                // middle, so every node is held out of that plane (a cover has none: `nodes::depth_seeds`)
                 for (j, s) in [(1, 1.0), (2, -1.0)] {
                     let q = hc + DVec3::Y * (s * RIGID_LEAN * depth);
                     let i = d.node(g, format!("{pre}rg{j}l"), q, false);

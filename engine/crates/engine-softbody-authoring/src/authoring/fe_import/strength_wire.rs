@@ -52,7 +52,9 @@ pub struct StrengthOptions {
 
 impl Default for StrengthOptions {
     fn default() -> Self {
-        StrengthOptions { enabled: true, braces: BraceMode::Small, crash_rate: false, stations: 16 }
+        // FE_CRASH_RATE=1: rule Y2's deck rate factor on, for measuring only (the owner's
+        // decision; off by default)
+        StrengthOptions { enabled: true, braces: BraceMode::Small, crash_rate: std::env::var("FE_CRASH_RATE").is_ok_and(|v| v == "1"), stations: 16 }
     }
 }
 
