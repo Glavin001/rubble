@@ -3702,11 +3702,330 @@ void gi_verdict_break(uint i, uint s, float scale, float3 contact, float depth, 
     }
 }
 
+// ---- The plug through the member and the striker's outcome (stress-ref strike_plug.rs) ----
+//
+// Opt-in, measurement options of the pulse's verdict (`gi_mode` 6 pulse_line, 7 pulse_plug;
+// `capability::PulseModel::{PulseLine, PulsePlug}`); `gi_verdict` hands them to `gp_verdict`
+// and nothing of the modes before changes. Only an in-step contact strike (its record's
+// direction is the contact normal).
+//   pulse_line  pulse, with the near field the cylinder about the contact force's line from
+//               the face struck through the member's depth `H` along it (`gi_depth` along the
+//               normal), of radius `H + a` (`a` the Hertz contact's radius at the strike),
+//               joined with pulse's sphere of `H`;
+//   pulse_plug  pulse_line, and the striker's in-step outcome: before the split the broken
+//               bonds' fracture work (`G A` each, their breaking family's) by an impulse
+//               between the striker and the structure (as `il_strike`'s); after it the
+//               striker and the plug (the pieces lying wholly within the cylinder by their
+//               chunks' centres and not static) leave together at the speed that keeps their
+//               momentum along the strike, when the striker's chunk is in the plug and every
+//               chunk its path through the member crosses is too (as `il_carry`'s):
+//     fr_gp_pieces   one thread per chunk: a piece holding a chunk of a struck structure
+//                    outside the cylinder is not the plug's;
+//     fr_gp_mass     one thread per chunk: the plug's mass, and whether the striker's chunk
+//                    and its path are in it;
+//     fr_gp_carry    one thread per chunk of the plug: its piece's velocity;
+//     fr_gp_striker  one thread per struck structure: the striker's velocity and place;
+//     fr_gp_clean    one thread per chunk: the marks and words back to 0.
+// Marks (`work`'s `w_carry`, free while the analytic strike is off: the in-step load path's
+// lists follow it): per chunk of a struck structure its slot + 1, `GP_OUT` outside the
+// cylinder, `GP_CROSSED` in the striker's path. Words: per piece `a_il(b)` + 0 (not the
+// plug's); per struck structure `a_il(s)` + 1 (`GP_GO`, `GP_HELD`), + 2 the plug's mass and
+// + 4 the fracture work (64-bit fixed point); `lp_body(s)` + 0 the structure's velocity
+// after the work (rubble's frame).
+
+static const uint GP_OUT = 0x80000000u;
+static const uint GP_CROSSED = 0x40000000u;
+static const uint GP_SLOT = 0x3fffffffu;
+static const uint GP_GO = 1;
+static const uint GP_HELD = 2;
+static const float GP_SCALE_E = 1024.0; // the fracture work's fixed point (J)
+
+// strike_plug.rs `in_cylinder`.
+bool gp_in_cylinder(float3 p, float3 contact, float3 axis, float depth, float radius)
+{
+    float3 d = p - contact;
+    float along = dot(d, axis);
+    return along >= -1e-6 && along <= depth + 1e-6 && length(d - axis * along) <= radius + 1e-6;
+}
+
+// strike_plug.rs `fracture_energy`: the bond's breaking family's `G A`.
+float gp_fracture_energy(JointMaterial mat, JointBond law, float4 idx, float3 q_lin, float3 q_ang, bool energy_rule)
+{
+    bool tension = idx.x >= idx.y;
+    float l_ts = tension ? idx.x : idx.y;
+    float g_ts = tension ? mat.energy.y : mat.energy.z;
+    float l_c = max(idx.z, idx.w);
+    float a = law.geom0.x;
+    bool crushing = l_c > l_ts;
+    if (energy_rule)
+    {
+        float kn = law.stiff0.x;
+        float ks = law.stiff0.y;
+        float psi_ts = 0.5 * ((ks > 0.0 ? (q_lin.x * q_lin.x + q_lin.y * q_lin.y) / ks : 0.0)
+            + (law.stiff0.z > 0.0 ? q_ang.x * q_ang.x / law.stiff0.z : 0.0)
+            + (law.stiff0.w > 0.0 ? q_ang.y * q_ang.y / law.stiff0.w : 0.0)
+            + (law.stiff1.x > 0.0 ? q_ang.z * q_ang.z / law.stiff1.x : 0.0)
+            + (q_lin.z > 0.0 && kn > 0.0 ? q_lin.z * q_lin.z / kn : 0.0));
+        float psi_c = q_lin.z < 0.0 && kn > 0.0 ? 0.5 * q_lin.z * q_lin.z / kn : 0.0;
+        float r_ts = l_ts > 1.0 && g_ts > 0.0 ? psi_ts / (g_ts * a * l_ts) : 0.0;
+        float r_c = l_c > 1.0 && mat.energy.w > 0.0 ? psi_c / (mat.energy.w * a * l_c) : 0.0;
+        crushing = r_c > r_ts;
+    }
+    return (crushing ? mat.energy.w : g_ts) * a;
+}
+
+// `gi_verdict_break` for `gi_mode` 6, 7: the near field the cylinder (`axis`, `radius`)
+// joined with the sphere of `depth`; the fracture work of a bond it breaks summed (mode 7).
+void gp_verdict_break(uint i, uint s, float scale, float3 contact, float3 axis, float depth, float radius, float local)
+{
+    uint4 bond = bonds[i];
+    LpBond b = lp_bond(i);
+    float r = length(b.centroid - contact);
+    if (r <= local)
+        return;
+    bool near = r <= depth || gp_in_cylinder(b.centroid, contact, axis, depth, radius);
+    float f = near ? params.gi_scale : scale;
+    float3 q_lin;
+    float3 q_ang;
+    st_force(b, bond.x, bond.y, CS_STATE, 0, q_lin, q_ang);
+    q_lin *= f;
+    q_ang *= f;
+    if (params.load_model == 1)
+    {
+        float3 b_lin;
+        float3 b_ang;
+        lp_force(b, bond.x, bond.y, 0, b_lin, b_ang);
+        q_lin += b_lin;
+        q_ang += b_ang;
+    }
+    Measures m = stress_measures(b.law, q_lin, q_ang);
+    JointMaterial mat = lp_material(b.law.ids.x);
+    float4 idx = failure_indices(mat, b.law, m, b.law.geom1.w);
+    bool broken = near ? max(max(idx.x, idx.y), max(idx.z, idx.w)) >= 1.0 : gi_energy_breaks(mat, b.law, idx, q_lin, q_ang);
+    if (broken)
+    {
+        work[w_alive() + i] = 0;
+        atom[a_dirty() + s].or(1u);
+        atom[a_counters() + C_FRAME_BROKEN].add(1u);
+        atom[a_counters() + C_BROKEN].add(1u);
+        event_broken(i);
+        atom[a_counters() + C_CS_BREAKS].add(1u);
+        if (params.gi_mode == 7 && radius >= 0.0)
+            add64(a_il(s) + 4, gp_fracture_energy(mat, b.law, idx, q_lin, q_ang, !near), GP_SCALE_E);
+    }
+}
+
+// `gi_verdict` for `gi_mode` 6, 7. A predicted strike (no contact row) is judged as by mode
+// 4: no cylinder, its local zone its local model's. Call in uniform control flow: it has
+// barriers.
+void gp_verdict(uint s, uint t, uint base, uint count)
+{
+    float scale = params.gi_scale * gi_factor(s, t, base, count);
+    device_group_barrier();
+    Quat sq;
+    float3 s_origin;
+    structure_pose(s, BODY_WORDS * s, sq, s_origin);
+    float4 r2 = lp[lp_body(s) + 2];
+    float4 r3 = lp[lp_body(s) + 3];
+    float4 r4 = lp[lp_body(s) + 4];
+    float4 r5 = lp[lp_body(s) + 5];
+    float3 contact = rotate(conj(sq), r2.xyz - s_origin);
+    float3 axis = rotate(conj(sq), r3.xyz);
+    uint entry = atom[a_cs(s) + 1].load() - 1;
+    bool instep = atom[a_cs(s) + 11].load() != 0;
+    // Every thread walks the same chunks (no write), before any bond breaks.
+    float local = instep ? 0.0 : r4.x;
+    float depth = instep && count > 0 ? gi_depth(entry, contact, axis) : local;
+    // The Hertz contact's radius (strike_plug.rs `hertz_contact_radius`), the record's pair.
+    float face = max(r4.y, 1e-3);
+    float v = max(r3.w, 1e-3);
+    float radius = -1.0;
+    if (instep)
+    {
+        float e_star = 1.0 / (1.0 / max(r4.z, 1.0) + 1.0 / geometry[3 * entry + 1].w);
+        float h0 = pow(15.0 * r4.x * v * v / (16.0 * e_star * sqrt(face)), 0.4);
+        radius = depth + sqrt(face * h0);
+    }
+    bool plug = group_uniform(params.gi_mode == 7 && instep ? 1u : 0u, t) != 0;
+    device_group_barrier();
+    for (uint j = t; j < count; j += GI_GROUP)
+    {
+        uint k = work[w_cs_list() + base + j];
+        if (plug)
+        {
+            // The chunk's place for the plug's pieces after the split, and whether the
+            // striker's path through the member crosses it (`il_crossed`, the stress frame).
+            uint mark = (s + 1) | (gp_in_cylinder(chunks[4 * k].xyz, contact, axis, depth, radius) ? 0u : GP_OUT);
+            if (k == entry || il_crossed(k, r2.xyz - r3.xyz * face, r3.xyz, depth + 2.0 * face, face))
+                mark |= GP_CROSSED;
+            work[w_carry() + k] = mark;
+        }
+        float4 range = ext[params.ext_chunks + 4 * k];
+        uint first = asuint(range.x);
+        uint n = asuint(range.y);
+        for (uint e = 0; e < n; e++)
+        {
+            uint i = adj_bond(first + e);
+            if (bonds[i].x == k && work[w_alive() + i] != 0)
+                gp_verdict_break(i, s, scale, contact, axis, depth, radius, local);
+        }
+    }
+    if (!plug)
+        return;
+    device_group_barrier();
+    if (t == 0 && atom[a_dirty() + s].load() != 0)
+    {
+        // The fracture work, from the striker into the structure (`il_impulse`): the
+        // striker's closing speed after it, `1/2 m (v^2 - v'^2) = E_f`.
+        float work_e = read64(a_il(s) + 4, GP_SCALE_E);
+        float m_s = r5.z;
+        uint sb = asuint(r4.w);
+        float v1 = sqrt(max(v * v - 2.0 * work_e / m_s, 0.0));
+        il_impulse(s, sb, m_s, r2.xyz, r3.xyz, m_s * (v - v1));
+        lp[lp_body(s)] = float4(bodies[BODY_WORDS * s + 3].xyz, 0.0);
+    }
+}
+
+// One thread per chunk, after the split: a piece holding a struck structure's chunk outside
+// the cylinder is not the plug's.
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void fr_gp_pieces(uint3 id: SV_DispatchThreadID)
+{
+    uint k = id.x;
+    if (k >= params.chunk_count)
+        return;
+    uint mark = work[w_carry() + k];
+    if (mark != 0 && (mark & GP_OUT) != 0)
+        atom[a_il(body_of(k))].store(1u);
+}
+
+// Whether chunk `k` (marked `mark`) is in the plug: its piece is not static and holds no
+// chunk outside the cylinder.
+bool gp_plug_chunk(uint k, uint mark)
+{
+    uint b = body_of(k);
+    return (mark & GP_OUT) == 0 && atom[a_il(b)].load() == 0 && bodies[BODY_WORDS * b].w > 0.0;
+}
+
+// One thread per chunk: the plug's mass per struck structure; whether the striker's chunk is
+// in it, and whether a chunk its path crosses is held outside it.
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void fr_gp_mass(uint3 id: SV_DispatchThreadID)
+{
+    uint k = id.x;
+    if (k >= params.chunk_count)
+        return;
+    uint mark = work[w_carry() + k];
+    if (mark == 0)
+        return;
+    uint s = (mark & GP_SLOT) - 1;
+    bool in_plug = gp_plug_chunk(k, mark);
+    if (in_plug)
+        add64(a_il(s) + 2, chunks[4 * k].w, params.scale_m);
+    if (k == atom[a_cs(s) + 1].load() - 1 && in_plug)
+        atom[a_il(s) + 1].or(GP_GO);
+    if ((mark & GP_CROSSED) != 0 && !in_plug)
+        atom[a_il(s) + 1].or(GP_HELD);
+}
+
+// The common speed along the strike of the striker and struck structure `s`'s plug
+// (strike_plug.rs `exchange`'s meeting, after the work), and whether they leave together.
+bool gp_exchange(uint s, out float3 d, out float3 v_wall, out float v_r, out float closing)
+{
+    d = to_rubble(lp[lp_body(s) + 3].xyz);
+    v_wall = lp[lp_body(s)].xyz;
+    float m_s = lp[lp_body(s) + 5].z;
+    float plug_mass = read64(a_il(s) + 2, params.scale_m);
+    uint sb = asuint(lp[lp_body(s) + 4].w);
+    closing = max(dot(bodies[BODY_WORDS * sb + 3].xyz - v_wall, d), 0.0);
+    v_r = m_s * closing / (m_s + plug_mass);
+    return atom[a_il(s) + 1].load() == GP_GO && plug_mass > 0.0;
+}
+
+// One thread per chunk of a plug: its piece leaves at the common speed (every thread of a
+// piece writes the same value; the striker is written by `fr_gp_striker`, after).
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void fr_gp_carry(uint3 id: SV_DispatchThreadID)
+{
+    uint k = id.x;
+    if (k >= params.chunk_count)
+        return;
+    uint mark = work[w_carry() + k];
+    if (mark == 0 || !gp_plug_chunk(k, mark))
+        return;
+    uint s = (mark & GP_SLOT) - 1;
+    float3 d;
+    float3 v_wall;
+    float v_r;
+    float closing;
+    if (!gp_exchange(s, d, v_wall, v_r, closing))
+        return;
+    uint pb = body_of(k);
+    for (uint region = 0; region < 2; region++)
+        bodies[BODY_WORDS * (pb + region * params.max_bodies) + 3].xyz = v_wall + d * v_r;
+}
+
+// One thread per struck structure: the striker leaves with its plug; met at `t_in` within
+// the step, closing at its speed until then, it is moved on by `(closing - v_r) t_in` along
+// the strike, where it would be at the step's end (`il_carry`).
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void fr_gp_striker(uint3 id: SV_DispatchThreadID)
+{
+    if (id.x >= atom[a_counters() + C_CS_BODIES].load())
+        return;
+    uint s = work[w_cs_bodies() + id.x];
+    float3 d;
+    float3 v_wall;
+    float v_r;
+    float closing;
+    if (!gp_exchange(s, d, v_wall, v_r, closing))
+        return;
+    uint sb = asuint(lp[lp_body(s) + 4].w);
+    float t_in = clamp(lp[lp_body(s) + 5].w, 0.0, params.dt);
+    float3 shot_v = bodies[BODY_WORDS * sb + 3].xyz + d * (v_r - closing);
+    float3 shot_p = bodies[BODY_WORDS * sb].xyz + d * ((closing - v_r) * t_in);
+    for (uint region = 0; region < 2; region++)
+    {
+        uint at = BODY_WORDS * (sb + region * params.max_bodies);
+        bodies[at].xyz = shot_p;
+        bodies[at + 3].xyz = shot_v;
+    }
+}
+
+// One thread per chunk: the marks and the plug's words back to 0.
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void fr_gp_clean(uint3 id: SV_DispatchThreadID)
+{
+    uint k = id.x;
+    if (k >= params.chunk_count)
+        return;
+    uint mark = work[w_carry() + k];
+    if (mark == 0)
+        return;
+    work[w_carry() + k] = 0;
+    atom[a_il(body_of(k))].store(0u);
+    uint s = (mark & GP_SLOT) - 1;
+    for (uint w = 1; w < 6; w++)
+        atom[a_il(s) + w].store(0u);
+    lp[lp_body(s)] = float4(0.0);
+}
+
 // `fr_gi_solve`'s verdict for `gi_mode` 3, 4, 5, after its solve (thread `t` of struck
 // structure `s`'s group; its chunks `count` from `base`). Call in uniform control flow: it
 // has barriers.
 void gi_verdict(uint s, uint t, uint base, uint count)
 {
+    // The plug through the member (`gi_mode` 6, 7): `gp_verdict`.
+    if (params.gi_mode >= 6)
+    {
+        gp_verdict(s, t, base, count);
+        return;
+    }
     float scale = params.gi_scale;
     if (params.gi_mode != 5)
     {

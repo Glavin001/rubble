@@ -138,7 +138,9 @@ fn fracture_flag(flag: &str, v: &str) -> bool {
                 "split" => Some(ImpactResponse { pulse: PulseModel::Split, ..ImpactResponse::default() }),
                 "pulse" => Some(ImpactResponse { pulse: PulseModel::Pulse, ..ImpactResponse::default() }),
                 "energy" => Some(ImpactResponse { pulse: PulseModel::Energy, ..ImpactResponse::default() }),
-                _ => panic!("--impact-response {v}: off, static, dynamic, split, pulse or energy"),
+                "pulse_line" => Some(ImpactResponse { pulse: PulseModel::PulseLine, ..ImpactResponse::default() }),
+                "pulse_plug" => Some(ImpactResponse { pulse: PulseModel::PulsePlug, ..ImpactResponse::default() }),
+                _ => panic!("--impact-response {v}: off, static, dynamic, split, pulse, energy, pulse_line or pulse_plug"),
             }
         }
         _ => return false,
