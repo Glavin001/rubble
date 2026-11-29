@@ -589,56 +589,71 @@ pairs; byte-identical geometry on the second run. PASS, 2 s.
 
 ### Real models (2026-11-28, local, not committed; 300 k budget, the reduction's groups)
 
-Closed solids (method step 8). Paint distance is the outer face's p99 to the FE surface.
+Closed solids spent by what is seen (method steps 5, 7-9). Paint distance is the outer face's
+p99 to the FE surface; pokes are inner and rim samples in front of their own outer face, on
+the exterior looks (paint, glass, trim, chrome, lamps); time is the whole mesh step, two
+models running at once on the Mac.
 
-| model | final triangles | outer / inner / rim | closed solids | open / non-manifold / misoriented edges | solids of negative volume | body / front door / hood paint p99 (mm) | worst paint mesh p99 (mm) | inner samples in front of their own outer face | time (mesh) |
-|---|---|---|---|---|---|---|---|---|---|
-| 2012 Camry | 298,764 | 108,993 / 78,385 / 111,426 | 4,695 of 4,695 | 0 / 0 / 0 | 22 | 2.08 / 3.70 / 0.72 | subframe_rear 12.9 | 5,248 of 109,588 | 221 s |
-| 2010 Yaris (CCSA detailed) | 294,830 | 120,679 / 80,193 / 93,970 | 3,575 of 3,575 | 0 / 0 / 0 | 19 | 0.95 / 0.74 / (in body) | hub2_FL 6.5 | 1,835 of 109,831 | 122 s |
-| 2020 Rogue | 281,152 | 105,186 / 73,778 / 102,220 | 3,760 of 3,760 | 0 / 0 / 0 | 27 | 2.73 / 3.28 / 1.13 | hub_RR 6.7 | 5,165 of 107,382 | 237 s |
-| 2007 Silverado (CCSA detailed) | 298,925 | 128,534 / 83,464 / 86,940 | 2,035 of 2,035 | 0 / 0 / 0 | 17 | 0.84 / 0.79 / 0.61 | bumper_front 10.0 | 3,845 of 88,830 | 103 s |
-| 1996 Neon | 292,128 | 168,926 / 68,822 / 54,380 | 1,146 of 1,146 | 0 / 0 / 0 | 2 | 0.17 / 0.14 / 0.13 | bumper_front 0.2 | 387 of 64,225 | 49 s |
+| model | final triangles | outer / inner / rim | closed solids | open / non-manifold / misoriented edges | inside-out solids | worst paint mesh p99 (mm) | exterior pokes (samples, max mm) | time |
+|---|---|---|---|---|---|---|---|---|
+| 2012 Camry | 291,764 | 139,067 / 98,733 / 53,964 | 2,381 of 2,381 | 0 / 0 / 0 | 0 | hub2_RL 1.94 | 359 of 51,945, 3.1 | 183 s |
+| 2010 Yaris (CCSA detailed) | 297,870 | 153,424 / 95,830 / 48,616 | 2,019 of 2,019 | 0 / 0 / 0 | 0 | hub_RL 0.99 | 219 of 48,325, 3.3 | 113 s |
+| 2001 Taurus (NCAC) | 290,260 | 165,922 / 86,682 / 37,656 | 1,389 of 1,389 | 0 / 0 / 0 | 0 | hub2_FL 0.93 | 315 of 58,769, 4.0 | 85 s |
+| 2020 Rogue | 293,676 | 148,138 / 91,042 / 54,496 | 2,162 of 2,162 | 0 / 0 / 0 | 0 | hub_RR 1.61 | 243 of 53,588, 3.2 | 208 s |
+| 2007 Silverado (CCSA detailed) | 291,860 | 148,966 / 96,688 / 46,206 | 1,191 of 1,191 | 0 / 0 / 0 | 0 | frame 0.74 | 322 of 55,619, 10.8 | 84 s |
+| 1996 Neon | 287,380 | 176,370 / 79,714 / 31,296 | 556 of 556 | 0 / 0 / 0 | 0 | body 0.21 | 14 of 41,538, 0.6 | 43 s |
 
-The budget split: the outer faces get 36-58 % of the triangles, the inner faces 23-28 %, the
-rims 19-39 %. Paint, for example the Camry's: 55,867 outer, 41,495 inner, 51,490 rim; the
-inner faces come out at 0.4-0.7 of the outer, not the 0.3 asked, because a sheet's inner face
-keeps every border vertex (at least one triangle per border edge) and pieces under 24
-triangles keep their own topology. A closed solid costs about three triangles per open border
-edge, and an FE car is hundreds to thousands of separate stamped sheets (the Camry
-4,700 pieces after splitting at flanges), so the closing takes 42-64 % of the budget and the
-outer faces have about half the triangles the single sheets had (the Camry's 232 k outer with
-48 k walls before).
+Paint p99 by part (mm), before (the first closed solids, one solid per sheet) -> now:
 
-Seen in the stills (`~/Development/rubble-artifacts/fe-import/visual-solid/<model>/`): the
-sections (`section`, `section_door`, `section_sill`, each solid's cut capped in red) show
-every panel as a band of its drawn thickness: the door's outer skin and inner panel meeting
-at the hem, the sill's rocker panels, the floor; `door_inside` the inner panel's access holes
-with their walls; `hood_below` and `hood_edge` the hood's inner panel and its front edge's
-rim; `shut_line` the edges either side of the door gap. The cars read as before from outside
-(`front_34`, `side`).
+| model | body | front doors | rear doors | hood | trunk lid | front / rear bumper |
+|---|---|---|---|---|---|---|
+| Camry | 2.08 -> 0.87 | 3.70, 3.93 -> 0.87, 0.83 | 1.95, 1.91 -> 0.88, 0.89 | 0.72 -> 0.79 | 1.02 -> 0.78 | 0.67, 0.46 -> 0.81, 0.81 |
+| Yaris | 0.95 -> 0.64 | 0.74, 0.72 -> 0.65, 0.65 | 0.75, 0.72 -> 0.74, 0.79 | (in body) | 0.56 -> 0.72 | 0.74, 0.32 -> 0.67, 0.61 |
+| Taurus | 0.64 -> 0.54 | 0.58, 0.59 -> 0.52, 0.55 | 0.78, 0.78 -> 0.55, 0.50 | 0.33 -> 0.68 | 0.36 -> 0.72 | 0.65, 0.37 -> 0.63, 0.63 |
+| Rogue | 2.73 -> 1.19 | 3.28, 3.58 -> 1.42, 1.12 | 1.62, 1.62 -> 1.10, 0.97 | 1.13 -> 1.10 | 1.15 -> 1.06 | 2.84, 1.11 -> 1.21, 1.08 |
+| Silverado | 0.84 -> 0.59 | 0.79, 0.80 -> 0.70, 0.69 | 0.96 (RR) -> 0.65 | 0.61 -> 0.73 | 0.39 -> 0.73 | 9.99, 1.28 -> 0.23, 0.59 |
+| Neon | 0.17 -> 0.21 | 0.14, 0.15 -> 0.19, 0.20 | 0.14 -> 0.19, 0.20 | 0.13 -> 0.16 | 0.15 -> 0.17 | 0.20, 0.14 -> 0.14, 0.07 |
+
+The single sheets before closing had the Camry's and Rogue's doors at 0.75-0.79 mm and the
+bodies at 1.1 and 3.2 mm: the Camry is back near them, the Rogue's body is better and its
+front doors 0.3-0.6 mm short. The paint is evened towards one error (step 9), so parts that
+were finer than the rest (hoods, trunk lids, rear bumpers) gave triangles to the worst ones.
+
+Where the triangles went (Camry): 4,695 solids -> 2,381 (closed pieces kept as they are,
+2,467 pieces seen in no pass not drawn, fragments after decimation); 23,161 of 50,143 border
+vertices pinched (40-46 % on every model); rims 111 k -> 54 k; outer faces 109 k -> 139 k
+(47 % of the total, from 36 %); the Rogue's 105 k -> 148 k.
+The inner faces stay at 0.6-0.7 of the outer: an inner face needs one triangle per border
+edge of its outer face, and the FE bodies have 25-50 k border vertices after simplification.
+The inside-out solids were three kinds, all fixed: closed sheet parts drawn with an inner face
+(the Camry's spindles and door foam: the inner face was a cavity inside), closed FE solids the
+visibility vote turned (now turned out by volume), and specks folded on themselves (redrawn
+thinner, or not drawn when still inside out at a tenth of their thickness).
+
+Seen in the stills (`~/Development/rubble-artifacts/fe-import/visual-solid2/<model>/`):
+`front_34`, `rear_34`, `side` read as before from outside, the Camry's dark notch low on the
+front door no longer shows (it went with the first change, pinched borders; which piece
+it was is not traced); `grille` (the Silverado) the slatted grille as a lattice of slats with thickness
+and the bumper smooth, no dents; `section_door` and `section_sill` the panels as bands of their
+thickness, the door's skin and inner panel meeting at the hem with no rim there.
 
 What is wrong, plainly:
-- **Fewer outer triangles where the closing costs most.** The Camry's and the Rogue's doors
-  went from 0.75-0.79 mm p99 to 3.3-3.7 mm, their bodies from 1.1 and 3.2 to 2.1 and 2.7 mm;
-  the Silverado's front bumper (a chrome bumper and a slatted grille in one mesh, 305 pieces)
-  from 0.8 to 10 mm, and it shows: blotchy dents in the lower bumper in `front_34`. The Camry's
-  door cards (interior) are shards. The Yaris, the Silverado's body and doors and the whole
-  Neon are as good as or better than before (the Neon's paint 0.04 -> 0.2 mm p99).
-- **Inner faces in front of their own outer face**: 0.6-4.8 % of the samples, up to 2-4 mm
-  (the doors' hems, where outer skin and folded flange are one sheet a millimetre apart;
-  hub and underbody brackets folded tighter than their thickness; 10-22 mm on a few interior
-  and grille pieces). The gap clamp cut most of it; what is left is mostly hidden inside the
-  hem.
-- **Solids of negative volume**: 2-27 of 1,100-4,700 per car (sheets curled tighter than their
-  thickness, which turn inside out, and FE solids whose surface the visibility vote turned).
-- **Seams between looks inside a part** stay coincident on the outer face, but each side has
-  its own rim there: two walls back to back, hidden.
+- **Interior door cards are still shards** (the Camry's `door_inside`). Not the closing: the
+  decimation. A door card mesh is 21 FE parts (the trim panels and, seen through the glass,
+  the window regulator's steel brackets), 45-50 k seen FE triangles, and gets about 1,100
+  outer triangles (interior weight 0.28; collapse stalls there). With the interior weight at
+  0.7 the cards do not change (collapse stalls at the same count) and the paint loses
+  0.1-0.2 mm, so the weights are kept. What would fix it: the cards' own budget floor or
+  splitting the regulator steel into its own mesh, decided by measuring next.
+- **Pokes**: 0.3-0.8 % of exterior samples still lie in front of their own outer face, the
+  worst 2-4 mm on the doors' window frames (closed-section sashes), A/B-pillar trim, the
+  Taurus's radiator (in its front bumper's trim) and 10.8 mm on the Silverado's frame trim.
+  Most are rim samples at a seen border that bends tighter than the drawn thickness.
+- The Rogue's front doors 1.1-1.4 mm, its rear quarter shows small dents in `rear_34`.
+- Hoods, trunk lids and rear bumpers are coarser than before (0.3-0.6 -> 0.7-1.0 mm): the
+  evening gives their triangles to the worst parts.
 - The rest as before: no deck models a lamp lens as its own part; grilles are painted where
   the deck makes them steel or large plastic; the Rogue's windscreen is three meshes.
-
-Not done: a door's outer skin and inner panel closed into one shell round the cavity (they
-are two solids meeting at the hem, see step 8); a cheaper closure (an inner face that need
-not keep every border vertex) is what would give the outer faces their triangles back.
 
 ## Binding the visual mesh
 
