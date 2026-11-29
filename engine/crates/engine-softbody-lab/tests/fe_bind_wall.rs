@@ -2,10 +2,11 @@
 //! `box_visual`) converted with its paint bound (`fe_import::convert_with`), written as
 //! `fe_convert` writes a car folder, and crashed in S11 (56.3 km/h full-width rigid wall, CPU
 //! reference) through `fe_bind_check`'s own path (`--crash`): the deepest painted panel or trim
-//! vertex in the wall is within [`LEAD`] of the deepest node at 60 ms and at the end. The
-//! binding's V10 bound: past a plane its nodes stop at, a deforming vertex goes at most its
-//! offset off them; the box car's painted front leads its part's front-most nodes by 54 mm (a
-//! fascia with no node under it), so the paint may be that much ahead of the nodes, no more.
+//! vertex in the wall is within [`LEAD`] of the deepest node at 60 ms and at the end. The box
+//! car's painted front leads its part's front-most nodes by 54 mm (a fascia with no node under
+//! it), so the paint may be that much ahead of the nodes, no more. Measured (2026-11-29): 0 mm
+//! at 60 ms and the end with V10 (paint out of the skin's reach on its part's volume fit); 74 mm
+//! before V10 (`FE_BIND_REACH=0`), which fails it.
 //! Wheels (one frame on their hub; the raycast wheel has no wall contact) are reported apart.
 //!
 //! `cargo test --release -p engine-softbody-lab --test fe_bind_wall -- --nocapture`

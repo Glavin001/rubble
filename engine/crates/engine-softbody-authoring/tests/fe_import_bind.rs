@@ -156,12 +156,14 @@ fn forward(c: &fe_import::Converted, desc: &engine_softbody::desc::SoftVehicleDe
 /// The Camry's fault at its lowest level, without a solver: the car's nodes move toward a plane
 /// and those that reach it stop at it (a wall's crush: the front stopped, the cabin still
 /// going; and the same from the side), and no paint vertex may go further past the plane than
-/// it led its own nodes at rest. The binding's rule (V10) proves it: a deforming vertex's
-/// position weights are each at least 0 and sum to 1, so it is its offset from a point in the
-/// convex hull of its nodes, and past any plane those nodes stay behind it goes at most the
-/// offset's length. Checked here per vertex against the sidecar's own offsets, and every
-/// deforming vertex's weights checked non-negative; the wheels' pieces (one frame on their
-/// hub: rigid, not under the rule) are reported apart.
+/// it led its own nodes at rest. The binding's rule (V10): a paint vertex the skin's nodes do
+/// not reach rides the volume fit over all its part's nodes. Checked: the body's paint, front,
+/// goes at most [`LEAD_TOL`] further past the plane than it leads its part's nodes at rest (its
+/// distance from their hull, `bind::lme`); any vertex whose position weights are all at least 0
+/// goes at most its offset (the convex bound, proved). Printed, not asserted (open): the
+/// hood's front edge, an affine sheet within the skin's reach, goes 31 mm past its lead at a
+/// 0.1 m push, and the side push's rear corner of the body (no node outboard of it) goes 108 mm
+/// past its lead. The wheels' pieces (one frame on their hub) are reported apart.
 ///
 /// Before V10 (one sheet over the body's skin nodes for the body's paint, affine weights of
 /// both signs) the body's lower front corner, on the plane at rest and 54 mm ahead of its
@@ -222,7 +224,7 @@ fn paint_ahead_of_its_nodes_stops_where_its_nodes_stop() {
                 "{dir} pushed {push} m: deepest deforming vertex {:.0} mm past the plane ({}, led its part {:.0} mm at rest); most past its proved bound {:.1} mm ({}); most past its part lead {:.0} mm ({}); wheels' pieces {:.0} mm ({}); nodes 0",
                 deep * 1e3, name(at), lead[at] * 1e3, over * 1e3, name(ov), over_lead * 1e3, name(ol), wheel * 1e3, name(wh)
             );
-            println!("  convex vertices (V10, out of the skin's reach): most past their offset {:.1} mm ({}); the body's paint most past its own lead {:.0} mm", over * 1e3, name(ov), fascia * 1e3);
+            println!("  vertices on convex weights: most past their offset {:.1} mm ({}); the body's paint most past its own lead {:.0} mm", over * 1e3, name(ov), fascia * 1e3);
             if over > 0.001 {
                 worst.push(format!("{dir} pushed {push} m: {} {:.1} mm further past the plane its nodes stop at than its offset off them (convex weights)", name(ov), over * 1e3));
             }

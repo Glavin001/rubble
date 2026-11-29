@@ -12,20 +12,20 @@
 //! |---|---|
 //! | `rigid` (lamps, tyres, rims, brakes), a lump's meshes when its own beams never yield or no fit within [`AMP_MAX`] exists (engine, seats, tank, subframes: V4), or a part of fewer than [`flexskin::MIN_NODES`] nodes (a hub's four) | one frame for the piece: [`flexskin::bind_rigid`], or on four nodes the affine field of their tetrahedron ([`frame_bind`]) |
 //! | glass | [`flexskin::bind_with`] at the rulebook's glass bound (V3, [`gen3::GLASS_AMP_MAX`]) |
-//! | outer paint (look `paint`) | by its pieces ([`components`]): those over the part's skin ([`over_skin`]) a sheet over the part's nodes on the outer collision skin (V2, [`flexskin::bind_sheet`]) within [`AMP_MAX`]; where none exists (too few skin nodes, or a sheet that extrapolates past it), the volume fit below (reported); pieces far from the skin (V8's reach) the volume fit's frame on convex weights over the part's nodes; within a sheet, per vertex, the same where the skin does not reach (V10, below) |
+//! | outer paint (look `paint`) | by its pieces ([`components`]): those over the part's skin ([`over_skin`]) a sheet over the part's nodes on the outer collision skin (V2, [`flexskin::bind_sheet`]) within [`AMP_MAX`]; where none exists (too few skin nodes, or a sheet that extrapolates past it), the volume fit below (reported); pieces far from the skin (V8's reach) the volume fit below; within a sheet, per vertex, the volume fit where the skin does not reach (V10, below) |
 //! | the rest (jambs, trim, interior, underbody, structure) | the volume fit over the part's nodes within [`AMP_MAX`] ([`flexskin::bind_with`]); where none exists, without the bound (reported) |
 //!
 //! V10, per vertex: a sheet vertex the skin's nodes do not reach (its distance from their
 //! convex hull, [`lme`], more than [`REACH_M`] beyond its distance from all its part's nodes'
 //! hull; blended over [`REACH_BAND`] so the seam does not tear: a fascia ahead of the skin)
-//! takes **convex position weights over its part's nearest nodes** ([`lme`]: each at least 0,
-//! summing to 1), as do pieces off the skin (V8's reach); within the skin's reach the sheet's
-//! own affine weights. The frame (∂A/∂T, ∂A/∂B) stays the affine fits', its first tangent
-//! turned to the vertex's offset ([`mix`]). The bound it proves: a vertex on convex weights is
-//! its offset from a point in the convex hull of its nodes, so **past any plane its nodes stay
-//! behind it goes at most its offset's length**, its rest distance from that hull (the report's
-//! `lead_max_m` bounds it). Convex weights everywhere (`FE_BIND_CONVEX=1`) prove it for every
-//! vertex but were measured worse on the real models (deeper and stretched: [`convex`]).
+//! takes **the volume fit over all its part's nodes** (its affine weights and frame), so it
+//! moves with the part's nodes nearest it, not with skin nodes the crush never reaches; within
+//! the skin's reach the sheet's. The frame's first tangent is turned to the vertex's offset
+//! ([`mix`]). No bound is proved for affine weights (a weight below 0 on a node behind a plane
+//! carries the vertex past it); it is measured (`tests/fe_import_bind.rs`: the box car's
+//! fascia stays within its rest lead over its part's nodes at every push). Convex weights
+//! ([`lme`], `FE_BIND_CONVEX=1`) prove it (past any plane its nodes stay behind, a vertex goes
+//! at most its offset) but were measured worse on the real models ([`convex`]).
 //!
 //! Every fit reproduces the rest pose exactly (its offset is measured with the quantised
 //! weights) and any rigid motion of its nodes; [`BindReport`] says how exactly, how far each
@@ -591,12 +591,15 @@ fn bind_mesh(mi: &MeshInfo, class: Option<PartClass>, stiff: bool, pool: &[u32],
                             let share = smooth((x.distance(p_s) - x.distance(p_v) - REACH_M) / REACH_BAND);
                             if share > 0.0 {
                                 moved += 1;
-                                // Out of the skin's reach the part's nearest nodes carry the
-                                // vertex by convex weights (no extrapolation from nodes the
-                                // crush does not reach: past a plane they stop at, at share 1 it
-                                // goes at most its offset); the sheet's own affine weights within.
-                                let pa = if convex() { a_s.iter().map(|&(j, w)| (j, w * (1.0 - share))).collect() } else { affine(&v[k], 1.0 - share) };
-                                let pb: Vec<(u32, f64)> = a_v.iter().map(|&(j, w)| (j, w * share)).collect();
+                                // Out of the skin's reach the part's nodes carry the vertex by
+                                // the volume fit's own affine weights (not skin nodes the crush
+                                // never reaches); the sheet's within, blended across the seam.
+                                // FE_BIND_CONVEX=1: both convex (measuring).
+                                let (pa, pb): (Vec<(u32, f64)>, Vec<(u32, f64)>) = if convex() {
+                                    (a_s.iter().map(|&(j, w)| (j, w * (1.0 - share))).collect(), a_v.iter().map(|&(j, w)| (j, w * share)).collect())
+                                } else {
+                                    (affine(&v[k], 1.0 - share), affine(&vv[k], share))
+                                };
                                 a = pa;
                                 for (j, w) in pb {
                                     match a.iter_mut().find(|e: &&mut (u32, f64)| e.0 == j) {
@@ -759,12 +762,7 @@ fn bind_pieces(m: &crate::glb::Mesh, mi: &MeshInfo, class: Option<PartClass>, st
         let (mem, over) = (mem, *over);
         let pv: Vec<Vec3> = mem.iter().map(|&i| vp[i]).collect();
         let pn: Vec<Vec3> = mem.iter().map(|&i| vn[i]).collect();
-        let (mut v, method, s, note, u) = bind_mesh(mi, class, stiff, pool, on_skin, skin_tris, rest, &pv, &pn, over)?;
-        // Pieces off the skin (V8's reach) on their part's nearest nodes by convex weights
-        // (V10), as a sheet's vertices out of its reach.
-        if !over && method == Method::Volume && !convex() && !affine_only() {
-            v = lme_all(v, pool, rest, &pv, &pn)?;
-        }
+        let (v, method, s, note, u) = bind_mesh(mi, class, stiff, pool, on_skin, skin_tris, rest, &pv, &pn, over)?;
         for (&i, x) in mem.iter().zip(v) {
             out[i] = x;
         }
