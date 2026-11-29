@@ -216,6 +216,68 @@ fn depth_in(boxes: &[(Vec3, Vec3)], p: &[Vec3]) -> f32 {
     d
 }
 
+/// How far `q` is inside the boxes along the nearest face (negative: outside, the distance
+/// to the nearest face's plane where only that axis is outside).
+fn signed_depth(boxes: &[(Vec3, Vec3)], q: Vec3) -> f32 {
+    boxes.iter().map(|(c, h)| (*h - (q - *c).abs()).min_element()).fold(f32::MIN, f32::max)
+}
+
+/// `--probe N`: for the N deepest pieces, their deepest vertex's skin: each entry's node, its
+/// weight, where the node is at rest and now (and how deep in the wall), what the weights put
+/// together (Σ A q) and what the frame's offset adds, and the piece's nearest nodes of any
+/// part. This is how a paint vertex is carried past where its nodes go.
+fn probe(car: &Car, boxes: &[(Vec3, Vec3)], now: &[Vec3], q: &[Vec3], n: usize) {
+    let v = &car.vis;
+    let rest: Vec<Vec3> = v.node_rest.iter().map(|r| Vec3::from_array(*r)).collect();
+    let pieces = piece_of(v);
+    let mut deep: std::collections::BTreeMap<usize, (f32, usize)> = Default::default();
+    for (i, x) in q.iter().enumerate() {
+        let d = signed_depth(boxes, *x);
+        let e = deep.entry(pieces[i]).or_insert((f32::MIN, i));
+        if d > e.0 {
+            *e = (d, i);
+        }
+    }
+    let mut by: Vec<(usize, (f32, usize))> = deep.into_iter().collect();
+    by.sort_by(|a, b| b.1 .0.total_cmp(&a.1 .0));
+    let name = |j: u32| car.desc.nodes.get(j as usize).map_or("?".to_string(), |d| d.name.clone());
+    let f = |p: Vec3| format!("({:.3}, {:.3}, {:.3})", p.x, p.y, p.z);
+    for (pc, (d, i)) in by.into_iter().take(n) {
+        let (s, e) = (v.wt_start[i] as usize, v.wt_start[i + 1] as usize);
+        let x0 = Vec3::from_array(v.positions[i]);
+        println!("PROBE {} vertex {i}: {:.0} mm in the wall, rest {}, now {}", v.pieces[pc].0, d * 1e3, f(x0), f(q[i]));
+        let (mut p0, mut p1, mut u0, mut u1) = (Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, Vec3::ZERO);
+        let mut amp = 0f32;
+        let mut ents: Vec<(f32, u32)> = (s..e).map(|k| (v.wt_w[k][0], v.wt_node[k])).collect();
+        for k in s..e {
+            let j = v.wt_node[k] as usize;
+            p0 += rest[j] * v.wt_w[k][0];
+            p1 += now[j] * v.wt_w[k][0];
+            u0 += rest[j] * v.wt_w[k][1];
+            u1 += now[j] * v.wt_w[k][1];
+            amp += v.wt_w[k][0].abs();
+        }
+        ents.sort_by(|a, b| b.0.abs().total_cmp(&a.0.abs()));
+        let off = Vec3::from_array(v.wt_off[i]);
+        let turn = u0.normalize().dot(u1.normalize()).clamp(-1.0, 1.0).acos().to_degrees();
+        println!(
+            "  {} entries, Σ|A| {amp:.2}; Σ A q at rest {} now {} (depth {:.0} mm); offset {:.0} mm, its frame turned {turn:.0}°",
+            e - s, f(p0), f(p1), signed_depth(boxes, p1) * 1e3, off.length() * 1e3
+        );
+        for (a, j) in ents.iter().take(8) {
+            let j = *j as usize;
+            println!(
+                "    {:<10} A {a:+.3}  rest {} now {} depth {:+.0} mm, {:.2} m from the vertex at rest",
+                name(j as u32), f(rest[j]), f(now[j]), signed_depth(boxes, now[j]) * 1e3, rest[j].distance(x0)
+            );
+        }
+        let mut near: Vec<(f32, usize)> = rest.iter().enumerate().map(|(j, p)| (p.distance(x0), j)).collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let line: Vec<String> = near.iter().take(4).map(|(dd, j)| format!("{} {:.2} m (depth now {:+.0} mm)", name(*j as u32), dd, signed_depth(boxes, now[*j]) * 1e3)).collect();
+        println!("  nearest nodes of any part: {}", line.join(", "));
+    }
+}
+
 /// The collision skin's own triangles' stretch (the physics the paint follows), the same
 /// measure as [`stretch`].
 fn skin_stretch(tris: &[[u32; 3]], rest: &[Vec3], now: &[Vec3], label: &str) -> serde_json::Value {
@@ -357,6 +419,9 @@ fn run() -> Result<(), String> {
                 by.sort_by(|x, y| y.1 .0.total_cmp(&x.1 .0));
                 let pj: Vec<_> = by.iter().map(|(k, (d, i))| json!({"piece": k, "depth_m": d, "rest": at(*i)})).collect();
                 st.push(json!({"label": format!("depth, {label}"), "paint_m": dp, "node_m": dn, "pieces": pj}));
+                if let Some(n) = opt("--probe").and_then(|x| x.parse::<usize>().ok()) {
+                    probe(&car, &boxes, p, &q, n);
+                }
             }
             drawn.push(q);
         }
