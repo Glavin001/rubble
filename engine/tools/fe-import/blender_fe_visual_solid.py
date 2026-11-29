@@ -1,7 +1,8 @@
 """Closed solid panels for the visual mesh (rules section 8 V6).
 
-Each sheet of a render mesh (its outer face: the decimated FE mid-surface, oriented so the
-side the visibility passes saw faces out) becomes a closed solid:
+The primitives of closing (`blender_fe_visual_close.py` uses them): each sheet of a render
+mesh (its outer face: the decimated FE mid-surface, oriented so the side the visibility
+passes saw faces out) becomes a closed solid:
 
 * outer face: the decimated sheet itself, untouched (paint stays on the FE surface);
 * inner face: a copy of the sheet decimated further with its open borders and its
@@ -204,117 +205,6 @@ def _group(F, nf, start, end, e1, e2):
     orig = np.zeros(int(newv.max()) + 1, np.int64)
     orig[newv] = np.concatenate([F[:, 0], F[:, 1], F[:, 2]])
     return Fn, orig
-
-
-def solidify(ob, thick, inner_ratio, collection):
-    """Make `ob` (a sheet mesh, Blender coordinates) closed. `thick`: per vertex thickness
-    (m), 0 where the vertex belongs to an FE solid. Returns a dict of counts."""
-    V0, F0 = vm.mesh_arrays(ob.data)
-    out = {"outer_triangles": int(len(F0)), "inner_triangles": 0, "wall_triangles": 0,
-           "kept_solid_islands": 0, "inner_fallback_islands": 0, "split_edges": 0,
-           "inner_full_faces": 0, "inner_fallback_faces": 0, "small_islands": 0}
-    if len(F0) == 0:
-        return out
-    F0 = F0.astype(np.int64)
-    out["faces_turned"] = 0
-    for _ in range(4):
-        F, orig, out["split_edges"] = unpinch(F0, V0.astype(np.float64))
-        turn = _stray_faces(F0, F, len(V0))
-        if not turn.any():
-            break
-        F0[turn] = F0[turn][:, ::-1]
-        out["faces_turned"] += int(turn.sum())
-    V = V0.astype(np.float64)[orig]
-    thick = thick[orig]
-    cr = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
-    farea = 0.5 * np.linalg.norm(cr, axis=1)
-    _, iinv = np.unique(_islands(F, len(V)), return_inverse=True)
-    iinv = iinv.ravel()
-    ft = thick[F].min(1)
-    zero_area = np.bincount(iinv, weights=farea * (ft <= 0))
-    all_area = np.bincount(iinv, weights=farea)
-    solid_isl = zero_area > 0.5 * all_area
-    # an FE solid's surface that is not closed (non-manifold edges split by `unpinch`, or cut
-    # open) is drawn as a sheet of the minimum thickness instead
-    a_, b_, fi_ = _edges(F)
-    k_ = np.minimum(a_, b_) * len(V) + np.maximum(a_, b_)
-    _, inv_, cnt_ = np.unique(k_, return_inverse=True, return_counts=True)
-    open_isl = np.bincount(iinv[fi_[cnt_[inv_.ravel()] == 1]], minlength=len(solid_isl)) > 0
-    solid_isl &= ~open_isl
-    out["kept_solid_islands"] = int(solid_isl.sum())
-    sheet = ~solid_isl[iinv]
-    t = thick.copy()
-    pos = t[F[sheet]][t[F[sheet]] > 0]
-    # a sheet vertex that touches an FE solid takes the thinnest sheet thickness
-    t[t <= 0] = pos.min() if len(pos) else 0.002
-    n_out, even = vertex_normals(V, F)
-    ts = t[np.unique(F[sheet])]
-    if len(ts):
-        out["thickness_mm"] = {"min": round(float(ts.min()) * 1e3, 2), "median": round(float(np.median(ts)) * 1e3, 2),
-                               "max": round(float(ts.max()) * 1e3, 2)}
-    out["clamped_vertices"] = _clamp(V, F, t, n_out, even, sheet)
-    Vin, Fin, rims = [], [], []
-    base = len(V)
-    fo = np.argsort(iinv, kind="stable")
-    fstart = np.searchsorted(iinv[fo], np.arange(len(solid_isl) + 1))
-    remap = np.full(len(V), -1)
-    for i in np.nonzero(~solid_isl)[0]:
-        Fs = F[fo[fstart[i]:fstart[i + 1]]]
-        used = np.unique(Fs)
-        remap[used] = np.arange(len(used))
-        _, _, _, open_dir = edge_census(Fs, len(V))
-        lock = np.unique(open_dir.ravel())
-        tree = None
-        # the inner face: the sheet decimated further with its borders locked, kept if none of
-        # its faces lies in front of the outer face (a chord across a curve); else finer,
-        # else the outer face's own topology
-        ratios = [r for r in (inner_ratio, min(1.0, 2.5 * inner_ratio)) if r < 0.999] if len(Fs) >= 24 else []
-        if not ratios:
-            out["small_islands"] += 1
-            out["small_island_faces"] = out.get("small_island_faces", 0) + len(Fs)
-        Wi = None
-        base_front = None
-        for k, ratio in enumerate(ratios + [1.0]):
-            if ratio < 1.0:
-                r = _inner(ob, V, Fs, used, remap, lock, ratio, collection)
-                if r is None or not _same_border(open_dir, r[2], r[1]):
-                    out["inner_fallback_islands"] += 1
-                    continue
-                W, G, src = r
-            else:
-                W, G, src = V[used], remap[Fs], used.copy()
-            Wi = _offset(W, G, src, V, used, t, n_out, even)
-            if ratio >= 1.0:
-                break
-            if tree is None:
-                tree = BVHTree.FromPolygons([tuple(x) for x in V[used]], [tuple(int(j) for j in f) for f in remap[Fs]])
-                full = _offset(V[used], remap[Fs], used.copy(), V, used, t, n_out, even)
-                base_front = _in_front(tree, full[remap[Fs]].mean(1))
-            # kept unless more of it lies in front of the outer face than the outer's own
-            # topology would put there
-            if _in_front(tree, Wi[G].mean(1)) <= base_front + max(1, 0.002 * len(G)):
-                break
-            out["inner_refined_islands"] = out.get("inner_refined_islands", 0) + 1
-        if ratio >= 1.0:
-            out["inner_full_faces"] += len(Fs)
-        have = src >= 0
-        inner_of = np.full(len(V), -1)
-        inner_of[src[have]] = np.nonzero(have)[0] + base
-        Vin.append(Wi)
-        Fin.append(G[:, ::-1] + base)
-        a, b = open_dir[:, 0], open_dir[:, 1]
-        a2, b2 = inner_of[a], inner_of[b]
-        rims.append(np.concatenate([np.stack([b, a, a2], 1), np.stack([b, a2, b2], 1)]))
-        base += len(W)
-    if not Vin:
-        return out
-    Gi, rim = np.concatenate(Fin), np.concatenate(rims)
-    _replace(ob, np.concatenate([V] + Vin), np.concatenate([F, Gi, rim]))
-    out["inner_triangles"] = int(len(Gi))
-    out["wall_triangles"] = int(len(rim))
-    out["sheet_area_m2"] = round(float(farea[sheet].sum()), 5)
-    out["clamped_share"] = round(out["clamped_vertices"] / max(len(np.unique(F[sheet])), 1), 4)
-    return out
 
 
 def _clamp(V, F, t, n, even, sheet):

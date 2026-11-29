@@ -1,0 +1,262 @@
+"""Closing a render mesh's sheets into solids, spending by what is seen (rules section 8 V6).
+
+A closed solid costs its outer face plus an inner face and a rim. Neither is seen from most
+places, so each is spent where it shows:
+
+* **Pinched borders.** A border vertex whose edge cannot be seen gets no thickness: the
+  inner face meets the outer face there and no rim is spent on it. Unseen means *buried*
+  (within `BURIED` of another sheet's outer face: where a flange is welded on a panel, where
+  one sheet ends on another, at a seam between looks, at a T-junction split by `unpinch`)
+  or *hidden* (the FE triangles there were seen in no visibility pass: the smoothed cut
+  along hidden triangles, edges inside the body). A seen free edge (a shut line, a hem, a
+  hole's rim) keeps its rim at the drawn thickness. The solid stays closed: its inner
+  face's border is the outer face's border, shared where pinched, offset (with a rim) where
+  not.
+* **Coarse inner faces where the inside is unseen.** An inner face is seen only where the
+  sheet's back was seen in a pass (a fender from the wheel well, a hood from below, a door
+  card's back with the door off). A sheet whose back was seen on under `INNER_SEEN` of its
+  vertices gets the coarsest inner face that still lies behind the outer (tried coarse to
+  fine, each checked).
+
+`prepare` splits the mesh into manifold sheets (`unpinch`); `buried` finds the buried border
+vertices of all meshes at once; `close` builds each sheet's inner face and rim.
+"""
+
+import numpy as np
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+
+import blender_fe_visual_mesh as vm
+import blender_fe_visual_solid as vs
+
+BURIED = 0.0018       # m: the doubled-sheet distance (a flange lying on a panel)
+INNER_SEEN = 0.05     # share of a sheet's vertices whose back was seen
+HIDDEN_RATIO = 0.03   # inner face's first try where the back is unseen
+
+
+def prepare(ob):
+    """The mesh split into manifold sheets. Returns a dict: V (float64, Blender), F, orig
+    (the mesh vertex of each new one), iinv (sheet of each face), border (vertex on an open
+    edge), counts."""
+    V0, F0 = vm.mesh_arrays(ob.data)
+    F0 = F0.astype(np.int64)
+    out = {"faces_turned": 0, "split_edges": 0}
+    if len(F0) == 0:
+        return dict(out, V=np.zeros((0, 3)), F=F0, orig=np.zeros(0, np.int64), iinv=np.zeros(0, np.int64),
+                    border=np.zeros(0, bool))
+    for _ in range(4):
+        F, orig, out["split_edges"] = vs.unpinch(F0, V0.astype(np.float64))
+        turn = vs._stray_faces(F0, F, len(V0))
+        if not turn.any():
+            break
+        F0[turn] = F0[turn][:, ::-1]
+        out["faces_turned"] += int(turn.sum())
+    V = V0.astype(np.float64)[orig]
+    _, iinv = np.unique(vs.face_islands(F, len(V)), return_inverse=True)
+    _, _, _, od = vs.edge_census(F, len(V))
+    border = np.zeros(len(V), bool)
+    border[od.ravel()] = True
+    return dict(out, V=V, F=F, orig=orig, iinv=iinv.ravel(), border=border)
+
+
+def buried(preps, dist=BURIED):
+    """Per prepared mesh, per vertex: a border vertex within `dist` of an outer face of
+    another sheet (this mesh's or another's)."""
+    Vs, Fs, sheet = [], [], []
+    base, sbase = 0, 0
+    for p in preps:
+        Vs.append(p["V"])
+        Fs.append(p["F"] + base)
+        sheet.append(p["iinv"] + sbase)
+        base += len(p["V"])
+        sbase += int(p["iinv"].max()) + 1 if len(p["iinv"]) else 0
+    out = [np.zeros(len(p["V"]), bool) for p in preps]
+    if not base:
+        return out
+    V, F, sheet = np.concatenate(Vs), np.concatenate(Fs), np.concatenate(sheet)
+    tree = BVHTree.FromPolygons([tuple(x) for x in V], [tuple(int(i) for i in f) for f in F])
+    sbase = 0
+    for k, p in enumerate(preps):
+        if not len(p["F"]):
+            continue
+        vsheet = np.full(len(p["V"]), -1)
+        vsheet[p["F"].ravel()] = np.repeat(p["iinv"], 3) + sbase
+        for v in np.nonzero(p["border"])[0]:
+            for hit in tree.find_nearest_range(Vector(tuple(p["V"][v])), dist):
+                if sheet[hit[2]] != vsheet[v]:
+                    out[k][v] = True
+                    break
+        sbase += int(p["iinv"].max()) + 1
+    return out
+
+
+def pinch_set(F, border, buried_v, seen_v):
+    """Border vertices closed with no thickness (buried, or hidden), except where a face of
+    the outer would have all three corners pinched (its inner copy would be the face
+    itself): there one corner keeps its thickness."""
+    P = border & (buried_v | ~seen_v)
+    for _ in range(50):
+        bad = P[F].all(1)
+        if not bad.any():
+            break
+        P[np.unique(F[bad].max(1))] = False
+    return P
+
+
+def close(ob, prep, thick, pinch, back_seen, inner_ratio, collection, seen_any=None):
+    """Make `ob` closed from its prepared sheets. `thick`, `pinch`, `back_seen`, `seen_any`:
+    per prepared vertex (thickness m, 0 on FE solids; no thickness here; the sheet's back
+    seen here; seen in some pass). A piece with no vertex seen in any pass is not drawn (the
+    never-drawn rule, per piece: low-detail looks keep their hidden triangles)."""
+    V, F, iinv = prep["V"], prep["F"], prep["iinv"]
+    dropped = (0, 0)
+    if seen_any is not None and len(F):
+        isl_seen = np.bincount(iinv, weights=seen_any[F].any(1), minlength=int(iinv.max()) + 1) > 0
+        kf = isl_seen[iinv]
+        if not kf.all():
+            dropped = (int((~isl_seen).sum()), int((~kf).sum()))
+            used = np.unique(F[kf])
+            rm = np.full(len(V), -1)
+            rm[used] = np.arange(len(used))
+            V, F = V[used], rm[F[kf]]
+            _, iinv = np.unique(iinv[kf], return_inverse=True)
+            iinv = iinv.ravel()
+            thick, pinch, back_seen = thick[used], pinch[used], back_seen[used]
+            prep = dict(prep, border=prep["border"][used])
+    out = {"outer_triangles": int(len(F)), "inner_triangles": 0, "wall_triangles": 0,
+           "kept_solid_islands": 0, "inner_fallback_islands": 0, "split_edges": prep["split_edges"],
+           "faces_turned": prep["faces_turned"], "inner_full_faces": 0, "small_islands": 0,
+           "inner_hidden_islands": 0, "border_vertices": 0, "pinched_vertices": 0,
+           "unseen_pieces_dropped": dropped[0], "unseen_faces_dropped": dropped[1], "small_island_faces": 0}
+    if len(F) == 0:
+        if dropped[1]:
+            vs._replace(ob, np.zeros((0, 3)), np.zeros((0, 3), np.int64))
+        return out
+    nisl = int(iinv.max()) + 1
+    cr = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
+    farea = 0.5 * np.linalg.norm(cr, axis=1)
+    ft = thick[F].min(1)
+    solid_isl = np.bincount(iinv, weights=farea * (ft <= 0), minlength=nisl) > 0.5 * np.bincount(
+        iinv, weights=farea, minlength=nisl)
+    # an FE solid's surface that is not closed is drawn as a sheet of the minimum thickness
+    a_, b_, fi_ = vs._edges(F)
+    k_ = np.minimum(a_, b_) * len(V) + np.maximum(a_, b_)
+    _, inv_, cnt_ = np.unique(k_, return_inverse=True, return_counts=True)
+    open_isl = np.bincount(iinv[fi_[cnt_[inv_.ravel()] == 1]], minlength=nisl) > 0
+    solid_isl &= ~open_isl
+    out["kept_solid_islands"] = int(solid_isl.sum())
+    sheet = ~solid_isl[iinv]
+    t = thick.copy()
+    pos = t[F[sheet]][t[F[sheet]] > 0]
+    t[t <= 0] = pos.min() if len(pos) else 0.002
+    sv = np.zeros(len(V), bool)
+    sv[F[sheet].ravel()] = True
+    pinch = pinch & sv
+    out["border_vertices"] = int((prep["border"] & sv).sum())
+    out["pinched_vertices"] = int(pinch.sum())
+    n_out, even = vs.vertex_normals(V, F)
+    ts = t[sv]
+    if len(ts):
+        out["thickness_mm"] = {"min": round(float(ts.min()) * 1e3, 2), "median": round(float(np.median(ts)) * 1e3, 2),
+                               "max": round(float(ts.max()) * 1e3, 2)}
+    out["clamped_vertices"] = vs._clamp(V, F, t, n_out, even, sheet)
+    Vin, Fin, rims = [], [], []
+    base = len(V)
+    fo = np.argsort(iinv, kind="stable")
+    fstart = np.searchsorted(iinv[fo], np.arange(nisl + 1))
+    remap = np.full(len(V), -1)
+    for i in np.nonzero(~solid_isl)[0]:
+        Fs = F[fo[fstart[i]:fstart[i + 1]]]
+        used = np.unique(Fs)
+        remap[used] = np.arange(len(used))
+        _, _, _, open_dir = vs.edge_census(Fs, len(V))
+        lock = np.unique(open_dir.ravel())
+        hidden = back_seen[used].mean() < INNER_SEEN
+        out["inner_hidden_islands"] += int(hidden)
+        first = [HIDDEN_RATIO] if hidden else []
+        ratios = [r for r in first + [inner_ratio, min(1.0, 2.5 * inner_ratio)] if r < 0.999] if len(Fs) >= 24 else []
+        if not ratios:
+            out["small_islands"] += 1
+            out["small_island_faces"] += len(Fs)
+        tree, base_front, got = None, None, None
+        for ratio in ratios + [1.0]:
+            if ratio < 1.0:
+                r = vs._inner(ob, V, Fs, used, remap, lock, ratio, collection)
+                if r is None or not vs._same_border(open_dir, r[2], r[1]):
+                    out["inner_fallback_islands"] += 1
+                    continue
+                W, G, src = r
+            else:
+                W, G, src = V[used], remap[Fs], used.copy()
+            Wi = vs._offset(W, G, src, V, used, t, n_out, even)
+            got = _join(Wi, G, src, pinch, base)
+            if ratio >= 1.0:
+                break
+            if tree is None:
+                tree = BVHTree.FromPolygons([tuple(x) for x in V[used]], [tuple(int(j) for j in f) for f in remap[Fs]])
+                full = vs._offset(V[used], remap[Fs], used.copy(), V, used, t, n_out, even)
+                fj = _join(full, remap[Fs], used.copy(), pinch, base)
+                base_front = _bad_faces(tree, V, fj, Fs, base)
+            if _bad_faces(tree, V, got, Fs, base) <= base_front + max(1, 0.002 * len(G)):
+                break
+            out["inner_refined_islands"] = out.get("inner_refined_islands", 0) + 1
+        if ratio >= 1.0:
+            out["inner_full_faces"] += len(Fs)
+        Wk, Gk, inner_of = got
+        Vin.append(Wk)
+        Fin.append(Gk[:, ::-1])
+        a, b = open_dir[:, 0], open_dir[:, 1]
+        a2, b2 = inner_of[a], inner_of[b]
+        rim = np.concatenate([np.stack([b, a, a2], 1), np.stack([b, a2, b2], 1)])
+        rims.append(rim[(rim[:, 0] != rim[:, 1]) & (rim[:, 1] != rim[:, 2]) & (rim[:, 0] != rim[:, 2])])
+        base += len(Wk)
+    if not Vin:
+        if dropped[1]:
+            vs._replace(ob, V, F)
+        return out
+    Gi, rim = np.concatenate(Fin), np.concatenate(rims)
+    vs._replace(ob, np.concatenate([V] + Vin), np.concatenate([F, Gi, rim]))
+    out["inner_triangles"] = int(len(Gi))
+    out["wall_triangles"] = int(len(rim))
+    out["sheet_area_m2"] = round(float(farea[sheet].sum()), 5)
+    out["clamped_share"] = round(out["clamped_vertices"] / max(int(sv.sum()), 1), 4)
+    return out
+
+
+def _join(Wi, G, src, pinch, base):
+    """The inner face's own vertices (a pinched border vertex is the outer one itself) and
+    its faces in global ids. Returns (vertices kept, faces, inner_of: per global outer vertex
+    its inner copy, -1 if none)."""
+    have = src >= 0
+    pin = np.zeros(len(Wi), bool)
+    pin[have] = pinch[src[have]]
+    idx = np.empty(len(Wi), np.int64)
+    idx[pin] = src[pin]
+    rest = ~pin
+    idx[rest] = base + np.arange(int(rest.sum()))
+    inner_of = np.full(len(pinch), -1, np.int64)
+    inner_of[src[have]] = idx[have]
+    return Wi[rest], idx[G], inner_of
+
+
+def _bad_faces(tree, V, got, Fs, base):
+    """Inner faces in front of the outer face, or lying on it (all three corners pinched and
+    the centroid not behind it by a quarter of the thinnest drawn thickness), or repeating an
+    outer face."""
+    Wk, G, _ = got
+    own = G < len(V)
+    X = np.where(own[:, :, None], V[np.where(own, G, 0)], Wk[np.where(own, 0, G - base)] if len(Wk) else 0.0)
+    cen = X.mean(1)
+    allpin = own.all(1)
+    n = 0
+    for c, ap in zip(cen, allpin):
+        hit = tree.find_nearest(Vector(c))
+        if hit[0] is None:
+            continue
+        s = (Vector(c) - hit[0]).dot(hit[1])
+        if s > 5e-5 or (ap and s > -5e-4):
+            n += 1
+    if allpin.any():
+        outer = {tuple(sorted(f)) for f in Fs.tolist()}
+        n += sum(1 for f in G[allpin].tolist() if tuple(sorted(f)) in outer)
+    return n
