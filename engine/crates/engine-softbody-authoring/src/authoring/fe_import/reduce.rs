@@ -220,6 +220,10 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     for (g, m) in super::members::seeds(&cls, &index, &outer).into_iter().enumerate() {
         let most = (super::members::MEMBER_SHARE * budget.count(g).unwrap_or(0) as f64) as usize;
         let kept = super::members::within(m, most);
+        if std::env::var("FE_MEMBERS_DEBUG").is_ok() && !kept.is_empty() {
+            let units: usize = kept.iter().map(|p| if p.x.abs() < nodes::SNAP { 1 } else { 2 }).sum();
+            eprintln!("members: group {} {} member seeds kept ({units} nodes with images) of the count {}", cls.groups[g].name, kept.len(), budget.count(g).unwrap_or(0));
+        }
         seeds[g].extend(kept);
     }
     let need = |g: usize, have: &[DVec3]| -> usize {
