@@ -176,8 +176,10 @@ def orient(ob, votes):
     return v
 
 
-def decimate(ob, ratio, lock_verts):
-    """Collapse decimation to `ratio` with `lock_verts` (seams with other meshes) fixed."""
+def decimate(ob, ratio, lock_verts, strength=1.0):
+    """Collapse decimation to `ratio` with `lock_verts` (seams with other meshes) fixed: a
+    locked vertex's edges cost `strength` x twice their length more (Blender's vertex-group
+    factor, at most 1000)."""
     if ratio >= 0.999:
         return
     if len(lock_verts):
@@ -190,7 +192,7 @@ def decimate(ob, ratio, lock_verts):
     m.use_collapse_triangulate = True
     if len(lock_verts):
         m.vertex_group = "free"
-        m.vertex_group_factor = 1.0
+        m.vertex_group_factor = strength
     dg = bpy.context.evaluated_depsgraph_get()
     me2 = bpy.data.meshes.new_from_object(ob.evaluated_get(dg))
     ob.modifiers.clear()

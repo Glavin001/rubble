@@ -142,7 +142,8 @@ def solidify(ob, thick, inner_ratio, collection):
     (m), 0 where the vertex belongs to an FE solid. Returns a dict of counts."""
     V0, F0 = vm.mesh_arrays(ob.data)
     out = {"outer_triangles": int(len(F0)), "inner_triangles": 0, "wall_triangles": 0,
-           "kept_solid_islands": 0, "inner_fallback_islands": 0, "split_edges": 0}
+           "kept_solid_islands": 0, "inner_fallback_islands": 0, "split_edges": 0,
+           "inner_full_faces": 0, "inner_fallback_faces": 0, "small_islands": 0}
     if len(F0) == 0:
         return out
     F, orig, out["split_edges"] = unpinch(F0.astype(np.int64), len(V0))
@@ -156,6 +157,13 @@ def solidify(ob, thick, inner_ratio, collection):
     zero_area = np.bincount(iinv, weights=farea * (ft <= 0))
     all_area = np.bincount(iinv, weights=farea)
     solid_isl = zero_area > 0.5 * all_area
+    # an FE solid's surface that is not closed (non-manifold edges split by `unpinch`, or cut
+    # open) is drawn as a sheet of the minimum thickness instead
+    a_, b_, fi_ = _edges(F)
+    k_ = np.minimum(a_, b_) * len(V) + np.maximum(a_, b_)
+    _, inv_, cnt_ = np.unique(k_, return_inverse=True, return_counts=True)
+    open_isl = np.bincount(iinv[fi_[cnt_[inv_.ravel()] == 1]], minlength=len(solid_isl)) > 0
+    solid_isl &= ~open_isl
     out["kept_solid_islands"] = int(solid_isl.sum())
     sheet = ~solid_isl[iinv]
     t = thick.copy()
@@ -165,46 +173,46 @@ def solidify(ob, thick, inner_ratio, collection):
     n_out, even = vertex_normals(V, F)
     Vin, Fin, rims = [], [], []
     base = len(V)
-    q = lambda X: np.round(X / 1e-7).astype(np.int64)
+    fo = np.argsort(iinv, kind="stable")
+    fstart = np.searchsorted(iinv[fo], np.arange(len(solid_isl) + 1))
+    remap = np.full(len(V), -1)
     for i in np.nonzero(~solid_isl)[0]:
-        Fs = F[iinv == i]
+        Fs = F[fo[fstart[i]:fstart[i + 1]]]
         used = np.unique(Fs)
-        remap = np.full(len(V), -1)
         remap[used] = np.arange(len(used))
         _, _, _, open_dir = edge_census(Fs, len(V))
         lock = np.unique(open_dir.ravel())
-        W, G, src = None, None, None
-        if inner_ratio < 0.999 and len(Fs) >= 40:
-            # the inner face: the sheet decimated further with its borders locked; the locked
-            # vertices found again by position (unique within a manifold sheet)
-            tmp = vm.new_object(ob.name + "_inner", vm.from_blender(V[used]), remap[Fs], collection)
-            vm.decimate(tmp, inner_ratio, remap[lock])
-            W, G = vm.mesh_arrays(tmp.data)
-            bpy.data.objects.remove(tmp)
-            W, G = W.astype(np.float64), G.astype(np.int64)
-            qo = q(V[lock])
-            key_o = {tuple(k): int(x) for k, x in zip(qo, lock)}
-            src = np.array([key_o.get(tuple(k), -1) for k in q(W)], np.int64)
-            if len(key_o) != len(lock) or not _same_border(open_dir, src, G):
-                W = None
-                out["inner_fallback_islands"] += 1
-        if W is None:
-            W, G, src = V[used], remap[Fs], used.copy()
-        n_in, even_in = vertex_normals(W, G)
+        tree = None
+        # the inner face: the sheet decimated further with its borders locked, kept if none of
+        # its faces lies in front of the outer face (a chord across a curve); else finer,
+        # else the outer face's own topology
+        ratios = [r for r in (inner_ratio, min(1.0, 2.5 * inner_ratio)) if r < 0.999] if len(Fs) >= 24 else []
+        if not ratios:
+            out["small_islands"] += 1
+        Wi = None
+        for k, ratio in enumerate(ratios + [1.0]):
+            if ratio < 1.0:
+                r = _inner(ob, V, Fs, used, remap, lock, ratio, collection)
+                if r is None or not _same_border(open_dir, r[2], r[1]):
+                    out["inner_fallback_islands"] += 1
+                    continue
+                W, G, src = r
+            else:
+                W, G, src = V[used], remap[Fs], used.copy()
+            Wi = _offset(W, G, src, V, used, t, n_out, even)
+            if ratio >= 1.0:
+                break
+            if tree is None:
+                tree = BVHTree.FromPolygons([tuple(x) for x in V[used]], [tuple(int(j) for j in f) for f in remap[Fs]])
+            if not _in_front(tree, Wi[G].mean(1)):
+                break
+            out["inner_refined_islands"] = out.get("inner_refined_islands", 0) + 1
+        if ratio >= 1.0:
+            out["inner_full_faces"] += len(Fs)
         have = src >= 0
-        t_in = np.empty(len(W))
-        t_in[have] = t[src[have]]
-        if (~have).any():
-            kd = KDTree(len(used))
-            for k, x in enumerate(V[used]):
-                kd.insert(x, k)
-            kd.balance()
-            t_in[~have] = [t[used[kd.find(Vector(x))[1]]] for x in W[~have]]
-        n_in[have] = n_out[src[have]]
-        even_in[have] = even[src[have]]
         inner_of = np.full(len(V), -1)
         inner_of[src[have]] = np.nonzero(have)[0] + base
-        Vin.append(W - n_in * (t_in * even_in)[:, None])
+        Vin.append(Wi)
         Fin.append(G[:, ::-1] + base)
         a, b = open_dir[:, 0], open_dir[:, 1]
         a2, b2 = inner_of[a], inner_of[b]
@@ -221,6 +229,66 @@ def solidify(ob, thick, inner_ratio, collection):
     out["thickness_mm"] = {"min": round(float(ts.min()) * 1e3, 2), "median": round(float(np.median(ts)) * 1e3, 2),
                            "max": round(float(ts.max()) * 1e3, 2)}
     return out
+
+
+def _offset(W, G, src, V, used, t, n_out, even):
+    """The inner face's vertices: each moved back along its normal by its thickness (a locked
+    border vertex along its outer vertex's normal; another its nearest outer vertex's
+    thickness), even at creases."""
+    n_in, even_in = vertex_normals(W, G)
+    have = src >= 0
+    t_in = np.empty(len(W))
+    t_in[have] = t[src[have]]
+    if (~have).any():
+        kd = KDTree(len(used))
+        for k, x in enumerate(V[used]):
+            kd.insert(x, k)
+        kd.balance()
+        t_in[~have] = [t[used[kd.find(Vector(x))[1]]] for x in W[~have]]
+    n_in[have] = n_out[src[have]]
+    even_in[have] = even[src[have]]
+    return W - n_in * (t_in * even_in)[:, None]
+
+
+def _in_front(tree, pts, tol=5e-5):
+    """Any point in front of the surface in `tree` (signed along the nearest face's normal)."""
+    for p in pts:
+        hit = tree.find_nearest(Vector(p))
+        if hit[0] is not None and (Vector(p) - hit[0]).dot(hit[1]) > tol:
+            return True
+    return False
+
+
+def _inner(ob, V, Fs, used, remap, lock, ratio, collection):
+    """The sheet's faces decimated to `ratio` with `lock` (global vertex ids) fixed. Returns
+    (W, G, src: the global id of each locked vertex, else -1) or None."""
+    Vt = _distinct(V[used])
+    tmp = vm.new_object(ob.name + "_inner", vm.from_blender(Vt), remap[Fs], collection)
+    vm.decimate(tmp, ratio, remap[lock], strength=1000.0)
+    W, G = vm.mesh_arrays(tmp.data)
+    bpy.data.objects.remove(tmp)
+    key_o = {k.tobytes(): int(x) for k, x in zip(Vt[remap[lock]].astype(np.float32), lock)}
+    src = np.array([key_o.get(k.tobytes(), -1) for k in W.astype(np.float32)], np.int64)
+    if len(G) == 0 or len(key_o) != len(lock) or (src >= 0).sum() != len(lock):
+        return None
+    W = W.astype(np.float64)
+    W[src >= 0] = V[src[src >= 0]]
+    return W, G.astype(np.int64), src
+
+
+def _distinct(X):
+    """X (float64, from float32) with repeated points moved apart by 2 um steps along x, so
+    every vertex has its own float32 position."""
+    X = X.astype(np.float32).astype(np.float64)
+    _, inv, cnt = np.unique(X.astype(np.float32), axis=0, return_inverse=True, return_counts=True)
+    inv = inv.ravel()
+    if (cnt > 1).any():
+        order = np.argsort(inv, kind="stable")
+        rank = np.empty(len(X), np.int64)
+        st = np.searchsorted(inv[order], inv[order])
+        rank[order] = np.arange(len(X)) - st
+        X[:, 0] += rank * 2e-6
+    return X
 
 
 def _same_border(open_dir, src, G):

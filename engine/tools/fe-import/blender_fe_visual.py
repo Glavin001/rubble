@@ -100,6 +100,8 @@ def main(job_path):
     # (their scraps decimate into shards)
     whole = np.isin(tlook, ["tyre", "rim", "paint_open", "structure", "underbody", "cast", "brake",
                             "interior", "interior_soft"])
+    # FE solids (cast lumps, foam blocks) stay whole: their boundary is a closed surface
+    whole |= np.array([p["kind"] == "solid" for p in parts])[tpart]
     keep = (tlook != "") & ((tri_seen > 0) | whole)
 
     # ---- doubled sheets (weld flanges, laminate layers), per group
