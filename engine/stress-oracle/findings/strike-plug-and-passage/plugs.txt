@@ -1,0 +1,240 @@
+## wall_shot_perforate (striker 4.11 kg at 250.0 m/s; the strike's frame ends 0.0333 s)
+reference: 102 bonds broken within the strike's frame, 102 in the run; frees 84 chunks by the frame's end
+  freed near the line (along the normal: count [offsets]): 0.05: 13 [(0.0, 1), (0.1, 2), (0.2, 2), (0.22, 2), (0.28, 2), (0.3, 2), (0.32, 2)]; 0.15: 13 [(0.0, 1), (0.1, 2), (0.2, 2), (0.22, 2), (0.28, 2), (0.3, 2), (0.32, 2)]
+  momentum along the path at the frame's end (N s): in 1027.5; shot 229.0 (55.73 m/s); freed chunks 762.6; chunks still held 3.9; supports (the rest) 31.9
+  the freed chunks near the line: 14, 33.6 kg, mean speed 22.56 m/s, speeds [-0.3, -0.3, -0.3, -0.3, -0.2, -0.2, 0.1, 0.4, 18.2, 18.3, 31.3, 48.1, 71.4, 129.6]
+  shot at the run's end 55.73 m/s
+pulse (path's depth sphere)   : in step    55 (of them the ref's in-frame 24); frees   10; near the line both 4, twin only 6, ref only 10; exit: path out 114.44 m/s (4.8 kg), plug 36.27 m/s (24.0 kg)
+  freed near the line: 0.05: 9 [(0.0, 1), (0.1, 4), (0.14, 4)]; 0.15: 1 [(0.0, 1)]
+pulse (normal's depth sphere) : in step    55 (of them the ref's in-frame 24); frees   10; near the line both 4, twin only 6, ref only 10; exit: path out 114.44 m/s (4.8 kg), plug 36.27 m/s (24.0 kg)
+  freed near the line: 0.05: 9 [(0.0, 1), (0.1, 4), (0.14, 4)]; 0.15: 1 [(0.0, 1)]
+line H + a (PulseLine)        : in step    95 (of them the ref's in-frame 37); frees   18; near the line both 6, twin only 12, ref only 8; exit: path out 114.07 m/s (4.8 kg), plug 21.48 m/s (43.2 kg)
+  freed near the line: 0.05: 9 [(0.0, 1), (0.1, 4), (0.14, 4)]; 0.15: 9 [(0.0, 1), (0.1, 4), (0.14, 4)]
+line r_striker                : in step    55 (of them the ref's in-frame 24); frees   10; near the line both 4, twin only 6, ref only 10; exit: path out 114.44 m/s (4.8 kg), plug 36.27 m/s (24.0 kg)
+  freed near the line: 0.05: 9 [(0.0, 1), (0.1, 4), (0.14, 4)]; 0.15: 1 [(0.0, 1)]
+line H                        : in step    71 (of them the ref's in-frame 30); frees   18; near the line both 6, twin only 12, ref only 8; exit: path out 114.13 m/s (4.8 kg), plug 21.49 m/s (43.2 kg)
+  freed near the line: 0.05: 9 [(0.0, 1), (0.1, 4), (0.14, 4)]; 0.15: 9 [(0.0, 1), (0.1, 4), (0.14, 4)]
+line H + r_striker            : in step   119 (of them the ref's in-frame 45); frees   26; near the line both 10, twin only 16, ref only 4; exit: path out 113.50 m/s (4.8 kg), plug 15.21 m/s (62.4 kg)
+  freed near the line: 0.05: 13 [(0.0, 1), (0.1, 4), (0.14, 4), (0.2, 4)]; 0.15: 13 [(0.0, 1), (0.1, 4), (0.14, 4), (0.2, 4)]
+impact_local: thickness 0.200 m; perforate; ballistic limit 151.4 m/s (47124 J), plug 39.0 kg, residual (Recht-Ipson) 18.99 m/s; fracture work 51.1 m/s off
+
+## wall_shot_spall (striker 4.11 kg at 100.0 m/s; the strike's frame ends 0.0333 s)
+reference: 75 bonds broken within the strike's frame, 75 in the run; frees 46 chunks by the frame's end
+  freed near the line (along the normal: count [offsets]): 0.05: 8 [(0.0, 1), (0.1, 2), (0.2, 1), (0.22, 1), (0.28, 1), (0.3, 1), (0.32, 1)]; 0.15: 8 [(0.0, 1), (0.1, 1), (0.14, 1), (0.2, 1), (0.22, 1), (0.28, 1), (0.3, 1), (0.32, 1)]
+  momentum along the path at the frame's end (N s): in 411.0; shot 112.4 (27.34 m/s); freed chunks 206.4; chunks still held 3.5; supports (the rest) 88.7
+  the freed chunks near the line: 10, 24.0 kg, mean speed 7.65 m/s, speeds [-1.2, -1.0, -0.3, 0.3, 0.3, 0.6, 0.6, 1.4, 31.6, 44.1]
+  shot at the run's end 27.34 m/s
+pulse (path's depth sphere)   : in step    43 (of them the ref's in-frame 22); frees    8; near the line both 3, twin only 5, ref only 7; exit: path out 45.62 m/s (4.8 kg), plug 17.44 m/s (19.2 kg)
+  freed near the line: 0.05: 7 [(0.0, 1), (0.1, 2), (0.14, 4)]; 0.15: 1 [(0.0, 1)]
+pulse (normal's depth sphere) : in step    43 (of them the ref's in-frame 22); frees    8; near the line both 3, twin only 5, ref only 7; exit: path out 45.62 m/s (4.8 kg), plug 17.44 m/s (19.2 kg)
+  freed near the line: 0.05: 7 [(0.0, 1), (0.1, 2), (0.14, 4)]; 0.15: 1 [(0.0, 1)]
+line H + a (PulseLine)        : in step    75 (of them the ref's in-frame 34); frees   17; near the line both 6, twin only 11, ref only 4; exit: path out 44.79 m/s (4.8 kg), plug 8.89 m/s (40.8 kg)
+  freed near the line: 0.05: 8 [(0.0, 1), (0.1, 3), (0.14, 4)]; 0.15: 9 [(0.0, 1), (0.1, 4), (0.14, 4)]
+line r_striker                : in step    43 (of them the ref's in-frame 22); frees    8; near the line both 3, twin only 5, ref only 7; exit: path out 45.62 m/s (4.8 kg), plug 17.44 m/s (19.2 kg)
+  freed near the line: 0.05: 7 [(0.0, 1), (0.1, 2), (0.14, 4)]; 0.15: 1 [(0.0, 1)]
+line H                        : in step    59 (of them the ref's in-frame 29); frees   17; near the line both 6, twin only 11, ref only 4; exit: path out 44.84 m/s (4.8 kg), plug 8.90 m/s (40.8 kg)
+  freed near the line: 0.05: 8 [(0.0, 1), (0.1, 3), (0.14, 4)]; 0.15: 9 [(0.0, 1), (0.1, 4), (0.14, 4)]
+line H + r_striker            : in step   104 (of them the ref's in-frame 43); frees   24; near the line both 8, twin only 16, ref only 2; exit: path out 43.90 m/s (4.8 kg), plug 6.34 m/s (57.6 kg)
+  freed near the line: 0.05: 11 [(0.0, 1), (0.1, 3), (0.14, 4), (0.2, 3)]; 0.15: 13 [(0.0, 1), (0.1, 4), (0.14, 4), (0.2, 4)]
+impact_local: thickness 0.200 m; spall; ballistic limit 151.4 m/s (47124 J), plug 39.0 kg, residual (Recht-Ipson) 0.00 m/s; fracture work 100.0 m/s off
+
+## wall_row_shot (striker 4.11 kg at 250.0 m/s; the strike's frame ends 0.0333 s)
+reference: 102 bonds broken within the strike's frame, 102 in the run; frees 84 chunks by the frame's end
+  freed near the line (along the normal: count [offsets]): 0.05: 13 [(0.0, 1), (0.1, 2), (0.2, 2), (0.22, 2), (0.28, 2), (0.3, 2), (0.32, 2)]; 0.15: 13 [(0.0, 1), (0.1, 2), (0.2, 2), (0.22, 2), (0.28, 2), (0.3, 2), (0.32, 2)]
+  momentum along the path at the frame's end (N s): in 1027.5; shot 24.6 (6.00 m/s); freed chunks 259.4; chunks still held 3.9; supports (the rest) 739.5
+  the freed chunks near the line: 14, 33.6 kg, mean speed 7.58 m/s, speeds [-0.3, -0.3, -0.3, -0.3, -0.2, -0.2, 0.1, 0.4, 10.1, 10.6, 18.2, 18.3, 18.8, 31.3]
+  shot at the run's end 0.75 m/s
+pulse (path's depth sphere)   : in step    55 (of them the ref's in-frame 24); frees   10; near the line both 4, twin only 6, ref only 10; exit: path out 114.44 m/s (4.8 kg), plug 36.27 m/s (24.0 kg)
+  freed near the line: 0.05: 9 [(0.0, 1), (0.1, 4), (0.14, 4)]; 0.15: 1 [(0.0, 1)]
+pulse (normal's depth sphere) : in step    55 (of them the ref's in-frame 24); frees   10; near the line both 4, twin only 6, ref only 10; exit: path out 114.44 m/s (4.8 kg), plug 36.27 m/s (24.0 kg)
+  freed near the line: 0.05: 9 [(0.0, 1), (0.1, 4), (0.14, 4)]; 0.15: 1 [(0.0, 1)]
+line H + a (PulseLine)        : in step    95 (of them the ref's in-frame 37); frees   18; near the line both 6, twin only 12, ref only 8; exit: path out 114.07 m/s (4.8 kg), plug 21.48 m/s (43.2 kg)
+  freed near the line: 0.05: 9 [(0.0, 1), (0.1, 4), (0.14, 4)]; 0.15: 9 [(0.0, 1), (0.1, 4), (0.14, 4)]
+line r_striker                : in step    55 (of them the ref's in-frame 24); frees   10; near the line both 4, twin only 6, ref only 10; exit: path out 114.44 m/s (4.8 kg), plug 36.27 m/s (24.0 kg)
+  freed near the line: 0.05: 9 [(0.0, 1), (0.1, 4), (0.14, 4)]; 0.15: 1 [(0.0, 1)]
+line H                        : in step    71 (of them the ref's in-frame 30); frees   18; near the line both 6, twin only 12, ref only 8; exit: path out 114.13 m/s (4.8 kg), plug 21.49 m/s (43.2 kg)
+  freed near the line: 0.05: 9 [(0.0, 1), (0.1, 4), (0.14, 4)]; 0.15: 9 [(0.0, 1), (0.1, 4), (0.14, 4)]
+line H + r_striker            : in step   119 (of them the ref's in-frame 45); frees   26; near the line both 10, twin only 16, ref only 4; exit: path out 113.50 m/s (4.8 kg), plug 15.21 m/s (62.4 kg)
+  freed near the line: 0.05: 13 [(0.0, 1), (0.1, 4), (0.14, 4), (0.2, 4)]; 0.15: 13 [(0.0, 1), (0.1, 4), (0.14, 4), (0.2, 4)]
+impact_local: thickness 0.200 m; perforate; ballistic limit 151.4 m/s (47124 J), plug 39.0 kg, residual (Recht-Ipson) 18.99 m/s; fracture work 51.1 m/s off
+
+## tall_wall_ball_v25 (striker 30.66 kg at 25.0 m/s; the strike's frame ends 0.0333 s)
+reference: 410 bonds broken within the strike's frame, 535 in the run; frees 130 chunks by the frame's end
+  freed near the line (along the normal: count [offsets]): 0.05: 22 [(0.07, 4), (0.16, 6), (0.21, 2), (0.25, 4), (0.26, 2), (0.29, 4)]; 0.15: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 4), (0.26, 4), (0.29, 8)]
+  momentum along the path at the frame's end (N s): in 766.5; shot 32.7 (1.07 m/s); freed chunks 488.3; chunks still held 351.5; supports (the rest) -106.1
+  the freed chunks near the line: 28, 67.2 kg, mean speed 2.48 m/s, speeds [0.6, 0.7, 0.8, 0.8, 1.5, 1.6, 2.0, 2.1, 2.1, 2.4, 2.5, 2.6, 2.7, 2.7, 2.7, 2.8, 2.9, 2.9, 2.9, 2.9, 3.0, 3.0, 3.1, 3.4, 3.4, 3.5, 3.8, 4.0]
+  shot at the run's end 1.68 m/s
+pulse (path's depth sphere)   : in step    47 (of them the ref's in-frame 47); frees    8; near the line both 8, twin only 0, ref only 20; exit: path out 14.04 m/s (19.2 kg), plug 14.04 m/s (19.2 kg)
+  freed near the line: 0.05: 4 [(0.07, 4)]; 0.15: 4 [(0.07, 4)]
+pulse (normal's depth sphere) : in step    47 (of them the ref's in-frame 47); frees    8; near the line both 8, twin only 0, ref only 20; exit: path out 14.04 m/s (19.2 kg), plug 14.04 m/s (19.2 kg)
+  freed near the line: 0.05: 4 [(0.07, 4)]; 0.15: 4 [(0.07, 4)]
+line H + a (PulseLine)        : in step    73 (of them the ref's in-frame 63); frees   18; near the line both 18, twin only 0, ref only 10; exit: path out 13.95 m/s (19.2 kg), plug 9.42 m/s (43.2 kg)
+  freed near the line: 0.05: 6 [(0.07, 4), (0.16, 2)]; 0.15: 12 [(0.07, 4), (0.16, 8)]
+line r_striker                : in step    47 (of them the ref's in-frame 47); frees    8; near the line both 8, twin only 0, ref only 20; exit: path out 14.04 m/s (19.2 kg), plug 14.04 m/s (19.2 kg)
+  freed near the line: 0.05: 4 [(0.07, 4)]; 0.15: 4 [(0.07, 4)]
+line H                        : in step    59 (of them the ref's in-frame 59); frees    8; near the line both 8, twin only 0, ref only 20; exit: path out 14.02 m/s (19.2 kg), plug 14.02 m/s (19.2 kg)
+  freed near the line: 0.05: 4 [(0.07, 4)]; 0.15: 4 [(0.07, 4)]
+line H + r_striker            : in step   124 (of them the ref's in-frame 104); frees   22; near the line both 22, twin only 0, ref only 6; exit: path out 12.73 m/s (19.2 kg), plug 7.61 m/s (52.8 kg)
+  freed near the line: 0.05: 6 [(0.07, 4), (0.16, 2)]; 0.15: 16 [(0.07, 4), (0.16, 8), (0.21, 4)]
+impact_local: thickness 0.200 m; damage; ballistic limit 85.4 m/s (111806 J), plug 64.0 kg, residual (Recht-Ipson) 0.00 m/s; fracture work 25.0 m/s off
+
+## tall_wall_ball_v75 (striker 30.66 kg at 75.0 m/s; the strike's frame ends 0.0333 s)
+reference: 693 bonds broken within the strike's frame, 712 in the run; frees 2018 chunks by the frame's end
+  freed near the line (along the normal: count [offsets]): 0.05: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 4), (0.26, 4), (0.29, 8)]; 0.15: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 4), (0.26, 4), (0.29, 8)]
+  momentum along the path at the frame's end (N s): in 2299.5; shot 703.0 (22.93 m/s); freed chunks 1698.0; chunks still held 38.1; supports (the rest) -139.6
+  the freed chunks near the line: 32, 76.8 kg, mean speed 17.36 m/s, speeds [5.7, 5.9, 6.8, 6.9, 9.8, 10.4, 10.9, 12.2, 12.5, 13.3, 14.6, 14.9, 15.0, 15.4, 15.5, 15.8, 19.2, 19.5, 19.6, 19.7, 19.7, 20.5, 22.4, 22.5, 22.5, 22.9, 23.1, 23.2, 26.9, 27.3, 30.0, 30.8]
+  shot at the run's end 22.52 m/s
+pulse (path's depth sphere)   : in step   251 (of them the ref's in-frame 62); frees 2400; near the line both 32, twin only 0, ref only 0; exit: path out 44.50 m/s (19.2 kg), plug 20.65 m/s (76.8 kg)
+  freed near the line: 0.05: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 4), (0.26, 4), (0.29, 8)]; 0.15: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 4), (0.26, 4), (0.29, 8)]
+pulse (normal's depth sphere) : in step   251 (of them the ref's in-frame 62); frees 2400; near the line both 32, twin only 0, ref only 0; exit: path out 44.50 m/s (19.2 kg), plug 20.65 m/s (76.8 kg)
+  freed near the line: 0.05: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 4), (0.26, 4), (0.29, 8)]; 0.15: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 4), (0.26, 4), (0.29, 8)]
+line H + a (PulseLine)        : in step   283 (of them the ref's in-frame 94); frees 2400; near the line both 32, twin only 0, ref only 0; exit: path out 44.19 m/s (19.2 kg), plug 20.50 m/s (76.8 kg)
+  freed near the line: 0.05: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 4), (0.26, 4), (0.29, 8)]; 0.15: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 4), (0.26, 4), (0.29, 8)]
+line r_striker                : in step   251 (of them the ref's in-frame 62); frees 2400; near the line both 32, twin only 0, ref only 0; exit: path out 44.50 m/s (19.2 kg), plug 20.65 m/s (76.8 kg)
+  freed near the line: 0.05: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 4), (0.26, 4), (0.29, 8)]; 0.15: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 4), (0.26, 4), (0.29, 8)]
+line H                        : in step   263 (of them the ref's in-frame 74); frees 2400; near the line both 32, twin only 0, ref only 0; exit: path out 44.49 m/s (19.2 kg), plug 20.65 m/s (76.8 kg)
+  freed near the line: 0.05: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 4), (0.26, 4), (0.29, 8)]; 0.15: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 4), (0.26, 4), (0.29, 8)]
+line H + r_striker            : in step   338 (of them the ref's in-frame 149); frees 2400; near the line both 32, twin only 0, ref only 0; exit: path out 43.49 m/s (19.2 kg), plug 20.18 m/s (76.8 kg)
+  freed near the line: 0.05: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 4), (0.26, 4), (0.29, 8)]; 0.15: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 4), (0.26, 4), (0.29, 8)]
+impact_local: thickness 0.200 m; spall; ballistic limit 85.4 m/s (111806 J), plug 64.0 kg, residual (Recht-Ipson) 0.00 m/s; fracture work 75.0 m/s off
+
+## wall_glance45_v60 (striker 30.66 kg at 60.00000000000001 m/s; the strike's frame ends 0.0500 s)
+reference: 566 bonds broken within the strike's frame, 600 in the run; frees 706 chunks by the frame's end
+  freed near the line (along the normal: count [offsets]): 0.05: 38 [(0.05, 2), (0.11, 4), (0.15, 2), (0.18, 4), (0.2, 2), (0.21, 2), (0.25, 6), (0.27, 4), (0.3, 2), (0.31, 2), (0.32, 4), (0.33, 2), (0.34, 2)]; 0.15: 38 [(0.05, 2), (0.11, 4), (0.15, 2), (0.18, 4), (0.2, 2), (0.21, 2), (0.25, 6), (0.27, 4), (0.3, 2), (0.31, 2), (0.32, 4), (0.33, 2), (0.34, 2)]
+  momentum along the path at the frame's end (N s): in 1839.6; shot 371.1 (12.10 m/s); freed chunks 1378.9; chunks still held 2.6; supports (the rest) 87.0
+  the freed chunks near the line: 36, 86.4 kg, mean speed 5.87 m/s, speeds [0.2, 0.6, 1.1, 1.4, 2.0, 2.3, 2.4, 2.5, 3.0, 3.0, 3.4, 3.8, 3.9, 4.0, 4.2, 4.3, 5.3, 6.3, 6.4, 6.9, 7.1, 7.6, 7.7, 7.9, 8.0, 8.6, 8.7, 8.7, 8.8, 8.9, 9.1, 9.9, 10.1, 10.4, 11.2, 11.6]
+  shot at the run's end 12.10 m/s
+pulse (path's depth sphere)   : in step  1177 (of them the ref's in-frame 468); frees  423; near the line both 36, twin only 0, ref only 0; exit: path out 0.00 m/s (28.8 kg), plug 0.00 m/s (76.8 kg)
+  freed near the line: 0.05: 38 [(0.05, 2), (0.11, 4), (0.15, 2), (0.18, 4), (0.2, 2), (0.21, 2), (0.25, 6), (0.27, 4), (0.3, 2), (0.31, 2), (0.32, 4), (0.33, 2), (0.34, 2)]; 0.15: 38 [(0.05, 2), (0.11, 4), (0.15, 2), (0.18, 4), (0.2, 2), (0.21, 2), (0.25, 6), (0.27, 4), (0.3, 2), (0.31, 2), (0.32, 4), (0.33, 2), (0.34, 2)]
+pulse (normal's depth sphere) : in step   103 (of them the ref's in-frame 69); frees    8; near the line both 8, twin only 0, ref only 28; exit: path stops (19.2 kg), plug 23.52 m/s (19.2 kg)
+  freed near the line: 0.05: 6 [(0.05, 2), (0.11, 4)]; 0.15: 2 [(0.05, 2)]
+line H + a (PulseLine)        : in step   155 (of them the ref's in-frame 120); frees   24; near the line both 24, twin only 0, ref only 12; exit: path out 19.44 m/s (28.8 kg), plug 13.10 m/s (57.6 kg)
+  freed near the line: 0.05: 12 [(0.05, 2), (0.11, 4), (0.15, 2), (0.18, 4)]; 0.15: 12 [(0.05, 2), (0.11, 4), (0.15, 2), (0.18, 4)]
+line r_striker                : in step   103 (of them the ref's in-frame 69); frees    8; near the line both 8, twin only 0, ref only 28; exit: path stops (19.2 kg), plug 23.52 m/s (19.2 kg)
+  freed near the line: 0.05: 6 [(0.05, 2), (0.11, 4)]; 0.15: 2 [(0.05, 2)]
+line H                        : in step   121 (of them the ref's in-frame 87); frees   12; near the line both 12, twin only 0, ref only 24; exit: path out 19.69 m/s (28.8 kg), plug 19.69 m/s (28.8 kg)
+  freed near the line: 0.05: 6 [(0.05, 2), (0.11, 4)]; 0.15: 6 [(0.05, 2), (0.11, 4)]
+line H + r_striker            : in step   207 (of them the ref's in-frame 170); frees   40; near the line both 36, twin only 0, ref only 0; exit: path out 18.33 m/s (28.8 kg), plug 10.14 m/s (76.8 kg)
+  freed near the line: 0.05: 20 [(0.05, 2), (0.11, 4), (0.15, 2), (0.18, 4), (0.2, 2), (0.21, 2), (0.25, 4)]; 0.15: 20 [(0.05, 2), (0.11, 4), (0.15, 2), (0.18, 4), (0.2, 2), (0.21, 2), (0.25, 4)]
+impact_local: thickness 0.283 m; spall; ballistic limit 128.8 m/s (254453 J), plug 136.2 kg, residual (Recht-Ipson) 0.00 m/s; fracture work 60.0 m/s off
+
+## house_ball_v60 (striker 30.66 kg at 60.0 m/s; the strike's frame ends 0.0500 s)
+reference: 198 bonds broken within the strike's frame, 213 in the run; frees 61 chunks by the frame's end
+  freed near the line (along the normal: count [offsets]): 0.13: 1 [(0.28, 1)]
+  momentum along the path at the frame's end (N s): in 1839.6; shot 26.0 (0.85 m/s); freed chunks 1158.5; chunks still held -193.8; supports (the rest) 848.9
+  the freed chunks near the line: 0, 0.0 kg, mean speed nan m/s, speeds []
+  shot at the run's end -0.24 m/s
+pulse (path's depth sphere)   : in step    17 (of them the ref's in-frame 16); frees    0; near the line both 0, twin only 0, ref only 0; exit: path stops (-0.0 kg), plug 59.99 m/s (-0.0 kg)
+  freed near the line: none
+pulse (normal's depth sphere) : in step    17 (of them the ref's in-frame 16); frees    0; near the line both 0, twin only 0, ref only 0; exit: path stops (-0.0 kg), plug 59.99 m/s (-0.0 kg)
+  freed near the line: none
+line H + a (PulseLine)        : in step    18 (of them the ref's in-frame 17); frees    0; near the line both 0, twin only 0, ref only 0; exit: path stops (-0.0 kg), plug 59.87 m/s (-0.0 kg)
+  freed near the line: none
+line r_striker                : in step    18 (of them the ref's in-frame 17); frees    0; near the line both 0, twin only 0, ref only 0; exit: path stops (-0.0 kg), plug 59.87 m/s (-0.0 kg)
+  freed near the line: none
+line H                        : in step    18 (of them the ref's in-frame 17); frees    0; near the line both 0, twin only 0, ref only 0; exit: path stops (-0.0 kg), plug 59.87 m/s (-0.0 kg)
+  freed near the line: none
+line H + r_striker            : in step    19 (of them the ref's in-frame 18); frees    0; near the line both 0, twin only 0, ref only 0; exit: path stops (-0.0 kg), plug 59.79 m/s (-0.0 kg)
+  freed near the line: none
+impact_local: thickness 0.250 m; spall; ballistic limit 65.4 m/s (65659 J), plug 81.9 kg, residual (Recht-Ipson) 0.00 m/s; fracture work 60.0 m/s off
+
+## house_ball_ram (striker 400.0 kg at 12.0 m/s; the strike's frame ends 0.0833 s)
+reference: 109 bonds broken within the strike's frame, 215 in the run; frees 10 chunks by the frame's end
+  freed near the line (along the normal: count [offsets]): none
+  momentum along the path at the frame's end (N s): in 4800.0; shot 2035.6 (5.09 m/s); freed chunks 523.5; chunks still held 2057.7; supports (the rest) 183.2
+  the freed chunks near the line: 0, 0.0 kg, mean speed nan m/s, speeds []
+  shot at the run's end 4.30 m/s
+pulse (path's depth sphere)   : in step    65 (of them the ref's in-frame 31); frees    2; near the line both 0, twin only 0, ref only 0; exit: path stops (218.6 kg), plug 11.98 m/s (-0.0 kg)
+  freed near the line: none
+pulse (normal's depth sphere) : in step    65 (of them the ref's in-frame 31); frees    2; near the line both 0, twin only 0, ref only 0; exit: path stops (218.6 kg), plug 11.98 m/s (-0.0 kg)
+  freed near the line: none
+line H + a (PulseLine)        : in step    66 (of them the ref's in-frame 32); frees    2; near the line both 0, twin only 0, ref only 0; exit: path stops (218.6 kg), plug 11.93 m/s (-0.0 kg)
+  freed near the line: none
+line r_striker                : in step    66 (of them the ref's in-frame 32); frees    2; near the line both 0, twin only 0, ref only 0; exit: path stops (218.6 kg), plug 11.93 m/s (-0.0 kg)
+  freed near the line: none
+line H                        : in step    66 (of them the ref's in-frame 32); frees    2; near the line both 0, twin only 0, ref only 0; exit: path stops (218.6 kg), plug 11.93 m/s (-0.0 kg)
+  freed near the line: none
+line H + r_striker            : in step    68 (of them the ref's in-frame 34); frees    2; near the line both 0, twin only 0, ref only 0; exit: path stops (218.6 kg), plug 11.86 m/s (-0.0 kg)
+  freed near the line: none
+impact_local: thickness 0.250 m; damage; ballistic limit 20.1 m/s (81076 J), plug 120.7 kg, residual (Recht-Ipson) 0.00 m/s; fracture work 12.0 m/s off
+
+## house_heavy_ram_v5 (striker 2000.0 kg at 5.0 m/s; the strike's frame ends 0.1667 s)
+reference: 190 bonds broken within the strike's frame, 224 in the run; frees 59 chunks by the frame's end
+  freed near the line (along the normal: count [offsets]): 0.13: 1 [(0.28, 1)]
+  momentum along the path at the frame's end (N s): in 10000.0; shot 7376.0 (3.69 m/s); freed chunks 2079.2; chunks still held 262.1; supports (the rest) 282.7
+  the freed chunks near the line: 0, 0.0 kg, mean speed nan m/s, speeds []
+  shot at the run's end 4.03 m/s
+pulse (path's depth sphere)   : in step   183 (of them the ref's in-frame 81); frees    4; near the line both 0, twin only 0, ref only 0; exit: path stops (218.6 kg), plug 4.95 m/s (-0.0 kg)
+  freed near the line: none
+pulse (normal's depth sphere) : in step   183 (of them the ref's in-frame 81); frees    4; near the line both 0, twin only 0, ref only 0; exit: path stops (218.6 kg), plug 4.95 m/s (-0.0 kg)
+  freed near the line: none
+line H + a (PulseLine)        : in step   184 (of them the ref's in-frame 82); frees    4; near the line both 0, twin only 0, ref only 0; exit: path stops (218.6 kg), plug 4.93 m/s (-0.0 kg)
+  freed near the line: none
+line r_striker                : in step   185 (of them the ref's in-frame 83); frees    4; near the line both 0, twin only 0, ref only 0; exit: path stops (218.6 kg), plug 4.91 m/s (-0.0 kg)
+  freed near the line: none
+line H                        : in step   183 (of them the ref's in-frame 81); frees    4; near the line both 0, twin only 0, ref only 0; exit: path stops (218.6 kg), plug 4.95 m/s (-0.0 kg)
+  freed near the line: none
+line H + r_striker            : in step   186 (of them the ref's in-frame 84); frees    4; near the line both 0, twin only 0, ref only 0; exit: path stops (218.6 kg), plug 4.91 m/s (-0.0 kg)
+  freed near the line: none
+impact_local: thickness 0.250 m; damage; ballistic limit 12.4 m/s (154767 J), plug 419.3 kg, residual (Recht-Ipson) 0.00 m/s; fracture work 5.0 m/s off
+
+## b5_ball_v10 (striker 1000.0 kg at 10.0 m/s; the strike's frame ends 0.0500 s)
+reference: 393 bonds broken within the strike's frame, 454 in the run; frees 800 chunks by the frame's end
+  freed near the line (along the normal: count [offsets]): 0.05: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 2), (0.26, 6), (0.29, 8)]; 0.15: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 2), (0.26, 6), (0.29, 8)]
+  momentum along the path at the frame's end (N s): in 10000.0; shot 8716.0 (8.72 m/s); freed chunks 1238.2; chunks still held 0.0; supports (the rest) 45.8
+  the freed chunks near the line: 32, 76.8 kg, mean speed 7.35 m/s, speeds [3.9, 4.9, 5.2, 5.3, 5.7, 5.7, 6.0, 6.2, 6.2, 6.5, 6.5, 6.6, 6.7, 7.4, 7.4, 7.4, 7.5, 7.8, 8.0, 8.0, 8.1, 8.2, 8.4, 8.7, 8.9, 8.9, 8.9, 9.0, 9.0, 9.1, 9.5, 9.8]
+  shot at the run's end 8.35 m/s
+pulse (path's depth sphere)   : in step   421 (of them the ref's in-frame 209); frees  800; near the line both 32, twin only 0, ref only 0; exit: path out 2.86 m/s (1795.2 kg), plug 7.42 m/s (76.8 kg)
+  freed near the line: 0.05: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 2), (0.26, 6), (0.29, 8)]; 0.15: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 2), (0.26, 6), (0.29, 8)]
+pulse (normal's depth sphere) : in step   421 (of them the ref's in-frame 209); frees  800; near the line both 32, twin only 0, ref only 0; exit: path out 2.86 m/s (1795.2 kg), plug 7.42 m/s (76.8 kg)
+  freed near the line: 0.05: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 2), (0.26, 6), (0.29, 8)]; 0.15: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 2), (0.26, 6), (0.29, 8)]
+line H + a (PulseLine)        : in step   431 (of them the ref's in-frame 219); frees  800; near the line both 32, twin only 0, ref only 0; exit: path out 2.84 m/s (1795.2 kg), plug 7.36 m/s (76.8 kg)
+  freed near the line: 0.05: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 2), (0.26, 6), (0.29, 8)]; 0.15: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 2), (0.26, 6), (0.29, 8)]
+line r_striker                : in step   423 (of them the ref's in-frame 211); frees  800; near the line both 32, twin only 0, ref only 0; exit: path out 2.86 m/s (1795.2 kg), plug 7.42 m/s (76.8 kg)
+  freed near the line: 0.05: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 2), (0.26, 6), (0.29, 8)]; 0.15: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 2), (0.26, 6), (0.29, 8)]
+line H                        : in step   423 (of them the ref's in-frame 211); frees  800; near the line both 32, twin only 0, ref only 0; exit: path out 2.86 m/s (1795.2 kg), plug 7.42 m/s (76.8 kg)
+  freed near the line: 0.05: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 2), (0.26, 6), (0.29, 8)]; 0.15: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 2), (0.26, 6), (0.29, 8)]
+line H + r_striker            : in step   517 (of them the ref's in-frame 301); frees  800; near the line both 32, twin only 0, ref only 0; exit: path out 6.98 m/s (76.8 kg), plug 6.98 m/s (76.8 kg)
+  freed near the line: 0.05: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 2), (0.26, 6), (0.29, 8)]; 0.15: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 2), (0.26, 6), (0.29, 8)]
+impact_local: thickness 0.200 m; damage; ballistic limit 18.4 m/s (169647 J), plug 140.7 kg, residual (Recht-Ipson) 0.00 m/s; fracture work 10.0 m/s off
+
+## b5_ball_v40 (striker 1000.0 kg at 40.0 m/s; the strike's frame ends 0.0333 s)
+reference: 836 bonds broken within the strike's frame, 880 in the run; frees 625 chunks by the frame's end
+  freed near the line (along the normal: count [offsets]): 0.05: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 2), (0.26, 6), (0.29, 8)]; 0.15: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 2), (0.26, 6), (0.29, 8)]
+  momentum along the path at the frame's end (N s): in 40000.0; shot 36382.0 (36.38 m/s); freed chunks 3720.8; chunks still held -10.8; supports (the rest) -91.9
+  the freed chunks near the line: 32, 76.8 kg, mean speed 33.87 m/s, speeds [21.6, 22.6, 26.1, 27.9, 28.1, 28.9, 29.1, 30.0, 30.2, 31.1, 31.5, 31.8, 32.6, 32.8, 33.4, 34.5, 34.5, 34.7, 35.0, 35.4, 35.8, 36.5, 36.9, 37.0, 38.8, 38.9, 39.0, 39.3, 42.0, 42.3, 42.4, 43.2]
+  shot at the run's end 36.13 m/s
+pulse (path's depth sphere)   : in step  1081 (of them the ref's in-frame 579); frees  800; near the line both 32, twin only 0, ref only 0; exit: path out 35.37 m/s (91.2 kg), plug 34.61 m/s (115.2 kg)
+  freed near the line: 0.05: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 2), (0.26, 6), (0.29, 8)]; 0.15: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 2), (0.26, 6), (0.29, 8)]
+pulse (normal's depth sphere) : in step  1081 (of them the ref's in-frame 579); frees  800; near the line both 32, twin only 0, ref only 0; exit: path out 35.37 m/s (91.2 kg), plug 34.61 m/s (115.2 kg)
+  freed near the line: 0.05: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 2), (0.26, 6), (0.29, 8)]; 0.15: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 2), (0.26, 6), (0.29, 8)]
+line H + a (PulseLine)        : in step  1087 (of them the ref's in-frame 585); frees  800; near the line both 32, twin only 0, ref only 0; exit: path out 35.82 m/s (76.8 kg), plug 34.59 m/s (115.2 kg)
+  freed near the line: 0.05: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 2), (0.26, 6), (0.29, 8)]; 0.15: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 2), (0.26, 6), (0.29, 8)]
+line r_striker                : in step  1081 (of them the ref's in-frame 579); frees  800; near the line both 32, twin only 0, ref only 0; exit: path out 35.37 m/s (91.2 kg), plug 34.61 m/s (115.2 kg)
+  freed near the line: 0.05: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 2), (0.26, 6), (0.29, 8)]; 0.15: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 2), (0.26, 6), (0.29, 8)]
+line H                        : in step  1081 (of them the ref's in-frame 579); frees  800; near the line both 32, twin only 0, ref only 0; exit: path out 35.37 m/s (91.2 kg), plug 34.61 m/s (115.2 kg)
+  freed near the line: 0.05: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 2), (0.26, 6), (0.29, 8)]; 0.15: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 2), (0.26, 6), (0.29, 8)]
+line H + r_striker            : in step  1102 (of them the ref's in-frame 600); frees  800; near the line both 32, twin only 0, ref only 0; exit: path out 35.80 m/s (76.8 kg), plug 34.57 m/s (115.2 kg)
+  freed near the line: 0.05: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 2), (0.26, 6), (0.29, 8)]; 0.15: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.25, 2), (0.26, 6), (0.29, 8)]
+impact_local: thickness 0.200 m; perforate; ballistic limit 18.4 m/s (169647 J), plug 140.7 kg, residual (Recht-Ipson) 31.13 m/s; fracture work 4.5 m/s off
+
+## wall_ball_ram (striker 200.0 kg at 40.0 m/s; the strike's frame ends 0.0333 s)
+reference: 377 bonds broken within the strike's frame, 378 in the run; frees 202 chunks by the frame's end
+  freed near the line (along the normal: count [offsets]): 0.05: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.26, 8), (0.29, 8)]; 0.15: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.26, 8), (0.29, 8)]
+  momentum along the path at the frame's end (N s): in 8000.0; shot 6490.8 (32.45 m/s); freed chunks 1521.2; chunks still held -12.1; supports (the rest) 0.1
+  the freed chunks near the line: 32, 76.8 kg, mean speed 18.89 m/s, speeds [2.7, 3.3, 4.5, 4.9, 10.0, 10.3, 11.3, 11.5, 12.7, 13.4, 13.5, 14.0, 15.6, 15.9, 16.3, 16.6, 20.9, 21.4, 21.6, 22.1, 22.7, 23.1, 24.1, 24.7, 28.9, 29.1, 30.2, 31.2, 31.6, 31.8, 32.1, 32.4]
+  shot at the run's end 32.40 m/s
+pulse (path's depth sphere)   : in step   313 (of them the ref's in-frame 268); frees  192; near the line both 32, twin only 0, ref only 0; exit: path out 34.17 m/s (19.2 kg), plug 27.06 m/s (76.8 kg)
+  freed near the line: 0.05: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.26, 8), (0.29, 8)]; 0.15: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.26, 8), (0.29, 8)]
+pulse (normal's depth sphere) : in step   313 (of them the ref's in-frame 268); frees  192; near the line both 32, twin only 0, ref only 0; exit: path out 34.17 m/s (19.2 kg), plug 27.06 m/s (76.8 kg)
+  freed near the line: 0.05: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.26, 8), (0.29, 8)]; 0.15: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.26, 8), (0.29, 8)]
+line H + a (PulseLine)        : in step   315 (of them the ref's in-frame 270); frees  192; near the line both 32, twin only 0, ref only 0; exit: path out 34.21 m/s (19.2 kg), plug 27.09 m/s (76.8 kg)
+  freed near the line: 0.05: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.26, 8), (0.29, 8)]; 0.15: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.26, 8), (0.29, 8)]
+line r_striker                : in step   313 (of them the ref's in-frame 268); frees  192; near the line both 32, twin only 0, ref only 0; exit: path out 34.17 m/s (19.2 kg), plug 27.06 m/s (76.8 kg)
+  freed near the line: 0.05: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.26, 8), (0.29, 8)]; 0.15: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.26, 8), (0.29, 8)]
+line H                        : in step   313 (of them the ref's in-frame 268); frees  192; near the line both 32, twin only 0, ref only 0; exit: path out 34.17 m/s (19.2 kg), plug 27.06 m/s (76.8 kg)
+  freed near the line: 0.05: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.26, 8), (0.29, 8)]; 0.15: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.26, 8), (0.29, 8)]
+line H + r_striker            : in step   331 (of them the ref's in-frame 286); frees  192; near the line both 32, twin only 0, ref only 0; exit: path out 34.21 m/s (19.2 kg), plug 27.09 m/s (76.8 kg)
+  freed near the line: 0.05: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.26, 8), (0.29, 8)]; 0.15: 32 [(0.07, 4), (0.16, 8), (0.21, 4), (0.26, 8), (0.29, 8)]
+impact_local: thickness 0.200 m; perforate; ballistic limit 39.6 m/s (113097 J), plug 65.3 kg, residual (Recht-Ipson) 4.15 m/s; fracture work 34.5 m/s off
+

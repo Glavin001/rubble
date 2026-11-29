@@ -529,6 +529,9 @@ fn trace_frame(gpu: &stress_gpu::gpu::Gpu, w: &stress_rubble::threshold::Thresho
     let (sp, sv) = (z(&sb[0..3]), z(&sb[12..15]));
     let owners: std::collections::BTreeSet<u32> = w.fracture.chunk_bodies(gpu).into_iter().collect();
     let (mut mass, mut p, mut near_mass, mut near_p, mut count, mut near_count) = (0.0, 0.0, 0.0, 0.0, 0, 0);
+    // The shot's and the pieces' translational kinetic energy (rotation not included).
+    let n2 = |v: [f64; 3]| v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+    let mut ke = 0.5 * shot.mass * n2(sv);
     for &b in &owners {
         let s = &bodies[b as usize];
         if !(s[3] > 0.0) {
@@ -538,6 +541,7 @@ fn trace_frame(gpu: &stress_gpu::gpu::Gpu, w: &stress_rubble::threshold::Thresho
         let (bp, bv) = (z(&s[0..3]), z(&s[12..15]));
         mass += m;
         p += m * dot(bv);
+        ke += 0.5 * m * n2(bv);
         count += 1;
         let d = [bp[0] - sp[0], bp[1] - sp[1], bp[2] - sp[2]];
         if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() < 0.5 {
@@ -603,7 +607,7 @@ fn trace_frame(gpu: &stress_gpu::gpu::Gpu, w: &stress_rubble::threshold::Thresho
     }
     let c = w.fracture.counters(gpu);
     eprintln!(
-        "{{\"trace\": {frame}, \"shot_v\": {:.4}, \"shot_x\": {:.4}, \"broken\": {}, \"pieces\": {count}, \"pieces_mass\": {mass:.3}, \"pieces_p\": {p:.3}, \"near_pieces\": {near_count}, \"near_mass\": {near_mass:.3}, \"near_p\": {near_p:.3}, \"static_impulse\": {:.3}{rows}}}",
+        "{{\"trace\": {frame}, \"shot_v\": {:.4}, \"shot_x\": {:.4}, \"broken\": {}, \"pieces\": {count}, \"pieces_mass\": {mass:.3}, \"pieces_p\": {p:.3}, \"near_pieces\": {near_count}, \"near_mass\": {near_mass:.3}, \"near_p\": {near_p:.3}, \"static_impulse\": {:.3}, \"ke\": {ke:.1}{rows}}}",
         dot(sv), dot(sp), c.broken, last.map_or(0.0, |l| total - l)
     );
     total
