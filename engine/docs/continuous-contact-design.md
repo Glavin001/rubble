@@ -1894,3 +1894,68 @@ A correction to the census above: "with a car's own pair" counted a zone holding
 and by pairs the zones are mostly car against car (86 % in head 100). Of the own pairs, most are
 one beam apart: a node and a feature its own beam ties it to, which the beam holds as well. Not
 acted on: excluding those pairs would drop contacts, a lossy change (AGENTS.md).
+
+## Why the hard solves stall: the rows are near-copies (measured 2026-11-28)
+
+**The matrix** (`tools/contact-phase-cost/spectrum.py` on head 100's largest dumped solve, 661 rows
+on 239 nodes; the LCP solved in f64 by projected Gauss-Seidel):
+
+| | |
+|---|---|
+| rank of A = J M⁻¹ Jᵀ | 194 of 661 rows (467 zero eigenvalues) |
+| largest eigenvalue, Jacobi-scaled | 79.4 (Gershgorin's bound 80.8: tight) |
+| the exact answer's free rows | 91, of rank 74 |
+| the free face's nonzero eigenvalues | 6.0 down to 9.6e-9: condition 6e8 |
+| f64 Gauss-Seidel, 20,000 sweeps | residual 1e-2: not converged |
+
+Most rows are near-copies of one contact: a node against adjacent triangles of a smooth panel,
+and the edges around it. The velocities are unique (the primal, the M-projection of v_f onto the
+rows' half-spaces, is strictly convex), but the impulses' split among the near-copies is not.
+The per-row push test (each row's λ·g ≤ 1e-5 J) asks for one complementary split to f32 precision
+on a face of condition 6e8, and no first-order dual method reaches it in tens of iterations.
+The earlier reading (Gershgorin's step hundreds of times too small) is corrected: in the scaled
+matrix the bound is tight, and the stall is the face's conditioning.
+
+**Measured switches** (head 100, 0.3 s, generated sedan, CPU; `out/meas/active.txt`):
+
+| | iterations a step | CCD rounds | zones | crossings |
+|---|---|---|---|---|
+| default (APGD, per-row test) | 119 | 4.8 | 5,858 | 0 |
+| step from the rows that can move (`DAT_PRECOND=active`) | 113 | 4.8 | 4,784 | 0 |
+| MPRGP (`DAT_SOLVER=mprgp`, Dostál-Schöberl, Jacobi-scaled) | 75 | 3.9 | 5,613 | 0 |
+| MPRGP, 128 a round | 231 | 3.9 | 3,937 | 0 |
+| MPRGP, Cauchy-step expansion (`DAT_MPRGP_LONG=1`) | 83 | 4.3 | 4,654 | 0 |
+| the pass's push work as a whole (`DAT_SETTLE=sum`), APGD | 82 | 4.4 | 3,831 | 0 |
+| the same, Gauss-Seidel | 65 | 4.0 | 2,540 | 0 |
+| the same, MPRGP | 54 | 4.0 | 923 | 0 (paint 15 mm during) |
+| the same, MPRGP, 64 a round, 16 rounds | 94 | 3.9 | 240 | 0 (paint 22 mm during) |
+
+- **The pass-level test** (`ccd_vel::settled_sum`): every row still closes to within its slack,
+  and the pass's work past the bounds, ½Σλ·g (a parting row within its rounding or push share
+  counted 0), is at most `PUSH_TOL`. The over-push's work on the conserved energy is that sum (the
+  pass's work is ½Σλ(u⁻ − b) + ½Σλg), so this is rule 1 for the pass as a whole: a total no larger
+  than one row's allowance. Near-copies' pushes past and short of the bound cancel in it.
+- **MPRGP's trace** (`DAT_MPRGP_TRACE=n`, per-row test): its free set is 50-230 of 190-760 rows,
+  and it settles after 64-1,024 products; the long expansion step makes it worse.
+- **Energy, contact's work** (MPRGP and the pass-level test, 2 runs of 0.6 s):
+
+| | default | MPRGP + pass-level test |
+|---|---|---|
+| ball 100 | 17 % | 6.0 / 5.6 % (zones 0) |
+| side 60 | 4.6-4.7 % | 2.4-2.6 % (zones 4) |
+| head 100 | 12.5-12.7 % | 20-25 % at 32 a round; 12-13 % at 64 a round and 16 rounds (rows −74 to −84 kJ, zones −58 to −63 kJ) |
+
+  The rows alone remove 5-7 % of head 100: the inelastic impact law, not the solve. The zones
+  that remain are fewer but take more each (the hard passes').
+- **GPU cost of an MPRGP iteration** (`contact_phase_cost` `MODE=4`, Metal, synthetic 700 rows):
+  the product, three reductions and five barriers cost 2.77 µs at 1,024 threads against Jacobi's
+  2.27 (4.50 against 3.35 at 256), 1.2-1.3×. At 54-94 products a step against 119, the solve's
+  cost is 0.6-1.0× today's: a gain, not the 4.5× the hardest step needs.
+- **The rounds stay near 4 a step**: after a settled solve, the push finds new pairs (round 1:
+  320 of 475 continuing passes had settled, 5,018 fresh rows); by round 7, 40 passes remain, and
+  they are the zones (`DAT_VDBG`, `out/meas/vdbg_sum_mprgp.txt`).
+
+Not adopted (velocity contact is itself off by default): head 100's energy does not improve, and
+the cost falls by under 2×. What it shows: the solve's stall was the per-row test on near-copy
+rows, and the pass-level energy test with a CG-rate method removes most zones. Next: the rounds,
+which now carry the cost (new pairs after the push), and the impact law's 5-7 % in head 100.

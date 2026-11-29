@@ -30,6 +30,8 @@ use std::collections::HashMap;
 mod exact;
 #[path = "ccd_barrier.rs"]
 mod barrier;
+#[path = "ccd_active.rs"]
+mod active;
 
 /// Warm starts (`Dat::warm`): each pair's impulse at the end of the last step, keyed by its four
 /// nodes, as the first iterate of the next step's solve (Box2D's and PhysX's accumulated
@@ -80,6 +82,10 @@ fn push_share() -> f32 {
 /// them, and the paint, which does not follow the collision skin there yet, shows it: ball 100
 /// 42 → 133 mm, side 90 → 86 mm, side 60 0 → 37 mm (the door top's paint, bound across a
 /// half-metre triangle), 2026-11-27. On once the generator's paint meets the skin there.
+fn settle_sum() -> bool {
+    std::env::var("DAT_SETTLE").is_ok_and(|v| v == "sum")
+}
+
 fn lever() -> bool {
     std::env::var("DAT_LEVER").is_ok_and(|v| v == "1")
 }
@@ -201,7 +207,30 @@ impl Ctx<'_> {
     /// bound does work λ·excess/2 on the conserved energy.
     fn settled(&self, rows: &[VRow], l: &[f32], vel: &[Vec<Vec3>]) -> bool {
         let prec = self.precision(rows, l, vel);
+        if settle_sum() {
+            return self.settled_sum(rows, l, vel, &prec);
+        }
         rows.iter().zip(l).all(|(r, &l)| self.row_settled(r, l, vel, &prec))
+    }
+
+    /// The pass's work past the bounds as a whole (`DAT_SETTLE=sum`, a measurement): every row
+    /// closes to within its slack as [`Self::row_settled`], and ½Σ λ·g ≤ [`PUSH_TOL`], g taken
+    /// as 0 on a parting row within its rounding or push share. Near-copies of one contact (a
+    /// node against adjacent triangles) share an impulse in any split; their pushes past and
+    /// short of the bound cancel in the energy, which the per-row test does not see.
+    fn settled_sum(&self, rows: &[VRow], l: &[f32], vel: &[Vec<Vec3>], prec: &[Vec<f32>]) -> bool {
+        let mut work = 0.0f64;
+        for (r, &l) in rows.iter().zip(l) {
+            let g = Self::normal(r, vel) + r.b;
+            if -g * self.h > gap_share() * self.pairs[r.q].xi.min(r.s0.max(0.0)) {
+                return false;
+            }
+            let rounding: f32 = (0..4).map(|j| r.w[j].abs() * prec[r.k[j].0][r.k[j].1 as usize]).sum();
+            if g < 0.0 || (g > push_share() * r.b.abs() && g > rounding) {
+                work += 0.5 * l as f64 * g as f64;
+            }
+        }
+        work <= push_tol() as f64
     }
 
     fn row_settled(&self, r: &VRow, l: f32, vel: &[Vec<Vec3>], prec: &[Vec<f32>]) -> bool {
@@ -282,6 +311,12 @@ impl Ctx<'_> {
         }
         if block_sweeps() > 0 {
             return self.solve_block(rows, base, vel, st, block_sweeps());
+        }
+        if std::env::var("DAT_SOLVER").is_ok_and(|v| v == "mprgp") {
+            return self.solve_mprgp(rows, base, vel, st);
+        }
+        if std::env::var("DAT_PRECOND").is_ok_and(|v| v == "active") {
+            return self.solve_active(rows, base, vel, st);
         }
         // The preconditioner D ⪰ A (Gershgorin): row i's D is Σⱼ |wᵢⱼ|·sⱼ/mⱼ, sⱼ the sum of the
         // |w| of every row at node j. (Mass splitting's Σⱼ cⱼ·wᵢⱼ²/mⱼ, cⱼ the rows at j, falls
