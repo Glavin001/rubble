@@ -4,7 +4,8 @@ blender_fe_visual_stills.py after its studio shots, in its scene:
 * door_edge: the front left door alone, close at its rear edge from behind (the outer skin's
   and the inner panel's rims, the hem);
 * door_inside: the same door alone from inboard (its inner panel and trim);
-* hood_below: the hood alone from below, close at its front edge;
+* hood_below, hood_edge: the hood alone from below (orthographic), and close at its front
+  corner from below;
 * shut_line: the whole car, close at the gap between the front left door and the front
   fender at the belt line;
 * section, section_door, section_sill: the whole car cut across through the front doors
@@ -90,10 +91,18 @@ def shots(sc, cam, car, part_of, ground, out):
         _render(sc, out, "door_inside")
     if hood:
         lo, hi = _bbox(hood)
-        tgt = Vector((0.5 * (lo.x + hi.x) + 0.25, lo.y + 0.05, lo.z + 0.3 * (hi.z - lo.z)))
+        paint = [o for o in hood if o.name == "hood"] or hood
+        lo, hi = _bbox(paint)
         _only(car, hood, ground)
-        _look(cam, tgt, Vector((0.12, 0.35, -0.42)), 35)
+        # orthographic, from below and behind, looking up and forward: the whole underside
+        _ortho(cam, 0.5 * (lo + hi), (0.0, -0.55, 0.83), 1.15 * max(hi.x - lo.x, hi.y - lo.y))
         _render(sc, out, "hood_below")
+        # and close at its front left corner: the rim between the outer skin and the inner panel
+        xs = hi.x - 0.2
+        tgt = min((o.matrix_world @ v.co for o in paint for v in o.data.vertices),
+                  key=lambda w: w.y + 0.5 * abs(w.x - xs))
+        _look(cam, tgt, Vector((0.08, 0.28, -0.22)), 50)
+        _render(sc, out, "hood_edge")
     for o in car:
         o.hide_render = False
     ground.hide_render = False
