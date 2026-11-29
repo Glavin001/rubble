@@ -33,6 +33,29 @@ impl CudaFracture {
         Ok(())
     }
 
+    /// A portable world's host events before frame `frame` (`world.host_calls`): its
+    /// support changes, removals and loads, as the saving host made them.
+    pub fn host_calls_before(
+        &mut self,
+        calls: &[stress_layout::portable::world::HostCall],
+        frame: u32,
+    ) -> Result<(), ExecError> {
+        if calls.is_empty() {
+            return Ok(());
+        }
+        let (removed, supports, loads) = stress_layout::portable::world::calls_before(calls, frame);
+        if !supports.is_empty() {
+            self.set_supports(&supports)?;
+        }
+        if !removed.is_empty() {
+            self.remove_chunks(&removed)?;
+        }
+        if let Some(loads) = loads {
+            self.set_chunk_loads(&loads)?;
+        }
+        Ok(())
+    }
+
     /// The chunks parked, the error bits and the bonds cut, in all (waits; zeros without
     /// the host's events).
     pub fn host_counts(&self) -> Result<(u32, u32, u32), ExecError> {

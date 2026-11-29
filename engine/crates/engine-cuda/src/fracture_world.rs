@@ -79,6 +79,8 @@ pub struct CudaFractureWorld {
     pub gated: bool,
     /// The host's breaks, each before its frame (`portable::world::HostBreak`).
     pub host_breaks: Vec<names::HostBreak>,
+    /// The host's events the frames take (`world.host_calls`).
+    pub host_calls: Vec<names::HostCall>,
     /// The crush events the ring brought back (frame, the event words), oldest first.
     crush_events: Vec<(u64, Vec<u32>)>,
     /// Profiling: the frame's event before its rigid step, and the launches queued before
@@ -136,6 +138,7 @@ impl CudaFractureWorld {
             ring_waits: 0,
             gated: false,
             host_breaks: Vec::new(),
+            host_calls: Vec::new(),
             crush_events: Vec::new(),
             profile: None,
         })
@@ -161,6 +164,7 @@ impl CudaFractureWorld {
             .map_err(|x| anyhow::anyhow!("{x}"))?;
         w.gated = f.drive.gated != 0;
         w.host_breaks = f.host_breaks;
+        w.host_calls = f.host_calls;
         Ok(w)
     }
 
@@ -235,6 +239,7 @@ impl CudaFractureWorld {
         if !breaks.is_empty() {
             self.fracture.break_bonds_sparse(&breaks);
         }
+        self.fracture.host_calls_before(&self.host_calls, self.frame as u32)?;
         // 1. The host's writes, before the frame's launches: the in-step contact fracture's
         // rows (this step's half of the contacts), then the frame's own. `step_submit`
         // counts every call, so the frame's step is the next count.
@@ -458,6 +463,8 @@ pub struct FractureFixture {
     /// How the frames are driven (absent from the file: the defaults) and the host's breaks.
     pub drive: names::Drive,
     pub host_breaks: Vec<names::HostBreak>,
+    /// The host's events the frames take (`world.host_calls`).
+    pub host_calls: Vec<names::HostCall>,
     /// The stress solver in the fracture's frame (`blast_gpu`): its buffers, its frame's
     /// parameters cold and warm, its list's options.
     pub solver: Option<(
@@ -518,6 +525,10 @@ impl FractureFixture {
             },
             host_breaks: match p.get(names::HOST_BREAKS) {
                 Some(_) => p.pods(names::HOST_BREAKS).map_err(e)?,
+                None => Vec::new(),
+            },
+            host_calls: match p.get(names::HOST_CALLS) {
+                Some(_) => p.pods(names::HOST_CALLS).map_err(e)?,
                 None => Vec::new(),
             },
             solver: match p.get(&format!("{}.count", names::SOLVER)) {

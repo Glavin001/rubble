@@ -266,6 +266,50 @@ pub mod world {
     pub fn breaks_before(breaks: &[HostBreak], frame: u32) -> Vec<u32> {
         breaks.iter().filter(|b| b.frame == frame).map(|b| b.bond).collect()
     }
+
+    /// The host's events the frames take (`crate::host_events`; absent: none), [`HostCall`]s.
+    pub const HOST_CALLS: &str = "world.host_calls";
+
+    /// A host event before frame `frame` (frames counted from the moment): `kind`
+    /// [`HostCall::REMOVE`] (the chunk removed), [`HostCall::SUPPORT_OFF`] /
+    /// [`HostCall::SUPPORT_ON`] (its support bit), [`HostCall::LOAD`] (its load, one record per
+    /// loaded chunk of a frame that sets them), [`HostCall::LOADS`] (that frame sets the loads:
+    /// its `LOAD` records are all of them, none for no loads).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+    pub struct HostCall {
+        pub frame: u32,
+        pub kind: u32,
+        pub chunk: u32,
+        pub pad: u32,
+        pub force: [f32; 4],
+        pub moment: [f32; 4],
+    }
+
+    impl HostCall {
+        pub const REMOVE: u32 = 0;
+        pub const SUPPORT_OFF: u32 = 1;
+        pub const SUPPORT_ON: u32 = 2;
+        pub const LOAD: u32 = 3;
+        pub const LOADS: u32 = 4;
+    }
+
+    /// The host's events of frame `frame`: the chunks removed, the support changes, and the
+    /// loads when the frame sets them, each as the calls take them.
+    pub type FrameCalls = (Vec<u32>, Vec<(u32, bool)>, Option<Vec<crate::host_events::ChunkLoad>>);
+
+    pub fn calls_before(calls: &[HostCall], frame: u32) -> FrameCalls {
+        let mine: Vec<&HostCall> = calls.iter().filter(|c| c.frame == frame).collect();
+        let removed = mine.iter().filter(|c| c.kind == HostCall::REMOVE).map(|c| c.chunk).collect();
+        let supports = mine.iter().filter(|c| c.kind == HostCall::SUPPORT_OFF || c.kind == HostCall::SUPPORT_ON).map(|c| (c.chunk, c.kind == HostCall::SUPPORT_ON)).collect();
+        let loads = mine.iter().any(|c| c.kind == HostCall::LOADS).then(|| {
+            mine.iter()
+                .filter(|c| c.kind == HostCall::LOAD)
+                .map(|c| crate::host_events::ChunkLoad { chunk: c.chunk, force: [c.force[0], c.force[1], c.force[2]], moment: [c.moment[0], c.moment[1], c.moment[2]] })
+                .collect()
+        });
+        (removed, supports, loads)
+    }
 }
 
 /// A spec's size (u64), kind (u32), whether it has bytes (u32), then its bytes.

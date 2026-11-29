@@ -37,11 +37,25 @@ Per scene and configuration:
   repeat, and the worst after the first 5 frames (the first frames include pipeline
   creation).
 
+- lost-support scenes (the reference line carries a `lost` record: `stress_bench --set
+  lost_supports`, crates/stress-rubble/src/lost_supports.rs, one function for the
+  reference's chunks and the fracture world's): **collapses** when a chunk ended at least
+  `fall_m` (0.1 m) below where it started, else **cracks** when a bond broke (a removal's
+  own cut bonds are not counted, as the reference does not count them), else **stands**;
+  its extent: the fallen chunks; its timing: from the scene's first event (0 without one)
+  to the fall (`fall_half_s`: when half the chunks that end fallen were down `fall_m`; not
+  the first chunk's, which a single chip knocked loose decides), or, when not both sides
+  collapse, to the first break.
+
 Summary scores per configuration, 0 to 100, the mean over its scenes of that kind (a scene
 the configuration lacks or failed scores 0):
 - impact scene: 100 x (0.5 x class match + 0.25 x max(0, 1 - |exit-speed error| / initial
   speed) + 0.25 x max(0, 1 - |log2 bonds ratio| / 3));
-- standing scene: 100 x (0.5 x class match + 0.5 x max(0, 1 - |log2 bonds ratio| / 3)).
+- standing scene: 100 x (0.5 x class match + 0.5 x max(0, 1 - |log2 bonds ratio| / 3));
+- lost-support scene: 100 x (0.5 x class match + 0.25 x the fallen sets' Jaccard index (1
+  when both are empty) + 0.25 x timing), timing max(0, 1 - |log2((t + dt) / (t_ref + dt))| /
+  2) with t the time from the first event and dt the scene's frame (a factor of 4 gets no
+  credit), 1 when neither side has the time, 0 when one side has it and the other not.
 A bond count 8 times off (or 1/8) gets no bond credit. Fragments and frame time are shown
 but not scored. The formula is fixed here, not fitted to any model.
 
@@ -62,6 +76,7 @@ IMPACT_SPEED = 1.0  # m/s: a shot starting at least this fast makes the scene an
 THROUGH_FRACTION = 0.05  # of the initial speed
 THROUGH_FLOOR = 2.0  # m/s
 BOND_SPAN = 3.0  # log2 units: |ratio| of 8 gets no bond credit
+TIME_SPAN = 2.0  # log2 units: a lost-support time 4 times off gets no timing credit
 WARMUP = 5  # frames left out of "worst after warm-up"
 HZ120_MS = 1000.0 / 120.0
 HZ60_MS = 1000.0 / 60.0
@@ -98,6 +113,8 @@ def norm(v) -> float:
 def kind_of(ref: dict, override: str | None) -> str:
     if override:
         return override
+    if ref.get("lost") is not None:
+        return "lost"
     if "shot_v0" in ref and ref["shot_v0"] is None:
         return "standing"  # no shot at all
     v0 = ref.get("shot_v0")
@@ -114,7 +131,42 @@ def forward_speed(line: dict, v0) -> float:
     return sum(a * b for a, b in zip(v, v0)) / s0
 
 
+def lost_class(line: dict) -> str:
+    lost = line.get("lost") or {}
+    if lost.get("fallen"):
+        return "collapses"
+    return "cracks" if line["broken_bonds"] >= 1 else "stands"
+
+
+def lost_time(line: dict, collapse: bool) -> float | None:
+    """Seconds from the scene's first event to the fall (`collapse`: half the fallen chunks
+    down) or to the first break, None without one."""
+    lost = line.get("lost") or {}
+    t = lost.get("fall_half_s") if collapse else lost.get("first_break_s")
+    if t is None:
+        return None
+    return t - (lost.get("event_s") or 0.0)
+
+
+def lost_scores(line: dict, ref: dict, dt: float) -> dict:
+    """The lost-support scene's extent and timing credits (0 to 1) and their inputs."""
+    mine, theirs = set((line.get("lost") or {}).get("fallen") or []), set((ref.get("lost") or {}).get("fallen") or [])
+    union = mine | theirs
+    extent = 1.0 if not union else len(mine & theirs) / len(union)
+    collapse = lost_class(line) == "collapses" and lost_class(ref) == "collapses"
+    t, t_ref = lost_time(line, collapse), lost_time(ref, collapse)
+    if t is None and t_ref is None:
+        timing = 1.0
+    elif t is None or t_ref is None:
+        timing = 0.0
+    else:
+        timing = max(0.0, 1.0 - abs(math.log2((max(t, 0.0) + dt) / (max(t_ref, 0.0) + dt))) / TIME_SPAN)
+    return {"extent": extent, "timing": timing, "time": t, "reference_time": t_ref, "timed_by": "fall" if collapse else "first break"}
+
+
 def outcome(line: dict, kind: str, v0) -> str:
+    if kind == "lost":
+        return lost_class(line)
     if kind == "impact" and line.get("shot_depth") is not None:
         return "through" if line["shot_depth"] > 0 else "stops"
     if kind == "impact":
@@ -161,7 +213,9 @@ def frame_stats(lines: list[dict]) -> dict | None:
     }
 
 
-def score_scene(kind: str, match: bool, speed_err: float, s0: float, bonds_log2: float) -> float:
+def score_scene(kind: str, match: bool, speed_err: float, s0: float, bonds_log2: float, lost: dict | None = None) -> float:
+    if kind == "lost":
+        return 100.0 * (0.5 * match + 0.25 * lost["extent"] + 0.25 * lost["timing"])
     bonds = max(0.0, 1.0 - abs(bonds_log2) / BOND_SPAN)
     if kind == "impact":
         speed = max(0.0, 1.0 - abs(speed_err) / s0) if s0 > 0 else 0.0
@@ -182,7 +236,7 @@ def score(reference: list[dict], runs: dict[str, list[dict]], kinds: dict[str, s
             "kind": kind,
             "initial_speed": s0,
             "frame_dt": ref.get("frame_dt"),
-            "reference": {"outcome": outcome(ref, kind, v0), "damage": damage_class(ref), "exit_speed": ref["ram"], "broken_bonds": ref["broken_bonds"], "fragments": ref["fragments"], "digest": ref.get("digest"), "frames": frame_stats(rlines)},
+            "reference": {"lost": ({"fallen": len(ref["lost"].get("fallen") or []), "fallen_mass_fraction": ref["lost"].get("fallen_mass_fraction"), "fall": lost_time(ref, True), "first_break": lost_time(ref, False)} if kind == "lost" else None), "outcome": outcome(ref, kind, v0), "damage": damage_class(ref), "exit_speed": ref["ram"], "broken_bonds": ref["broken_bonds"], "fragments": ref["fragments"], "digest": ref.get("digest"), "frames": frame_stats(rlines)},
             "configs": {},
         }
         for name, lines in runs.items():
@@ -196,6 +250,7 @@ def score(reference: list[dict], runs: dict[str, list[dict]], kinds: dict[str, s
                 continue
             got = classed(first, kind, v0, ref)
             want = classed(ref, kind, v0, first)
+            lost = lost_scores(first, ref, ref.get("frame_dt") or 1.0 / 60.0) if kind == "lost" else None
             err = first["ram"] - ref["ram"]
             bonds = log2_ratio(first["broken_bonds"], ref["broken_bonds"])
             digests = sorted({l.get("digest") for l in mine if "failed" not in l})
@@ -212,8 +267,10 @@ def score(reference: list[dict], runs: dict[str, list[dict]], kinds: dict[str, s
                 "frames": frame_stats(mine),
                 "repeats": len(mine),
                 "repeats_agree": len(digests) <= 1,
-                "score": score_scene(kind, got == want, err, s0, bonds),
+                "score": score_scene(kind, got == want, err, s0, bonds, lost),
             }
+            if lost is not None:
+                scene["configs"][name]["lost"] = lost | {"fallen": len((first.get("lost") or {}).get("fallen") or []), "fallen_mass_fraction": (first.get("lost") or {}).get("fallen_mass_fraction")}
         scenes.append(scene)
     # The scenes in the first run's order (the bench's set order), then the rest.
     order = [l["regime"] for lines in list(runs.values())[:1] for l in lines]
@@ -221,7 +278,7 @@ def score(reference: list[dict], runs: dict[str, list[dict]], kinds: dict[str, s
     summary = {}
     for name in runs:
         summary[name] = {}
-        for kind in ("standing", "impact"):
+        for kind in ("standing", "impact", "lost"):
             xs = [s["configs"][name]["score"] for s in scenes if s["kind"] == kind]
             summary[name][kind] = {"score": sum(xs) / len(xs) if xs else None, "scenes": len(xs), "matches": sum(1 for s in scenes if s["kind"] == kind and s["configs"][name].get("match"))}
         summary[name]["frames"] = frame_summary(scenes, name)
@@ -251,6 +308,18 @@ def fmt(x, digits=1):
     return "—" if x is None else f"{x:.{digits}f}"
 
 
+def lost_note(fallen: int, fraction, onset, first_break) -> str:
+    """A lost-support outcome's extent and timing for the table."""
+    out = f" ({fallen} fallen, {100 * (fraction or 0.0):.0f} % of the mass" if fallen else ""
+    if onset is not None:
+        out += f"; down at +{onset:.3f} s)"
+    elif out:
+        out += ")"
+    if first_break is not None:
+        out += f" (first break +{first_break:.3f} s)"
+    return out
+
+
 def markdown(result: dict) -> str:
     names = list(result["summary"])
     out = ["| Scene | Model | Outcome | Exit m/s (error) | Bonds (log2) | Fragments (log2) | Frame ms median / p95 / worst after 5 | Score |", "|---|---|---|---|---|---|---|---|"]
@@ -262,6 +331,9 @@ def markdown(result: dict) -> str:
         dt = s.get("frame_dt")
         frame = f", {fmt(1000 * dt, 0)} ms frames" if dt and abs(dt - 1 / 60) > 1e-9 else ""
         rclass = f"{r['outcome']}, {r['damage']}" if r.get("damage") else r["outcome"]
+        if s["kind"] == "lost":
+            rl = r["lost"]
+            rclass += lost_note(rl["fallen"], rl["fallen_mass_fraction"], rl["fall"], rl["first_break"])
         out.append(f"| {s['regime']} ({s['kind']}, {fmt(s['initial_speed'], 0)} m/s{frame}) | reference | {rclass} | {exit_ref} | {r['broken_bonds']:.0f} | {r['fragments']:.0f} | {frames} | |")
         for n in names:
             c = s["configs"][n]
@@ -270,18 +342,24 @@ def markdown(result: dict) -> str:
                 out.append(f"| | {n} | {why} | | | | | 0 |")
                 continue
             mark = c["outcome"] if c["match"] else f"**{c['outcome']}**"
+            if s["kind"] == "lost":
+                cl = c["lost"]
+                mark += lost_note(cl["fallen"], cl["fallen_mass_fraction"], cl["time"] if cl["timed_by"] == "fall" else None, cl["time"] if cl["timed_by"] == "first break" else None)
             exit_ = f"{fmt(c['exit_speed'])} ({c['exit_speed_error']:+.1f})" if s["kind"] == "impact" else "—"
             f = c["frames"]
             frames = f"{fmt(f['median_ms'])} / {fmt(f['p95_ms'])} / {fmt(f['worst_after_warmup_ms'])}" if f else "—"
             note = "" if c["repeats_agree"] else " (repeats differ)"
             out.append(f"| | {n} | {mark}{note} | {exit_} | {c['broken_bonds']:.0f} ({c['bonds_log2']:+.2f}) | {c['fragments']:.0f} ({c['fragments_log2']:+.2f}) | {frames} | {c['score']:.0f} |")
-    out += ["", "| Model | Standing-load score | Impact score | Steady frame ms, worst (scene) | Scenes over 8.3 / 16.7 ms / own frame |", "|---|---|---|---|---|"]
+    lost_on = any(s["kind"] == "lost" for s in result["scenes"])
+    head = "| Model | Standing-load score | Impact score |" + (" Lost-support score |" if lost_on else "") + " Steady frame ms, worst (scene) | Scenes over 8.3 / 16.7 ms / own frame |"
+    out += ["", head, "|---|---|---|" + ("---|" if lost_on else "") + "---|---|"]
     for n in names:
         sm = result["summary"][n]
         cell = lambda k: f"{fmt(sm[k]['score'], 0)} ({sm[k]['matches']}/{sm[k]['scenes']} outcomes)" if sm[k]["scenes"] else "—"
         fr = sm["frames"]
         steady = f"{fmt(fr['steady_worst_ms'])} ({fr['steady_worst_scene']})" if fr["steady_worst_ms"] is not None else "—"
-        out.append(f"| {n} | {cell('standing')} | {cell('impact')} | {steady} | {fr['over_120hz']} / {fr['over_60hz']} / {fr['over_own_frame']} of {fr['scenes_timed']} |")
+        lost = f" {cell('lost')} |" if lost_on else ""
+        out.append(f"| {n} | {cell('standing')} | {cell('impact')} |{lost} {steady} | {fr['over_120hz']} / {fr['over_60hz']} / {fr['over_own_frame']} of {fr['scenes_timed']} |")
     return "\n".join(out) + "\n"
 
 

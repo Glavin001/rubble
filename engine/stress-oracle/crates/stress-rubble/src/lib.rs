@@ -49,6 +49,7 @@
 
 pub mod scenes;
 pub mod bench_sets;
+pub mod lost_supports;
 #[cfg(feature = "gpu")]
 pub mod ingest_check;
 #[cfg(feature = "gpu")]

@@ -191,7 +191,10 @@ impl HostState {
         info.truncate(s.layout.n as usize);
         let mut bonds: Vec<[u32; 4]> = words(s, Buffer::Bonds);
         bonds.truncate(s.params.bond_used as usize);
-        Some(HostState { info, bonds, mass, reach, removed: vec![false; s.layout.n as usize], to_park: Vec::new(), to_dirty: Vec::new(), to_cut: Vec::new(), loads_on: false, stale: false })
+        // The loads as the set-up's (or a saved world's) header has them.
+        let atom: Vec<u32> = words(s, Buffer::Atom);
+        let loads_on = atom.get((h_base(&s.layout) + H_LOADS_ON) as usize).is_some_and(|&w| w != 0);
+        Some(HostState { info, bonds, mass, reach, removed: vec![false; s.layout.n as usize], to_park: Vec::new(), to_dirty: Vec::new(), to_cut: Vec::new(), loads_on, stale: false })
     }
 
     /// The tables changed under the mirror (a placement or retirement): later events are an
@@ -430,6 +433,34 @@ mod tests {
         let (ws, o) = h.frame(&s.layout);
         assert_eq!(o.dirty, 2);
         assert_eq!(ws.last().unwrap(), &Write::of(Buffer::Atom, 4 * h_dirty(&s.layout) as u64, &[0u32, 3]));
+    }
+
+    /// A portable world's mirror keeps the loads on when its saved header has them, and
+    /// its host calls give back each frame's removals, support changes and loads.
+    #[test]
+    fn a_saved_world_s_mirror_and_calls() {
+        use crate::fracture_setup::Init;
+        use crate::portable::world::{calls_before, HostCall};
+        let mut s = setup(&row(4, true));
+        let l = s.layout;
+        let mut atom = s.buffer(Buffer::Atom).contents();
+        let at = 4 * (h_base(&l) + H_LOADS_ON) as usize;
+        atom[at..at + 4].copy_from_slice(&1u32.to_le_bytes());
+        s.buffers.iter_mut().find(|b| b.buf == Buffer::Atom).unwrap().init = Init::Bytes(atom);
+        let mut h = HostState::from_setup(&s).expect("on");
+        assert!(h.frame(&l).1.loads, "the saved header's loads are on");
+        let calls = [
+            HostCall { frame: 3, kind: HostCall::REMOVE, chunk: 2, ..Default::default() },
+            HostCall { frame: 3, kind: HostCall::SUPPORT_OFF, chunk: 0, ..Default::default() },
+            HostCall { frame: 3, kind: HostCall::LOADS, ..Default::default() },
+            HostCall { frame: 3, kind: HostCall::LOAD, chunk: 1, force: [0.0, 0.0, -5.0, 0.0], moment: [1.0, 0.0, 0.0, 0.0], ..Default::default() },
+            HostCall { frame: 4, kind: HostCall::LOADS, ..Default::default() },
+        ];
+        let (r, sup, loads) = calls_before(&calls, 3);
+        assert_eq!((r, sup), (vec![2], vec![(0, false)]));
+        assert_eq!(loads, Some(vec![ChunkLoad { chunk: 1, force: [0.0, 0.0, -5.0], moment: [1.0, 0.0, 0.0] }]));
+        assert_eq!(calls_before(&calls, 4).2, Some(vec![]), "frame 4 sets no loads: off");
+        assert_eq!(calls_before(&calls, 5), (vec![], vec![], None));
     }
 
     /// The loads: each chunk's record at its place, the rest zero, the scale keeping every
