@@ -2024,3 +2024,28 @@ one instant cannot follow a pair whose closest features turn within the step, an
 cycles. A response whose iterations provably end needs the constraint on the true gap function
 (its nonlinearity inside the solve, as barrier methods and nonlinear complementarity do), not a
 re-fitted linear row.
+
+**The cycle's cause: the torque-free normal against the true gap** (head 100, 0.3 s, exact solve
+and pass-level test; `DAT_RELINWHY`): of 1,543 re-fits, 1,263 pass the row's own end separation
+and fail only the true closest gap along the row's normal, 272 fail both, 8 the end alone.
+
+| | zones | angular momentum a step | rounds a pass | products mean / p90 |
+|---|---|---|---|---|
+| torque-free rows (`DAT_LEVER=1`) | 1,151-1,681 | 0.4-0.6 N·m·s | 3.1-3.2 | 49-65 / 142-160 |
+| torque-free, the true gap's length in the test (`DAT_RELIN_LEN=1`) | 1,975 | 0.39 | 3.4 | 59 / 211 |
+| torque-free, every row re-fitted at the end (`DAT_RELIN_ALL=1`) | 4,446 | 0.57 | 3.2 | 52 / 238 |
+| natural normals | 635 | 6.4 | 2.7 | 37 / 96 |
+| natural normals, every row re-fitted (sequential linearisation) | 449 | 3.9 | 2.9 | 40 / 96 |
+| the same, 16 rounds | 686 | 3.0 | 3.9 | 79 / 128 |
+
+The angular-momentum bar is 2 N·m·s a step (hard rule 2), so the natural normals are out, and the
+torque-free normals cycle. The conflict: a row's impulse moves positions by h·Δv from the step's
+start, so its torque is the start gap g₀ × λn and only n ∥ g₀ is torque-free; but the constraint
+is tested at the end, where the closest direction has turned (a node sliding at 28 m/s moves
+14 mm in a step). One normal cannot be both.
+
+**Next (a method change, measured before anything is proposed): the impulse at its impact.** A
+velocity change at the impact time t moves positions by (1 − t)·h·Δv, not h·Δv, and its torque is
+the gap at t × λn: torque-free with the natural normal at the impact, and a row re-fitted at the
+end acts there. It changes the position update and the rounds' straight-path CCD (the path is
+then x₀ → x_t → x₁), so it needs its own crossing check first.
