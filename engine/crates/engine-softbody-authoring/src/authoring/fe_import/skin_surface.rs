@@ -455,11 +455,6 @@ fn surface_nodes_inner(samples: &[Sample], have: &[DVec3], cls: &Classification,
         if skin[i] < gap[i] && !(cover && room != usize::MAX) {
             break;
         }
-        // rulebook B3 by construction on a cover's skin node: a place whose part's nodes within
-        // the holds' reach (`skin_nodes::OUT_OF_PLANE_REACH`, its side and the centre plane) all
-        // lie near one plane through it can never be held out of that plane by its own part's
-        // beams, and is passed over (the Taurus's rear cover's wrap-round ends, `bprs4`: every
-        // node of the cover within 1.2 m at its height)
         let (p, pn) = cand[i];
         let q = if mirror && p.x.abs() < snap { DVec3::new(0.0, p.y, p.z) } else { p };
         if count + units(&q) > cap {

@@ -1059,3 +1059,23 @@ on two front mount clusters sags 2.72 mm against 2.29 (its links unchanged, Σk 
 2.143e7: the carrier nodes' own walls on the moved body nodes). Not fixed in this round; the
 park drift's worst node is the rear bumper cover (`bprs0r`, 10.2 mm, the same before and after:
 the cover's own layout).
+
+### 12.s Covers at N5's floor, bolts on their face, the skin's mirror pairs (2026-11-29, `fe/cover2`)
+
+**A cover's node floor is N5's 0.3 kg** (owner's decision, by the rulebook's own band; `bumper::COVER_NODE_KG`; `COVER_KG_LO` 0.5 stays only as the classification's least cover). A cover too light for N3's 19 at 0.3 kg keeps the floor and its count yields, recorded (Yaris front 4.6 kg: 15, rear 3.3 kg: 11). **Its bolt nodes stand on its face** (`nodes::bolt_on_face`: the cover's outer-face candidate nearest the FE join, within the 0.15 m hardware reach), so they serve as face nodes. **The skin's cap for a bumper** (`skin_surface::node_cap`) is its mass at 0.3 kg with no tenth off (it has no rigidifiers): with the tenth off the skin's need read 0 near the cover's count and the structure took all of it (Taurus rear cover 19 nodes, 0 triangles).
+
+**The patch builder in mirror pairs** (`skin_mesh::patch_mirrored`): a symmetric part's triangles are taken with their images (both fit, else neither); one spanning the centre plane, its own image, or whose image is no candidate on its side's own FE surface goes alone. Built on each side's real surface: a mirrored left surface put the Silverado's body over its right rear door (its left twin is welded into the deck) and took that door from 19 to 7 triangles. Measured: no change to any of the five (the triangles left without an image, `SkinReport::unmirrored`: Camry body 6, Yaris 4, Taurus 4 and front cover 1, Rogue 1, Silverado 16) because they come from the sides' own surfaces and from the passes after the manifold (front closing, hole fill), which are not paired yet. The Taurus rear cover's one-sided piece is gone with the new counts.
+
+**B3 on a skin node's holds** (`skin_nodes::hold`): while its holds spread under 0.03, the part's node on its side leaning most out of their plane. Yaris (`bpr0`, `bpr1`) and Rogue (`bprs0c`, `bprs1`) met with the new counts. Taurus `bprs4l/r` (its rear cover's wrap-round ends on the side wall, new with the larger count) still fail: every node of the cover within 1.2 m stands at their height. Tried and rejected: skipping such places in the skin's choice (in the loop: early places look flat with few nodes, Rogue trunk p99 0.080 -> 0.224, Yaris C1 0.122 -> 0.130; after the choice: N3 failed on three covers, the Yaris rear cover 0 triangles).
+
+**The fill on the outer surface** (`nodes::fill_mask`, `FE_FILL_OUTER`, default `none`): `body` left Camry, Yaris, Taurus and Rogue node for node unchanged (their fill already stands on the outer surface, weighted 2x) and moved only the Silverado (body p99 0.203 -> 0.168 m, C9 edge 0.383 -> 0.358, B3 one node more); `covers` took the Taurus front cover's triangles 34 -> 0. Not adopted. The Taurus's and Rogue's C1 and C9 edge are their bodies' (Taurus body p99 0.294 m: the cells under the floor and behind the rear wheels; Rogue rear doors 0.21 m) and need nodes the members and mounts already place inside.
+
+| model | rules failing (mine) before -> after | covers F/R nodes, triangles | triangles | C1 p99 (m) | C9 edge (m) | park 1 s (mm) | S11 crush (m) | restitution | created (J) |
+|---|---|---|---|---|---|---|---|---|---|
+| 2012 Camry | none -> none | 19/18, 17/13 -> 20/20, 25/20 | 262 -> 277 | 0.112 -> 0.118 | 0.435 | 2.50 | 0.649 / 0.663 | 0.17 / 0.17 | 0 / 0 |
+| 2010 Yaris | B3 C1 C9 -> none | 9/6, 7/0 -> 15/11, 15/7 | 181 -> 196 | 0.235 -> 0.122 | 0.453 | 5.64 (a seat-bracket lump) | 0.676-0.723 (4) | 0.25-0.26 | 0 x4 |
+| 2001 Taurus | C1 C9 C9e -> B3 C1 C9 C9e | 37/12, 31/11 -> 37/19, 34/14 | 200 -> 204 | 0.178 -> 0.176 | 0.551 | 5.37 (`b50r`) | 0.843 / 0.865 | 0.15 / 0.15 | 0 / 0 |
+| 2020 Rogue | B3 C1 C9 C9e -> C1 C9e | 37/11, 40/4 -> 37/18, 40/19 | 210 -> 225 | 0.189 -> 0.163 | 0.567 | 3.02 | 0.760-0.787 (4) | 0.23-0.24 | 0 x4 |
+| 2007 Silverado | B3 C1 -> B3 C1 | 22/-, 0 -> 22/-, 9 | 250 -> 259 | 0.733 | 0.383 | 29.1 (`fs8r`) | 0.702 / 0.721 | 0.14 / 0.14 | 0 / 0 |
+
+Park and S11 are `fe_convert --park 1` and `crash_ref S11` on this branch only; the merged branch's own park was not re-run here (§12.u: Yaris 4.7, Taurus 6.2; §12.w: Silverado 12.7 mm), so the Yaris's and the Silverado's parks may have worsened and must be checked against a base build before merging. Closures on their outer face (`FE_PANEL_FACE=closures`) were not re-measured: the energy diagnosis (`energy_probe`) is not done.
