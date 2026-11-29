@@ -97,7 +97,7 @@ pub fn breaks(pulse: PulseModel, near: bool, dlf: f64, s: &JointStrength, g: &Bo
         PulseModel::Static => strength_breaks(s, g, &at(1.0), multiplier),
         PulseModel::Dynamic => strength_breaks(s, g, &at(dlf), multiplier),
         PulseModel::Split => strength_breaks(s, g, &at(if near { 1.0 } else { dlf }), multiplier),
-        PulseModel::Pulse => {
+        PulseModel::Pulse | PulseModel::PulseLine | PulseModel::PulsePlug => {
             if near {
                 strength_breaks(s, g, &at(1.0), multiplier)
             } else {

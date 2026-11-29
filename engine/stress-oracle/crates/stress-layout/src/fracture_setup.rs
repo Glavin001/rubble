@@ -430,6 +430,8 @@ fn params(t: &FractureTables, room: Capacity, layout: &Layout, needs_ext: bool) 
             Some(PulseModel::Split) => 3,
             Some(PulseModel::Pulse) => 4,
             Some(PulseModel::Energy) => 5,
+            Some(PulseModel::PulseLine) => 6,
+            Some(PulseModel::PulsePlug) => 7,
         },
         gi_scale: t.impact_response.map_or(1.0, |r| r.scale_pct as f32 * 0.01),
         gi_sweeps: stress_ref::capability::RESPONSE_SWEEPS_MAX,

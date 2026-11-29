@@ -513,6 +513,8 @@ pub struct ContactOpts {
     pub analytic: bool,
     /// The load path's verdict with the strike's structural response (`gi_mode`).
     pub response: bool,
+    /// The striker leaves with its plug (`gi_mode` 7, pulse_plug: fracture.slang `fr_gp_*`).
+    pub plug: bool,
     /// Its stages timed (`STRESS_CS_TIMING=1`).
     pub timed: bool,
     pub split: bool,
@@ -583,6 +585,14 @@ pub fn contact_fracture(o: &ContactOpts) -> Vec<Cmd> {
     indirect(out, "fr_cs_fix", arg::CS_SAVE);
     if o.analytic {
         indirect(out, "fr_csl_carry", arg::CS_CHUNKS);
+    }
+    if o.load_path && o.plug {
+        // The striker leaves with its plug (`fr_gp_*`).
+        for stage in ["fr_gp_pieces", "fr_gp_mass", "fr_gp_carry"] {
+            indirect(out, stage, arg::CS_CHUNKS);
+        }
+        indirect(out, "fr_gp_striker", arg::CS_LIST);
+        indirect(out, "fr_gp_clean", arg::CS_CHUNKS);
     }
     indirect(out, "fr_cs_clean", arg::CS_LIST);
     stage(out, 5, true);
@@ -1010,8 +1020,8 @@ mod tests {
         let lists = [
             frame(&FrameOpts { crush: true, shots: 2, strike: Strike::Analytic, response: true, ..threshold() }),
             frame(&FrameOpts { gated: false, ..threshold() }),
-            contact_fracture(&ContactOpts { events: true, rows_word: 7, load_path: true, analytic: false, response: true, timed: false, split: true }),
-            contact_fracture(&ContactOpts { events: false, rows_word: 7, load_path: false, analytic: true, response: false, timed: true, split: true }),
+            contact_fracture(&ContactOpts { events: true, rows_word: 7, load_path: true, analytic: false, response: true, plug: false, timed: false, split: true }),
+            contact_fracture(&ContactOpts { events: false, rows_word: 7, load_path: false, analytic: true, response: false, plug: false, timed: true, split: true }),
             split_only(3, Some(true), 100, 200, true),
         ];
         const GATES: [&str; 6] = ["fr_gate", "fr_cs_begin", "fr_cs_gate", "fr_cs_gate2", "fr_crush_gate", "fr_quiet"];
@@ -1069,12 +1079,13 @@ mod tests {
 
     #[test]
     fn the_contact_fracture_s_counts() {
-        let o = ContactOpts { events: true, rows_word: 0, load_path: false, analytic: false, response: false, timed: false, split: true };
+        let o = ContactOpts { events: true, rows_word: 0, load_path: false, analytic: false, response: false, plug: false, timed: false, split: true };
         // events reset, begin, contacts, gate, 4 picks, record, hertz, gate2, save, gate,
         // 19 split, fix, clean.
         assert_eq!(dispatches(&contact_fracture(&o)), 34);
         assert_eq!(dispatches(&contact_fracture(&ContactOpts { load_path: true, ..o })), 37);
         assert_eq!(dispatches(&contact_fracture(&ContactOpts { analytic: true, ..o })), 42);
+        assert_eq!(dispatches(&contact_fracture(&ContactOpts { load_path: true, plug: true, ..o })), 42);
         // Four copies of the sizes and the rows' count.
         assert_eq!(copies(&contact_fracture(&o)), 5);
     }

@@ -67,6 +67,11 @@ row impact_local_ccd --config impact_local --toi-ccd on
 row load_path_instep_split --config load_path --impact-response split
 row load_path_instep_pulse --config load_path --impact-response pulse
 row load_path_instep_energy --config load_path --impact-response energy
+# Measurement rows of findings/strike-plug-and-passage.md: pulse with the near field through
+# the member (`pulse_line`) and the striker leaving with its plug (`pulse_plug`), stress-ref
+# strike_plug.rs.
+row load_path_instep_pulse_line --config load_path --impact-response pulse_line
+row load_path_instep_pulse_plug --config load_path --impact-response pulse_plug
 RUNS=()
 for name in "${NAMES[@]}"; do
   [ -s "$OUT/$name.jsonl" ] && RUNS+=(--run "$name=$OUT/$name.jsonl")

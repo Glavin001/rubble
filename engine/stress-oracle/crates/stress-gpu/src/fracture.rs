@@ -181,7 +181,7 @@ pub const CRUSH_ENTRIES: [&str; 13] = [
 /// fracture run (`FractureTables::load_model`, `strike_model`, `contact_sweeps`): built only
 /// with one of them, so the threshold rule needs no more storage buffers per stage than its
 /// core kernels bind (8, WebGPU's default limit; `fr_cs_solve` binds 10).
-pub const MODEL_ENTRIES: [&str; 47] = [
+pub const MODEL_ENTRIES: [&str; 52] = [
     "fr_gi_begin",
     "fr_gi_solve",
     "fr_lp_view",
@@ -229,6 +229,11 @@ pub const MODEL_ENTRIES: [&str; 47] = [
     "fr_csl_mark",
     "fr_csl_breaks",
     "fr_csl_carry",
+    "fr_gp_pieces",
+    "fr_gp_mass",
+    "fr_gp_carry",
+    "fr_gp_striker",
+    "fr_gp_clean",
 ];
 
 /// Every fracture entry point (`fracture.slang`), crush ones included.
@@ -239,7 +244,7 @@ pub fn entries() -> &'static [&'static str] {
     &ENTRIES
 }
 
-const ENTRIES: [&str; 102] = [
+const ENTRIES: [&str; 107] = [
     "fr_loads",
     "fr_breaks",
     "fr_gate",
@@ -314,6 +319,11 @@ const ENTRIES: [&str; 102] = [
     "fr_csl_mark",
     "fr_csl_breaks",
     "fr_csl_carry",
+    "fr_gp_pieces",
+    "fr_gp_mass",
+    "fr_gp_carry",
+    "fr_gp_striker",
+    "fr_gp_clean",
     "fr_crush_loads",
     "fr_strike_crush",
     "fr_crush_bill",
@@ -1438,6 +1448,14 @@ impl GpuFracture {
             self.indirect(&mut p, "fr_cs_fix", ARG_CS_SAVE, None);
             if analytic {
                 self.indirect(&mut p, "fr_csl_carry", ARG_CS_CHUNKS, None);
+            }
+            if load_path && self.params.gi_mode == 7 {
+                // The striker leaves with its plug (`gp_*`, pulse_plug).
+                for stage in ["fr_gp_pieces", "fr_gp_mass", "fr_gp_carry"] {
+                    self.indirect(&mut p, stage, ARG_CS_CHUNKS, None);
+                }
+                self.indirect(&mut p, "fr_gp_striker", ARG_CS_LIST, None);
+                self.indirect(&mut p, "fr_gp_clean", ARG_CS_CHUNKS, None);
             }
             self.indirect(&mut p, "fr_cs_clean", ARG_CS_LIST, None);
         }

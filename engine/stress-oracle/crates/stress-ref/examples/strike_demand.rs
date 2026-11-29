@@ -38,7 +38,10 @@ mod bench_sets;
 #[path = "../../stress-rubble/src/scenes.rs"]
 #[allow(dead_code)]
 mod scenes;
+#[path = "strike_demand_parts/plug.rs"]
+mod plug;
 
+use plug::{plug_twin, PlugInput};
 use std::f64::consts::PI;
 use std::io::Write;
 
@@ -575,6 +578,9 @@ fn main() {
     println!("wave: c = sqrt(E/rho) {c_p:.0} m/s, c tau {:.3} m; CG gravity {it0} its ({rel0:.1e}), strike {it1} its ({rel1:.1e})", c_p * tau);
     let hit = contact;
 
+    // ---- The plug through the member and the striker's in-step outcome (`strike_plug`) ----
+    let plug_t = plug_twin(&PlugInput { net: &net, w: &w, s, k, contact, us, un, depth_n, dlf, x0: &x0, x_cg: &x_cg, m_eff, radius, e_star, speed, anchored, shot_mass: shot.mass, chunk_boxes: &st.chunks, target: cm, stiffness_scale: scene.sim.stiffness_scale, pm_modulus: pm.youngs_modulus / (1.0 - pm.poisson_ratio * pm.poisson_ratio), depth_path: depth });
+
     // ---- The reference over the same event ----
     let mut ref_peak = vec![f64::NAN; nb];
     let mut ref_break = vec![f64::NAN; nb];
@@ -582,6 +588,12 @@ fn main() {
     let mut ref_util_at_tau = vec![f64::NAN; nb];
     let mut ref_ductility = vec![f64::NAN; nb];
     let mut force_rows: Vec<(f64, f64)> = Vec::new();
+    // Each chunk's velocity along the path and along the normal (the world's), at the end of
+    // the strike's frame and at the end of the run; the shot's at both.
+    let mut ref_frame_v: Option<(Vec<(Vec3, bool)>, Vec3)> = None;
+    let mut ref_end_v: Option<(Vec<(Vec3, bool)>, Vec3)> = None;
+    let un_world = normal_world * -1.0;
+    let snap = |w: &World| -> (Vec<(Vec3, bool)>, Vec3) { ((0..n).map(|c| (w.solver.chunk_velocity(s, c).0, w.solver.chunks[s][c].active)).collect(), w.impactors[0].velocity) };
     if reference {
         let fine_from: f64 = arg(&args, "--fine-from").unwrap_or_else(|| ((travel / speed) / frame_dt).floor() * frame_dt);
         let fine_to: f64 = arg(&args, "--fine-to").unwrap_or(fine_from + frame_dt);
@@ -608,6 +620,9 @@ fn main() {
                 start_util = Some(w.solver.bonds[s].iter().map(|b| b.joint.utilization).collect());
             }
             w.step_frame();
+            if ref_frame_v.is_none() && w.solver.time >= fine_to - 1e-12 {
+                ref_frame_v = Some(snap(&w));
+            }
             if !fine && (w.solver.time / frame_dt - (w.solver.time / frame_dt).round()).abs() < 1e-6 {
                 frame += 1;
             }
@@ -629,6 +644,7 @@ fn main() {
                 }
             }
         }
+        ref_end_v = Some(snap(&w));
         for (i, b) in w.solver.bonds[s].iter().enumerate() {
             ref_peak[i] = b.peak_utilization;
             ref_ductility[i] = b.joint.ductility;
@@ -666,22 +682,36 @@ fn main() {
 
     // ---- Per bond, by distance from the hit ----
     let mut csv = std::fs::File::create(out.join("bonds.csv")).unwrap();
-    writeln!(csv, "a,b,support_a,support_b,mass_a,mass_b,bond,cx,cy,cz,dist,twin_standing,twin_sweeps,twin_cg,ref_peak,ref_break_t,ref_first_t,ref_peak_at_tau,twin_dyn,twin_energy,twin_dyn_energy,tr_peak,tr_energy,ref_ductility,trs_peak,trs_broke,tre_peak,tre_broke,near,v_static,v_dynamic,v_split,v_pulse,v_energy,v_resp,v_resp_strength,v_resp_gpu,v_resp_cap,v_resp_n,near_n,resp_index,v_resp_line").unwrap();
+    let plug_cols: Vec<String> = (0..plug_t.verdicts.len()).flat_map(|j| [format!("plug{j}_near"), format!("plug{j}_broken")]).collect();
+    writeln!(csv, "a,b,support_a,support_b,mass_a,mass_b,bond,cx,cy,cz,dist,twin_standing,twin_sweeps,twin_cg,ref_peak,ref_break_t,ref_first_t,ref_peak_at_tau,twin_dyn,twin_energy,twin_dyn_energy,tr_peak,tr_energy,ref_ductility,trs_peak,trs_broke,tre_peak,tre_broke,near,v_static,v_dynamic,v_split,v_pulse,v_energy,v_resp,v_resp_strength,v_resp_gpu,v_resp_cap,v_resp_n,near_n,resp_index,v_resp_line,{}", plug_cols.join(",")).unwrap();
     for i in 0..nb {
         let c = net.bonds[i].centroid;
         let (ba, bb) = (net.bonds[i].a, net.bonds[i].b);
         write!(csv, "{ba},{bb},{},{},{:.4},{:.4},", net.chunks[ba].support as u8, net.chunks[bb].support as u8, net.chunks[ba].mass, net.chunks[bb].mass).unwrap();
-        writeln!(csv, "{i},{:.4},{:.4},{:.4},{:.4},{:.5},{:.5},{:.5},{:.5},{:.6},{:.6},{:.5},{:.5},{},{},{:.5},{},{:.4},{:.5},{},{:.5},{},{},{},{},{},{},{},{},{},{},{},{},{},{:.5},{}", c.x, c.y, c.z, (c - hit).norm(), twin_standing[i], twin_sweeps[i], twin_cg[i], ref_peak[i], ref_break[i], ref_first[i], ref_util_at_tau[i], twin_dyn[i], twin_energy[i] as u8, twin_dyn_energy[i] as u8, tr_peak[i], tr_energy[i] as u8, ref_ductility[i], trs_peak[i], trs_broke[i] as u8, tre_peak[i], tre_broke[i] as u8, near[i] as u8, verdicts[0][i] as u8, verdicts[1][i] as u8, verdicts[2][i] as u8, verdicts[3][i] as u8, verdicts[4][i] as u8, v_resp[i] as u8, v_resp_strength[i] as u8, v_resp_gpu[i] as u8, v_resp_cap[i] as u8, v_resp_n[i] as u8, near_n[i] as u8, resp_index[i], v_resp_line[i] as u8).unwrap();
+        writeln!(csv, "{i},{:.4},{:.4},{:.4},{:.4},{:.5},{:.5},{:.5},{:.5},{:.6},{:.6},{:.5},{:.5},{},{},{:.5},{},{:.4},{:.5},{},{:.5},{},{},{},{},{},{},{},{},{},{},{},{},{},{:.5},{},{}", c.x, c.y, c.z, (c - hit).norm(), twin_standing[i], twin_sweeps[i], twin_cg[i], ref_peak[i], ref_break[i], ref_first[i], ref_util_at_tau[i], twin_dyn[i], twin_energy[i] as u8, twin_dyn_energy[i] as u8, tr_peak[i], tr_energy[i] as u8, ref_ductility[i], trs_peak[i], trs_broke[i] as u8, tre_peak[i], tre_broke[i] as u8, near[i] as u8, verdicts[0][i] as u8, verdicts[1][i] as u8, verdicts[2][i] as u8, verdicts[3][i] as u8, verdicts[4][i] as u8, v_resp[i] as u8, v_resp_strength[i] as u8, v_resp_gpu[i] as u8, v_resp_cap[i] as u8, v_resp_n[i] as u8, near_n[i] as u8, resp_index[i], v_resp_line[i] as u8, plug_t.verdicts.iter().map(|v| format!("{},{}", v.near[i] as u8, v.broken[i] as u8)).collect::<Vec<_>>().join(",")).unwrap();
     }
     // The chunks (the structure's frame): where they are along the strike from the contact
     // and off its line, for the plug's shape.
     let mut ccsv = std::fs::File::create(out.join("chunks.csv")).unwrap();
-    writeln!(ccsv, "chunk,cx,cy,cz,along,off,mass,support").unwrap();
+    let freed_cols: Vec<String> = (0..plug_t.verdicts.len()).map(|j| format!("plug{j}_freed")).collect();
+    writeln!(ccsv, "chunk,cx,cy,cz,along,off,mass,support,along_n,off_n,crossed,ref_vu_frame,ref_vn_frame,ref_active_frame,ref_vu_end,ref_vn_end,ref_active_end,{}", freed_cols.join(",")).unwrap();
+    let un_s = un;
     for (kk, c) in net.chunks.iter().enumerate() {
         let d = c.centre - hit;
         let a = d.dot(us);
-        writeln!(ccsv, "{kk},{:.4},{:.4},{:.4},{a:.4},{:.4},{:.4},{}", c.centre.x, c.centre.y, c.centre.z, (d - us * a).norm(), c.mass, c.support as u8).unwrap();
+        let an = d.dot(un_s);
+        let rv = |r: &Option<(Vec<(Vec3, bool)>, Vec3)>| r.as_ref().map_or((f64::NAN, f64::NAN, 0u8), |(v, _)| (v[kk].0.dot(u), v[kk].0.dot(un_world), v[kk].1 as u8));
+        let (fu, fnn, fa) = rv(&ref_frame_v);
+        let (eu, en, ea) = rv(&ref_end_v);
+        writeln!(ccsv, "{kk},{:.4},{:.4},{:.4},{a:.4},{:.4},{:.4},{},{an:.4},{:.4},{},{fu:.4},{fnn:.4},{fa},{eu:.4},{en:.4},{ea},{}", c.centre.x, c.centre.y, c.centre.z, (d - us * a).norm(), c.mass, c.support as u8, (d - un_s * an).norm(), plug_t.crossed[kk] as u8, plug_t.verdicts.iter().map(|v| (v.freed[kk] as u8).to_string()).collect::<Vec<_>>().join(",")).unwrap();
     }
+    for (label, r) in [("end of the strike's frame", &ref_frame_v), ("end of the run", &ref_end_v)] {
+        if let Some((_, shot_v)) = r {
+            println!("reference at the {label}: shot along the path {:.3} m/s, along the normal {:.3} m/s", shot_v.dot(u), shot_v.dot(un_world));
+        }
+    }
+    println!("plug labels: {}", plug_t.verdicts.iter().enumerate().map(|(j, v)| format!("plug{j} = {}", v.label)).collect::<Vec<_>>().join("; "));
+    let _ = plug_t.contact_radius;
     let mut fcsv = std::fs::File::create(out.join("force.csv")).unwrap();
     writeln!(fcsv, "t,force").unwrap();
     for (t, f) in &force_rows {

@@ -360,7 +360,7 @@ def build_demand(archive: bytes, key: str) -> str:
 @app.function(image=image, volumes={"/store": store}, cpu=2, memory=4096, timeout=10800)
 def run_demand(key: str, scene: str, args: str) -> str:
     """One scene through `strike_demand` (the reference's run, bond by bond); its printed
-    summary, bonds.csv and force.csv, kept at /store/results/<key>/<run>.json."""
+    summary, bonds.csv, force.csv and chunks.csv, kept at /store/results/<key>/<run>.json."""
     name = run_key(scene, args)
     result = Path(f"/store/results/{key}/{name}.json")
     failed = result.with_suffix(".failed")
@@ -382,7 +382,7 @@ def run_demand(key: str, scene: str, args: str) -> str:
         return "failed"
     if failed.is_file():
         failed.unlink()
-    record = {"scene": scene, "args": args, "strike_demand": key, "seconds": round(seconds, 2), "cores": 2, "stdout": done.stdout, "bonds_csv": (out / "bonds.csv").read_text(), "force_csv": (out / "force.csv").read_text()}
+    record = {"scene": scene, "args": args, "strike_demand": key, "seconds": round(seconds, 2), "cores": 2, "stdout": done.stdout, "bonds_csv": (out / "bonds.csv").read_text(), "force_csv": (out / "force.csv").read_text(), "chunks_csv": (out / "chunks.csv").read_text() if (out / "chunks.csv").is_file() else ""}
     result.parent.mkdir(parents=True, exist_ok=True)
     result.write_text(json.dumps(record))
     store.commit()
