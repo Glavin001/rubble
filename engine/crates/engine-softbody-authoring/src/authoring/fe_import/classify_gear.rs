@@ -18,6 +18,31 @@ pub const SUSP_MAX_SIZE: f64 = 1.2;
 /// in the box (a seat bracket 0.39 m from the Camry's rear wheel centre, which then drew the
 /// rear seat's side parts into the hub) is not the wheel's.
 pub const HUB_REACH: f64 = 0.8;
+/// A welded component this heavy (kg, the subframe slot's least mass) that is not running
+/// gear is a sprung carrier: a part bolted or welded to it rides it, not the wheel.
+pub const CARRIER_KG: f64 = 5.0;
+/// Joins that fasten two parts so they move as one (welds, shared nodes, tied contact, nodal
+/// rigid bodies: bolts and clinches). Joints and discrete springs and dampers are pivots and
+/// compliances: a link's ends.
+pub const FASTENINGS: [&str; 6] = ["spotweld", "weld_beam", "shared_nodes", "tied_contact", "rigid_body", "extra_nodes"];
+
+/// A part one wheel's hub may carry stays on that wheel's side of the car: its box does not
+/// cross the centre plane by more than 0.1 m (an anti-roll bar, a twist beam's cross member,
+/// a cross link's bushing span both wheels and ride neither hub).
+pub fn one_side(p: &super::summary::FePart, wheel: DVec3) -> bool {
+    let (lo, hi) = (p.lo(), p.hi());
+    if wheel.x >= 0.0 {
+        lo.x > -0.1
+    } else {
+        hi.x < 0.1
+    }
+}
+
+/// Wheel `w`'s hub may carry this part as suspension or trim (rulebook W8): on its side of
+/// the car ([`one_side`]) with its centroid within [`SUSP_REACH`] of the wheel's centre.
+pub fn hub_may_carry(p: &super::summary::FePart, w: &WheelDef) -> bool {
+    p.box_lo_m.is_some() && one_side(p, w.centre) && p.centroid().distance(w.centre) <= SUSP_REACH
+}
 
 pub(super) fn wheels(
     cx: &Ctx,
@@ -98,7 +123,11 @@ pub(super) fn wheels(
 /// gear, near the wheel, not in a welded component heavier than [`SUSP_MAX_KG`], and not
 /// joined to a heavy part that is neither the body nor running gear (an engine block or a
 /// transmission: the Camry's drive shaft led the walk into the engine's null shells, intake
-/// manifold, alternator and water pump, 39 kg put on the front hubs).
+/// manifold, alternator and water pump, 39 kg put on the front hubs). Since `fe/class2`
+/// (rulebook W8) also on the wheel's side of the car ([`one_side`]) and not fastened to a
+/// sprung carrier (the body, or a welded component of [`CARRIER_KG`] that is not running
+/// gear): the walk stops at a link's pivot, so the hub carries the knuckle, hub, brake and
+/// the links up to their pivots, and what is bolted or welded beyond them rides the carrier.
 pub(super) fn suspension(
     cx: &Ctx,
     comps: &[Vec<usize>],
@@ -116,9 +145,26 @@ pub(super) fn suspension(
             comp_kg[p] = kg;
         }
     }
+    let mut comp_id = vec![usize::MAX; n];
+    for (k, c) in comps.iter().enumerate() {
+        for &p in c {
+            comp_id[p] = k;
+        }
+    }
     let body: std::collections::HashSet<usize> = comps[0].iter().copied().collect();
     let heavy_neighbour = |o: usize, class: &[Option<Class>]| {
         cx.adj[o].iter().any(|&(q, _)| q != o && !body.contains(&q) && class[q] != Some(Class::RunningGear) && s.model.parts[q].total_kg().max(comp_kg[q]) >= SUSP_MAX_KG)
+    };
+    // fastened (bolted, welded) to a sprung carrier: the body, or another welded component of
+    // CARRIER_KG that is not running gear (a subframe). A strut's top mount, a link's
+    // body-end connector, a subframe's bushing sleeve ride the carrier (rulebook W8).
+    let fastened_to_carrier = |o: usize, class: &[Option<Class>]| {
+        cx.adj[o].iter().any(|&(q, j)| {
+            q != o
+                && FASTENINGS.contains(&s.model.joins[j].kind.as_str())
+                && class[q] != Some(Class::RunningGear)
+                && (body.contains(&q) || (comp_id[q] != comp_id[o] && comp_kg[q] >= CARRIER_KG))
+        })
     };
     for (wi, w) in wheels.iter().enumerate() {
         let mut q: VecDeque<(usize, usize)> = (0..n)
@@ -141,6 +187,8 @@ pub(super) fn suspension(
                     || near > SUSP_REACH
                     || comp_kg[o] >= SUSP_MAX_KG
                     || heavy_neighbour(o, class)
+                    || !one_side(fp, w.centre)
+                    || fastened_to_carrier(o, class)
                 {
                     continue;
                 }

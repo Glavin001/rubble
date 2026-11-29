@@ -76,6 +76,9 @@ fn join_points(s: &Summary, cls: &Classification) -> Vec<(usize, usize, DVec3)> 
 /// The groups a group may hang on.
 fn carriers(cls: &Classification, g: usize) -> Vec<usize> {
     let k = cls.groups[g].kind;
+    // a body on a frame (rulebook §12.t): the cab and the bed hang on the ladder frame by
+    // their own bolts; closures, bumpers and lumps on whichever they are joined to
+    let ladder = |t: usize| cls.groups[t].kind == Kind::Frame && !cls.groups[t].is_bed();
     (0..cls.groups.len())
         .filter(|&t| {
             let tk = cls.groups[t].kind;
@@ -83,7 +86,8 @@ fn carriers(cls: &Classification, g: usize) -> Vec<usize> {
                 Kind::Door | Kind::Hood | Kind::Trunk | Kind::Bumper => matches!(tk, Kind::Body | Kind::Frame),
                 Kind::Lump => matches!(tk, Kind::Body | Kind::Frame | Kind::Subframe),
                 Kind::Subframe => matches!(tk, Kind::Body | Kind::Frame),
-                Kind::Body => tk == Kind::Frame,
+                Kind::Body => ladder(t),
+                Kind::Frame if cls.groups[g].is_bed() => ladder(t),
                 _ => false,
             }
         })
@@ -201,8 +205,10 @@ pub fn sites(s: &Summary, cls: &Classification) -> Vec<Site> {
                     }
                 }
             }
-            Kind::Lump | Kind::Subframe | Kind::Body => {
-                let r = if gr.kind == Kind::Body { 0.2 } else { 0.15 };
+            Kind::Lump | Kind::Subframe | Kind::Body | Kind::Frame => {
+                // (a cab or a bed on its frame: its body mounts, rulebook §12.t)
+                let sheet = matches!(gr.kind, Kind::Body | Kind::Frame);
+                let r = if sheet { 0.2 } else { 0.15 };
                 let cl = cluster(&pts, r);
                 if cl.is_empty() {
                     for (k, (sx, sz)) in [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)].iter().enumerate() {
@@ -230,8 +236,8 @@ pub fn sites(s: &Summary, cls: &Classification) -> Vec<Site> {
                     // this one does not stand (the 2012 Camry's engine: two joins to the body,
                     // three more to its cradle; a block on two points pivots about the line
                     // between them). Never both ways.
-                    let me_stands = gr.kind != Kind::Body && cl.len() >= 3 && span(0) && span(2);
-                    if gr.kind != Kind::Body {
+                    let me_stands = !sheet && cl.len() >= 3 && span(0) && span(2);
+                    if !sheet {
                         let mut k = cl.len().min(8);
                         for t in 0..cls.groups.len() {
                             let tg = &cls.groups[t];
@@ -360,7 +366,7 @@ fn spec(d: &Draft, site: &Site) -> (usize, usize, f64, f64, BeamKind, BeamRole) 
         (Kind::Bumper, _) if super::bumper::is_beam(&d.groups[site.g].name) => (3, 3, super::bumper::BOLT_PROOF_N, super::bumper::BOLT_PROOF_N * super::bumper::BOLT_ULTIMATE, normal, BeamRole::Mount),
         (Kind::Bumper, _) => (3, 3, super::bumper::COVER_CLIP[0], super::bumper::COVER_CLIP[1], normal, BeamRole::Mount),
         (Kind::Subframe, _) => (2, 3, 157e3, 400e3, normal, BeamRole::Mount),
-        (Kind::Body, _) => (3, 3, 100e3, 200e3, normal, BeamRole::Mount),
+        (Kind::Body | Kind::Frame, _) => (3, 3, 100e3, 200e3, normal, BeamRole::Mount),
         (Kind::Lump, _) if d.groups[site.g].name == "engine" => (2, 3, 30e3, 90e3, BeamKind::Normal, BeamRole::Mount),
         _ => (2, 3, 12e3, 45e3, normal, BeamRole::Mount),
     }

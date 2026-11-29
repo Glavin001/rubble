@@ -1059,3 +1059,69 @@ on two front mount clusters sags 2.72 mm against 2.29 (its links unchanged, Σk 
 2.143e7: the carrier nodes' own walls on the moved body nodes). Not fixed in this round; the
 park drift's worst node is the rear bumper cover (`bprs0r`, 10.2 mm, the same before and after:
 the cover's own layout).
+
+### 12.t Hubs carry what rides the wheel; a body on a ladder frame (2026-11-29, `fe/class2`)
+
+**W8 (new, reported): a hub carries what rides its wheel.** A hub is a rigid frame of four
+nodes, so whatever it carries moves with the wheel. Measured with the painted meshes and now
+in the report (W8: each hub and lump group's largest reach of its FE parts from its own
+nodes, and the parts past 0.3 m), the hubs carried parts reaching 0.9-1.4 m: anti-roll bars
+spanning both wheels (Camry `1131_antiswaybar`, `807_antiswaybarrear`; Silverado
+`mc-antiswaybar`), a cross link's rubber joined to both rear wheels (Camry
+`735_susprodrubberR`), strut top mounts and link connectors bolted to the body (Camry
+`27_struthousingdiskL`, `213_strutreartop`, `484_susprodconnector`), subframe bushing
+sleeves and solids welded to the subframe (`784/785_susprodrigid1/2`, `664/665_subframerearsolid`),
+and through the trim rule (trim goes to the group fewest joins away, a hub included) the
+Taurus rear and Yaris front cross members and the Silverado drive shaft on its rear axle lump
+(2.03 m). Why: the HUB_REACH limit (0.8 of the tyre radius) was applied to the wheel's
+cylinder only; the suspension walk crossed bolts and welds into the carriers; trim had no
+reach limit on a hub or a lump. The rule (`classify_gear`, `classify_parts::trim`): the walk
+stops at a link's pivot: a part on the walk is the hub's only if it stays on its wheel's side
+of the car (its box crosses the centre plane by at most 0.1 m) and is not fastened (spot
+weld, weld beam, shared nodes, tied contact, nodal rigid body) to a sprung carrier (the body,
+or another welded component of 5 kg, the subframe slot's least mass, that is not running
+gear). Trim rides a hub only on its side within 0.9 m of the wheel's centre, a lump only with
+its centroid in the lump's box grown by 0.3 m; other trim goes to the deformable groups fewest
+joins away. Arms and links stay the hub's mass up to their pivots (as before; their joints are
+the hub's links). Every part's mass still lands on one group or wheel (mass exact).
+
+| model | hub kg before → after (FL, FR, RL, RR) | W6 share before → after (FE's own) | W8 hub reach before → after (m) |
+|---|---|---|---|
+| 2012 Camry | 42.4, 40.5, 42.0, 37.2 → 39.3, 34.0, 30.9, 30.5 | 16.4 → 14.7 % | 1.26, 0.48, 1.39, 0.54 → 0.47, 0.48, 0.54, 0.54 |
+| 2010 Yaris | 37.9, 26.8, 13.6, 14.2 → 26.8, 26.8, 12.9, 13.5 | 14.8 → 14.7 % | 1.17, 0.42, 0.45, 0.45 → 0.42, 0.42, 0.45, 0.45 |
+| 2001 Taurus | 36.9, 33.7, 25.7, 23.1 → 30.2, 30.6, 13.0, 13.0 | 13.1 → 11.3 % | 1.35, 0.39, 1.25, 0.63 → 0.38, 0.37, 0.59, 0.59 |
+| 2020 Rogue | 37.9, 35.7, 32.8, 31.8 → 30.2, 30.5, 31.7, 31.3 | 12.9 → 12.2 % | 1.19, 0.82, 0.91, 0.60 → 0.48, 0.46, 0.61, 0.60 |
+| 2007 Silverado | 68.3, 46.5, 29.9, 30.0 → 54.5, 46.5, 29.9, 30.0 | 13.9 → 13.3 % | 1.38, 0.50, 0.87, 0.87 → 0.49, 0.50, 0.87, 0.87 |
+
+What still reaches past 0.3 m is arms, links and their pivot sleeves (0.30-0.61 m) and the
+Silverado's rear leaf springs (0.70-0.87 m: a leaf runs from its hanger to its shackle). W6's
+band is the FE model's own share (§12 above), met on all five.
+
+**A body on a ladder frame (new class).** Decided from the data
+(`classify_parts::{bed_test, body_on_frame}`, the report's `body_on_frame`): a frame group (a
+second heavy long welded component under the body, as before) with the cab (the body group)
+bolted to it, and a bed: a welded component bolted to the frame (joined to the frame's parts,
+not the cab's), heavier than 0.12 of the cab (no closure), wide (0.6 of the car's width), long
+(0.3 of the wheelbase), above the frame's centroid and behind the cab's rear end. The
+Silverado's 145 kg of `bd-*` sheets (and what is joined to them) is one such component, bolted
+to the rear rails at eight FE points; it was carried by the frame, so the frame had no node
+near the bed floor and front wall. The bed is its own group (`bed`, node prefix `bd`), a
+frame-class sheet structure: its nodes, beams, skin and sections are made as the frame's
+(budget 6 kg a node, at least 30; members at the frame's 0.90 m bays); it hangs on the frame
+alone by its own mounts (`hardware`: its FE bolt joins clustered within 0.2 m, each a named
+break group `bed_mount_k` at the body mounts' 100/200 kN), never carries a hub's links
+(`wheels`), and the tailgate (a closure as before) hinges on it. The cab's mounts hang on the
+ladder frame, not on the bed. Silverado: body 155, frame 69 (from 82), bed 30 nodes. A bed
+count band of its own (from its area, as the sheet parts' budget) needs `budget.rs`: proposed
+to its owner, not applied.
+
+**An asymmetric deck (reported).** `deck_notes`: a closure's part whose mirror twin (the same
+name, the centroid mirrored within 3 cm) is carried by a non-closure group. Silverado:
+`door_RR`'s twins (31.7 kg: `107-ob-doorinnerrearR`, `111-ob-doorouterrearR`,
+`ob-reardoorinnerfrontR` and eight unnamed) are welded into the body: the deck has no left
+rear door closure. Reported, not altered (the deck is the source).
+
+**Waivers by node.** A waiver may name nodes or parts (`"at": ["bs16r"]`): it then covers its
+rule only while every name the failing row lists is one of them and the row's count equals
+its list (`rule_gate::named`), so one node's B3 never waives a B3 elsewhere on the model. A
+waiver without `at` matches the rule's text as before.

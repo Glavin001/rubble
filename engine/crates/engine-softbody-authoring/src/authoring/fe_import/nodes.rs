@@ -219,6 +219,7 @@ pub fn panel_fps(c: &Cands, seeds: &[DVec3], budget: usize, mirror: bool, masks:
 pub fn prefix(name: &str, kind: Kind) -> String {
     match kind {
         Kind::Body => "b".into(),
+        Kind::Frame if name == super::classify::BED => "bd".into(),
         Kind::Frame => "f".into(),
         Kind::Door => format!("d{}", name.trim_start_matches("door_").to_ascii_lowercase()),
         Kind::Hood => "hd".into(),

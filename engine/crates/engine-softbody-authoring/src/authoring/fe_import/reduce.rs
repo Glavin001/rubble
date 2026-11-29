@@ -347,6 +347,7 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
         .collect();
     let mut rep = report::report(s, &cls, &d, &car, &sites, mrep, topo, skin_rep, driven, &members);
     rep.rules.extend(report::panel_face_rules(&cls, &d, &outer));
+    rep.rules.extend(super::wheels::reach_rules(s, &cls, &d));
     rep.rules.extend(strength_wire::rules(&srep, &cls));
     rep.rules.push(super::mount_check::rule(&cls, &d));
     // P16: each lump's parked sag on its mounts, at the springs the fit will give

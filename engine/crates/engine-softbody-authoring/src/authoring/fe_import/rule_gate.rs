@@ -14,12 +14,35 @@ pub struct Waiver {
     pub rule: String,
     #[serde(default)]
     pub quantity: String,
+    /// The nodes or parts it waives (rulebook §12.t): when given, it covers the rule only
+    /// while every node or part the failing row names is one of these (the row's count equal
+    /// to its list), so a waiver of one node's B3 never waives a B3 elsewhere on the model.
+    #[serde(default)]
+    pub at: Vec<String>,
     pub reason: String,
+}
+
+/// The names a failing row lists: `N (a, b, c)` gives N and [a, b, c]; None when it lists none.
+pub fn named(value: &str) -> Option<(usize, Vec<String>)> {
+    let open = value.rfind('(')?;
+    let close = value[open..].find(')')? + open;
+    let n: usize = value[..open].trim().rsplit(|c: char| !c.is_ascii_digit()).next()?.parse().ok()?;
+    let names: Vec<String> = value[open + 1..close].split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect();
+    Some((n, names))
 }
 
 impl Waiver {
     pub fn covers(&self, r: &Rule) -> bool {
-        r.id == self.rule && r.quantity.contains(&self.quantity)
+        if r.id != self.rule || !r.quantity.contains(&self.quantity) {
+            return false;
+        }
+        if self.at.is_empty() {
+            return true;
+        }
+        match named(&r.value) {
+            Some((n, names)) => n == names.len() && !names.is_empty() && names.iter().all(|x| self.at.contains(x)),
+            None => false,
+        }
     }
 }
 

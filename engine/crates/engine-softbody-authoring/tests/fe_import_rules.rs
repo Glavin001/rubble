@@ -59,7 +59,7 @@ fn the_gate_names_a_count_out_of_its_band() {
     let mut waive: Vec<Waiver> = rules
         .iter()
         .filter(|x| x.pass == Some(false))
-        .map(|x| Waiver { rule: x.id.clone(), quantity: x.quantity.clone(), reason: "the synthetic box car is not a real car's layout".into() })
+        .map(|x| Waiver { rule: x.id.clone(), quantity: x.quantity.clone(), reason: "the synthetic box car is not a real car's layout".into(), ..Default::default() })
         .collect();
     assert!(rule_gate::gate(&rules, &waive).is_ok());
     // a deliberately broken budget: the hood given 40 nodes
@@ -70,9 +70,9 @@ fn the_gate_names_a_count_out_of_its_band() {
     let e = rule_gate::gate(&rules, &waive).unwrap_err();
     println!("{e}");
     assert!(e.contains("N3 hood nodes: 40 (band 21-30)"), "{e}");
-    waive.push(Waiver { rule: "N3".into(), quantity: "hood".into(), reason: "a test: the hood waived with a stated reason".into() });
+    waive.push(Waiver { rule: "N3".into(), quantity: "hood".into(), reason: "a test: the hood waived with a stated reason".into(), ..Default::default() });
     assert!(rule_gate::gate(&rules, &waive).is_ok());
-    waive.push(Waiver { rule: "N9".into(), quantity: String::new(), reason: "".into() });
+    waive.push(Waiver { rule: "N9".into(), quantity: String::new(), reason: "".into(), ..Default::default() });
     assert!(rule_gate::gate(&rules, &waive).unwrap_err().contains("states no reason"));
 }
 
