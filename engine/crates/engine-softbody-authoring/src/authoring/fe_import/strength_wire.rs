@@ -321,6 +321,20 @@ fn box_dist(uv: [f64; 2], lo: [f64; 2], hi: [f64; 2]) -> f64 {
     dx.hypot(dy)
 }
 
+/// Two chords this close (m) to a piece's nearest distance are tied for it and share it
+/// equally (a centre-plane strip between a chord and its mirror image: never the lower index's).
+pub const TIE: f64 = 1e-3;
+
+/// The chords nearest the box [lo, hi] within `reach`, every one within [`TIE`] of the nearest.
+fn nearest_chords<'a>(chords: &'a [(usize, [f64; 2], f64)], lo: [f64; 2], hi: [f64; 2], reach: f64) -> Vec<&'a (usize, [f64; 2], f64)> {
+    let ds: Vec<f64> = chords.iter().map(|c| box_dist(c.1, lo, hi)).collect();
+    let best = ds.iter().copied().fold(f64::INFINITY, f64::min);
+    if best > reach {
+        return Vec::new();
+    }
+    chords.iter().zip(&ds).filter(|x| *x.1 <= best + TIE).map(|x| x.0).collect()
+}
+
 /// What a cut's steel gives each crossing chord (its yield's share, N, so that Σ y·|cos| over
 /// the chords sharing a piece is the piece's force less the braces' share), and the force of
 /// the pieces no chord stands for.
@@ -345,7 +359,7 @@ fn partition(pieces: &[Piece], chords: &[(usize, [f64; 2], f64)], braces: &[(usi
             // within the reduction's steel tolerance of it (the nodes sit on its outer walls)
             let inside: Vec<_> = chords.iter().filter(|c| in_box(c.1, p.lo, p.hi, SHARE_MARGIN)).collect();
             if inside.is_empty() {
-                chords.iter().map(|c| (box_dist(c.1, p.lo, p.hi), c)).filter(|x| x.0 <= RUN_NEAR).min_by(|a, b| a.0.total_cmp(&b.0).then(a.1 .0.cmp(&b.1 .0))).map(|x| vec![x.1]).unwrap_or_default()
+                nearest_chords(chords, p.lo, p.hi, RUN_NEAR)
             } else {
                 inside
             }
@@ -354,7 +368,7 @@ fn partition(pieces: &[Piece], chords: &[(usize, [f64; 2], f64)], braces: &[(usi
             v.iter().map(|&k| &chords[k]).collect()
         } else {
             // a strip: the nearest chord within reach (the panel is shared once among them)
-            chords.iter().map(|c| (box_dist(c.1, p.lo, p.hi), c)).filter(|x| x.0 <= PIECE_REACH).min_by(|a, b| a.0.total_cmp(&b.0).then(a.1 .0.cmp(&b.1 .0))).map(|x| vec![x.1]).unwrap_or_default()
+            nearest_chords(chords, p.lo, p.hi, PIECE_REACH)
         };
         let sc: f64 = share.iter().map(|c| c.2).sum();
         if share.is_empty() || sc <= 0.0 {
@@ -597,6 +611,7 @@ fn set_yields(d: &mut Draft, el: &[usize], masks: &[Vec<bool>], index: &CutIndex
     for (i, y) in chord_yield.into_iter().chain(brace_yield) {
         d.beams[i].yield_n = Some(y);
     }
+    super::symmetry::yields(d);
     along
 }
 

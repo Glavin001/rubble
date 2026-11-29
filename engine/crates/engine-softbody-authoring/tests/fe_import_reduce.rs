@@ -204,6 +204,58 @@ fn a_30_kmh_wall_creates_no_energy_and_breaks_only_break_groups() {
     assert!(loose.is_empty(), "broken outside a break group: {loose:?}");
 }
 
+/// The box car is symmetric (`make_box_car.py`): every beam's mirror image exists and has the
+/// same yield and spring (rulebook N13; the strength module's sharing is a function of the
+/// geometry alone, ties shared equally).
+#[test]
+fn yields_and_springs_are_mirror_symmetric() {
+    let c = &reduced().car;
+    let key = |p: [f64; 3]| [(p[0] * 1e4).round() as i64, (p[1] * 1e4).round() as i64, (p[2] * 1e4).round() as i64];
+    let at: std::collections::HashMap<[i64; 3], &str> = c.nodes.iter().map(|n| (key(n.pos), n.name.as_str())).collect();
+    let pos: std::collections::HashMap<&str, [f64; 3]> = c.nodes.iter().map(|n| (n.name.as_str(), n.pos)).collect();
+    let mirror = |n: &str| { let p = pos[n]; at.get(&key([-p[0], p[1], p[2]])).copied() };
+    let pair = |a: &str, b: &str| if a < b { (a.to_string(), b.to_string()) } else { (b.to_string(), a.to_string()) };
+    let beams: std::collections::HashMap<(String, String), &fe_import::coarse::CoarseBeam> = c.beams.iter().map(|b| (pair(&b.a, &b.b), b)).collect();
+    let mut bad = Vec::new();
+    for b in &c.beams {
+        let (Some(ma), Some(mb)) = (mirror(&b.a), mirror(&b.b)) else { bad.push(format!("{}-{}: no mirrored node", b.a, b.b)); continue };
+        let Some(m) = beams.get(&pair(ma, mb)) else { bad.push(format!("{}-{}: no mirror beam {ma}-{mb}", b.a, b.b)); continue };
+        let close = |x: Option<f64>, y: Option<f64>| match (x, y) {
+            (Some(x), Some(y)) => (x - y).abs() <= 1e-6 * x.abs().max(y.abs()).max(1.0),
+            (None, None) => true,
+            _ => false,
+        };
+        if !close(b.yield_n, m.yield_n) || !close(b.k, m.k) || !close(b.break_n, m.break_n) {
+            bad.push(format!("{}-{} yield {:?} k {:?} against {ma}-{mb} yield {:?} k {:?}", b.a, b.b, b.yield_n, b.k, m.yield_n, m.k));
+        }
+    }
+    for n in &c.nodes {
+        let Some(m) = mirror(&n.name).and_then(|m| c.nodes.iter().find(|x| x.name == m)) else { bad.push(format!("{}: no mirrored node", n.name)); continue };
+        if m.part == n.part && (n.mass - m.mass).abs() > 1e-6 * n.mass.max(1.0) {
+            bad.push(format!("{} {:.4} kg against {} {:.4} kg", n.name, n.mass, m.name, m.mass));
+        }
+    }
+    // the fitted springs, as the solver loads them
+    let (dir, cv) = written("mirror");
+    let desc = load(&dir, &cv.car.name);
+    let dpos: Vec<[f64; 3]> = desc.nodes.iter().map(|n| [n.position[0] as f64, n.position[1] as f64, n.position[2] as f64]).collect();
+    let dat: std::collections::HashMap<[i64; 3], u32> = dpos.iter().enumerate().map(|(i, p)| (key(*p), i as u32)).collect();
+    let dm = |i: u32| { let p = dpos[i as usize]; dat.get(&key([-p[0], p[1], p[2]])).copied() };
+    let dbeams: std::collections::HashMap<(u32, u32), &engine_softbody::desc::SoftBeam> = desc.beams.iter().map(|b| ((b.a.min(b.b), b.a.max(b.b)), b)).collect();
+    for b in &desc.beams {
+        let (Some(ma), Some(mb)) = (dm(b.a), dm(b.b)) else { continue };
+        let Some(m) = dbeams.get(&(ma.min(mb), ma.max(mb))) else { bad.push(format!("loaded beam {}-{}: no mirror", b.a, b.b)); continue };
+        let near = |x: f32, y: f32| (x - y).abs() <= 1e-4 * x.abs().max(y.abs()).max(1.0) || (x.is_infinite() && x == y);
+        if !near(b.spring, m.spring) || !near(b.deform, m.deform) || !near(b.damp, m.damp) {
+            bad.push(format!("loaded {}-{} spring {} deform {} against {} deform {}", desc.nodes[b.a as usize].name, desc.nodes[b.b as usize].name, b.spring, b.deform, m.spring, m.deform));
+        }
+    }
+    for x in bad.iter().take(20) {
+        println!("{x}");
+    }
+    assert!(bad.is_empty(), "{} beams or nodes differ from their mirror", bad.len());
+}
+
 /// The strength module (`fe_import::strength_wire`): yields come from the real sections
 /// (each cut across the car partitioned among the chords crossing it, a member at its weakest
 /// section over the chord's span), no beam keeps the placeholder, and at every station along

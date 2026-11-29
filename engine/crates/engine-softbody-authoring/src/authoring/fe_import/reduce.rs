@@ -267,6 +267,10 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
         }
     }
     hardware::support_share(&mut d, &sites);
+    // rulebook N13: every beam's mirror image where both mirrored nodes exist (the hardware's
+    // and the seals' nearest-node picks break ties by index; a centre-plane site would hold
+    // one side only)
+    d.mirror_beams(0);
     // every part's beams are made: yields from the real sections (the skin's holds too)
     // every real member a chord along it (Y1), then the yields
     let member_chords = strength_wire::chord_members(&mut d, &cls, &index, &cands);

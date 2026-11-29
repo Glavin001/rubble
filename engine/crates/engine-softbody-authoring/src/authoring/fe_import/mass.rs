@@ -52,6 +52,13 @@ fn nearest(d: &Draft, set: &[usize], p: DVec3) -> usize {
     best.1
 }
 
+/// Every node of `set` as near `p` as the nearest (to rounding).
+fn nearest_all(d: &Draft, set: &[usize], p: DVec3) -> Vec<usize> {
+    let e: Vec<f64> = set.iter().map(|&i| d.nodes[i].pos.distance_squared(p)).collect();
+    let best = e.iter().copied().fold(f64::MAX, f64::min);
+    set.iter().zip(&e).filter(|x| *x.1 <= best * (1.0 + 1e-9) + 1e-14).map(|x| *x.0).collect()
+}
+
 pub fn assign(s: &Summary, cls: &Classification, d: &mut Draft) -> Result<MassReport, String> {
     let ng = d.groups.len();
     let sets: Vec<Vec<usize>> = (0..ng).map(|g| d.of(g).into_iter().filter(|i| !d.rigid.contains(i)).collect()).collect();
@@ -78,7 +85,12 @@ pub fn assign(s: &Summary, cls: &Classification, d: &mut Draft) -> Result<MassRe
         for i in s.part_nodes(pi) {
             let m = s.mass(i);
             if m > 0.0 {
-                add[nearest(d, set, s.pos(i))] += m;
+                // a node equidistant from a coarse node and its mirror image (on the centre
+                // plane) shares its mass between them, never to the lower index (rulebook N13)
+                let near = nearest_all(d, set, s.pos(i));
+                for &k in &near {
+                    add[k] += m / near.len() as f64;
+                }
             }
         }
     }
@@ -141,6 +153,7 @@ pub fn assign(s: &Summary, cls: &Classification, d: &mut Draft) -> Result<MassRe
         d.nodes[i].mass = MIN_NODE_KG;
         rep.topped_up.push((d.nodes[i].name.clone(), need));
     }
+    super::symmetry::masses(d);
     for (w, wd) in cls.wheels.iter().enumerate() {
         if wheel[w] <= 0.0 {
             return Err(format!("wheel {}: no tyre or rim found in its cylinder", wd.name));
