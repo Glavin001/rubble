@@ -2096,3 +2096,17 @@ Head 100, 0.3 s: 877 zones at 8 rounds and 549 at 16, against 436 without; angul
 Not a gain: freezing a row's direction ends the cycle but does not resolve the pair, which still
 ends in a zone. (Zone counts in head 100 swing by about 2× between runs of nearby settings: one
 run does not rank two variants closer than that.)
+
+**Do the cars back apart with the new switches, and offset?** (`continuous_backs_apart`, a new
+guard `backs_apart_offset_velocity_contact`: 60 + 60 km/h, the second car 0.9 m to the side.)
+
+| | head-on 100 + 100 | offset 60 + 60, 0.9 m |
+|---|---|---|
+| velocity contact | 20.8 m apart, 17.0 m/s | 11.9 m, 9.7 m/s |
+| + exact solve, pass-level test, `DAT_LEVER=2` | 15.8 m, 9.8 m/s | 8.0 m, B 4.4 m past A and 6.7 m aside |
+| + MPRGP | 21.0 m, 15.7 m/s | |
+
+With the new switches the offset crash deflected the cars past each other, so full reverse
+brought them back toward each other (−1.0 m/s along the centre line). The guard now asserts the
+centres' distance alone: two touching sedans (4.7 m long) are at most about 4.7 m apart, so past
+6 m they are free, whichever way they move. The exact solve's run took 221 s of CPU against 35 s.

@@ -16,8 +16,8 @@ use engine_softbody_authoring::vehicle_compare::settings;
 use glam::Vec3;
 
 /// The two cars' centre distance (m) and separating speed (m/s) after `reverse` s of full
-/// reverse following a `crash` s head-on at `kmh` each.
-fn crash_then_reverse(kmh: f32, crash: f32, reverse: f32, continuous: bool) -> (f32, f32) {
+/// reverse following a `crash` s head-on at `kmh` each, the second car `offset` m to the side.
+fn crash_then_reverse(kmh: f32, crash: f32, reverse: f32, continuous: bool, offset: f32) -> (f32, f32) {
     let built = rig::rig_vehicle("sedan", None, None).expect("the generated sedan");
     let files = rig::mod_files(&built);
     let refs: Vec<(String, String)> = files.iter().filter(|(p, _)| p.ends_with(".jbeam")).map(|(p, b)| (p.clone(), String::from_utf8_lossy(b).into_owned())).collect();
@@ -38,7 +38,7 @@ fn crash_then_reverse(kmh: f32, crash: f32, reverse: f32, continuous: bool) -> (
     };
     let v = kmh / 3.6;
     let sa = spawn(&d, Vec3::new(0.0, 0.0, -0.025 - zmax), Vec3::Z * v);
-    let sb = spawn(&tb, Vec3::new(0.0, 0.0, 0.025 + zmax), -Vec3::Z * v);
+    let sb = spawn(&tb, Vec3::new(offset, 0.0, 0.025 + zmax), -Vec3::Z * v);
     let mut w = ExplicitBeamsWorld::new(vec![sa, sb]);
     if continuous {
         w.continuous = Some(Dat::new(0.08, 0.85));
@@ -59,14 +59,22 @@ fn crash_then_reverse(kmh: f32, crash: f32, reverse: f32, continuous: bool) -> (
     };
     let ((ca, va), (cb, vb)) = (com(&w.vehicles[0]), com(&w.vehicles[1]));
     let axis = (cb - ca).normalize_or_zero();
+    println!("| relative | B − A {:?} m, velocity {:?} m/s |", cb - ca, vb - va);
     ((cb - ca).length(), (vb - va).dot(axis))
 }
 
 fn backs_apart(continuous: bool) {
-    let (gap, speed) = crash_then_reverse(100.0, 0.6, 1.0, continuous);
-    println!("| backs apart | 100 + 100 km/h, then 1 s of full reverse | centres {gap:.2} m apart, separating at {speed:.2} m/s |");
-    // After the crash the centres are about 3.7 m apart; fused cars stay there (0.01 m/s).
-    assert!(gap > 6.0 && speed > 2.0, "fused: centres {gap:.2} m apart, separating at {speed:.2} m/s after 1 s of full reverse");
+    backs_apart_at(100.0, 0.0, continuous);
+}
+
+fn backs_apart_at(kmh: f32, offset: f32, continuous: bool) {
+    let (gap, speed) = crash_then_reverse(kmh, 0.6, 1.0, continuous, offset);
+    println!("| backs apart | {kmh} + {kmh} km/h, offset {offset} m, then 1 s of full reverse | centres {gap:.2} m apart, separating at {speed:.2} m/s |");
+    // After the crash the centres are about 3.7 m apart; fused cars stay there (0.01 m/s). Two
+    // touching sedans (4.7 m long) are at most about 4.7 m apart, so beyond 6 m they are free.
+    // (Not the separating speed: an offset crash can deflect the cars past each other, and
+    // then full reverse brings them back toward each other, 2026-11-28.)
+    assert!(gap > 6.0, "fused: centres {gap:.2} m apart, separating at {speed:.2} m/s after 1 s of full reverse");
 }
 
 /// Velocity contact (`DAT_RESPONSE=vel`): the cars back apart.
@@ -74,6 +82,14 @@ fn backs_apart(continuous: bool) {
 fn backs_apart_velocity_contact() {
     std::env::set_var("DAT_RESPONSE", "vel");
     backs_apart(true);
+}
+
+/// Velocity contact, an offset head-on (60 + 60 km/h, the second car 0.9 m to the side, about
+/// half overlap: corners and a side meet, the crash that twists the cars into each other).
+#[test]
+fn backs_apart_offset_velocity_contact() {
+    std::env::set_var("DAT_RESPONSE", "vel");
+    backs_apart_at(60.0, 0.9, true);
 }
 
 /// The default contact, a control (run alone; `EDGE_CONTACT=0` turns edge contact off). Measured
