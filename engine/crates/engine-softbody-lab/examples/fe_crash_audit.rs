@@ -325,6 +325,7 @@ fn main() -> Result<(), String> {
     let mut snaps: BTreeMap<&str, Value> = BTreeMap::new();
     let mut contact_s: Option<f64> = None;
     let mut ref_x0 = ref_x(&x);
+    let mut node0: Vec<f64> = Vec::new();
     // Stations along the car (rest z, forward +Z): every 0.1 m.
     let (zlo, zhi) = rest.iter().fold((f32::MAX, f32::MIN), |(l, hh), p| (l.min(p.z), hh.max(p.z)));
     let stations: Vec<f32> = (0..).map(|i| zhi - 0.05 - 0.1 * i as f32).take_while(|z| *z > zlo).collect();
@@ -345,8 +346,25 @@ fn main() -> Result<(), String> {
         if contact_s.is_none() && f > 20_000.0 {
             contact_s = Some(tt);
             ref_x0 = ref_x(&x);
+            node0 = x.pos[0].iter().map(|q| q.as_dvec3().dot(h)).collect();
         }
         let vcom = p / mtot;
+        // `FE_AUDIT_TRACK=NODE,NODE` (measurement): every 5 ms each node's shortening against
+        // the reference location (m, along the heading, from contact) and its speed (m/s)
+        if let (Ok(tr), Some(c0)) = (std::env::var("FE_AUDIT_TRACK"), contact_s) {
+            if k % 10 == 0 {
+                let rd = ref_x(&x) - ref_x0;
+                let row: Vec<String> = tr
+                    .split(',')
+                    .filter_map(|nm| names.iter().position(|n| n == nm).map(|i| (nm, i)))
+                    .map(|(nm, i)| {
+                        let d = x.pos[0][i].as_dvec3().dot(h) - node0[i];
+                        format!("{nm} {:+.3} {:+.1}", rd - d, x.vel[0][i].as_dvec3().dot(h))
+                    })
+                    .collect();
+                eprintln!("track {:5.1} ms ref {:.3}: {}", 1e3 * (tt - c0), rd, row.join("  "));
+            }
+        }
         if k % 2 == 0 {
             let l = r.0.ledger.as_ref().unwrap();
             hist.push(json!([1e3 * (tt - impact), f, vcom, ref_v(&x), com_of(&x) - com0, ref_x(&x) - ref_x0, l.kinetic, l.elastic, l.beam_dissipation(), plastic.iter().flatten().map(|p| p.work).sum::<f64>(), l.w_contact_normal + l.w_contact_friction + l.w_contact_shift + l.w_self_contact, l.w_ground_vertical + l.w_ground_horizontal + l.w_ground_shift]));
@@ -355,7 +373,7 @@ fn main() -> Result<(), String> {
             t_max = Some(tt);
             snaps.insert("max_crush", snapshot(&ctx, &x, &plastic, &r, "max_crush"));
         }
-        for (ms, tag) in [(20.0, "t20"), (30.0, "t30"), (40.0, "t40")] {
+        for (ms, tag) in [(10.0, "t10"), (20.0, "t20"), (30.0, "t30"), (40.0, "t40"), (50.0, "t50"), (60.0, "t60")] {
             if ((tt - impact) * 1e3 - ms).abs() < 0.25 {
                 snaps.insert(tag, snapshot(&ctx, &x, &plastic, &r, tag));
             }
