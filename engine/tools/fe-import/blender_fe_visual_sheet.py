@@ -78,7 +78,7 @@ def compact(V, F):
     return V[used], remap[F]
 
 
-def simplify_borders(ob, locked, tol, passes=6, min_cos=0.8):
+def simplify_borders(ob, locked, tol, passes=6, min_cos=0.94):
     """Merge border vertices into a neighbour along the border where the border moves less
     than `tol` (m) and no face turns by more than acos(min_cos). `locked`: a set of positions
     (float32 bytes, Blender coordinates) never moved (seams with other meshes). Returns the
@@ -125,7 +125,7 @@ def simplify_borders(ob, locked, tol, passes=6, min_cos=0.8):
             for w in nb:
                 if w.index in touched:
                     continue
-                if _turns(v, w, min_cos):
+                if _turns(v, w, min_cos, tol):
                     continue
                 target = w
                 break
@@ -157,8 +157,10 @@ def _seg_dist(q, a, b):
     return (q - (a + ab * t)).length
 
 
-def _turns(v, w, min_cos):
-    """Would moving v onto w turn or collapse a face round v that does not hold w."""
+def _turns(v, w, min_cos, tol):
+    """Would moving v onto w turn or collapse a face round v that does not hold w, or leave
+    v's own point further than `tol` from that face's new plane (the surface moving, not
+    only the border)."""
     for f in v.link_faces:
         if w in f.verts:
             continue
@@ -166,6 +168,7 @@ def _turns(v, w, min_cos):
         n = (co[1] - co[0]).cross(co[2] - co[0])
         if n.length < 1e-12:
             return True
-        if n.normalized().dot(f.normal) < min_cos:
+        n = n.normalized()
+        if n.dot(f.normal) < min_cos or abs((v.co - co[0]).dot(n)) > tol:
             return True
     return False

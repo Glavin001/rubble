@@ -7,7 +7,10 @@ Runs fe_visual.py twice on tests/data/fe_import/box_car at a 6,000-triangle budg
 decimates) and checks: the default grouping finds the reduction's groups (body, two doors,
 hood, engine, four wheels) and the reduction's report, when given, gives the same; the
 budget is met; the bounding box is the summary's; closed exterior parts face out; the
-surface stays within 1 mm of the FE surface; the two runs' geometry is identical.
+surface stays within 1 mm of the FE surface; every mesh is a closed solid (every edge in two
+triangles wound against each other, positive signed volume, no inner face in front of its
+own outer face, paint at least 2 mm, volume over area within the drawn thickness, door and
+hood inner faces coarser than their outer); the two runs' geometry is identical.
 """
 
 import argparse

@@ -271,6 +271,7 @@ def solidify(ob, thick, inner_ratio, collection):
         ratios = [r for r in (inner_ratio, min(1.0, 2.5 * inner_ratio)) if r < 0.999] if len(Fs) >= 24 else []
         if not ratios:
             out["small_islands"] += 1
+            out["small_island_faces"] = out.get("small_island_faces", 0) + len(Fs)
         Wi = None
         base_front = None
         for k, ratio in enumerate(ratios + [1.0]):
