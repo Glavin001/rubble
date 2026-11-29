@@ -85,6 +85,35 @@ fn hold(d: &mut Draft, cls: &Classification, g: usize, n: usize) {
     let rig = targets.iter().copied().filter(|t| d.rigid.contains(t) && !picks.contains(t)).min_by(|&a, &b| d.len(n, a).total_cmp(&d.len(n, b)).then(a.cmp(&b)));
     picks.extend(rig);
     picks.extend(out_of_plane(d, n, &targets, &picks));
+    // rulebook B3 by construction on the skin node itself: while its holds (and its part's
+    // beams it already has) spread under the target, the target that leans most out of their
+    // weak plane per length (|cos| at least OUT_OF_PLANE, within OUT_OF_PLANE_REACH), as
+    // `connect::hold_all` braces. One hold at |cos| 0.3 among six leaves the spread near 0.015:
+    // the Taurus's rear cover's wrap-round ends (`bprs4`) on its side wall were flat
+    for _ in 0..2 {
+        let mut v: Vec<DVec3> = picks.iter().map(|&t| d.p(t) - pn).collect();
+        v.extend(dirs.get(&n).cloned().unwrap_or_default());
+        let (s0, weak) = spread(dir_tensor(v.into_iter()));
+        if s0 >= HOLD_SPREAD {
+            break;
+        }
+        // any node of the part on the node's own side: a brace out of a plane flattens no one
+        // (the holds' own targets keep their spread, which a skin node not yet held has none of)
+        let side: Vec<usize> = d.of(g).into_iter().filter(|&t| t != n && (!sym || d.p(t).x * pn.x >= 0.0)).collect();
+        let best = side
+            .iter()
+            .copied()
+            .filter(|&t| !picks.contains(&t) && !d.has(n, t) && (MIN_BEAM..=OUT_OF_PLANE_REACH).contains(&d.len(n, t)))
+            .map(|t| (t, ((d.p(t) - pn) / d.len(n, t)).dot(weak).abs() / (0.3 + d.len(n, t))))
+            .filter(|&(t, _)| ((d.p(t) - pn) / d.len(n, t)).dot(weak).abs() >= OUT_OF_PLANE)
+            .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)));
+        if std::env::var("FE_SKIN_DEBUG").is_ok() {
+            let all: Vec<String> = d.of(g).into_iter().filter(|&t| t != n && (MIN_BEAM..=OUT_OF_PLANE_REACH).contains(&d.len(n, t))).map(|t| format!("{} {:.2} m cos {:.2} target {}", d.nodes[t].name, d.len(n, t), ((d.p(t) - pn) / d.len(n, t)).dot(weak).abs(), targets.contains(&t))).collect();
+            eprintln!("hold flat {} ({s0:.3}, weak {weak:.2}): {:?} from {all:?}", d.nodes[n].name, best.map(|b| d.nodes[b.0].name.clone()));
+        }
+        let Some((t, _)) = best else { break };
+        picks.push(t);
+    }
     for t in picks {
         let y = yield_for(kind, role, zone_at(cls, 0.5 * (d.p(n) + d.p(t))));
         d.beam(DBeam { a: n, b: t, group: g, kind: BeamKind::Normal, role, yield_n: y, break_n: None, k: None, break_group: None });

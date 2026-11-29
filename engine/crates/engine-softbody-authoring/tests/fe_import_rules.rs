@@ -222,6 +222,38 @@ fn a_hood_puts_its_nodes_on_its_outer_panel_outline_first() {
     assert!(old.iter().any(|p| (p.y - 0.88).abs() < 0.02 && !hinge(p)), "the old sample used only the outer panel: {old:?}");
 }
 
+/// A light cover's count (N3 with N5's 0.3 kg floor, `bumper::COVER_NODE_KG`): 4.6 kg is 15
+/// nodes (under N3's 19: the count yields, the node mass holds); and its bolt nodes stand on its
+/// face (`nodes::bolt_on_face`): a clip join on a bracket 0.1 m behind a strip moves onto the
+/// strip's face nearest it, one 0.3 m from any face stays at its join.
+#[test]
+fn a_light_cover_gets_its_count_and_bolts_on_its_face() {
+    use engine_softbody_authoring::authoring::fe_import::nodes::{bolt_on_face, panel_masks, Cands};
+    use engine_softbody_authoring::authoring::fe_import::summary::Grid;
+    let (mut pts, mut outer) = (Vec::new(), Vec::new());
+    for i in 0..=40 {
+        for k in 0..=12 {
+            let p = DVec3::new(-0.8 + 0.04 * i as f64, 0.3 + 0.02 * k as f64, 2.0);
+            pts.push(p);
+            outer.push(Sample { p, n: DVec3::Z, area: 0.0008, kind: OWN });
+        }
+        // a bracket behind the face's upper edge
+        pts.push(DVec3::new(-0.8 + 0.04 * i as f64, 0.52, 1.9));
+    }
+    let c = Cands { grid: Grid::new(pts.clone(), 0.05), w: vec![1.0; pts.len()] };
+    let (on, _) = panel_masks(&c, &outer).expect("an outer face");
+    let q = bolt_on_face(&c, &on, DVec3::new(0.4, 0.52, 1.9));
+    assert!((q.z - 2.0).abs() < 1e-9 && (q.y - 0.52).abs() < 0.03 && (q.x - 0.4).abs() < 0.03, "{q:?}");
+    let far = DVec3::new(0.4, 0.52, 1.6);
+    assert_eq!(bolt_on_face(&c, &on, far), far);
+    let (band, kg) = engine_softbody_authoring::authoring::fe_import::bumper::bands(Kind::Bumper, "bumper_F", 4.6).unwrap();
+    assert_eq!(band[0], 15.0, "{band:?}");
+    assert_eq!(kg[0], 0.3);
+    let p = budget::part("bumper_F", Kind::Bumper, 4.6, &outer);
+    assert_eq!(p.count, 15, "{p:?}");
+    assert!(p.yields.iter().any(|y| y.starts_with("N3") && y.contains("holds")), "{:?}", p.yields);
+}
+
 /// A strip (a bumper cover's face, 1.6 m by 0.24 m): its outline is its two long edges and its
 /// ends, and a panel of 6 nodes placed by `panel_fps` stands on that outline, none inside.
 #[test]

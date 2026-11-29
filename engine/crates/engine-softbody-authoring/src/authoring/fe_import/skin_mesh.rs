@@ -123,6 +123,15 @@ fn neighbours(pos: &[DVec3], samples: &[Sample], surf: &Surface) -> Vec<BTreeSet
 
 /// The patch over `pos` (the part's skin nodes) from `samples` (its outer surface).
 pub fn patch(pos: &[DVec3], samples: &[Sample]) -> Patch {
+    patch_mirrored(pos, samples, None)
+}
+
+/// [`patch`] with every choice mirror-symmetric (rulebook N13): `mirror[k]` is node `k`'s
+/// mirror image among `pos` (None: it has none, an FE part's asymmetry). The triangles are
+/// taken in pairs ([`manifold_mirrored`]); a triangle with nodes on both sides of the centre
+/// plane has no separate image (a quad across the plane has no symmetric diagonal) and is taken
+/// alone. The caller gives mirror-symmetric `pos` and `samples` for a symmetric part.
+pub fn patch_mirrored(pos: &[DVec3], samples: &[Sample], mirror: Option<&[Option<usize>]>) -> Patch {
     let n = pos.len();
     let surf = Surface { s: samples, grid: Grid::new(samples.iter().map(|s| s.p).collect(), 0.05) };
     let adj = neighbours(pos, samples, &surf);
@@ -170,7 +179,10 @@ pub fn patch(pos: &[DVec3], samples: &[Sample]) -> Patch {
     kept.sort_by(|x, y| x.1.total_cmp(&y.1).then(x.0.cmp(&y.0)));
     let n_kept = kept.len();
     let cands: Vec<[usize; 3]> = kept.iter().map(|x| x.0).collect();
-    let mut sheet = manifold(pos, kept.into_iter().map(|x| x.0));
+    let mut sheet = match mirror {
+        Some(m) => manifold_mirrored(pos, kept.into_iter().map(|x| x.0).collect(), m),
+        None => manifold(pos, kept.into_iter().map(|x| x.0)),
+    };
     let n_man = sheet.tris.len();
     let n_front = skin_front::close(pos, &surf, &mut sheet);
     let mut tris = sheet.tris;
@@ -200,6 +212,54 @@ pub fn manifold<'a>(pos: &'a [DVec3], order: impl Iterator<Item = [usize; 3]>) -
     }
     if std::env::var("FE_SKIN_DEBUG").is_ok() {
         eprintln!("    manifold rejects: edge walked {}, folded {}, overlap {}", sheet.why[0], sheet.why[1], sheet.why[2]);
+    }
+    sheet
+}
+
+/// [`manifold`] in mirror pairs: a triangle and its image (its nodes' mirrors, as the image
+/// is among the candidates, wound as there) go in together when both fit, else neither; a
+/// triangle that is its own image, or spans the centre plane, or has a node with no image, is
+/// taken alone. The Taurus's rear cover kept a 4-triangle piece on one side only: its image
+/// lost the greedy order to a neighbour taken first.
+pub fn manifold_mirrored<'a>(pos: &'a [DVec3], order: Vec<[usize; 3]>, mirror: &[Option<usize>]) -> Sheet<'a> {
+    let key = |t: &[usize; 3]| {
+        let mut k = *t;
+        k.sort_unstable();
+        k
+    };
+    let by: HashMap<[usize; 3], [usize; 3]> = order.iter().map(|t| (key(t), *t)).collect();
+    let mut done: BTreeSet<[usize; 3]> = BTreeSet::new();
+    let mut sheet = Sheet::new(pos);
+    for t in order {
+        let k = key(&t);
+        if !done.insert(k) {
+            continue;
+        }
+        let img = t.iter().map(|&i| mirror.get(i).copied().flatten()).collect::<Option<Vec<usize>>>();
+        let spans = t.iter().any(|&i| pos[i].x > 0.0) && t.iter().any(|&i| pos[i].x < 0.0);
+        let mk = img.map(|v| key(&[v[0], v[1], v[2]]));
+        match mk {
+            Some(mk) if mk != k && !spans => {
+                done.insert(mk);
+                // an image that is no candidate (its side's own surface is not there: an FE
+                // part's asymmetry, a door's twin welded into the deck) leaves the triangle alone
+                let Some(&mt) = by.get(&mk) else {
+                    if sheet.fits(&t) {
+                        sheet.add(t);
+                    }
+                    continue;
+                };
+                if sheet.fits(&t) && sheet.fits(&mt) {
+                    sheet.add(t);
+                    sheet.add(mt);
+                }
+            }
+            _ => {
+                if sheet.fits(&t) {
+                    sheet.add(t);
+                }
+            }
+        }
     }
     sheet
 }
