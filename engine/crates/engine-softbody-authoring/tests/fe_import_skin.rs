@@ -264,6 +264,53 @@ fn each_door_has_its_own_patch_and_is_an_opening_of_the_body() {
 }
 
 #[test]
+fn the_ends_pass_puts_nodes_on_the_farthest_ahead_paint_first() {
+    // a bumper's face ahead of the front axle (z 0): 1.6 m wide, 0.4 m tall, bowed forward
+    // (z = 1 - 0.3 x^2), facing +z; the part's only nodes on its beam 8 cm behind the face.
+    // The paint leads them: the first node goes to the face's most forward point, and when the
+    // pass is done no paint leads the nodes by more than 3 cm where a node may go
+    use engine_softbody_authoring::authoring::fe_import::skin_ends::{self, LEAD_TOL};
+    let mut cand = Vec::new();
+    for i in 0..=32 {
+        for j in 0..=8 {
+            let (x, y) = (-0.8 + 0.05 * i as f64, 0.3 + 0.05 * j as f64);
+            cand.push((DVec3::new(x, y, 1.0 - 0.3 * x * x), DVec3::new(0.6 * x, 0.0, 1.0).normalize()));
+        }
+    }
+    let have = vec![DVec3::new(-0.3, 0.5, 0.893), DVec3::new(0.3, 0.5, 0.893)];
+    let ok = |q: DVec3, nodes: &[DVec3]| nodes.iter().all(|h| h.distance(q) >= 0.12);
+    let both = |q: DVec3| vec![q];
+    let own = vec![true; cand.len()];
+    let placed = skin_ends::place(&cand, &own, &have, 0.0, -3.0, &ok, &both, usize::MAX);
+    assert!(!placed.is_empty());
+    let first = cand[placed[0]].0;
+    assert!(first.x.abs() < 1e-9, "the first node at the face's most forward point, not {first:?}");
+    let mut nodes = have.clone();
+    nodes.extend(placed.iter().map(|&i| cand[i].0));
+    for (p, n) in &cand {
+        let e = skin_ends::end_of(*p, *n, 0.0, -3.0);
+        let l = skin_ends::lead(*p, e, &nodes);
+        let blocked = nodes.iter().any(|h| h.distance(*p) < 0.12);
+        assert!(l <= LEAD_TOL || blocked, "paint at {p:?} leads its nodes by {l:.3} m");
+    }
+    // the rear's paint (behind zr, facing back) is an end too; a side face is not
+    assert_eq!(skin_ends::end_of(DVec3::new(0.0, 0.5, -3.5), DVec3::NEG_Z, 0.0, -3.0), -1.0);
+    assert_eq!(skin_ends::end_of(DVec3::new(0.9, 0.5, 1.0), DVec3::X, 0.0, -3.0), 0.0);
+}
+
+#[test]
+fn no_skin_triangle_is_a_sliver() {
+    // rulebook C8 by construction: a hole filling's sliver is flipped, split at its apex, or
+    // its apex left out of the skin
+    let c = &reduced().car;
+    let at: HashMap<&str, DVec3> = c.nodes.iter().map(|n| (n.name.as_str(), DVec3::from_array(n.pos))).collect();
+    for t in &c.triangles {
+        let [a, b, d] = [0, 1, 2].map(|k| at[t.nodes[k].as_str()]);
+        assert!(!skin_mesh::sliver(a, b, d), "sliver {:?} on {}", t.nodes, t.part);
+    }
+}
+
+#[test]
 fn the_same_skin_twice() {
     let a = reduce::reduce(summary(), &reduce::Options::default()).unwrap();
     let b = reduce::reduce(summary(), &reduce::Options::default()).unwrap();
