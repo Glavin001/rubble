@@ -75,16 +75,16 @@ fn zone_of(k: Kind, name: &str) -> Zone {
 }
 
 /// A rigidifier's depth behind its skin (m, rulebook B15) and its lean: depth over the in-plane
-/// reach to its half's farthest node (tan 25 degrees).
+/// reach to its half's farthest node (tan 30 degrees: at 25 the Camry hood's hinge corner `hd0l`, beamed to 8 hood nodes in its plane, spread 0.019, under B3's 0.02).
 pub const RIGID_DEPTH: [f64; 2] = [0.22, 0.40];
-pub const RIGID_LEAN: f64 = 0.47;
+pub const RIGID_LEAN: f64 = 0.58;
 
 /// Each closure's and bumper's rigidifiers (rulebook B15): 0.22-0.40 m behind its skin, toward
 /// the car, at the centroids of its nodes' two halves (front and rear for a door, left and
 /// right for the rest); a mirrored door's are its twin's mirrored.
 fn rigidifiers(cls: &Classification, d: &mut Draft) {
     for (g, gr) in cls.groups.iter().enumerate() {
-        if !matches!(gr.kind, Kind::Door | Kind::Hood | Kind::Trunk | Kind::Bumper) || super::bumper::is_cover(gr.kind, &gr.name) {
+        if !matches!(gr.kind, Kind::Door | Kind::Hood | Kind::Trunk | Kind::Bumper) {
             continue;
         }
         let pre = d.groups[g].prefix.clone();
@@ -118,12 +118,28 @@ fn rigidifiers(cls: &Classification, d: &mut Draft) {
             if h.is_empty() {
                 continue;
             }
-            // deep enough that its beams to the half's farthest node lean 25 degrees out of the
+            // deep enough that its beams to the half's farthest node lean 30 degrees out of the
             // panel (each node then holds out of its plane: rulebook B3), within B15's 0.2-0.4 m
             let hc0 = h.iter().copied().sum::<DVec3>() / h.len() as f64;
             let r_max = h.iter().map(|p| { let v = *p - hc0; (v - inward * v.dot(inward)).length() }).fold(0.0, f64::max);
-            let hc = hc0 + (RIGID_LEAN * r_max).clamp(RIGID_DEPTH[0], RIGID_DEPTH[1]) * inward;
+            let depth = (RIGID_LEAN * r_max).clamp(RIGID_DEPTH[0], RIGID_DEPTH[1]);
+            let hc = hc0 + depth * inward;
             k += 1;
+            if gr.kind == Kind::Bumper {
+                // a bumper (its beam, one long horizontal box, and its cover) is long and low: its
+                // nodes and rigidifiers at its own height lie in one plane (rulebook B3: the Camry's
+                // front beam, spread 0.014; the rear covers of the Taurus and the Rogue, 0.003-0.019,
+                // with no rigidifiers). Its rigidifiers stand above and below its centreline,
+                // leaning 30 degrees from its middle, so every node is held out of that plane
+                for (j, s) in [(1, 1.0), (2, -1.0)] {
+                    let q = hc + DVec3::Y * (s * RIGID_LEAN * depth);
+                    let i = d.node(g, format!("{pre}rg{j}l"), q, false);
+                    d.rigid.insert(i);
+                    let i = d.node(g, format!("{pre}rg{j}r"), DVec3::new(-q.x, q.y, q.z), false);
+                    d.rigid.insert(i);
+                }
+                continue;
+            }
             if gr.kind == Kind::Door || hc.x.abs() < 0.05 {
                 let i = d.node(g, format!("{pre}rg{k}"), hc, false);
                 d.rigid.insert(i);

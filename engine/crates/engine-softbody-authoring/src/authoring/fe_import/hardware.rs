@@ -539,18 +539,28 @@ pub fn support_share(d: &mut Draft, sites: &[Site]) -> f64 {
     let mut progress = true;
     while count(d) < want(d) && progress {
         progress = false;
-        for q in queues.iter_mut() {
+        for k in 0..queues.len() {
             if count(d) >= want(d) {
                 break;
             }
-            if q.2 >= SEALS_MAX {
+            if queues[k].2 >= SEALS_MAX {
                 continue;
             }
-            while !q.1.is_empty() {
-                let (_, f, t) = q.1.remove(0);
-                if support(d, q.0, f, t, None) {
-                    q.2 += 1;
+            while !queues[k].1.is_empty() {
+                let (_, f, t) = queues[k].1.remove(0);
+                let twin_full = d.mirror(f).and_then(|mf| queues.iter().position(|q| q.0 == d.nodes[mf].group)).is_some_and(|j| j != k && queues[j].2 >= SEALS_MAX);
+                if !twin_full && support(d, queues[k].0, f, t, None) {
+                    queues[k].2 += 1;
                     progress = true;
+                    // `mirror_beams` gives its twin its image later: counted there now, so
+                    // neither passes SEALS_MAX (the Silverado's front doors had 31)
+                    if let (Some(mf), Some(mt)) = (d.mirror(f), d.mirror(t)) {
+                        if let Some(j) = queues.iter().position(|q| q.0 == d.nodes[mf].group).filter(|&j| j != k) {
+                            if !d.has(mf, mt) {
+                                queues[j].2 += 1;
+                            }
+                        }
+                    }
                     break;
                 }
             }

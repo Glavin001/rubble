@@ -95,3 +95,45 @@ fn the_budget_formula_on_a_flat_panel() {
     // 15 kg allows 10-27 nodes at N5's 0.55-1.5 kg; the band 21-30 (one inside: 22-29)
     assert_eq!(p.count, 22);
 }
+
+/// Rulebook B3 by construction on the finished box car: every sheet node (rigidifiers
+/// included) has its own part's beams spread at least 0.02, the hood and doors held out of
+/// their plane by rigidifiers leaning 30 degrees to their farthest node.
+#[test]
+fn every_sheet_node_is_held_out_of_its_plane() {
+    let b3 = reduced().report.rules.iter().find(|x| x.id == "B3").expect("B3 row");
+    println!("{b3:?}");
+    assert_eq!(b3.pass, Some(true), "{b3:?}");
+}
+
+/// Rulebook B3 at placement (`nodes::depth_seeds`): a flat row of nodes on a ladder frame's
+/// top flanges (both rails, one plane), with nothing of the part off its plane within reach, takes the part's own
+/// nodes on its lower flange 0.2 m below; with those in, it takes no more.
+#[test]
+fn a_flat_frame_takes_nodes_on_its_other_flange() {
+    use engine_softbody_authoring::authoring::fe_import::nodes::{depth_seeds, Cands};
+    use engine_softbody_authoring::authoring::fe_import::summary::Grid;
+    let mut pts = Vec::new();
+    for i in 0..60 {
+        let z = i as f64 * 0.05;
+        for s in [1.0, -1.0] {
+            for &(x, y) in &[(0.5, 0.5), (0.55, 0.5), (0.5, 0.3), (0.55, 0.3)] {
+                pts.push(DVec3::new(s * x, y, z));
+            }
+            // the web between the flanges
+            for k in 1..4 {
+                pts.push(DVec3::new(s * 0.5, 0.3 + 0.05 * k as f64, z));
+            }
+        }
+    }
+    let w = vec![1.0; pts.len()];
+    let c = Cands { grid: Grid::new(pts, 0.05), w };
+    let flat: Vec<DVec3> = (0..14).map(|i| DVec3::new(if i % 2 == 0 { 0.5 } else { -0.5 }, 0.5, 0.45 * (i / 2) as f64)).collect();
+    let more = depth_seeds(&c, &flat, false);
+    println!("{more:?}");
+    assert!(!more.is_empty() && more.iter().all(|p| p.y < 0.36), "{more:?}");
+    let mut deep = flat.clone();
+    deep.extend(more);
+    let again = depth_seeds(&c, &deep, false);
+    assert!(again.is_empty(), "{again:?}");
+}
