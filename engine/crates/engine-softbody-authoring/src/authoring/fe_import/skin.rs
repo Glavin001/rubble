@@ -54,6 +54,9 @@ pub struct SkinReport {
     /// skin (m; mean, p99, max), not part of C1.
     pub under_m2: f64,
     pub under_to_skin: [f64; 3],
+    /// The area the skin covers (m²): every skinned part's outer surface seen from the side or
+    /// above (glass and trim standing in included) and the body's bottom (C9's count, §12).
+    pub skinned_m2: f64,
     pub triangles: usize,
     pub hull_triangles: usize,
     /// The body's skin edge length p50 (m), as the census measures C9's band.
@@ -279,6 +282,7 @@ pub fn build(d: &mut Draft, sites: &[Site], s: &Summary, surface: skin_surface::
     rep.fe_to_skin = whole(&samples, d);
     rep.under_to_skin = whole(&under, d);
     rep.under_m2 = under.iter().flatten().map(|s| s.area).sum();
+    rep.skinned_m2 = samples.iter().chain(&bottom).flatten().map(|s| s.area).sum();
     rep.triangles = d.tris.len();
     // C9's edge band is the census's body triangles' edge p50 (`beamng-authoring-census.md`
     // §4, "body: triangle edge p50"): measured on the body's skin, as there

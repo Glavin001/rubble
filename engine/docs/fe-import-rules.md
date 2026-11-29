@@ -476,7 +476,7 @@ bumper stops until SUPPORT is 9 % of the beams (B12).
 | Y1 (coarse side) | each chord the nearest cell or strips at its own three stations; braces 0.10 of the strongest member at their nodes; beams with no steel on the placeholder (50-150 kN) | by construction: each chord along the car its member's share as above (so Σ yield·cos = the real members, no beam above the steel it is given); braces 0.10 of the strongest chord at their nodes × their span's weakest cut, at most 0.10 of each cut's steel together (Y3's own text), taken out of the chords at the chords' governing cut; a beam with no steel of its own: a brace of the strongest chord at its nodes, or of its group's p50 chord; no placeholder; only beams along the car (\|cos\| ≥ 0.5) and braces in the station sum, as the real side counts only steel along the car | the placeholder carried 1.3-1.4 MN of the Camry's 2.1-2.4 MN at the dash stations and 0.9 MN at the rear (100-150 kN on 135 body chords with no steel); the two rejected constructions scaled single beams 9-19 × their steel, this one gives no beam more than its share |
 | Y1 (section steel) | every part of a group | the group's welded component only: components joined on by bolts or rivets (seat rails, exhaust and catalyst pipes, alternator mount, steering column, fenders) carry mass and geometry, not section force | a bolted part passes along the car at most what its joins hold, not its section's crush force; on the Taurus, Rogue and Camry these parts were 50-175 kN members no node could carry (`classify::Group::joined`) |
 | Y1 (members' ends) | judged | a station whose crossing chords' weakest cut is under 0.25 of its median is reported, not judged | the Taurus nose (z 0.81): the body's chords there run from skin nodes at z 1.02 ahead of the rails' ends; the weakest cut over their spans is 0.07-0.08 of the median. No other station of the five is under 0.31 |
-| C9 (count) | 519-611 | the census's triangles per node, n × [519/680, 611/457] | the census's 519-611 triangles sit on 457-680 nodes; ours carry 393-478 nodes (coordinator's decision; the skin agent's evidence above) |
+| C9 (count) | 519-611 | the census's triangles per node, n × [519/680, 611/457] | the census's 519-611 triangles sit on 457-680 nodes; ours carry 393-478 nodes (coordinator's decision; the skin agent's evidence above). Superseded 2026-11-29 by the skinned area (§12.w) |
 | C12 | 85-90 % | unibody 88-92 % (the census table's measured range); body on a frame 88-95 % | every frame node collides (the frame tips lead into a wall), so only hubs and rigidifiers do not; the Silverado measures 93.7 % |
 
 **Members without chords (Y1, 2026-11-29).** `strength_wire::chord_members` adds a chord along
@@ -799,3 +799,74 @@ at each sheet part's front extreme (measured: the body got `b31c` at 0, 0.59, 0.
 vertex) left it at 371 mm: the vertex goes in with no node near it lacking, so the cause is its
 binding (the bracket's paint weighted to nodes that the crush moves back), not placement. Not
 adopted; next: `bind.rs`'s weights for a vertex whose part has a node within 2 cm.
+
+### 12.w The body's bottom, the skin's share per part, C9's count by area (2026-11-29, `fe/skin5`)
+
+**The body's bottom (C11, by construction).** `skin_surface::Outer`'s `.3`: per 1.5 cm column
+the lowest point of the body's own shells (not glass or trim) with every other part taken
+away, within 0.30 m of its own floor (its columns' 10th percentile), not over a wheel's well
+(its tyre's radius and half width and 0.10 m). The voxel underside (`.2`) is the FE surface
+seen from below with everything in place: the subframes, tank, exhaust and engine hide the
+rails and the floor there, so the Camry's floor-level nodes stood 12-20 cm from any surface
+the skin read. A floor or rail is the body's bottom whatever hangs under it, as the census's
+shells are closed on their own nodes. The skin's node choice and patches read the bottom, and
+`skin_snap` moves a body node within its 10 cm onto it (mount nodes stay: placement is free,
+`deciding-tradeoffs` rule 7). Park drift unchanged (2.45, 4.03, 6.18, 3.04, 19.1 mm). Body
+triangles facing down 28, 3, 1, 13, 2 → 68, 23, 18, 36, 23 (Camry, Yaris, Taurus, Rogue,
+Silverado); body nodes on a triangle 36, 32, 36, 31, 54 → 54, 43, 47, 42, 68 %.
+
+**The skin's share per part** (`budget::skin_share`, what each part's structure needs).
+Measured (park 1 s, no paint): the body at 0.3 parked 7.0 mm (Yaris, a seat-bracket lump's
+mount) and 16.2 mm (Taurus, a front skin node), at 0.25 297 mm (Taurus) and Y1 failed on the
+Rogue, at 0.4 Y1 failed on four: the body keeps 0.2 (members first take up to 0.6, the fill
+the rest). Doors at 0.3 gained no coverage (C1 the same to 1 mm) and moved the Taurus's Y5
+from 0.44 to 0.50 (band 0.28-0.46): 0.2. Hood and lid 0.2. **A bumper cover is its skin:**
+0.5, its structure keeping at least `bumper::COVER_LEAST` (6) nodes; at 1.0 (bolts only) the
+covers, held by their skin nodes' holds alone, parked 170-860 mm off; with a least of 12 the
+Camry's covers lost the nodes that carried C1 (0.110 → 0.166 m). A cover's outline (the edges
+of its face's strips, `skin_surface::outline`) needs a node within 0.13 m, its inside 0.2 m,
+and a cover fills its room. C1 p99: Camry 0.157 → 0.110 m (met), Yaris 0.754 → 0.357, Taurus
+0.249 → 0.132, Rogue 0.206 → 0.194. **B2 by construction** (`skin_nodes::close_tetra`): a
+skinned part's node in no beamed tetrahedron of its part gets one from its neighbours and the
+part's nodes within 1.2 m, fewest new beams first (the Rogue's `bpr0`, `bpr1`, the
+Silverado's `bs15r`, and the Yaris's rear cover once its skin took its share: B2 0 on all five).
+
+**The ends pass stays at the front.** With the rear on (`FE_SKIN_ENDS=both`) the Camry's C1
+went 0.110 → 0.209 m and the Rogue's 0.194 → 0.206 m (the rear end's nodes took the rear
+cover's room from its outline); the Taurus 0.132 → 0.130.
+
+**C9's count, corrected: the skinned area at the census's triangle area.** The census's
+0.76-1.34 triangles a node holds where the nodes are the skin (88-97 % of a unibody shell's
+nodes on a triangle, closed shells with inner faces). The converted cars' nodes are placed
+members first with depth (§12.x, §12.z): the rails' upper rows, the cross members, the inner
+pillars and wheelhouses are inside the outer surface and the bottom, 10-25 cm from both, and
+an inner-face skin on them (C11's `dragCoef` 0 faces) is not built. On the five, with every
+change above, 211-261 triangles sit on 372-438 colliding nodes (0.39-0.70 a node), while the
+skin is 1.11-1.29 triangles a node on a triangle, inside the census's per-node range. A census
+door's 20-29 triangles on 0.7 m² are its two faces (0.048-0.070 m² a triangle a face), the
+body's p50 triangle 0.045-0.079 m² (`beamng-authoring-census.md` §4): one triangle size a face
+across the census. So the band is the area the skin covers (every skinned part's outer
+surface seen from the side or above, glass and trim standing in included, and the body's
+bottom: `SkinReport::skinned_m2`) over that size, [A/0.079, A/0.045]
+(`report::CENSUS_TRI_M2`); the per-node count stays a reported row. It is not looser where
+the skin is thin: the Yaris (15.1 m², 146 triangles against 191-335) fails it, and the Taurus
+and Rogue pass by one triangle.
+
+| model | triangles (before → after) | triangles per colliding node | body nodes on a triangle | body triangles facing down | C1 p99 (m) | C9 count (area band) | C9 edge (m) | C12 | B2 | park (mm) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 2012 Camry | 218 → 261 | 0.70 | 36 → 54 % | 28 → 68 | 0.163 → 0.110 | 261 in 247-434 | 0.538 → 0.435 | 91.2 % | 0 → 0 | 2.4 → 2.5 |
+| 2010 Yaris | 122 → 146 | 0.39 | 32 → 43 % | 3 → 23 | 0.638 → 0.357 | 146, band 191-335 | 0.504 → 0.510 | 90.0 % | 0 → 0 | 4.1 → 4.0 |
+| 2001 Taurus | 202 → 224 | 0.52 | 36 → 47 % | 1 → 18 | 0.323 → 0.132 | 224 in 223-392 | 0.452 → 0.469 | 91.5 % | 0 → 0 | 6.1 → 6.2 |
+| 2020 Rogue | 190 → 211 | 0.53 | 31 → 42 % | 13 → 36 | 0.236 → 0.194 | 211 in 210-369 | 0.569 → 0.567 | 90.8 % | 4 → 0 | 3.0 → 3.1 |
+| 2007 Silverado | 244 → 255 | 0.58 | 54 → 68 % | 2 → 23 | 0.735 → 0.733 | 255 in 247-433 | 0.337 → 0.377 | 92.2 % | 1 → 0 | 19 → 19.1 |
+
+Hard skin rules C2-C8: 0 on all five. Still open, and what blocks each: **C1** on the Yaris
+(its hood's 31 nodes all at z -0.65 to -0.17, 14-20 cm under its panel, so its 0.7 m ahead has
+no skin node and no triangle; its covers' 9 and 6 nodes by mass), the Taurus and Rogue (rear
+doors, and rear covers of 11-12 nodes by mass on a 1.8 m wrap-round strip), the Silverado (the
+frame's 2.6 m² seen from the side, 4 triangles on rails two nodes wide; the front cover's two
+strips with one row of nodes each, the structure's 11 on its hidden brackets 10-20 cm off its
+face); **C9 edge** on the Rogue (its body's 77 skin nodes over 5.6 m²); **C9 count** on the
+Yaris (as C1). Each needs nodes on the outer surface where the structure places them inside.
+The Taurus's rear cover now has 11 nodes against N3's 12 (its structure took 7 of its 6
+units; the skin's last unit has no centre-plane place).
