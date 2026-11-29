@@ -558,7 +558,9 @@ each carrier node the capacity is the sum of its own group's beams' yield × |co
 vertical. Band: capacity / load ≥ 1.5, the dead-load factor of structural design (EN 1990
 6.4.3.2, 1.35-1.5 on permanent load). A node whose beams all lie flat (a mount on a 1 mm floor
 pan) has almost none: a failure is a conversion fault (the mount on the wrong steel), never a
-yield to raise. Box car: 8.6 at `b8r` (5.2 kN against 0.6 kN).
+yield to raise. Box car: 8.6 at `b8r` (5.2 kN against 0.6 kN); Camry 14.2 (`b43r`), Rogue
+26.1 (`b6c`), Silverado 8.6 (`b16r`): the real cars' mounts are on real steel. The Camry and
+the Rogue fail the same rules as before this change (Camry B3 C9; Rogue C1 C9 Y1 Y5).
 
 **The box car had no rear mount structure** (`fe_import_reduce::it_parks_for_1_s`, 20.8 mm at
 `b8l`, the C pillar; `b31c`, the floor's middle, carried the rear hubs' links and yielded
