@@ -52,6 +52,10 @@ pub struct Site {
     pub from_fe: bool,
 }
 
+/// How far (m) a part's centre of mass may lie outside its mounts' span (along the car or
+/// across it) before the mounts hold it as a cantilever.
+pub const CANTILEVER: f64 = 0.05;
+
 /// FE join points between two groups' parts: (held, carrier, point).
 fn join_points(s: &Summary, cls: &Classification) -> Vec<(usize, usize, DVec3)> {
     let mut out = Vec::new();
@@ -199,6 +203,29 @@ pub fn sites(s: &Summary, cls: &Classification) -> Vec<Site> {
                 } else {
                     for (k, c) in cl.iter().take(8).enumerate() {
                         site(SiteKind::Mount, &format!("mount_{}", k + 1), *c, true, &mut out);
+                    }
+                    // Statics: mounts all to one side of the part's centre of mass hold it as
+                    // a cantilever (the 2001 Taurus's engine cradle: bolted to the rails at
+                    // its front, its rear on the engine's rear mount, parked 10 mm down). Its
+                    // FE joins to a heavier lump then hold it too, as the FE model does.
+                    let held = cl.iter().take(8);
+                    let span = |a: usize| {
+                        let (lo, hi) = held.clone().fold((f64::MAX, f64::MIN), |(l, h), c| (l.min(c[a]), h.max(c[a])));
+                        gr.cg[a] >= lo - CANTILEVER && gr.cg[a] <= hi + CANTILEVER
+                    };
+                    if gr.kind != Kind::Body && !(span(0) && span(2)) {
+                        let mut k = cl.len().min(8);
+                        for t in 0..cls.groups.len() {
+                            let tg = &cls.groups[t];
+                            if t == g || cs.contains(&t) || tg.kind != Kind::Lump || tg.mass_kg <= gr.mass_kg {
+                                continue;
+                            }
+                            let tp: Vec<DVec3> = jp.iter().filter(|x| x.0 == g && x.1 == t).map(|x| x.2).collect();
+                            for c in cluster(&tp, r).into_iter().take(4) {
+                                k += 1;
+                                out.push(Site { kind: SiteKind::Mount, g, to: t, at: c.to_array(), to_at: c.to_array(), name: format!("{name}_mount_{k}"), from_fe: true });
+                            }
+                        }
                     }
                 }
             }
