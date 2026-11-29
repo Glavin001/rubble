@@ -300,7 +300,7 @@ pub fn spread_pick_from(d: &Draft, f: usize, targets: &[usize], n: usize, reach:
 
 /// The group's `k` nodes nearest `p` (rigidifiers left out).
 fn nearest_nodes(d: &Draft, g: usize, p: DVec3, k: usize) -> Vec<usize> {
-    let mut v: Vec<(f64, usize)> = d.of(g).into_iter().filter(|i| !d.rigid.contains(i)).map(|i| (d.p(i).distance(p), i)).collect();
+    let mut v: Vec<(f64, usize)> = d.of(g).into_iter().filter(|&i| !d.rigid.contains(&i) && !super::mass::is_lump_centre(d, i)).map(|i| (d.p(i).distance(p), i)).collect();
     v.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     v.into_iter().take(k).map(|x| x.1).collect()
 }
@@ -316,7 +316,10 @@ fn spec(d: &Draft, site: &Site) -> (usize, usize, f64, f64, BeamKind, BeamRole) 
         (Kind::Hood, _) => (2, 3, 12e3, 30e3, normal, BeamRole::Latch),
         (Kind::Trunk, SiteKind::Hinge) => (2, 3, 10e3, 25e3, normal, BeamRole::Hinge),
         (Kind::Trunk, _) => (2, 3, 18e3, 45e3, normal, BeamRole::Latch),
-        (Kind::Bumper, _) => (3, 3, 10e3, 20e3, normal, BeamRole::Mount),
+        // the beam's bolts: their proof load along the car per site, set in `build` once the
+        // site's beams are made; the cover's clips (rulebook P3)
+        (Kind::Bumper, _) if super::bumper::is_beam(&d.groups[site.g].name) => (3, 3, super::bumper::BOLT_PROOF_N, super::bumper::BOLT_PROOF_N * super::bumper::BOLT_ULTIMATE, normal, BeamRole::Mount),
+        (Kind::Bumper, _) => (3, 3, super::bumper::COVER_CLIP[0], super::bumper::COVER_CLIP[1], normal, BeamRole::Mount),
         (Kind::Subframe, _) => (2, 3, 157e3, 400e3, normal, BeamRole::Mount),
         (Kind::Body, _) => (3, 3, 100e3, 200e3, normal, BeamRole::Mount),
         (Kind::Lump, _) if d.groups[site.g].name == "engine" => (2, 3, 30e3, 90e3, BeamKind::Normal, BeamRole::Mount),
@@ -336,10 +339,19 @@ pub fn build(d: &mut Draft, sites: &[Site]) {
         let mut ts = targets.clone();
         ts.sort_by(|&a, &b| d.p(a).distance(near_to).total_cmp(&d.p(b).distance(near_to)).then(a.cmp(&b)));
         ts.truncate(12);
+        let first = d.beams.len();
         for f in from {
             for t in spread_pick(d, f, &ts, nt, 0.6, MIN_BEAM) {
                 let k = (d.groups[site.g].name == "engine").then_some(5e5);
                 d.beam(DBeam { a: f, b: t, group: site.g, kind: kind.clone(), role, yield_n: Some(y), break_n: Some(br), k, break_group: Some(site.name.clone()) });
+            }
+        }
+        if super::bumper::is_beam(&d.groups[site.g].name) {
+            // the bolts' proof load along the car, shared by the site's beams by their |cos|
+            let along: f64 = (first..d.beams.len()).map(|j| (d.p(d.beams[j].b) - d.p(d.beams[j].a)).normalize().z.abs()).sum();
+            for j in first..d.beams.len() {
+                d.beams[j].yield_n = Some(y / along.max(1.0));
+                d.beams[j].break_n = Some(br / along.max(1.0));
             }
         }
     }
@@ -399,7 +411,11 @@ fn stops(d: &mut Draft, sites: &[Site]) {
         done.push(site.g);
         let k = d.groups[site.g].kind;
         let mut targets: Vec<usize> = d.of(site.to).into_iter().filter(|i| !d.rigid.contains(i)).collect();
-        let own: Vec<usize> = d.of(site.g).into_iter().filter(|i| !d.rigid.contains(i)).collect();
+        let mut own: Vec<usize> = d.of(site.g).into_iter().filter(|i| !d.rigid.contains(i)).collect();
+        if matches!(k, Kind::Lump | Kind::Subframe) {
+            // a lump's stops from its 8 corners (its real extent; `mass::lump_frame`)
+            own.truncate(8);
+        }
         let (per, reach, cap, kreq) = match k {
             Kind::Door | Kind::Hood | Kind::Trunk => (2, SEAL_REACH, SEALS_MIN, None),
             Kind::Lump if d.groups[site.g].name == "engine" => {
@@ -465,4 +481,216 @@ pub fn support_share(d: &mut Draft, sites: &[Site]) -> f64 {
         }
     }
     count(d) as f64 / d.beams.len().max(1) as f64
+}
+
+/// A stop's gap may leave it at least this share of its length (JBeam precompression floor).
+pub const PRECOMP_MIN: f64 = 0.1;
+/// The triangle grid's cell (m) for the stops' clearances.
+const TRI_CELL: f64 = 0.1;
+
+/// What the stops were given after the strengths (rulebook P8, Y11).
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct StopReport {
+    pub group: String,
+    pub stops: usize,
+    /// Gap p50, least, most (m): the FE clearance along each stop's line.
+    pub gap_m: [f64; 3],
+    /// Stops whose gap was cut to leave PRECOMP_MIN of the length.
+    pub floored: usize,
+    /// Yield p50 (N): no harder than the strongest beam at its weaker end (Y11); stops with none.
+    pub yield_n_p50: f64,
+    pub unyielded: usize,
+}
+
+/// After the strengths: the bumpers' yields ([`super::bumper`]), each lump stop's gap and
+/// every lump stop's and bumper seal's yield.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct FrontReport {
+    pub bumpers: Vec<super::bumper::BumperReport>,
+    pub stops: Vec<StopReport>,
+}
+
+/// Triangles near the lumps, in a grid by centroid.
+struct Tris<'a> {
+    s: &'a Summary,
+    tri_part: Vec<u32>,
+    cells: std::collections::HashMap<[i32; 3], Vec<u32>>,
+}
+
+fn cell(p: DVec3) -> [i32; 3] {
+    let q = (p / TRI_CELL).floor();
+    [q.x as i32, q.y as i32, q.z as i32]
+}
+
+impl<'a> Tris<'a> {
+    fn new(s: &'a Summary, cls: &Classification, boxes: &[(DVec3, DVec3)]) -> Tris<'a> {
+        let mut tri_part = vec![u32::MAX; s.tris.len()];
+        for pi in 0..s.model.parts.len() {
+            let ok = s.model.parts[pi].excluded.is_none() && !matches!(cls.host[pi], Host::None | Host::Wheel(_));
+            for t in s.part_tris(pi) {
+                if ok {
+                    tri_part[t] = pi as u32;
+                }
+            }
+        }
+        let mut cells: std::collections::HashMap<[i32; 3], Vec<u32>> = Default::default();
+        for (t, tri) in s.tris.iter().enumerate() {
+            if tri_part[t] == u32::MAX {
+                continue;
+            }
+            let c = (s.pos(tri[0] as usize) + s.pos(tri[1] as usize) + s.pos(tri[2] as usize)) / 3.0;
+            if boxes.iter().any(|(lo, hi)| c.cmpge(*lo).all() && c.cmple(*hi).all()) {
+                cells.entry(cell(c)).or_default().push(t as u32);
+            }
+        }
+        Tris { s, tri_part, cells }
+    }
+    /// Where the line p + s u (s in [s0, s1]) crosses a triangle: (s, part), by s.
+    fn hits(&self, p: DVec3, u: DVec3, s0: f64, s1: f64) -> Vec<(f64, usize)> {
+        let mut seen: std::collections::HashSet<[i32; 3]> = Default::default();
+        let mut out = Vec::new();
+        let n = ((s1 - s0) / (0.5 * TRI_CELL)).ceil().max(1.0) as i32;
+        for k in 0..=n {
+            let c = cell(p + u * (s0 + (s1 - s0) * k as f64 / n as f64));
+            for dx in -1..=1 {
+                for dy in -1..=1 {
+                    for dz in -1..=1 {
+                        let key = [c[0] + dx, c[1] + dy, c[2] + dz];
+                        if !seen.insert(key) {
+                            continue;
+                        }
+                        for &t in self.cells.get(&key).into_iter().flatten() {
+                            let v = self.s.tris[t as usize].map(|i| self.s.pos(i as usize));
+                            // Moller-Trumbore
+                            let (e1, e2) = (v[1] - v[0], v[2] - v[0]);
+                            let h = u.cross(e2);
+                            let a = e1.dot(h);
+                            if a.abs() < 1e-12 {
+                                continue;
+                            }
+                            let f = 1.0 / a;
+                            let sv = p - v[0];
+                            let bu = f * sv.dot(h);
+                            if !(0.0..=1.0).contains(&bu) {
+                                continue;
+                            }
+                            let q = sv.cross(e1);
+                            let bv = f * u.dot(q);
+                            if bv < 0.0 || bu + bv > 1.0 {
+                                continue;
+                            }
+                            let st = f * e2.dot(q);
+                            if st >= s0 && st <= s1 {
+                                out.push((st, self.tri_part[t as usize] as usize));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        out.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        out
+    }
+}
+
+/// A lump stop's gap (m): the FE clearance along its line from the lump's real surface (its
+/// parts and the trim it carries) to the first surface of the group its other node is on,
+/// less the solid length of what lies between (each shell crossed: its gauge, fully
+/// compacted; a solid: its chord).
+fn stop_gap(tris: &Tris, cls: &Classification, d: &Draft, f: usize, t: usize) -> f64 {
+    let (p, q) = (d.p(f), d.p(t));
+    let l = p.distance(q);
+    let u = (q - p) / l;
+    let (gl, gt) = (d.nodes[f].group, d.nodes[t].group);
+    let hits = tris.hits(p, u, -0.3, l + 0.05);
+    let mine = |pi: usize| cls.host[pi] == Host::Group(gl);
+    let theirs = |pi: usize| cls.host[pi] == Host::Group(gt);
+    let s_lump = hits.iter().filter(|h| mine(h.1) && h.0 <= l).map(|h| h.0).fold(f64::MIN, f64::max);
+    let s_lump = if s_lump == f64::MIN { 0.0 } else { s_lump };
+    let s_hit = hits.iter().filter(|h| theirs(h.1) && h.0 > s_lump).map(|h| h.0).fold(l, f64::min);
+    let mut solid = 0.0;
+    let mut chords: std::collections::BTreeMap<usize, (f64, f64)> = Default::default();
+    for &(st, pi) in hits.iter().filter(|h| h.0 > s_lump && h.0 < s_hit && !mine(h.1) && !theirs(h.1)) {
+        let fp = &tris.s.model.parts[pi];
+        if fp.kind == "solid" {
+            let e = chords.entry(pi).or_insert((st, st));
+            e.0 = e.0.min(st);
+            e.1 = e.1.max(st);
+        } else {
+            solid += fp.thickness_m.unwrap_or(0.0);
+        }
+    }
+    solid += chords.values().map(|c| c.1 - c.0).sum::<f64>();
+    (s_hit - s_lump - solid).max(0.0)
+}
+
+/// The strongest plain beam's yield at node `n` in its own group (N).
+fn strongest_at(d: &Draft, n: usize) -> Option<f64> {
+    let g = d.nodes[n].group;
+    d.beams
+        .iter()
+        .filter(|b| (b.a == n || b.b == n) && b.group == g && b.kind == BeamKind::Normal && matches!(b.role, BeamRole::Structure | BeamRole::Panel | BeamRole::Brace))
+        .filter_map(|b| b.yield_n)
+        .fold(None, |m: Option<f64>, y| Some(m.map_or(y, |m| m.max(y))))
+}
+
+/// Once every yield is set: the bumpers' yields, each lump stop's gap as its precompression
+/// (1 - gap / L, rulebook P8), and every lump stop's and bumper seal's yield (Y11).
+pub fn after_strength(d: &mut Draft, s: &Summary, cls: &Classification, index: &super::cut::CutIndex) -> FrontReport {
+    let mut rep = FrontReport { bumpers: super::bumper::assign(d, s, cls, index), ..Default::default() };
+    let boxes: Vec<(DVec3, DVec3)> = (0..d.groups.len())
+        .filter(|&g| matches!(d.groups[g].kind, Kind::Lump | Kind::Subframe))
+        .filter_map(|g| {
+            let ns = d.of(g);
+            let lo = ns.iter().map(|&i| d.p(i)).fold(DVec3::splat(f64::MAX), DVec3::min);
+            let hi = ns.iter().map(|&i| d.p(i)).fold(DVec3::splat(f64::MIN), DVec3::max);
+            (!ns.is_empty()).then(|| (lo - DVec3::splat(1.6), hi + DVec3::splat(1.6)))
+        })
+        .collect();
+    let tris = Tris::new(s, cls, &boxes);
+    for g in 0..d.groups.len() {
+        let k = d.groups[g].kind;
+        let stops: Vec<usize> = (0..d.beams.len()).filter(|&j| d.beams[j].group == g && d.beams[j].kind == BeamKind::Support && d.beams[j].role == BeamRole::Stop).collect();
+        if stops.is_empty() || !matches!(k, Kind::Lump | Kind::Subframe | Kind::Bumper) {
+            continue;
+        }
+        let mut sr = StopReport { group: d.groups[g].name.clone(), stops: stops.len(), ..Default::default() };
+        let (mut gaps, mut ys) = (Vec::new(), Vec::new());
+        for j in stops {
+            let (a, b) = (d.beams[j].a, d.beams[j].b);
+            // the held end and the end it bears on
+            let (f, t) = if d.nodes[a].group == g { (a, b) } else { (b, a) };
+            if matches!(k, Kind::Lump | Kind::Subframe) {
+                let l = d.len(f, t);
+                let mut gap = stop_gap(&tris, cls, d, f, t);
+                if gap > (1.0 - PRECOMP_MIN) * l {
+                    gap = (1.0 - PRECOMP_MIN) * l;
+                    sr.floored += 1;
+                }
+                gaps.push(gap);
+                d.precomp.insert(j, 1.0 - gap / l);
+            }
+            // Y11: no harder than the strongest beam at its weaker end (a lump's own beams
+            // never yield: the body's end)
+            let y = match (strongest_at(d, f), strongest_at(d, t)) {
+                (Some(x), Some(z)) => Some(x.min(z)),
+                (x, z) => x.or(z),
+            };
+            match y {
+                Some(y) => {
+                    d.beams[j].yield_n = Some(y);
+                    ys.push(y);
+                }
+                None => sr.unyielded += 1,
+            }
+        }
+        gaps.sort_by(|a, b| a.total_cmp(b));
+        if !gaps.is_empty() {
+            sr.gap_m = [gaps[gaps.len() / 2], gaps[0], gaps[gaps.len() - 1]];
+        }
+        ys.sort_by(|a, b| a.total_cmp(b));
+        sr.yield_n_p50 = ys.get(ys.len() / 2).copied().unwrap_or(0.0);
+        rep.stops.push(sr);
+    }
+    rep
 }

@@ -84,7 +84,7 @@ pub const RIGID_LEAN: f64 = 0.47;
 /// right for the rest); a mirrored door's are its twin's mirrored.
 fn rigidifiers(cls: &Classification, d: &mut Draft) {
     for (g, gr) in cls.groups.iter().enumerate() {
-        if !matches!(gr.kind, Kind::Door | Kind::Hood | Kind::Trunk | Kind::Bumper) {
+        if !matches!(gr.kind, Kind::Door | Kind::Hood | Kind::Trunk | Kind::Bumper) || super::bumper::is_cover(gr.kind, &gr.name) {
             continue;
         }
         let pre = d.groups[g].prefix.clone();
@@ -214,6 +214,8 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     let surface = skin_surface::outer_samples(s, &cls);
     // one node budget for the whole car, before any node is placed (`budget`)
     let mut budget = Budget::plan(&cls, &surface.0);
+    // the bumper beam's and cover's own counts (two parts, `bumper`), before any node is placed
+    super::bumper::budget(&cls, &mut budget);
     let outer: Vec<Vec<DVec3>> = surface.0.iter().map(|v| v.iter().filter(|x| x.kind != skin_surface::GLASS).map(|x| x.p).collect()).collect();
     // members first, with depth (rulebook N8-N10): after the mounts, the real members' stations
     // (inner, then their ends), within members::MEMBER_SHARE of the group's count
@@ -278,6 +280,11 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     // every real member a chord along it (Y1), then the yields
     let member_chords = strength_wire::chord_members(&mut d, &cls, &index, &cands);
     let mut srep = strength_wire::assign(&mut d, &cls, &index, &o.strength);
+    let front = hardware::after_strength(&mut d, s, &cls, &index);
+    // the bumpers' and stops' yields and the stops' gaps are set after the strength module's
+    // symmetry pass: their mirror images again (rulebook N13)
+    super::symmetry::yields(&mut d);
+    super::symmetry::precomp(&mut d);
     srep.member_chords = member_chords;
     drop(index);
     budget.whole(d.nodes.len());
@@ -310,6 +317,7 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
         rep.substitutions.push(format!("yield: from the real sections (strength module; braces {:?}, crash rate {}); beams with no steel between their nodes keep the placeholder (connect::yield_for)", srep.braces, if srep.crash_rate { "applied" } else { "not applied" }));
     }
     rep.strength = Some(srep);
+    rep.front = Some(front);
     rep.budget = Some(budget);
     let (failed, waived) = super::rule_gate::judge(&rep.rules, &o.hints.waive)?;
     rep.waived = waived.into_iter().map(|(r, why)| (r.id, r.quantity, r.value, r.band, why)).collect();

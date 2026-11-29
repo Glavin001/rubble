@@ -39,6 +39,32 @@ pub fn masses(d: &mut Draft) -> usize {
     n
 }
 
+/// A stop and its mirror image take the mean of their precompressions (their gaps, as a
+/// fraction of the length: the real gaps differ by the FE mesh's asymmetry). Returns the pairs.
+pub fn precomp(d: &mut Draft) -> usize {
+    let im = images(d);
+    let key = |a: usize, b: usize| (a.min(b), a.max(b));
+    let by: HashMap<(usize, usize), usize> = d.beams.iter().enumerate().map(|(k, b)| (key(b.a, b.b), k)).collect();
+    let mut n = 0;
+    let ks: Vec<usize> = d.precomp.keys().copied().collect();
+    for k in ks {
+        let (a, b) = (d.beams[k].a, d.beams[k].b);
+        let (Some(ma), Some(mb)) = (im[a], im[b]) else { continue };
+        let Some(&m) = by.get(&key(ma, mb)) else { continue };
+        if m <= k {
+            continue;
+        }
+        if let (Some(&x), Some(&y)) = (d.precomp.get(&k), d.precomp.get(&m)) {
+            // the mean of the gaps: the lengths are equal to the 0.1 mm grid
+            let v = 0.5 * (x + y);
+            d.precomp.insert(k, v);
+            d.precomp.insert(m, v);
+            n += 1;
+        }
+    }
+    n
+}
+
 /// A beam with a yield and its mirror image take the mean of their yields. Returns the pairs.
 pub fn yields(d: &mut Draft) -> usize {
     let im = images(d);

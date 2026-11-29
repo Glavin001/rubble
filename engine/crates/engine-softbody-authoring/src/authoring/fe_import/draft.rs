@@ -57,6 +57,8 @@ pub struct Draft {
     pub wheels: Vec<CoarseWheel>,
     /// The closures' rigidifier nodes (behind the skin, not colliding).
     pub rigid: HashSet<usize>,
+    /// Per beam index: JBeam `beamPrecompression` (a gapped stop's 1 - gap / L).
+    pub precomp: HashMap<usize, f64>,
     pairs: HashSet<(usize, usize)>,
     at: HashMap<[i64; 3], usize>,
 }
@@ -170,7 +172,8 @@ impl Draft {
             beams: self
                 .beams
                 .iter()
-                .map(|b| CoarseBeam {
+                .enumerate()
+                .map(|(j, b)| CoarseBeam {
                     a: nm(b.a),
                     b: nm(b.b),
                     part: self.groups[b.group].name.clone(),
@@ -183,6 +186,7 @@ impl Draft {
                     deform_limit_expansion: None,
                     break_group: b.break_group.clone(),
                     deform_group: None,
+                    precompression: self.precomp.get(&j).copied(),
                 })
                 .collect(),
             triangles: self

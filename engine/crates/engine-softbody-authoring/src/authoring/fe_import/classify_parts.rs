@@ -195,6 +195,24 @@ impl<'a> Sorter<'a> {
                     rest.push(x.1);
                 }
             }
+            // a bumper is two parts (rulebook P1, N3): the steel beam (its welded components)
+            // and the plastic cover, each with its own nodes and strength
+            if kind == Kind::Bumper {
+                let end = &slot[slot.len() - 1..];
+                let mut cover: Vec<usize> = cover_slots.iter().filter(|x| x.0 == slot).map(|x| x.1).collect();
+                // a cover too light for its own nodes at N5's least node mass (a display shell
+                // of no mass) stays the beam's
+                if !parts.is_empty() && self.ext(&cover).m < super::bumper::COVER_LEAST * super::bumper::COVER_KG_LO {
+                    parts.append(&mut cover);
+                }
+                if !parts.is_empty() {
+                    self.group(&super::bumper::beam_name(end), kind, &parts, &format!("{why} (the beam)"));
+                }
+                if let Some(x) = cover_slots.iter().find(|x| x.0 == slot).filter(|_| !cover.is_empty()) {
+                    self.group(slot, kind, &cover, &x.2);
+                }
+                continue;
+            }
             for x in cover_slots.iter().filter(|x| x.0 == slot) {
                 parts.push(x.1);
                 if why.is_empty() {
