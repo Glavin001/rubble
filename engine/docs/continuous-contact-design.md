@@ -2155,3 +2155,14 @@ or several independent changes at once (the clusters, which here are solved one 
   real time with the beams leaves contact at the hardest step. Fewer changes a pass (several
   independent rows added together, as the clusters are) is the remaining lever; each change's
   phases are already few.
+
+**Several rows a change** (`active_set.py`, `BATCH=1`): each change frees every violated bound row
+that shares no node with a row already chosen in it, most violated first; removals as before.
+Over the 15 dumps run: the hardest two take 15 and 18 changes (85 one at a time, 36-37 in their
+deepest cluster), the others 1-16; every answer exact (worst closing 1e-10 m/s, one 7e-8; λ·g
+≤ 3e-7). A change then adds up to about ten rows: a rank-k update of the inverse with a k × k
+Schur complement. At the measured skeleton (7.8 µs a change) the hardest pass would be about
+140 µs, and with the k × k solve about 140-220 µs (an estimate from the measured parts, not
+measured): 2.7-4× under the iterative solve, still about 2-3× over the about 80 µs the hardest
+step leaves contact. Next: measure the batched kernel, then the phases' fixed cost (about 1-1.5 µs
+a barrier-separated phase with reads on the M3 Max), which is now what sets the floor.

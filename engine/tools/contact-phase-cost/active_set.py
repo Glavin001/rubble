@@ -133,3 +133,31 @@ if os.environ.get("CLUSTERS") == "1":
             comps.setdefault(find(i), []).append(i)
         res = sorted((lh(A[np.ix_(m, m)], c[m]) + (len(m),) for m in comps.values()), reverse=True)
         print(f"CLUSTERS {d}: {len(comps)} clusters, total changes {sum(x[0] for x in res)}, largest by changes (changes, free, rows): {res[:4]}")
+
+# Batched additions (`BATCH=1`): each change frees every violated bound row that shares no node
+# (A_ij = 0) with a row already chosen in that change, most violated first; removals as before.
+# The sequential depth is the changes.
+if os.environ.get("BATCH") == "1":
+    for d in sys.argv[1:]:
+        A, c = load(d)
+        R = len(c); lam = np.zeros(R); F = np.zeros(R, bool); steps = adds = 0
+        tol = 1e-9 * max(1.0, np.abs(c).max())
+        for _ in range(4 * R):
+            g = A @ lam + c
+            cand = np.where(~F & (g < -tol))[0]
+            if len(cand) == 0:
+                break
+            picked = []
+            for i in cand[np.argsort(g[cand])]:
+                if all(A[i, j] == 0.0 for j in picked):
+                    picked.append(i)
+            F[picked] = True; steps += 1; adds += len(picked)
+            while True:
+                idx = np.where(F)[0]; z = np.zeros(R)
+                z[idx] = np.linalg.lstsq(A[np.ix_(idx, idx)], -c[idx], rcond=1e-12)[0]
+                if (z[idx] >= -1e-15).all():
+                    lam = np.maximum(z, 0); break
+                neg = idx[z[idx] < 0]; t = np.min(lam[neg] / (lam[neg] - z[neg]))
+                lam = lam + t * (z - lam); out = F & (lam <= 1e-14); F &= ~out; lam[~F] = 0; steps += 1
+        g = A @ lam + c
+        print(f"BATCH {d}: rows {R}, changes {steps} (rows added {adds}), free {F.sum()}, worst closing {-min(g.min(), 0):.1e}, worst λ·g {np.abs(lam * g).max():.1e}")
