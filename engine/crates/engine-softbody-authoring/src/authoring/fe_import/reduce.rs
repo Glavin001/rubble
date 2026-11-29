@@ -219,7 +219,8 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     let outer: Vec<Vec<DVec3>> = surface.0.iter().map(|v| v.iter().filter(|x| x.kind != skin_surface::GLASS).map(|x| x.p).collect()).collect();
     // members first, with depth (rulebook N8-N10): after the mounts, the real members' stations
     // (inner, then their ends), within members::MEMBER_SHARE of the group's count
-    for (g, m) in super::members::seeds(&cls, &index, &outer).into_iter().enumerate() {
+    let counts: Vec<Option<usize>> = (0..cls.groups.len()).map(|g| budget.count(g)).collect();
+    for (g, m) in super::members::seeds(&cls, &index, &outer, &counts).into_iter().enumerate() {
         let most = (super::members::MEMBER_SHARE * budget.count(g).unwrap_or(0) as f64) as usize;
         let kept = super::members::within(m, most);
         if std::env::var("FE_MEMBERS_DEBUG").is_ok() && !kept.is_empty() {

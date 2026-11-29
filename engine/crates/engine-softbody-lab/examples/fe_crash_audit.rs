@@ -178,6 +178,17 @@ fn snapshot(c: &Ctx, x: &cr::Sample, plastic: &[Option<Plastic>], r: &CpuRunner,
         json!({"tag": tag, "t_ms": 1e3 * (f64::from(x.t) - impact), "ke_j": ke, "elastic_by_zone_j": el_zone, "elastic_by_role_j": el_role, "by_role_part": el_rp.iter().map(|(k, q)| (k.clone(), json!({"elastic_j": q[0], "plastic_j": q[1], "beams": q[2]}))).collect::<BTreeMap<_, _>>(),"plastic_by_zone_j": pl_zone, "plastic_by_zone_from_front_j": pl_z, "plastic_by_role_j": pl_role, "plastic_j": plast, "yield_by_zone": yv, "ledger": led, "stations": stf, "crush_profile": bins.iter().map(|(k, (m, s))| json!({"from_front_m": 0.1 * f64::from(*k), "mass_kg": m, "rel_disp_m": s / m})).collect::<Vec<_>>()})
 }
 
+/// `FE_AUDIT_TRACK=NODE,NODE` (measurement): each node's shortening against the reference
+/// location (m, along the heading, from contact: `rd` the reference's travel) and its speed (m/s).
+fn track(tr: &str, names: &[String], x: &cr::Sample, h: glam::DVec3, node0: &[f64], rd: f64, ms: f64) {
+    let row: Vec<String> = tr
+        .split(',')
+        .filter_map(|nm| names.iter().position(|n| n == nm).map(|i| (nm, i)))
+        .map(|(nm, i)| format!("{nm} {:+.3} {:+.1}", rd - (x.pos[0][i].as_dvec3().dot(h) - node0[i]), x.vel[0][i].as_dvec3().dot(h)))
+        .collect();
+    eprintln!("track {ms:5.1} ms ref {rd:.3}: {}", row.join("  "));
+}
+
 fn main() -> Result<(), String> {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let flag = |k: &str| a.iter().position(|x| x == k).and_then(|i| a.get(i + 1)).cloned();
@@ -321,11 +332,9 @@ fn main() -> Result<(), String> {
     let mut p_prev = p_of(&x);
     let (ke0, com0) = (0.5 * mtot * (p_prev / mtot).powi(2), com_of(&x));
     let mut hist: Vec<Value> = Vec::new();
-    let mut t_max: Option<f64> = None;
+    let (mut t_max, mut contact_s): (Option<f64>, Option<f64>) = (None, None);
     let mut snaps: BTreeMap<&str, Value> = BTreeMap::new();
-    let mut contact_s: Option<f64> = None;
-    let mut ref_x0 = ref_x(&x);
-    let mut node0: Vec<f64> = Vec::new();
+    let (mut ref_x0, mut node0): (f64, Vec<f64>) = (ref_x(&x), Vec::new());
     // Stations along the car (rest z, forward +Z): every 0.1 m.
     let (zlo, zhi) = rest.iter().fold((f32::MAX, f32::MIN), |(l, hh), p| (l.min(p.z), hh.max(p.z)));
     let stations: Vec<f32> = (0..).map(|i| zhi - 0.05 - 0.1 * i as f32).take_while(|z| *z > zlo).collect();
@@ -345,25 +354,11 @@ fn main() -> Result<(), String> {
         }
         if contact_s.is_none() && f > 20_000.0 {
             contact_s = Some(tt);
-            ref_x0 = ref_x(&x);
-            node0 = x.pos[0].iter().map(|q| q.as_dvec3().dot(h)).collect();
+            (ref_x0, node0) = (ref_x(&x), x.pos[0].iter().map(|q| q.as_dvec3().dot(h)).collect());
         }
         let vcom = p / mtot;
-        // `FE_AUDIT_TRACK=NODE,NODE` (measurement): every 5 ms each node's shortening against
-        // the reference location (m, along the heading, from contact) and its speed (m/s)
-        if let (Ok(tr), Some(c0)) = (std::env::var("FE_AUDIT_TRACK"), contact_s) {
-            if k % 10 == 0 {
-                let rd = ref_x(&x) - ref_x0;
-                let row: Vec<String> = tr
-                    .split(',')
-                    .filter_map(|nm| names.iter().position(|n| n == nm).map(|i| (nm, i)))
-                    .map(|(nm, i)| {
-                        let d = x.pos[0][i].as_dvec3().dot(h) - node0[i];
-                        format!("{nm} {:+.3} {:+.1}", rd - d, x.vel[0][i].as_dvec3().dot(h))
-                    })
-                    .collect();
-                eprintln!("track {:5.1} ms ref {:.3}: {}", 1e3 * (tt - c0), rd, row.join("  "));
-            }
+        if let (Ok(tr), Some(c0), 0) = (std::env::var("FE_AUDIT_TRACK"), contact_s, k % 10) {
+            track(&tr, &names, &x, h, &node0, ref_x(&x) - ref_x0, 1e3 * (tt - c0));
         }
         if k % 2 == 0 {
             let l = r.0.ledger.as_ref().unwrap();

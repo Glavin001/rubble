@@ -9,18 +9,34 @@
 //! its centre is within [`LINK`] of that member's (of any part: a rail of two welded halves has
 //! its main part change from cut to cut); a member is its chain of cells.
 //!
-//! **Stations.** A member of length L gets n = max(1, round(L / s), ⌈L / S_HI⌉) bays with
+//! **Stations.** A member of length L gets n = max(1, round(L / s), ⌈L / s_hi⌉) bays with
 //! stations at both ends of each (so its front and rear extremes are stations):
 //!
 //! ```text
-//! s = clamp(2 m_lo / λ, S_LO, S_HI)    λ = 2 (b + h) t ρ_steel (its section's steel, kg/m)
+//! s = clamp(2 m_lo / λ, S_LO, s_hi)    λ = 2 (b + h) t ρ_steel (its section's steel, kg/m)
 //! ```
 //!
-//! `m_lo` the part's N5 node-mass floor (`budget::bands`: body 2.4 kg), about two nodes a bay:
-//! a light member gets fewer, heavier nodes (its nodes carry at least its own steel at N5's
-//! floor; panels add to it), never more, lighter ones (Lessons §3; at 0.5 kg the box car's
-//! rail chords were 0.39 MN/m at the per-node stability budget and its nose sagged 13-16 mm).
-//! `S_HI` keeps a bay within the connection's reach (1 m).
+//! `m_lo` the part's N5 node-mass floor (`budget::bands`: body 2.4 kg), about two nodes a bay.
+//! `s_hi` is rulebook N9's spacing along members, [`S_N9`] (0.50 m), when the part's count
+//! leaves its nodes heavier than N5's floor (every FE model's body: 4.0-4.5 kg a node at N2's
+//! count). Only a part as light as its count allows (the count set by N5's floor: the box car's
+//! body, 2.4 kg a node) stretches a light member's bays to [`S_HI`] (0.90 m, within the
+//! connection's reach) so its nodes carry at least its own steel at the floor (Lessons §3; at
+//! 0.5 kg the box car's rail chords were 0.39 MN/m at the per-node stability budget and its
+//! nose sagged 13-16 mm; at 0.50 m bays it parked 9.7 mm). N9 and N5 conflict only there.
+//! Why N9 holds elsewhere: a member's load runs along the chords between its stations, and a
+//! bay longer than N9 leaves the member's crush and its bending to one beam and the truss's
+//! diagonals. The Camry's front rail (130 kN, 5.2 kg/m) was one 0.85 m bay from the radiator
+//! support to the firewall and its floor rail behind it two 0.78 m bays: the rail's load took
+//! the upper diagonal over the apron, the floor rails bent, and S11 crushed 0.77-0.80 m at the
+//! model's mass (0.62-0.65 m at N9's bays; rulebook 12.z).
+//!
+//! **A bay follows its member.** The chord between a bay's two stations must stay inside the
+//! member's own section: where the straight line between their lower nodes passes more than
+//! [`BAY_OFF`] outside a cell between them, the bay is split at the cell it misses most (both
+//! halves at least [`S_LO`]), until every bay's line lies in its member: a bent member gets a
+//! station at its bend, a straight one keeps its bays (the Camry's rail at 0.90 m bays: one
+//! station at its bend, 0.13 m behind the axle).
 //!
 //! **Depth: a Warren truss.** Lower nodes at the stations, on the cell's low corner; upper nodes
 //! at each bay's middle and at both ends, on the highest steel of the group above the cell
@@ -56,6 +72,11 @@ pub const GAP_CUTS: f64 = 2.5;
 /// Bay length bounds (m): N9's lower end; the connection's reach less a margin.
 pub const S_LO: f64 = 0.25;
 pub const S_HI: f64 = 0.90;
+/// Rulebook N9's spacing along members, its upper end (m): the bays' most where N5 allows.
+pub const S_N9: f64 = 0.50;
+/// A bay's straight line may pass this far outside a cell of its member (m): the least of
+/// `strength_wire::chord_members`' on-the-steel tolerance.
+pub const BAY_OFF: f64 = 0.035;
 /// Steel's density (kg/m³) for a member's mass per metre.
 pub const STEEL_RHO: f64 = 7850.0;
 /// The upper node looks this far above a cell (m) and this far beyond its width (m).
@@ -96,9 +117,26 @@ impl Member {
     }
 }
 
-/// The bay length for a member of `kg_per_m` in a part of node-mass floor `m_lo`.
-pub fn bay(m_lo: f64, kg_per_m: f64) -> f64 {
-    (2.0 * m_lo / kg_per_m.max(1e-6)).clamp(S_LO, S_HI)
+/// Where the bay [s0, s1] of `m` must be split so its chord stays in the member: the cell
+/// (both halves at least [`S_LO`]) that the straight line between the bay's lower nodes misses
+/// by most, when that is more than [`BAY_OFF`].
+fn kink(m: &Member, s0: f64, s1: f64) -> Option<f64> {
+    let (p0, p1) = (lower(&m.at(s0), m.axis), lower(&m.at(s1), m.axis));
+    let mut worst: Option<(f64, f64)> = None;
+    for c in m.cells.iter().filter(|c| c.s >= s0 + S_LO - 1e-9 && c.s <= s1 - S_LO + 1e-9) {
+        let x = p0 + (p1 - p0) * ((c.s - s0) / (s1 - s0));
+        let off = (c.lo - x).max(x - c.hi).max(DVec3::ZERO).length();
+        if off > BAY_OFF && worst.is_none_or(|w| off > w.0 + 1e-12) {
+            worst = Some((off, c.s));
+        }
+    }
+    worst.map(|w| w.1)
+}
+
+/// The bay length for a member of `kg_per_m` in a part of node-mass floor `m_lo`, at most
+/// `s_hi` (module docs).
+pub fn bay(m_lo: f64, kg_per_m: f64, s_hi: f64) -> f64 {
+    (2.0 * m_lo / kg_per_m.max(1e-6)).clamp(S_LO, s_hi)
 }
 
 fn kg_lo(k: Kind) -> f64 {
@@ -283,7 +321,17 @@ fn outer_side(p: DVec3, c: &Cell, axis: usize, og: Option<&Grid>) -> DVec3 {
     if og.dist(q, 0.3) + 1e-6 < og.dist(p, 0.3) { q } else { p }
 }
 
-pub fn seeds(cls: &Classification, index: &CutIndex, outer: &[Vec<DVec3>]) -> Vec<Vec<DVec3>> {
+/// The bays' most for group `g` of `count` nodes: N9's [`S_N9`], or [`S_HI`] when the count is
+/// set by N5's floor (its nodes as light as the part allows; module docs).
+pub fn bay_most(cls: &Classification, g: usize, count: Option<usize>) -> f64 {
+    let gr = &cls.groups[g];
+    match count {
+        Some(n) if (n as f64) < gr.mass_kg / kg_lo(gr.kind) - 1.0 => S_N9,
+        _ => S_HI,
+    }
+}
+
+pub fn seeds(cls: &Classification, index: &CutIndex, outer: &[Vec<DVec3>], counts: &[Option<usize>]) -> Vec<Vec<DVec3>> {
     let mut out = vec![Vec::new(); cls.groups.len()];
     let debug = std::env::var("FE_MEMBERS_DEBUG").is_ok();
     for (g, gr) in cls.groups.iter().enumerate() {
@@ -301,24 +349,37 @@ pub fn seeds(cls: &Classification, index: &CutIndex, outer: &[Vec<DVec3>]) -> Ve
         };
         let (mut inner, mut ends) = (Vec::new(), Vec::new());
         for m in &ms {
-            let s_bay = bay(kg_lo(gr.kind), m.kg_per_m);
+            let s_hi = bay_most(cls, g, counts.get(g).copied().flatten());
+            let s_bay = bay(kg_lo(gr.kind), m.kg_per_m, s_hi);
             let (a, l) = (m.cells[0].s, m.length());
-            let n = (((l / s_bay).round() as usize).max((l / S_HI).ceil() as usize)).max(1);
+            let n = (((l / s_bay).round() as usize).max((l / s_hi).ceil() as usize)).max(1);
             if debug {
                 eprintln!("member {} axis {} {:.0} kN {:.1} kg/m, s {:.2}-{:.2} at {:?}: {} bays of {:.2} m", m.part, m.axis, m.force_n * 1e-3, m.kg_per_m, a, a + l, (0.5 * (m.cells[0].lo + m.cells[0].hi)).to_array().map(|x| (x * 100.0).round() / 100.0), n, l / n as f64);
+            }
+            // the stations, each bay split where its line leaves the member (module docs)
+            let mut st: Vec<f64> = (0..=n).map(|k| a + l * k as f64 / n as f64).collect();
+            let mut i = 0;
+            while i + 1 < st.len() {
+                match kink(m, st[i], st[i + 1]) {
+                    Some(sk) => st.insert(i + 1, sk),
+                    None => i += 1,
+                }
+            }
+            if debug && st.len() > n + 1 {
+                eprintln!("  member {} split where it bends: stations {:?}", m.part, st.iter().map(|x| (x * 100.0).round() / 100.0).collect::<Vec<_>>());
             }
             // a Warren truss: lower nodes at the stations, upper nodes at the bays' middles (so
             // lower and upper are at least half a bay apart however small the section) and at
             // both ends
-            let at = |f: f64| m.at(a + l * f / n as f64);
-            for k in 0..n {
+            let last = st.len() - 1;
+            for k in 0..last {
                 if k > 0 {
-                    inner.push(pair(&at(k as f64), m.axis).0);
+                    inner.push(pair(&m.at(st[k]), m.axis).0);
                 }
-                inner.push(pair(&at(k as f64 + 0.5), m.axis).1);
+                inner.push(pair(&m.at(0.5 * (st[k] + st[k + 1])), m.axis).1);
             }
-            for k in [0, n] {
-                let (lo, up) = pair(&at(k as f64), m.axis);
+            for k in [0, last] {
+                let (lo, up) = pair(&m.at(st[k]), m.axis);
                 ends.push(lo);
                 ends.push(up);
             }
