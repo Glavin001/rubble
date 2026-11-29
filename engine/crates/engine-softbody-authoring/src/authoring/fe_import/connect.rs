@@ -184,6 +184,17 @@ pub fn sheet(d: &mut Draft, cls: &Classification, g: usize, own: &Cands, foreign
         }
     }
     let rigs: Vec<usize> = nodes.iter().copied().filter(|i| d.rigid.contains(i)).collect();
+    // the rigidifiers beamed to each other: with the two each panel node is beamed to and one
+    // panel neighbour, every panel node is a corner of a tetrahedron (B2; the Yaris's rear
+    // window-frame nodes, beamed along the frame alone, were in none and parked 4 mm off)
+    for (k, &a) in rigs.iter().enumerate() {
+        for &b in rigs.iter().skip(k + 1) {
+            if !d.has(a, b) && d.len(a, b) >= MIN_BEAM {
+                let y = yf(d, a, b, BeamRole::Brace).map(|y| 0.5 * y);
+                t.rigidifier += gg.add(d, a, b, g, BeamRole::Brace, y) as usize;
+            }
+        }
+    }
     for r in rigs {
         let mut near: Vec<(f64, usize)> = solid.iter().map(|&b| (d.len(r, b), b)).collect();
         near.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)));
@@ -194,6 +205,7 @@ pub fn sheet(d: &mut Draft, cls: &Classification, g: usize, own: &Cands, foreign
             }
         }
     }
+    shell_rule(d, cls, g, &mut gg, &mut t);
     brace(d, cls, g, &mut gg, &mut t);
     t.pieces_joined = pieces(d, g, &mut gg, kind, cls);
     if matches!(kind, Kind::Body | Kind::Frame | Kind::Hood | Kind::Trunk | Kind::Bumper) || cls.groups.iter().any(|o| o.mirror == Some(g)) {
@@ -208,6 +220,66 @@ pub fn sheet(d: &mut Draft, cls: &Classification, g: usize, own: &Cands, foreign
         }
     }
     t
+}
+
+/// The cabin's height over the study's 1.07 m (at least 1): the long-brace lengths scale with
+/// it (rulebook B6; `gen2::shell` scales them the same way for the 4x4). The cabin's height
+/// is taken as the car's less 0.3 m (the floor's height above the ground).
+pub fn cabin_scale(cls: &Classification) -> f64 {
+    ((cls.height - 0.3) / 1.07).max(1.0)
+}
+
+/// The generated shell's bracing rule (`gen2::shell_brace`, the study's §3.1, §3.5, rule 7)
+/// on the group's nodes: nearest neighbours to its DEGREE within its reach, then each flat
+/// node a fourth corner along its weak axis with at most six long braces, no brace through
+/// another group's surface or glass (B7). Its beams are braces with the group's yield.
+fn shell_rule(d: &mut Draft, cls: &Classification, g: usize, gg: &mut G, t: &mut Topo) {
+    use crate::authoring::gen2::shell::Class;
+    use crate::authoring::gen2::shell_brace::{brace as sbrace, BraceInput, Edges};
+    let kind = d.groups[g].kind;
+    let nodes = gg.nodes.clone();
+    let local: HashMap<usize, usize> = nodes.iter().enumerate().map(|(k, &i)| (i, k)).collect();
+    let pos: Vec<DVec3> = nodes.iter().map(|&i| d.p(i)).collect();
+    // a node's twin by position, else by name (an image moved onto its own side's steel,
+    // `nodes::MIRROR_ON`, is still its left node's twin); none: itself
+    let by_name: HashMap<&str, usize> = nodes.iter().enumerate().map(|(k, &i)| (d.nodes[i].name.as_str(), k)).collect();
+    let twin_name = |s: &str| -> Option<String> {
+        let (stem, last) = s.split_at(s.len().saturating_sub(1));
+        match last {
+            "l" => Some(format!("{stem}r")),
+            "r" => Some(format!("{stem}l")),
+            _ => None,
+        }
+    };
+    let mirror: Vec<usize> = nodes
+        .iter()
+        .enumerate()
+        .map(|(k, &i)| d.mirror(i).and_then(|m| local.get(&m).copied()).or_else(|| twin_name(&d.nodes[i].name).and_then(|t| by_name.get(t.as_str()).copied())).unwrap_or(k))
+        .collect();
+    let mut edges: Edges = HashMap::new();
+    for (&i, nb) in &gg.adj {
+        for &j in nb {
+            if let (Some(&a), Some(&b)) = (local.get(&i), local.get(&j)) {
+                edges.insert((a.min(b), a.max(b)), (Class::Edge, false));
+            }
+        }
+    }
+    let tall = if matches!(kind, Kind::Body | Kind::Frame) { cabin_scale(cls) } else { 1.0 };
+    let own = gg.own;
+    let foreign = gg.foreign;
+    let blocked = |a: usize, b: usize| {
+        let (p, q) = (pos[a], pos[b]);
+        p.distance(q) < MIN_BEAM || foreign.is_some_and(|f| samples(p, q).any(|x| f.dist(x, 0.04) < 0.04 && own.dist(x, 0.04) >= 0.04))
+    };
+    let before: std::collections::HashSet<(usize, usize)> = edges.keys().copied().collect();
+    sbrace(&BraceInput { pos: &pos, mirror: &mirror, tall, blocked: Some(&blocked) }, &mut edges);
+    let mut new: Vec<(usize, usize)> = edges.keys().copied().filter(|k| !before.contains(k)).collect();
+    new.sort_unstable();
+    for (a, b) in new {
+        let (a, b) = (nodes[a], nodes[b]);
+        let y = yield_for(kind, BeamRole::Brace, zone_at(cls, 0.5 * (d.p(a) + d.p(b))));
+        t.braces += gg.add(d, a, b, g, BeamRole::Brace, y) as usize;
+    }
 }
 
 fn brace(d: &mut Draft, cls: &Classification, g: usize, gg: &mut G, t: &mut Topo) {
@@ -241,6 +313,11 @@ fn brace(d: &mut Draft, cls: &Classification, g: usize, gg: &mut G, t: &mut Topo
             let along = |c: &(usize, f64)| ((d.p(c.0) - pn) / c.1).dot(dir).abs();
             if cands.iter().all(|c| along(c) < 0.3) {
                 cands = gg.cands(d, n, BRACE_REACH_FLAT);
+            }
+            // the shell rule spent the cabin's long braces (B6): none more over its length there
+            if matches!(kind, Kind::Body | Kind::Frame) {
+                let long = 0.9 * cabin_scale(cls);
+                cands.retain(|c| c.1 <= long || zone_at(cls, 0.5 * (pn + d.p(c.0))) != Zone::Cabin);
             }
             // (a brace that does not reach out of the node's plane holds nothing new)
             cands.retain(|c| along(c) >= 0.3);
@@ -342,4 +419,153 @@ pub fn complete(d: &mut Draft, g: usize) {
             d.plain(a, b, g, BeamRole::Structure, None);
         }
     }
+}
+
+/// Rulebook B4's band for the shell's beams per node, and what [`fill_degree`] builds to.
+pub const BEAMS_PER_NODE: [f64; 2] = [5.0, 5.8];
+pub const BEAMS_PER_NODE_TARGET: f64 = 5.3;
+
+/// The body's beams per node by construction (rulebook B4), once its skin's nodes and their
+/// holds are made: while under [`BEAMS_PER_NODE_TARGET`], the shortest pair of body nodes not
+/// yet beamed (within the shell rule's reach, at least the solver's least length, not
+/// through another part's surface or glass, a pair and its mirror image together) is braced.
+/// Returns the beams added.
+pub fn fill_degree(d: &mut Draft, cls: &Classification, g: usize, own: &Cands, foreign: Option<&Grid>) -> usize {
+    use crate::authoring::gen2::shell_brace::REACH;
+    let kind = d.groups[g].kind;
+    let nodes: Vec<usize> = d.of(g);
+    let in_g = |d: &Draft| d.beams.iter().filter(|b| d.nodes[b.a].group == g && d.nodes[b.b].group == g).count();
+    let gg = G { own: &own.grid, foreign, nodes: nodes.clone(), adj: HashMap::new() };
+    let mut pairs: Vec<(f64, usize, usize)> = Vec::new();
+    for (k, &a) in nodes.iter().enumerate() {
+        for &b in &nodes[k + 1..] {
+            let l = d.len(a, b);
+            if (MIN_BEAM..=REACH).contains(&l) && !d.has(a, b) {
+                pairs.push((l, a, b));
+            }
+        }
+    }
+    pairs.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)).then(x.2.cmp(&y.2)));
+    let mut added = 0;
+    for (_, a, b) in pairs {
+        if in_g(d) as f64 >= BEAMS_PER_NODE_TARGET * nodes.len() as f64 {
+            break;
+        }
+        if d.has(a, b) || gg.crosses(d.p(a), d.p(b)) {
+            continue;
+        }
+        let y = yield_for(kind, BeamRole::Brace, zone_at(cls, 0.5 * (d.p(a) + d.p(b))));
+        if d.plain(a, b, g, BeamRole::Brace, y) {
+            added += 1;
+            if let (Some(ma), Some(mb)) = (d.mirror(a), d.mirror(b)) {
+                if d.nodes[ma].group == g && d.nodes[mb].group == g && !gg.crosses(d.p(ma), d.p(mb)) {
+                    added += d.plain(ma, mb, g, BeamRole::Brace, y) as usize;
+                }
+            }
+        }
+    }
+    added
+}
+
+/// Rulebook B3 by construction on the finished part (its skin's nodes and holds in): every
+/// node of sheet group `g` whose own beams spread under [`SPREAD_MIN`] takes a brace to the
+/// group's node most along its weakest direction per unit length (|cos| at least 0.3, within
+/// [`BRACE_REACH_FLAT`], not through another part's surface or glass, no long brace in the
+/// cabin past the shell rule's six), up to four times. Returns the beams added.
+pub fn hold_all(d: &mut Draft, cls: &Classification, g: usize, own: &Cands, foreign: Option<&Grid>) -> usize {
+    let kind = d.groups[g].kind;
+    let nodes = d.of(g);
+    let gg = G { own: &own.grid, foreign, nodes: nodes.clone(), adj: HashMap::new() };
+    let long = 0.9 * cabin_scale(cls);
+    let mut added = 0;
+    for &n in &nodes {
+        for _ in 0..4 {
+            let dirs: Vec<DVec3> = d.beams.iter().filter(|b| (b.a == n || b.b == n) && d.nodes[b.a].group == g && d.nodes[b.b].group == g).map(|b| d.p(if b.a == n { b.b } else { b.a }) - d.p(n)).collect();
+            let (sp, weak) = spread(dir_tensor(dirs.into_iter()));
+            if sp >= SPREAD_MIN {
+                break;
+            }
+            let pn = d.p(n);
+            let best = nodes
+                .iter()
+                .copied()
+                .filter(|&m| m != n && !d.has(n, m))
+                .map(|m| (m, d.len(n, m)))
+                .filter(|&(m, l)| (MIN_BEAM..=BRACE_REACH_FLAT).contains(&l) && ((d.p(m) - pn) / l).dot(weak).abs() >= 0.3)
+                .filter(|&(m, l)| !(matches!(kind, Kind::Body | Kind::Frame) && l > long && zone_at(cls, 0.5 * (pn + d.p(m))) == Zone::Cabin))
+                .filter(|&(m, _)| !gg.crosses(pn, d.p(m)))
+                .max_by(|a, b| {
+                    let s = |c: &(usize, f64)| ((d.p(c.0) - pn) / c.1).dot(weak).abs() / (0.3 + c.1);
+                    s(a).total_cmp(&s(b)).then(b.0.cmp(&a.0))
+                })
+                .map(|c| c.0);
+            let Some(m) = best else { break };
+            let y = yield_for(kind, BeamRole::Brace, zone_at(cls, 0.5 * (pn + d.p(m))));
+            added += d.plain(n, m, g, BeamRole::Brace, y) as usize;
+        }
+        // B2 on the finished part: a node in no beamed tetrahedron takes the brace that
+        // closes one over a beamed pair of its neighbours (to a node beamed to both), the
+        // fullest tetrahedron per unit length
+        for _ in 0..2 {
+            if super::report::in_tetra(d, n) {
+                break;
+            }
+            added += close_tetra(d, cls, g, &nodes, &gg, n);
+        }
+    }
+    added
+}
+
+/// [`hold_all`]'s B2 step for node `n`: the brace closing a tetrahedron over a beamed pair of
+/// its neighbours; with no beamed pair, the shortest unbeamed pair of its neighbours is beamed
+/// first (a brace of its group). Returns the beams added.
+fn close_tetra(d: &mut Draft, cls: &Classification, g: usize, nodes: &[usize], gg: &G, n: usize) -> usize {
+    let kind = d.groups[g].kind;
+    let mut added = 0;
+    // no long brace in the cabin past the shell rule's six (B6), as B3's
+    let long = 0.9 * cabin_scale(cls);
+    let long_in_cabin = |p: DVec3, q: DVec3| matches!(kind, Kind::Body | Kind::Frame) && p.distance(q) > long && zone_at(cls, 0.5 * (p + q)) == Zone::Cabin;
+    {
+        {
+            let pn = d.p(n);
+            let nb: Vec<usize> = nodes.iter().copied().filter(|&m| m != n && d.has(n, m)).collect();
+            let mut best: Option<(f64, usize)> = None;
+            for (i, &a) in nb.iter().enumerate() {
+                for &b in nb.iter().skip(i + 1).filter(|&&b| d.has(a, b)) {
+                    for &m in nodes.iter().filter(|&&m| m != n && !d.has(n, m) && d.has(a, m) && d.has(b, m)) {
+                        let l = d.len(n, m);
+                        if !(MIN_BEAM..=BRACE_REACH_FLAT).contains(&l) || gg.crosses(pn, d.p(m)) || long_in_cabin(pn, d.p(m)) {
+                            continue;
+                        }
+                        let (pa, pb, pm) = (d.p(a), d.p(b), d.p(m));
+                        let v = (pa - pn).dot((pb - pn).cross(pm - pn)).abs() / 6.0;
+                        let e = [pa - pn, pb - pn, pm - pn, pb - pa, pm - pa, pm - pb].iter().map(|x| x.length()).fold(0.0, f64::max);
+                        let s = v / e.powi(3) / (0.3 + l);
+                        if v > TETRA_MIN * e.powi(3) && best.is_none_or(|x| s > x.0) {
+                            best = Some((s, m));
+                        }
+                    }
+                }
+            }
+            if let Some((_, m)) = best {
+                let y = yield_for(kind, BeamRole::Brace, zone_at(cls, 0.5 * (pn + d.p(m))));
+                added += d.plain(n, m, g, BeamRole::Brace, y) as usize;
+            } else {
+                let mut pair: Option<(f64, usize, usize)> = None;
+                for (i, &a) in nb.iter().enumerate() {
+                    for &b in nb.iter().skip(i + 1).filter(|&&b| !d.has(a, b)) {
+                        let l = d.len(a, b);
+                        if (MIN_BEAM..=BRACE_REACH_FLAT).contains(&l) && !gg.crosses(d.p(a), d.p(b)) && !long_in_cabin(d.p(a), d.p(b)) && pair.is_none_or(|x| l < x.0) {
+                            pair = Some((l, a, b));
+                        }
+                    }
+                }
+                if let Some((_, a, b)) = pair {
+                    let y = yield_for(kind, BeamRole::Brace, zone_at(cls, 0.5 * (d.p(a) + d.p(b))));
+                    added += d.plain(a, b, g, BeamRole::Brace, y) as usize;
+                }
+            }
+        }
+    }
+    added
 }

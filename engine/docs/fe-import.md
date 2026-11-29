@@ -322,6 +322,32 @@ triangles) reduces in under a second.
 | skin | `skin.rs`, `skin_surface.rs`, `skin_voxels.rs`, `skin_nodes.rs`, `skin_mesh.rs`, `skin_front.rs` | The surface skin: one patch per part on the FE outer surface (seen from outside along lines that do not point down, inside the closing by a 0.5 m ball; the ground at y = 0 is solid, so nothing under the floor is outer). Skin nodes: a part's colliding nodes within 3 cm of its own outer surface, decided on the left half and mirrored (a right door its left twin's mirror). Surface nodes where the outer surface lies over 0.2 m (bumper 0.13) from every skin node facing its way (normals within 60 degrees), farthest first, up to the part's N5 cap; each held by five beams and one out of their plane. Patch: restricted Delaunay triangles of the skin nodes on the samples, a greedy manifold, then the front closed with the part's own nodes (each open edge's best on-surface, outward, non-sliver triangle, edges up to 1 m), holes under 2.5 m filled, and pieces whose open edges all lie on loops under 2.5 m dropped (loops joined at shared nodes, as the lint joins them). Measured on the five FE models: C1 p99 Camry 0.084, Yaris 0.159, Taurus 0.165, Rogue 0.200, Silverado 0.772 m (its bed floor's outer strip is a 2.2 m round island the hole rule drops). `FE_SKIN=hull` keeps the v1 hull: the convex hull of the outer groups' colliding nodes (closures and bumpers first, nodes 3 cm apart), wound outward; a node within 4 mm of a triangle or edge it is not on is dropped and the hull made again. Closed, outward and uncrossed by construction; the concave places (windscreen base, notchback, wheel arches, a pickup's bed) are spanned flat. A bridging triangle is owned by the moving part and goes with its latch or first bolt group |
 | report | `report.rs` | `reduce_report.json`: classes (parts, kg), groups (nodes, kg, node mass p50, min, max), every part's decision, the sites (FE or rulebook layout), mass, CG and inertia, beams per node, the topology per group, every rulebook row it can evaluate (N1-N9, B2-B12, M1-M3, W1, W6, C9, C12, P2-P8, Y10: value, band, pass), the substitutions and anything dropped; `fe_convert` adds the lint's hard failures, ω·h and `--park` |
 
+**The node budget, the rules by construction and the gate (2026-11-28, `fe/rules`).** One
+node count per sheet part is decided before any node is placed (`budget.rs`: from the part's
+outer area, character lines and the paint binding's need, inside its N2/N3 band and the counts
+its real mass allows at N5), the collision skin's surface nodes inside it (`skin_nodes::add`
+takes at most `Budget::room`; the skin may take 0.2 of the count, the structure is placed
+first with candidates on the outer surface weighted 2 ×). The body is braced by the generated
+shell's own rule (`gen2::shell_brace`, moved out of `gen2::shell` unchanged: the sedan's
+fleet digests are byte for byte), with no brace through an opening; then beams per node to
+5.3 (B4), every flat sheet node a brace along its weak axis (B3), seals and stops until
+SUPPORT is 9 % (B12, P6, P8); the yields from the real sections are set after all of it (the
+skin's holds included) and the station table is made last. `rule_gate.rs`: every band row of
+the report is met, or `fe_convert` writes the folder and exits non-zero naming each rule,
+value and band; a model's hints file may waive a named rule with a stated reason
+(`"waive"`). What is enforced, what is reported and every band changed, with its evidence:
+`fe-import-rules.md` §12. Tests: `tests/fe_import_rules.rs`.
+
+The generator's rigging (`gen2::rig::rig_with` through `RigInput`) was read for reuse and not
+used for placement: it lays its own members on an analytic or tube surface from the art
+spec's markers and one sedan's topology (sills from the section rays, pillars between the door
+apertures, rails at offsets from the track), takes its masses from the builder's Accord
+constants, and would discard the FE model's own members, sections and masses (rulebook N6,
+N8, M4, Y1). Its rules are ported instead: nodes on the outer surface and feature lines (the
+candidates' crease, junction and outer weights), panels with depth (rigidifiers 0.22-0.40 m
+behind the skin, leaning 25° to their farthest node). `gen2::shell`'s bracing applies as is and
+is reused (above); its chains and rows are named for the sedan's 131 nodes and cannot.
+
 Deviations from the rulebook, each measured: the engine mounts are NORMAL beams asking a
 rubber mount's 5e5 N/m, not BOUNDED (on the box car a bounded mount's limit spring broke the
 mounts in a 30 km/h wall and created 58 J, 0.21 % of the start; plain mounts created none);
@@ -346,6 +372,18 @@ Real models (local, not committed; the 550-node target, no hints):
 | 2001 Taurus | 454 / 3099 / 180 | 0; 14 mm; -0.7/+0.5/+2.9 % | 0 | 1.41 | 4.8 mm | 0.606 / 0.116 | 0.43 | 58 | 0 J |
 | 2020 Rogue | 413 / 2929 / 204 | 0; 17 mm; -0.4/+0.4/+1.2 % | 0 | 1.41 | 3.4 mm | 0.494 / 0.128 | 0.48 | 47 | 0 J |
 | 2007 Silverado (CCSA detailed) | 490 / 3328 / 164 | 0; 5 mm; +0.3/+0.9/+3.6 % | 0 | 1.46 | 42 mm (fails) | 0.524 / 0.088 | 0.46 | 47 | 0 J |
+
+**Energy created in S11: the contact's position steps, not the conversion (2026-11-29,
+`fe/rules2`).** The crash report samples every 4 ms; `energy_probe` (lab example: S11 a step at
+a time with the solver's `EnergyLedger`) shows the 2012 Camry creating energy in single steps
+both at the tip (skin share 0.2: worst step +176 J at 149.5 ms) and at share 0.5 (+767 J at
+166 ms), where the 4 ms samples read 0 J. Every such step is the BeamNG profile's self-contact
+position step (jbeam-semantics-spec §37, `dissipative_contact`): `w_contact_shift` +419 J and
++834 J in those steps against the self-contact force's −375 and −289, over the run +2.7 kJ at
+0.2 and +27.9 kJ at 0.5. The step moves a front-bumper node of 0.2 kg (`bpf12r`, 23 beams)
+11 cm in one step against its beams; the cap δ ≤ dissipation/|fn| is first order and per hit,
+so the ½Σk·δ² a light, stiffly held node stores is not bounded. The share changed only which
+4 ms windows show it. A contact fault: reported, not patched in the converter.
 
 Restitution is the COM's (`car.com.restitution`). The cars are stiff and springy against a
 real car: the yields are placeholders, and the lattice stores ½F²/k at yield (rulebook §3).

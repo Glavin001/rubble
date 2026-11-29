@@ -16,6 +16,7 @@
 //! masses have the lump's own second moments.
 
 use super::classify::{Classification, Kind};
+use super::budget::Budget;
 use super::draft::{Draft, MIN_BEAM};
 use super::summary::{Grid, Summary};
 use glam::DVec3;
@@ -148,30 +149,6 @@ pub fn fps(c: &Cands, seeds: &[DVec3], budget: usize, mirror: bool) -> Vec<DVec3
     out
 }
 
-/// Nodes for `kg` at `per` kg a node, within `lo`..`hi`.
-fn by(kg: f64, per: f64, lo: f64, hi: f64) -> usize {
-    (kg / per).round().clamp(lo, hi.max(lo)) as usize
-}
-
-/// How many nodes each group gets (`n`: the whole car's target): its mass at the
-/// rulebook's node mass (N5: body 3.5 kg, door 1.6, hood 1.0, lid 1.1, bumper 0.6; a frame
-/// 6), within the node bands (N2, N3; the body at most 0.36 n). Stiffness at 2 kHz is bought
-/// with node mass (rulebook §3), so a group never gets more, lighter nodes than this.
-pub fn budget(cls: &Classification, g: usize, n: usize) -> usize {
-    let gr = &cls.groups[g];
-    let nf = n as f64;
-    match gr.kind {
-        Kind::Body => by(gr.mass_kg, 3.5, 40.0, 0.36 * nf),
-        Kind::Frame => by(gr.mass_kg, 6.0, 30.0, 0.15 * nf),
-        Kind::Door => by(gr.mass_kg, 1.6, 9.0, 17.0),
-        Kind::Hood => by(gr.mass_kg, 1.0, 12.0, 30.0),
-        Kind::Trunk => by(gr.mass_kg, 1.1, 10.0, 17.0),
-        Kind::Bumper => by(gr.mass_kg, 0.6, 12.0, 28.0),
-        Kind::Subframe | Kind::Lump => 8,
-        Kind::Hub(_) => 4,
-    }
-}
-
 /// A group's node name prefix.
 pub fn prefix(name: &str, kind: Kind) -> String {
     match kind {
@@ -193,25 +170,92 @@ pub fn prefix(name: &str, kind: Kind) -> String {
     }
 }
 
+/// A candidate on the part's outer surface (within this of an outer sample, m) weighs this
+/// much more: the body's nodes are its skin's nodes where they can be (one tier, as the
+/// generated cars), so the skin needs fewer nodes of its own.
+pub const OUTER_NEAR: f64 = 0.03;
+pub const OUTER_W: f64 = 1.0;
+
+/// The skin's need on a placed structure: the units `surface_nodes` would add (an off-plane
+/// node of a symmetric part counts twice, its image).
+pub type SkinNeed<'a> = &'a dyn Fn(usize, &[DVec3]) -> usize;
+
+/// A mirrored node this far (m) from its own side's FE surface stays the mirror image (N6's
+/// "within 2 cm").
+pub const MIRROR_ON: f64 = 0.02;
+/// How far (m) an image off its surface looks for the steel it stands for.
+pub const MIRROR_REACH: f64 = 0.2;
+
+/// Positions of a sampled symmetric group with their images.
+fn expand(pts: &[DVec3], sym: bool) -> Vec<DVec3> {
+    let mut v = Vec::new();
+    for &p in pts {
+        v.push(p);
+        if sym && p.x != 0.0 {
+            v.push(DVec3::new(-p.x, p.y, p.z));
+        }
+    }
+    v
+}
+
+/// The structure of a sheet group under its budget: `n - s` nodes, `s` the skin's need on
+/// them (at most `skin_most`), iterated from the most structure the skin allows until `s`
+/// stops falling (module docs of [`super::budget`]). Returns (positions, structure units,
+/// skin units).
+fn settle(c: &Cands, seeds: &[DVec3], n: usize, skin_most: usize, sym: bool, need: &dyn Fn(&[DVec3]) -> usize) -> (Vec<DVec3>, usize, usize) {
+    let units = |pts: &[DVec3]| expand(pts, sym).len();
+    let mut s = need(&expand(&fps(c, seeds, n - skin_most, sym), sym)).min(skin_most);
+    let mut pts = fps(c, seeds, n - s, sym);
+    for _ in 0..6 {
+        let s2 = need(&expand(&pts, sym)).min(skin_most);
+        if s2 >= s {
+            break;
+        }
+        s = s2;
+        pts = fps(c, seeds, n - s, sym);
+    }
+    let st = units(&pts);
+    if std::env::var("FE_BUDGET_DEBUG").is_ok() {
+        eprintln!("settle n {n} skin_most {skin_most}: structure {st}, skin {s}, need now {}", need(&expand(&pts, sym)));
+    }
+    (pts, st, s)
+}
+
 /// Place every group's nodes into `d` (whose groups match `cls.groups` by index), except
-/// the hubs (`wheels::hub_nodes`). `seeds[g]`: the group's fixed sites. Returns each sheet
-/// group's candidates (for the beams and the report).
-pub fn place(s: &Summary, cls: &Classification, seeds: &[Vec<DVec3>], n: usize, d: &mut Draft) -> Vec<Option<Cands>> {
+/// the hubs (`wheels::hub_nodes`): each sheet group's structure under its budget (the skin's
+/// share left for `skin_nodes::add`), `seeds[g]` its fixed sites, `outer[g]` its outer
+/// surface's points. Returns each sheet group's candidates (for the beams and the report).
+pub fn place(s: &Summary, cls: &Classification, seeds: &[Vec<DVec3>], budget: &mut Budget, outer: &[Vec<DVec3>], need: SkinNeed, d: &mut Draft) -> Vec<Option<Cands>> {
     let mut cands: Vec<Option<Cands>> = Vec::new();
     for (g, gr) in cls.groups.iter().enumerate() {
         let pre = d.groups[g].prefix.clone();
         if gr.kind.sheet() {
             let voxel = if matches!(gr.kind, Kind::Body | Kind::Frame) { 0.03 } else { 0.02 };
             let parts: Vec<usize> = gr.parts.iter().copied().filter(|&p| s.model.parts[p].kind == "shell").collect();
-            let c = candidates(s, &parts, voxel);
+            let mut c = candidates(s, &parts, voxel);
+            if let Some(o) = outer.get(g).filter(|o| !o.is_empty()) {
+                let og = Grid::new(o.clone(), 0.05);
+                for (i, p) in c.grid.pts.iter().enumerate() {
+                    if og.dist(*p, OUTER_NEAR) < OUTER_NEAR {
+                        c.w[i] *= 1.0 + OUTER_W;
+                    }
+                }
+            }
             if let Some(src) = gr.mirror {
+                if let (Some(a), Some(b)) = (budget.parts[src].clone(), budget.parts[g].as_mut()) {
+                    (b.count, b.structure, b.skin) = (a.count, a.structure, a.skin);
+                }
                 for (k, i) in d.of(src).into_iter().enumerate() {
                     let p = d.p(i);
                     d.node(g, format!("{pre}{k}"), DVec3::new(-p.x, p.y, p.z), true);
                 }
             } else {
                 let sym = !matches!(gr.kind, Kind::Door);
-                let pts = fps(&c, &seeds[g], budget(cls, g, n), sym);
+                let n = budget.count(g).unwrap_or(0);
+                let (pts, st, sk) = settle(&c, &seeds[g], n, budget.skin_most(g), sym, &|h: &[DVec3]| need(g, h));
+                if let Some(b) = budget.parts[g].as_mut() {
+                    (b.structure, b.skin) = (st, sk);
+                }
                 for (k, p) in pts.iter().enumerate() {
                     if !sym {
                         d.node(g, format!("{pre}{k}"), *p, true);
@@ -219,7 +263,19 @@ pub fn place(s: &Summary, cls: &Classification, seeds: &[Vec<DVec3>], n: usize, 
                         d.node(g, format!("{pre}{k}c"), *p, true);
                     } else {
                         d.node(g, format!("{pre}{k}l"), *p, true);
-                        d.node(g, format!("{pre}{k}r"), DVec3::new(-p.x, p.y, p.z), true);
+                        // an FE part is not always symmetric (the Camry's right side has no
+                        // steel at five of its left nodes' images, 7-20 cm away: rulebook N6):
+                        // an image off its own FE surface goes to the nearest steel there; with
+                        // none within reach it stands for nothing and is not placed
+                        let q = DVec3::new(-p.x, p.y, p.z);
+                        let q = match c.grid.nearest(q, MIRROR_REACH) {
+                            Some((_, dist)) if dist <= MIRROR_ON => Some(q),
+                            Some((i, _)) => Some(c.grid.pts[i as usize]),
+                            None => None,
+                        };
+                        if let Some(q) = q {
+                            d.node(g, format!("{pre}{k}r"), q, true);
+                        }
                     }
                 }
             }

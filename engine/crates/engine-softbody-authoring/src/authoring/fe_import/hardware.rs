@@ -52,6 +52,10 @@ pub struct Site {
     pub from_fe: bool,
 }
 
+/// How far (m) a part's centre of mass may lie outside its mounts' span (along the car or
+/// across it) before the mounts hold it as a cantilever.
+pub const CANTILEVER: f64 = 0.05;
+
 /// FE join points between two groups' parts: (held, carrier, point).
 fn join_points(s: &Summary, cls: &Classification) -> Vec<(usize, usize, DVec3)> {
     let mut out = Vec::new();
@@ -200,6 +204,29 @@ pub fn sites(s: &Summary, cls: &Classification) -> Vec<Site> {
                     for (k, c) in cl.iter().take(8).enumerate() {
                         site(SiteKind::Mount, &format!("mount_{}", k + 1), *c, true, &mut out);
                     }
+                    // Statics: mounts all to one side of the part's centre of mass hold it as
+                    // a cantilever (the 2001 Taurus's engine cradle: bolted to the rails at
+                    // its front, its rear on the engine's rear mount, parked 10 mm down). Its
+                    // FE joins to a heavier lump then hold it too, as the FE model does.
+                    let held = cl.iter().take(8);
+                    let span = |a: usize| {
+                        let (lo, hi) = held.clone().fold((f64::MAX, f64::MIN), |(l, h), c| (l.min(c[a]), h.max(c[a])));
+                        gr.cg[a] >= lo - CANTILEVER && gr.cg[a] <= hi + CANTILEVER
+                    };
+                    if gr.kind != Kind::Body && !(span(0) && span(2)) {
+                        let mut k = cl.len().min(8);
+                        for t in 0..cls.groups.len() {
+                            let tg = &cls.groups[t];
+                            if t == g || cs.contains(&t) || tg.kind != Kind::Lump || tg.mass_kg <= gr.mass_kg {
+                                continue;
+                            }
+                            let tp: Vec<DVec3> = jp.iter().filter(|x| x.0 == g && x.1 == t).map(|x| x.2).collect();
+                            for c in cluster(&tp, r).into_iter().take(4) {
+                                k += 1;
+                                out.push(Site { kind: SiteKind::Mount, g, to: t, at: c.to_array(), to_at: c.to_array(), name: format!("{name}_mount_{k}"), from_fe: true });
+                            }
+                        }
+                    }
                 }
             }
             _ => {}
@@ -318,7 +345,47 @@ pub fn build(d: &mut Draft, sites: &[Site]) {
     stops(d, sites);
 }
 
-/// Seals (closures) and stops (lumps): SUPPORT beams, push only.
+/// SUPPORT share of all beams the car is built to (rulebook B12: 7-11 %, the study's target).
+pub const SUPPORT_SHARE: f64 = 0.09;
+/// A closure's seals (P6: 4-30 a door): at least [`SEALS_MIN`] when made, at most
+/// [`SEALS_MAX`] with the share's top-up, two a node, within [`SEAL_REACH`].
+pub const SEALS_MAX: usize = 30;
+pub const SEALS_MIN: usize = 8;
+/// The rulebook's 0.30 m is the sedan's, whose openings carry edge nodes 0.22 m apart; a
+/// converted body's nodes are its members' (0.3-0.5 m apart), so a seal reaches the
+/// opening's nearest member nodes: the hardware's reach (m).
+pub const SEAL_REACH: f64 = 0.6;
+/// Engine stops a block node (P8: 40-50 for the block's 8; at least 36).
+pub const ENGINE_STOPS: usize = 5;
+
+/// Candidate push-only pairs from `own` to `targets`: up to `per` each, nearest first, within
+/// `reach` (with `grow`, grown 1.5 x up to 1.35 m until each node has `per`: an engine block
+/// stands farther from what it meets than a seal's lips; a seal never: a long push-only beam
+/// across a door pushed the Yaris's rear doors 95 mm out parked), sorted by length.
+fn stop_pairs(d: &Draft, own: &[usize], targets: &[usize], per: usize, reach: f64, grow: bool) -> Vec<(f64, usize, usize)> {
+    let mut pairs: Vec<(f64, usize, usize)> = Vec::new();
+    for &f in own {
+        let mut r = reach;
+        loop {
+            let mut c: Vec<(f64, usize)> = targets.iter().filter(|&&t| !d.has(f, t)).map(|&t| (d.len(f, t), t)).filter(|x| x.0 >= MIN_BEAM && x.0 <= r).collect();
+            c.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            if c.len() >= per || r > 1.3 || !grow {
+                pairs.extend(c.into_iter().take(per).map(|(l, t)| (l, f, t)));
+                break;
+            }
+            r *= 1.5;
+        }
+    }
+    pairs.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+    pairs
+}
+
+fn support(d: &mut Draft, g: usize, f: usize, t: usize, k: Option<f64>) -> bool {
+    d.beam(DBeam { a: f, b: t, group: g, kind: BeamKind::Support, role: BeamRole::Stop, yield_n: None, break_n: None, k, break_group: None })
+}
+
+/// Seals (closures to their carrier), engine stops (P8) and lump stops: SUPPORT beams, push
+/// only, engaging at their rest length (where the parts meet now).
 fn stops(d: &mut Draft, sites: &[Site]) {
     let mut done: Vec<usize> = Vec::new();
     for site in sites {
@@ -327,23 +394,71 @@ fn stops(d: &mut Draft, sites: &[Site]) {
         }
         done.push(site.g);
         let k = d.groups[site.g].kind;
-        let targets: Vec<usize> = d.of(site.to).into_iter().filter(|i| !d.rigid.contains(i)).collect();
+        let mut targets: Vec<usize> = d.of(site.to).into_iter().filter(|i| !d.rigid.contains(i)).collect();
         let own: Vec<usize> = d.of(site.g).into_iter().filter(|i| !d.rigid.contains(i)).collect();
         let (per, reach, cap, kreq) = match k {
-            Kind::Door | Kind::Hood | Kind::Trunk => (1, 0.30, 12, None),
-            Kind::Lump if d.groups[site.g].name == "engine" => (5, 0.6, usize::MAX, Some(1e6)),
+            Kind::Door | Kind::Hood | Kind::Trunk => (2, SEAL_REACH, SEALS_MIN, None),
+            Kind::Lump if d.groups[site.g].name == "engine" => {
+                // what the block meets: its carrier and the body
+                if site.to != 0 {
+                    targets.extend(d.of(0).into_iter().filter(|i| !d.rigid.contains(i)));
+                }
+                (ENGINE_STOPS, 0.6, usize::MAX, Some(1e6))
+            }
             Kind::Lump | Kind::Subframe => (2, 0.6, usize::MAX, Some(1e6)),
             _ => continue,
         };
-        let mut pairs: Vec<(f64, usize, usize)> = Vec::new();
-        for &f in &own {
-            let mut c: Vec<(f64, usize)> = targets.iter().filter(|&&t| !d.has(f, t)).map(|&t| (d.len(f, t), t)).filter(|x| x.0 >= MIN_BEAM && x.0 <= reach).collect();
-            c.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-            pairs.extend(c.into_iter().take(per).map(|(l, t)| (l, f, t)));
-        }
-        pairs.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
-        for (_, f, t) in pairs.into_iter().take(cap) {
-            d.beam(DBeam { a: f, b: t, group: site.g, kind: BeamKind::Support, role: BeamRole::Stop, yield_n: None, break_n: None, k: kreq, break_group: None });
+        let mut n = 0;
+        let grow = d.groups[site.g].name == "engine";
+        for (_, f, t) in stop_pairs(d, &own, &targets, per, reach, grow) {
+            if n >= cap {
+                break;
+            }
+            n += support(d, site.g, f, t, kreq) as usize;
         }
     }
+}
+
+/// The SUPPORT share by construction (rulebook B12), once every other beam is made: more
+/// seals on each closure and bumper (up to [`SEALS_MAX`], nearest pairs first, the parts in
+/// turn) until SUPPORT is [`SUPPORT_SHARE`] of the beams. Returns the share reached.
+pub fn support_share(d: &mut Draft, sites: &[Site]) -> f64 {
+    let count = |d: &Draft| d.beams.iter().filter(|b| b.kind == BeamKind::Support).count();
+    let want = |d: &Draft| (SUPPORT_SHARE * (d.beams.len() - count(d)) as f64 / (1.0 - SUPPORT_SHARE)).ceil() as usize;
+    let mut parts: Vec<(usize, usize)> = Vec::new();
+    for st in sites {
+        if matches!(d.groups[st.g].kind, Kind::Door | Kind::Hood | Kind::Trunk | Kind::Bumper) && !parts.iter().any(|x| x.0 == st.g) {
+            parts.push((st.g, st.to));
+        }
+    }
+    let mut queues: Vec<(usize, Vec<(f64, usize, usize)>, usize)> = parts
+        .iter()
+        .map(|&(g, to)| {
+            let own: Vec<usize> = d.of(g).into_iter().filter(|i| !d.rigid.contains(i)).collect();
+            let targets: Vec<usize> = d.of(to).into_iter().filter(|i| !d.rigid.contains(i)).collect();
+            let have = d.beams.iter().filter(|b| b.group == g && b.kind == BeamKind::Support).count();
+            (g, stop_pairs(d, &own, &targets, 2, SEAL_REACH, false), have)
+        })
+        .collect();
+    let mut progress = true;
+    while count(d) < want(d) && progress {
+        progress = false;
+        for q in queues.iter_mut() {
+            if count(d) >= want(d) {
+                break;
+            }
+            if q.2 >= SEALS_MAX {
+                continue;
+            }
+            while !q.1.is_empty() {
+                let (_, f, t) = q.1.remove(0);
+                if support(d, q.0, f, t, None) {
+                    q.2 += 1;
+                    progress = true;
+                    break;
+                }
+            }
+        }
+    }
+    count(d) as f64 / d.beams.len().max(1) as f64
 }

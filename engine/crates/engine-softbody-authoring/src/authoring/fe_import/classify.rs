@@ -147,6 +147,10 @@ pub struct Hints {
     pub class: BTreeMap<String, Class>,
     #[serde(default)]
     pub note: String,
+    /// Rulebook band rules this model may fail, each with its physical reason
+    /// (`rule_gate`).
+    #[serde(default)]
+    pub waive: Vec<super::rule_gate::Waiver>,
 }
 
 pub(super) struct Ctx<'a> {

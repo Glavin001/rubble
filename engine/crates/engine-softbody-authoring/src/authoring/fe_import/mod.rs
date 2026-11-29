@@ -12,6 +12,7 @@
 //! Guide: `engine/docs/fe-import.md`, "The coarse car".
 
 pub mod bind;
+pub mod budget;
 pub mod classify;
 mod classify_gear;
 mod classify_parts;
@@ -27,6 +28,7 @@ pub mod hardware;
 pub mod mass;
 pub mod nodes;
 pub mod reduce;
+pub mod rule_gate;
 pub mod report;
 pub mod skin;
 pub mod skin_checks;

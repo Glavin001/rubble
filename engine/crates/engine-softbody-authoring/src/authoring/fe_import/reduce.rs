@@ -11,10 +11,11 @@ use super::coarse::{CoarseCar, CoarseGauge, Refs};
 use super::draft::{DGroup, Draft};
 use super::hardware::{self, Site, SiteKind};
 use super::nodes::{self, Cands};
-use super::summary::{Grid, Summary};
+use super::summary::{self, Grid, Summary};
 use super::cut::CutIndex;
 use super::strength_wire::{self, StrengthOptions};
-use super::{connect, mass, report, skin, skin_nodes, skin_surface, wheels};
+use super::budget::Budget;
+use super::{connect, draft, mass, report, skin, skin_nodes, skin_surface, wheels};
 use engine_vehiclegen::crash::Zone;
 use glam::DVec3;
 
@@ -73,7 +74,12 @@ fn zone_of(k: Kind, name: &str) -> Zone {
     }
 }
 
-/// Each closure's and bumper's rigidifiers (rulebook B15): 0.22 m behind its skin, toward
+/// A rigidifier's depth behind its skin (m, rulebook B15) and its lean: depth over the in-plane
+/// reach to its half's farthest node (tan 25 degrees).
+pub const RIGID_DEPTH: [f64; 2] = [0.22, 0.40];
+pub const RIGID_LEAN: f64 = 0.47;
+
+/// Each closure's and bumper's rigidifiers (rulebook B15): 0.22-0.40 m behind its skin, toward
 /// the car, at the centroids of its nodes' two halves (front and rear for a door, left and
 /// right for the rest); a mirrored door's are its twin's mirrored.
 fn rigidifiers(cls: &Classification, d: &mut Draft) {
@@ -112,7 +118,11 @@ fn rigidifiers(cls: &Classification, d: &mut Draft) {
             if h.is_empty() {
                 continue;
             }
-            let hc = h.iter().copied().sum::<DVec3>() / h.len() as f64 + 0.22 * inward;
+            // deep enough that its beams to the half's farthest node lean 25 degrees out of the
+            // panel (each node then holds out of its plane: rulebook B3), within B15's 0.2-0.4 m
+            let hc0 = h.iter().copied().sum::<DVec3>() / h.len() as f64;
+            let r_max = h.iter().map(|p| { let v = *p - hc0; (v - inward * v.dot(inward)).length() }).fold(0.0, f64::max);
+            let hc = hc0 + (RIGID_LEAN * r_max).clamp(RIGID_DEPTH[0], RIGID_DEPTH[1]) * inward;
             k += 1;
             if gr.kind == Kind::Door || hc.x.abs() < 0.05 {
                 let i = d.node(g, format!("{pre}rg{k}"), hc, false);
@@ -201,7 +211,15 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     let carrier = cls.groups.iter().position(|g| g.kind == Kind::Frame).unwrap_or(0);
     seeds[carrier].extend(wheels::seeds(&cls));
     let surface = skin_surface::outer_samples(s, &cls);
-    let cands = nodes::place(s, &cls, &seeds, o.nodes, &mut d);
+    // one node budget for the whole car, before any node is placed (`budget`)
+    let mut budget = Budget::plan(&cls, &surface.0);
+    let outer: Vec<Vec<DVec3>> = surface.0.iter().map(|v| v.iter().filter(|x| x.kind != skin_surface::GLASS).map(|x| x.p).collect()).collect();
+    let need = |g: usize, have: &[DVec3]| -> usize {
+        let sym = cls.groups[g].kind != Kind::Door;
+        let pts = skin_surface::surface_nodes(&surface.0[g], have, &cls, g, sym, draft::MIN_BEAM, nodes::GROUND_CLEAR, nodes::SNAP);
+        pts.iter().map(|p| if sym && p.x != 0.0 { 2 } else { 1 }).sum()
+    };
+    let cands = nodes::place(s, &cls, &seeds, &mut budget, &outer, &need, &mut d);
     rigidifiers(&cls, &mut d);
     wheels::hub_nodes(&cls, &mut d);
     let mut mrep = mass::assign(s, &cls, &mut d)?;
@@ -218,18 +236,33 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
             _ => {}
         }
     }
-    let index = CutIndex::new(s.cut_mesh());
-    let srep = strength_wire::assign(&mut d, &cls, &index, &o.strength);
-    drop(index);
     hardware::build(&mut d, &sites);
     let driven = wheels::build(s, &cls, &mut d, &mrep.wheel_kg.clone());
     // the collision skin's surface nodes, once the structure, hardware and links are set
     // (they take the nearest nodes): each held to its part by beams, the FE mass again to
     // the nearest node (the wheels' share does not change)
-    let added = skin_nodes::add(&mut d, &cls, &surface.0);
+    let added = skin_nodes::add(&mut d, &cls, &surface.0, &budget);
     if added > 0 {
         mrep = mass::assign(s, &cls, &mut d)?;
     }
+    // the shell's beams per node (B4) with the skin's nodes in, then the SUPPORT share (B12)
+    for (g, gr) in cls.groups.iter().enumerate() {
+        if let (Some(c), Kind::Body | Kind::Frame) = (&cands[g], gr.kind) {
+            connect::fill_degree(&mut d, &cls, g, c, Some(&fb));
+        }
+    }
+    for (g, gr) in cls.groups.iter().enumerate() {
+        if let Some(c) = &cands[g] {
+            let f = if matches!(gr.kind, Kind::Body | Kind::Frame) { &fb } else { &fc };
+            connect::hold_all(&mut d, &cls, g, c, Some(f));
+        }
+    }
+    hardware::support_share(&mut d, &sites);
+    // every part's beams are made: yields from the real sections (the skin's holds too)
+    let index = CutIndex::new(s.cut_mesh());
+    let srep = strength_wire::assign(&mut d, &cls, &index, &o.strength);
+    drop(index);
+    budget.whole(d.nodes.len());
     let skin_rep = skin::build(&mut d, &sites, s, surface);
     for i in 0..d.nodes.len() {
         if matches!(d.groups[d.nodes[i].group].kind, Kind::Body | Kind::Frame) {
@@ -244,12 +277,23 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     let source = format!("FE model `{}` reduced by Rubble's fe_import::reduce (nodes {})", s.model.name, o.nodes);
     let car = d.to_coarse(&name, &source, refs, gauges);
     car.validate()?;
-    let mut rep = report::report(s, &cls, &d, &car, &sites, mrep, topo, skin_rep, driven, &cands);
+    // N6 measures each node against its member's FE surface: the part's own shells and the
+    // outer surface it carries (a bolted fender's skin, a cover: its skin's stand-ins)
+    let members: Vec<Option<nodes::Cands>> = cands
+        .iter()
+        .zip(&outer)
+        .map(|(c, o)| c.as_ref().map(|c| nodes::Cands { grid: summary::Grid::new(c.grid.pts.iter().chain(o.iter()).copied().collect(), 0.05), w: Vec::new() }))
+        .collect();
+    let mut rep = report::report(s, &cls, &d, &car, &sites, mrep, topo, skin_rep, driven, &members);
     rep.rules.extend(strength_wire::rules(&srep, &cls));
     if srep.enabled {
         rep.substitutions.retain(|x| !x.starts_with("yield:"));
         rep.substitutions.push(format!("yield: from the real sections (strength module; braces {:?}, crash rate {}); beams with no steel between their nodes keep the placeholder (connect::yield_for)", srep.braces, if srep.crash_rate { "applied" } else { "not applied" }));
     }
     rep.strength = Some(srep);
+    rep.budget = Some(budget);
+    let (failed, waived) = super::rule_gate::judge(&rep.rules, &o.hints.waive)?;
+    rep.waived = waived.into_iter().map(|(r, why)| (r.id, r.quantity, r.value, r.band, why)).collect();
+    rep.failed = failed.into_iter().map(|r| format!("{} {}: {} (band {})", r.id, r.quantity, r.value, r.band)).collect();
     Ok(Reduced { car, report: rep })
 }

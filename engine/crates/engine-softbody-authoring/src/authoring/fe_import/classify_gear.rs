@@ -13,6 +13,11 @@ pub const WHEEL_REACH: f64 = 0.55;
 pub const SUSP_REACH: f64 = 0.9;
 pub const SUSP_MAX_KG: f64 = 20.0;
 pub const SUSP_MAX_SIZE: f64 = 1.2;
+/// A part in the cylinder that does not reach the tyre (a hub, knuckle, rotor) has its
+/// centroid within this share of the tyre radius of the wheel's centre; a small part farther
+/// in the box (a seat bracket 0.39 m from the Camry's rear wheel centre, which then drew the
+/// rear seat's side parts into the hub) is not the wheel's.
+pub const HUB_REACH: f64 = 0.8;
 
 pub(super) fn wheels(
     cx: &Ctx,
@@ -54,6 +59,9 @@ pub(super) fn wheels(
                     continue;
                 }
                 let reach = 0.5 * (hi.y - lo.y).max(hi.z - lo.z);
+                if reach < WHEEL_REACH * r && p.centroid().distance(c) > HUB_REACH * r {
+                    continue;
+                }
                 class[pi] = Some(Class::RunningGear);
                 if reach >= WHEEL_REACH * r {
                     host[pi] = Host::Wheel(wi);
@@ -87,7 +95,10 @@ pub(super) fn wheels(
 }
 
 /// The suspension: light, small parts joined (up to three joins away) to a wheel's running
-/// gear, near the wheel, not in a welded component heavier than [`SUSP_MAX_KG`].
+/// gear, near the wheel, not in a welded component heavier than [`SUSP_MAX_KG`], and not
+/// joined to a heavy part that is neither the body nor running gear (an engine block or a
+/// transmission: the Camry's drive shaft led the walk into the engine's null shells, intake
+/// manifold, alternator and water pump, 39 kg put on the front hubs).
 pub(super) fn suspension(
     cx: &Ctx,
     comps: &[Vec<usize>],
@@ -106,6 +117,9 @@ pub(super) fn suspension(
         }
     }
     let body: std::collections::HashSet<usize> = comps[0].iter().copied().collect();
+    let heavy_neighbour = |o: usize, class: &[Option<Class>]| {
+        cx.adj[o].iter().any(|&(q, _)| q != o && !body.contains(&q) && class[q] != Some(Class::RunningGear) && s.model.parts[q].total_kg().max(comp_kg[q]) >= SUSP_MAX_KG)
+    };
     for (wi, w) in wheels.iter().enumerate() {
         let mut q: VecDeque<(usize, usize)> = (0..n)
             .filter(|&p| matches!(host[p], Host::Wheel(x) | Host::Hub(x) if x == wi))
@@ -126,6 +140,7 @@ pub(super) fn suspension(
                     || size >= SUSP_MAX_SIZE
                     || near > SUSP_REACH
                     || comp_kg[o] >= SUSP_MAX_KG
+                    || heavy_neighbour(o, class)
                 {
                     continue;
                 }

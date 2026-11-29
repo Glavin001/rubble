@@ -68,8 +68,10 @@ fn hold(d: &mut Draft, cls: &Classification, g: usize, n: usize) {
     }
 }
 
-/// Add every skinned part's surface nodes and their beams; returns how many nodes.
-pub fn add(d: &mut Draft, cls: &Classification, surface: &[Vec<Sample>]) -> usize {
+/// Add every skinned part's surface nodes and their beams, within each part's node budget
+/// (`budget::Budget::room`: the skin's nodes are counted in the part's count, never on top);
+/// returns how many nodes.
+pub fn add(d: &mut Draft, cls: &Classification, surface: &[Vec<Sample>], budget: &super::budget::Budget) -> usize {
     let before = d.nodes.len();
     for (g, gr) in cls.groups.iter().enumerate() {
         if !skin_surface::skinned(gr.kind) || gr.mirror.is_some() {
@@ -77,7 +79,18 @@ pub fn add(d: &mut Draft, cls: &Classification, surface: &[Vec<Sample>]) -> usiz
         }
         let sym = !matches!(gr.kind, Kind::Door);
         let have: Vec<DVec3> = d.of(g).into_iter().filter(|i| !d.rigid.contains(i)).map(|i| d.p(i)).collect();
-        let pts = skin_surface::surface_nodes(&surface[g], &have, cls, g, sym, MIN_BEAM, GROUND_CLEAR, SNAP);
+        let mut pts = skin_surface::surface_nodes(&surface[g], &have, cls, g, sym, MIN_BEAM, GROUND_CLEAR, SNAP);
+        // the budget's cap (farthest gaps first, as surface_nodes orders them)
+        let mut room = budget.room(g, have.len());
+        if std::env::var("FE_BUDGET_DEBUG").is_ok() {
+            eprintln!("skin {}: have {}, room {room}, want {}", gr.name, have.len(), pts.len());
+        }
+        pts.retain(|p| {
+            let u = if sym && p.x != 0.0 { 2 } else { 1 };
+            let ok = u <= room;
+            room -= if ok { u } else { 0 };
+            ok
+        });
         if pts.is_empty() {
             continue;
         }
