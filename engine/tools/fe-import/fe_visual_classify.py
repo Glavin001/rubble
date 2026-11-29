@@ -204,6 +204,8 @@ def resolve_interlayers(parts, mclass):
 
 
 LAMP_NAME = re.compile(r"lamp|light|lens", re.I)
+# named for a lamp but not its lens or housing: mounts, connectors, brackets, a back plate
+LAMP_NOT = re.compile(r"mount|connector|clamp|brkt|bracket|back|wire|harness|steer", re.I)
 
 
 def final_look(part, mclass, vis, ext, group):
@@ -222,11 +224,14 @@ def final_look(part, mclass, vis, ext, group):
         cen = part["centroid_m"]
         end = min(ext["z_front"] - cen[2], cen[2] - ext["z_rear"])
         area = part.get("area_m2") or 0.0
-        named = bool(LAMP_NAME.search(part.get("name") or ""))
-        lampish = (c == "plastic" and end < 0.55 and 0.45 < cen[1] < 1.35 and
+        nm = part.get("name") or ""
+        named = bool(LAMP_NAME.search(nm)) and not LAMP_NOT.search(nm)
+        lampish = (c in ("plastic", "steel", "aluminium") and end < 0.55 and 0.45 < cen[1] < 1.35 and
                    abs(cen[0]) > 0.2 and 0.004 < area < 0.45 and
                    group not in ("bumper_F", "bumper_R"))
-        if lampish and (named or a_up > 0.5):
+        # a plastic part there seen well, or one named a lamp: the decks lump their lamps
+        # (housing and lens one part, at a metal's density), so metal there needs the name
+        if lampish and (named or (c == "plastic" and a_up > 0.5)):
             front = cen[2] > 0.5 * (ext["z_front"] + ext["z_rear"])
             return ("lamp_front" if front else "lamp_rear"), "%s; a lens %.2f m from the %s end%s; %s" % (
                 why, end, "front" if front else "rear", ", name agrees" if named else "", tag)

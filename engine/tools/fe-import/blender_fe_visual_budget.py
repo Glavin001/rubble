@@ -9,8 +9,9 @@ import blender_fe_visual_check as vc
 
 def even_error(meshes, want, dg, look_p99):
     """Meshes' weights moved towards one surface error relative to their look's tolerance
-    (`look_p99`, m), in two pools: the paint among itself and the other looks among
-    themselves (the look weights set what each pool gets; this moves it within the pool).
+    (`look_p99`, m), in three pools: the paint, the cabin (interior, soft) and the other
+    looks, each among itself (the look weights set what each pool gets; this moves it within
+    the pool, so the cabin's trim is not starved by sheet metal far past its tolerance).
     Each mesh is scaled by its outer face's p99 distance to the FE surface over its tolerance,
     against the pool's budget-weighted mean of that ratio (so the pool keeps its total), or 1
     when the whole pool is within tolerance (the rest goes to the other pool); at most 3x up
@@ -22,8 +23,9 @@ def even_error(meshes, want, dg, look_p99):
     live = [(k, m) for k, m in enumerate(meshes) if m["solid"]["outer_triangles"]]
     ratio = {k: vc.p99_quick(m["obj"], m["fe_obj"], dg, m["solid"]["outer_triangles"]) / look_p99[m["look"]]
              for k, m in live}
-    for pool in (True, False):
-        mine = [(k, m) for k, m in live if (m["look"] == "paint") == pool]
+    pool_of = lambda lk: 0 if lk == "paint" else 1 if lk in ("interior", "interior_soft") else 2
+    for pool in (0, 1, 2):
+        mine = [(k, m) for k, m in live if pool_of(m["look"]) == pool]
         if len(mine) < 2:
             continue
         ref = max(sum(ratio[k] * want[k] for k, _ in mine) / sum(want[k] for k, _ in mine), 1.0)
