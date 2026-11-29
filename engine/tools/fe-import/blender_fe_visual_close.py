@@ -260,12 +260,29 @@ def close(ob, prep, thick, pinch, back_seen, inner_ratio, collection, seen_any=N
                 tree = BVHTree.FromPolygons([tuple(x) for x in V[used]], [tuple(int(j) for j in f) for f in remap[Fs]])
             out["inner_vertices_pulled"] = out.get("inner_vertices_pulled", 0) + _pull_behind(tree, Wk)
         rim = _rim(open_dir, inner_of)
+        # a rim or inner face still in front of the outer face, where a seen border bends
+        # tighter than the drawn thickness (window sashes, pillar trim): drawn thinner there,
+        # half at a time, at most three times
+        ti = t
+        for _ in range(3):
+            if tree is None:
+                tree = BVHTree.FromPolygons([tuple(x) for x in V[used]], [tuple(int(j) for j in f) for f in remap[Fs]])
+            src_v = _poking(tree, V, Wk, base, np.concatenate([Gk, rim]), inner_of)
+            if not len(src_v):
+                break
+            ti = ti.copy()
+            ti[src_v] *= 0.5
+            Wi = vs._offset(W, G, src, V, used, ti, n_out, even)
+            Wk, Gk, inner_of = _join(Wi, G, src, pinch, base)
+            _pull_behind(tree, Wk)
+            rim = _rim(open_dir, inner_of)
+            out["poke_thinned_vertices"] = out.get("poke_thinned_vertices", 0) + int(len(src_v))
         # a piece curled tighter than its thickness can still close inside out: drawn again
         # on its own topology at half, then a quarter of its thickness
         for scale in (0.5, 0.25, 0.1):
             if _volume(V, Wk, base, np.concatenate([Fs, Gk[:, ::-1], rim])) >= 0:
                 break
-            Wi = vs._offset(V[used], remap[Fs], used.copy(), V, used, t * scale, n_out, even)
+            Wi = vs._offset(V[used], remap[Fs], used.copy(), V, used, ti * scale, n_out, even)
             Wk, Gk, inner_of = _join(Wi, remap[Fs], used.copy(), pinch, base)
             rim = _rim(open_dir, inner_of)
             out["thinned_islands"] = out.get("thinned_islands", 0) + 1
@@ -349,6 +366,28 @@ def _pull_behind(tree, W, gap=2e-4):
             W[i] = np.array(W[i]) - np.array(hit[1]) * (s + gap)
             n += 1
     return n
+
+
+def _poking(tree, V, Wk, base, G, inner_of, tol=5e-4):
+    """The outer vertices (global ids) behind faces of G (an island's inner faces and rim)
+    whose centroid lies more than `tol` in front of the island's outer face."""
+    if not len(G):
+        return np.zeros(0, np.int64)
+    own = G < len(V)
+    X = np.where(own[:, :, None], V[np.where(own, G, 0)], Wk[np.where(own, 0, G - base)] if len(Wk) else 0.0)
+    bad = []
+    for k, c in enumerate(X.mean(1)):
+        hit = tree.find_nearest(Vector(c))
+        if hit[0] is not None and (Vector(c) - hit[0]).dot(hit[1]) > tol:
+            bad.append(k)
+    if not bad:
+        return np.zeros(0, np.int64)
+    src_of = np.full(base + len(Wk), -1, np.int64)
+    have = np.nonzero(inner_of >= 0)[0]
+    src_of[inner_of[have]] = have
+    g = G[bad].ravel()
+    g = np.where(g < len(V), g, src_of[np.minimum(g, len(src_of) - 1)])
+    return np.unique(g[g >= 0])
 
 
 def _join(Wi, G, src, pinch, base):

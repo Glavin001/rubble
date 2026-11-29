@@ -142,11 +142,11 @@ BASE = {"body": "body", "hood": "hood", "trunk": "trunk_lid", "bumper_F": "bumpe
         "subframe_F": "subframe_front", "subframe_R": "subframe_rear"}
 SUFFIX = {"paint": "", "paint_open": "_open", "trim": "_trim", "chrome": "_chrome",
           "interior": "_interior", "interior_soft": "_soft", "underbody": "_under",
-          "structure": "_structure", "cast": "_cast"}
+          "structure": "_structure", "cast": "_cast", "cabin_metal": "_cabin"}
 DOOR = {"paint": "door_%s", "paint_open": "door_inner_%s", "trim": "door_trim_%s",
         "chrome": "door_chrome_%s", "interior": "door_card_%s", "interior_soft": "door_soft_%s",
         "underbody": "door_under_%s", "structure": "door_structure_%s", "cast": "door_cast_%s",
-        "glass": "glass_door_%s"}
+        "glass": "glass_door_%s", "cabin_metal": "door_cabin_%s"}
 
 
 def mesh_name(group, look, where=None):

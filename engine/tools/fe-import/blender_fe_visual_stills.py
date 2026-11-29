@@ -37,7 +37,9 @@ for eng in ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE"):
 sc.render.resolution_x, sc.render.resolution_y = 1600, 900
 sc.render.film_transparent = False
 try:
-    sc.eevee.taa_render_samples = 32
+    # 256: at 32 the raytraced lighting left white and dark specks (the Silverado bumper,
+    # the Camry windscreen) that were sampling noise, not geometry
+    sc.eevee.taa_render_samples = 256
     sc.eevee.use_shadows = True
     sc.eevee.use_raytracing = True
 except AttributeError:
