@@ -74,7 +74,8 @@ was built: `engine/stress-oracle/findings/lost-support-in-the-fracture-world.md`
 runs at its own duration and frame (1 ms, the supports and the settlement at 1/60 s).
 
 - Real-time rows: M3 Max, wgpu on Metal, release `stress_bench`, branch
-  `claude/doc-lostsupport` at `805c82f0e`, `--repeats 2`, one call a row under the GPU lock
+  `claude/doc-lostsupport` at `805c82f0e` (the stress solver's two settlement lines at
+  `fd8db1203`, which refuses them), `--repeats 2`, one call a row under the GPU lock
   (21:48 to 22:03; load average 8 to 17 from other sessions: **frame times not clean**, shown,
   not used). Every row's two repeats gave one digest on every scene.
 - Reference: `stress_bench_oracle --set lost_supports` on Modal CPU containers (2 cores), key
