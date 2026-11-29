@@ -196,14 +196,16 @@ pub fn node_cap(kind: Kind, mass_kg: f64) -> usize {
 /// put on it) and mirrored as the placement does. Deterministic: ties to the lower sample.
 #[allow(clippy::too_many_arguments)]
 pub fn surface_nodes(samples: &[Sample], have: &[DVec3], cls: &Classification, g: usize, mirror: bool, min_sep: f64, ground: f64, snap: f64) -> Vec<DVec3> {
-    surface_nodes_within(samples, have, cls, g, mirror, min_sep, ground, snap, usize::MAX)
+    surface_nodes_within(samples, have, cls, g, mirror, min_sep, ground, snap, usize::MAX, None)
 }
 
 /// [`surface_nodes`] within `room` more nodes (the part's budget, `budget::Budget::room`): a
 /// place that needs more than is left (a pair on a symmetric part with one left) is passed
-/// over for the next, so a centre-plane place can take the last one.
+/// over for the next, so a centre-plane place can take the last one. `others`: the other
+/// parts' outer surface, whose edge against this part's glass is its glass's border too (a
+/// backlight's lower edge meets the trunk lid, its own deck flange under the glass hidden).
 #[allow(clippy::too_many_arguments)]
-pub fn surface_nodes_within(samples: &[Sample], have: &[DVec3], cls: &Classification, g: usize, mirror: bool, min_sep: f64, ground: f64, snap: f64, room: usize) -> Vec<DVec3> {
+pub fn surface_nodes_within(samples: &[Sample], have: &[DVec3], cls: &Classification, g: usize, mirror: bool, min_sep: f64, ground: f64, snap: f64, room: usize, others: Option<&super::summary::Grid>) -> Vec<DVec3> {
     let (kind, mass_kg) = (cls.groups[g].kind, cls.groups[g].mass_kg);
     let units = |q: &DVec3| if mirror && q.x != 0.0 { 2 } else { 1 };
     let mut count = have.len();
@@ -213,8 +215,14 @@ pub fn surface_nodes_within(samples: &[Sample], have: &[DVec3], cls: &Classifica
     // rear window's lower edge on the deck: with no node there no triangle spans the Taurus's
     // backlight, 0.5 m from the skin)
     let steel = super::summary::Grid::new(samples.iter().filter(|s| s.kind != GLASS).map(|s| s.p).collect(), 0.05);
-    let border = |s: &Sample| s.kind != GLASS || steel.dist(s.p, 0.1) < GLASS_BORDER;
-    let cand: Vec<(DVec3, DVec3)> = samples.iter().filter(|s| border(s) && s.p.y >= ground && (!mirror || s.p.x > -snap)).map(|s| (s.p, s.n)).collect();
+    let border = |s: &Sample| s.kind != GLASS || steel.dist(s.p, 0.1) < GLASS_BORDER || others.is_some_and(|o| o.dist(s.p, 0.1) < GLASS_BORDER);
+    let keep: Vec<&Sample> = samples.iter().filter(|s| border(s) && s.p.y >= ground && (!mirror || s.p.x > -snap)).collect();
+    let cand: Vec<(DVec3, DVec3)> = keep.iter().map(|s| (s.p, s.n)).collect();
+    // the ends pass places nodes on the part's own steel or cover only: a trim the part carries
+    // (a plate, a grille insert ahead of the bumper on the Taurus's body) has no structure of
+    // the part behind it, and a node there held by beams 0.3-0.6 m long led its paint 91 mm
+    // into the wall in S11 (34 mm without)
+    let own: Vec<bool> = keep.iter().map(|s| s.kind == OWN).collect();
     let flip = |v: DVec3| DVec3::new(-v.x, v.y, v.z);
     let both = |q: DVec3, n: DVec3| if mirror { vec![(q, n), (flip(q), flip(n))] } else { vec![(q, n)] };
     let mut near = vec![f64::MAX; cand.len()];
@@ -249,7 +257,7 @@ pub fn surface_nodes_within(samples: &[Sample], have: &[DVec3], cls: &Classifica
     };
     let places = |p: DVec3| both(centre(p), DVec3::ZERO).into_iter().map(|x| x.0).collect::<Vec<_>>();
     let off = std::env::var("FE_SKIN_ENDS").is_ok_and(|v| v == "0");
-    for i in if off { Vec::new() } else { super::skin_ends::place(&cand, have, cls.zf, cls.zr, &ok, &places, usize::MAX) } {
+    for i in if off { Vec::new() } else { super::skin_ends::place(&cand, &own, have, cls.zf, cls.zr, &ok, &places, usize::MAX) } {
         let (p, pn) = cand[i];
         let q = centre(p);
         count += units(&q);

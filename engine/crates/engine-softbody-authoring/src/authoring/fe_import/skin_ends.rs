@@ -43,11 +43,13 @@ pub fn lead(p: DVec3, e: f64, nodes: &[DVec3]) -> f64 {
 }
 
 /// The end samples' places for new nodes, in order (see the module docs). `cand`: the
-/// candidate samples (position, outward normal); `have`: the part's nodes; `ok(q)`: whether
+/// candidate samples (position, outward normal); `own`: which are the part's own steel or
+/// cover (the only end places); `have`: the part's nodes; `ok(q)`: whether
 /// a node may go at `q`; `both(q)`: the node's places (with its mirror image on a symmetric
 /// part). Returns the samples' indices.
-pub fn place(cand: &[(DVec3, DVec3)], have: &[DVec3], zf: f64, zr: f64, ok: &dyn Fn(DVec3, &[DVec3]) -> bool, both: &dyn Fn(DVec3) -> Vec<DVec3>, most: usize) -> Vec<usize> {
-    let ends: Vec<(usize, f64)> = cand.iter().enumerate().map(|(i, (p, n))| (i, end_of(*p, *n, zf, zr))).filter(|x| x.1 != 0.0).collect();
+#[allow(clippy::too_many_arguments)]
+pub fn place(cand: &[(DVec3, DVec3)], own: &[bool], have: &[DVec3], zf: f64, zr: f64, ok: &dyn Fn(DVec3, &[DVec3]) -> bool, both: &dyn Fn(DVec3) -> Vec<DVec3>, most: usize) -> Vec<usize> {
+    let ends: Vec<(usize, f64)> = cand.iter().enumerate().filter(|(i, _)| own[*i]).map(|(i, (p, n))| (i, end_of(*p, *n, zf, zr))).filter(|x| x.1 != 0.0).collect();
     let mut nodes: Vec<DVec3> = have.to_vec();
     let mut tried = vec![false; cand.len()];
     let mut out = Vec::new();

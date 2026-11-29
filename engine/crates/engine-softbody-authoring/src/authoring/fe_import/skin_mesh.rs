@@ -158,8 +158,14 @@ pub fn patch(pos: &[DVec3], samples: &[Sample]) -> Patch {
     let n_man = sheet.tris.len();
     let n_front = skin_front::close(pos, &surf, &mut sheet);
     let mut tris = sheet.tris;
+    let n_front_end = tris.len();
     fill(pos, &surf, &mut tris);
     let n_fill = tris.len();
+    if std::env::var("FE_SKIN_DEBUG").is_ok() {
+        for (k, t) in tris.iter().enumerate().filter(|(_, t)| sliver(pos[t[0]], pos[t[1]], pos[t[2]])) {
+            eprintln!("    sliver {k} ({}): {:.2} {:.2} {:.2}", if k >= n_front_end { "fill" } else { "front" }, pos[t[0]], pos[t[1]], pos[t[2]]);
+        }
+    }
     drop_islands(pos, &mut tris);
     if std::env::var("FE_SKIN_DEBUG").is_ok() {
         eprintln!("  patch: {n} nodes, {} samples, {n_cand} candidates, {n_kept} on the surface, {n_man} manifold, {n_front} on the front, {n_fill} filled, {} kept", samples.len(), tris.len());
