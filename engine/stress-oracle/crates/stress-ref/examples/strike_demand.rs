@@ -404,6 +404,16 @@ fn main() {
     let (tre_peak, tre_broke, _) = if run_tr { transient(&net, &tr_fixed, &strike_raw, &x0, tau, dt_n, n_steps, 2, &eval) } else { none() };
     println!("transient: {n_steps} steps of {dt_n:.3e} s to {:.3e} s", n_steps as f64 * dt_n);
     println!("rayleigh omega {omega_r:.1} rad/s (period {:.3e} s), dlf {dlf:.4}", 2.0 * PI / omega_r.max(1e-9));
+    // The structure as one spring and mass at the point struck (the converged shape): its
+    // stiffness there, the shape's modal mass, and the force a perfectly inelastic meeting
+    // of the striker with that mass sets the spring ringing with (`m_s v sqrt(k / (m_s +
+    // m_e))`: `J omega` for a light striker, `v sqrt(k m_s)` for a heavy one).
+    let x_hit = lin(&x_cg[k]).dot(us) + Vec3::new(x_cg[k][3], x_cg[k][4], x_cg[k][5]).cross(contact - net.chunks[k].centre).dot(us);
+    let k_s = peak / x_hit;
+    let shape_mass: f64 = (0..n).map(|kk| { let x = &x_cg[kk]; let th = Vec3::new(x[3], x[4], x[5]); net.chunks[kk].mass * lin(x).norm2() + th.dot(net.chunks[kk].inertia * th) }).sum();
+    let m_e = shape_mass / (x_hit * x_hit);
+    let f_s = shot.mass * speed * (k_s / (shot.mass + m_e)).sqrt();
+    println!("point struck: stiffness {k_s:.3e} N/m, modal mass {m_e:.1} kg (omega {:.1} rad/s); inelastic spring force {f_s:.4e} N ({:.3} of the peak)", (k_s / m_e).sqrt(), f_s / peak);
     // What the struck chunk's bonds can carry before it is free: each bond's capacity
     // along the strike (tension or shear by its orientation, its area).
     let mut capacity = 0.0;
