@@ -249,8 +249,11 @@ fn rules(cls: &Classification, d: &Draft, car: &CoarseCar, sites: &[Site], mass:
     let v = p50(&mut nn);
     r.push(rule("N9", "body nearest-neighbour p50 (m)", format!("{v:.3}"), "0.16-0.22", band(v, 0.16, 0.22)));
     let flat: usize = topo.iter().map(|t| t.flat_nodes.len()).sum();
-    let tet: usize = topo.iter().map(|t| t.no_tetra.len()).sum();
-    r.push(rule("B2", "sheet nodes in no non-flat beamed tetrahedron", format!("{tet}"), "0", Some(tet == 0)));
+    // judged on the finished car (the skin's nodes and the holds in), as B3
+    let nt = no_tetra_nodes(d);
+    let tet = nt.len();
+    let names = if nt.is_empty() { String::new() } else { format!(" ({})", nt.iter().take(6).cloned().collect::<Vec<_>>().join(", ")) };
+    r.push(rule("B2", "sheet nodes in no non-flat beamed tetrahedron", format!("{tet}{names}"), "0", Some(tet == 0)));
     let _ = flat;
     let flat = flat_nodes(d);
     r.push(rule("B3", "sheet nodes whose own part's beams spread under 0.02 (built to 0.03)", format!("{}", flat.len()), "0", Some(flat.is_empty())));
@@ -360,6 +363,38 @@ pub fn flat_nodes(d: &Draft) -> Vec<String> {
         .filter(|&i| super::draft::spread(super::draft::dir_tensor(dirs[i].iter().copied())).0 < B3_SPREAD)
         .map(|i| d.nodes[i].name.clone())
         .collect()
+}
+
+/// Rulebook B2 on the finished car: the sheet nodes that are no corner of a beamed
+/// tetrahedron of their own group (its four nodes beamed pairwise, volume over
+/// `connect::TETRA_MIN` of its longest edge cubed).
+pub fn no_tetra_nodes(d: &Draft) -> Vec<String> {
+    (0..d.nodes.len()).filter(|&i| d.groups[d.nodes[i].group].kind.sheet() && !in_tetra(d, i)).map(|i| d.nodes[i].name.clone()).collect()
+}
+
+/// Is node `n` a corner of a beamed tetrahedron of its own group (B2)?
+pub fn in_tetra(d: &Draft, n: usize) -> bool {
+    let g = d.nodes[n].group;
+    let nb: Vec<usize> = d.beams.iter().filter(|b| b.a == n || b.b == n).map(|b| if b.a == n { b.b } else { b.a }).filter(|&m| d.nodes[m].group == g).collect();
+    for (i, &a) in nb.iter().enumerate() {
+        for (j, &b) in nb.iter().enumerate().skip(i + 1) {
+            if !d.has(a, b) {
+                continue;
+            }
+            for &c in nb.iter().skip(j + 1) {
+                if c == a || !d.has(a, c) || !d.has(b, c) {
+                    continue;
+                }
+                let (pn, pa, pb, pc) = (d.p(n), d.p(a), d.p(b), d.p(c));
+                let v = (pa - pn).dot((pb - pn).cross(pc - pn)).abs() / 6.0;
+                let l = [pa - pn, pb - pn, pc - pn, pb - pa, pc - pa, pc - pb].iter().map(|e| e.length()).fold(0.0, f64::max);
+                if v > super::connect::TETRA_MIN * l.powi(3) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
 }
 
 /// Rulebook B3's least beam-direction spread.

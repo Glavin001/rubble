@@ -184,6 +184,17 @@ pub fn sheet(d: &mut Draft, cls: &Classification, g: usize, own: &Cands, foreign
         }
     }
     let rigs: Vec<usize> = nodes.iter().copied().filter(|i| d.rigid.contains(i)).collect();
+    // the rigidifiers beamed to each other: with the two each panel node is beamed to and one
+    // panel neighbour, every panel node is a corner of a tetrahedron (B2; the Yaris's rear
+    // window-frame nodes, beamed along the frame alone, were in none and parked 4 mm off)
+    for (k, &a) in rigs.iter().enumerate() {
+        for &b in rigs.iter().skip(k + 1) {
+            if !d.has(a, b) && d.len(a, b) >= MIN_BEAM {
+                let y = yf(d, a, b, BeamRole::Brace).map(|y| 0.5 * y);
+                t.rigidifier += gg.add(d, a, b, g, BeamRole::Brace, y) as usize;
+            }
+        }
+    }
     for r in rigs {
         let mut near: Vec<(f64, usize)> = solid.iter().map(|&b| (d.len(r, b), b)).collect();
         near.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)));
@@ -476,6 +487,66 @@ pub fn hold_all(d: &mut Draft, cls: &Classification, g: usize, own: &Cands, fore
             let Some(m) = best else { break };
             let y = yield_for(kind, BeamRole::Brace, zone_at(cls, 0.5 * (pn + d.p(m))));
             added += d.plain(n, m, g, BeamRole::Brace, y) as usize;
+        }
+        // B2 on the finished part: a node in no beamed tetrahedron takes the brace that
+        // closes one over a beamed pair of its neighbours (to a node beamed to both), the
+        // fullest tetrahedron per unit length
+        for _ in 0..2 {
+            if super::report::in_tetra(d, n) {
+                break;
+            }
+            added += close_tetra(d, cls, g, &nodes, &gg, n);
+        }
+    }
+    added
+}
+
+/// [`hold_all`]'s B2 step for node `n`: the brace closing a tetrahedron over a beamed pair of
+/// its neighbours; with no beamed pair, the shortest unbeamed pair of its neighbours is beamed
+/// first (a brace of its group). Returns the beams added.
+fn close_tetra(d: &mut Draft, cls: &Classification, g: usize, nodes: &[usize], gg: &G, n: usize) -> usize {
+    let kind = d.groups[g].kind;
+    let mut added = 0;
+    {
+        {
+            let pn = d.p(n);
+            let nb: Vec<usize> = nodes.iter().copied().filter(|&m| m != n && d.has(n, m)).collect();
+            let mut best: Option<(f64, usize)> = None;
+            for (i, &a) in nb.iter().enumerate() {
+                for &b in nb.iter().skip(i + 1).filter(|&&b| d.has(a, b)) {
+                    for &m in nodes.iter().filter(|&&m| m != n && !d.has(n, m) && d.has(a, m) && d.has(b, m)) {
+                        let l = d.len(n, m);
+                        if !(MIN_BEAM..=BRACE_REACH_FLAT).contains(&l) || gg.crosses(pn, d.p(m)) {
+                            continue;
+                        }
+                        let (pa, pb, pm) = (d.p(a), d.p(b), d.p(m));
+                        let v = (pa - pn).dot((pb - pn).cross(pm - pn)).abs() / 6.0;
+                        let e = [pa - pn, pb - pn, pm - pn, pb - pa, pm - pa, pm - pb].iter().map(|x| x.length()).fold(0.0, f64::max);
+                        let s = v / e.powi(3) / (0.3 + l);
+                        if v > TETRA_MIN * e.powi(3) && best.is_none_or(|x| s > x.0) {
+                            best = Some((s, m));
+                        }
+                    }
+                }
+            }
+            if let Some((_, m)) = best {
+                let y = yield_for(kind, BeamRole::Brace, zone_at(cls, 0.5 * (pn + d.p(m))));
+                added += d.plain(n, m, g, BeamRole::Brace, y) as usize;
+            } else {
+                let mut pair: Option<(f64, usize, usize)> = None;
+                for (i, &a) in nb.iter().enumerate() {
+                    for &b in nb.iter().skip(i + 1).filter(|&&b| !d.has(a, b)) {
+                        let l = d.len(a, b);
+                        if (MIN_BEAM..=BRACE_REACH_FLAT).contains(&l) && !gg.crosses(d.p(a), d.p(b)) && pair.is_none_or(|x| l < x.0) {
+                            pair = Some((l, a, b));
+                        }
+                    }
+                }
+                if let Some((_, a, b)) = pair {
+                    let y = yield_for(kind, BeamRole::Brace, zone_at(cls, 0.5 * (d.p(a) + d.p(b))));
+                    added += d.plain(a, b, g, BeamRole::Brace, y) as usize;
+                }
+            }
         }
     }
     added
