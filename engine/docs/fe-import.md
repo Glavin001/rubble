@@ -101,7 +101,7 @@ python3 -I engine/tools/fe-import/fe_fleet.py inspiration/fe-models --out engine
 python3 -I engine/tools/fe-import/selftest.py
 ```
 
-**Output (format 1).** SI units and Rubble's axes (+X left, +Y up, +Z forward; ground at y = 0,
+**Output (format 2; format 1 had no weld files).** SI units and Rubble's axes (+X left, +Y up, +Z forward; ground at y = 0,
 the centre plane at x = 0, the front axle at z = 0). `model.json`: source (files, units, how the
 axes were decided), mass (total, CG, inertia about the CG with I_xy = -sum m x y, layers
 `elements` / `part_added` / `point` / `excluded`, `mass_scaling` when estimated, excluded mass by
@@ -113,7 +113,12 @@ count, up to 16 points, a joint's type and n1 -> n3 axis) and notes (every assum
 keyword or material not read, with what was done). `nodes.f32`: x, y, z, mass per node, float32,
 contiguous per part (a deck node used by several parts appears once in each, with the mass that
 part's elements lump on it). `tris.u32`: 3 global node indices per triangle (shells 1 or 2,
-solids their part's boundary faces). Node masses plus the excluded mass equal the deck's total;
+solids their part's boundary faces). `welds.f32` (x, y, z, the gap it spans, m) and `welds.u32`
+(the two parts' indices in `parts` order, the kind: 0 spot weld, 1 nodal rigid body, 2 weld beam
+or hex, 3 tied contact), one record per weld: the gap is a spot weld's node pair apart, a weld
+set's or rigid body's nearest pair of the two parts' nodes, a weld element end to end, a tied
+node to its master node; each weld join in `model.json` adds `gap_m` (p10, p50, p90, max). The
+cuts join two parts' walls within their own welds' gap there (rulebook 12.u). Node masses plus the excluded mass equal the deck's total;
 `fe_model.py` stops if they do not.
 
 **What decides what** (each is stated in the output): units from the commonest steel's density;

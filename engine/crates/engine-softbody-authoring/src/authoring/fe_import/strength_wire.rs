@@ -693,6 +693,19 @@ fn stations(d: &Draft, el: &[usize], index: &CutIndex, w: &Window, n: usize, alo
             let whole: f64 = ps.iter().map(|p| p.force_n).sum();
             let cs = crossings(&pl, w.half[0].max(w.half[1]), d, &chords, SHARE_ALONG);
             let (got, unchorded) = partition(&ps, &cs, &[]);
+            if std::env::var("FE_CHORD_DEBUG").is_ok() && unchorded > 0.15 * whole {
+                // the pieces no chord stands for, by part
+                let mut by: BTreeMap<usize, (f64, DVec3, bool)> = BTreeMap::new();
+                for p in &ps {
+                    if partition(std::slice::from_ref(p), &cs, &[]).1 > 0.0 {
+                        let e = by.entry(p.part).or_insert((0.0, pl.at(p.mid()), p.cell));
+                        e.0 += p.force_n;
+                    }
+                }
+                for (part, (f, at, cell)) in by {
+                    eprintln!("station z {z:.2}: unchorded part {part} {} {:.0} kN at {at:.3?}", if cell { "cell" } else { "strips" }, f * 1e-3);
+                }
+            }
             let (mut real, mut single) = (0.0, 0.0);
             let mut ms = Vec::new();
             for &(i, _, c) in &cs {
@@ -839,7 +852,12 @@ pub fn chord_members(d: &mut Draft, cls: &Classification, index: &CutIndex, cand
                 }
                 match best {
                     Some((_, a, b)) if d.plain(a, b, g, BeamRole::Structure, None) => added += 1,
-                    _ => missing += 1,
+                    _ => {
+                        missing += 1;
+                        if std::env::var("FE_CHORD_DEBUG").is_ok() {
+                            eprintln!("chord_members: no chord for {} cell of part {} ({:.0} kN) at {:.3?}, {} nodes ahead and {} behind within reach", gr.name, p.part, p.force_n * 1e-3, at, fw.len(), bw.len());
+                        }
+                    }
                 }
             }
         }

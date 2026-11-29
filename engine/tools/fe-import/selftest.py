@@ -9,7 +9,7 @@ fe_model.py on it twice, and asserts against box_car.expected.json (computed by 
 generator, not the reader): total mass within 1e-6 relative, CG within 1 mm, inertia within
 1 % (products of inertia: within 1 % of the largest moment), every part's mass and added
 mass within 1e-6 relative and its thickness, the layers, axles within 1 mm, every expected
-join with its kind (and a joint's type and axis), node masses summing to the total and the
+join with its kind (and a joint's type and axis, a weld's gap), node masses summing to the total and the
 deck's total, triangles indexing their own part's nodes, the front rail's yield and flow
 stress, and byte-identical output on the second run and against the committed
 tests/data/fe_import/box_car/ (model.json, nodes.f32, tris.u32). --update rewrites the
@@ -26,7 +26,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.normpath(os.path.join(HERE, "..", "..", "crates", "engine-softbody-authoring", "tests", "data", "fe_import"))
 GEN = ("box_car.key", "box_car_wall.key", "box_car.expected.json")
-OUT = ("model.json", "nodes.f32", "tris.u32")
+OUT = ("model.json", "nodes.f32", "tris.u32", "welds.f32", "welds.u32")
 fails = []
 
 
@@ -91,7 +91,7 @@ def verify(E, out):
     nodes = struct.unpack("<%df" % (len(raw) // 4), raw)
     raw = open(os.path.join(out, "tris.u32"), "rb").read()
     tris = struct.unpack("<%dI" % (len(raw) // 4), raw)
-    check(m["format"] == 1, "format is %s" % m["format"])
+    check(m["format"] == E["format"], "format is %s" % m["format"])
     check(m["source"]["units"] == E["units"], "units %s" % m["source"]["units"])
     check(m["source"]["axes"].startswith(E["axes"]), "axes: %s" % m["source"]["axes"][:60])
     M, EM = m["mass"], E["mass"]
@@ -136,6 +136,23 @@ def verify(E, out):
             check(g["joint"]["type"] == ej["joint"], "joint %d-%d type %s" % (ej["a"], ej["b"], g["joint"]["type"]))
             check(all(abs(a - b) < 1e-6 for a, b in zip(g["joint"]["axis"], ej["axis"])),
                   "joint %d-%d axis %s" % (ej["a"], ej["b"], g["joint"]["axis"]))
+        if g is not None and "gap_m" in ej:
+            # the deck's own welds: every weld of the pair spans the gap the deck builds it with
+            gm = g.get("gap_m") or {}
+            check(all(abs(gm.get(k, -1.0) - ej["gap_m"]) < 1e-6 for k in ("p10", "p50", "max")),
+                  "join %d-%d %s gap %s, expected %.4f m" % (ej["a"], ej["b"], ej["kind"], gm, ej["gap_m"]))
+    # welds.f32 / welds.u32: one (x, y, z, gap) and one (a, b, kind) per weld, as many as the weld
+    # kinds' joins count, each pair's part indices those of the join's parts
+    wf = open(os.path.join(out, "welds.f32"), "rb").read()
+    wu = open(os.path.join(out, "welds.u32"), "rb").read()
+    wf = struct.unpack("<%df" % (len(wf) // 4), wf)
+    wu = struct.unpack("<%dI" % (len(wu) // 4), wu)
+    nw = sum(j["count"] for j in m["joins"] if "gap_m" in j)
+    check(len(wf) == 4 * nw and len(wu) == 3 * nw, "welds: %d and %d words for %d welds" % (len(wf), len(wu), nw))
+    ids = [p["id"] for p in m["parts"]]
+    pairs = {(min(j["a"], j["b"]), max(j["a"], j["b"])) for j in m["joins"] if "gap_m" in j}
+    check(all((min(ids[wu[3 * i]], ids[wu[3 * i + 1]]), max(ids[wu[3 * i]], ids[wu[3 * i + 1]])) in pairs and wu[3 * i + 2] <= 3
+              for i in range(len(wu) // 3)), "welds.u32: a pair or kind no join names")
     n = len(nodes) // 4
     total = sum(nodes[4 * i + 3] for i in range(n))
     check(rel(total, M["total_kg"]) < 1e-6, "node masses sum to %.6f kg, total %.6f" % (total, M["total_kg"]))

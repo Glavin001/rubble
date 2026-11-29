@@ -1,8 +1,10 @@
-//! The neutral summary of a finite-element car (format 1, `engine/docs/fe-import.md` "The
+//! The neutral summary of a finite-element car (format 2, `engine/docs/fe-import.md` "The
 //! neutral summary"): `model.json` (parts, materials, joins, axles, mass), `nodes.f32` (x, y,
-//! z, mass per node, contiguous per part) and `tris.u32` (three global node indices per
-//! triangle, contiguous per part). SI units, Rubble's axes. Loaded whole: the 2012 Camry is
-//! 2.3 M nodes (37 MB) and 4 M triangles (48 MB).
+//! z, mass per node, contiguous per part), `tris.u32` (three global node indices per
+//! triangle, contiguous per part) and, from format 2, `welds.f32` / `welds.u32` (per weld its
+//! point, the gap it spans, its two parts and kind: [`Weld`]). SI units, Rubble's axes.
+//! Loaded whole: the 2012 Camry is 2.3 M nodes (37 MB) and 4 M triangles (48 MB). Format 1
+//! (no weld files) still loads, with no welds: its cuts join walls within 4 mm only.
 
 pub use super::cut::CutMesh;
 use glam::DVec3;
@@ -170,9 +172,25 @@ impl FePart {
     }
 }
 
-/// The three files, loaded.
+/// One weld between two parts (format 2): a spot weld's node pair, a weld set's or nodal rigid
+/// body's nearest pair of the two parts' nodes, a weld beam or hex end to end, a tied node to
+/// its master node.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Weld {
+    pub pos: [f32; 3],
+    /// The gap it spans (m).
+    pub gap_m: f32,
+    /// The two parts (indices into `model.parts`, a < b).
+    pub parts: [u32; 2],
+    /// 0 spot weld, 1 nodal rigid body, 2 weld element, 3 tied contact.
+    pub kind: u32,
+}
+
+/// The files, loaded.
 pub struct Summary {
     pub model: Model,
+    /// Every weld between two parts (empty for a format 1 summary).
+    pub welds: Vec<Weld>,
     /// x, y, z (m), mass (kg) per summary node.
     pub nodes: Vec<[f32; 4]>,
     pub tris: Vec<[u32; 3]>,
@@ -215,7 +233,25 @@ impl Summary {
             .map(|c| [0, 1, 2].map(|k| u32::from_le_bytes(c[k])))
             .collect();
         drop(w);
-        Summary::new(model, nodes, tris)
+        let format = model.format;
+        let mut s = Summary::new(model, nodes, tris)?;
+        if format >= 2 {
+            let f = read_words(&dir.join("welds.f32"))?;
+            let u = read_words(&dir.join("welds.u32"))?;
+            if f.len() % 4 != 0 || u.len() % 3 != 0 || f.len() / 4 != u.len() / 3 {
+                return Err(format!("welds.f32 ({} words) and welds.u32 ({} words): not one (x, y, z, gap) and one (a, b, kind) per weld", f.len(), u.len()));
+            }
+            let np = s.model.parts.len() as u32;
+            for (a, b) in f.chunks_exact(4).zip(u.chunks_exact(3)) {
+                let x = [0, 1, 2, 3].map(|k| f32::from_le_bytes(a[k]));
+                let y = [0, 1, 2].map(|k| u32::from_le_bytes(b[k]));
+                if !x.iter().all(|v| v.is_finite()) || x[3] < 0.0 || y[0] >= np || y[1] >= np || y[2] > 3 {
+                    return Err(format!("weld {}: {x:?} {y:?} out of range", s.welds.len()));
+                }
+                s.welds.push(Weld { pos: [x[0], x[1], x[2]], gap_m: x[3], parts: [y[0].min(y[1]), y[0].max(y[1])], kind: y[2] });
+            }
+        }
+        Ok(s)
     }
 
     /// The summary from its parts (validated).
@@ -248,6 +284,7 @@ impl Summary {
         }
         let s = Summary {
             model,
+            welds: Vec::new(),
             nodes,
             tris,
             node_part,
@@ -261,8 +298,8 @@ impl Summary {
     /// total against `mass.total_kg`, two wheels per axle.
     pub fn validate(&self) -> Result<(), String> {
         let m = &self.model;
-        if m.format != 1 {
-            return Err(format!("summary format {} (the reduction reads format 1)", m.format));
+        if !(1..=2).contains(&m.format) {
+            return Err(format!("summary format {} (the reduction reads formats 1 and 2)", m.format));
         }
         if let Some((i, n)) = self
             .nodes
@@ -343,6 +380,7 @@ impl Summary {
             part_e_pa: ps.iter().map(|p| mat(p, |m| m.e_pa)).collect(),
             part_cs: ps.iter().map(|p| [mat(p, |m| m.cs_c), mat(p, |m| m.cs_p)]).collect(),
             part_steel: ps.iter().map(steel).collect(),
+            welds: self.welds.iter().map(|w| (w.pos, w.gap_m, w.parts)).collect(),
         }
     }
 }

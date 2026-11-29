@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Turn an LS-DYNA vehicle deck into a neutral, format-independent summary (format 1) that a
+"""Turn an LS-DYNA vehicle deck into a neutral, format-independent summary (format 2) that a
 later stage reduces to a coarse node-beam car.
 
     python3 -I engine/tools/fe-import/fe_model.py RUN_DECK OUT_DIR [--hints FILE] [--name NAME]
 
 Writes OUT_DIR/model.json (mass, axles, parts, joins, notes), OUT_DIR/nodes.f32 (x, y, z, mass
 per node, float32, per part and contiguous) and OUT_DIR/tris.u32 (3 global node indices per
-triangle). SI units and Rubble's axes: +X left, +Y up, +Z forward; ground at y = 0, the car's
+triangle), OUT_DIR/welds.f32 and welds.u32 (per weld: x, y, z, the gap it spans in m; the two
+parts' indices in model.json's part order and its kind, WELD_KINDS). SI units and Rubble's axes: +X left, +Y up, +Z forward; ground at y = 0, the car's
 centre plane at x = 0, the front axle at z = 0. The contract is in engine/docs/fe-import.md
 ("The neutral summary"). Anything the deck does not state and the reader cannot detect comes
 from the hints file (engine/tools/fe-import/models/<name>.json, every key optional).
@@ -33,6 +34,8 @@ HINT_KEYS = {"exclude_part_ids", "exclude_element_id_ranges", "exclude_part_name
 BARRIER_FILE = re.compile(r"(barrier|rigid_?wall|^wall|[/_-]wall|rmdb|\bmdb|pole|impactor)", re.I)
 DUMMY_FILE = re.compile(r"(dummy|hybrid_?iii|hiii|\bh3_|thor|occupant|\batd)", re.I)
 SET_FILE = re.compile(r"(^|[/_-])set[-_.]", re.I)
+# the weld record's kind (welds.u32's third word)
+WELD_KINDS = {"spotweld": 0, "rigid_body": 1, "weld_beam": 2, "tied_contact": 3}
 INSTRUMENT_PART = re.compile(r"accelerometer", re.I)
 READ = ("*KEYWORD", "*END", "*TITLE", "*COMMENT", "*NODE", "*ELEMENT_SHELL", "*ELEMENT_SOLID", "*ELEMENT_BEAM",
         "*ELEMENT_DISCRETE", "*ELEMENT_MASS", "*ELEMENT_INERTIA", "*PARAMETER", "*INCLUDE", "*DEFINE_TRANSFORMATION",
@@ -415,6 +418,7 @@ def main():
             weld.add(o)
     J = find_joins(deck, P, keep_set, weld, L, notes, links)
     joins = []
+    weld_f, weld_u = array("f"), array("I")
     for (pa, pb, kind, jt), r in sorted(J.items(), key=lambda kv: (kv[0][0], kv[0][1], kv[0][2], kv[0][3] or "")):
         pts = r["pts"]
         if len(pts) > 16:
@@ -422,7 +426,15 @@ def main():
         joint = None
         if kind == "joint":
             joint = dict(type=jt, axis=list(D.rot(R, r["axis"])) if r["axis"] else None)
-        joins.append(dict(a=pa, b=pb, kind=kind, count=r["count"], points_m=[T(p) for p in pts], joint=joint))
+        rec = dict(a=pa, b=pb, kind=kind, count=r["count"], points_m=[T(p) for p in pts], joint=joint)
+        if r["gaps"]:
+            g = sorted(x[1] * L for x in r["gaps"])
+            q = lambda f: g[min(len(g) - 1, int(f * len(g)))]
+            rec["gap_m"] = dict(p10=q(0.1), p50=q(0.5), p90=q(0.9), max=g[-1])
+            for p, gp in r["gaps"]:
+                weld_f.extend(T(p)); weld_f.append(gp * L)
+                weld_u.extend((r["ords"][0], r["ords"][1], WELD_KINDS[kind]))
+        joins.append(rec)
 
     # ---- notes on what was not read
     seen = {}
@@ -457,7 +469,7 @@ def main():
               "a part's added_mass_kg is everything on its nodes beyond its elements' mass (point masses, "
               "*ELEMENT_MASS_PART), not mass scaling"]
 
-    model = dict(format=1, name=name,
+    model = dict(format=2, name=name,
                  source=dict(deck=os.path.basename(a.deck), files=[os.path.relpath(p, deck.root) for p, _ in deck.files],
                              units=u["name"], axes="%s; up: %s; forward: %s; centre plane: %s; units: %s" % (
                                  D.frame_text(R), uhow, fhow, chow, u["how"])),
@@ -475,11 +487,15 @@ def main():
     for k in range(len(m_out)):
         nodes.extend((xyz_out[3 * k], xyz_out[3 * k + 1], xyz_out[3 * k + 2], m_out[k]))
     if sys.byteorder != "little":
-        nodes.byteswap(); tri_out.byteswap()
+        nodes.byteswap(); tri_out.byteswap(); weld_f.byteswap(); weld_u.byteswap()
     with open(os.path.join(a.out, "nodes.f32"), "wb") as f:
         nodes.tofile(f)
     with open(os.path.join(a.out, "tris.u32"), "wb") as f:
         tri_out.tofile(f)
+    with open(os.path.join(a.out, "welds.f32"), "wb") as f:
+        weld_f.tofile(f)
+    with open(os.path.join(a.out, "welds.u32"), "wb") as f:
+        weld_u.tofile(f)
     kinds = {}
     for j in joins:
         kinds[j["kind"]] = kinds.get(j["kind"], 0) + 1

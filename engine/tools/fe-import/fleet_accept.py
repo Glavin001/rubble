@@ -41,8 +41,9 @@ import subprocess
 import sys
 
 ROOT = "out/fe-import"
-OUT = ROOT + "/accept"
-BIN = "target/release/examples"
+OUT = os.environ.get("FE_ACCEPT_OUT") or ROOT + "/accept"
+# the examples where cargo put them (CARGO_TARGET_DIR when set)
+BIN = os.environ.get("FE_BIN") or os.path.join(os.environ.get("CARGO_TARGET_DIR", "target"), "release", "examples")
 MODELS = {
     "camry": "camry-2012-ccsa",
     "yaris": "yaris-2010-ccsa/2010-toyota-yaris-detailed-v2j",

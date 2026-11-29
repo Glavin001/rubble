@@ -938,3 +938,52 @@ face); **C9 edge** on the Rogue (its body's 77 skin nodes over 5.6 m²); **C9 co
 Yaris (as C1). Each needs nodes on the outer surface where the structure places them inside.
 The Taurus's rear cover now has 11 nodes against N3's 12 (its structure took 7 of its 6
 units; the skin's last unit has no centre-plane place).
+
+### 12.u Walls join within their own welds' gap (2026-11-29, `fe/frame`)
+
+**The rule (by construction).** The summary (format 2) carries every weld between two parts
+with the gap it spans (`welds.f32` / `welds.u32`, `fe-import.md` "The neutral summary"). A cut
+joins two walls of different parts when they lie within `cut::DEFAULT_TOL` (4 mm), or when a
+weld of that pair lies within `cut::WELD_THERE` (0.06 m) of where they meet and they lie within
+that weld's own gap plus `WELD_MARGIN` (1 mm) (`CutIndex::join_tol`, used by every cut: the
+members, the stations, the strengths). Links over `WELD_GAP_MAX` (30 mm: nodal rigid bodies
+through spacers and bolts) join parts, not walls. Evidence: the decks' own weld lengths, node
+pair to node pair (spot welds, p10 / p50 / p90 / max): Taurus 4.0 / 6.5 / 10.7 / 25.1 mm, Camry
+2.6 / 4.5 / 9.3 / 18.8, Rogue 3.0 / 4.7 / 7.7 / 72.5 (one); weld beams: Camry 1.0 / 1.6 / 2.4 /
+6.8, Rogue 1.2 / 1.7 / 2.8 / 8.8. One tolerance cannot hold both decks: the Taurus's flanges
+stand 4-8 mm apart, the Camry's weld beams 1-3 mm. Tests: `welded_walls_close_a_cell_within_their_own_weld_gap`
+(a hat 6 mm over its plate is one cell with its pair's welds there, none with another pair's,
+welds 0.3 m away or welds spanning 4 mm), `the_summary_carries_each_welds_gap`, `selftest.py`
+(every box car weld's gap as built, the weld files against the joins). `FE_WELD_JOIN=0`
+measures without (4 mm only); `FE_MEMBER_TOL` stays a measurement.
+
+**Measured** (format-2 summaries re-read from the decks, `fe_convert --coarse-only`, before =
+the same binary with `FE_WELD_JOIN=0`; park and S11 (`crash_ref --runs 2`) on the Camry and
+Taurus; local, not committed):
+
+| model | failed rules before → after | Y1 judged stations | N9 | P16 (mm) | parked 1 s | S11 crush (m) / t max (ms) / restitution / created (J) |
+|---|---|---|---|---|---|---|
+| 2012 Camry | none → none | 0.89-1.13 → 0.88-1.13 | 0.196 → 0.196 | 1.52 → 1.52 | 2.49 mm (`b29l`) | 0.648, 0.669 / 61, 64 / 0.22, 0.17 / 0 |
+| 2010 Yaris | B3 C1 C9 → B3 C1 C9 | 0.90-1.12 → 0.92-1.12 | 0.209 → 0.212 | 2.23 → 2.34 | - | - |
+| 2001 Taurus | B3 N3 N9 Y1 → B3 C1 C9 N3 P16 Y1 | 0.48-1.05 → 0.74-1.06 | 0.240 → 0.181 | 2.29 → 2.72 | 10.17 → 10.17 mm (`bprs0r`, the rear cover) | 0.904, 0.923 / 82, 83 / 0.13 / 0 → 0.849, 0.873 / 91, 93 / 0.19 / 0 |
+| 2020 Rogue | B3 C1 C9 → B3 C1 C9 | 0.87-1.13 → 0.83-1.18 | 0.205 → 0.211 | 2.24 → 2.24 | - | - |
+| 2007 Silverado | B3 C1 N6 → B2 B3 C1 N6 | 0.91-1.04 → 0.90-1.06 | 0.218 → 0.196 | 1.76 → 1.53 | - | - |
+
+The Camry's station table (z: ratio) before → after: 0.63: 0.91 → 0.88, 0.34: 0.92 → 0.91, 0.06:
+0.97 → 0.96, -0.22 to -1.07 unchanged (0.99-1.01), -1.36: 0.91, -1.64: 0.95 → 0.96, -1.92:
+0.93, -2.21: 0.96, -2.49: 0.98, -2.77: 0.98 → 0.97, -3.06: 0.89, -3.34: 1.02, -3.62: 1.13.
+
+**The Taurus after.** Y1's low stations at -0.39 and -0.69 (0.48, 0.56: the rails' welded halves
+read as strips) are 1.02 and 0.94; the one under the band is z -2.48 (0.74), where 298 of 572 kN
+has no chord crossing within reach (`FE_CHORD_DEBUG`): the roof side rails' strips at the C
+pillars (y 1.21-1.36, parts 73, 76, 92, 111, 114, 116, 161: 160 kN) and the rear floor pan's middle
+(y 0.40, parts 49, 59, 150: 134 kN), more than 0.25 m from any body node. `chord_members` finds
+15 cells it cannot chord (nodes on one side only within its reach: the front rails' tips at z
+-0.16 to -0.04, the rear floor rails at z -0.48 to -0.56), none at -2.48. Placement, not
+strength: the members first now take the Taurus body's nodes along its rails, and the roof
+rails and the rear floor have none (C1 0.132 → 0.176 m and C9 fail for the same reason: the skin
+nodes the members took). P16: the cradle (`lump_subframe`, 35.8 kg, carrying the 256 kg engine)
+on two front mount clusters sags 2.72 mm against 2.29 (its links unchanged, Σk cos² 2.156e7 against
+2.143e7: the carrier nodes' own walls on the moved body nodes). Not fixed in this round; the
+park drift's worst node is the rear bumper cover (`bprs0r`, 10.2 mm, the same before and after:
+the cover's own layout).

@@ -228,10 +228,10 @@ def build():
         welds = []
         for x in range(1600, 2000, 100):
             welds.append((c.nid_at(101 + k, (x, Y(450 * s), 305)), c.nid_at(110, (x, Y(450 * s), 300))))
-        J(101 + k, 110, "spotweld")
+        J(101 + k, 110, "spotweld", gap_m=0.005)
         for x in range(2900, 4500, 100):
             welds.append((c.nid_at(103 + k, (x, Y(550 * s), 305)), c.nid_at(110, (x, Y(550 * s), 300))))
-        J(103 + k, 110, "spotweld")
+        J(103 + k, 110, "spotweld", gap_m=0.005)
         c.cards.append("*CONSTRAINED_SPOTWELD\n" + "".join("%10d%10d\n" % w for w in welds))
         # sills x 1500..3200: section 100 x 150, bottom wall z = 302 over the floor edge (y 700..800)
         c.tube(111 + k, "x", (1500, Y(750 * s), 377), 1700, 100, 150, 34, T["sill"], RHO_STEEL)
@@ -239,7 +239,7 @@ def build():
             a, b = c.free_node((x, Y(750 * s), 300)), c.free_node((x, Y(750 * s), 302))
             c.beams.append((400, [a, b]))
             c.body(400, RHO_STEEL * math.pi / 4 * 36 * 2.0, (x, Y(750 * s), 301), [[0.0] * 3 for _ in range(3)])
-        J(110, 111 + k, "weld_beam")
+        J(110, 111 + k, "weld_beam", gap_m=0.002)
         # pillars z 460..1360, section 80 (x) x 60 (y) at y +-760; roof rails on top, x 1550..3300
         for j, x in enumerate((1550, 2600, 3300)):
             c.tube(131 + 2 * j + k, "z", (x, Y(760 * s), 460), 900, 80, 60, 18, T["pillar"], RHO_STEEL)
@@ -295,13 +295,13 @@ def build():
         c.nrb(153, end + sill); J(153, 111 + k, "rigid_body")
     c.cards.append("*CONSTRAINED_SPOTWELD\n" + "".join("%10d%10d\n" % (c.nid_at(153, (2600, Y(y), 302)), c.nid_at(110, (2600, Y(y), 300)))
                                                   for y in range(-650, 651, 100)))
-    J(110, 153, "spotweld")
+    J(110, 153, "spotweld", gap_m=0.002)
     # the floor's tunnel (a closed box on the floor's centre line, firewall to the seat cross
     # member): as in a real floor pan, what holds the 1 mm pan's middle up, not the pan alone
     c.tube(155, "x", (1500, Y(0), 377), 1050, 200, 150, 21, T["tunnel"], RHO_STEEL)
     c.cards.append("*CONSTRAINED_SPOTWELD\n" + "".join("%10d%10d\n" % (c.nid_at(155, (x, Y(0), 302)), c.nid_at(110, (x, Y(0), 300)))
                                                   for x in range(1600, 2501, 100)))
-    J(110, 155, "spotweld")
+    J(110, 155, "spotweld", gap_m=0.002)
     front = [c.nid_at(155, p) for p in c.tube_ring("x", (1500, Y(0), 377), 1050, 200, 150, 0.0)]
     c.nrb(155, front + [c.nid_at(120, (1500, Y(y), 400)) for y in (-50, 50)]); J(120, 155, "rigid_body")
     back = [c.nid_at(155, p) for p in c.tube_ring("x", (1500, Y(0), 377), 1050, 200, 150, 1.0)]
@@ -326,7 +326,7 @@ def build():
         c.tube(tw, "z", (3600, Y(550 * s), 417), 400, 100, 70, 8, T["tower"], RHO_STEEL)
         welds = [(c.nid_at(tw, p), c.nid_at(103 + k, (p[0], p[1], 415))) for p in c.tube_ring("z", (3600, Y(550 * s), 417), 400, 100, 70, 0.0)]
         c.cards.append("*CONSTRAINED_SPOTWELD\n" + "".join("%10d%10d\n" % w for w in welds))
-        J(tw, 103 + k, "spotweld")
+        J(tw, 103 + k, "spotweld", gap_m=0.002)
     # the engine bay's upper load path, as a real car has it: a strut tower on each front rail
     # over the axle, an upper rail (the apron's top) from the firewall forward over the tower
     # to a radiator support post on the rail's nose. The front rail is then the lower chord of a
@@ -346,7 +346,7 @@ def build():
             for p in c.tube_ring("z", (x0, Y(450 * s), 417), 300, 100, 70, 1.0):
                 if p[0] >= 150:
                     welds.append((c.nid_at(pid, p), c.nid_at(ur, (p[0], p[1], 719))))
-            J(pid, 101 + k, "spotweld"); J(pid, ur, "spotweld")
+            J(pid, 101 + k, "spotweld", gap_m=0.002); J(pid, ur, "spotweld", gap_m=0.002)
         # the upper rail's rear end on the firewall
         for z0, z1 in ((719, 700), (799, 800)):
             welds.append((c.nid_at(ur, (1500, Y(450 * s), z0)), c.nid_at(120, (1500, Y(450 * s), z1))))
@@ -362,7 +362,7 @@ def build():
         for p in c.tube_ring("y", (900, Y(-450), 831), 900, 100, 60, 0.0 if s < 0 else 1.0):
             if p[2] < 831:
                 welds.append((c.nid_at(156, p), c.nid_at(145 + k, (p[0], p[1], 799))))
-        J(156, 145 + k, "spotweld")
+        J(156, 145 + k, "spotweld", gap_m=0.002)
     c.cards.append("*CONSTRAINED_SPOTWELD\n" + "".join("%10d%10d\n" % w for w in welds))
     c.tube(154, "y", (3600, Y(-515), 360), 1030, 80, 80, 20, T["rcross"], RHO_STEEL)
     for s in (-1, 1):
@@ -491,7 +491,7 @@ def main():
     elements = sum(v["mass_kg"] for v in parts.values())
     flow = (sum((a1 - a0) * (s0 + s1) / 2 for (a0, s0), (a1, s1) in zip(CURVE, CURVE[1:]) if a1 <= 0.2)) / 0.2
     exp = dict(
-        format=1, deck="box_car.key", units="t, mm, s, N", axes="deck (x, y, z) -> rubble (-y, z, -x)",
+        format=2, deck="box_car.key", units="t, mm, s, N", axes="deck (x, y, z) -> rubble (-y, z, -x)",
         origin_deck_mm=dict(front_axle_x=900.0, centre_plane_y=YC, ground_z=ZG),
         mass=dict(total_kg=Mt * 1e3, cg_m=tf(cg), inertia_kgm2=inertia,
                   layers_kg=dict(elements=elements, part_added=50.0, point=10.0, excluded=wall_mass * 1e3)),

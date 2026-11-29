@@ -1,5 +1,5 @@
 {
- "format": 1,
+ "format": 2,
  "deck": "box_car.key",
  "units": "t, mm, s, N",
  "axes": "deck (x, y, z) -> rubble (-y, z, -x)",
@@ -388,17 +388,20 @@
   {
    "a": 101,
    "b": 107,
-   "kind": "spotweld"
+   "kind": "spotweld",
+   "gap_m": 0.002
   },
   {
    "a": 101,
    "b": 110,
-   "kind": "spotweld"
+   "kind": "spotweld",
+   "gap_m": 0.005
   },
   {
    "a": 101,
    "b": 115,
-   "kind": "spotweld"
+   "kind": "spotweld",
+   "gap_m": 0.002
   },
   {
    "a": 101,
@@ -408,17 +411,20 @@
   {
    "a": 102,
    "b": 108,
-   "kind": "spotweld"
+   "kind": "spotweld",
+   "gap_m": 0.002
   },
   {
    "a": 102,
    "b": 110,
-   "kind": "spotweld"
+   "kind": "spotweld",
+   "gap_m": 0.005
   },
   {
    "a": 102,
    "b": 116,
-   "kind": "spotweld"
+   "kind": "spotweld",
+   "gap_m": 0.002
   },
   {
    "a": 102,
@@ -428,12 +434,14 @@
   {
    "a": 103,
    "b": 105,
-   "kind": "spotweld"
+   "kind": "spotweld",
+   "gap_m": 0.002
   },
   {
    "a": 103,
    "b": 110,
-   "kind": "spotweld"
+   "kind": "spotweld",
+   "gap_m": 0.005
   },
   {
    "a": 103,
@@ -443,12 +451,14 @@
   {
    "a": 104,
    "b": 106,
-   "kind": "spotweld"
+   "kind": "spotweld",
+   "gap_m": 0.002
   },
   {
    "a": 104,
    "b": 110,
-   "kind": "spotweld"
+   "kind": "spotweld",
+   "gap_m": 0.005
   },
   {
    "a": 104,
@@ -458,22 +468,26 @@
   {
    "a": 107,
    "b": 145,
-   "kind": "spotweld"
+   "kind": "spotweld",
+   "gap_m": 0.002
   },
   {
    "a": 108,
    "b": 146,
-   "kind": "spotweld"
+   "kind": "spotweld",
+   "gap_m": 0.002
   },
   {
    "a": 110,
    "b": 111,
-   "kind": "weld_beam"
+   "kind": "weld_beam",
+   "gap_m": 0.002
   },
   {
    "a": 110,
    "b": 112,
-   "kind": "weld_beam"
+   "kind": "weld_beam",
+   "gap_m": 0.002
   },
   {
    "a": 110,
@@ -493,12 +507,14 @@
   {
    "a": 110,
    "b": 153,
-   "kind": "spotweld"
+   "kind": "spotweld",
+   "gap_m": 0.002
   },
   {
    "a": 110,
    "b": 155,
-   "kind": "spotweld"
+   "kind": "spotweld",
+   "gap_m": 0.002
   },
   {
    "a": 111,
@@ -533,12 +549,14 @@
   {
    "a": 115,
    "b": 145,
-   "kind": "spotweld"
+   "kind": "spotweld",
+   "gap_m": 0.002
   },
   {
    "a": 116,
    "b": 146,
-   "kind": "spotweld"
+   "kind": "spotweld",
+   "gap_m": 0.002
   },
   {
    "a": 120,
@@ -648,12 +666,14 @@
   {
    "a": 145,
    "b": 156,
-   "kind": "spotweld"
+   "kind": "spotweld",
+   "gap_m": 0.002
   },
   {
    "a": 146,
    "b": 156,
-   "kind": "spotweld"
+   "kind": "spotweld",
+   "gap_m": 0.002
   },
   {
    "a": 153,

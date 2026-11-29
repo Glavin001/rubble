@@ -357,3 +357,79 @@ fn yields_come_from_the_real_sections() {
         assert!((0.75..=1.25).contains(&x.ratio), "station at z {}: ratio {}", x.z_m, x.ratio);
     }
 }
+
+/// A hat section's flanges 6 mm (mid-surface to mid-surface) over its closing plate, 0.2 m
+/// along the car: its walls as a cut at z = 0 sees them, and welds at the flanges' middles
+/// every 40 mm (gap 6 mm, the pair `weld_pair`, at `weld_y`).
+fn hat_on_plate(weld_pair: [u32; 2], weld_z: f32) -> fe_import::cut::CutIndex {
+    let hat = [[-0.06, 0.0], [-0.03, 0.0], [-0.03, 0.05], [0.03, 0.05], [0.03, 0.0], [0.06, 0.0]];
+    let plate = [[-0.08, -0.006], [0.0, -0.006], [0.08, -0.006]];
+    let mut m = fe_import::cut::CutMesh::default();
+    for (part, line) in [(0u32, &hat[..]), (1u32, &plate[..])] {
+        let base = m.positions.len() as u32;
+        for p in line {
+            m.positions.push([p[0], p[1], -0.1]);
+            m.positions.push([p[0], p[1], 0.1]);
+        }
+        for k in 0..line.len() as u32 - 1 {
+            let (a, b, c, d) = (base + 2 * k, base + 2 * k + 1, base + 2 * k + 2, base + 2 * k + 3);
+            m.triangles.push([a, c, b]);
+            m.triangles.push([b, c, d]);
+            m.tri_part.push(part);
+            m.tri_part.push(part);
+        }
+    }
+    m.part_thickness_m = vec![0.0015; 2];
+    m.part_flow_pa = vec![3.5e8; 2];
+    m.part_yield_pa = vec![3.0e8; 2];
+    m.part_e_pa = vec![2.1e11; 2];
+    m.part_cs = vec![[0.0, 0.0]; 2];
+    m.part_steel = vec![true; 2];
+    for x in [-0.045f32, 0.045] {
+        for k in 0..5 {
+            m.welds.push(([x, -0.003, weld_z - 0.08 + 0.04 * k as f32], 0.006, weld_pair));
+        }
+    }
+    fe_import::cut::CutIndex::new(m)
+}
+
+fn cells_at_z0(index: &fe_import::cut::CutIndex) -> usize {
+    use fe_import::cut::{CutOptions, Plane, DEFAULT_TOL};
+    let o = CutOptions { half: [0.2, 0.2], tol: DEFAULT_TOL, connected: false, parts: None };
+    index.cut(&Plane::new(DVec3::ZERO, DVec3::Z), &o).graph.cells
+}
+
+/// Walls of two welded parts 6 mm apart (past the 4 mm every wall joins within) close into one
+/// cell when the deck's welds join those two parts there, with the gap their welds span; not
+/// when the welds join other parts, nor when the nearest weld of the pair is 0.3 m away
+/// (rulebook 12.u).
+#[test]
+fn welded_walls_close_a_cell_within_their_own_weld_gap() {
+    assert_eq!(cells_at_z0(&hat_on_plate([0, 1], 0.0)), 1, "a hat welded to its plate 6 mm away is a closed cell");
+    assert_eq!(cells_at_z0(&hat_on_plate([0, 2], 0.0)), 0, "welds of another pair do not join these walls");
+    assert_eq!(cells_at_z0(&hat_on_plate([0, 1], 0.3)), 0, "welds 0.3 m away do not join the walls here");
+    let mut far = hat_on_plate([0, 1], 0.0).mesh;
+    for w in &mut far.welds {
+        w.1 = 0.004;
+    }
+    assert_eq!(cells_at_z0(&fe_import::cut::CutIndex::new(far)), 0, "welds spanning 4 mm do not join walls 6 mm apart");
+}
+
+/// The box car's summary carries its welds (format 2): the rails' spot welds span the 5 mm the
+/// deck builds them with, the sills' weld beams 2 mm.
+#[test]
+fn the_summary_carries_each_welds_gap() {
+    let s = summary();
+    assert_eq!(s.model.format, 2);
+    let pi = |id: i64| s.part_index[&id] as u32;
+    let gaps = |a: i64, b: i64| -> Vec<f32> {
+        let key = [pi(a).min(pi(b)), pi(a).max(pi(b))];
+        s.welds.iter().filter(|w| w.parts == key).map(|w| w.gap_m).collect()
+    };
+    let rail = gaps(101, 110);
+    assert_eq!(rail.len(), 4);
+    assert!(rail.iter().all(|g| (g - 0.005).abs() < 1e-6), "{rail:?}");
+    let sill = gaps(110, 111);
+    assert_eq!(sill.len(), 18);
+    assert!(sill.iter().all(|g| (g - 0.002).abs() < 1e-6), "{sill:?}");
+}

@@ -124,20 +124,34 @@ def node_links(deck, P):
 
 def find_joins(deck, P, keep, weld, L, notes, links):
     """All joins between kept parts (ordinals in keep). weld: ordinals of spot-weld parts.
-    L: metres per deck length unit. Returns {(a pid, b pid, kind, joint type): dict(count, pts, axis)}."""
+    L: metres per deck length unit. Returns {(a pid, b pid, kind, joint type): dict(count, pts, axis,
+    gaps, ords)}: `gaps` per weld (spot weld, weld set, nodal rigid body, weld beam or hex, tied
+    contact) its point and the gap it spans in deck units (the two parts' nearest nodes in it, a
+    weld element's end to end, a tied node to its master node); `ords` the pair's ordinals."""
     X, nid = deck.xyz, deck.node_id
     J, dropped = {}, {}
     pos = lambda i: (X[3 * i], X[3 * i + 1], X[3 * i + 2])
 
-    def add(oa, ob, kind, pt, jt=None, axis=None):
+    def add(oa, ob, kind, pt, jt=None, axis=None, gap=None):
         if oa == ob:
             return
         if oa not in keep or ob not in keep:
             dropped[kind] = dropped.get(kind, 0) + 1
             return
         a, b = sorted((P.pids[oa], P.pids[ob]))
-        r = J.setdefault((a, b, kind, jt), dict(count=0, pts=[], axis=axis))
+        r = J.setdefault((a, b, kind, jt), dict(count=0, pts=[], axis=axis, gaps=[], ords=tuple(sorted((oa, ob)))))
         r["count"] += 1; r["pts"].append(pt)
+        if gap is not None:
+            r["gaps"].append((pt, gap))
+
+    def dd(p, q):
+        return math.sqrt(sum((p[k] - q[k]) ** 2 for k in range(3)))
+
+    def set_gap(idx, ou, ov):
+        """The gap a weld set spans between parts ou and ov: the nearest pair of their nodes in it."""
+        A = [i for i in idx if ou in elem_parts(i)]
+        B = [i for i in idx if ov in elem_parts(i)]
+        return min((dd(pos(i), pos(j)) for i in A for j in B), default=None)
 
     mo = P.mass_only   # copies that carry only a point mass are not element membership
     elem_parts = lambda i: sorted({o for (o, _) in P.owners(i) if o in keep and o not in mo.get(i, ())})
@@ -165,7 +179,7 @@ def find_joins(deck, P, keep, weld, L, notes, links):
             mid = tuple((pa + pb) / 2 for pa, pb in zip(pos(ia), pos(ib)))
             for oa in parts_of(ia):
                 for ob in parts_of(ib):
-                    add(oa, ob, "spotweld", mid)
+                    add(oa, ob, "spotweld", mid, gap=dd(pos(ia), pos(ib)))
     for ns in deck.weld_spot_sets:
         idx = [nid[n] for n in deck.node_sets.get(ns, []) if n in nid]
         ps = sorted({o for i in idx for o in parts_of(i)})
@@ -173,7 +187,7 @@ def find_joins(deck, P, keep, weld, L, notes, links):
             c = tuple(sum(pos(i)[k] for i in idx) / len(idx) for k in range(3))
             for u in range(len(ps)):
                 for v in range(u + 1, len(ps)):
-                    add(ps[u], ps[v], "spotweld", c)
+                    add(ps[u], ps[v], "spotweld", c, gap=set_gap(idx, ps[u], ps[v]))
     # nodal rigid bodies, merged rigid bodies
     for idx in nrb_nodes:
         ps = sorted({o for i in idx for o in elem_parts(i)})
@@ -181,7 +195,7 @@ def find_joins(deck, P, keep, weld, L, notes, links):
             c = tuple(sum(pos(i)[k] for i in idx) / len(idx) for k in range(3))
             for u in range(len(ps)):
                 for v in range(u + 1, len(ps)):
-                    add(ps[u], ps[v], "rigid_body", c)
+                    add(ps[u], ps[v], "rigid_body", c, gap=set_gap(idx, ps[u], ps[v]))
     for (pm, ps_) in deck.rigid_bodies:
         if pm in P.ord and ps_ in P.ord:
             nodes = P.nodes[P.ord[ps_]]
@@ -303,7 +317,10 @@ def find_joins(deck, P, keep, weld, L, notes, links):
             far += max(x[0] for x in opts[0] if x[1] == pa) > (NEAR_M / L) ** 2 or \
                 max(x[0] for x in opts[1] if x[1] == pb) > (NEAR_M / L) ** 2
             mid = tuple(sum(X[3 * i + k] for g in ends for i in g) / sum(len(g) for g in ends) for k in range(3))
-            add(pa, pb, "weld_beam", mid)
+            # the gap the weld spans: from one end's centre to the other's (a beam's length, a
+            # hex's height)
+            ca, cb = [tuple(sum(X[3 * i + k] for i in g) / len(g) for k in range(3)) for g in ends]
+            add(pa, pb, "weld_beam", mid, gap=dd(ca, cb))
         else:
             unresolved += 1
     if welds:
@@ -316,7 +333,7 @@ def find_joins(deck, P, keep, weld, L, notes, links):
         if b[1] >= 0:
             tied_n += 1
             tied_far += b[0] > (NEAR_M / L) ** 2
-            add(own, b[1], "tied_contact", (X[3 * i], X[3 * i + 1], X[3 * i + 2]))
+            add(own, b[1], "tied_contact", (X[3 * i], X[3 * i + 1], X[3 * i + 2]), gap=math.sqrt(b[0]))
     if tq:
         notes.append("tied-contact slave nodes: %d, %d within %g mm of a master part's node (%d of them beyond %g mm)"
                      % (len(tq), tied_n, TIE_M * 1e3, tied_far, NEAR_M * 1e3))

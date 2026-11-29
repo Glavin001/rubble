@@ -38,6 +38,9 @@ pub struct CutMesh {
     /// The cuts count this part's steel: a deformable metal shell, not excluded, with a gauge
     /// and a flow stress.
     pub part_steel: Vec<bool>,
+    /// The deck's welds (point, the gap it spans in m, the two parts a < b): where two parts'
+    /// walls are joined beyond `CutOptions::tol` ([`CutIndex::join_tol`]).
+    pub welds: Vec<([f32; 3], f32, [u32; 2])>,
 }
 
 /// A plane through `origin` with unit `normal`; `u`, `v` span it (`u` horizontal where it
@@ -102,6 +105,18 @@ impl Default for CutOptions<'_> {
 /// ends to the nearest shell node within 4 mm (`fe_load_path.py` `TIE_MM`). Walls within
 /// this are joined.
 pub const DEFAULT_TOL: f64 = 0.004;
+
+/// Two parts welded to each other "there": a weld of theirs within this of the point (m; 1.2 ×
+/// half the widest weld pitch the decks use, 0.10 m, plus the flange's edge 10 mm off the weld
+/// line, so a cut between two welds still sees one).
+pub const WELD_THERE: f64 = 0.06;
+/// Their walls meet within that weld's own gap plus this (m: the cut's chord of a curved
+/// flange against the weld's node-to-node length).
+pub const WELD_MARGIN: f64 = 0.001;
+/// A link longer than this is not a flange's weld (m): nodal rigid bodies through spacers and
+/// bolts join parts, not two walls of one section. Every spot weld of the five decks is under it
+/// (the Taurus's longest 25 mm).
+pub const WELD_GAP_MAX: f64 = 0.03;
 
 /// One cut segment in plane coordinates (m) and its part.
 #[derive(Clone, Copy, Debug)]
@@ -199,6 +214,9 @@ pub struct CutIndex {
     inv: f64,
     cells: HashMap<[i32; 3], (u32, u32)>,
     items: Vec<u32>,
+    /// The welds (index into `mesh.welds`) by `WELD_THERE` cell; empty with `FE_WELD_JOIN=0`
+    /// (measuring only: every wall joins within `tol` alone, as before format 2).
+    weld_cells: HashMap<[i32; 3], Vec<u32>>,
 }
 
 fn cell_of(inv: f64, p: [f32; 3]) -> [i32; 3] {
@@ -255,7 +273,55 @@ impl CutIndex {
                 }
             }
         }
-        CutIndex { mesh, inv, cells, items }
+        let mut weld_cells: HashMap<[i32; 3], Vec<u32>> = HashMap::new();
+        if std::env::var("FE_WELD_JOIN").map_or(true, |v| v != "0") {
+            for (i, w) in mesh.welds.iter().enumerate() {
+                if (w.1 as f64) <= WELD_GAP_MAX && w.2[0] != w.2[1] {
+                    weld_cells.entry(cell_of(1.0 / WELD_THERE, w.0)).or_default().push(i as u32);
+                }
+            }
+        }
+        CutIndex { mesh, inv, cells, items, weld_cells }
+    }
+
+    /// How close two walls of parts `a` and `b` meeting at `p` must be to join: `base`, or
+    /// where the two parts are welded to each other within `WELD_THERE` of `p`, the largest gap
+    /// those welds span plus `WELD_MARGIN` (a flange welded to its closing plate 6 mm away,
+    /// mid-surface to mid-surface, closes the cell its welds close).
+    pub fn join_tol(&self, a: u32, b: u32, p: DVec3, base: f64) -> f64 {
+        if a == b || self.weld_cells.is_empty() {
+            return base;
+        }
+        let key = [a.min(b), a.max(b)];
+        let c = cell_of(1.0 / WELD_THERE, p.as_vec3().to_array());
+        let mut best = base;
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                for dz in -1..=1 {
+                    if let Some(v) = self.weld_cells.get(&[c[0] + dx, c[1] + dy, c[2] + dz]) {
+                        for &i in v {
+                            let w = &self.mesh.welds[i as usize];
+                            if w.2 == key {
+                                let q = DVec3::new(w.0[0] as f64, w.0[1] as f64, w.0[2] as f64);
+                                if q.distance(p) <= WELD_THERE {
+                                    best = best.max(w.1 as f64 + WELD_MARGIN);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        best
+    }
+
+    /// The grid's reach for [`CutIndex::join_tol`] at `base`.
+    fn join_reach(&self, base: f64) -> f64 {
+        if self.weld_cells.is_empty() {
+            base
+        } else {
+            base.max(WELD_GAP_MAX + WELD_MARGIN)
+        }
     }
 
     pub fn triangles(&self) -> usize {
@@ -308,11 +374,13 @@ impl CutIndex {
     pub fn cut(&self, pl: &Plane, o: &CutOptions) -> Section {
         let segs = self.segments(pl, o);
         let walls = chain(&segs);
-        let g0 = Graph::build(&walls, o.tol);
+        let reach = self.join_reach(o.tol);
+        let tolf = |a: u32, b: u32, p: [f64; 2]| self.join_tol(a, b, pl.at(p), o.tol);
+        let g0 = Graph::build_with(&walls, reach, &tolf);
         let near0 = g0.nearest(&walls, [0.0, 0.0]);
         let (walls, seed) = match (o.connected, near0) {
             (true, Some((w, _))) => {
-                let keep = cut_graph::connected(&walls, w, o.tol);
+                let keep = cut_graph::connected_with(&walls, w, reach, &tolf);
                 let mut kept = Vec::new();
                 let mut seed = 0;
                 for (i, p) in walls.into_iter().enumerate() {
@@ -327,7 +395,7 @@ impl CutIndex {
             }
             (_, s) => (walls, s.map(|x| x.0)),
         };
-        let graph = if o.connected { Graph::build(&walls, o.tol) } else { g0 };
+        let graph = if o.connected { Graph::build_with(&walls, reach, &tolf) } else { g0 };
         let all: Vec<usize> = (0..walls.len()).collect();
         let parts = self.part_walls(&walls, &all);
         let stats = self.stats(&walls, &all, |_| true);

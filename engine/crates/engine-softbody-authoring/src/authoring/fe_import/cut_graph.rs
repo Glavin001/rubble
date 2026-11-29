@@ -8,6 +8,10 @@
 //! rail's tube, a hat on its closing plate, a sill's outer, inner and side panel. Bridges
 //! and the trees hanging off cells (flanges, a floor between two sills) are open walls.
 //! Three walls ending at one point are one vertex, so a branch is not a cycle.
+//!
+//! The tolerance may depend on the two walls' parts and where they meet
+//! ([`Graph::build_with`]): two sheets welded to each other there meet within the gap their
+//! own welds span (`cut::CutIndex::join_tol`; rulebook 12.u).
 
 use super::cut::{dist, Polyline};
 use std::collections::HashMap;
@@ -137,7 +141,13 @@ impl Graph {
     }
 
     pub fn build(walls: &[Polyline], tol: f64) -> Graph {
-        let grid = SegGrid::new(walls, tol);
+        Graph::build_with(walls, tol, &|_, _, _| tol)
+    }
+
+    /// As [`Graph::build`], two walls meeting within `tol(part a, part b, point)` (never past
+    /// `reach`, the grid's reach).
+    pub fn build_with(walls: &[Polyline], reach: f64, tol: &dyn Fn(u32, u32, [f64; 2]) -> f64) -> Graph {
+        let grid = SegGrid::new(walls, reach);
         let arc: Vec<Vec<f64>> = walls.iter().map(arcs).collect();
         // anchors: (wall, arc position); the first 2 per wall are its ends (open walls)
         let mut anchors: Vec<(usize, f64)> = Vec::new();
@@ -159,27 +169,31 @@ impl Graph {
                 let p = if e == 0 { pl.pts[0] } else { *pl.pts.last().unwrap() };
                 let s_self = if e == 0 { 0.0 } else { len };
                 // per wall the nearest hit within tol: (distance, arc position)
-                let mut hit: std::collections::BTreeMap<usize, (f64, f64)> = Default::default();
+                let mut hit: std::collections::BTreeMap<usize, (f64, f64, f64)> = Default::default();
                 for &(w2, k) in grid.at(p) {
                     let (w2, k) = (w2 as usize, k as usize);
                     let n2 = walls[w2].pts.len();
                     let (a, b) = (walls[w2].pts[k], walls[w2].pts[(k + 1) % n2]);
                     let (d, t) = seg_point(a, b, p);
                     let s = arc[w2][k] + t * (arc[w2][k + 1] - arc[w2][k]);
-                    if d > tol || (w2 == w && (s - s_self).abs() < OWN_ARC) {
+                    if d > reach || (w2 == w && (s - s_self).abs() < OWN_ARC) {
                         continue;
                     }
-                    let e = hit.entry(w2).or_insert((d, s));
+                    let tl = tol(pl.part, walls[w2].part, p);
+                    if d > tl {
+                        continue;
+                    }
+                    let e = hit.entry(w2).or_insert((d, s, tl));
                     if d < e.0 {
-                        *e = (d, s);
+                        *e = (d, s, tl);
                     }
                 }
-                for (w2, (_, s)) in hit {
+                for (w2, (_, s, tl)) in hit {
                     let l2 = *arc[w2].last().unwrap();
                     let me = end_anchor[w][e];
-                    if !walls[w2].closed && s <= tol {
+                    if !walls[w2].closed && s <= tl {
                         joins.push((me, end_anchor[w2][0]));
-                    } else if !walls[w2].closed && s >= l2 - tol {
+                    } else if !walls[w2].closed && s >= l2 - tl {
                         joins.push((me, end_anchor[w2][1]));
                     } else {
                         anchors.push((w2, s));
@@ -327,7 +341,12 @@ fn mark_cells(nv: usize, edges: &mut [Edge]) -> (usize, usize) {
 /// Walls within `tol` of the seed wall, transitively (any segment of one within `tol` of
 /// any segment of the other).
 pub fn connected(walls: &[Polyline], seed: usize, tol: f64) -> Vec<bool> {
-    let grid = SegGrid::new(walls, tol);
+    connected_with(walls, seed, tol, &|_, _, _| tol)
+}
+
+/// As [`connected`], with the tolerance of [`Graph::build_with`] (at the nearer segment's start).
+pub fn connected_with(walls: &[Polyline], seed: usize, reach: f64, tol: &dyn Fn(u32, u32, [f64; 2]) -> f64) -> Vec<bool> {
+    let grid = SegGrid::new(walls, reach);
     let mut keep = vec![false; walls.len()];
     keep[seed] = true;
     let mut st = vec![seed];
@@ -341,7 +360,8 @@ pub fn connected(walls: &[Polyline], seed: usize, tol: f64) -> Vec<bool> {
                 }
                 let n2 = walls[w2].pts.len();
                 let s2 = (walls[w2].pts[k as usize], walls[w2].pts[(k as usize + 1) % n2]);
-                if seg_seg((a, b), s2) <= tol {
+                let d = seg_seg((a, b), s2);
+                if d <= reach && d <= tol(walls[w].part, walls[w2].part, a) {
                     keep[w2] = true;
                     st.push(w2);
                 }
