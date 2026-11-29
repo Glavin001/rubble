@@ -211,7 +211,7 @@ def close(ob, prep, thick, pinch, back_seen, inner_ratio, collection, seen_any=N
                                "max": round(float(ts.max()) * 1e3, 2)}
     out["clamped_vertices"] = vs._clamp(V, F, t, n_out, even, sheet)
     out["bend_clamped_vertices"] = _bend_clamp(V, F, t, n_out, even, sv)
-    Vin, Fin, rims = [], [], []
+    Vin, Fin, rims, gone = [], [], [], []
     base = len(V)
     fo = np.argsort(iinv, kind="stable")
     fstart = np.searchsorted(iinv[fo], np.arange(nisl + 1))
@@ -269,6 +269,12 @@ def close(ob, prep, thick, pinch, back_seen, inner_ratio, collection, seen_any=N
             Wk, Gk, inner_of = _join(Wi, remap[Fs], used.copy(), pinch, base)
             rim = _rim(open_dir, inner_of)
             out["thinned_islands"] = out.get("thinned_islands", 0) + 1
+        else:
+            if _volume(V, Wk, base, np.concatenate([Fs, Gk[:, ::-1], rim])) < 0:
+                # still inside out at a tenth of its thickness (a speck folded on itself):
+                # not drawn
+                gone.append(i)
+                continue
         Vin.append(Wk)
         Fin.append(Gk[:, ::-1])
         rims.append(rim)
@@ -278,6 +284,10 @@ def close(ob, prep, thick, pinch, back_seen, inner_ratio, collection, seen_any=N
             vs._replace(ob, V, F)
         return out
     Gi, rim = np.concatenate(Fin), np.concatenate(rims)
+    if gone:
+        F = F[~np.isin(iinv, gone)]
+        out["outer_triangles"] = int(len(F))
+        out["inside_out_pieces_dropped"] = len(gone)
     vs._replace(ob, np.concatenate([V] + Vin), np.concatenate([F, Gi, rim]))
     out["inner_triangles"] = int(len(Gi))
     out["wall_triangles"] = int(len(rim))

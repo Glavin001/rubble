@@ -401,7 +401,7 @@ python3 -I engine/tools/fe-import/selftest_visual.py
 It writes `OUT_DIR/<name>.glb` (Rubble's axes, metres), `visual.json`, `groups.json` (FE part ->
 physics part, and how it was decided) and with `--stills` `stills/*.png`. `fe_visual.py` is
 standard library; the geometry runs in Blender (`blender_fe_visual.py` with `_vis`, `_mesh`,
-`_mat`, `_check`, `_sheet`, `_solid`; stills `blender_fe_visual_stills.py` and `_stills_solid`);
+`_mat`, `_check`, `_sheet`, `_solid`, `_close`, `_budget`; stills `blender_fe_visual_stills.py` and `_stills_solid`);
 classification and naming are
 `fe_visual_classify.py` and `fe_visual_groups.py`, used by both sides.
 
@@ -548,10 +548,13 @@ outer face), border vertices merged, locked seam vertices, rim triangles
 mean, p99, max over vertices and face centroids), the share of the seen area facing the way it
 was seen (`outward_share`) and the share the decimation keeps facing the FE surface's way; and
 `solid`: outer, inner and rim triangles, drawn thickness (min, median, max before the gap
-clamp), vertices clamped, edges split, faces turned, pieces kept as FE solids, inner faces
-made finer or copied, **open edges (in one triangle), non-manifold edges (in three or more),
+clamp), vertices clamped (by the gap and by the bend), edges split, faces turned, pieces kept
+as closed solids and turned out, unseen pieces dropped, border vertices and those pinched,
+sheets whose back is unseen, inner faces made finer or copied, inner vertices pulled behind,
+pieces drawn thinner, **open edges (in one triangle), non-manifold edges (in three or more),
 misoriented edges (two triangles wound alike), islands and closed islands, signed volume and
-islands of negative volume (inward)**, and `inner_poking`: samples of the inner and rim faces
+islands of negative volume (inward), each named by its FE part (`negative_islands`)**, and
+`inner_poking` (its worst samples named by FE part): samples of the inner and rim faces
 lying in front of the nearest outer face of their own sheet (and, apart, of another sheet:
 where one sheet ends on another its inner face lies in front of that one by construction).
 Whole model: triangles (summary, drawable, kept, final, outer, inner, rim as `edge_walls`,
@@ -574,13 +577,15 @@ are unchanged; an inner vertex binds like the outer vertex it was offset from.
 
 `selftest_visual.py` runs the box car twice at a 6,000-triangle budget: default groups are the
 reduction's (body, two doors, hood, engine, four wheels; the reduction's report gives the
-same); 17,248 -> 5,982 triangles (494 rim); bounding box exact; doors, hood and tyres face out
-(0.990-1.000 of their seen area); the box car's planes decimate with 0.000 mm surface error
-both ways; every mesh closed (0 open, non-manifold and misoriented edges), every solid of
-positive volume, no inner face in front of its own outer face, paint at least 2 mm, the door's
-and hood's volume over area within their drawn thickness (2.0-2.2 mm) and their inner faces
-under half their outer faces' triangles; 0 coincident pairs; byte-identical geometry on the
-second run. PASS, 2 s.
+same); 17,248 -> 5,832 triangles (4,654 outer, 828 inner, 350 rim); bounding box exact;
+doors, hood and tyres face out (0.990-1.000 of their seen area); the box car's planes decimate
+with 0.000 mm surface error both ways (paint within 1 mm); every mesh closed (0 open,
+non-manifold and misoriented edges), every solid of positive volume, no inner face in front of
+its own outer face (none past 2 mm either), paint at least 2 mm, no mesh clustered into shards,
+the body's closing spent by what is seen (67 of 209 border vertices pinched, inner faces and
+rims 965 against 2,307 outer: at most 0.6), the door's and hood's volume over area within their
+drawn thickness and their inner faces under half their outer faces' triangles; 0 coincident
+pairs; byte-identical geometry on the second run. PASS, 2 s.
 
 ### Real models (2026-11-28, local, not committed; 300 k budget, the reduction's groups)
 
