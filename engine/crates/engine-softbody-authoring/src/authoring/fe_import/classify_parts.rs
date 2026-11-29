@@ -21,6 +21,40 @@ pub(super) struct Sorter<'a> {
     zr: f64,
     w: f64,
     h: f64,
+    /// The windscreen's base along the car ([`windscreen_base`]), when the model has one.
+    cowl_z: Option<f64>,
+}
+
+/// A hood's height over its lesser plan extent at most this: a panel (the five models' hoods
+/// 0.21-0.26 of it), not a bar or a box.
+pub const HOOD_DEPTH: f64 = 0.6;
+
+/// The windscreen's base along the car (m): the front end of the largest glass part that is
+/// centred and high (half the car's height and up, its centroid within a tenth of the width of
+/// the centre plane, in the front half of the wheelbase, 0.4 m2 or more); its frontmost point is
+/// where it meets the cowl, and a hood lies ahead. None when no pane is found (the rule then
+/// stands without it).
+fn windscreen_base(s: &super::summary::Summary, w: f64, h: f64, mid_z: f64) -> Option<f64> {
+    let mut best: Option<(f64, f64)> = None;
+    for fp in &s.model.parts {
+        if !fp.is_glass() || fp.excluded.is_some() {
+            continue;
+        }
+        let c = fp.centroid();
+        let a = fp.area_m2.unwrap_or(0.0);
+        if c.x.abs() >= 0.1 * w || c.y < 0.5 * h || a < 0.4 || c.z < mid_z {
+            continue;
+        }
+        // the front one of the two big centred panes (windscreen, backlight)
+        let score = c.z;
+        if std::env::var("FE_CLASS_DEBUG").is_ok() {
+            eprintln!("windscreen candidate {}: {a:.2} m2 at {c:.2}, front {:.2}", fp.name, fp.hi().z);
+        }
+        if best.is_none_or(|(b, _)| score > b) {
+            best = Some((score, fp.hi().z));
+        }
+    }
+    best.map(|b| b.1)
 }
 
 /// A component's mass, centroid, box.
@@ -42,7 +76,9 @@ impl<'a> Sorter<'a> {
         let m = &cx.s.model;
         let zf = wheels.iter().map(|w| w.centre.z).fold(f64::MIN, f64::max);
         let zr = wheels.iter().map(|w| w.centre.z).fold(f64::MAX, f64::min);
-        Sorter { cx, wheels, class, host, reason, groups: Vec::new(), lump_seeds: Vec::new(), zf, zr, w: m.width_m.max(1.0), h: m.height_m.max(0.8) }
+        let (w, h) = (m.width_m.max(1.0), m.height_m.max(0.8));
+        let cowl_z = windscreen_base(cx.s, w, h, 0.5 * (zf + zr));
+        Sorter { cx, wheels, class, host, reason, groups: Vec::new(), lump_seeds: Vec::new(), zf, zr, w, h, cowl_z }
     }
 
     fn ext(&self, parts: &[usize]) -> Ext {
@@ -93,7 +129,12 @@ impl<'a> Sorter<'a> {
             return Some(("door", format!("{at}: on the side between the axles (door)")));
         }
         let centred = c.x.abs() < 0.1 * w;
-        if light && e.m >= 3.0 && centred && c.z > zf - 0.5 && c.y >= 0.5 * h && sz.x >= 0.45 * w && sz.z >= 0.35 {
+        // a hood is a panel ahead of the windscreen's base (the cowl): the 2010 Yaris's
+        // instrument-panel cross-car beam (23 kg, 1.35 x 0.62 x 0.45 m, under the windscreen
+        // inside the cabin) passed the rest of the rule and took the slot from its real hood
+        let panel = sz.y <= HOOD_DEPTH * sz.x.min(sz.z);
+        let ahead = self.cowl_z.is_none_or(|zc| c.z > zc);
+        if light && e.m >= 3.0 && centred && c.z > zf - 0.5 && c.y >= 0.5 * h && sz.x >= 0.45 * w && sz.z >= 0.35 && panel && ahead {
             return Some(("hood", format!("{at}: wide, on top, ahead of the front axle less 0.5 m (hood)")));
         }
         if light && e.m >= 3.0 && centred && c.z < zr + 0.4 && c.y >= 0.4 * h && sz.x >= 0.4 * w && (sz.z >= 0.3 || sz.y >= 0.3) {
@@ -123,6 +164,10 @@ impl<'a> Sorter<'a> {
         for (ci, c) in comps.iter().enumerate().skip(1) {
             let e = self.ext(c);
             let gear = !self.join_to(c, |k| k == Class::RunningGear).is_empty();
+            if std::env::var("FE_CLASS_DEBUG").is_ok() && e.m >= 1.0 {
+                let names: Vec<&str> = c.iter().take(4).map(|&p| self.cx.s.model.parts[p].name.as_str()).collect();
+                eprintln!("component {ci} (cowl {:?}): {:.1} kg cg {:.2} size {:.2} zf {:.2} zr {:.2} w {:.2} h {:.2} body {:.1}: {:?} -> {:?}", self.cowl_z, e.m, e.cg, e.size(), self.zf, self.zr, self.w, self.h, be.m, names, self.slot(&e, gear, be.m).map(|x| x.0));
+            }
             if e.m >= 0.25 * be.m && e.size().z >= 0.6 * wb && e.cg.y < be.cg.y - 0.1 {
                 slots.push(("frame".into(), ci, format!("{:.1} kg, {:.2} m long, under the body: a second heavy welded component (frame)", e.m, e.size().z)));
             } else if let Some((s, why)) = self.slot(&e, gear, be.m) {

@@ -97,11 +97,24 @@ pub fn candidates(s: &Summary, parts: &[usize], voxel: f64) -> Cands {
 }
 
 /// Weighted farthest-point sample: `budget` nodes counting each off-plane node twice when
-/// `mirror` (its image is placed too). Returns positions (x >= 0 when mirrored).
+/// `mirror` (its image is placed too). Returns positions (x >= 0 when mirrored); the last pair
+/// may pass `budget` by one (the skin's room then is one less: the body's and a frame's split,
+/// the other agent's members' placement, is left as it was measured).
 pub fn fps(c: &Cands, seeds: &[DVec3], budget: usize, mirror: bool) -> Vec<DVec3> {
+    fps_in(c, seeds, budget, mirror, None, 0.0, false)
+}
+
+/// [`fps`] inside `allowed` (the seeds are taken wherever they fall: a hinge, latch or bolt
+/// site stays at its FE join), stopping once the farthest allowed candidate lies within `stop`
+/// (m) of a node. `exact`: the count is honoured exactly (rulebook N3): with one unit left on a
+/// symmetric part only a centre-plane place is taken (the Taurus's rear cover took 7 where it
+/// was given 6, and its skin's last unit then had no centre-plane place: 11 nodes against 12).
+#[allow(clippy::too_many_arguments)]
+pub fn fps_in(c: &Cands, seeds: &[DVec3], budget: usize, mirror: bool, allowed: Option<&[bool]>, stop: f64, exact: bool) -> Vec<DVec3> {
     let pts = &c.grid.pts;
     let ok: Vec<bool> = pts.iter().map(|p| (!mirror || p.x > -SNAP) && p.y >= GROUND_CLEAR).collect();
     let snap = |p: DVec3| if mirror && p.x.abs() < SNAP { DVec3::new(0.0, p.y, p.z) } else { p };
+    let units = |p: DVec3| if exact && mirror && p.x.abs() >= SNAP { 2 } else { 1 };
     let mut dist: Vec<f64> = vec![f64::MAX; pts.len()];
     let mut out: Vec<DVec3> = Vec::new();
     let mut count = 0usize;
@@ -119,15 +132,16 @@ pub fn fps(c: &Cands, seeds: &[DVec3], budget: usize, mirror: bool) -> Vec<DVec3
     for &sd in seeds {
         let sd = if mirror { DVec3::new(sd.x.abs(), sd.y, sd.z) } else { sd };
         let Some((i, _)) = c.grid.nearest(sd, 0.5) else { continue };
-        if !ok[i as usize] || dist[i as usize] < MIN_SEP || count >= budget {
+        if !ok[i as usize] || dist[i as usize] < MIN_SEP || count + units(pts[i as usize]) > budget {
             continue;
         }
         take(snap(pts[i as usize]), &mut dist, &mut out, &mut count);
     }
+    let inside = |i: usize| ok[i] && allowed.is_none_or(|a| a[i]);
     if out.is_empty() && !pts.is_empty() {
         // the candidate farthest from the centroid
         let cg = pts.iter().copied().sum::<DVec3>() / pts.len() as f64;
-        let i = (0..pts.len()).filter(|&i| ok[i]).max_by(|&a, &b| pts[a].distance(cg).total_cmp(&pts[b].distance(cg)).then(b.cmp(&a)));
+        let i = (0..pts.len()).filter(|&i| inside(i) && units(pts[i]) <= budget).max_by(|&a, &b| pts[a].distance(cg).total_cmp(&pts[b].distance(cg)).then(b.cmp(&a)));
         if let Some(i) = i {
             take(snap(pts[i]), &mut dist, &mut out, &mut count);
         }
@@ -135,7 +149,7 @@ pub fn fps(c: &Cands, seeds: &[DVec3], budget: usize, mirror: bool) -> Vec<DVec3
     while count < budget {
         let mut best: Option<(usize, f64)> = None;
         for i in 0..pts.len() {
-            if !ok[i] || dist[i] < MIN_SEP {
+            if !inside(i) || dist[i] < MIN_SEP.max(stop) || count + units(pts[i]) > budget {
                 continue;
             }
             let sc = dist[i] * c.w[i];
@@ -147,6 +161,58 @@ pub fn fps(c: &Cands, seeds: &[DVec3], budget: usize, mirror: bool) -> Vec<DVec3
         take(snap(pts[i]), &mut dist, &mut out, &mut count);
     }
     out
+}
+
+/// Whether a group is a skinned panel whose nodes stand on its visible face first: a closure
+/// (door, hood, boot lid or tailgate) or a bumper cover (rulebook N6, "Placement").
+pub fn is_panel(kind: Kind, name: &str) -> bool {
+    matches!(kind, Kind::Door | Kind::Hood | Kind::Trunk) || super::bumper::is_cover(kind, name)
+}
+
+/// A panel's outline is covered when its farthest outline candidate lies within this of a
+/// node (m): the skin's own gap ([`super::skin_surface::SURFACE_GAP`]; a cover's strip
+/// [`super::skin_surface::SURFACE_GAP_BUMPER`]).
+pub fn outline_gap(kind: Kind) -> f64 {
+    if kind == Kind::Bumper {
+        super::skin_surface::SURFACE_GAP_BUMPER
+    } else {
+        super::skin_surface::SURFACE_GAP
+    }
+}
+
+/// A panel's node is on its outer face within this of an outer sample (m): rulebook N6's 2 cm.
+pub const PANEL_ON: f64 = 0.02;
+
+/// Which of a panel's candidates lie on its outer surface (within [`PANEL_ON`] of an outer
+/// sample, glass left out) and which of those on the face's outline
+/// ([`super::skin_surface::outline`]: both edges of each strip, the leading and trailing
+/// edges, the corners, a window's frame). None when the part has no outer face.
+pub fn panel_masks(c: &Cands, outer: &[super::skin_surface::Sample]) -> Option<(Vec<bool>, Vec<bool>)> {
+    let own: Vec<super::skin_surface::Sample> = outer.iter().filter(|s| s.kind != super::skin_surface::GLASS).copied().collect();
+    if own.is_empty() {
+        return None;
+    }
+    let og = Grid::new(own.iter().map(|s| s.p).collect(), 0.05);
+    let near: Vec<Option<usize>> = c.grid.pts.iter().map(|&p| og.nearest(p, PANEL_ON).map(|(k, _)| k as usize)).collect();
+    let on: Vec<bool> = near.iter().map(|k| k.is_some()).collect();
+    if on.iter().filter(|&&x| x).count() < 3 {
+        return None;
+    }
+    let cand: Vec<(DVec3, DVec3)> = c.grid.pts.iter().zip(&near).map(|(&p, k)| (p, k.map_or(DVec3::ZERO, |k| own[k].n))).collect();
+    let line = super::skin_surface::outline(&own, &cand);
+    let line: Vec<bool> = line.iter().zip(&on).map(|(&l, &o)| l && o).collect();
+    Some((on, line))
+}
+
+/// A panel's structure nodes on its visible face, in order (rulebook N6, "Placement"): its
+/// sites first (hinges, latch, bolts at their FE joins), then the outer face's outline until
+/// every outline candidate is within [`outline_gap`] of a node, then the crests and the fill on
+/// the outer face (the candidates' crease weight); the inner panel and brackets only through
+/// the seeds ([`depth_seeds`]) and the rigidifiers behind (rulebook B15).
+pub fn panel_fps(c: &Cands, seeds: &[DVec3], budget: usize, mirror: bool, masks: &(Vec<bool>, Vec<bool>), gap: f64) -> Vec<DVec3> {
+    let (on, line) = masks;
+    let edge = fps_in(c, seeds, budget, mirror, Some(line), gap, true);
+    fps_in(c, &edge, budget, mirror, Some(on), 0.0, true)
 }
 
 /// A group's node name prefix.
@@ -202,7 +268,7 @@ fn expand(pts: &[DVec3], sym: bool) -> Vec<DVec3> {
 /// them (at most `skin_most`), iterated from the most structure the skin allows until `s`
 /// stops falling (module docs of [`super::budget`]). Returns (positions, structure units,
 /// skin units).
-fn settle(c: &Cands, seeds: &[DVec3], n: usize, skin_most: usize, sym: bool, need: &dyn Fn(&[DVec3]) -> usize) -> (Vec<DVec3>, usize, usize) {
+fn settle(c: &Cands, seeds: &[DVec3], n: usize, skin_most: usize, sym: bool, need: &dyn Fn(&[DVec3]) -> usize, fps: &dyn Fn(&Cands, &[DVec3], usize, bool) -> Vec<DVec3>) -> (Vec<DVec3>, usize, usize) {
     let units = |pts: &[DVec3]| expand(pts, sym).len();
     let mut s = need(&expand(&fps(c, seeds, n - skin_most, sym), sym)).min(skin_most);
     let mut pts = fps(c, seeds, n - s, sym);
@@ -287,7 +353,8 @@ pub fn depth_seeds(c: &Cands, placed: &[DVec3], sym: bool) -> Vec<DVec3> {
 /// the hubs (`wheels::hub_nodes`): each sheet group's structure under its budget (the skin's
 /// share left for `skin_nodes::add`), `seeds[g]` its fixed sites, `outer[g]` its outer
 /// surface's points. Returns each sheet group's candidates (for the beams and the report).
-pub fn place(s: &Summary, cls: &Classification, seeds: &[Vec<DVec3>], budget: &mut Budget, outer: &[Vec<DVec3>], need: SkinNeed, d: &mut Draft) -> Vec<Option<Cands>> {
+#[allow(clippy::too_many_arguments)]
+pub fn place(s: &Summary, cls: &Classification, seeds: &[Vec<DVec3>], budget: &mut Budget, outer: &[Vec<DVec3>], faces: &[Vec<super::skin_surface::Sample>], need: SkinNeed, d: &mut Draft) -> Vec<Option<Cands>> {
     let mut cands: Vec<Option<Cands>> = Vec::new();
     for (g, gr) in cls.groups.iter().enumerate() {
         let pre = d.groups[g].prefix.clone();
@@ -315,7 +382,48 @@ pub fn place(s: &Summary, cls: &Classification, seeds: &[Vec<DVec3>], budget: &m
                 let sym = !matches!(gr.kind, Kind::Door);
                 let mut n = budget.count(g).unwrap_or(0);
                 let mut sd = seeds[g].clone();
-                let (mut pts, mut st, mut sk) = settle(&c, &sd, n, budget.skin_most(g), sym, &|h: &[DVec3]| need(g, h));
+                // a closure's or a cover's nodes on its visible face first (`panel_fps`); the
+                // body, a frame and a bumper beam by the weighted sample
+                // (`FE_PANEL_FACE=closures` on, `=all` covers too, `=covers` covers only: measurements)
+                let face = std::env::var("FE_PANEL_FACE").unwrap_or_default();
+                let cover = super::bumper::is_cover(gr.kind, &gr.name);
+                // a cover keeps the weighted sample (its few structure nodes are mostly its bolt
+                // sites, and the outline's farthest points are its wrap's far ends: C1 Yaris 0.231
+                // -> 0.367 m, Taurus 0.105 -> 0.205 with covers on the face rule); its face is its
+                // skin's (share 0.5, the outline's 0.13 m gap in `skin_surface`), its count exact
+                // OFF by default (deciding-tradeoffs rule 1): with the closures on their face the
+                // Rogue created 8.3 J in one of two S11 runs and the Yaris 390 J (0 J with it off,
+                // everything else the same); `FE_PANEL_FACE=closures` turns it on to measure
+                let face_on = match face.as_str() {
+                    "closures" => !cover,
+                    "all" => true,
+                    "covers" => cover,
+                    _ => false,
+                };
+                let masks = if is_panel(gr.kind, &gr.name) && face_on { faces.get(g).and_then(|f| panel_masks(&c, f)) } else { None };
+                let gap = outline_gap(gr.kind);
+                let masks_r = &masks;
+                let place_with = |exact: bool| {
+                    move |c: &Cands, sd: &[DVec3], b: usize, m: bool| match masks_r {
+                        Some(mk) => panel_fps(c, sd, b, m, mk, gap),
+                        None => fps_in(c, sd, b, m, None, 0.0, exact),
+                    }
+                };
+                // rulebook N3, the count exactly: a symmetric cover's structure leaves its skin an
+                // even room (pairs, which a strip always has room for; a centre-plane place it often
+                // has not: the Taurus's rear cover's structure took 7 of 12, its skin found two pairs
+                // and no centre place, 11 nodes). Its last pair passing the structure's share is
+                // kept when the room it leaves is even (the Yaris's front cover: 7 of 9, C1 0.231 m
+                // against 0.367 with the structure held to 6), else the structure is held to it
+                let most = budget.skin_most(g);
+                let settle_c = |sd: &[DVec3], n: usize| {
+                    let r = settle(&c, sd, n, most, sym, &|h: &[DVec3]| need(g, h), &place_with(false));
+                    if cover && sym && (n.saturating_sub(r.1)) % 2 == 1 && !std::env::var("FE_COVER_EXACT").is_ok_and(|v| v == "0") {
+                        return settle(&c, sd, n, most, sym, &|h: &[DVec3]| need(g, h), &place_with(true));
+                    }
+                    r
+                };
+                let (mut pts, mut st, mut sk) = settle_c(&sd, n);
                 // rulebook B3 by construction (panels with depth): a node with no node of its
                 // part off its plane takes one of the part's own nodes on its steel there
                 // (a frame and a bumper cover; closures and bumper beams are held out of their plane by
@@ -344,7 +452,7 @@ pub fn place(s: &Summary, cls: &Classification, seeds: &[Vec<DVec3>], budget: &m
                         }
                     }
                     sd.splice(0..0, more);
-                    (pts, st, sk) = settle(&c, &sd, n, budget.skin_most(g), sym, &|h: &[DVec3]| need(g, h));
+                    (pts, st, sk) = settle_c(&sd, n);
                 }
                 if let Some(b) = budget.parts[g].as_mut() {
                     (b.structure, b.skin) = (st, sk);

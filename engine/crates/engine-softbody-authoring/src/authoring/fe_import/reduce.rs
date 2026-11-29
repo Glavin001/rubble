@@ -249,7 +249,7 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
         let pts = skin_surface::surface_nodes(&surface.0[g], have, &cls, g, sym, draft::MIN_BEAM, nodes::GROUND_CLEAR, nodes::SNAP);
         pts.iter().map(|p| if sym && p.x != 0.0 { 2 } else { 1 }).sum()
     };
-    let cands = nodes::place(s, &cls, &seeds, &mut budget, &outer, &need, &mut d);
+    let cands = nodes::place(s, &cls, &seeds, &mut budget, &outer, &surface.0, &need, &mut d);
     rigidifiers(&cls, &mut d);
     wheels::hub_nodes(&cls, &mut d);
     let mut mrep = mass::assign(s, &cls, &mut d)?;
@@ -346,6 +346,7 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
         .map(|(c, o)| c.as_ref().map(|c| nodes::Cands { grid: summary::Grid::new(c.grid.pts.iter().chain(o.iter()).copied().collect(), 0.05), w: Vec::new() }))
         .collect();
     let mut rep = report::report(s, &cls, &d, &car, &sites, mrep, topo, skin_rep, driven, &members);
+    rep.rules.extend(report::panel_face_rules(&cls, &d, &outer));
     rep.rules.extend(strength_wire::rules(&srep, &cls));
     rep.rules.push(super::mount_check::rule(&cls, &d));
     // P16: each lump's parked sag on its mounts, at the springs the fit will give

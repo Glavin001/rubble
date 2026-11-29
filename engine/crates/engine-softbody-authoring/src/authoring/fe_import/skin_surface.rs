@@ -342,6 +342,25 @@ pub fn outline(samples: &[Sample], cand: &[(DVec3, DVec3)]) -> Vec<bool> {
 /// backlight's lower edge meets the trunk lid, its own deck flange under the glass hidden).
 #[allow(clippy::too_many_arguments)]
 pub fn surface_nodes_within(samples: &[Sample], have: &[DVec3], cls: &Classification, g: usize, mirror: bool, min_sep: f64, ground: f64, snap: f64, room: usize, others: Option<&super::summary::Grid>) -> Vec<DVec3> {
+    // the part's count exactly (rulebook N3): a symmetric part whose room ends one unit short
+    // with no centre-plane place left took a centre-plane place earlier that a pair could have
+    // taken; that place is passed over and the room filled again (the 2012 Camry's front cover
+    // ended 18 against its 19)
+    let mut forbid: Vec<DVec3> = Vec::new();
+    loop {
+        let out = surface_nodes_inner(samples, have, cls, g, mirror, min_sep, ground, snap, room, others, &forbid);
+        let units: usize = out.iter().map(|q| if mirror && q.x != 0.0 { 2 } else { 1 }).sum();
+        let short = mirror && room != usize::MAX && room >= units && room - units == 1;
+        let last_c = out.iter().rev().find(|q| q.x == 0.0).copied();
+        match (short, last_c) {
+            (true, Some(c)) if forbid.len() < 4 => forbid.push(c),
+            _ => return out,
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn surface_nodes_inner(samples: &[Sample], have: &[DVec3], cls: &Classification, g: usize, mirror: bool, min_sep: f64, ground: f64, snap: f64, room: usize, others: Option<&super::summary::Grid>, forbid: &[DVec3]) -> Vec<DVec3> {
     let (kind, mass_kg) = (cls.groups[g].kind, cls.groups[g].mass_kg);
     let units = |q: &DVec3| if mirror && q.x != 0.0 { 2 } else { 1 };
     let mut count = have.len();
@@ -355,7 +374,8 @@ pub fn surface_nodes_within(samples: &[Sample], have: &[DVec3], cls: &Classifica
     // backlight, 0.5 m from the skin)
     let steel = super::summary::Grid::new(samples.iter().filter(|s| s.kind != GLASS).map(|s| s.p).collect(), 0.05);
     let border = |s: &Sample| s.kind != GLASS || steel.dist(s.p, 0.1) < GLASS_BORDER || others.is_some_and(|o| o.dist(s.p, 0.1) < GLASS_BORDER);
-    let keep: Vec<&Sample> = samples.iter().filter(|s| border(s) && s.p.y >= ground && (!mirror || s.p.x > -snap)).collect();
+    let banned = |p: DVec3| mirror && p.x.abs() < snap && forbid.iter().any(|f| f.distance(DVec3::new(0.0, p.y, p.z)) < min_sep);
+    let keep: Vec<&Sample> = samples.iter().filter(|s| border(s) && s.p.y >= ground && (!mirror || s.p.x > -snap) && !banned(s.p)).collect();
     let cand: Vec<(DVec3, DVec3)> = keep.iter().map(|s| (s.p, s.n)).collect();
     // the ends pass places nodes on the part's own steel or cover only: a trim the part carries
     // (a plate, a grille insert ahead of the bumper on the Taurus's body) has no structure of

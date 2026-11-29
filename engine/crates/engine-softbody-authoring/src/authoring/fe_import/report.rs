@@ -342,6 +342,39 @@ fn rules(cls: &Classification, d: &Draft, car: &CoarseCar, sites: &[Site], mass:
     r
 }
 
+/// Rulebook N6 on a skinned panel (closure or bumper cover): its nodes on its OUTER surface
+/// (within 2 cm of the part's outer samples, glass left out), not only on its FE surface; the
+/// nodes its hinges, latch and bolts hold (a break group's beams) stay at their FE joins and
+/// are counted apart. Judged: every node held by no hardware on the outer surface, by
+/// construction (`nodes::panel_fps`).
+pub fn panel_face_rules(cls: &Classification, d: &Draft, outer: &[Vec<glam::DVec3>]) -> Vec<Rule> {
+    let mut r = Vec::new();
+    for (g, gr) in cls.groups.iter().enumerate() {
+        if !super::nodes::is_panel(gr.kind, &gr.name) {
+            continue;
+        }
+        let src = gr.mirror.unwrap_or(g);
+        let Some(o) = outer.get(src).filter(|o| !o.is_empty()) else { continue };
+        let flip = gr.mirror.is_some();
+        let og = super::summary::Grid::new(o.iter().map(|p| if flip { glam::DVec3::new(-p.x, p.y, p.z) } else { *p }).collect(), 0.05);
+        let ns: Vec<usize> = d.of(g).into_iter().filter(|i| !d.rigid.contains(i)).collect();
+        let hw = |i: usize| d.beams.iter().any(|b| b.break_group.is_some() && (b.a == i || b.b == i));
+        let on = |i: usize| og.dist(d.p(i), 0.03) <= 0.02;
+        let free: Vec<usize> = ns.iter().copied().filter(|&i| !hw(i)).collect();
+        let free_on = free.iter().filter(|&&i| on(i)).count();
+        let hw_on = ns.iter().filter(|&&i| hw(i) && on(i)).count();
+        let off: Vec<String> = free.iter().filter(|&&i| !on(i)).take(6).map(|&i| d.nodes[i].name.clone()).collect();
+        r.push(rule(
+            "N6",
+            &format!("{} nodes on its outer surface (within 2 cm): free; held by hardware", gr.name),
+            format!("{free_on} of {}; {hw_on} of {}{}", free.len(), ns.len() - free.len(), if off.is_empty() { String::new() } else { format!(" (off: {})", off.join(", ")) }),
+            "reported",
+            None,
+        ));
+    }
+    r
+}
+
 /// The collision skin's rows (rulebook C1-C10): coverage against the FE outer surface (no
 /// render mesh yet), the hard rules as the lint runs them on the draft, slivers, the edge
 /// length.
