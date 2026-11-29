@@ -17,7 +17,9 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import blender_fe_visual_budget as vb  # noqa: E402
 import blender_fe_visual_check as vc  # noqa: E402
+import blender_fe_visual_close as vcl  # noqa: E402
 import blender_fe_visual_mat as vmat  # noqa: E402
 import blender_fe_visual_mesh as vm  # noqa: E402
 import blender_fe_visual_sheet as vsh  # noqa: E402
@@ -27,6 +29,9 @@ import fe_visual_classify as fc  # noqa: E402
 import fe_visual_groups as fg  # noqa: E402
 
 CLOSURES = ("door_", "hood", "trunk")
+# a border no pass saw with the car whole is simplified this much more coarsely (its
+# outer face is hidden there, and closed with no rim): fewer border vertices, cheaper solids
+HIDDEN_BORDER_TOL = 4.0
 
 
 def log(*a):
@@ -73,9 +78,10 @@ def main(job_path):
     dall = vv.directions("all")
     below = [v[1] > 0.25 for v in dall]
     everything = np.ones(len(T), bool)
-    a_up, a_down = vis.run(everything, dall, 3.0, votes, below=below)
-    b = vis.run(~is_glass, vv.directions("upper"), 2.0, votes)
-    c = vis.run(~is_glass & ~closure, vv.directions("upper"), 1.0, votes)
+    sides = np.zeros((len(T), 2), np.float32)
+    a_up, a_down = vis.run(everything, dall, 3.0, votes, below=below, sides=sides)
+    b = vis.run(~is_glass, vv.directions("upper"), 2.0, votes, sides=sides)
+    c = vis.run(~is_glass & ~closure, vv.directions("upper"), 1.0, votes, sides=sides)
     d = np.zeros(len(T), np.float32)
     for gi in range(len(grp_names)):
         m = (tgroup == gi) & ~is_glass
@@ -85,6 +91,10 @@ def main(job_path):
     log("visibility %.1f s (%d samples)" % (time.time() - t, len(vis.S)))
     shares = np.stack([vv.part_shares(x, tpart, vis.area, nparts) for x in (a_up, a_down, b, c, d)], 1)
     tri_seen = np.maximum.reduce([a_up, a_down, b, c, d])
+    # seen with the car whole (outside, below, through the glass, closures open): where an
+    # edge's thickness or a sheet's back shows (`sides` is of these passes); a part alone
+    # (debris) keeps its faces but not its rims
+    whole_seen = np.maximum.reduce([a_up, a_down, b, c])
 
     # ---- looks
     lo = P[np.unique(T)].min(0)
@@ -99,8 +109,7 @@ def main(job_path):
     tlook = np.array([look.get(pi) or "" for pi in range(nparts)], dtype=object)[tpart]
     # hidden triangles are dropped from the detailed looks; low-detail parts stay whole sheets
     # (their scraps decimate into shards)
-    whole = np.isin(tlook, ["tyre", "rim", "paint_open", "structure", "underbody", "cast", "brake",
-                            "interior", "interior_soft"])
+    whole = np.isin(tlook, ["tyre", "rim", "paint_open", "structure", "underbody", "cast", "brake"])
     # FE solids (cast lumps, foam blocks) stay whole: their boundary is a closed surface
     whole |= np.array([p["kind"] == "solid" for p in parts])[tpart]
     keep = (tlook != "") & ((tri_seen > 0) | whole)
@@ -169,6 +178,8 @@ def main(job_path):
             V, F = vsh.compact(V, F[~frag])
         meshes.append({"name": name, "group": g, "look": lk, "parts": [parts[i]["id"] for i in pis],
                        "V": V, "F": F, "votes": votes[ids[kept]], "tri_area": vis.area[ids[kept]],
+                       "seen": whole_seen[ids[kept]] > 0,
+                       "fpart": np.array([parts[i]["id"] for i in tpart[ids[kept]]]), "seen_any": tri_seen[ids[kept]] > 0, "sides": sides[ids[kept]] > 0, "fe_nrm": vis.nrm[ids[kept]],
                        "area": float(vis.area[ids[kept]].sum()),
                        "gauge": gauges(parts, pis, lk, mclass)[tpart[ids[kept]]]})
     log("%d render meshes; fragments dropped: %d triangles, %.4f m2" % (len(meshes), frag_drop[0], frag_drop[1]))
@@ -190,7 +201,8 @@ def main(job_path):
     # are estimated per attempt from each outer face's triangles and open borders
     budget = int(job["budget"])
     want = {k: fc.LOOK_WEIGHT[m["look"]] * m["area"] for k, m in enumerate(meshes)}
-    target = _water_fill(want, {k: len(m["F"]) for k, m in enumerate(meshes)}, int(budget * 0.95))
+    cap = {k: len(m["F"]) for k, m in enumerate(meshes)}
+    target = vb.water_fill(want, cap, int(budget * 0.6))
 
     t = time.time()
     mats = vmat.materials(job["paint"])
@@ -198,6 +210,10 @@ def main(job_path):
     for k, m in enumerate(meshes):
         ob = vm.new_object(m["name"], m["V"], m["F"], coll)
         sign = vm.orient(ob, m["votes"])
+        # which of the face's sides is its back now (the FE triangle's normal against the
+        # oriented face's): the back seen in some pass is where the inner face shows
+        same = np.einsum("ij,ij->i", vm.from_blender(vm.face_normals(ob.data)), m["fe_nrm"]) > 0
+        m["back_seen"] = np.where(same, m["sides"][:, 1], m["sides"][:, 0])
         m["fe_tris"] = len(m["F"])
         m["border_fe"] = vm.border_edges(ob.data)
         fe = ob.copy()
@@ -223,25 +239,41 @@ def main(job_path):
             vm.decimate(ob, target[k] / max(len(m["F"]), 1), m["lock"])
             m["clustered_mm"] = m["remeshed_mm"] = None
             if len(ob.data.polygons) > 1.5 * target[k] + 50:
-                if (m["gauge"] <= 0).mean() > 0.5:
+                if (m["gauge"] <= 0).mean() <= 0.5 and len(ob.data.polygons) <= 4 * target[k] + 200:
+                    # a sheet where collapse stalls a little (pieces held by their seams) stays
+                    # as collapse left it: clustering turns it into shards
+                    m["stalled"] = len(ob.data.polygons)
+                elif (m["gauge"] <= 0).mean() > 0.5:
                     # FE solids (seat foam) where collapse stalls: a voxel remesh is closed
                     # by construction, so it stays one solid instead of a soup of pieces
                     m["remeshed_mm"] = round(vm.remesh_to(ob, target[k]) * 1e3, 1)
                 else:
                     m["clustered_mm"] = round(vm.cluster_to(ob, target[k]) * 1e3, 1)
-            m["border_merged"] = vsh.simplify_borders(ob, seam_pos, fc.LOOK_BORDER_TOL[m["look"]])
+            near = vc.nearest_face(ob, m["fe_obj"], dg)
+            tol = fc.LOOK_BORDER_TOL[m["look"]]
+            m["border_merged"] = vsh.simplify_borders(ob, seam_pos, tol, hidden=(near >= 0) & ~m["seen"][np.maximum(near, 0)],
+                                                      hidden_tol=HIDDEN_BORDER_TOL * tol)
             m["border_after"] = vm.border_edges(ob.data)
-            ts = time.time()
-            th = vc.vertex_gauge(ob, m["fe_obj"], m["gauge"], dg)
-            m["solid"] = vs.solidify(ob, th, fc.LOOK_INNER[m["look"]], coll)
-            t_solid += time.time() - ts
+        ts = time.time()
+        preps = [vcl.prepare(m["obj"]) for m in meshes]
+        bur = vcl.buried(preps)
+        for k, m in enumerate(meshes):
+            ob, p = m["obj"], preps[k]
+            near = vc.nearest_face(ob, m["fe_obj"], dg)[p["orig"]]
+            ok = near >= 0
+            near = np.maximum(near, 0)
+            th = np.where(ok, m["gauge"][near], 0.0)
+            pinch = vcl.pinch_set(p["F"], p["border"], bur[k], ok & m["seen"][near])
+            m["solid"] = vcl.close(ob, p, th, pinch, ok & m["back_seen"][near], fc.LOOK_INNER[m["look"]], coll,
+                                   seen_any=ok & m["seen_any"][near])
+        t_solid += time.time() - ts
         total = sum(len(o.data.polygons) for o in objs)
         outer = sum(m["solid"]["outer_triangles"] for m in meshes)
         log("attempt %d: %d triangles (%d outer)" % (attempt, total, outer))
-        if total <= budget:
+        if attempt and 0.94 * budget <= total <= budget or (attempt == 4 and total <= budget):
             break
-        f = max(0.3, (budget / total) * 0.98)
-        target = {k: max(24, int(v * f)) for k, v in target.items()}
+        vb.even_paint(meshes, want, dg)
+        target = vb.refill(want, cap, target, meshes, objs, budget)
     times["decimate_s"] = round(time.time() - t - t_solid, 1)
     times["solid_s"] = round(t_solid, 1)
     log("decimated and closed: %d triangles in %.1f s" % (total, time.time() - t))
@@ -253,6 +285,18 @@ def main(job_path):
         n = m["solid"]["outer_triangles"]
         m["surface"] = vc.surface(m["obj"], m["fe_obj"], dg, cap=20000, n_outer=n)
         m["solid"].update(vs.check_solid(m["obj"], n))
+        if "_pokes" in m["solid"]:
+            pk = m["solid"].pop("_pokes")
+            near = vc.nearest_points(m["fe_obj"], [c for c, _ in pk], dg)
+            m["solid"]["inner_poking"]["worst"] = [
+                {"fe_part": int(m["fpart"][f]) if f >= 0 else None, "mm": round(d, 2),
+                 "at": [round(float(x), 3) for x in vm.from_blender(np.array([c]))[0]]} for (c, d), f in zip(pk, near)]
+        if "_negative" in m["solid"]:
+            near = vc.nearest_points(m["fe_obj"], [c for c, _, _ in m["solid"]["_negative"]], dg)
+            m["solid"]["negative_islands"] = [
+                {"fe_part": int(m["fpart"][f]) if f >= 0 else None, "volume_cm3": round(v, 3), "faces": nf,
+                 "at": [round(float(x), 3) for x in vm.from_blender(np.array([c]))[0]]}
+                for (c, v, nf), f in zip(m["solid"].pop("_negative"), near)]
         m["walls"] = m["solid"]["wall_triangles"]
         walls += m["walls"]
     coincident = {g: vc.coincident_remaining([(m["obj"], m["solid"]["outer_triangles"]) for m in meshes
@@ -376,29 +420,6 @@ def gauges(parts, pis, look, mclass):
         p = parts[i]
         g[i] = 0.0 if p["kind"] == "solid" else max(p.get("thickness_m") or 0.0, lo)
     return g
-
-
-def _water_fill(want, cap, total):
-    """Split `total` in proportion to `want`, no mesh above its `cap`; at least 24 each."""
-    out = {k: 0 for k in want}
-    free = dict(want)
-    left = total
-    while free and left > 0:
-        s = sum(free.values()) or 1.0
-        done = []
-        for k, w in free.items():
-            share = left * w / s
-            if share >= cap[k]:
-                out[k] = cap[k]
-                done.append(k)
-        if not done:
-            for k, w in free.items():
-                out[k] = left * w / s
-            break
-        for k in done:
-            free.pop(k)
-        left = total - sum(out.values())
-    return {k: int(min(cap[k], max(24, round(v)))) for k, v in out.items()}
 
 
 if __name__ == "__main__":

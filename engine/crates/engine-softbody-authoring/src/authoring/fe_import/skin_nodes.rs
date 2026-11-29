@@ -91,15 +91,65 @@ fn hold(d: &mut Draft, cls: &Classification, g: usize, n: usize) {
     }
 }
 
+/// A node of part `g` whose own beams lie near one plane (spread under [`HOLD_SPREAD`], rulebook
+/// B3) takes a beam to the surface node of `new` that leans farthest out of that plane (|cos| to
+/// its weak axis at least [`OUT_OF_PLANE`], within [`OUT_OF_PLANE_REACH`]), when that lifts it
+/// to the target: a surface node near a flat place braces it, as a low one at the rear
+/// bumper's side braced the Camry's `bpr3l` before the ends pass took that node's place.
+fn brace_flat(d: &mut Draft, cls: &Classification, g: usize, new: &[usize]) {
+    let kind = d.groups[g].kind;
+    let role = if matches!(kind, Kind::Body | Kind::Frame) { BeamRole::Structure } else { BeamRole::Panel };
+    let mut dirs: std::collections::HashMap<usize, Vec<DVec3>> = Default::default();
+    for b in d.beams.iter().filter(|b| d.nodes[b.a].group == g && d.nodes[b.b].group == g) {
+        dirs.entry(b.a).or_default().push(d.p(b.b) - d.p(b.a));
+        dirs.entry(b.b).or_default().push(d.p(b.a) - d.p(b.b));
+    }
+    let sym = kind != Kind::Door;
+    for f in d.of(g) {
+        let pf = d.p(f);
+        // a symmetric part's left half and centre plane (the right is the mirror's)
+        if d.rigid.contains(&f) || new.contains(&f) || (sym && pf.x < 0.0) {
+            continue;
+        }
+        let v = dirs.get(&f).cloned().unwrap_or_default();
+        let (s0, weak) = spread(dir_tensor(v.iter().copied()));
+        if v.is_empty() || s0 >= HOLD_SPREAD {
+            continue;
+        }
+        let lifts = |t: usize| {
+            let mut w = v.clone();
+            w.push(d.p(t) - pf);
+            spread(dir_tensor(w.into_iter())).0 >= HOLD_SPREAD
+        };
+        let best = new
+            .iter()
+            .copied()
+            .filter(|&t| !d.has(f, t) && (!sym || d.p(t).x * pf.x >= 0.0 || pf.x == 0.0))
+            .filter(|&t| (MIN_BEAM..=OUT_OF_PLANE_REACH).contains(&d.len(f, t)))
+            .filter(|&t| (d.p(t) - pf).normalize_or_zero().dot(weak).abs() >= OUT_OF_PLANE && lifts(t))
+            .min_by(|&a, &b| d.len(f, a).total_cmp(&d.len(f, b)).then(a.cmp(&b)));
+        if std::env::var("FE_SKIN_DEBUG").is_ok() {
+            let c: Vec<String> = new.iter().map(|&t| format!("{} {:.2} m cos {:.2} lifts {}", d.nodes[t].name, d.len(f, t), (d.p(t) - pf).normalize_or_zero().dot(weak).abs(), lifts(t))).collect();
+            eprintln!("brace flat {} ({s0:.3}): {:?} from {c:?}", d.nodes[f].name, best.map(|t| d.nodes[t].name.clone()));
+        }
+        if let Some(t) = best {
+            let y = yield_for(kind, role, zone_at(cls, 0.5 * (pf + d.p(t))));
+            d.beam(DBeam { a: f, b: t, group: g, kind: BeamKind::Normal, role, yield_n: y, break_n: None, k: None, break_group: None });
+            dirs.entry(f).or_default().push(d.p(t) - pf);
+        }
+    }
+}
+
 /// Move the existing nodes near the paint onto it ([`super::skin_snap`]), then add every
 /// skinned part's surface nodes and their beams, within each part's node budget
 /// (`budget::Budget::room`: the skin's nodes are counted in the part's count, never on top);
 /// returns how many nodes were moved or added (the masses are assigned again when any).
-pub fn add(d: &mut Draft, cls: &Classification, surface: &[Vec<Sample>], budget: &super::budget::Budget) -> usize {
+pub fn add<F: skin_surface::Faces + ?Sized>(d: &mut Draft, cls: &Classification, faces: &F, budget: &super::budget::Budget) -> usize {
     if std::env::var("FE_SKIN_DEBUG").is_ok() {
         eprintln!("flat before the skin's nodes (B3): {:?}", super::report::flat_nodes(d));
     }
-    let moved = if std::env::var("FE_SKIN_SNAP").is_ok_and(|v| v == "0") { Vec::new() } else { super::skin_snap::snap(d, cls, surface) };
+    let surface = faces.side();
+    let moved = if std::env::var("FE_SKIN_SNAP").is_ok_and(|v| v == "0") { Vec::new() } else { super::skin_snap::snap(d, cls, surface, faces.under()) };
     if std::env::var("FE_SKIN_DEBUG").is_ok() {
         eprintln!("snapped onto the paint: {} nodes {:?}", moved.len(), moved);
     }
@@ -145,12 +195,17 @@ pub fn add(d: &mut Draft, cls: &Classification, surface: &[Vec<Sample>], budget:
             }
         }
         // each node's holds mirrored before the next is held, so each sees the beams so far
-        for n in new {
+        for &n in &new {
             let from = d.beams.len();
             hold(d, cls, g, n);
             if sym || twin.is_some() {
                 d.mirror_beams(from);
             }
+        }
+        let from = d.beams.len();
+        brace_flat(d, cls, g, &new);
+        if sym || twin.is_some() {
+            d.mirror_beams(from);
         }
         let _ = start;
     }

@@ -56,16 +56,36 @@ def surface(ob, fe_ob, depsgraph, cap=40000, n_outer=None):
             "outward_share": round(agree / tot, 4) if tot else 1.0}
 
 
-def vertex_gauge(ob, fe_ob, face_gauge, depsgraph):
-    """Per vertex of `ob`, the drawn thickness of the FE triangle nearest it (`face_gauge`:
-    per face of `fe_ob`)."""
+def p99_quick(ob, fe_ob, depsgraph, n_outer, cap=3000):
+    """p99 distance (m) of the first n_outer faces' vertices and centroids to `fe_ob`."""
+    rng = np.random.default_rng(5)
+    V, F = vm.mesh_arrays(ob.data)
+    F = F[:n_outer]
+    t_fe = BVHTree.FromObject(fe_ob, depsgraph)
+    d = [t_fe.find_nearest(Vector(p))[3] for p in _samples(V[:int(F.max()) + 1], F, cap, rng)]
+    d = [x for x in d if x is not None]
+    return float(np.percentile(d, 99)) if d else 0.0
+
+
+def nearest_face(ob, fe_ob, depsgraph):
+    """Per vertex of `ob`, the face of `fe_ob` nearest it (-1 if none)."""
     V, _ = vm.mesh_arrays(ob.data)
     tree = BVHTree.FromObject(fe_ob, depsgraph)
-    out = np.zeros(len(V))
+    out = np.full(len(V), -1, np.int64)
     for i, p in enumerate(V):
         hit = tree.find_nearest(Vector(p))
         if hit[2] is not None:
-            out[i] = face_gauge[hit[2]]
+            out[i] = hit[2]
+    return out
+
+
+def nearest_points(fe_ob, pts, depsgraph):
+    """The face of `fe_ob` nearest each point (-1 if none)."""
+    tree = BVHTree.FromObject(fe_ob, depsgraph)
+    out = []
+    for p in pts:
+        hit = tree.find_nearest(Vector(tuple(p)))
+        out.append(hit[2] if hit[2] is not None else -1)
     return out
 
 

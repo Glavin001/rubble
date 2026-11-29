@@ -72,9 +72,11 @@ class Visibility:
         self.ntri = len(T)
         self.nsamp = np.bincount(self.own, minlength=self.ntri).astype(np.float32)
 
-    def run(self, active_tri, dirs, vote_weight=0.0, votes=None, below=None):
+    def run(self, active_tri, dirs, vote_weight=0.0, votes=None, below=None, sides=None):
         """Best visible share per triangle over `dirs` with only `active_tri` drawn.
-        With `below` (a list of booleans per direction) returns (share above, share below)."""
+        With `below` (a list of booleans per direction) returns (share above, share below).
+        `sides` (ntri x 2): the best share seen from the side the triangle's normal points to
+        (column 0) and from behind it (column 1), kept as a maximum over calls."""
         act = active_tri[self.own]
         S, own = self.S[act], self.own[act]
         best = np.zeros(self.ntri, np.float32)
@@ -98,6 +100,10 @@ class Visibility:
             tol = 0.0015 + 0.5 * cell * tan
             vis = d <= z[key] + tol
             share = np.bincount(own[vis], minlength=self.ntri).astype(np.float32) / np.maximum(self.nsamp, 1)
+            if sides is not None:
+                back = (self.nrm @ v) > 0
+                np.maximum(sides[:, 0], np.where(back, 0, share), out=sides[:, 0])
+                np.maximum(sides[:, 1], np.where(back, share, 0), out=sides[:, 1])
             if below is not None and below[di]:
                 np.maximum(best_b, share, out=best_b)
             else:

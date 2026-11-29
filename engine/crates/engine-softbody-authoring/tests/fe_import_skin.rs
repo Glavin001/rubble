@@ -161,10 +161,51 @@ fn the_ground_is_solid_so_no_air_under_the_car_is_outer() {
     // beside the car it is outer
     assert!(v.has(v.cell(DVec3::new(1.3, 0.12, -1.5)), skin_voxels::OUTER));
     // and no part's outer surface lies under the floor inside the sills
-    let (samples, _) = skin_surface::outer_samples(s, &fe_import::classify::classify(s, &Default::default()).unwrap());
+    let skin_surface::Outer(samples, _, _) = skin_surface::outer_samples(s, &fe_import::classify::classify(s, &Default::default()).unwrap());
     for p in samples.iter().flatten() {
         assert!(!(p.p.y < 0.24 && p.p.x.abs() < 0.68 && (-2.4..=-0.5).contains(&p.p.z)), "outer surface under the floor at {:?}", p.p);
     }
+}
+
+#[test]
+fn the_underside_is_closed_on_the_floor_and_faces_down() {
+    // rulebook C11: the shell closed underneath on the nodes it has. The box car's floor is
+    // at y 0.25 between sills at |x| 0.79: its underside is seen from below only (no ground
+    // under the car for the underside's ball), so it is the underside's (`Outer`'s `.2`),
+    // facing down, and none of it is in the side's samples (the test above)
+    let s = summary();
+    let skin_surface::Outer(side, _, under) = skin_surface::outer_samples(s, &fe_import::classify::classify(s, &Default::default()).unwrap());
+    let floor: Vec<&Sample> = under.iter().flatten().filter(|p| p.p.y < 0.3 && p.p.x.abs() < 0.68 && (-2.4..=-0.5).contains(&p.p.z)).collect();
+    let area: f64 = floor.iter().map(|p| p.area).sum();
+    println!("underside under the floor: {} samples, {area:.2} m2; whole underside {:.2} m2", floor.len(), under.iter().flatten().map(|p| p.area).sum::<f64>());
+    assert!(area > 0.5, "the floor's underside: {area:.2} m2");
+    // (the rest: the sides of the rails and cross members under it)
+    let facing: f64 = floor.iter().filter(|p| p.n.y < -0.3).map(|p| p.area).sum();
+    println!("of it facing down {facing:.2} m2");
+    assert!(facing >= 0.7 * area, "the floor's underside faces down on {facing:.2} of {area:.2} m2");
+    // and the side's samples never take what the underside has (a cell is one or the other)
+    let side_cells: std::collections::HashSet<[i64; 3]> = side.iter().flatten().map(|p| (p.p / 0.015).floor().as_i64vec3().to_array()).collect();
+    let both = floor.iter().filter(|p| side_cells.contains(&(p.p / 0.015).floor().as_i64vec3().to_array())).count();
+    assert!(both * 20 <= floor.len(), "{both} of {} floor samples in the side's cells too", floor.len());
+    // the skin: triangles under the floor face down (out of the car; the lint's facing,
+    // winding, holes and crossing rules pass on the whole skin: the first test), joined to
+    // the rest of the body's patch along an edge (no island)
+    let r = reduced();
+    let c = &r.car;
+    let at: HashMap<&str, DVec3> = c.nodes.iter().map(|n| (n.name.as_str(), DVec3::from_array(n.pos))).collect();
+    let body: Vec<[&str; 3]> = c.triangles.iter().filter(|t| t.part == "body").map(|t| [0, 1, 2].map(|k| t.nodes[k].as_str())).collect();
+    let nrm = |t: &[&str; 3]| (at[t[1]] - at[t[0]]).cross(at[t[2]] - at[t[0]]).normalize();
+    let down: Vec<&[&str; 3]> = body.iter().filter(|t| nrm(t).y < -0.3).collect();
+    let low: Vec<&&[&str; 3]> = down.iter().filter(|t| t.iter().all(|n| at[n].y < 0.35)).collect();
+    println!("body: {} triangles, {} facing down, {} of them on the floor", body.len(), down.len(), low.len());
+    // (the box car has one row of floor nodes, at x = 0, and its sills' nodes: two triangles)
+    assert!(!low.is_empty(), "no triangle under the floor");
+    for t in &low {
+        let joined = body.iter().any(|u| !std::ptr::eq(u, **t) && t.iter().filter(|n| u.contains(n)).count() == 2);
+        assert!(joined, "an island triangle under the floor {t:?}");
+    }
+    let r2 = &r.report.skin;
+    println!("underside {:.2} m2, its distance to the skin p99 {:.3} m", r2.under_m2, r2.under_to_skin[1]);
 }
 
 /// Points over the plane y = 0 (outward +y) inside `rects` (x0, z0, x1, z1), 1.5 cm apart.

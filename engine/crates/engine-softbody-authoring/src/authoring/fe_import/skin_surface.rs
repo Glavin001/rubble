@@ -9,7 +9,7 @@
 //! normal, the area.
 
 use super::classify::{Classification, Host, Kind};
-use super::skin_voxels::{grid, OUTER, VOXEL};
+use super::skin_voxels::{grid, under_grid, OUTER, VOXEL};
 use super::summary::Summary;
 use glam::DVec3;
 use std::collections::BTreeMap;
@@ -74,14 +74,47 @@ fn owners(s: &Summary, cls: &Classification, parts: &[usize]) -> (BTreeMap<usize
     (owner, glass)
 }
 
-/// The outer surface's samples per group (index = group; empty for groups not skinned),
-/// and the glass parts each group took (part index to group).
-pub fn outer_samples(s: &Summary, cls: &Classification) -> (Vec<Vec<Sample>>, BTreeMap<usize, usize>) {
+/// The car's outer surface per group (index = group; empty for groups not skinned):
+/// `.0` seen from the side or above (the placement, the budget and C1 read it), `.1` the
+/// glass parts each group took (part index to group), `.2` the underside (seen from below
+/// only, or facing down: the floor pan, the sills' lower and inner faces, the tunnel, a
+/// frame's rails), which only the skin's patches read: it takes no node (rulebook C11).
+pub struct Outer(pub Vec<Vec<Sample>>, pub BTreeMap<usize, usize>, pub Vec<Vec<Sample>>);
+
+/// What `skin_nodes::add` reads: the surface seen from the side or above, and the underside
+/// when the caller has it ([`Outer`]; the side alone, a `Vec<Vec<Sample>>`, has none).
+pub trait Faces {
+    fn side(&self) -> &[Vec<Sample>];
+    fn under(&self) -> Option<&[Vec<Sample>]>;
+}
+
+impl Faces for Vec<Vec<Sample>> {
+    fn side(&self) -> &[Vec<Sample>] {
+        self
+    }
+    fn under(&self) -> Option<&[Vec<Sample>]> {
+        None
+    }
+}
+
+impl Faces for Outer {
+    fn side(&self) -> &[Vec<Sample>] {
+        &self.0
+    }
+    fn under(&self) -> Option<&[Vec<Sample>]> {
+        Some(&self.2)
+    }
+}
+
+/// The outer surface's samples ([`Outer`]).
+pub fn outer_samples(s: &Summary, cls: &Classification) -> Outer {
     let parts: Vec<usize> = (0..s.model.parts.len()).filter(|&p| s.model.parts[p].excluded.is_none()).collect();
     let v = grid(s, &parts);
+    let under = if std::env::var("FE_SKIN_UNDER").is_ok_and(|x| x == "0") { None } else { Some(under_grid(&v)) };
     let (owner, glass) = owners(s, cls, &parts);
     type Pool = BTreeMap<([i64; 3], u8), (DVec3, DVec3, f64, u32)>;
     let mut pools: Vec<Pool> = vec![BTreeMap::new(); cls.groups.len()];
+    let mut under_pools: Vec<Pool> = vec![BTreeMap::new(); cls.groups.len()];
     const SIX: [[i64; 3]; 6] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
     for (&p, &g) in &owner {
         let kind = if !glass.contains_key(&p) {
@@ -107,19 +140,26 @@ pub fn outer_samples(s: &Summary, cls: &Classification) -> (Vec<Vec<Sample>>, BT
                 for j in 0..=(m - i) {
                     let pos = a + (b - a) * (i as f64 / m as f64) + (c - a) * (j as f64 / m as f64);
                     let cl = v.cell(pos);
-                    if !SIX.iter().any(|o| v.has([cl[0] + o[0], cl[1] + o[1], cl[2] + o[2]], OUTER)) {
-                        continue;
-                    }
-                    let side = |sg: f64| [0.7, 1.4].iter().filter(|&&k| v.has(v.cell(pos + sg * k * VOXEL * u), OUTER)).count();
-                    let (up, dn) = (side(1.0), side(-1.0));
-                    if up == 0 && dn == 0 {
-                        continue;
-                    }
-                    let on = if up >= dn { u } else { -u };
-                    if on.y < -FACING_DOWN {
-                        continue;
-                    }
-                    let e = pools[g].entry((cl, kind)).or_insert((DVec3::ZERO, DVec3::ZERO, 0.0, 0));
+                    // the outward normal where a cell beside the point is `w`'s outer air
+                    let seen = |w: &super::skin_voxels::Vox| -> Option<DVec3> {
+                        if !SIX.iter().any(|o| w.has([cl[0] + o[0], cl[1] + o[1], cl[2] + o[2]], OUTER)) {
+                            return None;
+                        }
+                        let side = |sg: f64| [0.7, 1.4].iter().filter(|&&k| w.has(w.cell(pos + sg * k * VOXEL * u), OUTER)).count();
+                        let (up, dn) = (side(1.0), side(-1.0));
+                        (up > 0 || dn > 0).then_some(if up >= dn { u } else { -u })
+                    };
+                    let (on, pool) = match seen(&v) {
+                        Some(on) if on.y >= -FACING_DOWN => (on, &mut pools[g]),
+                        // glass is not seen from below; the rest of what faces down or is seen
+                        // only from below is the underside
+                        _ if kind == GLASS => continue,
+                        _ => match under.as_ref().and_then(seen) {
+                            Some(on) => (on, &mut under_pools[g]),
+                            None => continue,
+                        },
+                    };
+                    let e = pool.entry((cl, kind)).or_insert((DVec3::ZERO, DVec3::ZERO, 0.0, 0));
                     e.0 += pos;
                     e.1 += on * share;
                     e.2 += share;
@@ -128,16 +168,18 @@ pub fn outer_samples(s: &Summary, cls: &Classification) -> (Vec<Vec<Sample>>, BT
             }
         }
     }
-    let samples = pools
-        .into_iter()
-        .map(|m| {
-            m.into_iter()
-                .filter(|x| x.1 .1.length() > 0.0)
-                .map(|((_, kind), (sum, nn, area, k))| Sample { p: sum / k as f64, n: nn.normalize(), area, kind })
-                .collect()
-        })
-        .collect();
-    (samples, glass)
+    let done = |pools: Vec<Pool>| -> Vec<Vec<Sample>> {
+        pools
+            .into_iter()
+            .map(|m| {
+                m.into_iter()
+                    .filter(|x| x.1 .1.length() > 0.0)
+                    .map(|((_, kind), (sum, nn, area, k))| Sample { p: sum / k as f64, n: nn.normalize(), area, kind })
+                    .collect()
+            })
+            .collect()
+    };
+    Outer(done(pools), glass, done(under_pools))
 }
 
 fn nearest_group(cls: &Classification, p: DVec3) -> Option<usize> {
@@ -209,7 +251,10 @@ pub fn surface_nodes_within(samples: &[Sample], have: &[DVec3], cls: &Classifica
     let (kind, mass_kg) = (cls.groups[g].kind, cls.groups[g].mass_kg);
     let units = |q: &DVec3| if mirror && q.x != 0.0 { 2 } else { 1 };
     let mut count = have.len();
-    let cap = node_cap(kind, mass_kg).min(have.len().saturating_add(room));
+    // within a budget's room (`budget::Budget::room`) the budget decides, whatever share of
+    // the part it gives the skin (its count is already inside N5's node mass); with none,
+    // the part's mass at N5's lower node mass ([`node_cap`])
+    let cap = if room == usize::MAX { node_cap(kind, mass_kg) } else { have.len().saturating_add(room) };
     let all = super::summary::Grid::new(samples.iter().map(|s| s.p).collect(), 0.05);
     // glass is no place for a node but along its border, where the steel it sits in is (a
     // rear window's lower edge on the deck: with no node there no triangle spans the Taurus's
@@ -261,7 +306,12 @@ pub fn surface_nodes_within(samples: &[Sample], have: &[DVec3], cls: &Classifica
     };
     let places = |p: DVec3| both(centre(p), DVec3::ZERO).into_iter().map(|x| x.0).collect::<Vec<_>>();
     let off = std::env::var("FE_SKIN_ENDS").is_ok_and(|v| v == "0");
-    for i in if off { Vec::new() } else { super::skin_ends::place(&cand, &own, have, cls.zf, cls.zr, &ok, &places, usize::MAX) } {
+    // the front end only (`FE_SKIN_ENDS=both` adds the rear): behind the rear axle the farthest
+    // gaps come first, as elsewhere. On the 2012 Camry the rear end's two nodes took the rear
+    // bumper's room from a low one that braced its side (`bpr3l`, B3 3 -> 5), and C1 went from
+    // 0.081 to 0.091 m; the front is where S11's wall meets the paint
+    let zr = if std::env::var("FE_SKIN_ENDS").is_ok_and(|v| v == "both") { cls.zr } else { f64::NEG_INFINITY };
+    for i in if off { Vec::new() } else { super::skin_ends::place(&cand, &own, have, cls.zf, zr, &ok, &places, usize::MAX) } {
         let (p, pn) = cand[i];
         let q = centre(p);
         count += units(&q);

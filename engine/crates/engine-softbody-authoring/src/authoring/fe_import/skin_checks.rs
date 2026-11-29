@@ -80,6 +80,28 @@ pub struct PartSkin {
     pub fe_to_skin_max_m: f64,
     /// Outer surface farther than 5 cm from the skin (m²): concave places spanned or lost.
     pub lost_m2: f64,
+    /// The underside (rulebook C11): its area (m²), its distance to this part's skin (m;
+    /// p99), its triangles (facing down: outward normal's y under -0.3).
+    pub under_m2: f64,
+    pub under_p99_m: f64,
+    pub under_triangles: usize,
+    /// The part's colliding nodes (not rigidifiers) and how many lie on a triangle (the
+    /// census: 88-97 % of a unibody shell's nodes).
+    pub colliding_nodes: usize,
+    pub nodes_on_triangle: usize,
+}
+
+/// The underside's measures and the nodes on a triangle into `p` ([`PartSkin`]).
+pub fn measure_under(d: &Draft, g: usize, under: &[Sample], p: &mut PartSkin) {
+    let tris: Vec<[usize; 3]> = d.tris.iter().filter(|t| t.group == g).map(|t| t.n).collect();
+    let world: Vec<[DVec3; 3]> = tris.iter().map(|t| t.map(|i| d.p(i))).collect();
+    p.under_m2 = under.iter().map(|s| s.area).sum();
+    p.under_p99_m = weighted(under, &distances(under, &world)).1;
+    p.under_triangles = world.iter().filter(|t| (t[1] - t[0]).cross(t[2] - t[0]).normalize_or_zero().y < -0.3).count();
+    let on: std::collections::BTreeSet<usize> = tris.iter().flatten().copied().collect();
+    let mine: Vec<usize> = d.of(g).into_iter().filter(|i| d.nodes[*i].contact && !d.rigid.contains(i)).collect();
+    p.colliding_nodes = mine.len();
+    p.nodes_on_triangle = mine.iter().filter(|i| on.contains(i)).count();
 }
 
 pub fn tri_dist(p: DVec3, a: DVec3, b: DVec3, c: DVec3) -> f64 {
@@ -182,5 +204,6 @@ pub fn measure(d: &Draft, g: usize, samples: &[Sample], method: &str, skin_nodes
         fe_to_skin_p99_m: p99,
         fe_to_skin_max_m: max,
         lost_m2: lost,
+        ..Default::default()
     }
 }

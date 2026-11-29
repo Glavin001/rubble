@@ -207,7 +207,7 @@ and tyre air volumes: no rule in the sources.
 | V3 | Glass binds so a pane interpolates its frame: amplification Σ\|A\| ≤ 3.0 | H | `gen3.rs:32` `GLASS_AMP_MAX`; Lessons §20 | — |
 | V4 | Rigid pieces (lamps, mirrors, seats, wheels, wheel-well liners) ride one frame | B | GenV "What the rigger builds" | — |
 | V5 | Glass is a deform group, visual only: ≥ 12 trigger beams per pane at ratio 0.005–0.05 (builder: screens 0.02, 12 and 8 kg) | H | Study rule 24, §5.4; `body2.rs:71` `SCREENS` | FE laminated glass parts give pane mass |
-| V6 | Parts are closed solids (outer, edges, inner); a closed solid's back face is not drawn (`_SURFACE` tag) | H | Lessons §1, §6, §17 | FE shells are mid-surfaces: extrude by the part's thickness (inner face on the skin's topology, edge walls: Lessons §6 method). **Met by the visual mesh (2026-11-28)**: every mesh of the five models closed (0 open, non-manifold, misoriented edges), FE gauge at least 2 mm inward, the paint on the FE surface; open: outer detail halved on the Camry and Rogue, 0.6-4.8 % inner samples in front (fe-import.md "The visual mesh") |
+| V6 | Parts are closed solids (outer, edges, inner); a closed solid's back face is not drawn (`_SURFACE` tag) | H | Lessons §1, §6, §17 | FE shells are mid-surfaces: extrude by the part's thickness (inner face on the skin's topology, edge walls: Lessons §6 method). **Met by the visual mesh (2026-11-28)**: every mesh of the six models closed (0 open, non-manifold, misoriented edges, no inside-out solid), FE gauge at least 2 mm inward, the paint on the FE surface at 0.2-1.4 mm p99 (most parts 0.5-0.9); the closing spent by what is seen (borders buried or hidden pinched with no rim, coarse inner faces where the back is unseen, closed pieces kept as they are); open: under 0.7 % of exterior inner samples in front of their outer face, up to 2-3 mm on window frames and trim (fe-import.md "The visual mesh") |
 | V7 | Rest fidelity: within 1 mm and 1° of the art, at spawn and parked | H | Lessons §10; `gen3_rig` | — |
 | V8 | Third-nearest node of a vertex's part: median ≤ 0.40 m, worst ≤ 0.60 m | B | Study rule 22, §6.2 | — |
 | V9 | After a 56 km/h wall: stretch p99 ≤ 1.6, fold p99 ≤ 31°; at the pole dihedral change p99 ≤ 15°, 0 seams opened past 5 cm, flipped triangles in the hundreds | B | GenV "Results"; etkk-audit.md "Design goals" | — |
@@ -486,6 +486,44 @@ is flipped, else its neighbour split at its apex, else the apex left out. The al
 small for C1 on two models (the skin's need at 0.2 m gaps against 0.2 of the count): Rogue
 front door 9 against 3; Silverado frame 69-71 against 16, doors 13 against 3, front bumper 36
 against 6, hood 15-16 against 4, tailgate 15 against 2.
+
+**The underside (C11) on the nodes the parts have (2026-11-28, `fe/skin4`).** The outer
+surface has a second part, the underside: the FE surface seen only from below or facing down,
+on a voxel grid with no ground, closed by a 0.2 m ball, every lattice line down included
+(`skin_voxels::under_grid`). Only the patches read it (placement, budget and C1 read the side
+and top as before); it takes no node, and `skin_snap` moves a part's own nodes within 10 cm of
+it onto it (when `reduce.rs` hands `skin_nodes::add` the whole `Outer`). Measured, base / now
+(underside off and the rear ends pass on / both changes): triangles Camry 258/283, Yaris
+187/202, Taurus 209/222, Rogue 220/228, Silverado 276/312; C1 p99 0.109/0.081, 0.085/0.074,
+0.120/0.107, 0.158/0.152, 0.787/0.239 m (the Silverado's bed floor now joins the frame's
+patch); body nodes on a triangle 45→53 %, 40→45 %, 36→40 %, 37→41 %, 59→61 %. Underside found
+2.1-3.1 m² on the unibody bodies (Silverado: body 1.0, frame 3.7); triangles facing down on it
+only 1-13 a body: it is not closed. Why, on the Camry (FE_SKIN_DEBUG): of the body's 165
+colliding nodes 19 lie within 3 cm of the underside after the snap; the floor-level nodes
+that do not are lump, subframe and suspension mount nodes (gas tank, steering rack, front and
+rear subframes: 12-20 cm above the pan, they stay where the joint is) and the rockers' and
+seat cross members' lines 10-20 cm inside. So the census's skin, two triangles a shell node on
+88-97 % of a unibody's nodes, needs nodes on the floor pan, the sills' lower faces and the
+inner arches that our structure does not place: with every colliding node on a triangle the
+Camry's 362 contacters carry about 450 (the census's ratio), still under 519. **C9's count
+(evidence for the row):** it is the census's whole skin on 457-680 nodes; it scales with the
+nodes on a surface, so for a converted car it is the census's triangles per skinned node
+(about 2 on a closed shell) times the nodes the budget puts on the outer surface and the
+underside, not a fixed 519-611. What the census skins have that ours lack: the floor pan
+between the sills (Camry: no node on it between z -2.6 and -1.6 m but the tunnel's `b42c`),
+the sills' lower faces, the inner wheel arches and firewall faces (C11, `dragCoef` 0: the
+coarse format has no inner-face flag yet), the engine bay's underside (hidden by the
+subframe and engine lumps, which take no skin). **C12 (evidence):** the converted cars' only
+non-contacters are the rigidifiers (2 a closure or bumper) and the hubs' 16 nodes; the
+Silverado's 93.7 % is its 82 frame nodes and 155 body nodes, all colliding as they must (the
+frame tips are the first structure in S11, 55 mm of the paint at 60 ms is the frame's). A
+body-on-frame census car (fullsuv) is 88 %, its non-colliding nodes internal ones our lattice
+does not have. Making frame nodes non-colliding would let a barrier or another car's skin pass
+through the rails: the upper end of the band is a contact cost, not accuracy.
+**The ends pass at the front only:** on the Camry the rear end's two nodes took the rear
+bumper's room from a low one that braced its side (`bpr3l`: B3 3 → 5, C1 0.081 → 0.091 m);
+S11's wall meets the front. Surface nodes also brace a flat node of their part out of its
+plane (`brace_flat`: the Yaris doors, B3 4 → 0).
 
 Classification fixes found by W6: a small part in a wheel's box farther than 0.8 of the tyre
 radius from its centre is not the hub's (a Camry rear seat bracket drew the rear seat's side

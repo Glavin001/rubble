@@ -33,8 +33,11 @@ fn flip(p: DVec3) -> DVec3 {
 }
 
 /// Move the nodes (see the module docs); returns the names of the nodes moved.
-pub fn snap(d: &mut Draft, cls: &Classification, surface: &[Vec<Sample>]) -> Vec<String> {
-    let pts = |g: usize| -> Vec<DVec3> { surface[g].iter().filter(|s| s.kind != GLASS).map(|s| s.p).collect() };
+/// `under`: the underside (`skin_surface::Outer`'s `.2`), whose own nodes (the floor's, a
+/// sill's, a rail's: a rocker's line stood 10 cm inside its box on the Camry) move onto it
+/// the same way, so the closed underside lies on the floor with the nodes the body has.
+pub fn snap(d: &mut Draft, cls: &Classification, surface: &[Vec<Sample>], under: Option<&[Vec<Sample>]>) -> Vec<String> {
+    let pts = |g: usize| -> Vec<DVec3> { surface[g].iter().chain(under.map_or(&[][..], |u| &u[g][..])).filter(|s| s.kind != GLASS).map(|s| s.p).collect() };
     let n = d.nodes.len();
     let mut nb: Vec<Vec<usize>> = vec![Vec::new(); n];
     let mut foreign = vec![false; n];
