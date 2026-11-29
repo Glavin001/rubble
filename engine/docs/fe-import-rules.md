@@ -52,6 +52,24 @@ clear error, never a silent cut. Neither a model nor a car converted from one is
 | N15 | Paint binding: each vertex has ≥ 5 nodes in reach; the nodes span ≥ 0.04 m RMS in their thinnest direction; a sheet fit ignores spreads under 0.05 m | H | `flexskin.rs:45` `MIN_NODES`, `body2.rs:80` `THICK`, `flexskin.rs:54` `SHEET_SPREAD` | follows from N3 and N7 |
 | N16 | Nodes per m² of panel 4.5–11; vertex-to-node reach p50 0.08–0.20 m; node to skin p50 0.01–0.04 m | B | `lint.rs:168-170` (`nodes_per_m2`, `vertex_reach_p50`, `node_to_skin_p50`) | FE panel area from the mesh |
 
+**Placement, as built (`fe_import::members`, 2026-11-29; the default for the body and the
+frame).** In priority order, each taking from the part's count (`budget.rs`) until it is spent:
+(1) the hardware and suspension sites (the FE joins); (2) **members**: every closed cell of the
+part's own welded steel of 30 kN or more (rails, sills, rockers, pillars, towers, cross members,
+roof rails, a tunnel), found by cuts every 5 cm normal to each axis and chained cut to cut, gets
+n = max(1, round(L/s), ⌈L/0.9⌉) bays of s = clamp(2 m_lo / λ, 0.25, 0.90) m (λ = 2(b+h)·t·ρ,
+the member's steel per metre; m_lo N5's node-mass floor, body 2.4 kg: a light member gets fewer,
+heavier nodes), as a Warren truss: lower nodes at the stations on the cell's low corner, upper
+nodes at each bay's middle on the highest steel of the part above the cell within 0.5 m (an
+upper rail, an apron, a tower, the tunnel's top) or else the member's own top wall, each on the
+wall nearer the outer surface; strongest member first, inner stations of every member before
+(3) the **members' ends** (both extremes); at most 0.6 of the count (an off-centre node and its
+image count two); then (4) the **surface**: the weighted farthest-point sample (crease, junction,
+steel, outer surface 2 ×) fills the count, the skin's share last (at most 0.2, §12). A chord then
+runs along each member between its stations (`connect`; `chord_members` adds any missing), and
+the bays' diagonals give it the depth of its own section or of the steel above it. N9's spacing
+yields on a light member (its bays are up to 0.9 m) and the count band yields as in §12: N5 holds.
+
 Detail belongs in the skinned mesh, not in the node count: more, lighter nodes made a car
 softer, not more detailed (Lessons §3). Spacing sets how a car deforms, never what it touches
 (Lessons §4).
@@ -578,7 +596,26 @@ cap before (the box car's roof: about 30 such beams at 0.6 kN crossed one cut, c
 The box car's station at the firewall (z -0.65, the front rails' rear ends, 80-100 kN of steel
 no chord stands for) is 0.748 against 0.75: Y1 fails there by 0.002.
 
-**Members first (N10 placement; measured, not adopted: `FE_MEMBERS=1`).** `fe_import::members`:
+**Members first, adopted with depth (2026-11-29, `fe/rules5`; the placement rule is in §1).**
+The box car's front rails were a bare 110 mm cantilever under the 389 kg engine, its rear towers
+and rear cross member were joined by nodal rigid bodies (read as bolted: no section steel) and its
+rear rails began 0.1 m behind the sills' ends (the 1 mm floor the only steel between, 6 kN).
+`make_box_car.py` now has what a real car has: front strut towers, upper rails from the firewall to
+radiator support posts on the rail noses, a strut brace over the engine between the tower tops,
+the rear towers and rear cross member spot-welded, the rear rails run forward to x 2900 under the
+rear seat. Box car, members first: parked 3.4 mm (`b12r`), Y1 0.83-1.07 over every judged
+station, P15 3.35 (`b6l`), mirror symmetric, 0 hard lint failures. Measured on the way: one node
+pair per station (both corners of a section at one station) left an 80 mm cross member's upper
+corner within the 0.12 m least beam, so it was dropped and the member was a straight line of
+chords (the rear floor sagged 14 mm): the Warren truss fixes it by construction; a brace across
+the engine bay between the tower tops at Y3's 0.10 share (870 N) yielded 8.4 mm parked until the
+deck had the strut brace that real cars hold their towers with. Box car rules still failing:
+N1-N3 (the 201 kg body allows 89 nodes at N5's floor: as before), C12 (as before), C1 0.37-0.40
+(was 0.153) and C9 103-109 triangles (band 130-227; passed before): at the box car's 89 body nodes
+the members take the nodes the farthest-point sample put on the outer surface, and the bare front
+structure (no fenders, no bumpers) is outer surface the skin cannot cover with its 0.2 share.
+
+**Members first (N10 placement; measured, not adopted then: `FE_MEMBERS=1`, removed).** `fe_import::members`:
 after the mount sites, at cuts every 0.40 m along the car (and across it for cross members) each
 closed cell of the body's steel of 30 kN or more gets nodes at two opposite corners of its
 section, strongest first, within half the group's count; the farthest-point sample fills the

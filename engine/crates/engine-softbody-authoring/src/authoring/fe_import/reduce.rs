@@ -214,15 +214,14 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     let surface = skin_surface::outer_samples(s, &cls);
     // one node budget for the whole car, before any node is placed (`budget`)
     let mut budget = Budget::plan(&cls, &surface.0);
-    // members first (rulebook N10): after the mounts, the real members' bays, within
-    // members::MEMBER_SHARE of the group's count
-    if std::env::var("FE_MEMBERS").is_ok_and(|v| v == "1") {
-        for (g, m) in super::members::seeds(&cls, &index).into_iter().enumerate() {
-            let most = (super::members::MEMBER_SHARE * budget.count(g).unwrap_or(0) as f64) as usize;
-            seeds[g].extend(super::members::within(m, most));
-        }
-    }
     let outer: Vec<Vec<DVec3>> = surface.0.iter().map(|v| v.iter().filter(|x| x.kind != skin_surface::GLASS).map(|x| x.p).collect()).collect();
+    // members first, with depth (rulebook N8-N10): after the mounts, the real members' stations
+    // (inner, then their ends), within members::MEMBER_SHARE of the group's count
+    for (g, m) in super::members::seeds(&cls, &index, &outer).into_iter().enumerate() {
+        let most = (super::members::MEMBER_SHARE * budget.count(g).unwrap_or(0) as f64) as usize;
+        let kept = super::members::within(m, most);
+        seeds[g].extend(kept);
+    }
     let need = |g: usize, have: &[DVec3]| -> usize {
         let sym = cls.groups[g].kind != Kind::Door;
         let pts = skin_surface::surface_nodes(&surface.0[g], have, &cls, g, sym, draft::MIN_BEAM, nodes::GROUND_CLEAR, nodes::SNAP);

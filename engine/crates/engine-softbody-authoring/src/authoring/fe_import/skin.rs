@@ -189,6 +189,17 @@ fn whole(samples: &[Vec<Sample>], d: &Draft) -> [f64; 3] {
     let all: Vec<Sample> = samples.iter().flatten().copied().collect();
     let world: Vec<[DVec3; 3]> = d.tris.iter().map(|t| t.n.map(|i| d.p(i))).collect();
     let dist = skin_checks::distances(&all, &world);
+    if std::env::var("FE_C1_DEBUG").is_ok() {
+        let mut by: std::collections::BTreeMap<(i64, i64, i64), (f64, f64)> = Default::default();
+        for (x, &dd) in all.iter().zip(&dist) {
+            if dd > 0.15 {
+                let e = by.entry(((x.p.x * 2.0).round() as i64, (x.p.y * 2.0).round() as i64, (x.p.z * 2.0).round() as i64)).or_insert((0.0, 0.0));
+                e.0 += x.area;
+                e.1 = e.1.max(dd);
+            }
+        }
+        eprintln!("C1 far (>0.15 m) by 0.5 m cell (x, y, z): {:?}", by.iter().filter(|x| x.1 .0 > 0.01).map(|(k, v)| (k.0 as f64 / 2.0, k.1 as f64 / 2.0, k.2 as f64 / 2.0, (v.0 * 100.0).round() / 100.0, (v.1 * 100.0).round() / 100.0)).collect::<Vec<_>>());
+    }
     let (a, b, c) = skin_checks::weighted(&all, &dist);
     [a, b, c]
 }
