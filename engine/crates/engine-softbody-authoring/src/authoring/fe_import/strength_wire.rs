@@ -705,6 +705,15 @@ fn stations(d: &Draft, el: &[usize], index: &CutIndex, w: &Window, n: usize, alo
                 for (part, (f, at, cell)) in by {
                     eprintln!("station z {z:.2}: unchorded part {part} {} {:.0} kN at {at:.3?}", if cell { "cell" } else { "strips" }, f * 1e-3);
                 }
+                if std::env::var("FE_CHORD_DEBUG").is_ok_and(|v| v == "2") {
+                    for p in &ps {
+                        let lost = partition(std::slice::from_ref(p), &cs, &[]).1 > 0.0;
+                        eprintln!("  piece part {} run {} {} {:.1} kN {:.3?}-{:.3?}{}", p.part, p.run, if p.cell { "cell" } else { "strip" }, p.force_n * 1e-3, pl.at(p.lo), pl.at(p.hi), if lost { " NO CHORD" } else { "" });
+                    }
+                    for c in &cs {
+                        eprintln!("  chord {} at {:.3?} cos {:.2}", c.0, pl.at(c.1), c.2);
+                    }
+                }
             }
             let (mut real, mut single) = (0.0, 0.0);
             let mut ms = Vec::new();
