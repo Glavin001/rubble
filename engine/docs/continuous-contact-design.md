@@ -2049,3 +2049,40 @@ velocity change at the impact time t moves positions by (1 − t)·h·Δv, not h
 the gap at t × λn: torque-free with the natural normal at the impact, and a row re-fitted at the
 end acts there. It changes the position update and the rounds' straight-path CCD (the path is
 then x₀ → x_t → x₁), so it needs its own crossing check first.
+
+**Torque-free by the weights, not the normal** (`DAT_LEVER=2`, `ccd_active::shift_weights`, a
+measurement; Fable's design, 2026-11-28). Symplectic Euler keeps L = Σ x₀ × m v₁ exactly, so a
+row's torque is its start gap g₀ × λn, and with the natural normal (∥ the gap at impact time t)
+g₀ = g_t − t·h·u_rel: the force is right but acts t·h early, while the pair slides (about 7 mm at
+28 m/s; about 2.9 N·m·s a step in head 100, as measured). Any row with Σw = 0 and Σ wⱼ·x0ⱼ ∥ n is
+torque-free (the discrete Noether condition: SHAKE's G(qₙ)ᵀλ enforcing g(qₙ₊₁); Ryckaert 1977,
+Marsden-West 2001). `DAT_LEVER=1` turns n onto g₀ (the gap then reads short by cos θ: the cycle
+above). `DAT_LEVER=2` keeps the natural normal and moves the weights to the start feature's point
+under the node along n (a 3 × 3 solve: x₀ − a − u·e₁ − v·e₂ = α·n, or P₂(t) − P₁(s) = α·n), the
+turned normal only where that point is missing (α ≤ 0, near-singular, over 10 % outside the
+feature). The error moves from the angular momentum to where on the face the impulse lands.
+
+Head 100, 0.3 s, exact solve and pass-level test:
+
+| | zones | angular momentum a step | crossings | paint during |
+|---|---|---|---|---|
+| natural normals | 449-635 | 3.9-6.4 N·m·s | 0 | 13-74 mm |
+| `DAT_LEVER=1` | 1,151-1,975 | 0.4-0.6 | 0 | 0-7 mm |
+| `DAT_LEVER=2` | 436 | 0.13 | 0 | 20 mm |
+| `DAT_LEVER=2`, every row re-fitted (`DAT_RELIN_ALL=1`) | 1,325 | 0.012 | 0 | 0 mm |
+
+Rounds 2.9 a pass, products a pass mean 41, p90 96, max 256. Re-fits that pass their own end test
+and fail only the true gap fall from 82 % of re-fits to 32 % (722 of 2,254).
+
+Contact's work (2 runs of 0.6 s; created energy in none):
+
+| | default | `DAT_EXACT=1 DAT_SETTLE=sum DAT_LEVER=2` |
+|---|---|---|
+| ball 100 | 17 % | 5.8 / 5.8 % (zones 0) |
+| side 60 | 4.6-4.7 % | 2.4 / 2.7 % (zones 0 / 16) |
+| head 100 | 12.5-12.7 % | 16.4 / 12.6 % (rows −80 / −74 kJ, zones −104 / −66 kJ; 1,100 / 1,948 zones) |
+
+The best combination measured on angular momentum and the lighter crashes; head 100's zones
+return in the crush after 0.3 s, and its rows alone remove 7 % (the impact law). Next: the 0.3-0.6 s
+crush's rounds, and Fable's bounded rounds (a row's direction frozen after two re-fits, then only
+its bound tightened, so the rounds end).

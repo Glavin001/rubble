@@ -284,3 +284,33 @@ impl Ctx<'_> {
         on
     }
 }
+
+/// The weights of a torque-free row with normal `n` (`DAT_LEVER=2`): the point of the start
+/// feature under the node along `n`, so the start gap Σ wⱼ·x0ⱼ = α·n with α > 0. Node against
+/// triangle (`nn` 3, the node last): x₀ − a − u·e₁ − v·e₂ = α·n; edge against edge (`nn` 2):
+/// P₂(t) − P₁(s) = α·n. None where the system is near singular, α ≤ 0, or the point lies more
+/// than 10 % outside its feature.
+pub(super) fn shift_weights(nn: usize, x: [Vec3; 4], n: Vec3) -> Option<[f32; 4]> {
+    let d = |v: Vec3| glam::DVec3::new(v.x as f64, v.y as f64, v.z as f64);
+    let nd = d(n);
+    // Solve [c0 c1 c2]·(p, q, r) = rhs by Cramer's rule.
+    let solve = |c0: glam::DVec3, c1: glam::DVec3, c2: glam::DVec3, rhs: glam::DVec3| -> Option<(f64, f64, f64)> {
+        let det = c0.dot(c1.cross(c2));
+        let scale = c0.length() * c1.length() * c2.length();
+        if !(det.abs() > 1e-3 * scale) {
+            return None;
+        }
+        Some((rhs.dot(c1.cross(c2)) / det, c0.dot(rhs.cross(c2)) / det, c0.dot(c1.cross(rhs)) / det))
+    };
+    let inside = |t: f64| (-0.1..=1.1).contains(&t);
+    if nn == 3 {
+        let (a, e1, e2) = (d(x[0]), d(x[1] - x[0]), d(x[2] - x[0]));
+        let (u, v, al) = solve(e1, e2, nd, d(x[3]) - a)?;
+        (al > 0.0 && inside(u) && inside(v) && inside(1.0 - u - v)).then(|| [-(1.0 - u - v) as f32, -u as f32, -v as f32, 1.0])
+    } else {
+        let (d1, d2) = (d(x[1] - x[0]), d(x[3] - x[2]));
+        // −s·d1 + t·d2 − α·n = x0 − x2
+        let (s, t, mal) = solve(-d1, d2, -nd, d(x[0]) - d(x[2]))?;
+        (mal > 0.0 && inside(s) && inside(t)).then(|| [-(1.0 - s) as f32, -s as f32, (1.0 - t) as f32, t as f32])
+    }
+}

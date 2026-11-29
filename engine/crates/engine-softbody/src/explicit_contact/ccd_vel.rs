@@ -90,6 +90,10 @@ fn lever() -> bool {
     std::env::var("DAT_LEVER").is_ok_and(|v| v == "1")
 }
 
+fn lever_shift() -> bool {
+    std::env::var("DAT_LEVER").is_ok_and(|v| v == "2")
+}
+
 fn exact_on() -> bool {
     std::env::var("DAT_EXACT").is_ok_and(|v| v == "1")
 }
@@ -831,7 +835,7 @@ impl Ctx<'_> {
                     _ => t,
                 };
                 let at = [0, 1, 2, 3].map(|j| a[j] + (b[j] - a[j]) * t);
-                let (w, gv) = closest(pr.nn, at);
+                let (mut w, gv) = closest(pr.nn, at);
                 let mut n = gv.normalize_or_zero();
                 if n == Vec3::ZERO {
                     continue;
@@ -840,7 +844,15 @@ impl Ctx<'_> {
                 // from the start positions (x1 = x0 + h·v), so a row's torque is its start gap
                 // g₀ = Σ wⱼ·x0ⱼ crossed with λn; along g₀ it is none (frictionless contact's line
                 // of action through both points), taken where g₀ is within 60° of the impact's n.
-                if lever() {
+                // Torque-free by the weights (`DAT_LEVER=2`, a measurement; Fable's design,
+                // 2026-11-28, `active::shift_weights`): the natural normal kept, the weights moved
+                // to the start feature's point under the node along it, so Σ wⱼ·x0ⱼ ∥ n (the
+                // discrete Noether condition); the turned normal where that point does not exist.
+                let shifted = if lever_shift() { active::shift_weights(pr.nn, a, n) } else { None };
+                if let Some(ws) = shifted {
+                    w = ws;
+                    st.lever_shifted += 1;
+                } else if lever() || lever_shift() {
                     let g0: Vec3 = (0..4).map(|j| a[j] * w[j]).sum();
                     let d = g0.normalize_or_zero();
                     if d.dot(n) > 0.5 {

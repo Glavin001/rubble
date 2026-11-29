@@ -257,6 +257,8 @@ pub struct CcdStats {
     pub row_iters: u64,
     /// Grouped rows (`DAT_GROUP`, `ccd_active`): times an off row joined a solve.
     pub group_joined: u64,
+    /// Rows made torque-free by their weights (`DAT_LEVER=2`).
+    pub lever_shifted: u64,
     /// Exact cluster solves (`ccd_exact`): clusters solved, their rows and pivots, clusters too
     /// big to solve, and solves still unsettled after them.
     pub exact: u64,

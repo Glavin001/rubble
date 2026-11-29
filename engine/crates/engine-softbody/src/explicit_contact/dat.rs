@@ -191,6 +191,7 @@ impl DatStats {
         self.ccd.barrier_unconverged += o.ccd.barrier_unconverged;
         (self.ccd.soft_rounds, self.ccd.soft_rows, self.ccd.soft_left, self.ccd.row_iters) = (self.ccd.soft_rounds + o.ccd.soft_rounds, self.ccd.soft_rows + o.ccd.soft_rows, self.ccd.soft_left + o.ccd.soft_left, self.ccd.row_iters + o.ccd.row_iters);
         self.ccd.group_joined += o.ccd.group_joined;
+        self.ccd.lever_shifted += o.ccd.lever_shifted;
         self.ccd.ke += o.ccd.ke;
         self.ccd.dp = self.ccd.dp.max(o.ccd.dp);
         self.ccd.dl = self.ccd.dl.max(o.ccd.dl);
