@@ -2110,3 +2110,26 @@ With the new switches the offset crash deflected the cars past each other, so fu
 brought them back toward each other (−1.0 m/s along the centre line). The guard now asserts the
 centres' distance alone: two touching sedans (4.7 m long) are at most about 4.7 m apart, so past
 6 m they are free, whichever way they move. The exact solve's run took 221 s of CPU against 35 s.
+
+**The exact cluster solve on the GPU, measured** (`engine-webgpu --example contact_cluster_cost`,
+Metal, M3 Max, one workgroup of 256, head 100's largest dumped solve: 661 rows on 239 nodes, 36
+changes, the free set's factor up to 32 rows). Each change: the product over the rows (scatter,
+nodes, gather), a workgroup argmin of the most closing bound row, then in the first subgroup by
+register shuffles the factor grown by one row and the free equations solved forward and back,
+the impulses published. Synthetic numbers, the real work and dependencies.
+
+| | per change | the hardest pass (36 changes) |
+|---|---|---|
+| all of it | 14.8 µs (14.6 with the factor in registers) | 533 µs |
+| the product, argmin and publishing alone (`MODE=1`) | 2.4 µs | 87 µs |
+| 100 dependent shuffles in the subgroup, beside them (`MODE=3`) | 6.4 µs | |
+| 100 dependent multiply-adds, beside them (`MODE=4`) | 4.9 µs | |
+
+So the estimate of about 3 µs a change (110 µs a pass) was wrong by 5×: the factor's triangular
+solves are about 53 dependent steps a change, and on a lone workgroup a dependent multiply-add
+costs about 24 ns and a dependent shuffle about 39 ns (inside the loop: about 10× an ALU's
+latency, which suggests the GPU clocks low for one small workgroup; not confirmed). The hardest
+pass at 533 µs is no better than the iterative solve's 256 products (about 590 µs). What the
+direct solve needs to pay off is no long dependent chain: the free set's inverse kept explicitly
+(a change is then a matrix-vector product and a rank-one update, parallel over 32 × 32 entries),
+or several independent changes at once (the clusters, which here are solved one after another).
