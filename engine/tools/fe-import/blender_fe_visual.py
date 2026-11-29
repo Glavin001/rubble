@@ -181,6 +181,7 @@ def main(job_path):
                        "seen": whole_seen[ids[kept]] > 0,
                        "fpart": np.array([parts[i]["id"] for i in tpart[ids[kept]]]), "seen_any": tri_seen[ids[kept]] > 0, "sides": sides[ids[kept]] > 0, "fe_nrm": vis.nrm[ids[kept]],
                        "area": float(vis.area[ids[kept]].sum()),
+                       "seen_area": float(vis.area[ids[kept]][tri_seen[ids[kept]] > 0].sum()),
                        "gauge": gauges(parts, pis, lk, mclass)[tpart[ids[kept]]]})
     log("%d render meshes; fragments dropped: %d triangles, %.4f m2" % (len(meshes), frag_drop[0], frag_drop[1]))
 
@@ -202,7 +203,9 @@ def main(job_path):
     budget = int(job["budget"])
     want = {k: fc.LOOK_WEIGHT[m["look"]] * m["area"] for k, m in enumerate(meshes)}
     cap = {k: len(m["F"]) for k, m in enumerate(meshes)}
-    target = vb.water_fill(want, cap, int(budget * 0.6))
+    for m in meshes:
+        m["floor"] = int(fc.LOOK_MIN_DENSITY.get(m["look"], 0) * m["seen_area"])
+    target = vb.water_fill(want, cap, int(budget * 0.6), {k: m["floor"] for k, m in enumerate(meshes)})
 
     t = time.time()
     mats = vmat.materials(job["paint"])
@@ -234,8 +237,12 @@ def main(job_path):
             ob = m["obj"]
             if attempt:
                 old = ob.data
-                ob.data = m["fe_obj"].data.copy()
+                # a mesh whose target moved less than 5 % keeps its decimated outer face
+                same = abs(target[k] - m["dec"][0]) <= 0.05 * m["dec"][0]
+                ob.data = (m["dec"][1] if same else m["fe_obj"].data).copy()
                 bpy.data.meshes.remove(old)
+                if same:
+                    continue
             vm.decimate(ob, target[k] / max(len(m["F"]), 1), m["lock"])
             m["clustered_mm"] = m["remeshed_mm"] = None
             if len(ob.data.polygons) > 1.5 * target[k] + 50:
@@ -254,6 +261,9 @@ def main(job_path):
             m["border_merged"] = vsh.simplify_borders(ob, seam_pos, tol, hidden=(near >= 0) & ~m["seen"][np.maximum(near, 0)],
                                                       hidden_tol=HIDDEN_BORDER_TOL * tol)
             m["border_after"] = vm.border_edges(ob.data)
+            if "dec" in m:
+                bpy.data.meshes.remove(m["dec"][1])
+            m["dec"] = (target[k], ob.data.copy())
         ts = time.time()
         preps = [vcl.prepare(m["obj"]) for m in meshes]
         bur = vcl.buried(preps)
@@ -270,9 +280,10 @@ def main(job_path):
         total = sum(len(o.data.polygons) for o in objs)
         outer = sum(m["solid"]["outer_triangles"] for m in meshes)
         log("attempt %d: %d triangles (%d outer)" % (attempt, total, outer))
-        if attempt and 0.94 * budget <= total <= budget or (attempt == 4 and total <= budget):
+        # at least three attempts: the error evening needs two steps to reach a mesh's need
+        if attempt >= 2 and 0.94 * budget <= total <= budget or (attempt == 4 and total <= budget):
             break
-        vb.even_paint(meshes, want, dg)
+        vb.even_error(meshes, want, dg, fc.LOOK_P99)
         target = vb.refill(want, cap, target, meshes, objs, budget)
     times["decimate_s"] = round(time.time() - t - t_solid, 1)
     times["solid_s"] = round(t_solid, 1)
@@ -386,6 +397,8 @@ def main(job_path):
                     "border_vertices_merged": m["border_merged"],
                     "clustered_mm": m.get("clustered_mm"), "remeshed_mm": m.get("remeshed_mm"),
                     "surface": m["surface"], "outward_share": m["outward_share"], "solid": m["solid"],
+                    "seen_area_m2": round(m["seen_area"], 4),
+                    "outer_per_m2_seen": round(m["solid"]["outer_triangles"] / max(m["seen_area"], 1e-6)),
                     "origin": [round(float(x), 4) for x in vm.from_blender(np.array([m["obj"].location]))[0]]}
                    for m in meshes],
         "parts": [{"id": parts[pi]["id"], "name": parts[pi]["name"], "group": groups.get(parts[pi]["id"]),

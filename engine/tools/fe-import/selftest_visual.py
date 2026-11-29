@@ -10,7 +10,9 @@ budget is met; the bounding box is the summary's; closed exterior parts face out
 surface stays within 1 mm of the FE surface; every mesh is a closed solid (every edge in two
 triangles wound against each other, positive signed volume, no inner face in front of its
 own outer face, paint at least 2 mm, volume over area within the drawn thickness, door and
-hood inner faces coarser than their outer); the two runs' geometry is identical.
+hood inner faces coarser than their outer); the two runs' geometry is identical. Then the
+box car with a cabin (fe_visual_boxtrim.py, 12,000 triangles): the door card is a mesh of its
+own at the cabin's triangle density and within 2 mm of its FE surface.
 """
 
 import argparse
@@ -24,6 +26,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import fe_visual  # noqa: E402
+import fe_visual_boxtrim  # noqa: E402
+import fe_visual_classify as fc  # noqa: E402
 
 ENGINE = os.environ.get("RUBBLE_ENGINE", os.path.dirname(os.path.dirname(HERE)))
 BOX = os.path.join(ENGINE, "crates/engine-softbody-authoring/tests/data/fe_import/box_car")
@@ -38,6 +42,30 @@ def glb_geometry_digest(path):
     binc = data[20 + jl + 8:]
     names = sorted(m["name"] for m in js["meshes"])
     return hashlib.sha256(binc + "\n".join(names).encode()).hexdigest()
+
+
+def trim_checks(out, check):
+    """The box car with a cabin (fe_visual_boxtrim.py): a moulded door card with the window
+    regulator's steel behind it reads as a panel: a mesh of its own (no steel in it), at
+    least the cabin's triangle density over its seen area, within 2 mm of its FE surface."""
+    s = fe_visual_boxtrim.make(BOX, os.path.join(out, "trim_summary"))
+    rep = fe_visual.main([s, os.path.join(out, "trim"), "--tris", "12000"])
+    meshes = {m["name"]: m for m in rep["meshes"]}
+    card = meshes.get("door_card_FL")
+    check(card is not None and card["look"] == "interior", "box car with a cabin: the door card is an interior mesh")
+    if card is None:
+        return
+    check(card["fe_parts"] == [fe_visual_boxtrim.CARD_ID],
+          "door card mesh is the card alone (FE parts %s; the regulator's steel elsewhere)" % card["fe_parts"])
+    floor = fc.LOOK_MIN_DENSITY["interior"]
+    check(card["outer_per_m2_seen"] >= 0.95 * floor,
+          "door card at the cabin's density: %d outer triangles a m2 seen (floor %d)" % (card["outer_per_m2_seen"], floor))
+    p99 = card["surface"]["reduced_to_fe"]["p99_mm"]
+    check(p99 <= 2.0, "door card within 2 mm of its FE surface (p99 %.2f mm): a panel, not shards" % p99)
+    bad = [m["name"] for m in rep["meshes"] if m["solid"]["open_edges"] or m["solid"]["nonmanifold_edges"]
+           or m["solid"]["misoriented_edges"] or m["solid"]["negative_volume_islands"]]
+    check(not bad and rep["triangles"]["final"] <= 12000,
+          "box car with a cabin: every mesh closed and out, %d of 12000 triangles (%s)" % (rep["triangles"]["final"], bad))
 
 
 def main():
@@ -131,6 +159,7 @@ def main():
     d0 = glb_geometry_digest(os.path.join(runs[0][0], rep["glb"]))
     d1 = glb_geometry_digest(os.path.join(runs[1][0], runs[1][1]["glb"]))
     check(d0 == d1, "deterministic geometry (%s)" % d0[:12])
+    trim_checks(a.out, check)
     report = os.path.join(ENGINE, "out/fe-import/box/conv/reduce_report.json")
     if os.path.exists(report):
         r2 = fe_visual.main([BOX, os.path.join(a.out, "groups"), "--tris", "6000", "--groups", report])

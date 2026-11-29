@@ -6,6 +6,8 @@ blender_fe_visual_stills.py after its studio shots, in its scene:
 * door_inside: the same door alone from inboard (its inner panel and trim);
 * hood_below, hood_edge: the hood alone from below (orthographic), and close at its front
   corner from below;
+* cabin: the whole car with the front left door removed, into the cabin from outside the
+  opening (dash, seats, pillar trim, the far door's card);
 * shut_line: the whole car, close at the gap between the front left door and the front
   fender at the belt line;
 * grille: the whole car, close at the front bumper (and grille, where it is in that mesh);
@@ -107,6 +109,16 @@ def shots(sc, cam, car, part_of, ground, out):
     for o in car:
         o.hide_render = False
     ground.hide_render = False
+    if door:
+        # the cabin through the front left door's opening (the door removed): dash and seats
+        lo, hi = _bbox(door)
+        for o in door:
+            o.hide_render = True
+        _look(cam, Vector((0.0, lo.y + 0.15 * (hi.y - lo.y), lo.z + 0.55 * (hi.z - lo.z))),
+              Vector((1.6, 0.75, 0.35)), 24)
+        _render(sc, out, "cabin")
+        for o in door:
+            o.hide_render = False
     front = [o for o in car if o.name == "bumper_front"]
     if front:
         # the front bumper and grille close, from ahead and a little left and above

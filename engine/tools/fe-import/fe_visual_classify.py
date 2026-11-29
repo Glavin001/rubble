@@ -30,13 +30,19 @@ LOOK_MATERIAL = {
     "tyre": "rubber", "rim": "rim_metal", "brake": "metal_cast", "trim": "trim_black",
     "chrome": "chrome", "interior": "interior_plastic", "interior_soft": "interior_fabric",
     "underbody": "metal_bare", "structure": "metal_bare", "cast": "metal_cast",
+    "cabin_metal": "paint",
 }
 
-# Triangle budget weight per m2 of kept area (importance by look).
+# Triangle budget weight per m2 of kept area (importance by look): what each pool gets (the
+# paint, the rest); within a pool the meshes are evened by their surface error (LOOK_P99).
+# The cabin 0.9 and 0.6: trim panels and the dash (doubly curved, many small parts) need
+# about 2,500-3,000 outer triangles a square metre seen to stay within 2-3 mm (the Camry's
+# front door card: 2,500 for 0.78 m2 at 1.2 mm; at 0.28 it got 1,100 and folded into shards).
 LOOK_WEIGHT = {
     "paint": 1.0, "paint_open": 0.20, "glass": 0.25, "lamp_front": 1.6, "lamp_rear": 1.6,
-    "tyre": 0.9, "rim": 2.0, "brake": 0.25, "trim": 0.6, "chrome": 1.0, "interior": 0.28,
-    "interior_soft": 0.28, "underbody": 0.22, "structure": 0.015, "cast": 0.08,
+    "tyre": 0.9, "rim": 2.0, "brake": 0.25, "trim": 0.6, "chrome": 1.0, "interior": 0.9,
+    "interior_soft": 0.6, "underbody": 0.22, "structure": 0.015, "cast": 0.08,
+    "cabin_metal": 0.12,
 }
 
 # Closed solids (rules section 8 V6): a sheet is drawn at its FE gauge, at least this
@@ -49,7 +55,7 @@ LOOK_MIN_THICK = {
     "paint": 0.002, "paint_open": 0.002, "glass": 0.003, "lamp_front": 0.002,
     "lamp_rear": 0.002, "tyre": 0.002, "rim": 0.002, "brake": 0.002, "trim": 0.002,
     "chrome": 0.002, "interior": 0.002, "interior_soft": 0.002, "underbody": 0.002,
-    "structure": 0.002, "cast": 0.002,
+    "structure": 0.002, "cast": 0.002, "cabin_metal": 0.002,
 }
 
 # After decimation a border vertex is merged into its neighbour where the border moves less
@@ -59,7 +65,7 @@ LOOK_BORDER_TOL = {
     "paint": 0.0008, "paint_open": 0.0015, "glass": 0.0008, "lamp_front": 0.0008,
     "lamp_rear": 0.0008, "tyre": 0.001, "rim": 0.0008, "brake": 0.0015, "trim": 0.001,
     "chrome": 0.0008, "interior": 0.0015, "interior_soft": 0.0015, "underbody": 0.002,
-    "structure": 0.003, "cast": 0.002,
+    "structure": 0.003, "cast": 0.002, "cabin_metal": 0.002,
 }
 
 # The inner face's triangles against the outer's (its borders are kept exactly; inside them
@@ -68,10 +74,28 @@ LOOK_BORDER_TOL = {
 LOOK_INNER = {
     "paint": 0.3, "paint_open": 0.25, "glass": 0.5, "lamp_front": 0.3, "lamp_rear": 0.3,
     "tyre": 0.3, "rim": 0.3, "brake": 0.25, "trim": 0.3, "chrome": 0.3, "interior": 0.3,
-    "interior_soft": 0.3, "underbody": 0.2, "structure": 0.2, "cast": 0.2,
+    "interior_soft": 0.3, "underbody": 0.2, "structure": 0.2, "cast": 0.2, "cabin_metal": 0.2,
 }
 
-RIGID_LOOKS = ("lamp_front", "lamp_rear", "tyre", "rim", "brake")
+# The surface error each look's outer face aims for (p99 distance to the FE surface, m): the
+# budget evens every mesh's error against its look's (blender_fe_visual_budget.even_error).
+# Paint 0.8 mm (the single-sheet meshes' doors); what is seen close (glass, lamps, chrome,
+# rims) the same; trim and tyres 1.2 mm; the cabin 2 mm (seen through the glass or an open
+# door: a trim panel past a few mm folds into shards); low-detail looks more.
+LOOK_P99 = {
+    "paint": 0.0008, "paint_open": 0.003, "glass": 0.0008, "lamp_front": 0.0008,
+    "lamp_rear": 0.0008, "tyre": 0.0012, "rim": 0.0008, "brake": 0.003, "trim": 0.0012,
+    "chrome": 0.0008, "interior": 0.002, "interior_soft": 0.002, "underbody": 0.004,
+    "structure": 0.010, "cast": 0.004, "cabin_metal": 0.004,
+}
+
+# A floor under the cabin's meshes: outer triangles per square metre seen. Collapse
+# decimation of a trim soup has a cliff: the Camry's front door card (7 parts, 26 k FE
+# triangles, 0.78 m2 seen) is 1.2 mm p99 at 2,500 triangles and 14 mm, shards, at 900; its dash
+# 3 mm at 12,000 and 17 mm at 6,500. 3,000 a square metre keeps every trim panel above it.
+LOOK_MIN_DENSITY = {"interior": 3000.0, "interior_soft": 1500.0}
+
+RIGID_LOOKS =("lamp_front", "lamp_rear", "tyre", "rim", "brake")
 
 
 def _model(part):
@@ -217,6 +241,12 @@ def final_look(part, mclass, vis, ext, group):
                 return "paint", "%s; a large outside panel; %s" % (why, tag)
         return "trim", "%s; outside, small, low or not metal: black trim; %s" % (why, tag)
     if b >= 0.05:
+        if c in ("steel", "aluminium"):
+            # the body's painted sheet metal and the hardware seen through the glass (floor,
+            # firewall, door inner panels, window regulators): a mesh of its own, so the trim
+            # it would share a mesh with keeps its triangles (the Camry's door cards were
+            # 21 parts, 14 of them the regulator's steel, decimated into shards)
+            return "cabin_metal", "%s; seen through the glass: painted sheet metal; %s" % (why, tag)
         return ("interior_soft" if c == "foam" else "interior"), "%s; seen through the glass; %s" % (why, tag)
     if a_down >= 0.12:
         if c in ("plastic", "rubber", "foam"):

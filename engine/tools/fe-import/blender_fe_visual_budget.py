@@ -1,38 +1,47 @@
 """The visual mesh's triangle budget across its meshes (blender_fe_visual.py step 9): a
-water fill by weight, paint evened by its measured surface error, and the next attempt's
-targets from a model of each mesh's closed total."""
+water fill by weight, every mesh evened by its measured surface error against its look's
+tolerance, and the next attempt's targets from a model of each mesh's closed total."""
 
 import numpy as np
 
 import blender_fe_visual_check as vc
 
-# paint's surface error the budget aims for (p99, m): the single-sheet meshes' doors
-PAINT_P99 = 0.0008
 
-
-def even_paint(meshes, want, dg):
-    """Paint meshes' weights moved towards one surface error: each scaled by its outer face's
-    p99 distance to the FE surface over the paint's area-weighted mean (decimation error
-    goes as 1 / triangles), at most 3x a step and 4x in all either way."""
-    paint = [(k, m) for k, m in enumerate(meshes) if m["look"] == "paint" and m["solid"]["outer_triangles"]]
-    if len(paint) < 2:
-        return
-    err = {k: vc.p99_quick(m["obj"], m["fe_obj"], dg, m["solid"]["outer_triangles"]) for k, m in paint}
-    # towards PAINT_P99 when the paint is all finer than that: the rest goes to the other looks
-    ref = max(sum(err[k] * m["area"] for k, m in paint) / sum(m["area"] for _, m in paint), PAINT_P99)
-    for k, m in paint:
-        f = float(np.clip(err[k] / max(ref, 1e-6), 1 / 3, 3))
-        g = float(np.clip(m.get("err_w", 1.0) * f, 0.25, 4.0))
-        want[k] *= g / m.get("err_w", 1.0)
-        m["err_w"] = g
+def even_error(meshes, want, dg, look_p99):
+    """Meshes' weights moved towards one surface error relative to their look's tolerance
+    (`look_p99`, m), in two pools: the paint among itself and the other looks among
+    themselves (the look weights set what each pool gets; this moves it within the pool).
+    Each mesh is scaled by its outer face's p99 distance to the FE surface over its tolerance,
+    against the pool's budget-weighted mean of that ratio (so the pool keeps its total), or 1
+    when the whole pool is within tolerance (the rest goes to the other pool); at most 3x up
+    and 0.75x down a step, 8x in all either way (decimation error goes as 1 / triangles,
+    until a soup's error jumps where collapse runs out of surface to take). A trim panel
+    decimated past what its shape needs folds into shards with a p99 of centimetres (the
+    Camry's door cards: 17 mm at 1,100 triangles, 1.2 mm at 2,500): this gives it the
+    triangles its shape needs from looks finer than they need to be."""
+    live = [(k, m) for k, m in enumerate(meshes) if m["solid"]["outer_triangles"]]
+    ratio = {k: vc.p99_quick(m["obj"], m["fe_obj"], dg, m["solid"]["outer_triangles"]) / look_p99[m["look"]]
+             for k, m in live}
+    for pool in (True, False):
+        mine = [(k, m) for k, m in live if (m["look"] == "paint") == pool]
+        if len(mine) < 2:
+            continue
+        ref = max(sum(ratio[k] * want[k] for k, _ in mine) / sum(want[k] for k, _ in mine), 1.0)
+        for k, m in mine:
+            # down gently: below what its shape needs a soup's error jumps (collapse folds it)
+            f = float(np.clip(ratio[k] / ref, 0.75, 3))
+            g = float(np.clip(m.get("err_w", 1.0) * f, 1 / 8, 8.0))
+            want[k] *= g / m.get("err_w", 1.0)
+            m["err_w"] = g
 
 
 def refill(want, cap, target, meshes, objs, budget):
     """Outer targets for the next attempt: each mesh's total modelled from this attempt as
     a x outer (its outer and inner faces) + rim x sqrt(outer / outer now) (a border shrinks
     as the square root of the faces), the water-fill total found by bisection so the sum
-    comes to 97 % of the budget."""
+    comes to 97 % of the budget; no mesh under its floor (`m["floor"]`)."""
     model, eff = {}, {}
+    floor = {k: m.get("floor", 24) for k, m in enumerate(meshes)}
     for k, m in enumerate(meshes):
         s = m["solid"]
         o = max(s["outer_triangles"], 1)
@@ -44,7 +53,7 @@ def refill(want, cap, target, meshes, objs, budget):
                     len(objs[k].data.polygons) - o - s["inner_triangles"] - s["wall_triangles"])
 
     def cost(T):
-        fill = water_fill(eff, cap, T)
+        fill = water_fill(eff, cap, T, floor)
         tot = 0.0
         for k, (a, rim, o, rest) in model.items():
             tot += a * fill[k] + rim * np.sqrt(fill[k] / o) + rest
@@ -60,8 +69,9 @@ def refill(want, cap, target, meshes, objs, budget):
     return cost(lo)[1]
 
 
-def water_fill(want, cap, total):
-    """Split `total` in proportion to `want`, no mesh above its `cap`; at least 24 each."""
+def water_fill(want, cap, total, floor=None):
+    """Split `total` in proportion to `want`, no mesh above its `cap`; at least its `floor`
+    (24 when none) each."""
     out = {k: 0 for k in want}
     free = dict(want)
     left = total
@@ -80,4 +90,5 @@ def water_fill(want, cap, total):
         for k in done:
             free.pop(k)
         left = total - sum(out.values())
-    return {k: int(min(cap[k], max(24, round(v)))) for k, v in out.items()}
+    floor = floor or {}
+    return {k: int(min(cap[k], max(floor.get(k, 24), 24, round(v)))) for k, v in out.items()}
