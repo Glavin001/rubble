@@ -20,7 +20,10 @@ def even_error(meshes, want, dg, look_p99):
     decimated past what its shape needs folds into shards with a p99 of centimetres (the
     Camry's door cards: 17 mm at 1,100 triangles, 1.2 mm at 2,500): this gives it the
     triangles its shape needs from looks finer than they need to be."""
-    live = [(k, m) for k, m in enumerate(meshes) if m["solid"]["outer_triangles"]]
+    # not a remeshed or clustered mesh: its error is the voxel's or the grid's, and more
+    # triangles there only grow the remesh (the Taurus's seat foam swung 46 k -> 279 k)
+    live = [(k, m) for k, m in enumerate(meshes) if m["solid"]["outer_triangles"]
+            and m.get("remeshed_mm") is None and m.get("clustered_mm") is None]
     ratio = {k: vc.p99_quick(m["obj"], m["fe_obj"], dg, m["solid"]["outer_triangles"]) / look_p99[m["look"]]
              for k, m in live}
     pool_of = lambda lk: 0 if lk == "paint" else 1 if lk in ("interior", "interior_soft") else 2

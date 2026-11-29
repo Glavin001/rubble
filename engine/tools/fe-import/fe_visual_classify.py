@@ -42,7 +42,7 @@ LOOK_WEIGHT = {
     "paint": 1.0, "paint_open": 0.20, "glass": 0.25, "lamp_front": 1.6, "lamp_rear": 1.6,
     "tyre": 0.9, "rim": 2.0, "brake": 0.25, "trim": 0.6, "chrome": 1.0, "interior": 0.9,
     "interior_soft": 0.6, "underbody": 0.22, "structure": 0.015, "cast": 0.08,
-    "cabin_metal": 0.12,
+    "cabin_metal": 0.06,
 }
 
 # Closed solids (rules section 8 V6): a sheet is drawn at its FE gauge, at least this

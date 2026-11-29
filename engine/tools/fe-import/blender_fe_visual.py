@@ -201,10 +201,18 @@ def main(job_path):
     # budget: by kept area and the look's importance; the closed solids' inner faces and rims
     # are estimated per attempt from each outer face's triangles and open borders
     budget = int(job["budget"])
+    for m in meshes:
+        # an FE solid's kept faces include those between its elements (the Rogue's seat foam:
+        # 19-21 m2 a seat): its skin is taken as at most its box's surface
+        if (m["gauge"] <= 0).mean() > 0.5:
+            e = m["V"].max(0) - m["V"].min(0)
+            m["area"] = min(m["area"], 2 * (e[0] * e[1] + e[1] * e[2] + e[2] * e[0]))
     want = {k: fc.LOOK_WEIGHT[m["look"]] * m["area"] for k, m in enumerate(meshes)}
     cap = {k: len(m["F"]) for k, m in enumerate(meshes)}
     for m in meshes:
-        m["floor"] = int(fc.LOOK_MIN_DENSITY.get(m["look"], 0) * m["seen_area"])
+        # sheets only: an FE solid's (seat foam's) faces include those between its elements
+        sheet = (m["gauge"] <= 0).mean() <= 0.5
+        m["floor"] = int(fc.LOOK_MIN_DENSITY.get(m["look"], 0) * m["seen_area"]) if sheet else 0
     target = vb.water_fill(want, cap, int(budget * 0.6), {k: m["floor"] for k, m in enumerate(meshes)})
 
     t = time.time()
@@ -250,6 +258,7 @@ def main(job_path):
                     # a sheet where collapse stalls a little (pieces held by their seams) stays
                     # as collapse left it: clustering turns it into shards
                     m["stalled"] = len(ob.data.polygons)
+                    log("  %s: collapse stalls at %d for %d" % (m["name"], m["stalled"], target[k]))
                 elif (m["gauge"] <= 0).mean() > 0.5:
                     # FE solids (seat foam) where collapse stalls: a voxel remesh is closed
                     # by construction, so it stays one solid instead of a soup of pieces
@@ -279,7 +288,8 @@ def main(job_path):
         t_solid += time.time() - ts
         total = sum(len(o.data.polygons) for o in objs)
         outer = sum(m["solid"]["outer_triangles"] for m in meshes)
-        log("attempt %d: %d triangles (%d outer)" % (attempt, total, outer))
+        log("attempt %d: %d triangles (%d outer); largest %s" % (attempt, total, outer, sorted(
+            ((len(m["obj"].data.polygons), m["name"], int(target[k])) for k, m in enumerate(meshes)), reverse=True)[:3]))
         # at least three attempts: the error evening needs two steps to reach a mesh's need
         if attempt >= 2 and 0.94 * budget <= total <= budget or (attempt == 4 and total <= budget):
             break
