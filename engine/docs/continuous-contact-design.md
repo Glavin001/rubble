@@ -2133,3 +2133,25 @@ pass at 533 µs is no better than the iterative solve's 256 products (about 590 
 direct solve needs to pay off is no long dependent chain: the free set's inverse kept explicitly
 (a change is then a matrix-vector product and a rank-one update, parallel over 32 × 32 entries),
 or several independent changes at once (the clusters, which here are solved one after another).
+
+**The explicit inverse, and many crashes at once** (the same kernel, `INV=1`, `GROUPS=n`):
+
+| | per change | the hardest pass |
+|---|---|---|
+| factor, triangular solves (above) | 14.7 µs | 531 µs |
+| the same, 40 workgroups at once (`GROUPS=40`, one a core) | 14.7 µs | 531 µs |
+| explicit inverse: H·a, rank-one update, H·c, all threads | 10.1 µs | 363 µs |
+| the inverse's skeleton alone, its arithmetic skipped (`SKIP=7`) | 7.8 µs | 282 µs |
+| the product, argmin and publishing alone | 2.4-3.1 µs | 87-113 µs |
+
+- 40 workgroups take the time of one: a lone workgroup is not clocked low, the latencies are
+  real, and 40 crashes' clusters solve in parallel for the price of one. That is throughput, not
+  the hardest pass's latency.
+- The explicit inverse removes the long dependent chains (14.7 → 10.1 µs a change), but each
+  barrier-separated phase with its reads costs about 1-1.5 µs on this GPU, and a change needs
+  four or five of them: the skeleton alone is 7.8 µs.
+- So on the M3 Max the direct solve's hardest pass is about 280-360 µs against the iterative
+  solve's about 590 µs: 1.6-2× better, exact, and still 3.5-4.5× over the about 80 µs a step that
+  real time with the beams leaves contact at the hardest step. Fewer changes a pass (several
+  independent rows added together, as the clusters are) is the remaining lever; each change's
+  phases are already few.

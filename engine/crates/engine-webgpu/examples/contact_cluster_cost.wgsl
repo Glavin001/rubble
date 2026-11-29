@@ -30,7 +30,30 @@ var<workgroup> best: atomic<u32>;
 var<workgroup> flam: array<f32, FMAX>;
 var<workgroup> frow: array<u32, FMAX>;
 var<workgroup> nfree: u32;
-var<workgroup> L: array<f32, 1024>; // FMAX × FMAX, row-major
+var<workgroup> L: array<f32, 1024>; // FMAX × FMAX, row-major (the inverse H with `{INV}`)
+var<workgroup> fr: array<Row, FMAX>;
+var<workgroup> wa: array<f32, FMAX>;
+var<workgroup> wu: array<f32, FMAX>;
+var<workgroup> wc: array<f32, FMAX>;
+var<workgroup> wajj: f32;
+var<workgroup> wj: u32;
+var<workgroup> imw: array<f32, NODES>; // inverse masses, cached
+var<workgroup> rjw: Row;               // the chosen row, from the thread that holds it
+
+// The inverse's matrix-vector product, all threads: thread t takes row t / 8 and four columns,
+// the eight partials summed by shuffles. Returns the row's sum on its first thread.
+fn hmul(t: u32, n: u32, use_c: bool) -> f32 {
+    let p = t / 8u;
+    let part = t % 8u;
+    var acc = 0.0;
+    for (var q = part * 4u; q < part * 4u + 4u; q++) {
+        if (q < n && p < n) { acc += L[p * FMAX + q] * select(wa[q], wc[q], use_c); }
+    }
+    acc += subgroupShuffleXor(acc, 1u);
+    acc += subgroupShuffleXor(acc, 2u);
+    acc += subgroupShuffleXor(acc, 4u);
+    return acc;
+}
 
 fn ordered(x: f32) -> u32 {
     let b = bitcast<u32>(x);
@@ -42,7 +65,7 @@ fn a_entry(a: Row, b: Row) -> f32 {
     var s = 0.0;
     for (var q = 0u; q < 4u; q++) {
         for (var r = 0u; r < 4u; r++) {
-            if (a.k[q] == b.k[r]) { s += a.w[q] * b.w[r] * io[a.k[q]].w; }
+            if (a.k[q] == b.k[r]) { s += a.w[q] * b.w[r] * imw[a.k[q]]; }
         }
     }
     return s * dot(a.n.xyz, b.n.xyz);
@@ -52,6 +75,7 @@ fn a_entry(a: Row, b: Row) -> f32 {
 fn main(@builtin(local_invocation_index) t: u32, @builtin(subgroup_invocation_id) lane: u32, @builtin(subgroup_size) sgs: u32) {
     for (var i = t; i < NODES; i += T) {
         atomicStore(&ax[i], 0); atomicStore(&ay[i], 0); atomicStore(&az[i], 0);
+        imw[i] = io[i].w;
     }
     if (t == 0u) { atomicStore(&best, 0xffffffffu); nfree = 0u; }
     var lam: array<f32, {PER}>;
@@ -116,7 +140,40 @@ fn main(@builtin(local_invocation_index) t: u32, @builtin(subgroup_invocation_id
             }
             if (lane == 0u) { flam[0] = z; atomicStore(&best, 0xffffffffu); }
         }
-        if (sub0 && P.y != 1u && P.y < 3u) {
+        // The explicit inverse (`{INV}`): a change is H·a, a rank-one update and H·c, all
+        // threads, three barriers, no long dependent chain.
+        if ({INV} && P.y != 1u && P.y < 3u) {
+            let n = min(nfree, FMAX - 1u);
+            let jb = atomicLoad(&best) & 0x3ffu;
+            if (jb % T == t) { rjw = mine[jb / T]; }
+            if (t == 0u) { wj = jb; }
+            workgroupBarrier();
+            let rj = rjw;
+            // (`P.z` bits, a bisection: 1 no column, 2 no update, 4 no products.)
+            if (t < n && (P.z & 1u) == 0u) { wa[t] = a_entry(fr[t], rj); }
+            if (t == 0u) { wajj = select(max(a_entry(rj, rj), 1e-6), 1.0, (P.z & 1u) != 0u); }
+            workgroupBarrier();
+            let u = select(hmul(t, n, false), 0.0, (P.z & 4u) != 0u);
+            if (t % 8u == 0u && t / 8u < n) { wu[t / 8u] = u; }
+            workgroupBarrier();
+            let v = select(0.0, wa[lane] * wu[lane], lane < n);
+            let sch = max(wajj - subgroupAdd(v), 1e-6 * wajj);
+            for (var e = t; e < select(FMAX * FMAX, 0u, (P.z & 2u) != 0u); e += T) {
+                let p = e / FMAX;
+                let q = e % FMAX;
+                if (p < n && q < n) { L[e] += wu[p] * wu[q] / sch; }
+                else if (p == n && q < n) { L[e] = -wu[q] / sch; }
+                else if (q == n && p < n) { L[e] = -wu[p] / sch; }
+                else if (p == n && q == n) { L[e] = 1.0 / sch; }
+            }
+            if (t == 0u) { fr[n] = rj; wc[n] = rj.n.w * wsum[wj] / max(wsum[wj], 1e-30); frow[n] = wj; }
+            workgroupBarrier();
+            let m = n + 1u;
+            let x = select(hmul(t, m, true), 0.0, (P.z & 4u) != 0u);
+            if (t % 8u == 0u && t / 8u < m) { flam[t / 8u] = max(-x, 0.0); }
+            if (t == 0u) { nfree = m; atomicStore(&best, 0xffffffffu); }
+        }
+        if (!{INV} && sub0 && P.y != 1u && P.y < 3u) {
             let jrow = atomicLoad(&best) & 0x3ffu;
             let n = min(nfree, FMAX - 1u);
             let rj = rows[jrow];

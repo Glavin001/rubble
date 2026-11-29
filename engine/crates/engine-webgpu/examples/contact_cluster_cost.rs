@@ -36,7 +36,7 @@ fn main() -> anyhow::Result<()> {
     // REGS=1: the factor in register arrays (the first version), else in workgroup memory.
     let regs: u32 = std::env::var("REGS").ok().and_then(|s| s.parse().ok()).unwrap_or(0);
     let threads: u32 = std::env::var("THREADS").ok().and_then(|s| s.parse().ok()).unwrap_or(256);
-    let src = WGSL.replace("{NODES}", &n_nodes.to_string()).replace("{ROWS}", &n_rows.to_string()).replace("{T}", &threads.to_string()).replace("{PER}", &n_rows.div_ceil(threads as usize).to_string()).replace("{REGS}", if regs == 1 { "true" } else { "false" });
+    let src = WGSL.replace("{NODES}", &n_nodes.to_string()).replace("{ROWS}", &n_rows.to_string()).replace("{T}", &threads.to_string()).replace("{PER}", &n_rows.div_ceil(threads as usize).to_string()).replace("{REGS}", if regs == 1 { "true" } else { "false" }).replace("{INV}", if std::env::var("INV").is_ok_and(|v| v == "1") { "true" } else { "false" });
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("contact_cluster_cost"), source: wgpu::ShaderSource::Wgsl(src.into()) });
     let pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: None, layout: None, module: &module, entry_point: Some("main"), compilation_options: Default::default(), cache: None });
     let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -51,15 +51,19 @@ fn main() -> anyhow::Result<()> {
     });
     // MODE=1: the subgroup's factor work skipped; MODE=2: the product's scatter skipped.
     let mode: u32 = std::env::var("MODE").ok().and_then(|s| s.parse().ok()).unwrap_or(0);
+    // GROUPS=n: n workgroups a dispatch, each the same solve (crashes in parallel; and whether a
+    // lone workgroup runs at a lower clock).
+    let groups: u32 = std::env::var("GROUPS").ok().and_then(|s| s.parse().ok()).unwrap_or(1);
+    let skip: u32 = std::env::var("SKIP").ok().and_then(|s| s.parse().ok()).unwrap_or(0);
     let run = |n: u32| -> f64 {
         queue.write_buffer(&b_io, 0, &io);
-        queue.write_buffer(&b_p, 0, bytemuck::cast_slice(&[n, mode, 0, 0]));
+        queue.write_buffer(&b_p, 0, bytemuck::cast_slice(&[n, mode, skip, 0]));
         let mut enc = device.create_command_encoder(&Default::default());
         for _ in 0..dispatches {
             let mut pass = enc.begin_compute_pass(&Default::default());
             pass.set_pipeline(&pipe);
             pass.set_bind_group(0, &bg, &[]);
-            pass.dispatch_workgroups(1, 1, 1);
+            pass.dispatch_workgroups(groups, 1, 1);
         }
         let t = std::time::Instant::now();
         queue.submit([enc.finish()]);
