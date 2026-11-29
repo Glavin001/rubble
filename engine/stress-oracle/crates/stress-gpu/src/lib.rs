@@ -361,6 +361,12 @@ pub mod shaders {
             ("fr_strike_cover", (64, 1, 1)),
             ("fr_strike_claim", (64, 1, 1)),
             ("fr_host_breaks", (64, 1, 1)),
+            ("fr_host_dirty", (64, 1, 1)),
+            ("fr_host_loads", (64, 1, 1)),
+            ("fr_host_cut", (64, 1, 1)),
+            ("fr_host_park", (64, 1, 1)),
+            ("fr_host_sum", (64, 1, 1)),
+            ("fr_host_apply", (64, 1, 1)),
         ]
     );
 

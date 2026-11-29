@@ -195,6 +195,8 @@ pub struct FrameOpts {
     pub timed: bool,
     /// Bodies split (off: bonds break and nothing splits, a diagnostic).
     pub split: bool,
+    /// The host's events this frame (`crate::host_events`; default: none).
+    pub host: crate::host_events::HostOpts,
 }
 
 const F: Module = Module::Fracture;
@@ -239,7 +241,8 @@ pub fn frame(o: &FrameOpts) -> Vec<Cmd> {
         direct(out, "fr_quiet", 1);
         out.push(Cmd::IngestMerge);
     }
-    if o.events || o.host_breaks > 0 {
+    assert!(!(o.gated && o.host.loads), "fracture: the host's per-chunk loads with the quiet gate (a quiet frame skips the loads they add to): run the frame without the gate");
+    if o.events || o.host_breaks > 0 || o.host.dirty > 0 {
         pass(out);
         if o.events {
             // Before the host's breaks, which it records.
@@ -248,13 +251,22 @@ pub fn frame(o: &FrameOpts) -> Vec<Cmd> {
         if o.host_breaks > 0 {
             direct(out, "fr_host_breaks", o.host_breaks);
         }
+        if o.host.dirty > 0 {
+            // Bodies whose supports the host changed: the split re-decides them.
+            direct(out, "fr_host_dirty", o.host.dirty);
+        }
     }
     let timed = o.timed && o.load_path.is_some();
     if let (true, Some(sweeps)) = (timed, o.load_path) {
         // The load path's stages, a pass each.
         let at = |i: u32| Some(Stamp { index: CS_STAMPS + i, end: true });
         out.push(Cmd::Pass { label: None, stamp: at(0) });
-        let loads: &[&'static str] = if o.crush { &["fr_loads", "fr_crush_loads"] } else { &["fr_loads"] };
+        let loads: &[&'static str] = match (o.crush, o.host.loads) {
+            (true, true) => &["fr_loads", "fr_host_loads", "fr_crush_loads"],
+            (true, false) => &["fr_loads", "fr_crush_loads"],
+            (false, true) => &["fr_loads", "fr_host_loads"],
+            (false, false) => &["fr_loads"],
+        };
         let stages: [&[&'static str]; 5] = [loads, &["fr_lp_clear", "fr_lp_sum", "fr_lp_relief"], &["fr_lp_block"], &[], &["fr_lp_breaks"]];
         for (i, names) in stages.iter().enumerate() {
             out.push(Cmd::Pass { label: None, stamp: at(i as u32 + 1) });
@@ -279,6 +291,10 @@ pub fn frame(o: &FrameOpts) -> Vec<Cmd> {
             indirect(out, "fr_loads", arg::Q_CHUNKS);
         } else {
             direct(out, "fr_loads", n);
+        }
+        if o.host.loads {
+            // The host's per-chunk loads added to the frame's.
+            direct(out, "fr_host_loads", n);
         }
         if o.crush && !o.solver {
             // Before the breaks: the chunk's bonds as the frame's loads met them.
@@ -373,6 +389,10 @@ pub fn frame(o: &FrameOpts) -> Vec<Cmd> {
     if o.crush {
         direct(out, "fr_crush_bonds", e);
     }
+    if o.host.cut > 0 {
+        // The removed chunks' bonds, after the frame's verdicts on the structure the step had.
+        direct(out, "fr_host_cut", o.host.cut);
+    }
     direct(out, "fr_gate", 1);
     split(out, o.split);
     if o.strike == Strike::Analytic && o.shots > 0 {
@@ -382,8 +402,25 @@ pub fn frame(o: &FrameOpts) -> Vec<Cmd> {
     if o.crush {
         crush(out, o.table_chunks);
     }
+    host_after_split(out, &o.host, n, b);
     log(out);
     std::mem::take(out)
+}
+
+/// After the split: the removed chunks' bodies parked, then the host's per-chunk loads on
+/// the dynamic bodies, for the next step.
+fn host_after_split(out: &mut Vec<Cmd>, h: &crate::host_events::HostOpts, n: u64, b: u64) {
+    if h.removed == 0 && !h.loads {
+        return;
+    }
+    pass(out);
+    if h.removed > 0 {
+        direct(out, "fr_host_park", h.removed);
+    }
+    if h.loads {
+        direct(out, "fr_host_sum", n);
+        direct(out, "fr_host_apply", b);
+    }
 }
 
 /// The split kernels, sized by the gate (`fr_gate`, in the pass before).
@@ -890,6 +927,7 @@ mod tests {
             host_breaks: 0,
             timed: false,
             split: true,
+            host: Default::default(),
         }
     }
 
@@ -917,6 +955,37 @@ mod tests {
         let f = frame(&crush);
         assert_eq!(dispatches(&f), 28 + 2 + 7);
         assert_eq!(copies(&f), 3);
+    }
+
+    /// The host's events: off, the list is the one before them; on, the dirty marks after
+    /// the host's breaks, the loads after `fr_loads`, the park and the loads' sums after the
+    /// split and before the log.
+    #[test]
+    fn the_host_s_events() {
+        use crate::host_events::HostOpts;
+        let plain = FrameOpts { gated: false, ..threshold() };
+        assert_eq!(frame(&plain), frame(&FrameOpts { host: HostOpts::default(), ..plain }));
+        let f = frame(&FrameOpts { host: HostOpts { dirty: 2, removed: 3, cut: 5, loads: true }, host_breaks: 4, ..plain });
+        let at = |name: &str| f.iter().position(|c| matches!(c, Cmd::Dispatch { entry, .. } if *entry == name)).unwrap_or_else(|| panic!("no {name}"));
+        assert!(at("fr_host_breaks") < at("fr_host_dirty") && at("fr_host_dirty") < at("fr_loads"));
+        assert_eq!(at("fr_host_loads"), at("fr_loads") + 1);
+        let log = f.iter().position(|c| matches!(c, Cmd::Indirect { module: Module::FractureLog, .. })).expect("log");
+        let clear = f.iter().position(|c| matches!(c, Cmd::Indirect { entry: "fr_body_clear", .. })).expect("split");
+        assert!(clear < at("fr_host_park") && at("fr_host_park") < at("fr_host_sum") && at("fr_host_sum") < at("fr_host_apply") && at("fr_host_apply") < log);
+        assert!(f.contains(&Cmd::Dispatch { module: Module::Fracture, entry: "fr_host_park", items: 3 }));
+        assert!(f.contains(&Cmd::Dispatch { module: Module::Fracture, entry: "fr_host_dirty", items: 2 }));
+        assert!(at("fr_breaks") < at("fr_host_cut") && at("fr_host_cut") + 1 == at("fr_gate"));
+        assert_eq!(dispatches(&f), dispatches(&frame(&FrameOpts { host_breaks: 4, ..plain })) + 6);
+        let lp = frame(&FrameOpts { load_path: Some(16), host: HostOpts { loads: true, ..HostOpts::default() }, ..plain });
+        let at = |name: &str| lp.iter().position(|c| matches!(c, Cmd::Dispatch { entry, .. } if *entry == name)).unwrap_or_else(|| panic!("no {name}"));
+        assert!(at("fr_host_loads") < at("fr_lp_sum"));
+    }
+
+    /// The per-chunk loads refuse the quiet gate.
+    #[test]
+    #[should_panic(expected = "quiet gate")]
+    fn the_host_s_loads_refuse_the_gate() {
+        frame(&FrameOpts { host: crate::host_events::HostOpts { loads: true, ..Default::default() }, ..threshold() });
     }
 
     /// A list never changes with what a frame breaks: every size the frame decides is an

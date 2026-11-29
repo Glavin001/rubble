@@ -628,6 +628,7 @@ impl FractureFixture {
             host_breaks: 0,
             timed: false,
             split: true,
+            host: Default::default(),
         };
         cmds += plan::frame(&stress_layout::fracture_writes::frame_opts(
             prm,

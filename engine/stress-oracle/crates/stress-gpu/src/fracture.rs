@@ -18,7 +18,7 @@ use crate::shaders;
 use stress_layout::plan::{self, arg, Buf, Cmd};
 use stress_layout::fracture::{CrushParams, FractureParams, BODY_WORDS, CS_STATE, LP_CHUNK};
 pub use stress_layout::fracture::{
-    Base, Capacity, ChunkRecord, Counters, CrushTables, Events, ExtTables, FractureTables, FrameRecord, Layout, PartRecord, Shot, COUNTER_WORDS, CRUSH_ERROR_EVENTS, CRUSH_ERROR_FRAGMENTS, CRUSH_EVENT_WORDS, CRUSH_POOL_SPAN, C_CRUSH_EVENTS, ERROR_EVENTS, INFO_SUPPORT, LP_BODY, MAX_SHOTS,
+    Base, Capacity, ChunkRecord, Counters, CrushTables, Events, ExtTables, FractureTables, FrameRecord, Layout, PartRecord, Shot, COUNTER_WORDS, CRUSH_ERROR_EVENTS, CRUSH_ERROR_FRAGMENTS, CRUSH_EVENT_WORDS, CRUSH_POOL_SPAN, C_CRUSH_EVENTS, ERROR_EVENTS, INFO_SUPPORT, LP_BODY, LP_CHUNK as LP_CHUNK_WORDS, MAX_SHOTS,
 };
 use stress_layout::fracture_setup::{self as setup, Bind, Buffer};
 use stress_layout::fracture_writes::{self as writes, FrameState, Write};
@@ -239,7 +239,7 @@ pub fn entries() -> &'static [&'static str] {
     &ENTRIES
 }
 
-const ENTRIES: [&str; 96] = [
+const ENTRIES: [&str; 102] = [
     "fr_loads",
     "fr_breaks",
     "fr_gate",
@@ -336,7 +336,16 @@ const ENTRIES: [&str; 96] = [
     "fr_strike_radial",
     "fr_gi_begin",
     "fr_gi_solve",
+    // The host's events (`HOST_ENTRIES`), built only with them.
+    "fr_host_dirty",
+    "fr_host_loads",
+    "fr_host_cut",
+    "fr_host_park",
+    "fr_host_sum",
+    "fr_host_apply",
 ];
+
+pub use stress_layout::host_events::{ChunkLoad, HostTables, Removal, HOST_ENTRIES};
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
@@ -574,9 +583,10 @@ impl GpuFracture {
                 ));
             }
         }
+        let host_on = s.host_on;
         let kernels = ENTRIES
             .iter()
-            .map(|entry| ((crush_on || !CRUSH_ENTRIES.contains(entry)) && (models_on || !MODEL_ENTRIES.contains(entry))).then(|| gpu.compute(&shaders::FRACTURE, entry, &BINDINGS)))
+            .map(|entry| ((crush_on || !CRUSH_ENTRIES.contains(entry)) && (models_on || !MODEL_ENTRIES.contains(entry)) && (host_on || !HOST_ENTRIES.contains(entry))).then(|| gpu.compute(&shaders::FRACTURE, entry, &BINDINGS)))
             .collect();
         // Every buffer as the set-up describes it, in `Buffer::ALL` order.
         let mut made: Vec<Option<wgpu::Buffer>> = s.buffers.iter().map(|spec| Some(make(gpu, spec))).collect();
@@ -612,7 +622,7 @@ impl GpuFracture {
             lp: take(Buffer::Lp),
             cs_timing: CsTiming::new(gpu),
             events_opened: false,
-            state: FrameState::default(),
+            state: FrameState::of_setup(&s),
             engine_counters: None,
             binds: Vec::new(),
             scan_binds: Vec::new(),
@@ -703,6 +713,9 @@ impl GpuFracture {
         scales: Option<[f32; 3]>,
     ) -> Result<(), String> {
         self.state.reset_quiet();
+        if let Some(h) = self.state.host.as_mut() {
+            h.mark_stale();
+        }
         let (parts_room, geometry_bytes) = (self.parts.size() / 32, self.geometry.size());
         let (ws, placed) = writes::append(&self.layout, &mut self.params, parts_room, geometry_bytes, at, t, frames, free, scales);
         self.apply_all(gpu, &ws);
@@ -924,10 +937,12 @@ impl GpuFracture {
             self.apply(gpu, &w);
         }
         let host_breaks = self.upload_host_breaks(gpu) as u64;
+        let (ws, host_events) = self.state.host_frame(&self.layout);
+        self.apply_all(gpu, &ws);
         // Opened before the step's in-step contact fracture, which recorded into them.
         let events = self.state.frame_events(&self.layout);
         let load_path = self.params.load_model == 1;
-        let host = writes::FrameHost { gated, solver: self.blast.is_some(), stress_view: self.stress_view, events, host_breaks, timed: self.cs_timing.is_some(), split: split_on() };
+        let host = writes::FrameHost { gated, solver: self.blast.is_some(), stress_view: self.stress_view, events, host_breaks, timed: self.cs_timing.is_some(), split: split_on(), host: host_events };
         let opts = writes::frame_opts(&self.params, &self.layout, &self.crush, host);
         self.replay(encoder, &plan::frame(&opts), merge.map(|m| (gpu, m.0, m.1, m.2, m.3)));
         if let (true, Some(t)) = (load_path, &self.cs_timing) {
@@ -996,6 +1011,7 @@ impl GpuFracture {
     }
 
     fn frame_recorded(&mut self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder, step: u32, merge: Option<(&EngineIngest, &EngineBuffers, u32, Option<u32>)>) {
+        assert!(self.state.host.is_none(), "fracture: the host's events run only in the plan's frame (not STRESS_FRACTURE_RECORDER=legacy)");
         // The pool's halves swap every frame, and the step and log stamp move on: on the GPU
         // (`fr_frame_begin`), the host writing them only off the expected sequence.
         self.sync_frame(gpu, step, true);
@@ -1709,6 +1725,53 @@ impl GpuFracture {
             self.apply(gpu, &w);
         }
         count
+    }
+
+    /// Remove `chunks` (table indices) with the next frame (stress-layout `host_events`):
+    /// every bond touching them breaks, the split leaves each on a body of its own, and that
+    /// body is parked static out of every pair. **Their mass leaves the simulation** (the
+    /// reference's removal); the returned [`Removal`] says what left, and the GPU counts the
+    /// chunks it parked ([`Self::host_counts`]). Forward only: nothing is re-solved. An error
+    /// without `FractureTables::host`.
+    pub fn remove_chunks(&mut self, chunks: &[u32]) -> Result<Removal, String> {
+        self.state.remove_chunks(chunks)
+    }
+
+    /// Each `(chunk, supported)` with the next frame: the chunk's support bit written now,
+    /// its body re-decided by the frame's split (a body left with no supported chunk falls
+    /// free, keeping its pose; one given a support becomes static). An error without
+    /// `FractureTables::host`.
+    pub fn set_supports(&mut self, gpu: &Gpu, changes: &[(u32, bool)]) -> Result<(), String> {
+        let ws = self.state.set_supports(changes)?;
+        self.apply_all(gpu, &ws);
+        Ok(())
+    }
+
+    /// The per-chunk loads (the stress frame, world; the moment about the chunk's centre),
+    /// persistent until set again (empty: none): the frame's chunk loads take them, and the
+    /// rigid step as a force on each dynamic body (the engine's `add_force`). Not with the
+    /// quiet gate. An error without `FractureTables::host`.
+    pub fn set_chunk_loads(&mut self, gpu: &Gpu, loads: &[ChunkLoad]) -> Result<(), String> {
+        let ws = self.state.chunk_loads(&self.layout, loads)?;
+        self.apply_all(gpu, &ws);
+        Ok(())
+    }
+
+    /// Diagnostic read: the chunks the host's removals parked in all, the host events' error
+    /// bits (1: a load term past the sums' range), and the bonds the removals cut in all
+    /// (also counted in the broken bonds, as the host's breaks are).
+    pub fn host_counts(&self, gpu: &Gpu) -> (u32, u32, u32) {
+        use stress_layout::host_events as h;
+        if self.state.host.is_none() {
+            return (0, 0, 0);
+        }
+        let w: Vec<u32> = gpu.read_range(&self.atom, h::h_base(&self.layout) as usize, h::H_HEAD as usize);
+        (w[h::H_PARKED as usize], w[h::H_ERROR as usize], w[h::H_CUT_DONE as usize])
+    }
+
+    /// Whether the fracture takes the host's events.
+    pub fn takes_host_events(&self) -> bool {
+        self.state.host.is_some()
     }
 
     pub fn body_words() -> u32 {

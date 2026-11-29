@@ -142,7 +142,12 @@ impl Portable {
     /// A fracture's set-up (its layout, uniforms' records, kernels' switches and buffers).
     pub fn put_setup(&mut self, prefix: &str, s: &Setup) {
         let l = &s.layout;
-        self.put_pod(format!("{prefix}.layout"), &[l.n, l.e, l.b, l.events.broken, l.events.moved, l.events.frames, s.crush_on as u32, s.models_on as u32]);
+        // The ninth word (the host's events) only when on: a world without them saves as before.
+        let mut words = vec![l.n, l.e, l.b, l.events.broken, l.events.moved, l.events.frames, s.crush_on as u32, s.models_on as u32];
+        if s.host_on {
+            words.push(1);
+        }
+        self.put_pod(format!("{prefix}.layout"), &words);
         self.put_pod(format!("{prefix}.params"), std::slice::from_ref(&s.params));
         self.put_pod(format!("{prefix}.crush"), std::slice::from_ref(&s.crush));
         let all = crate::fracture_setup::Buffer::ALL;
@@ -151,14 +156,15 @@ impl Portable {
 
     pub fn setup(&self, prefix: &str) -> Result<Setup, String> {
         let w = self.pods::<u32>(&format!("{prefix}.layout"))?;
-        if w.len() != 8 {
+        if w.len() != 8 && w.len() != 9 {
             return Err(format!("{prefix}.layout: {} words", w.len()));
         }
         let layout = Layout { n: w[0], e: w[1], b: w[2], events: Events { broken: w[3], moved: w[4], frames: w[5] } };
         let params: FractureParams = self.pod(&format!("{prefix}.params"))?;
         let crush: CrushParams = self.pod(&format!("{prefix}.crush"))?;
+        let host_on = w.get(8).is_some_and(|&x| x != 0);
         let buffers = self.specs(&format!("{prefix}.buffers"), &crate::fracture_setup::Buffer::ALL, "fracture (portable)")?;
-        Ok(Setup { layout, params, crush, crush_on: w[6] != 0, models_on: w[7] != 0, buffers })
+        Ok(Setup { layout, params, crush, crush_on: w[6] != 0, models_on: w[7] != 0, host_on, buffers })
     }
 }
 
