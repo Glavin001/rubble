@@ -1959,3 +1959,29 @@ Not adopted (velocity contact is itself off by default): head 100's energy does 
 the cost falls by under 2×. What it shows: the solve's stall was the per-row test on near-copy
 rows, and the pass-level energy test with a CG-rate method removes most zones. Next: the rounds,
 which now carry the cost (new pairs after the push), and the impact law's 5-7 % in head 100.
+
+**The peak, not the average** (`DAT_PASS_LOG`, products a pass, head 100, 0.3 s, ~690 passes):
+
+| | mean | p50 | p90 | p99 | max |
+|---|---|---|---|---|---|
+| default | 107 | 25 | 256 | 256 | 256 |
+| MPRGP + pass-level test | 47 | 11 | 180 | 260 | 261 |
+| the same, 64 a round, 16 rounds | 81 | 14 | 324 | 556 | 1,028 |
+
+The mean halves, but the hardest passes still run every round to the cap, and real time is
+judged by the peak step. Their trace (`DAT_MPRGP_TRACE` with the pass-level test): at 32
+products 1-11 rows still close past their slack, so they are not yet feasible; they settle
+after 64-256.
+
+**One row a group of near-copies, tried** (`DAT_GROUP=c`, a measurement): offline, keeping each
+group's most closing row (directions within 0.8°, 203 rows) takes the free face's condition from
+6e8 to 2.9e3 (largest eigenvalue 79 → 12; `out/meas/copies.py`). Live, every other row stays
+tested and joins the solve when it closes past its slack, so the answer solves the whole problem.
+Worse: 3,392-5,293 zones against 923, off rows joining about 1,600 times, the peak unchanged at
+264. At crash speeds rows 0.08° apart are different constraints (28 m/s tangential × 1.4e-3 rad =
+4 cm/s, far past the slack), so the near-copies are needed, and once one joins, the ill-conditioned
+pair is back.
+
+So the hard passes' cost is the problem itself, not the method: a crushed region with nodes
+between surfaces of both cars, many nearly parallel but distinct constraints, which every
+first-order method measured needs hundreds of products for.

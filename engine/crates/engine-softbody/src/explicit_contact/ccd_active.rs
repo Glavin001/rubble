@@ -93,24 +93,34 @@ impl Ctx<'_> {
     pub(super) fn solve_mprgp(&self, rows: &mut [VRow], base: &[Vec<Vec3>], vel: &mut [Vec<Vec3>], st: &mut CcdStats) -> bool {
         let n = rows.len();
         let dg: Vec<f64> = rows.iter().map(|r| (0..4).map(|j| (r.w[j] * r.w[j] * self.mi(r.k[j])) as f64).sum()).collect();
-        let s: Vec<f64> = dg.iter().map(|&d| if d > 0.0 { 1.0 / d.sqrt() } else { 0.0 }).collect();
+        let full: Vec<f64> = dg.iter().map(|&d| if d > 0.0 { 1.0 / d.sqrt() } else { 0.0 }).collect();
+        // (`DAT_GROUP=c`: rows whose mass-scaled directions are within cos c of a group's (a
+        // node against a node through every pair of their edges, a node near a crease) start
+        // off, but the group's most closing row; an off row joins the solve when it closes past
+        // its slack. Every row is still tested: the answer solves the whole problem.)
+        let on = match std::env::var("DAT_GROUP").ok().and_then(|v| v.parse::<f32>().ok()) {
+            Some(c) => self.group_reps(rows, base, c),
+            None => vec![true; n],
+        };
+        let s: Vec<f64> = full.iter().zip(&on).map(|(&f, &o)| if o { f } else { 0.0 }).collect();
         let sd = self.scaled_diag(rows, base, &vec![false; n]);
         let lmax = (0..n).filter(|&i| dg[i] > 0.0).map(|i| sd[i] as f64 / dg[i]).fold(0.0f64, f64::max);
         let abar = 1.9 / lmax.max(1e-30);
         let long = std::env::var("DAT_MPRGP_LONG").is_ok_and(|v| v == "1");
         let mut mu: Vec<f64> = rows.iter().zip(&s).map(|(r, &s)| if s > 0.0 { r.l as f64 / s } else { 0.0 }).collect();
-        let lam = |mu: &[f64]| -> Vec<f32> { mu.iter().zip(&s).map(|(m, s)| (m * s) as f32).collect() };
+        let mut s = s;
+        let lam = |mu: &[f64], s: &[f64]| -> Vec<f32> { mu.iter().zip(s).map(|(m, s)| (m * s) as f32).collect() };
         // The scaled gradient at μ from the true velocities (fixed point, as the settle test's).
-        let grad = |mu: &[f64], vel: &mut [Vec<Vec3>]| -> Vec<f64> {
-            self.velocities(rows, &lam(mu), 1.0, base, vel);
-            rows.iter().zip(&s).map(|(r, &s)| s * (Self::normal(r, vel) + r.b) as f64).collect()
+        let grad = |mu: &[f64], s: &[f64], vel: &mut [Vec<Vec3>]| -> Vec<f64> {
+            self.velocities(rows, &lam(mu, s), 1.0, base, vel);
+            rows.iter().zip(s).map(|(r, &s)| s * (Self::normal(r, vel) + r.b) as f64).collect()
         };
         let dot = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(a, b)| a * b).sum::<f64>();
-        let phi = |mu: &[f64], g: &[f64]| -> Vec<f64> { mu.iter().zip(g).zip(&s).map(|((&m, &g), &s)| if m > 0.0 && s > 0.0 { g } else { 0.0 }).collect() };
-        let beta = |mu: &[f64], g: &[f64]| -> Vec<f64> { mu.iter().zip(g).zip(&s).map(|((&m, &g), &s)| if m <= 0.0 && s > 0.0 { g.min(0.0) } else { 0.0 }).collect() };
-        let mut g = grad(&mu, vel);
-        let mut ok = self.settled(rows, &lam(&mu), vel);
-        let mut p = phi(&mu, &g);
+        let phi = |mu: &[f64], g: &[f64], s: &[f64]| -> Vec<f64> { mu.iter().zip(g).zip(s).map(|((&m, &g), &s)| if m > 0.0 && s > 0.0 { g } else { 0.0 }).collect() };
+        let beta = |mu: &[f64], g: &[f64], s: &[f64]| -> Vec<f64> { mu.iter().zip(g).zip(s).map(|((&m, &g), &s)| if m <= 0.0 && s > 0.0 { g.min(0.0) } else { 0.0 }).collect() };
+        let mut g = grad(&mu, &s, vel);
+        let mut ok = self.settled(rows, &lam(&mu, &s), vel);
+        let mut p = phi(&mu, &g, &s);
         let mut used = 0u32;
         // (`DAT_MPRGP_TRACE=n`: the n-th solve the cap leaves unsettled runs on to 4,096
         // products, printing at each power of two its unsettled rows and push work.)
@@ -131,15 +141,30 @@ impl Ctx<'_> {
                 }
             }
             if tracing && used.is_power_of_two() {
-                let l = lam(&mu);
+                let l = lam(&mu, &s);
                 let prec = self.precision(rows, &l, vel);
                 let un = rows.iter().zip(&l).filter(|(r, &l)| !self.row_settled(r, l, vel, &prec)).count();
                 let w: Vec<f64> = rows.iter().zip(&l).map(|(r, &l)| (l * (Self::normal(r, vel) + r.b)).max(0.0) as f64).collect();
                 let free = mu.iter().filter(|&&m| m > 0.0).count();
-                eprintln!("MPRGP it {used} rows {} free {free} unsettled {un} push work sum {:.3e} max {:.3e} J", rows.len(), w.iter().sum::<f64>(), w.iter().cloned().fold(0.0, f64::max));
+                let closing = rows.iter().filter(|r| -(Self::normal(r, vel) + r.b) * self.h > super::gap_share() * self.pairs[r.q].xi.min(r.s0.max(0.0))).count();
+                let signed: f64 = rows.iter().zip(&l).map(|(r, &l)| 0.5 * l as f64 * (Self::normal(r, vel) + r.b) as f64).sum();
+                eprintln!("MPRGP it {used} rows {} free {free} unsettled {un} closing {closing} signed work {signed:.3e} J push work sum {:.3e} max {:.3e} J", rows.len(), w.iter().sum::<f64>(), w.iter().cloned().fold(0.0, f64::max));
             }
-            let ph = phi(&mu, &g);
-            let be = beta(&mu, &g);
+            // Off rows closing past their slack join (μ = 0), and the direction restarts.
+            let mut joined = false;
+            for (i, r) in rows.iter().enumerate() {
+                if s[i] == 0.0 && full[i] > 0.0 && -(Self::normal(r, vel) + r.b) * self.h > super::gap_share() * self.pairs[r.q].xi.min(r.s0.max(0.0)) {
+                    s[i] = full[i];
+                    joined = true;
+                }
+            }
+            if joined {
+                st.group_joined += 1;
+                g = grad(&mu, &s, vel);
+                p = phi(&mu, &g, &s);
+            }
+            let ph = phi(&mu, &g, &s);
+            let be = beta(&mu, &g, &s);
             let phit: f64 = mu.iter().zip(&ph).map(|(&m, &f)| if f > 0.0 { (m / abar).min(f) * f } else { f * f }).sum();
             if dot(&be, &be) <= phit {
                 if p.iter().all(|&x| x == 0.0) {
@@ -154,8 +179,8 @@ impl Ctx<'_> {
                     for (m, &p) in mu.iter_mut().zip(&p) {
                         *m = (*m - acg * p).max(0.0);
                     }
-                    g = grad(&mu, vel);
-                    let ph = phi(&mu, &g);
+                    g = grad(&mu, &s, vel);
+                    let ph = phi(&mu, &g, &s);
                     let gamma = if pap > 0.0 { dot(&ph, &ap) / pap } else { 0.0 };
                     p = ph.iter().zip(&p).map(|(f, p)| f - gamma * p).collect();
                 } else {
@@ -165,8 +190,8 @@ impl Ctx<'_> {
                     if hit != usize::MAX {
                         mu[hit] = 0.0;
                     }
-                    g = grad(&mu, vel);
-                    let ph = phi(&mu, &g);
+                    g = grad(&mu, &s, vel);
+                    let ph = phi(&mu, &g, &s);
                     // (`DAT_MPRGP_LONG=1`: the expansion's step from the Cauchy step along the
                     // free gradient, halved until the projected step lowers the objective, never
                     // below ᾱ.)
@@ -190,8 +215,8 @@ impl Ctx<'_> {
                         *m = (*m - a * f).max(0.0);
                     }
                     used += 1;
-                    g = grad(&mu, vel);
-                    p = phi(&mu, &g);
+                    g = grad(&mu, &s, vel);
+                    p = phi(&mu, &g, &s);
                 }
             } else {
                 let ad = self.apply_scaled(rows, &s, &be, base);
@@ -201,16 +226,61 @@ impl Ctx<'_> {
                 for (m, &d) in mu.iter_mut().zip(&be) {
                     *m = (*m - a * d).max(0.0);
                 }
-                g = grad(&mu, vel);
-                p = phi(&mu, &g);
+                g = grad(&mu, &s, vel);
+                p = phi(&mu, &g, &s);
             }
-            ok = self.settled(rows, &lam(&mu), vel);
+            ok = self.settled(rows, &lam(&mu, &s), vel);
         }
         st.row_iters += used as u64;
-        for (r, l) in rows.iter_mut().zip(lam(&mu)) {
+        for (r, l) in rows.iter_mut().zip(lam(&mu, &s)) {
             r.l = l;
         }
         self.velocities(rows, &rows.iter().map(|r| r.l).collect::<Vec<_>>(), 1.0, base, vel);
         ok
+    }
+}
+
+impl Ctx<'_> {
+    /// One row on a group (`DAT_GROUP`): rows keyed by the nodes they weigh (|w| over 1e-3 of the
+    /// row's largest), grouped within a key while their mass-scaled directions are within cos
+    /// `c` of the group's first; on, the row of each group closing most at the base velocities.
+    fn group_reps(&self, rows: &[VRow], base: &[Vec<Vec3>], c: f32) -> Vec<bool> {
+        let dir = |r: &VRow| -> Vec<((usize, u32), Vec3)> {
+            let wm = r.w.iter().fold(0f32, |a, w| a.max(w.abs()));
+            let mut v: Vec<((usize, u32), Vec3)> = Vec::new();
+            for j in 0..4 {
+                if r.w[j].abs() > 1e-3 * wm && self.mi(r.k[j]) > 0.0 {
+                    let d = r.n * (r.w[j] * self.mi(r.k[j]).sqrt());
+                    match v.iter_mut().find(|e| e.0 == r.k[j]) {
+                        Some(e) => e.1 += d,
+                        None => v.push((r.k[j], d)),
+                    }
+                }
+            }
+            v.sort_by_key(|e| e.0);
+            v
+        };
+        let dirs: Vec<_> = rows.iter().map(dir).collect();
+        let norm = |d: &[((usize, u32), Vec3)]| d.iter().map(|e| e.1.length_squared()).sum::<f32>().sqrt();
+        let mut by_key: std::collections::BTreeMap<Vec<(usize, u32)>, Vec<usize>> = std::collections::BTreeMap::new();
+        for (i, d) in dirs.iter().enumerate() {
+            by_key.entry(d.iter().map(|e| e.0).collect()).or_default().push(i);
+        }
+        let mut on = vec![false; rows.len()];
+        for members in by_key.values() {
+            let mut left: Vec<usize> = members.clone();
+            while let Some(&first) = left.first() {
+                let nf = norm(&dirs[first]);
+                let (grp, rest): (Vec<usize>, Vec<usize>) = left.iter().partition(|&&j| {
+                    let dot: f32 = dirs[first].iter().zip(&dirs[j]).map(|(a, b)| a.1.dot(b.1)).sum();
+                    dot >= c * nf * norm(&dirs[j])
+                });
+                let close = |i: usize| -(Self::normal(&rows[i], base) + rows[i].b) / norm(&dirs[i]).max(1e-30);
+                let rep = grp.iter().copied().fold(grp[0], |a, b| if close(b) > close(a) { b } else { a });
+                on[rep] = true;
+                left = rest;
+            }
+        }
+        on
     }
 }

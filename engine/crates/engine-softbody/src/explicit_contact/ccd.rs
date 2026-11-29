@@ -255,6 +255,8 @@ pub struct CcdStats {
     pub soft_left: u64,
     /// Velocity rows (`DAT_RESPONSE=vel`): Jacobi iterations run, summed over rounds.
     pub row_iters: u64,
+    /// Grouped rows (`DAT_GROUP`, `ccd_active`): times an off row joined a solve.
+    pub group_joined: u64,
     /// Exact cluster solves (`ccd_exact`): clusters solved, their rows and pivots, clusters too
     /// big to solve, and solves still unsettled after them.
     pub exact: u64,
