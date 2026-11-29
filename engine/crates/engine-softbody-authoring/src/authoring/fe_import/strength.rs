@@ -378,6 +378,81 @@ pub fn beam_values(m: &MemberStrength, share: f64, role: super::coarse::BeamRole
     BeamValues { yield_n: y, break_n: None, deform_limit: None }
 }
 
+/// One piece of a cut's steel, for sharing a section among the beams that cross it: a
+/// passing closed cell (its P_m, its box) or one segment of an open wall's strip (its share
+/// of the strip's sheet yield by length, its midpoint as the box).
+#[derive(Clone, Copy, Debug)]
+pub struct Piece {
+    pub cell: bool,
+    /// The strip (or cell) the piece is of: pieces with one id are one wall's straight run.
+    pub run: usize,
+    pub force_n: f64,
+    pub lo: [f64; 2],
+    pub hi: [f64; 2],
+}
+
+impl Piece {
+    pub fn mid(&self) -> [f64; 2] {
+        [0.5 * (self.lo[0] + self.hi[0]), 0.5 * (self.lo[1] + self.hi[1])]
+    }
+}
+
+/// The deck's crash-rate factor of a cut's steel (the part with the most of it; rulebook Y2).
+pub fn section_rate(index: &CutIndex, sec: &Section) -> f64 {
+    rate(index, sec, &|_| true, 0.5 * (sec.all.b_m + sec.all.h_m))
+}
+
+/// A cut's steel as [`Piece`]s: Σ force over them is [`whole_force`]'s.
+pub fn pieces(index: &CutIndex, sec: &Section) -> Vec<Piece> {
+    let g = &sec.graph;
+    let stats: Vec<Stats> = (0..g.cells).map(|c| index.stats(&sec.walls, &all(sec), |(w, k)| g.seg_cell[w][k] == Some(c))).collect();
+    let ok: Vec<bool> = stats.iter().map(cell_ok).collect();
+    let mut out: Vec<Piece> = stats.iter().zip(&ok).filter(|(_, &o)| o).map(|(st, _)| Piece { cell: true, run: 0, force_n: mean_crush(st), lo: st.lo, hi: st.hi }).collect();
+    for (k, p) in out.iter_mut().enumerate() {
+        p.run = k;
+    }
+    let m = &index.mesh;
+    let cos_turn = STRIP_TURN_DEG.to_radians().cos();
+    let mut runs = out.len();
+    for (w, pl) in sec.walls.iter().enumerate() {
+        let p = pl.part as usize;
+        let (t, sy, e) = (m.part_thickness_m[p] as f64, m.part_yield_pa[p] as f64, m.part_e_pa[p] as f64);
+        // runs of kept segments with no turn over STRIP_TURN_DEG: one strip each
+        let mut run: Vec<([f64; 2], [f64; 2], f64)> = Vec::new();
+        let mut flush = |run: &mut Vec<([f64; 2], [f64; 2], f64)>, out: &mut Vec<Piece>| {
+            let b: f64 = run.iter().map(|x| x.2).sum();
+            if b > 0.0 && t > 0.0 {
+                let f = sy * t * b * crush::winter_effective_width(b, t, e.max(1.0), sy.max(1.0));
+                runs += 1;
+                for &(a, c, l) in run.iter() {
+                    out.push(Piece { cell: false, run: runs, force_n: f * l / b, lo: [a[0].min(c[0]), a[1].min(c[1])], hi: [a[0].max(c[0]), a[1].max(c[1])] });
+                }
+            }
+            run.clear();
+        };
+        let mut dir0: Option<[f64; 2]> = None;
+        for (k, (a, b)) in pl.segs().enumerate() {
+            let l = super::cut::dist(a, b);
+            let kept = g.seg_cell[w][k].is_none_or(|c| !ok[c]);
+            if !kept || l <= 0.0 {
+                flush(&mut run, &mut out);
+                dir0 = None;
+                continue;
+            }
+            let d = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+            if let Some(d0) = dir0 {
+                if d0[0] * d[0] + d0[1] * d[1] < cos_turn {
+                    flush(&mut run, &mut out);
+                }
+            }
+            dir0 = Some(d);
+            run.push((a, b, l));
+        }
+        flush(&mut run, &mut out);
+    }
+    out
+}
+
 /// The real sections' force crossing the plane z = `z` (normal +Z), a window `half` about
 /// (`cx`, `cy`): every passing cell's P_m and every other wall's strips.
 pub fn station_real(index: &CutIndex, z: f64, c: [f64; 2], half: [f64; 2], parts: Option<&[bool]>) -> SectionForce {
