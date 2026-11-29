@@ -64,6 +64,8 @@ pub struct StationRow {
     pub real_n: f64,
     pub real_cells: usize,
     pub coarse_n: f64,
+    /// The braces' part of `coarse_n` (N).
+    pub coarse_brace_n: f64,
     pub coarse_beams: usize,
     pub ratio: f64,
 }
@@ -84,8 +86,81 @@ pub struct StrengthReport {
     pub stations: Vec<StationRow>,
 }
 
-/// The real station force is the least of cuts this far either side of the station (m).
-pub const STATION_STEP: f64 = 0.05;
+/// A part is a member (not a panel) when its steel's largest principal spread is at least
+/// this many times its second (the variance ratio; 4: twice the standard deviation).
+pub const MEMBER_ELONGATION: f64 = 4.0;
+/// A member runs along the car when its axis is within 60° of it (|cos| ≥ 0.5).
+pub const ALONG_COS: f64 = 0.5;
+/// A panel lies across the car (a dash panel, a bulkhead) when its normal is within 45° of
+/// the car's axis (|cos| > 0.707).
+pub const ACROSS_NORMAL_COS: f64 = std::f64::consts::FRAC_1_SQRT_2;
+
+/// Each part's steel as a member or a panel: the area-weighted principal axes of its
+/// triangles. A member (elongated) has its axis; a panel its normal.
+#[derive(Clone, Copy, Debug)]
+pub enum PartShape {
+    Member(DVec3),
+    Panel(DVec3),
+    Empty,
+}
+
+impl PartShape {
+    /// Does this part's steel run through a cut of normal `n` (unit)? A member when its axis
+    /// is within 60 degrees of the normal; a panel unless its normal is within 45 degrees of
+    /// it (the panel lies in the cut's plane). Cross members, roof bows, pillars and bulkheads
+    /// carry no load through a cut along the car, whatever the cut's placement.
+    pub fn through(self, n: DVec3) -> bool {
+        match self {
+            PartShape::Member(a) => a.dot(n).abs() >= ALONG_COS,
+            PartShape::Panel(m) => m.dot(n).abs() <= ACROSS_NORMAL_COS,
+            PartShape::Empty => false,
+        }
+    }
+}
+
+/// Every part's [`PartShape`].
+pub fn part_shapes(index: &CutIndex) -> Vec<PartShape> {
+    let m = &index.mesh;
+    let np = m.part_steel.len();
+    let (mut w, mut s1, mut s2) = (vec![0.0f64; np], vec![DVec3::ZERO; np], vec![[[0.0f64; 3]; 3]; np]);
+    for (t, tri) in m.triangles.iter().enumerate() {
+        let p = m.tri_part[t] as usize;
+        let v = tri.map(|i| DVec3::from_array(m.positions[i as usize].map(f64::from)));
+        let aw = (v[1] - v[0]).cross(v[2] - v[0]).length() / 6.0;
+        for q in v {
+            w[p] += aw;
+            s1[p] += q * aw;
+            for i in 0..3 {
+                for j in 0..3 {
+                    s2[p][i][j] += aw * q[i] * q[j];
+                }
+            }
+        }
+    }
+    (0..np)
+        .map(|p| {
+            if w[p] <= 0.0 {
+                return PartShape::Empty;
+            }
+            let c = s1[p] / w[p];
+            let mut cov = [[0.0f64; 3]; 3];
+            for i in 0..3 {
+                for j in 0..3 {
+                    cov[i][j] = s2[p][i][j] / w[p] - c[i] * c[j];
+                }
+            }
+            let (val, vec) = crate::authoring::node_frames::jacobi3(cov);
+            let mut k = [0usize, 1, 2];
+            k.sort_by(|&a, &b| val[b].total_cmp(&val[a]));
+            let axis = |i: usize| DVec3::from_array(vec[k[i]]).normalize_or_zero();
+            if val[k[0]] >= MEMBER_ELONGATION * val[k[1]].max(1e-12) {
+                PartShape::Member(axis(0))
+            } else {
+                PartShape::Panel(axis(2))
+            }
+        })
+        .collect()
+}
 
 fn p50(mut v: Vec<f64>) -> f64 {
     if v.is_empty() {
@@ -139,6 +214,23 @@ fn crossing(pl: &Plane, lo: [f64; 2], hi: [f64; 2], p: DVec3, q: DVec3) -> Optio
     (inside && c >= SHARE_ALONG).then_some(c)
 }
 
+/// [`crossing`] at any angle (a brace's |cos| however small).
+fn crossing_any(pl: &Plane, lo: [f64; 2], hi: [f64; 2], p: DVec3, q: DVec3) -> Option<f64> {
+    let (o, n) = (pl.o(), pl.n());
+    let (dp, dq) = ((p - o).dot(n), (q - o).dot(n));
+    if dp * dq > 0.0 || dp == dq {
+        return None;
+    }
+    let x = p + (q - p) * (dp / (dp - dq)) - o;
+    let uv = [x.dot(DVec3::from_array(pl.u)), x.dot(DVec3::from_array(pl.v))];
+    let inside = (0..2).all(|k| uv[k] >= lo[k] - SHARE_MARGIN && uv[k] <= hi[k] + SHARE_MARGIN);
+    inside.then(|| ((q - p).normalize().dot(n)).abs())
+}
+
+/// The most of a member's force the braces crossing its section take (the rest is its
+/// chords'): beyond it the chords keep half.
+pub const BRACE_CAP: f64 = 0.5;
+
 /// Set every eligible beam's yield (see the module docs) and make the station table.
 pub fn assign(d: &mut Draft, cls: &Classification, index: &CutIndex, o: &StrengthOptions) -> StrengthReport {
     let mut rep = StrengthReport { enabled: o.enabled, braces: o.braces, crash_rate: o.crash_rate, ..Default::default() };
@@ -155,6 +247,7 @@ pub fn assign(d: &mut Draft, cls: &Classification, index: &CutIndex, o: &Strengt
         })
         .collect();
     let el = eligible(d);
+    let w = window(cls, index, &masks);
     if o.enabled {
         set_yields(d, &el, &masks, index, o, &mut rep);
     }
@@ -166,7 +259,7 @@ pub fn assign(d: &mut Draft, cls: &Classification, index: &CutIndex, o: &Strengt
         }
     }
     rep.yield_p50_kn = ys.into_iter().map(|(k, v)| (k, p50(v))).collect();
-    rep.stations = stations(d, cls, index, &el, &masks, o.stations);
+    rep.stations = w.map_or(Vec::new(), |w| stations(d, &el, index, &w, o.stations));
     rep
 }
 
@@ -174,23 +267,38 @@ fn set_yields(d: &mut Draft, el: &[usize], masks: &[Vec<bool>], index: &CutIndex
     let nn = spacing(d);
     let chord = |d: &Draft, i: usize| d.beams[i].role != BeamRole::Brace;
     let mut member: BTreeMap<usize, MemberStrength> = BTreeMap::new();
+    let shapes = part_shapes(index);
     for &i in el.iter().filter(|&&i| chord(d, i)) {
         let b = &d.beams[i];
         let half = (WINDOW_NN * 0.5 * (nn[b.a] + nn[b.b])).clamp(WINDOW_MIN, WINDOW_MAX);
-        let mo = MemberOptions { half, crash_rate: o.crash_rate, parts: Some(&masks[b.group]), ..Default::default() };
+        // the group's steel running along the beam: a member's section counts no cross
+        // member or panel lying in its cut (as the station table's real side)
+        let along = (d.p(b.b) - d.p(b.a)).normalize_or_zero();
+        let mask: Vec<bool> = masks[b.group].iter().zip(&shapes).map(|(&m, s)| m && s.through(along)).collect();
+        let mo = MemberOptions { half, crash_rate: o.crash_rate, parts: Some(&mask), ..Default::default() };
         member.insert(i, member_between(index, d.p(b.a), d.p(b.b), &mo));
     }
     // each chord's share of its section
+    let braces: Vec<usize> = el.iter().copied().filter(|&i| !chord(d, i)).collect();
     let steel: Vec<usize> = member.iter().filter(|(_, m)| m.kind != MemberKind::Nothing).map(|(&i, _)| i).collect();
     let mut chord_yield: BTreeMap<usize, f64> = BTreeMap::new();
     let mut rates = Vec::new();
     for &i in &steel {
         let m = &member[&i];
-        let share: f64 = steel
+        let chords: f64 = steel
             .iter()
             .filter(|&&j| d.beams[j].group == d.beams[i].group)
             .filter_map(|&j| if j == i { Some(1.0) } else { crossing(&m.plane, m.stats.lo, m.stats.hi, d.p(d.beams[j].a), d.p(d.beams[j].b)) })
             .sum();
+        // a brace crossing the member's section takes its share (BRACE_SHARE of the member's
+        // force, along its |cos|) out of the member's force, not on top of it (rulebook Y3)
+        let braces: f64 = braces
+            .iter()
+            .filter(|&&j| d.beams[j].group == d.beams[i].group)
+            .filter_map(|&j| crossing_any(&m.plane, m.stats.lo, m.stats.hi, d.p(d.beams[j].a), d.p(d.beams[j].b)))
+            .sum::<f64>()
+            * BRACE_SHARE;
+        let share = chords / (1.0 - braces.min(BRACE_CAP));
         if let Some(y) = beam_values(m, share, d.beams[i].role).yield_n {
             chord_yield.insert(i, y);
             rates.push(m.rate_factor);
@@ -235,8 +343,19 @@ fn set_yields(d: &mut Draft, el: &[usize], masks: &[Vec<bool>], index: &CutIndex
     }
 }
 
-fn stations(d: &Draft, cls: &Classification, index: &CutIndex, el: &[usize], masks: &[Vec<bool>], n: usize) -> Vec<StationRow> {
-    let Some(body) = cls.groups.first() else { return Vec::new() };
+/// The station cuts' window: the strength groups' parts whose steel runs along the car (a
+/// cross member or a panel lying in the cut's plane has its walls cut along their length, the
+/// Camry's 3.6-4.5 MN spikes at the dash and seat cross members, and carries no load along
+/// the car), the body's extents (z from its front to its back) and the window about them.
+struct Window {
+    mask: Vec<bool>,
+    c: [f64; 2],
+    half: [f64; 2],
+    z: [f64; 2],
+}
+
+fn window(cls: &Classification, index: &CutIndex, masks: &[Vec<bool>]) -> Option<Window> {
+    let body = cls.groups.first()?;
     let mut mask = vec![false; index.mesh.part_steel.len()];
     for (g, gr) in cls.groups.iter().enumerate() {
         if kinds_with_strength(gr.kind) {
@@ -245,27 +364,40 @@ fn stations(d: &Draft, cls: &Classification, index: &CutIndex, el: &[usize], mas
             }
         }
     }
+    for (m, a) in mask.iter_mut().zip(part_shapes(index)) {
+        *m &= a.through(DVec3::Z);
+    }
     let (lo, hi) = (body.lo, body.hi);
-    let c = [0.5 * (lo.x + hi.x), 0.5 * (lo.y + hi.y)];
-    let half = [0.5 * (hi.x - lo.x) + 0.1, 0.5 * (hi.y - lo.y) + 0.1];
+    Some(Window { mask, c: [0.5 * (lo.x + hi.x), 0.5 * (lo.y + hi.y)], half: [0.5 * (hi.x - lo.x) + 0.1, 0.5 * (hi.y - lo.y) + 0.1], z: [lo.z, hi.z] })
+}
+
+/// The beams of `el` crossing z = `z`, with |cos| of each to the car's axis.
+fn crossing_z(d: &Draft, el: &[usize], z: f64) -> Vec<(usize, f64)> {
+    el.iter()
+        .filter_map(|&i| {
+            let b = &d.beams[i];
+            let (p, q) = (d.p(b.a), d.p(b.b));
+            ((p.z - z) * (q.z - z) < 0.0).then(|| (i, (q.z - p.z).abs() / p.distance(q)))
+        })
+        .collect()
+}
+
+fn stations(d: &Draft, el: &[usize], index: &CutIndex, w: &Window, n: usize) -> Vec<StationRow> {
     (0..n)
         .map(|k| {
-            let z = hi.z - (k as f64 + 0.5) * (hi.z - lo.z) / n as f64;
-            // members in series: the least of three cuts 5 cm apart, so a cross member or a
-            // panel lying in the cut's plane (its walls cut along their length: the Camry's
-            // 3.6-4.5 MN spikes at the dash and seat cross members) does not count as
-            // carrying load along the car
-            let real = [z - STATION_STEP, z, z + STATION_STEP].iter().map(|&zz| station_real(index, zz, c, half, Some(&mask))).min_by(|a, b| a.force_n.total_cmp(&b.force_n)).unwrap();
-            let (mut coarse, mut beams) = (0.0, 0);
-            for &i in el {
+            let z = w.z[1] - (k as f64 + 0.5) * (w.z[1] - w.z[0]) / n as f64;
+            let real = station_real(index, z, w.c, w.half, Some(&w.mask));
+            let (mut coarse, mut brace, mut beams) = (0.0, 0.0, 0);
+            for (i, c) in crossing_z(d, el, z) {
                 let b = &d.beams[i];
-                let (p, q) = (d.p(b.a), d.p(b.b));
-                if (p.z - z) * (q.z - z) < 0.0 {
-                    coarse += b.yield_n.unwrap_or(0.0) * ((q.z - p.z).abs() / p.distance(q));
-                    beams += 1;
+                let f = b.yield_n.unwrap_or(0.0) * c;
+                coarse += f;
+                if b.role == BeamRole::Brace {
+                    brace += f;
                 }
+                beams += 1;
             }
-            StationRow { z_m: z, real_n: real.force_n, real_cells: real.cells, coarse_n: coarse, coarse_beams: beams, ratio: if real.force_n > 0.0 { coarse / real.force_n } else { 0.0 } }
+            StationRow { z_m: z, real_n: real.force_n, real_cells: real.cells, coarse_n: coarse, coarse_brace_n: brace, coarse_beams: beams, ratio: if real.force_n > 0.0 { coarse / real.force_n } else { 0.0 } }
         })
         .collect()
 }
@@ -287,7 +419,13 @@ pub fn rules(rep: &StrengthReport, cls: &Classification) -> Vec<Rule> {
         let zone = |z: f64| zone_at(cls, DVec3::new(0.0, 0.3, z));
         let front: f64 = rep.stations.iter().filter(|s| zone(s.z_m) == Zone::FrontLower).map(|s| s.coarse_n).fold(0.0, f64::max);
         let cabin: f64 = rep.stations.iter().filter(|s| zone(s.z_m) == Zone::Cabin).map(|s| s.coarse_n).fold(f64::MAX, f64::min);
-        out.push(r("Y5", "cabin's least station force / front's peak", format!("{:.2} ({:.0} / {:.0} kN)", cabin / front.max(1.0), cabin * 1e-3, front * 1e-3), ">= 2", Some(cabin >= 2.0 * front)));
+        // Y5's band is the FE model's own ratio from its real sections (rulebook §12: the five
+        // FE models' steel gives 0.28-1.21, not the study's >= 2), within Y1's band
+        let rfront: f64 = rep.stations.iter().filter(|s| zone(s.z_m) == Zone::FrontLower).map(|s| s.real_n).fold(0.0, f64::max);
+        let rcabin: f64 = rep.stations.iter().filter(|s| zone(s.z_m) == Zone::Cabin).map(|s| s.real_n).fold(f64::MAX, f64::min);
+        let (ours, real) = (cabin / front.max(1.0), rcabin / rfront.max(1.0));
+        let (lo, hi) = (0.75 * real, 1.25 * real);
+        out.push(r("Y5", "cabin's least station force / front's peak (the real sections')", format!("{ours:.2} ({:.0} / {:.0} kN); real {real:.2} ({:.0} / {:.0} kN)", cabin * 1e-3, front * 1e-3, rcabin * 1e-3, rfront * 1e-3), &format!("{lo:.2}-{hi:.2}"), Some(ours >= lo && ours <= hi)));
     }
     out
 }
