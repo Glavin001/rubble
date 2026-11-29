@@ -178,6 +178,7 @@ crash box: three M10 10.9 bolts' proof load, 144 kN (estimate; front-load-path.m
 | P12 | Subframe mounts on the rail stations above its own corners, not on the crash box, radiator support or apron | B (switch `subframe_mounts_off_crash_box`, off) | Lessons §25.1; front-load-path.md §3.1 rule 7 | FE subframe bolt locations |
 | P13 | Passive members (`breakGroupType` 1) for rests and straps that go with a part: 3–10 % of grouped beams | B | Study §5.2 | — |
 | P15 | A mount node's own beams hold its parked load: Σ yield × \|cos\| to the vertical ≥ 1.5 × the static load its links bring (hub: the wheel's static load; lump: its weight) | H | EN 1990 6.4.3.2 (dead-load factor); §12 "Mounts" (2026-11-29) | the FE joins locate the mounts |
+| P16 | A lump hangs on its mounts alone (its stops gapped, P8): its parked sag by static solve at the fitted springs ≤ 2.5 mm (half of P14's 5 mm), every stop open at rest. By construction: a mount's bracket (the lump's nearest nodes to three spanning carrier nodes) and its centre node tied to the carrier node most above or below it; a lump on fewer than three mount points also hangs on the lump it is joined to that stands on its own (a cradle) | H | §12 "Lumps on their mounts" (2026-11-29) | the FE joins locate the mounts |
 | P14 | Parked 3 s on raycast wheels: drift ≤ 5 mm of design, 0 broken, 0 bent, lowest point within 30 mm of the ground | H | Lessons §18 (`every_design`) | — |
 
 ## 6. Collision skin
@@ -647,3 +648,87 @@ above it (the upper rail, apron, strut tower: what the box car lacks and real ca
 placement must keep nodes heavy enough where the members are light (N5's floor). Next: members
 first with the cantilever's depth (an upper node per bay where a second member runs above
 within 0.5 m), then the fleet.
+
+### 12.y Lumps on their mounts (P16, 2026-11-29, `fe/integrate`)
+
+**Why.** `fe/front` gave the lump stops their real gaps (P8), so a lump (engine, transmission,
+cradle, tank, seat frame) hangs on its mounts alone. The zero-gap stops had been holding the
+lumps up, which a real car does not do: a real engine sits on its mounts. On the merge of
+members-first placement and the front fixes the Camry parked 13.8 mm at `eng4` (the engine
+tilting about the line between its only two body mounts), the box car's engine sat 3.6-4.1 mm
+low, and the Camry's 7.7 kg steering-rack centre node hung 7.5 mm under its 0.1 kg corners
+(`mass::lump_frame` puts most of a lump's mass on its centre; the corners' node budget,
+Σk/m ≤ 8.5e6 s⁻², keeps their beams soft, and a flat lump's diagonals to its centre are nearly
+horizontal).
+
+**The rule (P16, hard, `fe_import::lump_sag`).** At the springs the fit gives:
+
+```text
+rigid lump:   δ_rigid = W / Σ_links k cos²θ          θ each link's angle to the vertical
+as built:     K u = f over every lump's nodes and the carrier nodes their links land on
+              (all their NORMAL beams), the rest of the body fixed, f the lumps' weight;
+              δ = the largest downward u_y of the lump's nodes
+band:         δ ≤ 2.5 mm, and every stop's gap (L (1 − precompression)) larger than its
+              ends' approach in the same solve (no stop carries at rest)
+```
+
+2.5 mm is half of P14's 5 mm parked drift: the lump's nodes drift by its sag and by the
+body's own deflection under its mounts (2-4 mm on the five models), each given half. A real
+engine sinks 2-4 mm into rubber mounts under its weight; the FE model's geometry is that
+loaded position, so any sag of the converted lump is a departure from design that P14 counts.
+δ_rigid ≤ δ always; the difference is the lump's own lattice, a lump carried by another and
+the carrier node's own wall (box car: δ_rigid 1.14 mm, the lump with carriers fixed 1.38 mm,
+with them free 2.45 mm; parked 1 s, 2.13 mm against its mount nodes' rigid fit).
+
+**By construction (`hardware::lump_mount`, `hardware::sites`).**
+- Each mount site is the bracket every part has (the lump's 2 nodes nearest the FE join, each to
+  3 carrier nodes spanning three directions) plus the lump's centre node tied to the carrier
+  node near the mount (its 12 nearest) that lies most above or below it: the most vertical
+  beam to the node that carries most of the weight. Tried first and rejected: struts from
+  the carrier node to the most vertical lump nodes only (the box car's engine then swayed
+  on its rails, 9.2 mm parked: a mount needs shear stiffness, which the bracket gives).
+- A block on fewer than three mount points pivots about the line between them. A lump also
+  hangs on another lump the FE model joins it to (clusters of its FE joins) when that one
+  stands on its own (at least three FE mount points to its carrier, spanning its centre of
+  mass) and is lighter, or when this one does not stand: the Camry's engine has two joins to
+  the body and three to its cradle (`lump_subframefront`, classified a lump, bolted to the
+  body at four corners); the Rogue's has three body mounts and its roll restrictors on its
+  cradle (it pitched 2.4 mm on the three alone). A heavier lump still carries one whose own
+  mounts do not span its centre of mass (the Taurus cradle, as before). Never both ways.
+- The box car (`make_box_car.py`) had its engine on two mounts, both at deck x 500-600: four
+  now, a front and a rear one on each rail 0.35 m apart (on two it sagged 3.8 mm). An added
+  front cross member was measured (no effect on the front hubs' mount node `b14r`, whose
+  4.3 mm lateral drift parked is the box car's front rails' own) and removed.
+
+**Measured** (local, parked 1 s, `fe_convert --park 1`; largest lump sag by P16):
+
+| model | parked: merge → P16 | lumps' sag (mm) |
+|---|---|---|
+| box car | 4.2 mm (eng1) → 4.3 mm (b14r) | engine 2.45 |
+| 2012 Camry | 13.8 (eng4) → 3.8 (b29l) | engine 1.57, cradle 1.44, battery 0.35 |
+| 2010 Yaris | 4.0 → 4.2 (a seat frame lump) | seat frames 0.9-1.85, engine 0.33 |
+| 2001 Taurus | 6.6 (bs0r) → 6.1 (b50r, a strut tower top rising: not a lump) | cradle 2.29, engine 1.77 |
+| 2020 Rogue | 3.3 → 3.2 | engine 2.13, cradle 1.55 |
+| 2007 Silverado | 18.5 (fs8r) → 18.6 (fs8r: the frame's rear end and tailgate, not a lump) | engine 1.41 |
+
+**Mount preload, measured, not adopted.** The generator's preload
+(`gen2::body2::support::preload`: the mount beams precompressed for the lump's weight, least
+strain energy, no moment) was reverted on `fe/front` after the Rogue's S11 reported 5.5 J
+created. The crash ledger counts a precompressed beam's energy from t = 0
+(`crash_reference::metrics::beams::elastic` takes each beam's rest length from the state,
+L × precompression; a broken beam stores none), so a created figure is a real gain, not a
+gap at the start. Re-measured on this branch (2 S11 runs each): the preload stores 4.1 J at
+t = 0 on `fe/front`'s mount construction (largest mount force 1.26 kN) and 2.5 J on P16's
+(0.10 kN); both create 0 J (on P16's, crush 0.72 m and peak force 1.07-1.13 MN, as without
+it). The 5.5 J does not reproduce on the integrated branch; its cause on `fe/front`'s
+placement was not found. Not adopted: P16 is met without it, and the box car's FE mounts are
+rigid bodies (no rubber whose compression a preload would stand for).
+
+**S11 on the integrated branch (CPU reference; crush at the reference location, median).**
+0 J created on every run. The 2012 Camry at its own 1,436 kg (4 runs): 0.77-0.80 m, peak
+0.57-0.59 MN at 32-36 ms, restitution 0.27-0.28; at the tests' 1,663 kg (`fleet_accept.py
+s11test`, 2 runs): 0.885-0.905 m at 91-92 ms, restitution 0.16-0.17, peak 0.80-0.89 MN,
+against NHTSA 8545/7520's 0.663/0.685 m, 71/76 ms, 0.095/0.057 (`fe/front` alone: 0.64-0.65 m,
+67.5 ms, 0.20-0.21). The merge commit before P16 gives the same at the model's mass (0.77 m, 1
+run): the Camry's extra crush comes with members-first placement under the front fixes, not
+with P16. Not yet found.
