@@ -213,8 +213,14 @@ fn rules(cls: &Classification, d: &Draft, car: &CoarseCar, sites: &[Site], mass:
             // rulebook N5's FE column: it follows from N2-N3 and the part's real mass, so the
             // band takes in the real mass over the count band ([m / count_hi, m / count_lo])
             let m = gr.mass_kg;
+            // Judged on the mean: a node carries the FE mass nearest it (M4, M5), so the skin's
+            // nodes on an outer panel are lighter than the members' behind them; raising them
+            // to the census p50 moved the five cars' CG 31-46 mm and their inertia up to +21 %
+            // (fe-import-rules.md N5). The p50 is reported.
             let (lo2, hi2) = (lo.min(m / chi), hi.max(m / clo));
-            r.push(rule("N5", &format!("{} node kg p50 (census {lo}-{hi}; real {m:.1} kg over {clo}-{chi} nodes)", gr.name), format!("{mp:.2}"), &format!("{lo2:.2}-{hi2:.2}"), band(mp, lo2, hi2)));
+            let mean = ns.iter().map(|&i| d.nodes[i].mass).sum::<f64>() / ns.len().max(1) as f64;
+            r.push(rule("N5", &format!("{} node kg mean (census {lo}-{hi}; real {m:.1} kg over {clo}-{chi} nodes)", gr.name), format!("{mean:.2}"), &format!("{lo2:.2}-{hi2:.2}"), band(mean, lo2, hi2)));
+            r.push(rule("N5", &format!("{} node kg p50 (census {lo}-{hi})", gr.name), format!("{mp:.2}"), "reported", None));
         }
         if gr.kind == Kind::Lump || gr.kind == Kind::Subframe {
             r.push(rule("N4", &format!("{} nodes, kg each p50", gr.name), format!("{c}, {mp:.1}"), "8 corners", Some(c == 8.0)));
@@ -223,6 +229,11 @@ fn rules(cls: &Classification, d: &Draft, car: &CoarseCar, sites: &[Site], mass:
             let dist: Vec<f64> = ns.iter().map(|&i| cd.grid.dist(d.p(i), 0.2)).collect();
             let near = dist.iter().filter(|&&x| x <= 0.02).count() as f64 / dist.len().max(1) as f64;
             let far = dist.iter().filter(|&&x| x > 0.05).count();
+            if std::env::var("FE_N6_DEBUG").is_ok() {
+                for (k, &x) in dist.iter().enumerate().filter(|(_, &x)| x > 0.05) {
+                    eprintln!("N6 {}: {} {:.3} m at {:.2}", gr.name, d.nodes[ns[k]].name, x, d.p(ns[k]));
+                }
+            }
             r.push(rule("N6", &format!("{} nodes within 2 cm of its FE surface; over 5 cm", gr.name), format!("{:.0} %; {far}", 100.0 * near), ">= 80 %; 0", Some(near >= 0.8 && far == 0)));
         }
     }

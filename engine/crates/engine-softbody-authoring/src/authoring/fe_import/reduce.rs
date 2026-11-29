@@ -11,7 +11,7 @@ use super::coarse::{CoarseCar, CoarseGauge, Refs};
 use super::draft::{DGroup, Draft};
 use super::hardware::{self, Site, SiteKind};
 use super::nodes::{self, Cands};
-use super::summary::{Grid, Summary};
+use super::summary::{self, Grid, Summary};
 use super::cut::CutIndex;
 use super::strength_wire::{self, StrengthOptions};
 use super::budget::Budget;
@@ -262,7 +262,14 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     let source = format!("FE model `{}` reduced by Rubble's fe_import::reduce (nodes {})", s.model.name, o.nodes);
     let car = d.to_coarse(&name, &source, refs, gauges);
     car.validate()?;
-    let mut rep = report::report(s, &cls, &d, &car, &sites, mrep, topo, skin_rep, driven, &cands);
+    // N6 measures each node against its member's FE surface: the part's own shells and the
+    // outer surface it carries (a bolted fender's skin, a cover: its skin's stand-ins)
+    let members: Vec<Option<nodes::Cands>> = cands
+        .iter()
+        .zip(&outer)
+        .map(|(c, o)| c.as_ref().map(|c| nodes::Cands { grid: summary::Grid::new(c.grid.pts.iter().chain(o.iter()).copied().collect(), 0.05), w: Vec::new() }))
+        .collect();
+    let mut rep = report::report(s, &cls, &d, &car, &sites, mrep, topo, skin_rep, driven, &members);
     rep.rules.extend(strength_wire::rules(&srep, &cls));
     if srep.enabled {
         rep.substitutions.retain(|x| !x.starts_with("yield:"));

@@ -15,11 +15,6 @@ use serde::Serialize;
 
 pub const RIGID_SHARE: f64 = 0.04;
 pub const MIN_NODE_KG: f64 = 0.2;
-/// Carried (trim) mass spreads over its carrier's nodes within this (m; rulebook M5's radius).
-pub const TRIM_REACH: f64 = 0.5;
-/// A sheet part's least node mass as a share of its mean (rulebook M5's floor, `build.rs`
-/// `assign_masses`).
-pub const FLOOR_SHARE: f64 = 0.5;
 /// A hub's least mass (kg), taken from its wheel when the FE hub is lighter.
 pub const HUB_MIN_KG: f64 = 20.0;
 /// The share of the FE tyre and rim on the hub's two axle nodes (the rest on the raycast
@@ -80,27 +75,10 @@ pub fn assign(s: &Summary, cls: &Classification, d: &mut Draft) -> Result<MassRe
         if set.is_empty() {
             return Err(format!("part {} carried by a group with no nodes", s.model.parts[pi].id));
         }
-        // a part's own mass to its nearest node; mass a part only carries (trim: seats,
-        // panel, glass, wiring on the body) on the nodes within TRIM_REACH by 1/(d + 0.15),
-        // rulebook M5's rule for named masses, not all on the one node nearest it
-        let own = matches!(*h, Host::Group(g) if cls.groups[g].parts.contains(&pi)) || !matches!(*h, Host::Group(_));
         for i in s.part_nodes(pi) {
             let m = s.mass(i);
-            if m <= 0.0 {
-                continue;
-            }
-            let p = s.pos(i);
-            if own {
-                add[nearest(d, set, p)] += m;
-                continue;
-            }
-            let mut w: Vec<(usize, f64)> = set.iter().map(|&k| (k, d.nodes[k].pos.distance(p))).filter(|x| x.1 <= TRIM_REACH).map(|(k, e)| (k, 1.0 / (e + 0.15))).collect();
-            if w.is_empty() {
-                w.push((nearest(d, set, p), 1.0));
-            }
-            let sum: f64 = w.iter().map(|x| x.1).sum();
-            for (k, x) in w {
-                add[k] += m * x / sum;
+            if m > 0.0 {
+                add[nearest(d, set, s.pos(i))] += m;
             }
         }
     }
@@ -146,40 +124,6 @@ pub fn assign(s: &Summary, cls: &Classification, d: &mut Draft) -> Result<MassRe
             d.nodes[r].mass = take / rig.len() as f64;
         }
         rep.rigidifier_kg += take;
-    }
-    // rulebook M5: within a sheet part a floor of half the mean share, taken from the part's
-    // nodes above the mean in proportion to their excess (the part's total exact): the FE
-    // mass nearest a node is the part's own, but a node that took a sliver of it (a bumper
-    // cover's edge) is lighter than any share of the part it stands for
-    for g in 0..ng {
-        if !cls.groups[g].kind.sheet() {
-            continue;
-        }
-        let own: Vec<usize> = d.of(g).into_iter().filter(|i| !d.rigid.contains(i)).collect();
-        if own.len() < 2 {
-            continue;
-        }
-        let mean = own.iter().map(|&i| d.nodes[i].mass).sum::<f64>() / own.len() as f64;
-        // and at N5's lower edge where the part's mean allows it (at most 0.9 of the mean): a
-        // skin node on the outer panel takes little of the FE mass nearest it (the members
-        // behind it take the rest), yet it stands for its share of the panel (M5: a sheet's
-        // area a third to each corner)
-        let n5_lo = super::budget::bands(cls.groups[g].kind).map_or(0.0, |b| b.1[0]);
-        let floor = (FLOOR_SHARE * mean).max(n5_lo.min(0.9 * mean)).max(MIN_NODE_KG);
-        let need: f64 = own.iter().map(|&i| (floor - d.nodes[i].mass).max(0.0)).sum();
-        let excess: f64 = own.iter().map(|&i| (d.nodes[i].mass - mean).max(0.0)).sum();
-        if need <= 0.0 || excess <= need {
-            continue;
-        }
-        for &i in &own {
-            let m = d.nodes[i].mass;
-            if m < floor {
-                rep.topped_up.push((d.nodes[i].name.clone(), floor - m));
-                d.nodes[i].mass = floor;
-            } else if m > mean {
-                d.nodes[i].mass -= need * (m - mean) / excess;
-            }
-        }
     }
     // a floor under each node, from its group's nearest node
     for i in 0..d.nodes.len() {
