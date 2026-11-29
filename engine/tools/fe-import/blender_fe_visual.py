@@ -28,6 +28,11 @@ import fe_visual_classify as fc  # noqa: E402
 import fe_visual_groups as fg  # noqa: E402
 
 CLOSURES = ("door_", "hood", "trunk")
+# paint's surface error the budget aims for (p99, m): the single-sheet meshes' doors
+PAINT_P99 = 0.0008
+# a border no pass saw with the car whole is simplified this much more coarsely (its
+# outer face is hidden there, and closed with no rim): fewer border vertices, cheaper solids
+HIDDEN_BORDER_TOL = 4.0
 
 
 def log(*a):
@@ -235,13 +240,20 @@ def main(job_path):
             vm.decimate(ob, target[k] / max(len(m["F"]), 1), m["lock"])
             m["clustered_mm"] = m["remeshed_mm"] = None
             if len(ob.data.polygons) > 1.5 * target[k] + 50:
-                if (m["gauge"] <= 0).mean() > 0.5:
+                if (m["gauge"] <= 0).mean() <= 0.5 and len(ob.data.polygons) <= 4 * target[k] + 200:
+                    # a sheet where collapse stalls a little (pieces held by their seams) stays
+                    # as collapse left it: clustering turns it into shards
+                    m["stalled"] = len(ob.data.polygons)
+                elif (m["gauge"] <= 0).mean() > 0.5:
                     # FE solids (seat foam) where collapse stalls: a voxel remesh is closed
                     # by construction, so it stays one solid instead of a soup of pieces
                     m["remeshed_mm"] = round(vm.remesh_to(ob, target[k]) * 1e3, 1)
                 else:
                     m["clustered_mm"] = round(vm.cluster_to(ob, target[k]) * 1e3, 1)
-            m["border_merged"] = vsh.simplify_borders(ob, seam_pos, fc.LOOK_BORDER_TOL[m["look"]])
+            near = vc.nearest_face(ob, m["fe_obj"], dg)
+            tol = fc.LOOK_BORDER_TOL[m["look"]]
+            m["border_merged"] = vsh.simplify_borders(ob, seam_pos, tol, hidden=(near >= 0) & ~m["seen"][np.maximum(near, 0)],
+                                                      hidden_tol=HIDDEN_BORDER_TOL * tol)
             m["border_after"] = vm.border_edges(ob.data)
         ts = time.time()
         preps = [vcl.prepare(m["obj"]) for m in meshes]
@@ -413,7 +425,8 @@ def _even_paint(meshes, want, dg):
     if len(paint) < 2:
         return
     err = {k: vc.p99_quick(m["obj"], m["fe_obj"], dg, m["solid"]["outer_triangles"]) for k, m in paint}
-    ref = sum(err[k] * m["area"] for k, m in paint) / sum(m["area"] for _, m in paint)
+    # towards PAINT_P99 when the paint is all finer than that: the rest goes to the other looks
+    ref = max(sum(err[k] * m["area"] for k, m in paint) / sum(m["area"] for _, m in paint), PAINT_P99)
     for k, m in paint:
         f = float(np.clip(err[k] / max(ref, 1e-6), 1 / 3, 3))
         g = float(np.clip(m.get("err_w", 1.0) * f, 0.25, 4.0))

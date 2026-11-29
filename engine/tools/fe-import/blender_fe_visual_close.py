@@ -155,6 +155,13 @@ def close(ob, prep, thick, pinch, back_seen, inner_ratio, collection, seen_any=N
     open_isl = np.bincount(iinv[fi_[cnt_[inv_.ravel()] == 1]], minlength=nisl) > 0
     solid_isl &= ~open_isl
     out["kept_solid_islands"] = int(solid_isl.sum())
+    # a closed FE solid faces out by its signed volume (the visibility vote can turn one)
+    vol = np.bincount(iinv, weights=np.einsum("ij,ij->i", V[F[:, 0]], np.cross(V[F[:, 1]], V[F[:, 2]])), minlength=nisl)
+    turn = solid_isl & (vol < 0)
+    if turn.any():
+        F = F.copy()
+        F[turn[iinv]] = F[turn[iinv]][:, ::-1]
+        out["solid_islands_turned"] = int(turn.sum())
     sheet = ~solid_isl[iinv]
     t = thick.copy()
     pos = t[F[sheet]][t[F[sheet]] > 0]
@@ -170,6 +177,7 @@ def close(ob, prep, thick, pinch, back_seen, inner_ratio, collection, seen_any=N
         out["thickness_mm"] = {"min": round(float(ts.min()) * 1e3, 2), "median": round(float(np.median(ts)) * 1e3, 2),
                                "max": round(float(ts.max()) * 1e3, 2)}
     out["clamped_vertices"] = vs._clamp(V, F, t, n_out, even, sheet)
+    out["bend_clamped_vertices"] = _bend_clamp(V, F, t, n_out, even, sv)
     Vin, Fin, rims = [], [], []
     base = len(V)
     fo = np.argsort(iinv, kind="stable")
@@ -232,6 +240,27 @@ def close(ob, prep, thick, pinch, back_seen, inner_ratio, collection, seen_any=N
     out["sheet_area_m2"] = round(float(farea[sheet].sum()), 5)
     out["clamped_share"] = round(out["clamped_vertices"] / max(int(sv.sum()), 1), 4)
     return out
+
+
+def _bend_clamp(V, F, t, n, even, sv, k=0.6):
+    """A sheet is never drawn thicker than its own bend allows: where the outer face curves
+    away from its inner side (a hem's fold, a rolled edge) with radius R (an edge's length
+    over the angle between its ends' normals), the offset t x even stays under k R, so the
+    inner face does not fold through itself (inside out, or in front of the outer face).
+    Returns the vertices cut."""
+    e = np.unique(np.sort(np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), axis=1), axis=0)
+    i, j = e[:, 0], e[:, 1]
+    d = V[j] - V[i]
+    L = np.linalg.norm(d, axis=1)
+    ang = np.arccos(np.clip(np.einsum("ij,ij->i", n[i], n[j]), -1.0, 1.0))
+    convex = np.einsum("ij,ij->i", n[j] - n[i], d) > 0
+    lim = np.where(convex & (ang > 1e-3), k * L / np.maximum(ang, 1e-3), np.inf)
+    cap = np.full(len(V), np.inf)
+    np.minimum.at(cap, i, lim)
+    np.minimum.at(cap, j, lim)
+    cut = sv & (t * even > cap)
+    t[cut] = cap[cut] / even[cut]
+    return int(cut.sum())
 
 
 def _join(Wi, G, src, pinch, base):
