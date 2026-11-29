@@ -314,6 +314,27 @@ pub fn surface_nodes(samples: &[Sample], have: &[DVec3], cls: &Classification, g
     surface_nodes_within(samples, have, cls, g, mirror, min_sep, ground, snap, usize::MAX, None)
 }
 
+/// The reach a sample's outline test looks round it (m).
+pub const OUTLINE_REACH: f64 = 0.06;
+
+/// Which candidates lie on the part's outline: the part's samples within [`OUTLINE_REACH`]
+/// lean to one side of it (their mean offset in its plane over 0.3 of the reach; a half disc's
+/// is 0.42, a full one's 0).
+pub fn outline(samples: &[Sample], cand: &[(DVec3, DVec3)]) -> Vec<bool> {
+    let all = super::summary::Grid::new(samples.iter().map(|s| s.p).collect(), 0.05);
+    cand.iter()
+        .map(|&(p, n)| {
+            let (mut sum, mut k) = (DVec3::ZERO, 0usize);
+            all.within(p, OUTLINE_REACH, |j, _| {
+                sum += samples[j as usize].p - p;
+                k += 1;
+            });
+            let off = sum / k.max(1) as f64;
+            (off - n * off.dot(n)).length() > 0.3 * OUTLINE_REACH
+        })
+        .collect()
+}
+
 /// [`surface_nodes`] within `room` more nodes (the part's budget, `budget::Budget::room`): a
 /// place that needs more than is left (a pair on a symmetric part with one left) is passed
 /// over for the next, so a centre-plane place can take the last one. `others`: the other
@@ -392,12 +413,18 @@ pub fn surface_nodes_within(samples: &[Sample], have: &[DVec3], cls: &Classifica
         add(q, Some(pn), &mut near, &mut skin);
     }
     let mut passed = vec![false; cand.len()];
+    // the gap each sample may have: a bumper's outline (the edges of its face's strip) needs
+    // nodes on it to carry triangles, its inside less so
+    let line = outline(samples, &cand);
+    let cover = super::bumper::is_cover(kind, &cls.groups[g].name);
+    let gap: Vec<f64> = (0..cand.len()).map(|i| if kind != Kind::Bumper { SURFACE_GAP } else if line[i] { SURFACE_GAP_BUMPER } else { SURFACE_GAP }).collect();
     loop {
         // with one node left only a centre-plane place fits
         let one = count + 1 == cap;
-        let best = (0..cand.len()).filter(|&i| near[i] >= min_sep && !passed[i] && (!one || units(&centre(cand[i].0)) == 1)).max_by(|&a, &b| skin[a].total_cmp(&skin[b]).then(b.cmp(&a)));
+        let best = (0..cand.len()).filter(|&i| near[i] >= min_sep && !passed[i] && (!one || units(&centre(cand[i].0)) == 1)).max_by(|&a, &b| (skin[a] / gap[a]).total_cmp(&(skin[b] / gap[b])).then(b.cmp(&a)));
         let Some(i) = best else { break };
-        if skin[i] < if kind == Kind::Bumper { SURFACE_GAP_BUMPER } else { SURFACE_GAP } {
+        // a cover is its skin: it fills its room (its count is its N3 band's least, by mass)
+        if skin[i] < gap[i] && !(cover && room != usize::MAX) {
             break;
         }
         let (p, pn) = cand[i];

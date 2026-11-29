@@ -256,6 +256,32 @@ fn the_body_bottom_is_its_lowest_steel_facing_down_with_the_wells_open() {
     assert!(covered * 10 >= pts.len() * 8, "the floor is closed underneath at {covered} of {} points", pts.len());
 }
 
+#[test]
+fn every_sheet_node_is_in_a_beamed_tetrahedron_with_the_skin_in() {
+    // rulebook B2 by construction once the skin's nodes took their share of each part's count
+    // (`skin_nodes::close_tetra`)
+    let r = reduced();
+    let b2: Vec<_> = r.report.rules.iter().filter(|x| x.id == "B2").collect();
+    println!("{:?}", b2.iter().map(|x| (&x.value, x.pass)).collect::<Vec<_>>());
+    assert!(!b2.is_empty() && b2.iter().all(|x| x.pass == Some(true)), "B2 {:?}", b2.iter().map(|x| &x.value).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_bumper_strip_outline_is_both_its_edges() {
+    // a cover's face is a strip 15-25 cm tall: its triangles need nodes on both edges, so the
+    // surface nodes' gap is the outline's there (`skin_surface::outline`). A strip 1.6 m by
+    // 0.2 m: the samples on its edges (within 8 mm, a sample apart) are outline, its middle not
+    let s = plane(&[(-0.8, -0.1, 0.8, 0.1)]);
+    let cand: Vec<(DVec3, DVec3)> = s.iter().map(|x| (x.p, x.n)).collect();
+    let line = skin_surface::outline(&s, &cand);
+    let edge = |p: DVec3| (p.z.abs() - 0.1).abs() < 0.008 || (p.x.abs() - 0.8).abs() < 0.008;
+    let mid = |p: DVec3| p.z.abs() < 0.03 && p.x.abs() < 0.7;
+    let (e, m): (Vec<_>, Vec<_>) = (s.iter().zip(&line).filter(|(x, _)| edge(x.p)).collect(), s.iter().zip(&line).filter(|(x, _)| mid(x.p)).collect());
+    println!("edge samples on the outline {} of {}; middle {} of {}", e.iter().filter(|x| *x.1).count(), e.len(), m.iter().filter(|x| *x.1).count(), m.len());
+    assert!(e.iter().all(|x| *x.1), "every edge sample is outline");
+    assert!(m.iter().all(|x| !*x.1), "no middle sample is outline");
+}
+
 /// Points over the plane y = 0 (outward +y) inside `rects` (x0, z0, x1, z1), 1.5 cm apart.
 fn plane(rects: &[(f64, f64, f64, f64)]) -> Vec<Sample> {
     let mut v = Vec::new();
