@@ -72,6 +72,17 @@ for like with the T4's GPU time; under the GPU lock, which queues other jobs but
 keep other users off the GPU). The scale row:
 3.45 ms a frame on the T4, 6.4 ms on the Mac (the first frame 818 ms there: pipelines).
 
+**The host's events (2026-11-28, `claude/doc-lostsupport`).** Two rows use them
+(`make.sh`: a lost-support scene's removals, support changes and loads recorded as
+`world.host_calls`, replayed through the same helpers): `house_settlement.threshold` (665
+chunks; the settling footings' supports off at frame 2, the roof's and the replacement ramp's
+loads rewritten every frame) repeats bit for bit and equals the Mac's trace on 60/60 frames,
+0.884 ms a frame on the T4; `b8_sudden.load_path` (250 frames; the ground column's ten chunks
+removed at frame 49, the load path's first breaks at 59 and 60) repeats bit for bit and equals
+the trace to frame 68 (69/250), then drifts as the other load-path rows do, 1.708 ms a frame.
+With the host's events absent the matrix's 14 rows are bit for bit against the commit before
+them (`run.sh --base 4eb3b124e --head 805c82f0e`: PASS, none slower).
+
 **CUDA against wgpu.** Nine rows match the Mac's bond states on all 60 frames. The other
 four are chaotic past a point, and each diverges only after the bodies already have: the
 body hashes are equal across hosts on every frame before the first split (a static scene

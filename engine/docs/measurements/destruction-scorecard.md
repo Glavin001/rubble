@@ -62,6 +62,123 @@ The impact score with passage alone, as the second edition scored it, is not sho
 new scenes passage separates little (the reference is "through" on 10 of 13, mostly by
 toppling the wall).
 
+## Lost supports (a fourth group, 2026-11-28)
+
+The five reference scenes the third edition could not score (b4, b8, the arch without its
+keystone, supports removed one by one, the house's settlement), each sudden and gradual where
+the reference has both, and the house's 30 kPa roof load under a strike, now run in the
+fracture world: `stress_bench --set lost_supports` applies each scene's scheduled removals and
+support changes and its loads through the fracture world's host events
+(`stress_rubble::host_events::SceneEvents`; stress-layout `host_events.rs`; the design and what
+was built: `engine/stress-oracle/findings/lost-support-in-the-fracture-world.md`). Each scene
+runs at its own duration and frame (1 ms, the supports and the settlement at 1/60 s).
+
+- Real-time rows: M3 Max, wgpu on Metal, release `stress_bench`, branch
+  `claude/doc-lostsupport` at `805c82f0e`, `--repeats 2`, one call a row under the GPU lock
+  (21:48 to 22:03; load average 8 to 17 from other sessions: **frame times not clean**, shown,
+  not used). Every row's two repeats gave one digest on every scene.
+- Reference: `stress_bench_oracle --set lost_supports` on Modal CPU containers (2 cores), key
+  `bench-cb2e0842a3461e40`, 0.5 s to 131 s of Modal time a scene; records in
+  `destruction-scorecard/reference/lost_supports__*.json`.
+- Committed: `destruction-scorecard/lost-supports/` (each row's lines in `runs/`, `score.md`,
+  `score.json`, `inertness.tsv`, and `shed/`: the load path's frames to break).
+- Inert when absent: the bench's new path runs only for a scene with loads or events. Every
+  row of the scorecard (the 13 rows and the three `load_path_instep_*` rows, 26 scenes each,
+  one repeat, the same build) gave the committed digest on all 416 scene lines
+  (`lost-supports/inertness.tsv`, against `third-edition/runs/` and
+  `findings/load-path-strike-overbreak/runs/`).
+
+**Classes** (`destruction_score.py`, new kind): **collapses** when a chunk ended at least 0.1 m
+below where it started, else **cracks** when a bond broke (a removal's own cut bonds are not
+counted, as the reference does not count its removed bonds), else **stands**. Score: 50 for the
+class, 25 x the fallen chunk sets' Jaccard index, 25 x timing, `1 - |log2((t + dt) / (t_ref +
+dt))| / 2` with `t` from the first event to the fall (half the chunks that end fallen down
+0.1 m), or to the first break when not both collapse (a factor of 4 gets none). The fall's
+half, not its first chunk: on b8 the load path's first chunk was down 0.1 m at +0.038 s, a
+chip pushed loose, while the bulk fell at +0.19 s.
+
+| Model | Lost-support score (classes) | |
+|---|---|---|
+| threshold, threshold_instep, threshold_ccd | 48 (4/8) | stands on every lost support (0 bonds); right only where the reference also stands, and on the car's hit |
+| impact_local, impact_local_ccd | 40 (3/8) | as the threshold rule; the car's hit only cracks |
+| load_path (and every `load_path*` row) | **86 to 87 (8/8)**; `_eof_analytic` 80 (7/8) | collapses wherever the reference does, stands where it stands; about twice the fallen mass on b8 and the settlement |
+| load_path at 60 Hz (`STRESS_BENCH_FRAME_DT=0.0166667`, a measurement) | 87 (8/8) | the same classes; the b8 fall 0.27 s later than at 1 ms frames |
+| blast_gpu, blast_gpu_section (the stress solver) | 46 (4/8) | stands on b8, the arch and the supports; the settlement is refused (below) |
+
+| Scene | Reference: class, fallen (mass), fall / first break after the event | threshold | load_path | load_path_60hz | blast_gpu | impact_local |
+|---|---|---|---|---|---|---|
+| b4_support_loss_sudden | stands, 0 (0 %), — / — | stands, break —: 100 | stands, break —: 100 | stands, break —: 100 | stands, break —: 100 | stands, break —: 100 |
+| b4_support_loss_gradual | stands, 0 (0 %), — / — | stands, break —: 100 | stands, break —: 100 | stands, break —: 100 | stands, break —: 100 | stands, break —: 100 |
+| b8_frame_sudden | collapses, 47 (36 %), +0.151 s / +0.024 s | **stands**, break —: 0 | collapses, 111 (84 %), fall +0.186 s: 82 | collapses, 47 (36 %), fall +0.417 s: 82 | **stands**, break —: 0 | **stands**, break —: 0 |
+| b8_frame_gradual | stands, 0 (0 %), — / — | stands, break —: 100 | stands, break —: 100 | stands, break —: 100 | stands, break —: 100 | stands, break —: 100 |
+| s_arch_keystone_removed | collapses, 8 (50 %), +0.263 s / +0.032 s | **stands**, break —: 0 | collapses, 14 (88 %), fall +0.354 s: 84 | collapses, 14 (88 %), fall +0.283 s: 88 | **stands**, break —: 0 | **stands**, break —: 0 |
+| s_supports_one_by_one | collapses, 12 (55 %), +8.850 s / +8.733 s | **stands**, break —: 0 | collapses, 12 (55 %), fall +1.067 s: 75 | collapses, 12 (55 %), fall +1.067 s: 75 | **stands**, break —: 0 | **stands**, break —: 0 |
+| s_house_settlement | collapses, 255 (38 %), +0.867 s / +0.683 s | **stands**, break —: 0 | collapses, 550 (82 %), fall +1.233 s: 80 | collapses, 617 (92 %), fall +1.183 s: 80 | refused (set_supports with the stress solver): 0 | **stands**, break —: 0 |
+| house_car_ball | collapses, 9 (1 %), +0.145 s / +0.017 s | collapses, 7 (1 %), fall +0.238 s: 86 | collapses, 16 (2 %), fall +0.214 s: 80 | collapses, 444 (67 %), fall +0.150 s: 75 | collapses, 144 (21 %), fall +0.259 s: 66 | **cracks**, break +0.016 s: 24 |
+
+Not shown: the other `load_path*` rows (within a point of `load_path` on every scene but the
+car's hit, `score.md`).
+
+**What each model does when a support is lost** (forward only in every case: the removal and
+the support change are made at the end of the frame before the event's time, and the next
+step runs without them).
+
+- **Threshold rule** (and `impact_local`): it breaks a bond only when a contact load on one of
+  its chunks beats its strength, and a structure that still holds one support is one static
+  body with no contact loads: b8 with a column gone, the arch without its keystone, the beam on
+  two posts and the settling house all stand, whole, indefinitely ("hang in the air"). The
+  World's support-loss flow (`engine-world/src/support_loss.rs`) is what would make them fall;
+  it runs in `World` on the CPU at readback (`threshold.rs`, `lost_support` then `failing`),
+  and the bench cannot run it: stress-rubble sits below engine-world, and the flow triggers on
+  a frame's broken bonds, which a set_supports never makes. Exercising it needs either this
+  group run through `World` (the later step), or the flow moved below `World` with a trigger
+  for a changed support set as well as for broken bonds.
+- **Load path**: its equilibrium sees the removal at once (the next frame's solve has the
+  chunk's bonds gone, or the support free) and its sweeps carry the load to the remaining
+  supports frame by frame; where that overloads bonds they break and the pieces fall. It gets
+  every class right and the timing close at the reference's 1 ms frames (b8's fall +0.19 s
+  against +0.15 s, the arch +0.35 against +0.26), and breaks too much (b8: 84 % of the mass
+  down against 36 %; the settlement 82 % against 38 %), as it does under standing loads. On the
+  supports-one-by-one beam it drops at +1.07 s, the reference at +8.85 s: the reference's beam
+  creaks under static fatigue for seconds, the load path has no fatigue and breaks as soon as
+  the second post's ramp ends.
+- **How fast the load path sheds a sudden loss** (`lost_support_shed`, its largest failure
+  index frame by frame; `lost-supports/shed/`): the index climbs from its standing value
+  (0.16 on b8, 0.10 on the arch) past 1 in **10 frames on b8 and 4 on the arch**, the same at
+  1 ms and at 1/60 s frames (16 sweeps a frame from the last frame's state: frames, not
+  seconds). At the scene's 1 ms frames that is +10 ms and +4 ms (the reference's first breaks:
+  +24 and +32 ms); at 60 Hz, +0.17 s and +0.07 s. A loss whose overload is large breaks within
+  a few frames; one that only just overloads needs the slow modes: on the table of
+  `stress-rubble/tests/host_events_gpu.rs` (a 4 x 4 slab on four columns, one column's top
+  removed, nothing overloaded) the feet carried the new distribution within 2 % after 67
+  frames and within 0.1 % after about 300, which at 60 Hz is 1.1 s and 5 s. A building on the
+  margin of its strength can hang for that long before the load path breaks it.
+- **The stress solver** (`blast_gpu`): it stands on b8, the arch and the beam (0 bonds) with
+  the removed chunks gone from its graph (their bonds cut, their nodes alone). Its supports
+  are its graph's node weights, fixed when the solver is made, so `set_supports` is refused
+  with the stress solver (a clear error, both hosts): the settlement scores 0 as failed.
+
+**Commands** (from the repo root, 2026-11-28):
+
+```bash
+engine/tools/modal/modal.sh run engine/tools/modal/cpu_run.py::submit --bench lost_supports
+engine/tools/modal/modal.sh run engine/tools/modal/cpu_run.py::collect
+(cd engine/stress-oracle && cargo build --offline --release -p stress-rubble --example stress_bench --example lost_support_shed)
+# each row (destruction_scorecard.sh now runs it as a row's fourth call):
+python3 engine/scripts/with-gpu-lock.py --limit 240 -- env RUBBLE_GPU_LOCK=0 \
+  engine/stress-oracle/target/release/examples/stress_bench --solver fracture-gpu --set lost_supports --repeats 2 <row's flags>
+# 60 Hz (a measurement): the same with STRESS_BENCH_FRAME_DT=0.0166667 --config load_path
+python3 engine/stress-oracle/scripts/destruction_score.py --reference engine/docs/measurements/destruction-scorecard/reference/lost_supports__*.json \
+  --run NAME=engine/docs/measurements/destruction-scorecard/lost-supports/runs/NAME.jsonl ... --md score.md --json score.json
+engine/stress-oracle/target/release/examples/lost_support_shed --scene b8_frame_sudden --profile load_path [--frame-dt 0.0166667]
+```
+
+Limits of this group: a pressure load (the house's roof) is applied over each face's exposed
+area at the start (the reference re-computes the exposure as bonds break); a removal's
+replacement load is sized by the GPU world's own structure in linear-elastic equilibrium at
+the event, not by the reference's bond forces; `b4` runs with fracture off in the reference
+(the fracture world has no "fracture off"; it broke nothing either).
+
 ## Commands
 
 From the repo root, on 2026-11-28.
