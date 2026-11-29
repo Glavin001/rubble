@@ -27,7 +27,7 @@
 //! **The skin's share.** The skin's surface nodes ([`super::skin_nodes`]) are part of the
 //! count: the placement gives the structure `n − s` nodes where `s` is what the skin still
 //! needs on the placed structure ([`super::skin_surface::surface_nodes`]), at most
-//! [`SKIN_SHARE`] of `n`, iterated until `s` stops falling; [`Budget::room`] is what the
+//! [`SKIN_SHARE`] (0.2) of `n`, iterated until `s` stops falling; [`Budget::room`] is what the
 //! skin may add, and `skin_nodes::add` takes no more.
 //!
 //! **The whole car (N1).** The sum of the parts, lumps (8), hubs (4) and rigidifiers. When it
@@ -44,8 +44,10 @@ use serde::Serialize;
 pub const EDGE: f64 = 0.40;
 /// Two outer samples this close (m) whose normals are over 30° apart mark a crease.
 pub const CREASE_REACH: f64 = 0.03;
-/// The most of a part's count the skin's surface nodes may take.
-pub const SKIN_SHARE: f64 = 0.5;
+/// The most of a part's count the skin's surface nodes may take: the structure first. At half
+/// the count the Yaris's rear door kept a window-frame node held only by skin nodes and its
+/// rigidifiers (parked 115 mm off), at 0.3 10 mm, at 0.2 3.7 mm (rulebook P14: 5 mm).
+pub const SKIN_SHARE: f64 = 0.2;
 
 /// One part's budget.
 #[derive(Clone, Debug, Default, Serialize)]

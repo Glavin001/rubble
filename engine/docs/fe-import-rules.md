@@ -396,3 +396,63 @@ no tolerance. No number in the sources.
     (a `MIN_REST` setting, longer physics members) are the owner's.
 25. **Members fold only with a solver decision** (Yield §9.4): the converter can match
     strength and energy, not folding.
+
+## 12. The converter: what is enforced, what is reported (2026-11-28)
+
+The FE converter (`fe_import`) evaluates every row it can in `reduce_report.json`. **The
+gate** (`fe_import::rule_gate`): every row with a pass band is met, or `fe_convert` writes the
+folder for study and exits non-zero naming each rule, its value and its band. A model's hints
+file may waive a named rule with a stated physical reason
+(`{"waive": [{"rule": "C9", "quantity": "collision", "reason": "..."}]}`; a waiver without a
+reason is refused); the waivers used are in the report (`waived`), the rules still failing in
+`failed`. Rows with no band ("reported") are not judged.
+
+**The node budget** (`fe_import::budget`), decided before any node is placed: each sheet part
+(body, doors, hood, boot lid or tailgate, bumpers) gets one count, and the collision skin's
+surface nodes are inside it (`skin_nodes::add` asks `Budget::room` and takes no more). Within
+the part's count band (N2, N3) the count comes from its real outer surface:
+
+```text
+n_geom = A / (√3/2 · e²) + L / (2e)      e = 0.40 m (C9's skin edge, lower end; N16 ≈ 7.2 nodes/m²)
+n_bind = 5 A / (π r²)                    r = 0.42 m (flexskin R_MIN; N15: 5 nodes in reach)
+n      = clamp(max(n_geom, n_bind), max(lo, m/kg_hi), min(hi, m/kg_lo))   (one inside the band on a symmetric part)
+```
+
+A the part's outer area seen from outside the car (glass left out), L its character lines
+(outer samples whose normal turns over 30° within 3 cm: N7's crease), m its real mass and
+[kg_lo, kg_hi] N5's node mass. When the count band and the mass's counts do not meet: a part
+too heavy keeps the count band and N5 yields (a heavier node costs no stability); a part too
+light keeps N5's node mass and the count yields, never under its hardware's nodes (Lessons §3:
+more, lighter nodes make a car softer). The budget records which rule yields and why. The
+placement gives the structure n − s nodes, s what the skin still needs on that structure (at
+most 0.2 of n: at half, the Yaris rear door kept a window-frame node held only by skin nodes and parked 115 mm off), iterated until s stops falling; candidates on the outer surface weigh 2 × (the
+structure's nodes are the skin's where they can be: one tier).
+
+**By construction** (`connect`, `hardware`): the body's bracing is the generated shell's own
+rule (`gen2::shell_brace`, moved out of `shell::lattice_defined` unchanged: nearest neighbours
+to 10 within 0.8 m, then a fourth corner along each flat node's weak axis with at most six long
+braces), with no brace through an opening or glass (B7); beams per node topped up to 5.3 once
+the skin's nodes are in (B4); every sheet node whose own part's beams spread under 0.03 takes a
+brace along its weak axis (B3, judged at 0.02); a closure's rigidifiers sit deep enough that
+their beams lean 25° out of the panel (0.22-0.40 m, B15); seals two a closure node within 0.6 m
+(at least 8, at most 30: P6), engine stops five a block node with the body (P8), then seals and
+bumper stops until SUPPORT is 9 % of the beams (B12).
+
+**Bands changed, with the evidence** (each from the five FE models: 2012 Camry, 2010 Yaris,
+2001 Taurus, 2020 Rogue, 2007 Silverado):
+
+| row | was | now | evidence |
+|---|---|---|---|
+| N1 | 460-680 | the sum of the parts' own bands (N2-N4) and the rigidifiers | the study's 460-680 counts seats, exhaust, radiator, tank, fenders and wheel nodes, which a converted car carries as mass on the part they are joined to (P1) |
+| N2 | 110-140 | 130-166 | every model's front fenders are bolted to the body and classified into it (Camry `385/384_fenderfront`, Taurus `OB - fender`, Silverado `ob-fender`): the body carries N3's two fenders (10-13 each) |
+| N5 | p50 in the census band | the mean, in [min(kg_lo, m/hi), max(kg_hi, m/lo)]; p50 reported | N5's own FE column: "follows from N2-N3 and the part's real mass". A node carries the FE mass nearest it (M4, M5), so the skin's nodes on an outer panel are lighter than the members' behind them (Camry body p50 2.1 kg, mean 4.1). Raising them to the census p50 (a floor taken from the heavier nodes, globally or locally) moved the five cars' CG 31-46 mm (from 3-15) and their inertia up to +21 %: mass accuracy wins |
+| M2, M3, W6 | census 23-38 %, 9-11 %, 10-13 %, 17-19 % | the FE model's own share ± 0.5 points (census band in the row's text) | M4 (hard) makes each part's mass its FE parts' own, so the split is the real car's: bodies (with carried trim) 27-47 %, closures 7-11 %; the census describes hand-made BeamNG cars. W6 counts the tyres and rims too (half sit on the hub nodes); M3's engine row is the lump the FE model joins (engine and transmission) |
+| P6 reach | 0.30 m | 0.6 m | the sedan's openings carry edge nodes 0.22 m apart; a converted body's are its members' (0.3-0.5 m): at 0.30 m no Camry door had a seal |
+| B6 | 0.9 m | 0.9 m × the cabin's height over 1.07 m | the shell rule's own scaling (Lessons §18), the cabin's height taken as the car's less 0.3 m |
+| Y1 (real side) | one cut at each station | the least of three cuts 5 cm apart | a cross member in the cut's plane has its walls cut along their length and counted as carrying load along the car (Camry 3.6-4.5 MN at the dash and seat cross members); members in series carry the least |
+
+Classification fixes found by W6: a small part in a wheel's box farther than 0.8 of the tyre
+radius from its centre is not the hub's (a Camry rear seat bracket drew the rear seat's side
+parts into the rear hubs), and the suspension walk does not cross a part joined to a heavy part
+that is neither body nor running gear (the drive shaft led it into the Camry's engine: 39 kg of
+null shells, manifold, alternator and pump on the front hubs).

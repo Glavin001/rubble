@@ -332,15 +332,17 @@ pub const SEAL_REACH: f64 = 0.6;
 pub const ENGINE_STOPS: usize = 5;
 
 /// Candidate push-only pairs from `own` to `targets`: up to `per` each, nearest first, within
-/// `reach` (grown 1.5 x up to 1.35 m until each node has `per`), sorted by length.
-fn stop_pairs(d: &Draft, own: &[usize], targets: &[usize], per: usize, reach: f64) -> Vec<(f64, usize, usize)> {
+/// `reach` (with `grow`, grown 1.5 x up to 1.35 m until each node has `per`: an engine block
+/// stands farther from what it meets than a seal's lips; a seal never: a long push-only beam
+/// across a door pushed the Yaris's rear doors 95 mm out parked), sorted by length.
+fn stop_pairs(d: &Draft, own: &[usize], targets: &[usize], per: usize, reach: f64, grow: bool) -> Vec<(f64, usize, usize)> {
     let mut pairs: Vec<(f64, usize, usize)> = Vec::new();
     for &f in own {
         let mut r = reach;
         loop {
             let mut c: Vec<(f64, usize)> = targets.iter().filter(|&&t| !d.has(f, t)).map(|&t| (d.len(f, t), t)).filter(|x| x.0 >= MIN_BEAM && x.0 <= r).collect();
             c.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-            if c.len() >= per || r > 1.3 {
+            if c.len() >= per || r > 1.3 || !grow {
                 pairs.extend(c.into_iter().take(per).map(|(l, t)| (l, f, t)));
                 break;
             }
@@ -380,7 +382,8 @@ fn stops(d: &mut Draft, sites: &[Site]) {
             _ => continue,
         };
         let mut n = 0;
-        for (_, f, t) in stop_pairs(d, &own, &targets, per, reach) {
+        let grow = d.groups[site.g].name == "engine";
+        for (_, f, t) in stop_pairs(d, &own, &targets, per, reach, grow) {
             if n >= cap {
                 break;
             }
@@ -407,7 +410,7 @@ pub fn support_share(d: &mut Draft, sites: &[Site]) -> f64 {
             let own: Vec<usize> = d.of(g).into_iter().filter(|i| !d.rigid.contains(i)).collect();
             let targets: Vec<usize> = d.of(to).into_iter().filter(|i| !d.rigid.contains(i)).collect();
             let have = d.beams.iter().filter(|b| b.group == g && b.kind == BeamKind::Support).count();
-            (g, stop_pairs(d, &own, &targets, 2, SEAL_REACH), have)
+            (g, stop_pairs(d, &own, &targets, 2, SEAL_REACH, false), have)
         })
         .collect();
     let mut progress = true;
