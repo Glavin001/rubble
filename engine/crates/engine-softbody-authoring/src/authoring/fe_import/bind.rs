@@ -1,4 +1,4 @@
-//! The filter(|v| flexskin::amplification(v) <= cap)isual mesh (`fe_visual.py`'s `.glb` and `visual.json`) bound to a fitted coarse car's
+//! The visual mesh (`fe_visual.py`'s `.glb` and `visual.json`) bound to a fitted coarse car's
 //! nodes in the generated cars' format: a weighted skin per render vertex (`flexskin`, the
 //! `.rskin` sidecar) and one flexbody row per mesh naming it, so the loader, the lab page and
 //! the native tools draw a converted car exactly as they draw the generated sedan.
@@ -14,6 +14,15 @@
 //! | glass | [`flexskin::bind_with`] at the rulebook's glass bound (V3, [`gen3::GLASS_AMP_MAX`]) |
 //! | outer paint (look `paint`) | by its pieces ([`components`]): those over the part's skin ([`over_skin`]) a sheet over the part's nodes on the outer collision skin (V2, [`flexskin::bind_sheet`]) within [`AMP_MAX`]; where none exists (too few skin nodes, or a sheet that extrapolates past it), the volume fit below (reported); pieces far from the skin (V8's reach) the volume fit below |
 //! | the rest (jambs, trim, interior, underbody, structure) | the volume fit over the part's nodes within [`AMP_MAX`] ([`flexskin::bind_with`]); where none exists, without the bound (reported) |
+//!
+//! A deforming (sheet or volume) vertex takes its position weights by V10 ([`lme`], [`mix`]):
+//! local maximum-entropy weights, each at least 0 and summing to 1, over the sheet's skin nodes,
+//! blended per vertex toward the same over all its part's nodes where those are much nearer
+//! (a vertex the skin does not reach: [`REACH_M`], [`REACH_BAND`]); the frame (∂A/∂T, ∂A/∂B)
+//! stays the affine fit's, its first tangent turned to the vertex's offset. So the vertex is
+//! its offset from a point in its nodes' convex hull, and **past any plane its nodes stay
+//! behind, it is never further than its offset's length** (the report's `lead_max_m`: inside
+//! the hull a fraction of a millimetre, outside it the vertex's distance from it).
 //!
 //! Every fit reproduces the rest pose exactly (its offset is measured with the quantised
 //! weights) and any rigid motion of its nodes; [`BindReport`] says how exactly, how far each
@@ -123,8 +132,9 @@ pub struct MeshReport {
     pub far: usize,
     /// Entries on a node of another part (0 by construction, checked).
     pub off_part: usize,
-    /// The largest offset a vertex rides off what its weights put together (m): how much
-    /// further than its nodes it can go past a plane they stop at.
+    /// The largest offset a vertex rides off what its weights put together (m): for a
+    /// deforming mesh (V10: position weights at least 0) the most further than its nodes it
+    /// can go past a plane they stop at, proved; for one frame, its pieces' reach.
     pub lead_max_m: f64,
 }
 
@@ -315,6 +325,184 @@ fn renormal(v: &mut Vert, rest: &[Vec3], n: Vec3) {
     v.nrm = [c.x as f32, c.y as f32, c.z as f32];
 }
 
+/// The sheet's reach (m): where the part's own nodes put a vertex's position weights' point
+/// ([`lme`]) this much nearer to it than its skin nodes do, the vertex starts to take the
+/// part's nodes, over [`REACH_BAND`] (a smooth blend, so the seam does not tear): V10.
+pub const REACH_M: f64 = 0.05;
+pub const REACH_BAND: f64 = 0.15;
+
+/// The locality of the position weights ([`lme`]): β = `LME_GAMMA` / h², h the vertex's mean
+/// distance to its [`LME_NEAR`] nearest nodes; nodes past [`LME_CUT`] h are left out (their
+/// weight below the sidecar's grid).
+pub const LME_GAMMA: f64 = 1.0;
+pub const LME_NEAR: usize = 5;
+pub const LME_CUT: f64 = 3.5;
+/// The regularisation of [`lme`] as a share of h²: the vertex's distance from its weights'
+/// point is ε|λ|, a fraction of a millimetre inside its nodes' hull, its distance from the hull
+/// outside it.
+pub const LME_EPS: f64 = 1e-4;
+
+/// Position weights at `x` over nodes `ids` (rest positions `pos`): local maximum entropy
+/// (Arroyo and Ortiz), regularised. Aₐ ∝ exp(−β|x − pₐ|² + λ·(x − pₐ)), λ minimising the convex
+/// log Σ exp(…) + ε|λ|²/2 (damped Newton), so Σ Aₐ(x − pₐ) = −ελ. Every weight is positive and
+/// they sum to 1; inside the nodes' hull Σ Aₐpₐ is x (to ε|λ|), so the weights reproduce any
+/// affine field there; outside, it is the hull's nearest point (about). Smooth in x. Returns
+/// (node id, weight), the largest first, and Σ Aₐpₐ.
+pub fn lme(ids: &[u32], pos: &[DVec3], x: DVec3) -> (Vec<(u32, f64)>, DVec3) {
+    let mut d: Vec<(f64, usize)> = pos.iter().enumerate().map(|(i, p)| (p.distance(x), i)).collect();
+    d.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    let k = LME_NEAR.min(d.len());
+    let h = (d[..k].iter().map(|e| e.0).sum::<f64>() / k as f64).max(0.02);
+    let beta = LME_GAMMA / (h * h);
+    let eps = LME_EPS * h * h;
+    let near: Vec<usize> = d.iter().take_while(|e| e.0 <= LME_CUT * h).map(|e| e.1).collect();
+    let near = if near.len() < 4 { d.iter().take(4.min(d.len())).map(|e| e.1).collect() } else { near };
+    let dx: Vec<DVec3> = near.iter().map(|&i| x - pos[i]).collect();
+    let g0: Vec<f64> = dx.iter().map(|v| -beta * v.length_squared()).collect();
+    // F(λ) and the weights at λ (log-sum-exp shifted).
+    let eval = |l: DVec3| -> (f64, Vec<f64>) {
+        let e: Vec<f64> = g0.iter().zip(&dx).map(|(g, v)| g + l.dot(*v)).collect();
+        let m = e.iter().copied().fold(f64::MIN, f64::max);
+        let w: Vec<f64> = e.iter().map(|v| (v - m).exp()).collect();
+        let z: f64 = w.iter().sum();
+        (m + z.ln() + 0.5 * eps * l.length_squared(), w.iter().map(|v| v / z).collect())
+    };
+    let mut l = DVec3::ZERO;
+    let (mut f, mut w) = eval(l);
+    for _ in 0..200 {
+        let r: DVec3 = dx.iter().zip(&w).map(|(v, a)| *v * *a).sum::<DVec3>();
+        let grad = r + l * eps;
+        if grad.length() < 1e-10 {
+            break;
+        }
+        let mut hm = DMat3::IDENTITY * eps;
+        for (v, a) in dx.iter().zip(&w) {
+            let c = *v - r;
+            hm += DMat3::from_cols(c * c.x, c * c.y, c * c.z) * *a;
+        }
+        let step = -(hm.inverse() * grad);
+        let mut t = 1.0;
+        loop {
+            let (f2, w2) = eval(l + step * t);
+            if f2 <= f + 1e-4 * t * grad.dot(step) || t < 1e-8 {
+                l += step * t;
+                f = f2;
+                w = w2;
+                break;
+            }
+            t *= 0.5;
+        }
+    }
+    let mut out: Vec<(u32, f64)> = near.iter().zip(&w).map(|(&i, &a)| (ids[i], a)).collect();
+    out.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    let px = near.iter().zip(&w).map(|(&i, &a)| pos[i] * a).sum::<DVec3>();
+    (out, px)
+}
+
+/// One vertex's skin: position weights `a` (each at least 0, summing to 1: [`lme`]'s) and the
+/// frame's gradients (`∂A/∂T`, `∂A/∂B`) of the affine fits `fits` by their shares (they must
+/// share tangents: one normal for the frame), quantised as the sidecar stores them, with the
+/// offset and the normal (`n`) measured from the quantised values (rest exact). The vertex is
+/// its offset from a point in the convex hull of its nodes, so past any plane its nodes stay
+/// behind it is never further than the offset's length. None where the frame is degenerate.
+fn mix(a: &[(u32, f64)], fits: &[(&Vert, f64)], rest: &[Vec3], x: Vec3, n: Vec3) -> Option<Vert> {
+    let mut acc: Vec<(u32, f64, f64, f64)> = a.iter().map(|&(j, w)| (j, w, 0.0, 0.0)).collect();
+    for &(v, share) in fits {
+        if share <= 0.0 {
+            continue;
+        }
+        for &(j, _, da, db) in &v.w {
+            let k = match acc.iter().position(|e| e.0 == j) {
+                Some(k) => k,
+                None => {
+                    acc.push((j, 0.0, 0.0, 0.0));
+                    acc.len() - 1
+                }
+            };
+            acc[k].2 += share * da as f64;
+            acc[k].3 += share * db as f64;
+        }
+    }
+    acc.sort_by_key(|e| e.0);
+    // The frame's first tangent turned (in its plane) to the offset's tangential part: the
+    // offset then rides the material line it lies along (F·d: under a crush along it, it
+    // shortens with it; across it, it stays across) instead of a fixed tangent's.
+    let (mut p0, mut u0, mut v0) = (DVec3::ZERO, DVec3::ZERO, DVec3::ZERO);
+    for &(j, a, da, db) in &acc {
+        let q = rest[j as usize].as_dvec3();
+        p0 += q * a;
+        u0 += q * da;
+        v0 += q * db;
+    }
+    let d0 = x.as_dvec3() - p0;
+    let (uu, uv, vv0) = (u0.dot(u0), u0.dot(v0), v0.dot(v0));
+    let det = uu * vv0 - uv * uv;
+    if det > 1e-12 && !affine_only() {
+        let (bu, bv) = (u0.dot(d0), v0.dot(d0));
+        let (al, be) = ((vv0 * bu - uv * bv) / det, (uu * bv - uv * bu) / det);
+        let r = (al * al + be * be).sqrt();
+        if (u0 * al + v0 * be).length() > 1e-6 && r > 0.0 {
+            let (c, s) = (al / r, be / r);
+            for e in &mut acc {
+                let (da, db) = (e.2, e.3);
+                e.2 = c * da + s * db;
+                e.3 = -s * da + c * db;
+            }
+        }
+    }
+    let qa = flexskin::quantise(&acc.iter().map(|e| e.1).collect::<Vec<_>>(), flexskin::Q_A, 1.0)?;
+    let qt = flexskin::quantise(&acc.iter().map(|e| e.2).collect::<Vec<_>>(), flexskin::Q_D, 0.0)?;
+    let qb = flexskin::quantise(&acc.iter().map(|e| e.3).collect::<Vec<_>>(), flexskin::Q_D, 0.0)?;
+    let w: Vec<(u32, f32, f32, f32)> = (0..acc.len()).filter(|&k| qa[k] != 0.0 || qt[k] != 0.0 || qb[k] != 0.0).map(|k| (acc[k].0, qa[k], qt[k], qb[k])).collect();
+    let (mut p, mut u, mut vv) = (DVec3::ZERO, DVec3::ZERO, DVec3::ZERO);
+    for &(j, a, da, db) in &w {
+        let q = rest[j as usize].as_dvec3();
+        p += q * a as f64;
+        u += q * da as f64;
+        vv += q * db as f64;
+    }
+    let c = u.cross(vv);
+    if c.length() < 1e-9 || u.length() < 1e-9 {
+        return None;
+    }
+    let wn = c.normalize();
+    let un = u.normalize();
+    let vn = wn.cross(un);
+    let d = x.as_dvec3() - p;
+    let mut out = Vert { w, off: [d.dot(un) as f32, d.dot(vn) as f32, d.dot(wn) as f32], nrm: [0.0; 3] };
+    renormal(&mut out, rest, n);
+    Some(out)
+}
+
+/// Whether to keep the affine fits' own position weights (FE_BIND_AFFINE=1: the binding before
+/// V10, for measuring it).
+fn affine_only() -> bool {
+    std::env::var("FE_BIND_AFFINE").is_ok_and(|v| v == "1")
+}
+
+/// Every vertex of a deforming fit `v` over `pool` with [`lme`]'s position weights and the
+/// fit's frame ([`mix`]), its normal `vn`.
+fn convex_all(v: Vec<Vert>, pool: &[u32], rest: &[Vec3], vp: &[Vec3], vn: &[Vec3]) -> Result<Vec<Vert>, String> {
+    if affine_only() {
+        return Ok(v);
+    }
+    let pos: Vec<DVec3> = pool.iter().map(|&i| rest[i as usize].as_dvec3()).collect();
+    v.iter()
+        .zip(vp.iter().zip(vn))
+        .enumerate()
+        .map(|(k, (x, (p, n)))| {
+            let (a, _) = lme(pool, &pos, p.as_dvec3());
+            mix(&a, &[(x, 1.0)], rest, *p, *n).ok_or_else(|| format!("vertex {k}: no frame"))
+        })
+        .collect()
+}
+
+/// The smooth step 0 → 1 over [0, 1].
+fn smooth(t: f64) -> f64 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
 type Fitted = (Vec<Vert>, Method, f64, String, usize);
 
 /// One mesh's skins by its kind (the module's table), with the method, the kernels' scale,
@@ -360,10 +548,45 @@ fn bind_mesh(mi: &MeshInfo, class: Option<PartClass>, stiff: bool, pool: &[u32],
             let nf: Vec<Vec3> = vp.iter().zip(vn).map(|(x, n)| skin_normal(skin_tris, rest, *x).unwrap_or(*n)).collect();
             match flexskin::bind_sheet(&sk, &at(&sk), vp, &nf, Some(AMP_MAX)) {
                 Ok((mut v, s)) => {
-                    for (x, n) in v.iter_mut().zip(vn) {
-                        renormal(x, rest, *n);
+                    if affine_only() {
+                        for (x, n) in v.iter_mut().zip(vn) {
+                            renormal(x, rest, *n);
+                        }
+                        return Ok((v, Method::Sheet, s, String::new(), sk.len()));
                     }
-                    return Ok((v, Method::Sheet, s, String::new(), sk.len()));
+                    // V10: the position weights over the skin's nodes, and over all the part's
+                    // nodes where those put the vertex's point much nearer it (a vertex the
+                    // skin does not reach: a fascia ahead of the skin); the frame from the two
+                    // affine fits by the same shares, in the same tangents.
+                    let vol = flexskin::bind_with(pool, &at(pool), vp, &nf, Some(AMP_MAX)).or_else(|_| flexskin::bind(pool, &at(pool), vp, &nf));
+                    let skp: Vec<DVec3> = sk.iter().map(|&i| rest[i as usize].as_dvec3()).collect();
+                    let alp: Vec<DVec3> = pool.iter().map(|&i| rest[i as usize].as_dvec3()).collect();
+                    let mut out = Vec::with_capacity(vp.len());
+                    let mut moved = 0usize;
+                    for k in 0..vp.len() {
+                        let x = vp[k].as_dvec3();
+                        let (a_s, p_s) = lme(&sk, &skp, x);
+                        let mut a = a_s.clone();
+                        let mut fits = vec![(&v[k], 1.0)];
+                        if let Ok((vv, _)) = &vol {
+                            let (a_v, p_v) = lme(pool, &alp, x);
+                            let share = smooth((x.distance(p_s) - x.distance(p_v) - REACH_M) / REACH_BAND);
+                            if share > 0.0 {
+                                moved += 1;
+                                a = a_s.iter().map(|&(j, w)| (j, w * (1.0 - share))).collect();
+                                for (j, w) in a_v {
+                                    match a.iter_mut().find(|e| e.0 == j) {
+                                        Some(e) => e.1 += w * share,
+                                        None => a.push((j, w * share)),
+                                    }
+                                }
+                                fits = vec![(&v[k], 1.0 - share), (&vv[k], share)];
+                            }
+                        }
+                        out.push(mix(&a, &fits, rest, vp[k], vn[k]).ok_or_else(|| format!("vertex {k}: no frame"))?);
+                    }
+                    let note = if moved > 0 { format!("{moved} vertices out of the skin's reach on the part's nodes (V10)") } else { String::new() };
+                    return Ok((out, Method::Sheet, s, note, sk.len()));
                 }
                 Err(_) => format!("no sheet over its {} outer-skin nodes within Σ|A| {AMP_MAX}", sk.len()),
             }
@@ -371,7 +594,7 @@ fn bind_mesh(mi: &MeshInfo, class: Option<PartClass>, stiff: bool, pool: &[u32],
     }
     if let Ok((v, s)) = flexskin::bind_with(pool, &at(pool), vp, vn, Some(AMP_MAX)) {
         let note = if why.is_empty() { why } else { format!("{why}: the volume fit") };
-        return Ok((v, Method::Volume, s, note, pool.len()));
+        return Ok((convex_all(v, pool, rest, vp, vn)?, Method::Volume, s, note, pool.len()));
     }
     let why = if why.is_empty() { format!("no fit within Σ|A| {AMP_MAX}") } else { format!("{why}; no volume fit within Σ|A| {AMP_MAX}") };
     // A lump's pieces ride its frame rather than extrapolate from its eight nodes; the rest
@@ -380,7 +603,7 @@ fn bind_mesh(mi: &MeshInfo, class: Option<PartClass>, stiff: bool, pool: &[u32],
         return one_frame(format!("{why}: one frame (a lump)"));
     }
     match flexskin::bind(pool, &at(pool), vp, vn) {
-        Ok((v, s)) => Ok((v, Method::Volume, s, why, pool.len())),
+        Ok((v, s)) => Ok((convex_all(v, pool, rest, vp, vn)?, Method::Volume, s, why, pool.len())),
         Err(e) => one_frame(format!("{why}; {e}: one frame")),
     }
 }

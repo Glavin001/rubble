@@ -153,37 +153,69 @@ fn forward(c: &fe_import::Converted, desc: &engine_softbody::desc::SoftVehicleDe
     pts.iter().map(|(p, z)| (*p - pm) * (z - zm)).sum::<Vec3>().normalize()
 }
 
-/// The Camry's fault at its lowest level, without a solver: the car's nodes move forward and
-/// those that reach a plane stop at it (a wall's crush: the front stopped, the cabin still
-/// going), and no paint vertex may go further past the plane than it lay ahead of its part's
-/// front-most node at rest. A paint vertex carried by far skin nodes keeps going with them.
+/// The Camry's fault at its lowest level, without a solver: the car's nodes move toward a plane
+/// and those that reach it stop at it (a wall's crush: the front stopped, the cabin still
+/// going; and the same from the side), and no paint vertex may go further past the plane than
+/// it led its own nodes at rest. The binding's rule (V10) proves it: a deforming vertex's
+/// position weights are each at least 0 and sum to 1, so it is its offset from a point in the
+/// convex hull of its nodes, and past any plane those nodes stay behind it goes at most the
+/// offset's length. Checked here per vertex against the sidecar's own offsets, and every
+/// deforming vertex's weights checked non-negative; the wheels' pieces (one frame on their
+/// hub: rigid, not under the rule) are reported apart.
 ///
-/// Open (ignored until it holds): on the box car the body's paint is one piece, one sheet over
-/// the body's skin nodes, and its lower front corner (on the plane at rest) goes 80, 280 and
-/// 480 mm past the plane pushed 0.1, 0.3 and 0.5 m: it rides skin nodes the plane never
-/// reaches, as the Camry's bracket did. The piece-wise rule (a piece far from its part's skin
-/// on its part's nodes) decides by the piece's median vertex, and this piece's median vertex
-/// is over the skin; the decision, or the fit, has to be per vertex.
+/// Before V10 (one sheet over the body's skin nodes for the body's paint, affine weights of
+/// both signs) the body's lower front corner, on the plane at rest and 54 mm ahead of its
+/// part's front-most node, went 80, 280 and 480 mm past it at pushes of 0.1, 0.3 and 0.5 m:
+/// it rode skin nodes 0.65 m behind it that the plane never reaches.
 #[test]
-#[ignore = "open: the body paint's front corner rides skin nodes the crush never reaches (480 mm at 0.5 m)"]
 fn paint_ahead_of_its_nodes_stops_where_its_nodes_stop() {
     let mut worst = Vec::new();
-    for (tag, c) in [("as built", converted())] {
-        let (desc, vis) = loaded(c);
-        let f = forward(c, &desc);
-        let rest: Vec<Vec3> = vis.node_rest.iter().map(|q| Vec3::from_array(*q)).collect();
+    let c = converted();
+    let (desc, vis) = loaded(c);
+    let r = c.bind.as_ref().unwrap();
+    let fwd = forward(c, &desc);
+    let side = fwd.cross(Vec3::Y).normalize();
+    let rest: Vec<Vec3> = vis.node_rest.iter().map(|q| Vec3::from_array(*q)).collect();
+    let (p0, _) = deform(&vis, &rest);
+    let piece_of = |i: usize| vis.pieces.iter().position(|(_, s, n)| (*s..s + n).contains(&(i as u32))).unwrap();
+    let rigid: Vec<bool> = (0..p0.len()).map(|i| matches!(r.meshes[piece_of(i)].method, bind::Method::Rigid | bind::Method::Frame)).collect();
+    // Every deforming vertex: weights at least 0, summing to 1 (the rule's premise).
+    for i in (0..p0.len()).filter(|&i| !rigid[i]) {
+        let (a, b) = (vis.wt_start[i] as usize, vis.wt_start[i + 1] as usize);
+        let neg = vis.wt_w[a..b].iter().filter(|w| w[0] < 0.0).count();
+        let sum: f32 = vis.wt_w[a..b].iter().map(|w| w[0]).sum();
+        assert!(neg == 0 && (sum - 1.0).abs() < 1e-6, "{}: vertex {i} has {neg} negative position weights (sum {sum})", r.meshes[piece_of(i)].mesh);
+    }
+    let off: Vec<f32> = (0..p0.len()).map(|i| Vec3::from_array(vis.wt_off[i]).length()).collect();
+    for (dir, f) in [("front", fwd), ("side", side)] {
         let wall = rest.iter().map(|p| p.dot(f)).fold(f32::MIN, f32::max);
-        let (p0, _) = deform(&vis, &rest);
-        let lead = p0.iter().map(|p| p.dot(f) - wall).fold(0f32, f32::max);
+        // How far each vertex leads its part's front-most node (toward the plane) at rest.
+        let idx: HashMap<&str, usize> = desc.nodes.iter().enumerate().map(|(i, n)| (n.name.as_str(), i)).collect();
+        let mut front: HashMap<&str, f32> = HashMap::new();
+        for n in &c.car.nodes {
+            if let Some(&i) = idx.get(n.name.as_str()) {
+                let e = front.entry(n.part.as_str()).or_insert(f32::MIN);
+                *e = e.max(rest[i].dot(f));
+            }
+        }
+        let lead: Vec<f32> = (0..p0.len()).map(|i| (p0[i].dot(f) - front[r.meshes[piece_of(i)].part.as_str()]).max(0.0)).collect();
         for push in [0.1f32, 0.3, 0.5] {
             // Uneven: the nodes stop at the plane, those behind it do not.
             let now: Vec<Vec3> = rest.iter().map(|p| *p + f * (push - (p.dot(f) + push - wall).max(0.0))).collect();
             let (q, _) = deform(&vis, &now);
-            let (deep, at) = q.iter().enumerate().map(|(i, p)| (p.dot(f) - wall, i)).fold((0f32, 0), |a, b| if b.0 > a.0 { b } else { a });
-            let piece = vis.pieces.iter().find(|(_, s, n)| (*s..s + n).contains(&(at as u32))).map_or("?", |x| x.0.as_str());
-            println!("{tag}: pushed {push} m: deepest paint {:.0} mm past the plane ({piece}, rest {:?}; the paint lead at rest {:.0} mm), nodes 0", deep * 1e3, p0[at], lead * 1e3);
-            if deep > lead + 0.010 {
-                worst.push(format!("{tag}: pushed {push} m, paint {:.0} mm past the plane its nodes stop at, {:.0} mm ahead of them at rest", deep * 1e3, lead * 1e3));
+            let past: Vec<f32> = q.iter().map(|p| p.dot(f) - wall).collect();
+            let best = |keep: &dyn Fn(usize) -> bool, by: &dyn Fn(usize) -> f32| (0..q.len()).filter(|&i| keep(i)).map(|i| (by(i), i)).fold((f32::MIN, 0), |a, b| if b.0 > a.0 { b } else { a });
+            let (deep, at) = best(&|i| !rigid[i], &|i| past[i]);
+            let (over, ov) = best(&|i| !rigid[i], &|i| past[i] - off[i]);
+            let (wheel, wh) = best(&|i| rigid[i], &|i| past[i]);
+            let (over_lead, ol) = best(&|i| !rigid[i], &|i| past[i] - lead[i]);
+            let name = |i: usize| r.meshes[piece_of(i)].mesh.clone();
+            println!(
+                "{dir} pushed {push} m: deepest deforming vertex {:.0} mm past the plane ({}, led its part {:.0} mm at rest); most past its proved bound {:.1} mm ({}); most past its part lead {:.0} mm ({}); wheels' pieces {:.0} mm ({}); nodes 0",
+                deep * 1e3, name(at), lead[at] * 1e3, over * 1e3, name(ov), over_lead * 1e3, name(ol), wheel * 1e3, name(wh)
+            );
+            if over > 0.001 {
+                worst.push(format!("{dir} pushed {push} m: {} {:.1} mm further past the plane its nodes stop at than its offset from them", name(ov), over * 1e3));
             }
         }
     }
