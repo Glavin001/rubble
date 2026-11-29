@@ -3,7 +3,9 @@
     Blender -b --factory-startup -P blender_fe_visual_stills.py -- CAR.glb visual.json OUT_DIR
 
 front_34, rear_34, side, top, under, exploded (closures, bumpers and wheels moved out:
-shut-line thickness, jambs and interior) and wire_junction (a wireframe close-up where the
+shut-line thickness, jambs and interior), the solids' thickness (door_edge, door_inside,
+hood_below, shut_line, section, section_door: blender_fe_visual_stills_solid.py) and
+wire_junction (a wireframe close-up where the
 front fender, front door and hood meet). Neutral light, a ground, the painted body, glass
 as the GLB's.
 """
@@ -138,6 +140,11 @@ for o in car:
 shot("exploded", (0.6, -0.6, 0.55), dist=1.15)
 for o, l in saved.items():
     o.location = l
+
+# the closed solids' thickness: door edge and inside, hood from below, shut line, section
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import blender_fe_visual_stills_solid as ss  # noqa: E402
+ss.shots(sc, cam, car, part_of, ground, OUT)
 
 # wireframe close-up: where the front fender, front left door and hood meet
 door = [o for o in car if part_of.get(o.name) == "door_FL" and o.name == "door_FL"]
