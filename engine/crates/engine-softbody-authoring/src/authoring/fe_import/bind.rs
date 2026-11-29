@@ -12,7 +12,7 @@
 //! |---|---|
 //! | `rigid` (lamps, tyres, rims, brakes), a lump's meshes when its own beams never yield or no fit within [`AMP_MAX`] exists (engine, seats, tank, subframes: V4), or a part of fewer than [`flexskin::MIN_NODES`] nodes (a hub's four) | one frame for the piece: [`flexskin::bind_rigid`], or on four nodes the affine field of their tetrahedron ([`frame_bind`]) |
 //! | glass | [`flexskin::bind_with`] at the rulebook's glass bound (V3, [`gen3::GLASS_AMP_MAX`]) |
-//! | outer paint (look `paint`) | a sheet over the part's nodes on the outer collision skin (V2, [`flexskin::bind_sheet`]) within [`AMP_MAX`]; where none exists (too few skin nodes, or a sheet that extrapolates past it), the volume fit below (reported) |
+//! | outer paint (look `paint`) | by its pieces ([`components`]): those over the part's skin ([`over_skin`]) a sheet over the part's nodes on the outer collision skin (V2, [`flexskin::bind_sheet`]) within [`AMP_MAX`]; where none exists (too few skin nodes, or a sheet that extrapolates past it), the volume fit below (reported); pieces far from the skin (V8's reach) the volume fit below |
 //! | the rest (jambs, trim, interior, underbody, structure) | the volume fit over the part's nodes within [`AMP_MAX`] ([`flexskin::bind_with`]); where none exists, without the bound (reported) |
 //!
 //! Every fit reproduces the rest pose exactly (its offset is measured with the quantised

@@ -763,6 +763,50 @@ bound, so the body's paint takes the volume fit over all 243 nodes (Σ\|A\| 2.9)
 most 1.47x, none past 1.6. Doors, hood, trunk lid and bumpers stay sheets (V2 holds for them).
 The same holds on the Yaris, Rogue and Silverado: their bodies' skins carry 52-78 nodes.
 
+**Paint pieces off their part's skin (2026-11-29, measured).** After the latest node
+placement the Camry's body paint bound as a sheet again (59 skin nodes, kernels grown 3.11x)
+and went 358 mm into the wall in S11 at 60 ms with no node in it. `fe_bind_check --probe N`
+showed why: the leading vertex, the radiator support's middle bracket, is in the body's paint
+mesh but lies 0.6 m ahead of the body's skin, under the hood; it took weights on skin nodes
+0.98-2.5 m behind it (`bs13`, `bs8`, `bs5`) that the crush never reaches, Σ|A| 2.07, offset 0,
+frame turned 1°: it went on at the cabin's speed while the front stopped. Not a missing node
+(one added 1 cm from it did not help: the sheet never weighed it). The rule now
+(`bind::bind_pieces`, `over_skin`): a paint mesh is cut into its pieces (connected triangles,
+vertices at one position joined); a piece whose median vertex has its third-nearest skin node
+past V8's 0.60 m, while its part has nearer nodes, is off the skin. The pieces over the skin
+bind as one sheet over the skin's nodes (V2, as before), the others as one volume fit over all
+the part's nodes, each set with its own kernel scale; every other mesh binds whole, as before.
+`FE_BIND_WHOLE=1` binds as before (a measurement).
+
+Measured and not kept (Camry, S11 at 60 ms): a local fit per vertex on its 8 nearest nodes with
+its weights held convex (an anchor inside its nodes, the vertex at its rest offset in the
+anchor's frame): 81 mm deep, but offsets up to 0.48 m and paint stretched 33x (148 triangles
+past 3x). Each piece with its own kernel scale (not two sets): 77 mm, 433 paint triangles past
+1.6. A piece off the skin by its distance to the part's skin triangles (0.15 m) instead of V8's
+reach: the Taurus bumper cover went off the skin and 106 mm deep (a volume fit over its nearly
+flat nodes: a 173 mm offset that turned 41°). Σ|A| bounds of 2.0 and 1.5: 114 mm, and up to 230
+triangles past 3x. Small off-skin pieces (under 0.3 or 0.6 m across) on one frame: no gain, or
+68 mm.
+
+| model | deepest paint / node at 60 ms, before → after (mm) | leading piece after | rest error | stretch at 60 ms p99 / max / past 1.6 / past 3 (after) | at the end |
+|---|---|---|---|---|---|
+| 2012 Camry | 358 → 77 / 0 | bumper cover's upper corner 77 (body 358 → 40) | 0.0014 mm | 1.20 / 1.80 / 2 / 0 | 1.16 / 1.71 / 2 / 0 |
+| 2010 Yaris | 181 → 143 / 0 | `tyre_FR` 143, on its hub's frame (body 181 → 23) | 0.0012 mm | 1.19 / 3.20 / 142 / 6 (unchanged) | 1.17 / 2.73 / 150 / 0 |
+| 2001 Taurus | 75 → 75 / 0 | bumper cover's under trim 75 | 0.0019 mm | 1.34 / 6.69 / 559 / 2 (was 1.20 / 89: the body's 32 off-skin pieces follow their nodes, the skin itself 1.67x) | 1.25 / 6.56 / 163 / 2 |
+| 2020 Rogue | 193 → 193 / 2 | `hub_FR`'s meshes 0.68 m ahead of the hub's nodes (body 108 → 55 or less) | 0.0015 mm | 1.16 / 4.00 / 126 / 11 (unchanged) | 1.11 / 2.88 / 94 / 0 |
+| 2007 Silverado | 53 → 53 / 0 | hood 53 | 0.0029 mm | 1.25 / 2.57 / 161 / 0 (unchanged) | 1.24 / 2.33 / 106 / 0 |
+
+Open: the box car shows the same fault at the lowest rung
+(`fe_import_bind::paint_ahead_of_its_nodes_stops_where_its_nodes_stop`, ignored until it
+holds): its nodes pushed forward and stopped at a plane, the body's lower front corner (on the
+plane at rest) goes 80, 280 and 480 mm past it at 0.1, 0.3 and 0.5 m. The body's paint there is
+one piece whose median vertex is over the skin, so the piece rule keeps it on the skin's
+nodes, which the plane never reaches; the decision, or the fit, has to be made per vertex.
+What leads the paint now is not the binding: the bumper cover rides its skin at its rest
+height (47 mm, the skin's coverage, rules C1) turned 41°; a tyre and hub meshes ride their
+hub's one frame (the raycast wheel has no wall contact; Rogue's crossmember meshes are in the
+hub's group).
+
 ### Results (2026-11-28, CPU reference, S11 at 56.3 km/h, edge contact)
 
 Local, not committed. The Camry is the merged conversion (`merged/camry/coarse.json`, 552

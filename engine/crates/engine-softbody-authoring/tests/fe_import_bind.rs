@@ -11,7 +11,7 @@
 
 use engine_softbody::explicit_beams::ExplicitBeams;
 use engine_softbody_authoring::authoring::fe_import::{self, bind, reduce, summary::Summary};
-use engine_softbody_authoring::authoring::skin::deform;
+use engine_softbody_authoring::authoring::skin::{deform, ShowcaseVisual};
 use engine_softbody_authoring::vehicle_compare::settings;
 use engine_softbody_authoring::{flexmesh, flexskin, glb};
 use glam::{Quat, Vec3};
@@ -128,6 +128,66 @@ fn the_same_inputs_give_the_same_bytes() {
         assert_eq!(pa, pb);
         assert!(da == db, "{pa} differs");
     }
+}
+
+/// The converted folder's car as the loader reads it: its desc and the bound visual.
+fn loaded(c: &fe_import::Converted) -> (engine_softbody::desc::SoftVehicleDesc, ShowcaseVisual) {
+    let refs: Vec<(&str, &str)> = c.files.iter().filter(|(p, _)| p.ends_with(".jbeam")).map(|(p, b)| (p.as_str(), std::str::from_utf8(b).unwrap())).collect();
+    let pc = std::str::from_utf8(file(c, ".pc")).unwrap();
+    let desc = engine_softbody::jbeam::load_jbeam(&refs, Some(pc)).unwrap();
+    let (sim, _) = ExplicitBeams::from_desc_jbeam_raycast(&desc, Vec3::ZERO, Vec3::ZERO, settings()).unwrap();
+    let flex = engine_softbody::jbeam::assembled_rows(&refs, Some(pc), "flexbodies").unwrap();
+    let g = glb::read(file(c, ".glb")).unwrap();
+    let meshes: Vec<_> = g.meshes.iter().map(|m| flexskin::glb_mesh(&g, m)).collect();
+    let sk = flexskin::SkinBytes::parse(file(c, ".rskin")).unwrap();
+    let (vis, _) = flexmesh::jbeam_visual_skin(&flex, &[], &desc, &sim, &meshes, &Default::default(), [0.5, 0.1, 0.1], Some(flexskin::SkinRef::Bytes(&sk))).unwrap();
+    (desc, vis)
+}
+
+/// The car's forward direction in the loader's frame (the coarse car's +Z, by its nodes).
+fn forward(c: &fe_import::Converted, desc: &engine_softbody::desc::SoftVehicleDesc) -> Vec3 {
+    let z: HashMap<&str, f64> = c.car.nodes.iter().map(|n| (n.name.as_str(), n.pos[2])).collect();
+    let pts: Vec<(Vec3, f32)> = desc.nodes.iter().filter_map(|n| z.get(n.name.as_str()).map(|&z| (Vec3::from(n.position), z as f32))).collect();
+    let (pm, zm) = pts.iter().fold((Vec3::ZERO, 0.0), |(a, b), (p, z)| (a + *p, b + z));
+    let (pm, zm) = (pm / pts.len() as f32, zm / pts.len() as f32);
+    pts.iter().map(|(p, z)| (*p - pm) * (z - zm)).sum::<Vec3>().normalize()
+}
+
+/// The Camry's fault at its lowest level, without a solver: the car's nodes move forward and
+/// those that reach a plane stop at it (a wall's crush: the front stopped, the cabin still
+/// going), and no paint vertex may go further past the plane than it lay ahead of its part's
+/// front-most node at rest. A paint vertex carried by far skin nodes keeps going with them.
+///
+/// Open (ignored until it holds): on the box car the body's paint is one piece, one sheet over
+/// the body's skin nodes, and its lower front corner (on the plane at rest) goes 80, 280 and
+/// 480 mm past the plane pushed 0.1, 0.3 and 0.5 m: it rides skin nodes the plane never
+/// reaches, as the Camry's bracket did. The piece-wise rule (a piece far from its part's skin
+/// on its part's nodes) decides by the piece's median vertex, and this piece's median vertex
+/// is over the skin; the decision, or the fit, has to be per vertex.
+#[test]
+#[ignore = "open: the body paint's front corner rides skin nodes the crush never reaches (480 mm at 0.5 m)"]
+fn paint_ahead_of_its_nodes_stops_where_its_nodes_stop() {
+    let mut worst = Vec::new();
+    for (tag, c) in [("as built", converted())] {
+        let (desc, vis) = loaded(c);
+        let f = forward(c, &desc);
+        let rest: Vec<Vec3> = vis.node_rest.iter().map(|q| Vec3::from_array(*q)).collect();
+        let wall = rest.iter().map(|p| p.dot(f)).fold(f32::MIN, f32::max);
+        let (p0, _) = deform(&vis, &rest);
+        let lead = p0.iter().map(|p| p.dot(f) - wall).fold(0f32, f32::max);
+        for push in [0.1f32, 0.3, 0.5] {
+            // Uneven: the nodes stop at the plane, those behind it do not.
+            let now: Vec<Vec3> = rest.iter().map(|p| *p + f * (push - (p.dot(f) + push - wall).max(0.0))).collect();
+            let (q, _) = deform(&vis, &now);
+            let (deep, at) = q.iter().enumerate().map(|(i, p)| (p.dot(f) - wall, i)).fold((0f32, 0), |a, b| if b.0 > a.0 { b } else { a });
+            let piece = vis.pieces.iter().find(|(_, s, n)| (*s..s + n).contains(&(at as u32))).map_or("?", |x| x.0.as_str());
+            println!("{tag}: pushed {push} m: deepest paint {:.0} mm past the plane ({piece}, rest {:?}; the paint lead at rest {:.0} mm), nodes 0", deep * 1e3, p0[at], lead * 1e3);
+            if deep > lead + 0.010 {
+                worst.push(format!("{tag}: pushed {push} m, paint {:.0} mm past the plane its nodes stop at, {:.0} mm ahead of them at rest", deep * 1e3, lead * 1e3));
+            }
+        }
+    }
+    assert!(worst.is_empty(), "{worst:?}");
 }
 
 #[test]
