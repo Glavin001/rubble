@@ -251,6 +251,35 @@ fn transient(net: &Network, fixed: &[bool], peak: &[Dof], x0: &[Dof], tau: f64, 
     (best, broke, when)
 }
 
+/// The shape `x` of a load at chunk `k`'s `contact` along `u`: the contact point's
+/// displacement along `u` and `x . M x`. A free structure's shape (solved under inertia
+/// relief, a chunk pinned) first loses its rigid part: the mass-weighted best translation
+/// and small rotation about the centre of mass, so that what is left is deformation.
+fn shape_numbers(net: &Network, x: &[Dof], k: usize, contact: Vec3, u: Vec3, anchored: bool) -> (f64, f64) {
+    let n = net.chunks.len();
+    let mut y: Vec<Dof> = x.to_vec();
+    if !anchored {
+        let m: f64 = net.chunks.iter().map(|c| c.mass).sum();
+        let com = net.chunks.iter().fold(Vec3::ZERO, |a, c| a + c.centre * c.mass) * (1.0 / m);
+        let t = (0..n).fold(Vec3::ZERO, |a, i| a + lin(&x[i]) * net.chunks[i].mass) * (1.0 / m);
+        let mut inertia = Mat3::ZERO;
+        let mut h = Vec3::ZERO;
+        for (i, c) in net.chunks.iter().enumerate() {
+            let r = c.centre - com;
+            inertia += c.inertia + (Mat3::diag(Vec3::splat(r.norm2())) - Mat3::outer(r, r)) * c.mass;
+            h = h + r.cross(lin(&x[i]) - t) * c.mass + c.inertia * Vec3::new(x[i][3], x[i][4], x[i][5]);
+        }
+        let w = inertia.inverse().map_or(Vec3::ZERO, |iv| iv * h);
+        for (i, c) in net.chunks.iter().enumerate() {
+            let d = t + w.cross(c.centre - com);
+            y[i] = [x[i][0] - d.x, x[i][1] - d.y, x[i][2] - d.z, x[i][3] - w.x, x[i][4] - w.y, x[i][5] - w.z];
+        }
+    }
+    let x_hit = lin(&y[k]).dot(u) + Vec3::new(y[k][3], y[k][4], y[k][5]).cross(contact - net.chunks[k].centre).dot(u);
+    let inertia: f64 = (0..n).map(|i| { let th = Vec3::new(y[i][3], y[i][4], y[i][5]); net.chunks[i].mass * lin(&y[i]).norm2() + th.dot(net.chunks[i].inertia * th) }).sum();
+    (x_hit, inertia)
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let name = args.first().cloned().expect("strike_demand SCENE");
@@ -277,6 +306,8 @@ fn main() {
     let speed = v0.norm();
     let u = v0 * (1.0 / speed);
     let (s, k, travel, contact) = first_touch(&w, Vec3::from_array(shot.position), u, radius).expect("the striker reaches a chunk");
+    // The contact normal at the touch (the closest box point towards the sphere's centre).
+    let normal_world = (Vec3::from_array(shot.position) + u * travel - contact).normalized();
     let st = w.solver.structures[s].clone();
     let anchored = st.chunks.iter().any(|c| c.support != Support::None);
     let chunks: Vec<Chunk> = st.chunks.iter().map(|c| Chunk { centre: c.center, mass: c.mass, inertia: c.inertia, body: 0, support: c.support != Support::None }).collect();
@@ -371,6 +402,14 @@ fn main() {
     // The opt-in verdicts (`strike_verdict::breaks`) on the converged increment.
     let depth = stress_ref::strike_verdict::member_depth(&net, &alive, k, contact, us).unwrap_or(0.0);
     let near: Vec<bool> = (0..nb).map(|i| (net.bonds[i].centroid - contact).norm() <= depth).collect();
+    // The member's depth along the contact normal (into the member: against the normal)
+    // instead of the strike's path: Saint-Venant's distance is the member's thickness under
+    // the contact force, which acts along the normal. Differs from the path's on an oblique
+    // hit only.
+    let un = rot.transpose() * (normal_world * -1.0);
+    let depth_n = stress_ref::strike_verdict::member_depth(&net, &alive, k, contact, un).unwrap_or(0.0);
+    let near_n: Vec<bool> = (0..nb).map(|i| (net.bonds[i].centroid - contact).norm() <= depth_n).collect();
+    println!("member depth along the contact normal {depth_n:.3} m ({} bonds near; normal . path {:.3})", near_n.iter().filter(|&&b| b).count(), un.dot(us));
     use stress_ref::capability::PulseModel;
     let models = [PulseModel::Static, PulseModel::Dynamic, PulseModel::Split, PulseModel::Pulse, PulseModel::Energy];
     let verdicts: Vec<Vec<bool>> = models
@@ -414,6 +453,113 @@ fn main() {
     let m_e = shape_mass / (x_hit * x_hit);
     let f_s = shot.mass * speed * (k_s / (shot.mass + m_e)).sqrt();
     println!("point struck: stiffness {k_s:.3e} N/m, modal mass {m_e:.1} kg (omega {:.1} rad/s); inelastic spring force {f_s:.4e} N ({:.3} of the peak)", (k_s / m_e).sqrt(), f_s / peak);
+
+    // ---- The strike's force from the structure's own response (`strike_response`) ----
+    // The striker (`m_eff`: on a free structure the striker against its rigid motion)
+    // against the point struck's spring and modal mass, through the Hertz contact in
+    // series; the far field (beyond the member's depth) loaded by the structure's peak
+    // spring force, the near field by the Hertz peak. The rule: the near field by
+    // strength, the far field by fracture energy (or, to separate the rule from the
+    // force, by strength).
+    use stress_ref::strike_response::{contact_stiffness, strike_force, PointResponse};
+    let respond = |x: &[Dof]| {
+        let (xh, inr) = shape_numbers(&net, x, k, contact, us, anchored);
+        PointResponse::from_shape(peak, xh, inr).map(|p| {
+            let mu = m_eff * p.modal_mass / (m_eff + p.modal_mass);
+            let kc = contact_stiffness(mu, radius, e_star, speed);
+            (p, strike_force(m_eff, speed, p, kc), kc)
+        })
+    };
+    let combined_near = |x: &[Dof], factor: f64, far_energy: bool, near: &[bool]| -> Vec<bool> {
+        (0..nb)
+            .map(|i| {
+                let b = &w.solver.bonds[s][i];
+                let inc = net.force(i, x);
+                let st = net.force(i, &x0);
+                if near[i] {
+                    stress_ref::strike_verdict::strength_breaks(&b.strength, &b.geometry, &st.add(&inc), b.weibull)
+                } else if far_energy {
+                    stress_ref::strike_verdict::energy_breaks(&b.strength, &b.geometry, &b.stiffness, &st.add(&inc.scale(factor)), b.weibull)
+                } else {
+                    stress_ref::strike_verdict::strength_breaks(&b.strength, &b.geometry, &st.add(&inc.scale(factor)), b.weibull)
+                }
+            })
+            .collect()
+    };
+    let combined = |x: &[Dof], factor: f64, far_energy: bool| combined_near(x, factor, far_energy, &near);
+    let resp_cg = respond(&x_cg);
+    let factor_cg = resp_cg.map_or(1.0, |r| r.1.structure_peak / peak);
+    let v_resp = combined(&x_cg, factor_cg, true);
+    let v_resp_strength = combined(&x_cg, factor_cg, false);
+    // The two bounds on the force: the structure's response and the rigid structure's
+    // Hertz peak (any compliance lowers a contact's force), the lower.
+    let v_resp_cap = combined(&x_cg, factor_cg.min(1.0), true);
+    let v_resp_n = combined_near(&x_cg, factor_cg.min(1.0), true, &near_n);
+    // The near field as the member's thickness along the strike's line (a cylinder of the
+    // member's depth in radius, from the face struck through the depth: the plug's
+    // Saint-Venant zone measured from the line, not from the point struck).
+    let near_line: Vec<bool> = (0..nb).map(|i| { let d = net.bonds[i].centroid - contact; let a = d.dot(us); a >= -1e-9 && a <= depth + 1e-9 && (d - us * a).norm() <= depth + 1e-9 }).collect();
+    let v_resp_line = combined_near(&x_cg, factor_cg.min(1.0), true, &near_line);
+    println!("near field as the line's cylinder: {} bonds near; combined {}", near_line.iter().filter(|&&b| b).count(), v_resp_line.iter().filter(|&&b| b).count());
+    let resp_index: Vec<f64> = (0..nb).map(|i| { let b = &w.solver.bonds[s][i]; failure_indices(&b.strength, &stress_measures(&b.geometry, &net.force(i, &x0).add(&net.force(i, &x_cg).scale(if near[i] { 1.0 } else { factor_cg.min(1.0) }))), b.weibull).max() }).collect();
+    println!("capped factor {:.4}: combined {}; with the normal's depth {}", factor_cg.min(1.0), v_resp_cap.iter().filter(|&&b| b).count(), v_resp_n.iter().filter(|&&b| b).count());
+    if let Some((p, f, kc)) = resp_cg {
+        println!(
+            "response (converged): k {:.4e} N/m, m_e {:.1} kg, omega {:.1} rad/s; contact k_c {kc:.3e} N/m (k_c/k {:.1}); structure peak {:.4e} N ({:.4} of the Hertz peak; rigid contact {:.4e}), contact peak {:.4e} N, lock {:.3e} s at {:.3} m/s, ring {:.1} rad/s (quarter period {:.3e} s); combined {} (far by strength {})",
+            p.stiffness, p.modal_mass, p.omega(), kc / p.stiffness, f.structure_peak, factor_cg, f.rigid_contact, f.contact_peak, f.lock_time, f.locked_speed, f.ring_omega, 0.5 * PI / f.ring_omega,
+            v_resp.iter().filter(|&&b| b).count(), v_resp_strength.iter().filter(|&&b| b).count()
+        );
+    }
+    // The gravity shape's Rayleigh frequency (the converged standing solve: what carrying the
+    // standing load's stiffness from frame to frame would give).
+    {
+        let (mut wk, mut inr) = (0.0, 0.0);
+        for kk in 0..n {
+            let x = &x0[kk];
+            wk += (0..6).map(|a| gravity[kk][a] * x[a]).sum::<f64>();
+            let th = Vec3::new(x[3], x[4], x[5]);
+            inr += net.chunks[kk].mass * lin(x).norm2() + th.dot(net.chunks[kk].inertia * th);
+        }
+        println!("gravity shape: Rayleigh omega {:.1} rad/s", stress_ref::impact_response::rayleigh_omega(wk, inr));
+    }
+    // Convergence: the same numbers on the sweeps' shape (the GPU's solver, from rest) and on
+    // conjugate gradients' (block-Jacobi preconditioned) after N iterations, each against the
+    // converged shape's verdict.
+    let resp_sweeps = stress_ref::capability::response_sweeps(n as u32);
+    let mut levels: Vec<(String, Vec<Dof>)> = Vec::new();
+    {
+        let mut x = vec![[0.0; 6]; n];
+        let mut d = vec![[0.0; 6]; n];
+        let mut done = 0u32;
+        let mut marks = vec![256u32, resp_sweeps, 1024, 2048, 4096, 8192, 16384];
+        marks.sort();
+        marks.dedup();
+        for mark in marks {
+            net.sweep(&strike, &fixed, &alive, &mut x, &mut d, mark - done, IMPACT_LOWER);
+            done = mark;
+            levels.push((format!("sweeps {mark}{}", if mark == resp_sweeps { " (response_sweeps)" } else { "" }), x.clone()));
+        }
+    }
+    for its in [8usize, 16, 32, 64, 128, 256, 512] {
+        let mut x = vec![[0.0; 6]; n];
+        net.solve(&strike, &fixed, &alive, &mut x, 0.0, its);
+        levels.push((format!("cg {its}"), x));
+    }
+    let mut v_resp_gpu = vec![false; nb];
+    println!("{:>28} {:>11} {:>9} {:>8} {:>11} {:>7} {:>9} {:>9}", "shape", "k N/m", "m_e kg", "omega", "F_s N", "factor", "combined", "differ");
+    for (label, x) in &levels {
+        let r = respond(x);
+        let factor = r.map_or(1.0, |r| r.1.structure_peak / peak);
+        let v = combined(x, factor, true);
+        let differ = (0..nb).filter(|&i| v[i] != v_resp[i]).count();
+        if label.contains("response_sweeps") {
+            v_resp_gpu = v.clone();
+        }
+        match r {
+            Some((p, f, _)) => println!("{label:>28} {:>11.4e} {:>9.1} {:>8.1} {:>11.4e} {:>7.4} {:>9} {:>9}", p.stiffness, p.modal_mass, p.omega(), f.structure_peak, factor, v.iter().filter(|&&b| b).count(), differ),
+            None => println!("{label:>28} (no shape) {:>9} {:>9}", v.iter().filter(|&&b| b).count(), differ),
+        }
+    }
     // What the struck chunk's bonds can carry before it is free: each bond's capacity
     // along the strike (tension or shear by its orientation, its area).
     let mut capacity = 0.0;
@@ -520,12 +666,21 @@ fn main() {
 
     // ---- Per bond, by distance from the hit ----
     let mut csv = std::fs::File::create(out.join("bonds.csv")).unwrap();
-    writeln!(csv, "a,b,support_a,support_b,mass_a,mass_b,bond,cx,cy,cz,dist,twin_standing,twin_sweeps,twin_cg,ref_peak,ref_break_t,ref_first_t,ref_peak_at_tau,twin_dyn,twin_energy,twin_dyn_energy,tr_peak,tr_energy,ref_ductility,trs_peak,trs_broke,tre_peak,tre_broke,near,v_static,v_dynamic,v_split,v_pulse,v_energy").unwrap();
+    writeln!(csv, "a,b,support_a,support_b,mass_a,mass_b,bond,cx,cy,cz,dist,twin_standing,twin_sweeps,twin_cg,ref_peak,ref_break_t,ref_first_t,ref_peak_at_tau,twin_dyn,twin_energy,twin_dyn_energy,tr_peak,tr_energy,ref_ductility,trs_peak,trs_broke,tre_peak,tre_broke,near,v_static,v_dynamic,v_split,v_pulse,v_energy,v_resp,v_resp_strength,v_resp_gpu,v_resp_cap,v_resp_n,near_n,resp_index,v_resp_line").unwrap();
     for i in 0..nb {
         let c = net.bonds[i].centroid;
         let (ba, bb) = (net.bonds[i].a, net.bonds[i].b);
         write!(csv, "{ba},{bb},{},{},{:.4},{:.4},", net.chunks[ba].support as u8, net.chunks[bb].support as u8, net.chunks[ba].mass, net.chunks[bb].mass).unwrap();
-        writeln!(csv, "{i},{:.4},{:.4},{:.4},{:.4},{:.5},{:.5},{:.5},{:.5},{:.6},{:.6},{:.5},{:.5},{},{},{:.5},{},{:.4},{:.5},{},{:.5},{},{},{},{},{},{},{}", c.x, c.y, c.z, (c - hit).norm(), twin_standing[i], twin_sweeps[i], twin_cg[i], ref_peak[i], ref_break[i], ref_first[i], ref_util_at_tau[i], twin_dyn[i], twin_energy[i] as u8, twin_dyn_energy[i] as u8, tr_peak[i], tr_energy[i] as u8, ref_ductility[i], trs_peak[i], trs_broke[i] as u8, tre_peak[i], tre_broke[i] as u8, near[i] as u8, verdicts[0][i] as u8, verdicts[1][i] as u8, verdicts[2][i] as u8, verdicts[3][i] as u8, verdicts[4][i] as u8).unwrap();
+        writeln!(csv, "{i},{:.4},{:.4},{:.4},{:.4},{:.5},{:.5},{:.5},{:.5},{:.6},{:.6},{:.5},{:.5},{},{},{:.5},{},{:.4},{:.5},{},{:.5},{},{},{},{},{},{},{},{},{},{},{},{},{},{:.5},{}", c.x, c.y, c.z, (c - hit).norm(), twin_standing[i], twin_sweeps[i], twin_cg[i], ref_peak[i], ref_break[i], ref_first[i], ref_util_at_tau[i], twin_dyn[i], twin_energy[i] as u8, twin_dyn_energy[i] as u8, tr_peak[i], tr_energy[i] as u8, ref_ductility[i], trs_peak[i], trs_broke[i] as u8, tre_peak[i], tre_broke[i] as u8, near[i] as u8, verdicts[0][i] as u8, verdicts[1][i] as u8, verdicts[2][i] as u8, verdicts[3][i] as u8, verdicts[4][i] as u8, v_resp[i] as u8, v_resp_strength[i] as u8, v_resp_gpu[i] as u8, v_resp_cap[i] as u8, v_resp_n[i] as u8, near_n[i] as u8, resp_index[i], v_resp_line[i] as u8).unwrap();
+    }
+    // The chunks (the structure's frame): where they are along the strike from the contact
+    // and off its line, for the plug's shape.
+    let mut ccsv = std::fs::File::create(out.join("chunks.csv")).unwrap();
+    writeln!(ccsv, "chunk,cx,cy,cz,along,off,mass,support").unwrap();
+    for (kk, c) in net.chunks.iter().enumerate() {
+        let d = c.centre - hit;
+        let a = d.dot(us);
+        writeln!(ccsv, "{kk},{:.4},{:.4},{:.4},{a:.4},{:.4},{:.4},{}", c.centre.x, c.centre.y, c.centre.z, (d - us * a).norm(), c.mass, c.support as u8).unwrap();
     }
     let mut fcsv = std::fs::File::create(out.join("force.csv")).unwrap();
     writeln!(fcsv, "t,force").unwrap();

@@ -511,6 +511,102 @@ struct Run {
 /// `--config` profile (`threshold` without one): the scene's first impactor launched at the
 /// start as its shot. Each frame waited for (its GPU time in the frame's).
 #[cfg(feature = "gpu")]
+/// One frame of `STRESS_BENCH_TRACE`: the shot's speed along its path, the bonds broken,
+/// the dynamic pieces' mass and momentum along the path (bodies that own chunks and move:
+/// not the anchored structure, the engine's static body), those within 0.5 m of the shot,
+/// and the momentum along the path the static bodies took this frame (the change of the
+/// shot's and the pieces' momentum: no other force acts along a level path). Returns that
+/// total momentum.
+fn trace_frame(gpu: &stress_gpu::gpu::Gpu, w: &stress_rubble::threshold::ThresholdWorld, shot: &stress_ref::scene::ImpactorDesc, frame: usize, last: Option<f64>) -> f64 {
+    // engine_schema::BodyState, 28 words: position 0..3, inv_mass 3, linear_vel 12..15.
+    let bodies: Vec<[f32; 28]> = gpu.read_range(w.engine.sim.body_buffer(), 0, w.tables.body_count() as usize);
+    let z = |v: &[f32]| [v[0] as f64, -v[2] as f64, v[1] as f64];
+    let u = { let v = shot.velocity; let n = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt(); [v[0] / n, v[1] / n, v[2] / n] };
+    let dot = |a: [f64; 3]| a[0] * u[0] + a[1] * u[1] + a[2] * u[2];
+    let sb = &bodies[w.shot_body(0) as usize];
+    let (sp, sv) = (z(&sb[0..3]), z(&sb[12..15]));
+    let owners: std::collections::BTreeSet<u32> = w.fracture.chunk_bodies(gpu).into_iter().collect();
+    let (mut mass, mut p, mut near_mass, mut near_p, mut count, mut near_count) = (0.0, 0.0, 0.0, 0.0, 0, 0);
+    for &b in &owners {
+        let s = &bodies[b as usize];
+        if !(s[3] > 0.0) {
+            continue;
+        }
+        let m = 1.0 / s[3] as f64;
+        let (bp, bv) = (z(&s[0..3]), z(&s[12..15]));
+        mass += m;
+        p += m * dot(bv);
+        count += 1;
+        let d = [bp[0] - sp[0], bp[1] - sp[1], bp[2] - sp[2]];
+        if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() < 0.5 {
+            near_mass += m;
+            near_p += m * dot(bv);
+            near_count += 1;
+        }
+    }
+    let total = shot.mass * dot(sv) + p;
+    // The last substep's contact rows (engine_schema::Contact, 32 words: colliders 0, 1,
+    // alive 3, normal 4..7, lambda_n 15): the shot's rows by the other body (static or
+    // not), and every row between a moving piece and a static body, each as its normal
+    // force along the path (`lambda_n` is a force; over the substep it is that force
+    // times its dt).
+    let mut rows = String::new();
+    if let Ok(contacts) = w.engine.sim.last_contacts() {
+        let words: Vec<[u32; 32]> = contacts.iter().map(|c| bytemuck::cast::<_, [u32; 32]>(*c)).collect();
+        let colliders = words.iter().map(|c| c[0].max(c[1]) as usize + 1).max().unwrap_or(0);
+        let col: Vec<[u32; 16]> = gpu.read_range(w.engine.sim.collider_buffer(), 0, colliders);
+        let shot_body = w.shot_body(0);
+        let (mut shot_static, mut shot_moving, mut piece_static, mut n_ss, mut n_sm, mut n_ps) = (0.0, 0.0, 0.0, 0, 0, 0);
+        for c in &words {
+            if c[3] == 0 {
+                continue;
+            }
+            let (a, b) = (col[c[0] as usize][0], col[c[1] as usize][0]);
+            let lam = f32::from_bits(c[15]) as f64;
+            let nrm = z(&[f32::from_bits(c[4]), f32::from_bits(c[5]), f32::from_bits(c[6])]);
+            let along = lam * dot(nrm).abs();
+            let is_static = |x: u32| !(bodies[x as usize][3] > 0.0);
+            if a == shot_body || b == shot_body {
+                let o = if a == shot_body { b } else { a };
+                if is_static(o) {
+                    shot_static += along;
+                    n_ss += 1;
+                } else {
+                    shot_moving += along;
+                    n_sm += 1;
+                }
+            } else if owners.contains(&a) && owners.contains(&b) && is_static(a) != is_static(b) {
+                piece_static += along;
+                n_ps += 1;
+            }
+        }
+        rows = format!(", \"rows\": {{\"shot_static\": [{n_ss}, {shot_static:.4e}], \"shot_pieces\": [{n_sm}, {shot_moving:.4e}], \"pieces_static\": [{n_ps}, {piece_static:.4e}]}}");
+    }
+    // The moving chunks where they started: along the path from the shot's start, and off it.
+    if frame <= 2 {
+        let owner = w.fracture.chunk_bodies(gpu);
+        let mut freed = Vec::new();
+        for (k, &(s, c)) in w.chunk_of.iter().enumerate() {
+            if bodies[owner[k] as usize][3] > 0.0 && owner[k] != w.shot_body(0) {
+                let p = w.mirror.structures[s].chunks[c].center;
+                let d = [p.x - shot.position[0], p.y - shot.position[1], p.z - shot.position[2]];
+                let a = dot(d);
+                let off = ((d[0] - a * u[0]).powi(2) + (d[1] - a * u[1]).powi(2) + (d[2] - a * u[2]).powi(2)).sqrt();
+                if off < 0.6 {
+                    freed.push(format!("[{a:.3}, {off:.3}]"));
+                }
+            }
+        }
+        rows += &format!(", \"freed_near_path\": [{}]", freed.join(", "));
+    }
+    let c = w.fracture.counters(gpu);
+    eprintln!(
+        "{{\"trace\": {frame}, \"shot_v\": {:.4}, \"shot_x\": {:.4}, \"broken\": {}, \"pieces\": {count}, \"pieces_mass\": {mass:.3}, \"pieces_p\": {p:.3}, \"near_pieces\": {near_count}, \"near_mass\": {near_mass:.3}, \"near_p\": {near_p:.3}, \"static_impulse\": {:.3}{rows}}}",
+        dot(sv), dot(sp), c.broken, last.map_or(0.0, |l| total - l)
+    );
+    total
+}
+
 fn run_fracture_gpu(gpu: &stress_gpu::gpu::Gpu, scene: &Scene) -> Run {
     let profile = PROFILE.get().copied().unwrap_or(stress_ref::capability::Profile::Threshold);
     // The fracture world applies no scene loads and no scheduled events (support or chunk
@@ -534,11 +630,20 @@ fn run_fracture_gpu(gpu: &stress_gpu::gpu::Gpu, scene: &Scene) -> Run {
     }
     let n = (scene.sim.duration / scene.sim.frame_dt).round() as usize;
     let mut frames = Vec::with_capacity(n);
-    for _ in 0..n {
+    // STRESS_BENCH_TRACE=1: each frame's shot and pieces on stderr (a diagnostic read after
+    // the frame, off by default: engine/stress-oracle/findings/strike-force-from-structure-response.md).
+    let trace = std::env::var("STRESS_BENCH_TRACE").is_ok_and(|v| v == "1");
+    let mut last_p: Option<f64> = None;
+    for frame in 0..n {
         let t = Instant::now();
         w.step_frame(gpu).unwrap_or_else(|e| panic!("frame: {e}"));
         let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
         frames.push(t.elapsed().as_secs_f64() * 1e3);
+        if trace {
+            if let Some(i) = shot {
+                last_p = Some(trace_frame(gpu, &w, i, frame, last_p));
+            }
+        }
     }
     let c = w.fracture.counters(gpu);
     let bodies = w.fracture.chunk_bodies(gpu);
