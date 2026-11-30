@@ -320,9 +320,10 @@ What still folds, and why:
   line of nodes, so few cells are shared by a truss and few take the bending couple; the cell
   relies on its doors. Fix 3 (boxed side frames) is the next lever.
 - **The Yaris dash** (residual 252 → 230 mm) and **toe pan** (peak rises 104 → 125 mm): the
-  dash and toe-pan nodes sit at the firewall's plane (z -0.23 m), at the boundary where the
-  measure changes, and the load the stronger cabin no longer absorbs reaches them: not
-  explained by strength.
+  cabin's strength barely reaches them (dash residual -9 %), so they are not the cabin
+  members' strength. Not traced; a hypothesis to test: the Yaris's firewall is found 0.23 m
+  behind its front axle, nearer than the other four (0.27-0.38 m), so members at the dash
+  may sit on the crush side of the boundary.
 - **The Silverado toe pan rise** (residual 253 → 223 mm) and its Y5 failure (rulebook §12.ab):
   the cab's members behind its firewall have no chords (Y1's placement fault, 114 members with no
   node pair); its coarse station there carries 487 kN where the real sections hold 1,088 kN.
