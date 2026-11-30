@@ -120,6 +120,8 @@ pub use terrain::{
     StrikeDef, TerrainArea, TerrainBake, TerrainDebris, TerrainDef, TerrainPrediction,
     TerrainSurfaceDef, TerrainSurfaceView,
 };
+#[cfg(feature = "stress")]
+pub use threshold::ThresholdRenderBuffers;
 pub use threshold::{Projectile, StressSource};
 
 pub use engine_schema::convex::{CollisionFilter as Filter, ConvexHull};

@@ -866,7 +866,7 @@ pub fn solver_flags() -> JsValue {
 
 /// The browser's `GPUBuffer` under `b` (`null` off the WebGPU backend, e.g. a
 /// native build of this crate for its tests).
-fn gpu_buffer(b: &wgpu::Buffer) -> JsValue {
+pub(crate) fn gpu_buffer(b: &wgpu::Buffer) -> JsValue {
     #[cfg(target_arch = "wasm32")]
     if let Some(b) = b.as_webgpu() {
         return JsValue::from(b.clone());
@@ -876,7 +876,7 @@ fn gpu_buffer(b: &wgpu::Buffer) -> JsValue {
 }
 
 /// The browser's `GPUDevice` under `d` (`null` off the WebGPU backend).
-fn gpu_device(d: &wgpu::Device) -> JsValue {
+pub(crate) fn gpu_device(d: &wgpu::Device) -> JsValue {
     #[cfg(target_arch = "wasm32")]
     if let Some(d) = d.as_webgpu() {
         return JsValue::from(d.clone());

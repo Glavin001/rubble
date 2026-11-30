@@ -40,7 +40,7 @@ fn fail(e: impl std::fmt::Display) -> bool {
     false
 }
 
-/// Open this module's WebGPU device (the browser's adapter, no canvas: the page draws).
+/// Open this module's WebGPU device (the browser's adapter; shared with the page renderer).
 #[wasm_bindgen]
 pub async fn broadside_init() -> Result<(), JsValue> {
     std::panic::set_hook(Box::new(|info| {
@@ -49,12 +49,8 @@ pub async fn broadside_init() -> Result<(), JsValue> {
             *last = info.to_string();
         }
     }));
-    let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-    desc.backends = wgpu::Backends::BROWSER_WEBGPU;
-    let instance = wgpu::Instance::new(desc);
-    let gpu = stress_gpu::gpu::Gpu::with_instance(&instance, None)
-        .await
-        .map_err(|e| JsValue::from_str(&e))?;
+    let (info, device, queue) = crate::web_device().await?;
+    let gpu = stress_gpu::gpu::Gpu::from_device(info, device, queue);
     gpu.device.set_device_lost_callback(|reason, message| {
         if let Ok(mut lost) = LOST.lock() {
             *lost = format!("{reason:?}: {message}");
@@ -62,6 +58,97 @@ pub async fn broadside_init() -> Result<(), JsValue> {
     });
     GPU.set(Some(gpu));
     Ok(())
+}
+
+/// The browser's `GPUDevice` backing the range simulation, so Three.js shares one device
+/// and reads body/fracture GPU buffers directly without CPU readback or cross-device copies.
+#[wasm_bindgen]
+pub fn broadside_device() -> JsValue {
+    GPU.with_borrow(|g| g.as_ref().map_or(JsValue::NULL, |g| crate::gpu_device(&g.device)))
+}
+
+/// Whether another step can be queued without blocking on the readback ring.
+#[wasm_bindgen]
+pub fn broadside_can_step() -> bool {
+    LOADED.with_borrow(|l| l.as_ref().is_some_and(|l| l.can_step()))
+}
+
+/// Queue one simulation step without blocking (false if backpressured or on error).
+#[wasm_bindgen]
+pub fn broadside_step_one() -> bool {
+    LOADED.with_borrow_mut(|l| {
+        let Some(l) = l.as_mut() else {
+            return fail("no scene loaded");
+        };
+        match l.step_one() {
+            Ok(queued) => queued,
+            Err(e) => fail(format!("{e:#}")),
+        }
+    })
+}
+
+/// Non-blocking poll of finished GPU steps; returns true if any frame landed.
+#[wasm_bindgen]
+pub fn broadside_poll() -> bool {
+    LOADED.with_borrow_mut(|l| {
+        let Some(l) = l.as_mut() else {
+            return false;
+        };
+        match l.poll_ready() {
+            Ok(any) => any,
+            Err(e) => fail(format!("{e:#}")),
+        }
+    })
+}
+
+/// Live GPU storage buffers and static tables for zero-copy Three.js rendering on the shared
+/// WebGPU device. Returns `null` if no scene is loaded or off WebGPU.
+#[wasm_bindgen]
+pub fn broadside_render_buffers() -> JsValue {
+    LOADED.with_borrow(|l| {
+        let Some(l) = l.as_ref() else {
+            return JsValue::NULL;
+        };
+        let Ok(rb) = l.threshold_render_buffers() else {
+            return JsValue::NULL;
+        };
+        let obj = js_sys::Object::new();
+        let set = |k: &str, v: JsValue| {
+            let _ = js_sys::Reflect::set(&obj, &JsValue::from_str(k), &v);
+        };
+        set("bodies", crate::gpu_buffer(rb.body_buffer));
+        set("chunkBody", crate::gpu_buffer(rb.chunk_body_buffer));
+        set("chunkBodyOffset", JsValue::from_f64(rb.chunk_body_offset as f64));
+        set("frames", crate::gpu_buffer(rb.frames_buffer));
+        set(
+            "crush",
+            rb.crush_buffer.map_or(JsValue::NULL, crate::gpu_buffer),
+        );
+        let mut sfloats = Vec::with_capacity(rb.structures.len() * 8);
+        for (q, p) in rb.structures {
+            sfloats.extend_from_slice(&q);
+            sfloats.extend_from_slice(&p);
+        }
+        set("structures", js_sys::Float32Array::from(&sfloats[..]).into());
+        let rest = l.chunk_rest_table();
+        set("chunkRest", js_sys::Float32Array::from(&rest[..]).into());
+        set("renderBodies", JsValue::from_f64(l.render_bodies as f64));
+        set("maxBalls", JsValue::from_f64(crate::range::MAX_BALLS as f64));
+        set("ballRadius", JsValue::from_f64(crate::range::BALL_RADIUS as f64));
+        obj.into()
+    })
+}
+
+/// Live cannonball engine body slots (`u32::MAX` = inactive), length `MAX_BALLS`.
+#[wasm_bindgen]
+pub fn broadside_ball_slots() -> Vec<u32> {
+    LOADED.with_borrow(|l| l.as_ref().map_or(Vec::new(), |l| l.ball_body_slots()))
+}
+
+/// Compact 32-byte GPU splinter descriptors from `from` onward (8 floats/splinter).
+#[wasm_bindgen]
+pub fn broadside_splinter_descriptors(from: u32) -> Vec<f32> {
+    LOADED.with_borrow(|l| l.as_ref().map_or(Vec::new(), |l| l.splinter_descriptors(from)))
 }
 
 /// The last panic's message (a panic traps the export: "unreachable").

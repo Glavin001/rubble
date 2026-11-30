@@ -25,6 +25,16 @@
 
 use std::sync::Arc;
 
+#[cfg(feature = "stress")]
+pub struct ThresholdRenderBuffers<'a> {
+    pub body_buffer: &'a wgpu::Buffer,
+    pub chunk_body_buffer: &'a wgpu::Buffer,
+    pub chunk_body_offset: u32,
+    pub frames_buffer: &'a wgpu::Buffer,
+    pub crush_buffer: Option<&'a wgpu::Buffer>,
+    pub structures: Vec<([f32; 4], [f32; 4])>,
+}
+
 /// The stress oracle's input for an asset (the fracture lab's stress-solver modes): its
 /// scene, imported from the same GLB level, cuboid houses or pack the asset's chunks come
 /// from. Built by the asset loaders; present only with the `stress` feature.
@@ -3314,6 +3324,44 @@ mod imp {
             })? as usize;
             let t = self.fracture.slots[k].as_ref().expect("live slot");
             Ok(t.support.as_ref().map_or(&[][..], |s| &s.broke[..]))
+        }
+
+        /// A threshold destructible's GPU buffers for zero-copy rendering on the same
+        /// WebGPU device: live chunk->body indirection, body solver frames, optional crush
+        /// state, and structure frame transforms.
+        pub fn threshold_render_buffers(
+            &self,
+            id: DestructibleId,
+        ) -> anyhow::Result<super::ThresholdRenderBuffers<'_>> {
+            let i = self.live_destructible(id)?;
+            let k = self.destructibles[i].threshold.ok_or_else(|| {
+                anyhow::anyhow!("destructible {} is not a threshold one", id.index())
+            })? as usize;
+            let t = self.fracture.slots[k].as_ref().expect("live slot");
+            let (f, chunk_base) = match &t.own {
+                Some(o) => (&o.fracture, 0u32),
+                None => (
+                    &self.fracture.shared.as_ref().expect("shared fracture").fracture,
+                    t.base.chunk,
+                ),
+            };
+            let structures = t
+                .structures
+                .iter()
+                .map(|(sq, st)| {
+                    let q = sq.as_quat().to_array();
+                    let p = st.as_vec3().to_array();
+                    (q, [p[0], p[1], p[2], 0.0])
+                })
+                .collect();
+            Ok(super::ThresholdRenderBuffers {
+                body_buffer: self.sim.body_buffer(),
+                chunk_body_buffer: &f.work,
+                chunk_body_offset: f.layout.w_body() + chunk_base,
+                frames_buffer: &f.frames,
+                crush_buffer: f.crushes().then_some(&f.crush_rw),
+                structures,
+            })
         }
 
         /// A threshold destructible's chunks' crush state (blocking: for tools and
