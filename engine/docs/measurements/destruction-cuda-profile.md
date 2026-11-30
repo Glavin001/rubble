@@ -159,12 +159,15 @@ compute-sanitizer 12.8; the six fixtures under 1 MB ship in the archive): both t
 breaks, crushing, and 4 frames each of the load path, the analytic strike and the stress
 solver (synccheck container 14.4 s, memcheck 21.4 s).
 
-Again on the final kernels (2026-11-29, c851873c4: 107 fracture entries; the archive built
-with `ENGINE_CUDA_EXPLICIT_MODULES=none`, since the fracture world launches no vehicle
-module and their fatbins take most of an emulated build): both tests pass, **0 errors**
-under each tool (synccheck container 12.5 s, memcheck 25.7 s). The same six fixtures, so
-the opt-in kernels added since (the host's lost-support calls, the strike's plug) are not
-under a sanitizer yet: they have no CUDA fixture.
+Again on the final kernels (2026-11-29, 11ed9e7ff: 107 fracture entries, 11 coupling
+entries with main's merge the default; the archive built with
+`ENGINE_CUDA_EXPLICIT_MODULES=none`, since the fracture world launches no vehicle module
+and their fatbins take most of an emulated build): both tests pass, **0 errors** under
+each tool (synccheck container 15.2 s, memcheck 21.8 s), and under synccheck with the tile
+merge (`--env STRESS_INGEST_MERGE=tile`, 18.2 s). Without a sanitizer, `fracture_world`
+and `fracture_kernels` pass 6 of 6 under each merge. The same six fixtures, so the opt-in
+kernels added since (the host's lost-support calls, the strike's plug) are not under a
+sanitizer yet: they have no CUDA fixture.
 
 ## Where the time goes
 

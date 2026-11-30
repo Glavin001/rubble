@@ -117,12 +117,12 @@ def package_tests(engine_dir: Path, env: dict[str, str] | None = None) -> bytes:
 
 
 def filter_env(spec: str) -> list[tuple[str, str]]:
-    """`K=V,K2=V2` -> [(K, V), ...]; only ENGINE_*/RUST_* names pass."""
+    """`K=V,K2=V2` -> [(K, V), ...]; only ENGINE_*/RUST_*/STRESS_* names pass."""
     out = []
     for part in filter(None, (x.strip() for x in spec.split(","))):
         k, _, v = part.partition("=")
-        if not (k.startswith("ENGINE_") or k.startswith("RUST_")):
-            raise ValueError(f"--env: {k} is not an ENGINE_* or RUST_* variable")
+        if not k.startswith(("ENGINE_", "RUST_", "STRESS_")):
+            raise ValueError(f"--env: {k} is not an ENGINE_*, RUST_* or STRESS_* variable")
         out.append((k, v))
     return out
 
@@ -236,7 +236,7 @@ def main(
     every kernel (`ENGINE_CUDA_SYNC=1`) so a GPU fault names its kernel;
     --sanitize TOOL runs each test under compute-sanitizer (memcheck, racecheck,
     synccheck or initcheck; slow, so use --filter). --env K=V,K2=V2 sets
-    extra variables for the tests (e.g. ENGINE_* control values).
+    extra variables for the tests (e.g. ENGINE_* control values, STRESS_INGEST_MERGE=tile).
     """
     if archive:
         data = Path(archive).read_bytes()
