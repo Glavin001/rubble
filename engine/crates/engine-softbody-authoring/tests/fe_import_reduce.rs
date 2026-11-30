@@ -867,7 +867,7 @@ fn with_bumpers() -> Summary {
     out
 }
 
-/// Rulebook §12.af: trim at a car's end. A trim part whose carrier fewest joins away is a
+/// Rulebook §12.ag: trim at a car's end. A trim part whose carrier fewest joins away is a
 /// bumper beam rides the end's cover when it lies out past the beam's outer wall (its FE nodes'
 /// mass-weighted mean lead past the beam's front-most steel in their lateral strip, behind its
 /// rear-most at the rear): the foam absorbers ride the covers, the tow-hook brackets behind
@@ -887,7 +887,7 @@ fn a_trim_piece_ahead_of_a_bumper_beam_rides_the_cover() {
         let d = &c.decisions[s.part_index[&foam]];
         println!("{} -> {}: {}", d.name, d.host, d.reason);
         assert_eq!(group(foam), format!("bumper_{end}"), "the foam ahead of the beam is the car's face: {}", d.reason);
-        assert!(d.reason.contains("12.af"), "{}", d.reason);
+        assert!(d.reason.contains("12.ag"), "{}", d.reason);
         assert_eq!(group(hook), format!("bumper_beam_{end}"), "the bracket behind the beam's outer wall stays on it");
     }
     // every part's mass on the one group that carries it
@@ -952,7 +952,7 @@ fn with_meshed_beam() -> Summary {
     out
 }
 
-/// Rulebook §12.af: a bumper beam's nodes stand on its front wall where its section has depth
+/// Rulebook §12.ag: a bumper beam's nodes stand on its front wall where its section has depth
 /// (the beam meets a barrier first, so its front face is where its nodes are), inside its N3
 /// count, its bolt nodes at their FE joins on the rear wall and its rigidifiers behind.
 #[test]

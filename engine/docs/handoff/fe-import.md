@@ -3,7 +3,7 @@
 Written 2026-11-29 for whoever continues the converter from public finite-element (LS-DYNA)
 vehicle models to Rubble node-beam cars. Read this first, then `engine/docs/fe-import.md`
 (how it works) and `engine/docs/fe-import-rules.md` (the rulebook; section 12 records every
-measurement, decision and rejected attempt, newest entries last by letter: 12.s to 12.af).
+measurement, decision and rejected attempt, newest entries last by letter: 12.s to 12.ag).
 
 ## The goal
 
@@ -114,6 +114,11 @@ Measured again 2026-11-30 on `fe/shellskin` with the defaults (byte for byte the
 park 1 s 1.44, 1.78, 6.36, 3.43, 22.8 mm; S11 median crush 0.61, 0.66, 0.87, 0.75, 0.76 m,
 restitution 0.19, 0.25, 0.20, 0.21, 0.23; energy created a step at a time, largest of four
 runs: 0.0, 15.2, 21.7, 0.0, 7.6 J; rulebook 12.af).
+
+After `fe/paintwall` (2026-11-30, rulebook 12.ag) the rules failing are the same on every
+model and paint at the wall is 45, 36, 55, 54, 42 mm; the Camry's restitution rose to 0.25 and
+the Yaris's and Silverado's time of maximum crush by 9 and 5 ms (item 7). The table above is
+from before that merge.
 
 The Camry at the tests' 1,663 kg: 0.589 / 0.609 m, 69.5 / 71.5 ms, 0.21 / 0.20. Every model's
 lightest node is 0.20 kg (mass.rs's floor); the fit's worst ω·h 1.43-1.56 (bound 1.85).
@@ -254,7 +259,7 @@ The analysis is `engine/docs/fe-import-camry-nhtsa.md`.
    rings have under the 12 beams the rule asks (Camry rear quarter lights 9, Yaris 5: too few
    nodes near the opening); the Camry's rear window breaks at 24 ms in a frontal crash on
    yielding roof beams, unchecked against real tests (it should improve with item 1).
-7. **Paint at the wall** (done 2026-11-30, `fe/paintwall`, rulebook 12.af). All five within
+7. **Paint at the wall** (done 2026-11-30, `fe/paintwall`, rulebook 12.ag). All five within
    70 mm at 60 ms: Camry 88 → 45 mm, Rogue 89 → 54, Yaris 33 → 36, Taurus 55, Silverado 40 → 42;
    rules failing unchanged on every model (the Camry none). The cause was the classification and
    placement, not the binding: trim joined only to a bumper beam (the Camry's foam absorber,
@@ -295,6 +300,11 @@ The analysis is `engine/docs/fe-import-camry-nhtsa.md`.
 
 ## Decisions waiting on the owner
 
+- **Where the body's nodes go** (rulebook 12.ad, 12.af). Measured: the skin is not paid for
+  twice, it is short. Three ways on, each a decision: a looser skin band for converted cars
+  (C1, C9), a higher node count than N2 allows, or placement pushed toward the shell
+  (`FE_SHELL_SKIN=1`, built, off: it costs members). No further placement attempt is worth
+  starting before this is chosen.
 - **The decks' crash-rate factor** on steel strength (rule Y2, about 1.4 at crash speed) is off
   by default, following the generator. With it on the Camry's crush and timing land on the
   tests. Recommendation: turn it on for converted cars and put the rate into rule Y1's band.

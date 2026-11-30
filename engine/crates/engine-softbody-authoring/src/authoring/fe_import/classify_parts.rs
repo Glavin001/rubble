@@ -716,7 +716,7 @@ impl<'a> Sorter<'a> {
                     };
                     self.host[p] = hst;
                     self.reason[p] = format!("trim: carried by {nm} ({h} joins away)");
-                    // trim at a car's end (rulebook §12.af): trim whose carrier fewest joins away
+                    // trim at a car's end (rulebook §12.ag): trim whose carrier fewest joins away
                     // is a bumper beam, lying out past the beam's outer wall (its FE nodes' mass-
                     // weighted mean lead past the beam's own front-most steel in their lateral strip,
                     // behind its rear-most for a rear beam: `bumper::lead_past_beam`), is the car's face there
@@ -735,7 +735,7 @@ impl<'a> Sorter<'a> {
                             if let Some(lead) = lead.filter(|&l| l > 0.0) {
                                 self.host[p] = Host::Group(cv);
                                 self.reason[p] = format!(
-                                    "trim joined to {nm} ({h} joins away), {:.0} mm (mean) {} the beam's {} wall: the car's face, carried by the cover {} (rulebook §12.af)",
+                                    "trim joined to {nm} ({h} joins away), {:.0} mm (mean) {} the beam's {} wall: the car's face, carried by the cover {} (rulebook §12.ag)",
                                     lead * 1e3,
                                     if front { "ahead of" } else { "behind" },
                                     if front { "front" } else { "rear" },

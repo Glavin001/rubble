@@ -95,7 +95,7 @@ impl Wall {
     }
 }
 
-/// How far a trim part lies out from its bumper beam's outer wall (m, rulebook §12.af): the
+/// How far a trim part lies out from its bumper beam's outer wall (m, rulebook §12.ag): the
 /// mass-weighted mean over the part's FE nodes inside the beam's span of their [`Wall::lead`]
 /// (where its mass is; the plain mean when those nodes carry none); None when no node of the
 /// part lies inside the beam's span. Positive: the part lies ahead of the beam's front wall (the
@@ -119,7 +119,7 @@ pub fn lead_past_beam(s: &Summary, wall: &Wall, p: usize) -> Option<f64> {
 /// A beam's section has depth in a lateral bin when its own steel there spans at least this
 /// along the car (m): rulebook N6's 2 cm, a node's reach off its surface.
 pub const FRONT_DEPTH: f64 = 0.02;
-/// The bumper beam's nodes on its outer wall (rulebook §12.af, N3): the beam is the first
+/// The bumper beam's nodes on its outer wall (rulebook §12.ag, N3): the beam is the first
 /// structure to meet a barrier, so where its section has depth ([`FRONT_DEPTH`]) its nodes stand
 /// on its front wall (the rear wall of a rear beam), not on its centreline or rear wall. Seeds
 /// for the beam's group, after its bolt sites (`taken`, which stay at their FE joins, rulebook
@@ -129,7 +129,7 @@ pub const FRONT_DEPTH: f64 = 0.02;
 /// each next the wall point farthest from those chosen, never within `nodes::MIN_SEP` of one), so
 /// the count the sites leave lands on the front wall, spread across it as the placement's own
 /// sample spreads. Mirrored by the placement (x >= 0 given). Front beams only by default: the
-/// rear beam on its rear wall (`FE_BEAM_FRONT=all`, measured 2026-11-30, rulebook §12.af) cost
+/// rear beam on its rear wall (`FE_BEAM_FRONT=all`, measured 2026-11-30, rulebook §12.ag) cost
 /// the 2007 Silverado's skin 5 triangles (C9 250 -> 245, band 247-433) and no frontal test reads
 /// it; `FE_BEAM_FRONT=0` gives none (a measurement).
 pub fn front_seeds(s: &Summary, cls: &Classification, g: usize, taken: &[DVec3]) -> Vec<DVec3> {
