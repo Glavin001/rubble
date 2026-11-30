@@ -428,8 +428,16 @@ pub fn winter_outstanding(b: f64, t: f64, e: f64, sigma_y: f64) -> f64 {
 }
 
 /// Each wall's ends (start, end) that are free: an open wall's end that meets no other wall in
-/// the section's graph (its vertex has no other edge).
-pub fn free_ends(sec: &Section) -> Vec<[bool; 2]> {
+/// the section's graph (its vertex has no other edge), is not held by steel the cut's part mask
+/// left out (`ctx.0`: the same plane cut with no mask; another part's wall within the cut's
+/// tolerance of the end) and is not at the window's edge (`ctx.1`, the half size: a wall that
+/// leaves the window goes on). Without `ctx` no end is free.
+pub fn free_ends(sec: &Section, ctx: Option<(&Section, [f64; 2])>) -> Vec<[bool; 2]> {
+    let Some((all, half)) = ctx else { return vec![[false; 2]; sec.walls.len()] };
+    let tol = super::cut::DEFAULT_TOL;
+    let held = |p: [f64; 2], part: u32| {
+        (0..2).any(|k| p[k].abs() >= half[k] - 2.0 * tol) || all.walls.iter().any(|w| w.part != part && w.segs().any(|(a, b)| seg_point(a, b, p).0 <= tol))
+    };
     let g = &sec.graph;
     let mut deg = vec![0usize; g.vertices];
     for e in &g.edges {
@@ -446,7 +454,8 @@ pub fn free_ends(sec: &Section) -> Vec<[bool; 2]> {
             let mine = || g.edges.iter().filter(move |e| e.wall == w);
             let first = mine().min_by(|a, b| a.s0.total_cmp(&b.s0));
             let last = mine().max_by(|a, b| a.s1.total_cmp(&b.s1));
-            [first.is_none_or(|e| deg[e.a] <= 1), last.is_none_or(|e| deg[e.b] <= 1)]
+            let (p0, p1) = (pl.pts[0], *pl.pts.last().unwrap_or(&pl.pts[0]));
+            [first.is_none_or(|e| deg[e.a] <= 1) && !held(p0, pl.part), last.is_none_or(|e| deg[e.b] <= 1) && !held(p1, pl.part)]
         })
         .collect()
 }
@@ -555,11 +564,12 @@ pub fn section_rate(index: &CutIndex, sec: &Section) -> f64 {
 
 /// A cut's steel as [`Piece`]s at the crush measure: Σ force over them is [`whole_force`]'s.
 pub fn pieces(index: &CutIndex, sec: &Section) -> Vec<Piece> {
-    pieces_at(index, sec, Measure::Crush)
+    pieces_at(index, sec, Measure::Crush, None)
 }
 
-/// A cut's steel as [`Piece`]s at `measure` ([`Measure`]).
-pub fn pieces_at(index: &CutIndex, sec: &Section, measure: Measure) -> Vec<Piece> {
+/// A cut's steel as [`Piece`]s at `measure` ([`Measure`]); `ctx` for its open walls' free edges
+/// ([`free_ends`]).
+pub fn pieces_at(index: &CutIndex, sec: &Section, measure: Measure, ctx: Option<(&Section, [f64; 2])>) -> Vec<Piece> {
     let hold = measure == Measure::Collapse;
     let g = &sec.graph;
     let stats: Vec<Stats> = (0..g.cells).map(|c| index.stats(&sec.walls, &all(sec), |(w, k)| g.seg_cell[w][k] == Some(c))).collect();
@@ -595,7 +605,7 @@ pub fn pieces_at(index: &CutIndex, sec: &Section, measure: Measure) -> Vec<Piece
     }
     let m = &index.mesh;
     let cos_turn = STRIP_TURN_DEG.to_radians().cos();
-    let free = if hold { free_ends(sec) } else { Vec::new() };
+    let free = if hold { free_ends(sec, ctx) } else { Vec::new() };
     let mut runs = out.len();
     for (w, pl) in sec.walls.iter().enumerate() {
         let p = pl.part as usize;

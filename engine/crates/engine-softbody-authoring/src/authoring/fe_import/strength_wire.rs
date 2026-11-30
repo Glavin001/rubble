@@ -276,6 +276,17 @@ pub fn cabin_bounds(cls: &Classification, index: &CutIndex, body_mask: &[bool]) 
     CabinBounds { front_z, rear_z, front_from, rear_from, crush_only: std::env::var("FE_CABIN_MEASURE").is_ok_and(|v| v == "crush") }
 }
 
+/// A cut's pieces at measure `m`: a holding cut's free edges judged against the same plane cut
+/// with no part mask (`strength::free_ends`).
+fn measured(index: &CutIndex, pl: &Plane, copt: &CutOptions, sec: &super::cut::Section, m: Measure) -> Vec<Piece> {
+    if m == Measure::Collapse {
+        let all = index.cut(pl, &CutOptions { half: copt.half, tol: copt.tol, connected: copt.connected, parts: None });
+        pieces_at(index, sec, m, Some((&all, copt.half)))
+    } else {
+        pieces_at(index, sec, m, None)
+    }
+}
+
 fn p50(mut v: Vec<f64>) -> f64 {
     if v.is_empty() {
         return 0.0;
@@ -504,7 +515,7 @@ fn along_car(d: &Draft, by_group: &BTreeMap<usize, (Vec<usize>, Vec<usize>)>, ma
     for (k, &z) in zs.iter().enumerate() {
         let pl = Plane::new(DVec3::new(w.c[0], w.c[1], z), DVec3::Z);
         let sec = index.cut(&pl, &copt);
-        let ps = pieces_at(index, &sec, cab.measure(z));
+        let ps = measured(index, &pl, &copt, &sec, cab.measure(z));
         rz.push(ps.iter().map(|p| p.force_n).sum::<f64>());
         rate.push(section_rate(index, &sec));
         for (&g, (chords, braces)) in by_group {
@@ -615,7 +626,7 @@ fn set_yields(d: &mut Draft, el: &[usize], masks: &[Vec<bool>], index: &CutIndex
             for f in SPAN_STATIONS {
                 let pl = Plane::new(pa + (pb - pa) * f, pb - pa);
                 let sec = index.cut(&pl, &copt);
-                let ps = pieces_at(index, &sec, cab.measure(0.5 * (pa.z + pb.z)));
+                let ps = measured(index, &pl, &copt, &sec, cab.measure(0.5 * (pa.z + pb.z)));
                 let cs = crossings(&pl, PARTITION_HALF, d, chords, SHARE_ALONG);
                 let bs = crossings(&pl, PARTITION_HALF, d, braces, 0.0);
                 let (got, lost) = partition(&ps, &cs, &bs);
@@ -777,7 +788,7 @@ fn stations(d: &Draft, el: &[usize], index: &CutIndex, w: &Window, n: usize, alo
     let cut = |z: f64| {
         let pl = Plane::new(DVec3::new(w.c[0], w.c[1], z), DVec3::Z);
         let sec = index.cut(&pl, &copt);
-        (pl, pieces_at(index, &sec, cab.measure(z)))
+        (pl, measured(index, &pl, &copt, &sec, cab.measure(z)))
     };
     let m = ((w.z[1] - w.z[0]) / BAY_STEP).ceil().max(1.0) as usize;
     let zs: Vec<f64> = (0..=m).map(|k| w.z[0] + (w.z[1] - w.z[0]) * k as f64 / m as f64).collect();
