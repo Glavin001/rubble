@@ -21,10 +21,6 @@ const qmul = (a, b) => vec4(
   b.xyz.mul(a.w).add(a.xyz.mul(b.w)).add(cross(a.xyz, b.xyz)),
   a.w.mul(b.w).sub(dot(a.xyz, b.xyz)),
 );
-const qnlerp = (q0, q1, a) => {
-  const aligned = select(dot(q0, q1).lessThan(0), q1.negate(), q1);
-  return normalize(mix(q0, aligned, a));
-};
 
 // The bodies view's colour of `slot` (fracture_draw.slang `slotColor`): hues a golden-ratio
 // step apart.
@@ -84,7 +80,6 @@ export async function createRenderer(device, canvas, simulation, scene, onShoot 
   const jointsPerCopy = simulation.jointBuffer && scene.jointCount ? scene.jointCount / (scene.copies || 1) : 0;
   const stride = scene.instanceStride || 0;
   const colorMode = uniform(0, 'uint');
-  const interpAlpha = uniform(1.0);
   const poseStream = simulation.poseDraw ? 1 : 0;
 
   // Threshold GPU-direct chunk indirection (used by range pages sharing the simulation device).
@@ -120,14 +115,16 @@ export async function createRenderer(device, canvas, simulation, scene, onShoot 
       const isChunk = id.greaterThan(uint(0)).and(id.lessThan(uint(tg.renderBodies)));
       const c = select(isChunk, id.sub(uint(1)), uint(0));
       const bSlot = tgChunkBody.element(c.add(uint(tg.chunkBodyOffset)));
-      const pCur = bodies.element(bSlot.mul(BODY_VEC4)).xyz;
-      const qCur = bodies.element(bSlot.mul(BODY_VEC4).add(1));
+      // Current solver pose only. BodyState words +5/+6 are initialPos/initialRot:
+      // the step's x⁻ scratch, and they stay at the upload default (origin, identity)
+      // on any body the solver did not predict (static, asleep, or reframed between
+      // steps). Mixing them with the live pose by the frame's leftover credit spins
+      // and teleports the whole structure. A real previous pose lives in a different
+      // row and is not a renderable pair with this step's principal axes.
+      const solverP = bodies.element(bSlot.mul(BODY_VEC4)).xyz;
+      const solverQ = bodies.element(bSlot.mul(BODY_VEC4).add(1));
       invI = bodies.element(bSlot.mul(BODY_VEC4).add(2));
       v = bodies.element(bSlot.mul(BODY_VEC4).add(3));
-      const pPrev = bodies.element(bSlot.mul(BODY_VEC4).add(5)).xyz;
-      const qPrev = bodies.element(bSlot.mul(BODY_VEC4).add(6));
-      const solverP = mix(pPrev, pCur, interpAlpha);
-      const solverQ = qnlerp(qPrev, qCur, interpAlpha);
       const f0 = tgFrames.element(bSlot.mul(uint(2)));
       const f1 = tgFrames.element(bSlot.mul(uint(2)).add(uint(1)));
       const sIdx = floatBitsToUint(f0.w);
@@ -228,8 +225,8 @@ export async function createRenderer(device, canvas, simulation, scene, onShoot 
     const bSlot = ballSlots.element(instanceIndex);
     const bActive = bSlot.notEqual(uint(0xFFFFFFFF));
     const bSafe = select(bActive, bSlot, uint(0));
-    const bPos = mix(bodies.element(bSafe.mul(BODY_VEC4).add(5)).xyz, bodies.element(bSafe.mul(BODY_VEC4)).xyz, interpAlpha);
-    const bRot = qnlerp(bodies.element(bSafe.mul(BODY_VEC4).add(6)), bodies.element(bSafe.mul(BODY_VEC4).add(1)), interpAlpha);
+    const bPos = bodies.element(bSafe.mul(BODY_VEC4)).xyz;
+    const bRot = bodies.element(bSafe.mul(BODY_VEC4).add(1));
     const bMat = new THREE.MeshStandardNodeMaterial({ roughness: 0.8, metalness: 0.05 });
     bMat.positionNode = select(bActive, bPos.add(qrot(bRot, attribute('position', 'vec3'))), vec3(0, -1e4, 0));
     bMat.normalNode = varying(normalize(cameraViewMatrix.mul(vec4(qrot(bRot, attribute('normal', 'vec3')), 0)).xyz));
@@ -247,14 +244,14 @@ export async function createRenderer(device, canvas, simulation, scene, onShoot 
       const d2 = desc.element(base.add(uint(2)));
       const d3 = desc.element(base.add(uint(3)));
       const dSlot = floatBitsToUint(d0.w);
-      const dPos = mix(bodies.element(dSlot.mul(BODY_VEC4).add(5)).xyz, bodies.element(dSlot.mul(BODY_VEC4)).xyz, interpAlpha);
+      const dPos = bodies.element(dSlot.mul(BODY_VEC4)).xyz;
       let dRot;
       if (isParticle) {
         const angle = length(dPos.sub(d1.xyz)).mul(d1.w).mul(0.5);
         const qTumble = vec4(d2.xyz.mul(sin(angle)), cos(angle));
         dRot = qmul(qTumble, d3);
       } else {
-        dRot = qnlerp(bodies.element(dSlot.mul(BODY_VEC4).add(6)), bodies.element(dSlot.mul(BODY_VEC4).add(1)), interpAlpha);
+        dRot = bodies.element(dSlot.mul(BODY_VEC4).add(1));
       }
       const scale = d0.xyz;
       const loc = attribute('position', 'vec3').mul(scale);
@@ -460,7 +457,9 @@ fn recordTrails(@builtin(global_invocation_id) gid: vec3u) {
       this.setDynamic(next);
       return true;
     },
-    setAlpha(alpha) { interpAlpha.value = alpha; },
+    // GPU-direct pages draw the current solver pose. The leftover-step fraction is
+    // not a blend against BodyState.initialPos (that pair teleports static pieces).
+    setAlpha(_alpha) {},
     setBallSlots(slots) { if (ballSlotBuf && slots?.byteLength) device.queue.writeBuffer(ballSlotBuf, 0, slots); },
     resetSplinters() {
       particleCount = 0; boxCount = 0;
