@@ -197,8 +197,8 @@ fn every_bank_resolves() {
     };
     let banks = b.banks(None).expect("every bank");
     // 107 fracture entries (6 of them the host's events', 5 the strike's plug) and 3 more
-    // for the free slots' scan, 3 log, 10 + 10 ingest.
-    assert_eq!(banks, 107 + 3 + 3 + 20);
+    // for the free slots' scan, 3 log, 11 + 11 ingest (the merge and the tile merge both).
+    assert_eq!(banks, 107 + 3 + 3 + 22);
     // The free slots' scan and the gated ingest take their own buffer in that slot.
     let scan = setup::BINDINGS
         .iter()
