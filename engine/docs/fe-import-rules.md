@@ -1209,3 +1209,78 @@ join); the centre tie alone 3.14; the heavy ones among the twelve nearest 3.0.
 **Tests.** `a_cradle_on_four_mounts_sags_under_the_limit` (`lump_sag::measure_k` on a cradle on
 four rail mounts: the rigid sag equals W / Σ k cos²θ, the solve sags at least that and under 2.5
 mm, and on its two front mounts alone more).
+
+### 12.aa Parts bolted to a lump; hub links at the FE joins (2026-11-29, `fe/next2`; built, measured, off)
+
+**Baseline of the merged branch** (`claude/fe-import-next` e5d62da79, `fe_convert --park 1`, the
+fast profile; this replaces the per-branch figures above, which no merged build had):
+
+| model | rules failing | parked 1 s (worst node) | P16 (largest) | Y1 judged |
+|---|---|---|---|---|
+| 2012 Camry | B2 (`bs9c`) | 1.44 mm (`lsubframefront12`) | 1.20 mm (engine) | 0.88-1.13 |
+| 2010 Yaris | C1 0.178, C9 count 189 (191-335) | 1.78 mm (`hd5r`) | passes | passes |
+| 2001 Taurus | B3 (`b7c`, `bprs4l`, `bprs4r`), C1 0.176, C9 count 203 (223-392), C9 edge 0.556 | 6.39 mm (`b51r`) | 1.17 mm (engine) | 0.76-1.07 |
+| 2020 Rogue | N9 0.228, C1 0.192, C9 edge 0.544, Y1 0.88-1.37, P16 3.06 mm (engine) | 3.44 mm (`eng3`) | 3.06 mm | 0.88-1.37 |
+| 2007 Silverado | N6 (6 over 5 cm), B2 (`b54r`), B3 (`bs16r`), C1 0.281, Y1 0.58-0.93 | 30.0 mm (`bds1l`, the bed's rear corner) | passes | 0.58-0.93 |
+
+The Camry's zero failed rules no longer holds on the merged branch (B2 at one skin node).
+
+**Parts bolted to a lump (`classify_parts::lump_bolts_on`, `FE_LUMP_BOLTS=1` or the hints' `"lump_bolts":
+true`).** Evidence, the Taurus deck: `f-mc-intakemanifold`, `mc-exhaustemanifold`, `MC - alternator
+mount.1`, `MC - engine mount 0 support 1`, `MC - engine support 1/2`, the oil and transaxle pans
+are bolted (`rigid_body`) to `engine_solids` and joined to no body part; they were the body's
+because the classification's step 4 joins a component to the body through any chain of joins
+(the manifolds to the catalysts, the catalysts to the exhaust pipe, the pipe to the floor by a
+`discrete` hanger spring). Three rules from the data, together:
+1. a welded component bolted (`rigid_body`, `extra_nodes`) to a lump's solid (or to a compact heavy
+   component) is that lump's own part, merged with every lump it is bolted to (the Taurus's
+   alternator and A/C compressor join the engine through their brackets);
+2. a component joined to the body or frame only by springs or joints is not the body's (the
+   exhaust hangs on hangers; its mass is trim);
+3. a lump hangs only on what its carrier holds (`hardware::fastened`: the carrier's own parts and
+   trim welded, bolted or pinned to them), never on trim the carrier carries as mass.
+
+What the rules remove, by the data (`FE_SAG_DEBUG` join clusters): the Taurus engine's body mounts
+on its own manifolds (`b19l/r`, 1.4 kg) and the exhaust flanges; the Taurus cradle's two rear "body
+mounts", which were its own anti-roll bar's bushings (the bar is joined to no body part: it was the
+body's trim by the trim rule); the Silverado engine's mounts on its drive shaft (`mc-driveshaft`,
+frame trim) and exhaust (`mc-exhaust-body`). What is left is the deck's: the Taurus engine on its
+right mount (`MC - engine mount 0` on the shock housing) and three cradle mounts, the cradle bolted
+to the body at its front only (12.t: its rear rests on the lower arms, which pivot on it); the
+Silverado engine on its two front mounts and the transmission mount.
+
+| model (on) | rules failing | parked 1 s | P16 |
+|---|---|---|---|
+| 2012 Camry | B2 (`bs7c`) | 1.24 mm | passes |
+| 2010 Yaris | B2 (`bs3c`), P16 | 6.60 mm (`lseatfrontfoambot24`) | 6.55 mm (a seat foam lump on two sites) |
+| 2001 Taurus | B3 (`b9c`, `bprs4l/r`), C9 count 218, C9 edge 0.545, P16 | 5.51 mm (`lsubframe4`) | 6.53 mm (cradle; carriers held 5.25, engine held 0.45) |
+| 2020 Rogue | C1 0.192, P16 | 6.11 mm (`bs8c`) | 2.65 mm (engine) |
+| 2007 Silverado | N6, B2 (`b54l/r`), B3 (`f7r`, `dfl3/r`), C1, C9 edge 0.352, Y1 0.58-1.01, P16 | 34.7 mm (`bds1l`) | 5.51 mm (engine: rigid 1.65 mm on its three mounts' 5e5 N/m beams) |
+
+N6 on the Taurus passes with all three rules (one body node, `b44c`, 5.9 cm off its surface, with
+rule 1 alone: the node the body's sample had put on the manifold moved). Not adopted: P16 fails on
+three models once the false mounts are gone, and the parks of the Yaris, Rogue and Silverado get
+worse. The P16 failures are true: what holds those lumps in the decks is not built.
+- **Taurus cradle**: the deck holds its rear on the lower control arms (`MC - a-arm_tube` to
+  `f-mech-controlarm-brkt-right`, joints at x ±0.41, z 0.01 and 0.35) and the tie rods, which the
+  coarse car's hubs do not reach (a lump is no hub carrier). Tried (`FE_HUB_CRADLE=1` with
+  `FE_HUB_JOINS=1`): the front hubs' links on the cradle's nodes, P16 3.32 mm (engine), parked
+  9.5 mm at `lsubframe2`: a lump's eight nodes stand at ± its second moments, not at the arms'
+  pivots, so the links to them lie flat. Needs the cradle as a subframe with nodes at its pivots.
+- **Silverado engine**: its three mounts are the deck's; the sag is the mount beams' 5e5 N/m (rigid
+  1.65 mm of 402 kg) and the engine's pitch about them. The rubber's rate is the rulebook's (P8 is
+  BOUNDED 32,000 N/m; §"Deviations"), not the deck's: the deck's mount solids (Blatz-Ko rubber) give
+  the rate, not read yet.
+- **Yaris seat**: the seat rails now belong to their seat frames; the foam lump hangs on two sites.
+
+**Hub links at the FE joins (`wheels::fe_mounts`, `FE_HUB_JOINS=1`).** Each hub's FE joins to a
+carrier part (its own parts or trim held fast, `hardware::fastened`, pins counted: a leaf spring's
+hanger tube is pinned to the frame's bracket), clustered within 0.15 m; when they stand both 0.3 m
+ahead of and behind the wheel's centre, each join's nearest carrier node (and the next nearest
+while under four) is the hub's link pool, reach 1.2 m, and the joins seed the sheet carrier. A
+strut top alone, or bushings on one side, keeps the fixed layout (on the Taurus front, links only
+at the strut tops parked 143 mm off). Silverado: the rear links land on `f7l` (z -2.69, the front
+hanger) and `f15l`/`f16l` (z -4.48/-4.24, the shackle) as the deck joins them, and the bed's and
+tailgate's rear rise further (parked 42.1 mm at `tk4r`, against 30.0 at `bds1l` with links within
+0.9 m of the axle; the Camry, whose hub joins do not span its wheels, is byte for byte unchanged): the rear's rise is not the support points but the frame's and bed's own
+bending (12.t: the ladder's rails give the lattice little depth). Not adopted.
