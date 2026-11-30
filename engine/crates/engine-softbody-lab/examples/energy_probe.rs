@@ -249,6 +249,12 @@ fn print_top(rises: &[Rise], top: usize, v0: &engine_softbody::explicit_beams::E
     }
 }
 
+/// --contact discrete|edge|continuous (edge, the crash suite default; continuous takes
+/// DAT_RESPONSE=vel for velocity contact).
+fn contact_flag(v: Option<String>) -> Result<Contact, String> {
+    Ok(v.map(|x| Contact::from_name(&x).ok_or(format!("no contact setting {x}"))).transpose()?.unwrap_or(Contact::Edge))
+}
+
 fn main() -> Result<(), String> {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let flag = |k: &str| a.iter().position(|x| x == k).and_then(|i| a.get(i + 1)).cloned();
@@ -268,10 +274,7 @@ fn main() -> Result<(), String> {
     let quiet = a.iter().any(|x| x == "--quiet");
     let wheels_dbg = a.iter().any(|x| x == "--wheels");
     let templates = engine_softbody_authoring::crash_templates::templates_for(&s)?;
-    // --contact discrete|edge|continuous (edge, the crash suite default; continuous takes
-    // DAT_RESPONSE=vel for velocity contact)
-    let contact = flag("--contact").map(|x| Contact::from_name(&x).ok_or(format!("no contact setting {x}"))).transpose()?.unwrap_or(Contact::Edge);
-    let built = s.build(&templates, Jitter::run(run), contact)?;
+    let built = s.build(&templates, Jitter::run(run), contact_flag(flag("--contact"))?)?;
     let mut r = CpuRunner::new(&built);
     let ledger = a.iter().any(|x| x == "--ledger");
     if ledger {
