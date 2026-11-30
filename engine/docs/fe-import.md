@@ -484,8 +484,8 @@ classification and naming are
    components (spot welds, weld beams, shared nodes, tied contacts) of the rest, the largest
    the body, the others by position (doors, hood, trunk, bumpers over 0.4 m2; heavy compact
    lumps; the rest the body's).
-5. **Render meshes** per (physics part, look); glass one mesh per pane (coincident laminate
-   layers one pane); lamps per side. Names as the generated cars' (`body`, `door_FL`,
+5. **Render meshes** per (physics part, look); glass one smooth pane per opening (below,
+   "Glass panes"); lamps per side. Names as the generated cars' (`body`, `door_FL`,
    `door_trim_FL`, `glass_door_FL`, `glass_windscreen`, `hood`, `trunk_lid`, `bumper_front`,
    `tyre_FL`, `rim_FL`, `brake_disc_FL`, `headlight_L`, ...; a side token last). No vertex is
    shared between meshes. Hidden triangles are dropped from the exterior and interior looks
@@ -605,6 +605,39 @@ classification and naming are
     `trim_black`, `chrome`, `lamp_lens` (white), `lamp_lens_red`, `interior_plastic`,
     `interior_fabric`, `metal_bare`, `metal_cast`; names as `engine-vehiclegen`'s where it has one.
 
+### Glass panes (2026-11-29, `blender_fe_visual_glass.py`)
+
+The decks' glass drawn like sheet metal read as dark, chopped-up material: laminates are two
+glass layers (and an interlayer) drawn as coincident meshes (the Camry's on one set of nodes,
+the deck's shell offsets), each decimated with facets to a few hundred triangles, their inner
+faces and rims showing through. Now, by rule, on every model:
+
+- **One pane per opening.** Glass parts of one physics part are one pane when over half the
+  nodes of either lie within 3 cm of the other's (laminate layers, however far apart; a door's
+  quarter light beside its window shares only an edge and stays apart). Glass by its material
+  that is seen from outside on under half its area is not a pane: black trim (the Rogue's
+  air-flow channels behind its grille, 0.01-0.15 seen), or not drawn when unseen.
+- **Its surface the outer layer's, resampled.** The layers' mean offset along the pane's
+  normal (off one quadratic through all of them) parts them: the outer half are the outer
+  layer (layers on one set of nodes are one surface). Its outline is the outer layer's FE
+  boundary (the opening's edge, its corners kept), resampled every 1.5 cm; inside it an even
+  grid every 4 cm in the pane's plane, triangulated (constrained Delaunay); each vertex put on
+  the outer layer's own FE surface (a ray along a polynomial height field's normal, degree 2-6;
+  at the very edge its nearest point). Nothing is decimated or welded: smooth by construction.
+  The grid coarsens only where the panes would take over 8 % of the budget (the 6,000-12,000
+  triangle box cars); the panes' triangles come off the budget before the rest is split.
+- **One closed solid, one material**: the inner face is the outer face moved back along its
+  vertex normals by the layers' and interlayers' summed thickness (at least 3 mm), a rim of two
+  triangles an outline edge; smooth shaded (the rim sharp). `glass` material as before.
+- **Names**: the laminated screen `glass_windshield` (the loader's laminated unit, which
+  cracks in its frame, and the renderer's screen glass, which draws the cracks), `glass_rear`,
+  `glass_door_FL`, `glass_door2_RL` (a door's second pane), `glass_quarter_L`, `glass_roof`
+  (a body pane facing within 11 degrees of up), `glass_tailgate`.
+- `visual.json`: each mesh's `glass` (true on every pane) and `pane`: its FE parts by layer,
+  the layers' offsets, the field's degree and fit, the grid, the share of vertices on the FE
+  surface, the largest angle between neighbouring outer faces, the thickness, and `poking`
+  (other meshes' vertices inside its slab).
+
 ### Checks (`visual.json`)
 
 Per mesh: triangles, vertices, FE triangles, open border edges before and after (of the
@@ -656,7 +689,11 @@ pairs; byte-identical geometry on the second run. Then the box car with a cabin
 a moulded plastic card with an armrest and a pocket ridge, the window regulator's steel
 between it and the door skin) at 12,000 triangles: the card is an interior mesh of its own
 (no steel in it), at the floor's density (2,920 outer triangles a m2 seen) and within 2 mm of
-its FE surface; every mesh closed. PASS, 7 s.
+its FE surface; every mesh closed. PASS, 7 s. Its glass (2026-11-29): a laminated windscreen
+of two 2.1 mm layers 2.86 mm apart and an interlayer, bowed 40 mm, and a bowed rear window:
+each opening one closed pane, every vertex on its outer FE layer, neighbouring faces within 3
+degrees, faces within 1.2 mm of the layer at the box's 162 mm grid; the windscreen one pane of
+both layers.
 
 ### Real models (2026-11-29, local, not committed; 300 k budget, the reduction's groups)
 
@@ -744,9 +781,31 @@ pieces ride its hub's part). A mesh with no such part is an error naming it. By 
 | mesh | fit |
 |---|---|
 | `rigid` (tyres, rims, brakes, lamps), a hub's meshes (four nodes), a lump whose own beams never yield | one frame (V4): `flexskin::bind_rigid`, or on four nodes the affine field of their tetrahedron (`bind::frame_bind`, anchored at the piece's centroid, or at the tetrahedron's when the piece is centred well outside it) |
-| glass | the volume fit within the glass bound, Σ\|A\| ≤ 3.0 (V3) |
+| glass | the volume fit over its opening's frame nodes (its ring, below) within the glass bound, Σ\|A\| ≤ 3.0 (V3); its row names its deform group (V5) |
 | outer paint (look `paint`) | a sheet over the part's outer-skin nodes (V2) within Σ\|A\| ≤ 3.0; where none exists, the volume fit below |
 | everything else | the volume fit over the part's nodes within Σ\|A\| ≤ 3.0; where none exists, a lump's meshes ride one frame and the others take the unbounded fit; one frame where no fit is well posed |
+
+**Glass (2026-11-29, `fe_import::glass`).** Glass is visual only: no structure, no collision of
+its own (the skin already spans the opening; unchanged). As the generated cars' panes:
+
+- **Ring**: the pane's part's nodes within 8 cm of the pane, grown 2 cm at a time to 30 cm until
+  12 beams that can yield or break join two of them (V5's count). A beam two panes want goes to
+  the pane nearer its middle; a pane left short grows on. Where a part has no nodes near an
+  opening's edge the ring stays short and the report says so (no node is added for glass).
+- **Deform group**: every ring beam carries the pane's group (its mesh's name) at trigger ratio
+  0.02 (the builder's screens; V5 0.005-0.05), through the coarse car's `deform_group` and the
+  generated cars' exporter; the pane's flexbody row names it. The loader's rule
+  (`skin::unit_states`, the solver's deform groups' rule) breaks the unit when a ring beam
+  breaks or its rest length moves past 2 %: a tempered pane is dropped and throws shards on the
+  page, the windscreen (`windshield`) is laminated and cracks in its frame (the page draws spider
+  cracks; it stays drawn).
+- **Binding**: the volume fit over the ring's nodes within the glass bound, so the pane
+  interpolates its frame (rigid motion exact) instead of the part's nodes across the body; where
+  the ring alone gives no fit (a door's window frame lies in one plane) the pool grows 10 cm at
+  a time along the part's nodes.
+- `fe_bind_check` judges the units every step (`UNIT name (kind): broken at T ms (the beam)`)
+  and drops a shattered pane from its film as the page does; the native film cannot draw the
+  laminated screen's cracks (its colours are fixed), so there the windscreen stays whole.
 
 Every fit reproduces the rest pose exactly (offsets measured with the quantised weights from
 the node positions the JBeam file holds, 0.1 mm) and any rigid motion of the nodes. Every
@@ -922,8 +981,7 @@ Open, in the order they matter:
   never reaches (the guard is 7 cm during a hit). The fix is the skin's coverage of the paint
   (rules §6 C1), not the binding.
 - **Groups**: seats, an axle beam and a crossmember assigned to hubs (above).
-- **Glass breaks**: the panes are not deform groups yet (V5): the coarse car's beams need a
-  `deform_group` around each pane.
+- ~~**Glass breaks**~~: done 2026-11-29 (each pane a deform group on its ring beams, above).
 - **Wheels do not spin**: tyres and rims ride the hub's frame (they steer and travel with it).
   Spinning needs the loader's raycast-wheel path (`skin::bind_raycast_wheels`) for skinned
   meshes, which the skinned visual skips today.

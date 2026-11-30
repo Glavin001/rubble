@@ -476,7 +476,7 @@ fn crash(dir: &Path, car: &Car) -> Result<(Vec<(String, f32, Vec<Vec3>)>, Vec<(V
     // the damage units (deform groups: panes, lamps) as the loader judges them, when the
     // crash's solver has the probe's beams
     let same_beams = built.fleet[0].beams.len() == car.vis.beam_rest0.len();
-    let mut first: Vec<Option<f32>> = vec![None; car.vis.units.len()];
+    let mut first: Vec<Option<(f32, String)>> = vec![None; car.vis.units.len()];
     let report = cr::run(&s, &templates, &built, 0, &mut CpuRunner::new(&built), &mut |x| {
         let p = x.pos[0].clone();
         let units = same_beams.then(|| {
@@ -486,7 +486,14 @@ fn crash(dir: &Path, car: &Car) -> Result<(Vec<(String, f32, Vec<Vec3>)>, Vec<(V
         if let Some(u) = &units {
             for (k, st) in u.iter().enumerate() {
                 if st.broken && first[k].is_none() {
-                    first[k] = Some(x.t);
+                    // the beam that broke it: broken, else the most yielded
+                    let u = &car.vis.units[k];
+                    let yielded = |j: u32| (x.beams[0][j as usize].rest - car.vis.beam_rest0[j as usize]).abs() / car.vis.beam_rest0[j as usize].abs().max(1e-6);
+                    let j = u.beams.iter().copied().max_by(|&a, &b| (x.beams[0][a as usize].broken, yielded(a)).partial_cmp(&(x.beams[0][b as usize].broken, yielded(b))).unwrap()).unwrap_or(0);
+                    let bm = &built.fleet[0].beams[j as usize];
+                    let name = |i: u32| car.desc.nodes.get(i as usize).map_or("?".to_string(), |n| n.name.clone());
+                    let how = if x.beams[0][j as usize].broken { "broken".to_string() } else { format!("yielded {:.1} %", 100.0 * yielded(j)) };
+                    first[k] = Some((x.t, format!("{}-{} {how}", name(bm.a), name(bm.b))));
                 }
             }
         }
@@ -519,8 +526,8 @@ fn crash(dir: &Path, car: &Car) -> Result<(Vec<(String, f32, Vec<Vec3>)>, Vec<(V
     }
     for (k, u) in car.vis.units.iter().enumerate() {
         let kind = ["tempered", "laminated", "lamp", "mirror"].get(u.kind as usize).unwrap_or(&"?");
-        match first[k] {
-            Some(t) => println!("UNIT {} ({kind}, {} beams, trigger {}): broken at {:.1} ms after impact", u.name, u.beams.len(), u.strain, (t - impact) * 1e3),
+        match &first[k] {
+            Some((t, by)) => println!("UNIT {} ({kind}, {} beams, trigger {}): broken at {:.1} ms after impact ({by})", u.name, u.beams.len(), u.strain, (t - impact) * 1e3),
             None => println!("UNIT {} ({kind}, {} beams, trigger {}): intact", u.name, u.beams.len(), u.strain),
         }
     }
