@@ -213,6 +213,24 @@ In lockstep the GPU sits idle 0.16–0.31 ms between steps: the host round trip,
 pipelined stepping hides. On native Metal the isolated sum is 0.3–0.9 ms larger than the
 whole step (each op alone starts with cold caches).
 
+### Re-run 2026-11-30 (`main` e7741257 plus this branch)
+
+`out/metal-profile/n30-*`. Lockstep GPU ms per step (rigid) or per 60 Hz frame (cars):
+
+| Scene | 2026-11-22 | 2026-11-30 | Note |
+|---|---|---|---|
+| Brick Ring 9k | 1.75 | 1.63 | still reproducible from one input |
+| Brick Ring 28k | 2.55 | 2.51 | still 7 end states from 7 runs of one input |
+| Box Pile 32k | 1.59 | 1.60 | |
+| Brick Ring 110k (54k–87k awake) | — | 8.60 | primal colour solve 31 %, dual 14 %, narrowphase_fresh 12 %, persist_list_copy 10 %; 5 end states from 5 runs |
+| cars:1 | 0.68 | 0.68 | |
+| cars:8 | 0.72 | **1.04** | same end state (hash 1ffd3d05), but now `explicit_beams_contact_wide_nosurf` instead of `explicit_beams_solo_wide_nosurf`: +44 % |
+| cars:64 / 64:wide | — | 1.99 / 1.99 | the contact kernel is 97 % |
+
+The cars:8 change happened on `main` between the two runs: eight cars 8 m apart, which
+never touch, now run the contact kernel. It is a lead, not a verdict: find the commit
+that moved them off the solo path, and check whether that was meant.
+
 ## Optimization opportunities (ranked)
 
 Leads with their evidence. Each needs a capture for its limiter before any change, and the

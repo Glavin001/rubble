@@ -18,6 +18,9 @@ Read `gpu-safe-runs` first. Every GPU run on the Mac goes through the machine's 
 `scripts/with-gpu-lock.py`. Other sessions queue on the same lock and a wait can take
 45 minutes or more, so run profiles in the background and wait on the PID. Outputs go to
 the repo's gitignored `out/`, never `/tmp`.
+Rust GPU binaries (`vehicle_lab`, tests, examples) take the lock themselves: never wrap
+a script that runs them (`matrix.py`) in `with-gpu-lock.py` without `RUBBLE_GPU_LOCK=0`
+inside, or it waits on itself until the time limit.
 
 ## Pick the tool by the question
 
@@ -28,6 +31,7 @@ the repo's gitignored `out/`, never `/tmp`.
 | Why is this kernel slow? (limiter, occupancy, per-line cost) | Xcode capture and shader profiler | `RUBBLE_CAPTURE_STEP=N RUBBLE_METAL_DEBUG_LIB=1 scripts/metal-profile.sh …`, then `open out/…gputrace` |
 | Where is the GPU idle, and where does the host wait? | Instruments Metal System Trace, summarized to text | `scripts/metal-trace.sh --name X -- <binary …>` writes `out/metal-trace/X/summary.txt` |
 | What does a browser frame cost: JS, WASM host, Dawn, GPU, draw? | Browser harness (headless system Chrome) | `tools/webgpu-profile/run.sh --page … --query … --name X --replay 15` |
+| Same vehicle state on Mac and CUDA, per kernel | Scenario matrix with `PROFILE_SPLIT=1` (Mac) and `--cuda` (Modal T4, hardware counters with `COUNTERS=1`) | `PROFILE_SPLIT=1 tools/scenario-matrix/run.sh [--cuda] perf=0 ROW` after `--make ROW` and `matrix.py --make-portable ROW` (`profiling-webgpu.md`) |
 | Did my change help, and where? | Diff two runs | `node tools/webgpu-profile/diff.mjs A/summary.json B/summary.json`; Metal: compare the `.json` files |
 | Is the change allowed in? | Scenario matrix and bit-for-bit ladder | `tools/scenario-matrix/run.sh SWITCH` (`AGENTS.md`) |
 

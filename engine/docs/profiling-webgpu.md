@@ -36,6 +36,42 @@ headless, visible, rAF 60 Hz, `crossOriginIsolated`. Runs are in `out/webgpu-pro
 | `narrowphase_defer_copy_persistent` | 1 | 0.55 | 4 % |
 | everything else (40 dispatches) | | ~1.3 | ~10 % |
 
+### Re-run 2026-11-30 (`main` e7741257 plus this branch)
+
+| Run | 2026-11-22 | 2026-11-30 |
+|---|---|---|
+| Ring110k, native wgpu, replay whole step | 13.19 ms | 12.44 ms (primal colour solve still 47 %) |
+| Ring110k, Chrome, GPU per step | 14.8 ms | 14.7 ms; `world.poll` still 2.35 of 3.0 ms JS a frame |
+| 8-car lab, native wgpu, GPU per step | 15.8 ms | 15.2 ms (vehicle frame 12.9 ms; one 443 ms step at t 7.9 s) |
+| 8-car lab, Chrome, GPU per step | 16.3 ms | 14.8 ms (vehicle frame 14.3 ms) |
+
+### The same vehicle states on three backends (2026-11-30)
+
+`tools/scenario-matrix/run.sh` with `PROFILE_SPLIT=1` replays one saved state per row, so
+these are the same work on each backend (rows `drive`, `pile8`, `bricks`; generated sedan,
+bit-exact on). GPU ms per 60 Hz frame (34 solver steps):
+
+| Row | Mac (wgpu on Metal) | CUDA (Modal T4) | Where the time goes |
+|---|---|---|---|
+| drive: one car, flat, 60 km/h | 3.34 | 3.89 | Mac: one wide kernel, 175 dispatches a frame. CUDA: self-collision list 26 %, wide step 17 %, self pairs 14 % |
+| bricks: one car into 60 bricks | 3.79 | 4.45 | the same shape as drive |
+| pile8: 8 cars piling up | 13.64 | 21.57 | **self-collision dominates on both**: Mac self step 42 % plus members' hits 15 %; CUDA `selfsplit_member_vv` 58 % (12.6 ms) |
+
+How to run it: `--make ROW`, then `matrix.py --make-portable ROW` (without the GPU-lock
+wrapper: `vehicle_lab` takes the lock itself), then `PROFILE_SPLIT=1 run.sh --cuda perf=0
+ROW` (Modal, about 6 minutes with the local nvcc build and $0.0015) and `PROFILE_SPLIT=1
+run.sh perf=0 ROW` (Mac). Both need the generated sedan (`out/gen/sedan_new`:
+`cargo run --release -p engine-softbody-lab --example vehicle_gen_rig -- sedan --out
+out/gen/sedan_new`).
+
+Leads from this table:
+- **Self-collision is the pile-up's cost on every backend** (55–60 % of the frame). It is
+  the first place to look for the 100-car derby.
+- **One car costs 3.3–3.9 ms a frame here**, against 0.68 ms for `metal_profile`'s
+  procedural car (367 nodes, no self-collision). The generated sedan is larger (548 nodes,
+  4,251 beams) and runs self-collision every step. Compare like for like before reading
+  this as a backend gap.
+
 ## Opportunities (ranked by evidence, none adopted)
 
 These are leads with their evidence. Each still needs a shader-profiler capture to name its
