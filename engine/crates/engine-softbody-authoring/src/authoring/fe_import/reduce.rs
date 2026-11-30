@@ -394,6 +394,14 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     super::bumper::budget(&cls, &mut budget);
     let outer: Vec<Vec<DVec3>> = surface.0.iter().map(|v| v.iter().filter(|x| x.kind != skin_surface::GLASS).map(|x| x.p).collect()).collect();
     let side = structure_seeds(&cls, &index, &outer, &budget, o.side_frame, &mut seeds, &mut tags);
+    // a bumper beam's nodes on its outer wall after its bolt sites (`bumper::front_seeds`)
+    for g in 0..cls.groups.len() {
+        let sites = seeds[g].clone();
+        for p in super::bumper::front_seeds(s, &cls, g, &sites) {
+            seeds[g].push(p);
+            tags[g].push("beam front wall".into());
+        }
+    }
     let need = |g: usize, have: &[DVec3]| -> usize {
         let sym = cls.groups[g].kind != Kind::Door;
         let pts = skin_surface::surface_nodes(&surface.0[g], have, &cls, g, sym, draft::MIN_BEAM, nodes::GROUND_CLEAR, nodes::SNAP);
