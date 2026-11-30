@@ -37,16 +37,13 @@ timing and restitution reported against NHTSA 8545 and 7520.
 | Branch | Pull request | What it is |
 |---|---|---|
 | `claude/crash-reference-suite` | none yet | The base: the crash reference suite and the generated sedan's strength change. 476 commits ahead of main. |
-| `claude/fe-import` | #165 | The converter as it stands. The Camry converts with zero failed rules. |
-| `claude/fe-import-next` | #166 | Continuing work, stacked on #165. This file lives here. |
+| `claude/fe-import` | #165, merged 2026-11-30 into the base | The converter as it stood then. |
+| `claude/fe-import-next` | #166, open, targets the base | Continuing work. This file lives here. |
 
-Work in flight when this was written, on local branches of one machine (not pushed; each
-lands on `claude/fe-import-next` when its agent reports):
+Work in flight when this was last updated (2026-11-30), on a local branch of one machine (not
+pushed; it lands on `claude/fe-import-next` when its agent reports):
 
-- `fe/next2`: the Taurus and Silverado rules (items 2 to 4 of "Open work" below).
-- `fe/glass`: one smooth pane per glazed opening that shatters (item 6).
-- `fe/cabin`: a measuring-only diagnosis of the cabin crumpling (item 1); it writes
-  `engine/docs/fe-import-cabin.md`.
+- `fe/glass`: one smooth pane per glazed opening that shatters (item 6 below).
 
 ## How to run it
 
@@ -87,9 +84,22 @@ Looking at a car:
 
 ## Where each model stands
 
-Measured 2026-11-29 on `claude/fe-import` (S11 at the model's own mass, one run; the limit
-for paint in the wall is 70 mm, for parked drift 5 mm). `claude/fe-import-next` has moved on
-from this (covers, hubs, the bed): its first full measurement is `fe/next2`'s item 1.
+Two tables. First, `claude/fe-import-next` itself, the branch to work on, measured
+2026-11-30 (`fe_convert --park 1`; no crash runs yet on this branch; rulebook 12.aa):
+
+| Model | Rules failing | Parked drift (worst node) |
+|---|---|---|
+| Camry | B2 (one skin node, `bs9c`) | 1.44 mm |
+| Yaris | C1 0.178; C9 count 189 (band 191-335) | 1.78 mm |
+| Taurus | B3 (`b7c`, `bprs4l`, `bprs4r`); C1 0.176; C9 count 203 (band 223-392); C9 edge 0.556 | 6.39 mm (`b51r`) |
+| Rogue | N9 0.228; C1 0.192; C9 edge 0.544; Y1 0.88-1.37; P16 3.06 mm (engine) | 3.44 mm |
+| Silverado | N6 (6 nodes); B2 (`b54r`); B3 (`bs16r`); C1 0.281; Y1 0.58-0.93 | 30.0 mm (`bds1l`, the bed's rear corner) |
+
+Note the Camry: it had zero failed rules on `claude/fe-import` and has one here (a skin node
+in no tetrahedron, from the cover and hub changes). Fix that first; it is the reference car.
+
+Second, `claude/fe-import` as merged in #165, with its crash numbers (2026-11-29; S11 at the
+model's own mass, one run; the limit for paint in the wall is 70 mm, for parked drift 5 mm):
 
 | Model | Rules failing | Parked drift | Crush | Restitution | Paint in the wall at 60 ms |
 |---|---|---|---|---|---|
@@ -110,31 +120,54 @@ The analysis is `engine/docs/fe-import-camry-nhtsa.md`.
 ## Open work, in order of value
 
 1. **The cabin crumples.** The owner's observation: the passenger cell bends "like a can",
-   not just the front. Measured: 20-40 % of cabin beams take a permanent set and the cabin
-   absorbs 8-41 kJ; the real Camry's cabin is nearly intact. Part is the accepted 2 kHz
-   softness (elastic flex and spring-back). The suspect part: rule Y5 (cabin's weakest section
-   over the front's peak) was changed from "at least 2" to each model's own measured ratio,
-   which came out at 1.21 (Camry) and 0.28-0.59 (the other four). That contradicts how cars
-   are built, so the cabin-strength estimate is probably too low: it counts closed sections
-   over 30 kN only, counts no closed door across a door opening, and treats floor, tunnel,
-   roof and cross members as separate strips. `fe/cabin` is measuring this; act on its doc.
-2. **Taurus cradle sag (P16, 2.72 mm against 2.5).** Cause known: the engine's bolted
-   accessories (intake and exhaust manifolds, alternator mount, a mount support) are classified
-   as body, so the engine's links land on light body nodes. Fix: a part bolted to a lump's
-   solids and not welded to the body belongs to that lump (`classify_parts.rs`). With that
-   done by a hint the sag is 1.70 mm, but N6 then fails: find why.
-3. **Taurus's last strength station (Y1, 0.74 at z -2.48).** The missing steel is open
-   sections (roof side rails at the C pillars, the rear floor's middle). `members::open_sections`
-   exists behind `FE_OPEN_MEMBERS=1`, off, because the body's structure share is used up by
-   hardware sites (31 units are mounts of nine light lumps). Rejected: seeding light lumps'
-   mounts after the members (the Yaris seat frames then sag 5.3 mm). Item 2 frees some of
-   those nodes: re-measure first.
-4. **Silverado.** The bed is its own part (rule W8 and section 12.t) but has no count band
-   of its own (`budget.rs`). The frame's rear rises when parked: the rear hub links land near
-   the axle instead of at the leaf springs' hanger and shackle; put each hub's links at the FE
-   joins (`wheels.rs`). N6, B2 (`b54r`), B3 (`bs16r`) on body nodes are not traced. The deck
-   welds one rear door shut (noted in the report); a waiver by name is possible if a node's
-   failure truly comes from that.
+   not just the front. Diagnosed in `engine/docs/fe-import-cabin.md` (tools `fe_cabin.rs`,
+   `fe_cabin*.py`, `fe_cabin_run.sh`): the accepted 2 kHz softness explains only 6-18 mm of
+   the peak motion; the rest is two conversion faults. Residual door-opening shortening is
+   29-151 mm and toe-pan intrusion 32-108 mm on the five, against the generated sedan's
+   39 and 0 mm. Fixes, in this order, each judged on that doc's tables:
+   a. **Cabin members at their collapse force, not the mean crush force** (`strength.rs`,
+      `strength_wire.rs`; rules Y1, Y4). The mean crush force is the force of a member already
+      folding, about a third of the force at which it starts to fold. Compression:
+      yield stress x effective width x gauge (Winter); bending members (sill, pillars, roof
+      rail): yield stress x plastic section modulus. Keep the mean crush force for the crush
+      members ahead of the firewall. Measured with cabin yields x 3 on the Camry: door-opening
+      residual 29 to 4 mm, toe pan 39 to 8 mm.
+   b. **Tension yield at yield stress x area**, set separately from compression (tension does
+      30-60 % of the Camry's cabin plastic work today, at the compressive crush force).
+   c. **Boxed side frames**: sills and pillars as inner and outer node rows with gussets at
+      the joints (`members.rs`, `nodes.rs`). Today they are single lines of nodes, so the cabin
+      depends on its doors: doors removed, the Camry's door opening goes 29 to 222 mm, the
+      sedan's 39 to 88 mm. Check: doors removed within 2 x doors on.
+   d. **Rule Y5**: revert the changed band (each model's own ratio); "at least 2" was nearer
+      the truth. Replace it with each cabin station's collapse capacity (doors counted through
+      hinges and latch) at least 1.25 x the front's peak force times the share of mass behind
+      that station, plus residual gauges inside the IIHS "good" band.
+   e. The crash-rate factor (below) after a to c.
+   Not explained yet: the Yaris dash (252 mm residual) and the Silverado's toe-pan rise
+   (253 mm). The paint binding may show up to 3 x the nodes' relative motion on body and
+   door meshes (amplification 2.7-3.0): measure it per vertex before changing it.
+2. **Parts bolted to a lump are the lump's** (rulebook 12.aa). Built, off by default
+   (`FE_LUMP_BOLTS=1` or `"lump_bolts": true` in a hints file): a welded component bolted to
+   a lump's solid is that lump's; a component joined to the body only by springs or joints
+   (an exhaust on its hangers) is trim; a lump hangs only on what its carrier holds fast.
+   It removes false mounts (the Taurus engine on its own manifolds, the Taurus cradle on its
+   anti-roll bar bushings, the Silverado engine on its drive shaft). It is off because with
+   the false mounts gone the lump-sag rule P16 fails on three models: what really holds those
+   lumps is not built. Needed before it can go on: a cradle built as a subframe with nodes at
+   its control-arm pivots, so the hubs can link to it (Taurus); the engine-mount beam rate
+   from the deck's rubber instead of the converter's 5e5 N/m (Silverado); the Yaris seat foam
+   lump on more than two sites.
+3. **Taurus.** Y1 and P16 pass on this branch (0.76-1.07; 1.17 mm). Open: B3 on three nodes
+   (two are the rear cover's wrap-round ends: put both strip edges at the wrap end into the
+   cover's placement), parked drift 6.4 mm at a strut-tower top, and the skin (item 5).
+   `members::open_sections` (`FE_OPEN_MEMBERS=1`, off) stays unused while Y1 passes.
+4. **Silverado.** The bed is its own part (rule W8, section 12.t) but has no count band of
+   its own (`budget.rs`). It parks 30 mm off at the bed's rear corner. Hub links at the FE
+   joins (leaf-spring hanger and shackle) are built, off (`FE_HUB_JOINS=1`): with them the
+   rear rises more (42 mm), so the cause is the frame's and bed's own bending, not where the
+   hub is held. N6, B2 (`b54r`), B3 (`bs16r`) on body nodes and Y1 (0.58-0.93, new since the
+   bed became its own part) are not traced. The deck welds one rear door shut (noted in the
+   report); a waiver by name is possible if a node's failure truly comes from that.
 5. **Skin coverage on the Rogue and Taurus (C1, C9).** These come from the bodies, not the
    covers: too few body nodes on the outer surface behind the rear wheels and at the rear
    doors. Restricting the fill nodes to the outer surface changed nothing (they already sit
@@ -157,9 +190,10 @@ The analysis is `engine/docs/fe-import-camry-nhtsa.md`.
 - **The decks' crash-rate factor** on steel strength (rule Y2, about 1.4 at crash speed) is off
   by default, following the generator. With it on the Camry's crush and timing land on the
   tests. Recommendation: turn it on for converted cars and put the rate into rule Y1's band.
-- **Merging `claude/crash-reference-suite` to main.** #165 targets it, not main. It changes
-  the generated sedan's default crash character, which left sedan tests failing that are now
-  listed in `engine/tests-expected-failures.txt` with their cause.
+- **Merging `claude/crash-reference-suite` to main.** #165 merged into it, not into main, and
+  it has no pull request of its own. It changes the generated sedan's default crash character,
+  which left sedan tests failing that are now listed in `engine/tests-expected-failures.txt`
+  with their cause.
 - **Whether converted cars may ever be shipped.** They are derivatives of models with no
   stated licence; the suggestion is to ask NHTSA and CCSA in writing. A converted Camry is
   about 117 MB, 106 MB of it the paint binding, which is stored uncompressed.
