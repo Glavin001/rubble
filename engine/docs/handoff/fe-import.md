@@ -43,8 +43,7 @@ timing and restitution reported against NHTSA 8545 and 7520.
 Work in flight when this was last updated (2026-11-30), on a local branch of one machine (not
 pushed; it lands on `claude/fe-import-next` when its agent reports):
 
-- `fe/cabinfix`: cabin members at their collapse force, tension yields, rule Y5 rewritten
-  (item 1a, 1b and 1d below).
+- none: every agent's branch is merged. Start from "Open work" below.
 
 ## How to run it
 
@@ -123,30 +122,38 @@ The analysis is `engine/docs/fe-import-camry-nhtsa.md`.
 1. **The cabin crumples.** The owner's observation: the passenger cell bends "like a can",
    not just the front. Diagnosed in `engine/docs/fe-import-cabin.md` (tools `fe_cabin.rs`,
    `fe_cabin*.py`, `fe_cabin_run.sh`): the accepted 2 kHz softness explains only 6-18 mm of
-   the peak motion; the rest is two conversion faults. Residual door-opening shortening is
-   29-151 mm and toe-pan intrusion 32-108 mm on the five, against the generated sedan's
-   39 and 0 mm. Fixes, in this order, each judged on that doc's tables:
-   a. **Cabin members at their collapse force, not the mean crush force** (`strength.rs`,
-      `strength_wire.rs`; rules Y1, Y4). The mean crush force is the force of a member already
-      folding, about a third of the force at which it starts to fold. Compression:
-      yield stress x effective width x gauge (Winter); bending members (sill, pillars, roof
-      rail): yield stress x plastic section modulus. Keep the mean crush force for the crush
-      members ahead of the firewall. Measured with cabin yields x 3 on the Camry: door-opening
-      residual 29 to 4 mm, toe pan 39 to 8 mm.
-   b. **Tension yield at yield stress x area**, set separately from compression (tension does
-      30-60 % of the Camry's cabin plastic work today, at the compressive crush force).
-   c. **Boxed side frames**: sills and pillars as inner and outer node rows with gussets at
-      the joints (`members.rs`, `nodes.rs`). Today they are single lines of nodes, so the cabin
-      depends on its doors: doors removed, the Camry's door opening goes 29 to 222 mm, the
-      sedan's 39 to 88 mm. Check: doors removed within 2 x doors on.
-   d. **Rule Y5**: revert the changed band (each model's own ratio); "at least 2" was nearer
-      the truth. Replace it with each cabin station's collapse capacity (doors counted through
-      hinges and latch) at least 1.25 x the front's peak force times the share of mass behind
-      that station, plus residual gauges inside the IIHS "good" band.
-   e. The crash-rate factor (below) after a to c.
-   Not explained yet: the Yaris dash (252 mm residual) and the Silverado's toe-pan rise
-   (253 mm). The paint binding may show up to 3 x the nodes' relative motion on body and
-   door meshes (amplification 2.7-3.0): measure it per vertex before changing it.
+   the peak motion; the rest is conversion faults.
+   - **Done (2026-11-30, section 8 of that doc, rulebook 12.ab):** members between the
+     firewall and the rear bulkhead hold at their collapse force (Winter's effective width;
+     2 M_p / depth where chords carry bending), the rest still crush at the mean crush force
+     (`strength.rs`, `strength_cabin.rs`; `FE_CABIN_MEASURE=crush` gives the old measure for
+     measuring). Rule Y5 is back to a real check: every cabin station's capacity at least
+     1.25 x the front's peak force x the share of mass behind it (Camry 4.07, Yaris 2.62,
+     Taurus 1.94, Rogue 2.65 pass; Silverado 0.83 fails). Residual door-opening shortening,
+     before to after: Camry 29 to 8 mm, Yaris 96 to 64, Taurus 2 to 0, Rogue 151 to 52,
+     Silverado 69 to 56. The generated sedan's is 39.
+   - **Open, in order:**
+     a. **Boxed side frames**: sills and pillars as inner and outer node rows with gussets at
+        the joints (`members.rs`, `nodes.rs`). They are single lines of nodes, so the cabin
+        depends on its doors (doors removed, the Camry's opening goes to 222 mm, the sedan's
+        to 88) and the door opening's peak is still 50-175 mm, mostly elastic. Check: doors
+        removed within 2 x doors on.
+     b. **Tension yield** at yield stress x area, separate from compression. Blocked on a
+        decision: a JBeam NORMAL beam has one `beamDeform` for both; a separate tension value
+        is read only through the crush law, which the GPU upload refuses. It needs a JBeam
+        key for tension that every backend reads, or the crush law on the GPU. Owner's call
+        (it touches the loader and kernels).
+     c. **Yaris dash and toe pan** (dash residual 230 mm): not traced; perhaps its firewall
+        boundary, 0.23 m behind the axle, leaves dash members on the crush side.
+     d. **Silverado**: the station behind its firewall carries 487 kN in the coarse car against
+        1,088 kN of real sections: members there have no chords (placement). It fails Y5 and
+        Y1 (floor 0.39) for that reason.
+     e. The crash-rate factor (below) after a.
+   With the stronger cabin the Camry at the tests' mass crushes 0.59 / 0.61 m with maximum
+   crush at 69 / 70.5 ms and restitution 0.19 (NHTSA: 0.663 / 0.685 m, 71 / 76 ms,
+   0.095 / 0.057): crush moved away from the tests, timing onto them. Nothing was tuned.
+   The paint binding may show up to 3 x the nodes' relative motion on body and door meshes
+   (amplification 2.7-3.0): measure it per vertex before changing it.
 2. **Parts bolted to a lump are the lump's** (rulebook 12.aa). Built, off by default
    (`FE_LUMP_BOLTS=1` or `"lump_bolts": true` in a hints file): a welded component bolted to
    a lump's solid is that lump's; a component joined to the body only by springs or joints
