@@ -3,7 +3,7 @@
 Written 2026-11-29 for whoever continues the converter from public finite-element (LS-DYNA)
 vehicle models to Rubble node-beam cars. Read this first, then `engine/docs/fe-import.md`
 (how it works) and `engine/docs/fe-import-rules.md` (the rulebook; section 12 records every
-measurement, decision and rejected attempt, newest entries last by letter: 12.s to 12.ak).
+measurement, decision and rejected attempt, newest entries last by letter: 12.s to 12.al).
 
 ## The goal
 
@@ -59,6 +59,17 @@ Taurus's B3 (`FE_SNAP_B3=1 FE_SKIN_UNHELD=1`) are off by default. Corrected by t
 Taurus's B3 fixes do add energy (0-22 J to 32-108 J). See "Fix plan" below.
 
 ## Fix plan (2026-11-30, after the re-evaluation on merged main; rulebook 12.ak)
+
+**Progress on it (same day, rulebook 12.al).** Step 2 is done and it found the cause: 12.ag's
+front-wall seeds on a beam group that also holds the radiator support (Yaris, Silverado). They
+are now limited to groups as deep as a beam (`BEAM_DEPTH_MOST`), on by default: the Yaris is back
+to 0, 0, 0, 15.2 J, and **with `FE_SKIN_FIT=1` it has no failed rule and creates no energy in
+four runs of four**. The Taurus with `FE_SKIN_FIT=1 FE_SNAP_B3=1 FE_SKIN_UNHELD=1` has no failed
+rule either, and creates 27-55 J in every run (light front cover nodes thrown 78-94 mm by the
+position step), so the three switches stay off by default. Step 1 (the mount-node mass rule) is
+not built: with step 2's fix the Yaris no longer needs it, and it stays a known gap. **Open for
+the owner:** turn the skin fit on by default (Yaris clean; Taurus 0-22 J -> 0-151 J), or hold it
+for the solver fix.
 
 What was confirmed: the rules that fail are converter work; what blocks turning the built fixes
 on is energy created in the wall crash, and that has **two** causes, one in the solver and one

@@ -2052,3 +2052,57 @@ the anti-roll bar switching on at a landing, is the candidate). On the GPU veloc
 runs at about 1 s a frame and has no lab control (#163).
 
 The plan that follows from this is in `docs/handoff/fe-import.md`, "Fix plan".
+
+### 12.al Front-wall nodes only on a group as deep as a beam: the Yaris's energy was 12.ag's (2026-11-30)
+
+**Found** (the fix plan's step 2: the Yaris converted and probed with each later placement
+change off; S11, `energy_probe`, synchronised energy's rise in a step, four runs):
+
+| Yaris | energy (J) | at |
+|---|---|---|
+| as converted (12.ag's front-wall seeds on) | 419, 370, 379, 382 | 167-187 ms |
+| `FE_BEAM_FRONT=0` | 0, 0, 0, 15.2 | 440.5 ms (12.ae's door node) |
+| `FE_SKIN_SNAP=0` | 0, 198, 338, 130 | 170 ms |
+| both off | 6.8, 7.1, 5.7, 0 | 442-459 ms |
+
+So 12.ag's rule 2 (the front beam's count onto its front wall) took the Yaris from 15 J in one
+run of four to about 400 J in every run. 12.ag's own table had the signs (the Yaris's time of
+maximum crush 74 -> 83 ms, its deepest node 5.5 -> 10.8 mm, paint 33 -> 36 mm: no gain) and its
+energy was read at the 4 ms samples only (0 J), which this fault never shows.
+
+**Why.** The Yaris's and the Silverado's `bumper_beam_F` group is the beam *and the radiator
+support* (the deck welds them): its bins' median depth is 0.249 m and 0.282 m, against 0.067 m
+(Camry) and 0.056 m (Rogue), where the group is the beam alone. Seeds on the front wall moved the
+support's nodes to the beam's face, and the body's support node `b8l` (0.29 kg, eight mounts and
+latches, 12.ak) was left where the cover is pushed through it.
+
+**The rule as built** (`bumper::front_seeds`, `BEAM_DEPTH_MOST` 0.15 m): a group whose bins'
+median depth is past 0.15 m gets no front-wall seeds (`FE_BEAM_FRONT=deep` seeds it all the
+same; `FE_BEAM_FRONT_DEBUG` prints the depths). The bound lies between the two kinds measured
+(beams 5-9 cm, beam and support 25-28 cm); a third kind would need its own evidence.
+
+**Measured** (four S11 runs; `fleet_accept.py` convert, check, s11):
+
+| car | failed rules | energy a step (J) | paint in the wall | parked | crush, t max, restitution |
+|---|---|---|---|---|---|
+| Camry, Taurus, Rogue | as before | as before | as before | as before | byte for byte the same car |
+| Yaris | C1 C9 -> C1 C9 | 419 370 379 382 -> 0 0 0 15.2 | 36 -> 33 mm | 1.76 -> 1.78 mm | 0.67 m, 83 ms, 0.25 -> 0.66 m, 74 ms, 0.25 |
+| Yaris, `FE_SKIN_FIT=1` | **none (112 of 112)** | 485 369 415 428 -> **0 0 0 0** | 35 mm | 1.82 mm | 0.66 m, 76 ms, 0.26 |
+| Silverado | N6 B3 C1 Y1 Y5 -> same | 0 0 0 0 -> 7.6 0.2 0.5 6.0 (at 411-493 ms) | 42 -> 40 mm | 22.73 -> 22.81 mm | 0.79 m, 77 ms, 0.20 -> 0.76 m, 72 ms, 0.23 |
+
+The Silverado is back at 12.ae's 7.6 J (late, at a landing; not traced: 12.ae's mechanism 2 is
+the candidate). **The Yaris with the skin fit is the second car that meets every acceptance
+criterion**, and the fit is still off by default, for the Taurus:
+
+| Taurus (no front beam group; unchanged by this rule) | failed rules | energy a step (J) | parked | paint |
+|---|---|---|---|---|
+| default | B3 C1 C9 C9-edge | 0.6, 0, 21.7, 0 | 6.36 mm | 55 mm |
+| `FE_SKIN_FIT=1` | B3 | 0, 151, 30, 0 | 4.75 mm | 55 mm |
+| `FE_SKIN_FIT=1 FE_SNAP_B3=1 FE_SKIN_UNHELD=1` | **none (108 of 108)** | 38, 55, 39, 27 | 4.72 mm | 53 mm |
+
+The Taurus has no failed rule with the three switches on, and creates 27-55 J in every run:
+front cover nodes (`bpf8l`, `bpf12l`, `bpf4c`: 0.20-0.34 kg, on the skin, sum k/m 8.6e6-9.2e6)
+moved 78-94 mm in one step by the position step, 220-300 mm from any other part's triangle. With
+no front beam group its cover meets the wall itself. This is the solver's fault of 12.ae with
+nothing of the conversion's left to move; the fit stays off by default until that is fixed or
+the owner decides otherwise (a default that creates energy, deciding-tradeoffs rule 1).
