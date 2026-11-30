@@ -20,7 +20,9 @@ use glam::DVec3;
 pub const REACH_PAD: f64 = 0.02;
 
 /// The nearest outer sample of `og` to `p` inside the cell `lo`..`hi` grown by
-/// [`REACH_PAD`], or `None` when the cell has no outer wall. A node on the centre plane
+/// [`REACH_PAD`] and on `p`'s own half of the cell along each axis where `p` stands off the
+/// middle (a Silverado A-pillar's lower node crossed its 25 cm cell to the upper one's wall,
+/// rulebook 12.ah), or `None` when the cell has no outer wall there. A node on the centre plane
 /// stays on it: only samples within [`SNAP`] of the plane count, and its `x` is kept.
 pub fn place(p: DVec3, lo: DVec3, hi: DVec3, og: &Grid) -> Option<DVec3> {
     let (a, b) = (lo.min(hi) - DVec3::splat(REACH_PAD), lo.max(hi) + DVec3::splat(REACH_PAD));
@@ -31,6 +33,12 @@ pub fn place(p: DVec3, lo: DVec3, hi: DVec3, og: &Grid) -> Option<DVec3> {
     og.within(centre, r, |i, _| {
         let q = og.pts[i as usize];
         if q.cmplt(a).any() || q.cmpgt(b).any() || (mid && q.x.abs() >= SNAP) {
+            return;
+        }
+        // the node keeps its own half of the cell where it stands at a wall: a station's lower
+        // node stays low and its upper one high, so the truss keeps its depth
+        let (c, e) = (0.5 * (lo + hi), (hi - lo).abs());
+        if (0..3).any(|k| e[k] > 2.0 * REACH_PAD && (p[k] - c[k]).abs() > 0.25 * e[k] && (q[k] - c[k]) * (p[k] - c[k]) < 0.0) {
             return;
         }
         let d = q.distance(p);

@@ -423,7 +423,14 @@ pub fn seeds(cls: &Classification, index: &CutIndex, outer: &[Vec<DVec3>], count
         // node on other steel above stays there
         // with `outer_wall`, a node in its own cell on the cell's outer wall, where it has one
         let tally = std::cell::RefCell::new(super::outer_wall::Tally::default());
-        let wall = |p: DVec3, c: &Cell| if let (true, Some(og)) = (outer_wall, og) { tally.borrow_mut().add(p, super::outer_wall::place(p, c.lo, c.hi, og)) } else { p };
+        let wall = |p: DVec3, c: &Cell| {
+            let Some(og) = og.filter(|_| outer_wall) else { return p };
+            let q = super::outer_wall::place(p, c.lo, c.hi, og);
+            if debug && q.is_some() {
+                eprintln!("  outer wall: {:?} -> {:?} in a cell of {:?}", p.to_array().map(|x| (x * 100.0).round() / 100.0), q.unwrap().to_array().map(|x| (x * 100.0).round() / 100.0), (c.hi - c.lo).abs().to_array().map(|x| (x * 100.0).round() / 100.0));
+            }
+            tally.borrow_mut().add(p, q)
+        };
         let pair = |c: &Cell, axis: usize| {
             let up = if c.up.y > c.hi.y + 0.01 { c.up } else { wall(outer_side(c.up, c, axis, og), c) };
             (wall(outer_side(lower(c, axis), c, axis, og), c), up)
