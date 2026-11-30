@@ -42,6 +42,7 @@ pub mod skin_hull;
 pub mod skin_front;
 pub mod skin_mesh;
 pub mod skin_nodes;
+pub mod skin_fit;
 pub mod skin_snap;
 pub mod skin_surface;
 pub mod skin_voxels;

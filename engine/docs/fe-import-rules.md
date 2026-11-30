@@ -1916,3 +1916,39 @@ their cell already stand within 1-4 cm of it, so moving them adds no skin: far f
 is exhausted as a way to C1 and C9 at this node count.** What is left is the owner's decision
 (handoff, "Decisions waiting"): a band for converted cars set from evidence, or a node count
 above N2.
+
+### 12.ai The body's skin fitted to C1 and C9: clears the Yaris, creates energy; built, OFF (2026-11-30)
+
+The owner's go-ahead (2026-11-30) was to give the body the nodes its skin lacks. Measured
+first with a count by hand (`FE_BODY_SKIN_EXTRA=n`: n more body nodes, surface nodes only):
+
+| model | extra | C1 p99 (band <= 0.127 m) | C9 count | C9 edge p50 (band 0.36-0.54) |
+|---|---|---|---|---|
+| Yaris | 0 / 16 / 24 / 32 / 40 | 0.178 / 0.118 / 0.118 / 0.123 / pass | 189 fail / 215 / 231 / 239 / pass | 0.50 / 0.429 / 0.364 / 0.353 fail / 0.330 fail |
+| Taurus | 0 / 40 / 50 / 60 / 70 | 0.176 / 0.159 / 0.084 / 0.084 / pass | 203 fail / pass | 0.556 fail / pass / 0.369 / 0.347 fail / 0.319 fail |
+| Rogue | 0 / 40 / 50 / 58 / 70 | 0.192 / 0.136 / 0.127 / 0.127 / pass | pass | 0.544 fail / pass / 0.344 fail / 0.326 fail / 0.320 fail |
+| Silverado | 0 / 40 / 70 | 0.281 / 0.285 / 0.309 | - | 0.36 / 0.294 fail / 0.266 fail |
+| Camry | 0 / 40 / 70 | pass | pass | pass / 0.346 fail / 0.304 fail |
+
+So the count that meets coverage is each body's own, the window is narrow (too many nodes and
+the skin's edges fall under C9's band), the Rogue has no count that passes both (C1 reaches its
+band at 50, the edge leaves its band before 50), and the Silverado's coverage does not depend on
+the count (its worst surface is where no node may stand: see handoff item 4).
+
+**The fit (`skin_fit.rs`, `FE_SKIN_FIT=1`):** the body takes the fewest surface nodes past its
+count, in steps of 4 up to 60, with which C1 and both C9 rows pass; N1 and N2 are judged on the
+count without them (the bands count a shell; a converted body also carries 32-59 inside member
+nodes, 12.af); when no count passes all three the car is as built. Result: Yaris 8 nodes, **no
+failed rule** (112 of 112), parked 1.82 mm, paint in the wall 36 mm; Taurus 44 nodes, B3 alone,
+parked 6.36 to 4.75 mm, paint 55 mm; Rogue, Silverado, Camry unchanged. A model with no passing
+count pays for the search: 16 reductions (Rogue 243 s, Silverado 332 s on a loaded machine).
+
+**Why it is off.** S11 with the fitted cars (crash_ref 2 runs, energy_probe 4): Yaris crush
+0.67 m, 84 ms (74 before), restitution 0.25, and **260-350 J created in one step in four runs
+of four** (at 169-171 ms, in the rebound; 15 J in one run of four before); Taurus 0.86 m, 78 ms,
+0.19, 141 J in one run and 26 J in another (22 J in one before). More skin nodes are more
+stiffly held nodes for the self-contact position step to move (12.ae). Created energy is not
+traded for a rule (deciding-tradeoffs rule 1), and the cure is on the solver's side. With the
+fit off a car failing C1 or C9 says in its report's substitutions what would meet the rule.
+**When the solver's fault is fixed, turn the fit on and measure again: the Yaris is then the
+second model at zero failed rules.**

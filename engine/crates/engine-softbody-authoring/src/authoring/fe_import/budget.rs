@@ -82,6 +82,8 @@ pub struct PartBudget {
     /// structure at least `structure_least` ([`least`]).
     pub skin_share: f64,
     pub structure_least: usize,
+    /// Body nodes past the count band, all the skin (rulebook 12.ai, `skin_fit`; 0: none).
+    pub skin_extra: usize,
     /// Rules this part's count does not meet, with why.
     pub yields: Vec<String>,
 }
@@ -209,14 +211,24 @@ impl Budget {
         }
         Budget { parts, yields: Vec::new(), shell_skin: false }
     }
+    /// The body's skin nodes past its count (`skin_fit`, rulebook 12.ai).
+    pub fn body_extra(&mut self, cls: &Classification, extra: usize) {
+        for (g, gr) in cls.groups.iter().enumerate() {
+            if let (Kind::Body, Some(Some(p))) = (gr.kind, self.parts.get_mut(g)) {
+                p.skin_extra = extra;
+                p.count += extra;
+            }
+        }
+    }
     pub fn count(&self, g: usize) -> Option<usize> {
         self.parts.get(g).and_then(|p| p.as_ref()).map(|p| p.count)
     }
     /// The skin's most for a part's structure of `structure` nodes.
     pub fn skin_most(&self, g: usize) -> usize {
         self.parts.get(g).and_then(|p| p.as_ref()).map_or(0, |p| {
-            let base = (SKIN_SHARE * p.count as f64).floor() as usize;
-            base.max(((p.skin_share * p.count as f64).floor() as usize).min(p.count.saturating_sub(p.structure_least)))
+            let n = p.count - p.skin_extra;
+            let base = (SKIN_SHARE * n as f64).floor() as usize;
+            p.skin_extra + base.max(((p.skin_share * n as f64).floor() as usize).min(n.saturating_sub(p.structure_least)))
         })
     }
     /// The skin's most for a body or frame whose seeds (its sites, mounts, hub links, members

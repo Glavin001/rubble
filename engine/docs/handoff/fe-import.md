@@ -3,7 +3,7 @@
 Written 2026-11-29 for whoever continues the converter from public finite-element (LS-DYNA)
 vehicle models to Rubble node-beam cars. Read this first, then `engine/docs/fe-import.md`
 (how it works) and `engine/docs/fe-import-rules.md` (the rulebook; section 12 records every
-measurement, decision and rejected attempt, newest entries last by letter: 12.s to 12.ah).
+measurement, decision and rejected attempt, newest entries last by letter: 12.s to 12.ai).
 
 ## The goal
 
@@ -344,11 +344,13 @@ The analysis is `engine/docs/fe-import-camry-nhtsa.md`.
 
 ## Decisions waiting on the owner
 
-- **Where the body's nodes go** (rulebook 12.ad, 12.af). Measured: the skin is not paid for
-  twice, it is short. Three ways on, each a decision: a looser skin band for converted cars
-  (C1, C9), a higher node count than N2 allows, or placement pushed toward the shell
-  (`FE_SHELL_SKIN=1`, built, off: it costs members). No further placement attempt is worth
-  starting before this is chosen.
+- **The body's skin nodes: decided 2026-11-30 (more nodes), built, and waiting on the solver.**
+  `FE_SKIN_FIT=1` fits the fewest extra surface nodes that pass C1 and C9 (rulebook 12.ai): the
+  Yaris then has no failed rule (8 nodes) and the Taurus only B3 (44). It is off by default
+  because the wall crash then creates 260-350 J in one step on the Yaris and 141 J on the
+  Taurus (the solver's self-contact position step, 12.ae). It turns on when that is fixed. The
+  Rogue has no count that passes both C1 and C9's edge band, and the Silverado's coverage does
+  not depend on the count: those two need other work.
 - **The decks' crash-rate factor** on steel strength (rule Y2, about 1.4 at crash speed) is off
   by default, following the generator. With it on the Camry's crush and timing land on the
   tests. Recommendation: turn it on for converted cars and put the rate into rule Y1's band.
