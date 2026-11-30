@@ -70,6 +70,30 @@ runs along each member between its stations (`connect`; `chord_members` adds any
 the bays' diagonals give it the depth of its own section or of the steel above it. N9's spacing
 yields on a light member (its bays are up to 0.9 m) and the count band yields as in §12: N5 holds.
 
+**The side frame (`members::side_frame`, `connect::side_frame`, 2026-11-30, `fe/sideframe`;
+built, on; evidence and what it does not yet do in §12.ac).** The cabin's side is a frame of
+closed cells: the sill, the A-, B- and C-pillars and the roof rail. Each is found by rule from
+the body's own steel: cuts every 5 cm between the firewall and the rear bound
+(`strength_cabin::cabin_bounds`); along the car the outermost low closed cell (centre below 0.4
+of the body's height, within 0.25 m of the median widest such cell) is the sill and the
+outermost high one (above 0.7) the roof rail; upright, between the sill's top and the rail's
+bottom, the outermost cells are the pillars, named by where they stand along the cabin (A in its
+front 0.3, B to 0.65, C behind). A cut's cells within 4 cm of each other are one member's
+chambers (a sill's inner and outer halves): the member's section is their box. A member whose
+section is at least 8 cm deep across (`SIDE_DEEP`: the five models' sills are 14-16 x 16-35 cm,
+their pillars 8-23 cm; the generated sedan's sill box 0.12 m) gets two node rows on its own
+section, on the walls at both ends of its greatest depth, on the wall nearer the outer surface
+across it (the outboard one on a tie): a Warren truss with its own depth, lower row at the
+stations (N9's bays, at most 0.50 m), upper row at the bays' middles and at both ends. Each
+member's nodes are beamed to the next two along it (both rows' chords and the diagonals); at each
+joint (a pillar's end within 0.25 m of a sill's or roof rail's section) the two nodes of each
+member nearest it are braced to each other and to the first node along each member (the
+gusset). Beams are structure beams; their yields come from the sections (a holding member's
+cell at 2 M_p / h for chords a depth h apart, §12.ab). Priority: after the mounts and the other
+members (no member node gives way), before the surface fill, which gives way; within the side
+frame the sill first, then the B-pillar, the A-pillar, the roof rail, the C-pillar, at most 0.42
+of the body's count (`SIDE_SHARE`). `FE_SIDE_FRAME=0` turns it off for measuring.
+
 **A skinned panel (`nodes::panel_fps`, 2026-11-29, `fe/panels`; built and tested, OFF by
 default: it created energy in S11, §12.u; `FE_PANEL_FACE=closures` to measure).** A closure (door,
 hood, boot lid, tailgate) puts its structure nodes on its visible face, in this order, each from
@@ -1384,3 +1408,40 @@ The Camry at the tests' mass (1,663 kg, 2 runs) against NHTSA 8545 / 7520 (0.663
 the total crush is 2-4 cm less, the stop 2-6 ms sooner and the rebound larger (less energy lost
 in the cell); the front's plastic work (ahead of the firewall, `fe_cabin`) rises 1-4 kJ (Camry 77.5 → 79.2, Rogue 76.6 → 80.4 kJ) while the cabin's falls (Camry 19.6 → 11.9, Rogue 33.2 → 23.1 kJ). Crush
 moves away from the tests; nothing was tuned toward them.
+
+### 12.ac B2 kept by B4's trim; the side frame as trusses (2026-11-30, `fe/sideframe`; side frame built, measured, off)
+
+**B2 (fixed, by construction).** The 2012 Camry's `bs9c` (a centre-plane skin node) and the
+Silverado's `b54r` had their tetrahedra from `skin_nodes::close_tetra`; `connect::trim_degree`
+(B4's cap, later) checked only a trimmed brace's own ends, and the brace was an edge of their only
+tetrahedron. The trim now keeps every common neighbour's tetrahedron. Camry: no failed rule again;
+Silverado: B2 gone. Tested on a lattice whose brace closes a node's only tetrahedron.
+
+**The side frame (§1 "The side frame"; `reduce::Options::side_frame`, `FE_SIDE_FRAME=1`).**
+Found on all five (sill 0.16-0.17 m deep, B-pillar 0.15-0.18, A-pillar 0.23-0.25, roof rail
+0.08-0.13; the Taurus's B-pillar and the Yaris's A-pillar are not closed cells of 30 kN in
+enough cuts to chain). Measured with `fe_cabin` (S11, CPU reference, run 0, model's mass), door
+opening at the belt, peak / residual (mm), doors on → doors removed:
+
+| model | off (B2 fix only) | on, side frame before the members (`sf3`) | on, after the members (`sf4`, as built) |
+|---|---|---|---|
+| Camry | 52 / 7 → 107 / 48 | 48 / 3 → 165 / 34 | unchanged (no room: 5, 2, 4, 5 nodes a side are the members' own) |
+| Yaris | 133 / 64 → 269 / 172 | 216 / 121 → 337 / 257 (crush 0.49 → 0.60 m) | unchanged |
+| Taurus | 53 / 0 → 403 / 358 | 237 / 178 → 651 / 552 (crush 0.65 → 0.69 m) | unchanged |
+| Rogue | 175 / 52 → 478 / 327 | 100 / 37 → 392 / 252 | 144 / 45 → 475 / 349 |
+| Silverado | 63 / 24 → 159 / 11 | 28 / 11 → 155 / 86 (crush 0.55 → 0.65 m, t max 72 → 145 ms) | 25 / 8 → 187 / 145 (the same crush) |
+
+Rules failing, off → sf3: Camry none → C1 (0.186 m); Yaris C1 C9 → C1; Taurus B3 C1 C9 C9 →
+B3 C9 C9; Rogue N9 C1 C9 Y1 P16 → C1 C9 Y1 P16; Silverado N6 B3 C1 Y1 Y5 → N6 C1 C9 Y1 Y5.
+
+Why it does not meet the check (doors removed within 2 x doors on, on no model): the body's count
+is at N2's top (165, its nodes 4.0-4.5 kg) and is spent: the mounts, the members' 0.6 share and the
+skin's 0.2 leave the Camry about 13 fill nodes. Placed before the members, the side frame's 30-34
+nodes a side take the front members' stations and the floor's and roof's fill (the Yaris and Taurus
+crush 4-11 cm more, the floor's and roof's plastic work doubles); placed after them (the brief's
+priority: fill gives way, member nodes do not) it has no room on three models. Measured, not
+adopted; off by default. What it needs, for the owner: a count for the side frame on top of N2's
+band (about 30 nodes, 15 a side: sill 9-11, B-pillar 6, A-pillar 6), i.e. N2's band raised with
+this evidence (the generated sedan's sill alone is 18 nodes a side), or the members' share lowered
+where the front's stations allow it; the doors-removed gap also needs the joints' gussets to carry
+moment, which their structure beams' strength from the joint panel's cut may not (not measured).

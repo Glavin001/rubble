@@ -94,6 +94,15 @@ fn rule(id: &str, q: &str, value: String, band: &str, pass: Option<bool>) -> Rul
     Rule { id: id.into(), quantity: q.into(), value, band: band.into(), pass }
 }
 
+/// Rulebook N8 on the side frame (`members::side_frame`, `connect::side_frame`): each side-frame
+/// member found, its section's depth and its nodes a side (both rows), and the joints gusseted.
+/// Reported, not judged: a member the finder misses is the FE section's (its cell read as strips),
+/// not a placement the rule can make.
+pub fn side_frame_rule(sf: &super::members::SideFrame, nodes_a_side: &[usize], joints: usize) -> Rule {
+    let v: Vec<String> = sf.members.iter().zip(nodes_a_side).map(|(m, n)| format!("{:?} {:.2} m deep {n} nodes", m.kind, m.depth)).chain(sf.shallow.iter().map(|(k, dp)| format!("{k:?} {dp:.2} m deep: one row"))).collect();
+    rule("N8", "side frame: members on two rows of their own section (depth >= 0.08 m), nodes a side; joints gusseted", format!("{}; {joints} of {} joints", v.join(", "), sf.joints.len()), "reported", None)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn report(
     s: &Summary,

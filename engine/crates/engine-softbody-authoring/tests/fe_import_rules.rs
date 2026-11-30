@@ -174,6 +174,66 @@ fn the_body_beams_per_node_are_in_band() {
     assert!(r.is_empty() && t.is_empty(), "{r:?} {t:?}");
 }
 
+/// Rulebook B2 by construction on every sheet node of the box car (the trim of B4 keeps every
+/// common neighbour's tetrahedron: the 2012 Camry's `bs9c` lost its only one to it); and on the
+/// 3 x 3 x 3 lattice a brace whose ends' common neighbour has no other tetrahedron stays.
+#[test]
+fn every_sheet_node_is_a_corner_of_a_beamed_tetrahedron() {
+    use engine_softbody_authoring::authoring::fe_import::{connect, coarse::BeamRole, draft::{DGroup, Draft}, report};
+    let r = reduced();
+    let b2 = r.report.rules.iter().find(|x| x.id == "B2").expect("B2 row");
+    assert_eq!(b2.pass, Some(true), "{b2:?}");
+    // a node `t` beamed to three lattice nodes only (0, 2, 4: its one tetrahedron), whose brace
+    // 0-2 (0.6 m) is among the trim's longest; 0 and 2 keep theirs on the lattice without it
+    let mut d = Draft::default();
+    d.groups.push(DGroup { name: "body".into(), kind: Kind::Body, zone: engine_vehiclegen::crash::Zone::Cabin, mirror: None, prefix: "b".into() });
+    for i in 0..27 {
+        let p = DVec3::new((i % 3) as f64, ((i / 3) % 3) as f64, (i / 9) as f64) * 0.3 + DVec3::new(0.45, 0.2, 0.0);
+        d.node(0, format!("b{i}"), p, true);
+    }
+    for a in 0..27 {
+        for b in a + 1..27 {
+            if d.len(a, b) <= 0.75 {
+                d.plain(a, b, 0, BeamRole::Brace, None);
+            }
+        }
+    }
+    let t = d.node(0, "t".into(), DVec3::new(0.75, 0.3, -0.25), true);
+    for b in [0usize, 2, 4] {
+        d.plain(t, b, 0, BeamRole::Structure, None);
+    }
+    connect::trim_degree(&mut d, 0);
+    assert!(report::no_tetra_nodes(&d).is_empty(), "{:?}", report::no_tetra_nodes(&d));
+}
+
+/// Rulebook §1 "The side frame" on the box car: its sill (a closed 100 x 150 mm cell) is found
+/// as a side-frame member at least `SIDE_DEEP` deep, and its nodes stand on two rows of its own
+/// section (its bottom and top walls), beamed along each row and across between them (a truss
+/// with the sill's own depth).
+#[test]
+fn a_deep_side_frame_member_gets_two_rows_and_diagonals() {
+    use engine_softbody_authoring::authoring::fe_import::members::SIDE_DEEP;
+    // the side frame is built and off by default (rulebook 12.ac): this reduction turns it on
+    let s = Summary::load(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/fe_import/box_car")).unwrap();
+    let r = &reduce::reduce(&s, &reduce::Options { side_frame: true, ..Default::default() }).unwrap();
+    let n8 = r.report.rules.iter().find(|x| x.id == "N8").expect("N8 row");
+    println!("{n8:?}");
+    assert!(n8.value.contains("Sill"), "{n8:?}");
+    // the sill: x 0.70-0.80, y 0.25-0.40 (bottom wall y 0.30 over the floor edge), z -2.25 to -0.65
+    let car = &r.car;
+    let pos = |n: &str| car.nodes.iter().find(|x| x.name == n).map(|x| DVec3::from_array(x.pos.map(f64::from)));
+    let sill: Vec<(String, DVec3)> = car.nodes.iter().filter(|n| n.part == "body").map(|n| (n.name.clone(), DVec3::from_array(n.pos.map(f64::from)))).filter(|(_, p)| (0.66..=0.84).contains(&p.x) && (0.22..=0.43).contains(&p.y) && (-2.3..=-0.6).contains(&p.z)).collect();
+    let (lo, hi): (Vec<&(String, DVec3)>, Vec<&(String, DVec3)>) = sill.iter().partition(|(_, p)| p.y < 0.325);
+    println!("sill: {} on its bottom row, {} on its top row", lo.len(), hi.len());
+    assert!(lo.len() >= 3 && hi.len() >= 3, "two rows: {lo:?} {hi:?}");
+    let depth = hi.iter().map(|x| x.1.y).sum::<f64>() / hi.len() as f64 - lo.iter().map(|x| x.1.y).sum::<f64>() / lo.len() as f64;
+    assert!(depth >= SIDE_DEEP, "the rows {depth:.3} m apart");
+    let across = car.beams.iter().filter(|b| lo.iter().any(|x| x.0 == b.a) && hi.iter().any(|x| x.0 == b.b) || lo.iter().any(|x| x.0 == b.b) && hi.iter().any(|x| x.0 == b.a)).count();
+    let along = car.beams.iter().filter(|b| hi.iter().any(|x| x.0 == b.a) && hi.iter().any(|x| x.0 == b.b) && (pos(&b.a).unwrap() - pos(&b.b).unwrap()).z.abs() > 0.2).count();
+    println!("sill beams: {across} between the rows, {along} along its top row");
+    assert!(across >= 2 * (hi.len() - 1) && along >= hi.len() - 2, "{across} diagonals, {along} chords");
+}
+
 /// A synthetic hood: an outer panel 1.4 m wide and 1.0 m long at y = 1.0 and an inner panel
 /// (a frame round the edge and ribs) 0.12 m under it, both the part's own steel, as an FE
 /// hood's candidates are.

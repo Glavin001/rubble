@@ -411,6 +411,89 @@ fn pieces(d: &mut Draft, g: usize, gg: &mut G, kind: Kind, cls: &Classification)
     }
 }
 
+/// A side-frame point's node: the group's node within this of it (m: a node within the least
+/// beam of a truss point stands for it, since the placement keeps nodes that far apart; the
+/// placement puts a
+/// seed on the nearest candidate of a 3 cm voxel grid).
+pub const SIDE_NODE_REACH: f64 = 0.14;
+/// Truss and gusset beams are at most this long (m): rulebook B6's long cabin braces stay the
+/// shell rule's.
+pub const SIDE_BEAM_MAX: f64 = 0.9;
+
+/// The side frame's trusses and gussets (rulebook §1 "The side frame"), on group `g`'s placed
+/// nodes, left half and mirrored: along each member its nodes in order, each beamed to the next
+/// two (a Warren truss on its own section: the chords along each row, the diagonals between the
+/// rows); at each joint the two nodes of each member nearest it beamed to each other and to the
+/// first node along each member (a triangulated gusset). Structure beams: their yields come
+/// from the sections (`strength_wire`). Returns (each member's nodes a side, joints gusseted, beams added).
+pub fn side_frame(d: &mut Draft, cls: &Classification, g: usize, sf: &super::members::SideFrame, foreign: Option<&Grid>, own: &Cands) -> (Vec<usize>, usize, usize) {
+    let kind = d.groups[g].kind;
+    let start = d.beams.len();
+    let nodes: Vec<usize> = d.of(g).into_iter().filter(|&i| !d.rigid.contains(&i) && d.p(i).x >= 0.0).collect();
+    let near = |d: &Draft, p: DVec3| nodes.iter().copied().map(|i| (i, d.p(i).distance(DVec3::new(p.x.abs(), p.y, p.z)))).filter(|x| x.1 <= SIDE_NODE_REACH).min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0))).map(|x| x.0);
+    let gg = G { own: &own.grid, foreign, nodes: nodes.clone(), adj: HashMap::new() };
+    let mut beam = |d: &mut Draft, a: usize, b: usize| -> usize {
+        let l = d.len(a, b);
+        if a == b || d.has(a, b) || !(MIN_BEAM..=SIDE_BEAM_MAX).contains(&l) || gg.crosses(d.p(a), d.p(b)) {
+            return 0;
+        }
+        let y = yield_for(kind, BeamRole::Structure, zone_at(cls, 0.5 * (d.p(a) + d.p(b))));
+        d.plain(a, b, g, BeamRole::Structure, y) as usize
+    };
+    let mut added = 0;
+    // each member's nodes in order along it
+    let mut along: Vec<Vec<usize>> = Vec::new();
+    for m in &sf.members {
+        let mut v: Vec<usize> = Vec::new();
+        for &(_, p, _) in &m.points {
+            if let Some(i) = near(d, p) {
+                if !v.contains(&i) {
+                    v.push(i);
+                }
+            }
+        }
+        for k in 0..v.len() {
+            for j in (k + 1)..(k + 3).min(v.len()) {
+                added += beam(d, v[k], v[j]);
+            }
+        }
+        if std::env::var("FE_SIDE_DEBUG").is_ok() {
+            let miss: Vec<String> = m.points.iter().filter(|p| near(d, p.1).is_none()).map(|p| {
+                let q = DVec3::new(p.1.x.abs(), p.1.y, p.1.z);
+                let n = nodes.iter().copied().min_by(|&a, &b| d.p(a).distance(q).total_cmp(&d.p(b).distance(q))).map(|i| d.p(i).distance(q)).unwrap_or(0.0);
+                format!("{:.2?} (nearest {n:.3})", p.1)
+            }).collect();
+            eprintln!("side frame: {:?} nodes {:?}; missing {miss:?}", m.kind, v.iter().map(|&i| d.nodes[i].name.clone()).collect::<Vec<_>>());
+        }
+        along.push(v);
+    }
+    let counts: Vec<usize> = along.iter().map(|v| v.len()).collect();
+    let mut joints = 0;
+    for j in &sf.joints {
+        // each member's nodes nearest the joint: two at it, the third the first along it
+        let pick = |d: &Draft, v: &[usize]| {
+            let mut w = v.to_vec();
+            w.sort_by(|&x, &y| d.p(x).distance(j.at).total_cmp(&d.p(y).distance(j.at)).then(x.cmp(&y)));
+            w.truncate(3);
+            w
+        };
+        let (a, b) = (pick(d, &along[j.a]), pick(d, &along[j.b]));
+        if a.len() < 2 || b.len() < 2 {
+            continue;
+        }
+        joints += 1;
+        let at: Vec<usize> = a.iter().take(2).chain(b.iter().take(2)).copied().collect();
+        let first: Vec<usize> = a.iter().skip(2).chain(b.iter().skip(2)).copied().collect();
+        for (k, &x) in at.iter().enumerate() {
+            for &y in at.iter().skip(k + 1).chain(first.iter()) {
+                added += beam(d, x, y);
+            }
+        }
+    }
+    added += d.mirror_beams(start);
+    (counts, joints, added)
+}
+
 /// Every pair of a lump's or a hub's nodes.
 pub fn complete(d: &mut Draft, g: usize) {
     let nodes = d.of(g);

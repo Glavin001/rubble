@@ -465,3 +465,388 @@ pub fn seeds(cls: &Classification, index: &CutIndex, outer: &[Vec<DVec3>], count
     }
     out
 }
+
+// ---------------------------------------------------------------------------------------------
+// The side frames as boxed trusses (rulebook §1 "Placement", "The side frame"; 12.ac)
+// ---------------------------------------------------------------------------------------------
+
+/// A side-frame member's cell lies within this of the body's outermost closed cell at its cut
+/// (m): the sills, pillars and roof rails are the outermost closed sections of the cabin's side.
+pub const SIDE_BAND: f64 = 0.25;
+/// Cells of one cut this near each other (box gap, m) are one member's chambers (a sill's
+/// inner and outer halves with its reinforcement between): the member's section is their box.
+pub const SIDE_JOIN: f64 = 0.04;
+/// A side-frame member gets two node rows on its own section when its section is at least this
+/// deep across (m). Real sills and pillars are closed cells 8-20 cm across (the generated
+/// sedan's sill box 0.12 m, its hinge pillar 0.12 x 0.089 m); a cell under 8 cm is a flange's
+/// reinforcement, whose depth is not the member's.
+pub const SIDE_DEEP: f64 = 0.08;
+/// A side member stays open across this many cut steps with no cell.
+pub const SIDE_GAP_CUTS: f64 = 3.5;
+/// A pillar stays one member across this much height with no closed cell (m): a hinge
+/// pillar's cell reads as strips over its hinges' reinforcement (the 2012 Camry's between
+/// 0.42 and 0.72 m).
+pub const PILLAR_GAP: f64 = 0.36;
+/// A side-frame member is at least this long (m).
+pub const SIDE_LEN: f64 = 0.30;
+/// A pillar's end within this of a sill's or a roof rail's section (m) is a joint.
+pub const JOINT_REACH: f64 = 0.25;
+/// The side frame's seeds take at most this share of the body's count (an off-centre node and
+/// its image count two), before the other members' share ([`MEMBER_SHARE`]): what gives way is
+/// the surface fill.
+pub const SIDE_SHARE: f64 = 0.42;
+
+/// The side frame's members, in the order their nodes are placed (rulebook §1 "The side
+/// frame": the sill and the B-pillar first, then the A-pillar, then the roof rail, then the
+/// C-pillar).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
+pub enum SideKind {
+    Sill,
+    BPillar,
+    APillar,
+    RoofRail,
+    CPillar,
+}
+
+/// One side-frame member: its section along it and its two rows (a Warren truss on its own
+/// section: lower row at the stations, upper row at the bays' middles and at both ends).
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct SideMember {
+    pub kind: SideKind,
+    /// 1 upright (a pillar), 2 along the car (a sill, a roof rail).
+    pub axis: usize,
+    /// The section's depth across (m) and the axis it is taken along.
+    pub depth: f64,
+    pub depth_axis: usize,
+    /// The section's box at each station, for the joints.
+    #[serde(skip)]
+    pub boxes: Vec<(DVec3, DVec3)>,
+    /// The rows' points in order along the member: (station parameter, point, upper row).
+    #[serde(skip)]
+    pub points: Vec<(f64, DVec3, bool)>,
+}
+
+/// A joint between two side-frame members: their indices and the joint's point.
+#[derive(Clone, Copy, Debug, serde::Serialize)]
+pub struct Joint {
+    pub a: usize,
+    pub b: usize,
+    #[serde(skip)]
+    pub at: DVec3,
+}
+
+#[derive(Clone, Debug, Default, serde::Serialize)]
+pub struct SideFrame {
+    pub members: Vec<SideMember>,
+    pub joints: Vec<Joint>,
+    /// Members found but under [`SIDE_DEEP`] (left to the single-row placement).
+    pub shallow: Vec<(SideKind, f64)>,
+}
+
+fn gap3(a: (DVec3, DVec3), b: (DVec3, DVec3)) -> f64 {
+    (a.0 - b.1).max(b.0 - a.1).max(DVec3::ZERO).length()
+}
+
+type Box3 = (DVec3, DVec3, f64);
+
+/// The strong closed cells of a cut (3D boxes, left half and centre plane), with their force.
+fn strong_cells(index: &CutIndex, mine: &[bool], half: [f64; 2], pl: &Plane) -> Vec<Box3> {
+    let o = CutOptions { half, tol: super::cut::DEFAULT_TOL, connected: false, parts: Some(mine) };
+    let mut v: Vec<Box3> = pieces(index, &index.cut(pl, &o))
+        .into_iter()
+        .filter(|p| p.cell && p.force_n >= MEMBER_CHORD_MIN)
+        .map(|p| {
+            let (a, b) = (pl.at(p.lo), pl.at(p.hi));
+            (a.min(b), a.max(b), p.force_n)
+        })
+        .filter(|c| 0.5 * (c.0.x + c.1.x) >= -super::nodes::SNAP)
+        .collect();
+    v.sort_by(|a, b| a.0.to_array().partial_cmp(&b.0.to_array()).unwrap_or(std::cmp::Ordering::Equal));
+    v
+}
+
+/// The union box of `cells[seed]` and every cell joined to it within [`SIDE_JOIN`] (its
+/// chambers), and which cells it took.
+fn chambers(cells: &[Box3], seed: usize) -> ((DVec3, DVec3), Vec<bool>) {
+    let mut inn = vec![false; cells.len()];
+    inn[seed] = true;
+    let mut bx = (cells[seed].0, cells[seed].1);
+    loop {
+        let mut grew = false;
+        for (k, c) in cells.iter().enumerate() {
+            if !inn[k] && gap3(bx, (c.0, c.1)) <= SIDE_JOIN {
+                inn[k] = true;
+                bx = (bx.0.min(c.0), bx.1.max(c.1));
+                grew = true;
+            }
+        }
+        if !grew {
+            return (bx, inn);
+        }
+    }
+}
+
+type Sec = (f64, DVec3, DVec3);
+
+/// A member's rows from its sections `secs` (parameter along `axis`, box), its stations at
+/// rulebook N9's spacing (bays at most [`S_N9`], at least [`S_LO`]); `Err(depth)` when it is
+/// shallower than [`SIDE_DEEP`].
+fn rows(kind: SideKind, axis: usize, secs: &[Sec], og: Option<&Grid>) -> Result<SideMember, f64> {
+    let others: Vec<usize> = (0..3).filter(|&k| k != axis).collect();
+    // the section's depth: the median section's larger dimension across
+    let mut dims: Vec<(f64, f64)> = secs.iter().map(|s| ((s.2 - s.1)[others[0]], (s.2 - s.1)[others[1]])).collect();
+    dims.sort_by(|a, b| a.0.max(a.1).total_cmp(&b.0.max(b.1)));
+    let (d0, d1) = dims[dims.len() / 2];
+    let (depth_axis, other, depth) = if d0 >= d1 { (others[0], others[1], d0) } else { (others[1], others[0], d1) };
+    if depth < SIDE_DEEP {
+        return Err(depth);
+    }
+    let (a, b) = (secs[0].0, secs[secs.len() - 1].0);
+    let l = b - a;
+    let n = ((l / S_N9).ceil() as usize).max(1).min(((l / S_LO).floor() as usize).max(1));
+    let at = |s: f64| *secs.iter().min_by(|x, y| (x.0 - s).abs().total_cmp(&(y.0 - s).abs())).unwrap();
+    // a row's point at s: on the section's low (lower row) or high (upper row) wall along its
+    // depth, on the wall nearer the outer surface across it (the structure's nodes are the
+    // skin's where they can be), at the station itself
+    let point = |s: f64, up: bool| {
+        let (_, lo, hi) = at(s);
+        let mut p = 0.5 * (lo + hi);
+        p[depth_axis] = if up { hi[depth_axis] } else { lo[depth_axis] };
+        let (mut q0, mut q1) = (p, p);
+        q0[other] = lo[other];
+        q1[other] = hi[other];
+        // (a tie, as when neither wall is within 0.3 m of the outer surface: the outboard one,
+        // where a sill's and a pillar's flanges and outer panel are; a section's bounding box's
+        // inboard upper corner is often off its steel, the sill's inner wall being lower)
+        let (d0, d1) = og.map_or((0.0, 0.0), |g| (g.dist(q0, 0.3), g.dist(q1, 0.3)));
+        p = if d1 + 1e-6 < d0 || ((d1 - d0).abs() <= 1e-6 && q1.x.abs() >= q0.x.abs()) { q1 } else { q0 };
+        p[axis] = s;
+        p
+    };
+    let mut points: Vec<(f64, DVec3, bool)> = Vec::new();
+    let mut boxes = Vec::new();
+    for k in 0..=n {
+        let s = a + l * k as f64 / n as f64;
+        points.push((s, point(s, false), false));
+        let (_, lo, hi) = at(s);
+        boxes.push((lo, hi));
+        if k == 0 || k == n {
+            points.push((s, point(s, true), true));
+        }
+        if k < n {
+            let m = a + l * (k as f64 + 0.5) / n as f64;
+            points.push((m, point(m, true), true));
+        }
+    }
+    points.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.2.cmp(&y.2)));
+    Ok(SideMember { kind, axis, depth, depth_axis, boxes, points })
+}
+
+/// Chains of sections: each cut's boxes continue the chain whose last box's centre is nearest
+/// (within `link`); a chain stays open across [`SIDE_GAP_CUTS`] empty cuts; chains under
+/// [`SIDE_LEN`] are dropped.
+fn chain(cuts: Vec<(f64, Vec<(DVec3, DVec3)>)>, axis: usize, link: f64, gap: f64) -> Vec<Vec<Sec>> {
+    // centres compared across the member only (a gap of cuts is no offset)
+    let flat = |mut p: DVec3| {
+        p[axis] = 0.0;
+        p
+    };
+    let mut open: Vec<Vec<Sec>> = Vec::new();
+    let mut done = Vec::new();
+    let mid = |c: &Vec<Sec>| 0.5 * (c.last().unwrap().1 + c.last().unwrap().2);
+    for (s, boxes) in cuts {
+        let mut next = Vec::new();
+        for (lo, hi) in boxes {
+            let m = 0.5 * (lo + hi);
+            let j = open.iter().enumerate().map(|(j, c)| (j, flat(mid(c) - m).length())).filter(|x| x.1 <= link).min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0))).map(|x| x.0);
+            let mut c = j.map(|j| open.remove(j)).unwrap_or_default();
+            c.push((s, lo, hi));
+            next.push(c);
+        }
+        for c in open.drain(..) {
+            if s - c.last().unwrap().0 < gap {
+                next.push(c);
+            } else {
+                done.push(c);
+            }
+        }
+        open = next;
+    }
+    done.extend(open);
+    done.retain(|c| c.last().unwrap().0 - c[0].0 >= SIDE_LEN);
+    done
+}
+
+/// The body's side frame (left half; the right is its mirror image): the sill and the roof
+/// rail along the car, the pillars upright, each the outermost closed section of the cabin's
+/// side at its cut with its chambers as one section ([`chambers`]); and their joints. Off by
+/// default (`reduce::Options::side_frame`, `FE_SIDE_FRAME=1`; rulebook 12.ac).
+pub fn side_frame(cls: &Classification, index: &CutIndex, g: usize, outer: Option<&[DVec3]>) -> SideFrame {
+    let gr = &cls.groups[g];
+    let mut sf = SideFrame::default();
+    if gr.kind != Kind::Body || gr.mirror.is_some() {
+        return sf;
+    }
+    let np = index.mesh.part_steel.len();
+    let mut mine = vec![false; np];
+    for &p in &gr.parts {
+        mine[p] = true;
+    }
+    for &p in &gr.joined {
+        mine[p] = false;
+    }
+    let cb = super::strength_cabin::cabin_bounds(cls, index, &mine);
+    let og = outer.filter(|o| !o.is_empty()).map(|o| Grid::new(o.to_vec(), 0.05));
+    let (lo, hi) = (gr.lo, gr.hi);
+    let half = [0.5 * (hi - lo).max_element() + 0.1; 2];
+    let c = 0.5 * (lo + hi);
+    let h = hi.y - lo.y;
+    let debug = std::env::var("FE_SIDE_DEBUG").is_ok();
+    // along the car: the sill (the outermost low cell) and the roof rail (the outermost high one)
+    let (mut sill_cuts, mut rail_cuts) = (Vec::new(), Vec::new());
+    let steps = ((cb.front_z - cb.rear_z) / CUT_STEP).floor().max(0.0) as usize;
+    let along: Vec<(f64, Vec<Box3>)> = (0..=steps)
+        .map(|k| {
+            let s = cb.rear_z + CUT_STEP * k as f64;
+            let mut o3 = c;
+            o3.z = s;
+            (s, strong_cells(index, &mine, half, &Plane::new(o3, DVec3::Z)))
+        })
+        .collect();
+    let in_band = |x: &Box3, low: bool| {
+        let y = 0.5 * (x.0.y + x.1.y);
+        if low { y < lo.y + 0.4 * h } else { y > lo.y + 0.7 * h }
+    };
+    // the side's outermost cells by height band: the median over the cuts of each cut's widest
+    // (a cut whose sill reads as strips has only inboard cells, which are not the side frame)
+    let side_x = |low: bool| {
+        let mut v: Vec<f64> = along.iter().filter_map(|(_, cells)| cells.iter().filter(|x| in_band(x, low)).map(|x| x.1.x).reduce(f64::max)).collect();
+        v.sort_by(f64::total_cmp);
+        v.get(v.len() / 2).copied()
+    };
+    let xs = [side_x(true), side_x(false)];
+    for (s, cells) in &along {
+        let s = *s;
+        for (low, cuts) in [(true, &mut sill_cuts), (false, &mut rail_cuts)] {
+            let Some(xmax) = xs[(!low) as usize] else { continue };
+            let side: Vec<Box3> = cells.iter().copied().filter(|x| in_band(x, low) && 0.5 * (x.0.x + x.1.x) >= xmax - SIDE_BAND).collect();
+            // the lowest (a sill) or highest (a roof rail) of them, with its chambers
+            let pick = (0..side.len()).min_by(|&a, &b| if low { side[a].0.y.total_cmp(&side[b].0.y) } else { side[b].1.y.total_cmp(&side[a].1.y) }.then(a.cmp(&b)));
+            if let Some(i) = pick {
+                let bx = chambers(&side, i).0;
+                if std::env::var("FE_SIDE_DEBUG").is_ok_and(|v| v == "2") {
+                    eprintln!("  side cut z {s:.2} {}: {:.3?}-{:.3?} of {} side cells", if low { "sill" } else { "rail" }, bx.0, bx.1, side.len());
+                }
+                cuts.push((s, vec![bx]));
+            }
+        }
+    }
+    let longest = |v: Vec<Vec<Sec>>| v.into_iter().max_by(|a, b| (a.last().unwrap().0 - a[0].0).total_cmp(&(b.last().unwrap().0 - b[0].0)));
+    let sill = longest(chain(sill_cuts, 2, LINK, SIDE_GAP_CUTS * CUT_STEP));
+    let rail = longest(chain(rail_cuts, 2, LINK, SIDE_GAP_CUTS * CUT_STEP));
+    // upright: the pillars between the sill's top and the roof rail's bottom
+    let med = |v: &Option<Vec<Sec>>, top: bool, dflt: f64| {
+        v.as_ref().map_or(dflt, |c| {
+            let mut ys: Vec<f64> = c.iter().map(|x| if top { x.2.y } else { x.1.y }).collect();
+            ys.sort_by(f64::total_cmp);
+            ys[ys.len() / 2]
+        })
+    };
+    let (y0, y1) = (med(&sill, true, lo.y + 0.3 * h) + 0.02, med(&rail, false, lo.y + 0.8 * h) - 0.02);
+    let mut up_cuts = Vec::new();
+    let steps = ((y1 - y0) / CUT_STEP).floor().max(0.0) as usize;
+    for k in 0..=steps {
+        let s = y0 + CUT_STEP * k as f64;
+        let mut o3 = c;
+        o3.y = s;
+        let cells: Vec<Box3> = strong_cells(index, &mine, half, &Plane::new(o3, DVec3::Y))
+            .into_iter()
+            .filter(|x| 0.5 * (x.0.z + x.1.z) <= cb.front_z + 0.3 && 0.5 * (x.0.z + x.1.z) >= cb.rear_z - 0.3)
+            .collect();
+        let Some(xmax) = cells.iter().map(|x| x.1.x).reduce(f64::max) else { continue };
+        let side: Vec<Box3> = cells.into_iter().filter(|x| 0.5 * (x.0.x + x.1.x) >= xmax - SIDE_BAND).collect();
+        // each cell with its chambers, once
+        let mut taken = vec![false; side.len()];
+        let mut boxes = Vec::new();
+        for i in 0..side.len() {
+            if taken[i] {
+                continue;
+            }
+            let (bx, inn) = chambers(&side, i);
+            for (t, k) in taken.iter_mut().zip(inn) {
+                *t |= k;
+            }
+            boxes.push(bx);
+        }
+        if std::env::var("FE_SIDE_DEBUG").is_ok_and(|v| v == "2") {
+            eprintln!("  side cut y {s:.2}: {:?}", boxes.iter().map(|b| format!("x {:.2}-{:.2} z {:.2}-{:.2}", b.0.x, b.1.x, b.0.z, b.1.z)).collect::<Vec<_>>());
+        }
+        up_cuts.push((s, boxes));
+    }
+    let mut pillars = chain(up_cuts, 1, 0.15, PILLAR_GAP);
+    let zmid = |c: &Vec<Sec>| c.iter().map(|x| 0.5 * (x.1.z + x.2.z)).sum::<f64>() / c.len() as f64;
+    pillars.sort_by(|a, b| zmid(b).total_cmp(&zmid(a)));
+    let mut found: Vec<(SideKind, usize, Vec<Sec>)> = Vec::new();
+    if let Some(s) = sill {
+        found.push((SideKind::Sill, 2, s));
+    }
+    // each pillar by where it stands along the cabin (t = 0 the firewall, 1 the rear bound):
+    // the A-pillar in the front 0.3, the B-pillar to 0.65, the C-pillar behind; of two of one
+    // kind the taller
+    let span = |c: &Vec<Sec>| c.last().unwrap().0 - c[0].0;
+    let mut by_kind: Vec<(SideKind, Vec<Sec>)> = Vec::new();
+    for p in pillars {
+        let t = (cb.front_z - zmid(&p)) / (cb.front_z - cb.rear_z).max(1e-6);
+        let kind = if t < 0.3 { SideKind::APillar } else if t < 0.65 { SideKind::BPillar } else { SideKind::CPillar };
+        match by_kind.iter_mut().find(|x| x.0 == kind) {
+            Some(x) if span(&p) > span(&x.1) + 1e-9 => x.1 = p,
+            Some(_) => {}
+            None => by_kind.push((kind, p)),
+        }
+    }
+    found.extend(by_kind.into_iter().map(|(k, p)| (k, 1, p)));
+    if let Some(r) = rail {
+        found.push((SideKind::RoofRail, 2, r));
+    }
+    found.sort_by_key(|x| x.0);
+    for (kind, axis, secs) in found {
+        if debug {
+            eprintln!("side frame: {kind:?} axis {axis} s {:.2}-{:.2}, {} sections, first {:.2?}-{:.2?}", secs[0].0, secs.last().unwrap().0, secs.len(), secs[0].1, secs[0].2);
+        }
+        match rows(kind, axis, &secs, og.as_ref()) {
+            Ok(m) => sf.members.push(m),
+            Err(dp) => sf.shallow.push((kind, dp)),
+        }
+    }
+    // joints: a pillar's end within JOINT_REACH of a sill's or a roof rail's section
+    for (i, p) in sf.members.iter().enumerate() {
+        if p.axis != 1 {
+            continue;
+        }
+        let ends = [p.points.first().unwrap().1, p.points.last().unwrap().1];
+        for (j, q) in sf.members.iter().enumerate() {
+            if q.axis != 2 {
+                continue;
+            }
+            for e in ends {
+                let near = q.boxes.iter().map(|&bx| gap3((e, e), bx)).fold(f64::MAX, f64::min);
+                if near <= JOINT_REACH && !sf.joints.iter().any(|x| x.a == i && x.b == j && x.at.distance(e) < 0.3) {
+                    sf.joints.push(Joint { a: i, b: j, at: e });
+                }
+            }
+        }
+    }
+    if debug {
+        for m in &sf.members {
+            eprintln!("side frame: {:?} depth {:.3} m along axis {}, {} points", m.kind, m.depth, m.depth_axis, m.points.len());
+        }
+        eprintln!("side frame: shallow {:?}, joints {:?}", sf.shallow, sf.joints.iter().map(|j| (sf.members[j.a].kind, sf.members[j.b].kind)).collect::<Vec<_>>());
+    }
+    sf
+}
+
+/// The side frame's seeds in placement order (members in [`SideKind`] order, each member's
+/// points along it).
+pub fn side_seeds(sf: &SideFrame) -> Vec<DVec3> {
+    sf.members.iter().flat_map(|m| m.points.iter().map(|p| p.1)).collect()
+}

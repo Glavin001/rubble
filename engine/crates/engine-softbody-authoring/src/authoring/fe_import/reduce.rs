@@ -29,11 +29,14 @@ pub struct Options {
     pub name: Option<String>,
     /// Yields from the real sections ([`super::strength_wire`]).
     pub strength: StrengthOptions,
+    /// The side frame as trusses on its own sections (rulebook §1 "The side frame", 12.ac):
+    /// built, measured, off by default; `FE_SIDE_FRAME=1` turns it on.
+    pub side_frame: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { nodes: 550, hints: Hints::default(), name: None, strength: StrengthOptions::default() }
+        Options { nodes: 550, hints: Hints::default(), name: None, strength: StrengthOptions::default(), side_frame: std::env::var("FE_SIDE_FRAME").is_ok_and(|v| v == "1") }
     }
 }
 
@@ -306,6 +309,19 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
         }
         seeds[g].extend(kept);
     }
+    // then the side frame (sills, pillars, roof rails as trusses on their own sections, rulebook
+    // §1 "The side frame"), in its own priority order, within members::SIDE_SHARE of the body's
+    // count: after the members (no member node gives way), before the surface fill (which does:
+    // the sample takes what the seeds leave of the structure's count)
+    let side: Vec<super::members::SideFrame> = (0..cls.groups.len()).map(|g| if o.side_frame { super::members::side_frame(&cls, &index, g, outer.get(g).map(|v| v.as_slice())) } else { Default::default() }).collect();
+    for (g, sf) in side.iter().enumerate() {
+        let most = (super::members::SIDE_SHARE * budget.count(g).unwrap_or(0) as f64) as usize;
+        let kept = super::members::within(super::members::side_seeds(sf), most);
+        if std::env::var("FE_SIDE_DEBUG").is_ok() && !kept.is_empty() {
+            eprintln!("side frame: group {} {} seeds kept of {}", cls.groups[g].name, kept.len(), super::members::side_seeds(sf).len());
+        }
+        seeds[g].extend(kept);
+    }
     let need = |g: usize, have: &[DVec3]| -> usize {
         let sym = cls.groups[g].kind != Kind::Door;
         let pts = skin_surface::surface_nodes(&surface.0[g], have, &cls, g, sym, draft::MIN_BEAM, nodes::GROUND_CLEAR, nodes::SNAP);
@@ -318,11 +334,19 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     let fb = foreign(s, &cls, &cands, true);
     let fc = foreign(s, &cls, &cands, false);
     let mut topo = Vec::new();
+    let mut side_rule = Vec::new();
     for (g, gr) in cls.groups.iter().enumerate() {
         match (&cands[g], gr.kind) {
             (Some(c), k) if gr.mirror.is_none() => {
                 let f = if matches!(k, Kind::Body | Kind::Frame) { &fb } else { &fc };
                 topo.push(connect::sheet(&mut d, &cls, g, c, Some(f)));
+                if !side[g].members.is_empty() {
+                    let r = connect::side_frame(&mut d, &cls, g, &side[g], Some(f), c);
+                    if std::env::var("FE_SIDE_DEBUG").is_ok() {
+                        eprintln!("side frame: nodes a side {:?}, {} joints gusseted, {} beams", r.0, r.1, r.2);
+                    }
+                    side_rule.push(report::side_frame_rule(&side[g], &r.0, r.1));
+                }
             }
             (_, Kind::Lump | Kind::Subframe) => connect::complete(&mut d, g),
             _ => {}
@@ -408,6 +432,7 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
         .map(|(c, o)| c.as_ref().map(|c| nodes::Cands { grid: summary::Grid::new(c.grid.pts.iter().chain(o.iter()).copied().collect(), 0.05), w: Vec::new() }))
         .collect();
     let mut rep = report::report(s, &cls, &d, &car, &sites, mrep, topo, skin_rep, driven, &members);
+    rep.rules.extend(side_rule);
     rep.rules.extend(report::panel_face_rules(&cls, &d, &outer));
     rep.rules.extend(super::wheels::reach_rules(s, &cls, &d));
     rep.rules.extend(strength_wire::rules(&srep, &cls));
