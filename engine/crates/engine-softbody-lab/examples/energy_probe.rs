@@ -1,16 +1,34 @@
 //! Where a crash scenario's energy comes from: the scenario run on the CPU reference one step
-//! at a time, the mechanical energy (kinetic + gravitational + stored in the beams, as
-//! `crash_reference::metrics` counts it, without the raycast wheels' springs and spin) after
-//! every step, and the steps in which it rises, split by term, by beam and by node.
+//! at a time, the mechanical energy after every step, and the steps in which it rises, split
+//! by term, by beam and by node.
 //!
-//! `energy_probe -- ID [--set name=value ...] [--run K] [--top N] [--from MS] [--to MS]`
+//! `energy_probe -- ID [--set name=value ...] [--run K] [--top N] [--from MS] [--to MS]
+//!  [--ledger] [--quiet] [--coarse COARSE_JSON] [--json FILE]`
 //!
-//! Prints: per 4 ms the terms; then each step with a rise over 0.01 J (time, ΔKE, ΔPE,
-//! Δelastic) and, for the `--top` largest rises, the beams whose stored energy grew most and
-//! the nodes whose kinetic energy grew most (with their mass and the beams' kind, stiffness,
-//! rest length, group).
+//! Two energies, both after every step (2 kHz):
+//! - **nodes and beams**: kinetic + gravitational + stored in the beams (as
+//!   `crash_reference::metrics` counts them, without the raycast wheels);
+//! - **the crash metric's**, `all.energy_gain_j`'s own sum (with the raycast wheels' springs and
+//!   spin), read through the crash suite's own `Recorder`: one fed every step and one fed
+//!   every [`cr::SAMPLE_STEPS`] steps as the crash report is (4 ms), so the two numbers say
+//!   what the 4 ms samples hide.
+//!
+//! With `--ledger` the solver's `EnergyLedger` gives each step's work by source; the
+//! self-contact pass's own net (its forces' work plus its position steps', `self + cshift`)
+//! is the term that must never be positive.
+//!
+//! Prints: per 4 ms the terms; with `--ledger` (and not `--quiet`) each step's ledger change;
+//! each step with a rise over 0.01 J; for the `--top` largest rises the beams whose stored
+//! energy grew most, the nodes whose kinetic energy grew most and the nodes the contact's
+//! position step moved most (name, part, mass, beams, Σk/m, how far, on the skin or not, the
+//! nearest triangle of another part: what it was pushed off). `--coarse` names the nodes' parts
+//! (the converted car's `coarse.json`). `--json FILE` writes the summary (one object) for the
+//! conversion's acceptance (`tools/fe-import/fleet_accept.py s11probe`).
 use engine_softbody::crash_reference::metrics::beams::elastic;
+use engine_softbody::crash_reference::metrics::Recorder;
 use engine_softbody::crash_reference::{self as cr, family, Contact, CpuRunner, Jitter, Runner, DT};
+use glam::Vec3;
+use std::collections::HashMap;
 
 const G: f64 = 9.81;
 
@@ -22,6 +40,61 @@ fn terms(v: &engine_softbody::explicit_beams::ExplicitBeams, x: &cr::Sample) -> 
     let pe: f64 = v.nodes.iter().zip(pos).map(|(n, p)| f64::from(n.mass) * G * f64::from(p.y)).sum();
     let el: Vec<f64> = (0..v.beams.len().min(st.len())).map(|j| elastic(&v.beams, Some(v), j, st[j].rest, st[j].broken, pos)).collect();
     (ke.iter().sum(), pe, ke, el)
+}
+
+/// The crash metric's energy rise between two samples (its own sum, wheels included).
+fn metric_rise(templates: &cr::Templates, built: &cr::Built, a: &cr::Sample, b: &cr::Sample) -> f64 {
+    let mut r = Recorder::new(templates, built);
+    r.push(a);
+    r.push(b);
+    r.finish().get("all.energy_gain_j").copied().unwrap_or(f64::NAN)
+}
+
+/// The distance from `p` to the triangle (a, b, c) (closest point, Ericson 5.1.5).
+fn tri_dist(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> f32 {
+    let (ab, ac, ap) = (b - a, c - a, p - a);
+    let (d1, d2) = (ab.dot(ap), ac.dot(ap));
+    if d1 <= 0.0 && d2 <= 0.0 {
+        return p.distance(a);
+    }
+    let bp = p - b;
+    let (d3, d4) = (ab.dot(bp), ac.dot(bp));
+    if d3 >= 0.0 && d4 <= d3 {
+        return p.distance(b);
+    }
+    let vc = d1 * d4 - d3 * d2;
+    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
+        return p.distance(a + ab * (d1 / (d1 - d3)));
+    }
+    let cp = p - c;
+    let (d5, d6) = (ab.dot(cp), ac.dot(cp));
+    if d6 >= 0.0 && d5 <= d6 {
+        return p.distance(c);
+    }
+    let vb = d5 * d2 - d1 * d6;
+    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
+        return p.distance(a + ac * (d2 / (d2 - d6)));
+    }
+    let va = d3 * d6 - d5 * d4;
+    if va <= 0.0 && d4 - d3 >= 0.0 && d5 - d6 >= 0.0 {
+        return p.distance(b + (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6))));
+    }
+    let den = 1.0 / (va + vb + vc);
+    p.distance(a + ab * (vb * den) + ac * (vc * den))
+}
+
+struct Rise {
+    cshift: f64,
+    t_ms: f64,
+    dke: f64,
+    dpe: f64,
+    del: f64,
+    full: f64,
+    ledger: Option<Vec<f64>>,
+    beams: Vec<(f64, usize)>,
+    nodes: Vec<(f64, usize)>,
+    shifted: Vec<(f32, usize)>,
+    pos: Vec<Vec3>,
 }
 
 fn main() -> Result<(), String> {
@@ -41,39 +114,98 @@ fn main() -> Result<(), String> {
     let from: f64 = flag("--from").and_then(|x| x.parse().ok()).unwrap_or(-1e9);
     let to: f64 = flag("--to").and_then(|x| x.parse().ok()).unwrap_or(1e9);
     let watch: Option<usize> = flag("--watch").and_then(|x| x.parse().ok());
-    let templates =engine_softbody_authoring::crash_templates::templates_for(&s)?;
+    let quiet = a.iter().any(|x| x == "--quiet");
+    let wheels_dbg = a.iter().any(|x| x == "--wheels");
+    let templates = engine_softbody_authoring::crash_templates::templates_for(&s)?;
     let built = s.build(&templates, Jitter::run(run), Contact::Edge)?;
     let mut r = CpuRunner::new(&built);
     let ledger = a.iter().any(|x| x == "--ledger");
     if ledger {
         r.0.enable_ledger();
     }
-    let lg = |r: &CpuRunner| r.0.ledger.as_ref().map(|l| [l.w_gravity, l.w_air, l.w_beams, l.w_self_contact, l.w_slides, l.w_contact_normal, l.w_contact_friction, l.w_ground_vertical, l.w_ground_horizontal, l.w_contact_shift, l.w_ground_shift, l.discretisation, l.mechanical(), l.elastic, l.kinetic]);
+    // the converted car's names: node -> (part, contact); a node on a collision triangle is skin
+    let mut part_of: HashMap<String, (String, bool)> = HashMap::new();
+    if let Some(f) = flag("--coarse") {
+        let c: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&f).map_err(|e| format!("{f}: {e}"))?).map_err(|e| e.to_string())?;
+        for n in c["nodes"].as_array().into_iter().flatten() {
+            part_of.insert(n["name"].as_str().unwrap_or("").into(), (n["part"].as_str().unwrap_or("").into(), n["contact"].as_bool().unwrap_or(false)));
+        }
+    }
+    let design = &built.layout.bodies[0].design;
+    let names: Vec<String> = templates.get(design).map(|t| t.desc.nodes.iter().map(|n| n.name.clone()).collect()).unwrap_or_default();
+    let lg = |r: &CpuRunner| r.0.ledger.as_ref().map(|l| vec![l.w_gravity, l.w_air, l.w_beams, l.w_self_contact, l.w_slides, l.w_contact_normal, l.w_contact_friction, l.w_ground_vertical, l.w_ground_horizontal, l.w_contact_shift, l.w_ground_shift, l.discretisation, l.mechanical(), l.elastic, l.kinetic]);
     let mut pl = lg(&r);
     let n = s.samples(&built.layout) as usize * cr::SAMPLE_STEPS as usize;
     let v0 = built.fleet[0].clone();
+    let nn = v0.nodes.len();
+    // per node: beams and Σk/m over its beams (the fitted springs as the solver holds them)
+    let mut deg = vec![0usize; nn];
+    let mut ksum = vec![0f64; nn];
+    for b in &v0.beams {
+        for i in [b.a as usize, b.b as usize] {
+            if i < nn {
+                deg[i] += 1;
+                ksum[i] += f64::from(b.k);
+            }
+        }
+    }
+    let k_over_m = |i: usize| ksum[i] / f64::from(v0.nodes[i].mass).max(1e-9);
+    let on_skin: Vec<bool> = {
+        let mut v = vec![false; nn];
+        for t in &v0.triangles {
+            for &k in &t.nodes {
+                v[k as usize] = true;
+            }
+        }
+        v
+    };
+    let name = |i: usize| names.get(i).cloned().unwrap_or_else(|| format!("#{i}"));
+    let part = |i: usize| part_of.get(&name(i)).map(|p| p.0.clone()).unwrap_or_else(|| "?".into());
     let mut prev = r.sample()?;
+    let mut rec_step = Recorder::new(&templates, &built);
+    let mut rec_4ms = Recorder::new(&templates, &built);
+    rec_step.push(&prev);
+    rec_4ms.push(&prev);
     let (mut pk, mut pp, mut pkn, mut pel) = terms(&v0, &prev);
     let mut emin = pk + pp + pel.iter().sum::<f64>();
     let mut gain = 0.0f64;
-    let mut rises: Vec<(f64, usize, f64, f64, f64, Vec<(f64, usize)>, Vec<(f64, usize)>)> = Vec::new();
+    let mut rises: Vec<Rise> = Vec::new();
+    // the self-contact pass's net work per step (its forces' and its position steps')
+    let (mut worst_self_net, mut worst_self_net_t, mut self_net_pos_sum, mut worst_shift, mut worst_shift_t) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    let mut worst_full = (0.0f64, 0.0f64);
+    let mut full_pos_sum = 0.0f64;
     for k in 1..=n {
         r.frame(1)?;
         let x = r.sample()?;
+        rec_step.push(&x);
+        if k % cr::SAMPLE_STEPS as usize == 0 {
+            rec_4ms.push(&x);
+        }
         let (ke, pe, kn, el) = terms(&v0, &x);
         let es: f64 = el.iter().sum();
         let e = ke + pe + es;
         let t_ms = k as f64 * f64::from(DT) * 1e3;
         let de = e - (pk + pp + pel.iter().sum::<f64>());
-        if k % 8 == 0 && t_ms >= from && t_ms <= to {
+        if !quiet && k % 8 == 0 && t_ms >= from && t_ms <= to {
             println!("t {t_ms:7.1} ms  E {e:12.2}  KE {ke:12.2}  PE {pe:10.2}  el {es:10.2}  gain {gain:7.2}");
         }
         let l = lg(&r);
-        if let (Some(a), Some(b)) = (l, pl) {
-            if t_ms >= from && t_ms <= to {
-                let d: Vec<String> = a.iter().zip(&b).map(|(x, y)| format!("{:+.2}", x - y)).collect();
-                println!("ledger t {t_ms:7.2} [grav air beams self slides cnorm cfric gvert ghor cshift gshift disc | mech el ke] {}", d.join(" "));
+        let mut dl: Option<Vec<f64>> = None;
+        if let (Some(a), Some(b)) = (&l, &pl) {
+            let d: Vec<f64> = a.iter().zip(b).map(|(x, y)| x - y).collect();
+            let net = d[3] + d[9];
+            if net > worst_self_net {
+                (worst_self_net, worst_self_net_t) = (net, t_ms);
             }
+            if d[9] > worst_shift {
+                (worst_shift, worst_shift_t) = (d[9], t_ms);
+            }
+            self_net_pos_sum += net.max(0.0);
+            if !quiet && t_ms >= from && t_ms <= to {
+                let s: Vec<String> = d.iter().map(|x| format!("{x:+.2}")).collect();
+                println!("ledger t {t_ms:7.2} [grav air beams self slides cnorm cfric gvert ghor cshift gshift disc | mech el ke] {}", s.join(" "));
+            }
+            dl = Some(d);
         }
         pl = l;
         if let Some(w) = watch {
@@ -81,23 +213,6 @@ fn main() -> Result<(), String> {
                 let p = x.pos[0][w];
                 let u = x.vel[0][w];
                 println!("watch t {t_ms:7.2} node {w} m {:.3} pos {:.4?} vel {:.3?} dE {de:+.3}", v0.nodes[w].mass, p, u);
-                for (ti, t) in v0.triangles.iter().enumerate() {
-                    if t.nodes.contains(&(w as u32)) {
-                        continue;
-                    }
-                    let [a0, a1, a2] = t.nodes.map(|k| x.pos[0][k as usize]);
-                    let nrm = (a1 - a0).cross(a2 - a0);
-                    if nrm.length() < 1e-9 {
-                        continue;
-                    }
-                    let nrm = nrm.normalize();
-                    let d = (p - a0).dot(nrm);
-                    let q = p - nrm * d;
-                    let inside = [(a0, a1), (a1, a2), (a2, a0)].iter().all(|(u, v)| (*v - *u).cross(q - *u).dot(nrm) >= -1e-4);
-                    if inside && d.abs() < 0.15 {
-                        println!("   tri {ti} nodes {:?} masses {:?} depth {d:+.4} rest {:?}", t.nodes, t.nodes.map(|k| v0.nodes[k as usize].mass), t.nodes.map(|k| v0.nodes[k as usize].pos));
-                    }
-                }
                 for (j, b) in v0.beams.iter().enumerate().filter(|(_, b)| b.a as usize == w || b.b as usize == w) {
                     let st = x.beams[0][j];
                     let len = x.pos[0][b.a as usize].distance(x.pos[0][b.b as usize]);
@@ -107,37 +222,124 @@ fn main() -> Result<(), String> {
         }
         gain = gain.max(e - emin);
         emin = emin.min(e);
-        if de > 0.01 && t_ms >= from && t_ms <= to {
+        if wheels_dbg && t_ms >= from && t_ms <= to {
+            if let Some(d) = r.0.vehicles[0].drive.as_deref() {
+                let w: Vec<String> = d.wheels.iter().zip(&d.config.wheels).map(|(s, c)| format!("[len {:.4} ({:.3}-{:.3}) load {:.0} c {} om {:.1} spinE {:.2}]", s.length, c.susp_min, c.susp_max, s.load, u8::from(s.contact), s.omega, 0.5 * c.inertia * s.omega * s.omega)).collect();
+                println!("wheels t {t_ms:7.2} metric {:+.3} nodes+beams {de:+.3} {}", metric_rise(&templates, &built, &prev, &x), w.join(" "));
+            }
+        }
+        let cs = dl.as_ref().map_or(0.0, |d| d[9]);
+        if (de > 0.01 || cs > 20.0) && t_ms >= from && t_ms <= to {
+            let full = metric_rise(&templates, &built, &prev, &x);
+            if full > worst_full.0 {
+                worst_full = (full, t_ms);
+            }
+            full_pos_sum += full.max(0.0);
             let mut bb: Vec<(f64, usize)> = el.iter().zip(&pel).enumerate().map(|(j, (a, b))| (a - b, j)).collect();
             bb.sort_by(|a, b| b.0.total_cmp(&a.0));
             bb.truncate(8);
-            let mut nn: Vec<(f64, usize)> = kn.iter().zip(&pkn).enumerate().map(|(j, (a, b))| (a - b, j)).collect();
-            nn.sort_by(|a, b| b.0.total_cmp(&a.0));
-            nn.truncate(8);
-            rises.push((t_ms, k, ke - pk, pe - pp, es - pel.iter().sum::<f64>(), bb, nn));
+            let mut kk: Vec<(f64, usize)> = kn.iter().zip(&pkn).enumerate().map(|(j, (a, b))| (a - b, j)).collect();
+            kk.sort_by(|a, b| b.0.total_cmp(&a.0));
+            kk.truncate(8);
+            let sh = &r.0.vehicles[0].shift_applied;
+            let mut ss: Vec<(f32, usize)> = sh.iter().enumerate().map(|(i, d)| (d.length(), i)).filter(|(d, _)| *d > 0.0).collect();
+            ss.sort_by(|a, b| b.0.total_cmp(&a.0));
+            ss.truncate(6);
+            rises.push(Rise { cshift: cs, t_ms, dke: ke - pk, dpe: pe - pp, del: es - pel.iter().sum::<f64>(), full, ledger: dl, beams: bb, nodes: kk, shifted: ss, pos: x.pos[0].clone() });
+        } else if de <= 0.01 {
+            // a step the nodes-and-beams sum does not rise in can still rise by the wheels
+            let full = metric_rise(&templates, &built, &prev, &x);
+            if full > 0.01 {
+                if full > worst_full.0 {
+                    worst_full = (full, t_ms);
+                }
+                full_pos_sum += full;
+            }
         }
         prev = x;
         (pk, pp, pkn, pel) = (ke, pe, kn, el);
     }
-    let _ = prev;
     if let Some(l) = &r.0.ledger {
         println!("ledger total: grav {:.1} air {:.1} beams {:.1} self {:.1} cnorm {:.1} cfric {:.1} gvert {:.1} ghor {:.1} cshift {:.1} gshift {:.1} mech {:.1} start {:.1} beam_dissipation {:.1}", l.w_gravity, l.w_air, l.w_beams, l.w_self_contact, l.w_contact_normal, l.w_contact_friction, l.w_ground_vertical, l.w_ground_horizontal, l.w_contact_shift, l.w_ground_shift, l.mechanical(), l.start, l.beam_dissipation());
     }
-    println!("gain {gain:.3} J; {} steps with a rise over 0.01 J", rises.len());
-    for x in &rises {
-        println!("rise t {:7.2} ms  dKE {:+9.3}  dPE {:+9.3}  del {:+9.3}  sum {:+8.3}", x.0, x.2, x.3, x.4, x.2 + x.3 + x.4);
+    let m_step = rec_step.finish().get("all.energy_gain_j").copied().unwrap_or(f64::NAN);
+    let m_4ms = rec_4ms.finish().get("all.energy_gain_j").copied().unwrap_or(f64::NAN);
+    let worst_nb = rises.iter().map(|x| x.dke + x.dpe + x.del).fold(0.0f64, f64::max);
+    let sum_nb: f64 = rises.iter().map(|x| (x.dke + x.dpe + x.del).max(0.0)).sum();
+    println!("gain {gain:.3} J (nodes and beams, per step); {} steps with a rise over 0.01 J; worst step {worst_nb:.3} J; rises sum {sum_nb:.3} J", rises.len());
+    println!("crash metric (all.energy_gain_j, wheels included): per step {m_step:.3} J, at the 4 ms samples {m_4ms:.3} J; worst single step {:.3} J at {:.2} ms; rises sum {full_pos_sum:.3} J", worst_full.0, worst_full.1);
+    if ledger {
+        println!("self-contact pass (self + cshift): worst step {worst_self_net:+.3} J at {worst_self_net_t:.2} ms, positive steps sum {self_net_pos_sum:.3} J; worst position step (cshift) {worst_shift:+.3} J at {worst_shift_t:.2} ms");
     }
-    rises.sort_by(|a, b| (b.2 + b.3 + b.4).total_cmp(&(a.2 + a.3 + a.4)));
+    if !quiet {
+        for x in &rises {
+            println!("rise t {:7.2} ms  dKE {:+9.3}  dPE {:+9.3}  del {:+9.3}  sum {:+8.3}  metric {:+8.3}", x.t_ms, x.dke, x.dpe, x.del, x.dke + x.dpe + x.del, x.full);
+        }
+    }
+    // the largest rises first; a position step that stored over 20 J ranks by what it stored
+    let key = |x: &Rise| (x.dke + x.dpe + x.del).max(x.cshift).max(x.full);
+    rises.sort_by(|a, b| key(b).total_cmp(&key(a)));
+    let boxes = &built.layout.boxes;
     for x in rises.iter().take(top) {
-        println!("== t {:.2} ms rise {:+.3} J", x.0, x.2 + x.3 + x.4);
-        for (d, j) in &x.5 {
+        println!("== t {:.2} ms rise {:+.3} J (metric {:+.3}, position step {:+.3})", x.t_ms, x.dke + x.dpe + x.del, x.full, x.cshift);
+        if let Some(d) = &x.ledger {
+            println!("  ledger: beams {:+.2} self {:+.2} cshift {:+.2} cnorm {:+.2} gvert {:+.2} ghor {:+.2} gshift {:+.2} | mech {:+.2}", d[2], d[3], d[9], d[5], d[7], d[8], d[10], d[12]);
+        }
+        for (d, j) in &x.beams {
             let b = &v0.beams[*j];
-            println!("  beam {j:5} {:?} {}-{} k {:.3e} rest0 {:.3} group {} dE {d:+.3}", b.kind, b.a, b.b, b.k, b.rest0, b.group);
+            println!("  beam {j:5} {:?} {}-{} ({} / {}) k {:.3e} rest0 {:.3} group {} dE {d:+.3}", b.kind, name(b.a as usize), name(b.b as usize), part(b.a as usize), part(b.b as usize), b.k, b.rest0, b.group);
         }
-        for (d, i) in &x.6 {
+        for (d, i) in &x.nodes {
             let nd = &v0.nodes[*i];
-            println!("  node {i:5} m {:.3} pos {:?} dKE {d:+.3}", nd.mass, nd.pos);
+            println!("  node {:>10} {:<10} m {:.3} beams {:2} sum k/m {:.2e} skin {} dKE {d:+.3}", name(*i), part(*i), nd.mass, deg[*i], k_over_m(*i), on_skin[*i]);
         }
+        for (d, i) in &x.shifted {
+            let nd = &v0.nodes[*i];
+            let p = x.pos[*i];
+            // what it was pushed off: the nearest triangle of another part, or the wall
+            let mut near: Option<(f32, String)> = None;
+            for t in &v0.triangles {
+                if t.nodes.contains(&(*i as u32)) {
+                    continue;
+                }
+                let tp = part(t.nodes[0] as usize);
+                if tp == part(*i) && !part_of.is_empty() {
+                    continue;
+                }
+                let dd = tri_dist(p, x.pos[t.nodes[0] as usize], x.pos[t.nodes[1] as usize], x.pos[t.nodes[2] as usize]);
+                if near.as_ref().is_none_or(|(b, _)| dd < *b) {
+                    near = Some((dd, format!("{} ({}, {}, {})", tp, name(t.nodes[0] as usize), name(t.nodes[1] as usize), name(t.nodes[2] as usize))));
+                }
+            }
+            let wall = boxes.iter().map(|(c, h)| ((p - *c).abs() - *h).max_element()).fold(f32::INFINITY, f32::min);
+            println!(
+                "  shifted {:>10} {:<10} m {:.3} beams {:2} sum k/m {:.2e} skin {} moved {:.1} mm; nearest other-part triangle {:.0} mm: {}; wall {:.0} mm",
+                name(*i),
+                part(*i),
+                nd.mass,
+                deg[*i],
+                k_over_m(*i),
+                on_skin[*i],
+                d * 1e3,
+                near.as_ref().map_or(f32::NAN, |n| n.0 * 1e3),
+                near.map_or(String::new(), |n| n.1),
+                wall * 1e3
+            );
+        }
+    }
+    if let Some(f) = flag("--json") {
+        let worst = rises.first();
+        let j = serde_json::json!({
+            "scenario": id, "run": run,
+            "metric_4ms_j": m_4ms, "metric_step_j": m_step,
+            "worst_step_j": worst_full.0, "worst_step_ms": worst_full.1, "rises_sum_j": full_pos_sum,
+            "nodes_beams_gain_j": gain, "nodes_beams_worst_step_j": worst_nb,
+            "self_net_worst_step_j": worst_self_net, "self_net_worst_ms": worst_self_net_t, "self_net_positive_sum_j": self_net_pos_sum,
+            "cshift_worst_step_j": worst_shift,
+            "ledger_cshift_j": r.0.ledger.as_ref().map(|l| l.w_contact_shift), "ledger_self_j": r.0.ledger.as_ref().map(|l| l.w_self_contact),
+            "worst_rise_nodes": worst.map(|x| x.shifted.iter().map(|(d, i)| serde_json::json!({"node": name(*i), "part": part(*i), "mass": v0.nodes[*i].mass, "beams": deg[*i], "k_over_m": k_over_m(*i), "skin": on_skin[*i], "moved_m": d})).collect::<Vec<_>>()),
+        });
+        std::fs::write(&f, serde_json::to_string(&j).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     }
     Ok(())
 }
