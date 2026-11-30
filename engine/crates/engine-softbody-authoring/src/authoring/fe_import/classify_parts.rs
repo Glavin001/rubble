@@ -44,8 +44,20 @@ pub fn lump_bolts_on(hint: bool) -> bool {
 /// overrides it for measuring (0: every lump keeps its cluster, as before).
 pub const LIGHT_LUMP_KG: f64 = 25.0;
 
-pub fn light_lump_kg() -> f64 {
-    std::env::var("FE_LIGHT_LUMP_KG").ok().and_then(|v| v.parse().ok()).unwrap_or(LIGHT_LUMP_KG)
+/// The light-lump threshold in force (kg; 0: off). Built, measured, OFF by default (rulebook
+/// §12.ad): with the batteries riding the 2012 Camry created 21-27 J in one of four S11 runs and
+/// its restitution rose 0.18 to 0.26 (deciding-tradeoffs rule 1). The hints key
+/// `"light_lumps": true` or `FE_LIGHT_LUMPS=1` turns it on at [`LIGHT_LUMP_KG`];
+/// `FE_LIGHT_LUMP_KG` sets another threshold for measuring.
+pub fn light_lump_kg(hint: bool) -> f64 {
+    if let Some(v) = std::env::var("FE_LIGHT_LUMP_KG").ok().and_then(|v| v.parse().ok()) {
+        return v;
+    }
+    if hint || std::env::var("FE_LIGHT_LUMPS").is_ok_and(|v| v == "1") {
+        LIGHT_LUMP_KG
+    } else {
+        0.0
+    }
 }
 
 pub(super) struct Sorter<'a> {
@@ -63,6 +75,8 @@ pub(super) struct Sorter<'a> {
     pub lump_bolts: bool,
     /// Light lumps that ride as mass on their carrier ([`light_lump_kg`]).
     riding: Vec<super::classify::Riding>,
+    /// The hints' `light_lumps` ([`light_lump_kg`]).
+    pub light_lumps: bool,
     zf: f64,
     zr: f64,
     w: f64,
@@ -124,7 +138,7 @@ impl<'a> Sorter<'a> {
         let zr = wheels.iter().map(|w| w.centre.z).fold(f64::MAX, f64::min);
         let (w, h) = (m.width_m.max(1.0), m.height_m.max(0.8));
         let cowl_z = windscreen_base(cx.s, w, h, 0.5 * (zf + zr));
-        Sorter { cx, wheels, class, host, reason, groups: Vec::new(), lump_seeds: Vec::new(), lump_bolted: Vec::new(), lump_bolts: false, riding: Vec::new(), zf, zr, w, h, cowl_z }
+        Sorter { cx, wheels, class, host, reason, groups: Vec::new(), lump_seeds: Vec::new(), lump_bolted: Vec::new(), lump_bolts: false, riding: Vec::new(), light_lumps: false, zf, zr, w, h, cowl_z }
     }
 
     fn ext(&self, parts: &[usize]) -> Ext {
@@ -556,7 +570,7 @@ impl<'a> Sorter<'a> {
     /// trim become that group's trim, recorded with their FE join points to it for `mass::ride`,
     /// and the lump's group is removed.
     pub fn ride_light(&mut self) {
-        let light = light_lump_kg();
+        let light = light_lump_kg(self.light_lumps);
         let s = self.cx.s;
         let mut g = 0;
         while g < self.groups.len() {

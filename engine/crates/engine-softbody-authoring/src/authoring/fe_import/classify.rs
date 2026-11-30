@@ -207,6 +207,9 @@ pub struct Hints {
     /// The lumps' bolted parts rule on (`classify_parts::lump_bolts_on`; off by default).
     #[serde(default)]
     pub lump_bolts: bool,
+    /// Light lumps ride as mass (rulebook P17, `classify_parts::light_lump_kg`; off by default).
+    #[serde(default)]
+    pub light_lumps: bool,
 }
 
 pub(super) struct Ctx<'a> {
@@ -294,6 +297,7 @@ pub fn classify(s: &Summary, hints: &Hints) -> Result<Classification, String> {
     super::classify_gear::suspension(&cx, &comps, &wheels, &mut class, &mut host, &mut reason);
     let mut c = super::classify_parts::Sorter::new(&cx, wheels, class, host, reason);
     c.lump_bolts = super::classify_parts::lump_bolts_on(hints.lump_bolts);
+    c.light_lumps = hints.light_lumps;
     c.components(comps);
     c.lumps();
     c.trim();

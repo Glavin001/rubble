@@ -71,7 +71,8 @@ the bays' diagonals give it the depth of its own section or of the steel above i
 yields on a light member (its bays are up to 0.9 m) and the count band yields as in §12: N5 holds.
 
 **The side frame (`members::side_frame`, `connect::side_frame`, 2026-11-30, `fe/sideframe`;
-built, on; evidence and what it does not yet do in §12.ac).** The cabin's side is a frame of
+built, OFF by default (`FE_SIDE_FRAME=1`); evidence and what it does not yet do in §12.ac and
+§12.ad).** The cabin's side is a frame of
 closed cells: the sill, the A-, B- and C-pillars and the roof rail. Each is found by rule from
 the body's own steel: cuts every 5 cm between the firewall and the rear bound
 (`strength_cabin::cabin_bounds`); along the car the outermost low closed cell (centre below 0.4
@@ -90,7 +91,9 @@ joint (a pillar's end within 0.25 m of a sill's or roof rail's section) the two 
 member nearest it are braced to each other and to the first node along each member (the
 gusset). Beams are structure beams; their yields come from the sections (a holding member's
 cell at 2 M_p / h for chords a depth h apart, §12.ab). Priority: after the mounts and the other
-members (no member node gives way), before the surface fill, which gives way; within the side
+members (no member node gives way; a member seed within 4 cm of a side-frame member's section,
+`members::on_side_frame`, is the side frame's and is left to its rows), before the surface fill,
+which gives way; within the side
 frame the sill first, then the B-pillar, the A-pillar, the roof rail, the C-pillar, at most 0.42
 of the body's count (`SIDE_SHARE`). `FE_SIDE_FRAME=0` turns it off for measuring.
 
@@ -219,6 +222,7 @@ crash box: three M10 10.9 bolts' proof load, 144 kN (estimate; front-load-path.m
 | P13 | Passive members (`breakGroupType` 1) for rests and straps that go with a part: 3–10 % of grouped beams | B | Study §5.2 | — |
 | P15 | A mount node's own beams hold its parked load: Σ yield × \|cos\| to the vertical ≥ 1.5 × the static load its links bring (hub: the wheel's static load; lump: its weight) | H | EN 1990 6.4.3.2 (dead-load factor); §12 "Mounts" (2026-11-29) | the FE joins locate the mounts |
 | P16 | A lump hangs on its mounts alone (its stops gapped, P8): its parked sag by static solve at the fitted springs ≤ 2.5 mm (half of P14's 5 mm), every stop open at rest. By construction: a mount's bracket (the lump's nearest nodes to three spanning carrier nodes) and its centre node tied to the carrier node most above or below it; a lump on fewer than three mount points also hangs on the lump it is joined to that stands on its own (a cradle) | H | §12 "Lumps on their mounts" (2026-11-29) | the FE joins locate the mounts |
+| P17 | A light lump rides as mass: a lump under 25 kg with its trim, out of the front's stack-up (ahead of the engine's front face, overlapping it across and in height) and fastened to the body or frame, has no node cluster and no mount; its mass on the carrier nodes nearest its FE joins and its centre, mass and centre of mass exact (one fastened only to a lump that stays one is that lump's trim) | B (built, OFF by default: §12.ad) | §12.ad; study §2.3 (no battery, alternator, compressor or heater part with nodes in the study's cars) | the FE lumps' masses and joins (`classify_parts::ride_light`, `mass::ride`) |
 | P14 | Parked 3 s on raycast wheels: drift ≤ 5 mm of design, 0 broken, 0 bent, lowest point within 30 mm of the ground | H | Lessons §18 (`every_design`) | — |
 
 ## 6. Collision skin
@@ -1445,3 +1449,127 @@ band (about 30 nodes, 15 a side: sill 9-11, B-pillar 6, A-pillar 6), i.e. N2's b
 this evidence (the generated sedan's sill alone is 18 nodes a side), or the members' share lowered
 where the front's stations allow it; the doors-removed gap also needs the joints' gussets to carry
 moment, which their structure beams' strength from the joint panel's cut may not (not measured).
+
+### 12.ad Where the body's nodes go; light lumps as mass (P17); the side frame's room (2026-11-30, `fe/budget2`; both built, measured, OFF)
+
+**Where the body's nodes go** (`reduce::node_use`, the report's `node_use`, `FE_NODE_USE=1`;
+units, an off-centre node and its image two; the seeds the placement took, in its order):
+
+| model (body count = structure + skin) | hinges, latches, bumper bolts | lump and subframe mounts | hub links | members | fill |
+|---|---|---|---|---|---|
+| Camry 165 = 132 + 33 | 10, 6, 18 | 21: subframe_R 6, engine 3, cradle 4, battery (20.8 kg) 4, tank (13.3) 2, rack (9.6) 2 | 2 | 75 (11 members: rear floor support 18, B-pillar lower 10, rear bumper bracket 10, roof rail 10, B-pillar inner 6, rear mid rail 6, tunnel 5, ...) | 0 |
+| Yaris 148 = 120 + 29 (N5's floor) | 14, 7, 18 | 29: subframes 6, engine 8, seat foam (46.4) 7, seat brackets (22.4, 22.0) 8 | 10 | 42 (rocker 14, floor 12, rear rail 8, roof rail 8) | 0 |
+| Taurus 165 = 132 + 33 | 12, 6, 18 | 46: engine 6, seat frame (78.9) 8, HVAC (42.0) 12, cradle 4, battery (20.0) 6, heater (11.6) 5, compressor (14.3) 2, cushion (8.0) 3 | 10 | 40 (rear rail 14, floor extension 8, rail 6, upper rail 6, A-pillar lower 6) | 0 |
+| Rogue 157 = 126 + 31 | 10, 6, 23 | 49: subframe_R 6, engine 6, seat (86.2) 11, battery (61.4) 4, cradle (28.9) 8, tank (16.2) 6, rear seat legs (20.8) 8 | 8 | 30 | 0 |
+| Silverado cab 155 = 124 + 31 | 8, 5, 8 (+ 8 its own mounts on the frame) | 10: battery (17.9) 4, pump (12.7) 2, IP airbag bracket (8.4) 4 | 0 | 38 | 47 |
+
+On four models the structure is all seeds: no fill, and the members' own seeds are cut by the
+count before their 0.6 share (the Camry's 99 kept, 75 placed).
+
+**The light lumps (P17), the threshold and its evidence.** The five decks' lumps (with their
+trim) fall into two sets with a gap between 22.4 and 28.9 kg: under it batteries (14.4-20.8 kg),
+empty fuel tanks (13.3-16.2), a steering rack (9.6), an alternator, an A/C compressor, a heater
+core and a pump (11.6-14.3), seat brackets and rear seat legs (20.8-22.4), a radiator (11.0), a
+seat cushion and an airbag bracket (8.0-8.4); over it engines with their transmissions
+(148-457), cradles (28.9-53.4), seats with their foam (46-86), the HVAC module (42), a 61 kg
+battery that is ballast (Rogue). The study's cars give their own nodes to the engine, the
+transmission, the differential, the exhaust, the fuel tank (38-76 kg with fuel), the radiator
+(5-14 kg) and the subframes, and carry batteries, accessories and up to 80 kg of dash ballast as
+node weight (study §2.3, §3: no battery, alternator, compressor or heater part has nodes; dash
+ballast nodes 13-15 kg). Threshold 25 kg: in the gap; at 25 kg over two carrier nodes or more a
+lump adds at most 12.5 kg a node, within the study's heaviest shell nodes. By kind: the engine
+and transmission stay (their block is the stack-up's end); cradles stay (they carry the hubs'
+arms and the engine's mounts: none is under 25 kg); a fuel tank stays only when the deck joins it
+to the body (the Camry's and the Rogue's sit in straps with no FE join: they keep their
+clusters; empty, 13-16 kg, between the axles, they are out of both crush zones); a radiator pack,
+a battery or an accessory ahead of the engine's front face and overlapping it across and in height
+stays a lump whatever its mass (the front crushes it against the block: the Silverado's radiator,
+the Taurus's battery and A/C compressor); seats: their brackets and legs (21-22 kg, steel bolted
+to the floor) ride, their cushions with foam (46-86 kg) stay lumps on their mounts.
+
+Built (`classify_parts::ride_light`, after the trim; `mass::ride`: the carrier nodes nearest the
+FE joins and the lump's centre, weights w ≥ 0 with Σ w = M, Σ w p = M c, the least second moment
+about c, an LP solved on every four candidates; added after the mirror pairs' means, so a battery
+on one side keeps its centre; N5's count band counts the part's own mass). Riding, 25 kg: Camry
+battery (4 nodes, the heaviest +12.1 kg) and rack (on the cradle); Yaris four seat brackets and the
+battery; Taurus alternator and cushion, heater on the HVAC; Rogue rear seat legs; Silverado
+battery, IP bracket, steering cylinder (frame), pump (on the engine). Mass and centre of mass
+exact (0.000 mm); the inertia each adds is at most 1.2 % of the car's about one axis (Yaris rear
+seat brackets, zz), under 0.6 % elsewhere. P15 passes on all five (least 8.3-28.7), P16 as
+before or lower (Camry 1.20 → 0.99 mm, Yaris 0.61 → 0.49, Taurus 1.17 → 1.16, Rogue 3.06 → 3.06
+fails as before, Silverado 2.01 → 1.57), N6 as before (Silverado 6 → 7 nodes over 5 cm, fails as
+before). The Yaris's seat frames: their brackets ride, the foam lumps hang on the body at the
+brackets' joins (7 → 14 units), parked 1.78 → 1.28 mm. Rules failing: Camry none → none; Yaris
+C1 C9 → C1; Taurus B3 C1 C9 C9 → B3 C1 C9; Rogue N9 C1 C9 Y1 P16 → N9 C1 Y1 P16; Silverado
+N6 B3 C1 Y1 Y5 → N6 C1 C9 (edge 0.350) Y1 and B12 at 6.9 % (the lumps' stops were its share),
+7.2 % with the engine's stops topped up to P8's 50 (`hardware::support_share`, only when lumps
+ride). Parked 1 s: 1.44, 1.78, 6.36, 3.43, 22.8 mm → 1.30, 1.28, 3.84, 3.17, 29.6 mm (the
+Silverado's at the bed's rear corner, §12.t: its frame's placement moved).
+
+**Not adopted: it creates energy** (deciding-tradeoffs rule 1). S11, CPU reference, crash_ref
+(Camry 4 runs, the others 2), base → riding at 25 kg:
+
+| model | crush (m) | t max (ms) | restitution | energy created (J) |
+|---|---|---|---|---|
+| Camry | 0.585-0.616 → 0.577-0.603 | 53.9-54.7 → 55.6-56.6 | 0.174-0.185 → 0.260-0.265 | 0 → 0-21.3 |
+| Yaris | 0.651-0.669 → 0.626-0.640 | 73.8-74.9 → 68.6-68.7 | 0.254-0.255 → 0.289-0.290 | 0 → 0 |
+| Taurus | 0.865-0.883 → 0.868-0.885 | 76.0-77.0 → 75.5-76.0 | 0.193-0.198 → 0.172-0.181 | 0 → 0 |
+| Rogue | 0.747-0.762 → 0.715-0.728 | 54.4-54.9 → 52.9-53.5 | 0.213-0.215 → 0.191-0.196 | 0 → 0 |
+| Silverado | 0.765-0.782 → 0.765-0.787 | 71.2-71.5 → 85.4-85.5 | 0.218-0.227 → 0.122-0.132 | 0 → 0 |
+
+The Camry at the tests' 1,663 kg: 0.589 / 0.609 m, 69.5 / 71.5 ms, 0.21 / 0.20 → 0.577 / 0.593 m,
+62.0 / 63.5 ms, 0.26 / 0.25 (NHTSA 8545 / 7520: 0.663 / 0.685 m, 71 / 76 ms, 0.095 / 0.057).
+Isolated: the engine stops' top-up alone creates 1.3 J in one Camry run (restitution
+0.190-0.193); riding without it 0-27.5 J (0.258-0.265); spread evenly over 6 nodes (the heaviest
++7.2 kg, `FE_RIDE_SPREAD=even`) 0-24.1 J: the distribution is not the cause; at 15 kg (the battery
+keeps its cluster, the rack rides) 0 J but restitution 0.202-0.251. The Silverado's timing moves
+with its battery and steering cylinder riding (at 15 kg, 70.7 ms, 0.21-0.22). Not traced: what the
+battery's cluster on its two mounts did in the Camry's crash that its mass on four body nodes does
+not (`energy_probe` next). Off by default (`"light_lumps": true` in a hints file,
+`FE_LIGHT_LUMPS=1` or `FE_LIGHT_LUMP_KG` turn it on); with it off every model's car is byte for
+byte the base branch's.
+
+**What it frees, and the side frame's room.** Riding frees Camry 6 units, Yaris 1 (the foam lumps
+take 7 of the brackets' 8), Taurus 8, Rogue 8, Silverado 8 on the cab and 2 on the frame. The side
+frame placed after the other members (member seeds on its sections left to its rows) wants, in
+units: Camry 28 (sill and A-pillar found), Yaris 50, Taurus 62, Rogue 60, Silverado 60; it gets
+(light lumps riding) 0, 0, 12 (sill), 0 and 40: **short by 28, 50, 50, 60 and 20.** Even fully
+freed, the room is the members' (cut by the count already). No allowance on top of N2: the
+evidence is against one. The study's shells spend about 34 of their 131 on sills and pillars
+within 118-138 (sills 5 rows × bottom and top, 20; A-pillar bases, middles and tops 6; B- and
+C-pillar belts and tops 8; §3 table), and the generated sedan's 139-node shell carries an 18-node
+sill a side within N2: both fit the side frame by spending less elsewhere. Where a converted body
+spends what those shells do not: bumper bolts 8-23 units (the study's bumpers land on 4 crash-box
+nodes), lump mounts 10-49, a separate skin share of 29-33 surface nodes (the study's shells skin
+their structure nodes). Those are the levers, each its own decision.
+
+**The check** (`fe_cabin`, S11, CPU reference, run 0, the model's mass; door opening at the belt,
+driver's side, peak / residual mm, doors on → removed): base; light lumps (`ll`); light lumps and
+the side frame (`llsf2`):
+
+| model | base | ll | llsf2 |
+|---|---|---|---|
+| Camry | 52 / 7 → 107 / 48 | 55 / 14 → 172 / 70 | 59 / 14 → 423 / 350 |
+| Yaris | 133 / 64 → 269 / 172 | 94 / 54 → 174 / 118 | 123 / 71 → 228 / 167 |
+| Taurus | 53 / 0 → 403 / 358 | -65 / -28 → 352 / 305 | 39 / -11 → 206 / 172 |
+| Rogue | 175 / 52 → 478 / 327 | 27 / 6 → 95 / 22 | 27 / 5 → 105 / 25 |
+| Silverado | 63 / 24 → 159 / 11 | 32 / 9 → 161 / 98 | 23 / -5 → 158 / 70 |
+
+Doors removed within 2 x doors on: nowhere in `llsf2` (the Yaris's peak 1.85 x, its residual
+2.35 x). The cabin, doors on: toe pan rearward, toe pan upward, dash rearward (peak / residual
+mm); cabin plastic kJ (of all); cabin beams bent; base / ll / llsf2:
+
+| model | toe back | toe up | dash back | cabin kJ | bent |
+|---|---|---|---|---|---|
+| Camry | 88/10, 89/21, 108/29 | 187/39, 179/46, 179/57 | 85/17, 88/35, 160/56 | 12.1 (106), 11.0 (108), 9.8 (110) | 0.33, 0.32, 0.34 |
+| Yaris | 125/47, 90/33, 102/42 | 171/116, 181/121, 191/143 | 319/230, 92/19, 98/44 | 16.4 (94), 13.7 (92), 12.5 (94) | 0.31, 0.31, 0.30 |
+| Taurus | 111/51, 91/35, 95/53 | 226/71, 274/182, 325/97 | 106/48, 93/35, 104/31 | 22.0 (139), 20.4 (134), 22.6 (140) | 0.52, 0.49, 0.47 |
+| Rogue | 106/22, 155/45, 155/58 | 79/37, 131/44, 127/48 | 81/20, -38/-20, -44/-20 | 23.1 (136), 18.5 (135), 18.3 (135) | 0.29, 0.23, 0.22 |
+| Silverado | 124/10, 93/43, 36/17 | 194/157, 149/95, 163/-2 | 103/32, 43/24, 77/41 | 46.4 (176), 43.4 (180), 40.1 (178) | 0.31, 0.31, 0.30 |
+
+The gauges are the coarse car's nodes, so a placement change moves
+them (the Rogue's belt gauge 175 → 27 mm with the light lumps alone). With the side frame on, the
+Silverado parks 481 mm off (`bds1l`, the bed) and a Taurus S11 run created 57 J. **The side frame
+stays off**: the check is not met on any model, it worsens the Camry's doors-removed opening 4 x,
+and it breaks the Silverado's park.
+

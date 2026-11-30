@@ -123,7 +123,10 @@ fn ride(s: &Summary, d: &Draft, set: &[usize], r: &super::classify::Riding) -> R
                 chosen.push(i);
             }
         }
-        if let Some(w) = least_moment(d, &chosen, c, m).or_else(|| exact_weights(d, &chosen, c, m)) {
+        // FE_RIDE_SPREAD=even measures the weights nearest uniform first (more nodes, lighter)
+        let even = std::env::var("FE_RIDE_SPREAD").is_ok_and(|v| v == "even");
+        let got = if even { exact_weights(d, &chosen, c, m).or_else(|| least_moment(d, &chosen, c, m)) } else { least_moment(d, &chosen, c, m).or_else(|| exact_weights(d, &chosen, c, m)) };
+        if let Some(w) = got {
             break w;
         }
         if chosen.len() >= RIDE_NODES_MOST.min(set.len()) {
@@ -598,4 +601,33 @@ pub fn assign(s: &Summary, cls: &Classification, d: &mut Draft) -> Result<MassRe
     rep.inertia_coarse = i;
     rep.inertia_error = [0, 1, 2].map(|k| i[k] / rep.inertia_summary[k].max(1e-9) - 1.0);
     Ok(rep)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A riding lump's weights (rulebook P17): mass and centre of mass exact, every weight
+    /// non-negative, on a cube's corners and a node off it, for centres inside the span; none
+    /// for a centre outside it.
+    #[test]
+    fn riding_weights_keep_mass_and_centre() {
+        let mut d = Draft::default();
+        let mut ns = Vec::new();
+        for (k, p) in [(0.0, 0.0, 0.0), (0.4, 0.0, 0.0), (0.0, 0.3, 0.0), (0.4, 0.3, 0.0), (0.0, 0.0, 0.5), (0.4, 0.0, 0.5), (0.0, 0.3, 0.5), (0.4, 0.3, 0.5), (0.9, 0.1, 0.2)].iter().enumerate() {
+            ns.push(d.node(0, format!("n{k}"), DVec3::new(p.0, p.1, p.2), true));
+        }
+        let m = 20.8;
+        for c in [DVec3::new(0.2, 0.15, 0.25), DVec3::new(0.05, 0.28, 0.1), DVec3::new(0.6, 0.12, 0.22)] {
+            for w in [least_moment(&d, &ns, c, m), exact_weights(&d, &ns, c, m)] {
+                let w = w.expect("a centre inside the span has weights");
+                assert!(w.iter().all(|&x| x >= 0.0));
+                let sum: f64 = w.iter().sum();
+                let mc = ns.iter().zip(&w).map(|(&i, &x)| d.p(i) * x).sum::<DVec3>() / sum;
+                assert!((sum - m).abs() < 1e-9 * m, "mass {sum} against {m}");
+                assert!(mc.distance(c) < 1e-9, "centre {mc} against {c}");
+            }
+        }
+        assert!(least_moment(&d, &ns, DVec3::new(0.2, 0.9, 0.25), m).is_none());
+    }
 }

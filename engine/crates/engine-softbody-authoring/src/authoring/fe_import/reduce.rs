@@ -310,6 +310,48 @@ fn node_use(cls: &Classification, seeds: &[Vec<DVec3>], tags: &[Vec<String>], bu
     out
 }
 
+/// The members' and the side frame's seeds after the sites' (rulebook §1 "Placement"), each
+/// with what it stands for; returns each group's side frame (empty when `side_frame` is off).
+#[allow(clippy::too_many_arguments)]
+fn structure_seeds(cls: &Classification, index: &CutIndex, outer: &[Vec<DVec3>], budget: &Budget, side_frame: bool, seeds: &mut [Vec<DVec3>], tags: &mut [Vec<String>]) -> Vec<super::members::SideFrame> {
+    // members first, with depth (rulebook N8-N10): after the mounts, the real members' stations
+    // (inner, then their ends), within members::MEMBER_SHARE of the group's count
+    let counts: Vec<Option<usize>> = (0..cls.groups.len()).map(|g| budget.count(g)).collect();
+    // the side frame's members (sills, pillars, roof rails: rulebook §1 "The side frame") get
+    // their two rows below; a member seed on their sections is theirs, not another member's
+    let side: Vec<super::members::SideFrame> = (0..cls.groups.len()).map(|g| if side_frame { super::members::side_frame(cls, index, g, outer.get(g).map(|v| v.as_slice())) } else { Default::default() }).collect();
+    for (g, m) in super::members::seeds(cls, index, outer, &counts).into_iter().enumerate() {
+        let m: Vec<(DVec3, String)> = m.into_iter().filter(|(p, _)| !super::members::on_side_frame(&side[g], *p)).collect();
+        let most = (super::members::MEMBER_SHARE * budget.count(g).unwrap_or(0) as f64) as usize;
+        let kept = super::members::within(m, most);
+        if std::env::var("FE_MEMBERS_DEBUG").is_ok() && !kept.is_empty() {
+            let units: usize = kept.iter().map(|p| if p.0.x.abs() < nodes::SNAP { 1 } else { 2 }).sum();
+            eprintln!("members: group {} {} member seeds kept ({units} nodes with images) of the count {}", cls.groups[g].name, kept.len(), budget.count(g).unwrap_or(0));
+        }
+        for (p, t) in kept {
+            seeds[g].push(p);
+            tags[g].push(t);
+        }
+    }
+    // then the side frame (sills, pillars, roof rails as trusses on their own sections, rulebook
+    // §1 "The side frame"), in its own priority order, within members::SIDE_SHARE of the body's
+    // count: after the other members (no node of theirs gives way: the front's stations keep
+    // theirs), before the surface fill (which does: the sample takes what the seeds leave of the
+    // structure's count)
+    for (g, sf) in side.iter().enumerate() {
+        let most = (super::members::SIDE_SHARE * budget.count(g).unwrap_or(0) as f64) as usize;
+        let kept = super::members::within(super::members::side_seeds(sf), most);
+        if std::env::var("FE_SIDE_DEBUG").is_ok() && !kept.is_empty() {
+            eprintln!("side frame: group {} {} seeds kept of {}", cls.groups[g].name, kept.len(), super::members::side_seeds(sf).len());
+        }
+        for (p, t) in kept {
+            seeds[g].push(p);
+            tags[g].push(t);
+        }
+    }
+    side
+}
+
 pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     let cls = classify::classify(s, &o.hints)?;
     let sites = hardware::sites(s, &cls);
@@ -351,37 +393,7 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     // the bumper beam's and cover's own counts (two parts, `bumper`), before any node is placed
     super::bumper::budget(&cls, &mut budget);
     let outer: Vec<Vec<DVec3>> = surface.0.iter().map(|v| v.iter().filter(|x| x.kind != skin_surface::GLASS).map(|x| x.p).collect()).collect();
-    // members first, with depth (rulebook N8-N10): after the mounts, the real members' stations
-    // (inner, then their ends), within members::MEMBER_SHARE of the group's count
-    let counts: Vec<Option<usize>> = (0..cls.groups.len()).map(|g| budget.count(g)).collect();
-    for (g, m) in super::members::seeds(&cls, &index, &outer, &counts).into_iter().enumerate() {
-        let most = (super::members::MEMBER_SHARE * budget.count(g).unwrap_or(0) as f64) as usize;
-        let kept = super::members::within(m, most);
-        if std::env::var("FE_MEMBERS_DEBUG").is_ok() && !kept.is_empty() {
-            let units: usize = kept.iter().map(|p| if p.0.x.abs() < nodes::SNAP { 1 } else { 2 }).sum();
-            eprintln!("members: group {} {} member seeds kept ({units} nodes with images) of the count {}", cls.groups[g].name, kept.len(), budget.count(g).unwrap_or(0));
-        }
-        for (p, t) in kept {
-            seeds[g].push(p);
-            tags[g].push(t);
-        }
-    }
-    // then the side frame (sills, pillars, roof rails as trusses on their own sections, rulebook
-    // §1 "The side frame"), in its own priority order, within members::SIDE_SHARE of the body's
-    // count: after the members (no member node gives way), before the surface fill (which does:
-    // the sample takes what the seeds leave of the structure's count)
-    let side: Vec<super::members::SideFrame> = (0..cls.groups.len()).map(|g| if o.side_frame { super::members::side_frame(&cls, &index, g, outer.get(g).map(|v| v.as_slice())) } else { Default::default() }).collect();
-    for (g, sf) in side.iter().enumerate() {
-        let most = (super::members::SIDE_SHARE * budget.count(g).unwrap_or(0) as f64) as usize;
-        let kept = super::members::within(super::members::side_seeds(sf), most);
-        if std::env::var("FE_SIDE_DEBUG").is_ok() && !kept.is_empty() {
-            eprintln!("side frame: group {} {} seeds kept of {}", cls.groups[g].name, kept.len(), super::members::side_seeds(sf).len());
-        }
-        for (p, t) in kept {
-            seeds[g].push(p);
-            tags[g].push(t);
-        }
-    }
+    let side = structure_seeds(&cls, &index, &outer, &budget, o.side_frame, &mut seeds, &mut tags);
     let need = |g: usize, have: &[DVec3]| -> usize {
         let sym = cls.groups[g].kind != Kind::Door;
         let pts = skin_surface::surface_nodes(&surface.0[g], have, &cls, g, sym, draft::MIN_BEAM, nodes::GROUND_CLEAR, nodes::SNAP);
@@ -445,7 +457,7 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
         }
     }
     bpn(&d, "hold_all");
-    hardware::support_share(&mut d, &sites);
+    hardware::support_share(&mut d, &sites, cls.riding.iter().any(|r| !r.on_lump));
     // rulebook N13: every beam's mirror image where both mirrored nodes exist (the hardware's
     // and the seals' nearest-node picks break ties by index; a centre-plane site would hold
     // one side only)

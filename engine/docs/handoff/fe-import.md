@@ -99,6 +99,20 @@ The Camry's B2 failure in this table is fixed since (the B4 trim removed an edge
 only tetrahedron; it now keeps it), and the Silverado's `b54r` with it: the Camry is back to
 zero failed rules on this branch.
 
+Measured again 2026-11-30 on `fe/budget2` with the defaults (byte for byte the same cars;
+`fe_convert --park 1`; S11 crash_ref, Camry 4 runs, others 2, 0 J created in every run):
+
+| Model | Rules failing | Parked | Crush (m) | t max (ms) | Restitution |
+|---|---|---|---|---|---|
+| Camry | none | 1.44 mm | 0.585-0.616 | 53.9-54.7 | 0.174-0.185 |
+| Yaris | C1 C9 | 1.78 mm | 0.651-0.669 | 73.8-74.9 | 0.254-0.255 |
+| Taurus | B3 C1 C9 C9 | 6.36 mm | 0.865-0.883 | 76.0-77.0 | 0.193-0.198 |
+| Rogue | N9 C1 C9 Y1 P16 | 3.43 mm | 0.747-0.762 | 54.4-54.9 | 0.213-0.215 |
+| Silverado | N6 B3 C1 Y1 Y5 | 22.8 mm | 0.765-0.782 | 71.2-71.5 | 0.218-0.227 |
+
+The Camry at the tests' 1,663 kg: 0.589 / 0.609 m, 69.5 / 71.5 ms, 0.21 / 0.20. Every model's
+lightest node is 0.20 kg (mass.rs's floor); the fit's worst ω·h 1.43-1.56 (bound 1.85).
+
 Second, `claude/fe-import` as merged in #165, with its crash numbers (2026-11-29; S11 at the
 model's own mass, one run; the limit for paint in the wall is 70 mm, for parked drift 5 mm):
 
@@ -134,20 +148,33 @@ The analysis is `engine/docs/fe-import-camry-nhtsa.md`.
      before to after: Camry 29 to 8 mm, Yaris 96 to 64, Taurus 2 to 0, Rogue 151 to 52,
      Silverado 69 to 56. The generated sedan's is 39.
    - **Open, in order:**
-     a. **Boxed side frames** (rulebook section 1 "The side frame" and 12.ac). Built, OFF by
-        default (`FE_SIDE_FRAME=1`): `members::side_frame` finds sill, pillars and roof rail
-        from the body's steel and gives each member at least 8 cm deep two node rows with
-        diagonals and gusseted joints. It does not meet its check on any model (doors removed
-        within 2 x doors on: e.g. Camry 52 to 107 mm peak with it off, Taurus 53 to 403), for
-        one reason: the node budget. The body count sits at the top of N2 (165 nodes); mounts,
-        the members' 0.6 share and the skin's 0.2 leave about 13 fill nodes, and the side
-        frame wants about 30 a side. Placed before the other members it starves the front
-        (Yaris and Taurus crush 4-11 cm more); placed after, it gets no room. Next: free the
-        room inside N2 (light lumps such as battery, A/C, heater riding as mass with no mount
-        nodes of their own: 31 of the Taurus body's units go to nine such lumps' mounts),
-        then turn it on if the check passes and no other row gets worse. The box car's
-        pillars are 80 x 60 mm tubes on rigid bodies and are not found as side-frame members:
-        `make_box_car.py` needs real welded pillars about 150 mm deep for a doors-removed test.
+     a. **Boxed side frames** (rulebook section 1 "The side frame", 12.ac, 12.ad). Built, OFF
+        by default (`FE_SIDE_FRAME=1`). Measured 2026-11-30 (`fe/budget2`, rulebook 12.ad):
+        - Where the body's nodes go (`reduce::node_use`, the report's `node_use`): on four
+          models the structure is all seeds (no fill): hinges, latches and bumper bolts 34-39
+          units, lump and subframe mounts 10-49, hub links 0-10, members 30-75 (cut by the
+          count before their 0.6 share), the skin 29-33.
+        - **Light lumps ride as mass** (rulebook P17, threshold 25 kg in the decks' lump-mass
+          gap, by kind as written there): built and measured, OFF by default (hints
+          `"light_lumps": true`, `FE_LIGHT_LUMPS=1`). Mass and centre of mass exact, P15 and
+          P16 hold, the Yaris and Taurus park better, C9 passes on the Yaris and Rogue. Off
+          because the Camry then creates 21-27 J in one of four S11 runs and its restitution
+          rises 0.18 to 0.26 (the Silverado's time of maximum crush 71 to 85 ms); not the mass
+          distribution (spread over six nodes it is the same); not traced (`energy_probe` on
+          the Camry with its battery riding is next).
+        - It frees only 1-8 units a body; the side frame placed after the other members wants
+          28-62 and is short by 28 (Camry), 50 (Yaris), 50 (Taurus), 60 (Rogue), 20
+          (Silverado). No allowance on top of N2: the study's shells fit about 34 side-frame
+          nodes within 131, the generated sedan an 18-node sill a side within 139. The levers
+          are what those shells do not spend: bumper bolts (8-23 units), lump mounts, the
+          separate skin share (29-33). Each is its own decision.
+        - The check (doors removed within 2 x doors on) fails on every model with the side
+          frame on (Camry 59 / 14 to 423 / 350 mm), the Silverado then parks 481 mm off and a
+          Taurus run created 57 J: it stays off.
+        - Not done: the box car's welded 150 mm pillars and battery (`make_box_car.py`), and its
+          tests (a riding lump's mass and centre exact on the car, the side frame's rows and
+          gussets, doors removed within 2 x in the 30 km/h wall). `mass.rs` has a unit test of
+          the riding weights (mass and centre exact, non-negative).
      b. **Tension yield** at yield stress x area, separate from compression. Blocked on a
         decision: a JBeam NORMAL beam has one `beamDeform` for both; a separate tension value
         is read only through the crush law, which the GPU upload refuses. It needs a JBeam

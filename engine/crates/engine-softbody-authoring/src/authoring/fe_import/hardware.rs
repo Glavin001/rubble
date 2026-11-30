@@ -569,7 +569,7 @@ fn stops(d: &mut Draft, sites: &[Site]) {
 /// The SUPPORT share by construction (rulebook B12), once every other beam is made: more
 /// seals on each closure and bumper (up to [`SEALS_MAX`], nearest pairs first, the parts in
 /// turn) until SUPPORT is [`SUPPORT_SHARE`] of the beams. Returns the share reached.
-pub fn support_share(d: &mut Draft, sites: &[Site]) -> f64 {
+pub fn support_share(d: &mut Draft, sites: &[Site], topup: bool) -> f64 {
     let count = |d: &Draft| d.beams.iter().filter(|b| b.kind == BeamKind::Support).count();
     let want = |d: &Draft| (SUPPORT_SHARE * (d.beams.len() - count(d)) as f64 / (1.0 - SUPPORT_SHARE)).ceil() as usize;
     let mut parts: Vec<(usize, usize)> = Vec::new();
@@ -591,7 +591,9 @@ pub fn support_share(d: &mut Draft, sites: &[Site]) -> f64 {
     // (its carrier and the body), nearest pairs first. A light lump riding as mass (rulebook
     // P17) has no stops of their own, which held the 2007 Silverado's share at 8.1 % before
     // (6.9 % without them, the closures' seals at their most)
-    if let Some(site) = sites.iter().find(|st| d.groups[st.g].name == "engine") {
+    // (only when light lumps ride: alone it created 1.3 J in one of four Camry S11 runs)
+    let engine_topup = topup && !std::env::var("FE_ENGINE_STOP_TOPUP").is_ok_and(|v| v == "0");
+    if let Some(site) = sites.iter().find(|st| engine_topup && d.groups[st.g].name == "engine") {
         let g = site.g;
         let own: Vec<usize> = d.of(g).into_iter().filter(|i| !d.rigid.contains(i)).take(8).collect();
         let mut targets: Vec<usize> = d.of(site.to).into_iter().filter(|i| !d.rigid.contains(i)).collect();

@@ -848,6 +848,17 @@ pub fn side_frame(cls: &Classification, index: &CutIndex, g: usize, outer: Optio
     sf
 }
 
+/// How near a member seed lies to a side-frame member's section (m) to be that member's: the
+/// side frame's rows stand for that steel (its chambers' join, [`SIDE_JOIN`]).
+pub const SIDE_OWN: f64 = SIDE_JOIN;
+
+/// Whether `p` (either side: the frame is found on the left half) lies on one of the side
+/// frame's member sections, within [`SIDE_OWN`].
+pub fn on_side_frame(sf: &SideFrame, p: DVec3) -> bool {
+    let q = DVec3::new(p.x.abs(), p.y, p.z);
+    sf.members.iter().any(|m| m.boxes.iter().any(|b| (b.0 - q).max(q - b.1).max(DVec3::ZERO).length() <= SIDE_OWN))
+}
+
 /// The side frame's seeds in placement order (members in [`SideKind`] order, each member's
 /// points along it).
 pub fn side_seeds(sf: &SideFrame) -> Vec<(DVec3, String)> {
