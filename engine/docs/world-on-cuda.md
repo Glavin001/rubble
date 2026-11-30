@@ -357,6 +357,36 @@ C0 again on this branch (2026-11-28, `gpu_run.sh --build modal -- -p engine-cuda
 cudasim`): 13 of 13 on a T4, 12.7 container seconds, $0.0036; the first build of the
 branch on Modal took 650 s, the next 11 s.
 
+**With every option off, equal to main (2026-11-29).** Two builds on the M3 Max, main's
+(b1bf3814f) and this branch's (c851873c4), neither with any new option on:
+
+- *Native, bit for bit.* `stress_bench --solver fracture-gpu --set shots` under each of
+  the four profiles (`threshold`, `load_path`, `impact_local`, `blast_gpu`; five scenes
+  each: the spall and perforating wall shots, the row shot, the plate's weight, the idle
+  house). Every value the bench reports is equal between the builds, 20 of 20: the end
+  digest (bond states and the chunks' bodies), broken bonds, fragments, the shot's speed,
+  the strike counters and records, and the load path's peak utilization; main's build
+  repeats itself bit for bit. The first comparison found one difference, in one float:
+  the peak utilization of the perforating shot under the load path, in its 7th digit, from
+  the contact ingest's tile merge. That merge is now a host's option, off by default
+  (`STRESS_INGEST_MERGE=tile`, measurements/destruction-cuda-profile.md), and the default
+  kernel's generated WGSL is main's.
+  Both on the WGSL path (`STRESS_GPU_SHADERS=wgsl`): main's Metal library path cannot
+  build its pipelines (the entry tables above), which this branch repairs; this branch's
+  Metal path gives the same digests as its WGSL path.
+- *The lab in Chrome.* Each build's `lab-matrix-check.mjs` on its own built site, the
+  scenes `cuboid`, `arch`, `crush-wall` and `house`, every bond model and action: 27 of 29
+  cells give the same shots, broken bonds, bodies, crushed chunks and problems. The two
+  that differ are joint-bond (`d6`) cells, which this change does not touch and which
+  differ as much between runs of one build (cuboid × d6 × click, three runs each: main 199,
+  207, 226 broken bonds, this branch 182, 212, 222).
+- *Load time in Chrome.* One lab cell from a fresh profile (headless: page load, pipeline
+  creation, 270 frames under the load path), three runs each, alternating: this branch
+  9.4, 10.0, 10.5 s, main 9.3, 9.9, 10.2 s. The page creates 73 shader modules on both builds,
+  12.5 MB of WGSL against main's 10.9 MB; the generated stress WGSL itself grew 3 %
+  (1.86 to 1.91 MB: the opt-in kernels are in the fracture module). Not measured: a
+  windowed Chrome, whose GPU watchdog a headless one does not arm.
+
 **The fracture world on a T4 (2026-11-28).** `engine-cuda` (feature `stress`):
 `CudaFracture` and `CudaFractureWorld` compose the shared helpers in `stress-layout`
 (`plan`, `fracture_setup`, `fracture_writes`, `ingest_setup`, `blast_setup`,

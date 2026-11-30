@@ -377,11 +377,18 @@ impl CudaFracture {
         let opts = self.solver.as_ref().map(|s| s.opts);
         for (module, entries) in stage_entries(opts.as_ref()) {
             for (entry, variants) in entries {
-                let t = crate::fracture::kernel(module.name(), entry)
-                    .ok_or_else(|| err(format!("{}.{entry}: not built for CUDA", module.name())))?;
+                // The merge's kernel is the host's choice (`plan::ingest::merge_kernel`),
+                // launched wherever the lists name the merge.
+                let built = if module == Module::Coupling && entry == plan::ingest::MERGE {
+                    plan::ingest::merge_kernel()
+                } else {
+                    entry
+                };
+                let t = crate::fracture::kernel(module.name(), built)
+                    .ok_or_else(|| err(format!("{}.{built}: not built for CUDA", module.name())))?;
                 for v in variants {
                     let k = self.load_one(module, t, v, sms)?;
-                    self.kernels.insert((module, t.entry, v), k);
+                    self.kernels.insert((module, entry, v), k);
                 }
             }
         }

@@ -613,6 +613,26 @@ pub mod ingest {
     /// `GATE_IG_*`): clear, count, scan, scan blocks, scan add, scatter, merge.
     pub const GATE_SLOTS: [u64; 7] = [2, 3, 4, 5, 6, 3, 6];
 
+    /// The merge's entry in the lists (`merge`): one thread a chunk.
+    pub const MERGE: &str = "ingest_merge";
+    /// The merge a host may run in its place, on the same grid with the same bindings: a
+    /// group per 64 chunks, each chunk merged by the whole group (`coupling.slang`
+    /// `ingest_merge_tile`; on a T4 0.05-0.10 ms against 0.25-0.51 ms). Off unless asked
+    /// for: its manifolds can differ from `MERGE`'s in a float's last digits (wgpu on
+    /// Metal: the load path's peak utilization in its 7th digit on the perforating wall
+    /// shot; bond states, bodies and shot speeds equal).
+    pub const MERGE_TILE: &str = "ingest_merge_tile";
+
+    /// The kernel a host runs for `MERGE`: `MERGE_TILE` with `STRESS_INGEST_MERGE=tile`
+    /// in the environment, else `MERGE`.
+    pub fn merge_kernel() -> &'static str {
+        match std::env::var("STRESS_INGEST_MERGE").as_deref() {
+            Ok("tile") => MERGE_TILE,
+            Ok("") | Ok("chunk") | Err(_) => MERGE,
+            Ok(other) => panic!("STRESS_INGEST_MERGE={other}: chunk or tile"),
+        }
+    }
+
     /// What an ingest was made for.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct Dims {
@@ -682,7 +702,7 @@ pub mod ingest {
             ("ingest scan blocks", "ingest_scan_blocks", 1),
             ("ingest scan add", "ingest_scan_add", groups(n, 64)),
             ("ingest scatter", "ingest_scatter", groups(records, 64)),
-            ("ingest merge", "ingest_merge", groups(n, 64)),
+            ("ingest merge", MERGE, groups(n, 64)),
         ];
         for ((label, entry, groups), slot) in passes.into_iter().zip(GATE_SLOTS) {
             out.push(Cmd::Pass { label: Some(label), stamp: None });

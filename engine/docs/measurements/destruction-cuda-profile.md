@@ -159,6 +159,13 @@ compute-sanitizer 12.8; the six fixtures under 1 MB ship in the archive): both t
 breaks, crushing, and 4 frames each of the load path, the analytic strike and the stress
 solver (synccheck container 14.4 s, memcheck 21.4 s).
 
+Again on the final kernels (2026-11-29, c851873c4: 107 fracture entries; the archive built
+with `ENGINE_CUDA_EXPLICIT_MODULES=none`, since the fracture world launches no vehicle
+module and their fatbins take most of an emulated build): both tests pass, **0 errors**
+under each tool (synccheck container 12.5 s, memcheck 25.7 s). The same six fixtures, so
+the opt-in kernels added since (the host's lost-support calls, the strike's plug) are not
+under a sanitizer yet: they have no CUDA fixture.
+
 ## Where the time goes
 
 A third run of each row times every launch of the fracture stage between two events on
@@ -266,7 +273,19 @@ pairs, set the kernel's time, and only a few warps had work (the records sit in 
 chunks), so it was latency, not bandwidth or arithmetic: 0.25 ms for 600 records. The idle
 house has no records (0.004 ms).
 
-**What changed** (`coupling.slang` `ingest_merge`; the regenerated Metal and WGSL). The
+**An option, off by default (since 2026-11-29).** The tile merge below is its own entry,
+`ingest_merge_tile`, which a host runs in place of `ingest_merge` with
+`STRESS_INGEST_MERGE=tile` in its environment (`plan::ingest::merge_kernel`; the lists,
+grid and bindings are the same). Without it both hosts run main's kernel, one thread a
+chunk, whose generated WGSL is byte for byte main's. The reason: against main's own build
+on the Mac (wgpu on Metal, the load path, the perforating wall shot) the tile merge left
+the bond states, the chunks' bodies and the shot's speed equal but the load path's peak
+utilization different in its 7th digit (0.02463429 against 0.02463426), found by building
+each kernel commit in turn. The bond states and bodies the verdict below compares do not
+see that. So this section's times are the option's, and the tables above it (made before
+the tile merge) are the default's.
+
+**What changed** (`coupling.slang` `ingest_merge_tile`, then named `ingest_merge`; the regenerated Metal and WGSL). The
 same grid (a group per 64 chunks, `plan::ingest::merge`, the quiet gate's slot), 256
 threads a group. The group's threads read their chunks' segments; thread 0 lists the
 chunks with records in chunk order and takes them in batches of at most 320 records; all

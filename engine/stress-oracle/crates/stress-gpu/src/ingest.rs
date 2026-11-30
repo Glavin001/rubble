@@ -97,7 +97,8 @@ impl EngineIngest {
             scan_top: k("ingest_scan_blocks"),
             scan_add: k("ingest_scan_add"),
             scatter: k("ingest_scatter"),
-            merge: k("ingest_merge"),
+            // The plan's merge entry, or the host's option in its place (`plan::ingest::merge_kernel`).
+            merge: k(plan::ingest::merge_kernel()),
             any: k("ingest_any"),
             gate: k("ingest_gate"),
             no_gate: take(Buffer::NoGate),

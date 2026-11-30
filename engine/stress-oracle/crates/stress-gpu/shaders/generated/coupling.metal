@@ -854,105 +854,111 @@ bool record_before_0(uint a_1, uint b_2, KernelContext_0 thread* kernelContext_1
     return a_1 < b_2;
 }
 
-Record_0 merge_record_0(const Record_natural_0 thread* acc_0, const Record_natural_0 thread* r_1)
-{
-    float4 _S60 = float4((*acc_0).point_0) ;
-    float4 _S61 = float4((*acc_0).impulse_0) ;
-    float4 _S62 = float4((*acc_0).other_0) ;
-    uint4 _S63 = uint4((*acc_0).key_0) ;
-    thread Record_0 _S64;
-    (&_S64)->ids_0 = uint4((*acc_0).ids_0) ;
-    (&_S64)->point_0 = _S60;
-    (&_S64)->impulse_0 = _S61;
-    (&_S64)->other_0 = _S62;
-    (&_S64)->key_0 = _S63;
-    float w0_0 = (&_S64)->point_0.w;
-    float4 _S65 = float4(r_1->point_0) ;
-    float w_0 = _S65.w;
-    float total_0 = w0_0 + w_0;
-    if(total_0 > 0.0f)
-    {
-        (&_S64)->point_0.xyz = ((&_S64)->point_0.xyz * float3(w0_0)  + _S65.xyz * float3(w_0) ) / float3(total_0) ;
-        (&_S64)->impulse_0.w = ((&_S64)->impulse_0.w * w0_0 + (float4(r_1->impulse_0) ).w * w_0) / total_0;
-    }
-    (&_S64)->impulse_0.xyz = (&_S64)->impulse_0.xyz + (float4(r_1->impulse_0) ).xyz;
-    (&_S64)->point_0.w = total_0;
-    return _S64;
-}
-
-Record_0 merge_record_1(const Record_0 thread* acc_1, const Record_natural_0 thread* r_2)
-{
-    thread Record_0 _S66 = *acc_1;
-    float w0_1 = (&_S66)->point_0.w;
-    float4 _S67 = float4(r_2->point_0) ;
-    float w_1 = _S67.w;
-    float total_1 = w0_1 + w_1;
-    if(total_1 > 0.0f)
-    {
-        (&_S66)->point_0.xyz = ((&_S66)->point_0.xyz * float3(w0_1)  + _S67.xyz * float3(w_1) ) / float3(total_1) ;
-        (&_S66)->impulse_0.w = ((&_S66)->impulse_0.w * w0_1 + (float4(r_2->impulse_0) ).w * w_1) / total_1;
-    }
-    (&_S66)->impulse_0.xyz = (&_S66)->impulse_0.xyz + (float4(r_2->impulse_0) ).xyz;
-    (&_S66)->point_0.w = total_1;
-    return _S66;
-}
-
-void merge_serial_0(uint k_2, uint begin_0, uint end_0, KernelContext_0 thread* kernelContext_11)
+[[kernel]] void ingest_merge(uint3 id_5 [[thread_position_in_grid]], IngestParams_0 constant* params_9 [[buffer(0)]], uint device* row_counts_8 [[buffer(11)]], uint device* counters_8 [[buffer(5)]], Record_natural_0 device* records_8 [[buffer(7)]], EngineContactRow_natural_0 device* contacts_8 [[buffer(1)]], EngineCollider_natural_0 device* colliders_8 [[buffer(2)]], EngineBody_natural_0 device* bodies_8 [[buffer(3)]], ColliderInfo_natural_0 device* collider_info_8 [[buffer(6)]], EngineBody_natural_0 device* start_bodies_8 [[buffer(4)]], atomic<uint> device* counts_8 [[buffer(10)]], uint device* sort_8 [[buffer(8)]], uint device* scan_blocks_8 [[buffer(12)]], Record_natural_0 device* manifolds_8 [[buffer(9)]], uint device* gate_9 [[buffer(13)]])
 {
     uint b_3;
     uint m_0;
-    uint n_2 = kernelContext_11->params_1->chunk_count_0;
-    uint _S68 = 2U * kernelContext_11->params_1->chunk_count_0 + 1U;
-    uint a_2 = begin_0 + 1U;
+    thread KernelContext_0 kernelContext_11;
+    (&kernelContext_11)->params_1 = params_9;
+    (&kernelContext_11)->row_counts_0 = row_counts_8;
+    (&kernelContext_11)->counters_0 = counters_8;
+    (&kernelContext_11)->records_0 = records_8;
+    (&kernelContext_11)->contacts_0 = contacts_8;
+    (&kernelContext_11)->colliders_0 = colliders_8;
+    (&kernelContext_11)->bodies_0 = bodies_8;
+    (&kernelContext_11)->collider_info_0 = collider_info_8;
+    (&kernelContext_11)->start_bodies_0 = start_bodies_8;
+    (&kernelContext_11)->counts_0 = counts_8;
+    (&kernelContext_11)->sort_0 = sort_8;
+    (&kernelContext_11)->scan_blocks_0 = scan_blocks_8;
+    (&kernelContext_11)->manifolds_0 = manifolds_8;
+    (&kernelContext_11)->gate_1 = gate_9;
+    threadgroup array<uint, int(1024)> g_scan_8;
+    (&kernelContext_11)->g_scan_0 = &g_scan_8;
+    threadgroup array<uint, int(64)> g_merge_begin_8;
+    (&kernelContext_11)->g_merge_begin_0 = &g_merge_begin_8;
+    threadgroup array<uint, int(64)> g_merge_k_8;
+    (&kernelContext_11)->g_merge_k_0 = &g_merge_k_8;
+    threadgroup uint g_merge_next_8;
+    (&kernelContext_11)->g_merge_next_0 = &g_merge_next_8;
+    threadgroup array<uint, int(64)> g_batch_chunk_8;
+    (&kernelContext_11)->g_batch_chunk_0 = &g_batch_chunk_8;
+    threadgroup array<uint, int(64)> g_batch_start_8;
+    (&kernelContext_11)->g_batch_start_0 = &g_batch_start_8;
+    threadgroup uint g_batch_n_8;
+    (&kernelContext_11)->g_batch_n_0 = &g_batch_n_8;
+    threadgroup uint g_batch_total_8;
+    (&kernelContext_11)->g_batch_total_0 = &g_batch_total_8;
+    threadgroup array<uint, int(320)> g_tile_slot_8;
+    (&kernelContext_11)->g_tile_slot_0 = &g_tile_slot_8;
+    threadgroup array<uint4, int(320)> g_tile_key_8;
+    (&kernelContext_11)->g_tile_key_0 = &g_tile_key_8;
+    threadgroup array<uint, int(320)> g_tile_other_8;
+    (&kernelContext_11)->g_tile_other_0 = &g_tile_other_8;
+    threadgroup array<uint, int(320)> g_tile_perm_8;
+    (&kernelContext_11)->g_tile_perm_0 = &g_tile_perm_8;
+    threadgroup array<uint, int(320)> g_tile_first_8;
+    (&kernelContext_11)->g_tile_first_0 = &g_tile_first_8;
+    uint k_2 = id_5.x;
+    uint n_2 = params_9->chunk_count_0;
+    if(k_2 >= (params_9->chunk_count_0))
+    {
+        return;
+    }
+    uint device* _S60 = (&kernelContext_11)->sort_0+k_2;
+    uint begin_0 = *_S60;
+    uint _S61 = *((&kernelContext_11)->sort_0+(k_2 + 1U));
+    uint _S62 = 2U * n_2 + 1U;
+    uint a_2 = *_S60 + 1U;
     for(;;)
     {
-        if(a_2 < end_0)
+        if(a_2 < _S61)
         {
         }
         else
         {
             break;
         }
-        uint v_4 = *(kernelContext_11->sort_0+(_S68 + a_2));
+        uint v_4 = *((&kernelContext_11)->sort_0+(_S62 + a_2));
         b_3 = a_2;
         for(;;)
         {
-            bool _S69;
+            bool _S63;
             if(b_3 > begin_0)
             {
-                bool _S70 = record_before_0(v_4, *(kernelContext_11->sort_0+(_S68 + b_3 - 1U)), kernelContext_11);
-                _S69 = _S70;
+                bool _S64 = record_before_0(v_4, *((&kernelContext_11)->sort_0+(_S62 + b_3 - 1U)), &kernelContext_11);
+                _S63 = _S64;
             }
             else
             {
-                _S69 = false;
+                _S63 = false;
             }
-            if(_S69)
+            if(_S63)
             {
             }
             else
             {
                 break;
             }
-            uint _S71 = _S68 + b_3;
-            *(kernelContext_11->sort_0+_S71) = *(kernelContext_11->sort_0+(_S71 - 1U));
+            uint _S65 = _S62 + b_3;
+            *((&kernelContext_11)->sort_0+_S65) = *((&kernelContext_11)->sort_0+(_S65 - 1U));
             b_3 = b_3 - 1U;
         }
-        *(kernelContext_11->sort_0+(_S68 + b_3)) = v_4;
+        *((&kernelContext_11)->sort_0+(_S62 + b_3)) = v_4;
         a_2 = a_2 + 1U;
     }
     a_2 = begin_0;
     b_3 = 0U;
     for(;;)
     {
-        if(a_2 < end_0)
+        if(a_2 < _S61)
         {
         }
         else
         {
             break;
         }
-        thread Record_natural_0 _S72 = *(kernelContext_11->records_0+*(kernelContext_11->sort_0+(_S68 + a_2)));
+        Record_natural_0 r_1 = *((&kernelContext_11)->records_0+*((&kernelContext_11)->sort_0+(_S62 + a_2)));
         uint q_2 = 0U;
         for(;;)
         {
@@ -964,7 +970,7 @@ void merge_serial_0(uint k_2, uint begin_0, uint end_0, KernelContext_0 thread* 
                 m_0 = 4294967295U;
                 break;
             }
-            if(((uint4((kernelContext_11->manifolds_0+(begin_0 + q_2))->ids_0) ).y) == ((uint4((&_S72)->ids_0) ).y))
+            if(((uint4(((&kernelContext_11)->manifolds_0+(begin_0 + q_2))->ids_0) ).y) == ((uint4(r_1.ids_0) ).y))
             {
                 m_0 = q_2;
                 break;
@@ -973,23 +979,182 @@ void merge_serial_0(uint k_2, uint begin_0, uint end_0, KernelContext_0 thread* 
         }
         if(m_0 == 4294967295U)
         {
-            *(kernelContext_11->manifolds_0+(begin_0 + b_3)) = _S72;
+            *((&kernelContext_11)->manifolds_0+(begin_0 + b_3)) = r_1;
             b_3 = b_3 + 1U;
             a_2 = a_2 + 1U;
             continue;
         }
-        uint _S73 = begin_0 + m_0;
-        Record_natural_0 device* _S74 = kernelContext_11->manifolds_0+_S73;
-        thread Record_natural_0 _S75 = *(kernelContext_11->manifolds_0+_S73);
-        Record_0 _S76 = merge_record_0(&_S75, &_S72);
-        _S74->ids_0 = packed_uint4(_S76.ids_0) ;
-        _S74->point_0 = packed_float4(_S76.point_0) ;
-        _S74->impulse_0 = packed_float4(_S76.impulse_0) ;
-        _S74->other_0 = packed_float4(_S76.other_0) ;
-        _S74->key_0 = packed_uint4(_S76.key_0) ;
+        uint _S66 = begin_0 + m_0;
+        Record_natural_0 device* _S67 = (&kernelContext_11)->manifolds_0+_S66;
+        float4 _S68 = float4((*_S67).point_0) ;
+        float4 _S69 = float4((*_S67).impulse_0) ;
+        float4 _S70 = float4((*_S67).other_0) ;
+        uint4 _S71 = uint4((*_S67).key_0) ;
+        thread Record_0 acc_0;
+        (&acc_0)->ids_0 = uint4((*_S67).ids_0) ;
+        (&acc_0)->point_0 = _S68;
+        (&acc_0)->impulse_0 = _S69;
+        (&acc_0)->other_0 = _S70;
+        (&acc_0)->key_0 = _S71;
+        float w0_0 = (&acc_0)->point_0.w;
+        float4 _S72 = float4(r_1.point_0) ;
+        float w_0 = _S72.w;
+        float total_0 = w0_0 + w_0;
+        if(total_0 > 0.0f)
+        {
+            (&acc_0)->point_0.xyz = ((&acc_0)->point_0.xyz * float3(w0_0)  + _S72.xyz * float3(w_0) ) / float3(total_0) ;
+            (&acc_0)->impulse_0.w = ((&acc_0)->impulse_0.w * w0_0 + (float4(r_1.impulse_0) ).w * w_0) / total_0;
+        }
+        (&acc_0)->impulse_0.xyz = (&acc_0)->impulse_0.xyz + (float4(r_1.impulse_0) ).xyz;
+        (&acc_0)->point_0.w = total_0;
+        Record_natural_0 device* _S73 = (&kernelContext_11)->manifolds_0+_S66;
+        _S73->ids_0 = packed_uint4(acc_0.ids_0) ;
+        _S73->point_0 = packed_float4(acc_0.point_0) ;
+        _S73->impulse_0 = packed_float4(acc_0.impulse_0) ;
+        _S73->other_0 = packed_float4(acc_0.other_0) ;
+        _S73->key_0 = packed_uint4(acc_0.key_0) ;
         a_2 = a_2 + 1U;
     }
-    *(kernelContext_11->sort_0+(n_2 + 1U + k_2)) = b_3;
+    *((&kernelContext_11)->sort_0+(n_2 + 1U + k_2)) = b_3;
+    return;
+}
+
+Record_0 merge_record_0(const Record_natural_0 thread* acc_1, const Record_natural_0 thread* r_2)
+{
+    float4 _S74 = float4((*acc_1).point_0) ;
+    float4 _S75 = float4((*acc_1).impulse_0) ;
+    float4 _S76 = float4((*acc_1).other_0) ;
+    uint4 _S77 = uint4((*acc_1).key_0) ;
+    thread Record_0 _S78;
+    (&_S78)->ids_0 = uint4((*acc_1).ids_0) ;
+    (&_S78)->point_0 = _S74;
+    (&_S78)->impulse_0 = _S75;
+    (&_S78)->other_0 = _S76;
+    (&_S78)->key_0 = _S77;
+    float w0_1 = (&_S78)->point_0.w;
+    float4 _S79 = float4(r_2->point_0) ;
+    float w_1 = _S79.w;
+    float total_1 = w0_1 + w_1;
+    if(total_1 > 0.0f)
+    {
+        (&_S78)->point_0.xyz = ((&_S78)->point_0.xyz * float3(w0_1)  + _S79.xyz * float3(w_1) ) / float3(total_1) ;
+        (&_S78)->impulse_0.w = ((&_S78)->impulse_0.w * w0_1 + (float4(r_2->impulse_0) ).w * w_1) / total_1;
+    }
+    (&_S78)->impulse_0.xyz = (&_S78)->impulse_0.xyz + (float4(r_2->impulse_0) ).xyz;
+    (&_S78)->point_0.w = total_1;
+    return _S78;
+}
+
+Record_0 merge_record_1(const Record_0 thread* acc_2, const Record_natural_0 thread* r_3)
+{
+    thread Record_0 _S80 = *acc_2;
+    float w0_2 = (&_S80)->point_0.w;
+    float4 _S81 = float4(r_3->point_0) ;
+    float w_2 = _S81.w;
+    float total_2 = w0_2 + w_2;
+    if(total_2 > 0.0f)
+    {
+        (&_S80)->point_0.xyz = ((&_S80)->point_0.xyz * float3(w0_2)  + _S81.xyz * float3(w_2) ) / float3(total_2) ;
+        (&_S80)->impulse_0.w = ((&_S80)->impulse_0.w * w0_2 + (float4(r_3->impulse_0) ).w * w_2) / total_2;
+    }
+    (&_S80)->impulse_0.xyz = (&_S80)->impulse_0.xyz + (float4(r_3->impulse_0) ).xyz;
+    (&_S80)->point_0.w = total_2;
+    return _S80;
+}
+
+void merge_serial_0(uint k_3, uint begin_1, uint end_0, KernelContext_0 thread* kernelContext_12)
+{
+    uint b_4;
+    uint m_1;
+    uint n_3 = kernelContext_12->params_1->chunk_count_0;
+    uint _S82 = 2U * kernelContext_12->params_1->chunk_count_0 + 1U;
+    uint a_3 = begin_1 + 1U;
+    for(;;)
+    {
+        if(a_3 < end_0)
+        {
+        }
+        else
+        {
+            break;
+        }
+        uint v_5 = *(kernelContext_12->sort_0+(_S82 + a_3));
+        b_4 = a_3;
+        for(;;)
+        {
+            bool _S83;
+            if(b_4 > begin_1)
+            {
+                bool _S84 = record_before_0(v_5, *(kernelContext_12->sort_0+(_S82 + b_4 - 1U)), kernelContext_12);
+                _S83 = _S84;
+            }
+            else
+            {
+                _S83 = false;
+            }
+            if(_S83)
+            {
+            }
+            else
+            {
+                break;
+            }
+            uint _S85 = _S82 + b_4;
+            *(kernelContext_12->sort_0+_S85) = *(kernelContext_12->sort_0+(_S85 - 1U));
+            b_4 = b_4 - 1U;
+        }
+        *(kernelContext_12->sort_0+(_S82 + b_4)) = v_5;
+        a_3 = a_3 + 1U;
+    }
+    a_3 = begin_1;
+    b_4 = 0U;
+    for(;;)
+    {
+        if(a_3 < end_0)
+        {
+        }
+        else
+        {
+            break;
+        }
+        thread Record_natural_0 _S86 = *(kernelContext_12->records_0+*(kernelContext_12->sort_0+(_S82 + a_3)));
+        uint q_3 = 0U;
+        for(;;)
+        {
+            if(q_3 < b_4)
+            {
+            }
+            else
+            {
+                m_1 = 4294967295U;
+                break;
+            }
+            if(((uint4((kernelContext_12->manifolds_0+(begin_1 + q_3))->ids_0) ).y) == ((uint4((&_S86)->ids_0) ).y))
+            {
+                m_1 = q_3;
+                break;
+            }
+            q_3 = q_3 + 1U;
+        }
+        if(m_1 == 4294967295U)
+        {
+            *(kernelContext_12->manifolds_0+(begin_1 + b_4)) = _S86;
+            b_4 = b_4 + 1U;
+            a_3 = a_3 + 1U;
+            continue;
+        }
+        uint _S87 = begin_1 + m_1;
+        Record_natural_0 device* _S88 = kernelContext_12->manifolds_0+_S87;
+        thread Record_natural_0 _S89 = *(kernelContext_12->manifolds_0+_S87);
+        Record_0 _S90 = merge_record_0(&_S89, &_S86);
+        _S88->ids_0 = packed_uint4(_S90.ids_0) ;
+        _S88->point_0 = packed_float4(_S90.point_0) ;
+        _S88->impulse_0 = packed_float4(_S90.impulse_0) ;
+        _S88->other_0 = packed_float4(_S90.other_0) ;
+        _S88->key_0 = packed_uint4(_S90.key_0) ;
+        a_3 = a_3 + 1U;
+    }
+    *(kernelContext_12->sort_0+(n_3 + 1U + k_3)) = b_4;
     return;
 }
 
@@ -1003,23 +1168,23 @@ uint merge_uniform_total_0(uint value_1, uint tid_4)
     return value_1;
 }
 
-uint batch_owner_0(uint t_1, uint batch_n_0, KernelContext_0 thread* kernelContext_12)
+uint batch_owner_0(uint t_1, uint batch_n_0, KernelContext_0 thread* kernelContext_13)
 {
     uint hi_0 = batch_n_0;
     uint lo_0 = 0U;
     uint step_1 = 0U;
     for(;;)
     {
-        bool _S77;
+        bool _S91;
         if(step_1 < 8U)
         {
-            _S77 = (hi_0 - lo_0) > 1U;
+            _S91 = (hi_0 - lo_0) > 1U;
         }
         else
         {
-            _S77 = false;
+            _S91 = false;
         }
-        if(_S77)
+        if(_S91)
         {
         }
         else
@@ -1027,7 +1192,7 @@ uint batch_owner_0(uint t_1, uint batch_n_0, KernelContext_0 thread* kernelConte
             break;
         }
         uint mid_0 = (lo_0 + hi_0) / 2U;
-        if(((*kernelContext_12->g_batch_start_0)[mid_0]) <= t_1)
+        if(((*kernelContext_13->g_batch_start_0)[mid_0]) <= t_1)
         {
             lo_0 = mid_0;
         }
@@ -1040,418 +1205,35 @@ uint batch_owner_0(uint t_1, uint batch_n_0, KernelContext_0 thread* kernelConte
     return lo_0;
 }
 
-bool tile_before_0(uint a_3, uint b_4, KernelContext_0 thread* kernelContext_13)
+bool tile_before_0(uint a_4, uint b_5, KernelContext_0 thread* kernelContext_14)
 {
-    uint4 _S78 = (*kernelContext_13->g_tile_key_0)[a_3];
-    uint4 _S79 = (*kernelContext_13->g_tile_key_0)[b_4];
-    uint q_3 = 0U;
+    uint4 _S92 = (*kernelContext_14->g_tile_key_0)[a_4];
+    uint4 _S93 = (*kernelContext_14->g_tile_key_0)[b_5];
+    uint q_4 = 0U;
     for(;;)
     {
-        if(q_3 < 4U)
+        if(q_4 < 4U)
         {
         }
         else
         {
             break;
         }
-        uint _S80 = q_3;
-        uint _S81 = q_3;
-        if((_S78[q_3]) != (_S79[q_3]))
+        uint _S94 = q_4;
+        uint _S95 = q_4;
+        if((_S92[q_4]) != (_S93[q_4]))
         {
-            return (_S78[_S80]) < (_S79[_S81]);
+            return (_S92[_S94]) < (_S93[_S95]);
         }
-        q_3 = q_3 + 1U;
+        q_4 = q_4 + 1U;
     }
-    return ((*kernelContext_13->g_tile_slot_0)[a_3]) < (*kernelContext_13->g_tile_slot_0)[b_4];
+    return ((*kernelContext_14->g_tile_slot_0)[a_4]) < (*kernelContext_14->g_tile_slot_0)[b_5];
 }
 
-[[kernel]] void ingest_merge(uint3 thread_2 [[thread_position_in_threadgroup]], uint3 group_1 [[threadgroup_position_in_grid]], IngestParams_0 constant* params_9 [[buffer(0)]], uint device* row_counts_8 [[buffer(11)]], uint device* counters_8 [[buffer(5)]], Record_natural_0 device* records_8 [[buffer(7)]], EngineContactRow_natural_0 device* contacts_8 [[buffer(1)]], EngineCollider_natural_0 device* colliders_8 [[buffer(2)]], EngineBody_natural_0 device* bodies_8 [[buffer(3)]], ColliderInfo_natural_0 device* collider_info_8 [[buffer(6)]], EngineBody_natural_0 device* start_bodies_8 [[buffer(4)]], atomic<uint> device* counts_8 [[buffer(10)]], uint device* sort_8 [[buffer(8)]], uint device* scan_blocks_8 [[buffer(12)]], Record_natural_0 device* manifolds_8 [[buffer(9)]], uint device* gate_9 [[buffer(13)]])
+[[kernel]] void ingest_merge_tile(uint3 thread_2 [[thread_position_in_threadgroup]], uint3 group_1 [[threadgroup_position_in_grid]], IngestParams_0 constant* params_10 [[buffer(0)]], uint device* row_counts_9 [[buffer(11)]], uint device* counters_9 [[buffer(5)]], Record_natural_0 device* records_9 [[buffer(7)]], EngineContactRow_natural_0 device* contacts_9 [[buffer(1)]], EngineCollider_natural_0 device* colliders_9 [[buffer(2)]], EngineBody_natural_0 device* bodies_9 [[buffer(3)]], ColliderInfo_natural_0 device* collider_info_9 [[buffer(6)]], EngineBody_natural_0 device* start_bodies_9 [[buffer(4)]], atomic<uint> device* counts_9 [[buffer(10)]], uint device* sort_9 [[buffer(8)]], uint device* scan_blocks_9 [[buffer(12)]], Record_natural_0 device* manifolds_9 [[buffer(9)]], uint device* gate_10 [[buffer(13)]])
 {
-    uint q_4;
     uint q_5;
-    thread KernelContext_0 kernelContext_14;
-    (&kernelContext_14)->params_1 = params_9;
-    (&kernelContext_14)->row_counts_0 = row_counts_8;
-    (&kernelContext_14)->counters_0 = counters_8;
-    (&kernelContext_14)->records_0 = records_8;
-    (&kernelContext_14)->contacts_0 = contacts_8;
-    (&kernelContext_14)->colliders_0 = colliders_8;
-    (&kernelContext_14)->bodies_0 = bodies_8;
-    (&kernelContext_14)->collider_info_0 = collider_info_8;
-    (&kernelContext_14)->start_bodies_0 = start_bodies_8;
-    (&kernelContext_14)->counts_0 = counts_8;
-    (&kernelContext_14)->sort_0 = sort_8;
-    (&kernelContext_14)->scan_blocks_0 = scan_blocks_8;
-    (&kernelContext_14)->manifolds_0 = manifolds_8;
-    (&kernelContext_14)->gate_1 = gate_9;
-    threadgroup array<uint, int(1024)> g_scan_8;
-    (&kernelContext_14)->g_scan_0 = &g_scan_8;
-    threadgroup array<uint, int(64)> g_merge_begin_8;
-    (&kernelContext_14)->g_merge_begin_0 = &g_merge_begin_8;
-    threadgroup array<uint, int(64)> g_merge_k_8;
-    (&kernelContext_14)->g_merge_k_0 = &g_merge_k_8;
-    threadgroup uint g_merge_next_8;
-    (&kernelContext_14)->g_merge_next_0 = &g_merge_next_8;
-    threadgroup array<uint, int(64)> g_batch_chunk_8;
-    (&kernelContext_14)->g_batch_chunk_0 = &g_batch_chunk_8;
-    threadgroup array<uint, int(64)> g_batch_start_8;
-    (&kernelContext_14)->g_batch_start_0 = &g_batch_start_8;
-    threadgroup uint g_batch_n_8;
-    (&kernelContext_14)->g_batch_n_0 = &g_batch_n_8;
-    threadgroup uint g_batch_total_8;
-    (&kernelContext_14)->g_batch_total_0 = &g_batch_total_8;
-    threadgroup array<uint, int(320)> g_tile_slot_8;
-    (&kernelContext_14)->g_tile_slot_0 = &g_tile_slot_8;
-    threadgroup array<uint4, int(320)> g_tile_key_8;
-    (&kernelContext_14)->g_tile_key_0 = &g_tile_key_8;
-    threadgroup array<uint, int(320)> g_tile_other_8;
-    (&kernelContext_14)->g_tile_other_0 = &g_tile_other_8;
-    threadgroup array<uint, int(320)> g_tile_perm_8;
-    (&kernelContext_14)->g_tile_perm_0 = &g_tile_perm_8;
-    threadgroup array<uint, int(320)> g_tile_first_8;
-    (&kernelContext_14)->g_tile_first_0 = &g_tile_first_8;
-    uint tid_5 = thread_2.x;
-    uint n_3 = params_9->chunk_count_0;
-    uint _S82 = 2U * params_9->chunk_count_0 + 1U;
-    uint base_2 = group_1.x * 64U;
-    uint c_1 = base_2 + tid_5;
-    uint round_0;
-    if(tid_5 < 64U)
-    {
-        if(c_1 < n_3)
-        {
-            uint device* _S83 = (&kernelContext_14)->sort_0+c_1;
-            uint k_own_0 = *((&kernelContext_14)->sort_0+(c_1 + 1U)) - *_S83;
-            (*(&kernelContext_14)->g_merge_begin_0)[tid_5] = *_S83;
-            if(k_own_0 == 0U)
-            {
-                *((&kernelContext_14)->sort_0+(n_3 + 1U + c_1)) = 0U;
-            }
-            round_0 = k_own_0;
-        }
-        else
-        {
-            round_0 = 0U;
-        }
-        (*(&kernelContext_14)->g_merge_k_0)[tid_5] = round_0;
-    }
-    bool _S84 = tid_5 == 0U;
-    if(_S84)
-    {
-        *(&kernelContext_14)->g_merge_next_0 = 0U;
-    }
-    threadgroup_barrier(mem_flags::mem_threadgroup);
-    round_0 = 0U;
-    for(;;)
-    {
-        if(round_0 <= 64U)
-        {
-        }
-        else
-        {
-            break;
-        }
-        uint t_2;
-        uint u_1;
-        uint place_0;
-        uint t_3;
-        uint m_1;
-        bool _S85;
-        if(_S84)
-        {
-            t_2 = *(&kernelContext_14)->g_merge_next_0;
-            u_1 = 0U;
-            place_0 = 0U;
-            for(;;)
-            {
-                if(t_2 < 64U)
-                {
-                }
-                else
-                {
-                    t_3 = t_2;
-                    break;
-                }
-                uint k_3 = (*(&kernelContext_14)->g_merge_k_0)[t_2];
-                if(((*(&kernelContext_14)->g_merge_k_0)[t_2]) == 0U)
-                {
-                    t_2 = t_2 + 1U;
-                    continue;
-                }
-                if(k_3 > 320U)
-                {
-                    _S85 = u_1 == 0U;
-                }
-                else
-                {
-                    _S85 = false;
-                }
-                if(_S85)
-                {
-                    merge_serial_0(base_2 + t_2, (*(&kernelContext_14)->g_merge_begin_0)[t_2], (*(&kernelContext_14)->g_merge_begin_0)[t_2] + k_3, &kernelContext_14);
-                    t_3 = t_2 + 1U;
-                    break;
-                }
-                uint _S86 = place_0 + k_3;
-                if(_S86 > 320U)
-                {
-                    t_3 = t_2;
-                    break;
-                }
-                (*(&kernelContext_14)->g_batch_chunk_0)[u_1] = t_2;
-                (*(&kernelContext_14)->g_batch_start_0)[u_1] = place_0;
-                uint _S87 = u_1 + 1U;
-                t_2 = t_2 + 1U;
-                u_1 = _S87;
-                place_0 = _S86;
-            }
-            *(&kernelContext_14)->g_merge_next_0 = t_3;
-            if(t_3 >= 64U)
-            {
-                _S85 = u_1 == 0U;
-            }
-            else
-            {
-                _S85 = false;
-            }
-            bool _S88;
-            if(_S85)
-            {
-                _S88 = place_0 == 0U;
-            }
-            else
-            {
-                _S88 = false;
-            }
-            if(_S88)
-            {
-                m_1 = 4294967295U;
-            }
-            else
-            {
-                m_1 = u_1;
-            }
-            *(&kernelContext_14)->g_batch_n_0 = m_1;
-            *(&kernelContext_14)->g_batch_total_0 = place_0;
-        }
-        threadgroup_barrier(mem_flags::mem_threadgroup);
-        uint batch_n_1 = merge_uniform_n_0(*(&kernelContext_14)->g_batch_n_0, tid_5);
-        if(batch_n_1 == 4294967295U)
-        {
-            break;
-        }
-        uint _S89 = merge_uniform_total_0(*(&kernelContext_14)->g_batch_total_0, tid_5);
-        t_2 = tid_5;
-        for(;;)
-        {
-            if(t_2 < _S89)
-            {
-            }
-            else
-            {
-                break;
-            }
-            uint _S90 = batch_owner_0(t_2, batch_n_1, &kernelContext_14);
-            uint device* _S91 = (&kernelContext_14)->sort_0+(_S82 + (*(&kernelContext_14)->g_merge_begin_0)[(*(&kernelContext_14)->g_batch_chunk_0)[_S90]] + t_2 - (*(&kernelContext_14)->g_batch_start_0)[_S90]);
-            uint s_1 = *_S91;
-            (*(&kernelContext_14)->g_tile_slot_0)[t_2] = *_S91;
-            (*(&kernelContext_14)->g_tile_key_0)[t_2] = uint4(((&kernelContext_14)->records_0+s_1)->key_0) ;
-            (*(&kernelContext_14)->g_tile_other_0)[t_2] = (uint4(((&kernelContext_14)->records_0+s_1)->ids_0) ).y;
-            t_2 = t_2 + 256U;
-        }
-        threadgroup_barrier(mem_flags::mem_threadgroup);
-        t_3 = tid_5;
-        for(;;)
-        {
-            if(t_3 < _S89)
-            {
-            }
-            else
-            {
-                break;
-            }
-            uint _S92 = batch_owner_0(t_3, batch_n_1, &kernelContext_14);
-            uint own_0 = (*(&kernelContext_14)->g_batch_chunk_0)[_S92];
-            uint s0_0 = (*(&kernelContext_14)->g_batch_start_0)[_S92];
-            uint _S93 = (*(&kernelContext_14)->g_merge_k_0)[(*(&kernelContext_14)->g_batch_chunk_0)[_S92]];
-            u_1 = (*(&kernelContext_14)->g_batch_start_0)[_S92];
-            place_0 = 0U;
-            for(;;)
-            {
-                if(u_1 < (s0_0 + _S93))
-                {
-                }
-                else
-                {
-                    break;
-                }
-                if(u_1 != t_3)
-                {
-                    bool _S94 = tile_before_0(u_1, t_3, &kernelContext_14);
-                    _S85 = _S94;
-                }
-                else
-                {
-                    _S85 = false;
-                }
-                if(_S85)
-                {
-                    place_0 = place_0 + 1U;
-                }
-                u_1 = u_1 + 1U;
-            }
-            (*(&kernelContext_14)->g_tile_perm_0)[s0_0 + place_0] = t_3;
-            *((&kernelContext_14)->sort_0+(_S82 + (*(&kernelContext_14)->g_merge_begin_0)[own_0] + place_0)) = (*(&kernelContext_14)->g_tile_slot_0)[t_3];
-            t_3 = t_3 + 256U;
-        }
-        threadgroup_barrier(mem_flags::mem_threadgroup);
-        u_1 = tid_5;
-        for(;;)
-        {
-            if(u_1 < _S89)
-            {
-            }
-            else
-            {
-                break;
-            }
-            uint _S95 = batch_owner_0(u_1, batch_n_1, &kernelContext_14);
-            uint _S96 = (*(&kernelContext_14)->g_tile_other_0)[(*(&kernelContext_14)->g_tile_perm_0)[u_1]];
-            q_4 = (*(&kernelContext_14)->g_batch_start_0)[_S95];
-            for(;;)
-            {
-                if(q_4 < u_1)
-                {
-                }
-                else
-                {
-                    place_0 = 1U;
-                    break;
-                }
-                if(((*(&kernelContext_14)->g_tile_other_0)[(*(&kernelContext_14)->g_tile_perm_0)[q_4]]) == _S96)
-                {
-                    place_0 = 0U;
-                    break;
-                }
-                q_4 = q_4 + 1U;
-            }
-            (*(&kernelContext_14)->g_tile_first_0)[u_1] = place_0;
-            u_1 = u_1 + 256U;
-        }
-        threadgroup_barrier(mem_flags::mem_threadgroup);
-        place_0 = tid_5;
-        for(;;)
-        {
-            if(place_0 < _S89)
-            {
-            }
-            else
-            {
-                break;
-            }
-            if(((*(&kernelContext_14)->g_tile_first_0)[place_0]) == 0U)
-            {
-                place_0 = place_0 + 256U;
-                continue;
-            }
-            uint _S97 = batch_owner_0(place_0, batch_n_1, &kernelContext_14);
-            uint own_1 = (*(&kernelContext_14)->g_batch_chunk_0)[_S97];
-            uint _S98 = (*(&kernelContext_14)->g_batch_start_0)[_S97] + (*(&kernelContext_14)->g_merge_k_0)[(*(&kernelContext_14)->g_batch_chunk_0)[_S97]];
-            q_4 = (*(&kernelContext_14)->g_batch_start_0)[_S97];
-            m_1 = 0U;
-            for(;;)
-            {
-                if(q_4 < place_0)
-                {
-                }
-                else
-                {
-                    break;
-                }
-                uint m_2 = m_1 + (*(&kernelContext_14)->g_tile_first_0)[q_4];
-                q_4 = q_4 + 1U;
-                m_1 = m_2;
-            }
-            uint _S99 = (*(&kernelContext_14)->g_tile_other_0)[(*(&kernelContext_14)->g_tile_perm_0)[place_0]];
-            Record_natural_0 device* _S100 = (&kernelContext_14)->records_0+(*(&kernelContext_14)->g_tile_slot_0)[(*(&kernelContext_14)->g_tile_perm_0)[place_0]];
-            float4 _S101 = float4((*_S100).point_0) ;
-            float4 _S102 = float4((*_S100).impulse_0) ;
-            float4 _S103 = float4((*_S100).other_0) ;
-            uint4 _S104 = uint4((*_S100).key_0) ;
-            uint _S105 = place_0 + 1U;
-            Record_0 acc_2;
-            (&acc_2)->ids_0 = uint4((*_S100).ids_0) ;
-            (&acc_2)->point_0 = _S101;
-            (&acc_2)->impulse_0 = _S102;
-            (&acc_2)->other_0 = _S103;
-            (&acc_2)->key_0 = _S104;
-            q_5 = _S105;
-            for(;;)
-            {
-                if(q_5 < _S98)
-                {
-                }
-                else
-                {
-                    break;
-                }
-                uint at_1 = (*(&kernelContext_14)->g_tile_perm_0)[q_5];
-                if(((*(&kernelContext_14)->g_tile_other_0)[(*(&kernelContext_14)->g_tile_perm_0)[q_5]]) == _S99)
-                {
-                    Record_natural_0 device* _S106 = (&kernelContext_14)->records_0+(*(&kernelContext_14)->g_tile_slot_0)[at_1];
-                    thread Record_0 _S107 = acc_2;
-                    thread Record_natural_0 _S108 = *_S106;
-                    Record_0 _S109 = merge_record_1(&_S107, &_S108);
-                    acc_2 = _S109;
-                }
-                q_5 = q_5 + 1U;
-            }
-            Record_natural_0 device* _S110 = (&kernelContext_14)->manifolds_0+((*(&kernelContext_14)->g_merge_begin_0)[own_1] + m_1);
-            _S110->ids_0 = packed_uint4(acc_2.ids_0) ;
-            _S110->point_0 = packed_float4(acc_2.point_0) ;
-            _S110->impulse_0 = packed_float4(acc_2.impulse_0) ;
-            _S110->other_0 = packed_float4(acc_2.other_0) ;
-            _S110->key_0 = packed_uint4(acc_2.key_0) ;
-            place_0 = place_0 + 256U;
-        }
-        m_1 = tid_5;
-        for(;;)
-        {
-            if(m_1 < batch_n_1)
-            {
-            }
-            else
-            {
-                break;
-            }
-            uint own_2 = (*(&kernelContext_14)->g_batch_chunk_0)[m_1];
-            uint s0_1 = (*(&kernelContext_14)->g_batch_start_0)[m_1];
-            q_4 = (*(&kernelContext_14)->g_batch_start_0)[m_1];
-            q_5 = 0U;
-            for(;;)
-            {
-                if(q_4 < (s0_1 + (*(&kernelContext_14)->g_merge_k_0)[own_2]))
-                {
-                }
-                else
-                {
-                    break;
-                }
-                uint count_0 = q_5 + (*(&kernelContext_14)->g_tile_first_0)[q_4];
-                q_4 = q_4 + 1U;
-                q_5 = count_0;
-            }
-            *((&kernelContext_14)->sort_0+(n_3 + 1U + base_2 + own_2)) = q_5;
-            m_1 = m_1 + 256U;
-        }
-        threadgroup_barrier(mem_flags::mem_threadgroup);
-        round_0 = round_0 + 1U;
-    }
-    return;
-}
-
-[[kernel]] void ingest_any(uint3 id_5 [[thread_position_in_grid]], IngestParams_0 constant* params_10 [[buffer(0)]], uint device* row_counts_9 [[buffer(11)]], uint device* counters_9 [[buffer(5)]], Record_natural_0 device* records_9 [[buffer(7)]], EngineContactRow_natural_0 device* contacts_9 [[buffer(1)]], EngineCollider_natural_0 device* colliders_9 [[buffer(2)]], EngineBody_natural_0 device* bodies_9 [[buffer(3)]], ColliderInfo_natural_0 device* collider_info_9 [[buffer(6)]], EngineBody_natural_0 device* start_bodies_9 [[buffer(4)]], atomic<uint> device* counts_9 [[buffer(10)]], uint device* sort_9 [[buffer(8)]], uint device* scan_blocks_9 [[buffer(12)]], Record_natural_0 device* manifolds_9 [[buffer(9)]], uint device* gate_10 [[buffer(13)]])
-{
+    uint q_6;
     thread KernelContext_0 kernelContext_15;
     (&kernelContext_15)->params_1 = params_10;
     (&kernelContext_15)->row_counts_0 = row_counts_9;
@@ -1493,90 +1275,473 @@ bool tile_before_0(uint a_3, uint b_4, KernelContext_0 thread* kernelContext_13)
     (&kernelContext_15)->g_tile_perm_0 = &g_tile_perm_9;
     threadgroup array<uint, int(320)> g_tile_first_9;
     (&kernelContext_15)->g_tile_first_0 = &g_tile_first_9;
-    uint _S111 = id_5.x;
-    bool _S112;
-    if(_S111 >= (params_10->record_count_0))
+    uint tid_5 = thread_2.x;
+    uint n_4 = params_10->chunk_count_0;
+    uint _S96 = 2U * params_10->chunk_count_0 + 1U;
+    uint base_2 = group_1.x * 64U;
+    uint c_1 = base_2 + tid_5;
+    uint round_0;
+    if(tid_5 < 64U)
     {
-        _S112 = true;
+        if(c_1 < n_4)
+        {
+            uint device* _S97 = (&kernelContext_15)->sort_0+c_1;
+            uint k_own_0 = *((&kernelContext_15)->sort_0+(c_1 + 1U)) - *_S97;
+            (*(&kernelContext_15)->g_merge_begin_0)[tid_5] = *_S97;
+            if(k_own_0 == 0U)
+            {
+                *((&kernelContext_15)->sort_0+(n_4 + 1U + c_1)) = 0U;
+            }
+            round_0 = k_own_0;
+        }
+        else
+        {
+            round_0 = 0U;
+        }
+        (*(&kernelContext_15)->g_merge_k_0)[tid_5] = round_0;
+    }
+    bool _S98 = tid_5 == 0U;
+    if(_S98)
+    {
+        *(&kernelContext_15)->g_merge_next_0 = 0U;
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    round_0 = 0U;
+    for(;;)
+    {
+        if(round_0 <= 64U)
+        {
+        }
+        else
+        {
+            break;
+        }
+        uint t_2;
+        uint u_1;
+        uint place_0;
+        uint t_3;
+        uint m_2;
+        bool _S99;
+        if(_S98)
+        {
+            t_2 = *(&kernelContext_15)->g_merge_next_0;
+            u_1 = 0U;
+            place_0 = 0U;
+            for(;;)
+            {
+                if(t_2 < 64U)
+                {
+                }
+                else
+                {
+                    t_3 = t_2;
+                    break;
+                }
+                uint k_4 = (*(&kernelContext_15)->g_merge_k_0)[t_2];
+                if(((*(&kernelContext_15)->g_merge_k_0)[t_2]) == 0U)
+                {
+                    t_2 = t_2 + 1U;
+                    continue;
+                }
+                if(k_4 > 320U)
+                {
+                    _S99 = u_1 == 0U;
+                }
+                else
+                {
+                    _S99 = false;
+                }
+                if(_S99)
+                {
+                    merge_serial_0(base_2 + t_2, (*(&kernelContext_15)->g_merge_begin_0)[t_2], (*(&kernelContext_15)->g_merge_begin_0)[t_2] + k_4, &kernelContext_15);
+                    t_3 = t_2 + 1U;
+                    break;
+                }
+                uint _S100 = place_0 + k_4;
+                if(_S100 > 320U)
+                {
+                    t_3 = t_2;
+                    break;
+                }
+                (*(&kernelContext_15)->g_batch_chunk_0)[u_1] = t_2;
+                (*(&kernelContext_15)->g_batch_start_0)[u_1] = place_0;
+                uint _S101 = u_1 + 1U;
+                t_2 = t_2 + 1U;
+                u_1 = _S101;
+                place_0 = _S100;
+            }
+            *(&kernelContext_15)->g_merge_next_0 = t_3;
+            if(t_3 >= 64U)
+            {
+                _S99 = u_1 == 0U;
+            }
+            else
+            {
+                _S99 = false;
+            }
+            bool _S102;
+            if(_S99)
+            {
+                _S102 = place_0 == 0U;
+            }
+            else
+            {
+                _S102 = false;
+            }
+            if(_S102)
+            {
+                m_2 = 4294967295U;
+            }
+            else
+            {
+                m_2 = u_1;
+            }
+            *(&kernelContext_15)->g_batch_n_0 = m_2;
+            *(&kernelContext_15)->g_batch_total_0 = place_0;
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        uint batch_n_1 = merge_uniform_n_0(*(&kernelContext_15)->g_batch_n_0, tid_5);
+        if(batch_n_1 == 4294967295U)
+        {
+            break;
+        }
+        uint _S103 = merge_uniform_total_0(*(&kernelContext_15)->g_batch_total_0, tid_5);
+        t_2 = tid_5;
+        for(;;)
+        {
+            if(t_2 < _S103)
+            {
+            }
+            else
+            {
+                break;
+            }
+            uint _S104 = batch_owner_0(t_2, batch_n_1, &kernelContext_15);
+            uint device* _S105 = (&kernelContext_15)->sort_0+(_S96 + (*(&kernelContext_15)->g_merge_begin_0)[(*(&kernelContext_15)->g_batch_chunk_0)[_S104]] + t_2 - (*(&kernelContext_15)->g_batch_start_0)[_S104]);
+            uint s_1 = *_S105;
+            (*(&kernelContext_15)->g_tile_slot_0)[t_2] = *_S105;
+            (*(&kernelContext_15)->g_tile_key_0)[t_2] = uint4(((&kernelContext_15)->records_0+s_1)->key_0) ;
+            (*(&kernelContext_15)->g_tile_other_0)[t_2] = (uint4(((&kernelContext_15)->records_0+s_1)->ids_0) ).y;
+            t_2 = t_2 + 256U;
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        t_3 = tid_5;
+        for(;;)
+        {
+            if(t_3 < _S103)
+            {
+            }
+            else
+            {
+                break;
+            }
+            uint _S106 = batch_owner_0(t_3, batch_n_1, &kernelContext_15);
+            uint own_0 = (*(&kernelContext_15)->g_batch_chunk_0)[_S106];
+            uint s0_0 = (*(&kernelContext_15)->g_batch_start_0)[_S106];
+            uint _S107 = (*(&kernelContext_15)->g_merge_k_0)[(*(&kernelContext_15)->g_batch_chunk_0)[_S106]];
+            u_1 = (*(&kernelContext_15)->g_batch_start_0)[_S106];
+            place_0 = 0U;
+            for(;;)
+            {
+                if(u_1 < (s0_0 + _S107))
+                {
+                }
+                else
+                {
+                    break;
+                }
+                if(u_1 != t_3)
+                {
+                    bool _S108 = tile_before_0(u_1, t_3, &kernelContext_15);
+                    _S99 = _S108;
+                }
+                else
+                {
+                    _S99 = false;
+                }
+                if(_S99)
+                {
+                    place_0 = place_0 + 1U;
+                }
+                u_1 = u_1 + 1U;
+            }
+            (*(&kernelContext_15)->g_tile_perm_0)[s0_0 + place_0] = t_3;
+            *((&kernelContext_15)->sort_0+(_S96 + (*(&kernelContext_15)->g_merge_begin_0)[own_0] + place_0)) = (*(&kernelContext_15)->g_tile_slot_0)[t_3];
+            t_3 = t_3 + 256U;
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        u_1 = tid_5;
+        for(;;)
+        {
+            if(u_1 < _S103)
+            {
+            }
+            else
+            {
+                break;
+            }
+            uint _S109 = batch_owner_0(u_1, batch_n_1, &kernelContext_15);
+            uint _S110 = (*(&kernelContext_15)->g_tile_other_0)[(*(&kernelContext_15)->g_tile_perm_0)[u_1]];
+            q_5 = (*(&kernelContext_15)->g_batch_start_0)[_S109];
+            for(;;)
+            {
+                if(q_5 < u_1)
+                {
+                }
+                else
+                {
+                    place_0 = 1U;
+                    break;
+                }
+                if(((*(&kernelContext_15)->g_tile_other_0)[(*(&kernelContext_15)->g_tile_perm_0)[q_5]]) == _S110)
+                {
+                    place_0 = 0U;
+                    break;
+                }
+                q_5 = q_5 + 1U;
+            }
+            (*(&kernelContext_15)->g_tile_first_0)[u_1] = place_0;
+            u_1 = u_1 + 256U;
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        place_0 = tid_5;
+        for(;;)
+        {
+            if(place_0 < _S103)
+            {
+            }
+            else
+            {
+                break;
+            }
+            if(((*(&kernelContext_15)->g_tile_first_0)[place_0]) == 0U)
+            {
+                place_0 = place_0 + 256U;
+                continue;
+            }
+            uint _S111 = batch_owner_0(place_0, batch_n_1, &kernelContext_15);
+            uint own_1 = (*(&kernelContext_15)->g_batch_chunk_0)[_S111];
+            uint _S112 = (*(&kernelContext_15)->g_batch_start_0)[_S111] + (*(&kernelContext_15)->g_merge_k_0)[(*(&kernelContext_15)->g_batch_chunk_0)[_S111]];
+            q_5 = (*(&kernelContext_15)->g_batch_start_0)[_S111];
+            m_2 = 0U;
+            for(;;)
+            {
+                if(q_5 < place_0)
+                {
+                }
+                else
+                {
+                    break;
+                }
+                uint m_3 = m_2 + (*(&kernelContext_15)->g_tile_first_0)[q_5];
+                q_5 = q_5 + 1U;
+                m_2 = m_3;
+            }
+            uint _S113 = (*(&kernelContext_15)->g_tile_other_0)[(*(&kernelContext_15)->g_tile_perm_0)[place_0]];
+            Record_natural_0 device* _S114 = (&kernelContext_15)->records_0+(*(&kernelContext_15)->g_tile_slot_0)[(*(&kernelContext_15)->g_tile_perm_0)[place_0]];
+            float4 _S115 = float4((*_S114).point_0) ;
+            float4 _S116 = float4((*_S114).impulse_0) ;
+            float4 _S117 = float4((*_S114).other_0) ;
+            uint4 _S118 = uint4((*_S114).key_0) ;
+            uint _S119 = place_0 + 1U;
+            Record_0 acc_3;
+            (&acc_3)->ids_0 = uint4((*_S114).ids_0) ;
+            (&acc_3)->point_0 = _S115;
+            (&acc_3)->impulse_0 = _S116;
+            (&acc_3)->other_0 = _S117;
+            (&acc_3)->key_0 = _S118;
+            q_6 = _S119;
+            for(;;)
+            {
+                if(q_6 < _S112)
+                {
+                }
+                else
+                {
+                    break;
+                }
+                uint at_1 = (*(&kernelContext_15)->g_tile_perm_0)[q_6];
+                if(((*(&kernelContext_15)->g_tile_other_0)[(*(&kernelContext_15)->g_tile_perm_0)[q_6]]) == _S113)
+                {
+                    Record_natural_0 device* _S120 = (&kernelContext_15)->records_0+(*(&kernelContext_15)->g_tile_slot_0)[at_1];
+                    thread Record_0 _S121 = acc_3;
+                    thread Record_natural_0 _S122 = *_S120;
+                    Record_0 _S123 = merge_record_1(&_S121, &_S122);
+                    acc_3 = _S123;
+                }
+                q_6 = q_6 + 1U;
+            }
+            Record_natural_0 device* _S124 = (&kernelContext_15)->manifolds_0+((*(&kernelContext_15)->g_merge_begin_0)[own_1] + m_2);
+            _S124->ids_0 = packed_uint4(acc_3.ids_0) ;
+            _S124->point_0 = packed_float4(acc_3.point_0) ;
+            _S124->impulse_0 = packed_float4(acc_3.impulse_0) ;
+            _S124->other_0 = packed_float4(acc_3.other_0) ;
+            _S124->key_0 = packed_uint4(acc_3.key_0) ;
+            place_0 = place_0 + 256U;
+        }
+        m_2 = tid_5;
+        for(;;)
+        {
+            if(m_2 < batch_n_1)
+            {
+            }
+            else
+            {
+                break;
+            }
+            uint own_2 = (*(&kernelContext_15)->g_batch_chunk_0)[m_2];
+            uint s0_1 = (*(&kernelContext_15)->g_batch_start_0)[m_2];
+            q_5 = (*(&kernelContext_15)->g_batch_start_0)[m_2];
+            q_6 = 0U;
+            for(;;)
+            {
+                if(q_5 < (s0_1 + (*(&kernelContext_15)->g_merge_k_0)[own_2]))
+                {
+                }
+                else
+                {
+                    break;
+                }
+                uint count_0 = q_6 + (*(&kernelContext_15)->g_tile_first_0)[q_5];
+                q_5 = q_5 + 1U;
+                q_6 = count_0;
+            }
+            *((&kernelContext_15)->sort_0+(n_4 + 1U + base_2 + own_2)) = q_6;
+            m_2 = m_2 + 256U;
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        round_0 = round_0 + 1U;
+    }
+    return;
+}
+
+[[kernel]] void ingest_any(uint3 id_6 [[thread_position_in_grid]], IngestParams_0 constant* params_11 [[buffer(0)]], uint device* row_counts_10 [[buffer(11)]], uint device* counters_10 [[buffer(5)]], Record_natural_0 device* records_10 [[buffer(7)]], EngineContactRow_natural_0 device* contacts_10 [[buffer(1)]], EngineCollider_natural_0 device* colliders_10 [[buffer(2)]], EngineBody_natural_0 device* bodies_10 [[buffer(3)]], ColliderInfo_natural_0 device* collider_info_10 [[buffer(6)]], EngineBody_natural_0 device* start_bodies_10 [[buffer(4)]], atomic<uint> device* counts_10 [[buffer(10)]], uint device* sort_10 [[buffer(8)]], uint device* scan_blocks_10 [[buffer(12)]], Record_natural_0 device* manifolds_10 [[buffer(9)]], uint device* gate_11 [[buffer(13)]])
+{
+    thread KernelContext_0 kernelContext_16;
+    (&kernelContext_16)->params_1 = params_11;
+    (&kernelContext_16)->row_counts_0 = row_counts_10;
+    (&kernelContext_16)->counters_0 = counters_10;
+    (&kernelContext_16)->records_0 = records_10;
+    (&kernelContext_16)->contacts_0 = contacts_10;
+    (&kernelContext_16)->colliders_0 = colliders_10;
+    (&kernelContext_16)->bodies_0 = bodies_10;
+    (&kernelContext_16)->collider_info_0 = collider_info_10;
+    (&kernelContext_16)->start_bodies_0 = start_bodies_10;
+    (&kernelContext_16)->counts_0 = counts_10;
+    (&kernelContext_16)->sort_0 = sort_10;
+    (&kernelContext_16)->scan_blocks_0 = scan_blocks_10;
+    (&kernelContext_16)->manifolds_0 = manifolds_10;
+    (&kernelContext_16)->gate_1 = gate_11;
+    threadgroup array<uint, int(1024)> g_scan_10;
+    (&kernelContext_16)->g_scan_0 = &g_scan_10;
+    threadgroup array<uint, int(64)> g_merge_begin_10;
+    (&kernelContext_16)->g_merge_begin_0 = &g_merge_begin_10;
+    threadgroup array<uint, int(64)> g_merge_k_10;
+    (&kernelContext_16)->g_merge_k_0 = &g_merge_k_10;
+    threadgroup uint g_merge_next_10;
+    (&kernelContext_16)->g_merge_next_0 = &g_merge_next_10;
+    threadgroup array<uint, int(64)> g_batch_chunk_10;
+    (&kernelContext_16)->g_batch_chunk_0 = &g_batch_chunk_10;
+    threadgroup array<uint, int(64)> g_batch_start_10;
+    (&kernelContext_16)->g_batch_start_0 = &g_batch_start_10;
+    threadgroup uint g_batch_n_10;
+    (&kernelContext_16)->g_batch_n_0 = &g_batch_n_10;
+    threadgroup uint g_batch_total_10;
+    (&kernelContext_16)->g_batch_total_0 = &g_batch_total_10;
+    threadgroup array<uint, int(320)> g_tile_slot_10;
+    (&kernelContext_16)->g_tile_slot_0 = &g_tile_slot_10;
+    threadgroup array<uint4, int(320)> g_tile_key_10;
+    (&kernelContext_16)->g_tile_key_0 = &g_tile_key_10;
+    threadgroup array<uint, int(320)> g_tile_other_10;
+    (&kernelContext_16)->g_tile_other_0 = &g_tile_other_10;
+    threadgroup array<uint, int(320)> g_tile_perm_10;
+    (&kernelContext_16)->g_tile_perm_0 = &g_tile_perm_10;
+    threadgroup array<uint, int(320)> g_tile_first_10;
+    (&kernelContext_16)->g_tile_first_0 = &g_tile_first_10;
+    uint _S125 = id_6.x;
+    bool _S126;
+    if(_S125 >= (params_11->record_count_0))
+    {
+        _S126 = true;
     }
     else
     {
-        bool _S113 = record_live_0(_S111, &kernelContext_15);
-        _S112 = !_S113;
+        bool _S127 = record_live_0(_S125, &kernelContext_16);
+        _S126 = !_S127;
     }
-    if(_S112)
+    if(_S126)
     {
         return;
     }
-    if(((uint4(((&kernelContext_15)->records_0+_S111)->ids_0) ).w) != 0U)
+    if(((uint4(((&kernelContext_16)->records_0+_S125)->ids_0) ).w) != 0U)
     {
-        atomic_store_explicit((&kernelContext_15)->counts_0+2U * (&kernelContext_15)->params_1->chunk_count_0, 1U, memory_order_relaxed);
+        atomic_store_explicit((&kernelContext_16)->counts_0+2U * (&kernelContext_16)->params_1->chunk_count_0, 1U, memory_order_relaxed);
     }
     return;
 }
 
-void gate_size_0(uint slot_1, uint groups_0, KernelContext_0 thread* kernelContext_16)
+void gate_size_0(uint slot_1, uint groups_0, KernelContext_0 thread* kernelContext_17)
 {
-    uint at_2 = 3U * (kernelContext_16->params_1->gate_0 + slot_1);
-    *(kernelContext_16->gate_1+at_2) = groups_0;
-    *(kernelContext_16->gate_1+(at_2 + 1U)) = 1U;
-    *(kernelContext_16->gate_1+(at_2 + 2U)) = 1U;
+    uint at_2 = 3U * (kernelContext_17->params_1->gate_0 + slot_1);
+    *(kernelContext_17->gate_1+at_2) = groups_0;
+    *(kernelContext_17->gate_1+(at_2 + 1U)) = 1U;
+    *(kernelContext_17->gate_1+(at_2 + 2U)) = 1U;
     return;
 }
 
-[[kernel]] void ingest_gate(uint3 id_6 [[thread_position_in_grid]], IngestParams_0 constant* params_11 [[buffer(0)]], uint device* row_counts_10 [[buffer(11)]], uint device* counters_10 [[buffer(5)]], Record_natural_0 device* records_10 [[buffer(7)]], EngineContactRow_natural_0 device* contacts_10 [[buffer(1)]], EngineCollider_natural_0 device* colliders_10 [[buffer(2)]], EngineBody_natural_0 device* bodies_10 [[buffer(3)]], ColliderInfo_natural_0 device* collider_info_10 [[buffer(6)]], EngineBody_natural_0 device* start_bodies_10 [[buffer(4)]], atomic<uint> device* counts_10 [[buffer(10)]], uint device* sort_10 [[buffer(8)]], uint device* scan_blocks_10 [[buffer(12)]], Record_natural_0 device* manifolds_10 [[buffer(9)]], uint device* gate_11 [[buffer(13)]])
+[[kernel]] void ingest_gate(uint3 id_7 [[thread_position_in_grid]], IngestParams_0 constant* params_12 [[buffer(0)]], uint device* row_counts_11 [[buffer(11)]], uint device* counters_11 [[buffer(5)]], Record_natural_0 device* records_11 [[buffer(7)]], EngineContactRow_natural_0 device* contacts_11 [[buffer(1)]], EngineCollider_natural_0 device* colliders_11 [[buffer(2)]], EngineBody_natural_0 device* bodies_11 [[buffer(3)]], ColliderInfo_natural_0 device* collider_info_11 [[buffer(6)]], EngineBody_natural_0 device* start_bodies_11 [[buffer(4)]], atomic<uint> device* counts_11 [[buffer(10)]], uint device* sort_11 [[buffer(8)]], uint device* scan_blocks_11 [[buffer(12)]], Record_natural_0 device* manifolds_11 [[buffer(9)]], uint device* gate_12 [[buffer(13)]])
 {
-    thread KernelContext_0 kernelContext_17;
-    (&kernelContext_17)->params_1 = params_11;
-    (&kernelContext_17)->row_counts_0 = row_counts_10;
-    (&kernelContext_17)->counters_0 = counters_10;
-    (&kernelContext_17)->records_0 = records_10;
-    (&kernelContext_17)->contacts_0 = contacts_10;
-    (&kernelContext_17)->colliders_0 = colliders_10;
-    (&kernelContext_17)->bodies_0 = bodies_10;
-    (&kernelContext_17)->collider_info_0 = collider_info_10;
-    (&kernelContext_17)->start_bodies_0 = start_bodies_10;
-    (&kernelContext_17)->counts_0 = counts_10;
-    (&kernelContext_17)->sort_0 = sort_10;
-    (&kernelContext_17)->scan_blocks_0 = scan_blocks_10;
-    (&kernelContext_17)->manifolds_0 = manifolds_10;
-    (&kernelContext_17)->gate_1 = gate_11;
-    threadgroup array<uint, int(1024)> g_scan_10;
-    (&kernelContext_17)->g_scan_0 = &g_scan_10;
-    threadgroup array<uint, int(64)> g_merge_begin_10;
-    (&kernelContext_17)->g_merge_begin_0 = &g_merge_begin_10;
-    threadgroup array<uint, int(64)> g_merge_k_10;
-    (&kernelContext_17)->g_merge_k_0 = &g_merge_k_10;
-    threadgroup uint g_merge_next_10;
-    (&kernelContext_17)->g_merge_next_0 = &g_merge_next_10;
-    threadgroup array<uint, int(64)> g_batch_chunk_10;
-    (&kernelContext_17)->g_batch_chunk_0 = &g_batch_chunk_10;
-    threadgroup array<uint, int(64)> g_batch_start_10;
-    (&kernelContext_17)->g_batch_start_0 = &g_batch_start_10;
-    threadgroup uint g_batch_n_10;
-    (&kernelContext_17)->g_batch_n_0 = &g_batch_n_10;
-    threadgroup uint g_batch_total_10;
-    (&kernelContext_17)->g_batch_total_0 = &g_batch_total_10;
-    threadgroup array<uint, int(320)> g_tile_slot_10;
-    (&kernelContext_17)->g_tile_slot_0 = &g_tile_slot_10;
-    threadgroup array<uint4, int(320)> g_tile_key_10;
-    (&kernelContext_17)->g_tile_key_0 = &g_tile_key_10;
-    threadgroup array<uint, int(320)> g_tile_other_10;
-    (&kernelContext_17)->g_tile_other_0 = &g_tile_other_10;
-    threadgroup array<uint, int(320)> g_tile_perm_10;
-    (&kernelContext_17)->g_tile_perm_0 = &g_tile_perm_10;
-    threadgroup array<uint, int(320)> g_tile_first_10;
-    (&kernelContext_17)->g_tile_first_0 = &g_tile_first_10;
-    uint n_4 = params_11->chunk_count_0;
-    uint _S114 = 2U * params_11->chunk_count_0;
-    uint _S115 = atomic_load_explicit(counts_10+_S114, memory_order_relaxed);
-    bool any_0 = _S115 != 0U;
-    atomic_store_explicit((&kernelContext_17)->counts_0+_S114, 0U, memory_order_relaxed);
-    uint state_0 = 3U * ((&kernelContext_17)->params_1->gate_0 + 7U);
-    uint _S116 = state_0 + 1U;
-    uint streak_0 = *((&kernelContext_17)->gate_1+_S116);
+    thread KernelContext_0 kernelContext_18;
+    (&kernelContext_18)->params_1 = params_12;
+    (&kernelContext_18)->row_counts_0 = row_counts_11;
+    (&kernelContext_18)->counters_0 = counters_11;
+    (&kernelContext_18)->records_0 = records_11;
+    (&kernelContext_18)->contacts_0 = contacts_11;
+    (&kernelContext_18)->colliders_0 = colliders_11;
+    (&kernelContext_18)->bodies_0 = bodies_11;
+    (&kernelContext_18)->collider_info_0 = collider_info_11;
+    (&kernelContext_18)->start_bodies_0 = start_bodies_11;
+    (&kernelContext_18)->counts_0 = counts_11;
+    (&kernelContext_18)->sort_0 = sort_11;
+    (&kernelContext_18)->scan_blocks_0 = scan_blocks_11;
+    (&kernelContext_18)->manifolds_0 = manifolds_11;
+    (&kernelContext_18)->gate_1 = gate_12;
+    threadgroup array<uint, int(1024)> g_scan_11;
+    (&kernelContext_18)->g_scan_0 = &g_scan_11;
+    threadgroup array<uint, int(64)> g_merge_begin_11;
+    (&kernelContext_18)->g_merge_begin_0 = &g_merge_begin_11;
+    threadgroup array<uint, int(64)> g_merge_k_11;
+    (&kernelContext_18)->g_merge_k_0 = &g_merge_k_11;
+    threadgroup uint g_merge_next_11;
+    (&kernelContext_18)->g_merge_next_0 = &g_merge_next_11;
+    threadgroup array<uint, int(64)> g_batch_chunk_11;
+    (&kernelContext_18)->g_batch_chunk_0 = &g_batch_chunk_11;
+    threadgroup array<uint, int(64)> g_batch_start_11;
+    (&kernelContext_18)->g_batch_start_0 = &g_batch_start_11;
+    threadgroup uint g_batch_n_11;
+    (&kernelContext_18)->g_batch_n_0 = &g_batch_n_11;
+    threadgroup uint g_batch_total_11;
+    (&kernelContext_18)->g_batch_total_0 = &g_batch_total_11;
+    threadgroup array<uint, int(320)> g_tile_slot_11;
+    (&kernelContext_18)->g_tile_slot_0 = &g_tile_slot_11;
+    threadgroup array<uint4, int(320)> g_tile_key_11;
+    (&kernelContext_18)->g_tile_key_0 = &g_tile_key_11;
+    threadgroup array<uint, int(320)> g_tile_other_11;
+    (&kernelContext_18)->g_tile_other_0 = &g_tile_other_11;
+    threadgroup array<uint, int(320)> g_tile_perm_11;
+    (&kernelContext_18)->g_tile_perm_0 = &g_tile_perm_11;
+    threadgroup array<uint, int(320)> g_tile_first_11;
+    (&kernelContext_18)->g_tile_first_0 = &g_tile_first_11;
+    uint n_5 = params_12->chunk_count_0;
+    uint _S128 = 2U * params_12->chunk_count_0;
+    uint _S129 = atomic_load_explicit(counts_11+_S128, memory_order_relaxed);
+    bool any_0 = _S129 != 0U;
+    atomic_store_explicit((&kernelContext_18)->counts_0+_S128, 0U, memory_order_relaxed);
+    uint state_0 = 3U * ((&kernelContext_18)->params_1->gate_0 + 7U);
+    uint _S130 = state_0 + 1U;
+    uint streak_0 = *((&kernelContext_18)->gate_1+_S130);
     bool zero_0;
-    if((*((&kernelContext_17)->gate_1+state_0)) != 0U)
+    if((*((&kernelContext_18)->gate_1+state_0)) != 0U)
     {
         zero_0 = !any_0;
     }
@@ -1593,78 +1758,78 @@ void gate_size_0(uint slot_1, uint groups_0, KernelContext_0 thread* kernelConte
     {
         skip_0 = false;
     }
-    uint device* _S117 = (&kernelContext_17)->gate_1+_S116;
-    uint _S118;
+    uint device* _S131 = (&kernelContext_18)->gate_1+_S130;
+    uint _S132;
     if(zero_0)
     {
-        _S118 = min(streak_0 + 1U, 2U);
+        _S132 = min(streak_0 + 1U, 2U);
     }
     else
     {
-        _S118 = 0U;
+        _S132 = 0U;
     }
-    *_S117 = _S118;
-    uint device* _S119 = (&kernelContext_17)->gate_1+(state_0 + 2U);
-    int _S120;
+    *_S131 = _S132;
+    uint device* _S133 = (&kernelContext_18)->gate_1+(state_0 + 2U);
+    int _S134;
     if(skip_0)
     {
-        _S120 = int(1);
+        _S134 = int(1);
     }
     else
     {
-        _S120 = int(0);
+        _S134 = int(0);
     }
-    *_S119 = uint(_S120);
+    *_S133 = uint(_S134);
     if(skip_0)
     {
-        *((&kernelContext_17)->gate_1+3U * (&kernelContext_17)->params_1->gate_0) = 0U;
-        *((&kernelContext_17)->gate_1+3U * ((&kernelContext_17)->params_1->gate_0 + 1U)) = 0U;
+        *((&kernelContext_18)->gate_1+3U * (&kernelContext_18)->params_1->gate_0) = 0U;
+        *((&kernelContext_18)->gate_1+3U * ((&kernelContext_18)->params_1->gate_0 + 1U)) = 0U;
     }
     if(skip_0)
     {
-        _S118 = 0U;
+        _S132 = 0U;
     }
     else
     {
-        _S118 = (_S114 + 63U) / 64U;
+        _S132 = (_S128 + 63U) / 64U;
     }
-    gate_size_0(2U, _S118, &kernelContext_17);
+    gate_size_0(2U, _S132, &kernelContext_18);
     if(skip_0)
     {
-        _S118 = 0U;
+        _S132 = 0U;
     }
     else
     {
-        _S118 = ((&kernelContext_17)->params_1->record_count_0 + 63U) / 64U;
+        _S132 = ((&kernelContext_18)->params_1->record_count_0 + 63U) / 64U;
     }
-    gate_size_0(3U, _S118, &kernelContext_17);
+    gate_size_0(3U, _S132, &kernelContext_18);
     if(skip_0)
     {
-        _S118 = 0U;
+        _S132 = 0U;
     }
     else
     {
-        _S118 = (n_4 + 1023U) / 1024U;
+        _S132 = (n_5 + 1023U) / 1024U;
     }
-    gate_size_0(4U, _S118, &kernelContext_17);
+    gate_size_0(4U, _S132, &kernelContext_18);
     if(skip_0)
     {
-        _S120 = int(0);
+        _S134 = int(0);
     }
     else
     {
-        _S120 = int(1);
+        _S134 = int(1);
     }
-    gate_size_0(5U, uint(_S120), &kernelContext_17);
+    gate_size_0(5U, uint(_S134), &kernelContext_18);
     if(skip_0)
     {
-        _S118 = 0U;
+        _S132 = 0U;
     }
     else
     {
-        _S118 = (n_4 + 63U) / 64U;
+        _S132 = (n_5 + 63U) / 64U;
     }
-    gate_size_0(6U, _S118, &kernelContext_17);
+    gate_size_0(6U, _S132, &kernelContext_18);
     return;
 }
 

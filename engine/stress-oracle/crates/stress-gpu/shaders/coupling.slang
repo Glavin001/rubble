@@ -12,10 +12,13 @@
 //                   (substep, row, side), so their order is the host's;
 //   ingest_count, ingest_scan*, ingest_scatter   the frame's records grouped by chunk
 //                   (a counting sort; atomics only on integer counts);
-//   ingest_merge    a group per 64 chunks, each chunk by the whole group: its records in
-//                   contact order, merged per other body in order of first appearance
-//                   (coupled.rs `manifolds`): summed impulse, impulse-weighted point and
-//                   closing speed.
+//   ingest_merge    one thread per chunk: its records in slot order, merged per other
+//                   body in order of first appearance (coupled.rs `manifolds`): summed
+//                   impulse, impulse-weighted point and closing speed.
+//   ingest_merge_tile   the same merge on the same grid, a group per 64 chunks with each
+//                   chunk merged by the whole group (a host's option in place of
+//                   ingest_merge, off unless asked for: on Metal one float of the load
+//                   path's state differs from ingest_merge's in its last digits).
 //
 // Frames: the engine is Y-up, the stress solver Z-up: (x, y, z) -> (x, -z, y).
 
@@ -328,6 +331,67 @@ void ingest_scatter(uint3 id: SV_DispatchThreadID)
     sort[2 * n + 1 + sort[r.ids.x] + at] = id.x;
 }
 
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void ingest_merge(uint3 id: SV_DispatchThreadID)
+{
+    uint k = id.x;
+    uint n = params.chunk_count;
+    if (k >= n)
+        return;
+    uint begin = sort[k];
+    uint end = sort[k + 1];
+    uint slots = 2 * n + 1;
+    // The chunk's records in contact order (`record_before`: by substep and contact
+    // identity, not by the slot the engine's atomic append gave the row, nor by the
+    // scatter's order): insertion sort, the segments are short.
+    for (uint a = begin + 1; a < end; a++)
+    {
+        uint v = sort[slots + a];
+        uint b = a;
+        while (b > begin && record_before(v, sort[slots + b - 1]))
+        {
+            sort[slots + b] = sort[slots + b - 1];
+            b--;
+        }
+        sort[slots + b] = v;
+    }
+    // Manifolds per other body, in order of first appearance.
+    uint count = 0;
+    for (uint a = begin; a < end; a++)
+    {
+        Record r = records[sort[slots + a]];
+        uint m = NONE;
+        for (uint q = 0; q < count; q++)
+        {
+            if (manifolds[begin + q].ids.y == r.ids.y)
+            {
+                m = q;
+                break;
+            }
+        }
+        if (m == NONE)
+        {
+            manifolds[begin + count] = r;
+            count++;
+            continue;
+        }
+        Record acc = manifolds[begin + m];
+        float w0 = acc.point.w;
+        float w = r.point.w;
+        float total = w0 + w;
+        if (total > 0.0)
+        {
+            acc.point.xyz = (acc.point.xyz * w0 + r.point.xyz * w) / total;
+            acc.impulse.w = (acc.impulse.w * w0 + r.impulse.w * w) / total;
+        }
+        acc.impulse.xyz += r.impulse.xyz;
+        acc.point.w = total;
+        manifolds[begin + m] = acc;
+    }
+    sort[n + 1 + k] = count;
+}
+
 // A record merged into its manifold (`acc`, the manifold's first record so far merged):
 // impulse-weighted point and closing speed, summed impulse.
 Record merge_record(Record acc, Record r)
@@ -388,7 +452,7 @@ void merge_serial(uint k, uint begin, uint end)
     sort[n + 1 + k] = count;
 }
 
-// ingest_merge: a group of MERGE_THREADS threads per MERGE_CHUNKS chunks (the chunks' grid,
+// ingest_merge_tile: a group of MERGE_THREADS threads per MERGE_CHUNKS chunks (the chunks' grid,
 // `plan::ingest::merge`, with more threads a group). Each of the first MERGE_CHUNKS threads
 // reads its chunk's segment; thread 0 lists the chunks with records (in chunk order) and takes
 // them in batches whose records fit the tile (MERGE_RECORDS). A batch is merged by every
@@ -484,7 +548,7 @@ bool tile_before(uint a, uint b)
 
 [shader("compute")]
 [numthreads(256, 1, 1)]
-void ingest_merge(uint3 thread: SV_GroupThreadID, uint3 group: SV_GroupID)
+void ingest_merge_tile(uint3 thread: SV_GroupThreadID, uint3 group: SV_GroupID)
 {
     uint tid = thread.x;
     uint n = params.chunk_count;
