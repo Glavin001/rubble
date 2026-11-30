@@ -305,10 +305,30 @@ What to know before reading a number from it:
   `cargo test -p engine-cuda --release --test world world_test_modules -- --nocapture`
   prints (7.9 container seconds, $0.0023).
 
+## The destruction matrix on CUDA (`tools/destruction-matrix/run.sh`)
+
+The fracture world (every stress model, crushing, the quiet gate, the host's breaks, a
+10,560-chunk scale row) replayed on CUDA from portable fixtures written on the Mac, in one
+T4 container (2 cores, 4 GiB), through `gpu_run.sh`:
+
+```sh
+cd engine
+tools/destruction-matrix/make.sh                 # once, on the Mac (GPU lock): the fixtures
+tools/destruction-matrix/run.sh                  # one build: table + time by kernel (~20 s container)
+tools/destruction-matrix/run.sh --noise          # the build against itself (the threshold's noise)
+tools/destruction-matrix/run.sh --base REF [--head REF]   # two commits (build_ref.sh, local Docker)
+```
+
+Rows, columns, the pass rule, the noise measured and where the time goes:
+`docs/measurements/destruction-cuda-profile.md`. The sanitizers over the fracture tests:
+`tools/modal/run_cuda_tests.sh --features stress --tests fracture_world --sanitize
+synccheck --filter bit_for_bit` (and `memcheck`).
+
 ## The rest of the World on CUDA
 
-Terrain, the stress solver and fracture are not on CUDA yet, so they still need the
-Vulkan route and its cold compiles; so do the rigid step's riders the matrix does not use
+Terrain is not on CUDA yet, so it still needs the Vulkan route and its cold compiles (the
+fracture world runs on CUDA from fixtures: above; the World's own destruction suites do
+not yet); so do the rigid step's riders the matrix does not use
 (raycast wheels, characters, queries, the sleep archive). The plan, the inventory of
 passes, the host work each needs and the cost per verdict: `engine/docs/world-on-cuda.md`.
 

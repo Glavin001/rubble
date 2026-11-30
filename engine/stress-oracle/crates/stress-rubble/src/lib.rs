@@ -48,6 +48,8 @@
 //! rebuilt body; `RubbleEngine::with_capacity` sizes it.
 
 pub mod scenes;
+pub mod bench_sets;
+pub mod lost_supports;
 #[cfg(feature = "gpu")]
 pub mod ingest_check;
 #[cfg(feature = "gpu")]
@@ -56,6 +58,8 @@ pub mod resident;
 pub mod render;
 #[cfg(feature = "gpu")]
 pub mod threshold;
+#[cfg(feature = "gpu")]
+pub mod host_events;
 
 use std::collections::HashMap;
 use std::ops::Range;

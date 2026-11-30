@@ -95,7 +95,7 @@ struct FractureParams
     uint ext_sides;      // `ext` offset (float4s): the load path's bond sides (`lp_side`)
     float strike_radius; // radial damage's radius (m; strike_model 2)
     // A strike's structural response (`capability::ImpactResponse`, `fr_gi_solve`).
-    uint gi_mode;        // 0 off, 1 the pulse's peak as a static load, 2 its dynamic response
+    uint gi_mode;        // 0 off, 1 the pulse's peak as a static load, 2 its dynamic response; 3 split, 4 pulse, 5 energy (`gi_verdict`)
     float gi_scale;      // a factor on the structural load (1: as computed)
     uint gi_sweeps;      // its solve's sweeps at most (even; `response_sweeps`)
     uint gi_pad;
@@ -201,7 +201,8 @@ static const uint C_BROKEN = 1;       // bonds broken in all
 static const uint C_PIECES = 2;       // new bodies in all
 static const uint C_ERROR = 3;        // bits: 1 no free slot, 2 a mass sum out of range, 4 a union did not settle, 8 a pulse found no room,
                                       // 16 a crush found the fragment pool spent, 32 more crushes than the events' room,
-                                      // 64 a load-path block was not positive definite, 128 an event list was full
+                                      // 64 a load-path block was not positive definite, 128 an event list was full,
+                                      // 256 a strike's run did not settle (`il_run`)
 static const uint C_SPLIT_FRAMES = 4;
 static const uint C_POOL_TOP = 5;     // + the half: pulses claimed in it this frame (5, 6)
 // 7..10: chunk crushing's (`C_CRUSH_EVENTS`, below).
@@ -532,6 +533,8 @@ uint find(uint x)
         x = p;
         p = gp;
     }
+    if (p != x)
+        atom[a_counters() + C_ERROR].or(4u);
     return x;
 }
 
@@ -2317,7 +2320,11 @@ void il_run<let SRC : uint>(uint b, uint i)
     uint base = atom[a_il(b) + 4].load();
     uint count = atom[a_il(b) + 1].load();
     float end = group_uniform_float(asfloat(atom[a_il(b)].load()), i);
-    for (;;)
+    // At most `count + 1` rounds (the last reaches no further); the bound only stops a
+    // runaway, reported (C_ERROR 256).
+    uint rounds = group_uniform(count, i);
+    uint r = 0;
+    for (; r <= rounds; r++)
     {
         float best = end;
         for (uint j = i; j < count; j += IL_GROUP)
@@ -2341,7 +2348,11 @@ void il_run<let SRC : uint>(uint b, uint i)
         end = next;
     }
     if (i == 0)
+    {
         atom[a_il(b)].store(asuint(end));
+        if (r > rounds)
+            atom[a_counters() + C_ERROR].or(256u);
+    }
 }
 
 // An impulse `j` along the path (the stress frame's `d`) from the striker (body `sb`, of
@@ -3620,6 +3631,485 @@ void gi_break(uint i, uint s, float scale, float3 contact, float local)
     }
 }
 
+// ---- The strike's verdict by the pulse's own rules (stress-ref strike_verdict.rs) ----
+//
+// Opt-in, measurement options of the structural response (`gi_mode` 3 split, 4 pulse, 5
+// energy; `capability::PulseModel::{Split, Pulse, Energy}`); `fr_gi_solve` hands them to
+// `gi_verdict` after its solve and nothing before that changes. Each bond under the
+// structure's own state plus the strike's static increment (the peak solved as a static
+// load):
+//   split   within the struck member's depth of the point struck (`gi_depth`: Saint-Venant's
+//           distance) the increment as solved, the strength rule; beyond it the increment
+//           times the dynamic load factor (`gi_factor`), the strength rule;
+//   pulse   split, with the far field judged by the fracture energy a pulse puts into a
+//           bond (`gi_energy_breaks`) instead of its strength;
+//   energy  the increment as solved, every bond by the fracture energy.
+
+static const uint GI_DEPTH_HOPS = 64;  // strike_verdict.rs `DEPTH_HOPS`
+static const uint ERROR_DEPTH = 512;   // C_ERROR: a member's depth walk passed its cap
+
+// strike_verdict.rs `member_depth`: from chunk `k` (struck at `contact`, along unit `u`,
+// the structure's frame), each step to the intact-bonded neighbour furthest along `u`
+// among those within 60 degrees of it (ties: the first in the chunk's bond list), until
+// there is none; the last chunk's advance past the contact and the first's. Past
+// `GI_DEPTH_HOPS` steps: 0 and the error bit.
+float gi_depth(uint k, float3 contact, float3 u)
+{
+    float first = max(dot(chunks[4 * k].xyz - contact, u), 0.0);
+    uint at = k;
+    for (uint hop = 0; hop < GI_DEPTH_HOPS; hop++)
+    {
+        float3 c = chunks[4 * at].xyz;
+        float4 range = ext[params.ext_chunks + 4 * at];
+        uint from = asuint(range.x);
+        uint n = asuint(range.y);
+        uint next = NONE;
+        float best = 0.0;
+        for (uint e = 0; e < n; e++)
+        {
+            uint i = adj_bond(from + e);
+            if (work[w_alive() + i] == 0)
+                continue;
+            uint4 bond = bonds[i];
+            uint o = bond.x == at ? bond.y : bond.x;
+            float3 d = chunks[4 * o].xyz - c;
+            float along = dot(d, u);
+            if (along > 0.0 && along * along >= 0.25 * dot(d, d) && along > best)
+            {
+                best = along;
+                next = o;
+            }
+        }
+        if (next == NONE)
+            return dot(chunks[4 * at].xyz - contact, u) + first;
+        at = next;
+    }
+    atom[a_counters() + C_ERROR].or(ERROR_DEPTH);
+    return 0.0;
+}
+
+// strike_verdict.rs `energy_breaks`: whether a bond whose deformation peaks at the local
+// force (`q_lin`, `q_ang`) has taken its fracture energy (the reference's brittle law at
+// its ductility: `psi >= G_f A lambda`, tension or shear by the larger index, crushing by
+// the compression index).
+bool gi_energy_breaks(JointMaterial mat, JointBond law, float4 idx, float3 q_lin, float3 q_ang)
+{
+    float kn = law.stiff0.x;
+    float ks = law.stiff0.y;
+    float psi_ts = 0.5 * ((ks > 0.0 ? (q_lin.x * q_lin.x + q_lin.y * q_lin.y) / ks : 0.0)
+        + (law.stiff0.z > 0.0 ? q_ang.x * q_ang.x / law.stiff0.z : 0.0)
+        + (law.stiff0.w > 0.0 ? q_ang.y * q_ang.y / law.stiff0.w : 0.0)
+        + (law.stiff1.x > 0.0 ? q_ang.z * q_ang.z / law.stiff1.x : 0.0)
+        + (q_lin.z > 0.0 && kn > 0.0 ? q_lin.z * q_lin.z / kn : 0.0));
+    float psi_c = q_lin.z < 0.0 && kn > 0.0 ? 0.5 * q_lin.z * q_lin.z / kn : 0.0;
+    bool tension = idx.x >= idx.y;
+    float l_ts = tension ? idx.x : idx.y;
+    float g_ts = tension ? mat.energy.y : mat.energy.z;
+    float l_c = max(idx.z, idx.w);
+    float a = law.geom0.x;
+    return (l_ts > 1.0 && psi_ts >= g_ts * a * l_ts) || (l_c > 1.0 && psi_c > 0.0 && psi_c >= mat.energy.w * a * l_c);
+}
+
+// Bond `i` of struck structure `s` by the verdict's rule (`gi_mode` 3, 4, 5): its centroid
+// within `depth` of `contact` is the near field; a predicted strike's own local zone
+// (within `local`) is its local model's, as `gi_break`.
+void gi_verdict_break(uint i, uint s, float scale, float3 contact, float depth, float local)
+{
+    uint4 bond = bonds[i];
+    LpBond b = lp_bond(i);
+    float r = length(b.centroid - contact);
+    if (r <= local)
+        return;
+    bool near = r <= depth;
+    float f = params.gi_mode == 5 || near ? params.gi_scale : scale;
+    float3 q_lin;
+    float3 q_ang;
+    st_force(b, bond.x, bond.y, CS_STATE, 0, q_lin, q_ang);
+    q_lin *= f;
+    q_ang *= f;
+    if (params.load_model == 1)
+    {
+        float3 b_lin;
+        float3 b_ang;
+        lp_force(b, bond.x, bond.y, 0, b_lin, b_ang);
+        q_lin += b_lin;
+        q_ang += b_ang;
+    }
+    Measures m = stress_measures(b.law, q_lin, q_ang);
+    JointMaterial mat = lp_material(b.law.ids.x);
+    float4 idx = failure_indices(mat, b.law, m, b.law.geom1.w);
+    bool energy = params.gi_mode == 5 || (params.gi_mode == 4 && !near);
+    bool broken = energy ? gi_energy_breaks(mat, b.law, idx, q_lin, q_ang) : max(max(idx.x, idx.y), max(idx.z, idx.w)) >= 1.0;
+    if (broken)
+    {
+        work[w_alive() + i] = 0;
+        atom[a_dirty() + s].or(1u);
+        atom[a_counters() + C_FRAME_BROKEN].add(1u);
+        atom[a_counters() + C_BROKEN].add(1u);
+        event_broken(i);
+        atom[a_counters() + C_CS_BREAKS].add(1u);
+    }
+}
+
+// ---- The plug through the member and the striker's outcome (stress-ref strike_plug.rs) ----
+//
+// Opt-in, measurement options of the pulse's verdict (`gi_mode` 6 pulse_line, 7 pulse_plug;
+// `capability::PulseModel::{PulseLine, PulsePlug}`); `gi_verdict` hands them to `gp_verdict`
+// and nothing of the modes before changes. Only an in-step contact strike (its record's
+// direction is the contact normal).
+//   pulse_line  pulse, with the near field the cylinder about the contact force's line from
+//               the face struck through the member's depth `H` along it (`gi_depth` along the
+//               normal), of radius `H + a` (`a` the Hertz contact's radius at the strike),
+//               joined with pulse's sphere of `H`;
+//   pulse_plug  pulse_line, and the striker's in-step outcome: before the split the broken
+//               bonds' fracture work (`G A` each, their breaking family's) by an impulse
+//               between the striker and the structure (as `il_strike`'s); after it the
+//               striker and the plug (the pieces lying wholly within the cylinder by their
+//               chunks' centres and not static) leave together at the speed that keeps their
+//               momentum along the strike, when the striker's chunk is in the plug and every
+//               chunk its path through the member crosses is too (as `il_carry`'s):
+//     fr_gp_pieces   one thread per chunk: a piece holding a chunk of a struck structure
+//                    outside the cylinder is not the plug's;
+//     fr_gp_mass     one thread per chunk: the plug's mass, and whether the striker's chunk
+//                    and its path are in it;
+//     fr_gp_carry    one thread per chunk of the plug: its piece's velocity;
+//     fr_gp_striker  one thread per struck structure: the striker's velocity and place;
+//     fr_gp_clean    one thread per chunk: the marks and words back to 0.
+// Marks (`work`'s `w_carry`, free while the analytic strike is off: the in-step load path's
+// lists follow it): per chunk of a struck structure its slot + 1, `GP_OUT` outside the
+// cylinder, `GP_CROSSED` in the striker's path. Words: per piece `a_il(b)` + 0 (not the
+// plug's); per struck structure `a_il(s)` + 1 (`GP_GO`, `GP_HELD`), + 2 the plug's mass and
+// + 4 the fracture work (64-bit fixed point); `lp_body(s)` + 0 the structure's velocity
+// after the work (rubble's frame).
+
+static const uint GP_OUT = 0x80000000u;
+static const uint GP_CROSSED = 0x40000000u;
+static const uint GP_SLOT = 0x3fffffffu;
+static const uint GP_GO = 1;
+static const uint GP_HELD = 2;
+static const float GP_SCALE_E = 1024.0; // the fracture work's fixed point (J)
+
+// strike_plug.rs `in_cylinder`.
+bool gp_in_cylinder(float3 p, float3 contact, float3 axis, float depth, float radius)
+{
+    float3 d = p - contact;
+    float along = dot(d, axis);
+    return along >= -1e-6 && along <= depth + 1e-6 && length(d - axis * along) <= radius + 1e-6;
+}
+
+// strike_plug.rs `fracture_energy`: the bond's breaking family's `G A`.
+float gp_fracture_energy(JointMaterial mat, JointBond law, float4 idx, float3 q_lin, float3 q_ang, bool energy_rule)
+{
+    bool tension = idx.x >= idx.y;
+    float l_ts = tension ? idx.x : idx.y;
+    float g_ts = tension ? mat.energy.y : mat.energy.z;
+    float l_c = max(idx.z, idx.w);
+    float a = law.geom0.x;
+    bool crushing = l_c > l_ts;
+    if (energy_rule)
+    {
+        float kn = law.stiff0.x;
+        float ks = law.stiff0.y;
+        float psi_ts = 0.5 * ((ks > 0.0 ? (q_lin.x * q_lin.x + q_lin.y * q_lin.y) / ks : 0.0)
+            + (law.stiff0.z > 0.0 ? q_ang.x * q_ang.x / law.stiff0.z : 0.0)
+            + (law.stiff0.w > 0.0 ? q_ang.y * q_ang.y / law.stiff0.w : 0.0)
+            + (law.stiff1.x > 0.0 ? q_ang.z * q_ang.z / law.stiff1.x : 0.0)
+            + (q_lin.z > 0.0 && kn > 0.0 ? q_lin.z * q_lin.z / kn : 0.0));
+        float psi_c = q_lin.z < 0.0 && kn > 0.0 ? 0.5 * q_lin.z * q_lin.z / kn : 0.0;
+        float r_ts = l_ts > 1.0 && g_ts > 0.0 ? psi_ts / (g_ts * a * l_ts) : 0.0;
+        float r_c = l_c > 1.0 && mat.energy.w > 0.0 ? psi_c / (mat.energy.w * a * l_c) : 0.0;
+        crushing = r_c > r_ts;
+    }
+    return (crushing ? mat.energy.w : g_ts) * a;
+}
+
+// `gi_verdict_break` for `gi_mode` 6, 7: the near field the cylinder (`axis`, `radius`)
+// joined with the sphere of `depth`; the fracture work of a bond it breaks summed (mode 7).
+void gp_verdict_break(uint i, uint s, float scale, float3 contact, float3 axis, float depth, float radius, float local)
+{
+    uint4 bond = bonds[i];
+    LpBond b = lp_bond(i);
+    float r = length(b.centroid - contact);
+    if (r <= local)
+        return;
+    bool near = r <= depth || gp_in_cylinder(b.centroid, contact, axis, depth, radius);
+    float f = near ? params.gi_scale : scale;
+    float3 q_lin;
+    float3 q_ang;
+    st_force(b, bond.x, bond.y, CS_STATE, 0, q_lin, q_ang);
+    q_lin *= f;
+    q_ang *= f;
+    if (params.load_model == 1)
+    {
+        float3 b_lin;
+        float3 b_ang;
+        lp_force(b, bond.x, bond.y, 0, b_lin, b_ang);
+        q_lin += b_lin;
+        q_ang += b_ang;
+    }
+    Measures m = stress_measures(b.law, q_lin, q_ang);
+    JointMaterial mat = lp_material(b.law.ids.x);
+    float4 idx = failure_indices(mat, b.law, m, b.law.geom1.w);
+    bool broken = near ? max(max(idx.x, idx.y), max(idx.z, idx.w)) >= 1.0 : gi_energy_breaks(mat, b.law, idx, q_lin, q_ang);
+    if (broken)
+    {
+        work[w_alive() + i] = 0;
+        atom[a_dirty() + s].or(1u);
+        atom[a_counters() + C_FRAME_BROKEN].add(1u);
+        atom[a_counters() + C_BROKEN].add(1u);
+        event_broken(i);
+        atom[a_counters() + C_CS_BREAKS].add(1u);
+        if (params.gi_mode == 7 && radius >= 0.0)
+            add64(a_il(s) + 4, gp_fracture_energy(mat, b.law, idx, q_lin, q_ang, !near), GP_SCALE_E);
+    }
+}
+
+// `gi_verdict` for `gi_mode` 6, 7. A predicted strike (no contact row) is judged as by mode
+// 4: no cylinder, its local zone its local model's. Call in uniform control flow: it has
+// barriers.
+void gp_verdict(uint s, uint t, uint base, uint count)
+{
+    float scale = params.gi_scale * gi_factor(s, t, base, count);
+    device_group_barrier();
+    Quat sq;
+    float3 s_origin;
+    structure_pose(s, BODY_WORDS * s, sq, s_origin);
+    float4 r2 = lp[lp_body(s) + 2];
+    float4 r3 = lp[lp_body(s) + 3];
+    float4 r4 = lp[lp_body(s) + 4];
+    float4 r5 = lp[lp_body(s) + 5];
+    float3 contact = rotate(conj(sq), r2.xyz - s_origin);
+    float3 axis = rotate(conj(sq), r3.xyz);
+    uint entry = atom[a_cs(s) + 1].load() - 1;
+    bool instep = atom[a_cs(s) + 11].load() != 0;
+    // Every thread walks the same chunks (no write), before any bond breaks.
+    float local = instep ? 0.0 : r4.x;
+    float depth = instep && count > 0 ? gi_depth(entry, contact, axis) : local;
+    // The Hertz contact's radius (strike_plug.rs `hertz_contact_radius`), the record's pair.
+    float face = max(r4.y, 1e-3);
+    float v = max(r3.w, 1e-3);
+    float radius = -1.0;
+    if (instep)
+    {
+        float e_star = 1.0 / (1.0 / max(r4.z, 1.0) + 1.0 / geometry[3 * entry + 1].w);
+        float h0 = pow(15.0 * r4.x * v * v / (16.0 * e_star * sqrt(face)), 0.4);
+        radius = depth + sqrt(face * h0);
+    }
+    bool plug = group_uniform(params.gi_mode == 7 && instep ? 1u : 0u, t) != 0;
+    device_group_barrier();
+    for (uint j = t; j < count; j += GI_GROUP)
+    {
+        uint k = work[w_cs_list() + base + j];
+        if (plug)
+        {
+            // The chunk's place for the plug's pieces after the split, and whether the
+            // striker's path through the member crosses it (`il_crossed`, the stress frame).
+            uint mark = (s + 1) | (gp_in_cylinder(chunks[4 * k].xyz, contact, axis, depth, radius) ? 0u : GP_OUT);
+            if (k == entry || il_crossed(k, r2.xyz - r3.xyz * face, r3.xyz, depth + 2.0 * face, face))
+                mark |= GP_CROSSED;
+            work[w_carry() + k] = mark;
+        }
+        float4 range = ext[params.ext_chunks + 4 * k];
+        uint first = asuint(range.x);
+        uint n = asuint(range.y);
+        for (uint e = 0; e < n; e++)
+        {
+            uint i = adj_bond(first + e);
+            if (bonds[i].x == k && work[w_alive() + i] != 0)
+                gp_verdict_break(i, s, scale, contact, axis, depth, radius, local);
+        }
+    }
+    if (!plug)
+        return;
+    device_group_barrier();
+    if (t == 0 && atom[a_dirty() + s].load() != 0)
+    {
+        // The fracture work, from the striker into the structure (`il_impulse`): the
+        // striker's closing speed after it, `1/2 m (v^2 - v'^2) = E_f`.
+        float work_e = read64(a_il(s) + 4, GP_SCALE_E);
+        float m_s = r5.z;
+        uint sb = asuint(r4.w);
+        float v1 = sqrt(max(v * v - 2.0 * work_e / m_s, 0.0));
+        il_impulse(s, sb, m_s, r2.xyz, r3.xyz, m_s * (v - v1));
+        lp[lp_body(s)] = float4(bodies[BODY_WORDS * s + 3].xyz, 0.0);
+    }
+}
+
+// One thread per chunk, after the split: a piece holding a struck structure's chunk outside
+// the cylinder is not the plug's.
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void fr_gp_pieces(uint3 id: SV_DispatchThreadID)
+{
+    uint k = id.x;
+    if (k >= params.chunk_count)
+        return;
+    uint mark = work[w_carry() + k];
+    if (mark != 0 && (mark & GP_OUT) != 0)
+        atom[a_il(body_of(k))].store(1u);
+}
+
+// Whether chunk `k` (marked `mark`) is in the plug: its piece is not static and holds no
+// chunk outside the cylinder.
+bool gp_plug_chunk(uint k, uint mark)
+{
+    uint b = body_of(k);
+    return (mark & GP_OUT) == 0 && atom[a_il(b)].load() == 0 && bodies[BODY_WORDS * b].w > 0.0;
+}
+
+// One thread per chunk: the plug's mass per struck structure; whether the striker's chunk is
+// in it, and whether a chunk its path crosses is held outside it.
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void fr_gp_mass(uint3 id: SV_DispatchThreadID)
+{
+    uint k = id.x;
+    if (k >= params.chunk_count)
+        return;
+    uint mark = work[w_carry() + k];
+    if (mark == 0)
+        return;
+    uint s = (mark & GP_SLOT) - 1;
+    bool in_plug = gp_plug_chunk(k, mark);
+    if (in_plug)
+        add64(a_il(s) + 2, chunks[4 * k].w, params.scale_m);
+    if (k == atom[a_cs(s) + 1].load() - 1 && in_plug)
+        atom[a_il(s) + 1].or(GP_GO);
+    if ((mark & GP_CROSSED) != 0 && !in_plug)
+        atom[a_il(s) + 1].or(GP_HELD);
+}
+
+// The common speed along the strike of the striker and struck structure `s`'s plug
+// (strike_plug.rs `exchange`'s meeting, after the work), and whether they leave together.
+bool gp_exchange(uint s, out float3 d, out float3 v_wall, out float v_r, out float closing)
+{
+    d = to_rubble(lp[lp_body(s) + 3].xyz);
+    v_wall = lp[lp_body(s)].xyz;
+    float m_s = lp[lp_body(s) + 5].z;
+    float plug_mass = read64(a_il(s) + 2, params.scale_m);
+    uint sb = asuint(lp[lp_body(s) + 4].w);
+    closing = max(dot(bodies[BODY_WORDS * sb + 3].xyz - v_wall, d), 0.0);
+    v_r = m_s * closing / (m_s + plug_mass);
+    return atom[a_il(s) + 1].load() == GP_GO && plug_mass > 0.0;
+}
+
+// One thread per chunk of a plug: its piece leaves at the common speed (every thread of a
+// piece writes the same value; the striker is written by `fr_gp_striker`, after).
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void fr_gp_carry(uint3 id: SV_DispatchThreadID)
+{
+    uint k = id.x;
+    if (k >= params.chunk_count)
+        return;
+    uint mark = work[w_carry() + k];
+    if (mark == 0 || !gp_plug_chunk(k, mark))
+        return;
+    uint s = (mark & GP_SLOT) - 1;
+    float3 d;
+    float3 v_wall;
+    float v_r;
+    float closing;
+    if (!gp_exchange(s, d, v_wall, v_r, closing))
+        return;
+    uint pb = body_of(k);
+    for (uint region = 0; region < 2; region++)
+        bodies[BODY_WORDS * (pb + region * params.max_bodies) + 3].xyz = v_wall + d * v_r;
+}
+
+// One thread per struck structure: the striker leaves with its plug; met at `t_in` within
+// the step, closing at its speed until then, it is moved on by `(closing - v_r) t_in` along
+// the strike, where it would be at the step's end (`il_carry`).
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void fr_gp_striker(uint3 id: SV_DispatchThreadID)
+{
+    if (id.x >= atom[a_counters() + C_CS_BODIES].load())
+        return;
+    uint s = work[w_cs_bodies() + id.x];
+    float3 d;
+    float3 v_wall;
+    float v_r;
+    float closing;
+    if (!gp_exchange(s, d, v_wall, v_r, closing))
+        return;
+    uint sb = asuint(lp[lp_body(s) + 4].w);
+    float t_in = clamp(lp[lp_body(s) + 5].w, 0.0, params.dt);
+    float3 shot_v = bodies[BODY_WORDS * sb + 3].xyz + d * (v_r - closing);
+    float3 shot_p = bodies[BODY_WORDS * sb].xyz + d * ((closing - v_r) * t_in);
+    for (uint region = 0; region < 2; region++)
+    {
+        uint at = BODY_WORDS * (sb + region * params.max_bodies);
+        bodies[at].xyz = shot_p;
+        bodies[at + 3].xyz = shot_v;
+    }
+}
+
+// One thread per chunk: the marks and the plug's words back to 0.
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void fr_gp_clean(uint3 id: SV_DispatchThreadID)
+{
+    uint k = id.x;
+    if (k >= params.chunk_count)
+        return;
+    uint mark = work[w_carry() + k];
+    if (mark == 0)
+        return;
+    work[w_carry() + k] = 0;
+    atom[a_il(body_of(k))].store(0u);
+    uint s = (mark & GP_SLOT) - 1;
+    for (uint w = 1; w < 6; w++)
+        atom[a_il(s) + w].store(0u);
+    lp[lp_body(s)] = float4(0.0);
+}
+
+// `fr_gi_solve`'s verdict for `gi_mode` 3, 4, 5, after its solve (thread `t` of struck
+// structure `s`'s group; its chunks `count` from `base`). Call in uniform control flow: it
+// has barriers.
+void gi_verdict(uint s, uint t, uint base, uint count)
+{
+    // The plug through the member (`gi_mode` 6, 7): `gp_verdict`.
+    if (params.gi_mode >= 6)
+    {
+        gp_verdict(s, t, base, count);
+        return;
+    }
+    float scale = params.gi_scale;
+    if (params.gi_mode != 5)
+    {
+        scale *= gi_factor(s, t, base, count);
+        device_group_barrier();
+    }
+    bool predicted = atom[a_cs(s) + 11].load() == 0;
+    float local = predicted ? lp[lp_body(s) + 4].x : 0.0;
+    Quat sq;
+    float3 s_origin;
+    structure_pose(s, BODY_WORDS * s, sq, s_origin);
+    float3 contact = rotate(conj(sq), lp[lp_body(s) + 2].xyz - s_origin);
+    // Every thread walks the same chunks (no write), before any bond breaks.
+    float depth = local;
+    if (!predicted && count > 0)
+    {
+        float3 u = rotate(conj(sq), lp[lp_body(s) + 3].xyz);
+        depth = gi_depth(atom[a_cs(s) + 1].load() - 1, contact, u);
+    }
+    device_group_barrier();
+    for (uint j = t; j < count; j += GI_GROUP)
+    {
+        uint k = work[w_cs_list() + base + j];
+        float4 range = ext[params.ext_chunks + 4 * k];
+        uint first = asuint(range.x);
+        uint n = asuint(range.y);
+        for (uint e = 0; e < n; e++)
+        {
+            uint i = adj_bond(first + e);
+            if (bonds[i].x == k && work[w_alive() + i] != 0)
+                gi_verdict_break(i, s, scale, contact, depth, local);
+        }
+    }
+}
+
 // The frame's structural strikes start empty (the in-step list's words, free between steps).
 [shader("compute")]
 [numthreads(1, 1, 1)]
@@ -3665,6 +4155,12 @@ void fr_gi_solve(uint3 group: SV_GroupID, uint3 thread: SV_GroupThreadID)
         for (uint j3 = t; j3 < count; j3 += GI_GROUP)
             st_sweep(work[w_cs_list() + base + j3], CS_STATE, sweep % 2, params.cs_c1, params.cs_c2);
         device_group_barrier();
+    }
+    // The pulse's own verdicts (opt-in measurement options, `gi_verdict`).
+    if (params.gi_mode >= 3)
+    {
+        gi_verdict(s, t, base, count);
+        return;
     }
     float scale = params.gi_scale;
     if (params.gi_mode == 2)
@@ -4771,4 +5267,228 @@ void fr_crush_end(uint3 id: SV_DispatchThreadID)
     atom[a_counters() + C_CRUSH_EVENTS].store(events);
     atom[a_counters() + C_CRUSHED].add(events);
     atom[a_counters() + C_FRAGMENTS].add(total & CRUSH_POOL_SPAN);
+}
+
+// ---- The host's events (opt-in, `FractureTables::host`; stress-layout `host_events`) ----
+//
+// What a host changes in a structure at run time, forward only, each in its own kernel that
+// only the host's events dispatch (absent, nothing here runs and nothing else reads it):
+//
+//   fr_host_dirty  one thread per listed chunk, after the host's breaks: its body marked
+//                  for the frame's split, which re-decides each piece's anchoring from its
+//                  chunks' `INFO_SUPPORT` bits (the host rewrote them: `set_supports`);
+//   fr_host_loads  one thread per chunk, after `fr_loads`: the host's persistent load added
+//                  to the frame's chunk load (the threshold rule's, the stress solver's and
+//                  the load path's force and moment);
+//   fr_host_cut    one thread per removed chunk's bond, after the frame's verdicts (they
+//                  judged the structure the step had) and before its gate: each still intact
+//                  breaks, as `fr_host_breaks` breaks one;
+//   fr_host_park   one thread per removed chunk, after the split (its bonds cut, so its body
+//                  holds it alone): the body static at its park position, out of every pair;
+//                  its mass leaves the simulation;
+//   fr_host_sum, fr_host_apply
+//                  after the split: each dynamic body's sum of its chunks' loads (64-bit
+//                  fixed point, order-free), then applied as the engine's `add_force` for
+//                  a step (v += F dt / m, w += I^-1 tau dt, woken), before the next step.
+//
+// Their words are in `atom`, after chunk crushing's contact patches (`h_base`; the buffer
+// holds them only with the host's events): the header (`H_*`), the removed and dirty lists
+// (a word per chunk each), per chunk its load (force, -, moment, -: the stress frame, world;
+// the moment about the chunk's centre), per body slot its sums (force, torque; (lo, hi)
+// each). No binding of their own: every kernel of the module binds the same slots.
+
+static const uint H_HEAD = 12;
+static const uint H_REMOVED_COUNT = 0;
+static const uint H_DIRTY_COUNT = 1;
+static const uint H_PARK_Y = 3;
+static const uint H_PARK_STEP = 4;
+static const uint H_SCALE = 5;
+static const uint H_PARKED = 6;
+static const uint H_ERROR = 7;
+static const uint H_CUT_COUNT = 8;
+static const uint H_CUT_DONE = 9;
+static const uint H_LOAD_WORDS = 8;
+static const uint H_SUM_WORDS = 12;
+
+uint h_base() { return a_cover() + 2 * COVER_SAMPLES * params.body_count; }
+uint h_removed() { return h_base() + H_HEAD; }
+uint h_dirty() { return h_removed() + params.chunk_count; }
+uint h_loads() { return h_dirty() + params.chunk_count; }
+uint h_sums() { return h_loads() + H_LOAD_WORDS * params.chunk_count; }
+uint h_cut() { return h_sums() + H_SUM_WORDS * params.body_count; }
+
+float h_float(uint at) { return asfloat(atom[at].load()); }
+
+float3 h_load(uint at) { return float3(h_float(at), h_float(at + 1), h_float(at + 2)); }
+
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void fr_host_dirty(uint3 id: SV_DispatchThreadID)
+{
+    uint i = id.x;
+    if (i >= atom[h_base() + H_DIRTY_COUNT].load())
+        return;
+    uint c = atom[h_dirty() + i].load();
+    if (!live(c))
+        return;
+    atom[a_dirty() + body_of(c)].or(1u);
+    // The gate runs the split this frame (no bond is counted broken).
+    atom[a_counters() + C_FRAME_BROKEN].add(1u);
+}
+
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void fr_host_loads(uint3 id: SV_DispatchThreadID)
+{
+    uint k = id.x;
+    if (!live(k))
+        return;
+    uint at = h_loads() + H_LOAD_WORDS * k;
+    float3 f = h_load(at);
+    float3 m = h_load(at + 4);
+    if (all(f == float3(0.0)) && all(m == float3(0.0)))
+        return;
+    // Every read before any store (Slang's CUDA output may defer a load past a store).
+    float3 total = loads[k].yzw + f;
+    bool lp_on = params.load_model == 1;
+    float4 lf = lp_on ? loads[l_vec() + 2 * k] : float4(0.0);
+    float4 lm = lp_on ? loads[l_vec() + 2 * k + 1] : float4(0.0);
+    loads[k] = float4(length(total), total);
+    if (lp_on)
+    {
+        loads[l_vec() + 2 * k] = float4(lf.xyz + f, lf.w);
+        loads[l_vec() + 2 * k + 1] = float4(lm.xyz + m, lm.w);
+    }
+}
+
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void fr_host_cut(uint3 id: SV_DispatchThreadID)
+{
+    uint i = id.x;
+    if (i >= atom[h_base() + H_CUT_COUNT].load())
+        return;
+    uint b = atom[h_cut() + i].load();
+    if (b >= params.bond_count || work[w_alive() + b] == 0)
+        return;
+    work[w_alive() + b] = 0;
+    atom[a_dirty() + body_of(bonds[b].x)].or(1u);
+    atom[a_counters() + C_FRAME_BROKEN].add(1u);
+    atom[a_counters() + C_BROKEN].add(1u);
+    event_broken(b);
+    atom[h_base() + H_CUT_DONE].add(1u);
+}
+
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void fr_host_park(uint3 id: SV_DispatchThreadID)
+{
+    uint i = id.x;
+    if (i >= atom[h_base() + H_REMOVED_COUNT].load())
+        return;
+    uint c = atom[h_removed() + i].load();
+    if (!live(c))
+        return;
+    uint slot = body_of(c);
+    Quat orientation = quat_of(bodies[BODY_WORDS * slot + 1]);
+    float step = h_float(h_base() + H_PARK_STEP);
+    float3 park = float3(float(slot % 1024) * step, h_float(h_base() + H_PARK_Y), float(slot / 1024) * step);
+    write_body(slot, park, 0.0, orientation, float3(0.0), 0u, float3(0.0), float3(0.0));
+    atom[h_base() + H_PARKED].add(1u);
+}
+
+// `add64` into the host's sums (the same fixed point; a term out of range is dropped and
+// reported, never wrapped).
+void h_add64(uint at, float value, float scale)
+{
+    float x = round(value * scale);
+    if (!(abs(x) < 1073741824.0))
+    {
+        atom[h_base() + H_ERROR].or(1u);
+        return;
+    }
+    int v = int(x);
+    uint lo = asuint(v);
+    uint old;
+    old = atom[at].add(lo);
+    uint carry = old + lo < old ? 1u : 0u;
+    uint hi = (v < 0 ? 0xffffffffu : 0u) + carry;
+    if (hi != 0)
+        atom[at + 1].add(hi);
+}
+
+float h_read64(uint at, float scale)
+{
+    int hi = asint(atom[at + 1].load());
+    uint lo = atom[at].load();
+    return (float(hi) * 4294967296.0 + float(lo)) / scale;
+}
+
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void fr_host_sum(uint3 id: SV_DispatchThreadID)
+{
+    uint k = id.x;
+    if (!live(k))
+        return;
+    uint at = h_loads() + H_LOAD_WORDS * k;
+    float3 f = h_load(at);
+    float3 m = h_load(at + 4);
+    if (all(f == float3(0.0)) && all(m == float3(0.0)))
+        return;
+    uint slot = body_of(k);
+    uint b = BODY_WORDS * slot;
+    if (!(bodies[b].w > 0.0))
+        return;
+    Quat q;
+    float3 origin;
+    structure_pose(slot, b, q, origin);
+    float3 centre = origin + rotate(q, chunks[4 * k].xyz);
+    float3 torque = cross(centre - from_rubble(bodies[b].xyz), f) + m;
+    float scale = h_float(h_base() + H_SCALE);
+    uint s = h_sums() + H_SUM_WORDS * slot;
+    for (uint a = 0; a < 3; a++)
+    {
+        h_add64(s + 2 * a, f[a], scale);
+        h_add64(s + 6 + 2 * a, torque[a], scale);
+    }
+}
+
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void fr_host_apply(uint3 id: SV_DispatchThreadID)
+{
+    uint slot = id.x;
+    if (slot >= params.body_count)
+        return;
+    uint s = h_sums() + H_SUM_WORDS * slot;
+    float scale = h_float(h_base() + H_SCALE);
+    float3 f = float3(h_read64(s, scale), h_read64(s + 2, scale), h_read64(s + 4, scale));
+    float3 t = float3(h_read64(s + 6, scale), h_read64(s + 8, scale), h_read64(s + 10, scale));
+    for (uint w = 0; w < H_SUM_WORDS; w++)
+        atom[s + w].store(0u);
+    if (all(f == float3(0.0)) && all(t == float3(0.0)))
+        return;
+    uint b = BODY_WORDS * slot;
+    float4 b0 = bodies[b];
+    if (!(b0.w > 0.0))
+        return;
+    Quat q = quat_of(bodies[b + 1]);
+    float4 b2 = bodies[b + 2];
+    float4 b3 = bodies[b + 3];
+    float4 b4 = bodies[b + 4];
+    float dt = params.dt;
+    float3 fr = to_rubble(f);
+    float3 tr = to_rubble(t);
+    float3 v = b3.xyz + fr * (b0.w * dt);
+    float3 w = b4.xyz + rotate(q, b2.xyz * inverse_rotate(q, tr)) * dt;
+    // Woken, its sleep timer reset (world_step.slang `wakeBody`), in both rows.
+    uint flags = (asuint(b2.w) & ~4u) | FLAG_AWAKE;
+    for (uint region = 0; region < 2; region++)
+    {
+        uint r = BODY_WORDS * (slot + region * params.max_bodies);
+        bodies[r + 2] = float4(b2.xyz, asfloat(flags));
+        bodies[r + 3] = float4(v, 0.0);
+        bodies[r + 4] = float4(w, b4.w);
+    }
 }

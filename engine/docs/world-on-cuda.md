@@ -1,9 +1,11 @@
 # The World on CUDA (Modal): plan
 
-Status (2026-11-22): **C0 to C4 done and measured; C6 step 1 measured** (§6). The World
+Status (2026-11-28): **C0 to C4 done and measured; the fracture world runs on CUDA**
+(§6, "The fracture world on a T4": every stress model's wall shot, bond states equal to the
+wgpu host's on every frame). `World` itself is still wgpu only. The World
 step of the `run.sh --world` gate (the coupling's emit, the rigid step, the plan, the
 explicit frame, the loads) runs on CUDA in one context on one stream: `CudaWorld`,
-`run.sh --world --cuda`. Next: C5 (terrain) or C6 (stress), as demand decides.
+`run.sh --world --cuda`. Next: C6 steps 3 to 5 (the destruction plan below).
 Goal: every GPU pass of a World step runs on CUDA on Modal the way the explicit soft-body
 frame already does (`tools/scenario-matrix/run.sh --cuda`): kernels built locally by nvcc,
 Modal only runs the binary, a verdict costs cents and needs no cold driver compile. Today
@@ -38,7 +40,7 @@ indirect dispatch the explicit frame got in Glavin001/rubble#142.
 `World::step` records one encoder and one submission (`lib.rs:2472`; a second only to
 resolve timestamps when timing is on). Its GPU work, in order:
 
-| Stage of a World step (`World::step`, `crates/engine-world/src/lib.rs:2215`) | Slang | Built for CUDA today | Host on CUDA today | Schedule |
+| Stage of a World step (`World::step`, `crates/engine-world/src/lib.rs`) | Slang | Built for CUDA today | Host on CUDA today | Schedule |
 |---|---|---|---|---|
 | Terrain MPM coupled substeps (first: the rigid step applies their reactions) | `terrain_mpm` (56 `mpm_*`), `terrain_mpm_fast`, `terrain_mpm_cuda` (16 `_gs` entries) | **Yes** (`CUDA_TERRAIN_KERNELS`, engine-cuda `build.rs:349-420`) | **No**: never run on a GPU; executor designed in `docs/deformable-terrain.md`, "CUDA plan" | shared: `engine_terrain::plan::TerrainPlan` (`gpu_terrain.rs:553`) |
 | Terrain live surface, terrain watch | `terrain_surface` (9), `terrain_watch` (3) | No (Metal builds `terrain_watch`) | No | surface: shared (`SurfacePlan::frame`); watch: wgpu host (`gpu_terrain_watch.rs:95`) |
@@ -107,7 +109,7 @@ Per stage:
 | Rigid step (`CudaSim`) | ~57 entries dispatched indirectly (`Cmd::Indirect`); host reads binding 23 back after one of the 5 kernels that write it: **7.1 stream syncs a step** on the 10k columns | the counters, every step (`drain`) | contact hash, colour lists, archive, warm hash: atomic counters and CAS; already under the L2 rule | `_gs` for the indirect entries (as #142 did for the explicit modules); counters into a one-frame-late pinned read; the World's `StepInputs` instead of fixed ones (joints, convex, heightfield, soil, vehicles, commands), and the 37 missing entries built as the inputs that emit them are taken on |
 | Coupling, World side (`cpl_*`) | `list_args`: the count `cpl_plan` writes is copied to the args and dispatched in the same submission (`explicit_vehicles.rs:760, 770, 806`); `cpl_emit` reads the args the previous step wrote | none waited on: the status word every `STATUS_EVERY` windows, loop-cap / status / sleep words through the ring | integer `Atomic<uint>.add` on `gWork` / `gScratch` (impulse append, `vehicle_coupling.slang:1069`) and groupshared atomics; 8 `GroupMemoryBarrierWithGroupSync`; no float atomics | `_gs` for the list dispatches; its dispatch order out of `explicit_vehicles.rs` into a shared plan (`explicit_plan::coupling` gains `Cmd`s); one CUDA context for `CudaSim` and `CudaExplicitBeams`, since the passes bind rigid bodies and explicit records together |
 | Terrain | 16 `_gs` entries built | `RegionClock` substep count (one frame late), counters | P2G sums ordered; built under the L2 rule; no hazards found | the executor in `docs/deformable-terrain.md` "CUDA plan" step 4: bindings 37–54 in `CudaSim`, `TerrainPlan` lowered with `_gs`, counters to pinned memory |
-| Stress / fracture | every group: a `sizes → args` copy then indirect dispatches in the same submission (the split alone: 17); the Blast gate writes its own args per iteration | in the World, none to run (splits are applied on the GPU, the host adopts them from the ring); the Blast pressure loading blocks (5 reads and its own submission); `docs/stress-5d-one-command-buffer.md` §3 lists the stress lab's resident-path reads | CAS union-find loops (`blast_topology.slang:82,146`, `fracture.slang:486,517`), 51 `Atomic<uint>.add` sites in `fracture.slang`; no float atomics (fixed-order reductions); the split writes engine bodies directly, so it shares the rigid step's buffers; the barrage has a latent GPU race (charter log) that CUDA will expose, not hide | (a) build the stress modules through `engine-slang-build` for CUDA; (b) the stress stage as a backend-neutral command list (5d requirement 4, needed for Metal and the web anyway), with the `"warm"` hook as a plan point; (c) a `RigidEngine` over `CudaSim` for the stress lab (stress-rubble drives `WgpuSim`); (d) the pressure loading's reads moved to the ring or the GPU |
+| Stress / fracture | every group: a `sizes → args` copy then indirect dispatches in the same submission (the split alone: 19); the Blast gate writes its own args per iteration | in the World, none to run (splits are applied on the GPU, the host adopts them from the ring); the Blast pressure loading blocks (5 reads and its own submission); `docs/stress-5d-one-command-buffer.md` §3 lists the stress lab's resident-path reads | CAS union-find loops (`blast_topology.slang:82,146`, `fracture.slang:486,517`), 51 `Atomic<uint>.add` sites in `fracture.slang`; no float atomics (fixed-order reductions); the split writes engine bodies directly, so it shares the rigid step's buffers; the barrage has a latent GPU race (charter log) that CUDA will expose, not hide | (a) build the stress modules through `engine-slang-build` for CUDA; (b) the stress stage as a backend-neutral command list (5d requirement 4, needed for Metal and the web anyway), with the `"warm"` hook as a plan point; (c) a `RigidEngine` over `CudaSim` for the stress lab (stress-rubble drives `WgpuSim`); (d) the pressure loading's reads moved to the ring or the GPU |
 
 ## 3. Order
 
@@ -169,17 +171,76 @@ runs on CUDA.
 **C5. Terrain.** The executor in `docs/deformable-terrain.md` (kernels and `_gs` entries
 exist). Verdict: `terrain_parity` scenarios against the wgpu host's tolerances.
 
-**C6. Stress and fracture.** The largest step and the one with prerequisites outside
-CUDA:
+**C6. Stress and fracture: the fracture world on CUDA.** Everything the World's
+destruction runs is one GPU stage: stress-gpu's `GpuFracture`, `EngineIngest` and
+`BlastFrame` (13 of the stress shaders, 170 compute entries), behind every stress model
+(`StrengthModel::Threshold`, `LoadPath`, `ImpactLocal`, `BlastGpu`) and crushing. The
+stress lab's own `GpuWorld` (the `blast_parity` profiles, the explicit islands) is a
+separate host and is not ported: it stays on wgpu as a reference.
 
-1. Build the 43 stress modules through `engine-slang-build` (the CUDA target beside
-   Metal and WGSL), with the hazard check and the L2 rule; CPU-only, any machine.
-2. The stress stage as a backend-neutral command list (5d requirement 4). This is shared
-   work: Metal and the web need it too, and wgpu follows it first, bit for bit against
-   the recorded digests (`destruction_digests.json`, the quick tier) before any CUDA run.
-3. `RigidEngine` over `CudaSim` (what `stress-rubble` implements over `WgpuSim`).
-4. A CUDA executor for the stress plan; one status read a tick.
-Verdict: the `blast_parity` quick tier's digests on CUDA, and the punch / routing suites.
+1. **Done (2026-11-28).** The 13 modules built for CUDA by `engine-cuda` (feature
+   `stress`, `build.rs` `fracture_kernels`): an entry a module, the hazard check, the
+   `{entry}_gs` entry, fatbins with the L2 rule when nvcc is present.
+2. **Done (2026-11-28).** The stage as a backend-neutral command list:
+   `stress_layout::plan` (`frame`, `contact_fracture`, `split`, `crush`, `log`,
+   `ingest::*`, `solver::*`). The wgpu host replays it; `STRESS_FRACTURE_RECORDER=legacy`
+   keeps the old recorder as the reference.
+3. **The host's set-up and I/O without wgpu.** `GpuFracture` still creates, writes and
+   reads its buffers through wgpu (`Gpu::storage`, `write_buffer`, `read_range`: about 60
+   sites), and builds its bind groups there. The buffers' sizes and first contents, the
+   per-frame host writes (`sync_frame`, the quiet streak, the host's breaks, shots, crush
+   flow) and the readbacks move behind a small device interface (allocate, write, copy,
+   read a range, replay a list) that wgpu and CUDA implement, so one `GpuFracture` runs on
+   both. Not a `RigidEngine` over `CudaSim`: that trait is the CPU coupling's. The seam
+   the GPU path needs is the rigid host's buffers (bodies, colliders, contacts, counters;
+   the split writes bodies and colliders in place), its contact ring offsets, and a hook
+   at the rigid plan's `"warm"` phase, which only `WgpuSim` has today
+   (`step_encode_with`).
+4. **The CUDA executor** (`engine-cuda`, feature `stress`): banks filled from reflection
+   and the plan's buffers, the lists replayed on the one stream (`Indirect` and
+   `IndirectAt` through `{entry}_gs`), `CudaSim::step_submit_with(phase, hook)`, one
+   pinned status read a frame, one frame late. A check that no `_gs` entry writes the
+   arguments it is launched from (the wide solve's `w_gate` rewrites them between
+   launches, which is in order on a stream).
+5. **The fracture world on CUDA.** stress-rubble's `ThresholdWorld` over that host
+   interface, `stress_bench --solver fracture-gpu --backend cuda`, then `World` generic
+   over its rigid host (`World<H: RigidHost = WgpuSim>`) so the `engine-world` suites
+   (`threshold`, `stress_models`, `strike_prediction`, `support_loss`, `crush`, `blast`,
+   `reactions`, `city_scale`) run on CUDA unchanged. The city also needs the sleep
+   archive, the awake-indexed broadphase and `pose_pack` on CUDA (C7's). The blast
+   pressure loading is ported as it is first (its blocking reads counted), then its face
+   loads move to a kernel.
+
+The loop audit of these kernels (2026-11-28, the 13 modules and what they import). Of
+their 269 loops, 262 are `for` loops over a plain counter against a fixed limit or a
+size the host set. The other seven:
+
+| Loop | Ends because | Cap |
+|---|---|---|
+| `coupling.slang:348`, the insertion sort's inner `while` | `b` steps down to the segment's start | the segment's length |
+| `fracture.slang:498`, `find`, and `fr_uf_union`'s retry | the parent chain ends at a root; the hook succeeds | `guard < 2^20` (since 2026-11-28 reported as `C_ERROR` 4, as the retry already was); `guard < 4096` |
+| `blast_native.slang:290`, the solve's iterations | converged or failed | `params.max_iterations` |
+| `blast_topology.slang:335`, `sort_list`'s `span` | `span` doubles past `n` | none needed below 2^31 items |
+| `blast_topology.slang:77`, `find` | a parent only ever moves to a smaller root | `guard < params.node_count`, reported in `topo`'s "union did not settle" word (`t_total() + 3`) |
+| `fracture.slang:2271`, `il_run`'s rounds | every round passes a further interval's end, at most the tube's count of rounds | `count + 1` rounds (`group_uniform`), reported as `C_ERROR` 256 |
+| `blast_motion.slang:539`, the levels | a round that levels no node ends it, at most the island's node count of rounds | `n1 - n0 + 1` rounds (uniform: the island record is), reported as `FRAME_ERROR_TOPOLOGY` |
+
+The last three ended only by an argument about their data, so a corrupted table (a
+parent cycle, a list that never empties) would have run them for ever. Since 2026-11-28
+each has a cap it can never reach when its data is sound, so results are bit for bit
+unchanged (the stress suites print the same numbers before and after; Chrome compiles the
+three modules). Reaching a cap sets a status word: `fracture::Counters::error` and the
+island frame's error reach the host; `topo`'s word at `t_total() + 3` (bt_union's retry
+writes it too) is not read by the host yet.
+
+Verdict: `stress-rubble/tests/fracture_models.rs` and the threshold tests on a T4; two
+CUDA runs of each scene bit for bit; CUDA against wgpu on the same scene (first break
+identical, totals within `engine-world/tests/stress_models.rs`'s tolerance); the stress
+solver's bond impulses within 3e-2 of its f32 reference.
+
+The accuracy side of the same goal (every model scored against the CPU reference,
+`stress-ref`, scene by scene, with the reference run on Modal's CPUs) is a second track
+with no file in common with this one until a model changes.
 
 **C7. The rest, as demand appears:** the rigid step's remaining riders (legacy soft
 bodies, guidance, locks, explosions, the sleep archive if C2 did not need it,
@@ -251,7 +312,7 @@ One run of the suite with the A/B and timing: about 20 container seconds, $0.006
 The colour check moved to `rigid_plan::validate_contact_coloring` (WgpuSim and CudaSim call
 it; wgpu `gables_hold` passes on the Mac). Both suites in one container: 38.6 s, $0.011.
 
-**C6 step 1, the stress modules on CUDA (measured, not yet built by a crate).** slangc
+**C6 step 1, the stress modules on CUDA (measured 2026-11-21; built by a crate since 2026-11-28, below).** slangc
 2026.19 compiles all 32 compute modules of `stress-gpu/shaders` to CUDA (286 entries, 7 s);
 the 3 render modules have no CUDA form and need none. The hazard scan
 (`cargo run -p engine-slang-build --example cuda_hazards -- *.cu`) found one instance of the
@@ -260,6 +321,147 @@ same way as `prefix_color_tiles_parallel` (the sum before the store), regenerate
 `resident_gpu` and `threshold_split` pass on the Mac. nvcc (`measure_nvcc.py`, SASS 75, 3
 jobs, emulated x86 Docker): all 32 compile, 42 s in all; the slowest are the stress lab's
 `world` / `world_ic` (27 s each), then `blast_motion` 9 s, `fracture` 7 s.
+
+**C6 steps 1 and 2 (2026-11-28).** `cargo test -p engine-cuda --features stress --test
+fracture_kernels` (CPU): 170 entries of 13 modules, each once, its globals bound without
+overlap. `engine-slang-build` compiles a source outside the `slang` tree from a named base
+directory (`cuda_layout::compile_kernel_at`), so the CUDA text is the same in every
+checkout, and its compile cache now follows `import name;` (before, an import left the
+compile uncached). `tools/build-time/kernel_digest.py`: 2,973 generated files identical to
+main's. nvcc on Modal's builder (16 cores): the 170 single-entry modules in 83 s of cargo
+and packing (`blast_motion` 26 s, `blast_native` 8 s, the rest 2 s or less each). On a T4,
+`every_module_loads_on_the_device` loads all 170 (each module's entry, its `{entry}_gs`
+and a `SLANG_globalParams` of the reflected size): 4.7 container seconds, $0.0014
+(`gpu_run.sh --build modal -- -p engine-cuda --features stress --test fracture_kernels`).
+CI does not build the feature yet (its runner has 4 cores; the time there is not measured).
+
+The command list (`stress_layout::plan`), each suite through the replay and through the
+legacy recorder on the M3 Max: stress-gpu `fracture` 7/7 (and with
+`STRESS_GPU_SHADERS=wgsl`), stress-rubble `ingest_gpu` 1/1, `threshold_split` 1/1,
+`fracture_log` 1/1, `fracture_models` 11/11, `threshold_crush` 2/2, `blast_gpu_world` 9/9.
+The plan's launch counts match the inventory above: a threshold frame 28 and the ingest's
+9; the in-step contact fracture 34 (threshold), 37 (load path), 42 (analytic strike); the
+solver's frame 492 at 16 iterations (38 without the wide path). Found on the way, broken on main since the quiet
+gate: `ingest_any`, `ingest_gate` and `fr_quiet` were not in the hand-kept entry tables,
+so the Metal library path could not build their pipelines (stress-gpu's `fracture` tests
+failed); the new CPU test `entry_tables` holds every table against the generated WGSL.
+
+The World's suites on the same machine, each through the replay and through the legacy
+recorder: `stress_models` 3/3, `strike_prediction` 4/4, `support_loss` 10/10, `blast` 6/6,
+`crush` 12/12, `reactions` 7/7. `threshold` 5 of 6 both ways: its
+`cuboid_house_breaks_and_splits_as_in_the_lab` fails the same way on main's own build
+(b1bf3814f: the World's first break at frame 95 with 38 bonds, the lab's at frame 2 with
+2), so it is not this change's. Not run yet: the lab pages in Chrome.
+
+C0 again on this branch (2026-11-28, `gpu_run.sh --build modal -- -p engine-cuda --test
+cudasim`): 13 of 13 on a T4, 12.7 container seconds, $0.0036; the first build of the
+branch on Modal took 650 s, the next 11 s.
+
+**With every option off, equal to main (2026-11-29).** Two builds on the M3 Max, main's
+(b1bf3814f) and this branch's (c851873c4), neither with any new option on:
+
+- *Native, bit for bit.* `stress_bench --solver fracture-gpu --set shots` under each of
+  the four profiles (`threshold`, `load_path`, `impact_local`, `blast_gpu`; five scenes
+  each: the spall and perforating wall shots, the row shot, the plate's weight, the idle
+  house). Every value the bench reports is equal between the builds, 20 of 20: the end
+  digest (bond states and the chunks' bodies), broken bonds, fragments, the shot's speed,
+  the strike counters and records, and the load path's peak utilization; main's build
+  repeats itself bit for bit. The first comparison found one difference, in one float:
+  the peak utilization of the perforating shot under the load path, in its 7th digit, from
+  the contact ingest's tile merge. That merge is now a host's option, off by default
+  (`STRESS_INGEST_MERGE=tile`, measurements/destruction-cuda-profile.md), and the default
+  kernel's generated WGSL is main's.
+  Both on the WGSL path (`STRESS_GPU_SHADERS=wgsl`): main's Metal library path cannot
+  build its pipelines (the entry tables above), which this branch repairs; this branch's
+  Metal path gives the same digests as its WGSL path.
+- *The lab in Chrome.* Each build's `lab-matrix-check.mjs` on its own built site, the
+  scenes `cuboid`, `arch`, `crush-wall` and `house`, every bond model and action: 27 of 29
+  cells give the same shots, broken bonds, bodies, crushed chunks and problems. The two
+  that differ are joint-bond (`d6`) cells, which this change does not touch and which
+  differ as much between runs of one build (cuboid × d6 × click, three runs each: main 199,
+  207, 226 broken bonds, this branch 182, 212, 222).
+- *Load time in Chrome.* One lab cell from a fresh profile (headless: page load, pipeline
+  creation, 270 frames under the load path), three runs each, alternating: this branch
+  9.4, 10.0, 10.5 s, main 9.3, 9.9, 10.2 s. The page creates 73 shader modules on both builds,
+  12.5 MB of WGSL against main's 10.9 MB; the generated stress WGSL itself grew 3 %
+  (1.86 to 1.91 MB: the opt-in kernels are in the fracture module). Not measured: a
+  windowed Chrome, whose GPU watchdog a headless one does not arm.
+
+**Main's active-scaled ingest and strike and crush gating, in the plan (2026-11-30).**
+Main (a3263e2fb) changed what the stage dispatches, in stress-gpu's hand-recorded path: the
+ingest's rows, its passes over the records and the frame's start over the awake bodies are
+indirect, sized by three prep kernels; a frame's strike kernels run only when a shot
+strikes (`fr_strike_gate`) and its crush bonds and mark only when a chunk crushed
+(`fr_crush_bonds_gate`). This branch ports it into `stress-layout` (`plan.rs`: nine more
+size triples, 34 in all; `ingest_setup.rs`: 17 binding slots, the indirect arguments as a
+buffer of their own) so both hosts replay it; the hand-recorded path stays as the
+reference (`STRESS_FRACTURE_RECORDER=legacy`). Checked on the M3 Max against main's own
+build, no option on:
+
+- the bench of the section above, four profiles of five scenes: every value main reports
+  equal, 20 of 20 rows under the plan and 20 of 20 under the legacy recorder;
+- `engine-world`'s `threshold`, `crush`, `strike_prediction`, `quiet_gate`,
+  `stress_models`, `support_loss`, `blast`, `reactions` and `destruction` suites: the same
+  result test for test (main's own failures included, listed in
+  `handoff/destruction-on-cuda.md`);
+- the 35 stress modules compile in Chrome.
+
+On a T4 with the fixtures written again: `fracture_world` and `fracture_kernels` 6 of 6
+under each merge kernel, two runs bit for bit; synccheck and memcheck 0 errors. Not
+repeated after this merge: the Chrome lab's matrix and the frame times.
+
+**The fracture world on a T4 (2026-11-28).** `engine-cuda` (feature `stress`):
+`CudaFracture` and `CudaFractureWorld` compose the shared helpers in `stress-layout`
+(`plan`, `fracture_setup`, `fracture_writes`, `ingest_setup`, `blast_setup`,
+`blast_writes`, `fracture_log_setup`, `portable`): buffers from the helpers' specs, each
+kernel's bank from their binding tables, the command lists replayed on the rigid step's
+stream (`{entry}_gs` for the indirect dispatches), the in-step contact fracture through
+`CudaSim::step_submit_with("warm", ..)`, the counters read from pinned memory one frame
+late. The wgpu hosts build from the same helpers. The rigid step under it runs canonical
+contacts (`CudaSim::with_storage(.., true)`): the fracture's contact readers read
+binding 4 as engine-schema `Contact` rows, which the persistent storage does not keep
+there (the first run's illegal address in frame 1).
+
+A fixture written on the Mac (stress-rubble `fracture_fixture`: the moment after the
+first shot is launched) is replayed by `examples/fracture_replay`:
+
+    gpu_run.sh --build modal --data engine/crates/engine-cuda/tests/fixtures -- \
+      -p engine-cuda --features stress --example fracture_replay -- \
+      --fixture crates/engine-cuda/tests/fixtures/wall_shot_spall.<profile>.ffx --frames 60 --runs 2
+
+| Profile (wall shot, 100 m/s) | First break: frame, bonds | After 60 frames | T4 ms a frame | M3 Max wgpu ms a frame |
+|---|---|---|---|---|
+| `threshold` | 0, 119 | 119 broken, 34 pieces | 2.35 | 2.77 |
+| `load_path` | 1, 356 | 356 broken, 111 pieces | 3.16 | 3.81 |
+| `impact_local` | 0, 45 | 45 broken, 2 pieces | 1.62 | 2.03 |
+| `blast_gpu` | 0, 119 | 119 broken, 34 pieces | 4.61 | 5.28 |
+
+For every profile: two CUDA runs are bit for bit (bond states and bodies, every frame), and
+the bond-state hash equals the wgpu host's on all 60 frames (the same bonds broken; the
+bodies differ across hosts, as native wgpu's do run to run). One counter differs: the load
+path counts 5 contact strikes on CUDA against 4 on wgpu from frame 3; the extra one breaks
+nothing. Times: the median of frames 10 to 59 of the second run; GPU time from stream
+events on the T4, wall time a waited frame on the Mac, so they are not like for like.
+Not on CUDA: the stress view, timestamps.
+
+**The destruction matrix (2026-11-28).** Thirteen fixtures (the four above; frames behind
+the quiet gate, the host's breaks, crushing with its events read back through the status
+ring, a standing load, two structures, the idle house, and a scale row of 10,560 chunks)
+replayed in one T4 container by `tools/destruction-matrix/run.sh`: every row bit for bit
+across two CUDA runs, nine equal to the Mac's bond states on all 60 frames and four chaotic
+once their bodies have moved apart; the two-build form (`--base REF --head REF`) with a
+threshold set from the build against itself; `fracture_world` clean under synccheck and
+memcheck; and the time by kernel (the stress solver's 454 wide launches a frame were its
+2.5 ms; since 2026-11-28 they are left out when no island can be wide, `solver::Opts::wide`,
+4.64 to 2.75 ms on the wall row; the contact ingest's merge is the largest kernel elsewhere).
+`docs/measurements/destruction-cuda-profile.md`.
+
+Corrections to this document's earlier text, from the code: the split records 19 indirect
+dispatches; the stress shaders are 44 `.slang` files of which 32 are compute modules; the
+barrage's race is closed in the charter's log (six runs, one digest) and is the stress
+lab's scene, not the World's; the blast pressure loading waits more than "5 reads" (every
+ring slot, bodies and frames per slot before the split, six reads after it, and the
+bodies again for the impulses, on steps without a split too).
 
 **C3, first part: one rigid host state, joints and convex hulls on CUDA.**
 `engine_exec::rigid_host` now holds what the plan hosts each copied: body motion flags,

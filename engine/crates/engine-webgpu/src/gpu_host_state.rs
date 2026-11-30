@@ -193,6 +193,7 @@ impl WgpuSim {
             sleep_island_rounds: self.sleep_island_rounds,
             steps_done: self.steps_done,
             host_modes: format!("{:?}", self.step_modes()),
+            movable_radius: self.movable_radius,
         };
         (header, blobs)
     }

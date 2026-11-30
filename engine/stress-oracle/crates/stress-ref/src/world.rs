@@ -1020,6 +1020,17 @@ impl World {
 
     // ------------------------------------------------------------------ loads
 
+    /// The scene's scripted loads at time `t` on the world as it stands (world frame; the
+    /// torque about each chunk's centre), as a step would apply them: for a host that applies
+    /// the same loads to another solver (stress_bench's fracture world). The world's own loads
+    /// are left as they were; only its exposure cache may be refreshed.
+    pub fn scene_loads_at(&mut self, t: f64) -> ChunkLoads {
+        let fresh = ChunkLoads::new(&self.solver);
+        let kept = std::mem::replace(&mut self.loads, fresh);
+        self.apply_scripted_loads(t);
+        std::mem::replace(&mut self.loads, kept)
+    }
+
     fn apply_scripted_loads(&mut self, t: f64) {
         for li in 0..self.scene.loads.len() {
             match self.scene.loads[li].clone() {

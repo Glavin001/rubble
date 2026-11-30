@@ -1,0 +1,60 @@
+{
+ "set": "accuracy",
+ "regime": "b5_v30",
+ "args": "",
+ "stress_bench_oracle": "bench-e0ec788f3b0308d1",
+ "seconds": 44.6,
+ "cores": 2,
+ "log": "",
+ "line": {
+  "broken_bonds": 599.0,
+  "config": "realtime",
+  "digest": "bec53c063b20953e",
+  "features": [],
+  "fragments": 107.0,
+  "frame_dt": 0.016666666666666666,
+  "frame_ms": [
+   3464.1390269999997,
+   3328.784931,
+   3097.622846,
+   2975.230723,
+   2950.338166,
+   2941.809349,
+   2867.933104,
+   2863.6744790000002,
+   2821.3783750000002,
+   2842.484123,
+   2831.886982,
+   2849.4530400000003,
+   2829.1822570000004,
+   2813.703609,
+   2851.1436439999998
+  ],
+  "frame_wait_ms": [],
+  "metrics": {
+   "failure_mode": "push_over",
+   "hole_area": 2.8799999999999826,
+   "peak_base_shear": 267725.18871835165,
+   "speed_lost": 3.812448786667556
+  },
+  "profile": null,
+  "ram": 26.25326837255598,
+  "redone_frames": 0,
+  "regime": "b5_v30",
+  "repeat": 0,
+  "seconds": 0.25,
+  "shot_depth": 6.062995986847825,
+  "shot_v": [
+   -0.0414434398297849,
+   26.187551213332444,
+   -1.855948310657827
+  ],
+  "shot_v0": [
+   0.0,
+   30.0,
+   0.0
+  ],
+  "solver": "oracle",
+  "unverified_fractures": 0
+ }
+}

@@ -15,6 +15,10 @@
 //   ingest_merge    one thread per chunk: its records in slot order, merged per other
 //                   body in order of first appearance (coupled.rs `manifolds`): summed
 //                   impulse, impulse-weighted point and closing speed.
+//   ingest_merge_tile   the same merge on the same grid, a group per 64 chunks with each
+//                   chunk merged by the whole group (a host's option in place of
+//                   ingest_merge, off unless asked for: on Metal one float of the load
+//                   path's state differs from ingest_merge's in its last digits).
 //
 // Frames: the engine is Y-up, the stress solver Z-up: (x, y, z) -> (x, -z, y).
 
@@ -541,6 +545,309 @@ void ingest_merge(uint3 id: SV_DispatchThreadID)
         manifolds[begin + m] = acc;
     }
     sort[n + 1 + k] = count;
+}
+
+// A record merged into its manifold (`acc`, the manifold's first record so far merged):
+// impulse-weighted point and closing speed, summed impulse.
+Record merge_record(Record acc, Record r)
+{
+    float w0 = acc.point.w;
+    float w = r.point.w;
+    float total = w0 + w;
+    if (total > 0.0)
+    {
+        acc.point.xyz = (acc.point.xyz * w0 + r.point.xyz * w) / total;
+        acc.impulse.w = (acc.impulse.w * w0 + r.impulse.w * w) / total;
+    }
+    acc.impulse.xyz += r.impulse.xyz;
+    acc.point.w = total;
+    return acc;
+}
+
+// One chunk's merge by one thread (a chunk of more than MERGE_TILE records): its records in
+// contact order (`record_before`: by substep and contact identity, not by the slot the
+// engine's atomic append gave the row, nor by the scatter's order) by insertion sort, then
+// its manifolds per other body, in order of first appearance.
+void merge_serial(uint k, uint begin, uint end)
+{
+    uint n = params.chunk_count;
+    uint slots = 2 * n + 1;
+    for (uint a = begin + 1; a < end; a++)
+    {
+        uint v = sort[slots + a];
+        uint b = a;
+        while (b > begin && record_before(v, sort[slots + b - 1]))
+        {
+            sort[slots + b] = sort[slots + b - 1];
+            b--;
+        }
+        sort[slots + b] = v;
+    }
+    uint count = 0;
+    for (uint a = begin; a < end; a++)
+    {
+        Record r = records[sort[slots + a]];
+        uint m = NONE;
+        for (uint q = 0; q < count; q++)
+        {
+            if (manifolds[begin + q].ids.y == r.ids.y)
+            {
+                m = q;
+                break;
+            }
+        }
+        if (m == NONE)
+        {
+            manifolds[begin + count] = r;
+            count++;
+            continue;
+        }
+        manifolds[begin + m] = merge_record(manifolds[begin + m], r);
+    }
+    sort[n + 1 + k] = count;
+}
+
+// ingest_merge_tile: a group of MERGE_THREADS threads per MERGE_CHUNKS chunks (the chunks' grid,
+// `plan::ingest::merge`, with more threads a group). Each of the first MERGE_CHUNKS threads
+// reads its chunk's segment; thread 0 lists the chunks with records (in chunk order) and takes
+// them in batches whose records fit the tile (MERGE_RECORDS). A batch is merged by every
+// thread at once, each taking tile records in turn: the records' keys, slots and other
+// bodies into workgroup memory; each record's place in its chunk's contact order by
+// counting the chunk's records before it (`record_before`'s order is total: keys, then
+// slots, so the places are those the insertion sort gives); whether the record at each
+// place is its other body's first; and for each first, one thread merging the chunk's
+// records of that body in place order (the same operations in the same order as
+// `merge_serial` walking them). A chunk of more records than the tile is merged by thread 0
+// alone (`merge_serial`). The output is the same words as `merge_serial` on every chunk.
+static const uint MERGE_CHUNKS = 64;
+static const uint MERGE_THREADS = 256;
+static const uint MERGE_RECORDS = 320;
+// Per thread of the group (its chunk): the segment's start and record count.
+groupshared uint g_merge_begin[MERGE_CHUNKS];
+groupshared uint g_merge_k[MERGE_CHUNKS];
+// The batch: its chunks (group thread index), each one's first tile record; its counts.
+groupshared uint g_batch_chunk[MERGE_CHUNKS];
+groupshared uint g_batch_start[MERGE_CHUNKS];
+groupshared uint g_batch_n;
+groupshared uint g_batch_total;
+groupshared uint g_merge_next;
+// The tile: per record its key, slot and other body; per place the record there and
+// whether it is its other body's first.
+groupshared uint4 g_tile_key[MERGE_RECORDS];
+groupshared uint g_tile_slot[MERGE_RECORDS];
+groupshared uint g_tile_other[MERGE_RECORDS];
+groupshared uint g_tile_perm[MERGE_RECORDS];
+groupshared uint g_tile_first[MERGE_RECORDS];
+groupshared uint g_merge_u_n;
+groupshared uint g_merge_u_total;
+
+// A value every thread holds alike, as a workgroup-uniform one (WGSL's analysis takes a
+// workgroup read as non-uniform; thread 0's passes through `workgroupUniformLoad`, a
+// barrier). Other targets return it as it is. One word each call site (Slang passes only a
+// whole groupshared variable through).
+uint merge_uniform_n(uint value, uint tid)
+{
+    __target_switch
+    {
+    case wgsl:
+        if (tid == 0)
+            g_merge_u_n = value;
+        return workgroupUniformLoad(g_merge_u_n);
+    default:
+        return value;
+    }
+}
+
+uint merge_uniform_total(uint value, uint tid)
+{
+    __target_switch
+    {
+    case wgsl:
+        if (tid == 0)
+            g_merge_u_total = value;
+        return workgroupUniformLoad(g_merge_u_total);
+    default:
+        return value;
+    }
+}
+
+// The batch chunk whose tile records hold tile record `t` (the last start at or before it;
+// starts rise strictly: every batch chunk has a record).
+uint batch_owner(uint t, uint batch_n)
+{
+    uint lo = 0;
+    uint hi = batch_n;
+    for (uint step = 0; step < 8 && hi - lo > 1; step++)
+    {
+        uint mid = (lo + hi) / 2;
+        if (g_batch_start[mid] <= t)
+            lo = mid;
+        else
+            hi = mid;
+    }
+    return lo;
+}
+
+// Whether tile record a comes before tile record b (`record_before` on their slots).
+bool tile_before(uint a, uint b)
+{
+    uint4 ka = g_tile_key[a];
+    uint4 kb = g_tile_key[b];
+    for (uint q = 0; q < 4; q++)
+    {
+        if (ka[q] != kb[q])
+            return ka[q] < kb[q];
+    }
+    return g_tile_slot[a] < g_tile_slot[b];
+}
+
+[shader("compute")]
+[numthreads(256, 1, 1)]
+void ingest_merge_tile(uint3 thread: SV_GroupThreadID, uint3 group: SV_GroupID)
+{
+    uint tid = thread.x;
+    uint n = params.chunk_count;
+    uint slots = 2 * n + 1;
+    uint base = group.x * MERGE_CHUNKS;
+    uint c = base + tid;
+    if (tid < MERGE_CHUNKS)
+    {
+        uint k_own = 0;
+        if (c < n)
+        {
+            uint b = sort[c];
+            k_own = sort[c + 1] - b;
+            g_merge_begin[tid] = b;
+            // A chunk without records has no manifold.
+            if (k_own == 0)
+                sort[n + 1 + c] = 0;
+        }
+        g_merge_k[tid] = k_own;
+    }
+    if (tid == 0)
+        g_merge_next = 0;
+    GroupMemoryBarrierWithGroupSync();
+    // Batches until every chunk with records is merged: each takes at least one chunk.
+    for (uint round = 0; round <= MERGE_CHUNKS; round++)
+    {
+        if (tid == 0)
+        {
+            uint t = g_merge_next;
+            uint batch = 0;
+            uint total = 0;
+            while (t < MERGE_CHUNKS)
+            {
+                uint k = g_merge_k[t];
+                if (k == 0)
+                {
+                    t++;
+                    continue;
+                }
+                if (k > MERGE_RECORDS && batch == 0)
+                {
+                    // Too many for the tile: this chunk alone, by this thread.
+                    merge_serial(base + t, g_merge_begin[t], g_merge_begin[t] + k);
+                    t++;
+                    break;
+                }
+                if (total + k > MERGE_RECORDS)
+                    break;
+                g_batch_chunk[batch] = t;
+                g_batch_start[batch] = total;
+                total += k;
+                batch++;
+                t++;
+            }
+            g_merge_next = t;
+            // 0 chunks and records: done (or only a chunk merged alone this round).
+            g_batch_n = t >= MERGE_CHUNKS && batch == 0 && total == 0 ? 0xffffffffu : batch;
+            g_batch_total = total;
+        }
+        GroupMemoryBarrierWithGroupSync();
+        uint batch_n = merge_uniform_n(g_batch_n, tid);
+        if (batch_n == 0xffffffffu)
+            break;
+        uint total = merge_uniform_total(g_batch_total, tid);
+        // The batch's records into the tile.
+        for (uint t = tid; t < total; t += MERGE_THREADS)
+        {
+            uint j = batch_owner(t, batch_n);
+            uint own = g_batch_chunk[j];
+            uint s = sort[slots + g_merge_begin[own] + t - g_batch_start[j]];
+            g_tile_slot[t] = s;
+            g_tile_key[t] = records[s].key;
+            g_tile_other[t] = records[s].ids.y;
+        }
+        GroupMemoryBarrierWithGroupSync();
+        // Each record's place among its chunk's: the chunk's records before it.
+        for (uint t = tid; t < total; t += MERGE_THREADS)
+        {
+            uint j = batch_owner(t, batch_n);
+            uint own = g_batch_chunk[j];
+            uint s0 = g_batch_start[j];
+            uint k = g_merge_k[own];
+            uint place = 0;
+            for (uint u = s0; u < s0 + k; u++)
+            {
+                if (u != t && tile_before(u, t))
+                    place++;
+            }
+            g_tile_perm[s0 + place] = t;
+            sort[slots + g_merge_begin[own] + place] = g_tile_slot[t];
+        }
+        GroupMemoryBarrierWithGroupSync();
+        // Whether the record at each place is its other body's first in the chunk.
+        for (uint p = tid; p < total; p += MERGE_THREADS)
+        {
+            uint s0 = g_batch_start[batch_owner(p, batch_n)];
+            uint other = g_tile_other[g_tile_perm[p]];
+            uint first = 1;
+            for (uint q = s0; q < p; q++)
+            {
+                if (g_tile_other[g_tile_perm[q]] == other)
+                {
+                    first = 0;
+                    break;
+                }
+            }
+            g_tile_first[p] = first;
+        }
+        GroupMemoryBarrierWithGroupSync();
+        // Each manifold by one thread, at its place among the chunk's firsts: its first
+        // record, then the chunk's later records of the same other body, in place order.
+        for (uint p = tid; p < total; p += MERGE_THREADS)
+        {
+            if (g_tile_first[p] == 0)
+                continue;
+            uint j = batch_owner(p, batch_n);
+            uint own = g_batch_chunk[j];
+            uint s0 = g_batch_start[j];
+            uint end = s0 + g_merge_k[own];
+            uint m = 0;
+            for (uint q = s0; q < p; q++)
+                m += g_tile_first[q];
+            uint other = g_tile_other[g_tile_perm[p]];
+            Record acc = records[g_tile_slot[g_tile_perm[p]]];
+            for (uint q = p + 1; q < end; q++)
+            {
+                uint at = g_tile_perm[q];
+                if (g_tile_other[at] == other)
+                    acc = merge_record(acc, records[g_tile_slot[at]]);
+            }
+            manifolds[g_merge_begin[own] + m] = acc;
+        }
+        // Each batch chunk's manifold count.
+        for (uint j = tid; j < batch_n; j += MERGE_THREADS)
+        {
+            uint own = g_batch_chunk[j];
+            uint s0 = g_batch_start[j];
+            uint count = 0;
+            for (uint q = s0; q < s0 + g_merge_k[own]; q++)
+                count += g_tile_first[q];
+            sort[n + 1 + base + own] = count;
+        }
+        GroupMemoryBarrierWithGroupSync();
+    }
 }
 
 // The quiet gate (fracture.rs `encode_frame_merged`): a frame in which no contact row touches

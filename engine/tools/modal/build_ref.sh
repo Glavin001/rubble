@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # engine-cuda's explicit_replay built from a commit, for the two-build A/B on Modal
 # (tools/scenario-matrix/run.sh --cuda --base REF [--head REF]; gpu_run.sh --base/--head).
+# BUILD_REF_EXAMPLE=fracture_replay builds that example (feature `stress`, no explicit
+# modules: the fracture world launches none) for the destruction matrix
+# (tools/destruction-matrix/run.sh --base REF), and needs no fixture.
 #
 #   engine/tools/modal/build_ref.sh REF OUT_FILE FIXTURE...   build (or reuse) and copy out
 #   engine/tools/modal/build_ref.sh --list                    the builds kept, newest first
@@ -62,16 +65,24 @@ if [ "${1:-}" = "--prune" ]; then
   exit 0
 fi
 
-[ $# -ge 3 ] || { echo "usage: build_ref.sh REF OUT_FILE FIXTURE... | --list | --prune N" >&2; exit 2; }
+example="${BUILD_REF_EXAMPLE:-explicit_replay}"
+case "$example" in
+  explicit_replay) features="" min_args=3 ;;
+  fracture_replay) features="stress" min_args=2 ;;
+  *) echo "build_ref: BUILD_REF_EXAMPLE is explicit_replay or fracture_replay, not $example" >&2; exit 2 ;;
+esac
+[ $# -ge "$min_args" ] || { echo "usage: build_ref.sh REF OUT_FILE FIXTURE... | --list | --prune N" >&2; exit 2; }
 ref="$1" out="$2"; shift 2
 sha="$(git -C "$repo" rev-parse --verify "$ref^{commit}")" || { echo "build_ref: no commit $ref" >&2; exit 2; }
 settings="$(env | grep '^ENGINE_' | grep -v '^ENGINE_CUDA_EXPLICIT_MODULES=' | sort | tr '\n' ' ')"
-fixtures="$(shasum -a 256 "$@" | awk '{print substr($1,1,12) "  " $2}')"
-key="$( { env | grep '^ENGINE_' | grep -v '^ENGINE_CUDA_EXPLICIT_MODULES=' | sort; shasum -a 256 "$@" | cut -c1-64; } | shasum -a 256 | cut -c1-12)"
+fixtures="$( [ $# -eq 0 ] || shasum -a 256 "$@" | awk '{print substr($1,1,12) "  " $2}')"
+# (explicit_replay's key as it always was: the library's builds stay valid.)
+key="$( { env | grep '^ENGINE_' | grep -v '^ENGINE_CUDA_EXPLICIT_MODULES=' | sort; [ $# -eq 0 ] || shasum -a 256 "$@" | cut -c1-64; [ "$example" = explicit_replay ] || echo "example $example"; } | shasum -a 256 | cut -c1-12)"
 cache="$lib/${sha:0:12}-$key"
 write_info() {
   {
     echo "commit:   $sha"
+    echo "example:  $example${features:+ (features $features)}"
     echo "subject:  $(git -C "$repo" log -1 --format=%s "$sha")"
     echo "branches: $(git -C "$repo" branch --all --contains "$sha" --format='%(refname:short)' 2>/dev/null | head -5 | tr '\n' ' ')"
     echo "asked as: $ref"
@@ -82,12 +93,12 @@ write_info() {
     echo "built:    $1"
   } > "$cache/info.txt"
 }
-if [ -x "$cache/explicit_replay" ]; then
+if [ -x "$cache/$example" ]; then
   [ -f "$cache/info.txt" ] || write_info "(before info.txt was kept)"
   echo "build_ref: $ref (${sha:0:12}) from the library: $cache" >&2
   touch "$cache"
   mkdir -p "$(dirname "$out")"
-  cp "$cache/explicit_replay" "$out"
+  cp "$cache/$example" "$out"
   exit 0
 fi
 refs="${XDG_CACHE_HOME:-$HOME/.cache}/rubble-gpu-run-refs"
@@ -113,12 +124,12 @@ if [ "$(uname -m)" = arm64 ] && [ "${GPU_RUN_X86:-0}" != 1 ]; then
   platform=linux/arm64
   image="rubble-gpurun-build:arm64-$(shasum -a 256 "$here/build/Dockerfile" | cut -c1-12)"
   image_dir="$here/build" target_vol=rubble-gpurun-refs-arm-target
-  bin=/cache/target/x86_64-unknown-linux-gnu/release/examples/explicit_replay strip=x86_64-linux-gnu-strip
+  bin=/cache/target/x86_64-unknown-linux-gnu/release/examples/$example strip=x86_64-linux-gnu-strip
 else
   platform=linux/amd64
   image=rubble-cuda-build:slang-2026.19-cuda-12.8
   image_dir="$repo/engine/tools/cuda" target_vol=rubble-gpurun-refs-x86-target
-  bin=/cache/target/release/examples/explicit_replay strip=strip
+  bin=/cache/target/release/examples/$example strip=strip
 fi
 if ! docker image inspect "$image" >/dev/null 2>&1; then
   docker build --platform "$platform" -q -t "$image" "$image_dir" >/dev/null
@@ -135,7 +146,7 @@ if ! docker run --rm --platform "$platform" ${build_env[@]+"${build_env[@]}"} \
   -v rubble-cuda-kernels:/cache/kernels -v "$here/fatbin_cache.py:/opt/rubble/fatbin_cache.py:ro" \
   -e CARGO_HOME=/cache/cargo -e CARGO_TARGET_DIR=/cache/target \
   -e ENGINE_CUDA_FATBIN_CACHE=/cache/kernels/fatbins -e RUBBLE_SLANG_OBJ_CACHE=/cache/kernels/slang \
-  -e ENGINE_CUDA_REQUIRE_PTX=1 -e BIN="$bin" -e STRIP_BIN="$strip" \
+  -e ENGINE_CUDA_REQUIRE_PTX=1 -e BIN="$bin" -e STRIP_BIN="$strip" -e EXAMPLE="$example" -e FEATURES="$features" \
   -e CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="env LD_LIBRARY_PATH=/usr/x86_64-linux-gnu/lib" \
   -e CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || echo 6)}" -e RUBBLE_BUILD_JOBS="${RUBBLE_BUILD_JOBS:-12}" \
   "$image" bash -c '
@@ -143,11 +154,15 @@ if ! docker run --rm --platform "$platform" ${build_env[@]+"${build_env[@]}"} \
     python3 /opt/rubble/fatbin_cache.py /cache/kernels/fatbins
     python3 /opt/rubble/fatbin_cache.py /cache/kernels/slang --max-gib 4
     cd /repo/engine
-    mods=$(ENGINE_CUDA_EXPLICIT_MODULES=none cargo run -q --release -p engine-cuda --example explicit_replay -- --modules /repo/fx/*.pfx 2>/dev/null | tail -1) || mods=""
-    echo "build_ref: modules ${mods:-(all: this commit has no --modules)}" >&2
+    if [ "$EXAMPLE" = explicit_replay ]; then
+      mods=$(ENGINE_CUDA_EXPLICIT_MODULES=none cargo run -q --release -p engine-cuda --example explicit_replay -- --modules /repo/fx/*.pfx 2>/dev/null | tail -1) || mods=""
+      echo "build_ref: modules ${mods:-(all: this commit has no --modules)}" >&2
+    else
+      mods=none
+    fi
     echo "$mods" > /out/modules.txt
-    ENGINE_CUDA_EXPLICIT_MODULES="$mods" cargo build -q --release -p engine-cuda --example explicit_replay
-    "$STRIP_BIN" --strip-debug -o /out/explicit_replay "$BIN"'; then
+    ENGINE_CUDA_EXPLICIT_MODULES="$mods" cargo build -q --release -p engine-cuda ${FEATURES:+--features $FEATURES} --example "$EXAMPLE"
+    "$STRIP_BIN" --strip-debug -o "/out/$EXAMPLE" "$BIN"'; then
   rm -rf "$cache"
   echo "build_ref: the build of $ref failed" >&2
   exit 1
@@ -156,4 +171,4 @@ secs=$(( $(date +%s) - t0 ))
 write_info "$(date '+%Y-%m-%d %H:%M:%S') in ${secs} s"
 echo "build_ref: $ref built in $secs s: $cache" >&2
 mkdir -p "$(dirname "$out")"
-cp "$cache/explicit_replay" "$out"
+cp "$cache/$example" "$out"

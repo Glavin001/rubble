@@ -5,6 +5,17 @@
 //! GPU stress kernels, so both read one layout.
 
 pub mod joint;
+pub mod plan;
+pub mod fracture;
+pub mod fracture_setup;
+pub mod fracture_writes;
+pub mod host_events;
+pub mod fracture_log_setup;
+pub mod portable;
+pub mod ingest_setup;
+pub mod blast_setup;
+pub mod blast_writes;
+pub mod blast_islands;
 
 
 use stress_ref::math::{Mat3, Quat, Vec3};

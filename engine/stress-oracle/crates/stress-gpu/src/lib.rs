@@ -190,6 +190,7 @@ pub mod shaders {
             ("ingest_scan_add", (64, 1, 1)),
             ("ingest_scatter", (64, 1, 1)),
             ("ingest_merge", (64, 1, 1)),
+            ("ingest_merge_tile", (256, 1, 1)),
             ("ingest_any", (64, 1, 1)),
             ("ingest_gate", (1, 1, 1)),
         ]
@@ -282,7 +283,7 @@ pub mod shaders {
     );
     pub const FRACTURE: ShaderSet = shader_set!(
         "fracture",
-        [("fr_frame_begin", (1, 1, 1)), 
+        [("fr_frame_begin", (1, 1, 1)), ("fr_quiet", (1, 1, 1)), 
             ("fr_loads", (64, 1, 1)),
             ("fr_breaks", (64, 1, 1)),
             ("fr_gate", (1, 1, 1)),
@@ -363,6 +364,11 @@ pub mod shaders {
             ("fr_csl_mark", (64, 1, 1)),
             ("fr_csl_breaks", (64, 1, 1)),
             ("fr_csl_carry", (64, 1, 1)),
+            ("fr_gp_pieces", (64, 1, 1)),
+            ("fr_gp_mass", (64, 1, 1)),
+            ("fr_gp_carry", (64, 1, 1)),
+            ("fr_gp_striker", (64, 1, 1)),
+            ("fr_gp_clean", (64, 1, 1)),
             ("fr_crush_loads", (64, 1, 1)),
             ("fr_strike_crush", (64, 1, 1)),
             ("fr_crush_bill", (64, 1, 1)),
@@ -377,7 +383,12 @@ pub mod shaders {
             ("fr_strike_cover", (64, 1, 1)),
             ("fr_strike_claim", (64, 1, 1)),
             ("fr_host_breaks", (64, 1, 1)),
-            ("fr_quiet", (1, 1, 1)),
+            ("fr_host_dirty", (64, 1, 1)),
+            ("fr_host_loads", (64, 1, 1)),
+            ("fr_host_cut", (64, 1, 1)),
+            ("fr_host_park", (64, 1, 1)),
+            ("fr_host_sum", (64, 1, 1)),
+            ("fr_host_apply", (64, 1, 1)),
             ("fr_strike_gate", (1, 1, 1)),
             ("fr_crush_bonds_gate", (1, 1, 1)),
         ]

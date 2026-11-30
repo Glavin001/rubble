@@ -1,0 +1,2 @@
+reference: contact from 0.15500 s; striker force peak 1.2209e7 N (twin 0.2x), above 5 % of it from 0.15499 to 0.42376 s; impulse in [t0, t0 + 2 tau] 2630.8 N s (twin J 10000.0); exit speed 4.03 m/s after 0.517 s (231 s wall)
+bonds 877: twin breaks 317 (321 converged) in the strike's step; reference broke 224

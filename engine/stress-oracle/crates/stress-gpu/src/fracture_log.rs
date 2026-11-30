@@ -8,31 +8,24 @@
 use crate::gpu::{Binding, Gpu, Kernel};
 use crate::shaders;
 
-const HEADER: u32 = 8;
-const BOND_WORDS: u32 = 2;
-const CHUNK_WORDS: u32 = 3;
-const FRAME_WORDS: u32 = 10;
+// The log's parameters, buffers and binding slots as data live in stress-layout
+// (`fracture_log_setup`); this host makes, binds and dispatches them.
+use stress_layout::fracture_log_setup::{self as setup, Bind, Buffer, LogParams, BOND_WORDS, CHUNK_WORDS, FRAME_WORDS, HEADER};
 
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
-struct LogParams {
-    chunk_count: u32,
-    bond_count: u32,
-    body_count: u32,
-    w_stamp: u32,
-    w_alive: u32,
-    cap_bonds: u32,
-    cap_chunks: u32,
-    cap_frames: u32,
-}
-
-const BINDINGS: [Binding; 5] = [
-    Binding::Uniform,
-    Binding::Storage,
-    Binding::Storage,
-    Binding::StorageRw,
-    Binding::StorageRw,
-];
+/// The log module's binding slots (`stress_layout::fracture_log_setup::BINDINGS`).
+const BINDINGS: [Binding; 5] = {
+    let mut out = [Binding::Uniform; 5];
+    let mut i = 0;
+    while i < 5 {
+        out[i] = match setup::BINDINGS[i].access() {
+            stress_layout::fracture_setup::Access::Uniform => Binding::Uniform,
+            stress_layout::fracture_setup::Access::Read => Binding::Storage,
+            stress_layout::fracture_setup::Access::ReadWrite => Binding::StorageRw,
+        };
+        i += 1;
+    }
+    out
+};
 
 /// How far a host has read each section (bonds, chunks, frames): entry counts since the start.
 pub type LogCursor = [u32; 3];
@@ -54,6 +47,8 @@ pub struct LogEntries {
 
 pub struct FractureLog {
     params: LogParams,
+    params_buf: wgpu::Buffer,
+    track: wgpu::Buffer,
     pub buffer: wgpu::Buffer,
     kernels: [Kernel; 3],
     bind: wgpu::BindGroup,
@@ -72,44 +67,38 @@ impl FractureLog {
         chunk_body: &[u32],
         frames0: &[crate::fracture::FrameRecord],
     ) -> FractureLog {
-        let (n, e, b) = (layout.n, layout.e, layout.b);
-        let params = LogParams {
-            chunk_count: n,
-            bond_count: e,
-            body_count: b,
-            w_stamp: layout.w_frame() + 2,
-            w_alive: layout.w_alive(),
-            cap_bonds: e.clamp(1, 2048),
-            cap_chunks: n.clamp(1, 2048),
-            cap_frames: b.clamp(1, 512),
-        };
-        let mut track: Vec<u32> = vec![1; e as usize];
-        track.extend_from_slice(chunk_body);
-        for f in frames0 {
-            for v in f {
-                track.extend(v.iter().map(|x| x.to_bits()));
-            }
-        }
-        let words = HEADER
-            + BOND_WORDS * params.cap_bonds
-            + CHUNK_WORDS * params.cap_chunks
-            + FRAME_WORDS * params.cap_frames;
-        let params_buf = gpu.uniform("fracture log params", &params);
-        let track = gpu.storage("fracture log track", &track);
-        let buffer = gpu.storage("fracture log", &vec![0u32; words as usize]);
+        let (params, specs) = setup::setup(&layout, chunk_body, frames0);
+        // Every buffer as the set-up describes it, in `Buffer::ALL` order.
+        let [params_buf, track, buffer] = [Buffer::Params, Buffer::Track, Buffer::Log].map(|b| crate::fracture::make(gpu, specs.iter().find(|s| s.buf == b).expect("a log buffer")));
         let kernels = ["log_bonds", "log_chunks", "log_frames"]
             .map(|k| gpu.compute(&shaders::FRACTURE_LOG, k, &BINDINGS));
-        let bind = gpu.bind(
-            &kernels[0].group,
-            &[&params_buf, work, frames, &track, &buffer],
-        );
+        // The slots in `stress_layout::fracture_log_setup::BINDINGS` order.
+        let slots: [&wgpu::Buffer; 5] = std::array::from_fn(|i| match setup::BINDINGS[i] {
+            Bind::FractureWork => work,
+            Bind::FractureFrames => frames,
+            b => match b.own().expect("the log's own") {
+                Buffer::Params => &params_buf,
+                Buffer::Track => &track,
+                Buffer::Log => &buffer,
+            },
+        });
+        let bind = gpu.bind(&kernels[0].group, &slots);
         FractureLog {
             params,
+            params_buf,
+            track,
             buffer,
             kernels,
             bind,
             acked: std::sync::Mutex::new(None),
         }
+    }
+
+    /// Diagnostic (the set-up's check): every buffer the log owns, by its set-up id
+    /// (`stress_layout::fracture_log_setup::Buffer::ALL` order).
+    #[doc(hidden)]
+    pub fn owned_buffers(&self) -> Vec<(Buffer, &wgpu::Buffer)> {
+        vec![(Buffer::Params, &self.params_buf), (Buffer::Track, &self.track), (Buffer::Log, &self.buffer)]
     }
 
     /// The log's bytes (one readback copy of the whole ring).
@@ -133,6 +122,15 @@ impl FractureLog {
             pass.set_bind_group(0, &self.bind, &[]);
             pass.dispatch_workgroups_indirect(args, 12 * arg);
         }
+    }
+
+    /// One of the log's entries (`log_bonds`, `log_chunks`, `log_frames`) over the
+    /// workgroups at `offset` of `args`, in the plan's pass (`stress_layout::plan::log`).
+    pub(crate) fn indirect(&self, pass: &mut wgpu::ComputePass<'_>, entry: &str, args: &wgpu::Buffer, offset: u64) {
+        let i = ["log_bonds", "log_chunks", "log_frames"].iter().position(|e| *e == entry).expect("fracture log entry");
+        pass.set_pipeline(&self.kernels[i].pipeline);
+        pass.set_bind_group(0, &self.bind, &[]);
+        pass.dispatch_workgroups_indirect(args, offset);
     }
 
     /// The changes in a copy of the log (`bytes`) since `read`.

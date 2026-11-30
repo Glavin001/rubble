@@ -27,80 +27,37 @@
 //!       [--set shots]       (the fracture world's regimes: shots into anchored walls, a
 //!                           weight on a cantilever plate, the idle house; run the oracle on
 //!                           them with `--config realtime` for the reference)
+//!       fracture-gpu only, the fracture world's options (`threshold::FractureOptions`;
+//!       unset: the profile's own):
+//!       [--contact-fracture on|off] [--strike hertz|analytic|analytic-no-work|radial:MM]
+//!       [--strike-prediction on|off] [--impact-response off|static|dynamic|split|pulse|energy]
+//!       [--toi-ccd on|off] [--crush on|off]; `--config blast_gpu` runs vibe-land's GPU
+//!       stress solver deciding the bonds, and with it [--section-bending on|off] (a
+//!       measurement, off by default: the solver's bending from each bond's own section,
+//!       `BlastSettings::section_bending`, instead of its capped gain)
+//!       [--set standing]    (standing loads in the fracture world: cantilever plates at two
+//!                           chunk sizes with and without a weight, the overhangs, the arch,
+//!                           the floor drop; run with `--seconds 1`)
+//!       [--set impacts]     (sphere strikers started more than a frame's travel away:
+//!                           the box rams' like-for-like balls, a house, a three-storey wall,
+//!                           a glancing hit; `scenes::impacts`)
+//!       [--only A,B,...]    (those regimes of the set)
+//!       Every line with a striker carries `damage`: held / holed / toppled per structure
+//!       (`bench_sets::damage`, the same function for the reference and the fracture world)
+//!       [--set lost_supports] (scheduled removals of chunks and supports, scene loads: b4, b8,
+//!                           the arch without its keystone, supports one by one, the house's
+//!                           settlement and its roof load under a strike; each scene at its
+//!                           own duration; `lost_supports::lost_supports`)
+//!       fracture-gpu applies a scene's loads and scheduled events through the fracture
+//!       world's host events (`stress_rubble::host_events::SceneEvents`; a scene with neither
+//!       runs exactly as before) and records when it stands a box impactor in as a sphere
 
 use std::time::Instant;
 
 use stress_ref::scene::{Scene, SolveMode};
 
-use stress_rubble::scenes::{house, later, realtime as configure, wall_ram, wall_ram_late, wall_row_late};
-
-/// The fidelity ladder (`--config`): from the Blast-equivalent configuration to the full
-/// real-time one, one switch per rung (each rung keeps every switch of the rungs before).
-/// What each configuration changes on top of `configure`, and whether impact islands run.
-///   blast         quasi-static equilibrium every frame with same-step cascade, threshold
-///                 bonds (no softening, Weibull, crack contact, rate, fatigue, buckling,
-///                 rebar, dashpots), the engine drives every body (contacts only as loads):
-///                 what the Blast ExtStressSolver computes, solved to convergence
-///   adaptive      + explicit dynamics while loaded (adaptive mode), still no islands
-///   islands       + impact islands routed before the step
-///   softening, weibull, crack_contact, rate_effects, static_fatigue, buckling, rebar,
-///   damping       + that model feature, in this order
-///   realtime      the full real-time configuration (= damping, every feature on)
-///   qs            realtime's features, quasi-static everywhere, impacts included
-///                 (no islands), budgeted static solves (`STRESS_QS_BUDGET`)
-///   tiered        realtime's features, quasi-static outside impact islands (the
-///                 tiered coupling, `GpuWorld::set_tiered`)
-pub const LADDER: [&str; 12] = ["blast", "adaptive", "islands", "softening", "weibull", "crack_contact", "rate_effects", "static_fatigue", "buckling", "rebar", "damping", "realtime"];
-const LADDER_FEATURES: [&str; 8] = ["softening", "weibull", "crack_contact", "rate_effects", "static_fatigue", "buckling", "rebar", "damping"];
-
-/// `scene` (already `configure`d) under ladder configuration `config`; whether islands run.
-fn ladder(mut s: Scene, config: &str) -> (Scene, bool) {
-    if let Some(p) = stress_ref::capability::Profile::parse(config) {
-        p.apply_scene(&mut s);
-        return (s, p.impact_islands());
-    }
-    if config == "realtime" {
-        return (s, true);
-    }
-    if config == "qs" {
-        // Quasi-static impacts: realtime's features, every body the engine's, the frame's
-        // static solve for every structure (Blast's model; STRESS_QS_BUDGET=newton,cg).
-        s.sim.solve_mode = SolveMode::QuasiStatic;
-        return (s, false);
-    }
-    if config == "tiered" {
-        // The tiered coupling: impact islands explicit, everything else quasi-static.
-        s.sim.solve_mode = SolveMode::QuasiStatic;
-        return (s, true);
-    }
-    let rung = LADDER.iter().position(|&c| c == config).unwrap_or_else(|| panic!("unknown --config {config} (known: {})", LADDER.join(", ")));
-    for (i, f) in LADDER_FEATURES.iter().enumerate() {
-        // Feature i is on from rung 3 + i.
-        s.sim.features.set(f, rung >= 3 + i).unwrap();
-    }
-    if rung == 0 {
-        s.sim.solve_mode = SolveMode::QuasiStatic;
-    }
-    (s, rung >= 2)
-}
-
-/// The accuracy set: the realtime regimes plus the oracle's gate cases, each in the same
-/// real-time configuration (so solvers differ only by pipeline).
-pub fn accuracy(seconds: f64) -> Vec<(&'static str, Scene)> {
-    let named = |n: &str| {
-        stress_ref::builders::catalog().into_iter().chain(stress_ref::showcases::catalog()).find(|s| s.name == n).unwrap_or_else(|| panic!("no scene {n}"))
-    };
-    let mut out = regimes(seconds);
-    for (label, v) in [("b5_v10", 10.0), ("b5_v15", 15.0), ("b5_v30", 30.0), ("b5_v40", 40.0)] {
-        out.push((label, configure(stress_ref::builders::wall_impact(v, label), seconds)));
-    }
-    for (label, n) in [("b8_sudden", "b8_frame_sudden"), ("b4_sudden", "b4_support_loss_sudden"), ("house_car", "s_house_car"), ("floor_drop", "s_floor_drop")] {
-        let mut s = configure(named(n), seconds);
-        s.name = label.into();
-        out.push((label, s));
-    }
-    out
-}
+use stress_rubble::bench_sets::{accuracy, digest, metrics, prepare, regimes, shots};
+use stress_rubble::scenes::{house, realtime as configure};
 
 /// The town set: copies of house-1story on a grid, intact (idle) or with one rammed —
 /// how cost grows with buildings that are quiet.
@@ -142,6 +99,59 @@ static PACK_MASSES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBoo
 /// `--config PROFILE`: a capability profile (`stress_ref::capability`), set before the
 /// scenes load.
 static PROFILE: std::sync::OnceLock<stress_ref::capability::Profile> = std::sync::OnceLock::new();
+/// The fracture world's options (`--solver fracture-gpu`): `--contact-fracture`,
+/// `--strike`, `--strike-prediction`, `--impact-response`, `--toi-ccd`, `--crush` (each
+/// `None` / off unless given: the profile's own, `threshold::FractureOptions`).
+#[cfg(feature = "gpu")]
+static FRACTURE_OPTIONS: std::sync::Mutex<stress_rubble::threshold::FractureOptions> = std::sync::Mutex::new(stress_rubble::threshold::FractureOptions { contact: None, toi_ccd: None, crush: false, strike_prediction: None, strike: None, impact_response: None });
+
+/// `on` / `off` (a fracture-gpu switch).
+#[cfg(feature = "gpu")]
+fn on_off(flag: &str, v: &str) -> bool {
+    match v {
+        "on" => true,
+        "off" => false,
+        _ => panic!("{flag} {v}: on or off"),
+    }
+}
+
+/// A fracture-gpu option flag and its value, set into `FRACTURE_OPTIONS`; false when
+/// `flag` is not one.
+#[cfg(feature = "gpu")]
+fn fracture_flag(flag: &str, v: &str) -> bool {
+    use stress_ref::capability::{ImpactResponse, PulseModel, StrikeModel};
+    let mut o = FRACTURE_OPTIONS.lock().unwrap();
+    match flag {
+        "--contact-fracture" => o.contact = Some(on_off(flag, v)),
+        "--strike-prediction" => o.strike_prediction = Some(on_off(flag, v)),
+        "--toi-ccd" => o.toi_ccd = Some(on_off(flag, v)),
+        "--crush" => o.crush = on_off(flag, v),
+        "--strike" => {
+            o.strike = Some(match v {
+                "hertz" => StrikeModel::Hertz,
+                "analytic" => StrikeModel::Analytic { fracture_work: true },
+                "analytic-no-work" => StrikeModel::Analytic { fracture_work: false },
+                r if r.starts_with("radial:") => StrikeModel::Radial { radius_mm: r["radial:".len()..].parse().unwrap_or_else(|_| panic!("--strike {v}: radial:MILLIMETRES")) },
+                _ => panic!("--strike {v}: hertz, analytic, analytic-no-work or radial:MM"),
+            })
+        }
+        "--impact-response" => {
+            o.impact_response = match v {
+                "off" => None,
+                "static" => Some(ImpactResponse { pulse: PulseModel::Static, ..ImpactResponse::default() }),
+                "dynamic" => Some(ImpactResponse { pulse: PulseModel::Dynamic, ..ImpactResponse::default() }),
+                "split" => Some(ImpactResponse { pulse: PulseModel::Split, ..ImpactResponse::default() }),
+                "pulse" => Some(ImpactResponse { pulse: PulseModel::Pulse, ..ImpactResponse::default() }),
+                "energy" => Some(ImpactResponse { pulse: PulseModel::Energy, ..ImpactResponse::default() }),
+                "pulse_line" => Some(ImpactResponse { pulse: PulseModel::PulseLine, ..ImpactResponse::default() }),
+                "pulse_plug" => Some(ImpactResponse { pulse: PulseModel::PulsePlug, ..ImpactResponse::default() }),
+                _ => panic!("--impact-response {v}: off, static, dynamic, split, pulse, energy, pulse_line or pulse_plug"),
+            }
+        }
+        _ => return false,
+    }
+    true
+}
 
 /// Any scene packs (`--pack PATH`, repeatable), each intact (idle) and rammed, as `packs`.
 pub fn packs_at(paths: &[std::path::PathBuf], seconds: f64) -> Vec<(String, Scene)> {
@@ -321,47 +331,6 @@ pub fn scale(seconds: f64) -> Vec<(&'static str, Scene)> {
     out
 }
 
-/// The shots set (the fracture world's models; `--solver fracture-gpu` and the oracle):
-/// a 4.1 kg steel ball (radius 0.05 m) into a 0.2 m anchored concrete wall above and below
-/// its ballistic limit (about 151 m/s, stress-ref impact_local.rs) and into a row of two,
-/// a 250 kg ball set on a cantilever plate's tip, and the idle house. Each shot starts more
-/// than a frame's travel away (the fracture world predicts a strike at the end of a frame).
-pub fn shots(seconds: f64) -> Vec<(&'static str, Scene)> {
-    use stress_rubble::scenes::{cantilever_plate, shot_at, shot_row, shot_wall};
-    let ball = |mut s: Scene, speed: f64| {
-        let dt = s.sim.frame_dt;
-        let r = 0.05;
-        let mass = 7850.0 * 4.0 / 3.0 * std::f64::consts::PI * r * r * r;
-        let mut shot = shot_at(r, mass, [0.05, -(1.5 * speed * dt + 0.2), 0.55], [0.0, speed, 0.0]);
-        shot.name = "ram".into();
-        s.impactors.push(shot);
-        configure(s, seconds)
-    };
-    let mut plate = cantilever_plate(8);
-    let mut weight = shot_at(0.15, 250.0, [0.72, 0.0, 1.1 + 0.15 + 5e-4], [0.0; 3]);
-    weight.name = "ram".into();
-    plate.impactors.push(weight);
-    let mut idle = configure(house(), seconds);
-    idle.name = "house_idle".into();
-    idle.materials.entry("projectile".into()).or_insert_with(stress_ref::builders::elastic_steel);
-    vec![
-        ("wall_shot_spall", ball(shot_wall(2, true), 100.0)),
-        ("wall_shot_perforate", ball(shot_wall(2, true), 250.0)),
-        ("wall_row_shot", ball(shot_row(2, 2, true), 250.0)),
-        ("plate_weight", configure(plate, seconds)),
-        ("house_idle", idle),
-    ]
-}
-
-pub fn regimes(seconds: f64) -> Vec<(&'static str, Scene)> {
-    let mut idle = configure(house(), seconds);
-    idle.name = "house_idle".into();
-    let mut house_ram = configure(stress_ref::scenes::rammed(house()), seconds);
-    house_ram.name = "house_ram".into();
-    let b5 = configure(stress_ref::builders::wall_impact(20.0, "b5_v20"), seconds);
-    vec![("house_idle", idle), ("wall_ram", configure(wall_ram(), seconds)), ("wall_ram_late", configure(wall_ram_late(), seconds)), ("wall_row2_late", configure(wall_row_late(2), seconds)), ("wall_ram_late2", configure(later(wall_ram_late(), 2), seconds)), ("wall_row2_late2", configure(later(wall_row_late(2), 2), seconds)), ("house_ram", house_ram), ("b5_v20", b5)]
-}
-
 /// `STRESS_BENCH_VIDEO`: the bench run rendered on the GPU and encoded by ffmpeg
 /// (`STRESS_VIDEO_CODEC=videotoolbox`: the hardware encoder), from a copy of the world's
 /// state (`GpuWorld::view_state`, reads), so the run steps as a plain one: its digest is
@@ -528,6 +497,9 @@ struct Run {
     /// Per frame, the time spent waiting on the GPU in reads (the rest is the host's).
     waits: Vec<f64>,
     ram: f64,
+    /// The first shot's velocity and position at the end (the scorecard's outcome class).
+    shot_v: Option<[f64; 3]>,
+    shot_p: Option<[f64; 3]>,
     fragments: f64,
     broken: f64,
     redone: u64,
@@ -538,60 +510,123 @@ struct Run {
     /// FNV-1a of the end state (cluster motion and membership, chunk hidden states,
     /// impactors), so a lossless change is checked bit for bit.
     digest: String,
-}
-
-fn digest(m: &stress_ref::solver::ReferenceSolver, impactors: &[stress_ref::world::Impactor]) -> String {
-    let mut h: u64 = 0xcbf29ce484222325;
-    let mut eat = |s: String| {
-        for b in s.bytes() {
-            h = (h ^ b as u64).wrapping_mul(0x100000001b3);
-        }
-    };
-    for cl in &m.clusters {
-        eat(format!("{} {:?} {:?} {:?} {:?}", cl.id, cl.chunks, cl.pose, cl.velocity, cl.angular_velocity));
-    }
-    for st in m.chunks.iter().flatten() {
-        eat(format!("{:?} {:?} {:?} {:?} {}", st.u, st.th, st.v, st.w, st.removed));
-    }
-    for i in impactors {
-        eat(format!("{:?} {:?} {:?}", i.pose, i.velocity, i.angular_velocity));
-    }
-    format!("{h:016x}")
-}
-
-fn metrics(scene: &Scene, o: &stress_ref::observation::Observation) -> serde_json::Value {
-    let mut out = serde_json::Map::new();
-    for m in &scene.metrics {
-        if let Ok(v) = stress_ref::metrics::evaluate(scene, m, o) {
-            out.insert(m.name.clone(), serde_json::to_value(v).unwrap_or(serde_json::Value::Null));
-        }
-    }
-    serde_json::Value::Object(out)
-}
-
-fn run_oracle(scene: &Scene) -> Run {
-    let mut w = stress_ref::world::World::new(scene);
-    let n = (scene.sim.duration / scene.sim.frame_dt).round() as usize;
-    let mut frames = Vec::with_capacity(n);
-    for _ in 0..n {
-        let t = Instant::now();
-        w.step_frame();
-        frames.push(t.elapsed().as_secs_f64() * 1e3);
-    }
-    let o = w.observation();
-    let ram = w.impactors.first().map_or(0.0, |i| i.velocity.norm());
-    let digest = digest(&w.solver, &w.impactors);
-    let metrics = metrics(scene, &o);
-    Run { frames, waits: Vec::new(), ram, fragments: o.values["fragments"], broken: o.values["broken_bonds"], redone: w.redone_frames, unverified: 0, profile: serde_json::Value::Null, metrics, digest }
+    /// The damage class (`bench_sets::damage`, the same function on both sides).
+    damage: Option<serde_json::Value>,
+    /// The lost-support record (`--set lost_supports`).
+    lost: Option<serde_json::Value>,
 }
 
 /// The GPU-resident fracture world (`stress_rubble::threshold::ThresholdWorld`) under the
 /// `--config` profile (`threshold` without one): the scene's first impactor launched at the
 /// start as its shot. Each frame waited for (its GPU time in the frame's).
 #[cfg(feature = "gpu")]
-fn run_fracture_gpu(gpu: &stress_gpu::gpu::Gpu, scene: &Scene) -> Run {
+/// One frame of `STRESS_BENCH_TRACE`: the shot's speed along its path, the bonds broken,
+/// the dynamic pieces' mass and momentum along the path (bodies that own chunks and move:
+/// not the anchored structure, the engine's static body), those within 0.5 m of the shot,
+/// and the momentum along the path the static bodies took this frame (the change of the
+/// shot's and the pieces' momentum: no other force acts along a level path). Returns that
+/// total momentum.
+fn trace_frame(gpu: &stress_gpu::gpu::Gpu, w: &stress_rubble::threshold::ThresholdWorld, shot: &stress_ref::scene::ImpactorDesc, frame: usize, last: Option<f64>) -> f64 {
+    // engine_schema::BodyState, 28 words: position 0..3, inv_mass 3, linear_vel 12..15.
+    let bodies: Vec<[f32; 28]> = gpu.read_range(w.engine.sim.body_buffer(), 0, w.tables.body_count() as usize);
+    let z = |v: &[f32]| [v[0] as f64, -v[2] as f64, v[1] as f64];
+    let u = { let v = shot.velocity; let n = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt(); [v[0] / n, v[1] / n, v[2] / n] };
+    let dot = |a: [f64; 3]| a[0] * u[0] + a[1] * u[1] + a[2] * u[2];
+    let sb = &bodies[w.shot_body(0) as usize];
+    let (sp, sv) = (z(&sb[0..3]), z(&sb[12..15]));
+    let owners: std::collections::BTreeSet<u32> = w.fracture.chunk_bodies(gpu).into_iter().collect();
+    let (mut mass, mut p, mut near_mass, mut near_p, mut count, mut near_count) = (0.0, 0.0, 0.0, 0.0, 0, 0);
+    // The shot's and the pieces' translational kinetic energy (rotation not included).
+    let n2 = |v: [f64; 3]| v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+    let mut ke = 0.5 * shot.mass * n2(sv);
+    for &b in &owners {
+        let s = &bodies[b as usize];
+        if !(s[3] > 0.0) {
+            continue;
+        }
+        let m = 1.0 / s[3] as f64;
+        let (bp, bv) = (z(&s[0..3]), z(&s[12..15]));
+        mass += m;
+        p += m * dot(bv);
+        ke += 0.5 * m * n2(bv);
+        count += 1;
+        let d = [bp[0] - sp[0], bp[1] - sp[1], bp[2] - sp[2]];
+        if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() < 0.5 {
+            near_mass += m;
+            near_p += m * dot(bv);
+            near_count += 1;
+        }
+    }
+    let total = shot.mass * dot(sv) + p;
+    // The last substep's contact rows (engine_schema::Contact, 32 words: colliders 0, 1,
+    // alive 3, normal 4..7, lambda_n 15): the shot's rows by the other body (static or
+    // not), and every row between a moving piece and a static body, each as its normal
+    // force along the path (`lambda_n` is a force; over the substep it is that force
+    // times its dt).
+    let mut rows = String::new();
+    if let Ok(contacts) = w.engine.sim.last_contacts() {
+        let words: Vec<[u32; 32]> = contacts.iter().map(|c| bytemuck::cast::<_, [u32; 32]>(*c)).collect();
+        let colliders = words.iter().map(|c| c[0].max(c[1]) as usize + 1).max().unwrap_or(0);
+        let col: Vec<[u32; 16]> = gpu.read_range(w.engine.sim.collider_buffer(), 0, colliders);
+        let shot_body = w.shot_body(0);
+        let (mut shot_static, mut shot_moving, mut piece_static, mut n_ss, mut n_sm, mut n_ps) = (0.0, 0.0, 0.0, 0, 0, 0);
+        for c in &words {
+            if c[3] == 0 {
+                continue;
+            }
+            let (a, b) = (col[c[0] as usize][0], col[c[1] as usize][0]);
+            let lam = f32::from_bits(c[15]) as f64;
+            let nrm = z(&[f32::from_bits(c[4]), f32::from_bits(c[5]), f32::from_bits(c[6])]);
+            let along = lam * dot(nrm).abs();
+            let is_static = |x: u32| !(bodies[x as usize][3] > 0.0);
+            if a == shot_body || b == shot_body {
+                let o = if a == shot_body { b } else { a };
+                if is_static(o) {
+                    shot_static += along;
+                    n_ss += 1;
+                } else {
+                    shot_moving += along;
+                    n_sm += 1;
+                }
+            } else if owners.contains(&a) && owners.contains(&b) && is_static(a) != is_static(b) {
+                piece_static += along;
+                n_ps += 1;
+            }
+        }
+        rows = format!(", \"rows\": {{\"shot_static\": [{n_ss}, {shot_static:.4e}], \"shot_pieces\": [{n_sm}, {shot_moving:.4e}], \"pieces_static\": [{n_ps}, {piece_static:.4e}]}}");
+    }
+    // The moving chunks where they started: along the path from the shot's start, and off it.
+    if frame <= 2 {
+        let owner = w.fracture.chunk_bodies(gpu);
+        let mut freed = Vec::new();
+        for (k, &(s, c)) in w.chunk_of.iter().enumerate() {
+            if bodies[owner[k] as usize][3] > 0.0 && owner[k] != w.shot_body(0) {
+                let p = w.mirror.structures[s].chunks[c].center;
+                let d = [p.x - shot.position[0], p.y - shot.position[1], p.z - shot.position[2]];
+                let a = dot(d);
+                let off = ((d[0] - a * u[0]).powi(2) + (d[1] - a * u[1]).powi(2) + (d[2] - a * u[2]).powi(2)).sqrt();
+                if off < 0.6 {
+                    freed.push(format!("[{a:.3}, {off:.3}]"));
+                }
+            }
+        }
+        rows += &format!(", \"freed_near_path\": [{}]", freed.join(", "));
+    }
+    let c = w.fracture.counters(gpu);
+    eprintln!(
+        "{{\"trace\": {frame}, \"shot_v\": {:.4}, \"shot_x\": {:.4}, \"broken\": {}, \"pieces\": {count}, \"pieces_mass\": {mass:.3}, \"pieces_p\": {p:.3}, \"near_pieces\": {near_count}, \"near_mass\": {near_mass:.3}, \"near_p\": {near_p:.3}, \"static_impulse\": {:.3}, \"ke\": {ke:.1}{rows}}}",
+        dot(sv), dot(sp), c.broken, last.map_or(0.0, |l| total - l)
+    );
+    total
+}
+
+fn run_fracture_gpu(gpu: &stress_gpu::gpu::Gpu, scene: &Scene, sampled: bool) -> Run {
     let profile = PROFILE.get().copied().unwrap_or(stress_ref::capability::Profile::Threshold);
+    // A scene's loads and scheduled events (support or chunk removal) through the host's
+    // events; a scene with neither makes the world without them, as before.
+    let host = !(scene.loads.is_empty() && scene.events.is_empty());
     let shot = scene.impactors.first();
+    let box_shot = shot.is_some_and(|i| matches!(i.shape, stress_ref::scene::ImpactorShape::Box { .. }));
     let (radius, mass) = shot.map_or((0.1, 1.0), |i| {
         let r = match i.shape {
             stress_ref::scene::ImpactorShape::Sphere { radius } => radius,
@@ -601,22 +636,59 @@ fn run_fracture_gpu(gpu: &stress_gpu::gpu::Gpu, scene: &Scene) -> Run {
     });
     let mut s = scene.clone();
     s.materials.entry("projectile".into()).or_insert_with(stress_ref::builders::elastic_steel);
-    let mut w = stress_rubble::threshold::ThresholdWorld::with_profile(gpu, &s, radius, mass, profile).unwrap_or_else(|e| panic!("fracture world: {e}"));
+    let options = *FRACTURE_OPTIONS.lock().unwrap();
+    let mut w = stress_rubble::threshold::ThresholdWorld::with_options_host(gpu, &s, radius, mass, profile, options, host.then(Default::default)).unwrap_or_else(|e| panic!("fracture world: {e}"));
     if let Some(i) = shot {
         w.launch(gpu, i);
     }
+    let mut events = host.then(|| stress_rubble::host_events::SceneEvents::new(&w).unwrap_or_else(|e| panic!("scene events: {e}")));
+    if let Some(e) = events.as_mut() {
+        e.start(gpu, &mut w).unwrap_or_else(|e| panic!("scene loads: {e}"));
+    }
+    // The lost-support record (`--set lost_supports`): each chunk's height after each frame,
+    // read after the frame's time is taken.
+    let heights = |w: &stress_rubble::threshold::ThresholdWorld, removed: &std::collections::HashSet<u32>| -> Vec<Option<f64>> {
+        w.chunk_centres(gpu).iter().enumerate().map(|(k, c)| (!removed.contains(&(k as u32))).then_some(c.0[2])).collect()
+    };
+    let none = std::collections::HashSet::new();
+    let mut sampler = sampled.then(|| {
+        let mass = w.tables.chunks.iter().map(|c| c[0][3] as f64).collect();
+        stress_rubble::lost_supports::Sampler::new(heights(&w, &none).iter().map(|h| h.unwrap_or(0.0)).collect(), mass)
+    });
     let n = (scene.sim.duration / scene.sim.frame_dt).round() as usize;
     let mut frames = Vec::with_capacity(n);
-    for _ in 0..n {
+    // STRESS_BENCH_TRACE=1: each frame's shot and pieces on stderr (a diagnostic read after
+    // the frame, off by default: engine/stress-oracle/findings/strike-force-from-structure-response.md).
+    let trace = std::env::var("STRESS_BENCH_TRACE").is_ok_and(|v| v == "1");
+    let mut last_p: Option<f64> = None;
+    for f in 0..n {
+        // The host's events before the frame (outside its time: a removal's replacement loads
+        // read the bonds back once).
+        if let Some(e) = events.as_mut() {
+            e.before_frame(gpu, &mut w, f).unwrap_or_else(|e| panic!("scene events: {e}"));
+        }
         let t = Instant::now();
         w.step_frame(gpu).unwrap_or_else(|e| panic!("frame: {e}"));
         let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
         frames.push(t.elapsed().as_secs_f64() * 1e3);
+        if trace {
+            if let Some(i) = shot {
+                last_p = Some(trace_frame(gpu, &w, i, f, last_p));
+            }
+        }
+        if let Some(s) = sampler.as_mut() {
+            let broken = w.fracture.counters(gpu).broken as f64 - w.fracture.host_counts(gpu).2 as f64;
+            let removed = events.as_ref().map_or(&none, |e| e.removed());
+            s.sample((f + 1) as f64 * scene.sim.frame_dt, broken, &heights(&w, removed));
+        }
     }
     let c = w.fracture.counters(gpu);
     let bodies = w.fracture.chunk_bodies(gpu);
+    let (parked, host_error, cut) = w.fracture.host_counts(gpu);
     let fragments = bodies.iter().collect::<std::collections::HashSet<_>>().len() as f64;
-    let ram = w.shot_states(gpu).first().map_or(0.0, |(_, v, _)| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt());
+    let shot = w.shot_states(gpu).first().map(|(p, v, _)| (*p, *v));
+    let (shot_p, shot_v) = (shot.map(|s| s.0), shot.map(|s| s.1));
+    let ram = shot_v.map_or(0.0, |v| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt());
     // FNV-1a of the bonds' states and the chunks' bodies.
     let mut h: u64 = 0xcbf29ce484222325;
     for b in w.fracture.bonds_intact(gpu).iter().map(|&b| b as u32).chain(bodies.iter().copied()) {
@@ -627,12 +699,45 @@ fn run_fracture_gpu(gpu: &stress_gpu::gpu::Gpu, scene: &Scene) -> Run {
     let wall = w.tables.chunk_body.first().map_or(0, |&b| b as usize);
     let record = w.fracture.strike_records(gpu).get(wall).copied().unwrap_or_default();
     let fracture = serde_json::json!({
-        "profile": profile.name(), "error": c.error, "pieces": c.pieces,
+        "profile": profile.name(), "options": format!("{options:?}"), "error": c.error, "pieces": c.pieces,
         "strikes": {"bounce": c.bounces, "crater": c.craters, "spall": c.spalls, "perforate": c.perforations},
         "peak_utilization": c.peak_utilization,
         "last_strike": {"thickness": record.thickness, "ballistic_speed": record.ballistic_speed, "residual_speed": record.residual_speed, "outcome": record.outcome},
+        "section_bending": std::env::var("STRESS_BLAST_SECTION_BENDING").is_ok_and(|v| v == "1"),
+        // The shot as launched: a sphere of this radius and mass (a box impactor stands in
+        // as the sphere of its smallest half extent).
+        "shot": {"radius": radius, "mass": mass, "box_as_sphere": box_shot},
     });
-    Run { frames, waits: Vec::new(), ram, fragments, broken: c.broken as f64, redone: 0, unverified: 0, profile: fracture, metrics: serde_json::Value::Null, digest: format!("{h:016x}") }
+    let mut fracture = fracture;
+    if let Some(e) = &events {
+        // The host's events: what the scheduler did, the chunks parked, the bonds the removals
+        // cut (in the broken count, as the fracture counts them: `broken_bonds` below is
+        // without them, as the reference counts its bonds), the error bits.
+        fracture["host_events"] = serde_json::json!({"log": e.log, "parked": parked, "bonds_cut": cut, "error": host_error});
+    }
+    // Each scene chunk's body (the fracture world's chunks are the scene's, structure by
+    // structure: `tables.chunk_count` of them), for the damage class.
+    let mut fragment = Vec::with_capacity(scene.bodies.len());
+    let mut k = 0usize;
+    for b in &scene.bodies {
+        fragment.push(bodies.get(k..k + b.chunks.len()).map(|f| f.iter().map(|&x| x as i64).collect::<Vec<_>>()).unwrap_or_default());
+        k += b.chunks.len();
+    }
+    if let Some(e) = &events {
+        // A removed chunk is no fragment (the reference's -1).
+        let mut k = 0;
+        for f in fragment.iter_mut() {
+            for x in f.iter_mut() {
+                if e.removed().contains(&(k as u32)) {
+                    *x = -1;
+                }
+                k += 1;
+            }
+        }
+    }
+    let damage = if k == bodies.len() { stress_rubble::bench_sets::damage(scene, &fragment) } else { None };
+    let lost = sampler.map(|s| s.finish(scene));
+    Run { frames, waits: Vec::new(), ram, shot_v, shot_p, fragments, broken: c.broken as f64 - cut as f64, redone: 0, unverified: 0, profile: fracture, metrics: serde_json::Value::Null, digest: format!("{h:016x}"), damage, lost }
 }
 
 #[cfg(feature = "gpu")]
@@ -784,6 +889,8 @@ fn run_rubble_gpu(gpu: &stress_gpu::gpu::Gpu, scene: &Scene, two_devices: bool, 
     w.sync(gpu);
     let o = w.observation();
     let ram = w.solver.impactors.first().map_or(0.0, |i| i.velocity.norm());
+    let shot_v = w.solver.impactors.first().map(|i| i.velocity.to_array());
+    let shot_p = w.solver.impactors.first().map(|i| i.pose.position.to_array());
     let p = &w.solver.profile;
     let profile = serde_json::json!({"build_s": p.build, "gpu_s": p.gpu, "readback_s": p.readback, "download_s": p.download, "split_s": p.split, "encode_s": p.encode,
         "batches": p.batches, "substeps": p.substeps, "resident_frames": w.resident_frames, "coupled_frames": w.coupled_frames, "quiet_clusters": w.solver.quiet_count(), "host_splits": w.solver.host_splits, "replans": w.solver.replans, "resumed_halts": w.solver.resumed_halts, "tail_s": w.tail_seconds, "segment_retries": w.segment_retries, "plan_check": format!("{:?}", w.solver.plan_check), "split_check": format!("{:?}", w.solver.split_check), "spawn_check": format!("{:?}", w.solver.spawn_check), "layout_check": format!("{:?}", w.solver.split_layout_check), "collider_check": format!("{:?}", w.solver.collider_check), "island_check": format!("{:?}", w.solver.island_check),
@@ -807,7 +914,8 @@ fn run_rubble_gpu(gpu: &stress_gpu::gpu::Gpu, scene: &Scene, two_devices: bool, 
         std::fs::write(path, serde_json::json!({"u": u, "th": th, "v": v, "w": wv, "clusters": clusters, "cluster_v": cv, "cluster_w": cw, "cluster_rot": cr, "impactors": imps, "imp_v": iv, "imp_w": iw}).to_string()).expect("dump");
     }
     let metrics = metrics(scene, &o);
-    Run { frames, waits, ram, fragments: o.values["fragments"], broken: o.values["broken_bonds"], redone: w.redone_frames(), unverified: w.unverified_fractures, profile, metrics, digest }
+    let damage = stress_rubble::bench_sets::oracle_fragments(scene, &o).and_then(|f| stress_rubble::bench_sets::damage(scene, &f));
+    Run { frames, waits, ram, shot_v, shot_p, fragments: o.values["fragments"], broken: o.values["broken_bonds"], redone: w.redone_frames(), unverified: w.unverified_fractures, profile, metrics, digest, damage, lost: None }
 }
 
 fn main() {
@@ -820,12 +928,14 @@ fn main() {
     let mut config = "realtime".to_string();
     let mut overrides: Vec<(String, bool)> = Vec::new();
     let mut methods: Vec<(String, bool)> = Vec::new();
+    #[cfg(feature = "gpu")]
+    let mut section_bending: Option<bool> = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--solver" => solver = args.next().expect("--solver NAME"),
             "--only" => only = args.next(),
-            "--set" => set = args.next().expect("--set realtime|accuracy|towns|scale|packs|shots"),
+            "--set" => set = args.next().expect("--set realtime|accuracy|towns|scale|packs|shots|standing|impacts"),
             "--config" => config = args.next().expect("--config LADDER-RUNG"),
             // A model feature on or off on top of the configuration (e.g. crushing=off).
             "--feature" => {
@@ -854,11 +964,30 @@ fn main() {
             }
             "--seconds" => seconds = args.next().and_then(|v| v.parse().ok()).expect("--seconds S"),
             "--repeats" => repeats = args.next().and_then(|v| v.parse().ok()).expect("--repeats N"),
+            // The fracture world's options (`--solver fracture-gpu`; FRACTURE_OPTIONS).
+            #[cfg(feature = "gpu")]
+            flag @ ("--contact-fracture" | "--strike" | "--strike-prediction" | "--impact-response" | "--toi-ccd" | "--crush") => {
+                let v = args.next().unwrap_or_else(|| panic!("{flag} VALUE"));
+                fracture_flag(flag, &v);
+            }
+            // `blast_gpu`'s section bending (a measurement; `threshold::blast_settings` reads
+            // it when the world is made).
+            #[cfg(feature = "gpu")]
+            "--section-bending" => {
+                let v = args.next().expect("--section-bending on|off");
+                section_bending = Some(on_off("--section-bending", &v));
+            }
             other => panic!("unknown argument {other}"),
         }
     }
     if let Some(p) = stress_ref::capability::Profile::parse(&config) {
         let _ = PROFILE.set(p);
+    }
+    #[cfg(feature = "gpu")]
+    if let Some(on) = section_bending {
+        assert!(solver == "fracture-gpu" && config == "blast_gpu", "--section-bending: --solver fracture-gpu --config blast_gpu only (it is that solver's setting)");
+        // Set before any thread starts and before the world is made.
+        std::env::set_var("STRESS_BLAST_SECTION_BENDING", if on { "1" } else { "0" });
     }
     #[cfg(feature = "gpu")]
     let gpu = (solver != "oracle").then(|| stress_gpu::gpu::Gpu::new().expect("GPU"));
@@ -868,36 +997,29 @@ fn main() {
         "towns" => named(towns(seconds)),
         "scale" => named(scale(seconds)),
         "shots" => named(shots(seconds)),
+        "standing" => named(stress_rubble::scenes::standing(seconds)),
+        "impacts" => named(stress_rubble::scenes::impacts(seconds)),
+        // Each scene at its own duration (`--seconds` does not apply).
+        "lost_supports" => named(stress_rubble::lost_supports::lost_supports()),
         "packs" if !pack_paths.is_empty() => packs_at(&pack_paths, seconds),
         "packs" => packs(seconds),
         _ => named(regimes(seconds)),
     };
     for (name, scene) in list {
-        if only.as_ref().is_some_and(|o| *o != name) {
+        if only.as_ref().is_some_and(|o| !o.split(',').any(|o| o == name)) {
             continue;
         }
-        let (mut scene, islands) = ladder(scene, &config);
-        // STRESS_BENCH_FRAME_DT=s: the frame's duration (a measurement: how the quasi-static
-        // loads' averaging window bears on an impact).
-        if let Some(dt) = std::env::var("STRESS_BENCH_FRAME_DT").ok().and_then(|v| v.parse().ok()) {
-            scene.sim.frame_dt = dt;
-        }
-        // STRESS_BENCH_STRESS_SAFETY=x: the bond network's step safety (a measurement).
-        if let Some(x) = std::env::var("STRESS_BENCH_STRESS_SAFETY").ok().and_then(|v| v.parse().ok()) {
-            scene.sim.stress_courant_safety = Some(x);
-        }
-        for (n, on) in &overrides {
-            scene.sim.features.set(n, *on).unwrap_or_else(|e| panic!("--feature: {e}"));
-        }
-        for (n, on) in &methods {
-            scene.sim.methods.set(n, *on).unwrap_or_else(|e| panic!("--method: {e}"));
-        }
+        let (scene, islands) = prepare(scene, &config, &overrides, &methods);
         let _ = islands;
+        let sampled = set == "lost_supports";
         for repeat in 0..repeats.max(1) {
             // A run that panics (an engine failure) is reported as failed and the next
             // scene runs, so one failing rung still reports the others.
             let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match solver.as_str() {
-                "oracle" => run_oracle(&scene),
+                "oracle" => {
+                    let r = stress_rubble::bench_sets::run_oracle_sampled(&scene, sampled);
+                    Run { frames: r.frames, waits: Vec::new(), ram: r.ram, shot_v: r.shot_v, shot_p: r.shot_p, fragments: r.fragments, broken: r.broken, redone: r.redone, unverified: 0, profile: serde_json::Value::Null, metrics: r.metrics, digest: r.digest, damage: r.damage, lost: r.lost }
+                }
                 #[cfg(feature = "gpu")]
                 "rubble-gpu" => run_rubble_gpu(gpu.as_ref().unwrap(), &scene, false, true, islands),
                 #[cfg(feature = "gpu")]
@@ -905,7 +1027,7 @@ fn main() {
                 #[cfg(feature = "gpu")]
                 "rubble-gpu-2dev" => run_rubble_gpu(gpu.as_ref().unwrap(), &scene, true, false, islands),
                 #[cfg(feature = "gpu")]
-                "fracture-gpu" => run_fracture_gpu(gpu.as_ref().unwrap(), &scene),
+                "fracture-gpu" => run_fracture_gpu(gpu.as_ref().unwrap(), &scene, sampled),
                 other => panic!("unknown solver {other} (rubble-gpu needs --features gpu)"),
             }));
             let run = match run {
@@ -916,11 +1038,13 @@ fn main() {
                     continue;
                 }
             };
-            println!(
-                "{}",
-                serde_json::json!({"solver": solver, "config": config, "features": overrides.iter().map(|(n, on)| format!("{n}={}", if *on { "on" } else { "off" })).collect::<Vec<_>>(), "regime": name, "repeat": repeat, "seconds": seconds, "frame_dt": scene.sim.frame_dt,
-                    "frame_ms": run.frames, "frame_wait_ms": run.waits, "engine_ms": stress_rubble::profile::take(), "ram": run.ram, "fragments": run.fragments, "broken_bonds": run.broken, "redone_frames": run.redone, "unverified_fractures": run.unverified, "profile": run.profile, "metrics": run.metrics, "digest": run.digest})
-            );
+            let mut line = serde_json::json!({"solver": solver, "config": config, "features": overrides.iter().map(|(n, on)| format!("{n}={}", if *on { "on" } else { "off" })).collect::<Vec<_>>(), "regime": name, "repeat": repeat, "seconds": seconds, "frame_dt": scene.sim.frame_dt,
+                    "frame_ms": run.frames, "frame_wait_ms": run.waits, "engine_ms": stress_rubble::profile::take(), "ram": run.ram, "shot_v0": stress_rubble::bench_sets::shot_v0(&scene), "shot_v": run.shot_v, "shot_depth": run.shot_p.and_then(|p| stress_rubble::bench_sets::shot_depth(&scene, p)), "fragments": run.fragments, "broken_bonds": run.broken, "redone_frames": run.redone, "unverified_fractures": run.unverified, "profile": run.profile, "metrics": run.metrics, "damage": run.damage, "digest": run.digest});
+            // The lost-support record only on its set's lines (every other line as before).
+            if let Some(lost) = run.lost {
+                line["lost"] = lost;
+            }
+            println!("{line}");
         }
     }
 }

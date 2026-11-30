@@ -196,6 +196,7 @@ pub fn compile_entries_to(
         out,
         out_ext: "",
         reflection: None,
+        base: None,
     }
     .run()
 }
@@ -219,9 +220,21 @@ pub(crate) struct Slangc<'a> {
     pub(crate) out_ext: &'a str,
     /// Slang's reflection JSON, written beside the output and cached with it.
     pub(crate) reflection: Option<&'a Path>,
+    /// The directory slangc runs in and is given paths relative to. None: the Slang
+    /// tree's root above the source ([`slang_base`]). Sources outside a `slang`
+    /// directory (the stress solver's shaders) name theirs, so their output is the
+    /// same in every checkout too.
+    pub(crate) base: Option<&'a Path>,
 }
 
 impl Slangc<'_> {
+    fn base_dir(&self) -> Option<PathBuf> {
+        match self.base {
+            Some(b) => b.canonicalize().ok(),
+            None => slang_base(self.source),
+        }
+    }
+
     pub(crate) fn run(&self) -> Result<()> {
         let slangc = find_slangc()?;
         if let Some(parent) = self.out.parent() {
@@ -238,7 +251,7 @@ impl Slangc<'_> {
 
     /// slangc itself, for this compile (no cache).
     pub(crate) fn spawn(&self, slangc: &Path) -> Result<()> {
-        let base = slang_base(self.source);
+        let base = self.base_dir();
         let mut cmd = Command::new(slangc);
         if let Some(b) = &base {
             cmd.current_dir(b);
@@ -276,7 +289,7 @@ impl Slangc<'_> {
 
     /// The compile's place in the per-compile cache (None: not cached).
     pub(crate) fn cache_entry(&self, slangc: &Path) -> Option<PathBuf> {
-        let base = slang_base(self.source);
+        let base = self.base_dir();
         let mut kind = self.target.to_string();
         if self.reflection.is_some() {
             kind.push_str("+reflection-json");
@@ -440,9 +453,10 @@ fn trim_cache(dir: &Path) {
 /// A key of everything one compile's output depends on: slangc itself (path, size,
 /// modification time), its arguments, and the names (relative to the Slang root,
 /// as slangc is given them) and bytes of the source and of every file it reaches by
-/// `#include "..."`. None (no cache for this compile) when a file in that closure
-/// uses `import` or `__include`, whose modules slangc finds by its own search: such a
-/// compile runs every time.
+/// `#include "..."` or `import name;`. None (no cache for this compile) when a file
+/// in that closure uses `__include`, or imports a module that is not beside it or in
+/// an include directory (slangc finds those by its own search): such a compile runs
+/// every time.
 fn compile_key(
     slangc: &Path,
     source: &Path,
@@ -516,59 +530,6 @@ fn compile_key(
     Some(format!("{:016x}{:016x}", hash(1), hash(2)))
 }
 
-/// The paths and texts of `source` and of every file it reaches by `#include "..."`
-/// (None: a file missing, or one that uses `import` / `__include`). With `known`, an
-/// include inside an `#ifdef NAME` block whose NAME is not in `known` is not followed.
-pub(crate) fn include_closure(
-    source: &Path,
-    include_dirs: &[&Path],
-    known: Option<&std::collections::HashSet<String>>,
-) -> Option<Vec<(PathBuf, String)>> {
-    let mut files = vec![source.canonicalize().ok()?];
-    let mut texts = Vec::new();
-    let mut at = 0;
-    while at < files.len() {
-        let file = files[at].clone();
-        at += 1;
-        let text = std::fs::read_to_string(&file).ok()?;
-        // Per open conditional: whether its block may be compiled.
-        let mut open: Vec<bool> = Vec::new();
-        for line in text.lines() {
-            let line = line.trim_start();
-            if line.starts_with("import ") || line.starts_with("__include") || line.starts_with("__import") {
-                return None;
-            }
-            if let Some(rest) = line.strip_prefix("#ifdef") {
-                let name = rest.split_whitespace().next().unwrap_or("");
-                open.push(known.is_none_or(|k| k.contains(name)));
-            } else if line.starts_with("#if") {
-                open.push(true);
-            } else if line.starts_with("#else") || line.starts_with("#elif") {
-                if let Some(last) = open.last_mut() {
-                    *last = true;
-                }
-            } else if line.starts_with("#endif") {
-                open.pop();
-            }
-            let Some(rest) = line.strip_prefix("#include") else { continue };
-            if open.iter().any(|live| !live) {
-                continue;
-            }
-            let name = rest.trim().strip_prefix('"')?.split('"').next()?;
-            // Relative to the including file, then to the include directories.
-            let found = std::iter::once(file.parent()?.join(name))
-                .chain(include_dirs.iter().map(|d| d.join(name)))
-                .find(|p| p.is_file())?;
-            let found = found.canonicalize().ok()?;
-            if !files.contains(&found) {
-                files.push(found);
-            }
-        }
-        texts.push((file, text));
-    }
-    Some(texts)
-}
-
 /// Compile every `(source_rel, entry)` pair into `out_dir/<entry>.<ext>`.
 pub fn compile_entries(
     slang_root: &Path,
@@ -596,6 +557,9 @@ pub fn report_slangc_for_cargo() {
         println!("cargo:warning=using slangc at {}", p.display());
     }
 }
+
+mod closure;
+pub(crate) use closure::include_closure;
 
 /// Slang → MSL with the browser's `ENGINE_WGSL` buffer layout, so one host
 /// buffer set and one command list serve WebGPU and native Metal. Slang assigns
@@ -649,17 +613,35 @@ pub mod cuda_layout {
         defines: &[(&str, &str)],
     ) -> Result<CudaKernel> {
         let _ = slangc;
-        let reflection = dest.with_extension("json");
         let include_dirs = [root.join("physics"), root.join("kernels")];
+        compile_kernel_at(None, &include_dirs.iter().map(PathBuf::as_path).collect::<Vec<_>>(), source, entry, dest, defines)
+    }
+
+    /// [`compile_kernel_with_defines`] for a source outside the engine's Slang tree:
+    /// its own include directories (where its `import`s and `#include`s are found),
+    /// and `base`, the directory slangc runs in and is given paths relative to, so the
+    /// CUDA text (its `#line` directives name the files) and with it the fatbin
+    /// cache's key are the same in every checkout. `None`: the nearest `slang`
+    /// directory above the source.
+    pub fn compile_kernel_at(
+        base: Option<&Path>,
+        include_dirs: &[&Path],
+        source: &Path,
+        entry: &str,
+        dest: &Path,
+        defines: &[(&str, &str)],
+    ) -> Result<CudaKernel> {
+        let reflection = dest.with_extension("json");
         super::Slangc {
             source,
             entries: &[(entry, "compute")],
             target: "cuda",
-            include_dirs: &include_dirs.iter().map(PathBuf::as_path).collect::<Vec<_>>(),
+            include_dirs,
             defines,
             out: dest,
             out_ext: "cu",
             reflection: Some(&reflection),
+            base,
         }
         .run()
         .with_context(|| format!("slangc {entry}"))?;

@@ -14,6 +14,8 @@ on:
       - engine/crates/engine-kernel-manifest/**
       - engine/crates/engine-schema/**
       - engine/crates/engine-slang-build/**
+      - engine/stress-oracle/crates/stress-gpu/shaders/**
+      - engine/stress-oracle/crates/stress-layout/**
       - engine/tools/cuda/**
       - engine/tools/modal/**
       - .github/workflows/engine-cuda.yml
@@ -26,6 +28,8 @@ on:
       - engine/crates/engine-kernel-manifest/**
       - engine/crates/engine-schema/**
       - engine/crates/engine-slang-build/**
+      - engine/stress-oracle/crates/stress-gpu/shaders/**
+      - engine/stress-oracle/crates/stress-layout/**
       - engine/tools/cuda/**
       - engine/tools/modal/**
       - .github/workflows/engine-cuda.yml
@@ -72,7 +76,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Inputs fingerprint
         id: fp
-        run: echo "key=engine-cuda-green-${{ inputs.gpu || 'T4' }}-${{ inputs.perf || false }}-${{ hashFiles('engine/slang/**', 'engine/crates/engine-cuda/**', 'engine/crates/engine-exec/**', 'engine/crates/engine-kernel-manifest/**', 'engine/crates/engine-schema/**', 'engine/crates/engine-slang-build/**', 'engine/tools/cuda/**', 'engine/tools/modal/**') }}" >> "$GITHUB_OUTPUT"
+        run: echo "key=engine-cuda-green-${{ inputs.gpu || 'T4' }}-${{ inputs.perf || false }}-${{ hashFiles('engine/slang/**', 'engine/crates/engine-cuda/**', 'engine/crates/engine-exec/**', 'engine/crates/engine-kernel-manifest/**', 'engine/crates/engine-schema/**', 'engine/crates/engine-slang-build/**', 'engine/stress-oracle/crates/stress-gpu/shaders/**', 'engine/stress-oracle/crates/stress-layout/**', 'engine/tools/cuda/**', 'engine/tools/modal/**') }}" >> "$GITHUB_OUTPUT"
       - name: Already green for these inputs?
         id: green
         uses: actions/cache/restore@v4
@@ -122,7 +126,8 @@ jobs:
           echo "runner: $(nproc) cores, $(free -m | awk 'NR==2{print $2}') MB"
           mkdir -p "$ENGINE_CUDA_FATBIN_CACHE" && touch "$RUNNER_TEMP/fatbins-start"
           echo "fatbin cache: $(find "$ENGINE_CUDA_FATBIN_CACHE" -name '*.fatbin' | wc -l) entries restored"
-          cargo test -p engine-cuda --release
+          # With the fracture world's kernels and host (feature `stress`).
+          cargo test -p engine-cuda --release --features stress
           echo "fatbin cache: $(find "$ENGINE_CUDA_FATBIN_CACHE" -name '*.fatbin' -newer "$RUNNER_TEMP/fatbins-start" | wc -l) entries used or added"
       - name: Save fatbin cache
         if: always() && steps.green.outputs.cache-hit != 'true'
@@ -140,7 +145,7 @@ jobs:
         if: steps.green.outputs.cache-hit != 'true'
         run: |
           python3 -m pip install --quiet modal==1.6.2  # same pin as engine/tools/modal/modal.sh
-          python3 engine/tools/modal/cuda_tests.py --package cuda-tests.tar.gz
+          ENGINE_CUDA_TEST_FEATURES=stress python3 engine/tools/modal/cuda_tests.py --package cuda-tests.tar.gz
           ls -lh cuda-tests.tar.gz
       # Pushes to main, a PR labelled `cuda`, or a manual run spend GPU time.
       # The step always runs so a skipped GPU run says why (annotation + summary).

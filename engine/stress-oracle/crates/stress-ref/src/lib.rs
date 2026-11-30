@@ -52,5 +52,8 @@ pub mod showcases;
 pub mod snapshot;
 pub mod solver;
 pub mod statics;
+pub mod strike_plug;
+pub mod strike_response;
+pub mod strike_verdict;
 pub mod structure;
 pub mod world;

@@ -361,6 +361,46 @@ fn cudasim_pipelined_matches_waiting() {
     }
 }
 
+/// A hook at the plan's `"warm"` phase (`step_submit_with`, where the fracture world's
+/// in-step contact fracture goes): called once in every step that runs, with the next
+/// step's contact rows where `next_contact_offset` said, and a hook that queues nothing
+/// leaves the trajectory as `step_submit`'s, word for word. A phase the plan does not
+/// have is never called.
+#[test]
+fn cudasim_warm_hook_is_called_once_a_step_and_changes_nothing() {
+    if !gpu() {
+        return;
+    }
+    let (mut plain, _) = columns(16, false);
+    let (mut hooked, _) = columns(16, false);
+    let (mut calls, mut missing) = (0u32, 0u32);
+    let mut offsets = Vec::new();
+    for _ in 0..40 {
+        plain.step_submit().expect("submit");
+        let next = hooked.next_contact_offset();
+        let ran = hooked
+            .step_submit_with("warm", &mut |sim| {
+                calls += 1;
+                // Inside the step the halves have not swapped yet.
+                assert_eq!(sim.next_contact_offset(), next);
+                Ok(())
+            })
+            .expect("submit");
+        assert!(ran, "the columns are awake: every step runs its hook");
+        assert_eq!(hooked.last_contact_offset(), next, "the step's rows are where the hook read them");
+        offsets.push(next);
+    }
+    assert_eq!(calls, 40);
+    assert!(offsets.windows(2).all(|w| w[0] != w[1]), "the contact halves swap every step");
+    let ran = hooked.step_submit_with("no such phase", &mut |_| { missing += 1; Ok(()) }).expect("submit");
+    plain.step_submit().expect("submit");
+    assert!(!ran && missing == 0);
+    plain.drain().expect("drain");
+    hooked.drain().expect("drain");
+    let (a, b) = (plain.download_bodies(), hooked.download_bodies());
+    assert_eq!(bytemuck::cast_slice::<BodyState, u32>(&a), bytemuck::cast_slice::<BodyState, u32>(&b));
+}
+
 /// Indirect commands with their counts read on the GPU (`{entry}_gs`, the default)
 /// against the host reading them back: the same columns stepped both ways. Every word
 /// of the bodies, counters, colouring and indirect slots is equal at each checkpoint

@@ -343,6 +343,10 @@ pub struct ThresholdWorld {
     /// for a host's dust; [`Self::take_crush_events`] drains them. A frame whose counters
     /// found no free ring slot is not read, so this can miss events (never the physics).
     crush_events: Vec<(u64, fracture::CrushEvent)>,
+    /// Each frame's ingest merge and fracture frame behind the quiet gate
+    /// (`GpuFracture::encode_frame_merged`, as engine-world's `World` runs them; one substep,
+    /// no own rows). Off (the default): the merge, then the frame (`encode_frame`).
+    pub gated: bool,
 }
 
 const RING: usize = 4;
@@ -393,8 +397,48 @@ impl ThresholdWorld {
         ThresholdWorld::with_options(gpu, scene, shot_radius, shot_mass, profile, FractureOptions { contact, ..FractureOptions::default() })
     }
 
+    /// The world of `scene` under `profile` with the scene's first impactor launched at the
+    /// start as its shot (its sphere's radius, or a box's smallest half extent, and its
+    /// mass; the shots' material steel when the scene has no "projectile"): stress_bench's
+    /// `--solver fracture-gpu` and the portable fixtures' scenes.
+    pub fn with_first_shot(gpu: &Gpu, scene: &Scene, profile: Profile) -> Result<ThresholdWorld, String> {
+        ThresholdWorld::with_impactors(gpu, scene, profile, FractureOptions::default(), false)
+    }
+
+    /// [`Self::with_first_shot`] with `options` (chunk crushing, ...), and with `all` every
+    /// impactor of the scene launched at the start, in order (the shots made the first's
+    /// size: radius and mass), not the first alone (the portable fixtures' scenes).
+    pub fn with_impactors(gpu: &Gpu, scene: &Scene, profile: Profile, options: FractureOptions, all: bool) -> Result<ThresholdWorld, String> {
+        ThresholdWorld::with_impactors_host(gpu, scene, profile, options, all, None)
+    }
+
+    /// [`Self::with_impactors`], taking the host's events when `host` is set (chunk removal,
+    /// supports, per-chunk loads: `crate::host_events`; opt-in, off in every other maker).
+    pub fn with_impactors_host(gpu: &Gpu, scene: &Scene, profile: Profile, options: FractureOptions, all: bool, host: Option<fracture::HostTables>) -> Result<ThresholdWorld, String> {
+        let shot = scene.impactors.first();
+        let (radius, mass) = shot.map_or((0.1, 1.0), |i| {
+            let r = match i.shape {
+                stress_ref::scene::ImpactorShape::Sphere { radius } => radius,
+                stress_ref::scene::ImpactorShape::Box { half_extents } => half_extents.iter().copied().fold(f64::INFINITY, f64::min),
+            };
+            (r, i.mass)
+        });
+        let mut s = scene.clone();
+        s.materials.entry("projectile".into()).or_insert_with(stress_ref::builders::elastic_steel);
+        let mut w = ThresholdWorld::with_options_host(gpu, &s, radius, mass, profile, options, host)?;
+        for i in scene.impactors.iter().take(if all { usize::MAX } else { 1 }) {
+            w.launch(gpu, i);
+        }
+        Ok(w)
+    }
+
     /// [`Self::with_contact_fracture`] with [`FractureOptions`].
     pub fn with_options(gpu: &Gpu, scene: &Scene, shot_radius: f64, shot_mass: f64, profile: Profile, options: FractureOptions) -> Result<ThresholdWorld, String> {
+        ThresholdWorld::with_options_host(gpu, scene, shot_radius, shot_mass, profile, options, None)
+    }
+
+    /// [`Self::with_options`], taking the host's events when `host` is set.
+    pub fn with_options_host(gpu: &Gpu, scene: &Scene, shot_radius: f64, shot_mass: f64, profile: Profile, options: FractureOptions, host: Option<fracture::HostTables>) -> Result<ThresholdWorld, String> {
         let crush = options.crush;
         let setup = ProfileSetup::new(profile, &options)?;
         let contact_sweeps = setup.contact_sweeps;
@@ -584,6 +628,7 @@ impl ThresholdWorld {
             table[sh.collider as usize] = ColliderInfo { a: [NONE, sh.body, KIND_BODY, 0], b: [shot_mass as f32, projectile.youngs_modulus as f32, shot_radius as f32, 0.0] };
         }
         let ingest = EngineIngest::new(gpu, capacity.max_contacts, 1, capacity.max_bodies, chunk_count as u32, &table);
+        t.host = host;
         let mut fracture = GpuFracture::new(gpu, &t, &engine.engine_buffers_now(), &ingest)?;
         if let Some(blast) = &blast {
             fracture.set_blast(gpu, blast.frame(gpu, scene.gravity)?)?;
@@ -614,7 +659,7 @@ impl ThresholdWorld {
             })
             .collect();
         let mirror = world.solver.clone();
-        Ok(ThresholdWorld { profile, mirror, scene: scene.clone(), engine, ingest, fracture, tables: t, chunk_of, frame_dt: scene.sim.frame_dt, frame: 0, shots, fired: 0, ring, ring_next: 0, last: ThresholdStats::default(), initial_bodies: m.clusters.len() as u32, phases: Vec::new(), frame_timer: stress_gpu::frame_timer::FrameTimer::new(gpu, "threshold frame"), gpu_frame_ms: None, ground_modulus, projectile_modulus: projectile.youngs_modulus, shot_radius, strikes, bond_source, predict_strikes, contact_sweeps, crush_events: Vec::new() })
+        Ok(ThresholdWorld { profile, mirror, scene: scene.clone(), engine, ingest, fracture, tables: t, chunk_of, frame_dt: scene.sim.frame_dt, frame: 0, shots, fired: 0, ring, ring_next: 0, last: ThresholdStats::default(), initial_bodies: m.clusters.len() as u32, phases: Vec::new(), frame_timer: stress_gpu::frame_timer::FrameTimer::new(gpu, "threshold frame"), gpu_frame_ms: None, ground_modulus, projectile_modulus: projectile.youngs_modulus, shot_radius, strikes, bond_source, predict_strikes, contact_sweeps, crush_events: Vec::new(), gated: false })
     }
 
     /// Launch a shot (`desc`: the stress frame, its pose and velocity): its record written
@@ -685,6 +730,15 @@ impl ThresholdWorld {
         self.contact_sweeps
     }
 
+    /// The engine's parameters each frame: a step of the frame's length, the resident
+    /// frame's speculative contact range (`ResidentEngine::step_resident`).
+    pub fn frame_params(&self) -> engine_schema::AvbdParams {
+        let mut params = self.engine.sim.params();
+        params.dt = self.frame_dt as f32;
+        params.contact_offset = 0.01;
+        params
+    }
+
     /// One frame: rubble's step, its contacts ingested, the loads, breaks and splits. One
     /// submission; nothing waited for.
     pub fn step_frame(&mut self, gpu: &Gpu) -> Result<(), String> {
@@ -714,10 +768,7 @@ impl ThresholdWorld {
         }
         let e = self.engine.engine_buffers_now();
         self.ingest.begin_frame(&mut enc, &e);
-        let mut params = self.engine.sim.params();
-        params.dt = self.frame_dt as f32;
-        // The resident frame's speculative contact range (`ResidentEngine::step_resident`).
-        params.contact_offset = 0.01;
+        let params = self.frame_params();
         self.engine.sim.set_params(params);
         // `STRESS_THRESHOLD_SUBMIT=1` (a diagnostic): rubble's step its own submission.
         if std::env::var("STRESS_THRESHOLD_SUBMIT").is_ok_and(|v| v == "1") {
@@ -736,10 +787,15 @@ impl ThresholdWorld {
         mark("rubble step", &mut enc, &mut self.phases);
         let e = self.engine.engine_buffers_now();
         self.ingest.substep(gpu, &mut enc, &e, self.engine.sim.last_contact_offset(), 0, self.frame_dt);
-        self.ingest.merge(gpu, &mut enc, &e, 1);
-        mark("ingest", &mut enc, &mut self.phases);
-        self.fracture.encode_frame(gpu, &mut enc, self.engine.sim.steps_done());
-        mark("fracture", &mut enc, &mut self.phases);
+        if self.gated {
+            self.fracture.encode_frame_merged(gpu, &mut enc, self.engine.sim.steps_done(), &self.ingest, &e, 1, None);
+            mark("ingest and fracture", &mut enc, &mut self.phases);
+        } else {
+            self.ingest.merge(gpu, &mut enc, &e, 1);
+            mark("ingest", &mut enc, &mut self.phases);
+            self.fracture.encode_frame(gpu, &mut enc, self.engine.sim.steps_done());
+            mark("fracture", &mut enc, &mut self.phases);
+        }
         self.frame += 1;
         // The counters into the ring's next free slot (a read when the host polls).
         let slot = self.ring_next;
@@ -936,6 +992,12 @@ impl ThresholdWorld {
         load_path_network(&self.tables, &bonds)
     }
 
+    /// Each table bond's reference bond (its strength, geometry and stiffness), in table
+    /// order: the host's twins judge the GPU's verdicts by them.
+    pub fn bond_laws(&self) -> Vec<&stress_ref::solver::RtBond> {
+        self.bond_source.iter().map(|&(s, i)| &self.mirror.bonds[s][i]).collect()
+    }
+
     /// Shots launched so far.
     pub fn fired(&self) -> usize {
         self.fired
@@ -1120,6 +1182,14 @@ fn blast_settings() -> Result<stress_ref::blast_bond::BlastSettings, String> {
     };
     if let Ok(t) = std::env::var("STRESS_BLAST_FORCE_TOL") {
         s.force_tolerance = t.parse().map_err(|_| format!("STRESS_BLAST_FORCE_TOL={t}: expected a number"))?;
+    }
+    // `STRESS_BLAST_SECTION_BENDING=1` (a measurement, off by default): bending and twist
+    // from each bond's own section (`BlastSettings::section_bending`: the square patch
+    // `6 M / a^3` for a bond without an authored section) instead of the capped gain.
+    match std::env::var("STRESS_BLAST_SECTION_BENDING").as_deref() {
+        Err(_) | Ok("0") => {}
+        Ok("1") => s.section_bending = true,
+        Ok(other) => return Err(format!("STRESS_BLAST_SECTION_BENDING={other}: expected 0 or 1")),
     }
     Ok(s)
 }
