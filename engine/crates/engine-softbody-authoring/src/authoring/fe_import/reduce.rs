@@ -353,7 +353,9 @@ fn structure_seeds(cls: &Classification, index: &CutIndex, outer: &[Vec<DVec3>],
         let most = (super::members::SIDE_SHARE * budget.count(g).unwrap_or(0) as f64) as usize;
         let kept = super::members::within(super::members::side_seeds(sf), most);
         if std::env::var("FE_SIDE_DEBUG").is_ok() && !kept.is_empty() {
-            eprintln!("side frame: group {} {} seeds kept of {}", cls.groups[g].name, kept.len(), super::members::side_seeds(sf).len());
+            let og = summary::Grid::new(outer[g].clone(), 0.05);
+            let at = |r: f64| super::members::side_seeds(sf).iter().filter(|p| og.dist(p.0, 0.2) <= r).count();
+            eprintln!("side frame: group {} {} seeds kept of {} (within 2 cm of the outer surface {}, within 10 cm {})", cls.groups[g].name, kept.len(), super::members::side_seeds(sf).len(), at(0.02), at(0.10));
         }
         for (p, t) in kept {
             seeds[g].push(p);
@@ -375,27 +377,38 @@ pub const BOLT_SHARE: f64 = 0.15;
 fn share_bolts(cls: &Classification, seeds: &mut [Vec<DVec3>], tags: &[Vec<String>], on: bool) -> (Vec<f64>, usize) {
     let (mut dist, mut shared) = (Vec::new(), 0);
     for (g, gr) in cls.groups.iter().enumerate() {
-        if !matches!(gr.kind, Kind::Body | Kind::Frame) {
-            continue;
-        }
-        let members: Vec<DVec3> = (0..seeds[g].len()).filter(|&k| tags[g][k].starts_with("member")).map(|k| seeds[g][k]).collect();
-        for k in 0..seeds[g].len() {
-            if tags[g][k] != "bumper bolts" {
-                continue;
-            }
-            let p = seeds[g][k];
-            let q = DVec3::new(p.x.abs(), p.y, p.z);
-            let best = members.iter().copied().min_by(|a, b| a.distance(q).total_cmp(&b.distance(q)));
-            let e = best.map_or(f64::INFINITY, |m| m.distance(q));
-            dist.push(e);
-            if let (true, Some(m)) = (on && e <= BOLT_SHARE, best) {
-                seeds[g][k] = DVec3::new(if p.x < 0.0 { -m.x } else { m.x }, m.y, m.z);
-                shared += 1;
-            }
+        if matches!(gr.kind, Kind::Body | Kind::Frame) {
+            let (e, n) = share_bolts_in(&mut seeds[g], &tags[g], on);
+            dist.extend(e);
+            shared += n;
         }
     }
     if std::env::var("FE_NODE_USE").is_ok() {
         eprintln!("bolt sites on the body or frame: {} (to the nearest member seed, m: {:?}); shared {shared}", dist.len(), dist.iter().map(|x| (x * 100.0).round() / 100.0).collect::<Vec<_>>());
+    }
+    (dist, shared)
+}
+
+/// [`share_bolts`] on one group's seeds and their tags (`"bumper bolts"`, `"member ..."`): a
+/// bolt seed within [`BOLT_SHARE`] of the nearest member seed (either side: members are seeded
+/// on the left half) moves onto it, on the bolt's own side. Returns each bolt seed's distance to
+/// its nearest member seed and how many moved.
+pub fn share_bolts_in(seeds: &mut [DVec3], tags: &[String], on: bool) -> (Vec<f64>, usize) {
+    let (mut dist, mut shared) = (Vec::new(), 0);
+    let members: Vec<DVec3> = (0..seeds.len()).filter(|&k| tags[k].starts_with("member")).map(|k| seeds[k]).collect();
+    for k in 0..seeds.len() {
+        if tags[k] != "bumper bolts" {
+            continue;
+        }
+        let p = seeds[k];
+        let q = DVec3::new(p.x.abs(), p.y, p.z);
+        let best = members.iter().copied().map(|m| DVec3::new(m.x.abs(), m.y, m.z)).min_by(|a, b| a.distance(q).total_cmp(&b.distance(q)));
+        let e = best.map_or(f64::INFINITY, |m| m.distance(q));
+        dist.push(e);
+        if let (true, Some(m)) = (on && e <= BOLT_SHARE, best) {
+            seeds[k] = DVec3::new(if p.x < 0.0 { -m.x } else { m.x }, m.y, m.z);
+            shared += 1;
+        }
     }
     (dist, shared)
 }

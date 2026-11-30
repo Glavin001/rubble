@@ -3,7 +3,7 @@
 Written 2026-11-29 for whoever continues the converter from public finite-element (LS-DYNA)
 vehicle models to Rubble node-beam cars. Read this first, then `engine/docs/fe-import.md`
 (how it works) and `engine/docs/fe-import-rules.md` (the rulebook; section 12 records every
-measurement, decision and rejected attempt, newest entries last by letter: 12.s to 12.ae).
+measurement, decision and rejected attempt, newest entries last by letter: 12.s to 12.af).
 
 ## The goal
 
@@ -110,6 +110,11 @@ Measured again 2026-11-30 on `fe/budget2` with the defaults (byte for byte the s
 | Rogue | N9 C1 C9 Y1 P16 | 3.43 mm | 0.747-0.762 | 54.4-54.9 | 0.213-0.215 |
 | Silverado | N6 B3 C1 Y1 Y5 | 22.8 mm | 0.765-0.782 | 71.2-71.5 | 0.218-0.227 |
 
+Measured again 2026-11-30 on `fe/shellskin` with the defaults (byte for byte the same cars;
+park 1 s 1.44, 1.78, 6.36, 3.43, 22.8 mm; S11 median crush 0.61, 0.66, 0.87, 0.75, 0.76 m,
+restitution 0.19, 0.25, 0.20, 0.21, 0.23; energy created a step at a time, largest of four
+runs: 0.0, 15.2, 21.7, 0.0, 7.6 J; rulebook 12.af).
+
 The Camry at the tests' 1,663 kg: 0.589 / 0.609 m, 69.5 / 71.5 ms, 0.21 / 0.20. Every model's
 lightest node is 0.20 kg (mass.rs's floor); the fit's worst ω·h 1.43-1.56 (bound 1.85).
 
@@ -171,6 +176,23 @@ The analysis is `engine/docs/fe-import-camry-nhtsa.md`.
         - The check (doors removed within 2 x doors on) fails on every model with the side
           frame on (Camry 59 / 14 to 423 / 350 mm), the Silverado then parks 481 mm off and a
           Taurus run created 57 J: it stays off.
+        - **One node for structure and skin: measured, it frees no room** (2026-11-30,
+          `fe/shellskin`, rulebook 12.af; `FE_NODE_USE=1` prints it). The patch already takes
+          every structure node on the surface (64-69 of 132 on the Camry after the snap, all in
+          its set, 58 on a triangle); the rest are members 10-20 cm inside the shell (35-59 a
+          model: floor supports, tunnel, rear rails) and 12-30 mount nodes 3-10 cm off it. The
+          skin's need on the placed structure is 92-120 units against shares of 29-33, so the
+          share (what the skin needs, at most 0.2) stays. Giving the cut members the skin's
+          units (`FE_SHELL_SKIN=1`) fails C1 on the Camry (0.110 to 0.138 m) and worsens it on
+          every model (Rogue 0.573 m); the side frame's seeds lie behind the doors (within
+          10 cm of the body's surface: 13, 11, 1, 13, 18 of 34, 27, 16, 34, 32), so its outer
+          row is the door's place, not the body's skin. Bumper bolts: 17-20 sites (14-16 of
+          them the covers' clips), within 0.15 m of a member seed on 0-5; sharing them
+          (`FE_BOLT_SHARE=1`) raised the energy by step (Camry 0 to 8.2 J, Taurus 21.7 to
+          147 J): off. All three switches off, every car byte for byte as before. Next lever,
+          not built: member nodes moved onto the outer surface where their member has an outer
+          wall (sill's lower edge, roof rail, A-pillar), and the covers' clip sites on the
+          fenders' skin nodes.
         - Not done: the box car's welded 150 mm pillars and battery (`make_box_car.py`), and its
           tests (a riding lump's mass and centre exact on the car, the side frame's rows and
           gussets, doors removed within 2 x in the 30 km/h wall). `mass.rs` has a unit test of
@@ -216,7 +238,13 @@ The analysis is `engine/docs/fe-import-camry-nhtsa.md`.
 5. **Skin coverage on the Rogue and Taurus (C1, C9).** These come from the bodies, not the
    covers: too few body nodes on the outer surface behind the rear wheels and at the rear
    doors. Restricting the fill nodes to the outer surface changed nothing (they already sit
-   there), so it needs member and mount nodes placed differently.
+   there), so it needs member and mount nodes placed differently. Measured 2026-11-30
+   (rulebook 12.af): body colliding nodes on a triangle 58, 46, 36, 44, 55 % (Camry, Yaris,
+   Taurus, Rogue, Silverado; the census 88-97 %); structure nodes on the surface 69, 44, 34,
+   42, 69, all already skin nodes; the skin's need on the placed structure 113, 95, 120, 105,
+   92 units against its share of 33, 29, 33, 31, 31. The separate skin is under-provisioned,
+   not spent twice: the gain has to come from structure nodes on the outer surface (members'
+   outer walls) or a share above 0.2, which broke parking before (12.v).
 6. **Glass** (done 2026-11-30; `fe-import.md` "Glass panes", `fe_import/glass.rs`,
    `blender_fe_visual_glass.py`). Every glazed opening is one smooth closed pane on the outer
    glass layer, visual only, bound to its opening's ring of nodes, with a deform group on the

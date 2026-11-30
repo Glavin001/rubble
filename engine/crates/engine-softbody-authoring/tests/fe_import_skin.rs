@@ -468,3 +468,83 @@ fn the_patch_is_mirror_symmetric() {
     // fill and the islands, which are not paired yet): reported, not yet zero
     println!("box car parts with triangles missing their image: {:?}", reduced().report.skin.unmirrored);
 }
+
+/// Rulebook §12.af: a structure node of the body that lies on its outer surface (within 2 cm
+/// of its side, top, underside or bottom) is a skin node: every one is in the body patch's node
+/// set, and at least two thirds of them carry triangles (the box car's body has no separate
+/// surface nodes: its structure is its whole skin).
+#[test]
+fn a_structure_node_on_the_outer_surface_is_a_skin_node() {
+    let shell = &reduced().report.skin.shell;
+    let body = shell.iter().find(|r| r.group == "body").expect("the body's shell-skin row");
+    println!("{body:?}");
+    assert!(body.structure_on > 0, "{body:?}");
+    assert_eq!(body.structure_in_set, body.structure_on, "a structure node on the surface left out of the patch's set");
+    // measured 47 of 68 (2026-11-30): the rest at the patch's seams and repairs
+    assert!(body.structure_on_tri > 0 && 3 * body.structure_on_tri >= 2 * body.structure_on, "structure nodes on the surface without a triangle: {body:?}");
+}
+
+/// The separate surface nodes only fill what the structure leaves uncovered (rulebook §12.af,
+/// `skin_surface::surface_nodes`): with the body's own outer samples as its nodes nothing is
+/// added; with none, the surface gets nodes; with half its nodes kept (every second of the
+/// first pass), fewer than with none.
+#[test]
+fn surface_nodes_only_fill_what_the_structure_leaves() {
+    let s = summary();
+    let cls = fe_import::classify::classify(s, &Default::default()).unwrap();
+    let skin_surface::Outer(side, ..) = skin_surface::outer_samples(s, &cls);
+    let g = 0;
+    let own: Vec<DVec3> = side[g].iter().filter(|x| x.kind != skin_surface::GLASS).map(|x| x.p).collect();
+    let none = skin_surface::surface_nodes(&side[g], &[], &cls, g, true, 0.12, 0.05, 0.06);
+    let half: Vec<DVec3> = none.iter().step_by(2).copied().collect();
+    let some = skin_surface::surface_nodes(&side[g], &half, &cls, g, true, 0.12, 0.05, 0.06);
+    let all = skin_surface::surface_nodes(&side[g], &own, &cls, g, true, 0.12, 0.05, 0.06);
+    println!("surface nodes: {} with no structure, {} with every second of those as structure, {} with the whole surface as structure", none.len(), some.len(), all.len());
+    assert!(!none.is_empty());
+    assert!(all.is_empty(), "{all:?}");
+    assert!(some.len() < none.len());
+    // none of the added nodes stands where a structure node already covers the surface
+    for p in &some {
+        assert!(half.iter().all(|h| h.distance(*p) >= 0.12 && DVec3::new(-h.x, h.y, h.z).distance(*p) >= 0.12), "{p}");
+    }
+}
+
+/// Rulebook §12.af, N12: a bumper bolt's body seed within `reduce::BOLT_SHARE` (the hardware's
+/// 0.15 m reach) of a member's seed stands at that member's node, on its own side; one farther
+/// keeps its FE join; with the switch off nothing moves.
+#[test]
+fn a_bolt_site_shares_a_members_end_node_within_the_reach() {
+    let member = DVec3::new(0.45, 0.40, 1.80);
+    let tags: Vec<String> = ["member rail z", "bumper bolts", "bumper bolts", "bumper bolts"].iter().map(|s| s.to_string()).collect();
+    let start = vec![member, DVec3::new(-0.50, 0.45, 1.85), DVec3::new(0.45, 0.40, 2.10), DVec3::new(0.40, 0.42, 1.83)];
+    let mut off = start.clone();
+    let (dist, n) = reduce::share_bolts_in(&mut off, &tags, false);
+    assert_eq!((n, &off), (0, &start));
+    assert!((dist[0] - DVec3::new(0.50, 0.45, 1.85).distance(member)).abs() < 1e-12);
+    let mut on = start.clone();
+    let (_, n) = reduce::share_bolts_in(&mut on, &tags, true);
+    assert_eq!(n, 2);
+    assert_eq!(on[1], DVec3::new(-member.x, member.y, member.z), "a right-side bolt takes the member's image");
+    assert_eq!(on[2], start[2], "0.30 m away: past the reach, the join stays");
+    assert_eq!(on[3], member);
+    assert!(start[1].distance(on[1]) <= reduce::BOLT_SHARE && start[3].distance(on[3]) <= reduce::BOLT_SHARE);
+}
+
+/// With the shell skin and the bolts' sharing on (§12.af, off by default), the box car's body
+/// keeps its count (inside N2's band or its recorded yield) and its separate surface nodes take
+/// at most what the seeds leave and the skin's share allows.
+#[test]
+fn the_shell_skin_keeps_the_body_count() {
+    let o = reduce::Options { shell_skin: true, bolt_share: true, ..Default::default() };
+    let r = reduce::reduce(summary(), &o).unwrap();
+    let b = r.report.budget.as_ref().unwrap();
+    let pb = b.parts[0].as_ref().unwrap();
+    let base = reduced().report.budget.as_ref().unwrap().parts[0].clone().unwrap();
+    let body = r.car.nodes.iter().filter(|n| n.part == "body" && !n.name.contains("rg")).count();
+    println!("body: count {} (base {}), structure {} skin {} (base {} + {}), nodes {body}", pb.count, base.count, pb.structure, pb.skin, base.structure, base.skin);
+    assert_eq!(pb.count, base.count);
+    assert!(pb.skin <= base.skin && pb.structure >= base.structure);
+    assert!(body <= pb.count + 1, "{body} nodes on a count of {}", pb.count);
+    let n2 = r.report.rules.iter().find(|x| x.id == "N2").unwrap();
+    assert!(n2.pass != Some(false) || pb.yields.iter().any(|y| y.starts_with("N2")), "{n2:?}");
+}

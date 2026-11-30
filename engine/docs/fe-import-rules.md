@@ -65,7 +65,7 @@ upper rail, an apron, a tower, the tunnel's top) or else the member's own top wa
 wall nearer the outer surface; strongest member first, inner stations of every member before
 (3) the **members' ends** (both extremes); at most 0.6 of the count (an off-centre node and its
 image count two); then (4) the **surface**: the weighted farthest-point sample (crease, junction,
-steel, outer surface 2 ×) fills the count, the skin's share last (at most 0.2, §12). A chord then
+steel, outer surface 2 ×) fills the count, the skin's share last (what it still needs, at most 0.2: §12.v, §12.af). A chord then
 runs along each member between its stations (`connect`; `chord_members` adds any missing), and
 the bays' diagonals give it the depth of its own section or of the steel above it. N9's spacing
 yields on a light member (its bays are up to 0.9 m) and the count band yields as in §12: N5 holds.
@@ -1716,3 +1716,103 @@ reports `energy_step_j` (synchronised, the running gain, largest over the runs),
 `energy_worst_step_j` (its worst single step) and `metric_step_j` (the crash metric's own sum a
 step at a time) beside `energy_j` (the 4 ms samples). Reported rows: the crash suite's pass
 criteria and the table's verdict are unchanged.
+
+
+### 12.af One node for structure and skin: measured, the skin is not spent twice (2026-11-30, `fe/shellskin`; switches built, measured, OFF)
+
+The idea measured: a body's structure node on its outer surface is a skin node, so the skin's
+separate share (0.2 of the count) could shrink and give its units to the members the count cut,
+then the side frame. The data says the skin is not spent twice: the patch already uses every
+structure node on the surface, and the separate nodes cover surface no structure node is near.
+
+**Where the body's structure stands** (`FE_NODE_USE=1`: `skin_nodes::add` before the snap,
+`skin_snap`'s reasons, the skin report's `shell` rows, `skin::ShellSkin`; colliding nodes, no
+rigidifiers; distance to the body's side, top, underside and bottom samples):
+
+| model | structure | ≤ 2 cm | 2-3 cm | 3-10 cm | 10-20 cm | snapped | left in reach: a mount's | on the surface after | in the patch's set | on a triangle | added (on a triangle) | body colliding on a triangle |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Camry | 132 | 64 | 4 | 29 | 35 | 21 | 22 | 69 | 69 | 58 | 33 (31) | 95 of 165, 58 % |
+| Yaris | 120 | 39 | 4 | 31 | 46 | 21 | 26 | 44 | 44 | 39 | 28 (26) | 68 of 148, 46 % |
+| Taurus | 132 | 28 | 9 | 36 | 59 | 22 | 20 | 34 | 33 | 21 | 33 (29) | 59 of 165, 36 % |
+| Rogue | 126 | 40 | 6 | 31 | 49 | 9 | 30 | 42 | 41 | 33 | 31 (28) | 69 of 157, 44 % |
+| Silverado cab | 122 | 66 | 12 | 12 | 32 | 12 | 12 | 69 | 69 | 51 | 33 (25) | 86 of 155, 55 % |
+
+The patch's node set (`skin::skin_nodes`) is already "every colliding node within 3 cm of the
+part's whole surface, side, top, underside and bottom, and no nearer another part's", and
+`skin_snap` already moves every node within 10 cm onto it except a mount's (or one nearer another
+part's surface, or one whose beam would fall under the least length: 1-8 a model). Every
+structure node on the surface is in the set (one on the Taurus and the Rogue is nearer a door's
+surface: the door's place); 64-89 % of them carry a triangle (the rest at seams and repairs). What
+is not on the surface: 35-59 nodes 10-20 cm inside (the floor supports, the tunnel, the rear
+rails, the rails' upper rows: members inside the shell, which the census's shells do not have)
+and 12-30 mount nodes 3-10 cm off it, which stay at their FE joins.
+
+**The skin's need is 3 x its share.** The units `skin_surface::surface_nodes` asks for on the
+placed structure (every outer sample within 0.2 m of a node facing its way): Camry 113, Yaris
+95, Taurus 120, Rogue 105, Silverado 92, against shares of 33, 29, 33, 31, 31. Judged where the
+snap will put the structure (`skin_snap::predict`) and with the cut members placed: 103, 65,
+106, 75, 92. The share is the cap on every body, before and after. **The rule for the share
+stays as it was, and is now stated with its numbers: the separate surface nodes take what the
+skin still needs on the placed structure, at most 0.2 of the count (`budget::skin_share`); on
+the five the need is 2.8-3.9 x the cap.** A share by need alone would be 92-120 units, past
+every model's room.
+
+**The shell skin (`FE_SHELL_SKIN=1`, `reduce::Options::shell_skin`: the need judged where the
+snap puts the structure, and the separate surface nodes after every seed, `Budget::skin_most_after`).**
+The members cut by the count get their units first. Body count = structure + skin, before →
+after: Camry 132 + 33 → 142 + 23 (members 75 → 85 units), Yaris 120 + 29 → 140 + 8, Taurus
+132 + 33 → 136 + 29, Rogue 126 + 31 → 157 + 0, Silverado cab unchanged (its seeds leave fill; its
+frame 63 + 6 → 69 + 0). The members placed are inside: the Camry's structure on the surface stays
+69 (10 more structure nodes, none on it), the Yaris's 44 → 53 (of 20 more). Rules failing, base →
+shell skin: Camry none → C1 (0.110 → 0.138 m); Yaris C1 C9 → C1 (0.178 → 0.246) C9 (189 → 186);
+Taurus B3 C1 C9 C9 → B3 C1 (0.176 → 0.253) C9 (203 → 198) C9; Rogue N9 C1 C9 Y1 P16 → C1
+(0.192 → 0.573: no surface node left) Y1; Silverado N6 B3 C1 Y1 Y5 → N6 B3 C1 Y1. Not adopted.
+
+**The side frame's outer row is not the body's skin.** Of its seeds (`FE_SIDE_FRAME=1`), within
+10 cm of the body's outer surface (2 cm): Camry 13 of 34 (6), Yaris 11 of 27 (4), Taurus 1 of 16
+(0), Rogue 13 of 34 (4), Silverado 18 of 32 (3). The sills and the B- and C-pillars stand behind
+the doors, and there the skin is the door's (C10; a body node under a door's edge is the door's
+place): only the roof rail, the A-pillar's top and the sill's lower edge face out. With the side
+frame given the skin's units too (side frame, shell skin and bolts on), the Camry's structure
+rises 132 → 166 and its nodes on the surface 69 → 81: C1 0.626 m (Camry), 0.246 (Yaris), 0.443
+(Taurus), 0.573 (Rogue), 0.361 (Silverado); B3 on six Camry nodes. With the skin's share kept
+(side frame alone) it has its old room (12.ad: short by 20-60 units): Yaris C1 0.181; Taurus Y1
+0.53 joins B3 C1 C9 C9; Silverado C1 0.361, C9 208, Y5 0.96. The side frame stays off; its
+`fe_cabin` check was not run again: the rules fail on every model before it.
+
+**Bumper bolts** (`share_bolts`, `FE_BOLT_SHARE=1`, `reduce::BOLT_SHARE` 0.15 m, N12's
+hardware reach). Sites on the body or frame: Camry 17, Yaris 20, Taurus 17, Rogue 20, Silverado
+18: the covers' clips (14-16 of them; Silverado 8) and the beams' bolts (2-8), one body seed a
+site (two units off the centre plane: 18, 18, 18, 23, 8 + 10), whose hardware beams then reach
+3-12 body nodes each. Distance from a site's FE join to the nearest member seed: within 0.15 m on
+2, 4, 5, 5 and 0 sites; the rest 0.15-0.69 m (the clips sit on the fenders' and the lamp
+surrounds' edges, not on a rail's end). Under 0.12 m (`nodes::MIN_SEP`) the bolt's seed and the
+member's were already one node (the bolt's place won); sharing puts it at the member's place
+and frees a unit only between 0.12 and 0.15 m (Taurus 2). Rules: Camry none, Yaris and
+Silverado as before, Taurus C9 203 → 201 and edge 0.556 → 0.565, Rogue P16 passes (3.06 mm →
+in band) and Y1 0.86-1.37 → 0.87-1.27. Parked 1 s: 1.44, 1.78, 6.36, 3.43, 22.8 → 1.44, 1.76,
+6.12, 2.49, 22.8 mm. S11 (crash_ref 4 runs, median; energy_probe largest a step at a time),
+crush m / t max ms / restitution / energy J by step: Camry 0.61 / 54 / 0.19 / 0.0 → 0.61 / 54 /
+0.18 / 8.2; Yaris 0.66 / 74 / 0.25 / 15.2 → 0.68 / 73 / 0.28 / 0.0; Taurus 0.87 / 77 / 0.20 /
+21.7 → 0.86 / 77 / 0.21 / 146.6; Rogue 0.75 / 55 / 0.21 / 0.0 → 0.75 / 55 / 0.22 / 0.0
+(Silverado byte for byte). **Not adopted** (deciding-tradeoffs rule 1, 12.ae): the energy by step
+rises on the Camry and the Taurus, the Camry's from zero. A cover's clips are where the census's
+bumpers have no nodes of their own (12.ad); sharing them with the skin's nodes on the fender
+edges, or a site on a surface node near its join, is the next lever there, not measured.
+
+**What would make one node do both.** Nodes on the outer surface where the structure is: the
+census's shells are their skin because their members are their panels' crests and edges (rocker,
+pillar faces, roof rail, wheel arches), while the converted bodies place 35-59 nodes on members
+inside the shell and leave the outer surface to the separate share. Moving a member's node to the
+nearest outer surface within its own section's reach (placement is free, deciding-tradeoffs rule
+7) is possible only where the member has an outer wall (the sill's lower edge, the roof rail,
+the A-pillar), about 13-18 seeds a model by the side frame's count above; the inside members
+(floor, tunnel, rear rails) have none. Not built.
+
+Switches (all off; every model's car byte for byte as before with them off): `FE_SHELL_SKIN=1`,
+`FE_BOLT_SHARE=1`, `FE_SIDE_FRAME=1`. Tests (`fe_import_skin`): a structure node on the box car's
+outer surface is a skin node and at least two thirds carry a triangle (47 of 68); the surface
+nodes only fill what the structure leaves (`surface_nodes` with the whole surface as structure:
+none; with every second of its own nodes: fewer, none within 0.12 m of one); a bolt seed shares a
+member's node within 0.15 m on its own side and keeps its join past it; the shell skin keeps the
+box car's body count.
