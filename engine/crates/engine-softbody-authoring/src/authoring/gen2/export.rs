@@ -21,7 +21,7 @@ pub const STOP_DAMP: f32 = 4000.0;
 /// 619 N·m a wheel; twice that for margin (a cable brake's design factor).
 pub const PARKING_TORQUE: f32 = 1240.0;
 
-fn num(x: f32) -> Value {
+pub(super) fn num(x: f32) -> Value {
     if !x.is_finite() {
         return json!("FLT_MAX");
     }
@@ -242,11 +242,10 @@ pub fn jbeam_files(
                 if f.limit_expansion > 0.0 {
                     o.insert("deformLimitExpansion".into(), num(f.limit_expansion));
                 }
+                if let Some(&(dl, ls)) = car.fixed_limits.get(&j) { o.insert("deformLimit".into(), json!(dl)); o.insert("deformLimitStress".into(), num(ls)); }
+                if let Some(keys) = car.crush_keys.get(&j) { o.extend(keys.clone()); }
                 if let Some(pc) = car.precomp.get(&j) {
-                    o.insert(
-                        "beamPrecompression".into(),
-                        json!((*pc as f64 * 1e6).round() / 1e6),
-                    );
+                    o.insert("beamPrecompression".into(), json!((*pc as f64 * 1e6).round() / 1e6));
                 }
                 o.insert(
                     "breakGroup".into(),
@@ -449,9 +448,8 @@ pub fn jbeam_files(
                 "wheelPeripheryBeamDamp": 30, "enableTireLbeams": true, "wheelLbeamSpring": 6000, "wheelLbeamDamp": 5,
                 "enableTreadReinfBeams": true, "wheelTreadReinfBeamSpring": 120000, "wheelTreadReinfBeamDamp": 20
             })];
-            if let Some(kg) = car.raycast_wheel_kg {
-                w[0]["raycastWheelMass"] = json!(kg);
-            }
+            if let Some(kg) = car.raycast_wheel_kg { w[0]["raycastWheelMass"] = json!(kg); }
+            if car.suspension_by_load { w[0]["rubbleSuspensionByLoad"] = json!(true); }
             for wh in &car.wheels {
                 // The parking brake acts on the rear wheels (spec §25.1).
                 let rear = wh.name.starts_with('R');

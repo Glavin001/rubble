@@ -11,14 +11,21 @@
 
 pub mod body2;
 pub mod build;
+pub mod crash_box_cell;
+pub mod crash_zones;
 pub mod export;
+pub mod crush_law;
+pub mod front_rules;
 pub mod gen3;
+pub mod load_path;
 pub mod mesh;
 pub mod model;
+pub mod parts_rig;
 pub mod rig;
 pub mod sedan;
 pub mod shape;
 pub mod shell;
+pub mod shell_brace;
 pub mod surface;
 pub mod vg_input;
 

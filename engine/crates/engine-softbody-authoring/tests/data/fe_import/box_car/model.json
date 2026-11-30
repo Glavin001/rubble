@@ -1,0 +1,4588 @@
+{
+ "format": 2,
+ "name": "box_car",
+ "source": {
+  "deck": "box_car.key",
+  "files": [
+   "box_car.key",
+   "box_car_wall.key"
+  ],
+  "units": "t, mm, s, N",
+  "axes": "deck (x, y, z) -> rubble (-y, z, -x); up: *LOAD_BODY_Z (SF 9806, curve 100): gravity along -z, so up is +z; forward: *INITIAL_VELOCITY_GENERATION in box_car.key: velocity (-15646.4, 0, 0), so forward is -x; centre plane: mass-symmetric plane: median of the midpoints of the lateral mass quantiles q and 1-q, q = 0.02-0.45; units: the commonest steel density 7.85e-09 (34 parts) is t, mm, s, N"
+ },
+ "mass": {
+  "total_kg": 836.366503,
+  "cg_m": [
+   6.3152704e-17,
+   0.475698544,
+   -0.606034194
+  ],
+  "inertia_kgm2": {
+   "xx": 1302.53902,
+   "yy": 1448.22107,
+   "zz": 256.278107,
+   "xy": -2.48068168e-15,
+   "xz": -2.65106947e-14,
+   "yz": -43.9465376
+  },
+  "layers_kg": {
+   "elements": 776.366503,
+   "part_added": 50.0,
+   "point": 10.0,
+   "excluded": 353.25
+  },
+  "excluded_by_reason_kg": {
+   "barrier": 353.25
+  },
+  "deck_total_kg": 1189.6165
+ },
+ "axles": [
+  {
+   "z_m": 0.0,
+   "track_m": 1.56,
+   "wheel_centres_m": [
+    [
+     0.78,
+     0.32,
+     0.0
+    ],
+    [
+     -0.78,
+     0.32,
+     0.0
+    ]
+   ],
+   "tyre_radius_m": 0.320000022,
+   "how": "detected: 4 tyre-like clusters near the ground in 2 axle groups; tyres 301 tyre front l (ELASTIC, name says tyre/wheel); 302 tyre front r (ELASTIC, name says tyre/wheel); 303 tyre rear l (ELASTIC, name says tyre/wheel); 304 tyre rear r (ELASTIC, name says tyre/wheel); each rotationally symmetric about a lateral axis (largest radius in 16 sectors within 10 %)"
+  },
+  {
+   "z_m": -2.7,
+   "track_m": 1.56,
+   "wheel_centres_m": [
+    [
+     0.78,
+     0.32,
+     -2.7
+    ],
+    [
+     -0.78,
+     0.32,
+     -2.7
+    ]
+   ],
+   "tyre_radius_m": 0.320000022,
+   "how": "detected: 4 tyre-like clusters near the ground in 2 axle groups; tyres 301 tyre front l (ELASTIC, name says tyre/wheel); 302 tyre front r (ELASTIC, name says tyre/wheel); 303 tyre rear l (ELASTIC, name says tyre/wheel); 304 tyre rear r (ELASTIC, name says tyre/wheel); each rotationally symmetric about a lateral axis (largest radius in 16 sectors within 10 %)"
+  }
+ ],
+ "wheelbase_m": 2.7,
+ "length_m": 4.5,
+ "width_m": 1.76,
+ "height_m": 1.372,
+ "parts": [
+  {
+   "id": 101,
+   "name": "front rail l",
+   "kind": "shell",
+   "material": {
+    "model": "PIECEWISE_LINEAR_PLASTICITY",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": 340000000.0,
+    "flow_pa": 481097561.0,
+    "cs_c": 40.0,
+    "cs_p": 5.0
+   },
+   "thickness_m": 0.0018,
+   "mass_kg": 9.66492,
+   "added_mass_kg": -4.08562073e-14,
+   "centroid_m": [
+    0.45,
+    0.31,
+    -0.05
+   ],
+   "box_lo_m": [
+    0.415,
+    0.255,
+    -1.0
+   ],
+   "box_hi_m": [
+    0.485,
+    0.365,
+    0.9
+   ],
+   "n_elements": 304,
+   "area_m2": 0.684,
+   "volume_m3": null,
+   "node_start": 0,
+   "node_count": 312,
+   "tri_start": 0,
+   "tri_count": 608,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 102,
+   "name": "front rail r",
+   "kind": "shell",
+   "material": {
+    "model": "PIECEWISE_LINEAR_PLASTICITY",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": 340000000.0,
+    "flow_pa": 481097561.0,
+    "cs_c": 40.0,
+    "cs_p": 5.0
+   },
+   "thickness_m": 0.0018,
+   "mass_kg": 9.66492,
+   "added_mass_kg": -4.08562073e-14,
+   "centroid_m": [
+    -0.45,
+    0.31,
+    -0.05
+   ],
+   "box_lo_m": [
+    -0.485,
+    0.255,
+    -1.0
+   ],
+   "box_hi_m": [
+    -0.415,
+    0.365,
+    0.9
+   ],
+   "n_elements": 304,
+   "area_m2": 0.684,
+   "volume_m3": null,
+   "node_start": 312,
+   "node_count": 312,
+   "tri_start": 608,
+   "tri_count": 608,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 103,
+   "name": "rear rail l",
+   "kind": "shell",
+   "material": {
+    "model": "PIECEWISE_LINEAR_PLASTICITY",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": 210000000.0,
+    "flow_pa": 310478469.0,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.0016,
+   "mass_kg": 7.23456,
+   "added_mass_kg": 6.39488462e-14,
+   "centroid_m": [
+    0.55,
+    0.31,
+    -2.8
+   ],
+   "box_lo_m": [
+    0.515,
+    0.255,
+    -3.6
+   ],
+   "box_hi_m": [
+    0.585,
+    0.365,
+    -2.0
+   ],
+   "n_elements": 256,
+   "area_m2": 0.576,
+   "volume_m3": null,
+   "node_start": 624,
+   "node_count": 264,
+   "tri_start": 1216,
+   "tri_count": 512,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 104,
+   "name": "rear rail r",
+   "kind": "shell",
+   "material": {
+    "model": "PIECEWISE_LINEAR_PLASTICITY",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": 210000000.0,
+    "flow_pa": 310478469.0,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.0016,
+   "mass_kg": 7.23456,
+   "added_mass_kg": 6.39488462e-14,
+   "centroid_m": [
+    -0.55,
+    0.31,
+    -2.8
+   ],
+   "box_lo_m": [
+    -0.585,
+    0.255,
+    -3.6
+   ],
+   "box_hi_m": [
+    -0.515,
+    0.365,
+    -2.0
+   ],
+   "n_elements": 256,
+   "area_m2": 0.576,
+   "volume_m3": null,
+   "node_start": 888,
+   "node_count": 264,
+   "tri_start": 1728,
+   "tri_count": 512,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 105,
+   "name": "rear shock tower l",
+   "kind": "shell",
+   "material": {
+    "model": "PIECEWISE_LINEAR_PLASTICITY",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": 210000000.0,
+    "flow_pa": 310478469.0,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.0016,
+   "mass_kg": 1.70816,
+   "added_mass_kg": 1.77635684e-15,
+   "centroid_m": [
+    0.55,
+    0.567,
+    -2.7
+   ],
+   "box_lo_m": [
+    0.515,
+    0.367,
+    -2.75
+   ],
+   "box_hi_m": [
+    0.585,
+    0.767,
+    -2.65
+   ],
+   "n_elements": 64,
+   "area_m2": 0.136,
+   "volume_m3": null,
+   "node_start": 1152,
+   "node_count": 72,
+   "tri_start": 2240,
+   "tri_count": 128,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 106,
+   "name": "rear shock tower r",
+   "kind": "shell",
+   "material": {
+    "model": "PIECEWISE_LINEAR_PLASTICITY",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": 210000000.0,
+    "flow_pa": 310478469.0,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.0016,
+   "mass_kg": 1.70816,
+   "added_mass_kg": 1.77635684e-15,
+   "centroid_m": [
+    -0.55,
+    0.567,
+    -2.7
+   ],
+   "box_lo_m": [
+    -0.585,
+    0.367,
+    -2.75
+   ],
+   "box_hi_m": [
+    -0.515,
+    0.767,
+    -2.65
+   ],
+   "n_elements": 64,
+   "area_m2": 0.136,
+   "volume_m3": null,
+   "node_start": 1224,
+   "node_count": 72,
+   "tri_start": 2368,
+   "tri_count": 128,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 107,
+   "name": "front strut tower l",
+   "kind": "shell",
+   "material": {
+    "model": "PIECEWISE_LINEAR_PLASTICITY",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": 210000000.0,
+    "flow_pa": 310478469.0,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.0016,
+   "mass_kg": 1.28112,
+   "added_mass_kg": 2.22044605e-16,
+   "centroid_m": [
+    0.45,
+    0.517,
+    2.53887732e-19
+   ],
+   "box_lo_m": [
+    0.415,
+    0.367,
+    -0.05
+   ],
+   "box_hi_m": [
+    0.485,
+    0.667,
+    0.05
+   ],
+   "n_elements": 48,
+   "area_m2": 0.102,
+   "volume_m3": null,
+   "node_start": 1296,
+   "node_count": 56,
+   "tri_start": 2496,
+   "tri_count": 96,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 108,
+   "name": "front strut tower r",
+   "kind": "shell",
+   "material": {
+    "model": "PIECEWISE_LINEAR_PLASTICITY",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": 210000000.0,
+    "flow_pa": 310478469.0,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.0016,
+   "mass_kg": 1.28112,
+   "added_mass_kg": 2.22044605e-16,
+   "centroid_m": [
+    -0.45,
+    0.517,
+    2.53887732e-19
+   ],
+   "box_lo_m": [
+    -0.485,
+    0.367,
+    -0.05
+   ],
+   "box_hi_m": [
+    -0.415,
+    0.667,
+    0.05
+   ],
+   "n_elements": 48,
+   "area_m2": 0.102,
+   "volume_m3": null,
+   "node_start": 1352,
+   "node_count": 56,
+   "tri_start": 2592,
+   "tri_count": 96,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 110,
+   "name": "floor",
+   "kind": "shell",
+   "material": {
+    "model": "PIECEWISE_LINEAR_PLASTICITY",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": 210000000.0,
+    "flow_pa": 310478469.0,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.001,
+   "mass_kg": 34.1475,
+   "added_mass_kg": 50.0,
+   "centroid_m": [
+    -1.23691623e-18,
+    0.25,
+    -2.05
+   ],
+   "box_lo_m": [
+    -0.75,
+    0.25,
+    -3.5
+   ],
+   "box_hi_m": [
+    0.75,
+    0.25,
+    -0.6
+   ],
+   "n_elements": 870,
+   "area_m2": 4.35,
+   "volume_m3": null,
+   "node_start": 1408,
+   "node_count": 930,
+   "tri_start": 2688,
+   "tri_count": 1740,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 111,
+   "name": "sill l",
+   "kind": "shell",
+   "material": {
+    "model": "PIECEWISE_LINEAR_PLASTICITY",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": 210000000.0,
+    "flow_pa": 310478469.0,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.0015,
+   "mass_kg": 10.00875,
+   "added_mass_kg": 5.0,
+   "centroid_m": [
+    0.75,
+    0.351985425,
+    -1.33340135
+   ],
+   "box_lo_m": [
+    0.7,
+    0.252,
+    -2.3
+   ],
+   "box_hi_m": [
+    0.8,
+    0.402,
+    -0.6
+   ],
+   "n_elements": 272,
+   "area_m2": 0.85,
+   "volume_m3": null,
+   "node_start": 2338,
+   "node_count": 280,
+   "tri_start": 4428,
+   "tri_count": 544,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 112,
+   "name": "sill r",
+   "kind": "shell",
+   "material": {
+    "model": "PIECEWISE_LINEAR_PLASTICITY",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": 210000000.0,
+    "flow_pa": 310478469.0,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.0015,
+   "mass_kg": 10.00875,
+   "added_mass_kg": 5.0,
+   "centroid_m": [
+    -0.75,
+    0.351985425,
+    -1.33340135
+   ],
+   "box_lo_m": [
+    -0.8,
+    0.252,
+    -2.3
+   ],
+   "box_hi_m": [
+    -0.7,
+    0.402,
+    -0.6
+   ],
+   "n_elements": 272,
+   "area_m2": 0.85,
+   "volume_m3": null,
+   "node_start": 2618,
+   "node_count": 280,
+   "tri_start": 4972,
+   "tri_count": 544,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 115,
+   "name": "radiator support post l",
+   "kind": "shell",
+   "material": {
+    "model": "PIECEWISE_LINEAR_PLASTICITY",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": 210000000.0,
+    "flow_pa": 310478469.0,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.0014,
+   "mass_kg": 1.12098,
+   "added_mass_kg": -6.66133815e-16,
+   "centroid_m": [
+    0.45,
+    0.517,
+    0.7
+   ],
+   "box_lo_m": [
+    0.415,
+    0.367,
+    0.65
+   ],
+   "box_hi_m": [
+    0.485,
+    0.667,
+    0.75
+   ],
+   "n_elements": 48,
+   "area_m2": 0.102,
+   "volume_m3": null,
+   "node_start": 2898,
+   "node_count": 56,
+   "tri_start": 5516,
+   "tri_count": 96,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 116,
+   "name": "radiator support post r",
+   "kind": "shell",
+   "material": {
+    "model": "PIECEWISE_LINEAR_PLASTICITY",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": 210000000.0,
+    "flow_pa": 310478469.0,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.0014,
+   "mass_kg": 1.12098,
+   "added_mass_kg": -6.66133815e-16,
+   "centroid_m": [
+    -0.45,
+    0.517,
+    0.7
+   ],
+   "box_lo_m": [
+    -0.485,
+    0.367,
+    0.65
+   ],
+   "box_hi_m": [
+    -0.415,
+    0.667,
+    0.75
+   ],
+   "n_elements": 48,
+   "area_m2": 0.102,
+   "volume_m3": null,
+   "node_start": 2954,
+   "node_count": 56,
+   "tri_start": 5612,
+   "tri_count": 96,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 120,
+   "name": "firewall",
+   "kind": "shell",
+   "material": {
+    "model": "PIECEWISE_LINEAR_PLASTICITY",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": 210000000.0,
+    "flow_pa": 310478469.0,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.001,
+   "mass_kg": 7.065,
+   "added_mass_kg": -1.59872116e-14,
+   "centroid_m": [
+    -3.92860235e-18,
+    0.55,
+    -0.6
+   ],
+   "box_lo_m": [
+    -0.75,
+    0.25,
+    -0.6
+   ],
+   "box_hi_m": [
+    0.75,
+    0.85,
+    -0.6
+   ],
+   "n_elements": 90,
+   "area_m2": 0.9,
+   "volume_m3": null,
+   "node_start": 3010,
+   "node_count": 112,
+   "tri_start": 5708,
+   "tri_count": 180,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 131,
+   "name": "a pillar l",
+   "kind": "shell",
+   "material": {
+    "model": "PIECEWISE_LINEAR_PLASTICITY",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": 210000000.0,
+    "flow_pa": 310478469.0,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.0014,
+   "mass_kg": 2.76948,
+   "added_mass_kg": 4.4408921e-16,
+   "centroid_m": [
+    0.76,
+    0.86,
+    -0.65
+   ],
+   "box_lo_m": [
+    0.73,
+    0.41,
+    -0.69
+   ],
+   "box_hi_m": [
+    0.79,
+    1.31,
+    -0.61
+   ],
+   "n_elements": 144,
+   "area_m2": 0.252,
+   "volume_m3": null,
+   "node_start": 3122,
+   "node_count": 152,
+   "tri_start": 5888,
+   "tri_count": 288,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 132,
+   "name": "a pillar r",
+   "kind": "shell",
+   "material": {
+    "model": "PIECEWISE_LINEAR_PLASTICITY",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": 210000000.0,
+    "flow_pa": 310478469.0,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.0014,
+   "mass_kg": 2.76948,
+   "added_mass_kg": 4.4408921e-16,
+   "centroid_m": [
+    -0.76,
+    0.86,
+    -0.65
+   ],
+   "box_lo_m": [
+    -0.79,
+    0.41,
+    -0.69
+   ],
+   "box_hi_m": [
+    -0.73,
+    1.31,
+    -0.61
+   ],
+   "n_elements": 144,
+   "area_m2": 0.252,
+   "volume_m3": null,
+   "node_start": 3274,
+   "node_count": 152,
+   "tri_start": 6176,
+   "tri_count": 288,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 133,
+   "name": "b pillar l",
+   "kind": "shell",
+   "material": {
+    "model": "PIECEWISE_LINEAR_PLASTICITY",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": 210000000.0,
+    "flow_pa": 310478469.0,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.0014,
+   "mass_kg": 2.76948,
+   "added_mass_kg": 4.4408921e-16,
+   "centroid_m": [
+    0.76,
+    0.86,
+    -1.7
+   ],
+   "box_lo_m": [
+    0.73,
+    0.41,
+    -1.74
+   ],
+   "box_hi_m": [
+    0.79,
+    1.31,
+    -1.66
+   ],
+   "n_elements": 144,
+   "area_m2": 0.252,
+   "volume_m3": null,
+   "node_start": 3426,
+   "node_count": 152,
+   "tri_start": 6464,
+   "tri_count": 288,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 134,
+   "name": "b pillar r",
+   "kind": "shell",
+   "material": {
+    "model": "PIECEWISE_LINEAR_PLASTICITY",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": 210000000.0,
+    "flow_pa": 310478469.0,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.0014,
+   "mass_kg": 2.76948,
+   "added_mass_kg": 4.4408921e-16,
+   "centroid_m": [
+    -0.76,
+    0.86,
+    -1.7
+   ],
+   "box_lo_m": [
+    -0.79,
+    0.41,
+    -1.74
+   ],
+   "box_hi_m": [
+    -0.73,
+    1.31,
+    -1.66
+   ],
+   "n_elements": 144,
+   "area_m2": 0.252,
+   "volume_m3": null,
+   "node_start": 3578,
+   "node_count": 152,
+   "tri_start": 6752,
+   "tri_count": 288,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 135,
+   "name": "c pillar l",
+   "kind": "shell",
+   "material": {
+    "model": "PIECEWISE_LINEAR_PLASTICITY",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": 210000000.0,
+    "flow_pa": 310478469.0,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.0014,
+   "mass_kg": 2.76948,
+   "added_mass_kg": 4.4408921e-16,
+   "centroid_m": [
+    0.76,
+    0.86,
+    -2.4
+   ],
+   "box_lo_m": [
+    0.73,
+    0.41,
+    -2.44
+   ],
+   "box_hi_m": [
+    0.79,
+    1.31,
+    -2.36
+   ],
+   "n_elements": 144,
+   "area_m2": 0.252,
+   "volume_m3": null,
+   "node_start": 3730,
+   "node_count": 152,
+   "tri_start": 7040,
+   "tri_count": 288,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 136,
+   "name": "c pillar r",
+   "kind": "shell",
+   "material": {
+    "model": "PIECEWISE_LINEAR_PLASTICITY",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": 210000000.0,
+    "flow_pa": 310478469.0,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.0014,
+   "mass_kg": 2.76948,
+   "added_mass_kg": 4.4408921e-16,
+   "centroid_m": [
+    -0.76,
+    0.86,
+    -2.4
+   ],
+   "box_lo_m": [
+    -0.79,
+    0.41,
+    -2.44
+   ],
+   "box_hi_m": [
+    -0.73,
+    1.31,
+    -2.36
+   ],
+   "n_elements": 144,
+   "area_m2": 0.252,
+   "volume_m3": null,
+   "node_start": 3882,
+   "node_count": 152,
+   "tri_start": 7328,
+   "tri_count": 288,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 141,
+   "name": "roof rail l",
+   "kind": "shell",
+   "material": {
+    "model": "PIECEWISE_LINEAR_PLASTICITY",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": 210000000.0,
+    "flow_pa": 310478469.0,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.0012,
+   "mass_kg": 3.9564,
+   "added_mass_kg": -8.43769499e-15,
+   "centroid_m": [
+    0.7,
+    1.34,
+    -1.525
+   ],
+   "box_lo_m": [
+    0.67,
+    1.31,
+    -2.4
+   ],
+   "box_hi_m": [
+    0.73,
+    1.37,
+    -0.65
+   ],
+   "n_elements": 280,
+   "area_m2": 0.42,
+   "volume_m3": null,
+   "node_start": 4034,
+   "node_count": 288,
+   "tri_start": 7616,
+   "tri_count": 560,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 142,
+   "name": "roof rail r",
+   "kind": "shell",
+   "material": {
+    "model": "PIECEWISE_LINEAR_PLASTICITY",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": 210000000.0,
+    "flow_pa": 310478469.0,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.0012,
+   "mass_kg": 3.9564,
+   "added_mass_kg": -8.43769499e-15,
+   "centroid_m": [
+    -0.7,
+    1.34,
+    -1.525
+   ],
+   "box_lo_m": [
+    -0.73,
+    1.31,
+    -2.4
+   ],
+   "box_hi_m": [
+    -0.67,
+    1.37,
+    -0.65
+   ],
+   "n_elements": 280,
+   "area_m2": 0.42,
+   "volume_m3": null,
+   "node_start": 4322,
+   "node_count": 288,
+   "tri_start": 8176,
+   "tri_count": 560,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 145,
+   "name": "upper rail l",
+   "kind": "shell",
+   "material": {
+    "model": "PIECEWISE_LINEAR_PLASTICITY",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": 210000000.0,
+    "flow_pa": 310478469.0,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.0016,
+   "mass_kg": 5.0868,
+   "added_mass_kg": 2.30926389e-14,
+   "centroid_m": [
+    0.45,
+    0.709,
+    0.075
+   ],
+   "box_lo_m": [
+    0.415,
+    0.669,
+    -0.6
+   ],
+   "box_hi_m": [
+    0.485,
+    0.749,
+    0.75
+   ],
+   "n_elements": 216,
+   "area_m2": 0.405,
+   "volume_m3": null,
+   "node_start": 4610,
+   "node_count": 224,
+   "tri_start": 8736,
+   "tri_count": 432,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 146,
+   "name": "upper rail r",
+   "kind": "shell",
+   "material": {
+    "model": "PIECEWISE_LINEAR_PLASTICITY",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": 210000000.0,
+    "flow_pa": 310478469.0,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.0016,
+   "mass_kg": 5.0868,
+   "added_mass_kg": 2.30926389e-14,
+   "centroid_m": [
+    -0.45,
+    0.709,
+    0.075
+   ],
+   "box_lo_m": [
+    -0.485,
+    0.669,
+    -0.6
+   ],
+   "box_hi_m": [
+    -0.415,
+    0.749,
+    0.75
+   ],
+   "n_elements": 216,
+   "area_m2": 0.405,
+   "volume_m3": null,
+   "node_start": 4834,
+   "node_count": 224,
+   "tri_start": 9168,
+   "tri_count": 432,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 151,
+   "name": "roof header",
+   "kind": "shell",
+   "material": {
+    "model": "PIECEWISE_LINEAR_PLASTICITY",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": 210000000.0,
+    "flow_pa": 310478469.0,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.0012,
+   "mass_kg": 2.93904,
+   "added_mass_kg": -6.66133815e-15,
+   "centroid_m": [
+    1.18046946e-17,
+    1.34,
+    -0.65
+   ],
+   "box_lo_m": [
+    -0.65,
+    1.31,
+    -0.68
+   ],
+   "box_hi_m": [
+    0.65,
+    1.37,
+    -0.62
+   ],
+   "n_elements": 208,
+   "area_m2": 0.312,
+   "volume_m3": null,
+   "node_start": 5058,
+   "node_count": 216,
+   "tri_start": 9600,
+   "tri_count": 416,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 152,
+   "name": "rear roof bow",
+   "kind": "shell",
+   "material": {
+    "model": "PIECEWISE_LINEAR_PLASTICITY",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": 210000000.0,
+    "flow_pa": 310478469.0,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.0012,
+   "mass_kg": 2.93904,
+   "added_mass_kg": -6.66133815e-15,
+   "centroid_m": [
+    1.18046946e-17,
+    1.34,
+    -2.4
+   ],
+   "box_lo_m": [
+    -0.65,
+    1.31,
+    -2.43
+   ],
+   "box_hi_m": [
+    0.65,
+    1.37,
+    -2.37
+   ],
+   "n_elements": 208,
+   "area_m2": 0.312,
+   "volume_m3": null,
+   "node_start": 5274,
+   "node_count": 216,
+   "tri_start": 10016,
+   "tri_count": 416,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 153,
+   "name": "floor cross member",
+   "kind": "shell",
+   "material": {
+    "model": "PIECEWISE_LINEAR_PLASTICITY",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": 210000000.0,
+    "flow_pa": 310478469.0,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.0012,
+   "mass_kg": 4.22016,
+   "added_mass_kg": -2.66453526e-15,
+   "centroid_m": [
+    -4.52161962e-18,
+    0.292,
+    -1.7
+   ],
+   "box_lo_m": [
+    -0.7,
+    0.252,
+    -1.74
+   ],
+   "box_hi_m": [
+    0.7,
+    0.332,
+    -1.66
+   ],
+   "n_elements": 224,
+   "area_m2": 0.448,
+   "volume_m3": null,
+   "node_start": 5490,
+   "node_count": 232,
+   "tri_start": 10432,
+   "tri_count": 448,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 154,
+   "name": "rear cross member",
+   "kind": "shell",
+   "material": {
+    "model": "PIECEWISE_LINEAR_PLASTICITY",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": 210000000.0,
+    "flow_pa": 310478469.0,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.0016,
+   "mass_kg": 4.139776,
+   "added_mass_kg": 2.39808173e-14,
+   "centroid_m": [
+    1.21521021e-17,
+    0.31,
+    -2.7
+   ],
+   "box_lo_m": [
+    -0.515,
+    0.27,
+    -2.74
+   ],
+   "box_hi_m": [
+    0.515,
+    0.35,
+    -2.66
+   ],
+   "n_elements": 160,
+   "area_m2": 0.3296,
+   "volume_m3": null,
+   "node_start": 5722,
+   "node_count": 168,
+   "tri_start": 10880,
+   "tri_count": 320,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 155,
+   "name": "tunnel",
+   "kind": "shell",
+   "material": {
+    "model": "PIECEWISE_LINEAR_PLASTICITY",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": 210000000.0,
+    "flow_pa": 310478469.0,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.001,
+   "mass_kg": 5.76975,
+   "added_mass_kg": -5.32907052e-15,
+   "centroid_m": [
+    1.12746879e-19,
+    0.327,
+    -1.125
+   ],
+   "box_lo_m": [
+    -0.1,
+    0.252,
+    -1.65
+   ],
+   "box_hi_m": [
+    0.1,
+    0.402,
+    -0.6
+   ],
+   "n_elements": 168,
+   "area_m2": 0.735,
+   "volume_m3": null,
+   "node_start": 5890,
+   "node_count": 176,
+   "tri_start": 11200,
+   "tri_count": 336,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 156,
+   "name": "strut brace",
+   "kind": "shell",
+   "material": {
+    "model": "PIECEWISE_LINEAR_PLASTICITY",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": 210000000.0,
+    "flow_pa": 310478469.0,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.0016,
+   "mass_kg": 3.61728,
+   "added_mass_kg": -3.55271368e-15,
+   "centroid_m": [
+    6.47413718e-18,
+    0.781,
+    0.0
+   ],
+   "box_lo_m": [
+    -0.45,
+    0.751,
+    -0.05
+   ],
+   "box_hi_m": [
+    0.45,
+    0.811,
+    0.05
+   ],
+   "n_elements": 144,
+   "area_m2": 0.288,
+   "volume_m3": null,
+   "node_start": 6066,
+   "node_count": 152,
+   "tri_start": 11536,
+   "tri_count": 288,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 160,
+   "name": "roof",
+   "kind": "shell",
+   "material": {
+    "model": "PIECEWISE_LINEAR_PLASTICITY",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": 210000000.0,
+    "flow_pa": 310478469.0,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.0008,
+   "mass_kg": 15.386,
+   "added_mass_kg": -9.05941988e-14,
+   "centroid_m": [
+    -7.32854712e-19,
+    1.372,
+    -1.525
+   ],
+   "box_lo_m": [
+    -0.7,
+    1.372,
+    -2.4
+   ],
+   "box_hi_m": [
+    0.7,
+    1.372,
+    -0.65
+   ],
+   "n_elements": 980,
+   "area_m2": 2.45,
+   "volume_m3": null,
+   "node_start": 6218,
+   "node_count": 1044,
+   "tri_start": 11824,
+   "tri_count": 1960,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 165,
+   "name": "hood",
+   "kind": "shell",
+   "material": {
+    "model": "PIECEWISE_LINEAR_PLASTICITY",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": 210000000.0,
+    "flow_pa": 310478469.0,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.0008,
+   "mass_kg": 12.7484,
+   "added_mass_kg": -1.27897692e-13,
+   "centroid_m": [
+    -8.84479824e-19,
+    0.9,
+    0.175
+   ],
+   "box_lo_m": [
+    -0.7,
+    0.9,
+    -0.55
+   ],
+   "box_hi_m": [
+    0.7,
+    0.9,
+    0.9
+   ],
+   "n_elements": 812,
+   "area_m2": 2.03,
+   "volume_m3": null,
+   "node_start": 7262,
+   "node_count": 870,
+   "tri_start": 13784,
+   "tri_count": 1624,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 171,
+   "name": "front door l",
+   "kind": "shell",
+   "material": {
+    "model": "PIECEWISE_LINEAR_PLASTICITY",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": 210000000.0,
+    "flow_pa": 310478469.0,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.0009,
+   "mass_kg": 5.7049875,
+   "added_mass_kg": 5.24025268e-14,
+   "centroid_m": [
+    0.85,
+    0.835,
+    -1.175
+   ],
+   "box_lo_m": [
+    0.85,
+    0.41,
+    -1.65
+   ],
+   "box_hi_m": [
+    0.85,
+    1.26,
+    -0.7
+   ],
+   "n_elements": 323,
+   "area_m2": 0.8075,
+   "volume_m3": null,
+   "node_start": 8132,
+   "node_count": 360,
+   "tri_start": 15408,
+   "tri_count": 646,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 172,
+   "name": "front door r",
+   "kind": "shell",
+   "material": {
+    "model": "PIECEWISE_LINEAR_PLASTICITY",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": 210000000.0,
+    "flow_pa": 310478469.0,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.0009,
+   "mass_kg": 5.7049875,
+   "added_mass_kg": 5.24025268e-14,
+   "centroid_m": [
+    -0.85,
+    0.835,
+    -1.175
+   ],
+   "box_lo_m": [
+    -0.85,
+    0.41,
+    -1.65
+   ],
+   "box_hi_m": [
+    -0.85,
+    1.26,
+    -0.7
+   ],
+   "n_elements": 323,
+   "area_m2": 0.8075,
+   "volume_m3": null,
+   "node_start": 8492,
+   "node_count": 360,
+   "tri_start": 16054,
+   "tri_count": 646,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 181,
+   "name": "door latch l",
+   "kind": "shell",
+   "material": {
+    "model": "RIGID",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": null,
+    "flow_pa": null,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.003,
+   "mass_kg": 0.0471,
+   "added_mass_kg": 0.0,
+   "centroid_m": [
+    0.81,
+    0.835,
+    -1.66
+   ],
+   "box_lo_m": [
+    0.79,
+    0.81,
+    -1.66
+   ],
+   "box_hi_m": [
+    0.83,
+    0.86,
+    -1.66
+   ],
+   "n_elements": 1,
+   "area_m2": 0.002,
+   "volume_m3": null,
+   "node_start": 8852,
+   "node_count": 4,
+   "tri_start": 16700,
+   "tri_count": 2,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 182,
+   "name": "door latch r",
+   "kind": "shell",
+   "material": {
+    "model": "RIGID",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": null,
+    "flow_pa": null,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.003,
+   "mass_kg": 0.0471,
+   "added_mass_kg": 0.0,
+   "centroid_m": [
+    -0.81,
+    0.835,
+    -1.66
+   ],
+   "box_lo_m": [
+    -0.83,
+    0.81,
+    -1.66
+   ],
+   "box_hi_m": [
+    -0.79,
+    0.86,
+    -1.66
+   ],
+   "n_elements": 1,
+   "area_m2": 0.002,
+   "volume_m3": null,
+   "node_start": 8856,
+   "node_count": 4,
+   "tri_start": 16702,
+   "tri_count": 2,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 191,
+   "name": "hinge body leaf upper l",
+   "kind": "shell",
+   "material": {
+    "model": "RIGID",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": null,
+    "flow_pa": null,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.003,
+   "mass_kg": 0.0471,
+   "added_mass_kg": 0.0,
+   "centroid_m": [
+    0.81,
+    1.135,
+    -0.69
+   ],
+   "box_lo_m": [
+    0.79,
+    1.11,
+    -0.69
+   ],
+   "box_hi_m": [
+    0.83,
+    1.16,
+    -0.69
+   ],
+   "n_elements": 1,
+   "area_m2": 0.002,
+   "volume_m3": null,
+   "node_start": 8860,
+   "node_count": 4,
+   "tri_start": 16704,
+   "tri_count": 2,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 192,
+   "name": "hinge door leaf upper l",
+   "kind": "shell",
+   "material": {
+    "model": "RIGID",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": null,
+    "flow_pa": null,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.003,
+   "mass_kg": 0.02355,
+   "added_mass_kg": 0.0,
+   "centroid_m": [
+    0.84,
+    1.135,
+    -0.7
+   ],
+   "box_lo_m": [
+    0.83,
+    1.11,
+    -0.7
+   ],
+   "box_hi_m": [
+    0.85,
+    1.16,
+    -0.7
+   ],
+   "n_elements": 1,
+   "area_m2": 0.001,
+   "volume_m3": null,
+   "node_start": 8864,
+   "node_count": 4,
+   "tri_start": 16706,
+   "tri_count": 2,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 193,
+   "name": "hinge body leaf upper r",
+   "kind": "shell",
+   "material": {
+    "model": "RIGID",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": null,
+    "flow_pa": null,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.003,
+   "mass_kg": 0.0471,
+   "added_mass_kg": 0.0,
+   "centroid_m": [
+    -0.81,
+    1.135,
+    -0.69
+   ],
+   "box_lo_m": [
+    -0.83,
+    1.11,
+    -0.69
+   ],
+   "box_hi_m": [
+    -0.79,
+    1.16,
+    -0.69
+   ],
+   "n_elements": 1,
+   "area_m2": 0.002,
+   "volume_m3": null,
+   "node_start": 8868,
+   "node_count": 4,
+   "tri_start": 16708,
+   "tri_count": 2,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 194,
+   "name": "hinge door leaf upper r",
+   "kind": "shell",
+   "material": {
+    "model": "RIGID",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": null,
+    "flow_pa": null,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.003,
+   "mass_kg": 0.02355,
+   "added_mass_kg": 0.0,
+   "centroid_m": [
+    -0.84,
+    1.135,
+    -0.7
+   ],
+   "box_lo_m": [
+    -0.85,
+    1.11,
+    -0.7
+   ],
+   "box_hi_m": [
+    -0.83,
+    1.16,
+    -0.7
+   ],
+   "n_elements": 1,
+   "area_m2": 0.001,
+   "volume_m3": null,
+   "node_start": 8872,
+   "node_count": 4,
+   "tri_start": 16710,
+   "tri_count": 2,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 195,
+   "name": "hinge body leaf lower l",
+   "kind": "shell",
+   "material": {
+    "model": "RIGID",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": null,
+    "flow_pa": null,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.003,
+   "mass_kg": 0.0471,
+   "added_mass_kg": 0.0,
+   "centroid_m": [
+    0.81,
+    0.585,
+    -0.69
+   ],
+   "box_lo_m": [
+    0.79,
+    0.56,
+    -0.69
+   ],
+   "box_hi_m": [
+    0.83,
+    0.61,
+    -0.69
+   ],
+   "n_elements": 1,
+   "area_m2": 0.002,
+   "volume_m3": null,
+   "node_start": 8876,
+   "node_count": 4,
+   "tri_start": 16712,
+   "tri_count": 2,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 196,
+   "name": "hinge door leaf lower l",
+   "kind": "shell",
+   "material": {
+    "model": "RIGID",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": null,
+    "flow_pa": null,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.003,
+   "mass_kg": 0.02355,
+   "added_mass_kg": 0.0,
+   "centroid_m": [
+    0.84,
+    0.585,
+    -0.7
+   ],
+   "box_lo_m": [
+    0.83,
+    0.56,
+    -0.7
+   ],
+   "box_hi_m": [
+    0.85,
+    0.61,
+    -0.7
+   ],
+   "n_elements": 1,
+   "area_m2": 0.001,
+   "volume_m3": null,
+   "node_start": 8880,
+   "node_count": 4,
+   "tri_start": 16714,
+   "tri_count": 2,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 197,
+   "name": "hinge body leaf lower r",
+   "kind": "shell",
+   "material": {
+    "model": "RIGID",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": null,
+    "flow_pa": null,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.003,
+   "mass_kg": 0.0471,
+   "added_mass_kg": 0.0,
+   "centroid_m": [
+    -0.81,
+    0.585,
+    -0.69
+   ],
+   "box_lo_m": [
+    -0.83,
+    0.56,
+    -0.69
+   ],
+   "box_hi_m": [
+    -0.79,
+    0.61,
+    -0.69
+   ],
+   "n_elements": 1,
+   "area_m2": 0.002,
+   "volume_m3": null,
+   "node_start": 8884,
+   "node_count": 4,
+   "tri_start": 16716,
+   "tri_count": 2,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 198,
+   "name": "hinge door leaf lower r",
+   "kind": "shell",
+   "material": {
+    "model": "RIGID",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": null,
+    "flow_pa": null,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.003,
+   "mass_kg": 0.02355,
+   "added_mass_kg": 0.0,
+   "centroid_m": [
+    -0.84,
+    0.585,
+    -0.7
+   ],
+   "box_lo_m": [
+    -0.85,
+    0.56,
+    -0.7
+   ],
+   "box_hi_m": [
+    -0.83,
+    0.61,
+    -0.7
+   ],
+   "n_elements": 1,
+   "area_m2": 0.001,
+   "volume_m3": null,
+   "node_start": 8888,
+   "node_count": 4,
+   "tri_start": 16718,
+   "tri_count": 2,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 200,
+   "name": "engine block",
+   "kind": "solid",
+   "material": {
+    "model": "ELASTIC",
+    "density": 2700.0,
+    "e_pa": 70000000000.0,
+    "yield_pa": null,
+    "flow_pa": null,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": null,
+   "mass_kg": 388.8,
+   "added_mass_kg": 3.41060513e-13,
+   "centroid_m": [
+    3.02059618e-18,
+    0.51,
+    0.3
+   ],
+   "box_lo_m": [
+    -0.3,
+    0.31,
+    0.0
+   ],
+   "box_hi_m": [
+    0.3,
+    0.71,
+    0.6
+   ],
+   "n_elements": 1152,
+   "area_m2": null,
+   "volume_m3": 0.144,
+   "node_start": 8892,
+   "node_count": 1521,
+   "tri_start": 16720,
+   "tri_count": 1344,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 301,
+   "name": "tyre front l",
+   "kind": "solid",
+   "material": {
+    "model": "ELASTIC",
+    "density": 1200.0,
+    "e_pa": 100000000.0,
+    "yield_pa": null,
+    "flow_pa": null,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": null,
+   "mass_kg": 46.5128854,
+   "added_mass_kg": -3.55271368e-14,
+   "centroid_m": [
+    0.78,
+    0.32,
+    1.82002266e-17
+   ],
+   "box_lo_m": [
+    0.68,
+    0.0,
+    -0.32
+   ],
+   "box_hi_m": [
+    0.88,
+    0.64,
+    0.32
+   ],
+   "n_elements": 96,
+   "area_m2": null,
+   "volume_m3": 0.0387607379,
+   "node_start": 10413,
+   "node_count": 240,
+   "tri_start": 18064,
+   "tri_count": 480,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 302,
+   "name": "tyre front r",
+   "kind": "solid",
+   "material": {
+    "model": "ELASTIC",
+    "density": 1200.0,
+    "e_pa": 100000000.0,
+    "yield_pa": null,
+    "flow_pa": null,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": null,
+   "mass_kg": 46.5128854,
+   "added_mass_kg": -3.55271368e-14,
+   "centroid_m": [
+    -0.78,
+    0.32,
+    1.82002266e-17
+   ],
+   "box_lo_m": [
+    -0.88,
+    0.0,
+    -0.32
+   ],
+   "box_hi_m": [
+    -0.68,
+    0.64,
+    0.32
+   ],
+   "n_elements": 96,
+   "area_m2": null,
+   "volume_m3": 0.0387607379,
+   "node_start": 10653,
+   "node_count": 240,
+   "tri_start": 18544,
+   "tri_count": 480,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 303,
+   "name": "tyre rear l",
+   "kind": "solid",
+   "material": {
+    "model": "ELASTIC",
+    "density": 1200.0,
+    "e_pa": 100000000.0,
+    "yield_pa": null,
+    "flow_pa": null,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": null,
+   "mass_kg": 46.5128854,
+   "added_mass_kg": -6.39488462e-14,
+   "centroid_m": [
+    0.78,
+    0.32,
+    -2.7
+   ],
+   "box_lo_m": [
+    0.68,
+    0.0,
+    -3.02
+   ],
+   "box_hi_m": [
+    0.88,
+    0.64,
+    -2.38
+   ],
+   "n_elements": 96,
+   "area_m2": null,
+   "volume_m3": 0.0387607379,
+   "node_start": 10893,
+   "node_count": 240,
+   "tri_start": 19024,
+   "tri_count": 480,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 304,
+   "name": "tyre rear r",
+   "kind": "solid",
+   "material": {
+    "model": "ELASTIC",
+    "density": 1200.0,
+    "e_pa": 100000000.0,
+    "yield_pa": null,
+    "flow_pa": null,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": null,
+   "mass_kg": 46.5128854,
+   "added_mass_kg": -6.39488462e-14,
+   "centroid_m": [
+    -0.78,
+    0.32,
+    -2.7
+   ],
+   "box_lo_m": [
+    -0.88,
+    0.0,
+    -3.02
+   ],
+   "box_hi_m": [
+    -0.68,
+    0.64,
+    -2.38
+   ],
+   "n_elements": 96,
+   "area_m2": null,
+   "volume_m3": 0.0387607379,
+   "node_start": 11133,
+   "node_count": 240,
+   "tri_start": 19504,
+   "tri_count": 480,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 400,
+   "name": "spot weld beams",
+   "kind": "beam",
+   "material": {
+    "model": "SPOTWELD",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": 500000000.0,
+    "flow_pa": null,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": null,
+   "mass_kg": 0.0159806535,
+   "added_mass_kg": -6.9388939e-18,
+   "centroid_m": [
+    -3.39223353e-18,
+    0.251,
+    -1.45
+   ],
+   "box_lo_m": [
+    -0.75,
+    0.25,
+    -2.3
+   ],
+   "box_hi_m": [
+    0.75,
+    0.252,
+    -0.6
+   ],
+   "n_elements": 36,
+   "area_m2": null,
+   "volume_m3": null,
+   "node_start": 11373,
+   "node_count": 72,
+   "tri_start": 19984,
+   "tri_count": 0,
+   "excluded": null,
+   "file": "box_car.key"
+  },
+  {
+   "id": 1000001,
+   "name": "rigid wall",
+   "kind": "shell",
+   "material": {
+    "model": "RIGID",
+    "density": 7850.0,
+    "e_pa": 210000000000.0,
+    "yield_pa": null,
+    "flow_pa": null,
+    "cs_c": null,
+    "cs_p": null
+   },
+   "thickness_m": 0.01,
+   "mass_kg": 353.25,
+   "added_mass_kg": 0.0,
+   "centroid_m": null,
+   "box_lo_m": null,
+   "box_hi_m": null,
+   "n_elements": 18,
+   "area_m2": 4.5,
+   "volume_m3": null,
+   "node_start": 11445,
+   "node_count": 0,
+   "tri_start": 19984,
+   "tri_count": 0,
+   "excluded": "barrier",
+   "file": "box_car_wall.key"
+  }
+ ],
+ "joins": [
+  {
+   "a": 101,
+   "b": 107,
+   "kind": "spotweld",
+   "count": 8,
+   "points_m": [
+    [
+     0.485,
+     0.366,
+     0.05
+    ],
+    [
+     0.485,
+     0.366,
+     0.0
+    ],
+    [
+     0.485,
+     0.366,
+     -0.05
+    ],
+    [
+     0.45,
+     0.366,
+     -0.05
+    ],
+    [
+     0.415,
+     0.366,
+     -0.05
+    ],
+    [
+     0.415,
+     0.366,
+     0.0
+    ],
+    [
+     0.415,
+     0.366,
+     0.05
+    ],
+    [
+     0.45,
+     0.366,
+     0.05
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.002,
+    "p50": 0.002,
+    "p90": 0.002,
+    "max": 0.002
+   }
+  },
+  {
+   "a": 101,
+   "b": 110,
+   "kind": "spotweld",
+   "count": 4,
+   "points_m": [
+    [
+     0.45,
+     0.2525,
+     -0.7
+    ],
+    [
+     0.45,
+     0.2525,
+     -0.8
+    ],
+    [
+     0.45,
+     0.2525,
+     -0.9
+    ],
+    [
+     0.45,
+     0.2525,
+     -1.0
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.005,
+    "p50": 0.005,
+    "p90": 0.005,
+    "max": 0.005
+   }
+  },
+  {
+   "a": 101,
+   "b": 115,
+   "kind": "spotweld",
+   "count": 8,
+   "points_m": [
+    [
+     0.485,
+     0.366,
+     0.75
+    ],
+    [
+     0.485,
+     0.366,
+     0.7
+    ],
+    [
+     0.485,
+     0.366,
+     0.65
+    ],
+    [
+     0.45,
+     0.366,
+     0.65
+    ],
+    [
+     0.415,
+     0.366,
+     0.65
+    ],
+    [
+     0.415,
+     0.366,
+     0.7
+    ],
+    [
+     0.415,
+     0.366,
+     0.75
+    ],
+    [
+     0.45,
+     0.366,
+     0.75
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.002,
+    "p50": 0.002,
+    "p90": 0.002,
+    "max": 0.002
+   }
+  },
+  {
+   "a": 101,
+   "b": 200,
+   "kind": "rigid_body",
+   "count": 2,
+   "points_m": [
+    [
+     0.3575,
+     0.31,
+     0.475
+    ],
+    [
+     0.3575,
+     0.31,
+     0.125
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.115,
+    "p50": 0.115,
+    "p90": 0.115,
+    "max": 0.115
+   }
+  },
+  {
+   "a": 102,
+   "b": 108,
+   "kind": "spotweld",
+   "count": 8,
+   "points_m": [
+    [
+     -0.415,
+     0.366,
+     0.05
+    ],
+    [
+     -0.415,
+     0.366,
+     0.0
+    ],
+    [
+     -0.415,
+     0.366,
+     -0.05
+    ],
+    [
+     -0.45,
+     0.366,
+     -0.05
+    ],
+    [
+     -0.485,
+     0.366,
+     -0.05
+    ],
+    [
+     -0.485,
+     0.366,
+     0.0
+    ],
+    [
+     -0.485,
+     0.366,
+     0.05
+    ],
+    [
+     -0.45,
+     0.366,
+     0.05
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.002,
+    "p50": 0.002,
+    "p90": 0.002,
+    "max": 0.002
+   }
+  },
+  {
+   "a": 102,
+   "b": 110,
+   "kind": "spotweld",
+   "count": 4,
+   "points_m": [
+    [
+     -0.45,
+     0.2525,
+     -0.7
+    ],
+    [
+     -0.45,
+     0.2525,
+     -0.8
+    ],
+    [
+     -0.45,
+     0.2525,
+     -0.9
+    ],
+    [
+     -0.45,
+     0.2525,
+     -1.0
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.005,
+    "p50": 0.005,
+    "p90": 0.005,
+    "max": 0.005
+   }
+  },
+  {
+   "a": 102,
+   "b": 116,
+   "kind": "spotweld",
+   "count": 8,
+   "points_m": [
+    [
+     -0.415,
+     0.366,
+     0.75
+    ],
+    [
+     -0.415,
+     0.366,
+     0.7
+    ],
+    [
+     -0.415,
+     0.366,
+     0.65
+    ],
+    [
+     -0.45,
+     0.366,
+     0.65
+    ],
+    [
+     -0.485,
+     0.366,
+     0.65
+    ],
+    [
+     -0.485,
+     0.366,
+     0.7
+    ],
+    [
+     -0.485,
+     0.366,
+     0.75
+    ],
+    [
+     -0.45,
+     0.366,
+     0.75
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.002,
+    "p50": 0.002,
+    "p90": 0.002,
+    "max": 0.002
+   }
+  },
+  {
+   "a": 102,
+   "b": 200,
+   "kind": "rigid_body",
+   "count": 2,
+   "points_m": [
+    [
+     -0.3575,
+     0.31,
+     0.475
+    ],
+    [
+     -0.3575,
+     0.31,
+     0.125
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.115,
+    "p50": 0.115,
+    "p90": 0.115,
+    "max": 0.115
+   }
+  },
+  {
+   "a": 103,
+   "b": 105,
+   "kind": "spotweld",
+   "count": 8,
+   "points_m": [
+    [
+     0.585,
+     0.366,
+     -2.65
+    ],
+    [
+     0.585,
+     0.366,
+     -2.7
+    ],
+    [
+     0.585,
+     0.366,
+     -2.75
+    ],
+    [
+     0.55,
+     0.366,
+     -2.75
+    ],
+    [
+     0.515,
+     0.366,
+     -2.75
+    ],
+    [
+     0.515,
+     0.366,
+     -2.7
+    ],
+    [
+     0.515,
+     0.366,
+     -2.65
+    ],
+    [
+     0.55,
+     0.366,
+     -2.65
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.002,
+    "p50": 0.002,
+    "p90": 0.002,
+    "max": 0.002
+   }
+  },
+  {
+   "a": 103,
+   "b": 110,
+   "kind": "spotweld",
+   "count": 16,
+   "points_m": [
+    [
+     0.55,
+     0.2525,
+     -2.0
+    ],
+    [
+     0.55,
+     0.2525,
+     -2.1
+    ],
+    [
+     0.55,
+     0.2525,
+     -2.2
+    ],
+    [
+     0.55,
+     0.2525,
+     -2.3
+    ],
+    [
+     0.55,
+     0.2525,
+     -2.4
+    ],
+    [
+     0.55,
+     0.2525,
+     -2.5
+    ],
+    [
+     0.55,
+     0.2525,
+     -2.6
+    ],
+    [
+     0.55,
+     0.2525,
+     -2.7
+    ],
+    [
+     0.55,
+     0.2525,
+     -2.8
+    ],
+    [
+     0.55,
+     0.2525,
+     -2.9
+    ],
+    [
+     0.55,
+     0.2525,
+     -3.0
+    ],
+    [
+     0.55,
+     0.2525,
+     -3.1
+    ],
+    [
+     0.55,
+     0.2525,
+     -3.2
+    ],
+    [
+     0.55,
+     0.2525,
+     -3.3
+    ],
+    [
+     0.55,
+     0.2525,
+     -3.4
+    ],
+    [
+     0.55,
+     0.2525,
+     -3.5
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.005,
+    "p50": 0.005,
+    "p90": 0.005,
+    "max": 0.005
+   }
+  },
+  {
+   "a": 103,
+   "b": 154,
+   "kind": "spotweld",
+   "count": 8,
+   "points_m": [
+    [
+     0.515,
+     0.2625,
+     -2.655
+    ],
+    [
+     0.515,
+     0.2625,
+     -2.7
+    ],
+    [
+     0.515,
+     0.2625,
+     -2.745
+    ],
+    [
+     0.515,
+     0.31,
+     -2.745
+    ],
+    [
+     0.515,
+     0.3575,
+     -2.745
+    ],
+    [
+     0.515,
+     0.3575,
+     -2.7
+    ],
+    [
+     0.515,
+     0.3575,
+     -2.655
+    ],
+    [
+     0.515,
+     0.31,
+     -2.655
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.01,
+    "p50": 0.0180277564,
+    "p90": 0.0180277564,
+    "max": 0.0180277564
+   }
+  },
+  {
+   "a": 104,
+   "b": 106,
+   "kind": "spotweld",
+   "count": 8,
+   "points_m": [
+    [
+     -0.515,
+     0.366,
+     -2.65
+    ],
+    [
+     -0.515,
+     0.366,
+     -2.7
+    ],
+    [
+     -0.515,
+     0.366,
+     -2.75
+    ],
+    [
+     -0.55,
+     0.366,
+     -2.75
+    ],
+    [
+     -0.585,
+     0.366,
+     -2.75
+    ],
+    [
+     -0.585,
+     0.366,
+     -2.7
+    ],
+    [
+     -0.585,
+     0.366,
+     -2.65
+    ],
+    [
+     -0.55,
+     0.366,
+     -2.65
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.002,
+    "p50": 0.002,
+    "p90": 0.002,
+    "max": 0.002
+   }
+  },
+  {
+   "a": 104,
+   "b": 110,
+   "kind": "spotweld",
+   "count": 16,
+   "points_m": [
+    [
+     -0.55,
+     0.2525,
+     -2.0
+    ],
+    [
+     -0.55,
+     0.2525,
+     -2.1
+    ],
+    [
+     -0.55,
+     0.2525,
+     -2.2
+    ],
+    [
+     -0.55,
+     0.2525,
+     -2.3
+    ],
+    [
+     -0.55,
+     0.2525,
+     -2.4
+    ],
+    [
+     -0.55,
+     0.2525,
+     -2.5
+    ],
+    [
+     -0.55,
+     0.2525,
+     -2.6
+    ],
+    [
+     -0.55,
+     0.2525,
+     -2.7
+    ],
+    [
+     -0.55,
+     0.2525,
+     -2.8
+    ],
+    [
+     -0.55,
+     0.2525,
+     -2.9
+    ],
+    [
+     -0.55,
+     0.2525,
+     -3.0
+    ],
+    [
+     -0.55,
+     0.2525,
+     -3.1
+    ],
+    [
+     -0.55,
+     0.2525,
+     -3.2
+    ],
+    [
+     -0.55,
+     0.2525,
+     -3.3
+    ],
+    [
+     -0.55,
+     0.2525,
+     -3.4
+    ],
+    [
+     -0.55,
+     0.2525,
+     -3.5
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.005,
+    "p50": 0.005,
+    "p90": 0.005,
+    "max": 0.005
+   }
+  },
+  {
+   "a": 104,
+   "b": 154,
+   "kind": "spotweld",
+   "count": 8,
+   "points_m": [
+    [
+     -0.515,
+     0.2625,
+     -2.655
+    ],
+    [
+     -0.515,
+     0.2625,
+     -2.7
+    ],
+    [
+     -0.515,
+     0.2625,
+     -2.745
+    ],
+    [
+     -0.515,
+     0.31,
+     -2.745
+    ],
+    [
+     -0.515,
+     0.3575,
+     -2.745
+    ],
+    [
+     -0.515,
+     0.3575,
+     -2.7
+    ],
+    [
+     -0.515,
+     0.3575,
+     -2.655
+    ],
+    [
+     -0.515,
+     0.31,
+     -2.655
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.01,
+    "p50": 0.0180277564,
+    "p90": 0.0180277564,
+    "max": 0.0180277564
+   }
+  },
+  {
+   "a": 107,
+   "b": 145,
+   "kind": "spotweld",
+   "count": 8,
+   "points_m": [
+    [
+     0.485,
+     0.668,
+     0.05
+    ],
+    [
+     0.485,
+     0.668,
+     0.0
+    ],
+    [
+     0.485,
+     0.668,
+     -0.05
+    ],
+    [
+     0.45,
+     0.668,
+     -0.05
+    ],
+    [
+     0.415,
+     0.668,
+     -0.05
+    ],
+    [
+     0.415,
+     0.668,
+     0.0
+    ],
+    [
+     0.415,
+     0.668,
+     0.05
+    ],
+    [
+     0.45,
+     0.668,
+     0.05
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.002,
+    "p50": 0.002,
+    "p90": 0.002,
+    "max": 0.002
+   }
+  },
+  {
+   "a": 108,
+   "b": 146,
+   "kind": "spotweld",
+   "count": 8,
+   "points_m": [
+    [
+     -0.415,
+     0.668,
+     0.05
+    ],
+    [
+     -0.415,
+     0.668,
+     0.0
+    ],
+    [
+     -0.415,
+     0.668,
+     -0.05
+    ],
+    [
+     -0.45,
+     0.668,
+     -0.05
+    ],
+    [
+     -0.485,
+     0.668,
+     -0.05
+    ],
+    [
+     -0.485,
+     0.668,
+     0.0
+    ],
+    [
+     -0.485,
+     0.668,
+     0.05
+    ],
+    [
+     -0.45,
+     0.668,
+     0.05
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.002,
+    "p50": 0.002,
+    "p90": 0.002,
+    "max": 0.002
+   }
+  },
+  {
+   "a": 110,
+   "b": 111,
+   "kind": "weld_beam",
+   "count": 18,
+   "points_m": [
+    [
+     0.75,
+     0.251,
+     -0.6
+    ],
+    [
+     0.75,
+     0.251,
+     -0.7
+    ],
+    [
+     0.75,
+     0.251,
+     -0.8
+    ],
+    [
+     0.75,
+     0.251,
+     -0.9
+    ],
+    [
+     0.75,
+     0.251,
+     -1.1
+    ],
+    [
+     0.75,
+     0.251,
+     -1.2
+    ],
+    [
+     0.75,
+     0.251,
+     -1.3
+    ],
+    [
+     0.75,
+     0.251,
+     -1.4
+    ],
+    [
+     0.75,
+     0.251,
+     -1.5
+    ],
+    [
+     0.75,
+     0.251,
+     -1.6
+    ],
+    [
+     0.75,
+     0.251,
+     -1.7
+    ],
+    [
+     0.75,
+     0.251,
+     -1.8
+    ],
+    [
+     0.75,
+     0.251,
+     -2.0
+    ],
+    [
+     0.75,
+     0.251,
+     -2.1
+    ],
+    [
+     0.75,
+     0.251,
+     -2.2
+    ],
+    [
+     0.75,
+     0.251,
+     -2.3
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.002,
+    "p50": 0.002,
+    "p90": 0.002,
+    "max": 0.002
+   }
+  },
+  {
+   "a": 110,
+   "b": 112,
+   "kind": "weld_beam",
+   "count": 18,
+   "points_m": [
+    [
+     -0.75,
+     0.251,
+     -0.6
+    ],
+    [
+     -0.75,
+     0.251,
+     -0.7
+    ],
+    [
+     -0.75,
+     0.251,
+     -0.8
+    ],
+    [
+     -0.75,
+     0.251,
+     -0.9
+    ],
+    [
+     -0.75,
+     0.251,
+     -1.1
+    ],
+    [
+     -0.75,
+     0.251,
+     -1.2
+    ],
+    [
+     -0.75,
+     0.251,
+     -1.3
+    ],
+    [
+     -0.75,
+     0.251,
+     -1.4
+    ],
+    [
+     -0.75,
+     0.251,
+     -1.5
+    ],
+    [
+     -0.75,
+     0.251,
+     -1.6
+    ],
+    [
+     -0.75,
+     0.251,
+     -1.7
+    ],
+    [
+     -0.75,
+     0.251,
+     -1.8
+    ],
+    [
+     -0.75,
+     0.251,
+     -2.0
+    ],
+    [
+     -0.75,
+     0.251,
+     -2.1
+    ],
+    [
+     -0.75,
+     0.251,
+     -2.2
+    ],
+    [
+     -0.75,
+     0.251,
+     -2.3
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.002,
+    "p50": 0.002,
+    "p90": 0.002,
+    "max": 0.002
+   }
+  },
+  {
+   "a": 110,
+   "b": 120,
+   "kind": "shared_nodes",
+   "count": 16,
+   "points_m": [
+    [
+     0.75,
+     0.25,
+     -0.6
+    ],
+    [
+     0.65,
+     0.25,
+     -0.6
+    ],
+    [
+     0.55,
+     0.25,
+     -0.6
+    ],
+    [
+     0.45,
+     0.25,
+     -0.6
+    ],
+    [
+     0.35,
+     0.25,
+     -0.6
+    ],
+    [
+     0.25,
+     0.25,
+     -0.6
+    ],
+    [
+     0.15,
+     0.25,
+     -0.6
+    ],
+    [
+     0.05,
+     0.25,
+     -0.6
+    ],
+    [
+     -0.05,
+     0.25,
+     -0.6
+    ],
+    [
+     -0.15,
+     0.25,
+     -0.6
+    ],
+    [
+     -0.25,
+     0.25,
+     -0.6
+    ],
+    [
+     -0.35,
+     0.25,
+     -0.6
+    ],
+    [
+     -0.45,
+     0.25,
+     -0.6
+    ],
+    [
+     -0.55,
+     0.25,
+     -0.6
+    ],
+    [
+     -0.65,
+     0.25,
+     -0.6
+    ],
+    [
+     -0.75,
+     0.25,
+     -0.6
+    ]
+   ],
+   "joint": null
+  },
+  {
+   "a": 110,
+   "b": 135,
+   "kind": "rigid_body",
+   "count": 1,
+   "points_m": [
+    [
+     0.758888889,
+     0.392222222,
+     -2.4
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.161245155,
+    "p50": 0.161245155,
+    "p90": 0.161245155,
+    "max": 0.161245155
+   }
+  },
+  {
+   "a": 110,
+   "b": 136,
+   "kind": "rigid_body",
+   "count": 1,
+   "points_m": [
+    [
+     -0.758888889,
+     0.392222222,
+     -2.4
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.161245155,
+    "p50": 0.161245155,
+    "p90": 0.161245155,
+    "max": 0.161245155
+   }
+  },
+  {
+   "a": 110,
+   "b": 153,
+   "kind": "spotweld",
+   "count": 14,
+   "points_m": [
+    [
+     0.65,
+     0.251,
+     -1.7
+    ],
+    [
+     0.55,
+     0.251,
+     -1.7
+    ],
+    [
+     0.45,
+     0.251,
+     -1.7
+    ],
+    [
+     0.35,
+     0.251,
+     -1.7
+    ],
+    [
+     0.25,
+     0.251,
+     -1.7
+    ],
+    [
+     0.15,
+     0.251,
+     -1.7
+    ],
+    [
+     0.05,
+     0.251,
+     -1.7
+    ],
+    [
+     -0.05,
+     0.251,
+     -1.7
+    ],
+    [
+     -0.15,
+     0.251,
+     -1.7
+    ],
+    [
+     -0.25,
+     0.251,
+     -1.7
+    ],
+    [
+     -0.35,
+     0.251,
+     -1.7
+    ],
+    [
+     -0.45,
+     0.251,
+     -1.7
+    ],
+    [
+     -0.55,
+     0.251,
+     -1.7
+    ],
+    [
+     -0.65,
+     0.251,
+     -1.7
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.002,
+    "p50": 0.002,
+    "p90": 0.002,
+    "max": 0.002
+   }
+  },
+  {
+   "a": 110,
+   "b": 155,
+   "kind": "spotweld",
+   "count": 10,
+   "points_m": [
+    [
+     0.0,
+     0.251,
+     -0.7
+    ],
+    [
+     0.0,
+     0.251,
+     -0.8
+    ],
+    [
+     0.0,
+     0.251,
+     -0.9
+    ],
+    [
+     0.0,
+     0.251,
+     -1.0
+    ],
+    [
+     0.0,
+     0.251,
+     -1.1
+    ],
+    [
+     0.0,
+     0.251,
+     -1.2
+    ],
+    [
+     0.0,
+     0.251,
+     -1.3
+    ],
+    [
+     0.0,
+     0.251,
+     -1.4
+    ],
+    [
+     0.0,
+     0.251,
+     -1.5
+    ],
+    [
+     0.0,
+     0.251,
+     -1.6
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.002,
+    "p50": 0.002,
+    "p90": 0.002,
+    "max": 0.002
+   }
+  },
+  {
+   "a": 111,
+   "b": 131,
+   "kind": "rigid_body",
+   "count": 1,
+   "points_m": [
+    [
+     0.757272727,
+     0.407818182,
+     -0.65
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.0128062485,
+    "p50": 0.0128062485,
+    "p90": 0.0128062485,
+    "max": 0.0128062485
+   }
+  },
+  {
+   "a": 111,
+   "b": 133,
+   "kind": "rigid_body",
+   "count": 1,
+   "points_m": [
+    [
+     0.757272727,
+     0.407818182,
+     -1.7
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.0128062485,
+    "p50": 0.0128062485,
+    "p90": 0.0128062485,
+    "max": 0.0128062485
+   }
+  },
+  {
+   "a": 111,
+   "b": 153,
+   "kind": "rigid_body",
+   "count": 1,
+   "points_m": [
+    [
+     0.7,
+     0.290928571,
+     -1.7
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.0,
+    "p50": 0.0,
+    "p90": 0.0,
+    "max": 0.0
+   }
+  },
+  {
+   "a": 112,
+   "b": 132,
+   "kind": "rigid_body",
+   "count": 1,
+   "points_m": [
+    [
+     -0.757272727,
+     0.407818182,
+     -0.65
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.0128062485,
+    "p50": 0.0128062485,
+    "p90": 0.0128062485,
+    "max": 0.0128062485
+   }
+  },
+  {
+   "a": 112,
+   "b": 134,
+   "kind": "rigid_body",
+   "count": 1,
+   "points_m": [
+    [
+     -0.757272727,
+     0.407818182,
+     -1.7
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.0128062485,
+    "p50": 0.0128062485,
+    "p90": 0.0128062485,
+    "max": 0.0128062485
+   }
+  },
+  {
+   "a": 112,
+   "b": 153,
+   "kind": "rigid_body",
+   "count": 1,
+   "points_m": [
+    [
+     -0.7,
+     0.290928571,
+     -1.7
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.0,
+    "p50": 0.0,
+    "p90": 0.0,
+    "max": 0.0
+   }
+  },
+  {
+   "a": 115,
+   "b": 145,
+   "kind": "spotweld",
+   "count": 8,
+   "points_m": [
+    [
+     0.485,
+     0.668,
+     0.75
+    ],
+    [
+     0.485,
+     0.668,
+     0.7
+    ],
+    [
+     0.485,
+     0.668,
+     0.65
+    ],
+    [
+     0.45,
+     0.668,
+     0.65
+    ],
+    [
+     0.415,
+     0.668,
+     0.65
+    ],
+    [
+     0.415,
+     0.668,
+     0.7
+    ],
+    [
+     0.415,
+     0.668,
+     0.75
+    ],
+    [
+     0.45,
+     0.668,
+     0.75
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.002,
+    "p50": 0.002,
+    "p90": 0.002,
+    "max": 0.002
+   }
+  },
+  {
+   "a": 116,
+   "b": 146,
+   "kind": "spotweld",
+   "count": 8,
+   "points_m": [
+    [
+     -0.415,
+     0.668,
+     0.75
+    ],
+    [
+     -0.415,
+     0.668,
+     0.7
+    ],
+    [
+     -0.415,
+     0.668,
+     0.65
+    ],
+    [
+     -0.45,
+     0.668,
+     0.65
+    ],
+    [
+     -0.485,
+     0.668,
+     0.65
+    ],
+    [
+     -0.485,
+     0.668,
+     0.7
+    ],
+    [
+     -0.485,
+     0.668,
+     0.75
+    ],
+    [
+     -0.45,
+     0.668,
+     0.75
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.002,
+    "p50": 0.002,
+    "p90": 0.002,
+    "max": 0.002
+   }
+  },
+  {
+   "a": 120,
+   "b": 145,
+   "kind": "spotweld",
+   "count": 2,
+   "points_m": [
+    [
+     0.45,
+     0.6595,
+     -0.6
+    ],
+    [
+     0.45,
+     0.7495,
+     -0.6
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.001,
+    "p50": 0.019,
+    "p90": 0.019,
+    "max": 0.019
+   }
+  },
+  {
+   "a": 120,
+   "b": 146,
+   "kind": "spotweld",
+   "count": 2,
+   "points_m": [
+    [
+     -0.45,
+     0.6595,
+     -0.6
+    ],
+    [
+     -0.45,
+     0.7495,
+     -0.6
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.001,
+    "p50": 0.019,
+    "p90": 0.019,
+    "max": 0.019
+   }
+  },
+  {
+   "a": 120,
+   "b": 155,
+   "kind": "rigid_body",
+   "count": 1,
+   "points_m": [
+    [
+     0.0,
+     0.3316,
+     -0.6
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.0550363516,
+    "p50": 0.0550363516,
+    "p90": 0.0550363516,
+    "max": 0.0550363516
+   }
+  },
+  {
+   "a": 131,
+   "b": 141,
+   "kind": "rigid_body",
+   "count": 1,
+   "points_m": [
+    [
+     0.743636364,
+     1.31,
+     -0.65
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.0,
+    "p50": 0.0,
+    "p90": 0.0,
+    "max": 0.0
+   }
+  },
+  {
+   "a": 131,
+   "b": 191,
+   "kind": "shared_nodes",
+   "count": 2,
+   "points_m": [
+    [
+     0.79,
+     1.11,
+     -0.69
+    ],
+    [
+     0.79,
+     1.16,
+     -0.69
+    ]
+   ],
+   "joint": null
+  },
+  {
+   "a": 131,
+   "b": 195,
+   "kind": "shared_nodes",
+   "count": 2,
+   "points_m": [
+    [
+     0.79,
+     0.56,
+     -0.69
+    ],
+    [
+     0.79,
+     0.61,
+     -0.69
+    ]
+   ],
+   "joint": null
+  },
+  {
+   "a": 132,
+   "b": 142,
+   "kind": "rigid_body",
+   "count": 1,
+   "points_m": [
+    [
+     -0.743636364,
+     1.31,
+     -0.65
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.0,
+    "p50": 0.0,
+    "p90": 0.0,
+    "max": 0.0
+   }
+  },
+  {
+   "a": 132,
+   "b": 193,
+   "kind": "shared_nodes",
+   "count": 2,
+   "points_m": [
+    [
+     -0.79,
+     1.11,
+     -0.69
+    ],
+    [
+     -0.79,
+     1.16,
+     -0.69
+    ]
+   ],
+   "joint": null
+  },
+  {
+   "a": 132,
+   "b": 197,
+   "kind": "shared_nodes",
+   "count": 2,
+   "points_m": [
+    [
+     -0.79,
+     0.56,
+     -0.69
+    ],
+    [
+     -0.79,
+     0.61,
+     -0.69
+    ]
+   ],
+   "joint": null
+  },
+  {
+   "a": 133,
+   "b": 141,
+   "kind": "rigid_body",
+   "count": 1,
+   "points_m": [
+    [
+     0.743636364,
+     1.31,
+     -1.7
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.0,
+    "p50": 0.0,
+    "p90": 0.0,
+    "max": 0.0
+   }
+  },
+  {
+   "a": 133,
+   "b": 181,
+   "kind": "shared_nodes",
+   "count": 2,
+   "points_m": [
+    [
+     0.79,
+     0.81,
+     -1.66
+    ],
+    [
+     0.79,
+     0.86,
+     -1.66
+    ]
+   ],
+   "joint": null
+  },
+  {
+   "a": 134,
+   "b": 142,
+   "kind": "rigid_body",
+   "count": 1,
+   "points_m": [
+    [
+     -0.743636364,
+     1.31,
+     -1.7
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.0,
+    "p50": 0.0,
+    "p90": 0.0,
+    "max": 0.0
+   }
+  },
+  {
+   "a": 134,
+   "b": 182,
+   "kind": "shared_nodes",
+   "count": 2,
+   "points_m": [
+    [
+     -0.79,
+     0.81,
+     -1.66
+    ],
+    [
+     -0.79,
+     0.86,
+     -1.66
+    ]
+   ],
+   "joint": null
+  },
+  {
+   "a": 135,
+   "b": 141,
+   "kind": "rigid_body",
+   "count": 1,
+   "points_m": [
+    [
+     0.743636364,
+     1.31,
+     -2.4
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.0,
+    "p50": 0.0,
+    "p90": 0.0,
+    "max": 0.0
+   }
+  },
+  {
+   "a": 136,
+   "b": 142,
+   "kind": "rigid_body",
+   "count": 1,
+   "points_m": [
+    [
+     -0.743636364,
+     1.31,
+     -2.4
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.0,
+    "p50": 0.0,
+    "p90": 0.0,
+    "max": 0.0
+   }
+  },
+  {
+   "a": 141,
+   "b": 151,
+   "kind": "rigid_body",
+   "count": 1,
+   "points_m": [
+    [
+     0.655454545,
+     1.34,
+     -0.65
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.02,
+    "p50": 0.02,
+    "p90": 0.02,
+    "max": 0.02
+   }
+  },
+  {
+   "a": 141,
+   "b": 152,
+   "kind": "rigid_body",
+   "count": 1,
+   "points_m": [
+    [
+     0.655454545,
+     1.34,
+     -2.4
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.02,
+    "p50": 0.02,
+    "p90": 0.02,
+    "max": 0.02
+   }
+  },
+  {
+   "a": 141,
+   "b": 160,
+   "kind": "tied_contact",
+   "count": 36,
+   "points_m": [
+    [
+     0.7,
+     1.372,
+     -0.65
+    ],
+    [
+     0.7,
+     1.372,
+     -0.75
+    ],
+    [
+     0.7,
+     1.372,
+     -0.9
+    ],
+    [
+     0.7,
+     1.372,
+     -1.0
+    ],
+    [
+     0.7,
+     1.372,
+     -1.1
+    ],
+    [
+     0.7,
+     1.372,
+     -1.25
+    ],
+    [
+     0.7,
+     1.372,
+     -1.35
+    ],
+    [
+     0.7,
+     1.372,
+     -1.45
+    ],
+    [
+     0.7,
+     1.372,
+     -1.6
+    ],
+    [
+     0.7,
+     1.372,
+     -1.7
+    ],
+    [
+     0.7,
+     1.372,
+     -1.8
+    ],
+    [
+     0.7,
+     1.372,
+     -1.95
+    ],
+    [
+     0.7,
+     1.372,
+     -2.05
+    ],
+    [
+     0.7,
+     1.372,
+     -2.15
+    ],
+    [
+     0.7,
+     1.372,
+     -2.3
+    ],
+    [
+     0.7,
+     1.372,
+     -2.4
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.002,
+    "p50": 0.002,
+    "p90": 0.002,
+    "max": 0.002
+   }
+  },
+  {
+   "a": 142,
+   "b": 151,
+   "kind": "rigid_body",
+   "count": 1,
+   "points_m": [
+    [
+     -0.655454545,
+     1.34,
+     -0.65
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.02,
+    "p50": 0.02,
+    "p90": 0.02,
+    "max": 0.02
+   }
+  },
+  {
+   "a": 142,
+   "b": 152,
+   "kind": "rigid_body",
+   "count": 1,
+   "points_m": [
+    [
+     -0.655454545,
+     1.34,
+     -2.4
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.02,
+    "p50": 0.02,
+    "p90": 0.02,
+    "max": 0.02
+   }
+  },
+  {
+   "a": 142,
+   "b": 160,
+   "kind": "tied_contact",
+   "count": 36,
+   "points_m": [
+    [
+     -0.7,
+     1.372,
+     -0.65
+    ],
+    [
+     -0.7,
+     1.372,
+     -0.75
+    ],
+    [
+     -0.7,
+     1.372,
+     -0.9
+    ],
+    [
+     -0.7,
+     1.372,
+     -1.0
+    ],
+    [
+     -0.7,
+     1.372,
+     -1.1
+    ],
+    [
+     -0.7,
+     1.372,
+     -1.25
+    ],
+    [
+     -0.7,
+     1.372,
+     -1.35
+    ],
+    [
+     -0.7,
+     1.372,
+     -1.45
+    ],
+    [
+     -0.7,
+     1.372,
+     -1.6
+    ],
+    [
+     -0.7,
+     1.372,
+     -1.7
+    ],
+    [
+     -0.7,
+     1.372,
+     -1.8
+    ],
+    [
+     -0.7,
+     1.372,
+     -1.95
+    ],
+    [
+     -0.7,
+     1.372,
+     -2.05
+    ],
+    [
+     -0.7,
+     1.372,
+     -2.15
+    ],
+    [
+     -0.7,
+     1.372,
+     -2.3
+    ],
+    [
+     -0.7,
+     1.372,
+     -2.4
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.002,
+    "p50": 0.002,
+    "p90": 0.002,
+    "max": 0.002
+   }
+  },
+  {
+   "a": 145,
+   "b": 156,
+   "kind": "spotweld",
+   "count": 3,
+   "points_m": [
+    [
+     0.45,
+     0.75,
+     0.05
+    ],
+    [
+     0.45,
+     0.75,
+     0.0
+    ],
+    [
+     0.45,
+     0.75,
+     -0.05
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.002,
+    "p50": 0.002,
+    "p90": 0.002,
+    "max": 0.002
+   }
+  },
+  {
+   "a": 146,
+   "b": 156,
+   "kind": "spotweld",
+   "count": 3,
+   "points_m": [
+    [
+     -0.45,
+     0.75,
+     0.05
+    ],
+    [
+     -0.45,
+     0.75,
+     0.0
+    ],
+    [
+     -0.45,
+     0.75,
+     -0.05
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.002,
+    "p50": 0.002,
+    "p90": 0.002,
+    "max": 0.002
+   }
+  },
+  {
+   "a": 153,
+   "b": 155,
+   "kind": "rigid_body",
+   "count": 1,
+   "points_m": [
+    [
+     0.0,
+     0.308470588,
+     -1.65529412
+    ]
+   ],
+   "joint": null,
+   "gap_m": {
+    "p10": 0.01,
+    "p50": 0.01,
+    "p90": 0.01,
+    "max": 0.01
+   }
+  },
+  {
+   "a": 171,
+   "b": 181,
+   "kind": "extra_nodes",
+   "count": 2,
+   "points_m": [
+    [
+     0.85,
+     0.81,
+     -1.65
+    ],
+    [
+     0.85,
+     0.86,
+     -1.65
+    ]
+   ],
+   "joint": null
+  },
+  {
+   "a": 171,
+   "b": 192,
+   "kind": "shared_nodes",
+   "count": 2,
+   "points_m": [
+    [
+     0.85,
+     1.11,
+     -0.7
+    ],
+    [
+     0.85,
+     1.16,
+     -0.7
+    ]
+   ],
+   "joint": null
+  },
+  {
+   "a": 171,
+   "b": 196,
+   "kind": "shared_nodes",
+   "count": 2,
+   "points_m": [
+    [
+     0.85,
+     0.56,
+     -0.7
+    ],
+    [
+     0.85,
+     0.61,
+     -0.7
+    ]
+   ],
+   "joint": null
+  },
+  {
+   "a": 172,
+   "b": 182,
+   "kind": "extra_nodes",
+   "count": 2,
+   "points_m": [
+    [
+     -0.85,
+     0.81,
+     -1.65
+    ],
+    [
+     -0.85,
+     0.86,
+     -1.65
+    ]
+   ],
+   "joint": null
+  },
+  {
+   "a": 172,
+   "b": 194,
+   "kind": "shared_nodes",
+   "count": 2,
+   "points_m": [
+    [
+     -0.85,
+     1.11,
+     -0.7
+    ],
+    [
+     -0.85,
+     1.16,
+     -0.7
+    ]
+   ],
+   "joint": null
+  },
+  {
+   "a": 172,
+   "b": 198,
+   "kind": "shared_nodes",
+   "count": 2,
+   "points_m": [
+    [
+     -0.85,
+     0.56,
+     -0.7
+    ],
+    [
+     -0.85,
+     0.61,
+     -0.7
+    ]
+   ],
+   "joint": null
+  },
+  {
+   "a": 191,
+   "b": 192,
+   "kind": "joint",
+   "count": 1,
+   "points_m": [
+    [
+     0.83,
+     1.11,
+     -0.695
+    ]
+   ],
+   "joint": {
+    "type": "revolute",
+    "axis": [
+     0.0,
+     1.0,
+     0.0
+    ]
+   }
+  },
+  {
+   "a": 193,
+   "b": 194,
+   "kind": "joint",
+   "count": 1,
+   "points_m": [
+    [
+     -0.83,
+     1.11,
+     -0.695
+    ]
+   ],
+   "joint": {
+    "type": "revolute",
+    "axis": [
+     0.0,
+     1.0,
+     0.0
+    ]
+   }
+  },
+  {
+   "a": 195,
+   "b": 196,
+   "kind": "joint",
+   "count": 1,
+   "points_m": [
+    [
+     0.83,
+     0.56,
+     -0.695
+    ]
+   ],
+   "joint": {
+    "type": "revolute",
+    "axis": [
+     0.0,
+     1.0,
+     0.0
+    ]
+   }
+  },
+  {
+   "a": 197,
+   "b": 198,
+   "kind": "joint",
+   "count": 1,
+   "points_m": [
+    [
+     -0.83,
+     0.56,
+     -0.695
+    ]
+   ],
+   "joint": {
+    "type": "revolute",
+    "axis": [
+     0.0,
+     1.0,
+     0.0
+    ]
+   }
+  }
+ ],
+ "notes": [
+  "parts defined in box_car_wall.key are excluded as barrier (a transformed include)",
+  "excluded as barrier: 1 parts, 353.250 kg of elements (1000001 rigid wall 353.3 kg)",
+  "*CONTACT_TIED_NODES_TO_SURFACE_ID: slave 800000 (node set), master 800001 (part set): tied by nearest master node within 8 mm",
+  "*CONTACT_SPOTWELD_ID: slave 400 (part), master 800002 (part set): tied by nearest master node within 8 mm",
+  "spot-weld elements: 36, 36 tied to two parts (0 with an end 4-8 mm from its part's nearest node), 0 not (no two parts within 8 mm)",
+  "tied-contact slave nodes: 72, 72 within 8 mm of a master part's node (0 of them beyond 4 mm)",
+  "ignored, solver controls: *CONTROL_TERMINATION x1",
+  "inertia is about the CG in Rubble axes; products of inertia are I_xy = -sum m x y (tensor convention)",
+  "height_m is the highest node above the ground (y = 0); length_m and width_m are the car's extents",
+  "the ground is the lowest tyre point; tyre_radius_m is the tyre's outer radius (mean of 16 sectors)",
+  "a part's added_mass_kg is everything on its nodes beyond its elements' mass (point masses, *ELEMENT_MASS_PART), not mass scaling"
+ ]
+}

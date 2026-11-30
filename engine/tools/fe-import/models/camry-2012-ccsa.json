@@ -1,0 +1,5 @@
+{
+ "note": "2012 Toyota Camry, CCSA detailed v5a, combine.key. The set file's point masses M1_* and M2_* are the NCAP dummies (driver, passenger) and the *ELEMENT_MASS_PART of M3_1 on part 2000204 is the rated cargo; parts 2000609 and 2000610 carry the fuel. Excluding all three gives the car as delivered without fuel (engine/docs/fe-import-spike.md section 3).",
+ "exclude_mass_parameters": {"M1_1": "dummy", "M1_2": "dummy", "M2_1": "dummy", "M2_2": "dummy", "M3_1": "cargo"},
+ "fuel_part_ids": [2000609, 2000610]
+}

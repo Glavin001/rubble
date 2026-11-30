@@ -1,0 +1,5815 @@
+{
+  "format": 1,
+  "name": "fe_box",
+  "source": "hand-built test car (engine-softbody-authoring tests/fe_import_box)",
+  "parts": [
+    {
+      "name": "body",
+      "class": "body",
+      "zone": "cabin",
+      "self_group": null
+    },
+    {
+      "name": "rails",
+      "class": "body",
+      "zone": "front_lower",
+      "self_group": null
+    },
+    {
+      "name": "engine",
+      "class": "lump",
+      "zone": "other",
+      "self_group": null
+    },
+    {
+      "name": "door_FL",
+      "class": "closure",
+      "zone": "door",
+      "self_group": null
+    },
+    {
+      "name": "door_FR",
+      "class": "closure",
+      "zone": "door",
+      "self_group": null
+    },
+    {
+      "name": "hub_fl",
+      "class": "wheel",
+      "zone": "wheel",
+      "self_group": null
+    },
+    {
+      "name": "hub_fr",
+      "class": "wheel",
+      "zone": "wheel",
+      "self_group": null
+    },
+    {
+      "name": "hub_rl",
+      "class": "wheel",
+      "zone": "wheel",
+      "self_group": null
+    },
+    {
+      "name": "hub_rr",
+      "class": "wheel",
+      "zone": "wheel",
+      "self_group": null
+    }
+  ],
+  "nodes": [
+    {
+      "name": "b0_l_lo",
+      "part": "body",
+      "pos": [
+        0.85,
+        0.3,
+        0.85
+      ],
+      "mass": 25.0,
+      "contact": true,
+      "zone": "front_upper"
+    },
+    {
+      "name": "b0_l_hi",
+      "part": "body",
+      "pos": [
+        0.85,
+        0.85,
+        0.85
+      ],
+      "mass": 25.0,
+      "contact": true,
+      "zone": "front_upper"
+    },
+    {
+      "name": "b0_r_lo",
+      "part": "body",
+      "pos": [
+        -0.85,
+        0.3,
+        0.85
+      ],
+      "mass": 25.0,
+      "contact": true,
+      "zone": "front_upper"
+    },
+    {
+      "name": "b0_r_hi",
+      "part": "body",
+      "pos": [
+        -0.85,
+        0.85,
+        0.85
+      ],
+      "mass": 25.0,
+      "contact": true,
+      "zone": "front_upper"
+    },
+    {
+      "name": "b1_l_lo",
+      "part": "body",
+      "pos": [
+        0.85,
+        0.3,
+        0.0
+      ],
+      "mass": 25.0,
+      "contact": true,
+      "zone": "front_upper"
+    },
+    {
+      "name": "b1_l_hi",
+      "part": "body",
+      "pos": [
+        0.85,
+        0.85,
+        0.0
+      ],
+      "mass": 25.0,
+      "contact": true,
+      "zone": "front_upper"
+    },
+    {
+      "name": "b1_r_lo",
+      "part": "body",
+      "pos": [
+        -0.85,
+        0.3,
+        0.0
+      ],
+      "mass": 25.0,
+      "contact": true,
+      "zone": "front_upper"
+    },
+    {
+      "name": "b1_r_hi",
+      "part": "body",
+      "pos": [
+        -0.85,
+        0.85,
+        0.0
+      ],
+      "mass": 25.0,
+      "contact": true,
+      "zone": "front_upper"
+    },
+    {
+      "name": "b2_l_lo",
+      "part": "body",
+      "pos": [
+        0.85,
+        0.3,
+        -0.55
+      ],
+      "mass": 25.0,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "b2_l_hi",
+      "part": "body",
+      "pos": [
+        0.85,
+        0.85,
+        -0.55
+      ],
+      "mass": 25.0,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "b2_r_lo",
+      "part": "body",
+      "pos": [
+        -0.85,
+        0.3,
+        -0.55
+      ],
+      "mass": 25.0,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "b2_r_hi",
+      "part": "body",
+      "pos": [
+        -0.85,
+        0.85,
+        -0.55
+      ],
+      "mass": 25.0,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "b3_l_lo",
+      "part": "body",
+      "pos": [
+        0.85,
+        0.3,
+        -1.65
+      ],
+      "mass": 25.0,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "b3_l_hi",
+      "part": "body",
+      "pos": [
+        0.85,
+        0.85,
+        -1.65
+      ],
+      "mass": 25.0,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "b3_r_lo",
+      "part": "body",
+      "pos": [
+        -0.85,
+        0.3,
+        -1.65
+      ],
+      "mass": 25.0,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "b3_r_hi",
+      "part": "body",
+      "pos": [
+        -0.85,
+        0.85,
+        -1.65
+      ],
+      "mass": 25.0,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "b4_l_lo",
+      "part": "body",
+      "pos": [
+        0.85,
+        0.3,
+        -2.6
+      ],
+      "mass": 25.0,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "b4_l_hi",
+      "part": "body",
+      "pos": [
+        0.85,
+        0.85,
+        -2.6
+      ],
+      "mass": 25.0,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "b4_r_lo",
+      "part": "body",
+      "pos": [
+        -0.85,
+        0.3,
+        -2.6
+      ],
+      "mass": 25.0,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "b4_r_hi",
+      "part": "body",
+      "pos": [
+        -0.85,
+        0.85,
+        -2.6
+      ],
+      "mass": 25.0,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "b5_l_lo",
+      "part": "body",
+      "pos": [
+        0.85,
+        0.3,
+        -3.35
+      ],
+      "mass": 25.0,
+      "contact": true,
+      "zone": "rear"
+    },
+    {
+      "name": "b5_l_hi",
+      "part": "body",
+      "pos": [
+        0.85,
+        0.85,
+        -3.35
+      ],
+      "mass": 25.0,
+      "contact": true,
+      "zone": "rear"
+    },
+    {
+      "name": "b5_r_lo",
+      "part": "body",
+      "pos": [
+        -0.85,
+        0.3,
+        -3.35
+      ],
+      "mass": 25.0,
+      "contact": true,
+      "zone": "rear"
+    },
+    {
+      "name": "b5_r_hi",
+      "part": "body",
+      "pos": [
+        -0.85,
+        0.85,
+        -3.35
+      ],
+      "mass": 25.0,
+      "contact": true,
+      "zone": "rear"
+    },
+    {
+      "name": "roof_a_l",
+      "part": "body",
+      "pos": [
+        0.75,
+        1.4,
+        -0.95
+      ],
+      "mass": 12.0,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "roof_a_r",
+      "part": "body",
+      "pos": [
+        -0.75,
+        1.4,
+        -0.95
+      ],
+      "mass": 12.0,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "roof_b_l",
+      "part": "body",
+      "pos": [
+        0.75,
+        1.4,
+        -1.65
+      ],
+      "mass": 12.0,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "roof_b_r",
+      "part": "body",
+      "pos": [
+        -0.75,
+        1.4,
+        -1.65
+      ],
+      "mass": 12.0,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "roof_c_l",
+      "part": "body",
+      "pos": [
+        0.75,
+        1.4,
+        -2.3
+      ],
+      "mass": 12.0,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "roof_c_r",
+      "part": "body",
+      "pos": [
+        -0.75,
+        1.4,
+        -2.3
+      ],
+      "mass": 12.0,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "rail_l0",
+      "part": "rails",
+      "pos": [
+        0.45,
+        0.45,
+        0.8
+      ],
+      "mass": 15.0,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "rail_r0",
+      "part": "rails",
+      "pos": [
+        -0.45,
+        0.45,
+        0.8
+      ],
+      "mass": 15.0,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "rail_l1",
+      "part": "rails",
+      "pos": [
+        0.45,
+        0.45,
+        0.0
+      ],
+      "mass": 15.0,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "rail_r1",
+      "part": "rails",
+      "pos": [
+        -0.45,
+        0.45,
+        0.0
+      ],
+      "mass": 15.0,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "rail_l2",
+      "part": "rails",
+      "pos": [
+        0.45,
+        0.45,
+        -0.55
+      ],
+      "mass": 15.0,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "rail_r2",
+      "part": "rails",
+      "pos": [
+        -0.45,
+        0.45,
+        -0.55
+      ],
+      "mass": 15.0,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "floor2",
+      "part": "body",
+      "pos": [
+        0.0,
+        0.35,
+        -0.55
+      ],
+      "mass": 30.0,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "floor3",
+      "part": "body",
+      "pos": [
+        0.0,
+        0.35,
+        -1.65
+      ],
+      "mass": 30.0,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "floor4",
+      "part": "body",
+      "pos": [
+        0.0,
+        0.35,
+        -2.6
+      ],
+      "mass": 30.0,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "eng_l_lo_f",
+      "part": "engine",
+      "pos": [
+        0.25,
+        0.6,
+        0.65
+      ],
+      "mass": 18.75,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "eng_l_lo_r",
+      "part": "engine",
+      "pos": [
+        0.25,
+        0.6,
+        0.15
+      ],
+      "mass": 18.75,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "eng_l_hi_f",
+      "part": "engine",
+      "pos": [
+        0.25,
+        0.8,
+        0.65
+      ],
+      "mass": 18.75,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "eng_l_hi_r",
+      "part": "engine",
+      "pos": [
+        0.25,
+        0.8,
+        0.15
+      ],
+      "mass": 18.75,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "eng_r_lo_f",
+      "part": "engine",
+      "pos": [
+        -0.25,
+        0.6,
+        0.65
+      ],
+      "mass": 18.75,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "eng_r_lo_r",
+      "part": "engine",
+      "pos": [
+        -0.25,
+        0.6,
+        0.15
+      ],
+      "mass": 18.75,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "eng_r_hi_f",
+      "part": "engine",
+      "pos": [
+        -0.25,
+        0.8,
+        0.65
+      ],
+      "mass": 18.75,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "eng_r_hi_r",
+      "part": "engine",
+      "pos": [
+        -0.25,
+        0.8,
+        0.15
+      ],
+      "mass": 18.75,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "door_L_fl",
+      "part": "door_FL",
+      "pos": [
+        0.85,
+        0.31,
+        -0.56
+      ],
+      "mass": 4.166666666666667,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "door_L_fh",
+      "part": "door_FL",
+      "pos": [
+        0.85,
+        0.84,
+        -0.56
+      ],
+      "mass": 4.166666666666667,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "door_L_rh",
+      "part": "door_FL",
+      "pos": [
+        0.85,
+        0.84,
+        -1.64
+      ],
+      "mass": 4.166666666666667,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "door_L_rl",
+      "part": "door_FL",
+      "pos": [
+        0.85,
+        0.31,
+        -1.64
+      ],
+      "mass": 4.166666666666667,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "door_L_if",
+      "part": "door_FL",
+      "pos": [
+        0.72,
+        0.575,
+        -0.7
+      ],
+      "mass": 4.166666666666667,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "door_L_ir",
+      "part": "door_FL",
+      "pos": [
+        0.72,
+        0.575,
+        -1.5
+      ],
+      "mass": 4.166666666666667,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "door_R_fl",
+      "part": "door_FR",
+      "pos": [
+        -0.85,
+        0.31,
+        -0.56
+      ],
+      "mass": 4.166666666666667,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "door_R_fh",
+      "part": "door_FR",
+      "pos": [
+        -0.85,
+        0.84,
+        -0.56
+      ],
+      "mass": 4.166666666666667,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "door_R_rh",
+      "part": "door_FR",
+      "pos": [
+        -0.85,
+        0.84,
+        -1.64
+      ],
+      "mass": 4.166666666666667,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "door_R_rl",
+      "part": "door_FR",
+      "pos": [
+        -0.85,
+        0.31,
+        -1.64
+      ],
+      "mass": 4.166666666666667,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "door_R_if",
+      "part": "door_FR",
+      "pos": [
+        -0.72,
+        0.575,
+        -0.7
+      ],
+      "mass": 4.166666666666667,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "door_R_ir",
+      "part": "door_FR",
+      "pos": [
+        -0.72,
+        0.575,
+        -1.5
+      ],
+      "mass": 4.166666666666667,
+      "contact": true,
+      "zone": null
+    },
+    {
+      "name": "hub_fl_i",
+      "part": "hub_fl",
+      "pos": [
+        0.52,
+        0.3,
+        0.0
+      ],
+      "mass": 6.0,
+      "contact": false,
+      "zone": null
+    },
+    {
+      "name": "hub_fl_o",
+      "part": "hub_fl",
+      "pos": [
+        0.72,
+        0.3,
+        0.0
+      ],
+      "mass": 6.0,
+      "contact": false,
+      "zone": null
+    },
+    {
+      "name": "hub_fr_i",
+      "part": "hub_fr",
+      "pos": [
+        -0.52,
+        0.3,
+        0.0
+      ],
+      "mass": 6.0,
+      "contact": false,
+      "zone": null
+    },
+    {
+      "name": "hub_fr_o",
+      "part": "hub_fr",
+      "pos": [
+        -0.72,
+        0.3,
+        0.0
+      ],
+      "mass": 6.0,
+      "contact": false,
+      "zone": null
+    },
+    {
+      "name": "hub_rl_i",
+      "part": "hub_rl",
+      "pos": [
+        0.52,
+        0.3,
+        -2.6
+      ],
+      "mass": 6.0,
+      "contact": false,
+      "zone": null
+    },
+    {
+      "name": "hub_rl_o",
+      "part": "hub_rl",
+      "pos": [
+        0.72,
+        0.3,
+        -2.6
+      ],
+      "mass": 6.0,
+      "contact": false,
+      "zone": null
+    },
+    {
+      "name": "hub_rr_i",
+      "part": "hub_rr",
+      "pos": [
+        -0.52,
+        0.3,
+        -2.6
+      ],
+      "mass": 6.0,
+      "contact": false,
+      "zone": null
+    },
+    {
+      "name": "hub_rr_o",
+      "part": "hub_rr",
+      "pos": [
+        -0.72,
+        0.3,
+        -2.6
+      ],
+      "mass": 6.0,
+      "contact": false,
+      "zone": null
+    }
+  ],
+  "beams": [
+    {
+      "a": "b0_l_lo",
+      "b": "b0_l_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b0_l_hi",
+      "b": "b0_r_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b0_r_hi",
+      "b": "b0_r_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b0_r_lo",
+      "b": "b0_l_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b0_l_lo",
+      "b": "b0_r_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 20000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b0_l_hi",
+      "b": "b0_r_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 20000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b1_l_lo",
+      "b": "b1_l_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b1_l_hi",
+      "b": "b1_r_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b1_r_hi",
+      "b": "b1_r_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b1_r_lo",
+      "b": "b1_l_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b1_l_lo",
+      "b": "b1_r_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 20000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b1_l_hi",
+      "b": "b1_r_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 20000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b2_l_lo",
+      "b": "b2_l_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b2_l_hi",
+      "b": "b2_r_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b2_r_hi",
+      "b": "b2_r_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b2_r_lo",
+      "b": "b2_l_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b2_l_lo",
+      "b": "b2_r_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b2_l_hi",
+      "b": "b2_r_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b3_l_lo",
+      "b": "b3_l_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b3_l_hi",
+      "b": "b3_r_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b3_r_hi",
+      "b": "b3_r_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b3_r_lo",
+      "b": "b3_l_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b3_l_lo",
+      "b": "b3_r_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b3_l_hi",
+      "b": "b3_r_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b4_l_lo",
+      "b": "b4_l_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b4_l_hi",
+      "b": "b4_r_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b4_r_hi",
+      "b": "b4_r_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b4_r_lo",
+      "b": "b4_l_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b4_l_lo",
+      "b": "b4_r_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b4_l_hi",
+      "b": "b4_r_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b5_l_lo",
+      "b": "b5_l_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b5_l_hi",
+      "b": "b5_r_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b5_r_hi",
+      "b": "b5_r_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b5_r_lo",
+      "b": "b5_l_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b5_l_lo",
+      "b": "b5_r_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b5_l_hi",
+      "b": "b5_r_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b0_l_lo",
+      "b": "b1_l_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b0_l_hi",
+      "b": "b1_l_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b0_r_hi",
+      "b": "b1_r_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b0_r_lo",
+      "b": "b1_r_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b0_l_lo",
+      "b": "b1_l_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 20000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b0_l_hi",
+      "b": "b1_l_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 20000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b0_r_lo",
+      "b": "b1_r_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 20000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b0_r_hi",
+      "b": "b1_r_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 20000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b0_l_lo",
+      "b": "b1_r_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 20000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b0_r_lo",
+      "b": "b1_l_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 20000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b0_l_hi",
+      "b": "b1_r_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 20000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b0_r_hi",
+      "b": "b1_l_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 20000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b1_l_lo",
+      "b": "b2_l_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b1_l_hi",
+      "b": "b2_l_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b1_r_hi",
+      "b": "b2_r_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b1_r_lo",
+      "b": "b2_r_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b1_l_lo",
+      "b": "b2_l_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b1_l_hi",
+      "b": "b2_l_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b1_r_lo",
+      "b": "b2_r_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b1_r_hi",
+      "b": "b2_r_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b1_l_lo",
+      "b": "b2_r_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b1_r_lo",
+      "b": "b2_l_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b1_l_hi",
+      "b": "b2_r_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b1_r_hi",
+      "b": "b2_l_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b2_l_lo",
+      "b": "b3_l_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b2_l_hi",
+      "b": "b3_l_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b2_r_hi",
+      "b": "b3_r_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b2_r_lo",
+      "b": "b3_r_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b2_l_lo",
+      "b": "b3_r_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b2_r_lo",
+      "b": "b3_l_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b2_l_hi",
+      "b": "b3_r_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b2_r_hi",
+      "b": "b3_l_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b3_l_lo",
+      "b": "b4_l_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b3_l_hi",
+      "b": "b4_l_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b3_r_hi",
+      "b": "b4_r_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b3_r_lo",
+      "b": "b4_r_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b3_l_lo",
+      "b": "b4_l_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b3_l_hi",
+      "b": "b4_l_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b3_r_lo",
+      "b": "b4_r_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b3_r_hi",
+      "b": "b4_r_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b3_l_lo",
+      "b": "b4_r_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b3_r_lo",
+      "b": "b4_l_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b3_l_hi",
+      "b": "b4_r_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b3_r_hi",
+      "b": "b4_l_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b4_l_lo",
+      "b": "b5_l_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b4_l_hi",
+      "b": "b5_l_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b4_r_hi",
+      "b": "b5_r_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b4_r_lo",
+      "b": "b5_r_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b4_l_lo",
+      "b": "b5_l_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b4_l_hi",
+      "b": "b5_l_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b4_r_lo",
+      "b": "b5_r_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b4_r_hi",
+      "b": "b5_r_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b4_l_lo",
+      "b": "b5_r_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b4_r_lo",
+      "b": "b5_l_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b4_l_hi",
+      "b": "b5_r_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b4_r_hi",
+      "b": "b5_l_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b2_l_hi",
+      "b": "roof_a_l",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b3_l_hi",
+      "b": "roof_b_l",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b4_l_hi",
+      "b": "roof_c_l",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b2_l_hi",
+      "b": "roof_b_l",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b3_l_hi",
+      "b": "roof_a_l",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b3_l_hi",
+      "b": "roof_c_l",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b4_l_hi",
+      "b": "roof_b_l",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "roof_a_l",
+      "b": "roof_b_l",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "roof_b_l",
+      "b": "roof_c_l",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b2_r_hi",
+      "b": "roof_a_r",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b3_r_hi",
+      "b": "roof_b_r",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b4_r_hi",
+      "b": "roof_c_r",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b2_r_hi",
+      "b": "roof_b_r",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b3_r_hi",
+      "b": "roof_a_r",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b3_r_hi",
+      "b": "roof_c_r",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b4_r_hi",
+      "b": "roof_b_r",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "roof_a_r",
+      "b": "roof_b_r",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "roof_b_r",
+      "b": "roof_c_r",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "roof_a_l",
+      "b": "roof_a_r",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "roof_b_l",
+      "b": "roof_b_r",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "roof_c_l",
+      "b": "roof_c_r",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "roof_a_l",
+      "b": "roof_b_r",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "roof_a_r",
+      "b": "roof_b_l",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "roof_b_l",
+      "b": "roof_c_r",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "roof_b_r",
+      "b": "roof_c_l",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b2_l_hi",
+      "b": "roof_a_r",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b2_r_hi",
+      "b": "roof_a_l",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b4_l_hi",
+      "b": "roof_c_r",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "b4_r_hi",
+      "b": "roof_c_l",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "rail_l0",
+      "b": "rail_l1",
+      "part": "rails",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 60000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "rail_l1",
+      "b": "rail_l2",
+      "part": "rails",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 60000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "rail_l0",
+      "b": "b0_l_lo",
+      "part": "rails",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "rail_l0",
+      "b": "b0_l_hi",
+      "part": "rails",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "rail_l1",
+      "b": "b1_l_lo",
+      "part": "rails",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "rail_l1",
+      "b": "b1_l_hi",
+      "part": "rails",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "rail_l2",
+      "b": "b2_l_lo",
+      "part": "rails",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "rail_l2",
+      "b": "b2_l_hi",
+      "part": "rails",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "rail_l0",
+      "b": "b1_l_lo",
+      "part": "rails",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "rail_l1",
+      "b": "b0_l_lo",
+      "part": "rails",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "rail_l1",
+      "b": "b2_l_lo",
+      "part": "rails",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "rail_l2",
+      "b": "b1_l_lo",
+      "part": "rails",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "rail_l2",
+      "b": "floor2",
+      "part": "rails",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "rail_r0",
+      "b": "rail_r1",
+      "part": "rails",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 60000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "rail_r1",
+      "b": "rail_r2",
+      "part": "rails",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 60000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "rail_r0",
+      "b": "b0_r_lo",
+      "part": "rails",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "rail_r0",
+      "b": "b0_r_hi",
+      "part": "rails",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "rail_r1",
+      "b": "b1_r_lo",
+      "part": "rails",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "rail_r1",
+      "b": "b1_r_hi",
+      "part": "rails",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "rail_r2",
+      "b": "b2_r_lo",
+      "part": "rails",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "rail_r2",
+      "b": "b2_r_hi",
+      "part": "rails",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "rail_r0",
+      "b": "b1_r_lo",
+      "part": "rails",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "rail_r1",
+      "b": "b0_r_lo",
+      "part": "rails",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "rail_r1",
+      "b": "b2_r_lo",
+      "part": "rails",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "rail_r2",
+      "b": "b1_r_lo",
+      "part": "rails",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "rail_r2",
+      "b": "floor2",
+      "part": "rails",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "rail_l0",
+      "b": "rail_r0",
+      "part": "rails",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 60000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "rail_l1",
+      "b": "rail_r1",
+      "part": "rails",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 60000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "floor2",
+      "b": "floor3",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "floor3",
+      "b": "floor4",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "floor2",
+      "b": "b2_l_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "floor2",
+      "b": "b2_l_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "floor2",
+      "b": "b3_l_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "floor2",
+      "b": "b2_r_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "floor2",
+      "b": "b2_r_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "floor2",
+      "b": "b3_r_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "floor3",
+      "b": "b3_l_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "floor3",
+      "b": "b3_l_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "floor3",
+      "b": "b2_l_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "floor3",
+      "b": "b4_l_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "floor3",
+      "b": "b3_r_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "floor3",
+      "b": "b3_r_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "floor3",
+      "b": "b2_r_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "floor3",
+      "b": "b4_r_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "floor4",
+      "b": "b4_l_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "floor4",
+      "b": "b4_l_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "floor4",
+      "b": "b3_l_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "floor4",
+      "b": "b4_r_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": 80000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "floor4",
+      "b": "b4_r_hi",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "floor4",
+      "b": "b3_r_lo",
+      "part": "body",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 40000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "eng_l_lo_f",
+      "b": "eng_l_lo_r",
+      "part": "engine",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "eng_l_lo_f",
+      "b": "eng_l_hi_f",
+      "part": "engine",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "eng_l_lo_f",
+      "b": "eng_l_hi_r",
+      "part": "engine",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "eng_l_lo_f",
+      "b": "eng_r_lo_f",
+      "part": "engine",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "eng_l_lo_f",
+      "b": "eng_r_lo_r",
+      "part": "engine",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "eng_l_lo_f",
+      "b": "eng_r_hi_f",
+      "part": "engine",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "eng_l_lo_f",
+      "b": "eng_r_hi_r",
+      "part": "engine",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "eng_l_lo_r",
+      "b": "eng_l_hi_f",
+      "part": "engine",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "eng_l_lo_r",
+      "b": "eng_l_hi_r",
+      "part": "engine",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "eng_l_lo_r",
+      "b": "eng_r_lo_f",
+      "part": "engine",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "eng_l_lo_r",
+      "b": "eng_r_lo_r",
+      "part": "engine",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "eng_l_lo_r",
+      "b": "eng_r_hi_f",
+      "part": "engine",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "eng_l_lo_r",
+      "b": "eng_r_hi_r",
+      "part": "engine",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "eng_l_hi_f",
+      "b": "eng_l_hi_r",
+      "part": "engine",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "eng_l_hi_f",
+      "b": "eng_r_lo_f",
+      "part": "engine",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "eng_l_hi_f",
+      "b": "eng_r_lo_r",
+      "part": "engine",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "eng_l_hi_f",
+      "b": "eng_r_hi_f",
+      "part": "engine",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "eng_l_hi_f",
+      "b": "eng_r_hi_r",
+      "part": "engine",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "eng_l_hi_r",
+      "b": "eng_r_lo_f",
+      "part": "engine",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "eng_l_hi_r",
+      "b": "eng_r_lo_r",
+      "part": "engine",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "eng_l_hi_r",
+      "b": "eng_r_hi_f",
+      "part": "engine",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "eng_l_hi_r",
+      "b": "eng_r_hi_r",
+      "part": "engine",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "eng_r_lo_f",
+      "b": "eng_r_lo_r",
+      "part": "engine",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "eng_r_lo_f",
+      "b": "eng_r_hi_f",
+      "part": "engine",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "eng_r_lo_f",
+      "b": "eng_r_hi_r",
+      "part": "engine",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "eng_r_lo_r",
+      "b": "eng_r_hi_f",
+      "part": "engine",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "eng_r_lo_r",
+      "b": "eng_r_hi_r",
+      "part": "engine",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "eng_r_hi_f",
+      "b": "eng_r_hi_r",
+      "part": "engine",
+      "kind": "normal",
+      "role": "structure",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "eng_l_lo_f",
+      "b": "rail_l0",
+      "part": "engine",
+      "kind": {
+        "bounded": {
+          "travel": 0.05,
+          "limit_k": null
+        }
+      },
+      "role": "mount",
+      "yield_n": 30000.0,
+      "break_n": 60000.0,
+      "k": 500000.0,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": "engine_mount",
+      "deform_group": null
+    },
+    {
+      "a": "eng_l_lo_r",
+      "b": "rail_l1",
+      "part": "engine",
+      "kind": {
+        "bounded": {
+          "travel": 0.05,
+          "limit_k": null
+        }
+      },
+      "role": "mount",
+      "yield_n": 30000.0,
+      "break_n": 60000.0,
+      "k": 500000.0,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": "engine_mount",
+      "deform_group": null
+    },
+    {
+      "a": "eng_l_hi_f",
+      "b": "b0_l_hi",
+      "part": "engine",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": 30000.0,
+      "break_n": 60000.0,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": "engine_mount",
+      "deform_group": null
+    },
+    {
+      "a": "eng_l_hi_r",
+      "b": "b1_l_hi",
+      "part": "engine",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": 30000.0,
+      "break_n": 60000.0,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": "engine_mount",
+      "deform_group": null
+    },
+    {
+      "a": "eng_l_lo_r",
+      "b": "floor2",
+      "part": "engine",
+      "kind": "support",
+      "role": "stop",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "eng_r_lo_f",
+      "b": "rail_r0",
+      "part": "engine",
+      "kind": {
+        "bounded": {
+          "travel": 0.05,
+          "limit_k": null
+        }
+      },
+      "role": "mount",
+      "yield_n": 30000.0,
+      "break_n": 60000.0,
+      "k": 500000.0,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": "engine_mount",
+      "deform_group": null
+    },
+    {
+      "a": "eng_r_lo_r",
+      "b": "rail_r1",
+      "part": "engine",
+      "kind": {
+        "bounded": {
+          "travel": 0.05,
+          "limit_k": null
+        }
+      },
+      "role": "mount",
+      "yield_n": 30000.0,
+      "break_n": 60000.0,
+      "k": 500000.0,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": "engine_mount",
+      "deform_group": null
+    },
+    {
+      "a": "eng_r_hi_f",
+      "b": "b0_r_hi",
+      "part": "engine",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": 30000.0,
+      "break_n": 60000.0,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": "engine_mount",
+      "deform_group": null
+    },
+    {
+      "a": "eng_r_hi_r",
+      "b": "b1_r_hi",
+      "part": "engine",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": 30000.0,
+      "break_n": 60000.0,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": "engine_mount",
+      "deform_group": null
+    },
+    {
+      "a": "eng_r_lo_r",
+      "b": "floor2",
+      "part": "engine",
+      "kind": "support",
+      "role": "stop",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "door_L_fl",
+      "b": "door_L_fh",
+      "part": "door_FL",
+      "kind": "normal",
+      "role": "panel",
+      "yield_n": 30000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "door_L_fl",
+      "b": "door_L_rh",
+      "part": "door_FL",
+      "kind": "normal",
+      "role": "panel",
+      "yield_n": 30000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "door_L_fl",
+      "b": "door_L_rl",
+      "part": "door_FL",
+      "kind": "normal",
+      "role": "panel",
+      "yield_n": 30000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "door_L_fl",
+      "b": "door_L_if",
+      "part": "door_FL",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 30000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "door_L_fl",
+      "b": "door_L_ir",
+      "part": "door_FL",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 30000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "door_L_fh",
+      "b": "door_L_rh",
+      "part": "door_FL",
+      "kind": "normal",
+      "role": "panel",
+      "yield_n": 30000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "door_L_fh",
+      "b": "door_L_rl",
+      "part": "door_FL",
+      "kind": "normal",
+      "role": "panel",
+      "yield_n": 30000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "door_L_fh",
+      "b": "door_L_if",
+      "part": "door_FL",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 30000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "door_L_fh",
+      "b": "door_L_ir",
+      "part": "door_FL",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 30000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "door_L_rh",
+      "b": "door_L_rl",
+      "part": "door_FL",
+      "kind": "normal",
+      "role": "panel",
+      "yield_n": 30000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "door_L_rh",
+      "b": "door_L_if",
+      "part": "door_FL",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 30000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "door_L_rh",
+      "b": "door_L_ir",
+      "part": "door_FL",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 30000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "door_L_rl",
+      "b": "door_L_if",
+      "part": "door_FL",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 30000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "door_L_rl",
+      "b": "door_L_ir",
+      "part": "door_FL",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 30000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "door_L_if",
+      "b": "door_L_ir",
+      "part": "door_FL",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 30000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "door_L_if",
+      "b": "b2_l_lo",
+      "part": "door_FL",
+      "kind": "normal",
+      "role": "hinge",
+      "yield_n": 16000.0,
+      "break_n": 40000.0,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": "door_l_hinge",
+      "deform_group": null
+    },
+    {
+      "a": "door_L_if",
+      "b": "b2_l_hi",
+      "part": "door_FL",
+      "kind": "normal",
+      "role": "hinge",
+      "yield_n": 16000.0,
+      "break_n": 40000.0,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": "door_l_hinge",
+      "deform_group": null
+    },
+    {
+      "a": "door_L_fh",
+      "b": "b1_l_hi",
+      "part": "door_FL",
+      "kind": "normal",
+      "role": "hinge",
+      "yield_n": 16000.0,
+      "break_n": 40000.0,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": "door_l_hinge",
+      "deform_group": null
+    },
+    {
+      "a": "door_L_fl",
+      "b": "b1_l_lo",
+      "part": "door_FL",
+      "kind": "normal",
+      "role": "hinge",
+      "yield_n": 16000.0,
+      "break_n": 40000.0,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": "door_l_hinge",
+      "deform_group": null
+    },
+    {
+      "a": "door_L_fh",
+      "b": "floor2",
+      "part": "door_FL",
+      "kind": "normal",
+      "role": "hinge",
+      "yield_n": 16000.0,
+      "break_n": 40000.0,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": "door_l_hinge",
+      "deform_group": null
+    },
+    {
+      "a": "door_L_fl",
+      "b": "floor2",
+      "part": "door_FL",
+      "kind": "normal",
+      "role": "hinge",
+      "yield_n": 16000.0,
+      "break_n": 40000.0,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": "door_l_hinge",
+      "deform_group": null
+    },
+    {
+      "a": "door_L_ir",
+      "b": "b3_l_lo",
+      "part": "door_FL",
+      "kind": "normal",
+      "role": "latch",
+      "yield_n": 20000.0,
+      "break_n": 50000.0,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": "door_l_latch",
+      "deform_group": null
+    },
+    {
+      "a": "door_L_ir",
+      "b": "b3_l_hi",
+      "part": "door_FL",
+      "kind": "normal",
+      "role": "latch",
+      "yield_n": 20000.0,
+      "break_n": 50000.0,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": "door_l_latch",
+      "deform_group": null
+    },
+    {
+      "a": "door_L_rh",
+      "b": "b4_l_hi",
+      "part": "door_FL",
+      "kind": "normal",
+      "role": "latch",
+      "yield_n": 20000.0,
+      "break_n": 50000.0,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": "door_l_latch",
+      "deform_group": null
+    },
+    {
+      "a": "door_L_rl",
+      "b": "b4_l_lo",
+      "part": "door_FL",
+      "kind": "normal",
+      "role": "latch",
+      "yield_n": 20000.0,
+      "break_n": 50000.0,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": "door_l_latch",
+      "deform_group": null
+    },
+    {
+      "a": "door_L_rh",
+      "b": "floor3",
+      "part": "door_FL",
+      "kind": "normal",
+      "role": "latch",
+      "yield_n": 20000.0,
+      "break_n": 50000.0,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": "door_l_latch",
+      "deform_group": null
+    },
+    {
+      "a": "door_L_rl",
+      "b": "floor3",
+      "part": "door_FL",
+      "kind": "normal",
+      "role": "latch",
+      "yield_n": 20000.0,
+      "break_n": 50000.0,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": "door_l_latch",
+      "deform_group": null
+    },
+    {
+      "a": "door_R_fl",
+      "b": "door_R_fh",
+      "part": "door_FR",
+      "kind": "normal",
+      "role": "panel",
+      "yield_n": 30000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "door_R_fl",
+      "b": "door_R_rh",
+      "part": "door_FR",
+      "kind": "normal",
+      "role": "panel",
+      "yield_n": 30000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "door_R_fl",
+      "b": "door_R_rl",
+      "part": "door_FR",
+      "kind": "normal",
+      "role": "panel",
+      "yield_n": 30000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "door_R_fl",
+      "b": "door_R_if",
+      "part": "door_FR",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 30000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "door_R_fl",
+      "b": "door_R_ir",
+      "part": "door_FR",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 30000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "door_R_fh",
+      "b": "door_R_rh",
+      "part": "door_FR",
+      "kind": "normal",
+      "role": "panel",
+      "yield_n": 30000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "door_R_fh",
+      "b": "door_R_rl",
+      "part": "door_FR",
+      "kind": "normal",
+      "role": "panel",
+      "yield_n": 30000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "door_R_fh",
+      "b": "door_R_if",
+      "part": "door_FR",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 30000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "door_R_fh",
+      "b": "door_R_ir",
+      "part": "door_FR",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 30000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "door_R_rh",
+      "b": "door_R_rl",
+      "part": "door_FR",
+      "kind": "normal",
+      "role": "panel",
+      "yield_n": 30000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "door_R_rh",
+      "b": "door_R_if",
+      "part": "door_FR",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 30000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "door_R_rh",
+      "b": "door_R_ir",
+      "part": "door_FR",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 30000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "door_R_rl",
+      "b": "door_R_if",
+      "part": "door_FR",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 30000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "door_R_rl",
+      "b": "door_R_ir",
+      "part": "door_FR",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 30000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "door_R_if",
+      "b": "door_R_ir",
+      "part": "door_FR",
+      "kind": "normal",
+      "role": "brace",
+      "yield_n": 30000.0,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "door_R_if",
+      "b": "b2_r_lo",
+      "part": "door_FR",
+      "kind": "normal",
+      "role": "hinge",
+      "yield_n": 16000.0,
+      "break_n": 40000.0,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": "door_r_hinge",
+      "deform_group": null
+    },
+    {
+      "a": "door_R_if",
+      "b": "b2_r_hi",
+      "part": "door_FR",
+      "kind": "normal",
+      "role": "hinge",
+      "yield_n": 16000.0,
+      "break_n": 40000.0,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": "door_r_hinge",
+      "deform_group": null
+    },
+    {
+      "a": "door_R_fh",
+      "b": "b1_r_hi",
+      "part": "door_FR",
+      "kind": "normal",
+      "role": "hinge",
+      "yield_n": 16000.0,
+      "break_n": 40000.0,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": "door_r_hinge",
+      "deform_group": null
+    },
+    {
+      "a": "door_R_fl",
+      "b": "b1_r_lo",
+      "part": "door_FR",
+      "kind": "normal",
+      "role": "hinge",
+      "yield_n": 16000.0,
+      "break_n": 40000.0,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": "door_r_hinge",
+      "deform_group": null
+    },
+    {
+      "a": "door_R_fh",
+      "b": "floor2",
+      "part": "door_FR",
+      "kind": "normal",
+      "role": "hinge",
+      "yield_n": 16000.0,
+      "break_n": 40000.0,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": "door_r_hinge",
+      "deform_group": null
+    },
+    {
+      "a": "door_R_fl",
+      "b": "floor2",
+      "part": "door_FR",
+      "kind": "normal",
+      "role": "hinge",
+      "yield_n": 16000.0,
+      "break_n": 40000.0,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": "door_r_hinge",
+      "deform_group": null
+    },
+    {
+      "a": "door_R_ir",
+      "b": "b3_r_lo",
+      "part": "door_FR",
+      "kind": "normal",
+      "role": "latch",
+      "yield_n": 20000.0,
+      "break_n": 50000.0,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": "door_r_latch",
+      "deform_group": null
+    },
+    {
+      "a": "door_R_ir",
+      "b": "b3_r_hi",
+      "part": "door_FR",
+      "kind": "normal",
+      "role": "latch",
+      "yield_n": 20000.0,
+      "break_n": 50000.0,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": "door_r_latch",
+      "deform_group": null
+    },
+    {
+      "a": "door_R_rh",
+      "b": "b4_r_hi",
+      "part": "door_FR",
+      "kind": "normal",
+      "role": "latch",
+      "yield_n": 20000.0,
+      "break_n": 50000.0,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": "door_r_latch",
+      "deform_group": null
+    },
+    {
+      "a": "door_R_rl",
+      "b": "b4_r_lo",
+      "part": "door_FR",
+      "kind": "normal",
+      "role": "latch",
+      "yield_n": 20000.0,
+      "break_n": 50000.0,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": "door_r_latch",
+      "deform_group": null
+    },
+    {
+      "a": "door_R_rh",
+      "b": "floor3",
+      "part": "door_FR",
+      "kind": "normal",
+      "role": "latch",
+      "yield_n": 20000.0,
+      "break_n": 50000.0,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": "door_r_latch",
+      "deform_group": null
+    },
+    {
+      "a": "door_R_rl",
+      "b": "floor3",
+      "part": "door_FR",
+      "kind": "normal",
+      "role": "latch",
+      "yield_n": 20000.0,
+      "break_n": 50000.0,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": "door_r_latch",
+      "deform_group": null
+    },
+    {
+      "a": "hub_fl_i",
+      "b": "hub_fl_o",
+      "part": "hub_fl",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "hub_fl_i",
+      "b": "b1_l_lo",
+      "part": "hub_fl",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "hub_fl_i",
+      "b": "b1_l_hi",
+      "part": "hub_fl",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "hub_fl_i",
+      "b": "b0_l_lo",
+      "part": "hub_fl",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "hub_fl_i",
+      "b": "b2_l_lo",
+      "part": "hub_fl",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "hub_fl_i",
+      "b": "rail_l1",
+      "part": "hub_fl",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "hub_fl_o",
+      "b": "b1_l_hi",
+      "part": "hub_fl",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "hub_fl_o",
+      "b": "b0_l_lo",
+      "part": "hub_fl",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "hub_fl_o",
+      "b": "b2_l_lo",
+      "part": "hub_fl",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "hub_fl_o",
+      "b": "rail_l1",
+      "part": "hub_fl",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "hub_fr_i",
+      "b": "hub_fr_o",
+      "part": "hub_fr",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "hub_fr_i",
+      "b": "b1_r_lo",
+      "part": "hub_fr",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "hub_fr_i",
+      "b": "b1_r_hi",
+      "part": "hub_fr",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "hub_fr_i",
+      "b": "b0_r_lo",
+      "part": "hub_fr",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "hub_fr_i",
+      "b": "b2_r_lo",
+      "part": "hub_fr",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "hub_fr_i",
+      "b": "rail_r1",
+      "part": "hub_fr",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "hub_fr_o",
+      "b": "b1_r_hi",
+      "part": "hub_fr",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "hub_fr_o",
+      "b": "b0_r_lo",
+      "part": "hub_fr",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "hub_fr_o",
+      "b": "b2_r_lo",
+      "part": "hub_fr",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "hub_fr_o",
+      "b": "rail_r1",
+      "part": "hub_fr",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "hub_rl_i",
+      "b": "hub_rl_o",
+      "part": "hub_rl",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "hub_rl_i",
+      "b": "b4_l_lo",
+      "part": "hub_rl",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "hub_rl_i",
+      "b": "b4_l_hi",
+      "part": "hub_rl",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "hub_rl_i",
+      "b": "b3_l_lo",
+      "part": "hub_rl",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "hub_rl_i",
+      "b": "b5_l_lo",
+      "part": "hub_rl",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "hub_rl_i",
+      "b": "floor4",
+      "part": "hub_rl",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "hub_rl_o",
+      "b": "b4_l_hi",
+      "part": "hub_rl",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "hub_rl_o",
+      "b": "b3_l_lo",
+      "part": "hub_rl",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "hub_rl_o",
+      "b": "b5_l_lo",
+      "part": "hub_rl",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "hub_rl_o",
+      "b": "floor4",
+      "part": "hub_rl",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "hub_rr_i",
+      "b": "hub_rr_o",
+      "part": "hub_rr",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "hub_rr_i",
+      "b": "b4_r_lo",
+      "part": "hub_rr",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "hub_rr_i",
+      "b": "b4_r_hi",
+      "part": "hub_rr",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "hub_rr_i",
+      "b": "b3_r_lo",
+      "part": "hub_rr",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "hub_rr_i",
+      "b": "b5_r_lo",
+      "part": "hub_rr",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "hub_rr_i",
+      "b": "floor4",
+      "part": "hub_rr",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "hub_rr_o",
+      "b": "b4_r_hi",
+      "part": "hub_rr",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "hub_rr_o",
+      "b": "b3_r_lo",
+      "part": "hub_rr",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "hub_rr_o",
+      "b": "b5_r_lo",
+      "part": "hub_rr",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    },
+    {
+      "a": "hub_rr_o",
+      "b": "floor4",
+      "part": "hub_rr",
+      "kind": "normal",
+      "role": "mount",
+      "yield_n": null,
+      "break_n": null,
+      "k": null,
+      "deform_limit": null,
+      "deform_limit_expansion": null,
+      "break_group": null,
+      "deform_group": null
+    }
+  ],
+  "triangles": [
+    {
+      "nodes": [
+        "b0_l_lo",
+        "b0_r_hi",
+        "b0_r_lo"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b0_l_lo",
+        "b0_l_hi",
+        "b0_r_hi"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b5_l_lo",
+        "b5_r_lo",
+        "b5_r_hi"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b5_l_lo",
+        "b5_r_hi",
+        "b5_l_hi"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b0_l_lo",
+        "b1_l_lo",
+        "b1_l_hi"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b0_l_lo",
+        "b1_l_hi",
+        "b0_l_hi"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b0_r_lo",
+        "b1_r_hi",
+        "b1_r_lo"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b0_r_lo",
+        "b0_r_hi",
+        "b1_r_hi"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b0_l_lo",
+        "b1_r_lo",
+        "b1_l_lo"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b0_l_lo",
+        "b0_r_lo",
+        "b1_r_lo"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b0_l_hi",
+        "b1_l_hi",
+        "b1_r_hi"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b0_l_hi",
+        "b1_r_hi",
+        "b0_r_hi"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b1_l_lo",
+        "b2_l_lo",
+        "b2_l_hi"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b1_l_lo",
+        "b2_l_hi",
+        "b1_l_hi"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b1_r_lo",
+        "b2_r_hi",
+        "b2_r_lo"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b1_r_lo",
+        "b1_r_hi",
+        "b2_r_hi"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b1_l_lo",
+        "b2_r_lo",
+        "b2_l_lo"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b1_l_lo",
+        "b1_r_lo",
+        "b2_r_lo"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b1_l_hi",
+        "b2_l_hi",
+        "b2_r_hi"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b1_l_hi",
+        "b2_r_hi",
+        "b1_r_hi"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b2_l_lo",
+        "b3_r_lo",
+        "b3_l_lo"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b2_l_lo",
+        "b2_r_lo",
+        "b3_r_lo"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b3_l_lo",
+        "b4_l_lo",
+        "b4_l_hi"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b3_l_lo",
+        "b4_l_hi",
+        "b3_l_hi"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b3_r_lo",
+        "b4_r_hi",
+        "b4_r_lo"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b3_r_lo",
+        "b3_r_hi",
+        "b4_r_hi"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b3_l_lo",
+        "b4_r_lo",
+        "b4_l_lo"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b3_l_lo",
+        "b3_r_lo",
+        "b4_r_lo"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b4_l_lo",
+        "b5_l_lo",
+        "b5_l_hi"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b4_l_lo",
+        "b5_l_hi",
+        "b4_l_hi"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b4_r_lo",
+        "b5_r_hi",
+        "b5_r_lo"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b4_r_lo",
+        "b4_r_hi",
+        "b5_r_hi"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b4_l_lo",
+        "b5_r_lo",
+        "b5_l_lo"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b4_l_lo",
+        "b4_r_lo",
+        "b5_r_lo"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b4_l_hi",
+        "b5_l_hi",
+        "b5_r_hi"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b4_l_hi",
+        "b5_r_hi",
+        "b4_r_hi"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b2_l_hi",
+        "roof_a_r",
+        "b2_r_hi"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b2_l_hi",
+        "roof_a_l",
+        "roof_a_r"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b4_l_hi",
+        "b4_r_hi",
+        "roof_c_r"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b4_l_hi",
+        "roof_c_r",
+        "roof_c_l"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b2_l_hi",
+        "b3_l_hi",
+        "roof_b_l"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b2_l_hi",
+        "roof_b_l",
+        "roof_a_l"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b3_l_hi",
+        "b4_l_hi",
+        "roof_c_l"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b3_l_hi",
+        "roof_c_l",
+        "roof_b_l"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b2_r_hi",
+        "roof_b_r",
+        "b3_r_hi"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b2_r_hi",
+        "roof_a_r",
+        "roof_b_r"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b3_r_hi",
+        "roof_c_r",
+        "b4_r_hi"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "b3_r_hi",
+        "roof_b_r",
+        "roof_c_r"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "roof_a_l",
+        "roof_b_l",
+        "roof_b_r"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "roof_a_l",
+        "roof_b_r",
+        "roof_a_r"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "roof_b_l",
+        "roof_c_l",
+        "roof_c_r"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "roof_b_l",
+        "roof_c_r",
+        "roof_b_r"
+      ],
+      "part": "body",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "door_L_fl",
+        "door_L_rl",
+        "door_L_rh"
+      ],
+      "part": "door_FL",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "door_L_fl",
+        "door_L_rh",
+        "door_L_fh"
+      ],
+      "part": "door_FL",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "door_R_fl",
+        "door_R_rh",
+        "door_R_rl"
+      ],
+      "part": "door_FR",
+      "inner": false,
+      "break_group": null
+    },
+    {
+      "nodes": [
+        "door_R_fl",
+        "door_R_fh",
+        "door_R_rh"
+      ],
+      "part": "door_FR",
+      "inner": false,
+      "break_group": null
+    }
+  ],
+  "wheels": [
+    {
+      "name": "FL",
+      "center": [
+        0.62,
+        0.3,
+        0.0
+      ],
+      "radius": 0.3,
+      "width": 0.2,
+      "mass": 18.0,
+      "hub": [
+        "hub_fl_i",
+        "hub_fl_o"
+      ],
+      "arm": null,
+      "driven": false,
+      "steered": true
+    },
+    {
+      "name": "FR",
+      "center": [
+        -0.62,
+        0.3,
+        0.0
+      ],
+      "radius": 0.3,
+      "width": 0.2,
+      "mass": 18.0,
+      "hub": [
+        "hub_fr_i",
+        "hub_fr_o"
+      ],
+      "arm": null,
+      "driven": false,
+      "steered": true
+    },
+    {
+      "name": "RL",
+      "center": [
+        0.62,
+        0.3,
+        -2.6
+      ],
+      "radius": 0.3,
+      "width": 0.2,
+      "mass": 18.0,
+      "hub": [
+        "hub_rl_i",
+        "hub_rl_o"
+      ],
+      "arm": null,
+      "driven": true,
+      "steered": false
+    },
+    {
+      "name": "RR",
+      "center": [
+        -0.62,
+        0.3,
+        -2.6
+      ],
+      "radius": 0.3,
+      "width": 0.2,
+      "mass": 18.0,
+      "hub": [
+        "hub_rr_i",
+        "hub_rr_o"
+      ],
+      "arm": null,
+      "driven": true,
+      "steered": false
+    }
+  ],
+  "refs": {
+    "ref": "b1_r_lo",
+    "back": "b2_r_lo",
+    "left": "b1_l_lo",
+    "up": "b1_r_hi"
+  },
+  "gauges": [
+    {
+      "name": "wheelbase_left",
+      "a": "hub_fl_i",
+      "b": "hub_rl_i"
+    },
+    {
+      "name": "wheelbase_right",
+      "a": "hub_fr_i",
+      "b": "hub_rr_i"
+    },
+    {
+      "name": "door_left",
+      "a": "b2_l_hi",
+      "b": "b3_l_hi"
+    },
+    {
+      "name": "door_right",
+      "a": "b2_r_hi",
+      "b": "b3_r_hi"
+    },
+    {
+      "name": "cabin_width",
+      "a": "b3_l_hi",
+      "b": "b3_r_hi"
+    },
+    {
+      "name": "roof_height",
+      "a": "b3_l_lo",
+      "b": "roof_b_l"
+    },
+    {
+      "name": "front_overhang",
+      "a": "b0_l_lo",
+      "b": "b1_l_lo"
+    }
+  ],
+  "expect": {
+    "total_mass": 1172.0000000000002
+  },
+  "tri_aero": null,
+  "visual": null
+}
