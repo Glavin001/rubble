@@ -29,7 +29,7 @@
 //!   its footprint (the side camera sits behind the wall's edge and the wall hides the front).
 use engine_softbody::crash_reference::{self as cr, Contact, CpuRunner, Jitter};
 use engine_softbody::explicit_beams::ExplicitBeams;
-use engine_softbody_authoring::authoring::skin::{deform, mat, ShowcaseVisual};
+use engine_softbody_authoring::authoring::skin::{self, deform, mat, ShowcaseVisual};
 use engine_softbody_authoring::{flexmesh, flexskin, glb};
 use glam::Vec3;
 use serde_json::json;
@@ -37,6 +37,8 @@ use std::path::{Path, PathBuf};
 
 /// The film's frames when `FE_FILM_EVERY_MS` asks for a moving picture (node positions).
 static MOVIE: std::sync::Mutex<Vec<Vec<Vec3>>> = std::sync::Mutex::new(Vec::new());
+/// Per film frame the damage units' states (glass shattered, lamps out), as the page judges them.
+static UNITS: std::sync::Mutex<Vec<Vec<skin::UnitState>>> = std::sync::Mutex::new(Vec::new());
 
 /// The rulebook's V9 stretch p99 bound after a 56 km/h wall.
 const V9: f32 = 1.6;
@@ -471,11 +473,27 @@ fn crash(dir: &Path, car: &Car) -> Result<(Vec<(String, f32, Vec<Vec3>)>, Vec<(V
     // after it (a moving picture) instead of the three checked moments.
     let every = std::env::var("FE_FILM_EVERY_MS").ok().and_then(|v| v.parse::<f32>().ok()).map(|ms| ms * 1e-3);
     let mut next = impact - 0.020;
+    // the damage units (deform groups: panes, lamps) as the loader judges them, when the
+    // crash's solver has the probe's beams
+    let same_beams = built.fleet[0].beams.len() == car.vis.beam_rest0.len();
+    let mut first: Vec<Option<f32>> = vec![None; car.vis.units.len()];
     let report = cr::run(&s, &templates, &built, 0, &mut CpuRunner::new(&built), &mut |x| {
         let p = x.pos[0].clone();
+        let units = same_beams.then(|| {
+            let bs: Vec<skin::BeamState> = x.beams[0].iter().map(|b| skin::BeamState { broken: b.broken, rest: b.rest }).collect();
+            skin::unit_states(&car.vis, &bs)
+        });
+        if let Some(u) = &units {
+            for (k, st) in u.iter().enumerate() {
+                if st.broken && first[k].is_none() {
+                    first[k] = Some(x.t);
+                }
+            }
+        }
         if let Some(e) = every {
             if x.t >= next && x.t <= impact + 0.200 {
                 MOVIE.lock().unwrap().push(p.clone());
+                UNITS.lock().unwrap().push(units.clone().unwrap_or_default());
                 next += e;
             }
         }
@@ -496,6 +514,16 @@ fn crash(dir: &Path, car: &Car) -> Result<(Vec<(String, f32, Vec<Vec3>)>, Vec<(V
             println!("BROKEN at {:.3} s: {} beams {:?}", x.t, parts.len(), parts.keys().take(24).collect::<Vec<_>>());
         }
     })?;
+    if !same_beams {
+        println!("UNITS: the crash's car has {} beams, the visual's {}: damage units not judged", built.fleet[0].beams.len(), car.vis.beam_rest0.len());
+    }
+    for (k, u) in car.vis.units.iter().enumerate() {
+        let kind = ["tempered", "laminated", "lamp", "mirror"].get(u.kind as usize).unwrap_or(&"?");
+        match first[k] {
+            Some(t) => println!("UNIT {} ({kind}, {} beams, trigger {}): broken at {:.1} ms after impact", u.name, u.beams.len(), u.strain, (t - impact) * 1e3),
+            None => println!("UNIT {} ({kind}, {} beams, trigger {}): intact", u.name, u.beams.len(), u.strain),
+        }
+    }
     let (t60, p60) = best.ok_or("no samples")?;
     let (tend, pend) = last.ok_or("no samples")?;
     frames.push((format!("{:.0} ms after impact", (t60 - impact) * 1e3), t60, p60));
@@ -593,7 +621,13 @@ pub fn check(a: &[String]) -> Result<serde_json::Value, String> {
             };
             film(Path::new(&f), &sk, &frames.iter().map(|x| x.2.clone()).collect::<Vec<_>>(), &boxes, false)?;
         }
-        let movie: Vec<Vec<Vec3>> = if opt("--film").is_some() || opt("--film-front").is_some() { MOVIE.lock().unwrap().iter().map(|p| deform(&car.vis, p).0).collect() } else { Vec::new() };
+        // a shattered pane's vertices are dropped (NaN, written 0: degenerate), as the page drops them
+        let units = UNITS.lock().unwrap();
+        let movie: Vec<Vec<Vec3>> = if opt("--film").is_some() || opt("--film-front").is_some() {
+            MOVIE.lock().unwrap().iter().enumerate().map(|(k, p)| skin::deform_with(&car.vis, p, units.get(k).filter(|u| !u.is_empty()).map(|u| &u[..])).0).collect()
+        } else {
+            Vec::new()
+        };
         for (flag, front) in [("--film", false), ("--film-front", true)] {
             if let Some(f) = opt(flag) {
                 film(Path::new(&f), &car.vis, if movie.is_empty() { &drawn } else { &movie }, &boxes, front)?;

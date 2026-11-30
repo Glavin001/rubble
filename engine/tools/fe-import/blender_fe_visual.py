@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import blender_fe_visual_budget as vb  # noqa: E402
 import blender_fe_visual_check as vc  # noqa: E402
 import blender_fe_visual_close as vcl  # noqa: E402
+import blender_fe_visual_glass as vgl  # noqa: E402
 import blender_fe_visual_mat as vmat  # noqa: E402
 import blender_fe_visual_mesh as vm  # noqa: E402
 import blender_fe_visual_sheet as vsh  # noqa: E402
@@ -141,17 +142,14 @@ def main(job_path):
         g = groups[p["id"]]
         where = None
         if lk == "glass":
-            where = "pane%d" % p["id"]
-        elif lk in ("lamp_front", "lamp_rear"):
+            continue
+        if lk in ("lamp_front", "lamp_rear"):
             where = fg.side_of(p["centroid_m"][0])
         specs.setdefault((g, lk, where), []).append(pi)
-    # laminate layers and panes: glass parts whose boxes coincide are one pane
-    for key in sorted([k for k in specs if k[1] == "glass"]):
-        if key not in specs:
-            continue
-        for other in sorted([k for k in specs if k[1] == "glass" and k[0] == key[0] and k != key]):
-            if other in specs and fc.boxes_coincide(parts[specs[key][0]], parts[specs[other][0]], 0.02):
-                specs[key] += specs.pop(other)
+    # glass: one pane per opening, every laminate layer of it (blender_fe_visual_glass.py)
+    glass_pis = [pi for pi in sorted(look) if look[pi] == "glass"]
+    glass_specs = [(groups[parts[ps[0]]["id"]], ps) for ps in
+                   vgl.panes(P, T, tpart, glass_pis, {pi: groups[parts[pi]["id"]] for pi in glass_pis})]
     taken = set()
     meshes = []
     frag_drop = [0, 0.0]
@@ -165,9 +163,6 @@ def main(job_path):
         ids = vsh.smooth_cut(P, T, np.nonzero(np.isin(tpart, pis) & ~doubled & (tlook != ""))[0], keep)
         if len(ids) == 0:
             continue
-        if lk == "glass":
-            cen = (vis.cen[ids] * vis.area[ids, None]).sum(0) / vis.area[ids].sum()
-            where = "door_" + g[5:] if g.startswith("door_") else fg.glass_where(cen, 0, ext)
         name = fg.unique(fg.mesh_name(g, lk, where), taken)
         V, F, kept = vm.weld(P, T[ids])
         frag = vsh.fragments(V, F, vis.area[ids[kept]], vs.face_islands)
@@ -183,6 +178,11 @@ def main(job_path):
                        "area": float(vis.area[ids[kept]].sum()),
                        "seen_area": float(vis.area[ids[kept]][tri_seen[ids[kept]] > 0].sum()),
                        "gauge": gauges(parts, pis, lk, mclass)[tpart[ids[kept]]]})
+    panes = vgl.make_meshes(
+        P, T, tpart, glass_specs, parts, lambda ps: gauges(parts, ps, "glass", mclass)[ps[0]], 0.5 * (lo + hi),
+        lambda g, cen, nrm: fg.unique(fg.mesh_name(g, "glass", fg.glass_where(cen, nrm, ext)), taken),
+        vm, coll, fecoll, int(job["budget"]))
+    log("%d panes: %s" % (len(panes), [(p["name"], p["pane"]["triangles"]) for p in panes]))
     log("%d render meshes; fragments dropped: %d triangles, %.4f m2" % (len(meshes), frag_drop[0], frag_drop[1]))
 
     # seams: vertices another mesh also has (locked in decimation, so no gap opens)
@@ -200,7 +200,8 @@ def main(job_path):
 
     # budget: by kept area and the look's importance; the closed solids' inner faces and rims
     # are estimated per attempt from each outer face's triangles and open borders
-    budget = int(job["budget"])
+    budget_all = int(job["budget"])
+    budget = budget_all - sum(p["pane"]["triangles"] for p in panes)
     for m in meshes:
         # an FE solid's kept faces include those between its elements (the Rogue's seat foam:
         # 19-21 m2 a seat): its skin is taken as at most its box's surface
@@ -301,6 +302,8 @@ def main(job_path):
 
     # ---- checks (surface distances and coincident faces are of the outer faces)
     t = time.time()
+    meshes += panes
+    objs += [p["obj"] for p in panes]
     walls = 0
     for m in meshes:
         n = m["solid"]["outer_triangles"]
@@ -320,6 +323,8 @@ def main(job_path):
                 for (c, v, nf), f in zip(m["solid"].pop("_negative"), near)]
         m["walls"] = m["solid"]["wall_triangles"]
         walls += m["walls"]
+    for p in panes:
+        p["pane"]["poking"] = vgl.poking_through(p, [o for o in objs if not o.name.startswith("glass_")], vm.mesh_arrays)
     coincident = {g: vc.coincident_remaining([(m["obj"], m["solid"]["outer_triangles"]) for m in meshes
                                               if m["group"] == g]) for g in grp_names}
     times["checks_s"] = round(time.time() - t, 1)
@@ -384,7 +389,7 @@ def main(job_path):
         "format": 1, "name": job["name"], "glb": os.path.basename(glb),
         "axes": "Rubble's: +X left, +Y up, +Z forward, metres; glTF the same",
         "triangles": {"summary": int(len(tris)), "drawable": int(len(T)), "kept_fe": int(keep.sum()),
-                      "budget": budget, "final": int(final), "edge_walls": int(walls),
+                      "budget": budget_all, "panes": sum(p["pane"]["triangles"] for p in panes), "final": int(final), "edge_walls": int(walls),
                       "doubled_dropped": int(doubled.sum()), "fragments_dropped": frag_drop[0],
                       "fragments_dropped_m2": round(frag_drop[1], 5),
                       "outer": int(sum(m["solid"]["outer_triangles"] for m in meshes)),
@@ -400,6 +405,7 @@ def main(job_path):
         "groups": {g: sorted(m["name"] for m in meshes if m["group"] == g) for g in grp_names},
         "meshes": [{"name": m["name"], "part": m["group"], "look": m["look"],
                     "material": fc.LOOK_MATERIAL[m["look"]], "rigid": m["look"] in fc.RIGID_LOOKS,
+                    "glass": m["look"] == "glass", "pane": m.get("pane"),
                     "fe_parts": m["parts"], "triangles": len(m["obj"].data.polygons),
                     "vertices": len(m["obj"].data.vertices), "fe_triangles": m["fe_tris"],
                     "border_edges_fe": m["border_fe"], "border_edges_after": m["border_after"],
