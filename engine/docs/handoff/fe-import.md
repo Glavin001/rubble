@@ -43,7 +43,8 @@ timing and restitution reported against NHTSA 8545 and 7520.
 Work in flight when this was last updated (2026-11-30), on a local branch of one machine (not
 pushed; it lands on `claude/fe-import-next` when its agent reports):
 
-- `fe/glass`: one smooth pane per glazed opening that shatters (item 6 below).
+- `fe/cabinfix`: cabin members at their collapse force, tension yields, rule Y5 rewritten
+  (item 1a, 1b and 1d below).
 
 ## How to run it
 
@@ -172,8 +173,15 @@ The analysis is `engine/docs/fe-import-camry-nhtsa.md`.
    covers: too few body nodes on the outer surface behind the rear wheels and at the rear
    doors. Restricting the fill nodes to the outer surface changed nothing (they already sit
    there), so it needs member and mount nodes placed differently.
-6. **Glass.** Windscreens look chopped up and never shatter. `fe/glass` is making one smooth
-   pane per opening, visual only, with a deform group like the generated sedan's glass.
+6. **Glass** (done 2026-11-30; `fe-import.md` "Glass panes", `fe_import/glass.rs`,
+   `blender_fe_visual_glass.py`). Every glazed opening is one smooth closed pane on the outer
+   glass layer, visual only, bound to its opening's ring of nodes, with a deform group on the
+   ring's beams at the generated cars' ratio (0.02): tempered panes drop and throw shards,
+   the laminated windscreen stays and the page draws cracks. Left open: the cracked windscreen
+   has not been looked at on the lab page (the native film cannot draw it); some small panes'
+   rings have under the 12 beams the rule asks (Camry rear quarter lights 9, Yaris 5: too few
+   nodes near the opening); the Camry's rear window breaks at 24 ms in a frontal crash on
+   yielding roof beams, unchecked against real tests (it should improve with item 1).
 7. **Paint at the wall.** The Camry (81 mm) and Rogue (84 mm) are over 70 mm at the bumper
    beam and its trim: the collision skin sits behind the paint there. The binding's per-vertex
    rule (V10, `bind.rs`) fixed the large case (358 mm) but added stretch on the Taurus (worst
