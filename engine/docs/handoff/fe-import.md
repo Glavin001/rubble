@@ -120,7 +120,15 @@ model and paint at the wall is 45, 36, 55, 54, 42 mm; the Camry's restitution ro
 the Yaris's and Silverado's time of maximum crush by 9 and 5 ms (item 7). The table above is
 from before that merge.
 
-The Camry at the tests' 1,663 kg: 0.589 / 0.609 m, 69.5 / 71.5 ms, 0.21 / 0.20. Every model's
+The Camry at the tests' 1,663 kg after `fe/paintwall` (two runs, 2026-11-30): crush 0.652 /
+0.663 m, maximum crush at 68 / 69 ms, restitution 0.26 / 0.26, against NHTSA 8545 / 7520:
+0.663 / 0.685 m, 71 / 76 ms, 0.095 / 0.057. Crush and timing are nearer the tests than before
+the merge (next line); restitution is further. All five ran the 56 km/h full wall on the lab
+page at this head (first contact 55.9 km/h on each; beams yielded and broken as the page
+counts them: Camry 810 and 0, Yaris 716 and 27, Taurus 1,050 and 9, Rogue 980 and 20,
+Silverado 996 and 0).
+
+Before that merge: The Camry at the tests' 1,663 kg: 0.589 / 0.609 m, 69.5 / 71.5 ms, 0.21 / 0.20. Every model's
 lightest node is 0.20 kg (mass.rs's floor); the fit's worst ω·h 1.43-1.56 (bound 1.85).
 
 Second, `claude/fe-import` as merged in #165, with its crash numbers (2026-11-29; S11 at the
