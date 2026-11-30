@@ -289,3 +289,40 @@ rises 0.02-0.06 with stronger cabins (less energy lost in the cell).
   cab rides its frame on mounts and its sill gauges include that motion (§d).
 - The member classes are geometric (position against the gauges), not the FE parts'.
 - The paint's share is bounded, not measured.
+
+## 8. After fix 1 (2026-11-29, `fe/cabinfix`; rulebook §12.ab)
+
+Built: the cabin's members (between the firewall and the rear bulkhead, found from the body's
+own panels) at their collapse force, crush members at P_m; rule Y5 as proposed above. Not built:
+fix 2 (tension): the JBeam beam the converter writes has one `beamDeform`; a separate tension
+yield there exists only with the CPU-only crush law (rulebook §12.ab). The same runs as §1
+(S11, CPU reference, run 0, `fe_cabin`), driver's side, peak / residual (mm):
+
+| car | door opening at belt | toe pan rearward | toe pan upward | dash rearward | cabin plastic kJ (of all) | cabin beams bent |
+|---|---|---|---|---|---|---|
+| Camry | 74 / 29 → 53 / 8 | 127 / 39 → 89 / 11 | 224 / 63 → 189 / 39 | 98 / -8 → 85 / 24 | 19.6 (111) → 11.9 (106) | 0.53 → 0.32 |
+| Yaris | 168 / 96 → 133 / 64 | 104 / 52 → 125 / 47 | 167 / 127 → 171 / 116 | 327 / 252 → 319 / 230 | 15.9 (94) → 16.4 (94) | 0.44 → 0.31 |
+| Taurus | 56 / 2 → 53 / 0 | 130 / 76 → 111 / 51 | 275 / 89 → 226 / 71 | 133 / 74 → 106 / 48 | 21.8 (139) → 22.0 (139) | 0.57 → 0.52 |
+| Rogue | 285 / 151 → 175 / 52 | 90 / 32 → 106 / 22 | 84 / 35 → 79 / 37 | 168 / 89 → 81 / 20 | 33.2 (139) → 23.1 (136) | 0.46 → 0.29 |
+| Silverado | 111 / 69 → 104 / 56 | 256 / 108 → 212 / 66 | 295 / 253 → 266 / 223 | 187 / 105 → 142 / 54 | 47.2 (181) → 42.9 (179) | 0.36 → 0.33 |
+
+Cabin chords' yields after / before (p50; `out/cabfix_yields.py`, local): Camry 1.57 x (7.5 →
+13.6 kN), Taurus 1.11 x (6.3 → 8.2 kN). Less than §6's "x 3" rows, which raised every cabin
+beam: a closed cell's collapse is 2-3 x its P_m (the box car's sill 2.4 x), but much of a
+cabin's steel is open walls (floor, tunnel, flanges), already at Winter's strip before and now
+at an outstanding flange's coefficient where a strip has a free edge. The Taurus (2001) carries
+most of its cabin as open sections, so it barely moves.
+
+What still folds, and why:
+
+- **Single-node side frames** (fault b4, placement): the door opening's peak is still 50-175 mm,
+  mostly elastic, the sill kink at the B-pillar 120-220 mrad at peak. Sills and pillars are one
+  line of nodes, so few cells are shared by a truss and few take the bending couple; the cell
+  relies on its doors. Fix 3 (boxed side frames) is the next lever.
+- **The Yaris dash** (residual 252 → 230 mm) and **toe pan** (peak rises 104 → 125 mm): the
+  dash and toe-pan nodes sit at the firewall's plane (z -0.23 m), at the boundary where the
+  measure changes, and the load the stronger cabin no longer absorbs reaches them: not
+  explained by strength.
+- **The Silverado toe pan rise** (residual 253 → 223 mm) and its Y5 failure (rulebook §12.ab):
+  the cab's members behind its firewall have no chords (Y1's placement fault, 114 members with no
+  node pair); its coarse station there carries 487 kN where the real sections hold 1,088 kN.
