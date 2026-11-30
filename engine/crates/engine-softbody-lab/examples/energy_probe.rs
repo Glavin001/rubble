@@ -26,7 +26,7 @@
 //! conversion's acceptance (`tools/fe-import/fleet_accept.py s11probe`).
 use engine_softbody::crash_reference::metrics::beams::elastic;
 use engine_softbody::crash_reference::metrics::Recorder;
-use engine_softbody::crash_reference::{self as cr, family, Contact, CpuRunner, Jitter, Runner, DT};
+use engine_softbody::crash_reference::{self as cr, Contact, CpuRunner, Jitter, Runner, DT};
 use glam::Vec3;
 use std::collections::HashMap;
 
@@ -123,6 +123,132 @@ struct Rise {
     pos: Vec<Vec3>,
 }
 
+/// The car's names and per-node figures: name, part (from the converted car's `coarse.json`),
+/// beams and Σk/m over its beams (the springs as the solver holds them), on the skin or not.
+struct Info {
+    names: Vec<String>,
+    part_of: HashMap<String, String>,
+    deg: Vec<usize>,
+    ksum: Vec<f64>,
+    mass: Vec<f32>,
+    on_skin: Vec<bool>,
+}
+
+impl Info {
+    fn new(coarse: Option<String>, desc: Option<&engine_softbody::desc::SoftVehicleDesc>, v: &engine_softbody::explicit_beams::ExplicitBeams) -> Result<Info, String> {
+        let mut part_of = HashMap::new();
+        if let Some(f) = coarse {
+            let c: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&f).map_err(|e| format!("{f}: {e}"))?).map_err(|e| e.to_string())?;
+            for n in c["nodes"].as_array().into_iter().flatten() {
+                part_of.insert(n["name"].as_str().unwrap_or("").to_string(), n["part"].as_str().unwrap_or("").to_string());
+            }
+        }
+        let nn = v.nodes.len();
+        let (mut deg, mut ksum, mut on_skin) = (vec![0usize; nn], vec![0f64; nn], vec![false; nn]);
+        for b in &v.beams {
+            for i in [b.a as usize, b.b as usize].into_iter().filter(|&i| i < nn) {
+                deg[i] += 1;
+                ksum[i] += f64::from(b.k);
+            }
+        }
+        for t in &v.triangles {
+            for &k in &t.nodes {
+                on_skin[k as usize] = true;
+            }
+        }
+        let names = desc.map(|d| d.nodes.iter().map(|n| n.name.clone()).collect()).unwrap_or_default();
+        Ok(Info { names, part_of, deg, ksum, mass: v.nodes.iter().map(|n| n.mass).collect(), on_skin })
+    }
+    fn name(&self, i: usize) -> String {
+        self.names.get(i).cloned().unwrap_or_else(|| format!("#{i}"))
+    }
+    fn part(&self, i: usize) -> String {
+        self.part_of.get(&self.name(i)).cloned().unwrap_or_else(|| "?".into())
+    }
+    fn k_over_m(&self, i: usize) -> f64 {
+        self.ksum[i] / f64::from(self.mass[i]).max(1e-9)
+    }
+}
+
+/// The `n` largest rises of `a` over `b`, with their index, largest first.
+fn largest(a: &[f64], b: &[f64], n: usize) -> Vec<(f64, usize)> {
+    let mut v: Vec<(f64, usize)> = a.iter().zip(b).enumerate().map(|(j, (x, y))| (x - y, j)).collect();
+    v.sort_by(|p, q| q.0.total_cmp(&p.0));
+    v.truncate(n);
+    v
+}
+
+/// `--wheels`: each raycast wheel's suspension length (its bounds), load, contact, spin and
+/// spin energy.
+fn wheels_text(d: &engine_softbody::explicit_drive::Drive) -> String {
+    let w: Vec<String> = d.wheels.iter().zip(&d.config.wheels).map(|(s, c)| format!("[len {:.4} ({:.3}-{:.3}) load {:.0} c {} om {:.1} spinE {:.2}]", s.length, c.susp_min, c.susp_max, s.load, u8::from(s.contact), s.omega, 0.5 * c.inertia * s.omega * s.omega)).collect();
+    w.join(" ")
+}
+
+/// `--watch`: one node's state and its beams this step.
+fn print_watch(v0: &engine_softbody::explicit_beams::ExplicitBeams, x: &cr::Sample, el: &[f64], w: usize, t_ms: f64, de: f64) {
+    println!("watch t {t_ms:7.2} node {w} m {:.3} pos {:.4?} vel {:.3?} dE {de:+.3}", v0.nodes[w].mass, x.pos[0][w], x.vel[0][w]);
+    for (j, b) in v0.beams.iter().enumerate().filter(|(_, b)| b.a as usize == w || b.b as usize == w) {
+        let st = x.beams[0][j];
+        let len = x.pos[0][b.a as usize].distance(x.pos[0][b.b as usize]);
+        println!("   beam {j} {:?} {}-{} k {:.3e} rest0 {:.3} rest {:.4} len {:.4} broken {} el {:.2} strength {:.0} group {}", b.kind, b.a, b.b, b.k, b.rest0, st.rest, len, st.broken, el[j], b.strength, b.group);
+    }
+}
+
+/// The `top` largest rises: the ledger's terms, the beams whose stored energy grew most, the
+/// nodes whose kinetic energy grew most, and the nodes the position step moved most with what
+/// they were pushed off (the nearest triangle of another part, closest point; the wall).
+fn print_top(rises: &[Rise], top: usize, v0: &engine_softbody::explicit_beams::ExplicitBeams, boxes: &[(Vec3, Vec3)], info: &Info) {
+    let (name, part) = (|i: usize| info.name(i), |i: usize| info.part(i));
+    for x in rises.iter().take(top) {
+        println!("== t {:.2} ms rise {:+.3} J (metric {:+.3}, position step {:+.3})", x.t_ms, x.dke + x.dpe + x.del, x.full, x.cshift);
+        if let Some(d) = &x.ledger {
+            println!("  ledger: beams {:+.2} self {:+.2} cshift {:+.2} cnorm {:+.2} gvert {:+.2} ghor {:+.2} gshift {:+.2} | mech {:+.2}", d[2], d[3], d[9], d[5], d[7], d[8], d[10], d[12]);
+        }
+        for (d, j) in &x.beams {
+            let b = &v0.beams[*j];
+            println!("  beam {j:5} {:?} {}-{} ({} / {}) k {:.3e} rest0 {:.3} group {} dE {d:+.3}", b.kind, name(b.a as usize), name(b.b as usize), part(b.a as usize), part(b.b as usize), b.k, b.rest0, b.group);
+        }
+        for (d, i) in &x.nodes {
+            let nd = &v0.nodes[*i];
+            println!("  node {:>10} {:<10} m {:.3} beams {:2} sum k/m {:.2e} skin {} dKE {d:+.3}", name(*i), part(*i), nd.mass, info.deg[*i], info.k_over_m(*i), info.on_skin[*i]);
+        }
+        for (d, i) in &x.shifted {
+            let nd = &v0.nodes[*i];
+            let p = x.pos[*i];
+            // what it was pushed off: the nearest triangle of another part, or the wall
+            let mut near: Option<(f32, String)> = None;
+            for t in &v0.triangles {
+                if t.nodes.contains(&(*i as u32)) {
+                    continue;
+                }
+                let tp = part(t.nodes[0] as usize);
+                if tp == part(*i) && !info.part_of.is_empty() {
+                    continue;
+                }
+                let dd = tri_dist(p, x.pos[t.nodes[0] as usize], x.pos[t.nodes[1] as usize], x.pos[t.nodes[2] as usize]);
+                if near.as_ref().is_none_or(|(b, _)| dd < *b) {
+                    near = Some((dd, format!("{} ({}, {}, {})", tp, name(t.nodes[0] as usize), name(t.nodes[1] as usize), name(t.nodes[2] as usize))));
+                }
+            }
+            let wall = boxes.iter().map(|(c, h)| ((p - *c).abs() - *h).max_element()).fold(f32::INFINITY, f32::min);
+            println!(
+                "  shifted {:>10} {:<10} m {:.3} beams {:2} sum k/m {:.2e} skin {} moved {:.1} mm; nearest other-part triangle {:.0} mm: {}; wall {:.0} mm",
+                name(*i),
+                part(*i),
+                nd.mass,
+                info.deg[*i],
+                info.k_over_m(*i),
+                info.on_skin[*i],
+                d * 1e3,
+                near.as_ref().map_or(f32::NAN, |n| n.0 * 1e3),
+                near.map_or(String::new(), |n| n.1),
+                wall * 1e3
+            );
+        }
+    }
+}
+
 fn main() -> Result<(), String> {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let flag = |k: &str| a.iter().position(|x| x == k).and_then(|i| a.get(i + 1)).cloned();
@@ -134,7 +260,6 @@ fn main() -> Result<(), String> {
         let v = f.parse_onto(base, &sets)?;
         s = s.with_values(&v)?;
     }
-    let _ = family::get;
     let run: usize = flag("--run").and_then(|x| x.parse().ok()).unwrap_or(0);
     let top: usize = flag("--top").and_then(|x| x.parse().ok()).unwrap_or(5);
     let from: f64 = flag("--from").and_then(|x| x.parse().ok()).unwrap_or(-1e9);
@@ -149,44 +274,12 @@ fn main() -> Result<(), String> {
     if ledger {
         r.0.enable_ledger();
     }
-    // the converted car's names: node -> (part, contact); a node on a collision triangle is skin
-    let mut part_of: HashMap<String, (String, bool)> = HashMap::new();
-    if let Some(f) = flag("--coarse") {
-        let c: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&f).map_err(|e| format!("{f}: {e}"))?).map_err(|e| e.to_string())?;
-        for n in c["nodes"].as_array().into_iter().flatten() {
-            part_of.insert(n["name"].as_str().unwrap_or("").into(), (n["part"].as_str().unwrap_or("").into(), n["contact"].as_bool().unwrap_or(false)));
-        }
-    }
     let design = &built.layout.bodies[0].design;
-    let names: Vec<String> = templates.get(design).map(|t| t.desc.nodes.iter().map(|n| n.name.clone()).collect()).unwrap_or_default();
+    let info = Info::new(flag("--coarse"), templates.get(design).map(|t| &t.desc), &built.fleet[0])?;
     let lg = |r: &CpuRunner| r.0.ledger.as_ref().map(|l| vec![l.w_gravity, l.w_air, l.w_beams, l.w_self_contact, l.w_slides, l.w_contact_normal, l.w_contact_friction, l.w_ground_vertical, l.w_ground_horizontal, l.w_contact_shift, l.w_ground_shift, l.discretisation, l.mechanical(), l.elastic, l.kinetic]);
     let mut pl = lg(&r);
     let n = s.samples(&built.layout) as usize * cr::SAMPLE_STEPS as usize;
     let v0 = built.fleet[0].clone();
-    let nn = v0.nodes.len();
-    // per node: beams and Σk/m over its beams (the fitted springs as the solver holds them)
-    let mut deg = vec![0usize; nn];
-    let mut ksum = vec![0f64; nn];
-    for b in &v0.beams {
-        for i in [b.a as usize, b.b as usize] {
-            if i < nn {
-                deg[i] += 1;
-                ksum[i] += f64::from(b.k);
-            }
-        }
-    }
-    let k_over_m = |i: usize| ksum[i] / f64::from(v0.nodes[i].mass).max(1e-9);
-    let on_skin: Vec<bool> = {
-        let mut v = vec![false; nn];
-        for t in &v0.triangles {
-            for &k in &t.nodes {
-                v[k as usize] = true;
-            }
-        }
-        v
-    };
-    let name = |i: usize| names.get(i).cloned().unwrap_or_else(|| format!("#{i}"));
-    let part = |i: usize| part_of.get(&name(i)).map(|p| p.0.clone()).unwrap_or_else(|| "?".into());
     let mut prev = r.sample()?;
     let mut rec_step = Recorder::new(&templates, &built);
     let mut rec_4ms = Recorder::new(&templates, &built);
@@ -283,25 +376,13 @@ fn main() -> Result<(), String> {
             dl = Some(d);
         }
         pl = l;
-        if let Some(w) = watch {
-            if t_ms >= from && t_ms <= to {
-                let p = x.pos[0][w];
-                let u = x.vel[0][w];
-                println!("watch t {t_ms:7.2} node {w} m {:.3} pos {:.4?} vel {:.3?} dE {de:+.3}", v0.nodes[w].mass, p, u);
-                for (j, b) in v0.beams.iter().enumerate().filter(|(_, b)| b.a as usize == w || b.b as usize == w) {
-                    let st = x.beams[0][j];
-                    let len = x.pos[0][b.a as usize].distance(x.pos[0][b.b as usize]);
-                    println!("   beam {j} {:?} {}-{} k {:.3e} rest0 {:.3} rest {:.4} len {:.4} broken {} el {:.2} strength {:.0} group {}", b.kind, b.a, b.b, b.k, b.rest0, st.rest, len, st.broken, el[j], b.strength, b.group);
-                }
-            }
+        if let Some(w) = watch.filter(|_| t_ms >= from && t_ms <= to) {
+            print_watch(&v0, &x, &el, w, t_ms, de);
         }
         gain = gain.max(e - emin);
         emin = emin.min(e);
-        if wheels_dbg && t_ms >= from && t_ms <= to {
-            if let Some(d) = r.0.vehicles[0].drive.as_deref() {
-                let w: Vec<String> = d.wheels.iter().zip(&d.config.wheels).map(|(s, c)| format!("[len {:.4} ({:.3}-{:.3}) load {:.0} c {} om {:.1} spinE {:.2}]", s.length, c.susp_min, c.susp_max, s.load, u8::from(s.contact), s.omega, 0.5 * c.inertia * s.omega * s.omega)).collect();
-                println!("wheels t {t_ms:7.2} metric {:+.3} nodes+beams {de:+.3} {}", metric_rise(&templates, &built, &prev, &x), w.join(" "));
-            }
+        if let Some(d) = r.0.vehicles[0].drive.as_deref().filter(|_| wheels_dbg && t_ms >= from && t_ms <= to) {
+            println!("wheels t {t_ms:7.2} metric {:+.3} nodes+beams {de:+.3} {}", metric_rise(&templates, &built, &prev, &x), wheels_text(d));
         }
         let cs = dl.as_ref().map_or(0.0, |d| d[9]);
         if (de > 0.01 || cs > 20.0) && t_ms >= from && t_ms <= to {
@@ -310,16 +391,9 @@ fn main() -> Result<(), String> {
                 worst_full = (full, t_ms);
             }
             full_pos_sum += full.max(0.0);
-            let mut bb: Vec<(f64, usize)> = el.iter().zip(&pel).enumerate().map(|(j, (a, b))| (a - b, j)).collect();
-            bb.sort_by(|a, b| b.0.total_cmp(&a.0));
-            bb.truncate(8);
-            let mut kk: Vec<(f64, usize)> = kn.iter().zip(&pkn).enumerate().map(|(j, (a, b))| (a - b, j)).collect();
-            kk.sort_by(|a, b| b.0.total_cmp(&a.0));
-            kk.truncate(8);
-            let sh = &r.0.vehicles[0].shift_applied;
-            let mut ss: Vec<(f32, usize)> = sh.iter().enumerate().map(|(i, d)| (d.length(), i)).filter(|(d, _)| *d > 0.0).collect();
-            ss.sort_by(|a, b| b.0.total_cmp(&a.0));
-            ss.truncate(6);
+            let (bb, kk) = (largest(&el, &pel, 8), largest(&kn, &pkn, 8));
+            let sh: Vec<f64> = r.0.vehicles[0].shift_applied.iter().map(|d| f64::from(d.length())).collect();
+            let ss: Vec<(f32, usize)> = largest(&sh, &vec![0.0; sh.len()], 6).into_iter().filter(|x| x.0 > 0.0).map(|(d, i)| (d as f32, i)).collect();
             rises.push(Rise { cshift: cs, t_ms, dke: ke - pk, dpe: pe - pp, del: es - pel.iter().sum::<f64>(), full, ledger: dl, beams: bb, nodes: kk, shifted: ss, pos: x.pos[0].clone() });
         } else if de <= 0.01 {
             // a step the nodes-and-beams sum does not rise in can still rise by the wheels
@@ -356,54 +430,7 @@ fn main() -> Result<(), String> {
     // the largest rises first; a position step that stored over 20 J ranks by what it stored
     let key = |x: &Rise| (x.dke + x.dpe + x.del).max(x.cshift).max(x.full);
     rises.sort_by(|a, b| key(b).total_cmp(&key(a)));
-    let boxes = &built.layout.boxes;
-    for x in rises.iter().take(top) {
-        println!("== t {:.2} ms rise {:+.3} J (metric {:+.3}, position step {:+.3})", x.t_ms, x.dke + x.dpe + x.del, x.full, x.cshift);
-        if let Some(d) = &x.ledger {
-            println!("  ledger: beams {:+.2} self {:+.2} cshift {:+.2} cnorm {:+.2} gvert {:+.2} ghor {:+.2} gshift {:+.2} | mech {:+.2}", d[2], d[3], d[9], d[5], d[7], d[8], d[10], d[12]);
-        }
-        for (d, j) in &x.beams {
-            let b = &v0.beams[*j];
-            println!("  beam {j:5} {:?} {}-{} ({} / {}) k {:.3e} rest0 {:.3} group {} dE {d:+.3}", b.kind, name(b.a as usize), name(b.b as usize), part(b.a as usize), part(b.b as usize), b.k, b.rest0, b.group);
-        }
-        for (d, i) in &x.nodes {
-            let nd = &v0.nodes[*i];
-            println!("  node {:>10} {:<10} m {:.3} beams {:2} sum k/m {:.2e} skin {} dKE {d:+.3}", name(*i), part(*i), nd.mass, deg[*i], k_over_m(*i), on_skin[*i]);
-        }
-        for (d, i) in &x.shifted {
-            let nd = &v0.nodes[*i];
-            let p = x.pos[*i];
-            // what it was pushed off: the nearest triangle of another part, or the wall
-            let mut near: Option<(f32, String)> = None;
-            for t in &v0.triangles {
-                if t.nodes.contains(&(*i as u32)) {
-                    continue;
-                }
-                let tp = part(t.nodes[0] as usize);
-                if tp == part(*i) && !part_of.is_empty() {
-                    continue;
-                }
-                let dd = tri_dist(p, x.pos[t.nodes[0] as usize], x.pos[t.nodes[1] as usize], x.pos[t.nodes[2] as usize]);
-                if near.as_ref().is_none_or(|(b, _)| dd < *b) {
-                    near = Some((dd, format!("{} ({}, {}, {})", tp, name(t.nodes[0] as usize), name(t.nodes[1] as usize), name(t.nodes[2] as usize))));
-                }
-            }
-            let wall = boxes.iter().map(|(c, h)| ((p - *c).abs() - *h).max_element()).fold(f32::INFINITY, f32::min);
-            println!(
-                "  shifted {:>10} {:<10} m {:.3} beams {:2} sum k/m {:.2e} skin {} moved {:.1} mm; nearest other-part triangle {:.0} mm: {}; wall {:.0} mm",
-                name(*i),
-                part(*i),
-                nd.mass,
-                deg[*i],
-                k_over_m(*i),
-                on_skin[*i],
-                d * 1e3,
-                near.as_ref().map_or(f32::NAN, |n| n.0 * 1e3),
-                near.map_or(String::new(), |n| n.1),
-                wall * 1e3
-            );
-        }
-    }
+    print_top(&rises, top, &v0, &built.layout.boxes, &info);
     if let Some(f) = flag("--json") {
         let worst = rises.first();
         let j = serde_json::json!({
@@ -416,7 +443,7 @@ fn main() -> Result<(), String> {
             "self_net_worst_step_j": worst_self_net, "self_net_worst_ms": worst_self_net_t, "self_net_positive_sum_j": self_net_pos_sum,
             "cshift_worst_step_j": worst_shift,
             "ledger_cshift_j": r.0.ledger.as_ref().map(|l| l.w_contact_shift), "ledger_self_j": r.0.ledger.as_ref().map(|l| l.w_self_contact),
-            "worst_rise_nodes": worst.map(|x| x.shifted.iter().map(|(d, i)| serde_json::json!({"node": name(*i), "part": part(*i), "mass": v0.nodes[*i].mass, "beams": deg[*i], "k_over_m": k_over_m(*i), "skin": on_skin[*i], "moved_m": d})).collect::<Vec<_>>()),
+            "worst_rise_nodes": worst.map(|x| x.shifted.iter().map(|(d, i)| serde_json::json!({"node": info.name(*i), "part": info.part(*i), "mass": v0.nodes[*i].mass, "beams": info.deg[*i], "k_over_m": info.k_over_m(*i), "skin": info.on_skin[*i], "moved_m": d})).collect::<Vec<_>>()),
         });
         std::fs::write(&f, serde_json::to_string(&j).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     }
