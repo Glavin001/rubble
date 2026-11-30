@@ -54,6 +54,9 @@ pub fn snap(d: &mut Draft, cls: &Classification, surface: &[Vec<Sample>], under:
         }
     }
     let mut moved = Vec::new();
+    // why a body's node within the reach stayed (the shell-skin measurement, `FE_NODE_USE`):
+    // held by another part's mount, nearer another part's surface, a beam or node too near
+    let mut why = [0usize; 3];
     for (g, gr) in cls.groups.iter().enumerate() {
         if !skin_surface::skinned(gr.kind) || gr.mirror.is_some() {
             continue;
@@ -73,6 +76,7 @@ pub fn snap(d: &mut Draft, cls: &Classification, surface: &[Vec<Sample>], under:
             }
             let dbg = std::env::var("FE_SKIN_DEBUG").is_ok();
             if foreign[i] {
+                why[0] += (gr.kind == Kind::Body && own.dist(p, SNAP_REACH) < SNAP_REACH) as usize;
                 if dbg {
                     let why: Vec<String> = d.beams.iter().filter(|b| (b.a == i || b.b == i) && d.nodes[b.a].group != d.nodes[b.b].group && b.kind != BeamKind::Support).map(|b| format!("{}-{} {:?} {:?} {:?}", d.nodes[b.a].name, d.nodes[b.b].name, b.kind, b.role, b.break_group)).collect();
                     eprintln!("snap {}: held by another part {why:?}", d.nodes[i].name);
@@ -82,6 +86,7 @@ pub fn snap(d: &mut Draft, cls: &Classification, surface: &[Vec<Sample>], under:
             let Some((k, dist)) = own.nearest(p, SNAP_REACH) else { continue };
             let o = other.as_ref().map_or(f64::MAX, |x| x.dist(p, 0.2));
             if dist < ON_SURFACE || o <= dist + 0.005 {
+                why[1] += (gr.kind == Kind::Body && dist >= ON_SURFACE) as usize;
                 continue;
             }
             let mut q = own_pts[k as usize];
@@ -115,6 +120,7 @@ pub fn snap(d: &mut Draft, cls: &Classification, surface: &[Vec<Sample>], under:
                     })
             }) && (to.len() < 2 || to[0].1.distance(to[1].1) >= MIN_BEAM);
             if !ok {
+                why[2] += (gr.kind == Kind::Body) as usize;
                 if dbg { eprintln!("snap {}: {dist:.3} m off, a beam or node too near", d.nodes[i].name); }
                 continue;
             }
@@ -124,5 +130,39 @@ pub fn snap(d: &mut Draft, cls: &Classification, surface: &[Vec<Sample>], under:
             }
         }
     }
+    if std::env::var("FE_NODE_USE").is_ok() {
+        eprintln!("snap: body nodes within reach left: held by a mount {}, nearer another part {}, a beam or node too near {}", why[0], why[1], why[2]);
+    }
     moved
+}
+
+/// Where a placed structure's nodes will stand once [`snap`] runs (the skin's need on it, rulebook
+/// §12.af): each point within [`SNAP_REACH`] of its part's outer surface or bottom (`pts`, glass
+/// left out) farther than [`ON_SURFACE`] at its nearest sample, except those within `MIN_BEAM`
+/// of a `fixed` point (a mount's or a hub link's seed: those stay at their joins). A prediction:
+/// the snap's own checks (another part's surface nearer, a beam too short) may keep a few.
+pub fn predict(have: &[DVec3], pts: &[DVec3], fixed: &[DVec3]) -> Vec<DVec3> {
+    if pts.is_empty() {
+        return have.to_vec();
+    }
+    let g = Grid::new(pts.to_vec(), 0.05);
+    have.iter()
+        .map(|&p| {
+            let q = DVec3::new(p.x.abs(), p.y, p.z);
+            if fixed.iter().any(|f| DVec3::new(f.x.abs(), f.y, f.z).distance(q) < MIN_BEAM) {
+                return p;
+            }
+            match g.nearest(p, SNAP_REACH) {
+                Some((k, e)) if e >= ON_SURFACE && pts[k as usize].y >= GROUND_CLEAR => {
+                    let t = pts[k as usize];
+                    if p.x == 0.0 {
+                        if t.x.abs() <= SNAP { DVec3::new(0.0, t.y, t.z) } else { p }
+                    } else {
+                        t
+                    }
+                }
+                _ => p,
+            }
+        })
+        .collect()
 }

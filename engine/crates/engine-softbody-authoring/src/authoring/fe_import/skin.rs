@@ -68,6 +68,8 @@ pub struct SkinReport {
     /// Per symmetric part, its triangles off the centre plane whose mirror image (on the
     /// nodes' images) is not in the skin (N13; 0 by construction where every node has its image).
     pub unmirrored: Vec<(String, usize)>,
+    /// How each body's and frame's nodes serve its skin ([`ShellSkin`]).
+    pub shell: Vec<ShellSkin>,
 }
 
 /// Triangles of group `g` (not spanning the centre plane, every node with an image) whose
@@ -245,6 +247,65 @@ fn whole(samples: &[Vec<Sample>], d: &Draft) -> [f64; 3] {
     [a, b, c]
 }
 
+/// Whether node `i` is one of the skin's separately added surface nodes (`skin_nodes::add`
+/// names them `<prefix>s<k>`), not a structure node.
+pub fn is_added(d: &Draft, i: usize) -> bool {
+    let pre = &d.groups[d.nodes[i].group].prefix;
+    d.nodes[i].name.strip_prefix(pre.as_str()).and_then(|r| r.strip_prefix('s')).is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit()))
+}
+
+/// How a body's or frame's nodes serve its skin (the shell-skin rows, rulebook §12.af): its
+/// structure nodes (colliding, no rigidifiers, not the skin's added ones) within 2 cm of its
+/// outer surface (side, top, underside or bottom), of those in the patch's node set, of those on
+/// a triangle; the same for the added surface nodes; all colliding nodes on a triangle.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct ShellSkin {
+    pub group: String,
+    pub structure: usize,
+    pub structure_on: usize,
+    pub structure_in_set: usize,
+    pub structure_on_tri: usize,
+    pub added: usize,
+    pub added_on_tri: usize,
+    pub colliding: usize,
+    pub colliding_on_tri: usize,
+}
+
+fn shell_skin(d: &Draft, samples: &[Vec<Sample>], nodes: &[Vec<usize>]) -> Vec<ShellSkin> {
+    let on_tri: BTreeSet<usize> = d.tris.iter().flat_map(|t| t.n).collect();
+    let mut out = Vec::new();
+    for (g, gr) in d.groups.iter().enumerate() {
+        if !matches!(gr.kind, super::classify::Kind::Body | super::classify::Kind::Frame) || samples[g].is_empty() {
+            continue;
+        }
+        let grid = Grid::new(samples[g].iter().map(|x| x.p).collect(), 0.05);
+        let mut r = ShellSkin { group: gr.name.clone(), ..Default::default() };
+        for i in d.of(g) {
+            if !d.nodes[i].contact || d.rigid.contains(&i) {
+                continue;
+            }
+            r.colliding += 1;
+            r.colliding_on_tri += on_tri.contains(&i) as usize;
+            if is_added(d, i) {
+                r.added += 1;
+                r.added_on_tri += on_tri.contains(&i) as usize;
+                continue;
+            }
+            r.structure += 1;
+            if grid.dist(d.p(i), 0.05) <= 0.02 {
+                r.structure_on += 1;
+                r.structure_in_set += nodes[g].contains(&i) as usize;
+                r.structure_on_tri += on_tri.contains(&i) as usize;
+            }
+        }
+        if std::env::var("FE_NODE_USE").is_ok() {
+            eprintln!("shell skin {}: structure {} (on the surface within 2 cm {}, in the patch's set {}, on a triangle {}); added {} (on a triangle {}); colliding on a triangle {} of {}", r.group, r.structure, r.structure_on, r.structure_in_set, r.structure_on_tri, r.added, r.added_on_tri, r.colliding_on_tri, r.colliding);
+        }
+        out.push(r);
+    }
+    out
+}
+
 /// The skin into `d.tris` (see the module docs).
 /// `surface`: the outer surface per group and the stand-in parts (`skin_surface::outer_samples`).
 pub fn build(d: &mut Draft, sites: &[Site], s: &Summary, surface: skin_surface::Outer) -> SkinReport {
@@ -323,6 +384,7 @@ pub fn build(d: &mut Draft, sites: &[Site], s: &Summary, surface: skin_surface::
     rep.under_m2 = under.iter().flatten().map(|s| s.area).sum();
     rep.skinned_m2 = samples.iter().chain(&bottom).flatten().map(|s| s.area).sum();
     rep.triangles = d.tris.len();
+    rep.shell = shell_skin(d, &whole_surface, &nodes);
     // C9's edge band is the census's body triangles' edge p50 (`beamng-authoring-census.md`
     // §4, "body: triangle edge p50"): measured on the body's skin, as there
     let shell = |t: &&DTri| d.groups[t.group].kind == super::classify::Kind::Body;

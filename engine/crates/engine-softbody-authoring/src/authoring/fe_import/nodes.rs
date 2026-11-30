@@ -524,7 +524,7 @@ pub fn place(s: &Summary, cls: &Classification, seeds: &[Vec<DVec3>], budget: &m
                 // and no centre place, 11 nodes). Its last pair passing the structure's share is
                 // kept when the room it leaves is even (the Yaris's front cover: 7 of 9, C1 0.231 m
                 // against 0.367 with the structure held to 6), else the structure is held to it
-                let most = budget.skin_most(g);
+                let most = if matches!(gr.kind, Kind::Body | Kind::Frame) { budget.skin_most_after(g, seed_takes(&c, &sd, n, sym).iter().sum()) } else { budget.skin_most(g) };
                 let settle_c = |sd: &[DVec3], n: usize| {
                     let r = settle(&c, sd, n, most, sym, &|h: &[DVec3]| need(g, h), &place_with(false));
                     if cover && sym && (n.saturating_sub(r.1)) % 2 == 1 && !std::env::var("FE_COVER_EXACT").is_ok_and(|v| v == "0") {

@@ -238,7 +238,24 @@ pub fn add<F: skin_surface::Faces + ?Sized>(d: &mut Draft, cls: &Classification,
     // of the body's own lowest steel moves onto it, as onto the paint (placement is free,
     // `deciding-tradeoffs` rule 7; mount nodes stay)
     let low: Option<Vec<Vec<Sample>>> = faces.under().map(|u| u.iter().enumerate().map(|(g, v)| v.iter().chain(faces.bottom().and_then(|b| b.get(g)).into_iter().flatten()).copied().collect()).collect());
+    if std::env::var("FE_NODE_USE").is_ok() {
+        // the body's structure before the snap: within 2 cm of its surface, within the snap's reach
+        for (g, gr) in cls.groups.iter().enumerate() {
+            if !matches!(gr.kind, Kind::Body | Kind::Frame) || gr.mirror.is_some() {
+                continue;
+            }
+            let pts: Vec<DVec3> = surface[g].iter().chain(low.as_ref().map_or(&[][..], |l| &l[g][..])).filter(|s| s.kind != skin_surface::GLASS).map(|s| s.p).collect();
+            let grid = super::summary::Grid::new(pts, 0.05);
+            let ns: Vec<usize> = d.of(g).into_iter().filter(|&i| d.nodes[i].contact && !d.rigid.contains(&i)).collect();
+            let dist: Vec<f64> = ns.iter().map(|&i| grid.dist(d.p(i), 0.2)).collect();
+            let c = |lo: f64, hi: f64| dist.iter().filter(|&&x| x > lo && x <= hi).count();
+            eprintln!("pre-snap {}: {} structure nodes; within 2 cm {}, 2-3 cm {}, 3-10 cm {}, 10-20 cm {}, farther {}", gr.name, ns.len(), c(-1.0, 0.02), c(0.02, 0.03), c(0.03, 0.10), c(0.10, 0.20), c(0.20, f64::MAX));
+        }
+    }
     let moved = if std::env::var("FE_SKIN_SNAP").is_ok_and(|v| v == "0") { Vec::new() } else { super::skin_snap::snap(d, cls, surface, low.as_deref()) };
+    if std::env::var("FE_NODE_USE").is_ok() {
+        eprintln!("snapped onto the surface: {} nodes", moved.len());
+    }
     if std::env::var("FE_SKIN_DEBUG").is_ok() {
         eprintln!("snapped onto the paint: {} nodes {:?}", moved.len(), moved);
     }

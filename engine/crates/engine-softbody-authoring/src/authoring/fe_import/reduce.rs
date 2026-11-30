@@ -32,11 +32,22 @@ pub struct Options {
     /// The side frame as trusses on its own sections (rulebook §1 "The side frame", 12.ac):
     /// built, measured, off by default; `FE_SIDE_FRAME=1` turns it on.
     pub side_frame: bool,
+    /// A bumper bolt's body node is a member's node within its reach ([`share_bolts`], §12.af):
+    /// `FE_BOLT_SHARE=1` on, `=0` off.
+    pub bolt_share: bool,
+    /// The body's skin from its structure first ([`super::budget::Budget::skin_most`], §12.af):
+    /// the separate surface nodes only after every member's seed; `FE_SHELL_SKIN=1` on, `=0` off.
+    pub shell_skin: bool,
+}
+
+/// An `FE_*` switch: "1" on, "0" off, else the default.
+fn switch(name: &str, default: bool) -> bool {
+    std::env::var(name).map_or(default, |v| if v == "1" { true } else if v == "0" { false } else { default })
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { nodes: 550, hints: Hints::default(), name: None, strength: StrengthOptions::default(), side_frame: std::env::var("FE_SIDE_FRAME").is_ok_and(|v| v == "1") }
+        Options { nodes: 550, hints: Hints::default(), name: None, strength: StrengthOptions::default(), side_frame: switch("FE_SIDE_FRAME", false), bolt_share: switch("FE_BOLT_SHARE", false), shell_skin: switch("FE_SHELL_SKIN", false) }
     }
 }
 
@@ -352,6 +363,43 @@ fn structure_seeds(cls: &Classification, index: &CutIndex, outer: &[Vec<DVec3>],
     side
 }
 
+/// A bumper's bolt site shares a member's node within this of its FE join (m): rulebook N12's
+/// hardware reach (`lint::HARDWARE_REACH`), so the bolt's beams still find their join.
+pub const BOLT_SHARE: f64 = 0.15;
+
+/// Rulebook N12 with one node fewer (§12.af): each bumper bolt's seed on a body or frame whose
+/// FE join lies within [`BOLT_SHARE`] of a member's seed (a rail's front end, the radiator
+/// support's cross member) stands at that member's node, so the two are one node (the member's,
+/// on its section; the placement then skips the later duplicate). Returns, per bolt seed, the
+/// distance to its nearest member seed (the measurement), and how many were shared.
+fn share_bolts(cls: &Classification, seeds: &mut [Vec<DVec3>], tags: &[Vec<String>], on: bool) -> (Vec<f64>, usize) {
+    let (mut dist, mut shared) = (Vec::new(), 0);
+    for (g, gr) in cls.groups.iter().enumerate() {
+        if !matches!(gr.kind, Kind::Body | Kind::Frame) {
+            continue;
+        }
+        let members: Vec<DVec3> = (0..seeds[g].len()).filter(|&k| tags[g][k].starts_with("member")).map(|k| seeds[g][k]).collect();
+        for k in 0..seeds[g].len() {
+            if tags[g][k] != "bumper bolts" {
+                continue;
+            }
+            let p = seeds[g][k];
+            let q = DVec3::new(p.x.abs(), p.y, p.z);
+            let best = members.iter().copied().min_by(|a, b| a.distance(q).total_cmp(&b.distance(q)));
+            let e = best.map_or(f64::INFINITY, |m| m.distance(q));
+            dist.push(e);
+            if let (true, Some(m)) = (on && e <= BOLT_SHARE, best) {
+                seeds[g][k] = DVec3::new(if p.x < 0.0 { -m.x } else { m.x }, m.y, m.z);
+                shared += 1;
+            }
+        }
+    }
+    if std::env::var("FE_NODE_USE").is_ok() {
+        eprintln!("bolt sites on the body or frame: {} (to the nearest member seed, m: {:?}); shared {shared}", dist.len(), dist.iter().map(|x| (x * 100.0).round() / 100.0).collect::<Vec<_>>());
+    }
+    (dist, shared)
+}
+
 pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     let cls = classify::classify(s, &o.hints)?;
     let sites = hardware::sites(s, &cls);
@@ -394,9 +442,16 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     super::bumper::budget(&cls, &mut budget);
     let outer: Vec<Vec<DVec3>> = surface.0.iter().map(|v| v.iter().filter(|x| x.kind != skin_surface::GLASS).map(|x| x.p).collect()).collect();
     let side = structure_seeds(&cls, &index, &outer, &budget, o.side_frame, &mut seeds, &mut tags);
+    share_bolts(&cls, &mut seeds, &tags, o.bolt_share);
+    budget.shell_skin = o.shell_skin;
+    // with the shell skin on (§12.af), the need is judged where the snap will put the structure:
+    // a body node within its reach of the surface or the bottom (not a mount's or a hub link's)
+    let low: Vec<Vec<DVec3>> = (0..cls.groups.len()).map(|g| surface.0[g].iter().chain(&surface.2[g]).chain(&surface.3[g]).filter(|x| x.kind != skin_surface::GLASS).map(|x| x.p).collect()).collect();
+    let fixed: Vec<Vec<DVec3>> = (0..cls.groups.len()).map(|g| (0..seeds[g].len()).filter(|&k| tags[g][k].starts_with("mount") || tags[g][k] == "hub links").map(|k| seeds[g][k]).collect()).collect();
     let need = |g: usize, have: &[DVec3]| -> usize {
         let sym = cls.groups[g].kind != Kind::Door;
-        let pts = skin_surface::surface_nodes(&surface.0[g], have, &cls, g, sym, draft::MIN_BEAM, nodes::GROUND_CLEAR, nodes::SNAP);
+        let at = if o.shell_skin && matches!(cls.groups[g].kind, Kind::Body | Kind::Frame) { super::skin_snap::predict(have, &low[g], &fixed[g]) } else { have.to_vec() };
+        let pts = skin_surface::surface_nodes(&surface.0[g], &at, &cls, g, sym, draft::MIN_BEAM, nodes::GROUND_CLEAR, nodes::SNAP);
         pts.iter().map(|p| if sym && p.x != 0.0 { 2 } else { 1 }).sum()
     };
     let cands = nodes::place(s, &cls, &seeds, &mut budget, &outer, &surface.0, &need, &mut d);

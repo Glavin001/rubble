@@ -92,6 +92,9 @@ pub struct Budget {
     pub parts: Vec<Option<PartBudget>>,
     /// Rules the whole car's count does not meet, with why.
     pub yields: Vec<String>,
+    /// The body's and frame's skin from their structure first (rulebook §12.af,
+    /// `reduce::Options::shell_skin`): [`Budget::skin_most_after`].
+    pub shell_skin: bool,
 }
 
 /// N2/N3 count bands and N5's node-mass band by part kind (rulebook §1; the report's rows).
@@ -204,7 +207,7 @@ impl Budget {
             pb.group = gr.name.clone();
             parts.push(Some(pb));
         }
-        Budget { parts, yields: Vec::new() }
+        Budget { parts, yields: Vec::new(), shell_skin: false }
     }
     pub fn count(&self, g: usize) -> Option<usize> {
         self.parts.get(g).and_then(|p| p.as_ref()).map(|p| p.count)
@@ -215,6 +218,17 @@ impl Budget {
             let base = (SKIN_SHARE * p.count as f64).floor() as usize;
             base.max(((p.skin_share * p.count as f64).floor() as usize).min(p.count.saturating_sub(p.structure_least)))
         })
+    }
+    /// The skin's most for a body or frame whose seeds (its sites, mounts, hub links, members
+    /// and side frame, in that order) take `seeded` units of its count: with the shell skin on
+    /// (§12.af) the separate surface nodes come after every seed, so they take at most what the
+    /// seeds leave ([`Budget::skin_most`] at the most); off, [`Budget::skin_most`].
+    pub fn skin_most_after(&self, g: usize, seeded: usize) -> usize {
+        let most = self.skin_most(g);
+        if !self.shell_skin {
+            return most;
+        }
+        most.min(self.count(g).unwrap_or(0).saturating_sub(seeded))
     }
     /// How many more nodes group `g` may take with `have` (rigidifiers not counted); a group
     /// with no budget takes none.
