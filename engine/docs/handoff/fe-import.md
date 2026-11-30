@@ -3,7 +3,7 @@
 Written 2026-11-29 for whoever continues the converter from public finite-element (LS-DYNA)
 vehicle models to Rubble node-beam cars. Read this first, then `engine/docs/fe-import.md`
 (how it works) and `engine/docs/fe-import-rules.md` (the rulebook; section 12 records every
-measurement, decision and rejected attempt, newest entries last by letter: 12.s to 12.ai).
+measurement, decision and rejected attempt, newest entries last by letter: 12.s to 12.aj).
 
 ## The goal
 
@@ -351,6 +351,9 @@ The analysis is `engine/docs/fe-import-camry-nhtsa.md`.
   Taurus (the solver's self-contact position step, 12.ae). It turns on when that is fixed. The
   Rogue has no count that passes both C1 and C9's edge band, and the Silverado's coverage does
   not depend on the count: those two need other work.
+- **The Taurus's B3: built, and waiting on the solver too.** `FE_SNAP_B3=1 FE_SKIN_UNHELD=1`
+  clear its three flat nodes (rulebook 12.aj) and are off by default: the wall crash then
+  creates 32-76 J in a step in every run (0-4 J without).
 - **The decks' crash-rate factor** on steel strength (rule Y2, about 1.4 at crash speed) is off
   by default, following the generator. With it on the Camry's crush and timing land on the
   tests. Recommendation: turn it on for converted cars and put the rate into rule Y1's band.

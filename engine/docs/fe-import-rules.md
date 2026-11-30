@@ -1952,3 +1952,40 @@ traded for a rule (deciding-tradeoffs rule 1), and the cure is on the solver's s
 fit off a car failing C1 or C9 says in its report's substitutions what would meet the rule.
 **When the solver's fault is fixed, turn the fit on and measure again: the Yaris is then the
 second model at zero failed rules.**
+
+### 12.aj The Taurus's B3 by construction: clears B3, creates energy; built, OFF (2026-11-30)
+
+The Taurus's three flat nodes (B3) have two causes, found with `FE_B3_DEBUG` and `FE_SKIN_DEBUG`:
+
+- **`b7c`** (the body's front centre node, 15 own beams): not flat when its braces were chosen;
+  the snap onto the paint (`skin_snap`) then moved it 0.03 m and left it at 0.0195 against the
+  band's 0.02, with no node of the body left off its plane to brace to.
+- **`bprs4l`, `bprs4r`** (surface nodes at the forward ends of the rear cover, on the side
+  wall): every cover node within the holds' reach lies within |cos| 0.17 of one plane through
+  them. The cover is one node high there: it has nothing to hold a node out of that plane.
+
+**Built:** (1) `FE_SNAP_B3=1`: a snap that would leave the moved node or one of its own part's
+neighbours under 0.02 (and flatter than it was) is not made; (2) `FE_SKIN_UNHELD=1`: a surface
+place where the part has no node leaning 0.3 out of the plane of all it could reach is passed
+over, and the room goes to the next widest gap (at most 4 places a part). Both on: the Taurus
+has no B3 failure (C1 0.176 -> 0.178, C9 203 -> 205 triangles, edge 0.556 -> 0.554, all three
+still failing); the Camry keeps no failed rule; the Yaris, Rogue and Silverado are unchanged
+(the Silverado's `bs16r` still fails B3). A first, wider version of each cost coverage
+elsewhere (the snap held to the braces' 0.03: Yaris C1 0.178 -> 0.187; the pass-over by spread
+alone: Rogue C1 0.191 -> 0.215) and was narrowed to the above.
+
+**Why they are off.** S11 on the Taurus, `energy_probe` a step at a time, four runs each, the
+crash metric's own sum (largest rise in a step):
+
+| | run 0 | run 1 | run 2 | run 3 | crush, t_max, restitution |
+|---|---|---|---|---|---|
+| both off (as before) | 1.8 J | 0 | 4.4 J | 0 | 0.87 m, 77 ms, 0.20 |
+| the snap rule alone | 38.0 J | 36.8 J | 34.4 J | 42.1 J | 0.86 m, 77 ms, 0.22 |
+| both on | 75.6 J | 50.5 J | 34.4 J | 63.5 J | 0.86 m, 76 ms, 0.22 |
+
+A front node left 0.03 m behind its paint is enough to raise the energy created in the rebound
+from 0-4 J to 34-42 J in every run: the same fault as 12.ae and 12.ai (the contact position
+step), which this work may not change. Created energy is not traded for a rule
+(deciding-tradeoffs rule 1). The pass-over alone was not crash-tested (it clears `bprs4` and
+leaves `b7c`, so B3 would still fail). **When the solver's fault is fixed, turn both on and
+measure again.**

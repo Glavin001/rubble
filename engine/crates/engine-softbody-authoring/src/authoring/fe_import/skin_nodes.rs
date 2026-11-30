@@ -51,6 +51,8 @@ fn out_of_plane(d: &Draft, n: usize, targets: &[usize], picks: &[usize]) -> Opti
         .min_by(|&x, &y| d.len(n, x).total_cmp(&d.len(n, y)).then(x.cmp(&y)))
 }
 
+/// The places a part passes over at most because it could not hold a node there (`add`).
+pub const UNHELD_MOST: usize = 4;
 /// A hold out of the others' plane leans at least this far out of it (|cos| to its normal).
 pub const OUT_OF_PLANE: f64 = 0.3;
 /// Its reach (m).
@@ -269,7 +271,35 @@ pub fn add<F: skin_surface::Faces + ?Sized>(d: &mut Draft, cls: &Classification,
         // within the budget's room (the car's ends first, then the farthest gaps)
         let mut room = budget.room(g, have.len());
         let others = super::summary::Grid::new((0..surface.len()).filter(|&h| h != g).flat_map(|h| surface[h].iter().filter(|s| s.kind != skin_surface::GLASS).map(|s| s.p)).collect(), 0.05);
-        let mut pts = skin_surface::surface_nodes_within(&surface[g], &have, cls, g, sym, MIN_BEAM, GROUND_CLEAR, SNAP, room, Some(&others));
+        // rulebook B3 by construction: a place where the part could not hold a node out of its
+        // plane (every node of the part within the holds reach lies near one plane through it:
+        // the forward end of the Taurus rear cover on the side wall, a strip one node high) is
+        // passed over as if covered, and the room goes to the next widest gap
+        // OFF by default (`FE_SKIN_UNHELD=1`, rulebook 12.aj): measured only together with
+        // `FE_SNAP_B3`, and the two created 32-76 J in a step in the Taurus's wall crash
+        let part: Vec<DVec3> = d.of(g).into_iter().map(|i| d.p(i)).collect();
+        let mut skip: Vec<DVec3> = Vec::new();
+        let mut pts;
+        loop {
+            let seen: Vec<DVec3> = have.iter().chain(&skip).copied().collect();
+            pts = skin_surface::surface_nodes_within(&surface[g], &seen, cls, g, sym, MIN_BEAM, GROUND_CLEAR, SNAP, room, Some(&others));
+            let all: Vec<DVec3> = part.iter().copied().chain(pts.iter().flat_map(|q| if sym && q.x != 0.0 { vec![*q, DVec3::new(-q.x, q.y, q.z)] } else { vec![*q] })).collect();
+            let unheld = |p: DVec3| {
+                let v: Vec<DVec3> = all.iter().filter(|q| (!sym || q.x * p.x >= 0.0) && (MIN_BEAM..=OUT_OF_PLANE_REACH).contains(&q.distance(p))).map(|&q| q - p).collect();
+                // flat, and no node leans out of that plane as far as a brace must (the holds rule)
+                let (s, weak) = spread(dir_tensor(v.iter().copied()));
+                v.len() >= 3 && s < super::report::B3_SPREAD && v.iter().all(|u| u.normalize_or_zero().dot(weak).abs() < OUT_OF_PLANE)
+            };
+            let bad = if skip.len() >= 2 * UNHELD_MOST || !std::env::var("FE_SKIN_UNHELD").is_ok_and(|v| v == "1") { None } else { pts.iter().copied().find(|&p| unheld(p)) };
+            let Some(p) = bad else { break };
+            if std::env::var("FE_SKIN_DEBUG").is_ok() {
+                eprintln!("surface node of {} at {p:.3} passed over: the part has no node off its plane (B3)", gr.name);
+            }
+            skip.push(p);
+            if sym && p.x != 0.0 {
+                skip.push(DVec3::new(-p.x, p.y, p.z));
+            }
+        }
         if std::env::var("FE_BUDGET_DEBUG").is_ok() {
             eprintln!("skin {}: have {}, room {room}, want {}", gr.name, have.len(), pts.len());
         }
