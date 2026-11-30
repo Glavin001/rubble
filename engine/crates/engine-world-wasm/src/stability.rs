@@ -269,10 +269,6 @@ pub struct StabilityGuard {
     /// Recent (t, kinetic energy, budget), newest last: the trip's evidence.
     history: std::collections::VecDeque<(f64, f64, f64)>,
     trip: Option<Trip>,
-    /// The box check's low over the last `REBOUND_WINDOW` seconds and its drive credit
-    /// (`BOX_TRACTION`; [`Self::with_box_window`]). Off by default: the low since the
-    /// launch and no credit, as before.
-    box_window: bool,
 }
 
 impl StabilityGuard {
@@ -283,13 +279,6 @@ impl StabilityGuard {
             fleet,
             ..Default::default()
         }
-    }
-
-    /// The box check's windowed low and drive credit on or off (off by default, as before:
-    /// a car driven on after leaving a torn-off part far behind can trip it).
-    pub fn with_box_window(mut self, on: bool) -> Self {
-        self.box_window = on;
-        self
     }
 
     /// Vehicles whose samples [`Self::observe`] takes.
@@ -437,16 +426,6 @@ impl StabilityGuard {
             }
             v.last = Some(*s);
             v.lowest = v.lowest.min(s.height);
-            if !self.box_window {
-                // The low since the launch (as before).
-                if s.kinetic < v.kinetic_low {
-                    v.kinetic_low = s.kinetic;
-                    v.low_height = s.height;
-                    v.fleet_low = fleet_energy;
-                    v.sources_low = sources_now;
-                }
-                continue;
-            }
             // The low over the last REBOUND_WINDOW seconds (a launch clears the window).
             v.recent.push_back((t, s.kinetic, s.height, fleet_energy, sources_now, v.drive, s.com_kinetic()));
             while v.recent.front().is_some_and(|r| r.0 < t - REBOUND_WINDOW) {
@@ -557,7 +536,7 @@ impl StabilityGuard {
             // the low (and the floor) is energy from nowhere. (One vehicle: its own
             // rise less its fall, as before.)
             // The drive credit: what its tyres can have added to its centre's motion.
-            let drive = if self.box_window { (v.drive - v.drive_low).min((s.com_kinetic() - v.com_low).max(0.0)) } else { 0.0 };
+            let drive = (v.drive - v.drive_low).min((s.com_kinetic() - v.com_low).max(0.0));
             let fleet_rise = fleet_energy - v.fleet_low - (sources_now - v.sources_low) - drive;
             if s.size > limit
                 && s.kinetic > ENERGY_FLOOR

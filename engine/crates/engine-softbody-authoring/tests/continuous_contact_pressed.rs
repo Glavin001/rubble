@@ -11,6 +11,6 @@ mod continuous_common;
 use continuous_common::*;
 
 #[test]
-fn continuous_side_60_pressed() { std::env::set_var("RIG_V2", "1"); accept("side", 60.0, 2.0, true); }
+fn continuous_side_60_pressed() { accept("side", 60.0, 2.0, true); }
 #[test]
-fn continuous_head_60_pressed() { std::env::set_var("RIG_V2", "1"); accept("head", 60.0, 2.0, true); }
+fn continuous_head_60_pressed() { accept("head", 60.0, 2.0, true); }

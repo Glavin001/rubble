@@ -662,7 +662,7 @@ fn eval_stretch(v: &ShowcaseVisual, nodes: &[Vec3]) -> Vec<Option<Skinned>> {
 
 /// Eigen-decomposition of a symmetric 3 × 3 (cyclic Jacobi): the values and
 /// unit vectors.
-fn jacobi3(mut a: [[f64; 3]; 3]) -> ([f64; 3], [[f64; 3]; 3]) {
+pub(crate) fn jacobi3(mut a: [[f64; 3]; 3]) -> ([f64; 3], [[f64; 3]; 3]) {
     let mut v = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0f64]];
     for _ in 0..50 {
         if a[0][1].abs() + a[0][2].abs() + a[1][2].abs() < 1e-18 {

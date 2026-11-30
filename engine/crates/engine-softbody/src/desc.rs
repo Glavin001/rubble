@@ -220,6 +220,10 @@ pub struct JbeamBeam {
     pub limit_damp_rebound: Option<f32>,
     /// `beamPrecompressionTime` (s; 0 none, §23).
     pub precompression_time: f32,
+    /// Rubble's crush law and crush cells (`rubbleCrushPlateau` …, CPU reference only;
+    /// [`crate::explicit_crush`], `engine/docs/beam-yield-law.md`). None: the JBeam rule.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub crush: Option<crate::explicit_crush::CrushLaw>,
 }
 
 impl JbeamBeam {
@@ -235,6 +239,7 @@ impl JbeamBeam {
             || self.damp_velocity_split_rebound.is_some()
             || self.limit_damp_rebound.is_some()
             || self.precompression_time > 0.0
+            || self.crush.is_some()
     }
 }
 
@@ -273,6 +278,7 @@ impl Default for JbeamBeam {
             damp_velocity_split_rebound: None,
             limit_damp_rebound: None,
             precompression_time: 0.0,
+            crush: None,
         }
     }
 }
@@ -452,6 +458,10 @@ pub struct SoftWheel {
     pub propulsion: i32,
     pub steerable: bool,
     pub max_steer: f32,
+    /// The raycast suspension sized for this wheel's own static load
+    /// (`rubbleSuspensionByLoad`, Rubble's key; `pack::raycast_core`); false: for the
+    /// mean wheel load.
+    pub load_sized: bool,
 }
 
 impl Default for SoftWheel {
@@ -467,6 +477,7 @@ impl Default for SoftWheel {
             propulsion: 0,
             steerable: false,
             max_steer: 0.0,
+            load_sized: false,
         }
     }
 }

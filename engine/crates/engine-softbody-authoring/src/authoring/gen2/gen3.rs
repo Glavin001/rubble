@@ -262,7 +262,7 @@ pub fn skins_with(
         }
         let mut ids = pool_with(car, &m.name, part_of);
         // (RIG_PAINT_ANY_NODE=1: paint on every node of its part, as before.)
-        let sheet = super::rig_v2() && binds_to_skin(glb, m, rigid) && !std::env::var("RIG_PAINT_ANY_NODE").is_ok_and(|v| v == "1");
+        let sheet = binds_to_skin(glb, m, rigid) && !std::env::var("RIG_PAINT_ANY_NODE").is_ok_and(|v| v == "1");
         if sheet {
             ids.retain(|&i| on_skin[i as usize]);
             // Where the skin a vertex lies over is another part's: a B-pillar's paint between
@@ -283,7 +283,7 @@ pub fn skins_with(
         let pos: Vec<Vec3> = ids.iter().map(|&i| car.nodes[i as usize].p).collect();
         let (verts, _) = if rigid(&m.name) {
             flexskin::bind_rigid(&ids, &pos, &vp, &vn)
-        } else if super::rig_v2() && m.name.starts_with("glass_") {
+        } else if m.name.starts_with("glass_") {
             flexskin::bind_with(&ids, &pos, &vp, &vn, Some(GLASS_AMP_MAX))
         } else if sheet {
             flexskin::bind_sheet(&ids, &pos, &vp, &vn, None)

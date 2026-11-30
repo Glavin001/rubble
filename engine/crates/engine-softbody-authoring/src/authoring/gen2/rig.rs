@@ -188,7 +188,7 @@ fn bounds(v: &[Vec3]) -> (Vec3, Vec3) {
 /// 3 cm left slots at the shut lines a scraping car caught in (5.0 m along against 14.8 m).
 fn door_column_z(pts: &[Vec3], k: usize, z: f32, y: f32) -> f32 {
     let edge = |rear: bool| pts.iter().filter(|q| (q.y - y).abs() < 0.04).map(|q| q.z).reduce(if rear { f32::min } else { f32::max });
-    match if rig_v2() { k } else { 1 } {
+    match k {
         0 => edge(false).map_or(z, |e| z.min(e - 0.02)),
         2 => edge(true).map_or(z, |e| z.max(e + 0.02)),
         _ => z,
@@ -217,7 +217,7 @@ fn half_w_at(v: &[Vec3], z: f32, dz: f32) -> Option<f32> {
 /// where continuous contact keeps a car's own skin 2 mm apart (the lint's `skin_clearance`). A
 /// fender already outside the hood is as before.
 fn fender_top_x(fen: &[Vec3], hood_top: &[Vec3], z: f32) -> f32 {
-    (inner_x_at(fen, z, 0.04).unwrap_or(0.6) + 0.025).max(if rig_v2() { half_w_at(hood_top, z, 0.04).unwrap_or(0.0) } else { f32::MIN })
+    (inner_x_at(fen, z, 0.04).unwrap_or(0.6) + 0.025).max(half_w_at(hood_top, z, 0.04).unwrap_or(0.0))
 }
 
 /// Smallest |x| of `v` within `dz` of section `z`.
@@ -1195,7 +1195,7 @@ fn bridge_seams(
             let edges: Vec<(usize, usize)> = (0..3)
                 .map(|e| (t[e].min(t[(e + 1) % 3]), t[e].max(t[(e + 1) % 3])))
                 .collect();
-            if edges.iter().any(|e| uses.get(e).copied().unwrap_or(0) >= 2) || (rig_v2() && (bridge_folds_or_crosses(r, t, nn.dot(nr) < 0.0, tris) || near_skin(r, t, tris))) {
+            if edges.iter().any(|e| uses.get(e).copied().unwrap_or(0) >= 2) || bridge_folds_or_crosses(r, t, nn.dot(nr) < 0.0, tris) || near_skin(r, t, tris) {
                 return false;
             }
             let cen = (qa + qb + qc) / 3.0;
@@ -2582,7 +2582,7 @@ pub fn rig_with(inp: &dyn RigInput) -> Rig {
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(4),
-        );
+        ); let rows_z = super::front_rules::hood_rows(rows_z, ph);
         let mut grid = Vec::new();
         let mut inner = Vec::new();
         for (kr, &z) in rows_z.iter().enumerate() {
@@ -4353,7 +4353,7 @@ pub fn rig_with(inp: &dyn RigInput) -> Rig {
         r.car.beams[j].deform = f.deform;
         r.car.beams[j].deform_limit = 0.0;
     }
-    r
+    super::front_rules::apply(&mut r, inp); r
 }
 
 fn edge_nodes(

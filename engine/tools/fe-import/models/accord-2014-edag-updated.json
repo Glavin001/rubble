@@ -1,0 +1,4 @@
+{
+ "note": "EDAG 2014 Honda Accord, updated interior and restraints (oblique runs, left and right). The only *INITIAL_VELOCITY is the moving barrier's, so forward is not detected. The decks use x pointing backward: with forward -x the engine (a *PART_INERTIA rigid body) sits just ahead of the front axle.",
+ "forward_axis": "-x"
+}

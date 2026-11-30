@@ -33,8 +33,9 @@ RUN_SECONDS = {
     ("engine-softbody-authoring", "test", "showcase_skin_integrity"): 48,
     # Measured locally (15 s on an M-series Mac); a runner's estimate.
     ("engine-softbody-authoring", "test", "gen_sedan_contact"): 65,
-    # 1,242 s on CI (2026-11-27, shard 4 cancelled at 25 min with the binary after it).
-    ("engine-softbody-authoring", "test", "gen_sedan_paint"): 1300,
+    # Measured on a runner (run 46252858667, 2026-11-29): 825 s. At the 480 s estimate its
+    # shard ran 23-25 minutes and was cancelled at the job's limit.
+    ("engine-softbody-authoring", "test", "gen_sedan_paint"): 825,
     # Continuous contact's acceptance crashes (eleven scenes and three energy tests, 8 or 2
     # runs each: 20-60 s each on an M-series Mac); a runner's estimate. It had no line and
     # counted 2 s, so its shard ran past the job's 25 minutes (2026-11-27).
@@ -55,6 +56,15 @@ RUN_SECONDS = {
     ("engine-softbody-authoring", "test", "sedan_jello"): 14,
     ("engine-softbody-authoring", "test", "rig_export"): 14,
     ("engine-softbody-authoring", "test", "energy_ledger"): 14,
+    # Measured on a runner (run 46252858667, 2026-11-29), the FE import's tests estimated
+    # from an M-series Mac's times (7-18 s) at the same ratio.
+    ("engine-softbody-lab", "test", "crash_fleet_digests"): 116,
+    ("engine-softbody-authoring", "test", "fe_import_reduce"): 60,
+    ("engine-softbody-authoring", "test", "fe_import_skin"): 45,
+    ("engine-softbody-authoring", "test", "fe_import_rules"): 20,
+    ("engine-softbody-authoring", "test", "fe_import_front"): 20,
+    ("engine-softbody-authoring", "test", "fe_import_bind"): 16,
+    ("engine-softbody-lab", "test", "fe_bind_wall"): 45,
 }
 DEFAULT_RUN_SECONDS = 2
 # Compiling and linking one target (release, thin LTO), on four cores: an estimate

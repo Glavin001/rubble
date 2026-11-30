@@ -78,6 +78,7 @@ the cross-engine review it comes from and the phase plan are in
 | `engine/` | **The engine.** Slang AVBD solver for Metal, WebGPU (wgpu and the browser) and CUDA; convex hulls, D6 joints, vehicles, fracture lab, sleeping. Its own Cargo workspace | [engine/README.md](engine/README.md), [engine/DECISIONS.md](engine/DECISIONS.md) |
 | `engine/crates/engine-webgpu/` | Browser demos: `demo.html` (scenes and joints), `vehicle.html`, `fracture/` (fracture lab) | [README](engine/crates/engine-webgpu/README.md) |
 | `engine/stress-oracle/` | Destruction stress solver: the CPU f64 reference (`stress-ref`), the GPU solver (`stress-gpu`) and its coupling to the engine (`stress-rubble`), viewers and benchmarks. Its own Cargo workspace | [README](engine/stress-oracle/README.md), [improvement tracker](engine/docs/stress-solver-tracker.md) |
+| `apps/reference-studio/` | **Reference Studio**: a local React app (its own `package.json`, `npm run dev`) to collect crash reference images, trace them and compare with Rubble; its maths is the engine's Rust | [README](apps/reference-studio/README.md) |
 | `bench/` | Cross-engine rigid-body benchmark (rubble, three-avbd, rapier, PhysX) | [bench/README.md](bench/README.md) |
 | `crates/`, `web/` | **Legacy.** The original wgpu rigid-body crates (2D/3D), WASM build and web demos: the root Cargo workspace | [below](#legacy-wgpu-crates-crates-web) |
 
@@ -133,13 +134,13 @@ into `engine/web-dist/`. `demo.html` takes `?scene=`: `ring110k`, `wall`, `joint
 ### Local BeamNG vehicles (`__mods/`)
 
 Some soft-body pages can also drive a converted BeamNG vehicle: `brick-ring-drive.html`
-and `one-world.html` (`?car=etk`, their default), `softbody.html` (`?mod=<folder>` and
+and `one-world.html` (`?car=etk`, their default), `crash-lab.html` (`?mod=<folder>` and
 its converted-vehicles menu), `showcase-car.html?mod=` and `crash-orbit.html` (ETK
 snapshots). These vehicles are other people's content: they are **never committed or
 deployed**. They live only in your checkout, in the gitignored
 `engine/crates/engine-webgpu/__mods/`, and the site build does not copy that folder.
 Without it (the deployed site, a fresh clone) the pages fall back to Rubble's own
-soft-body sedan and say so (`softbody.html`, the car menu), or, where no stand-in makes
+soft-body sedan and say so (`crash-lab.html`, the car menu), or, where no stand-in makes
 sense (`showcase-car.html?mod=`, an ETK snapshot in `crash-orbit.html`), show an
 on-page message.
 
@@ -160,7 +161,7 @@ cargo run --release -p engine-softbody-lab --example community_cache -- \
 ```
 
 That writes the folder the pages load (`__mods/etkk_tex`, configuration `etkk/kc6.pc`),
-its `files.json`, and `__mods/index.json` (the `softbody.html` menu). Only data files
+its `files.json`, and `__mods/index.json` (the `crash-lab.html` menu). Only data files
 are copied (JBeam, `.pc`, Collada meshes, materials, downscaled textures); nothing in a
 mod runs. `git status` must never show anything under `__mods/`.
 

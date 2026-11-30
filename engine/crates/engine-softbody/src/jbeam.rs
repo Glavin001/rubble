@@ -1618,10 +1618,7 @@ pub fn load_jbeam(files: &[(&str, &str)], config: Option<&str>) -> Result<SoftVe
                         .or_default() += 1;
                 }
             }
-            jb.disable_triangle_breaking = f
-                .get("disableTriangleBreaking")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
+            crate::explicit_crush::read_keys(jb, &f); // disableTriangleBreaking, Rubble's crush law
             let deform_names: Vec<String> = match f.get("deformGroup") {
                 Some(Value::String(s)) if !s.is_empty() => vec![s.clone()],
                 Some(Value::Array(a)) => a
@@ -2033,8 +2030,8 @@ pub fn load_jbeam(files: &[(&str, &str)], config: Option<&str>) -> Result<SoftVe
             mass: f.get("raycastWheelMass").and_then(as_f32).filter(|m| *m > 0.0).unwrap_or(20.0),
             braked: brake > 0.0,
             propulsion: i32::from(driven_wheel(&name)),
-            steerable: false,
-            max_steer: 0.0,
+            steerable: false, max_steer: 0.0, // `rubbleSuspensionByLoad`: Rubble's key, SoftWheel::load_sized
+            load_sized: f.get("rubbleSuspensionByLoad").and_then(|v| v.as_bool()).unwrap_or(false),
         });
     }
     // Steering: a wheel whose arm node is driven by a steering hydro.

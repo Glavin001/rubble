@@ -770,22 +770,7 @@ pub fn jbeam_visual_skin(
     let sim_nodes = &sim_nodes[..];
     let to_r = |p: Vec3| Vec3::from_array(engine_softbody::jbeam::to_rubble(p.to_array()));
     // Desc node → solver node (same rest position).
-    let key = |p: Vec3| ((p.x * 500.0).round() as i32, (p.y * 500.0).round() as i32, (p.z * 500.0).round() as i32);
-    let mut at: HashMap<(i32, i32, i32), u32> = HashMap::new();
-    for (i, p) in sim_nodes.iter().enumerate() {
-        at.entry(key(*p)).or_insert(i as u32);
-    }
-    let sim_of: Vec<Option<u32>> = desc
-        .nodes
-        .iter()
-        .map(|n| {
-            let p = Vec3::from_array(n.position);
-            let k = key(p);
-            (-1..=1)
-                .flat_map(|dx| (-1..=1).flat_map(move |dy| (-1..=1).map(move |dz| (k.0 + dx, k.1 + dy, k.2 + dz))))
-                .find_map(|k| at.get(&k).copied())
-        })
-        .collect();
+    let sim_of = crate::flexmesh_map::sim_of(desc, sim_nodes);
     let by_name: HashMap<&str, u32> = desc
         .nodes
         .iter()
@@ -1178,6 +1163,13 @@ pub fn jbeam_visual_skin(
             rep.props += 1;
         }
     }
+    // A vehicle with no mesh to draw (no flexbody or prop bound: an FE-converted car before
+    // its painted mesh exists) draws its collision skin, the solver's own triangles
+    // (`collision_skin`): the surface contact sees, deformed as the solver deforms it.
+    if out.positions.is_empty() {
+        collision_skin(sim_nodes, &sim.triangles, paint, &mut out);
+        rep.vertices += out.positions.len();
+    }
     rep.triangles = out.indices.len() / 3;
     out.unit.resize(out.positions.len(), u32::MAX);
     if !out.wt_node.is_empty() {
@@ -1304,49 +1296,42 @@ pub fn jbeam_visual_skin(
     Ok((out, rep))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A unit cube of eight nodes in group `box` (JBeam frame), and a
-    /// Collada quad (a polylist, under a translated scene node) as its
-    /// flexbody: every vertex binds, and the rest pose reproduces the mesh.
-    #[test]
-    fn a_flexbody_binds_to_its_group_and_reproduces_its_rest_mesh() {
-        let jbeam = r#"{ "toy": { "slotType": "main", "information": {"name": "toy"},
-          "flexbodies": [ ["mesh", "[group]:", "nonFlexMaterials"], ["panel", ["box"]] ],
-          "nodes": [ ["id", "posX", "posY", "posZ"], {"group": "box"},
-            ["a", 0, 0, 0], ["b", 1, 0, 0], ["c", 0, 1, 0], ["d", 1, 1, 0],
-            ["e", 0, 0, 1], ["f", 1, 0, 1], ["g", 0, 1, 1], ["h", 1, 1, 1] ],
-          "beams": [ ["id1:", "id2:"],
-            ["a","b"],["a","c"],["b","d"],["c","d"],["e","f"],["e","g"],["f","h"],["g","h"],
-            ["a","e"],["b","f"],["c","g"],["d","h"],["a","d"],["e","h"],["a","f"],["c","h"],["a","g"],["b","h"] ] } }"#;
-        let dae = r##"<?xml version="1.0"?><COLLADA><asset><up_axis>Z_UP</up_axis></asset>
-          <library_geometries><geometry id="g" name="panel"><mesh>
-            <source id="p"><float_array count="12">0 0 0 0.8 0 0 0.8 0.8 0 0 0.8 0</float_array>
-              <technique_common><accessor source="#pa" count="4" stride="3"/></technique_common></source>
-            <vertices id="v"><input semantic="POSITION" source="#p"/></vertices>
-            <polylist material="m" count="1"><input semantic="VERTEX" source="#v" offset="0"/>
-              <vcount>4</vcount><p>0 1 2 3</p></polylist>
-          </mesh></geometry></library_geometries>
-          <library_visual_scenes><visual_scene id="s"><node name="panel"><translate>0.1 0.1 0.5</translate>
-            <instance_geometry url="#g"/></node></visual_scene></library_visual_scenes></COLLADA>"##;
-        let meshes = read_collada(dae).unwrap();
-        assert_eq!(meshes.len(), 1);
-        assert_eq!(meshes[0].tris.len(), 2, "a quad fans into two triangles");
-        assert!((meshes[0].pos[2] - Vec3::new(0.9, 0.9, 0.5)).length() < 1e-6, "the node's translation");
-        let files = [("toy.jbeam", jbeam)];
-        let desc = engine_softbody::jbeam::load_jbeam(&files, None).unwrap();
-        let flex = engine_softbody::jbeam::assembled_rows(&files, None, "flexbodies").unwrap();
-        let sim = engine_softbody::explicit_beams::ExplicitBeams::new(&desc, Vec3::ZERO, Vec3::ZERO, Default::default());
-        let (v, rep) = jbeam_visual(&flex, &[], &desc, &sim, &meshes, &HashMap::new(), [0.5; 3]).unwrap();
-        assert_eq!((rep.flexbodies, rep.unbound, rep.triangles), (1, 0, 2), "{rep:?}");
-        let nodes: Vec<Vec3> = sim.nodes.iter().map(|n| n.pos).collect();
-        let (p, _) = crate::authoring::skin::deform(&v, &nodes);
-        for (a, b) in p.iter().zip(&v.positions) {
-            assert!(a.distance(Vec3::from_array(*b)) < 1e-5);
+/// The solver's collision triangles as the drawn mesh (`jbeam_visual_skin`'s fallback for
+/// a vehicle with no flexbody or prop): three vertices a triangle (flat shaded), each at
+/// its node and bound to that triangle's nodes, painted `paint`; one piece,
+/// `collision skin`. Degenerate triangles are left out.
+fn collision_skin(nodes: &[Vec3], tris: &[engine_softbody::explicit_beams::Triangle], paint: [f32; 3], out: &mut ShowcaseVisual) {
+    let first = out.positions.len() as u32;
+    for t in tris {
+        let p = t.nodes.map(|i| nodes[i as usize]);
+        let n = (p[1] - p[0]).cross(p[2] - p[0]).normalize_or_zero();
+        if n == Vec3::ZERO {
+            continue;
         }
-        // Rubble's frame: JBeam z up is Rubble's y.
-        assert!((v.positions[0][1] - 0.5).abs() < 1e-6);
+        for &q in &p {
+            let (c, nl) = crate::authoring::skin::frame_coords(nodes, t.nodes, q, n);
+            out.indices.push(out.positions.len() as u32);
+            out.positions.push(q.to_array());
+            out.normals.push(n.to_array());
+            out.uvs.push([0.0; 2]);
+            out.bind_nodes.push(t.nodes);
+            out.bind_coords.push(c);
+            out.bind_normal.push(nl);
+            out.bind_rest.push([p[1].distance(p[0]), p[2].distance(p[0])]);
+            out.ao.push(1.0);
+            out.smooth.push(0);
+            out.rigid.push(0);
+            out.material.push(mat::PAINT);
+            out.colors.push(paint);
+            out.tex.push(u16::MAX);
+        }
+    }
+    let count = out.positions.len() as u32 - first;
+    if count > 0 {
+        out.pieces.push(("collision skin".to_string(), first, count));
     }
 }
+
+#[cfg(test)]
+#[path = "flexmesh_tests.rs"]
+mod tests;

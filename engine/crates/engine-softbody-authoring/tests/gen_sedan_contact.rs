@@ -392,7 +392,6 @@ fn no_overlap(name: &str, scene: &str, r: &HeadOn) -> bool {
 /// Bound: exact. FAILS today (2026-11-24): see the printed row.
 #[test]
 fn fast_head_on_no_overlap() {
-    std::env::set_var("RIG_V2", "1");
     assert!(no_overlap("no overlap, fast head-on", "head on 100 + 100, worst to 0.6 s", &pair_crash(100, 100, 0, 600, false)));
 }
 
@@ -400,7 +399,6 @@ fn fast_head_on_no_overlap() {
 /// not either car's own). Bound: exact. FAILS today (2026-11-24): see the printed row.
 #[test]
 fn unequal_head_on_no_overlap() {
-    std::env::set_var("RIG_V2", "1");
     assert!(no_overlap("no overlap, 100 into 10", "head on 100 + 10, worst to 0.6 s", &pair_crash(100, 10, 0, 600, false)));
 }
 
@@ -408,7 +406,6 @@ fn unequal_head_on_no_overlap() {
 /// FAILS today (2026-11-24): see the printed row.
 #[test]
 fn offset_head_on_no_overlap() {
-    std::env::set_var("RIG_V2", "1");
     assert!(no_overlap("no overlap, offset head-on", "head on 60 + 60, 0.8 m offset, worst to 0.6 s", &pair_crash(60, 60, 800, 600, false)));
 }
 
@@ -420,7 +417,6 @@ fn offset_head_on_no_overlap() {
 /// friction). This keeps any contact rule from stopping cars short of each other.
 #[test]
 fn slow_push_ends_touching() {
-    std::env::set_var("RIG_V2", "1");
     let r = pair_crash(4, 0, 0, 2000, false);
     let band = 0.025;
     let gap = r.gap_end[0].min(r.gap_end[1]);
@@ -445,7 +441,6 @@ fn slow_push_ends_touching() {
 /// contact off.
 #[test]
 fn head_on_cars_are_not_fused() {
-    std::env::set_var("RIG_V2", "1");
     let r = head_on();
     let pass = r.finite && r.parted >= 0.8 * r.parted_free;
     row(
@@ -466,7 +461,6 @@ fn head_on_cars_are_not_fused() {
 /// deepest 142 / 241 mm; most entered through gaps in the collision skin).
 #[test]
 fn head_on_no_node_inside_the_other_car() {
-    std::env::set_var("RIG_V2", "1");
     let r = head_on();
     let pass = r.finite && r.inside == [0, 0];
     row(
@@ -491,7 +485,6 @@ fn head_on_no_node_inside_the_other_car() {
 /// FAILS today (2026-11-24, S4): see the printed row (at 0.6 s alone: 62 / 54 edges).
 #[test]
 fn head_on_no_edge_through_the_other_car() {
-    std::env::set_var("RIG_V2", "1");
     let r = head_on();
     let pass = r.finite && r.edges == [0, 0];
     row(
@@ -599,7 +592,6 @@ fn pole(kmh: u32) -> Pole {
 /// radiator, the rear bumper through the body.
 #[test]
 fn pole_own_panels_stay_apart() {
-    std::env::set_var("RIG_V2", "1");
     let r = pole(64);
     let pass = r.finite && r.crossings_worst == 0;
     row(
@@ -620,7 +612,6 @@ fn pole_own_panels_stay_apart() {
 /// energy up from 0 to 302 kJ (generated sedan, `surface=1`, 2026-11-24).
 #[test]
 fn pole_crashes_stay_finite_and_create_no_energy() {
-    std::env::set_var("RIG_V2", "1");
     let mut ok = true;
     for kmh in [40, 64, 90] {
         let r = pole(kmh);
@@ -733,7 +724,6 @@ fn shot(speed: u32, radius_mm: u32) -> Shot {
 /// contact with rigid bodies had no push-out, known-bugs B1).
 #[test]
 fn cannonball_never_inside_the_car() {
-    std::env::set_var("RIG_V2", "1");
     let mut ok = true;
     for speed in [30, 150] {
         let r = shot(speed, 100);
@@ -756,7 +746,6 @@ fn cannonball_never_inside_the_car() {
 /// rise is checked against its start too, a bound its 0.3 throttle stays well inside).
 #[test]
 fn pair_crashes_create_no_energy() {
-    std::env::set_var("RIG_V2", "1");
     let mut ok = true;
     for (a, b, off, ms) in [(60, 60, 0, 600), (100, 100, 0, 600), (100, 10, 0, 600), (60, 60, 800, 600)] {
         let r = pair_crash(a, b, off, ms, a == 60 && off == 0);
@@ -781,7 +770,6 @@ fn pair_crashes_create_no_energy() {
 /// [`head_on_cars_are_not_fused`] with edge contact on.
 #[test]
 fn edge_contact_head_on_cars_are_not_fused() {
-    std::env::set_var("RIG_V2", "1");
     let r = pair_crash_with(60, 60, 0, 600, true, true);
     let pass = r.finite && r.parted >= 0.8 * r.parted_free;
     row(
@@ -797,7 +785,6 @@ fn edge_contact_head_on_cars_are_not_fused() {
 /// [`pair_crashes_create_no_energy`] with edge contact on.
 #[test]
 fn edge_contact_crashes_create_no_energy() {
-    std::env::set_var("RIG_V2", "1");
     let mut ok = true;
     for (a, b, off, ms) in [(60, 60, 0, 600), (100, 100, 0, 600), (100, 10, 0, 600), (60, 60, 800, 600)] {
         let r = pair_crash_with(a, b, off, ms, a == 60 && off == 0, true);
@@ -817,7 +804,6 @@ fn edge_contact_crashes_create_no_energy() {
 /// [`slow_push_ends_touching`] with edge contact on.
 #[test]
 fn edge_contact_slow_push_ends_touching() {
-    std::env::set_var("RIG_V2", "1");
     let r = pair_crash_with(4, 0, 0, 2000, false, true);
     let band = 0.025;
     let gap = r.gap_end[0].min(r.gap_end[1]);
@@ -866,14 +852,12 @@ fn side_scrape(edge: bool) -> (f32, f32, bool) {
 /// side by side, friction and lodged pieces held the cars).
 #[test]
 fn side_scrape_slides_past() {
-    std::env::set_var("RIG_V2", "1");
     side_scrape_check(false);
 }
 
 /// [`side_scrape_slides_past`] with edge contact on.
 #[test]
 fn edge_contact_side_scrape_slides_past() {
-    std::env::set_var("RIG_V2", "1");
     side_scrape_check(true);
 }
 

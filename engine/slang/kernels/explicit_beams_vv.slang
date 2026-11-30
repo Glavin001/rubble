@@ -135,8 +135,8 @@ void vvBoundsRest(uint v, float3 blo, float3 bhi, float3 vl, float3 vh, float ti
     gMisc[vvRec(v, VV_FLAGS)] = uint4(finite ? (big ? 1u : 0u) : 2u, 0u, 0u, fl.w);
 }
 
-float contactOffMax(uint v);
 [shader("compute")]
+float contactOffMax(uint v);
 [numthreads(256, 1, 1)]
 void explicit_beams_vv_bounds(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
 {

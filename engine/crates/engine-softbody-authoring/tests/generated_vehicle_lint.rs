@@ -94,7 +94,6 @@ fn passes(rule: &str) {
 /// sedan's): skin holes, faces inward, coverage, crossings at rest.
 #[test]
 fn every_other_design_passes_every_rule() {
-    std::env::set_var("RIG_V2", "1");
     failing(|design, _| design != "sedan");
 }
 
@@ -112,7 +111,6 @@ fn failing(of: impl Fn(&str, &str) -> bool) {
 /// test, so it cannot be skipped silently).
 #[test]
 fn every_hard_rule_has_a_test() {
-    std::env::set_var("RIG_V2", "1");
     const TESTED: &[&str] = &[
         "free_mechanism",
         "stability",
@@ -141,47 +139,38 @@ fn every_hard_rule_has_a_test() {
 
 #[test]
 fn generated_designs_have_no_free_mechanism() {
-    std::env::set_var("RIG_V2", "1");
     passes("free_mechanism");
 }
 #[test]
 fn generated_designs_are_stable_at_the_step() {
-    std::env::set_var("RIG_V2", "1");
     passes("stability");
 }
 #[test]
 fn generated_designs_have_their_mass() {
-    std::env::set_var("RIG_V2", "1");
     passes("mass");
 }
 #[test]
 fn generated_designs_have_their_hardware() {
-    std::env::set_var("RIG_V2", "1");
     passes("hardware");
 }
 #[test]
 fn generated_designs_collision_skin_covers_the_render_skin() {
-    std::env::set_var("RIG_V2", "1");
     passes("skin_coverage");
 }
 #[test]
 fn generated_designs_start_without_penetration() {
-    std::env::set_var("RIG_V2", "1");
     passes("rest_penetration");
 }
 #[test]
 fn generated_designs_collision_skin_winding_is_consistent() {
-    std::env::set_var("RIG_V2", "1");
     passes("skin_winding");
 }
 #[test]
 fn generated_designs_collision_skin_faces_out() {
-    std::env::set_var("RIG_V2", "1");
     passes("skin_facing");
 }
 #[test]
 fn generated_designs_collision_skin_does_not_cross_itself() {
-    std::env::set_var("RIG_V2", "1");
     passes("skin_self_crossing");
 }
 /// Continuous contact keeps a car's own surfaces 2 mm apart and excludes no pair, so the
@@ -189,21 +178,17 @@ fn generated_designs_collision_skin_does_not_cross_itself() {
 /// the vehicle lab refuses to spawn one that fails (the 4x4 did in the PR preview, 2026-11-27).
 #[test]
 fn generated_designs_collision_skin_keeps_its_clearance() {
-    std::env::set_var("RIG_V2", "1");
     failing(|_, r| r == "skin_clearance");
 }
 #[test]
 fn generated_designs_collision_skin_has_no_holes() {
-    std::env::set_var("RIG_V2", "1");
     passes("skin_holes");
 }
 #[test]
 fn generated_designs_have_no_bound_walls() {
-    std::env::set_var("RIG_V2", "1");
     passes("bound_wall");
 }
 #[test]
 fn generated_designs_have_no_tethers() {
-    std::env::set_var("RIG_V2", "1");
     passes("tether");
 }

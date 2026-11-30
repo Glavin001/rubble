@@ -1,0 +1,764 @@
+{
+ "format": 2,
+ "deck": "box_car.key",
+ "units": "t, mm, s, N",
+ "axes": "deck (x, y, z) -> rubble (-y, z, -x)",
+ "origin_deck_mm": {
+  "front_axle_x": 900.0,
+  "centre_plane_y": 20.0,
+  "ground_z": 50.0
+ },
+ "mass": {
+  "total_kg": 836.3665145873671,
+  "cg_m": [
+   -1.0658141036401503e-17,
+   0.4756985422284082,
+   -0.6060342040754301
+  ],
+  "inertia_kgm2": {
+   "xx": 1301.8136344970496,
+   "yy": 1447.4671970604877,
+   "zz": 255.66551469930354,
+   "xy": -1.8189894035458565e-15,
+   "xz": -1.8189894035458565e-14,
+   "yz": -43.94653885726002
+  },
+  "layers_kg": {
+   "elements": 776.3665145873671,
+   "part_added": 50.0,
+   "point": 10.0,
+   "excluded": 353.25000000000006
+  }
+ },
+ "parts": {
+  "101": {
+   "name": "front rail l",
+   "mass_kg": 9.66492,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.0018
+  },
+  "102": {
+   "name": "front rail r",
+   "mass_kg": 9.66492,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.0018
+  },
+  "103": {
+   "name": "rear rail l",
+   "mass_kg": 7.234560000000001,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.0016
+  },
+  "104": {
+   "name": "rear rail r",
+   "mass_kg": 7.234560000000001,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.0016
+  },
+  "105": {
+   "name": "rear shock tower l",
+   "mass_kg": 1.7081600000000003,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.0016
+  },
+  "106": {
+   "name": "rear shock tower r",
+   "mass_kg": 1.7081600000000003,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.0016
+  },
+  "107": {
+   "name": "front strut tower l",
+   "mass_kg": 1.2811200000000003,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.0016
+  },
+  "108": {
+   "name": "front strut tower r",
+   "mass_kg": 1.2811200000000003,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.0016
+  },
+  "110": {
+   "name": "floor",
+   "mass_kg": 34.14750000000001,
+   "added_mass_kg": 50.0,
+   "thickness_m": 0.001
+  },
+  "111": {
+   "name": "sill l",
+   "mass_kg": 10.008750000000001,
+   "added_mass_kg": 5.0,
+   "thickness_m": 0.0015
+  },
+  "112": {
+   "name": "sill r",
+   "mass_kg": 10.008750000000001,
+   "added_mass_kg": 5.0,
+   "thickness_m": 0.0015
+  },
+  "115": {
+   "name": "radiator support post l",
+   "mass_kg": 1.12098,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.0014
+  },
+  "116": {
+   "name": "radiator support post r",
+   "mass_kg": 1.12098,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.0014
+  },
+  "120": {
+   "name": "firewall",
+   "mass_kg": 7.065000000000001,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.001
+  },
+  "131": {
+   "name": "a pillar l",
+   "mass_kg": 2.76948,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.0014
+  },
+  "132": {
+   "name": "a pillar r",
+   "mass_kg": 2.76948,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.0014
+  },
+  "133": {
+   "name": "b pillar l",
+   "mass_kg": 2.76948,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.0014
+  },
+  "134": {
+   "name": "b pillar r",
+   "mass_kg": 2.76948,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.0014
+  },
+  "135": {
+   "name": "c pillar l",
+   "mass_kg": 2.76948,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.0014
+  },
+  "136": {
+   "name": "c pillar r",
+   "mass_kg": 2.76948,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.0014
+  },
+  "141": {
+   "name": "roof rail l",
+   "mass_kg": 3.9564000000000004,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.0012
+  },
+  "142": {
+   "name": "roof rail r",
+   "mass_kg": 3.9564000000000004,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.0012
+  },
+  "145": {
+   "name": "upper rail l",
+   "mass_kg": 5.086800000000001,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.0016
+  },
+  "146": {
+   "name": "upper rail r",
+   "mass_kg": 5.086800000000001,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.0016
+  },
+  "151": {
+   "name": "roof header",
+   "mass_kg": 2.9390400000000003,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.0012
+  },
+  "152": {
+   "name": "rear roof bow",
+   "mass_kg": 2.9390400000000003,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.0012
+  },
+  "153": {
+   "name": "floor cross member",
+   "mass_kg": 4.220160000000001,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.0012
+  },
+  "154": {
+   "name": "rear cross member",
+   "mass_kg": 4.139776,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.0016
+  },
+  "155": {
+   "name": "tunnel",
+   "mass_kg": 5.76975,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.001
+  },
+  "156": {
+   "name": "strut brace",
+   "mass_kg": 3.6172800000000005,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.0016
+  },
+  "160": {
+   "name": "roof",
+   "mass_kg": 15.386000000000003,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.0008
+  },
+  "165": {
+   "name": "hood",
+   "mass_kg": 12.748400000000002,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.0008
+  },
+  "171": {
+   "name": "front door l",
+   "mass_kg": 5.7049875000000005,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.0009
+  },
+  "172": {
+   "name": "front door r",
+   "mass_kg": 5.7049875000000005,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.0009
+  },
+  "181": {
+   "name": "door latch l",
+   "mass_kg": 0.0471,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.003
+  },
+  "182": {
+   "name": "door latch r",
+   "mass_kg": 0.0471,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.003
+  },
+  "191": {
+   "name": "hinge body leaf upper l",
+   "mass_kg": 0.0471,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.003
+  },
+  "192": {
+   "name": "hinge door leaf upper l",
+   "mass_kg": 0.02355,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.003
+  },
+  "193": {
+   "name": "hinge body leaf upper r",
+   "mass_kg": 0.0471,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.003
+  },
+  "194": {
+   "name": "hinge door leaf upper r",
+   "mass_kg": 0.02355,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.003
+  },
+  "195": {
+   "name": "hinge body leaf lower l",
+   "mass_kg": 0.0471,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.003
+  },
+  "196": {
+   "name": "hinge door leaf lower l",
+   "mass_kg": 0.02355,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.003
+  },
+  "197": {
+   "name": "hinge body leaf lower r",
+   "mass_kg": 0.0471,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.003
+  },
+  "198": {
+   "name": "hinge door leaf lower r",
+   "mass_kg": 0.02355,
+   "added_mass_kg": 0.0,
+   "thickness_m": 0.003
+  },
+  "200": {
+   "name": "engine block",
+   "mass_kg": 388.8,
+   "added_mass_kg": 0.0,
+   "thickness_m": null
+  },
+  "301": {
+   "name": "tyre front l",
+   "mass_kg": 46.5128882334642,
+   "added_mass_kg": 0.0,
+   "thickness_m": null
+  },
+  "302": {
+   "name": "tyre front r",
+   "mass_kg": 46.5128882334642,
+   "added_mass_kg": 0.0,
+   "thickness_m": null
+  },
+  "303": {
+   "name": "tyre rear l",
+   "mass_kg": 46.5128882334642,
+   "added_mass_kg": 0.0,
+   "thickness_m": null
+  },
+  "304": {
+   "name": "tyre rear r",
+   "mass_kg": 46.5128882334642,
+   "added_mass_kg": 0.0,
+   "thickness_m": null
+  },
+  "400": {
+   "name": "spot weld beams",
+   "mass_kg": 0.015980653510280555,
+   "added_mass_kg": 0.0,
+   "thickness_m": null
+  }
+ },
+ "front_rail_section": {
+  "part_ids": [
+   101,
+   102
+  ],
+  "outer_mm": [
+   70.0,
+   110.0
+  ],
+  "thickness_m": 0.0018,
+  "wall_length_m": 0.36,
+  "area_m2": 0.0006479999999999999,
+  "yield_pa": 340000000.0,
+  "flow_pa_mean_0_0p2": 482000000.0
+ },
+ "axles": [
+  {
+   "z_m": 0.0,
+   "track_m": 1.56,
+   "tyre_radius_m": 0.32,
+   "wheel_centres_m": [
+    [
+     0.78,
+     0.32,
+     0.0
+    ],
+    [
+     -0.78,
+     0.32,
+     0.0
+    ]
+   ]
+  },
+  {
+   "z_m": -2.7,
+   "track_m": 1.56,
+   "tyre_radius_m": 0.32,
+   "wheel_centres_m": [
+    [
+     0.78,
+     0.32,
+     -2.7
+    ],
+    [
+     -0.78,
+     0.32,
+     -2.7
+    ]
+   ]
+  }
+ ],
+ "wheelbase_m": 2.7,
+ "joins": [
+  {
+   "a": 101,
+   "b": 107,
+   "kind": "spotweld",
+   "gap_m": 0.002
+  },
+  {
+   "a": 101,
+   "b": 110,
+   "kind": "spotweld",
+   "gap_m": 0.005
+  },
+  {
+   "a": 101,
+   "b": 115,
+   "kind": "spotweld",
+   "gap_m": 0.002
+  },
+  {
+   "a": 101,
+   "b": 200,
+   "kind": "rigid_body"
+  },
+  {
+   "a": 102,
+   "b": 108,
+   "kind": "spotweld",
+   "gap_m": 0.002
+  },
+  {
+   "a": 102,
+   "b": 110,
+   "kind": "spotweld",
+   "gap_m": 0.005
+  },
+  {
+   "a": 102,
+   "b": 116,
+   "kind": "spotweld",
+   "gap_m": 0.002
+  },
+  {
+   "a": 102,
+   "b": 200,
+   "kind": "rigid_body"
+  },
+  {
+   "a": 103,
+   "b": 105,
+   "kind": "spotweld",
+   "gap_m": 0.002
+  },
+  {
+   "a": 103,
+   "b": 110,
+   "kind": "spotweld",
+   "gap_m": 0.005
+  },
+  {
+   "a": 103,
+   "b": 154,
+   "kind": "spotweld"
+  },
+  {
+   "a": 104,
+   "b": 106,
+   "kind": "spotweld",
+   "gap_m": 0.002
+  },
+  {
+   "a": 104,
+   "b": 110,
+   "kind": "spotweld",
+   "gap_m": 0.005
+  },
+  {
+   "a": 104,
+   "b": 154,
+   "kind": "spotweld"
+  },
+  {
+   "a": 107,
+   "b": 145,
+   "kind": "spotweld",
+   "gap_m": 0.002
+  },
+  {
+   "a": 108,
+   "b": 146,
+   "kind": "spotweld",
+   "gap_m": 0.002
+  },
+  {
+   "a": 110,
+   "b": 111,
+   "kind": "weld_beam",
+   "gap_m": 0.002
+  },
+  {
+   "a": 110,
+   "b": 112,
+   "kind": "weld_beam",
+   "gap_m": 0.002
+  },
+  {
+   "a": 110,
+   "b": 120,
+   "kind": "shared_nodes"
+  },
+  {
+   "a": 110,
+   "b": 135,
+   "kind": "rigid_body"
+  },
+  {
+   "a": 110,
+   "b": 136,
+   "kind": "rigid_body"
+  },
+  {
+   "a": 110,
+   "b": 153,
+   "kind": "spotweld",
+   "gap_m": 0.002
+  },
+  {
+   "a": 110,
+   "b": 155,
+   "kind": "spotweld",
+   "gap_m": 0.002
+  },
+  {
+   "a": 111,
+   "b": 131,
+   "kind": "rigid_body"
+  },
+  {
+   "a": 111,
+   "b": 133,
+   "kind": "rigid_body"
+  },
+  {
+   "a": 111,
+   "b": 153,
+   "kind": "rigid_body"
+  },
+  {
+   "a": 112,
+   "b": 132,
+   "kind": "rigid_body"
+  },
+  {
+   "a": 112,
+   "b": 134,
+   "kind": "rigid_body"
+  },
+  {
+   "a": 112,
+   "b": 153,
+   "kind": "rigid_body"
+  },
+  {
+   "a": 115,
+   "b": 145,
+   "kind": "spotweld",
+   "gap_m": 0.002
+  },
+  {
+   "a": 116,
+   "b": 146,
+   "kind": "spotweld",
+   "gap_m": 0.002
+  },
+  {
+   "a": 120,
+   "b": 145,
+   "kind": "spotweld"
+  },
+  {
+   "a": 120,
+   "b": 146,
+   "kind": "spotweld"
+  },
+  {
+   "a": 120,
+   "b": 155,
+   "kind": "rigid_body"
+  },
+  {
+   "a": 131,
+   "b": 141,
+   "kind": "rigid_body"
+  },
+  {
+   "a": 131,
+   "b": 191,
+   "kind": "shared_nodes"
+  },
+  {
+   "a": 131,
+   "b": 195,
+   "kind": "shared_nodes"
+  },
+  {
+   "a": 132,
+   "b": 142,
+   "kind": "rigid_body"
+  },
+  {
+   "a": 132,
+   "b": 193,
+   "kind": "shared_nodes"
+  },
+  {
+   "a": 132,
+   "b": 197,
+   "kind": "shared_nodes"
+  },
+  {
+   "a": 133,
+   "b": 141,
+   "kind": "rigid_body"
+  },
+  {
+   "a": 133,
+   "b": 181,
+   "kind": "shared_nodes"
+  },
+  {
+   "a": 134,
+   "b": 142,
+   "kind": "rigid_body"
+  },
+  {
+   "a": 134,
+   "b": 182,
+   "kind": "shared_nodes"
+  },
+  {
+   "a": 135,
+   "b": 141,
+   "kind": "rigid_body"
+  },
+  {
+   "a": 136,
+   "b": 142,
+   "kind": "rigid_body"
+  },
+  {
+   "a": 141,
+   "b": 151,
+   "kind": "rigid_body"
+  },
+  {
+   "a": 141,
+   "b": 152,
+   "kind": "rigid_body"
+  },
+  {
+   "a": 141,
+   "b": 160,
+   "kind": "tied_contact"
+  },
+  {
+   "a": 142,
+   "b": 151,
+   "kind": "rigid_body"
+  },
+  {
+   "a": 142,
+   "b": 152,
+   "kind": "rigid_body"
+  },
+  {
+   "a": 142,
+   "b": 160,
+   "kind": "tied_contact"
+  },
+  {
+   "a": 145,
+   "b": 156,
+   "kind": "spotweld",
+   "gap_m": 0.002
+  },
+  {
+   "a": 146,
+   "b": 156,
+   "kind": "spotweld",
+   "gap_m": 0.002
+  },
+  {
+   "a": 153,
+   "b": 155,
+   "kind": "rigid_body"
+  },
+  {
+   "a": 171,
+   "b": 181,
+   "kind": "extra_nodes"
+  },
+  {
+   "a": 171,
+   "b": 192,
+   "kind": "shared_nodes"
+  },
+  {
+   "a": 171,
+   "b": 196,
+   "kind": "shared_nodes"
+  },
+  {
+   "a": 172,
+   "b": 182,
+   "kind": "extra_nodes"
+  },
+  {
+   "a": 172,
+   "b": 194,
+   "kind": "shared_nodes"
+  },
+  {
+   "a": 172,
+   "b": 198,
+   "kind": "shared_nodes"
+  },
+  {
+   "a": 191,
+   "b": 192,
+   "kind": "joint",
+   "joint": "revolute",
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ]
+  },
+  {
+   "a": 193,
+   "b": 194,
+   "kind": "joint",
+   "joint": "revolute",
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ]
+  },
+  {
+   "a": 195,
+   "b": 196,
+   "kind": "joint",
+   "joint": "revolute",
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ]
+  },
+  {
+   "a": 197,
+   "b": 198,
+   "kind": "joint",
+   "joint": "revolute",
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ]
+  }
+ ],
+ "counts": {
+  "nodes": 11453,
+  "shells": 8378,
+  "solids": 1536,
+  "beams": 36
+ }
+}

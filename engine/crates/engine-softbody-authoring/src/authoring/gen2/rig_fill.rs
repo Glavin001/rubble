@@ -34,7 +34,6 @@ pub(super) fn tri_tri_gap(r: &Rig, ia: [usize; 3], ib: [usize; 3]) -> f32 {
 /// The least clearance between a car's own collision triangles that share no node (the lint's
 /// `skin_clearance`): continuous contact keeps a car's own surfaces this far apart.
 pub(super) use crate::authoring::lint::SKIN_CLEARANCE;
-pub(super) use super::super::rig_v2;
 
 /// Whether triangle `t` lies within [`SKIN_CLEARANCE`] of a placed triangle it shares no
 /// node with (a seam bridge folded onto the skin).
@@ -83,7 +82,7 @@ pub const FILL_HOLES_M: f32 = 2.5;
 /// of their first node, inner as the rim's triangle. A flat part's single face (the
 /// radiator, the seats' flat panels) is such a loop: it gets its other side.
 pub(super) fn fill_holes(r: &mut Rig) {
-    let max = std::env::var("RIG_FILL_HOLES_M").ok().and_then(|v| v.parse().ok()).unwrap_or(if rig_v2() { FILL_HOLES_M } else { 0.0 });
+    let max = std::env::var("RIG_FILL_HOLES_M").ok().and_then(|v| v.parse().ok()).unwrap_or(FILL_HOLES_M);
     if max <= 0.0 {
         return;
     }
@@ -367,7 +366,7 @@ fn cap_hole(r: &Rig, lp: &[usize], k0: usize, max: f32, add: &mut Vec<Tri>) {
 /// edge through the other), the body's goes; the part that moves (a door at the C-pillar)
 /// keeps its skin (the lint's skin_self_crossing). `RIG_HULL_KEEP_CROSSING=1`: as before.
 pub(super) fn drop_body_crossing(r: &Rig, tris: &mut Vec<Tri>) {
-    if !rig_v2() || std::env::var("RIG_HULL_KEEP_CROSSING").is_ok_and(|v| v == "1") {
+    if std::env::var("RIG_HULL_KEEP_CROSSING").is_ok_and(|v| v == "1") {
         return;
     }
     let crosses = |x: &Tri, y: &Tri| {

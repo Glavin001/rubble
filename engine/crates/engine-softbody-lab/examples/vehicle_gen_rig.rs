@@ -5,6 +5,7 @@
 //!
 //! ```bash
 //! cargo run --release -p engine-softbody-lab --example vehicle_gen_rig -- <design> [--params FILE] [--in DIR] [--out DIR] [--lite H]
+//! cargo run --release -p engine-softbody-lab --example vehicle_gen_rig -- <design> --defaults   # its parameters as JSON
 //! cargo run --release -p engine-softbody-lab --example vehicle_gen_rig -- --list | --list-json
 //! ```
 //! A Rust-generator design also gets a lighter render (`<design>.lite.glb` and
@@ -18,7 +19,7 @@
 //! default `engine/tools/vehicle-gen/out/<design>` when it holds a build,
 //! else `engine/scenes/vehicles/<design>`. `--out` defaults to
 //! `engine/crates/engine-webgpu/__mods/<design>` (gitignored), which the page
-//! loads as `softbody.html?solver=explicit&mod=/__mods/<design>&pc=<design>/<design>.pc&wheels=raycast`.
+//! loads as `crash-lab.html?mod=/__mods/<design>&pc=<design>/<design>.pc&wheels=raycast`.
 //! Guide: `engine/docs/generated-vehicles.md`.
 use engine_softbody_authoring::authoring::gen2::rig as lattice;
 use engine_softbody_authoring::authoring::rig;
@@ -55,6 +56,7 @@ fn main() -> Result<(), String> {
         return Ok(());
     }
     let design = a.first().cloned().unwrap_or_else(|| "sedan".into());
+    if a.iter().any(|x| x == "--defaults") { println!("{}", engine_vehiclegen::default_params_json(&design)?); return Ok(()); } // (its parameters, for `--params`)
     let opt = |k: &str| {
         a.iter()
             .position(|x| x == k)

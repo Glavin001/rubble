@@ -140,9 +140,25 @@ pub struct VgInput {
     /// (`engine_vehiclegen::RigSpec`), when it defines them.
     pub structure: Option<engine_vehiclegen::structure::Structure>,
     pub mechanical: Vec<engine_vehiclegen::mechanical::MechPart>,
+    /// [`Self::mechanical`] with the physics block's front rules on it (`front_rules`), made
+    /// the first time the rigger asks for the definitions (after any change of `physics`).
+    ruled: std::cell::OnceCell<Vec<engine_vehiclegen::mechanical::MechPart>>,
+    /// [`Self::structure`] with the crash boxes' corner nodes when `crash_box_cell` is on.
+    ruled_structure: std::cell::OnceCell<engine_vehiclegen::structure::Structure>,
 }
 
 impl VgInput {
+    /// The physics block's front rules as the rigger applies them
+    /// ([`engine_vehiclegen::physics::FrontRules::resolved`]: the same rules unless the load
+    /// path is on). Called once before rigging, before the definitions are first asked for.
+    pub fn resolve_rules(&mut self) {
+        let r = self.physics.front_rules.resolved();
+        if r != self.physics.front_rules {
+            self.physics.front_rules = r;
+            self.ruled = Default::default();
+            self.ruled_structure = Default::default();
+        }
+    }
     /// Reads `<dir>/<design>.glb` and `<dir>/<design>.rig.json`.
     pub fn load(dir: &Path, design: &str) -> Result<Self, String> {
         let gp = dir.join(format!("{design}.glb"));
@@ -204,6 +220,8 @@ impl VgInput {
             crease: String::new(),
             structure: None,
             mechanical: Vec::new(),
+            ruled: Default::default(),
+            ruled_structure: Default::default(),
         };
         // The section rays start between the sill and the belt at mid car.
         me.ray_y = 0.5 * (me.key("sill", 0.0)[1] + me.key("belt", 0.0)[1]);
@@ -575,8 +593,11 @@ impl RigInput for VgInput {
     }
     fn definitions(&self) -> Option<super::body2::Defs<'_>> {
         self.structure.as_ref().map(|s| super::body2::Defs {
-            structure: s,
-            parts: &self.mechanical,
+            structure: self.ruled_structure.get_or_init(|| super::load_path::structure(&super::crash_box_cell::structure(s, &self.physics), &self.physics)),
+            parts: self.ruled.get_or_init(|| {
+                let st = self.ruled_structure.get_or_init(|| super::load_path::structure(&super::crash_box_cell::structure(s, &self.physics), &self.physics));
+                super::load_path::mechanical(&self.physics, st, super::front_rules::mechanical(&self.physics.front_rules, &self.mechanical))
+            }),
         })
     }
     fn seam_points(&self) -> Option<Vec<(Vec3, Vec3, usize, usize)>> {
@@ -636,7 +657,8 @@ pub struct Built {
 }
 
 /// Rig a design and bind its art `.glb` to the lattice.
-pub fn build(input: VgInput) -> Result<Built, String> {
+pub fn build(mut input: VgInput) -> Result<Built, String> {
+    input.resolve_rules();
     let rig = rig_only(&input);
     let skin = bind_art(&input, &rig, &input.glb)?;
     Ok(Built { input, rig, skin })
@@ -644,7 +666,9 @@ pub fn build(input: VgInput) -> Result<Built, String> {
 
 /// The lattice alone (the physics): `build` less the binding of the art's skins.
 pub fn rig_only(input: &VgInput) -> Rig {
-    let mut rig = rig::rig_with(input);
+    // (A design of defined parts alone, no unibody shell: `parts_rig`.)
+    let mut rig = if super::parts_rig::applies(input) { super::parts_rig::rig(input) } else { rig::rig_with(input) };
+    rig.car.suspension_by_load = input.physics.suspension_by_load;
     // (A posed design is rigged in its body frame and put in the world.)
     if let Some(ps) = input.rig.dims.pose {
         rig.transform(|g| {
@@ -792,6 +816,7 @@ pub fn files_with(b: &Built, lite: Option<&(Vec<u8>, Skin)>) -> Vec<(String, Vec
         out.push((format!("{name}/{}", lite_skin_file(&name)), skin.encode()));
     }
     add_contact_offsets(b, &mut out);
+    out.extend(super::crash_zones::file(&b.input, &b.rig));
     let list: Vec<&str> = out.iter().map(|(p, _)| p.as_str()).collect();
     let index = serde_json::to_string(&list).unwrap();
     out.push(("files.json".into(), index.into_bytes()));
@@ -805,7 +830,8 @@ pub fn files_with(b: &Built, lite: Option<&(Vec<u8>, Skin)>) -> Vec<(String, Vec
 /// `<design>.lite.*` and physics files (`files_with`), without the full art and its
 /// skins (140 MB the page would not draw). `params` is the JSON `VgInput::from_rust` takes.
 pub fn web_files(design: &str, params: &str, h: f64) -> Result<Vec<(String, Vec<u8>)>, String> {
-    let input = VgInput::from_rust(design, params)?;
+    let mut input = VgInput::from_rust(design, params)?;
+    input.resolve_rules();
     let rig = rig_only(&input);
     let lite = lite_art_of(&input, &rig, params, h)?;
     let name = input.design().to_string();
@@ -823,6 +849,7 @@ pub fn web_files(design: &str, params: &str, h: f64) -> Result<Vec<(String, Vec<
     });
     out.push((format!("{name}/{}", lite_glb_file(&name)), lite.0));
     out.push((format!("{name}/{}", lite_skin_file(&name)), lite.1.encode()));
+    out.extend(super::crash_zones::file(&input, &rig));
     let list: Vec<&str> = out.iter().map(|(p, _)| p.as_str()).collect();
     let index = serde_json::to_string(&list).unwrap();
     out.push(("files.json".into(), index.into_bytes()));
@@ -838,7 +865,7 @@ pub const CONTACT_OFFSET_CAP: f32 = 0.12;
 /// option `rubbleContactOffset` (`RIG_CONTACT_OFFSET=0`: none, as before). From the car the
 /// files describe and its bound render skin.
 fn add_contact_offsets(b: &Built, out: &mut [(String, Vec<u8>)]) {
-    if !super::rig_v2() || std::env::var("RIG_CONTACT_OFFSET").is_ok_and(|v| v == "0") {
+    if std::env::var("RIG_CONTACT_OFFSET").is_ok_and(|v| v == "0") {
         return;
     }
     let refs: Vec<(String, String)> = out
