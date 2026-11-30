@@ -56,8 +56,43 @@ pub struct Site {
 /// across it) before the mounts hold it as a cantilever.
 pub const CANTILEVER: f64 = 0.05;
 
+/// Per part: whether its group holds it fast: one of the group's own parts, or trim the group
+/// carries that is fastened (welds, shared nodes, bolts: `classify_gear::FASTENINGS`) or pinned
+/// (joints: a leaf spring hanger pin) to them, not hung on springs (discrete elements),
+/// directly or through other such trim of the same group.
+pub fn fastened(s: &Summary, cls: &Classification) -> Vec<bool> {
+    let n = s.model.parts.len();
+    let host = |p: usize| match cls.host[p] {
+        Host::Group(g) => Some(g),
+        _ => None,
+    };
+    let mut fast: Vec<bool> = (0..n).map(|p| host(p).is_some() && cls.decisions[p].class != super::classify::Class::Trim).collect();
+    let mut adj: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for j in &s.model.joins {
+        let (Some(&a), Some(&b)) = (s.part_index.get(&j.a), s.part_index.get(&j.b)) else { continue };
+        if a != b && host(a).is_some() && host(a) == host(b) && (super::classify_gear::FASTENINGS.contains(&j.kind.as_str()) || j.kind == "joint") {
+            adj[a].push(b);
+            adj[b].push(a);
+        }
+    }
+    let mut q: std::collections::VecDeque<usize> = (0..n).filter(|&p| fast[p]).collect();
+    while let Some(p) = q.pop_front() {
+        for &o in &adj[p] {
+            if !fast[o] {
+                fast[o] = true;
+                q.push_back(o);
+            }
+        }
+    }
+    fast
+}
+
 /// FE join points between two groups' parts: (held, carrier, point).
 fn join_points(s: &Summary, cls: &Classification) -> Vec<(usize, usize, DVec3)> {
+    let mut fast = fastened(s, cls);
+    if !cls.lump_bolts {
+        fast.iter_mut().for_each(|x| *x = true);
+    }
     let mut out = Vec::new();
     for j in &s.model.joins {
         let (Some(&a), Some(&b)) = (s.part_index.get(&j.a), s.part_index.get(&j.b)) else { continue };
@@ -65,9 +100,17 @@ fn join_points(s: &Summary, cls: &Classification) -> Vec<(usize, usize, DVec3)> 
         if ga == gb {
             continue;
         }
+        // a lump hangs on what its carrier holds fast: the carrier's side of the join is one
+        // of its own parts or trim fastened to them ([`fastened`]). Trim the carrier holds by
+        // springs or joints only (the 2001 Taurus's exhaust on its hangers, bolted to the
+        // engine's manifolds) is mass, not a mount
         for p in &j.points_m {
-            out.push((ga, gb, DVec3::from_array(*p)));
-            out.push((gb, ga, DVec3::from_array(*p)));
+            if !(cls.groups[ga].kind == Kind::Lump && !fast[b]) {
+                out.push((ga, gb, DVec3::from_array(*p)));
+            }
+            if !(cls.groups[gb].kind == Kind::Lump && !fast[a]) {
+                out.push((gb, ga, DVec3::from_array(*p)));
+            }
         }
     }
     out
@@ -281,7 +324,7 @@ fn stands(cls: &Classification, jp: &[(usize, usize, DVec3)], t: usize) -> bool 
 }
 
 /// Points clustered within `r` (greedy, in order; largest clusters first).
-fn cluster(pts: &[DVec3], r: f64) -> Vec<DVec3> {
+pub fn cluster(pts: &[DVec3], r: f64) -> Vec<DVec3> {
     let mut cl: Vec<(Vec<DVec3>, DVec3)> = Vec::new();
     for &p in pts {
         if let Some(c) = cl.iter_mut().find(|c| c.1.distance(p) <= r) {

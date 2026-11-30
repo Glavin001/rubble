@@ -667,3 +667,45 @@ fn a_waiver_naming_nodes_covers_only_those_nodes() {
     let (failed, _) = judge(&[row("9 (bs16r)")], std::slice::from_ref(&w)).unwrap();
     assert_eq!(failed.len(), 1, "a row listing fewer names than it counts is not waived");
 }
+
+/// Rulebook §12 "Parts bolted to a lump" (`FE_LUMP_BOLTS`, off by default). The box car with
+/// a manifold bolted to the engine block and an exhaust pipe bolted to it, the pipe hung on
+/// the floor by a spring (a discrete element), and an engine mount bracket bolted to the
+/// block and to the left front rail: with the rule the manifold and the bracket are the
+/// engine's own parts, the pipe is trim, not body, and the engine hangs on the bracket's bolt
+/// to the rail but not on the exhaust. Off, the manifold is the body's, as before.
+#[test]
+fn parts_bolted_to_a_lump_are_its_own_and_an_exhaust_is_no_mount() {
+    use fe_import::classify::{classify, Class, Classification, Hints, Host};
+    use glam::DVec3;
+    let s = with_parts(
+        &[
+            (9301, "manifold", 2.0, [0.30, 0.50, 0.20], [0.40, 0.60, 0.40]),
+            (9302, "exhaust pipe", 6.0, [0.20, 0.24, -2.00], [0.26, 0.30, 0.20]),
+            (9303, "engine mount bracket", 1.0, [0.30, 0.60, 0.45], [0.42, 0.66, 0.55]),
+        ],
+        &[
+            (9301, 200, "rigid_body", [0.32, 0.55, 0.30]),
+            (9301, 9302, "rigid_body", [0.24, 0.30, 0.20]),
+            (9302, 110, "discrete", [0.23, 0.25, -1.80]),
+            (9303, 200, "rigid_body", [0.31, 0.62, 0.50]),
+            (9303, 101, "rigid_body", [0.41, 0.63, 0.50]),
+        ],
+    );
+    let group = |c: &Classification, id: i64| match c.host[s.part_index[&id]] {
+        Host::Group(g) => c.groups[g].name.clone(),
+        h => format!("{h:?}"),
+    };
+    let class = |c: &Classification, id: i64| c.decisions[s.part_index[&id]].class;
+    let off = classify(&s, &Hints::default()).unwrap();
+    assert_eq!((class(&off, 9301), group(&off, 9301).as_str()), (Class::Body, "body"), "off: as before");
+    let on = classify(&s, &Hints { lump_bolts: true, ..Default::default() }).unwrap();
+    for id in [9301, 9303] {
+        assert_eq!((class(&on, id), group(&on, id).as_str()), (Class::Lump, "engine"), "{id} bolted to the block");
+    }
+    assert_eq!(class(&on, 9302), Class::Trim, "the pipe hangs on a spring: not the body's");
+    let sites = fe_import::hardware::sites(&s, &on);
+    let eng: Vec<DVec3> = sites.iter().filter(|x| on.groups[x.g].name == "engine" && on.groups[x.to].name == "body").map(|x| DVec3::from_array(x.at)).collect();
+    assert!(eng.iter().any(|p| p.distance(DVec3::new(0.41, 0.63, 0.50)) < 0.05), "a mount at the bracket's bolt to the rail: {eng:?}");
+    assert!(eng.iter().all(|p| p.distance(DVec3::new(0.24, 0.30, 0.20)) > 0.1), "no mount on the exhaust: {eng:?}");
+}
