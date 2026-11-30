@@ -378,8 +378,122 @@ pub fn beam_values(m: &MemberStrength, share: f64, role: super::coarse::BeamRole
     BeamValues { yield_n: y, break_n: None, deform_limit: None }
 }
 
+/// How a section's force is measured (rulebook Y1, Y4, Y5; §12.ab).
+///
+/// - **Crush**: a crush member, ahead of the firewall or behind the rear bulkhead, whose job is
+///   to fold. Its closed cells at the Abramowicz-Jones mean crush force P_m (the plateau of a
+///   member already folding), its open walls at Winter's strips with both edges supported (as
+///   before 2026-11-29: these values are unchanged).
+/// - **Collapse**: a holding member, the cabin's (sills, rockers, pillars, roof rails, cross
+///   members, tunnel, floor and toe-pan sections, the firewall's own steel behind its plane),
+///   which must not start to fold. Its closed cells at their collapse force: in compression
+///   σ_y Σ b ρ(b) t over the cell's flat walls (Winter's effective width, both edges supported:
+///   every wall of a closed cell ends at a corner; the corners fully effective as their walls'
+///   ends); in bending, where the chords sharing the cell lie apart by a truss depth h of at
+///   least [`TRUSS_MIN`], at 2 M_p / h for the couple (M_p = Σ σ_y t |s − s₀| dl about the
+///   plastic neutral axis normal to the chords' separation), never below the axial collapse and
+///   never above the cell's squash load Σ σ_y t L. Its open walls at Winter's strips, an
+///   outstanding flange's coefficient (k_σ 0.43, [`winter_outstanding`]) on a run with a free
+///   edge, both edges supported elsewhere.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Measure {
+    #[default]
+    Crush,
+    Collapse,
+}
+
+/// Two chords sharing a holding cell form a truss of depth h when they cross its section at
+/// least this far apart (m): below it they are one line of nodes within N6's 2 cm of the
+/// surface, with margin (estimate), and carry the cell axially.
+pub const TRUSS_MIN: f64 = 0.03;
+/// Directions of the plastic moments a holding cell keeps (every 22.5° in the cut's plane):
+/// the chords' separation picks the nearest; Z varies smoothly with the axis, so the error is
+/// small against the section estimate's own (±20 %).
+pub const MP_DIRS: usize = 8;
+
+/// The effective-width ratio b_e / b of an outstanding flange (one long edge supported, one
+/// free) of width `b`, gauge `t` compressed to its yield: EN 1993-1-5 §4.4 (2), table 4.2,
+/// k_σ = 0.43 for uniform compression, σ_cr = k_σ π² E / (12 (1 − ν²)) (t/b)², λ = √(σ_y / σ_cr),
+/// ρ = (λ − 0.188)/λ² for λ > 0.748, else 1. Confident (the code's formula).
+pub fn winter_outstanding(b: f64, t: f64, e: f64, sigma_y: f64) -> f64 {
+    let nu: f64 = 0.3;
+    let s_cr = 0.43 * std::f64::consts::PI.powi(2) * e / (12.0 * (1.0 - nu * nu)) * (t / b).powi(2);
+    let lam = (sigma_y / s_cr).sqrt();
+    if lam <= 0.748 {
+        1.0
+    } else {
+        ((lam - 0.188) / (lam * lam)).min(1.0)
+    }
+}
+
+/// Each wall's ends (start, end) that are free: an open wall's end that meets no other wall in
+/// the section's graph (its vertex has no other edge).
+pub fn free_ends(sec: &Section) -> Vec<[bool; 2]> {
+    let g = &sec.graph;
+    let mut deg = vec![0usize; g.vertices];
+    for e in &g.edges {
+        deg[e.a] += 1;
+        deg[e.b] += 1;
+    }
+    sec.walls
+        .iter()
+        .enumerate()
+        .map(|(w, pl)| {
+            if pl.closed {
+                return [false, false];
+            }
+            let mine = || g.edges.iter().filter(move |e| e.wall == w);
+            let first = mine().min_by(|a, b| a.s0.total_cmp(&b.s0));
+            let last = mine().max_by(|a, b| a.s1.total_cmp(&b.s1));
+            [first.is_none_or(|e| deg[e.a] <= 1), last.is_none_or(|e| deg[e.b] <= 1)]
+        })
+        .collect()
+}
+
+/// σ_y·Z of the segments `keep` accepts about the plastic neutral axis normal to each of
+/// [`MP_DIRS`] directions θ_k = k π / MP_DIRS in the cut's (u, v) (N·m): Σ σ_y t |s − s₀| dl,
+/// s along the direction, s₀ where the walls' squash load splits in half.
+pub fn plastic_moments(index: &CutIndex, sec: &Section, keep: impl Fn((usize, usize)) -> bool) -> [f64; MP_DIRS] {
+    let m = &index.mesh;
+    let mut samples: Vec<([f64; 2], f64)> = Vec::new();
+    for (w, pl) in sec.walls.iter().enumerate() {
+        let p = pl.part as usize;
+        let (t, sy) = (m.part_thickness_m[p] as f64, m.part_yield_pa[p] as f64);
+        for (k, (a, b)) in pl.segs().enumerate() {
+            if !keep((w, k)) {
+                continue;
+            }
+            let l = super::cut::dist(a, b);
+            for j in 0..4 {
+                let f = (j as f64 + 0.5) / 4.0;
+                samples.push(([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f], 0.25 * sy * t * l));
+            }
+        }
+    }
+    let total: f64 = samples.iter().map(|x| x.1).sum();
+    std::array::from_fn(|k| {
+        if total <= 0.0 {
+            return 0.0;
+        }
+        let th = k as f64 * std::f64::consts::PI / MP_DIRS as f64;
+        let d = [th.cos(), th.sin()];
+        let mut s: Vec<(f64, f64)> = samples.iter().map(|(p, wt)| (p[0] * d[0] + p[1] * d[1], *wt)).collect();
+        s.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let (mut acc, mut s0) = (0.0, s[0].0);
+        for &(x, wt) in &s {
+            acc += wt;
+            if acc >= 0.5 * total {
+                s0 = x;
+                break;
+            }
+        }
+        s.iter().map(|&(x, wt)| wt * (x - s0).abs()).sum()
+    })
+}
+
 /// One piece of a cut's steel, for sharing a section among the beams that cross it: a
-/// passing closed cell (its P_m, its box) or one segment of an open wall's strip (its share
+/// passing closed cell (its force, its box) or one segment of an open wall's strip (its share
 /// of the strip's sheet yield by length, its midpoint as the box).
 #[derive(Clone, Copy, Debug)]
 pub struct Piece {
@@ -388,9 +502,44 @@ pub struct Piece {
     pub run: usize,
     /// The part with the most steel in the piece.
     pub part: usize,
+    /// Crush: P_m (a cell) or the strip's share; collapse: the axial collapse force.
     pub force_n: f64,
     pub lo: [f64; 2],
     pub hi: [f64; 2],
+    /// A holding member's cell ([`Measure::Collapse`]): its squash load (N) and its plastic
+    /// moments ([`plastic_moments`]); the sharing ([`crate::authoring::fe_import::strength_wire`])
+    /// takes 2 M_p / h for chords a truss depth h apart.
+    pub hold: bool,
+    pub squash_n: f64,
+    pub mp_nm: [f64; MP_DIRS],
+}
+
+impl Piece {
+    /// The force the chords sharing this piece carry together, their crossings `at` in the
+    /// cut's (u, v): a holding cell shared by chords a truss depth apart at its bending
+    /// collapse (see [`Measure::Collapse`]), else its force.
+    pub fn force_for(&self, at: &[[f64; 2]]) -> f64 {
+        if !(self.cell && self.hold) || at.len() < 2 {
+            return self.force_n;
+        }
+        let (mut h, mut dir) = (0.0f64, [1.0, 0.0]);
+        for i in 0..at.len() {
+            for j in i + 1..at.len() {
+                let d = [at[j][0] - at[i][0], at[j][1] - at[i][1]];
+                let l = d[0].hypot(d[1]);
+                if l > h {
+                    h = l;
+                    dir = [d[0] / l, d[1] / l];
+                }
+            }
+        }
+        if h < TRUSS_MIN {
+            return self.force_n;
+        }
+        let th = dir[1].atan2(dir[0]).rem_euclid(std::f64::consts::PI);
+        let k = (th / (std::f64::consts::PI / MP_DIRS as f64)).round() as usize % MP_DIRS;
+        (2.0 * self.mp_nm[k] / h).max(self.force_n).min(self.squash_n.max(self.force_n))
+    }
 }
 
 impl Piece {
@@ -404,8 +553,14 @@ pub fn section_rate(index: &CutIndex, sec: &Section) -> f64 {
     rate(index, sec, &|_| true, 0.5 * (sec.all.b_m + sec.all.h_m))
 }
 
-/// A cut's steel as [`Piece`]s: Σ force over them is [`whole_force`]'s.
+/// A cut's steel as [`Piece`]s at the crush measure: Σ force over them is [`whole_force`]'s.
 pub fn pieces(index: &CutIndex, sec: &Section) -> Vec<Piece> {
+    pieces_at(index, sec, Measure::Crush)
+}
+
+/// A cut's steel as [`Piece`]s at `measure` ([`Measure`]).
+pub fn pieces_at(index: &CutIndex, sec: &Section, measure: Measure) -> Vec<Piece> {
+    let hold = measure == Measure::Collapse;
     let g = &sec.graph;
     let stats: Vec<Stats> = (0..g.cells).map(|c| index.stats(&sec.walls, &all(sec), |(w, k)| g.seg_cell[w][k] == Some(c))).collect();
     let ok: Vec<bool> = stats.iter().map(cell_ok).collect();
@@ -420,25 +575,45 @@ pub fn pieces(index: &CutIndex, sec: &Section) -> Vec<Piece> {
         }
         by.into_iter().max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0))).map_or(0, |x| x.0)
     };
-    let mut out: Vec<Piece> = stats.iter().enumerate().filter(|(c, _)| ok[*c]).map(|(c, st)| Piece { cell: true, run: 0, part: main(c), force_n: mean_crush(st), lo: st.lo, hi: st.hi }).collect();
+    let cell_of = |c: usize| move |(w, k): (usize, usize)| g.seg_cell[w][k] == Some(c);
+    let mut out: Vec<Piece> = stats
+        .iter()
+        .enumerate()
+        .filter(|(c, _)| ok[*c])
+        .map(|(c, st)| {
+            if hold {
+                // the collapse force: each flat wall of the cell at Winter's effective width
+                let (f, _) = sheet_yield(index, sec, cell_of(c));
+                Piece { cell: true, run: 0, part: main(c), force_n: f, lo: st.lo, hi: st.hi, hold, squash_n: st.squash_n, mp_nm: plastic_moments(index, sec, cell_of(c)) }
+            } else {
+                Piece { cell: true, run: 0, part: main(c), force_n: mean_crush(st), lo: st.lo, hi: st.hi, hold, squash_n: st.squash_n, mp_nm: [0.0; MP_DIRS] }
+            }
+        })
+        .collect();
     for (k, p) in out.iter_mut().enumerate() {
         p.run = k;
     }
     let m = &index.mesh;
     let cos_turn = STRIP_TURN_DEG.to_radians().cos();
+    let free = if hold { free_ends(sec) } else { Vec::new() };
     let mut runs = out.len();
     for (w, pl) in sec.walls.iter().enumerate() {
         let p = pl.part as usize;
         let (t, sy, e) = (m.part_thickness_m[p] as f64, m.part_yield_pa[p] as f64, m.part_e_pa[p] as f64);
-        // runs of kept segments with no turn over STRIP_TURN_DEG: one strip each
+        let nseg = pl.segs().count();
+        // runs of kept segments with no turn over STRIP_TURN_DEG: one strip each; (first
+        // segment, segments) of the run for its free edges
         let mut run: Vec<([f64; 2], [f64; 2], f64)> = Vec::new();
-        let mut flush = |run: &mut Vec<([f64; 2], [f64; 2], f64)>, out: &mut Vec<Piece>| {
+        let mut k0 = 0usize;
+        let mut flush = |run: &mut Vec<([f64; 2], [f64; 2], f64)>, k0: usize, out: &mut Vec<Piece>| {
             let b: f64 = run.iter().map(|x| x.2).sum();
             if b > 0.0 && t > 0.0 {
-                let f = sy * t * b * crush::winter_effective_width(b, t, e.max(1.0), sy.max(1.0));
+                let edge_free = hold && ((k0 == 0 && free[w][0]) || (k0 + run.len() == nseg && free[w][1]));
+                let rho = if edge_free { winter_outstanding(b, t, e.max(1.0), sy.max(1.0)) } else { crush::winter_effective_width(b, t, e.max(1.0), sy.max(1.0)) };
+                let f = sy * t * b * rho;
                 runs += 1;
                 for &(a, c, l) in run.iter() {
-                    out.push(Piece { cell: false, run: runs, part: p, force_n: f * l / b, lo: [a[0].min(c[0]), a[1].min(c[1])], hi: [a[0].max(c[0]), a[1].max(c[1])] });
+                    out.push(Piece { cell: false, run: runs, part: p, force_n: f * l / b, lo: [a[0].min(c[0]), a[1].min(c[1])], hi: [a[0].max(c[0]), a[1].max(c[1])], hold, squash_n: sy * t * l, mp_nm: [0.0; MP_DIRS] });
                 }
             }
             run.clear();
@@ -448,20 +623,23 @@ pub fn pieces(index: &CutIndex, sec: &Section) -> Vec<Piece> {
             let l = super::cut::dist(a, b);
             let kept = g.seg_cell[w][k].is_none_or(|c| !ok[c]);
             if !kept || l <= 0.0 {
-                flush(&mut run, &mut out);
+                flush(&mut run, k0, &mut out);
                 dir0 = None;
                 continue;
             }
             let d = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
             if let Some(d0) = dir0 {
                 if d0[0] * d[0] + d0[1] * d[1] < cos_turn {
-                    flush(&mut run, &mut out);
+                    flush(&mut run, k0, &mut out);
                 }
             }
             dir0 = Some(d);
+            if run.is_empty() {
+                k0 = k;
+            }
             run.push((a, b, l));
         }
-        flush(&mut run, &mut out);
+        flush(&mut run, k0, &mut out);
     }
     out
 }
