@@ -3,7 +3,7 @@
 Written 2026-11-29 for whoever continues the converter from public finite-element (LS-DYNA)
 vehicle models to Rubble node-beam cars. Read this first, then `engine/docs/fe-import.md`
 (how it works) and `engine/docs/fe-import-rules.md` (the rulebook; section 12 records every
-measurement, decision and rejected attempt, newest entries last by letter: 12.s to 12.ae).
+measurement, decision and rejected attempt, newest entries last by letter: 12.s to 12.af).
 
 ## The goal
 
@@ -226,10 +226,18 @@ The analysis is `engine/docs/fe-import-camry-nhtsa.md`.
    rings have under the 12 beams the rule asks (Camry rear quarter lights 9, Yaris 5: too few
    nodes near the opening); the Camry's rear window breaks at 24 ms in a frontal crash on
    yielding roof beams, unchecked against real tests (it should improve with item 1).
-7. **Paint at the wall.** The Camry (81 mm) and Rogue (84 mm) are over 70 mm at the bumper
-   beam and its trim: the collision skin sits behind the paint there. The binding's per-vertex
-   rule (V10, `bind.rs`) fixed the large case (358 mm) but added stretch on the Taurus (worst
-   triangle 47 x); that is open.
+7. **Paint at the wall** (done 2026-11-30, `fe/paintwall`, rulebook 12.af). All five within
+   70 mm at 60 ms: Camry 88 → 45 mm, Rogue 89 → 54, Yaris 33 → 36, Taurus 55, Silverado 40 → 42;
+   rules failing unchanged on every model (the Camry none). The cause was the classification and
+   placement, not the binding: trim joined only to a bumper beam (the Camry's foam absorber,
+   4.42 kg; the Rogue's cover piece and foam, 2.22 kg) rode the beam's frame ahead of its nodes,
+   and the beam's fill stood on its top and rear walls. Trim past the beam's outer wall now rides
+   the end's cover (`FE_TRIM_FACE=0` as before); the front beam's fill stands on its front wall
+   (`FE_BEAM_FRONT=0` as before, `=all` rear beams too: costs the Silverado C9). Open: the Camry's
+   S11 restitution 0.18 → 0.25 with the foam's mass on the cover (crush and timing unchanged); the
+   Yaris's and Silverado's time of maximum crush +9 / +5 ms (their beam groups hold their radiator
+   supports); the Camry's beam end past its bolts (45 mm) has no node of its own (MIN_SEP); the
+   V10 stretch on the Taurus (worst triangle 47 x) is still open.
 8. **Energy created a step at a time; the parked features wait on the contact fix**
    (rulebook 12.ae, 2026-11-30, `fe/energy`). `energy_probe` now reports the energy
    synchronised over each step (the one that says energy was created) beside the crash

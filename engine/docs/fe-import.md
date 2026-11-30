@@ -957,6 +957,14 @@ What the binding cannot fix, by owner:
   Taurus `hub_under_RL` 1.24 m (2000683-2000686 2000710 2000714 2000715 2000721 2000753);
   Yaris `hub_under_FL` 1.17 m; Silverado `lump_breakdrums_cabin` 2.03 m (2000340), `hub2_FL`
   1.38 m (2000283 2000338 2000360 2000621). The full lists are in each check's JSON (`frames`).
+- **Trim and the beam at the front (fixed 2026-11-30, rulebook 12.af).** The Camry's 88 mm (its
+  foam absorber, trim joined only to the bumper beam, riding the beam's frame 5-15 cm ahead of its
+  nodes) and the Rogue's 89 mm (a cover piece and brackets on the beam) were the classification's
+  and the placement's, not the binding's: trim on a bumper beam lying past the beam's outer wall
+  (its mass-weighted mean lead past the beam's front-most steel per 5 cm strip) rides the end's
+  cover, and the front beam's fill stands on its front wall (`bumper::front_seeds`). Now Camry
+  45 mm (the beam's end past its bolt), Rogue 54 (body underside), Yaris 36, Taurus 55,
+  Silverado 42; the binding (V10) is unchanged.
 - **Covers off their skin** (skin): the leading panels are bumper covers (Camry 77, Taurus 75,
   Rogue 54 mm), riding their skin at their rest height; the Camry's is unchanged at 77 mm.
 - **Parts with no node under their paint** (structure): the Camry body's lower front (body FE
