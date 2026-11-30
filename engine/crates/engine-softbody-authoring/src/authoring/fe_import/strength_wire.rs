@@ -21,12 +21,11 @@
 
 use super::classify::{Classification, Kind};
 use super::coarse::{BeamKind, BeamRole};
-use super::connect::zone_at;
 use super::cut::{CutIndex, CutOptions, Plane};
 use super::draft::Draft;
 use super::report::Rule;
 use super::strength::*;
-use engine_vehiclegen::crash::Zone;
+pub use super::strength_cabin::{cabin_bounds, y5, CabinBounds};
 use glam::DVec3;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -80,6 +79,16 @@ pub struct StationRow {
     pub coarse_brace_n: f64,
     pub coarse_beams: usize,
     pub ratio: f64,
+    /// The station's measure (crush ahead of the firewall and behind the rear bulkhead, collapse
+    /// between: [`CabinBounds`]).
+    pub measure: Measure,
+    /// Rule Y5: the station's capacity along the car, the body's and frame's beams crossing it
+    /// (Σ yield·cos) plus each closed door through its hinges and latch: the least of the door's
+    /// own beams there, its hinges' and its latch's Σ min(yield, break)·cos (N).
+    pub capacity_n: f64,
+    pub doors_n: f64,
+    /// The share of the car's mass behind the station (its nodes at the strength pass).
+    pub mass_behind: f64,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -100,6 +109,8 @@ pub struct StrengthReport {
     /// The most force at one chord station no chord stood for (N).
     pub partition_lost_max_n: f64,
     pub stations: Vec<StationRow>,
+    /// Where the cabin's holding members begin and end ([`CabinBounds`]).
+    pub cabin: CabinBounds,
 }
 
 /// A part is a member (not a panel) when its steel's largest principal spread is at least
@@ -136,6 +147,12 @@ impl PartShape {
 
 /// Every part's [`PartShape`].
 pub fn part_shapes(index: &CutIndex) -> Vec<PartShape> {
+    part_shapes_with(index, MEMBER_ELONGATION)
+}
+
+/// [`part_shapes`] with a part a member when its variance ratio is at least `elongation`
+/// (infinite: every part a panel with its normal, the axis of least spread).
+pub fn part_shapes_with(index: &CutIndex, elongation: f64) -> Vec<PartShape> {
     let m = &index.mesh;
     let np = m.part_steel.len();
     let (mut w, mut s1, mut s2) = (vec![0.0f64; np], vec![DVec3::ZERO; np], vec![[[0.0f64; 3]; 3]; np]);
@@ -169,13 +186,24 @@ pub fn part_shapes(index: &CutIndex) -> Vec<PartShape> {
             let mut k = [0usize, 1, 2];
             k.sort_by(|&a, &b| val[b].total_cmp(&val[a]));
             let axis = |i: usize| DVec3::from_array(vec[k[i]]).normalize_or_zero();
-            if val[k[0]] >= MEMBER_ELONGATION * val[k[1]].max(1e-12) {
+            if val[k[0]] >= elongation * val[k[1]].max(1e-12) {
                 PartShape::Member(axis(0))
             } else {
                 PartShape::Panel(axis(2))
             }
         })
         .collect()
+}
+
+/// A cut's pieces at measure `m`: a holding cut's free edges judged against the same plane cut
+/// with no part mask (`strength::free_ends`).
+fn measured(index: &CutIndex, pl: &Plane, copt: &CutOptions, sec: &super::cut::Section, m: Measure) -> Vec<Piece> {
+    if m == Measure::Collapse {
+        let all = index.cut(pl, &CutOptions { half: copt.half, tol: copt.tol, connected: copt.connected, parts: None });
+        pieces_at(index, sec, m, Some((&all, copt.half)))
+    } else {
+        pieces_at(index, sec, m, None)
+    }
 }
 
 fn p50(mut v: Vec<f64>) -> f64 {
@@ -267,7 +295,8 @@ pub fn assign(d: &mut Draft, cls: &Classification, index: &CutIndex, o: &Strengt
         .collect();
     let el = eligible(d);
     let w = window(cls, index, &masks);
-    let along = if o.enabled { set_yields(d, &el, &masks, index, o, &mut rep, w.as_ref()) } else { BTreeMap::new() };
+    let cab = cabin_bounds(cls, index, masks.first().map_or(&[][..], |m| &m[..]));
+    let along = if o.enabled { set_yields(d, &el, &masks, index, o, &mut rep, w.as_ref(), &cab) } else { BTreeMap::new() };
     let mut ys: BTreeMap<String, Vec<f64>> = BTreeMap::new();
     for &i in &el {
         let b = &d.beams[i];
@@ -276,7 +305,8 @@ pub fn assign(d: &mut Draft, cls: &Classification, index: &CutIndex, o: &Strengt
         }
     }
     rep.yield_p50_kn = ys.into_iter().map(|(k, v)| (k, p50(v))).collect();
-    rep.stations = w.map_or(Vec::new(), |w| stations(d, &el, index, &w, o.stations, &along));
+    rep.stations = w.map_or(Vec::new(), |w| stations(d, &el, index, &w, o.stations, &along, &cab));
+    rep.cabin = cab;
     rep
 }
 
@@ -378,7 +408,9 @@ fn partition(pieces: &[Piece], chords: &[(usize, [f64; 2], f64)], braces: &[(usi
             continue;
         }
         let b: f64 = braces.iter().filter(|c| in_box(c.1, p.lo, p.hi, SHARE_MARGIN)).map(|c| c.2).sum::<f64>() * BRACE_SHARE;
-        let f = p.force_n * (1.0 - b.min(BRACE_CAP));
+        // a holding cell shared by a truss carries its bending collapse (Measure::Collapse)
+        let at: Vec<[f64; 2]> = share.iter().map(|c| c.1).collect();
+        let f = p.force_for(&at) * (1.0 - b.min(BRACE_CAP));
         for c in share {
             *got.entry(c.0).or_insert(0.0) += f / sc;
         }
@@ -392,7 +424,7 @@ fn partition(pieces: &[Piece], chords: &[(usize, [f64; 2], f64)], braces: &[(usi
 /// group's steel at each cut ([`partition`]); the median damps the cell finder's swings from
 /// cut to cut (a cell found in one cut and read as strips in the next), the weakest whole
 /// cut keeps "members in series fold at their weakest section".
-fn along_car(d: &Draft, by_group: &BTreeMap<usize, (Vec<usize>, Vec<usize>)>, masks: &[Vec<bool>], index: &CutIndex, w: &Window, brace_y: &BTreeMap<usize, f64>) -> (BTreeMap<usize, (f64, f64, f64, f64)>, Vec<(f64, f64)>) {
+fn along_car(d: &Draft, by_group: &BTreeMap<usize, (Vec<usize>, Vec<usize>)>, masks: &[Vec<bool>], index: &CutIndex, w: &Window, brace_y: &BTreeMap<usize, f64>, cab: &CabinBounds) -> (BTreeMap<usize, (f64, f64, f64, f64)>, Vec<(f64, f64)>) {
     let copt = CutOptions { half: w.half, tol: super::cut::DEFAULT_TOL, connected: false, parts: Some(&w.mask) };
     let m = ((w.z[1] - w.z[0]) / BAY_STEP).ceil().max(1.0) as usize;
     let zs: Vec<f64> = (0..=m).map(|k| w.z[0] + (w.z[1] - w.z[0]) * k as f64 / m as f64).collect();
@@ -402,7 +434,7 @@ fn along_car(d: &Draft, by_group: &BTreeMap<usize, (Vec<usize>, Vec<usize>)>, ma
     for (k, &z) in zs.iter().enumerate() {
         let pl = Plane::new(DVec3::new(w.c[0], w.c[1], z), DVec3::Z);
         let sec = index.cut(&pl, &copt);
-        let ps = pieces(index, &sec);
+        let ps = measured(index, &pl, &copt, &sec, cab.measure(z));
         rz.push(ps.iter().map(|p| p.force_n).sum::<f64>());
         rate.push(section_rate(index, &sec));
         for (&g, (chords, braces)) in by_group {
@@ -453,7 +485,7 @@ fn span_weak(r: &[(f64, f64)], a: f64, b: f64) -> f64 {
     if m > 0.0 { rs.iter().copied().fold(f64::INFINITY, f64::min) / m } else { 1.0 }
 }
 
-fn set_yields(d: &mut Draft, el: &[usize], masks: &[Vec<bool>], index: &CutIndex, o: &StrengthOptions, rep: &mut StrengthReport, w: Option<&Window>) -> BTreeMap<usize, (f64, f64, f64, f64)> {
+fn set_yields(d: &mut Draft, el: &[usize], masks: &[Vec<bool>], index: &CutIndex, o: &StrengthOptions, rep: &mut StrengthReport, w: Option<&Window>, cab: &CabinBounds) -> BTreeMap<usize, (f64, f64, f64, f64)> {
     let chord = |d: &Draft, i: usize| d.beams[i].role != BeamRole::Brace;
     let shapes = part_shapes(index);
     let mut by_group: BTreeMap<usize, (Vec<usize>, Vec<usize>)> = BTreeMap::new();
@@ -477,7 +509,7 @@ fn set_yields(d: &mut Draft, el: &[usize], masks: &[Vec<bool>], index: &CutIndex
     let (along, rgrid) = w.map_or_else(|| (BTreeMap::new(), Vec::new()), |w| {
         // first without the braces, to size them (BRACE_SHARE of the strongest chord at their
         // nodes), then with their part taken out of the steel
-        let first = along_car(d, &by_group, masks, index, w, &BTreeMap::new()).0;
+        let first = along_car(d, &by_group, masks, index, w, &BTreeMap::new(), cab).0;
         let mut at: BTreeMap<usize, f64> = BTreeMap::new();
         for (&i, a) in &first {
             for n in [d.beams[i].a, d.beams[i].b] {
@@ -485,9 +517,9 @@ fn set_yields(d: &mut Draft, el: &[usize], masks: &[Vec<bool>], index: &CutIndex
                 *e = e.max(a.0 * a.1);
             }
         }
-        let r1 = along_car(d, &BTreeMap::new(), masks, index, w, &BTreeMap::new()).1;
+        let r1 = along_car(d, &BTreeMap::new(), masks, index, w, &BTreeMap::new(), cab).1;
         let by: BTreeMap<usize, f64> = el.iter().filter(|&&i| !chord(d, i)).map(|&i| (i, span_weak(&r1, d.p(d.beams[i].a).z, d.p(d.beams[i].b).z) * BRACE_SHARE * at.get(&d.beams[i].a).copied().unwrap_or(0.0).max(at.get(&d.beams[i].b).copied().unwrap_or(0.0)))).collect();
-        along_car(d, &by_group, masks, index, w, &by)
+        along_car(d, &by_group, masks, index, w, &by, cab)
     });
     for (&g, (chords, braces)) in &by_group {
         for &i in chords {
@@ -513,7 +545,7 @@ fn set_yields(d: &mut Draft, el: &[usize], masks: &[Vec<bool>], index: &CutIndex
             for f in SPAN_STATIONS {
                 let pl = Plane::new(pa + (pb - pa) * f, pb - pa);
                 let sec = index.cut(&pl, &copt);
-                let ps = pieces(index, &sec);
+                let ps = measured(index, &pl, &copt, &sec, cab.measure(0.5 * (pa.z + pb.z)));
                 let cs = crossings(&pl, PARTITION_HALF, d, chords, SHARE_ALONG);
                 let bs = crossings(&pl, PARTITION_HALF, d, braces, 0.0);
                 let (got, lost) = partition(&ps, &cs, &bs);
@@ -670,12 +702,12 @@ pub const BAY_STEP: f64 = 0.04;
 /// fold at their weakest section; a coarse beam stands for its member over its whole length).
 /// Steel no crossing chord stands for counts in full at the station's median weakening. So
 /// the comparison sees the members without chords, but not the partition's own choices.
-fn stations(d: &Draft, el: &[usize], index: &CutIndex, w: &Window, n: usize, along: &BTreeMap<usize, (f64, f64, f64, f64)>) -> Vec<StationRow> {
+fn stations(d: &Draft, el: &[usize], index: &CutIndex, w: &Window, n: usize, along: &BTreeMap<usize, (f64, f64, f64, f64)>, cab: &CabinBounds) -> Vec<StationRow> {
     let copt = CutOptions { half: w.half, tol: super::cut::DEFAULT_TOL, connected: false, parts: Some(&w.mask) };
     let cut = |z: f64| {
         let pl = Plane::new(DVec3::new(w.c[0], w.c[1], z), DVec3::Z);
         let sec = index.cut(&pl, &copt);
-        (pl, pieces(index, &sec))
+        (pl, measured(index, &pl, &copt, &sec, cab.measure(z)))
     };
     let m = ((w.z[1] - w.z[0]) / BAY_STEP).ceil().max(1.0) as usize;
     let zs: Vec<f64> = (0..=m).map(|k| w.z[0] + (w.z[1] - w.z[0]) * k as f64 / m as f64).collect();
@@ -686,6 +718,23 @@ fn stations(d: &Draft, el: &[usize], index: &CutIndex, w: &Window, n: usize, alo
         if r0 > 0.0 { mn / r0 } else { 0.0 }
     };
     let chords: Vec<usize> = el.iter().copied().filter(|&i| d.beams[i].role != BeamRole::Brace).collect();
+    // each door's hinges and latch (their sites' beams: `hardware`): Σ min(yield, break)·|cos|
+    // along the car, [hinges, latch]; a door with neither passes nothing
+    let mut door_hw: BTreeMap<usize, [f64; 2]> = (0..d.groups.len()).filter(|&g| d.groups[g].kind == Kind::Door).map(|g| (g, [0.0; 2])).collect();
+    for b in &d.beams {
+        let (Some(e), Some(bg)) = (door_hw.get_mut(&b.group), b.break_group.as_deref()) else { continue };
+        let k = if bg.ends_with("_hinge_u") || bg.ends_with("_hinge_d") { 0 } else if bg.ends_with("_latch") { 1 } else { continue };
+        let (p, q) = (d.p(b.a), d.p(b.b));
+        let c = (q.z - p.z).abs() / p.distance(q).max(1e-9);
+        let cap = match (b.yield_n, b.break_n) {
+            (Some(y), Some(br)) => y.min(br),
+            (Some(y), None) => y,
+            (None, Some(br)) => br,
+            (None, None) => f64::INFINITY,
+        };
+        e[k] += cap * c;
+    }
+    let mass: f64 = d.nodes.iter().map(|x| x.mass).sum();
     (0..n)
         .map(|k| {
             let z = w.z[1] - (k as f64 + 0.5) * (w.z[1] - w.z[0]) / n as f64;
@@ -733,6 +782,9 @@ fn stations(d: &Draft, el: &[usize], index: &CutIndex, w: &Window, n: usize, alo
             real += lost;
             single += lost;
             let (mut coarse, mut brace, mut beams) = (0.0, 0.0, 0);
+            // rule Y5's capacity: the body's and frame's beams, and each door's own (limited
+            // below by its hinges and latch)
+            let (mut body, mut door_own): (f64, BTreeMap<usize, f64>) = (0.0, BTreeMap::new());
             // only what the real side counts: beams along the car (a cross member's walls are
             // not in the real cut either)
             for (i, c) in crossing_z(d, el, z).into_iter().filter(|x| x.1 >= SHARE_ALONG || d.beams[x.0].role == BeamRole::Brace) {
@@ -743,15 +795,22 @@ fn stations(d: &Draft, el: &[usize], index: &CutIndex, w: &Window, n: usize, alo
                     brace += f;
                 }
                 beams += 1;
+                match d.groups[b.group].kind {
+                    Kind::Body | Kind::Frame => body += f,
+                    Kind::Door => *door_own.entry(b.group).or_insert(0.0) += f,
+                    _ => {}
+                }
             }
+            let doors: f64 = door_own.iter().map(|(&g, &own)| own.min(door_hw[&g][0]).min(door_hw[&g][1])).sum();
+            let behind: f64 = d.nodes.iter().filter(|x| x.pos.z < z).map(|x| x.mass).sum::<f64>() / mass.max(1e-9);
             let weak = if ms.is_empty() { 1.0 } else { p50(ms) };
-            StationRow { z_m: z, weakest_p50: weak, real_n: real, real_single_n: single, real_cut_n: whole, real_unchorded_n: unchorded, coarse_n: coarse, coarse_brace_n: brace, coarse_beams: beams, ratio: if real > 0.0 { coarse / real } else { 0.0 } }
+            StationRow { z_m: z, weakest_p50: weak, real_n: real, real_single_n: single, real_cut_n: whole, real_unchorded_n: unchorded, coarse_n: coarse, coarse_brace_n: brace, coarse_beams: beams, ratio: if real > 0.0 { coarse / real } else { 0.0 }, measure: cab.measure(z), capacity_n: body + doors, doors_n: doors, mass_behind: behind }
         })
         .collect()
 }
 
 /// The scorecard rows the strength module evaluates.
-pub fn rules(rep: &StrengthReport, cls: &Classification) -> Vec<Rule> {
+pub fn rules(rep: &StrengthReport, _cls: &Classification) -> Vec<Rule> {
     let r = |id: &str, q: &str, value: String, band: &str, pass: Option<bool>| Rule { id: id.into(), quantity: q.into(), value, band: band.into(), pass };
     let c = |k: &str| rep.counts.get(k).copied().unwrap_or(0);
     let mut out = vec![
@@ -770,16 +829,8 @@ pub fn rules(rep: &StrengthReport, cls: &Classification) -> Vec<Rule> {
         let ends: Vec<String> = rep.stations.iter().filter(|s| s.real_n > 0.0 && s.weakest_p50 < ENDS_WEAK).map(|s| format!("z {:.2}: {:.2}", s.z_m, s.ratio)).collect();
         out.push(r("Y1", "station force, coarse Σ yield·cos / real sections (min-max)", format!("{mn:.2}-{mx:.2}"), "0.75-1.25", Some(mn >= 0.75 && mx <= 1.25)));
         out.push(r("Y1", "stations at the members' ends (weakest cut over the crossing chords' spans under 0.25 of its median), reported", if ends.is_empty() { "none".into() } else { ends.join(", ") }, "reported", None));
-        let zone = |z: f64| zone_at(cls, DVec3::new(0.0, 0.3, z));
-        let front: f64 = rep.stations.iter().filter(|s| zone(s.z_m) == Zone::FrontLower).map(|s| s.coarse_n).fold(0.0, f64::max);
-        let cabin: f64 = rep.stations.iter().filter(|s| zone(s.z_m) == Zone::Cabin).map(|s| s.coarse_n).fold(f64::MAX, f64::min);
-        // Y5's band is the FE model's own ratio from its real sections (rulebook §12: the five
-        // FE models' steel gives 0.28-1.21, not the study's >= 2), within Y1's band
-        let rfront: f64 = rep.stations.iter().filter(|s| zone(s.z_m) == Zone::FrontLower).map(|s| s.real_n).fold(0.0, f64::max);
-        let rcabin: f64 = rep.stations.iter().filter(|s| zone(s.z_m) == Zone::Cabin).map(|s| s.real_n).fold(f64::MAX, f64::min);
-        let (ours, real) = (cabin / front.max(1.0), rcabin / rfront.max(1.0));
-        let (lo, hi) = (0.75 * real, 1.25 * real);
-        out.push(r("Y5", "cabin's least station force / front's peak (the real sections')", format!("{ours:.2} ({:.0} / {:.0} kN); real {real:.2} ({:.0} / {:.0} kN)", cabin * 1e-3, front * 1e-3, rcabin * 1e-3, rfront * 1e-3), &format!("{lo:.2}-{hi:.2}"), Some(ours >= lo && ours <= hi)));
+        out.push(r("Y5", "cabin's holding members from / to (z m; firewall, rear bulkhead)", format!("{:.2} ({}) / {:.2} ({})", rep.cabin.front_z, rep.cabin.front_from, rep.cabin.rear_z, rep.cabin.rear_from), "reported", None));
+        out.push(y5(rep));
     }
     out
 }

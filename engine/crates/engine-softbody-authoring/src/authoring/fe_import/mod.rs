@@ -47,6 +47,7 @@ pub mod skin_surface;
 pub mod skin_voxels;
 pub mod strength;
 pub mod strength_wire;
+pub mod strength_cabin;
 pub mod summary;
 pub mod symmetry;
 pub mod validate;

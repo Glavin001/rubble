@@ -709,3 +709,110 @@ fn parts_bolted_to_a_lump_are_its_own_and_an_exhaust_is_no_mount() {
     assert!(eng.iter().any(|p| p.distance(DVec3::new(0.41, 0.63, 0.50)) < 0.05), "a mount at the bracket's bolt to the rail: {eng:?}");
     assert!(eng.iter().all(|p| p.distance(DVec3::new(0.24, 0.30, 0.20)) > 0.1), "no mount on the exhaust: {eng:?}");
 }
+
+/// The box car's cut at `at` (normal +Z), a window `half` about it, every part's steel: the
+/// closed cell whose mid-line box is `b` by `h` (m, either way round), at the crush and at the
+/// collapse measure (rulebook Y1, Y4; `strength::Measure`).
+fn box_cell(at: DVec3, half: f64, b: f64, h: f64) -> (fe_import::strength::Piece, fe_import::strength::Piece) {
+    use fe_import::cut::{CutIndex, CutOptions, Plane, DEFAULT_TOL};
+    use fe_import::strength::{pieces_at, Measure};
+    let index = CutIndex::new(summary().cut_mesh());
+    let o = CutOptions { half: [half; 2], tol: DEFAULT_TOL, connected: false, parts: None };
+    let sec = index.cut(&Plane::new(at, DVec3::Z), &o);
+    let find = |ps: Vec<fe_import::strength::Piece>| {
+        let boxes: Vec<_> = ps.iter().filter(|p| p.cell).map(|p| (p.hi[0] - p.lo[0], p.hi[1] - p.lo[1])).collect();
+        let fits = |p: &fe_import::strength::Piece| {
+            let (x, y) = (p.hi[0] - p.lo[0], p.hi[1] - p.lo[1]);
+            (x.max(y) - b.max(h)).abs() < 0.012 && (x.min(y) - b.min(h)).abs() < 0.012
+        };
+        ps.into_iter().find(|p| p.cell && fits(p)).unwrap_or_else(|| panic!("no {b} x {h} cell at {at}: cells {boxes:?}"))
+    };
+    let crush = find(pieces_at(&index, &sec, Measure::Crush, None));
+    let hold = find(pieces_at(&index, &sec, Measure::Collapse, Some((&sec, [half; 2]))));
+    (crush, hold)
+}
+
+/// A crush member's section force is its mean crush force and a holding member's its collapse
+/// force, on the box car's known sections (`box_car.expected.json`, `make_box_car.py`): the
+/// front rail (70 x 110 mm, 1.8 mm, σ_y 340 MPa, flow 482 MPa) at Abramowicz-Jones's
+/// P_m = 13.06 σ₀ t^(5/3) C^(1/3); the sill (100 x 150 mm, 1.5 mm, its own steel) at
+/// σ_y t Σ b ρ(b) over its four walls (Winter, both edges supported), over twice its P_m; in
+/// bending, chords a truss depth apart carry 2 M_p / h, never above the squash load σ_y A and
+/// never below the axial collapse.
+#[test]
+fn holding_members_at_their_collapse_force_crush_members_at_their_mean_crush_force() {
+    use engine_vehiclegen::thin_wall::crush::{abramowicz_jones, winter_effective_width};
+    let rail = &expected()["front_rail_section"];
+    let (t, sy, flow) = (rail["thickness_m"].as_f64().unwrap(), rail["yield_pa"].as_f64().unwrap(), rail["flow_pa_mean_0_0p2"].as_f64().unwrap());
+    let (ob, oh) = (rail["outer_mm"][0].as_f64().unwrap() * 1e-3, rail["outer_mm"][1].as_f64().unwrap() * 1e-3);
+    // the front rail at z -0.5 (deck x 1400), section centre x 0.43, y 0.31
+    let (crush, _) = box_cell(DVec3::new(0.43, 0.31, -0.5), 0.12, ob, oh);
+    let pm = abramowicz_jones(flow, t, 0.5 * (ob + oh));
+    println!("front rail: P_m {:.1} kN (formula {:.1} kN)", crush.force_n * 1e-3, pm * 1e-3);
+    assert!((crush.force_n / pm - 1.0).abs() < 0.06, "the rail's crush force {} against P_m {}", crush.force_n, pm);
+    // the sill at z -1.45 (deck x 2350), centre x 0.73, y 0.327: 100 x 150 mm, 1.5 mm, its own
+    // part's steel (yield and modulus as the reader gives them)
+    let (b, h) = (0.100, 0.150);
+    let (crush, hold) = box_cell(DVec3::new(0.73, 0.327, -1.45), 0.15, b, h);
+    let mesh = summary().cut_mesh();
+    let (ts, sy, e) = (mesh.part_thickness_m[hold.part] as f64, mesh.part_yield_pa[hold.part] as f64, mesh.part_e_pa[hold.part] as f64);
+    assert!((ts - 0.0015).abs() < 1e-6, "the sill is 1.5 mm: {ts}");
+    let pc = sy * ts * 2.0 * (b * winter_effective_width(b, ts, e, sy) + h * winter_effective_width(h, ts, e, sy));
+    let squash = sy * ts * 2.0 * (b + h);
+    println!("sill: P_m {:.1} kN, collapse {:.1} kN (formula {:.1}), squash {:.1} kN (formula {:.1})", crush.force_n * 1e-3, hold.force_n * 1e-3, pc * 1e-3, hold.squash_n * 1e-3, squash * 1e-3);
+    assert!((hold.force_n / pc - 1.0).abs() < 0.06, "the sill's collapse force {} against {}", hold.force_n, pc);
+    assert!((hold.squash_n / squash - 1.0).abs() < 0.06);
+    assert!(hold.force_n > 2.0 * crush.force_n, "collapse {} against P_m {}", hold.force_n, crush.force_n);
+    // bending: two chords on the sill's opposite walls carry the couple 2 M_p / h
+    let c = [0.5 * (hold.lo[0] + hold.hi[0]), 0.5 * (hold.lo[1] + hold.hi[1])];
+    let d = [hold.hi[0] - hold.lo[0], hold.hi[1] - hold.lo[1]];
+    let deep = if d[1] >= d[0] { [[c[0], hold.lo[1]], [c[0], hold.hi[1]]] } else { [[hold.lo[0], c[1]], [hold.hi[0], c[1]]] };
+    let f2 = hold.force_for(&deep);
+    println!("sill in bending, chords {:.3} m apart: {:.1} kN", d[0].max(d[1]), f2 * 1e-3);
+    assert!(f2 > hold.force_n && f2 <= hold.squash_n + 1e-6, "bending {f2} outside ({}, {}]", hold.force_n, hold.squash_n);
+    // chords 1 cm apart are one line (axial); chords close together never above the squash load
+    assert_eq!(hold.force_for(&[c, [c[0] + 0.01, c[1]]]), hold.force_n);
+    assert!(hold.force_for(&[[c[0], c[1] - 0.016], [c[0], c[1] + 0.016]]) <= hold.squash_n + 1e-6);
+    // a crush member's cell has no bending enhancement
+    assert_eq!(crush.force_for(&deep), crush.force_n);
+}
+
+/// The outstanding flange's effective width (EN 1993-1-5 §4.4, k_σ 0.43): fully effective up to
+/// λ 0.748, below the both-edges value beyond, and its formula at one point.
+#[test]
+fn an_outstanding_flange_is_less_effective_than_a_supported_plate() {
+    use engine_vehiclegen::thin_wall::crush::winter_effective_width;
+    use fe_import::strength::winter_outstanding;
+    let (e, sy) = (2.1e11, 3.4e8);
+    assert_eq!(winter_outstanding(0.005, 0.0015, e, sy), 1.0);
+    for b in [0.02, 0.05, 0.1, 0.2] {
+        assert!(winter_outstanding(b, 0.0015, e, sy) < winter_effective_width(b, 0.0015, e, sy), "b {b}");
+    }
+    let (b, t): (f64, f64) = (0.1, 0.001);
+    let lam = (sy / (0.43 * std::f64::consts::PI.powi(2) * e / (12.0 * (1.0 - 0.09)) * (t / b).powi(2))).sqrt();
+    assert!((winter_outstanding(b, t, e, sy) - (lam - 0.188) / (lam * lam)).abs() < 1e-12);
+}
+
+/// The cabin's holding members begin at the box car's firewall (deck x 1500: z -0.60, its
+/// largest steel panel across the car between the front axle and mid-wheelbase), and rule Y5
+/// holds on the box car: each cabin station's capacity at least 1.25 × the front's peak crush
+/// force × the mass share behind it. The station table is judged at each member's own measure
+/// (`yields_come_from_the_real_sections`).
+#[test]
+fn the_cabin_holds_from_the_firewall_and_y5_holds() {
+    use fe_import::strength::Measure;
+    let r = &reduced().report;
+    let s = r.strength.as_ref().unwrap();
+    println!("cabin {:?}", s.cabin);
+    assert!(s.cabin.front_from.starts_with("panel"), "{:?}", s.cabin);
+    assert!((s.cabin.front_z + 0.60).abs() < 0.05, "{:?}", s.cabin);
+    assert!(s.cabin.rear_z < -1.8 && s.cabin.rear_z > -3.0, "{:?}", s.cabin);
+    assert!(s.stations.iter().filter(|x| x.measure == Measure::Collapse).count() >= 4);
+    assert!(s.stations.iter().filter(|x| x.measure == Measure::Crush).count() >= 2);
+    let y5: Vec<_> = r.rules.iter().filter(|x| x.id == "Y5" && x.pass.is_some()).collect();
+    for x in &y5 {
+        println!("{} {}: {} (band {})", x.id, x.quantity, x.value, x.band);
+    }
+    assert_eq!(y5.len(), 1);
+    assert_eq!(y5[0].pass, Some(true));
+}

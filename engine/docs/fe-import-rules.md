@@ -140,11 +140,11 @@ shell holds 58.9 kJ with every beam at yield. Record the softening as one factor
 
 | id | rule | level | source | from the FE model |
 |---|---|---|---|---|
-| Y1 | A crush member's axial yield = its section's mean crush force P_m = 13.06 σ₀ t² (C/t)^(1/3), C = (b + h)/2, × the crash character's multiple (1 in `real_crash`, the default) | H | Spike §4 (Abramowicz–Jones); GenV "Real steel to 2 kHz" (`Member::crush_n`); Lessons §29 | section cuts through the FE member: box b × h, equivalent gauge t, σ₀ from the part's curve |
+| Y1 | A crush member's axial yield = its section's mean crush force P_m = 13.06 σ₀ t² (C/t)^(1/3), C = (b + h)/2, × the crash character's multiple (1 in `real_crash`, the default); a holding member (the cabin's, Y4) at its collapse force instead (§12.ab) | H | Spike §4 (Abramowicz–Jones); GenV "Real steel to 2 kHz" (`Member::crush_n`); Lessons §29 | section cuts through the FE member: box b × h, equivalent gauge t, σ₀ from the part's curve |
 | Y2 | Crash rate: × the deck's own Cowper–Symonds factor at 15.6 m/s (Camry deck 1.51–1.54) only with rule 6 `crush_from_section`, off by default | B (stated) | Lessons §25.6, §25.8; Spike §4 | the deck's rate constants (C, p) per material |
 | Y3 | Share a member's P_m among its parallel beams: the longitudinal beams of a boxed member share it; in a closed cell the face diagonals carry at most 1/4 (estimate), braces across the bay at most 0.10 of the bay (estimate), end-face ties yield at no less than the bay | H (sum) / B (shares) | shell.rs header; front-load-path.md §3.1 rules 2–5; SecM §4 rule 1 | — |
-| Y4 | By role: axial members (crash boxes, rails ahead of the firewall) matched to P_m; bending members (sill, B-pillar, bumper beam, frame rail) matched to the plastic moment σ_y·Z; state which per member | B | SecM §2 option 3, §4 rule 4 | Z and A from the FE section cut |
-| Y5 | Crush order: Σ yield of longitudinal beams by station rises nose → front axle → firewall; the cabin ≥ 2 × the front's peak | H | Study rule 12, §3.4; shell.rs:907-920 | follows from Y1 on real sections |
+| Y4 | By where the member is (§12.ab): crush members (ahead of the firewall, behind the rear bulkhead) at P_m; holding members between them (sills, pillars, roof rails, cross members, tunnel, floor, toe pan) at their collapse force: σ_y Σ b ρ(b) t over a cell's flat walls in compression (Winter), and where the chords sharing a cell lie a truss depth h apart 2 σ_y Z / h for their couple, never above σ_y A | H (§12.ab) | SecM §2 option 3, §4 rule 4 | Z and A from the FE section cut |
+| Y5 | The cabin holds what the front passes on: every cabin station's collapse capacity (doors through their hinges and latch) ≥ 1.25 × the front's peak crush force × the share of the mass behind the station (§12.ab; was: the cabin ≥ 2 × the front's peak) | H | Study rule 12, §3.4; shell.rs:907-920 | follows from Y1 on real sections |
 | Y6 | Front load path by height (beams ahead of s 0.2, all parts): ≥ 55 % below 0.45 m, ≤ 6 % above 0.75 m | H | Study rule 13; shell.rs:922-931 | band edges are fixed heights (§11) |
 | Y7 | Station targets for a 1,450 kg car: bumper and crash boxes 120–180 kN, rails 200–300 kN, towers to firewall 400–570 kN, cabin ≥ 1.2 MN, rear rails 250–400 kN | B | Study §10.4 | a sanity band only; the FE sections are the rule (§11) |
 | Y8 | `deformLimitExpansion` 1.2 in front, rear and tail zones, 1.1 in cabin, primaries and pillars | B | `shell.rs:64-72` zone table | zone from the member type (`crash::member_zone`) |
@@ -307,7 +307,7 @@ no tolerance. No number in the sources.
 | S7 | latch and striker node mass | 2.5 / 1.0 / 1.5; 2.5 kg | H | `rig::zones::hardware_mass` (builder); new check |
 | S9 | panel first modes | §3 S9 | B | `sedan_stiffness` example (not a lint) |
 | Y1 | crush member yield / section P_m | 1.0 × character multiple | H | `examples/strength_map` (prints); new check |
-| Y5 | crush force by station rises; cabin / front peak | monotone; ≥ 2 | H | `Report::failures` (rule 12) |
+| Y5 | least cabin station's capacity / (1.25 × front's peak × mass share behind it) | ≥ 1 | H | `strength_cabin::y5` (§12.ab) |
 | Y6 | low-band share; hood-band share | ≥ 55 %; ≤ 6 % | H | `Report::failures` (rule 13) |
 | Y7 | station Σ yield | §4 Y7 | B | `shell::report` (`crush`) |
 | Y10 | shell beams with finite strength | ≤ 3 % | H | new check (study rule 15 not built) |
@@ -487,7 +487,7 @@ bumper stops until SUPPORT is 9 % of the beams (B12).
 | B6 | 0.9 m | 0.9 m × the cabin's height over 1.07 m | the shell rule's own scaling (Lessons §18), the cabin's height taken as the car's less 0.3 m |
 | Y1 (real side) | one cut at each station | one cut, the parts whose steel runs along the car (2026-11-29; was the least of three cuts 5 cm apart) | a cross member in the cut's plane has its walls cut along their length and counted as carrying load along the car (Camry 3.6-4.5 MN at the dash and seat cross members). Excluded now by direction, not by where the cut falls: each part's area-weighted principal axes; a member (variance ratio ≥ 4) counts when its axis is within 60° of the cut's normal, a panel unless its normal is within 45° of it (dash panels, bulkheads). The same filter on every member's own cut (`strength_wire::PartShape`) |
 | Y3 (braces) | a brace 0.10 of the strongest member at its nodes, on top of the chords' share | out of the member's force: the chords' share counts the braces crossing the member's section (0.10 × their \|cos\|, at most half the force) | the station table's brace part was 10-35 % of the coarse sum (Camry 27-463 kN a station) |
-| Y5 | cabin ≥ 2 × the front's peak | the FE model's own ratio from its real sections, × 0.75-1.25 (Y1's band) | the real sections' cabin least / front-lower peak: Camry 1.21 (1,433 / 1,183 kN), Yaris 0.59 (1,180 / 2,013), Taurus 0.52 (1,207 / 2,304), Rogue 0.28 (827 / 2,916), Silverado 0.51 (1,589 / 3,105). Quasi-static section estimates (Abramowicz-Jones, Winter strips): the study's ≥ 2 is a hand-made BeamNG car's, not these cars' steel |
+| Y5 | cabin ≥ 2 × the front's peak | the FE model's own ratio from its real sections, × 0.75-1.25 (Y1's band); **reverted 2026-11-29, replaced by §12.ab** | the real sections' cabin least / front-lower peak: Camry 1.21 (1,433 / 1,183 kN), Yaris 0.59 (1,180 / 2,013), Taurus 0.52 (1,207 / 2,304), Rogue 0.28 (827 / 2,916), Silverado 0.51 (1,589 / 3,105). Quasi-static section estimates (Abramowicz-Jones, Winter strips): the study's ≥ 2 is a hand-made BeamNG car's, not these cars' steel |
 | Y1 (reference, 2026-11-29, `fe/rules3`) | the whole real cut at the station | each real member at its WEAKEST section across the bay the crossing chords span | decision (the coordinator's, by the owner's trade-off rules): members in series fold at their weakest section, and a coarse beam of 0.3-0.5 m stands for its member over all of it. Measured on the Camry: a Σ over per-member minima with members tracked cut to cut by their walls' box fell to 0.1-0.6 of the least whole cut and dropped further with finer member splits (the sum of minima of noisy pieces), so member identity comes from the chords: each cut across the car (every 4 cm) is partitioned among the chords crossing it (a closed cell to the chords inside its box, else the nearest within 8 cm; a strip to the chords within 8 cm of it, else the nearest within 25 cm); a member's force over a chord's span is its median share there times the weakest whole cut over the span (stations 0.1-0.9) against the median one. The single-cut share swings ±30 % cut to cut with the cell finder (a cell in one cut, strips the next): reported (`real_single_n`), not judged |
 | Y1 (coarse side) | each chord the nearest cell or strips at its own three stations; braces 0.10 of the strongest member at their nodes; beams with no steel on the placeholder (50-150 kN) | by construction: each chord along the car its member's share as above (so Σ yield·cos = the real members, no beam above the steel it is given); braces 0.10 of the strongest chord at their nodes × their span's weakest cut, at most 0.10 of each cut's steel together (Y3's own text), taken out of the chords at the chords' governing cut; a beam with no steel of its own: a brace of the strongest chord at its nodes, or of its group's p50 chord; no placeholder; only beams along the car (\|cos\| ≥ 0.5) and braces in the station sum, as the real side counts only steel along the car | the placeholder carried 1.3-1.4 MN of the Camry's 2.1-2.4 MN at the dash stations and 0.9 MN at the rear (100-150 kN on 135 body chords with no steel); the two rejected constructions scaled single beams 9-19 × their steel, this one gives no beam more than its share |
 | Y1 (section steel) | every part of a group | the group's welded component only: components joined on by bolts or rivets (seat rails, exhaust and catalyst pipes, alternator mount, steering column, fenders) carry mass and geometry, not section force | a bolted part passes along the car at most what its joins hold, not its section's crush force; on the Taurus, Rogue and Camry these parts were 50-175 kN members no node could carry (`classify::Group::joined`) |
@@ -1284,3 +1284,103 @@ hanger) and `f15l`/`f16l` (z -4.48/-4.24, the shackle) as the deck joins them, a
 tailgate's rear rise further (parked 42.1 mm at `tk4r`, against 30.0 at `bds1l` with links within
 0.9 m of the axle; the Camry, whose hub joins do not span its wheels, is byte for byte unchanged): the rear's rise is not the support points but the frame's and bed's own
 bending (12.t: the ladder's rails give the lattice little depth). Not adopted.
+
+### 12.ab The cabin holds at its collapse force; rule Y5 by the force that reaches it (2026-11-29, `fe/cabinfix`)
+
+The diagnosis (`fe-import-cabin.md`, fault b1): every member, the cabin's too, yielded at its
+section's mean crush force P_m, the plateau of a member already folding, about a third of the
+force at which it starts to fold. Right for the crush members, whose job is to fold; wrong for
+the cabin, which must not start to fold.
+
+**Which members crush and which hold (by rule, from the FE parts).** A member holds when it lies
+between the firewall and the rear bulkhead; every other member crushes
+(`strength_cabin::CabinBounds`). Each boundary is the area-weighted centroid z of the body's
+largest steel panel lying across the car: its normal within 45° of the car's axis, at least
+0.4 of the car's width across, 0.3 m tall and 0.1 m² of steel (a dash panel, a seat-back
+panel, a cab's back wall; not a floor's kick-up). The firewall is the largest such panel
+between the front axle and mid-wheelbase, the rear bulkhead the largest between mid-wheelbase
+and 0.3 m behind the rear axle. With no such panel the boundary is the zones' own
+(`connect::zone_at`: front axle - 0.45 m, rear axle + 0.2 m), and the report says so. A cut
+across the car takes the measure of its own z; a chord's own cuts (pillars, cross members) that
+of the chord's middle. On the five: the firewall is found on all five (their firewall parts,
+0.27-0.38 m behind the front axle); the rear bulkhead on the Silverado (the cab's back wall);
+the four cars fall back to rear axle + 0.2 m (no body panel at least 0.3 m tall across the car
+there: their seat-back panels are not in the body's steel or are lower). `zone_at` itself is
+unchanged (it sets the crash zones in `crash.json` and the placeholder yields).
+
+**A holding member's force (`strength::Measure::Collapse`).**
+
+- A closed cell in compression: σ_y Σ b ρ(b) t over its flat walls (runs split where a wall
+  turns more than 30°, a closed wall read from a corner), ρ Winter's effective-width ratio with
+  both edges supported (every wall of a closed cell ends at a corner), the corners as their
+  walls' ends (`strength::cell_collapse`). The box car's sill (100 x 150 mm, 1.5 mm): 94.8 kN
+  against its P_m 39.9 kN (2.4 x).
+- In bending: where the chords sharing a cell cross it a truss depth h of at least 3 cm apart
+  (the placement's lower and upper node rows), the cell carries 2 M_p / h for their couple,
+  M_p = Σ σ_y t |s - s₀| dl about the plastic neutral axis normal to the chords' separation
+  (eight directions, the nearest taken), at least the axial collapse and never above the cell's
+  squash load σ_y A (`strength::Piece::force_for`). Each chord gets its share as before
+  (F / Σ|cos|): no beam above its own steel, the station sums equal the real sections at the
+  new measure (Y1 is judged that way).
+- An open wall (a strip): Winter's strip as before, with an outstanding flange's coefficient
+  (k_σ 0.43, EN 1993-1-5 §4.4 table 4.2, ρ = (λ - 0.188)/λ²) on a run with a free edge: an
+  open wall's end that meets no other wall in the cut, nor any steel the cut's part mask left
+  out, nor the window's edge (`strength::free_ends`).
+- Crush members keep P_m for cells and both-edges-supported strips (their values unchanged
+  byte for byte: `FE_CABIN_MEASURE=crush` gives the old yields, for measuring only).
+
+**Tension (fault b2): not changed, the beam model does not allow it here.** The explicit
+solver's beam has separate compression and tension thresholds (Tc, Tt, `explicit_beams.rs`),
+but the converter writes JBeam, and JBeam's NORMAL beam has one `beamDeform` for both. Tt alone
+is reachable only through `rubbleTensionYield`, which is read with the crush law
+(`rubbleCrushPlateau`, `explicit_crush.rs`): that law changes the compressive rule (return
+mapping, peak then plateau) and is CPU reference only (`assert_cpu_only` refuses a GPU upload).
+The `.truck` format's `rubble_tension_yield` sets Tt alone but is not the converter's format.
+Tension at σ_y A needs either a JBeam key for Tt on the JBeam rule that every backend reads, or
+the crush law on the GPU: a solver decision, not this converter's. Holding members now yield in
+tension at their collapse force too (at most the squash load σ_y A: within their steel).
+
+**Rule Y5, rewritten.** The changed band (each model's own real ratio x 0.75-1.25) is reverted:
+on mean crush forces the real ratio came out 0.28-1.21 only because the cabin was measured by a
+folding member's plateau. The check now says what Y5 means (`strength_cabin::y5`): every cabin
+station's capacity (Σ yield·cos of the body's and frame's beams crossing it, plus each closed
+door through its hinges and latch: the least of the door's own beams there, its hinges' and its
+latch's Σ min(yield, break)·cos) is at least 1.25 x the front's peak crush force (the most the
+stations ahead of the firewall carry) x the share of the car's mass behind the station (the
+force that decelerates that mass while the front crushes). Y1's station table is computed with
+each member at its own measure. Evidence for 1.25 and the force: the diagnosis's §3; the real
+Camry's tests peaked at 829-916 kN with about 0.7 of the mass behind the cabin's front and its
+cell did not fold.
+
+| model | firewall z (m) / rear bound | Y5 (least cabin station / force reaching it) | Y1 before → after | rules failing before → after |
+|---|---|---|---|---|
+| Camry | -0.35 / zone fallback | 4.07 (1,472 kN at z -0.51) | 0.88-1.13 → 0.88-1.13 | B2 → B2 |
+| Yaris | -0.23 / zone fallback | 2.62 | 0.93-1.08 → 0.91-1.09 | C1 C9 → C1 C9 |
+| Taurus | -0.37 / zone fallback | 1.94 | 0.76-1.07 → 0.82-1.07 | B3 C1 C9 C9 → the same |
+| Rogue | -0.27 / zone fallback | 2.65 | 0.88-1.37 → 0.86-1.37 (fails) | N9 C1 C9 Y1 P16 → the same |
+| Silverado | -0.38 / cab back wall | **0.83, fails** (487 kN at z -0.49; real sections there 1,088 kN) | 0.58-0.93 → 0.39-0.93 (fails) | N6 B2 B3 C1 Y1 → N6 B2 B3 C1 Y1 **Y5** |
+
+The Silverado fails Y5 with its coarse car, not its steel: the station behind its firewall
+carries 487 kN where its real sections hold 1,088 kN, the members there have no chords (114
+members with no node pair, Y1's own placement fault). It is reported failing, not adjusted.
+Its Y1 floor fell 0.58 → 0.39 for the same reason: the unchorded steel counts at its collapse
+force too. Parked drift unchanged on four (1.44, 1.78, 6.36, 3.43 mm), Silverado 30.0 → 23.5 mm;
+the fit's worst ω·h and Σk/m unchanged (yields do not change stiffness).
+
+S11 (56 km/h full-width wall, CPU reference, 4 runs; crush m, time of maximum crush ms,
+restitution; 0 J created in every run before and after):
+
+| model | crush before → after | t max | restitution | cabin bent |
+|---|---|---|---|---|
+| Camry | 0.60-0.63 → 0.59-0.62 | 56-57 → 54-55 | 0.14-0.15 → 0.18-0.19 | 0.32-0.33 → 0.21-0.23 |
+| Yaris | 0.66-0.70 → 0.64-0.67 | 74-77 → 73-75 | 0.24-0.26 → 0.25-0.26 | 0.36-0.37 → 0.30 |
+| Taurus | 0.87-0.91 → 0.85-0.88 | 78-80 → 76-77 | 0.18-0.20 → 0.19-0.21 | 0.41-0.42 → 0.36-0.37 |
+| Rogue | 0.76-0.79 → 0.73-0.76 | 55-56 → 54-56 | 0.18 → 0.21-0.22 | 0.39-0.42 → 0.30-0.33 |
+| Silverado | 0.79-0.84 → 0.76-0.80 | 76-77 → 74-75 | 0.15-0.17 → 0.17-0.19 | 0.35-0.36 → 0.32-0.34 |
+
+The Camry at the tests' mass (1,663 kg, 2 runs) against NHTSA 8545 / 7520 (0.663 / 0.685 m,
+71 / 76 ms, 0.095 / 0.057): before 0.621 / 0.641 m, 76.0 / 75.5 ms, 0.17 / 0.16; after
+0.592 / 0.611 m, 69.0 / 70.5 ms, 0.19 / 0.19. The cabin no longer takes its part of the crush, so
+the total crush is 2-4 cm less, the stop 2-6 ms sooner and the rebound larger (less energy lost
+in the cell); the front's plastic work (ahead of the firewall, `fe_cabin`) rises 1-4 kJ (Camry 77.5 → 79.2, Rogue 76.6 → 80.4 kJ) while the cabin's falls (Camry 19.6 → 11.9, Rogue 33.2 → 23.1 kJ). Crush
+moves away from the tests; nothing was tuned toward them.
