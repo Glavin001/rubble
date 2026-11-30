@@ -1,4 +1,4 @@
-# Destruction on every backend: where the work stands (2026-11-29)
+# Destruction on every backend: where the work stands (2026-11-30)
 
 For an agent picking this up. Branch `claude/destruction-on-cuda`, PR
 [Glavin001/rubble#164](https://github.com/Glavin001/rubble/pull/164). The goal, the plan
@@ -42,9 +42,19 @@ impacts (projectiles, rams) in real time, as close as possible to the CPU refere
   (`--impact-response split|pulse|energy|pulse_line|pulse_plug`), the host's lost-support
   calls (`remove_chunks`, `set_supports`, per-chunk loads), `--section-bending`, and the
   faster contact merge (`STRESS_INGEST_MERGE=tile`).
-- **With every option off the branch equals main** (b1bf3814f), checked against main's own
-  build: 20 of 20 native bench rows equal in every reported value; the Chrome lab's cells
-  match. See "With every option off, equal to main" in `world-on-cuda.md`.
+- **With every option off the branch equals main**, checked against main's own build.
+  At b1bf3814f: 20 of 20 native bench rows equal in every reported value; the Chrome lab's
+  cells match. Again at a3263e2fb (2026-11-30, after main's active-scaled contact ingest
+  and strike and crush gating were ported into the plan, below): 20 of 20 rows under the
+  plan and 20 of 20 under the legacy recorder; nine `engine-world` destruction suites the
+  same test for test. See "With every option off, equal to main" in `world-on-cuda.md`.
+- **Main's 2026-11-30 ingest and gating (its pull request 167) in the plan.** Main changed
+  what the stage dispatches: the ingest's rows, record passes and awake-body copy are
+  indirect, sized by prep kernels (`ingest_prep_*`, counts in `RowCounts` words 512..523,
+  copied to `ingest_setup::Buffer::Indirect`); a frame's strike kernels are sized by
+  `fr_strike_gate` and its crush bonds and mark by `fr_crush_bonds_gate` (triples 25..33).
+  `plan.rs`, `ingest_setup.rs` and both hosts carry it; the CUDA fixtures were written
+  again (their buffers changed).
 
 ## Rules learned here (keep them)
 
@@ -56,6 +66,11 @@ impacts (projectiles, rams) in real time, as close as possible to the CPU refere
   build its stress pipelines (fixed in this PR).
 - Chrome lab cells with joint bonds (`d6`) vary run to run on one build; do not read a
   difference there as a regression without repeating it.
+- When main edits the stage's dispatch order (stress-gpu `fracture.rs`, `ingest.rs`), git
+  merges it into the legacy recorder only. Port it into `plan.rs` by hand, then compare the
+  two recorders (`STRESS_FRACTURE_RECORDER=legacy`) and main on the bench, and write the
+  CUDA fixtures again (`engine/tools/destruction-matrix/make.sh`; the four committed ones
+  too) when a buffer's size or a binding table changed.
 - After a merge into this branch run `cargo test -p engine-cuda --release --features
   stress` (it needs slangc: use the build container, below). Its counts of entries and
   parameter banks are asserted and CI fails on them.
@@ -135,6 +150,19 @@ each JSON line's `digest`, `broken_bonds`, `fragments`, `ram` and `profile` fiel
 ## Known, the same on main, not changed here
 
 - `engine-world` `threshold::cuboid_house_breaks_and_splits_as_in_the_lab` fails.
+- At main's a3263e2fb (each fails the same on main's own build):
+  - `coupling::ingest_rows_persistent` binds 9 storage buffers and the ingest builds it
+    always, so a device held to WebGPU's default of 8 cannot make an ingest: stress-gpu
+    `fracture` (2 tests) and stress-rubble
+    `threshold_crush::eight_storage_buffers_run_the_lab_without_crushing` panic on it;
+    `engine-world` `crush::eight_storage_buffers_place_without_crush_and_refuse_crush`
+    does not finish in 280 s.
+  - `engine-world` `destruction`: `destroying_a_destructible_removes_its_bodies` (1,427
+    body commands against `max_commands` 1,024) and `threshold_model_names_what_it_needs`
+    (an error expected, none given); `threshold::limits_fail_loudly` (the same).
+- stress-rubble `fracture_models` fails at random when its tests run in parallel (the
+  rigid engine's `threshold frame` pipeline is invalid); 11 of 11 pass with
+  `--test-threads 1`.
 - `stress-rubble/tests/contact_fracture.rs` does not compile.
 - Lab cells that break nothing: `impact_local` on `cuboid`; `d6` and `threshold` on
   `glass-tower`. `crush-wall × d6` overflows (`Overflow(256)`).

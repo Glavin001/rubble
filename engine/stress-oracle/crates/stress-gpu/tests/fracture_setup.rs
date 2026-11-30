@@ -164,7 +164,8 @@ fn digest(gpu: &Gpu, f: &GpuFracture, out: &mut String) {
 fn ingest_digest(gpu: &Gpu, ingest: &EngineIngest, out: &mut String) {
     for (id, buf) in ingest.owned_buffers() {
         let name = format!("{id:?}");
-        let w: Vec<u32> = gpu.read(buf);
+        // The indirect arguments are copied into and never read back.
+        let w: Vec<u32> = if buf.usage().contains(wgpu::BufferUsages::COPY_SRC) { gpu.read(buf) } else { Vec::new() };
         out.push_str(&format!("  {name} {} {:?} {:016x}\n", buf.size(), buf.usage(), fnv(bytemuck::cast_slice(&w))));
     }
 }
@@ -245,10 +246,13 @@ fn the_fracture_buffers_set_up_and_written() {
         let mut ingest = EngineIngest::new(&gpu, rows, substeps, bodies, chunks, colliders);
         out.push_str(&format!("ingest {rows} {substeps} {bodies} {chunks} {}\n", colliders.len()));
         ingest_digest(&gpu, &ingest, &mut out);
-        // Each as the ingest's set-up says (all storage).
+        // Each as the ingest's set-up says (storage, and the indirect arguments).
         let specs = stress_layout::ingest_setup::setup(rows, substeps, bodies, chunks, colliders);
         for ((id, buf), spec) in ingest.owned_buffers().into_iter().zip(&specs) {
             assert_eq!((id, buf.size()), (spec.buf, spec.size), "ingest {id:?}'s size");
+            if !buf.usage().contains(wgpu::BufferUsages::COPY_SRC) {
+                continue;
+            }
             let w: Vec<u32> = gpu.read(buf);
             assert!(bytemuck::cast_slice::<u32, u8>(&w) == &spec.contents()[..], "ingest {id:?}'s contents");
         }

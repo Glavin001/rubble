@@ -13,8 +13,8 @@ use std::collections::{BTreeMap, HashSet};
 /// (`grep -c '\[shader("compute")\]'`). A new entry in a shader changes its count here
 /// on purpose: the plan that dispatches it is the next thing to change.
 const MODULES: &[(&str, usize)] = &[
-    ("coupling", 11),
-    ("fracture", 107),
+    ("coupling", 16),
+    ("fracture", 109),
     ("fracture_log", 3),
     ("blast_fracture", 3),
     ("blast_topology", 13),

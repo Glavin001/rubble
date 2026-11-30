@@ -14,12 +14,13 @@ use rubble::*;
 use wasm_bindgen::prelude::*;
 
 /// Fields of a page's `WorldDef` the city takes; the rest are the city's own.
-const PAGE_FIELDS: [&str; 6] = [
+const PAGE_FIELDS: [&str; 7] = [
     "features",
     "gpuTiming",
     "killBelow",
     "killBounds",
     "readbackFrames",
+    "readbackPoses",
     "vehicles",
 ];
 
@@ -76,6 +77,7 @@ fn world_def(city: &WebCity, page: JsValue) -> Result<WorldDef, JsValue> {
     def.gpu_timing = p.gpu_timing;
     def.kill_bounds = p.kill_bounds;
     def.readback_frames = p.readback_frames;
+    def.readback_poses = p.readback_poses;
     def.vehicles = p.vehicles;
     if o.contains_key("features") {
         def.features = p.features;

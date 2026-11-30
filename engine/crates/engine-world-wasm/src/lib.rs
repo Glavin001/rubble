@@ -40,6 +40,7 @@ mod frame_pacer;
 mod guidance;
 /// The fracture lab (`fracture/`): its scenes as destructibles, its shots.
 mod lab;
+pub mod lab_scenes;
 mod motion;
 mod presets;
 mod read;
@@ -47,6 +48,7 @@ mod scene;
 mod showcase;
 mod showcase_world;
 mod stability;
+mod studio;
 mod ring_drive;
 mod vehicle_lab;
 mod soft;
@@ -61,7 +63,7 @@ pub use lab::{check_lab_chunk_order, LabRun, LabScene, LabSettleJob};
 /// The lab's scene bindings (`engine-fracture-wasm`), exported from this module too.
 pub use engine_fracture_wasm;
 pub use scene::WebSnapshot;
-pub use explicit::{explicit_sedan_truck, ExplicitSim};
+pub use explicit::{crash_reference_registry, crash_reference_registry_json, explicit_sedan_truck, ExplicitSim};
 
 fn err(e: impl std::fmt::Display) -> JsValue {
     js_sys::Error::new(&e.to_string()).into()
@@ -701,6 +703,12 @@ impl WebWorld {
         self.world.body_count() as u32
     }
 
+    /// Enable or disable per-step `pose_pack` + `moved_buffer` CPU readbacks.
+    #[wasm_bindgen(js_name = setReadbackPoses)]
+    pub fn set_readback_poses(&mut self, on: bool) {
+        self.world.set_readback_poses(on);
+    }
+
     /// Mass, centre (body frame) and principal inertia about it, axes aligned.
     #[wasm_bindgen(js_name = bodySetMassData)]
     pub fn body_set_mass_data(&mut self, body: f64, mass: f32, center: &[f32], inertia: &[f32]) -> Result<(), JsValue> {
@@ -866,7 +874,7 @@ pub fn solver_flags() -> JsValue {
 
 /// The browser's `GPUBuffer` under `b` (`null` off the WebGPU backend, e.g. a
 /// native build of this crate for its tests).
-fn gpu_buffer(b: &wgpu::Buffer) -> JsValue {
+pub(crate) fn gpu_buffer(b: &wgpu::Buffer) -> JsValue {
     #[cfg(target_arch = "wasm32")]
     if let Some(b) = b.as_webgpu() {
         return JsValue::from(b.clone());
@@ -876,7 +884,7 @@ fn gpu_buffer(b: &wgpu::Buffer) -> JsValue {
 }
 
 /// The browser's `GPUDevice` under `d` (`null` off the WebGPU backend).
-fn gpu_device(d: &wgpu::Device) -> JsValue {
+pub(crate) fn gpu_device(d: &wgpu::Device) -> JsValue {
     #[cfg(target_arch = "wasm32")]
     if let Some(d) = d.as_webgpu() {
         return JsValue::from(d.clone());

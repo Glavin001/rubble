@@ -110,17 +110,19 @@ impl<K: Clone> ReadbackRing<K> {
     }
 
     /// Encode this step's copies into a free slot (the caller made sure one is
-    /// free). Returns the slot.
+    /// free). Returns the slot. When `copy_poses` is false, skips both the
+    /// moved-header and `body_count * 32 B` `moved_buffer` staging copies.
     pub fn encode(
         &mut self,
         sim: &WgpuSim,
         enc: &mut wgpu::CommandEncoder,
         step: u64,
+        copy_poses: bool,
         extras: &[Extra<'_, K>],
         late: &[(K, u64)],
     ) -> usize {
         let slot = self.free.pop().expect("a free readback slot");
-        let bodies = sim.body_count();
+        let bodies = if copy_poses { sim.body_count() } else { 0 };
         let records = self.header + 16;
         let mut end = records + u64::from(bodies) * engine_webgpu::POSE_RECORD_BYTES;
         let mut placed = Vec::with_capacity(extras.len());
@@ -153,15 +155,17 @@ impl<K: Clone> ReadbackRing<K> {
         );
         let (ring, ring_offset, ring_bytes) = sim.event_ring_range();
         enc.copy_buffer_to_buffer(ring, ring_offset, &s.buffer, RING_OFFSET, ring_bytes);
-        enc.copy_buffer_to_buffer(sim.moved_header_buffer(), 0, &s.buffer, self.header, 16);
-        if bodies > 0 {
-            enc.copy_buffer_to_buffer(
-                sim.moved_buffer(),
-                0,
-                &s.buffer,
-                records,
-                u64::from(bodies) * engine_webgpu::POSE_RECORD_BYTES,
-            );
+        if copy_poses {
+            enc.copy_buffer_to_buffer(sim.moved_header_buffer(), 0, &s.buffer, self.header, 16);
+            if bodies > 0 {
+                enc.copy_buffer_to_buffer(
+                    sim.moved_buffer(),
+                    0,
+                    &s.buffer,
+                    records,
+                    u64::from(bodies) * engine_webgpu::POSE_RECORD_BYTES,
+                );
+            }
         }
         for (e, (_, at, size)) in extras.iter().zip(&placed) {
             if *size > 0 {
@@ -241,7 +245,11 @@ impl<K: Clone> ReadbackRing<K> {
                 &head[COUNTERS_OFFSET as usize..][..COUNTERS_BYTES as usize],
             );
             let ring = words[w(RING_OFFSET)..w(RING_OFFSET + ring_bytes)].to_vec();
-            let count = (words[w(header)] as usize).min(s.record_capacity as usize);
+            let count = if s.record_capacity == 0 {
+                0
+            } else {
+                (words[w(header)] as usize).min(s.record_capacity as usize)
+            };
             drop(head);
             let moved = if count > 0 {
                 let records = s

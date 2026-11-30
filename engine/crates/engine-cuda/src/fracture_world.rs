@@ -279,7 +279,7 @@ impl CudaFractureWorld {
         let rows = self.sim.last_contact_offset();
         self.group("ingest");
         self.fracture.replay(
-            &plan::ingest::substep(&dims, rows, 0, self.frame_dt as f32),
+            &plan::ingest::substep(&dims, rows, 0, self.frame_dt as f32, false),
             None,
         )?;
         if self.gated {
@@ -621,7 +621,7 @@ impl FractureFixture {
             cmds += plan::contact_fracture(&o).len();
         }
         cmds += plan::ingest::begin_frame(&self.dims).len()
-            + plan::ingest::substep(&self.dims, 0, 0, self.record.frame_dt as f32).len();
+            + plan::ingest::substep(&self.dims, 0, 0, self.record.frame_dt as f32, false).len();
         cmds += plan::ingest::merge(
             &self.dims,
             plan::ingest::record_count(&self.dims, 1, None),

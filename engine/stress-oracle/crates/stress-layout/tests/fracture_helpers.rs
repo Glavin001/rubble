@@ -216,7 +216,7 @@ fn the_ingest_is_set_up_by_its_table() {
         Access::Read => 'R',
         Access::ReadWrite => 'W',
     }).collect();
-    assert_eq!(access, "URRRRRRWWWWWWW");
+    assert_eq!(access, "URRRWRRWWWWWWWRRR");
     let colliders = [ColliderInfo::default(); 3];
     let specs = ingest::setup(64, 2, 10, 2049, &colliders);
     assert_eq!(specs.iter().map(|s| s.buf).collect::<Vec<_>>(), ingest::Buffer::ALL.to_vec());
@@ -232,7 +232,8 @@ fn the_ingest_is_set_up_by_its_table() {
     assert_eq!(empty[2].size, 32);
     assert_eq!(&empty[2].contents()[..4], &u32::MAX.to_le_bytes());
     for s in &specs {
-        assert_eq!(s.kind, Kind::Storage);
+        // The prep kernels' counts are copied into the one indirect buffer.
+        assert_eq!(s.kind, if s.buf == ingest::Buffer::Indirect { Kind::Indirect } else { Kind::Storage });
         assert!(s.size >= 16);
     }
     assert_eq!(ingest::table_bytes(3, 9), 32 * 9);

@@ -163,7 +163,9 @@ impl Buffers {
             },
             Module::Coupling => match *ingest_setup::BINDINGS.get(i)? {
                 ingest_setup::Bind::Params => self.ingest_params,
-                ingest_setup::Bind::Contacts => self.engine.contacts,
+                ingest_setup::Bind::Contacts | ingest_setup::Bind::ContactMeta => {
+                    self.engine.contacts
+                }
                 ingest_setup::Bind::Colliders => self.engine.colliders,
                 ingest_setup::Bind::Bodies => self.engine.bodies,
                 ingest_setup::Bind::Counters => self.engine.counters,
@@ -457,6 +459,8 @@ impl CudaFracture {
             Buf::EngineCounters => self.bufs.engine.counters,
             Buf::EngineBodies => self.bufs.engine.bodies,
             Buf::StartBodies => self.ingest_own(ingest_setup::Buffer::StartBodies),
+            Buf::RowCounts => self.ingest_own(ingest_setup::Buffer::RowCounts),
+            Buf::IngestIndirect => self.ingest_own(ingest_setup::Buffer::Indirect),
             Buf::SolverArgs => self.solver_buf(solver_setup::Buffer::Args)?,
             Buf::SolverDispatch => self.solver_buf(solver_setup::Buffer::Dispatch)?,
             Buf::WideMeta => self.solver_buf(solver_setup::Buffer::WideMeta)?,
@@ -673,12 +677,12 @@ impl CudaFracture {
                             "{entry}: indirect arguments at {offset} past {args:?}"
                         )));
                     }
-                    self.launch(
-                        module,
-                        entry,
-                        Variant::Base,
-                        Launch::Indirect(a.ptr + offset),
-                    )?;
+                    let v = if gated && module == Module::Coupling {
+                        Variant::Gated
+                    } else {
+                        Variant::Base
+                    };
+                    self.launch(module, entry, v, Launch::Indirect(a.ptr + offset))?;
                 }
                 Cmd::Solver => {
                     // The solve's parameters (written when they changed), its frame, and the

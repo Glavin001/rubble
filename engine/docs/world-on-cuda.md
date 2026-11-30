@@ -387,6 +387,29 @@ branch on Modal took 650 s, the next 11 s.
   (1.86 to 1.91 MB: the opt-in kernels are in the fracture module). Not measured: a
   windowed Chrome, whose GPU watchdog a headless one does not arm.
 
+**Main's active-scaled ingest and strike and crush gating, in the plan (2026-11-30).**
+Main (a3263e2fb) changed what the stage dispatches, in stress-gpu's hand-recorded path: the
+ingest's rows, its passes over the records and the frame's start over the awake bodies are
+indirect, sized by three prep kernels; a frame's strike kernels run only when a shot
+strikes (`fr_strike_gate`) and its crush bonds and mark only when a chunk crushed
+(`fr_crush_bonds_gate`). This branch ports it into `stress-layout` (`plan.rs`: nine more
+size triples, 34 in all; `ingest_setup.rs`: 17 binding slots, the indirect arguments as a
+buffer of their own) so both hosts replay it; the hand-recorded path stays as the
+reference (`STRESS_FRACTURE_RECORDER=legacy`). Checked on the M3 Max against main's own
+build, no option on:
+
+- the bench of the section above, four profiles of five scenes: every value main reports
+  equal, 20 of 20 rows under the plan and 20 of 20 under the legacy recorder;
+- `engine-world`'s `threshold`, `crush`, `strike_prediction`, `quiet_gate`,
+  `stress_models`, `support_loss`, `blast`, `reactions` and `destruction` suites: the same
+  result test for test (main's own failures included, listed in
+  `handoff/destruction-on-cuda.md`);
+- the 35 stress modules compile in Chrome.
+
+On a T4 with the fixtures written again: `fracture_world` and `fracture_kernels` 6 of 6
+under each merge kernel, two runs bit for bit; synccheck and memcheck 0 errors. Not
+repeated after this merge: the Chrome lab's matrix and the frame times.
+
 **The fracture world on a T4 (2026-11-28).** `engine-cuda` (feature `stress`):
 `CudaFracture` and `CudaFractureWorld` compose the shared helpers in `stress-layout`
 (`plan`, `fracture_setup`, `fracture_writes`, `ingest_setup`, `blast_setup`,

@@ -365,6 +365,7 @@ pub fn frame_opts(p: &FractureParams, l: &Layout, c: &CrushParams, h: FrameHost)
         bodies: l.b as u64,
         table_chunks: l.n as u64,
         crush: c.enabled != 0,
+        crush_loads_quiet: c.flow == 0 && c.bond_virial == 0,
         solver: h.solver,
         load_path: (p.load_model == 1).then_some(p.sweeps),
         strike: match p.strike_model {

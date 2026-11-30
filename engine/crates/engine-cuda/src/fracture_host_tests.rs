@@ -86,6 +86,7 @@ fn the_stage_loads_what_its_lists_launch() {
             bodies: 10,
             table_chunks: 10,
             crush: true,
+            crush_loads_quiet: true,
             solver: false,
             load_path: Some(4),
             strike: plan::Strike::Analytic,
@@ -124,10 +125,12 @@ fn the_stage_loads_what_its_lists_launch() {
             timed: false,
             split: true,
         }),
-        plan::ingest::substep(&d, 0, 0, 0.01),
+        plan::ingest::substep(&d, 0, 0, 0.01, false),
+        plan::ingest::substep(&d, 0, 0, 0.01, true),
+        plan::ingest::begin_frame_active(&d),
         plan::ingest::merge(&d, 100, None),
     ];
-    lists.push(plan::split_only(1, Some(true), 10, 20, true));
+    lists.push(plan::split_only(true, 1, Some(true), 10, 20, true));
     for list in &lists {
         for c in list {
             let (m, e, v) = match *c {
@@ -198,7 +201,7 @@ fn every_bank_resolves() {
     let banks = b.banks(None).expect("every bank");
     // 107 fracture entries (6 of them the host's events', 5 the strike's plug) and 3 more
     // for the free slots' scan, 3 log, 11 + 11 ingest (the merge and the tile merge both).
-    assert_eq!(banks, 107 + 3 + 3 + 22);
+    assert_eq!(banks, 109 + 3 + 3 + 32);
     // The free slots' scan and the gated ingest take their own buffer in that slot.
     let scan = setup::BINDINGS
         .iter()

@@ -552,7 +552,7 @@ impl Layout {
 
 pub const SUMS: u32 = 20;
 /// The counters' words (`fracture.slang` `C_*`; `a_strike` follows them).
-pub const COUNTER_WORDS: usize = 24;
+pub const COUNTER_WORDS: usize = 26;
 /// Cells of a strike's contact patch (`fracture.slang` `COVER_SAMPLES`).
 pub const COVER_SAMPLES: u32 = 64;
 /// float4s per chunk in `lp` (`fracture.slang` `LP_CHUNK`): the load path's state (0..8),

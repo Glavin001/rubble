@@ -194,6 +194,122 @@ impl Play {
         self.scene.range().splinters_version
     }
 
+    /// Enable or disable per-step `pose_pack` + `moved_buffer` readbacks.
+    pub fn set_readback_poses(&mut self, on: bool) {
+        self.scene.range_mut().world.set_readback_poses(on);
+    }
+
+    /// Live GPU buffers for zero-copy rendering of the destructible on the shared device.
+    pub fn threshold_render_buffers(&self) -> anyhow::Result<crate::ThresholdRenderBuffers<'_>> {
+        let b = self.scene.range();
+        b.world.threshold_render_buffers(b.structure)
+    }
+
+    /// Whether one more physics step can be queued without waiting on a readback.
+    pub fn can_step(&self) -> bool {
+        self.scene.range().world.can_step_without_waiting()
+    }
+
+    /// Queue one physics step without waiting on readbacks; false if the readback ring is full.
+    pub fn step_one(&mut self) -> anyhow::Result<bool> {
+        if !self.can_step() {
+            let _ = self.scene.range().world.device().poll(wgpu::PollType::Poll);
+            return Ok(false);
+        }
+        self.scene.step()?;
+        Ok(true)
+    }
+
+    /// Poll finished frames without blocking; returns true if at least one step landed.
+    pub fn poll_ready(&mut self) -> anyhow::Result<bool> {
+        let (_, n) = self.scene.range_mut().poll_with_count()?;
+        Ok(n > 0)
+    }
+
+    /// Static chunk rest transforms for GPU-direct rendering: 8 floats per render body
+    /// (`[rest_p.x, rest_p.y, rest_p.z, 0, rest_q.x, rest_q.y, rest_q.z, rest_q.w]`),
+    /// index 0 = ground identity, `1..=chunks` = each chunk's render rest pose.
+    pub fn chunk_rest_table(&self) -> Vec<f32> {
+        let b = self.scene.range();
+        let mut out = Vec::with_capacity(self.render_bodies * 8);
+        out.extend_from_slice(&[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]);
+        for t in &b.rest {
+            out.extend_from_slice(&t.position);
+            out.push(0.0);
+            out.extend_from_slice(&t.rotation);
+        }
+        while out.len() < self.render_bodies * 8 {
+            out.extend_from_slice(&[PARKED[0], PARKED[1], PARKED[2], 0.0, 0.0, 0.0, 0.0, 1.0]);
+        }
+        out
+    }
+
+    /// Live cannonball engine body slots (up to `MAX_BALLS`; `u32::MAX` for inactive).
+    pub fn ball_body_slots(&self) -> Vec<u32> {
+        let b = self.scene.range();
+        let live = b.balls.live();
+        let mut out = vec![u32::MAX; MAX_BALLS];
+        for (k, (body, _)) in live.iter().take(MAX_BALLS).enumerate() {
+            out[k] = body.index();
+        }
+        out
+    }
+
+    /// Compact 64-byte GPU descriptors for splinters from `from` onward (16 floats each):
+    /// - `vec4 0`: `[scale.x, scale.y, scale.z, bits(body_slot)]`
+    /// - `vec4 1`: `[spawn.x, spawn.y, spawn.z, tumble_rate]` (`> 0` for crush particles, `0` for boxes)
+    /// - `vec4 2`: `[axis.x, axis.y, axis.z, shade]`
+    /// - `vec4 3`: `[start_q.x, start_q.y, start_q.z, start_q.w]`
+    pub fn splinter_descriptors(&self, from: u32) -> Vec<f32> {
+        let splinters = &self.scene.range().splinters;
+        let start = (from as usize).min(splinters.len());
+        let mut out = Vec::with_capacity((splinters.len() - start) * 16);
+        for (k, s) in splinters.iter().enumerate().skip(start) {
+            let ku = k as u32;
+            let hv = |i: u32| {
+                let x = ku.wrapping_mul(0x9E37_79B1) ^ i.wrapping_mul(0x85EB_CA77);
+                let x = (x ^ (x >> 15)).wrapping_mul(0x2C1B_3C6D);
+                ((x ^ (x >> 13)) >> 8) as f32 / (1u32 << 24) as f32
+            };
+            let ht = |i: u32| {
+                let x = ku.wrapping_mul(0x9E37_79B1) ^ i.wrapping_mul(0x85EB_CA77);
+                ((x ^ (x >> 15)).wrapping_mul(0x2C1B_3C6D) >> 8) as f32 / (1u32 << 24) as f32
+            };
+            let (scale, tumble_rate, axis, shade, start_q) = if s.particle {
+                let r = s.half[0];
+                let len = r * (2.2 + 2.0 * hv(1));
+                let t = r * (0.22 + 0.16 * hv(2));
+                let shade = 0.78 + 0.34 * hv(0);
+                let ax = glam::Vec3::new(ht(1) - 0.5, ht(2) - 0.5, ht(3) - 0.5)
+                    .normalize_or(glam::Vec3::Y);
+                let q0 = glam::Quat::from_euler(
+                    glam::EulerRot::XYZ,
+                    6.28 * ht(4),
+                    6.28 * ht(5),
+                    6.28 * ht(6),
+                );
+                (
+                    [len, t, t],
+                    0.3 / r.max(0.005),
+                    ax.to_array(),
+                    shade,
+                    q0.to_array(),
+                )
+            } else {
+                let shade = 0.82 + 0.3 * hv(0);
+                (s.half, 0.0, [0.0, 1.0, 0.0], shade, [0.0, 0.0, 0.0, 1.0])
+            };
+            out.extend_from_slice(&scale);
+            out.push(f32::from_bits(s.body.index()));
+            out.extend_from_slice(&s.at);
+            out.push(tumble_rate);
+            out.extend_from_slice(&axis);
+            out.push(shade);
+            out.extend_from_slice(&start_q);
+        }
+        out
+    }
+
     /// Advance `steps` steps, then wait for their readbacks.
     pub fn frame(&mut self, steps: u32) -> anyhow::Result<()> {
         for i in 0..steps {

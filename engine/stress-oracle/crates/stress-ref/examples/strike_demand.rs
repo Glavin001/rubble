@@ -38,6 +38,9 @@ mod bench_sets;
 #[path = "../../stress-rubble/src/scenes.rs"]
 #[allow(dead_code)]
 mod scenes;
+#[path = "../../stress-rubble/src/lost_supports.rs"]
+#[allow(dead_code)]
+mod lost_supports;
 #[path = "strike_demand_parts/plug.rs"]
 mod plug;
 

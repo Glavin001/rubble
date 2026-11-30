@@ -1,0 +1,95 @@
+//! FE import's back end: the **coarse car** ([`coarse`]), the format a converter of
+//! finite-element car models writes (every node, mass, beam, yield, break and group it
+//! decides, and nothing the emitter derives), its checks ([`validate`]), the springs and
+//! dampers fitted to the 2 kHz step by the generator's fit ([`fit`]), the vehicle folder the
+//! generated cars have ([`emit`]), and the gate: the folder reloaded and linted ([`gate`]).
+//!
+//! ```text
+//! coarse.json --CoarseCar::from_json--> fit::fit --emit::files--> <name>/... --gate::gate--> lint
+//! ```
+//!
+//! CLI: `cargo run --release -p engine-softbody-lab --example fe_emit -- COARSE.json --out DIR`.
+//! Guide: `engine/docs/fe-import.md`, "The coarse car".
+
+pub mod bind;
+pub mod budget;
+pub mod bumper;
+pub mod classify;
+mod classify_gear;
+mod classify_parts;
+pub mod coarse;
+pub mod connect;
+pub mod cut;
+pub mod cut_graph;
+pub mod draft;
+pub mod emit;
+pub mod fit;
+pub mod gate;
+pub mod glass;
+pub mod hardware;
+pub mod lump_sag;
+pub mod mass;
+pub mod members;
+pub mod mount_check;
+pub mod nodes;
+pub mod reduce;
+pub mod rule_gate;
+pub mod report;
+pub mod skin;
+pub mod skin_checks;
+pub mod skin_ends;
+pub mod skin_hull;
+pub mod skin_front;
+pub mod skin_mesh;
+pub mod skin_nodes;
+pub mod skin_snap;
+pub mod skin_surface;
+pub mod skin_voxels;
+pub mod strength;
+pub mod strength_wire;
+pub mod strength_cabin;
+pub mod summary;
+pub mod symmetry;
+pub mod validate;
+pub mod wheels;
+
+pub use coarse::CoarseCar;
+
+/// A coarse car converted: the car, its files (path relative to the output directory,
+/// bytes), what the fit did, and the gate's verdict on the files.
+pub struct Converted {
+    pub car: CoarseCar,
+    pub files: Vec<(String, Vec<u8>)>,
+    pub fit: fit::FitReport,
+    pub gate: gate::Gate,
+    /// The visual mesh's binding, when one was given ([`convert_with`]).
+    pub bind: Option<bind::BindReport>,
+}
+
+/// Everything from a coarse car's JSON to the gated files. Err: the coarse car is invalid,
+/// or its files do not load.
+pub fn convert(text: &str) -> Result<Converted, String> {
+    convert_with(text, None)
+}
+
+/// [`convert`] with the visual mesh (`fe_visual.py`'s `.glb` as `glb::read` gives it, and its
+/// `visual.json` meshes) bound to the car's nodes ([`bind`]) and written into the folder.
+pub fn convert_with(text: &str, visual: Option<(&crate::glb::Glb, &[bind::MeshInfo])>) -> Result<Converted, String> {
+    let mut car = CoarseCar::from_json(text)?;
+    // each pane's ring beams carry its deform group before the fit (the JBeam writes them)
+    let rings = visual.map(|(g, info)| glass::ring_panes(&mut car, g, info)).unwrap_or_default();
+    let fitted = fit::fit(&car);
+    let bound = match visual {
+        Some((g, info)) => Some(bind::bind(&car, &fitted.rig.car, &|p| fitted.rig.to_jbeam(p), g, info, &rings)?),
+        None => None,
+    };
+    let files = emit::files_with(&car, &fitted, bound.as_ref());
+    let gate = gate::gate(&car, &files)?;
+    Ok(Converted {
+        car,
+        files,
+        fit: fitted.report,
+        gate,
+        bind: bound.map(|b| b.report),
+    })
+}

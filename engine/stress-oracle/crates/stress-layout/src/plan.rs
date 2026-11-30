@@ -56,7 +56,7 @@ impl Module {
 /// workgroup counts), by index.
 pub mod arg {
     /// Triples in all.
-    pub const COUNT: u64 = 25;
+    pub const COUNT: u64 = 34;
     pub const CHUNKS: u64 = 0;
     pub const BONDS: u64 = 1;
     pub const BODIES: u64 = 2;
@@ -80,6 +80,19 @@ pub mod arg {
     pub const Q_BONDS: u64 = 18;
     /// The quiet gate's state (its streak in the second word).
     pub const Q_STATE: u64 = 24;
+    /// A frame's predicted strikes (`fr_strike_gate`): no group on a frame no shot strikes
+    /// in. The chunks, bonds, body slots and shots, one group, `fr_il_run`'s rows and
+    /// `fr_gi_solve`'s groups.
+    pub const STRIKE_CHUNKS: u64 = 25;
+    pub const STRIKE_BONDS: u64 = 26;
+    pub const STRIKE_BODIES: u64 = 27;
+    pub const STRIKE_SHOTS: u64 = 28;
+    pub const STRIKE_ONE: u64 = 29;
+    pub const STRIKE_IL_RUN: u64 = 30;
+    pub const STRIKE_GI_SOLVE: u64 = 31;
+    /// A frame's crushes (`fr_crush_bonds_gate`): no group on a frame nothing crushes in.
+    pub const CRUSH_BONDS: u64 = 32;
+    pub const CRUSH_MARK: u64 = 33;
     /// Bytes of the triples.
     pub const BYTES: u64 = 12 * COUNT;
 }
@@ -111,6 +124,10 @@ pub enum Buf {
     EngineBodies,
     /// The ingest's copy of them at the frame's start.
     StartBodies,
+    /// The ingest's row counts, whose words from 512 its prep kernels write as workgroup
+    /// counts ([`ingest::ROWS_WORD`]...), and their copy as indirect arguments.
+    RowCounts,
+    IngestIndirect,
     /// The stress solver's workgroup counts (storage; [`solver::slot`]) and their copy as
     /// indirect arguments.
     SolverArgs,
@@ -178,6 +195,9 @@ pub struct FrameOpts {
     /// The chunks the tables hold (the crush mark runs over them all).
     pub table_chunks: u64,
     pub crush: bool,
+    /// Its loads come from the frame's contacts alone (no support-loss flow, no bond
+    /// virial): behind the quiet gate they are skipped with the frame's.
+    pub crush_loads_quiet: bool,
     /// The stress solver decides the bonds (in place of the contact-force threshold).
     pub solver: bool,
     /// The load path decides them: its sweeps a frame.
@@ -298,7 +318,11 @@ pub fn frame(o: &FrameOpts) -> Vec<Cmd> {
         }
         if o.crush && !o.solver {
             // Before the breaks: the chunk's bonds as the frame's loads met them.
-            direct(out, "fr_crush_loads", n);
+            if o.gated && o.crush_loads_quiet {
+                indirect(out, "fr_crush_loads", arg::Q_CHUNKS);
+            } else {
+                direct(out, "fr_crush_loads", n);
+            }
         }
         if o.solver {
             // The stress solver decides the bonds, between the passes.
@@ -329,65 +353,81 @@ pub fn frame(o: &FrameOpts) -> Vec<Cmd> {
     if o.solver {
         out.push(Cmd::Solver);
     }
-    pass(out);
-    if o.crush && o.solver {
-        // After the solve: its bond forces as the solve met them.
-        direct(out, "fr_crush_loads", n);
-    }
+    // The predicted strikes, sized by whether a shot strikes this frame (`fr_strike_gate`);
+    // the crushed chunks' bonds, by whether a chunk crushed (`fr_crush_bonds_gate`).
+    let crush_loads_after = |out: &mut Vec<Cmd>| {
+        if o.crush && o.solver {
+            // After the solve: its bond forces as the solve met them.
+            direct(out, "fr_crush_loads", n);
+        }
+    };
     if o.shots > 0 {
-        let shots = o.shots as u64;
+        pass(out);
+        crush_loads_after(out);
         direct(out, "fr_strike_reset", b);
         direct(out, "fr_strike_bounds", n);
         direct(out, "fr_strike_find", b);
-        direct(out, "fr_strike_entry", n);
-        direct(out, "fr_strike_nearest", n);
+        direct(out, "fr_strike_gate", 1);
+        out.push(Cmd::Copy { src: Buf::Sizes, src_offset: 12 * arg::STRIKE_CHUNKS, dst: Buf::Args, dst_offset: 12 * arg::STRIKE_CHUNKS, size: 12 * 7 });
+        pass(out);
+        indirect(out, "fr_strike_entry", arg::STRIKE_CHUNKS);
+        indirect(out, "fr_strike_nearest", arg::STRIKE_CHUNKS);
         if o.crush {
             // Before fr_strike_force, which drops a strike it finds no entry for: the
             // contact patch, the chunks on it, their crush from each shot's kinetic energy.
-            direct(out, "fr_strike_patch", b);
-            direct(out, "fr_strike_cover", n);
-            direct(out, "fr_strike_claim", n);
-            direct(out, "fr_strike_crush", shots);
+            indirect(out, "fr_strike_patch", arg::STRIKE_BODIES);
+            indirect(out, "fr_strike_cover", arg::STRIKE_CHUNKS);
+            indirect(out, "fr_strike_claim", arg::STRIKE_CHUNKS);
+            indirect(out, "fr_strike_crush", arg::STRIKE_SHOTS);
         }
-        direct(out, "fr_strike_force", b);
+        indirect(out, "fr_strike_force", arg::STRIKE_BODIES);
         match o.strike {
-            Strike::Hertz => direct(out, "fr_strike_breaks", e),
-            Strike::Radial => direct(out, "fr_strike_radial", e),
+            Strike::Hertz => indirect(out, "fr_strike_breaks", arg::STRIKE_BONDS),
+            Strike::Radial => indirect(out, "fr_strike_radial", arg::STRIKE_BONDS),
             Strike::Analytic => {
                 if o.response {
-                    direct(out, "fr_gi_begin", 1);
+                    indirect(out, "fr_gi_begin", arg::STRIKE_ONE);
                 }
-                direct(out, "fr_il_first_reset", MAX_SHOTS as u64);
-                direct(out, "fr_il_first", b);
-                direct(out, "fr_il_begin", b);
-                direct(out, "fr_il_tube_count", n);
-                direct(out, "fr_il_tube_base", b);
-                direct(out, "fr_il_tube_collect", n);
-                // A group per body slot.
-                out.push(Cmd::DispatchRows { module: F, entry: "fr_il_run", groups: b as u32, row: RUN_ROW });
-                direct(out, "fr_il_strike", b);
+                indirect(out, "fr_il_first_reset", arg::STRIKE_ONE);
+                indirect(out, "fr_il_first", arg::STRIKE_BODIES);
+                indirect(out, "fr_il_begin", arg::STRIKE_BODIES);
+                indirect(out, "fr_il_tube_count", arg::STRIKE_CHUNKS);
+                indirect(out, "fr_il_tube_base", arg::STRIKE_BODIES);
+                indirect(out, "fr_il_tube_collect", arg::STRIKE_CHUNKS);
+                // A group per body slot, in rows of `RUN_ROW` (the gate's triple).
+                indirect(out, "fr_il_run", arg::STRIKE_IL_RUN);
+                indirect(out, "fr_il_strike", arg::STRIKE_BODIES);
                 if o.response {
                     // The structural response of what the strikes left in their
                     // structures (a shot strikes one body a frame: a group per shot, those
                     // past the struck ones leave at once), before the local outcome's
                     // breaks.
-                    direct(out, "fr_cs_count", n);
-                    direct(out, "fr_cs_base", MAX_SHOTS as u64);
-                    direct(out, "fr_cs_collect", n);
-                    out.push(Cmd::DispatchRows { module: F, entry: "fr_gi_solve", groups: o.shots.min(MAX_SHOTS), row: RUN_ROW });
-                    direct(out, "fr_cs_clean", MAX_SHOTS as u64);
+                    indirect(out, "fr_cs_count", arg::STRIKE_CHUNKS);
+                    indirect(out, "fr_cs_base", arg::STRIKE_ONE);
+                    indirect(out, "fr_cs_collect", arg::STRIKE_CHUNKS);
+                    indirect(out, "fr_gi_solve", arg::STRIKE_GI_SOLVE);
+                    indirect(out, "fr_cs_clean", arg::STRIKE_ONE);
                 }
-                direct(out, "fr_il_mark", n);
-                direct(out, "fr_il_breaks", e);
+                indirect(out, "fr_il_mark", arg::STRIKE_CHUNKS);
+                indirect(out, "fr_il_breaks", arg::STRIKE_BONDS);
             }
         }
         if o.crush {
-            direct(out, "fr_crush_bill", shots);
-            direct(out, "fr_crush_push", b);
+            indirect(out, "fr_crush_bill", arg::STRIKE_SHOTS);
+            indirect(out, "fr_crush_push", arg::STRIKE_BODIES);
+            direct(out, "fr_crush_bonds_gate", 1);
         }
+    } else if o.crush {
+        pass(out);
+        crush_loads_after(out);
+        direct(out, "fr_crush_bonds_gate", 1);
     }
     if o.crush {
-        direct(out, "fr_crush_bonds", e);
+        out.push(Cmd::Copy { src: Buf::Sizes, src_offset: 12 * arg::CRUSH_BONDS, dst: Buf::Args, dst_offset: 12 * arg::CRUSH_BONDS, size: 24 });
+    }
+    pass(out);
+    if o.crush {
+        indirect(out, "fr_crush_bonds", arg::CRUSH_BONDS);
     }
     if o.host.cut > 0 {
         // The removed chunks' bonds, after the frame's verdicts on the structure the step had.
@@ -397,10 +437,10 @@ pub fn frame(o: &FrameOpts) -> Vec<Cmd> {
     split(out, o.split);
     if o.strike == Strike::Analytic && o.shots > 0 {
         pass(out);
-        direct(out, "fr_il_carry", n);
+        indirect(out, "fr_il_carry", arg::STRIKE_CHUNKS);
     }
     if o.crush {
-        crush(out, o.table_chunks);
+        crush(out, None);
     }
     host_after_split(out, &o.host, n, b);
     log(out);
@@ -454,9 +494,15 @@ pub fn split(out: &mut Vec<Cmd>, on: bool) {
 
 /// After the split: each chunk crushed this frame ranked (chunk order), its event and
 /// fragments written and its body parked (gated: nothing on a frame with no crush).
-pub fn crush(out: &mut Vec<Cmd>, table_chunks: u64) {
+///
+/// `table_chunks`: the mark over every chunk the tables hold; `None`: sized by the frame's
+/// crush gate (`fr_crush_bonds_gate`, a frame's).
+pub fn crush(out: &mut Vec<Cmd>, table_chunks: Option<u64>) {
     pass(out);
-    direct(out, "fr_crush_mark", table_chunks);
+    match table_chunks {
+        Some(n) => direct(out, "fr_crush_mark", n),
+        None => indirect(out, "fr_crush_mark", arg::CRUSH_MARK),
+    }
     direct(out, "fr_crush_gate", 1);
     copy_args(out);
     labelled(out, "fracture crush");
@@ -481,10 +527,14 @@ pub fn log(out: &mut Vec<Cmd>) {
 /// crushing, the crushed chunks' events and fragments after the split (as a frame's);
 /// `Some(true)`: a blast window's crush damage recorded first, and the crushed chunks'
 /// bonds broken (`table_chunks`, `table_bonds`: the tables' sizes).
-pub fn split_only(host_breaks: u64, crush_blast: Option<bool>, table_chunks: u64, table_bonds: u64, on: bool) -> Vec<Cmd> {
+/// `events`: open the event lists first (a split with crushing does; not already opened).
+pub fn split_only(events: bool, host_breaks: u64, crush_blast: Option<bool>, table_chunks: u64, table_bonds: u64, on: bool) -> Vec<Cmd> {
     let mut out = Vec::new();
     let out = &mut out;
     pass(out);
+    if events {
+        direct(out, "fr_events_reset", 1);
+    }
     if host_breaks > 0 {
         direct(out, "fr_host_breaks", host_breaks);
     }
@@ -495,7 +545,7 @@ pub fn split_only(host_breaks: u64, crush_blast: Option<bool>, table_chunks: u64
     direct(out, "fr_gate", 1);
     split(out, on);
     if crush_blast.is_some() {
-        crush(out, table_chunks);
+        crush(out, Some(table_chunks));
     }
     log(out);
     std::mem::take(out)
@@ -652,19 +702,61 @@ pub mod ingest {
         Cmd::Params { module: M, words: [row_offset, d.max_rows, substep, d.chunk_count, record_count, d.max_bodies, h.to_bits(), gate] }
     }
 
+    /// Words of [`Buf::RowCounts`] the prep kernels write as workgroup counts (three each;
+    /// `coupling.slang`): the substep's rows, the merge's live records, the awake bodies.
+    pub const ROWS_WORD: u64 = 512;
+    pub const RECORDS_WORD: u64 = 516;
+    pub const AWAKE_WORD: u64 = 520;
+    /// Their copies in [`Buf::IngestIndirect`] (bytes), and its size.
+    pub const IND_ROWS: u64 = 0;
+    pub const IND_RECORDS: u64 = 12;
+    pub const IND_AWAKE: u64 = 24;
+    pub const INDIRECT_BYTES: u64 = 48;
+
+    fn counts(word: u64, at: u64) -> Cmd {
+        Cmd::Copy { src: Buf::RowCounts, src_offset: 4 * word, dst: Buf::IngestIndirect, dst_offset: at, size: 12 }
+    }
+
     /// The frame's start: the engine's bodies as they are now (closing speeds use them).
     pub fn begin_frame(d: &Dims) -> Vec<Cmd> {
-        vec![Cmd::Copy { src: Buf::EngineBodies, src_offset: 0, dst: Buf::StartBodies, dst_offset: 0, size: BODY_BYTES * d.max_bodies as u64 }]
+        begin_frame_live(d, d.max_bodies)
+    }
+
+    /// [`begin_frame`] of the first `live_bodies` body slots only (none past them is used).
+    pub fn begin_frame_live(d: &Dims, live_bodies: u32) -> Vec<Cmd> {
+        let count = live_bodies.min(d.max_bodies);
+        if count == 0 {
+            return Vec::new();
+        }
+        vec![Cmd::Copy { src: Buf::EngineBodies, src_offset: 0, dst: Buf::StartBodies, dst_offset: 0, size: BODY_BYTES * count as u64 }]
+    }
+
+    /// [`begin_frame`] of the engine's awake bodies only (its awake list bound, its count
+    /// the step counters' first word): a sleeping body's start is already there.
+    pub fn begin_frame_active(d: &Dims) -> Vec<Cmd> {
+        vec![
+            params(d, 0, 0, 2 * d.max_rows * d.max_substeps, 0.0, 0),
+            Cmd::Pass { label: Some("ingest prep awake"), stamp: None },
+            Cmd::Groups { module: M, entry: "ingest_prep_awake", groups: 1 },
+            counts(AWAKE_WORD, IND_AWAKE),
+            Cmd::Pass { label: Some("ingest copy awake"), stamp: None },
+            Cmd::IndirectAt { module: M, entry: "ingest_copy_awake", args: Buf::IngestIndirect, offset: IND_AWAKE },
+        ]
     }
 
     /// One engine substep's rows (the step just before this in the list), from
-    /// `row_offset` of the engine's contacts: its records, at slot `substep`.
-    pub fn substep(d: &Dims, row_offset: u32, substep: u32, h: f32) -> Vec<Cmd> {
+    /// `row_offset` of the engine's contacts: its records, at slot `substep`, over the
+    /// rows the step has (`ingest_prep_rows`). `persistent`: the engine keeps its contacts
+    /// as meta and solver points (`ingest_rows_persistent`).
+    pub fn substep(d: &Dims, row_offset: u32, substep: u32, h: f32, persistent: bool) -> Vec<Cmd> {
         assert!(substep < d.max_substeps, "ingest: {substep} substeps, room for {}", d.max_substeps);
         vec![
             params(d, row_offset, substep, 2 * d.max_rows * d.max_substeps, h, 0),
+            Cmd::Pass { label: Some("ingest prep rows"), stamp: None },
+            Cmd::Groups { module: M, entry: "ingest_prep_rows", groups: 1 },
+            counts(ROWS_WORD, IND_ROWS),
             Cmd::Pass { label: Some("ingest rows"), stamp: None },
-            Cmd::Groups { module: M, entry: "ingest_rows", groups: groups(d.max_rows as u64, 64) },
+            Cmd::IndirectAt { module: M, entry: if persistent { "ingest_rows_persistent" } else { "ingest_rows" }, args: Buf::IngestIndirect, offset: IND_ROWS },
         ]
     }
 
@@ -686,29 +778,38 @@ pub mod ingest {
     /// sizes; on a quiet frame the merge then dispatches no group (what it would write is
     /// already there).
     pub fn merge(d: &Dims, record_count: u32, gate: Option<u32>) -> Vec<Cmd> {
-        let records = (record_count as u64).max(1);
         let n = d.chunk_count as u64;
-        let mut out = vec![params(d, 0, 0, record_count, 0.0, gate.unwrap_or(0))];
+        let live = |entry| Cmd::IndirectAt { module: M, entry, args: Buf::IngestIndirect, offset: IND_RECORDS };
+        // The records the substeps' rows reach (`ingest_prep_merge`): the passes over the
+        // records cover only those.
+        let mut out = vec![
+            params(d, 0, 0, record_count, 0.0, gate.unwrap_or(0)),
+            Cmd::Pass { label: Some("ingest prep merge"), stamp: None },
+            Cmd::Groups { module: M, entry: "ingest_prep_merge", groups: 1 },
+            counts(RECORDS_WORD, IND_RECORDS),
+        ];
         if gate.is_some() {
             out.push(Cmd::Pass { label: Some("ingest gate"), stamp: None });
-            out.push(Cmd::Groups { module: M, entry: "ingest_any", groups: groups(records, 64) });
+            out.push(live("ingest_any"));
             out.push(Cmd::Groups { module: M, entry: "ingest_gate", groups: 1 });
             out.push(Cmd::Copy { src: Buf::Sizes, src_offset: 0, dst: Buf::Args, dst_offset: 0, size: arg::BYTES });
         }
-        let passes: [(&'static str, &'static str, u32); 7] = [
-            ("ingest clear", "ingest_clear", groups(2 * n, 64)),
-            ("ingest count", "ingest_count", groups(records, 64)),
-            ("ingest scan", "ingest_scan", groups(n, 1024)),
-            ("ingest scan blocks", "ingest_scan_blocks", 1),
-            ("ingest scan add", "ingest_scan_add", groups(n, 64)),
-            ("ingest scatter", "ingest_scatter", groups(records, 64)),
-            ("ingest merge", MERGE, groups(n, 64)),
+        let passes: [(&'static str, Option<u32>); 7] = [
+            ("ingest_clear", Some(groups(2 * n, 64))),
+            ("ingest_count", None),
+            ("ingest_scan", Some(groups(n, 1024))),
+            ("ingest_scan_blocks", Some(1)),
+            ("ingest_scan_add", Some(groups(n, 64))),
+            ("ingest_scatter", None),
+            (MERGE, Some(groups(n, 64))),
         ];
-        for ((label, entry, groups), slot) in passes.into_iter().zip(GATE_SLOTS) {
-            out.push(Cmd::Pass { label: Some(label), stamp: None });
-            out.push(match gate {
-                Some(first) => Cmd::Indirect { module: M, entry, arg: first as u64 + slot, scan: None },
-                None => Cmd::Groups { module: M, entry, groups },
+        // One pass (a barrier between two dispatches).
+        out.push(Cmd::Pass { label: Some("ingest merge"), stamp: None });
+        for ((entry, size), slot) in passes.into_iter().zip(GATE_SLOTS) {
+            out.push(match (gate, size) {
+                (Some(first), _) => Cmd::Indirect { module: M, entry, arg: first as u64 + slot, scan: None },
+                (None, Some(groups)) => Cmd::Groups { module: M, entry, groups },
+                (None, None) => live(entry),
             });
         }
         out
@@ -947,6 +1048,7 @@ mod tests {
             bodies: 1000,
             table_chunks: 1000,
             crush: false,
+            crush_loads_quiet: true,
             solver: false,
             load_path: None,
             strike: Strike::Hertz,
@@ -969,22 +1071,23 @@ mod tests {
         let f = frame(&threshold());
         assert_eq!(dispatches(&f), 28);
         assert_eq!(copies(&f), 2);
-        // Predicted shots under the Hertz rule: reset, bounds, find, entry, nearest,
-        // force, breaks.
+        // Predicted shots under the Hertz rule: reset, bounds, find, their gate, entry,
+        // nearest, force, breaks.
         let shots = FrameOpts { shots: 4, ..threshold() };
-        assert_eq!(dispatches(&frame(&shots)), 28 + 7);
-        // The analytic strike: 6 shared, 8 of its own, its breaks' mark and breaks, the carry.
+        assert_eq!(dispatches(&frame(&shots)), 28 + 8);
+        assert_eq!(copies(&frame(&shots)), 3);
+        // The analytic strike: 7 shared, 8 of its own, its breaks' mark and breaks, the carry.
         let analytic = FrameOpts { strike: Strike::Analytic, ..shots };
-        assert_eq!(dispatches(&frame(&analytic)), 28 + 6 + 10 + 1);
+        assert_eq!(dispatches(&frame(&analytic)), 28 + 7 + 10 + 1);
         // The load path with 16 sweeps: loads, 4, the sweeps, its breaks, in place of
         // loads and breaks.
         let load_path = FrameOpts { load_path: Some(16), ..threshold() };
         assert_eq!(dispatches(&frame(&load_path)), 28 - 2 + 1 + 4 + 16 + 1);
-        // Crushing: its loads, its bonds, then mark, gate and 5 gated.
+        // Crushing: its loads, its bonds' gate, its bonds, then mark, gate and 5 gated.
         let crush = FrameOpts { crush: true, ..threshold() };
         let f = frame(&crush);
-        assert_eq!(dispatches(&f), 28 + 2 + 7);
-        assert_eq!(copies(&f), 3);
+        assert_eq!(dispatches(&f), 28 + 3 + 7);
+        assert_eq!(copies(&f), 4);
     }
 
     /// The host's events: off, the list is the one before them; on, the dirty marks after
@@ -1042,7 +1145,7 @@ mod tests {
             frame(&FrameOpts { gated: false, ..threshold() }),
             contact_fracture(&ContactOpts { events: true, rows_word: 7, load_path: true, analytic: false, response: true, plug: false, timed: false, split: true }),
             contact_fracture(&ContactOpts { events: false, rows_word: 7, load_path: false, analytic: true, response: false, plug: false, timed: true, split: true }),
-            split_only(3, Some(true), 100, 200, true),
+            split_only(false, 3, Some(true), 100, 200, true),
         ];
         const GATES: [&str; 6] = ["fr_gate", "fr_cs_begin", "fr_cs_gate", "fr_cs_gate2", "fr_crush_gate", "fr_quiet"];
         for list in &lists {
@@ -1081,18 +1184,26 @@ mod tests {
     #[test]
     fn the_ingest_s_merge() {
         let d = ingest::Dims { max_rows: 4096, max_substeps: 2, max_bodies: 1000, chunk_count: 5000 };
-        // The gate's two, then seven passes of one dispatch each, all indirect behind it.
+        // The live records' count, the gate's two, then seven dispatches in one pass, all
+        // indirect behind the gate.
         let gated = ingest::merge(&d, ingest::record_count(&d, 1, None), Some(arg::Q_CHUNKS as u32));
-        assert_eq!(dispatches(&gated) + gated.iter().filter(|c| matches!(c, Cmd::Groups { .. })).count(), 9);
+        let groups = |c: &[Cmd]| c.iter().filter(|c| matches!(c, Cmd::Groups { .. })).count();
+        let live = |c: &[Cmd]| c.iter().filter(|c| matches!(c, Cmd::IndirectAt { args: Buf::IngestIndirect, offset: ingest::IND_RECORDS, .. })).count();
+        assert_eq!((groups(&gated), live(&gated)), (2, 1));
         assert_eq!(gated.iter().filter(|c| matches!(c, Cmd::Indirect { .. })).count(), 7);
         assert!(gated.iter().all(|c| !matches!(c, Cmd::Indirect { arg, .. } if *arg < arg::Q_CHUNKS + 2 || *arg >= arg::Q_STATE)));
+        // Without the gate: the passes over the records sized by the live records.
         let plain = ingest::merge(&d, ingest::record_count(&d, 1, None), None);
-        assert_eq!(plain.iter().filter(|c| matches!(c, Cmd::Groups { .. })).count(), 7);
-        assert_eq!(copies(&plain), 0);
-        // 2 * 5000 chunk words over 64, 8192 records over 64, 5000 chunks over 1024.
+        assert_eq!((groups(&plain), live(&plain)), (1 + 5, 2));
+        assert_eq!(copies(&plain), 1);
+        // 2 * 5000 chunk words over 64, 5000 chunks over 1024.
         assert!(plain.contains(&Cmd::Groups { module: Module::Coupling, entry: "ingest_clear", groups: 157 }));
-        assert!(plain.contains(&Cmd::Groups { module: Module::Coupling, entry: "ingest_count", groups: 128 }));
         assert!(plain.contains(&Cmd::Groups { module: Module::Coupling, entry: "ingest_scan", groups: 5 }));
+        // A substep's rows over the rows the step has; the frame's start over the live bodies.
+        let rows = ingest::substep(&d, 0, 1, 1.0 / 60.0, false);
+        assert!(rows.contains(&Cmd::IndirectAt { module: Module::Coupling, entry: "ingest_rows", args: Buf::IngestIndirect, offset: ingest::IND_ROWS }));
+        assert!(ingest::begin_frame_live(&d, 0).is_empty());
+        assert_eq!(ingest::begin_frame_live(&d, 5000), ingest::begin_frame(&d));
         assert_eq!(ingest::record_count(&d, 0, None), 0);
         assert_eq!(ingest::record_count(&d, 1, Some(10)), 2 * 4096 + 20);
     }

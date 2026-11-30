@@ -71,10 +71,14 @@ pub enum Buffer {
     RowCounts,
     /// Per block of 1024 chunks, the scan's block totals and starts.
     ScanBlocks,
+    /// Bound in the awake list's and the solver points' slots by a pass without them.
+    NoAwake,
+    /// The prep kernels' workgroup counts as indirect arguments (`plan::ingest::IND_*`).
+    Indirect,
 }
 
 impl Buffer {
-    pub const ALL: [Buffer; 9] = [Buffer::NoGate, Buffer::StartBodies, Buffer::ColliderInfo, Buffer::Records, Buffer::Sort, Buffer::Manifolds, Buffer::Counts, Buffer::RowCounts, Buffer::ScanBlocks];
+    pub const ALL: [Buffer; 11] = [Buffer::NoGate, Buffer::StartBodies, Buffer::ColliderInfo, Buffer::Records, Buffer::Sort, Buffer::Manifolds, Buffer::Counts, Buffer::RowCounts, Buffer::ScanBlocks, Buffer::NoAwake, Buffer::Indirect];
 }
 
 /// A binding slot of the ingest's kernels (`coupling.slang`), in [`BINDINGS`] order.
@@ -97,17 +101,41 @@ pub enum Bind {
     ScanBlocks,
     /// The quiet gate's sizes (a gated merge: the fracture's), else [`Buffer::NoGate`].
     Gate,
+    /// The engine's awake body indices (`begin_frame_active`), else [`Buffer::NoAwake`].
+    AwakeList,
+    /// The engine's contacts again, as its persistent storage's meta.
+    ContactMeta,
+    /// The engine's persistent solver points (a persistent substep), else [`Buffer::NoAwake`].
+    SolverPoints,
 }
 
 /// The coupling module's binding slots, in order.
-pub const BINDINGS: [Bind; 14] = [Bind::Params, Bind::Contacts, Bind::Colliders, Bind::Bodies, Bind::StartBodies, Bind::Counters, Bind::ColliderInfo, Bind::Records, Bind::Sort, Bind::Manifolds, Bind::Counts, Bind::RowCounts, Bind::ScanBlocks, Bind::Gate];
+pub const BINDINGS: [Bind; 17] = [
+    Bind::Params,
+    Bind::Contacts,
+    Bind::Colliders,
+    Bind::Bodies,
+    Bind::StartBodies,
+    Bind::Counters,
+    Bind::ColliderInfo,
+    Bind::Records,
+    Bind::Sort,
+    Bind::Manifolds,
+    Bind::Counts,
+    Bind::RowCounts,
+    Bind::ScanBlocks,
+    Bind::Gate,
+    Bind::AwakeList,
+    Bind::ContactMeta,
+    Bind::SolverPoints,
+];
 
 impl Bind {
     pub const fn access(self) -> Access {
         match self {
             Bind::Params => Access::Uniform,
-            Bind::Contacts | Bind::Colliders | Bind::Bodies | Bind::StartBodies | Bind::Counters | Bind::ColliderInfo => Access::Read,
-            Bind::Records | Bind::Sort | Bind::Manifolds | Bind::Counts | Bind::RowCounts | Bind::ScanBlocks | Bind::Gate => Access::ReadWrite,
+            Bind::Contacts | Bind::Colliders | Bind::Bodies | Bind::Counters | Bind::ColliderInfo | Bind::AwakeList | Bind::ContactMeta | Bind::SolverPoints => Access::Read,
+            Bind::StartBodies | Bind::Records | Bind::Sort | Bind::Manifolds | Bind::Counts | Bind::RowCounts | Bind::ScanBlocks | Bind::Gate => Access::ReadWrite,
         }
     }
 
@@ -124,7 +152,8 @@ impl Bind {
             Bind::RowCounts => Buffer::RowCounts,
             Bind::ScanBlocks => Buffer::ScanBlocks,
             Bind::Gate => Buffer::NoGate,
-            Bind::Params | Bind::Contacts | Bind::Colliders | Bind::Bodies | Bind::Counters => return None,
+            Bind::AwakeList | Bind::SolverPoints => Buffer::NoAwake,
+            Bind::Params | Bind::Contacts | Bind::Colliders | Bind::Bodies | Bind::Counters | Bind::ContactMeta => return None,
         })
     }
 }
@@ -179,5 +208,7 @@ pub fn setup(max_rows: u32, max_substeps: u32, max_bodies: u32, chunk_count: u32
         zeroed(Buffer::Counts, "ingest counts", 4 * (2 * n + 1)),
         zeroed(Buffer::RowCounts, "ingest row counts", 4 * 1024),
         zeroed(Buffer::ScanBlocks, "ingest scan blocks", 4 * n.div_ceil(1024)),
+        zeroed(Buffer::NoAwake, "ingest no awake", 16),
+        BufferSpec { buf: Buffer::Indirect, label: "ingest indirect", size: crate::plan::ingest::INDIRECT_BYTES, kind: Kind::Indirect, init: Init::Zeroed },
     ]
 }

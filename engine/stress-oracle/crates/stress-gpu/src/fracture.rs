@@ -100,6 +100,16 @@ const ARG_CRUSH_ONE: u64 = arg::CRUSH_ONE;
 const ARG_Q_CHUNKS: u64 = arg::Q_CHUNKS;
 const ARG_Q_BONDS: u64 = arg::Q_BONDS;
 const ARG_Q_STATE: u64 = arg::Q_STATE;
+// The frame's strike and crush gates' (`fr_strike_gate`, `fr_crush_bonds_gate`).
+const ARG_STRIKE_CHUNKS: u64 = arg::STRIKE_CHUNKS;
+const ARG_STRIKE_BONDS: u64 = arg::STRIKE_BONDS;
+const ARG_STRIKE_BODIES: u64 = arg::STRIKE_BODIES;
+const ARG_STRIKE_SHOTS: u64 = arg::STRIKE_SHOTS;
+const ARG_STRIKE_ONE: u64 = arg::STRIKE_ONE;
+const ARG_STRIKE_IL_RUN: u64 = arg::STRIKE_IL_RUN;
+const ARG_STRIKE_GI_SOLVE: u64 = arg::STRIKE_GI_SOLVE;
+const ARG_CRUSH_BONDS: u64 = arg::CRUSH_BONDS;
+const ARG_CRUSH_MARK: u64 = arg::CRUSH_MARK;
 
 /// An in-step contact strike's record (`fr_cs_record`), per body slot struck in the last
 /// step that had one: the contact point and the direction the striker pushes in (the
@@ -161,12 +171,13 @@ const BINDINGS: [Binding; 29] = {
 /// The entry points only chunk crushing runs (`FractureTables::crush`): built only with
 /// it, so a fracture without crushing needs no more storage buffers per stage than its
 /// core kernels bind (8, WebGPU's default limit; `fr_crush_apply` binds 10).
-pub const CRUSH_ENTRIES: [&str; 13] = [
+pub const CRUSH_ENTRIES: [&str; 14] = [
     "fr_crush_loads",
     "fr_strike_crush",
     "fr_crush_bill",
     "fr_crush_push",
     "fr_crush_bonds",
+    "fr_crush_bonds_gate",
     "fr_crush_mark",
     "fr_crush_gate",
     "fr_crush_apply",
@@ -238,13 +249,14 @@ pub const MODEL_ENTRIES: [&str; 52] = [
 
 /// Every fracture entry point (`fracture.slang`), crush ones included.
 /// `fr_il_run`'s groups per row (`fracture.slang` `IL_RUN_ROW`).
+#[allow(dead_code)]
 const IL_RUN_ROW: u32 = plan::RUN_ROW;
 
 pub fn entries() -> &'static [&'static str] {
     &ENTRIES
 }
 
-const ENTRIES: [&str; 107] = [
+const ENTRIES: [&str; 109] = [
     "fr_loads",
     "fr_breaks",
     "fr_gate",
@@ -353,6 +365,8 @@ const ENTRIES: [&str; 107] = [
     "fr_host_park",
     "fr_host_sum",
     "fr_host_apply",
+    "fr_strike_gate",
+    "fr_crush_bonds_gate",
 ];
 
 pub use stress_layout::host_events::{ChunkLoad, HostTables, Removal, HOST_ENTRIES, SOLVER_SUPPORTS};
@@ -1015,7 +1029,7 @@ impl GpuFracture {
             Buf::Args => &self.args,
             Buf::Work => &self.work,
             Buf::EngineCounters => self.engine_counters.as_ref().expect("engine bound"),
-            Buf::EngineBodies | Buf::StartBodies => unreachable!("the ingest's buffers"),
+            Buf::EngineBodies | Buf::StartBodies | Buf::RowCounts | Buf::IngestIndirect => unreachable!("the ingest's buffers"),
             Buf::SolverArgs | Buf::SolverDispatch | Buf::WideMeta | Buf::WideDispatch => unreachable!("the solver's buffers"),
         }
     }
@@ -1097,7 +1111,11 @@ impl GpuFracture {
             }
             if crush && self.blast.is_none() {
                 // Before the breaks: the chunk's bonds as the frame's loads met them.
-                self.direct(&mut pass, "fr_crush_loads", n);
+                if gated && self.crush.flow == 0 && self.crush.bond_virial == 0 {
+                    self.indirect(&mut pass, "fr_crush_loads", ARG_Q_CHUNKS, None);
+                } else {
+                    self.direct(&mut pass, "fr_crush_loads", n);
+                }
             }
             if self.blast.is_some() {
                 // Blast's solver decides the bonds, between the passes.
@@ -1130,78 +1148,93 @@ impl GpuFracture {
             blast.stress_view = self.stress_view;
             blast.record(encoder, self.params.dt as f64);
         }
-        {
-            let mut pass = encoder.begin_compute_pass(&Default::default());
-            if crush && self.blast.is_some() {
-                // After Blast's solve: its bond forces as the solve met them (blast_virial).
-                self.direct(&mut pass, "fr_crush_loads", n);
-            }
-            if self.params.shot_count > 0 {
+        if self.params.shot_count > 0 {
+            {
+                let mut pass = encoder.begin_compute_pass(&Default::default());
+                if crush && self.blast.is_some() {
+                    // After Blast's solve: its bond forces as the solve met them (blast_virial).
+                    self.direct(&mut pass, "fr_crush_loads", n);
+                }
                 self.direct(&mut pass, "fr_strike_reset", b);
                 self.direct(&mut pass, "fr_strike_bounds", n);
                 self.direct(&mut pass, "fr_strike_find", b);
-                self.direct(&mut pass, "fr_strike_entry", n);
-                self.direct(&mut pass, "fr_strike_nearest", n);
+                self.direct(&mut pass, "fr_strike_gate", 1);
+            }
+            encoder.copy_buffer_to_buffer(&self.sizes, 12 * ARG_STRIKE_CHUNKS, &self.args, 12 * ARG_STRIKE_CHUNKS, 12 * 7);
+            {
+                let mut pass = encoder.begin_compute_pass(&Default::default());
+                self.indirect(&mut pass, "fr_strike_entry", ARG_STRIKE_CHUNKS, None);
+                self.indirect(&mut pass, "fr_strike_nearest", ARG_STRIKE_CHUNKS, None);
                 if crush {
                     // Before fr_strike_force, which drops a strike it finds no entry for:
                     // the contact patch, the chunks on it, their crush from each shot's
                     // kinetic energy.
-                    self.direct(&mut pass, "fr_strike_patch", b);
-                    self.direct(&mut pass, "fr_strike_cover", n);
-                    self.direct(&mut pass, "fr_strike_claim", n);
-                    self.direct(&mut pass, "fr_strike_crush", self.params.shot_count as usize);
+                    self.indirect(&mut pass, "fr_strike_patch", ARG_STRIKE_BODIES, None);
+                    self.indirect(&mut pass, "fr_strike_cover", ARG_STRIKE_CHUNKS, None);
+                    self.indirect(&mut pass, "fr_strike_claim", ARG_STRIKE_CHUNKS, None);
+                    self.indirect(&mut pass, "fr_strike_crush", ARG_STRIKE_SHOTS, None);
                 }
-                self.direct(&mut pass, "fr_strike_force", b);
+                self.indirect(&mut pass, "fr_strike_force", ARG_STRIKE_BODIES, None);
                 if self.params.strike_model == 0 {
-                    self.direct(&mut pass, "fr_strike_breaks", e);
+                    self.indirect(&mut pass, "fr_strike_breaks", ARG_STRIKE_BONDS, None);
                 } else if self.params.strike_model == 2 {
-                    self.direct(&mut pass, "fr_strike_radial", e);
+                    self.indirect(&mut pass, "fr_strike_radial", ARG_STRIKE_BONDS, None);
                 } else {
                     let gi = self.params.gi_mode != 0;
                     if gi {
-                        self.direct(&mut pass, "fr_gi_begin", 1);
+                        self.indirect(&mut pass, "fr_gi_begin", ARG_STRIKE_ONE, None);
                     }
-                    self.direct(&mut pass, "fr_il_first_reset", MAX_SHOTS);
-                    self.direct(&mut pass, "fr_il_first", b);
-                    self.direct(&mut pass, "fr_il_begin", b);
-                    self.direct(&mut pass, "fr_il_tube_count", n);
-                    self.direct(&mut pass, "fr_il_tube_base", b);
-                    self.direct(&mut pass, "fr_il_tube_collect", n);
-                    // A group per body slot, in rows of `IL_RUN_ROW` groups (WebGPU's
-                    // largest dispatch dimension).
-                    self.direct_rows(&mut pass, "fr_il_run", b, IL_RUN_ROW);
-                    self.direct(&mut pass, "fr_il_strike", b);
+                    self.indirect(&mut pass, "fr_il_first_reset", ARG_STRIKE_ONE, None);
+                    self.indirect(&mut pass, "fr_il_first", ARG_STRIKE_BODIES, None);
+                    self.indirect(&mut pass, "fr_il_begin", ARG_STRIKE_BODIES, None);
+                    self.indirect(&mut pass, "fr_il_tube_count", ARG_STRIKE_CHUNKS, None);
+                    self.indirect(&mut pass, "fr_il_tube_base", ARG_STRIKE_BODIES, None);
+                    self.indirect(&mut pass, "fr_il_tube_collect", ARG_STRIKE_CHUNKS, None);
+                    self.indirect(&mut pass, "fr_il_run", ARG_STRIKE_IL_RUN, None);
+                    self.indirect(&mut pass, "fr_il_strike", ARG_STRIKE_BODIES, None);
                     if gi {
-                        // The structural response of what the strikes left in their
-                        // structures (a shot strikes one body a frame: a group per shot,
-                        // those past the struck ones leave at once), before the local
-                        // outcome's breaks.
-                        self.direct(&mut pass, "fr_cs_count", n);
-                        self.direct(&mut pass, "fr_cs_base", MAX_SHOTS);
-                        self.direct(&mut pass, "fr_cs_collect", n);
-                        self.direct_rows(&mut pass, "fr_gi_solve", (self.params.shot_count as usize).min(MAX_SHOTS), IL_RUN_ROW);
-                        self.direct(&mut pass, "fr_cs_clean", MAX_SHOTS);
+                        self.indirect(&mut pass, "fr_cs_count", ARG_STRIKE_CHUNKS, None);
+                        self.indirect(&mut pass, "fr_cs_base", ARG_STRIKE_ONE, None);
+                        self.indirect(&mut pass, "fr_cs_collect", ARG_STRIKE_CHUNKS, None);
+                        self.indirect(&mut pass, "fr_gi_solve", ARG_STRIKE_GI_SOLVE, None);
+                        self.indirect(&mut pass, "fr_cs_clean", ARG_STRIKE_ONE, None);
                     }
-                    self.direct(&mut pass, "fr_il_mark", n);
-                    self.direct(&mut pass, "fr_il_breaks", e);
+                    self.indirect(&mut pass, "fr_il_mark", ARG_STRIKE_CHUNKS, None);
+                    self.indirect(&mut pass, "fr_il_breaks", ARG_STRIKE_BONDS, None);
                 }
                 if crush {
-                    self.direct(&mut pass, "fr_crush_bill", self.params.shot_count as usize);
-                    self.direct(&mut pass, "fr_crush_push", b);
+                    self.indirect(&mut pass, "fr_crush_bill", ARG_STRIKE_SHOTS, None);
+                    self.indirect(&mut pass, "fr_crush_push", ARG_STRIKE_BODIES, None);
+                }
+                if crush {
+                    self.direct(&mut pass, "fr_crush_bonds_gate", 1);
                 }
             }
+        } else if crush {
+            let mut pass = encoder.begin_compute_pass(&Default::default());
+            if self.blast.is_some() {
+                // After Blast's solve: its bond forces as the solve met them (blast_virial).
+                self.direct(&mut pass, "fr_crush_loads", n);
+            }
+            self.direct(&mut pass, "fr_crush_bonds_gate", 1);
+        }
+        if crush {
+            encoder.copy_buffer_to_buffer(&self.sizes, 12 * ARG_CRUSH_BONDS, &self.args, 12 * ARG_CRUSH_BONDS, 24);
+        }
+        {
+            let mut pass = encoder.begin_compute_pass(&Default::default());
             if crush {
-                self.direct(&mut pass, "fr_crush_bonds", e);
+                self.indirect(&mut pass, "fr_crush_bonds", ARG_CRUSH_BONDS, None);
             }
             self.direct(&mut pass, "fr_gate", 1);
         }
         self.record_split(encoder);
         if self.params.strike_model == 1 && self.params.shot_count > 0 {
             let mut pass = encoder.begin_compute_pass(&Default::default());
-            self.direct(&mut pass, "fr_il_carry", n);
+            self.indirect(&mut pass, "fr_il_carry", ARG_STRIKE_CHUNKS, None);
         }
         if crush {
-            self.record_crush(encoder);
+            self.record_crush(encoder, true);
         }
         self.record_log(gpu, encoder, step);
     }
@@ -1241,10 +1274,14 @@ impl GpuFracture {
 
     /// After the split: each chunk crushed this frame ranked (chunk order), its event and
     /// fragments written and its body parked (gated: nothing on a frame with no crush).
-    fn record_crush(&self, encoder: &mut wgpu::CommandEncoder) {
+    fn record_crush(&self, encoder: &mut wgpu::CommandEncoder, mark_gated: bool) {
         {
             let mut pass = encoder.begin_compute_pass(&Default::default());
-            self.direct(&mut pass, "fr_crush_mark", self.layout.n as usize);
+            if mark_gated {
+                self.indirect(&mut pass, "fr_crush_mark", ARG_CRUSH_MARK, None);
+            } else {
+                self.direct(&mut pass, "fr_crush_mark", self.layout.n as usize);
+            }
             self.direct(&mut pass, "fr_crush_gate", 1);
         }
         encoder.copy_buffer_to_buffer(&self.sizes, 0, &self.args, 0, 12 * ARGS);
@@ -1292,7 +1329,8 @@ impl GpuFracture {
         }
         self.set_step(gpu, step);
         let host_breaks = self.upload_host_breaks(gpu) as u64;
-        let cmds = plan::split_only(host_breaks, self.crushes().then_some(blast), self.layout.n as u64, self.layout.e as u64, split_on());
+        let events = self.state.frame_events(&self.layout);
+        let cmds = plan::split_only(events, host_breaks, self.crushes().then_some(blast), self.layout.n as u64, self.layout.e as u64, split_on());
         self.replay(encoder, &cmds, None);
     }
 
@@ -1300,8 +1338,12 @@ impl GpuFracture {
         self.set_step(gpu, step);
         let crush = self.crushes();
         let host_breaks = self.upload_host_breaks(gpu);
+        let events = self.layout.events != Events::default() && !std::mem::take(&mut self.events_opened);
         {
             let mut pass = encoder.begin_compute_pass(&Default::default());
+            if events {
+                self.direct(&mut pass, "fr_events_reset", 1);
+            }
             if host_breaks > 0 {
                 self.direct(&mut pass, "fr_host_breaks", host_breaks);
             }
@@ -1313,7 +1355,7 @@ impl GpuFracture {
         }
         self.record_split(encoder);
         if crush {
-            self.record_crush(encoder);
+            self.record_crush(encoder, false);
         }
         self.record_log(gpu, encoder, step);
     }
@@ -1541,7 +1583,7 @@ impl GpuFracture {
         }
         self.set_step(gpu, step);
         let host_breaks = self.upload_host_breaks(gpu) as u64;
-        let cmds = plan::split_only(host_breaks, None, self.layout.n as u64, self.layout.e as u64, split_on());
+        let cmds = plan::split_only(false, host_breaks, None, self.layout.n as u64, self.layout.e as u64, split_on());
         self.replay(encoder, &cmds, None);
     }
 
@@ -1575,6 +1617,7 @@ impl GpuFracture {
 
     /// `groups` workgroups of kernel `name` in rows of `row` (x), as many rows as they take
     /// (y): the kernel numbers its group `y * row + x` and leaves past `groups`.
+    #[allow(dead_code)]
     fn direct_rows(&self, pass: &mut wgpu::ComputePass<'_>, name: &str, groups: usize, row: u32) {
         let (i, k) = self.kernel(name);
         let groups = groups.max(1) as u32;
