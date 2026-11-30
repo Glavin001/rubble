@@ -812,7 +812,7 @@
         }
         if (!singleStepMode && frameTimes.length) {
           const latest = frameTimes[frameTimes.length - 1];
-          if (latest && latest.totalMs > 0) pacer.report_gpu(latest.totalMs);
+          if (latest && latest.totalMs > 0) pacer.reportGpu(latest.totalMs, 1);
         }
         const tDraw0 = performance.now();
         // Always draw so camera interaction and display stay smooth even on backpressure.
