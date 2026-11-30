@@ -311,8 +311,946 @@ A design is one Rust file in `engine/crates/engine-vehiclegen/src/designs/` plus
 - **(Fact) Two things a tall or posed car taught the rigger,** each fixed at its source and neutral for the earlier designs (their results are bit for bit the same): a tailgate over 0.9 m tall had nodes only along its top edge and its foot, one plane, so no flexbody skin fit was well posed ("no well-posed fit": it now has rows up its face); and the shell's brace lengths (1.25 m, and 0.9 m before a beam counts as long) were the study's for a cabin up to 1.07 m from the tunnel to the roof bow, so a 4x4's roof bow centre had no beam with a vertical part and sagged 42 mm (they now scale with a taller cabin).
 - **(Process)** A gate that only compares a car with its own design cannot see a car that fell through the ground, since a rigid fit removes the fall: `every_design` also asserts the parked car's lowest point is at the ground.
 
+## 19. The collision skin is checked at build time (2026-11-24, S4)
+
+- **(Process) Defects are detected, not discovered.** The S4 crash study found the
+  generated sedan's collision-skin defects by hand: holes over the lamps, doubled layers
+  at seams, a skin through itself at rest. The vehicle lint (`authoring::lint`) existed
+  but ran only by hand (`vehicle_lint` example), so even its hard `skin_coverage` rule
+  failed unseen (p99 0.149 m against 0.127 m).
+- **(Decision) Every generated design is linted in CI.**
+  `tests/generated_vehicle_lint.rs` rigs each design in `engine_vehiclegen::designs::REGISTRY`
+  and gives every hard rule a test of its own; `every_hard_rule_has_a_test` fails when
+  the lint gains a hard rule with no test. Failing rules sit on
+  `tests-expected-failures.txt` with their measured values (CI fails on a new failure
+  and on a listed one that starts passing). A design added to the generator goes in
+  `DESIGNS` and is linted from then on.
+- **(Rules) The collision skin's own** (`lint::collision_skin`, proven on synthetic
+  boxes in `tests/host/vehicle_lint.rs`: a sound skin passes, each broken one fails its
+  rule): `skin_winding` (outer edges walked oppositely by their two triangles),
+  `skin_facing` (outer triangles face out; one under a second layer within 5 cm is
+  tagged), `skin_self_crossing` (no edge through the skin at rest), `skin_holes` (no
+  loop of open edges under 2.5 m round), and warnings for inner faces' winding,
+  edges on three or more triangles and slivers.
+- **(Process) The rig tool prints the verdict.** `vehicle_gen_rig` ends with the lint's
+  rules that need no render skin on what it wrote, and a warning with the count of hard
+  failures.
+- **(Measurement) The generated sedan today:** coverage p99 0.149 m; 15 outer edges
+  wound the same way and 27 outer faces under a doubled layer (hood–fender and
+  body–rear-bumper seam bridges over the parts' own triangles); 89 crossings at rest
+  (sill and floor faces through the dash, rear bumper through the body); 12 holes under
+  2.5 m round (door edges, the corners over the lamps).
+
+- **(Fix, 2026-11-24) The lint's first findings, fixed in the rigger** (`gen2/rig.rs`):
+  seam bridges and zipper triangles may not fold over the triangle they share an edge
+  with or cross the skin (`RIG_BRIDGE_OVERLAP=1`: as before); a body-shell triangle
+  crossing another part's goes (`RIG_HULL_KEEP_CROSSING=1`); `fill_holes` closes holes up
+  to 2.5 m round, split where a loop meets itself, each patch running against its rim
+  (on by default; `RIG_FILL_HOLES_M=0`); interior solids are placed before the shell's
+  faces and a shell face takes a diagonal that does not cross. Outer winding 15 → 0,
+  facing 27 → 2, holes 12 → 1, closed interior solids 5 → 8; crossings at rest 89 → 60
+  (dropping the crossing sill faces took them to 6 but let the T-bone's door pierce the
+  sill, `sedan_parts_collide`: they stay). Every other authoring and generator test as
+  before. Six runs of the 60 + 60 head-on: node-only contact 71 → 66 nodes inside,
+  191 → 145 L; with edge contact 26 → 33, 49 → 55 L (within the spread).
+
+- **(Fix, 2026-11-27) Two coplanar overlaps in the shared rigger** (`gen2/rig/zones.rs`;
+  the lab refuses a car whose own skin primitives sharing no node are closer than 2 mm at
+  rest, the lint's `skin_clearance`). Both laid a second surface in the plane of the first,
+  which `tri_crosses` cannot see (coplanar edges meet, they do not pass through):
+  - *A hull face with a point inside it.* `hull_faces` orders a face's points by angle
+    round their centre; the rear seat's `sear_c` *is* the centre of its four corners, so its
+    angle was noise. On the sedan it happened to sort first (a fan round the centre); on the
+    Mach 1s and the 4x4 it sorted between two corners, the polygon folded over itself and
+    its fan laid `sear_rl,sear_fr,sear_rr` across the centre's triangles (0.00 / 0.07 mm).
+    **Rule:** a point strictly inside its face starts the face's polygon, so the fan is the
+    centre's to each rim edge (fill_holes closes the last one, as on the sedan).
+  - *A quad given both diagonals.* On the Mach 1s the outer skin already had the first
+    floor-pan quad (`sh_c1_1o*`, `sh_c1_2t*`, one diagonal); `interior_skins` found that fan
+    "crossing" something else and took the other diagonal over the same quad. **Rule:** a
+    face one of whose fans is already on the skin whole is not laid again.
+  Sedan, police_sedan and wagon rig byte for byte as before (neither case occurs there).
+  Mach 1 / gasser `skin_clearance` 4 → 0, the 4x4's `sear_*` pairs gone (15 → 13; the rest
+  are the hood/fender and `sh_e5` seams). With the doubled quad gone, the Mach 1s' floor pan
+  also comes out whole in rows 3–4 (open edges 172 → 160, 169 → 157), which leaves
+  the tunnel's open rear end (`sh_c1_5t*`–`sh_c3_5`, two open edges, open on every design
+  including the sedan, where it runs into a larger opening) standing alone: the Mach 1's
+  `skin_holes` now reports it, as the gasser and 4x4 already did for the tunnel's front end.
+
+- **(Fix, 2026-11-27) The 4x4's own skin clearance** (`gen2/rig.rs` `fender_top_x`,
+  `gen2/rig_fill.rs` `cover_bare`; the PR preview refused to spawn the 4x4 with continuous
+  contact on):
+  - *A fender's top row under the hood's edge.* The fender's top row stands 2.5 cm out from
+    the fender's inner edge, and the hood's edge row 2.5 cm in from the hood's edge, both on
+    the top surface. The 4x4's flared fenders narrow at their ends (x 0.65 against the hood's
+    0.78), so the two rows crossed at the same height, 0.47–1.6 mm apart (10 pairs).
+    **Rule:** a fender's top row is never inside the hood's own edge (|x| ≥ the hood's
+    half-width there).
+  - *A bare node's cover across a skinned quad.* `cover_bare` gives a skin node in no
+    triangle a fan to its two nearest skin neighbours and nearest shell node. At the 4x4's
+    rear the fan's shell edge was the other diagonal of a quad already skinned, 0.3 and
+    0.6 mm from that quad's diagonal (and one edge 0.8 mm from the rear bumper's).
+    **Rule:** the nearest choice whose faces keep `SKIN_CLEARANCE` from every placed face
+    (`near_skin`), nearest neighbours first.
+  - Sedan, police sedan, wagon and Mach 1 rigs are byte for byte as before. Every design
+    now passes `skin_clearance`. The lint test checks every design, not only the sedan, so a
+    car the lab would refuse fails at build time.
+
+## 20. Glass binding: a pane interpolates its frame (2026-11-27)
+
+- **(Measurement) The 4x4's windscreen spike.** After a roof crush (vehicle lab, shoot, a
+  1.5 m steel sphere at 6 m/s from above, or a 0.1 m one at 49 m/s), a grey cone of the
+  windscreen rose 0.7–0.9 m above the car. On the CPU reference
+  (`engine-world-lab --example skin_spike_probe`) it is one region of the pane, its top
+  middle (vertex 3064 of `glass_windshield`, 18 cm below the header). Its weighted skin
+  (`.rskin`) had Σ|A| 4.46: −1.45 on the header's middle node `sh_d4_h`, +0.95 on each
+  header corner, +0.40 on the roof's next row, −0.28 on the roof's rear, the cowl 0.01.
+  The roof crush pushed `sh_d4_h` down 0.5 m more than the corners, so the vertex went up:
+  0.86 m past its rest distance from its nodes (the rest of the car: 0.37 m at most).
+- **(Cause) Extrapolation, not a bad node.** No node broke off and no weight went to
+  another part: the moving-least-squares fit (`flexskin::bind`) reached only the roof's
+  sparse nodes (long kernels) from the pane's top; the cowl's dense nodes (short kernels)
+  were out of reach, so the affine fit extrapolated below the roof plane with large
+  weights of both signs. A glass pane spans an opening with no nodes in it, so it is
+  where this happens. Panels have nodes on them.
+- **(Fix) `gen3::GLASS_AMP_MAX` = 3.0** (`flexskin::bind_with`, `amplification`): a glass
+  mesh with a vertex past Σ|A| 3 grows its kernels, like an ill-posed fit, until the frame
+  on every side is in reach. The 4x4's windscreen now binds at Σ|A| 1.32 (its rear glass
+  3.02 → 1.45, its quarter lights 3.43 → 2.64); after the same crush its worst vertex is
+  0.20 m past rest (from 0.85 m), the small shot's 0.14 m (from 0.67 m). Glass is visual
+  only: no physics changed.
+- **(Decision) Other designs unchanged.** Their glass reaches at most 2.98 (the wagon's
+  quarter lights) and none spikes under the same crush (glass 0.10–0.13 m past rest, below
+  their body shell's). Sedan, police sedan, wagon and both Mach 1 rigs are byte for byte as
+  before.
+- **Checks:** `every_design` fails a design with a glass vertex past the bound;
+  `flexskin::tests::a_pane_across_an_opening_interpolates_its_frame` holds the case (a
+  sparse roof, a dense cowl: unbounded the pane rises 0.89 m as its header falls 0.3 m,
+  bounded 3 cm).
+- **Open:** the same measure is high on some non-glass pieces (the 4x4's fenders 8.1, the
+  rigid headlamps 4.6–9.1, rigid pieces' centroid weights); none was seen to spike, but a
+  rigid piece's frame extrapolated that far turns with the nodes' bending.
+
+## 21. Paint binds to the collision skin (2026-11-27)
+
+- **(Measurement) The side 60 pressed paint failure.** In velocity contact (`DAT_RESPONSE=vel
+  DAT_E=1`) `continuous_side_60_pressed` failed its paint guard, 52 mm lasting against 30 mm,
+  with 0 crossings. `PAINT_WHERE=1`: car B's front-left door paint, bound to `door_FL_f1`,
+  `door_FL_o22` and `door_FL_i12`, the last an inner-panel node on no outer collision triangle.
+- **(Fact) Contact holds the outer skin only.** A car meets another's live outer triangles (the
+  paint guard's surface, the contact offsets, edge contact). The paint was bound by
+  `flexskin::bind` over every structural node of its part, inner panels and frames included.
+  Before the fix, on every design, almost all body paint had weight off the skin:
+
+| Design | Body-paint vertices | Weighted off the outer skin | Most Σ\|A\| off it |
+|---|---|---|---|
+| sedan, police_sedan | 301,290 | 289,942 | 2.60 |
+| wagon | 319,902 | 317,337 | 2.02 |
+| mach1_1969 / gasser | 403,137 / 371,901 | 385,397 / 354,161 | 7.26 |
+| suv_4x4 | 304,660 | 302,779 | 2.13 |
+
+- **(Fix) `gen3::binds_to_skin`, `flexskin::bind_sheet`.** A body-paint mesh (deforming, not
+  glass, a `paint` primitive) binds only to nodes on the outer skin (`gen3::outer_skin_nodes`):
+  its own part's, and where the outer triangle nearest a vertex is another part's, that
+  triangle's nodes.
+  - *The triangle under it.* The B-pillar's own nodes (`sh_b*`) are inside the doors' skin:
+    with the shell's skin alone its paint followed the roof rail and the sill 0.5 m away and
+    stayed out while the pillar crushed (side 60 pressed: 154 mm during the hit). A door's paint
+    past its own skin's edge (the front door's top rear corner by the pillar) is the same case:
+    with the door's skin alone the ball went 94 mm into the paint there, against 63.
+  - *A sheet's fit.* Skin nodes lie in one surface, where the volume fit (`bind`) has no third
+    direction: it fails (the Mach 1's trunk lid, 10 nodes) or reaches the paint's height with
+    weights of both signs. The sheet fit damps M⁻¹ to (M² + τ²)⁻¹M, τ = `SHEET_SPREAD`²·W:
+    smooth, affine along the surface, the height left to the offset, well posed where the nodes
+    spread in two directions. `SHEET_SPREAD` 5 cm, not `EIG_MIN`'s 12 mm: a door's edge column
+    bows 2–4 cm, and fitting that made its jamb paint (15 cm in from the skin) weigh it −2.0 and
+    +2.4 (Σ\|A\| 5.95), and side 90's door paint, tied to the C-pillar through it, stayed out as
+    the door went in (83 mm during the hit; 46 with 5 cm).
+  - *No amplification bound.* `GLASS_AMP_MAX`'s 3.0 has no fit for the 4x4's tailgate (10
+    nodes) on the way there; panels had none before either. `RIG_PAINT_ANY_NODE=1`: as before.
+- **(Result)** 0 body-paint vertices weighted off the skin on every design. Rest: every vertex
+  within 0.002 mm of the art before and after (the offset makes rest exact by construction).
+  The jbeam and `.pc` of every design are byte for byte the same (`DUMP_DIR` and `diff`); only
+  the `.rskin` changes (the sedan's 123.8 → 120.9 MB: fewer nodes a vertex). Amplification
+  (Σ\|A\|), before → after: sedan doors 3.83 → 1.42 and 2.54 → 1.57, body 3.28 → 1.87, hood
+  1.89 → 1.18, trunk 3.09 → 1.23, front bumper 2.20 → 2.26; wagon doors 3.83 → 1.42, tailgate
+  2.47 → 1.15; Mach 1 fenders 5.42 → 2.53 / 3.17, headlamp housings 7.26 → 1.9, body
+  3.40 → 4.48 (the one rise); 4x4 fenders 8.06 → 1.62, front bumper 3.82 → 1.95.
+
+- **(Result) The acceptance suite** (`tests/continuous_contact.rs`, 8 runs, generated sedan;
+  worst during the hit / from 0.3 s after it, mm; 0 crossings in every run, before and after;
+  physics unchanged, so only the paint numbers can move):
+
+| Scene | Velocity contact, before | after | Default mode, before | after |
+|---|---|---|---|---|
+| side 30 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| side 60 | 6 / 3 | 0 / 0 | 0 / 0 | 0 / 0 |
+| head 30 pressed | 3 / 0 | 0 / 0 | 8 / 8 | 0 / 0 |
+| head 60 pressed | 7 / 0 | 0 / 0 | 39 / 0 | 21 / 0 |
+| head 60 | 7 / 0 | 0 / 0 | 8 / 0 | 9 / 0 |
+| side 90 | 46 / 0 | 46 / 0 | 47 / 0 | 47 / 0 |
+| ball 100 | 63 / 0 | 54 / 0 | 19 / 0 | 39 / 0 |
+| side 60 pressed | 52 / 52 **fail** | 48 / 48 **fail** | 0 / 0 | 4 / 4 |
+| head 100, head 130, offset 100 | | | 22, 30, 59 / 0 | 13, 43, 26 / 0 |
+
+  Every scene passes in the default mode, before and after; the energy tests fail as listed
+  (`tests-expected-failures.txt`), unchanged.
+- **(Open) Side 60 pressed, velocity contact, still fails, on run 0 alone.** Runs 1–7 went from
+  7, 42, 7, 52, 25, 12, 0 mm to 0. Run 0 is 48.2 mm before and after: car B's front door paint at
+  its lower rear, bound to its own skin nodes only (`door_FL_o20`, `o21`, `o10`). It stands
+  31–56 mm off its own triangle, within that triangle's contact offsets, and 47 mm into car A's
+  sill: the two cars' offset surfaces overlap there. That is the contact's or the skin fit's,
+  not the binding's. Another case of the same kind: the door's paint over its top rear corner
+  stands 4 cm past the skin's top node `door_FL_f1`, whose offset is 2.7 mm (generator: fit the
+  skin to the paint there).
+- **Checks:** `tests/paint_binds_skin.rs` fails a design whose body paint puts any weight on a
+  node off the outer skin, or sits over 1 mm from the art at rest;
+  `flexskin::tests::a_sheet_fit_follows_its_surface_and_keeps_the_height_in_the_offset` holds
+  the sheet fit (one layer of nodes: the volume fit finds no fit, the sheet fit binds at Σ\|A\|
+  1.00, rest and rigid motion exact, a dent never moves a vertex more than the node). Also run:
+  `gen3_rig` rest fidelity (spawn 0.13 mm, parked 0.54 mm / 0.81°, bar 1 mm / 1°), `every_design`,
+  `generated_vehicle_lint` (as listed: holes, other designs), `flexskin` unit tests: all as before.
+- **Not changed:** glass (visual only, spans openings with no node: `GLASS_AMP_MAX`), rigid
+  pieces (mirrors, lamps: one frame at the centroid), the interior and the running gear.
+
 ## Changelog
 
+- 2026-11-27: section 21, paint binds to the collision skin (side 60 pressed's door paint on an inner node).
+
+## 22. The 4x4's kerb mass, and crash zones from the definitions (2026-11-27)
+
+- **(Fact) Source of the 4x4's kerb.** `suv_4x4` had the sedan's `Physics::default()`
+  (kerb 1450 kg). Its wheelbase is 2.70 m (wheel axle node to axle node). The closest
+  published match is the 2012 Nissan Xterra Pro-4X 4WD, a mid-size body-on-frame 4x4 on the
+  same 2.70 m (106.3 in) wheelbase. Its curb weight is 4,417-4,425 lb (AP fact sheet;
+  cars.com and Guide Auto list 4,417-4,418 lb for the manual 4WD), which is 2,004-2,007 kg.
+  The 4x2 is 4,143 lb (1,879 kg). The design now says `kerb` 2000 kg
+  (`designs/suv4x4.rs` `SUV_KERB_KG`).
+- **(Measurement) The rigged mass did not change: 1410 kg, every JBeam byte as before.**
+  Cars built on the body definitions (all six designs) take their masses from those
+  definitions: the shell groups (`structure::GROUPS`), each `MechPart`'s nodes and the
+  closures' `Physics` masses (`body2::masses`). Only the earlier census rigger
+  (`rig.rs`, "the rigger's own masses") reads `kerb`, putting the remainder in a
+  front-end module. So the 4x4 is the sedan's masses on a taller body: the sedan's shell
+  groups, the sedan's running gear and powertrain (`mechanical::sedan_parts`), the
+  Accord's closures and engine. The lint's `mass` rule now fails it at −26.5 %
+  (1410 kg against 1920 kg ± 10 %), inside the already-listed
+  `every_other_design_passes_every_rule`.
+- **(Fix, 2026-11-27) The 4x4's mass, built up part by part** (`designs/suv4x4/mass.rs`;
+  each figure says whether it is published or an engineering estimate, with its
+  uncertainty; none was fitted to the kerb, nothing is scaled by a factor). What a
+  body-on-frame mid-size 4x4 has that the unibody sedan lacks or has heavier, each on the
+  part that is it or the nodes where it is: the ladder frame's middle section (+100 kg: a
+  140 kg frame less the horns the unibody's own rails carry, half on each subframe's inner
+  nodes), a 4.0 L V6 (+40), a heavier automatic (+30) and a transfer case (+35) with its
+  skid plate (+6), a front differential and propshaft on the front crossmember (+40) and
+  its skid plate (+10), front CV shafts and brakes (+11 a hub), a solid rear axle's carrier
+  (+25) and tubes, shafts and half-leaves (+18 a hub), 265/75 R16 steel wheels (+10 each),
+  an 80 L tank full (+30) and its skid (+4), the V6's exhaust (+5): +423 kg of mechanical
+  parts. Rock sliders (+20) and the roof rack when fitted (+12) on the shell. Taller doors,
+  a steel hood, flared fenders, steel bumpers and a full-height tailgate (`Physics` closures,
+  +39.3), and the spare wheel on the tailgate when fitted (+32): +526 kg in all.
+  **Measured:** rigged 1,447.7 → 1,974.0 kg (nodes 1,410 → 1,897 kg: the lint's `mass`
+  passes at −1.2 % of 1,920 kg); topology unchanged (539 nodes, 3,509 beams), stability
+  ω·h 1.848 → 1.841. Parked 4 s (`tests/suv4x4_rest.rs`): 0 broken, 0 bent, ride height
+  still within 0.09 mm after 1.5 s, kinetic energy decaying (0.015 J → 0.003 J). The gate's
+  worst drift rose 2.7 → 4.9 mm (the bar is 5 mm): the 15.5 kg front bumper's lower row
+  (`bf_g2`) sags on its bolts; the same row hangs forward after S02 (below). Open. GLB, `.rskin`, `crash.json` and every other design's
+  output byte for byte as before (the look is unchanged: no visible part was added).
+- **(Measurement) The axle split is the sedan lattice's, not an SUV's.** Before 49.6 % front
+  / 50.4 % rear, after 48.7 / 51.3 (the spare, the tailgate and the tank sit behind the rear
+  axle). A front-engined body-on-frame 4x4 is nearer 52-55 % front (engineering estimate);
+  the sedan the 4x4's lattice comes from is itself 49.6 % front, where a front-drive mid-size
+  sedan is about 60 % (estimate). Not retuned: the masses are where the parts are; the
+  inherited layout (engine 0.09 m ahead of the front axle, a rear differential the
+  front-drive Accord does not have) is the open question.
+- **(Fact) The ladder frame is mass only.** The shared part builders have no frame (its
+  rails, crossmembers and rubber body mounts), so its stiffness and strength are not
+  modelled; the unibody lattice carries the load.
+- **(Fact) Strengths were checked, none changed.** The generator derives a member's
+  strength from its section, gauge and grade (`Member::crush_n`, the crash boxes' and
+  rails' deform), never from mass; the mechanical parts' mounts, the hardware and the
+  closures' hinges and latches are literals (the study's, FMVSS for the seats). Heavier
+  nodes only raise the springs the node budget gives (Σk/m). Open: whether the engine
+  mounts (90 kN, set for 170 kg) and the tailgate's hinges and latch (with 54 kg on them
+  now) hold a 2,000 kg car's loads.
+- **(Measurement) A re-massing rule that was not kept.** A shell member's sheet goes with
+  its sheet area at the same gauge, so its nodes could be re-massed by this car's area over
+  the sedan's. On the 4x4 that takes 12 kg off: the shared definition gives its rear pillar
+  (`c_pillar`, the rear header to 0.16 m above the back light's base) 0.014 m² against the
+  sedan's 0.154 m², a 0.14 m pillar where the 4x4's D-pillar stands 1.1 m tall, and its
+  upright A-pillar is shorter than the sedan's raked one. The definition does not describe
+  a two-box body's rear pillar; the shell keeps the sedan's group masses.
+- **(Measurement) S02 with the 4x4 at 2,000 kg** (CPU, 8 runs each of discrete, edge,
+  continuous): crush 0.25-0.27 m, rebound 0.25-0.31 (the 1,448 kg 4x4: 0.33), no energy
+  created; "the crush stays" reads −0.10 to −0.19 m because the car ends longer than it
+  started: the front bumper's lowest row (`bf_g0`-`bf_g4`) ends 0.08-0.18 m ahead of where
+  it began relative to the centre of mass. At the old mass the same measure was 0.000.
+- **(Fact) `crash.json`** (`gen2/crash_zones.rs`, written beside the JBeam by
+  `vg_input::files_with` and `web_files`). This is the crash reference suite's zone map
+  and gauges. Each node's zone comes from what it belongs to, by one rule. A shell node
+  takes its member type's zone (`engine_vehiclegen::crash::member_zone`, checked for
+  every design's members by `engine-vehiclegen/tests/crash_zones.rs`). A mechanical part
+  takes its own `MechPart::zone`, which every part states when it is made. A panel takes
+  `crash_zones::part_zone` (an exhaustive match). Any other body node (shut-line edge
+  nodes, strikers) takes the zone of the nearest shell node. The names are written as the
+  fewest prefixes that give every node its zone (100 % of nodes on all six designs).
+  The gauges are picked from geometry. `tests/crash_zones.rs` (authoring) holds both.
+
+## 23. A heavy vehicle: the 4x2 tractor unit `truck_cab` (2026-11-27)
+
+For the crash reference suite (a truck T-boning a sedan at ~70 km/h, a sedan crushed
+against a parked trailer). Design `designs/truck_cab.rs`; parts `engine-vehiclegen::heavy`
+(ladder frame, beam axles and raycast wheels, cab, front underrun, box parts, mounts: the
+trailer reuses them); rigger `gen2::parts_rig`; tests `engine-softbody-authoring/tests/truck_cab.rs`.
+
+- **(Fact) The class and its published figures.** A European 4x2 tractor of the Renault
+  Trucks T class, from its personalised specification sheet (T High T4X2 13L, model code
+  NLT_10XA036STD00, 17 Sept 2025, renault-trucks.co.uk): wheelbase 3,800 mm, front overhang
+  1,365, rear overhang 825, overall chassis length 5,990; frame width 851 mm (rear),
+  side member height 266 mm and thickness 8 mm; frame top 938–958 mm unladen; fifth wheel
+  1,152 mm over the ground, 675 mm ahead of the drive axle; track 2,109 / 1,854 mm; width
+  over the rear wheels 2,518 mm; cab width 2,534 mm; centre of gravity 1,159 mm behind the
+  front axle and 960 mm up; kerb 8,499 kg = 5,930 front + 2,569 rear (69.8 % front; full
+  AdBlue, 90 % fuel, a 75 kg driver; high sleeper cab 3,845 mm). Front underrun
+  protection: UN R93, its lower edge at most 400 mm over the ground (its test loads,
+  up to 160 kN at a rail's line). Not on the sheet, typical values: flange 90 mm, tyres
+  315/70 R22.5 (1,013 mm) on 9.00 × 22.5 steel wheels, frame steel S500MC-class
+  (500 / 600 MPa).
+- **(Decision) Ours:** a day cab with a standard roof (3.0 m), kerb 7,500 kg at the
+  sheet's split (5,233 / 2,267 kg). Mass budget (kg): cab with interior, glass and
+  driver 1,400; engine, gearbox and cooling 2,000; front axle with springs and steering
+  600; drive axle with air springs 1,000; wheels 2 × 105 front, 2 × 200 (twins) rear;
+  frame 840 (rails' steel 308, cross-members 125, frame-mounted equipment 407); bumper
+  with underrun beam 120; fuel tank 350; batteries/AdBlue/silencer box 400; fifth wheel
+  180. `ballast_kg` adds a stated gross on the fifth wheel.
+- **(Fact) The car rigger cannot rig a ladder-frame vehicle.** `rig::rig_with` (~3,000 lines)
+  lays a unibody lattice on a tube body with doors, hood, boot, fenders and the study's
+  131-node shell. A design made only of defined parts (`MechPart`s, an empty
+  `Structure`) goes to `gen2::parts_rig` instead (`parts_rig::applies`, a hook in
+  `vg_input::rig_only`): the definitions' nodes, masses, beams, mounts and links; springs
+  from the node budget under the step's bound; one closed convex collision hull per
+  colliding part (so a colliding part is convex in its nodes: the frame is two rails, not
+  one part); raycast wheels on `wheel_<corner>` parts; reference nodes on the frame.
+- **(Measurement) The census node budget is too soft for a heavy frame.** At Σk/m 8.5e6
+  (the cars') the truck's whole-car ω·h was 1.50 and the frame parked 6 mm out of shape
+  (18 mm at 10 bays). The step's bound, not the census, is the limit: the parts rig asks
+  for 2.0e7 and the power iteration takes back 15 % (ω·h 1.84). Fewer, heavier stations
+  also help: a chord's EA at the budget grows as the station spacing squared (node mass and
+  length both grow), so the rails have 7 stations (0.95 m) and one diagonal a face, not two.
+  Worst parked drift 18 mm → 4.5 mm.
+- **(Measurement) A part's mount must hold it in all three directions, not only in a
+  plane.** Tanks mounted at one station hinged (15 mm); on two stations with every beam
+  in the stations' planes they slid along the rail at 2 Hz (kinetic energy 0.25 J
+  decaying 10 %/s); fore-and-aft bracket legs between the stations fixed both (0.006 J).
+  Mount beams are at least 0.12 m (`MOUNT_MIN_LEN`; the solver's `MIN_REST`).
+- **(Measurement, the tests)** 160 nodes, 918 JBeam beams (1,330 in the solver), 216
+  collision triangles. Parked: worst drift 4.6 mm, 0 bent, 0 broken, lowest point −0.3 mm,
+  ride height steady to 0.01 mm from 2 to 4 s, kinetic energy peaks per second 0.20 /
+  0.034 / 0.019 / 0.012 / 0.009 J (never rises). Axle loads parked 5,203 / 2,293 kg
+  (69.4 % front; target 5,233 / 2,267). 30 km/h full-width rigid wall (260 kJ): rails
+  shortened 13.1 mm dynamic, 1.4 mm residual, no frame beam broken; bumper 193 mm dynamic;
+  the cab's front reaches the wall (the bumper stands 65 mm proud of it): both front cab
+  mounts (6 beams each) and the right belt rail between the cab's front and door pillars
+  break. Lint: every hard rule passes (coverage p99 0.072 m, ω·h 1.858).
+- **(Fix, an explicit setting) The raycast suspension was sized for the mean wheel load**
+  (`pack::core_plan`: one k and c for every wheel). The truck's front axle carries 1.39 ×
+  the mean, so it parked 38 mm nose-down past its design (`every_design`'s lowest point
+  −38 mm, its tyres drawn into the ground). `Physics::suspension_by_load` (off by default;
+  the truck turns it on) is written as the wheels' `rubbleSuspensionByLoad` and makes
+  `core_plan` size each wheel's spring and damper for its own axle's static load (the lever
+  rule between two axles; the same frequency and damping ratio, so the same sag): lowest
+  point −0.3 mm. With it off the six cars' generated files are byte for byte those of the
+  base (51f90c713) and their `every_design` lines identical.
+- **(Measurement) A mirror-symmetric rig was not given mirror-symmetric springs.** Two
+  causes: the underrun bumper's middle column stood 10 mm off the centre plane (`f64::signum(0.0)`
+  is 1: fixed), and the step's bound (`Car::assign_springs`' power iteration softens the beams
+  carrying the top mode) finds a pair of equal left and right modes as a combination of the
+  two and softened one side more (184 mirrored beams differed; at the census budget, with no
+  softening, 0). The 30 km/h wall then broke the left front cab mount alone. The parts rig now
+  gives each mirrored pair the lower of its two springs (`parts_rig::mirror_springs`: only
+  lower, so the bound holds): 0 differ, and both front mounts break. What still differs left
+  to right in the wall (one belt rail, one of the bumper's two middle beams) is at its
+  threshold: once one of two equal beams breaks the load leaves its mirror, and which goes
+  first is decided by float-level differences (the solver's summation order, the collision
+  hulls' diagonals, which the ear clipping does not mirror; the battery box's 400 kg against
+  the tank's 350 kg). With the masses made equal the same beams break.
+- **(Measurement) The frame's bending strength against the section's.** The published
+  side member, a C 266 × 90 × 8 mm in S500MC (σ_y 500 MPa): A 3,440 mm², I 3.44e7 mm⁴,
+  elastic modulus 2.59e5 mm³ (M_y 129 kN·m), plastic modulus 3.11e5 mm³ (two flanges
+  2 × 720 mm² × 129 mm plus the web 8 × 250² / 4), M_p = σ_y·Z_pl = 155 kN·m a rail. The
+  rigged rail is four chords of σ_y·A/4 = 430 kN at its corners, 0.266 m apart: it yields in
+  bending at 2 × 430 × 0.266 = 229 kN·m, 1.47 × M_p (1.77 × M_y), and breaks at 275 kN·m
+  (σ_u 600 MPa). The four 90 mm section ties (the flanges' width, under the solver's 0.1 m
+  `MIN_REST`) never yield, so the section cannot distort; its webs and diagonals yield at
+  215 kN. A real rail of this section is slender in its flanges (outstand c/t 10.3 against
+  the class-3 limit 14ε = 9.6 at 500 MPa) and buckles locally before M_y. Not changed: chords
+  of M_p / (2 × 0.266) = 292 kN would match the bending but put its axial squash at 1,168 kN
+  against the section's 1,720; a decision for the crash scenes.
+- **(Open)** Twin tyres are one raycast wheel 665 mm wide; the raycast wheel is the
+  loader's 20 kg (the rest of each wheel is on its part's nodes), so its spin inertia is
+  a twentieth of a real truck wheel's. A mesh with two materials' primitives had half its
+  vertices (the other primitive's, in no triangle of this one) counted as paint by the
+  coverage rule; the truck's meshes have one material each.
+- **(Crash zones)** The underrun bumper is `FrontLower`, the cab `Cabin`, axles and wheels
+  `Wheel`; the ladder frame, engine, tanks, battery box and fifth wheel `Other` (a ladder
+  frame has no counterpart among a car body's sections). `crash.json` gauges:
+  wheelbase each side, cab width and height, frame length, front overhang
+  (`parts_rig::gauges`).
+
+## 24. A parked semi-trailer `box_trailer`, its rear impact guard, and a laden tractor (2026-11-27)
+
+For the crash reference's S04 (a sedan under the trailer's rear), S05 (the tractor T-bones a
+sedan) and S06 (a sedan crushed between the tractor and the trailer). Design
+`designs/box_trailer.rs`; new part builders `heavy/guard.rs` (`RearGuard`, `rear_guard`) and
+`heavy/trailer.rs` (`CargoBox`, `RearFrame`, `LandingGear`); tests
+`engine-softbody-authoring/tests/box_trailer.rs`.
+
+- **(Fact) The class and its figures**, the US standard 53 ft dry van (the IIHS underride
+  tests use US trailers; its tandem fits the rigger's four wheels):
+  - length 53 ft (16.154 m), width 102 in (2.591 m), height 13 ft 6 in (4.115 m): the US
+    federal width and the usual height;
+  - kingpin 36 in (0.914 m) behind the front (a Vanguard VXP listing's "36 in pin setting");
+  - a sliding tandem, 49 in (1.245 m) spread (listings: Utility 4000D-X, Vanguard VXP);
+  - 40 ft (12.19 m) from the kingpin to the rear axle (the California kingpin-to-rear-axle
+    limit), so the rear overhang is 3.05 m;
+  - empty 14,000 lb (6,350 kg; a Con-way 53 ft dry-van brochure; 53 ft vans run
+    13,500-15,500 lb, otrucking.com);
+  - floor 50 in (1.27 m) over the ground: *estimate* (47-50 in is usual; a Con-way figure of
+    48.25 in could not be attributed to its label);
+  - tyres 295/75 R22.5 (1,014 mm) twin on 8.25 × 22.5 steel wheels, 1.82 m track: *estimate*;
+  - landing gear 1.70 m behind the kingpin, its legs at ±0.60 m: *estimate*; a pair's static
+    rating about 700 kN (*estimate*, the usual 155,000-160,000 lb).
+- **(Fact) The rear impact guard's rules** (49 CFR 571.223 and 571.224, read 2026-11-27 at
+  law.cornell.edu; 223 as amended in 2022 to CMVSS 223's levels). FMVSS 224: the guard's lower
+  edge at most 560 mm over the ground across its width, measured unladen; its ends within
+  100 mm of the sides and not past them; its rear face at most 305 mm ahead of the rear
+  extremity. FMVSS 223: a horizontal member at least 100 mm high; a forward quasi-static push
+  at 2-9 cm/min; at P1 (3/8 of the guard's width from the centre plane, either side) and at P2
+  (the centre plane), both 50 mm above the guard's bottom, 50,000 N with no more than 125 mm
+  of deflection; a uniform distributed load (a rigid block 203 mm high, wider than the outer
+  supports) of at least 350,000 N, absorbing at least 20,000 J plastically within the first
+  125 mm (or more than 700,000 N without the energy requirement); in every test no load path
+  eliminated. Ours models FMVSS 223/224 as amended (CMVSS 223 has the same 350 kN and 20 kJ;
+  UN R58, Europe's, is not modelled). The pre-2022 FMVSS 223 had other point loads (from
+  memory, not checked against the old text: 50 kN at P1 and P3, 100 kN at P2 with 5,650 J):
+  not used.
+- **(Decision) The guard is the minimally compliant one; nothing in it is a free number**
+  (`heavy/guard.rs` derives each value):
+  - lower edge 0.52 m at design, ends 75 mm in from the sides, rear face 0.10 m ahead of the
+    rear extremity (*estimates* inside the regulation's limits);
+  - the bar: the lightest standard 100 mm square tube whose plastic moment carries P1's 50 kN
+    outboard of a support, 100 × 100 × 6.3 mm in ASTM A500 Grade C (345 / 427 MPa): M_p
+    28.7 kN·m (5 mm: 23.4). Its four chords yield at M_p / (2·d), so the bar yields in
+    bending at the tube's plastic moment; each face's diagonal at the face's plastic shear;
+  - two supports at ±0.70 m (outboard of the rails, *estimate*), each a post (the bar's top to
+    the rails' last station) and a brace (to the station ahead), four beams each: their yields
+    from one statically admissible distribution of the 350 kN (the bar a rigid body on beams of
+    equal EA), each member's beams at its largest share, so the guard collapses at no less than
+    350 kN (the lower-bound theorem); breaking at σ_u/σ_y × yield, the connections
+    capacity-designed (*estimate* of the margin: the regulation only says nothing breaks in its
+    tests);
+  - 100 kg (*estimate*: the bar 44 kg plus supports and brackets).
+- **(Measurement) The guard against FMVSS 223** (`the_guard_carries_fmvss_223s_loads_before_its_attachments_fail`:
+  the trailer held, a kinematic platen at 0.08 m/s, the force the supports' beams hold):
+  | point | at 125 mm | largest before an attachment broke | energy in 125 mm | first break |
+  |---|---|---|---|---|
+  | P1 (50 kN) | 44 kN | 234 kN (none broke in 0.4 m) | 2.8 kJ | none |
+  | P2 (50 kN) | 22.5 kN | 98 kN (none broke in 0.4 m) | 1.4 kJ | none |
+  | uniform (350 kN, 20 kJ) | 464 kN | 604 kN | 48.9 kJ | the left brace at 206 mm |
+
+  Every point carries the regulation's load before an attachment fails (the asserted test).
+  P1 and P2 do not reach 50 kN within 125 mm: the bar's elastic stiffness is the step bound's
+  (§2: a 100 kg bar's light nodes cap its springs; its P2 stiffness is about 180 kN/m where a
+  real 100 × 100 × 6.3 tube simply supported over 1.4 m is 48·EI/L³ ≈ 12 MN/m, about 65 times
+  stiffer). Its strength
+  is real, its stiffness is not; a finding, not a band to widen.
+- **(Measurement) What a moving static box does to a point load.** Pushing a `StaticBox` 0.2 m
+  wide through the bar let the two P1 nodes slip out over its top after 26 mm (the force read
+  4 kN where the bar carries 50). A rigid platen is kinematic: the nodes it reaches are carried
+  with it.
+- **(Measurement) Ringing and drift, fixed in the layout** (each a rule now in the builders):
+  supports under the rails left the bar's ends cantilevered 0.8 m, ringing in plan at 6.7 Hz
+  with about 0.5 % modal damping for tens of seconds after the spawn's 2 cm drop; at ±0.70 m
+  the ends ring at about 3× the frequency and die in about 5 s (the bar's first modes take their
+  damping only from the beams' relative damping). An axle hung from one rail station hinged
+  (19 mm): the hangers reach two. The deck's 10.5 t on floor nodes at the walls only, tied to
+  the rails by near-level beams, left the rails over the tandem 18 mm off the box's line: floor
+  nodes over each rail seat it on the rail's station below (the box's stations now on the rails'
+  0.80 m). The landing gear on the rails alone drifted 18 mm: its brackets also take the floor's
+  nodes over it, and fore-and-aft braces stop the legs swinging as cantilevers. The 250 kg
+  kingpin plate on near-level bolts rocked: it bolts to the floor over the rails too.
+- **(Fix, the shared rigger) A hull face's ear clipping left a node on a triangle's edge.**
+  `parts_rig::hull` clips the best-shaped ear first; on the box's long sides (17 then 21
+  stations of collinear edge nodes) it cut an ear whose new edge ran over another ring point,
+  so one node sat on a triangle's edge (lint `skin_clearance`, 0.00 mm) and the last three
+  points were collinear (a triangle short, an open hole). An ear whose new edge passes over a
+  ring point is not taken (`on_segment`); test `a_long_box_with_collinear_edge_nodes_has_a_closed_hull`.
+  The truck's (and every other design's) generated files are byte for byte as before.
+- **(Measurement, the tests)** 374 nodes, 2,339 JBeam beams (3,547 in the
+  solver), 560 collision triangles, ω·h 1.849; 15,000 kg (nodes 14,920 + four 20 kg raycast
+  wheels). Parked 10 s: 0 bent, 0 broken, lowest point −0.1 mm, box height steady to 0.03 mm
+  from 2 to 10 s, kinetic energy per second 27.5 → 0.08 J (never rising), every node but the
+  guard's under 0.025 m/s at the end (the guard 0.06 m/s); `every_design` worst drift 4.5 mm (the
+  guard bar). Support split parked: the tandem 9,228 kg, the landing gear 5,773 kg, against the
+  lever rule on the design's own centre of mass (3.92 m ahead of the tandem's middle) 9,163 /
+  5,837 kg. Lint: every hard rule passes.
+- **(Finding) The raycast springs are sized for the mean wheel load, and a trailer's wheels do
+  not carry all of it.** `pack::core_plan` sizes every wheel for total/4 (and the per-axle
+  lever rule, `suspension_by_load`, needs exactly two wheel axles carrying everything: on a
+  tandem with the centre of mass 3.9 m ahead it would give a negative load). The tandem
+  carries 61 % of the trailer, so its springs keep 39 % of their 97 mm sag unused and the rear
+  stands about 40 mm high: the guard's lower edge parked is 0.570 m (0.525 m in the template,
+  FMVSS 224 at most 0.560). Proposed fix (engine-softbody `pack.rs`, not in this change): a
+  vehicle standing on non-wheel supports sizes its wheels for their share of the static load
+  (the lever rule between the wheel group and the other supports' line).
+- **(Measurement, not kept) A laden tractor.** The crash reference's templates are a design's
+  defaults, so a ballasted tractor needs a registry entry of its own. `truck_cab_laden`
+  (4,500 kg on the fifth wheel, 12 t, M/m 8.3) rigged and linted clean but failed
+  `every_design`: parked, its frame stood 13.5 mm out of shape at the rear rail (5 mm the bar;
+  cab 9 mm, tanks 9-10 mm), the 2 kHz node budget's soft frame (§23) under 4.7 t on two
+  stations. Not registered; S05 and S06 use `truck_cab` at its kerb (7.5 t, M/m 5.2). The
+  trailer's default is laden (`ballast_kg` 8,650: 15 t gross), since the trailer exists for
+  the crash scenes, and it passes the gate laden.
+- **(Crash zones)** The guard is the trailer's `Rear` (the crash reference reads it as
+  `trailer.zone.rear.*`: its bar's and supports' beams, bent, broken and plastic work); box,
+  rear frame, landing gear, kingpin plate and frame `Other`; axles and wheels `Wheel`.
+  `crash.json` gauges: the tandem's spread (as `wheelbase_left/right`), `kingpin_to_axle` (the
+  kingpin plate's rear edge to the rear axle), `box_width`, `box_height`, `frame_length` and
+  `guard_drop` (the rear sill's lowest node to the guard's: its change in a crash is the guard
+  pushed against the trailer).
+- **(Open)** Brakes: the crash scenes set no inputs, so a parked trailer's tandem rolls free
+  (a parked trailer's spring brakes are on) and only the landing gear's feet grip. The lamps'
+  lens tints are not drawn in the studio renders. The cargo box's walls are mass and stiffness
+  only (no panel to dent: `members` 80 / 160 kN a beam, *estimate*).
+
+## 25. The front crash structure's rules (2026-11-27, `crash-ref/front-fixes`)
+
+The audit [sedan-front-audit.md](sedan-front-audit.md) found the sedan's front 4–9 × its own
+sections in the lattice and proposed six generator changes; the owner approved all six. Each is
+now a rule of the generator, a switch of the design's physics block
+(`engine_vehiclegen::physics::FrontRules`, `"front_rules": {...}`), so a car can be generated
+with any combination and compared with the car before. **With every switch off every design's
+files are byte for byte the earlier ones** (8 designs, 465 files, SHA-256 against the kept
+`~/Development/rubble-artifacts/sections/gen-before-33b57f525/`). The definitions' side is
+`engine-vehiclegen/src/front_rules.rs`, the rigger's `gen2/front_rules.rs`. Every measurement
+below: CPU reference, the generated sedan (`beamng_feel` unless marked), S11/S12 run 0 with edge
+contact, the slow push of the audit; the full tables are the audit's §8.
+
+Tools (from `engine/`): `tools/sections/front_ab.sh TAG [rule ...] [crash=PRESET]` generates the
+sedan with those rules into `out/gen/sedan_<TAG>/` and measures it (lattice cuts, push, S11, S12,
+elastic energy by member); `front_ab.py TAG ...` prints them side by side (`--plot DIR`);
+`front_ab_all.sh` runs the study's variants; `front_hard_rules.sh` the hard rules (8 runs × 3
+contact settings × S11, S12, S01, S02, S08); `front_files.sh` which generated files a rule
+changes on every design; `front_gates.sh` the gates under `RUBBLE_FRONT_RULES` (a measurement
+switch: the designs' default rules for one run). `crash_ref --params design=FILE`,
+`vehicle_gen_rig DESIGN --defaults`.
+
+**25.1 The subframe mounts on the rail at its own corners** (`subframe_mounts_off_crash_box`).
+- **(Fact)** `mechanical::sedan_parts` mounted the front subframe (16 beams a side, 157 kN
+  yield, 400 kN strength) on the crash boxes' rear nodes too (`sh_a2_d*`, `sh_a2_u*`): beams
+  from its front corners 0.38 m forward and up, across the rail's whole first bay, 277 kN a
+  side beside a rail chord of 111 kN (audit §1). A front subframe bolts to the rails under its
+  own corners (`sh_a4_*`, which the mount already lists). The rule takes the crash boxes' rear
+  nodes off the mount's list; the mount keeps its 16 beams among the rest.
+- **(Measurement)** The rails' bay loses 346 kN of yield (subframe–crash box beams 553 → 0 kN,
+  both sides) and the rail's second chord shortens 48 mm by 0.39 m of push (19 mm before). Not as
+  the audit predicted: the push's plateau stays at 520–530 kN from 0.3 to 0.4 m and S11's t_m,
+  crush and peak do not move (restitution 0.342 → 0.322; peak 661 → 721 kN). The rails can
+  shorten now, but the rest of the bay (braces, panels and the never-yielding stops, ~1.9 MN of
+  yield and 1.3 MN of springs across the plane) still holds the front up.
+
+**25.2 The crash box's bay carries the crash box alone** (`crash_box_bay_alone`).
+- **(Fact)** The shell's bracing joins each crash box's front nodes to the radiator support,
+  the rail station behind the box and the upper rail (`shell::lattice_defined`'s nearest-node
+  bracing and the rail chain's skip beam `a1_d`–`a4`): five beams a node at the zone's 18.9 kN,
+  224 kN across the bay against the boxes' own 194 kN. The rule sets every beam with one end on
+  a box's front nodes and the other behind its rear nodes so that together they carry, along the
+  car, [`CRASH_BOX_BAY_BRACE_SHARE`] = 0.10 of the box's chords (equal axial force each;
+  **engineering estimate**: the brackets between a box's front flange and the radiator support
+  fold at a small fraction of the box).
+- **(Measurement)** Braces 224 → 18 kN; the push drops to 254 and 235 kN at 0.2 and 0.3 m (the
+  Camry's first plateau is 200–300 kN); S11 t_m 44 → 53 ms, crush 0.39 → 0.47 m, residual 0.20 →
+  0.29 m, restitution 0.342 → 0.306; S12 restitution 0.48 → 0.33.
+- **(Finding) Those numbers come from a mechanism, not from the box folding.** At 0.39 m of push
+  the crash box's chords are 0.19 m long (rest 0.18) while its front has moved 0.25 m back
+  along the car: the box swings about its rear nodes. Its lattice cell is four nodes in one
+  vertical plane (x = 0.43 m, `structure::unibody`): it has no depth across the car, so only the
+  braces this rule weakens hold it in line. The same swing happens in the car before the rules,
+  later (the box's span along the car reaches 0 at 0.55 m of push; 0.45 m with the braces along
+  the car weakened alone, `FRONT_RULE2_ALONG=0.7`, a measurement). **Proper fix (proposal):** the
+  crash box's cell at its section's four corners (70 × 110 mm, chords on both side walls), so
+  its bending is its own and the braces can be weakened without leaving a hinge
+  (section-matching.md §2: chords at the section's points). It adds 4 shell nodes a side.
+- **(Measurement) It also breaks a hard rule:** S08 with edge contact creates more energy than
+  its bar (340 J) in 5 of 8 runs (up to 2.8 kJ; 0 of 8 before, worst 203 J). That is the edge
+  contact's known energy fault (`crash-reference.md`, S03/S14), which the swinging fronts' edges
+  reach; it stays off until the fault or the cell is fixed.
+
+**25.3 The crash box's stroke** (`crash_box_stroke`).
+- **(Fact)** The rule gives the crash box's four chords `deformLimit` 0.73
+  ([`thin_wall::crush::EFFECTIVE_CRUSH_FRACTION`], *to be verified* for the stroke use) and
+  `deformLimitStress` = their yield, so the force is flat over the stroke (the solver's
+  `min(limit_k.max(tc))`: no 1/L hardening). Defined beams can now carry both
+  (`Car::fixed_limits`, written by `export::jbeam_files`).
+- **(Deviation from the approved design, for the owner.)** The approved rule also asked for
+  chords of at least 0.37 m, so the solver's `MIN_REST` of 0.1 m allows 73 %. The crash box is
+  0.18 m long in its definition (and in the drawn car), and its nodes are its ends: no chord of
+  the box can be 0.37 m without (a) a longer box, which changes the approved look, or (b) moving
+  its rear nodes 0.19 m into the rail, which makes the rail's first bay 0.19 m long (it then
+  loses its own stroke to `MIN_REST`) and gives the box's force to 0.19 m of rail. Neither was
+  built. The chords lock at `MIN_REST`: 0.08 m of stroke (44 %) instead of 0.13 m; the
+  shortfall is 0.05 m a box.
+- **(Measurement)** Small, as the audit expected: the upper chord shortens to 0.115 m by 0.39 m
+  of push (0.128 before), the push's force at 0.3 m 538 → 514 kN; S11 restitution 0.342 →
+  0.355, elastic at the stop 47.3 → 50.2 kJ (not lower: the flat chords lock at their yield,
+  not 1.8 × it, but the box still swings, §25.2). **S08 with edge contact creates 674 J in one
+  of 8 runs** (bar 340 J): a hard rule that held before. Off.
+
+**25.4 Stops in the crush zone yield** (`yielding_stops`).
+- **(Fact)** The rigger's SUPPORT stops and seals (`Role::EdgeStop`, `Role::Bearing`: deform ∞,
+  strength 150 kN) across the bumper cover's, hood's and fenders' seams never yield, so they give
+  back all they hold. The rule gives each such stop ahead of the firewall (its midpoint ahead of
+  the `sh_b1_*` nodes) the yield of **the strongest panel or frame beam at its weaker end**: a
+  stop cannot press harder than the sheet it bears on before that sheet gives way, so the stop's
+  yield comes from the panels' own definitions, not from a new constant. On the sedan it gives
+  2–17 kN (the bumper cover's 6 stops 7.2 kN, the hood's 32 2.1–7.9 kN, each fender's 7
+  7.2–16.8 kN): the audit's "a few kN".
+  Confidence: the rule is a bound by construction; a real clip or rubber stop is weaker still.
+- **(Measurement)** Never-yielding capacity across the crash-box bay 1,606 → 229 kN and across
+  the rails' bay 1,334 → 129 kN; S11 restitution 0.342 → 0.282, elastic at the stop 47.3 → 35.3
+  kJ, t_m 44 → 50 ms, residual 0.20 → 0.24 m; the 4 ms peak 50 → 55 g (the stops no longer
+  cushion the first 10 cm). As the audit expected for the rebound (3–5 kJ less released: 12 kJ
+  less held at the stop).
+
+**25.5 The hood's fold row and the panels' buckling force** (`hood_fold_row`).
+- **(Fact)** A row of hood nodes [`HOOD_FOLD_ROW_M`] = 0.20 m behind its front row (a crush
+  bead's line, 0.15–0.25 m in the audit, *estimate*); its nodes are named `hd_o3*` and the front
+  row becomes `hd_o4*` (5 rows of 5). The hood's and both fenders' beams that run along the car
+  (|cos| ≥ 0.5) are scaled together so the largest cut across the panel carries no more than its
+  sheet's buckling force × the character's panel multiple: Σ over the strips between the panel's
+  lengthwise node lines of σ_y·t·b_e, b_e Winter's effective width
+  (`thin_wall::crush::winter_effective_width`, AISI S100 / EN 1993-1-5 §4.4, confident), each
+  line a stiffener (`engine_vehiclegen::front_rules::panel_buckling_force`). The sheet is an
+  **estimate** (no closure has a defined gauge yet): mild steel 180 MPa at 0.7 mm, the hood two
+  skins (outer and inner: 2 × 0.7 mm over 1.6 m² is 17.6 kg against the design's 17.9 kg), a
+  fender one. A thin strip keeps about b_e ≈ 1.9 t √(E/σ_y) ≈ 44 mm whatever its width: the
+  hood's four 0.33 m strips carry 44 kN (× 2 in `beamng_feel`: 89 kN against the 272 kN the
+  lattice held), a fender's one 0.23 m strip 5.5 kN (11 kN against 151 kN).
+- **(Measurement)** Hood and fenders across the crash-box bay 401 → 92 kN; S11 restitution 0.342
+  → 0.247 (the only rule alone that meets the cited ≤ 0.25 in run 0), elastic at the stop 30 kJ,
+  t_m 49 ms, residual 0.25 m, the cabin's share of the plastic work 6.1 % → 1.5 % and the front
+  door opening's change at the peak 151 → 97 mm (the firewall-to-cabin span shortens 36 mm by 0.39
+  m of push, 109 mm before): the panels no longer push the cabin. The audit expected "little in
+  S11 (the hood lifts)": the hood and fenders together were a larger share than that. The rest
+  pose's collision surface and the drawn car do not change (`crash_outlines` stills, the GLB
+  byte for byte; the skins `.rskin` do, they bind the new nodes).
+
+**25.6 The crush members at crash rate in `real_crash`** (`crush_from_section`).
+- **(Fact)** With the character's front multiple at 1 (`real_crash`), the crash boxes' and
+  front rails' chords take their section's mean crush force × the crash-rate factor
+  (`engine_vehiclegen::front_rules::crash_rate_factor`: `thin_wall::crush::dynamic_factor` at
+  [`CRASH_RATE_SPEED`] = 15.6 m/s, the Camry deck's C = 8,000 s⁻¹, p = 8): ε̇ = 0.33 V/C = 57 s⁻¹
+  (the 0.33 is *to be verified*), × 1.54 for both (70 × 110 mm, C 0.09 m): crash box 45.4 → 69.9
+  kN, rail 61.6 → 94.8 kN. `beamng_feel`'s 1.8 stays (the owner's choice, §13), and the rule
+  changes nothing in it (the generated files are byte for byte the same). The solver has no rate
+  law, so the rate is fixed at the NCAP speed: a slower crash sees the 56 km/h force.
+- **(Measurement, `real_crash`)** S11 restitution 0.235 → 0.225, crush 0.480 → 0.477 m, peak 508
+  → 519 kN; the push's chords crush as before. The rear rails are not included (not measured).
+
+**25.7 Not as the audit predicted, and what is left.**
+- The plateau after the crash boxes did not fall to 200–300 kN with the subframe's mounts alone;
+  it fell with the bay's braces (§25.2), by a mechanism. With rules 1, 4 and 5 (those whose
+  crash box does not swing early) the push is 363–527 kN from 0.2 to 0.4 m.
+- **The engine never reaches the firewall** in any variant (S11: 0.22–0.25 m left), so the
+  Camry's 830–920 kN peak at 30 ms has no counterpart; the front still stops the car at 0.43–0.49
+  m (Camry 0.66–0.69). The audit's item 8 (the engine's place) is next, with the crash box's
+  four-corner cell (§25.2).
+- **The crash box swings in every variant** (§25.2): its cell is planar. This is the largest
+  remaining defect of the front and blocks rules 2 and 3.
+- Unverified: the folding coefficient 0.33 V/C, the 0.73 stroke fraction, the closures' sheet
+  (gauge, grade, skins), the brace share 0.10 and the fold row's 0.20 m are estimates; one S11
+  run per variant in the tables (8 runs in the hard-rule tables).
+
+**25.8 Defaults (decided from the measurements, 2026-11-27): every rule stays off.** The bar
+was the coordinator's: a rule is on by default only if, alone and with the others, it holds
+every hard rule (`deciding-tradeoffs`) and every gate that passed before. None does:
+
+| rule | breaks (held before) | before → with the rule |
+|---|---|---|
+| 1 subframe mounts | `every_design` (parked drift ≤ 5 mm) | the 4x4's front bumper row `bf_g2` 4.9 → 5.5 mm (the stability bound re-spreads the springs; the row was 0.1 mm under its bar, §22) |
+| 2 bay alone | no energy created, S08 edge | 0 of 8 → 5 of 8 runs over 340 J (up to 2.8 kJ); and the box swings (§25.2) |
+| 3 stroke | no energy created, S08 edge | 0 of 8 → 1 of 8 (674 J) |
+| 4 yielding stops | paint inside the other car, head 60 pressed (`gen_sedan_paint`, bar 50 mm) | 21 → 53 mm (head 100: 61 → 117 mm, already failing) |
+| 5 hood row, panels | paint, head 30 pressed (bar 10 mm from 0.3 s) | 8 → 21 mm; S08 continuous "turns the same sense" (angular momentum) 0 → 1 of 8 |
+| 6 crash rate | `real_crash` only: momentum along and across the road, S08 edge | 0 → 1 of 8 each (it also removes `real_crash`'s own energy creation: S11 edge 717 J and S08 discrete 387 J before) |
+
+What each gains is in the audit's §8 (rule 5 alone: S11 restitution 0.342 → 0.247, the S02 hood
+folds; rule 4: paint side 60 pressed 16 → 2 mm; rule 5: paint side 90 55 → 22 mm). Every
+failure above is either the solver's (the edge contact's energy, the paint's binding to a
+collision skin that now folds more) or a margin that was 0.1 mm from its bar; none is fixed here
+by working around it. Next, in order: the crash box's four-corner cell (§25.2), which rules 2
+and 3 need; the paint's guard in the folded hood (rule 5) and the softer seams (rule 4); the
+4x4's bumper row (rule 1, §22's open item).
+
+## 26. The crash box as a closed cell (2026-11-27, `crash-ref/crash-box-cell`)
+
+The owner's decision after §25: rebuild the crash box's lattice cell as a box first, then
+re-measure the six rules. The rule is a switch like them, `crash_box_cell`
+(`gen2/crash_box_cell.rs`, `engine_vehiclegen::front_rules::impact_beam_on_crash_box_corners`);
+off, every design's files are byte for byte those of `33b57f525` (465 files, checked after each
+change).
+
+**26.1 The cell.**
+- **(Fact)** Each crash box end gets a node at every corner of its 70 × 110 mm section: the
+  definitions' nodes (`sh_a1_u*`, `sh_a1_d*`, `sh_a2_*`, on the rail's lane) move 35 mm to the
+  outboard corners and an inboard pair is added (`sh_a1_ui*`, `sh_a1_di*`, `sh_a2_ui*`,
+  `sh_a2_di*`): 4 more shell nodes a side, 139 in all (study rule 1: 110–140). Each corner pair
+  shares its node's group mass (A1 3.5 → 2 × 1.75 kg, A2 4.0 → 2 × 2.0), so the car's mass and
+  centre of mass do not move. A side's cell: four corner chords; each end face closed (four edges,
+  both diagonals); one diagonal on each long face (outboard, inboard, top, bottom): it carries
+  axial load, bending about both axes and torsion. Every other beam between two of its eight
+  nodes is removed; the springs are fitted to the node budget again (`shell::budget`). The front
+  impact beam mounts on all four front corners (its 8 beams a side kept).
+- **(Decision, from section-matching.md §2 rule 3, "by role") It matches the axial mean crush
+  force.** A crash box is loaded along its axis, so the cell's axial yield, the four chords plus
+  the long faces' diagonals along the car, is the section's P_m (`Member::crush_n`,
+  Abramowicz–Jones, 45.4 kN) × the character's front multiple (× the crash rate with rule 6 in
+  `real_crash`). The diagonals keep the zone's yield (`Zone::CrashBox`, 5 kN × 1.8 = 9 kN, as the
+  planar cell's), 32.1 kN along the car together; the chords take the rest, 4 × 12.4 kN
+  (`beamng_feel`).
+- **(Consequence) Its bending is under the section's**, as section-matching.md §2 says corner
+  chords at P_m must be: about a horizontal axis the chords' 2·F·h = 2 × 12.4 × 0.11 = 2.7 kN·m
+  plus the top and bottom diagonals' ~0.9 kN·m, ~3.6 kN·m, against the section's σ_y·Z = 340 MPa ×
+  19,979 mm³ = 6.8 kN·m (9.6 kN·m as the same character's gauge, 1.8^0.6). A pin-jointed cell
+  cannot have the wall's shear strength without the axial capacity that comes with it: with the
+  long faces' diagonals at the walls' shear yield (τ_y·b·t / sin θ, `CELL_DIAG_SHEAR=1`, a
+  measurement) they carry 382 kN along the car, 4.7 × P_m.
+- **(Fact) The rail's first bay from the box's four rear corners.** With the closed box on the
+  rail's single chord (`sh_a2_d*` → `sh_a4_*`) the box turned about its rear end; the rule makes
+  that bay a pyramid from the four rear corners to the rail station behind them, together the
+  rail's P_m × the multiple (4 × 28.4 kN).
+
+**26.2 Does it fold? (Measurement, the slow push, the box's span along the car against its
+chords' lengths, m.)**
+
+| variant | 0.1 m: span / chords (m) | 0.2 m: span / chords (m) | 0.3 m: span / chords (m) | 0.4 m: span / chords (m) | 0.5 m: span / chords (m) | 0.6 m: span / chords (m) | 0.7 m: span / chords (m) |
+|---|---|---|---|---|---|---|---|
+| off | 0.179 / 0.177, 0.179 | 0.173 / 0.173, 0.173 | 0.123 / 0.138, 0.125 | 0.078 / 0.129, 0.113 | 0.010 / 0.142, 0.147 | -0.000 / 0.143, 0.151 | -0.000 / 0.144, 0.151 |
+| cell | 0.178 / 0.178, 0.178 | 0.169 / 0.173, 0.169 | 0.119 / 0.145, 0.126 | 0.055 / 0.129, 0.119 | 0.000 / 0.135, 0.125 | -0.000 / 0.137, 0.125 | -0.000 / 0.146, 0.141 |
+| cellshear | 0.176 / 0.179, 0.176 | 0.167 / 0.169, 0.167 | 0.133 / 0.147, 0.137 | 0.095 / 0.125, 0.109 | 0.006 / 0.088, 0.093 | 0.001 / 0.092, 0.099 | 0.003 / 0.090, 0.100 |
+| cr1 | 0.178 / 0.178, 0.179 | 0.172 / 0.174, 0.172 | 0.136 / 0.151, 0.138 | 0.096 / 0.137, 0.119 | 0.001 / 0.148, 0.133 | 0.000 / 0.165, 0.127 | 0.000 / 0.167, 0.127 |
+| cr2 | 0.178 / 0.178, 0.178 | 0.130 / 0.180, 0.176 | -0.091 / 0.184, 0.189 | -0.093 / 0.190, 0.185 | -0.101 / 0.189, 0.184 | -0.100 / 0.185, 0.192 | -0.095 / 0.184, 0.194 |
+| cr3 | 0.178 / 0.178, 0.178 | 0.169 / 0.173, 0.169 | 0.117 / 0.143, 0.124 | 0.051 / 0.116, 0.107 | -0.002 / 0.120, 0.110 | -0.002 / 0.122, 0.110 | -0.002 / 0.122, 0.111 |
+| cr4 | 0.178 / 0.178, 0.178 | 0.165 / 0.169, 0.166 | 0.100 / 0.136, 0.124 | 0.060 / 0.137, 0.132 | -0.000 / 0.143, 0.133 | -0.000 / 0.144, 0.133 | -0.000 / 0.147, 0.139 |
+| cr5 | 0.178 / 0.178, 0.178 | 0.168 / 0.169, 0.168 | 0.098 / 0.135, 0.124 | 0.000 / 0.134, 0.127 | 0.000 / 0.134, 0.127 | -0.000 / 0.136, 0.127 | -0.000 / 0.139, 0.141 |
+| cc12 | 0.178 / 0.178, 0.178 | 0.132 / 0.179, 0.176 | -0.089 / 0.181, 0.188 | -0.099 / 0.188, 0.183 | -0.112 / 0.189, 0.182 | -0.115 / 0.187, 0.184 | -0.135 / 0.185, 0.187 |
+| cc123 | 0.178 / 0.178, 0.178 | 0.134 / 0.179, 0.176 | -0.085 / 0.183, 0.190 | -0.098 / 0.189, 0.186 | -0.103 / 0.187, 0.185 | -0.103 / 0.188, 0.185 | -0.109 / 0.188, 0.185 |
+| cc1234 | 0.178 / 0.178, 0.178 | 0.140 / 0.180, 0.176 | -0.078 / 0.183, 0.189 | -0.098 / 0.185, 0.187 | -0.103 / 0.184, 0.186 | -0.099 / 0.183, 0.185 | -0.099 / 0.182, 0.183 |
+| cc12345 | 0.178 / 0.178, 0.178 | 0.148 / 0.180, 0.176 | -0.078 / 0.185, 0.183 | -0.093 / 0.185, 0.183 | -0.096 / 0.184, 0.182 | -0.096 / 0.184, 0.182 | -0.095 / 0.183, 0.182 |
+| call | 0.178 / 0.178, 0.178 | 0.148 / 0.180, 0.176 | -0.078 / 0.185, 0.183 | -0.093 / 0.185, 0.183 | -0.096 / 0.184, 0.182 | -0.096 / 0.184, 0.182 | -0.095 / 0.183, 0.182 |
+| rc_cell | 0.179 / 0.178, 0.179 | 0.160 / 0.166, 0.160 | 0.084 / 0.115, 0.103 | 0.037 / 0.107, 0.103 | -0.000 / 0.113, 0.120 | -0.000 / 0.121, 0.122 | -0.007 / 0.129, 0.147 |
+| rc_cr6 | 0.178 / 0.178, 0.178 | 0.163 / 0.171, 0.164 | 0.098 / 0.150, 0.131 | -0.011 / 0.163, 0.146 | -0.028 / 0.168, 0.158 | -0.029 / 0.172, 0.167 | -0.027 / 0.173, 0.169 |
+| rc_call | 0.178 / 0.179, 0.178 | 0.127 / 0.180, 0.177 | -0.069 / 0.181, 0.181 | -0.091 / 0.183, 0.181 | -0.093 / 0.183, 0.180 | -0.087 / 0.183, 0.180 | -0.085 / 0.183, 0.179 |
+
+**No. The box still turns:** at 0.5 m of push its front and rear nodes are both at the wall's
+face (span 0) while its chords are 0.13 m long. The closed cell keeps its section (chords 0.12–
+0.15 m, not stretched) and turns as a whole, front corners 0.11 m down and 0.06 m outboard of its
+rear corners: a bending collapse of the box and the rail's first bay at a few kN·m (26.1), not a
+hinge of a flat cell. With the diagonals at the walls' shear (`CELL_DIAG_SHEAR=1`) it turns the
+other way (up), at the same depth. What drives it (measured): the impact beam slides off the
+boxes' ends (beam to box front +28 mm at rest, −80 mm by 0.45 m), so the wall loads the boxes'
+corners eccentrically. A crash box folds axially only while the bumper beam stays square on its
+front plate and the rail behind it is stiff in bending; ours has a rail of one chord (§25) and a
+bumper beam on mounts that yield at 20 kN. **Next (proposals, not built):** the rail's own
+four-corner cell to the firewall (6 more nodes a side) and the bumper beam's mount to the box's
+plate as a stiff joint, then this cell again.
+
+**26.3 The cell with the six rules (S11 run 0, edge).** Alone the cell makes the front stiffer:
+the new nodes take the shell's nearest-node bracing too (braces across the bay 224 → 298 kN),
+S11 restitution 0.342 → 0.346, peak 661 → 704 kN, the cabin's plastic share 6 % → 10 %. Rule 5's
+gain disappears with it (0.247 alone, 0.358 with the cell); rule 2's mechanism stays (the box
+turns from 0.2 m). Full tables: the audit's §9.
+
+**26.4 Stroke within the approved geometry (rule 3; Fact and arithmetic, nothing changed).** The
+box is 0.18 m long in its definition and in the drawn car; its chords run from its front plate to
+its rear plate, so the cell does not lengthen them. The solver keeps every JBeam beam's rest at
+`MIN_REST` = 0.1 m or more (`explicit_beams.rs`, and in the CPU JBeam extension and four Slang
+kernels: `explicit_beams_beam_phase`, `_jbeams` twice, `_centred`); it came with the solver
+(785e5c91a, "a beam yielding in compression keeps at least this rest length"), with no stated
+reason; the evident one is that a beam shorter than a few steps' travel can be passed through
+(its direction flips at zero length).
+
+| option | crash box stroke (of 0.131 m at 73 %) | what changes | cost, risk |
+|---|---|---|---|
+| leave it | 0.080 m (44 %) | nothing | 0.051 m a box unused: at 82 kN 4.2 kJ a box, 8.4 kJ of S11's 177 kJ (4.7 %) goes elsewhere (the rails, the cabin) |
+| `MIN_REST` a setting: engine-wide 0.05 m, or per beam (a JBeam key) | 0.131 m (73 %, the `deformLimit` then binds) | the solver and its kernels (5 places), bit for bit CPU = GPU | the explicit bound depends on k/m, not the rest length: ω·h unchanged at 2 kHz. Pass-through: at 56 km/h a node moves 7.8 mm a step, a closing pair ≤ 16 mm: 0.05 m is 3 steps (0.1 m is 6); contact's 2 cm range: nodes 5 cm apart stay outside it. A rest under 0.05 m (`deformLimit` 0.73 on a 0.18 m beam is 0.049) needs the floor at most 0.048 m |
+| a longer physics member: the box's rear corner nodes 0.19 m into the rail (chord 0.37 m) | 0.131 m with `deformLimit` 0.35 (or 0.27 m at 0.73: twice the box's) | the rail's first bay 0.38 → 0.19 m, its stroke 0.28 → 0.09 m | the drawn car stays (physics nodes only); 0.19 m of rail then crushes at the box's force or not at all: the front's travel is the same, its force order is not the car's |
+| the box's front nodes on the impact beam's rear face | none: the beam's rear face is the box's front plate (z within 1 mm) | – | – |
+
+Hard rules on 8 runs × discrete/edge/continuous × S11, S12, S01, S02 (the 4x4), S08, judged by
+`crash_reference::verdict` (`crash_verdict`; known failures listed in the scenarios do not fail,
+new ones do; `off` is ok everywhere). Variants with one file are S08 edge only, the setting where
+the edge contact's energy fault shows:
+
+| variant | settings judged | new failures (scenario, setting: criterion, runs) | known failures that now pass in every run |
+|---|---|---|---|
+| off | 15 | none | – |
+| r1 | 15 | S08 continuous: turns the same sense as the other 2/8 | – |
+| r2 | 1 | S08 edge: no energy created 5/8 | – |
+| r3 | 1 | S08 edge: no energy created 1/8 | – |
+| r4 | 15 | none | S08 continuous: the common centre of mass stays still |
+| r5 | 15 | S08 continuous: turns the same sense as the other 1/8 | S08 continuous: the common centre of mass stays still |
+| all | 15 | S08 edge: no energy created 1/8 | S08 continuous: the common centre of mass stays still |
+| c12 | 1 | S08 edge: no energy created 5/8 | – |
+| c123 | 1 | S08 edge: no energy created 8/8 | – |
+| c1234 | 1 | S08 edge: no energy created 3/8 | – |
+| c12345 | 1 | S08 edge: no energy created 1/8 | – |
+| rc_off | 15 | S08 continuous: momentum across the road 2/8, S08 continuous: turns the same sense as the other 5/8, S08 discrete: momentum along the road 1/8, S08 discrete: no energy created 2/8, S11 discrete: no energy created 1/8, S11 edge: no energy created 1/8, S12 continuous: no energy created 1/8 | S11 discrete: restitution within the 56 km/h sedan fleet's; S11 edge: restitution within the 56 km/h sedan fleet's |
+| rc_r6 | 15 | S08 continuous: momentum across the road 1/8, S08 continuous: turns the same sense as the other 5/8, S08 edge: turns the same sense as the other 3/8 | – |
+| cell | 15 | S08 continuous: momentum across the road 2/8, S08 continuous: turns the same sense as the other 2/8, S08 edge: turns the same sense as the other 1/8 | – |
+| cr1 | 1 | none | – |
+| cr2 | 1 | S08 edge: turns the same sense as the other 2/8 | – |
+| cr3 | 1 | none | – |
+| cr4 | 1 | S08 edge: no energy created 2/8 | – |
+| cr5 | 15 | none | S08 continuous: the common centre of mass stays still |
+| call | 15 | none | S08 continuous: the common centre of mass stays still |
+
+With the cell, rules 2 and 3 no longer create energy in S08 edge (worst 296 and 69 J against 2.8
+kJ and 674 J without it); rule 4 still does (2 of 8). The cell alone fails S08's own laws in 2 of
+8 continuous runs (momentum across the road, 540 N·s against the 450 bar) and its "turns the same
+sense" in 3 runs; with rule 5 or with every rule on, S08 holds every criterion in every setting.
+S08's laws are chaotic in our runs (the same variant's run-by-run spread decides them), so the
+one-rule-at-a-time standard reads them run by run.
+
+Gates (`front_gates.sh`, `RUBBLE_FRONT_RULES`; `gen3_rig` on the generated sedan), before / the
+cell alone / all seven switches:
+
+| test | before | cell | all seven |
+|---|---|---|---|
+| `engine-vehiclegen` lib (63), `crash_zones`, `mechanical`; authoring `crash_zones`, `truck_cab`, `box_trailer`, `sedan_energy` (6), `crash_invariants` (9), `rig_export` (2), `skin_lint` (3), `paint_binds_skin` (1) | pass | pass | pass |
+| `every_design` (≤ 5 mm parked, nothing bent) | pass (4x4 `bf_g2` 4.9 mm) | pass | pass |
+| `generated_vehicle_lint` | the two listed failures | the same rules on the same designs, every line identical | the same two tests fail; inside them (rule 5's hood row and triangles): Mach 1 skin winding 4 → 6 edges (`bb_o10-11`, `bb_o15-16`), Mach 1 gasser inward-facing triangles 54 → 56, the 4x4's contacter pairs inside the contact range 21 → 23, more open edges on the Mach 1s and the 4x4 (holes 1 each, as before) |
+| `gen3_rig::rest_fidelity_at_spawn_and_parked` (≤ 1 mm, ≤ 1°; fails before) | spawn 0.105 mm / 0.05°, parked 0.065 mm / 1.090° | 0.105 mm / 0.05°, 0.065 mm / 1.110° | parked 0.065 mm / 1.097° |
+| `gen_sedan_contact` | the six listed failures | the same six | the same six |
+| `continuous_contact` | the three listed | the same three | the same three |
+| `gen_sedan_paint::accept_head_30_pressed` (10 mm from 0.3 s) | pass, 8 mm | pass, 2 mm | pass |
+| `gen_sedan_paint::accept_head_60_pressed` (50 mm) | pass, 21 mm | pass, 14 mm | pass |
+| `gen_sedan_paint::accept_side_90` (listed failing) | fails, 55 mm | **passes**, 48 mm | **passes** |
+| `gen_sedan_paint::accept_side_60_pressed` (listed failing) | fails, 16 mm | **passes**, 0 mm | **passes** |
+| `gen_sedan_paint::accept_head_100` (listed failing) | fails, 61 mm | **passes**, 32 mm | fails |
+| `gen_sedan_paint::own_paint_ends_apart` (listed) | fails | fails | fails |
+
+The visual mesh: every design's `.glb` byte for byte the same with the cell (and with every
+rule); the collision surface at rest is the same in the stills (`stills_S11_side_off_vs_cell.png`);
+the skins change (`.rskin`: the body binds the new nodes) and the rest fidelity holds as before.
+
+**26.5 Defaults.** **Every switch stays off by default, the cell included.** The standard (the owner's): on only if,
+alone and together, it holds every hard rule and gate that held before.
+
+| switch | alone: what stops it | category |
+|---|---|---|
+| `crash_box_cell` | S08 continuous: momentum across the road 2/8 (540 N·s, bar 450) and "turns the same sense" 2/8; S08 edge "turns the same sense" 1/8. And it does not do what it is for: the box still turns (§26.2) | (c) S08's own laws (momentum, the yaw symmetry), not the edge energy fault |
+| 1 subframe mounts | `every_design`: the 4x4's bumper row 5.5 mm (bar 5); S08 continuous "turns the same sense" 2/8 | (c) |
+| 2 bay alone | S08 edge no energy created 5/8 (2.8 kJ) | (a) the edge contact's energy fault |
+| 3 stroke | S08 edge no energy created 1/8 (674 J) | (a) |
+| 4 yielding stops | paint, head 60 pressed 53 mm (bar 50) | (b) the owner's paint limits |
+| 5 hood row, panels | paint, head 30 pressed 21 mm (bar 10); S08 continuous "turns the same sense" 1/8 | (b) and (c) |
+| 6 crash rate | `real_crash` only: S08 continuous momentum across 1/8, "turns the same sense" (edge 3/8) | (c) (`real_crash` before the rule already fails S08's and S11's laws: momentum, energy) |
+
+**Together:** the cell with rule 5, and all seven switches on, hold every hard rule in all 15
+settings and every gate that held before (and three listed paint failures pass with the cell;
+side 90 and side 60 pressed with all seven). The one-at-a-time standard still keeps them off,
+because the cell alone fails S08's momentum in 2 of 8 continuous runs: those laws are decided run
+by run by chaotic two-car contact, so a set can pass where its members fail. That is a conflict
+the rule does not order: the owner's call. **All seven together** measure (S11 run 0): t_m 54.5
+ms, crush 0.507 m, restitution 0.315, residual 0.307 m, peak 535 kN at 40 ms; S12 t_m 66 ms,
+restitution 0.301 (Camry 69–75 ms, 0.11–0.15). The cell is necessary for rules 2 and 3 (their
+energy creation goes away with it) but not sufficient for the box to fold.
+
+**If the owner switched a set on, what would have to change** (none was changed here):
+`tests-expected-failures.txt` loses `gen_sedan_paint::accept_side_90` and `accept_side_60_pressed`
+(they pass; with the cell alone `accept_head_100` too); S08's known failure "the common centre
+of mass stays still" in continuous contact passes in every run with rules 4 or 5 and with all
+seven (`crash_verdict`: "remove the entry"); in `real_crash` without rule 6, S11's discrete and edge
+restitution known failures pass; the scenario matrix's car (`out/gen/sedan_new`), its saved
+states and the portable fixtures, the site's `__mods/*_new`, and the crash reference's
+`crash-reference.md` §4.3 rows are regenerated; the generated vehicles' JBeam and `.rskin` files
+change (the `.glb` does not).
+
+## 27. The front load path from the Camry's (2026-11-27, `crash-ref/front-load-path`)
+
+The owner's decision after §26: stop adding switches on the old lattice; read how a real car's
+front is connected and design the load path. Full account: [front-load-path.md](front-load-path.md).
+
+- **(Fact, the 2012 Camry's deck)** The crash box is the rail's own front (92 × 163 mm, 1.7 mm,
+  0.205 m, gauge steps to 2.06 and 2.65 mm behind it); the bumper beam (B-section 61 × 116, 1.16 mm,
+  1300 MPa) is **bolted** (three a side) to a short box bracket on it; the subframe hangs under the
+  rail just behind the crash zone and under the toe pan at the kick-down; the upper rail is its own
+  thin member to the A-pillar; the rail ends at the firewall and continues under the floor. Free
+  distances: beam to engine 0.337 m, engine to firewall 0.249 m. The members through the calculator
+  reproduce the tests' sequence (first plateau ≈ 295 kN from the two crash zones and upper rails,
+  the engine's peak at 0.40–0.43 m, the second at the firewall at ≈ 0.62 m).
+- **(Fact) What the generator lacked**: a planar bumper beam on 20 kN mounts to the box's two lane
+  nodes; a single-chord rail; the subframe mounted on the crash box, the apron and the radiator
+  support; braces across every bay; engine stops that load the block after 10 % of their length; the
+  engine 0.08 m further back than the Camry's proportion (drawn: not moved).
+- **(Rule) `front_rules.load_path`**, one switch (off: every file byte for byte as before; on: no
+  `.glb` changes): closed four-corner cells from the box to the firewall, each bay at its section's
+  P_m, flat, end faces held in shape, diagonals at most a quarter; nothing else across a bay above
+  the brace share; the beam on a bolted plate on the box's four front corners; the subframe on the
+  rail stations above its corners; the upper rail at its own section; rules 1, 4, 5 called; the
+  engine's stops engage at the block's gap. `LOAD_PATH_STEPS` builds steps one at a time.
+- **(Measurement)** S11 run 0: t_m 44 → 73 ms (Camry 71–76), crush 0.39 → 0.70 m (0.66–0.69),
+  residual 0.20 → 0.54 m (0.55–0.58), mean deceleration 35.9 → 21.7 g (21.0–22.7), restitution
+  0.342 → 0.246 (0.06–0.10), peak 661 kN at 20 ms → 491 kN at 44 ms (830–920 at 30 ms). S12 is now
+  too soft (t_m 99 ms, crush 0.55 m against 69–75 ms and 0.48 m).
+- **(Finding) The cells turn, they do not fold.** Each bay shortens in order and the beam stays on
+  the boxes, but a bay loses its span while its chords keep their length: a pin-jointed cell
+  crushing at its section's P_m has no bending reserve (every chord at its yield), where the real
+  section folding at ≈ 0.3 of its squash keeps most of σ_y·Z (Camry crash zone 16.9 kN·m against the
+  cell's ≈ 4.5). Any eccentricity (the subframe at `a4`, the kick-down at `a5`) turns it. Fixing
+  that needs the solver's beam law (a compressive yield below the tensile, or a peak then a plateau)
+  or many more nodes: the owner's decision.
+- **(Measurement) Hard rules**: S08 edge creates 1.45 kJ in 1 of 8 runs and S12 continuous 107 J in
+  1 of 8 (bars 340 and 89 J): **off by default**.
+
+## 28. A lattice rail buckles before it folds (2026-11-27, `crash-ref/rail-content`)
+
+Full account: [beam-yield-law.md](beam-yield-law.md) §9 (`front_fold`, `tools/beam-law/fold.sh`).
+
+- **(Measurement)** With load path + crush law, no crush cell yields in any mode in S11 or S12:
+  the rail's moment at `a4` reaches 11 % of its collapse moment, its axial force 38 % of its peak.
+  The bays shear, turn and yaw elastically (span −0.07 to −0.26 m, chords within 2 cm of rest);
+  the subframe's load at `a4` is moderate (20–46 kN). The §27/§5.3 hypothesis (a bending hinge at
+  the subframe station) is refuted.
+- **(Rule, not a fix) Judge a lattice member by its stiffness against its strength**, not by its
+  strength alone: the elastic rotation to its collapse moment, M_c/(k·h²), and its shortening to its
+  peak, P/k, must be small (a steel rail: 0.02 rad, 0.6 mm). The sedan's rail cell: 0.9 rad and
+  52 mm, because the chords' k (1.3 MN/m, set by the 2 kHz node budget) is 69 × below E·A/4/L. A
+  member whose lattice buckles as a whole below its crush force will not fold whatever its yield
+  law; check this before tuning yields.
+- **(Measurement) What content cannot do**: Camry sections (the moment and the lever grow
+  together), the chords' share of the budget (k × 2 at most), compression-strong face diagonals
+  (the bays then turn whole), no first-buckle peak (the boxes fold 4–5 cm, still turn): none folds a
+  rail bay. The rear rail as cells was not built (no nodes behind `a5`; it cannot change the
+  above). Folding needs a solver or cost decision (implicit cell modes, sub-stepping, or heavier
+  or more stations).
+
+## Changelog
+
+- 2026-11-27: section 28, the lattice rail buckles before it folds (measured mode by mode; content does not reach it).
+- 2026-11-27: section 27, the front load path read off the Camry and built behind one switch (measured; the cells turn; off).
+- 2026-11-27: section 26, the crash box as a closed cell (built, measured: it still turns; the six rules again; stroke options; defaults).
+- 2026-11-27: section 25, the front crash structure's rules (six switches, measured alone and together; defaults; the crash box's planar cell).
+
+- 2026-11-27: section 24, the parked 53 ft dry van `box_trailer` (sources, the FMVSS 223/224 guard and its strength test), the laden tractor, the hull's ear fix.
+- 2026-11-27: section 22, the 4x4's mass built up part by part (1,410 → 1,897 kg of nodes; the lint's `mass` passes), the axle split, strengths checked, S02 at the new mass.
+- 2026-11-27: section 23, the heavy tractor `truck_cab`, the parts-only rigger, published figures.
+- 2026-11-27: section 22, the 4x4's kerb (2000 kg, the Xterra's) and why the rigged mass stays 1410 kg; `crash.json`.
+
+- 2026-11-27: section 20, glass binding: a pane interpolates its frame (the 4x4's windscreen spike).
+- 2026-11-27: section 19, two coplanar overlaps fixed in the rigger (a hull face's inside point, a quad's second diagonal).
 - 2026-11-24: section 18, adding a vehicle (the registry, variant or standalone, what the rigger needs, the gate); mach1_gasser (pose, per-axle wheels) and suv_4x4 registered.
 - 2026-11-16: section 17, dark patches in a crushed car's paint (closed solids' back faces).
 - 2026-11-14: section 16, hinges that snap instead of bending.
@@ -326,3 +1264,85 @@ A design is one Rust file in `engine/crates/engine-vehiclegen/src/designs/` plus
 - 2026-11-12: first version.
 - 2026-11-12: linked the BeamNG structure study (`beamng-structure-study.md`): every node at Σk/m ≈ 7–10e6 s⁻² (whole-car ω·h 1.80–1.90), the 131-node shell specification and 24 lint rules.
 - 2026-11-13: section 12, the body rebuilt from definitions (structure, mechanical parts, shell lattice); the rigger integration and all measurements still to do.
+
+## 29. The strength target is the real car; real steel mapped to 2 kHz (2026-11-27, `claude/crash-reference-suite`)
+
+- **(Decision, owner, 2026-11-27) The target is real crash data, not another game's car.** "Real"
+  means instrumented tests of real cars (NHTSA's films, load-cell walls and accelerometers:
+  `engine/docs/crash-reference/`) and finite-element models of them. A car's strength is calibrated
+  to that. The solver stays explicit at 2 kHz, as BeamNG and Rigs of Rods are: that trade-off is
+  accepted, never worked around with an implicit solve or a smaller step. What the step cannot
+  carry (real steel's stiffness) is adjusted in the generator, as a stated mapping from the real
+  section to the lattice, never in the solver or in contact.
+- **(Change) The default crash character is `real_crash`** (`physics::CrashFeel::default`): every
+  member at its own section, gauge and grade. It was `beamng_feel` (front 1.8, towers and cabin
+  1.5, panel yield strain 2.0: the ETK's level, the 2026-11-13 bar). `beamng_feel` stays as a
+  named preset for comparison. This replaces §13's "the ETK's look and feel is the primary bar,
+  the real bands are the guard": the real bands are the bar.
+- **(Fix) The four-doors' front seats stand beside the front door.** `Lines::seat_row`
+  (`Gear::seat_row`): the floor row of the front seat's front cross member, 2 for the sedan,
+  wagon, police sedan and 4x4 (feet on rows 2 and 3: mid footwell and the B-pillar), 3 for the
+  two-door Mach 1 (as before). Until now every car used rows 3 and 4, which put a four-door's
+  front seats, and the driver's 75 kg, behind the B-pillar beside the rear door (the sedan's
+  seat 1.64-2.25 m behind the front axle; its front door 0.57-1.60 m). Now 1.10-1.64 m. The front
+  cross member meets the floor longitudinal there, so it is in two lengths butted to the
+  longitudinal's flanges. Found by the side pole (S13), whose aim had been read from the seat.
+  - Sedan mass centre: 1.430 m → 1.393 m behind the front axle (0.505 → 0.492 of the wheelbase);
+    1,409.7 kg unchanged. S13's pole moved with it (impact line 1.318 m, still 0.075 m ahead of
+    the centre of mass).
+  - `reference_sedan_is_pinned`'s triangle total 465,982 → 465,926 (the cross member's hidden
+    ends); every named part's count unchanged.
+- **(Measurement, not changed) The axle split is a rear-drive car's.** By part
+  (`sedan/*.jbeam`, node weights): body 487 kg at 0.60 of the wheelbase, engine 170 kg at −0.03,
+  transmission 45 kg at 0.21, differential 42 kg and rear subframe 42 kg at 1.0, tank 40 kg at
+  1.15. 50.8 % front. A front-drive Camry is 58 % front (centre of mass 0.42 of the wheelbase):
+  it has no rear differential or driveshaft and its transaxle sits on the front axle. This is the
+  sedan's layout (§22's open question), not a misplaced part, so it is not changed here; a
+  comparison with a front-drive car has to allow for it (S13 does, by aiming on the centre of
+  mass).
+- **(Measurement) The mapping, as a table** (`examples/strength_map`, the sedan as defined; it
+  reads the generator, changes nothing). A chord's yield force is its section's real mean crush
+  force; its spring is what the step allows (Σk/m ≤ 8.5e6 s⁻², ω·h ≤ 1.85), 24 to 76 times softer
+  than E·A of the section. So it stretches that much further before it yields:
+
+  | member | section, gauge | real E·A (MN) | real mean crush (kN) | real strain at that force | lattice k·L (MN) | lattice yield (kN) | lattice strain at yield | softer by |
+  |---|---|---|---|---|---|---|---|---|
+  | crash box | 70 × 110, 1.5 mm HSLA | 111.5 | 45.4 | 0.04 % | 1.46 | 45.4 | 3.1 % | 76 × |
+  | front rail | 70 × 110, 1.8 mm HSLA | 133.4 | 61.6 | 0.05 % | 3.17 | 61.6 | 1.9 % | 42 × |
+  | rear rail | 60 × 90, 1.6 mm HSLA | 98.6 | 47.6 | 0.05 % | 4.17 | 47.6 | 1.1 % | 24 × |
+
+  By zone, the elastic energy the shell holds with every beam at its yield (what it can give
+  back): crash box 0.3 kJ, front rail 2.3, towers 1.2, cabin 16.0, sill and door-frame primaries
+  29.8 (median yield 57.5 kN at 17 mm, 3.1 % of length), pillars 4.7, bows 0.7, rear rails 1.5,
+  tail 2.4: 58.9 kJ in all. The 56 km/h wall brings 175 kJ and the car leaves with 9-12 kJ
+  (restitution 0.23-0.26); a Camry leaves with 1-2 kJ (0.06-0.10).
+- **(Reading, not yet a fix)** The rebound is elastic energy stored at forces below yield, and
+  most of the capacity is in the cabin and the sill primaries, which in a frontal are loaded
+  well below their yield and so return all of it. Two things follow for the mapping, both in
+  the generator and both within BeamNG's method: (1) what a soft chord must carry over from the
+  real member is its mean crush force and the energy it absorbs, not its first peak, which it
+  cannot reach before buckling (§28); (2) the energy a zone returns is set by its beams'
+  damping and by how far below yield it works, so the cabin's rebound is a damping and
+  load-path question, not a strength one. Neither is changed here: the next step is to measure
+  the elastic energy by zone at maximum crush in S11 (`sedan_s11_stored_energy`) on this car
+  and set the cabin's return against it.
+- **(Results, CPU reference, 8 jittered runs, the sedan as defined with the seats moved)**
+  against the Camry tests (S11 and S13 edge contact, S14 discrete):
+
+  | | `beamng_feel`, run 0 (before) | as defined, 8 runs (now the default) | Camry |
+  |---|---|---|---|
+  | S11 dynamic crush (m) | 0.39 | 0.46-0.50 | 0.66-0.69 |
+  | S11 restitution | 0.34 | 0.23-0.26 | 0.06-0.10 |
+  | S11 time of maximum crush (ms) | 44 | 57-58 | 71-76 |
+  | S11 wall force peak (kN) | 661 at 20 ms | 505-530 at 32-36 ms | 829-921 |
+  | S13 pole force (kN) | 275 | 258-275 | 191-197 |
+  | S13 crush at the pole, peak / residual (mm) | 341 / 110 | 348-397 / 165-223 | 379-394 residual |
+  | S14 struck side's crush, peak / residual (mm) | 156 / 51 | 171-293 / 79-181 | 258-275 residual |
+  | S14 struck car's lateral speed change (m/s) | 9.27 | 8.83-9.26 | 6.6-6.8 |
+
+  S11's asserted restitution rule (at most 0.25) failed 8 of 8 runs before and now fails 3 of 8
+  (4 of 8 with continuous contact): recorded as intermittent. New on this car, recorded for
+  review: continuous contact creates energy over the 0.1 % allowance in S11 (1 run, 178 J against
+  177) and S13 (2 runs, 67-74 J against 57), and one car of S08's two turns the other way in 1
+  of 8 runs with edge contact and 2 of 8 with continuous (`engine/docs/crash-reference.md`,
+  "Currently failing").

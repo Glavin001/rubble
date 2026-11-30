@@ -18,6 +18,7 @@ pub mod panels;
 pub mod solid;
 pub mod structure;
 pub mod mechanical;
+pub mod heavy;
 pub mod parts;
 pub mod frame;
 pub mod uvpack;
@@ -25,6 +26,10 @@ pub mod assemble;
 pub mod export;
 pub mod designs;
 pub mod physics;
+pub mod front_rules;
+pub mod crush_law;
+pub mod crash;
+pub mod thin_wall;
 
 pub use assemble::{build, build_with_body, AxleWheel, BuildOpts, Built, Design, Pose, RigSpec};
 

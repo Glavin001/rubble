@@ -1,0 +1,360 @@
+//! Every FE part into a class, from data (materials, joins, geometry); names only label.
+//!
+//! 1. **Running gear**: the parts inside each wheel's cylinder (the summary's axles): those
+//!    reaching past 0.55 of the tyre radius are the wheel (tyre, rim: the raycast wheel's
+//!    mass), the rest the hub; then the parts joined to them within 0.9 m of the wheel's
+//!    centre, light and small (arms, struts, knuckles): the hub's mass.
+//! 2. **Welded components**: metal sheets ([`FePart::is_metal_shell`]) joined by spot welds,
+//!    weld beams, shared nodes or tied contacts. The heaviest is the **body**.
+//! 3. Each other component by position against the car's extents: **doors** (on the side,
+//!    between the axles), **hood** (top front), **trunk** (top or back at the rear),
+//!    **bumpers** (wide, low, past an axle; plastic covers included), **subframes** (low,
+//!    joined to the running gear, near an axle), a **frame** (a second long heavy component
+//!    under the body: body-on-frame trucks). A closure or bumper weighs at most 0.12 of the
+//!    body's component.
+//! 4. The rest: compact and heavy (8 kg, 1.3 m) is a **lump**; joined to the body is the
+//!    body's (fenders, brackets, panels bolted or riveted); else trim.
+//! 5. Solids and rigid parts of 8 kg or more are **lumps** (lumps joined together are one).
+//! 6. **Trim** (everything else) is carried as mass by the group it is joined to, fewest
+//!    joins away (ties: lump, closure, bumper, subframe, frame, body); unjoined trim goes to
+//!    the nearest body or closure node.
+//!
+//! A hints file overrides a part's class by id (`{"class": {"<id>": "trim"}}`).
+
+use super::summary::{FePart, Summary};
+use glam::DVec3;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, VecDeque};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Class {
+    Body,
+    Closure,
+    Frame,
+    Lump,
+    Bumper,
+    RunningGear,
+    Trim,
+    Excluded,
+}
+
+/// What a coarse group is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    Body,
+    Frame,
+    Door,
+    Hood,
+    Trunk,
+    Bumper,
+    Subframe,
+    Lump,
+    /// The hub of wheel n.
+    Hub(usize),
+}
+
+impl Kind {
+    pub fn class(self) -> Class {
+        match self {
+            Kind::Body => Class::Body,
+            Kind::Frame => Class::Frame,
+            Kind::Door | Kind::Hood | Kind::Trunk => Class::Closure,
+            Kind::Bumper => Class::Bumper,
+            Kind::Subframe | Kind::Lump => Class::Lump,
+            Kind::Hub(_) => Class::RunningGear,
+        }
+    }
+    /// A sheet group: nodes placed on its FE surface, beams where its steel runs.
+    pub fn sheet(self) -> bool {
+        matches!(self, Kind::Body | Kind::Frame | Kind::Door | Kind::Hood | Kind::Trunk | Kind::Bumper)
+    }
+}
+
+/// A coarse group (one coarse part).
+#[derive(Clone, Debug)]
+pub struct Group {
+    pub name: String,
+    pub kind: Kind,
+    /// Its own FE parts (their surfaces and nodes are its geometry).
+    pub parts: Vec<usize>,
+    /// Of `parts`, the components joined on to its welded one (bolted, riveted: fenders,
+    /// brackets, seat rails, the exhaust): its geometry and mass, but not its section steel,
+    /// since a bolted part passes along the car at most what its joins hold (rulebook §12, Y1).
+    pub joined: Vec<usize>,
+    /// Every part it carries the mass of (its own and its trim).
+    pub mass_kg: f64,
+    pub cg: DVec3,
+    pub lo: DVec3,
+    pub hi: DVec3,
+    /// Its mirror image's group (door_FL and door_FR).
+    pub mirror: Option<usize>,
+}
+
+/// A pickup's bed: a frame-class group (its nodes, beams, skin and sections are made as the
+/// frame's: a welded sheet structure bolted to the ladder frame), hung on the frame by its
+/// own bolts (`hardware`), never a hub's carrier (rulebook §12.t).
+pub const BED: &str = "bed";
+
+impl Group {
+    pub fn is_bed(&self) -> bool {
+        self.kind == Kind::Frame && self.name == BED
+    }
+}
+
+/// A body on a ladder frame (rulebook §12.t), decided from the data: the frame group, the
+/// cab (the body group) and the bed, if any, and the evidence.
+#[derive(Clone, Debug, Serialize)]
+pub struct BodyOnFrame {
+    pub frame: String,
+    pub cab: String,
+    pub bed: Option<String>,
+    pub why: Vec<String>,
+}
+
+/// A wheel: the axle's centre, the tyre, the FE parts of the wheel and of its hub.
+#[derive(Clone, Debug)]
+pub struct WheelDef {
+    pub name: String,
+    pub centre: DVec3,
+    pub radius: f64,
+    pub width: f64,
+    pub front: bool,
+    pub wheel_kg: f64,
+    pub hub_kg: f64,
+}
+
+/// Where a part's mass goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Host {
+    Group(usize),
+    /// The raycast wheel n (tyre and rim).
+    Wheel(usize),
+    /// Wheel n's hub nodes.
+    Hub(usize),
+    /// The nearest body or closure node.
+    Nearest,
+    None,
+}
+
+/// One part's decision, for the report.
+#[derive(Clone, Debug, Serialize)]
+pub struct Decision {
+    pub id: i64,
+    pub name: String,
+    pub class: Class,
+    pub host: String,
+    pub kg: f64,
+    pub reason: String,
+}
+
+pub struct Classification {
+    pub groups: Vec<Group>,
+    pub wheels: Vec<WheelDef>,
+    pub host: Vec<Host>,
+    pub decisions: Vec<Decision>,
+    /// The car's extents: front and rear axle z, width, height, lowest and highest z.
+    pub zf: f64,
+    pub zr: f64,
+    pub width: f64,
+    pub height: f64,
+    /// A body on a ladder frame, when the model is one.
+    pub body_on_frame: Option<BodyOnFrame>,
+    /// Facts about the deck the conversion reports (an asymmetric deck: a door welded shut on
+    /// one side whose twin is a closure on the other).
+    pub deck_notes: Vec<String>,
+    /// The lumps' bolted parts rule (`classify_parts::lump_bolts_on`).
+    pub lump_bolts: bool,
+    /// Light lumps riding as mass on their carrier (rulebook P17, `classify_parts::LIGHT_LUMP_KG`).
+    pub riding: Vec<Riding>,
+}
+
+/// A light lump that rides as mass (rulebook P17): its FE parts (now its carrier's trim), the
+/// carrier group, its mass and centre of mass, its FE join points to the carrier.
+#[derive(Clone, Debug, Serialize)]
+pub struct Riding {
+    pub name: String,
+    #[serde(skip)]
+    pub parts: Vec<usize>,
+    pub carrier: usize,
+    /// Carried by a lump that stays one (its frame takes the mass and moments exactly,
+    /// `mass::lump_frame`), not by a sheet group's nodes (`mass::ride`).
+    pub on_lump: bool,
+    pub kg: f64,
+    #[serde(skip)]
+    pub cg: DVec3,
+    #[serde(skip)]
+    pub joins: Vec<DVec3>,
+    pub why: String,
+}
+
+/// A hints file (`--hints`): every key optional.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Hints {
+    /// Part id (as a string) to class: body, closure, frame, lump, bumper, running_gear,
+    /// trim, excluded.
+    #[serde(default)]
+    pub class: BTreeMap<String, Class>,
+    #[serde(default)]
+    pub note: String,
+    /// Rulebook band rules this model may fail, each with its physical reason
+    /// (`rule_gate`).
+    #[serde(default)]
+    pub waive: Vec<super::rule_gate::Waiver>,
+    /// The lumps' bolted parts rule on (`classify_parts::lump_bolts_on`; off by default).
+    #[serde(default)]
+    pub lump_bolts: bool,
+    /// Light lumps ride as mass (rulebook P17, `classify_parts::light_lump_kg`; off by default).
+    #[serde(default)]
+    pub light_lumps: bool,
+}
+
+pub(super) struct Ctx<'a> {
+    pub s: &'a Summary,
+    pub adj: Vec<Vec<(usize, usize)>>,
+}
+
+impl Ctx<'_> {
+    fn part(&self, i: usize) -> &FePart {
+        &self.s.model.parts[i]
+    }
+}
+
+/// The parts' join graph: per part, (other part, join index), excluded parts left out.
+fn graph(s: &Summary) -> Vec<Vec<(usize, usize)>> {
+    let mut adj = vec![Vec::new(); s.model.parts.len()];
+    for (j, jn) in s.model.joins.iter().enumerate() {
+        let (Some(&a), Some(&b)) = (s.part_index.get(&jn.a), s.part_index.get(&jn.b)) else { continue };
+        if a == b || s.model.parts[a].excluded.is_some() || s.model.parts[b].excluded.is_some() {
+            continue;
+        }
+        adj[a].push((b, j));
+        adj[b].push((a, j));
+    }
+    adj
+}
+
+const WELDS: [&str; 4] = ["spotweld", "weld_beam", "shared_nodes", "tied_contact"];
+
+fn union(c: &mut [usize], mut a: usize) -> usize {
+    while c[a] != a {
+        c[a] = c[c[a]];
+        a = c[a];
+    }
+    a
+}
+
+pub fn classify(s: &Summary, hints: &Hints) -> Result<Classification, String> {
+    let n = s.model.parts.len();
+    let cx = Ctx { s, adj: graph(s) };
+    let mut class: Vec<Option<Class>> = vec![None; n];
+    let mut host = vec![Host::None; n];
+    let mut reason = vec![String::new(); n];
+    for (k, c) in &hints.class {
+        let id: i64 = k.parse().map_err(|_| format!("hints: part id `{k}` is not a number"))?;
+        let &pi = s.part_index.get(&id).ok_or(format!("hints: no part {id}"))?;
+        class[pi] = Some(*c);
+        reason[pi] = format!("hint: {c:?}");
+    }
+    for (pi, p) in s.model.parts.iter().enumerate() {
+        if p.excluded.is_some() || p.node_count == 0 {
+            class[pi] = Some(Class::Excluded);
+            reason[pi] = format!("excluded by the reader ({})", p.excluded.clone().unwrap_or("no nodes".into()));
+        }
+    }
+    let wheels = super::classify_gear::wheels(&cx, &mut class, &mut host, &mut reason);
+    // welded components of metal sheets
+    let mut uf: Vec<usize> = (0..n).collect();
+    let metal = |pi: usize, class: &[Option<Class>]| {
+        class[pi].is_none_or(|c| c == Class::Body) && cx.part(pi).is_metal_shell()
+    };
+    for (j, jn) in s.model.joins.iter().enumerate() {
+        let _ = j;
+        if !WELDS.contains(&jn.kind.as_str()) {
+            continue;
+        }
+        let (Some(&a), Some(&b)) = (s.part_index.get(&jn.a), s.part_index.get(&jn.b)) else { continue };
+        if metal(a, &class) && metal(b, &class) {
+            let (ra, rb) = (union(&mut uf, a), union(&mut uf, b));
+            uf[ra.max(rb)] = ra.min(rb);
+        }
+    }
+    let mut comps: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for pi in 0..n {
+        if metal(pi, &class) && class[pi].is_none() {
+            comps.entry(union(&mut uf, pi)).or_default().push(pi);
+        }
+    }
+    let mut comps: Vec<Vec<usize>> = comps.into_values().collect();
+    let kg = |c: &[usize]| c.iter().map(|&p| s.model.parts[p].total_kg()).sum::<f64>();
+    comps.sort_by(|a, b| kg(b).total_cmp(&kg(a)).then(a[0].cmp(&b[0])));
+    if comps.is_empty() {
+        return Err("no welded metal sheet in the model: no body".into());
+    }
+    super::classify_gear::suspension(&cx, &comps, &wheels, &mut class, &mut host, &mut reason);
+    let mut c = super::classify_parts::Sorter::new(&cx, wheels, class, host, reason);
+    c.lump_bolts = super::classify_parts::lump_bolts_on(hints.lump_bolts);
+    c.light_lumps = hints.light_lumps;
+    c.components(comps);
+    c.lumps();
+    c.trim();
+    c.ride_light();
+    Ok(c.finish())
+}
+
+/// Box and mass-weighted centroid of parts.
+pub(super) fn extent(s: &Summary, parts: &[usize]) -> (f64, DVec3, DVec3, DVec3) {
+    let (mut m, mut cg) = (0.0, DVec3::ZERO);
+    let (mut lo, mut hi) = (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN));
+    for &p in parts {
+        let fp = &s.model.parts[p];
+        let w = fp.total_kg().max(1e-9);
+        m += fp.total_kg();
+        cg += w * fp.centroid();
+        lo = lo.min(fp.lo());
+        hi = hi.max(fp.hi());
+    }
+    let wsum: f64 = parts.iter().map(|&p| s.model.parts[p].total_kg().max(1e-9)).sum();
+    (m, cg / wsum.max(1e-12), lo, hi)
+}
+
+/// BFS distances (in joins) from `src` parts over the join graph.
+pub(super) fn hops(cx: &Ctx, src: &[(usize, usize)], n: usize) -> Vec<Option<(usize, usize)>> {
+    // (hops, source label) per part
+    let mut best: Vec<Option<(usize, usize)>> = vec![None; n];
+    let mut q = VecDeque::new();
+    for &(p, lab) in src {
+        if best[p].is_none_or(|(h, l)| h > 0 || lab < l) {
+            best[p] = Some((0, lab));
+            q.push_back(p);
+        }
+    }
+    while let Some(p) = q.pop_front() {
+        let (h, lab) = best[p].unwrap();
+        for &(o, _) in &cx.adj[p] {
+            match best[o] {
+                None => {
+                    best[o] = Some((h + 1, lab));
+                    q.push_back(o);
+                }
+                Some((ho, lo)) if ho == h + 1 && lab < lo => best[o] = Some((h + 1, lab)),
+                _ => {}
+            }
+        }
+    }
+    best
+}
+
+/// Lowercase letters of an FE name's first word of letters (`855_engine` -> `engine`).
+pub(super) fn label(name: &str) -> String {
+    let w: String = name
+        .split(|c: char| !c.is_ascii_alphabetic())
+        .filter(|w| w.len() >= 3)
+        .max_by_key(|w| w.len())
+        .unwrap_or("part")
+        .to_ascii_lowercase();
+    w.chars().take(16).collect()
+}

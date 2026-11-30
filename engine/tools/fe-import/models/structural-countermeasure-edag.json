@@ -1,0 +1,4 @@
+{
+ "note": "EDAG structural countermeasure study (Accord and Silverado, oblique runs). The only *INITIAL_VELOCITY is the moving barrier's, so forward is not detected. The decks use x pointing backward: with forward -x the engine (Accord part 4000021, a *PART_INERTIA rigid body) sits just ahead of the front axle.",
+ "forward_axis": "-x"
+}
