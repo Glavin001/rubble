@@ -110,7 +110,10 @@ fn nearest(pts: &[DVec3], x: DVec3) -> f64 {
 /// are not glass, or whose part is not the car's, are left to the binding (which reports
 /// them). Deterministic: panes in the glb's order, beams in the car's.
 pub fn ring_panes(cc: &mut CoarseCar, glb: &Glb, info: &[MeshInfo]) -> Vec<Ring> {
-    let mut rings: Vec<(Ring, Vec<DVec3>, Vec<usize>)> = Vec::new();
+    let index: std::collections::HashMap<String, usize> = cc.nodes.iter().enumerate().map(|(i, n)| (n.name.clone(), i)).collect();
+    let pos = |i: usize| DVec3::from_array(cc.nodes[i].pos);
+    // per pane: its ring so far, its vertices, its part's nodes by distance to it
+    let mut panes: Vec<(Ring, Vec<DVec3>)> = Vec::new();
     for m in &glb.meshes {
         let Some(mi) = info.iter().find(|x| x.name == m.name) else { continue };
         if !mi.is_glass() {
@@ -121,68 +124,59 @@ pub fn ring_panes(cc: &mut CoarseCar, glb: &Glb, info: &[MeshInfo]) -> Vec<Ring>
         if pts.is_empty() {
             continue;
         }
-        let own: Vec<usize> = (0..cc.nodes.len()).filter(|&i| cc.nodes[i].part == part).collect();
-        let d: Vec<(usize, f64)> = own.iter().map(|&i| (i, nearest(&pts, DVec3::from_array(cc.nodes[i].pos)))).collect();
-        let index: std::collections::HashMap<&str, usize> = cc.nodes.iter().enumerate().map(|(i, n)| (n.name.as_str(), i)).collect();
-        let mut reach = REACH_M;
-        let (nodes, beams) = loop {
-            let ring: Vec<usize> = d.iter().filter(|x| x.1 < reach).map(|x| x.0).collect();
-            let inside = |n: &str| index.get(n).is_some_and(|i| ring.contains(i));
-            let beams: Vec<usize> = cc
-                .beams
-                .iter()
-                .enumerate()
-                .filter(|(_, b)| inside(&b.a) && inside(&b.b) && (b.yield_n.is_some() || b.break_n.is_some()))
-                .map(|(j, _)| j)
-                .collect();
-            if beams.len() >= MIN_TRIGGERS || reach + REACH_STEP > REACH_MAX_M + 1e-9 {
-                break (ring, beams);
-            }
-            reach += REACH_STEP;
-        };
-        let gap = pts.iter().map(|p| nodes.iter().map(|&i| p.distance(DVec3::from_array(cc.nodes[i].pos))).fold(f64::INFINITY, f64::min)).fold(0.0, f64::max);
-        let ring = Ring {
-            mesh: m.name.clone(),
-            group: m.name.clone(),
-            part,
-            nodes: nodes.iter().map(|&i| i as u32).collect(),
-            beams: 0,
-            reach_m: reach,
-            ratio: TRIGGER_RATIO,
-            gap_max_m: if gap.is_finite() { gap } else { f64::INFINITY },
-            v5: false,
-            by_distance: {
-                let mut v: Vec<(u32, f64)> = d.iter().map(|&(i, x)| (i as u32, x)).collect();
-                v.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
-                v
-            },
-            bound_nodes: 0,
-            bound_reach_m: 0.0,
-        };
-        rings.push((ring, pts, beams));
+        let mut by: Vec<(u32, f64)> = (0..cc.nodes.len()).filter(|&i| cc.nodes[i].part == part).map(|i| (i as u32, nearest(&pts, pos(i)))).collect();
+        by.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
+        let ring = Ring { mesh: m.name.clone(), group: m.name.clone(), part, reach_m: REACH_M, ratio: TRIGGER_RATIO, by_distance: by, ..Default::default() };
+        panes.push((ring, pts));
     }
-    // A beam two panes want goes to the one nearer its middle.
-    let mid = |cc: &CoarseCar, j: usize| {
-        let p = |n: &str| DVec3::from_array(cc.nodes.iter().find(|x| x.name == n).unwrap().pos);
-        0.5 * (p(&cc.beams[j].a) + p(&cc.beams[j].b))
-    };
-    let mut owner: std::collections::BTreeMap<usize, (f64, usize)> = Default::default();
-    for (k, (_, pts, beams)) in rings.iter().enumerate() {
-        for &j in beams {
-            let dist = nearest(pts, mid(cc, j));
-            let e = owner.entry(j).or_insert((dist, k));
-            if dist < e.0 {
-                *e = (dist, k);
+    // a beam that can yield or break, both ends in a pane's ring; one two panes want goes to the
+    // one nearer its middle; a pane left under MIN_TRIGGERS grows its reach, until none can
+    let trigger: Vec<Option<(usize, usize, DVec3)>> = cc
+        .beams
+        .iter()
+        .map(|b| {
+            let (a, c) = (*index.get(&b.a)?, *index.get(&b.b)?);
+            (b.yield_n.is_some() || b.break_n.is_some()).then(|| (a, c, 0.5 * (pos(a) + pos(c))))
+        })
+        .collect();
+    let owner = loop {
+        let mut owner: std::collections::BTreeMap<usize, (f64, usize)> = Default::default();
+        for (k, (r, pts)) in panes.iter().enumerate() {
+            let ring: std::collections::HashSet<u32> = r.by_distance.iter().filter(|x| x.1 < r.reach_m).map(|x| x.0).collect();
+            for (j, t) in trigger.iter().enumerate() {
+                let Some((a, c, mid)) = t else { continue };
+                if ring.contains(&(*a as u32)) && ring.contains(&(*c as u32)) {
+                    let dist = nearest(pts, *mid);
+                    let e = owner.entry(j).or_insert((dist, k));
+                    if dist < e.0 {
+                        *e = (dist, k);
+                    }
+                }
             }
         }
-    }
+        let mut count = vec![0usize; panes.len()];
+        owner.values().for_each(|&(_, k)| count[k] += 1);
+        let mut grew = false;
+        for (k, (r, _)) in panes.iter_mut().enumerate() {
+            if count[k] < MIN_TRIGGERS && r.reach_m + REACH_STEP <= REACH_MAX_M + 1e-9 {
+                r.reach_m += REACH_STEP;
+                grew = true;
+            }
+        }
+        if !grew {
+            break owner;
+        }
+    };
     for (&j, &(_, k)) in &owner {
-        cc.beams[j].deform_group = Some(DeformGroup { name: rings[k].0.group.clone(), trigger_ratio: TRIGGER_RATIO });
-        rings[k].0.beams += 1;
+        cc.beams[j].deform_group = Some(DeformGroup { name: panes[k].0.group.clone(), trigger_ratio: TRIGGER_RATIO });
+        panes[k].0.beams += 1;
     }
-    rings
+    panes
         .into_iter()
-        .map(|(mut r, _, _)| {
+        .map(|(mut r, pts)| {
+            r.nodes = r.by_distance.iter().filter(|x| x.1 < r.reach_m).map(|x| x.0).collect();
+            let gap = pts.iter().map(|p| r.nodes.iter().map(|&i| p.distance(pos(i as usize))).fold(f64::INFINITY, f64::min)).fold(0.0, f64::max);
+            r.gap_max_m = if gap.is_finite() { gap } else { f64::INFINITY };
             r.v5 = r.beams >= MIN_TRIGGERS;
             r
         })
