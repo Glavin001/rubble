@@ -548,3 +548,45 @@ fn the_shell_skin_keeps_the_body_count() {
     let n2 = r.report.rules.iter().find(|x| x.id == "N2").unwrap();
     assert!(n2.pass != Some(false) || pb.yields.iter().any(|y| y.starts_with("N2")), "{n2:?}");
 }
+
+/// Rulebook §12.ah (`FE_OUTER_WALL=1`, `reduce::Options::outer_wall`, off by default): a body
+/// member's station node whose cell has an outer wall stands on the outer surface (within
+/// 2 cm of the nearest outer sample); the mounts' nodes do not move; with the switch off the
+/// car is unchanged.
+#[test]
+fn a_member_node_with_an_outer_wall_stands_on_it() {
+    use fe_import::{budget::Budget, cut::CutIndex, members, summary::Grid};
+    let s = summary();
+    let cls = fe_import::classify::classify(s, &Default::default()).unwrap();
+    let surface = skin_surface::outer_samples(s, &cls);
+    let outer: Vec<Vec<DVec3>> = surface.0.iter().map(|v| v.iter().filter(|x| x.kind != skin_surface::GLASS).map(|x| x.p).collect()).collect();
+    let budget = Budget::plan(&cls, &surface.0);
+    let counts: Vec<Option<usize>> = (0..cls.groups.len()).map(|g| budget.count(g)).collect();
+    let index = CutIndex::new(s.cut_mesh());
+    let (off, on) = (members::seeds(&cls, &index, &outer, &counts, false), members::seeds(&cls, &index, &outer, &counts, true));
+    let g = cls.groups.iter().position(|x| x.name == "body").unwrap();
+    let og = Grid::new(outer[g].clone(), 0.05);
+    assert_eq!(off[g].len(), on[g].len());
+    let moved: Vec<(DVec3, DVec3)> = off[g].iter().zip(&on[g]).filter(|(a, b)| a.0 != b.0).map(|(a, b)| (a.0, b.0)).collect();
+    println!("body member seeds: {} of {} on their cell's outer wall; off the surface before {:?}", moved.len(), on[g].len(), moved.iter().map(|m| (og.dist(m.0, 0.3) * 100.0).round() / 100.0).collect::<Vec<_>>());
+    assert!(!moved.is_empty(), "no box-car member has an outer wall");
+    for (a, b) in &moved {
+        assert!(og.dist(*b, 0.3) <= 0.02, "{a} -> {b}: {:.3} m off the outer surface", og.dist(*b, 0.3));
+        assert!(og.dist(*b, 0.3) <= og.dist(*a, 0.3) + 1e-9, "{a} -> {b} farther from the surface");
+    }
+    let r = reduce::reduce(s, &reduce::Options { outer_wall: true, ..Default::default() }).unwrap();
+    let base = &reduced().car;
+    // every hardware site's node (mounts, hinges, latches, bolts: the base car's node nearest
+    // its FE join, within 3 cm) stands at the same place with the switch on
+    let has = |c: &fe_import::coarse::CoarseCar, p: DVec3| c.nodes.iter().any(|n| DVec3::from_array(n.pos).distance(p) < 1e-9);
+    let nearest = |p: DVec3| base.nodes.iter().map(|n| DVec3::from_array(n.pos)).min_by(|a, b| a.distance(p).total_cmp(&b.distance(p))).filter(|q| q.distance(p) < 0.03);
+    let mounts: Vec<DVec3> = fe_import::hardware::sites(s, &cls).iter().flat_map(|st| [DVec3::from_array(st.at), DVec3::from_array(st.to_at)]).filter_map(nearest).collect();
+    println!("hardware sites at their FE joins: {}", mounts.len());
+    assert!(!mounts.is_empty());
+    for p in &mounts {
+        assert!(has(&r.car, *p), "a site's node at {p} moved");
+    }
+    assert_ne!(serde_json::to_string(&r.car).unwrap(), serde_json::to_string(base).unwrap());
+    let o = reduce::reduce(s, &reduce::Options { outer_wall: false, ..Default::default() }).unwrap();
+    assert_eq!(serde_json::to_string(&o.car).unwrap(), serde_json::to_string(base).unwrap(), "the switch off changed the car");
+}

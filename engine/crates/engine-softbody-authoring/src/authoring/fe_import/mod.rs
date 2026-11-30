@@ -32,6 +32,7 @@ pub mod mass;
 pub mod members;
 pub mod mount_check;
 pub mod nodes;
+pub mod outer_wall;
 pub mod reduce;
 pub mod rule_gate;
 pub mod report;

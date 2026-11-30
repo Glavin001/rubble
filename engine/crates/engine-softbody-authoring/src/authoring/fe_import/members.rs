@@ -406,7 +406,10 @@ pub fn bay_most(cls: &Classification, g: usize, count: Option<usize>) -> f64 {
 
 /// Each group's member seeds in placement order, each with the member it stands for (the FE
 /// part's name and the member's axis: the node-use table, `reduce::node_use`).
-pub fn seeds(cls: &Classification, index: &CutIndex, outer: &[Vec<DVec3>], counts: &[Option<usize>]) -> Vec<Vec<(DVec3, String)>> {
+/// With `outer_wall` (`FE_OUTER_WALL=1`, rulebook 12.ah) a station's node in its own cell
+/// stands on the nearest outer sample within the cell, where the cell has one
+/// ([`super::outer_wall::place`]).
+pub fn seeds(cls: &Classification, index: &CutIndex, outer: &[Vec<DVec3>], counts: &[Option<usize>], outer_wall: bool) -> Vec<Vec<(DVec3, String)>> {
     let mut out = vec![Vec::new(); cls.groups.len()];
     let debug = std::env::var("FE_MEMBERS_DEBUG").is_ok();
     for (g, gr) in cls.groups.iter().enumerate() {
@@ -418,9 +421,12 @@ pub fn seeds(cls: &Classification, index: &CutIndex, outer: &[Vec<DVec3>], count
         let og = og.as_ref();
         // a station's two nodes, each on the cell's wall nearer the outer surface; an upper
         // node on other steel above stays there
+        // with `outer_wall`, a node in its own cell on the cell's outer wall, where it has one
+        let tally = std::cell::RefCell::new(super::outer_wall::Tally::default());
+        let wall = |p: DVec3, c: &Cell| if let (true, Some(og)) = (outer_wall, og) { tally.borrow_mut().add(p, super::outer_wall::place(p, c.lo, c.hi, og)) } else { p };
         let pair = |c: &Cell, axis: usize| {
-            let up = if c.up.y > c.hi.y + 0.01 { c.up } else { outer_side(c.up, c, axis, og) };
-            (outer_side(lower(c, axis), c, axis, og), up)
+            let up = if c.up.y > c.hi.y + 0.01 { c.up } else { wall(outer_side(c.up, c, axis, og), c) };
+            (wall(outer_side(lower(c, axis), c, axis, og), c), up)
         };
         let (mut inner, mut ends) = (Vec::new(), Vec::new());
         let (mut open_inner, mut open_ends) = (Vec::new(), Vec::new());
@@ -465,6 +471,10 @@ pub fn seeds(cls: &Classification, index: &CutIndex, outer: &[Vec<DVec3>], count
         // the closed members' inner stations and ends, then the open members' (measured, off by
         // default: rulebook 12.t)
         out[g] = inner.into_iter().chain(ends).chain(open_inner).chain(open_ends).collect();
+        if outer_wall {
+            let t = tally.borrow();
+            eprintln!("outer wall: group {} {} of {} station nodes on their cell's outer wall (moved {:.3} m on average)", gr.name, t.moved, t.stations, t.moved_m / t.moved.max(1) as f64);
+        }
     }
     out
 }
