@@ -16,6 +16,41 @@ Done means: all five convert with zero failed rules (the converter exits non-zer
 rule that fails), no paint more than 70 mm into the wall at 60 ms, and the Camry's crush,
 timing and restitution reported against NHTSA 8545 and 7520.
 
+## State in one page (2026-11-30)
+
+**Done and on by default** (`claude/fe-import-next`, pull request #166):
+- The pipeline end to end: deck to summary (Python) to reduced car (Rust) to a JBeam folder
+  with painted closed solid panels bound to its nodes, and a rule gate that fails the
+  conversion naming each rule not met.
+- All five models convert to a drivable, crashable car and are listed in the lab page's Car
+  menu (`tools/fe-import/web_view.sh`); each ran the 56 km/h full wall on the page at this head.
+- The Camry converts with zero failed rules. Against NHTSA 8545 / 7520 at the tests' mass:
+  crush 0.652 / 0.663 m (tests 0.663 / 0.685), maximum crush at 68 / 69 ms (71 / 76),
+  restitution 0.26 (0.095 / 0.057).
+- Paint in the wall at 60 ms is within 70 mm on all five (45, 36, 55, 54, 42 mm).
+- The cabin holds at its collapse force; glass panes; hub grouping; a pickup's bed as its own
+  part; bumper covers; mirror-symmetric skin.
+
+**Not done** (details and what was tried: "Open work" below):
+- Four models fail rules, so the converter exits non-zero on them by design: Yaris C1 C9;
+  Taurus B3 C1 C9; Rogue N9 C1 C9 Y1 P16; Silverado N6 B3 C1 Y1 Y5.
+- C1 and C9 (skin coverage) fail on all four for one measured reason: the body's outer surface
+  needs about three times the nodes its share allows (rulebook 12.af). The ways on are the
+  owner's decision ("Decisions waiting"): a looser skin band for converted cars, more nodes,
+  or more placement work.
+- The Camry's restitution is about three times the tests'. The Silverado parks 22.7 mm off
+  (limit 5) and the Taurus 6.4 mm. The cabin still depends on its doors.
+- Five built improvements stay off because the wall crash creates energy with them on; the
+  cause is on the solver's side (rulebook 12.ae), outside this work's scope.
+
+**Can it go to main?** #166 itself changes only the converter, its tools, tests and docs, plus
+one new example (`energy_probe`); it changes no solver, contact or kernel code and no generated
+car (the fleet digest test passes). It merges into main with no conflicts (checked 2026-11-30),
+but it sits on `claude/crash-reference-suite`, which is 485 commits ahead of main, has no pull
+request, and changes the generated sedan's default crash character (`real_crash`). Merging #166
+into its base is safe now. Reaching main means opening and reviewing a pull request for the
+base as well; that is the owner's call.
+
 ## Hard constraints (owner's)
 
 - Explicit 2 kHz only. No solver, contact or kernel changes in this work.
@@ -36,14 +71,19 @@ timing and restitution reported against NHTSA 8545 and 7520.
 
 | Branch | Pull request | What it is |
 |---|---|---|
-| `claude/crash-reference-suite` | none yet | The base: the crash reference suite and the generated sedan's strength change. 476 commits ahead of main. |
+| `claude/crash-reference-suite` | none yet | The base: the crash reference suite and the generated sedan's strength change. 485 commits ahead of main. |
 | `claude/fe-import` | #165, merged 2026-11-30 into the base | The converter as it stood then. |
 | `claude/fe-import-next` | #166, open, targets the base | Continuing work. This file lives here. |
 
 Work in flight when this was last updated (2026-11-30), on a local branch of one machine (not
 pushed; it lands on `claude/fe-import-next` when its agent reports):
 
-- none: every agent's branch is merged. Start from "Open work" below.
+- `fe/outerwall` (started 2026-11-30): body and frame member seeds whose section has an outer
+  wall moved onto the part's outer surface, so one node is structure and skin (rulebook 12.af,
+  last paragraph). Behind `FE_OUTER_WALL=1`, off by default; it reaches about 13-18 nodes a
+  model against a shortfall of 60-70, so it may narrow C1 and C9 without clearing them. If
+  this line is still here and that branch is not on the remote, the work was not merged:
+  build it again from that paragraph.
 
 ## How to run it
 
