@@ -15,7 +15,9 @@ STEP is one of (each well under five minutes a model, so each is run on its own)
 - `check`: `fe_bind_check OUT/MODEL/car --crash --json OUT/MODEL/check.json` (the paint at
   rest and in the 56 km/h wall, S11 on the CPU reference; how far paint and nodes go into
   the wall);
-- `s11`: `crash_ref S11 --set car=local:... --runs 4 --json` to `OUT/MODEL/s11.json`;
+- `s11`: `crash_ref S11 --set car=local:... --runs 4 --json` to `OUT/MODEL/s11.json`, then the
+  same four runs a step at a time (`energy_probe S11 ... --run K --ledger --json`) to
+  `OUT/MODEL/probeK.json`: the 4 ms samples can hide a single step's rise (rulebook 12.ae);
 - `s11test` (models with an NHTSA row): S11 again at the tests' mass, `fe_crash_audit S11
   --ballast KG --run K` (K = 0, 1) to `OUT/MODEL/s11_test_rK.json`, KG the test mass less the
   car's. The crash suite has no occupant or ballast mechanism (`crash_reference`,
@@ -32,7 +34,7 @@ the 2012 Camry's NHTSA values beside the Camry (tests 8545 and 7520:
 MODEL names and their summary folders are in `MODELS` (relative to `out/fe-import/`, where
 `fe_model.py` wrote them). Everything read and written is under the gitignored `engine/out/`:
 the FE models state no licence, so nothing derived from them is committed. The examples are
-built first: `cargo build --release -p engine-softbody-lab --example fe_convert --example
+built first: `cargo build --release -p engine-softbody-lab --example fe_convert --example energy_probe --example
 fe_bind_check --example crash_ref --example fe_crash_audit`.
 """
 import json
@@ -105,7 +107,12 @@ def step(what, m):
         with open(f"{d}/s11.json", "w") as o, open(f"{d}/s11.err", "w") as e:
             r = subprocess.run([f"{BIN}/crash_ref", "S11", "--set", f"car=local:car/{pc_of(m)}", "--runs", "4", "--json"], stdout=o, stderr=e, stdin=subprocess.DEVNULL, env=env)
         print(f"crash_ref S11 {m}: exit {r.returncode}")
-        return r.returncode
+        # the same four runs a step at a time (energy_probe): the 4 ms samples above can hide a
+        # single step's rise (rulebook 12.ae); reported, not a pass criterion of the crash suite
+        rc = r.returncode
+        for k in range(4):
+            rc |= run([f"{BIN}/energy_probe", "S11", "--set", f"car=local:car/{pc_of(m)}", "--run", str(k), "--ledger", "--quiet", "--top", "3", "--coarse", f"{d}/car/coarse.json", "--json", f"{d}/probe{k}.json"], f"{d}/probe{k}.log", env)
+        return rc
     if what == "s11test":
         if m not in NHTSA:
             return 0
@@ -163,6 +170,14 @@ def row(m):
     if runs:
         g = lambda k: median([r["metrics"].get(k, float("nan")) for r in runs])
         out.update(crush=g("car.crush_peak"), t_max=g("car.com.stop_ms"), restitution=g("car.com.restitution"), energy_j=g("all.energy_gain_j"), cabin_bent=g("car.zone.cabin.bent_frac"))
+    # energy a step at a time (energy_probe, rulebook 12.ae): the synchronised energy's largest
+    # rise over the runs (nodes, beams and the wheels as the drive pass holds them; the one that
+    # says energy was created), its worst single step, and the crash metric's own sum per step
+    probes = [p for p in (load(f"{d}/probe{k}.json") for k in range(4)) if p]
+    if probes:
+        out["energy_step_j"] = max(p.get("sync_step_j", float("nan")) for p in probes)
+        out["energy_worst_step_j"] = max(p.get("sync_worst_step_j", float("nan")) for p in probes)
+        out["metric_step_j"] = max(p.get("metric_step_j", float("nan")) for p in probes)
     # at the tests' mass (fe_crash_audit's runs, crash_ref's definitions: fe_audit_report.row)
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import fe_audit_report
@@ -178,7 +193,7 @@ def fmt(v, f="%.2f"):
 
 def table(models):
     rows = [row(m) for m in models]
-    cols = [("model", "%s"), ("rules", "%s"), ("failed", "%s"), ("hard_lint", "%s"), ("park", "%s"), ("rest_mm", "%.4f"), ("stretch_60", "%.2f"), ("paint_in_wall_m", "%.3f"), ("crush", "%.2f"), ("t_max", "%.0f"), ("restitution", "%.2f"), ("energy_j", "%.0f"), ("cabin_bent", "%.2f")]
+    cols = [("model", "%s"), ("rules", "%s"), ("failed", "%s"), ("hard_lint", "%s"), ("park", "%s"), ("rest_mm", "%.4f"), ("stretch_60", "%.2f"), ("paint_in_wall_m", "%.3f"), ("crush", "%.2f"), ("t_max", "%.0f"), ("restitution", "%.2f"), ("energy_j", "%.0f"), ("energy_step_j", "%.1f"), ("energy_worst_step_j", "%.1f"), ("metric_step_j", "%.1f"), ("cabin_bent", "%.2f")]
     print("| " + " | ".join(c for c, _ in cols) + " |")
     print("|" + "---|" * len(cols))
     ok = True
@@ -188,14 +203,15 @@ def table(models):
             n = NHTSA[r["model"]]
             if r.get("test"):
                 t = r["test"]
-                print(f"| {r['model']} at the tests' {t['mass']:.0f} kg (compared with NHTSA) |" + " |" * 7 + f" {t['crush']:.2f} | {t['t_max']:.0f} | {t['restitution']:.2f} | | |")
-            print(f"| NHTSA 8545, 7520 ({n['test_kg']:.0f} kg) |" + " |" * 7 + f" {n['crush']} | {n['t_max']} | {n['restitution']} | | |")
+                print(f"| {r['model']} at the tests' {t['mass']:.0f} kg (compared with NHTSA) |" + " |" * 7 + f" {t['crush']:.2f} | {t['t_max']:.0f} | {t['restitution']:.2f} | | | | | |")
+            print(f"| NHTSA 8545, 7520 ({n['test_kg']:.0f} kg) |" + " |" * 7 + f" {n['crush']} | {n['t_max']} | {n['restitution']} | | | | | |")
         good = r.get("failed") == 0 and r.get("hard_lint") == 0 and r.get("unbound") == 0 and r.get("paint_in_wall_m", 1.0) <= PAINT_GUARD and r.get("energy_j", 1.0) <= 0.0
         ok &= good
     for r in rows:
         if r.get("failed_ids"):
             print(f"{r['model']}: failed rules {' '.join(r['failed_ids'])}")
     print("S11: the model's row is crash_ref at its own mass (as converted); NHTSA is compared with the row at the tests' mass (fe_crash_audit --ballast, crush at the reference location)")
+    print("energy: energy_j is the crash report's (the 4 ms samples, median of the runs); energy_step_j and energy_worst_step_j are energy_probe's synchronised energy a step at a time (largest over the runs: its running gain and its worst single step; nodes, beams and the wheels as the drive pass holds them), metric_step_j the crash metric's own sum a step at a time (it also counts an anti-roll bar on a hanging wheel); reported rows (rulebook 12.ae)")
     print("ACCEPT" if ok else "NOT YET: every model needs 0 failed rules, 0 hard lint failures, no unbound paint, paint at most %.0f mm into the wall, no energy created" % (1e3 * PAINT_GUARD))
     return 0 if ok else 1
 

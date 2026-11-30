@@ -538,7 +538,7 @@ fn crash(dir: &Path, car: &Car) -> Result<(Vec<(String, f32, Vec<Vec3>)>, Vec<(V
     let m = |k: &str| report.metrics.get(k).copied();
     let fails: Vec<String> = report.failures().iter().map(|r| r.name.clone()).collect();
     println!(
-        "S11 on {folder}: impact at {impact:.3} s; crush peak {:?} m, residual {:?} m, COM restitution {:?}, energy created {:?} J; failing {fails:?}",
+        "S11 on {folder}: impact at {impact:.3} s; crush peak {:?} m, residual {:?} m, COM restitution {:?}, energy created {:?} J at the 4 ms samples (per step, which they can hide: energy_probe, fleet_accept.py s11); failing {fails:?}",
         m("car.crush_peak"), m("car.crush_residual"), m("car.com.restitution"), m("all.energy_gain_j")
     );
     let metrics = json!({"impact_s": impact, "failures": fails, "metrics": report.metrics});

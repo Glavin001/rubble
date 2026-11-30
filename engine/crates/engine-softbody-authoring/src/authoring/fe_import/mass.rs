@@ -445,6 +445,41 @@ fn nearest_all(d: &Draft, set: &[usize], p: DVec3) -> Vec<usize> {
     set.iter().zip(&e).filter(|x| *x.1 <= best * (1.0 + 1e-9) + 1e-14).map(|x| *x.0).collect()
 }
 
+/// N5's least node mass (`budget::bands`) as the floor of each sheet part's nodes, where the
+/// part's mean node mass allows it (otherwise 0.8 of its mean, never under [`MIN_NODE_KG`]):
+/// each node under it takes the difference from its part's nearest node that stays at or over
+/// the floor, so the part's mass is exact and its centre moves by the shift only. Measured,
+/// off by default (`FE_NODE_FLOOR=n5`, rulebook 12.ae): it does not remove the energy the
+/// contact's position step creates (the nodes that gain it are at or over their floor).
+fn n5_floor(d: &mut Draft, rep: &mut MassReport) {
+    for g in 0..d.groups.len() {
+        let Some((_, kg)) = super::budget::bands(d.groups[g].kind) else { continue };
+        let ns = d.of(g);
+        if ns.len() < 2 {
+            continue;
+        }
+        let mean = ns.iter().map(|&i| d.nodes[i].mass).sum::<f64>() / ns.len() as f64;
+        let floor = kg[0].min(0.8 * mean).max(MIN_NODE_KG);
+        let mut light: Vec<usize> = ns.iter().copied().filter(|&i| d.nodes[i].mass < floor).collect();
+        light.sort_by(|&a, &b| d.nodes[a].mass.total_cmp(&d.nodes[b].mass).then(a.cmp(&b)));
+        for i in light {
+            let mut need = floor - d.nodes[i].mass;
+            while need > 1e-12 {
+                let donors: Vec<usize> = ns.iter().copied().filter(|&j| j != i && d.nodes[j].mass > floor + 1e-9).collect();
+                if donors.is_empty() {
+                    break;
+                }
+                let j = nearest(d, &donors, d.nodes[i].pos);
+                let take = need.min(d.nodes[j].mass - floor);
+                d.nodes[j].mass -= take;
+                d.nodes[i].mass += take;
+                need -= take;
+                rep.topped_up.push((d.nodes[i].name.clone(), take));
+            }
+        }
+    }
+}
+
 pub fn assign(s: &Summary, cls: &Classification, d: &mut Draft) -> Result<MassReport, String> {
     // the lumps' nodes first: they are placed by their FE nodes and take their masses exactly
     let frames = lump_nodes(s, cls, d);
@@ -543,6 +578,11 @@ pub fn assign(s: &Summary, cls: &Classification, d: &mut Draft) -> Result<MassRe
             d.nodes[r].mass = take / rig.len() as f64;
         }
         rep.rigidifier_kg += take;
+    }
+    // N5's least node mass per part as the floor (`FE_NODE_FLOOR=n5`, measured and off:
+    // rulebook 12.ae), where the part's mean allows it, before the car-wide floor
+    if std::env::var("FE_NODE_FLOOR").is_ok_and(|v| v == "n5") {
+        n5_floor(d, &mut rep);
     }
     // a floor under each node, from its group's nearest node
     for i in 0..d.nodes.len() {
