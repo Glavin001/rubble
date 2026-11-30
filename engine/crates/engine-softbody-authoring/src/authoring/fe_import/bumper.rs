@@ -59,6 +59,136 @@ pub fn is_cover(kind: Kind, name: &str) -> bool {
     kind == Kind::Bumper && !is_beam(name)
 }
 
+/// The cover of a beam's end (`bumper_beam_F` -> `bumper_F`).
+pub fn cover_name(beam: &str) -> Option<String> {
+    beam.strip_prefix("bumper_beam_").map(|end| format!("bumper_{end}"))
+}
+
+/// The lateral strip (m) a trim node is compared in against the beam's own steel: the beam's FE
+/// nodes binned this wide across the car, a node against its own bin and its two neighbours.
+pub const WALL_STRIP: f64 = 0.05;
+
+/// The beam's outer wall per lateral bin: the front-most (`front`: the largest z) or rear-most
+/// z of its own FE nodes in each [`WALL_STRIP`] bin.
+pub struct Wall {
+    bins: std::collections::BTreeMap<i64, f64>,
+    front: bool,
+}
+
+impl Wall {
+    pub fn new(s: &Summary, beam_parts: &[usize], front: bool) -> Self {
+        let mut bins = std::collections::BTreeMap::new();
+        for i in beam_parts.iter().flat_map(|&b| s.part_nodes(b)) {
+            let p = s.pos(i);
+            let z = if front { p.z } else { -p.z };
+            let e = bins.entry((p.x / WALL_STRIP).floor() as i64).or_insert(f64::MIN);
+            *e = f64::max(*e, z);
+        }
+        Wall { bins, front }
+    }
+    /// A point's lead past the wall (m; positive: ahead of the front wall, behind the rear
+    /// one); None past the beam's span.
+    pub fn lead(&self, q: DVec3) -> Option<f64> {
+        let b = (q.x / WALL_STRIP).floor() as i64;
+        let w = (b - 1..=b + 1).filter_map(|k| self.bins.get(&k)).copied().reduce(f64::max)?;
+        Some(if self.front { q.z } else { -q.z } - w)
+    }
+}
+
+/// How far a trim part lies out from its bumper beam's outer wall (m, rulebook §12.af): the
+/// mass-weighted mean over the part's FE nodes inside the beam's span of their [`Wall::lead`]
+/// (where its mass is; the plain mean when those nodes carry none); None when no node of the
+/// part lies inside the beam's span. Positive: the part lies ahead of the beam's front wall (the
+/// foam absorber, a grille surround, a lower valance, a licence-plate bracket between beam and
+/// cover), the car's face there, which the cover is. The median was measured and not taken: the
+/// 2012 Camry's foam's null contact shell, which wraps the foam, read +0.7 mm (its mean +10).
+pub fn lead_past_beam(s: &Summary, wall: &Wall, p: usize) -> Option<f64> {
+    let (mut wl, mut w, mut l, mut n) = (0.0, 0.0, 0.0, 0usize);
+    for i in s.part_nodes(p) {
+        if let Some(x) = wall.lead(s.pos(i)) {
+            let m = s.mass(i);
+            (wl, w, l, n) = (wl + m * x, w + m, l + x, n + 1);
+        }
+    }
+    if n == 0 {
+        return None;
+    }
+    Some(if w > 0.0 { wl / w } else { l / n as f64 })
+}
+
+/// A beam's section has depth in a lateral bin when its own steel there spans at least this
+/// along the car (m): rulebook N6's 2 cm, a node's reach off its surface.
+pub const FRONT_DEPTH: f64 = 0.02;
+/// The bumper beam's nodes on its outer wall (rulebook §12.af, N3): the beam is the first
+/// structure to meet a barrier, so where its section has depth ([`FRONT_DEPTH`]) its nodes stand
+/// on its front wall (the rear wall of a rear beam), not on its centreline or rear wall. Seeds
+/// for the beam's group, after its bolt sites (`taken`, which stay at their FE joins, rulebook
+/// N6) and inside its count (N3's 10: `nodes::fps_in` takes seeds while the count lasts): the
+/// beam's front-most own FE node in each lateral bin ([`WALL_STRIP`]) where the section has
+/// depth, in farthest-point order from the sites (the span's end first, then the centre, then
+/// each next the wall point farthest from those chosen, never within `nodes::MIN_SEP` of one), so
+/// the count the sites leave lands on the front wall, spread across it as the placement's own
+/// sample spreads. Mirrored by the placement (x >= 0 given). Front beams only by default: the
+/// rear beam on its rear wall (`FE_BEAM_FRONT=all`, measured 2026-11-30, rulebook §12.af) cost
+/// the 2007 Silverado's skin 5 triangles (C9 250 -> 245, band 247-433) and no frontal test reads
+/// it; `FE_BEAM_FRONT=0` gives none (a measurement).
+pub fn front_seeds(s: &Summary, cls: &Classification, g: usize, taken: &[DVec3]) -> Vec<DVec3> {
+    let gr = &cls.groups[g];
+    let front = gr.name.ends_with('F');
+    let which = std::env::var("FE_BEAM_FRONT").unwrap_or_default();
+    if !is_beam(&gr.name) || which == "0" || (which != "all" && !front) {
+        return Vec::new();
+    }
+    let out_z = |p: DVec3| if front { p.z } else { -p.z };
+    // per lateral bin on the half x >= 0 (|x| folded): the outermost node and the inmost z
+    let mut bins: std::collections::BTreeMap<i64, (DVec3, f64)> = Default::default();
+    for i in gr.parts.iter().flat_map(|&p| s.part_nodes(p)) {
+        let p = s.pos(i);
+        let q = DVec3::new(p.x.abs(), p.y, p.z);
+        let e = bins.entry((q.x / WALL_STRIP).floor() as i64).or_insert((q, out_z(q)));
+        if out_z(q) > out_z(e.0) {
+            e.0 = q;
+        }
+        e.1 = e.1.min(out_z(q));
+    }
+    let rows: Vec<DVec3> = bins.values().filter(|(q, inner)| out_z(*q) - inner >= FRONT_DEPTH).map(|(q, _)| *q).collect();
+    let (Some(&end), Some(&mid)) = (rows.last(), rows.first()) else { return Vec::new() };
+    // the front wall: the beam's own FE nodes within FRONT_DEPTH of the front-most in their bin
+    // (where the section has depth), one per 2 cm cell (the placement's candidate voxel)
+    let mut cells: std::collections::BTreeMap<[i64; 3], DVec3> = Default::default();
+    for i in gr.parts.iter().flat_map(|&p| s.part_nodes(p)) {
+        let p = s.pos(i);
+        let q = DVec3::new(p.x.abs(), p.y, p.z);
+        let Some(&(top, inner)) = bins.get(&((q.x / WALL_STRIP).floor() as i64)) else { continue };
+        if out_z(top) - inner >= FRONT_DEPTH && out_z(top) - out_z(q) <= FRONT_DEPTH {
+            cells.entry([(q.x / 0.02).floor() as i64, (q.y / 0.02).floor() as i64, (q.z / 0.02).floor() as i64]).or_insert(q);
+        }
+    }
+    let wall: Vec<DVec3> = cells.into_values().collect();
+    // distance on the folded half: to a point or its mirror image
+    let d = |a: DVec3, b: DVec3| a.distance(b).min(a.distance(DVec3::new(-b.x, b.y, b.z)));
+    let mut have: Vec<DVec3> = taken.to_vec();
+    let mut out: Vec<DVec3> = Vec::new();
+    let free = |q: DVec3, have: &[DVec3]| have.iter().all(|&h| d(q, h) >= super::nodes::MIN_SEP);
+    for q in [end, mid] {
+        if free(q, &have) {
+            have.push(q);
+            out.push(q);
+        }
+    }
+    loop {
+        let next = wall.iter().copied().filter(|&q| free(q, &have)).max_by(|&a, &b| {
+            let da = have.iter().map(|&h| d(a, h)).fold(f64::MAX, f64::min);
+            let db = have.iter().map(|&h| d(b, h)).fold(f64::MAX, f64::min);
+            da.total_cmp(&db)
+        });
+        let Some(q) = next else { break };
+        have.push(q);
+        out.push(q);
+    }
+    out
+}
+
 /// The classification's least cover: a cover lighter than [`COVER_LEAST`] nodes of this (kg)
 /// stays its beam's (`classify_parts`; not the count's floor, which is [`COVER_NODE_KG`]).
 pub const COVER_KG_LO: f64 = 0.5;

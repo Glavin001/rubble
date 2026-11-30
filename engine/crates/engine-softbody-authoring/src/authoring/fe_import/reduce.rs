@@ -461,6 +461,15 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     // a body node within its reach of the surface or the bottom (not a mount's or a hub link's)
     let low: Vec<Vec<DVec3>> = (0..cls.groups.len()).map(|g| surface.0[g].iter().chain(&surface.2[g]).chain(&surface.3[g]).filter(|x| x.kind != skin_surface::GLASS).map(|x| x.p).collect()).collect();
     let fixed: Vec<Vec<DVec3>> = (0..cls.groups.len()).map(|g| (0..seeds[g].len()).filter(|&k| tags[g][k].starts_with("mount") || tags[g][k] == "hub links").map(|k| seeds[g][k]).collect()).collect();
+
+    // a bumper beam's nodes on its outer wall after its bolt sites (`bumper::front_seeds`)
+    for g in 0..cls.groups.len() {
+        let sites = seeds[g].clone();
+        for p in super::bumper::front_seeds(s, &cls, g, &sites) {
+            seeds[g].push(p);
+            tags[g].push("beam front wall".into());
+        }
+    }
     let need = |g: usize, have: &[DVec3]| -> usize {
         let sym = cls.groups[g].kind != Kind::Door;
         let at = if o.shell_skin && matches!(cls.groups[g].kind, Kind::Body | Kind::Frame) { super::skin_snap::predict(have, &low[g], &fixed[g]) } else { have.to_vec() };

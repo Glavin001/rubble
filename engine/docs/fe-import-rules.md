@@ -1816,3 +1816,78 @@ nodes only fill what the structure leaves (`surface_nodes` with the whole surfac
 none; with every second of its own nodes: fewer, none within 0.12 m of one); a bolt seed shares a
 member's node within 0.15 m on its own side and keeps its join past it; the shell skin keeps the
 box car's body count.
+
+### 12.ag Paint at the wall: trim at the ends rides the cover; the front beam's nodes on its front wall (2026-11-30, `fe/paintwall`)
+
+**The fault** (S11 at 60 ms, painted panels and trim at most 70 mm into the wall): the 2012
+Camry 88 mm (`bumper_beam_F_trim`), the 2020 Rogue 89 mm (`bumper_beam_F`), with no node in the
+wall past 1.3 mm. `fe_bind_check --probe`:
+- Camry: the leading vertex (rest -0.51, 0.54, 0.85) is the foam absorber `bumper_foam_front`
+  (3.75 kg, a solid, with its null contact shell 0.67 kg), trim joined only to the steel beam
+  and so hosted on it. It lies between the beam and the cover; the beam's nodes at that end sit
+  0.11-0.27 m away (`bpbeam_f0r` A +0.95, the rigidifier `frg2r` A -0.42, Σ|A| 1.99) and their
+  frame turned 44° as the beam's end wrapped on the wall: carried ahead of them, 87 mm in while
+  the beam's nodes were 21-34 mm short of it. The cover's nodes beside it (`bpfs5r`, `bpfs2r`,
+  0.11-0.13 m) were 11-13 mm short.
+- Rogue: the beam's painted mesh was `5_bumpercoverpiece` (0.14 kg, 108 mm ahead of the beam's
+  front wall, mean) and a bracket; with the cover piece and the foam (2.04 kg) moved to the
+  cover alone, the brackets above the beam (`33_frontbrkttassemblya`, `34_frontbrktassemblyb`,
+  20-25 mm behind the front wall, 15-25 cm above the beam's nodes) went 130-162 mm in: their
+  volume fit over the beam's nodes extrapolated upward (Σ|A| 2.9-5.6, the frame turned 64-67°)
+  from a beam whose fill stood on its top and rear walls, 5-7 cm behind its front.
+- Before, the beam's own fill was the weighted sample's: Camry `f0`, `f2` 62-75 mm and Rogue
+  `f0` 50-55 mm behind the beam's front wall (the beam sections are 5-9 cm deep).
+
+**The rules as built.**
+1. *Trim at a car's end* (`classify_parts::trim`, `bumper::lead_past_beam`): the join that
+   decides is the existing one, the trim's carrier fewest joins away (`hops`); when that carrier
+   is a bumper beam and the end has a cover, the position test is the part's FE nodes'
+   mass-weighted mean lead past the beam's own steel: per node, its z less the beam's front-most
+   own FE node in its 5 cm lateral bin and the two beside it (behind the rear-most for a rear
+   beam); nodes past the beam's span are not counted. A positive mean is the car's face there:
+   the part rides the cover (its mass on the cover's nodes, exactly; the reason names the lead).
+   The median was measured and not taken: the Camry's null shell read +0.7 mm (mean +11).
+   `FE_TRIM_FACE=0` hosts as before.
+2. *The front beam's nodes on its front wall* (`bumper::front_seeds`, seeds after the beam's
+   sites in `reduce`): where the beam's section has depth (2 cm, N6's reach), its own FE nodes
+   within 2 cm of the front-most in their bin are its wall; seeds on it in farthest-point order
+   from the sites (the span's end, the centre, then the farthest, never within MIN_SEP 0.12 m of
+   one), inside N3's 10. The bolt nodes stay at their FE joins on the rear wall (N6), the
+   rigidifiers behind (B15). Front beams only by default: the rear beam on its rear wall
+   (`FE_BEAM_FRONT=all`) cost the Silverado's skin 5 triangles (C9 count 250 → 245, band 247-433)
+   and no frontal test reads it. `FE_BEAM_FRONT=0` places as before. The beam's end (beyond its
+   bolts, the Camry's 0.49-0.59 m) keeps no node of its own: a node there would stand within
+   MIN_SEP of the bolt.
+3. No binding change: rule V10 and its tests as they were.
+
+**Which parts moved host** (mass exact, each part on one group): Camry `bumperfront_null` 0.67 kg
+(+11 mm) and `bumper_foam_front` 3.75 kg (+16 mm), 4.42 kg beam → cover; Rogue
+`5_bumpercoverpiece` 0.14 kg (+107 mm), `49_Bumper_Null` 0.04 kg (+33 mm), `48_bumperfoamfront`
+2.04 kg (+35 mm), 2.22 kg beam → cover. Stayed (behind the wall): the Rogue's two brackets
+(-20, -24 mm), the Yaris's radiator, its brackets and headlamps (-84 to -260 mm), the Silverado's
+three (-226 to -270 mm). The Taurus has no front beam group. Only the Camry's and Rogue's groups
+changed, so only their visuals were remade (`fleet_accept.py visual`).
+
+**Measured** (local; this branch's cars before → after; S11 on the CPU reference at 60 ms, depth
+in mm; stretch paint p99 / max / past 1.6 / past 3; S11 `crash_ref --runs 2`, the Camry's after 4
+(its 4 before, handoff: 0.585-0.616 m, 53.9-54.7 ms, 0.174-0.185); 0 J created at the 4 ms samples
+in every run before and after):
+
+| model | panels (leading) | glass / frames / wheels | deepest node | rest error | stretch 60 ms | at the end | rules failing | parked | crush (m) | t max (ms) | restitution |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2012 Camry | 88 (`bumper_beam_F_trim`) → 45 (`bumper_beam_F_under`, the beam's end) | 0 / 0 / 0 → same | 0.0 → 0.0 | 0.0012 → 0.0012 | 1.21 / 2.19 / 30 / 0 → 1.18 / 1.64 / 2 / 0 | 1.15 / 1.79 / 6 / 0 → 1.12 / 1.60 / 2 / 0 | none → none | 1.44 → 1.41 mm | 0.605-0.616 → 0.601-0.621 | 53.9-54.0 → 52.5-53.2 | 0.185 → 0.246-0.254 |
+| 2010 Yaris | 33 (`bumper_beam_F_under`) → 36 (same) | 0 / 60 / 90 → 0 / 44 / 89 | 5.5 → 10.8 | 0.0010 → 0.0010 | 1.19 / 2.46 / 29 / 0 → 1.20 / 3.13 / 109 / 2 | 1.15 / 3.43 / 4 / 2 → 1.17 / 3.33 / 18 / 2 | C1 C9 → C1 C9 | 1.78 → 1.76 mm | 0.651-0.669 → 0.654-0.668 | 73.8-74.9 → 82.6-83.5 | 0.254-0.255 → 0.243-0.252 |
+| 2001 Taurus | 55 (`lump_subframe_interior`) → same | 0 / 0 / 0 → same | 0 → 0 | 0.0014 → same | 1.22 / 3.85 / 86 / 14 → same | 1.18 / 2.75 / 63 / 0 → same | B3 C1 C9 C9 → same | 6.36 → 6.36 mm | 0.865-0.883 → same | 76.0-77.0 → same | 0.193-0.198 → same |
+| 2020 Rogue | 89 (`bumper_beam_F`) → 54 (`body_under`) | 0 / 0 / 0 → same | 1.3 → 4.0 | 0.0010 → 0.0010 | 1.14 / 3.10 / 11 / 2 → 1.14 / 2.07 / 26 / 0 | 1.09 / 2.12 / 4 / 0 → 1.09 / 2.12 / 14 / 0 | N9 C1 C9 Y1 P16 → same | 3.43 → 3.42 mm | 0.747-0.762 → 0.750-0.766 | 54.4-54.9 → 54.6-55.1 | 0.213-0.215 → 0.215-0.219 |
+| 2007 Silverado | 40 (hood) → 42 (hood) | 0 / 10 / 0 → 0 / 13 / 0 | 0 → 0 | 0.0019 → 0.0019 | 1.22 / 3.66 / 61 / 4 → 1.19 / 5.06 / 47 / 4 | 1.19 / 3.66 / 88 / 6 → 1.16 / 3.81 / 80 / 10 | N6 B3 C1 Y1 Y5 → same | 22.8 → 22.7 mm | 0.765-0.782 → 0.782-0.795 | 71.2-71.5 → 75.2-76.6 | 0.218-0.227 → 0.194-0.200 |
+
+Steps: rule 1 alone moved the Camry to 52 mm (the beam's end) and its S11 restitution to 0.25
+(one check run), and moved the Rogue to 162 mm (the brackets above); rule 2 then took the Camry to
+45 and the Rogue to 54. **Open, reported:** the Camry's restitution rises 0.18 → 0.25 with the
+foam's 4.42 kg on the cover's nodes (NHTSA 0.06-0.10; the crush and timing unchanged): the foam
+rebounds with the cover instead of crushing with the beam, which the reduction has no crushable
+foam for; not traced further. The Yaris's time of maximum crush 74 → 83 ms and its deepest node
+5.5 → 10.8 mm, the Silverado's 71 → 76 ms, from rule 2 (their beam groups hold their radiator
+supports, 26-29 cm deep, whose nodes now stand on the beam's front: the Yaris's radiator-top
+node `f4c` went). Paint past 1.6 at 60 ms rises on the Yaris (29 → 109, body and hood) and the
+Rogue (11 → 26); p99 stays 1.14-1.22 on all five.

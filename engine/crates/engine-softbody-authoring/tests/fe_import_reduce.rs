@@ -816,3 +816,165 @@ fn the_cabin_holds_from_the_firewall_and_y5_holds() {
     assert_eq!(y5.len(), 1);
     assert_eq!(y5[0].pass, Some(true));
 }
+
+/// The box car with a bumper at each end, each a steel beam bolted to the rails and a plastic
+/// cover ahead of (behind) it, a foam absorber between the two joined to the beam only, and a
+/// tow-hook bracket behind (ahead of) the beam joined to it: parts by kind and material set
+/// here (no real model's data).
+fn with_bumpers() -> Summary {
+    let s = with_parts(
+        &[
+            (9401, "front bumper beam", 6.0, [-0.60, 0.30, 1.00], [0.60, 0.36, 1.00]),
+            (9402, "front bumper cover", 4.0, [-0.80, 0.20, 1.10], [0.80, 0.50, 1.10]),
+            (9403, "front foam absorber", 1.5, [-0.55, 0.33, 1.01], [0.55, 0.33, 1.06]),
+            (9404, "front tow hook bracket", 0.5, [-0.10, 0.31, 0.93], [0.10, 0.31, 0.97]),
+            (9411, "rear bumper beam", 6.0, [-0.60, 0.30, -3.65], [0.60, 0.36, -3.65]),
+            (9412, "rear bumper cover", 4.0, [-0.80, 0.20, -3.75], [0.80, 0.50, -3.75]),
+            (9413, "rear foam absorber", 1.5, [-0.55, 0.33, -3.66], [0.55, 0.33, -3.71]),
+            (9414, "rear tow hook bracket", 0.5, [-0.10, 0.31, -3.58], [0.10, 0.31, -3.62]),
+        ],
+        &[
+            (9401, 101, "rigid_body", [0.45, 0.31, 0.95]),
+            (9401, 102, "rigid_body", [-0.45, 0.31, 0.95]),
+            (9402, 9401, "rigid_body", [0.0, 0.33, 1.05]),
+            (9403, 9401, "tied_contact", [0.0, 0.33, 1.01]),
+            (9404, 9401, "rigid_body", [0.0, 0.31, 0.97]),
+            (9411, 103, "rigid_body", [0.55, 0.31, -3.60]),
+            (9411, 104, "rigid_body", [-0.55, 0.31, -3.60]),
+            (9412, 9411, "rigid_body", [0.0, 0.33, -3.70]),
+            (9413, 9411, "tied_contact", [0.0, 0.33, -3.66]),
+            (9414, 9411, "rigid_body", [0.0, 0.31, -3.62]),
+        ],
+    );
+    let mut model = s.model.clone();
+    for p in model.parts.iter_mut() {
+        if p.name.ends_with("bumper cover") {
+            // a plastic sheet (polypropylene): not a metal shell, so a cover
+            let mut m = p.mat();
+            (m.model, m.density, m.e_pa, m.yield_pa, m.flow_pa) = ("PIECEWISE_LINEAR_PLASTICITY".into(), Some(950.0), Some(1.5e9), Some(2.0e7), None);
+            p.material = Some(m);
+            p.thickness_m = Some(0.003);
+        }
+        if p.name.ends_with("foam absorber") {
+            p.kind = "solid".into();
+            let mut m = p.mat();
+            (m.model, m.density, m.e_pa, m.yield_pa, m.flow_pa) = ("LOW_DENSITY_FOAM".into(), Some(30.0), Some(1e7), None, None);
+            p.material = Some(m);
+        }
+    }
+    let mut out = Summary::new(model, s.nodes.clone(), s.tris.clone()).unwrap();
+    out.welds = s.welds.clone();
+    out
+}
+
+/// Rulebook §12.af: trim at a car's end. A trim part whose carrier fewest joins away is a
+/// bumper beam rides the end's cover when it lies out past the beam's outer wall (its FE nodes'
+/// mass-weighted mean lead past the beam's front-most steel in their lateral strip, behind its
+/// rear-most at the rear): the foam absorbers ride the covers, the tow-hook brackets behind
+/// (ahead of) the beams stay on them, and each part's mass lands on the one group that carries it.
+#[test]
+fn a_trim_piece_ahead_of_a_bumper_beam_rides_the_cover() {
+    use fe_import::classify::{classify, Hints, Host, Kind};
+    let s = with_bumpers();
+    let c = classify(&s, &Hints::default()).unwrap();
+    let group = |id: i64| match c.host[s.part_index[&id]] {
+        Host::Group(g) => c.groups[g].name.clone(),
+        h => format!("{h:?}"),
+    };
+    for (end, beam, cover, foam, hook) in [("F", 9401, 9402, 9403, 9404), ("R", 9411, 9412, 9413, 9414)] {
+        assert_eq!(group(beam), format!("bumper_beam_{end}"), "the beam");
+        assert_eq!(group(cover), format!("bumper_{end}"), "the cover");
+        let d = &c.decisions[s.part_index[&foam]];
+        println!("{} -> {}: {}", d.name, d.host, d.reason);
+        assert_eq!(group(foam), format!("bumper_{end}"), "the foam ahead of the beam is the car's face: {}", d.reason);
+        assert!(d.reason.contains("12.af"), "{}", d.reason);
+        assert_eq!(group(hook), format!("bumper_beam_{end}"), "the bracket behind the beam's outer wall stays on it");
+    }
+    // every part's mass on the one group that carries it
+    for (g, gr) in c.groups.iter().enumerate() {
+        if matches!(gr.kind, Kind::Hub(_)) {
+            continue;
+        }
+        let hosted: f64 = (0..s.model.parts.len()).filter(|&p| c.host[p] == Host::Group(g)).map(|p| s.model.parts[p].total_kg()).sum();
+        assert!((hosted - gr.mass_kg).abs() < 1e-9, "{}: {} against {}", gr.name, gr.mass_kg, hosted);
+    }
+    let cover = c.groups.iter().find(|g| g.name == "bumper_F").unwrap();
+    assert!(cover.mass_kg >= 4.0 + 1.5 - 1e-9, "the foam's mass on the cover: {}", cover.mass_kg);
+}
+
+/// The box car with a meshed front bumper beam: a closed box tube across the car (x -0.6 to
+/// 0.6), its rear wall at z 0.95 and its front wall at z 1.05 (10 cm of depth), 0.12 m tall,
+/// bolted to the rails' ends at its rear wall; nodes every 2 cm along it and 2.4 cm around it.
+fn with_meshed_beam() -> Summary {
+    let base = with_parts(&[], &[]);
+    let mut model = base.model.clone();
+    let (mut nodes, mut tris) = (base.nodes.clone(), base.tris.clone());
+    let mut p = model.parts[base.part_index[&101]].clone();
+    let ring: Vec<[f64; 2]> = {
+        let c = [[0.28, 0.95], [0.40, 0.95], [0.40, 1.05], [0.28, 1.05]];
+        (0..4).flat_map(|k| (0..5).map(move |j| (k, j))).map(|(k, j)| {
+            let (a, b, t) = (c[k], c[(k + 1) % 4], j as f64 / 5.0);
+            [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]
+        }).collect()
+    };
+    let (nx, nr, kg) = (61usize, ring.len(), 6.0);
+    p.id = 9501;
+    p.name = "front bumper beam".into();
+    p.mass_kg = kg;
+    p.added_mass_kg = 0.0;
+    p.node_start = nodes.len();
+    p.node_count = nx * nr;
+    p.tri_start = tris.len();
+    for i in 0..nx {
+        for q in &ring {
+            nodes.push([(-0.6 + 0.02 * i as f64) as f32, q[0] as f32, q[1] as f32, (kg / (nx * nr) as f64) as f32]);
+        }
+    }
+    for i in 0..nx - 1 {
+        for j in 0..nr {
+            let v = |i: usize, j: usize| (p.node_start + i * nr + j % nr) as u32;
+            tris.push([v(i, j), v(i + 1, j), v(i + 1, j + 1)]);
+            tris.push([v(i, j), v(i + 1, j + 1), v(i, j + 1)]);
+        }
+    }
+    p.tri_count = tris.len() - p.tri_start;
+    (p.box_lo_m, p.box_hi_m, p.centroid_m) = (Some([-0.6, 0.28, 0.95]), Some([0.6, 0.40, 1.05]), Some([0.0, 0.34, 1.0]));
+    p.area_m2 = Some(1.2 * 0.44);
+    model.mass.total_kg += kg;
+    model.parts.push(p);
+    for (x, rail) in [(0.45, 101), (-0.45, 102)] {
+        let mut j = model.joins[0].clone();
+        (j.a, j.b, j.kind, j.count, j.points_m, j.joint) = (9501, rail, "rigid_body".into(), 1, vec![[x, 0.31, 0.95]], None);
+        model.joins.push(j);
+    }
+    let mut out = Summary::new(model, nodes, tris).unwrap();
+    out.welds = base.welds.clone();
+    out
+}
+
+/// Rulebook §12.af: a bumper beam's nodes stand on its front wall where its section has depth
+/// (the beam meets a barrier first, so its front face is where its nodes are), inside its N3
+/// count, its bolt nodes at their FE joins on the rear wall and its rigidifiers behind.
+#[test]
+fn a_bumper_beams_nodes_are_on_its_front_wall() {
+    let s = with_meshed_beam();
+    let r = reduce::reduce(&s, &reduce::Options::default()).unwrap();
+    let beam: Vec<&fe_import::coarse::CoarseNode> = r.car.nodes.iter().filter(|n| n.part == "bumper_beam_F").collect();
+    assert!(!beam.is_empty(), "a bumper beam group");
+    let bolts = [DVec3::new(0.45, 0.31, 0.95), DVec3::new(-0.45, 0.31, 0.95)];
+    let mut front = 0;
+    for n in &beam {
+        let p = DVec3::from_array(n.pos);
+        let rigid = n.name.contains("rg");
+        let bolt = bolts.iter().any(|b| b.distance(p) < 0.06);
+        println!("{} {:?}{}", n.name, n.pos, if rigid { " (rigidifier)" } else if bolt { " (bolt)" } else { "" });
+        if rigid || bolt {
+            continue;
+        }
+        assert!(p.z >= 1.05 - 0.02, "{} at z {:.3}: off the beam's front wall (1.05)", n.name, p.z);
+        front += 1;
+    }
+    let units = beam.iter().filter(|n| !n.name.contains("rg")).count();
+    assert!(units <= fe_import::bumper::BEAM_BAND[1] as usize, "N3: {units} beam nodes");
+    assert!(front >= 4, "{front} nodes on the front wall");
+}
