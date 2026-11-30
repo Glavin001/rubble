@@ -128,14 +128,17 @@ pub const FRONT_DEPTH: f64 = 0.02;
 /// depth, in farthest-point order from the sites (the span's end first, then the centre, then
 /// each next the wall point farthest from those chosen, never within `nodes::MIN_SEP` of one), so
 /// the count the sites leave lands on the front wall, spread across it as the placement's own
-/// sample spreads. Mirrored by the placement (x >= 0 given). `FE_BEAM_FRONT=0` gives none (a
-/// measurement).
+/// sample spreads. Mirrored by the placement (x >= 0 given). Front beams only by default: the
+/// rear beam on its rear wall (`FE_BEAM_FRONT=all`, measured 2026-11-30, rulebook §12.af) cost
+/// the 2007 Silverado's skin 5 triangles (C9 250 -> 245, band 247-433) and no frontal test reads
+/// it; `FE_BEAM_FRONT=0` gives none (a measurement).
 pub fn front_seeds(s: &Summary, cls: &Classification, g: usize, taken: &[DVec3]) -> Vec<DVec3> {
     let gr = &cls.groups[g];
-    if !is_beam(&gr.name) || std::env::var("FE_BEAM_FRONT").is_ok_and(|v| v == "0") {
+    let front = gr.name.ends_with('F');
+    let which = std::env::var("FE_BEAM_FRONT").unwrap_or_default();
+    if !is_beam(&gr.name) || which == "0" || (which != "all" && !front) {
         return Vec::new();
     }
-    let front = gr.name.ends_with('F');
     let out_z = |p: DVec3| if front { p.z } else { -p.z };
     // per lateral bin on the half x >= 0 (|x| folded): the outermost node and the inmost z
     let mut bins: std::collections::BTreeMap<i64, (DVec3, f64)> = Default::default();
