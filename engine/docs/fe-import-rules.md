@@ -1891,3 +1891,28 @@ foam for; not traced further. The Yaris's time of maximum crush 74 → 83 ms and
 supports, 26-29 cm deep, whose nodes now stand on the beam's front: the Yaris's radiator-top
 node `f4c` went). Paint past 1.6 at 60 ms rises on the Yaris (29 → 109, body and hood) and the
 Rogue (11 → 26); p99 stays 1.14-1.22 on all five.
+
+### 12.ah Member nodes on their cell's outer wall: measured, changes no rule (2026-11-30, `fe/outerwall`; not merged)
+
+The last free placement lever of 12.af ("What would make one node do both"): a body or frame
+member's station node moved to the nearest outer-surface sample inside its own cell (grown by
+2 cm), so the node is structure and skin. Built behind `FE_OUTER_WALL=1` on the branch
+`fe/outerwall` (pushed, not merged: its last edit, a node keeping its own half of the cell, was
+not rebuilt and tested before the agent stopped).
+
+Measured on the five, switch off against on (`fleet_accept.py reduce` and `convert`):
+
+| model | station nodes moved | mean move | rules failing, off | rules failing, on |
+|---|---|---|---|---|
+| Camry | 7 of 91 | 10 mm | none | none |
+| Yaris | 6 of 64 | 11 mm | C1 0.178 m, C9 189 | the same values |
+| Taurus | 1 of 34 | 7 mm | B3, C1 0.176, C9 203, C9 edge 0.556 | the same values |
+| Rogue | 8 of 92 | 36 mm | N9 0.228, C1 0.192, C9 edge 0.544, Y1, P16 3.07 mm | the same values |
+| Silverado | 0 of 76 | - | N6, B3, C1 0.281, Y1, Y5 | the same values |
+
+Parked drift is unchanged (the Yaris 1.76 to 1.68 mm). The members that have an outer wall in
+their cell already stand within 1-4 cm of it, so moving them adds no skin: far fewer than the
+13-18 seeds a model 12.af estimated, and none of the 60-70 units the skin is short. **Placement
+is exhausted as a way to C1 and C9 at this node count.** What is left is the owner's decision
+(handoff, "Decisions waiting"): a band for converted cars set from evidence, or a node count
+above N2.

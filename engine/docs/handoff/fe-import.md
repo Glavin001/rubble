@@ -3,7 +3,7 @@
 Written 2026-11-29 for whoever continues the converter from public finite-element (LS-DYNA)
 vehicle models to Rubble node-beam cars. Read this first, then `engine/docs/fe-import.md`
 (how it works) and `engine/docs/fe-import-rules.md` (the rulebook; section 12 records every
-measurement, decision and rejected attempt, newest entries last by letter: 12.s to 12.ag).
+measurement, decision and rejected attempt, newest entries last by letter: 12.s to 12.ah).
 
 ## The goal
 
@@ -37,7 +37,7 @@ timing and restitution reported against NHTSA 8545 and 7520.
 - C1 and C9 (skin coverage) fail on all four for one measured reason: the body's outer surface
   needs about three times the nodes its share allows (rulebook 12.af). The ways on are the
   owner's decision ("Decisions waiting"): a looser skin band for converted cars, more nodes,
-  or more placement work.
+  or a band set from evidence. Placement is exhausted (rulebook 12.ah).
 - The Camry's restitution is about three times the tests'. The Silverado parks 22.7 mm off
   (limit 5) and the Taurus 6.4 mm. The cabin still depends on its doors.
 - Five built improvements stay off because the wall crash creates energy with them on; the
@@ -78,12 +78,8 @@ base as well; that is the owner's call.
 Work in flight when this was last updated (2026-11-30), on a local branch of one machine (not
 pushed; it lands on `claude/fe-import-next` when its agent reports):
 
-- `fe/outerwall` (started 2026-11-30): body and frame member seeds whose section has an outer
-  wall moved onto the part's outer surface, so one node is structure and skin (rulebook 12.af,
-  last paragraph). Behind `FE_OUTER_WALL=1`, off by default; it reaches about 13-18 nodes a
-  model against a shortfall of 60-70, so it may narrow C1 and C9 without clearing them. If
-  this line is still here and that branch is not on the remote, the work was not merged:
-  build it again from that paragraph.
+- none. `fe/outerwall` (member nodes on their cell's outer wall, `FE_OUTER_WALL=1`) was measured
+  and changes no rule on any model (rulebook 12.ah); it is pushed for the record, not merged.
 
 ## How to run it
 
