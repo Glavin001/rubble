@@ -8,10 +8,10 @@ import { runInNewContext } from 'node:vm';
 // engine-world events::tests::gpu_time_sums_segments_and_spans_gaps); the page
 // keeps the protocol around them: coverage checks outside the timed window, the
 // per-phase summary and the live HUD.
-const html = readFileSync(new URL('../demo.html', import.meta.url), 'utf8');
+const html = readFileSync(new URL('../demo-page.mjs', import.meta.url), 'utf8');
 const slice = (from, to) => {
   const a = html.indexOf(from), b = html.indexOf(to, a);
-  assert.ok(a >= 0 && b > a, `demo.html keeps ${from} … ${to}`);
+  assert.ok(a >= 0 && b > a, `demo-page.mjs keeps ${from} … ${to}`);
   return html.slice(a, b);
 };
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -137,7 +137,7 @@ test('step cost window reports a median, prefers GPU samples and derives Max TPS
 });
 
 test('live HUD keeps TPS observed, Max TPS from step cost, and shows measuring while benchWall runs', () => {
-  const rates = slice('    // Rolling 1 s windows', '    // End of the live rate window');
+  const rates = slice('// Rolling 1 s windows', '// End of the live rate window');
   const el = () => ({ textContent: '' });
   const dom = { tpsVal: el(), fpsVal: el(), maxTpsVal: el(), maxTpsSub: el(), maxFpsVal: el(), stepMsVal: el(), frameMsVal: el() };
   let clock = 0;
