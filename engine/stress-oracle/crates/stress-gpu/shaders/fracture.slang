@@ -187,7 +187,7 @@ uint a_counters() { return a_best_root() + params.body_count; }
 // Per body slot 9 words for the strike: its bounds (ordered floats: low xyz, high xyz), the
 // entry time (float bits), the entry chunk's distance to the path (float bits), the entry
 // chunk.
-uint a_strike() { return a_counters() + 24; }
+uint a_strike() { return a_counters() + 26; }
 // This frame's events: the bonds broken, then (chunk, its new body) per chunk moved.
 // After the strike distances (`a_strike_dist`, below with the strike kernels).
 uint a_events() { return a_strike_dist() + params.chunk_count; }
@@ -222,6 +222,9 @@ static const uint C_CS_CURSOR = 19; // their chunks listed so far (`fr_cs_base`)
 static const uint C_EV_BROKEN = 20;
 static const uint C_EV_MOVED = 21;
 static const uint C_EV_FRAMES = 22;
+// Per-frame active gates for strike and crush passes (cleared by their gate kernels).
+static const uint C_FRAME_STRUCK = 23;
+static const uint C_FRAME_CRUSH_NEW = 24;
 static const uint ERROR_EVENTS = 128; // an event list was full (C_ERROR)
 
 // `loads` layout: per chunk 1 float4 (|its load|, its load (world)), then the two halves of the pulse pool
@@ -256,6 +259,16 @@ static const uint ARG_CS_SAVE = 13;   // the step's contact rows when a bond bro
 static const uint ARG_Q_CHUNKS = 17;
 static const uint ARG_Q_BONDS = 18;
 static const uint ARG_Q_STATE = 24;
+// Active-gated strike & crush slots (`fr_strike_gate`, `fr_crush_bonds_gate`).
+static const uint ARG_STRIKE_CHUNKS = 25;
+static const uint ARG_STRIKE_BONDS = 26;
+static const uint ARG_STRIKE_BODIES = 27;
+static const uint ARG_STRIKE_SHOTS = 28;
+static const uint ARG_STRIKE_ONE = 29;
+static const uint ARG_STRIKE_IL_RUN = 30;
+static const uint ARG_STRIKE_GI_SOLVE = 31;
+static const uint ARG_CRUSH_BONDS = 32;
+static const uint ARG_CRUSH_MARK = 33;
 
 uint body_of(uint c) { return work[w_body() + c]; }
 bool dirty(uint body) { return atom[a_dirty() + body].load() != 0; }
@@ -303,6 +316,23 @@ void fr_loads(uint3 id: SV_DispatchThreadID)
     uint k = id.x;
     if (!live(k))
         return;
+    uint from = frame_parity();
+    uint to = 1 - from;
+    uint off = work[w_pulses() + 4 * k + 2 * from];
+    uint carried = work[w_pulses() + 4 * k + 2 * from + 1];
+    uint mcount = sort[params.chunk_count + 1 + k];
+    if (carried == 0 && mcount == 0)
+    {
+        work[w_pulses() + 4 * k + 2 * to] = 0;
+        work[w_pulses() + 4 * k + 2 * to + 1] = 0;
+        loads[k] = float4(0.0);
+        if (params.load_model == 1)
+        {
+            loads[l_vec() + 2 * k] = float4(0.0);
+            loads[l_vec() + 2 * k + 1] = float4(0.0);
+        }
+        return;
+    }
     uint slot = body_of(k);
     uint b = BODY_WORDS * slot;
     Quat q;
@@ -316,12 +346,8 @@ void fr_loads(uint3 id: SV_DispatchThreadID)
     float3 t_total;
     bool overflow;
     uint kept;
-    uint from = frame_parity();
-    uint to = 1 - from;
-    uint off = work[w_pulses() + 4 * k + 2 * from];
-    uint carried = work[w_pulses() + 4 * k + 2 * from + 1];
     // Room for every carried pulse and one per manifold (more than can be kept).
-    uint room = carried + sort[params.chunk_count + 1 + k];
+    uint room = carried + mcount;
     uint base = 0;
     if (room != 0)
     {
@@ -1190,9 +1216,32 @@ void fr_strike_find(uint3 id: SV_DispatchThreadID)
             uint st = strike_at(b);
             frames[st] = float4(c, float(k + 1));
             frames[st + 1] = float4(rel, t0);
+            atom[a_counters() + C_FRAME_STRUCK].add(1u);
             return;
         }
     }
+}
+
+[shader("compute")]
+[numthreads(1, 1, 1)]
+void fr_strike_gate(uint3 id: SV_DispatchThreadID)
+{
+    bool hit = atom[a_counters() + C_FRAME_STRUCK].load() != 0;
+    atom[a_counters() + C_FRAME_STRUCK].store(0u);
+    set_args(ARG_STRIKE_CHUNKS, hit ? groups_of(params.chunk_used, 64) : 0);
+    set_args(ARG_STRIKE_BONDS, hit ? groups_of(params.bond_used, 64) : 0);
+    set_args(ARG_STRIKE_BODIES, hit ? groups_of(params.body_count, 64) : 0);
+    set_args(ARG_STRIKE_SHOTS, hit ? groups_of(params.shot_count, 64) : 0);
+    set_args(ARG_STRIKE_ONE, hit ? 1 : 0);
+    uint b = params.body_count;
+    uint il_x = hit && b > 0 ? min(b, IL_RUN_ROW) : 0;
+    uint il_y = hit && b > 0 ? (b + IL_RUN_ROW - 1) / IL_RUN_ROW : 1;
+    uint at_il = 3 * ARG_STRIKE_IL_RUN;
+    args[at_il] = il_x;
+    args[at_il + 1] = il_y;
+    args[at_il + 2] = 1;
+    uint shots = min(params.shot_count, MAX_SHOTS);
+    set_args(ARG_STRIKE_GI_SOLVE, hit ? shots : 0);
 }
 
 bool struck(uint b, out uint shot)
@@ -3846,7 +3895,11 @@ void crush_record(uint k, float4 step, uint cause)
 {
     float4 st = crush_rw[k];
     uint flags = asuint(st.w);
-    flags = step.w != 0.0 ? (flags | CR_CRUSHED | CR_NOW | (cause << 4)) : flags;
+    if (step.w != 0.0)
+    {
+        flags = flags | CR_CRUSHED | CR_NOW | (cause << 4);
+        atom[a_counters() + C_FRAME_CRUSH_NEW].add(1u);
+    }
     crush_rw[k] = float4(step.x, max(st.y, step.y), max(st.z, step.z), asfloat(flags));
 }
 
@@ -4002,6 +4055,12 @@ void fr_crush_loads(uint3 id: SV_DispatchThreadID)
         crush_loads_flow(k);
         return;
     }
+    uint count = sort[params.chunk_count + 1 + k];
+    uint from = frame_parity();
+    uint off = work[w_pulses() + 4 * k + 2 * from];
+    uint carried = work[w_pulses() + 4 * k + 2 * from + 1];
+    if (count == 0 && carried == 0 && crush.bond_virial == 0)
+        return;
     uint slot = body_of(k);
     uint b = BODY_WORDS * slot;
     Quat q;
@@ -4024,7 +4083,6 @@ void fr_crush_loads(uint3 id: SV_DispatchThreadID)
     float4 sb = float4(0.0);
     float tau = 0.0;
     uint begin = sort[k];
-    uint count = sort[params.chunk_count + 1 + k];
     for (uint i = 0; i < count; i++)
     {
         Record r = manifolds[begin + i];
@@ -4047,9 +4105,6 @@ void fr_crush_loads(uint3 id: SV_DispatchThreadID)
             tau = max(tau, min(duration, dt));
         }
     }
-    uint from = frame_parity();
-    uint off = work[w_pulses() + 4 * k + 2 * from];
-    uint carried = work[w_pulses() + 4 * k + 2 * from + 1];
     uint src = l_pool(from) + 3 * off;
     for (uint p = 0; p < carried; p++)
     {
@@ -4500,6 +4555,16 @@ void fr_crush_push(uint3 id: SV_DispatchThreadID)
         bodies[w + 3] = float4(bodies[w + 3].xyz + j * inv_mass, bodies[w + 3].w);
         bodies[w + 4] = float4(bodies[w + 4].xyz + dw, bodies[w + 4].w);
     }
+}
+
+[shader("compute")]
+[numthreads(1, 1, 1)]
+void fr_crush_bonds_gate(uint3 id: SV_DispatchThreadID)
+{
+    bool run = crush.enabled != 0 && atom[a_counters() + C_FRAME_CRUSH_NEW].load() != 0;
+    atom[a_counters() + C_FRAME_CRUSH_NEW].store(0u);
+    set_args(ARG_CRUSH_BONDS, run ? groups_of(params.bond_count, 64) : 0);
+    set_args(ARG_CRUSH_MARK, run ? groups_of(params.chunk_count, 64) : 0);
 }
 
 [shader("compute")]

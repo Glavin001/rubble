@@ -133,6 +133,11 @@ impl WgpuSim {
         &self.bufs[7]
     }
 
+    /// Awake body indices from the last step (`gAwakeList`, length `StepCounters::awake_count`).
+    pub fn awake_list_buffer(&self) -> &wgpu::Buffer {
+        &self.bufs[11]
+    }
+
     /// The rigid scene at this moment as a portable World's rigid part
     /// (`engine_exec::world_portable`): its header and the blobs `bodies`,
     /// `bodies_previous`, `colliders`, `hulls` (the arena's records up to the last one

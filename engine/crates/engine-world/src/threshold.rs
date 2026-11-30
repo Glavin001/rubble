@@ -2324,8 +2324,9 @@ mod imp {
         /// the breaks and the splits.
         pub(crate) fn encode_fracture_begin(&self, enc: &mut wgpu::CommandEncoder) {
             let e = buffers(&self.sim);
+            let live_bodies = self.sim.body_count() as u32;
             if let Some(sh) = &self.fracture.shared {
-                sh.ingest.begin_frame(enc, &e);
+                sh.ingest.begin_frame_live(enc, &e, live_bodies);
             }
             for o in self
                 .fracture
@@ -2334,7 +2335,7 @@ mod imp {
                 .flatten()
                 .filter_map(|t| t.own.as_ref())
             {
-                o.ingest.begin_frame(enc, &e);
+                o.ingest.begin_frame_live(enc, &e, live_bodies);
             }
         }
 

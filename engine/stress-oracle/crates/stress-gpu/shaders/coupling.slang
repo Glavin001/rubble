@@ -98,7 +98,7 @@ struct Record
 [[vk::binding(1, 0)]] StructuredBuffer<EngineContactRow> contacts;
 [[vk::binding(2, 0)]] StructuredBuffer<EngineCollider> colliders;
 [[vk::binding(3, 0)]] StructuredBuffer<EngineBody> bodies;       // at the substep's end
-[[vk::binding(4, 0)]] StructuredBuffer<EngineBody> start_bodies; // at the frame's start
+[[vk::binding(4, 0)]] RWStructuredBuffer<EngineBody> start_bodies; // at the frame's start
 [[vk::binding(5, 0)]] StructuredBuffer<uint> counters;           // engine-schema `StepCounters`
 [[vk::binding(6, 0)]] StructuredBuffer<ColliderInfo> collider_info;
 [[vk::binding(7, 0)]] RWStructuredBuffer<Record> records;
@@ -111,14 +111,17 @@ struct Record
 // Per chunk: [0, n) record counts, [n, 2n) fill cursors. Then one word: whether the frame
 // has a chunk's record (`ingest_any` sets it, `ingest_gate` takes it).
 [[vk::binding(10, 0)]] RWStructuredBuffer<Atomic<uint>> counts;
-// Per substep: the engine's contact rows it had (`ingest_rows`); the records of rows past
-// them are stale and not read (`record_live`).
+// Per substep: [0..512) contact row counts; [512..515) indirect args for ingest_rows;
+// [515] live_records count; [516..519) indirect args for live records;
+// [520..523) indirect args for ingest_copy_awake.
 [[vk::binding(11, 0)]] RWStructuredBuffer<uint> row_counts;
 // Per block of 1024 chunks: its count total, then its first segment start (`ingest_scan`).
 [[vk::binding(12, 0)]] RWStructuredBuffer<uint> scan_blocks;
 // The fracture's indirect sizes (fracture.slang `args`, 3 words a slot): the quiet gate's
 // slots from `params.gate` (`ingest_gate`).
 [[vk::binding(13, 0)]] RWStructuredBuffer<uint> gate;
+// Engine's awake body indices from the previous step (`gAwakeList`, length `counters[0]`).
+[[vk::binding(14, 0)]] StructuredBuffer<uint> awake_list;
 
 // Whether record `slot` belongs to a row of its substep (rows past the substep's count are
 // neither written nor read).
@@ -160,6 +163,63 @@ float3 point_velocity(ColliderInfo info, uint body, float3 p)
         return float3(0.0);
     EngineBody s = start_bodies[body];
     return s.vel_sleep.xyz + cross(s.ang_vel_gen.xyz, p - s.pos_inv_mass.xyz);
+}
+
+[shader("compute")]
+[numthreads(1, 1, 1)]
+void ingest_prep_rows(uint3 id: SV_DispatchThreadID)
+{
+    uint live = min(counters[2], params.max_rows);
+    row_counts[params.substep] = counters[2];
+    row_counts[512] = (live + 63) / 64;
+    row_counts[513] = 1;
+    row_counts[514] = 1;
+}
+
+[shader("compute")]
+[numthreads(1, 1, 1)]
+void ingest_prep_merge(uint3 id: SV_DispatchThreadID)
+{
+    uint live_records = 0;
+    uint stride = 2 * params.max_rows;
+    uint nsub = stride > 0 ? (params.record_count + stride - 1) / stride : 0;
+    for (uint s = 0; s < nsub; s++)
+    {
+        uint c = min(row_counts[s], params.max_rows);
+        if (c > 0)
+        {
+            uint end_rec = s * stride + 2 * c;
+            if (end_rec > live_records)
+                live_records = end_rec;
+        }
+    }
+    live_records = min(live_records, params.record_count);
+    row_counts[515] = live_records;
+    row_counts[516] = (live_records + 63) / 64;
+    row_counts[517] = 1;
+    row_counts[518] = 1;
+}
+
+[shader("compute")]
+[numthreads(1, 1, 1)]
+void ingest_prep_awake(uint3 id: SV_DispatchThreadID)
+{
+    uint awake = min(counters[0], params.max_bodies);
+    row_counts[520] = (awake + 63) / 64;
+    row_counts[521] = 1;
+    row_counts[522] = 1;
+}
+
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void ingest_copy_awake(uint3 id: SV_DispatchThreadID)
+{
+    uint awake = min(counters[0], params.max_bodies);
+    if (id.x >= awake)
+        return;
+    uint b = awake_list[id.x];
+    if (b < params.max_bodies)
+        start_bodies[b] = bodies[b];
 }
 
 [shader("compute")]
@@ -337,6 +397,12 @@ void ingest_merge(uint3 id: SV_DispatchThreadID)
         return;
     uint begin = sort[k];
     uint end = sort[k + 1];
+    if (begin == end)
+    {
+        if (sort[n + 1 + k] != 0)
+            sort[n + 1 + k] = 0;
+        return;
+    }
     uint slots = 2 * n + 1;
     // The chunk's records in contact order (`record_before`: by substep and contact
     // identity, not by the slot the engine's atomic append gave the row, nor by the
@@ -445,7 +511,8 @@ void ingest_gate(uint3 id: SV_DispatchThreadID)
         gate[3 * (params.gate + GATE_BONDS)] = 0;
     }
     gate_size(GATE_IG_CLEAR, skip ? 0 : (2 * n + 63) / 64);
-    gate_size(GATE_IG_RECORDS, skip ? 0 : (params.record_count + 63) / 64);
+    uint live_records = row_counts[515];
+    gate_size(GATE_IG_RECORDS, skip ? 0 : (live_records + 63) / 64);
     gate_size(GATE_IG_SCAN, skip ? 0 : (n + 1023) / 1024);
     gate_size(GATE_IG_ONE, skip ? 0 : 1);
     gate_size(GATE_IG_CHUNKS, skip ? 0 : (n + 63) / 64);
