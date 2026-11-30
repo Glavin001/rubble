@@ -95,8 +95,9 @@ Two tables. First, `claude/fe-import-next` itself, the branch to work on, measur
 | Rogue | N9 0.228; C1 0.192; C9 edge 0.544; Y1 0.88-1.37; P16 3.06 mm (engine) | 3.44 mm |
 | Silverado | N6 (6 nodes); B2 (`b54r`); B3 (`bs16r`); C1 0.281; Y1 0.58-0.93 | 30.0 mm (`bds1l`, the bed's rear corner) |
 
-Note the Camry: it had zero failed rules on `claude/fe-import` and has one here (a skin node
-in no tetrahedron, from the cover and hub changes). Fix that first; it is the reference car.
+The Camry's B2 failure in this table is fixed since (the B4 trim removed an edge of a node's
+only tetrahedron; it now keeps it), and the Silverado's `b54r` with it: the Camry is back to
+zero failed rules on this branch.
 
 Second, `claude/fe-import` as merged in #165, with its crash numbers (2026-11-29; S11 at the
 model's own mass, one run; the limit for paint in the wall is 70 mm, for parked drift 5 mm):
@@ -133,11 +134,20 @@ The analysis is `engine/docs/fe-import-camry-nhtsa.md`.
      before to after: Camry 29 to 8 mm, Yaris 96 to 64, Taurus 2 to 0, Rogue 151 to 52,
      Silverado 69 to 56. The generated sedan's is 39.
    - **Open, in order:**
-     a. **Boxed side frames**: sills and pillars as inner and outer node rows with gussets at
-        the joints (`members.rs`, `nodes.rs`). They are single lines of nodes, so the cabin
-        depends on its doors (doors removed, the Camry's opening goes to 222 mm, the sedan's
-        to 88) and the door opening's peak is still 50-175 mm, mostly elastic. Check: doors
-        removed within 2 x doors on.
+     a. **Boxed side frames** (rulebook section 1 "The side frame" and 12.ac). Built, OFF by
+        default (`FE_SIDE_FRAME=1`): `members::side_frame` finds sill, pillars and roof rail
+        from the body's steel and gives each member at least 8 cm deep two node rows with
+        diagonals and gusseted joints. It does not meet its check on any model (doors removed
+        within 2 x doors on: e.g. Camry 52 to 107 mm peak with it off, Taurus 53 to 403), for
+        one reason: the node budget. The body count sits at the top of N2 (165 nodes); mounts,
+        the members' 0.6 share and the skin's 0.2 leave about 13 fill nodes, and the side
+        frame wants about 30 a side. Placed before the other members it starves the front
+        (Yaris and Taurus crush 4-11 cm more); placed after, it gets no room. Next: free the
+        room inside N2 (light lumps such as battery, A/C, heater riding as mass with no mount
+        nodes of their own: 31 of the Taurus body's units go to nine such lumps' mounts),
+        then turn it on if the check passes and no other row gets worse. The box car's
+        pillars are 80 x 60 mm tubes on rigid bodies and are not found as side-frame members:
+        `make_box_car.py` needs real welded pillars about 150 mm deep for a doors-removed test.
      b. **Tension yield** at yield stress x area, separate from compression. Blocked on a
         decision: a JBeam NORMAL beam has one `beamDeform` for both; a separate tension value
         is read only through the crush law, which the GPU upload refuses. It needs a JBeam
