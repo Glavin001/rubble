@@ -501,6 +501,53 @@ pub fn plastic_moments(index: &CutIndex, sec: &Section, keep: impl Fn((usize, us
     })
 }
 
+/// A closed cell's axial collapse force (N): σ_y t b ρ(b) over its flat walls (runs split
+/// where a wall turns more than [`STRIP_TURN_DEG`]; Winter, both edges supported). A closed
+/// wall is read from a corner, so that the run its polyline starts in the middle of is one
+/// wall, not two.
+pub fn cell_collapse(index: &CutIndex, sec: &Section, keep: impl Fn((usize, usize)) -> bool) -> f64 {
+    let m = &index.mesh;
+    let cos_turn = STRIP_TURN_DEG.to_radians().cos();
+    let mut f = 0.0;
+    for (w, pl) in sec.walls.iter().enumerate() {
+        let p = pl.part as usize;
+        let (t, sy, e) = (m.part_thickness_m[p] as f64, m.part_yield_pa[p] as f64, m.part_e_pa[p] as f64);
+        let segs: Vec<Option<([f64; 2], f64)>> = pl
+            .segs()
+            .enumerate()
+            .map(|(k, (a, b))| {
+                let l = super::cut::dist(a, b);
+                (keep((w, k)) && l > 0.0).then(|| ([(b[0] - a[0]) / l, (b[1] - a[1]) / l], l))
+            })
+            .collect();
+        let n = segs.len();
+        let turn = |i: usize, j: usize| match (segs[i], segs[j]) {
+            (Some((d0, _)), Some((d1, _))) => d0[0] * d1[0] + d0[1] * d1[1] < cos_turn,
+            _ => true,
+        };
+        // a closed wall starts after its first corner (or a dropped segment)
+        let start = if pl.closed && n > 1 { (0..n).find(|&k| turn((k + n - 1) % n, k)).unwrap_or(0) } else { 0 };
+        let mut run = 0.0;
+        let mut close = |run: &mut f64| {
+            if *run > 0.0 && t > 0.0 {
+                f += sy * t * *run * crush::winter_effective_width(*run, t, e.max(1.0), sy.max(1.0));
+            }
+            *run = 0.0;
+        };
+        for s in 0..n {
+            let k = (start + s) % n;
+            if s > 0 && turn((k + n - 1) % n, k) {
+                close(&mut run);
+            }
+            if let Some((_, l)) = segs[k] {
+                run += l;
+            }
+        }
+        close(&mut run);
+    }
+    f
+}
+
 /// One piece of a cut's steel, for sharing a section among the beams that cross it: a
 /// passing closed cell (its force, its box) or one segment of an open wall's strip (its share
 /// of the strip's sheet yield by length, its midpoint as the box).
@@ -593,7 +640,7 @@ pub fn pieces_at(index: &CutIndex, sec: &Section, measure: Measure, ctx: Option<
         .map(|(c, st)| {
             if hold {
                 // the collapse force: each flat wall of the cell at Winter's effective width
-                let (f, _) = sheet_yield(index, sec, cell_of(c));
+                let f = cell_collapse(index, sec, cell_of(c));
                 Piece { cell: true, run: 0, part: main(c), force_n: f, lo: st.lo, hi: st.hi, hold, squash_n: st.squash_n, mp_nm: plastic_moments(index, sec, cell_of(c)) }
             } else {
                 Piece { cell: true, run: 0, part: main(c), force_n: mean_crush(st), lo: st.lo, hi: st.hi, hold, squash_n: st.squash_n, mp_nm: [0.0; MP_DIRS] }
