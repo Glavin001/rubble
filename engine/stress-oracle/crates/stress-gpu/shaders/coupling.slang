@@ -51,7 +51,23 @@ struct EngineCollider
     float4 params;
 };
 
-// An engine contact row (engine-schema `Contact`, 128 B).
+// Persistent contact storage (`ContactStorage::Persistent`):
+// 32 B ContactMeta in `contacts` (binding 15) + 64 B SolverPoint in `solver_points` (binding 16).
+struct PersistentContactMeta
+{
+    uint4 ids;        // colliderA, colliderB, featureId, generation
+    float4 normal_f;  // normal.xyz, friction
+};
+
+struct PersistentSolverPoint
+{
+    float4 anchor_a_c0n;
+    float4 anchor_b_c0t1;
+    float4 lambda_c0t2;
+    float4 penalty_tag; // penalty.xyz, pairAndStick (asfloat)
+};
+
+// Per contact row, 128 B canonical (`ContactStorage::Canonical`).
 struct EngineContactRow
 {
     uint4 ids;               // collider a, collider b, feature, alive
@@ -98,7 +114,7 @@ struct Record
 [[vk::binding(1, 0)]] StructuredBuffer<EngineContactRow> contacts;
 [[vk::binding(2, 0)]] StructuredBuffer<EngineCollider> colliders;
 [[vk::binding(3, 0)]] StructuredBuffer<EngineBody> bodies;       // at the substep's end
-[[vk::binding(4, 0)]] StructuredBuffer<EngineBody> start_bodies; // at the frame's start
+[[vk::binding(4, 0)]] RWStructuredBuffer<EngineBody> start_bodies; // at the frame's start
 [[vk::binding(5, 0)]] StructuredBuffer<uint> counters;           // engine-schema `StepCounters`
 [[vk::binding(6, 0)]] StructuredBuffer<ColliderInfo> collider_info;
 [[vk::binding(7, 0)]] RWStructuredBuffer<Record> records;
@@ -111,14 +127,20 @@ struct Record
 // Per chunk: [0, n) record counts, [n, 2n) fill cursors. Then one word: whether the frame
 // has a chunk's record (`ingest_any` sets it, `ingest_gate` takes it).
 [[vk::binding(10, 0)]] RWStructuredBuffer<Atomic<uint>> counts;
-// Per substep: the engine's contact rows it had (`ingest_rows`); the records of rows past
-// them are stale and not read (`record_live`).
+// Per substep: [0..512) contact row counts; [512..515) indirect args for ingest_rows;
+// [515] live_records count; [516..519) indirect args for live records;
+// [520..523) indirect args for ingest_copy_awake.
 [[vk::binding(11, 0)]] RWStructuredBuffer<uint> row_counts;
 // Per block of 1024 chunks: its count total, then its first segment start (`ingest_scan`).
 [[vk::binding(12, 0)]] RWStructuredBuffer<uint> scan_blocks;
 // The fracture's indirect sizes (fracture.slang `args`, 3 words a slot): the quiet gate's
 // slots from `params.gate` (`ingest_gate`).
 [[vk::binding(13, 0)]] RWStructuredBuffer<uint> gate;
+// Engine's awake body indices from the previous step (`gAwakeList`, length `counters[0]`).
+[[vk::binding(14, 0)]] StructuredBuffer<uint> awake_list;
+// Persistent contact storage (`ContactStorage::Persistent`): 32 B meta + 64 B solver points.
+[[vk::binding(15, 0)]] StructuredBuffer<PersistentContactMeta> contact_meta;
+[[vk::binding(16, 0)]] StructuredBuffer<PersistentSolverPoint> solver_points;
 
 // Whether record `slot` belongs to a row of its substep (rows past the substep's count are
 // neither written nor read).
@@ -160,6 +182,63 @@ float3 point_velocity(ColliderInfo info, uint body, float3 p)
         return float3(0.0);
     EngineBody s = start_bodies[body];
     return s.vel_sleep.xyz + cross(s.ang_vel_gen.xyz, p - s.pos_inv_mass.xyz);
+}
+
+[shader("compute")]
+[numthreads(1, 1, 1)]
+void ingest_prep_rows(uint3 id: SV_DispatchThreadID)
+{
+    uint live = min(counters[2], params.max_rows);
+    row_counts[params.substep] = counters[2];
+    row_counts[512] = (live + 63) / 64;
+    row_counts[513] = 1;
+    row_counts[514] = 1;
+}
+
+[shader("compute")]
+[numthreads(1, 1, 1)]
+void ingest_prep_merge(uint3 id: SV_DispatchThreadID)
+{
+    uint live_records = 0;
+    uint stride = 2 * params.max_rows;
+    uint nsub = stride > 0 ? (params.record_count + stride - 1) / stride : 0;
+    for (uint s = 0; s < nsub; s++)
+    {
+        uint c = min(row_counts[s], params.max_rows);
+        if (c > 0)
+        {
+            uint end_rec = s * stride + 2 * c;
+            if (end_rec > live_records)
+                live_records = end_rec;
+        }
+    }
+    live_records = min(live_records, params.record_count);
+    row_counts[515] = live_records;
+    row_counts[516] = (live_records + 63) / 64;
+    row_counts[517] = 1;
+    row_counts[518] = 1;
+}
+
+[shader("compute")]
+[numthreads(1, 1, 1)]
+void ingest_prep_awake(uint3 id: SV_DispatchThreadID)
+{
+    uint awake = min(counters[0], params.max_bodies);
+    row_counts[520] = (awake + 63) / 64;
+    row_counts[521] = 1;
+    row_counts[522] = 1;
+}
+
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void ingest_copy_awake(uint3 id: SV_DispatchThreadID)
+{
+    uint awake = min(counters[0], params.max_bodies);
+    if (id.x >= awake)
+        return;
+    uint b = awake_list[id.x];
+    if (b < params.max_bodies)
+        start_bodies[b] = bodies[b];
 }
 
 [shader("compute")]
@@ -219,6 +298,76 @@ void ingest_rows(uint3 id: SV_DispatchThreadID)
         r.impulse = float4(jz, closing);
         r.other = other.b;
         r.key = uint4(params.substep, side == 0 ? c.ids.x : c.ids.y, side == 0 ? c.ids.y : c.ids.x, 2 * c.ids.z + side);
+        records[base + side] = r;
+    }
+}
+
+static const uint PERSIST_OWNER_MASK = 0x1FFFFFFFu;
+
+// Same contact ingest as `ingest_rows`, reading `ContactStorage::Persistent`
+// (`contact_meta` 32 B + `solver_points` 64 B) instead of 128 B canonical rows.
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void ingest_rows_persistent(uint3 id: SV_DispatchThreadID)
+{
+    uint i = id.x;
+    if (i >= params.max_rows)
+        return;
+    uint base = 2 * (params.substep * params.max_rows + i);
+    if (i == 0)
+        row_counts[params.substep] = counters[2];
+    if (i >= counters[2])
+        return;
+    Record none;
+    none.ids = uint4(NONE, NONE, base, 0);
+    none.point = float4(0.0);
+    none.impulse = float4(0.0);
+    none.other = float4(0.0);
+    none.key = uint4(0);
+    records[base] = none;
+    none.ids.z = base + 1;
+    records[base + 1] = none;
+    uint row = params.row_offset + i;
+    PersistentSolverPoint pt = solver_points[row];
+    uint tag = asuint(pt.penalty_tag.w);
+    if ((tag & PERSIST_OWNER_MASK) == 0u)
+        return;
+    PersistentContactMeta meta = contact_meta[row];
+    float3 n = meta.normal_f.xyz;
+    float3 ref_a = abs(n.x) < 0.9 ? float3(1.0, 0.0, 0.0) : float3(0.0, 1.0, 0.0);
+    float3 t1 = normalize(cross(n, ref_a));
+    float3 t2 = cross(n, t1);
+    float3 f = n * pt.lambda_c0t2.x + t1 * pt.lambda_c0t2.y + t2 * pt.lambda_c0t2.z;
+    float3 jb = -f * params.h;
+    if (all(jb == float3(0.0)) || any(isnan(jb)) || any(isinf(jb)))
+        return;
+    EngineCollider ca = colliders[meta.ids.x];
+    EngineCollider cb = colliders[meta.ids.y];
+    EngineBody ba = bodies[ca.ids.x];
+    EngineBody bb = bodies[cb.ids.x];
+    float3 pa = ba.pos_inv_mass.xyz + rotate_q(ba.rot, pt.anchor_a_c0n.xyz);
+    float3 pb = bb.pos_inv_mass.xyz + rotate_q(bb.rot, pt.anchor_b_c0t1.xyz);
+    float3 point = (pa + pb) * 0.5;
+    ColliderInfo ia = collider_info[meta.ids.x];
+    ColliderInfo ib = collider_info[meta.ids.y];
+    for (uint side = 0; side < 2; side++)
+    {
+        ColliderInfo mine = side == 0 ? ia : ib;
+        ColliderInfo other = side == 0 ? ib : ia;
+        uint mine_body = side == 0 ? ca.ids.x : cb.ids.x;
+        uint other_body = side == 0 ? cb.ids.x : ca.ids.x;
+        if (mine.a.x == NONE || mine.a.w == 0 || other.a.z == KIND_SKIP)
+            continue;
+        float3 j = side == 0 ? -jb : jb;
+        float3 push = side == 0 ? -n : n;
+        float closing = max(dot(point_velocity(other, other_body, point) - point_velocity(mine, mine_body, point), push), 0.0);
+        Record r;
+        r.ids = uint4(mine.a.x, other.a.z == KIND_BODY ? other.a.y : NONE, base + side, 1);
+        float3 jz = to_zup(j);
+        r.point = float4(to_zup(point), length(jz));
+        r.impulse = float4(jz, closing);
+        r.other = other.b;
+        r.key = uint4(params.substep, side == 0 ? meta.ids.x : meta.ids.y, side == 0 ? meta.ids.y : meta.ids.x, 2 * meta.ids.z + side);
         records[base + side] = r;
     }
 }
@@ -337,6 +486,12 @@ void ingest_merge(uint3 id: SV_DispatchThreadID)
         return;
     uint begin = sort[k];
     uint end = sort[k + 1];
+    if (begin == end)
+    {
+        if (sort[n + 1 + k] != 0)
+            sort[n + 1 + k] = 0;
+        return;
+    }
     uint slots = 2 * n + 1;
     // The chunk's records in contact order (`record_before`: by substep and contact
     // identity, not by the slot the engine's atomic append gave the row, nor by the
@@ -445,7 +600,8 @@ void ingest_gate(uint3 id: SV_DispatchThreadID)
         gate[3 * (params.gate + GATE_BONDS)] = 0;
     }
     gate_size(GATE_IG_CLEAR, skip ? 0 : (2 * n + 63) / 64);
-    gate_size(GATE_IG_RECORDS, skip ? 0 : (params.record_count + 63) / 64);
+    uint live_records = row_counts[515];
+    gate_size(GATE_IG_RECORDS, skip ? 0 : (live_records + 63) / 64);
     gate_size(GATE_IG_SCAN, skip ? 0 : (n + 1023) / 1024);
     gate_size(GATE_IG_ONE, skip ? 0 : 1);
     gate_size(GATE_IG_CHUNKS, skip ? 0 : (n + 63) / 64);

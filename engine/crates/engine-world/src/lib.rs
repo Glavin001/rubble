@@ -52,6 +52,7 @@ pub mod play;
 mod math;
 mod motion;
 mod queries;
+mod pose_export;
 mod readback;
 mod render_manifest;
 mod rig;
@@ -120,6 +121,8 @@ pub use terrain::{
     StrikeDef, TerrainArea, TerrainBake, TerrainDebris, TerrainDef, TerrainPrediction,
     TerrainSurfaceDef, TerrainSurfaceView,
 };
+#[cfg(feature = "stress")]
+pub use threshold::ThresholdRenderBuffers;
 pub use threshold::{Projectile, StressSource};
 
 pub use engine_schema::convex::{CollisionFilter as Filter, ConvexHull};
@@ -237,6 +240,10 @@ pub struct WorldDef {
     /// a dozen). More fails the step (`OVERFLOW_SLEEP_ARCHIVE`). `None`: the contact
     /// capacity (what the resting-pair carry needs to hold every resting row).
     pub sleep_archive_rows: Option<u32>,
+    /// Copy per-body moved poses (`pose_pack` + `moved_buffer`) to CPU every step.
+    /// Set to `false` on GPU-rendered hosts that read `WgpuSim::body_buffer()` directly
+    /// to skip the `pose_pack` pass and `body_count * 32 B` staging copy.
+    pub readback_poses: bool,
     /// Where the world ends: a dynamic body (one the application created, not a
     /// vehicle part, piece, character or soft node) whose origin a frame reports
     /// outside this box is destroyed in that poll and reported in
@@ -264,6 +271,7 @@ impl Default for WorldDef {
             hit_event_threshold: 1.0,
             fracture_pieces: None,
             sleep_archive_rows: None,
+            readback_poses: true,
             kill_bounds: None,
             backpressure: Backpressure::Block,
             guidance: None,
@@ -568,6 +576,8 @@ pub struct World {
     pub(crate) fracture_pieces: Option<u32>,
     /// `WorldDef::sleep_archive_rows`.
     pub(crate) sleep_archive_rows: Option<u32>,
+    /// Whether `pose_pack` and `moved_buffer` readbacks are enabled.
+    readback_poses: bool,
     kill_bounds: Option<KillBounds>,
     /// Bodies found outside `kill_bounds` while frames were built, destroyed at
     /// the end of that poll: `(handle, position)`.
@@ -612,13 +622,14 @@ impl World {
             features.archive_touch_query = false;
         }
         let cold_touch = features.archive_cold && features.archive_touch_query;
+        let pose_output = def.readback_poses || def.kill_bounds.is_some();
         let options = SimOptions {
             contacts,
             vehicles: def.vehicles,
             characters: def.characters,
             soft: def.soft,
             features,
-            pose_output: true,
+            pose_output,
             guidance: def.guidance,
         };
         let (info, device, queue) = match gpu {
@@ -696,6 +707,7 @@ impl World {
             hit_event_threshold: def.hit_event_threshold,
             fracture_pieces: def.fracture_pieces,
             sleep_archive_rows: def.sleep_archive_rows,
+            readback_poses: def.readback_poses,
             kill_bounds: def.kill_bounds,
             leaving: Vec::new(),
             last_terrain_report: None,
@@ -719,74 +731,6 @@ impl World {
             explicit: None,
             restored_at: 0,
         })
-    }
-
-    /// The simulation underneath, for reads this API does not cover yet.
-    /// Copy the latest step's render poses into host-owned GPU buffers on the same device:
-    /// `current` gets that step's poses and `previous` the poses before it, at the given byte
-    /// offsets, `bytes` long (32-byte [`engine_webgpu::PoseRecord`]s in Rubble's frame, indexed
-    /// by [`World::body_pose_index`]). Renderers read them in place to draw and interpolate
-    /// within the latest step, with no readback.
-    ///
-    /// The copies are submitted now. The result is a ticket: the host reads the buffers only
-    /// once [`World::completed_pose_export`] reaches it, and must not reuse them for an export
-    /// while its own GPU work still reads them (host buffers need not be hazard-tracked).
-    /// Lossless: the step computes the same either way.
-    pub fn export_poses(
-        &mut self,
-        current: &wgpu::Buffer,
-        current_offset: u64,
-        previous: &wgpu::Buffer,
-        previous_offset: u64,
-        bytes: u64,
-    ) -> anyhow::Result<u64> {
-        let have = self.sim.pose_buffer().size();
-        anyhow::ensure!(
-            bytes > 0 && bytes <= have,
-            "export of {bytes} bytes: the pose buffer holds {have}"
-        );
-        anyhow::ensure!(
-            bytes % 4 == 0 && current_offset % 4 == 0 && previous_offset % 4 == 0,
-            "pose export offsets and size must be multiples of 4"
-        );
-        anyhow::ensure!(
-            current_offset + bytes <= current.size() && previous_offset + bytes <= previous.size(),
-            "pose export range past the end of a host buffer"
-        );
-        let mut enc = self
-            .sim
-            .device()
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("pose export"),
-            });
-        if self.pose_exports.is_none() {
-            // From now on each step keeps the poses before it. Until the next step, previous =
-            // current (nothing has moved since).
-            let previous = self.sim.device().create_buffer(&wgpu::BufferDescriptor {
-                label: Some("poses before the latest step"),
-                size: have,
-                usage: wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            enc.copy_buffer_to_buffer(self.sim.pose_buffer(), 0, &previous, 0, have);
-            self.pose_exports = Some(PoseExports {
-                previous,
-                completed: Default::default(),
-                next_ticket: 1,
-            });
-        }
-        let exports = self.pose_exports.as_mut().expect("set above");
-        enc.copy_buffer_to_buffer(self.sim.pose_buffer(), 0, current, current_offset, bytes);
-        enc.copy_buffer_to_buffer(&exports.previous, 0, previous, previous_offset, bytes);
-        let ticket = exports.next_ticket;
-        exports.next_ticket += 1;
-        let queue = self.sim.queue();
-        queue.submit([enc.finish()]);
-        let completed = exports.completed.clone();
-        queue.on_submitted_work_done(move || {
-            completed.fetch_max(ticket, std::sync::atomic::Ordering::AcqRel);
-        });
-        Ok(ticket)
     }
 
     /// The latest pose export ([`World::export_poses`]) whose copies have finished on the GPU,
@@ -2552,7 +2496,7 @@ impl World {
                 let slot = self.readback.encode(
                     &self.sim,
                     &mut enc,
-                    step,
+                    step, self.readback_poses || self.kill_bounds.is_some(),
                     &extras,
                     timed.as_slice(),
                 );

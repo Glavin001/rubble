@@ -60,21 +60,24 @@ pub struct EngineBuffers<'a> {
     pub counters: &'a wgpu::Buffer,
 }
 
-const BINDINGS: [Binding; 14] = [
+const BINDINGS: [Binding; 17] = [
     Binding::Uniform,   // params
-    Binding::Storage,   // contacts
+    Binding::Storage,   // contacts (canonical)
     Binding::Storage,   // colliders
     Binding::Storage,   // bodies (substep end)
-    Binding::Storage,   // start bodies
+    Binding::StorageRw, // start bodies
     Binding::Storage,   // counters
     Binding::Storage,   // collider info
     Binding::StorageRw, // records
     Binding::StorageRw, // sort
     Binding::StorageRw, // manifolds
     Binding::StorageRw, // counts
-    Binding::StorageRw, // row counts (per substep)
+    Binding::StorageRw, // row counts (per substep + indirect slots)
     Binding::StorageRw, // scan blocks (per 1024 chunks)
     Binding::StorageRw, // the quiet gate's sizes (`merge_gated`: the fracture's)
+    Binding::Storage,   // awake body indices (`gAwakeList`)
+    Binding::Storage,   // persistent contact meta (`e.contacts`)
+    Binding::Storage,   // persistent solver points (`gSolverPoints`)
 ];
 
 const BODY_BYTES: u64 = 112;
@@ -89,7 +92,12 @@ fn table(colliders: &[ColliderInfo]) -> &[ColliderInfo] {
 }
 
 pub struct EngineIngest {
+    prep_rows: Kernel,
+    prep_merge: Kernel,
+    prep_awake: Kernel,
+    copy_awake: Kernel,
     rows: Kernel,
+    rows_persistent: Kernel,
     clear: Kernel,
     count: Kernel,
     scan: Kernel,
@@ -101,6 +109,10 @@ pub struct EngineIngest {
     gate: Kernel,
     /// Bound where a pass has no gate (`merge`).
     no_gate: wgpu::Buffer,
+    /// Dummy awake list when no awake list is bound.
+    no_awake: wgpu::Buffer,
+    /// Indirect dispatch args (slot 0: ingest_rows, slot 1: live records, slot 2: copy_awake).
+    indirect: wgpu::Buffer,
     max_rows: u32,
     max_substeps: u32,
     max_bodies: u32,
@@ -145,9 +157,20 @@ impl EngineIngest {
                 mapped_at_creation: false,
             })
         };
+        let indirect = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("ingest indirect"),
+            size: 48,
+            usage: wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let n = chunk_count as u64;
         EngineIngest {
+            prep_rows: k("ingest_prep_rows"),
+            prep_merge: k("ingest_prep_merge"),
+            prep_awake: k("ingest_prep_awake"),
+            copy_awake: k("ingest_copy_awake"),
             rows: k("ingest_rows"),
+            rows_persistent: k("ingest_rows_persistent"),
             clear: k("ingest_clear"),
             count: k("ingest_count"),
             scan: k("ingest_scan"),
@@ -158,6 +181,8 @@ impl EngineIngest {
             any: k("ingest_any"),
             gate: k("ingest_gate"),
             no_gate: storage("ingest no gate", 16),
+            no_awake: storage("ingest no awake", 16),
+            indirect,
             max_rows,
             max_substeps,
             max_bodies,
@@ -176,8 +201,8 @@ impl EngineIngest {
 
     /// The bind groups of `kernels` over `params` (made by `make` on a miss), cached by `key` and
     /// every buffer bound.
-    fn binds(&self, gpu: &Gpu, kernels: &[&Kernel], key: [u32; 5], e: &EngineBuffers, gate: &wgpu::Buffer, make: impl FnOnce() -> IngestParams) -> Vec<wgpu::BindGroup> {
-        let buffers: Vec<wgpu::Buffer> = [e.contacts, e.colliders, e.bodies, &self.start_bodies, e.counters, &self.collider_info, &self.records, &self.sort, &self.manifolds, &self.counts, &self.row_counts, &self.scan_blocks, gate]
+    fn binds(&self, gpu: &Gpu, kernels: &[&Kernel], key: [u32; 5], e: &EngineBuffers, gate: &wgpu::Buffer, awake: &wgpu::Buffer, solver_points: &wgpu::Buffer, make: impl FnOnce() -> IngestParams) -> Vec<wgpu::BindGroup> {
+        let buffers: Vec<wgpu::Buffer> = [e.contacts, e.colliders, e.bodies, &self.start_bodies, e.counters, &self.collider_info, &self.records, &self.sort, &self.manifolds, &self.counts, &self.row_counts, &self.scan_blocks, gate, awake, solver_points]
             .into_iter()
             .cloned()
             .collect();
@@ -189,7 +214,7 @@ impl EngineIngest {
             return binds;
         }
         let params = gpu.uniform("ingest params", &make());
-        let binds: Vec<wgpu::BindGroup> = kernels.iter().map(|k| self.bind(gpu, k, &params, e, gate)).collect();
+        let binds: Vec<wgpu::BindGroup> = kernels.iter().map(|k| self.bind(gpu, k, &params, e, gate, awake, solver_points)).collect();
         cache.insert(0, Cached { key, buffers, binds: binds.clone() });
         cache.truncate(CACHED);
         binds
@@ -252,13 +277,44 @@ impl EngineIngest {
         gpu.write_buffer(&self.collider_info, 0, bytemuck::cast_slice(table(colliders)));
     }
 
-    fn bind(&self, gpu: &Gpu, kernel: &Kernel, params: &wgpu::Buffer, e: &EngineBuffers, gate: &wgpu::Buffer) -> wgpu::BindGroup {
-        gpu.bind(&kernel.group, &[params, e.contacts, e.colliders, e.bodies, &self.start_bodies, e.counters, &self.collider_info, &self.records, &self.sort, &self.manifolds, &self.counts, &self.row_counts, &self.scan_blocks, gate])
+    fn bind(&self, gpu: &Gpu, kernel: &Kernel, params: &wgpu::Buffer, e: &EngineBuffers, gate: &wgpu::Buffer, awake: &wgpu::Buffer, solver_points: &wgpu::Buffer) -> wgpu::BindGroup {
+        gpu.bind(&kernel.group, &[params, e.contacts, e.colliders, e.bodies, &self.start_bodies, e.counters, &self.collider_info, &self.records, &self.sort, &self.manifolds, &self.counts, &self.row_counts, &self.scan_blocks, gate, awake, e.contacts, solver_points])
     }
 
     /// The frame's start: the engine's bodies as they are now (closing speeds use them).
     pub fn begin_frame(&self, encoder: &mut wgpu::CommandEncoder, e: &EngineBuffers) {
-        encoder.copy_buffer_to_buffer(e.bodies, 0, &self.start_bodies, 0, BODY_BYTES * self.max_bodies as u64);
+        self.begin_frame_live(encoder, e, self.max_bodies);
+    }
+
+    /// Snapshot only `[0, live_bodies)` into `start_bodies` (skipping unused capacity slots).
+    pub fn begin_frame_live(&self, encoder: &mut wgpu::CommandEncoder, e: &EngineBuffers, live_bodies: u32) {
+        let count = live_bodies.min(self.max_bodies);
+        if count > 0 {
+            encoder.copy_buffer_to_buffer(e.bodies, 0, &self.start_bodies, 0, BODY_BYTES * count as u64);
+        }
+    }
+
+    /// Active-scaled frame start: copies only `awake_list[0..counters[0]]` via indirect GPU
+    /// dispatch when `!full_sync`, or `[0, live_bodies)` on initial/dirty/split syncs.
+    pub fn begin_frame_active(&self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder, e: &EngineBuffers, awake_list: &wgpu::Buffer, live_bodies: u32, full_sync: bool) {
+        if full_sync {
+            self.begin_frame_live(encoder, e, live_bodies);
+            return;
+        }
+        let binds = self.binds(gpu, &[&self.prep_awake, &self.copy_awake], [2, 0, 0, 0, 0], e, &self.no_gate, awake_list, &self.no_awake, || self.params(0, 0, 0.0));
+        {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("ingest prep awake"), timestamp_writes: None });
+            pass.set_pipeline(&self.prep_awake.pipeline);
+            pass.set_bind_group(0, &binds[0], &[]);
+            pass.dispatch_workgroups(1, 1, 1);
+        }
+        encoder.copy_buffer_to_buffer(&self.row_counts, 520 * 4, &self.indirect, 24, 12);
+        {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("ingest copy awake"), timestamp_writes: None });
+            pass.set_pipeline(&self.copy_awake.pipeline);
+            pass.set_bind_group(0, &binds[1], &[]);
+            pass.dispatch_workgroups_indirect(&self.indirect, 24);
+        }
     }
 
     fn params(&self, row_offset: u32, substep: u32, h: f64) -> IngestParams {
@@ -276,15 +332,38 @@ impl EngineIngest {
     }
 
     /// One engine substep's rows (the step just encoded or submitted before this):
-    /// its records, at slot `substep`.
+    /// its records, at slot `substep`, dispatched indirectly over live `contact_count`.
     pub fn substep(&self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder, e: &EngineBuffers, row_offset: u32, substep: u32, h: f64) {
+        self.substep_inner(gpu, encoder, e, None, row_offset, substep, h);
+    }
+
+    /// Same as [`Self::substep`] for worlds using `ContactStorage::Persistent` (`e.contacts`
+    /// holds 32 B `ContactMeta`, `solver_points` holds 64 B `SolverPoint`).
+    pub fn substep_persistent(&self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder, e: &EngineBuffers, solver_points: &wgpu::Buffer, row_offset: u32, substep: u32, h: f64) {
+        self.substep_inner(gpu, encoder, e, Some(solver_points), row_offset, substep, h);
+    }
+
+    fn substep_inner(&self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder, e: &EngineBuffers, solver_points: Option<&wgpu::Buffer>, row_offset: u32, substep: u32, h: f64) {
         assert!(substep < self.max_substeps, "ingest: {substep} substeps, room for {}", self.max_substeps);
-        let key = [0, row_offset, substep, (h as f32).to_bits(), 0];
-        let bind = self.binds(gpu, &[&self.rows], key, e, &self.no_gate, || self.params(row_offset, substep, h)).remove(0);
-        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("ingest rows"), timestamp_writes: None });
-        pass.set_pipeline(&self.rows.pipeline);
-        pass.set_bind_group(0, &bind, &[]);
-        pass.dispatch_workgroups(groups(self.max_rows as usize, 64), 1, 1);
+        let (rows_kernel, mode_key, sp_buf) = match solver_points {
+            Some(sp) => (&self.rows_persistent, 3u32, sp),
+            None => (&self.rows, 0u32, &self.no_awake),
+        };
+        let key = [mode_key, row_offset, substep, (h as f32).to_bits(), 0];
+        let binds = self.binds(gpu, &[&self.prep_rows, rows_kernel], key, e, &self.no_gate, &self.no_awake, sp_buf, || self.params(row_offset, substep, h));
+        {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("ingest prep rows"), timestamp_writes: None });
+            pass.set_pipeline(&self.prep_rows.pipeline);
+            pass.set_bind_group(0, &binds[0], &[]);
+            pass.dispatch_workgroups(1, 1, 1);
+        }
+        encoder.copy_buffer_to_buffer(&self.row_counts, 512 * 4, &self.indirect, 0, 12);
+        {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("ingest rows"), timestamp_writes: None });
+            pass.set_pipeline(&rows_kernel.pipeline);
+            pass.set_bind_group(0, &binds[1], &[]);
+            pass.dispatch_workgroups_indirect(&self.indirect, 0);
+        }
     }
 
     /// [`Self::merge`] of substep 0 and the first `rows` rows of substep 1 (a host's own
@@ -334,33 +413,40 @@ impl EngineIngest {
             h: 0.0,
             gate: gate.map_or(0, |g| g.2),
         };
-        let records = (record_count as usize).max(1);
         let n = self.chunk_count as usize;
-        let kernels = [&self.clear, &self.count, &self.scan, &self.scan_top, &self.scan_add, &self.scatter, &self.merge, &self.any, &self.gate];
-        let sizes = [groups(2 * n, 64), groups(records, 64), groups(n, 1024), 1, groups(n, 64), groups(records, 64), groups(n, 64)];
+        let kernels = [&self.clear, &self.count, &self.scan, &self.scan_top, &self.scan_add, &self.scatter, &self.merge, &self.any, &self.gate, &self.prep_merge];
+        let sizes = [groups(2 * n, 64), 0, groups(n, 1024), 1, groups(n, 64), 0, groups(n, 64)];
         // The gate's slots of each pass (`coupling.slang` `GATE_IG_*`).
         let slots = [2u64, 3, 4, 5, 6, 3, 6];
-        let labels = ["ingest clear", "ingest count", "ingest scan", "ingest scan blocks", "ingest scan add", "ingest scatter", "ingest merge"];
-        let binds = self.binds(gpu, &kernels, [1, gate.map_or(0, |g| 1 + g.2), record_count, 0, substeps], e, gate.map_or(&self.no_gate, |g| g.0), || params);
+        let binds = self.binds(gpu, &kernels, [1, gate.map_or(0, |g| 1 + g.2), record_count, 0, substeps], e, gate.map_or(&self.no_gate, |g| g.0), &self.no_awake, &self.no_awake, || params);
+        {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("ingest prep merge"), timestamp_writes: None });
+            pass.set_pipeline(&self.prep_merge.pipeline);
+            pass.set_bind_group(0, &binds[9], &[]);
+            pass.dispatch_workgroups(1, 1, 1);
+        }
+        encoder.copy_buffer_to_buffer(&self.row_counts, 516 * 4, &self.indirect, 12, 12);
         if let Some((sizes, args, _)) = gate {
             {
                 let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("ingest gate"), timestamp_writes: None });
                 pass.set_pipeline(&self.any.pipeline);
                 pass.set_bind_group(0, &binds[7], &[]);
-                pass.dispatch_workgroups(groups(records, 64), 1, 1);
+                pass.dispatch_workgroups_indirect(&self.indirect, 12);
                 pass.set_pipeline(&self.gate.pipeline);
                 pass.set_bind_group(0, &binds[8], &[]);
                 pass.dispatch_workgroups(1, 1, 1);
             }
             encoder.copy_buffer_to_buffer(sizes, 0, args, 0, args.size());
         }
-        for (i, (((k, size), label), bind)) in kernels.into_iter().zip(sizes).zip(labels).zip(&binds).enumerate() {
-            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some(label), timestamp_writes: None });
-            pass.set_pipeline(&k.pipeline);
-            pass.set_bind_group(0, bind, &[]);
+        // All 7 merge passes run inside a single compute pass (WebGPU inserts storage barriers).
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("ingest merge"), timestamp_writes: None });
+        for i in 0..7 {
+            pass.set_pipeline(&kernels[i].pipeline);
+            pass.set_bind_group(0, &binds[i], &[]);
             match gate {
                 Some((_, args, slot)) => pass.dispatch_workgroups_indirect(args, 12 * (slot as u64 + slots[i])),
-                None => pass.dispatch_workgroups(size, 1, 1),
+                None if i == 1 || i == 5 => pass.dispatch_workgroups_indirect(&self.indirect, 12),
+                None => pass.dispatch_workgroups(sizes[i], 1, 1),
             }
         }
     }

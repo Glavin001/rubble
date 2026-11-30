@@ -82,6 +82,20 @@ fn is_terrain_binding(i: usize) -> bool {
 }
 
 impl WgpuSim {
+    /// Enable or disable `pose_pack` on subsequent steps. Disabling skips the
+    /// per-step `pose_pack` GPU pass for hosts that render directly from
+    /// `body_buffer()`. Re-enabling requires pose buffers sized at creation.
+    pub fn set_pose_output(&mut self, on: bool) {
+        if !on {
+            self.pose_output = false;
+        } else {
+            let need = u64::from(self.capacity.max_bodies.max(1)) * crate::POSE_RECORD_BYTES;
+            if self.buffer(POSES_BINDING).size() >= need {
+                self.pose_output = true;
+            }
+        }
+    }
+
     pub fn body_count(&self) -> u32 {
         self.body_count
     }
@@ -131,6 +145,16 @@ impl WgpuSim {
 
     pub fn counters_buffer(&self) -> &wgpu::Buffer {
         &self.bufs[7]
+    }
+
+    /// Awake body indices from the last step (`gAwakeList`, length `StepCounters::awake_count`).
+    pub fn awake_list_buffer(&self) -> &wgpu::Buffer {
+        &self.bufs[11]
+    }
+
+    /// Persistent solver contact points (`gSolverPoints`, 64 B/contact, valid with `ContactStorage::Persistent`).
+    pub fn solver_points_buffer(&self) -> &wgpu::Buffer {
+        &self.bufs[27]
     }
 
     /// The rigid scene at this moment as a portable World's rigid part
