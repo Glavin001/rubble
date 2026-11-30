@@ -1,0 +1,89 @@
+{
+ "set": "impacts",
+ "regime": "b5_ball_v15",
+ "args": "--seconds 0.5",
+ "stress_bench_oracle": "bench-f26a753743feb4e1",
+ "seconds": 80.16,
+ "cores": 2,
+ "log": "",
+ "line": {
+  "broken_bonds": 602.0,
+  "config": "realtime",
+  "damage": {
+   "class": "toppled",
+   "structures": [
+    {
+     "class": "toppled",
+     "fragments": 153,
+     "main_mass_fraction": 0.2964285714285655,
+     "path_chunks": 48,
+     "path_chunks_off": 48,
+     "structure": "wall",
+     "supported": true
+    }
+   ]
+  },
+  "digest": "bdc3b9c402c0a021",
+  "features": [],
+  "fragments": 153.0,
+  "frame_dt": 0.016666666666666666,
+  "frame_ms": [
+   106.652567,
+   110.498448,
+   3633.4759320000003,
+   3886.511065,
+   3492.32093,
+   3208.453994,
+   3071.019659,
+   3016.7885189999997,
+   2968.5402839999997,
+   2889.0726999999997,
+   2888.248873,
+   2805.244942,
+   2765.649217,
+   2746.062844,
+   2752.427469,
+   2688.117658,
+   2691.021227,
+   2713.642471,
+   2669.2469060000003,
+   2662.570843,
+   2647.413582,
+   2637.4659930000003,
+   2667.55753,
+   2668.089948,
+   2608.115358,
+   2605.3181309999995,
+   2603.592102,
+   2557.342232,
+   2545.277328,
+   2560.342796
+  ],
+  "frame_wait_ms": [],
+  "metrics": {
+   "failure_mode": "push_over",
+   "hole_area": 2.4099999999999926,
+   "peak_base_shear": 198788.9901642289,
+   "speed_lost": 1.7266216430807315
+  },
+  "profile": null,
+  "ram": 14.10592101095773,
+  "redone_frames": 0,
+  "regime": "b5_ball_v15",
+  "repeat": 0,
+  "seconds": 0.5,
+  "shot_depth": 5.7413243420550435,
+  "shot_v": [
+   0.004338217842170251,
+   13.273378356919268,
+   -4.774349771572229
+  ],
+  "shot_v0": [
+   0.0,
+   15.0,
+   0.0
+  ],
+  "solver": "oracle",
+  "unverified_fractures": 0
+ }
+}

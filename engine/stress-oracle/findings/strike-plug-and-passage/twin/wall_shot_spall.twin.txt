@@ -1,0 +1,50 @@
+member depth along the contact normal 0.200 m (45 bonds near; normal . path 1.000)
+member depth 0.200 m (45 bonds near); verdicts (converged): Static 358, Dynamic 63, Split 91, Pulse 43, Energy 77
+transient: 151 steps of 1.537e-5 s to 2.322e-3 s
+rayleigh omega 757.7 rad/s (period 8.293e-3 s), dlf 0.1186
+point struck: stiffness 3.463e8 N/m, modal mass 633.4 kg (omega 739.5 rad/s); inelastic spring force 3.0296e5 N (0.115 of the peak)
+near field as the line's cylinder: 61 bonds near; combined 59
+capped factor 0.1154: combined 43; with the normal's depth 43
+response (converged): k 3.4635e8 N/m, m_e 633.4 kg, omega 739.5 rad/s; contact k_c 6.695e8 N/m (k_c/k 1.9); structure peak 3.0289e5 N (0.1154 of the Hertz peak; rigid contact 3.0296e5), contact peak 5.2290e6 N, lock 1.227e-4 s at 0.644 m/s, ring 737.1 rad/s (quarter period 2.131e-3 s); combined 43 (far by strength 90)
+gravity shape: Rayleigh omega 5317.9 rad/s
+                       shape       k N/m    m_e kg    omega       F_s N  factor  combined    differ
+                  sweeps 256    3.5433e8     617.3    757.7    3.1031e5  0.1182        44         1
+sweeps 388 (response_sweeps)    3.4587e8     635.1    737.9    3.0226e5  0.1152        43         0
+                 sweeps 1024    3.4635e8     633.4    739.5    3.0289e5  0.1154        43         0
+                 sweeps 2048    3.4635e8     633.4    739.5    3.0289e5  0.1154        43         0
+                 sweeps 4096    3.4635e8     633.4    739.5    3.0289e5  0.1154        43         0
+                 sweeps 8192    3.4635e8     633.4    739.5    3.0289e5  0.1154        43         0
+                sweeps 16384    3.4635e8     633.4    739.5    3.0289e5  0.1154        43         0
+                        cg 8    2.2089e9      15.8  11806.4    4.1465e6  1.5798        80        37
+                       cg 16    1.2887e9      43.2   5463.9    2.1223e6  0.8086        56        17
+                       cg 32    9.6199e8      76.6   3544.3    1.4122e6  0.5380        50        15
+                       cg 64    3.6378e8     595.8    781.4    3.1999e5  0.1219        42         5
+                      cg 128    3.4635e8     633.4    739.5    3.0289e5  0.1154        43         0
+                      cg 256    3.4635e8     633.4    739.5    3.0289e5  0.1154        43         0
+                      cg 512    3.4635e8     633.4    739.5    3.0289e5  0.1154        43         0
+wall_shot_spall: striker 4.11 kg r 0.05 m at 100 m/s; struck structure 0 (220 chunks, 528 kg, anchored), chunk 105 (2.40 kg) after 2.6500 m
+twin strike: m_eff 4.110 kg, J 411.0 N s, E* 2.703e10 Pa, tau 2.460e-4 s, peak 2.6247e6 N; struck chunk's bonds carry at most 4.8000e5 N along the strike
+wave: c = sqrt(E/rho) 3536 m/s, c tau 0.870 m; CG gravity 71 its (8.3e-11), strike 214 its (9.7e-11)
+plug twin: depth along the normal 0.200 m, Hertz contact radius 0.0204 m, near radius H + a 0.2204 m; striker 4.11 kg closing 100.00 m/s along the normal; crossed chunks 2
+plug rule pulse (path's depth sphere): plug 8 chunks, 19.2 kg; goes: out 17.44 m/s, the plug's pieces at it; the structure takes 4.6 N s; KE 20551 -> 3543 J
+plug pulse (path's depth sphere)   : breaks    43, freed    8 chunks (19.2 kg), fracture work 455.6 J; path clear: 4.8 kg in 2 pieces -> out 45.62 m/s (after the work 98.89), structure takes 4.6 N s, KE 20551 -> 9270 J (meeting 10826 J); cylinder's freed 19.2 kg -> out 17.44 m/s (after the work 98.89), structure takes 4.6 N s, KE 20551 -> 3543 J (meeting 16552 J)
+plug rule pulse (normal's depth sphere): plug 8 chunks, 19.2 kg; goes: out 17.44 m/s, the plug's pieces at it; the structure takes 4.6 N s; KE 20551 -> 3543 J
+plug pulse (normal's depth sphere) : breaks    43, freed    8 chunks (19.2 kg), fracture work 455.6 J; path clear: 4.8 kg in 2 pieces -> out 45.62 m/s (after the work 98.89), structure takes 4.6 N s, KE 20551 -> 9270 J (meeting 10826 J); cylinder's freed 19.2 kg -> out 17.44 m/s (after the work 98.89), structure takes 4.6 N s, KE 20551 -> 3543 J (meeting 16552 J)
+plug rule line H + a (PulseLine)  : plug 17 chunks, 40.8 kg; goes: out 8.89 m/s, the plug's pieces at it; the structure takes 11.9 N s; KE 20551 -> 1773 J
+plug line H + a (PulseLine)        : breaks    75, freed   17 chunks (40.8 kg), fracture work 1176.8 J; path clear: 4.8 kg in 2 pieces -> out 44.79 m/s (after the work 97.09), structure takes 11.9 N s, KE 20551 -> 8937 J (meeting 10437 J); cylinder's freed 40.8 kg -> out 8.89 m/s (after the work 97.09), structure takes 11.9 N s, KE 20551 -> 1773 J (meeting 17601 J)
+plug rule line r_striker          : plug 8 chunks, 19.2 kg; goes: out 17.44 m/s, the plug's pieces at it; the structure takes 4.6 N s; KE 20551 -> 3543 J
+plug line r_striker                : breaks    43, freed    8 chunks (19.2 kg), fracture work 455.6 J; path clear: 4.8 kg in 2 pieces -> out 45.62 m/s (after the work 98.89), structure takes 4.6 N s, KE 20551 -> 9270 J (meeting 10826 J); cylinder's freed 19.2 kg -> out 17.44 m/s (after the work 98.89), structure takes 4.6 N s, KE 20551 -> 3543 J (meeting 16552 J)
+plug rule line H                  : plug 17 chunks, 40.8 kg; goes: out 8.90 m/s, the plug's pieces at it; the structure takes 11.5 N s; KE 20551 -> 1777 J
+plug line H                        : breaks    59, freed   17 chunks (40.8 kg), fracture work 1136.0 J; path clear: 4.8 kg in 2 pieces -> out 44.84 m/s (after the work 97.20), structure takes 11.5 N s, KE 20551 -> 8956 J (meeting 10459 J); cylinder's freed 40.8 kg -> out 8.90 m/s (after the work 97.20), structure takes 11.5 N s, KE 20551 -> 1777 J (meeting 17638 J)
+plug rule line H + r_striker      : plug 24 chunks, 57.6 kg; goes: out 6.34 m/s, the plug's pieces at it; the structure takes 19.9 N s; KE 20551 -> 1240 J
+plug line H + r_striker            : breaks   104, freed   24 chunks (57.6 kg), fracture work 1937.6 J; path clear: 4.8 kg in 2 pieces -> out 43.90 m/s (after the work 95.17), structure takes 19.9 N s, KE 20551 -> 8586 J (meeting 10027 J); cylinder's freed 57.6 kg -> out 6.34 m/s (after the work 95.17), structure takes 19.9 N s, KE 20551 -> 1240 J (meeting 17374 J)
+impact_local: thickness 0.200 m; spall; ballistic limit 151.4 m/s (47124 J), plug 39.0 kg, residual (Recht-Ipson) 0.00 m/s; fracture work 100.0 m/s off
+plug labels: plug0 = pulse (path's depth sphere); plug1 = pulse (normal's depth sphere); plug2 = line H + a (PulseLine); plug3 = line r_striker; plug4 = line H; plug5 = line H + r_striker
+bonds 508: twin breaks 356 (358 converged) in the strike's step; reference broke 0
+variants: dynamic (dlf) 63 ; energy rule 80 ; dlf + energy 0 ; transient strength 0 ; transient energy 0 ; transient removing at strength 0 ; removing by energy 0
+    dist m  bonds     twin      ref     both twin!ref ref med pk
+0.00-0.10       4        4        0        0        4        NaN
+0.10-0.20      41       40        0        0       40        NaN
+0.20-0.30      73       67        0        0       67        NaN
+0.30-0.50     247      184        0        0      184        NaN
+0.50-0.75     143       61        0        0       61        NaN

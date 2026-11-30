@@ -37,6 +37,8 @@ impl Default for LabOptions {
             structures: Vec::new(),
             // Off by default (explicit-vehicles-in-world.md §13, "Open: Chrome").
             wheels_hit_bodies: false,
+            surface_fast: None,
+            vv_wide: None,
         }
     }
 }

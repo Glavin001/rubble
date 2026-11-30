@@ -1,0 +1,128 @@
+member depth 0.200 m (48 bonds near); verdicts (converged): Static 1763, Dynamic 1805, Split 1805, Pulse 421, Energy 383
+transient: 29 steps of 1.663e-4 s to 4.822e-3 s
+rayleigh omega 738.0 rad/s (period 8.513e-3 s), dlf 1.1396
+b5_ball_v10: striker 1000.00 kg r 0.2 m at 10 m/s; struck structure 0 (840 chunks, 2016 kg, anchored), chunk 409 (2.40 kg) after 0.4000 m
+twin strike: m_eff 1000.000 kg, J 10000.0 N s, E* 2.703e10 Pa, tau 2.660e-3 s, peak 5.9042e6 N; struck chunk's bonds carry at most 4.8000e5 N along the strike
+wave: c = sqrt(E/rho) 3536 m/s, c tau 9.406 m; CG gravity 148 its (8.5e-11), strike 575 its (8.6e-11)
+bonds 2018: twin breaks 1744 (1763 converged) in the strike's step; reference broke 0
+variants: dynamic (dlf) 1797 ; energy rule 329 ; dlf + energy 400 ; transient strength 0 ; transient energy 0 ; transient removing at strength 0 ; removing by energy 0
+member depth 0.200 m (48 bonds near); verdicts (converged): Static 1880, Dynamic 1903, Split 1903, Pulse 567, Energy 537
+transient: 30 steps of 1.533e-4 s to 4.600e-3 s
+rayleigh omega 738.0 rad/s (period 8.513e-3 s), dlf 1.0657
+b5_ball_v15: striker 1000.00 kg r 0.2 m at 15 m/s; struck structure 0 (840 chunks, 2016 kg, anchored), chunk 409 (2.40 kg) after 0.5250 m
+twin strike: m_eff 1000.000 kg, J 15000.0 N s, E* 2.703e10 Pa, tau 2.453e-3 s, peak 9.6045e6 N; struck chunk's bonds carry at most 4.8000e5 N along the strike
+wave: c = sqrt(E/rho) 3536 m/s, c tau 8.673 m; CG gravity 148 its (8.5e-11), strike 575 its (8.6e-11)
+bonds 2018: twin breaks 1873 (1880 converged) in the strike's step; reference broke 0
+variants: dynamic (dlf) 1885 ; energy rule 616 ; dlf + energy 657 ; transient strength 0 ; transient energy 0 ; transient removing at strength 0 ; removing by energy 0
+member depth 0.200 m (48 bonds near); verdicts (converged): Static 1926, Dynamic 1928, Split 1928, Pulse 695, Energy 686
+transient: 31 steps of 1.448e-4 s to 4.487e-3 s
+rayleigh omega 738.0 rad/s (period 8.513e-3 s), dlf 1.0148
+b5_ball_v20: striker 1000.00 kg r 0.2 m at 20 m/s; struck structure 0 (840 chunks, 2016 kg, anchored), chunk 409 (2.40 kg) after 0.6500 m
+twin strike: m_eff 1000.000 kg, J 20000.0 N s, E* 2.703e10 Pa, tau 2.316e-3 s, peak 1.3564e7 N; struck chunk's bonds carry at most 4.8000e5 N along the strike
+wave: c = sqrt(E/rho) 3536 m/s, c tau 8.189 m; CG gravity 148 its (8.5e-11), strike 575 its (8.6e-11)
+bonds 2018: twin breaks 1908 (1926 converged) in the strike's step; reference broke 0
+variants: dynamic (dlf) 1908 ; energy rule 851 ; dlf + energy 863 ; transient strength 0 ; transient energy 0 ; transient removing at strength 0 ; removing by energy 0
+member depth 0.200 m (48 bonds near); verdicts (converged): Static 1947, Dynamic 1945, Split 1945, Pulse 939, Energy 973
+transient: 32 steps of 1.335e-4 s to 4.271e-3 s
+rayleigh omega 738.0 rad/s (period 8.513e-3 s), dlf 0.9457
+b5_ball_v30: striker 1000.00 kg r 0.2 m at 30 m/s; struck structure 0 (840 chunks, 2016 kg, anchored), chunk 409 (2.40 kg) after 0.9000 m
+twin strike: m_eff 1000.000 kg, J 30000.0 N s, E* 2.703e10 Pa, tau 2.136e-3 s, peak 2.2065e7 N; struck chunk's bonds carry at most 4.8000e5 N along the strike
+wave: c = sqrt(E/rho) 3536 m/s, c tau 7.551 m; CG gravity 148 its (8.5e-11), strike 575 its (8.6e-11)
+bonds 2018: twin breaks 1930 (1947 converged) in the strike's step; reference broke 0
+variants: dynamic (dlf) 1927 ; energy rule 1130 ; dlf + energy 1098 ; transient strength 0 ; transient energy 0 ; transient removing at strength 0 ; removing by energy 0
+member depth 0.200 m (48 bonds near); verdicts (converged): Static 1949, Dynamic 1949, Split 1949, Pulse 1081, Energy 1137
+transient: 33 steps of 1.260e-4 s to 4.159e-3 s
+rayleigh omega 738.0 rad/s (period 8.513e-3 s), dlf 0.8986
+b5_ball_v40: striker 1000.00 kg r 0.2 m at 40 m/s; struck structure 0 (840 chunks, 2016 kg, anchored), chunk 409 (2.40 kg) after 1.1500 m
+twin strike: m_eff 1000.000 kg, J 40000.0 N s, E* 2.703e10 Pa, tau 2.016e-3 s, peak 3.1163e7 N; struck chunk's bonds carry at most 4.8000e5 N along the strike
+wave: c = sqrt(E/rho) 3536 m/s, c tau 7.129 m; CG gravity 148 its (8.5e-11), strike 575 its (8.6e-11)
+bonds 2018: twin breaks 1939 (1949 converged) in the strike's step; reference broke 0
+variants: dynamic (dlf) 1937 ; energy rule 1316 ; dlf + energy 1262 ; transient strength 0 ; transient energy 0 ; transient removing at strength 0 ; removing by energy 0
+member depth 0.250 m (1 bonds near); verdicts (converged): Static 295, Dynamic 212, Split 212, Pulse 65, Energy 112
+transient: 38 steps of 2.314e-4 s to 8.793e-3 s
+rayleigh omega 317.5 rad/s (period 1.979e-2 s), dlf 0.7242
+house_ball_ram: striker 400.00 kg r 0.15 m at 12 m/s; struck structure 0 (319 chunks, 113203 kg, anchored), chunk 195 (169.61 kg) after 0.9499 m
+twin strike: m_eff 400.000 kg, J 4800.0 N s, E* 4.988e9 Pa, tau 3.703e-3 s, peak 2.0364e6 N; struck chunk's bonds carry at most 3.8902e6 N along the strike
+wave: c = sqrt(E/rho) 1622 m/s, c tau 6.006 m; CG gravity 519 its (9.9e-11), strike 513 its (9.6e-11)
+bonds 877: twin breaks 290 (295 converged) in the strike's step; reference broke 0
+variants: dynamic (dlf) 207 ; energy rule 109 ; dlf + energy 64 ; transient strength 0 ; transient energy 0 ; transient removing at strength 0 ; removing by energy 0
+member depth 0.250 m (1 bonds near); verdicts (converged): Static 363, Dynamic 52, Split 52, Pulse 17, Energy 176
+transient: 92 steps of 6.541e-5 s to 6.018e-3 s
+rayleigh omega 317.5 rad/s (period 1.979e-2 s), dlf 0.2110
+house_ball_v60: striker 30.66 kg r 0.0977 m at 60 m/s; struck structure 0 (319 chunks, 113203 kg, anchored), chunk 195 (169.61 kg) after 2.1499 m
+twin strike: m_eff 30.665 kg, J 1839.9 N s, E* 4.988e9 Pa, tau 1.047e-3 s, peak 2.7615e6 N; struck chunk's bonds carry at most 3.8902e6 N along the strike
+wave: c = sqrt(E/rho) 1622 m/s, c tau 1.698 m; CG gravity 519 its (9.9e-11), strike 513 its (9.6e-11)
+bonds 877: twin breaks 362 (363 converged) in the strike's step; reference broke 0
+variants: dynamic (dlf) 51 ; energy rule 170 ; dlf + energy 17 ; transient strength 0 ; transient energy 0 ; transient removing at strength 0 ; removing by energy 0
+member depth 0.250 m (1 bonds near); verdicts (converged): Static 321, Dynamic 370, Split 370, Pulse 183, Energy 128
+transient: 28 steps of 4.313e-4 s to 1.208e-2 s
+rayleigh omega 317.5 rad/s (period 1.979e-2 s), dlf 1.2428
+house_heavy_ram_v5: striker 2000.00 kg r 0.4 m at 5 m/s; struck structure 0 (319 chunks, 113203 kg, anchored), chunk 195 (169.61 kg) after 0.7749 m
+twin strike: m_eff 2000.000 kg, J 10000.0 N s, E* 4.988e9 Pa, tau 6.901e-3 s, peak 2.2761e6 N; struck chunk's bonds carry at most 3.8902e6 N along the strike
+wave: c = sqrt(E/rho) 1622 m/s, c tau 11.195 m; CG gravity 519 its (9.9e-11), strike 513 its (9.6e-11)
+bonds 877: twin breaks 317 (321 converged) in the strike's step; reference broke 0
+variants: dynamic (dlf) 368 ; energy rule 134 ; dlf + energy 175 ; transient strength 0 ; transient energy 0 ; transient removing at strength 0 ; removing by energy 0
+member depth 0.200 m (48 bonds near); verdicts (converged): Static 1524, Dynamic 582, Split 604, Pulse 47, Energy 261
+transient: 77 steps of 3.964e-5 s to 3.052e-3 s
+rayleigh omega 650.1 rad/s (period 9.665e-3 s), dlf 0.2614
+tall_wall_ball_v25: striker 30.66 kg r 0.0977 m at 25 m/s; struck structure 0 (2440 chunks, 5856 kg, anchored), chunk 609 (2.40 kg) after 0.7750 m
+twin strike: m_eff 30.665 kg, J 766.6 N s, E* 2.703e10 Pa, tau 6.342e-4 s, peak 1.8987e6 N; struck chunk's bonds carry at most 4.8000e5 N along the strike
+wave: c = sqrt(E/rho) 3536 m/s, c tau 2.242 m; CG gravity 250 its (9.8e-11), strike 1536 its (9.4e-11)
+bonds 5938: twin breaks 1332 (1524 converged) in the strike's step; reference broke 0
+variants: dynamic (dlf) 438 ; energy rule 30 ; dlf + energy 2 ; transient strength 0 ; transient energy 0 ; transient removing at strength 0 ; removing by energy 0
+member depth 0.200 m (48 bonds near); verdicts (converged): Static 2747, Dynamic 1229, Split 1232, Pulse 251, Energy 555
+transient: 92 steps of 3.182e-5 s to 2.927e-3 s
+rayleigh omega 650.1 rad/s (period 9.665e-3 s), dlf 0.2102
+tall_wall_ball_v75: striker 30.66 kg r 0.0977 m at 75 m/s; struck structure 0 (2440 chunks, 5856 kg, anchored), chunk 609 (2.40 kg) after 2.0250 m
+twin strike: m_eff 30.665 kg, J 2299.9 N s, E* 2.703e10 Pa, tau 5.091e-4 s, peak 7.0957e6 N; struck chunk's bonds carry at most 4.8000e5 N along the strike
+wave: c = sqrt(E/rho) 3536 m/s, c tau 1.800 m; CG gravity 250 its (9.8e-11), strike 1563 its (9.4e-11)
+bonds 5938: twin breaks 3177 (2747 converged) in the strike's step; reference broke 0
+variants: dynamic (dlf) 1082 ; energy rule 482 ; dlf + energy 19 ; transient strength 0 ; transient energy 0 ; transient removing at strength 0 ; removing by energy 0
+member depth 0.200 m (48 bonds near); verdicts (converged): Static 504, Dynamic 508, Split 508, Pulse 313, Energy 208
+transient: 22 steps of 6.670e-5 s to 1.467e-3 s
+rayleigh omega 4617.0 rad/s (period 1.361e-3 s), dlf 1.7676
+wall_ball_ram: striker 200.00 kg r 0.1 m at 40 m/s; struck structure 0 (220 chunks, 528 kg, free), chunk 104 (2.40 kg) after 1.1500 m
+twin strike: m_eff 144.105 kg, J 5764.2 N s, E* 2.703e10 Pa, tau 1.067e-3 s, peak 8.4847e6 N; struck chunk's bonds carry at most 4.8000e5 N along the strike
+wave: c = sqrt(E/rho) 3536 m/s, c tau 3.773 m; CG gravity 0 its (0.0e0), strike 307 its (9.5e-11)
+bonds 508: twin breaks 483 (504 converged) in the strike's step; reference broke 0
+variants: dynamic (dlf) 498 ; energy rule 249 ; dlf + energy 354 ; transient strength 0 ; transient energy 0 ; transient removing at strength 0 ; removing by energy 0
+member depth 0.067 m (1 bonds near); verdicts (converged): Static 1610, Dynamic 751, Split 751, Pulse 74, Energy 366
+transient: 76 steps of 3.327e-5 s to 2.529e-3 s
+rayleigh omega 798.4 rad/s (period 7.869e-3 s), dlf 0.2694
+wall_glance45_v60: striker 30.66 kg r 0.0977 m at 60.00000000000001 m/s; struck structure 0 (840 chunks, 2016 kg, anchored), chunk 408 (2.40 kg) after 2.2813 m
+twin strike: m_eff 30.665 kg, J 1839.9 N s, E* 2.703e10 Pa, tau 5.324e-4 s, peak 5.4288e6 N; struck chunk's bonds carry at most 7.6594e5 N along the strike
+wave: c = sqrt(E/rho) 3536 m/s, c tau 1.882 m; CG gravity 148 its (8.5e-11), strike 588 its (9.4e-11)
+bonds 2018: twin breaks 1518 (1610 converged) in the strike's step; reference broke 0
+variants: dynamic (dlf) 681 ; energy rule 277 ; dlf + energy 18 ; transient strength 0 ; transient energy 0 ; transient removing at strength 0 ; removing by energy 0
+member depth 0.200 m (48 bonds near); verdicts (converged): Static 504, Dynamic 508, Split 508, Pulse 313, Energy 208
+transient: 22 steps of 6.670e-5 s to 1.467e-3 s
+rayleigh omega 4617.0 rad/s (period 1.361e-3 s), dlf 1.7676
+wall_row2_ball: striker 200.00 kg r 0.1 m at 40 m/s; struck structure 0 (220 chunks, 528 kg, free), chunk 104 (2.40 kg) after 1.1500 m
+twin strike: m_eff 144.105 kg, J 5764.2 N s, E* 2.703e10 Pa, tau 1.067e-3 s, peak 8.4847e6 N; struck chunk's bonds carry at most 4.8000e5 N along the strike
+wave: c = sqrt(E/rho) 3536 m/s, c tau 3.773 m; CG gravity 0 its (0.0e0), strike 307 its (9.5e-11)
+bonds 508: twin breaks 483 (504 converged) in the strike's step; reference broke 0
+variants: dynamic (dlf) 498 ; energy rule 249 ; dlf + energy 354 ; transient strength 0 ; transient energy 0 ; transient removing at strength 0 ; removing by energy 0
+member depth 0.200 m (45 bonds near); verdicts (converged): Static 466, Dynamic 166, Split 181, Pulse 55, Energy 180
+transient: 178 steps of 1.280e-5 s to 2.278e-3 s
+rayleigh omega 757.7 rad/s (period 8.293e-3 s), dlf 0.0987
+wall_row_shot: striker 4.11 kg r 0.05 m at 250 m/s; struck structure 0 (220 chunks, 528 kg, anchored), chunk 105 (2.40 kg) after 6.4000 m
+twin strike: m_eff 4.110 kg, J 1027.6 N s, E* 2.703e10 Pa, tau 2.048e-4 s, peak 7.8813e6 N; struck chunk's bonds carry at most 4.8000e5 N along the strike
+wave: c = sqrt(E/rho) 3536 m/s, c tau 0.724 m; CG gravity 71 its (8.3e-11), strike 214 its (9.7e-11)
+bonds 508: twin breaks 464 (466 converged) in the strike's step; reference broke 0
+variants: dynamic (dlf) 161 ; energy rule 181 ; dlf + energy 15 ; transient strength 0 ; transient energy 0 ; transient removing at strength 0 ; removing by energy 0
+member depth 0.200 m (45 bonds near); verdicts (converged): Static 466, Dynamic 166, Split 181, Pulse 55, Energy 180
+transient: 178 steps of 1.280e-5 s to 2.278e-3 s
+rayleigh omega 757.7 rad/s (period 8.293e-3 s), dlf 0.0987
+wall_shot_perforate: striker 4.11 kg r 0.05 m at 250 m/s; struck structure 0 (220 chunks, 528 kg, anchored), chunk 105 (2.40 kg) after 6.4000 m
+twin strike: m_eff 4.110 kg, J 1027.6 N s, E* 2.703e10 Pa, tau 2.048e-4 s, peak 7.8813e6 N; struck chunk's bonds carry at most 4.8000e5 N along the strike
+wave: c = sqrt(E/rho) 3536 m/s, c tau 0.724 m; CG gravity 71 its (8.3e-11), strike 214 its (9.7e-11)
+bonds 508: twin breaks 464 (466 converged) in the strike's step; reference broke 0
+variants: dynamic (dlf) 161 ; energy rule 181 ; dlf + energy 15 ; transient strength 0 ; transient energy 0 ; transient removing at strength 0 ; removing by energy 0
+member depth 0.200 m (45 bonds near); verdicts (converged): Static 358, Dynamic 63, Split 91, Pulse 43, Energy 77
+transient: 151 steps of 1.537e-5 s to 2.322e-3 s
+rayleigh omega 757.7 rad/s (period 8.293e-3 s), dlf 0.1186
+wall_shot_spall: striker 4.11 kg r 0.05 m at 100 m/s; struck structure 0 (220 chunks, 528 kg, anchored), chunk 105 (2.40 kg) after 2.6500 m
+twin strike: m_eff 4.110 kg, J 411.0 N s, E* 2.703e10 Pa, tau 2.460e-4 s, peak 2.6247e6 N; struck chunk's bonds carry at most 4.8000e5 N along the strike
+wave: c = sqrt(E/rho) 3536 m/s, c tau 0.870 m; CG gravity 71 its (8.3e-11), strike 214 its (9.7e-11)
+bonds 508: twin breaks 356 (358 converged) in the strike's step; reference broke 0
+variants: dynamic (dlf) 63 ; energy rule 80 ; dlf + energy 0 ; transient strength 0 ; transient energy 0 ; transient removing at strength 0 ; removing by energy 0

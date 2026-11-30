@@ -1,0 +1,38 @@
+member depth along the contact normal 0.200 m (45 bonds near; normal . path 1.000)
+member depth 0.200 m (45 bonds near); verdicts (converged): Static 466, Dynamic 166, Split 181, Pulse 55, Energy 180
+transient: 178 steps of 1.280e-5 s to 2.278e-3 s
+rayleigh omega 757.7 rad/s (period 8.293e-3 s), dlf 0.0987
+point struck: stiffness 3.463e8 N/m, modal mass 633.4 kg (omega 739.5 rad/s); inelastic spring force 7.5740e5 N (0.096 of the peak)
+near field as the line's cylinder: 61 bonds near; combined 71
+capped factor 0.0961: combined 55; with the normal's depth 55
+response (converged): k 3.4635e8 N/m, m_e 633.4 kg, omega 739.5 rad/s; contact k_c 9.659e8 N/m (k_c/k 2.8); structure peak 7.5728e5 N (0.0961 of the Hertz peak; rigid contact 7.5740e5), contact peak 1.5702e7 N, lock 1.021e-4 s at 1.611 m/s, ring 737.1 rad/s (quarter period 2.131e-3 s); combined 55 (far by strength 177)
+gravity shape: Rayleigh omega 5317.9 rad/s
+                       shape       k N/m    m_e kg    omega       F_s N  factor  combined    differ
+                  sweeps 256    3.5433e8     617.3    757.7    7.7583e5  0.0984        55         0
+sweeps 388 (response_sweeps)    3.4587e8     635.1    737.9    7.5572e5  0.0959        55         0
+                 sweeps 1024    3.4635e8     633.4    739.5    7.5728e5  0.0961        55         0
+                 sweeps 2048    3.4635e8     633.4    739.5    7.5728e5  0.0961        55         0
+                 sweeps 4096    3.4635e8     633.4    739.5    7.5728e5  0.0961        55         0
+                 sweeps 8192    3.4635e8     633.4    739.5    7.5728e5  0.0961        55         0
+                sweeps 16384    3.4635e8     633.4    739.5    7.5728e5  0.0961        55         0
+                        cg 8    2.2089e9      15.8  11806.4    1.0505e7  1.3329       146       111
+                       cg 16    1.2887e9      43.2   5463.9    5.3240e6  0.6755       143        94
+                       cg 32    9.6199e8      76.6   3544.3    3.5359e6  0.4486       129        74
+                       cg 64    3.6378e8     595.8    781.4    8.0003e5  0.1015        54         1
+                      cg 128    3.4635e8     633.4    739.5    7.5728e5  0.0961        55         0
+                      cg 256    3.4635e8     633.4    739.5    7.5728e5  0.0961        55         0
+                      cg 512    3.4635e8     633.4    739.5    7.5728e5  0.0961        55         0
+wall_shot_perforate: striker 4.11 kg r 0.05 m at 250 m/s; struck structure 0 (220 chunks, 528 kg, anchored), chunk 105 (2.40 kg) after 6.4000 m
+twin strike: m_eff 4.110 kg, J 1027.6 N s, E* 2.703e10 Pa, tau 2.048e-4 s, peak 7.8813e6 N; struck chunk's bonds carry at most 4.8000e5 N along the strike
+wave: c = sqrt(E/rho) 3536 m/s, c tau 0.724 m; CG gravity 71 its (8.3e-11), strike 214 its (9.7e-11)
+bonds 508: twin breaks 464 (466 converged) in the strike's step; reference broke 0
+variants: dynamic (dlf) 161 ; energy rule 181 ; dlf + energy 15 ; transient strength 0 ; transient energy 0 ; transient removing at strength 0 ; removing by energy 0
+    dist m  bonds     twin      ref     both twin!ref ref med pk
+0.00-0.10       4        4        0        0        4        NaN
+0.10-0.20      41       41        0        0       41        NaN
+0.20-0.30      73       73        0        0       73        NaN
+0.30-0.50     247      241        0        0      241        NaN
+0.50-0.75     143      105        0        0      105        NaN
+real 0.56
+user 0.44
+sys 0.09

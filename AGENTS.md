@@ -39,6 +39,17 @@
   nodes (that changes the physics): place nodes on the panels' crests and
   character lines, choose diagonals that follow the curvature, fit the skin to
   the paint.
+- Contact prevents crossing; it never repairs one (owner, 2026-11-28). The bug that matters is
+  tunnelling and then fusing (cars that cannot back apart); brief shallow overlap is fine.
+  Nothing is crossed at a step's start, continuous detection finds every pair that would
+  touch within the step, and impulses stop each one closing, so nothing is crossed at its end
+  and the side is always the one the pair started on. Do not add recovery layers (anti-clip
+  side memory, depenetration, "push it back out", undo): once a node is inside, its side must
+  be guessed (open hulls, two-sided sheets, nested folds), wrong guesses lock cars, and
+  opposing pushes fight and create energy (measured: 10-13 nodes held inside, +867 / −640 kJ).
+  Gaps in the collision skin defeat prevention (no triangle to stop a node), so close them in
+  the generator (`collision_skin_open_edges` ratchet). Evidence:
+  `docs/continuous-contact-design.md`, "Do the cars back apart?"; guard `continuous_backs_apart`.
 - Destruction is forward-only. Fracture is decided before or within a step and
   never by re-simulating one: no save-and-restore of the rigid engine and no
   "internal correction" pass that undoes a step and solves it again (PhysX's

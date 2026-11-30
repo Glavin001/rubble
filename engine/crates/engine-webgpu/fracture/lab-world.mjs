@@ -57,6 +57,7 @@ async function placeRun(run,onProgress=()=>{}){
   await settle(run,onProgress);
   const scene=sceneObject(run.scene()),world=WebWorld.createForLab(run,holder,FULL_BROADPHASE);
   world.flags=holder.flags;
+  world.setReadbackPoses?.(false);
   try{
    const sim=labSimulation(world,world.labPlace(run),scene);
    // The scene drawn, and the scene's suggested settings (applied only when asked).

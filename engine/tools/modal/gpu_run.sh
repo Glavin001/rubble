@@ -53,7 +53,9 @@
 #                        `--` are matrix.py's (SWITCH | --baseline | --make, rows)
 #   --base REF           --matrix-cuda: also build explicit_replay from commit REF
 #                        (build_ref.sh, cached by commit) and ship it as the base of
-#                        matrix.py --two-builds (BASE_BIN)
+#                        matrix.py --two-builds (BASE_BIN); with engine-cuda's
+#                        fracture_replay as the selection, that example from REF
+#                        (the destruction matrix's --two-builds, tools/destruction-matrix)
 #   --head REF           the same for the head (default: the working tree's build)
 #   --build modal|local  where to compile (or RUBBLE_BUILD=modal|local): `modal` on
 #                        Modal's CPUs (remote_build.sh; only changed source files leave
@@ -99,7 +101,7 @@ while [ $# -gt 0 ]; do
     --base) base_ref="$2"; shift 2 ;;
     --head) head_ref="$2"; shift 2 ;;
     --) shift; break ;;
-    -h|--help) sed -n '2,62p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,66p' "$0"; exit 0 ;;
     *) echo "gpu_run: unknown option $1 (the cargo selection goes after --)" >&2; exit 2 ;;
   esac
 done
@@ -265,19 +267,27 @@ esac
 # The two-build A/B: the base's (and --head's) explicit_replay built from their commits,
 # shipped beside the selection (gpu_run.py gives them to matrix.py as BASE_BIN, HEAD_BIN).
 if [ -n "${base_ref:-}${head_ref:-}" ]; then
-  [ -n "${matrix_cuda:-}" ] || { echo "gpu_run: --base/--head are for --matrix-cuda" >&2; exit 2; }
+  refs_example=explicit_replay
+  if [ -z "${matrix_cuda:-}" ]; then
+    case " $* " in
+      *" fracture_replay "*) refs_example=fracture_replay ;;
+      *) echo "gpu_run: --base/--head are for --matrix-cuda or engine-cuda's fracture_replay" >&2; exit 2 ;;
+    esac
+  fi
   [ -n "${base_ref:-}" ] || { echo "gpu_run: --head needs --base" >&2; exit 2; }
-  # Every row's fixture, in the matrix's order, whichever rows run (the goal's rows
-  # too: their surface contact needs modules the default rows do not): the library's
-  # key covers the fixtures, so a build serves any selection of rows.
   fx=()
-  for r in $(python3 "$matrix_py" --rows --two-builds all); do
-    [ -f "$repo/engine/out/scenario-matrix/portable/$r.pfx" ] && fx+=("$repo/engine/out/scenario-matrix/portable/$r.pfx")
-  done
-  "$here/build_ref.sh" "$base_ref" "$run/refs/base_replay" "${fx[@]}"
+  if [ "$refs_example" = explicit_replay ]; then
+    # Every row's fixture, in the matrix's order, whichever rows run (the goal's rows
+    # too: their surface contact needs modules the default rows do not): the library's
+    # key covers the fixtures, so a build serves any selection of rows.
+    for r in $(python3 "$matrix_py" --rows --two-builds all); do
+      [ -f "$repo/engine/out/scenario-matrix/portable/$r.pfx" ] && fx+=("$repo/engine/out/scenario-matrix/portable/$r.pfx")
+    done
+  fi
+  BUILD_REF_EXAMPLE="$refs_example" "$here/build_ref.sh" "$base_ref" "$run/refs/base_replay" ${fx[@]+"${fx[@]}"}
   pack_opts+=(--exe base_replay=/out/refs/base_replay)
   if [ -n "${head_ref:-}" ]; then
-    "$here/build_ref.sh" "$head_ref" "$run/refs/head_replay" "${fx[@]}"
+    BUILD_REF_EXAMPLE="$refs_example" "$here/build_ref.sh" "$head_ref" "$run/refs/head_replay" ${fx[@]+"${fx[@]}"}
     pack_opts+=(--exe head_replay=/out/refs/head_replay)
   fi
 fi

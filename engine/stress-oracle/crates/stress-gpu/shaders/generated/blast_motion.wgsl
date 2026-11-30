@@ -1378,14 +1378,15 @@ struct BlastNode_0
 @workgroup_size(1024, 1, 1)
 fn blast_motion(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invocation_id) thread_2 : vec3<u32>)
 {
-    var second_0 : bool;
-    var changed_0 : f32;
-    var changed_1 : f32;
-    var best_0 : u32;
-    var other_0 : u32;
+    var centre_ok_0 : bool;
+    var _S86 : u32;
+    var unreached_0 : f32;
+    var locked_0 : f32;
+    var seed_0 : u32;
+    var seed_1 : u32;
     var r_15 : u32;
-    var _S86 : bool;
     var _S87 : bool;
+    var _S88 : bool;
     var row_0 : u32;
     var col_0 : u32;
     var value_3 : vec2<f32>;
@@ -1393,7 +1394,7 @@ fn blast_motion(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
     var k_7 : u32 = group_0.x;
     var range_0 : vec4<u32> = group_uniform4_0(islands_0[k_7], tid_3);
     var n0_1 : u32 = range_0.x;
-    var _S88 : u32 = range_0.y;
+    var n1_1 : u32 = range_0.y;
     var _S89 : u32 = range_0.w;
     var _S90 : u32 = range_0.z + tid_3;
     var anchor_0 : f32 = 0.0f;
@@ -1412,18 +1413,18 @@ fn blast_motion(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
         {
             if(!((nodes_0[b_29.n0_0].w_lin_0) > 0.0f))
             {
-                second_0 = true;
+                centre_ok_0 = true;
             }
             else
             {
-                second_0 = !((nodes_0[b_29.n1_0].w_lin_0) > 0.0f);
+                centre_ok_0 = !((nodes_0[b_29.n1_0].w_lin_0) > 0.0f);
             }
         }
         else
         {
-            second_0 = false;
+            centre_ok_0 = false;
         }
-        if(second_0)
+        if(centre_ok_0)
         {
             anchor_0 = 1.0f;
         }
@@ -1462,7 +1463,7 @@ fn blast_motion(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
     p_8 = _S93;
     loop
     {
-        if(p_8 < _S88)
+        if(p_8 < n1_1)
         {
         }
         else
@@ -1491,11 +1492,20 @@ fn blast_motion(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
     var l_1 : u32 = u32(0);
     loop
     {
-        changed_0 = 0.0f;
+        var _S95 : u32 = n1_1 - n0_1;
+        _S86 = _S95;
+        if(l_1 <= _S95)
+        {
+        }
+        else
+        {
+            break;
+        }
+        unreached_0 = 0.0f;
         p_8 = _S93;
         loop
         {
-            if(p_8 < _S88)
+            if(p_8 < n1_1)
             {
             }
             else
@@ -1509,101 +1519,109 @@ fn blast_motion(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
                 continue;
             }
             var n_4 : BlastNode_std430_0 = nodes_0[i_11];
-            best_0 = u32(4294967295);
-            second_0 = false;
-            r_15 = nodes_0[i_11].ref_begin_0;
+            seed_0 = u32(4294967295);
+            centre_ok_0 = false;
+            seed_1 = nodes_0[i_11].ref_begin_0;
             loop
             {
-                if(r_15 < (n_4.ref_end_0))
+                if(seed_1 < (n_4.ref_end_0))
                 {
                 }
                 else
                 {
                     break;
                 }
-                var ref_0 : u32 = refs_0[r_15];
+                var ref_0 : u32 = refs_0[seed_1];
                 var j_1 : u32 = (ref_0 & (u32(2147483647)));
                 var b_30 : BlastBond_std430_0 = bonds_0[j_1];
-                var _S95 : bool = ((ref_0 & (u32(2147483648)))) != u32(0);
-                if(_S95)
+                var _S96 : bool = ((ref_0 & (u32(2147483648)))) != u32(0);
+                if(_S96)
                 {
-                    other_0 = b_30.n0_0;
+                    r_15 = b_30.n0_0;
                 }
                 else
                 {
-                    other_0 = b_30.n1_0;
+                    r_15 = b_30.n1_0;
                 }
                 if((b_30.health_0) > 0.0f)
                 {
-                    _S86 = (nodes_0[other_0].w_lin_0) > 0.0f;
-                }
-                else
-                {
-                    _S86 = false;
-                }
-                if(_S86)
-                {
-                    _S87 = (level_0(other_0)) == l_1;
+                    _S87 = (nodes_0[r_15].w_lin_0) > 0.0f;
                 }
                 else
                 {
                     _S87 = false;
                 }
-                var _S96 : bool;
                 if(_S87)
                 {
-                    _S96 = j_1 < best_0;
+                    _S88 = (level_0(r_15)) == l_1;
                 }
                 else
                 {
-                    _S96 = false;
+                    _S88 = false;
                 }
-                if(_S96)
+                var _S97 : bool;
+                if(_S88)
                 {
-                    best_0 = j_1;
-                    second_0 = _S95;
+                    _S97 = j_1 < seed_0;
                 }
-                r_15 = r_15 + u32(1);
+                else
+                {
+                    _S97 = false;
+                }
+                if(_S97)
+                {
+                    seed_0 = j_1;
+                    centre_ok_0 = _S96;
+                }
+                seed_1 = seed_1 + u32(1);
             }
-            if(best_0 != u32(4294967295))
+            if(seed_0 != u32(4294967295))
             {
-                var _S97 : BlastBond_std430_0 = bonds_0[best_0];
-                var _S98 : Ex3_0 = offset_0(&(_S97), &(exact_10));
+                var _S98 : BlastBond_std430_0 = bonds_0[seed_0];
+                var _S99 : Ex3_0 = offset_0(&(_S98), &(exact_10));
                 var at_1 : Ex3_0;
-                if(second_0)
+                if(centre_ok_0)
                 {
-                    var _S99 : Ex3_0 = ex3_add_0(position_1(_S97.n0_0), _S98, &(exact_10));
-                    at_1 = _S99;
+                    var _S100 : Ex3_0 = ex3_add_0(position_1(_S98.n0_0), _S99, &(exact_10));
+                    at_1 = _S100;
                 }
                 else
                 {
-                    var _S100 : Ex3_0 = ex3_add_0(position_1(_S97.n1_0), ex3_neg_0(_S98), &(exact_10));
-                    at_1 = _S100;
+                    var _S101 : Ex3_0 = ex3_add_0(position_1(_S98.n1_0), ex3_neg_0(_S99), &(exact_10));
+                    at_1 = _S101;
                 }
                 set_position_0(i_11, at_1);
                 set_level_0(i_11, l_1 + u32(1));
-                changed_1 = 1.0f;
+                locked_0 = 1.0f;
             }
             else
             {
-                changed_1 = changed_0;
+                locked_0 = unreached_0;
             }
-            changed_0 = changed_1;
+            unreached_0 = locked_0;
             p_8 = p_8 + u32(1024);
         }
         device_group_barrier_0();
-        var _S101 : vec2<f32> = blast_group_sum_0(tid_3, vec2<f32>(changed_0, 0.0f));
-        if((_S101.x) == 0.0f)
+        var _S102 : vec2<f32> = blast_group_sum_0(tid_3, vec2<f32>(unreached_0, 0.0f));
+        if((_S102.x) == 0.0f)
         {
             break;
         }
         l_1 = l_1 + u32(1);
     }
-    changed_1 = 0.0f;
+    if(l_1 > _S86)
+    {
+        anchor_0 = 1.0f;
+    }
+    else
+    {
+        anchor_0 = 0.0f;
+    }
+    unreached_0 = anchor_0;
     p_8 = _S93;
     loop
     {
-        if(p_8 < _S88)
+        if(p_8 < n1_1)
         {
         }
         else
@@ -1612,11 +1630,11 @@ fn blast_motion(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
         }
         if((level_0(lists_0[p_8])) == u32(4294967295))
         {
-            changed_1 = 1.0f;
+            unreached_0 = 1.0f;
         }
         p_8 = p_8 + u32(1024);
     }
-    best_0 = u32(4294967295);
+    seed_0 = u32(4294967295);
     q_1 = _S90;
     loop
     {
@@ -1628,38 +1646,38 @@ fn blast_motion(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
             break;
         }
         var j_2 : u32 = lists_0[q_1];
-        var _S102 : BlastBond_std430_0 = bonds_0[j_2];
-        if(!((_S102.health_0) > 0.0f))
+        var _S103 : BlastBond_std430_0 = bonds_0[j_2];
+        if(!((_S103.health_0) > 0.0f))
         {
             q_1 = q_1 + u32(1024);
             continue;
         }
-        var _S103 : Ex3_0 = closure_0(&(_S102), &(exact_10));
-        if(ex3_nonzero_0(_S103))
+        var _S104 : Ex3_0 = closure_0(&(_S103), &(exact_10));
+        if(ex3_nonzero_0(_S104))
         {
-            var _S104 : bool = significant_0(&(_S102), _S103);
-            second_0 = _S104;
+            var _S105 : bool = significant_0(&(_S103), _S104);
+            centre_ok_0 = _S105;
         }
         else
         {
-            second_0 = false;
+            centre_ok_0 = false;
         }
-        if(second_0)
+        if(centre_ok_0)
         {
-            other_0 = min(best_0, j_2);
+            seed_1 = min(seed_0, j_2);
         }
         else
         {
-            other_0 = best_0;
+            seed_1 = seed_0;
         }
-        best_0 = other_0;
+        seed_0 = seed_1;
         q_1 = q_1 + u32(1024);
     }
-    var seed_0 : u32 = word_min_0(tid_3, best_0);
+    var seed_2 : u32 = word_min_0(tid_3, seed_0);
     var value_4 : vec2<f32>;
     if(_S91)
     {
-        if(seed_0 == u32(4294967295))
+        if(seed_2 == u32(4294967295))
         {
             q_1 = u32(3);
         }
@@ -1668,12 +1686,12 @@ fn blast_motion(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
             q_1 = u32(1);
         }
         g_rotations_0 = q_1;
-        if(seed_0 != u32(4294967295))
+        if(seed_2 != u32(4294967295))
         {
             var e2_0 : bool = true;
-            var _S105 : BlastBond_std430_0 = bonds_0[seed_0];
-            var _S106 : Ex3_0 = closure_0(&(_S105), &(e2_0));
-            var axis_0 : P3_0 = ex3_pair_0(_S106);
+            var _S106 : BlastBond_std430_0 = bonds_0[seed_2];
+            var _S107 : Ex3_0 = closure_0(&(_S106), &(e2_0));
+            var axis_0 : P3_0 = ex3_pair_0(_S107);
             var maximum_0 : vec2<f32> = p_abs_0(axis_0.x_4);
             if((abs(axis_0.y_1.x)) > (maximum_0.x))
             {
@@ -1689,31 +1707,30 @@ fn blast_motion(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
             }
             if(!((value_4.x) > 0.0f))
             {
-                second_0 = true;
+                centre_ok_0 = true;
             }
             else
             {
-                second_0 = !p_finite_0(value_4);
+                centre_ok_0 = !p_finite_0(value_4);
             }
-            if(second_0)
+            if(centre_ok_0)
             {
                 set_frame_0(k_7, u32(2), u32(4));
             }
-            const _S107 : vec2<f32> = vec2<f32>(1.0f, 0.0f);
-            var axis_1 : P3_0 = p3_scale_0(axis_0, p_div_0(_S107, value_4));
-            var axis_2 : P3_0 = p3_scale_0(axis_1, p_div_0(_S107, p_sqrt_0(p3_dot_0(axis_1, axis_1))));
+            const _S108 : vec2<f32> = vec2<f32>(1.0f, 0.0f);
+            var axis_1 : P3_0 = p3_scale_0(axis_0, p_div_0(_S108, value_4));
+            var axis_2 : P3_0 = p3_scale_0(axis_1, p_div_0(_S108, p_sqrt_0(p3_dot_0(axis_1, axis_1))));
             g_frame_0[i32(21)] = axis_2.x_4;
             g_frame_0[i32(22)] = axis_2.y_1;
             g_frame_0[i32(23)] = axis_2.z_1;
         }
     }
     workgroupBarrier();
-    var locked_0 : f32;
-    if(seed_0 != u32(4294967295))
+    if(seed_2 != u32(4294967295))
     {
         var e2_1 : bool = true;
-        var _S108 : BlastBond_std430_0 = bonds_0[seed_0];
-        var _S109 : Ex3_0 = closure_0(&(_S108), &(e2_1));
+        var _S109 : BlastBond_std430_0 = bonds_0[seed_2];
+        var _S110 : Ex3_0 = closure_0(&(_S109), &(e2_1));
         locked_0 = 0.0f;
         q_1 = _S90;
         loop
@@ -1725,30 +1742,30 @@ fn blast_motion(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
             {
                 break;
             }
-            var _S110 : BlastBond_std430_0 = bonds_0[lists_0[q_1]];
-            if(!((_S110.health_0) > 0.0f))
+            var _S111 : BlastBond_std430_0 = bonds_0[lists_0[q_1]];
+            if(!((_S111.health_0) > 0.0f))
             {
                 q_1 = q_1 + u32(1024);
                 continue;
             }
-            var _S111 : Ex3_0 = closure_0(&(_S110), &(exact_10));
-            if(!ex3_nonzero_0(_S111))
+            var _S112 : Ex3_0 = closure_0(&(_S111), &(exact_10));
+            if(!ex3_nonzero_0(_S112))
             {
-                second_0 = true;
+                centre_ok_0 = true;
             }
             else
             {
-                var _S112 : bool = significant_0(&(_S110), _S111);
-                second_0 = !_S112;
+                var _S113 : bool = significant_0(&(_S111), _S112);
+                centre_ok_0 = !_S113;
             }
-            if(second_0)
+            if(centre_ok_0)
             {
                 q_1 = q_1 + u32(1024);
                 continue;
             }
-            var _S113 : bool = ex3_collinear_0(_S109, _S111, &(exact_10));
+            var _S114 : bool = ex3_collinear_0(_S110, _S112, &(exact_10));
             var locked_1 : f32;
-            if(!_S113)
+            if(!_S114)
             {
                 locked_1 = 1.0f;
             }
@@ -1773,8 +1790,8 @@ fn blast_motion(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
         anchor_0 = 1.0f;
     }
     var flags_0 : vec2<f32> = blast_group_sum_0(tid_3, vec2<f32>(locked_0, anchor_0));
-    var _S114 : vec2<f32> = blast_group_sum_0(tid_3, vec2<f32>(changed_1, 0.0f));
-    var unconnected_0 : bool = (_S114.x) > 0.0f;
+    var _S115 : vec2<f32> = blast_group_sum_0(tid_3, vec2<f32>(unreached_0, 0.0f));
+    var unconnected_0 : bool = (_S115.x) > 0.0f;
     if((flags_0.x) > 0.0f)
     {
         q_1 = u32(0);
@@ -1789,23 +1806,23 @@ fn blast_motion(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
     axis_3.y_1 = g_frame_0[i32(22)];
     axis_3.z_1 = g_frame_0[i32(23)];
     var sums_0 : array<vec2<f32>, i32(4)>;
-    other_0 = u32(0);
+    seed_1 = u32(0);
     loop
     {
-        if(other_0 < u32(4))
+        if(seed_1 < u32(4))
         {
         }
         else
         {
             break;
         }
-        sums_0[other_0] = vec2<f32>(0.0f);
-        other_0 = other_0 + u32(1);
+        sums_0[seed_1] = vec2<f32>(0.0f);
+        seed_1 = seed_1 + u32(1);
     }
     p_8 = _S93;
     loop
     {
-        if(p_8 < _S88)
+        if(p_8 < n1_1)
         {
         }
         else
@@ -1821,22 +1838,22 @@ fn blast_motion(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
         sums_0[i32(3)] = p_add_0(sums_0[i32(3)], p_mul_0(at_2.z_1, w_1));
         p_8 = p_8 + u32(1024);
     }
-    other_0 = u32(0);
+    seed_1 = u32(0);
     loop
     {
-        if(other_0 < u32(4))
+        if(seed_1 < u32(4))
         {
         }
         else
         {
             break;
         }
-        var s_16 : vec2<f32> = pair_sum_0(tid_3, sums_0[other_0]);
+        var s_16 : vec2<f32> = pair_sum_0(tid_3, sums_0[seed_1]);
         if(_S91)
         {
-            g_frame_0[other_0] = s_16;
+            g_frame_0[seed_1] = s_16;
         }
-        other_0 = other_0 + u32(1);
+        seed_1 = seed_1 + u32(1);
     }
     workgroupBarrier();
     var centre_0 : P3_0;
@@ -1845,16 +1862,16 @@ fn blast_motion(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
     centre_0.z_1 = p_div_0(g_frame_0[i32(3)], g_frame_0[i32(0)]);
     if((g_frame_0[i32(0)].x) > 0.0f)
     {
-        second_0 = p_finite_0(g_frame_0[i32(0)]);
+        centre_ok_0 = p_finite_0(g_frame_0[i32(0)]);
     }
     else
     {
-        second_0 = false;
+        centre_ok_0 = false;
     }
     workgroupBarrier();
-    var _S115 : u32 = rotations_0 + u32(3);
-    var _S116 : bool = rotations_0 == u32(1);
-    if(_S116)
+    var _S116 : u32 = rotations_0 + u32(3);
+    var _S117 : bool = rotations_0 == u32(1);
+    if(_S117)
     {
         value_4 = p3_dot_0(axis_3, axis_3);
     }
@@ -1863,23 +1880,23 @@ fn blast_motion(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
         value_4 = vec2<f32>(1.0f, 0.0f);
     }
     var gram_0 : array<vec2<f32>, i32(21)>;
-    other_0 = u32(0);
+    seed_1 = u32(0);
     loop
     {
-        if(other_0 < u32(21))
+        if(seed_1 < u32(21))
         {
         }
         else
         {
             break;
         }
-        gram_0[other_0] = vec2<f32>(0.0f);
-        other_0 = other_0 + u32(1);
+        gram_0[seed_1] = vec2<f32>(0.0f);
+        seed_1 = seed_1 + u32(1);
     }
     p_8 = _S93;
     loop
     {
-        if(p_8 < _S88)
+        if(p_8 < n1_1)
         {
         }
         else
@@ -1894,8 +1911,8 @@ fn blast_motion(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
         n_5.ref_end_0 = nodes_0[i_13].ref_end_0;
         n_5.position_0 = nodes_0[i_13].position_0;
         var q_2 : P3_0 = p3_sub_0(ex3_pair_0(position_1(i_13)), centre_0);
-        var _S117 : vec2<f32> = p_inverse_square_0(n_5.w_lin_0);
-        var _S118 : vec2<f32> = p_inverse_square_0(n_5.w_ang_0);
+        var _S118 : vec2<f32> = p_inverse_square_0(n_5.w_lin_0);
+        var _S119 : vec2<f32> = p_inverse_square_0(n_5.w_ang_0);
         n_5.position_0 = vec4<f32>(q_2.x_4.x, q_2.y_1.x, q_2.z_1.x, 0.0f);
         nodes_0[i_13].w_ang_0 = n_5.w_ang_0;
         nodes_0[i_13].w_lin_0 = n_5.w_lin_0;
@@ -1913,7 +1930,7 @@ fn blast_motion(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
             {
                 break;
             }
-            if(_S116)
+            if(_S117)
             {
                 moment_0[r_15] = p3_cross_0(q_2, axis_3);
             }
@@ -1931,22 +1948,22 @@ fn blast_motion(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
                 e_18.x_4 = vec2<f32>(anchor_0, 0.0f);
                 if(r_15 == u32(1))
                 {
-                    changed_0 = 1.0f;
+                    unreached_0 = 1.0f;
                 }
                 else
                 {
-                    changed_0 = 0.0f;
+                    unreached_0 = 0.0f;
                 }
-                e_18.y_1 = vec2<f32>(changed_0, 0.0f);
+                e_18.y_1 = vec2<f32>(unreached_0, 0.0f);
                 if(r_15 == u32(2))
                 {
-                    changed_1 = 1.0f;
+                    locked_0 = 1.0f;
                 }
                 else
                 {
-                    changed_1 = 0.0f;
+                    locked_0 = 0.0f;
                 }
-                e_18.z_1 = vec2<f32>(changed_1, 0.0f);
+                e_18.z_1 = vec2<f32>(locked_0, 0.0f);
                 moment_0[r_15] = p3_cross_0(q_2, e_18);
             }
             r_15 = r_15 + u32(1);
@@ -1954,7 +1971,7 @@ fn blast_motion(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
         row_0 = u32(0);
         loop
         {
-            if(row_0 < _S115)
+            if(row_0 < _S116)
             {
             }
             else
@@ -1971,34 +1988,34 @@ fn blast_motion(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
                 {
                     break;
                 }
-                var _S119 : vec2<f32> = vec2<f32>(0.0f);
+                var _S120 : vec2<f32> = vec2<f32>(0.0f);
                 if(row_0 < rotations_0)
                 {
                     if(row_0 == col_0)
                     {
-                        value_3 = p_mul_0(_S118, value_4);
+                        value_3 = p_mul_0(_S119, value_4);
                     }
                     else
                     {
-                        value_3 = _S119;
+                        value_3 = _S120;
                     }
-                    value_3 = p_add_0(value_3, p_mul_0(_S117, p3_dot_0(moment_0[row_0], moment_0[col_0])));
+                    value_3 = p_add_0(value_3, p_mul_0(_S118, p3_dot_0(moment_0[row_0], moment_0[col_0])));
                 }
                 else
                 {
                     if(col_0 < rotations_0)
                     {
-                        value_3 = p_mul_0(_S117, p3_at_0(moment_0[col_0], row_0 - rotations_0));
+                        value_3 = p_mul_0(_S118, p3_at_0(moment_0[col_0], row_0 - rotations_0));
                     }
                     else
                     {
                         if(row_0 == col_0)
                         {
-                            value_3 = _S117;
+                            value_3 = _S118;
                         }
                         else
                         {
-                            value_3 = _S119;
+                            value_3 = _S120;
                         }
                     }
                 }
@@ -2009,22 +2026,22 @@ fn blast_motion(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
         }
         p_8 = p_8 + u32(1024);
     }
-    other_0 = u32(0);
+    seed_1 = u32(0);
     loop
     {
-        if(other_0 < u32(21))
+        if(seed_1 < u32(21))
         {
         }
         else
         {
             break;
         }
-        var s_17 : vec2<f32> = pair_sum_0(tid_3, gram_0[other_0]);
+        var s_17 : vec2<f32> = pair_sum_0(tid_3, gram_0[seed_1]);
         if(_S91)
         {
-            gram_0[other_0] = s_17;
+            gram_0[seed_1] = s_17;
         }
-        other_0 = other_0 + u32(1);
+        seed_1 = seed_1 + u32(1);
     }
     if(tid_3 != u32(0))
     {
@@ -2047,7 +2064,7 @@ fn blast_motion(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
         p_8 = u32(0);
     }
     var error_0 : u32 = (q_1 | (p_8));
-    if(!second_0)
+    if(!centre_ok_0)
     {
         r_15 = (error_0 | (u32(4)));
     }
@@ -2057,61 +2074,61 @@ fn blast_motion(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
     }
     var scale_0 : array<vec2<f32>, i32(6)>;
     var factor_0 : array<vec2<f32>, i32(21)>;
-    other_0 = u32(0);
+    seed_1 = u32(0);
     loop
     {
-        if(other_0 < u32(6))
+        if(seed_1 < u32(6))
         {
         }
         else
         {
             break;
         }
-        scale_0[other_0] = vec2<f32>(0.0f);
-        other_0 = other_0 + u32(1);
+        scale_0[seed_1] = vec2<f32>(0.0f);
+        seed_1 = seed_1 + u32(1);
     }
-    other_0 = u32(0);
+    seed_1 = u32(0);
     loop
     {
-        if(other_0 < u32(21))
+        if(seed_1 < u32(21))
         {
         }
         else
         {
             break;
         }
-        factor_0[other_0] = vec2<f32>(0.0f);
-        other_0 = other_0 + u32(1);
+        factor_0[seed_1] = vec2<f32>(0.0f);
+        seed_1 = seed_1 + u32(1);
     }
     var i_14 : u32 = u32(0);
     loop
     {
-        if(i_14 < _S115)
+        if(i_14 < _S116)
         {
-            second_0 = r_15 == u32(0);
+            centre_ok_0 = r_15 == u32(0);
         }
         else
         {
-            second_0 = false;
+            centre_ok_0 = false;
         }
-        if(second_0)
+        if(centre_ok_0)
         {
         }
         else
         {
             break;
         }
-        var _S120 : u32 = i_14 + u32(1);
-        var diagonal_0 : vec2<f32> = gram_0[i_14 * _S120 / u32(2) + i_14];
-        if(!((gram_0[i_14 * _S120 / u32(2) + i_14].x) > 0.0f))
+        var _S121 : u32 = i_14 + u32(1);
+        var diagonal_0 : vec2<f32> = gram_0[i_14 * _S121 / u32(2) + i_14];
+        if(!((gram_0[i_14 * _S121 / u32(2) + i_14].x) > 0.0f))
         {
-            _S86 = true;
+            _S87 = true;
         }
         else
         {
-            _S86 = !p_finite_0(diagonal_0);
+            _S87 = !p_finite_0(diagonal_0);
         }
-        if(_S86)
+        if(_S87)
         {
             r_15 = (r_15 | (u32(4)));
         }
@@ -2119,20 +2136,20 @@ fn blast_motion(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
         {
             scale_0[i_14] = p_div_0(vec2<f32>(1.0f, 0.0f), p_sqrt_0(diagonal_0));
         }
-        i_14 = _S120;
+        i_14 = _S121;
     }
     row_0 = u32(0);
     loop
     {
-        if(row_0 < _S115)
+        if(row_0 < _S116)
         {
-            second_0 = r_15 == u32(0);
+            centre_ok_0 = r_15 == u32(0);
         }
         else
         {
-            second_0 = false;
+            centre_ok_0 = false;
         }
-        if(second_0)
+        if(centre_ok_0)
         {
         }
         else
@@ -2145,21 +2162,21 @@ fn blast_motion(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
         {
             if(col_0 <= row_0)
             {
-                _S86 = error_1 == u32(0);
+                _S87 = error_1 == u32(0);
             }
             else
             {
-                _S86 = false;
+                _S87 = false;
             }
-            if(_S86)
+            if(_S87)
             {
             }
             else
             {
                 break;
             }
-            var _S121 : u32 = row_0 * (row_0 + u32(1));
-            value_4 = p_mul_0(p_mul_0(gram_0[_S121 / u32(2) + col_0], scale_0[row_0]), scale_0[col_0]);
+            var _S122 : u32 = row_0 * (row_0 + u32(1));
+            value_4 = p_mul_0(p_mul_0(gram_0[_S122 / u32(2) + col_0], scale_0[row_0]), scale_0[col_0]);
             var m_1 : u32 = u32(0);
             loop
             {
@@ -2170,23 +2187,23 @@ fn blast_motion(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
                 {
                     break;
                 }
-                var _S122 : vec2<f32> = p_sub_0(value_4, p_mul_0(factor_0[_S121 / u32(2) + m_1], factor_0[col_0 * (col_0 + u32(1)) / u32(2) + m_1]));
-                var _S123 : u32 = m_1 + u32(1);
-                value_4 = _S122;
-                m_1 = _S123;
+                var _S123 : vec2<f32> = p_sub_0(value_4, p_mul_0(factor_0[_S122 / u32(2) + m_1], factor_0[col_0 * (col_0 + u32(1)) / u32(2) + m_1]));
+                var _S124 : u32 = m_1 + u32(1);
+                value_4 = _S123;
+                m_1 = _S124;
             }
             if(row_0 == col_0)
             {
                 if(!((value_4.x) > 0.0f))
                 {
-                    _S87 = true;
+                    _S88 = true;
                 }
                 else
                 {
-                    _S87 = !p_finite_0(value_4);
+                    _S88 = !p_finite_0(value_4);
                 }
                 var error_2 : u32;
-                if(_S87)
+                if(_S88)
                 {
                     error_2 = (error_1 | (u32(4)));
                 }
@@ -2201,7 +2218,7 @@ fn blast_motion(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
             {
                 value_3 = p_div_0(value_4, factor_0[col_0 * (col_0 + u32(1)) / u32(2) + col_0]);
             }
-            factor_0[_S121 / u32(2) + col_0] = value_3;
+            factor_0[_S122 / u32(2) + col_0] = value_3;
             col_0 = col_0 + u32(1);
         }
         row_0 = row_0 + u32(1);
@@ -2222,16 +2239,16 @@ fn blast_motion(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
         {
             break;
         }
-        var _S124 : u32 = u32(8) + i_14;
-        if(i_14 < _S115)
+        var _S125 : u32 = u32(8) + i_14;
+        if(i_14 < _S116)
         {
-            second_0 = r_15 == u32(0);
+            centre_ok_0 = r_15 == u32(0);
         }
         else
         {
-            second_0 = false;
+            centre_ok_0 = false;
         }
-        if(second_0)
+        if(centre_ok_0)
         {
             anchor_0 = scale_0[i_14].x;
         }
@@ -2239,7 +2256,7 @@ fn blast_motion(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
         {
             anchor_0 = 0.0f;
         }
-        set_frame_0(k_7, _S124, (bitcast<u32>((anchor_0))));
+        set_frame_0(k_7, _S125, (bitcast<u32>((anchor_0))));
         i_14 = i_14 + u32(1);
     }
     col_0 = u32(0);
@@ -2252,16 +2269,16 @@ fn blast_motion(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
         {
             break;
         }
-        var _S125 : u32 = u32(14) + col_0;
-        if(col_0 < (_S115 * (_S115 + u32(1)) / u32(2)))
+        var _S126 : u32 = u32(14) + col_0;
+        if(col_0 < (_S116 * (_S116 + u32(1)) / u32(2)))
         {
-            second_0 = r_15 == u32(0);
+            centre_ok_0 = r_15 == u32(0);
         }
         else
         {
-            second_0 = false;
+            centre_ok_0 = false;
         }
-        if(second_0)
+        if(centre_ok_0)
         {
             anchor_0 = factor_0[col_0].x;
         }
@@ -2269,7 +2286,7 @@ fn blast_motion(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
         {
             anchor_0 = 0.0f;
         }
-        set_frame_0(k_7, _S125, (bitcast<u32>((anchor_0))));
+        set_frame_0(k_7, _S126, (bitcast<u32>((anchor_0))));
         col_0 = col_0 + u32(1);
     }
     return;
@@ -2284,14 +2301,14 @@ fn blast_motion_selftest(@builtin(global_invocation_id) id_0 : vec3<u32>)
     {
         return;
     }
-    var _S126 : u32 = u32(2) * i_15;
+    var _S127 : u32 = u32(2) * i_15;
     var s_18 : f32;
     var e_19 : f32;
-    two_sum_3(motion_0[_S126].x, motion_0[_S126].y, &(s_18), &(e_19));
+    two_sum_3(motion_0[_S127].x, motion_0[_S127].y, &(s_18), &(e_19));
     var p_9 : f32;
     var pe_1 : f32;
-    two_prod_2(motion_0[_S126].z, motion_0[_S126].w, &(p_9), &(pe_1));
-    motion_0[_S126 + u32(1)] = vec4<f32>(s_18, e_19, p_9, pe_1);
+    two_prod_2(motion_0[_S127].z, motion_0[_S127].w, &(p_9), &(pe_1));
+    motion_0[_S127 + u32(1)] = vec4<f32>(s_18, e_19, p_9, pe_1);
     return;
 }
 

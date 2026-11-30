@@ -200,8 +200,8 @@ impl Range {
             capacity: capacity(&asset)?,
             gravity: [0.0, solver.gravity_y, 0.0],
             solver,
-            enable_sleep: false,
-            contacts: ContactStorage::Canonical,
+            enable_sleep: true,
+            contacts: ContactStorage::Persistent,
             // One character; its candidate scratch is CHAR_MAX_CANDIDATES records.
             characters: CharacterCapacity {
                 max_characters: 4,
@@ -365,11 +365,18 @@ impl Range {
 
     /// Collect the frames the GPU has finished: destruction counts and debris.
     pub fn poll(&mut self) -> anyhow::Result<Report> {
+        Ok(self.poll_with_count()?.0)
+    }
+
+    /// Collect finished frames and also report how many steps landed.
+    pub fn poll_with_count(&mut self) -> anyhow::Result<(Report, usize)> {
         let mut r = Report::default();
-        for f in self.world.poll()? {
-            self.absorb(&f, &mut r);
+        let frames = self.world.poll()?;
+        let n = frames.len();
+        for f in &frames {
+            self.absorb(f, &mut r);
         }
-        Ok(r)
+        Ok((r, n))
     }
 
     /// Wait for every step in flight.
