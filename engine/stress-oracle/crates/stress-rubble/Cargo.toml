@@ -48,6 +48,20 @@ required-features = ["gpu"]
 name = "shape_deform_cost"
 required-features = ["gpu"]
 
+[[example]]
+name = "fracture_fixture"
+required-features = ["gpu"]
+
+[[example]]
+name = "blast_standing_loads"
+required-features = ["gpu"]
+
+[[example]]
+name = "lost_support_shed"
+required-features = ["gpu"]
+
 [dev-dependencies]
+# `fracture_fixture`: a portable fracture world's set-ups and file (GPU-free).
+stress-layout = { path = "../stress-layout" }
 # The fracture lab's own scenes (the cuboid house) for tests/strike_through.rs.
 engine-fracture = { path = "../../../crates/engine-fracture" }

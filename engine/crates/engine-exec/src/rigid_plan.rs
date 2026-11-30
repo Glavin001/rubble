@@ -1135,7 +1135,7 @@ pub fn awake_broadphase(m: &StepModes, i: &StepInputs) -> bool {
 }
 
 pub use engine_kernel_manifest::rigid::{
-    kernel_source, CHARACTER_ENTRIES, PERSISTENT_ENTRIES, SOFT_ENTRIES, VEHICLE_ENTRIES,
+    kernel_source, CANONICAL_ENTRIES, CHARACTER_ENTRIES, PERSISTENT_ENTRIES, SOFT_ENTRIES, VEHICLE_ENTRIES,
 };
 
 /// Broadphase cell size and hierarchical levels for a scene. Uniform grids use

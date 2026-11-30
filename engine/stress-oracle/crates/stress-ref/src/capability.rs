@@ -120,6 +120,24 @@ pub enum PulseModel {
     /// dynamic load factor at the structure's own frequency (`impact_response`).
     #[default]
     Dynamic,
+    /// The peak as a static load within the struck member's depth of the point struck (the
+    /// contact's own stresses), the dynamic load factor beyond it (`strike_verdict`). A
+    /// measurement option: no profile runs it.
+    Split,
+    /// `Split`, with the far field judged by the fracture energy a pulse puts into a bond
+    /// instead of its strength (`strike_verdict::energy_breaks`). A measurement option.
+    Pulse,
+    /// The peak as a static load, every bond judged by the fracture energy
+    /// (`strike_verdict::energy_breaks`). A measurement option.
+    Energy,
+    /// `Pulse`, with the near field the cylinder about the contact force's line through
+    /// the struck member's depth (along the contact normal), of the depth plus the Hertz
+    /// contact's radius in radius (`strike_plug::line_near`). A measurement option.
+    PulseLine,
+    /// `PulseLine`, and the striker's in-step outcome: it does the broken bonds' fracture
+    /// work and leaves with the pieces in its path, their momentum kept
+    /// (`strike_plug::exchange`). A measurement option.
+    PulsePlug,
 }
 
 /// A strike's structural response, an option on the load path (`impact_response`;

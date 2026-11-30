@@ -36,6 +36,146 @@ pub fn fixed_overflows() -> u64 {
     FIXED_OVERFLOWS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// `DAT_ZONE_WHY=1`, a measurement: the first round's zones classified ([`zone_why`]):
+/// zones, those of one pair, with a node pushed from opposite sides (normals' dot < −0.5),
+/// with a car's own pair, with a node zoned in the solve before, and their pairs.
+static ZONE_WHY: [std::sync::atomic::AtomicU64; 16] = [const { std::sync::atomic::AtomicU64::new(0) }; 16];
+static ZONED_BEFORE: std::sync::Mutex<Option<std::collections::HashSet<(usize, u32)>>> = std::sync::Mutex::new(None);
+
+/// `DAT_ZONE_WHY`: each vehicle's node pairs one beam apart and two beams apart (set once by
+/// [`set_beam_hops`]), and the first-round zones' pairs counted by how far apart their two sides
+/// are along the beams: [one beam, two beams, farther, across bodies].
+static HOPS: std::sync::OnceLock<Vec<(std::collections::HashSet<(u32, u32)>, std::collections::HashSet<(u32, u32)>)>> = std::sync::OnceLock::new();
+static HOP_COUNT: [std::sync::atomic::AtomicU64; 4] = [const { std::sync::atomic::AtomicU64::new(0) }; 4];
+
+/// Sets [`HOPS`] from each vehicle's beams (a measurement; once a process).
+pub(super) fn set_beam_hops(beams: Vec<Vec<(u32, u32)>>) {
+    HOPS.get_or_init(|| {
+        beams.into_iter().map(|bs| {
+            let mut nb: std::collections::HashMap<u32, Vec<u32>> = Default::default();
+            for &(a, b) in &bs {
+                nb.entry(a).or_default().push(b);
+                nb.entry(b).or_default().push(a);
+            }
+            let one: std::collections::HashSet<(u32, u32)> = bs.iter().map(|&(a, b)| (a.min(b), a.max(b))).collect();
+            let mut two = std::collections::HashSet::new();
+            for (&a, l) in &nb {
+                for &b in l {
+                    for &c in &nb[&b] {
+                        if c != a {
+                            two.insert((a.min(c), a.max(c)));
+                        }
+                    }
+                }
+            }
+            (one, two)
+        }).collect()
+    });
+}
+
+/// [`HOP_COUNT`] so far: [one beam, two beams, farther, across bodies].
+pub fn zone_hops() -> [u64; 4] {
+    std::array::from_fn(|i| HOP_COUNT[i].load(std::sync::atomic::Ordering::Relaxed))
+}
+
+fn count_hops(pr: &CcdPair) {
+    let v = pr.k[0].0;
+    let slot = if !pr.k.iter().all(|k| k.0 == v) {
+        3
+    } else if let Some((one, two)) = HOPS.get().and_then(|h| h.get(v)) {
+        let side = |r: std::ops::Range<usize>| r.map(|j| pr.k[j].1).collect::<Vec<u32>>();
+        let (a, b) = (side(0..pr.nn), side(pr.nn..4));
+        let has = |s: &std::collections::HashSet<(u32, u32)>| a.iter().any(|&x| b.iter().any(|&y| x == y || s.contains(&(x.min(y), x.max(y)))));
+        if has(one) { 0 } else if has(two) { 1 } else { 2 }
+    } else {
+        return;
+    };
+    HOP_COUNT[slot].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// [`ZONE_WHY`] so far: [zones, one pair, opposite, own, repeated, pairs, and of the one-pair
+/// zones: inside their gap at the start, sharing a node, edge-edge; their end gap over the gap
+/// kept, signed along the start's normal: < 0 (crossed), < 0.5, < 0.9, < 1, ≥ 1 (dips mid-path);
+/// every round: kinetic energy (mJ) the rigid zones of at most 4 nodes removed, and the larger ones'].
+pub fn zone_why() -> [u64; 16] {
+    std::array::from_fn(|i| ZONE_WHY[i].load(std::sync::atomic::Ordering::Relaxed))
+}
+
+fn classify_zones(pairs: &[CcdPair], x0: &[Vec<Vec3>], x1: &[Vec<Vec3>], hit: &[(usize, f32)], zone_of: &std::collections::HashMap<(usize, u32), usize>, parent: &mut [usize], find: fn(&mut [usize], usize) -> usize) {
+    use std::collections::{HashMap, HashSet};
+    let mut push: HashMap<(usize, u32), Vec<Vec3>> = HashMap::new();
+    let mut per: HashMap<usize, (u64, bool, bool, bool, bool, f32)> = HashMap::new();
+    for &(q, _) in hit {
+        let pr = &pairs[q];
+        count_hops(pr);
+        let (w, gv) = closest(pr.nn, pr.k.map(|(v, i)| x0[v][i as usize]));
+        let n = gv.normalize_or_zero();
+        for j in 0..4 {
+            if w[j] != 0.0 {
+                push.entry(pr.k[j]).or_default().push(n * w[j].signum());
+            }
+        }
+        let z = find(parent, zone_of[&pr.k[0]]);
+        let e = per.entry(z).or_default();
+        e.0 += 1;
+        e.1 |= pr.k.iter().all(|k| k.0 == pr.k[0].0);
+        e.5 = closest(pr.nn, pr.k.map(|(v, i)| x1[v][i as usize])).1.dot(n) / pr.xi.max(1e-9);
+        (e.2, e.3, e.4) = (gv.length() < pr.xi, (0..4).any(|a| (a + 1..4).any(|b| pr.k[a] == pr.k[b])), pr.nn == 2);
+    }
+    let mut opp: HashSet<usize> = HashSet::new();
+    for (key, l) in &push {
+        if l.iter().enumerate().any(|(a, na)| l[a + 1..].iter().any(|nb| na.dot(*nb) < -0.5)) {
+            opp.insert(find(parent, zone_of[key]));
+        }
+    }
+    let mut before = ZONED_BEFORE.lock().unwrap();
+    let prev = before.take().unwrap_or_default();
+    let mut rep: HashSet<usize> = HashSet::new();
+    for key in zone_of.keys() {
+        if prev.contains(key) {
+            rep.insert(find(parent, zone_of[key]));
+        }
+    }
+    *before = Some(zone_of.keys().copied().collect());
+    let one = |f: &dyn Fn(&(u64, bool, bool, bool, bool, f32)) -> bool| per.values().filter(|p| p.0 == 1 && f(p)).count() as u64;
+    let c = [per.len() as u64, per.values().filter(|p| p.0 == 1).count() as u64, opp.len() as u64, per.values().filter(|p| p.1).count() as u64, rep.len() as u64, per.values().map(|p| p.0).sum(), one(&|p| p.2), one(&|p| p.3), one(&|p| p.4), one(&|p| p.5 < 0.0), one(&|p| (0.0..0.5).contains(&p.5)), one(&|p| (0.5..0.9).contains(&p.5)), one(&|p| (0.9..1.0).contains(&p.5)), one(&|p| p.5 >= 1.0)];
+    for (i, v) in c.iter().enumerate() {
+        ZONE_WHY[i].fetch_add(*v, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// `DAT_ROW_SPLIT=1`, a measurement: the velocity rows' work (mJ, [`super::ccd_vel::shadow`]'s
+/// per-node terms) on nodes in a car's own candidate pairs only, in pairs across bodies only, and
+/// in both.
+static ROW_SPLIT: [std::sync::atomic::AtomicI64; 3] = [const { std::sync::atomic::AtomicI64::new(0) }; 3];
+
+/// [`ROW_SPLIT`] so far: [own only, across only, both] (mJ).
+pub fn row_split() -> [i64; 3] {
+    std::array::from_fn(|i| ROW_SPLIT[i].load(std::sync::atomic::Ordering::Relaxed))
+}
+
+fn split_rows(pairs: &[CcdPair], before: &[Vec<Vec3>], after: &[Vec<Vec3>], vpre: &[Vec<Vec3>], m: &[Vec<f32>], vf: &[Vec<Vec3>]) {
+    if vpre.is_empty() || vf.len() != after.len() {
+        return;
+    }
+    let mut class: std::collections::HashMap<(usize, u32), u8> = Default::default();
+    for pr in pairs {
+        let own = pr.k.iter().all(|k| k.0 == pr.k[0].0);
+        for k in pr.k {
+            *class.entry(k).or_default() |= if own { 1 } else { 2 };
+        }
+    }
+    let g = |v: Vec3, p: Vec3, f: Vec3, m: f32| 0.5 * m as f64 * (v.dot(p - f) as f64 + v.length_squared() as f64);
+    let mut sum = [0.0f64; 3];
+    for (&(b, i), &c) in &class {
+        let i = i as usize;
+        sum[c as usize - 1] += g(after[b][i], vpre[b][i], vf[b][i], m[b][i]) - g(before[b][i], vpre[b][i], vf[b][i], m[b][i]);
+    }
+    for (a, s) in ROW_SPLIT.iter().zip(sum) {
+        a.fetch_add((s * 1e3) as i64, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 fn add_counted(a: i32, b: i32) -> i32 {
     let (r, o) = a.overflowing_add(b);
     if o {
@@ -115,7 +255,39 @@ pub struct CcdStats {
     pub soft_left: u64,
     /// Velocity rows (`DAT_RESPONSE=vel`): Jacobi iterations run, summed over rounds.
     pub row_iters: u64,
+    /// Grouped rows (`DAT_GROUP`, `ccd_active`): times an off row joined a solve.
+    pub group_joined: u64,
+    /// Rows made torque-free by their weights (`DAT_LEVER=2`).
+    pub lever_shifted: u64,
+    /// Exact cluster solves (`ccd_exact`): clusters solved, their rows and pivots, clusters too
+    /// big to solve, and solves still unsettled after them.
+    pub exact: u64,
+    pub exact_rows: u64,
+    pub exact_pivots: u64,
+    pub exact_big: u64,
+    pub exact_left: u64,
+    /// Velocity contact's work on the integrator's conserved energy (J): by its rows' solve and
+    /// by the impact zones after it (`f(v) = m(v·v⁻ + ½|v|²)/2` summed, its change).
+    pub work_rows: f64,
+    pub work_zones: f64,
+    /// Velocity contact's passes solved again with a smaller e by the impact law's guard.
+    pub e_scaled: u64,
+    /// Rows given Poisson's restitution impulse (velocity contact).
+    pub restituted: u64,
+    /// Solves taken as resolved with an over-push (`DAT_OVERPUSH=1`).
+    pub overpush: u64,
+    /// Speculative rows added at the rounds' start (`DAT_SPEC=1`).
+    pub spec_rows: u64,
+    /// Impact zones formed in the response's re-listed solves (velocity contact).
+    pub zones_relist: u64,
+    /// Barrier contact (`DAT_BARRIER=1`): gradient steps, and steps that reached the cap.
+    pub barrier_iters: u64,
+    pub barrier_unconverged: u64,
 }
+
+/// The impact law's guard's tolerance (J a pass): the rows' work on the conserved energy above
+/// this solves the pass again with a smaller e.
+pub(super) const E_GUARD_TOL: f64 = 1e-3;
 
 /// The closest points of a pair at positions `p` (four points): their weights (signed by
 /// side: + on the second side) and the gap vector from the first side to the second.
@@ -218,11 +390,19 @@ pub(super) fn resolve(
                 let dp = [0, 1, 2, 3].map(|j| b[j] - a[j]);
                 // An impact only while the pair still closes there (one inside its gap and
                 // parting is not).
-                accd(pr.nn, a, dp, pr.xi).filter(|&t| {
-                    let at = [0, 1, 2, 3].map(|j| a[j] + dp[j] * t);
+                let closing = |t: &f32| {
+                    let at = [0, 1, 2, 3].map(|j| a[j] + dp[j] * *t);
                     let (w, gv) = closest(pr.nn, at);
                     let n = gv.normalize_or_zero();
                     (0..4).map(|j| w[j] * dp[j].dot(n)).sum::<f32>() < 0.0
+                };
+                accd(pr.nn, a, dp, pr.xi).filter(closing).or_else(|| {
+                    // Velocity contact: a pair that starts inside its gap and parts there can
+                    // still turn and pass through later in the step; it is an impact when it
+                    // comes within half its start distance (head 100: a node 0.05 mm from its
+                    // own triangle ended 0.1 mm through it, 2026-11-27).
+                    let d0 = closest(pr.nn, a).1.length();
+                    (vel_only && d0 <= pr.xi && d0 > 0.0).then(|| accd(pr.nn, a, dp, 0.5 * d0).filter(closing)).flatten()
                 }).map(|t| (q, t))
             })
             .collect()
@@ -240,8 +420,19 @@ pub(super) fn resolve(
     let mut count: Vec<Vec<u32>> = x1.iter().map(|x| vec![0; x.len()]).collect();
     // (DAT_RESPONSE=vel: velocity-only impulse contact, `ccd_vel::velocity_rounds`, in place of
     // these rounds and with no non-rigid zones (they move positions alone).)
+    let vf: Vec<Vec<Vec3>> = warm.as_ref().map_or(Vec::new(), |w| w.vf.clone());
+    let shadow = |vel: &[Vec<Vec3>]| super::ccd_vel::shadow(vel, vpre, m, &vf);
+    let f_in = if vel_only { shadow(vel) } else { 0.0 };
+    let mut f_rows = f_in;
     if let Some(warm) = warm {
-        if super::ccd_vel::velocity_rounds(pairs, x0, x1, vel, im, h, rounds, st, &collide, vpre, e, warm) {
+        let split = std::env::var("DAT_ROW_SPLIT").is_ok().then(|| vel.to_vec());
+        let done = super::ccd_vel::guarded_rounds(pairs, x0, x1, vel, im, h, rounds, st, &collide, vpre, e, warm, &|v| shadow(v), f_in);
+        f_rows = shadow(vel);
+        st.work_rows += f_rows - f_in;
+        if let Some(before) = split {
+            split_rows(pairs, &before, vel, vpre, m, &vf);
+        }
+        if done {
             finish(st, x1, vel);
             return;
         }
@@ -312,6 +503,18 @@ pub(super) fn resolve(
         finish(st, x1, vel);
         return;
     }
+    impact_zones(pairs, x0, x1, vel, m, im, h, zone_rounds, st, &collide);
+    if vel_only {
+        st.work_zones += shadow(vel) - f_rows;
+    }
+    finish(st, x1, vel);
+}
+
+/// Impact zones (Bridson 2002 §7.4) after the response's rounds: the nodes of still-colliding
+/// pairs, merged, each moved rigidly over the step, `zone_rounds` times or until nothing collides
+/// across zones; pairs still colliding then are counted (`unresolved`, an error).
+#[allow(clippy::too_many_arguments)]
+fn impact_zones(pairs: &[CcdPair], x0: &[Vec<Vec3>], x1: &mut [Vec<Vec3>], vel: &mut [Vec<Vec3>], m: &[Vec<f32>], im: &[Vec<f32>], h: f32, zone_rounds: u32, st: &mut CcdStats, collide: &dyn Fn(&[Vec<Vec3>]) -> Vec<(usize, f32)>) {
     // Impact zones: the nodes of still-colliding pairs, merged; each moves rigidly. A pair
     // whose nodes are all in one zone moves rigidly and cannot collide: it is not re-tested.
     let mut zone_of: std::collections::HashMap<(usize, u32), usize> = Default::default();
@@ -327,10 +530,10 @@ pub(super) fn resolve(
         let ids: Vec<Option<usize>> = pairs[q].k.iter().map(|key| zone_of.get(key).map(|&z| find(parent, z))).collect();
         !(ids[0].is_some() && ids.iter().all(|z| *z == ids[0]))
     };
-    for _ in 0..zone_rounds {
+    let why = std::env::var("DAT_ZONE_WHY").is_ok();
+    for round in 0..zone_rounds {
         let hit: Vec<(usize, f32)> = collide(x1).into_iter().filter(|&(q, _)| across(q, &zone_of, &mut parent)).collect();
         if hit.is_empty() {
-            finish(st, x1, vel);
             return;
         }
         for &(q, _) in &hit {
@@ -351,6 +554,9 @@ pub(super) fn resolve(
                 }
             }
         }
+        if why && round == 0 {
+            classify_zones(pairs, x0, x1, &hit, &zone_of, &mut parent, find);
+        }
         let mut zones: std::collections::BTreeMap<usize, Vec<(usize, u32)>> = Default::default();
         let keys: Vec<(usize, u32)> = zone_of.keys().copied().collect();
         for key in keys {
@@ -361,13 +567,18 @@ pub(super) fn resolve(
         for nodes in zones.values_mut() {
             nodes.sort_unstable();
             st.zone_nodes += nodes.len() as u64;
-            if !rigid_zone(nodes, x0, x1, vel, m, im, h) {
+            let ke = |vel: &[Vec<Vec3>]| nodes.iter().map(|&(v, i)| 0.5 * m[v][i as usize] as f64 * vel[v][i as usize].length_squared() as f64).sum::<f64>();
+            let k0 = if why { ke(vel) } else { 0.0 };
+            let spun = !rigid_zone(nodes, x0, x1, vel, m, im, h);
+            if why {
+                ZONE_WHY[if nodes.len() <= 4 { 14 } else { 15 }].fetch_add(((k0 - ke(vel)).max(0.0) * 1e3) as u64, std::sync::atomic::Ordering::Relaxed);
+            }
+            if spun {
                 st.zone_spin += 1;
             }
         }
     }
     st.unresolved += collide(x1).into_iter().filter(|&(q, _)| across(q, &zone_of, &mut parent)).count() as u64;
-    finish(st, x1, vel);
 }
 
 /// Non-rigid impact zones (Harmon et al. 2008, inelastic projection), `soft` rounds: every

@@ -31,29 +31,22 @@ use engine_exec::{ExecError, PhaseTimingsMs, PhysicsBackend};
 use engine_schema::*;
 use std::ffi::{c_void, CString};
 
-pub mod table {
-    pub struct CudaKernel {
-        pub entry: &'static str,
-        /// Bytes of Slang-emitted CUDA C++ (non-zero proves the source built).
-        pub cu_bytes: u64,
-        /// Fatbin: SASS for [`SASS_ARCHS`] plus PTX for [`PTX_ARCH`]; empty
-        /// when the build host had no nvcc.
-        pub image: &'static [u8],
-        pub threads: [u32; 3],
-        pub params_bytes: u32,
-        /// The kernel body indexes `gIndirectArgs` (binding 23).
-        pub writes_indirect: bool,
-        /// (byte offset in `SLANG_globalParams`, field bytes 8|16, shared `BIND(slot)`)
-        pub binds: &'static [(u32, u32, u32)],
-    }
-    include!(concat!(env!("OUT_DIR"), "/cuda_kernels.rs"));
-    include!(concat!(env!("OUT_DIR"), "/cuda_terrain_kernels.rs"));
-}
+pub mod table;
 pub use table::{CudaKernel, CUDA_KERNELS, CUDA_TERRAIN_KERNELS, PTX_ARCH, SASS_ARCHS};
 
 pub mod explicit;
 pub use explicit::{CudaExplicitBeams, CudaSnapshot, CUDA_EXPLICIT_KERNELS, CUDA_LOOP_CAP_TEST};
 pub mod world;
+mod hooks;
+mod sim_portable;
+#[cfg(feature = "stress")]
+pub mod fracture;
+#[cfg(feature = "stress")]
+pub mod fracture_host;
+#[cfg(feature = "stress")]
+pub mod fracture_profile;
+#[cfg(feature = "stress")]
+pub mod fracture_world;
 pub use world::{CouplingDef, CouplingState, CudaWorld, StepTimes, CUDA_COUPLING_KERNELS};
 
 /// Binding 23: colour slots, work slots and convex slots, three words each.
@@ -116,6 +109,8 @@ pub struct CudaSim {
     /// A height field in the hull arena has a soil (`rigid_host::records_have_soil`).
     has_soil: bool,
     grid_levels: u32,
+    /// The grid is sized for a moving collider this large (`set_movable_radius`).
+    movable_radius: f32,
     sleep_island_rounds: u32,
     last_counters: StepCounters,
     last_timings: PhaseTimingsMs,
@@ -140,6 +135,8 @@ pub struct CudaSim {
     sync_each: bool,
     /// Last kernel queued (error context: faults surface at the next sync).
     last_kernel: &'static str,
+    /// Kernel launches queued (an empty direct grid is not one).
+    pub launches: u64,
     /// Events at each `Cmd::Phase` of a profiled step.
     profiling: bool,
     phase_events: Vec<(&'static str, sys::CUevent)>,
@@ -162,6 +159,13 @@ impl CudaSim {
 
     /// Persistent-contact world with every default the WebGPU host ships.
     pub fn new(capacity: WorldCapacity) -> anyhow::Result<Self> {
+        Self::with_storage(capacity, false)
+    }
+
+    /// `canonical`: the contact rows as engine-schema `Contact` records in their two halves
+    /// (WebGPU's `ContactStorage::Canonical`), which a stage reading them needs (the fracture
+    /// world's ingest and in-step contact fracture); its entries are built with `stress`.
+    pub fn with_storage(capacity: WorldCapacity, canonical: bool) -> anyhow::Result<Self> {
         anyhow::ensure!(
             Self::has_ptx(),
             "engine-cuda was built without nvcc: no PTX embedded (see engine/TOOLCHAIN.md)"
@@ -182,7 +186,7 @@ impl CudaSim {
         let stream =
             result::stream::create(result::stream::StreamKind::NonBlocking).map_err(map)?;
 
-        let sizes = rigid_plan::buffer_sizes(&capacity, true, true);
+        let sizes = rigid_plan::buffer_sizes(&capacity, !canonical, !canonical);
         let mut bufs = Vec::with_capacity(BIND_COUNT);
         for &size in &sizes {
             let bytes = size.max(16) as usize;
@@ -298,6 +302,7 @@ impl CudaSim {
             pose_output: false,
             ..StepModes::default()
         };
+        let modes = if canonical { rigid_host::canonical_modes(modes) } else { modes };
         let indirect = vec![0u32; (sizes[INDIRECT_BINDING as usize] / 4) as usize];
         Ok(Self {
             ctx,
@@ -320,6 +325,7 @@ impl CudaSim {
             free_joints: Vec::new(),
             has_soil: false,
             grid_levels: 0,
+            movable_radius: 0.0,
             sleep_island_rounds: 8,
             last_counters: StepCounters::default(),
             last_timings: PhaseTimingsMs::default(),
@@ -337,47 +343,8 @@ impl CudaSim {
             last_kernel: "",
             profiling: false,
             phase_events: Vec::new(),
+            launches: 0,
         })
-    }
-
-    /// The rigid scene of a portable World (`engine_exec::world_portable`): its bodies
-    /// (current and previous rows), colliders, hull arena, joints, materials and
-    /// parameters in a world of its capacity, with this host's own step modes. The
-    /// contacts start cold (the file holds the scene, not the solver's caches).
-    pub fn from_portable(w: &engine_exec::world_portable::PortableWorld) -> anyhow::Result<Self> {
-        let r = &w.header.rigid;
-        let mut sim = Self::new(r.capacity.clone())?;
-        let e = |e: ExecError| anyhow::anyhow!("{e}");
-        sim.set_params(r.params);
-        sim.set_sleep_island_rounds(r.sleep_island_rounds);
-        let mats: Vec<Material> = pods(w.blob("materials"));
-        anyhow::ensure!(mats.len() <= 64, "{} materials, the table holds 64", mats.len());
-        sim.set_materials(&mats).map_err(e)?;
-        let hulls = w.blob("hulls");
-        anyhow::ensure!(
-            hulls.len() as u64 <= sim.sizes[18],
-            "the hull arena's {} records exceed the capacity's {}",
-            hulls.len() / 16,
-            sim.sizes[18] / 16
-        );
-        let records: Vec<[u32; 4]> = pods(hulls);
-        sim.has_soil |= rigid_host::records_have_soil(&records);
-        sim.upload(18, 0, hulls).map_err(e)?;
-        let bodies: Vec<BodyState> = pods(w.blob("bodies"));
-        anyhow::ensure!(bodies.len() as u32 <= r.capacity.max_bodies, "more bodies than the capacity");
-        sim.add_bodies(&bodies);
-        let stride = std::mem::size_of::<BodyState>() as u64;
-        sim.upload(0, u64::from(r.capacity.max_bodies) * stride, w.blob("bodies_previous")).map_err(e)?;
-        let colliders: Vec<Collider> = pods(w.blob("colliders"));
-        anyhow::ensure!(colliders.len() as u32 <= r.capacity.max_colliders, "more colliders than the capacity");
-        sim.add_colliders(&colliders);
-        anyhow::ensure!(r.joint_count <= r.capacity.max_joints, "more joints than the capacity");
-        if r.joint_count > 0 {
-            sim.upload(5, rigid_host::joint_offset(0), w.blob("joints")).map_err(e)?;
-        }
-        sim.joint_count = r.joint_count;
-        sim.free_joints = r.free_joints.clone();
-        Ok(sim)
     }
 
     /// Indirect commands read their workgroup counts on the GPU (the default), or
@@ -681,8 +648,8 @@ impl CudaSim {
         }
     }
 
-    fn kernel_index(logical: &'static str) -> Result<usize, ExecError> {
-        let entry = rigid_plan::resolve_entry(logical, true);
+    fn kernel_index(logical: &'static str, persistent: bool) -> Result<usize, ExecError> {
+        let entry = rigid_plan::resolve_entry(logical, persistent);
         CUDA_KERNELS
             .iter()
             .position(|k| k.entry == entry)
@@ -708,7 +675,7 @@ impl CudaSim {
         pass: u32,
         counts: Option<sys::CUdeviceptr>,
     ) -> Result<(), ExecError> {
-        let idx = Self::kernel_index(logical)?;
+        let idx = Self::kernel_index(logical, self.modes.persistent_contacts)?;
         let threads = CUDA_KERNELS[idx].threads;
         self.last_kernel = logical;
         let stream = self.stream;
@@ -772,6 +739,7 @@ impl CudaSim {
         if k.writes_indirect {
             self.indirect_dirty = true;
         }
+        self.launches += 1;
         if self.sync_each {
             unsafe { result::stream::synchronize(stream) }.map_err(|e| {
                 ExecError::Backend(format!(
@@ -807,13 +775,19 @@ impl CudaSim {
 
     /// Encode and queue one step without waiting (except for indirect counts).
     pub fn step_submit(&mut self) -> Result<(), ExecError> {
+        self.step_submit_hooked(None).map(|_| ())
+    }
+
+    /// [`Self::step_submit`]; `hook`: see `hooks.rs` `step_submit_with`.
+    pub(crate) fn step_submit_hooked(&mut self, mut hook: Option<hooks::Hook<'_>>) -> Result<bool, ExecError> {
         self.bind_ctx()?;
+        let mut hooked = false;
         // Skip only when the counters describe the latest step.
         if !self.next_step_runs() {
             self.counted_steps += 1;
             self.steps_done += 1;
             self.last_step_ran = false;
-            return Ok(());
+            return Ok(false);
         }
         self.last_step_ran = true;
         let (cell, levels, _) = rigid_host::choose_grid(
@@ -821,7 +795,7 @@ impl CudaSim {
             &self.host_bodies,
             None,
             self.col_flags.convex,
-            0.0,
+            self.movable_radius,
         );
         self.params.grid_cell_size = cell;
         self.grid_levels = levels;
@@ -887,6 +861,10 @@ impl CudaSim {
                         unsafe { result::event::record(ev, self.stream) }.map_err(backend)?;
                         self.phase_events.push((name, ev));
                     }
+                    if let Some((_, h)) = hook.as_mut().filter(|h| h.0 == name) {
+                        h(self)?;
+                        hooked = true;
+                    }
                 }
                 Cmd::Dispatch {
                     kernel,
@@ -920,7 +898,7 @@ impl CudaSim {
         self.steps_done = self.steps_done.saturating_add(1);
         self.gpu_impulses.applied();
         self.wake_pending = false;
-        Ok(())
+        Ok(hooked)
     }
 
     /// Wait for every queued step and read the counters.
@@ -957,6 +935,20 @@ impl CudaSim {
         self.profiling = false;
         r?;
         self.drain()?;
+        let out = self.phase_ms(start)?;
+        self.last_timings.total_gpu = out.iter().map(|(_, ms)| ms).sum();
+        Ok(out)
+    }
+
+    /// Record an event at each `Cmd::Phase` of the steps queued from now (read by
+    /// [`Self::phase_ms`]; [`Self::step_profiled`] for one step).
+    pub fn set_profiling(&mut self, on: bool) {
+        self.profiling = on;
+    }
+
+    /// GPU ms of each phase since `start` (an event recorded on the stream before the
+    /// profiled steps; destroyed here), summed by name. The stream must be done.
+    pub fn phase_ms(&mut self, start: sys::CUevent) -> Result<Vec<(&'static str, f64)>, ExecError> {
         let mut out: Vec<(&'static str, f64)> = Vec::new();
         let mut prev = start;
         for (name, ev) in std::mem::take(&mut self.phase_events) {
@@ -969,7 +961,6 @@ impl CudaSim {
             prev = ev;
         }
         unsafe { result::event::destroy(prev) }.map_err(backend)?;
-        self.last_timings.total_gpu = out.iter().map(|(_, ms)| ms).sum();
         Ok(out)
     }
 

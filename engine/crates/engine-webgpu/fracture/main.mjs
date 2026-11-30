@@ -17,14 +17,24 @@ const MAX_TICKS_PER_FRAME=4;
 // The scene's source: a GLB (assetBytes, the level menu), a pack (packBytes) or the cuboid
 // house; how its copies are arranged (layout, or the tower block: towers, meteor).
 let currentRates=null,layout=null,maxHullVertices,procedural=null,assetBytes=null,packBytes=null,towers=null;
-// Ball trails: per ball slot, its path and whether it was a CCD shot; positions come from a
-// small async readback of the ball bodies each frame.
+// Ball trails: recorded on GPU via compute pass (zero mapAsync readbacks) in Three.js,
+// falling back to shotRecords() only for ?renderer=slang.
 let trails=[],trailRead=null;
-function resetTrails(){trails=scene?Array.from({length:scene.projectileCount},()=>({path:[],ccd:false})):[];renderer?.setTrails(new Float32Array(0))}
-function trailLaunched(id){const t=trails[id-scene.projectileStart];if(t){t.path=[];t.ccd=$('ball-ccd').checked}}
+function resetTrails(){
+ trails=scene?Array.from({length:scene.projectileCount},()=>({path:[],ccd:false})):[];
+ if(renderer?.clearGpuTrails)renderer.clearGpuTrails();
+ else renderer?.setTrails(new Float32Array(0));
+}
+function trailLaunched(id){
+ const k=id-scene.projectileStart,ccd=$('ball-ccd').checked;
+ const t=trails[k];if(t){t.path=[];t.ccd=ccd}
+ if(renderer?.resetGpuTrail&&sim?.shotSlot)renderer.resetGpuTrail(k,sim.shotSlot(k),ccd);
+}
 function updateTrails(){
- if(!sim||!renderer||trailRead||!sim.shots)return;
+ if(!sim||!renderer||!sim.shots)return;
  const n=Math.min(sim.shots,scene.projectileCount);
+ if(renderer.recordGpuTrails){renderer.recordGpuTrails(n);return}
+ if(trailRead)return;
  const r=renderer;trailRead=sim.shotRecords().then(f=>{
   if(r!==renderer)return;
   const out=[];

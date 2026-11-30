@@ -33,8 +33,8 @@ use glam::{Quat, Vec3};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-/// The fixed step (s).
-pub const STEP: f32 = 0.0005;
+/// The fixed step (s): 0.5 ms, divided by [`crate::STEP_DIV`] (1 but in a measurement build).
+pub const STEP: f32 = 0.0005 / crate::STEP_DIV as f32;
 /// Gravity along y (m/s²).
 pub const GRAVITY: f32 = -9.807;
 /// Air drag: F = −coefficient·|v|·v.
@@ -4566,7 +4566,7 @@ impl ExplicitBeams {
 
     /// Adds position step `d` (m) to node `i`'s ([`Self::contact_shift`]).
     pub fn add_shift(&mut self, i: usize, d: Vec3) {
-        if std::env::var("DAT_NOSHIFT").is_ok() { return; }
+        static NO_SHIFT: std::sync::OnceLock<bool> = std::sync::OnceLock::new(); if *NO_SHIFT.get_or_init(|| std::env::var("DAT_NOSHIFT").is_ok()) { return; }
         if self.contact_shift.len() != self.nodes.len() {
             self.contact_shift = vec![[0; 3]; self.nodes.len()];
         }
@@ -5832,9 +5832,7 @@ impl TriFrame {
 
 /// The contact surface's offsets (`rubbleContactOffset`), when the desc has any.
 fn desc_contact_offsets(desc: &SoftVehicleDesc) -> Vec<f32> {
-    if desc.nodes.iter().any(|n| n.contact_offset > 0.0) {
-        desc.nodes.iter().map(|n| n.contact_offset).collect()
-    } else {
-        Vec::new()
-    }
+    // (`CONTACT_OFFSET_SCALE=s`, a measurement: every offset times s; 0 puts contact on the node triangles.)
+    let s = std::env::var("CONTACT_OFFSET_SCALE").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0);
+    if s > 0.0 && desc.nodes.iter().any(|n| n.contact_offset > 0.0) { desc.nodes.iter().map(|n| n.contact_offset * s).collect() } else { Vec::new() }
 }

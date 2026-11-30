@@ -536,7 +536,10 @@ void blast_motion(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
         set_level(i, p == n0 ? 0u : UNSET);
     }
     device_group_barrier();
-    for (uint l = 0;; l++)
+    // Each round but the last levels a further node: at most the island's node count + 1
+    // rounds. The bound only stops a runaway; reaching it is reported as unconnected.
+    uint l = 0;
+    for (; l <= n1 - n0; l++)
     {
         float changed = 0.0;
         for (uint p = n0 + tid; p < n1; p += BLAST_THREADS)
@@ -574,7 +577,7 @@ void blast_motion(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
         if (blast_group_sum(tid, float2(changed, 0.0)).x == 0.0)
             break;
     }
-    float unreached = 0.0;
+    float unreached = l > n1 - n0 ? 1.0 : 0.0;
     for (uint p = n0 + tid; p < n1; p += BLAST_THREADS)
         if (level(lists[p]) == UNSET)
             unreached = 1.0;
