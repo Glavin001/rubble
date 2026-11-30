@@ -20,6 +20,11 @@ use glam::DVec3;
 
 /// Links per hub node.
 pub const LINKS: usize = 3;
+/// A carrier's nodes nearest each of a hub's FE joins that its links may land on.
+pub const HUB_JOIN_NODES: usize = 3;
+/// How far (m) a hub node's links reach for the carrier nodes at its FE joins (a leaf
+/// spring's hanger and shackle stand 0.8-0.9 m fore and aft of its axle).
+pub const HUB_JOIN_REACH: f64 = 1.2;
 /// Half the axle nodes' spacing (m).
 pub const HUB_HALF: f64 = 0.125;
 
@@ -41,7 +46,8 @@ pub fn centres(cls: &Classification) -> Vec<DVec3> {
 }
 
 /// Where a wheel's links land on the carrier (strut top, arm inner ends): seeds for the
-/// carrier's nodes.
+/// carrier's nodes, when the FE model does not join the hub's parts to a carrier
+/// ([`fe_mounts`] gives those joins, seeded on their own carrier).
 pub fn seeds(cls: &Classification) -> Vec<DVec3> {
     let mut out = Vec::new();
     for c in centres(cls) {
@@ -51,6 +57,76 @@ pub fn seeds(cls: &Classification) -> Vec<DVec3> {
         out.push(c + DVec3::new(-s * 0.40, -0.05, -0.25));
     }
     out
+}
+
+/// A hub's FE joins are clustered within this (m): one link point per bushing, hanger or
+/// shackle, strut top.
+pub const HUB_JOIN_CLUSTER: f64 = 0.15;
+/// A hub's FE joins hold it fore and aft when some stand this far (m) ahead of its wheel's
+/// centre and some this far behind.
+pub const HUB_SPAN: f64 = 0.3;
+
+/// The groups a hub may hang on: the body, the ladder frame (not a pickup's bed, bolted on
+/// the frame) and subframes; and a lump that is a cradle (the FE model fastens it to the
+/// body or frame, and it is not the engine, whose joins to a hub are its drive shafts).
+fn hub_carrier(s: &Summary, cls: &Classification, fast: &[bool], t: usize) -> bool {
+    use super::classify::Host;
+    let g = &cls.groups[t];
+    match g.kind {
+        Kind::Body | Kind::Subframe => true,
+        Kind::Frame => !g.is_bed(),
+        Kind::Lump if g.name != "engine" && std::env::var("FE_HUB_CRADLE").is_ok_and(|v| v == "1") => s.model.joins.iter().any(|j| {
+            let (Some(&a), Some(&b)) = (s.part_index.get(&j.a), s.part_index.get(&j.b)) else { return false };
+            let sprung = |y: usize| matches!(cls.host[y], Host::Group(o) if matches!(cls.groups[o].kind, Kind::Body | Kind::Frame) && !cls.groups[o].is_bed());
+            let on = |x: usize, y: usize| cls.host[x] == Host::Group(t) && super::classify_gear::FASTENINGS.contains(&j.kind.as_str()) && fast[y] && sprung(y);
+            on(a, b) || on(b, a)
+        }),
+        _ => false,
+    }
+}
+
+/// Per wheel, where the FE model joins its hub's parts to a carrier part (arm bushings to a
+/// subframe or cradle, strut tops to the towers, leaf spring hangers and shackles to a ladder
+/// frame): (carrier group, point), clustered within [`HUB_JOIN_CLUSTER`]. A carrier's side of
+/// the join is one of its own parts or trim it holds fast (`hardware::fastened`: an anti-roll
+/// bar carried as the body's trim holds no hub).
+pub fn fe_mounts(s: &Summary, cls: &Classification) -> Vec<Vec<(usize, DVec3)>> {
+    use super::classify::Host;
+    let fast = super::hardware::fastened(s, cls);
+    let carrier: Vec<bool> = (0..cls.groups.len()).map(|t| hub_carrier(s, cls, &fast, t)).collect();
+    let mut pts: Vec<Vec<(usize, DVec3)>> = vec![Vec::new(); cls.wheels.len()];
+    for j in &s.model.joins {
+        let (Some(&a), Some(&b)) = (s.part_index.get(&j.a), s.part_index.get(&j.b)) else { continue };
+        for (x, y) in [(a, b), (b, a)] {
+            if let (Host::Hub(w), Host::Group(t)) = (cls.host[x], cls.host[y]) {
+                if carrier[t] && fast[y] {
+                    pts[w].extend(j.points_m.iter().map(|p| (t, DVec3::from_array(*p))));
+                }
+            }
+        }
+    }
+    let cs = centres(cls);
+    pts.into_iter()
+        .enumerate()
+        .map(|(w, v)| {
+            // the joins hold the hub only when they stand both ahead of and behind its wheel's
+            // centre (a leaf spring's hanger and shackle); a strut top alone, or bushings on
+            // one side, do not: then the fixed layout
+            let c = cs[w].z;
+            if !(v.iter().any(|x| x.1.z < c - HUB_SPAN) && v.iter().any(|x| x.1.z > c + HUB_SPAN)) {
+                return Vec::new();
+            }
+            let mut out: Vec<(usize, DVec3)> = Vec::new();
+            let mut groups: Vec<usize> = v.iter().map(|x| x.0).collect();
+            groups.sort_unstable();
+            groups.dedup();
+            for t in groups {
+                let mine: Vec<DVec3> = v.iter().filter(|x| x.0 == t).map(|x| x.1).collect();
+                out.extend(super::hardware::cluster(&mine, HUB_JOIN_CLUSTER).into_iter().map(|c| (t, c)));
+            }
+            out
+        })
+        .collect()
 }
 
 /// The hub nodes (each wheel's hub group).
@@ -171,20 +247,51 @@ pub fn build(s: &Summary, cls: &Classification, d: &mut Draft, wheel_kg: &[f64])
         // (a pickup's bed is bolted on the frame and carries no suspension)
         .filter(|&i| matches!(d.groups[d.nodes[i].group].kind, Kind::Body | Kind::Frame | Kind::Subframe) && !cls.groups[d.nodes[i].group].is_bed() && !d.rigid.contains(&i))
         .collect();
+    // the hubs' links land where the FE model joins the hub's parts to a carrier: on that
+    // carrier's nodes nearest each join; a hub with no such join takes the carriers' nodes
+    // inboard of it, as before
+    let joins = if !std::env::var("FE_HUB_JOINS").is_ok_and(|v| v == "1") { vec![Vec::new(); cls.wheels.len()] } else { fe_mounts(s, cls) };
     for (g, gr) in cls.groups.iter().enumerate() {
         let Kind::Hub(w) = gr.kind else { continue };
         super::connect::complete(d, g);
         let hub = d.of(g);
         let c = cs[w];
         let s = c.x.signum();
+        let mut at_joins: Vec<usize> = Vec::new();
+        // each join's nearest carrier node (so every hanger, shackle and bushing takes links,
+        // not only the nearest), then the next nearest while under four (three spanning
+        // directions and a choice)
+        let near: Vec<Vec<usize>> = joins[w]
+            .iter()
+            .map(|&(t, p)| {
+                let mut ns: Vec<usize> = d.of(t).into_iter().filter(|i| !d.rigid.contains(i)).collect();
+                ns.sort_by(|&a, &b| d.p(a).distance(p).total_cmp(&d.p(b).distance(p)).then(a.cmp(&b)));
+                ns.truncate(HUB_JOIN_NODES);
+                ns
+            })
+            .collect();
+        for k in 0..HUB_JOIN_NODES {
+            if k > 0 && at_joins.len() >= LINKS + 1 {
+                break;
+            }
+            for ns in &near {
+                if let Some(&i) = ns.get(k) {
+                    if !at_joins.contains(&i) {
+                        at_joins.push(i);
+                    }
+                }
+            }
+        }
+        at_joins.sort_unstable();
+        let (pool, reach) = if at_joins.is_empty() { (&carriers, 0.9) } else { (&at_joins, HUB_JOIN_REACH) };
         for &h in &hub {
             let ph = d.p(h);
-            let inboard: Vec<usize> = carriers.iter().copied().filter(|&t| d.p(t).x * s < ph.x * s - 0.05).collect();
+            let inboard: Vec<usize> = pool.iter().copied().filter(|&t| d.p(t).x * s < ph.x * s - 0.05).collect();
             let tag = d.nodes[h].name.rsplit('_').next().unwrap_or("x").to_string();
             // (the first link the steepest upward, a strut, for all but the knuckle's bottom,
             // whose first goes inboard: an arm; the wheel's load is vertical)
             let first = if tag == "lo" { DVec3::new(-s, 0.0, 0.0) } else { DVec3::Y };
-            for t in spread_pick_from(d, h, &inboard, LINKS, 0.9, 0.15, Some(first)) {
+            for t in spread_pick_from(d, h, &inboard, LINKS, reach, 0.15, Some(first)) {
                 d.beam(DBeam {
                     a: h,
                     b: t,

@@ -272,7 +272,21 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
         seeds[st.to].push(DVec3::from_array(st.to_at));
     }
     let carrier = cls.groups.iter().position(|g| g.kind == Kind::Frame).unwrap_or(0);
-    seeds[carrier].extend(wheels::seeds(&cls));
+    // each hub's links land on the carrier at its FE joins (strut tops, arm bushings, leaf
+    // spring hangers and shackles): seeds there on a sheet carrier; a wheel with no such join
+    // keeps the fixed layout's seeds on the body or frame
+    let hub_joins = if !std::env::var("FE_HUB_JOINS").is_ok_and(|v| v == "1") { vec![Vec::new(); cls.wheels.len()] } else { wheels::fe_mounts(s, &cls) };
+    let fixed = wheels::seeds(&cls);
+    for (w, js) in hub_joins.iter().enumerate() {
+        if js.is_empty() {
+            seeds[carrier].extend(fixed[3 * w..3 * w + 3].iter().copied());
+        }
+        for &(t, p) in js {
+            if cls.groups[t].kind.sheet() {
+                seeds[t].push(p);
+            }
+        }
+    }
     let index = CutIndex::new(s.cut_mesh());
     let surface = skin_surface::outer_samples(s, &cls);
     // one node budget for the whole car, before any node is placed (`budget`)

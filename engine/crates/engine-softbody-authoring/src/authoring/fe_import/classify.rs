@@ -165,6 +165,8 @@ pub struct Classification {
     /// Facts about the deck the conversion reports (an asymmetric deck: a door welded shut on
     /// one side whose twin is a closure on the other).
     pub deck_notes: Vec<String>,
+    /// The lumps' bolted parts rule (`classify_parts::lump_bolts_on`).
+    pub lump_bolts: bool,
 }
 
 /// A hints file (`--hints`): every key optional.
@@ -181,6 +183,9 @@ pub struct Hints {
     /// (`rule_gate`).
     #[serde(default)]
     pub waive: Vec<super::rule_gate::Waiver>,
+    /// The lumps' bolted parts rule on (`classify_parts::lump_bolts_on`; off by default).
+    #[serde(default)]
+    pub lump_bolts: bool,
 }
 
 pub(super) struct Ctx<'a> {
@@ -267,6 +272,7 @@ pub fn classify(s: &Summary, hints: &Hints) -> Result<Classification, String> {
     }
     super::classify_gear::suspension(&cx, &comps, &wheels, &mut class, &mut host, &mut reason);
     let mut c = super::classify_parts::Sorter::new(&cx, wheels, class, host, reason);
+    c.lump_bolts = super::classify_parts::lump_bolts_on(hints.lump_bolts);
     c.components(comps);
     c.lumps();
     c.trim();

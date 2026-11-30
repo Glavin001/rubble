@@ -12,6 +12,23 @@ pub const LUMP_SIZE: f64 = 1.3;
 /// (m): the painted-mesh check's 0.3 m (rulebook W8; the Silverado's 2 m drive shaft, two
 /// joins from the rear axle, sat on the axle's frame 2.03 m from it).
 pub const LUMP_TRIM_REACH: f64 = 0.3;
+/// Joins that bolt a part to a lump (nodal rigid bodies and their extra nodes: bolts and
+/// clinches). A welded component bolted to a lump's solids is the lump's trim (rulebook §12,
+/// P16): the 2001 Taurus's intake and exhaust manifolds, alternator mount and engine mount
+/// support, bolted to `engine_solids`, were the body's, so the engine's links landed on the
+/// light body nodes placed on them in the engine bay.
+pub const LUMP_BOLTS: [&str; 2] = ["rigid_body", "extra_nodes"];
+
+/// Whether the lumps' bolted parts rule is on (`FE_LUMP_BOLTS=1`; built, measured, off by
+/// default: rulebook §12 "Parts bolted to a lump"). Three rules together: a component bolted
+/// to a lump's solids is that lump's own part; a component joined to the body or frame only by
+/// springs or joints (an exhaust on its hangers) is not the body's but trim; and a lump hangs
+/// only on what its carrier holds (`hardware::fastened`: not on trim the carrier carries as
+/// mass, such as an anti-roll bar, a drive shaft or an exhaust). With them the five models'
+/// engines, cradles and seats lose mounts the deck does not have, and P16 fails on three.
+pub fn lump_bolts_on(hint: bool) -> bool {
+    hint || std::env::var("FE_LUMP_BOLTS").is_ok_and(|v| v == "1")
+}
 
 pub(super) struct Sorter<'a> {
     cx: &'a Ctx<'a>,
@@ -21,6 +38,11 @@ pub(super) struct Sorter<'a> {
     reason: Vec<String>,
     groups: Vec<Group>,
     lump_seeds: Vec<Vec<usize>>,
+    /// Components bolted to a lump's solids ([`LUMP_BOLTS`]) and the lump parts they are
+    /// bolted to: the lump's trim once the lumps are made.
+    lump_bolted: Vec<(Vec<usize>, Vec<usize>)>,
+    /// [`lump_bolts_on`].
+    pub lump_bolts: bool,
     zf: f64,
     zr: f64,
     w: f64,
@@ -82,7 +104,7 @@ impl<'a> Sorter<'a> {
         let zr = wheels.iter().map(|w| w.centre.z).fold(f64::MAX, f64::min);
         let (w, h) = (m.width_m.max(1.0), m.height_m.max(0.8));
         let cowl_z = windscreen_base(cx.s, w, h, 0.5 * (zf + zr));
-        Sorter { cx, wheels, class, host, reason, groups: Vec::new(), lump_seeds: Vec::new(), zf, zr, w, h, cowl_z }
+        Sorter { cx, wheels, class, host, reason, groups: Vec::new(), lump_seeds: Vec::new(), lump_bolted: Vec::new(), lump_bolts: false, zf, zr, w, h, cowl_z }
     }
 
     fn ext(&self, parts: &[usize]) -> Ext {
@@ -297,21 +319,65 @@ impl<'a> Sorter<'a> {
         })
     }
 
-    /// Step 4: compact heavy components are lumps (later); those joined to the body (or the
-    /// frame) are its; the rest are trim.
+    /// Whether part `p` will be a lump's (step 5's seeds: an unclassified solid or rigid part
+    /// of 8 kg or more, or a part of a compact heavy component).
+    fn lump_part(&self, p: usize, heavy: &std::collections::HashSet<usize>) -> bool {
+        let fp = &self.cx.s.model.parts[p];
+        heavy.contains(&p) || (self.class[p].is_none() && (fp.kind == "solid" || fp.mat().model == "RIGID") && fp.total_kg() >= 8.0)
+    }
+
+    /// The lump parts a component is bolted to ([`LUMP_BOLTS`]), if any.
+    fn bolted_to_lump(&self, c: &[usize], heavy: &std::collections::HashSet<usize>) -> Vec<usize> {
+        let mut out: Vec<usize> = Vec::new();
+        for &p in c {
+            for &(o, j) in &self.cx.adj[p] {
+                if !c.contains(&o) && LUMP_BOLTS.contains(&self.cx.s.model.joins[j].kind.as_str()) && self.lump_part(o, heavy) && !out.contains(&o) {
+                    out.push(o);
+                }
+            }
+        }
+        out
+    }
+
+    /// Step 4: compact heavy components are lumps (later); a component bolted to a lump's
+    /// solids is that lump's (rulebook §12, P16: its mass on the lump, no node of its own);
+    /// those joined to the body (or the frame) are its; the rest are trim.
     fn rest(&mut self, comps: &[Vec<usize>], mut rest: Vec<usize>, body: usize) {
         rest.sort_unstable();
         let frame = self.groups.iter().position(|g| g.kind == Kind::Frame);
         let mut lumps: Vec<usize> = Vec::new();
+        let compact = |e: &Ext| e.m >= 8.0 && e.size().max_element() <= LUMP_SIZE;
+        let heavy: std::collections::HashSet<usize> = rest.iter().filter(|&&ci| self.class[comps[ci][0]].is_none() && compact(&self.ext(&comps[ci]))).flat_map(|&ci| comps[ci].iter().copied()).collect();
+        for &ci in &rest {
+            let c = &comps[ci];
+            if self.class[c[0]].is_some() || heavy.contains(&c[0]) {
+                continue;
+            }
+            let on = if self.lump_bolts { self.bolted_to_lump(c, &heavy) } else { Vec::new() };
+            if !on.is_empty() {
+                let e = self.ext(c);
+                let why = format!(
+                    "{:.1} kg welded group bolted ({}) to a lump's solid ({}), not welded to the body: the lump's own part (its mass on the lump, no node of its own)",
+                    e.m,
+                    LUMP_BOLTS.join(" or "),
+                    on.iter().map(|&o| self.cx.s.model.parts[o].name.clone()).collect::<Vec<_>>().join(", ")
+                );
+                for &p in c {
+                    self.reason[p] = why.clone();
+                }
+                self.lump_bolted.push((c.clone(), on));
+            }
+        }
+        let bolted: std::collections::HashSet<usize> = self.lump_bolted.iter().flat_map(|x| x.0.iter().copied()).collect();
         loop {
             let mut changed = false;
             for &ci in &rest {
                 let c = &comps[ci];
-                if self.class[c[0]].is_some() || lumps.contains(&ci) {
+                if self.class[c[0]].is_some() || lumps.contains(&ci) || bolted.contains(&c[0]) {
                     continue;
                 }
                 let e = self.ext(c);
-                if e.m >= 8.0 && e.size().max_element() <= LUMP_SIZE {
+                if compact(&e) {
                     lumps.push(ci);
                     continue;
                 }
@@ -338,7 +404,10 @@ impl<'a> Sorter<'a> {
                 }
                 for (target, cl) in [(Some(body), Class::Body), (frame, Class::Frame)] {
                     let Some(g) = target else { continue };
-                    let kinds = self.join_to(c, |k| k == cl);
+                    // fastened to it (welds, bolts): a component hung on the body by springs
+                    // or joints only (an exhaust on its hangers, bolted to the engine's
+                    // manifolds) is not its structure but trim
+                    let kinds: Vec<String> = self.join_to(c, |k| k == cl).into_iter().filter(|k| !self.lump_bolts || super::classify_gear::FASTENINGS.contains(&k.as_str())).collect();
                     if kinds.is_empty() {
                         continue;
                     }
@@ -374,6 +443,14 @@ impl<'a> Sorter<'a> {
         let s = self.cx.s;
         let n = self.class.len();
         let mut seeds = std::mem::take(&mut self.lump_seeds);
+        // the components bolted to a lump's solids are its own parts (their mass on its nodes,
+        // no node of their own; what they are joined to holds the lump): seeds, merged below
+        // with the lumps they are bolted to (an alternator on its mount bracket is the engine's)
+        let bolted: std::collections::HashSet<usize> = self.lump_bolted.iter().flat_map(|x| x.0.iter().copied()).collect();
+        for (c, _) in std::mem::take(&mut self.lump_bolted) {
+            seeds.push(c.into_iter().filter(|&p| self.class[p].is_none()).collect());
+        }
+        seeds.retain(|x| !x.is_empty());
         for p in 0..n {
             let fp = &s.model.parts[p];
             if self.class[p].is_none() && (fp.kind == "solid" || fp.mat().model == "RIGID") && fp.total_kg() >= 8.0 {
@@ -416,7 +493,10 @@ impl<'a> Sorter<'a> {
         let mut names: Vec<String> = Vec::new();
         for l in lumps {
             let e = self.ext(&l);
-            let heaviest = *l.iter().max_by(|&&a, &&b| s.model.parts[a].total_kg().total_cmp(&s.model.parts[b].total_kg())).unwrap();
+            // (named by its heaviest part not bolted on)
+            let own: Vec<usize> = l.iter().copied().filter(|p| !bolted.contains(p)).collect();
+            let named = if own.is_empty() { &l } else { &own };
+            let heaviest = *named.iter().max_by(|&&a, &&b| s.model.parts[a].total_kg().total_cmp(&s.model.parts[b].total_kg())).unwrap();
             let mut name = if !engine && e.cg.z > mid && e.m >= 50.0 {
                 engine = true;
                 "engine".to_string()
@@ -562,7 +642,7 @@ impl<'a> Sorter<'a> {
                 Decision { id: fp.id, name: fp.name.clone(), class: self.class[p].unwrap_or(Class::Trim), host, kg: kg_of(fp), reason: self.reason[p].clone() }
             })
             .collect();
-        Classification { groups: self.groups, wheels, host: self.host, decisions, zf: self.zf, zr: self.zr, width: self.w, height: self.h, body_on_frame, deck_notes }
+        Classification { lump_bolts: self.lump_bolts, groups: self.groups, wheels, host: self.host, decisions, zf: self.zf, zr: self.zr, width: self.w, height: self.h, body_on_frame, deck_notes }
     }
 
     /// A body on a ladder frame (rulebook §12.t), from the data: a frame group, the cab bolted
