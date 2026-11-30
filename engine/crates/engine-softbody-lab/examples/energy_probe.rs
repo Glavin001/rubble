@@ -268,7 +268,10 @@ fn main() -> Result<(), String> {
     let quiet = a.iter().any(|x| x == "--quiet");
     let wheels_dbg = a.iter().any(|x| x == "--wheels");
     let templates = engine_softbody_authoring::crash_templates::templates_for(&s)?;
-    let built = s.build(&templates, Jitter::run(run), Contact::Edge)?;
+    // --contact discrete|edge|continuous (edge, the crash suite default; continuous takes
+    // DAT_RESPONSE=vel for velocity contact)
+    let contact = flag("--contact").map(|x| Contact::from_name(&x).ok_or(format!("no contact setting {x}"))).transpose()?.unwrap_or(Contact::Edge);
+    let built = s.build(&templates, Jitter::run(run), contact)?;
     let mut r = CpuRunner::new(&built);
     let ledger = a.iter().any(|x| x == "--ledger");
     if ledger {

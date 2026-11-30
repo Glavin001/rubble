@@ -1943,6 +1943,8 @@ failed rule** (112 of 112), parked 1.82 mm, paint in the wall 36 mm; Taurus 44 n
 parked 6.36 to 4.75 mm, paint 55 mm; Rogue, Silverado, Camry unchanged. A model with no passing
 count pays for the search: 16 reductions (Rogue 243 s, Silverado 332 s on a loaded machine).
 
+**Corrected in 12.ak: the default Yaris creates the same energy without the fit; the comparison below was not like for like.**
+
 **Why it is off.** S11 with the fitted cars (crash_ref 2 runs, energy_probe 4): Yaris crush
 0.67 m, 84 ms (74 before), restitution 0.25, and **260-350 J created in one step in four runs
 of four** (at 169-171 ms, in the rebound; 15 J in one run of four before); Taurus 0.86 m, 78 ms,
@@ -1989,3 +1991,64 @@ step), which this work may not change. Created energy is not traded for a rule
 (deciding-tradeoffs rule 1). The pass-over alone was not crash-tested (it clears `bprs4` and
 leaves `b7c`, so B3 would still fail). **When the solver's fault is fixed, turn both on and
 measure again.**
+
+### 12.ak Re-evaluation on merged main: the Yaris's energy is not the skin fit's; velocity contact removes it; a mount node of 0.29 kg (2026-11-30)
+
+Main (e7741257f: continuous and velocity contact, #163, off by default) was merged into this
+branch and everything run again. **The five cars are byte for byte what they were, the failed
+rules are the same** (Camry none; Yaris C1 C9; Taurus B3 C1 C9; Rogue N9 C1 C9 Y1 P16; Silverado
+N6 B3 C1 Y1 Y5), and `energy_probe` built from the branch before the merge (85363f93a) gives
+the same numbers run for run: the merge changed nothing in these crashes.
+
+S11, `energy_probe`, four runs each, the **synchronised** energy's rise in a step (J; the
+measure that says energy was created, 12.ae). `energy_probe --contact discrete|edge|continuous`
+is new (it was fixed to edge); velocity contact is `--contact continuous` with `DAT_RESPONSE=vel`.
+
+| car | edge contact (the crash suite's default) | velocity contact |
+|---|---|---|
+| Camry, default | 8.4, 6.8, 0, 0 (at 427-456 ms) | 0, 0, 0, 0 |
+| Yaris, default | **419, 370, 379, 382** (at 167-187 ms) | 0, 0, 0, 0 |
+| Yaris, `FE_SKIN_FIT=1` (no failed rule) | 485, 369, 415, 428 | 0, 0, 0, 0 |
+| Taurus, default | 0.6, 0, 21.7, 0 | 0, 0, 0, 0 |
+| Taurus, `FE_SNAP_B3=1 FE_SKIN_UNHELD=1` | 92, 63, 32, 108 | **19,519**, 54, 0, 47 |
+| Rogue, default | 3.6, 0, 6.4, 0 (at 482-484 ms) | 21.8, 0, 12.6, 0 (at 484-492 ms) |
+| Silverado, default | 0, 0, 0, 0 | 0, 16.2, 0, 0 (at 357 ms) |
+
+(Discrete contact equals edge contact on the Yaris and the Silverado: one car and a wall.
+Continuous contact with position steps: Yaris 0, 463, 392, 0.)
+
+**Corrections to 12.ai and to the handoff.**
+- *The skin fit does not create the Yaris's energy.* The default Yaris creates 370-419 J in a
+  step in four runs of four; fitted, 369-485 J. 12.ai compared the fitted car with "15 J in one
+  run of four", which was 12.ae's Yaris, converted before 12.af-12.ah changed the car: not the
+  same car, not a like-for-like baseline. Which of those changes brought the Yaris from 15 J to
+  about 400 J has not been found.
+- *The Silverado creates none at defaults.* Its 32-41 J in a step is the unsynchronised sum
+  (support beams engaging at 101 ms, the explicit step's own exchange).
+- 12.aj's Taurus comparison was on one build and stands (default 0-22 J, fixed 32-108 J).
+
+**The Yaris, traced (the same in all four runs).** Body node `b8l` (the radiator support,
+0.290 kg, 19 beams, sum k/m 8.5e6 at the cap, a contact node that is not on the skin) is moved
+69-70.5 mm in one step by the contact position step, out of the front cover's triangle
+`bpfs3l bpf1l bpfs4c`. It carries the engine mount `eng3`, the battery mount `lbattery1`, three
+bumper-beam bolts, a cover bolt and both hood latch beams, each at k 1.3e5 N/m (the cap on a
+0.29 kg node). The battery mount alone stores +426 J in that step (1/2 k d^2 = 317 J for 70 mm).
+Two faults stacked:
+1. **The solver's position step** moves a node 70 mm in a step with no account of the energy
+   its beams store (12.ae's mechanism 1). Confirmed by exchange: with velocity contact, which
+   has no position step in car-against-car and car-against-itself contact, the default and the
+   fitted Yaris create 0 J in eight runs of eight.
+2. **The conversion put eight mounts and latches on a 0.29 kg node.** No rule covers it: P15
+   judges a mount node's yield capacity against its parked load, nothing judges its mass
+   against what hangs on it. 12.ae's mass floor (0.55-2.4 kg a part) was not this rule.
+
+**Velocity contact is not a finished cure.** On the B3-fixed Taurus one run of four creates
+19.5 kJ in a step at 162 ms: the cover node `bpf12r` is 44 mm *behind* the wall and is moved
+97 mm, the subframe lump's `lsubframe7` 88 mm, and the ledger still books +3,795 J to a position
+step in that step. So a position step still runs in that mode (the wall's and, by the lump node,
+at least one more), and a node passed through the wall first. The Rogue's and the Silverado's
+late rises (357-492 ms, 12-22 J) appear only or more with it; not traced (12.ae's mechanism 2,
+the anti-roll bar switching on at a landing, is the candidate). On the GPU velocity contact
+runs at about 1 s a frame and has no lab control (#163).
+
+The plan that follows from this is in `docs/handoff/fe-import.md`, "Fix plan".

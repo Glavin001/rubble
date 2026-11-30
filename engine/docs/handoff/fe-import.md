@@ -3,7 +3,7 @@
 Written 2026-11-29 for whoever continues the converter from public finite-element (LS-DYNA)
 vehicle models to Rubble node-beam cars. Read this first, then `engine/docs/fe-import.md`
 (how it works) and `engine/docs/fe-import-rules.md` (the rulebook; section 12 records every
-measurement, decision and rejected attempt, newest entries last by letter: 12.s to 12.aj).
+measurement, decision and rejected attempt, newest entries last by letter: 12.s to 12.ak).
 
 ## The goal
 
@@ -54,9 +54,60 @@ off by default.
 **The goal was closed by the owner on 2026-11-30 with four models still failing rules.** At
 default settings: Camry none; Yaris C1 C9; Taurus B3 C1 C9 (count and edge); Rogue N9 C1 C9
 edge Y1 P16; Silverado N6 B3 C1 Y1 Y5. The fixes that clear the Yaris (`FE_SKIN_FIT=1`) and the
-Taurus's B3 (`FE_SNAP_B3=1 FE_SKIN_UNHELD=1`) create energy in the 56 km/h wall crash (260-350 J
-and 32-76 J in a step) through the solver's contact position step (12.ae), which this work
-could not change. Whoever fixes that fault turns the three switches on and measures again.
+Taurus's B3 (`FE_SNAP_B3=1 FE_SKIN_UNHELD=1`) are off by default. Corrected by the re-evaluation
+(rulebook 12.ak): the default Yaris itself creates 370-419 J in a step, the fit adds none; the
+Taurus's B3 fixes do add energy (0-22 J to 32-108 J). See "Fix plan" below.
+
+## Fix plan (2026-11-30, after the re-evaluation on merged main; rulebook 12.ak)
+
+What was confirmed: the rules that fail are converter work; what blocks turning the built fixes
+on is energy created in the wall crash, and that has **two** causes, one in the solver and one
+in the conversion. Certainty is given with each step. Every step is judged the same way:
+`fleet_accept.py` on all five (rules, park, paint in the wall) and `energy_probe` four runs a
+car, the synchronised energy 0 J in every run at the crash suite's default contact.
+
+1. **Converter: mount nodes that can carry their mounts** (no solver change; do first).
+   A node may not hold a lump's mount, a bumper beam's bolt or a latch unless its mass can take
+   them: a new rule (P17: the mounts' and latches' summed stiffness at a node against its mass,
+   and the lump mass hung on it against its own) met by construction in `hardware`'s pick
+   (prefer the heavier node within reach, or spread a mount over three nodes), failing the
+   conversion otherwise. Target: the Yaris's `b8l` (0.29 kg, eight mounts and latches).
+   *Certainty that this is a real fault: high (traced in four runs of four). That it brings
+   the Yaris to 0 J at default contact: medium; 12.ae's part-wide mass floor moved energy to
+   other nodes, and the position step is still there.*
+2. **Find what took the Yaris from 15 J to 400 J** between 12.ae and now (12.af snap onto the
+   paint, 12.ag paint at the wall, 12.ah): convert it with each switch off and probe. Cheap, and
+   it may show step 1's fault was introduced by one of them. *Not yet done.*
+3. **Turn the skin fit on** (`FE_SKIN_FIT`) once the Yaris is clean at defaults: it adds no
+   energy of its own (369-485 J fitted against 370-419 J default) and gives the Yaris no failed
+   rule. Measure the fitted Taurus (44 nodes) on the same build first: its 141 J in 12.ai was
+   against a stale baseline too. *Certainty that the fit clears the Yaris's rules: high.*
+4. **Solver: the contact position step** (the owner's go-ahead needed: this work's constraint
+   was no solver or contact changes; behind a default-off switch, proven by the scenario matrix
+   bit for bit when off). Two routes, in this order:
+   a. Bound the existing position step by what the surfaces closed in that step (AGENTS.md:
+      contact removes no more than the colliding surfaces' own closing), so a node is never
+      thrown 70 mm with its beams storing the work. Smallest change; applies to every contact
+      mode and every car.
+   b. Velocity contact as the crash contact: it removes the Yaris's energy (0 J in eight runs
+      of eight) but is not ready: 19.5 kJ in one run on the B3-fixed Taurus (a node through the
+      wall, then a position step), late rises on the Rogue and the Silverado, about 1 s a frame
+      on the GPU, no lab control. Each needs its own fix first; that is #163's open list.
+   *Certainty that the position step is where the Yaris's energy enters: high (per-step ledger,
+   and it goes to 0 when the step is exchanged). That route a alone suffices: unknown, untested.*
+5. **Solver, small: the late rises** (Camry 7-8 J, Rogue 4-6 J at 427-484 ms). Candidate: the
+   anti-roll bar switching on with its travel already apart when a wheel lands (12.ae mechanism
+   2). Trace again on this build before any change. *Certainty of the cause: low to medium.*
+6. **Taurus B3** (`FE_SNAP_B3`, `FE_SKIN_UNHELD`): turn on after step 4; on one build they take
+   the Taurus from 0-22 J to 32-108 J at default contact. *High, like for like.*
+7. **Rogue**: C1 and C9's edge band cannot both pass at any node count (12.ai); needs the extra
+   nodes placed to keep the edges long, or evidence that corrects the band. N9, Y1 (one station
+   at 1.37 of the real section) and P16 (engine sag 3.07 mm) not investigated. *Low.*
+8. **Silverado**: finish body on frame (C1 0.281 m at any count, Y1 0.39-0.93, Y5 0.83, N6, B3
+   `bs16r`, parks 22.7 mm). The largest piece of converter work left. *Low to medium.*
+
+Steps 1 to 3 need no decision and may reach two clean models (Camry, Yaris). Steps 4 to 6 wait
+on the owner's go-ahead for a solver change. Steps 7 and 8 are independent of both.
 
 ## Hard constraints (owner's)
 
