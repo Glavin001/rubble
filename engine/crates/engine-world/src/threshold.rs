@@ -131,6 +131,11 @@ mod imp {
         include!("blast_threshold.rs");
     }
 
+    /// Sparse fracture adoption, a child so `threshold.rs` stays within its size allowance.
+    mod adopt {
+        include!("threshold_adopt.rs");
+    }
+
     use super::{Projectile, StressSource};
     use crate::defs::{BodyDef, BodyType, Geometry, MassData};
     use crate::destruction::{ActorInfo, CrushMass, DestructibleDef, StrengthModel};
@@ -1950,7 +1955,39 @@ mod imp {
                 sides: if rebuild { local_sides } else { Vec::new() },
                 blast_inputs: if rebuild { blast_inputs } else { None },
             };
-            let mut slot = slot;
+            self.place_threshold_slot(
+                slot,
+                def,
+                scene,
+                compressive,
+                &cluster_bodies,
+                &gpu,
+                rebuild,
+                bond_count,
+                chunk_count,
+                index,
+                capacity.max_contacts,
+                capacity.max_colors,
+            )?;
+            Ok(())
+
+        }
+
+        fn place_threshold_slot(
+            &mut self,
+            mut slot: ThresholdSlot,
+            def: &DestructibleDef,
+            scene: &Scene,
+            compressive: Vec<f32>,
+            cluster_bodies: &[(u32, u64, usize, DVec3, DQuat)],
+            gpu: &Gpu,
+            rebuild: bool,
+            bond_count: usize,
+            chunk_count: usize,
+            index: usize,
+            max_contacts: u32,
+            max_colors: u32,
+        ) -> anyhow::Result<()> {
             if def.support_loss {
                 let mut bonds_of = vec![Vec::new(); slot.tables.chunks.len()];
                 for (i, b) in slot.tables.bonds.iter().enumerate() {
@@ -1977,7 +2014,7 @@ mod imp {
                     before: Vec::new(),
                 };
                 // The intact structure's flow: every bond's load before any loss.
-                for &(b, ..) in &cluster_bodies {
+                for &(b, ..) in cluster_bodies {
                     let Some(chunks) = slot.body_chunks.get(&b) else {
                         continue;
                     };
@@ -2023,7 +2060,7 @@ mod imp {
             // A plan from counters read a frame or more late would differ run to run: the
             // lab fixes it (the hash at the contact capacity, every colour its own
             // dispatch).
-            let plan = (capacity.max_contacts, capacity.max_colors.min(32));
+            let plan = (max_contacts, max_colors.min(32));
             self.fracture.fixed_plan = Some(plan);
             self.sim.set_plan_hints(plan.0, plan.1);
             let d = &mut self.destructibles[index];
@@ -2059,6 +2096,7 @@ mod imp {
             let _ = index;
             Ok(())
         }
+
 
         /// The world's shared fracture, made on first use, or why a scene cannot join it
         /// (every threshold destructible in a world shares its ground's contact side, its
@@ -2872,191 +2910,6 @@ mod imp {
             Ok(out)
         }
 
-        /// Sparse adoption of broken bonds and moved chunks (shared and own fractures alike).
-        #[allow(clippy::too_many_arguments)]
-        fn apply_fracture_sparse(
-            &mut self,
-            k: usize,
-            from_step: u64,
-            broken_in: &[u32],
-            moved_in: &[(u32, u32)],
-            frames: Frames<'_>,
-            crushed_now: &[u32],
-            cause: BreakCause,
-        ) -> anyhow::Result<Vec<DestructionEvent>> {
-            let t = self.fracture.slots[k].as_mut().expect("live slot");
-            let d = t.destructible as usize;
-            let mut broken: Vec<u32> = broken_in
-                .iter()
-                .copied()
-                .filter(|&b| t.intact.get(b as usize).copied().unwrap_or(false))
-                .collect();
-            broken.sort_unstable();
-            broken.dedup();
-            let mut moved_pairs: Vec<(u32, u32)> = moved_in
-                .iter()
-                .copied()
-                .filter(|&(c, nb)| {
-                    t.chunk_body
-                        .get(c as usize)
-                        .copied()
-                        .is_some_and(|ob| ob != nb)
-                })
-                .collect();
-            moved_pairs.sort_unstable_by_key(|&(c, _)| c);
-            moved_pairs.dedup_by_key(|p| p.0);
-            if broken.is_empty() && moved_pairs.is_empty() {
-                return Ok(Vec::new());
-            }
-            for &b in &broken {
-                t.intact[b as usize] = false;
-            }
-            let id = DestructibleId::new(d as u32, self.destructibles[d].generation);
-            let mut out = Vec::new();
-            if !broken.is_empty() {
-                let bonds = &t.tables.bonds;
-                let sent = t.support.as_ref().map(|sl| &sl.sent);
-                let cause_of = |b: u32| {
-                    let [a, o, _, _] = bonds[b as usize];
-                    if crushed_now.contains(&a) || crushed_now.contains(&o) {
-                        BreakCause::Crush
-                    } else if sent.is_some_and(|s| s[b as usize]) {
-                        BreakCause::SupportLoss
-                    } else {
-                        cause
-                    }
-                };
-                for c in [
-                    BreakCause::Stress,
-                    BreakCause::Blast,
-                    BreakCause::SupportLoss,
-                    BreakCause::Crush,
-                ] {
-                    let these: Vec<u32> = broken
-                        .iter()
-                        .copied()
-                        .filter(|&b| cause_of(b) == c)
-                        .collect();
-                    if !these.is_empty() {
-                        out.push(DestructionEvent::BondsBroken {
-                            destructible: id,
-                            bonds: these,
-                            cause: c,
-                        });
-                    }
-                }
-                for &b in &broken {
-                    self.destructibles[d].bond_intact[b as usize] = false;
-                }
-            }
-            if moved_pairs.is_empty() {
-                return Ok(out);
-            }
-            let t = self.fracture.slots[k].as_mut().expect("live slot");
-            let mut parents: Vec<u32> = moved_pairs
-                .iter()
-                .map(|&(c, _)| t.chunk_body[c as usize])
-                .collect();
-            parents.sort_unstable();
-            parents.dedup();
-            let parent_before: Vec<(u32, Vec<u32>)> = parents
-                .iter()
-                .map(|&p| (p, t.body_chunks.get(&p).cloned().unwrap_or_default()))
-                .collect();
-            let mut dests: Vec<u32> = moved_pairs.iter().map(|&(_, nb)| nb).collect();
-            dests.sort_unstable();
-            dests.dedup();
-            let mut changed: Vec<u32> = dests.iter().copied().chain(parents.iter().copied()).collect();
-            changed.sort_unstable();
-            changed.dedup();
-            for &(c, nb) in &moved_pairs {
-                t.chunk_body[c as usize] = nb;
-                t.body_chunks.entry(nb).or_default().push(c);
-            }
-            for &p in &parents {
-                if let Some(v) = t.body_chunks.get_mut(&p) {
-                    v.retain(|&c| t.chunk_body[c as usize] == p);
-                }
-            }
-            for &nb in &dests {
-                if let Some(v) = t.body_chunks.get_mut(&nb) {
-                    v.sort_unstable();
-                    v.dedup();
-                }
-            }
-            let mut spare_taken = Vec::new();
-            for &b in &changed {
-                let taken = match t.own.as_mut() {
-                    Some(o) => match o.spare.iter().position(|&s| s == b) {
-                        Some(i) => {
-                            o.spare.swap_remove(i);
-                            true
-                        }
-                        None => false,
-                    },
-                    None => self.fracture.spare.remove(&b),
-                };
-                if taken {
-                    spare_taken.push(b);
-                }
-            }
-            for &b in &spare_taken {
-                let slot = &mut self.bodies[b as usize];
-                slot.alive = true;
-                slot.generation = slot.generation.wrapping_add(1).max(1);
-                slot.shapes.clear();
-                slot.last_transform = None;
-                slot.last_solver = None;
-                slot.last_asleep = false;
-                slot.asleep = false;
-            }
-            for &b in &changed {
-                self.reframe_piece(k, b, from_step, frames)?;
-            }
-            let t = self.fracture.slots[k].as_ref().expect("live slot");
-            for (p, members) in parent_before {
-                let mut groups: Vec<u32> = members
-                    .iter()
-                    .map(|&c| t.chunk_body[c as usize])
-                    .collect();
-                groups.sort_unstable();
-                groups.dedup();
-                if groups.len() < 2 && groups.first() == Some(&p) {
-                    continue;
-                }
-                let parent = self.piece_info(k, &members, p);
-                let t = self.fracture.slots[k].as_ref().expect("live slot");
-                let child_chunks: Vec<(u32, Vec<u32>)> = groups
-                    .iter()
-                    .map(|&g| {
-                        let ch: Vec<u32> = members
-                            .iter()
-                            .copied()
-                            .filter(|&c| t.chunk_body[c as usize] == g)
-                            .collect();
-                        (g, ch)
-                    })
-                    .filter(|(_, chunks)| !chunks.iter().all(|c| crushed_now.contains(c)))
-                    .collect();
-                let children = child_chunks
-                    .into_iter()
-                    .map(|(g, chunks)| self.piece_info(k, &chunks, g))
-                    .collect();
-                out.push(DestructionEvent::Split {
-                    destructible: id,
-                    parent,
-                    children,
-                });
-            }
-            let t = self.fracture.slots[k].as_ref().expect("live slot");
-            let dslot = &mut self.destructibles[d];
-            for &(c, b) in &moved_pairs {
-                dslot.chunk_bodies[c as usize] = BodyId::new(b, self.bodies[b as usize].generation);
-            }
-            dslot.actor = actor_labels(&t.chunk_body);
-            Ok(out)
-        }
-
         /// Support loss after a frame's breaks (`broken`): the pieces they touched carry their
         /// weight to their anchors, and the bonds it overloads break with the next frame.
         fn support_loss(&mut self, k: usize, broken: &[u32]) {
@@ -3224,79 +3077,7 @@ mod imp {
                 // structure frame) about its centre of mass, the body's `orientation` less
                 // its principal rotation `p` turning the structure frame into the world's.
                 let t = self.fracture.slots[k].as_ref().expect("live slot");
-                let fragment_poses = {
-                    let rec = t
-                        .tables
-                        .frames
-                        .get(b)
-                        .map(|f| &f[1])
-                        .ok_or_else(|| anyhow::anyhow!("fracture frame {} missing", b))?;
-                    let p = glam::Quat::from_array(*rec).normalize();
-                    let geo =
-                        t.tables.geometry.get(c).ok_or_else(|| {
-                            anyhow::anyhow!("crush: chunk {c} has no box geometry")
-                        })?;
-                    let g = glam::Quat::from_array(geo[2]).normalize();
-                    let o = (glam::Quat::from_array(e.orientation) * p.conjugate() * g).normalize();
-                    let h = Vec3::new(geo[1][0], geo[1][1], geo[1][2]);
-                    let (mut dims, mut cell) = ([1u32; 3], h);
-                    let mut n = fragments;
-                    while n > 1 {
-                        let ax = if cell.x >= cell.y && cell.x >= cell.z {
-                            0
-                        } else if cell.y >= cell.z {
-                            1
-                        } else {
-                            2
-                        };
-                        dims[ax] *= 2;
-                        cell[ax] *= 0.5;
-                        n >>= 1;
-                    }
-                    let (b0, v, w) = (
-                        Vec3::from(e.position),
-                        Vec3::from(e.linear_velocity),
-                        Vec3::from(e.angular_velocity),
-                    );
-                    if particles {
-                        // As `fr_crush_apply` spreads them: through the box, a radius in,
-                        // about the centre of mass.
-                        let r = e.fragment_half[0];
-                        let room = (h - Vec3::splat(r)).max(h * 0.25);
-                        let mut mean = Vec3::ZERO;
-                        for i in 0..fragments {
-                            mean += crush_particle_spot(e.chunk, i);
-                        }
-                        mean /= fragments as f32;
-                        (0..fragments)
-                            .map(|i| {
-                                let x =
-                                    b0 + o * (room * (crush_particle_spot(e.chunk, i) - mean));
-                                (
-                                    Transform::new(x.to_array(), [0.0, 0.0, 0.0, 1.0]),
-                                    (v + w.cross(x - b0)).to_array(),
-                                    [0.0; 3],
-                                )
-                            })
-                            .collect::<Vec<_>>()
-                    } else {
-                    (0..fragments)
-                        .map(|i| {
-                            let idx = Vec3::new(
-                                (i % dims[0]) as f32,
-                                ((i / dims[0]) % dims[1]) as f32,
-                                (i / (dims[0] * dims[1])) as f32,
-                            );
-                            let x = b0 + o * (-h + cell * (2.0 * idx + Vec3::ONE));
-                            (
-                                Transform::new(x.to_array(), o.to_array()),
-                                (v + w.cross(x - b0)).to_array(),
-                                w.to_array(),
-                            )
-                        })
-                        .collect::<Vec<_>>()
-                    }
-                };
+                let fragment_poses = crush_fragment_poses(t, e, b, c, fragments, particles)?;
                 if let Some(first) = e.first_fragment {
                     let mf = e.mass / fragments as f32;
                     let h = Vec3::from(e.fragment_half);
@@ -3935,6 +3716,87 @@ mod imp {
             }
         }
         out
+    }
+
+    fn crush_fragment_poses(
+        t: &ThresholdSlot,
+        e: &CrushEvent,
+        b: usize,
+        c: usize,
+        fragments: u32,
+        particles: bool,
+    ) -> anyhow::Result<Vec<(Transform, [f32; 3], [f32; 3])>> {
+let rec = t
+    .tables
+    .frames
+    .get(b)
+    .map(|f| &f[1])
+    .ok_or_else(|| anyhow::anyhow!("fracture frame {} missing", b))?;
+let p = glam::Quat::from_array(*rec).normalize();
+let geo =
+    t.tables.geometry.get(c).ok_or_else(|| {
+        anyhow::anyhow!("crush: chunk {c} has no box geometry")
+    })?;
+let g = glam::Quat::from_array(geo[2]).normalize();
+let o = (glam::Quat::from_array(e.orientation) * p.conjugate() * g).normalize();
+let h = Vec3::new(geo[1][0], geo[1][1], geo[1][2]);
+let (mut dims, mut cell) = ([1u32; 3], h);
+let mut n = fragments;
+while n > 1 {
+    let ax = if cell.x >= cell.y && cell.x >= cell.z {
+        0
+    } else if cell.y >= cell.z {
+        1
+    } else {
+        2
+    };
+    dims[ax] *= 2;
+    cell[ax] *= 0.5;
+    n >>= 1;
+}
+let (b0, v, w) = (
+    Vec3::from(e.position),
+    Vec3::from(e.linear_velocity),
+    Vec3::from(e.angular_velocity),
+);
+Ok(if particles {
+    // As `fr_crush_apply` spreads them: through the box, a radius in,
+    // about the centre of mass.
+    let r = e.fragment_half[0];
+    let room = (h - Vec3::splat(r)).max(h * 0.25);
+    let mut mean = Vec3::ZERO;
+    for i in 0..fragments {
+        mean += crush_particle_spot(e.chunk, i);
+    }
+    mean /= fragments as f32;
+    (0..fragments)
+        .map(|i| {
+            let x =
+                b0 + o * (room * (crush_particle_spot(e.chunk, i) - mean));
+            (
+                Transform::new(x.to_array(), [0.0, 0.0, 0.0, 1.0]),
+                (v + w.cross(x - b0)).to_array(),
+                [0.0; 3],
+            )
+        })
+        .collect::<Vec<_>>()
+} else {
+(0..fragments)
+    .map(|i| {
+        let idx = Vec3::new(
+            (i % dims[0]) as f32,
+            ((i / dims[0]) % dims[1]) as f32,
+            (i / (dims[0] * dims[1])) as f32,
+        );
+        let x = b0 + o * (-h + cell * (2.0 * idx + Vec3::ONE));
+        (
+            Transform::new(x.to_array(), o.to_array()),
+            (v + w.cross(x - b0)).to_array(),
+            w.to_array(),
+        )
+    })
+    .collect::<Vec<_>>()
+})
     }
 
     /// `Crush::materials` onto the stress scene's chunk materials: a name matches its
