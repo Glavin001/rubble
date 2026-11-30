@@ -239,6 +239,10 @@ pub struct WorldDef {
     /// a dozen). More fails the step (`OVERFLOW_SLEEP_ARCHIVE`). `None`: the contact
     /// capacity (what the resting-pair carry needs to hold every resting row).
     pub sleep_archive_rows: Option<u32>,
+    /// Copy per-body moved poses (`pose_pack` + `moved_buffer`) to CPU every step.
+    /// Set to `false` on GPU-rendered hosts that read `WgpuSim::body_buffer()` directly
+    /// to skip the `pose_pack` pass and `body_count * 32 B` staging copy.
+    pub readback_poses: bool,
     /// Where the world ends: a dynamic body (one the application created, not a
     /// vehicle part, piece, character or soft node) whose origin a frame reports
     /// outside this box is destroyed in that poll and reported in
@@ -266,6 +270,7 @@ impl Default for WorldDef {
             hit_event_threshold: 1.0,
             fracture_pieces: None,
             sleep_archive_rows: None,
+            readback_poses: true,
             kill_bounds: None,
             backpressure: Backpressure::Block,
             guidance: None,
@@ -570,6 +575,8 @@ pub struct World {
     pub(crate) fracture_pieces: Option<u32>,
     /// `WorldDef::sleep_archive_rows`.
     pub(crate) sleep_archive_rows: Option<u32>,
+    /// Whether `pose_pack` and `moved_buffer` readbacks are enabled.
+    readback_poses: bool,
     kill_bounds: Option<KillBounds>,
     /// Bodies found outside `kill_bounds` while frames were built, destroyed at
     /// the end of that poll: `(handle, position)`.
@@ -614,13 +621,14 @@ impl World {
             features.archive_touch_query = false;
         }
         let cold_touch = features.archive_cold && features.archive_touch_query;
+        let pose_output = def.readback_poses || def.kill_bounds.is_some();
         let options = SimOptions {
             contacts,
             vehicles: def.vehicles,
             characters: def.characters,
             soft: def.soft,
             features,
-            pose_output: true,
+            pose_output,
             guidance: def.guidance,
         };
         let (info, device, queue) = match gpu {
@@ -698,6 +706,7 @@ impl World {
             hit_event_threshold: def.hit_event_threshold,
             fracture_pieces: def.fracture_pieces,
             sleep_archive_rows: def.sleep_archive_rows,
+            readback_poses: def.readback_poses,
             kill_bounds: def.kill_bounds,
             leaving: Vec::new(),
             last_terrain_report: None,
@@ -721,6 +730,15 @@ impl World {
             explicit: None,
             restored_at: 0,
         })
+    }
+
+    /// Enable or disable per-step `pose_pack` + `moved_buffer` readback.
+    /// Hosts rendering directly from `WgpuSim::body_buffer()` can pass `false` to skip
+    /// the `pose_pack` pass and `body_count * 32 B` staging copy each step.
+    pub fn set_readback_poses(&mut self, on: bool) {
+        self.readback_poses = on;
+        self.sim
+            .set_pose_output(on || self.kill_bounds.is_some());
     }
 
     /// The simulation underneath, for reads this API does not cover yet.
@@ -2551,10 +2569,12 @@ impl World {
                     .sim
                     .step_timestamps()
                     .map(|(_, size, names)| (Extra::GpuTimes(names.to_vec()), size));
+                let copy_poses = self.readback_poses || self.kill_bounds.is_some();
                 let slot = self.readback.encode(
                     &self.sim,
                     &mut enc,
                     step,
+                    copy_poses,
                     &extras,
                     timed.as_slice(),
                 );

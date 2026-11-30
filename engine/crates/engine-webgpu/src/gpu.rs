@@ -2452,6 +2452,20 @@ impl WgpuSim {
         self.pose_output
     }
 
+    /// Enable or disable `pose_pack` on subsequent steps. Disabling skips the
+    /// per-step `pose_pack` GPU pass for hosts that render directly from
+    /// `body_buffer()`. Re-enabling requires pose buffers sized at creation.
+    pub fn set_pose_output(&mut self, on: bool) {
+        if !on {
+            self.pose_output = false;
+        } else {
+            let need = u64::from(self.capacity.max_bodies.max(1)) * crate::POSE_RECORD_BYTES;
+            if self.buffer(POSES_BINDING).size() >= need {
+                self.pose_output = true;
+            }
+        }
+    }
+
     /// Run the next step even if nothing is awake and nothing was written (a host
     /// pass that has to see every step, such as a sustained load integrating damage).
     pub fn request_step(&mut self) {

@@ -322,7 +322,73 @@ export async function createRenderer(device, canvas, simulation, scene, onShoot 
   const trails = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ vertexColors: true, transparent: true }));
   trails.frustumCulled = false;
   view.add(trails);
-  let zones = null, dyn = null, dynData = null;
+
+  // Zero-readback GPU ball trails: a 1-workgroup WGSL compute pass appends ball positions
+  // directly from `bodies` into a pre-allocated ring buffer (zero mapAsync stalls).
+  const TRAIL_MAX_SHOTS = Math.max(1, scene.projectileCount || 0);
+  const TRAIL_LEN = 256;
+  const TRAIL_SEGS = TRAIL_LEN - 1;
+  let gpuTrailMesh = null, trailMetaBuf = null, trailPtsBuf = null, trailUniformBuf = null;
+  let trailPipe = null, trailBind = null, trailBoundBodyBuf = null;
+  const trailMetaCpu = new Uint32Array(TRAIL_MAX_SHOTS * 4);
+  if (scene.projectileCount > 0 && !tg) {
+    trailMetaBuf = makeBuffer(trailMetaCpu, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
+    trailPtsBuf = makeBuffer(new Float32Array(TRAIL_MAX_SHOTS * TRAIL_LEN * 4), GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
+    trailUniformBuf = makeBuffer(new Uint32Array([0, TRAIL_LEN, BODY_VEC4, 0]), GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+    const trailCode = /* wgsl */`
+struct Params { active: u32, maxLen: u32, bodyVec4: u32, _pad: u32 };
+@group(0) @binding(0) var<uniform> params: Params;
+@group(0) @binding(1) var<storage, read> bodies: array<vec4f>;
+@group(0) @binding(2) var<storage, read_write> meta: array<vec4u>;
+@group(0) @binding(3) var<storage, read_write> pts: array<vec4f>;
+@compute @workgroup_size(64)
+fn recordTrails(@builtin(global_invocation_id) gid: vec3u) {
+  let k = gid.x;
+  if (k >= params.active) { return; }
+  var m = meta[k];
+  if (m.w == 0xFFFFFFFFu) { return; }
+  let p = bodies[m.w * params.bodyVec4].xyz;
+  if (p.y <= -100.0) { return; }
+  let base = k * params.maxLen;
+  let cnt = m.y;
+  if (cnt > 0u) {
+    let lastIdx = (m.x + params.maxLen - 1u) % params.maxLen;
+    if (length(p - pts[base + lastIdx].xyz) <= 0.01) { return; }
+  }
+  pts[base + m.x] = vec4f(p, 1.0);
+  m.x = (m.x + 1u) % params.maxLen;
+  m.y = min(cnt + 1u, params.maxLen);
+  meta[k] = m;
+}`;
+    const tMod = device.createShaderModule({ label: 'gpu trails', code: trailCode });
+    trailPipe = device.createComputePipeline({ layout: 'auto', compute: { module: tMod, entryPoint: 'recordTrails' } });
+    const tMeta = externalStorage(renderer, trailMetaBuf, 'uvec4');
+    const tPts = externalStorage(renderer, trailPtsBuf, 'vec4');
+    const segG = new THREE.InstancedBufferGeometry();
+    segG.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0]), 3));
+    segG.instanceCount = TRAIL_MAX_SHOTS * TRAIL_SEGS;
+    const shotIdx = instanceIndex.div(uint(TRAIL_SEGS));
+    const segIdx = instanceIndex.mod(uint(TRAIL_SEGS));
+    const endIdx = vertexIndex.bitAnd(uint(1));
+    const m = tMeta.element(shotIdx);
+    const cnt = m.y;
+    const valid = m.w.notEqual(uint(0xFFFFFFFF)).and(segIdx.add(uint(1)).lessThan(cnt));
+    const startRing = select(cnt.lessThan(uint(TRAIL_LEN)), uint(0), m.x);
+    const ringPos = startRing.add(segIdx).add(endIdx).mod(uint(TRAIL_LEN));
+    const pt = tPts.element(shotIdx.mul(uint(TRAIL_LEN)).add(ringPos)).xyz;
+    const tMat = new THREE.LineBasicNodeMaterial({ transparent: true });
+    tMat.positionNode = select(valid, pt, vec3(0, -1e6, 0));
+    const isCcd = m.z.notEqual(uint(0));
+    tMat.colorNode = varying(select(isCcd, vec3(0.2, 0.95, 1.0), vec3(1.0, 0.25, 0.2)));
+    const alphaT = float(segIdx.add(endIdx)).div(max(float(cnt), float(1.0))).mul(0.75).add(0.25);
+    tMat.opacityNode = varying(select(valid, alphaT, float(0.0)));
+    gpuTrailMesh = new THREE.LineSegments(segG, tMat);
+    gpuTrailMesh.frustumCulled = false;
+    gpuTrailMesh.visible = false;
+    view.add(gpuTrailMesh);
+    meshes.push(gpuTrailMesh);
+  }
+  let zones = null, dyn = null, dynData = null, shadowRendered = false;
 
   const orbit = new Orbit(sceneHandle(scene));
   const aspect = () => canvas.clientWidth / Math.max(1, canvas.clientHeight);
@@ -340,6 +406,46 @@ export async function createRenderer(device, canvas, simulation, scene, onShoot 
       trails.geometry = new THREE.BufferGeometry();
       trails.geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       trails.geometry.setAttribute('color', new THREE.BufferAttribute(col, 4));
+    },
+    clearGpuTrails() {
+      if (!trailMetaBuf) return;
+      trailMetaCpu.fill(0);
+      for (let i = 0; i < TRAIL_MAX_SHOTS; i++) trailMetaCpu[i * 4 + 3] = 0xFFFFFFFF;
+      device.queue.writeBuffer(trailMetaBuf, 0, trailMetaCpu);
+      if (gpuTrailMesh) gpuTrailMesh.visible = false;
+    },
+    resetGpuTrail(k, bodySlot, ccd) {
+      if (!trailMetaBuf || k < 0 || k >= TRAIL_MAX_SHOTS) return;
+      const o = k * 4;
+      trailMetaCpu[o] = 0; trailMetaCpu[o + 1] = 0; trailMetaCpu[o + 2] = ccd ? 1 : 0; trailMetaCpu[o + 3] = bodySlot >>> 0;
+      device.queue.writeBuffer(trailMetaBuf, o * 4, trailMetaCpu.subarray(o, o + 4));
+      if (gpuTrailMesh) gpuTrailMesh.visible = true;
+    },
+    recordGpuTrails(activeCount) {
+      if (!trailPipe || activeCount <= 0) return;
+      const n = Math.min(activeCount, TRAIL_MAX_SHOTS);
+      const bBuf = bodyBufferOf();
+      if (bBuf !== trailBoundBodyBuf) {
+        trailBoundBodyBuf = bBuf;
+        trailBind = device.createBindGroup({
+          layout: trailPipe.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: trailUniformBuf } },
+            { binding: 1, resource: { buffer: bBuf } },
+            { binding: 2, resource: { buffer: trailMetaBuf } },
+            { binding: 3, resource: { buffer: trailPtsBuf } },
+          ],
+        });
+      }
+      device.queue.writeBuffer(trailUniformBuf, 0, new Uint32Array([n, TRAIL_LEN, BODY_VEC4, 0]));
+      const enc = device.createCommandEncoder({ label: 'gpu trails' });
+      const pass = enc.beginComputePass();
+      pass.setPipeline(trailPipe);
+      pass.setBindGroup(0, trailBind);
+      pass.dispatchWorkgroups(Math.ceil(n / 64));
+      pass.end();
+      device.queue.submit([enc.finish()]);
+      if (gpuTrailMesh) gpuTrailMesh.visible = true;
     },
     setDynamic(data) {
       if (dyn) { view.remove(dyn); meshes.splice(meshes.indexOf(dyn), 1); dyn.geometry.dispose(); dyn.material.dispose(); }
@@ -421,6 +527,10 @@ export async function createRenderer(device, canvas, simulation, scene, onShoot 
       projectiles.visible = !!simulation.shots;
       projectiles.geometry.setDrawRange(0, Math.min(simulation.shots, scene.projectileCount) * perBall);
       if (bonds) bonds.visible = !!showBonds;
+      // Decouple shadow map updates when the scene is completely quiet after first shadow render.
+      const quiet = shadowRendered && Boolean(simulation.isQuiet?.());
+      renderer.shadowMap.autoUpdate = !quiet;
+      if (!quiet) shadowRendered = true;
       const t = performance.now();
       renderer.render(view, camera);
       gpuMs = performance.now() - t;

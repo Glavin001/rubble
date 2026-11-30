@@ -194,6 +194,11 @@ impl Play {
         self.scene.range().splinters_version
     }
 
+    /// Enable or disable per-step `pose_pack` + `moved_buffer` readbacks.
+    pub fn set_readback_poses(&mut self, on: bool) {
+        self.scene.range_mut().world.set_readback_poses(on);
+    }
+
     /// Live GPU buffers for zero-copy rendering of the destructible on the shared device.
     pub fn threshold_render_buffers(&self) -> anyhow::Result<crate::ThresholdRenderBuffers<'_>> {
         let b = self.scene.range();

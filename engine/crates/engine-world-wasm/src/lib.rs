@@ -701,6 +701,12 @@ impl WebWorld {
         self.world.body_count() as u32
     }
 
+    /// Enable or disable per-step `pose_pack` + `moved_buffer` CPU readbacks.
+    #[wasm_bindgen(js_name = setReadbackPoses)]
+    pub fn set_readback_poses(&mut self, on: bool) {
+        self.world.set_readback_poses(on);
+    }
+
     /// Mass, centre (body frame) and principal inertia about it, axes aligned.
     #[wasm_bindgen(js_name = bodySetMassData)]
     pub fn body_set_mass_data(&mut self, body: f64, mass: f32, center: &[f32], inertia: &[f32]) -> Result<(), JsValue> {

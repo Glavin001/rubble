@@ -199,6 +199,7 @@ pub fn world_def_over(v: JsValue, mut d: WorldDef) -> Result<WorldDef, JsValue> 
         d.gpu_timing = gpu_timing(&s)?;
     }
     f.u32("readbackFrames", &mut d.readback_frames)?;
+    f.bool("readbackPoses", &mut d.readback_poses)?;
     // Where the world ends: `killBelow: y` (a floor) or `killBounds: { min, max }`.
     if let Some(v) = f.take("killBelow") {
         let y = v.as_f64().ok_or_else(|| crate::err("WorldDef.killBelow: expected a number"))?;

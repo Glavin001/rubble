@@ -101,6 +101,16 @@ pub fn broadside_poll() -> bool {
     })
 }
 
+/// Enable or disable per-step `pose_pack` + `moved_buffer` readback (off in GPU-direct mode).
+#[wasm_bindgen]
+pub fn broadside_set_readback_poses(on: bool) {
+    LOADED.with_borrow_mut(|l| {
+        if let Some(l) = l.as_mut() {
+            l.set_readback_poses(on);
+        }
+    })
+}
+
 /// Live GPU storage buffers and static tables for zero-copy Three.js rendering on the shared
 /// WebGPU device. Returns `null` if no scene is loaded or off WebGPU.
 #[wasm_bindgen]

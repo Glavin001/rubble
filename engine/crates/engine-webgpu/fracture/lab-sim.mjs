@@ -96,6 +96,9 @@ export function labSimulation(world,lab,scene){
    if(poseDraw)return world.labPoses(lab).slice(start*28,(start+n)*28);
    return world.readBodySlots(slots.slice(start,start+n));
   },
+  // Engine body buffer slot of projectile `k` (for zero-readback GPU trails).
+  shotSlot(k){const i=scene.projectileStart+k;return poseDraw?i:(slots[i]??0)},
+  isQuiet(){return counters.awake===0&&lab.shots===0},
   // The step's fixed dt (s).
   get dt(){return dt},
   // Every number the HUD shows (engine-world `LabStats`): {steps, shots, chunks, bonds,

@@ -13,7 +13,7 @@
 //   prefs     the localStorage key the panel's state is kept under
 //   director  the take (0 or 1) to whether the director's camera starts on
 //   view      [eye, target] for the page's own camera when the director's is off
-import init,{broadside_init,broadside_device,broadside_can_step,broadside_step_one,broadside_poll,broadside_render_buffers,broadside_ball_slots,broadside_splinter_descriptors,broadside_set_scene,broadside_set_asset,broadside_set_level,broadside_set_take,broadside_error,broadside_panic,broadside_lost,broadside_body_base,broadside_extra_vertices,broadside_extras_version,broadside_splinter_count,broadside_splinter_vertices,broadside_splinter_vertex_offset,broadside_poses,broadside_camera,broadside_time_scale,broadside_set_scripted,broadside_shoot_ray,broadside_stats} from '../generated/world-wasm/engine_world_wasm.js';
+import init,{broadside_init,broadside_device,broadside_can_step,broadside_step_one,broadside_poll,broadside_set_readback_poses,broadside_render_buffers,broadside_ball_slots,broadside_splinter_descriptors,broadside_set_scene,broadside_set_asset,broadside_set_level,broadside_set_take,broadside_error,broadside_panic,broadside_lost,broadside_body_base,broadside_extra_vertices,broadside_extras_version,broadside_splinter_count,broadside_splinter_vertices,broadside_splinter_vertex_offset,broadside_poses,broadside_camera,broadside_time_scale,broadside_set_scripted,broadside_shoot_ray,broadside_stats} from '../generated/world-wasm/engine_world_wasm.js';
 // Chrome and Edge 137+ suspend the wasm stack natively (JSPI); elsewhere the Asyncify build
 // of the same Rust does, driven by gpu-wait.mjs (as the lab's stress mode).
 import {JSPI,bindAsyncify,asyncifyPromising} from './gpu-wait.mjs';
@@ -132,8 +132,10 @@ export async function rangePage(cfg){
   poseBuffer?.destroy();poseBuffer=null;
   renderer?.dispose();
   if(gpuDirect){
+   broadside_set_readback_poses(false);
    renderer=await createRenderer(device,canvas,{thresholdGpu:rb,shots:0},scene,shoot);
   }else{
+   broadside_set_readback_poses(true);
    const bodies=broadside_body_base()+EXTRA_BODIES;
    poseBuffer=device.createBuffer({size:bodies*POSE_FLOATS*4,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST});
    renderer=await createRenderer(device,canvas,{bodyBuffer:poseBuffer,shots:0},scene,shoot);
