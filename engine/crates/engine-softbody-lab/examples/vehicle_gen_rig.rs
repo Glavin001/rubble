@@ -5,6 +5,7 @@
 //!
 //! ```bash
 //! cargo run --release -p engine-softbody-lab --example vehicle_gen_rig -- <design> [--params FILE] [--in DIR] [--out DIR] [--lite H]
+//! cargo run --release -p engine-softbody-lab --example vehicle_gen_rig -- <design> --defaults   # its parameters as JSON
 //! cargo run --release -p engine-softbody-lab --example vehicle_gen_rig -- --list | --list-json
 //! ```
 //! A Rust-generator design also gets a lighter render (`<design>.lite.glb` and
@@ -18,7 +19,7 @@
 //! default `engine/tools/vehicle-gen/out/<design>` when it holds a build,
 //! else `engine/scenes/vehicles/<design>`. `--out` defaults to
 //! `engine/crates/engine-webgpu/__mods/<design>` (gitignored), which the page
-//! loads as `softbody.html?solver=explicit&mod=/__mods/<design>&pc=<design>/<design>.pc&wheels=raycast`.
+//! loads as `crash-lab.html?mod=/__mods/<design>&pc=<design>/<design>.pc&wheels=raycast`.
 //! Guide: `engine/docs/generated-vehicles.md`.
 use engine_softbody_authoring::authoring::gen2::rig as lattice;
 use engine_softbody_authoring::authoring::rig;
@@ -55,6 +56,7 @@ fn main() -> Result<(), String> {
         return Ok(());
     }
     let design = a.first().cloned().unwrap_or_else(|| "sedan".into());
+    if a.iter().any(|x| x == "--defaults") { println!("{}", engine_vehiclegen::default_params_json(&design)?); return Ok(()); } // (its parameters, for `--params`)
     let opt = |k: &str| {
         a.iter()
             .position(|x| x == k)
@@ -228,5 +230,35 @@ fn main() -> Result<(), String> {
             built / rule
         );
     }
+    lint_written(&design, &files);
     Ok(())
+}
+
+/// The vehicle lint's rules that need no render skin (the collision skin's topology,
+/// rest penetration, energy bombs) on what was just written: a defect shows here, at
+/// build time (the full lint runs in CI: tests/generated_vehicle_lint.rs).
+fn lint_written(design: &str, files: &[(String, Vec<u8>)]) {
+    use engine_softbody_authoring::authoring::lint;
+    let refs: Vec<(String, String)> = files
+        .iter()
+        .filter(|(p, _)| p.ends_with(".jbeam"))
+        .map(|(p, b)| (p.clone(), String::from_utf8_lossy(b).into_owned()))
+        .collect();
+    let pc = files
+        .iter()
+        .find(|(p, _)| p.ends_with(".pc"))
+        .map(|(_, b)| String::from_utf8_lossy(b).into_owned());
+    let r: Vec<(&str, &str)> = refs.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    match engine_softbody::jbeam::load_jbeam(&r, pc.as_deref()) {
+        Ok(desc) => {
+            let mut f = lint::collision_skin(&desc);
+            f.push(lint::rest_penetration(&desc));
+            f.extend(lint::energy_bombs(&desc));
+            let hard = lint::print(&format!("{design}: lint (no render skin)"), &f);
+            if hard > 0 {
+                println!("\nWARNING: {design} has {hard} hard lint failures (above); CI fails on new ones.");
+            }
+        }
+        Err(e) => println!("lint: could not load what was written: {e}"),
+    }
 }

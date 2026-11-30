@@ -1,4 +1,4 @@
-// Crash-test lab UI for softbody.html ?solver=explicit: time control (slow motion,
+// Crash-test lab UI for crash-lab.html: time control (slow motion,
 // pause, frame and physics-step stepping, restart), impact detection and the time
 // readout, a recorded run to scrub back through, the studio HUD (scene pills, node
 // and beam counts, strain legend), view toggles, camera presets, a clean recording
@@ -10,35 +10,12 @@
 // (crash-lab-render.mjs).
 
 import { COLOR_MODES, SKIN_MODES, PART_COLORS, partCss, strainGradientCss } from './crash-lab-render.mjs';
+import { createLabLayout } from './crash-lab-ui.mjs';
+import { pickerOptions } from './crash-lab-scene.mjs';
 
-/** One-click presets: the explicit scene, its fields (XPARAMS keys), pills, camera. */
-export const LAB_PRESETS = {
-  wall56: { label: 'Wall · 56 km/h', xscene: 'wall', params: { speed: 56 }, pills: ['WALL · 56 KM/H'], cam: 'three' },
-  // An oblique side pole: sliding at 75° to the car's axis into a pole at the door,
-  // 0.8 m away (a car sliding on its tyres would stop short of the usual run-up).
-  pole29: { label: 'Pole · 29 km/h', xscene: 'sidepole', params: { speed: 29, angle: 75, at: 0.3, runUp: 0.8 }, pills: ['POLE · 29 KM/H'], cam: 'threeFront' },
-  headon50: { label: 'Head-on · 2 x 50 km/h', xscene: 'headon', params: { speed: 50, speed2: 50 }, pills: ['HEAD-ON · 2 x 50 KM/H'], cam: 'side' },
-  drop15: { label: 'Dropped from 15 m', xscene: 'drop', params: { height: 15 }, pills: ['DROPPED FROM 15 M'], cam: 'side' },
-  // engine/docs/beamng-realism-plan.md P10. FMVSS 214's moving barrier is
-  // 1,368 kg crabbed 27° at 54 km/h into the driver's side; until the scenes
-  // have a barrier, the striker is a second car (1,450 kg: within 6 %) driven
-  // at 54 km/h, its heading 27° off square, into the front door.
-  tbone214: { label: 'Side · FMVSS 214-like · 54 km/h', xscene: 'tbone', params: { speed: 54, at: 0.55, angle: 63 }, pills: ['SIDE · 54 KM/H · 27° CRAB', 'FMVSS 214-LIKE (CAR STRIKER)'], cam: 'three' },
-  // Car to car at 80 km/h, 90°, at the B-pillar: the severe T-bone in which a
-  // door may come off (when its hinges and latch pass their strength).
-  tbone80: { label: 'T-bone · car to car · 80 km/h', xscene: 'tbone', params: { speed: 80, at: 0.15 }, pills: ['T-BONE · 80 KM/H'], cam: 'three' },
-  // IIHS small overlap: 64 km/h, 25 % of the width into a rigid barrier.
-  overlap64: { label: 'Small overlap · 25 % · 64 km/h', xscene: 'wall', params: { speed: 64, overlap: 0.25 }, pills: ['SMALL OVERLAP · 25 % · 64 KM/H'], cam: 'threeFront' },
-  // A post glancing down the side at 50 km/h: the front corner, door and
-  // mirror take it (12 cm of the width overlaps the post).
-  swipe50: { label: 'Post sideswipe · 50 km/h', xscene: 'pole', params: { speed: 50, offset: 0.82 }, pills: ['POST SIDESWIPE · 50 KM/H'], cam: 'threeFront' },
-  // FMVSS 214 S7 with the standard's barrier: 1,367.6 kg, its honeycomb face
-  // (310 kPa main block, 1,689 kPa bumper), crabbed 27°, 33.5 mph into the driver's
-  // side, its forward edge on the impact reference line (crash_rigs.rs).
-  mdb214: { label: 'Side · FMVSS 214 MDB · 54 km/h', xscene: 'mdb214', params: { speed: 53.9, crab: 27 }, pills: ['FMVSS 214 · MDB · 54 KM/H', '1,368 KG · 27° CRAB'], cam: 'three' },
-  // The front door's latch edge pulled out through six skin nodes by one rig.
-  doorpull: { label: 'Door pull · 0.5 m/s', xscene: 'doorpull', params: { pullSpeed: 0.5, doorNodes: 6 }, pills: ['DOOR PULL · 0.5 M/S'], cam: 'threeFront' },
-};
+// The one-click presets (wall56, pole29, ...) and the lab's scenes are Rust's catalogue
+// (engine-world-wasm lab_scenes.rs, `crashLabCatalog`); crash-lab-scene.mjs `labTables`
+// gives the page its tables from it.
 
 /** Slow-motion factors (displayed time per simulated time). */
 export const SLOW = [1, 2, 4, 10, 20, 50];
@@ -74,24 +51,47 @@ const CSS = `
 #labLegend .bar { width: 170px; height: 10px; border-radius: 5px; }
 #labLegend .chip { display: inline-flex; align-items: center; gap: 5px; margin-left: 8px; }
 #labLegend .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
-#labPanel { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); width: min(980px, calc(100vw - 32px)); background: rgba(10, 16, 30, 0.82); border: 1px solid rgba(160, 190, 255, 0.16); border-radius: 10px; padding: 8px 10px; font: 12px/1.4 system-ui, sans-serif; color: #dfe6f3; backdrop-filter: blur(8px); }
-#labPanel .r { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 3px 0; }
-#labPanel button, #labPanel select { background: #18233a; color: #e6ecf7; border: 1px solid #2c3b5c; border-radius: 6px; padding: 3px 8px; font: inherit; cursor: pointer; }
-#labPanel button:hover { background: #22324f; }
-#labPanel button.on { background: #2b4f8a; border-color: #4a78c4; }
-#labPanel label { color: #9fb0cf; }
-#labPanel input[type=range] { vertical-align: middle; }
-#labPanel .sep { width: 1px; height: 18px; background: #2c3b5c; margin: 0 4px; }
-#labScrub { flex: 1; min-width: 200px; }
+#labScrub { flex: 1; min-width: 120px; }
+#labPanel .sep { width: 1px; height: 18px; background: #2c3b5c; margin: 0 2px; }
 #labPanel .tag { color: #ffcf5a; font-weight: 700; letter-spacing: 0.1em; }
+#labPanel .tag:empty { display: none; }
 .lab-clean #info, .lab-clean #hud, .lab-clean #status, .lab-clean #labPanel { display: none !important; }
-body.lab-on #hud { top: 118px; }
-body.lab-on #info { top: auto; bottom: 118px; max-width: 360px; font-size: 12px; opacity: 0.92; }
-body.lab-on #infoText, body.lab-on #xkeys { display: none !important; }
-body.lab-on #status { display: none; }
-body.lab-on:not(.lab-clean) #labCounts, body.lab-on:not(.lab-clean) #labLegend { bottom: 118px; }
-body.lab-on:not(.lab-clean) #labCounts { left: auto; right: 22px; bottom: 146px; text-align: right; font-size: 20px; }
+/* While the engine loads: the panels' final places, their controls to come; the progress
+   card centred over the 3D area right of the left column (never over a panel). */
+.lab-shell-wait { color: #9aa6be; padding: 4px 0; }
+body.lab-on .rb-card { left: calc(50% + 150px); min-width: min(560px, calc(100vw - 340px)); max-width: min(720px, calc(100vw - 340px)); }
 `;
+
+/**
+ * The lab's frame before the engine loads (crash-lab.html calls it at once in lab mode): the
+ * HUD's places, the panels (crash-lab-ui.mjs) with a line saying what they will hold, the
+ * raw page panels hidden. `createCrashLab({ shell })` fills it. `title`: the scene's name
+ * when known.
+ */
+export function createLabShell({ title = '' } = {}) {
+  const style = document.createElement('style');
+  style.textContent = CSS;
+  document.head.appendChild(style);
+  document.body.classList.add('lab-on');
+  const el = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return document.body.appendChild(t.content.firstChild); };
+  const pillsEl = el('<div class="lab-ui" id="labPills"></div>');
+  const timeEl = el('<div class="lab-ui" id="labTime"><div class="big pre">0.000 s</div><div class="sub">LOADING</div></div>');
+  const countsEl = el('<div class="lab-ui" id="labCounts"></div>');
+  const legendEl = el('<div class="lab-ui" id="labLegend"></div>');
+  let clean = false;
+  const shell = { pillsEl, timeEl, countsEl, legendEl, onFocus: null };
+  shell.ui = createLabLayout({ pills: pillsEl, time: timeEl, counts: countsEl, legend: legendEl, focus: () => shell.focus?.() ?? clean, setFocus: (on) => (shell.onFocus ? shell.onFocus(on) : (clean = on)) });
+  const wait = (t) => `<div class="lab-shell-wait">${t}</div>`;
+  shell.ui.bodies.scene.innerHTML = wait(title ? `${title.replace(/[&<>]/g, '')}: loading…` : 'Loading the scene…');
+  shell.ui.bodies.view.innerHTML = wait('Cameras and drawing: once the engine is up.');
+  shell.ui.bodies.playback.innerHTML = `<div class="r">${['restart', 'pause', 'frame ▸', 'step ▸'].map((t) => `<button disabled>${t}</button>`).join('')}<span class="lab-shell-wait">loading the engine…</span></div>`;
+  shell.ui.bodies.results.innerHTML = wait('Measured once the run starts.');
+  // Not a lab page after all (the scene turned out to be a plain view): the page as it was.
+  shell.destroy = () => { document.body.classList.remove('lab-on'); for (const id of ['labLeft', 'labRight', 'labPanel', 'labUnfocus', 'labCounts', 'labLegend']) document.getElementById(id)?.remove(); style.remove(); };
+  shell.setTitle = (t) => { const w = shell.ui.bodies.scene.querySelector('.lab-shell-wait'); if (w) w.textContent = `${t}: loading…`; };
+  shell.ui.relayout();
+  return shell;
+}
 
 /**
  * @param {object} ctx
@@ -112,16 +112,16 @@ body.lab-on:not(.lab-clean) #labCounts { left: auto; right: 22px; bottom: 146px;
  */
 export function createCrashLab(ctx) {
   const { qs, canvas, renderer } = ctx;
-  const style = document.createElement('style');
-  style.textContent = CSS;
-  document.head.appendChild(style);
-  document.body.classList.add('lab-on');
-  const el = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return document.body.appendChild(t.content.firstChild); };
-  const pillsEl = el('<div class="lab-ui" id="labPills"></div>');
-  const timeEl = el('<div class="lab-ui" id="labTime"><div class="big">0 ms</div><div class="sub"></div></div>');
-  const countsEl = el('<div class="lab-ui" id="labCounts"></div>');
-  const legendEl = el('<div class="lab-ui" id="labLegend"></div>');
-  const preset = ctx.preset ? LAB_PRESETS[ctx.preset] : null;
+  // The frame built before the engine loaded (createLabShell), or one now.
+  const shell = ctx.shell ?? createLabShell();
+  const { pillsEl, timeEl, countsEl, legendEl, ui } = shell;
+  shell.focus = () => st.clean;
+  shell.onFocus = (on) => setClean(on);
+  for (const b of Object.values(ui.bodies)) b.replaceChildren();
+  const preset = ctx.preset ? ctx.presets?.[ctx.preset] : null;
+  // A crash reference run's first contact (a step): its scenario's, which a change of its
+  // values moves.
+  const impactAt = () => (typeof ctx.impactAt === 'function' ? ctx.impactAt() : ctx.impactAt);
   // 'body' only when the page draws an authored body (ctx.body).
   const skinModes = ctx.body ? SKIN_MODES : SKIN_MODES.filter((m) => m !== 'body');
 
@@ -162,40 +162,58 @@ export function createCrashLab(ctx) {
   });
   if (st.clean) document.body.classList.add('lab-clean');
 
-  // ---------------------------------------------------------------- panel
-  const panel = el(`<div id="labPanel">
-    <div class="r">
-      <select id="labPreset" title="Scene: a crash-test preset or any explicit scene (its knobs are in the side panel)"><optgroup label="Crash-test presets">${Object.entries(LAB_PRESETS).map(([k, p]) => `<option value="p:${k}"${k === ctx.preset ? ' selected' : ''}>${p.label}</option>`).join('')}</optgroup><optgroup label="Scenes">${Object.entries(ctx.scenes ?? {}).map(([k, t]) => `<option value="s:${k}"${!ctx.preset && k === ctx.xscene ? ' selected' : ''}>${t.replace(/^Explicit: (.)/, (_, c) => c.toUpperCase())}</option>`).join('')}</optgroup></select>
+  // ---------------------------------------------------------------- panels
+  // The layout (crash-lab-ui.mjs: each panel's one responsibility): the scene picker in
+  // Scene, time in Playback, how it is drawn and from where in View. The page and
+  // crash-ref.mjs add theirs (lab.ui.bodies).
+  // Grouped by scenario family (crash-lab-scene.mjs): each family's reference crashes, the
+  // lab's presets and scenes that stage it, and the family itself to configure.
+  const current = ctx.familyId ? `f:${ctx.familyId}` : ctx.refId ? `r:${ctx.refId}` : ctx.preset ? `p:${ctx.preset}` : `s:${ctx.xscene}`;
+  const sceneOpts = pickerOptions({ registry: ctx.registry ?? { scenarios: ctx.refs ?? [], families: [] }, catalog: ctx.catalog ?? { scenes: [], presets: [] }, current });
+  const into = (parent, html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); parent.append(...t.content.childNodes); };
+  into(ui.bodies.scene, `<div class="r"><select id="labPreset" aria-label="Scene" title="What is simulated, by kind of crash: its reference crashes, the lab's presets and scenes, or the family itself to configure (its parameters below)">${sceneOpts}</select></div>`);
+  into(ui.bodies.playback, `<div class="r">
+      <button id="labRestart" title="Restart the run (R)" aria-keyshortcuts="R">restart</button>
+      <button id="labPlay" title="Play or pause (Space)" aria-keyshortcuts="Space">pause</button>
+      <button id="labFrame" title="One displayed frame (.)" aria-keyshortcuts=".">frame ▸</button>
+      <button id="labStep" title="One 0.5 ms physics step (,)" aria-keyshortcuts=",">step ▸</button>
       <span class="sep"></span>
-      <button id="labPlay" title="Space">pause</button>
-      <button id="labFrame" title="One displayed frame (.)">frame ▸</button>
-      <button id="labStep" title="One 0.5 ms physics step (,)">step ▸</button>
-      <button id="labRestart" title="R">restart</button>
-      <label>slow</label><select id="labSlow">${['auto', ...SLOW].map((s) => `<option value="${s}">${s === 'auto' ? 'auto (1x → 20x at impact)' : s === 1 ? '1x (real time)' : `${s}x slower`}</option>`).join('')}</select>
+      <label for="labSlow">slow</label><select id="labSlow">${['auto', ...SLOW].map((s) => `<option value="${s}">${s === 'auto' ? 'auto (1x → 20x at impact)' : s === 1 ? '1x (real time)' : `${s}x slower`}</option>`).join('')}</select>
       <span class="sep"></span>
-      <input id="labScrub" type="range" min="0" max="0" value="0" step="1" title="Recorded run: drag to scrub back" />
+      <input id="labScrub" type="range" min="0" max="0" value="0" step="1" aria-label="Recorded run" title="Recorded run: drag to scrub back" />
       <button id="labLive" title="Back to the live simulation">live</button>
       <span id="labReplayTag" class="tag"></span>
+      <span class="sep"></span>
+      <button id="labClean" title="Focus: hide every panel, keep the view and the clock (H; Esc leaves)" aria-keyshortcuts="H">focus</button>
+    </div>`);
+  // The one camera group: the scene's own cameras (a reference crash's), the presets, the
+  // chase, auto-orbit; the page adds its car-relative views (#labCamMore).
+  const refCams = Object.keys(ctx.cams ?? {});
+  into(ui.bodies.view, `<div role="group" aria-label="Camera" id="labCams">
+    ${refCams.length ? `<div class="r"><span class="lbl" title="The reference crash's own cameras">scenario</span>${refCams.map((c) => `<button data-cam="${c}" title="The scenario's own camera (fixed)">${c.replace(/^ref:/, '')}</button>`).join('')}</div>` : ''}
+    <div class="r"><span class="lbl" title="Cameras that follow the vehicles">camera</span>
+      ${['side', 'top', 'three', 'front'].map((c, i) => `<button data-cam="${c}" title="${c === 'three' ? 'Three-quarter' : c[0].toUpperCase() + c.slice(1)} view, following the vehicles (${i + 1})" aria-keyshortcuts="${i + 1}">${c === 'three' ? '¾' : c}</button>`).join('')}
+      <button id="labFollow" title="Chase the vehicle (5)" aria-keyshortcuts="5">follow</button>
+      <button id="labSpin" title="Orbit slowly around the subject (O)" aria-keyshortcuts="O">auto-orbit</button>
     </div>
-    <div class="r">
-      <button id="labSkel" title="K">skeleton</button>
-      <button id="labNodes" title="N">nodes</button>
-      <button id="labStubs" title="broken-beam stubs">stubs</button>
-      <label>colour</label><select id="labColor">${COLOR_MODES.map((m) => `<option>${m}</option>`).join('')}</select>
-      <label>skin</label><select id="labSkin">${skinModes.map((m) => `<option>${m}</option>`).join('')}</select>
-      <button id="labStudio">studio</button>
-      <span class="sep"></span>
-      <label>camera</label>${['side', 'top', 'three', 'front'].map((c) => `<button data-cam="${c}">${c === 'three' ? '¾' : c}</button>`).join('')}<button id="labFollow">follow</button><button id="labSpin" title="O">orbit</button>
-      <span class="sep"></span>
-      <button id="labGrab" title="G, or Ctrl+drag a node">grab</button>
-      <label>strength</label><input id="labGrabK" type="range" min="3" max="6.5" step="0.05" />
+    <div class="r" id="labCamMore"><span class="lbl" title="Cameras on the vehicle">on car</span></div>
+    </div>
+    <div class="r"><span class="lbl">draw</span>
+      <button id="labSkel" title="The beams (K or V)" aria-keyshortcuts="K">skeleton</button>
+      <button id="labNodes" title="The nodes (N)" aria-keyshortcuts="N">nodes</button>
+      <button id="labStubs" title="Broken-beam stubs">stubs</button>
+      <button id="labStudio" title="The studio floor and backdrop">studio</button>
+    </div>
+    <div class="r"><label class="lbl" for="labColor">colour</label><select id="labColor" title="Beam colour (B cycles)">${COLOR_MODES.map((m) => `<option>${m}</option>`).join('')}</select>
+      <label for="labSkin">skin</label><select id="labSkin" title="The body drawn (M cycles)">${skinModes.map((m) => `<option>${m}</option>`).join('')}</select></div>
+    <div class="r"><span class="lbl">grab</span>
+      <button id="labGrab" title="Drag a node on a spring (G, or Ctrl+drag a node)" aria-keyshortcuts="G">grab</button>
+      <label for="labGrabK">strength</label><input id="labGrabK" type="range" min="3" max="6.5" step="0.05" style="width:90px" />
       <span id="labGrabKv"></span>
-      <span class="sep"></span>
-      <button id="labClean" title="H: hide the panels (recording)">clean</button>
-    </div>
-  </div>`);
+    </div>`);
+  const view = ui.bodies.view;
   const $ = (id) => document.getElementById(id);
-  const toggle = (b, on) => b.classList.toggle('on', !!on);
+  const toggle = (b, on) => { b.classList.toggle('on', !!on); if (b.tagName === 'BUTTON') b.setAttribute('aria-pressed', String(!!on)); };
   const syncPanel = () => {
     $('labPlay').textContent = st.paused || st.replay >= 0 ? 'play ▶' : 'pause ❚❚';
     $('labSlow').value = st.auto ? 'auto' : String(st.slow);
@@ -203,20 +221,30 @@ export function createCrashLab(ctx) {
     toggle($('labSkel'), o.skeleton); toggle($('labNodes'), o.nodes); toggle($('labStubs'), o.stubs); toggle($('labStudio'), o.studio);
     $('labColor').value = o.colorMode; $('labSkin').value = o.skin;
     toggle($('labGrab'), st.grabTool); toggle($('labSpin'), st.spin);
-    for (const b of panel.querySelectorAll('[data-cam]')) toggle(b, b.dataset.cam === st.cam);
-    toggle($('labFollow'), st.cam === 'follow');
+    // The active camera: a preset or a scenario camera while the page orbits, follow while
+    // it chases (the page's car-relative views mark their own select).
+    const mode = ctx.camMode?.() ?? (st.cam === 'follow' ? 'chase' : 'orbit');
+    for (const b of view.querySelectorAll('[data-cam]')) toggle(b, mode === 'orbit' && b.dataset.cam === st.cam);
+    toggle($('labFollow'), mode === 'chase');
     $('labGrabK').value = Math.log10(st.grabK);
     $('labGrabKv').textContent = `${st.grabK >= 1e6 ? (st.grabK / 1e6).toFixed(1) + ' MN/m' : (st.grabK / 1e3).toFixed(0) + ' kN/m'}`;
     $('labReplayTag').textContent = st.replay >= 0 ? 'REPLAY' : '';
     pills();
     legend();
   };
-  const blur = (e) => e?.target?.blur?.();
+  // After a click the shortcuts go back to the page (a focused control keeps its own
+  // keys); a control reached by the keyboard keeps the focus.
+  let pointerAt = -1e9;
+  addEventListener('pointerdown', () => { pointerAt = performance.now(); }, { capture: true });
+  const byPointer = () => performance.now() - pointerAt < 1500;
+  const blur = (e) => { if (byPointer()) e?.target?.blur?.(); };
   $('labPreset').onchange = (e) => {
     const [kind, k] = e.target.value.split(':');
     if (kind === 's') { location.href = ctx.sceneUrl(k); return; }
-    // The page's vehicle and options (softbody.html keepVehicle) carry across.
-    const u = new URL(location.href); const s = new URLSearchParams(); window.__keepVehicle?.(s); s.set('solver', 'explicit'); s.set('preset', k); u.search = s.toString(); location.href = u.href;
+    if (kind === 'r') { location.href = ctx.refUrl(k); return; }
+    if (kind === 'f') { location.href = ctx.familyUrl(k); return; }
+    // The page's vehicle and options carry across (crash-lab-config.mjs urls.preset).
+    location.href = ctx.presetUrl(k);
   };
   $('labPlay').onclick = (e) => { playPause(); blur(e); };
   $('labFrame').onclick = (e) => { frameStep(); blur(e); };
@@ -231,18 +259,22 @@ export function createCrashLab(ctx) {
   $('labStudio').onclick = (e) => { renderer.set({ studio: !renderer.opts.studio }); syncPanel(); blur(e); };
   $('labColor').onchange = (e) => { renderer.set({ colorMode: e.target.value }); syncPanel(); blur(e); };
   $('labSkin').onchange = (e) => { renderer.set({ skin: e.target.value }); syncPanel(); blur(e); };
-  for (const b of panel.querySelectorAll('[data-cam]')) b.onclick = (e) => { camera(b.dataset.cam); blur(e); };
+  for (const b of view.querySelectorAll('[data-cam]')) b.onclick = (e) => { camera(b.dataset.cam); blur(e); };
   $('labFollow').onclick = (e) => { camera('follow'); blur(e); };
   $('labSpin').onclick = (e) => { st.spin = !st.spin; syncPanel(); blur(e); };
   $('labGrab').onclick = (e) => { st.grabTool = !st.grabTool; syncPanel(); blur(e); };
   $('labGrabK').oninput = (e) => { st.grabK = 10 ** Number(e.target.value); syncPanel(); };
-  $('labClean').onclick = (e) => { setClean(true); blur(e); };
+  // From the keyboard the focus moves to the (otherwise invisible) way back.
+  $('labClean').onclick = (e) => { const kb = !byPointer(); setClean(true); blur(e); if (kb) $('labUnfocus')?.focus(); };
 
   // ---------------------------------------------------------------- HUD
   function pills() {
     const custom = qs.get('pills');
+    // A preset's own pills while its values are the preset's; else the scene's, from its values
+    // now (ctx.pill may be a function of them).
+    const own = typeof ctx.pill === 'function' ? ctx.pill() : ctx.pill;
     const list = custom ? custom.split(',').map((s) => s.trim()).filter(Boolean)
-      : [...(preset?.pills ?? [ctx.pill ?? ctx.xscene.toUpperCase()])];
+      : [...((!ctx.modified?.() && preset?.pills) || [own ?? ctx.xscene.toUpperCase()])];
     const o = renderer.opts;
     const sub = custom ? [] : [o.skin === 'off' ? (o.nodes ? 'NODE + BEAM' : 'THE SKELETON') : o.skin === 'ghost' ? 'THE SKELETON · GHOST BODY' : o.skin === 'body' ? 'BODY SKINNED TO THE NODES' : 'COLLISION SKIN'];
     pillsEl.innerHTML = list.map((t) => `<div class="lab-pill">${t}</div>`).join('') + sub.map((t) => `<div class="lab-pill sub">${t}</div>`).join('');
@@ -305,9 +337,12 @@ export function createCrashLab(ctx) {
   const frameSteps = () => Math.max(1, Math.round(STEP_RATE / 60 / (st.auto && st.impactStep == null ? 1 : st.slow)));
   function frameStep() { st.replay = -1; st.paused = true; st.pending += frameSteps(); syncPanel(); }
   function physicsStep() { st.replay = -1; st.paused = true; st.pending += 1; syncPanel(); }
-  function restart() {
+  function clearRun() {
     releaseGrab();
     st.impactStep = null; st.ring = []; st.ringBytes = 0; st.replay = -1; st.pending = 0; st.lastState = null; st.focus = null; st.focusAt = null;
+  }
+  function restart() {
+    clearRun();
     ctx.restart();
     ctx.pacer.reset(slowNow());
     syncPanel();
@@ -324,6 +359,16 @@ export function createCrashLab(ctx) {
   /** Chunks of a frame's steps: before the impact in auto mode, small chunks so the
    * impact read lands within a few milliseconds of it. */
   function chunks(steps) {
+    // A crash reference run (ctx.sampleSteps): every chunk ends on a sample's step (the
+    // page reads each sample's state after its chunk).
+    if (ctx.sampleSteps) {
+      const out = [];
+      for (let at = ctx.sim().steps(), left = steps; left > 0;) {
+        const k = Math.min(left, ctx.sampleSteps - (at % ctx.sampleSteps));
+        out.push(k); at += k; left -= k;
+      }
+      return out;
+    }
     if (!(st.auto && st.impactStep == null) || steps <= 8) return [steps];
     const l = ctx.layout();
     const size = l.nodes * 48 + l.beams * 32 > 200000 ? 17 : 8;
@@ -348,7 +393,9 @@ export function createCrashLab(ctx) {
     }, (e) => { inFlight--; ctx.fail(e); });
   }
   function onState(s) {
-    if (st.impactStep == null && s.impact) { st.impactStep = s.step; syncPanel(); }
+    // A crash reference run's first contact is its scenario's (ctx.impactAt, a step).
+    const at = impactAt();
+    if (st.impactStep == null && (at != null ? s.step >= at : s.impact)) { st.impactStep = at ?? s.step; syncPanel(); }
     if (!st.lastState || s.step >= st.lastState.step) st.lastState = s;
     // The scene's focus: the box centre of every node (a flung piece ignored by
     // using the 2nd–98th percentile would cost a sort; the box is fine for presets).
@@ -397,6 +444,10 @@ export function createCrashLab(ctx) {
     st.camZoom = zoom;
     st.camYaw = yaw;
     if (name === 'follow') { ctx.setOrbit({ chase: true }); syncPanel(); return; }
+    // A fixed camera of the scene's own (ctx.cams: a crash reference scenario's eye and
+    // target, world coordinates): it does not follow the focus.
+    const fixed = ctx.cams?.[name];
+    if (fixed) { ctx.setOrbit({ ...fixed, dist: fixed.dist * zoom }); syncPanel(); return; }
     const c = CAMS[name];
     ctx.setOrbit({ yaw: yaw ?? c.yaw, pitch: c.pitch, dist: c.dist * st.size * zoom, target: null });
     syncPanel();
@@ -481,7 +532,12 @@ export function createCrashLab(ctx) {
   addEventListener('pointerup', () => releaseGrab());
 
   // ---------------------------------------------------------------- keys
-  function setClean(on) { st.clean = on; document.body.classList.toggle('lab-clean', on); }
+  function setClean(on) {
+    const back = !on && document.activeElement?.id === 'labUnfocus';
+    st.clean = on; document.body.classList.toggle('lab-clean', on);
+    if (back) $('labClean').focus();
+    ui.relayout();
+  }
   addEventListener('keydown', (e) => {
     if (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT' || e.repeat) return;
     const k = e.code;
@@ -510,7 +566,7 @@ export function createCrashLab(ctx) {
    * Otherwise (`ahead` null: automation, frame-stepped; a replay) as read.
    * `spin` radians of yaw. */
   function followFocus(spin = 0, ahead = null) {
-    if (!st.focus || st.cam === 'follow') return;
+    if (!st.focus || st.cam === 'follow' || ctx.cams?.[st.cam]) return;
     const f = st.focusAt;
     const lead = f && ahead != null && st.replay < 0 ? Math.min(0.1, Math.max(0, ctx.sim().steps() - f.step) / STEP_RATE + ahead) : 0;
     const p = lead > 0 ? f.p.map((x, a) => x + f.v[a] * lead) : st.focus;
@@ -538,6 +594,9 @@ export function createCrashLab(ctx) {
     },
     /** The scene was rebuilt (restart): rebind and recount. */
     rebuilt() { st.focusAt = null; renderer.setSim(ctx.sim(), ctx.layout()); counts(); legend(); },
+    /** The scene was placed again with other values (the page rebuilt the sim): a new run
+     * from its start, the camera kept. */
+    replaced() { clearRun(); ctx.pacer.reset(slowNow()); st.focusAt = null; renderer.setSim(ctx.sim(), ctx.layout()); counts(); syncPanel(); },
     timeText,
     /** The solver step on display (the replayed frame's, else the live one). */
     shownStep: () => (st.replay >= 0 && st.ring[st.replay] ? st.ring[st.replay].step : ctx.sim().steps()),
@@ -546,6 +605,8 @@ export function createCrashLab(ctx) {
     release: releaseGrab,
     pick,
     playPause, frameStep, physicsStep, restart, enterReplay, camera, setClean,
+    /** The layout (crash-lab-ui.mjs): its panels' bodies, summaries, open/close. */
+    ui,
     setSlow(v) { st.auto = v === 'auto'; st.slow = st.auto ? 20 : v; syncPanel(); },
     setPaused(on) { st.paused = on; syncPanel(); },
     sync: syncPanel,

@@ -1,0 +1,257 @@
+{
+ "format": 1,
+ "name": "box_car_trim",
+ "glb": "box_car_trim.glb",
+ "note": "fe_visual_boxglass.py: the box car with a cabin, its panes only, the binding's fields",
+ "meshes": [
+  {
+   "name": "glass_roof",
+   "part": "body",
+   "look": "glass",
+   "material": "glass",
+   "rigid": false,
+   "glass": true,
+   "fe_parts": [
+    160
+   ],
+   "pane": {
+    "fe_parts_outer": [
+     160
+    ],
+    "fe_parts_inner": [],
+    "layer_offsets_mm": [
+     0.0
+    ],
+    "vertices_on_fe": 1.0,
+    "degree": 2,
+    "fit_p99_mm": 0.0,
+    "fit_max_mm": 0.0,
+    "grid_mm": 114.3,
+    "edge_mm": 42.9,
+    "outline_loops": 1,
+    "outer_triangles": 454,
+    "thickness_mm": 4.0,
+    "max_neighbour_angle_deg": 0.0,
+    "triangles": 1204,
+    "poking": {
+     "vertices": 210,
+     "max_above_inner_mm": 2.0
+    }
+   }
+  },
+  {
+   "name": "glass_door_FL",
+   "part": "door_FL",
+   "look": "glass",
+   "material": "glass",
+   "rigid": false,
+   "glass": true,
+   "fe_parts": [
+    921
+   ],
+   "pane": {
+    "fe_parts_outer": [
+     921
+    ],
+    "fe_parts_inner": [],
+    "layer_offsets_mm": [
+     0.0
+    ],
+    "vertices_on_fe": 1.0,
+    "degree": 2,
+    "fit_p99_mm": 0.0,
+    "fit_max_mm": 0.0,
+    "grid_mm": 114.3,
+    "edge_mm": 42.9,
+    "outline_loops": 1,
+    "outer_triangles": 48,
+    "thickness_mm": 4.0,
+    "max_neighbour_angle_deg": 0.0,
+    "triangles": 196,
+    "poking": {
+     "vertices": 2,
+     "max_above_inner_mm": 2.0
+    }
+   }
+  },
+  {
+   "name": "glass_door_FR",
+   "part": "door_FR",
+   "look": "glass",
+   "material": "glass",
+   "rigid": false,
+   "glass": true,
+   "fe_parts": [
+    922
+   ],
+   "pane": {
+    "fe_parts_outer": [
+     922
+    ],
+    "fe_parts_inner": [],
+    "layer_offsets_mm": [
+     0.0
+    ],
+    "vertices_on_fe": 1.0,
+    "degree": 2,
+    "fit_p99_mm": 0.0,
+    "fit_max_mm": 0.0,
+    "grid_mm": 114.3,
+    "edge_mm": 42.9,
+    "outline_loops": 1,
+    "outer_triangles": 48,
+    "thickness_mm": 4.0,
+    "max_neighbour_angle_deg": 0.0,
+    "triangles": 196,
+    "poking": {
+     "vertices": 3,
+     "max_above_inner_mm": 2.0
+    }
+   }
+  },
+  {
+   "name": "glass_quarter_L",
+   "part": "body",
+   "look": "glass",
+   "material": "glass",
+   "rigid": false,
+   "glass": true,
+   "fe_parts": [
+    923
+   ],
+   "pane": {
+    "fe_parts_outer": [
+     923
+    ],
+    "fe_parts_inner": [],
+    "layer_offsets_mm": [
+     0.0
+    ],
+    "vertices_on_fe": 1.0,
+    "degree": 2,
+    "fit_p99_mm": 0.0,
+    "fit_max_mm": 0.0,
+    "grid_mm": 114.3,
+    "edge_mm": 42.9,
+    "outline_loops": 1,
+    "outer_triangles": 120,
+    "thickness_mm": 4.0,
+    "max_neighbour_angle_deg": 0.0,
+    "triangles": 388,
+    "poking": {
+     "vertices": 0,
+     "max_above_inner_mm": 0.0
+    }
+   }
+  },
+  {
+   "name": "glass_quarter_R",
+   "part": "body",
+   "look": "glass",
+   "material": "glass",
+   "rigid": false,
+   "glass": true,
+   "fe_parts": [
+    924
+   ],
+   "pane": {
+    "fe_parts_outer": [
+     924
+    ],
+    "fe_parts_inner": [],
+    "layer_offsets_mm": [
+     0.0
+    ],
+    "vertices_on_fe": 1.0,
+    "degree": 2,
+    "fit_p99_mm": 0.0,
+    "fit_max_mm": 0.0,
+    "grid_mm": 114.3,
+    "edge_mm": 42.9,
+    "outline_loops": 1,
+    "outer_triangles": 120,
+    "thickness_mm": 4.0,
+    "max_neighbour_angle_deg": 0.0,
+    "triangles": 388,
+    "poking": {
+     "vertices": 0,
+     "max_above_inner_mm": 0.0
+    }
+   }
+  },
+  {
+   "name": "glass_rear",
+   "part": "body",
+   "look": "glass",
+   "material": "glass",
+   "rigid": false,
+   "glass": true,
+   "fe_parts": [
+    925
+   ],
+   "pane": {
+    "fe_parts_outer": [
+     925
+    ],
+    "fe_parts_inner": [],
+    "layer_offsets_mm": [
+     0.0
+    ],
+    "vertices_on_fe": 1.0,
+    "degree": 2,
+    "fit_p99_mm": 0.0,
+    "fit_max_mm": 0.0,
+    "grid_mm": 114.3,
+    "edge_mm": 42.9,
+    "outline_loops": 1,
+    "outer_triangles": 312,
+    "thickness_mm": 4.0,
+    "max_neighbour_angle_deg": 1.15,
+    "triangles": 868,
+    "poking": {
+     "vertices": 2,
+     "max_above_inner_mm": 2.24
+    }
+   }
+  },
+  {
+   "name": "glass_windshield",
+   "part": "body",
+   "look": "glass",
+   "material": "glass",
+   "rigid": false,
+   "glass": true,
+   "fe_parts": [
+    926,
+    927
+   ],
+   "pane": {
+    "fe_parts_outer": [
+     926
+    ],
+    "fe_parts_inner": [
+     927
+    ],
+    "layer_offsets_mm": [
+     1.15,
+     -1.7
+    ],
+    "vertices_on_fe": 1.0,
+    "degree": 2,
+    "fit_p99_mm": 0.0,
+    "fit_max_mm": 0.0,
+    "grid_mm": 114.3,
+    "edge_mm": 42.9,
+    "outline_loops": 1,
+    "outer_triangles": 156,
+    "thickness_mm": 4.96,
+    "max_neighbour_angle_deg": 1.21,
+    "triangles": 496,
+    "poking": {
+     "vertices": 0,
+     "max_above_inner_mm": 0.0
+    }
+   }
+  }
+ ]
+}

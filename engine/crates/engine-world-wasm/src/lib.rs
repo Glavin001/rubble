@@ -40,6 +40,7 @@ mod frame_pacer;
 mod guidance;
 /// The fracture lab (`fracture/`): its scenes as destructibles, its shots.
 mod lab;
+pub mod lab_scenes;
 mod motion;
 mod presets;
 mod profile;
@@ -48,6 +49,7 @@ mod scene;
 mod showcase;
 mod showcase_world;
 mod stability;
+mod studio;
 mod ring_drive;
 mod vehicle_lab;
 mod soft;
@@ -62,7 +64,7 @@ pub use lab::{check_lab_chunk_order, LabRun, LabScene, LabSettleJob};
 /// The lab's scene bindings (`engine-fracture-wasm`), exported from this module too.
 pub use engine_fracture_wasm;
 pub use scene::WebSnapshot;
-pub use explicit::{explicit_sedan_truck, ExplicitSim};
+pub use explicit::{crash_reference_registry, crash_reference_registry_json, explicit_sedan_truck, ExplicitSim};
 
 fn err(e: impl std::fmt::Display) -> JsValue {
     js_sys::Error::new(&e.to_string()).into()
