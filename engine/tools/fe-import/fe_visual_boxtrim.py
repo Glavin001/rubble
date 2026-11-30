@@ -17,7 +17,15 @@ PLASTIC = {"model": "PIECEWISE_LINEAR_PLASTICITY", "density": 1100.0, "e_pa": 2.
            "flow_pa": None, "cs_c": None, "cs_p": None}
 STEEL = {"model": "PIECEWISE_LINEAR_PLASTICITY", "density": 7850.0, "e_pa": 2.1e11, "yield_pa": 2.1e8,
          "flow_pa": None, "cs_c": None, "cs_p": None}
+PVB = {"model": "ELASTIC", "density": 1000.0, "e_pa": 1.0e7, "yield_pa": None, "flow_pa": None,
+       "cs_c": None, "cs_p": None}
 CARD_ID, BRACKET_IDS = 901, (911, 912)
+WINDSCREEN_IDS = (926, 927, 928)
+
+
+def _bowed(x, y, z, bow, half):
+    """A pane bowed along Z by `bow` at its middle across X (zero at |x| = half): curved glass."""
+    return (x, y, z + bow * (1.0 - (x / half) ** 2))
 
 
 def _plate(fn, nu, nv):
@@ -56,8 +64,13 @@ def make(src, out):
         (922, "side glass front r", GLASS, 0.004, lambda u, v: (-0.85, 1.26 + 0.12 * v, -0.70 - 0.95 * u), 20, 3, 172),
         (923, "side glass rear l", GLASS, 0.004, lambda u, v: (0.80, 0.47 + 0.89 * v, -1.72 - 0.67 * u), 14, 18, 133),
         (924, "side glass rear r", GLASS, 0.004, lambda u, v: (-0.80, 0.47 + 0.89 * v, -1.72 - 0.67 * u), 14, 18, 134),
-        (925, "rear glass", GLASS, 0.004, lambda u, v: (-0.75 + 1.50 * u, 0.25 + 1.11 * v, -2.42), 28, 18, 135),
-        (926, "windscreen", GLASS, 0.004, lambda u, v: (-0.73 + 1.46 * u, 0.86 + 0.50 * v, -0.62), 28, 10, 131),
+        (925, "rear glass", GLASS, 0.004, lambda u, v: _bowed(-0.75 + 1.50 * u, 0.25 + 1.11 * v, -2.42, -0.04, 0.75), 28, 18, 135),
+        # the windscreen a laminate, as the decks have it: two glass layers 2.1 mm thick
+        # 2.86 mm apart with a 0.76 mm interlayer between, bowed forward 40 mm, the inner
+        # layer meshed apart from the outer (its own element size)
+        (926, "windscreen top layer", GLASS, 0.0021, lambda u, v: _bowed(-0.73 + 1.46 * u, 0.86 + 0.50 * v, -0.62, 0.04, 0.73), 28, 10, 131),
+        (927, "windscreen bottom layer", GLASS, 0.0021, lambda u, v: _bowed(-0.73 + 1.46 * u, 0.86 + 0.50 * v, -0.62 - 0.00286, 0.04, 0.73), 23, 8, 131),
+        (928, "windscreen midlayer", PVB, 0.00076, lambda u, v: _bowed(-0.73 + 1.46 * u, 0.86 + 0.50 * v, -0.62 - 0.00143, 0.04, 0.73), 23, 8, 131),
         (CARD_ID, "door trim front l", PLASTIC, 0.0025, _card, 60, 50, 171),
         (BRACKET_IDS[0], "door window regulator bracket l", STEEL, 0.0015,
          lambda u, v: (0.80, 0.62 + 0.45 * v, -0.95 - 0.12 * u), 8, 30, 171),

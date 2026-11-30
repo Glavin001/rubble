@@ -185,11 +185,16 @@ def unique(name, taken):
     raise ValueError(name)
 
 
-def glass_where(cen, normal_z, ext):
-    """windscreen, rear, quarter_L/R for a body pane at centroid `cen`."""
+def glass_where(cen, normal, ext):
+    """windshield, rear, roof, quarter_L/R for a body pane at centroid `cen` with outward
+    `normal` (Rubble's axes). `windshield`: the loader's name for the laminated screen (it
+    cracks and stays in its frame; the other panes shatter), and the renderer's screen glass."""
     mid = 0.5 * (ext["z_front"] + ext["z_rear"])
     if abs(cen[0]) < 0.3:
-        return "windscreen" if cen[2] > mid - 0.2 else "rear"
+        # (a sedan's backlight is raked 20-30 degrees off the horizontal: its normal 0.87-0.94 up)
+        if abs(normal[1]) > 0.98:
+            return "roof"
+        return "windshield" if cen[2] > mid - 0.2 else "rear"
     return "quarter_" + ("L" if cen[0] > 0 else "R")
 
 

@@ -11,7 +11,7 @@
 //! | mesh | fit |
 //! |---|---|
 //! | `rigid` (lamps, tyres, rims, brakes), a lump's meshes when its own beams never yield or no fit within [`AMP_MAX`] exists (engine, seats, tank, subframes: V4), or a part of fewer than [`flexskin::MIN_NODES`] nodes (a hub's four) | one frame for the piece: [`flexskin::bind_rigid`], or on four nodes the affine field of their tetrahedron ([`frame_bind`]) |
-//! | glass | [`flexskin::bind_with`] at the rulebook's glass bound (V3, [`gen3::GLASS_AMP_MAX`]) |
+//! | glass | [`flexskin::bind_with`] over its opening's ring nodes ([`super::glass`]) at the rulebook's glass bound (V3, [`gen3::GLASS_AMP_MAX`]); with no such fit, over its part's nodes; its flexbody row names its deform group (V5) |
 //! | outer paint (look `paint`) | by its pieces ([`components`]): those over the part's skin ([`over_skin`]) a sheet over the part's nodes on the outer collision skin (V2, [`flexskin::bind_sheet`]) within [`AMP_MAX`]; where none exists (too few skin nodes, or a sheet that extrapolates past it), the volume fit below (reported); pieces far from the skin (V8's reach) the volume fit below; within a sheet, per vertex, the volume fit where the skin does not reach (V10, below) |
 //! | the rest (jambs, trim, interior, underbody, structure) | the volume fit over the part's nodes within [`AMP_MAX`] ([`flexskin::bind_with`]); where none exists, without the bound (reported) |
 //!
@@ -60,7 +60,7 @@ pub struct MeshInfo {
 }
 
 impl MeshInfo {
-    fn is_glass(&self) -> bool {
+    pub fn is_glass(&self) -> bool {
         self.glass.as_ref().is_some_and(|g| !g.is_null() && g != &serde_json::Value::Bool(false))
             || self.look == "glass"
             || self.material == "glass"
@@ -154,6 +154,8 @@ pub struct BindReport {
     pub rest_err_mesh: String,
     pub far: usize,
     pub off_part: usize,
+    /// Each pane's ring and deform group ([`super::glass`]: V3, V5).
+    pub glass: Vec<super::glass::Ring>,
 }
 
 /// The most a deforming (not rigid) vertex may amplify its nodes' motion apart
@@ -207,7 +209,11 @@ pub fn glb_file(cc: &CoarseCar) -> String {
 /// the fitted car `car` (`fit::fit(cc).rig.car`, nodes in `cc`'s order, JBeam frame;
 /// `to_jbeam` its glTF-to-JBeam map). A mesh `info` does not name, or whose part is not the
 /// car's, is an error naming it.
-pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Glb, info: &[MeshInfo]) -> Result<Bound, String> {
+///
+/// `rings`: each pane's ring ([`super::glass::ring_panes`], already given to `cc`'s beams): a
+/// pane binds over its ring's nodes and its row names its deform group.
+pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Glb, info: &[MeshInfo], rings: &[super::glass::Ring]) -> Result<Bound, String> {
+    let mut rings = rings.to_vec();
     let names: Vec<String> = car.nodes.iter().map(|n| n.name.clone()).collect();
     // The nodes where the JBeam puts them (the exporter writes 0.1 mm): the fit's offsets are
     // measured from the positions the loader reads, so the rest pose is exact as loaded.
@@ -238,7 +244,19 @@ pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Gl
         let class = cc.parts.iter().find(|p| p.name == part).map(|p| p.class);
         let stiff = cc.beams.iter().all(|b| b.part != part || b.yield_n.is_none());
         let tris: Vec<[usize; 3]> = skin_tris.iter().filter(|t| t.0 == part).map(|t| t.1).collect();
-        let (verts, method, scale, note, used) = bind_pieces(m, mi, class, stiff, &pool, &on_skin, &tris, &rest, &vp, &vn).map_err(|e| format!("{}: {e}", m.name))?;
+        let ring = rings.iter_mut().find(|r| r.mesh == m.name && mi.is_glass());
+        let group = ring.as_ref().filter(|r| r.beams > 0).map(|r| r.group.clone());
+        let on_ring = ring.and_then(|r| {
+            let (v, s) = super::glass::bind_pane(r, &rest, &vp, &vn)?;
+            Some((v, Method::Glass, s, format!("on its opening's frame: {} nodes within {:.2} m ({} ring nodes)", r.bound_nodes, r.bound_reach_m, r.nodes.len()), r.bound_nodes))
+        });
+        let (verts, method, scale, note, used) = match on_ring {
+            Some(f) => f,
+            None => {
+                let (v, me, s, n, u) = bind_pieces(m, mi, class, stiff, &pool, &on_skin, &tris, &rest, &vp, &vn).map_err(|e| format!("{}: {e}", m.name))?;
+                (v, me, s, if mi.is_glass() { format!("no fit on its ring within the glass bound; {n}") } else { n }, u)
+            }
+        };
         if let Some(k) = verts.iter().position(|v| v.off.iter().chain(&v.nrm).any(|x| !x.is_finite())) {
             return Err(format!("{}: vertex {k}'s skin is not finite ({:?} binding)", m.name, method));
         }
@@ -261,7 +279,7 @@ pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Gl
             Flex {
                 mesh: m.name.clone(),
                 groups: vec![gen2_name(part)],
-                deform_group: None,
+                deform_group: group,
                 skin: Some(skin_file(cc)),
                 pos: None,
                 owner: sub,
@@ -272,6 +290,7 @@ pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Gl
         return Err(format!("visual meshes with no part to bind to: {}", unknown.join(", ")));
     }
     skin.packable()?;
+    rep.glass = rings;
     Ok(Bound { glb: glb.clone(), skin, flex, report: rep })
 }
 
@@ -908,6 +927,7 @@ impl BindReport {
             "bind: {} meshes, {} vertices, {} triangles, {} entries; unweighted {}; entries off their part {}; rest error max {:.4} mm ({}); vertices past {FAR_M} m from their part's third-nearest node {}\n",
             self.meshes.len(), self.vertices, self.triangles, self.entries, self.unweighted, self.off_part, self.rest_err_max_m * 1e3, self.rest_err_mesh, self.far
         );
+        o += &super::glass::text(&self.glass);
         o
     }
 }

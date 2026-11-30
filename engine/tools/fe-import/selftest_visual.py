@@ -62,6 +62,20 @@ def trim_checks(out, check):
           "door card at the cabin's density: %d outer triangles a m2 seen (floor %d)" % (card["outer_per_m2_seen"], floor))
     p99 = card["surface"]["reduced_to_fe"]["p99_mm"]
     check(p99 <= 2.0, "door card within 2 mm of its FE surface (p99 %.2f mm): a panel, not shards" % p99)
+    # glass: one smooth closed pane per opening, every laminate layer in it, on its outer glass
+    panes = [m for m in rep["meshes"] if m["look"] == "glass"]
+    ws = [m for m in panes if "windshield" in m["name"]]
+    check(len(ws) == 1 and sorted(ws[0]["fe_parts"]) == list(fe_visual_boxtrim.WINDSCREEN_IDS[:2]),
+          "the laminated windscreen is one pane of both its glass layers (%s)" % [m["fe_parts"] for m in ws])
+    for m in panes:
+        p = m.get("pane") or {}
+        s = m["surface"]["reduced_to_fe"]
+        check(m.get("glass") is True and p.get("max_neighbour_angle_deg", 99) <= 3.0 and s["max_mm"] <= 1.2
+              and p.get("vertices_on_fe", 0) >= 0.99,
+              "%s: one pane, glass, neighbouring faces within %.2f degrees (3), every vertex on its outer FE "
+              "layer (%.3f), faces within %.2f mm of it (1.2 at a %.0f mm grid), %d triangles" % (
+                  m["name"], p.get("max_neighbour_angle_deg", 99), p.get("vertices_on_fe", 0), s["max_mm"],
+                  p.get("grid_mm", 0), m["triangles"]))
     bad = [m["name"] for m in rep["meshes"] if m["solid"]["open_edges"] or m["solid"]["nonmanifold_edges"]
            or m["solid"]["misoriented_edges"] or m["solid"]["negative_volume_islands"]]
     check(not bad and rep["triangles"]["final"] <= 12000,

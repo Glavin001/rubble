@@ -216,6 +216,11 @@ def final_look(part, mclass, vis, ext, group):
     if c in ("never", "interlayer"):
         return None, why
     tag = "seen: outside %.2f, below %.2f, through glass %.2f, closures off %.2f, alone %.2f" % tuple(vis)
+    if c == "glass" and a_up < 0.5:
+        # every pane is seen from outside over most of its area (0.81-0.99 on the five
+        # models); glass by its material but hidden (the Rogue's air-flow channels behind its
+        # grille, 0.01-0.15) is not a pane: black trim
+        return ("trim", "%s; seen from outside under 0.5: not a pane, trim; %s" % (why, tag)) if a_up >= 0.12 or b >= 0.05 else (None, why + "; hidden")
     if c in ("tyre", "rim", "glass"):
         return c, "%s; %s" % (why, tag)
     if c == "brake":

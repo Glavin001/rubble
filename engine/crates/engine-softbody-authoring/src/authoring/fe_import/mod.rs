@@ -25,6 +25,7 @@ pub mod draft;
 pub mod emit;
 pub mod fit;
 pub mod gate;
+pub mod glass;
 pub mod hardware;
 pub mod lump_sag;
 pub mod mass;
@@ -73,10 +74,12 @@ pub fn convert(text: &str) -> Result<Converted, String> {
 /// [`convert`] with the visual mesh (`fe_visual.py`'s `.glb` as `glb::read` gives it, and its
 /// `visual.json` meshes) bound to the car's nodes ([`bind`]) and written into the folder.
 pub fn convert_with(text: &str, visual: Option<(&crate::glb::Glb, &[bind::MeshInfo])>) -> Result<Converted, String> {
-    let car = CoarseCar::from_json(text)?;
+    let mut car = CoarseCar::from_json(text)?;
+    // each pane's ring beams carry its deform group before the fit (the JBeam writes them)
+    let rings = visual.map(|(g, info)| glass::ring_panes(&mut car, g, info)).unwrap_or_default();
     let fitted = fit::fit(&car);
     let bound = match visual {
-        Some((g, info)) => Some(bind::bind(&car, &fitted.rig.car, &|p| fitted.rig.to_jbeam(p), g, info)?),
+        Some((g, info)) => Some(bind::bind(&car, &fitted.rig.car, &|p| fitted.rig.to_jbeam(p), g, info, &rings)?),
         None => None,
     };
     let files = emit::files_with(&car, &fitted, bound.as_ref());
