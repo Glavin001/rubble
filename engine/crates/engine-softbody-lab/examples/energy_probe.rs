@@ -50,6 +50,32 @@ fn metric_rise(templates: &cr::Templates, built: &cr::Built, a: &cr::Sample, b: 
     r.finish().get("all.energy_gain_j").copied().unwrap_or(f64::NAN)
 }
 
+/// The raycast wheels' energy as the drive pass holds it (its own state, after the step): each
+/// wheel on the ground stores ½k(l_max − l)² (and its bump stop's ½k_b(l_min − l)²), each
+/// anti-roll bar with both wheels on the ground ½k_ar Δl² (the drive pass applies it only then),
+/// and every wheel's spin ½Iω². The crash metric's own sum (`metrics::wheels`) casts the ray
+/// to the ground whatever its length, so it also counts a bar whose wheel hangs off the ground.
+fn drive_energy(v: &engine_softbody::explicit_beams::ExplicitBeams) -> f64 {
+    let Some(d) = v.drive.as_deref() else { return 0.0 };
+    let mut e = 0.0f64;
+    for (s, c) in d.wheels.iter().zip(&d.config.wheels) {
+        e += 0.5 * f64::from(c.inertia) * f64::from(s.omega).powi(2);
+        if s.contact {
+            e += 0.5 * f64::from(c.k) * f64::from((c.susp_max - s.length).max(0.0)).powi(2);
+            if s.length < c.susp_min && c.bump_k > 0.0 {
+                e += 0.5 * f64::from(c.bump_k) * f64::from(c.susp_min - s.length).powi(2);
+            }
+        }
+    }
+    for &(l, r, k) in &d.config.anti_roll {
+        let (a, b) = (&d.wheels[l as usize], &d.wheels[r as usize]);
+        if a.contact && b.contact {
+            e += 0.5 * f64::from(k) * f64::from(a.length - b.length).powi(2);
+        }
+    }
+    e
+}
+
 /// The distance from `p` to the triangle (a, b, c) (closest point, Ericson 5.1.5).
 fn tri_dist(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> f32 {
     let (ab, ac, ap) = (b - a, c - a, p - a);
@@ -173,6 +199,16 @@ fn main() -> Result<(), String> {
     // the self-contact pass's net work per step (its forces' and its position steps')
     let (mut worst_self_net, mut worst_self_net_t, mut self_net_pos_sum, mut worst_shift, mut worst_shift_t) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
     let mut worst_full = (0.0f64, 0.0f64);
+    // nodes and beams plus the wheels as the drive pass holds them, every step and every 4 ms
+    let mut e_drive_prev = pk + pp + pel.iter().sum::<f64>() + drive_energy(&r.0.vehicles[0]);
+    let (mut dmin, mut dgain, mut d4min, mut d4gain, mut dworst, mut dworst_t, mut dsum) = (e_drive_prev, 0.0f64, e_drive_prev, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    // The same energy synchronised (leapfrog): the solver's step is kick then drift, so a
+    // sample's velocity is half a step from its positions; the kinetic energy at the mean of
+    // the velocities around a sample's positions removes the explicit step's own exchange
+    // between kinetic and stored energy (large on a stiff node: ω·h up to 1.85), which no
+    // force creates. Lagged one step: the state of step k − 1.
+    let (mut s_prev, mut smin, mut sgain, mut s4min, mut s4gain, mut sworst, mut sworst_t, mut ssum) = (f64::NAN, f64::INFINITY, 0.0f64, f64::INFINITY, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    let mut drive_last = drive_energy(&r.0.vehicles[0]);
     let mut full_pos_sum = 0.0f64;
     for k in 1..=n {
         r.frame(1)?;
@@ -186,6 +222,45 @@ fn main() -> Result<(), String> {
         let e = ke + pe + es;
         let t_ms = k as f64 * f64::from(DT) * 1e3;
         let de = e - (pk + pp + pel.iter().sum::<f64>());
+        let ed = e + drive_energy(&r.0.vehicles[0]);
+        if k == 1 {
+            // the drive pass's state is first written by the first step
+            (e_drive_prev, dmin, d4min) = (ed, ed, ed);
+        }
+        if ed - e_drive_prev > dworst {
+            (dworst, dworst_t) = (ed - e_drive_prev, t_ms);
+        }
+        if ed - e_drive_prev > 0.01 {
+            dsum += ed - e_drive_prev;
+        }
+        e_drive_prev = ed;
+        if k >= 2 {
+            let ke_mid: f64 = v0.nodes.iter().zip(prev.vel[0].iter().zip(&x.vel[0])).map(|(nd, (a, b))| 0.125 * f64::from(nd.mass) * f64::from((*a + *b).length_squared())).sum();
+            let es_prev = ke_mid + pp + pel.iter().sum::<f64>() + drive_last;
+            if s_prev.is_finite() {
+                let d = es_prev - s_prev;
+                if d > sworst {
+                    (sworst, sworst_t) = (d, t_ms - 0.5);
+                }
+                if d > 0.01 {
+                    ssum += d;
+                }
+            }
+            s_prev = es_prev;
+            sgain = sgain.max(es_prev - smin);
+            smin = smin.min(es_prev);
+            if (k - 1) % cr::SAMPLE_STEPS as usize == 0 {
+                s4gain = s4gain.max(es_prev - s4min);
+                s4min = s4min.min(es_prev);
+            }
+        }
+        drive_last = drive_energy(&r.0.vehicles[0]);
+        dgain = dgain.max(ed - dmin);
+        dmin = dmin.min(ed);
+        if k % cr::SAMPLE_STEPS as usize == 0 {
+            d4gain = d4gain.max(ed - d4min);
+            d4min = d4min.min(ed);
+        }
         if !quiet && k % 8 == 0 && t_ms >= from && t_ms <= to {
             println!("t {t_ms:7.1} ms  E {e:12.2}  KE {ke:12.2}  PE {pe:10.2}  el {es:10.2}  gain {gain:7.2}");
         }
@@ -268,6 +343,8 @@ fn main() -> Result<(), String> {
     let sum_nb: f64 = rises.iter().map(|x| (x.dke + x.dpe + x.del).max(0.0)).sum();
     println!("gain {gain:.3} J (nodes and beams, per step); {} steps with a rise over 0.01 J; worst step {worst_nb:.3} J; rises sum {sum_nb:.3} J", rises.len());
     println!("crash metric (all.energy_gain_j, wheels included): per step {m_step:.3} J, at the 4 ms samples {m_4ms:.3} J; worst single step {:.3} J at {:.2} ms; rises sum {full_pos_sum:.3} J", worst_full.0, worst_full.1);
+    println!("synchronised (leapfrog) nodes, beams and wheels: per step {sgain:.3} J, at the 4 ms samples {s4gain:.3} J; worst single step {sworst:.3} J at {sworst_t:.2} ms; rises sum {ssum:.3} J");
+    println!("nodes, beams and the drive pass's wheels: per step {dgain:.3} J, at the 4 ms samples {d4gain:.3} J; worst single step {dworst:.3} J at {dworst_t:.2} ms; rises sum {dsum:.3} J");
     if ledger {
         println!("self-contact pass (self + cshift): worst step {worst_self_net:+.3} J at {worst_self_net_t:.2} ms, positive steps sum {self_net_pos_sum:.3} J; worst position step (cshift) {worst_shift:+.3} J at {worst_shift_t:.2} ms");
     }
@@ -332,6 +409,8 @@ fn main() -> Result<(), String> {
         let j = serde_json::json!({
             "scenario": id, "run": run,
             "metric_4ms_j": m_4ms, "metric_step_j": m_step,
+            "sync_4ms_j": s4gain, "sync_step_j": sgain, "sync_worst_step_j": sworst, "sync_worst_ms": sworst_t, "sync_rises_sum_j": ssum,
+            "drive_4ms_j": d4gain, "drive_step_j": dgain, "drive_worst_step_j": dworst, "drive_worst_ms": dworst_t, "drive_rises_sum_j": dsum,
             "worst_step_j": worst_full.0, "worst_step_ms": worst_full.1, "rises_sum_j": full_pos_sum,
             "nodes_beams_gain_j": gain, "nodes_beams_worst_step_j": worst_nb,
             "self_net_worst_step_j": worst_self_net, "self_net_worst_ms": worst_self_net_t, "self_net_positive_sum_j": self_net_pos_sum,
