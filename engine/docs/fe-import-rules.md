@@ -1573,3 +1573,146 @@ Silverado parks 481 mm off (`bds1l`, the bed) and a Taurus S11 run created 57 J.
 stays off**: the check is not met on any model, it worsens the Camry's doors-removed opening 4 x,
 and it breaks the Silverado's park.
 
+
+### 12.ae Energy created in S11, a step at a time: two mechanisms, neither the conversion's to cure (2026-11-30, `fe/energy`; measured, nothing adopted)
+
+**How it was measured.** `energy_probe` now steps S11 with the solver's ledger and three
+energies after every step (2 kHz): the crash metric's own sum (`all.energy_gain_j`'s, through
+the crash suite's `Recorder`, fed every step and every 4 ms as the report is); nodes and beams
+plus the raycast wheels **as the drive pass holds them** (a suspension spring only on a wheel
+on the ground, an anti-roll bar only with both wheels down, spin); and that energy
+**synchronised** (kinetic energy at the mean of the velocities around a sample's positions:
+the solver steps kick then drift, so the plain sum carries the explicit step's own exchange
+between kinetic and stored energy, tens of J on a node at ω·h 1.6, which no force creates).
+The synchronised rise is the one that says energy was created. Two faults in the plain
+per-step sums were found on the way and are reported, not used: the crash metric's wheel sum
+casts each ray to the ground whatever its length, so it counts an anti-roll bar on a wheel
+hanging off the ground (+75-89 J in every default Silverado run at 254-264 ms, +23.7 J in a
+Rogue run, while the drive pass applies no such force); and the ledger's `w_contact_shift` is
+the position step's first-order term (−F·δ), which reads −21 J in the step where a hood node's
+70 mm shift stored +680 J.
+
+**The cars, four S11 runs each** (synchronised energy, per step: the run's running gain and
+its worst single step, J; the crash report's 4 ms value beside it):
+
+| car | 4 ms (J) | per step, worst run (J) | worst single step | what |
+|---|---|---|---|---|
+| Camry, default | 0 0 0 0 | 0 | 0 | nothing |
+| Yaris, default | 0 0 0 0 | 15.2 (run 3) | 15.2 at 440.5 ms | position step, door node `dfl0` |
+| Taurus, default | 0 0 0 0 | 21.7 (run 2) | 21.7 at 220.0 ms | position step, front cover nodes (0.20-0.48 kg) |
+| Rogue, default | 0 0 0 0 | 0 | 0 | nothing (the metric's 23.7 J is its hanging-wheel bar) |
+| Silverado, default | 0 0 0 0 | 7.6 (run 0) | 7.6 at 411.5 ms | (not traced; the metric's 75-89 J is its hanging-wheel bar) |
+| Camry, light lumps (`FE_LIGHT_LUMPS=1`) | 0 0 21.3 0 | 21.6-24.7 in **every** run | 24.7 at 408.5 ms | the anti-roll bar switching on |
+| Yaris, closures on face (`FE_PANEL_FACE=closures`) | 0 0 0 0 | 13.2 (run 1), 21.6 (run 2) | 21.6 at 211 ms | position step, hood node |
+| Rogue, closures on face | 0 0 0 0 | 659.7 (run 3) | 659.7 at 178.5 ms | position step, hood node `hd4r` |
+
+The reported 390 J (Yaris) and 8.3 J (Rogue) of §12.u were 2-run results on `fe/panels`; on this
+branch the 4 ms samples read 0 in all eight closure runs while the steps hold up to 660 J.
+
+**Mechanism 1: the self-contact position step on a light, stiffly held skin node** (the first
+finding's, §"Energy created in S11" in `fe-import.md`; every case but the light lumps):
+
+- Rogue, closures, run 3: hood `hd4r` (0.538 kg, 19 beams, Σk/m 8.72e6 s⁻² over all its beams,
+  on the skin) moved 70.2 mm in one step by the position step, out of the front bumper cover
+  (`bumper_F` triangle `bpf7r bpfs8r bpfs6r`); the next step the car's energy rose +510 J
+  (synchronised +660 J), beams' stored energy up ~680 J against the trend, the ledger's
+  self-contact force −37 J, `w_contact_shift` −21 J.
+- Yaris, closures, run 1: hood `hd6l` (0.628 kg, 20 beams, Σk/m 7.40e6, skin) moved 64.4 mm,
+  against the front cover's triangle `bpfs3l bpf1l bpfs4c` (28 mm from it after the shift);
+  `w_contact_shift` +433 J in that step, its beam to the body `b25l` +148 J; the next step
+  `hd6l`'s kinetic energy +428 J. At rest that node is 62 mm from the cover (236 mm with
+  closures off: the outer face puts the hood's front edge over the cover).
+- Yaris, default, run 3: door `dfl0` (1.741 kg, 19 beams, Σk/m 7.05e6, skin) shifted 3.5 mm
+  against the body's triangle `b6l bs7l bs6l` at the hinge, its hinge beam to `b41l`
+  (k 9.2e5, already stretched about 15 mm) +47.7 J in the step.
+- Taurus, default, run 2: front cover nodes `bpfs1r` (0.201 kg) and `bpf5r` (0.477 kg)
+  shifted 4 mm against the wall.
+
+The nodes are always skin nodes (contacters: they must collide), at or over their part's N5
+least mass in the large cases (hood 0.55 kg), with Σk/m at the budget's cap. Not a push-only
+beam engaging with stored energy (the Silverado's support beams that store +28 J in a step at
+first contact are the explicit step's exchange: synchronised, that step is 0), not a
+precompressed stop, not a break.
+
+**Mechanism 2: the raycast wheels' anti-roll bar** (the light-lumps Camry; not the nodes and
+not contact). In all four runs a rear wheel hangs off the ground after the rebound
+(restitution 0.26 against 0.18) and lands at 406-416 ms; the drive pass applies the bar
+(`explicit_drive::drive_pass`, `config.anti_roll`, half the wheel rate: `pack.rs`, every car)
+only while both wheels of the axle are on the ground, so it switches on with the axle's travel
+already 63 mm apart: ½·k_ar·Δl² = ½·18.2 kN/m·(0.063 m)² = 36 J appears at once (the landing
+wheel's load jumped 3,362 → 4,513 N, k_ar·Δl = 1,151 N) and the synchronised energy rises
+21.6-24.7 J in that step. The 4 ms samples caught it once in four runs (21.3 J). The engine
+stops' top-up (1.3 J in one run, §12.ad) was not traced.
+
+**Converter-side cures, measured one at a time** (four runs each; synchronised energy per step,
+worst run; rules failing; park; S11 crush, t max, restitution from `crash_ref --runs 4`):
+
+a. **N5's least node mass per part as the floor** (`FE_NODE_FLOOR=n5`, `mass::n5_floor`, off):
+   body 2.4, door 1.2, hood 0.55, trunk 0.6, bumper 0.3 kg (0.8 of the part's mean where that
+   is lower: the Yaris hood's mean is 0.50 kg), topped up from the part's nearest node that
+   stays at or over it. On the defaults before: 70 (Camry) to 125 (Yaris) nodes were under
+   their part's floor, the lightest 0.20 kg on every car. Mass exact on all five; centre of
+   mass error 3.6 → 6.9 (Camry), 10.3 → 17.0 (Yaris), 7.0 → 14.8 (Taurus), 4.7 → 9.2 (Rogue),
+   14.3 → 17.1 mm (Silverado); inertia errors up 0.6-2.8 points. Rules failing: the same, less
+   P16 on the Rogue. Park 1.44 → 1.40, 1.78 → 1.23, 6.36 → 5.26, 3.43 → 2.57, 22.8 → 20.8 mm.
+   S11: Camry 0.585-0.616 → 0.575-0.598 m, 53.9-54.7 → 52.8-53.2 ms, 0.174-0.185 →
+   0.164-0.173; Yaris 0.636-0.669 → 0.620-0.653 m, 72.5-74.9 → 69.4-70.7 ms, 0.251-0.255 →
+   0.231-0.242. Energy, synchronised per step, worst of four:
+
+   | car | floor 0.2 kg | N5 floor |
+   |---|---|---|
+   | Camry | 0 | 1.4 (run 3, 458.5 ms) |
+   | Yaris | 15.2 | 0 |
+   | Taurus | 21.7 | 10.8 |
+   | Rogue | 0 | **130.6** (hood `hd5r`, 0.550 kg at its floor, 19 beams, Σk/m 8.82e6, moved 43-68 mm against the cover; `w_contact_shift` +537 J and +983 J in single steps) |
+   | Silverado | 7.6 | 10.8 |
+   | Yaris, closures | 21.6 | 0.2 |
+   | Rogue, closures | 659.7 | 20.3 (late landings, the anti-roll bar) |
+   | Camry, light lumps | 24.7 | 29.8 (the anti-roll bar, unchanged) |
+
+   It moves the energy, it does not remove it: the stored ½Σk·δ² of a node shifted δ goes as
+   q²/m for the impulse q, so a heavier node stores less from the same push, but which hits
+   go deep changes with the masses, and the deep ones land on nodes already at the floor.
+   **Not adopted** (the Rogue fails the brief's criterion, the defaults' CG error doubles).
+b. **Per-node stiffness after the top-ups**: the fit's cap holds by construction, Σk/m =
+   8.500e6 at most over the NORMAL beams on every car (the fit runs on the final masses); over
+   all beams (hinges, stops, supports, rigidifiers) 1.04e7 (Yaris `tk2l`), 1.07e7 (Rogue
+   `dfr3`), 1.23e7 (Rogue `b25l`). The nodes that gain energy hold 14-23 beams at 7.0e6-9.9e6.
+   Nothing to change in the fit: a node at the cap is what the 2 kHz budget is for.
+c. **Skin or behind it**: every node that gained energy is on the collision skin (hood front
+   edges, cover skin nodes, a door's skin node). None is a rigidifier or an inner-frame node,
+   so dropping non-skin nodes from contact (C12) would not touch it.
+d. **Parts in each other's contact range at rest**: the lint's rest check (20 mm) finds 19
+   contacter-triangle pairs on the Yaris (rear doors on the body's sill, the trunk lid and rear
+   cover on the body, the front cover on its beam), none inside a solid; the solver excludes
+   those pairs from contact. None of the energy events is between such a pair: the hood nodes
+   that fail sit 62 mm (Yaris) and more from the cover at rest.
+
+**What it means.** The position step's cap (δ ≤ dissipation / |f_n|, per hit, first order)
+does not bound the ½Σk·δ² a stiffly held skin node stores when the step moves it tens of mm,
+and that is the solver's contact (spec §37). No mass, placement or contact-set choice open to
+the converter removes it; a change of the closures' or covers' layout only moves which hit goes
+deep. The parked features (closures on face, rigidifiers on covers, light lumps, the side frame)
+wait on the contact fix; the light lumps also on the anti-roll bar (a drive-pass fault: a bar
+that switches on with its axle's travel apart creates ½k_arΔl²), which the converter cannot
+avoid either (the rebound that lifts the wheel is the crash's). The defaults are not clean by
+the steps either: the Yaris (15 J), Taurus (22 J) and Silverado (8 J) create energy in single
+steps that the 4 ms samples read as 0; only the Camry is clean in all four runs.
+
+**The reproduction for the contact task.** Smallest converted case (local, no FE data
+committed): `FE_PANEL_FACE=closures fe_convert out/fe-import/rogue-2020-ccsa --out DIR`, then
+`RUBBLE_LOCAL_MODS=DIR energy_probe S11 --set car=local:car/<pc> --run 3 --ledger --coarse
+DIR/car/coarse.json --from 176 --to 179` (the hood node `hd4r` shifted 70 mm at 178.0-178.5 ms;
+the synchronised energy +660 J). The converted-car-free case to build from it on the box car
+(`make_box_car.py`; not built here): a closure lid whose front-edge skin node has 0.5-0.6 kg,
+about 19 beams at the 8.5e6 s⁻² budget and sits 60 mm above a bumper cover's triangle of
+0.2-0.5 kg nodes, the cover driven back into it at 15.6 m/s (the 56 km/h wall); the test is
+the synchronised energy's single-step rise (at most rounding), not the 4 ms samples. The
+anti-roll bar's case needs no car: one axle, one wheel held off the ground, the other
+compressed 60 mm, then lowered.
+
+**The gate.** `fleet_accept.py s11` now also runs `energy_probe` on the four runs; its table
+reports `energy_step_j` (synchronised, the running gain, largest over the runs),
+`energy_worst_step_j` (its worst single step) and `metric_step_j` (the crash metric's own sum a
+step at a time) beside `energy_j` (the 4 ms samples). Reported rows: the crash suite's pass
+criteria and the table's verdict are unchanged.

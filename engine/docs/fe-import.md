@@ -388,7 +388,11 @@ position step (jbeam-semantics-spec §37, `dissipative_contact`): `w_contact_shi
 0.2 and +27.9 kJ at 0.5. The step moves a front-bumper node of 0.2 kg (`bpf12r`, 23 beams)
 11 cm in one step against its beams; the cap δ ≤ dissipation/|fn| is first order and per hit,
 so the ½Σk·δ² a light, stiffly held node stores is not bounded. The share changed only which
-4 ms windows show it. A contact fault: reported, not patched in the converter.
+4 ms windows show it. A contact fault: reported, not patched in the converter. Measured again
+on all five models and the parked features a step at a time (rulebook 12.ae): it also fires
+on hood nodes at their N5 floor (0.55 kg), N5's floor per part moves it rather than removing
+it, and the light-lumps Camry's energy is a second, unrelated fault, the raycast wheels'
+anti-roll bar switching on when a lifted wheel lands.
 
 Restitution is the COM's (`car.com.restitution`). The cars are stiff and springy against a
 real car: the yields are placeholders, and the lattice stores ½F²/k at yield (rulebook §3).

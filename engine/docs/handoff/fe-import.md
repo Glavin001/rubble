@@ -3,7 +3,7 @@
 Written 2026-11-29 for whoever continues the converter from public finite-element (LS-DYNA)
 vehicle models to Rubble node-beam cars. Read this first, then `engine/docs/fe-import.md`
 (how it works) and `engine/docs/fe-import-rules.md` (the rulebook; section 12 records every
-measurement, decision and rejected attempt, newest entries last by letter: 12.s to 12.z).
+measurement, decision and rejected attempt, newest entries last by letter: 12.s to 12.ae).
 
 ## The goal
 
@@ -124,7 +124,7 @@ model's own mass, one run; the limit for paint in the wall is 70 mm, for parked 
 | Rogue | B3, C1, C9 (count and edge) | 3.0 mm | 0.77 m | 0.23 | 84 mm (bumper beam) |
 | Silverado | N6, B2, B3, C1 | 26.9 mm (frame rear) | 0.71 m | 0.15 | 50 mm |
 
-No run creates energy as the crash report samples it (every 4 ms).
+No run creates energy as the crash report samples it (every 4 ms); a step at a time the defaults of this branch do (Yaris 15 J, Taurus 22 J, Silverado 8 J; the Camry none: rulebook 12.ae, item 8).
 
 The Camry against NHTSA 8545 / 7520 at the tests' mass of 1,663 kg (two runs):
 crush 0.730 / 0.748 m, maximum crush at 85.5 / 87.5 ms, restitution 0.21 / 0.20, against
@@ -230,9 +230,29 @@ The analysis is `engine/docs/fe-import-camry-nhtsa.md`.
    beam and its trim: the collision skin sits behind the paint there. The binding's per-vertex
    rule (V10, `bind.rs`) fixed the large case (358 mm) but added stretch on the Taurus (worst
    triangle 47 x); that is open.
-8. **Closure nodes on the outer panel** (`FE_PANEL_FACE=closures`) are built and off: turned
-   on, the wall crash created energy on the Rogue (8.3 J) and Yaris (390 J). Diagnose with
-   `energy_probe` (a step-by-step energy ledger) before turning it on.
+8. **Energy created a step at a time; the parked features wait on the contact fix**
+   (rulebook 12.ae, 2026-11-30, `fe/energy`). `energy_probe` now reports the energy
+   synchronised over each step (the one that says energy was created) beside the crash
+   metric's 4 ms value, and `fleet_accept.py s11` puts it in the table
+   (`energy_step_j`, `energy_worst_step_j`, `metric_step_j`). Two mechanisms, neither the
+   converter's to cure:
+   - **The self-contact position step** moving a stiffly held skin node tens of mm in one
+     step (its cap is first order; the ½Σk·δ² is not bounded): closures on face, Rogue hood
+     `hd4r` (0.54 kg, 19 beams, Σk/m 8.7e6) 70 mm out of the front cover, +660 J; Yaris hood
+     `hd6l` 64 mm, +22 J; and on the **defaults**: Yaris 15 J (a door's hinge node), Taurus
+     22 J (front cover nodes), Silverado 8 J, in single steps the 4 ms samples read as 0.
+     Only the Camry is clean in all four runs.
+   - **The raycast wheels' anti-roll bar** switching on when a lifted rear wheel lands with
+     its axle's travel 63 mm apart (½k_arΔl² ≈ 36 J at once; the drive pass applies the bar
+     only with both wheels down): this is the light-lumps Camry's energy (21.6-24.7 J in every
+     run, at 406-416 ms), not its masses or contact.
+   N5's node-mass floor per part (`FE_NODE_FLOOR=n5`, built, off) moves the energy rather
+   than removing it (Yaris 15 → 0, closures Rogue 660 → 20, default Rogue 0 → 131 J) and
+   doubles the CG error: not adopted. Per-node stiffness holds the budget by construction;
+   every node that gains energy is on the skin; no failing pair is in contact range at rest.
+   **Closures on face, rigidifiers on covers, light lumps and the side frame stay off** until
+   the contact's position step is fixed (and, for the light lumps, the anti-roll bar); the
+   reproduction for that task is in 12.ae.
 9. **Visual leftovers.** Cabin sheet metal reads as shards; lamps are missing where a deck
    has no named lamp parts (Camry headlamps, all Taurus lamps); the Rogue's rear door shows
    decimation facets.
@@ -255,7 +275,13 @@ The analysis is `engine/docs/fe-import-camry-nhtsa.md`.
 - **The solver's self-contact position step can create energy** on very light, stiffly held
   nodes (a 0.2 kg bumper node moved 11 cm in one step; +176 J in a single step). The crash
   report's 4 ms samples hide it. Evidence: `fe-import.md` and `energy_probe`. It needs a
-  contact fix, which this work may not make.
+  contact fix, which this work may not make. Measured on all five defaults and the parked
+  features in rulebook 12.ae: it fires on nodes at their N5 floor too (hood nodes 0.55 kg).
+- **The raycast wheels' anti-roll bar creates energy when a lifted wheel lands** (it switches
+  on with the axle's travel apart, ½k_arΔl²; 21.6-24.7 J on the light-lumps Camry), and the
+  crash metric's wheel sum counts a bar on a wheel hanging off the ground (+75-89 J in every
+  default Silverado run a step at a time, no force behind it). Both are the solver's side
+  (`explicit_drive`, `crash_reference::metrics::wheels`); rulebook 12.ae.
 - **The generated sedan** fails `continuous_contact::continuous_ball_100` and three
   `sedan_parts_collide` tests since its default strength changed on the base branch; listed as
   expected failures with their measurements.
