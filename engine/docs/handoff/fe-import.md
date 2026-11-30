@@ -46,7 +46,7 @@ timing and restitution reported against NHTSA 8545 and 7520.
 **Can it go to main?** #166 itself changes only the converter, its tools, tests and docs, plus
 one new example (`energy_probe`); it changes no solver, contact or kernel code and no generated
 car (the fleet digest test passes). It merges into main with no conflicts (checked 2026-11-30),
-but it sits on `claude/crash-reference-suite`, which is 485 commits ahead of main, has no pull
+but it sits on `claude/crash-reference-suite`, which is 485 commits ahead of main, is pull request #168 to main (open, with a risk assessment)
 request, and changes the generated sedan's default crash character (`real_crash`). Merging #166
 into its base is safe now. Reaching main means opening and reviewing a pull request for the
 base as well; that is the owner's call.
@@ -71,7 +71,7 @@ base as well; that is the owner's call.
 
 | Branch | Pull request | What it is |
 |---|---|---|
-| `claude/crash-reference-suite` | none yet | The base: the crash reference suite and the generated sedan's strength change. 485 commits ahead of main. |
+| `claude/crash-reference-suite` | #168, open, targets main (its description holds the risk assessment) | The base: the crash reference suite and the generated sedan's strength change. 485 commits ahead of main. |
 | `claude/fe-import` | #165, merged 2026-11-30 into the base | The converter as it stood then. |
 | `claude/fe-import-next` | #166, open, targets the base | Continuing work. This file lives here. |
 
