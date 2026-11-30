@@ -262,6 +262,54 @@ fn refs_and_gauges(cls: &Classification, d: &Draft, sites: &[Site]) -> Result<(R
 }
 
 /// Summary to coarse car (see the module docs).
+/// What a carrier's seed at a site stands for: a hinge, latch or bolt of a closure or bumper,
+/// or a lump's mount (its name and mass: the node-use table).
+fn site_tag(cls: &Classification, st: &Site) -> String {
+    let gr = &cls.groups[st.g];
+    match (gr.kind, st.kind) {
+        (Kind::Lump | Kind::Subframe, _) => format!("mount {} ({:.1} kg)", gr.name, gr.mass_kg),
+        (_, SiteKind::Hinge) => "hinges".into(),
+        (_, SiteKind::Latch) => "latches".into(),
+        (Kind::Bumper, _) => "bumper bolts".into(),
+        _ => format!("mount {} ({:?})", gr.name, gr.kind),
+    }
+}
+
+/// Where each body's and frame's structure nodes went (the node-use table; a node off the
+/// centre plane and its image count two): each seed the placement took ([`nodes::seed_takes`])
+/// by what it stands for, then the fill and the skin's share.
+fn node_use(cls: &Classification, seeds: &[Vec<DVec3>], tags: &[Vec<String>], budget: &Budget, cands: &[Option<Cands>]) -> Vec<report::NodeUse> {
+    let mut out = Vec::new();
+    for (g, gr) in cls.groups.iter().enumerate() {
+        let (Some(c), Some(pb)) = (&cands[g], budget.parts.get(g).and_then(|p| p.as_ref())) else { continue };
+        if !matches!(gr.kind, Kind::Body | Kind::Frame) || gr.mirror.is_some() {
+            continue;
+        }
+        let taken = nodes::seed_takes(c, &seeds[g], pb.count.saturating_sub(pb.skin), true);
+        let mut by: Vec<(String, usize)> = Vec::new();
+        for (k, u) in taken.iter().enumerate() {
+            if *u == 0 {
+                continue;
+            }
+            let t = tags[g].get(k).cloned().unwrap_or_default();
+            match by.iter_mut().find(|x| x.0 == t) {
+                Some(x) => x.1 += u,
+                None => by.push((t, *u)),
+            }
+        }
+        let seeded: usize = by.iter().map(|x| x.1).sum();
+        out.push(report::NodeUse { group: gr.name.clone(), count: pb.count, structure: pb.structure, skin: pb.skin, fill: pb.structure.saturating_sub(seeded), by });
+        if std::env::var("FE_NODE_USE").is_ok() {
+            let u = out.last().unwrap();
+            eprintln!("node use {}: count {}, structure {}, skin {}, fill {}", u.group, u.count, u.structure, u.skin, u.fill);
+            for (t, n) in &u.by {
+                eprintln!("  {n:3} {t}");
+            }
+        }
+    }
+    out
+}
+
 pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     let cls = classify::classify(s, &o.hints)?;
     let sites = hardware::sites(s, &cls);
@@ -270,9 +318,13 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
         d.groups.push(DGroup { name: gr.name.clone(), kind: gr.kind, zone: zone_of(gr.kind, &gr.name), mirror: gr.mirror, prefix: nodes::prefix(&gr.name, gr.kind) });
     }
     let mut seeds: Vec<Vec<DVec3>> = vec![Vec::new(); cls.groups.len()];
+    // what each seed stands for (the node-use table, [`node_use`])
+    let mut tags: Vec<Vec<String>> = vec![Vec::new(); cls.groups.len()];
     for st in &sites {
         seeds[st.g].push(DVec3::from_array(st.at));
+        tags[st.g].push(format!("own site {:?}", st.kind));
         seeds[st.to].push(DVec3::from_array(st.to_at));
+        tags[st.to].push(site_tag(&cls, st));
     }
     let carrier = cls.groups.iter().position(|g| g.kind == Kind::Frame).unwrap_or(0);
     // each hub's links land on the carrier at its FE joins (strut tops, arm bushings, leaf
@@ -283,10 +335,12 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     for (w, js) in hub_joins.iter().enumerate() {
         if js.is_empty() {
             seeds[carrier].extend(fixed[3 * w..3 * w + 3].iter().copied());
+            tags[carrier].extend(std::iter::repeat_n("hub links".to_string(), 3));
         }
         for &(t, p) in js {
             if cls.groups[t].kind.sheet() {
                 seeds[t].push(p);
+                tags[t].push("hub links".into());
             }
         }
     }
@@ -304,10 +358,13 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
         let most = (super::members::MEMBER_SHARE * budget.count(g).unwrap_or(0) as f64) as usize;
         let kept = super::members::within(m, most);
         if std::env::var("FE_MEMBERS_DEBUG").is_ok() && !kept.is_empty() {
-            let units: usize = kept.iter().map(|p| if p.x.abs() < nodes::SNAP { 1 } else { 2 }).sum();
+            let units: usize = kept.iter().map(|p| if p.0.x.abs() < nodes::SNAP { 1 } else { 2 }).sum();
             eprintln!("members: group {} {} member seeds kept ({units} nodes with images) of the count {}", cls.groups[g].name, kept.len(), budget.count(g).unwrap_or(0));
         }
-        seeds[g].extend(kept);
+        for (p, t) in kept {
+            seeds[g].push(p);
+            tags[g].push(t);
+        }
     }
     // then the side frame (sills, pillars, roof rails as trusses on their own sections, rulebook
     // §1 "The side frame"), in its own priority order, within members::SIDE_SHARE of the body's
@@ -320,7 +377,10 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
         if std::env::var("FE_SIDE_DEBUG").is_ok() && !kept.is_empty() {
             eprintln!("side frame: group {} {} seeds kept of {}", cls.groups[g].name, kept.len(), super::members::side_seeds(sf).len());
         }
-        seeds[g].extend(kept);
+        for (p, t) in kept {
+            seeds[g].push(p);
+            tags[g].push(t);
+        }
     }
     let need = |g: usize, have: &[DVec3]| -> usize {
         let sym = cls.groups[g].kind != Kind::Door;
@@ -328,6 +388,7 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
         pts.iter().map(|p| if sym && p.x != 0.0 { 2 } else { 1 }).sum()
     };
     let cands = nodes::place(s, &cls, &seeds, &mut budget, &outer, &surface.0, &need, &mut d);
+    let node_use = node_use(&cls, &seeds, &tags, &budget, &cands);
     rigidifiers(&cls, &mut d);
     wheels::hub_nodes(&cls, &mut d);
     let mut mrep = mass::assign(s, &cls, &mut d)?;
@@ -453,6 +514,7 @@ pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     rep.strength = Some(srep);
     rep.front = Some(front);
     rep.budget = Some(budget);
+    rep.node_use = node_use;
     let (failed, waived) = super::rule_gate::judge(&rep.rules, &o.hints.waive)?;
     rep.waived = waived.into_iter().map(|(r, why)| (r.id, r.quantity, r.value, r.band, why)).collect();
     rep.failed = failed.into_iter().map(|r| format!("{} {}: {} (band {})", r.id, r.quantity, r.value, r.band)).collect();

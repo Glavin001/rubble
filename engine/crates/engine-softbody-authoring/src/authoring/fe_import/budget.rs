@@ -197,7 +197,10 @@ impl Budget {
             }
             let src = gr.mirror.unwrap_or(g);
             let s = surface.get(src).map(|v| v.as_slice()).unwrap_or(&[]);
-            let mut pb = part(&gr.name, gr.kind, cls.groups[src].mass_kg, s);
+            // N5's node-mass band counts the part's own mass: a light lump riding on its nodes
+            // (rulebook P17) adds weight to a few of them and no node to the count
+            let riding: f64 = cls.riding.iter().filter(|r| r.carrier == src && !r.on_lump).map(|r| r.kg).sum();
+            let mut pb = part(&gr.name, gr.kind, cls.groups[src].mass_kg - riding, s);
             pb.group = gr.name.clone();
             parts.push(Some(pb));
         }

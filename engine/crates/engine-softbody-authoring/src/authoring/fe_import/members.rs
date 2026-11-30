@@ -153,12 +153,12 @@ fn kg_lo(k: Kind) -> f64 {
 
 /// The first seeds of `m` whose units (a seed off the centre plane counts two, its image)
 /// stay within `most`, dropping a seed within [`super::nodes::MIN_SEP`] of one kept.
-pub fn within(m: Vec<DVec3>, most: usize) -> Vec<DVec3> {
-    let mut kept: Vec<DVec3> = Vec::new();
+pub fn within<T>(m: Vec<(DVec3, T)>, most: usize) -> Vec<(DVec3, T)> {
+    let mut kept: Vec<(DVec3, T)> = Vec::new();
     let mut units = 0;
-    for p in m {
+    for (p, t) in m {
         let q = DVec3::new(p.x.abs(), p.y, p.z);
-        if kept.iter().any(|k| k.distance(q) < super::nodes::MIN_SEP) {
+        if kept.iter().any(|k| k.0.distance(q) < super::nodes::MIN_SEP) {
             continue;
         }
         let u = if q.x.abs() < super::nodes::SNAP { 1 } else { 2 };
@@ -166,7 +166,7 @@ pub fn within(m: Vec<DVec3>, most: usize) -> Vec<DVec3> {
             continue;
         }
         units += u;
-        kept.push(q);
+        kept.push((q, t));
     }
     kept
 }
@@ -404,7 +404,9 @@ pub fn bay_most(cls: &Classification, g: usize, count: Option<usize>) -> f64 {
     }
 }
 
-pub fn seeds(cls: &Classification, index: &CutIndex, outer: &[Vec<DVec3>], counts: &[Option<usize>]) -> Vec<Vec<DVec3>> {
+/// Each group's member seeds in placement order, each with the member it stands for (the FE
+/// part's name and the member's axis: the node-use table, `reduce::node_use`).
+pub fn seeds(cls: &Classification, index: &CutIndex, outer: &[Vec<DVec3>], counts: &[Option<usize>]) -> Vec<Vec<(DVec3, String)>> {
     let mut out = vec![Vec::new(); cls.groups.len()];
     let debug = std::env::var("FE_MEMBERS_DEBUG").is_ok();
     for (g, gr) in cls.groups.iter().enumerate() {
@@ -424,6 +426,7 @@ pub fn seeds(cls: &Classification, index: &CutIndex, outer: &[Vec<DVec3>], count
         let (mut open_inner, mut open_ends) = (Vec::new(), Vec::new());
         for m in &ms {
             let (inner, ends) = if m.open { (&mut open_inner, &mut open_ends) } else { (&mut inner, &mut ends) };
+            let tag = format!("member {} {}", cls.decisions.get(m.part).map_or("?", |d| d.name.as_str()), ["x", "y", "z"][m.axis]);
             let s_hi = bay_most(cls, g, counts.get(g).copied().flatten());
             let s_bay = bay(kg_lo(gr.kind), m.kg_per_m, s_hi);
             let (a, l) = (m.cells[0].s, m.length());
@@ -449,14 +452,14 @@ pub fn seeds(cls: &Classification, index: &CutIndex, outer: &[Vec<DVec3>], count
             let last = st.len() - 1;
             for k in 0..last {
                 if k > 0 {
-                    inner.push(pair(&m.at(st[k]), m.axis).0);
+                    inner.push((pair(&m.at(st[k]), m.axis).0, tag.clone()));
                 }
-                inner.push(pair(&m.at(0.5 * (st[k] + st[k + 1])), m.axis).1);
+                inner.push((pair(&m.at(0.5 * (st[k] + st[k + 1])), m.axis).1, tag.clone()));
             }
             for k in [0, last] {
                 let (lo, up) = pair(&m.at(st[k]), m.axis);
-                ends.push(lo);
-                ends.push(up);
+                ends.push((lo, tag.clone()));
+                ends.push((up, tag.clone()));
             }
         }
         // the closed members' inner stations and ends, then the open members' (measured, off by
@@ -847,6 +850,6 @@ pub fn side_frame(cls: &Classification, index: &CutIndex, g: usize, outer: Optio
 
 /// The side frame's seeds in placement order (members in [`SideKind`] order, each member's
 /// points along it).
-pub fn side_seeds(sf: &SideFrame) -> Vec<DVec3> {
-    sf.members.iter().flat_map(|m| m.points.iter().map(|p| p.1)).collect()
+pub fn side_seeds(sf: &SideFrame) -> Vec<(DVec3, String)> {
+    sf.members.iter().flat_map(|m| m.points.iter().map(move |p| (p.1, format!("side frame {:?}", m.kind)))).collect()
 }

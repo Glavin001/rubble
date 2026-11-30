@@ -498,6 +498,8 @@ pub const SEALS_MIN: usize = 8;
 pub const SEAL_REACH: f64 = 0.6;
 /// Engine stops a block node (P8: 40-50 for the block's 8; at least 36).
 pub const ENGINE_STOPS: usize = 5;
+/// The engine's stops at most when the SUPPORT share tops up with them (P8: 40-50 for the block).
+pub const ENGINE_STOPS_MOST: usize = 50;
 
 /// Candidate push-only pairs from `own` to `targets`: up to `per` each, nearest first, within
 /// `reach` (with `grow`, grown 1.5 x up to 1.35 m until each node has `per`: an engine block
@@ -576,15 +578,29 @@ pub fn support_share(d: &mut Draft, sites: &[Site]) -> f64 {
             parts.push((st.g, st.to));
         }
     }
-    let mut queues: Vec<(usize, Vec<(f64, usize, usize)>, usize)> = parts
+    let mut queues: Vec<(usize, Vec<(f64, usize, usize)>, usize, usize, Option<f64>)> = parts
         .iter()
         .map(|&(g, to)| {
             let own: Vec<usize> = d.of(g).into_iter().filter(|i| !d.rigid.contains(i)).collect();
             let targets: Vec<usize> = d.of(to).into_iter().filter(|i| !d.rigid.contains(i)).collect();
             let have = d.beams.iter().filter(|b| b.group == g && b.kind == BeamKind::Support).count();
-            (g, stop_pairs(d, &own, &targets, 2, SEAL_REACH, false), have)
+            (g, stop_pairs(d, &own, &targets, 2, SEAL_REACH, false), have, SEALS_MAX, None)
         })
         .collect();
+    // then the engine's stops, up to P8's most (50 for the block's 8 nodes): what the block meets
+    // (its carrier and the body), nearest pairs first. A light lump riding as mass (rulebook
+    // P17) has no stops of their own, which held the 2007 Silverado's share at 8.1 % before
+    // (6.9 % without them, the closures' seals at their most)
+    if let Some(site) = sites.iter().find(|st| d.groups[st.g].name == "engine") {
+        let g = site.g;
+        let own: Vec<usize> = d.of(g).into_iter().filter(|i| !d.rigid.contains(i)).take(8).collect();
+        let mut targets: Vec<usize> = d.of(site.to).into_iter().filter(|i| !d.rigid.contains(i)).collect();
+        if site.to != 0 {
+            targets.extend(d.of(0).into_iter().filter(|i| !d.rigid.contains(i)));
+        }
+        let have = d.beams.iter().filter(|b| b.group == g && b.kind == BeamKind::Support).count();
+        queues.push((g, stop_pairs(d, &own, &targets, ENGINE_STOPS_MOST / 8 + 1, 0.6, true), have, ENGINE_STOPS_MOST, Some(1e6)));
+    }
     let mut progress = true;
     while count(d) < want(d) && progress {
         progress = false;
@@ -592,13 +608,13 @@ pub fn support_share(d: &mut Draft, sites: &[Site]) -> f64 {
             if count(d) >= want(d) {
                 break;
             }
-            if queues[k].2 >= SEALS_MAX {
+            if queues[k].2 >= queues[k].3 {
                 continue;
             }
             while !queues[k].1.is_empty() {
                 let (_, f, t) = queues[k].1.remove(0);
-                let twin_full = d.mirror(f).and_then(|mf| queues.iter().position(|q| q.0 == d.nodes[mf].group)).is_some_and(|j| j != k && queues[j].2 >= SEALS_MAX);
-                if !twin_full && support(d, queues[k].0, f, t, None) {
+                let twin_full = d.mirror(f).and_then(|mf| queues.iter().position(|q| q.0 == d.nodes[mf].group)).is_some_and(|j| j != k && queues[j].2 >= queues[j].3);
+                if !twin_full && support(d, queues[k].0, f, t, queues[k].4) {
                     queues[k].2 += 1;
                     progress = true;
                     // `mirror_beams` gives its twin its image later: counted there now, so

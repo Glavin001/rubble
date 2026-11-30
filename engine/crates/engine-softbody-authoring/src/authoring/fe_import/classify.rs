@@ -167,6 +167,27 @@ pub struct Classification {
     pub deck_notes: Vec<String>,
     /// The lumps' bolted parts rule (`classify_parts::lump_bolts_on`).
     pub lump_bolts: bool,
+    /// Light lumps riding as mass on their carrier (rulebook P17, `classify_parts::LIGHT_LUMP_KG`).
+    pub riding: Vec<Riding>,
+}
+
+/// A light lump that rides as mass (rulebook P17): its FE parts (now its carrier's trim), the
+/// carrier group, its mass and centre of mass, its FE join points to the carrier.
+#[derive(Clone, Debug, Serialize)]
+pub struct Riding {
+    pub name: String,
+    #[serde(skip)]
+    pub parts: Vec<usize>,
+    pub carrier: usize,
+    /// Carried by a lump that stays one (its frame takes the mass and moments exactly,
+    /// `mass::lump_frame`), not by a sheet group's nodes (`mass::ride`).
+    pub on_lump: bool,
+    pub kg: f64,
+    #[serde(skip)]
+    pub cg: DVec3,
+    #[serde(skip)]
+    pub joins: Vec<DVec3>,
+    pub why: String,
 }
 
 /// A hints file (`--hints`): every key optional.
@@ -276,6 +297,7 @@ pub fn classify(s: &Summary, hints: &Hints) -> Result<Classification, String> {
     c.components(comps);
     c.lumps();
     c.trim();
+    c.ride_light();
     Ok(c.finish())
 }
 

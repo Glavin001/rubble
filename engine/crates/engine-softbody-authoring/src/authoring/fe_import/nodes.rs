@@ -163,6 +163,36 @@ pub fn fps_in(c: &Cands, seeds: &[DVec3], budget: usize, mirror: bool, allowed: 
     out
 }
 
+/// Which of `seeds` [`fps_in`] takes for a structure of `budget` units (`mirror` as there):
+/// per seed the units it took (0: skipped, within [`MIN_SEP`] of a node taken or past the
+/// budget). The same loop as [`fps_in`]'s seeds (the node-use table, `reduce::node_use`).
+pub fn seed_takes(c: &Cands, seeds: &[DVec3], budget: usize, mirror: bool) -> Vec<usize> {
+    let pts = &c.grid.pts;
+    let mut dist: Vec<f64> = vec![f64::MAX; pts.len()];
+    let mut count = 0usize;
+    let mut out = vec![0usize; seeds.len()];
+    for (k, &sd) in seeds.iter().enumerate() {
+        let sd = if mirror { DVec3::new(sd.x.abs(), sd.y, sd.z) } else { sd };
+        let Some((i, _)) = c.grid.nearest(sd, 0.5) else { continue };
+        let i = i as usize;
+        if (mirror && pts[i].x <= -SNAP) || pts[i].y < GROUND_CLEAR || dist[i] < MIN_SEP || count + 1 > budget {
+            continue;
+        }
+        let q = if mirror && pts[i].x.abs() < SNAP { DVec3::new(0.0, pts[i].y, pts[i].z) } else { pts[i] };
+        let u = if mirror && q.x != 0.0 { 2 } else { 1 };
+        count += u;
+        out[k] = u;
+        let m = DVec3::new(-q.x, q.y, q.z);
+        for (j, p) in pts.iter().enumerate() {
+            let d = p.distance(q).min(if mirror { p.distance(m) } else { f64::MAX });
+            if d < dist[j] {
+                dist[j] = d;
+            }
+        }
+    }
+    out
+}
+
 /// Whether a group is a skinned panel whose nodes stand on its visible face first: a closure
 /// (door, hood, boot lid or tailgate) or a bumper cover (rulebook N6, "Placement").
 pub fn is_panel(kind: Kind, name: &str) -> bool {

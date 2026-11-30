@@ -38,6 +38,19 @@ pub struct GroupRow {
     pub node_kg_max: f64,
 }
 
+/// One body's or frame's nodes by use: its count (rulebook N2), its structure and skin
+/// shares, each seed kind the placement took (units: an off-centre node and its image count
+/// two) and the fill the farthest-point sample placed.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct NodeUse {
+    pub group: String,
+    pub count: usize,
+    pub structure: usize,
+    pub skin: usize,
+    pub fill: usize,
+    pub by: Vec<(String, usize)>,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct Report {
     pub format: u32,
@@ -76,6 +89,8 @@ pub struct Report {
     pub front: Option<super::hardware::FrontReport>,
     /// Each lump's parked sag on its mounts (P16, `lump_sag`).
     pub lump_sag: Vec<super::lump_sag::LumpSag>,
+    /// Where each body's and frame's nodes went, by use (`reduce::node_use`).
+    pub node_use: Vec<NodeUse>,
     /// Failed band rules the hints file waives: (id, quantity, value, band, reason).
     pub waived: Vec<(String, String, String, String, String)>,
     /// Failed band rules nothing waives (the conversion fails on them).
@@ -203,6 +218,7 @@ pub fn report(
         budget: None,
         front: None,
         lump_sag: Vec::new(),
+        node_use: Vec::new(),
         waived: Vec::new(),
         failed: Vec::new(),
     }

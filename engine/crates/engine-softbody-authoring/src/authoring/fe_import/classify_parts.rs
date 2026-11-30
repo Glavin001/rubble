@@ -30,6 +30,24 @@ pub fn lump_bolts_on(hint: bool) -> bool {
     hint || std::env::var("FE_LUMP_BOLTS").is_ok_and(|v| v == "1")
 }
 
+/// A lump lighter than this (kg) that is bolted to the body or the frame and is not in the
+/// front's stack-up ([`Sorter::stack_up`]) carries no node cluster and no mount of its own: it
+/// rides as mass on its carrier's nodes nearest its FE joins, its mass and centre of mass exact
+/// (`mass::ride`; rulebook P17, §12.ad). The five FE models' lumps fall into two sets with a gap
+/// between 22.4 and 28.9 kg: under it batteries (14-21 kg), empty fuel tanks (13-16), a steering
+/// rack (9.6), alternator, A/C compressor, heater, pump (11-14), seat brackets and legs (21-22),
+/// a radiator (11), a seat cushion and an airbag housing (8); over it engines with their
+/// transmissions, cradles, seats with their foam, the HVAC module. At 25 kg over at least two
+/// carrier nodes a lump adds at most 12.5 kg a node, within the heaviest shell nodes the
+/// study's cars build (13-15 kg of dash ballast, study §3), which carry their batteries and
+/// accessories as node weight with no node of their own (study §2.3). `FE_LIGHT_LUMP_KG`
+/// overrides it for measuring (0: every lump keeps its cluster, as before).
+pub const LIGHT_LUMP_KG: f64 = 25.0;
+
+pub fn light_lump_kg() -> f64 {
+    std::env::var("FE_LIGHT_LUMP_KG").ok().and_then(|v| v.parse().ok()).unwrap_or(LIGHT_LUMP_KG)
+}
+
 pub(super) struct Sorter<'a> {
     cx: &'a Ctx<'a>,
     wheels: Vec<WheelDef>,
@@ -43,6 +61,8 @@ pub(super) struct Sorter<'a> {
     lump_bolted: Vec<(Vec<usize>, Vec<usize>)>,
     /// [`lump_bolts_on`].
     pub lump_bolts: bool,
+    /// Light lumps that ride as mass on their carrier ([`light_lump_kg`]).
+    riding: Vec<super::classify::Riding>,
     zf: f64,
     zr: f64,
     w: f64,
@@ -104,7 +124,7 @@ impl<'a> Sorter<'a> {
         let zr = wheels.iter().map(|w| w.centre.z).fold(f64::MAX, f64::min);
         let (w, h) = (m.width_m.max(1.0), m.height_m.max(0.8));
         let cowl_z = windscreen_base(cx.s, w, h, 0.5 * (zf + zr));
-        Sorter { cx, wheels, class, host, reason, groups: Vec::new(), lump_seeds: Vec::new(), lump_bolted: Vec::new(), lump_bolts: false, zf, zr, w, h, cowl_z }
+        Sorter { cx, wheels, class, host, reason, groups: Vec::new(), lump_seeds: Vec::new(), lump_bolted: Vec::new(), lump_bolts: false, riding: Vec::new(), zf, zr, w, h, cowl_z }
     }
 
     fn ext(&self, parts: &[usize]) -> Ext {
@@ -518,6 +538,105 @@ impl<'a> Sorter<'a> {
         }
     }
 
+    /// Whether lump `l` (its parts) is in the front's stack-up: ahead of the engine's front face,
+    /// its box overlapping the engine's across the car and in height, so the front crushes it
+    /// against the engine (a radiator pack in front of the block). Such a lump keeps its cluster
+    /// whatever its mass: its depth stacks up in the crush.
+    fn stack_up(&self, e: &Ext, engine: Option<&Ext>) -> bool {
+        let Some(en) = engine else { return false };
+        let fwd = (self.zf - self.zr).signum();
+        let ahead = fwd * (e.cg.z - if fwd > 0.0 { en.hi.z } else { en.lo.z }) > -super::nodes::LUMP_HALF;
+        let over = |k: usize| e.lo[k] < en.hi[k] && e.hi[k] > en.lo[k];
+        ahead && over(0) && over(1)
+    }
+
+    /// Step 7 (after the trim): every lump group lighter than [`light_lump_kg`] with its trim, out
+    /// of the front's stack-up ([`Sorter::stack_up`]) and fastened (`classify_gear::FASTENINGS`)
+    /// to the body or the frame, rides as mass on that group (rulebook P17): its parts and its
+    /// trim become that group's trim, recorded with their FE join points to it for `mass::ride`,
+    /// and the lump's group is removed.
+    pub fn ride_light(&mut self) {
+        let light = light_lump_kg();
+        let s = self.cx.s;
+        let mut g = 0;
+        while g < self.groups.len() {
+            if self.groups[g].kind != Kind::Lump || self.groups[g].name == "engine" {
+                g += 1;
+                continue;
+            }
+            let parts: Vec<usize> = (0..self.host.len()).filter(|&p| self.host[p] == Host::Group(g)).collect();
+            let e = self.ext(&parts);
+            let engine = self.groups.iter().position(|x| x.name == "engine").map(|k| self.ext(&self.groups[k].parts));
+            if e.m >= light || self.stack_up(&e, engine.as_ref()) {
+                g += 1;
+                continue;
+            }
+            let mut on: Vec<(usize, DVec3)> = Vec::new();
+            for &p in &parts {
+                for &(o, j) in &self.cx.adj[p] {
+                    let jn = &s.model.joins[j];
+                    if parts.contains(&o) || !super::classify_gear::FASTENINGS.contains(&jn.kind.as_str()) {
+                        continue;
+                    }
+                    let Host::Group(t) = self.host[o] else { continue };
+                    let sheet = matches!(self.groups[t].kind, Kind::Body | Kind::Frame) && matches!(self.class[o], Some(Class::Body | Class::Frame));
+                    // or a lump that stays one (heavier than `light`, the engine): its trim
+                    let lump = t != g && self.groups[t].kind == Kind::Lump && (self.groups[t].name == "engine" || self.ext(&(0..self.host.len()).filter(|&p| self.host[p] == Host::Group(t)).collect::<Vec<_>>()).m >= light);
+                    if sheet || lump {
+                        on.extend(jn.points_m.iter().map(|q| (t, DVec3::from_array(*q))));
+                    }
+                }
+            }
+            // the body or frame first, else the lump, with the most join points (ties: the lower group)
+            let rank = |t: usize| (matches!(self.groups[t].kind, Kind::Body | Kind::Frame), on.iter().filter(|x| x.0 == t).count(), std::cmp::Reverse(t));
+            let Some(t) = (0..self.groups.len()).filter(|&t| on.iter().any(|x| x.0 == t)).max_by_key(|&t| rank(t)) else {
+                g += 1;
+                continue;
+            };
+            let on_lump = self.groups[t].kind == Kind::Lump;
+            let joins: Vec<DVec3> = on.iter().filter(|x| x.0 == t).map(|x| x.1).collect();
+            let name = self.groups[g].name.clone();
+            let why = if on_lump {
+                format!(
+                    "a {:.1} kg lump with its trim (under {light} kg, out of the front's stack-up) fastened to the lump {} at {} FE join points: its trim, in its frame's mass and moments exactly (rulebook P17; was group {name})",
+                    e.m,
+                    self.groups[t].name,
+                    joins.len()
+                )
+            } else {
+                format!(
+                    "a {:.1} kg lump with its trim (under {light} kg, out of the front's stack-up) fastened to the {} at {} FE join points: rides as mass on its nodes nearest those joins, mass and centre of mass exact (rulebook P17; was group {name})",
+                    e.m,
+                    self.groups[t].name,
+                    joins.len()
+                )
+            };
+            let t2 = if t > g { t - 1 } else { t };
+            for &p in &parts {
+                self.class[p] = Some(Class::Trim);
+                self.reason[p] = why.clone();
+            }
+            // the group goes: every host index past it moves down one
+            for h in self.host.iter_mut() {
+                match *h {
+                    Host::Group(k) if k == g => *h = Host::Group(t2),
+                    Host::Group(k) if k > g => *h = Host::Group(k - 1),
+                    _ => {}
+                }
+            }
+            self.groups.remove(g);
+            for x in self.groups.iter_mut() {
+                x.mirror = x.mirror.and_then(|m| if m == g { None } else if m > g { Some(m - 1) } else { Some(m) });
+            }
+            for r in self.riding.iter_mut() {
+                if r.carrier > g {
+                    r.carrier -= 1;
+                }
+            }
+            self.riding.push(super::classify::Riding { name, parts, carrier: t2, on_lump, kg: e.m, cg: e.cg, joins, why });
+        }
+    }
+
     /// Step 6: trim is carried by the group fewest joins away.
     pub fn trim(&mut self) {
         let n = self.class.len();
@@ -642,7 +761,7 @@ impl<'a> Sorter<'a> {
                 Decision { id: fp.id, name: fp.name.clone(), class: self.class[p].unwrap_or(Class::Trim), host, kg: kg_of(fp), reason: self.reason[p].clone() }
             })
             .collect();
-        Classification { lump_bolts: self.lump_bolts, groups: self.groups, wheels, host: self.host, decisions, zf: self.zf, zr: self.zr, width: self.w, height: self.h, body_on_frame, deck_notes }
+        Classification { lump_bolts: self.lump_bolts, riding: self.riding, groups: self.groups, wheels, host: self.host, decisions, zf: self.zf, zr: self.zr, width: self.w, height: self.h, body_on_frame, deck_notes }
     }
 
     /// A body on a ladder frame (rulebook §12.t), from the data: a frame group, the cab bolted

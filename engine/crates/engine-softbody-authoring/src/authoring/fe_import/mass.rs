@@ -59,6 +59,225 @@ pub struct MassReport {
     pub wheel_kg: Vec<f64>,
     /// Each lump's frame (module docs).
     pub lumps: Vec<LumpFrame>,
+    /// Each light lump riding as mass ([`ride`]).
+    pub riding: Vec<RideRow>,
+}
+
+/// A light lump riding as mass on its carrier's nodes ([`ride`]): where its mass went and the
+/// error in its own second moments that this adds (the car's inertia error is the report's).
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct RideRow {
+    pub name: String,
+    pub carrier: String,
+    pub kg: f64,
+    /// The nodes carrying it and the mass each takes (kg).
+    pub nodes: Vec<(String, f64)>,
+    /// The centre of mass error (mm; to rounding when exact).
+    pub cg_error_mm: f64,
+    /// Its own inertia about its centre (kg m², xx yy zz): the FE nodes' and the carrier nodes'.
+    pub inertia_fe: [f64; 3],
+    pub inertia_nodes: [f64; 3],
+    /// What the difference is of the whole car's inertia about its centre (relative).
+    pub inertia_share_car: [f64; 3],
+}
+
+/// The most carrier nodes a riding lump's candidates grow to while its centre of mass lies
+/// outside their span, and how many nearest its centre each round adds.
+pub const RIDE_NODES_MOST: usize = 48;
+pub const RIDE_STEP: usize = 8;
+
+/// A light lump's mass on its carrier's nodes (rulebook P17). Candidates: the carrier node
+/// nearest each cluster of its FE joins (within 0.15 m) and the [`RIDE_STEP`] nearest its centre
+/// of mass, [`RIDE_STEP`] more each round until its centre lies in their span. Weights w ≥ 0 with
+/// Σ w = M and Σ w p = M c (mass and centre exact) that add the least second moment about the
+/// centre, Σ w |p − c|² ([`least_moment`]: the inertia it adds is as near the lump's own as the
+/// nodes allow).
+fn ride(s: &Summary, d: &Draft, set: &[usize], r: &super::classify::Riding) -> Result<(Vec<(usize, f64)>, RideRow), String> {
+    let mut pts: Vec<(DVec3, f64)> = Vec::new();
+    for &pi in &r.parts {
+        for i in s.part_nodes(pi) {
+            if s.mass(i) > 0.0 {
+                pts.push((s.pos(i), s.mass(i)));
+            }
+        }
+    }
+    let m: f64 = pts.iter().map(|x| x.1).sum();
+    if m <= 0.0 || set.is_empty() {
+        return Err(format!("riding lump {}: no mass or no carrier nodes", r.name));
+    }
+    let c = pts.iter().map(|(p, w)| *p * *w).sum::<DVec3>() / m;
+    let mut chosen: Vec<usize> = Vec::new();
+    for j in super::hardware::cluster(&r.joins, 0.15) {
+        let i = nearest(d, set, j);
+        if !chosen.contains(&i) {
+            chosen.push(i);
+        }
+    }
+    let mut by_c: Vec<usize> = set.to_vec();
+    by_c.sort_by(|&a, &b| d.p(a).distance(c).total_cmp(&d.p(b).distance(c)).then(a.cmp(&b)));
+    let mut next = by_c.into_iter();
+    let w = loop {
+        // the candidates' nearest RIDE_STEP to the centre more each round
+        for _ in 0..RIDE_STEP {
+            if let Some(i) = next.find(|i| !chosen.contains(i)) {
+                chosen.push(i);
+            }
+        }
+        if let Some(w) = least_moment(d, &chosen, c, m).or_else(|| exact_weights(d, &chosen, c, m)) {
+            break w;
+        }
+        if chosen.len() >= RIDE_NODES_MOST.min(set.len()) {
+            return Err(format!("riding lump {}: its centre of mass is outside its {} nearest carrier nodes' span", r.name, chosen.len()));
+        }
+    };
+    let got: Vec<(usize, f64)> = chosen.iter().copied().zip(w).filter(|x| x.1 > 0.0).collect();
+    let mc = got.iter().map(|&(i, w)| d.p(i) * w).sum::<DVec3>() / m;
+    let inertia = |v: &mut dyn Iterator<Item = (DVec3, f64)>| {
+        let mut out = [0.0; 3];
+        for (p, w) in v {
+            let q = p - c;
+            out[0] += w * (q.y * q.y + q.z * q.z);
+            out[1] += w * (q.x * q.x + q.z * q.z);
+            out[2] += w * (q.x * q.x + q.y * q.y);
+        }
+        out
+    };
+    let ife = inertia(&mut pts.iter().copied());
+    let ino = inertia(&mut got.iter().map(|&(i, w)| (d.p(i), w)));
+    let car = s.model.mass.inertia_kgm2;
+    let row = RideRow {
+        name: r.name.clone(),
+        carrier: d.groups[r.carrier].name.clone(),
+        kg: m,
+        nodes: got.iter().map(|&(i, w)| (d.nodes[i].name.clone(), w)).collect(),
+        cg_error_mm: 1e3 * mc.distance(c),
+        inertia_fe: ife,
+        inertia_nodes: ino,
+        inertia_share_car: [(ino[0] - ife[0]) / car.xx.max(1e-9), (ino[1] - ife[1]) / car.yy.max(1e-9), (ino[2] - ife[2]) / car.zz.max(1e-9)],
+    };
+    Ok((got, row))
+}
+
+/// The linear programme min Σ w |p − c|² over w ≥ 0 with Σ w = m, Σ w (p − c) = 0 on `nodes`: its
+/// optimum is a basic solution on at most four nodes, so every four of them is solved and the
+/// feasible one of least moment kept (ties: the first in order). None when no four span `c`
+/// (all coplanar with it, or `c` outside their hull).
+fn least_moment(d: &Draft, nodes: &[usize], c: DVec3, m: f64) -> Option<Vec<f64>> {
+    let k = nodes.len();
+    let q: Vec<DVec3> = nodes.iter().map(|&i| d.p(i) - c).collect();
+    let mut best: Option<(f64, [usize; 4], [f64; 4])> = None;
+    for a in 0..k {
+        for b in a + 1..k {
+            for e in b + 1..k {
+                for f in e + 1..k {
+                    let ix = [a, b, e, f];
+                    // rows 1, x, y, z; columns the four nodes
+                    let mut g = [[0.0f64; 4]; 4];
+                    for (col, &j) in ix.iter().enumerate() {
+                        g[0][col] = 1.0;
+                        g[1][col] = q[j].x;
+                        g[2][col] = q[j].y;
+                        g[3][col] = q[j].z;
+                    }
+                    let Some(w) = solve4(g, [m, 0.0, 0.0, 0.0]) else { continue };
+                    if w.iter().any(|&x| x < -1e-9 * m) {
+                        continue;
+                    }
+                    let cost: f64 = ix.iter().zip(&w).map(|(&j, &x)| x.max(0.0) * q[j].length_squared()).sum();
+                    if best.is_none_or(|bb| cost < bb.0 - 1e-12) {
+                        best = Some((cost, ix, w));
+                    }
+                }
+            }
+        }
+    }
+    let (_, ix, w) = best?;
+    let mut out = vec![0.0; k];
+    for (&j, &x) in ix.iter().zip(&w) {
+        out[j] = x.max(0.0);
+    }
+    // the clamp of rounding negatives keeps the total exact
+    let sum: f64 = out.iter().sum();
+    Some(out.into_iter().map(|x| x * m / sum).collect())
+}
+
+/// Weights w ≥ 0 on `nodes` with Σ w = m and Σ w (p - c) = 0, the least-squares nearest to the
+/// uniform m / k: the equality-constrained solution, its negative weights fixed at 0 and the
+/// rest solved again (an active set). None when no such weights exist on these nodes.
+fn exact_weights(d: &Draft, nodes: &[usize], c: DVec3, m: f64) -> Option<Vec<f64>> {
+    let k = nodes.len();
+    let mut free: Vec<bool> = vec![true; k];
+    for _ in 0..=k {
+        let idx: Vec<usize> = (0..k).filter(|&j| free[j]).collect();
+        if idx.is_empty() {
+            return None;
+        }
+        // rows: 1, x - cx, y - cy, z - cz; w = w0 + Aᵀ λ with (A Aᵀ) λ = b - A w0
+        let w0 = m / idx.len() as f64;
+        let rows = |j: usize| {
+            let q = d.p(nodes[j]) - c;
+            [1.0, q.x, q.y, q.z]
+        };
+        let mut g = [[0.0f64; 4]; 4];
+        let mut rhs = [m, 0.0, 0.0, 0.0];
+        for &j in &idx {
+            let a = rows(j);
+            for r in 0..4 {
+                rhs[r] -= a[r] * w0;
+                for t in 0..4 {
+                    g[r][t] += a[r] * a[t];
+                }
+            }
+        }
+        let lam = solve4(g, rhs)?;
+        let mut w = vec![0.0; k];
+        let mut neg = false;
+        for &j in &idx {
+            let a = rows(j);
+            w[j] = w0 + (0..4).map(|r| a[r] * lam[r]).sum::<f64>();
+            if w[j] < -1e-9 * m {
+                neg = true;
+            }
+        }
+        if !neg {
+            // the constraints hold to rounding (checked: the system may be singular)
+            let sum: f64 = w.iter().sum();
+            let mom = (0..k).map(|j| (d.p(nodes[j]) - c) * w[j]).sum::<DVec3>();
+            if (sum - m).abs() <= 1e-9 * m && mom.length() <= 1e-9 * m {
+                return Some(w.into_iter().map(|x| x.max(0.0)).collect());
+            }
+            return None;
+        }
+        // fix the most negative at 0 and solve the rest again
+        let worst = idx.iter().copied().min_by(|&a, &b| w[a].total_cmp(&w[b])).unwrap();
+        free[worst] = false;
+    }
+    None
+}
+
+/// A 4 x 4 symmetric system by Gaussian elimination with partial pivoting; None when singular.
+fn solve4(mut a: [[f64; 4]; 4], mut b: [f64; 4]) -> Option<[f64; 4]> {
+    let scale = a.iter().flatten().fold(0.0f64, |x, y| x.max(y.abs())).max(1e-30);
+    for col in 0..4 {
+        let p = (col..4).max_by(|&i, &j| a[i][col].abs().total_cmp(&a[j][col].abs()))?;
+        if a[p][col].abs() < 1e-12 * scale {
+            return None;
+        }
+        a.swap(col, p);
+        b.swap(col, p);
+        for r in col + 1..4 {
+            let f = a[r][col] / a[col][col];
+            for t in col..4 {
+                a[r][t] -= f * a[col][t];
+            }
+            b[r] -= f * b[col];
+        }
+    }
+    let mut x = [0.0; 4];
+    for r in (0..4).rev() {
+        x[r] = (b[r] - (r + 1..4).map(|t| a[r][t] * x[t]).sum::<f64>()) / a[r][r];
+    }
+    Some(x)
 }
 
 /// An axis whose corners fall within this share of its extent takes no axis nodes.
@@ -235,7 +454,19 @@ pub fn assign(s: &Summary, cls: &Classification, d: &mut Draft) -> Result<MassRe
         .collect();
     let mut add = vec![0.0f64; d.nodes.len()];
     let mut wheel = vec![0.0f64; cls.wheels.len()];
+    // the light lumps ride as mass (rulebook P17, [`ride`]): their parts are not lumped node by node
+    let riding: std::collections::HashSet<usize> = cls.riding.iter().flat_map(|r| r.parts.iter().copied()).collect();
+    let mut rides = Vec::new();
+    let mut ride_add: Vec<(usize, f64)> = Vec::new();
+    for r in cls.riding.iter().filter(|r| !r.on_lump) {
+        let (w, row) = ride(s, d, &sets[r.carrier], r)?;
+        ride_add.extend(w);
+        rides.push(row);
+    }
     for (pi, h) in cls.host.iter().enumerate() {
+        if riding.contains(&pi) {
+            continue;
+        }
         let set: &[usize] = match *h {
             Host::Group(g) if is_lump[g] => continue,
             Host::Group(g) => &sets[g],
@@ -327,6 +558,11 @@ pub fn assign(s: &Summary, cls: &Classification, d: &mut Draft) -> Result<MassRe
         rep.topped_up.push((d.nodes[i].name.clone(), need));
     }
     super::symmetry::masses(d);
+    // the riding lumps after the mirror pairs' means: a battery on one side keeps its own centre
+    // of mass, as its cluster did (rulebook P17)
+    for (i, m) in ride_add {
+        d.nodes[i].mass += m;
+    }
     for (w, wd) in cls.wheels.iter().enumerate() {
         if wheel[w] <= 0.0 {
             return Err(format!("wheel {}: no tyre or rim found in its cylinder", wd.name));
@@ -335,6 +571,7 @@ pub fn assign(s: &Summary, cls: &Classification, d: &mut Draft) -> Result<MassRe
     let centres = super::wheels::centres(cls);
     rep.wheel_kg = wheel.clone();
     rep.lumps = frames;
+    rep.riding = rides;
     rep.summary_kg = s.node_mass_total();
     rep.nodes_kg = d.nodes.iter().map(|n| n.mass).sum();
     rep.wheels_kg = wheel.iter().sum();
