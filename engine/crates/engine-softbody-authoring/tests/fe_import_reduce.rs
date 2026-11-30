@@ -816,3 +816,88 @@ fn the_cabin_holds_from_the_firewall_and_y5_holds() {
     assert_eq!(y5.len(), 1);
     assert_eq!(y5[0].pass, Some(true));
 }
+
+/// The box car with a bumper at each end, each a steel beam bolted to the rails and a plastic
+/// cover ahead of (behind) it, a foam absorber between the two joined to the beam only, and a
+/// tow-hook bracket behind (ahead of) the beam joined to it: parts by kind and material set
+/// here (no real model's data).
+fn with_bumpers() -> Summary {
+    let s = with_parts(
+        &[
+            (9401, "front bumper beam", 6.0, [-0.60, 0.30, 1.00], [0.60, 0.36, 1.00]),
+            (9402, "front bumper cover", 4.0, [-0.80, 0.20, 1.10], [0.80, 0.50, 1.10]),
+            (9403, "front foam absorber", 1.5, [-0.55, 0.33, 1.01], [0.55, 0.33, 1.06]),
+            (9404, "front tow hook bracket", 0.5, [-0.10, 0.31, 0.93], [0.10, 0.31, 0.97]),
+            (9411, "rear bumper beam", 6.0, [-0.60, 0.30, -3.65], [0.60, 0.36, -3.65]),
+            (9412, "rear bumper cover", 4.0, [-0.80, 0.20, -3.75], [0.80, 0.50, -3.75]),
+            (9413, "rear foam absorber", 1.5, [-0.55, 0.33, -3.66], [0.55, 0.33, -3.71]),
+            (9414, "rear tow hook bracket", 0.5, [-0.10, 0.31, -3.58], [0.10, 0.31, -3.62]),
+        ],
+        &[
+            (9401, 101, "rigid_body", [0.45, 0.31, 0.95]),
+            (9401, 102, "rigid_body", [-0.45, 0.31, 0.95]),
+            (9402, 9401, "rigid_body", [0.0, 0.33, 1.05]),
+            (9403, 9401, "tied_contact", [0.0, 0.33, 1.01]),
+            (9404, 9401, "rigid_body", [0.0, 0.31, 0.97]),
+            (9411, 103, "rigid_body", [0.55, 0.31, -3.60]),
+            (9411, 104, "rigid_body", [-0.55, 0.31, -3.60]),
+            (9412, 9411, "rigid_body", [0.0, 0.33, -3.70]),
+            (9413, 9411, "tied_contact", [0.0, 0.33, -3.66]),
+            (9414, 9411, "rigid_body", [0.0, 0.31, -3.62]),
+        ],
+    );
+    let mut model = s.model.clone();
+    for p in model.parts.iter_mut() {
+        if p.name.ends_with("bumper cover") {
+            // a plastic sheet (polypropylene): not a metal shell, so a cover
+            let mut m = p.mat();
+            (m.model, m.density, m.e_pa, m.yield_pa, m.flow_pa) = ("PIECEWISE_LINEAR_PLASTICITY".into(), Some(950.0), Some(1.5e9), Some(2.0e7), None);
+            p.material = Some(m);
+            p.thickness_m = Some(0.003);
+        }
+        if p.name.ends_with("foam absorber") {
+            p.kind = "solid".into();
+            let mut m = p.mat();
+            (m.model, m.density, m.e_pa, m.yield_pa, m.flow_pa) = ("LOW_DENSITY_FOAM".into(), Some(30.0), Some(1e7), None, None);
+            p.material = Some(m);
+        }
+    }
+    let mut out = Summary::new(model, s.nodes.clone(), s.tris.clone()).unwrap();
+    out.welds = s.welds.clone();
+    out
+}
+
+/// Rulebook §12.af: trim at a car's end. A trim part whose carrier fewest joins away is a
+/// bumper beam rides the end's cover when it lies out past the beam's outer wall (its FE nodes'
+/// mass-weighted mean lead past the beam's front-most steel in their lateral strip, behind its
+/// rear-most at the rear): the foam absorbers ride the covers, the tow-hook brackets behind
+/// (ahead of) the beams stay on them, and each part's mass lands on the one group that carries it.
+#[test]
+fn a_trim_piece_ahead_of_a_bumper_beam_rides_the_cover() {
+    use fe_import::classify::{classify, Hints, Host, Kind};
+    let s = with_bumpers();
+    let c = classify(&s, &Hints::default()).unwrap();
+    let group = |id: i64| match c.host[s.part_index[&id]] {
+        Host::Group(g) => c.groups[g].name.clone(),
+        h => format!("{h:?}"),
+    };
+    for (end, beam, cover, foam, hook) in [("F", 9401, 9402, 9403, 9404), ("R", 9411, 9412, 9413, 9414)] {
+        assert_eq!(group(beam), format!("bumper_beam_{end}"), "the beam");
+        assert_eq!(group(cover), format!("bumper_{end}"), "the cover");
+        let d = &c.decisions[s.part_index[&foam]];
+        println!("{} -> {}: {}", d.name, d.host, d.reason);
+        assert_eq!(group(foam), format!("bumper_{end}"), "the foam ahead of the beam is the car's face: {}", d.reason);
+        assert!(d.reason.contains("12.af"), "{}", d.reason);
+        assert_eq!(group(hook), format!("bumper_beam_{end}"), "the bracket behind the beam's outer wall stays on it");
+    }
+    // every part's mass on the one group that carries it
+    for (g, gr) in c.groups.iter().enumerate() {
+        if matches!(gr.kind, Kind::Hub(_)) {
+            continue;
+        }
+        let hosted: f64 = (0..s.model.parts.len()).filter(|&p| c.host[p] == Host::Group(g)).map(|p| s.model.parts[p].total_kg()).sum();
+        assert!((hosted - gr.mass_kg).abs() < 1e-9, "{}: {} against {}", gr.name, gr.mass_kg, hosted);
+    }
+    let cover = c.groups.iter().find(|g| g.name == "bumper_F").unwrap();
+    assert!(cover.mass_kg >= 4.0 + 1.5 - 1e-9, "the foam's mass on the cover: {}", cover.mass_kg);
+}

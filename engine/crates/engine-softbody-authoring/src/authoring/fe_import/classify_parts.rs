@@ -694,6 +694,9 @@ impl<'a> Sorter<'a> {
             }
             true
         };
+        // a bumper beam's walls (`bumper::Wall`), made when trim first lands on the beam
+        let mut walls: std::collections::HashMap<usize, super::bumper::Wall> = Default::default();
+        let face_off = std::env::var("FE_TRIM_FACE").is_ok_and(|v| v == "0");
         for p in 0..n {
             if self.class[p].is_some() {
                 continue;
@@ -713,6 +716,34 @@ impl<'a> Sorter<'a> {
                     };
                     self.host[p] = hst;
                     self.reason[p] = format!("trim: carried by {nm} ({h} joins away)");
+                    // trim at a car's end (rulebook §12.af): trim whose carrier fewest joins away
+                    // is a bumper beam, lying out past the beam's outer wall (its FE nodes' mass-
+                    // weighted mean lead past the beam's own front-most steel in their lateral strip,
+                    // behind its rear-most for a rear beam: `bumper::lead_past_beam`), is the car's face there
+                    // and rides the end's cover when the car has one: the cover is the surface
+                    // there, with its skin nodes on it; on the beam's frame it led the beam's nodes
+                    // into the wall (the 2012 Camry's foam absorber 88 mm, 5-15 cm ahead of them)
+                    if pr < 6 && super::bumper::is_beam(&nm) && !face_off {
+                        let cover = super::bumper::cover_name(&nm).and_then(|c| self.groups.iter().position(|x| x.name == c && x.kind == Kind::Bumper));
+                        if let Some(cv) = cover {
+                            let front = nm.ends_with('F');
+                            let wall = walls.entry(g).or_insert_with(|| super::bumper::Wall::new(s, &self.groups[g].parts, front));
+                            let lead = super::bumper::lead_past_beam(s, wall, p);
+                            if std::env::var("FE_CLASS_DEBUG").is_ok() {
+                                eprintln!("trim on {nm}: {} {:.2} kg, mean lead past its wall {:?}", s.model.parts[p].name, s.model.parts[p].total_kg(), lead);
+                            }
+                            if let Some(lead) = lead.filter(|&l| l > 0.0) {
+                                self.host[p] = Host::Group(cv);
+                                self.reason[p] = format!(
+                                    "trim joined to {nm} ({h} joins away), {:.0} mm (mean) {} the beam's {} wall: the car's face, carried by the cover {} (rulebook §12.af)",
+                                    lead * 1e3,
+                                    if front { "ahead of" } else { "behind" },
+                                    if front { "front" } else { "rear" },
+                                    self.groups[cv].name
+                                );
+                            }
+                        }
+                    }
                 }
                 None => {
                     self.host[p] = Host::Nearest;
