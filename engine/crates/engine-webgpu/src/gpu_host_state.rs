@@ -138,6 +138,11 @@ impl WgpuSim {
         &self.bufs[11]
     }
 
+    /// Persistent solver contact points (`gSolverPoints`, 64 B/contact, valid with `ContactStorage::Persistent`).
+    pub fn solver_points_buffer(&self) -> &wgpu::Buffer {
+        &self.bufs[27]
+    }
+
     /// The rigid scene at this moment as a portable World's rigid part
     /// (`engine_exec::world_portable`): its header and the blobs `bodies`,
     /// `bodies_previous`, `colliders`, `hulls` (the arena's records up to the last one

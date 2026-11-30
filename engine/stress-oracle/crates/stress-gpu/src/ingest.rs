@@ -60,9 +60,9 @@ pub struct EngineBuffers<'a> {
     pub counters: &'a wgpu::Buffer,
 }
 
-const BINDINGS: [Binding; 15] = [
+const BINDINGS: [Binding; 17] = [
     Binding::Uniform,   // params
-    Binding::Storage,   // contacts
+    Binding::Storage,   // contacts (canonical)
     Binding::Storage,   // colliders
     Binding::Storage,   // bodies (substep end)
     Binding::StorageRw, // start bodies
@@ -76,6 +76,8 @@ const BINDINGS: [Binding; 15] = [
     Binding::StorageRw, // scan blocks (per 1024 chunks)
     Binding::StorageRw, // the quiet gate's sizes (`merge_gated`: the fracture's)
     Binding::Storage,   // awake body indices (`gAwakeList`)
+    Binding::Storage,   // persistent contact meta (`e.contacts`)
+    Binding::Storage,   // persistent solver points (`gSolverPoints`)
 ];
 
 const BODY_BYTES: u64 = 112;
@@ -95,6 +97,7 @@ pub struct EngineIngest {
     prep_awake: Kernel,
     copy_awake: Kernel,
     rows: Kernel,
+    rows_persistent: Kernel,
     clear: Kernel,
     count: Kernel,
     scan: Kernel,
@@ -167,6 +170,7 @@ impl EngineIngest {
             prep_awake: k("ingest_prep_awake"),
             copy_awake: k("ingest_copy_awake"),
             rows: k("ingest_rows"),
+            rows_persistent: k("ingest_rows_persistent"),
             clear: k("ingest_clear"),
             count: k("ingest_count"),
             scan: k("ingest_scan"),
@@ -197,8 +201,8 @@ impl EngineIngest {
 
     /// The bind groups of `kernels` over `params` (made by `make` on a miss), cached by `key` and
     /// every buffer bound.
-    fn binds(&self, gpu: &Gpu, kernels: &[&Kernel], key: [u32; 5], e: &EngineBuffers, gate: &wgpu::Buffer, awake: &wgpu::Buffer, make: impl FnOnce() -> IngestParams) -> Vec<wgpu::BindGroup> {
-        let buffers: Vec<wgpu::Buffer> = [e.contacts, e.colliders, e.bodies, &self.start_bodies, e.counters, &self.collider_info, &self.records, &self.sort, &self.manifolds, &self.counts, &self.row_counts, &self.scan_blocks, gate, awake]
+    fn binds(&self, gpu: &Gpu, kernels: &[&Kernel], key: [u32; 5], e: &EngineBuffers, gate: &wgpu::Buffer, awake: &wgpu::Buffer, solver_points: &wgpu::Buffer, make: impl FnOnce() -> IngestParams) -> Vec<wgpu::BindGroup> {
+        let buffers: Vec<wgpu::Buffer> = [e.contacts, e.colliders, e.bodies, &self.start_bodies, e.counters, &self.collider_info, &self.records, &self.sort, &self.manifolds, &self.counts, &self.row_counts, &self.scan_blocks, gate, awake, solver_points]
             .into_iter()
             .cloned()
             .collect();
@@ -210,7 +214,7 @@ impl EngineIngest {
             return binds;
         }
         let params = gpu.uniform("ingest params", &make());
-        let binds: Vec<wgpu::BindGroup> = kernels.iter().map(|k| self.bind(gpu, k, &params, e, gate, awake)).collect();
+        let binds: Vec<wgpu::BindGroup> = kernels.iter().map(|k| self.bind(gpu, k, &params, e, gate, awake, solver_points)).collect();
         cache.insert(0, Cached { key, buffers, binds: binds.clone() });
         cache.truncate(CACHED);
         binds
@@ -273,8 +277,8 @@ impl EngineIngest {
         gpu.write_buffer(&self.collider_info, 0, bytemuck::cast_slice(table(colliders)));
     }
 
-    fn bind(&self, gpu: &Gpu, kernel: &Kernel, params: &wgpu::Buffer, e: &EngineBuffers, gate: &wgpu::Buffer, awake: &wgpu::Buffer) -> wgpu::BindGroup {
-        gpu.bind(&kernel.group, &[params, e.contacts, e.colliders, e.bodies, &self.start_bodies, e.counters, &self.collider_info, &self.records, &self.sort, &self.manifolds, &self.counts, &self.row_counts, &self.scan_blocks, gate, awake])
+    fn bind(&self, gpu: &Gpu, kernel: &Kernel, params: &wgpu::Buffer, e: &EngineBuffers, gate: &wgpu::Buffer, awake: &wgpu::Buffer, solver_points: &wgpu::Buffer) -> wgpu::BindGroup {
+        gpu.bind(&kernel.group, &[params, e.contacts, e.colliders, e.bodies, &self.start_bodies, e.counters, &self.collider_info, &self.records, &self.sort, &self.manifolds, &self.counts, &self.row_counts, &self.scan_blocks, gate, awake, e.contacts, solver_points])
     }
 
     /// The frame's start: the engine's bodies as they are now (closing speeds use them).
@@ -297,7 +301,7 @@ impl EngineIngest {
             self.begin_frame_live(encoder, e, live_bodies);
             return;
         }
-        let binds = self.binds(gpu, &[&self.prep_awake, &self.copy_awake], [2, 0, 0, 0, 0], e, &self.no_gate, awake_list, || self.params(0, 0, 0.0));
+        let binds = self.binds(gpu, &[&self.prep_awake, &self.copy_awake], [2, 0, 0, 0, 0], e, &self.no_gate, awake_list, &self.no_awake, || self.params(0, 0, 0.0));
         {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("ingest prep awake"), timestamp_writes: None });
             pass.set_pipeline(&self.prep_awake.pipeline);
@@ -330,9 +334,23 @@ impl EngineIngest {
     /// One engine substep's rows (the step just encoded or submitted before this):
     /// its records, at slot `substep`, dispatched indirectly over live `contact_count`.
     pub fn substep(&self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder, e: &EngineBuffers, row_offset: u32, substep: u32, h: f64) {
+        self.substep_inner(gpu, encoder, e, None, row_offset, substep, h);
+    }
+
+    /// Same as [`Self::substep`] for worlds using `ContactStorage::Persistent` (`e.contacts`
+    /// holds 32 B `ContactMeta`, `solver_points` holds 64 B `SolverPoint`).
+    pub fn substep_persistent(&self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder, e: &EngineBuffers, solver_points: &wgpu::Buffer, row_offset: u32, substep: u32, h: f64) {
+        self.substep_inner(gpu, encoder, e, Some(solver_points), row_offset, substep, h);
+    }
+
+    fn substep_inner(&self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder, e: &EngineBuffers, solver_points: Option<&wgpu::Buffer>, row_offset: u32, substep: u32, h: f64) {
         assert!(substep < self.max_substeps, "ingest: {substep} substeps, room for {}", self.max_substeps);
-        let key = [0, row_offset, substep, (h as f32).to_bits(), 0];
-        let binds = self.binds(gpu, &[&self.prep_rows, &self.rows], key, e, &self.no_gate, &self.no_awake, || self.params(row_offset, substep, h));
+        let (rows_kernel, mode_key, sp_buf) = match solver_points {
+            Some(sp) => (&self.rows_persistent, 3u32, sp),
+            None => (&self.rows, 0u32, &self.no_awake),
+        };
+        let key = [mode_key, row_offset, substep, (h as f32).to_bits(), 0];
+        let binds = self.binds(gpu, &[&self.prep_rows, rows_kernel], key, e, &self.no_gate, &self.no_awake, sp_buf, || self.params(row_offset, substep, h));
         {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("ingest prep rows"), timestamp_writes: None });
             pass.set_pipeline(&self.prep_rows.pipeline);
@@ -342,7 +360,7 @@ impl EngineIngest {
         encoder.copy_buffer_to_buffer(&self.row_counts, 512 * 4, &self.indirect, 0, 12);
         {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("ingest rows"), timestamp_writes: None });
-            pass.set_pipeline(&self.rows.pipeline);
+            pass.set_pipeline(&rows_kernel.pipeline);
             pass.set_bind_group(0, &binds[1], &[]);
             pass.dispatch_workgroups_indirect(&self.indirect, 0);
         }
@@ -400,7 +418,7 @@ impl EngineIngest {
         let sizes = [groups(2 * n, 64), 0, groups(n, 1024), 1, groups(n, 64), 0, groups(n, 64)];
         // The gate's slots of each pass (`coupling.slang` `GATE_IG_*`).
         let slots = [2u64, 3, 4, 5, 6, 3, 6];
-        let binds = self.binds(gpu, &kernels, [1, gate.map_or(0, |g| 1 + g.2), record_count, 0, substeps], e, gate.map_or(&self.no_gate, |g| g.0), &self.no_awake, || params);
+        let binds = self.binds(gpu, &kernels, [1, gate.map_or(0, |g| 1 + g.2), record_count, 0, substeps], e, gate.map_or(&self.no_gate, |g| g.0), &self.no_awake, &self.no_awake, || params);
         {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("ingest prep merge"), timestamp_writes: None });
             pass.set_pipeline(&self.prep_merge.pipeline);

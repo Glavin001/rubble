@@ -51,7 +51,23 @@ struct EngineCollider
     float4 params;
 };
 
-// An engine contact row (engine-schema `Contact`, 128 B).
+// Persistent contact storage (`ContactStorage::Persistent`):
+// 32 B ContactMeta in `contacts` (binding 15) + 64 B SolverPoint in `solver_points` (binding 16).
+struct PersistentContactMeta
+{
+    uint4 ids;        // colliderA, colliderB, featureId, generation
+    float4 normal_f;  // normal.xyz, friction
+};
+
+struct PersistentSolverPoint
+{
+    float4 anchor_a_c0n;
+    float4 anchor_b_c0t1;
+    float4 lambda_c0t2;
+    float4 penalty_tag; // penalty.xyz, pairAndStick (asfloat)
+};
+
+// Per contact row, 128 B canonical (`ContactStorage::Canonical`).
 struct EngineContactRow
 {
     uint4 ids;               // collider a, collider b, feature, alive
@@ -122,6 +138,9 @@ struct Record
 [[vk::binding(13, 0)]] RWStructuredBuffer<uint> gate;
 // Engine's awake body indices from the previous step (`gAwakeList`, length `counters[0]`).
 [[vk::binding(14, 0)]] StructuredBuffer<uint> awake_list;
+// Persistent contact storage (`ContactStorage::Persistent`): 32 B meta + 64 B solver points.
+[[vk::binding(15, 0)]] StructuredBuffer<PersistentContactMeta> contact_meta;
+[[vk::binding(16, 0)]] StructuredBuffer<PersistentSolverPoint> solver_points;
 
 // Whether record `slot` belongs to a row of its substep (rows past the substep's count are
 // neither written nor read).
@@ -279,6 +298,76 @@ void ingest_rows(uint3 id: SV_DispatchThreadID)
         r.impulse = float4(jz, closing);
         r.other = other.b;
         r.key = uint4(params.substep, side == 0 ? c.ids.x : c.ids.y, side == 0 ? c.ids.y : c.ids.x, 2 * c.ids.z + side);
+        records[base + side] = r;
+    }
+}
+
+static const uint PERSIST_OWNER_MASK = 0x1FFFFFFFu;
+
+// Same contact ingest as `ingest_rows`, reading `ContactStorage::Persistent`
+// (`contact_meta` 32 B + `solver_points` 64 B) instead of 128 B canonical rows.
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void ingest_rows_persistent(uint3 id: SV_DispatchThreadID)
+{
+    uint i = id.x;
+    if (i >= params.max_rows)
+        return;
+    uint base = 2 * (params.substep * params.max_rows + i);
+    if (i == 0)
+        row_counts[params.substep] = counters[2];
+    if (i >= counters[2])
+        return;
+    Record none;
+    none.ids = uint4(NONE, NONE, base, 0);
+    none.point = float4(0.0);
+    none.impulse = float4(0.0);
+    none.other = float4(0.0);
+    none.key = uint4(0);
+    records[base] = none;
+    none.ids.z = base + 1;
+    records[base + 1] = none;
+    uint row = params.row_offset + i;
+    PersistentSolverPoint pt = solver_points[row];
+    uint tag = asuint(pt.penalty_tag.w);
+    if ((tag & PERSIST_OWNER_MASK) == 0u)
+        return;
+    PersistentContactMeta meta = contact_meta[row];
+    float3 n = meta.normal_f.xyz;
+    float3 ref_a = abs(n.x) < 0.9 ? float3(1.0, 0.0, 0.0) : float3(0.0, 1.0, 0.0);
+    float3 t1 = normalize(cross(n, ref_a));
+    float3 t2 = cross(n, t1);
+    float3 f = n * pt.lambda_c0t2.x + t1 * pt.lambda_c0t2.y + t2 * pt.lambda_c0t2.z;
+    float3 jb = -f * params.h;
+    if (all(jb == float3(0.0)) || any(isnan(jb)) || any(isinf(jb)))
+        return;
+    EngineCollider ca = colliders[meta.ids.x];
+    EngineCollider cb = colliders[meta.ids.y];
+    EngineBody ba = bodies[ca.ids.x];
+    EngineBody bb = bodies[cb.ids.x];
+    float3 pa = ba.pos_inv_mass.xyz + rotate_q(ba.rot, pt.anchor_a_c0n.xyz);
+    float3 pb = bb.pos_inv_mass.xyz + rotate_q(bb.rot, pt.anchor_b_c0t1.xyz);
+    float3 point = (pa + pb) * 0.5;
+    ColliderInfo ia = collider_info[meta.ids.x];
+    ColliderInfo ib = collider_info[meta.ids.y];
+    for (uint side = 0; side < 2; side++)
+    {
+        ColliderInfo mine = side == 0 ? ia : ib;
+        ColliderInfo other = side == 0 ? ib : ia;
+        uint mine_body = side == 0 ? ca.ids.x : cb.ids.x;
+        uint other_body = side == 0 ? cb.ids.x : ca.ids.x;
+        if (mine.a.x == NONE || mine.a.w == 0 || other.a.z == KIND_SKIP)
+            continue;
+        float3 j = side == 0 ? -jb : jb;
+        float3 push = side == 0 ? -n : n;
+        float closing = max(dot(point_velocity(other, other_body, point) - point_velocity(mine, mine_body, point), push), 0.0);
+        Record r;
+        r.ids = uint4(mine.a.x, other.a.z == KIND_BODY ? other.a.y : NONE, base + side, 1);
+        float3 jz = to_zup(j);
+        r.point = float4(to_zup(point), length(jz));
+        r.impulse = float4(jz, closing);
+        r.other = other.b;
+        r.key = uint4(params.substep, side == 0 ? meta.ids.x : meta.ids.y, side == 0 ? meta.ids.y : meta.ids.x, 2 * meta.ids.z + side);
         records[base + side] = r;
     }
 }

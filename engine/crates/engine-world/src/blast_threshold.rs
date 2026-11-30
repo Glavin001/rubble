@@ -748,17 +748,35 @@ impl World {
             if crush_words.is_some() {
                 crushes = t.own_mut().fracture.crush_events(&gpu);
             }
-            let chunks = t.own_mut().fracture.chunk_bodies(&gpu);
-            let intact = t.own_mut().fracture.bonds_intact(&gpu);
+            let gpu_chunks = t.own_mut().fracture.chunk_bodies(&gpu);
+            let gpu_intact = t.own_mut().fracture.bonds_intact(&gpu);
             let frames: Vec<[f32; 4]> =
                 t.own_mut().fracture.body_frames(&gpu).into_iter().flatten().collect();
             let crushed_now: Vec<u32> = crushes.iter().map(|e| e.chunk).collect();
-            // The pieces take their frames from this step on: the step simulates them.
-            let mut events = self.apply_fracture_from(
+            // The GPU split is the full map; the host adopts only the bonds and chunks
+            // that changed (the pieces take their frames from this step on).
+            let (broken_now, moved_now) = {
+                let slot = self.fracture.slots[k].as_ref().expect("live slot");
+                let broken_now: Vec<u32> = (0..slot.intact.len() as u32)
+                    .filter(|&b| {
+                        slot.intact[b as usize]
+                            && !gpu_intact.get(b as usize).copied().unwrap_or(true)
+                    })
+                    .collect();
+                let moved_now: Vec<(u32, u32)> = gpu_chunks
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(c, &body)| {
+                        (slot.chunk_body.get(c).copied() != Some(body)).then_some((c as u32, body))
+                    })
+                    .collect();
+                (broken_now, moved_now)
+            };
+            let mut events = self.apply_fracture_sparse(
                 k,
                 step,
-                chunks,
-                intact,
+                &broken_now,
+                &moved_now,
                 Frames::Dense(&frames),
                 &crushed_now,
                 crate::BreakCause::Blast,
@@ -771,7 +789,7 @@ impl World {
                 })
                 .flatten()
                 .collect();
-            events.extend(self.apply_crush(k, step, &crushes, &frames)?);
+            events.extend(self.apply_crush(k, step, &crushes)?);
             // The weight the breaks left without a path: support loss, its breaks split
             // with this step's frame.
             if !all_broken.is_empty() {

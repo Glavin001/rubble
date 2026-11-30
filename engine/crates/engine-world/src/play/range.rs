@@ -200,8 +200,8 @@ impl Range {
             capacity: capacity(&asset)?,
             gravity: [0.0, solver.gravity_y, 0.0],
             solver,
-            enable_sleep: false,
-            contacts: ContactStorage::Canonical,
+            enable_sleep: true,
+            contacts: ContactStorage::Persistent,
             // One character; its candidate scratch is CHAR_MAX_CANDIDATES records.
             characters: CharacterCapacity {
                 max_characters: 4,

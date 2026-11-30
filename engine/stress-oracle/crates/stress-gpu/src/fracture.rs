@@ -2186,8 +2186,12 @@ impl GpuFracture {
         self.set_step(gpu, step);
         let crush = self.crushes();
         let host_breaks = self.upload_host_breaks(gpu);
+        let events = self.layout.events != Events::default() && !std::mem::take(&mut self.events_opened);
         {
             let mut pass = encoder.begin_compute_pass(&Default::default());
+            if events {
+                self.direct(&mut pass, "fr_events_reset", 1);
+            }
             if host_breaks > 0 {
                 self.direct(&mut pass, "fr_host_breaks", host_breaks);
             }
