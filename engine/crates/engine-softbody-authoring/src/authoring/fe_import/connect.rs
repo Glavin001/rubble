@@ -550,11 +550,21 @@ pub fn trim_degree(d: &mut Draft, g: usize) -> usize {
                 _ => {}
             }
         }
+        // a beam is also an edge of its two ends' common neighbours' tetrahedra: each of them
+        // that is in one now keeps one (B2; the Camry's centre-plane skin node `bs9c` lost its
+        // only tetrahedron when the brace between two of its neighbours was trimmed)
+        let common: Vec<usize> = {
+            let mut c: Vec<usize> = set.iter().flat_map(|&(x, y, _)| adj[&x].intersection(&adj[&y]).copied().collect::<Vec<_>>()).collect();
+            c.sort_unstable();
+            c.dedup();
+            c.retain(|&w| tetra(&adj, w));
+            c
+        };
         for &(x, y, _) in &set {
             adj.get_mut(&x).unwrap().remove(&y);
             adj.get_mut(&y).unwrap().remove(&x);
         }
-        if set.iter().all(|&(x, y, _)| holds(&adj, x) && holds(&adj, y)) {
+        if set.iter().all(|&(x, y, _)| holds(&adj, x) && holds(&adj, y)) && common.iter().all(|&w| tetra(&adj, w)) {
             for &(_, _, j) in &set {
                 drop.insert(j);
             }
