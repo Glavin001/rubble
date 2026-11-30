@@ -31,6 +31,9 @@ import re
 import sys
 from collections import defaultdict
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from fe_common import flow_stress  # noqa: E402
+
 X_REAR = -2300.0    # mm: parts whose nodes all lie behind this are left out
 TIE_MM = 4.0        # a weld beam's end belongs to the part with a shell node this near
 # member -> part-name pattern (names lower-cased, leading "<n>_" removed), left side windows
@@ -43,21 +46,6 @@ MEMBERS = {
 }
 CUT_X = [-80, -120, -160, -200, -240, -280, -320, -360, -400, -450, -500, -550, -600, -650, -700, -750, -800,
          -850, -900, -950, -1000, -1050, -1100, -1150, -1200, -1250, -1300, -1350, -1400, -1500, -1600, -1700, -1800]
-
-
-def flow_stress(curve, lo=0.0, hi=0.2, n=41):
-    if not curve or len(curve) < 2:
-        return None
-
-    def at(e):
-        (a0, s0), (a1, s1) = curve[0], curve[1]
-        if e < a0:
-            return s0 + (s1 - s0) * (e - a0) / (a1 - a0)
-        for (a0, s0), (a1, s1) in zip(curve, curve[1:]):
-            if a0 <= e <= a1:
-                return s0 + (s1 - s0) * (e - a0) / (a1 - a0) if a1 > a0 else s0
-        return curve[-1][1]
-    return sum(at(lo + (hi - lo) * i / (n - 1)) for i in range(n)) / n
 
 
 def clean(title):

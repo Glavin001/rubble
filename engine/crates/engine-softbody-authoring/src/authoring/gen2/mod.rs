@@ -25,6 +25,7 @@ pub mod rig;
 pub mod sedan;
 pub mod shape;
 pub mod shell;
+pub mod shell_brace;
 pub mod surface;
 pub mod vg_input;
 

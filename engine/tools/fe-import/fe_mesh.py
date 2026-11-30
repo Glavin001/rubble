@@ -15,7 +15,8 @@ import pickle
 import sys
 from array import array
 
-FACES = ((0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from fe_common import FACES  # noqa: E402
 
 
 def main():

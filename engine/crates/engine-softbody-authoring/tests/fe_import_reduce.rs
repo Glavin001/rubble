@@ -1,0 +1,456 @@
+//! The reduction (`fe_import::reduce`) on the committed box car summary
+//! (`tests/data/fe_import/box_car/`, the reader's output for our synthetic deck, with its
+//! exact values in `box_car.expected.json`): the classification finds the body, two doors,
+//! the hood, the engine and four wheels; the mass is exact, the CG within 30 mm and the
+//! inertia within 15 %; hinge and latch groups sit at the deck's join points (50 mm); no
+//! free mechanism; the same bytes twice; the converted car has no hard lint failure, parks
+//! 1 s within 5 mm with nothing broken, and a 30 km/h wall creates no energy and breaks
+//! only break-group beams.
+//!
+//! `cargo test --release -p engine-softbody-authoring --test fe_import_reduce -- --nocapture`
+
+use engine_softbody::crash_reference::{self as cr, families, Contact, CpuRunner, Jitter, Templates};
+use engine_softbody::explicit_beams::ExplicitBeams;
+use engine_softbody_authoring::authoring::fe_import::{self, classify::Class, emit, reduce, summary::Summary};
+use engine_softbody_authoring::authoring::lint::Level;
+use engine_softbody_authoring::crash_templates;
+use engine_softbody_authoring::vehicle_compare::{lowest_point, rigid_fit, settings};
+use glam::{DVec3, Vec3};
+use std::path::PathBuf;
+use std::sync::OnceLock;
+
+fn summary() -> &'static Summary {
+    static S: OnceLock<Summary> = OnceLock::new();
+    S.get_or_init(|| Summary::load(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/fe_import/box_car")).unwrap())
+}
+
+fn reduced() -> &'static reduce::Reduced {
+    static R: OnceLock<reduce::Reduced> = OnceLock::new();
+    R.get_or_init(|| reduce::reduce(summary(), &reduce::Options::default()).unwrap())
+}
+
+fn expected() -> serde_json::Value {
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/fe_import/box_car.expected.json");
+    serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap()
+}
+
+#[test]
+fn classification_finds_body_doors_hood_engine_and_wheels() {
+    let r = reduced();
+    let groups: Vec<&str> = r.report.groups.iter().map(|g| g.name.as_str()).collect();
+    println!("groups {groups:?}");
+    for want in ["body", "door_FL", "door_FR", "hood", "engine", "hub_fl", "hub_fr", "hub_rl", "hub_rr"] {
+        assert!(groups.contains(&want), "no group {want} in {groups:?}");
+    }
+    assert_eq!(r.car.wheels.len(), 4);
+    let e = expected();
+    let class_of = |id: i64| r.report.decisions.iter().find(|d| d.id == id).unwrap();
+    // by the expected file's names: every part of the deck, its class
+    for (id, p) in e["parts"].as_object().unwrap() {
+        let id: i64 = id.parse().unwrap();
+        let name = p["name"].as_str().unwrap();
+        let d = class_of(id);
+        let want = if name.starts_with("front door") {
+            Some((Class::Closure, if name.ends_with(" l") { "door_FL" } else { "door_FR" }))
+        } else if name == "hood" {
+            Some((Class::Closure, "hood"))
+        } else if name == "engine block" {
+            Some((Class::Lump, "engine"))
+        } else if name.starts_with("tyre") {
+            Some((Class::RunningGear, ""))
+        } else if ["rail", "floor", "sill", "firewall", "pillar", "roof"].iter().any(|w| name.contains(w)) {
+            Some((Class::Body, "body"))
+        } else {
+            None
+        };
+        if let Some((c, host)) = want {
+            assert_eq!(d.class, c, "{id} {name}: {d:?}");
+            if !host.is_empty() {
+                assert_eq!(d.host, host, "{id} {name}: {d:?}");
+            } else {
+                assert!(d.host.starts_with("wheel "), "{id} {name}: {d:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn mass_is_exact_cg_and_inertia_close() {
+    let r = reduced();
+    let s = summary();
+    let total = s.node_mass_total();
+    let m = &r.report.mass;
+    println!("mass {:.6} against {total:.6} (model.json {:.6}); CG error {:.1} mm; inertia error {:?}", m.coarse_kg, s.model.mass.total_kg, m.cg_error_mm, m.inertia_error);
+    assert!((r.car.total_mass() - total).abs() <= 1e-6 * total);
+    assert!((r.car.total_mass() - s.model.mass.total_kg).abs() <= 1e-6 * total);
+    assert!((r.car.expect.total_mass - total).abs() <= 1e-6 * total);
+    assert!(m.cg_error_mm <= 30.0, "CG {:.1} mm off", m.cg_error_mm);
+    for (k, e) in m.inertia_error.iter().enumerate() {
+        assert!(e.abs() <= 0.15, "inertia {k}: {:+.1} %", 100.0 * e);
+    }
+}
+
+#[test]
+fn hinges_and_latches_sit_at_the_decks_join_points() {
+    let r = reduced();
+    let c = &r.car;
+    let pos = |n: &str| DVec3::from_array(c.nodes.iter().find(|x| x.name == n).unwrap().pos);
+    for (door, s) in [("door_FL", 1.0), ("door_FR", -1.0)] {
+        for (what, p) in [("hinge_u", DVec3::new(s * 0.83, 1.11, -0.695)), ("hinge_d", DVec3::new(s * 0.83, 0.56, -0.695)), ("latch", DVec3::new(s * 0.81, 0.835, -1.66))] {
+            let g = format!("{door}_{what}");
+            let beams: Vec<_> = c.beams.iter().filter(|b| b.break_group.as_deref() == Some(&g)).collect();
+            assert!(!beams.is_empty(), "no break group {g}");
+            let near = beams.iter().flat_map(|b| [pos(&b.a), pos(&b.b)]).map(|q| q.distance(p)).fold(f64::MAX, f64::min);
+            println!("{g}: {} beams, nearest end {:.1} mm from the deck's join", beams.len(), near * 1e3);
+            assert!(near <= 0.05, "{g}: nearest end {:.1} mm from {p:?}", near * 1e3);
+        }
+    }
+}
+
+#[test]
+fn the_same_bytes_twice() {
+    let a = reduce::reduce(summary(), &reduce::Options::default()).unwrap();
+    let b = reduce::reduce(summary(), &reduce::Options::default()).unwrap();
+    assert_eq!(a.car.to_json(), b.car.to_json());
+    assert_eq!(serde_json::to_string(&a.report).unwrap(), serde_json::to_string(&b.report).unwrap());
+}
+
+/// The converted folder under the test target dir.
+fn written(tag: &str) -> (PathBuf, fe_import::Converted) {
+    let c = fe_import::convert(&reduced().car.to_json()).unwrap();
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("fe_reduce_{tag}"));
+    for (p, bytes) in &c.files {
+        let path = dir.join(p);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, bytes).unwrap();
+    }
+    (dir, c)
+}
+
+#[test]
+fn the_converted_car_has_no_hard_lint_failure_and_no_free_mechanism() {
+    let (_, c) = written("lint");
+    engine_softbody_authoring::authoring::lint::print("fe_box_car", &c.gate.findings);
+    print!("{}{}", c.fit.text(), c.gate.summary(&c.car));
+    for x in &reduced().report.rules {
+        println!("{} {}: {} (band {}) {:?}", x.id, x.quantity, x.value, x.band, x.pass);
+    }
+    let hard: Vec<String> = c.gate.findings.iter().filter(|f| f.hard && f.level == Level::Fail).map(|f| format!("{}: {} {:?}", f.rule, f.value, f.offenders)).collect();
+    assert!(hard.is_empty(), "{hard:#?}");
+    let fm = c.gate.findings.iter().find(|f| f.rule == "free_mechanism").unwrap();
+    assert_eq!(fm.level, Level::Pass, "{}", fm.value);
+}
+
+fn load(dir: &std::path::Path, name: &str) -> engine_softbody::desc::SoftVehicleDesc {
+    let files = engine_softbody::jbeam::read_vehicle_dir(dir, name).unwrap();
+    let pc = std::fs::read_to_string(dir.join(name).join(format!("{name}.pc"))).ok();
+    let refs: Vec<(&str, &str)> = files.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    engine_softbody::jbeam::load_jbeam(&refs, pc.as_deref()).unwrap()
+}
+
+#[test]
+fn it_parks_for_1_s() {
+    let (dir, c) = written("park");
+    let desc = load(&dir, &c.car.name);
+    let (mut sim, _) = ExplicitBeams::from_desc_jbeam_raycast(&desc, Vec3::ZERO, Vec3::ZERO, settings()).unwrap();
+    sim.surface_contact = true;
+    let nd = desc.nodes.len();
+    let design: Vec<Vec3> = desc.nodes.iter().map(|n| Vec3::from(n.position)).collect();
+    let low = lowest_point(&sim);
+    for n in &mut sim.nodes {
+        n.pos.y += 0.02 - low;
+    }
+    for _ in 0..2000 {
+        sim.step();
+    }
+    let now: Vec<Vec3> = (0..nd).map(|i| sim.origin + sim.nodes[i].pos).collect();
+    assert!(now.iter().all(|p| p.is_finite()));
+    let ids: Vec<u32> = (0..nd as u32).filter(|&i| !desc.nodes[i as usize].name.starts_with("hub")).collect();
+    let fit = rigid_fit(&design, &now, &ids);
+    let mut d: Vec<(f32, &str)> = ids.iter().map(|&i| ((fit.to_rest(now[i as usize]) - design[i as usize]).length(), desc.nodes[i as usize].name.as_str())).collect();
+    d.sort_by(|a, b| b.0.total_cmp(&a.0));
+    for (dd, n) in d.iter().take(6) {
+        let i = desc.nodes.iter().position(|x| x.name == *n).unwrap();
+        println!("  {n} at {:?}: moved {:?} ({:.1} mm)", design[i], fit.to_rest(now[i]) - design[i], dd * 1e3);
+    }
+    let broken = sim.beams.iter().filter(|b| b.broken).count();
+    println!("parked 1 s: largest drifts {:?}, broken {broken}, lowest point {:.1} mm", &d[..6.min(d.len())], lowest_point(&sim) * 1e3);
+    assert_eq!(broken, 0);
+    assert!(d[0].0 <= 0.005, "drift {:.2} mm at {}", d[0].0 * 1e3, d[0].1);
+}
+
+/// Rulebook P16 on the box car: the 389 kg engine hangs on its four mounts alone. Its sag by
+/// the static solve (`lump_sag`: the rigid lump's W / Σ k cos²θ, and the solve with its own
+/// lattice) is under the limit; parked 1 s, the engine's centre node falls by no more than the
+/// limit against its mounts' body nodes; no engine stop is compressed at rest (none carries).
+#[test]
+fn the_engine_hangs_on_its_mounts_and_no_stop_carries_at_rest() {
+    use fe_import::lump_sag::SAG_MAX;
+    let r = reduced();
+    let e = r.report.lump_sag.iter().find(|x| x.group == "engine").expect("the engine's sag");
+    println!("engine {:.1} kg: rigid {:.2} mm (Σk cos² {:.3e} N/m, {} links), solved {:.2} mm at {}, stops' margin {:.1} mm", e.kg, e.rigid_m * 1e3, e.k_vertical, e.links, e.sag_m * 1e3, e.at, e.stop_margin_m * 1e3);
+    assert!(e.rigid_m <= e.sag_m + 1e-9 && e.sag_m <= SAG_MAX, "engine sag {:.2} mm (rigid {:.2})", e.sag_m * 1e3, e.rigid_m * 1e3);
+    assert!(e.stop_margin_m > 0.0, "a stop closes at rest: {:.2} mm", e.stop_margin_m * 1e3);
+    let (dir, c) = written("sag");
+    let desc = load(&dir, &c.car.name);
+    let id = |n: &str| desc.nodes.iter().position(|x| x.name == n).unwrap();
+    let eng: Vec<usize> = c.car.nodes.iter().filter(|n| n.part == "engine").map(|n| id(&n.name)).collect();
+    let centre = id(&c.car.nodes.iter().find(|n| n.part == "engine" && !n.contact).unwrap().name);
+    let mut mounts: Vec<usize> = c
+        .car
+        .beams
+        .iter()
+        .filter(|b| b.part == "engine" && b.role == fe_import::coarse::BeamRole::Mount)
+        .map(|b| if eng.contains(&id(&b.a)) { id(&b.b) } else { id(&b.a) })
+        .collect();
+    mounts.sort();
+    mounts.dedup();
+    let (mut sim, _) = ExplicitBeams::from_desc_jbeam_raycast(&desc, Vec3::ZERO, Vec3::ZERO, settings()).unwrap();
+    sim.surface_contact = true;
+    let low = lowest_point(&sim);
+    for n in &mut sim.nodes {
+        n.pos.y += 0.02 - low;
+    }
+    // the solver's springs on the engine's links are the formula's
+    let kv: f64 = sim
+        .beams
+        .iter()
+        .filter(|b| eng.contains(&(b.a as usize)) != eng.contains(&(b.b as usize)) && !matches!(b.kind, engine_softbody::explicit_beams::ExplicitKind::Support | engine_softbody::explicit_beams::ExplicitKind::JbeamSupport))
+        .map(|b| {
+            let u = (sim.nodes[b.b as usize].pos - sim.nodes[b.a as usize].pos).normalize();
+            f64::from(b.k) * f64::from(u.y * u.y)
+        })
+        .sum();
+    println!("the solver's engine links: Σk cos² {kv:.3e} N/m");
+    assert!((kv - e.k_vertical).abs() <= 1e-3 * e.k_vertical, "the solver's Σk cos² {kv:.3e} against {:.3e}", e.k_vertical);
+    for _ in 0..2000 {
+        sim.step();
+    }
+    // the engine's centre against its mounts' body nodes as they moved (their rigid fit: the
+    // car's own drop and pitch on its tyres taken out)
+    let design: Vec<Vec3> = desc.nodes.iter().map(|n| Vec3::from(n.position)).collect();
+    let now: Vec<Vec3> = (0..desc.nodes.len()).map(|i| sim.origin + sim.nodes[i].pos).collect();
+    // (the two body nodes nearest each FE mount: the rails' own bending between the mounts is
+    // the body's, not the mount's)
+    let mut ids: Vec<u32> = Vec::new();
+    for st in r.report.sites.iter().filter(|s| s.name.starts_with("engine_mount")) {
+        let p = Vec3::from(st.to_at.map(|v| v as f32));
+        let mut near: Vec<usize> = mounts.clone();
+        near.sort_by(|&a, &b| design[a].distance(p).total_cmp(&design[b].distance(p)));
+        ids.extend(near.iter().take(2).map(|&i| i as u32));
+    }
+    ids.sort();
+    ids.dedup();
+    let fit = rigid_fit(&design, &now, &ids);
+    let measured = -f64::from((fit.to_rest(now[centre]) - design[centre]).y);
+    println!("parked 1 s: the engine's centre {:.2} mm below where its {} mount nodes carry it (formula {:.2} mm)", measured * 1e3, ids.len(), e.sag_m * 1e3);
+    assert!(measured <= SAG_MAX, "the engine sags {:.2} mm on its mounts", measured * 1e3);
+    let mut open = f32::MAX;
+    for b in desc.beams.iter().filter(|b| b.kind == engine_softbody::desc::BeamKind::Support) {
+        let (a, bb) = (b.a as usize, b.b as usize);
+        if !eng.contains(&a) && !eng.contains(&bb) {
+            continue;
+        }
+        let pre = b.jbeam.map_or(b.precompression, |j| j.precompression);
+        let rest = Vec3::from(desc.nodes[a].position).distance(Vec3::from(desc.nodes[bb].position)) * pre;
+        open = open.min(sim.nodes[a].pos.distance(sim.nodes[bb].pos) - rest);
+    }
+    println!("engine stops: least opening at rest {:.1} mm", open * 1e3);
+    assert!(open > 0.0, "an engine stop is compressed at rest ({:.2} mm)", open * 1e3);
+}
+
+#[test]
+fn a_30_kmh_wall_creates_no_energy_and_breaks_only_break_groups() {
+    let (dir, c) = written("wall");
+    std::env::set_var("RUBBLE_LOCAL_MODS", env!("CARGO_TARGET_TMPDIR"));
+    let design = format!("local:{}/{}", dir.file_name().unwrap().to_string_lossy(), emit::pc_path(&c.car));
+    let mut t = Templates::new();
+    t.insert(design.clone(), crash_templates::template(&design).unwrap());
+    let fam = &families::BLOCK;
+    let sets = [("car".to_string(), design.clone()), ("speed".to_string(), "30".to_string())];
+    let v = fam.parse_onto(&fam.values(&Default::default()).unwrap(), &sets).unwrap();
+    let s = cr::family::scenario(fam, &v).unwrap();
+    let built = s.build(&t, Jitter::run(0), Contact::Edge).unwrap();
+    let mut runner = CpuRunner::new(&built);
+    let report = cr::run(&s, &t, &built, 0, &mut runner, &mut |_| {}).unwrap();
+    print!("{}", report.table());
+    let m = |k: &str| report.metrics.get(k).copied().unwrap_or(f64::NAN);
+    assert_eq!(m("all.finite"), 1.0);
+    let veh = &runner.0.vehicles[0];
+    let loose: Vec<String> = veh.beams.iter().filter(|b| b.broken && b.group == 0).map(|b| format!("{}-{}", b.a, b.b)).collect();
+    let broken = veh.beams.iter().filter(|b| b.broken).count();
+    println!("30 km/h wall: {broken} beams broken, {} outside a break group; energy gain {:.1} J ({:.5} of the start), crush peak {:.3} m", loose.len(), m("all.energy_gain_j"), m("all.energy_gain_frac"), m("car.crush_peak"));
+    assert!(m("all.energy_gain_frac") <= 1e-3, "energy created: {} J", m("all.energy_gain_j"));
+    assert!(loose.is_empty(), "broken outside a break group: {loose:?}");
+}
+
+/// The box car is symmetric (`make_box_car.py`): every beam's mirror image exists and has the
+/// same yield and spring (rulebook N13; the strength module's sharing is a function of the
+/// geometry alone, ties shared equally).
+#[test]
+fn yields_and_springs_are_mirror_symmetric() {
+    let c = &reduced().car;
+    let key = |p: [f64; 3]| [(p[0] * 1e4).round() as i64, (p[1] * 1e4).round() as i64, (p[2] * 1e4).round() as i64];
+    let at: std::collections::HashMap<[i64; 3], &str> = c.nodes.iter().map(|n| (key(n.pos), n.name.as_str())).collect();
+    let pos: std::collections::HashMap<&str, [f64; 3]> = c.nodes.iter().map(|n| (n.name.as_str(), n.pos)).collect();
+    let mirror = |n: &str| { let p = pos[n]; at.get(&key([-p[0], p[1], p[2]])).copied() };
+    let pair = |a: &str, b: &str| if a < b { (a.to_string(), b.to_string()) } else { (b.to_string(), a.to_string()) };
+    let beams: std::collections::HashMap<(String, String), &fe_import::coarse::CoarseBeam> = c.beams.iter().map(|b| (pair(&b.a, &b.b), b)).collect();
+    let mut bad = Vec::new();
+    for b in &c.beams {
+        let (Some(ma), Some(mb)) = (mirror(&b.a), mirror(&b.b)) else { bad.push(format!("{}-{}: no mirrored node", b.a, b.b)); continue };
+        let Some(m) = beams.get(&pair(ma, mb)) else { bad.push(format!("{}-{}: no mirror beam {ma}-{mb}", b.a, b.b)); continue };
+        let close = |x: Option<f64>, y: Option<f64>| match (x, y) {
+            (Some(x), Some(y)) => (x - y).abs() <= 1e-6 * x.abs().max(y.abs()).max(1.0),
+            (None, None) => true,
+            _ => false,
+        };
+        if !close(b.yield_n, m.yield_n) || !close(b.k, m.k) || !close(b.break_n, m.break_n) {
+            bad.push(format!("{}-{} yield {:?} k {:?} against {ma}-{mb} yield {:?} k {:?}", b.a, b.b, b.yield_n, b.k, m.yield_n, m.k));
+        }
+    }
+    for n in &c.nodes {
+        let Some(m) = mirror(&n.name).and_then(|m| c.nodes.iter().find(|x| x.name == m)) else { bad.push(format!("{}: no mirrored node", n.name)); continue };
+        if m.part == n.part && (n.mass - m.mass).abs() > 1e-6 * n.mass.max(1.0) {
+            bad.push(format!("{} {:.4} kg against {} {:.4} kg", n.name, n.mass, m.name, m.mass));
+        }
+    }
+    // the fitted springs, as the solver loads them
+    let (dir, cv) = written("mirror");
+    let desc = load(&dir, &cv.car.name);
+    let dpos: Vec<[f64; 3]> = desc.nodes.iter().map(|n| [n.position[0] as f64, n.position[1] as f64, n.position[2] as f64]).collect();
+    let dat: std::collections::HashMap<[i64; 3], u32> = dpos.iter().enumerate().map(|(i, p)| (key(*p), i as u32)).collect();
+    let dm = |i: u32| { let p = dpos[i as usize]; dat.get(&key([-p[0], p[1], p[2]])).copied() };
+    let dbeams: std::collections::HashMap<(u32, u32), &engine_softbody::desc::SoftBeam> = desc.beams.iter().map(|b| ((b.a.min(b.b), b.a.max(b.b)), b)).collect();
+    for b in &desc.beams {
+        let (Some(ma), Some(mb)) = (dm(b.a), dm(b.b)) else { continue };
+        let Some(m) = dbeams.get(&(ma.min(mb), ma.max(mb))) else { bad.push(format!("loaded beam {}-{}: no mirror", b.a, b.b)); continue };
+        let near = |x: f32, y: f32| (x - y).abs() <= 1e-4 * x.abs().max(y.abs()).max(1.0) || (x.is_infinite() && x == y);
+        if !near(b.spring, m.spring) || !near(b.deform, m.deform) || !near(b.damp, m.damp) {
+            bad.push(format!("loaded {}-{} spring {} deform {} against {} deform {}", desc.nodes[b.a as usize].name, desc.nodes[b.b as usize].name, b.spring, b.deform, m.spring, m.deform));
+        }
+    }
+    for x in bad.iter().take(20) {
+        println!("{x}");
+    }
+    assert!(bad.is_empty(), "{} beams or nodes differ from their mirror", bad.len());
+}
+
+/// The strength module (`fe_import::strength_wire`): yields come from the real sections
+/// (each cut across the car partitioned among the chords crossing it, a member at its weakest
+/// section over the chord's span), no beam keeps the placeholder, and at every station along
+/// the whole box car (the members' ends reported apart) the coarse beams carry the real
+/// members' force within Y1's band (rulebook §12).
+#[test]
+fn yields_come_from_the_real_sections() {
+    let s = reduced().report.strength.as_ref().expect("the strength report");
+    assert!(s.enabled);
+    let n = |k: &str| s.counts.iter().filter(|(c, _)| c.contains(k)).map(|(_, v)| *v).sum::<usize>();
+    let (mapped, fallback) = (n("chord from its steel"), n("placeholder"));
+    println!("mapped {mapped}, on the placeholder {fallback}; counts {:?}", s.counts);
+    assert!(mapped > 0 && fallback == 0, "{:?}", s.counts);
+    assert!(s.stations.iter().any(|x| x.z_m > 0.4));
+    for x in &s.stations {
+        println!("z {:6.2} real {:7.1} kN (one cut {:.1}, no chord {:.1}) coarse {:7.1} kN (braces {:.1}) ratio {:.2} weakest {:.2}", x.z_m, x.real_n / 1e3, x.real_single_n / 1e3, x.real_unchorded_n / 1e3, x.coarse_n / 1e3, x.coarse_brace_n / 1e3, x.ratio, x.weakest_p50);
+    }
+    for x in s.stations.iter().filter(|x| x.real_n > 0.0 && x.weakest_p50 >= engine_softbody_authoring::authoring::fe_import::strength_wire::ENDS_WEAK) {
+        assert!((0.75..=1.25).contains(&x.ratio), "station at z {}: ratio {}", x.z_m, x.ratio);
+    }
+}
+
+/// A hat section's flanges 6 mm (mid-surface to mid-surface) over its closing plate, 0.2 m
+/// along the car: its walls as a cut at z = 0 sees them, and welds at the flanges' middles
+/// every 40 mm (gap 6 mm, the pair `weld_pair`, at `weld_y`).
+fn hat_on_plate(weld_pair: [u32; 2], weld_z: f32) -> fe_import::cut::CutIndex {
+    let hat = [[-0.06, 0.0], [-0.03, 0.0], [-0.03, 0.05], [0.03, 0.05], [0.03, 0.0], [0.06, 0.0]];
+    let plate = [[-0.08, -0.006], [0.0, -0.006], [0.08, -0.006]];
+    let mut m = fe_import::cut::CutMesh::default();
+    for (part, line) in [(0u32, &hat[..]), (1u32, &plate[..])] {
+        let base = m.positions.len() as u32;
+        for p in line {
+            m.positions.push([p[0], p[1], -0.1]);
+            m.positions.push([p[0], p[1], 0.1]);
+        }
+        for k in 0..line.len() as u32 - 1 {
+            let (a, b, c, d) = (base + 2 * k, base + 2 * k + 1, base + 2 * k + 2, base + 2 * k + 3);
+            m.triangles.push([a, c, b]);
+            m.triangles.push([b, c, d]);
+            m.tri_part.push(part);
+            m.tri_part.push(part);
+        }
+    }
+    m.part_thickness_m = vec![0.0015; 2];
+    m.part_flow_pa = vec![3.5e8; 2];
+    m.part_yield_pa = vec![3.0e8; 2];
+    m.part_e_pa = vec![2.1e11; 2];
+    m.part_cs = vec![[0.0, 0.0]; 2];
+    m.part_steel = vec![true; 2];
+    for x in [-0.045f32, 0.045] {
+        for k in 0..5 {
+            m.welds.push(([x, -0.003, weld_z - 0.08 + 0.04 * k as f32], 0.006, weld_pair));
+        }
+    }
+    fe_import::cut::CutIndex::new(m)
+}
+
+fn cells_at_z0(index: &fe_import::cut::CutIndex) -> usize {
+    use fe_import::cut::{CutOptions, Plane, DEFAULT_TOL};
+    let o = CutOptions { half: [0.2, 0.2], tol: DEFAULT_TOL, connected: false, parts: None };
+    index.cut(&Plane::new(DVec3::ZERO, DVec3::Z), &o).graph.cells
+}
+
+/// Walls of two welded parts 6 mm apart (past the 4 mm every wall joins within) close into one
+/// cell when the deck's welds join those two parts there, with the gap their welds span; not
+/// when the welds join other parts, nor when the nearest weld of the pair is 0.3 m away
+/// (rulebook 12.u).
+#[test]
+fn welded_walls_close_a_cell_within_their_own_weld_gap() {
+    assert_eq!(cells_at_z0(&hat_on_plate([0, 1], 0.0)), 1, "a hat welded to its plate 6 mm away is a closed cell");
+    assert_eq!(cells_at_z0(&hat_on_plate([0, 2], 0.0)), 0, "welds of another pair do not join these walls");
+    assert_eq!(cells_at_z0(&hat_on_plate([0, 1], 0.3)), 0, "welds 0.3 m away do not join the walls here");
+    let mut far = hat_on_plate([0, 1], 0.0).mesh;
+    for w in &mut far.welds {
+        w.1 = 0.004;
+    }
+    assert_eq!(cells_at_z0(&fe_import::cut::CutIndex::new(far)), 0, "welds spanning 4 mm do not join walls 6 mm apart");
+}
+
+/// The box car's summary carries its welds (format 2): the rails' spot welds span the 5 mm the
+/// deck builds them with, the sills' weld beams 2 mm.
+#[test]
+fn the_summary_carries_each_welds_gap() {
+    let s = summary();
+    assert_eq!(s.model.format, 2);
+    let pi = |id: i64| s.part_index[&id] as u32;
+    let gaps = |a: i64, b: i64| -> Vec<f32> {
+        let key = [pi(a).min(pi(b)), pi(a).max(pi(b))];
+        s.welds.iter().filter(|w| w.parts == key).map(|w| w.gap_m).collect()
+    };
+    let rail = gaps(101, 110);
+    assert_eq!(rail.len(), 4);
+    assert!(rail.iter().all(|g| (g - 0.005).abs() < 1e-6), "{rail:?}");
+    let sill = gaps(110, 111);
+    assert_eq!(sill.len(), 18);
+    assert!(sill.iter().all(|g| (g - 0.002).abs() < 1e-6), "{sill:?}");
+}
+
+/// The reference nodes are the car's frame: `back` straight behind the origin, `left` straight
+/// to its left, `up` straight above, each within 5 degrees. (Found on the page: chosen as the
+/// nearest nodes to points 0.6 m away, the Camry's frame was 27 degrees off and the car drove
+/// crabwise.)
+#[test]
+fn the_reference_nodes_are_the_cars_axes() {
+    let car = &reduced().car;
+    let p = |n: &str| DVec3::from_array(car.nodes.iter().find(|x| x.name == n).unwrap_or_else(|| panic!("no node {n}")).pos);
+    let o = p(&car.refs.origin);
+    for (name, node, axis) in [("back", &car.refs.back, DVec3::NEG_Z), ("left", &car.refs.left, DVec3::X), ("up", &car.refs.up, DVec3::Y)] {
+        let v = p(node) - o;
+        let deg = v.normalize().dot(axis).clamp(-1.0, 1.0).acos().to_degrees();
+        println!("{name}: {node} {:.3} m from the origin, {deg:.1} degrees off its axis", v.length());
+        assert!(v.length() >= 0.4 && deg <= 5.0, "{name} ({node}) is {deg:.1} degrees off its axis");
+        if name == "back" {
+            let yaw = (v.x.abs() / v.z.abs()).atan().to_degrees();
+            assert!(yaw <= 0.5, "the heading (origin minus back) is {yaw:.2} degrees off straight ahead");
+        }
+    }
+}

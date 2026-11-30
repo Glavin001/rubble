@@ -1,0 +1,496 @@
+//! The classification's steps 3-6 (see `classify.rs`): welded components by position, lumps,
+//! trim.
+
+use super::classify::{extent, hops, label, Class, Classification, Ctx, Decision, Group, Host, Kind, WheelDef};
+use glam::DVec3;
+
+/// A closure or a bumper weighs at most this share of the body's welded component.
+pub const CLOSURE_SHARE: f64 = 0.12;
+/// A welded group of 8 kg or more no longer than this (m) is a lump.
+pub const LUMP_SIZE: f64 = 1.3;
+
+pub(super) struct Sorter<'a> {
+    cx: &'a Ctx<'a>,
+    wheels: Vec<WheelDef>,
+    class: Vec<Option<Class>>,
+    host: Vec<Host>,
+    reason: Vec<String>,
+    groups: Vec<Group>,
+    lump_seeds: Vec<Vec<usize>>,
+    zf: f64,
+    zr: f64,
+    w: f64,
+    h: f64,
+    /// The windscreen's base along the car ([`windscreen_base`]), when the model has one.
+    cowl_z: Option<f64>,
+}
+
+/// A hood's height over its lesser plan extent at most this: a panel (the five models' hoods
+/// 0.21-0.26 of it), not a bar or a box.
+pub const HOOD_DEPTH: f64 = 0.6;
+
+/// The windscreen's base along the car (m): the front end of the largest glass part that is
+/// centred and high (half the car's height and up, its centroid within a tenth of the width of
+/// the centre plane, in the front half of the wheelbase, 0.4 m2 or more); its frontmost point is
+/// where it meets the cowl, and a hood lies ahead. None when no pane is found (the rule then
+/// stands without it).
+fn windscreen_base(s: &super::summary::Summary, w: f64, h: f64, mid_z: f64) -> Option<f64> {
+    let mut best: Option<(f64, f64)> = None;
+    for fp in &s.model.parts {
+        if !fp.is_glass() || fp.excluded.is_some() {
+            continue;
+        }
+        let c = fp.centroid();
+        let a = fp.area_m2.unwrap_or(0.0);
+        if c.x.abs() >= 0.1 * w || c.y < 0.5 * h || a < 0.4 || c.z < mid_z {
+            continue;
+        }
+        // the front one of the two big centred panes (windscreen, backlight)
+        let score = c.z;
+        if std::env::var("FE_CLASS_DEBUG").is_ok() {
+            eprintln!("windscreen candidate {}: {a:.2} m2 at {c:.2}, front {:.2}", fp.name, fp.hi().z);
+        }
+        if best.is_none_or(|(b, _)| score > b) {
+            best = Some((score, fp.hi().z));
+        }
+    }
+    best.map(|b| b.1)
+}
+
+/// A component's mass, centroid, box.
+struct Ext {
+    m: f64,
+    cg: DVec3,
+    lo: DVec3,
+    hi: DVec3,
+}
+
+impl Ext {
+    fn size(&self) -> DVec3 {
+        self.hi - self.lo
+    }
+}
+
+impl<'a> Sorter<'a> {
+    pub fn new(cx: &'a Ctx<'a>, wheels: Vec<WheelDef>, class: Vec<Option<Class>>, host: Vec<Host>, reason: Vec<String>) -> Self {
+        let m = &cx.s.model;
+        let zf = wheels.iter().map(|w| w.centre.z).fold(f64::MIN, f64::max);
+        let zr = wheels.iter().map(|w| w.centre.z).fold(f64::MAX, f64::min);
+        let (w, h) = (m.width_m.max(1.0), m.height_m.max(0.8));
+        let cowl_z = windscreen_base(cx.s, w, h, 0.5 * (zf + zr));
+        Sorter { cx, wheels, class, host, reason, groups: Vec::new(), lump_seeds: Vec::new(), zf, zr, w, h, cowl_z }
+    }
+
+    fn ext(&self, parts: &[usize]) -> Ext {
+        let (m, cg, lo, hi) = extent(self.cx.s, parts);
+        Ext { m, cg, lo, hi }
+    }
+
+    fn group(&mut self, name: &str, kind: Kind, parts: &[usize], why: &str) -> usize {
+        let g = self.groups.len();
+        let e = self.ext(parts);
+        self.groups.push(Group { name: name.into(), kind, parts: parts.to_vec(), joined: Vec::new(), mass_kg: 0.0, cg: e.cg, lo: e.lo, hi: e.hi, mirror: None });
+        for &p in parts {
+            self.class[p] = Some(kind.class());
+            self.host[p] = Host::Group(g);
+            self.reason[p] = why.to_string();
+        }
+        g
+    }
+
+    fn join_to(&self, parts: &[usize], want: impl Fn(Class) -> bool) -> Vec<String> {
+        let mut kinds: Vec<String> = Vec::new();
+        for &p in parts {
+            for &(o, j) in &self.cx.adj[p] {
+                if self.class[o].is_some_and(&want) {
+                    let k = &self.cx.s.model.joins[j].kind;
+                    if !kinds.contains(k) {
+                        kinds.push(k.clone());
+                    }
+                }
+            }
+        }
+        kinds
+    }
+
+    /// The slot a welded component takes by its position, if any.
+    fn slot(&self, e: &Ext, gear: bool, body_kg: f64) -> Option<(&'static str, String)> {
+        let (w, h, zf, zr) = (self.w, self.h, self.zf, self.zr);
+        let sz = e.size();
+        let c = e.cg;
+        // (a closure or bumper is light against the body: a pickup's bed or a test
+        // equipment plate in a bumper's place is not one)
+        let light = e.m <= CLOSURE_SHARE * body_kg;
+        let at = format!(
+            "{:.1} kg at ({:.2}, {:.2}, {:.2}), {:.2} x {:.2} x {:.2} m",
+            e.m, c.x, c.y, c.z, sz.x, sz.y, sz.z
+        );
+        if light && e.m >= 3.0 && c.x.abs() >= 0.3 * w && sz.y >= 0.35 && sz.z >= 0.45 && c.z < zf - 0.2 && c.z > zr + 0.2 && c.y > 0.25 * h {
+            return Some(("door", format!("{at}: on the side between the axles (door)")));
+        }
+        let centred = c.x.abs() < 0.1 * w;
+        // a hood is a panel ahead of the windscreen's base (the cowl): the 2010 Yaris's
+        // instrument-panel cross-car beam (23 kg, 1.35 x 0.62 x 0.45 m, under the windscreen
+        // inside the cabin) passed the rest of the rule and took the slot from its real hood
+        let panel = sz.y <= HOOD_DEPTH * sz.x.min(sz.z);
+        let ahead = self.cowl_z.is_none_or(|zc| c.z > zc);
+        if light && e.m >= 3.0 && centred && c.z > zf - 0.5 && c.y >= 0.5 * h && sz.x >= 0.45 * w && sz.z >= 0.35 && panel && ahead {
+            return Some(("hood", format!("{at}: wide, on top, ahead of the front axle less 0.5 m (hood)")));
+        }
+        if light && e.m >= 3.0 && centred && c.z < zr + 0.4 && c.y >= 0.4 * h && sz.x >= 0.4 * w && (sz.z >= 0.3 || sz.y >= 0.3) {
+            return Some(("trunk", format!("{at}: wide, high, behind the rear axle plus 0.4 m (boot lid or tailgate)")));
+        }
+        if light && e.m >= 1.0 && centred && sz.x >= 0.4 * w && c.y < 0.55 * h && (c.z > zf + 0.4 || c.z < zr - 0.4) {
+            let fr = if c.z > zf + 0.4 { "F" } else { "R" };
+            return Some((if fr == "F" { "bumper_F" } else { "bumper_R" }, format!("{at}: wide, low, past an axle by 0.4 m (bumper)")));
+        }
+        let wy = self.wheels.iter().map(|x| x.centre.y).fold(0.0, f64::max);
+        let dz_f = (c.z - zf).abs();
+        let dz_r = (c.z - zr).abs();
+        if gear && e.m >= 5.0 && c.y < wy + 0.25 && c.x.abs() < 0.15 * w && sz.x >= 0.4 && dz_f.min(dz_r) < 0.9 {
+            let fr = if dz_f <= dz_r { "subframe_F" } else { "subframe_R" };
+            return Some((fr, format!("{at}: low, near an axle, joined to the running gear (subframe)")));
+        }
+        None
+    }
+
+    /// Steps 3-4: each welded component other than the body.
+    pub fn components(&mut self, comps: Vec<Vec<usize>>) {
+        let body = self.group("body", Kind::Body, &comps[0], "the heaviest welded component of metal sheets (body)");
+        let be = self.ext(&comps[0]);
+        let wb = (self.zf - self.zr).max(1.0);
+        let mut slots: Vec<(String, usize, String)> = Vec::new();
+        let mut rest: Vec<usize> = Vec::new();
+        for (ci, c) in comps.iter().enumerate().skip(1) {
+            let e = self.ext(c);
+            let gear = !self.join_to(c, |k| k == Class::RunningGear).is_empty();
+            if std::env::var("FE_CLASS_DEBUG").is_ok() && e.m >= 1.0 {
+                let names: Vec<&str> = c.iter().take(4).map(|&p| self.cx.s.model.parts[p].name.as_str()).collect();
+                eprintln!("component {ci} (cowl {:?}): {:.1} kg cg {:.2} size {:.2} zf {:.2} zr {:.2} w {:.2} h {:.2} body {:.1}: {:?} -> {:?}", self.cowl_z, e.m, e.cg, e.size(), self.zf, self.zr, self.w, self.h, be.m, names, self.slot(&e, gear, be.m).map(|x| x.0));
+            }
+            if e.m >= 0.25 * be.m && e.size().z >= 0.6 * wb && e.cg.y < be.cg.y - 0.1 {
+                slots.push(("frame".into(), ci, format!("{:.1} kg, {:.2} m long, under the body: a second heavy welded component (frame)", e.m, e.size().z)));
+            } else if let Some((s, why)) = self.slot(&e, gear, be.m) {
+                slots.push((s.into(), ci, why));
+            } else {
+                rest.push(ci);
+            }
+        }
+        // plastic covers: non-metal sheets in a bumper's place
+        let covers: Vec<usize> = (0..self.class.len())
+            .filter(|&p| {
+                let fp = &self.cx.s.model.parts[p];
+                self.class[p].is_none() && fp.kind == "shell" && !fp.is_metal_shell() && !fp.is_glass() && fp.mat().model != "RIGID" && fp.mat().model != "NULL"
+            })
+            .collect();
+        let mut cover_slots: Vec<(String, usize, String)> = Vec::new();
+        for p in covers {
+            let e = self.ext(&[p]);
+            if let Some((s, why)) = self.slot(&e, false, be.m).filter(|(s, _)| s.starts_with("bumper")) {
+                cover_slots.push((s.into(), p, format!("{why} (a cover)")));
+            }
+        }
+        // the heaviest component takes a slot; doors by side, front to back
+        let frame = slots.iter().find(|x| x.0 == "frame").map(|x| (x.1, x.2.clone()));
+        if let Some((ci, why)) = frame {
+            self.group("frame", Kind::Frame, &comps[ci], &why);
+        }
+        let mut doors: Vec<(usize, String, f64, f64)> = slots
+            .iter()
+            .filter(|x| x.0 == "door")
+            .map(|x| {
+                let e = self.ext(&comps[x.1]);
+                (x.1, x.2.clone(), e.cg.x, e.cg.z)
+            })
+            .collect();
+        doors.sort_by(|a, b| b.3.total_cmp(&a.3));
+        let mut made: Vec<(String, usize)> = Vec::new();
+        for (side, left) in [("L", true), ("R", false)] {
+            let mine: Vec<&(usize, String, f64, f64)> = doors.iter().filter(|d| (d.2 > 0.0) == left).collect();
+            for (k, d) in mine.iter().enumerate() {
+                if k >= 2 {
+                    rest.push(d.0);
+                    continue;
+                }
+                let name = format!("door_{}{side}", if k == 0 { "F" } else { "R" });
+                let g = self.group(&name, Kind::Door, &comps[d.0], &d.1);
+                made.push((name, g));
+            }
+        }
+        for (a, b) in [("door_FL", "door_FR"), ("door_RL", "door_RR")] {
+            let ga = made.iter().find(|x| x.0 == a).map(|x| x.1);
+            let gb = made.iter().find(|x| x.0 == b).map(|x| x.1);
+            if let (Some(ga), Some(gb)) = (ga, gb) {
+                self.groups[gb].mirror = Some(ga);
+            }
+        }
+        for (slot, kind) in [("hood", Kind::Hood), ("trunk", Kind::Trunk), ("bumper_F", Kind::Bumper), ("bumper_R", Kind::Bumper), ("subframe_F", Kind::Subframe), ("subframe_R", Kind::Subframe)] {
+            let mut mine: Vec<&(String, usize, String)> = slots.iter().filter(|x| x.0 == slot).collect();
+            mine.sort_by(|a, b| self.ext(&comps[b.1]).m.total_cmp(&self.ext(&comps[a.1]).m).then(a.1.cmp(&b.1)));
+            let mut parts: Vec<usize> = Vec::new();
+            let mut why = String::new();
+            if let Some(first) = mine.first() {
+                parts.extend(&comps[first.1]);
+                why = first.2.clone();
+            }
+            for x in mine.iter().skip(1) {
+                if kind == Kind::Bumper {
+                    parts.extend(&comps[x.1]);
+                } else {
+                    rest.push(x.1);
+                }
+            }
+            // a bumper is two parts (rulebook P1, N3): the steel beam (its welded components)
+            // and the plastic cover, each with its own nodes and strength
+            if kind == Kind::Bumper {
+                let end = &slot[slot.len() - 1..];
+                let mut cover: Vec<usize> = cover_slots.iter().filter(|x| x.0 == slot).map(|x| x.1).collect();
+                // a cover too light for its own nodes at N5's least node mass (a display shell
+                // of no mass) stays the beam's
+                if !parts.is_empty() && self.ext(&cover).m < super::bumper::COVER_LEAST * super::bumper::COVER_KG_LO {
+                    parts.append(&mut cover);
+                }
+                if !parts.is_empty() {
+                    self.group(&super::bumper::beam_name(end), kind, &parts, &format!("{why} (the beam)"));
+                }
+                if let Some(x) = cover_slots.iter().find(|x| x.0 == slot).filter(|_| !cover.is_empty()) {
+                    self.group(slot, kind, &cover, &x.2);
+                }
+                continue;
+            }
+            for x in cover_slots.iter().filter(|x| x.0 == slot) {
+                parts.push(x.1);
+                if why.is_empty() {
+                    why = x.2.clone();
+                }
+            }
+            if !parts.is_empty() {
+                self.group(slot, kind, &parts, &why);
+            }
+        }
+        self.rest(&comps, rest, body);
+    }
+
+    /// Step 4: compact heavy components are lumps (later); those joined to the body (or the
+    /// frame) are its; the rest are trim.
+    fn rest(&mut self, comps: &[Vec<usize>], mut rest: Vec<usize>, body: usize) {
+        rest.sort_unstable();
+        let frame = self.groups.iter().position(|g| g.kind == Kind::Frame);
+        let mut lumps: Vec<usize> = Vec::new();
+        loop {
+            let mut changed = false;
+            for &ci in &rest {
+                let c = &comps[ci];
+                if self.class[c[0]].is_some() || lumps.contains(&ci) {
+                    continue;
+                }
+                let e = self.ext(c);
+                if e.m >= 8.0 && e.size().max_element() <= LUMP_SIZE {
+                    lumps.push(ci);
+                    continue;
+                }
+                for (target, cl) in [(Some(body), Class::Body), (frame, Class::Frame)] {
+                    let Some(g) = target else { continue };
+                    let kinds = self.join_to(c, |k| k == cl);
+                    if kinds.is_empty() {
+                        continue;
+                    }
+                    let why = format!("{:.1} kg welded group joined to the {} by {}: part of it", e.m, self.groups[g].name, kinds.join(", "));
+                    for &p in c {
+                        self.class[p] = Some(cl);
+                        self.host[p] = Host::Group(g);
+                        self.reason[p] = why.clone();
+                    }
+                    self.groups[g].parts.extend(c.iter().copied());
+                    self.groups[g].joined.extend(c.iter().copied());
+                    changed = true;
+                    break;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        for ci in lumps {
+            for &p in &comps[ci] {
+                self.reason[p] = "a compact heavy welded group (8 kg, 1.3 m): a lump".into();
+            }
+            self.lump_seeds.push(comps[ci].clone());
+        }
+    }
+}
+
+impl<'a> Sorter<'a> {
+    /// Step 5: lumps (solids and rigid parts of 8 kg or more, and the compact heavy welded
+    /// groups); lumps joined together are one; the heaviest in the front half is `engine`.
+    pub fn lumps(&mut self) {
+        let s = self.cx.s;
+        let n = self.class.len();
+        let mut seeds = std::mem::take(&mut self.lump_seeds);
+        for p in 0..n {
+            let fp = &s.model.parts[p];
+            if self.class[p].is_none() && (fp.kind == "solid" || fp.mat().model == "RIGID") && fp.total_kg() >= 8.0 {
+                seeds.push(vec![p]);
+                self.reason[p] = format!("a {} of {:.1} kg ({}): a lump", fp.kind, fp.total_kg(), fp.mat().model);
+            }
+        }
+        // merge seeds joined to each other
+        let mut owner = vec![usize::MAX; n];
+        for (k, sd) in seeds.iter().enumerate() {
+            for &p in sd {
+                owner[p] = k;
+            }
+        }
+        let mut uf: Vec<usize> = (0..seeds.len()).collect();
+        let find = |uf: &mut Vec<usize>, mut a: usize| {
+            while uf[a] != a {
+                a = uf[a];
+            }
+            a
+        };
+        for (k, sd) in seeds.iter().enumerate() {
+            for &p in sd {
+                for &(o, _) in &self.cx.adj[p] {
+                    if owner[o] != usize::MAX {
+                        let (a, b) = (find(&mut uf, k), find(&mut uf, owner[o]));
+                        uf[a.max(b)] = a.min(b);
+                    }
+                }
+            }
+        }
+        let mut merged: std::collections::BTreeMap<usize, Vec<usize>> = Default::default();
+        for (k, sd) in seeds.iter().enumerate() {
+            merged.entry(find(&mut uf, k)).or_default().extend(sd);
+        }
+        let mut lumps: Vec<Vec<usize>> = merged.into_values().collect();
+        lumps.sort_by(|a, b| self.ext(b).m.total_cmp(&self.ext(a).m).then(a[0].cmp(&b[0])));
+        let mid = 0.5 * (self.zf + self.zr);
+        let mut engine = false;
+        let mut names: Vec<String> = Vec::new();
+        for l in lumps {
+            let e = self.ext(&l);
+            let heaviest = *l.iter().max_by(|&&a, &&b| s.model.parts[a].total_kg().total_cmp(&s.model.parts[b].total_kg())).unwrap();
+            let mut name = if !engine && e.cg.z > mid && e.m >= 50.0 {
+                engine = true;
+                "engine".to_string()
+            } else {
+                format!("lump_{}", label(&s.model.parts[heaviest].name))
+            };
+            let base = name.clone();
+            let mut k = 2;
+            while names.contains(&name) {
+                name = format!("{base}{k}");
+                k += 1;
+            }
+            names.push(name.clone());
+            let why: Vec<String> = l.iter().map(|&p| self.reason[p].clone()).collect();
+            let g = self.group(&name, Kind::Lump, &l, "");
+            for (&p, w) in l.iter().zip(why) {
+                self.reason[p] = format!("{w} (group {})", self.groups[g].name);
+            }
+        }
+    }
+
+    /// Step 6: trim is carried by the group fewest joins away.
+    pub fn trim(&mut self) {
+        let n = self.class.len();
+        let prio = |k: Kind| match k {
+            Kind::Lump => 0,
+            Kind::Door | Kind::Hood | Kind::Trunk => 1,
+            Kind::Bumper => 2,
+            Kind::Subframe => 3,
+            Kind::Frame => 4,
+            Kind::Body => 5,
+            Kind::Hub(_) => 6,
+        };
+        let mut src = Vec::new();
+        for p in 0..n {
+            match self.host[p] {
+                Host::Group(g) => src.push((p, prio(self.groups[g].kind) * 100_000 + g)),
+                Host::Hub(w) | Host::Wheel(w) => src.push((p, 600_000 + w)),
+                _ => {}
+            }
+        }
+        let best = hops(self.cx, &src, n);
+        for p in 0..n {
+            if self.class[p].is_some() {
+                continue;
+            }
+            self.class[p] = Some(Class::Trim);
+            match best[p] {
+                Some((h, lab)) => {
+                    let (pr, g) = (lab / 100_000, lab % 100_000);
+                    let (hst, nm) = if pr >= 6 {
+                        (Host::Hub(g), format!("hub {}", self.wheels[g].name))
+                    } else {
+                        (Host::Group(g), self.groups[g].name.clone())
+                    };
+                    self.host[p] = hst;
+                    self.reason[p] = format!("trim: carried by {nm} ({h} joins away)");
+                }
+                None => {
+                    self.host[p] = Host::Nearest;
+                    self.reason[p] = "trim joined to nothing: its mass to the nearest body or closure node".into();
+                }
+            }
+        }
+    }
+
+    pub fn finish(mut self) -> Classification {
+        let s = self.cx.s;
+        // the hubs: one group per wheel, mirrored right to left
+        for wi in 0..self.wheels.len() {
+            let parts: Vec<usize> = (0..self.class.len()).filter(|&p| self.host[p] == Host::Hub(wi)).collect();
+            let name = format!("hub_{}", self.wheels[wi].name.to_ascii_lowercase());
+            let c = self.wheels[wi].centre;
+            self.groups.push(Group { name, kind: Kind::Hub(wi), parts, joined: Vec::new(), mass_kg: 0.0, cg: c, lo: c, hi: c, mirror: None });
+        }
+        for g in 0..self.groups.len() {
+            if let Kind::Hub(w) = self.groups[g].kind {
+                let c = self.wheels[w].centre;
+                let twin = self.groups.iter().position(|o| matches!(o.kind, Kind::Hub(v) if v != w && (self.wheels[v].centre.z - c.z).abs() < 0.05 && self.wheels[v].centre.x > 0.0));
+                if c.x < 0.0 {
+                    self.groups[g].mirror = twin;
+                }
+            }
+        }
+        for p in 0..self.class.len() {
+            let kg = s.model.parts[p].total_kg();
+            match self.host[p] {
+                Host::Group(g) => self.groups[g].mass_kg += kg,
+                Host::Hub(w) => {
+                    let g = self.groups.iter().position(|x| x.kind == Kind::Hub(w)).unwrap();
+                    self.groups[g].mass_kg += kg;
+                }
+                _ => {}
+            }
+        }
+        let mut wheels = self.wheels;
+        for w in wheels.iter_mut() {
+            w.wheel_kg = 0.0;
+        }
+        for p in 0..self.class.len() {
+            if let Host::Wheel(w) = self.host[p] {
+                wheels[w].wheel_kg += s.model.parts[p].total_kg();
+            }
+        }
+        let decisions = (0..self.class.len())
+            .map(|p| {
+                let fp = &s.model.parts[p];
+                let host = match self.host[p] {
+                    Host::Group(g) => self.groups[g].name.clone(),
+                    Host::Wheel(w) => format!("wheel {}", wheels[w].name),
+                    Host::Hub(w) => format!("hub {}", wheels[w].name),
+                    Host::Nearest => "nearest body or closure node".into(),
+                    Host::None => "-".into(),
+                };
+                Decision { id: fp.id, name: fp.name.clone(), class: self.class[p].unwrap_or(Class::Trim), host, kg: kg_of(fp), reason: self.reason[p].clone() }
+            })
+            .collect();
+        Classification { groups: self.groups, wheels, host: self.host, decisions, zf: self.zf, zr: self.zr, width: self.w, height: self.h }
+    }
+}
+
+fn kg_of(p: &super::summary::FePart) -> f64 {
+    p.total_kg()
+}

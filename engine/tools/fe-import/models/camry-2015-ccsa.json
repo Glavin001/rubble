@@ -1,0 +1,4 @@
+{
+ "note": "2015 Toyota Camry, CCSA baseline v1 (combine.key): the run deck sets no *INITIAL_VELOCITY, so forward cannot be detected. The deck uses the CCSA convention of its 2012 model (x forward: the front bumper at the largest x).",
+ "forward_axis": "+x"
+}

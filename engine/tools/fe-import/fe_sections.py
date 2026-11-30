@@ -18,6 +18,9 @@ import pickle
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from fe_common import flow_stress  # noqa: E402
+
 # (member, axis, value, window: {coord: (lo, hi)})   left side of the car (y > 0)
 CUTS = [
     ("front_rail_left", "x", -300.0, {"y": (380, 640), "z": (330, 640)}),
@@ -38,21 +41,6 @@ MEMBER_PARTS = {
     "b_pillar_left": r"(bpillar|bpilar|b-pillar|sidepanel$)",
     "sill_left": r"(rocker|sidepanel$)",
 }
-
-
-def flow_stress(curve, lo=0.0, hi=0.2, n=41):
-    """Mean of the stress-plastic strain curve over [lo, hi] (linear interpolation)."""
-    def at(e):
-        # left of the first point: linear extrapolation of the first segment (it meets
-        # SIGY at zero plastic strain for these curves); right of the last point: flat
-        (a0, s0), (a1, s1) = curve[0], curve[1]
-        if e < a0:
-            return s0 + (s1 - s0) * (e - a0) / (a1 - a0)
-        for (a0, s0), (a1, s1) in zip(curve, curve[1:]):
-            if a0 <= e <= a1:
-                return s0 + (s1 - s0) * (e - a0) / (a1 - a0) if a1 > a0 else s0
-        return curve[-1][1]
-    return sum(at(lo + (hi - lo) * i / (n - 1)) for i in range(n)) / n
 
 
 def main():

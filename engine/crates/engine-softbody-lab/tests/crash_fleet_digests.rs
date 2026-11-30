@@ -43,7 +43,25 @@ fn every_scenario_spawns_the_committed_fleet() {
         std::fs::write(&path, serde_json::to_string_pretty(&got).unwrap() + "\n").unwrap();
         return;
     }
-    let want: BTreeMap<String, String> = serde_json::from_str(&std::fs::read_to_string(&path).expect("tests/data/crash_fleet_digests.json")).unwrap();
-    let diff: Vec<&String> = want.keys().filter(|k| got.get(*k) != want.get(*k)).collect();
-    assert!(diff.is_empty() && got.len() == want.len(), "{} of {} fleets differ: {diff:?}", diff.len(), want.len());
+    let mut want: BTreeMap<String, String> = serde_json::from_str(&std::fs::read_to_string(&path).expect("tests/data/crash_fleet_digests.json")).unwrap();
+    // A platform whose arithmetic library rounds some function differently in the last bit
+    // builds some fleets a bit apart (found on Linux for the SUV's scenarios, S02 and S09):
+    // its own digests for those fleets, where it has them, in
+    // `tests/data/crash_fleet_digests.<os>.json` (the same keys; `BLESS=1` does not write it:
+    // copy the values this test prints on that platform).
+    let overlay = path.with_file_name(format!("crash_fleet_digests.{}.json", std::env::consts::OS));
+    if let Ok(text) = std::fs::read_to_string(&overlay) {
+        let over: BTreeMap<String, String> = serde_json::from_str(&text).unwrap();
+        assert!(over.keys().all(|k| want.contains_key(k)), "{}: a key no scenario has", overlay.display());
+        want.extend(over);
+    }
+    let diff: BTreeMap<&String, &String> = want.keys().filter(|k| got.get(*k) != want.get(*k)).filter_map(|k| got.get(k).map(|v| (k, v))).collect();
+    assert!(
+        diff.is_empty() && got.len() == want.len(),
+        "{} of {} fleets differ on {}; this platform builds them as: {}",
+        diff.len(),
+        want.len(),
+        std::env::consts::OS,
+        serde_json::to_string(&diff).unwrap()
+    );
 }

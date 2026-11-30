@@ -267,7 +267,10 @@ jobs:
   engine-host-shard:
     name: Engine host tests, ${{ matrix.name }}
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # 40, not 25: gen_sedan_paint alone (twelve acceptance crashes of the generated sedan)
+    # ran 825 s on one runner and past 1,240 s on the next two (2026-11-29), which with its
+    # 4 minutes of building is past 25 on a slow runner whatever else shares its shard.
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:

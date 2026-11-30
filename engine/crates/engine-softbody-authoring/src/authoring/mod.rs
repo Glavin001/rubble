@@ -16,6 +16,7 @@
 pub mod body;
 pub mod contact_offset;
 pub mod curve;
+pub mod fe_import;
 pub mod gen2;
 pub mod lint;
 pub mod hatchback;

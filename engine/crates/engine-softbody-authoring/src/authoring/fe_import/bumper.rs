@@ -1,0 +1,326 @@
+//! Bumpers as two parts (rulebook P1, N3): the steel **beam** (the bumper's welded
+//! components, `bumper_beam_F` / `_R`, about 10 nodes, the rigidifiers) and the plastic
+//! **cover** (`bumper_F` / `_R`, 19-28 nodes), each with the strength of its own section.
+//!
+//! **The beam (Y4, a bending member).** Each beam along its span (|cos| to the car's width at
+//! least 0.5) is cut by the plane across the beam at its middle (the beam's own steel only).
+//! The real section's fully plastic moment about the vertical axis (the barrier's load bends
+//! the beam in the horizontal plane) is `M_p = Σ σ_y t |u - u_0| ds` over its walls, `u` along
+//! the car and `u_0` the plastic neutral axis (where Σ σ_y t ds splits in half). The chords
+//! crossing that plane, at `u_i`, are a truss: fully plastic at one force F each its moment is
+//! `F Σ |u_i - u_m|` (`u_m` their median), so `F = M_p / Σ |u_i - u_m|`, at most the section's
+//! squash load over the chords (`Σ σ_y t ds / n`). A section with no lever along the car (all
+//! chords in one vertical line) is taken about the horizontal axis the same way. A crush can in
+//! the beam's part (a chord along the car, 0.15 m or longer): its member's section force
+//! (`strength::member_between`) over the chords along the car crossing its middle. Braces and
+//! webs: 0.10 of the strongest chord at their nodes (Y3), else of the group's p50 chord.
+//!
+//! **The cover (Y13, a panel).** Every cover beam stands for a strip of its sheet: `F = σ_y t
+//! b ρ(b)` with the cover's own gauge, yield and modulus (area-weighted over its parts), `b`
+//! the strip width (the cover's area over its beams' summed length) and `ρ` Winter's effective
+//! width (`thin_wall::crush::winter_effective_width`).
+//!
+//! **Mounts** (`hardware::spec`): the cover's clips at rulebook P3's 6-12 kN, the beam's bolts
+//! at three M10 10.9 bolts' proof load (144 kN, rulebook §4 "Hardware strengths") along the
+//! car per site, breaking at their ultimate (1.25 × proof).
+
+use super::budget::Budget;
+use super::classify::{Classification, Kind};
+use super::coarse::{BeamKind, BeamRole};
+use super::cut::{CutIndex, CutOptions, Plane, DEFAULT_TOL};
+use super::draft::Draft;
+use super::strength::{member_between, MemberOptions, BRACE_SHARE};
+use super::summary::Summary;
+use engine_vehiclegen::thin_wall::crush;
+use glam::DVec3;
+use serde::Serialize;
+
+/// Rulebook N3: a bumper beam's nodes (and the band the report judges it by).
+pub const BEAM_NODES: usize = 10;
+pub const BEAM_BAND: [f64; 2] = [8.0, 12.0];
+/// Three M10 10.9 bolts' proof load (N; rulebook §4) and ultimate over proof (1,040 / 830 MPa).
+pub const BOLT_PROOF_N: f64 = 144e3;
+pub const BOLT_ULTIMATE: f64 = 1.25;
+/// A cover clip's beam (N, yield and break: rulebook P3's 6-12 kN).
+pub const COVER_CLIP: [f64; 2] = [6e3, 12e3];
+/// A chord along the car at least this long (m) in the beam's part is a crush can.
+pub const CAN_MIN: f64 = 0.15;
+/// The least lever (m) a truss of chords across a section has.
+pub const LEVER_MIN: f64 = 0.01;
+
+pub fn beam_name(end: &str) -> String {
+    format!("bumper_beam_{end}")
+}
+pub fn is_beam(name: &str) -> bool {
+    name.starts_with("bumper_beam_")
+}
+/// A bumper group that is its cover.
+pub fn is_cover(kind: Kind, name: &str) -> bool {
+    kind == Kind::Bumper && !is_beam(name)
+}
+
+/// A cover's nodes carry at least this mean mass (kg, inside N5's 0.3-0.9): a cover lighter
+/// than the count band at it has fewer nodes (the count yields, never under [`COVER_LEAST`]).
+/// At 0.3 the Yaris's 3.3 kg rear cover put nodes under the 0.2 kg floor with no node of its
+/// own heavy enough to give them the difference (`mass::MIN_NODE_KG`).
+pub const COVER_KG_LO: f64 = 0.5;
+pub const COVER_LEAST: f64 = 6.0;
+
+fn cover_most(mass_kg: f64) -> f64 {
+    (mass_kg / COVER_KG_LO).floor().max(COVER_LEAST)
+}
+
+/// The count and node-mass bands a group is judged by: the beam's N3 row; a cover too light
+/// for N3's 19 at N5's least node mass, its count by mass; else `budget::bands`.
+pub fn bands(kind: Kind, name: &str, mass_kg: f64) -> Option<([f64; 2], [f64; 2])> {
+    let b = super::budget::bands(kind)?;
+    Some(if is_beam(name) {
+        (BEAM_BAND, b.1)
+    } else if kind == Kind::Bumper && cover_most(mass_kg) < b.0[0] {
+        ([cover_most(mass_kg), b.0[1]], b.1)
+    } else if matches!(kind, Kind::Door | Kind::Hood | Kind::Trunk) && (mass_kg / b.1[0]).floor().max(super::budget::least(kind)) < b.0[0] {
+        // a closure too light for N3's count at N5's least node mass: N5 holds and the count
+        // yields, as `budget::part` decides it (the 2010 Yaris's 7.5 kg hood: 13 nodes of
+        // 0.55 kg against the census bonnets' 11-37 kg on 14-30)
+        ([(mass_kg / b.1[0]).floor().max(super::budget::least(kind)), b.0[1]], b.1)
+    } else {
+        b
+    })
+}
+
+/// The beam's count (N3: 10) in place of the bumper band's; N5 yields when it is heavier.
+pub fn budget(cls: &Classification, budget: &mut Budget) {
+    for (g, gr) in cls.groups.iter().enumerate() {
+        if is_cover(gr.kind, &gr.name) {
+            let most = cover_most(gr.mass_kg) as usize;
+            if let Some(pb) = budget.parts.get_mut(g).and_then(|p| p.as_mut()) {
+                if pb.count > most {
+                    pb.yields.push(format!("N3: the cover's {:.1} kg at N5's least {COVER_KG_LO} kg a node is {most} nodes, under {}: N5 holds", gr.mass_kg, pb.count));
+                    pb.count = most;
+                }
+            }
+            continue;
+        }
+        if !is_beam(&gr.name) {
+            continue;
+        }
+        if let Some(pb) = budget.parts.get_mut(g).and_then(|p| p.as_mut()) {
+            pb.band = BEAM_BAND;
+            pb.count = BEAM_NODES;
+            pb.yields.retain(|y| !y.starts_with("N3") && !y.starts_with("N5"));
+            if gr.mass_kg / BEAM_NODES as f64 > 0.9 {
+                pb.yields.push(format!("N5: {:.1} kg on N3's {BEAM_NODES} bumper beam nodes is {:.2} kg a node, over N5's 0.9: the count holds (a heavier node costs no stability)", gr.mass_kg, gr.mass_kg / BEAM_NODES as f64));
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct BumperReport {
+    pub group: String,
+    pub part: String,
+    pub beams: usize,
+    /// The beam: M_p p50 (N·m), chord, can and brace yields p50 (N); fallbacks to the p50.
+    pub mp_nm_p50: f64,
+    pub chord_n_p50: f64,
+    pub can_n_p50: f64,
+    pub brace_n_p50: f64,
+    /// The cover: gauge (m), yield (Pa), modulus (Pa), strip width and effective share, force.
+    pub t_m: f64,
+    pub yield_pa: f64,
+    pub e_pa: f64,
+    pub strip_m: f64,
+    pub rho: f64,
+    pub strip_n: f64,
+    pub fallback: usize,
+}
+
+fn p50(mut v: Vec<f64>) -> f64 {
+    if v.is_empty() {
+        return 0.0;
+    }
+    v.sort_by(|a, b| a.total_cmp(b));
+    v[v.len() / 2]
+}
+
+/// The group's own beams the strength sets (plain beams with both nodes in it).
+fn own(d: &Draft, g: usize) -> Vec<usize> {
+    (0..d.beams.len())
+        .filter(|&j| {
+            let b = &d.beams[j];
+            b.group == g && b.kind == BeamKind::Normal && d.nodes[b.a].group == g && d.nodes[b.b].group == g && matches!(b.role, BeamRole::Structure | BeamRole::Panel | BeamRole::Brace)
+        })
+        .collect()
+}
+
+/// M_p (N·m) and squash (N) of the section's walls about the axis across `axis` (0: u, 1: v).
+fn plastic_moment(index: &CutIndex, pl: &Plane, mask: &[bool], axis: usize) -> (f64, f64) {
+    let sec = index.cut(pl, &CutOptions { half: [0.4, 0.4], tol: DEFAULT_TOL, connected: false, parts: Some(mask) });
+    let m = &index.mesh;
+    let mut f: Vec<(f64, f64)> = Vec::new();
+    for w in &sec.walls {
+        let p = w.part as usize;
+        let ty = m.part_thickness_m[p] as f64 * m.part_yield_pa[p] as f64;
+        for (a, b) in w.segs() {
+            let l = super::cut::dist(a, b);
+            if l > 0.0 {
+                f.push((0.5 * (a[axis] + b[axis]), ty * l));
+            }
+        }
+    }
+    let total: f64 = f.iter().map(|x| x.1).sum();
+    if total <= 0.0 {
+        return (0.0, 0.0);
+    }
+    f.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let (mut acc, mut u0) = (0.0, f[0].0);
+    for &(u, w) in &f {
+        acc += w;
+        if acc >= 0.5 * total {
+            u0 = u;
+            break;
+        }
+    }
+    (f.iter().map(|(u, w)| w * (u - u0).abs()).sum(), total)
+}
+
+fn crossing(d: &Draft, j: usize, pl: &Plane) -> Option<DVec3> {
+    let (p, q) = (d.p(d.beams[j].a), d.p(d.beams[j].b));
+    let (dp, dq) = ((p - pl.o()).dot(pl.n()), (q - pl.o()).dot(pl.n()));
+    if dp * dq > 0.0 || dp == dq {
+        return None;
+    }
+    Some(p + (q - p) * (dp / (dp - dq)))
+}
+
+fn beam_strength(d: &mut Draft, cls: &Classification, index: &CutIndex, g: usize, rep: &mut BumperReport) {
+    let mut mask = vec![false; index.mesh.part_steel.len()];
+    for &p in &cls.groups[g].parts {
+        mask[p] = true;
+    }
+    let js = own(d, g);
+    let dir = |d: &Draft, j: usize| (d.p(d.beams[j].b) - d.p(d.beams[j].a)).normalize();
+    let span: Vec<usize> = js.iter().copied().filter(|&j| dir(d, j).x.abs() >= 0.5).collect();
+    let along: Vec<usize> = js.iter().copied().filter(|&j| dir(d, j).z.abs() >= 0.5 && d.len(d.beams[j].a, d.beams[j].b) >= CAN_MIN).collect();
+    let mut set: Vec<(usize, f64)> = Vec::new();
+    let (mut mps, mut chords, mut cans) = (Vec::new(), Vec::new(), Vec::new());
+    for &j in &span {
+        let mid = 0.5 * (d.p(d.beams[j].a) + d.p(d.beams[j].b));
+        let pl = Plane::new(mid, DVec3::X);
+        let xs: Vec<[f64; 2]> = span
+            .iter()
+            .filter_map(|&k| crossing(d, k, &pl))
+            .map(|x| {
+                let r = x - pl.o();
+                [r.dot(DVec3::from_array(pl.u)), r.dot(DVec3::from_array(pl.v))]
+            })
+            .collect();
+        let n = xs.len().max(1) as f64;
+        let lever = |axis: usize| {
+            let mut v: Vec<f64> = xs.iter().map(|x| x[axis]).collect();
+            let m = p50(v.clone());
+            v.iter_mut().for_each(|x| *x = (*x - m).abs());
+            v.iter().sum::<f64>()
+        };
+        let axis = if lever(0) >= LEVER_MIN { 0 } else { 1 };
+        let (mp, squash) = plastic_moment(index, &pl, &mask, axis);
+        let lv = lever(axis);
+        if mp > 0.0 && lv >= LEVER_MIN {
+            let f = (mp / lv).min(squash / n);
+            mps.push(mp);
+            chords.push(f);
+            set.push((j, f));
+        }
+    }
+    for &j in &along {
+        let (a, b) = (d.p(d.beams[j].a), d.p(d.beams[j].b));
+        let m = member_between(index, a, b, &MemberOptions { parts: Some(&mask), ..Default::default() });
+        let pl = Plane::new(0.5 * (a + b), DVec3::Z);
+        let c0 = crossing(d, j, &pl).unwrap_or(0.5 * (a + b));
+        let n = along.iter().filter_map(|&k| crossing(d, k, &pl)).filter(|x| (x - c0).truncate().length() <= 0.15).count().max(1);
+        if m.force_n > 0.0 {
+            let f = m.force_n / n as f64;
+            cans.push(f);
+            set.push((j, f));
+        }
+    }
+    for &(j, f) in &set {
+        d.beams[j].yield_n = Some(f);
+    }
+    let chord_p50 = p50(set.iter().map(|x| x.1).collect());
+    let mut braces = Vec::new();
+    for &j in &js {
+        if set.iter().any(|x| x.0 == j) {
+            continue;
+        }
+        let (a, b) = (d.beams[j].a, d.beams[j].b);
+        let at = set.iter().filter(|x| [d.beams[x.0].a, d.beams[x.0].b].iter().any(|n| *n == a || *n == b)).map(|x| x.1).fold(0.0, f64::max);
+        if at <= 0.0 {
+            rep.fallback += 1;
+            if chord_p50 <= 0.0 {
+                continue;
+            }
+        }
+        let f = BRACE_SHARE * if at > 0.0 { at } else { chord_p50 };
+        d.beams[j].yield_n = Some(f);
+        braces.push(f);
+    }
+    rep.part = "beam".into();
+    rep.beams = js.len();
+    rep.mp_nm_p50 = p50(mps);
+    rep.chord_n_p50 = p50(chords);
+    rep.can_n_p50 = p50(cans);
+    rep.brace_n_p50 = p50(braces);
+}
+
+fn cover_strength(d: &mut Draft, s: &Summary, cls: &Classification, g: usize, rep: &mut BumperReport) {
+    let (mut a, mut ta, mut ya, mut ea) = (0.0, 0.0, 0.0, 0.0);
+    for &p in &cls.groups[g].parts {
+        let fp = &s.model.parts[p];
+        let m = fp.mat();
+        let (Some(t), Some(area)) = (fp.thickness_m, fp.area_m2) else { continue };
+        let Some(y) = m.yield_pa.or(m.flow_pa) else { continue };
+        let e = m.e_pa.unwrap_or(0.0);
+        if fp.kind != "shell" || t <= 0.0 || area <= 0.0 || e <= 0.0 {
+            continue;
+        }
+        a += area;
+        ta += area * t;
+        ya += area * y;
+        ea += area * e;
+    }
+    let js = own(d, g);
+    let lsum: f64 = js.iter().map(|&j| d.len(d.beams[j].a, d.beams[j].b)).sum();
+    rep.part = "cover".into();
+    rep.beams = js.len();
+    if a <= 0.0 || lsum <= 0.0 {
+        rep.fallback = js.len();
+        return;
+    }
+    let (t, y, e) = (ta / a, ya / a, ea / a);
+    let b = a / lsum;
+    let rho = crush::winter_effective_width(b, t, e, y);
+    let f = y * t * b * rho;
+    for &j in &js {
+        d.beams[j].yield_n = Some(f);
+    }
+    (rep.t_m, rep.yield_pa, rep.e_pa, rep.strip_m, rep.rho, rep.strip_n) = (t, y, e, b, rho, f);
+}
+
+/// Every bumper group's beam yields from its own section or sheet (module docs).
+pub fn assign(d: &mut Draft, s: &Summary, cls: &Classification, index: &CutIndex) -> Vec<BumperReport> {
+    let mut out = Vec::new();
+    for g in 0..cls.groups.len() {
+        if cls.groups[g].kind != Kind::Bumper {
+            continue;
+        }
+        let mut rep = BumperReport { group: cls.groups[g].name.clone(), ..Default::default() };
+        if is_beam(&cls.groups[g].name) {
+            beam_strength(d, cls, index, g, &mut rep);
+        } else {
+            cover_strength(d, s, cls, g, &mut rep);
+        }
+        out.push(rep);
+    }
+    out
+}
