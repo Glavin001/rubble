@@ -807,6 +807,30 @@ its own (the skin already spans the opening; unchanged). As the generated cars' 
   and drops a shattered pane from its film as the page does; the native film cannot draw the
   laminated screen's cracks (its colours are fixed), so there the windscreen stays whole.
 
+Five models (2026-11-29, local, not committed; S11 at 56 km/h on the CPU reference; panes
+at a 4 cm grid; distance: the pane's outer face to its FE outer layer, p99 / max; every pane
+closed, every vertex on the FE layer; unit broken: ms after impact, tempered dropped, the
+windscreen laminated):
+
+| model | panes (triangles) | to FE glass (mm) | ring beams (V5 12) | broken in S11 |
+|---|---|---|---|---|
+| 2012 Camry | windshield 4,024, rear 3,456, door FL/FR 1,408, RL/RR 1,116-1,128, RL/RR quarters 344-352 (13,236) | 0.23-0.36 / 0.29-0.41 | 14-27; rear quarters 9 | windshield 24 (bs12c-bs9c 2.0 %), rear 24, rear doors 32-36; front doors and quarters intact |
+| 2010 Yaris | windshield 3,500, rear 2,456, doors 980-1,392, rear quarters 352-364 (11,404) | 0.23-0.46 / 0.27-0.72 | 14-21; rear quarters 5 | windshield 16, front doors 20, rear doors 44-52; rear window and quarters intact |
+| 2001 Taurus | windshield 4,276, rear 3,012, doors 1,404-1,440 (12,980) | 0.26-0.68 / 0.34-1.47 | 12-18 | windshield 56, front doors 48-52, RR 72; rear, RL intact |
+| 2020 Rogue | windshield 4,072, tailgate 2,092, doors 1,388-1,508 (11,964) | 0.17-0.80 / 0.22-1.18 | 13-17 | FR 36, windshield and FL 44, rear doors 60, tailgate 68 |
+| 2007 Silverado | windshield 4,140, rear cab 2,356, doors 1,632-1,664, quarter L 1,668 (13,104) | 0.14-0.40 / 0.23-0.48 | 12-86 | FR 32, windshield and quarter 40, FL 64, RR 88, rear 100 |
+
+Largest angle between neighbouring outer faces 1.3-3.2 degrees, the Taurus's front doors 5-6,
+the Rogue's windscreen 5.8 and tailgate 8.6 (their FE layers' own facets at the corners,
+sampled). The Rogue's two "Air_flow_channel" glass parts (0.01-0.15 seen from outside) are trim
+and hidden now, not panes on its front bumper. The Silverado's rear left door glass is in the
+body's group (the reduction's), so it is `glass_quarter_L` on body nodes. Other meshes'
+vertices inside a pane's slab: 0-46 a pane, 85 on the Rogue's windscreen and 850 on the
+Yaris's (its cowl and dash trim against the glass's inner face, at most 4.5 mm). Stills and
+films: `~/Development/rubble-artifacts/fe-import/glass/` (`<model>_windscreen_front_34.png`,
+`_inside.png`, `<model>_wall56.mp4` and `_stills.jpg`, `all_five_windscreens.jpg` with the
+Camry before at the bottom right).
+
 Every fit reproduces the rest pose exactly (offsets measured with the quantised weights from
 the node positions the JBeam file holds, 0.1 mm) and any rigid motion of the nodes. Every
 fallback is in the report's note per mesh.
