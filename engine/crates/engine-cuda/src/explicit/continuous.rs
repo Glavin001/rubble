@@ -42,6 +42,6 @@ impl CudaExplicitBeams {
     /// (`FramePlanner::contact_active`), so for one vehicle against static boxes the setting
     /// is taken and never runs: such a run is an edge-contact run.
     pub fn continuous_ran(&self) -> bool {
-        self.planner.continuous && !self.self_split && self.split_frames > 0
+        self.planner.continuous.on && !self.self_split && self.split_frames > 0
     }
 }
