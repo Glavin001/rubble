@@ -43,13 +43,20 @@ timing and restitution reported against NHTSA 8545 and 7520.
 - Five built improvements stay off because the wall crash creates energy with them on; the
   cause is on the solver's side (rulebook 12.ae), outside this work's scope.
 
-**Can it go to main?** #166 itself changes only the converter, its tools, tests and docs, plus
-one new example (`energy_probe`); it changes no solver, contact or kernel code and no generated
-car (the fleet digest test passes). It merges into main with no conflicts (checked 2026-11-30),
-but it sits on `claude/crash-reference-suite`, which is 485 commits ahead of main, is pull request #168 to main (open, with a risk assessment)
-and changes the generated sedan's default crash character (`real_crash`). Merging #166
-into its base is safe now. Reaching main means reviewing and merging #168, the pull request for the
-base as well; that is the owner's call.
+**On main since 2026-11-30.** #166 and its base #168 (`claude/crash-reference-suite`) were
+merged into main on 2026-11-30 (merge commit fd0d63a50). The merge was then checked against
+main as it was before (b1bf3814f) on the scenario matrix, CUDA on Modal: all 12 rows bit for
+bit, none slower past the 5 % gate (pile2 +3.0 %, pile8 +1.5 %, one run; the table is in #168's
+description). Two later commits are on `claude/fe-import-next` only and need a pull request:
+the skin fit (c305d6536, rulebook 12.ai) and the Taurus's B3 fixes (85363f93a, 12.aj), both
+off by default.
+
+**The goal was closed by the owner on 2026-11-30 with four models still failing rules.** At
+default settings: Camry none; Yaris C1 C9; Taurus B3 C1 C9 (count and edge); Rogue N9 C1 C9
+edge Y1 P16; Silverado N6 B3 C1 Y1 Y5. The fixes that clear the Yaris (`FE_SKIN_FIT=1`) and the
+Taurus's B3 (`FE_SNAP_B3=1 FE_SKIN_UNHELD=1`) create energy in the 56 km/h wall crash (260-350 J
+and 32-76 J in a step) through the solver's contact position step (12.ae), which this work
+could not change. Whoever fixes that fault turns the three switches on and measures again.
 
 ## Hard constraints (owner's)
 
@@ -71,9 +78,9 @@ base as well; that is the owner's call.
 
 | Branch | Pull request | What it is |
 |---|---|---|
-| `claude/crash-reference-suite` | #168, open, targets main (its description holds the risk assessment) | The base: the crash reference suite and the generated sedan's strength change. 485 commits ahead of main. |
+| `claude/crash-reference-suite` | #168, merged into main 2026-11-30 (its description holds the risk assessment and the A/B) | The base: the crash reference suite and the generated sedan's strength change. 485 commits ahead of main. |
 | `claude/fe-import` | #165, merged 2026-11-30 into the base | The converter as it stood then. |
-| `claude/fe-import-next` | #166, open, targets the base | Continuing work. This file lives here. |
+| `claude/fe-import-next` | #166, merged into main 2026-11-30; two commits since (c305d6536, 85363f93a) have no pull request yet | Continuing work. This file lives here. |
 
 Work in flight when this was last updated (2026-11-30), on a local branch of one machine (not
 pushed; it lands on `claude/fe-import-next` when its agent reports):
