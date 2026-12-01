@@ -1292,9 +1292,16 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
             std::process::exit(i32::from(!d.is_empty()));
         }
     }
+    let span_every: f64 = std::env::var("TRI_SPAN_EVERY").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+    let mut span_next = span_every;
     for k in 0..windows {
         // `RUBBLE_KERNEL_REPLAY_AT=N`: the rigid step's kernels timed alone, once (docs/profiling-webgpu.md).
         engine_webgpu::replay::env_hook(world.sim_mut());
+        if span_every > 0.0 && lab.bench.t >= span_next {
+            span_next += span_every;
+            let x = world.explicit_vehicles().expect("vehicles");
+            println!("  t {:5.1}: {}", lab.bench.t, tri_span_line(&template, &x.positions(), &x.beams()));
+        }
         if ab.first().is_some_and(|&t| lab.bench.t >= t) {
             ab.remove(0);
             if let Some(dir) = &save_dir {

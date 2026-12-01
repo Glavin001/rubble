@@ -332,6 +332,62 @@ pub(super) fn print_beams(s: &ExplicitBeams, list: &str) {
     }
 }
 
+/// `TRI_SPAN_EVERY=S` (seconds) in a run: one line every S simulated seconds, the live
+/// collision triangles' stretch (`docs/measurements/ghost-triangles.md`): over every car,
+/// the longest live triangle edge, the live triangles whose longest edge is past twice its
+/// spawn length (a detector, not a rule), the worst car, and the (triangle, other car's
+/// node) pairs inside the boxes of the live triangles longer than 2 m (no speed pads: a
+/// lower bound of what the fleet's walk lists for them). Live: the solver's kill rule on
+/// the GPU's broken flags (`ExplicitBeams::tri_killed`, detach conditions included).
+pub(super) fn tri_span_line(s: &ExplicitBeams, pos: &[Vec<glam::Vec3>], beams: &[Vec<engine_exec::explicit_plan::GpuBeam>]) -> String {
+    let r = s.vehicle_contact_range.unwrap_or(s.collision_range);
+    let rest: Vec<f32> = s
+        .triangles
+        .iter()
+        .map(|t| {
+            let q = t.nodes.map(|i| s.nodes[i as usize].pos);
+            (q[0] - q[1]).length().max((q[1] - q[2]).length()).max((q[2] - q[0]).length())
+        })
+        .collect();
+    let (mut longest, mut worst_car, mut stretched, mut dead, mut pairs) = (0.0f32, 0usize, 0u32, 0u32, 0u64);
+    // Per car: its nodes' positions hashed (bits; two runs compared car by car) and the
+    // triangles dead by a detach condition alone (§18.5; the kill list would keep them).
+    let (mut hash, mut by_detach) = (Vec::new(), Vec::new());
+    for (v, p) in pos.iter().enumerate() {
+        hash.push(p.iter().fold(0u32, |h, q| h.rotate_left(5) ^ q.x.to_bits() ^ q.y.to_bits().rotate_left(11) ^ q.z.to_bits().rotate_left(22)));
+        let gone = |j: u32| beams[v].get(j as usize).is_some_and(|b| b.broken);
+        by_detach.push((0..s.triangles.len()).filter(|&t| s.tri_killed(t, gone) && !s.tri_breaks.get(t).is_some_and(|l| l.iter().any(|&j| j != u32::MAX && gone(j)))).count());
+        for (t, tri) in s.triangles.iter().enumerate() {
+            if s.tri_killed(t, gone) {
+                dead += 1;
+                continue;
+            }
+            let q = tri.nodes.map(|i| p[i as usize]);
+            let e = (q[0] - q[1]).length().max((q[1] - q[2]).length()).max((q[2] - q[0]).length());
+            if e > longest {
+                longest = e;
+                worst_car = v;
+            }
+            stretched += u32::from(e > 2.0 * rest[t]);
+            if e > 2.0 {
+                let lo = q[0].min(q[1]).min(q[2]) - glam::Vec3::splat(r);
+                let hi = q[0].max(q[1]).max(q[2]) + glam::Vec3::splat(r);
+                pairs += pos
+                    .iter()
+                    .enumerate()
+                    .filter(|(w, _)| *w != v)
+                    .map(|(_, o)| o.iter().filter(|h| !(h.cmplt(lo).any() || h.cmpgt(hi).any())).count() as u64)
+                    .sum::<u64>();
+            }
+        }
+    }
+    let h: Vec<String> = hash.iter().map(|h| format!("{h:08x}")).collect();
+    format!(
+        "tri span: longest live edge {longest:.1} m (car {worst_car}), live past 2x rest {stretched}, dead {dead}, pairs of live > 2 m {pairs}; dead by detach {by_detach:?}; hash {}",
+        h.join(",")
+    )
+}
+
 /// `TRI_SPAN_DIAG=1` on a fixture: each car's live collision triangles by span, and the
 /// (triangle, other car's node) pairs inside the triangles' boxes (grown by the band), in
 /// all and from the triangles longer than 2 m: about what the fleet's walk lists for an
