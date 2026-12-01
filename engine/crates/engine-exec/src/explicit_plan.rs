@@ -40,7 +40,7 @@ pub use contact_error::contact_error;
 pub use edge::{PERF_FLEET_FAMILY, PERF_LEVELS_ONCE_OFFSETS};
 pub mod vv_wide;
 pub mod contact_order;
-pub use contact_order::{contact_order_default, contact_order_from, CONTACT_ORDER_CAP, CONTACT_ORDER_CAP_TAIL, CONTACT_ORDER_COLOUR, CONTACT_ORDER_SIMULTANEOUS};
+pub use contact_order::{contact_order_default, contact_order_from, CONTACT_ORDER_CHAIN};
 use contact_order::CONTACT_ORDER_MASK;
 
 use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitKind, StaticShape};
@@ -3126,13 +3126,12 @@ impl FramePlanner {
         self.words[W_BEAM_ORDER + 1] = mask | (self.words[W_BEAM_ORDER + 1] & (PERF_FLEET_WALK_BOX << 1 | CONTACT_ORDER_MASK));
     }
 
-    /// A contact-order option ([`CONTACT_ORDER_COLOUR`], [`CONTACT_ORDER_SIMULTANEOUS`],
-    /// [`CONTACT_ORDER_CAP`], [`CONTACT_ORDER_CAP_TAIL`], the last two with their cap K
-    /// `<< 3`; 0 today's levels). These CHANGE RESULTS: a measurement for the owner's
-    /// decision (docs/measurements/contact-order-options.md), off by default. Kept in bits
-    /// 16-24 of the word after [`W_BEAM_ORDER`]; read only by the `grouporder` modules.
+    /// A group's levels in one pass ([`CONTACT_ORDER_CHAIN`]; 0: the relaxation rounds): the
+    /// same levels, the same results bit for bit, on the levels-once path
+    /// (docs/measurements/contact-order-options.md). Kept in bits 16-18 of the word after
+    /// [`W_BEAM_ORDER`]; read only by the `grouporder` modules.
     pub fn set_contact_order(&mut self, order: u32) {
-        assert!(order & !0x1ff == 0 && order & 7 <= 6, "explicit beams: contact order {order} is none");
+        assert!(order <= CONTACT_ORDER_CHAIN, "explicit beams: contact order {order} is none");
         self.words[W_BEAM_ORDER + 1] = (self.words[W_BEAM_ORDER + 1] & !CONTACT_ORDER_MASK) | order << 16;
     }
 

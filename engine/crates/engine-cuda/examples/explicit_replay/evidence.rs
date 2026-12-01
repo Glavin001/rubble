@@ -477,11 +477,7 @@ fn one_run(
             if work > 1e-3 {
                 created += 1;
             }
-            let top_eff = if o & 7 == plan::CONTACT_ORDER_CAP {
-                smp.top.min(o >> 3)
-            } else {
-                smp.top
-            };
+            let top_eff = smp.top;
             if verbose || nudge.is_none() {
                 println!(
                     "EV {name} frame {fr} t {:.3}: KE {:.1} J, KE+PE {:.1} J, |P| {:.1} Ns, broken {}, bent {}, crossings {}, levels {} (owners {}); substep contact: net {net:.2e} of gross {gross:.3e} Ns, angular {ang:.2e} Nms, work {work:+.3} J",

@@ -477,8 +477,8 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
     }
     sync();
 #ifdef EB_CONTACT_ORDER
-    // (A measured option that changes results: explicit_beams_fleet_order.slang.)
-    bool coDone = coAssign(k, off, lane, H, notTwo == 0u);
+    // (The same levels in one pass: explicit_beams_fleet_order.slang.)
+    bool coDone = coAssign(k, off, lane, H);
     for (uint round = 0u; round < EB_MAX_MEMBERS + 2u && !coDone; round++)
 #else
     for (uint round = 0u; round < EB_MAX_MEMBERS + 2u; round++)
@@ -512,18 +512,12 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
         sync();
         if (go == 0u) break;
     }
-#ifdef EB_CONTACT_ORDER
-    coAfterRounds(k, off, lane, notTwo == 0u);
-#endif
     uint top = 1u;
     if (lane == 0u)
     {
         for (uint m = 0u, mStop = EB_END(441, m, k, 1u); m < mStop; m++) top = max(top, gNext[flLevelAt(vvMember(off, m))]);
     }
     top = splitUniform(lane, top);
-#ifdef EB_CONTACT_ORDER
-    top = coTop(top);
-#endif
     uint lv = mine ? gNext[flLevelAt(va)] : 0u;
     // The phases' values of the lane's hit at its level.
     float rr = 0.0;
