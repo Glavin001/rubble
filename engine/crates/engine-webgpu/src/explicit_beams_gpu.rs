@@ -1657,6 +1657,9 @@ impl ExplicitBeamsGpu {
             // 267 s of a cold load in Chrome. Edge contact's path needs it: compute_specs put it ahead.)
             if s.entry == SPLIT_GROUP_ENTRY {
                 s.deferred = !edge;
+            } else if s.module.contains("grouporder") {
+                // (The contact-order options' module: ahead only when asked for.)
+                s.deferred = plan::contact_order_default() == 0;
             } else if ahead.iter().any(|m| s.module.starts_with(m)) {
                 s.deferred = false;
             } else if fallback.contains(&s.label) && !s.deferred {

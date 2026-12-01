@@ -918,22 +918,21 @@ pub fn group_split_ops(planner: &FramePlanner, sw: &Switches, kind: &FrameKind, 
                 planner.words[super::W_OFFSET] == 0 || !apart || planner.levels_once_offsets,
                 "explicit beams: the levels-once module with contact offsets without PERF_LEVELS_ONCE_OFFSETS"
             );
-            // (A contact-order option, a measurement that changes results: its own module,
-            // only on the levels-once path; anywhere else it is refused, not ignored.)
-            // (The chain, today's levels by the one-pass code, changes nothing: it runs where
-            // the levels-once module would and nowhere else.)
-            let chain_only = planner.contact_order() == super::contact_order::CONTACT_ORDER_CHAIN;
-            let levels = if chain_only && !(apart && (sw.ready)(&split_module_name("grouporder", sw.aero, sw.lanes))) {
+            // (A contact-order option: its own module, only on the levels-once path. One that
+            // changes results is refused anywhere else, not ignored; until a browser's async
+            // compile of its module finishes, today's levels. The chain, today's levels by the
+            // one-pass code, changes nothing: it runs where the levels-once module would.)
+            let order = planner.contact_order();
+            let ready = (sw.ready)(&split_module_name("grouporder", sw.aero, sw.lanes));
+            let levels = if order == 0 || !ready || (!apart && order == super::contact_order::CONTACT_ORDER_CHAIN) {
                 pick(GroupEntry::LevelsOnce)
-            } else if planner.contact_order() != 0 {
+            } else {
                 assert!(
-                    apart && (sw.ready)(&split_module_name("grouporder", sw.aero, sw.lanes)),
+                    apart,
                     "explicit beams: a contact-order option needs the levels-once path (PERF_LEVELS_ONCE, with \
-                     PERF_LEVELS_ONCE_OFFSETS for cars with contact offsets) and its module"
+                     PERF_LEVELS_ONCE_OFFSETS for cars with contact offsets)"
                 );
                 GroupEntry::LevelsOrder
-            } else {
-                pick(GroupEntry::LevelsOnce)
             };
             out.push(GroupOp::Group { copy: cl, tests: false, args: SPLIT_GROUP_ARGS, part: 4, entry: levels });
             // The levels across the GPU (explicit_beams_fleet_levels.slang): the plan (one

@@ -3111,6 +3111,13 @@ impl Lab {
             }
             return Ok(json!({ "perfFlags": n }));
         }
+        // { contactOrder: "chain" | "colour" | "simultaneous" | "off" … }: the order car-to-car
+        // hits are applied in (explicit_plan::contact_order; docs/measurements/
+        // contact-order-options.md), from the next step, once its module is compiled.
+        if let Some(spec) = cmd.get("contactOrder").and_then(Value::as_str) {
+            let ok = world.explicit_vehicles_mut().is_some_and(|x| x.set_named_switch(&format!("order={spec}"), spec != "off"));
+            return Ok(json!({ "contactOrder": spec, "ok": ok || spec == "off" }));
+        }
         // { pieceWindows: bool }: the coupling's window per piece (LabOptions::piece_windows).
         if let Some(on) = cmd.get("pieceWindows").and_then(Value::as_bool) {
             self.bench.opts.piece_windows = on;
