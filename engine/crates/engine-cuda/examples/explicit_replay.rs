@@ -146,10 +146,11 @@ fn main() -> anyhow::Result<()> {
             let steps = f64::from(w[0].max(1));
             let rests = f64::from(w[4].max(1));
             println!(
-                "   census car {v}: steps {} tested tris {:.1} changes {:.2} | rests {} listed pairs {:.1} hits {:.2} (most {})",
+                "   census car {v}: steps {} tested tris {:.1} changes {:.2} [a.w {}] | rests {} listed pairs {:.1} hits {:.2} (most {})",
                 w[0],
                 f64::from(w[1]) / steps,
                 f64::from(w[2]) / steps,
+                w[3],
                 w[4],
                 f64::from(w[5]) / rests,
                 f64::from(w[6]) / rests,
