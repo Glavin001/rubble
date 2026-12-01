@@ -7340,3 +7340,85 @@ headless and the cache was warm. A cold windowed load was not tried.
 - `cargo check -p engine-world-wasm --target wasm32-unknown-unknown`.
 
 Logs are in `out/chrome/` (`base-*`, `after-*`, `wb0r*`/`wb1r*`, `ab-*`, `sync-*`).
+
+### 8.65 pile32's levels back at their cost before §8.37: the generated car's contact offsets turned levels-once off (2026-12-01)
+
+**Finding** (2026-11-30, `tools/perf-scaling`, M3 Max): `pile32` 56.7 ms a frame, of it
+`explicit split levels` 31.3 ms (34 dispatches, ~930 µs each, 58 %): §8.37's numbers
+*before* levels-once (31.6 ms; pile32 57.26 ms).
+
+**Cause.** Not the levels' code and not a changed default. Since 5fcbd8692 (2026-11-24,
+on main with PR #166, merged 2026-11-30) the generated car's JBeam files carry each skin
+node's paint offset (`rubbleContactOffset`, loaded into `ExplicitBeams::contact_offset`),
+and 934466246 (same PR) leaves `PERF_LEVELS_ONCE` off for any upload with offsets
+(`edge::contact_flags`), because the levels-once module was compiled with
+`EB_NO_OFFSETS`. Every matrix row uses the generated sedan, so every group's levels ran
+`fleetLevelsLat` again. Evidence on today's pile32 state (`run.sh --make pile32`,
+bit-exact, the defaults 702021573):
+
+- `run.sh perf=4 pile32`: on 60.12, off 60.41 ms, bit for bit: the switch does nothing
+  (`set_perf_flags` masks it on an upload with offsets).
+- The levels in use (`AB_LEVELS=4`, owners / hits by level): 12–15 levels of 1–2 owners
+  and 2–48 hits, about 220 hits a pass (within one workgroup's lanes: no fallback by
+  size): the shape of §8.37's "14 levels of 1–2 owners and 1–33 hits". The new car did
+  not make the levels bigger or more numerous.
+- Per level: 962 µs a dispatch / ~15 levels ≈ 64 µs, §8.37's "66 µs before".
+
+**Fix, off by default.** `PERF_LEVELS_ONCE_OFFSETS` (268435456; host only, it never reaches
+the parameter words, whose bit 28 the split copies give to the level slots): with it an
+upload with offsets keeps `PERF_LEVELS_ONCE`. The levels-once module now keeps the
+offsets' code (`EB_NO_OFFSETS` is set by no module): the same leaf functions (`vvTriangle`,
+`vvStagedHit`) as the path it replaces, dead when `offsetBase` is 0. Edge contact still
+leaves levels-once off (no `EB_EDGE_CLAMP` there). The A/B switch is `perf=268435460`
+(the flag with `PERF_LEVELS_ONCE`, which an offset upload's words have masked).
+
+Mac matrix (`run.sh perf=268435460`, every row's state made today, ms a frame):
+
+| row | on | off | delta | bit for bit |
+|---|---|---|---|---|
+| drive | 3.184 | 3.167 | +0.5 % | yes |
+| tumble | 3.240 | 3.191 | +1.5 % | yes |
+| wall | 4.071 | 3.985 | +2.2 % | yes |
+| pile2 | 8.881 | 8.916 | −0.4 % | yes |
+| pile8 | 13.379 | 13.488 | −0.8 % | yes |
+| pile32 | **36.924** | 57.395 | **−35.7 %** | yes |
+| headon | 9.018 | 9.334 | −3.4 % | yes |
+| side | 10.290 | 10.862 | −5.3 % | yes |
+| bricks | 3.575 | 3.582 | −0.2 % | yes |
+| rocks | 3.828 | 3.822 | +0.2 % | yes |
+| barrier | 8.058 | 8.169 | −1.4 % | yes |
+| truss | 1.653 | 1.576 | +4.9 % | yes (no vehicle contact: noise) |
+| clash32 | 27.171 | 28.205 | −3.7 % | yes |
+| apart32 | 22.243 | 22.621 | −1.7 % | yes |
+
+PASS. pile32's levels with the switch: 13.6 ms (33 dispatches, 410 µs each, ~28 µs a
+level against §8.37's 29 µs), the frame 35.9 ms untimed.
+
+Checks: `levels_once_offsets_gpu` (new: a column of ten generated sedans with 4 cm offsets,
+40 frames each way from one state, with and without self split, every state word; it
+fails at frame 2 with `EB_NO_OFFSETS` put back), the `engine-exec` lib tests, `check.py`,
+`compile_cost.py --check` and `--dup-check`, `inline_budget.py`, Chrome's validation of all
+598 modules. Lines raised: `explicit_plan.rs` +4 (size allowlist); the levels-once
+module's predicted Chrome compile 10.0 → 10.3 s (allowlisted at 11.3) and +574
+duplicated statements (the offsets' adds in the inlined `vvTriangle` copies). Not run:
+Chrome's frame-locked A/B and cold compile, `perf-verify.sh`, Metal `vehicle_parity`
+(rung 3, before it is turned on by default).
+
+**The levels across the GPU on top of levels-once** (`PERF_FLEET_LEVELS`, §8.32; never
+measured with levels-once, and `PERF_FLEET_KEEP`, on by default, turns it off). The run's
+flags: the defaults without `PERF_FLEET_KEEP`, plus `PERF_LEVELS_ONCE_OFFSETS`
+(`RUBBLE_PERF_FLAGS=970424261`); `run.sh perf=524288`, Mac, ms a frame (off: levels-once;
+on: the levels across the GPU; each row the median of three runs):
+
+| slots | pile32 on / off | pile8 | clash32 | apart32 |
+|---|---|---|---|---|
+| 16 | 66.64 / 37.38 (+78 %) | 18.65 / 14.77 (+26 %) | 31.62 / 26.37 (+20 %) | 24.59 / 19.60 (+26 %) |
+| 8 | 74.96 / 36.20 (+107 %) | 16.86 / 14.68 (+15 %) | 30.00 / 26.28 (+14 %) | 22.90 / 19.56 (+17 %) |
+| 4 | 86.33 / 36.18 (+139 %) | 16.28 / 14.74 (+10 %) | 29.58 / 26.37 (+12 %) | 22.31 / 19.54 (+14 %) |
+
+Bit for bit on every row and slower on every row, apart32 included, which has no contact
+group: the slots' dispatches cost even when empty, and on the pile the levels past the
+slots run in the end dispatch's one workgroup after them. §8.32's verdict holds with
+levels-once: it stays off. (With `PERF_FLEET_LEVELS` in a run's own flags the lab cannot
+replay a fixture saved without it, "Buffer 'explicit-beams-read' is invalid", with or
+without the new flag; the A/B, which turns it on after the restore, is not affected.)
