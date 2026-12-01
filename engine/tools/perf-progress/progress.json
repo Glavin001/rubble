@@ -184,6 +184,12 @@
  },
  "ledger": [
   [
+   "300 ms steps in the 20-car mountain (pair-list overflow fallback)",
+   "kept",
+   "PR #176; on by default (bug fix)",
+   "Late-mountain state 356 → 42 ms a frame (Metal), 573 → 79 (CUDA), bit for bit; 28 s run p99 292 → 43 ms. Not yet measured in Chrome: the gate's window ends before it"
+  ],
+  [
    "Levels-once for cars with contact offsets",
    "finishing",
    "PR #176; ladder being completed, then on by default",
@@ -292,12 +298,6 @@
    "Outside the lab a car's wide path builds no pair list: turning it on measured −1.1 ms a frame (1 car), −1.95 ms (8 cars), lossless. Likely the ring page's car"
   ],
   [
-   "270–300 ms steps in the 20-car mountain from t 25 s",
-   "running",
-   "Opus agent",
-   "Native p99 292 ms, max 306 ms, with sleep on or off; Chrome's window ends before it (found by the sleep study)"
-  ],
-  [
    "Detection hoisted out of the substep loop",
    "running",
    "bounded and designed; Opus agent building car-against-car first",
@@ -326,6 +326,12 @@
    "running",
    "Opus agent",
    "After hoisting, the car step is 33–77 % of what remains: 177 µs a substep on the Mac against a 32–37 µs floor; hypothesis: ~12 sequential phases → 3–5"
+  ],
+  [
+   "Ghost collision triangles: torn-off parts drag live triangles up to 363 m",
+   "running",
+   "Opus agent; generator fix",
+   "The cause of the overflow; inflates contact work in every long mountain run"
   ]
  ]
 }

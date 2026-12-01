@@ -177,17 +177,25 @@ void fleetPlan(uint lane, uint word)
         return;
     }
     // After the walk: the listed pairs' prefix and the pairs' threads (an owner past its
-    // list's room tests its listed triangles inline there, a thread each).
+    // list's room tests its listed triangles inline there, each in `parts` threads as the
+    // walk splits them: flWalkOver).
     flPrefix(2u, FL_PAIRS, lane);
     if (lane == 0u)
     {
-        uint over = 0u;
+        uint overListed = 0u;
         for (uint v = 0u, vStop = EB_END(385, v, nv, 1u); v < vStop; v++)
         {
-            if (uint(gAcc[flOwn(v) + FL_PAIRS].load()) > TRI_PAIR_CAP) over = 1u;
+            if (uint(gAcc[flOwn(v) + FL_PAIRS].load()) > TRI_PAIR_CAP) overListed += gNext[flPrefixAt(1u, v + 1u)] - gNext[flPrefixAt(1u, v)];
         }
-        gNext[flCtlNext(1u)] = over;
-        gArgs2[FL_ARGS2_PAIRS] = flWorkgroups(max(gNext[flPrefixAt(2u, nv)], over != 0u ? gNext[flPrefixAt(1u, nv)] : 0u));
+        // (0: no owner past its room. A torn panel's triangle stretched hundreds of metres
+        // across a pile lists thousands of pairs: one thread a triangle was its owner's
+        // every candidate in a chain, 7.6 ms a pass, mountain20-spikes.md.)
+        uint parts = overListed != 0u ? clamp(FL_WALK_THREADS / overListed, 1u, 64u) : 0u;
+        gNext[flCtlNext(1u)] = parts;
+        // (After them the big triangles' FL_BIG_PARTS threads each, as the walk's:
+        // flPairsOver.)
+        uint big = parts != 0u ? gNext[flCtlNext(FL_NEXT_BIG)] : 0u;
+        gArgs2[FL_ARGS2_PAIRS] = flWorkgroups(max(gNext[flPrefixAt(2u, nv)], overListed * parts + big * FL_BIG_PARTS));
         gArgs2[FL_ARGS2_PAIRS + 1u] = 1u;
         gArgs2[FL_ARGS2_PAIRS + 2u] = 1u;
     }
@@ -286,11 +294,62 @@ void fleetWideTests(uint g, uint lane, uint word)
         uint va = flFind(2u, tid);
         flPairTest(va, tid - gNext[flPrefixAt(2u, va)]);
     }
-    if (gNext[flCtlNext(1u)] != 0u && tid < listed)
+    uint parts = gNext[flCtlNext(1u)];
+    if (parts != 0u) flPairsOver(tid, parts);
+}
+
+// Thread tid of the inline tests of the owners past their pair list's room (`parts`
+// from the plan; mountain20-spikes.md): first their listed triangles, `parts` threads a
+// triangle in vehicle order (the cells or candidates split as the walk's parts split
+// them), then the walk's big triangles (flListAt), FL_BIG_PARTS threads each, an owner
+// past its room's alone. A big triangle (its stored mark, flWalkBox) is its threads'
+// and skipped by the first ones, as the walk does: every (triangle, candidate) of such an
+// owner tested once, the same tests as one thread a triangle.
+void flPairsOver(uint tid, uint parts)
+{
+    uint nv = gP.vehicles;
+    uint j = tid;
+    uint va = 0u;
+    uint gt = 0u;
+    uint sub = 0u;
+    uint subs = 0u;
+    bool listed = false;
+    for (uint v = 0u, vStop = EB_END(1201, v, nv, 1u); v < vStop; v++)
     {
-        uint va = flFind(1u, tid);
-        if (uint(gAcc[flOwn(va) + FL_PAIRS].load()) > TRI_PAIR_CAP) flWalkInline(va, tid - gNext[flPrefixAt(1u, va)], 0u, 1u);
+        if (uint(gAcc[flOwn(v) + FL_PAIRS].load()) <= TRI_PAIR_CAP) continue;
+        uint n = (gNext[flPrefixAt(1u, v + 1u)] - gNext[flPrefixAt(1u, v)]) * parts;
+        if (j < n)
+        {
+            uint triOff = gStatic[v * 4u + 1u].x;
+            va = v;
+            gt = triOff + gNext[vvTestedAt(triOff + j / parts)];
+            sub = j % parts;
+            subs = parts;
+            listed = true;
+            break;
+        }
+        j -= n;
     }
+    if (listed)
+    {
+        // (A big triangle is its own threads', below.)
+        if (flWalkBox() && (gNext[fkListed(gt)] & 2u) != 0u) return;
+    }
+    else
+    {
+        if (j >= gNext[flCtlNext(FL_NEXT_BIG)] * FL_BIG_PARTS) return;
+        gt = gNext[flListAt(j / FL_BIG_PARTS)];
+        va = gStatic[gP.triBase + gt].w;
+        if (uint(gAcc[flOwn(va) + FL_PAIRS].load()) <= TRI_PAIR_CAP) return;
+        sub = j % FL_BIG_PARTS;
+        subs = FL_BIG_PARTS;
+    }
+    // (One call site: the compilers inline every call.)
+    gFl = 1u;
+    gFlV = va;
+    vvTriangleCandsGrid(0u, va, gt, sub, subs, 0u, uint(gAcc[flOwn(va) + FL_OFFERED].load()), flCands(va),
+                        asfloat(gStatic[va * 4u + 3u].z));
+    gFl = 0u;
 }
 #endif
 
