@@ -272,7 +272,11 @@ fn rms_max(a: &[Vec3], b: &[Vec3]) -> (f32, f32) {
 /// outside the verdict as the lab's and explicit_replay's plan records are.
 fn member_marks_masked(g: &mut CudaExplicitBeams, nv: usize) -> anyhow::Result<Vec<(&'static str, Vec<u32>)>> {
     let mut words = g.state_words()?;
-    let marks: Vec<usize> = (0..nv).map(|v| g.planner_mut().vv_record(v as u32, 4) as usize * 4 + 1).collect();
+    // (And VV_MEMBER.x, record 5: a member's rank, kept stale by a vehicle that leaves its
+    // group for the solo frame; read only for a pair's partner, whose rank is fresh.)
+    let marks: Vec<usize> = (0..nv)
+        .flat_map(|v| [g.planner_mut().vv_record(v as u32, 4) as usize * 4 + 1, g.planner_mut().vv_record(v as u32, 5) as usize * 4])
+        .collect();
     for (name, w) in &mut words {
         if *name == "misc" {
             for &i in &marks {

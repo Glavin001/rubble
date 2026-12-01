@@ -188,15 +188,22 @@ fn first_diff(a: &[(&str, Vec<u32>)], b: &[(&str, Vec<u32>)]) -> Option<String> 
     None
 }
 
-/// Every state word but the plan's mark of which frame stepped a vehicle (its contact
-/// record's member flag, VV_FLAGS.y: 0 on the solo frame, 1 in a group). That mark is the
-/// setting's intended difference; the group index beside it is masked by `state_words`.
+/// Every state word but two plan marks that differ by design between the settings:
+/// * VV_FLAGS.y (record 4): how the plan stepped the vehicle, 1 in a group, 0 on the solo
+///   frame (the group index beside it is masked by `state_words`);
+/// * VV_MEMBER.x (record 5): a member's rank in its group, written by the groups' step.
+///   A vehicle that leaves a group keeps its last rank on the solo frame and gets 0 as a
+///   group of one; it is read only for a pair's partner (a member that frame, whose rank
+///   was just written), so a lone vehicle's is never read.
+///
+/// Every other harness keeps all the vehicle-contact records outside the verdict
+/// (`vv_record_words`); this masks only these two words.
 fn words(gpu: &ExplicitBeamsGpu) -> Vec<(&'static str, Vec<u32>)> {
     let mut w = gpu.state_words();
-    // (Records of 4 words, VV_RECS = 6 a vehicle; VV_FLAGS is record 4, the mark its .y.)
+    // (Records of 4 words, VV_RECS = 6 a vehicle.)
     let base = gpu.vv_record_words().start;
     let marks: Vec<usize> = (0..gpu.vehicle_count())
-        .map(|k| base + (k * 6 + 4) * 4 + 1)
+        .flat_map(|k| [base + (k * 6 + 4) * 4 + 1, base + (k * 6 + 5) * 4])
         .collect();
     for (name, v) in &mut w {
         if *name == "misc" {
