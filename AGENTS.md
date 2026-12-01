@@ -12,6 +12,14 @@
     `analyzing-performance-scaling`, "The verdict is Chrome's peak".
   - Stepping more often with smaller steps (120 steps a second of 17 substeps) does not meet
     it: that halves a step's duration, not the work per simulated second.
+  - **It holds with self-collision enabled** (owner, 2026-12-01): every vehicle scenario is
+    measured with the cars' self-collision on, and turning it off is never a way to meet
+    the target. A run with it off is a bound for analysis, labelled as one.
+  - **Measure on Modal, and never block** (owner, 2026-12-01): A/B timing, per-kernel
+    profiles and bit-for-bit proofs run on CUDA on Modal, in parallel containers, so runs
+    do not share a GPU or queue. This Mac's GPU is for what Modal cannot do (states only
+    wgpu can make, the final Chrome number): queue those in the background with a bound
+    and keep working on something else; never idle on a lock or a wait.
   - Say which configuration a number is for. The pages ship with surface contact off and the
     ring with sleep on; full fidelity (surface contact on) is tracked beside it.
 - Node: the repo pins its version in `.nvmrc`. Run `nvm use` (or rely on an
