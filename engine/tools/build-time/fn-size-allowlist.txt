@@ -124,7 +124,7 @@ crates/engine-webgpu/src/wgsl_loop_cap.rs::counted_loop 232
 crates/engine-webgpu/tests/terrain_crater.rs::an_impact_crater_in_dry_sand_follows_pi_scaling 455
 crates/engine-webgpu/tests/terrain_perf.rs::barrage_frame_cost 230
 crates/engine-webgpu/tests/terrain_perf.rs::demo_event 247
-crates/engine-world-lab/examples/brick_ring_drive_probe.rs::main 331
+crates/engine-world-lab/examples/brick_ring_drive_probe.rs::main 389
 crates/engine-world-lab/examples/coupling_wall_gpu.rs::main 298
 crates/engine-world-lab/examples/door_orbit.rs::main 360
 crates/engine-world-lab/examples/explicit_vehicles_bench.rs::main 292

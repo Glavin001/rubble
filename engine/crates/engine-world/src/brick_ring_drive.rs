@@ -188,6 +188,8 @@ pub struct BrickRingDrive {
     /// The vehicles as spawned (the World's explicit solver holds them in this order).
     pub vehicles: Vec<ExplicitBeams>,
     pub bricks: usize,
+    /// The bricks' bodies, in the ring's order.
+    pub brick_ids: Vec<crate::BodyId>,
 }
 
 /// The coupling the drive needs per car (`CouplingCapacity`): a car in the wall meets
@@ -313,6 +315,7 @@ pub fn brick_ring_drive(
         cars: cars.to_vec(),
         vehicles,
         bricks: bricks.len(),
+        brick_ids: ids,
     })
 }
 

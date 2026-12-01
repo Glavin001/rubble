@@ -204,6 +204,13 @@ fn main() -> anyhow::Result<()> {
             } else {
                 GpuTiming::Step
             };
+            // BR_HASH=contact|manifold|record: the page's ?hashInsert (the warm-start hash).
+            match std::env::var("BR_HASH").as_deref() {
+                Ok("contact") => d.features.warm_hash = engine_webgpu::WarmHash::Contact,
+                Ok("manifold") => d.features.warm_hash = engine_webgpu::WarmHash::Manifold,
+                Ok("record") => d.features.warm_hash = engine_webgpu::WarmHash::Record,
+                _ => {}
+            }
             // BR_SLEEP=1: demo.html's ?sleep=on (bodies sleep after 0.5 s still).
             if std::env::var("BR_SLEEP").as_deref() == Ok("1") {
                 d.solver.sleep_time = 0.5;
@@ -221,6 +228,13 @@ fn main() -> anyhow::Result<()> {
         t0.elapsed().as_secs_f32()
     );
     let w = &mut s.world;
+    // BR_MOVES=none: the bricks report no moves (the page's `bricksReportMoves: false`).
+    if std::env::var("BR_MOVES").as_deref() == Ok("none") {
+        for id in &s.brick_ids {
+            w.set_body_move_reports(*id, MoveReports::None)?;
+        }
+        println!("moves off for {} bricks", s.brick_ids.len());
+    }
     let throttle = env_f("BR_THROTTLE", 1.0);
     if let Some(x) = w.explicit_vehicles_mut() {
         for v in 0..x.vehicle_count() {
@@ -238,13 +252,41 @@ fn main() -> anyhow::Result<()> {
     let mut ms = Vec::new();
     let mut seg: std::collections::BTreeMap<&'static str, (f64, u32)> = Default::default();
     let mut awake = 0u32;
+    let poll_like_page = std::env::var("BR_POLL").as_deref() == Ok("1");
+    let mut moved_total = 0u64;
+    let mut last_c = engine_schema::StepCounters::default();
+    let mut host_spans: std::collections::BTreeMap<&str, Vec<f64>> = Default::default();
     let mut wall = std::time::Instant::now();
     for k in 1..=steps {
         // `RUBBLE_KERNEL_REPLAY_AT=N`: the rigid step's kernels timed alone, once (docs/profiling-webgpu.md).
         engine_webgpu::replay::env_hook(w.sim_mut());
         let ts = std::time::Instant::now();
         w.step()?;
-        for f in w.poll_blocking()? {
+        // BR_POLL=1: the page's per-frame call (`poll_coalesced`, never waits; with
+        // RUBBLE_HOST_PROFILE=1 the host spans print at the end) instead of a blocking poll.
+        let frames = if poll_like_page {
+            let c = w.poll_coalesced()?;
+            moved_total += c.moves.len() as u64;
+            Vec::new()
+        } else {
+            match w.poll_blocking() {
+                Ok(f) => f,
+                Err(e) => {
+                    println!(
+                        "step {k}: {e}; last counters: contacts {}, manifolds {}, candidates {}, colors {}",
+                        last_c.contact_count, last_c.manifold_count, last_c.candidate_count, last_c.color_count
+                    );
+                    return Err(e);
+                }
+            }
+        };
+        // Drain every step (the buffer is bounded); the first tenth of the run is skipped.
+        for sp in engine_webgpu::host_profile::drain() {
+            if k > steps / 10 {
+                host_spans.entry(sp.name).or_default().push(sp.dur_ms);
+            }
+        }
+        for f in frames {
             for (n, t) in f.gpu_time.iter().flat_map(|t| t.segments.iter()) {
                 let e = seg.entry(n).or_default();
                 e.0 += t;
@@ -255,6 +297,7 @@ fn main() -> anyhow::Result<()> {
             }
             if let Some(c) = f.counters {
                 awake = c.awake_count;
+                last_c = c;
             }
         }
         // Guards (a GPU run must never hang the machine): a slow step is printed at once;
@@ -319,9 +362,11 @@ fn main() -> anyhow::Result<()> {
                 None => String::new(),
             };
             println!(
-                "t {:.2} s ({:.0} ms/step wall): awake {awake}; {line}",
+                "t {:.2} s ({:.0} ms/step wall): awake {awake}, contacts {}, manifolds {}; {line}",
                 k as f32 * dt,
-                wall.elapsed().as_secs_f64() * 1e3 / 15.0
+                wall.elapsed().as_secs_f64() * 1e3 / 15.0,
+                last_c.contact_count,
+                last_c.manifold_count
             );
             wall = std::time::Instant::now();
             for e in w
@@ -345,6 +390,19 @@ fn main() -> anyhow::Result<()> {
             .map(|(n, t)| format!("{n} {t:.2}"))
             .collect();
         println!("segments (mean ms per step): {}", list.join(", "));
+    }
+    if poll_like_page {
+        println!("moved bodies reported per step (mean): {:.0}", moved_total as f64 / f64::from(steps));
+    }
+    // Host spans (RUBBLE_HOST_PROFILE=1): per name, count, median, mean and max ms (the first
+    // tenth of the run skipped).
+    if !host_spans.is_empty() {
+        println!("host spans (name: n, median, mean, max ms):");
+        for (n, mut v) in host_spans {
+            v.sort_by(f64::total_cmp);
+            let mean = v.iter().sum::<f64>() / v.len() as f64;
+            println!("  {n}: {} {:.3} {:.3} {:.3}", v.len(), v[v.len() / 2], mean, v[v.len() - 1]);
+        }
     }
     ms.sort_by(f64::total_cmp);
     if !ms.is_empty() {

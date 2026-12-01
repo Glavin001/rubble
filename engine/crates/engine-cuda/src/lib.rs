@@ -628,6 +628,7 @@ impl CudaSim {
                 &self.capacity,
                 self.body_count,
                 prev_n,
+                self.last_counters.manifold_count,
                 record,
             )) * if record { 4 } else { 1 },
             steps_done: self.steps_done,

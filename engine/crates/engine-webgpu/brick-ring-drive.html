@@ -142,6 +142,9 @@
       // ?drag=0: the explicit solver's air drag and turbulence off (the authored sedan's
       // drag holds it near 41 km/h on full throttle; the ETK reaches 111 km/h with it).
       drag: qs.get('drag') !== '0',
+      // The page draws from the GPU's bodies (one-world-render.mjs) and never reads a frame's
+      // body moves: the host builds none for the 110k bricks.
+      bricksReportMoves: false,
       ring: Object.fromEntries(['scale', 'radius', 'courses', 'tier', 'rows', 'density'].filter((k) => qs.has(k)).map((k) => [k, Number(qs.get(k))])),
       ...(qs.has('shapes') ? { shapes: Number(qs.get('shapes')) } : {}),
       ...(TIMING ? { gpuTiming: TIMING } : {}),

@@ -453,6 +453,7 @@ impl MetalSim {
                 &self.capacity,
                 self.body_count,
                 prev_n,
+                self.last_counters.manifold_count,
                 self.record_hash(),
             )) * if self.record_hash() { 4 } else { 1 },
             steps_done: self.steps_done,
