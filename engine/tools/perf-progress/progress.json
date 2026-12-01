@@ -348,8 +348,8 @@
   [
    "Levels computed in one pass (no relaxation rounds)",
    "finishing",
-   "Opus agent; being folded into the levels kernel",
-   "Same levels and order, bit for bit on 25 CUDA rows: 32-car pile 75.6 → 72.0 ms (−4.8 %), other rows unchanged"
+   "in the levels kernel, no switch, no new module; Mac suites queued",
+   "The committed kernel against the older levels path, 25 CUDA rows (my run): all bit for bit. With the levels fix: 32-car pile 102.8 → 72.0 ms (−30 %), 8-car pile with surface contact −14.6 %, 20-car mountain at 7 s −9.2 %, derby 20 at 5 s −9.1 %. The one pass alone: 32-car pile −4.7 %"
   ]
  ]
 }
