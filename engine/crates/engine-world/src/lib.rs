@@ -2820,6 +2820,7 @@ impl World {
                 c.overflow_flags
             );
             self.sim.set_plan_hints(c.contact_count, c.color_count);
+            self.sim.set_plan_tail_hint(c._pad3);
         }
         if let Some((contacts, colors)) = self.fracture.fixed_plan {
             self.sim.set_plan_hints(contacts, colors);

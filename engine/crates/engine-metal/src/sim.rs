@@ -224,6 +224,11 @@ impl MetalSim {
             sparse_start: 32,
             color_headroom: Some(4),
             color_round_headroom: Some(2),
+            // Off by default: `ENGINE_PRIMAL=colours[:T]` solves the colours under T
+            // bodies in the single-workgroup tail (same results).
+            primal_tail_below: rigid_plan::primal_tail_below_from(
+                std::env::var("ENGINE_PRIMAL").ok().as_deref(),
+            ),
             ..StepModes::default()
         };
         let hull_records_capacity = (sizes[18] / 16) as u32;
@@ -271,6 +276,18 @@ impl MetalSim {
 
     pub fn params(&self) -> AvbdParams {
         self.params
+    }
+
+    /// The primal tail from the first colour under `below` bodies (0: off;
+    /// `StepModes::primal_tail_below`, `ENGINE_PRIMAL=colours:T`). Same results.
+    pub fn set_primal_tail_below(&mut self, below: u32) {
+        self.modes.primal_tail_below = below.min(0xFFFF);
+    }
+
+    /// Last step's first small colour + 1 as the next plan reads it (StepCounters byte
+    /// 76; 0: not known), for a replay planned as a step after one with the tail on.
+    pub fn set_plan_tail_hint(&mut self, first_plus_one: u32) {
+        self.last_counters._pad3 = first_plus_one;
     }
 
     pub fn set_params(&mut self, params: AvbdParams) {

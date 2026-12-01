@@ -221,13 +221,14 @@ void solve_primal_sparse_tail(uint3 lid : SV_GroupThreadID)
 {
     uint local = lid.x;
     uint maxB = HOST_S(1);
-    if (local == 0u) gsUniformLanes = min(ALOAD(gCounters[0].colorCount), min(HOST_S(4), COLOR_DEGREE_BASE));
+    if (local == 0u) gsUniformLanes = primalTailBounds();
     GROUP_SYNC();
-    uint colorLimit = gsUniformLanes;
+    uint bounds = gsUniformLanes;
     GROUP_SYNC();
+    uint colorLimit = bounds & 255u;
     gStabilize = (PASS_U & 256u) != 0u;
     uint sparseFrom = (PASS_U >> 16) & 255u;
-    for (uint color = PASS_U & 255u; color < colorLimit; color++)
+    for (uint color = bounds >> 8; color < colorLimit; color++)
     {
         if (local == 0u) gsUniformLanes = SOLVE_COUNT(color);
         GROUP_SYNC();
@@ -279,6 +280,17 @@ void solve_primal_sparse_tail(uint3 lid : SV_GroupThreadID)
         // Graph colors are Gauss-Seidel: publish every pose before the next color.
         if (count > 0u) DeviceMemoryBarrierWithGroupSync();
     }
+}
+
+// The tail's colours: the palette's colours in use (bits 0..7) and the first colour (bits
+// 8..15): the pass's p, or with pass bit 24 (TAIL_FROM_SMALL, World's primal_tail_below)
+// this step's first colour under the threshold if it is earlier (write_color_args gave
+// its dispatch and every later one no workgroups; counter byte 76 holds it + 1).
+uint primalTailBounds()
+{
+    uint first = PASS_U & 255u;
+    if ((PASS_U & (1u << 24)) != 0u) first = min(first, ALOAD(gCounters[0]._pad5) - 1u);
+    return min(ALOAD(gCounters[0].colorCount), min(HOST_S(4), COLOR_DEGREE_BASE)) | (first << 8);
 }
 
 // Every solver iteration of the step in one workgroup (World's plan, while few bodies are

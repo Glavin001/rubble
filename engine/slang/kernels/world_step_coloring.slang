@@ -46,7 +46,27 @@ void write_color_args(uint3 tid : SV_DispatchThreadID)
     uint lanes = primalLanesForDegree(
         n, HOST_S(29) != 0u ? ALOAD(gColorCounts[COLOR_DEGREE_BASE + c]) : 0u);
     uint threads = n * lanes;
+    // The primal tail from the first small colour (HOST_S(30) bits 16..31: the
+    // threshold; 0: off): that colour and every later one run in
+    // solve_primal_sparse_tail, so their dispatches get no workgroups. Counter byte
+    // 76 publishes the colour + 1 to the tail and to the host's next plan.
+    uint below = HOST_S(30) >> 16;
+    if (below != 0u)
+    {
+        uint first = primalTailFirst(below);
+        if (c >= first) threads = 0u;
+        if (c == 0u) ASTORE(gCounters[0]._pad5, first + 1u);
+    }
     writeDispatchArgs(c, threads);
+}
+
+// The first colour with fewer than `below` bodies (the palette's size if none).
+uint primalTailFirst(uint below)
+{
+    uint limit = min(HOST_S(4), COLOR_DEGREE_BASE);
+    for (uint k = 0u; k < limit; k++)
+        if (ALOAD(gColorCounts[k]) < below) return k;
+    return limit;
 }
 
 [shader("compute")]

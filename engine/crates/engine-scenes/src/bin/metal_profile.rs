@@ -30,6 +30,8 @@ struct Args {
     reps: u32,
     split: u32,
     replay: bool,
+    sleep: bool,
+    tail_ab: Vec<u32>,
     out: PathBuf,
 }
 
@@ -41,6 +43,8 @@ fn parse() -> anyhow::Result<Args> {
         reps: 7,
         split: 5,
         replay: true,
+        sleep: true,
+        tail_ab: Vec::new(),
         out: profile::repo_out().join("metal-profile"),
     };
     let mut tag = None;
@@ -57,6 +61,13 @@ fn parse() -> anyhow::Result<Args> {
             "--reps" => a.reps = v()?.parse()?,
             "--split" => a.split = v()?.parse()?,
             "--no-replay" => a.replay = false,
+            "--no-sleep" => a.sleep = false,
+            "--tail-ab" => {
+                a.tail_ab = v()?
+                    .split(',')
+                    .map(|t| t.parse::<u32>())
+                    .collect::<Result<_, _>>()?
+            }
             "--tag" => tag = Some(v()?),
             "--out" => a.out = PathBuf::from(v()?),
             "-h" | "--help" => {
@@ -176,6 +187,11 @@ fn lockstep(
     l
 }
 
+/// The threshold `ENGINE_PRIMAL` sets (MetalSim's default).
+fn rigid_plan_below() -> u32 {
+    engine_exec::rigid_plan::primal_tail_below_from(std::env::var("ENGINE_PRIMAL").ok().as_deref())
+}
+
 fn rigid(name: &str, a: &Args) -> anyhow::Result<Report> {
     let (world, info) = engine_scenes::build_host(name)?;
     anyhow::ensure!(
@@ -184,7 +200,12 @@ fn rigid(name: &str, a: &Args) -> anyhow::Result<Report> {
         world.joints.len()
     );
     let mut sim = MetalSim::new(info.capacity.clone())?;
-    sim.set_params(world.params);
+    let mut params = world.params;
+    if !a.sleep {
+        // Every body stays awake (the sleep gate is skipped from 1e5 s).
+        params.sleep_time = 1e6;
+    }
+    sim.set_params(params);
     sim.set_materials(&world.materials);
     sim.add_bodies(&world.bodies);
     sim.add_colliders(&world.colliders);
@@ -256,6 +277,12 @@ fn rigid(name: &str, a: &Args) -> anyhow::Result<Report> {
             }
         }
     }
+    // The colours of the last step (binding 17: bodies per colour, then each colour's
+    // largest CSR degree from word 64), the replayed step's input.
+    let words = sim.read_words(17, 0, 128);
+    let colours: Vec<serde_json::Value> = (0..after.color_count.min(64) as usize)
+        .map(|c| json!({ "colour": c, "bodies": words[c], "max_degree": words[64 + c] }))
+        .collect();
     let replay = if a.replay {
         let ops = sim.replay_ops()?;
         let (device, queue) = sim.device_queue();
@@ -272,6 +299,38 @@ fn rigid(name: &str, a: &Args) -> anyhow::Result<Report> {
     } else {
         None
     };
+    // The primal tail from the first small colour (`ENGINE_PRIMAL=colours:T`) at each
+    // threshold, three rounds, the whole step from this one input: GPU ms and the bodies'
+    // hash (equal hashes: the threshold changed no result).
+    let mut tail_ab = Vec::new();
+    for round in 0..if a.tail_ab.is_empty() { 0 } else { 3 } {
+        for &t in &a.tail_ab {
+            sim.set_primal_tail_below(t);
+            // As after a step with the tail on: last step's first colour under t, + 1.
+            let first = (0..32).find(|&c| words[c] < t).map_or(33, |c| c as u32 + 1);
+            sim.set_plan_tail_hint(if t == 0 { 0 } else { first });
+            let ops = sim.replay_ops()?;
+            let dispatches = ops
+                .iter()
+                .filter(|o| matches!(o, profile::ReplayOp::Dispatch(_)))
+                .count();
+            let (device, queue) = sim.device_queue();
+            let (ms, hashes) =
+                profile::replay_whole(device, queue, &sim.replay_buffers(), &ops, a.reps, &[0]);
+            let mut distinct = hashes.clone();
+            distinct.sort();
+            distinct.dedup();
+            eprintln!(
+                "{name}: tail below {t:>6} (first colour {:>2}) round {round}: whole step {:.3} ms median (min {:.3}), {dispatches} dispatches, hash {}",
+                first.saturating_sub(1),
+                percentile(&ms, 0.5),
+                ms.iter().copied().fold(f64::INFINITY, f64::min),
+                distinct.join(",")
+            );
+            tail_ab.push(json!({ "below": t, "round": round, "first": first.saturating_sub(1), "ms": stats(&ms), "dispatches": dispatches, "hashes": distinct }));
+        }
+    }
+    sim.set_primal_tail_below(rigid_plan_below());
     let meta = json!({
         "host": "MetalSim (engine_exec::rigid_plan)",
         "scene": name,
@@ -285,6 +344,9 @@ fn rigid(name: &str, a: &Args) -> anyhow::Result<Report> {
         "contacts_after_timing": after.contact_count,
         "steps_done": sim.steps_done(),
         "state_hash_after_timing": state_hash,
+        "sleep": a.sleep,
+        "colours": colours,
+        "tail_ab": tail_ab,
     });
     Ok(Report {
         name: name.to_string(),

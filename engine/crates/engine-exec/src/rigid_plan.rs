@@ -114,6 +114,15 @@ pub struct StepModes {
     /// of one per headroom colour, with each body's update as its colour's dispatch
     /// gives it. WGSL hosts.
     pub primal_tail: bool,
+    /// The primal tail from the first small colour (`ENGINE_PRIMAL=colours[:T]`; 0: off):
+    /// `write_color_args` finds this step's first colour with fewer than this many
+    /// bodies, gives it and every later colour's dispatch no workgroups, and the
+    /// single-workgroup tail (`solve_primal_sparse_tail`) solves them all with their
+    /// dispatches' lanes ([`primal_tail_colours`]). One dispatch an iteration for the
+    /// small colours, with each body's update as its colour's dispatch gives it: the
+    /// threshold changes the cost, never the results. Takes precedence over
+    /// `primal_tail`. Host word 30 bits 16..31.
+    pub primal_tail_below: u32,
     /// Every solver iteration in one workgroup while few bodies are awake
     /// (`solve_primal_sparse_loop`, [`solve_loop`]): one dispatch for what is otherwise a
     /// dispatch per colour and a dual per iteration, with the same updates. WGSL hosts.
@@ -301,6 +310,47 @@ pub fn primal_tail(m: &StepModes, i: &StepInputs, max_c: u32, sparse_start: u32)
     (q > p && q - p <= TAIL_HEADROOM_MAX).then_some((p, q))
 }
 
+/// Colours `(h, q)` of the primal tail from the first small colour
+/// ([`StepModes::primal_tail_below`]): colour dispatches are encoded for `[0, h)`, and
+/// the tail starts at `h` or at this step's first colour under the threshold if that is
+/// earlier (the GPU's choice; `write_color_args` gives the dispatches from it no
+/// workgroups). `h` is last step's first small colour plus [`TAIL_COLOUR_HEADROOM`]
+/// (only speed depends on it: too low and a large colour runs in the one workgroup, too
+/// high and empty dispatches remain), `q` the first colour the plan leaves to the sparse
+/// tail's 8 lanes, as without the mode.
+pub fn primal_tail_colours(m: &StepModes, i: &StepInputs, max_c: u32, sparse_start: u32) -> Option<(u32, u32)> {
+    if m.primal_tail_below == 0 {
+        return None;
+    }
+    let q = max_c.min(sparse_start);
+    // StepCounters byte 76: last step's first small colour + 1 (0: not known).
+    let h = match i.last._pad3 {
+        0 => q,
+        first => (first - 1 + TAIL_COLOUR_HEADROOM).min(q),
+    };
+    Some((h, q))
+}
+
+/// Colour dispatches kept past last step's first small colour (an empty one costs a
+/// launch and a barrier; a missing one puts a large colour in the single workgroup).
+pub const TAIL_COLOUR_HEADROOM: u32 = 1;
+
+/// The threshold `ENGINE_PRIMAL` sets ([`StepModes::primal_tail_below`]): `colours`
+/// gives [`TAIL_COLOUR_BELOW`], `colours:T` gives T (at most 65535; 0 is off), anything
+/// else 0.
+pub fn primal_tail_below_from(v: Option<&str>) -> u32 {
+    match v.map(|v| v.split_once(':').map_or((v, None), |(a, b)| (a, Some(b)))) {
+        Some(("colours", None)) => TAIL_COLOUR_BELOW,
+        Some(("colours", Some(t))) => t.parse::<u32>().map_or(0, |t| t.min(0xFFFF)),
+        _ => 0,
+    }
+}
+
+/// The default threshold of `ENGINE_PRIMAL=colours`: colours of at most one batch (8
+/// bodies at 8 lanes) run in the single-workgroup tail. Larger colours are slower there
+/// (a batch costs about what a colour's dispatch does; docs/measurements/primal-tail-colours.md).
+pub const TAIL_COLOUR_BELOW: u32 = 9;
+
 /// Whether the step's solver iterations run in one workgroup ([`StepModes::solve_loop`]):
 /// while few bodies were awake last step (the loop is one workgroup), without soft bodies
 /// or vehicles (their passes run between the iterations) and for at most
@@ -343,6 +393,20 @@ const TAIL_SLOTS: u32 = 33 * (TAIL_HEADROOM_MAX + 1);
 /// Pass-table slot of the tail over colours [p, q) (colour lanes), then sparse.
 pub fn tail_pass(p: u32, q: u32, stab: bool) -> u32 {
     TAIL_PASS + u32::from(stab) * TAIL_SLOTS + p * (TAIL_HEADROOM_MAX + 1) + (q - p)
+}
+
+/// First pass-table slot of the primal tail from the first small colour: `q (q + 1) / 2
+/// + h` for 0 <= h <= q <= 32, then the same again with the stabilization flag. The value
+/// is the tail's (`h | stab << 8 | q << 16`) with [`TAIL_FROM_SMALL`].
+pub const TAIL_COLOUR_PASS: u32 = LOOP_PASS + LOOP_SLOTS;
+const TAIL_COLOUR_SLOTS: u32 = 33 * 34 / 2;
+/// Pass bit of `solve_primal_sparse_tail`: start at this step's first small colour
+/// (`write_color_args`) when it is before the pass's first colour.
+pub const TAIL_FROM_SMALL: u32 = 1 << 24;
+
+/// Pass-table slot of the tail from the first small colour ([`primal_tail_colours`]).
+pub fn tail_colour_pass(h: u32, q: u32, stab: bool) -> u32 {
+    TAIL_COLOUR_PASS + u32::from(stab) * TAIL_COLOUR_SLOTS + q * (q + 1) / 2 + h
 }
 
 /// Canonical entry → the variant a persistent-contact host compiled.
@@ -894,8 +958,9 @@ pub fn encode_step(
     // The headroom colours (past last step's count) and the sparse tail in one
     // workgroup (`solve_primal_sparse_tail`, the colour dispatches' lanes for the
     // headroom): colours [0, solo) dispatched one by one, the rest in the tail.
-    let tail = primal_tail(m, i, max_c, sparse_start);
-    let solo = tail.map_or(max_c.min(sparse_start), |(p, _)| p);
+    let colours = primal_tail_colours(m, i, max_c, sparse_start);
+    let tail = if colours.is_some() { None } else { primal_tail(m, i, max_c, sparse_start) };
+    let solo = colours.or(tail).map_or(max_c.min(sparse_start), |(p, _)| p);
     let tail_kernel = if m.compact_contacts {
         "solve_primal_sparse_tail_compact"
     } else {
@@ -918,7 +983,9 @@ pub fn encode_step(
         for color in 0..solo {
             e.wp(primal, color, color);
         }
-        if let Some((p, q)) = tail {
+        if let Some((h, q)) = colours {
+            e.dp(tail_kernel, 64, tail_colour_pass(h, q, false));
+        } else if let Some((p, q)) = tail {
             e.dp(tail_kernel, 64, tail_pass(p, q, false));
         } else if sparse_start < max_c {
             e.dp(sparse, 64, sparse_start);
@@ -964,7 +1031,9 @@ pub fn encode_step(
         for color in 0..solo {
             e.wp(primal, color, STAB_PASS + color);
         }
-        if let Some((p, q)) = tail {
+        if let Some((h, q)) = colours {
+            e.dp(tail_kernel, 64, tail_colour_pass(h, q, true));
+        } else if let Some((p, q)) = tail {
             e.dp(tail_kernel, 64, tail_pass(p, q, true));
         } else if sparse_start < max_c {
             e.dp(sparse, 64, STAB_PASS + sparse_start);
@@ -1235,7 +1304,7 @@ pub const BIND_COUNT: usize = 34;
 /// Pass-uniform slot stride (binding 22, dynamic offsets).
 pub const PASS_ALIGN: u64 = 256;
 /// Pass-uniform slots (binding 22): see [`pass_table`].
-pub const PASS_SLOTS: u64 = 160 + 2 * 33 * 9 + 33 * 33;
+pub const PASS_SLOTS: u64 = 160 + 2 * 33 * 9 + 33 * 33 + 2 * 33 * 34 / 2;
 /// First post-stabilization slot: `STAB_PASS + c` holds `256 | c` (colour c at α = 0).
 pub const STAB_PASS: u32 = 96;
 
@@ -1376,7 +1445,17 @@ pub fn buffer_sizes(c: &WorldCapacity, compact: bool, persistent: bool) -> [u64;
 pub fn pass_table() -> Vec<u8> {
     let mut pass = vec![0u8; (PASS_SLOTS * PASS_ALIGN) as usize];
     for i in 0..PASS_SLOTS as u32 {
-        let v = if i < 48 {
+        let v = if i >= TAIL_COLOUR_PASS {
+            // The tail from the first small colour: dispatched colours h, flag, q.
+            let k = i - TAIL_COLOUR_PASS;
+            let (stab, mut r) = (k / TAIL_COLOUR_SLOTS, k % TAIL_COLOUR_SLOTS);
+            let mut q = 0;
+            while r > q {
+                q += 1;
+                r -= q;
+            }
+            r | (stab << 8) | (q << 16) | TAIL_FROM_SMALL
+        } else if i < 48 {
             i
         } else if i < 68 {
             let k = i - 48;
@@ -1480,6 +1559,8 @@ pub fn host_words(c: &WorldCapacity, m: &StepModes, i: &StepInputs, h: &HostStat
     s[30] |= u32::from(archive_touch(m)) << 8;
     // Bit 9: the archive's compact layout (world_step.slang archiveCompact).
     s[30] |= u32::from(m.sleep_archive_blocks > 0 && m.archive_compact) << 9;
+    // Bits 16..31: the primal tail's threshold (write_color_args; 0: off).
+    s[30] |= m.primal_tail_below.min(0xFFFF) << 16;
     if awake_broadphase(m, i) {
         // Rest tables (bit 0); bit 1 rebuilds them this step. Word 5: last step's
         // sleep events (a pipelined step copies them on the GPU), in the uniform
@@ -1747,6 +1828,59 @@ mod tests {
         i.steps_done = 0;
         assert!(primal_tail(&m, &i, 32, primal_colors_dispatched(&m, &i, 32)).is_none());
         assert!(primal_tail(&m, &inputs(32, 0), 32, 32).is_none());
+    }
+
+    #[test]
+    fn primal_tail_colours_take_the_small_colours_in_one_dispatch() {
+        let mut m = fast();
+        m.primal_tail_below = 9;
+        // Last step's first small colour was 7 (+ 1 in counter byte 76).
+        let mut i = inputs(10, 0);
+        i.last._pad3 = 8;
+        let cmds = encode_step(&m, &i, false, false);
+        let colors = cmds
+            .iter()
+            .filter(|c| matches!(c, Cmd::Indirect { kernel: "solve_primal_color_compact", .. }))
+            .count();
+        assert_eq!(colors, 4 * (7 + TAIL_COLOUR_HEADROOM) as usize, "colours before the small ones");
+        let tails: Vec<u32> = cmds
+            .iter()
+            .filter_map(|c| match c {
+                Cmd::Dispatch { kernel: "solve_primal_sparse_tail_compact", pass, .. } => Some(*pass),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(tails, vec![tail_colour_pass(7 + TAIL_COLOUR_HEADROOM, 14, false); 4]);
+        assert_eq!(host_words(&WorldCapacity::small(), &m, &i, &HostState {
+            contacts_parity: 0,
+            grid_levels: 0,
+            has_filters: false,
+            record_hash: false,
+            np_defer_limit: 0,
+            persist_list_limit: 0,
+        })[30] >> 16, 9);
+        // Not known (first step, or after a step without the mode): every colour to q.
+        i.last._pad3 = 0;
+        assert_eq!(primal_tail_colours(&m, &i, 32, 14), Some((14, 14)));
+        // The table: every (h, q) with h <= q <= 32, both passes.
+        let table = pass_table();
+        let at = |slot: u32| {
+            let o = (slot as u64 * PASS_ALIGN) as usize;
+            u32::from_le_bytes(table[o..o + 4].try_into().unwrap())
+        };
+        for q in 0..=32 {
+            for h in 0..=q {
+                for stab in [false, true] {
+                    let v = h | (u32::from(stab) << 8) | (q << 16) | TAIL_FROM_SMALL;
+                    assert_eq!(at(tail_colour_pass(h, q, stab)), v);
+                }
+            }
+        }
+        assert_eq!(u64::from(tail_colour_pass(32, 32, true)) + 1, PASS_SLOTS);
+        assert_eq!(primal_tail_below_from(Some("colours")), TAIL_COLOUR_BELOW);
+        assert_eq!(primal_tail_below_from(Some("colours:33")), 33);
+        assert_eq!(primal_tail_below_from(Some("tail")), 0);
+        assert_eq!(primal_tail_below_from(None), 0);
     }
 
     #[test]

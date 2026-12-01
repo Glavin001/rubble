@@ -167,6 +167,11 @@ pub struct EngineFeatures {
     /// empty headroom dispatches it saves cost next to nothing, and a step whose colours
     /// grew solves the new ones in one workgroup.
     pub primal_tail: bool,
+    /// The primal tail from the first colour under this many bodies (0: off;
+    /// `ENGINE_PRIMAL=colours[:T]`, `rigid_plan::StepModes::primal_tail_below`; same
+    /// results). Off by default: measured no faster
+    /// (docs/measurements/primal-tail-colours.md).
+    pub primal_tail_below: u32,
     /// Every solver iteration in one workgroup while at most 256 bodies were awake and
     /// 128 contacts formed last step (`ENGINE_SOLVE=dispatch` keeps a dispatch per colour
     /// and dual; same results).
@@ -224,6 +229,7 @@ impl Default for EngineFeatures {
             ccd_by_collider: true,
             awake_body_passes: true,
             primal_tail: false,
+            primal_tail_below: 0,
             solve_loop: true,
             archive_cold: true,
             archive_spread_rounds: 0,
@@ -273,6 +279,9 @@ impl EngineFeatures {
             ccd_by_collider: env_default_on("ENGINE_CCD_WAKE", &["body"]),
             awake_body_passes: env_default_on("ENGINE_BODY_PASSES", &["all"]),
             primal_tail: env_str("ENGINE_PRIMAL").as_deref() == Some("tail"),
+            primal_tail_below: engine_exec::rigid_plan::primal_tail_below_from(
+                env_str("ENGINE_PRIMAL").as_deref(),
+            ),
             solve_loop: env_default_on("ENGINE_SOLVE", &["dispatch"]),
             archive_cold: env_str("ENGINE_ARCHIVE").as_deref() != Some("warm"),
             archive_spread_rounds: env_str("ENGINE_ARCHIVE_SPREAD")

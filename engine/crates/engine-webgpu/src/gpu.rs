@@ -495,6 +495,8 @@ pub struct WgpuSim {
     /// The primal's headroom colours in the sparse tail's workgroup
     /// (`EngineFeatures::primal_tail`).
     primal_tail: bool,
+    /// The primal tail from the first small colour (`EngineFeatures::primal_tail_below`).
+    primal_tail_below: u32,
     /// The solver iterations in one workgroup while few are awake
     /// (`EngineFeatures::solve_loop`).
     solve_loop: bool,
@@ -1256,6 +1258,7 @@ impl WgpuSim {
             ccd_by_collider: features.ccd_by_collider,
             awake_body_passes: features.awake_body_passes,
             primal_tail: features.primal_tail,
+            primal_tail_below: features.primal_tail_below,
             solve_loop: features.solve_loop,
             colliderless: std::cell::Cell::new(None),
             archive_cold: features.archive_cold,
@@ -2443,6 +2446,12 @@ impl WgpuSim {
         self.primal_tail = on;
     }
 
+    /// The primal tail from the first colour under `below` bodies, 0 off
+    /// (`EngineFeatures::primal_tail_below`). Same results.
+    pub fn set_primal_tail_below(&mut self, below: u32) {
+        self.primal_tail_below = below.min(0xFFFF);
+    }
+
     /// `ccd_wake` / `ccd_unhold` by collider or by body (`EngineFeatures::ccd_by_collider`).
     pub fn set_ccd_by_collider(&mut self, on: bool) {
         self.ccd_by_collider = on;
@@ -2799,6 +2808,12 @@ impl WgpuSim {
     pub fn set_plan_hints(&mut self, contacts: u32, colors: u32) {
         self.last_counters.contact_count = contacts;
         self.last_counters.color_count = colors;
+    }
+
+    /// A plan hint as [`Self::set_plan_hints`]: last step's first small colour + 1
+    /// (StepCounters byte 76, `EngineFeatures::primal_tail_below`; 0: not known).
+    pub fn set_plan_tail_hint(&mut self, first_plus_one: u32) {
+        self.last_counters._pad3 = first_plus_one;
     }
 
     /// Steps run so far (`HOST_S(17)`: a moved body's generation is the step it moved in).
@@ -3661,6 +3676,7 @@ impl WgpuSim {
             ccd_by_collider: self.ccd_by_collider && !self.has_colliderless_dynamic(),
             awake_body_passes: self.awake_body_passes,
             primal_tail: self.primal_tail,
+            primal_tail_below: self.primal_tail_below,
             solve_loop: self.solve_loop && self.solve_loop_built(),
             // Host commands that may move statics, sleepers, kinematics or colliders
             // (apply_commands, this step): every bound, and the table rebuilt.

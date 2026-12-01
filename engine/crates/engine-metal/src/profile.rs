@@ -559,6 +559,81 @@ fn timed(queue: &CommandQueueRef, label: &str, encode: impl FnOnce(&CommandBuffe
     (e - s) * 1e3
 }
 
+/// The whole step in one command buffer, one compute encoder per run of dispatches
+/// (serial, as the hosts encode it), copies in blit encoders between them, `reps` times
+/// from `pristine`: each run's GPU ms and the hash of the `state` buffers after it.
+fn whole_steps(
+    queue: &CommandQueueRef,
+    pristine: &[Buffer],
+    work: &[Buffer],
+    ops: &[ReplayOp],
+    reps: u32,
+    state: &[usize],
+) -> (Vec<f64>, Vec<String>) {
+    let restore_all = || {
+        let pairs: Vec<(&Buffer, &Buffer)> = pristine.iter().zip(work.iter()).collect();
+        blit_copy(queue, &pairs);
+    };
+    let mut whole_step_ms = Vec::new();
+    let mut whole_step_hashes = Vec::new();
+    for _ in 0..reps {
+        restore_all();
+        whole_step_ms.push(timed(queue, "whole step", |cb| {
+            let mut enc: Option<&ComputeCommandEncoderRef> = None;
+            for op in ops {
+                match op {
+                    ReplayOp::Dispatch(d) => {
+                        let e = *enc.get_or_insert_with(|| {
+                            let desc = ComputePassDescriptor::new();
+                            desc.set_dispatch_type(MTLDispatchType::Serial);
+                            cb.compute_command_encoder_with_descriptor(desc)
+                        });
+                        encode_dispatch(e, work, d);
+                    }
+                    ReplayOp::Copy { .. } => {
+                        if let Some(e) = enc.take() {
+                            e.end_encoding();
+                        }
+                        encode_op(cb, work, op);
+                    }
+                }
+            }
+            if let Some(e) = enc.take() {
+                e.end_encoding();
+            }
+        }));
+        let mut h = Vec::new();
+        for &b in state {
+            // SAFETY: shared buffer, GPU idle.
+            let bytes = unsafe {
+                std::slice::from_raw_parts(
+                    work[b].contents() as *const u8,
+                    work[b].length() as usize,
+                )
+            };
+            h.push(format!("{:016x}", fnv1a(bytes)));
+        }
+        whole_step_hashes.push(h.join("-"));
+    }
+
+    (whole_step_ms, whole_step_hashes)
+}
+
+/// Only the whole step of [`replay`] (no op alone): GPU ms of `reps` runs from the live
+/// buffers' state, and the hash of the `state` buffers after each. Measurement only.
+pub fn replay_whole(
+    device: &DeviceRef,
+    queue: &CommandQueueRef,
+    bufs: &[&Buffer],
+    ops: &[ReplayOp],
+    reps: u32,
+    state: &[usize],
+) -> (Vec<f64>, Vec<String>) {
+    let pristine = clone_all(device, queue, bufs);
+    let work = clone_all(device, queue, bufs);
+    whole_steps(queue, &pristine, &work, ops, reps.max(1), state)
+}
+
 /// Replay a step's `ops` on copies of `bufs` (the live buffers are only read). Each op
 /// runs alone `reps` times from the same input: before every run but the first, the
 /// buffers it may write are restored from a copy taken before it. Then the whole step
@@ -603,49 +678,7 @@ pub fn replay(
         })
         .collect();
 
-    // The whole step in one command buffer, one compute encoder per run of dispatches
-    // (serial, as the hosts encode it), copies in blit encoders between them.
-    let mut whole_step_ms = Vec::new();
-    let mut whole_step_hashes = Vec::new();
-    for _ in 0..reps {
-        restore_all();
-        whole_step_ms.push(timed(queue, "whole step", |cb| {
-            let mut enc: Option<&ComputeCommandEncoderRef> = None;
-            for op in ops {
-                match op {
-                    ReplayOp::Dispatch(d) => {
-                        let e = *enc.get_or_insert_with(|| {
-                            let desc = ComputePassDescriptor::new();
-                            desc.set_dispatch_type(MTLDispatchType::Serial);
-                            cb.compute_command_encoder_with_descriptor(desc)
-                        });
-                        encode_dispatch(e, &work, d);
-                    }
-                    ReplayOp::Copy { .. } => {
-                        if let Some(e) = enc.take() {
-                            e.end_encoding();
-                        }
-                        encode_op(cb, &work, op);
-                    }
-                }
-            }
-            if let Some(e) = enc.take() {
-                e.end_encoding();
-            }
-        }));
-        let mut h = Vec::new();
-        for &b in state {
-            // SAFETY: shared buffer, GPU idle.
-            let bytes = unsafe {
-                std::slice::from_raw_parts(
-                    work[b].contents() as *const u8,
-                    work[b].length() as usize,
-                )
-            };
-            h.push(format!("{:016x}", fnv1a(bytes)));
-        }
-        whole_step_hashes.push(h.join("-"));
-    }
+    let (whole_step_ms, whole_step_hashes) = whole_steps(queue, &pristine, &work, ops, reps, state);
 
     // Each op alone, in step order, from the state the ops before it left.
     restore_all();

@@ -6,7 +6,7 @@ crates/engine-cuda/src/explicit.rs 1092
 crates/engine-cuda/src/lib.rs 1082
 crates/engine-exec/src/explicit_plan.rs 3886
 crates/engine-exec/src/explicit_plan/schedule.rs 1401
-crates/engine-exec/src/rigid_plan.rs 2269
+crates/engine-exec/src/rigid_plan.rs 2403
 crates/engine-ffi/src/controls.rs 1188
 crates/engine-ffi/src/lib.rs 3650
 crates/engine-fracture-wasm/src/lib.rs 1064
@@ -59,7 +59,7 @@ crates/engine-vehiclegen/src/solid.rs 1707
 crates/engine-webgpu/src/bin/explicit_beams_scaling.rs 2193
 crates/engine-webgpu/src/bin/soft_calibrate.rs 1064
 crates/engine-webgpu/src/explicit_beams_gpu.rs 5129
-crates/engine-webgpu/src/gpu.rs 5004
+crates/engine-webgpu/src/gpu.rs 5020
 crates/engine-webgpu/src/gpu_tests.rs 5313
 crates/engine-webgpu/src/lib.rs 1324
 crates/engine-webgpu/tests/softbody.rs 1145

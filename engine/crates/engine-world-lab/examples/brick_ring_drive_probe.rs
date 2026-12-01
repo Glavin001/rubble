@@ -242,6 +242,14 @@ fn main() -> anyhow::Result<()> {
     for k in 1..=steps {
         // `RUBBLE_KERNEL_REPLAY_AT=N`: the rigid step's kernels timed alone, once (docs/profiling-webgpu.md).
         engine_webgpu::replay::env_hook(w.sim_mut());
+        // `BR_TAIL_AB=T1,T2,..` at step `BR_TAIL_AB_AT` (default 120): the rigid step's
+        // whole-step replay from this one state with the primal tail from the first
+        // colour under each T (`ENGINE_PRIMAL=colours:T`; 0 off), three rounds.
+        if let Ok(list) = std::env::var("BR_TAIL_AB") {
+            if k == env_f("BR_TAIL_AB_AT", 120.0) as u32 {
+                tail_ab(w.sim_mut(), &list)?;
+            }
+        }
         let ts = std::time::Instant::now();
         w.step()?;
         for f in w.poll_blocking()? {
@@ -355,5 +363,46 @@ fn main() -> anyhow::Result<()> {
             ms.len()
         );
     }
+    Ok(())
+}
+
+/// Whole-step replays of the next step with the primal tail from the first colour under
+/// each threshold in `list` (comma separated; 0: off), three rounds (measurement only).
+fn tail_ab(sim: &mut engine_webgpu::WgpuSim, list: &str) -> anyhow::Result<()> {
+    let ts: Vec<u32> = list
+        .split(',')
+        .map(|t| t.parse())
+        .collect::<Result<_, _>>()?;
+    let counts = sim.read_words(17, 0, 128);
+    println!(
+        "colours (bodies, max degree): {:?}",
+        (0..32)
+            .filter(|&c| counts[c] > 0)
+            .map(|c| (c, counts[c], counts[64 + c]))
+            .collect::<Vec<_>>()
+    );
+    for round in 0..3 {
+        for &t in &ts {
+            sim.set_primal_tail_below(t);
+            let first = (0..32)
+                .find(|&c| counts[c] < t)
+                .map_or(33, |c| c as u32 + 1);
+            sim.set_plan_tail_hint(if t == 0 { 0 } else { first });
+            let r = sim.kernel_replay(engine_webgpu::replay::KernelReplayOptions {
+                reps: 9,
+                whole_step_only: true,
+            })?;
+            let mut v = r.whole_step_ms.clone();
+            v.sort_by(f64::total_cmp);
+            println!(
+                "tail below {t:>6} (first colour {:>2}) round {round}: whole step {:.3} ms median (min {:.3})",
+                first.saturating_sub(1),
+                v[v.len() / 2],
+                v[0]
+            );
+        }
+    }
+    sim.set_primal_tail_below(0);
+    sim.set_plan_tail_hint(0);
     Ok(())
 }
