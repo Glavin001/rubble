@@ -3,7 +3,7 @@
 Written 2026-11-29 for whoever continues the converter from public finite-element (LS-DYNA)
 vehicle models to Rubble node-beam cars. Read this first, then `engine/docs/fe-import.md`
 (how it works) and `engine/docs/fe-import-rules.md` (the rulebook; section 12 records every
-measurement, decision and rejected attempt, newest entries last by letter: 12.s to 12.am).
+measurement, decision and rejected attempt, newest entries last by letter: 12.s to 12.an).
 
 ## The goal
 
@@ -66,7 +66,16 @@ are now limited to groups as deep as a beam (`BEAM_DEPTH_MOST`), on by default: 
 to 0, 0, 0, 15.2 J, and **with `FE_SKIN_FIT=1` it has no failed rule and creates no energy in
 four runs of four**. The Taurus with `FE_SKIN_FIT=1 FE_SNAP_B3=1 FE_SKIN_UNHELD=1` has no failed
 rule either, and creates 27-55 J in every run (light front cover nodes thrown 78-94 mm by the
-position step), so the three switches stay off by default. **Why the Yaris and not the Taurus (the owner's question, rulebook 12.am).** One conversion
+position step), so the three switches stay off by default. **Before changing the conversion, and after (rulebook 12.an).** `fe_convert` prints the
+conversion audits (`audit A1..A3`: a cover off the car's face, a beam group deeper than a beam,
+a light node loaded with mounts); their tests are `fe_import_faults` and `fe_import_cover_face`
+(synthetic decks). A change is proven on the real models with `fleet_accept.py convert`,
+`check`, `s11` and then `layers`, which says whether created energy belongs to the contact
+position step or not. Read the synchronised energy a step over four runs, on one build, against
+the same car without the change: three wrong conclusions on 2026-11-30 came from a stale
+baseline, the 4 ms samples, or the unsynchronised sum.
+
+**Why the Yaris and not the Taurus (the owner's question, rulebook 12.am).** One conversion
 difference was found and its rule built (`FE_COVER_FACE=1`: a plastic part is a bumper cover only
 if it reaches the car's face; the Taurus's radiator support, the Rogue's and the Silverado's
 radiator housings were covers). It passes Y1 on the Rogue and B3 on the Silverado and is **off

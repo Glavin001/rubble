@@ -249,7 +249,7 @@ impl<'a> Sorter<'a> {
                 cover_slots.push((s.into(), p, format!("{why} (a cover)")));
             }
         }
-        super::bumper::face_only(&mut cover_slots, |p| (self.ext(&[p]).lo.z, self.ext(&[p]).hi.z));
+        super::audit::face_only(&mut cover_slots, super::audit::cover_face_on(), |p| (self.ext(&[p]).lo.z, self.ext(&[p]).hi.z));
         // the heaviest component takes a slot; doors by side, front to back
         let frame = slots.iter().find(|x| x.0 == "frame").map(|x| (x.1, x.2.clone()));
         if let Some((ci, why)) = frame {

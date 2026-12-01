@@ -2163,3 +2163,59 @@ front's layout traps: the default Camry, Yaris and Silverado trap none, the Taur
 of four, and each change of the front's nodes or classes (12.ag's seeds, the fit on the Taurus,
 this rule on the Rogue) moves it to another node or another car. **The conversion cannot make
 this hold on every car by placement; it can only avoid the layouts measured to trap a node.**
+
+### 12.an Conversion audits, their tests, and telling the converter from the contact (2026-11-30)
+
+The owner asked for unit tests that detect these conversion faults and a way to reproduce a
+fault and say which layer it belongs to. Built:
+
+**Audits** (`fe_import::audit`, printed by `fe_convert` as `audit A1..A3`; reported, not judged):
+
+| audit | finds | the fault it came from |
+|---|---|---|
+| A1 a cover off the car's face | a bumper cover part ending more than 0.10 m behind its group's face | 12.am: the Taurus's tie bar module, the Rogue's radiator housing |
+| A2 a beam group deeper than a beam | a bumper beam group whose median depth is past 0.15 m (it gets no front-wall seeds) | 12.al: the Yaris's and the Silverado's beam and radiator support |
+| A3 a light node loaded with mounts | a body, frame or subframe node under 0.5 kg holding more than two mounts of other parts | 12.ak: the Yaris's `b8l`, 0.29 kg |
+
+On the real models they name what was found by hand, and more: the Yaris A2 and seven A3 nodes
+(`b8l` 0.29 kg with 5 mounts, `b13l` 0.42 kg with 7, `b26r` 0.30 kg with 7); the Taurus three A1
+parts (the tie bar module, the trunk trim, and `MC - radiator` 2.6 kg, 0.31 m behind the face,
+not seen before) and six A3 nodes.
+
+**Tests** (synthetic decks only: the box car with parts added, `tests/fe_import_decks/`):
+- `fe_import_faults`: A1 on a plastic radiator support 0.21 m behind the fascia (the default
+  classification's fault pinned as it stands, the audit's finding, the rule's effect on the
+  candidates, a rear slot judged from the rear); A2 on a 0.26 m beam group against a 0.10 m one
+  (no seeds and a finding; seeds and none); A3 on a 0.29 kg body node given three more mounts
+  (and none on the box car; none once the node is heavy); no A1 or A2 finding on the plain decks;
+  the layer function on the values measured in 12.ak-12.am.
+- `fe_import_cover_face` (its own binary: the switch is the process's environment): with
+  `FE_COVER_FACE=1` the support is not the cover's part and every part's mass has one carrier.
+- The deck helpers moved out of `fe_import_reduce` (980 -> 844 lines) into the shared module;
+  its 23 tests pass unchanged.
+
+Two first versions of A3 were wrong and the box car said so: counting hinges and latches
+reported every door hinge node (six beams by design); counting mounts on both ends reported
+the hubs' own nodes. It counts mounts on the carrier's side only.
+
+**Converter or contact** (`fleet_accept.py layers MODEL`, after `s11`; `fe_layers EDGE VEL`):
+the same four S11 runs under velocity contact (`energy_probe --contact continuous`,
+`DAT_RESPONSE=vel`), which has no position step between a car's surfaces, beside the default
+contact's; `audit::layer` reads the two:
+
+| default contact | velocity contact | layer |
+|---|---|---|
+| none | none | none |
+| energy | none (or under half) | the contact position step, on a layout of this car that exposes it: find the node (`energy_probe`'s `shifted` lines) and what of the conversion put it there (the audits) |
+| energy | the same | not the contact step: the wheels' drive pass, a beam law, the car's own beams (read the probe's ledger at the step) |
+| none, or less than half | energy | velocity contact's own |
+
+Run on the Yaris: with 12.ag's seeds, "the contact position step" (370-419 J against 0); after
+12.al with the skin fit, "none". A contact-step verdict does not clear the conversion: on the
+Yaris the cure was the conversion's (12.al). It says where the energy enters, the audits say
+what of the car invited it.
+
+**What these tests do not do.** They do not run a crash: no synthetic deck yet reproduces a
+node thrown at the wall, so a conversion change is still proven on the real models with
+`fleet_accept.py s11` and `layers` (four runs, the synchronised energy a step, never the 4 ms
+samples alone: 12.ag was adopted on those and created 400 J).

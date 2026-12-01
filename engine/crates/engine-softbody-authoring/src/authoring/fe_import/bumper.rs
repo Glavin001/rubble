@@ -159,14 +159,9 @@ pub fn front_seeds(s: &Summary, cls: &Classification, g: usize, taken: &[DVec3])
         }
         e.1 = e.1.min(out_z(q));
     }
-    // a group deeper than a beam (its bins' median depth past BEAM_DEPTH_MOST) holds more than
-    // the beam (a radiator support): its count is not moved onto the front wall
-    let mut depths: Vec<f64> = bins.values().map(|(q, inner)| out_z(*q) - inner).collect();
-    depths.sort_by(f64::total_cmp);
-    if std::env::var("FE_BEAM_FRONT_DEBUG").is_ok() {
-        eprintln!("front wall {}: {} bins, depth median {:.3} m, max {:.3} m", gr.name, depths.len(), depths.get(depths.len() / 2).copied().unwrap_or(0.0), depths.last().copied().unwrap_or(0.0));
-    }
-    if which != "deep" && depths.get(depths.len() / 2).is_some_and(|&m| m > BEAM_DEPTH_MOST) {
+    // a group deeper than a beam holds more than the beam (a radiator support): its count is
+    // not moved onto the front wall (`audit::group_depth`, audit A2)
+    if which != "deep" && super::audit::group_depth(s, &gr.parts).is_some_and(|m| m > BEAM_DEPTH_MOST) {
         return Vec::new();
     }
     let rows: Vec<DVec3> = bins.values().filter(|(q, inner)| out_z(*q) - inner >= FRONT_DEPTH).map(|(q, _)| *q).collect();
@@ -205,29 +200,6 @@ pub fn front_seeds(s: &Summary, cls: &Classification, g: usize, taken: &[DVec3])
         out.push(q);
     }
     out
-}
-
-/// How far (m) behind its end's face a plastic part in a bumper's place may end and still be
-/// a cover (a grille insert, a valance). Past it the part is not the car's face: the 2001
-/// Taurus's composite `tie bar module` (the radiator support, 6.3 kg, its front 0.21 m behind
-/// the fascia's) rode the front cover's group, 37 light skin nodes holding a structure, which
-/// the wall crash threw (rulebook 12.am); its `trunk trim` 0.18 m inside the rear cover likewise.
-pub const COVER_FACE: f64 = 0.10;
-
-/// Keeps in `slots` (slot name, part, reason) only the bumper covers that reach their end's
-/// face: the outermost z of every candidate of the slot, less [`COVER_FACE`]. `z`: a part's
-/// least and greatest z. A part dropped here is classified by the rules that follow, as any
-/// plastic part behind the skin is. OFF by default (`FE_COVER_FACE=1`): the Rogue then creates
-/// up to 711 J in a step in S11 and its paint goes 102 mm into the wall (rulebook 12.am).
-pub fn face_only(slots: &mut Vec<(String, usize, String)>, z: impl Fn(usize) -> (f64, f64)) {
-    if !std::env::var("FE_COVER_FACE").is_ok_and(|v| v == "1") {
-        return;
-    }
-    for slot in ["bumper_F", "bumper_R"] {
-        let out = |p: usize| if slot.ends_with('F') { z(p).1 } else { -z(p).0 };
-        let Some(face) = slots.iter().filter(|x| x.0 == slot).map(|x| out(x.1)).reduce(f64::max) else { continue };
-        slots.retain(|x| x.0 != slot || face - out(x.1) <= COVER_FACE);
-    }
 }
 
 /// The classification's least cover: a cover lighter than [`COVER_LEAST`] nodes of this (kg)
