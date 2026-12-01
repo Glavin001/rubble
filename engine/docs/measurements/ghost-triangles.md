@@ -151,9 +151,35 @@ edges; pole 64 km/h: 64 own edges), "car-to-car crash creates no energy" the sam
 (232.5, 190.1, 125.7, 3.2 J), `generated_vehicle_lint` 13 passed and the 2 expected
 failures (`skin_holes` and the every-design rule, as before).
 
-### The lab's mountain (Mac, wgpu, bit-exact, 30 s; TRI_SPAN_EVERY=0.5)
+### The late mountain states: the old and the fixed rule on the same state
 
-QUEUED-GPU
+`tools/vehicle-gen/tools/fixture_spans.py STATE.fx OLD.json NEW.json` reads a saved lab state
+(the old car's, `--save-fixtures`: the fleet's GPU buffers) offline and judges every live
+triangle twice on the same broken flags: with the old kill lists, and with the fixed car's
+lists and conditions (the triangles and beams are identical; a condition holds once each of
+its groups' beams has broken; on the GPU the watcher kills it 2 steps later). Its old-rule
+numbers match the GPU diagnosis (`TRI_SPAN_DIAG`) exactly (car 9: 459.1 m; live 574 / 567 /
+561). States: the spike study's (`mountain20-spikes.md`).
+
+| state | old: longest live edge | old: live > 2 m | fixed: longest | fixed: > 2 m | killed by a condition |
+|---|---|---|---|---|---|
+| 20 cars, t 25.0 | 452.6 m | 85 | 2.4 m | 3 | 111 |
+| 20 cars, t 25.42 (the spike) | 459.1 m (car 9; cars 2, 13, 17: 55, 67, 80 m) | 79 | 2.5 m | 3 | 105 |
+| 20 cars, t 25.5 | 460.1 m | 79 | 2.5 m | 3 | 105 |
+| 8 cars, t 27.9 | 134.4 m | 54 | 1.7 m | 0 | 68 |
+| 32 cars, t 27.9 | 316.0 m | 63 | 1.8 m | 0 | 92 |
+
+On the spike state the old cars' long triangles listed 32,307 (triangle, other car's node)
+pairs in their boxes (car 9, the GPU's count 39,887 past the 32,768 room); none of those
+triangles is live under the fixed rule. What broke on those cars (GPU diagnosis): the wheel
+groups (54, 56, 58, 60) and half-shafts (105, 106), and the fender and hood fastenings.
+
+Old car, the spike state, Mac (Metal, fast arithmetic, Chrome's schedule, 8 frames of 34
+steps): 40.9 ms a frame median (40.1-48.0). The fixed car on the same state: queued (see "Not run").
+
+### The lab's mountain to 30 s (Mac, wgpu, bit-exact)
+
+Queued (see "Not run").
 
 ## Performance
 
@@ -183,7 +209,7 @@ without them:
 
 (The record form, c0bcf79a5, passed the same matrix too: 13 rows bit for bit, −1.6 to +1.1 %.)
 
-QUEUED-PERF
+The fixed car's own states (frame ms on CUDA and the Mac, candidate and listed-pair counts): queued (see "Not run"). On the same saved states the fixed rule leaves no live triangle longer than 2.5 m, so none of the 32,307 box pairs of the old long triangles remains (table above).
 
 ## Compile cost of the kernel change
 
@@ -235,6 +261,16 @@ tools/explicit-2khz/fast-check.sh --make         # rung-1 fixtures
 BIT_EXACT=0 tools/scenario-matrix/run.sh --make mountain20_late
 ```
 
-## Not run
+## Not run (2026-12-01; the Mac's GPU lock had about 30 jobs queued, an hour a job)
 
-NOTRUN
+- The fixed car's frame on the spike state, the fixed car's own `mountain20_late` and its
+  portable fixture (so no CUDA frame ms on the fixed car's late states yet), and the 8- and
+  20-car 30 s mountain runs before and after (bit-exact, `TRI_SPAN_EVERY`, energy, broken
+  beams, the first difference): queued (`out/ghost/ev_bound.sh`, `after_bound.sh`,
+  `ev_mountain.sh`), not returned. The 32-car 30 s run was dropped to keep each GPU hold
+  under 5 minutes.
+- Chrome: no release web build (one cargo profile, disk at 8-15 GB free, the GPU queue), so
+  no peak gate and no Chrome A/B. Chrome's WGSL validation of every module passed.
+- The derby, `side`, `wall` and `barrier` with the fixed car on the GPU; `perf-verify.sh`;
+  Metal `vehicle_parity`. The CPU crash suites cover head-on, offset head-on, 100 into 10,
+  the pole and the wall; the CUDA two-build matrix covers every row on the old car's states.
