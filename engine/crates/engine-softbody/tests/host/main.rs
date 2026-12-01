@@ -24,6 +24,7 @@ mod explicit_triggers;
 mod explicit_wheels2_shocks2;
 mod parking_brake;
 mod tension_yield;
+mod tri_detach;
 mod truck_export;
 mod vehicle_contact_work;
 mod wheels_hit_bodies;

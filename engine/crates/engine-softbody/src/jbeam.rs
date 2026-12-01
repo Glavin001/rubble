@@ -1869,6 +1869,7 @@ pub fn load_jbeam(files: &[(&str, &str)], config: Option<&str>) -> Result<SoftVe
             .get("triangleType")
             .and_then(Value::as_str)
             .is_none_or(|t| !t.contains("NONCOLLIDABLE"));
+        let detach = crate::explicit_tri_detach::parse(&f, &groups, &desc.nodes, &desc.beams, &mut desc.tri_detach_sets)?;
         desc.triangles.push(SoftTriangle {
             nodes: [a, b, c],
             collision,
@@ -1876,6 +1877,7 @@ pub fn load_jbeam(files: &[(&str, &str)], config: Option<&str>) -> Result<SoftVe
             break_group: tri_group(&f, &groups),
             break_sides: 7,
             aero: tri_aero(&f),
+            detach,
         });
     }
     for (_, f) in expand(&db, &parts, "quads", &vars) {
@@ -1892,6 +1894,7 @@ pub fn load_jbeam(files: &[(&str, &str)], config: Option<&str>) -> Result<SoftVe
             .and_then(Value::as_str)
             .is_none_or(|t| !t.contains("NONCOLLIDABLE"));
         let (bias, break_group) = (tri_bias(&f), tri_group(&f, &groups));
+        let detach = crate::explicit_tri_detach::parse(&f, &groups, &desc.nodes, &desc.beams, &mut desc.tri_detach_sets)?;
         for nodes in [[a, b, c], [a, c, d]] {
             desc.triangles.push(SoftTriangle {
                 nodes,
@@ -1900,6 +1903,7 @@ pub fn load_jbeam(files: &[(&str, &str)], config: Option<&str>) -> Result<SoftVe
                 break_group,
                 break_sides: 7,
                 aero: tri_aero(&f),
+                detach,
             });
         }
     }

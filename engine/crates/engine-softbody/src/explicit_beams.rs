@@ -1120,6 +1120,8 @@ pub struct ExplicitBeams {
     /// and whether it is dead (from the start of this step's beam pass).
     pub tri_breaks: Vec<[u32; 4]>,
     pub tri_dead: Vec<bool>,
+    /// Per collision triangle its detach conditions (§18.5, [`crate::explicit_tri_detach`]).
+    pub tri_detach: Vec<Vec<Vec<u32>>>,
     /// Per deform group whether it has triggered (§19), and the groups' names.
     pub deform_state: Vec<u32>,
     pub deform_names: Vec<String>,
@@ -1823,6 +1825,7 @@ impl ExplicitBeams {
             ext_of: Vec::new(),
             tri_breaks: Vec::new(),
             tri_dead: Vec::new(),
+            tri_detach: Vec::new(),
             deform_state: Vec::new(),
             deform_names: Vec::new(),
             rigid: None,
@@ -3002,6 +3005,7 @@ impl ExplicitBeams {
         // NONCOLLIDABLE triangles: anti-clip only (§36), after the collision ones.
         s.add_anti_only_triangles(desc);
         s.add_triangle_breaks(desc, &mut warnings);
+        s.check_detach_caps()?;
         if s.settings.drag {
             // JBeam mode's air drag is the triangles' (spec §31), not the nodes'.
             s.add_triangle_aero(desc);

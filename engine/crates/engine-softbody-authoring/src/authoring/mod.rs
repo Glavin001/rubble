@@ -29,6 +29,7 @@ pub mod sedan;
 pub mod skeleton;
 pub mod skin;
 pub mod skin_lint;
+pub mod tri_kill;
 pub mod vehicle;
 
 pub use body::{BodyProfile, Seg, Spacing, Well};

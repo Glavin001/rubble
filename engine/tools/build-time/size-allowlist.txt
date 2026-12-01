@@ -4,7 +4,7 @@
 # file instead, or raise its line in the same change, where review sees it.
 crates/engine-cuda/src/explicit.rs 1092
 crates/engine-cuda/src/lib.rs 1082
-crates/engine-exec/src/explicit_plan.rs 3890
+crates/engine-exec/src/explicit_plan.rs 3898
 crates/engine-exec/src/explicit_plan/schedule.rs 1401
 crates/engine-exec/src/rigid_plan.rs 2269
 crates/engine-ffi/src/controls.rs 1188
@@ -40,13 +40,13 @@ crates/engine-softbody-lab/examples/sedan_stiffness.rs 1589
 crates/engine-softbody-lab/examples/showcase_probe.rs 2724
 crates/engine-softbody-lab/examples/skin_shards_probe.rs 1006
 crates/engine-softbody-lab/examples/vehicle_c2c_overlap.rs 1067
-crates/engine-softbody/src/explicit_beams.rs 5840
+crates/engine-softbody/src/explicit_beams.rs 5842
 crates/engine-softbody/src/explicit_contact.rs 1765
 crates/engine-softbody/src/explicit_drive.rs 1576
-crates/engine-softbody/src/explicit_jbeam_ext.rs 1671
+crates/engine-softbody/src/explicit_jbeam_ext.rs 1676
 crates/engine-softbody/src/explicit_ref.rs 1193
 crates/engine-softbody/src/host.rs 1309
-crates/engine-softbody/src/jbeam.rs 2444
+crates/engine-softbody/src/jbeam.rs 2448
 crates/engine-softbody/src/procedural.rs 1389
 crates/engine-softbody/src/truck.rs 2469
 crates/engine-softbody/tests/host/explicit_beams.rs 1057

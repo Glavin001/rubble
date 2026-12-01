@@ -468,9 +468,8 @@ impl ExplicitBeams {
             if self.tri_dead[t] {
                 continue;
             }
-            self.tri_dead[t] = self.tri_breaks[t]
-                .iter()
-                .any(|&j| j != NO_BEAM && self.beams[j as usize].broken);
+            let beams = &self.beams;
+            self.tri_dead[t] = self.tri_killed(t, |j| beams[j as usize].broken);
         }
     }
 
@@ -987,6 +986,7 @@ impl ExplicitBeams {
             }
         }
         let mut lists = Vec::new();
+        let mut detach: Vec<Vec<Vec<u32>>> = Vec::new();
         let mut any = false;
         let mut no_rep = 0;
         // In collision-triangle order: the collision ones, then the anti-clip-only
@@ -1011,8 +1011,10 @@ impl ExplicitBeams {
                     None => no_rep += 1,
                 }
             }
-            any |= l.iter().any(|&j| j != NO_BEAM);
+            let conds = crate::explicit_tri_detach::conditions_of(desc, t, &rep, &mut l, &mut no_rep);
+            any |= l.iter().any(|&j| j != NO_BEAM) || !conds.is_empty();
             lists.push(l);
+            detach.push(conds);
         }
         if no_rep > 0 {
             warnings.push(format!(
@@ -1023,6 +1025,9 @@ impl ExplicitBeams {
         if any {
             self.tri_dead = vec![false; lists.len()];
             self.tri_breaks = lists;
+            if detach.iter().any(|c| !c.is_empty()) {
+                self.tri_detach = detach;
+            }
         }
     }
 

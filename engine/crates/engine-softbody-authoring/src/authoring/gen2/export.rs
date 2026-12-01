@@ -135,11 +135,156 @@ fn pc_file(subs: &[(Part, String)], out: &mut Vec<(String, String)>) {
     ));
 }
 
+/// A triangle's detach conditions by its sorted nodes: lists of break group names.
+type Detach = std::collections::HashMap<[usize; 3], Vec<Vec<Value>>>;
+
 /// JBeam files (path under the vehicles folder, text) and the `.pc`.
+///
+/// **Every collision triangle dies when the structure it stands for comes apart**
+/// (`docs/generated-vehicles-lessons.md`, "Ghost triangles"; spec §18.5). The rigger's
+/// skin joins parts that can separate: seam bridges (hood to fender to bumper), hole caps
+/// and the closed underside (body to a wheel's tyre-front node). JBeam's own rule (a
+/// triangle dies with a beam on a side, or its one break group) cannot say "when the hood
+/// has come off" (all of two hinges and two latches have let go): one bolt killed 19
+/// bridges while the cover stayed on, and with no group a torn-off wheel dragged its
+/// underside triangles 363 m across the mountain. So each triangle on two or more parts
+/// gets `rubbleDetach`: per part it touches (and each part between that one and the body,
+/// a wheel's hub) the break groups of its mount, all of which must break
+/// (`engine_softbody::explicit_tri_detach`). Computed on the car as loaded, so the rule
+/// sees exactly what the solver will. Intact, nothing changes (the triangles, their order
+/// and the beams are the same; a condition holds only once a whole mount has let go).
+/// `RIG_TRI_DETACH=0`: as before (none).
 pub fn jbeam_files(
     car: &Car,
     flex: &[(Part, Flex)],
     deform_groups: &[(String, Vec<usize>, f32)],
+) -> Vec<(String, String)> {
+    let plain = jbeam_files_with(car, flex, deform_groups, &Detach::new());
+    if std::env::var("RIG_TRI_DETACH").is_ok_and(|v| v == "0") {
+        return plain;
+    }
+    let detach = detach_of(car, &plain).unwrap_or_else(|e| panic!("the rigger's triangle detach rule: {e}"));
+    if detach.is_empty() {
+        return plain;
+    }
+    jbeam_files_with(car, flex, deform_groups, &detach)
+}
+
+/// The detach conditions of the car written as `files` (see [`jbeam_files`]).
+fn detach_of(car: &Car, files: &[(String, String)]) -> Result<Detach, String> {
+    use engine_softbody::explicit_beams::{ExplicitBeams, JbeamWheels};
+    use engine_softbody::explicit_tri_detach::{detach_conditions, Unit};
+    let jb: Vec<(&str, &str)> = files.iter().filter(|f| f.0.ends_with(".jbeam")).map(|f| (f.0.as_str(), f.1.as_str())).collect();
+    let pc = files.iter().find(|f| f.0.ends_with(".pc")).map(|f| f.1.as_str());
+    let desc = engine_softbody::jbeam::load_jbeam(&jb, pc)?;
+    let (s, _) = ExplicitBeams::from_desc_jbeam_with(&desc, JbeamWheels::Raycast, glam::Vec3::ZERO, glam::Vec3::ZERO, Default::default())?;
+    let by_name: std::collections::HashMap<&str, usize> = car.nodes.iter().enumerate().map(|(i, n)| (n.name.as_str(), i)).collect();
+    let mut out = Detach::new();
+    for (t, conds) in detach_conditions(&s)?.into_iter().enumerate() {
+        if conds.is_empty() {
+            continue;
+        }
+        let mut key = s.triangles[t].nodes.map(|i| by_name[desc.nodes[i as usize].name.as_str()]);
+        key.sort_unstable();
+        // A group by its name, a beam with no group by its two nodes.
+        let named: Vec<Vec<Value>> = conds
+            .iter()
+            .map(|c| {
+                c.iter()
+                    .map(|u| match u {
+                        Unit::Group(g) => json!(desc.break_groups[*g as usize - 1]),
+                        Unit::Beam(j) => {
+                            let b = &s.beams[*j as usize];
+                            json!([desc.nodes[b.a as usize].name, desc.nodes[b.b as usize].name])
+                        }
+                    })
+                    .collect()
+            })
+            .collect();
+        out.insert(key, named);
+    }
+    Ok(out)
+}
+
+/// A part's (or definition part's) collision triangle rows with their modifiers: break
+/// groups, air, detach conditions.
+fn triangle_rows(car: &Car, part: Part, sub: Option<&str>, detach: &Detach) -> Vec<Value> {
+    let n = |i: usize| car.nodes[i].name.clone();
+    // Collision triangles.
+    // A triangle with a break group sits between modifier rows setting
+    // it and clearing it (triangles without one first, unchanged).
+    let mut trows: Vec<Value> = Vec::new();
+    let mut cur: Option<&String> = None;
+    let mut own: Vec<&super::build::Tri> = car
+        .tris
+        .iter()
+        .filter(|t| t.part == part && t.sub.as_deref() == sub && !t.inner)
+        .collect();
+    own.sort_by_key(|t| t.group.is_some());
+    // Each triangle's detach conditions (`rubbleDetach`, a modifier like breakGroup:
+    // set when it changes, cleared after the last).
+    let none: Vec<Vec<Value>> = Vec::new();
+    let det = |t: &super::build::Tri| {
+        let mut k = t.n;
+        k.sort_unstable();
+        detach.get(&k).unwrap_or(&none)
+    };
+    let mut cur_d: &Vec<Vec<Value>> = &none;
+    for t in own {
+        if t.group.as_ref() != cur {
+            cur = t.group.as_ref();
+            trows.push(json!({"breakGroup": cur.cloned().unwrap_or_default()}));
+        }
+        if det(t) != cur_d {
+            cur_d = det(t);
+            trows.push(json!({"rubbleDetach": cur_d}));
+        }
+        trows.push(json!([n(t.n[0]), n(t.n[1]), n(t.n[2])]));
+    }
+    if cur.is_some() {
+        trows.push(json!({"breakGroup": ""}));
+    }
+    if !cur_d.is_empty() {
+        trows.push(json!({"rubbleDetach": []}));
+    }
+    let trows: Vec<Value> = match car.tri_aero {
+        Some((d, l)) if !trows.is_empty() => {
+            let mut v = vec![json!({"dragCoef": num(d), "liftCoef": num(l)})];
+            v.extend(trows);
+            v
+        }
+        _ => trows,
+    };
+    // Inner faces (the cabin's structure, a door's inner panel, a
+    // part's own solid) collide and carry no air.
+    let mut trows = trows;
+    let inner: Vec<&super::build::Tri> = car
+        .tris
+        .iter()
+        .filter(|t| t.part == part && t.sub.as_deref() == sub && t.inner)
+        .collect();
+    if !inner.is_empty() {
+        trows.push(json!({"dragCoef": 0, "liftCoef": 0, "breakGroup": ""}));
+        let mut cur_d: &Vec<Vec<Value>> = &none;
+        for t in inner {
+            if det(t) != cur_d {
+                cur_d = det(t);
+                trows.push(json!({"rubbleDetach": cur_d}));
+            }
+            trows.push(json!([n(t.n[0]), n(t.n[1]), n(t.n[2])]));
+        }
+        if !cur_d.is_empty() {
+            trows.push(json!({"rubbleDetach": []}));
+        }
+    }
+    trows
+}
+
+fn jbeam_files_with(
+    car: &Car,
+    flex: &[(Part, Flex)],
+    deform_groups: &[(String, Vec<usize>, f32)],
+    detach: &Detach,
 ) -> Vec<(String, String)> {
     let mut out = Vec::new();
     // Main part: slots and the reference nodes.
@@ -361,49 +506,7 @@ pub fn jbeam_files(
             "    \"beams\": {}",
             rows(json!(["id1:", "id2:"]), brows)
         ));
-        // Collision triangles.
-        // A triangle with a break group sits between modifier rows setting
-        // it and clearing it (triangles without one first, unchanged).
-        let mut trows: Vec<Value> = Vec::new();
-        let mut cur: Option<&String> = None;
-        let mut own: Vec<&super::build::Tri> = car
-            .tris
-            .iter()
-            .filter(|t| t.part == part && t.sub.as_deref() == sub && !t.inner)
-            .collect();
-        own.sort_by_key(|t| t.group.is_some());
-        for t in own {
-            if t.group.as_ref() != cur {
-                cur = t.group.as_ref();
-                trows.push(json!({"breakGroup": cur.cloned().unwrap_or_default()}));
-            }
-            trows.push(json!([n(t.n[0]), n(t.n[1]), n(t.n[2])]));
-        }
-        if cur.is_some() {
-            trows.push(json!({"breakGroup": ""}));
-        }
-        let trows: Vec<Value> = match car.tri_aero {
-            Some((d, l)) if !trows.is_empty() => {
-                let mut v = vec![json!({"dragCoef": num(d), "liftCoef": num(l)})];
-                v.extend(trows);
-                v
-            }
-            _ => trows,
-        };
-        // Inner faces (the cabin's structure, a door's inner panel, a
-        // part's own solid) collide and carry no air.
-        let mut trows = trows;
-        let inner: Vec<&super::build::Tri> = car
-            .tris
-            .iter()
-            .filter(|t| t.part == part && t.sub.as_deref() == sub && t.inner)
-            .collect();
-        if !inner.is_empty() {
-            trows.push(json!({"dragCoef": 0, "liftCoef": 0, "breakGroup": ""}));
-            for t in inner {
-                trows.push(json!([n(t.n[0]), n(t.n[1]), n(t.n[2])]));
-            }
-        }
+        let trows = triangle_rows(car, part, sub, detach);
         if !trows.is_empty() {
             sec.push(format!(
                 "    \"triangles\": {}",

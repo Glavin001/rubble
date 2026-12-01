@@ -401,6 +401,19 @@ pub(super) fn tri_span_diag(s: &ExplicitBeams, pos: &[Vec<glam::Vec3>], beams: &
                 kills.join("; "),
                 edges.join("; ")
             );
+            // What let go: the car's pieces now (live beams) and the break groups set off.
+            let broken: Vec<bool> = beams[v].iter().map(|b| b.broken).collect();
+            let pc = engine_softbody::explicit_debris::Pieces::of(s, &broken);
+            let mut groups: Vec<i32> = s.beams.iter().enumerate().filter(|(j, b)| b.group != 0 && broken[*j]).map(|(_, b)| b.group.abs()).collect();
+            groups.sort();
+            groups.dedup();
+            println!(
+                "     its nodes' pieces {:?} (main {}, {} pieces); break groups set off {:?}",
+                n.map(|i| pc.piece[i as usize]),
+                pc.main,
+                pc.mass.len(),
+                groups
+            );
         }
     }
 }

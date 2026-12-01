@@ -427,6 +427,11 @@ pub struct SoftTriangle {
     /// `liftCoef`, `stallAngle` (rad), `skinDragCoef` (BeamNG defaults 100,
     /// `dragCoef`, 0.58, 0).
     pub aero: [f32; 4],
+    /// Rubble's `rubbleDetach` (spec §18.5): 1 + its index in
+    /// [`SoftVehicleDesc::tri_detach_sets`], 0 none. The triangle also stops colliding
+    /// once every group of one of those lists has broken (a part it stands on has
+    /// separated).
+    pub detach: u32,
 }
 
 impl Default for SoftTriangle {
@@ -438,6 +443,7 @@ impl Default for SoftTriangle {
             break_group: 0,
             break_sides: 0,
             aero: [100.0, 100.0, 0.58, 0.0],
+            detach: 0,
         }
     }
 }
@@ -641,6 +647,9 @@ pub struct SoftVehicleDesc {
     /// `JbeamBeam::extra_break_groups`, [`SoftTriangle::break_group`]) is
     /// `break_groups[g - 1]`.
     pub break_groups: Vec<String>,
+    /// Triangles' `rubbleDetach` lists ([`SoftTriangle::detach`]): per entry its
+    /// conditions, each a list of break groups (as [`SoftBeam::break_group`]).
+    pub tri_detach_sets: Vec<Vec<Vec<u32>>>,
     /// JBeam node groups (each node `group`, all of them) and their nodes in node
     /// order: what flexbodies bind to.
     pub node_group_nodes: Vec<(String, Vec<u32>)>,

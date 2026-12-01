@@ -10,9 +10,47 @@ float3 hitShare(float3 f, uint role, float alpha, float beta, float gamma)
 
 int3 toFixed3(float3 f) { return int3(toFixed(f.x), toFixed(f.y), toFixed(f.z)); }
 
+// A beam broken before this beam phase (.z set, .w not this phase's own break).
+bool beamGone(uint j)
+{
+    float4 s1 = gBeams[j * 2u + 1u];
+    return s1.z != 0.0 && s1.w != 1.0;
+}
+
+// Caps of a triangle's detach record (spec §18.5; the loader refuses more).
+static const uint TRI_DETACH = 0x80000000u;
+static const uint DETACH_CONDS = 8u;
+static const uint DETACH_BEAMS = 32u;
+
+// A detach record at gLists[at] (explicit_plan's tri_detach_list): any condition all of
+// whose beams are gone.
+bool detachHolds(uint at)
+{
+    uint nc = gLists[at];
+    uint p = at + 1u;
+    for (uint c = 0u; c < DETACH_CONDS; c++)
+    {
+        if (c >= nc) break;
+        uint nb = gLists[p];
+        bool all = nb != 0u;
+        for (uint k = 0u; k < DETACH_BEAMS; k++)
+        {
+            if (k >= nb) break;
+            if (!beamGone(gLists[p + 1u + k]))
+            {
+                all = false;
+                break;
+            }
+        }
+        if (all) return true;
+        p += 1u + nb;
+    }
+    return false;
+}
+
 // Triangle gt's geometry; mi < vehicles (none) when it waits this step.
 // A breakable triangle (spec §18) is dead once any of its four listed beams was
-// broken before this beam phase (.z set, .w not this phase's own break).
+// broken before this beam phase; a slot with bit 31 names its detach record (§18.5).
 bool triangleDead(uint gt)
 {
     uint4 l = gStatic[gP.triBreak + gt];
@@ -20,8 +58,12 @@ bool triangleDead(uint gt)
     {
         uint j = l[k];
         if (j == 0xFFFFFFFFu) continue;
-        float4 s1 = gBeams[j * 2u + 1u];
-        if (s1.z != 0.0 && s1.w != 1.0) return true;
+        if ((j & TRI_DETACH) != 0u)
+        {
+            if (detachHolds(j & ~TRI_DETACH)) return true;
+            continue;
+        }
+        if (beamGone(j)) return true;
     }
     return false;
 }
