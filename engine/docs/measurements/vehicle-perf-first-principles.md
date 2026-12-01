@@ -7422,3 +7422,56 @@ slots run in the end dispatch's one workgroup after them. §8.32's verdict holds
 levels-once: it stays off. (With `PERF_FLEET_LEVELS` in a run's own flags the lab cannot
 replay a fixture saved without it, "Buffer 'explicit-beams-read' is invalid", with or
 without the new flag; the A/B, which turns it on after the restore, is not affected.)
+
+#### Chrome (2026-12-01, M3 Max, release web build, generated sedan)
+
+*The switch on the page.* The lab has a control "contact levels ahead, cars with contact
+offsets" (`levelsOnceOffsets`, URL `levelsOnceOffsets=1`, off by default) that adds bit 28
+(268435456) to `perfFlags`; `{ perfFlags }` reaches `ExplicitBeamsGpu::set_perf_flags` and
+`FramePlanner::set_perf_flags`, which keeps the host-only bit in `levels_once_offsets`. It
+works beside "contact levels' hits worked out ahead" (bit 4, on by default).
+`peak-gate.sh` takes `EXTRA_QUERY=levelsOnceOffsets=1` for the on side.
+
+*Chrome's bit-for-bit A/B* (`run.sh --probe --locked --ab 268435460 --abUntil 40`, `car=gen`,
+mountain, bit-exact on, 20 frames of 34 steps every simulated second): 8 cars 40 of 40
+samples bit for bit; 32 cars 40 of 40 bit for bit. (Both print `wide 0`, `vv wide used 0`.)
+
+*Cold compile in Chrome* (`explicit-wgsl-check.mjs`, `EXPLICIT_WGSL_COLD=1`, the fast
+setting's modules, the four `split_grouplevels*` modules, before = main's manifest with
+`EB_NO_OFFSETS`, after = this branch; seconds, one module at a time):
+
+| module | before (runs) | after (2 runs) |
+|---|---|---|
+| `explicit_beams_split_grouplevels` | 9.49, 9.83 | 10.97, 11.12 |
+| `..._wide` | 9.19, 9.87 | 11.04, 10.93 |
+| `..._aero` | 9.17, 9.96 | 11.27, 11.06 |
+| `..._aero_wide` | 10.81, 9.25 | 11.79, 11.20 |
+
+About 1.3 to 1.9 s (+15 %) a module, 38.7 and 38.9 s against 45.1 and 44.3 s for the four
+(the predictor said +0.3 s). Past 10 s on every module after; it was at or under 10 s
+before on all but one run. These modules are made on the first car-against-car frame only
+for a fleet with contact offsets, so a page with the switch off still builds the module.
+
+*The peak gate* (`peak-gate.sh`, GPU ms per step after an 8 s first-load window, 20 s
+measured; each side twice; median / p99 / max):
+
+| scenario | off, run 1 | off, run 2 | on, run 1 | on, run 2 |
+|---|---|---|---|---|
+| lab8-gen | 13.73 / 19.17 / 25.50 | 13.71 / 19.29 / 21.12 | 13.56 / 18.45 / 21.07 | 13.55 / 18.22 / 20.95 |
+| lab20-gen | 25.59 / 46.55 / 49.64 | 26.37 / 47.48 / 53.73 | 26.14 / 35.88 / 37.92 | 25.91 / 33.83 / 35.53 |
+| lab32-gen | 33.03 / 65.25 / 70.04 | 33.15 / 64.17 / 69.84 | 36.44 / 50.71 / 52.19 | 36.46 / 48.07 / 49.04 |
+| derby8-gen | 17.47 / 21.40 / 22.19 | 18.70 / 21.88 / 31.49 | 16.01 / 18.23 / 18.98 | 14.97 / 17.31 / 18.34 |
+| derby32-gen | 29.03 / 38.24 / 39.61 | 28.12 / 37.02 / 38.82 | 23.80 / 28.03 / 28.88 | 23.72 / 31.21 / 32.21 |
+
+The peak and p99 fall in every row but lab8 (within noise): lab20 max 49.6 and 53.7 to
+37.9 and 35.5, lab32 70.0 and 69.8 to 52.2 and 49.0, derby32 39.6 and 38.8 to 28.9 and
+32.2, derby8 22.2 and 31.5 to 19.0 and 18.3. The derby medians fall too (derby32 about
+-5 ms, derby8 -1.5 to -3.7). The lab32 **median rises** 33.1 to 36.4 ms in both repeats
+(lab20 and lab8 medians unchanged), so the steady state of the 32-car mountain is worse
+with the switch even as its spikes (the pile) are better; native pile32 does not show this
+(57.4 to 36.9 ms), so it is not understood: a guess is that the spread-out phase, which
+the native matrix does not have, pays the offsets code in the levels-once module. Every
+row still fails 8 ms on its median (and so on the peak): the switch is not the way to the
+target by itself. One run's max is noisy (derby8 off: 22.2 then 31.5; lab8 off: 25.5 then
+21.1). `derby8-gen`'s second on run was repeated once after a full disk
+(`ENOSPC`) stopped it.
