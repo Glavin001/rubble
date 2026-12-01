@@ -282,8 +282,8 @@
   [
    "Car-against-car tests that scale with contact",
    "running",
-   "Opus agent",
-   "Contact is ~50 % of the 8-car pile and ~80 % of the 32-car pile"
+   "Opus agent; step 1 built, flag off",
+   "Step 1 (kept candidates past 8 partners; no scans without a group): bit for bit on 17 rows; 32 cars apart 21.8 → 20.1 ms (Mac), piles unchanged. Next: the walk (2–8 % of its threads find a pair; 3.8–6.0 ms a frame) and a rigid reference for kept lists"
   ],
   [
    "Self-collision that costs nothing at rest",
