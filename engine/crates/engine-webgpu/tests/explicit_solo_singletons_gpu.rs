@@ -289,36 +289,14 @@ fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
     }
 }
 
-/// The repository's sedan (`rubble_sedan_ror.truck`: with wheels, so it coasts; the bare
-/// procedural car slides to a stop within a metre) facing +z, its centre line at `x`, its
-/// rear at `z`, moving at `speed` along z.
+/// The procedural sedan (as [`car`]) in free flight: no ground, so nothing slows it (on
+/// the ground the bare car slides to a stop within a metre, and the repository sedan
+/// too), its centre line at `x`, its rear at `z`, moving at `speed` along z. All such cars
+/// fall together, so their relative motion is their given velocities.
 fn coaster(x: f32, z: f32, speed: f32) -> ExplicitBeams {
-    let text = std::fs::read_to_string(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../docs/explicit-beams-acceptance/vehicles/rubble_sedan_ror.truck"
-    ))
-    .expect("sedan");
-    let mut s = ExplicitBeams::from_truck(&text, Vec3::ZERO, Vec3::ZERO, settings()).unwrap();
-    let bounds = |s: &ExplicitBeams| {
-        s.nodes.iter().fold((Vec3::MAX, Vec3::MIN), |(a, b), n| {
-            (a.min(n.pos), b.max(n.pos))
-        })
-    };
-    let (lo, hi) = bounds(&s);
-    if hi.x - lo.x > hi.z - lo.z {
-        for n in &mut s.nodes {
-            n.pos = Vec3::new(-n.pos.z, n.pos.y, n.pos.x);
-        }
-    }
-    let (lo, hi) = bounds(&s);
-    let v = Vec3::new(0.0, 0.0, speed);
-    let shift = Vec3::new(x - 0.5 * (lo.x + hi.x), 0.02 - lo.y, z - lo.z);
-    for n in &mut s.nodes {
-        n.pos += shift;
-        n.vel = v;
-    }
-    s.roll_tyres(v);
-    s
+    let mut c = car(x, z, speed, false);
+    c.ground = -1.0e4;
+    c
 }
 
 /// The repository sedan's length (m).
@@ -461,7 +439,7 @@ fn solo_with_rigid_coupling() {
     let v0 = gpu.velocities()[0].iter().map(|v| v.z).sum::<f32>() / n;
     let seen = compare("rigid pole", &mut gpu, 45);
     let v1 = gpu.velocities()[0].iter().map(|v| v.z).sum::<f32>() / n;
-    // (A coasting car keeps its speed: the rejoin case's cars hold 4 m/s for seconds.)
+    // (In free flight nothing else slows the car along z.)
     assert!(
         v1 < 0.5 * v0,
         "the lone car did not hit the pole ({v0} -> {v1} m/s)"
