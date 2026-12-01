@@ -227,11 +227,33 @@ fn close_tetra(d: &mut Draft, cls: &Classification, g: usize, left: bool) {
     }
 }
 
+/// A surface node's image this far off its part's FE surface (m) is not on it: rulebook
+/// N6's "over 5 cm", judged as N6 is (the part's FE points).
+pub const IMAGE_OFF: f64 = 0.05;
+
+/// Where a surface node's mirror image `q` stands (rulebook N6, 12.ao). An FE part is not
+/// always symmetric (the Silverado's right rear door is a closure and its left one is welded
+/// into the body, so the body's left side has a door's surface the right has not): an image
+/// farther than [`IMAGE_OFF`] from both the part's own steel (`fe`, N6's measure) and its
+/// outer surface (`own`) goes to the nearest of that surface within `nodes::MIRROR_REACH`, as the structure's images do; with none in reach, or when
+/// that place is nearer than a beam's least length to a node the part has, it stands for
+/// nothing and is not placed.
+pub fn image(d: &Draft, g: usize, fe: Option<&super::summary::Grid>, own: &super::summary::Grid, q: DVec3) -> Option<DVec3> {
+    let near = own.nearest(q, super::nodes::MIRROR_REACH);
+    if fe.is_none_or(|f| f.dist(q, super::nodes::MIRROR_REACH) <= IMAGE_OFF) || near.is_some_and(|n| n.1 <= IMAGE_OFF) {
+        return Some(q);
+    }
+    match near {
+        Some((i, _)) => Some(own.pts[i as usize]).filter(|m| d.of(g).into_iter().all(|o| d.p(o).distance(*m) >= MIN_BEAM)),
+        None => None,
+    }
+}
+
 /// Move the existing nodes near the paint onto it ([`super::skin_snap`]), then add every
 /// skinned part's surface nodes and their beams, within each part's node budget
 /// (`budget::Budget::room`: the skin's nodes are counted in the part's count, never on top);
 /// returns how many nodes were moved or added (the masses are assigned again when any).
-pub fn add<F: skin_surface::Faces + ?Sized>(d: &mut Draft, cls: &Classification, faces: &F, budget: &super::budget::Budget) -> usize {
+pub fn add<F: skin_surface::Faces + ?Sized>(d: &mut Draft, cls: &Classification, faces: &F, budget: &super::budget::Budget, cands: &[Option<super::nodes::Cands>]) -> usize {
     if std::env::var("FE_SKIN_DEBUG").is_ok() {
         eprintln!("flat before the skin's nodes (B3): {:?}", super::report::flat_nodes(d));
     }
@@ -313,6 +335,7 @@ pub fn add<F: skin_surface::Faces + ?Sized>(d: &mut Draft, cls: &Classification,
             continue;
         }
         let twin = cls.groups.iter().position(|o| o.mirror == Some(g));
+        let own = super::summary::Grid::new(surface[g].iter().filter(|s| s.kind != skin_surface::GLASS).map(|s| s.p).collect(), 0.05);
         let start = d.beams.len();
         let pre = d.groups[g].prefix.clone();
         let mut new = Vec::new();
@@ -327,7 +350,9 @@ pub fn add<F: skin_surface::Faces + ?Sized>(d: &mut Draft, cls: &Classification,
                 new.push(d.node(g, format!("{pre}s{k}c"), *p, true));
             } else {
                 new.push(d.node(g, format!("{pre}s{k}l"), *p, true));
-                d.node(g, format!("{pre}s{k}r"), DVec3::new(-p.x, p.y, p.z), true);
+                if let Some(q) = image(d, g, cands[g].as_ref().map(|c| &c.grid), &own, DVec3::new(-p.x, p.y, p.z)) {
+                    d.node(g, format!("{pre}s{k}r"), q, true);
+                }
             }
         }
         // each node's holds mirrored before the next is held, so each sees the beams so far

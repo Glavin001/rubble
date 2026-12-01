@@ -522,7 +522,7 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
         }
     };
     bpn(&d, "sheet and hardware");
-    let added = skin_nodes::add(&mut d, &cls, &surface, &budget);
+    let added = skin_nodes::add(&mut d, &cls, &surface, &budget, &cands);
     bpn(&d, "skin nodes");
     if added > 0 {
         mrep = mass::assign(s, &cls, &mut d)?;

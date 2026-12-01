@@ -242,6 +242,13 @@ impl Budget {
         }
         most.min(self.count(g).unwrap_or(0).saturating_sub(seeded))
     }
+    /// Group `g`'s count set to `n`, with why (a part with no count band: a frame).
+    pub fn grow(&mut self, g: usize, n: usize, why: String) {
+        if let Some(b) = self.parts[g].as_mut() {
+            b.count = n;
+            b.yields.push(why);
+        }
+    }
     /// How many more nodes group `g` may take with `have` (rigidifiers not counted); a group
     /// with no budget takes none.
     pub fn room(&self, g: usize, have: usize) -> usize {

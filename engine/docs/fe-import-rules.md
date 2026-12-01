@@ -2219,3 +2219,55 @@ what of the car invited it.
 node thrown at the wall, so a conversion change is still proven on the real models with
 `fleet_accept.py s11` and `layers` (four runs, the synchronised energy a step, never the 4 ms
 samples alone: 12.ag was adopted on those and created 400 J).
+
+### 12.ao A ladder frame's rails are chorded; a surface node's image on its own surface: the Silverado from five failed rules to one (2026-11-30)
+
+The owner's direction the same day: fix the converter's faults; created energy is the engine's
+to prevent. Two placement faults found on the Silverado, both the converter's, both on by default.
+
+**The frame's count holds every seed** (`seed_takes::frame_short`, in `nodes::place`;
+`FE_FRAME_SEEDS=0` off). Evidence (`FE_NODE_USE=1`, `FE_CHORD_DEBUG=1`, `FE_MEMBERS_DEBUG=1`): the
+frame's 60 nodes (6 kg a node) went to its seeds in order: 52 units of mounts, bolts and hub
+links (cab 8, bed 8, bumper bolts 10, engine 5, rear axle 8, hub links 8, ...), then 12 of the 36
+units its rails' stations ask for. Under the cab no frame node stood within 0.15 m of the rail
+for up to 0.2 m along it, so `chord_members` found no pair on 114 cuts: rail cells of 143-247 kN
+a side with no chord (z -0.46 to -2.70). Y1's weakest station was 0.39 and Y5's cabin station
+carried 487 kN of 1,088 kN: the missing 490 kN is the two rails. A frame has no count band (N2
+and N3 are the unibody's; its count already grows by B3's depth nodes), so the count grows by
+the units of the seeds a structure of its size leaves out: 60 -> 86, with B3's 7, 93 (3.9 kg a
+node, over the frame's 3 kg floor; N1 522). Chord cuts with no pair 114 -> 7.
+
+**A surface node's image stands on its part's own surface** (`skin_nodes::image`). The deck has
+a right rear door closure and no left one (12.t: the left door is welded into the body), so the
+body's left side has a door's surface the right has not. The skin's surface nodes were mirrored
+without a look: five right images stood 5-9 cm off the body's steel (`bs1r`, `bs2r`, `bs5r`,
+`bs8r`, `bs10r`: N6), and `bs16r` could not be held out of its plane (B3). The rule the
+structure's images already follow, now the skin's too: an image over 5 cm from both the part's
+FE points (N6's measure) and its outer surface goes to the nearest of that surface within
+0.2 m; with none in reach, or a node of the part already there, it is not placed.
+
+| Silverado | failed rules | parked 1 s | S11 created, 4 runs (J) | crush / t max / restitution | paint in the wall |
+|---|---|---|---|---|---|
+| before | N6 B3 C1 Y1 Y5 | 22.81 mm | 7.6, 0.2, 0.5, 6.0 | 0.76-0.80 m / 74-75 ms / 0.17-0.19 | within 70 mm |
+| after | C1 | 13.53 mm | 0, 0, 0, 0 | 0.69 m / 70 ms / 0.17 | 68 mm |
+
+The Camry, Yaris, Taurus and Rogue are byte for byte as before (no frame; no image past 5 cm by
+both measures; a first version judged by the outer surface alone moved one Yaris node, and by
+the FE points alone moved nodes on all four: parts whose FE points are not all shells).
+
+**C1 that is left (0.278 m) is the bed's skin.** Its outer surface is 2.62 m2, of which the
+skin loses 1.48 m2 (the side panels' front and rear ends, the front wall's top). Measured, not
+the cause: its node count (36 by its surface's own need instead of 30: 24 skin nodes, 14
+triangles, 1.67 m2 lost) and the skin's share (0.5: 8 triangles, 2.00 m2 lost). The patch mesher
+closes few triangles on an open box (two openings reported); that is the next thing to look at.
+
+**With every built converter switch on** (`FE_SKIN_FIT`, `FE_SNAP_B3`, `FE_SKIN_UNHELD`,
+`FE_COVER_FACE`, `FE_BOLT_SHARE`), failed rules: Camry none, Yaris none, Taurus none; Rogue N9
+(0.223 against 0.22), C1 0.191, C9 edge 0.544; Silverado (before this entry) N6 C1 Y1 Y5. The
+switches stay off: each was measured to raise the energy created in the wall crash on some car
+(12.af, 12.ai, 12.aj, 12.am), which is the contact's position step (12.ak, 12.am).
+
+Tests (`fe_import_frame`, points of our own): a frame's count grows by exactly the units its
+mounts left out, a unibody's never, a seed within a beam's least length of one placed is no
+shortage; an image on the surface or within 5 cm keeps its mirror, 0.12 m past the surface's end
+it moves onto it, is not placed where a node stands or with no surface in reach.

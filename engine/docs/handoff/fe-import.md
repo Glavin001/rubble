@@ -3,7 +3,7 @@
 Written 2026-11-29 for whoever continues the converter from public finite-element (LS-DYNA)
 vehicle models to Rubble node-beam cars. Read this first, then `engine/docs/fe-import.md`
 (how it works) and `engine/docs/fe-import-rules.md` (the rulebook; section 12 records every
-measurement, decision and rejected attempt, newest entries last by letter: 12.s to 12.an).
+measurement, decision and rejected attempt, newest entries last by letter: 12.s to 12.ao).
 
 ## The goal
 
@@ -74,6 +74,13 @@ a light node loaded with mounts); their tests are `fe_import_faults` and `fe_imp
 position step or not. Read the synchronised energy a step over four runs, on one build, against
 the same car without the change: three wrong conclusions on 2026-11-30 came from a stale
 baseline, the 4 ms samples, or the unsynchronised sum.
+
+**Converter faults fixed after that (rulebook 12.ao, the owner: fix the converter; created
+energy is the engine's to prevent).** The Silverado fails C1 alone at defaults (was N6 B3 C1 Y1
+Y5), parks 13.5 mm (was 22.8) and creates 0 J in four runs of four: its ladder frame's count now
+holds its rails' stations after its mounts, and a surface node's mirror image stands on its
+part's own surface. Left: the bed's skin (C1), the Rogue's N9, C1 and C9 with every switch on,
+and the switches themselves, which wait on the contact.
 
 **Why the Yaris and not the Taurus (the owner's question, rulebook 12.am).** One conversion
 difference was found and its rule built (`FE_COVER_FACE=1`: a plastic part is a bumper cover only

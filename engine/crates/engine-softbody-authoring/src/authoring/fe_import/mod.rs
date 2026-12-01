@@ -36,6 +36,7 @@ pub mod nodes;
 pub mod reduce;
 pub mod rule_gate;
 pub mod report;
+pub mod seed_takes;
 pub mod skin;
 pub mod skin_checks;
 pub mod skin_ends;
