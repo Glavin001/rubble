@@ -179,7 +179,7 @@ impl WebWorld {
             &coupling,
         ))?;
         if warmup {
-            crate::warm_world(&s.world, engine_webgpu::KernelGroups::NONE, &hear).await.map_err(err)?;
+            crate::warm::warm_world(&s.world, engine_webgpu::KernelGroups::NONE, &hear).await.map_err(err)?;
         }
         crate::creation_check(&s.world).await?;
         Ok(WebWorld::of(s.world))

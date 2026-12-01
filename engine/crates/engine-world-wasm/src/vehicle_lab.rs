@@ -103,7 +103,7 @@ pub async fn create_vehicle_lab(spec: JsValue, progress: Option<js_sys::Function
         },
     ))?;
     if warmup {
-        crate::warm_world(&world, engine_webgpu::KernelGroups::NONE, &hear).await.map_err(err)?;
+        crate::warm::warm_world(&world, engine_webgpu::KernelGroups::NONE, &hear).await.map_err(err)?;
     }
     crate::creation_check(&world).await?;
     Ok(js_sys::Array::of2(
