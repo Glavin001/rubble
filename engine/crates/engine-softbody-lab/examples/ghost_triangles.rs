@@ -243,7 +243,7 @@ fn main() -> Result<(), String> {
             })
             .collect();
         let v = json!({"names": names, "parts": parts, "beams": beams, "tris": tris,
-            "ghosts": g.iter().map(|x| x.tri).collect::<Vec<_>>()});
+            "ghosts": g.iter().map(|x| x.tri).collect::<Vec<_>>(), "detach": s.tri_detach});
         std::fs::write(&a[i + 1], v.to_string()).map_err(|e| e.to_string())?;
     }
     for x in g.iter().take(if all { usize::MAX } else { 40 }) {
