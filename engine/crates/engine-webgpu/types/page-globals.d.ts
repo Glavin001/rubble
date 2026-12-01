@@ -9,3 +9,14 @@ interface Navigator {
 }
 declare const GPUTextureUsage: any;
 declare const GPUBufferUsage: any;
+// Elements the pages look up by id are the page's own markup: typed as `any` so a lookup
+// needs no cast per element kind (the check is the wasm API, not the DOM).
+interface Document {
+  getElementById(id: string): any;
+}
+interface Navigator {
+  deviceMemory?: number;
+}
+declare const GPUMapMode: any;
+// Functions the pages' plain (non-module) scripts put on `window`.
+declare function togglePanel(...args: any[]): any;

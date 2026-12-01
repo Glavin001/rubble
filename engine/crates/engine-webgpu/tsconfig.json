@@ -12,7 +12,7 @@
     "noEmit": true,
     "strict": false,
     "skipLibCheck": true,
-    "lib": ["es2022", "dom"]
+    "lib": ["es2022", "dom", "dom.iterable"]
   },
-  "files": ["rubble-world.mjs", "demo-page.mjs", "types/page-globals.d.ts"]
+  "files": ["rubble-world.mjs", "demo-page.mjs", "one-world-page.mjs", "brick-ring-drive-page.mjs", "explicit-world-page.mjs", "vehicle-lab-page.mjs", "types/page-globals.d.ts"]
 }
