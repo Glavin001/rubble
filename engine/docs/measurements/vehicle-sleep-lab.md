@@ -18,7 +18,9 @@ which nobody drives in the headless gate; a real player drives it). Thresholds u
 15 m/s, 400 mm (60 times the default speed, 4000 times the reach) sleep nothing on the 8-car
 mountain either. Sleep cannot move the PEAK, which is a moment when the cars are crashing,
 and it does not move the median: no row changes verdict, and no row has a step under 8 ms
-with it on or off. With nobody asleep sleep costs 0 to 1 % (natively; Chrome 0 to 1.5 %).
+with it on or off. With nobody asleep sleep costs 0 to 1 % natively; in Chrome the
+mountain rows move 0 to 1.5 % and the derby rows within their rounds' spread (the 8-car
+derby's medians up to 2 ms, unresolved by two rounds a side: §2a).
 
 Where sleep does pay (cars parked or at rest on level ground, e.g. the flat arena, the
 crash town's parked cars), it pays fully: a sleeping car costs about 0.002 ms a frame, and
@@ -112,7 +114,21 @@ sleep's dispatch from its effect: see §2a.
 
 ### 2a. Chrome control: sleep on, nobody asleep (derby8)
 
-RESULTS_2A
+`RUN_TAG=dwellmax SLEEP_QUERY="vehicleSleep=1&sleepDwell=1000000" chrome-window.sh
+derby8-gen`: sleep's dispatches on (the awake list, the awake-indexed split dispatches),
+but no car can reach the dwell in the run. Median / p99 / MAX:
+
+| | round 1 | round 2 |
+|---|---|---|
+| off | 17.58 / 20.65 / 21.68 | 17.58 / 22.65 / 23.34 |
+| on, nobody asleep | 19.28 / 22.86 / 25.15 | 17.80 / 21.86 / 23.28 |
+
+The Chrome derby8's medians over all eight runs: off 17.13, 18.29, 17.58, 17.58; on with
+nobody asleep 19.28, 17.80; on with car 0 asleep 18.85, 19.81. The rounds of one side
+differ by up to 1.5 ms (the derby is not reproducible in the page), so sleep on may cost
+the Chrome derby 0 to 2 ms at the median; it is not resolved by two rounds a side. Natively,
+where the derby is reproducible (bit-exact), sleep on with car 0 asleep is 0.9 % cheaper.
+Either way it does not change the decision: sleep buys nothing measurable in these rows.
 
 ## 3. Quality
 
@@ -193,6 +209,7 @@ through `EXTRA_QUERY=vehicleSleep=1` (header comment added); no page change was 
 | native window runs, 10 + 2 bit-exact derby + 6 sweep runs | all ran to 28 s |
 | wake runs (off ×2, on, 16-car on, lone, three nudged twins) | ran to 16 s; two off runs equal to 0.0 mm |
 | Chrome `peak-gate.sh` both ways, two rounds, five rows | ran, tables above |
+| Chrome derby8 control (sleep on, dwell no car reaches), two rounds a side | ran, §2a |
 
 Not run: `fast-check.sh sleep` and `sleep-check.sh` (they build the `fast` cargo profile, a
 second profile the shared disk could not hold; no kernel or planner code changed here, so
