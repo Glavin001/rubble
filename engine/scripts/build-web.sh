@@ -8,7 +8,7 @@
 #   bash engine/scripts/build-web.sh            # output: engine/web-dist/
 #   OUT=/tmp/site bash engine/scripts/build-web.sh
 #
-# Needs Rust (stable, with the wasm32-unknown-unknown target) and Git LFS assets. slangc
+# Needs Rust (the version engine/rust-toolchain.toml pins, with the wasm32 target) and Git LFS assets. slangc
 # and wasm-pack are used from PATH (or $SLANGC) when present, otherwise the pinned
 # releases are downloaded into $RUBBLE_TOOLS (default ~/.cache/rubble-tools; with a
 # build cache, inside it).
@@ -129,9 +129,14 @@ if [[ -f "$HOME/.cargo/env" ]]; then
   . "$HOME/.cargo/env"
 fi
 step "Tools (wasm32 target, slangc, wasm-pack, Binaryen)"
-# From engine/: its rust-toolchain.toml (stable) is the one the build uses. The repo
-# root's pins a nightly with rustc-dev, which a rustup call there would install.
+# From engine/: its rust-toolchain.toml (a pinned stable) is the one the build uses. The
+# repo root's pins a nightly with rustc-dev, which a rustup call there would install.
 cd "$ENGINE"
+# The pinned toolchain, installed if missing (older rustups do not install it on their own).
+pinned="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)"
+if [[ -n "$pinned" ]] && ! rustup run "$pinned" rustc -V >/dev/null 2>&1; then
+  rustup toolchain install "$pinned" --profile minimal --target wasm32-unknown-unknown
+fi
 if ! rustup target list --installed 2>/dev/null | grep -q wasm32-unknown-unknown; then
   echo "==> rustup target add wasm32-unknown-unknown"
   rustup target add wasm32-unknown-unknown
