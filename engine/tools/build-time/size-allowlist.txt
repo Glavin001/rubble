@@ -79,5 +79,5 @@ crates/engine-world/src/terrain.rs 1356
 crates/engine-world/src/threshold.rs 4061
 crates/engine-world/src/vehicle_lab/mod.rs 3512
 crates/engine-world/tests/crush.rs 1295
-crates/engine-world/tests/threshold.rs 1075
+crates/engine-world/tests/threshold.rs 1062
 experiments/gpu-floor/src/floor.rs 1950

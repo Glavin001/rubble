@@ -174,6 +174,8 @@ each JSON line's `digest`, `broken_bonds`, `fragments`, `ram` and `profile` fiel
   `cuboid_house_breaks_and_splits_as_in_the_lab` compares the strike, not the settling: the
   house's loose roof lands in frame 2 on the ridge beam at 97.1 % (World) and 100.6 % (lab)
   of its bonds' 12 kN (`known-bugs.md`).
+  `CuboidOptions::seated_roof` (off by default; the lab's "Seat the roof") starts the roof on
+  its supports: ridge peak 5.7-6.7 kN, settling at 4.0 kN, nothing broken in either host.
 - Lab cells that break nothing: `impact_local` on `cuboid`; `d6` and `threshold` on
   `glass-tower`. `crush-wall × d6` overflows (`Overflow(256)`).
 - `city.html`: the War action errors from `destroyBody`.

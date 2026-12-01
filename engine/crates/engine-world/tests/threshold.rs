@@ -593,12 +593,15 @@ fn arch() -> (DestructibleAssetDesc, engine_fracture::Scene) {
 }
 
 fn house() -> (DestructibleAssetDesc, engine_fracture::Scene) {
-    let asset = DestructibleAssetDesc::cuboid_house(&Default::default()).unwrap();
-    let (lab, _) = engine_fracture::samples::cuboid_stress_scene(None).unwrap();
-    (asset, lab)
+    house_with(&Default::default())
 }
 
-fn check(name: &str, (asset, lab): (DestructibleAssetDesc, engine_fracture::Scene)) {
+fn house_with(o: &engine_fracture::cuboid::CuboidOptions) -> (DestructibleAssetDesc, engine_fracture::Scene) {
+    (DestructibleAssetDesc::cuboid_house(o).unwrap(), engine_fracture::samples::cuboid_stress_scene_with(None, o).unwrap().0)
+}
+
+/// The lab agreement below; the bonds each host broke before the shot could arrive.
+fn check(name: &str, (asset, lab): (DestructibleAssetDesc, engine_fracture::Scene)) -> [u32; 2] {
     let frames = 120;
     let world = run_world(&asset, &lab, frames);
     if std::env::var("THRESHOLD_TIMELINE").is_ok() {
@@ -606,10 +609,7 @@ fn check(name: &str, (asset, lab): (DestructibleAssetDesc, engine_fracture::Scen
     }
     let (lab_broken, lab_bodies, lab_timeline) = run_lab(&asset, &lab, frames);
     eprintln!("{name}: world broke {} bonds into {} bodies ({} splits); the lab {lab_broken} into {lab_bodies}", world.broken, world.bodies, world.splits);
-    assert!(
-        world.broken > 0 && world.splits > 0,
-        "{name}: the shot breaks bonds and splits the structure"
-    );
+    assert!(world.broken > 0 && world.splits > 0, "{name}: the shot breaks bonds and splits the structure");
     // The same pipeline on the same scene: the strike breaks the same bonds in the same
     // frame. Before the shot can reach the structure its loose parts settle, and a bond
     // loaded within a few % of its capacity breaks in one host and holds in the other (the
@@ -629,11 +629,8 @@ fn check(name: &str, (asset, lab): (DestructibleAssetDesc, engine_fracture::Scen
     assert!(world_settled.max(lab_settled) as usize * 100 <= bonds, "{name}: the structure stands before the shot");
     assert_eq!(world_strike, lab_strike, "{name}: the strike's first break");
     let ratio = world.bodies as f64 / lab_bodies as f64;
-    assert!(
-        (0.75..=1.33).contains(&ratio),
-        "{name}: {} bodies against the lab's {lab_bodies}",
-        world.bodies
-    );
+    assert!((0.75..=1.33).contains(&ratio), "{name}: {} bodies against the lab's {lab_bodies}", world.bodies);
+    [world_settled, lab_settled]
 }
 
 /// A world piece pool (`WorldDef::fracture_pieces`): no destructible reserves a slot per
@@ -649,18 +646,9 @@ fn a_piece_pool_serves_every_destructible() {
         "alone {} bonds into {} bodies; pooled {} into {}",
         alone.broken, alone.bodies, pooled.broken, pooled.bodies
     );
-    assert_eq!(
-        first_break(&pooled.timeline),
-        first_break(&alone.timeline),
-        "the first break"
-    );
+    assert_eq!(first_break(&pooled.timeline), first_break(&alone.timeline), "the first break");
     let ratio = pooled.bodies as f64 / alone.bodies as f64;
-    assert!(
-        (0.75..=1.33).contains(&ratio),
-        "{} bodies against {} alone",
-        pooled.bodies,
-        alone.bodies
-    );
+    assert!((0.75..=1.33).contains(&ratio), "{} bodies against {} alone", pooled.bodies, alone.bodies);
     let e = run_world_among(&asset, &lab, frames, true, Some(4))
         .err()
         .expect("4 slots cannot hold the pieces");
@@ -679,18 +667,9 @@ fn a_house_among_neighbours_breaks_as_alone() {
         "alone {} bonds into {} bodies; among neighbours {} into {}",
         alone.broken, alone.bodies, among.broken, among.bodies
     );
-    assert_eq!(
-        first_break(&among.timeline),
-        first_break(&alone.timeline),
-        "the first break"
-    );
+    assert_eq!(first_break(&among.timeline), first_break(&alone.timeline), "the first break");
     let ratio = among.bodies as f64 / alone.bodies as f64;
-    assert!(
-        (0.75..=1.33).contains(&ratio),
-        "{} bodies against {} alone",
-        among.bodies,
-        alone.bodies
-    );
+    assert!((0.75..=1.33).contains(&ratio), "{} bodies against {} alone", among.bodies, alone.bodies);
 }
 
 #[test]
@@ -701,6 +680,14 @@ fn masonry_arch_breaks_and_splits_as_in_the_lab() {
 #[test]
 fn cuboid_house_breaks_and_splits_as_in_the_lab() {
     check("house", house());
+}
+
+/// `CuboidOptions::seated_roof`: the roof starts on its supports, so neither host breaks a
+/// bond before the shot (landing, the default roof breaks the lab's ridge beam).
+#[test]
+fn a_seated_roof_settles_unbroken_in_both_hosts() {
+    let seated = engine_fracture::cuboid::CuboidOptions { seated_roof: true, ..Default::default() };
+    assert_eq!(check("seated house", house_with(&seated)), [0, 0], "bonds broken settling (world, lab)");
 }
 
 /// The arch's keystone shot splits its anchored body in consecutive frames (the piece
