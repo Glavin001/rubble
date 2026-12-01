@@ -192,7 +192,10 @@ void fleetPlan(uint lane, uint word)
         // every candidate in a chain, 7.6 ms a pass, mountain20-spikes.md.)
         uint parts = overListed != 0u ? clamp(FL_WALK_THREADS / overListed, 1u, 64u) : 0u;
         gNext[flCtlNext(1u)] = parts;
-        gArgs2[FL_ARGS2_PAIRS] = flWorkgroups(max(gNext[flPrefixAt(2u, nv)], overListed * parts));
+        // (After them the big triangles' FL_BIG_PARTS threads each, as the walk's:
+        // flPairsOver.)
+        uint big = parts != 0u ? gNext[flCtlNext(FL_NEXT_BIG)] : 0u;
+        gArgs2[FL_ARGS2_PAIRS] = flWorkgroups(max(gNext[flPrefixAt(2u, nv)], overListed * parts + big * FL_BIG_PARTS));
         gArgs2[FL_ARGS2_PAIRS + 1u] = 1u;
         gArgs2[FL_ARGS2_PAIRS + 2u] = 1u;
     }
@@ -292,24 +295,42 @@ void fleetWideTests(uint g, uint lane, uint word)
         flPairTest(va, tid - gNext[flPrefixAt(2u, va)]);
     }
     uint parts = gNext[flCtlNext(1u)];
-    if (parts != 0u)
+    if (parts != 0u) flPairsOver(tid, parts);
+}
+
+// Thread tid of the inline tests of the owners past their pair list's room (`parts`
+// from the plan; mountain20-spikes.md): first their listed triangles, `parts` threads a
+// triangle in vehicle order (the cells or candidates split as the walk's parts split
+// them), then the walk's big triangles (flListAt), FL_BIG_PARTS threads each, an owner
+// past its room's alone. A big triangle (its stored mark, flWalkBox) is its threads'
+// and skipped by the first ones, as the walk does: every (triangle, candidate) of such an
+// owner tested once, the same tests as one thread a triangle.
+void flPairsOver(uint tid, uint parts)
+{
+    uint nv = gP.vehicles;
+    uint j = tid;
+    for (uint v = 0u, vStop = EB_END(1201, v, nv, 1u); v < vStop; v++)
     {
-        // Thread tid of the owners past their room's listed triangles, `parts` a triangle
-        // (in vehicle order): the same (triangle, candidate) tests as one thread a
-        // triangle, the cells or candidates split as the walk's parts split them.
-        uint j = tid;
-        for (uint v = 0u, vStop = EB_END(1201, v, nv, 1u); v < vStop; v++)
+        if (uint(gAcc[flOwn(v) + FL_PAIRS].load()) <= TRI_PAIR_CAP) continue;
+        uint n = (gNext[flPrefixAt(1u, v + 1u)] - gNext[flPrefixAt(1u, v)]) * parts;
+        if (j < n)
         {
-            if (uint(gAcc[flOwn(v) + FL_PAIRS].load()) <= TRI_PAIR_CAP) continue;
-            uint n = (gNext[flPrefixAt(1u, v + 1u)] - gNext[flPrefixAt(1u, v)]) * parts;
-            if (j < n)
-            {
-                flWalkInline(v, j / parts, j % parts, parts);
-                break;
-            }
-            j -= n;
+            uint triOff = gStatic[v * 4u + 1u].x;
+            uint gt = triOff + gNext[vvTestedAt(triOff + j / parts)];
+            if (!(flWalkBox() && (gNext[fkListed(gt)] & 2u) != 0u)) flWalkInline(v, j / parts, j % parts, parts);
+            return;
         }
+        j -= n;
     }
+    if (j >= gNext[flCtlNext(FL_NEXT_BIG)] * FL_BIG_PARTS) return;
+    uint gt = gNext[flListAt(j / FL_BIG_PARTS)];
+    uint va = gStatic[gP.triBase + gt].w;
+    if (uint(gAcc[flOwn(va) + FL_PAIRS].load()) <= TRI_PAIR_CAP) return;
+    gFl = 1u;
+    gFlV = va;
+    vvTriangleCandsSmall(0u, va, gt, j % FL_BIG_PARTS, FL_BIG_PARTS, 0u, uint(gAcc[flOwn(va) + FL_OFFERED].load()), flCands(va),
+                         asfloat(gStatic[va * 4u + 3u].z));
+    gFl = 0u;
 }
 #endif
 
