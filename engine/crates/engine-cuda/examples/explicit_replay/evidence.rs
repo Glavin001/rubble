@@ -27,7 +27,7 @@ use super::arg;
 
 /// What a sample reads from the state.
 #[derive(Clone, Default)]
-struct Sample {
+pub struct Sample {
     ke: f64,
     pe: f64,
     p: DVec3,
@@ -275,19 +275,41 @@ pub fn run() -> anyhow::Result<()> {
         p.header.t,
         x.device_name()
     );
-    let runs: [(&str, u32, bool); 3] = [("ref", 0, false), ("opt", order, false), ("nudge", 0, true)];
-    let mut all: Vec<Vec<Sample>> = Vec::new();
+    // The reference and the option, each from the state and from the state with car k's
+    // first node nudged (k = 1 ..= K): the spread of each.
+    let nudges: usize = arg("--ev-nudges").and_then(|v| v.parse().ok()).unwrap_or(2);
+    let verbose = std::env::args().any(|a| a == "--ev-verbose");
+    let mut runs: Vec<(String, u32, Option<usize>)> = Vec::new();
+    for (name, o) in [("ref", 0u32), ("opt", order)] {
+        runs.push((name.to_string(), o, None));
+        for k in 1..=nudges {
+            runs.push((format!("{name}~{k}"), o, Some(k % p.header.layout.spans.len())));
+        }
+    }
+    struct Sum {
+        name: String,
+        samples: Vec<Sample>,
+        cross_mean: f64,
+        cross_max: usize,
+        work_sum: f64,
+        work_max: f64,
+        created: usize,
+        net_rel_max: f64,
+        levels_mean: f64,
+        levels_max: u32,
+    }
+    let mut all: Vec<Sum> = Vec::new();
     for (name, o, nudge) in runs {
         x.restore(&snap)?;
-        if nudge {
+        if let Some(k) = nudge {
             let mut n: CudaSnapshot = x.snapshot()?;
-            n.nudge_node(p.header.layout.spans[0].node_off as usize, Vec3::Y * nudge_mm * 1e-3);
+            n.nudge_node(p.header.layout.spans[k].node_off as usize, Vec3::Y * nudge_mm * 1e-3);
             x.restore(&n)?;
         }
         x.planner_mut().set_perf_flags(perf);
         x.planner_mut().set_contact_order(o);
         let mut out = Vec::new();
-        let (mut work_sum, mut work_max, mut net_rel_max, mut ang_rel_max, mut created) = (0.0, f64::MIN, 0.0f64, 0.0f64, 0usize);
+        let (mut work_sum, mut work_max, mut net_rel_max, mut created) = (0.0, f64::MIN, 0.0f64, 0usize);
         let t0 = std::time::Instant::now();
         let mut tops: Vec<u32> = Vec::new();
         for fr in 0..=frames {
@@ -299,27 +321,27 @@ pub fn run() -> anyhow::Result<()> {
                 x.planner_mut().set_contact_order(o);
                 work_sum += work;
                 work_max = work_max.max(work);
-                if gross > 1e-6 {
+                if gross > 1.0 {
                     net_rel_max = net_rel_max.max(net / gross);
-                    ang_rel_max = ang_rel_max.max(ang / gross);
                 }
                 if work > 1e-3 {
                     created += 1;
                 }
-                let top_eff = if order & 7 == plan::CONTACT_ORDER_CAP && o != 0 { smp.top.min(order >> 3) } else { smp.top };
-                println!(
-                    "EV {name} frame {fr} t {:.3}: KE {:.1} J, PE {:.1} J, KE+PE {:.1} J, |P| {:.3} Ns, broken {}, bent {}, crossings {}, levels {} (owners {}); substep contact: net {net:.3e} of gross {gross:.3e} Ns, angular {ang:.3e} Nms, work {work:+.4} J",
-                    p.header.t + f64::from(fr * steps) / 2040.0,
-                    smp.ke,
-                    smp.pe,
-                    smp.ke + smp.pe,
-                    smp.p.length(),
-                    smp.broken,
-                    smp.bent,
-                    smp.cross,
-                    top_eff,
-                    smp.owners
-                );
+                let top_eff = if o & 7 == plan::CONTACT_ORDER_CAP { smp.top.min(o >> 3) } else { smp.top };
+                if verbose || nudge.is_none() {
+                    println!(
+                        "EV {name} frame {fr} t {:.3}: KE {:.1} J, KE+PE {:.1} J, |P| {:.1} Ns, broken {}, bent {}, crossings {}, levels {} (owners {}); substep contact: net {net:.2e} of gross {gross:.3e} Ns, angular {ang:.2e} Nms, work {work:+.3} J",
+                        p.header.t + f64::from(fr * steps) / 2040.0,
+                        smp.ke,
+                        smp.ke + smp.pe,
+                        smp.p.length(),
+                        smp.broken,
+                        smp.bent,
+                        smp.cross,
+                        top_eff,
+                        smp.owners
+                    );
+                }
                 tops.push(top_eff);
                 out.push(smp);
             }
@@ -328,43 +350,46 @@ pub fn run() -> anyhow::Result<()> {
             }
         }
         x.wait()?;
+        let later = &out[1.min(out.len() - 1)..];
+        let cross_mean = later.iter().map(|s| s.cross as f64).sum::<f64>() / later.len() as f64;
+        let cross_max = later.iter().map(|s| s.cross).max().unwrap_or(0);
+        let busy: Vec<u32> = tops.iter().copied().filter(|&t| t > 0).collect();
+        let levels_mean = busy.iter().map(|&t| f64::from(t)).sum::<f64>() / busy.len().max(1) as f64;
+        let levels_max = tops.iter().copied().max().unwrap_or(0);
+        let last = out.last().unwrap();
         println!(
-            "EV {name} done in {:.1} s: substep ledger over {} samples: contact work sum {work_sum:+.3} J, max {work_max:+.4} J, samples creating > 1 mJ {created}; net/gross impulse max {net_rel_max:.2e}, angular/gross max {ang_rel_max:.2e}; levels at samples {:?}",
+            "EV sum {name} ({:.0} s): crossings mean {cross_mean:.1} max {cross_max}; final KE {:.0} J, KE+PE {:.0} J, broken {}, bent {}; substep contact over {} samples: work sum {work_sum:+.1} J, max {work_max:+.4} J, samples creating > 1 mJ {created}, net/gross impulse max {net_rel_max:.2e}; levels with contact mean {levels_mean:.1} max {levels_max} {:?}",
             t0.elapsed().as_secs_f64(),
+            last.ke,
+            last.ke + last.pe,
+            last.broken,
+            last.bent,
             out.len(),
             tops
         );
-        all.push(out);
+        all.push(Sum { name, samples: out, cross_mean, cross_max, work_sum, work_max, created, net_rel_max, levels_mean, levels_max });
     }
-    // Divergence: the option from the reference, against the nudged reference's.
-    let (r, o, n) = (&all[0], &all[1], &all[2]);
-    for k in 0..r.len() {
-        let d = |a: &Sample, b: &Sample| {
-            let com = a.com.iter().zip(&b.com).map(|(p, q)| (*p - *q).length()).fold(0.0, f64::max);
-            let node = a
-                .pos
-                .iter()
-                .zip(&b.pos)
-                .flat_map(|(p, q)| p.iter().zip(q).map(|(u, w)| (*u - *w).length()))
-                .fold(0.0f32, f32::max);
-            (com, node)
-        };
-        let (oc, on) = d(&o[k], &r[k]);
-        let (nc, nn) = d(&n[k], &r[k]);
-        println!(
-            "EV spread sample {k}: option vs ref: largest car centre {:.4} m, node {:.4} m, KE {:+.1} J, broken {:+}, crossings {} / ref {}; nudge vs ref: centre {:.4} m, node {:.4} m, KE {:+.1} J, broken {:+}, crossings {}",
-            oc,
-            on,
-            o[k].ke - r[k].ke,
-            o[k].broken as i64 - r[k].broken as i64,
-            o[k].cross,
-            r[k].cross,
-            nc,
-            nn,
-            n[k].ke - r[k].ke,
-            n[k].broken as i64 - r[k].broken as i64,
-            n[k].cross
-        );
+    let _ = (all[0].work_sum, all[0].work_max, all[0].created, all[0].net_rel_max, all[0].levels_mean, all[0].levels_max, all[0].cross_max);
+    // Each run's largest car-centre distance from the reference at each sample.
+    let reference = all[0].samples.clone();
+    let centre = |a: &Sample, b: &Sample| a.com.iter().zip(&b.com).map(|(p, q)| (*p - *q).length()).fold(0.0, f64::max);
+    let n = reference.len();
+    let picks: Vec<usize> = [n / 8, n / 4, n / 2, n - 1].into_iter().filter(|&k| k > 0).collect();
+    for run in &all[1..] {
+        let d: Vec<String> = picks.iter().map(|&k| format!("{:.3}", centre(&run.samples[k], &reference[k]))).collect();
+        println!("EV spread {}: largest car-centre distance from ref (m) at samples {:?}: {}", run.name, picks, d.join(" "));
+    }
+    let group = |pre: &str| -> Vec<&Sum> { all.iter().filter(|s| s.name == pre || s.name.starts_with(&format!("{pre}~"))).collect() };
+    for (label, take) in [
+        ("crossings mean", (|s: &Sum| s.cross_mean) as fn(&Sum) -> f64),
+        ("final broken", |s: &Sum| s.samples.last().unwrap().broken as f64),
+        ("final KE kJ", |s: &Sum| s.samples.last().unwrap().ke / 1e3),
+        ("final KE+PE kJ", |s: &Sum| (s.samples.last().unwrap().ke + s.samples.last().unwrap().pe) / 1e3),
+        ("contact work kJ", |s: &Sum| s.work_sum / 1e3),
+        ("levels mean", |s: &Sum| s.levels_mean),
+    ] {
+        let fmt = |g: Vec<&Sum>| g.iter().map(|s| format!("{:.1}", take(s))).collect::<Vec<_>>().join(" ");
+        println!("EV spread {label}: ref [{}] opt [{}]", fmt(group("ref")), fmt(group("opt")));
     }
     Ok(())
 }
