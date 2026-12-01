@@ -819,6 +819,24 @@ impl WebWorld {
         Ok(())
     }
 
+    /// A rigid step path switch, from the next step on (the native `ENGINE_*` switches;
+    /// `docs/measurements/rigid-awake-cost.md`): `colouring` = `hash` (the default),
+    /// `degree`, `scratch` or `scratch,degree` (`EngineFeatures::colour_degree_first`,
+    /// `colour_from_scratch`: a different solve order).
+    #[wasm_bindgen(js_name = setRigidSwitch)]
+    pub fn set_rigid_switch(&mut self, name: &str, value: &str) -> Result<(), JsValue> {
+        let has = |p: &str| value.split(',').any(|v| v == p);
+        match name {
+            "colouring" => {
+                let sim = self.world.sim_mut();
+                sim.set_colour_degree_first(has("degree"));
+                sim.set_colour_from_scratch(has("scratch"));
+            }
+            _ => return Err(err(format!("setRigidSwitch: unknown switch {name}"))),
+        }
+        Ok(())
+    }
+
     // ---- GPU buffers, for renderers on [`Self::device`] ----
     // A buffer can be replaced when it grows: fetch it each frame and rebind
     // when it is a different object.
