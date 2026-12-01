@@ -326,8 +326,30 @@ fn build_pipe(device: &wgpu::Device, name: &str, wgsl: String, bufs: &[wgpu::Buf
 
 fn build_pipe_inner(device: &wgpu::Device, name: &str, wgsl: String, bufs: &[wgpu::Buffer]) -> Pipe {
     let binds = bindings_of(&wgsl);
+    let entries = layout_entries(&binds);
+    let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some(name),
+        entries: &entries,
+    });
+    let bindings: Vec<u32> = binds.iter().map(|b| b.index).collect();
+    let bind = make_bind_group(device, name, &layout, &bindings, bufs);
+    Pipe {
+        kernel: Arc::new(LazyKernel {
+            pipeline: std::sync::OnceLock::new(),
+            wgsl,
+            layout: layout.clone(),
+        }),
+        bind,
+        dynamic_pass: binds.iter().any(|b| b.index == 22),
+        layout,
+        bindings,
+    }
+}
+
+/// A World kernel's bind group layout entries, from its WGSL's bindings.
+fn layout_entries(binds: &[Bind]) -> Vec<wgpu::BindGroupLayoutEntry> {
     let mut entries = Vec::new();
-    for b in &binds {
+    for b in binds {
         let dynamic = b.index == 22;
         entries.push(wgpu::BindGroupLayoutEntry {
             binding: b.index,
@@ -348,23 +370,7 @@ fn build_pipe_inner(device: &wgpu::Device, name: &str, wgsl: String, bufs: &[wgp
             count: None,
         });
     }
-    let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some(name),
-        entries: &entries,
-    });
-    let bindings: Vec<u32> = binds.iter().map(|b| b.index).collect();
-    let bind = make_bind_group(device, name, &layout, &bindings, bufs);
-    Pipe {
-        kernel: Arc::new(LazyKernel {
-            pipeline: std::sync::OnceLock::new(),
-            wgsl,
-            layout: layout.clone(),
-        }),
-        bind,
-        dynamic_pass: binds.iter().any(|b| b.index == 22),
-        layout,
-        bindings,
-    }
+    entries
 }
 
 fn make_bind_group(
@@ -4037,6 +4043,40 @@ impl WgpuSim {
             done.fetch_add(1, Ordering::Release);
         }
         Prewarm { done, failed, errors, total }
+    }
+
+    /// For a browser host that compiles ahead with `createComputePipelineAsync` before the
+    /// first step (the pages' warm-up, `first-load-peaks.md`): every kernel of this world
+    /// not built yet that is in `groups` or, with `core`, in no feature group, as (name,
+    /// WGSL, bind group layout entries): the descriptor [`LazyKernel::build`] creates (one
+    /// entry point, this layout), so its later synchronous creation is a cache hit.
+    /// Read-only: nothing is built here.
+    pub fn unbuilt_specs(&self, groups: crate::KernelGroups, core: bool) -> Vec<(String, String, Vec<wgpu::BindGroupLayoutEntry>)> {
+        let any_group = crate::KernelGroups(0x1ff);
+        let mut out: Vec<(String, String, Vec<wgpu::BindGroupLayoutEntry>)> = self
+            .pipes
+            .iter()
+            .filter(|(name, p)| p.kernel.pipeline.get().is_none() && (groups.covers(name) || (core && !any_group.covers(name))))
+            .map(|(name, p)| (name.clone(), p.kernel.wgsl.clone(), layout_entries(&bindings_of(&p.kernel.wgsl))))
+            .collect();
+        out.sort_by(|a, b| a.1.len().cmp(&b.1.len()).then(a.0.cmp(&b.0)));
+        out
+    }
+
+    /// Build now (synchronously; a cache hit after [`Self::unbuilt_specs`] were compiled
+    /// ahead) every kernel [`Self::unbuilt_specs`] lists. Returns how many were built.
+    pub fn prewarm_specs(&self, groups: crate::KernelGroups, core: bool) -> usize {
+        let any_group = crate::KernelGroups(0x1ff);
+        let todo: Vec<(String, Arc<LazyKernel>)> = self
+            .pipes
+            .iter()
+            .filter(|(name, p)| p.kernel.pipeline.get().is_none() && (groups.covers(name) || (core && !any_group.covers(name))))
+            .map(|(name, p)| (name.clone(), p.kernel.clone()))
+            .collect();
+        for (name, kernel) in &todo {
+            kernel.build(&self.device, name);
+        }
+        todo.len()
     }
 
     /// The kernels of `groups` not built yet, slowest first (the largest WGSL), so
