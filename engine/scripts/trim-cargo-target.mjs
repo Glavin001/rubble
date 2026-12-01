@@ -16,9 +16,12 @@
 // again on warm third-party crates, which is what a build after a change to engine-webgpu
 // does anyway.
 //
-// build-web.sh runs it when the build cache's target dir is over its cap. It used to
+// build-web.sh runs it when the build cache's target dir is over its cap in a run that
+// builds only some of the site's parts; a run of every part deletes exactly what it did
+// not use instead (gc-cargo-target.mjs). It used to
 // delete the whole dir there, and a build from nothing no longer fits Vercel's 45
-// minutes.
+// minutes. (From cargo 1.9x to 2026-12 it matched nothing: cargo's new layout keeps each
+// unit in build/PACKAGE/HASH/, and this script only knew deps/NAME-HASH.)
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -54,13 +57,15 @@ function size(p) {
   return bytes;
 }
 
-// The profile directories: any directory at most three levels down that has a `deps`.
+// The profile directories: any directory at most four levels down (a target triple's, the
+// host lane's web-host/ inside the target dir) that has a `deps` (cargo before 1.9x) or
+// a `build` directory.
 const INSIDE = ['deps', 'build', 'incremental', '.fingerprint', 'examples'];
 function profiles(dir, depth) {
   const out = [];
   let entries = [];
   try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return out; }
-  if (entries.some((e) => e.isDirectory() && e.name === 'deps')) out.push(dir);
+  if (entries.some((e) => e.isDirectory() && (e.name === 'deps' || e.name === 'build'))) out.push(dir);
   if (depth > 0) {
     for (const e of entries) {
       if (e.isDirectory() && !INSIDE.includes(e.name)) out.push(...profiles(path.join(dir, e.name), depth - 1));
@@ -69,21 +74,32 @@ function profiles(dir, depth) {
   return out;
 }
 
-// `libNAME-HASH.rlib`, `NAME-HASH.d`, `NAME-HASH` (a fingerprint or build directory), ...
+// The layouts:
+// - cargo's current one: every unit in `build/PACKAGE/HASH/` (its fingerprint, its outputs
+//   and a build script's OUT_DIR), so a workspace package is one directory;
+// - the older one: `deps/libNAME-HASH.rlib`, `deps/NAME-HASH.d`, `.fingerprint/NAME-HASH/`,
+//   `build/NAME-HASH/` (a build script and its OUT_DIR).
 const ARTIFACT = /^(?:lib)?(.+)-[0-9a-f]{16}(?:\..+)?$/;
-let freed = 0, removed = 0;
-for (const profile of profiles(target, 3)) {
+let freed = 0, removed = 0, seen = 0;
+const remove = (p) => {
+  freed += size(p);
+  removed += 1;
+  if (!dry) fs.rmSync(p, { recursive: true, force: true });
+};
+for (const profile of profiles(target, 4)) {
+  seen += 1;
   for (const sub of ['deps', '.fingerprint', 'build']) {
     let entries = [];
-    try { entries = fs.readdirSync(path.join(profile, sub)); } catch { continue; }
-    for (const name of entries) {
-      const m = ARTIFACT.exec(name);
-      if (!m || !names.has(m[1].replace(/-/g, '_'))) continue;
-      const p = path.join(profile, sub, name);
-      freed += size(p);
-      removed += 1;
-      if (!dry) fs.rmSync(p, { recursive: true, force: true });
+    try { entries = fs.readdirSync(path.join(profile, sub), { withFileTypes: true }); } catch { continue; }
+    for (const e of entries) {
+      const m = ARTIFACT.exec(e.name);
+      const name = (m ? m[1] : sub === 'build' && e.isDirectory() ? e.name : '').replace(/-/g, '_');
+      if (name && names.has(name)) remove(path.join(profile, sub, e.name));
     }
   }
 }
-console.log(`    ${dry ? 'would free' : 'freed'} ${(freed / 1e6).toFixed(0)} MB: ${removed} artifacts of the workspace's ${names.size} packages (third-party crates kept)`);
+if (seen === 0) {
+  console.log(`    (no profile directory found in ${target}: its layout is new to this script)`);
+  for (const e of fs.readdirSync(target)) console.log(`      ${e}`);
+}
+console.log(`    ${dry ? 'would free' : 'freed'} ${(freed / 1e6).toFixed(0)} MB: ${removed} artifacts of the workspace's ${names.size} packages in ${seen} profile directories (third-party crates kept)`);

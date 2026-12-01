@@ -16,3 +16,9 @@ serde_json.workspace = true
 # The stress oracle (engine/stress-oracle): the cooker runs the asset through it.
 stress-ref = { path = "../../stress-oracle/crates/stress-ref" }
 stress-layout = { path = "../../stress-oracle/crates/stress-layout" }
+
+# (Not used: aligns its features across the site's builds, so that the fracture wasm and
+# the world wasm share this crate and the stress oracle's: naga turns these on in the
+# world wasm. Additive only; the workspace Cargo.toml.)
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+once_cell = { version = "1", features = ["alloc", "race"] }

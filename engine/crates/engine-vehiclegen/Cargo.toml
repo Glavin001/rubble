@@ -9,3 +9,6 @@ description = "Procedural part-based vehicle models to the vehicle art spec (the
 glam.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# (Not used: align their features across the site's builds; the workspace Cargo.toml.)
+bytemuck.workspace = true
+memchr.workspace = true

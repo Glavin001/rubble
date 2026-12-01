@@ -1,3 +1,9 @@
+# Pinned, not `stable`: every Rust release changes the compiler's version, which
+# invalidates every cached artifact, so an unpinned `stable` gave each branch's Vercel
+# build a cold rebuild (35-45 minutes on its 2 cores, near the 45-minute limit) every six
+# weeks. Upgrade deliberately: change the version here (and engine/TOOLCHAIN.md); the
+# next build of each branch starts its cache over once.
 [toolchain]
-channel = "stable"
+channel = "1.100.1"
 components = ["rustfmt", "clippy"]
+targets = ["wasm32-unknown-unknown"]

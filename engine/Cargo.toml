@@ -42,7 +42,14 @@ version = "0.1.0"
 [workspace.dependencies]
 engine-gpu-wait = { path = "crates/engine-gpu-wait" }
 web-time = "1.1"
-bytemuck = { version = "1", features = ["derive"] }
+# Features aligned across the site's builds (build-web.sh), so that a crate they share
+# compiles once and not once per wasm module or host tool: each build resolves features
+# for its own package, and a dependency with another feature set gives every crate above
+# it another build. Additive only, no change of behaviour: bytemuck's two are what wgpu
+# turns on in the world wasm; memchr's `default` is `std`, already on everywhere
+# (quick-xml asks for it in the rigger and the world wasm).
+bytemuck = { version = "1", features = ["derive", "extern_crate_alloc", "min_const_generics"] }
+memchr = "2"
 glam = { version = "0.29", features = ["bytemuck"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

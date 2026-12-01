@@ -8,7 +8,7 @@ Pinned for the MacBook M3 Max proof path (Slang → Metal).
 |------|--------------------|
 | Chip | Apple M3 Max (record `sysctl -n machdep.cpu.brand_string` with every bench) |
 | macOS SDK | 14.5+ |
-| Rust | stable (workspace `rust-toolchain.toml` inherits repo root or pins stable) |
+| Rust | **1.100.1**, pinned in `engine/rust-toolchain.toml` (a bump costs each branch one cold web build; see the comment there) |
 | slangc | **2026.19** at `~/.local/opt/slang-2026.19/bin/slangc` (symlink `~/.local/bin/slangc`) |
 
 Install slangc:
