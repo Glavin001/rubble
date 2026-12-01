@@ -86,6 +86,21 @@ fn main() -> anyhow::Result<()> {
                 x.set_wide(true);
                 x.set_wide_list(on);
             }
+            // The kept list alone, the aux work not fused (both halves run the coupling's
+            // and wheels' aux pass).
+            "widelistu" => {
+                x.set_wide(true);
+                x.set_wide_fused(false);
+                x.set_wide_list(on);
+            }
+            // The wide passes without the kept list (`wnl`) or with it, unfused (`wl`), on
+            // against a workgroup a vehicle (self split off) off: each against the frame kernel.
+            "wnl" | "wl" => {
+                x.set_self_split(false);
+                x.set_wide_fused(false);
+                x.set_wide_list(switch == "wl");
+                x.set_wide(on);
+            }
             "fused" => {
                 x.set_wide(true);
                 x.set_wide_list(true);
@@ -192,6 +207,7 @@ fn main() -> anyhow::Result<()> {
                 each.push(t.elapsed().as_secs_f64() * 1e3);
             }
             pooled[side].push(each);
+            println!("     half {}: {}", if on { "on" } else { "off" }, x.last_frame);
             let now = x.state_words()?;
             unstable |= !words[side].is_empty() && masked(&words[side]) != masked(&now) && name_unstable(on, &words[side], &now);
             words[side] = now;

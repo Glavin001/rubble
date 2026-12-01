@@ -198,6 +198,8 @@ pub struct CudaExplicitBeams {
     /// Frames that ran a split path ([`schedule::FrameKind::split`]): tests see the
     /// switches took effect.
     pub split_frames: u64,
+    /// The last frame's switches, kind and launch kinds (a replay's report).
+    pub last_frame: String,
     /// A frame queued since the last wait copied the status.
     status_due: bool,
     /// Events around timed frames ([`Self::enable_frame_timing`]).
@@ -492,6 +494,7 @@ impl CudaExplicitBeams {
             launches: 0,
             bank_writes: 0,
             split_frames: 0,
+            last_frame: String::new(),
             status_due: false,
             timing_left: 0,
             events: Vec::new(),
@@ -622,6 +625,15 @@ impl CudaExplicitBeams {
         };
         let frame = schedule::frame(&mut self.planner, &sw, steps);
         self.split_frames += u64::from(frame.kind.split());
+        // (What the frame ran, for a replay's report: its switches, kind and launches.)
+        let mut kinds: Vec<String> = frame.ops().map(|op| format!("{op:?}").split(['(', ' ', '{']).next().unwrap_or("").to_string()).collect();
+        kinds.sort();
+        kinds.dedup();
+        self.last_frame = format!(
+            "switches self_split {} wide_list {} wide_fused {} group_split {} wheels_bodies {}, perf {:#x}, kind {:?}, {} launches ({})",
+            self.self_split, self.wide_list, self.wide_fused, self.group_split, self.wheels_bodies, self.planner.perf_flags(), frame.kind,
+            frame.launches.len(), kinds.join(" ")
+        );
         // Pageable sources are staged before the call returns; stream order keeps
         // the last frame's kernels reading the old parameters.
         unsafe { result::memcpy_htod_async(self.bufs[BIND_PARAMS as usize], &frame.params, self.stream) }

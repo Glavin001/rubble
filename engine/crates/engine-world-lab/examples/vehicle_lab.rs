@@ -1103,13 +1103,16 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
     // `--ab-switch widelist`: the wide passes with the reused pair list against their own
     // grid walk every step.
     let widelist_ab = arg("--ab-switch").as_deref() == Some("widelist");
+    // `wnl` / `wl`: the wide passes without / with the kept list (unfused, self split off)
+    // against a workgroup a vehicle (the frame kernel).
+    let wide_vs_frame = arg("--ab-switch").filter(|s| s == "wnl" || s == "wl");
     // `--ab-switch groupapart`: the groups' dispatches on the kernels of one kind each
     // (`set_group_apart`) against the kernel with every pass.
     let groupapart_ab = arg("--ab-switch").as_deref() == Some("groupapart");
     // `--ab-switch fused`: the wide passes' aux work on the list and hits kernels' lanes
     // against an aux dispatch a step (both wide with the list).
     let fused_ab = arg("--ab-switch").as_deref() == Some("fused");
-    let wide_ab = wide_ab || widelist_ab || fused_ab;
+    let wide_ab = wide_ab || widelist_ab || fused_ab || wide_vs_frame.is_some();
     // `--ab-switch groupsplit`: contact groups across workgroups with self-collision
     // split (`set_group_split`, `set_self_split`) against each group on one workgroup.
     let groupsplit_ab = arg("--ab-switch").as_deref() == Some("groupsplit");
@@ -1162,6 +1165,11 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
             x.set_wide(true);
             x.set_wide_list(true);
             x.set_wide_fused(on);
+        } else if let Some(s) = &wide_vs_frame {
+            x.set_self_split(false);
+            x.set_wide_fused(false);
+            x.set_wide_list(s == "wl");
+            x.set_wide(on);
         } else if widelist_ab {
             // (Against the wide passes' own walk: both wide.)
             x.set_wide(true);
