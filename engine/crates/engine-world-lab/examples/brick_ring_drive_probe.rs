@@ -240,6 +240,7 @@ fn main() -> anyhow::Result<()> {
     let mut awake = 0u32;
     let poll_like_page = std::env::var("BR_POLL").as_deref() == Ok("1");
     let mut moved_total = 0u64;
+    let mut last_c = engine_schema::StepCounters::default();
     let mut host_spans: std::collections::BTreeMap<&str, Vec<f64>> = Default::default();
     let mut wall = std::time::Instant::now();
     for k in 1..=steps {
@@ -254,7 +255,16 @@ fn main() -> anyhow::Result<()> {
             moved_total += c.moves.len() as u64;
             Vec::new()
         } else {
-            w.poll_blocking()?
+            match w.poll_blocking() {
+                Ok(f) => f,
+                Err(e) => {
+                    println!(
+                        "step {k}: {e}; last counters: contacts {}, manifolds {}, candidates {}, colors {}",
+                        last_c.contact_count, last_c.manifold_count, last_c.candidate_count, last_c.color_count
+                    );
+                    return Err(e);
+                }
+            }
         };
         // Drain every step (the buffer is bounded); the first tenth of the run is skipped.
         for sp in engine_webgpu::host_profile::drain() {
@@ -273,6 +283,7 @@ fn main() -> anyhow::Result<()> {
             }
             if let Some(c) = f.counters {
                 awake = c.awake_count;
+                last_c = c;
             }
         }
         // Guards (a GPU run must never hang the machine): a slow step is printed at once;
@@ -337,9 +348,11 @@ fn main() -> anyhow::Result<()> {
                 None => String::new(),
             };
             println!(
-                "t {:.2} s ({:.0} ms/step wall): awake {awake}; {line}",
+                "t {:.2} s ({:.0} ms/step wall): awake {awake}, contacts {}, manifolds {}; {line}",
                 k as f32 * dt,
-                wall.elapsed().as_secs_f64() * 1e3 / 15.0
+                wall.elapsed().as_secs_f64() * 1e3 / 15.0,
+                last_c.contact_count,
+                last_c.manifold_count
             );
             wall = std::time::Instant::now();
             for e in w

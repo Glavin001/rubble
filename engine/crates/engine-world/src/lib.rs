@@ -380,6 +380,37 @@ enum Extra {
     GpuTimes(Vec<&'static str>),
 }
 
+/// The order a step's pose records are visited in: body order. `None`: `records` is in that
+/// order already (sorted in place when the list is sparse). Otherwise the record indices in
+/// slot order. Slots are unique in a step's list, so a dense list (most bodies moved) is placed
+/// by slot instead of sorted, without moving the records; records past `body_slots` are
+/// dropped by the dense path and skipped by the caller either way.
+fn record_order(
+    records: &mut [engine_webgpu::PoseRecord],
+    body_slots: usize,
+) -> Option<Vec<u32>> {
+    // Already in body order, one per slot, all within the slots: nothing to do.
+    if records.last().is_none_or(|r| (r.body() as usize) < body_slots)
+        && records.is_sorted_by(|a, b| a.body() < b.body())
+    {
+        return None;
+    }
+    if records.len() >= 1024 && records.len() * 4 >= body_slots {
+        const NONE: u32 = u32::MAX;
+        let mut at = vec![NONE; body_slots];
+        for (k, r) in records.iter().enumerate() {
+            if let Some(a) = at.get_mut(r.body() as usize) {
+                *a = k as u32;
+            }
+        }
+        at.retain(|&k| k != NONE);
+        Some(at)
+    } else {
+        records.sort_unstable_by_key(|r| r.body());
+        None
+    }
+}
+
 #[derive(Clone, Debug)]
 struct BodySlot {
     generation: u32,
@@ -2934,21 +2965,16 @@ impl World {
         // (most bodies moved) is placed by slot instead of sorted; records past
         // the world's slots are skipped below either way.
         let body_slots = self.bodies.len();
-        if records.len() >= 1024 && records.len() * 4 >= body_slots {
-            let mut placed: Vec<Option<engine_webgpu::PoseRecord>> = vec![None; body_slots];
-            for r in records.drain(..) {
-                if let Some(p) = placed.get_mut(r.body() as usize) {
-                    *p = Some(r);
-                }
-            }
-            records.extend(placed.into_iter().flatten());
-        } else {
-            records.sort_unstable_by_key(|r| r.body());
-        }
+        let order = record_order(&mut records, body_slots);
+        let visit = order.as_ref().map_or(records.len(), Vec::len);
         drop(_records_span);
         let _moves_span = engine_webgpu::host_profile::span("world.poll.frame.moves");
-        let mut moves = Vec::with_capacity(records.len() + adopted.len());
-        for r in &records {
+        let mut moves = Vec::with_capacity(visit + adopted.len());
+        for j in 0..visit {
+            let r = match &order {
+                Some(o) => &records[o[j] as usize],
+                None => &records[j],
+            };
             let i = r.body() as usize;
             let Some(slot) = self.bodies.get_mut(i) else {
                 continue;
@@ -3817,6 +3843,73 @@ mod height_field_arena_tests {
             for _ in 0..QUARANTINE_STEPS + 1 {
                 w.step().unwrap();
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod record_order_tests {
+    use super::*;
+    use engine_webgpu::PoseRecord;
+
+    /// The ordering `frame` used before `record_order`: sorted when sparse, placed by slot in
+    /// an `Option` table when dense.
+    fn ordered_before(mut records: Vec<PoseRecord>, body_slots: usize) -> Vec<PoseRecord> {
+        if records.len() >= 1024 && records.len() * 4 >= body_slots {
+            let mut placed: Vec<Option<PoseRecord>> = vec![None; body_slots];
+            for r in records.drain(..) {
+                if let Some(p) = placed.get_mut(r.body() as usize) {
+                    *p = Some(r);
+                }
+            }
+            records.extend(placed.into_iter().flatten());
+        } else {
+            records.sort_unstable_by_key(|r| r.body());
+        }
+        records
+    }
+
+    #[test]
+    fn records_come_out_in_body_order_as_before() {
+        let mut state = 0x2545_f491_4f6c_dd1du64;
+        let mut rnd = move |n: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state % n
+        };
+        for case in 0..60 {
+            let slots = 1 + rnd(6000) as usize;
+            // Distinct slots (a step's list), some past the world's slots; dense, sparse and
+            // already sorted lists.
+            let mut ids: Vec<u32> = (0..(slots as u32 + 50)).collect();
+            for i in (1..ids.len()).rev() {
+                ids.swap(i, rnd(i as u64 + 1) as usize);
+            }
+            ids.truncate(rnd(ids.len() as u64 + 1) as usize);
+            if case % 3 == 0 {
+                ids.sort_unstable();
+            }
+            let records: Vec<PoseRecord> = ids
+                .iter()
+                .map(|&b| PoseRecord {
+                    position: [b as f32, 1.0, 2.0],
+                    word: b | ((rnd(8) as u32) << 28),
+                    rotation: [0.0, 0.0, 0.0, 1.0],
+                })
+                .collect();
+            let expect = ordered_before(records.clone(), slots);
+            let mut got = records;
+            let got: Vec<PoseRecord> = match record_order(&mut got, slots) {
+                Some(o) => o.iter().map(|&k| got[k as usize]).collect(),
+                None => got,
+            };
+            assert_eq!(
+                bytemuck::cast_slice::<_, u8>(&got),
+                bytemuck::cast_slice::<_, u8>(&expect),
+                "case {case}: {} records, {slots} slots",
+                got.len()
+            );
         }
     }
 }
