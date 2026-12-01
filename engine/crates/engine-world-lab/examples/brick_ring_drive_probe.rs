@@ -238,13 +238,31 @@ fn main() -> anyhow::Result<()> {
     let mut ms = Vec::new();
     let mut seg: std::collections::BTreeMap<&'static str, (f64, u32)> = Default::default();
     let mut awake = 0u32;
+    let poll_like_page = std::env::var("BR_POLL").as_deref() == Ok("1");
+    let mut moved_total = 0u64;
+    let mut host_spans: std::collections::BTreeMap<&str, Vec<f64>> = Default::default();
     let mut wall = std::time::Instant::now();
     for k in 1..=steps {
         // `RUBBLE_KERNEL_REPLAY_AT=N`: the rigid step's kernels timed alone, once (docs/profiling-webgpu.md).
         engine_webgpu::replay::env_hook(w.sim_mut());
         let ts = std::time::Instant::now();
         w.step()?;
-        for f in w.poll_blocking()? {
+        // BR_POLL=1: the page's per-frame call (`poll_coalesced`, never waits; with
+        // RUBBLE_HOST_PROFILE=1 the host spans print at the end) instead of a blocking poll.
+        let frames = if poll_like_page {
+            let c = w.poll_coalesced()?;
+            moved_total += c.moves.len() as u64;
+            Vec::new()
+        } else {
+            w.poll_blocking()?
+        };
+        // Drain every step (the buffer is bounded); the first tenth of the run is skipped.
+        for sp in engine_webgpu::host_profile::drain() {
+            if k > steps / 10 {
+                host_spans.entry(sp.name).or_default().push(sp.dur_ms);
+            }
+        }
+        for f in frames {
             for (n, t) in f.gpu_time.iter().flat_map(|t| t.segments.iter()) {
                 let e = seg.entry(n).or_default();
                 e.0 += t;
@@ -345,6 +363,19 @@ fn main() -> anyhow::Result<()> {
             .map(|(n, t)| format!("{n} {t:.2}"))
             .collect();
         println!("segments (mean ms per step): {}", list.join(", "));
+    }
+    if poll_like_page {
+        println!("moved bodies reported per step (mean): {:.0}", moved_total as f64 / f64::from(steps));
+    }
+    // Host spans (RUBBLE_HOST_PROFILE=1): per name, count, median, mean and max ms (the first
+    // tenth of the run skipped).
+    if !host_spans.is_empty() {
+        println!("host spans (name: n, median, mean, max ms):");
+        for (n, mut v) in host_spans {
+            v.sort_by(f64::total_cmp);
+            let mean = v.iter().sum::<f64>() / v.len() as f64;
+            println!("  {n}: {} {:.3} {:.3} {:.3}", v.len(), v[v.len() / 2], mean, v[v.len() - 1]);
+        }
     }
     ms.sort_by(f64::total_cmp);
     if !ms.is_empty() {

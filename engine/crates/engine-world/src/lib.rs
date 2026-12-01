@@ -2660,7 +2660,9 @@ impl World {
     /// latest transforms, earliest previous transforms, all events in order.
     /// Never blocks.
     pub fn poll_coalesced(&mut self) -> anyhow::Result<CoalescedFrame> {
-        Ok(coalesce(self.poll()?))
+        let frames = self.poll()?;
+        let _s = engine_webgpu::host_profile::span("world.poll.coalesce");
+        Ok(coalesce(frames))
     }
 
     /// Wait for every step taken so far and return their frames.
@@ -2742,7 +2744,11 @@ impl World {
                     let timing = std::env::var("RUBBLE_WORLD_TIMING")
                         .is_ok()
                         .then(web_time::Instant::now);
-                    if !self.readback.ready(self.sim.device(), slot, wait)? {
+                    let ready = {
+                        let _s = engine_webgpu::host_profile::span("world.poll.ready");
+                        self.readback.ready(self.sim.device(), slot, wait)?
+                    };
+                    if !ready {
                         break;
                     }
                     if let Some(t) = timing {
@@ -2753,8 +2759,14 @@ impl World {
                     }
                     self.readback.pending.pop_front();
                     let timing = timing.map(|_| web_time::Instant::now());
-                    let raw = self.readback.take(slot);
-                    frames.push(self.frame(step, raw)?);
+                    let raw = {
+                        let _s = engine_webgpu::host_profile::span("world.poll.take");
+                        self.readback.take(slot)
+                    };
+                    {
+                        let _s = engine_webgpu::host_profile::span("world.poll.frame");
+                        frames.push(self.frame(step, raw)?);
+                    }
                     if let Some(t) = timing {
                         eprintln!(
                             "world frame {step}: build {:.2} ms",
@@ -2764,6 +2776,7 @@ impl World {
                 }
             }
         }
+        let _tail = engine_webgpu::host_profile::span("world.poll.tail");
         for f in &mut frames {
             f.terrain_bakes = self.terrain_take_bakes(f.step);
         }
@@ -2801,6 +2814,7 @@ impl World {
     }
 
     fn frame(&mut self, step: u64, raw: readback::Readback<Extra>) -> anyhow::Result<Frame> {
+        let _pre_span = engine_webgpu::host_profile::span("world.poll.frame.events");
         let c = raw.counters;
         let stale = step < self.restored_at;
         // Counters describe the world as it is now when they are the newest
@@ -2899,6 +2913,8 @@ impl World {
             }
         }
         let destruction = self.connection_events(destruction);
+        drop(_pre_span);
+        let _records_span = engine_webgpu::host_profile::span("world.poll.frame.records");
         let resync = raw
             .extras
             .iter()
@@ -2929,6 +2945,8 @@ impl World {
         } else {
             records.sort_unstable_by_key(|r| r.body());
         }
+        drop(_records_span);
+        let _moves_span = engine_webgpu::host_profile::span("world.poll.frame.moves");
         let mut moves = Vec::with_capacity(records.len() + adopted.len());
         for r in &records {
             let i = r.body() as usize;
@@ -3006,6 +3024,8 @@ impl World {
                 user_data: slot.user_data,
             });
         }
+        drop(_moves_span);
+        let _extras_span = engine_webgpu::host_profile::span("world.poll.frame.extras");
         let mut vehicles = Vec::new();
         let mut soft = Vec::new();
         let mut skins: Vec<SkinOutput> = Vec::new();
