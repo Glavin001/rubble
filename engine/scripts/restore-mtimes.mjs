@@ -136,4 +136,5 @@ for (const [dir, h] of dirs) {
 fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
 fs.writeFileSync(`${manifestPath}.tmp`, JSON.stringify(next));
 fs.renameSync(`${manifestPath}.tmp`, manifestPath);
-console.log(`    source times: ${restored} files and ${dirsRestored} directories as in the previous build, ${kept} files changed or new${dirty.size ? `, ${dirty.size} changed in the worktree left alone` : ''}`);
+const named = dirty.size && dirty.size <= 5 ? ` (${[...dirty].join(', ')})` : '';
+console.log(`    source times: ${restored} files and ${dirsRestored} directories as in the previous build, ${kept} files changed or new${dirty.size ? `, ${dirty.size} changed in the worktree left alone${named}` : ''}`);
