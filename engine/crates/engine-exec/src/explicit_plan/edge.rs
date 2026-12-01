@@ -24,9 +24,9 @@ pub const PERF_FLEET_FAMILY: u32 = PERF_FLEET_STATE
 /// contact offsets too (`ExplicitBeams::contact_offset`, the generated cars' paint
 /// surface), the levels-once module compiled with the offsets' code (the same leaf
 /// functions as `fleetLevelsLat`'s). Without it an upload with offsets runs every
-/// schedule but levels-once (edge::contact_flags). Off by default (the merge rule);
-/// `RUBBLE_PERF_FLAGS` or the A/B's `perf=268435460` (with [`PERF_LEVELS_ONCE`]) turn it
-/// on. vehicle-perf-first-principles.md §8.65.
+/// schedule but levels-once (edge::contact_flags). On by default (§8.65's evidence);
+/// off for bisecting: `RUBBLE_PERF_FLAGS` without it (the defaults less 268435456), the
+/// lab page's `levelsOnceOffsets=0`. vehicle-perf-first-principles.md §8.65.
 pub const PERF_LEVELS_ONCE_OFFSETS: u32 = 268435456;
 
 /// The upload has edge contact; each vehicle with it has two-body and dissipative contact.
