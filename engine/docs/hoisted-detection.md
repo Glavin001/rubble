@@ -392,7 +392,11 @@ What is built (kernels `explicit_beams_fleet_hoist.slang` and the fh* parts of `
   substep's tests; no readback.
 - Room: an owner past its region, or a triangle more than 16 m across (torn and dragged:
   mountain20_late's is 360 m), voids that build. That pass tests exactly in the walk's boxes (FK_OVER) and
-  the switch backs off (136 passes, doubling to 16 times). No error, no dropped pair. Thrash rule: while
+  the switch backs off (136 passes, doubling to 16 times). Since bcaf84b83 a giant triangle is seen before
+  any build: each triangle's throttle step marks its owner when it is more than 15.9 m across (`fhGiant`,
+  fkAcc word 0, tagged with the pass), and the next first plan takes today's front, building nothing, when a
+  stale group holds such an owner (stale marks then kept: a build's section clears them). mountain20_late
+  +4.7 % -> +1.9 % (inside the gate), the other rows unchanged. No error, no dropped pair. Thrash rule: while
   builds pass about 45 % of passes, today's front for 68 passes.
 - Invariant: `RUBBLE_FLEET_HOIST_CHECK=1` counts, every pass, the pairs inside today's box test, by
   today's walk (its listed pairs) and by the kept list's tests, into a word `state_words` compares. A
@@ -406,3 +410,83 @@ criterion (§2), so builds stay frequent, and a build costs about today's front.
 rows torn triangles over 16 m void every build, so those rows run today's front. A quiet pass still
 launches the plan, the throttles, the kept tests, four empty indirect launches and the post-throttles:
 step 2's folding is not built.
+
+### 8.1 Second session (2026-12-01): the trigger, the quiet pass, the mountain, the verdict
+
+**Verdict: not on by default, and stopped by the rule "under 10 % on the contact rows after tasks 1-2".**
+The hoist is lossless (30 CUDA rows bit for bit with the invariant check on, HEAD of `claude/hoisted-fleet`),
+but against today's default (`PERF_FLEET_KEEP`, the translation-reference list) it is -8.5 % on derby20_t5,
+-10.5 % on mountain20_t2, -4 % on clash32 and within +-2 % on every other contact row. What limits it is
+measured, below; neither a better trigger nor folding the quiet pass's launches can reach the bound with
+a static launch schedule.
+
+The baseline is not today's front. Every matrix "off" half runs `PERF_FLEET_KEEP`, which already reuses its
+list on most passes (builds a frame, `HOIST_STATS` off side: pile8 1.9, side 0.8, headon 0.4, clash8 0.5,
+derby20_t5 0.6; pile32, mountain20_t7/t12/late and pile8_s on today's front by its own back-off). The hoist
+can only win on (a) fewer kept pairs tested a substep and (b) staying off today's front where KEEP falls back.
+
+Where the frame goes (CUDA T4, `PROFILE_SPLIT=1`, ms a frame, on / off; the harness bug that ran both
+halves on the snapshot's flags is fixed in `explicit_replay --ab-profile`):
+
+| row | car step (`member`) | levels (`group`) | self walk+pairs | fleet tests | fleet plan | throttles | post | fleet total |
+|---|---|---|---|---|---|---|---|---|
+| pile8 | 12.7 / 12.8 | 0.9 / 0.9 | 3.6 / 3.6 | 2.0 / 1.9 | 2.4 / 2.4 | 0.6 / 0.5 | 0.3 / 0.3 | 5.3 / 5.0 of 22.2 |
+| side | 8.9 / 9.2 | 2.5 / 2.6 | 0.9 / 0.9 | 1.3 / 1.4 | 1.2 / 1.1 | 0.4 / 0.3 | 0.3 / 0.3 | 3.1 / 3.1 of 14.9 |
+| derby20_t5 | 15.7 / 15.8 | 12.1 / 12.2 | 3.7 / 3.7 | **3.9 / 8.9** | 2.2 / 2.2 | 0.6 / 0.5 | 0.3 / 0.3 | 7.0 / 11.9 of 59.4 |
+| pile32 | 23.2 / 23.1 | 48.9 / 48.9 | 10.7 / 10.7 | 16.3 / 15.8 | 2.4 / 3.6 | 1.6 / 1.7 | 0.4 / 0.4 | 20.7 / 21.5 of 105 |
+
+- The car-against-car detection that hoisting can remove is 20-23 % of the frame on pile8 and side, and it is
+  mostly launch latency (inference): 238 fleet launches a frame (7 a substep: the plan, the throttles, the
+  tests' module three times, the one-workgroup plan twice, the post), 5.0 ms on pile8, 21 us a launch on
+  average, while a pass that reuses its list does real work in three of them. It still launches all seven. The hoist changes
+  none of that: on pile8 and side its "on" column equals "off".
+- derby20_t5's gain (-4.9 ms) is all in the tests: the hoist's lists hold 44,000 pairs a build where KEEP's
+  hold 290,000 (its allowance of 5 cm a node and up to 30 cm between cars). That is the hoist's real win.
+- pile32 is levels (47 %) and the car step (22 %); the hoist builds every other pass there (33 builds, 44
+  reuses, then today's front for 263 passes by the thrash rule), so it cannot move it.
+
+Task 1, the trigger (`tools/hoisted-detection/per-vehicle-reference.diff`, measured, not kept): each
+vehicle's own reference (its sampled nodes' predicted mean motion) instead of its group's, each vehicle's
+least headroom (slack less motion) kept by the rest, and a pair of partners stale when their references'
+difference (with the origins' rounding, as KEEP's fkPairCheck computes it) is past three times either's
+headroom; a rest-pass tag so an untracked vehicle is never trusted. Sound (each node's share plus a third of
+the difference is under a third of its room) and bit for bit on 30 rows with the check on. Builds a frame
+(10 frames from each state), group reference -> per-vehicle reference: pile8 6.0 -> 9.3 (+9 % slower than
+KEEP, a FAIL), side 3.5 -> 4.2, headon 2.5 -> 2.6, clash8 1.2 -> 1.1, pile32 3.3 -> 3.6, derby20_t5 5.2 ->
+4.1, mountain20_t2 1.2 -> 0.7. The difference term is charged against the vehicle's tightest node (a
+spinning wheel's, a crumpling corner's), so it trades one coupling for another; the per-pair relative
+criterion (§2) would need a test of every shell pair each substep, a second tests pass. Kept pairs a build
+(the same 10 frames): pile8 43, side 3,100, headon 2,200, derby20_t5 44,500, pile32 108,500.
+
+Task 2, the quiet pass: not built. Folding needs the GPU to skip launches, which a static schedule cannot
+do without a readback: the build's four launches (the one-workgroup plans, the walk, the pairs) must be in
+every substep's schedule because any substep may build. Ways that would work, none lossless-cheap here:
+CUDA graph conditional nodes (engine-cuda only; WebGPU has nothing like them); building on a fixed cadence
+with an exact single-launch fallback (a brute-force walk) for the substeps between; folding the post into
+the next substep's throttle step (saves 33 launches a frame, about 0.3 ms on pile8, and needs the post's
+inputs of the pass before saved per triangle). The throttle step and the post are each a triangle's own
+state machine each substep (bit for bit), so they stay.
+
+Task 3, the mountain (`tools/hoisted-detection/oversize-exempt.diff`, `RUBBLE_REPLAY_A2=2097152`): **a
+time-only bound, results differ** (the giant triangles are left out of the hoist's half only; the KEEP half
+still walks them on today's front): mountain20_t7 68.3 / 71.5 (-4.5 %; 7.4 builds a frame, 131 passes on
+today's front by the thrash rule), mountain20_t12 70.4 / 86.0 (-18.2 %, 6.6 builds a frame), mountain20_late
+70.4 / 79.4 (-11.3 %; 4.7 builds a frame, 186 thrash passes). `origin/claude/ghost-triangles` (d8539cc18)
+has the generator fix pushed (watcher beams kill a triangle once its part's fastenings are all gone; on the
+late states the longest live edge falls from 459 m to 2.5 m). To measure on regenerated states: merge it,
+regenerate the sedan (`vehicle_gen_rig sedan --out out/gen/sedan_new`, CPU), remake the mountain and derby
+states on the Mac (`run.sh --make mountain20_t7 mountain20_t12 derby20_t5`, `BIT_EXACT=0 run.sh --make
+mountain20_late`, under the GPU lock), `matrix.py --make-portable`, then `run.sh --cuda hoist` on them.
+
+Task 4: done (the giant-triangle mark above).
+
+The kept state (HEAD, group reference, giant mark), all 30 CUDA rows with the check on, on / off ms a frame:
+PASS, every row bit for bit; derby20_t5 54.0 / 59.1 (-8.7 %), mountain20_t2 32.2 / 36.1 (-10.6 %), clash32
+47.2 / 49.2 (-4.0 %), side 15.2 / 15.5 (-2.3 %), pile8_s -1.9 %, derby20_t2 -0.9 %, pile32 -0.5 %,
+mountain20_t7 0.0 %, mountain20_t12 0.0 %, pile8 +1.0 %, headon +0.9 %, barrier +1.4 %, pile2 +1.7 %,
+mountain20_late +2.3 %; rows without contact within +-0.4 %.
+
+Not run: Chrome module validation, `compile_cost.py`, `inline_budget.py`, `fanout.py` (they need the WGSL
+built locally; the engine target was deleted for disk), and every Mac rung (no default flip). `check.py`
+passes. The wgpu crates' compile (vehicle_lab, engine-world, the wasm `explicitAb2`, the tests) was not
+built: two remote builds of that selection ran past the 10-minute cap.
