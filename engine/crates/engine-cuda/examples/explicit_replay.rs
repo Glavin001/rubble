@@ -328,6 +328,13 @@ fn replay_perf_masks(x: &mut CudaExplicitBeams) -> u32 {
     let mut perf0 = x.planner_mut().perf_flags();
     let clear = env_u("RUBBLE_REPLAY_PERF_CLEAR", 0);
     let set = env_u("RUBBLE_REPLAY_PERF_SET", 0);
+    // (`RUBBLE_REPLAY_A2=MASK`: the second measurement word on both halves; time only,
+    // docs/measurements/car-step-depth.md.)
+    let a2 = env_u("RUBBLE_REPLAY_A2", 0);
+    if a2 != 0 {
+        x.planner_mut().set_ablation2(a2);
+        println!("replay measurement word {a2}");
+    }
     if clear | set != 0 {
         perf0 = (perf0 & !clear) | set;
         x.planner_mut().set_perf_flags(perf0);
