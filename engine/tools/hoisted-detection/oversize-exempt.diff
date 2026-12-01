@@ -1,0 +1,23 @@
+--- a/engine/slang/kernels/explicit_beams_fleet_track.slang
++++ b/engine/slang/kernels/explicit_beams_fleet_track.slang
+@@ -106,7 +106,7 @@
+     float3 p1 = gNodes[tn.y * 3u].xyz;
+     float3 p2 = gNodes[tn.z * 3u].xyz;
+     float3 ext = max(max(p0, p1), p2) - min(min(p0, p1), p2);
+-    if (!all(ext <= float3(FH_GIANT_M, FH_GIANT_M, FH_GIANT_M))) gAcc[fkAcc(v, FH_GIANT)].store(int(FH_TAG | gNext[fkCtl(FK_PASS)]));
++    if ((gP.beamOrderPad0 & 0x200000u) == 0u && !all(ext <= float3(FH_GIANT_M, FH_GIANT_M, FH_GIANT_M))) gAcc[fkAcc(v, FH_GIANT)].store(int(FH_TAG | gNext[fkCtl(FK_PASS)]));
+ }
+ bool fhCheckOn() { return (gP.beamOrderPad0 & FH_PAD_CHECK) != 0u && gP.vvTriPairs != 0u; }
+ float fhMargin()
+--- a/engine/slang/kernels/explicit_beams_fleet_keep.slang
++++ b/engine/slang/kernels/explicit_beams_fleet_keep.slang
+@@ -583,6 +583,9 @@
+     float3 ext = thi - tlo;
+     if (every && hoist && !(max(ext.x, max(ext.y, ext.z)) <= 16.0))
+     {
++        // (TIME-ONLY BOUND, RUBBLE_REPLAY_A2=2097152: the triangle left out, as if the generator
++        // had not made it. Results differ.)
++        if ((gP.beamOrderPad0 & 0x200000u) != 0u) return;
+         gAcc[fkAccCtl(2u)].max(1);
+         gNext[vvTriPairsAt(va) + 1u] = 0u;
+         return;

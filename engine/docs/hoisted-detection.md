@@ -374,9 +374,14 @@ mountain20_t7 -36 %, derby20_t5 -21 %.
 
 What is built (kernels `explicit_beams_fleet_hoist.slang` and the fh* parts of `_fleet_track.slang`,
 `_fleet_keep.slang`, `_fleet_plan.slang`, on the kept list's passes; host `explicit_plan/keep_pile.rs`):
-- Switch: callers' bit 31, bit 26 of the word after the beam order. The word's table, and compile-time
-  asserts that no two flags or pad uses share a bit, are in `keep_pile.rs`. Margin in bits 23..24 (0: 15 cm,
-  the default: faster than 10 cm on every row measured, half the builds); invariant check in bit 25.
+- Switch: since the merge of `claude/car-step-depth` (whose `PERF_OFFSETS_BY_TRI` took callers' bit 31 and pad
+  bit 27), the callers' **second** perf word: `PERF2_FLEET_HOIST` (bit 0; pad bit 26) and `PERF2_FLEET_KEEP_PILE`
+  (bit 1; pad bit 22). `FramePlanner::set_perf_flags2` / `perf_flags2`, `RUBBLE_PERF_FLAGS2`, `--ab-switch
+  perf2=MASK` (`hoist`, `keeppile` still work), the lab page's `perfFlags2` and `WebWorld.explicitAb2`
+  (`vehicle-lab-record.mjs --ab perf2=1`). The word's one table, and compile-time asserts that no two flags or
+  pad uses share a bit, are in `explicit_plan/carried.rs`. Margin in bits 23..24 (0: 15 cm, the default:
+  faster than 10 cm on every row measured, half the builds); invariant check in bit 25. After the merge and the
+  move: all 30 CUDA matrix rows bit for bit with the check on (`ENGINE_CUDA_FMAD=0`, commit d5e9294bc).
 - Build: a pair is kept within base + M of the triangle's raw box. Each node's slack is a third of its
   smallest room in the shell (base + M .. base + 2M), 2M/3 with none. Per-owner regions (FK_CAP pairs), so a
   build of some groups leaves the others' lists in place.

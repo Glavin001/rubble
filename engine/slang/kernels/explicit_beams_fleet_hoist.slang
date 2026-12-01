@@ -111,16 +111,20 @@ uint fhDecide(uint lane, uint total)
     {
         uint g = fhGroup(v);
         if (gAcc[fkAcc(v, FH_STALE)].load() != 0 || !fhListed(v)) gAcc[fhGroupAt(g, 7u)].store(1);
+        // (A giant triangle in its last throttle step, fhGiant.)
+        if (gAcc[fkAcc(v, FH_GIANT)].load() == int(FH_TAG | gNext[fkCtl(FK_PASS)])) gAcc[fhGroupAt(g, 6u)].store(1);
         for (uint k = 0u; k < 3u; k++) gAcc[fhGroupAt(g, k)].add(gAcc[fkAcc(v, FH_SUM + k)].load());
         gAcc[fhGroupAt(g, 3u)].add(int(fkSampled(v)));
     }
     if (lane == 0u) gsUniformOpen = 0u;
     sync();
     bool any = false;
+    bool giant = false;
     for (uint v = lane, vStop = EB_END(1054, v, nv, LANES); v < vStop; v += LANES)
     {
         uint g = fhGroup(v);
         bool build = total != 0u && gAcc[fhGroupAt(g, 7u)].load() != 0;
+        if (build && gAcc[fhGroupAt(g, 6u)].load() != 0) giant = true;
         gAcc[fkAcc(v, FH_BUILT)].store(build ? 1 : 0);
         float3 r = float3(0.0, 0.0, 0.0);
         int c = gAcc[fhGroupAt(g, 3u)].load();
@@ -135,15 +139,21 @@ uint fhDecide(uint lane, uint total)
         gNext[m + 1u] = rb.y;
         gNext[m + 2u] = rb.z;
         for (uint k = 0u; k < 3u; k++) gAcc[fkAcc(v, FH_SUM + k)].store(0);
-        if (build)
-        {
-            gAcc[fkAcc(v, FH_STALE)].store(0);
-            any = true;
-        }
+        if (build) any = true;
     }
     if (any) gsUniformOpen = 1u;
     sync();
-    uint mode = splitUniform(lane, total == 0u ? FK_OFF : (gsUniformOpen != 0u ? FK_BUILD : FK_REUSE));
+    // (A stale group with a giant triangle: today's front this pass for every group, nothing built
+    // and every stale mark kept (a build's section clears its vehicles'), so the pass costs today's
+    // front and no build that would end past its room; seen again each pass. A choice of path.)
+    if (giant) gsUniformOpen = 2u;
+    sync();
+    uint open = splitUniform(lane, gsUniformOpen);
+    if (open == 2u)
+    {
+        for (uint v = lane, vStop = EB_END(1060, v, nv, LANES); v < vStop; v += LANES) gAcc[fkAcc(v, FH_BUILT)].store(0);
+    }
+    uint mode = splitUniform(lane, total == 0u || open == 2u ? FK_OFF : (open != 0u ? FK_BUILD : FK_REUSE));
     if (lane == 0u)
     {
         gNext[fkCtl(FK_PASS)] += 1u;

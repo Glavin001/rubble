@@ -314,6 +314,8 @@ uint fkDecide(uint lane, bool untracked, uint total)
         for (uint v = lane, vStop = EB_END(372, v, nv, LANES); v < vStop; v += LANES)
         {
             if (hoist && !fhRebuilt(v)) continue;
+            // (PERF_FLEET_HOIST: its stale mark, which fhDecide keeps until a build.)
+            if (hoist) gAcc[fkAcc(v, FH_STALE)].store(0);
             uint n = 0u;
             uint at = fkCoverAt(v, 0u);
             uint most = fkCoverMost();
@@ -685,6 +687,8 @@ void fleetFront(uint tid, uint word)
             if (flVehicleOn(va))
             {
                 flTriangle(va, tid, flParity(va, s));
+                // (PERF_FLEET_HOIST: a giant triangle marks its owner, fhDecide.)
+                if (fhOn()) fhGiant(va, tid);
                 // (A listed triangle over the cells, in a pass that walks: marked and into
                 // the fleet's list of big triangles, flWalkBig's threads.)
                 if (flWalkBox() && mode == FK_OFF && gNext[fkListed(tid)] != 0u && flBigHint(tid, va))
