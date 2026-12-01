@@ -1538,9 +1538,15 @@ impl ExplicitBeamsGpu {
             }
             // The split group path's: ahead for edge contact or contact offsets (`group`, minutes cold).
             let (edge, offs) = (vehicles.iter().any(|v| v.edge_contact), vehicles.iter().any(|v| !v.contact_offset.is_empty()));
-            // (The contact-order options' module ahead only when RUBBLE_CONTACT_ORDER asks for one.)
+            // (The levels in one pass, the default: its module ahead where the levels-once
+            // module was, which stays in the background for RUBBLE_CONTACT_ORDER=off.)
             let order = plan::contact_order_default() != 0;
-            let ahead = |w| if w == "edges" { edge } else if w == "grouporder" { order } else { (edge || offs) && matches!(w, "member" | "tests" | "group" | "groupbegin" | "grouplevels" | "grouplv") };
+            let ahead = |w| match w {
+                "edges" => edge,
+                "grouporder" => order && (edge || offs),
+                "grouplevels" => !order && (edge || offs),
+                _ => (edge || offs) && matches!(w, "member" | "tests" | "group" | "groupbegin" | "grouplv"),
+            };
             for (which, entry) in [
                 ("member", SPLIT_MEMBER_ENTRY),
                 ("group", SPLIT_GROUP_ENTRY),
@@ -1658,8 +1664,12 @@ impl ExplicitBeamsGpu {
             if s.entry == SPLIT_GROUP_ENTRY {
                 s.deferred = !edge;
             } else if s.module.contains("grouporder") {
-                // (The contact-order options' module: ahead only when asked for.)
+                // (The levels in one pass: ahead when on, the default; else in the background.)
                 s.deferred = plan::contact_order_default() == 0;
+            } else if s.module.contains("grouplevels") {
+                // (The levels-once module with its rounds: the background when the one-pass
+                // module replaces it.)
+                s.deferred = plan::contact_order_default() != 0;
             } else if ahead.iter().any(|m| s.module.starts_with(m)) {
                 s.deferred = false;
             } else if fallback.contains(&s.label) && !s.deferred {

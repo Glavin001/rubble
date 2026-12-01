@@ -189,7 +189,7 @@ default module's WGSL compared byte for byte with the build before (447 of 447 t
 
 ## The default commit
 
-The last commit of the branch makes the levels in one pass the default where the levels-once
+**Applied** in the branch's last commit ("Default: the levels in one pass"). It makes the levels in one pass the default where the levels-once
 module runs (`contact_order_default()` is chain unless `RUBBLE_CONTACT_ORDER=off`; the
 grouporder module ahead in a browser where grouplevels was; the lab's checkbox checked). No
 pin changes: the results are bit for bit. A cleaner long-term form (the one-pass levels in

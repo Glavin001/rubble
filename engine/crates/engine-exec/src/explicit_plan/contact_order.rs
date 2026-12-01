@@ -19,7 +19,8 @@ pub fn contact_order_from(s: &str) -> Option<u32> {
     }
 }
 
-/// [`contact_order_from`] of `RUBBLE_CONTACT_ORDER` (unset or unknown: 0, the rounds).
+/// [`contact_order_from`] of `RUBBLE_CONTACT_ORDER`: the levels in one pass by default
+/// (bit for bit with the rounds; contact-order-options.md, "Decision"); `off` the rounds.
 pub fn contact_order_default() -> u32 {
-    std::env::var("RUBBLE_CONTACT_ORDER").ok().and_then(|v| contact_order_from(&v)).unwrap_or(0)
+    std::env::var("RUBBLE_CONTACT_ORDER").ok().and_then(|v| contact_order_from(&v)).unwrap_or(CONTACT_ORDER_CHAIN)
 }
