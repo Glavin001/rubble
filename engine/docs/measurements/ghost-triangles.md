@@ -175,7 +175,13 @@ triangles is live under the fixed rule. What broke on those cars (GPU diagnosis)
 groups (54, 56, 58, 60) and half-shafts (105, 106), and the fender and hood fastenings.
 
 Old car, the spike state, Mac (Metal, fast arithmetic, Chrome's schedule, 8 frames of 34
-steps): 40.9 ms a frame median (40.1-48.0). The fixed car on the same state: queued (see "Not run").
+steps): 40.9 ms a frame median (40.1-48.0). The fixed car cannot be replayed on the old car's saved states on the GPU: its watcher
+records lengthen every vehicle's beam range (the old snapshot's beams land on the wrong
+records), and a watcher learns of a group's break only in the step it fires, which a
+restored state does not replay. A GPU replay attempted (`out/ghost/bound_cars20_t25.42_new.log`)
+is invalid for both reasons and is not reported; the offline table above is the comparison
+on the same state, and the fixed car's own states are made from the start (`mountain20_late`,
+queued).
 
 ### The lab's mountain to 30 s (Mac, wgpu, bit-exact)
 
@@ -242,7 +248,7 @@ A generator change invalidates what was made from the old car:
 | other generated designs | `__mods/<design>_new`, `out/gen/*` | regenerate |
 | scenario-matrix states | `out/scenario-matrix/*.fx` | `run.sh --make` |
 | portable fixtures (CUDA) | `out/scenario-matrix/portable/*.pfx` (they carry the car's static records) | `matrix.py --make-portable` |
-| fast-check fixtures | `out/fixtures/cars*_t*.fx` | `fast-check.sh --make` (old ones still replay: their static records come from the run's car, but their trajectories are the old car's) |
+| fast-check fixtures | `out/fixtures/cars*_t*.fx` | `fast-check.sh --make` (old ones do not replay with the fixed car: the watchers lengthen every vehicle's beam range, and a watcher only learns of group breaks it sees fire) |
 | the mountain spike states | `out/m20/fx`, `mountain20_late` | `BIT_EXACT=0 run.sh --make mountain20_late` |
 | Chrome A/B fixtures, vehicle-sleep fixtures | `out/chrome-ab/`, `tools/vehicle-sleep/*` states | remake when used |
 
