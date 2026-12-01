@@ -382,3 +382,71 @@ Ownership: items 2–5 are in the kept list's code (`pairReuseTrack` and `pairRe
 switch already built (`hit_roles` / the self split's rest). Recommended order for an
 implementer: 1 (exists; a Chrome A/B), 2 (small, lossless, bit for bit by construction), 4 (the
 largest; needs its validity proof as §7.4 of the at-rest doc did for the near list), 3, 5.
+
+## 9. §8.4's items 1, 2 and 4 tried (2026-12-01): none is kept
+
+Rows: the CUDA matrix on 29 rows (the 12 defaults, `apart1/2/4/8/32`, `clash2/8/32`,
+`mountain20_t2/t7/t12`, `derby20_t2/t5`, `pole`, `wall_s`, `bricks_s`, `pile8_s`), T4,
+`ENGINE_CUDA_FMAD=0`, 8 containers.
+
+### 9.1 `PERF_SELF_HITS_LOCAL` (item 1): never engages on the generated sedan
+
+`run.sh --cuda perf=33554432`, 29 rows: PASS, every row bit for bit, every row within ±1.0 %
+(`pile8` +0.9 %, `headon` −0.9 %, `side` −0.9 %, the 20-car rows −0.7 to +0.3 %). The member
+kernel (step and rest, `PROFILE_SPLIT`): `pile8` 12.680 on / 12.678 off ms a frame, `pile32`
+22.83 / 22.84. It does nothing to the hits' 58.7 µs because it never runs: `selfHitsLocalOn`
+needs `hitRolesOn(v)`, i.e. `selfResidual(v)`, a two-body **and** dissipative vehicle, and the
+generated sedan is neither (its JBeam carries no `rubble_two_body_contact` and no dissipative
+flag; the authoring code sets two-body only for the two-tier authored car). §8.36 measured it
+on the sedan of that time; its reason for staying off (a Chrome gain inside the runs' spread)
+is moot: on today's car the switch is inert. Not flipped; by the owner's rule a candidate for
+removal (the coordinator's call: the code still serves authored two-body dissipative cars).
+The hit slot map does not follow (it lives inside the same local path).
+
+What the 58.7 µs is instead (from the code): the generated sedan's self hits follow RoR's
+order (the one-body rule), so `selfApply` resolves them in rounds (`selfRound`, up to 32, a
+barrier each): a hit is computed once every earlier hit (smaller key) on any of its nodes is
+done, and each lane scans every hit of the step to find them (O(hits²) work a round). That is
+a dependency-depth structure inside the hits; its depth is the longest chain of hits sharing
+nodes. Next measurement (not run): rounds a step and the chain length in `pile8`.
+
+### 9.2 List tracking with banked maxima (item 2): bit for bit, no gain; removed
+
+Built as `memberTrackBanked` / `memberTrackFold` (each lane's eight keys into bank lane % 16
+of a 128-word workgroup array cleared at the step's start; lane 0 folds the banks into the
+list's words before `pairReuseDecide`), with `pairReuseTrack` split into `pairReuseTrackKeys`
+plus its old atomics (the only edit in `explicit_beams_pieces.slang`). No subgroup
+operations: our WGSL route uses none, and the banks compile on all three backends (Chrome
+validated all 162 modules; the member modules at 32,136 of 32,768 bytes of workgroup
+storage). Two-build A/B (`run.sh --cuda --base 6b3343551`, 29 rows): PASS, every row bit for
+bit, every row within ±0.3 % (`pile8` 21.700 / 21.712, `pile32` 103.04 / 103.00). So §8.1's
++12 µs for "tracking twice" is the tracking's device loads (each node's build record,
+position and velocity), not its contended atomics. Removed (not committed): the patch is
+`tools/car-step-depth/track-banks.diff`.
+
+### 9.3 The tested list kept when nothing is throttled (item 4): proved, bounded, not built
+
+Condition. `triangleFinish` (explicit_beams_beam_phase.slang) with `throttleCap = 0` (the
+vehicle's `FLAG_NO_THROTTLE`, from `triangle_throttle` off, as on the generated sedan): when
+the stored `wait ≤ 0` the else branch runs; `idle > 0` sets `wait = min(idle, 12)`, `idle =
+0`, then `wait = th.w ? −20000 : min(wait + 1, 0)`; so the result is `wait ≤ 0`, `idle = 0`,
+and the triangle is tested. A pending reset stores 0 and also tests it. By induction every
+later step tests it. The only way a no-throttle triangle is skipped is a stored `wait > 0`,
+which no kernel writes for it and the host uploads only from a CPU state with the throttle on
+(the CPU's cap is the same 0). So **"every triangle is tested" holds exactly when the vehicle
+has no throttle and no triangle's stored `wait` is above 0**; then the rebuilt list is the
+whole triangle range every step (in the atomics' order, which never mattered: results are bit
+for bit across runs). Measured on every row of §8.2: 574 of 574 tested, 0 changes.
+
+Bound. Building the list is ≤ 3 µs a substep on the T4 (§8.1, doing it twice), ≤ 1–2 % of
+the member step, and `triangleFinish` must still run (it writes the throttle and clears the
+hit mark). Under the 2 % line, and exactness needs a host-side guarantee about the uploaded
+throttle state: not built.
+
+### 9.4 With 1, 2 and 4 together
+
+All three are neutral on CUDA (1 and 2 measured, 4 bounded at ≤ 3 µs), so `pile8` and
+`pile32` stay at today's 21.7 / 103.0 ms a frame (T4), and a pile's ≈ 120 µs a substep of
+self-collision (Mac) is unchanged by part: in-step phase ≈ 15–20 (of which the tracking's
+loads ≈ 12 on the T4), walk ≈ 19, pairs ≈ 25.5, hits ≈ 58.7. The largest part, the hits, is
+RoR order's rounds (§9.1); the next lever after it is fewer builds (the per-pair trigger).
