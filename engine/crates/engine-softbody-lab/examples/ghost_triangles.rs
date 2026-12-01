@@ -69,6 +69,49 @@ fn print_audit(s: &ExplicitBeams, all: bool, nm: &dyn Fn(u32) -> String) {
     }
 }
 
+/// `--tear GROUP VX,VY,VZ SECS`: on the CPU reference, every node of node group GROUP (a
+/// part: `sedan_wheel_FL`, `sedan_hood`) thrown at the velocity (m/s) at spawn, then SECS
+/// of frames: every 0.1 s the longest live collision triangle edge, the live triangles
+/// past twice their spawn length (a detector), the dead ones and the broken beams.
+fn tear(mut s: ExplicitBeams, parts: &[String], spec: &[String]) -> Result<(), String> {
+    let group = spec.first().ok_or("--tear GROUP VX,VY,VZ SECS")?;
+    let v: Vec<f32> = spec.get(1).ok_or("--tear: a velocity")?.split(',').filter_map(|x| x.parse().ok()).collect();
+    let secs: f32 = spec.get(2).and_then(|x| x.parse().ok()).unwrap_or(2.0);
+    let vel = glam::Vec3::new(v[0], v[1], v[2]);
+    let mut n = 0;
+    for (i, p) in parts.iter().enumerate() {
+        if p == group {
+            s.nodes[i].vel = vel;
+            n += 1;
+        }
+    }
+    let rest: Vec<f32> = s.triangles.iter().map(|t| longest(&s, t.nodes)).collect();
+    println!("tear: {n} nodes of {group} at {vel:?} m/s");
+    for k in 0..=(secs * 10.0).round() as u32 {
+        if k > 0 {
+            for _ in 0..6 {
+                s.frame();
+            }
+        }
+        let live: Vec<usize> = (0..s.triangles.len()).filter(|&t| !s.tri_dead.get(t).copied().unwrap_or(false)).collect();
+        let (e, worst) = live.iter().map(|&t| (longest(&s, s.triangles[t].nodes), t)).fold((0.0f32, 0), |a, b| if b.0 > a.0 { b } else { a });
+        let past = live.iter().filter(|&&t| longest(&s, s.triangles[t].nodes) > 2.0 * rest[t]).count();
+        let hash = s.nodes.iter().fold(0u32, |h, n| h.rotate_left(5) ^ n.pos.x.to_bits() ^ n.pos.y.to_bits().rotate_left(11) ^ n.pos.z.to_bits().rotate_left(22));
+        println!(
+            "  t {:.1}: longest live edge {e:.2} m (tri {worst}), live past 2x rest {past}, dead {}, broken beams {}, positions {hash:08x}",
+            k as f32 * 0.1,
+            s.triangles.len() - live.len(),
+            s.beams.iter().filter(|b| b.broken).count()
+        );
+    }
+    Ok(())
+}
+
+fn longest(s: &ExplicitBeams, n: [u32; 3]) -> f32 {
+    let q = n.map(|i| s.nodes[i as usize].pos);
+    (q[0] - q[1]).length().max((q[1] - q[2]).length()).max((q[2] - q[0]).length())
+}
+
 fn main() -> Result<(), String> {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let src = a
@@ -170,6 +213,9 @@ fn main() -> Result<(), String> {
     // of broken units, the samples where a triangle outlives its nodes' separation (ghost)
     // or dies by a condition while they are joined (early).
     print_audit(&s, all, &nm);
+    if let Some(i) = a.iter().position(|x| x == "--tear") {
+        return tear(s, &parts, &a[i + 1..]);
+    }
     // `--json FILE`: the graph (nodes and parts, beams, triangles and their kills) for
     // offline cut analysis.
     if let Some(i) = a.iter().position(|x| x == "--json") {
