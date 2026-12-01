@@ -169,6 +169,7 @@ impl ExplicitBeams {
 pub fn assert_cpu_only(vehicles: &[ExplicitBeams]) {
     crate::explicit_crush::assert_cpu_only(vehicles);
     crate::explicit_bar::assert_cpu_only(vehicles);
+    crate::explicit_relax::assert_cpu_only(vehicles);
     for (i, v) in vehicles.iter().enumerate() {
         let on = v.budgeted_shift || v.weighted_split || v.static_guard;
         assert!(!on, "explicit vehicles: vehicle {i} has a wall-contact switch on (budgeted_shift {}, weighted_split {}, static_guard {}; engine-softbody explicit_shift.rs, explicit_guard.rs): they run on the CPU reference only, no GPU kernel implements them yet", v.budgeted_shift, v.weighted_split, v.static_guard);

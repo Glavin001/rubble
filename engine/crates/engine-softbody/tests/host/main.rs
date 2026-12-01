@@ -16,6 +16,7 @@ mod explicit_oracle;
 mod explicit_rigid;
 mod explicit_shapes;
 mod explicit_bar;
+mod explicit_relax;
 mod explicit_shift;
 mod explicit_surface;
 mod explicit_surface_cast;

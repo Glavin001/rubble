@@ -28,6 +28,7 @@ pub mod explicit_debris;
 pub mod explicit_drive;
 pub mod explicit_bar;
 pub mod explicit_guard;
+pub mod explicit_relax;
 pub mod explicit_crush;
 pub mod explicit_jbeam_ext;
 pub mod explicit_ref;

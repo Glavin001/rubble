@@ -1066,13 +1066,12 @@ pub struct ExplicitBeams {
     pub series_bar: bool,
     /// [`crate::explicit_shift::node_stiffness`], made at its first use.
     pub shift_stiffness: Vec<f32>,
-    /// The ground position steps the last node pass applied (m up, per node; empty
-    /// without [`Self::dissipative_contact`]).
+    /// The ground position steps the last node pass applied (m up, per node; empty without [`Self::dissipative_contact`]).
     pub ground_lift: Vec<f32>,
-    /// RoR's rule that a beam's strength falls by k × its plastic stretch (true,
-    /// the RoR profile and the solver's JBeam rule until §36). The BeamNG profile:
-    /// false (BeamNG documents no such rule; its `deformLimitStress` and deform
-    /// limits are the documented plastic caps).
+    /// A yielded beam's unloading ([`crate::explicit_relax`]; a measurement, off by default).
+    pub relax: crate::explicit_relax::Relax,
+    /// RoR's rule that a beam's strength falls by k × its plastic stretch (true, the RoR profile and the solver's JBeam rule until §36).
+    /// The BeamNG profile: false (BeamNG documents no such rule; its `deformLimitStress` and deform limits are the documented plastic caps).
     pub plastic_strength_drop: bool,
     /// The friction law's exponentials exact ([`exact_exp`], [`exact_pow`]) in
     /// ground, static-shape, self- and vehicle contact (the BeamNG profile, §36).
@@ -1799,6 +1798,7 @@ impl ExplicitBeams {
             series_bar: crate::explicit_bar::series_default(),
             shift_stiffness: Vec::new(),
             ground_lift: Vec::new(),
+            relax: crate::explicit_relax::Relax::from_env(),
             plastic_strength_drop: true,
             exact_friction: false,
             contact_acc: Vec::new(),
@@ -4260,6 +4260,7 @@ impl ExplicitBeams {
                     cascade = beam.group > 0;
                 }
             }
+            self.relax.step(j, self.beams[j].rest, out.e, &mut beam);
             self.beams[j] = beam;
             if slopes && !beam.broken && beam.kind.is_jbeam() {
                 self.damp_slopes[j] = out.slope;

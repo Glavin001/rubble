@@ -243,17 +243,53 @@ bumper beam's bolts 3.7, the engine's mounts 3.5 on springs that reach their yie
 stretch, the steering rack 2.4, the cover's clips 2.0, the subframe 1.7), the body's structure
 12.7 (the cabin 7.2, the front 5.3), braces, panels, hinges, latches and stops 6.7.
 
-**So the remap that is missing is the elastic return, not the strength.** Two ways, measured
-or bounded:
+**So the remap that is missing is the elastic return, not the strength.** Two ways, both measured
+on the Camry at the tests' mass (one run each; every other switch on):
 
-| | what | expected restitution | cost |
-|---|---|---|---|
-| A | converter: mounts as the real hardware (a hub link that yields at its arm's buckling force; an engine mount with its rubber's 10-15 mm of travel and then its bracket; the bumper beam's bolts at the crash can) | about 0.15 (an earlier build measured 0.146 with the bumper and stop fixes, `fe-import-camry-nhtsa.md` §2.3); inside the published 0.13-0.20 the trade-off rules cite | converter work only, no engine change |
-| B | engine: a yielded beam returns only its steel's share of its elastic energy (its excess stretch relaxes into permanent set while it unloads; a time-dependent law, so no stiffness is added and the step stays stable) | 0.06-0.10 in principle: the tests' value | a new beam law: CPU reference, kernels, the scenario matrix, every car's crash numbers move; the owner's decision |
+| | crush (m) | max crush (ms) | restitution (COM) | elastic at max crush (kJ) |
+|---|---|---|---|---|
+| NHTSA 8545 / 7520 | 0.663 / 0.685 | 71 / 76 | 0.095 / 0.057 | |
+| as converted | 0.649 | 67 | 0.228 | 40.6 |
+| A, bounded: every front mount's yield × 0.3 (`fe_crash_audit --part-yield`) | (not read) | 82 | 0.189 | 21.9 |
+| B, r 0.5, α 0.5 | 0.649 | 68 | 0.211 | 39.2 |
+| B, r 0.8, α 0.5 | 0.650 | 68.5 | 0.200 | 38.6 |
+| B, r 0.8, α 0.8 | 0.651 | 71 | 0.172 | 33.3 |
+| B, r 0.9, α 0.9 | 0.656 | 74 | 0.156 | 24.8 |
+| B, r 1.0, α 0.9 | 0.657 | 73.5 | 0.147 | 24.6 |
 
-Not options: lower yields (the forces are the real sections'), more damping (measured: ×0 and ×2
+**A, the converter's mounts as the real hardware, is a weak lever.** Its bound (mounts that hold
+0.3 of their force, so about a third of their energy) takes restitution to 0.19 only, and the
+front then stops 15 ms late. Done properly (the same force on a stiffer or shorter-travel mount)
+it would keep the timing and gain about as little. Not pursued.
+
+**B, a yielded beam's unloading** (`explicit_relax.rs`, `RUBBLE_YIELD_RELAX=r,alpha`; a
+measurement on the CPU reference, off by default, a GPU upload with it on is refused). A beam
+that has yielded and then unloads below α of its yield force turns the share r of its elastic
+stretch into permanent set, once. It gives back (1 − r)² of what it held; a beam that never
+yielded is never touched, and while a beam stays at its yield force nothing changes, so the
+crush force is the section's. r stands for the softness: steel would return 1/s of the lattice's
+energy (s 24-76), so (1 − r)² = 1/s gives r 0.80-0.89. At r 0.9, α 0.9 all three numbers move
+toward the tests together: 0.656 m, 74 ms, 0.156. What is left of the rebound is in beams that
+never yield (at maximum crush still 24.8 kJ: mounts 9.7, the body's structure 11.2), which the
+rule does not touch by design: an elastic beam that took a set would ratchet under any load cycle.
+
+The five cars at their own mass with r 0.9, α 0.9 (`crash_ref`, four runs, medians; without the
+rule in brackets): Camry 0.62 m, 60 ms, 0.18 (53 ms, 0.25); Yaris 0.71, 76, 0.20 (0.69, 74, 0.28);
+Taurus 0.84, 88, 0.13 (0.83, 79, 0.18); Rogue 0.77, 57, 0.19 (0.76, 55, 0.24); Silverado 0.71, 79,
+0.09 (0.70, 73, 0.12). The Camry at the tests' mass by the table's measures: 0.67 m, 74 ms, 0.18.
+No energy created on the Camry, Taurus, Rogue and Silverado (0 J, four runs each). The Yaris
+shows 0.7-1.8 J in one step at a wheel's landing (408-418 ms) in the synchronised measure, with
+the bar's switch on or off; the plain total and the 4 ms samples show none. A damper engaging
+at a landing is a force step the half-step estimate misreads by about ½ ΔF v h, which is that
+size; not traced further, so it stands as open. With the rule on one existing host test reads
+outside its bound (`box_of_known_mass_takes_the_momentum_exchange_physics_predicts`: a 3.8 t car
+into a 4 t free box is still pushing when the test ends, box 5.64 m/s, car 6.00, common speed
+5.82; the momentum balance holds); the other 210 pass.
+
+Not options: lower yields (the forces are the real sections'), more damping (measured: × 0 and × 2
 change restitution by 0.005; beam damping acts at the nodes' kHz, the rebound takes 30 ms), or
-contact that absorbs (AGENTS.md).
+contact that absorbs (AGENTS.md). Adopting B (a profile, the kernels, every car's crash numbers)
+is the owner's decision; until then it is a measurement.
 
 ## Hard constraints (owner's)
 
