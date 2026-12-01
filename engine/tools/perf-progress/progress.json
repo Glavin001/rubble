@@ -229,8 +229,8 @@
   ],
   [
    "Levels-once for cars with contact offsets",
-   "finishing",
-   "PR #176; flip commit ready; Chrome pairs and probes still queued",
+   "kept",
+   "PR #176; on by default",
    "32-car pile 57.4 → 36.9 ms (Mac), 103 → 75 (CUDA). Chrome, same run both sides: 20 cars median 31.6 → 27.5, 32 cars 38.4 → 32.7, derby 8 21.0 → 18.4. Native 40 s runs end identical. Open: 8 cars in Chrome +0.13–0.25 ms in one run. All 7 default-path suites pass with it on; fast-arithmetic head-on test: on vs off 0.000 mm"
   ],
   [
@@ -260,8 +260,8 @@
   [
    "Solo kernel for lone cars (unsplit hosts)",
    "finishing",
-   "PR #173; Opus agent: full ladder, CUDA timing, then on by default",
-   "64 cars apart 1.99 → 1.45 ms on native Metal (−27 %)"
+   "PR #173; redesigned to act only when no car pair exists; Mac rungs queued",
+   "CUDA, 16 rows bit for bit both orders: 2 cars apart 32.1 → 13.4 ms, 8 apart 34.1 → 16.3, 64 apart 105 → 75, 256 apart 389 → 301; mixed fleets and contact rows equal (the first design made mixed fleets 18–20 % slower). Chrome gain is on World pages with 2+ cars, not the lab"
   ],
   [
    "Per-dispatch timing inside Chrome",
@@ -337,9 +337,9 @@
   ],
   [
    "Detection hoisted out of the substep loop",
-   "running",
-   "step 1 built, lossless, off; far from its bound; Opus agent continuing",
-   "Bound on CUDA: 8-car pile −23 %, 32-car pile −28 %, 20-car mountain −36 %, derby 20 −21 %. Built so far (20 rows bit for bit): derby 20 −8.8 %, 32 head-on cars −4.3 %, 32-car pile −0.4 %, 8-car pile +1.0 %, late mountain +4.6 %. Misses because its trigger rebuilds 17 times a frame where ~6 would do, quiet passes still launch everything, and ghost triangles void every build on the mountain"
+   "parked",
+   "lossless on 30 CUDA rows, off; stopped at the 10 % rule; on its own branch",
+   "Built against the bound: derby 20 −8.7 % (bound −21 %), 20-car mountain at 2 s −10.6 %, 32 head-on cars −4.0 %, 8-car pile +1.0 % (−23 %), 32-car pile −0.5 % (−28 %). Today's kept list already reuses on most passes; what remains on the 8-car pile is 238 launches a frame for 5.0 ms, and a quiet pass cannot drop its launches without the GPU skipping them"
   ],
   [
    "First-load peaks; the gate checks self-collision, the car and late moments",
@@ -400,6 +400,12 @@
    "running",
    "Opus agent",
    "The ring rows above were measured on the authored sedan at low resolution, the page's only built-in car; the generated sedan is being added and measured"
+  ],
+  [
+   "Substep as dependency stages: do independent dispatches overlap?",
+   "running",
+   "Opus agent; measurement on CUDA",
+   "Hypothesis from four studies: the frame is dispatches-with-work × a ~20 µs fixed start-up × 34 substeps. To be measured with CUDA streams before anything is built"
   ]
  ]
 }
