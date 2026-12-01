@@ -120,7 +120,7 @@ Real lids measure 17.7–41.5 Hz.
   - **Result:** overlap 1,256 L → 98 L.
   - **The lint had missed it,** because its coverage rule ignored front and rear faces. **Check every face.**
 - **(Measurement) Seam bridges must not die with one bolt.** Tying each to its nearest bolt killed 19 bridges when a single bolt broke.
-  - **Open:** a triangle should die only when its part has really separated. That needs more than one break group per triangle.
+  - **Done (2026-12-01, §30):** a triangle dies when its part has really separated (all of a cut's fastenings), through Rubble's `rubbleDetach` (spec §18.5).
 - **(Measurement) Light contact-only nodes plus surface contact can blow up.** Pole-lane nodes of 0.15 kg, used as triangle corners, injected 3.7e29 J in the side-pole test (known-bugs S1). Generated cars use no lanes.
 - **(Measurement) Remaining engine-side gaps:**
   - vehicle contact is node against triangle only (about 30 node entries per car came through a live triangle, and edges cross);
@@ -1239,6 +1239,8 @@ Full account: [beam-yield-law.md](beam-yield-law.md) §9 (`front_fold`, `tools/b
 
 ## Changelog
 
+- 2026-12-01: section 30, ghost triangles (rubbleDetach: a triangle dies when its part comes off).
+
 - 2026-11-27: section 28, the lattice rail buckles before it folds (measured mode by mode; content does not reach it).
 - 2026-11-27: section 27, the front load path read off the Camry and built behind one switch (measured; the cells turn; off).
 - 2026-11-27: section 26, the crash box as a closed cell (built, measured: it still turns; the six rules again; stroke options; defaults).
@@ -1346,3 +1348,44 @@ Full account: [beam-yield-law.md](beam-yield-law.md) §9 (`front_fold`, `tools/b
   177) and S13 (2 runs, 67-74 J against 57), and one car of S08's two turns the other way in 1
   of 8 runs with edge contact and 2 of 8 with continuous (`engine/docs/crash-reference.md`,
   "Currently failing").
+
+## 30. Ghost triangles: a collision triangle dies when the structure it stands for comes apart (2026-12-01, `claude/ghost-triangles`)
+
+- **(Measurement) The fault.** 94 of the generated sedan's 574 collision triangles could
+  outlive the separation of their nodes' parts (static analysis of the loaded car, the
+  `ghost_triangles` example; police sedan 94, wagon 91, Mach 1 67, 4x4 71). They are the
+  rigger's skin-closing triangles across parts: the closed underside and hole caps joined to
+  the wheels' tyre-front nodes (tris 98-123, 152, 153: a wheel's only fastening to its hub is
+  its wheel group), and the seam bridges and zipper triangles between hood, fenders, front
+  bumper and body, and rear bumper and body (bridges shipped with no break group, §4). Their
+  cross-part sides have no beam (only `JbeamAeroTri` records, k = 0) or a SUPPORT beam that
+  breaks only at about 100 times its length. On the mountain a torn-off wheel dragged them
+  40-363 m across the pile: invisible sheets other cars' nodes collided with, and the 20-car
+  run's 270-306 ms steps (`measurements/mountain20-spikes.md`).
+- **(Decision) The rule, in the generator.** Every collision triangle on two or more parts
+  whose own kill list does not already cover its separation carries `rubbleDetach` (spec
+  §18.5): it dies when a part it stands on has come off, that is when **every** fastening of
+  a cut between that part and the body has let go (a hood: both hinges and both latches; a
+  wheel: its wheel group, or with its hub, the hub's four suspension groups). Computed on the
+  car as loaded (`engine_softbody::explicit_tri_detach`: components of the beams that pull and
+  never break, units of what breaks at once, the minimal cuts of sets of up to 3 components).
+  `RIG_TRI_DETACH=0`: as before.
+- **Why not the alternatives.** One group per triangle (JBeam's rule) kills a bridge with one
+  bolt while the cover stays on and reopens the skin (§4): a gap in intact structure that
+  contact cannot cover. A triangle killed past a stretch ratio is a non-physical failsafe (it
+  may detect, never decide). Dropping the cross-part triangles reopens the seams (the
+  `collision_skin_open_edges` ratchet). Beams on the cross-part sides change the intact car's
+  stiffness. All-of conditions say exactly "the part has come off", needed an engine feature
+  JBeam lacks, and change nothing while the car holds together.
+- **(Measurement) What it changes.** The triangles, their order, the beams and the open edges
+  (172) are the same; an intact car runs bit for bit as before (CPU reference, 3 s: the same
+  position hash). A thrown-off wheel's 9-10 underside triangles die at once instead of
+  stretching to 99-104 m in 3 s; a hood, fender, rear bumper or door that stays on gives the
+  same run bit for bit. The audit (3,000 random damage sets): ghosts 94 triangles in 61,866
+  samples, now 28 in 2,162 (only assemblies of four or more parts coming off as one, which the
+  rule does not follow), and never a triangle killed while its nodes are still joined.
+- **(Cost)** The kernels' `triangleDead` reads the record (compile cost predicted +1.7 % in
+  all); the run-time measurements are in `measurements/ghost-triangles.md`.
+- **Tests:** `engine-softbody` host `tri_detach`; `engine-softbody-authoring`
+  `ghost_triangles` (every generated design: the loaded conditions are the rule's, no early
+  death, the sedan's ghost samples a ratchet).

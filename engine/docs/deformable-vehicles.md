@@ -71,7 +71,7 @@ Beam kinds, each a named rule in the solver:
 | Rails and slidenodes | Sliding mechanisms | A node held on a rail |
 
 ### Triangles
-Triangles stretched between three nodes are the vehicle's **collision skin and aero surface**. Other vehicles' nodes collide with them, as do the vehicle's own nodes (self-collision), and air pushes on them. A triangle stops colliding when one of its side beams breaks (triangle breaking), unless the beam is marked `disableTriangleBreaking`.
+Triangles stretched between three nodes are the vehicle's **collision skin and aero surface**. Other vehicles' nodes collide with them, as do the vehicle's own nodes (self-collision), and air pushes on them. A triangle stops colliding when one of its side beams breaks (triangle breaking), unless the beam is marked `disableTriangleBreaking`. A triangle across two parts (a seam bridge from hood to fender, the underside to a wheel) also stops once a part it stands on has come off, all of that part's fastenings broken (Rubble's `rubbleDetach`, which the generator writes: `jbeam-semantics-spec.md` §18.5, `measurements/ghost-triangles.md`); otherwise a torn-off part would drag an invisible sheet behind it.
 
 ### Groups: how a car comes apart and shows damage
 - **Break groups:** beams sharing a group break together. When one hinge beam snaps, the whole hinge lets go, so a door falls off cleanly instead of one strand at a time. Passive members (`breakGroupType` 1) are broken by the group but never set it off.

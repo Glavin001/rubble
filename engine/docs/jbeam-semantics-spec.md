@@ -918,6 +918,36 @@ gate; a missing beam fails), engine-webgpu `tension_yield_gpu.rs` (beams with Tt
 stretched and squeezed past both, in the `.truck` and the JBeam rule: every node and
 beam the same float as the CPU's for 400 steps). The showcase car's sheet edges use it.
 
+### 18.5 Rubble's JBeam extension: a triangle that dies when its part comes off (`rubbleDetach`, 2026-12-01)
+
+**Rubble extension, not JBeam.** §18's rule kills a triangle when one beam of its sides
+breaks or its one group does. It cannot say "when this part has come off": a hood held by
+two hinges and two latches separates only once all four have let go, and a triangle
+bridging hood and fender (a seam bridge the generator adds to close the skin) must live
+until then and die then. With no way to say it the generated sedan's bridges shipped with
+no kill at all, and torn-off parts dragged them hundreds of metres
+(`measurements/ghost-triangles.md`).
+
+* A triangle modifier `"rubbleDetach": [[E, ...], ...]`: a table of **conditions**, each
+  a table of entries, an entry a break group's name or a beam with no group as its two
+  node ids (`["a", "b"]`). The triangle also dies once **every** entry of **one**
+  condition has broken (a group: its representative beam, as §18's). A modifier like
+  `breakGroup`: it applies to the rows after it until set again (`[]`: none).
+* Dead as §18's: from the step after; never back. Vehicles with no `rubbleDetach` load and
+  run exactly as before (no record, the same buffers).
+* Load errors: a name no beam carries, a node pair with no beam, more than 8 conditions or
+  a condition of more than 32 entries (the kernels' caps).
+* CPU: `ExplicitBeams::tri_detach` (per triangle, conditions as beams),
+  `ExplicitBeams::tri_killed` (§18's list or a condition; the beam pass, contact's torn
+  triangles and the debris labels apply it). A triangle whose four slots are taken moves
+  its group's representative into its conditions (a condition of one).
+* GPU: a free slot of the triangle's four holds bit 31 and the offset in `gLists` of its
+  record (its length, then each condition's beams followed by 0xFFFFFFFF);
+  `triangleDead` reads it with the same broken test as the slots.
+* What to write is `engine_softbody::explicit_tri_detach`'s rule (the generator writes it):
+  per component the triangle touches other than the main one, each minimal cut between it
+  and the main one (§ there).
+
 ## 19. Deform groups [B]
 
 `deformGroup` (string or table) names the groups a beam triggers; they drive visual
