@@ -5,11 +5,11 @@
 #
 #   tools/vehicle-sleep/chrome-window.sh [SCENARIO ...]
 #
-# Env: ROUNDS (2), PREFIX (tags: PREFIX-off-K, PREFIX-on-K; default sleep), SLEEP_QUERY
+# Env: ROUNDS (2), RUN_TAG (tags: RUN_TAG-off-K, RUN_TAG-on-K; default sleep; not PREFIX, which nvm reads), SLEEP_QUERY
 # (the on side's page options, default vehicleSleep=1: the engine's thresholds).
 cd "$(dirname "$0")/../.." || exit 1
 rows="$*"; [ -z "$rows" ] && rows="lab8-gen lab20-gen lab32-gen derby8-gen derby32-gen"
-prefix="${PREFIX:-sleep}"
+prefix="${RUN_TAG:-sleep}"
 k=1
 while [ "$k" -le "${ROUNDS:-2}" ]; do
   # shellcheck disable=SC2086
