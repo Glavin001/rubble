@@ -37,7 +37,7 @@ mod surface_fast;
 mod edge;
 mod contact_error;
 pub use contact_error::contact_error;
-pub use edge::PERF_FLEET_FAMILY;
+pub use edge::{PERF_FLEET_FAMILY, PERF_LEVELS_ONCE_OFFSETS};
 pub mod vv_wide;
 
 use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitKind, StaticShape};
@@ -2954,6 +2954,7 @@ pub struct FramePlanner {
     loop_unit: u64,
     vv_wide: bool,
     vv_seen: Option<u32>,
+    levels_once_offsets: bool, // (PERF_LEVELS_ONCE_OFFSETS: outside the words)
     /// Continuous contact (the split path's members in two halves) and its response ([`continuous::CcMode`]).
     pub continuous: continuous::CcMode,
 }
@@ -2983,6 +2984,7 @@ impl FramePlanner {
             loop_unit: layout.loop_unit,
             vv_wide: false,
             vv_seen: None,
+            levels_once_offsets: perf_flags_default() & PERF_LEVELS_ONCE_OFFSETS != 0,
             continuous: Default::default(),
         }
     }
@@ -3102,6 +3104,7 @@ impl FramePlanner {
     /// The lossless schedule switches ([`W_PERF_FLAGS`]: `PERF_*` bits; the same results
     /// bit for bit either way).
     pub fn set_perf_flags(&mut self, flags: u32) {
+        self.levels_once_offsets = flags & PERF_LEVELS_ONCE_OFFSETS != 0;
         let flags = edge::contact_flags(flags, self.words[W_EDGE] != 0, self.words[W_OFFSET] != 0);
         // (PERF_KEEP_TRACK_REST is the host's to set, frame by frame.)
         self.words[W_PERF_FLAGS] = flags & !(PERF_KEEP_TRACK_REST | PERF_FLEET_WALK_BOX);
@@ -3109,7 +3112,8 @@ impl FramePlanner {
     }
 
     pub fn perf_flags(&self) -> u32 {
-        self.words[W_PERF_FLAGS] | (self.words[W_BEAM_ORDER + 1] >> 1 & PERF_FLEET_WALK_BOX)
+        let once_offsets = if self.levels_once_offsets { PERF_LEVELS_ONCE_OFFSETS } else { 0 };
+        self.words[W_PERF_FLAGS] | (self.words[W_BEAM_ORDER + 1] >> 1 & PERF_FLEET_WALK_BOX) | once_offsets
     }
 
     pub fn set_ablation2(&mut self, mask: u32) {
