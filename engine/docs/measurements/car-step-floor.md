@@ -316,3 +316,174 @@ eight `selfsplit_pairs` modules +25 inlined lines, their lines raised).
 - The engine's default schedule needs its own attribution on the shipped module before any
   self-collision change there (§6.2): which path it takes at rest, and why it keeps no list.
 - Larger items for the 8 ms goal remain §2's 2–4 and the contact levels.
+
+## 7. Self-collision at rest: attributed per path, and the near list (2026-12-01)
+
+Branch `claude/self-collision-at-rest` (on `claude/self-collision-by-triangle`). The question:
+self-collision should cost (near) nothing while a car's panels are not approaching each other;
+find where its time goes on each path and remove it losslessly. Generated sedan (548 nodes, 574
+triangles, 426 contacters, r = 0.025 m), wgpu on Metal (M3 Max, shared through the GPU lock),
+bit-exact on, ms a frame of 34 steps.
+
+### 7.1 Which path "the engine's default schedule" is (measured; corrects §1.1, §1.2, §6.2)
+
+A sedan is a big vehicle, so a fleet of them starts on the **wide passes** (`wide_default`), and
+`car_step_ladder`'s "frame kernel" column ran the wide passes **without the kept pair list**
+(`set_wide_list` off: no list kernel, so no list is ever built; §6.2's "0 builds"). Evidence: an
+early return at the top of `explicit_beams_frame` (every module of it) and a counter in its step
+loop changed nothing in that column, while the same kind of edits in the wide list kernel did.
+So that column is the wide passes' per-step grid walk, not the frame kernel, and §1.2's
+ablation module (which forces the frame kernel) measured another path. Its self-collision (full
+car − no contacters): about 2.2 ms (1 car) and 3.4 ms (8 cars). The lab's schedule for the same
+parked cars (list kernel, fused aux work, self split) is 2.95 / 3.50 against the default's
+4.03 / 5.45: **turning the kept list on for that path is −1.1 ms (1 car), −1.95 ms (8 cars)**,
+lossless (the lab's default, held by the matrix), but a schedule default (`set_wide_list`, self
+split: the owner's decision, outside this branch's scope). Not built.
+
+### 7.2 The lab's wide path (Chrome's path for cars apart), parked cars (time only)
+
+`car_step_ladder` with `LADDER_A2` (new: the second measurement word without the ablation
+module) and temporary measurement bits in the list kernel, the beams dispatch and the pairs
+dispatch (reverted; results then differ). Base 2.95 (1 car) / 3.55 (8 cars):
+
+| left out (time only) | 1 car | 8 cars | what it is |
+|---|---|---|---|
+| every self-collision phase of the list kernel (so no pairs either) | −0.28 | −0.64 | tracking, throttle, decision, scan and build, saved state |
+| the triangles' throttle loop (no tested triangle: nothing downstream) | −0.29 | −0.64 | everything hangs on it |
+| the bucket clears | 0.00 | −0.03 | |
+| the triangles' step records (`wideGeoThread`, beams dispatch) | −0.15 | −0.38 | 574 triangles × 9 records a step |
+| the pairs dispatch's tests (an empty list) | −0.17 | −0.37 | 6,080 listed pairs a step a car |
+| the tracking (so a build every step) | +3.5 | +3.9 | a build ≈ 0.10–0.12 ms; one a frame today, at the frame's start |
+
+Each dispatch timed apart on `drive`: list kernel 1.10–1.18 (with the coupling's and wheels'
+workgroups), pairs 0.42–0.45, beams 0.52, hits 0.75–0.82 ms a frame. At one car the dispatches
+are latency-bound: the pairs dispatch costs the same with 150 pairs as with 6,800, the beams
+dispatch the same with 90 triangles' records as with 574 (§7.5). **Removable at-rest work**:
+about 0.3 ms a frame at one car and 0.75 at eight (pairs and records), the rest being launches
+and the list kernel's serial phases. The census (`--self-census`, new distance census): of
+6,812 listed pairs on `drive`, 37 lie within r of their triangle, 147 within 5 cm, 1,077 within
+10 cm; `pile8` 77,370 / 484 / 1,553 / 7,662; nodes' velocity spread 0.47 m/s driving, 0.12 m/s
+tumbling, 46 m/s in the pile, 8.7 m/s in `clash8`.
+
+### 7.3 The self split for cars in contact
+
+Not re-attributed here; §1.3 and §1.4 stand (`pile8`: self step 6.0 ms, members' hits 1.98,
+pairs 0.87 → 0.66 with `PERF_SELF_BY_TRIANGLE`, walk 0.64). In contact the nodes' relative
+speeds are far past any useful cap (above), so a list filtered by distance cannot be reused
+there; what is left on that path is §2's items 2–4.
+
+### 7.4 What was built: the near list (`PERF_SELF_NEAR`, off by default)
+
+`explicit_plan::PERF_SELF_NEAR` (1 << 30, carried in bit 28 of the word after `W_BEAM_ORDER`;
+`explicit_plan/self_near.rs`), `RUBBLE_SELF_NEAR=1`, `FramePlanner::set_self_near`,
+`--ab-switch selfnear` in `vehicle_lab` and `explicit_replay`, the lab page's checkbox
+"self-collision near list" (`selfNear`, OR'd into `perfFlags()`). Kernel: the near list's part
+of `explicit_beams_selfsplit.slang` (`EB_SELF_SPLIT` only), with hooks in `pairReuseTrack` and
+`pairReuseDecide` (`explicit_beams_pieces.slang`, behind `#ifdef EB_SELF_SPLIT`),
+`wideGeoThread` and the wide hits kernel (statistics), the list kernel and the pairs dispatch.
+On the self split's paths (the wide passes' list kernel, the self split's step and members'
+steps):
+
+- **Build.** The building step's pairs dispatch, beside each listed pair's tests, puts the pair
+  on the near list (at the end of the kept list's storage) when it could make a contact before
+  the list is rebuilt: its contacter within `max(r, J) + 2 S + ε` of the closed triangle (S =
+  5 mm, ε = 2 mm, J below), or its side held (anti-clip memory). It marks the pair's triangle.
+  A near list is made only when the step's relative motion is small (x ≤ 2 mm, below).
+- **Reuse.** A step that reuses the kept list tests only the near list while (a) every tracked
+  node has moved at most S since the build apart from their common translation (half the
+  length of the displacements' per-axis spread: the list's own tracking), (b) x = 2 h max|V − V0|
+  (V0 the vehicle's first node's velocity) stays at most the build's cap (twice its x, at least
+  0.1 mm), and (c) the near list fits. The first step that breaks one tests the whole list
+  again, and so does every step until the next build. Then the beams dispatch fills only the
+  marked triangles' step records; a step that does not test the near list after one that did
+  fills the others in the list kernel first.
+
+**Why it is exact** (the same hits, so bit for bit). D is a contacter's distance to the closed
+triangle; tryContact has an effect only (1) for a new contact: over the triangle within r of its
+plane, so D ≤ r; (2) for a crossing: the plane's signed distances a step back (d0) and now (δ)
+have opposite signs and the interpolated weights lie on the triangle; with X that point carried
+onto today's triangle, D ≤ |p − X| ≤ 2|δ − d0| + hW, where |δ − d0| ≤ |n − n'|(E + D) + x,
+|n − n'| ≤ (xE + x²)/A and hW ≤ x(3 + 2(D + 2x)/alt) (a barycentric weight is at most 1 +
+distance / altitude); E the two shorter edges, A the area, alt the smallest altitude; so
+D ≤ a/(1 − b) = J; (3) for a held side, which only a pair tested at the step before records. J is
+computed with the triangle's E, A and alt widened by what S of motion can change, x at the cap.
+While (a) holds D changes by at most 2S, so a pair off the list keeps D > max(r, J) + ε: no new
+contact, no crossing, and (by induction from the build, whose held pairs are listed) no held
+side. The tested pairs run every test as before, and tryContact's effects do not depend on the
+pairs' order. The test below drives the bound through a crash whose wreck keeps 9–15 self hits a
+step while the near list is in use.
+
+### 7.5 Results
+
+The near list holds about 100–160 pairs a car at rest or driving (of 6,080–6,840 listed),
+used on 73–75 % of the reusing steps of parked cars and on 96 % of `drive`'s.
+
+| row (`run.sh selfnear`, final build) | Mac on / off ms | | T4 on / off ms (strict floats) | | bit for bit (Mac / T4) |
+|---|---|---|---|---|---|
+| drive | 3.829 / 3.815 | +0.4 % | 3.899 / 3.939 | −1.0 % | yes / yes |
+| tumble | 3.149 / 3.146 | +0.1 % | 4.107 / 4.146 | −0.9 % | yes / yes |
+| wall | 3.865 / 3.858 | +0.2 % | 4.263 / 4.238 | +0.6 % | yes / yes |
+| pile2 | 10.053 / 10.092 | −0.4 % | 12.783 / 12.737 | +0.4 % | yes / yes |
+| pile8 | 13.284 / 13.279 | 0.0 % | 21.756 / 21.727 | +0.1 % | yes / yes |
+| pile32 | 56.406 / 56.382 | 0.0 % | 104.049 / 103.981 | +0.1 % | yes / yes |
+| headon | 9.289 / 9.260 | +0.3 % | 13.694 / 13.659 | +0.3 % | yes / yes |
+| side | 11.031 / 11.023 | +0.1 % | 15.778 / 15.745 | +0.2 % | yes / yes |
+| bricks | 3.745 / 4.002 | −6.4 % (noise: the GPU was shared) | 4.496 / 4.470 | +0.6 % | yes / yes |
+| rocks | 3.806 / 3.797 | +0.2 % | 4.071 / 4.052 | +0.5 % | yes / yes |
+| barrier | 8.376 / 8.345 | +0.4 % | 11.856 / 11.823 | +0.3 % | yes / yes |
+| truss | 1.601 / 1.731 | −7.5 % (noise: no vehicle) | 1.305 / 1.305 | 0.0 % | yes / yes |
+| apart8 | 10.571 / 10.994 | **−3.8 %** | 18.059 / 18.596 | **−2.9 %** | yes / yes |
+| clash8 | 19.387 / 19.386 | 0.0 % | 27.994 / 27.931 | +0.2 % | yes / yes |
+
+Both verdicts PASS. An earlier Mac run of the same switch (before the build's barrier was
+removed; the same near lists): apart8 −1.9 %, the one-car rows +0.0 to +1.2 %.
+
+Parked cars on the lab's wide path (`LADDER_PERF_AB`, three alternating rounds): 1 car 3.01 →
+3.03 (noise), **8 cars 3.54 → 3.36 (−0.19 ms, −5 %)**.
+
+**Reading.** The near list removes most of the at-rest *work* (pairs 6,800 → about 150 a car,
+the triangles' records 574 → about 90), but at one car that work is not what costs: the
+dispatches are latency-bound, and the switch's own bookkeeping (a velocity key in the tracking,
+the decision, the build's extra test) costs about what it saves (0 to +1 % on one-car rows on
+the Mac, −1 to +0.6 % on the T4). It pays where the work is spread over many cars (8 parked
+−5 %; `apart8` −2 to −3 %). It never pays in contact or crashes (relative speeds past the cap).
+It is far from the brief's hope of self-collision near zero at rest: what remains at rest is the
+list kernel's serial phases, one build a frame (≈ 0.1 ms: `pairReuseBegin` drops the list at
+every frame's start) and the launches. Off by default; not proposed as a default on these
+numbers.
+
+### 7.6 Checks
+
+- `tests/self_near_gpu.rs` (new): a sedan with anti-clip into a wall at 108 km/h, 150 frames,
+  each from one state off then on, every state word the same, on the self split's step
+  dispatches and on the wide passes with the list kernel: 1,287 self hits at the frames' last
+  steps, 163 lists built after the first contact, 681 steps on the near list, 582 of which found
+  self hits (the wreck at rest against the wall). PASS.
+- Scenario matrix (12 default rows, `apart8`, `clash8`), Mac wgpu and CUDA (Modal T4,
+  `ENGINE_CUDA_FMAD=0`): PASS, 14 rows bit for bit on both.
+- Chrome's module validation (`EXPLICIT_WGSL_MODULES_ONLY=1 explicit-wgsl-check.mjs`): all 598
+  modules (a first version with a barrier in `selfSplitBuild` failed 12: its callers are not
+  provably uniform; the build's velocity key now reaches the pairs dispatch through the saved
+  words instead).
+- `check.py` ok; `compile_cost.py --check` 0 failing; `--dup-check` 0 failing (the list kernel
+  keeps one `triGeoFill` site: the old loop for `PERF_WIDE_GEO` off moved behind the decision's
+  barrier, which only that non-default path pays); `fanout.py --check` ok.
+- `inline_budget.py`: **8 past** — the `explicit_beams_selfsplit_pairs*` modules are about 300
+  inlined lines past their budgets (5,684 / 5,730 against 5,384 / 5,430: the near test on build
+  steps). Raising those lines was refused to this session by the permission classifier; the
+  owner decides (raise them, or move the build's near test elsewhere).
+- Not run: `fast-check.sh` (no fixtures in this worktree; the matrix covers its rung),
+  `engine-metal` `vehicle_parity` (native Metal is always unsplit and every shared hook is behind
+  `#ifdef EB_SELF_SPLIT`), Chrome's A/B on the lab page (rung 3: the switch is not proposed as a
+  default).
+
+### 7.7 What would remove the rest (not built)
+
+- Keep the kept list across frames: every frame's first step rebuilds it today (≈ 0.1 ms a
+  frame, and the near list's build with it). Its validity is already the tracked displacement
+  since the build, which survives the origin rebase (a common translation); every host path
+  that rewrites nodes between frames (restore, teleport, a layout change) would need to
+  invalidate it.
+- The default schedule's −1.1 / −1.95 ms (§7.1), by its schedule default.
+- At one car what remains is the list kernel's serial phases and a launch a phase: the floor's
+  one-workgroup frame is the structural answer (§3).

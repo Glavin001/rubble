@@ -465,6 +465,7 @@ void explicit_beams_wide_hits(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThread
         resolvePending(v, parity);
         uint hits = uint(gAcc[hitAcc(v)].load());
         gsUniformHits = hits > 0u ? 1u : 0u;
+        if ((gP.perfFlags & PERF_WIDE_LIST) != 0u) selfNearHitStat(v, hits);
         // PERF_HITS_LOCAL: 2, the hits from workgroup memory (selfApplyLocal).
         if ((gP.perfFlags & PERF_HITS_LOCAL) != 0u && hits > 0u && hits <= HITS_LOCAL_CAP && hitRolesOn(v))
             gsUniformHits = 2u;

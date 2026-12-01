@@ -197,6 +197,7 @@ void explicit_beams_wide_centred_nodes(uint3 id : SV_DispatchThreadID)
 // of a vehicle past TRI_LIST. (A step on the list kernel's few-pairs path reads no
 // record: these are then written and not read.)
 static const uint PERF_WIDE_GEO = 2048u;
+bool selfNearGeoSkip(uint v, uint t, uint s);
 int triangleFinishPeek(uint gt)
 {
     uint4 th = gMisc[gP.vehicles + gt];
@@ -222,7 +223,31 @@ void wideGeoThread(uint gt)
         int w = s > 0u ? triangleFinishPeek(gt) : asint(gMisc[gP.vehicles + gt].x);
         if (w > 0) return;
     }
+    if (selfNearGeoSkip(v, gt - r1.x, s)) return;
     triGeoFill(gt, asfloat(misc.xyz), selfRangeOf(v, asfloat(gStatic[v * 4u + 3u].z)), (misc.w + s) & 1u);
+}
+// PERF_SELF_NEAR (explicit_beams_selfsplit.slang; bit 28 of beamOrderPad0): after a step that
+// tested the near list (its state, RU_NEAR_STATE 2, in the list's saved words), only the
+// near list's triangles (their marks, SELF_NEAR_TRIS) get their records here; the list kernel
+// fills the others' when this step does not test the near list (selfNearGeoFill). The
+// vehicle's saved list words: gAcc at gridCountBase + v · GRID_BUCKETS (soloStepAt).
+// (Statistics: a step that tested the near list and found self hits, counted in the vehicle's
+// second statistics record's .z, ExplicitBeamsGpu::take_near_stats; lane 0, where the step's
+// hits are applied, the step's decision RU_NEAR_USE in the list's saved words.)
+void selfNearHitStat(uint v, uint hits)
+{
+    if ((gP.beamOrderPad0 & 0x10000000u) == 0u || hits == 0u || gP.pairBuild == 0u) return;
+    if (gAcc[gP.gridCountBase + v * GRID_BUCKETS + 153u].load() != 1) return;
+    uint at = gP.pairBuild + gP.totalNodes + gP.vehicles + v;
+    uint4 s4 = asuint(gBeams[at]);
+    gBeams[at] = asfloat(uint4(s4.x, s4.y, s4.z + 1u, s4.w));
+}
+bool selfNearGeoSkip(uint v, uint t, uint s)
+{
+    if ((gP.beamOrderPad0 & 0x10000000u) == 0u || s == 0u) return false;
+    uint st = gP.gridCountBase + v * GRID_BUCKETS;
+    if (gAcc[st + 154u].load() != 2) return false;
+    return (uint(gAcc[st + 168u + t / 32u].load()) & (1u << (t % 32u))) == 0u;
 }
 
 // Beams, then grid filling (candidates), then triangles' throttle and tested list.

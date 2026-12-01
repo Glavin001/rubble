@@ -51,6 +51,310 @@ uint sleepRows();
 uint sleepRow(uint y);
 uint selfSplitRows() { return sleepListedOn() ? sleepRows() : gP.vehicles; }
 uint selfSplitRow(uint y) { return sleepListedOn() ? sleepRow(y) : y; }
+// --- Self-collision's near list (EB_SELF_SPLIT; lossless; car-step-floor.md §7) ---
+// explicit_plan::PERF_SELF_NEAR, carried in bit 28 of beamOrderPad0. A car's kept pair list
+// (pairReuse*: every pair inside its triangle's box padded by the list's margin) holds about
+// 6,800 pairs at rest, of which a few hundred lie within a few centimetres of their triangle;
+// every step that reuses the list tested them all (the pairs dispatch). With the switch, the
+// pairs dispatch of a building step also lists, at the end of the same storage, the pairs
+// that could make a contact before the list is rebuilt (the near list), and the steps that
+// reuse the list test only those while two conditions hold (selfNearDecide).
+//
+// Why that is exact. D is the contacter's distance to the closed triangle; x bounds h |Va - Vb|
+// for any two tracked nodes this step (the contacters and the triangles' nodes; h = STEP):
+// x = 2 h max |V - V0|, V0 the vehicle's first node's velocity. tryContact has an effect (a
+// hit or a recorded side) only if:
+//  * not held (selfClip's side 0), new: over the triangle within r of its plane, so D <= r
+//    (without anti-clip, triangleHit: the same);
+//  * not held, crossed: the plane's signed distances a step back (d0, of p - h V_h against the
+//    triangle a step back) and now (delta) have opposite signs and the barycentric weights
+//    interpolated at their zero lie on the triangle. With X that point carried onto today's
+//    triangle, D <= |p - X| <= 2 |delta - d0| + h W, where |delta - d0| <= |n - n'| (E + D) + x,
+//    |n - n'| <= (x E + x^2) / A and h W <= x (3 + 2 (D + 2x) / alt) (the old weights at most
+//    1 + distance / altitude); E the sum of the edges, A the area, alt the smallest altitude.
+//    So D <= a / (1 - b) =: J while x stays under the build's cap (selfNearKeep);
+//  * held: a side recorded at the step before, which only a tested pair records.
+// The near list holds every pair with D <= max(r, J) + 2 NEAR_SKIN + NEAR_EPS at the build (J
+// with the triangle's edges, area and altitude widened by what NEAR_SKIN of motion can change,
+// and x at the cap: twice the build step's, at least NEAR_XMIN), and every pair whose side is
+// held at the build. While every tracked node has moved at most NEAR_SKIN since the build,
+// apart from their common translation (half the length of the displacements' per-axis
+// spread), D changes by at most 2 NEAR_SKIN, so a pair outside the list keeps
+// D > max(r, J) + NEAR_EPS: no new or crossed contact; and no held side, since every pair with
+// an effect at the step before was tested. The first step that breaks either condition tests
+// the whole list again, and so does every later one until the next build (a pair the whole
+// list's tests recorded a side for need not be near). NEAR_EPS covers the arithmetic. The
+// pairs it does test run every test as before, and tryContact's effects do not depend on the
+// pairs' order (selfApply orders the hits): the same results bit for bit.
+//
+// gAcc at soloStepAt(v): SELF_NEAR_COUNT the near list's pairs (the building step's pairs
+// dispatch adds them), SELF_NEAR_CAP the build's cap on x (float bits; 0 no near list),
+// SELF_NEAR_DONE 1 once that dispatch ran. gsCount past the buckets (kept between steps with
+// the list's state): RU_NEAR_V the step's largest |V - V0| (bits), RU_NEAR_USE this step's
+// decision, RU_NEAR_STATE 0 none, 1 built and not yet read, 2 usable; RU_NEAR_N its pairs,
+// RU_NEAR_CAP the cap; RU_NEAR_ON, RU_NEAR_OFF the frame's steps on it and those that reused
+// the kept list without it. The near list's pairs: (triangle, node) at
+// triPairsAt(v) + 2 (CAP - 1 - k), after the kept list's pairs (both fit or it is not used).
+bool selfNearOn() { return (gP.beamOrderPad0 & 0x10000000u) != 0u; }
+static const uint SELF_NEAR_COUNT = REUSE_WORDS + 3u;
+static const uint SELF_NEAR_CAP = REUSE_WORDS + 4u;
+static const uint SELF_NEAR_DONE = REUSE_WORDS + 5u;
+// The near list's triangles, a bit each (local index), from here to the vehicle's grid end
+// (selfNearGeoSkip in explicit_beams_wide.slang reads them with these numbers).
+static const uint SELF_NEAR_TRIS = REUSE_WORDS + 8u;
+static const uint SELF_NEAR_TRI_MAX = (GRID_BUCKETS - REUSE_WORDS - 8u) * 32u;
+static const uint RU_NEAR_V = 152u;
+static const uint RU_NEAR_USE = 153u;
+static const uint RU_NEAR_STATE = 154u;
+static const uint RU_NEAR_N = 155u;
+static const uint RU_NEAR_CAP = 156u;
+static const uint RU_NEAR_ON = 157u;
+static const uint RU_NEAR_OFF = 158u;
+static const uint RU_NEAR_VB = 159u;
+static const uint SELF_NEAR_FLAG = 0x40000000u;
+static const float NEAR_SKIN = 0.005;
+static const float NEAR_XMIN = 1.0e-4;
+static const float NEAR_XMAX = 2.0e-3;
+static const float NEAR_EPS = 2.0e-3;
+
+float3 selfNearRef(uint nodeOff) { return selfNearOn() ? gNodes[nodeOff * 3u + 1u].xyz : float3(0.0, 0.0, 0.0); }
+// x from a velocity key (with an allowance for the length's rounding); -1 unset (no
+// tracking this step) or not finite.
+float selfNearXOf(uint k)
+{
+    float x = 2.0 * STEP * asfloat(k - 1u) * 1.001;
+    return k != 0u && x >= 0.0 && x < 1.0e30 ? x : -1.0;
+}
+float selfNearX() { return selfNearXOf(gsCount[GRID_BUCKETS + RU_NEAR_V].load()); }
+// The lanes' tracked nodes' largest |V - V0| into key w, as its bits + 1 (a non-negative
+// float's bits order as the float; 0 unset).
+void selfNearKey(uint w, float dev)
+{
+    uint k = dev == dev && dev >= 0.0 ? asuint(dev) + 1u : 0x7F800001u;
+    if (k > gsCount[GRID_BUCKETS + w].load()) gsCount[GRID_BUCKETS + w].max(k);
+}
+// pairReuseTrack's lanes.
+void selfNearTrack(float dev)
+{
+    if (!selfNearOn()) return;
+    selfNearKey(RU_NEAR_V, dev);
+}
+
+// Lane 0, pairReuseDecide's end (mode: 0 the walk, 1 build, 2 reuse; the displacement keys
+// still set): this step's decision.
+void selfNearDecide(uint v, uint mode)
+{
+    uint use = 0u;
+    if (selfNearOn())
+    {
+        uint state = gsCount[GRID_BUCKETS + RU_NEAR_STATE].load();
+        if (mode == 1u)
+        {
+            // (A build: selfSplitBuild takes its velocities, the pairs dispatch decides and
+            // lists its near list.)
+            gsCount[GRID_BUCKETS + RU_NEAR_VB].store(0u);
+            uint st = soloStepAt(v);
+            gAcc[st + SELF_NEAR_CAP].store(0);
+            gAcc[st + SELF_NEAR_COUNT].store(0);
+            gAcc[st + SELF_NEAR_DONE].store(0);
+            state = 1u;
+        }
+        else if (mode == 2u && state == 1u)
+        {
+            // The first step after a build: its near list from storage.
+            uint st = soloStepAt(v);
+            uint cap = uint(gAcc[st + SELF_NEAR_CAP].load());
+            state = gAcc[st + SELF_NEAR_DONE].load() == 1 && cap != 0u ? 2u : 0u;
+            gsCount[GRID_BUCKETS + RU_NEAR_N].store(uint(gAcc[st + SELF_NEAR_COUNT].load()));
+            gsCount[GRID_BUCKETS + RU_NEAR_CAP].store(cap);
+        }
+        else if (mode != 2u)
+            state = 0u;
+        if (mode == 2u && state == 2u)
+        {
+            float s = 0.0;
+            bool ok = true;
+            for (uint k = 0u; k < 3u; k++)
+            {
+                uint a = gsCount[GRID_BUCKETS + k].load();
+                uint b = gsCount[GRID_BUCKETS + 3u + k].load();
+                ok = ok && a != 0u && b != 0u && a < 0xFF800000u && b < 0xFF800000u;
+                float d = pairReuseVal(a) + pairReuseVal(b);
+                s += d * d;
+            }
+            float x = selfNearX();
+            uint listed = min(gsCount[GRID_BUCKETS + RU_COUNT].load(), TRI_PAIR_CAP);
+            ok = ok && 0.5 * sqrt(s) * 1.001 <= NEAR_SKIN && x >= 0.0
+                && x <= asfloat(gsCount[GRID_BUCKETS + RU_NEAR_CAP].load())
+                && gsCount[GRID_BUCKETS + RU_NEAR_N].load() <= TRI_PAIR_CAP - listed;
+            use = ok ? 1u : 0u;
+            if (!ok) state = 0u;
+        }
+        if (mode == 2u) gsCount[GRID_BUCKETS + (use != 0u ? RU_NEAR_ON : RU_NEAR_OFF)].add(1u);
+        gsCount[GRID_BUCKETS + RU_NEAR_STATE].store(state);
+        gsCount[GRID_BUCKETS + RU_NEAR_V].store(0u);
+    }
+    gsCount[GRID_BUCKETS + RU_NEAR_USE].store(use);
+}
+
+// selfSplitBuild's lanes (their tracked nodes' largest |V - V0|) then, after a barrier, lane 0: the
+// build's near list allowed, its cap twice the step's x (uniform).
+void selfNearBuild(uint v, uint lane, float dev, uint triCount)
+{
+    if (!selfNearOn()) return;
+    // (No barrier here: selfSplitBuild's callers reach it in control flow Chrome cannot prove
+    // uniform. The key reaches the pairs dispatch in the list's saved words.)
+    selfNearKey(RU_NEAR_VB, dev);
+    // (No triangle marked yet; the build's pairs dispatch marks the near list's.)
+    uint words = min(triCount, SELF_NEAR_TRI_MAX) / 32u + 1u;
+    for (uint k = lane, kStop = EB_END(1040, k, words, LANES); k < kStop; k += LANES)
+        gAcc[soloStepAt(v) + SELF_NEAR_TRIS + k].store(0);
+}
+
+// The step's pairs for the pairs dispatch (lane 0, a step that reuses the list): the near
+// list's count with SELF_NEAR_FLAG, or the kept list's.
+uint selfNearListed(uint v, uint listed)
+{
+    if (gsCount[GRID_BUCKETS + RU_NEAR_USE].load() == 0u) return listed;
+    return gsCount[GRID_BUCKETS + RU_NEAR_N].load() | SELF_NEAR_FLAG;
+}
+
+// Lane 0, the frame's end (pairReuseEnd): the frame's steps on the near list and without
+// it into the vehicle's second statistics record (.y, .w; take_near_stats; .z
+// selfNearHitStat's).
+void selfNearEnd(uint v)
+{
+    if (!selfNearOn()) return;
+    uint at = gP.pairBuild + gP.totalNodes + gP.vehicles + v;
+    uint4 s = asuint(gBeams[at]);
+    gBeams[at] = asfloat(uint4(s.x, s.y + gsCount[GRID_BUCKETS + RU_NEAR_ON].load(), s.z,
+                               s.w + gsCount[GRID_BUCKETS + RU_NEAR_OFF].load()));
+    gsCount[GRID_BUCKETS + RU_NEAR_ON].store(0u);
+    gsCount[GRID_BUCKETS + RU_NEAR_OFF].store(0u);
+}
+
+// The distance from p to the closed triangle (a, b, c) (Ericson, Real-Time Collision
+// Detection §5.1.5).
+float selfNearDist(float3 p, float3 a, float3 b, float3 c)
+{
+    float3 ab = b - a;
+    float3 ac = c - a;
+    float3 ap = p - a;
+    float d1 = dot(ab, ap);
+    float d2 = dot(ac, ap);
+    if (d1 <= 0.0 && d2 <= 0.0) return length(ap);
+    float3 bp = p - b;
+    float d3 = dot(ab, bp);
+    float d4 = dot(ac, bp);
+    if (d3 >= 0.0 && d4 <= d3) return length(bp);
+    float vc = d1 * d4 - d3 * d2;
+    if (vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0) return length(p - (a + ab * (d1 / (d1 - d3))));
+    float3 cp = p - c;
+    float d5 = dot(ab, cp);
+    float d6 = dot(ac, cp);
+    if (d6 >= 0.0 && d5 <= d6) return length(cp);
+    float vb = d5 * d2 - d1 * d6;
+    if (vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0) return length(p - (a + ac * (d2 / (d2 - d6))));
+    float va = d3 * d6 - d5 * d4;
+    if (va <= 0.0 && d4 - d3 >= 0.0 && d5 - d6 >= 0.0)
+        return length(p - (b + (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6)))));
+    float dn = 1.0 / (va + vb + vc);
+    return length(p - (a + ab * (vb * dn) + ac * (vc * dn)));
+}
+
+// Whether pair (gt, h) of vehicle v goes on the near list (the building step's geometry, x at
+// most `cap`; false only where the bound above shows no effect before the list is rebuilt).
+bool selfNearKeep(uint gt, uint h, float r, float cap)
+{
+    uint4 tn = gStatic[gP.triBase + gt];
+    if ((gStatic[tn.w * 4u + 3u].x & FLAG_ANTI_CLIP) != 0u
+        && clipHeld(h, CLIP_SELF, gt - gStatic[tn.w * 4u + 1u].x) != 0.0)
+        return true;
+    float3 a = gNodes[tn.x * 3u].xyz;
+    float3 b = gNodes[tn.y * 3u].xyz;
+    float3 c = gNodes[tn.z * 3u].xyz;
+    float3 p = gNodes[h * 3u].xyz;
+    float l1 = length(b - a);
+    float l2 = length(c - a);
+    float l3 = length(c - b);
+    float area = 0.5 * length(cross(b - a, c - a));
+    // (E: the two shorter edges, those at the vertex between them, P0 of the bound.)
+    float e = l1 + l2 + l3 - max(max(l1, l2), l3);
+    float alt = 2.0 * area / max(max(l1, l2), l3);
+    float S = NEAR_SKIN;
+    float x = cap;
+    float ep = e + 4.0 * S;
+    float ap = area - S * e - 2.0 * S * S;
+    float altp = alt - 2.0 * S - 2.0 * x;
+    if (!(ap > 1.0e-5 && altp > 0.0)) return true;
+    float q = x * ep + x * x;
+    float aa = 2.0 * ep * q / ap + 5.0 * x + 4.0 * x * x / altp;
+    float bb = 2.0 * q / ap + 2.0 * x / altp;
+    if (!(bb < 0.5)) return true;
+    float lim = max(r, aa / (1.0 - bb)) + 2.0 * S + NEAR_EPS + 1.0e-5 * (length(p) + e);
+    return !(selfNearDist(p, a, b, c) > lim);
+}
+
+// The building step's pairs dispatch: listed pair i (`listed` the walk's) onto the near list
+// when it may make a contact (its tests run as before, beside this).
+void selfNearAdd(uint v, uint i, uint listed)
+{
+    if (!selfNearOn()) return;
+    uint st = soloStepAt(v);
+    // The build's cap on x: twice its x (its velocity key in the saved words), at least
+    // NEAR_XMIN; none past NEAR_XMAX, with the pieces' volatile triangles (whose records the
+    // step fills itself) or past the marks' room. Every thread the same; thread 0 keeps it.
+    float x = selfNearXOf(uint(gAcc[st + RU_NEAR_VB].load()));
+    float capF = max(2.0 * x, NEAR_XMIN);
+    uint cap = x >= 0.0 && capF <= NEAR_XMAX && gStatic[v * 4u + 1u].y <= SELF_NEAR_TRI_MAX && !piecesOn(v) ? asuint(capF) : 0u;
+    if (i == 0u)
+    {
+        gAcc[st + SELF_NEAR_CAP].store(int(cap));
+        gAcc[st + SELF_NEAR_DONE].store(1);
+    }
+    if (i >= listed || cap == 0u) return;
+    uint gt = gNext[triPairsAt(v) + 2u * i];
+    uint h = gNext[triPairsAt(v) + 2u * i + 1u];
+    if (!selfNearKeep(gt, h, selfRangeOf(v, asfloat(gStatic[v * 4u + 3u].z)), asfloat(cap))) return;
+    uint t = gt - gStatic[v * 4u + 1u].x;
+    gAcc[st + SELF_NEAR_TRIS + t / 32u].or(int(1u << (t % 32u)));
+    uint n = uint(gAcc[st + SELF_NEAR_COUNT].add(1));
+    if (n < TRI_PAIR_CAP - listed)
+    {
+        uint at = triPairsAt(v) + 2u * (TRI_PAIR_CAP - 1u - n);
+        gNext[at] = gt;
+        gNext[at + 1u] = h;
+    }
+}
+
+// The wide passes' list kernel, lane 0: its decision (pairReuseDecide, which returns `mode`)
+// with bit 8: the list kernel fills the tested triangles' records after its barrier, every
+// one's without PERF_WIDE_GEO on a grid step (the beams dispatch fills none), or with
+// PERF_SELF_NEAR those the beams dispatch skipped (selfNearGeoSkip: the step before tested
+// the near list, `before` its state then) when this step does not test it.
+uint selfNearDecideWide(uint s, uint before, uint mode, uint grid, uint candCount)
+{
+    bool wideGeo = (gP.perfFlags & 2048u) != 0u; // (PERF_WIDE_GEO)
+    bool all = !wideGeo && grid != 0u && candCount > 0u && gP.triGeo != 0u;
+    bool near = selfNearOn() && s > 0u && wideGeo && before == 2u && gsCount[GRID_BUCKETS + RU_NEAR_USE].load() == 0u;
+    return (mode << 1) | (all || near ? 8u : 0u);
+}
+uint selfNearState() { return gsCount[GRID_BUCKETS + RU_NEAR_STATE].load(); }
+// Then (bit 8 of the uniform decision): those records, before anything reads them (the
+// tested triangles in reverse, as the beam phase's lanes left them; one call site of
+// triGeoFill in the list kernel).
+void selfNearGeoFill(uint v, uint lane, uint triOff, uint triCount, uint parity, float3 origin, float r)
+{
+    bool all = (gP.perfFlags & 2048u) == 0u;
+    uint listed = triCount <= TRI_LIST ? gsTestedCount[parity].load() : triCount;
+    uint st = soloStepAt(v);
+    for (uint q = LANES - 1u - lane, qStop = EB_END(103, q, listed, LANES); q < qStop; q += LANES)
+    {
+        uint t = triCount <= TRI_LIST ? gsTested[q] : q;
+        if (all || (uint(gAcc[st + SELF_NEAR_TRIS + t / 32u].load()) & (1u << (t % 32u))) == 0u)
+            triGeoFill(triOff + t, origin, r, parity);
+    }
+}
 
 // pairReuseTests in the step dispatch (uniform): the listed pairs left to the pairs
 // dispatch, everything else as pairReuseTests runs it.
@@ -71,7 +375,10 @@ uint selfSplitTestsHow(uint v, uint lane, uint mode)
     if (!build && listed > TRI_PAIR_CAP) return 1u;
     if (!build && lane == 0u)
     {
-        gAcc[selfListedAt(v)].store(int(listed));
+        // (PERF_SELF_NEAR: the near list's pairs in their place, flagged.)
+        uint word = selfNearListed(v, listed);
+        gAcc[selfListedAt(v)].store(int(word));
+        listed = word & ~SELF_NEAR_FLAG;
         uint at = selfArgsAt(gP.pad2);
         // (listed <= TRI_PAIR_CAP: at most TRI_PAIR_CAP / SELF_PAIRS_WG workgroups a vehicle.)
         gSelfArgs[at].max(int(min((listed + SELF_PAIRS_WG - 1u) / SELF_PAIRS_WG, (TRI_PAIR_CAP + SELF_PAIRS_WG - 1u) / SELF_PAIRS_WG)));
@@ -177,12 +484,19 @@ void selfSplitBuild(uint v, uint lane, uint triOff, uint triCount, uint nodeOff,
             }
         }
     }
+    bool nearOn = selfNearOn();
+    float3 vRef = selfNearRef(nodeOff);
+    float vDev = 0.0;
     for (uint i = lane, iStop = EB_END(481, i, nodeCount, LANES); i < iStop; i += LANES)
     {
         float3 P = gNodes[(nodeOff + i) * 3u].xyz;
         float3 V = gNodes[(nodeOff + i) * 3u + 1u].xyz;
         gBeams[gP.pairBuild + nodeOff + i] = float4(P, ssqrt(sdot(V, V)));
+        // (The tracked nodes', as pairReuseTrack's: the contacters and the triangles' nodes.)
+        if (nearOn && (gStatic[gP.nodeInfoBase + nodeOff + i].x & NODE_PAIR_TRACKED) != 0u) vDev = max(vDev, length(V - vRef));
     }
+    // (PERF_SELF_NEAR: whether this build gets a near list; uniform.)
+    selfNearBuild(v, lane, vDev, triCount);
     if (lane == 0u)
         gsCount[GRID_BUCKETS + RU_VMAX].store(asuint(anti ? clipVmax(v, parity) : 0.0));
 }
@@ -338,10 +652,12 @@ void selfSplitArgsClear(uint v, uint lane)
 // the flag the step dispatch saved (gsHit, loaded at this dispatch's start) or a hit of
 // the pairs dispatch (every hit counts in the hit list's count).
 void selfSplitWalkEnd(uint v);
+void selfNearHitStat(uint v, uint hits);
 void selfSplitHits(uint v)
 {
     selfSplitWalkEnd(v);
     if (gAcc[hitAcc(v)].load() != 0) gsHit = 1u;
+    selfNearHitStat(v, uint(gAcc[hitAcc(v)].load()));
     gsUniformHits = gsHit;
     gsUniformOpen = 0u;
 }
@@ -369,8 +685,13 @@ void explicit_beams_self_pairs(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThrea
     uint s = gP.pad2;
     uint listed = v < gP.vehicles && selfSplitVehicle(v) ? uint(gAcc[selfListedAt(v)].load()) : 0u;
     // A building step: the walk's list (its pairs past the room the walk tested).
-    if (listed == SELF_FROM_WALK) listed = min(uint(gAcc[selfWalkAt(v)].load()), TRI_PAIR_CAP);
+    bool build = listed == SELF_FROM_WALK;
+    if (build) listed = min(uint(gAcc[selfWalkAt(v)].load()), TRI_PAIR_CAP);
+    // (PERF_SELF_NEAR: a step on the near list, its pairs at the storage's end.)
+    bool near = !build && (listed & SELF_NEAR_FLAG) != 0u;
+    listed &= ~SELF_NEAR_FLAG;
     uint i = gid.x * SELF_PAIRS_WG + lane;
+    if (build) selfNearAdd(v, i, listed);
     if (i < listed)
     {
         uint4 r0 = gStatic[v * 4u];
@@ -381,8 +702,8 @@ void explicit_beams_self_pairs(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThrea
         uint4 misc = gMisc[v];
         float3 origin = asfloat(misc.xyz);
         uint parity = (misc.w + s) & 1u;
-        uint at = triPairsAt(v);
-        pairReuseTest(gNext[at + 2u * i], gNext[at + 2u * i + 1u], origin, range, cell, r0.z, r2.z, r2.w, parity);
+        uint at = triPairsAt(v) + 2u * (near ? TRI_PAIR_CAP - 1u - i : i);
+        pairReuseTest(gNext[at], gNext[at + 1u], origin, range, cell, r0.z, r2.z, r2.w, parity);
     }
     ebLoopCapFlush();
 }

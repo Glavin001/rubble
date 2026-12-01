@@ -1095,10 +1095,9 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
     // time (the snapshot's bytes, the car's retired nodes and piece labels): every state
     // word compared bit for bit, and each one's ms a frame (B's pipelines compiled
     // before its timed frames).
-    // `--ab-switch perf=MASK`: the kernels' lossless schedule switches
-    // (`ExplicitBeamsGpu::set_perf_flags`, `explicit_plan::PERF_*`): the run's flags with
-    // MASK's bits on against off (`selftri`: perf=PERF_SELF_BY_TRIANGLE).
-    let perf_ab: Option<u32> = arg("--ab-switch").and_then(|s| s.strip_prefix("perf=").and_then(|m| m.parse().ok()).or((s == "selftri").then_some(engine_exec::explicit_plan::PERF_SELF_BY_TRIANGLE)));
+    // `--ab-switch perf=MASK` (or a name, census::named_perf): the kernels' lossless schedule
+    // switches (`ExplicitBeamsGpu::set_perf_flags`): the run's flags with MASK's bits on against off.
+    let perf_ab: Option<u32> = arg("--ab-switch").and_then(|s| s.strip_prefix("perf=").and_then(|m| m.parse().ok()).or(census::named_perf(&s)));
     // `--ab-switch wide`: the fleet-wide passes (`set_wide`) against a workgroup a vehicle.
     let wide_ab = arg("--ab-switch").as_deref() == Some("wide");
     // `--ab-switch widelist`: the wide passes with the reused pair list against their own
@@ -2472,6 +2471,7 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
             if groupapart_ab {
                 println!("     groups' kernels made (every pass, begin, levels once, levels' end): {:?}", x.group_kernels_made());
             }
+            census::near_stats(x, &snap, perf_ab, arg("--ab-frames").and_then(|v| v.parse().ok()).unwrap_or(20));
             // (Wide against the workgroup frame: the two keep different scratch in the
             // accumulators and misc records; the nodes, beams and groups are the state.)
             // (And vehicle sleep's own words, when it is on: the records and anchors.)

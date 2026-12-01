@@ -334,6 +334,25 @@ pub fn self_pairs(x: &mut engine_webgpu::ExplicitBeamsGpu, snap: &engine_webgpu:
             sum[k] = if k == 4 { sum[k].max(c[k]) } else { sum[k] + c[k] };
         }
     }
+    let mut dist = [0f64; 13];
+    dist[10] = f64::MAX;
+    for _ in 0..n.min(5) {
+        x.frame(34);
+        x.wait();
+        let d = x.self_dist_census();
+        for k in 0..13 {
+            dist[k] = match k {
+                8 | 9 | 11 => dist[k].max(d[k]),
+                10 => dist[k].min(d[k]),
+                _ => dist[k] + d[k] / f64::from(n.min(5).max(1)),
+            };
+        }
+    }
+    println!(
+        "   self distance census at t {t:.1} (a step): listed {:.0}; within r {:.0}, 0.02 {:.0}, 0.05 {:.0}, 0.07 {:.0}, 0.1 {:.0}, 0.15 {:.0}, 0.2 {:.0}; \
+         r {:.4}; velocity spread {:.3} m/s; smallest altitude {:.4} m ({:.0} under 1 cm); largest (|e1|+|e2|)/2A {:.1}",
+        dist[7], dist[0], dist[1], dist[2], dist[3], dist[4], dist[5], dist[6], dist[8], dist[9], dist[10], dist[12], dist[11]
+    );
     let st = x.take_pair_reuse_stats();
     let a = |k: usize| sum[k] as f64 / f64::from(n.max(1));
     println!(
@@ -344,4 +363,42 @@ pub fn self_pairs(x: &mut engine_webgpu::ExplicitBeamsGpu, snap: &engine_webgpu:
         st[0], st[1], st[2] as f64 / st[0].max(1) as f64
     );
     x.restore(snap);
+}
+
+/// `--ab-switch` names of perf switches (`selftri`, `selfnear`).
+pub fn named_perf(s: &str) -> Option<u32> {
+    match s {
+        "selftri" => Some(engine_exec::explicit_plan::PERF_SELF_BY_TRIANGLE),
+        "selfnear" => Some(engine_exec::explicit_plan::PERF_SELF_NEAR),
+        _ => None,
+    }
+}
+
+/// `--ab-switch selfnear` (`perf_ab` with PERF_SELF_NEAR): the A/B's frames again with the
+/// switch on, for the near list's statistics (the A/B's halves restore the state, statistics
+/// included).
+pub fn near_stats(x: &mut engine_webgpu::ExplicitBeamsGpu, snap: &engine_webgpu::GpuSnapshot, perf_ab: Option<u32>, frames: u32) {
+    if !perf_ab.is_some_and(|m| m & engine_exec::explicit_plan::PERF_SELF_NEAR != 0) {
+        return;
+    }
+    let frames = frames.max(1);
+    let was = x.perf_flags();
+    x.restore(snap);
+    x.set_perf_flags(was | engine_exec::explicit_plan::PERF_SELF_NEAR);
+    x.wait();
+    x.take_near_stats();
+    x.take_pair_reuse_stats();
+    for _ in 0..frames {
+        x.frame(34);
+    }
+    x.wait();
+    let n = x.take_near_stats();
+    println!(
+        "     near list ({frames} frames on): {} steps on it ({} with self hits), {} steps without it; kept list (builds, reused steps, pairs, most) {:?}",
+        n[0],
+        n[1],
+        n[2],
+        x.take_pair_reuse_stats()
+    );
+    x.set_perf_flags(was);
 }

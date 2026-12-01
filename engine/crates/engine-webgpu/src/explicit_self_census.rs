@@ -192,4 +192,152 @@ impl ExplicitBeamsGpu {
         }
         c
     }
+
+    /// Measurement (`PERF_SELF_NEAR`): since the last call (which clears them), summed over
+    /// vehicles and frames: the steps that tested the near list, those of them that found
+    /// self hits, and the steps that reused the kept list without it.
+    #[doc(hidden)]
+    pub fn take_near_stats(&mut self) -> [u64; 3] {
+        let at = self.planner.words[91] as usize;
+        if at == 0 {
+            return [0; 3];
+        }
+        let nv = self.layout.spans.len();
+        let rec = at + self.layout.total[0] as usize + nv;
+        let beams: Vec<u32> = bytemuck::cast_slice(&self.read(&self.bufs[4])).to_vec();
+        let mut out = [0u64; 3];
+        for v in 0..nv {
+            for k in 0..3 {
+                out[k] += u64::from(beams[(rec + v) * 4 + 1 + k]);
+            }
+            self.queue.write_buffer(&self.bufs[4], ((rec + v) * 16 + 4) as u64, &[0u8; 12]);
+        }
+        out
+    }
+
+    /// Measurement (car-step-floor.md §7): the listed pairs (as [`Self::self_pair_census`]
+    /// lists them) by their contacter's Euclidean distance to the closed triangle, and the
+    /// vehicles' motion. Summed over vehicles: 0..=6 pairs within r, 0.02, 0.05, 0.07, 0.1,
+    /// 0.15, 0.2 m; 7 listed; 8 the largest r; 9 the largest spread of node velocities
+    /// (max over axes of max − min, m/s); 10 the smallest triangle altitude (m); 11 the
+    /// largest |e1| + |e2| over 2·area (1/m); 12 triangles with an altitude under 1 cm.
+    #[doc(hidden)]
+    pub fn self_dist_census(&self) -> [f64; 13] {
+        let w = &self.planner.words;
+        let f = |b: u32| f32::from_bits(b);
+        let u32s = |b: &wgpu::Buffer| -> Vec<u32> { bytemuck::cast_slice(&self.read(b)).to_vec() };
+        let stat = u32s(&self.bufs[1]);
+        let lists = u32s(&self.bufs[2]);
+        let nodes = u32s(&self.bufs[3]);
+        let nveh = w[1] as usize;
+        let tri_base = w[4] as usize;
+        let margin = f(w[92]) as f64;
+        let st4 = |i: usize| [stat[i * 4], stat[i * 4 + 1], stat[i * 4 + 2], stat[i * 4 + 3]];
+        let v3 = |n: usize, k: usize| {
+            glam::DVec3::new(f(nodes[n * 12 + k]) as f64, f(nodes[n * 12 + k + 1]) as f64, f(nodes[n * 12 + k + 2]) as f64)
+        };
+        let mut c = [0f64; 13];
+        c[10] = f64::MAX;
+        let th = [0.0, 0.02, 0.05, 0.07, 0.1, 0.15, 0.2];
+        for v in 0..nveh {
+            let r0 = st4(v * 4);
+            let r1 = st4(v * 4 + 1);
+            let r2 = st4(v * 4 + 2);
+            let r3 = st4(v * 4 + 3);
+            let range = if w[108] != 0 { f(stat[(w[108] as usize + v) * 4]) } else { f(r3[2]) } as f64;
+            c[8] = c[8].max(range);
+            let anti = r3[0] & 2048 != 0;
+            let (mut lo, mut hi) = (glam::DVec3::splat(f64::MAX), glam::DVec3::splat(f64::MIN));
+            let mut vmax = 0.0f64;
+            for n in r0[0]..r0[0] + r0[1] {
+                let vel = v3(n as usize, 4);
+                lo = lo.min(vel);
+                hi = hi.max(vel);
+                vmax = vmax.max(vel.length());
+            }
+            c[9] = c[9].max((hi - lo).max_element());
+            let cands: Vec<usize> = (0..r2[1]).map(|k| lists[(r2[0] + k) as usize] as usize).collect();
+            for gt in r1[0] as usize..(r1[0] + r1[1]) as usize {
+                let tn = st4(tri_base + gt);
+                let ps = [v3(tn[0] as usize, 0), v3(tn[1] as usize, 0), v3(tn[2] as usize, 0)];
+                let e1 = ps[1] - ps[0];
+                let e2 = ps[2] - ps[0];
+                let a2 = e1.cross(e2).length();
+                let edges = [(ps[1] - ps[2]).length(), (ps[2] - ps[0]).length(), (ps[0] - ps[1]).length()];
+                let alt = edges.iter().map(|e| if *e > 0.0 { a2 / e } else { 0.0 }).fold(f64::MAX, f64::min);
+                c[10] = c[10].min(alt);
+                if alt < 0.01 {
+                    c[12] += 1.0;
+                }
+                if a2 > 0.0 {
+                    c[11] = c[11].max((e1.length() + e2.length()) / a2);
+                }
+                let tv = (0..3).map(|k| v3(tn[k] as usize, 4).length()).fold(0.0f64, f64::max);
+                let reach = if anti { range + (tv + vmax) * 0.0005 + 0.1 } else { range } + margin;
+                let blo = ps[0].min(ps[1]).min(ps[2]) - glam::DVec3::splat(reach);
+                let bhi = ps[0].max(ps[1]).max(ps[2]) + glam::DVec3::splat(reach);
+                for &h in &cands {
+                    if h as u32 == tn[0] || h as u32 == tn[1] || h as u32 == tn[2] {
+                        continue;
+                    }
+                    let p = v3(h, 0);
+                    if p.cmplt(blo).any() || p.cmpgt(bhi).any() {
+                        continue;
+                    }
+                    c[7] += 1.0;
+                    let d = point_triangle_distance(p, ps[0], ps[1], ps[2]);
+                    for (k, t) in th.iter().enumerate() {
+                        if d <= if k == 0 { range } else { *t } {
+                            c[k] += 1.0;
+                        }
+                    }
+                }
+            }
+        }
+        c
+    }
+}
+
+/// The distance from `p` to the closed triangle (a, b, c) (Ericson, Real-Time Collision
+/// Detection §5.1.5), in f64.
+pub fn point_triangle_distance(p: glam::DVec3, a: glam::DVec3, b: glam::DVec3, c: glam::DVec3) -> f64 {
+    let ab = b - a;
+    let ac = c - a;
+    let ap = p - a;
+    let d1 = ab.dot(ap);
+    let d2 = ac.dot(ap);
+    if d1 <= 0.0 && d2 <= 0.0 {
+        return ap.length();
+    }
+    let bp = p - b;
+    let d3 = ab.dot(bp);
+    let d4 = ac.dot(bp);
+    if d3 >= 0.0 && d4 <= d3 {
+        return bp.length();
+    }
+    let vc = d1 * d4 - d3 * d2;
+    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
+        let v = d1 / (d1 - d3);
+        return (p - (a + ab * v)).length();
+    }
+    let cp = p - c;
+    let d5 = ab.dot(cp);
+    let d6 = ac.dot(cp);
+    if d6 >= 0.0 && d5 <= d6 {
+        return cp.length();
+    }
+    let vb = d5 * d2 - d1 * d6;
+    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
+        let w = d2 / (d2 - d6);
+        return (p - (a + ac * w)).length();
+    }
+    let va = d3 * d6 - d5 * d4;
+    if va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0 {
+        let w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+        return (p - (b + (c - b) * w)).length();
+    }
+    let denom = 1.0 / (va + vb + vc);
+    let v = vb * denom;
+    let w = vc * denom;
+    (p - (a + ab * v + ac * w)).length()
 }
