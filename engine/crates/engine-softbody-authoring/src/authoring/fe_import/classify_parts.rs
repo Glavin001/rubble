@@ -245,11 +245,11 @@ impl<'a> Sorter<'a> {
             .collect();
         let mut cover_slots: Vec<(String, usize, String)> = Vec::new();
         for p in covers {
-            let e = self.ext(&[p]);
-            if let Some((s, why)) = self.slot(&e, false, be.m).filter(|(s, _)| s.starts_with("bumper")) {
+            if let Some((s, why)) = self.slot(&self.ext(&[p]), false, be.m).filter(|(s, _)| s.starts_with("bumper")) {
                 cover_slots.push((s.into(), p, format!("{why} (a cover)")));
             }
         }
+        super::bumper::face_only(&mut cover_slots, |p| (self.ext(&[p]).lo.z, self.ext(&[p]).hi.z));
         // the heaviest component takes a slot; doors by side, front to back
         let frame = slots.iter().find(|x| x.0 == "frame").map(|x| (x.1, x.2.clone()));
         if let Some((ci, why)) = frame {

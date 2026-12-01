@@ -207,6 +207,29 @@ pub fn front_seeds(s: &Summary, cls: &Classification, g: usize, taken: &[DVec3])
     out
 }
 
+/// How far (m) behind its end's face a plastic part in a bumper's place may end and still be
+/// a cover (a grille insert, a valance). Past it the part is not the car's face: the 2001
+/// Taurus's composite `tie bar module` (the radiator support, 6.3 kg, its front 0.21 m behind
+/// the fascia's) rode the front cover's group, 37 light skin nodes holding a structure, which
+/// the wall crash threw (rulebook 12.am); its `trunk trim` 0.18 m inside the rear cover likewise.
+pub const COVER_FACE: f64 = 0.10;
+
+/// Keeps in `slots` (slot name, part, reason) only the bumper covers that reach their end's
+/// face: the outermost z of every candidate of the slot, less [`COVER_FACE`]. `z`: a part's
+/// least and greatest z. A part dropped here is classified by the rules that follow, as any
+/// plastic part behind the skin is. OFF by default (`FE_COVER_FACE=1`): the Rogue then creates
+/// up to 711 J in a step in S11 and its paint goes 102 mm into the wall (rulebook 12.am).
+pub fn face_only(slots: &mut Vec<(String, usize, String)>, z: impl Fn(usize) -> (f64, f64)) {
+    if !std::env::var("FE_COVER_FACE").is_ok_and(|v| v == "1") {
+        return;
+    }
+    for slot in ["bumper_F", "bumper_R"] {
+        let out = |p: usize| if slot.ends_with('F') { z(p).1 } else { -z(p).0 };
+        let Some(face) = slots.iter().filter(|x| x.0 == slot).map(|x| out(x.1)).reduce(f64::max) else { continue };
+        slots.retain(|x| x.0 != slot || face - out(x.1) <= COVER_FACE);
+    }
+}
+
 /// The classification's least cover: a cover lighter than [`COVER_LEAST`] nodes of this (kg)
 /// stays its beam's (`classify_parts`; not the count's floor, which is [`COVER_NODE_KG`]).
 pub const COVER_KG_LO: f64 = 0.5;

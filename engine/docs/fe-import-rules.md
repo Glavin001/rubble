@@ -2106,3 +2106,60 @@ moved 78-94 mm in one step by the position step, 220-300 mm from any other part'
 no front beam group its cover meets the wall itself. This is the solver's fault of 12.ae with
 nothing of the conversion's left to move; the fit stays off by default until that is fixed or
 the owner decides otherwise (a default that creates energy, deciding-tradeoffs rule 1).
+
+### 12.am Why the Yaris is clean and the Taurus is not: a cover that is not the car's face; the rule built, OFF; the fault is one fault on every car (2026-11-30)
+
+The owner's question: why does the fitted Yaris pass everything and the Taurus not.
+
+**A conversion difference, found.** A plastic sheet in a bumper's place was a bumper cover
+whatever it was. The Yaris's and the Camry's covers are their fascias. On three cars they are not:
+
+| car | classed as a bumper cover | what it is |
+|---|---|---|
+| 2001 Taurus | `BIW - tie bar module` 6.3 kg (its front 0.21 m behind the fascia's); `IN - trunk trim - I` 1.3 kg | the composite radiator support; an interior trim |
+| 2020 Rogue | `831_radiatorhousing` 2.7 kg, `Air_flow_channel` 2.1 kg (and through them the radiator, its fans and hoses, about 11 kg of trim on the cover) | the radiator's housing and duct |
+| 2007 Silverado | `48-mc-radiator_side` 1.9 kg, `mc-fanhousing` 2.3 kg (and the fans) | the radiator's side tank and fan shroud |
+
+**The rule as built** (`bumper::face_only`, `COVER_FACE` 0.10 m, `FE_COVER_FACE=1`): a cover
+candidate ends within 0.10 m of the outermost of its slot's candidates; one that does not is
+classified by the rules that follow (trim on its carrier). Reductions with it on: Camry and
+Yaris byte for byte the same; Taurus front cover 37 -> 20 nodes, B3 3 nodes -> 1 (`b7c`);
+Rogue **Y1 passes** (0.86-1.37 -> in band), N9 0.228 -> 0.224, P16 3.07 -> 2.76 mm; Silverado
+**B3 passes**, N6 6 -> 5 nodes, C1 0.281 -> 0.268 m. Not finished: the Taurus's tie bar module
+then rides the cover as trim (one join away; a bumper outranks the body at equal joins).
+
+**Why it is off.** S11 with it on (visuals remade; four runs; synchronised energy a step, J):
+
+| car | failed rules | energy, rule off | energy, rule on | paint in the wall | parked |
+|---|---|---|---|---|---|
+| Taurus, default | B3 C1 C9 | 0.6, 0, 21.7, 0 | 19.5, 0, 73.9, 0 | 55 -> 53 mm | 6.36 -> 6.22 mm |
+| Taurus, `FE_SKIN_FIT=1` | B3 | 0, 151, 30, 0 | 0.8, 0, 45.3, 0 | 55 -> 52 | 4.75 -> 4.76 |
+| Taurus, fit and the B3 switches | none | 38, 55, 39, 27 | 83, 486, 5.8, 410 | 53 -> 51 | 4.72 -> 5.05 |
+| Rogue, default | N9 C1 C9 Y1 P16 -> N9 C1 C9 P16 | 3.6, 0, 6.4, 0 | **0, 546, 711, 147** | 54 -> **102 mm** (band 70) | 3.42 -> 2.89 |
+| Silverado, default | N6 B3 C1 Y1 Y5 -> N6 C1 Y1 Y5 | 7.6, 0.2, 0.5, 6.0 | 0, 0, 0, 0 | 40 -> 42 | 22.81 -> 28.09 |
+
+A more truthful classification, and the Rogue creates 700 J and puts its paint 102 mm into the
+wall (its body's front now leads where the radiator's mass sat on the cover). Created energy is
+not traded (deciding-tradeoffs rule 1): off.
+
+**What every traced case has in common** (this entry's and 12.ak's, 12.al's):
+
+| car, state | node thrown | moved in one step | its distance from the wall after |
+|---|---|---|---|
+| Yaris (12.ag seeds) | body `b8l`, 0.29 kg | 69-70.5 mm | 68-70 mm |
+| Taurus, fit and B3 | cover `bpf8l` 0.20 kg, `bpf12l` 0.34 kg | 78-94 mm | 77-92 mm |
+| Taurus, fit, B3 and this rule | hood `hd3l`, 0.94 kg | 61 mm | 60-61 mm |
+| Rogue, this rule | hood `hd7c`, 0.57 kg | 33-62 mm | 32-62 mm |
+
+The node is moved by as much as it then stands from the wall: it was **at the wall**, on the
+wrong side of another part's skin (a body or hood node squeezed between the cover and the wall,
+or a cover node folded behind its own part), and the self-contact position step put it back on
+the right side in one step, 30-94 mm, its beams (a stop, a mount, k 1.3e5-4.4e5 N/m) storing
+500-1,350 J of which 80-710 J stays in the car. Two things in the solver, both outside this
+work: a node may cross another part's skin at the wall, and the crossing is then repaired in one
+step with no account of the energy ("prevent, not recover" is the owner's rule for contact;
+#163's continuous contact is that work). Which car shows it is decided by which node its
+front's layout traps: the default Camry, Yaris and Silverado trap none, the Taurus one in a run
+of four, and each change of the front's nodes or classes (12.ag's seeds, the fit on the Taurus,
+this rule on the Rogue) moves it to another node or another car. **The conversion cannot make
+this hold on every car by placement; it can only avoid the layouts measured to trap a node.**

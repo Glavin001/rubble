@@ -3,7 +3,7 @@
 Written 2026-11-29 for whoever continues the converter from public finite-element (LS-DYNA)
 vehicle models to Rubble node-beam cars. Read this first, then `engine/docs/fe-import.md`
 (how it works) and `engine/docs/fe-import-rules.md` (the rulebook; section 12 records every
-measurement, decision and rejected attempt, newest entries last by letter: 12.s to 12.al).
+measurement, decision and rejected attempt, newest entries last by letter: 12.s to 12.am).
 
 ## The goal
 
@@ -66,7 +66,17 @@ are now limited to groups as deep as a beam (`BEAM_DEPTH_MOST`), on by default: 
 to 0, 0, 0, 15.2 J, and **with `FE_SKIN_FIT=1` it has no failed rule and creates no energy in
 four runs of four**. The Taurus with `FE_SKIN_FIT=1 FE_SNAP_B3=1 FE_SKIN_UNHELD=1` has no failed
 rule either, and creates 27-55 J in every run (light front cover nodes thrown 78-94 mm by the
-position step), so the three switches stay off by default. Step 1 (the mount-node mass rule) is
+position step), so the three switches stay off by default. **Why the Yaris and not the Taurus (the owner's question, rulebook 12.am).** One conversion
+difference was found and its rule built (`FE_COVER_FACE=1`: a plastic part is a bumper cover only
+if it reaches the car's face; the Taurus's radiator support, the Rogue's and the Silverado's
+radiator housings were covers). It passes Y1 on the Rogue and B3 on the Silverado and is **off
+by default**: the Rogue then creates up to 711 J in a step and its paint goes 102 mm into the
+wall. Every traced case is one fault: a node squeezed across another part's skin at the wall,
+put back 30-94 mm in one step by the self-contact position step. The owner's answer the same
+day: **no solver change.** So no further converter change is expected to make all five clean;
+each one moves the trapped node to another car.
+
+Step 1 (the mount-node mass rule) is
 not built: with step 2's fix the Yaris no longer needs it, and it stays a known gap. **Open for
 the owner:** turn the skin fit on by default (Yaris clean; Taurus 0-22 J -> 0-151 J), or hold it
 for the solver fix.
