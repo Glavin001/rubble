@@ -309,6 +309,11 @@ void flPairsOver(uint tid, uint parts)
 {
     uint nv = gP.vehicles;
     uint j = tid;
+    uint va = 0u;
+    uint gt = 0u;
+    uint sub = 0u;
+    uint subs = 0u;
+    bool listed = false;
     for (uint v = 0u, vStop = EB_END(1201, v, nv, 1u); v < vStop; v++)
     {
         if (uint(gAcc[flOwn(v) + FL_PAIRS].load()) <= TRI_PAIR_CAP) continue;
@@ -316,20 +321,34 @@ void flPairsOver(uint tid, uint parts)
         if (j < n)
         {
             uint triOff = gStatic[v * 4u + 1u].x;
-            uint gt = triOff + gNext[vvTestedAt(triOff + j / parts)];
-            if (!(flWalkBox() && (gNext[fkListed(gt)] & 2u) != 0u)) flWalkInline(v, j / parts, j % parts, parts);
-            return;
+            va = v;
+            gt = triOff + gNext[vvTestedAt(triOff + j / parts)];
+            sub = j % parts;
+            subs = parts;
+            listed = true;
+            break;
         }
         j -= n;
     }
-    if (j >= gNext[flCtlNext(FL_NEXT_BIG)] * FL_BIG_PARTS) return;
-    uint gt = gNext[flListAt(j / FL_BIG_PARTS)];
-    uint va = gStatic[gP.triBase + gt].w;
-    if (uint(gAcc[flOwn(va) + FL_PAIRS].load()) <= TRI_PAIR_CAP) return;
+    if (listed)
+    {
+        // (A big triangle is its own threads', below.)
+        if (flWalkBox() && (gNext[fkListed(gt)] & 2u) != 0u) return;
+    }
+    else
+    {
+        if (j >= gNext[flCtlNext(FL_NEXT_BIG)] * FL_BIG_PARTS) return;
+        gt = gNext[flListAt(j / FL_BIG_PARTS)];
+        va = gStatic[gP.triBase + gt].w;
+        if (uint(gAcc[flOwn(va) + FL_PAIRS].load()) <= TRI_PAIR_CAP) return;
+        sub = j % FL_BIG_PARTS;
+        subs = FL_BIG_PARTS;
+    }
+    // (One call site: the compilers inline every call.)
     gFl = 1u;
     gFlV = va;
-    vvTriangleCandsSmall(0u, va, gt, j % FL_BIG_PARTS, FL_BIG_PARTS, 0u, uint(gAcc[flOwn(va) + FL_OFFERED].load()), flCands(va),
-                         asfloat(gStatic[va * 4u + 3u].z));
+    vvTriangleCandsGrid(0u, va, gt, sub, subs, 0u, uint(gAcc[flOwn(va) + FL_OFFERED].load()), flCands(va),
+                        asfloat(gStatic[va * 4u + 3u].z));
     gFl = 0u;
 }
 #endif
