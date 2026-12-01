@@ -11,3 +11,5 @@ bytemuck.workspace = true
 glam.workspace = true
 serde.workspace = true
 thiserror.workspace = true
+# (Not used: aligns its features across the site's builds; the workspace Cargo.toml.)
+memchr.workspace = true

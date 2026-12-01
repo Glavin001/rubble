@@ -2,6 +2,10 @@
 /target
 engine/target/
 Cargo.lock
+# The engine's workspaces pin their dependencies (the site's build cache and CI's are keyed
+# by them; an unpinned build re-resolves to the newest versions and rebuilds what changed).
+!engine/Cargo.lock
+!engine/stress-oracle/Cargo.lock
 *.spv
 .claude/*
 # Project agent skills are shared between Claude Code (.claude/skills) and Cursor
