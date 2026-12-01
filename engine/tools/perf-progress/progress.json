@@ -283,7 +283,7 @@
    "Car-against-car tests that scale with contact",
    "running",
    "Opus agent; step 1 built, flag off",
-   "Step 1 (kept candidates past 8 partners; no scans without a group): bit for bit on 17 rows; 32 cars apart 21.8 → 20.1 ms (Mac), piles unchanged. Next: the walk (2–8 % of its threads find a pair; 3.8–6.0 ms a frame) and a rigid reference for kept lists"
+   "Step 1 bit for bit, 32 cars apart 21.8 → 20.1 ms. Now building the hoisted design's kept list with a per-pair relative-motion trigger"
   ],
   [
    "Self-collision near list and cheap tests",
@@ -298,10 +298,10 @@
    "Native p99 292 ms, max 306 ms, with sleep on or off; Chrome's window ends before it (found by the sleep study)"
   ],
   [
-   "Detection hoisted out of the substep loop (one contact pipeline, 3-stage inner loop)",
+   "Detection hoisted out of the substep loop",
    "running",
-   "Opus agent",
-   "Hypothesis: 8 cars 13.7 → 5–6 ms, 32 cars 33 → 10–13 ms; being bounded on real states before any refactor"
+   "bounded and designed; being built",
+   "Time-only bound on CUDA: 8-car pile 21.7 → 14.9 ms (1.45×), 20-car mountain 70.7 → 41.8 (1.69×), 32-car pile 103 → 69 (1.49×). Below the 2.5× first estimated: a list needs ~5 rebuilds a frame at the peak"
   ],
   [
    "First-load peaks; gate checks self-collision and late moments",
@@ -320,6 +320,12 @@
    "running",
    "Opus agent",
    "Colour order / simultaneous / bounded depth, measured with physics guards; not adopted"
+  ],
+  [
+   "Car's own step as a minimal-depth pipeline (independent phases side by side)",
+   "running",
+   "Opus agent",
+   "After hoisting, the car step is 33–77 % of what remains: 177 µs a substep on the Mac against a 32–37 µs floor; hypothesis: ~12 sequential phases → 3–5"
   ]
  ]
 }
