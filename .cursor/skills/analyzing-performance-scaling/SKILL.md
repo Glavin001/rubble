@@ -133,13 +133,15 @@ median and not a native-Metal number. The sweeps above find where the cost is; t
 says whether it is real time.
 
 ```bash
-tools/webgpu-profile/peak-gate.sh [--tag TAG] [--compare OLD_TAG] [SCENARIO...]
+tools/webgpu-profile/peak-gate.sh [--tag TAG] [--compare OLD_TAG] [--repeat N] [--warm-cache] [SCENARIO...]
 ```
 
-- **Scenarios:** ring 110k with one car; the mountain lab with 8, 20 and 32 generated
-  sedans; the derby with 8 and 32; the authored-sedan 8-car row as the 2026-11-30 baseline.
-- **Time:** about 1.5 minutes a scenario. Each is a headless-Chrome job through the GPU
-  lock with a 300 s kill timer; do not wrap the script in `with-gpu-lock.py`. Run it in the
+- **Scenarios:** ring 110k with one car (sleep off, and as shipped with sleep on); the
+  mountain lab with 8, 20 and 32 generated sedans; the derby with 8 and 32; the
+  authored-sedan 8-car row as the 2026-11-30 baseline; the late rows when named.
+- **Time:** about 1.5 minutes a scenario (a late row several). Each is a headless-Chrome
+  job with its own kill timer (300 s, late rows 600 s), all under one GPU-lock acquisition;
+  do not wrap the script in `with-gpu-lock.py`. Run it in the
   background and wait on its PID. Needs the release web build (`profiling-webgpu.md`).
 - **Output:** `out/chrome-peak/TAG/{summary.json,table.md}`. Per scenario: GPU ms per step
   (median, p90, p99, **max**), steps over 8 ms, the worst step's time and phase split, JS ms
@@ -150,6 +152,21 @@ tools/webgpu-profile/peak-gate.sh [--tag TAG] [--compare OLD_TAG] [SCENARIO...]
   step with its median to see whether a spike or the steady state is the cost.
 - **Use it as the test:** run it before and after a change with `--compare OLD_TAG`. A
   change that lowers a median but not the max has not moved the verdict.
+- **Check the configuration column first.** It is read from the page's World, not the URL:
+  every car's self-collision (nodes, triangles), surface contact, vehicle and rigid sleep,
+  bit-exact, perf flags. A row with self-collision off fails (`FAIL: SELF-COLLISION OFF`,
+  exit 4): it is a bound for analysis at most, never the verdict.
+- **Repeat it:** `--repeat 3` gives each scenario's spread of median and max; one run's max
+  is noisy (the ring row sits on the 8 ms line).
+- **First load is part of the peak a visitor feels.** The first-load column has its own
+  table: what the worst 20 steps of the first 8 s paid for (a synchronous pipeline in the
+  frame, catch-up, physics heavier at the start, an async compile in flight), and the
+  pipelines created after the first step (should be 0 synchronous with the pages' warm-up).
+- **Late moments:** `lab20-late` (t = 25–30 s) and `lab32-late` (t = 15–20 s) run
+  frame-locked to a simulated time and time every step there; name them (or `LATE=1`), since
+  they take several minutes each.
+- **One lock a batch:** every scenario named in one call runs under one GPU-lock
+  acquisition. Queue a batch in the background and do other work; never wait on the lock.
 
 ## Going deeper on a finding
 - **One rigid scene:** `scripts/metal-profile.sh --scene "rigid:NAME"` gives the replay's

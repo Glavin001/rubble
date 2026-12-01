@@ -33,7 +33,112 @@ Measurement only (nothing the page does changes):
   after the window), **a'** an async compile in flight, **d** none of these (the steady
   cost). Catch-up is a column: see below why it is not a cause.
 
-<!-- ATTRIBUTION -->
+Tables from the before build's first run of each scenario (`out/chrome-peak/before3`; the
+other runs agree, see the repeat table). The `a?` mark on the ring's steps 0 and 1 turned
+out wrong: the 550–575 ms step is just as large with every kernel compiled ahead (after
+build), so it is not a compile (see "The ring's 0.55 s step" below).
+
+**ring-sedan-sleep** (before build, run 1; first-load peak 561.51 ms, 131 of 413 steps over 8 ms; median after the window 6.88 ms). Primary causes of the worst 20: a? 2, a 1, b 17.
+
+| Step | Sim s | GPU ms | Steps that frame | Phases over their later median (ms, median) | Cause |
+|---:|---:|---:|---:|---|---|
+| 1 | 0.02 | 561.51 | — | step 556.38 (1.95); cpl_plan 2.67 (0.18) | a? b |
+| 0 | 0.00 | 22.47 | — | step 17.21 (1.95); cpl_plan 2.75 (0.18) | a? b |
+| 18 | 0.30 | 14.26 | 1 | step 10.56 (1.95); cpl_emit 0.81 (0.07) | b |
+| 20 | 0.33 | 14.05 | 1 | step 11.06 (1.95) | b |
+| 21 | 0.35 | 14.01 | 1 | step 10.90 (1.95) | b |
+| 27 | 0.45 | 13.96 | 1 | step 11.01 (1.95) | b |
+| 26 | 0.43 | 13.91 | 1 | step 10.18 (1.95); cpl_emit 0.78 (0.07) | b |
+| 28 | 0.47 | 13.78 | 1 | step 10.59 (1.95) | b |
+| 4 | 0.07 | 13.67 | 2 | step 10.68 (1.95); cpl_plan 0.55 (0.18) | b a' |
+| 2 | 0.03 | 13.59 | 2 | step 10.09 (1.95); cpl_plan 0.52 (0.18) | a b a' |
+| 17 | 0.28 | 13.50 | 1 | step 10.54 (1.95) | b |
+| 12 | 0.20 | 13.40 | 1 | step 10.49 (1.95) | b |
+| 6 | 0.10 | 13.38 | 1 | step 10.46 (1.95) | b a' |
+| 24 | 0.40 | 13.35 | 1 | step 10.43 (1.95) | b |
+| 22 | 0.37 | 13.24 | 1 | step 10.31 (1.95) | b |
+| 11 | 0.18 | 13.19 | 1 | step 10.21 (1.95) | b a' |
+| 15 | 0.25 | 13.18 | 1 | step 10.32 (1.95) | b |
+| 14 | 0.23 | 13.07 | 1 | step 10.11 (1.95) | b |
+| 25 | 0.42 | 13.06 | 1 | step 10.16 (1.95) | b |
+| 19 | 0.32 | 12.97 | 1 | step 10.09 (1.95) | b |
+
+**lab8-gen** (before build, run 1; first-load peak 28.29 ms, 320 of 320 steps over 8 ms; median after the window 13.59 ms). Primary causes of the worst 20: b 20.
+
+| Step | Sim s | GPU ms | Steps that frame | Phases over their later median (ms, median) | Cause |
+|---:|---:|---:|---:|---|---|
+| 16 | 0.27 | 28.29 | 1 | explicit_frame 27.09 (12.76); step 0.92 (0.31) | b a' |
+| 14 | 0.23 | 26.65 | 2 | explicit_frame 23.20 (12.76); step 3.06 (0.31) | b a' |
+| 224 | 3.73 | 25.83 | 2 | explicit_frame 24.41 (12.76); step 0.72 (0.31) | b |
+| 13 | 0.22 | 25.09 | 1 | explicit_frame 20.87 (12.76); step 3.55 (0.31) | b a' |
+| 223 | 3.72 | 25.01 | 1 | explicit_frame 23.21 (12.76); step 1.57 (0.31) | b |
+| 233 | 3.88 | 24.16 | 2 | explicit_frame 22.64 (12.76); step 1.30 (0.31) | b |
+| 17 | 0.28 | 23.96 | 2 | explicit_frame 18.98 (12.76); step 4.02 (0.31) | b a' |
+| 227 | 3.78 | 23.07 | 2 | explicit_frame 21.67 (12.76); step 1.09 (0.31) | b |
+| 236 | 3.93 | 22.90 | 0 | explicit_frame 20.96 (12.76); step 1.64 (0.31) | b |
+| 232 | 3.87 | 22.47 | 1 | explicit_frame 21.30 (12.76); step 0.80 (0.31) | b |
+| 225 | 3.75 | 22.05 | 2 | explicit_frame 21.65 (12.76) | b |
+| 222 | 3.70 | 21.72 | 1 | explicit_frame 21.33 (12.76) | b |
+| 226 | 3.77 | 21.50 | 1 | explicit_frame 21.11 (12.76) | b |
+| 229 | 3.82 | 21.03 | 1 | explicit_frame 19.35 (12.76); step 1.52 (0.31) | b |
+| 28 | 0.47 | 20.74 | 1 | step 3.83 (0.31); cpl_emit 0.35 (0.02) | b a' |
+| 10 | 0.17 | 20.59 | 1 | explicit_frame 16.89 (12.76); step 2.71 (0.31) | b a' |
+| 221 | 3.68 | 20.32 | 1 | explicit_frame 19.91 (12.76) | b |
+| 25 | 0.42 | 20.31 | 1 | explicit_frame 16.13 (12.76); step 2.97 (0.31) | b a' |
+| 217 | 3.62 | 20.14 | 1 | explicit_frame 18.45 (12.76); step 0.97 (0.31); cpl_share 0.36 (0.01) | b |
+| 230 | 3.83 | 20.02 | 2 | explicit_frame 19.61 (12.76) | b |
+
+**lab20-gen** (before build, run 1; first-load peak 40.75 ms, 173 of 173 steps over 8 ms; median after the window 26.44 ms). Primary causes of the worst 20: b 15, d 5.
+
+| Step | Sim s | GPU ms | Steps that frame | Phases over their later median (ms, median) | Cause |
+|---:|---:|---:|---:|---|---|
+| 37 | 0.62 | 40.75 | 0 | explicit_frame 37.94 (25.27); step 1.95 (0.52) | b |
+| 30 | 0.50 | 39.59 | 0 | explicit_frame 32.99 (25.27); step 5.66 (0.52); cpl_plan 0.62 (0.26) | b |
+| 25 | 0.42 | 39.43 | 2 | explicit_frame 31.85 (25.27); step 6.83 (0.52) | b |
+| 27 | 0.45 | 39.27 | 1 | explicit_frame 31.88 (25.27); step 6.39 (0.52); cpl_emit 0.63 (0.02) | b |
+| 36 | 0.60 | 38.79 | 1 | explicit_frame 36.80 (25.27); step 1.12 (0.52); cpl_plan 0.74 (0.26) | b |
+| 39 | 0.65 | 37.98 | 1 | explicit_frame 36.24 (25.27); step 1.09 (0.52) | b |
+| 40 | 0.67 | 37.94 | 2 | explicit_frame 35.38 (25.27); step 1.42 (0.52); cpl_plan 0.96 (0.26) | b |
+| 34 | 0.57 | 37.66 | 0 | explicit_frame 35.82 (25.27); cpl_plan 1.01 (0.26) | b |
+| 33 | 0.55 | 37.27 | 1 | explicit_frame 35.47 (25.27); cpl_plan 0.92 (0.26) | b |
+| 19 | 0.32 | 36.85 | 2 | step 4.22 (0.52); cpl_plan 1.26 (0.26) | b a' |
+| 12 | 0.20 | 36.00 | 1 | step 4.20 (0.52); cpl_plan 0.88 (0.26) | b a' |
+| 43 | 0.72 | 35.10 | 2 | explicit_frame 31.67 (25.27); step 2.51 (0.52); cpl_plan 0.58 (0.26) | b |
+| 16 | 0.27 | 35.08 | 2 | step 6.09 (0.52); cpl_plan 0.83 (0.26); cpl_emit 0.39 (0.02) | b a' |
+| 15 | 0.25 | 33.78 | 1 | step 4.56 (0.52); cpl_plan 0.81 (0.26) | b a' |
+| 35 | 0.58 | 31.06 | 0 | top: explicit_frame 30.66; step 0.31 | d |
+| 45 | 0.75 | 31.00 | 1 | step 1.60 (0.52) | b |
+| 26 | 0.43 | 30.93 | 2 | top: explicit_frame 30.53; step 0.31 | d |
+| 32 | 0.53 | 30.68 | 2 | top: explicit_frame 30.28; step 0.31 | d |
+| 38 | 0.63 | 30.57 | 0 | top: explicit_frame 30.17; step 0.31 | d |
+| 29 | 0.48 | 30.18 | 2 | top: explicit_frame 29.79; step 0.31 | d |
+
+**derby8-gen.r2** (before build, run 1; first-load peak 19.65 ms, 382 of 382 steps over 8 ms; median after the window 16.51 ms). Primary causes of the worst 20: a? 1, b 7, d 12.
+
+| Step | Sim s | GPU ms | Steps that frame | Phases over their later median (ms, median) | Cause |
+|---:|---:|---:|---:|---|---|
+| 12 | 0.20 | 19.65 | 1 | step 3.16 (0.70) | b a' |
+| 29 | 0.48 | 18.14 | 1 | step 3.99 (0.70) | b a' |
+| 20 | 0.33 | 18.09 | 1 | step 3.17 (0.70) | b a' |
+| 362 | 6.03 | 16.70 | 1 | top: explicit_frame 16.07; step 0.55 | d |
+| 368 | 6.13 | 16.58 | 1 | step 1.13 (0.70) | b |
+| 371 | 6.18 | 16.49 | 1 | step 1.26 (0.70) | b |
+| 365 | 6.08 | 16.47 | 1 | top: explicit_frame 15.60; step 0.80 | d |
+| 0 | 0.00 | 16.29 | — | step 3.99 (0.70) | a? b |
+| 359 | 5.98 | 16.27 | 1 | top: explicit_frame 15.27; step 0.93 | d |
+| 302 | 5.03 | 16.26 | 1 | step 1.13 (0.70) | b |
+| 329 | 5.48 | 16.18 | 1 | top: explicit_frame 15.55; step 0.55 | d |
+| 330 | 5.50 | 16.17 | 1 | step 1.27 (0.70) | b |
+| 363 | 6.05 | 16.13 | 1 | top: explicit_frame 15.51; step 0.54 | d |
+| 327 | 5.45 | 16.11 | 1 | top: explicit_frame 15.13; step 0.90 | d |
+| 361 | 6.02 | 16.10 | 1 | top: explicit_frame 15.46; step 0.56 | d |
+| 370 | 6.17 | 16.05 | 1 | top: explicit_frame 15.03; step 0.95 | d |
+| 364 | 6.07 | 16.04 | 1 | top: explicit_frame 15.41; step 0.55 | d |
+| 366 | 6.10 | 16.02 | 1 | top: explicit_frame 15.39; step 0.55 | d |
+| 373 | 6.22 | 15.98 | 1 | top: explicit_frame 14.92; step 0.92 | d |
+| 356 | 5.93 | 15.94 | 1 | top: explicit_frame 15.31; step 0.54 | d |
+
+
 
 ## (a) Pipelines compiled after the simulation started: the warm-up
 
@@ -75,7 +180,63 @@ Measurement only (nothing the page does changes):
 What a run still creates after its first step is the gate's "pipelines created after the
 first step" column.
 
-<!-- WARMUP -->
+**Before and after, `--repeat 3` each, the GPU lock held per scenario** (`out/chrome-peak/before3`,
+`after3`; a contaminated run is left out of the spread: derby8 before, run 1):
+
+| Scenario | First-load peak, before | after | Steps over 8 ms in the first 8 s, before | after | Max after the window, before | after | Median, before | after |
+|---|---|---|---|---|---|---|---|---|
+| ring-sedan-sleep | 551–562 ms | 560–576 ms | 125–131 | 132–144 | 7.87–10.21 | 8.22–10.04 | 6.50–6.97 | 6.22–7.05 |
+| lab8-gen | 26.9–28.3 | 26.1–26.7 | 315–320 | 306–318 | 20.16–20.56 | 19.78–20.38 | 13.59–13.64 | 13.54–13.63 |
+| lab20-gen | 40.1–40.8 | 39.8–40.9 | 165–173 | 167–178 | 51.6–53.1 | 52.3–53.1 | 25.2–26.4 | 25.9–26.2 |
+| derby8-gen | 18.2–19.7 | 18.3–21.5 | 369–382 | 376–385 | 22.1–25.4 | 21.4–25.3 | 15.8–16.5 | 17.1–19.6 |
+
+**The warm-up did not move the first-load peaks**, because in these runs no first-load peak
+was a compile: the attribution above finds no step paying for a synchronous creation except
+the ring's first steps, and the after build shows those were not compiles either. What
+it did change:
+
+- **Pipelines created after the first step:** before, 3–4 World kernels a run in the first
+  steps (ring, lab8), 74 on the 20-car mountain (its first step created them); after, 0,
+  except 10 explicit pipelines in two 20-car runs, created in the first 0.1 s as cache hits
+  of modules compiled ahead (0.0 ms each on the page; their `OnceLock`s fill at first use).
+- **No path switches mid-run:** before, the vehicles' deferred modules finished compiling
+  0.3–1.7 s after the first step and the frames switched to the paths that need them then;
+  after, they are ready from the first frame. The fallbacks still compile in the background
+  (3–4 async compiles in flight after the first step, about 0.3–0.7 s each, on Chrome's
+  compile threads); no worst step was attributed to them (`a'` 0 everywhere).
+- **Why no peak moved:** on this machine the Metal compiler's own cache (system-wide, kept
+  between Chrome profiles) already held every kernel, so the synchronous creations before
+  were 0.0 ms on the page and cheap on the GPU process. A visitor without that cache pays
+  the full compiles; there the warm-up moves them off the GPU process's main thread and out
+  of the steps (and away from the windowed Chrome's watchdog). That case was not measured
+  here: clearing the system's Metal cache would slow every other session on the machine.
+
+**Time to the first step's result** (navigation to the first GPU time polled, per run):
+
+| Scenario | Before (fresh Chrome profile) | After | Before, Chrome's shader cache warm | After, warm |
+|---|---|---|---|---|
+| ring-sedan-sleep | 17.4, 17.6, 17.5 s | 17.9, 17.3, 17.2 s | 17.6, 16.7 s | 17.4, 16.7 s |
+| lab8-gen | 11.3, 11.3, 11.3 | 11.7, 11.9, 12.0 | 11.0 | 11.4, 11.4 |
+| lab20-gen | 13.2, 13.1, 13.1 | 13.5, 13.8, 13.5 | | |
+| derby8-gen | 11.2, 11.2 | 11.9, 11.9, 11.7 | | |
+
+The warm-up's own stages: the World's 128 kernels in 0.4–0.6 s with a fresh Chrome profile
+(0.0–0.1 s with Chrome's cache), the vehicles' modules moved ahead about 0.3–0.5 s. So
+about +0.4–0.7 s to the first result on the lab, and none measurable on the ring (its
+15 s of building the authored car's body in Rust dominates; known, not this task's). That
+is inside the owner's "a second or two". The first ring load of the day, with Chrome's
+cache and part of the Metal cache cold, took 4.4 s for the World's kernels (one run,
+`warm-attr`, contaminated by an orphaned browser: not used for any other number).
+
+The warm set: the World's kernels are every kernel in no feature group (128 on these
+pages). In the before runs only about 76–92 of them were ever created in 28 s; the others
+are solver and broadphase variants the step chooses by size and state (`broadphase_grid`,
+`solve_primal_one*`, `solve_primal_sparse_tail*`, `narrowphase`, ...) and the features these
+pages never use (joints, convex hulls, archives). Their compile is 3.4–7.8 s summed on
+Chrome's threads (four at a time) when not cached. The variants are reachable (the rigid
+step switches to them as the scene changes) and were kept in the warm set; narrowing it to
+"what this World's settings can dispatch" needs the rigid planner to list them, which is
+the rigid solver's code (not touched here): a follow-up.
 
 ## Identical physics
 
@@ -102,11 +263,55 @@ the schedule's own claim, and this run agrees with it.
 
 ## (b) Physics heavier at the start
 
-<!-- PHYSICS -->
+**The ring settles.** In the ring as shipped (`ring-sedan-sleep`), every one of the worst
+first-load steps after the first two is the rigid `step` phase at 10–15 ms against a median
+of about 2 ms: 110,440 bricks placed at rest still settle onto each other and the ground for
+their first 2–3 s, with every brick awake until sleep takes them (0.5 s still). The car's
+coupling (`cpl_plan`, `cpl_emit`) adds up to 1 ms in the same steps. This is the physics of
+the scene as authored, not scheduling.
+
+**The cars' first contacts.** In the lab rows the worst first-load steps are the vehicles'
+frame (`explicit_frame`) at about 1.5–2 × its later median, clustered at simulated
+t ≈ 3.6–4.0 s on the mountain (the cars meeting the first ledge and each other) and through
+the derby's first impacts. Again the physics of the moment, the same as the later peaks'
+cause.
+
+**A pre-settled ring (proposed, not built).** The owner suggested shipping the ring already
+settled. The brief allows it only as a saved state produced by the engine itself, so that the
+run equals one that settled live. What it needs, and why it was not built in this task:
+
+- The World's save is in GPU memory only (`World::save_state` → `SimSnapshot`: copies of
+  every GPU buffer plus host bookkeeping). There is no file format for a whole World; one
+  would be needed (every rigid buffer, the contact and warm-start state, sleep counters,
+  and the vehicle's state), and for 110k bricks it is tens of MB to ship.
+- Equality: the page's scripted run starts the throttle at 0.3 s, so a state saved after the
+  bricks settled (2–3 s) is not a moment of the page's own run. The equal run would be "the
+  ring settles with the car held, then the script starts", which changes the content (a new
+  start time), so the comparison has to be against that run, saved and replayed by the engine
+  (`restore_state` then the same steps, compared word for word).
+- It removes cause (b) for the ring only. Recommendation: a World file format for saved
+  states is worth building for this and for the late-moment rows (replaying saved late states
+  instead of stepping to them); until then the first 2–3 s of the ring are the scene's
+  settling, reported as such by the gate.
 
 ## (c) Catch-up
 
-<!-- CATCHUP -->
+**Not a cause of a step's GPU peak; no change made.** The pages already pace with
+`FramePacer` (Rust): a frame takes at most the steps its wall time owes, capped (at most 4,
+and at most twice a target frame's share), and a step the World is not ready for (2 in
+flight) is not owed later. So there is no catch-up burst after load:
+
+- In the first 8 s, frames taking 2 or more steps were 1–2 of about 425 on the ring, 10–17
+  of about 418 on lab8, 4–9 of about 445 on the derby; only the 20-car mountain, which runs
+  behind real time from the start, had 37–58 of about 220 (at most 3 steps in a frame).
+- A step's GPU ms is its own passes' timestamps. In frames that took 2 or more steps the
+  first step measured no cheaper than the later ones (before build: lab8 first 16.7–19.8 ms
+  median, later 14.5–15.9; lab20 22.0–25.5 against 15.5–24.4; derby 19.4–19.6 against
+  19.1–19.5): the second step of a frame is not made slower by sharing the frame.
+- "Clamp to real time from the first measured frame" is what `FramePacer` does already
+  (the first frame's dt is 0, and `MAX_DT` caps a long frame at 0.1 s). A stricter clamp
+  would only make the 20-car page run further behind real time, without changing any
+  step's GPU time, so it was not built.
 
 ## Chrome's per-frame command cost (lab8)
 
@@ -140,7 +345,40 @@ Measured on the after build, `vehicle-lab.html?mode=mountain&terrain=ledges&car=
 
 ## The gate's coverage
 
-<!-- GATE -->
+Owned for this task: `tools/webgpu-profile/peak-gate.sh`, `peak-report.mjs`, and the
+harness pieces they use. What a gate run now reports, all on by default:
+
+- **Configuration from the page's World** (`WebWorld.runConfig`, read-only), per row: every
+  car's self-collision candidates (nodes) and collision triangles, surface contact, vehicle
+  sleep, rigid sleep, bit-exact, the perf flags, whether the last frame ran self-collision's
+  split passes. A row whose cars have no self-collision is `FAIL: SELF-COLLISION OFF` and the
+  gate exits 4.
+  - **Verified (Chrome, this branch):** every scenario's cars have self-collision on. The
+    ring's authored sedan (`showcaseCar` sedan, a `.truck`): 306 self-collision nodes, 608
+    triangles (a truck without a `contacters` section makes every collision node a contacter,
+    `truck.rs`; `ExplicitBeams::finish` takes the contacters as self-collision candidates).
+    The generated sedan (JBeam, `selfCollision` per node): 426 nodes, 574 triangles, every
+    car of every lab and derby row. The upload uses exactly these lists
+    (`explicit_plan.rs` vehicle records), and nothing on these pages clears them.
+  - The self-collision tests run in the frame kernel or, with self-collision across the GPU
+    (the lab's default), in the split passes: `self split running` on the lab rows.
+- **Pipelines created after the first step** (preloaded `pipeline-log.js`).
+- **The first-load window's worst 20 steps and their causes** (above).
+- **Time to the first step's result** (navigation to the first GPU time polled) and the time
+  to ready, per run.
+- **Late moments, frame-locked:** `lab20-late` (t = 25–30 s) and `lab32-late` (15–20 s).
+  The harness opens the page with `record=1` (one 1/60 s frame a call, each readback
+  awaited), steps it unrecorded to the start, then times every step to the end.
+- **`--repeat N`** with the spread of medians and maxes; **`--warm-cache`** for loads with
+  Chrome's shader cache; **one GPU-lock acquisition for a whole batch**; `SITE=` to measure a
+  frozen copy of another build.
+- **Run hygiene** (found during this work): a harness Chrome whose node was killed by a time
+  cap lived on outside the GPU lock and skewed later runs. The harnesses now run Chrome in a
+  process group of their own and kill it on every exit path; the gate gives each run its own
+  profile folder, kills that run's browser by its path after the job, sweeps stale harness
+  browsers before each run, and records other headless Chromes seen during each run (a row
+  with any is invalid: `contaminated`). Every number in this note comes from runs after that
+  fix, with none seen.
 
 ## What remains, and why
 

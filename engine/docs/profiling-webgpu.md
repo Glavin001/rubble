@@ -118,14 +118,40 @@ The goal is the **peak** physics step at most 8 ms (120 FPS) in WebGPU in Chrome
 hide the spikes a player feels, and nothing else reports a per-scenario maximum.
 
 ```bash
-cd engine && tools/webgpu-profile/peak-gate.sh [--tag TAG] [--compare OLD_TAG] [SCENARIO...]
+cd engine && tools/webgpu-profile/peak-gate.sh [--tag TAG] [--compare OLD_TAG] [--repeat N] [--warm-cache] [SCENARIO...]
 ```
 
 It runs a fixed scenario list through the browser harness above (headless system Chrome,
-cross-origin isolated, visible, rAF asserted), one job per scenario through `gpu-run.sh`
-(the GPU lock) with a 300 s alarm, and writes `out/chrome-peak/TAG/summary.json` and
-`table.md` (plus each scenario's harness output). `WARM`, `SECS` and `BUDGET` set the
-first-load window (8 s), the measured window (20 s) and the budget (8 ms).
+cross-origin isolated, visible, rAF asserted). Every scenario of a batch runs back to back
+under **one** acquisition of the GPU lock (`gpu-run.sh`), each with its own alarm (300 s; 600
+s for a frame-locked late row); the wait for the lock is bounded apart (`LOCK_WAIT`, 3600 s).
+It writes `out/chrome-peak/TAG/summary.json` and `table.md` (plus each run's harness output).
+`WARM`, `SECS` and `BUDGET` set the first-load window (8 s), the measured window (20 s) and
+the budget (8 ms); `SITE` serves another copy of the page folder (a second build measured
+while this tree rebuilds).
+
+- **`--repeat N`** runs each scenario N times (folders `NAME`, `NAME.r2`, …) and adds a
+  table of the spread: each run's median and max, the median of the maxes, steps over, and
+  the first-load peak per run. A single run's max is noisy; judge the verdict over three.
+- **`--warm-cache`** keeps one Chrome profile per tag, so loads after the first hit Chrome's
+  shader cache (the default is a fresh profile each run: a cold load).
+- **Configuration from the page, not the URL.** Each row prints what its World ran
+  (`WebWorld.runConfig`): per car the self-collision candidates (nodes) and triangles,
+  surface contact, vehicle sleep, rigid sleep, bit-exact and the perf flags. A row whose
+  cars have no self-collision is `FAIL: SELF-COLLISION OFF` and the gate exits 4: the
+  target holds with self-collision on (AGENTS.md).
+- **Pipelines created after the first step** (`pipeline-log.js`, preloaded into every run):
+  the synchronous creations after the simulation's first step (each compiles on Chrome's
+  GPU-process main thread) and the async compiles still in flight. The page's warm-up
+  (`first-load-peaks.md`) should leave this at 0 synchronous.
+- **The first-load window's worst 20 steps** and what each paid for: its simulated time,
+  the frame that took it (steps that frame: catch-up), its host ms, synchronous pipelines
+  in its frame, async compiles in flight, and the phases over their later median.
+- **Late rows** (`lab20-late`, `lab32-late`; only when named or with `LATE=1`): the harness's
+  `--locked FROM,TO` opens the page frame-locked (`record=1`: one 1/60 s frame a call, each
+  step's readback awaited), steps it unrecorded to FROM s of simulated time, then times
+  every step to TO s. A real-time run never gets there inside its window (a 28 s window
+  reaches about 11 s of simulated time at 20 cars).
 
 | Scenario | Page and query | Car |
 |---|---|---|
@@ -133,6 +159,8 @@ first-load window (8 s), the measured window (20 s) and the budget (8 ms).
 | `lab8-sedan` | `vehicle-lab.html?mode=mountain&terrain=ledges&car=sedan&res=low&cars=8` | authored sedan: the 2026-11-30 baseline row |
 | `lab8-gen`, `lab20-gen`, `lab32-gen` | the same mountain with `car=gen&cars=N` (32 is the page's maximum) | generated sedan |
 | `derby8-gen`, `derby32-gen` | `vehicle-lab.html?mode=derby&car=gen&derbyCars=N` | generated sedan |
+| `ring-sedan-sleep` | `brick-ring-drive.html?car=sedan&auto=1&timing=step` (sleep on: the page as it ships) | authored sedan |
+| `lab20-late`, `lab32-late` | the 20- and 32-car mountain, frame-locked, simulated t = 25–30 s and 15–20 s | generated sedan |
 
 How it measures: `profile-webgpu.mjs --peak` starts the profiler the moment the page is
 ready (no warm-up sleep) and `profiler.mjs` `recording()` returns every timed step
