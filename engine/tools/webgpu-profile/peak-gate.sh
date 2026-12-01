@@ -93,23 +93,28 @@ if [[ $NEED_GEN == 1 && -z "${RUBBLE_GATE_IN_LOCK:-}" ]]; then
   [[ -e "$SITE/__mods/sedan_new" ]] || ln -s "$GEN" "$SITE/__mods/sedan_new"
 fi
 
-# One lock for the whole batch: the script runs itself again inside gpu-run.sh. The lock's
-# limit is the sum of the jobs' own timers (each job is still killed at its own); the outer
-# alarm bounds the wait for the lock.
+# One GPU-lock hold per scenario (with its repeats): the script runs itself again inside
+# gpu-run.sh for each scenario, so other sessions' jobs get the GPU between scenarios (a
+# single hold stays near ten minutes at most). The lock's limit is that scenario's job
+# timers (each job is still killed at its own); the outer alarm bounds the wait for the lock.
+# The report is written once, after the last scenario.
+OPTS=(--tag "$TAG"); [[ $REPEAT != 1 ]] && OPTS+=(--repeat "$REPEAT"); [[ $WARM_CACHE == 1 ]] && OPTS+=(--warm-cache)
 if [[ -z "${RUBBLE_GATE_IN_LOCK:-}" ]]; then
-  TOTAL=0
+  echo "peak gate $TAG -> $OUT (one GPU-lock hold per scenario)"
   for e in "${ALL[@]}"; do
-    selected "${e%%|*}" || continue
-    [[ -n "${e##*|}" ]] && TOTAL=$((TOTAL + REPEAT * 610)) || TOTAL=$((TOTAL + REPEAT * 310))
+    n="${e%%|*}"
+    selected "$n" || continue
+    [[ -n "${e##*|}" ]] && LIMIT=$((REPEAT * 610 + 30)) || LIMIT=$((REPEAT * 310 + 30))
+    perl -e 'alarm shift; exec @ARGV' $((LIMIT + ${LOCK_WAIT:-3600})) "$ENGINE/tools/webgpu-profile/gpu-run.sh" --limit "$LIMIT" -- \
+      env RUBBLE_GATE_IN_LOCK=1 RUBBLE_GATE_NO_REPORT=1 bash "$ENGINE/tools/webgpu-profile/peak-gate.sh" "${OPTS[@]}" "$n" </dev/null
   done
-  echo "peak gate $TAG -> $OUT (one GPU lock for the batch, at most ${TOTAL} s inside it)"
-  perl -e 'alarm shift; exec @ARGV' $((TOTAL + ${LOCK_WAIT:-3600})) "$ENGINE/tools/webgpu-profile/gpu-run.sh" --limit $((TOTAL + 30)) -- \
-    env RUBBLE_GATE_IN_LOCK=1 bash "$ENGINE/tools/webgpu-profile/peak-gate.sh" ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"} </dev/null
+  RUBBLE_GATE_REPORT_ONLY=1 RUBBLE_GATE_IN_LOCK=1 bash "$ENGINE/tools/webgpu-profile/peak-gate.sh" ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}
   exit $?
 fi
 
 # Inside the lock. Re-running scenarios under an existing TAG replaces only those rows.
 mkdir -p "$OUT"; touch "$OUT/.rows"
+if [[ -z "${RUBBLE_GATE_REPORT_ONLY:-}" ]]; then
 
 # Headless browsers that are not this run's: a harness browser left behind by a killed run
 # (its parent gone: ppid 1) drives the GPU outside the lock and skews every number after it.
@@ -173,6 +178,8 @@ for e in "${ALL[@]}"; do
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$run" "$page" "$query" "$car" "$note" "$status" "$locked" "$name" "$others" >> "$OUT/.rows"
   done
 done
+fi
+[[ -n "${RUBBLE_GATE_NO_REPORT:-}" ]] && exit 0
 # Rows in the scenario list's order, repeats together.
 : > "$OUT/.rows.ordered"
 for e in "${ALL[@]}"; do awk -F'\t' -v n="${e%%|*}" '$8 == n || ($8 == "" && $1 == n)' "$OUT/.rows" >> "$OUT/.rows.ordered"; done

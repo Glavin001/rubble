@@ -50,7 +50,11 @@ function configOf(cfg) {
     `perf flags 0x${(cfg.perfFlags ?? 0).toString(16)}`,
     ...(cfg.selfSplitUsed != null ? [`self split ${cfg.selfSplitUsed ? 'running' : 'not in last frame'}`] : []),
   ];
-  return { known: true, selfOn, vehicles: n, text: parts.join(', '), raw: cfg };
+  // Which car the World runs (runConfig.cars: nodes, beams, fingerprint per vehicle).
+  const kinds = [...new Map((cfg.cars || []).map((c) => [c.fingerprint, c])).values()];
+  const car = kinds.length ? kinds.map((c) => `${c.nodes} nodes, ${c.beams} beams, #${c.fingerprint.slice(0, 8)}`).join(' + ') : null;
+  if (car) parts.unshift(`car (World): ${car}`);
+  return { known: true, selfOn, vehicles: n, car, fingerprints: kinds.map((c) => c.fingerprint), text: parts.join(', '), raw: cfg };
 }
 
 /**
@@ -244,6 +248,22 @@ const tag = OUT.split('/').filter(Boolean).pop();
 L.push(`# Chrome peak gate: ${tag}`, '');
 L.push(`Verdict is the PEAK GPU time of one physics step against ${BUDGET} ms (120 FPS), in WebGPU in Chrome. GPU ms per step from pass timestamps (World \`gpuTiming\`), after the first-load window (frame-locked rows: every recorded step). ${rows[0]?.adapter ? `Adapter: ${rows[0].adapter}.` : ''}`, '');
 const selfOff = rows.filter((r) => r.config?.known && r.config.vehicles > 0 && !r.config.selfOn);
+// The car each row declares against the car its World ran: rows that declare one car must
+// run one fingerprint, and rows that declare different cars must not share one.
+const carIssues = [];
+{
+  const byDeclared = new Map();
+  for (const r of rows) if (r.config?.fingerprints?.length) {
+    if (!byDeclared.has(r.car)) byDeclared.set(r.car, new Set());
+    for (const fp of r.config.fingerprints) byDeclared.get(r.car).add(fp);
+  }
+  for (const [car, fps] of byDeclared) if (fps.size > 1) carIssues.push(`rows declaring "${car}" ran ${fps.size} different cars`);
+  const decl = [...byDeclared];
+  for (let i = 0; i < decl.length; i++) for (let j = i + 1; j < decl.length; j++) {
+    if ([...decl[i][1]].some((fp) => decl[j][1].has(fp))) carIssues.push(`"${decl[i][0]}" and "${decl[j][0]}" rows ran the same car`);
+  }
+}
+if (carIssues.length) L.push(`**CAR MISMATCH (from the World): ${carIssues.join('; ')}.**`, '');
 if (selfOff.length) L.push(`**SELF-COLLISION OFF in ${selfOff.map((r) => r.name).join(', ')}: these rows do not measure the target (AGENTS.md: it holds with self-collision enabled).**`, '');
 L.push('| Scenario | Car | Sim s | Steps | Median | p90 | p99 | **Max** | Over ' + BUDGET + ' ms | Verdict | First-load peak | Pipelines created after the first step |');
 L.push('|---|---|---|---:|---:|---:|---:|---:|---:|---|---|---|');
@@ -252,15 +272,15 @@ for (const r of rows) {
   const p = r.pipelines;
   const pt = !p ? '—' : `${r.stepsBefore ? `(from step ${r.stepsBefore}) ` : ''}${p.sync} sync (${f(p.syncMs, 0)} ms${p.syncMax ? `, worst ${p.syncMax[1]} ${f(p.syncMax[3], 0)} ms` : ''}); ${p.asyncInFlight.length} async in flight`;
   const fl = r.locked ? 'frame-locked' : `${f(r.firstLoad.max)} ms (${r.firstLoad.n} steps in first ${r.firstLoad.seconds} s${r.firstLoad.over ? `, ${r.firstLoad.over} over` : ''})`;
-  L.push(`| ${r.name} | ${r.car} | ${r.simRange ? `${f(r.simRange[0], 1)}–${f(r.simRange[1], 1)}` : '—'} | ${r.gpu.n} | ${f(r.gpu.median)} | ${f(r.gpu.p90)} | ${f(r.gpu.p99)} | **${f(r.gpu.max)}** | ${r.over} | ${r.verdict} | ${fl} | ${pt} |`);
+  L.push(`| ${r.name} | ${r.car}${r.config?.car ? ` (World: ${r.config.car})` : ''} | ${r.simRange ? `${f(r.simRange[0], 1)}–${f(r.simRange[1], 1)}` : '—'} | ${r.gpu.n} | ${f(r.gpu.median)} | ${f(r.gpu.p90)} | ${f(r.gpu.p99)} | **${f(r.gpu.max)}** | ${r.over} | ${r.verdict} | ${fl} | ${pt} |`);
 }
 L.push('', '## Configuration each row ran (read from the page\'s World: `WebWorld.runConfig`)', '');
 L.push('| Scenario | Configuration |', '|---|---|');
 for (const r of rows) L.push(`| ${r.name} | ${r.config?.text ?? '—'} |`);
 
-const groups = [...new Set(rows.map((r) => r.scenario))].map((s) => [s, rows.filter((r) => r.scenario === s && r.gpu)]);
+const groups = [...new Set(rows.map((r) => r.scenario))].map((s) => [s, rows.filter((r) => r.scenario === s && r.gpu && r.ok)]);
 if (groups.some(([, g]) => g.length > 1)) {
-  L.push('', '## Repeats (spread over runs)', '');
+  L.push('', '## Repeats (spread over runs)', '', 'Valid runs only (an invalid one, e.g. contaminated, is left out and listed above).', '');
   L.push('| Scenario | Runs | Median (each run) | Max (each run) | Max, median of runs | Steps over (each run) | First-load peak (each run) | First-load steps over | Ready (s) | First step result (s) |', '|---|---:|---|---|---:|---|---|---|---|---|');
   for (const [s, g] of groups) {
     if (!g.length) continue;
