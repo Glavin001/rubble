@@ -79,6 +79,32 @@ impl WebWorld {
         ok
     }
 
+    /// Measurement (read-only, for the peak gate's configuration columns): what this World
+    /// runs, from its own state rather than a page's URL. JSON: `rigidSleep` (bodies sleep:
+    /// the solver's sleep time is finite), `vehicles` (count), per vehicle `selfColliders`
+    /// (nodes in its self-collision candidate list, as uploaded: 0 means the car has no
+    /// self-collision), `triangles` (its collision triangles), and for the fleet `surface`
+    /// (surface contact), `vehicleSleep`, `bitExact`, `perfFlags`, `selfSplitUsed` (the
+    /// last frame ran self-collision's split passes).
+    #[wasm_bindgen(js_name = runConfig)]
+    pub fn run_config(&self) -> String {
+        let solver = self.world.solver();
+        let mut j = serde_json::json!({
+            "rigidSleep": solver.sleep_time < engine_exec::rigid_plan::SLEEP_NEVER_S,
+            "vehicles": self.world.explicit_vehicles_as_added().len(),
+            "selfColliders": self.world.explicit_vehicles_as_added().iter().map(|v| v.candidates.len()).collect::<Vec<_>>(),
+            "triangles": self.world.explicit_vehicles_as_added().iter().map(|v| v.triangles.len()).collect::<Vec<_>>(),
+        });
+        if let Some(g) = self.world.explicit_vehicles() {
+            j["surface"] = g.layout().surface.into();
+            j["vehicleSleep"] = g.sleep_on().into();
+            j["bitExact"] = g.bit_exact().into();
+            j["perfFlags"] = g.perf_flags().into();
+            j["selfSplitUsed"] = g.self_split_used().into();
+        }
+        j.to_string()
+    }
+
     /// The last kernel replay's report (JSON).
     #[wasm_bindgen(js_name = kernelReplayResult)]
     pub fn kernel_replay_result(&self) -> String {
