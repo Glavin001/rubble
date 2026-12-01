@@ -48,3 +48,129 @@ impl FramePlanner {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::schedule::{frame, Switches};
+    use super::super::{ExplicitUpload, FramePlanner, PARAM_STRIDE, W_VV_ON};
+    use super::VV_ON_SOLO_ONES;
+    use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitBeamsSettings};
+    use engine_softbody::procedural::{car_truck_bare, CarParams};
+    use glam::Vec3;
+
+    /// `n` procedural sedans 8 m apart (as `engine-metal`'s `explicit_bench`).
+    fn fleet(n: usize) -> Vec<ExplicitBeams> {
+        let text = car_truck_bare(&CarParams::sedan());
+        (0..n)
+            .map(|k| {
+                ExplicitBeams::from_truck(
+                    &text,
+                    Vec3::new(8.0 * k as f32, 0.5, 0.0),
+                    Vec3::ZERO,
+                    ExplicitBeamsSettings::default(),
+                )
+                .unwrap()
+            })
+            .collect()
+    }
+
+    /// The unsplit hosts' frame switches (native Metal; wgpu and CUDA by default).
+    fn unsplit(ready: &dyn Fn(&str) -> bool, vehicles: usize, lanes: u32) -> Switches<'_> {
+        Switches {
+            group_split: false,
+            group_split_tests: true,
+            self_split: false,
+            wide_list: false,
+            wide_fused: false,
+            wheels_bodies: false,
+            vv_grid: true,
+            group_apart: true,
+            current: true,
+            ablate: false,
+            debug: false,
+            wide_allowed: true,
+            aero: false,
+            lanes,
+            vehicles,
+            level_want: 0,
+            self_split_skip: 0,
+            ready,
+        }
+    }
+
+    fn words(p: &[u8]) -> Vec<u32> {
+        p.chunks_exact(4)
+            .map(|c| u32::from_le_bytes(c.try_into().unwrap()))
+            .collect()
+    }
+
+    /// Off against on, the frames the hosts would launch from the same planner state: the
+    /// wgpu and CUDA hosts' `schedule::frame` (its parameter bytes and every launch) and
+    /// native Metal's `write_params` + `mark_solo_singletons` + `commands`. With one car
+    /// (vehicle contact not active) both halves are the same bytes and the same launches;
+    /// with more, the same launches and the bytes differing only in the parameter word's
+    /// `VV_ON_SOLO_ONES` bit (the vv group kernel then picks the solo frame on the GPU).
+    #[test]
+    fn the_halves_launch_the_same_and_differ_only_in_the_bit() {
+        let stride = PARAM_STRIDE as usize / 4;
+        for n in [1usize, 2, 8] {
+            let up = ExplicitUpload::new(&fleet(n), None);
+            let ready = |_: &str| true;
+            let sw = unsplit(&ready, n, up.layout.lanes);
+            let (mut off, mut on) = (FramePlanner::new(&up.layout), FramePlanner::new(&up.layout));
+            off.set_solo_singletons(false);
+            on.set_solo_singletons(true);
+            assert_eq!(on.contact_active(), n > 1);
+            for (i, steps) in [33u32, 34, 33, 1, 34].into_iter().enumerate() {
+                let (a, b) = (frame(&mut off, &sw, steps), frame(&mut on, &sw, steps));
+                assert!(
+                    !a.kind.split() && !b.kind.split(),
+                    "{n} cars: a split frame"
+                );
+                assert_eq!(
+                    format!("{:?}", a.launches),
+                    format!("{:?}", b.launches),
+                    "{n} cars, frame {i}: launches differ"
+                );
+                let (mut pa, mut pb) = (off.write_params(steps), on.write_params(steps));
+                off.mark_solo_singletons(&mut pa, steps);
+                on.mark_solo_singletons(&mut pb, steps);
+                assert_eq!(
+                    format!("{:?}", off.commands(steps, true)),
+                    format!("{:?}", on.commands(steps, true)),
+                    "{n} cars: Metal's commands differ"
+                );
+                if n == 1 {
+                    assert_eq!(
+                        a.params, b.params,
+                        "1 car, frame {i}: parameter bytes differ"
+                    );
+                    assert_eq!(pa, pb, "1 car, frame {i}: Metal's parameter bytes differ");
+                    continue;
+                }
+                // Every word the same but the bit, which is set in every parameter copy.
+                for (x, y) in [(&a.params, &b.params), (&pa, &pb)] {
+                    let (wx, wy) = (words(x), words(y));
+                    assert_eq!(wx.len(), wy.len());
+                    let mut marked = 0;
+                    for (k, (p, q)) in wx.iter().zip(&wy).enumerate() {
+                        if p != q {
+                            assert_eq!(
+                                k % stride,
+                                W_VV_ON,
+                                "{n} cars, frame {i}: word {k} differs"
+                            );
+                            assert_eq!(
+                                p | VV_ON_SOLO_ONES,
+                                *q,
+                                "{n} cars, frame {i}: word {k} differs beyond the bit"
+                            );
+                            marked += 1;
+                        }
+                    }
+                    assert!(marked > 0, "{n} cars, frame {i}: the bit is never set");
+                }
+            }
+        }
+    }
+}
