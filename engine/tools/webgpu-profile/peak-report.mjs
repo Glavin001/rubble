@@ -86,8 +86,10 @@ function loadCompiles(pipeLog, firstStepAbs) {
  * time, the frame that took it (steps that frame: catch-up), its host ms, pipelines created
  * synchronously during its call or its frame, async compiles in flight, and its phases
  * against the measured window's medians. Primary cause, in order: (a) a synchronous pipeline
- * creation in its frame, (c) catch-up (≥ 2 steps that frame), (b) physics (a phase over
- * 1.25 × its later median), (a') an async compile in flight, (d) other.
+ * creation in its frame, (b) physics (a phase over 1.25 × its later median), (a') an async
+ * compile in flight, (d) other. Catch-up (several steps in one frame) is shown, not counted
+ * as a cause: a step's GPU time is its own passes' timestamps, and the second step of a
+ * frame measured no slower than the first (`catchUp` below; first-load-peaks.md).
  */
 function attribute(log, first, phaseMedian, measMedian) {
   const calls = new Map((log.calls || []).map(([i, t, ms]) => [i, { t, ms }]));
@@ -109,7 +111,6 @@ function attribute(log, first, phaseMedian, measMedian) {
       .sort((a, b) => (b.ms - b.median) - (a.ms - a.median));
     const causes = [];
     if (inCall.length || inFrame.length) causes.push('a');
-    if (f && f.n >= 2) causes.push('c');
     if (excess.length) causes.push('b');
     if (flying.length) causes.push("a'");
     if (!causes.length) causes.push('d');
@@ -121,7 +122,21 @@ function attribute(log, first, phaseMedian, measMedian) {
     };
   });
   const count = (k) => rows.filter((r) => r.causes[0] === k).length;
-  return { rows, primary: { a: count('a'), c: count('c'), b: count('b'), "a'": count("a'"), d: count('d') } };
+  // Catch-up's own effect: in frames that took 2 or more steps, the first step's GPU ms
+  // against the later ones' (medians over the whole recording).
+  const byFrame = new Map();
+  for (const s of log.steps) {
+    const c = calls.get(s.step);
+    if (!c) continue;
+    const k = frameOf(c.t);
+    if (k < 0) continue;
+    if (!byFrame.has(k)) byFrame.set(k, []);
+    byFrame.get(k).push([s.step, s.ms]);
+  }
+  const firsts = [], laters = [];
+  for (const v of byFrame.values()) if (v.length >= 2) { v.sort((x, y) => x[0] - y[0]); firsts.push(v[0][1]); for (const [, ms] of v.slice(1)) laters.push(ms); }
+  const catchUp = { frames: firsts.length, firstMedian: quant(sorted(firsts), 0.5), laterMedian: quant(sorted(laters), 0.5) };
+  return { rows, catchUp, primary: { a: count('a'), b: count('b'), "a'": count("a'"), d: count('d') } };
 }
 
 /** One run's report from its recording. */
@@ -247,12 +262,12 @@ L.push('', '## Five worst steps', '');
 for (const r of rows) if (r.worstSteps) L.push(`- **${r.name}**: ${r.worstSteps.map((s) => `${f(s.ms)} ms at sim ${f(s.step / RATE, 2)} s${s.top ? ` (${s.top.name} ${f(s.top.ms)})` : ''}`).join('; ')}`);
 
 L.push('', '## First-load window: what its worst 20 steps paid for', '');
-L.push('Primary cause per step, in order: **a** a synchronous pipeline creation in the frame that took it; **c** catch-up (that frame took 2 or more steps); **b** physics (a phase over 1.25 × its median after the window); **a\'** an async compile in flight (on another thread); **d** none of these. The load: async compiles before the first step (count, wall s from first start to last end), synchronous creations before it.', '');
+L.push('Primary cause per step, in order: **a** a synchronous pipeline creation in the frame that took it; **b** physics (a phase over 1.25 × its median after the window); **a\'** an async compile in flight (on another thread); **d** none of these. Catch-up (the frame took 2 or more steps) is a column, not a cause: a step’s GPU ms is its own passes’ timestamps, and the line under each table compares the first and later steps of such frames. The load: async compiles before the first step (count, wall s from first start to last end), synchronous creations before it.', '');
 for (const r of rows) {
   if (!r.attribution) continue;
   const a = r.attribution, ld = r.load;
   L.push(`### ${r.name}`, '');
-  L.push(`Primary causes of the worst 20: a ${a.primary.a}, c ${a.primary.c}, b ${a.primary.b}, a' ${a.primary["a'"]}, d ${a.primary.d}. Frames in the window taking 2+ steps: ${r.firstFrames.multi} of ${r.firstFrames.frames} (most in one frame: ${r.firstFrames.maxSteps}). Ready in ${f(r.readyS, 1)} s${ld ? `; load: ${ld.asyncN} async compiles over ${f(ld.asyncS, 1)} s, ${ld.syncN} synchronous creations (${f(ld.syncSumS, 1)} s)` : ''}.`, '');
+  L.push(`Primary causes of the worst 20: a ${a.primary.a}, b ${a.primary.b}, a' ${a.primary["a'"]}, d ${a.primary.d}. Frames in the window taking 2+ steps: ${r.firstFrames.multi} of ${r.firstFrames.frames} (most in one frame: ${r.firstFrames.maxSteps}); in all such frames of the run (${a.catchUp.frames}) the first step's median GPU ms ${f(a.catchUp.firstMedian)}, the later steps' ${f(a.catchUp.laterMedian)}. Ready in ${f(r.readyS, 1)} s${ld ? `; load: ${ld.asyncN} async compiles over ${f(ld.asyncS, 1)} s, ${ld.syncN} synchronous creations (${f(ld.syncSumS, 1)} s)` : ''}.`, '');
   L.push('| Step | Sim s | GPU ms | Over median | Steps that frame | Frame dt | Host ms | Sync pipelines in its frame | Async in flight | Phases over their median (ms, median) | Causes |');
   L.push('|---:|---:|---:|---:|---:|---:|---:|---|---:|---|---|');
   for (const x of a.rows) L.push(`| ${x.step} | ${f(x.simT, 2)} | ${f(x.ms)} | ${f(x.overMedian)} | ${x.stepsInFrame ?? '—'} | ${f(x.frameDt, 1)} | ${f(x.hostMs)} | ${x.syncPipes.map((p) => `${p.label} ${f(p.ms, 1)}`).join(', ') || '—'} | ${x.asyncInFlight} | ${x.phases.map((p) => `${p.name} ${f(p.ms)} (${f(p.median)})`).join('; ') || `top: ${x.top.map(([n, ms]) => `${n} ${f(ms)}`).join('; ')}`} | ${x.causes.join(' ')} |`);
