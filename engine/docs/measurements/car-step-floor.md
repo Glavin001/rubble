@@ -296,6 +296,10 @@ Verdict PASS (12 rows bit for bit; an earlier four-row run: clash8 19.22 → 18.
 by dispatch kind (`--ab-profile`): self pairs 0.906 → 0.660 ms a frame. The engine's
 default schedule (`car_step_ladder`, parked cars): no change, as §6.2 explains.
 
+CUDA (Modal T4, `ENGINE_CUDA_FMAD=0 run.sh --cuda selftri`): PASS, 12 rows bit for bit, every
+row but truss 0.4–2.7 % faster (drive 3.938 → 3.865, pile8 21.711 → 21.344, pile32 103.08 →
+101.50 ms; directional timing).
+
 Checks: `tests/self_by_triangle_gpu.rs` (new: a sedan with anti-clip and no throttle into a
 wall at 108 km/h, 60 frames of 34 steps each from one state off then on, every state word
 the same, 561 self hits at the frames' last steps, the list built 107 times and reused on
