@@ -1,0 +1,103 @@
+---
+name: analyzing-performance-scaling
+description: One command that measures how Rubble's cost scales (more bodies, more contacts, fewer awake bodies, more vehicles apart, head-on and piled up), splits every step by where its GPU time goes, and writes ranked findings with the 60/120 Hz frame budget. Use to decide what to optimize next, to check headroom for real time, after merging main, or before and after a performance change (--compare).
+---
+
+# Analyzing performance scaling
+
+`profiling-gpu-time` explains one step. This skill shows how the cost **grows**, and why, across
+the scenarios that matter. Then `improving-gpu-performance` turns a finding into a change.
+
+## Run it
+From `engine/`, on the Mac, with nothing else on the GPU (`gpu-safe-runs`):
+
+```bash
+tools/perf-scaling/run.sh [--tag TAG] [--compare OLD_TAG] [rigid] [settle] [cars] [vehicles]
+```
+
+- **Time:** about 4 to 5 minutes for all four sweeps. Each GPU job takes the GPU lock itself
+  and is killed after 150 to 300 s; do not wrap the script in `with-gpu-lock.py`.
+- **Order:** run it in the background and wait on its PID.
+- **Missing vehicle states** (`out/scenario-matrix/ROW.fx`) and the generated sedan are made
+  on the first run.
+- **Re-render without the GPU:** `python3 tools/perf-scaling/analyze.py out/perf-scaling/TAG [--compare out/perf-scaling/OLD]`.
+
+## Outputs
+Everything goes to `out/perf-scaling/TAG/` at the repository root.
+- **`insights.md`:** read it first. It holds:
+  - the top findings, computed from the numbers;
+  - the frame budget table;
+  - the rigid breakdown, the colour tail and a fitted cost model;
+  - the settle sweep, the car waves and the vehicle table;
+  - failures, and the comparison table when `--compare` is given.
+- **`report.html` / `report.png`:** the stacked charts.
+- **`data.json`:** every number. The raw runs are in `metal/` and `vehicles.log`.
+
+## What each sweep isolates
+| Sweep | Varies | Holds | Host |
+|---|---|---|---|
+| `rigid` | bodies, 1k to 110k (11 scenes) | – | native Metal, phases plus kernel replay |
+| `settle` | Box Pile 32k: contacts 256 → 130k | awake bodies | same |
+| `settle` | Brick Ring 28k: awake 28k → 0.6k | contacts | same |
+| `cars` | cars parked apart, 1 to 256 | surface contact off | native Metal (the unsplit path) |
+| `vehicles` | apart / head-on / piled up, 1 to 32 cars | surface contact on | wgpu on Metal (the lab's split path) |
+
+## How to read it
+- **Budget:** the cost of 1/60 s of simulated time against 16.7 ms.
+  - Headroom means at most 50 % of that, at the peak moment, not on average.
+  - At 120 Hz a vehicle frame simulates half as long, so its share is the same.
+  - A rigid scene stepped once per 120 Hz frame has double the share.
+- **The four kinds of cost** (colour them this way when you explain a chart):
+  - **Serial waits:** many dependent dispatches, each too small to fill the 40 cores. The
+    colour tail and the vehicle `split levels` are examples. Fix by merging rounds; it is
+    lossless when the order is kept.
+  - **Data movement:** `*copy*` kernels. Fix by swapping or updating in place.
+  - **Real work:** big colours, dual solve, the car step at scale. Fix with better
+    algorithms or occupancy; take an Xcode capture first.
+  - **Host:** encode and poll time, seen in the browser harness.
+- **Vehicle dispatch labels.** Read them right:
+  - `explicit self step` (and CUDA `selfsplit_member_vv`) is each car's **whole step** in
+    the self-collision split mode. It is not the self-collision tests, which are
+    `self walk`, `self pairs` and `self members' hits`.
+  - `split member` is a grouped car's whole step.
+  - `split levels` is car-against-car resolution.
+  - `fleet *` and `vv *` are car-against-car tests.
+  - The mapping is `vcat()` in `analyze.py`. Fix it there when labels change.
+- **Steps, not slopes.** Vehicle cost is flat while new cars fill idle cores, then jumps by
+  a wave. A jump at the first step (1 → 2 cars) is a path change; trace it
+  (`improving-gpu-performance` §1).
+- **Limits of the numbers:**
+  - A vehicle row whose `timing inflation` is over 30 % has an approximate split: timing
+    each pass changed its shape. Trust its total, not its shares.
+  - Kernel replay times each dispatch alone with cold caches, so their sum exceeds the
+    step. Read shares.
+  - Native rigid steps are not reproducible run to run. Two runs of one commit differed by
+    5–18 % (60 % for a pile's first steps), while the vehicle rows agreed within 2 %.
+    `--compare` marks rigid rows only past 20 %. Confirm a rigid change with a second run,
+    or with `metal-profile.sh` on that scene.
+- **A failure is a finding.** For example, Box Pile 32k overflowed its capacity
+  (`flags=0x100`) at step 400 once on 2026-11-30, but not on the next run; and native Metal
+  cannot run convex hulls. Report it. "Every body sleeps" is a skip, not a failure.
+- **The fitted model** (fixed ms + ns per awake body + ns per contact) is a rough guide
+  across scene shapes, not a prediction.
+
+## Baseline (2026-11-30, M3 Max, `main` e7741257)
+| Scenario | ms | Biggest cost |
+|---|---|---|
+| Brick Ring 110k step | 8.6 | contact copies 30 %, primal 31 % (tail 0.9 ms) |
+| 100k Grid step | 9.7 | primal big colours 50 % |
+| Brick Ring 28k, 98 % asleep | 1.9 (3.4 awake) | its contacts are still processed |
+| 1 full-fidelity car | 6.65 | car step (bare: 0.68) |
+| 32 cars head-on | 27.8 | car step 89 %; resolution 0.8 ms |
+| 32-car pile-up | 56.7 | `split levels` 58 % |
+| 256 cars apart, bare | 7.2 | car step, in waves |
+
+## Going deeper on a finding
+- **One rigid scene:** `scripts/metal-profile.sh --scene "rigid:NAME"` gives the replay's
+  per-dispatch table. Add `RUBBLE_CAPTURE_STEP=N RUBBLE_METAL_DEBUG_LIB=1` for the limiter
+  and per-line cost in Xcode.
+- **One vehicle row:** `PROFILE_SPLIT=1 tools/scenario-matrix/run.sh perf=0 ROW`.
+- **CUDA:** add `--cuda` after `matrix.py --make-portable ROW`.
+- **Browser:** `tools/webgpu-profile/run.sh` (JS, Dawn and the GPU per frame).
+- **Extending the sweeps:** add scenes or rows to the lists in `run.sh`. Keep every insight
+  computed in `analyze.py`, never typed by hand, so it stays true when the numbers move.

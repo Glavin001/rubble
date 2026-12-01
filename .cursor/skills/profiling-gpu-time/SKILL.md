@@ -13,7 +13,7 @@ Full how-to and baseline numbers:
 - `engine/docs/profiling-metal.md`: native Metal hosts (`MetalSim` rigid, `MetalExplicitBeams` vehicles).
 - `engine/docs/profiling-webgpu.md`: wgpu, browser and native, the World, the pages.
 
-To act on what you find (trace a regression to its PR, make a lossless change behind a
+For how the cost grows across scenarios, run `analyzing-performance-scaling` first. To act on what you find (trace a regression to its PR, make a lossless change behind a
 switch, prove and report it), follow `improving-gpu-performance`. Read `gpu-safe-runs` first. Every GPU run on the Mac goes through the machine's one lock:
 `engine/scripts/gpu-lock.sh` or `tools/webgpu-profile/gpu-run.sh`, both of which wrap
 `scripts/with-gpu-lock.py`. Other sessions queue on the same lock and a wait can take
@@ -33,6 +33,7 @@ inside, or it waits on itself until the time limit.
 | Where is the GPU idle, and where does the host wait? | Instruments Metal System Trace, summarized to text | `scripts/metal-trace.sh --name X -- <binary …>` writes `out/metal-trace/X/summary.txt` |
 | What does a browser frame cost: JS, WASM host, Dawn, GPU, draw? | Browser harness (headless system Chrome) | `tools/webgpu-profile/run.sh --page … --query … --name X --replay 15` |
 | Same vehicle state on Mac and CUDA, per kernel | Scenario matrix with `PROFILE_SPLIT=1` (Mac) and `--cuda` (Modal T4, hardware counters with `COUNTERS=1`) | `PROFILE_SPLIT=1 tools/scenario-matrix/run.sh [--cuda] perf=0 ROW` after `--make ROW` and `matrix.py --make-portable ROW` (`profiling-webgpu.md`) |
+| How does the cost scale (bodies, contacts, sleep, cars apart, head-on, piled up), and what to fix first for 60/120 Hz? | Scaling sweeps with ranked findings (`analyzing-performance-scaling`) | `tools/perf-scaling/run.sh` (about 5 min; `--compare OLD_TAG`) |
 | Did my change help, and where? | Diff two runs | `node tools/webgpu-profile/diff.mjs A/summary.json B/summary.json`; Metal: compare the `.json` files |
 | Is the change allowed in? | Scenario matrix and bit-for-bit ladder | `tools/scenario-matrix/run.sh SWITCH` (`AGENTS.md`) |
 

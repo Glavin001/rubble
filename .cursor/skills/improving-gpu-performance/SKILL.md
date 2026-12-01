@@ -9,6 +9,8 @@ Measure with `profiling-gpu-time` first. Write kernels by `fast-kernels-and-buil
 Run GPU jobs by `gpu-safe-runs`. This skill is the loop between them.
 
 ## 1. Find
+- **Start from the scaling sweep:** `tools/perf-scaling/run.sh --compare OLD_TAG` ranks what to
+  fix for the frame budget and flags rows that moved (`analyzing-performance-scaling`).
 - **Re-profile after merging `main`, and diff against the last baseline**
   (`out/metal-profile/<tag>`, `out/webgpu-profile`, the tables in
   `engine/docs/profiling-*.md`).
