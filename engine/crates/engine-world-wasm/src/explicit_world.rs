@@ -327,6 +327,57 @@ impl WebWorld {
         }))
     }
 
+    /// Measurement: [`Self::explicit_ab`]'s two sides timed by dispatch kind
+    /// (`vehicle_lab --ab-profile` in the browser). From one snapshot, with the flags
+    /// `| mask` then `& !mask`: `warm` untimed frames, then `frames` frames each with
+    /// every dispatch in its own timed pass (`ExplicitBeamsGpu::profile_dispatches_staged`;
+    /// the passes add their own cost, the same on both sides). The state and the flags
+    /// put back. Resolves to `{ on: [[label, ms a frame, dispatches a frame], ...,
+    /// ["span", ms]], off: ... }`.
+    #[wasm_bindgen(js_name = explicitProfileAb)]
+    pub fn explicit_profile_ab(&mut self, mask: u32, warm: u32, frames: u32, steps: u32) -> Result<js_sys::Promise, JsValue> {
+        let g = self.world.explicit_vehicles_mut().ok_or_else(|| err("explicitProfileAb: no explicit vehicles"))?;
+        let flags = g.perf_flags();
+        let snap = g.snapshot();
+        let mut sides = Vec::new();
+        for on in [true, false] {
+            g.restore(&snap);
+            g.set_perf_flags(if on { flags | mask } else { flags & !mask });
+            for _ in 0..warm {
+                g.frame(steps);
+            }
+            sides.push((0..frames).filter_map(|_| g.profile_dispatches_staged(steps)).collect::<Vec<_>>());
+        }
+        g.restore(&snap);
+        g.set_perf_flags(flags);
+        Ok(wasm_bindgen_futures::future_to_promise(async move {
+            let mut out = serde_json::Map::new();
+            for (name, staged) in ["on", "off"].into_iter().zip(&sides) {
+                let mut rows: Vec<(&'static str, f64, f64)> = Vec::new();
+                let mut span = 0.0;
+                for s in staged {
+                    crate::read::map_read(s.buffer()).await?;
+                    let (r, sp) = s.rows();
+                    span += sp;
+                    for (label, ms, n) in r {
+                        match rows.iter_mut().find(|q| q.0 == label) {
+                            Some(q) => {
+                                q.1 += ms;
+                                q.2 += f64::from(n);
+                            }
+                            None => rows.push((label, ms, f64::from(n))),
+                        }
+                    }
+                }
+                let f = staged.len().max(1) as f64;
+                let mut list: Vec<serde_json::Value> = rows.iter().map(|(l, ms, n)| serde_json::json!([l, ms / f, n / f])).collect();
+                list.push(serde_json::json!(["span", span / f, staged.len()]));
+                out.insert(name.into(), serde_json::Value::Array(list));
+            }
+            Ok(js(serde_json::Value::Object(out)))
+        }))
+    }
+
     /// `[surface contact as pipelines on the fast schedules, the last frame held vehicle
     /// contact's wide schedule, the last frame ran as the wide passes] (`ExplicitBeamsGpu::surface_fast`, `vv_wide_used`, `is_wide`) at the
     /// end of the last A/B's switched-on side: its evidence that the path was there to

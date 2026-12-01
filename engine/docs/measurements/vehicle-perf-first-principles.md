@@ -7474,3 +7474,122 @@ row still fails 8 ms on its median (and so on the peak): the switch is not the w
 target by itself. One run's max is noisy (derby8 off: 22.2 then 31.5; lab8 off: 25.5 then
 21.1). `derby8-gen`'s second on run was repeated once after a full disk
 (`ENOSPC`) stopped it.
+
+#### Shipping it: the levels-once module under 10 s, cars without offsets, and lab32's median (2026-12-01)
+
+Branch `claude/levels-once-offsets-ship`. The switch stays off by default.
+
+*The compile.* The levels-once kernel (`explicit_beams_split_grouplevels*`) inlined
+`vvApplyOrdered` three times: the lane's ordered application in `fleetLevelsOnceTry`,
+`fleetLevelsLatTry`'s (which `fleetLevelsOnceTry` called when a group has more hits than
+lanes) and `fleetLevelsAny`'s (`kernel_profile.py --who vvApplyOrderedIn`: four copies of
+~2,950 instructions). `fleetLevelsOnceTry` now takes the more-hits-than-lanes case in its
+own body (`lat`, uniform): the same list, snapshot, rounds, residual phases (`latResidual`)
+and two-body clears as `fleetLevelsLatTry`, with one ordered-application loop for both
+ways (without `lat` its x is the lane, so the same call as before). Restructured, not
+split: the offsets' code stays in the one module, so no second module or variant.
+Optimized instructions (naga MSL through `air-opt`, `_wide`): main (`EB_NO_OFFSETS`)
+53,732; with the offsets' code 54,301; now 48,883. `compile_cost.py`: 10.3 → 8.5 s
+predicted (aero 10.5 → 8.7). The four grouplevels lines leave `compile-cost-allowlist.txt`
+(the aero pair was there on main too); their duplication lines fall to 25,964 / 26,214,
+and `explicit_beams_split_group*`'s (which also inlines `fleetLevelsOnceTry`) to 127,191
+/ 128,474.
+
+Chrome cold compile (`explicit-wgsl-check.mjs`, `EXPLICIT_WGSL_COLD=1`, the fast
+setting's dumped WGSL, interleaved; seconds, the four modules
+`grouplevels / _wide / _aero / _aero_wide`):
+
+| run | main (`EB_NO_OFFSETS`) | offsets in, before this | now |
+|---|---|---|---|
+| 1 | 10.39 / 10.11 / 10.31 / 9.94 | — | 8.93 / 8.77 / 8.87 / 9.08 |
+| 2 | 9.65 / 9.78 / 10.05 / 10.10 | 9.70 / 9.69 / 9.86 / 9.74 | 8.64 / 8.66 / 8.90 / 8.71 |
+| 3 | 9.57 / 9.49 / 9.70 / 9.69 | 10.09 / 10.07 / 10.09 / 10.08 | 8.93 / 8.68 / 8.99 / 9.10 |
+
+Every module under 10 s, ~0.8–1.2 s below main. (In these runs the offsets' code cost
+0–0.4 s, not the +1.3–1.9 s measured above; the GPU was shared then.)
+
+*Bit for bit* (bit-exact on): the CUDA matrix (`ENGINE_CUDA_FMAD=0 run.sh --cuda
+perf=268435460`, 12 rows: pile32 −26.8 %, side −5.2 %, the rest within ±2 %) PASS;
+`fast-check.sh perf=268435460` on 24 fixtures (1, 2, 4, 8, 32 cars, and 32 cars at t 4.5,
+5.5, 6.5, 7.5) bit for bit; `levels_once_offsets_gpu` with a new case past the lanes (two
+columns of ten head-on, groups of up to 1,483 hits; whether a frame took `lat` rather
+than `fleetLevelsAny`'s fallback is not asserted); `fleet_contact_gpu` 1,
+`group_split_gpu` 3, `explicit_contact_gpu` 26 (cars without offsets: levels-once against
+the other paths), `explicit_loop_cap` 6; Chrome's validation of all 598 browser modules (`--browser-wgsl`) and the 162 fast ones.
+
+*Cars without offsets* (they run this module by default): the generated sedan with
+`CONTACT_OFFSET_SCALE=0`, fixtures of 8 cars (t 2, 3.7, 8) and 32 (t 1, 2.5, 4),
+`fast-check.sh kernel --ab-kernel-dir` main's kernels (main's `explicit.rs` and
+`explicit_beams_fleet_once.slang`): 6 of 6 bit for bit, ms a frame new / main 21.56 /
+21.45, 21.99 / 21.81, 34.82 / 34.60, 11.55 / 11.62, 17.38 / 17.58, 13.52 / 13.49 (−1.1 to
++0.8 %, the fixtures' noise; the levels 13.3 ms at 32 cars t 4: levels-once). With offsets
+and the switch off (the group module's path, also recompiled): 6 of 6 bit for bit against
+main's kernels, within +0.2 to +2.1 % (`--car showcase`).
+
+*The copies' perf word.* `fleet_flags` took `planner.perf_flags()`, which carries the
+host-only bit 28 with the switch on, into the group copies' word, whose bits 27 and up
+are the level slots (`lvSlots`): two slots. Inert with the defaults (`lvSlots` is read
+only under `PERF_FLEET_LEVELS`, which `PERF_FLEET_KEEP` turns off, and no slot dispatch
+is scheduled; the profiles' dispatch counts are equal), wrong with `PERF_FLEET_LEVELS`.
+Masked now, with a debug assertion on the field. Not the cause below.
+
+*lab32's median.* The peak gate with this build (GPU ms a step, median / p99 / max):
+
+| scenario | off, run 1 | off, run 2 | on, run 1 | on, run 2 |
+|---|---|---|---|---|
+| lab8-gen | 13.70 / 19.02 / 20.47 | 13.56 / 18.90 / 22.19 | 13.63 / 18.86 / 21.10 | 13.71 / 18.44 / 20.14 |
+| lab20-gen | 26.67 / 45.99 / 53.60 | 26.33 / 47.17 / 51.01 | 25.76 / 34.02 / 38.11 | 26.10 / 31.86 / 35.36 |
+| lab32-gen | 32.98 / 63.57 / 70.29 | 33.53 / 64.46 / 71.50 | 35.52 / 49.13 / 49.38 | 35.57 / 48.45 / 51.56 |
+
+The same as before the restructure: lab32's peak −20 ms, median +2 ms. By World step
+(the peak logs, 40 steps a bin, the explicit frame's median; steps are simulated time at
+60 Hz, the same moments in every run): the on side is faster to step 279 (pile-up, e.g.
+52.9 → 40.5 ms at steps 200–239), slower at steps 320–439 (t ≈ 5.3–7.3 s: 33.2 → 35.7,
+30.9 → 36.8, 29.5 → 35.0 ms), faster again after. The measuring agent's runs show the
+same bins. lab20 shows a smaller late rise (steps 600–679: 23 → 27 ms).
+
+Natively that phase is faster with the switch, on the lab's states and on Chrome's own
+(the page's frame-locked A/B, `--abSaveAll`, 32 cars, bit-exact on, 8 of 8 bit for bit, its states at
+t 5, 6, 7 replayed by `vehicle_lab --ab-profile`, fast setting): the levels dispatch
+10.6 → 6.0, 17.0 → 7.9, 13.7 → 7.0 ms a frame, the untimed frame 29.8 → 25.2, 37.6 →
+28.6, 34.1 → 32.7 ms; no other dispatch kind moves. Those groups have 4–9 levels of 1–3
+owners and 1–25 hits, so it is not the empty-group early-out (the guess above). With
+wgpu's index clamps and checks back (`RUBBLE_SHADER_CHECKS_OFF=0`, as Chrome always has
+them) still faster (t 6: 18.2 → 8.7 ms). So the rise is Chrome's own: the same work on the
+same states costs more in Chrome's compile of the levels-once module than in its compile
+of the group module's levels, in that phase only. Inferred, not measured: Chrome's timing
+does not split the explicit frame by dispatch, so which kernel and why (Tint's code for
+the staged hits held in registers across the levels' barriers is the guess) is open. No
+lossless fix is known yet; the next step is a per-dispatch Chrome timing of the levels
+(timestamps around the levels dispatch) on the saved t 6 state.
+
+*lab32's median, resolved (2026-12-01): not a kernel; two different runs.* Chrome now
+times the explicit frame by dispatch kind: `WebWorld.explicitProfileAb(mask, warm,
+frames, steps)` runs `explicitAb`'s two sides from one held state with each dispatch in
+its own timed pass (`ExplicitBeamsGpu::profile_dispatches_staged`, the non-blocking half
+of `profile_dispatches`; `explicit_profile.rs`), and the probe prints it
+(`tools/vehicle-lab/run.sh --probe --locked --ab MASK --abProfile WARM,FRAMES`). Lab32
+(the gate's settings, `bitExact=0`), frame-locked, 2 warm then 4 timed frames, ms a frame
+on / off: levels 6.91 / 10.41 (t 5), 6.47 / 9.24 (t 6), 5.45 / 7.04 (t 7); every other
+kind within ±3 %; the span 30.1 / 33.7, 31.3 / 33.6, 31.8 / 33.0 (t 1–4: 29.4 / 34.6,
+24.5 / 25.2, 25.5 / 28.1, 38.9 / 51.8). Chrome's levels-once kernel is faster on the
+same state, as natively.
+
+The cause of the median: in the fast setting (`bitExact=0`, the page's and the gate's
+default) the switch is lossless but not bit for bit (the two modules' arithmetic fused
+differently: the same probe's samples differ in the last bits at t 1, 3–7 and the
+differences grow), so the gate's on and off runs are two different piles from the first
+contacts on, each repeatable, and at t ≈ 5.3–7.3 the on run's pile happened to be the
+heavier. With bit-exact results on both sides (where the switch is bit for bit in Chrome:
+8 of 8 samples, above) the runs are the same pile, and every 40-step bin is faster with the
+switch (`EXTRA_QUERY=bitExact=1`, `...&levelsOnceOffsets=1`; median / p99 / max):
+
+| scenario | off, run 1 | off, run 2 | on, run 1 | on, run 2 |
+|---|---|---|---|---|
+| lab20-gen | 31.58 / 50.49 / 52.15 | 31.36 / 51.56 / 52.34 | 27.48 / 36.03 / 37.29 | 27.63 / 36.78 / 37.43 |
+| lab32-gen | 38.41 / 71.82 / 74.10 | 39.84 / 76.22 / 77.32 | 32.66 / 50.19 / 50.92 | 32.78 / 49.35 / 52.19 |
+
+lab32 by 40-step bin, off → on (run 1): 35.1 → 30.5 at steps 320–359, 40.0 → 32.0 at
+360–399, 37.3 → 31.3 at 400–439; no bin slower in either scenario. A fast-setting gate
+compares two trajectories; judge a switch's speed bit-exact (same run) or frame-locked
+from the same state, as here.
