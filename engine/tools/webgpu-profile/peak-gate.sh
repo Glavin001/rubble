@@ -40,6 +40,9 @@
 # folder to serve, default crates/engine-webgpu: a copy of it with another build's
 # generated/ measures that build while this tree rebuilds).
 set -uo pipefail
+# (The whole script is one block, read before it runs: editing this file while a gate is
+# queued or running cannot change what that gate does next.)
+{
 ENGINE="$(cd "$(dirname "$0")/../.." && pwd)"
 REPO="$(cd "$ENGINE/.." && pwd)"
 ORIG_ARGS=("$@")
@@ -203,3 +206,4 @@ node "$ENGINE/tools/webgpu-profile/peak-report.mjs" "${ARGS[@]}"
 rc=$?
 echo; echo "wrote $OUT/summary.json and table.md"
 exit $rc
+}
