@@ -147,17 +147,22 @@ if [[ -n "$CACHE" ]]; then
   fi
   printf '%s\n' "$rustc_version" > "$CACHE/rustc-version"
   # Cargo never deletes an artifact it no longer uses (a dependency's old version, a
-  # crate's old feature set). Past the cap, start the workspace's own crates over and
-  # keep the third-party ones (trim-cargo-target.mjs). The cap is about twice the size of
-  # every target this build makes, so this is a backstop, not something a build pays for.
-  CAP_MB="${RUBBLE_TARGET_CAP_MB:-12000}"
+  # crate's old feature set). Past the cap (about twice what this build uses), and when
+  # this run builds every part: mark the units now and delete, at the end, those the build
+  # did not use (gc-cargo-target.mjs). A run of some parts cannot tell what the others
+  # use: it starts the workspace's own crates over instead (trim-cargo-target.mjs).
+  CAP_MB="${RUBBLE_TARGET_CAP_MB:-8000}"
+  GC_STATE=""
   if [[ -d "$TARGET" ]] && (( $(du -sm "$TARGET" | cut -f1) > CAP_MB )); then
-    echo "==> $TARGET is over ${CAP_MB} MB: starting the workspace's crates over"
-    if command -v node >/dev/null 2>&1; then
+    echo "==> $TARGET is over ${CAP_MB} MB ($(du -sm "$TARGET" | cut -f1) MB)"
+    if ! command -v node >/dev/null 2>&1; then
+      echo "    (no node to run gc-cargo-target.mjs: left as it is)"
+    elif part kernels && part world && part stress && part site; then
+      GC_STATE="$CACHE/gc-state.json"
+      node "$ENGINE/scripts/gc-cargo-target.mjs" mark "$TARGET" "$GC_STATE"
+    else
       node "$ENGINE/scripts/trim-cargo-target.mjs" "$TARGET" "$ENGINE"
       echo "    now $(du -sm "$TARGET" | cut -f1) MB"
-    else
-      echo "    (no node to run trim-cargo-target.mjs: left as it is)"
     fi
   fi
   # A fresh clone gives every source file the clone's time, and cargo would take every
@@ -558,5 +563,11 @@ done
 [[ $missing == 0 ]] || exit 1
 echo "==> Done: $OUT ($(du -sh "$OUT" | cut -f1))"
 
+if [[ -n "${GC_STATE:-}" ]]; then
+  step "Deleting what this build did not use from the cargo target dirs"
+  node "$ENGINE/scripts/gc-cargo-target.mjs" sweep "$TARGET" "$GC_STATE"
+  rm -f "$GC_STATE"
+  echo "    now $(du -sm "$TARGET" | cut -f1) MB"
+fi
 if [[ -n "$CACHE" ]]; then echo "==> Build cache: $(du -sh "$CACHE" | cut -f1)"; fi
 step_times

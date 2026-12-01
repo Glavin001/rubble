@@ -16,7 +16,9 @@
 // again on warm third-party crates, which is what a build after a change to engine-webgpu
 // does anyway.
 //
-// build-web.sh runs it when the build cache's target dir is over its cap. It used to
+// build-web.sh runs it when the build cache's target dir is over its cap in a run that
+// builds only some of the site's parts; a run of every part deletes exactly what it did
+// not use instead (gc-cargo-target.mjs). It used to
 // delete the whole dir there, and a build from nothing no longer fits Vercel's 45
 // minutes. (From cargo 1.9x to 2026-12 it matched nothing: cargo's new layout keeps each
 // unit in build/PACKAGE/HASH/, and this script only knew deps/NAME-HASH.)
