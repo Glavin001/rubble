@@ -1,6 +1,6 @@
 {
  "target_ms": 8,
- "note": "Chrome on an M3 Max, release web build: GPU ms for one physics step of 1/60 s simulated. Vehicle rows use the generated sedan with surface contact off (the pages' default). Bars after the baseline are with that change's switch ON. A change counts as done only when it is on by default in its PR ('finishing' = proven, ladder being completed); main is unchanged until those PRs merge. A missing bar means that row was not measured at that milestone.",
+ "note": "Chrome on an M3 Max, release web build: GPU ms for one physics step of 1/60 s simulated, self-collision on, surface contact off (the pages' default). Lab and derby rows use the generated sedan; the ring rows use the authored sedan, the ring page's only built-in car until the generated one lands. Bars after the baseline are with that change's switch ON unless they say 'defaults'. A change counts as done only when it is on by default in its PR ('finishing' = proven, ladder being completed); main is unchanged until those PRs merge. A missing bar means that row was not measured at that milestone.",
  "scenarios": [
   "Ring 110k + car, as shipped (sleep on)",
   "Ring 110k + car, every brick awake",
@@ -157,10 +157,36 @@
     null,
     null
    ]
+  },
+  {
+   "name": "Today's defaults, worst of 3 runs",
+   "when": "2026-12-01",
+   "what": "kernels compiled before the first step; levels fix not yet on by default",
+   "rows": [
+    [
+     6.48,
+     10.04
+    ],
+    null,
+    [
+     13.57,
+     20.38
+    ],
+    [
+     26.1,
+     53.05
+    ],
+    null,
+    [
+     17.73,
+     25.34
+    ],
+    null
+   ]
   }
  ],
  "ring_runs": {
-  "label": "Ring as shipped: all eight runs (two builds, a busy machine)",
+  "label": "Ring as shipped (authored sedan): all fourteen runs, in the order taken",
   "median": [
    6.2,
    6.3,
@@ -169,7 +195,13 @@
    7.07,
    6.82,
    7.03,
-   6.86
+   6.86,
+   6.88,
+   6.97,
+   6.5,
+   6.48,
+   6.22,
+   7.05
   ],
   "max": [
    7.93,
@@ -179,7 +211,13 @@
    8.32,
    8.49,
    8.04,
-   7.99
+   7.99,
+   7.87,
+   10.21,
+   8.34,
+   8.22,
+   8.78,
+   10.04
   ]
  },
  "ledger": [
@@ -187,13 +225,13 @@
    "300 ms steps in the 20-car mountain (pair-list overflow fallback)",
    "kept",
    "PR #176; on by default (bug fix)",
-   "Late-mountain state 356 → 42 ms a frame (Metal), 573 → 79 (CUDA), bit for bit; 28 s run p99 292 → 43 ms. Not yet measured in Chrome: the gate's window ends before it"
+   "Late-mountain state 356 → 42 ms a frame (Metal), 573 → 79 (CUDA), bit for bit; 28 s run p99 292 → 43 ms. Not yet measured in Chrome: the gate's window ends before it. At 32 cars (native, 20 s, merged build): the ~400 ms steps from 13 s are gone, explicit frame p99 400 → 55 ms, worst 69 ms at first contacts"
   ],
   [
    "Levels-once for cars with contact offsets",
    "finishing",
-   "PR #176; flip commit ready, four Mac jobs queued",
-   "32-car pile 57.4 → 36.9 ms (Mac), 103 → 75 (CUDA). Chrome, same run both sides: 20 cars median 31.6 → 27.5, 32 cars 38.4 → 32.7, derby 8 21.0 → 18.4. Native 40 s runs end identical. Open: 8 cars in Chrome +0.13–0.25 ms in one run"
+   "PR #176; flip commit ready; Chrome pairs and probes still queued",
+   "32-car pile 57.4 → 36.9 ms (Mac), 103 → 75 (CUDA). Chrome, same run both sides: 20 cars median 31.6 → 27.5, 32 cars 38.4 → 32.7, derby 8 21.0 → 18.4. Native 40 s runs end identical. Open: 8 cars in Chrome +0.13–0.25 ms in one run. All 7 default-path suites pass with it on; fast-arithmetic head-on test: on vs off 0.000 mm"
   ],
   [
    "Levels kernel restructured",
@@ -244,10 +282,10 @@
    "−0.3 ms a frame; removing a launch saves about 4 µs"
   ],
   [
-   "Self-collision near list and cheap tests",
+   "Self-collision: cheap tests first (the near list was removed)",
    "finishing",
-   "Opus agent; on by default on its branch, ladder incomplete",
-   "Bit for bit on 14 rows on CUDA, every row faster (−0.2 to −3.8 %). Kept only if the full ladder and the Chrome gate pass and the inline budget holds; else removed"
+   "on by default on its branch, but it raises an inline budget: restructure or remove",
+   "12 CUDA rows bit for bit: one car driving −1.6 to −2.5 %, tumbling −2.5 to −2.7 %, other vehicle rows −0.4 to −1.8 %"
   ],
   [
    "Members' steps on the wide passes",
@@ -293,27 +331,27 @@
   ],
   [
    "Kept self-collision pair list on every path (not only the lab's)",
-   "running",
-   "Opus agent (second); blocked on a path mismatch",
-   "Lossless gain measured: 8 parked cars 7.63 → 6.76 ms, 20 cars 12.68 → 9.77 (Mac); wall 10.66 → 5.39 (CUDA). Blocked: on CUDA's coupled rows (wall, bricks, rocks) the default path records self-collision hits on the first substep and the list path and the per-vehicle kernel record none. Which side is wrong is open until the CPU reference decides"
+   "finishing",
+   "on by default on its branch; limits to restore, Mac rungs queued",
+   "The disputed mismatch was a CUDA-only compiler bug (an unsigned compare skipped recently hit triangles on two paths), fixed with a permanent three-path test; wgpu matched all along. With the list on, 25 CUDA rows bit for bit (my run): one car driving 6.98 → 4.05 ms, tumbling −54 %, into a wall −44 %, bricks −41 %, rocks −52 %, 8 cars apart −16 %, 32 apart −12 %; contact rows unchanged. Mac: 8 parked cars −11 %, 20 cars −23 %"
   ],
   [
    "Detection hoisted out of the substep loop",
    "running",
-   "bounded and designed; Opus agent building car-against-car first",
-   "Time-only bound on CUDA: 8-car pile 21.7 → 14.9 ms (1.45×), 20-car mountain 70.7 → 41.8 (1.69×), 32-car pile 103 → 69 (1.49×). Below the 2.5× first estimated: a list needs ~5 rebuilds a frame at the peak"
+   "step 1 built, lossless, off; far from its bound; Opus agent continuing",
+   "Bound on CUDA: 8-car pile −23 %, 32-car pile −28 %, 20-car mountain −36 %, derby 20 −21 %. Built so far (20 rows bit for bit): derby 20 −8.8 %, 32 head-on cars −4.3 %, 32-car pile −0.4 %, 8-car pile +1.0 %, late mountain +4.6 %. Misses because its trigger rebuilds 17 times a frame where ~6 would do, quiet passes still launch everything, and ghost triangles void every build on the mountain"
   ],
   [
-   "First-load peaks; gate checks self-collision and late moments",
-   "running",
-   "Opus agent",
-   "First 8 s: 12–85 ms steps while pipelines compile and the scene settles"
+   "First-load peaks; the gate checks self-collision, the car and late moments",
+   "kept",
+   "PR #176; warm-up on by default",
+   "No first-load peak is a compile: compiling every kernel ahead moved none (lab 8 cars 26–28 ms, 20 cars 40 ms, derby 18–22 ms, ring one 0.55 s rigid step). After the first 8 s the ring as shipped (authored car) reads max 7.9–10.2 ms over six runs. Late rows: 20 cars at 25–30 s median 30.3 / max 36.4 ms; 32 cars at 15–20 s 54.0 / 60.2. Chrome also spends 4.1 ms a frame decoding ~1,200 dispatches at 8 cars, outside GPU time"
   ],
   [
-   "Rigid step with every body awake (in-place rows, Chrome code shape, bookkeeping)",
-   "running",
-   "Opus agent",
-   "110k awake: 10.6–12.6 ms in Chrome, about 3–4× its memory floor"
+   "Rigid step with every body awake: in-place rows, Chrome code shape, colouring",
+   "closed",
+   "bounded on CUDA; nothing large found",
+   "In-place contact rows at most 4.4 % (about 0.15 ms in Chrome); Chrome code shape 0.1–0.5 ms with no cause found; colouring: degree-first −1 to −2.6 % but fails a hold test (bricks fall), from-scratch costs more than it saves. The all-awake ring stays near 10.6 ms of rigid time"
   ],
   [
    "Contact resolution order options that change results",
@@ -329,9 +367,9 @@
   ],
   [
    "Ghost collision triangles: torn-off parts drag live triangles up to 363 m",
-   "running",
-   "Opus agent; generator fix",
-   "The cause of the overflow; inflates contact work in every long mountain run"
+   "finishing",
+   "watcher beams; needs +76 duplicated statements on 60 kernels (owner decision)",
+   "Saved late states judged offline with the fixed rule: longest live triangle edge 459 m → 2.5 m (20 cars), 316 → 1.8 m (32 cars), 134 → 1.7 m (8 cars). Old-car states bit for bit on 13 CUDA rows; predicted compile +0.2 %"
   ],
   [
    "Contact offsets computed once per triangle, not per node",
@@ -341,15 +379,27 @@
   ],
   [
    "Self-collision inside a pile: what it costs and why",
-   "running",
-   "Opus agent; measurement",
-   "Skipping it (time only) takes the 8-car pile from 13.99 to 10.33 ms on the Mac: 26 % of the frame, the largest single item in a car's own work"
+   "closed",
+   "measured on CUDA; three small items tried, none kept",
+   "About 120 µs a substep per car on the Mac's 8-car pile: applying ~32 hits 58.7, testing ~9,000 kept pairs 25.5, list rebuilds ~19, tracking 15–20. Hits run one round with no chains (not an ordering cost). Hits from local memory is inert on this car; cheaper tracking and keeping the tested list gained nothing"
   ],
   [
    "Levels computed in one pass (no relaxation rounds)",
    "finishing",
-   "Opus agent; being folded into the levels kernel",
-   "Same levels and order, bit for bit on 25 CUDA rows: 32-car pile 75.6 → 72.0 ms (−4.8 %), other rows unchanged"
+   "in the levels kernel, no switch, no new module; lands after the levels flip",
+   "The committed kernel against the older levels path, 25 CUDA rows (my run): all bit for bit. With the levels fix: 32-car pile 102.8 → 72.0 ms (−30 %), 8-car pile with surface contact −14.6 %, 20-car mountain at 7 s −9.2 %, derby 20 at 5 s −9.1 %. The one pass alone: 32-car pile −4.7 %. wgpu suites pass (26, 6, 1, 3, 2) and Chrome validates its modules"
+  ],
+  [
+   "Sleep island gate stops after a round that changes nothing",
+   "finishing",
+   "on by default on its branch; Mac and Chrome rows queued",
+   "Lossless: CUDA with sleep on −0.4 to −3.8 % of the step, 0 to −0.1 ms on the product path; hold tests pass"
+  ],
+  [
+   "Ring page: the generated sedan (it ships the authored one today)",
+   "running",
+   "Opus agent",
+   "The ring rows above were measured on the authored sedan at low resolution, the page's only built-in car; the generated sedan is being added and measured"
   ]
  ]
 }
