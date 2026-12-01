@@ -68,6 +68,8 @@ fn main() -> anyhow::Result<()> {
                 let mask: u32 = s["perf=".len()..].parse()?;
                 x.planner_mut().set_perf_flags(if on { perf0 | mask } else { perf0 & !mask });
             }
+            // (The kept candidates on piles: perf=PERF_FLEET_KEEP_PILE.)
+            "keeppile" => x.planner_mut().set_fleet_keep_pile(on),
             "groupsplit" => {
                 x.set_group_split(on);
                 x.set_self_split(on);

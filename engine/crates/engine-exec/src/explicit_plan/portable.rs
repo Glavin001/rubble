@@ -107,6 +107,21 @@ impl Portable {
     }
 }
 
+/// A fixture's bindings for this build's layout where a region was added at the end of the
+/// fleet's gNext words since it was saved (the kept candidates' pile region,
+/// [`super::fleet_pile_words`]): gNext padded with zeros to the region's end (a stale epoch
+/// there: a pass with the switch builds).
+pub fn pad_fleet_next(layout: &ExplicitLayout, bindings: &mut [Vec<u8>]) {
+    let at = layout.words[super::W_VV_FLEET_NEXT] as usize;
+    if at != 0 {
+        let end = 4 * (at + super::fleet_next_words(layout.spans.len(), layout.words[49] as usize, layout.total[2] as usize));
+        let next = &mut bindings[super::BIND_NEXT as usize];
+        if next.len() < end {
+            next.resize(end, 0);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

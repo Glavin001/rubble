@@ -17,7 +17,8 @@ pub const PERF_FLEET_FAMILY: u32 = PERF_FLEET_STATE
     | PERF_FLEET_FUSE
     | PERF_FLEET_KEEP
     | PERF_HIT_SLOT_MAP
-    | PERF_FLEET_WALK_BOX;
+    | PERF_FLEET_WALK_BOX
+    | PERF_FLEET_KEEP_PILE;
 
 /// Host only, never in [`W_PERF_FLAGS`] (bit 28 of the split group path's copies is the
 /// level slots', [`super::FLEET_LEVEL_SLOTS_SHIFT`]): [`PERF_LEVELS_ONCE`] on an upload with

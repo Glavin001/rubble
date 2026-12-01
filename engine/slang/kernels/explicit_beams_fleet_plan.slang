@@ -238,7 +238,9 @@ void fleetWideTests(uint g, uint lane, uint word)
             flOffsets(g, lane);
             // (PERF_FLEET_FUSE: the owner's sorted copy here, explicit_beams_fleet_hitlat.slang;
             // a build's of its own run.)
-            if (flFuseOn()) fuseSortCands(g, lane, (packed >> 30) == FK_BUILD);
+            // (A pile's build, PERF_FLEET_KEEP_PILE: its copy at the fleet room's offsets.)
+            if (flFuseOn() && (packed >> 30) == FK_BUILD && fkPile()) fkPileSortCands(g, lane);
+            else if (flFuseOn()) fuseSortCands(g, lane, (packed >> 30) == FK_BUILD);
         }
         return;
     }
@@ -247,22 +249,24 @@ void fleetWideTests(uint g, uint lane, uint word)
         uint mode = fkMode();
         if (mode == FK_BUILD || mode == FK_OVER)
         {
-            if ((word & SPLIT_LEVELS) == 0u)
+            if ((word & SPLIT_LEVELS) != 0u && mode == FK_BUILD)
             {
-                uint subs = gNext[fkCtl(FK_SUBS)] & 127u;
-                if (subs != 0u && tid < gP.totalTris * subs) fkWalk(tid / subs, tid % subs, subs, false);
+                fkTest(tid);
+                return;
             }
-            else if (mode == FK_BUILD) fkTest(tid);
-            else
+            // (The build's walk, a part of every triangle a thread; or past an owner's room,
+            // the tests of listed triangle q's part, as flWalk's. One call: fkWalk is large.)
+            bool test = (word & SPLIT_LEVELS) != 0u;
+            uint subs = gNext[fkCtl(FK_SUBS)] & 127u;
+            if (subs == 0u || tid >= (test ? listed : gP.totalTris) * subs) return;
+            uint gt = tid / subs;
+            if (test)
             {
-                // (Past an owner's room: listed triangle q's part, as flWalk.)
-                uint subs = gNext[fkCtl(FK_SUBS)] & 127u;
-                if (subs == 0u || tid >= listed * subs) return;
-                uint q = tid / subs;
-                uint va = flFind(1u, q);
+                uint va = flFind(1u, gt);
                 uint triOff = gStatic[va * 4u + 1u].x;
-                fkWalk(triOff + gNext[vvTestedAt(triOff + q - gNext[flPrefixAt(1u, va)])], tid % subs, subs, true);
+                gt = triOff + gNext[vvTestedAt(triOff + gt - gNext[flPrefixAt(1u, va)])];
             }
+            fkWalk(gt, tid % subs, subs, test);
             return;
         }
     }

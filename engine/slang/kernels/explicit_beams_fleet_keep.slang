@@ -44,11 +44,13 @@ void fkPoint(uint vb, uint i)
     uint h = gLists[gStatic[gP.vvStatic + vb].x + i];
     float4 ref = fkRefNow(h, vb);
     float3 x = nf3(asfloat(gMisc[vb].xyz) + ref.xyz);
-    uint n = min(gNext[fkCover(vb, 0u)], FK_COVER);
-    for (uint j = 0u; j < FK_COVER; j++)
+    uint at = fkCoverAt(vb, 0u);
+    uint n = min(gNext[at], fkCoverMost());
+    uint room = fkRunRoom();
+    for (uint j = 0u; j < FK_COVER_PILE; j++)
     {
         if (j >= n) break;
-        uint va = gNext[fkCover(vb, 1u + j)] & ~FK_NEAR;
+        uint va = gNext[at + 1u + j] & ~FK_NEAR;
         float4 B0 = gBeams[flBoxAt(va)];
         float4 B1 = gBeams[flBoxAt(va) + 1u];
         float3 m3 = max(max(abs(B0.xyz), abs(B1.xyz)), abs(x));
@@ -65,7 +67,7 @@ void fkPoint(uint vb, uint i)
         float3 w3 = gNodes[h * 3u + 1u].xyz;
         gAcc[flOwn(va) + FL_FAST].max(int(asuint(ssqrt(sdot(w3, w3)))));
         uint b = gridBucket(int3(floor(E.xyz * FK_PER_CELL)));
-        gNext[gP.vvHits + 4u * VV_PART * vvTotalCp() + base + ci] = b | (uint(gAcc[flGridCount(va) + b].add(1)) << 10);
+        gNext[gP.vvHits + 4u * room + base + ci] = b |(uint(gAcc[flGridCount(va) + b].add(1)) << 10);
         if (fkWild(ref))
         {
             gAcc[fkAcc(va, FK_WILD_BOX)].min(vvKey(E.x));
@@ -84,20 +86,32 @@ void fkSortCand(uint tid)
     if (tid >= gNext[fkRun(nv)]) return;
     uint va = flFind(FK_ROW_RUN, tid);
     uint e = tid - gNext[fkRun(va)];
-    if (e < fkCands(va)) fkSortCandOf(va, e);
+    if (e < fkCands(va)) fkSortCandPile(va, e);
 }
 #endif
+// Candidate e of owner va's part of a build's run to its place in the sorted copy:
+// fkSortCandOf's, its copy and ranks at fkRunRoom's offsets (VV_PART times the contact
+// points as fkSortCandOf's; the fleet's room with PERF_FLEET_KEEP_PILE).
+void fkSortCandPile(uint va, uint e)
+{
+    uint room = fkRunRoom();
+    uint base = gNext[fkRun(va)];
+    uint br = gNext[gP.vvHits + 4u * room + base + e];
+    gBeams[gP.vvRun + room + base + gNext[flOffAt(va) + (br & (GRID_BUCKETS - 1u))] + (br >> 10)] = gBeams[gP.vvRun + base + e];
+}
 
 #ifdef EB_FLEET_PLAN
 // Vehicle va's entry of partner vb in the build's cover, 1 added (0: not covered).
 uint fkCovered(uint va, uint vb)
 {
     uint found = 0u;
-    uint n = min(gNext[fkCover(va, 0u)], FK_COVER);
-    for (uint j = 0u; j < FK_COVER; j++)
+    uint at = fkCoverAt(va, 0u);
+    uint n = min(gNext[at], fkCoverMost());
+    for (uint j = 0u; j < FK_COVER_PILE; j++)
     {
-        uint e = gNext[fkCover(va, 1u + j)];
-        if (j < n && (e & ~FK_NEAR) == vb) found = (e & FK_NEAR) | 1u;
+        if (j >= n) break;
+        uint e = gNext[at + 1u + j];
+        if ((e & ~FK_NEAR) == vb) found = (e & FK_NEAR) | 1u;
     }
     return found;
 }
@@ -177,6 +191,8 @@ void fkCheck(uint lane)
         // (Measurement: the vehicles' largest bounds of the pass.)
         gAcc[fkAccCtl(1u)].max(max(gAcc[fkAcc(v, FK_DEV)].load(), gAcc[fkAcc(v, FK_DEV + 2u)].load()));
     }
+    // (A pile's covers not the list's, PERF_FLEET_KEEP_PILE: they say nothing; a build.)
+    if (fkPile() && fkPileStale()) code = max(code, 4u);
     if (code != 0u) gAcc[fkAccCtl(0u)].max(int(code));
 }
 // … and after a barrier.
@@ -193,6 +209,15 @@ uint fkDecide(uint lane, bool untracked)
         // list is reused in it; a build or today's front.)
         if (untracked) c = max(c, 4u);
         gAcc[fkAccCtl(0u)].store(0);
+        // (A pile's pass whose list another path built, PERF_FLEET_KEEP_PILE: that path's waits,
+        // the cover's above all, and its record of builds past the room are not this one's;
+        // two passes of tracking (fkTrack resumes at one left), then a build (fkCheck). A
+        // choice of path.)
+        if (fkPile() && fkPileStale() && fkWaitLeft() > 2u)
+        {
+            gNext[fkCtl(FK_WAIT)] = 2u;
+            gNext[fkCtl(FK_SUBS)] &= 127u;
+        }
         uint wait = fkWaitLeft();
         if (gNext[flPrefixAt(0u, nv)] != 0u)
         {
@@ -256,6 +281,8 @@ uint fkDecide(uint lane, bool untracked)
         for (uint v = lane, vStop = EB_END(372, v, nv, LANES); v < vStop; v += LANES)
         {
             uint n = 0u;
+            uint at = fkCoverAt(v, 0u);
+            uint most = fkCoverMost();
             if (flVehicleOn(v))
             {
                 uint e1 = gNext[flAdjFirst(v + 1u)];
@@ -263,16 +290,18 @@ uint fkDecide(uint lane, bool untracked)
                 {
                     uint d = gNext[flAdjAt(e)];
                     if ((gNext[flBitsAt(d)] & 4u) != 0u) continue;
-                    if (n < FK_COVER) gNext[fkCover(v, 1u + n)] = flPartner(d);
+                    if (n < most) gNext[at + 1u + n] = flPartner(d);
                     n++;
                 }
             }
-            if (n > FK_COVER)
+            if (n > most)
             {
                 tooMany = true;
                 n = 0u;
             }
-            gNext[fkCover(v, 0u)] = n;
+            gNext[at] = n;
+            // (A pile's build: the cover without the switch covers nothing.)
+            if (fkPile()) gNext[fkCover(v, 0u)] = 0u;
             uint3 o = gMisc[v].xyz;
             gNext[fkOrigin(v)] = o.x;
             gNext[fkOrigin(v) + 1u] = o.y;
@@ -296,15 +325,19 @@ uint fkDecide(uint lane, bool untracked)
         }
         if (relMost != 0u) gAcc[fkAccCtl(3u)].max(int(relMost));
         sync();
-        flPrefix(FK_ROW_RUN, FK_W_RUN, lane);
+        // (A pile's owners' rooms over its covers, PERF_FLEET_KEEP_PILE: fkPileRun.)
+        if (fkPile()) fkPileRun(lane);
+        else flPrefix(FK_ROW_RUN, FK_W_RUN, lane);
         uint total = splitUniform(lane, gsUniformOpen != 0u ? 0xFFFFFFFFu : gNext[fkRun(nv)]);
         // (Past the fleet-wide run's room, or a vehicle with more partners than a build
         // covers: today's path.)
-        if (total > VV_PART * vvTotalCp()) mode = FK_OFF;
+        if (total > fkRunRoom()) mode = FK_OFF;
         if (lane == 0u)
         {
             gNext[fkCtl(FK_VALID)] = 0u;
             gNext[fkCtl(FK_EPOCH)] = epoch + 1u;
+            // (A pile's build: its covers are this list's.)
+            if (fkPile()) gNext[fkPileBase()] = epoch + 1u;
             if (mode == FK_OFF) fkBackoff();
             gNext[fkCtl(FK_BTW)] = asuint(min(FK_BETWEEN_PASSES * asfloat(uint(gAcc[fkAccCtl(3u)].load())) + FK_BETWEEN, FK_BETWEEN_MOST));
             gAcc[fkAccCtl(3u)].store(0);
@@ -375,6 +408,15 @@ void fkPairTry(uint va, uint gt, uint h)
     gFl = 0u;
 }
 
+// A pile's build (PERF_FLEET_KEEP_PILE): owner va's run to its sorted copy in its grid's
+// workgroup, as fuseSortCands does a build's (every lane; uniform).
+void fkPileSortCands(uint va, uint lane)
+{
+    sync();
+    uint cands = fkCands(va);
+    for (uint e = lane, eStop = EB_END(1040, e, cands, LANES); e < eStop; e += LANES) fkSortCandPile(va, e);
+}
+
 // Thread tid of the kept pairs' tests.
 void fkTest(uint tid)
 {
@@ -387,14 +429,14 @@ void fkTest(uint tid)
 
 // A point of vehicle vb is within FK_FAR of a kept pair's box of owner va's triangle: va's
 // entry of vb marked (the same word from every thread). `done`: the partner this thread
-// marked last; returns it.
-uint fkNear(uint va, uint vb, uint done)
+// marked last; returns it. (`at`, `n`: va's cover and its count, fkWalk's.)
+uint fkNear(uint at, uint n, uint vb, uint done)
 {
     if (vb == done) return done;
-    uint n = min(gNext[fkCover(va, 0u)], FK_COVER);
-    for (uint j = 0u; j < FK_COVER; j++)
+    for (uint j = 0u; j < FK_COVER_PILE; j++)
     {
-        if (j < n && gNext[fkCover(va, 1u + j)] == vb) gNext[fkCover(va, 1u + j)] = vb | FK_NEAR;
+        if (j >= n) break;
+        if (gNext[at + 1u + j] == vb) gNext[at + 1u + j] = vb | FK_NEAR;
     }
     return vb;
 }
@@ -471,6 +513,8 @@ void fkWalk(uint gt, uint sub, uint subs, bool test)
     // (A build that skips its listing, fkAccCtl(2) 2: none.)
     else if (gAcc[fkAccCtl(2u)].load() >= 2) return;
     uint nearDone = 0xFFFFFFFFu;
+    uint coverAt = fkCoverAt(va, 0u);
+    uint coverN = min(gNext[coverAt], fkCoverMost());
     float3 lo = tlo - float3(pad, pad, pad);
     float3 hi = thi + float3(pad, pad, pad);
     float3 f0 = floor(lo * FK_PER_CELL);
@@ -487,7 +531,7 @@ void fkWalk(uint gt, uint sub, uint subs, bool test)
             float ph = fkWild(gBeams[fkRef(asuint(E.w))]) ? padW : padC;
             float pf = ph + FK_FAR;
             if (any(E.xyz < tlo - float3(pf, pf, pf)) || any(E.xyz > thi + float3(pf, pf, pf))) continue;
-            if (!test) nearDone = fkNear(va, gStatic[gP.nodeInfoBase + asuint(E.w)].w, nearDone);
+            if (!test) nearDone = fkNear(coverAt, coverN, gStatic[gP.nodeInfoBase + asuint(E.w)].w, nearDone);
             if (any(E.xyz < tlo - float3(ph, ph, ph)) || any(E.xyz > thi + float3(ph, ph, ph))) continue;
             if (test)
             {
@@ -502,7 +546,7 @@ void fkWalk(uint gt, uint sub, uint subs, bool test)
     int3 span = int3(fs);
     uint yz = uint(span.y * span.z);
     uint cells = uint(span.x) * yz;
-    uint sorted = run + VV_PART * vvTotalCp();
+    uint sorted = run + fkRunRoom();
     uint off = flOffAt(va);
     for (uint i = sub, iStop = EB_END(377, i, cells, subs); i < iStop; i += subs)
     {
@@ -518,7 +562,7 @@ void fkWalk(uint gt, uint sub, uint subs, bool test)
             float ph = fkWild(gBeams[fkRef(asuint(E.w))]) ? padW : padC;
             float pf = ph + FK_FAR;
             if (any(E.xyz < tlo - float3(pf, pf, pf)) || any(E.xyz > thi + float3(pf, pf, pf))) continue;
-            if (!test) nearDone = fkNear(va, gStatic[gP.nodeInfoBase + asuint(E.w)].w, nearDone);
+            if (!test) nearDone = fkNear(coverAt, coverN, gStatic[gP.nodeInfoBase + asuint(E.w)].w, nearDone);
             if (any(E.xyz < tlo - float3(ph, ph, ph)) || any(E.xyz > thi + float3(ph, ph, ph))) continue;
             if (test)
             {

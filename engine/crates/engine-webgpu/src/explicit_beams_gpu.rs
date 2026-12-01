@@ -3106,7 +3106,7 @@ impl ExplicitBeamsGpu {
         }
         let nv = self.layout.spans.len();
         // (The kept candidates' region ends before the levels'.)
-        let end = at + plan::fleet_next_words(nv, w[49] as usize, self.layout.total[2] as usize) - plan::fleet_level_words(nv);
+        let end = at + plan::fleet_next_words(nv, w[49] as usize, self.layout.total[2] as usize) - plan::fleet_level_words(nv) - plan::fleet_pile_words(nv);
         let ctl = end - plan::FLEET_CTL_WORDS;
         let next: Vec<u32> = bytemuck::cast_slice(&self.read(&self.bufs[8])).to_vec();
         // (FK_DEBUG=1: why a list is or is not kept, from the control words and the plan.)
@@ -3133,6 +3133,26 @@ impl ExplicitBeamsGpu {
         let count = |v: usize, mask: u32, want: u32| (next[at + v]..next[at + v + 1]).filter(|&e| next[bits + next[adj + e as usize] as usize] & mask == want).count();
         let per = |f: &dyn Fn(usize) -> usize| (0..nv).map(f).collect::<Vec<_>>();
         eprintln!("     fk partners in the plan (a build covers {cover}): {:?}; of the last pass: {:?}; covered at the last build: {:?}", per(&|v| count(v, 4, 0)), per(&|v| count(v, 5, 1)), per(&|v| next[covered + v * (cover + 1)] as usize));
+        // (PERF_FLEET_KEEP_PILE: its covers after the levels' words, the first their build's
+        // epoch; the allowance between vehicles and the nodes wild at the last build.)
+        let pile = ctl + plan::FLEET_CTL_WORDS + plan::fleet_level_words(nv);
+        let room = plan::vv_room(nv);
+        let beams: Vec<u32> = bytemuck::cast_slice(&self.read(&self.bufs[4])).to_vec();
+        let refs = w[plan::W_VV_FLEET_BOX] as usize + 4 * nv;
+        let nodes = self.layout.total[0] as usize;
+        let wild = (0..nodes).filter(|&n| beams[(refs + n) * 4 + 3] & 1 != 0).count();
+        // (Each owner's pairs at the last build, past its share too: gAcc's fkAcc(v, FK_PAIRS).)
+        let acc: Vec<u32> = bytemuck::cast_slice(&self.read(&self.bufs[5])).to_vec();
+        let fk_acc = w[plan::W_VV_FLEET] as usize + nv * (plan::FLEET_OWN_WORDS + 1 + 1024) + plan::FLEET_CTL_WORDS;
+        let pairs: Vec<u32> = (0..nv).map(|v| acc[fk_acc + 14 * v + 4]).collect();
+        eprintln!("     fk pairs listed at the last build: {} (most an owner {})", pairs.iter().map(|&p| u64::from(p)).sum::<u64>(), pairs.iter().max().unwrap_or(&0));
+        eprintln!(
+            "     fk pile: epoch {} (list's {}), covered {:?}; allowance between vehicles {:.3} m; wild nodes at the build {wild} of {nodes}",
+            next[pile],
+            c[2],
+            per(&|v| next[pile + 1 + v * (room + 1)] as usize),
+            f32::from_bits(c[13])
+        );
     }
 
     /// Measurement: the big triangles the last walking contact pass gave threads of their
@@ -3156,7 +3176,7 @@ impl ExplicitBeamsGpu {
         }
         let nv = self.layout.spans.len();
         // (The kept candidates' region ends before the levels'.)
-        let end = at + plan::fleet_next_words(nv, w[49] as usize, self.layout.total[2] as usize) - plan::fleet_level_words(nv);
+        let end = at + plan::fleet_next_words(nv, w[49] as usize, self.layout.total[2] as usize) - plan::fleet_level_words(nv) - plan::fleet_pile_words(nv);
         let mean = end - plan::FLEET_CTL_WORDS - 6 * nv;
         let origin = mean - 3 * nv;
         let next: Vec<u32> = bytemuck::cast_slice(&self.read(&self.bufs[8])).to_vec();
