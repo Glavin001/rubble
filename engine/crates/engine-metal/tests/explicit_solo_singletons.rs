@@ -1,4 +1,4 @@
-//! Lone vehicles on the solo frame (`set_solo_singletons`, off by default) give the same
+//! Lone vehicles on the solo frame (`set_solo_singletons`, on by default) give the same
 //! results bit for bit as contact groups of one: a fleet with a real contact group (two
 //! sedans in a rear-end crash) and three sedans parked apart, every node's position and
 //! velocity compared after every frame, switch off against switch on.

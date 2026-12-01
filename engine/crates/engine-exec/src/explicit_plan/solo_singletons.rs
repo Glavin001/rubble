@@ -6,7 +6,8 @@
 //! group path) the solo frame is the cheaper kernel for such a vehicle: 8 to 64 procedural
 //! sedans parked apart ran 27 % faster on Metal (`explicit_bench`). The step is the same bit
 //! for bit (`engine-metal` `tests/explicit_solo_singletons.rs`, `engine-webgpu`
-//! `tests/explicit_solo_singletons_gpu.rs`). Off by default until reviewed.
+//! `tests/explicit_solo_singletons_gpu.rs`). On by default (PR #173); `RUBBLE_SOLO_SINGLETONS=0`
+//! turns it off, an opt-out for bisecting.
 
 use super::{FramePlanner, PARAM_STRIDE, W_VV_ON};
 
@@ -14,10 +15,10 @@ use super::{FramePlanner, PARAM_STRIDE, W_VV_ON};
 /// the solo frame) instead of making it a contact group of one. The kernel's VV_SOLO_ONES.
 pub const VV_ON_SOLO_ONES: u32 = 8;
 
-/// The start value of [`FramePlanner::set_solo_singletons`]: `RUBBLE_SOLO_SINGLETONS=1`
-/// (default off until reviewed).
+/// The start value of [`FramePlanner::set_solo_singletons`]: on, unless
+/// `RUBBLE_SOLO_SINGLETONS=0` (the opt-out, for bisecting).
 pub fn solo_singletons_default() -> bool {
-    std::env::var("RUBBLE_SOLO_SINGLETONS").as_deref() == Ok("1")
+    std::env::var("RUBBLE_SOLO_SINGLETONS").as_deref() != Ok("0")
 }
 
 impl FramePlanner {

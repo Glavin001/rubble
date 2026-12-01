@@ -209,8 +209,8 @@ impl MetalExplicitBeams {
 
     /// Lone vehicles run on the solo frame instead of as contact groups of one
     /// (`engine_exec::explicit_plan::FramePlanner::set_solo_singletons`; this host runs the
-    /// contact path unsplit). The same results bit for bit; off by default
-    /// (`RUBBLE_SOLO_SINGLETONS=1` turns it on).
+    /// contact path unsplit). The same results bit for bit; on by default
+    /// (`RUBBLE_SOLO_SINGLETONS=0` turns it off).
     pub fn set_solo_singletons(&mut self, on: bool) {
         self.planner.set_solo_singletons(on);
     }
@@ -235,7 +235,7 @@ impl MetalExplicitBeams {
         let slot = self.ring;
         self.ring = (self.ring + 1) % PARAM_RING;
         let mut bytes = self.planner.write_params(steps);
-        // This host runs the contact path unsplit: lone vehicles may run solo (off by default).
+        // This host runs the contact path unsplit: lone vehicles run solo (on by default).
         self.planner.mark_solo_singletons(&mut bytes, steps);
         write(&self.params[slot], 0, &bytes);
         let cmds = self.planner.commands(steps, true);

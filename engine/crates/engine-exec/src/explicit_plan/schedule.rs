@@ -966,7 +966,7 @@ pub fn frame(planner: &mut FramePlanner, sw: &Switches, steps: u32) -> Frame {
     let mut out = frame_with(planner, sw, steps);
     planner.words[super::W_EDGE] = edge_word;
     // The contact path unsplit (contact frames are never wide: `kind` is exact): lone
-    // vehicles may run solo (off by default; solo_singletons.rs).
+    // vehicles run solo (on by default; solo_singletons.rs).
     if !out.kind.split() {
         planner.mark_solo_singletons(&mut out.params, steps);
     }
