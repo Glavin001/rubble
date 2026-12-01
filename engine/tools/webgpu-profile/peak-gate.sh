@@ -17,13 +17,17 @@
 # AGENTS.md "The car for every vehicle benchmark"):
 #   ring-sedan   brick-ring-drive.html, ring 110k + one car, sleep off. The page offers only
 #                the authored sedan (or the local-only ETK): no generated sedan there.
+#   ring-sedan-sleep  the same page with sleep on (its default): the product's ring row.
 #   lab8-sedan   vehicle-lab mountain, 8 cars, AUTHORED sedan: the 2026-11-30 baseline row
 #   lab8-gen / lab20-gen / lab32-gen   the mountain, 8 / 20 / 32 generated sedans
 #   derby8-gen / derby32-gen           the lab's demolition derby (head-on, piled up)
 #
 # Env: WARM (seconds counted as first-load, default 8), SECS (measured after it, 20),
 # BUDGET (ms, 8), EXTRA_QUERY (page options appended to every lab/derby/ring scenario's query,
-# e.g. EXTRA_QUERY=levelsOnceOffsets=1; the lab's perf-flag controls mirror their URL params).
+# e.g. EXTRA_QUERY=levelsOnceOffsets=1; the lab's perf-flag controls mirror their URL params;
+# EXTRA_QUERY=vehicleSleep=1 turns on the lab's "vehicle sleep" control at the engine's
+# thresholds, with sleepSpeed=M/S, sleepReach=MM, sleepDwell=STEPS to change them;
+# tools/vehicle-sleep/chrome-window.sh runs the rows both ways).
 set -uo pipefail
 ENGINE="$(cd "$(dirname "$0")/../.." && pwd)"
 REPO="$(cd "$ENGINE/.." && pwd)"
@@ -43,6 +47,7 @@ LAB='mode=mountain&terrain=ledges'
 # name|page|query|car|note
 ALL=(
   "ring-sedan|brick-ring-drive.html|car=sedan&auto=1&sleep=0&timing=step|authored sedan|ring 110k, one car; this page has no generated sedan"
+  "ring-sedan-sleep|brick-ring-drive.html|car=sedan&auto=1&timing=step|authored sedan|ring 110k, one car, sleep ON: the page as it ships (ring-sedan forces every brick awake)"
   "lab8-sedan|vehicle-lab.html|$LAB&car=sedan&res=low&cars=8&timing=step|authored sedan|2026-11-30 baseline row (14.8 ms median)"
   "lab8-gen|vehicle-lab.html|$LAB&car=gen&cars=8&timing=step|generated sedan|"
   "lab20-gen|vehicle-lab.html|$LAB&car=gen&cars=20&timing=step|generated sedan|"

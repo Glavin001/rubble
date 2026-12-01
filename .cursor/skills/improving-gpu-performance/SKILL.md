@@ -69,13 +69,32 @@ Run GPU jobs by `gpu-safe-runs`. This skill is the loop between them.
   set `RUBBLE_GPU_LOCK=0` inside the wrapper.
 - **CUDA:** run `tools/scenario-matrix/run.sh --cuda` on Modal.
 
-## 6. Report
-- **Lead with the decision** (for example "off by default per the merge rule; turning it
-  on is yours").
+## 6. Finish: on by default, or removed
+**A flag that is off is not valuable** (owner, 2026-12-01). The switch is scaffolding for the
+proof. A change is done when it is on by default in its PR.
+- **Climb the whole ladder** (`AGENTS.md`, "Checking a kernel change"): rung 3
+  (`perf-verify.sh`, `engine-metal` parity, Chrome's bit-for-bit A/B on the lab page) and
+  rung 4 (the whole 40 s runs natively and in Chrome, every suite).
+- **Get the Chrome verdict on one trajectory** (`analyzing-performance-scaling`): bit-exact
+  on both sides, or one held state. No scenario's median or peak may get worse.
+- **Check the content it does not target:** cars without the feature, other vehicles,
+  non-vehicle rows. It must be inert or faster there.
+- **Then turn it on by default in the PR**, as its own commit, with the evidence table in
+  the PR body. The owner's review of the PR is the gate. Keep the switch only as an
+  opt-out for bisecting.
+- **If it cannot get there** (no gain, slower, cannot be proven), remove it from the branch
+  and keep the finding in a doc. Do not leave parked flags.
+- **Results-changing options** (a different contact order, a different colouring) need the
+  owner's explicit decision. Push their evidence to completion all the same, state one
+  recommendation, and have the commit that flips it ready.
+
+## 7. Report
+- **Lead with the decision** (for example "on by default in this PR: every ladder rung
+  passes" or "removed: no gain").
 - **Then:**
   - the cause, with its PR;
   - the before and after table;
   - every check that ran;
   - what was not run, and why.
-- **Commit and push your own branch.** A PR, and a switch on by default, need the owner's
-  go-ahead.
+- **Commit and push your own branch.** Opening a PR needs the owner's go-ahead unless the
+  plan already has it; the default flips inside that PR (§6), never outside review.

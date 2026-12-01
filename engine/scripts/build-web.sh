@@ -174,7 +174,7 @@ if { part kernels || part world || part stress; } && ! command -v wasm-pack >/de
   if [[ ! -x "$TOOLS/$name/wasm-pack" ]]; then
     echo "==> Downloading $name"
     mkdir -p "$TOOLS"
-    curl -fsSL "https://github.com/wasm-bindgen/wasm-pack/releases/download/v$WASM_PACK_VERSION/$name.tar.gz" \
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 "https://github.com/wasm-bindgen/wasm-pack/releases/download/v$WASM_PACK_VERSION/$name.tar.gz" \
       | tar -xz -C "$TOOLS"
   fi
   export PATH="$TOOLS/$name:$PATH"
@@ -246,7 +246,7 @@ WASM_OPT="$TOOLS/binaryen-version_$BINARYEN_VERSION/bin/wasm-opt"
 if [[ ! -x "$WASM_OPT" ]]; then
   echo "==> Downloading Binaryen $BINARYEN_VERSION"
   mkdir -p "$TOOLS"
-  curl -fsSL "https://github.com/WebAssembly/binaryen/releases/download/version_$BINARYEN_VERSION/binaryen-version_$BINARYEN_VERSION-$binaryen_target.tar.gz" \
+  curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 "https://github.com/WebAssembly/binaryen/releases/download/version_$BINARYEN_VERSION/binaryen-version_$BINARYEN_VERSION-$binaryen_target.tar.gz" \
     | tar -xz -C "$TOOLS"
 fi
 # The features rustc's wasm32 target emits, all in Safari 15+ (nothing newer may appear).
