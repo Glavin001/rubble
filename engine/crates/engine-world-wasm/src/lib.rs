@@ -43,6 +43,7 @@ mod lab;
 pub mod lab_scenes;
 mod motion;
 mod presets;
+mod profile;
 mod read;
 mod scene;
 mod showcase;

@@ -53,6 +53,9 @@ const ALL = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT;
  * The rigid-body layer (`rigid_bodies.slang`): every collider (boxes; spheres and capsules
  * ray-hit) and an optional ground square. `draw(pass, world, view)`: `view` as the frame
  * (above) plus `count`, the colliders after the ground's to draw.
+ * @param {any} device
+ * @param {any} format
+ * @param {{ depthFormat?: string, status?: (message: string) => void }} [options]
  */
 export async function createRigidLayer(device, format, { depthFormat = 'depth24plus', status } = {}) {
   const [{ module }] = await loadShaderModules(device, [{ name: 'rigid_bodies', file: 'rigid_bodies.wgsl' }], { urlOf: WGSL, status });
