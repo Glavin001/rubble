@@ -3,7 +3,9 @@
 //! ways from the same state: the reference (today's levels), the option, and the reference
 //! with one node nudged by `--nudge-mm` (default 0.02 mm), the scene's own sensitivity.
 //!
-//! `--fixture FILE --order SPEC [--frames N] [--every E] [--perf-both MASK] [--steps S]`
+//! `explicit_replay --evidence --fixture FILE --ab-switch order=SPEC [--ev-frames N]
+//! [--ev-every E] [--perf-both MASK] [--steps S]` (matrix.py: `REPLAY_EXTRA="--evidence ..."`;
+//! tools/contact-order/evidence.sh).
 //!
 //! Every E frames, per run: kinetic and gravitational energy, momentum, broken and bent
 //! beams, the collision skins' edges through another car's triangles (crossings), the
@@ -21,10 +23,7 @@ use engine_cuda::{CudaExplicitBeams, CudaSnapshot};
 use engine_exec::explicit_plan::{self as plan, portable::Portable};
 use glam::{DVec3, Vec3};
 
-fn arg(name: &str) -> Option<String> {
-    let a: Vec<String> = std::env::args().collect();
-    a.iter().position(|x| x == name).and_then(|i| a.get(i + 1).cloned())
-}
+use super::arg;
 
 /// What a sample reads from the state.
 #[derive(Clone, Default)]
@@ -190,52 +189,77 @@ fn sample(x: &mut CudaExplicitBeams, f: &Fleet, with_cross: bool) -> anyhow::Res
     Ok(s)
 }
 
-/// One substep's car-to-car contact from the state now: (net impulse |N s|, gross
-/// impulse N s, angular net |N m s|, its work on the kinetic energy J). Leaves the state as it was.
+/// One substep's car-to-car contact from the state now, read from the accumulators it adds
+/// to (fixed point, FIXED units a newton): one substep with vehicle contact off, the same
+/// with it on (and the run's order); the accumulators' difference is the force car-to-car
+/// contact put on each node (the next substep integrates it). Returns (net force's impulse
+/// |N s|, gross impulse N s, net angular impulse about the fleet's centre |N m s|, its
+/// work on the kinetic energy J: each node's m Δv · (v + Δv / 2), Δv = F dt / m, v the node's
+/// velocity after the next substep's node phase without the contact: what the contact's
+/// impulse changes the kinetic energy by, the other forces as they are).
+/// Exact sums: momentum conserved means net 0 to the fixed point's rounding. Leaves the
+/// state as it was.
 fn ledger(x: &mut CudaExplicitBeams, f: &Fleet, order: u32, perf: u32) -> anyhow::Result<(f64, f64, f64, f64)> {
+    const FIXED: f64 = 32.0;
+    let dt = f64::from(engine_softbody::explicit_beams::STEP);
     let snap = x.snapshot()?;
-    let one = |x: &mut CudaExplicitBeams, on: bool| -> anyhow::Result<(Vec<Vec<Vec3>>, Vec<Vec<Vec3>>)> {
+    let lay = x.layout().clone();
+    let total = lay.spans.iter().map(|s| (s.node_off + s.nodes) as usize).max().unwrap_or(0);
+    let one = |x: &mut CudaExplicitBeams, on: bool, steps: u32| -> anyhow::Result<Vec<u32>> {
         x.restore(&snap)?;
         x.planner_mut().set_perf_flags(perf);
         x.planner_mut().set_contact_order(order);
         x.set_vehicle_contact(on);
-        x.frame(1)?;
-        Ok((x.positions()?, x.velocities()?))
+        x.frame(steps)?;
+        let acc = x.download_words(plan::BIND_ACC)?;
+        Ok(acc[..3 * total].to_vec())
     };
-    let (p0, v0) = one(x, false)?;
-    let (_, v1) = one(x, true)?;
+    let a1 = one(x, true, 1)?;
+    let a0 = one(x, false, 1)?;
+    let pos = x.positions()?;
+    one(x, false, 2)?;
+    let vel = x.velocities()?;
     x.restore(&snap)?;
     x.set_vehicle_contact(true);
     let (mut m_all, mut c) = (0.0, DVec3::ZERO);
-    for v in 0..p0.len() {
-        for i in 0..p0[v].len() {
+    for v in 0..pos.len() {
+        for i in 0..pos[v].len() {
             let m = f64::from(f.mass[v][i]);
             m_all += m;
-            c += m * p0[v][i].as_dvec3();
+            c += m * pos[v][i].as_dvec3();
         }
     }
     c /= m_all.max(1e-9);
     let (mut net, mut gross, mut ang, mut work) = (DVec3::ZERO, 0.0, DVec3::ZERO, 0.0);
-    for v in 0..p0.len() {
-        for i in 0..p0[v].len() {
+    for (v, s) in lay.spans.iter().enumerate() {
+        for i in 0..s.nodes as usize {
+            let g = s.node_off as usize + i;
+            let d = |k: usize| f64::from(a1[3 * g + k] as i32 - a0[3 * g + k] as i32) / FIXED;
+            let force = DVec3::new(d(0), d(1), d(2));
+            if force == DVec3::ZERO {
+                continue;
+            }
             let m = f64::from(f.mass[v][i]);
-            let (a, b) = (v0[v][i].as_dvec3(), v1[v][i].as_dvec3());
-            let dp = m * (b - a);
-            net += dp;
-            gross += dp.length();
-            ang += (p0[v][i].as_dvec3() - c).cross(dp);
-            work += 0.5 * m * (b.length_squared() - a.length_squared());
+            let imp = force * dt;
+            net += imp;
+            gross += imp.length();
+            ang += (pos[v][i].as_dvec3() - c).cross(imp);
+            if m > 0.0 {
+                let dv = imp / m;
+                work += m * dv.dot(vel[v][i].as_dvec3() + 0.5 * dv);
+            }
         }
     }
     Ok((net.length(), gross, ang.length(), work))
 }
 
-fn main() -> anyhow::Result<()> {
+pub fn run() -> anyhow::Result<()> {
     let file = arg("--fixture").ok_or_else(|| anyhow::anyhow!("--fixture FILE"))?;
-    let spec = arg("--order").unwrap_or_else(|| "colour".into());
-    let order = plan::contact_order_from(&spec).ok_or_else(|| anyhow::anyhow!("--order {spec}: none"))?;
-    let frames: u32 = arg("--frames").and_then(|v| v.parse().ok()).unwrap_or(120);
-    let every: u32 = arg("--every").and_then(|v| v.parse().ok()).unwrap_or(10).max(1);
+    let switch = arg("--ab-switch").unwrap_or_default();
+    let spec = switch.strip_prefix("order=").unwrap_or("colour").to_string();
+    let order = plan::contact_order_from(&spec).ok_or_else(|| anyhow::anyhow!("--ab-switch order={spec}: none"))?;
+    let frames: u32 = arg("--ev-frames").and_then(|v| v.parse().ok()).unwrap_or(120);
+    let every: u32 = arg("--ev-every").and_then(|v| v.parse().ok()).unwrap_or(10).max(1);
     let steps: u32 = arg("--steps").and_then(|v| v.parse().ok()).unwrap_or(34);
     let nudge_mm: f32 = arg("--nudge-mm").and_then(|v| v.parse().ok()).unwrap_or(0.02);
     let cross_every: u32 = arg("--cross-every").and_then(|v| v.parse().ok()).unwrap_or(1).max(1);

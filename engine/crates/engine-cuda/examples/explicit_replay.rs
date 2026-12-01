@@ -31,6 +31,10 @@ use engine_cuda::CudaExplicitBeams;
 use engine_exec::explicit_plan::{portable::Portable, VV_RECS};
 use std::time::Instant;
 
+// `--evidence`: whole-run physics read-outs for a contact-order option (evidence.rs).
+#[path = "explicit_replay/evidence.rs"]
+mod evidence;
+
 fn arg(name: &str) -> Option<String> {
     let a: Vec<String> = std::env::args().collect();
     a.iter().position(|x| x == name).and_then(|i| a.get(i + 1).cloned())
@@ -54,6 +58,9 @@ fn main() -> anyhow::Result<()> {
         all.dedup();
         println!("{}", all.join(","));
         return Ok(());
+    }
+    if args.iter().any(|a| a == "--evidence") {
+        return evidence::run();
     }
     let file = arg("--fixture").ok_or_else(|| anyhow::anyhow!("--fixture FILE (a portable fixture)"))?;
     let switch = arg("--ab-switch").unwrap_or_else(|| "perf=0".into());
@@ -195,6 +202,10 @@ fn main() -> anyhow::Result<()> {
             // `perf=MASK` switch is set again, or both halves' timed frames run the
             // snapshot's flags.)
             apply(&mut x, on)?;
+            if pooled[side].is_empty() {
+                let pl = x.planner_mut();
+                println!("     half {side}: perf flags {}, contact order {}", pl.perf_flags(), pl.contact_order());
+            }
             let mut each = Vec::with_capacity(frames as usize);
             for _ in 0..frames {
                 let t = Instant::now();
@@ -283,6 +294,8 @@ fn profile(
     x.frame(steps)?;
     x.wait()?;
     x.restore(snap)?;
+    // (The snapshot holds the planner's words: the switch again, or the timed frames run the fixture's.)
+    on(x)?;
     let (l0, b0, s0) = (x.launches, x.bank_writes, x.args_syncs);
     x.enable_frame_timing(N as u32);
     let mut wall = Vec::with_capacity(N);
@@ -297,6 +310,7 @@ fn profile(
     let per = |a: u64, b: u64| (a - b) as f64 / N as f64;
     let (launches, banks, syncs) = (per(x.launches, l0), per(x.bank_writes, b0), per(x.args_syncs, s0));
     x.restore(snap)?;
+    on(x)?;
     x.set_phase_timing(true);
     for _ in 0..N {
         x.frame(steps)?;

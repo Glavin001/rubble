@@ -310,6 +310,9 @@ FRAME = re.compile(r"frames \((on|off)\): median ([\d.]+) ms, min ([\d.]+), max 
 def replay(row, switch):
     if REPLAY:
         cmd = [REPLAY, "--fixture", portable_file(row), "--ab-switch", switch, "--ab-frames", str(FRAMES)]
+        # (REPLAY_EXTRA: more explicit_replay options, e.g. "--evidence --ev-frames 600":
+        # tools/contact-order/evidence.sh.)
+        cmd += os.environ.get("REPLAY_EXTRA", "").split()
     else:
         cmd = lab_args(row) + ["--from-fixture", state_file(row), "--ab-switch", switch,
                                "--ab-frames", str(FRAMES)] + os.environ.get("EXTRA", "").split()
@@ -727,6 +730,14 @@ def main():
         print(f"{'row':<8} {'bit4bit':>7} {'on ms':>8} {'off ms':>8} {'delta':>8}  {'':<6} {'run s':>5}  what")
     for row in rows:
         r = replay(row, switch)
+        ev = [l for l in r["out"].splitlines() if l.startswith("EV ")]
+        if ev:
+            # (explicit_replay --evidence: its read-outs, not an A/B.)
+            print(f"{row[0]}: evidence ({r['secs']:.1f} s)")
+            print("\n".join(ev))
+            if not ev[-1].startswith("EV spread"):
+                print("\n".join("    " + l for l in r["out"].splitlines()[-12:]))
+            continue
         if not r["ok"] or r["on"] is None or r["off"] is None:
             bad.append(row[0])
             print(f"{row[0]:<8} FAILED to run ({r['secs']:.1f} s)")
@@ -781,7 +792,7 @@ def main():
                     print("    " + l.strip())
         if os.environ.get("PROFILE_SPLIT") == "1":
             for l in r["out"].splitlines():
-                if re.search(r"profile at|^\s{5}\S.*\d+\.\d+%$|untimed frame|self split profile", l):
+                if re.search(r"profile at|^\s{5}\S.*\d+\.\d+%$|untimed frame|self split profile|half \d: perf flags", l):
                     print("    " + l.rstrip())
     wall = time.time() - t_all
     if baseline:
