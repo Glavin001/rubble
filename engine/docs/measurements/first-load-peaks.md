@@ -14,7 +14,31 @@ build was measured while the other was built.
 
 ## Summary
 
-<!-- SUMMARY -->
+- **Attribution:** no first-load peak in these runs was a pipeline compile. The worst steps
+  of the first 8 s are physics heavier at the start (the ring settling, the cars' first
+  contacts and impacts) and, on the ring, one 0.55 s rigid step at step 1 that is neither a
+  compile nor a lazy buffer clear (one-time work inside the rigid step: for the rigid
+  solver's owners). Catch-up does not raise a step's GPU time.
+- **Fix (a), on by default:** the pages compile every kernel their settings can reach before
+  the first step (vehicle modules that used to compile in the background and switch paths
+  mid-run, and the World's own kernels that used to be created inside the first steps), with
+  the loading card showing it; a UI control turns it off (`warmup=0`). Proven bit for bit on
+  a frame-locked run. After it, no World kernel is created after the first step. Cost: about
+  +0.4–0.7 s to the first step's result on the lab, none measurable on the ring.
+- **First-load peak, before → after** (three runs each): ring 551–562 → 560–576 ms (the step-1
+  rigid step), lab8 26.9–28.3 → 26.1–26.7, lab20 40.1–40.8 → 39.8–40.9, derby8 18.2–19.7 →
+  18.3–21.5: unchanged, as the attribution predicts, on a machine whose Metal compiler cache
+  already held every kernel.
+- **Gate:** configuration read from the page's World (self-collision verified on for every
+  row; the car by fingerprint), pipelines after the first step, the first-load table,
+  frame-locked late rows, `--repeat`, `--warm-cache`, one lock hold per scenario, and run
+  hygiene (orphaned browsers killed, contaminated rows marked invalid).
+- **Command cost (lab8):** Chrome's GPU-process main thread decodes about 1,210 dispatches a
+  step (4.1 ms a frame) and is 97 % busy, mostly blocked on the swap; it delays steps in
+  wall time, not their GPU ms. Redundant state sets are 1.8 % of the calls: no lossless
+  host-side cut is measurable, none built.
+- **Not built:** a pre-settled ring (needs a World file format; proposed below); a stricter
+  catch-up clamp (the pacer already prevents bursts).
 
 ## How the first-load window was attributed
 
@@ -294,6 +318,24 @@ run equals one that settled live. What it needs, and why it was not built in thi
   instead of stepping to them); until then the first 2–3 s of the ring are the scene's
   settling, reported as such by the gate.
 
+## The ring's 0.55 s step
+
+Every ring run has one step of 550–576 ms: World step 1 (the second), in the rigid `step`
+phase (about 550 ms of it), before and after the warm-up, with sleep on (`ring-sedan-sleep`)
+and off (`ring-sedan`, 558 ms). The page waits for it (a 617 ms frame with no step taken:
+both steps in flight). It is GPU time inside the step's own passes:
+
+- **Not a pipeline compile:** with every World kernel compiled ahead and created as a cache
+  hit before the first step (after build), it is unchanged.
+- **Not WebGPU's lazy zero-fill of never-written buffers:** a build that read every World
+  buffer before the first step (60 buffers, 783 MB, 0.1 s) still had it (555.6 ms); that
+  change was reverted.
+- **So it is one-time work in the rigid step itself** at its second step (for example a
+  first full build of a structure the later steps update incrementally: the resting table,
+  the warm-start hash, the colouring, over 110,440 bodies). That is the rigid solver's code,
+  not touched here. Next probe: the kernel replay of step 1 natively
+  (`RUBBLE_KERNEL_REPLAY_AT=1` on the ring probe, `profiling-webgpu.md`) names the dispatch.
+
 ## (c) Catch-up
 
 **Not a cause of a step's GPU peak; no change made.** The pages already pace with
@@ -377,8 +419,14 @@ harness pieces they use. What a gate run now reports, all on by default:
   The harness opens the page with `record=1` (one 1/60 s frame a call, each readback
   awaited), steps it unrecorded to the start, then times every step to the end.
 - **`--repeat N`** with the spread of medians and maxes; **`--warm-cache`** for loads with
-  Chrome's shader cache; **one GPU-lock acquisition for a whole batch**; `SITE=` to measure a
-  frozen copy of another build.
+  Chrome's shader cache; **one GPU-lock hold per scenario** (with its repeats, about ten
+  minutes at most: other sessions' jobs run between scenarios); `SITE=` to measure a frozen
+  copy of another build.
+- **The car each row ran, from its World:** nodes, beams and a structural fingerprint per
+  vehicle (`runConfig.cars`); rows declaring one car must run one fingerprint and rows
+  declaring different cars must not share one, else the table leads with `CAR MISMATCH`.
+  The ring rows run the authored sedan (987 nodes, 6,865 beams, `#d7f9d75d`); generated-sedan
+  ring rows are being added on `claude/rigid-awake-cost`.
 - **Run hygiene** (found during this work): a harness Chrome whose node was killed by a time
   cap lived on outside the GPU lock and skewed later runs. The harnesses now run Chrome in a
   process group of their own and kill it on every exit path; the gate gives each run its own
