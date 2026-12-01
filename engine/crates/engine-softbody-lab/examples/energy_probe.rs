@@ -202,11 +202,14 @@ struct Wall {
     deep: f32,
     deep_t: f64,
     steps: u32,
+    /// The deepest node and where it was.
+    node: usize,
+    at: Vec3,
 }
 
 impl Wall {
     fn see(&mut self, v: &engine_softbody::explicit_beams::ExplicitBeams, boxes: &[(Vec3, Vec3)], pos: &[Vec3], t_ms: f64) {
-        for (nd, q) in v.nodes.iter().zip(pos) {
+        for (i, (nd, q)) in v.nodes.iter().zip(pos).enumerate() {
             if nd.has(engine_softbody::explicit_beams::NODE_NO_GROUND) {
                 continue;
             }
@@ -215,13 +218,13 @@ impl Wall {
                 self.steps += 1;
             }
             if inside > self.deep {
-                (self.deep, self.deep_t) = (inside, t_ms);
+                (self.deep, self.deep_t, self.node, self.at) = (inside, t_ms, i, *q);
             }
         }
     }
 
-    fn print(&self) {
-        println!("nodes inside a static box (the wall): deepest {:.1} mm at {:.1} ms; {} node-steps over 0.5 mm inside", self.deep * 1e3, self.deep_t, self.steps);
+    fn print(&self, info: &Info) {
+        println!("nodes inside a static box (the wall): deepest {:.1} mm at {:.1} ms ({} at {:.3?}); {} node-steps over 0.5 mm inside", self.deep * 1e3, self.deep_t, info.name(self.node), self.at.to_array(), self.steps);
     }
 }
 
@@ -463,7 +466,7 @@ fn main() -> Result<(), String> {
     // the largest rises first; a position step that stored over 20 J ranks by what it stored
     let key = |x: &Rise| (x.dke + x.dpe + x.del).max(x.cshift).max(x.full);
     rises.sort_by(|a, b| key(b).total_cmp(&key(a)));
-    wall.print();
+    wall.print(&info);
     print_top(&rises, top, &v0, &built.layout.boxes, &info);
     if let Some(f) = flag("--json") {
         let worst = rises.first();

@@ -2831,6 +2831,54 @@ not move, and it is not friction: with every node's friction ×3 it slides the s
 surface contact on (0.6 m node only), so the pole runs along the collapsed door. Open:
 sedan1's side structure under surface contact (with §38.2's calibration).
 
+### 38.9 Wall contact that prevents crossing and keeps its energy budget (opt-in, 2026-12-01)
+
+Three faults of §38's response, traced on one node of a converted car in a 56 km/h wall crash
+(`docs/fe-import-rules.md` 12.ap; `known-bugs.md` S1 is the same family), each fixed behind a
+switch of `ExplicitBeams` that is **off by default** (CPU reference and the kernels; the CPU
+tools take `RUBBLE_WEIGHTED_SPLIT=1`, `RUBBLE_STATIC_GUARD=1`, `RUBBLE_BUDGETED_SHIFT=1`). With
+the switches off nothing changes, bit for bit.
+
+- **`weighted_split`: a node's mass split by its hits' weights.** §38 splits a node into k equal
+  sub-bodies for its k surface hits. A 0.57 kg node held 3 mm off the wall by its own point hit
+  against 9 kN took a second hit, a beam to a neighbour whose contact point weighed 0.025 on
+  it: that hit took half the node and answered for 2.5 % of it (its contact point is the
+  neighbour's), 4.4 kN went unopposed, the node left at 3.7 m/s and was through the face two
+  steps later. With the switch a hit's sub-body of a node is the share w_h/Σw of it (the hits'
+  weights on the node, summed as integers in units of 2⁻¹⁶ so the sum is order free): the
+  largest shares that keep the one-pass (Jacobi) response diagonally dominant node by node,
+  where the equal split under-answers the hit that carries the node. A node of one hit, or of
+  hits that weigh the same on it, is split as before.
+- **`static_guard`: a node outside a static box or shape does not end a step inside one**
+  (`explicit_guard.rs`; with surface contact only). What a one-pass split leaves over still
+  moves a pressed node on, a little each step; nothing stopped it at the face (four runs of one
+  car: 225 to 302 node-steps over 0.5 mm inside the wall, the deepest 12 mm). In the node pass,
+  a node that is outside every static slot and whose step (h·v′ and its position step) would
+  end inside one has the part of that motion that closes on the slot's nearest face taken out;
+  the same for the centred damping's correction (§39), which moves a node after the node pass.
+  It removes closing speed only and makes none; a node already inside is left to node contact.
+  Without surface contact the guard does nothing: there a node's contact with a shape begins
+  once it is inside (node contact, a thin box's entry depth), by design.
+- **`budgeted_shift`: the position step stores no more than its contact took out.** §38 shares
+  a hit's position impulse δ·m by the sub-bodies' inverse masses k/m, so each of a node's k
+  hits moves the whole node by its δ while its cap (δ ≤ budget/|fn|, §37) counts one k-th of
+  the node's force: the step stores k times the budget. Once across the face the node above
+  was in 17 hits (a beam each), was moved 17 × 2.7 mm in one step and its beams stored 700 J.
+  With the switch a hit's impulse is shared by the nodes' own inverse masses (as §37's self
+  contact), which stores −fn·δ exactly to first order, and δ is the largest in [0, 0.2·p]
+  with κ·δ² − fn·δ ≤ budget, κ = Σ over the hit's nodes of K·parts·share² (K the sum of the
+  node's beam stiffnesses: a beam between two moved nodes stores at most k·a² + k·b²; parts
+  the sub-bodies the node is this step; share its move per unit δ). A hit that took nothing
+  out moves the pair only as far as an outward force pays for. Self contact (§37) takes the
+  same cap: it shares by own masses already, so only the second order is new there, and it
+  matters (a 1.2 kg subframe node moved 2.8 mm against the body's skin after the rebound
+  stored 32 J in its beams, 14.5 J created in that step; with the cap 0 J in four runs).
+  Vehicle contact's shares (§37, the sub-bodies' on purpose) are not changed.
+
+Tests: `engine-softbody` host `explicit_shift` (structures of our own: the pressed node and
+its marginal hit; the guard; the 17-hit budget), `engine-webgpu` `explicit_wall_contact_gpu`
+(the GPU against the CPU reference, each switch and all three).
+
 ## 39. Centred damping (2026-11-06)
 
 `ExplicitBeamsSettings::centred_damping`: **on in the BeamNG profile** (`beamng()`,

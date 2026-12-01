@@ -170,6 +170,18 @@ float shiftDepth(float p, float budget, float fn)
     return sdiv(budget, -fn);
 }
 
+// explicit_shift.rs budgeted_depth: the largest δ in [0, 0.2·p] with κ·δ² − fn·δ ≤ budget
+// (κ 0: shiftDepth). Strict, in the CPU's order; the root correctly rounded.
+float budgetedDepth(float p, float budget, float fn, float kappa)
+{
+    if (!(kappa > 0.0)) return shiftDepth(p, budget, fn);
+    float full = smul(0.2, p);
+    budget = max(budget, 0.0);
+    float root = ssqrtCr(nf(smul(fn, fn) + smul(smul(4.0, kappa), budget)));
+    float most = fn < 0.0 ? sdiv(smul(2.0, budget), nf(root - fn)) : sdiv(nf(fn + root), smul(2.0, kappa));
+    return max(min(full, most), 0.0);
+}
+
 // contactForce, and on a dissipative surface (§37) the energy its normal force
 // takes out of the pair this step (`budget`, J; 0 otherwise): explicit_beams.rs
 // contact_response.

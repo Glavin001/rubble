@@ -14,7 +14,7 @@
 //!   folder or a design's name (`--mods DIR`/`<design>_new`, default `out/gen`).
 //! - `--car showcase` (default: the page's authored sedan, low resolution) | `sedan` (the
 //!   explicit solver's procedural sedan).
-//! - `--surface 0|1`: the car's opt-in surface contact (default: the script's, else off).
+//! - `--surface 0|1`, `--wall-contact 0|1`: the car's opt-in surface contact and, with it, the wall-contact rules (spec §38.9) (default: the script's, else off).
 //! - `--edge 0|1`: edge vehicle contact (default off).
 //! - `--secs S`: the run's length (default: the script's duration).
 //! - `--seed N`, `--steepness D`, `--roughness R`, `--terrain ledges|rolling`: the mountain's.
@@ -147,7 +147,7 @@ fn options(script: &Value) -> LabOptions {
     let o = v.as_object_mut().expect("a script object");
     // `--surface`, `--edge` (edge vehicle contact, off by default), `--wheels-bodies` (off), `--pieces`
     // (on) and `--bit-exact` (`RUBBLE_BIT_EXACT=1` too): 0|1, the lab's options of those names.
-    for (flag, key) in [("--surface", "surface"), ("--edge", "edge"), ("--bit-exact", "bitExact"), ("--wheels-bodies", "wheelsHitBodies"), ("--pieces", "pieceLabels")] {
+    for (flag, key) in [("--surface", "surface"), ("--wall-contact", "wallContact"), ("--edge", "edge"), ("--bit-exact", "bitExact"), ("--wheels-bodies", "wheelsHitBodies"), ("--pieces", "pieceLabels")] {
         if let Some(s) = arg(flag) {
             o.insert(key.into(), json!(s == "1"));
         }

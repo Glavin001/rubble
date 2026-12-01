@@ -4131,11 +4131,10 @@ impl ExplicitBeams {
                 }
                 c += slot[j as usize][end];
             }
-            let n = &mut self.nodes[i];
-            if !n.has(NODE_IMMOVABLE) {
-                let dv = c / n.mass * h;
-                n.vel += dv;
-                n.pos += dv * h;
+            if !self.nodes[i].has(NODE_IMMOVABLE) {
+                let dv = self.guard_step(i, c / self.nodes[i].mass * h, h);
+                self.nodes[i].vel += dv;
+                self.nodes[i].pos += dv * h;
             }
         }
     }

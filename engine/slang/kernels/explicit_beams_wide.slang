@@ -177,7 +177,8 @@ void explicit_beams_wide_centred_nodes(uint3 id : SV_DispatchThreadID)
     Vehicle x = vehicleAt(v);
     if ((x.flags & FLAG_CENTRED) != 0u)
     {
-        centredNode(i, x.beamOff, x.groupOff, x.groupCount, (vehicleStep(v) + 1u) & 1u);
+        centredNode(i, x.beamOff, x.groupOff, x.groupCount, (vehicleStep(v) + 1u) & 1u,
+                    (x.flags & (FLAG_STATIC_GUARD | 131072u)) == (FLAG_STATIC_GUARD | 131072u));
         // (Vehicle sleep: the node's motion after the correction.)
         if (gP.sleepRec != 0u) sleepMarkNode(v, i);
     }

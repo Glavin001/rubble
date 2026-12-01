@@ -28,6 +28,9 @@
 #include "../physics/feature_query.slang"
 
 static const uint FLAG_SURFACE = 131072u;
+// ExplicitBeams::weighted_split (explicit_shift.rs): a node's mass split over its
+// surface hits by their weights on it, not equally.
+static const uint FLAG_WEIGHTED_SPLIT = 4194304u;
 
 // Retired debris (nodeRetired): a triangle or segment with a retired node is no element.
 bool surfTriRetired(uint gt)
@@ -310,10 +313,59 @@ bool surfProxyMay(uint v, uint k, float3 tlo, float3 thi)
     return dot(d, d) < asfloat(gNext[sp + 3u]);
 }
 
-float surfInvMass(uint x)
+// A hit's count at a node of vehicle v it weighs w on (explicit_shift.rs split_units): one,
+// or with the weighted split w in units of 2^-16 (floor(x + 1/2), at least one).
+int surfUnits(uint v, float w)
+{
+    if ((gStatic[v * 4u + 3u].x & FLAG_WEIGHTED_SPLIT) == 0u) return 1;
+    return max(int(floor(nf(smul(w, 65536.0) + 0.5))), 1);
+}
+
+// A triangle's hit counted at its nodes (those it weighs on), and a segment's (its second
+// contact's weights w2 when `two`).
+void surfCountTri(uint v, uint4 tn, float3 w)
+{
+    if (w.x > 0.0) gAcc[gP.surfSplit + tn.x].add(surfUnits(v, w.x));
+    if (w.y > 0.0) gAcc[gP.surfSplit + tn.y].add(surfUnits(v, w.y));
+    if (w.z > 0.0) gAcc[gP.surfSplit + tn.z].add(surfUnits(v, w.z));
+}
+void surfCountSeg(uint v, uint a, uint b, float3 w, bool two, float3 w2)
+{
+    gAcc[gP.surfSplit + a].add(surfUnits(v, w.x) + (two ? surfUnits(v, w2.x) : 0));
+    gAcc[gP.surfSplit + b].add(surfUnits(v, w.y) + (two ? surfUnits(v, w2.y) : 0));
+}
+
+// Node x's sub-body's inverse mass in a hit that weighs w on it (explicit_shift.rs
+// split_parts): its hits over its mass, or with the weighted split its weights' sum over
+// this hit's units.
+float surfInvMass(uint v, uint x, float w)
 {
     if ((gStatic[gP.nodeInfoBase + x].x & NODE_IMMOVABLE) != 0u) return 0.0;
-    return sdiv(float(uint(gAcc[gP.surfSplit + x].load())), gNodes[x * 3u].w);
+    float parts = float(uint(gAcc[gP.surfSplit + x].load()));
+    if ((gStatic[v * 4u + 3u].x & FLAG_WEIGHTED_SPLIT) != 0u) parts = w > 0.0 ? sdiv(parts, float(surfUnits(v, w))) : 0.0;
+    return sdiv(parts, gNodes[x * 3u].w);
+}
+
+// A hit's position step with the whole budget rule (FLAG_BUDGETED_SHIFT; explicit_shift.rs
+// shift_delta as the surface pass calls it): its impulse shared by the nodes' own inverse
+// masses (returned in `own`), capped by κ over its nodes: each node's beam stiffness
+// (gStatic, after the vehicles' segment records) by its parts by its share squared.
+float surfBudgeted(uint v, uint4 tn, float3 w, float m, float p, float budget, float fn, out float3 own)
+{
+    uint3 x = uint3(tn.x, tn.y, tn.z);
+    float kappa = 0.0;
+    for (uint j = 0u, jStop = EB_END(1032, j, 3u, 1u); j < jStop; j++)
+    {
+        bool fixed = (gStatic[gP.nodeInfoBase + x[j]].x & NODE_IMMOVABLE) != 0u;
+        own[j] = fixed ? 0.0 : sdiv(1.0, gNodes[x[j] * 3u].w);
+        if (!(w[j] > 0.0)) continue;
+        float parts = float(uint(gAcc[gP.surfSplit + x[j]].load()));
+        if ((gStatic[v * 4u + 3u].x & FLAG_WEIGHTED_SPLIT) != 0u) parts = sdiv(parts, float(surfUnits(v, w[j])));
+        float share = smul(w[j], smul(m, own[j]));
+        if (share != 0.0)
+            kappa = nf(kappa + smul(smul(asfloat(gStatic[gP.surfSeg + gP.vehicles + x[j]].x), parts), smul(share, share)));
+    }
+    return budgetedDepth(p, budget, fn, kappa);
 }
 
 float3 surfAcc(uint x)
@@ -396,9 +448,9 @@ float3 surfBodyCap(float3 c, float3 f, float3 v, float m, float3 n, float imt, f
 // static slot (k NONE) or proxy shape k of body slot j (q: the contact point).
 void surfApplyTo(uint v, uint4 tn, float3 w, float3 nn, float gap, float r, uint k, uint j, float3 q)
 {
-    float im0 = surfInvMass(tn.x);
-    float im1 = surfInvMass(tn.y);
-    float im2 = surfInvMass(tn.z);
+    float im0 = surfInvMass(v, tn.x, w.x);
+    float im1 = surfInvMass(v, tn.y, w.y);
+    float im2 = surfInvMass(v, tn.z, w.z);
     float imt = nf(nf(surfTerm(w.x, im0) + surfTerm(w.y, im1)) + surfTerm(w.z, im2));
     float3 vt = sadd3(sadd3(sscale(gNodes[tn.x * 3u + 1u].xyz, w.x), sscale(gNodes[tn.y * 3u + 1u].xyz, w.y)),
                       sscale(gNodes[tn.z * 3u + 1u].xyz, w.z));
@@ -447,13 +499,17 @@ void surfApplyTo(uint v, uint4 tn, float3 w, float3 nn, float gap, float r, uint
     if (all(fc == float3(0.0, 0.0, 0.0))) return;
     // A dynamic body turns: the friction capped with its full response (§38.4).
     if (split != 0.0) fc = surfBodyCap(fc, fh, ssub3(vs, vt), m, nn, imt, split, bim, arm, bq, ii);
-    float delta = shiftDepth(p, budget, sdot(fh, nn));
+    // The position step's shares: the sub-bodies' inverse masses, or (budgeted) the nodes' own.
+    float3 so = float3(im0, im1, im2);
+    float delta;
+    if ((gStatic[v * 4u + 3u].x & FLAG_BUDGETED_SHIFT) != 0u) delta = surfBudgeted(v, tn, w, m, p, budget, sdot(fh, nn), so);
+    else delta = shiftDepth(p, budget, sdot(fh, nn));
     if (delta > 0.0)
     {
         float qd = smul(delta, m);
-        if (w.x > 0.0) shiftAdd(tn.x, sscale(nn, -smul(w.x, smul(qd, im0))));
-        if (w.y > 0.0) shiftAdd(tn.y, sscale(nn, -smul(w.y, smul(qd, im1))));
-        if (w.z > 0.0) shiftAdd(tn.z, sscale(nn, -smul(w.z, smul(qd, im2))));
+        if (w.x > 0.0) shiftAdd(tn.x, sscale(nn, -smul(w.x, smul(qd, so.x))));
+        if (w.y > 0.0) shiftAdd(tn.y, sscale(nn, -smul(w.y, smul(qd, so.y))));
+        if (w.z > 0.0) shiftAdd(tn.z, sscale(nn, -smul(w.z, smul(qd, so.z))));
     }
     accAdd(tn.x, -sscale(fc, w.x));
     accAdd(tn.y, -sscale(fc, w.y));
@@ -543,9 +599,7 @@ uint surfTriangleProxies(uint v, uint4 tn, float3 x0, float3 x1, float3 x2, floa
         if (!apply)
         {
             found |= surfMarkBit(b);
-            if (w.x > 0.0) gAcc[gP.surfSplit + tn.x].add(1);
-            if (w.y > 0.0) gAcc[gP.surfSplit + tn.y].add(1);
-            if (w.z > 0.0) gAcc[gP.surfSplit + tn.z].add(1);
+            surfCountTri(v, tn, w);
             surfBodyHit(v, j);
         }
         else
@@ -591,9 +645,7 @@ void surfTriangle(uint v, uint gt, float3 origin, float r, uint boxOff, uint box
         if (!apply)
         {
             found |= surfMarkBit(b);
-            if (w.x > 0.0) gAcc[gP.surfSplit + tn.x].add(1);
-            if (w.y > 0.0) gAcc[gP.surfSplit + tn.y].add(1);
-            if (w.z > 0.0) gAcc[gP.surfSplit + tn.z].add(1);
+            surfCountTri(v, tn, w);
         }
         else
             surfApply(v, tn, w, nn, g, r);
@@ -664,12 +716,10 @@ uint surfSegmentProxies(uint v, uint4 bn, float3 x0, float3 x1, float r, uint bo
             if (!hit) shift = float3(0.0, 0.0, 0.0);
         }
         if (!hit) continue;
-        uint hits = two ? 2u : 1u;
         if (!apply)
         {
             found |= surfMarkBit(b);
-            gAcc[gP.surfSplit + bn.x].add(int(hits));
-            gAcc[gP.surfSplit + bn.y].add(int(hits));
+            surfCountSeg(v, bn.x, bn.y, w, two, w2);
             surfBodyHit(v, j);
             if (two) surfBodyHit(v, j);
         }
@@ -723,12 +773,10 @@ void surfSegment(uint v, uint gj, uint mk, float3 origin, float r, uint boxOff, 
         float3 w2;
         float3 q2;
         if (!fqSegContact(s, x0, x1, r, w, nn, g, q, two, w2, q2)) continue;
-        uint hits = two ? 2u : 1u;
         if (!apply)
         {
             found |= surfMarkBit(b);
-            gAcc[gP.surfSplit + bn.x].add(int(hits));
-            gAcc[gP.surfSplit + bn.y].add(int(hits));
+            surfCountSeg(v, bn.x, bn.y, w, two, w2);
         }
         else
         {

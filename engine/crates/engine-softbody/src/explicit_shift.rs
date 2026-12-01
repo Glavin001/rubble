@@ -21,6 +21,13 @@
 //!      with κ·δ² − fn·δ ≤ budget. A hit that took nothing out (budget 0) moves the pair
 //!      only as far as an outward force pays for (δ ≤ fn/κ), where the default moved it
 //!      the whole 0.2·p.
+//!
+//! The cap is the surface pass's (a vehicle's skin against rigid shapes) and self contact's.
+//! Self contact already shares a hit's impulse by the nodes' own masses, so only the second
+//! order is new there, and it matters: a 1.2 kg subframe node moved 2.8 mm against the
+//! body's skin after the rebound stored 32 J in its beams (14.5 J created in that step; with
+//! the cap 0 J in four runs). Vehicle contact (car against car) shares by the sub-bodies'
+//! masses on purpose (jbeam-semantics-spec.md §37) and is not changed here.
 
 use crate::explicit_beams::ExplicitBeams;
 
@@ -117,7 +124,8 @@ pub fn weighted_default() -> bool {
 /// A hit's weight on a node in the weighted split's units (2⁻¹⁶, at least one): the
 /// node's sums are integers, so they do not depend on the hits' order (the GPU's lanes).
 pub fn split_units(w: f32) -> u32 {
-    ((w * 65536.0).round() as u32).max(1)
+    // (floor(x + ½): the kernel's rounding, exact here; x has seven bits below one.)
+    ((w * 65536.0 + 0.5).floor() as u32).max(1)
 }
 
 /// The sub-bodies a node is for one of its hits (its mass over this is the hit's
