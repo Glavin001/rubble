@@ -176,6 +176,23 @@ frame that received it (a frame or two late). `timing=step` times the whole step
 per phase group; the phase split is whatever segments the World reports in that mode.
 The ring page offers no generated sedan, so its row is the authored sedan.
 
+**The ring as it ships (`ring-sedan-sleep`, sleep on), 2026-12-01.** Eight runs on two
+builds, GPU ms per step:
+
+| Runs | Median | Max | Steps over 8 ms |
+|---|---|---|---|
+| Three on a quiet machine | 6.20–6.35 | 7.83–7.96 | 0 |
+| Five with other GPU jobs queued on the machine | 6.23–7.07 | 7.78–8.49 | 0, 0, 2, 5, 6 |
+
+- The row sits on the line: it passes on a quiet machine and fails by a few steps when the
+  machine is shared.
+- What moves is the car's frame (its median was 3.96–4.77 ms on one build); the rigid step
+  held at 1.99–2.04 ms.
+- So judge this row over at least three runs on a GPU nothing else is using, and compare two
+  builds back to back, never against a number from another hour.
+- `ring-sedan` forces every brick awake (`sleep=0`): 17 ms median. It is the worst case, not
+  the page a visitor runs.
+
 ### Build
 
 ```bash
