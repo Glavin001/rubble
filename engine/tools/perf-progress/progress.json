@@ -1,6 +1,6 @@
 {
  "target_ms": 8,
- "note": "Chrome on an M3 Max, release web build: GPU ms for one physics step of 1/60 s simulated. Vehicle rows use the generated sedan with surface contact off (the pages' default). Bars after the baseline are with that change's switch ON; every switch is off by default, so main is unchanged. A missing bar means that row was not measured at that milestone.",
+ "note": "Chrome on an M3 Max, release web build: GPU ms for one physics step of 1/60 s simulated. Vehicle rows use the generated sedan with surface contact off (the pages' default). Bars after the baseline are with that change's switch ON. A change counts as done only when it is on by default in its PR ('finishing' = proven, ladder being completed); main is unchanged until those PRs merge. A missing bar means that row was not measured at that milestone.",
  "scenarios": [
   "Ring 110k + car, as shipped (sleep on)",
   "Ring 110k + car, every brick awake",
@@ -185,8 +185,8 @@
  "ledger": [
   [
    "Levels-once for cars with contact offsets",
-   "kept",
-   "PR #176, flag off",
+   "finishing",
+   "PR #176; ladder being completed, then on by default",
    "32-car pile 57.4 → 36.9 ms (Mac), 103 → 75 (CUDA). Chrome, same run both sides: 20 cars median 31.5 → 27.5, max 52 → 37; 32 cars median 39.1 → 32.7, max 76 → 52. The earlier '+2 ms median' compared two different piles"
   ],
   [
@@ -215,8 +215,8 @@
   ],
   [
    "Solo kernel for lone cars (unsplit hosts)",
-   "kept",
-   "PR #173 draft, flag off",
+   "finishing",
+   "PR #173; Opus agent: full ladder, CUDA timing, then on by default",
    "64 cars apart 1.99 → 1.45 ms on native Metal (−27 %)"
   ],
   [
@@ -227,20 +227,20 @@
   ],
   [
    "Surface-contact vehicle cull",
-   "parked",
-   "branch, flag off",
+   "finishing",
+   "Opus agent: full ladder, pair path, browser bug F11, then on by default",
    "1 car with surface contact 5.94 → 4.75 ms; no effect on the gate (pages run surface contact off)"
   ],
   [
    "Self-collision cheap tests",
-   "parked",
-   "branch, flag off",
+   "finishing",
+   "folded into self-collision at rest: on by default or removed",
    "8-car pile −1.6 %; ceiling of full regrouping 0.18 ms on one car"
   ],
   [
    "Surface launches merged (11 → 9)",
-   "parked",
-   "branch, flag off",
+   "finishing",
+   "re-measured on top of the cull: on by default or closed",
    "−0.3 ms a frame; removing a launch saves about 4 µs"
   ],
   [
