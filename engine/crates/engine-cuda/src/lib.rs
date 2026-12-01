@@ -39,6 +39,7 @@ pub use explicit::{CudaExplicitBeams, CudaSnapshot, CUDA_EXPLICIT_KERNELS, CUDA_
 pub mod world;
 mod hooks;
 mod sim_portable;
+pub mod replay_tools;
 #[cfg(feature = "stress")]
 pub mod fracture;
 #[cfg(feature = "stress")]
@@ -140,6 +141,8 @@ pub struct CudaSim {
     /// Events at each `Cmd::Phase` of a profiled step.
     profiling: bool,
     phase_events: Vec<(&'static str, sys::CUevent)>,
+    /// Measurement only (`replay_tools`): an event pair around every launch.
+    kernel_events: Option<Vec<(&'static str, sys::CUevent, sys::CUevent)>>,
 }
 
 impl CudaSim {
@@ -300,6 +303,8 @@ impl CudaSim {
             color_headroom: (!control("ENGINE_COLOR_HEADROOM", &["full"])).then_some(4),
             color_round_headroom: (!control("ENGINE_COLOR_ROUND_HEADROOM", &["full"])).then_some(2),
             pose_output: false,
+            colour_degree_first: std::env::var("ENGINE_COLOUR").is_ok_and(|v| v.split(',').any(|p| p == "degree")),
+            colour_from_scratch: std::env::var("ENGINE_COLOUR").is_ok_and(|v| v.split(',').any(|p| p == "scratch")),
             ..StepModes::default()
         };
         let modes = if canonical { rigid_host::canonical_modes(modes) } else { modes };
@@ -343,6 +348,7 @@ impl CudaSim {
             last_kernel: "",
             profiling: false,
             phase_events: Vec::new(),
+            kernel_events: None,
             launches: 0,
         })
     }
@@ -697,6 +703,14 @@ impl CudaSim {
                 k.bound_pass = Some(pass);
             }
         }
+        let timed = if self.kernel_events.is_some() {
+            let ev = result::event::create(sys::CUevent_flags::CU_EVENT_DEFAULT).map_err(backend)?;
+            unsafe { result::event::record(ev, stream) }.map_err(backend)?;
+            Some(ev)
+        } else {
+            None
+        };
+        let k = &mut self.kernels[idx];
         if let Some(mut ptr) = counts {
             let (f, resident) = k.indirect.ok_or_else(|| {
                 ExecError::Backend(format!("CUDA: {logical} has no indirect entry"))
@@ -739,6 +753,13 @@ impl CudaSim {
         }
         if k.writes_indirect {
             self.indirect_dirty = true;
+        }
+        if let Some(start) = timed {
+            let end = result::event::create(sys::CUevent_flags::CU_EVENT_DEFAULT).map_err(backend)?;
+            unsafe { result::event::record(end, stream) }.map_err(backend)?;
+            if let Some(v) = self.kernel_events.as_mut() {
+                v.push((logical, start, end));
+            }
         }
         self.launches += 1;
         if self.sync_each {

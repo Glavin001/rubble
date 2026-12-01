@@ -473,6 +473,9 @@ void csr_sort(uint3 tid : SV_DispatchThreadID)
 }
 
 // three-avbd `priority`: hash32(i + 0x9e3779b9) — independent of round / height.
+// HOST_S(30) bit 12 (largest degree first, StepModes::colour_degree_first): the body's
+// CSR degree (capped at 255) in the top byte, the hash's top 24 bits below it, so
+// Jones-Plassmann colours busy bodies first (fewer colours; a different solve order).
 uint jpPriority(uint body)
 {
     uint x = body + 0x9e3779b9u;
@@ -481,6 +484,11 @@ uint jpPriority(uint body)
     x ^= x >> 15;
     x *= 0x846ca68bu;
     x ^= x >> 16;
+    if ((HOST_S(30) & 4096u) != 0u)
+    {
+        uint degree = min(ALOAD(CINDEX(body + 1u)) - ALOAD(CINDEX(body)), 255u);
+        x = (degree << 24) | (x >> 8);
+    }
     return x;
 }
 

@@ -167,6 +167,15 @@ pub struct EngineFeatures {
     /// empty headroom dispatches it saves cost next to nothing, and a step whose colours
     /// grew solves the new ones in one workgroup.
     pub primal_tail: bool,
+    /// Jones-Plassmann colouring priority with the body's contact degree first
+    /// (`ENGINE_COLOUR=degree`): busy bodies colour first, which gives fewer colours and
+    /// so fewer dependent primal dispatches. A different colouring is a different
+    /// Gauss-Seidel order: results differ from the hash order's (`ENGINE_COLOUR=hash`).
+    pub colour_degree_first: bool,
+    /// Colour every awake body from scratch each step (`ENGINE_COLOUR=scratch`) instead of
+    /// keeping last step's colours: kept colours drift to more colours (ring110k: 14
+    /// against 9 on the same graph). A different solve order, as above.
+    pub colour_from_scratch: bool,
     /// Every solver iteration in one workgroup while at most 256 bodies were awake and
     /// 128 contacts formed last step (`ENGINE_SOLVE=dispatch` keeps a dispatch per colour
     /// and dual; same results).
@@ -224,6 +233,8 @@ impl Default for EngineFeatures {
             ccd_by_collider: true,
             awake_body_passes: true,
             primal_tail: false,
+            colour_degree_first: false,
+            colour_from_scratch: false,
             solve_loop: true,
             archive_cold: true,
             archive_spread_rounds: 0,
@@ -273,6 +284,11 @@ impl EngineFeatures {
             ccd_by_collider: env_default_on("ENGINE_CCD_WAKE", &["body"]),
             awake_body_passes: env_default_on("ENGINE_BODY_PASSES", &["all"]),
             primal_tail: env_str("ENGINE_PRIMAL").as_deref() == Some("tail"),
+            // `ENGINE_COLOUR=degree`, `scratch` or `scratch,degree`; `hash` the default.
+            colour_degree_first: env_str("ENGINE_COLOUR")
+                .map_or(d.colour_degree_first, |v| v.split(',').any(|p| p == "degree")),
+            colour_from_scratch: env_str("ENGINE_COLOUR")
+                .map_or(d.colour_from_scratch, |v| v.split(',').any(|p| p == "scratch")),
             solve_loop: env_default_on("ENGINE_SOLVE", &["dispatch"]),
             archive_cold: env_str("ENGINE_ARCHIVE").as_deref() != Some("warm"),
             archive_spread_rounds: env_str("ENGINE_ARCHIVE_SPREAD")

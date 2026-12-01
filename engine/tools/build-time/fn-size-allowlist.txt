@@ -2,7 +2,7 @@
 # each with the most lines it may have. They may shrink (check.py --shrink lowers the
 # numbers), not grow: split one instead, or raise its line in the same change.
 crates/engine-exec/src/explicit_plan.rs::with_sleep 1548
-crates/engine-exec/src/rigid_plan.rs::encode_step 647
+crates/engine-exec/src/rigid_plan.rs::encode_step 649
 crates/engine-ffi/src/lib.rs::publish 467
 crates/engine-ffi/tests/town_probe.rs::town_pack_loads_steps_and_breaks 254
 crates/engine-fracture/src/cuboid.rs::cuboid_pieces 438
@@ -111,7 +111,7 @@ crates/engine-webgpu/src/bin/explicit_beams_scaling.rs::main 967
 crates/engine-webgpu/src/bin/explicit_vv_compare.rs::main 575
 crates/engine-webgpu/src/bin/soft_crash.rs::main 510
 crates/engine-webgpu/src/gpu.rs::step_core 207
-crates/engine-webgpu/src/gpu.rs::with_device_storage 309
+crates/engine-webgpu/src/gpu.rs::with_device_storage 311
 crates/engine-webgpu/src/gpu_tests.rs::compact_dual_preserves_metadata_and_publishes_only_on_final_iteration 207
 crates/engine-webgpu/src/gpu_tests.rs::compact_primal_preserves_mixed_compound_contacts_for_all_lane_widths 279
 crates/engine-webgpu/src/gpu_tests.rs::contact_primal_motion_oracle 418
