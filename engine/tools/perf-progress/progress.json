@@ -1,6 +1,6 @@
 {
  "target_ms": 8,
- "note": "Chrome on an M3 Max, release web build: GPU ms for one physics step of 1/60 s simulated. Vehicle rows use the generated sedan with surface contact off (the pages' default). Bars after the baseline are with that change's switch ON. A change counts as done only when it is on by default in its PR ('finishing' = proven, ladder being completed); main is unchanged until those PRs merge. A missing bar means that row was not measured at that milestone.",
+ "note": "Chrome on an M3 Max, release web build: GPU ms for one physics step of 1/60 s simulated, self-collision on, surface contact off (the pages' default). Lab and derby rows use the generated sedan; the ring rows use the authored sedan, the ring page's only built-in car until the generated one lands. Bars after the baseline are with that change's switch ON unless they say 'defaults'. A change counts as done only when it is on by default in its PR ('finishing' = proven, ladder being completed); main is unchanged until those PRs merge. A missing bar means that row was not measured at that milestone.",
  "scenarios": [
   "Ring 110k + car, as shipped (sleep on)",
   "Ring 110k + car, every brick awake",
@@ -157,10 +157,36 @@
     null,
     null
    ]
+  },
+  {
+   "name": "Today's defaults, worst of 3 runs",
+   "when": "2026-12-01",
+   "what": "kernels compiled before the first step; levels fix not yet on by default",
+   "rows": [
+    [
+     6.48,
+     10.04
+    ],
+    null,
+    [
+     13.57,
+     20.38
+    ],
+    [
+     26.1,
+     53.05
+    ],
+    null,
+    [
+     17.73,
+     25.34
+    ],
+    null
+   ]
   }
  ],
  "ring_runs": {
-  "label": "Ring as shipped: all eight runs (two builds, a busy machine)",
+  "label": "Ring as shipped (authored sedan): all fourteen runs, in the order taken",
   "median": [
    6.2,
    6.3,
@@ -169,7 +195,13 @@
    7.07,
    6.82,
    7.03,
-   6.86
+   6.86,
+   6.88,
+   6.97,
+   6.5,
+   6.48,
+   6.22,
+   7.05
   ],
   "max": [
    7.93,
@@ -179,7 +211,13 @@
    8.32,
    8.49,
    8.04,
-   7.99
+   7.99,
+   7.87,
+   10.21,
+   8.34,
+   8.22,
+   8.78,
+   10.04
   ]
  },
  "ledger": [
@@ -244,10 +282,10 @@
    "−0.3 ms a frame; removing a launch saves about 4 µs"
   ],
   [
-   "Self-collision near list and cheap tests",
+   "Self-collision: cheap tests first (the near list was removed)",
    "finishing",
-   "Opus agent; on by default on its branch, ladder incomplete",
-   "Bit for bit on 14 rows on CUDA, every row faster (−0.2 to −3.8 %). Kept only if the full ladder and the Chrome gate pass and the inline budget holds; else removed"
+   "on by default on its branch, but it raises an inline budget: restructure or remove",
+   "12 CUDA rows bit for bit: one car driving −1.6 to −2.5 %, tumbling −2.5 to −2.7 %, other vehicle rows −0.4 to −1.8 %"
   ],
   [
    "Members' steps on the wide passes",
