@@ -578,3 +578,39 @@ multi-car rows and barrier and truss ±0.2 %. With the Mac's numbers above it is
 
 The `wnl` / `wl` A/B stays (`set_wide_against_frame` on both hosts; `widelistu` now also runs
 with the self split off).
+
+Negative control: the same test with `fix_prelude` disabled (a temporary worktree, not
+committed) fails at frame 14 ("wide, no list differs from the frame kernel", 8,425 words), so
+the test would have caught the miscompile. The Mac's wgpu `run.sh wnl wall bricks rocks drive`
+(before the fix, which touches no wgpu code): PASS, every row bit for bit (0.000 mm): the
+mismatch never existed on wgpu.
+
+### 8.3 `PERF_SELF_BY_TRIANGLE` on by default; its bit moved
+
+After merging `claude/vehicle-architecture`, `PERF_SELF_BY_TRIANGLE` (host bit 28) collided with
+`PERF_LEVELS_ONCE_OFFSETS`. It is now host bit 31, carried as bit 29 of the word after
+`W_BEAM_ORDER` (`explicit_plan/perf_bits.rs`: `pad_of`, `flags_of_pad`; the kernel's
+`selfByTriOn` unchanged; the layout `claude/fleet-tests-scale`'s `keep_pile.rs` expects: walk box
+bit 30, keep pile bit 28, `EB_A2` bits 0..13, the tests' bit 31). `PERF_ALL` and a compile-time
+assert hold every single-bit `PERF_*` switch disjoint (`perf_consts_listed` checks the list is
+complete); `fleet_flags` strips every pad switch from the split copies' word (bits 27..31 there
+are level slots).
+
+The CUDA matrix judged it (merged tree, T4, `ENGINE_CUDA_FMAD=0`, `run.sh --cuda selftri`, twice,
+the second `ROUNDS=3`): PASS, 12 rows bit for bit; drive −1.6 / −2.5 %, tumble −2.7 / −2.5 %, the
+other vehicle rows −0.4 to −1.8 %, truss (no vehicle) +0.2 / 0.0 %. By the rule (≥ 2 % on a row,
+none slower) it is **on by default** (`perf_flags_default`; `RUBBLE_SELF_BY_TRIANGLE=0` off; the
+lab page's "self pairs, cheap tests first" checkbox starts checked).
+
+Not run for the two defaults: Chrome's bit-for-bit A/B on the lab page and
+`explicit-wgsl-check.mjs` (no web build in this worktree; no kernel source changed on this
+branch since the last check), `perf-verify.sh`, `engine-metal` parity, the 40 s whole runs.
+Queued on the Mac: `engine-webgpu` `self_by_triangle_gpu` and `wide_list_default_gpu`
+(`engine/out/logs/mac-selftri-widelist-tests.log`), the ring page's Chrome gate
+(`engine/out/logs/ring-gate.log`).
+
+After the merge and both defaults (T4, `ENGINE_CUDA_FMAD=0`): `run.sh --cuda widelist` PASS, 12
+rows bit for bit (drive −42 %, tumble −53 %, wall −44 %, bricks −42 %, rocks −52 %, the rest
+±0.1 %); `run.sh --cuda wnl` 12 rows bit for bit (its verdict flags truss, a frame with no vehicle,
+as slower on the wide passes than on the frame kernel, 1.06 against 0.51 ms: not a default this
+branch changes, the wide passes were already the default); `self_collision_paths` PASS.
