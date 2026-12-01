@@ -341,9 +341,9 @@
   ],
   [
    "Self-collision inside a pile: what it costs and why",
-   "running",
-   "Opus agent; measurement",
-   "Skipping it (time only) takes the 8-car pile from 13.99 to 10.33 ms on the Mac: 26 % of the frame, the largest single item in a car's own work"
+   "closed",
+   "measured on CUDA; three small items tried, none kept",
+   "About 120 µs a substep per car on the Mac's 8-car pile: applying ~32 hits 58.7, testing ~9,000 kept pairs 25.5, list rebuilds ~19, tracking 15–20. Hits run one round with no chains (not an ordering cost). Hits from local memory is inert on this car; cheaper tracking and keeping the tested list gained nothing"
   ],
   [
    "Levels computed in one pass (no relaxation rounds)",
