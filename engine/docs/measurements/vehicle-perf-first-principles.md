@@ -7422,3 +7422,149 @@ slots run in the end dispatch's one workgroup after them. §8.32's verdict holds
 levels-once: it stays off. (With `PERF_FLEET_LEVELS` in a run's own flags the lab cannot
 replay a fixture saved without it, "Buffer 'explicit-beams-read' is invalid", with or
 without the new flag; the A/B, which turns it on after the restore, is not affected.)
+
+### 8.67 Every car's own step on the wide passes in every contact frame: built, bit for bit, not faster (2026-12-01)
+
+**Why.** In a browser `vv_wide` (§8.57, §8.63) is off, and §8.64 found that Chrome never
+took its frames. So Chrome's cars in contact run the self split with vehicle contact, and
+every step is a workgroup a car (`SelfMember`, the members' module), whether or not any two
+cars touch. This switch puts every car's own step on the wide passes in every self-split
+contact frame. It does this with or without groups of two or more, and it does not depend
+on `vv_wide` or on any read-back.
+
+**The bound first.** Mac, `PROFILE_SPLIT=1 run.sh perf=0`: today's frame against the same
+states with `--vv 0`, where the fleet runs the wide passes and nothing of vehicle contact.
+Ms a frame:
+
+| row | today, untimed wall | of it the cars' own dispatches (step, members' hits, walk, pairs; timed) | `--vv 0`, whole frame, untimed |
+|---|---|---|---|
+| pile2 | 8.65 | 8.6 | 4.37 |
+| headon | 9.24 | 7.9 | 3.72 |
+| pile8 | 13.22 | 9.6 | 6.51 |
+| pile32 | 56.21 | 12.8 | 11.58 |
+| clash8 (surface contact: not this switch) | 19.33 | 14.9 | 12.60 |
+
+On paper the 2-car and 8-car rows could lose 25 to 45 %. But that bound holds no vehicle
+contact: no groups' passes; the coupling and wheels fused onto the list and hits kernels,
+which a frame with groups cannot take (the tyres must come after the levels); and no
+contact offsets, member box or pending reset.
+
+**Built.** The switch is `PERF_MEMBERS_WIDE` = 1073741824. It is host only, like
+`PERF_LEVELS_ONCE_OFFSETS`, and off by default. The code is `explicit_plan/members_wide.rs`
+and the kernels' `mwOn`, which is bit 29 of the word after the beam order in every copy of
+such a frame.
+
+A frame takes it when all of these hold:
+- the fleet has vehicle contact with self split and `PERF_MEMBER_LIST`;
+- the wide passes are possible and chosen, with the reused pair list;
+- the tests are split;
+- there is no surface contact, vehicle sleep, wheels on each other, edge contact or
+  continuous contact.
+
+The groups' dispatches are today's, sized by the plan as today, with no gate and no hint.
+Around them each frame runs:
+- the gate, mode 3, on copy 3: the wide passes' counts whatever the plan holds;
+- the groups' start, which runs `contactMemberBegin`'s rebase as today, then the table's
+  copy.
+
+Then each step runs, in order:
+1. `explicit_beams_wide_members_vv` (new, a workgroup a car): the member's coupling and
+   wheels with the member's own functions (`splitCplTable`, `splitCoupleStep` with its
+   large-group branch, `splitDrive` whole). These moved unchanged into
+   `explicit_beams_split_step.slang`, which both the members' module and this one include.
+   So it is the same calls on the same lanes, and design item 5 holds by construction,
+   with no new arithmetic.
+2. `explicit_beams_wide_nodes_vv` under `mwOn`: the node pass, then each node's member box
+   (`mwBox`, item 1), with no solo bounds check. Each car's first node clears the other
+   parity's keys. Per node is the same as memberBox per lane:
+   - a float subtraction is monotone, so the stepped-out minimum of a lane's nodes is the
+     minimum of its nodes stepped out;
+   - the outside check fails for a lane exactly when it fails for one of its nodes;
+   - the keys and the report are atomics, so the order does not matter.
+3. With centred damping: the centred beams and nodes, then `explicit_beams_wide_close_vv`
+   under `mwOn`, which boxes the centred cars again (memberBox after centredPhase).
+4. The beams pass.
+5. The list kernel. Under `mwOn` it applies a pending reset of the throttles (item 2).
+   `PERF_WIDE_GEO` is left out of these copies, because its peek does not see the reset.
+6. The walk and the pairs.
+7. `explicit_beams_wide_hits`. Under `mwOn` it computes the car's contact offsets at its end
+   (item 7).
+8. The groups' front, tests and levels, as today.
+
+Also:
+- There is no wide begin, rebase, aux, end or close: the groups' start and end run them
+  (items 3 and 4).
+- There is no fused aux (item 6).
+- `PERF_SPLIT_WHEELS_AHEAD` and `PERF_KEEP_TRACK_REST` are left out of the frame, so the
+  scans' dispatch tracks (item 8).
+- The list's end comes after the last step.
+
+The members' module (`explicit_beams_selfsplit_member_vv*`) compiles to the code it was
+before: only its helpers moved, to an include. Its predicted Chrome compile is 21.0 s before
+and after. `compile_cost.py --check` already fails on it at the base, against a 16.4 s line.
+
+**Bit for bit.**
+- `members_wide_gpu` (new; Mac, `RUBBLE_BIT_EXACT=1`): each frame from one state, off then
+  on, comparing every state word, every coupling word and the contact errors. Fleets: a
+  column of four generated sedans pushed from behind with 4 cm offsets; the same column
+  without offsets; a head-on pair and one car alone with centred damping. Each runs 40
+  frames of 17 steps, every frame on the new schedule with groups of two or more in it.
+  PASS, 4 tests.
+- Mac matrix (`run.sh perf=1073741824`, all 12 rows): every row bit for bit.
+- T4 (`ENGINE_CUDA_FMAD=0 run.sh --cuda perf=1073741824`; headon, pile2, pile8, pile32,
+  clash8): every row bit for bit.
+- engine-exec lib tests: 30 pass. The new one checks the schedule's order, that today's
+  group launches are kept and sized from the plan, that every copy is marked, and the
+  steps' flags.
+
+**Speed** (ms a frame):
+
+| row | Mac on / off | T4 on / off |
+|---|---|---|
+| headon | 9.147 / 9.099, +0.5 % | 12.341 / 13.385, −7.8 % |
+| pile2 | 9.293 / 8.620, +7.8 % | 12.514 / 12.485, +0.2 % |
+| pile8 | 14.316 / 13.183, +8.6 % | 22.562 / 21.652, +4.2 % |
+| pile32 | 58.464 / 56.211, +4.0 % | 105.222 / 103.457, +1.7 % |
+| side | 10.634 / 10.741, −1.0 % | not run |
+| clash8 (surface contact: not taken) | not run | 27.615 / 27.620 |
+| one-car rows, barrier, truss (not taken) | −0.0 to +1.7 % | not run |
+
+It is slower, not faster, except headon on the T4. Profile of pile2 on the Mac
+(`AB_PROFILE_PERF=1073741824 PROFILE_SPLIT=1`, timed passes), ms a frame:
+
+| dispatch | ms | per dispatch |
+|---|---|---|
+| members' module | 2.2 | 65 µs: the coupling's and the wheels' chain of barriers on one workgroup a car |
+| wide hits, with the offsets | 2.0 | 60 µs |
+| list | 1.5 | |
+| nodes | 1.1 | |
+| centred passes and box | 1.2 | |
+| walk and pairs | 0.8 | |
+| beams | 0.7 | |
+
+That is about 9.5 ms, where today's own step, rest, walk and pairs take 8.6. With two cars
+the GPU sits idle either way. The wide passes trade one 160 µs workgroup a step for eight
+to ten dispatches of 10 to 65 µs each. The bound's 4.4 ms needs what a frame with groups
+cannot have: the aux work fused, and no offsets, box or extra centred box.
+
+**Defaults.** Off everywhere: native, CUDA and the browser. Not proposed on, because the
+Mac's pile rows are slower.
+
+**The page.** The lab's control "every car's own step on the fleet-wide passes"
+(`membersWide`) ORs the bit into `perfFlags()`. When the page's flags hold it, the lab lists
+the four small modules (`host_setting::set_members_wide`). The `perfFlags` command answers
+`rebuild` when they were not listed.
+
+**Not done.**
+- Chrome's A/B and cold compile on the page (rung 3).
+- Metal `vehicle_parity`.
+- Inline-budget lines for the new module.
+- A two-build check that the shared kernels' new branches (`mwOn` in the list, hits, node
+  and close kernels) cost nothing with the switch off. The on/off matrix runs one build.
+
+**Levers left, in order:**
+1. Take the members' coupling and wheels off their own dispatch: run the rays and bars of
+   step s + 1 beside step s's hits, as `PERF_SPLIT_WHEELS_AHEAD` does in the rest dispatch,
+   so that only the tyres stay.
+2. Compute the offsets a thread a node.
+3. Fold the centred box into the centred nodes' pass.
