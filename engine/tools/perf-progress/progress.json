@@ -117,6 +117,46 @@
     null,
     null
    ]
+  },
+  {
+   "name": "Same-run baseline (bit-exact)",
+   "when": "2026-12-01",
+   "what": "bit-exact results on, so off and on simulate the same pile",
+   "rows": [
+    null,
+    null,
+    null,
+    [
+     31.47,
+     52.2
+    ],
+    [
+     39.1,
+     75.7
+    ],
+    null,
+    null
+   ]
+  },
+  {
+   "name": "Levels fix, same run (bit-exact)",
+   "when": "2026-12-01",
+   "what": "the valid A/B of the levels fix in Chrome",
+   "rows": [
+    null,
+    null,
+    null,
+    [
+     27.55,
+     37.4
+    ],
+    [
+     32.72,
+     51.6
+    ],
+    null,
+    null
+   ]
   }
  ],
  "ring_runs": {
@@ -147,7 +187,7 @@
    "Levels-once for cars with contact offsets",
    "kept",
    "PR #176, flag off",
-   "32-car pile 57.4 → 36.9 ms (Mac), 103 → 75 (CUDA); Chrome peaks −22 to −30 %; 32-car lab median +2 ms in Chrome (open)"
+   "32-car pile 57.4 → 36.9 ms (Mac), 103 → 75 (CUDA). Chrome, same run both sides: 20 cars median 31.5 → 27.5, max 52 → 37; 32 cars median 39.1 → 32.7, max 76 → 52. The earlier '+2 ms median' compared two different piles"
   ],
   [
    "Levels kernel restructured",
@@ -178,6 +218,12 @@
    "kept",
    "PR #173 draft, flag off",
    "64 cars apart 1.99 → 1.45 ms on native Metal (−27 %)"
+  ],
+  [
+   "Per-dispatch timing inside Chrome",
+   "kept",
+   "PR #176",
+   "WebWorld.explicitProfileAb: both sides from one held state; levels dispatch 9.2 → 6.5 ms at t 6 with the fix"
   ],
   [
    "Surface-contact vehicle cull",
@@ -244,12 +290,6 @@
    "running",
    "Opus agent",
    "20 parked cars: 7.99 ms with self-collision, 3.06 without"
-  ],
-  [
-   "Why Chrome's 32-car median rises with the levels fix",
-   "running",
-   "Opus agent",
-   "Natively the same moments are faster"
   ],
   [
    "270–300 ms steps in the 20-car mountain from t 25 s",
