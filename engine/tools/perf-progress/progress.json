@@ -192,8 +192,8 @@
   [
    "Levels-once for cars with contact offsets",
    "finishing",
-   "PR #176; ladder being completed, then on by default",
-   "32-car pile 57.4 → 36.9 ms (Mac), 103 → 75 (CUDA). Chrome, same run both sides: 20 cars median 31.5 → 27.5, max 52 → 37; 32 cars median 39.1 → 32.7, max 76 → 52. The earlier '+2 ms median' compared two different piles"
+   "PR #176; flip commit ready, four Mac jobs queued",
+   "32-car pile 57.4 → 36.9 ms (Mac), 103 → 75 (CUDA). Chrome, same run both sides: 20 cars median 31.6 → 27.5, 32 cars 38.4 → 32.7, derby 8 21.0 → 18.4. Native 40 s runs end identical. Open: 8 cars in Chrome +0.13–0.25 ms in one run"
   ],
   [
    "Levels kernel restructured",
@@ -316,10 +316,10 @@
    "110k awake: 10.6–12.6 ms in Chrome, about 3–4× its memory floor"
   ],
   [
-   "Contact resolution order options (results change: owner decision)",
-   "running",
-   "Opus agent",
-   "Colour order / simultaneous / bounded depth, measured with physics guards; not adopted"
+   "Contact resolution order options that change results",
+   "closed",
+   "measured with physics guards on CUDA; not offered",
+   "Colour order −8.9 %, simultaneous −13.6 % on the 32-car pile, but each leaves 25–50 % more collision-skin edges through other cars (68–85 against 55), outside the 4-run spread: breaks the no-crossings rule. Momentum and energy held for all"
   ],
   [
    "Car's own step as a minimal-depth pipeline (independent phases side by side)",
@@ -335,15 +335,21 @@
   ],
   [
    "Contact offsets computed once per triangle, not per node",
-   "running",
-   "Opus agent",
-   "18 µs a substep on the Mac, 29 on CUDA: 4–5 % of the 8-car pile; same arithmetic in the same order"
+   "finishing",
+   "on by default on its branch; Mac rungs queued",
+   "CUDA, 25 rows on the merged tree (my re-run): all bit for bit, none slower. Contact rows −2 to −4 % (8-car pile 21.74 → 21.23 ms, barrier −3.8 %); 32-car rows under 1 %; a single car gains nothing (its path computes no offsets)"
   ],
   [
    "Self-collision inside a pile: what it costs and why",
    "running",
    "Opus agent; measurement",
    "Skipping it (time only) takes the 8-car pile from 13.99 to 10.33 ms on the Mac: 26 % of the frame, the largest single item in a car's own work"
+  ],
+  [
+   "Levels computed in one pass (no relaxation rounds)",
+   "finishing",
+   "Opus agent; being folded into the levels kernel",
+   "Same levels and order, bit for bit on 25 CUDA rows: 32-car pile 75.6 → 72.0 ms (−4.8 %), other rows unchanged"
   ]
  ]
 }
