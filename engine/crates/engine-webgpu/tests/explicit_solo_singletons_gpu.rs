@@ -279,6 +279,47 @@ fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
     }
 }
 
+/// The repository's sedan (`rubble_sedan_ror.truck`: with wheels, so it coasts; the bare
+/// procedural car slides to a stop within a metre) facing +z, its centre line at `x`, its
+/// rear at `z`, moving at `speed` along z.
+fn coaster(x: f32, z: f32, speed: f32) -> ExplicitBeams {
+    let text = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/explicit-beams-acceptance/vehicles/rubble_sedan_ror.truck"
+    ))
+    .expect("sedan");
+    let mut s = ExplicitBeams::from_truck(&text, Vec3::ZERO, Vec3::ZERO, settings()).unwrap();
+    let bounds = |s: &ExplicitBeams| {
+        s.nodes.iter().fold((Vec3::MAX, Vec3::MIN), |(a, b), n| {
+            (a.min(n.pos), b.max(n.pos))
+        })
+    };
+    let (lo, hi) = bounds(&s);
+    if hi.x - lo.x > hi.z - lo.z {
+        for n in &mut s.nodes {
+            n.pos = Vec3::new(-n.pos.z, n.pos.y, n.pos.x);
+        }
+    }
+    let (lo, hi) = bounds(&s);
+    let v = Vec3::new(0.0, 0.0, speed);
+    let shift = Vec3::new(x - 0.5 * (lo.x + hi.x), 0.02 - lo.y, z - lo.z);
+    for n in &mut s.nodes {
+        n.pos += shift;
+        n.vel = v;
+    }
+    s.roll_tyres(v);
+    s
+}
+
+/// The repository sedan's length (m).
+fn coaster_len() -> f32 {
+    let c = coaster(0.0, 0.0, 0.0);
+    let (lo, hi) = c.nodes.iter().fold((f32::MAX, f32::MIN), |(a, b), n| {
+        (a.min(n.pos.z), b.max(n.pos.z))
+    });
+    hi - lo
+}
+
 /// Members that become alone, then lone cars that become members: a pair 0.3 m apart
 /// driving apart at 5 m/s each (a group, then two lone cars once past the 1 m margin), and
 /// a pair 10 m apart closing at 4 m/s each (two lone cars, then a group, then a crash).
@@ -287,15 +328,15 @@ fn solo_join_and_leave() {
     let Some((device, queue)) = device() else {
         return;
     };
-    let (len, _) = size();
+    let len = coaster_len();
     let cars = [
-        car(0.0, 0.0, -5.0, false),
-        car(0.0, len + 0.3, 5.0, false),
-        car(12.0, 0.0, 4.0, false),
-        car(12.0, len + 10.0, -4.0, false),
+        coaster(0.0, 0.0, -5.0),
+        coaster(0.0, len + 0.3, 5.0),
+        coaster(12.0, 0.0, 4.0),
+        coaster(12.0, len + 10.0, -4.0),
     ];
     let mut gpu = ExplicitBeamsGpu::new(&device, &queue, &cars);
-    let seen = compare("join and leave", &mut gpu, 90);
+    let seen = compare("join and leave", &mut gpu, 120);
     let m = &seen.members;
     assert_eq!(m[0], 2, "the leaving pair did not start as a group: {m:?}");
     let left = m
@@ -315,21 +356,22 @@ fn solo_join_and_leave() {
 /// A member that leaves its group, runs alone (on the solo frame, its rank stale), then
 /// joins another group with another partner and another rank: car 1 starts 0.3 m behind
 /// parked car 0 (a group {0, 1}: rank 1), backs away at 4 m/s, then meets car 2 coming
-/// at 2 m/s from 6 m behind (a group {1, 2}: rank 0); car 3 parked alone.
+/// at 2 m/s from 12 m behind (a group {1, 2}: rank 0); car 3 parked alone (CUDA's
+/// `explicit_ab --scenario rejoin`).
 #[test]
 fn solo_rejoin() {
     let Some((device, queue)) = device() else {
         return;
     };
-    let (len, _) = size();
+    let len = coaster_len();
     let cars = [
-        car(0.0, len + 0.3, 0.0, false),
-        car(0.0, 0.0, -4.0, false),
-        car(0.0, -(len + 6.0), 2.0, false),
-        car(10.0, 0.0, 0.0, false),
+        coaster(0.0, len + 0.3, 0.0),
+        coaster(0.0, 0.0, -4.0),
+        coaster(0.0, -(len + 12.0), 2.0),
+        coaster(10.0, 0.0, 0.0),
     ];
     let mut gpu = ExplicitBeamsGpu::new(&device, &queue, &cars);
-    let seen = compare("rejoin", &mut gpu, 90);
+    let seen = compare("rejoin", &mut gpu, 150);
     let one: Vec<(u32, u32)> = seen.marks.iter().map(|m| m[1]).collect();
     assert_eq!(
         one[0],

@@ -200,14 +200,26 @@ fn scenario(name: &str, base: &ExplicitBeams, count: Option<usize>) -> anyhow::R
         }
         // Car 1 starts 0.3 m behind parked car 0 (a group {0, 1}: rank 1), backs away at
         // 4 m/s (alone: on the solo frame with solo singletons), then meets car 2 coming
-        // at 2 m/s from 6 m behind (a group {1, 2}: rank 0, another partner); car 3 alone.
+        // at 2 m/s from 12 m behind (a group {1, 2}: rank 0, another partner); car 3 alone.
         "rejoin" => vec![
             moved(base, Vec3::new(0.0, 0.0, len + 0.3), Vec3::ZERO),
             moved(base, Vec3::ZERO, Vec3::new(0.0, 0.0, -4.0)),
-            moved(base, Vec3::new(0.0, 0.0, -(len + 6.0)), Vec3::new(0.0, 0.0, 2.0)),
+            moved(base, Vec3::new(0.0, 0.0, -(len + 12.0)), Vec3::new(0.0, 0.0, 2.0)),
             moved(base, Vec3::new(10.0, 0.0, 0.0), Vec3::ZERO),
         ],
-        other => anyhow::bail!("unknown scenario {other} (parked, crash, tumble, apart, contact, overlimit, rejoin)"),
+        // `count` cars in columns 6 m apart: in the even columns a rear-end pair (a group),
+        // in the odd ones two lone cars 8 m apart rolling at 10 m/s (some alone, some not).
+        "mixed" => (0..count.unwrap_or(8))
+            .map(|i| {
+                let col = (i / 2) as f32 * 6.0;
+                match ((i / 2) % 2, i % 2) {
+                    (0, 0) => moved(base, Vec3::new(col, 0.0, len + 0.3), Vec3::ZERO),
+                    (0, _) => moved(base, Vec3::new(col, 0.0, 0.0), Vec3::new(0.0, 0.0, 8.0)),
+                    (_, k) => moved(base, Vec3::new(col, 0.0, k as f32 * (len + 8.0)), Vec3::new(0.0, 0.0, 10.0)),
+                }
+            })
+            .collect(),
+        other => anyhow::bail!("unknown scenario {other} (parked, crash, tumble, apart, contact, overlimit, rejoin, mixed)"),
     })
 }
 
@@ -450,6 +462,9 @@ fn main() -> anyhow::Result<()> {
             }
             let happened = rejoined(&track);
             println!("  rejoin case: {}", happened.as_deref().unwrap_or("not seen in this variant"));
+            // Car 1 every 10 frames: (mark, rank, gap to car 0, gap to car 2).
+            let every: Vec<String> = track.iter().step_by(10).map(|t| format!("({},{},{:.2},{:.2})", t.0, t.1, t.2, t.3)).collect();
+            println!("  car 1 every 10 frames: {}", every.join(" "));
             rejoin_seen |= happened.is_some();
         } else {
             for _ in 0..frames {
