@@ -1,0 +1,33 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Rubble performance progress</title>
+<!-- Filled by render.py from progress.json. -->
+<style>body{font-family:-apple-system,Helvetica,sans-serif;background:#fcfcfb;color:#0b0b0b;width:980px;margin:0;padding:28px;box-sizing:border-box}
+h1{font-size:22px;font-weight:500;margin:0 0 4px}h3{font-size:16px;font-weight:500;margin:26px 0 2px}.sub{font-size:13px;color:#52514e;margin-bottom:8px;line-height:1.45}
+.lg{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:#52514e;margin:4px 0}.lg span{display:flex;align-items:center;gap:4px}.sw{width:10px;height:10px;border-radius:2px;display:inline-block}
+.box{position:relative}table{border-collapse:collapse;width:100%;font-size:12px;table-layout:fixed}td,th{text-align:left;padding:5px 8px;border-bottom:1px solid #e1e0d9;vertical-align:top}
+th{font-weight:500;color:#52514e}.pill{display:inline-block;padding:1px 8px;border-radius:9px;font-size:11px}
+.kept{background:#dff3ea;color:#085041}.parked{background:#faeeda;color:#633806}.closed{background:#f1efe8;color:#444441}.running{background:#e6f1fb;color:#0c447c}</style></head><body>
+<h1>Performance progress toward the 8 ms peak</h1><div class="sub" id="note"></div>
+<h3>1. Chrome PEAK step by milestone (the verdict)</h3><div class="lg" id="lg"></div>
+<div class="box" id="b1"><canvas id="c1"></canvas></div>
+<h3>2. Chrome MEDIAN step by milestone</h3><div class="box" id="b2"><canvas id="c2"></canvas></div>
+<h3 id="rt"></h3><div class="sub">Median (grey) and max (blue; red when over the target) of each run, in the order they were taken.</div>
+<div class="box" style="height:190px"><canvas id="c3"></canvas></div>
+<h3>3. Research ledger: every change tried, and where it stands</h3>
+<table><colgroup><col style="width:27%"><col style="width:9%"><col style="width:17%"><col></colgroup><thead><tr><th>Change</th><th>Status</th><th>Where</th><th>Measured</th></tr></thead><tbody id="led"></tbody></table>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script>
+const D=/*DATA*/null;Chart.defaults.color='#898781';Chart.defaults.font.size=12;Chart.defaults.animation=false;const grid='#e1e0d9';
+document.getElementById('note').textContent=D.note;
+const cols=['#b4b2a9','#2a78d6','#6250d6','#1baf7a','#eda100','#e87ba4','#eb6834'];
+document.getElementById('lg').innerHTML=D.milestones.map((m,i)=>`<span><i class="sw" style="background:${cols[i%cols.length]}"></i>${m.name}: ${m.what}</span>`).join('')+`<span style="color:#e34948">┆ ${D.target_ms} ms target</span>`;
+const val={id:'v',afterDatasetsDraw(c){const x=c.ctx;x.save();x.font='10px sans-serif';x.fillStyle='#52514e';c.data.datasets.forEach((d,i)=>c.getDatasetMeta(i).data.forEach((b,j)=>{const v=d.data[j];if(v==null)return;x.fillText(v>=10?v.toFixed(1):v.toFixed(2),b.x+4,b.y+3)}));x.restore();}};
+const line={id:'t',afterDraw(c){const h=c.options.indexAxis==='y',s=h?c.scales.x:c.scales.y,x=c.ctx,p=s.getPixelForValue(D.target_ms);x.save();x.setLineDash([4,4]);x.strokeStyle='#e34948';x.beginPath();if(h){x.moveTo(p,c.chartArea.top);x.lineTo(p,c.chartArea.bottom)}else{x.moveTo(c.chartArea.left,p);x.lineTo(c.chartArea.right,p)}x.stroke();x.restore();}};
+const bars=(id,box,k,unit)=>{document.getElementById(box).style.height=(70+D.scenarios.length*(14*D.milestones.length+16))+'px';
+ new Chart(document.getElementById(id),{type:'bar',plugins:[val,line],data:{labels:D.scenarios,datasets:D.milestones.map((m,i)=>({label:m.name,data:m.rows.map(r=>r?r[k]:null),backgroundColor:cols[i%cols.length]}))},
+ options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,layout:{padding:{right:40}},plugins:{legend:{display:false}},scales:{x:{grid:{color:grid},title:{display:true,text:unit}},y:{grid:{display:false}}},datasets:{bar:{maxBarThickness:11,borderRadius:2,categoryPercentage:.82,barPercentage:.95,skipNull:true}}}})};
+bars('c1','b1',1,'GPU ms, worst step');bars('c2','b2',0,'GPU ms, median step');
+const R=D.ring_runs;document.getElementById('rt').textContent=R.label;
+new Chart(document.getElementById('c3'),{type:'bar',plugins:[line],data:{labels:R.max.map((_,i)=>'run '+(i+1)),datasets:[{data:R.median,backgroundColor:'#b4b2a9'},{data:R.max,backgroundColor:R.max.map(v=>v>D.target_ms?'#e34948':'#2a78d6')}]},
+ options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{min:5,grid:{color:grid},title:{display:true,text:'GPU ms'}},x:{grid:{display:false}}},datasets:{bar:{maxBarThickness:22,borderRadius:2}}}});
+document.getElementById('led').innerHTML=D.ledger.map(([a,s,w,m])=>`<tr><td>${a}</td><td><span class="pill ${s}">${s}</span></td><td>${w}</td><td>${m}</td></tr>`).join('');
+</script></body></html>

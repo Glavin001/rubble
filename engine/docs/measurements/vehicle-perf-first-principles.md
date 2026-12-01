@@ -7341,6 +7341,259 @@ headless and the cache was warm. A cold windowed load was not tried.
 
 Logs are in `out/chrome/` (`base-*`, `after-*`, `wb0r*`/`wb1r*`, `ab-*`, `sync-*`).
 
+### 8.65 pile32's levels back at their cost before §8.37: the generated car's contact offsets turned levels-once off (2026-12-01)
+
+**Finding** (2026-11-30, `tools/perf-scaling`, M3 Max): `pile32` 56.7 ms a frame, of it
+`explicit split levels` 31.3 ms (34 dispatches, ~930 µs each, 58 %): §8.37's numbers
+*before* levels-once (31.6 ms; pile32 57.26 ms).
+
+**Cause.** Not the levels' code and not a changed default. Since 5fcbd8692 (2026-11-24,
+on main with PR #166, merged 2026-11-30) the generated car's JBeam files carry each skin
+node's paint offset (`rubbleContactOffset`, loaded into `ExplicitBeams::contact_offset`),
+and 934466246 (same PR) leaves `PERF_LEVELS_ONCE` off for any upload with offsets
+(`edge::contact_flags`), because the levels-once module was compiled with
+`EB_NO_OFFSETS`. Every matrix row uses the generated sedan, so every group's levels ran
+`fleetLevelsLat` again. Evidence on today's pile32 state (`run.sh --make pile32`,
+bit-exact, the defaults 702021573):
+
+- `run.sh perf=4 pile32`: on 60.12, off 60.41 ms, bit for bit: the switch does nothing
+  (`set_perf_flags` masks it on an upload with offsets).
+- The levels in use (`AB_LEVELS=4`, owners / hits by level): 12–15 levels of 1–2 owners
+  and 2–48 hits, about 220 hits a pass (within one workgroup's lanes: no fallback by
+  size): the shape of §8.37's "14 levels of 1–2 owners and 1–33 hits". The new car did
+  not make the levels bigger or more numerous.
+- Per level: 962 µs a dispatch / ~15 levels ≈ 64 µs, §8.37's "66 µs before".
+
+**Fix, off by default.** `PERF_LEVELS_ONCE_OFFSETS` (268435456; host only, it never reaches
+the parameter words, whose bit 28 the split copies give to the level slots): with it an
+upload with offsets keeps `PERF_LEVELS_ONCE`. The levels-once module now keeps the
+offsets' code (`EB_NO_OFFSETS` is set by no module): the same leaf functions (`vvTriangle`,
+`vvStagedHit`) as the path it replaces, dead when `offsetBase` is 0. Edge contact still
+leaves levels-once off (no `EB_EDGE_CLAMP` there). The A/B switch is `perf=268435460`
+(the flag with `PERF_LEVELS_ONCE`, which an offset upload's words have masked).
+
+Mac matrix (`run.sh perf=268435460`, every row's state made today, ms a frame):
+
+| row | on | off | delta | bit for bit |
+|---|---|---|---|---|
+| drive | 3.184 | 3.167 | +0.5 % | yes |
+| tumble | 3.240 | 3.191 | +1.5 % | yes |
+| wall | 4.071 | 3.985 | +2.2 % | yes |
+| pile2 | 8.881 | 8.916 | −0.4 % | yes |
+| pile8 | 13.379 | 13.488 | −0.8 % | yes |
+| pile32 | **36.924** | 57.395 | **−35.7 %** | yes |
+| headon | 9.018 | 9.334 | −3.4 % | yes |
+| side | 10.290 | 10.862 | −5.3 % | yes |
+| bricks | 3.575 | 3.582 | −0.2 % | yes |
+| rocks | 3.828 | 3.822 | +0.2 % | yes |
+| barrier | 8.058 | 8.169 | −1.4 % | yes |
+| truss | 1.653 | 1.576 | +4.9 % | yes (no vehicle contact: noise) |
+| clash32 | 27.171 | 28.205 | −3.7 % | yes |
+| apart32 | 22.243 | 22.621 | −1.7 % | yes |
+
+PASS. pile32's levels with the switch: 13.6 ms (33 dispatches, 410 µs each, ~28 µs a
+level against §8.37's 29 µs), the frame 35.9 ms untimed.
+
+Checks: `levels_once_offsets_gpu` (new: a column of ten generated sedans with 4 cm offsets,
+40 frames each way from one state, with and without self split, every state word; it
+fails at frame 2 with `EB_NO_OFFSETS` put back), the `engine-exec` lib tests, `check.py`,
+`compile_cost.py --check` and `--dup-check`, `inline_budget.py`, Chrome's validation of all
+598 modules. Lines raised: `explicit_plan.rs` +4 (size allowlist); the levels-once
+module's predicted Chrome compile 10.0 → 10.3 s (allowlisted at 11.3) and +574
+duplicated statements (the offsets' adds in the inlined `vvTriangle` copies). Not run:
+Chrome's frame-locked A/B and cold compile, `perf-verify.sh`, Metal `vehicle_parity`
+(rung 3, before it is turned on by default).
+
+**The levels across the GPU on top of levels-once** (`PERF_FLEET_LEVELS`, §8.32; never
+measured with levels-once, and `PERF_FLEET_KEEP`, on by default, turns it off). The run's
+flags: the defaults without `PERF_FLEET_KEEP`, plus `PERF_LEVELS_ONCE_OFFSETS`
+(`RUBBLE_PERF_FLAGS=970424261`); `run.sh perf=524288`, Mac, ms a frame (off: levels-once;
+on: the levels across the GPU; each row the median of three runs):
+
+| slots | pile32 on / off | pile8 | clash32 | apart32 |
+|---|---|---|---|---|
+| 16 | 66.64 / 37.38 (+78 %) | 18.65 / 14.77 (+26 %) | 31.62 / 26.37 (+20 %) | 24.59 / 19.60 (+26 %) |
+| 8 | 74.96 / 36.20 (+107 %) | 16.86 / 14.68 (+15 %) | 30.00 / 26.28 (+14 %) | 22.90 / 19.56 (+17 %) |
+| 4 | 86.33 / 36.18 (+139 %) | 16.28 / 14.74 (+10 %) | 29.58 / 26.37 (+12 %) | 22.31 / 19.54 (+14 %) |
+
+Bit for bit on every row and slower on every row, apart32 included, which has no contact
+group: the slots' dispatches cost even when empty, and on the pile the levels past the
+slots run in the end dispatch's one workgroup after them. §8.32's verdict holds with
+levels-once: it stays off. (With `PERF_FLEET_LEVELS` in a run's own flags the lab cannot
+replay a fixture saved without it, "Buffer 'explicit-beams-read' is invalid", with or
+without the new flag; the A/B, which turns it on after the restore, is not affected.)
+
+#### Chrome (2026-12-01, M3 Max, release web build, generated sedan)
+
+*The switch on the page.* The lab has a control "contact levels ahead, cars with contact
+offsets" (`levelsOnceOffsets`, URL `levelsOnceOffsets=1`, off by default) that adds bit 28
+(268435456) to `perfFlags`; `{ perfFlags }` reaches `ExplicitBeamsGpu::set_perf_flags` and
+`FramePlanner::set_perf_flags`, which keeps the host-only bit in `levels_once_offsets`. It
+works beside "contact levels' hits worked out ahead" (bit 4, on by default).
+`peak-gate.sh` takes `EXTRA_QUERY=levelsOnceOffsets=1` for the on side.
+
+*Chrome's bit-for-bit A/B* (`run.sh --probe --locked --ab 268435460 --abUntil 40`, `car=gen`,
+mountain, bit-exact on, 20 frames of 34 steps every simulated second): 8 cars 40 of 40
+samples bit for bit; 32 cars 40 of 40 bit for bit. (Both print `wide 0`, `vv wide used 0`.)
+
+*Cold compile in Chrome* (`explicit-wgsl-check.mjs`, `EXPLICIT_WGSL_COLD=1`, the fast
+setting's modules, the four `split_grouplevels*` modules, before = main's manifest with
+`EB_NO_OFFSETS`, after = this branch; seconds, one module at a time):
+
+| module | before (runs) | after (2 runs) |
+|---|---|---|
+| `explicit_beams_split_grouplevels` | 9.49, 9.83 | 10.97, 11.12 |
+| `..._wide` | 9.19, 9.87 | 11.04, 10.93 |
+| `..._aero` | 9.17, 9.96 | 11.27, 11.06 |
+| `..._aero_wide` | 10.81, 9.25 | 11.79, 11.20 |
+
+About 1.3 to 1.9 s (+15 %) a module, 38.7 and 38.9 s against 45.1 and 44.3 s for the four
+(the predictor said +0.3 s). Past 10 s on every module after; it was 9.2 to 10.8 s
+before.
+
+*The peak gate* (`peak-gate.sh`, GPU ms per step after an 8 s first-load window, 20 s
+measured; each side twice; median / p99 / max):
+
+| scenario | off, run 1 | off, run 2 | on, run 1 | on, run 2 |
+|---|---|---|---|---|
+| lab8-gen | 13.73 / 19.17 / 25.50 | 13.71 / 19.29 / 21.12 | 13.56 / 18.45 / 21.07 | 13.55 / 18.22 / 20.95 |
+| lab20-gen | 25.59 / 46.55 / 49.64 | 26.37 / 47.48 / 53.73 | 26.14 / 35.88 / 37.92 | 25.91 / 33.83 / 35.53 |
+| lab32-gen | 33.03 / 65.25 / 70.04 | 33.15 / 64.17 / 69.84 | 36.44 / 50.71 / 52.19 | 36.46 / 48.07 / 49.04 |
+| derby8-gen | 17.47 / 21.40 / 22.19 | 18.70 / 21.88 / 31.49 | 16.01 / 18.23 / 18.98 | 14.97 / 17.31 / 18.34 |
+| derby32-gen | 29.03 / 38.24 / 39.61 | 28.12 / 37.02 / 38.82 | 23.80 / 28.03 / 28.88 | 23.72 / 31.21 / 32.21 |
+
+The peak and p99 fall in every row but lab8 (within noise): lab20 max 49.6 and 53.7 to
+37.9 and 35.5, lab32 70.0 and 69.8 to 52.2 and 49.0, derby32 39.6 and 38.8 to 28.9 and
+32.2, derby8 22.2 and 31.5 to 19.0 and 18.3. The derby medians fall too (derby32 about
+-5 ms, derby8 -1.5 to -3.7). The lab32 **median rises** 33.1 to 36.4 ms in both repeats
+(lab20 and lab8 medians unchanged), so the steady state of the 32-car mountain is worse
+with the switch even as its spikes (the pile) are better; native pile32 does not show this
+(57.4 to 36.9 ms), so it is not understood: a guess is that the spread-out phase, which
+the native matrix does not have, pays the offsets code in the levels-once module. Every
+row still fails 8 ms on its median (and so on the peak): the switch is not the way to the
+target by itself. One run's max is noisy (derby8 off: 22.2 then 31.5; lab8 off: 25.5 then
+21.1). `derby8-gen`'s second on run was repeated once after a full disk
+(`ENOSPC`) stopped it.
+
+#### Shipping it: the levels-once module under 10 s, cars without offsets, and lab32's median (2026-12-01)
+
+Branch `claude/levels-once-offsets-ship`. The switch stays off by default.
+
+*The compile.* The levels-once kernel (`explicit_beams_split_grouplevels*`) inlined
+`vvApplyOrdered` three times: the lane's ordered application in `fleetLevelsOnceTry`,
+`fleetLevelsLatTry`'s (which `fleetLevelsOnceTry` called when a group has more hits than
+lanes) and `fleetLevelsAny`'s (`kernel_profile.py --who vvApplyOrderedIn`: four copies of
+~2,950 instructions). `fleetLevelsOnceTry` now takes the more-hits-than-lanes case in its
+own body (`lat`, uniform): the same list, snapshot, rounds, residual phases (`latResidual`)
+and two-body clears as `fleetLevelsLatTry`, with one ordered-application loop for both
+ways (without `lat` its x is the lane, so the same call as before). Restructured, not
+split: the offsets' code stays in the one module, so no second module or variant.
+Optimized instructions (naga MSL through `air-opt`, `_wide`): main (`EB_NO_OFFSETS`)
+53,732; with the offsets' code 54,301; now 48,883. `compile_cost.py`: 10.3 → 8.5 s
+predicted (aero 10.5 → 8.7). The four grouplevels lines leave `compile-cost-allowlist.txt`
+(the aero pair was there on main too); their duplication lines fall to 25,964 / 26,214,
+and `explicit_beams_split_group*`'s (which also inlines `fleetLevelsOnceTry`) to 127,191
+/ 128,474.
+
+Chrome cold compile (`explicit-wgsl-check.mjs`, `EXPLICIT_WGSL_COLD=1`, the fast
+setting's dumped WGSL, interleaved; seconds, the four modules
+`grouplevels / _wide / _aero / _aero_wide`):
+
+| run | main (`EB_NO_OFFSETS`) | offsets in, before this | now |
+|---|---|---|---|
+| 1 | 10.39 / 10.11 / 10.31 / 9.94 | — | 8.93 / 8.77 / 8.87 / 9.08 |
+| 2 | 9.65 / 9.78 / 10.05 / 10.10 | 9.70 / 9.69 / 9.86 / 9.74 | 8.64 / 8.66 / 8.90 / 8.71 |
+| 3 | 9.57 / 9.49 / 9.70 / 9.69 | 10.09 / 10.07 / 10.09 / 10.08 | 8.93 / 8.68 / 8.99 / 9.10 |
+
+Every module under 10 s, ~0.8–1.2 s below main. (In these runs the offsets' code cost
+0–0.4 s, not the +1.3–1.9 s measured above; the GPU was shared then.)
+
+*Bit for bit* (bit-exact on): the CUDA matrix (`ENGINE_CUDA_FMAD=0 run.sh --cuda
+perf=268435460`, 12 rows: pile32 −26.8 %, side −5.2 %, the rest within ±2 %) PASS;
+`fast-check.sh perf=268435460` on 24 fixtures (1, 2, 4, 8, 32 cars, and 32 cars at t 4.5,
+5.5, 6.5, 7.5) bit for bit; `levels_once_offsets_gpu` with a new case past the lanes (two
+columns of ten head-on, groups of up to 1,483 hits; whether a frame took `lat` rather
+than `fleetLevelsAny`'s fallback is not asserted); `fleet_contact_gpu` 1,
+`group_split_gpu` 3, `explicit_contact_gpu` 26 (cars without offsets: levels-once against
+the other paths), `explicit_loop_cap` 6; Chrome's validation of all 598 browser modules (`--browser-wgsl`) and the 162 fast ones.
+
+*Cars without offsets* (they run this module by default): the generated sedan with
+`CONTACT_OFFSET_SCALE=0`, fixtures of 8 cars (t 2, 3.7, 8) and 32 (t 1, 2.5, 4),
+`fast-check.sh kernel --ab-kernel-dir` main's kernels (main's `explicit.rs` and
+`explicit_beams_fleet_once.slang`): 6 of 6 bit for bit, ms a frame new / main 21.56 /
+21.45, 21.99 / 21.81, 34.82 / 34.60, 11.55 / 11.62, 17.38 / 17.58, 13.52 / 13.49 (−1.1 to
++0.8 %, the fixtures' noise; the levels 13.3 ms at 32 cars t 4: levels-once). With offsets
+and the switch off (the group module's path, also recompiled): 6 of 6 bit for bit against
+main's kernels, within +0.2 to +2.1 % (`--car showcase`).
+
+*The copies' perf word.* `fleet_flags` took `planner.perf_flags()`, which carries the
+host-only bit 28 with the switch on, into the group copies' word, whose bits 27 and up
+are the level slots (`lvSlots`): two slots. Inert with the defaults (`lvSlots` is read
+only under `PERF_FLEET_LEVELS`, which `PERF_FLEET_KEEP` turns off, and no slot dispatch
+is scheduled; the profiles' dispatch counts are equal), wrong with `PERF_FLEET_LEVELS`.
+Masked now, with a debug assertion on the field. Not the cause below.
+
+*lab32's median.* The peak gate with this build (GPU ms a step, median / p99 / max):
+
+| scenario | off, run 1 | off, run 2 | on, run 1 | on, run 2 |
+|---|---|---|---|---|
+| lab8-gen | 13.70 / 19.02 / 20.47 | 13.56 / 18.90 / 22.19 | 13.63 / 18.86 / 21.10 | 13.71 / 18.44 / 20.14 |
+| lab20-gen | 26.67 / 45.99 / 53.60 | 26.33 / 47.17 / 51.01 | 25.76 / 34.02 / 38.11 | 26.10 / 31.86 / 35.36 |
+| lab32-gen | 32.98 / 63.57 / 70.29 | 33.53 / 64.46 / 71.50 | 35.52 / 49.13 / 49.38 | 35.57 / 48.45 / 51.56 |
+
+The same as before the restructure: lab32's peak −20 ms, median +2 ms. By World step
+(the peak logs, 40 steps a bin, the explicit frame's median; steps are simulated time at
+60 Hz, the same moments in every run): the on side is faster to step 279 (pile-up, e.g.
+52.9 → 40.5 ms at steps 200–239), slower at steps 320–439 (t ≈ 5.3–7.3 s: 33.2 → 35.7,
+30.9 → 36.8, 29.5 → 35.0 ms), faster again after. The measuring agent's runs show the
+same bins. lab20 shows a smaller late rise (steps 600–679: 23 → 27 ms).
+
+Natively that phase is faster with the switch, on the lab's states and on Chrome's own
+(the page's frame-locked A/B, `--abSaveAll`, 32 cars, bit-exact on, 8 of 8 bit for bit, its states at
+t 5, 6, 7 replayed by `vehicle_lab --ab-profile`, fast setting): the levels dispatch
+10.6 → 6.0, 17.0 → 7.9, 13.7 → 7.0 ms a frame, the untimed frame 29.8 → 25.2, 37.6 →
+28.6, 34.1 → 32.7 ms; no other dispatch kind moves. Those groups have 4–9 levels of 1–3
+owners and 1–25 hits, so it is not the empty-group early-out (the guess above). With
+wgpu's index clamps and checks back (`RUBBLE_SHADER_CHECKS_OFF=0`, as Chrome always has
+them) still faster (t 6: 18.2 → 8.7 ms). So the rise is Chrome's own: the same work on the
+same states costs more in Chrome's compile of the levels-once module than in its compile
+of the group module's levels, in that phase only. Inferred, not measured: Chrome's timing
+does not split the explicit frame by dispatch, so which kernel and why (Tint's code for
+the staged hits held in registers across the levels' barriers is the guess) is open. No
+lossless fix is known yet; the next step is a per-dispatch Chrome timing of the levels
+(timestamps around the levels dispatch) on the saved t 6 state.
+
+*lab32's median, resolved (2026-12-01): not a kernel; two different runs.* Chrome now
+times the explicit frame by dispatch kind: `WebWorld.explicitProfileAb(mask, warm,
+frames, steps)` runs `explicitAb`'s two sides from one held state with each dispatch in
+its own timed pass (`ExplicitBeamsGpu::profile_dispatches_staged`, the non-blocking half
+of `profile_dispatches`; `explicit_profile.rs`), and the probe prints it
+(`tools/vehicle-lab/run.sh --probe --locked --ab MASK --abProfile WARM,FRAMES`). Lab32
+(the gate's settings, `bitExact=0`), frame-locked, 2 warm then 4 timed frames, ms a frame
+on / off: levels 6.91 / 10.41 (t 5), 6.47 / 9.24 (t 6), 5.45 / 7.04 (t 7); every other
+kind within ±3 %; the span 30.1 / 33.7, 31.3 / 33.6, 31.8 / 33.0 (t 1–4: 29.4 / 34.6,
+24.5 / 25.2, 25.5 / 28.1, 38.9 / 51.8). Chrome's levels-once kernel is faster on the
+same state, as natively.
+
+The cause of the median: in the fast setting (`bitExact=0`, the page's and the gate's
+default) the switch is lossless but not bit for bit (the two modules' arithmetic fused
+differently: the same probe's samples differ in the last bits at t 1, 3–7 and the
+differences grow), so the gate's on and off runs are two different piles from the first
+contacts on, each repeatable, and at t ≈ 5.3–7.3 the on run's pile happened to be the
+heavier. With bit-exact results on both sides (where the switch is bit for bit in Chrome:
+8 of 8 samples, above) the runs are the same pile, and every 40-step bin is faster with the
+switch (`EXTRA_QUERY=bitExact=1`, `...&levelsOnceOffsets=1`; median / p99 / max):
+
+| scenario | off, run 1 | off, run 2 | on, run 1 | on, run 2 |
+|---|---|---|---|---|
+| lab20-gen | 31.58 / 50.49 / 52.15 | 31.36 / 51.56 / 52.34 | 27.48 / 36.03 / 37.29 | 27.63 / 36.78 / 37.43 |
+| lab32-gen | 38.41 / 71.82 / 74.10 | 39.84 / 76.22 / 77.32 | 32.66 / 50.19 / 50.92 | 32.78 / 49.35 / 52.19 |
+
+lab32 by 40-step bin, off → on (run 1): 35.1 → 30.5 at steps 320–359, 40.0 → 32.0 at
+360–399, 37.3 → 31.3 at 400–439; no bin slower in either scenario. A fast-setting gate
+compares two trajectories; judge a switch's speed bit-exact (same run) or frame-locked
+from the same state, as here.
+
 ### 8.66 A lone surface car's surface pass: the work, not the launches, and a vehicle cull (2026-12-01)
 
 (§8.65 is on the parked branch `claude/surface-fewer-launches`. It merged the

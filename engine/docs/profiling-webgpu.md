@@ -112,6 +112,88 @@ limiter, and the scenario matrix to admit any change.
 | Diff | Before/after of two runs, with the scenario matrix's noise threshold; a verdict | `tools/webgpu-profile/diff.mjs` |
 | Baseline | The scenario set below, browser and native, under one GPU-lock acquisition | `tools/webgpu-profile/baseline.sh` |
 
+### The Chrome peak gate
+
+The goal is the **peak** physics step at most 8 ms (120 FPS) in WebGPU in Chrome. Medians
+hide the spikes a player feels, and nothing else reports a per-scenario maximum.
+
+```bash
+cd engine && tools/webgpu-profile/peak-gate.sh [--tag TAG] [--compare OLD_TAG] [SCENARIO...]
+```
+
+It runs a fixed scenario list through the browser harness above (headless system Chrome,
+cross-origin isolated, visible, rAF asserted), one job per scenario through `gpu-run.sh`
+(the GPU lock) with a 300 s alarm, and writes `out/chrome-peak/TAG/summary.json` and
+`table.md` (plus each scenario's harness output). `WARM`, `SECS` and `BUDGET` set the
+first-load window (8 s), the measured window (20 s) and the budget (8 ms).
+
+| Scenario | Page and query | Car |
+|---|---|---|
+| `ring-sedan` | `brick-ring-drive.html?car=sedan&auto=1&sleep=0&timing=step` (ring 110k, one car) | authored sedan (the page has no generated one) |
+| `lab8-sedan` | `vehicle-lab.html?mode=mountain&terrain=ledges&car=sedan&res=low&cars=8` | authored sedan: the 2026-11-30 baseline row |
+| `lab8-gen`, `lab20-gen`, `lab32-gen` | the same mountain with `car=gen&cars=N` (32 is the page's maximum) | generated sedan |
+| `derby8-gen`, `derby32-gen` | `vehicle-lab.html?mode=derby&car=gen&derbyCars=N` | generated sedan |
+
+How it measures: `profile-webgpu.mjs --peak` starts the profiler the moment the page is
+ready (no warm-up sleep) and `profiler.mjs` `recording()` returns every timed step
+(`t`, `step`, GPU ms, per-segment ms) and every frame (JS ms, its top spans), unbounded by
+the panel's 600-frame window. `peak-report.mjs` splits it at `WARM` seconds: steps before
+are the **first-load peak** (pipeline compiles, first frames: reported, kept out of the
+verdict, never dropped), the rest are the measured steps. Per scenario it reports median,
+p90, p99, max, steps over 8 ms, the worst step's time and phase split (with each phase's
+median beside it), the five worst steps, JS ms per frame (median, max, the worst frame's
+spans, the top span) and a verdict: `PASS` (max at most 8 ms), `FAIL: peak only` (p99 fine),
+`FAIL: p99`, `FAIL: median`, or `invalid` (not cross-origin isolated, not visible, 100 steps
+or fewer, page errors, statistics out of order). `--compare OLD_TAG` adds a before/now table.
+
+The rAF assertion differs from a normal run: `--peak` refuses a page that is hidden or
+under 5 Hz (throttled, about 1 Hz) but measures a visible page that is merely slow (a
+32-car scene runs rAF at 17 to 30 Hz because it is GPU-bound), and the table prints the rAF
+rate. A page error (for example `capacity overflow (flags 0x100)`) is shown beside the
+verdict, not hidden.
+
+First run (2026-12-01, M3 Max, Chrome, release web build, `--tag 20261201-release2`, GPU ms
+per step after an 8 s first-load window, 20 s measured):
+
+| Scenario (car) | Steps | Median | p99 | Max | Worst step |
+|---|---:|---:|---:|---:|---|
+| `ring-sedan` (authored) | 467 | 17.20 | 18.27 | 18.61 | rigid `step` 12.57 of it; a `capacity overflow (flags 0x100)` page error at step 924 |
+| `lab8-sedan` (authored) | 826 | 14.63 | 17.24 | 18.12 | `explicit_frame` 16.21 |
+| `lab8-gen` (generated) | 910 | 13.65 | 18.83 | 20.10 | `explicit_frame` 19.01 |
+| `lab20-gen` | 453 | 25.99 | 47.43 | 50.35 | `explicit_frame` 47.01 |
+| `lab32-gen` | 330 | 33.61 | 64.94 | 67.85 | `explicit_frame` 64.74 |
+| `derby8-gen` | 812 | 16.42 | 22.01 | 22.94 | `explicit_frame` 21.95 |
+| `derby32-gen` | 392 | 27.87 | 33.65 | 34.86 | `explicit_frame` 30.43 |
+
+Every row fails the 8 ms gate on its median, so the peak is not the first problem yet. The
+vehicle frame (`explicit_frame`) is the worst step's cost in every vehicle row. Two runs of
+the same page differ in their worst step (`lab8-sedan` 24.78 then 18.12 ms): one outlier
+spike, so judge the peak over repeated runs. `timing=step` does not split `explicit_frame`;
+use `timing=phases` for that.
+
+Limits to know: a step's GPU time arrives when the page polls, so its time index is the
+frame that received it (a frame or two late). `timing=step` times the whole step as passes
+per phase group; the phase split is whatever segments the World reports in that mode.
+The ring page offers no generated sedan, so its row is the authored sedan.
+
+**The ring as it ships (`ring-sedan-sleep`, sleep on), 2026-12-01.** Eight runs on two
+builds, GPU ms per step:
+
+| Runs | Median | Max | Steps over 8 ms |
+|---|---|---|---|
+| Three, earlier in the day | 6.20–6.35 | 7.83–7.96 | 0 |
+| Five, hours later (two builds, same spread on both) | 6.23–7.07 | 7.78–8.49 | 0, 0, 2, 5, 6 |
+
+- The row sits on the line: some runs pass and some fail by a few steps. Other sessions' GPU
+  jobs were queued on the machine during all eight (the gate holds the GPU lock while it
+  runs, but the machine was busy), so a run on an idle machine is still owed.
+- What moves is the car's frame (its median was 3.96–4.77 ms on one build); the rigid step
+  held at 1.99–2.04 ms.
+- So judge this row over at least three runs on a GPU nothing else is using, and compare two
+  builds back to back, never against a number from another hour.
+- `ring-sedan` forces every brick awake (`sleep=0`): 17 ms median. It is the worst case, not
+  the page a visitor runs.
+
 ### Build
 
 ```bash

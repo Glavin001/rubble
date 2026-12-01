@@ -295,11 +295,9 @@ pub fn split_modules() -> Vec<SplitModule> {
             if which == "group" || which == "fleetlevels" {
                 d.push(("EB_EDGE_CLAMP", "1"));
             }
-            // The levels-once module runs only with the fleet-wide schedules, which an upload
-            // with contact offsets leaves off (PERF_FLEET_FAMILY): no offsets' code in it.
-            if which == "grouplevels" {
-                d.push(("EB_NO_OFFSETS", "1"));
-            }
+            // (The levels-once module keeps the offsets' code: an upload with contact
+            // offsets runs it with PERF_LEVELS_ONCE_OFFSETS, explicit_plan's
+            // edge::contact_flags. EB_NO_OFFSETS, which left it out, is set by no module.)
             let entry = match which {
                 "member" => SPLIT_MEMBER_ENTRY,
                 "group" => SPLIT_GROUP_ENTRY,
