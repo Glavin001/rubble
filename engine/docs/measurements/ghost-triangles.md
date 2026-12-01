@@ -1,0 +1,196 @@
+# Ghost collision triangles (2026-12-01)
+
+Branch `claude/ghost-triangles` (from `claude/vehicle-architecture` with
+`claude/mountain20-spikes` merged). Cars: the generated sedan before the fix
+(`out/gen/sedan_base`, `RIG_TRI_DETACH=0`, the same JBeam as the sleep study's and the spike
+study's car) and after (`out/gen/sedan_new`); both from `vehicle_gen_rig sedan` on this branch.
+
+## The decision
+
+**A collision triangle dies when the structure it stands for comes apart, written into
+the content by the generator.** Every triangle on two or more parts whose own kill list
+does not already cover its separation gets Rubble's `rubbleDetach` (spec §18.5): a list of
+conditions, each an all-of list of the fastenings (break groups) of one way its part can
+come off the body; the triangle dies once one condition holds. JBeam's own rule (any side
+beam, or one break group) cannot express "every fastening has let go", so this needed a
+minimal engine feature: the conditions' record in the triangle's break slots and
+`triangleDead` reading it (CPU and GPU, one rule). No length threshold: the stretch ratio
+appears only as a detector in the diagnostics. Intact structure keeps its whole skin (the
+triangles, their order, the beams and the 172 open edges are unchanged), and a car that does
+not lose a part runs bit for bit as before.
+
+**Deviation to review:** the GPU half of the feature is a change to `triangleDead` in
+`explicit_beams_triangles.slang`, a helper the contact kernels inline (the brief kept the
+contact kernels out of scope; the kill test is the loader's rule on the GPU, and no
+contact algorithm changed). It costs compile time (below).
+
+## Extent (static analysis of the loaded cars)
+
+`cargo run --profile fast -p engine-softbody-lab --example ghost_triangles -- MOD [--all] [--json F]`
+loads a car as the lab does and lists every collision triangle whose nodes can come apart
+without any beam of its kill list breaking (an edge not joined through beams that pull and
+never break plus its kill beams and their groups); `tools/vehicle-gen/tools/tri_cuts.py`
+gives each open edge's minimal cut in break units, `part_graph.py` the parts and their
+fastenings.
+
+| car | collision triangles | ghosts | with no kill beam | spanning two or more parts |
+|---|---|---|---|---|
+| generated sedan | 574 | **94** | 9 | 94 |
+| police sedan | 574 | 94 | 9 | 94 |
+| wagon | 544 | 91 | 9 | 91 |
+| Mach 1 (1969) | 414 | 67 | 10 | 67 |
+| 4x4 | 504 | 71 | 7 | 71 |
+| authored sedan (`.truck`, not shipped) | 740 | 654 | 499 | (one structure: RoR cab triangles break only by Rubble's `.truck` extension, 241 have a list) |
+
+The sedan's 94 by the parts they join: a wheel and the body or bumpers 28 (the closed
+underside and hole caps use the tyre-front nodes `whe*_f3`/`_f2`: tris 98-123, 152, 153);
+rear bumper and body 27; hood and the front bumper 10, the body 9, each fender 8; corner
+triangles of bumper, fender and hood 4. Why: their cross-part sides carry no beam
+(`JbeamAeroTri` records, k = 0) or a SUPPORT beam that breaks only past about 100 times its
+length, and the seam bridges have no group (one group per triangle killed 19 bridges with
+one bolt, `generated-vehicles-lessons.md` §4). What holds the parts (break units,
+`part_graph.py`): a front wheel one group to its hub (the hub four to the subframe and
+body), a rear wheel its group plus the half-shaft, the hood four (two hinges, two latches),
+each fender eight, the rear bumper with its impact beam seven; the front bumper is part of
+the body's never-breaking structure.
+
+## The fix
+
+- `engine-softbody`: `rubbleDetach` parsed (group names or a beam's two nodes);
+  `ExplicitBeams::tri_detach` (conditions as beams) and `tri_killed` (the one rule the beam
+  pass, contact's torn triangles, the debris labels and the diagnostics use);
+  `explicit_tri_detach` (the structure, the rule, the audit). Load errors past the kernels'
+  caps (8 conditions of 32).
+- `engine-exec`: a triangle's conditions as a record at the end of `gLists`, named by a free
+  slot of its break record (bit 31). Vehicles without conditions: the same buffers.
+- Slang `triangleDead`: the slots as before, then the record in one loop.
+- Generator (`gen2/export.rs`): the car is written, loaded, the rule computed on what the
+  solver sees, and written again with each triangle's `rubbleDetach` (a modifier row like
+  `breakGroup`; the triangle rows are not reordered). `RIG_TRI_DETACH=0`: as before.
+- The rule (`explicit_tri_detach::detach_conditions`): components = the nodes the pulling,
+  never-breaking beams join; units = a break group or a lone breakable beam; for each
+  component the triangle touches other than the main (heaviest) one, every minimal cut
+  between it and the main one round a connected set of at most 3 components (each set's
+  boundary, with the rest connected), except sets that hold all the triangle's components
+  (they leave together and its nodes stay joined). Triangles already covered by their kill
+  list get none. On the sedan: 94 triangles, 196 conditions, at most 7 on a triangle and 15
+  groups in one.
+- Sizes 1-5 of the set (sedan, audit ghost samples of 1.7 million): 40,810 / 5,911 / 2,162 /
+  1,273 / 577, at most 2 / 3 / 7 / 15 / 26 conditions on a triangle; 3 keeps every car within
+  the caps (the 4x4 needs a condition of 18 groups).
+
+## Audit against random damage
+
+`explicit_tri_detach::audit`: per sample every break unit broken with probability 1/4, 1/2 or
+3/4; a ghost is a triangle alive with its nodes apart, an early death one killed by a
+condition with its nodes still joined. 3,000 samples, every generated design
+(`tests/ghost_triangles.rs`):
+
+| design | triangles on two or more parts | before: ghost triangles (samples) | after: ghost triangles (samples) | after: early deaths |
+|---|---|---|---|---|
+| sedan | 107 | 94 (61,866) | 28 (2,162) | 0 |
+| police sedan | 107 | | 28 (2,162) | 0 |
+| wagon | 103 | | 28 (2,162) | 0 |
+| Mach 1 | 73 | | 34 (3,435) | 0 |
+| Mach 1 gasser | 53 | | 14 (620) | 0 |
+| 4x4 | 79 | | 21 (1,392) | 0 |
+| truck cab | 216 | | 0 | 0 |
+| box trailer | 560 | | 0 | 0 |
+
+What remains are separations of four or more parts as one assembly with the triangle's part
+still attached to them (a subframe torn out with its hubs and wheels): uniform random
+damage at 3/4 breaks them; a crash rarely does.
+
+## Physics evidence
+
+### CPU reference (`ghost_triangles --tear GROUP V SECS`: a part thrown at V from rest, 3 s)
+
+| part thrown | before: longest live edge at 0.1 / 1 / 3 s | after | dead triangles before / after | positions before and after |
+|---|---|---|---|---|
+| none (intact, 3 s) | 1.60 m | 1.60 m | 0 / 0 | bit for bit (hash cc13a977 both) |
+| front left wheel, 60 m/s | 7.1 / 46.2 / 98.7 m (9 triangles past 2x) | 1.60 m | 0 / 9 | equal at 0; differ from the first frame after the wheel group broke (28 beams) |
+| rear left wheel, 60 m/s | 7.2 / 47.3 / 104.2 m (10 past 2x) | 1.58 m | 0 / 10 | as above (23 beams) |
+| hood, 60 m/s up | 1.61 m (no beam broke) | the same | 0 / 0 | bit for bit |
+| left fender, 60 m/s | 2.97 m (20 beams broke, fender still held) | the same | 6 / 6 (side beams) | bit for bit |
+| rear bumper, 60 m/s back | 1.60 m (14 beams) | the same | 7 / 7 | bit for bit |
+| front left door, 60 m/s | 1.62 m (1 beam) | the same | 0 / 0 | bit for bit |
+
+Differences begin exactly when a wheel's group breaks, never before; where no part comes off
+the runs are identical.
+
+### CPU crash suites (the generated sedan rigged in memory; before = `RIG_TRI_DETACH=0`)
+
+`ghost_headon` steps the two cars of a head-on with and without the conditions in
+lockstep and reports the first step the runs differ and the first step a condition alone
+killed a triangle.
+
+| crash (CPU reference) | first condition kill | first difference | before | after |
+|---|---|---|---|---|
+| 100 + 100 km/h head on, edge contact, then 1 s reverse | never | never | 12.56 m apart, 8.77 m/s, 127 beams broken, 12 dead, longest live edge 1.59 m | the same, bit for bit |
+| 60 + 60 km/h, 0.9 m offset, edge contact, then reverse | never | never | 13.73 m, 10.22 m/s, 73 broken | the same, bit for bit |
+| 100 + 100 km/h head on, continuous velocity contact (`continuous_backs_apart`), then reverse | step 60 (30.5 ms): the left fender's 8 fastening groups all broken, in both cars | step 61 (31.0 ms) | 18.85 m apart, separating at 15.40 m/s; 186 broken; 12 dead; longest live edge 3.79 m | 15.74 m, 13.18 m/s; 185 broken; 34 dead (the 11 fender seam triangles of each car: 107, 367, 390-396, 446, 451); longest live edge 1.61 m |
+
+The runs are identical until the first condition holds and differ from the next step, as
+they must: the detached fender's bridges to the hood, bumper and body no longer stop
+nodes. Both runs back apart (the guard asks more than 6 m).
+
+`engine-softbody-authoring` suites on this branch: `collision_skin_open_edges` 172 of 932
+(limit 172; unchanged), `continuous_backs_apart` 2 passed (offset: 13.55 m, 9.56 m/s before
+and after; head on: above), `crash_invariants` 9 passed (the ledgers, "energy never
+rises", the pole crashes, the cannonball: the same values as before), `gen_sedan_contact`
+10 passed and the 6 on the expected-failure list failing with the same numbers before and
+after (60 + 60 head on: 4 / 2 nodes past the band, 14 / 28 edges through; 100 + 100: 7 / 5
+nodes, 36 / 48 edges; offset 6 / 6 nodes, 24 / 23 edges; 100 into 10: 3 / 3 nodes, 26 / 22
+edges; pole 64 km/h: 64 own edges), "car-to-car crash creates no energy" the same rises
+(232.5, 190.1, 125.7, 3.2 J), `generated_vehicle_lint` 13 passed and the 2 expected
+failures (`skin_holes` and the every-design rule, as before).
+
+### The lab's mountain (Mac, wgpu, bit-exact, 30 s; TRI_SPAN_EVERY=0.5)
+
+QUEUED-GPU
+
+## Performance
+
+QUEUED-PERF
+
+## Compile cost of the kernel change
+
+`compile_cost.py` on this build's WGSL against the merge base's (164 modules): +1.7 % predicted
+in all (3,259 → 3,315 s summed), the most `explicit_beams_split_group*` 59.6 → 61.6 s; no
+kernel newly past the 10 s cap (`--check`: 0 failing). `inline_budget.py`:
+`explicit_beams_split_tests*` 76,351 → 78,343 lines (raised); `--dup-check`: the duplication
+lines of 83 kernels raised to this build's (each copy of a heavy helper that inlines
+`triangleDead` grew). Chrome (`explicit-wgsl-check.mjs`, modules only): all 598 compile.
+
+## The ripple
+
+A generator change invalidates what was made from the old car:
+
+| what | where | update |
+|---|---|---|
+| the generated sedan | `out/gen/sedan_new` (matrix `CAR`, lab `car=gen`), `__mods/sedan_new` (web) | regenerate (below); the web build does it itself |
+| other generated designs | `__mods/<design>_new`, `out/gen/*` | regenerate |
+| scenario-matrix states | `out/scenario-matrix/*.fx` | `run.sh --make` |
+| portable fixtures (CUDA) | `out/scenario-matrix/portable/*.pfx` (they carry the car's static records) | `matrix.py --make-portable` |
+| fast-check fixtures | `out/fixtures/cars*_t*.fx` | `fast-check.sh --make` (old ones still replay: their static records come from the run's car, but their trajectories are the old car's) |
+| the mountain spike states | `out/m20/fx`, `mountain20_late` | `BIT_EXACT=0 run.sh --make mountain20_late` |
+| Chrome A/B fixtures, vehicle-sleep fixtures | `out/chrome-ab/`, `tools/vehicle-sleep/*` states | remake when used |
+
+No test pins the sedan's counts (548 nodes, 3,548 beams, 574 collision triangles, 4,343
+records: unchanged) or a hash of its files. The committed ratchets that read the rigged car
+in memory (`collision_skin_open_edges` 172, `generated_vehicle_lint`) see the same
+triangles.
+
+Commands after merging (from `engine/`):
+
+```bash
+cargo run --release -p engine-softbody-lab --example vehicle_gen_rig -- sedan --out "$PWD/out/gen/sedan_new"
+tools/scenario-matrix/run.sh --make              # the matrix states (Mac, GPU lock)
+python3 tools/scenario-matrix/matrix.py --make-portable
+tools/explicit-2khz/fast-check.sh --make         # rung-1 fixtures
+BIT_EXACT=0 tools/scenario-matrix/run.sh --make mountain20_late
+```
+
+## Not run
+
+NOTRUN
