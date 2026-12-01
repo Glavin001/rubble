@@ -48,6 +48,8 @@ impl CaptureRequest {
                     .join("metal-capture")
                     .join(format!("step{step}.gputrace"))
             });
+        // Metal writes nothing for a relative output URL, yet reports no error.
+        let out = std::path::absolute(&out).unwrap_or(out);
         Some(Self { step, out })
     }
 }
@@ -109,7 +111,14 @@ pub(crate) fn begin_capture(queue: &CommandQueueRef, out: &Path) -> anyhow::Resu
 
 pub(crate) fn end_capture(out: &Path) {
     CaptureManager::shared().stop_capture();
-    eprintln!("rubble: wrote GPU capture {}", out.display());
+    if out.exists() {
+        eprintln!("rubble: wrote GPU capture {}", out.display());
+    } else {
+        eprintln!(
+            "rubble: GPU capture missing: {} was not written",
+            out.display()
+        );
+    }
 }
 
 // ---------------------------------------------------------------- libraries
