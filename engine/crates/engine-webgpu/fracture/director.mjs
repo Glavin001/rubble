@@ -167,7 +167,7 @@ export function createDirector(lab) {
     // The take fills the window (the recorder's 16:9), not the view beside the panel.
     const wasFull = await lab.fullFrame(true);
     const out = compositor(opts);
-    base = (lab.stressOn ? lab.stress : lab.renderer).orbit;
+    base = (lab.stressOn ? lab.stress : lab.renderer).orbitState;
     let caption = '', spin = 0, camAt = null;
     // Each video frame's counters (`lab.counters()`), for the take check (record-takes --check).
     const log = [];
@@ -230,7 +230,7 @@ export function createDirector(lab) {
       await lab.pause();
       const log = shots, end = tick(), before = await lab.summary();
       const view = () => lab.stressOn ? lab.stress : lab.renderer;
-      const [yaw, pitch, dist, ...target] = view().orbit;
+      const [yaw, pitch, dist, ...target] = view().orbitState;
       const hz = tickHz();
       const from = Math.max(0, log.at(-1).tick - Math.round(lead * hz));
       const until = Math.min(end, from + Math.round(span * hz));

@@ -77,7 +77,7 @@ const view={
  fire:()=>showcase_fire(),
  shootRay:(o,d)=>showcase_shoot_ray(new Float64Array(o),new Float64Array(d)),
  setOrbit:(...a)=>renderer.setOrbit(...a),
- get orbit(){return renderer.orbit},
+ get orbitState(){return renderer.orbitState},
 };
 const director=createDirector({
  stressOn:true,stress:view,get renderer(){return renderer},get scene(){return scene},canvas:()=>canvas,stepHz:()=>stats().frameHz,showBonds:()=>false,

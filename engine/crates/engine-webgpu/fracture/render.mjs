@@ -64,7 +64,8 @@ struct O{@builtin(position)p:vec4f,@location(0)c:vec4f};
  aimAt:(u,v)=>shotAt(u,v),
  // The orbit camera (scripted takes): [yaw, pitch, distance, tx, ty, tz]; a target is optional.
  setOrbit(yaw,pitch,distance,target=[]){orbit.setOrbit(yaw,pitch,distance,new Float64Array(target));input.modeChanged()},
- get orbit(){return [...orbit.orbitState()]},
+ // (Not `orbit`: that is the drag, below.)
+ get orbitState(){return [...orbit.orbitState()]},
  // Line-list vertices outlining the guidance zones (empty: none).
  setZones(vertices){zones=stream(vertices)},
  // Trail segments for the next frames (8 floats per vertex: xyz, pad, rgba).

@@ -50,7 +50,7 @@ export async function createStressMode(canvas,onShot=()=>{}){
   async frameSteps(steps){fit();if(!await frameSteps(steps>>>0))throw new Error(stress_error());drawDust()},
   // The orbit camera: [yaw, pitch, distance, tx, ty, tz] (lab frame); a target is optional.
   setOrbit(yaw,pitch,distance,target=[]){stress_set_orbit(yaw,pitch,distance,new Float64Array(target))},
-  get orbit(){return [...stress_orbit_state()]},
+  get orbitState(){return [...stress_orbit_state()]},
   // A shot along a lab-frame ray (camera independent: replays and takes).
   // The shot ray through a viewport point (u, v in 0..1): {origin, direction}, or null.
   aim(u,v){const r=stress_aim(u,v);return r.length===6?{origin:[...r.subarray(0,3)],direction:[...r.subarray(3)]}:null},
