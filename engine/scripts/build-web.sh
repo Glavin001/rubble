@@ -173,6 +173,17 @@ fi
 
 os="$(uname -s)"
 arch="$(uname -m)"
+# fetch_tgz URL DIR: download a release archive and unpack it into DIR. To a file first,
+# with retries: GitHub's release downloads fail now and then (an HTTP 618 failed a Vercel
+# build, 2026-12-01), and a retry cannot restart a stream tar has half read.
+fetch_tgz() {
+  local tgz
+  tgz="$(mktemp)"
+  curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 -o "$tgz" "$1"
+  mkdir -p "$2"
+  tar -xzf "$tgz" -C "$2"
+  rm -f "$tgz"
+}
 
 # slangc: Slang → SPIR-V for wgsl_export (and the build scripts of the WebGPU crates).
 # The site part compiles neither kernels nor wasm.
@@ -193,8 +204,7 @@ if { part kernels || part world || part stress; } && ! command -v wasm-pack >/de
   if [[ ! -x "$TOOLS/$name/wasm-pack" ]]; then
     echo "==> Downloading $name"
     mkdir -p "$TOOLS"
-    curl -fsSL "https://github.com/wasm-bindgen/wasm-pack/releases/download/v$WASM_PACK_VERSION/$name.tar.gz" \
-      | tar -xz -C "$TOOLS"
+    fetch_tgz "https://github.com/wasm-bindgen/wasm-pack/releases/download/v$WASM_PACK_VERSION/$name.tar.gz" "$TOOLS"
   fi
   export PATH="$TOOLS/$name:$PATH"
 fi
@@ -217,8 +227,7 @@ if part world || part stress; then
   if [[ ! -x "$WASM_OPT" ]]; then
     echo "==> Downloading Binaryen $BINARYEN_VERSION"
     mkdir -p "$TOOLS"
-    curl -fsSL "https://github.com/WebAssembly/binaryen/releases/download/version_$BINARYEN_VERSION/binaryen-version_$BINARYEN_VERSION-$binaryen_target.tar.gz" \
-      | tar -xz -C "$TOOLS"
+    fetch_tgz "https://github.com/WebAssembly/binaryen/releases/download/version_$BINARYEN_VERSION/binaryen-version_$BINARYEN_VERSION-$binaryen_target.tar.gz" "$TOOLS"
   fi
 fi
 
