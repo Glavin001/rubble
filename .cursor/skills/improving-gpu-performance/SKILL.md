@@ -30,8 +30,12 @@ Run GPU jobs by `gpu-safe-runs`. This skill is the loop between them.
   - Native Metal is always unsplit. wgpu and CUDA are unsplit unless `RUBBLE_GROUP_SPLIT`
     is set. The lab and its fixtures run split.
 - **A gate only sees its own path.** The scenario matrix replays lab fixtures (split), so
-  it cannot catch an unsplit regression. Also time `explicit_bench` (both native hosts)
-  and `metal_profile` rows.
+  it cannot catch an unsplit regression. Give the switch a second A/B name that turns the
+  split paths off on both halves (e.g. `solo_unsplit` beside `solo`, in the wgpu host's
+  `set_named_switch` and CUDA's `explicit_replay`), so that `fast-check.sh` and the
+  matrix replay the same fixtures unsplit. CUDA's `explicit_ab` builds its own fleets
+  unsplit (`--a env.RUBBLE_X=0 --b env.RUBBLE_X=1`). Also time `explicit_bench` (both
+  native hosts) and `metal_profile` rows.
 
 ## 3. Change, losslessly and switched
 - **Same results, less work.** Never drop work, contacts or iterations (`AGENTS.md`).
