@@ -209,6 +209,8 @@ uint splitMemberHead(uint v, uint lane, uint s, uint phase, out MemberTail t)
         // dispatch; uniform.)
         splitDrive(v, lane, s, driveOn, s > 0u && splitWheelsAheadOn());
     }
+    // (The members' wide frame: the rest of the step is the wide passes'; splitMwRest.)
+    if (mwOn()) return 0u;
     // Every member on the whole of its workgroup with the one member step
     // (contactMemberStep), whatever the group's size: the same results as a small
     // group's partitioned step in the groups' own workgroup (contactMembersStepAt, which
@@ -712,11 +714,40 @@ void memberRestEnd(uint v, uint lane)
 }
 #endif
 
+#ifdef EB_SELF_SPLIT
+// Every vehicle's own step on the wide passes (mwOn: explicit_plan::members_wide, §8.67).
+// The vehicles' dispatches of the self split stay in the frame and run what of a member's
+// step the wide passes do not, at the call sites they have: step s's (copy s) the
+// coupling's and the wheels' part at the step's start (splitMemberHead up to its node
+// phase: the members' partition of lanes, a large group's integration without its
+// reactions, the wheels whole), and the members' rest dispatch (a step's SPLIT_LEVELS
+// copy) the vehicle's contact offsets at its step's end (MT_STEPPED here), before the
+// step's contact pass reads them. Every vehicle is a group's member there (no vehicle
+// sleep); a vehicle in no group is not stepped, as by splitMemberHead.
+uint splitMwRest(uint v, uint lane, uint s, out MemberTail t)
+{
+    t = (MemberTail)0;
+    t.v = v;
+    t.s = s;
+    if (s >= gP.steps) return 0u;
+    uint4 fl = v < gP.vehicles ? gMisc[vvRec(v, VV_FLAGS)] : uint4(0u, 0u, 0u, 0u);
+    uint4 G = fl.y != 0u ? gMisc[gP.vvGroups + fl.z] : uint4(0u, 0u, 0u, 0u);
+    uint k = splitUniform(lane, v < gP.vehicles ? G.y : 0u);
+    if (k == 0u) return 0u;
+    t.stepBase = gMisc[vvMember(G.x, 0u)].w;
+    return MT_STEPPED;
+}
+#endif
+
 #ifdef EB_SOLO_STEP
 [shader("compute")]
 [numthreads(EB_LANES, 1, 1)]
 void explicit_beams_split_member(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
 {
+#ifdef EB_SELF_SPLIT
+    // (The members' wide frame, mwOn: no second row, the wheels ahead are not taken.)
+    if (mwOn() && gid.y != 0u) return ebLoopCapFlush();
+#endif
     // (A second row of workgroups: the self split rest dispatch's wheels ahead,
     // PERF_SPLIT_WHEELS_AHEAD; nothing in any other dispatch of these arguments.)
 #ifdef EB_SELF_SPLIT
@@ -753,7 +784,9 @@ void explicit_beams_split_member(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThr
     MemberTail t;
     uint how;
 #ifdef EB_SELF_SPLIT
-    if (rest)
+    if (rest && mwOn())
+        how = splitMwRest(vid.x, lid.x, gP.pad2 & SPLIT_STEP, t);
+    else if (rest)
         how = memberRestStepHead(vid.x, lid.x, gP.pad2 & SPLIT_STEP, t);
     else
 #endif

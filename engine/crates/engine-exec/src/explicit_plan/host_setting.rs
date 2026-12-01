@@ -24,6 +24,20 @@ pub fn set_vv_wide(on: Option<bool>) {
     VV_WIDE.store(on.map_or(0, |on| 1 + u8::from(on)), Relaxed);
 }
 
+static MEMBERS_WIDE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// A host asked for [`crate::explicit_plan::PERF_MEMBERS_WIDE`] (a page's perf flags):
+/// a browser host then lists the modules it takes ([`members_wide`]).
+pub fn set_members_wide(on: bool) {
+    MEMBERS_WIDE.store(on, Relaxed);
+}
+
+/// Whether a host's fleets may take [`crate::explicit_plan::PERF_MEMBERS_WIDE`]'s frames:
+/// a host asked for it, or the start flags (`RUBBLE_PERF_FLAGS`) hold it.
+pub fn members_wide() -> bool {
+    MEMBERS_WIDE.load(Relaxed) || crate::explicit_plan::perf_flags_default() & crate::explicit_plan::PERF_MEMBERS_WIDE != 0
+}
+
 /// The parts of surface contact on the fast schedules a host asked for, or the
 /// variable's (`1`: both, `0`: neither); `None`: neither says.
 pub fn surface_fast() -> Option<u8> {

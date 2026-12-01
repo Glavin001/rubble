@@ -4175,6 +4175,7 @@ impl ExplicitBeamsGpu {
         self.wide_list_frame.set(frame.kind.wide_list);
         self.level_slots.set(frame.kind.level_slots);
         self.vv_seen.used.set(frame.kind.vv_wide);
+        self.vv_seen.members.set(frame.kind.members_wide);
         self.queue.write_buffer(&self.params, 0, &frame.params);
         frame
     }

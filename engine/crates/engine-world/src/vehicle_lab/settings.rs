@@ -82,6 +82,7 @@ impl LabOptions {
         use engine_exec::explicit_plan::schedule::host_setting;
         host_setting::set_surface_fast(self.surface_fast);
         host_setting::set_vv_wide(self.vv_wide);
+        host_setting::set_members_wide(self.members_wide);
     }
 }
 

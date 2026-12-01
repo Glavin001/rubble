@@ -39,6 +39,8 @@ mod contact_error;
 pub use contact_error::contact_error;
 pub use edge::{PERF_FLEET_FAMILY, PERF_LEVELS_ONCE_OFFSETS};
 pub mod vv_wide;
+pub mod members_wide;
+pub use members_wide::PERF_MEMBERS_WIDE;
 
 use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitKind, StaticShape};
 use glam::Vec3;
@@ -2739,7 +2741,7 @@ impl ExplicitUpload {
         ];
         let mut words: [u32; PARAM_WORDS] = std::array::from_fn(|i| words.get(i).copied().unwrap_or(0));
         let flags = edge::contact_flags(perf_flags_default(), any_edge, any_offset);
-        (words[W_PERF_FLAGS], words[W_BEAM_ORDER + 1]) = (flags & !PERF_FLEET_WALK_BOX, (flags & PERF_FLEET_WALK_BOX) << 1);
+        (words[W_PERF_FLAGS], words[W_BEAM_ORDER + 1]) = (flags & !(PERF_FLEET_WALK_BOX | PERF_MEMBERS_WIDE), (flags & PERF_FLEET_WALK_BOX) << 1);
         words[W_VV_SCRATCH] = vv_scratch;
         words[W_VV_SCRATCH_OFF] = vv_scratch_off;
         words[W_VV_TRI_PAIRS] = vv_tri_pairs;
@@ -2955,6 +2957,7 @@ pub struct FramePlanner {
     vv_wide: bool,
     vv_seen: Option<u32>,
     levels_once_offsets: bool, // (PERF_LEVELS_ONCE_OFFSETS: outside the words)
+    members_wide: bool, // (PERF_MEMBERS_WIDE: outside the words)
     /// Continuous contact (the split path's members in two halves) and its response ([`continuous::CcMode`]).
     pub continuous: continuous::CcMode,
 }
@@ -2985,6 +2988,7 @@ impl FramePlanner {
             vv_wide: false,
             vv_seen: None,
             levels_once_offsets: perf_flags_default() & PERF_LEVELS_ONCE_OFFSETS != 0,
+            members_wide: perf_flags_default() & PERF_MEMBERS_WIDE != 0,
             continuous: Default::default(),
         }
     }
@@ -3105,15 +3109,17 @@ impl FramePlanner {
     /// bit for bit either way).
     pub fn set_perf_flags(&mut self, flags: u32) {
         self.levels_once_offsets = flags & PERF_LEVELS_ONCE_OFFSETS != 0;
+        self.members_wide = flags & PERF_MEMBERS_WIDE != 0;
         let flags = edge::contact_flags(flags, self.words[W_EDGE] != 0, self.words[W_OFFSET] != 0);
         // (PERF_KEEP_TRACK_REST is the host's to set, frame by frame.)
-        self.words[W_PERF_FLAGS] = flags & !(PERF_KEEP_TRACK_REST | PERF_FLEET_WALK_BOX);
+        self.words[W_PERF_FLAGS] = flags & !(PERF_KEEP_TRACK_REST | PERF_FLEET_WALK_BOX | PERF_MEMBERS_WIDE);
         self.words[W_BEAM_ORDER + 1] = (self.words[W_BEAM_ORDER + 1] & !(PERF_FLEET_WALK_BOX << 1)) | (flags & PERF_FLEET_WALK_BOX) << 1;
     }
 
     pub fn perf_flags(&self) -> u32 {
         let once_offsets = if self.levels_once_offsets { PERF_LEVELS_ONCE_OFFSETS } else { 0 };
-        self.words[W_PERF_FLAGS] | (self.words[W_BEAM_ORDER + 1] >> 1 & PERF_FLEET_WALK_BOX) | once_offsets
+        let mw = if self.members_wide { PERF_MEMBERS_WIDE } else { 0 };
+        self.words[W_PERF_FLAGS] | (self.words[W_BEAM_ORDER + 1] >> 1 & PERF_FLEET_WALK_BOX) | once_offsets | mw
     }
 
     pub fn set_ablation2(&mut self, mask: u32) {

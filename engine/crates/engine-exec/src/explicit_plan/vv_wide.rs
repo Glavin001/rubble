@@ -114,7 +114,8 @@ pub fn gated_slot(offset: u64) -> WideSlot {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WideOp {
     /// The gate, one thread, on parameter copy `mode`: 0 the slots from the contact
-    /// plan's group count; 1 the self split's arguments zeroed, 2 the surface pass's (a
+    /// plan's group count (3: the wide passes' counts whatever the plan holds,
+    /// [`super::members_wide`]); 1 the self split's arguments zeroed, 2 the surface pass's (a
     /// frame's start, where the wide frame's walk, pairs and surface launches are not
     /// today's path's own: in a frame with a group nothing else clears them).
     Gate { mode: u32 },
@@ -396,7 +397,12 @@ pub(super) fn launch(op: &WideOp, aero: bool, lanes: u32) -> SplitLaunch {
             entry: VV_GATE.1,
             copy: mode,
             grid: Grid::Groups(1),
-            binding10: Some([ArgBuf::Plan, ArgBuf::SelfSplit, ArgBuf::Surf][mode as usize]),
+            // (Mode 3, the members' frame: the wide passes' counts, from the plan's binding.)
+            binding10: Some(match mode {
+                1 => ArgBuf::SelfSplit,
+                2 => ArgBuf::Surf,
+                _ => ArgBuf::Plan,
+            }),
             binding11: Some(ArgBuf::Wide),
         },
         WideOp::Pass { kind, copy, slot } => l(pass_module(kind), copy, slot, None),

@@ -75,19 +75,23 @@ void vwPlan(uint slot, uint w, uint old)
 // step before, which gets no workgroup in a frame with a group. Zeroing every slot at a
 // frame's start changes nothing for a frame that writes them: the first step's is clear
 // then already and each later one is cleared before its step.)
+//   3  binding 10 the contact plan's arguments: every vehicle's own step on the wide
+//      passes whatever the plan holds (explicit_plan::members_wide, §8.67): the wide
+//      passes' counts; the other slots as in a frame with a group (that schedule sizes
+//      its split group path dispatches from the plan's arguments, not from these).
 [shader("compute")]
 [numthreads(64, 1, 1)]
 void explicit_vv_gate(uint3 id : SV_DispatchThreadID)
 {
     uint mode = gP.pad2;
-    if (mode != 0u)
+    if (mode == 1u || mode == 2u)
     {
         // (A thread a word: no loop.)
         if (id.x < (mode == 1u ? VW_CLEAR_SELF : VW_CLEAR_SURF)) gArgs[id.x] = 0u;
         return;
     }
     uint multi = gArgs[15] != 0u ? gArgs[15] - 1u : gArgs[3];
-    uint wide = multi == 0u ? 1u : 0u;
+    uint wide = mode == 3u || multi == 0u ? 1u : 0u;
     // (Slot VW_GROUPS + k on thread k: the plan's words 16, 20, 24, 32, 36, 44.)
     if (id.x < 6u) vwPlan(VW_GROUPS + id.x, id.x < 3u ? 16u + 4u * id.x : (id.x < 5u ? 20u + 4u * id.x : 44u), 1u - wide);
     if (id.x != 0u) return;
@@ -126,6 +130,12 @@ void wideVvBounds(uint gi, uint v, float3 origin)
 [numthreads(256, 1, 1)]
 void explicit_beams_wide_nodes_vv(uint3 id : SV_DispatchThreadID, uint3 lid : SV_GroupThreadID)
 {
+    // (Every vehicle a group's member, its own step here: the members' box, mwNodes.)
+    if (mwOn())
+    {
+        mwNodes(id, lid);
+        return;
+    }
     uint i = id.x;
     if (i < gP.totalNodes && !(gP.retireBase != 0u && nodeRetired(i)))
     {
@@ -135,13 +145,74 @@ void explicit_beams_wide_nodes_vv(uint3 id : SV_DispatchThreadID, uint3 lid : SV
     explicit_beams_wide_nodes(id, lid);
 }
 
+// --- Every vehicle's own step on the wide passes under vehicle contact (mwOn; §8.67) ---
+// With vehicle contact every vehicle is a member of a contact group (one without partners
+// a group of its own), its step a workgroup of its own (contactMemberStep). In a frame of
+// explicit_plan::members_wide the members' steps run on the wide passes instead: what a
+// member's step runs that a wide step does not is here, each item on the same values.
+// The member's contact box of the step (memberBox): node i's position after its update
+// into this parity's keys, out past its largest contact offset, and the frame bounds
+// check of it; a vehicle's first node also clears the other parity's keys for the next
+// step. memberBox takes the minimum and maximum over a lane's nodes and then steps them
+// out by the offset: each node stepped out alone gives the same keys (a float
+// subtraction is monotone, so the smallest stepped-out value is the stepped-out
+// smallest), and the check fails for a lane's box exactly when it fails for one of its
+// nodes. The keys are atomic minima and maxima, the report an atomic maximum: any order.
+void mwBox(uint i, uint v, uint nodeOff, float3 origin, uint parity, bool clear)
+{
+    if (clear && nodeOff == i)
+    {
+        uint other = vvBoxKey(v, parity ^ 1u);
+        for (uint k = 0u; k < 6u; k++) gAcc[other + k].store(k < 3u ? VV_INT_MAX : VV_INT_MIN);
+    }
+    float3 x = nf3(origin + gNodes[i * 3u].xyz);
+    float om = contactOffMax(v);
+    float3 lo = x - float3(om, om, om);
+    float3 hi = x + float3(om, om, om);
+    uint key = vvBoxKey(v, parity);
+    gAcc[key].min(vvKey(lo.x));
+    gAcc[key + 1u].min(vvKey(lo.y));
+    gAcc[key + 2u].min(vvKey(lo.z));
+    gAcc[key + 3u].max(vvKey(hi.x));
+    gAcc[key + 4u].max(vvKey(hi.y));
+    gAcc[key + 5u].max(vvKey(hi.z));
+    if (any(lo < asfloat(gMisc[vvRec(v, VV_ALLOWED_LO)].xyz)) || any(hi > asfloat(gMisc[vvRec(v, VV_ALLOWED_HI)].xyz)))
+        vvReportOutside(v);
+}
+// The node pass, then each node's box (no solo bounds check: a member's is the box's).
+void mwNodes(uint3 id, uint3 lid)
+{
+    explicit_beams_wide_nodes(id, lid);
+    uint i = id.x;
+    if (i >= gP.totalNodes) return;
+    uint v = gStatic[gP.nodeInfoBase + i].w;
+    uint4 misc = gVt.rec[WIDE_MAX_VEHICLES * 4u + v];
+    mwBox(i, v, gVt.rec[v * 4u].x, asfloat(misc.xyz), (misc.w + wideStep()) & 1u, true);
+}
+// With centred damping, after the centred nodes' pass: a centred vehicle's box again
+// (memberBox after centredPhase: the union of both boxes in the keys).
+void mwCentredBox(uint i)
+{
+    if (i >= gP.totalNodes || gP.centredDv == 0u) return;
+    uint v = gStatic[gP.nodeInfoBase + i].w;
+    if ((gVt.rec[v * 4u + 3u].x & FLAG_CENTRED) == 0u) return;
+    uint4 misc = gVt.rec[WIDE_MAX_VEHICLES * 4u + v];
+    mwBox(i, v, gVt.rec[v * 4u].x, asfloat(misc.xyz), (misc.w + wideStep()) & 1u, false);
+}
+
 // explicit_beams_wide_close with the frame's last bounds check: every node of the
 // vehicle at the last step's position (the solo frame's end, retired nodes included),
-// on the vehicle's thread.
+// on the vehicle's thread. (With mwOn: no frame end here, the groups' end runs it; this
+// module is the centred nodes' box pass, a thread a node, mwCentredBox.)
 [shader("compute")]
 [numthreads(256, 1, 1)]
 void explicit_beams_wide_close_vv(uint3 id : SV_DispatchThreadID)
 {
+    if (mwOn())
+    {
+        mwCentredBox(id.x);
+        return ebLoopCapFlush();
+    }
     uint v = id.x;
     if (v < gP.vehicles)
     {

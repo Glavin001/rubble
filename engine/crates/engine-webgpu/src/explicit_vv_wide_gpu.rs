@@ -33,7 +33,9 @@ pub(super) fn default_on(vehicles: usize) -> bool {
 /// module it launches, plan::vv_wide's gate on them). Only beside the wide passes.
 pub(super) fn push_specs(specs: &mut Vec<crate::ComputeSpec>, vehicles: usize, u: &dyn Fn(&str) -> String) {
     let wide_listed = specs.iter().any(|s| s.module == plan::WIDE_PASSES[0]);
-    if vehicles > 1 && wide_listed && plan::vv_wide::vv_wide_default(default_on(vehicles)) {
+    // (Also for every vehicle's own step on the wide passes, plan::members_wide: the
+    // same three modules.)
+    if vehicles > 1 && wide_listed && surface_gpu::schedule_defaults(vehicles).1 {
         for ((module, entry), layout) in [
             (plan::VV_GATE, fleet_args_entries()),
             (plan::VV_WIDE_NODES, wide_entries()),
@@ -54,7 +56,7 @@ pub(super) struct VvWide {
     /// groups by mode, made at first use: binding 10 the contact plan's arguments, the
     /// self split's, the surface pass's; binding 11 the gate's buffer.
     layout: wgpu::BindGroupLayout,
-    binds: [std::sync::OnceLock<wgpu::BindGroup>; 3],
+    binds: [std::sync::OnceLock<wgpu::BindGroup>; 4],
     /// The gate's buffer ([`schedule::ArgBuf::Wide`]): storage at the gate's binding 11,
     /// the indirect arguments of the launches it sizes.
     args: wgpu::Buffer,
@@ -119,10 +121,11 @@ impl ExplicitBeamsGpu {
     fn vv_gate_bind(&self, mode: u32) -> &wgpu::BindGroup {
         let v = self.vv_wide_pipes();
         v.binds[mode as usize].get_or_init(|| {
+            // (Mode 3, the members' frame: the plan's arguments as mode 0.)
             let first = match mode {
-                0 => &self.contact.args,
                 1 => &self.self_split_pipes().args,
-                _ => self.split_pipes().args(),
+                2 => self.split_pipes().args(),
+                _ => &self.contact.args,
             };
             let mut entries: Vec<wgpu::BindGroupEntry> = (0..9)
                 .map(|i| wgpu::BindGroupEntry {
@@ -208,6 +211,9 @@ pub(super) struct Seen {
     age: std::cell::Cell<u32>,
     /// Whether the last frame held the wide schedule ([`ExplicitBeamsGpu::vv_wide_used`]).
     pub(super) used: std::cell::Cell<bool>,
+    /// Whether the last frame ran every vehicle's own step on the wide passes
+    /// ([`ExplicitBeamsGpu::members_wide_used`]).
+    pub(super) members: std::cell::Cell<bool>,
 }
 
 impl ExplicitBeamsGpu {
@@ -252,6 +258,13 @@ impl ExplicitBeamsGpu {
     #[doc(hidden)]
     pub fn vv_wide_used(&self) -> bool {
         self.vv_seen.used.get()
+    }
+
+    /// Whether the last frame ran every vehicle's own step on the wide passes
+    /// (`plan::members_wide`; tests: the path was taken).
+    #[doc(hidden)]
+    pub fn members_wide_used(&self) -> bool {
+        self.vv_seen.members.get()
     }
 
     /// Tests: the contact plan's group count as if read back

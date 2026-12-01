@@ -176,6 +176,9 @@ void explicit_beams_wide_list(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThread
     uint4 misc = gMisc[v];
     float3 origin = asfloat(misc.xyz);
     uint parity = (misc.w + s) & 1u;
+    // (A group member's step on the wide passes, mwOn: a pending reset of its triangles'
+    // throttles, read by every lane before lane 0 clears it below, as contactMemberStep.)
+    bool pending = mwOn() && s > 0u && gMisc[vvRec(v, VV_FLAGS)].w != 0u;
     if (lane == 0u)
     {
         gsHit = 0u;
@@ -226,6 +229,11 @@ void explicit_beams_wide_list(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThread
         for (uint t = lane, tStop = EB_END(101, t, triCount, LANES); t < tStop; t += LANES)
         {
             int w = s > 0u ? triangleFinish(triOff + t) : asint(gMisc[gP.vehicles + triOff + t].x);
+            if (pending)
+            {
+                w = 0;
+                gMisc[gP.vehicles + triOff + t].x = 0u;
+            }
             if (triCount <= TRI_LIST && w <= 0) gsTested[gsTestedCount[parity].add(1u)] = t;
         }
     }
@@ -238,6 +246,7 @@ void explicit_beams_wide_list(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThread
         gsUniformOpen = 0u;
     }
     sync();
+    if (lane == 0u && pending) gMisc[vvRec(v, VV_FLAGS)].w = 0u;
     if (aheadFold) cplFoldC(v, lane, LANES, s + 1u, cBody, cC0, cQ, cC2, cW);
     if (aheadDrive) driveAheadPart(drvC, drvHas, drvApart, LANES - 1u - lane, 1u, misc.w + s + 1u);
     if (lane == 0u)

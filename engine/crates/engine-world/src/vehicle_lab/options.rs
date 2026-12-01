@@ -39,6 +39,7 @@ impl Default for LabOptions {
             wheels_hit_bodies: false,
             surface_fast: None,
             vv_wide: None,
+            members_wide: false,
         }
     }
 }

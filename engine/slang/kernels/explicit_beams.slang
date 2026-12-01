@@ -422,6 +422,10 @@ groupshared uint gsBlk[GRID_BLOCKS];
 #else
 #define EB_A2(b) false
 #endif
+// Vehicle contact with every vehicle's own step on the wide passes (explicit_plan's
+// members_wide, PERF_MEMBERS_WIDE): bit 29 of the word after the beam order, set in every
+// parameter copy of such a frame (vehicle-perf-first-principles.md §8.67).
+bool mwOn() { return (gP.beamOrderPad0 & 0x20000000u) != 0u; }
 // Storage writes visible to the whole workgroup.
 void sync()
 {

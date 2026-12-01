@@ -356,6 +356,9 @@ pub struct FrameKind {
     /// The split group path with the wide frame for a plan without a group
     /// ([`super::vv_wide`]).
     pub vv_wide: bool,
+    /// Self split with vehicle contact, every vehicle's own step on the wide passes
+    /// ([`super::members_wide`]).
+    pub members_wide: bool,
 }
 
 impl FrameKind {
@@ -599,7 +602,8 @@ pub fn fleet_flags(planner: &FramePlanner, sw: &Switches, vv: bool) -> u32 {
         && ["fleetfront", "fleetplan", "fleetpost", "fleetlevels"]
             .iter()
             .all(|w| (sw.ready)(&split_module_name(w, sw.aero, sw.lanes)));
-    let mut flags = planner.perf_flags();
+    // (PERF_MEMBERS_WIDE: the host's alone; these copies' bits 27.. are the level slots'.)
+    let mut flags = planner.perf_flags() & !super::PERF_MEMBERS_WIDE;
     if !ok {
         flags &= !PERF_FLEET_STATE;
     }
@@ -834,7 +838,7 @@ pub fn group_split_ops(planner: &FramePlanner, sw: &Switches, kind: &FrameKind, 
     // last the solo vehicles' last rest and frame end), each step's walk and pairs
     // over the solo vehicles (explicit_beams_selfsplit.slang), then the groups.
     let slots = kind.level_slots;
-    let fleet = fleet_flags(planner, sw, vv);
+    let fleet = fleet_flags(planner, sw, vv && !kind.members_wide);
     // Raycast wheels on each other (Switches::wheels_bodies): before each step's members,
     // the last step's reactions and this step's rays; after the last step the reactions.
     let wheels = sw.wheels_bodies;
@@ -966,6 +970,19 @@ pub fn frame(planner: &mut FramePlanner, sw: &Switches, steps: u32) -> Frame {
 }
 
 
+/// The perf flags of a split group frame's step copies (0 ..= steps): the wide frame's,
+/// the members' wide frame's, or today's ([`super::vv_wide::step_flags`],
+/// [`super::members_wide::step_flags`]).
+fn step_copies_flags(planner: &FramePlanner, sw: &Switches, kind: &FrameKind, steps: u32, bytes: &mut [u8]) {
+    let stride = PARAM_STRIDE as usize;
+    let at = 4 * W_PERF_FLAGS;
+    for k in 0..=steps as usize {
+        let w = u32::from_le_bytes(bytes[stride * k + at..stride * k + at + 4].try_into().unwrap());
+        let w = if kind.members_wide { super::members_wide::step_flags(w) } else { super::vv_wide::step_flags(planner, sw, kind, w) };
+        bytes[stride * k + at..stride * k + at + 4].copy_from_slice(&w.to_le_bytes());
+    }
+}
+
 fn frame_with(planner: &mut FramePlanner, sw: &Switches, steps: u32) -> Frame {
     let mut bytes = planner.write_params(steps);
     let mut cmds = planner.commands(steps, sw.wide_allowed);
@@ -976,7 +993,8 @@ fn frame_with(planner: &mut FramePlanner, sw: &Switches, steps: u32) -> Frame {
     kind.self_split_vv = vv;
     let group = vv || group_split_on(planner, sw, steps);
     super::edge::edge_frame_check(planner, sw, group, steps);
-    kind.vv_wide = group && super::vv_wide::on(planner, sw, steps, vv);
+    kind.members_wide = group && super::members_wide::on(planner, sw, steps, vv);
+    kind.vv_wide = group && !kind.members_wide && super::vv_wide::on(planner, sw, steps, vv);
     // Vehicle sleep's awake-indexed dispatch on a split path (a step a dispatch): the
     // kernel's sleepPad0 = 2 in every copy. The awake list's kernel then also wakes
     // the sleeping members of a group with an awake member and writes the split
@@ -1011,15 +1029,7 @@ fn frame_with(planner: &mut FramePlanner, sw: &Switches, steps: u32) -> Frame {
         // (The steps' copies without PERF_HIT_SLOT_MAP too: on this path bit 27 is the
         // level slots' (lvSlots, read by the groups' pass at copy s without the tests
         // split); the map is the wide hits kernel's alone, the same results either way.)
-        {
-            let stride = PARAM_STRIDE as usize;
-            let at = 4 * W_PERF_FLAGS;
-            for k in 0..=steps as usize {
-                let w = u32::from_le_bytes(bytes[stride * k + at..stride * k + at + 4].try_into().unwrap());
-                let w = super::vv_wide::step_flags(planner, sw, &kind, w);
-                bytes[stride * k + at..stride * k + at + 4].copy_from_slice(&w.to_le_bytes());
-            }
-        }
+        step_copies_flags(planner, sw, &kind, steps, &mut bytes);
         // Copy steps + 1: the groups' frame start (the kernel's SPLIT_BEGIN); with the
         // tests split, copy steps + 2 + s step s's second phase (SPLIT_LEVELS) and copy
         // 2 steps + 2 + s its first group dispatch and walk (SPLIT_TESTS). The
@@ -1034,7 +1044,9 @@ fn frame_with(planner: &mut FramePlanner, sw: &Switches, steps: u32) -> Frame {
         bytes.resize((PARAM_STRIDE * u64::from(steps + 1 + extra + lv)) as usize, 0);
         // The owners' state by vehicle only where its dispatches and regions are (the
         // groups' dispatches' copies carry the flags that hold this frame).
-        let flags = fleet_flags_for(planner, sw, vv, slots);
+        // (The members' rest tracks no kept candidates when the wide passes run the
+        // members' steps: the scans' dispatch does.)
+        let flags = fleet_flags_for(planner, sw, vv && !kind.members_wide, slots);
         // (The kept candidates' tracking in the members' rest: the steps' copies, which
         // the scans and the first plan read, say so too.)
         if flags & PERF_KEEP_TRACK_REST != 0 {
@@ -1073,6 +1085,9 @@ fn frame_with(planner: &mut FramePlanner, sw: &Switches, steps: u32) -> Frame {
             put(base + 4 * slots + 2, SPLIT_LV | LV_END << 8 | slots);
         }
         super::continuous::copies(planner, sw, &kind, steps, &mut bytes);
+        if kind.members_wide {
+            super::members_wide::mark(&mut bytes);
+        }
         bytes
     } else {
         let used = cmds
@@ -1156,7 +1171,8 @@ fn frame_with(planner: &mut FramePlanner, sw: &Switches, steps: u32) -> Frame {
     if group {
         let unit = cmds.len() as u32;
         let label = if vv { "explicit self split groups" } else { "explicit split groups" };
-        for op in super::vv_wide::ops(planner, sw, &kind, steps) {
+        let ops = if kind.members_wide { super::members_wide::ops(planner, sw, &kind, steps) } else { super::vv_wide::ops(planner, sw, &kind, steps) };
+        for op in ops {
             match op {
                 Op::Group(GroupOp::SelfWalk { .. }) if sw.self_split_skip & 1 != 0 => continue,
                 Op::Group(GroupOp::SelfPairs { .. }) if sw.self_split_skip & 2 != 0 => continue,

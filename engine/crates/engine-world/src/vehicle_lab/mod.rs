@@ -194,6 +194,9 @@ pub struct LabOptions {
     /// page asks (`None`: the host's default; [`settings`]). Live (`{ surfaceFast, vvWide }`).
     pub surface_fast: Option<u8>,
     pub vv_wide: Option<bool>,
+    /// The page's perf flags hold `PERF_MEMBERS_WIDE` (`perfFlags`): a browser host lists
+    /// that schedule's modules (`host_setting::set_members_wide`).
+    pub members_wide: bool,
 }
 
 /// The lab's debris time to live (`LabOptions::debris_ttl`).
@@ -308,6 +311,10 @@ impl LabOptions {
             wheels_hit_bodies: v.get("wheelsHitBodies").and_then(Value::as_bool).unwrap_or(d.wheels_hit_bodies),
             surface_fast: surface_fast_from(v.get("surfaceFast")).or(d.surface_fast),
             vv_wide: vv_wide_from(v.get("vvWide")).or(d.vv_wide),
+            members_wide: v
+                .get("perfFlags")
+                .and_then(Value::as_u64)
+                .map_or(d.members_wide, |n| n as u32 & engine_exec::explicit_plan::PERF_MEMBERS_WIDE != 0),
             debris_ttl: match v.get("debris") {
                 Some(x) if !x.is_null() => debris_ttl_from(x),
                 _ => d.debris_ttl,
@@ -3106,10 +3113,16 @@ impl Lab {
         // (ExplicitBeamsGpu::set_perf_flags, explicit_plan::PERF_*: the same results bit
         // for bit either way), from the next step.
         if let Some(n) = cmd.get("perfFlags").and_then(Value::as_u64) {
+            // (Every vehicle's own step on the wide passes, PERF_MEMBERS_WIDE: a browser
+            // host lists its modules once asked; `rebuild` when they were not listed.)
+            let mw = n as u32 & engine_exec::explicit_plan::PERF_MEMBERS_WIDE != 0;
+            engine_exec::explicit_plan::schedule::host_setting::set_members_wide(mw);
+            let mut rebuild = false;
             if let Some(x) = world.explicit_vehicles_mut() {
                 x.set_perf_flags(n as u32);
+                rebuild = !x.schedule_modules_listed();
             }
-            return Ok(json!({ "perfFlags": n }));
+            return Ok(json!({ "perfFlags": n, "rebuild": rebuild }));
         }
         // { pieceWindows: bool }: the coupling's window per piece (LabOptions::piece_windows).
         if let Some(on) = cmd.get("pieceWindows").and_then(Value::as_bool) {

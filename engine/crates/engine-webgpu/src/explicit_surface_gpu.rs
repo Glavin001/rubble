@@ -322,8 +322,12 @@ impl ExplicitBeamsGpu {
 /// compiled.
 /// The schedule switches' defaults as the host settings say now, for a fleet of
 /// `vehicles`: (surface contact on the fast schedules, vehicle contact's wide frames).
+/// (The second: the modules vehicle contact's wide frames take, also those of every
+/// vehicle's own step on the wide passes when a host asked for them,
+/// `host_setting::members_wide`.)
 pub(super) fn schedule_defaults(vehicles: usize) -> (bool, bool) {
-    (plan::schedule::surface_fast_default(), plan::vv_wide::vv_wide_default(vv_wide_gpu::default_on(vehicles)))
+    let vv = plan::vv_wide::vv_wide_default(vv_wide_gpu::default_on(vehicles)) || plan::schedule::host_setting::members_wide();
+    (plan::schedule::surface_fast_default(), vv)
 }
 
 pub(super) fn fast_specs(specs: &mut Vec<crate::ComputeSpec>, aero: bool, lanes: u32, several: bool, u: &dyn Fn(&str) -> String) {
