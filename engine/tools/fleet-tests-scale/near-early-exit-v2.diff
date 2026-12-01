@@ -1,0 +1,107 @@
+diff --git a/engine/crates/engine-exec/src/explicit_plan.rs b/engine/crates/engine-exec/src/explicit_plan.rs
+index 1cbcab687..e9cb79ef7 100644
+--- a/engine/crates/engine-exec/src/explicit_plan.rs
++++ b/engine/crates/engine-exec/src/explicit_plan.rs
+@@ -326,7 +326,7 @@ pub const fn fleet_next_words(nv: usize, pair_cap: usize, tris: usize) -> usize
+     // fleet's counters; the kept candidates' (fleet_keep_words); then the levels across
+     // the GPU's (flLvAt).
+     (nv + 1) + 6 * pair_cap + 5 * (nv + 1) + 6 * nv + tris + FLEET_CTL_WORDS + fleet_keep_words(nv, tris) + fleet_level_words(nv)
+-        + fleet_pile_words(nv)
++        + fleet_pile_words(nv, tris)
+ }
+ /// Words of [`W_VV_FLEET_NEXT`] the levels across the GPU take ([`PERF_FLEET_LEVELS`]), at
+ /// its end, after the kept candidates' (explicit_beams_fleet_levels.slang flLvAt): per
+diff --git a/engine/crates/engine-exec/src/explicit_plan/keep_pile.rs b/engine/crates/engine-exec/src/explicit_plan/keep_pile.rs
+index a9bc59878..c53a71c2e 100644
+--- a/engine/crates/engine-exec/src/explicit_plan/keep_pile.rs
++++ b/engine/crates/engine-exec/src/explicit_plan/keep_pile.rs
+@@ -31,12 +31,17 @@ pub(super) fn keep_pile_env() -> u32 {
+ 
+ /// Words of the fleet's gNext region after the levels' ([`PERF_FLEET_KEEP_PILE`], the kernel's fkCoverAt):
+ /// the epoch of the pile build that wrote it, then per vehicle a build's covered partners, a count and
+-/// [`vv_room`] entries. (At the region's end: a state
+-/// saved before them reads zeros there, a stale epoch, so its first pass with the switch builds.)
+-pub const fn fleet_pile_words(nv: usize) -> usize {
+-    1 + nv * (vv_room(nv) + 1)
++/// [`vv_room`] entries; then the walk near the points' (explicit_beams_fleet_near.slang fn*): per
++/// vehicle its 16³ cells' stamps. (At the region's end: a state saved before them reads zeros
++/// there, a stale epoch and no stamp, so its first pass with the switch builds.) (`_tris`: the
++/// fleet's triangles, for regions a triangle.)
++pub const fn fleet_pile_words(nv: usize, _tris: usize) -> usize {
++    1 + nv * (vv_room(nv) + 1) + nv * FLEET_NEAR_CELLS
+ }
+ 
++/// The kernel's FN_CELLS³: the cells of an owner's grid of its candidates' stamps.
++pub const FLEET_NEAR_CELLS: usize = 16 * 16 * 16;
++
+ impl FramePlanner {
+     /// [`PERF_FLEET_KEEP_PILE`] on or off, the other switches kept.
+     pub fn set_fleet_keep_pile(&mut self, on: bool) {
+diff --git a/engine/crates/engine-webgpu/src/explicit_beams_gpu.rs b/engine/crates/engine-webgpu/src/explicit_beams_gpu.rs
+index fb50c411c..a6c134554 100644
+--- a/engine/crates/engine-webgpu/src/explicit_beams_gpu.rs
++++ b/engine/crates/engine-webgpu/src/explicit_beams_gpu.rs
+@@ -3108,7 +3108,7 @@ impl ExplicitBeamsGpu {
+         }
+         let nv = self.layout.spans.len();
+         // (The kept candidates' region ends before the levels'.)
+-        let end = at + plan::fleet_next_words(nv, w[49] as usize, self.layout.total[2] as usize) - plan::fleet_level_words(nv) - plan::fleet_pile_words(nv);
++        let end = at + plan::fleet_next_words(nv, w[49] as usize, self.layout.total[2] as usize) - plan::fleet_level_words(nv) - plan::fleet_pile_words(nv, self.layout.total[2] as usize);
+         let ctl = end - plan::FLEET_CTL_WORDS;
+         let next: Vec<u32> = bytemuck::cast_slice(&self.read(&self.bufs[8])).to_vec();
+         // (FK_DEBUG=1: why a list is or is not kept, from the control words and the plan.)
+@@ -3178,7 +3178,7 @@ impl ExplicitBeamsGpu {
+         }
+         let nv = self.layout.spans.len();
+         // (The kept candidates' region ends before the levels'.)
+-        let end = at + plan::fleet_next_words(nv, w[49] as usize, self.layout.total[2] as usize) - plan::fleet_level_words(nv) - plan::fleet_pile_words(nv);
++        let end = at + plan::fleet_next_words(nv, w[49] as usize, self.layout.total[2] as usize) - plan::fleet_level_words(nv) - plan::fleet_pile_words(nv, self.layout.total[2] as usize);
+         let mean = end - plan::FLEET_CTL_WORDS - 6 * nv;
+         let origin = mean - 3 * nv;
+         let next: Vec<u32> = bytemuck::cast_slice(&self.read(&self.bufs[8])).to_vec();
+diff --git a/engine/slang/kernels/explicit_beams_fleet.slang b/engine/slang/kernels/explicit_beams_fleet.slang
+index 053544a7e..e46252e7c 100644
+--- a/engine/slang/kernels/explicit_beams_fleet.slang
++++ b/engine/slang/kernels/explicit_beams_fleet.slang
+@@ -313,6 +313,8 @@ void flPoint(uint vb, uint i)
+     float3 x = nf3(o + gNodes[h * 3u].xyz);
+     float3 vh3 = gNodes[h * 3u + 1u].xyz;
+     uint e1 = gNext[flAdjFirst(vb + 1u)];
++    // (The walk near the points, PERF_FLEET_KEEP_PILE: each candidate's cell stamped, fnMark.)
++    bool near = fnOn(fkMode());
+     for (uint e = gNext[flAdjFirst(vb)], eStop = EB_END(315, e, e1, 1u); e < eStop; e++)
+     {
+         uint d = gNext[flAdjAt(e)];
+@@ -334,6 +336,7 @@ void flPoint(uint vb, uint i)
+         uint b = gridBucket(int3(floor(E.xyz / vvGridCell(va))));
+         gNext[flRankAt(va) + ci] = b | (uint(gAcc[flGridCount(va) + b].add(1)) << 10);
+         gAcc[own + FL_FAST].max(int(asuint(ssqrt(sdot(vh3, vh3)))));
++        if (near) fnMark(va, x);
+     }
+ }
+ 
+@@ -509,13 +512,15 @@ void flWalkBoxed(uint va, uint gt, uint sub, uint subs, uint cands, float r, boo
+ }
+ 
+ // (T) Part `sub` of `subs` of owner va's listed triangle q: its box's cells, its pairs
+-// listed (vvTriangleCandsList).
++// listed (vvTriangleCandsList). (The walk near the points, PERF_FLEET_KEEP_PILE: a triangle
++// whose box no candidate's stamped cell meets lists nothing, fnSkip, before any of its work.)
+ void flWalk(uint va, uint q, uint sub, uint subs)
+ {
+-    gFl = 1u;
+-    gFlV = va;
+     uint triOff = gStatic[va * 4u + 1u].x;
+     uint t = gNext[vvTestedAt(triOff + q)];
++    if (fnSkip(va, triOff + t)) return;
++    gFl = 1u;
++    gFlV = va;
+     if (flWalkBox()) flWalkBoxed(va, triOff + t, sub, subs, flCands(va), asfloat(gStatic[va * 4u + 3u].z), false);
+     else
+         vvTriangleCandsList(0u, va, triOff + t, sub, subs, 0u, uint(gAcc[flOwn(va) + FL_OFFERED].load()), flCands(va),
+@@ -569,4 +574,5 @@ void flOwnerEnd(uint v)
+ 
+ #include "explicit_beams_fleet_state.slang"
+ #include "explicit_beams_fleet_keep.slang"
++#include "explicit_beams_fleet_near.slang"
+ #include "explicit_beams_fleet_plan.slang"

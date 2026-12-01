@@ -152,8 +152,8 @@ callers), **off by default**. The split copies' perf word has no free bit (27–
 slots), callers' bits 0–29 are taken (28 is the host-only `PERF_LEVELS_ONCE_OFFSETS` here and
 `PERF_SELF_BY_TRIANGLE` on `claude/self-collision-by-triangle`, which carries it as bit 29 of the
 word after the beam order; 29 is `PERF_FLEET_WALK_BOX`, carried as bit 30 there). So callers'
-bit 30 is carried as **bit 31 of the word after the beam order** (`PERF_PAD_FLAGS`, shifted by
-one as the walk box's), free on every branch. Turned on by
+bit 30 is carried as **bit 28 of the word after the beam order** (`keep_pile::pad_of`; first bit
+31, which collided with the tests' small-groups bit: §6). Turned on by
 `RUBBLE_FLEET_KEEP_PILE=1`, `FramePlanner::set_fleet_keep_pile`, `--ab-switch perf=1073741824`
 or `--ab-switch keeppile` (vehicle_lab and engine-cuda's explicit_replay), and the lab page's
 "contact candidates kept on piles" checkbox (`fleetKeepPile`, URL `fleetKeepPile=1`, ORs the bit
@@ -297,3 +297,73 @@ where the switch does nothing); the mountain rows on CUDA (no portable fixtures 
   for the last substep's frame end when no group of two exists.
 - Options that change results (owner's decision, not proposed): coarser contact (a node skin of
   a few cm tested every k substeps) or approach-based throttling of whole car pairs.
+
+## 6. Round two (2026-12-01): the walk restricted, the rigid reference, the serial plans
+
+Merged `origin/claude/vehicle-architecture` first. Each lever behind the same switch, measured on
+the Mac (wgpu, `run.sh keeppile`, levels fix on both halves) and, from the owner's instruction
+on, on CUDA (Modal T4, `ENGINE_CUDA_FMAD=0`).
+
+**A bit collision, fixed.** The switch was carried in bit 31 of the word after the beam order;
+that bit is also the tests' "levels for any size for the small groups too" (`fleet_contact_gpu`,
+`set_ablation2(0x8000_0000)`, read in `explicit_beams_split.slang`). So `keeppile` also changed
+the small groups' levels schedule (bit for bit, as that test proves: no wrong result). Moved to
+**bit 28** (`keep_pile::pad_of`, `flags_of_pad`, `PAD_MASK`; bits 0..13 of that word are the
+`EB_A2` ablation mask, 29 another branch's `PERF_SELF_BY_TRIANGLE`, 30 the walk box, 31 the
+tests'). Re-measured (Mac, levels fix on): pile8 13.04 / 13.02, pile32 37.67 / 36.67 (+2.7 %),
+mountain20_t7 38.76 / 39.88 (−2.8 %), clash32 27.62 / 27.26, apart32 19.05 / 21.55 (−11.6 %);
+every row bit for bit. The collision did not explain the times.
+
+**Lever 1, the walk restricted to triangles near a partner's points: removed.** Each owner's
+gathered candidates stamped the cells of a 16³ grid over the owner's box (the pass clock as the
+stamp, no clearing); a triangle whose box (grown past the walk's own by 1 cm and 1e-5 of the
+coordinates: the raw corners with the largest contact offset, the range, the corners' fastest
+travel, the fastest candidate's) meets no stamped cell lists nothing (a monotone, clamped cell
+index: conservative). Two placements, both bit for bit, both slower on pile32, the row it targets
+(Mac, levels fix on): a compacted list built in the grids' dispatch, the walk sized from its
+prefix: pile32 **+13.0 %** (41.39 / 36.64); an early return in each walk thread: pile32 **+18.2 %**
+(43.77 / 37.01). A triangle's cell test (60 to 500 cells, a dependent load each, all of them when
+nothing is there) costs about what the walk's own empty thread did; the first placement also
+moves it onto 32 workgroups. Patches: `tools/fleet-tests-scale/near-compacted-v1.*`,
+`near-early-exit-v2.*`.
+
+**Lever 2, the rigid reference: removed (superseded).** Each car's reference became t + ω × (r −
+c), ω the least-squares rotation of its sampled nodes' motions (fixed-point sums in the owner's
+grid counts between the grids' dispatch and the next gather; a 3×3 solve in `fkDecide`; predicted
+a pass ahead); node bounds against it; two cars' bound the largest difference of their affine
+fields at the corners of each car's box at the build (convex), plus the larger rotation times the
+diagonal of the two boxes' union (every node lies in its own car's box). CUDA (T4, the matrix's
+own flags): bit for bit on pile8, pile32, clash32, apart32, but **pile8 +25.6 %** (27.52 / 21.91),
+pile32 +1.8 %, clash32 −3.1 %: the reach term (metres times the rotation) rebuilds the lists as
+often as before at a dearer build. Superseded by the hoisted-detection design's per-pair
+relative-motion trigger. Patch: `tools/fleet-tests-scale/rigid-reference-lever2.diff`.
+
+**Lever 3a, the plans' prefixes over the lanes: kept in the switch.** `flPrefix` ran lane 0's
+serial chain of loads for fleets of at most 64 cars; with the switch the lanes' scan (integer
+sums: the same prefix). Mac, levels fix on, with the bit fix: pile8 −1.9 %, pile32 +0.8 % (from
++2.7 % without it), mountain20_t7 −2.2 %, clash32 −0.3 %, apart32 −11.6 %; bit for bit. The
+fleet-plan modules' duplication line raised 3665 → 3686 (`flPrefix`'s branch).
+
+**Lever 3b, the levels for groups of one on their own argument slot: built, reverted unrun.**
+`vvArgs` words 48..50 (`ARGS_BYTES` 192 → 208), zero without a group of two, sizing the levels of
+the substeps before a frame's last (not on a wide frame, whose gate already zeroes them): a group
+of one with nothing offered runs only `flOwnerEnd` on zero counters and `flArgsZero` on zero
+arguments until its frame's end, which the last substep still runs. Reverted with lever 2 before a
+run, since the next design (§7) changes the frame's launches wholesale.
+
+**CUDA's own split** (pile32, T4, the switch on): the group kernel (levels) 48.5 of 104 ms, the
+members 22.8, the tests' kernel (grids, walk, pairs) 15.6, the fleet's plans 3.7 (102 launches,
+37 µs each), the front 1.6, the throttles 0.4.
+
+## 7. Next: the hoisted detection (the owner's chosen design)
+
+`origin/claude/hoisted-detection` bounds detection hoisted out of substeps 1–33 at 1.45–1.69× on
+CUDA (car-against-car alone: pile8 21.7 → 16.8 ms, pile32 103 → 74.1, mountain20_t7 70.7 → 45.5)
+and measures the trigger that is sound at the peak: a node's motion relative to its partner
+triangle's vertices (about 5–6 rebuilds a frame at a 10 cm margin, 1.3–2.8× today's pairs tested
+each substep), where this branch's per-car translation reference rebuilds 34 times a frame at
+2.5 cm on pile32. Its steps 1 and 2 for car-against-car (a per-node slack recorded at each build,
+a stale mark for owner and partners when a node passes it, a partial rebuild of the stale owners
+only, indirect and empty when nothing tripped; throttles and listing folded so a quiet substep
+launches only the kept pairs' tests and the levels) build on this branch's cover, room and "no
+launches without a group of two". Not started on this branch.

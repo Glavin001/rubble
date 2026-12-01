@@ -2742,7 +2742,7 @@ impl ExplicitUpload {
         ];
         let mut words: [u32; PARAM_WORDS] = std::array::from_fn(|i| words.get(i).copied().unwrap_or(0));
         let flags = edge::contact_flags(perf_flags_default(), any_edge, any_offset);
-        (words[W_PERF_FLAGS], words[W_BEAM_ORDER + 1]) = (flags & !PERF_PAD_FLAGS, (flags & PERF_PAD_FLAGS) << 1);
+        (words[W_PERF_FLAGS], words[W_BEAM_ORDER + 1]) = (flags & !PERF_PAD_FLAGS, keep_pile::pad_of(flags));
         words[W_VV_SCRATCH] = vv_scratch;
         words[W_VV_SCRATCH_OFF] = vv_scratch_off;
         words[W_VV_TRI_PAIRS] = vv_tri_pairs;
@@ -3111,16 +3111,16 @@ impl FramePlanner {
         let flags = edge::contact_flags(flags, self.words[W_EDGE] != 0, self.words[W_OFFSET] != 0);
         // (PERF_KEEP_TRACK_REST is the host's to set, frame by frame.)
         self.words[W_PERF_FLAGS] = flags & !(PERF_KEEP_TRACK_REST | PERF_PAD_FLAGS);
-        self.words[W_BEAM_ORDER + 1] = (self.words[W_BEAM_ORDER + 1] & !(PERF_PAD_FLAGS << 1)) | (flags & PERF_PAD_FLAGS) << 1;
+        self.words[W_BEAM_ORDER + 1] = (self.words[W_BEAM_ORDER + 1] & !keep_pile::PAD_MASK) | keep_pile::pad_of(flags);
     }
 
     pub fn perf_flags(&self) -> u32 {
         let once_offsets = if self.levels_once_offsets { PERF_LEVELS_ONCE_OFFSETS } else { 0 };
-        self.words[W_PERF_FLAGS] | (self.words[W_BEAM_ORDER + 1] >> 1 & PERF_PAD_FLAGS) | once_offsets
+        self.words[W_PERF_FLAGS] | keep_pile::flags_of_pad(self.words[W_BEAM_ORDER + 1]) | once_offsets
     }
 
     pub fn set_ablation2(&mut self, mask: u32) {
-        self.words[W_BEAM_ORDER + 1] = mask | (self.words[W_BEAM_ORDER + 1] & PERF_PAD_FLAGS << 1);
+        self.words[W_BEAM_ORDER + 1] = mask | (self.words[W_BEAM_ORDER + 1] & keep_pile::PAD_MASK);
     }
 
     /// The parameters for a frame of `steps` steps, from byte 0 of binding 0: copy k

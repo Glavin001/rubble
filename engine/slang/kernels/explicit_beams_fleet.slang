@@ -29,7 +29,7 @@
 void flError(int code) { gAcc[vvCtl(VV_OVERFLOW)].max(code); }
 
 // --- The kept candidates on piles (explicit_plan::PERF_FLEET_KEEP_PILE; the host keeps the
-// switch in bit 31 of the word after beamOrder; engine/docs/measurements/fleet-tests-scale.md) ---
+// switch in bit 28 of the word after beamOrder; engine/docs/measurements/fleet-tests-scale.md) ---
 // A build covers each vehicle's partners in the plan, FK_COVER (8) of them: past it the build
 // ends before its gather and the fleet stays on today's front (a pile of 20 or 32 cars, where
 // most cars have 9 to 19 partners, never keeps a list: vehicle-perf-first-principles.md §8.56).
@@ -46,7 +46,7 @@ void flError(int code) { gAcc[vvCtl(VV_OVERFLOW)].max(code); }
 // (fkPileStale; its stale waits cleared, a choice of path); a pile build zeroes the counts of the
 // cover without the switch, so a pass without it after builds too.
 static const uint FK_COVER_PILE = 32u; // explicit_plan::VV_ROOM_MAX
-bool fkPile() { return (gP.beamOrderPad0 & 0x80000000u) != 0u; }
+bool fkPile() { return (gP.beamOrderPad0 & 0x10000000u) != 0u; }
 uint fkCoverMost() { return fkPile() ? min(vvRoom(), FK_COVER_PILE) : FK_COVER; }
 // (explicit_plan::fleet_pile_words: after the levels' words, flLvAt's.)
 uint fkPileBase() { return fkCtl(FL_CTL) + 3u * gP.vehicles + 1u + 2u * (LV_MAX + 3u); }
