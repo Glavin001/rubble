@@ -101,12 +101,31 @@ def vcat(k):
     return "tests"
 
 
+ROWPAT = r"((?:apart|clash|pile)\d+|drive|bricks)"
+# Surface contact per matrix row: apart and clash are goal rows (on); pile2/8/32 are the
+# matrix's default mountain rows and drive/bricks the default scenario rows (both off).
+ROWNAME = {"apart": "cars apart", "clash": "cars head-on", "pile": "cars piled up (mountain)",
+           "drive": "car driving on flat ground", "bricks": "car into 60 bricks"}
+
+
+def rowinfo(k):
+    """(kind, cars, surface contact on) of a matrix row name."""
+    kind = re.match(r"[a-z]+", k).group(0)
+    n = int(re.sub(r"\D", "", k) or 1)
+    return kind, n, kind in ("apart", "clash")
+
+
+def rowlabel(k, surf=True):
+    kind, n, on = rowinfo(k)
+    return f"{n} {ROWNAME[kind]}" + (f" (surface contact {'on' if on else 'off'})" if surf else "")
+
+
 def vehicles(path):
     rows, row = {}, None
     if not os.path.exists(path):
         return rows
     for line in open(path):
-        m = re.match(r"^((?:apart|clash|pile)\d+)\s+yes\s+([\d.]+)\s+([\d.]+)", line)
+        m = re.match(r"^" + ROWPAT + r"\s+yes\s+([\d.]+)\s+([\d.]+)", line)
         if m:
             row = m.group(1)
             rows[row] = {"ms": float(m.group(3)), "raw": {}, "inflation": None}
@@ -131,6 +150,98 @@ def vehicles(path):
     return rows
 
 
+def ccat(k):
+    """Category of a CUDA kernel (engine-cuda's explicit_replay --ab-profile names) in the
+    Mac's VCATS. The Mac's labels (vcat(), and GroupOp::label in engine-exec's schedule.rs)
+    pair with CUDA's kernel names like this:
+      car step   : explicit self step / split member / wide  <-> selfsplit_member_vv, split_member,
+                   Wide(n) and explicit_beams_wide_* (each car's WHOLE step, not self-collision tests)
+      self tests : self walk / pairs / members' hits          <-> selfsplit_list / walk / pairs / rest,
+                   wide_tris / wide_hits
+      car-car tests: fleet *, vv *, split begin / front / tests <-> split_fleet*, split_tests, vv_*, Vv(n)
+      levels     : split levels, levels' *                    <-> split_group (CUDA's one kernel for the
+                   group passes, dominated by the levels part 4), *levels*, *_lv
+    A CUDA name that matches nothing counts as car-against-car tests."""
+    k = re.sub(r"_wide$", "", k)
+    if k.startswith("explicit_surface"):
+        return "surface"
+    if "levels" in k or k.endswith("_lv") or "grouplv" in k or k == "explicit_beams_split_group":
+        return "levels"
+    if k.startswith(("explicit_beams_wide_tris", "explicit_beams_wide_hits", "explicit_beams_selfsplit_rest")) \
+            or (k.startswith("explicit_beams_selfsplit") and "member" not in k) or k.startswith("explicit_beams_self_"):
+        return "self"
+    if k.startswith(("explicit_beams_selfsplit_member", "explicit_beams_split_member", "explicit_beams_wide")) \
+            or re.match(r"Wide\(\d+\)$", k):
+        return "step"
+    return "tests"   # explicit_vv_gate, Vv(n), split_tests / fleet*, wheels, anything unnamed
+
+
+def world_cuda(path):
+    """run.sh --world --cuda: per row the World step's GPU median, its parts and whether two
+    replays end bit for bit (world_replay's per-row lines)."""
+    rows, row = {}, None
+    if not os.path.exists(path):
+        return rows
+    for line in open(path):
+        line = re.sub(r"^\[[^\]]*\]\s?", "", line.rstrip("\n"))
+        m = re.match(r"^(\w+): \S+ \(vehicle_lab.*\((\d+) vehicles?, (\d+) bodies", line)
+        if m:
+            row = m.group(1)
+            rows[row] = {"vehicles": int(m.group(2)), "bodies": int(m.group(3))}
+            continue
+        if row is None:
+            continue
+        m = re.search(r"World step, GPU ms .*median ([\d.]+), p95 ([\d.]+), worst ([\d.]+)", line)
+        if m:
+            rows[row].update(median=float(m.group(1)), p95=float(m.group(2)), worst=float(m.group(3)))
+        m = re.search(r"by part \(medians, GPU ms\): emit ([\d.]+), rigid step ([\d.]+), plan ([\d.]+), explicit frame "
+                      r"([\d.]+), loads and status ([\d.]+); frame alone ([\d.]+); the World adds (-?[\d.]+)", line)
+        if m:
+            rows[row].update(zip(("emit", "rigid", "plan", "frame", "loads", "alone", "adds"), map(float, m.groups())))
+        if "a second replay:" in line:
+            rows[row]["bit_for_bit"] = "bit for bit" in line.split("a second replay:")[1]
+    return {k: v for k, v in rows.items() if "median" in v}
+
+
+CUDA_BLOCK = re.compile(r"profile at t [\d.]+ \((on|off)\): wall ([\d.]+) ms, GPU ([\d.]+) ms a frame")
+CUDA_KERNEL = re.compile(r"^\s+(\S+)\s+([\d.]+) ms\s+[\d.]+x\s+[\d.]+%")
+CUDA_ROW = re.compile(r"^" + ROWPAT + r"\s+yes\s+([\d.]+)\s+([\d.]+)")
+
+
+def cuda_vehicles(path):
+    """The CUDA matrix log (PROFILE_SPLIT=1): per row the frame's ms and its kernels by category.
+    Both halves (on, off: perf=0 changes nothing) are averaged; kernel shares are scaled to the
+    row's frame ms as the Mac's are."""
+    rows, row, half = {}, None, None
+    if not os.path.exists(path):
+        return rows
+    for line in open(path):
+        line = re.sub(r"^\[[^\]]*\]\s?", "", line.rstrip("\n"))   # the container's row-list prefix
+        m = CUDA_ROW.match(line)
+        if m:
+            row = m.group(1)
+            rows[row] = {"ms": float(m.group(3)), "raw": {}, "gpu": None}
+            continue
+        b = CUDA_BLOCK.search(line)
+        if b:
+            half = b.group(1)
+            if row:
+                g = float(b.group(3))
+                rows[row]["gpu"] = g if rows[row]["gpu"] is None else (rows[row]["gpu"] + g) / 2
+            continue
+        k = CUDA_KERNEL.match(line)
+        if k and row and half:
+            raw = rows[row]["raw"]
+            raw[k.group(1)] = raw.get(k.group(1), 0) + float(k.group(2)) / 2
+    for v in rows.values():
+        c = {}
+        for k, ms in v["raw"].items():
+            c[ccat(k)] = c.get(ccat(k), 0) + ms
+        total = sum(c.values()) or 1
+        v["cats"] = {g: ms * v["ms"] / total for g, ms in c.items()}
+    return {k: v for k, v in rows.items() if v["raw"]}
+
+
 def load(out):
     D = {"rigid": [rigid(f) for f in jsons(os.path.join(out, "metal", "rigid"))], "settle": [], "cars": []}
     D["rigid"].sort(key=lambda r: r["bodies"])
@@ -147,6 +258,9 @@ def load(out):
         D["cars"].append(dict(n=d["meta"]["vehicles"], gpu=med(d["lockstep"]["gpu_ms"]), kernels=ks))
     D["cars"].sort(key=lambda r: r["n"])
     D["vehicles"] = vehicles(os.path.join(out, "vehicles.log"))
+    D["cuda"] = cuda_vehicles(os.path.join(out, "vehicles-cuda.log"))
+    wp = os.path.join(out, "world-cuda.log")
+    D["world_cuda"] = world_cuda(wp)
     fp = os.path.join(out, "failures.txt")
     D["failures"] = [l.strip() for l in open(fp)] if os.path.exists(fp) else []
     return D
@@ -182,10 +296,8 @@ def status(ms, frame):
 def insights(D):
     L, top = [], []
     budget = [(r["scene"] + " (rigid step)", r["gpu"], True) for r in D["rigid"]]
-    nice = {"apart": "cars apart", "clash": "cars head-on", "pile": "cars piled up"}
     for k, v in D["vehicles"].items():
-        kind, n = re.match(r"([a-z]+)(\d+)", k).groups()
-        budget.append((f"{n} {nice[kind]} (full fidelity)", v["ms"], False))
+        budget.append((rowlabel(k), v["ms"], False))
     budget += [(f"{c['n']} car{'s' * (c['n'] > 1)} apart (bare, no surface contact)", c["gpu"], False) for c in D["cars"]]
     over = [b for b in budget if b[1] > FRAME_60 * HEADROOM]
     L.append("## Frame budget\n\nGPU ms per 1/60 s of simulated time (one rigid step, or one vehicle frame of "
@@ -259,24 +371,67 @@ def insights(D):
             top.append(f"Two cars apart cost {cs[1]['gpu'] / cs[0]['gpu'] - 1:.0%} more than one: cars that never "
                        "touch run the contact kernel (see the solo-singletons switch).")
     if D["vehicles"]:
-        L.append("\n## Vehicles at full fidelity (wgpu on Metal, surface contact on)\n")
-        L.append("| Row | ms | per car | biggest cost | timing inflation |\n|---|---|---|---|---|")
+        L.append("\n## Vehicle matrix rows (wgpu on Metal)\n")
+        L.append("Surface contact is ON for apart and clash rows and OFF for pile2/8/32 (the matrix's default "
+                 "mountain rows), drive and bricks.\n")
+        L.append("| Row | surface contact | ms | per car | biggest cost | timing inflation |\n|---|---|---|---|---|---|")
         names = dict((k, n) for k, n, _ in VCATS)
         for k, v in D["vehicles"].items():
-            n = int(re.sub(r"\D", "", k))
+            _, n, on = rowinfo(k)
             g, ms = max(v["cats"].items(), key=lambda kv: kv[1]) if v["cats"] else ("-", 0)
             infl = v["inflation"]
             flag = f"{infl:+.0f} %" + (" (split approximate)" if infl and abs(infl) > 30 else "") if infl is not None else "-"
-            L.append(f"| {k} | {v['ms']:.2f} | {v['ms'] / n:.2f} | {names.get(g, g)} {ms / v['ms']:.0%} | {flag} |")
+            L.append(f"| {k} | {'on' if on else 'off'} | {v['ms']:.2f} | {v['ms'] / n:.2f} | {names.get(g, g)} {ms / v['ms']:.0%} | {flag} |")
         lv = [(k, v["cats"].get("levels", 0), v["ms"]) for k, v in D["vehicles"].items()]
         worst = max(lv, key=lambda t: t[1])
         if worst[1] > 0.3 * worst[2]:
             top.append(f"Car-against-car resolution by levels is {worst[1]:.1f} of {worst[2]:.1f} ms in {worst[0]}: "
                        "many dependent rounds with little work each, the vehicles' version of the colour tail.")
-        one = D["vehicles"].get("apart1")
-        if one and D["cars"]:
-            top.append(f"One full-fidelity car costs {one['ms']:.2f} ms a frame against {D['cars'][0]['gpu']:.2f} ms "
-                       "bare: per-car fixed cost is the first lever for every vehicle goal (bound it with a kernel replay).")
+        one, drive = D["vehicles"].get("apart1"), D["vehicles"].get("drive")
+        if one and drive:
+            top.append(f"The same generated sedan costs {one['ms']:.2f} ms a frame with surface contact on (apart1) "
+                       f"and {drive['ms']:.2f} ms with it off (the matrix row drive): surface contact is "
+                       f"{(one['ms'] - drive['ms']) / one['ms']:.0%} of one car's frame, and the car without it is "
+                       "still the per-car fixed cost every vehicle goal pays (bound it with a kernel replay). "
+                       "(The bare `cars 1` sweep is a different, parked procedural car with no self-collision: "
+                       "not comparable.)")
+    both = [k for k in D["vehicles"] if k in D["cuda"]]
+    if D["cuda"]:
+        L.append("\n## Mac (wgpu on Metal) against Modal T4 (CUDA), the same matrix rows\n")
+        L.append("GPU ms per 60 Hz frame (34 steps at 2 kHz), each frame split by kernel kind. **A T4 against an M3 Max, "
+                 "through different hosts: timing is directional; read shares and ratios, not the gap as a backend "
+                 "verdict.** CUDA categories map from kernel names (`ccat()`; `selfsplit_member_vv` is each car's whole "
+                 "step, not self-collision tests). Surface contact: on for apart/clash, off for pile/drive/bricks.\n")
+        L.append("| Row | surface | Mac ms | CUDA ms | CUDA / Mac | Mac biggest | CUDA biggest |\n|---|---|---|---|---|---|---|")
+        names = dict((k, n.split(":")[0]) for k, n, _ in VCATS)
+
+        def big(v):
+            g, ms = max(v["cats"].items(), key=lambda kv: kv[1]) if v["cats"] else ("-", 0)
+            return f"{names.get(g, g)} {ms / v['ms']:.0%}"
+        for k in D["cuda"]:
+            c, m = D["cuda"][k], D["vehicles"].get(k)
+            on = "on" if rowinfo(k)[2] else "off"
+            L.append(f"| {k} | {on} | {m['ms']:.2f} | {c['ms']:.2f} | {c['ms'] / m['ms']:.2f} | {big(m)} | {big(c)} |"
+                     if m else f"| {k} | {on} | - | {c['ms']:.2f} | - | - | {big(c)} |")
+        if both:
+            ratios = sorted(D["cuda"][k]["ms"] / D["vehicles"][k]["ms"] for k in both)
+            same = sum(1 for k in both if max(D["cuda"][k]["cats"], key=D["cuda"][k]["cats"].get)
+                       == max(D["vehicles"][k]["cats"], key=D["vehicles"][k]["cats"].get))
+            top.append(f"CUDA on a T4 against Metal on the Mac, the same {len(both)} rows: CUDA takes {ratios[0]:.2f} to "
+                       f"{ratios[-1]:.2f} times the Mac's frame (median {ratios[len(ratios) // 2]:.2f}); directional only "
+                       "(different GPUs and hosts), so compare the shares: both backends' biggest category agrees "
+                       f"in {same} of {len(both)} rows.")
+    if D["world_cuda"]:
+        L.append("\n## The World's own step on CUDA (T4, `run.sh --world --cuda`; directional)\n")
+        L.append("One World step (rigid step, coupling, explicit vehicle frame) in GPU ms, medians. The rows are the "
+                 "matrix's scenario rows: one car with a few to about 60 rigid bodies, not a rigid-scale scene.\n")
+        L.append("| Row | rigid bodies | World step | rigid step | explicit frame | other (emit, plan, loads) | "
+                 "frame alone | the World adds | p95 | two replays |\n|---|---|---|---|---|---|---|---|---|---|")
+        for k, w in D["world_cuda"].items():
+            other = w.get("emit", 0) + w.get("plan", 0) + w.get("loads", 0)
+            L.append(f"| {k} | {w['bodies']} | {w['median']:.2f} | {w.get('rigid', 0):.2f} | {w.get('frame', 0):.2f} | "
+                     f"{other:.2f} | {w.get('alone', 0):.2f} | {w.get('adds', 0):+.2f} | {w['p95']:.2f} | "
+                     f"{'bit for bit' if w.get('bit_for_bit') else 'differ'} |")
     skipped = [f for f in D["failures"] if "every body sleeps" in f]
     failed = [f for f in D["failures"] if f not in skipped]
     if failed:
@@ -309,6 +464,22 @@ def compare(D, old):
     return L
 
 
+def cuda_chart(D):
+    """Mac and CUDA bars of the same row, one above the other (same stacked categories)."""
+    labels, data = [], []
+    for k, c in D["cuda"].items():
+        m = D["vehicles"].get(k)
+        if not m:
+            continue
+        on = "surface on" if rowinfo(k)[2] else "surface off"
+        for tag, v in (("Mac", m), ("CUDA T4", c)):
+            labels.append(f"{k} ({on})|Mac" if tag == "Mac" else "CUDA T4")
+            data.append([round(v["cats"].get(g, 0), 3) for g, _, _ in VCATS])
+    return {"labels": labels, "data": data,
+            "note": "Each row twice: Mac (wgpu on Metal) above, Modal T4 (CUDA) below, split by kernel kind (CUDA kernel "
+                    "names mapped to the same kinds). A T4 against an M3 Max through different hosts: directional, compare shares."}
+
+
 def render(out, D, top):
     tpl = open(os.path.join(HERE, "report-template.html")).read()
     def ph(r):
@@ -324,13 +495,14 @@ def render(out, D, top):
         "CARS": {"labels": [str(c["n"]) for c in D["cars"]],
                  "step": [round(sum(v for k, v in c["kernels"].items() if "vv" not in k), 3) for c in D["cars"]],
                  "vv": [round(sum(v for k, v in c["kernels"].items() if "vv" in k), 3) for c in D["cars"]]},
-        "VEH": {"labels": list(D["vehicles"]), "data": [[round(v["cats"].get(k, 0), 3) for k, _, _ in VCATS]
+        "VEH": {"labels": [f"{k}|surface {'on' if rowinfo(k)[2] else 'off'}" for k in D["vehicles"]], "data": [[round(v["cats"].get(k, 0), 3) for k, _, _ in VCATS]
                                                        for v in D["vehicles"].values()]},
         "TOP": [html.escape(t) for t in top],
         "BIG": (lambda r: {"scene": r["scene"], "gpu": r["gpu"], "iso": r["iso_sum"],
                            "groups": sorted(([k, round(v, 3)] for k, v in r["groups"].items()), key=lambda kv: -kv[1]),
                            "colours": r["colours"], "tail": TAIL_THREADS})(max(D["rigid"], key=lambda r: r["gpu"]))
                if D["rigid"] else None,
+        "CUDA": cuda_chart(D),
         "CMP": D.get("compare", []),
     }
     page = tpl.replace("/*DATA*/null", json.dumps(data))
@@ -339,7 +511,7 @@ def render(out, D, top):
     chrome = next((c for c in ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
                                shutil.which("google-chrome") or "", shutil.which("chromium") or "") if c and os.path.exists(c)), None)
     if chrome:
-        h = 600 + (700 if D["rigid"] else 0) + 22 * len(D.get("compare", [])) + 38 * len(D["rigid"]) + 32 * len(D["vehicles"]) + 24 * len(top) + (440 if D["settle"] else 0) + (320 if D["cars"] else 0)
+        h = 600 + (700 if D["rigid"] else 0) + 22 * len(D.get("compare", [])) + 38 * len(D["rigid"]) + 32 * len(D["vehicles"]) + 54 * len(D["cuda"]) + (200 if D["cuda"] else 0) +24 * len(top) + (440 if D["settle"] else 0) + (320 if D["cars"] else 0)
         subprocess.run([chrome, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--force-device-scale-factor=2",
                         f"--window-size=960,{h}", "--virtual-time-budget=5000",
                         f"--screenshot={os.path.join(out, 'report.png')}", "file://" + path],

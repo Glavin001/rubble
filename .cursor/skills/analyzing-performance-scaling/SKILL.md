@@ -12,7 +12,7 @@ the scenarios that matter. Then `improving-gpu-performance` turns a finding into
 From `engine/`, on the Mac, with nothing else on the GPU (`gpu-safe-runs`):
 
 ```bash
-tools/perf-scaling/run.sh [--tag TAG] [--compare OLD_TAG] [rigid] [settle] [cars] [vehicles]
+tools/perf-scaling/run.sh [--tag TAG] [--compare OLD_TAG] [rigid] [settle] [cars] [vehicles] [cuda]
 ```
 
 - **Time:** about 4 to 5 minutes for all four sweeps. Each GPU job takes the GPU lock itself
@@ -43,7 +43,16 @@ Everything goes to `out/perf-scaling/TAG/` at the repository root.
 | `settle` | Box Pile 32k: contacts 256 → 130k | awake bodies | same |
 | `settle` | Brick Ring 28k: awake 28k → 0.6k | contacts | same |
 | `cars` | cars parked apart, 1 to 256 | surface contact off | native Metal (the unsplit path) |
-| `vehicles` | apart / head-on / piled up, 1 to 32 cars | surface contact on | wgpu on Metal (the lab's split path) |
+| `vehicles` | apart / head-on (surface contact **on**), piled up (pile2/8/32, **off**), plus `drive` and `bricks` (one sedan, **off**) | – | wgpu on Metal (the lab's split path) |
+| `cuda` | the same 16 rows, then the World's step for drive, bricks, rocks | – | Modal T4 via `run.sh --cuda perf=0` and `--world --cuda` |
+
+**The `cuda` sweep** (`run.sh --tag T cuda`, name it: `all` leaves it out):
+- Writes `vehicles-cuda.log` (per-kernel split) and `world-cuda.log`; `analyze.py` adds a Mac-against-CUDA table and chart (kernel names mapped to the same categories by `ccat()`).
+- Needs Modal set up. `COUNTERS=1` in the environment adds hardware counters (about 11 cents a row: name few rows).
+- Makes missing states and portable fixtures on the Mac first. `matrix.py --make-portable` must not be wrapped in `with-gpu-lock.py` (`vehicle_lab` locks itself; it would deadlock).
+- The first build of a worktree on Modal takes about 6 minutes; the script retries within the 5 minute cap, since the build goes on remotely.
+- Cost: cents per run (about 2 cents for all rows). A T4 against the Mac's GPU through other hosts: directional, compare shares.
+- `World` rows are only the scenario rows (3 to about 60 rigid bodies), not rigid-scale scenes.
 
 ## How to read it
 - **Budget:** the cost of 1/60 s of simulated time against 16.7 ms.
@@ -90,10 +99,34 @@ Everything goes to `out/perf-scaling/TAG/` at the repository root.
 | Brick Ring 110k step | 8.6 | contact copies 30 %, primal 31 % (tail 0.9 ms) |
 | 100k Grid step | 9.7 | primal big colours 50 % |
 | Brick Ring 28k, 98 % asleep | 1.9 (3.4 awake) | its contacts are still processed |
-| 1 full-fidelity car | 6.65 | car step (bare: 0.68) |
+| 1 sedan, surface contact on (apart1) vs off (`drive`) | 6.5 vs 3.2 | car step (the bare `cars 1` 0.68 is another, parked car: not comparable) |
 | 32 cars head-on | 27.8 | car step 89 %; resolution 0.8 ms |
-| 32-car pile-up | 56.7 | `split levels` 58 % |
+| 32-car pile-up (mountain row, surface contact off) | 56.7 | `split levels` 58 % |
 | 256 cars apart, bare | 7.2 | car step, in waves |
+
+## The verdict is Chrome's peak
+The target is the **peak** physics step at most 8 ms (120 FPS) in WebGPU in Chrome, not a
+median and not a native-Metal number. The sweeps above find where the cost is; this gate
+says whether it is real time.
+
+```bash
+tools/webgpu-profile/peak-gate.sh [--tag TAG] [--compare OLD_TAG] [SCENARIO...]
+```
+
+- **Scenarios:** ring 110k with one car; the mountain lab with 8, 20 and 32 generated
+  sedans; the derby with 8 and 32; the authored-sedan 8-car row as the 2026-11-30 baseline.
+- **Time:** about 1.5 minutes a scenario. Each is a headless-Chrome job through the GPU
+  lock with a 300 s kill timer; do not wrap the script in `with-gpu-lock.py`. Run it in the
+  background and wait on its PID. Needs the release web build (`profiling-webgpu.md`).
+- **Output:** `out/chrome-peak/TAG/{summary.json,table.md}`. Per scenario: GPU ms per step
+  (median, p90, p99, **max**), steps over 8 ms, the worst step's time and phase split, JS ms
+  a frame and its top span, and a verdict. First-load steps (pipeline compiles) are a
+  separate "first-load peak" column, never folded into the verdict.
+- **Read the max, then the worst step's phase.** A pass needs max at most 8 ms; "FAIL: peak
+  only" means p99 is fine and a few spikes break it. Compare the phase's value in the worst
+  step with its median to see whether a spike or the steady state is the cost.
+- **Use it as the test:** run it before and after a change with `--compare OLD_TAG`. A
+  change that lowers a median but not the max has not moved the verdict.
 
 ## Going deeper on a finding
 - **One rigid scene:** `scripts/metal-profile.sh --scene "rigid:NAME"` gives the replay's
