@@ -1058,6 +1058,8 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
     let mut alt = [(0.0f64, 0u32); 2];
     // (t, the step's GPU span, the vehicles' segments, the explicit frame's), ms.
     let mut gpu_steps: Vec<(f64, f64, f64, f64)> = Vec::new();
+    // Vehicle sleep: the cars asleep after each of those steps (the `--gpu-csv`'s column).
+    let mut gpu_asleep: Vec<u32> = Vec::new();
     // (t, the World step's wall time: `world.step` and its `poll_blocking`, ms.)
     let mut wall_steps: Vec<(f64, f64)> = Vec::new();
     // Vehicle sleep, per car: (the time it first slept, its wakes, asleep now).
@@ -2553,6 +2555,7 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
             let veh: f64 = g.segments.iter().filter(|(l, _)| l.starts_with("explicit") || l.starts_with("cpl_")).map(|x| x.1).sum();
             let frame: f64 = g.segments.iter().filter(|(l, _)| l.starts_with("explicit")).map(|x| x.1).sum();
             gpu_steps.push((lab.bench.t, g.span_ms, veh, frame));
+            gpu_asleep.push(sleep_log.iter().filter(|s| s.2).count() as u32);
         }
         lab.read_blocking(&world, k % 6 == 5)?;
         if let (Some(tr), Some(x)) = (trace.as_mut(), world.explicit_vehicles()) {
@@ -2940,9 +2943,9 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
             stat("explicit frame", &|x| x.3, from);
         }
         if let Some(path) = arg("--gpu-csv") {
-            let mut out = String::from("t,span_ms,vehicles_ms,frame_ms\n");
-            for x in &gpu_steps {
-                out.push_str(&format!("{:.4},{:.4},{:.4},{:.4}\n", x.0, x.1, x.2, x.3));
+            let mut out = String::from("t,span_ms,vehicles_ms,frame_ms,asleep\n");
+            for (x, a) in gpu_steps.iter().zip(&gpu_asleep) {
+                out.push_str(&format!("{:.4},{:.4},{:.4},{:.4},{a}\n", x.0, x.1, x.2, x.3));
             }
             std::fs::write(path, out)?;
         }
