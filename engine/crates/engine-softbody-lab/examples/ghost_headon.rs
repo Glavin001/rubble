@@ -69,6 +69,12 @@ fn world(detach: bool, kmh: f32, offset: f32) -> ExplicitBeamsWorld {
     w
 }
 
+/// Beam `j` is a detach watcher (§18.5: zero force, on one node).
+fn watcher(s: &ExplicitBeams, j: u32) -> bool {
+    let b = &s.beams[j as usize];
+    b.k == 0.0 && b.a == b.b
+}
+
 fn hash(w: &ExplicitBeamsWorld) -> u64 {
     w.vehicles
         .iter()
@@ -155,7 +161,7 @@ fn main() {
                     s.tri_dead.get(t).copied().unwrap_or(false)
                         && !s.tri_breaks[t]
                             .iter()
-                            .any(|&j| j != u32::MAX && s.beams[j as usize].broken)
+                            .any(|&j| j != u32::MAX && s.beams[j as usize].broken && !watcher(s, j))
                 })
             });
             if killed {
@@ -186,7 +192,7 @@ fn main() {
         for t in 0..s.triangles.len() {
             let by_list = s.tri_breaks[t]
                 .iter()
-                .any(|&j| j != u32::MAX && s.beams[j as usize].broken);
+                .any(|&j| j != u32::MAX && s.beams[j as usize].broken && !watcher(s, j));
             if !s.tri_dead.get(t).copied().unwrap_or(false) || by_list {
                 continue;
             }

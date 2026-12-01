@@ -1116,11 +1116,10 @@ pub struct ExplicitBeams {
     /// Extension records, and per beam its record + 1 (0 none; empty: none).
     pub beam_ext: Vec<crate::explicit_jbeam_ext::BeamExt>,
     pub ext_of: Vec<u32>,
-    /// Per collision triangle the beams whose break kills it (u32::MAX none; §18)
-    /// and whether it is dead (from the start of this step's beam pass).
+    /// Per collision triangle the beams whose break kills it (u32::MAX none; §18), whether
+    /// it is dead (from the start of this step's beam pass), its detach conditions (§18.5).
     pub tri_breaks: Vec<[u32; 4]>,
     pub tri_dead: Vec<bool>,
-    /// Per collision triangle its detach conditions (§18.5, [`crate::explicit_tri_detach`]).
     pub tri_detach: Vec<Vec<Vec<u32>>>,
     /// Per deform group whether it has triggered (§19), and the groups' names.
     pub deform_state: Vec<u32>,
