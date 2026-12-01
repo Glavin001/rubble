@@ -46,6 +46,10 @@ pub(super) struct Split {
     /// use: the prep and the plan with the surface arguments at binding 10 (storage),
     /// the others sized from them (indirect; bound as `group`).
     fast: std::sync::OnceLock<(Vec<wgpu::ComputePipeline>, wgpu::BindGroup)>,
+    /// The prep with the vehicle cull (`plan::SURF_PREP_CULL`), made at its first use.
+    prep_cull: std::sync::OnceLock<wgpu::ComputePipeline>,
+    /// Its launches so far (tests: it ran).
+    prep_cull_launches: std::cell::Cell<u64>,
     args: wgpu::Buffer,
     bufs: [wgpu::Buffer; 9],
     device: wgpu::Device,
@@ -93,26 +97,7 @@ impl Split {
                 bind_group_layouts: &[Some(&layout)],
                 immediate_size: 0,
             });
-            let zero = surface_pipes_zeroed(device) && explicit_compilation_options(device).zero_initialize_workgroup_memory;
-            let pipes = plan::SURF_FAST_PASSES
-                .iter()
-                .enumerate()
-                .map(|(i, &(name, entry))| {
-                    let module = explicit_shader_module(device, wgpu::ShaderModuleDescriptor {
-                        label: Some(name),
-                        source: wgpu::ShaderSource::Wgsl(host_wgsl(module_wgsl(name), self.bit_exact).into()),
-                    });
-                    let binds = schedule::surf_args_offset(0, i as u8).is_none();
-                    device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                        label: Some(name),
-                        layout: Some(if binds { &args_layout } else { &self.pipeline_layout }),
-                        module: &module,
-                        entry_point: Some(entry),
-                        compilation_options: wgpu::PipelineCompilationOptions { zero_initialize_workgroup_memory: zero, ..Default::default() },
-                        cache: None,
-                    })
-                })
-                .collect();
+            let pipes = (0..plan::SURF_FAST_PASSES.len() as u8).map(|i| self.fast_pipe(&args_layout, i)).collect();
             let mut entries: Vec<wgpu::BindGroupEntry> = (0..9)
                 .map(|i| wgpu::BindGroupEntry {
                     binding: i as u32,
@@ -123,6 +108,51 @@ impl Split {
             let group = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("explicit-beams-surface-args"), layout: &layout, entries: &entries });
             (pipes, group)
         })
+    }
+
+    /// Surface launch `pass`'s pipeline ([`plan::surf_pass`]): the preps and the plan
+    /// with `args_layout` (the arguments at binding 10), the others sized from them.
+    /// Without the zeroing of workgroup memory ([`surface_pipes_zeroed`]).
+    fn fast_pipe(&self, args_layout: &wgpu::PipelineLayout, pass: u8) -> wgpu::ComputePipeline {
+        let device = &self.device;
+        let zero = surface_pipes_zeroed(device) && explicit_compilation_options(device).zero_initialize_workgroup_memory;
+        let (name, entry) = plan::surf_pass(pass);
+        let module = explicit_shader_module(device, wgpu::ShaderModuleDescriptor {
+            label: Some(name),
+            source: wgpu::ShaderSource::Wgsl(host_wgsl(module_wgsl(name), self.bit_exact).into()),
+        });
+        let binds = schedule::surf_args_offset(0, pass).is_none();
+        device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some(name),
+            layout: Some(if binds { args_layout } else { &self.pipeline_layout }),
+            module: &module,
+            entry_point: Some(entry),
+            compilation_options: wgpu::PipelineCompilationOptions { zero_initialize_workgroup_memory: zero, ..Default::default() },
+            cache: None,
+        })
+    }
+
+    /// Surface launch `pass`'s pipeline and the bind group with the arguments (for the
+    /// preps and the plan); the prep with the vehicle cull made at its first use.
+    pub(super) fn fast_pass(&self, pass: u8) -> (&wgpu::ComputePipeline, &wgpu::BindGroup) {
+        let (pipes, args_group) = self.fast();
+        if let Some(p) = pipes.get(pass as usize) {
+            return (p, args_group);
+        }
+        self.prep_cull_launches.set(self.prep_cull_launches.get() + 1);
+        let pipe = self.prep_cull.get_or_init(|| {
+            let layout = self.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("explicit-beams-surface-args"),
+                entries: &self_split_step_entries(),
+            });
+            let args_layout = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("explicit-beams-surface-args"),
+                bind_group_layouts: &[Some(&layout)],
+                immediate_size: 0,
+            });
+            self.fast_pipe(&args_layout, pass)
+        });
+        (pipe, args_group)
     }
 
     pub(super) fn new(device: &wgpu::Device, bufs: &[wgpu::Buffer; 9], frame_module: &str, bit_exact: bool) -> Self {
@@ -175,6 +205,8 @@ impl Split {
             surf,
             group,
             fast: std::sync::OnceLock::new(),
+            prep_cull: std::sync::OnceLock::new(),
+            prep_cull_launches: std::cell::Cell::new(0),
             args,
             bufs: bufs.clone(),
             device: device.clone(),
@@ -206,6 +238,19 @@ impl ExplicitBeamsGpu {
         self.planner.set_surface_fast(on);
     }
 
+    /// Launches of the prep with the vehicle cull so far ([`FramePlanner::set_surface_cull`];
+    /// tests: that it ran).
+    #[doc(hidden)]
+    pub fn surface_cull_launches(&self) -> u64 {
+        self.split.get().map_or(0, |s| s.prep_cull_launches.get())
+    }
+
+    /// [`FramePlanner::set_surface_cull`] on this host's planner.
+    #[doc(hidden)]
+    pub fn set_surface_cull(&mut self, on: bool) {
+        self.planner.set_surface_cull(on);
+    }
+
     /// Whether the fleet's surface contact runs as pipelines on the fast schedules
     /// ([`Self::set_surface_fast`], and the fleet has surface contact).
     pub fn surface_fast(&self) -> bool {
@@ -219,6 +264,7 @@ impl ExplicitBeamsGpu {
     pub fn set_named_switch(&mut self, name: &str, on: bool) -> bool {
         match name {
             "surffast" => self.set_surface_fast(on),
+            "surfcull" => self.planner.set_surface_cull(on),
             "vvwide" => self.set_vv_wide(on),
             _ => return false,
         }
@@ -230,6 +276,7 @@ impl ExplicitBeamsGpu {
     pub fn named_switch(name: &str) -> Option<&'static str> {
         match name {
             "surffast" => Some("surface contact on the fast schedules"),
+            "surfcull" => Some("the surface pass's vehicle cull: no find or apply work for a vehicle that meets nothing"),
             "vvwide" => Some("vehicle contact's frames without a group on the wide passes"),
             "surffast_wide" => Some("surface contact on the fast schedules, a wide frame's part alone"),
             "surffast_contact" => Some("surface contact on the fast schedules, its vehicle-contact part (the wide part on)"),
@@ -264,6 +311,7 @@ impl ExplicitBeamsGpu {
     /// changed.
     pub fn reset_schedule_switches(&mut self) {
         self.planner.set_surface_fast(plan::schedule::surface_fast_default());
+        self.planner.set_surface_cull(plan::schedule::surface_cull_default());
         self.planner.set_surface_fast_contact(plan::schedule::surface_fast_contact_default(false));
         let n = self.layout.spans.len();
         self.planner.set_vv_wide(plan::vv_wide::vv_wide_default(vv_wide_gpu::default_on(n)));
@@ -297,8 +345,8 @@ impl ExplicitBeamsGpu {
                 // The prep and the plan with the surface arguments bound (they size the
                 // others), the others from the step's slot of them.
                 let s = self.split_pipes();
-                let (pipes, args_group) = s.fast();
-                pass.set_pipeline(&pipes[i as usize]);
+                let (pipe, args_group) = s.fast_pass(i);
+                pass.set_pipeline(pipe);
                 match schedule::surf_args_offset(copy, i) {
                     None => {
                         pass.set_bind_group(0, args_group, &at(copy));
@@ -333,17 +381,20 @@ pub(super) fn fast_specs(specs: &mut Vec<crate::ComputeSpec>, aero: bool, lanes:
             .map(|(n, _)| *n)
             .find(|n| *n == plan::solo_rest_module_name(aero, lanes, true))
             .expect("explicit beams: the solo rest module");
+        // (The prep with the vehicle cull only where it is asked for: FramePlanner::set_surface_cull.)
+        let cull = plan::schedule::surface_cull_default().then_some(plan::SURF_PREP_CULL);
         let pipes = plan::SURF_PASSES
             .iter()
             .chain(plan::SURF_FAST_PASSES.iter())
             .copied()
+            .chain(cull)
             .chain(several.then_some((rest, plan::SOLO_REST_ENTRY)));
         for (module, entry) in pipes {
             if specs.iter().any(|s| s.module == module) {
                 continue;
             }
             // (The fast prep and plan bind the surface arguments at binding 10.)
-            let binds = module == plan::SURF_FAST_PASSES[0].0 || module == plan::SURF_FAST_PASSES[2].0;
+            let binds = [plan::SURF_FAST_PASSES[0].0, plan::SURF_FAST_PASSES[2].0, plan::SURF_PREP_CULL.0].contains(&module);
             let layout = if binds { self_split_step_entries() } else { split_entries() };
             specs.push(crate::ComputeSpec { label: entry, module, wgsl: u(module_wgsl(module)), entry, layout: Some(layout), deferred: true });
         }

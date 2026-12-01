@@ -79,3 +79,20 @@ pub fn surface_fast_contact_default(host: bool) -> bool {
         None => host,
     }
 }
+
+static SURFACE_CULL: AtomicU8 = AtomicU8::new(0);
+
+/// `RUBBLE_SURFACE_CULL` for this process; `None` the variable's own value again.
+pub fn set_surface_cull(on: Option<bool>) {
+    SURFACE_CULL.store(on.map_or(0, |on| 1 + u8::from(on)), Relaxed);
+}
+
+/// [`crate::explicit_plan::FramePlanner::set_surface_cull`]'s default: off unless a host
+/// asked for it or `RUBBLE_SURFACE_CULL=1` (a new schedule stays off until its gates
+/// pass and the owner turns it on).
+pub fn surface_cull_default() -> bool {
+    match SURFACE_CULL.load(Relaxed) {
+        0 => std::env::var("RUBBLE_SURFACE_CULL").as_deref() == Ok("1"),
+        v => v == 2,
+    }
+}

@@ -536,7 +536,24 @@ pub fn surface_fast_modules() -> Vec<SplitModule> {
             defines,
         });
     }
+    out.push(SplitModule {
+        name: SURF_PREP_CULL.0.to_string(),
+        entry: SURF_PREP_CULL.1,
+        defines: vec![W, ("EB_SURF_PIPE", "1"), ("EB_SURF_ARGS", "1"), ("EB_SURF_CULL", "1")],
+    });
     out
+}
+
+/// The prep of [`SURF_FAST_PASSES`] with the vehicle cull (`EB_SURF_CULL`;
+/// `FramePlanner::set_surface_cull`, off by default): a vehicle whose padded nodes' box
+/// meets no static slot and no proxy sphere (no fast proxy, no pair path) gets no find or
+/// apply work and no snapshot. Launch number 11 ([`surf_pass`]), in place of 0.
+pub const SURF_PREP_CULL: (&str, &str) = ("explicit_surface_prep_cull", "explicit_surface_prep");
+
+/// A surface launch's (module, entry) by its number: [`SURF_FAST_PASSES`]' index, or 11
+/// [`SURF_PREP_CULL`].
+pub fn surf_pass(pass: u8) -> (&'static str, &'static str) {
+    SURF_FAST_PASSES.get(pass as usize).copied().unwrap_or(SURF_PREP_CULL)
 }
 
 /// A fleet with vehicle contact on the wide passes while the contact plan holds no

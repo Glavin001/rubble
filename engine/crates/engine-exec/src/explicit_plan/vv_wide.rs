@@ -21,7 +21,7 @@
 use super::schedule::{group_split_ops, surf_args_offset, ArgBuf, FrameKind, Grid, GroupOp, Op, SelfDispatch, SplitLaunch, Switches};
 use super::{
     self_split_module_names, solo_rest_module_name, wide_list_module_name, Cmd, FramePlanner, BIND_MISC, BIND_TABLE,
-    PERF_AHEAD_APART, PERF_HIT_SLOT_MAP, PERF_WHEELS_APART, PERF_WIDE_FUSED, PERF_WIDE_LIST, SOLO_REST_ENTRY, SURF_FAST_PASSES, VV_GATE,
+    PERF_AHEAD_APART, PERF_HIT_SLOT_MAP, PERF_WHEELS_APART, PERF_WIDE_FUSED, PERF_WIDE_LIST, SOLO_REST_ENTRY, SURF_FAST_PASSES, surf_pass, VV_GATE,
     VV_WIDE_CLOSE, VV_WIDE_NODES, WIDE_AUX, WIDE_BEAMS_PASS, WIDE_BEGIN, WIDE_CENTRED_BEAMS, WIDE_CENTRED_NODES,
     WIDE_CLOSE, WIDE_END, WIDE_GRID_BUCKETS, WIDE_HITS, WIDE_LIST_ENTRY, WIDE_MAX_VEHICLES, WIDE_NODES, WIDE_PASSES,
     WIDE_REBASE, WIDE_TRIS,
@@ -138,7 +138,7 @@ impl WideOp {
             WideOp::Gate { .. } => "explicit vv gate",
             WideOp::Pass { kind, .. } => WIDE_PASSES[kind as usize],
             WideOp::List { .. } => "explicit wide list",
-            WideOp::SurfBind { pass, .. } => SURF_FAST_PASSES[pass as usize].0,
+            WideOp::SurfBind { pass, .. } => surf_pass(pass).0,
             WideOp::SelfMember(_) => "explicit self step",
             WideOp::SoloRest { .. } => "explicit self solo hits",
         }
@@ -327,7 +327,7 @@ pub(super) fn ops(planner: &FramePlanner, sw: &Switches, kind: &FrameKind, steps
                 let at = &mut hits[k as usize];
                 at.push(op);
                 if !vv && surface {
-                    at.extend((0..SURF_FAST_PASSES.len() as u8).map(|pass| match surf_args_offset(k, pass) {
+                    at.extend(super::schedule::surf_launches(planner, sw).map(|pass| match surf_args_offset(k, pass) {
                         None => w(WideOp::SurfBind { copy: k, pass }),
                         Some(_) => Op::Group(GroupOp::Surf { copy: k, pass, groups: nv }),
                     }));
@@ -401,7 +401,7 @@ pub(super) fn launch(op: &WideOp, aero: bool, lanes: u32) -> SplitLaunch {
         },
         WideOp::Pass { kind, copy, slot } => l(pass_module(kind), copy, slot, None),
         WideOp::List { copy, slot } => l((wide_list_module_name(lanes), WIDE_LIST_ENTRY), copy, slot, Some(ArgBuf::SelfSplit)),
-        WideOp::SurfBind { copy, pass } => l(SURF_FAST_PASSES[pass as usize], copy, WideSlot::Nv, Some(ArgBuf::Surf)),
+        WideOp::SurfBind { copy, pass } => l(surf_pass(pass), copy, WideSlot::Nv, Some(ArgBuf::Surf)),
         WideOp::SelfMember(s) => {
             let (name, entry, _) = self_split_module_names(aero, lanes, true).swap_remove(0);
             l((&name, entry), s, WideSlot::Old, Some(ArgBuf::SelfSplit))

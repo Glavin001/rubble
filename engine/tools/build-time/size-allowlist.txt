@@ -2,7 +2,7 @@
 # Slang; about 500 the target) when the limit was set, each with the most lines it may have.
 # They may shrink (check.py --shrink lowers the numbers), not grow: split a
 # file instead, or raise its line in the same change, where review sees it.
-crates/engine-cuda/src/explicit.rs 1092
+crates/engine-cuda/src/explicit.rs 1093
 crates/engine-cuda/src/lib.rs 1082
 crates/engine-exec/src/explicit_plan.rs 3886
 crates/engine-exec/src/explicit_plan/schedule.rs 1401
@@ -61,7 +61,7 @@ crates/engine-webgpu/src/bin/soft_calibrate.rs 1064
 crates/engine-webgpu/src/explicit_beams_gpu.rs 5129
 crates/engine-webgpu/src/gpu.rs 5004
 crates/engine-webgpu/src/gpu_tests.rs 5313
-crates/engine-webgpu/src/lib.rs 1324
+crates/engine-webgpu/src/lib.rs 1325
 crates/engine-webgpu/tests/softbody.rs 1145
 crates/engine-webgpu/tests/vehicle.rs 1922
 crates/engine-webgpu/tests/vehicle_debug.rs 1606

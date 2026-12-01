@@ -288,7 +288,7 @@ impl CudaExplicitBeams {
             // (And on the fast schedules, FramePlanner::set_surface_fast: the pass's
             // pipelines there, the solo vehicles' rest, and the wide passes where they
             // could run the fleet.)
-            out.extend(plan::SURF_FAST_PASSES.iter().map(|(m, _)| Key::Split(m.to_string())));
+            out.extend(plan::SURF_FAST_PASSES.iter().chain([&plan::SURF_PREP_CULL]).map(|(m, _)| Key::Split(m.to_string())));
             out.push(Key::Split(plan::solo_rest_module_name(aero, lanes, true)));
             if layout.wide_capable() {
                 out.extend((0..plan::WIDE_PASSES.len()).map(|i| Key::Plan(Kernel::Wide(i))));
@@ -461,6 +461,7 @@ impl CudaExplicitBeams {
         }
         let mut planner = FramePlanner::new(&layout);
         planner.set_surface_fast(schedule::surface_fast_default());
+        planner.set_surface_cull(schedule::surface_cull_default());
         planner.set_surface_fast_contact(schedule::surface_fast_contact_default(true));
         // (Vehicle contact's frames without a group on the wide passes: on here unless
         // RUBBLE_VV_WIDE=0. On a T4 every row of 2 to 32 cars apart is 3 to 15 % faster

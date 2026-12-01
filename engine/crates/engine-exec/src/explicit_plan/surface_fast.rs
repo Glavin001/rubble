@@ -3,6 +3,9 @@
 //! the pass as pipelines after each step's hits (vehicle-perf-first-principles.md §8.53).
 
 use super::{ExplicitLayout, FramePlanner, WIDE_MAX_VEHICLES};
+
+/// [`FramePlanner::set_surface_cull`]'s bit of the planner's surface setting.
+const CULL: u8 = 4;
 #[allow(unused_imports)]
 use super::{schedule, Kernel};
 
@@ -32,7 +35,7 @@ impl FramePlanner {
     /// for bit (vehicle-perf-first-principles.md §8.53). No effect without surface
     /// contact.
     pub fn set_surface_fast(&mut self, on: bool) {
-        self.surface_fast = if on { 2 } else { 0 };
+        self.surface_fast = (self.surface_fast & CULL) | if on { 2 } else { 0 };
     }
 
     /// With [`Self::set_surface_fast`] on: its vehicle-contact part (self split with
@@ -41,20 +44,37 @@ impl FramePlanner {
     /// A host's default ([`schedule::surface_fast_contact_default`]): the part is not
     /// faster on every row on every GPU.
     pub fn set_surface_fast_contact(&mut self, on: bool) {
-        if self.surface_fast != 0 {
-            self.surface_fast = if on { 2 } else { 1 };
+        if self.surface_fast & !CULL != 0 {
+            self.surface_fast = (self.surface_fast & CULL) | if on { 2 } else { 1 };
         }
     }
 
     /// The fleet has surface contact and runs it as pipelines on the fast schedules
     /// ([`Self::set_surface_fast`]): a wide frame's.
     pub fn surface_piped(&self) -> bool {
-        self.surface && self.surface_fast != 0
+        self.surface && self.surface_fast & !CULL != 0
     }
 
     /// … and with vehicle contact too ([`Self::set_surface_fast_contact`]).
     pub fn surface_piped_contact(&self) -> bool {
-        self.surface && self.surface_fast == 2
+        self.surface && self.surface_fast & !CULL == 2
+    }
+
+    /// The surface pass's prep on the fast schedules with the vehicle cull
+    /// ([`super::SURF_PREP_CULL`], the kernels' `EB_SURF_CULL`): a vehicle whose nodes'
+    /// box, padded by its band as each element's is, meets no static slot's cull box and
+    /// no proxy's sphere (no fast proxy, no pair path this step) gets no find or apply
+    /// work and no snapshot. Every per-element test starts with that cull on the
+    /// element's own box, which is inside the vehicle's, so no element that could hit is
+    /// dropped: the same results bit for bit. Off by default
+    /// ([`schedule::surface_cull_default`], `RUBBLE_SURFACE_CULL=1`).
+    pub fn set_surface_cull(&mut self, on: bool) {
+        self.surface_fast = (self.surface_fast & !CULL) | if on { CULL } else { 0 };
+    }
+
+    /// [`Self::set_surface_cull`] is on.
+    pub fn surface_cull(&self) -> bool {
+        self.surface_fast & CULL != 0
     }
 
     /// The wide passes may run this fleet: [`ExplicitLayout::wide_ok`], and with

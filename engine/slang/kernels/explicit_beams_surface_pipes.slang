@@ -54,6 +54,9 @@ static const uint SURF_ARG_KINDS = 5u;
 uint surfArgsAt(uint s, uint kind) { return 3u * (SURF_ARG_KINDS * (s == 0u ? 2u : (s & 1u)) + kind); }
 uint surfChunks(uint n) { return min((n + SURF_WG - 1u) / SURF_WG, SURF_X); }
 #endif
+#ifdef EB_SURF_CULL
+#include "explicit_beams_surface_cull.slang"
+#endif
 #ifdef EB_SURF_ARGS
 [[vk::binding(10, 0)]] RWStructuredBuffer<Atomic<int>> gSurfArgs;
 // The prep's start (vehicle 0's lane 0, whatever its state): the next step's slot
@@ -207,6 +210,9 @@ void explicit_surface_prep(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
 #ifdef EB_SURF_ARGS
     surfArgsClear(v, lane);
 #endif
+#ifdef EB_SURF_CULL
+    surfCullBegin(lane);
+#endif
     if (lane == 0u) gsSurfFast = 0u;
     if (surfPipeSkip(v, lane)) return ebLoopCapFlush();
     uint parity = (gMisc[v].w + gP.pad2) & 1u;
@@ -224,12 +230,22 @@ void explicit_surface_prep(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
     uint proxies = mine ? surfProxies(v) : 0u;
     uint bodies = proxies != 0u ? cplVeh(v).x : 0u;
     if (surfFastLanes(v, proxies, lane, LANES)) gsSurfFast = 1u;
+#ifdef EB_SURF_CULL
+    surfCullNodes(lane, r0.x, nodeCount, origin);
+#endif
     bool pairs = proxies != 0u && surfPairsOn();
     if (lane == 0u) gsUniformSurf = pairs ? 1u : 0u;
     sync();
     pairs = gsUniformSurf != 0u;
     bool anyFast = gsSurfFast != 0u;
-    for (uint i = lane, iStop = EB_END(547, i, nodeCount, LANES); i < iStop; i += LANES)
+#ifdef EB_SURF_CULL
+    // (A vehicle that meets nothing: no snapshot, which only its applies read.)
+    bool culled = !pairs && !anyFast && surfCulled(v, r, r1.z, r1.w, proxies);
+    uint snapCount = culled ? 0u : nodeCount;
+#else
+    uint snapCount = nodeCount;
+#endif
+    for (uint i = lane, iStop = EB_END(547, i, snapCount, LANES); i < iStop; i += LANES)
     {
         uint gi = r0.x + i;
         float3 f = beamSum(gNodes[gi * 3u + 2u].xyz, gStatic[gP.nodeInfoBase + gi], r0.z, r2.z, r2.w, parity, false);
@@ -260,7 +276,12 @@ void explicit_surface_prep(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
     if (lane == 0u)
     {
         uint hit0 = mine ? 1u : gMisc[segRec(v)].x;
+#ifdef EB_SURF_CULL
+        gMisc[segRec(v)] = uint4(hit0, pairs ? 1u : 0u, culled ? SURF_CULLED : 0u, proxies);
+        if (culled) return ebLoopCapFlush();
+#else
         gMisc[segRec(v)] = uint4(hit0, pairs ? 1u : 0u, 0u, proxies);
+#endif
         if (pairs)
             surfArgsWant(4u, surfChunks(triCount + segCount + nodeCount));
         else if (r1.w != 0u || proxies != 0u)
@@ -383,7 +404,9 @@ void surfSpreadKind(uint v, uint first, bool apply)
     uint listedLo = pairs ? (rec.z & 0xFFFFu) : 0u;
     uint listed = pairs ? listedLo + (rec.z >> 16) : 0u;
     uint px = rec.w;
-    bool loops = r1.w != 0u || px != 0u;
+    // (Without the pair path, .z non-zero: the prep's vehicle cull, EB_SURF_CULL, found
+    // nothing this vehicle's elements could meet.)
+    bool loops = (r1.w != 0u || px != 0u) && (pairs || rec.z == 0u);
 #if EB_SURF_KIND == 1
     if (loops)
     {
