@@ -381,15 +381,23 @@ generated_vehicles() {
     printf '%s\0' crates/engine-softbody-lab/examples/vehicle_gen_rig.rs) | sort -z | xargs -0 cat
     rustc --version; echo "$WEB_PROFILE") | key)"
   gen_vehicles() {
-    local rig=(cargo run "${PROFILE_ARGS[@]}" -q -p engine-softbody-lab --example vehicle_gen_rig --)
+    cargo build "${PROFILE_ARGS[@]}" -q -p engine-softbody-lab --example vehicle_gen_rig
+    local rig="${CARGO_TARGET_DIR:-$ENGINE/target}/$WEB_PROFILE/examples/vehicle_gen_rig"
     local designs
-    designs=($("${rig[@]}" --list))
+    designs=($("$rig" --list))
     rm -rf "$MODS_TMP"
     mkdir -p "$MODS_TMP"
-    "${rig[@]}" --list-json > "$MODS_TMP/designs.json"
+    "$rig" --list-json > "$MODS_TMP/designs.json"
+    # A design takes about 18 s on one core: as many at once as there are cores (each
+    # writes only its own folder). Any one failing fails the step.
+    local slots pids=() design
+    slots="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)"
     for design in "${designs[@]}"; do
-      "${rig[@]}" "$design" --out "$MODS_TMP/${design}_new"
+      while (( $(jobs -rp | wc -l) >= slots )); do sleep 0.2; done
+      "$rig" "$design" --out "$MODS_TMP/${design}_new" &
+      pids+=($!)
     done
+    for pid in "${pids[@]}"; do wait "$pid"; done
   }
   cached mods "$mods_key" "$MODS_TMP" gen_vehicles
 }
