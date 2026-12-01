@@ -293,9 +293,9 @@
   ],
   [
    "Kept self-collision pair list on every path (not only the lab's)",
-   "running",
-   "Opus agent (second); blocked on a path mismatch",
-   "Lossless gain measured: 8 parked cars 7.63 → 6.76 ms, 20 cars 12.68 → 9.77 (Mac); wall 10.66 → 5.39 (CUDA). Blocked: on CUDA's coupled rows (wall, bricks, rocks) the default path records self-collision hits on the first substep and the list path and the per-vehicle kernel record none. Which side is wrong is open until the CPU reference decides"
+   "finishing",
+   "on by default on its branch; limits to restore, Mac rungs queued",
+   "The disputed mismatch was a CUDA-only compiler bug (an unsigned compare skipped recently hit triangles on two paths), fixed with a permanent three-path test; wgpu matched all along. With the list on, 25 CUDA rows bit for bit (my run): one car driving 6.98 → 4.05 ms, tumbling −54 %, into a wall −44 %, bricks −41 %, rocks −52 %, 8 cars apart −16 %, 32 apart −12 %; contact rows unchanged. Mac: 8 parked cars −11 %, 20 cars −23 %"
   ],
   [
    "Detection hoisted out of the substep loop",
@@ -305,8 +305,8 @@
   ],
   [
    "First-load peaks; the gate checks self-collision, the car and late moments",
-   "finishing",
-   "warm-up on by default on its branch; size checks to fix before merge",
+   "kept",
+   "PR #176; warm-up on by default",
    "No first-load peak is a compile: compiling every kernel ahead moved none (lab 8 cars 26–28 ms, 20 cars 40 ms, derby 18–22 ms, ring one 0.55 s rigid step). After the first 8 s the ring as shipped (authored car) reads max 7.9–10.2 ms over six runs. Late rows: 20 cars at 25–30 s median 30.3 / max 36.4 ms; 32 cars at 15–20 s 54.0 / 60.2. Chrome also spends 4.1 ms a frame decoding ~1,200 dispatches at 8 cars, outside GPU time"
   ],
   [
