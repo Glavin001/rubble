@@ -112,6 +112,51 @@ limiter, and the scenario matrix to admit any change.
 | Diff | Before/after of two runs, with the scenario matrix's noise threshold; a verdict | `tools/webgpu-profile/diff.mjs` |
 | Baseline | The scenario set below, browser and native, under one GPU-lock acquisition | `tools/webgpu-profile/baseline.sh` |
 
+### The Chrome peak gate
+
+The goal is the **peak** physics step at most 8 ms (120 FPS) in WebGPU in Chrome. Medians
+hide the spikes a player feels, and nothing else reports a per-scenario maximum.
+
+```bash
+cd engine && tools/webgpu-profile/peak-gate.sh [--tag TAG] [--compare OLD_TAG] [SCENARIO...]
+```
+
+It runs a fixed scenario list through the browser harness above (headless system Chrome,
+cross-origin isolated, visible, rAF asserted), one job per scenario through `gpu-run.sh`
+(the GPU lock) with a 300 s alarm, and writes `out/chrome-peak/TAG/summary.json` and
+`table.md` (plus each scenario's harness output). `WARM`, `SECS` and `BUDGET` set the
+first-load window (8 s), the measured window (20 s) and the budget (8 ms).
+
+| Scenario | Page and query | Car |
+|---|---|---|
+| `ring-sedan` | `brick-ring-drive.html?car=sedan&auto=1&sleep=0&timing=step` (ring 110k, one car) | authored sedan (the page has no generated one) |
+| `lab8-sedan` | `vehicle-lab.html?mode=mountain&terrain=ledges&car=sedan&res=low&cars=8` | authored sedan: the 2026-11-30 baseline row |
+| `lab8-gen`, `lab20-gen`, `lab32-gen` | the same mountain with `car=gen&cars=N` (32 is the page's maximum) | generated sedan |
+| `derby8-gen`, `derby32-gen` | `vehicle-lab.html?mode=derby&car=gen&derbyCars=N` | generated sedan |
+
+How it measures: `profile-webgpu.mjs --peak` starts the profiler the moment the page is
+ready (no warm-up sleep) and `profiler.mjs` `recording()` returns every timed step
+(`t`, `step`, GPU ms, per-segment ms) and every frame (JS ms, its top spans), unbounded by
+the panel's 600-frame window. `peak-report.mjs` splits it at `WARM` seconds: steps before
+are the **first-load peak** (pipeline compiles, first frames: reported, kept out of the
+verdict, never dropped), the rest are the measured steps. Per scenario it reports median,
+p90, p99, max, steps over 8 ms, the worst step's time and phase split (with each phase's
+median beside it), the five worst steps, JS ms per frame (median, max, the worst frame's
+spans, the top span) and a verdict: `PASS` (max at most 8 ms), `FAIL: peak only` (p99 fine),
+`FAIL: p99`, `FAIL: median`, or `invalid` (not cross-origin isolated, not visible, 100 steps
+or fewer, page errors, statistics out of order). `--compare OLD_TAG` adds a before/now table.
+
+The rAF assertion differs from a normal run: `--peak` refuses a page that is hidden or
+under 5 Hz (throttled, about 1 Hz) but measures a visible page that is merely slow (a
+32-car scene runs rAF at 17 to 30 Hz because it is GPU-bound), and the table prints the rAF
+rate. A page error (for example `capacity overflow (flags 0x100)`) is shown beside the
+verdict, not hidden.
+
+Limits to know: a step's GPU time arrives when the page polls, so its time index is the
+frame that received it (a frame or two late). `timing=step` times the whole step as passes
+per phase group; the phase split is whatever segments the World reports in that mode.
+The ring page offers no generated sedan, so its row is the authored sedan.
+
 ### Build
 
 ```bash

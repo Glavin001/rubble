@@ -95,6 +95,30 @@ Everything goes to `out/perf-scaling/TAG/` at the repository root.
 | 32-car pile-up | 56.7 | `split levels` 58 % |
 | 256 cars apart, bare | 7.2 | car step, in waves |
 
+## The verdict is Chrome's peak
+The target is the **peak** physics step at most 8 ms (120 FPS) in WebGPU in Chrome, not a
+median and not a native-Metal number. The sweeps above find where the cost is; this gate
+says whether it is real time.
+
+```bash
+tools/webgpu-profile/peak-gate.sh [--tag TAG] [--compare OLD_TAG] [SCENARIO...]
+```
+
+- **Scenarios:** ring 110k with one car; the mountain lab with 8, 20 and 32 generated
+  sedans; the derby with 8 and 32; the authored-sedan 8-car row as the 2026-11-30 baseline.
+- **Time:** about 1.5 minutes a scenario. Each is a headless-Chrome job through the GPU
+  lock with a 300 s kill timer; do not wrap the script in `with-gpu-lock.py`. Run it in the
+  background and wait on its PID. Needs the release web build (`profiling-webgpu.md`).
+- **Output:** `out/chrome-peak/TAG/{summary.json,table.md}`. Per scenario: GPU ms per step
+  (median, p90, p99, **max**), steps over 8 ms, the worst step's time and phase split, JS ms
+  a frame and its top span, and a verdict. First-load steps (pipeline compiles) are a
+  separate "first-load peak" column, never folded into the verdict.
+- **Read the max, then the worst step's phase.** A pass needs max at most 8 ms; "FAIL: peak
+  only" means p99 is fine and a few spikes break it. Compare the phase's value in the worst
+  step with its median to see whether a spike or the steady state is the cost.
+- **Use it as the test:** run it before and after a change with `--compare OLD_TAG`. A
+  change that lowers a median but not the max has not moved the verdict.
+
 ## Going deeper on a finding
 - **One rigid scene:** `scripts/metal-profile.sh --scene "rigid:NAME"` gives the replay's
   per-dispatch table. Add `RUBBLE_CAPTURE_STEP=N RUBBLE_METAL_DEBUG_LIB=1` for the limiter
