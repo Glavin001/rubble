@@ -45,8 +45,13 @@ if [ -z "$FAST_CHECK_LOCKED" ]; then
 fi
 lab() {
   cars="$1"; shift
-  "$bin" --mode gpu --measure mountain-perf --cars "$cars" --car "$car" --rockslide 0 --self-split 1 --timing step --bit-exact "$RUBBLE_BIT_EXACT" "$@"
+  # (Twenty cars: the page's 20-car mountain, surface contact off; made with bit-exact
+  # off below, as the page runs, and replayed bit-exact as every fixture.)
+  more=""; [ "$cars" = 20 ] && more="--surface 0"
+  # shellcheck disable=SC2086
+  "$bin" --mode gpu --measure mountain-perf --cars "$cars" --car "$car" --rockslide 0 --self-split 1 --timing step --bit-exact "$be" $more "$@"
 }
+be="$RUBBLE_BIT_EXACT"
 if [ "$1" = "--make" ]; then
   shift
   mkdir -p "$fixtures"
@@ -56,8 +61,13 @@ if [ "$1" = "--make" ]; then
       32) at="1,2.5,4"; secs=4.3 ;;
       # (Eight cars: also the pile at rest, where vehicle sleep acts.)
       8) at="2,3.7,8,16,20,30"; secs=30.3 ;;
+      # (Twenty cars, not in the default list: t 25.42, an owner past its pair list's
+      # room, 270-300 ms frames before docs/measurements/mountain20-spikes.md's fix;
+      # saved as cars20_t25.4.fx. Bit-exact off, the page's trajectory.)
+      20) at="25.42"; secs=25.5 ;;
       *) at="2,3.7,8,16"; secs=16.3 ;;
     esac
+    be="$RUBBLE_BIT_EXACT"; [ "$n" = 20 ] && be=0
     # (AT="3,3.4,4.2,5" SECS=5.3: moments of one's own, e.g. the first collisions' fast
     # relative motion, into FIXTURES=<another directory>.)
     at="${AT:-$at}"; secs="${SECS:-$secs}"
