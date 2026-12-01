@@ -36,6 +36,7 @@ pub use loop_cap::{explicit_loop_cap_hit, EXPLICIT_LOOP_CAP, EXPLICIT_LOOP_CAP_T
 mod surface_fast;
 mod edge;
 mod contact_error;
+pub mod solo_singletons;
 pub use contact_error::contact_error;
 pub use edge::PERF_FLEET_FAMILY;
 pub mod vv_wide;
@@ -2956,6 +2957,7 @@ pub struct FramePlanner {
     vv_seen: Option<u32>,
     /// Continuous contact (the split path's members in two halves) and its response ([`continuous::CcMode`]).
     pub continuous: continuous::CcMode,
+    solo_singletons: bool, // solo_singletons.rs
 }
 
 impl FramePlanner {
@@ -2984,6 +2986,7 @@ impl FramePlanner {
             vv_wide: false,
             vv_seen: None,
             continuous: Default::default(),
+            solo_singletons: solo_singletons::solo_singletons_default(),
         }
     }
 

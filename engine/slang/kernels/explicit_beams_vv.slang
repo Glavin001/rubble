@@ -249,6 +249,13 @@ void explicit_beams_vv_bounds(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThread
 // (words 0..2), else the frame with the groups over vehicles + groups (words 4..6);
 // and every group again for the larger groups' module (words 12..14) when one has
 // more than VV_PART members (`big`), else none.
+// gP.vvOn bit (engine_exec::explicit_plan VV_ON_SOLO_ONES), set only on frames that run
+// the contact path unsplit: a vehicle without partners stays solo (the solo frame steps
+// it) instead of becoming a group of one. The same step bit for bit; on the unsplit path
+// the solo frame is the cheaper kernel for it. The split group path never sets it (its
+// members' module has no solo step).
+static const uint VV_SOLO_ONES = 8u;
+
 void vvArgs(uint nv, uint groups, uint multi, bool big, bool larger, bool alone)
 {
     gArgs[12] = big ? groups : 0u;
@@ -458,14 +465,26 @@ void explicit_beams_vv_group(uint3 lid : SV_GroupThreadID)
     // holds that step alone (explicit_beams_split_member; kernel-compile-time.md). A group
     // past VV_MAX_GROUP members is reported below; its vehicles run alone in the contact
     // module, and are not stepped that frame on the split group path.
+    // (VV_SOLO_ONES: only the vehicles of a pair are members; the others stay solo.)
+    bool soloOnes = (gP.vvOn & VV_SOLO_ONES) != 0u;
     for (uint v = lane, vStop = EB_END(126, v, nv, 256u); v < vStop; v += 256u)
     {
         gAcc[gP.vvLabel + v].store(int(v));
-        gMisc[vvRec(v, VV_FLAGS)].y = 1u;
+        gMisc[vvRec(v, VV_FLAGS)].y = soloOnes ? 0u : 1u;
     }
     sync();
     // The pairs by vehicle (the owners' state by vehicle reads its partners from them).
     if (gP.vvFleet != 0u) vvAdjBuild(lane, nv, pairs);
+    if (soloOnes)
+    {
+        for (uint p = lane, pStop = EB_END(127, p, pairs, 256u); p < pStop; p += 256u)
+        {
+            gMisc[vvRec(gNext[gP.vvPairs + 2u * p], VV_FLAGS)].y = 1u;
+            gMisc[vvRec(gNext[gP.vvPairs + 2u * p + 1u], VV_FLAGS)].y = 1u;
+        }
+        // (gP is uniform: the barrier is in uniform control flow, as vvAdjBuild's above.)
+        sync();
+    }
     // Connected components: every vehicle of a group ends with its smallest index.
     uint go = 1u;
     for (uint it = 0u; it < 64u; it++)
@@ -587,13 +606,18 @@ void explicit_beams_vv_group(uint3 lid : SV_GroupThreadID)
         // vehicles run alone, its member count 0).
         bool big = false, larger = false, alone = false;
         uint multi = 0u; // groups of two or more members (a count of 0: past VV_MAX_GROUP)
+        uint members = 0u; // vehicles in a group (VV_SOLO_ONES: the others are solo)
         for (uint g = 0u, gStop = EB_END(135, g, groups, 1u); g < gStop; g++)
         {
             if (gMisc[gP.vvGroups + g].y > VV_SIDE) big = true;
             if (gMisc[gP.vvGroups + g].y > VV_PART) larger = true;
             if (gMisc[gP.vvGroups + g].y != 1u) multi++;
             if (gMisc[gP.vvGroups + g].y == 0u) alone = true;
+            members += uint(gAcc[vvSum(g, 0u)].load());
         }
+        // Solo vehicles run in the solo module's dispatch over every vehicle (word 19
+        // keeps it through the awake list's rewrite, as for a group past VV_MAX_GROUP).
+        if (soloOnes && members < nv) alone = true;
         vvArgs(nv, groups, multi, big, larger, alone);
     }
     // Clear for the next frame.

@@ -956,8 +956,13 @@ pub fn frame(planner: &mut FramePlanner, sw: &Switches, steps: u32) -> Frame {
     if edge_word != 0 && !super::edge::edge_module_ready(sw) {
         planner.words[super::W_EDGE] = 0;
     }
-    let out = frame_with(planner, sw, steps);
+    let mut out = frame_with(planner, sw, steps);
     planner.words[super::W_EDGE] = edge_word;
+    // The contact path unsplit (contact frames are never wide: `kind` is exact): lone
+    // vehicles may run solo (off by default; solo_singletons.rs).
+    if !out.kind.split() {
+        planner.mark_solo_singletons(&mut out.params, steps);
+    }
     out
 }
 
