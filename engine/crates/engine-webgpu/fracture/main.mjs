@@ -157,7 +157,8 @@ function showBallRadius(){
 // `fracture_defaults`), the panel's choice sent explicitly.
 let wasFull=false;
 function showFractureSwitches(){
- const own=labFractureDefaults(labBonds());
+ // The separate engine's modes (blast_parity, its simple threshold) have no World switches.
+ const own=engineProfile()?null:labFractureDefaults(labBonds());
  for(const [id,key] of [['strike-prediction','strikePrediction'],['contact-fracture','contactFracture']]){
   $(id).disabled=!own;if(own)$(id).checked=own[key];
  }
