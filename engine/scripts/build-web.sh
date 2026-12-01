@@ -37,10 +37,10 @@
 # float_roundtrip (stress-ref asks for it) and the vehicle, designer and rigger wasm do not,
 # so no crate is built for both (a feature set is part of a crate's build; the features
 # that can be aligned are, in the workspace Cargo.toml).
-#   wasm  the fracture wasm, then the world wasm (which contains it)
-#   host  wgsl_export, the vehicle, designer and rigger wasm, the stress-solver wasm (its
-#         own workspace and profile), then the site's host tools (scene_export, the
-#         vehicle generator)
+#   wasm  the fracture wasm, the world wasm (which contains it), then the stress-solver
+#         wasm (its own workspace and profile: placed here to even the lanes out)
+#   host  wgsl_export, the vehicle, designer and rigger wasm, then the site's host tools
+#         (scene_export, the vehicle generator)
 # Each lane's lines are prefixed with its name. The world wasm waits for wgsl_export, so
 # slangc runs once and the world's build reads the kernels from the Slang cache.
 # RUBBLE_WEB_LANES=1 builds one step after another instead.
@@ -426,8 +426,6 @@ if [[ $LANES == 1 ]]; then
     touch "$SYNC/kernels"
     vehicle_wasm
     designer_wasm
-    stress_wasm
-    stress_asyncify
     if part site; then site_host; fi
     step_times "host lane: step times"
   }
@@ -443,6 +441,8 @@ if [[ $LANES == 1 ]]; then
     done
     world_wasm
     world_asyncify
+    stress_wasm
+    stress_asyncify
     step_times "wasm lane: step times"
   }
   step "Two lanes: wasm ($TARGET) and host ($HOST_TARGET)"
