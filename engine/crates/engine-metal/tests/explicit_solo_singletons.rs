@@ -128,6 +128,10 @@ fn crash_pair(x: f32, z: f32, surface: bool) -> [ExplicitBeams; 2] {
     ]
 }
 
+/// Two node boxes this close (m) have met: contact keeps the surfaces from crossing, so
+/// touching boxes stay a contact distance apart.
+const MET: f32 = 0.05;
+
 /// The gap between two vehicles' node boxes (0 when they overlap).
 fn gap(a: &[Vec3], b: &[Vec3]) -> f32 {
     let bx = |p: &[Vec3]| {
@@ -199,32 +203,38 @@ fn hosts(
     }
 }
 
-/// A car passing a parked one 0.5 m beside it: alone, then within the margin (a pair),
-/// then past it (alone again); a crash pair and a lone parked car beside them.
+/// Members that become alone, then lone cars that become members: a pair 0.3 m apart
+/// driving apart at 5 m/s each (within the 1 m margin, then past it), and a pair 10 m apart
+/// closing at 4 m/s each (apart, then within the margin, then a crash).
 #[test]
 fn solo_join_and_leave() {
-    let (len, width) = size();
-    let mut cars = vec![
-        car(0.0, 0.0, 14.0, false),
-        car(width + 0.5, len + 4.0, 0.0, false),
+    let (len, _) = size();
+    let cars = vec![
+        car(0.0, 0.0, -5.0, false),
+        car(0.0, len + 0.3, 5.0, false),
+        car(12.0, 0.0, 4.0, false),
+        car(12.0, len + 10.0, -4.0, false),
     ];
-    cars.extend(crash_pair(20.0, 0.0, false));
-    cars.push(car(40.0, 0.0, 0.0, false));
     let Some((mut off, mut on)) = hosts(&cars, false) else {
         return;
     };
-    let g = lockstep("join and leave", &mut off, &mut on, 150, &[(0, 1), (2, 3)]);
-    let near = g[0]
-        .iter()
-        .position(|&d| d < 1.0)
-        .expect("the passing car never came within the margin");
-    assert!(g[0][0] > 1.0, "the passing car started within the margin");
+    let g = lockstep("join and leave", &mut off, &mut on, 90, &[(0, 1), (2, 3)]);
+    assert!(g[0][0] < 1.0, "the leaving pair started apart: {:?}", g[0]);
     assert!(
-        g[0][near..].iter().any(|&d| d > 1.5),
-        "the passing car never left: {:?}",
+        g[0].iter().any(|&d| d > 1.5),
+        "the leaving pair never parted: {:?}",
         g[0]
     );
-    assert!(g[1].iter().any(|&d| d == 0.0), "the crash pair never met");
+    assert!(
+        g[1][0] > 1.5,
+        "the closing pair started within the margin: {:?}",
+        g[1]
+    );
+    assert!(
+        g[1].iter().any(|&d| d < MET),
+        "the closing pair never met: {:?}",
+        g[1]
+    );
 }
 
 /// A rigid pole (a body's proxy) in a lone car's path, a crash pair beside it.
@@ -269,7 +279,7 @@ fn solo_with_rigid_coupling() {
     let g = lockstep("rigid pole", &mut off, &mut on, 45, &[(1, 2)]);
     let vz = on.velocities()[0].iter().map(|v| v.z).sum::<f32>() / cars[0].nodes.len() as f32;
     assert!(vz < 4.0, "the lone car did not hit the pole ({vz} m/s)");
-    assert!(g[0].iter().any(|&d| d == 0.0), "the crash pair never met");
+    assert!(g[0].iter().any(|&d| d < MET), "the crash pair never met");
 }
 
 #[test]
@@ -280,7 +290,7 @@ fn solo_with_surface_contact() {
         return;
     };
     let g = lockstep("surface contact", &mut off, &mut on, 45, &[(2, 3)]);
-    assert!(g[0].iter().any(|&d| d == 0.0), "the crash pair never met");
+    assert!(g[0].iter().any(|&d| d < MET), "the crash pair never met");
 }
 
 fn many(label: &str, n: usize, pairs: usize, frames: u32) {
@@ -304,10 +314,7 @@ fn many(label: &str, n: usize, pairs: usize, frames: u32) {
     let watch: Vec<(usize, usize)> = (0..pairs).map(|p| (2 * p, 2 * p + 1)).collect();
     let g = lockstep(label, &mut off, &mut on, frames, &watch);
     for (p, gaps) in g.iter().enumerate() {
-        assert!(
-            gaps.iter().any(|&d| d == 0.0),
-            "{label}: pair {p} never met"
-        );
+        assert!(gaps.iter().any(|&d| d < MET), "{label}: pair {p} never met");
     }
     // The lone cars stay farther apart than the margin from every other car.
     let p = on.positions();

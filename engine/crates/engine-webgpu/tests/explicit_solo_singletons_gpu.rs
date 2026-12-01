@@ -265,35 +265,36 @@ fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
     }
 }
 
-/// A car passing a parked one 0.5 m beside it (within the 1 m contact margin): two lone
-/// cars become a group, then are alone again once past; a lone parked car beside them.
-/// (The crash pairs of the other cases are groups throughout.)
+/// Members that become alone, then lone cars that become members: a pair 0.3 m apart
+/// driving apart at 5 m/s each (a group, then two lone cars once past the 1 m margin), and
+/// a pair 10 m apart closing at 4 m/s each (two lone cars, then a group, then a crash).
 #[test]
 fn solo_join_and_leave() {
     let Some((device, queue)) = device() else {
         return;
     };
-    let (len, width) = size();
+    let (len, _) = size();
     let cars = [
-        car(0.0, 0.0, 14.0, false),
-        car(width + 0.5, len + 4.0, 0.0, false),
-        car(20.0, 0.0, 0.0, false),
+        car(0.0, 0.0, -5.0, false),
+        car(0.0, len + 0.3, 5.0, false),
+        car(12.0, 0.0, 4.0, false),
+        car(12.0, len + 10.0, -4.0, false),
     ];
     let mut gpu = ExplicitBeamsGpu::new(&device, &queue, &cars);
-    let seen = compare("join and leave", &mut gpu, 150);
+    let seen = compare("join and leave", &mut gpu, 90);
     let m = &seen.members;
-    assert_eq!(m[0], 0, "the passing car started in a group: {m:?}");
-    let joined = m
+    assert_eq!(m[0], 2, "the leaving pair did not start as a group: {m:?}");
+    let left = m
         .iter()
-        .position(|&k| k == 2)
-        .expect("the passing car never joined the parked one");
+        .position(|&k| k == 0)
+        .expect("the leaving pair never parted");
     assert!(
-        m[joined..].contains(&0),
-        "the passing car never left the group: {m:?}"
+        m[left..].contains(&2),
+        "the closing pair never joined a group: {m:?}"
     );
     assert!(
         m.iter().all(|&k| k <= 2),
-        "the lone parked car joined a group: {m:?}"
+        "both pairs in groups at once: {m:?}"
     );
 }
 
