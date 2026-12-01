@@ -238,6 +238,12 @@
    "−0.3 ms a frame; removing a launch saves about 4 µs"
   ],
   [
+   "Self-collision near list and cheap tests",
+   "finishing",
+   "Opus agent; on by default on its branch, ladder incomplete",
+   "Bit for bit on 14 rows on CUDA, every row faster (−0.2 to −3.8 %). Kept only if the full ladder and the Chrome gate pass and the inline budget holds; else removed"
+  ],
+  [
    "Members' steps on the wide passes",
    "closed",
    "bit for bit, slower",
@@ -274,22 +280,16 @@
    "No car falls asleep in the gate's 28 s window (mountain 8/20/32, derby 32); Chrome medians and peaks unchanged. A sleeping car costs ~0.002 ms a frame where cars do rest"
   ],
   [
+   "Car-against-car tests: walk by occupancy grid; rigid reference for kept lists",
+   "closed",
+   "bit for bit, slower",
+   "Walk restricted by a grid: 32-car pile +13 to +18 %. Rigid reference: 8-car pile +25.6 %. Kept candidates past 8 partners: 32 cars apart −11.6 %, piles +1 to +3 % (carried into the hoisted build)"
+  ],
+  [
    "Kept self-collision pair list on every path (not only the lab's)",
    "running",
    "Opus agent",
    "Outside the lab a car's wide path builds no pair list: turning it on measured −1.1 ms a frame (1 car), −1.95 ms (8 cars), lossless. Likely the ring page's car"
-  ],
-  [
-   "Car-against-car tests that scale with contact",
-   "running",
-   "Opus agent; step 1 built, flag off",
-   "Step 1 bit for bit, 32 cars apart 21.8 → 20.1 ms. Now building the hoisted design's kept list with a per-pair relative-motion trigger"
-  ],
-  [
-   "Self-collision near list and cheap tests",
-   "finishing",
-   "Opus agent; on by default on its branch, ladder incomplete",
-   "Bit for bit on 14 rows on CUDA, every row faster (−0.2 to −3.8 %). Kept only if the full ladder and the Chrome gate pass and the inline budget holds; else removed"
   ],
   [
    "270–300 ms steps in the 20-car mountain from t 25 s",
@@ -300,7 +300,7 @@
   [
    "Detection hoisted out of the substep loop",
    "running",
-   "bounded and designed; being built",
+   "bounded and designed; Opus agent building car-against-car first",
    "Time-only bound on CUDA: 8-car pile 21.7 → 14.9 ms (1.45×), 20-car mountain 70.7 → 41.8 (1.69×), 32-car pile 103 → 69 (1.49×). Below the 2.5× first estimated: a list needs ~5 rebuilds a frame at the peak"
   ],
   [
