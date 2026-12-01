@@ -426,8 +426,10 @@ don't predict real ones. The legacy workspace's jobs are in
 
 Vercel builds the same site from [vercel.json](vercel.json): production from `main`
 ([rubble-tau.vercel.app](https://rubble-tau.vercel.app)) and a preview for every pull
-request. A build takes 31–33 minutes after a change to the engine's crates (the cache keeps
-third-party crates; [engine/docs/measurements/build-time.md](engine/docs/measurements/build-time.md)). Pushes that change nothing the site uses
+request. Vercel's cache keeps the cargo target dirs and each source file's time from the
+previous build, so a build compiles only the crates whose sources changed: about 2 minutes
+when no Rust changed, about 10 after an edit deep in the engine (`engine-softbody`), 20 to
+35 from nothing ([engine/docs/measurements/build-time.md](engine/docs/measurements/build-time.md)). Pushes that change nothing the site uses
 (docs, the stress solver, the legacy crates) skip the build (`ignoreCommand`). The project
 needs **Git LFS enabled** (Project Settings → Git) so the fracture assets are real files;
 that setting can't live in `vercel.json`.

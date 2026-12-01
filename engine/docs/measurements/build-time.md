@@ -176,6 +176,40 @@ vehicle-lab.html (the generated sedan driving) run from it; with the pane hidden
 this build and the same build with embedded kernels step once a second (the browser's
 throttling), so the page's speed is the same. Release (Vercel, CI) embeds as before.
 
+## 2026-12-01: the site build on Vercel (`build-web.sh`)
+
+Before: a Vercel build took 16 minutes however little changed, then 4 more packing a
+13 GB cache. A fresh clone gives every source file the clone's time, and cargo took every
+workspace crate for edited: only third-party crates came from the cache. The cache only
+grew (the trim script matched nothing in cargo's `build/PACKAGE/HASH` layout).
+
+After (PR 172):
+
+- `scripts/restore-mtimes.mjs` gives every file whose blob is unchanged the time it had in
+  the previous build (the manifest is kept in the cache): cargo rebuilds exactly the crates
+  whose sources changed.
+- Two lanes at once, each with its own target dir (fracture, world, stress wasm; and
+  wgsl_export, vehicle/designer/rigger wasm, the host tools). Features aligned so a crate
+  the builds share compiles once a lane (additive only; serde_json's `float_roundtrip`,
+  which stress-ref asks for, still splits the wasm modules, and the lanes follow it).
+- The generated vehicles are keyed before any cargo runs, and generated one per core.
+- `scripts/gc-cargo-target.mjs`: past 8 GB, the units a full build did not read (their
+  fingerprints' access times) are deleted after it.
+- Lock files committed; tools, wasm-pack's and the per-compile Slang caches in the cache.
+
+| Build | Before | After |
+|---|---|---|
+| Local, 4 cores, from nothing | 25.9 min | 20.2 min |
+| Local, fresh clone, nothing changed | every workspace crate | 10.7 s, no crate compiled |
+| Local, fresh clone, `engine-softbody` edited | every workspace crate | 9.0 min |
+| Vercel (2 cores), after a change of the build script only | 16 min + 4 min cache | 6 min + 2.3 min cache (279 s of it one crate set moving lanes, once) |
+| Vercel build cache | 13 GB (3.0 GB packed) | 5.5 GB (1.6 GB packed) |
+
+Same output: every file of the site but the wasm modules is byte for byte main's; the
+vehicle designer's wasm has the same code and data; the rigger's wasm (222 functions
+inlined differently) rigs all eight designs to the same bytes; the JS tests (128) pass
+on both.
+
 ## Where the time still goes
 
 - An explicit kernel edit is slangc: 143 modules of distinct defines in the fast loop,
