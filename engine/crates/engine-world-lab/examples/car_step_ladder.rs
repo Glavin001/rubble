@@ -106,6 +106,10 @@ fn time_with(
         g.set_wide_list(true);
         g.set_wide_fused(true);
     }
+    // 2: the engine's default schedule with the kept pair list alone; 3: without it.
+    if how >= 2 {
+        g.set_wide_list(how == 2);
+    }
     // (A perf switch for this timing: `LADDER_PERF_AB`'s rounds.)
     if let Some(m) = PERF_EXTRA.with(|c| c.get()) {
         let f = g.perf_flags();
@@ -130,7 +134,7 @@ fn time_with(
             .collect(),
     );
     if std::env::var("LADDER_DEBUG").is_ok() {
-        eprintln!("pair list stats {:?}; near list {:?}", g.take_pair_reuse_stats(), g.take_near_stats());
+        eprintln!("pair list stats {:?}", g.take_pair_reuse_stats());
         if let Some((d, span)) = g.profile_dispatches(34) {
             let line: Vec<String> = d.iter().map(|(n, ms, c)| format!("{n} {ms:.3} x{c}")).collect();
             eprintln!("dispatches (each timed apart, ms a frame): {}; span {span:.3}", line.join(", "));
@@ -189,6 +193,18 @@ fn main() -> anyhow::Result<()> {
             }
             PERF_EXTRA.with(|c| c.set(None));
             println!("{n} car(s), wide, perf {mask:#x}: {}", line.join(", "));
+        }
+        return Ok(());
+    }
+    // `LADDER_LIST=1`: the full car on the engine's default schedule without and with the
+    // kept pair list alone (`set_wide_list`), alternately (three rounds), with its statistics.
+    if std::env::var("LADDER_LIST").is_ok() {
+        for &n in &counts {
+            let f = fleet(&full, n);
+            let line: Vec<String> = (0..6)
+                .map(|k| format!("{} {:.3}", if k % 2 == 0 { "default" } else { "list" }, time(&device, &queue, &f, if k % 2 == 0 { 3 } else { 2 })))
+                .collect();
+            println!("{n} car(s), engine default schedule: {}", line.join(", "));
         }
         return Ok(());
     }

@@ -2471,7 +2471,6 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
             if groupapart_ab {
                 println!("     groups' kernels made (every pass, begin, levels once, levels' end): {:?}", x.group_kernels_made());
             }
-            census::near_stats(x, &snap, perf_ab, arg("--ab-frames").and_then(|v| v.parse().ok()).unwrap_or(20));
             // (Wide against the workgroup frame: the two keep different scratch in the
             // accumulators and misc records; the nodes, beams and groups are the state.)
             // (And vehicle sleep's own words, when it is on: the records and anchors.)

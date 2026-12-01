@@ -73,6 +73,8 @@ echo "peak gate $TAG -> $OUT"
 for e in "${ALL[@]}"; do
   IFS='|' read -r name page query car note <<<"$e"
   selected "$name" || continue
+  # EXTRA_QUERY=k=v[&...]: appended to every scenario's query (one side of an A/B).
+  query="$query${EXTRA_QUERY:+&$EXTRA_QUERY}"
   echo "== $name: $page?$query"
   # The job: the GPU lock (gpu-run.sh, one lock per job; its --limit starts once the lock is
   # held, so waiting behind another session's job is not charged to the job) and a 300 s

@@ -537,12 +537,11 @@ pub const PERF_FLEET_WALK_BOX: u32 = 536870912;
 /// [`PERF_FLEET_WALK_BOX`]): self-collision's listed pairs take the anti-clip rule's cheap tests first (the
 /// kernel's `pairCheapKeep`: tryContact's box, over the triangle near its plane, or crossed over the step,
 /// from the triangle's step records), and only the pairs they keep run the full tests. The same pairs tested
-/// and the same hits, so the same results bit for bit (car-step-floor.md §6, §7). On by default;
-/// `RUBBLE_SELF_BY_TRIANGLE=0` turns it off.
+/// and the same hits, so the same results bit for bit (car-step-floor.md §6). Off by default;
+/// `RUBBLE_SELF_BY_TRIANGLE=1` turns it on.
 pub const PERF_SELF_BY_TRIANGLE: u32 = 268435456;
-mod self_near;
-use self_near::{pad_bits, pad_defaults, pad_flags, PAD_SWITCH_BITS, PERF_PAD_FLAGS};
-pub use self_near::PERF_SELF_NEAR;
+/// The switches kept in the word after [`W_BEAM_ORDER`], one bit up, not in the perf word.
+const PERF_PAD_FLAGS: u32 = PERF_FLEET_WALK_BOX | PERF_SELF_BY_TRIANGLE;
 /// The switches a host starts with: [`PERF_HIT_FB`] (bit for bit and faster natively and
 /// in Chrome: vehicle-perf-first-principles.md §7), [`PERF_VV_STREAM`] (§8.13),
 /// [`PERF_VV_BIG_GRID`] (§8.14), [`PERF_MEMBER_LIST`] (§8.19), [`PERF_VV_BEAM_SUM`] (§8.21),
@@ -556,7 +555,8 @@ pub use self_near::PERF_SELF_NEAR;
 /// `RUBBLE_PERF_FLAGS=<mask>` overrides (a measurement; 0: every switch off).
 
 pub fn perf_flags_default() -> u32 {
-    pad_defaults()
+    let self_tri = if std::env::var("RUBBLE_SELF_BY_TRIANGLE").as_deref() == Ok("1") { PERF_SELF_BY_TRIANGLE } else { 0 };
+    self_tri
         | std::env::var("RUBBLE_PERF_FLAGS").ok().and_then(|v| v.parse::<u32>().ok()).map(|f| f & !PERF_KEEP_TRACK_REST).unwrap_or(
         PERF_HIT_FB
             | PERF_VV_STREAM
@@ -2750,7 +2750,7 @@ impl ExplicitUpload {
         ];
         let mut words: [u32; PARAM_WORDS] = std::array::from_fn(|i| words.get(i).copied().unwrap_or(0));
         let flags = edge::contact_flags(perf_flags_default(), any_edge, any_offset);
-        (words[W_PERF_FLAGS], words[W_BEAM_ORDER + 1]) = (flags & !(PERF_PAD_FLAGS | PERF_SELF_NEAR), pad_bits(flags));
+        (words[W_PERF_FLAGS], words[W_BEAM_ORDER + 1]) = (flags & !PERF_PAD_FLAGS, (flags & PERF_PAD_FLAGS) << 1);
         words[W_VV_SCRATCH] = vv_scratch;
         words[W_VV_SCRATCH_OFF] = vv_scratch_off;
         words[W_VV_TRI_PAIRS] = vv_tri_pairs;
@@ -3115,12 +3115,12 @@ impl FramePlanner {
     pub fn set_perf_flags(&mut self, flags: u32) {
         let flags = edge::contact_flags(flags, self.words[W_EDGE] != 0, self.words[W_OFFSET] != 0);
         // (PERF_KEEP_TRACK_REST is the host's to set, frame by frame.)
-        self.words[W_PERF_FLAGS] = flags & !(PERF_KEEP_TRACK_REST | PERF_PAD_FLAGS | PERF_SELF_NEAR);
-        self.words[W_BEAM_ORDER + 1] = (self.words[W_BEAM_ORDER + 1] & !PAD_SWITCH_BITS) | pad_bits(flags);
+        self.words[W_PERF_FLAGS] = flags & !(PERF_KEEP_TRACK_REST | PERF_PAD_FLAGS);
+        self.words[W_BEAM_ORDER + 1] = (self.words[W_BEAM_ORDER + 1] & !(PERF_PAD_FLAGS << 1)) | (flags & PERF_PAD_FLAGS) << 1;
     }
 
     pub fn perf_flags(&self) -> u32 {
-        self.words[W_PERF_FLAGS] | pad_flags(self.words[W_BEAM_ORDER + 1])
+        self.words[W_PERF_FLAGS] | (self.words[W_BEAM_ORDER + 1] >> 1 & PERF_PAD_FLAGS)
     }
 
     /// [`PERF_SELF_BY_TRIANGLE`] on or off, the other switches kept.
@@ -3130,7 +3130,7 @@ impl FramePlanner {
     }
 
     pub fn set_ablation2(&mut self, mask: u32) {
-        self.words[W_BEAM_ORDER + 1] = mask | (self.words[W_BEAM_ORDER + 1] & PAD_SWITCH_BITS);
+        self.words[W_BEAM_ORDER + 1] = mask | (self.words[W_BEAM_ORDER + 1] & PERF_PAD_FLAGS << 1);
     }
 
     /// The parameters for a frame of `steps` steps, from byte 0 of binding 0: copy k

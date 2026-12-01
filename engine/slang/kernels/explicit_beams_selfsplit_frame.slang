@@ -245,10 +245,7 @@ void explicit_beams_wide_list(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThread
         gsTestedCount[parity ^ 1u].store(0u);
         uint listed = triCount <= TRI_LIST ? gsTestedCount[parity].load() : triCount;
         uint grid = cell > 0.0 && candCount > 0u && listed * candCount > BRUTE_PAIRS_PER_LANE * LANES ? 1u : 0u;
-        // (Bit 8: the tested triangles' records here, after the barrier below: every one's
-        // without PERF_WIDE_GEO, those the beams dispatch left with PERF_SELF_NEAR.)
-        uint before = selfNearState();
-        gsUniformLanes = grid | selfNearDecideWide(s, before, pairReuseDecide(v, grid, parity, origin), grid, candCount);
+        gsUniformLanes = grid | (pairReuseDecide(v, grid, parity, origin) << 1);
     }
     // (The grid's bucket counts: only a step that scans the grid reads them, below.)
     uint listedB = triCount <= TRI_LIST ? gsTestedCount[parity].load() : triCount;
@@ -264,14 +261,13 @@ void explicit_beams_wide_list(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThread
             trianglePairs(t, triOff + t, p % lanes, lanes, origin, range, cell, candOff, candCount, parity);
         }
     }
+    else if (candCount > 0u && gP.triGeo != 0u && (gP.perfFlags & PERF_WIDE_GEO) == 0u)
+    {
+        for (uint q = LANES - 1u - lane, qStop = EB_END(103, q, listedB, LANES); q < qStop; q += LANES)
+            triGeoFill(triOff + (triCount <= TRI_LIST ? gsTested[q] : q), origin, range, parity);
+    }
     sync();
     uint gridOn = gsUniformLanes;
-    if ((gridOn & 8u) != 0u)
-    {
-        selfNearGeoFill(v, lane, triOff, triCount, parity, origin, range);
-        sync();
-    }
-    gridOn &= 7u;
     uint reuse = gridOn >> 1;
     if (gridOn != 0u && reuse != 2u)
     {

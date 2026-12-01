@@ -1839,7 +1839,7 @@ impl ExplicitBeamsGpu {
             self_split_pipes: std::sync::OnceLock::new(),
             self_split_frame: std::cell::Cell::new(0),
             debug_labels: std::cell::Cell::new(crate::gpu_labels::env_enabled()),
-            wide_list: std::env::var("RUBBLE_WIDE_LIST").as_deref() == Ok("1"),
+            wide_list: plan::schedule::wide_list_default(),
             wide_fused: std::env::var("RUBBLE_WIDE_FUSED").as_deref() == Ok("1"),
             wide_list_frame: std::cell::Cell::new(0),
             self_split_vv: std::cell::Cell::new(false),
@@ -4190,9 +4190,10 @@ impl ExplicitBeamsGpu {
         self.group_split = on;
     }
 
-    /// The wide passes with the reused pair list (on) or with their own grid walk and
-    /// tests every step (off, the default; `RUBBLE_WIDE_LIST=1` on): the self split's
-    /// list, walk and pairs kernels in the wide schedule, the same results bit for bit.
+    /// The wide passes with the reused pair list (on, the default since car-step-floor.md
+    /// §8; `RUBBLE_WIDE_LIST=0` off) or with their own grid walk and tests every step: the
+    /// self split's list, walk and pairs kernels in the wide schedule, the same results bit
+    /// for bit.
     pub fn set_wide_list(&mut self, on: bool) {
         self.wide_list = on;
     }

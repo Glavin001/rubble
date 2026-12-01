@@ -70,8 +70,6 @@ fn main() -> anyhow::Result<()> {
             }
             // Self-collision's listed pairs, cheap tests first (perf=PERF_SELF_BY_TRIANGLE).
             "selftri" => x.planner_mut().set_self_by_triangle(on),
-            // Self-collision's near list on the self split's paths (perf=PERF_SELF_NEAR).
-            "selfnear" => x.planner_mut().set_self_near(on),
             "groupsplit" => {
                 x.set_group_split(on);
                 x.set_self_split(on);
@@ -98,7 +96,7 @@ fn main() -> anyhow::Result<()> {
             }
             // The host's own: indirect launches' counts read on the GPU, or read back.
             "devindirect" => x.set_device_indirect(on),
-            other => anyhow::bail!("switch {other} is not on this host (perf=MASK, selftri, selfnear, groupsplit, selfsplit, surffast, vvwide, vv, widelist, fused, wide, devindirect)"),
+            other => anyhow::bail!("switch {other} is not on this host (perf=MASK, selftri, groupsplit, selfsplit, surffast, vvwide, vv, widelist, fused, wide, devindirect)"),
         }
         Ok(())
     };

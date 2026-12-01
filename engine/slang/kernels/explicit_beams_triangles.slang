@@ -508,13 +508,6 @@ void pairReuseBegin()
 {
     if (!pairReuseOn()) return;
     for (uint k = 0u; k < 16u; k++) gsCount[GRID_BUCKETS + k].store(0u);
-#ifdef EB_SELF_SPLIT
-    // (PERF_SELF_NEAR's words, explicit_beams_selfsplit.slang: none at a frame's start.)
-    if ((gP.beamOrderPad0 & 0x10000000u) != 0u)
-    {
-        for (uint k = 152u; k < 160u; k++) gsCount[GRID_BUCKETS + k].store(0u);
-    }
-#endif
     if (gP.pieceBase != 0u)
     {
         for (uint k = 16u; k < REUSE_WORDS; k++) gsCount[GRID_BUCKETS + k].store(0u);

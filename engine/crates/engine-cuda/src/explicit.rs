@@ -482,7 +482,7 @@ impl CudaExplicitBeams {
             group_split: false,
             group_split_tests: true,
             self_split: false,
-            wide_list: false,
+            wide_list: schedule::wide_list_default(),
             wide_fused: false,
             vv_grid: true,
             wheels_bodies,

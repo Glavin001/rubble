@@ -315,13 +315,6 @@ void piecesTestTriangle(uint gt, uint sub, uint subs, float3 origin, float r, fl
     triangleCandidates(gt, sub, subs, origin, r, cell, candOff, candCount, beamOff, groupOff, groupCount, parity, 2u);
 }
 
-#ifdef EB_SELF_SPLIT
-bool selfNearOn();
-float3 selfNearRef(uint nodeOff);
-void selfNearTrack(float dev);
-void selfNearDecide(uint v, uint mode);
-void selfNearEnd(uint v);
-#endif
 // After the node phase (its last writes to positions and velocities: the lane's own
 // nodes, the centred correction's on the same lanes), before its barrier: the lane's
 // tracked nodes against their build records.
@@ -331,11 +324,6 @@ void pairReuseTrack(uint nodeOff, uint nodeCount, uint lane)
     if (!pairReuseOn() || gsCount[GRID_BUCKETS + RU_VALID].load() == 0u || lane >= nodeCount) return;
     float3 dHi = float3(-3.0e38, -3.0e38, -3.0e38);
     float3 dLo = dHi;
-#ifdef EB_SELF_SPLIT
-    bool nearOn = selfNearOn();
-    float3 vRef = selfNearRef(nodeOff);
-    float vDev = 0.0;
-#endif
     float grow = -3.0e38;
     float size = 0.0;
     uint bad = 0u;
@@ -347,9 +335,6 @@ void pairReuseTrack(uint nodeOff, uint nodeCount, uint lane)
         float3 V = gNodes[(nodeOff + i) * 3u + 1u].xyz;
         float3 d = P - B.xyz;
         float g = ssqrt(sdot(V, V)) - B.w;
-#ifdef EB_SELF_SPLIT
-        if (nearOn) vDev = max(vDev, length(V - vRef));
-#endif
         // Non-finite (bits, whatever the compiler assumes of NaN): build again.
         uint3 db = asuint(d) & 0x7F800000u;
         uint3 pb = asuint(P) & 0x7F800000u;
@@ -366,10 +351,6 @@ void pairReuseTrack(uint nodeOff, uint nodeCount, uint lane)
     {
         if (keys[k] > gsCount[GRID_BUCKETS + k].load()) gsCount[GRID_BUCKETS + k].max(keys[k]);
     }
-#ifdef EB_SELF_SPLIT
-    // (PERF_SELF_NEAR: the velocities' spread, explicit_beams_selfsplit.slang.)
-    selfNearTrack(vDev);
-#endif
 }
 
 #ifdef EB_ABLATE
@@ -459,10 +440,6 @@ uint pairReuseDecide(uint v, uint grid, uint parity, float3 origin)
         else
             gsCount[GRID_BUCKETS + RU_STREAK].store(0u);
     }
-#ifdef EB_SELF_SPLIT
-    // (PERF_SELF_NEAR: this step's near list or not, from the keys above.)
-    selfNearDecide(v, mode);
-#endif
     for (uint k = 0u; k < 8u; k++) gsCount[GRID_BUCKETS + k].store(0u);
     piecesClear(v, mode);
     if (mode == 2u) gsCount[GRID_BUCKETS + RU_STATS + 1u].add(1u);
@@ -610,9 +587,6 @@ void pairReuseBuild(uint v, uint lane, uint triOff, uint triCount, uint nodeOff,
 void pairReuseEnd(uint v, uint lane)
 {
     if (!pairReuseOn() || lane != 0u) return;
-#ifdef EB_SELF_SPLIT
-    selfNearEnd(v);
-#endif
     uint at = gP.pairBuild + gP.totalNodes + v;
     uint4 s = asuint(gBeams[at]);
     gBeams[at] = asfloat(uint4(s.x + gsCount[GRID_BUCKETS + RU_STATS].load(), s.y + gsCount[GRID_BUCKETS + RU_STATS + 1u].load(),

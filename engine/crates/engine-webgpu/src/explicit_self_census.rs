@@ -193,28 +193,6 @@ impl ExplicitBeamsGpu {
         c
     }
 
-    /// Measurement (`PERF_SELF_NEAR`): since the last call (which clears them), summed over
-    /// vehicles and frames: the steps that tested the near list, those of them that found
-    /// self hits, and the steps that reused the kept list without it.
-    #[doc(hidden)]
-    pub fn take_near_stats(&mut self) -> [u64; 3] {
-        let at = self.planner.words[91] as usize;
-        if at == 0 {
-            return [0; 3];
-        }
-        let nv = self.layout.spans.len();
-        let rec = at + self.layout.total[0] as usize + nv;
-        let beams: Vec<u32> = bytemuck::cast_slice(&self.read(&self.bufs[4])).to_vec();
-        let mut out = [0u64; 3];
-        for v in 0..nv {
-            for k in 0..3 {
-                out[k] += u64::from(beams[(rec + v) * 4 + 1 + k]);
-            }
-            self.queue.write_buffer(&self.bufs[4], ((rec + v) * 16 + 4) as u64, &[0u8; 12]);
-        }
-        out
-    }
-
     /// Measurement (car-step-floor.md §7): the listed pairs (as [`Self::self_pair_census`]
     /// lists them) by their contacter's Euclidean distance to the closed triangle, and the
     /// vehicles' motion. Summed over vehicles: 0..=6 pairs within r, 0.02, 0.05, 0.07, 0.1,

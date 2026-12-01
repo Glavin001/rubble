@@ -664,9 +664,9 @@ pub fn fleet_level_slots(planner: &FramePlanner, sw: &Switches, steps: u32) -> u
 /// [`fleet_flags`] for a frame of `slots` level slots past the switches
 /// ([`FLEET_LEVEL_SLOTS_SHIFT`]; with the levels across the GPU).
 pub fn fleet_flags_for(planner: &FramePlanner, sw: &Switches, vv: bool, slots: u32) -> u32 {
-    // (PERF_SELF_BY_TRIANGLE and PERF_SELF_NEAR travel in the word after W_BEAM_ORDER:
-    // bits 27.. of these copies' perf word are the level slots'.)
-    let flags = fleet_flags(planner, sw, vv) & !(super::PERF_SELF_BY_TRIANGLE | super::PERF_SELF_NEAR);
+    // (PERF_SELF_BY_TRIANGLE travels in the word after W_BEAM_ORDER: bit 28 of these
+    // copies' perf word is the level slots'.)
+    let flags = fleet_flags(planner, sw, vv) & !super::PERF_SELF_BY_TRIANGLE;
     if flags & PERF_FLEET_LEVELS == 0 {
         return flags;
     }
@@ -785,12 +785,23 @@ fn self_split_on(planner: &FramePlanner, sw: &Switches, steps: u32, cmds: &[Cmd]
         })
 }
 
+/// [`Switches::wide_list`]'s default on every host: on (the engine's default schedule for big
+/// vehicles, the wide passes, keeps its self-collision pair list across steps: lossless,
+/// -1.1 ms a frame for one generated sedan and -1.95 ms for eight at rest on the Mac,
+/// car-step-floor.md §8); `RUBBLE_WIDE_LIST=0` off.
+pub fn wide_list_default() -> bool {
+    std::env::var("RUBBLE_WIDE_LIST").as_deref() != Ok("0")
+}
+
 /// Whether a wide frame (`wide`) runs with the reused pair list (the self split's list,
 /// walk and pairs kernels in the wide schedule), once its modules are compiled. (A wide
 /// frame of a fleet with surface contact has its pass as pipelines after each step's
 /// hits: [`FramePlanner::commands`].)
 fn wide_list_on(planner: &FramePlanner, sw: &Switches, steps: u32, wide: bool) -> bool {
-    wide && sw.wide_list && steps > 0 && sw.current && self_split_ready(planner, sw, false) && (sw.ready)(wide_list_module_name(sw.lanes))
+    // (Word 91, the pair list's build records: none for a fleet without self-collision, whose
+    // frames would only add the list's dispatches; car-step-floor.md §8.)
+    wide && sw.wide_list && steps > 0 && planner.words[91] != 0 && sw.current && self_split_ready(planner, sw, false)
+        && (sw.ready)(wide_list_module_name(sw.lanes))
 }
 
 /// A wide frame's surface pass (the planner's [`Kernel::Surf`] dispatches, a workgroup a
