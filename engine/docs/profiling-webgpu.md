@@ -181,11 +181,12 @@ builds, GPU ms per step:
 
 | Runs | Median | Max | Steps over 8 ms |
 |---|---|---|---|
-| Three on a quiet machine | 6.20–6.35 | 7.83–7.96 | 0 |
-| Five with other GPU jobs queued on the machine | 6.23–7.07 | 7.78–8.49 | 0, 0, 2, 5, 6 |
+| Three, earlier in the day | 6.20–6.35 | 7.83–7.96 | 0 |
+| Five, hours later (two builds, same spread on both) | 6.23–7.07 | 7.78–8.49 | 0, 0, 2, 5, 6 |
 
-- The row sits on the line: it passes on a quiet machine and fails by a few steps when the
-  machine is shared.
+- The row sits on the line: some runs pass and some fail by a few steps. Other sessions' GPU
+  jobs were queued on the machine during all eight (the gate holds the GPU lock while it
+  runs, but the machine was busy), so a run on an idle machine is still owed.
 - What moves is the car's frame (its median was 3.96–4.77 ms on one build); the rigid step
   held at 1.99–2.04 ms.
 - So judge this row over at least three runs on a GPU nothing else is using, and compare two
