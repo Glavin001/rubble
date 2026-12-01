@@ -266,6 +266,25 @@ fn rms_max(a: &[Vec3], b: &[Vec3]) -> (f32, f32) {
     ((sum / a.len().max(1) as f64).sqrt() as f32, max)
 }
 
+/// `words` with each vehicle's plan mark of how it was stepped (its contact record
+/// VV_FLAGS's .y: 1 in a contact group, 0 on the solo frame) cleared: planning state that
+/// differs by design between the solo-singletons settings (`env.RUBBLE_SOLO_SINGLETONS`),
+/// outside the verdict as the lab's and explicit_replay's plan records are.
+fn member_marks_masked(g: &mut CudaExplicitBeams, nv: usize) -> anyhow::Result<Vec<(&'static str, Vec<u32>)>> {
+    let mut words = g.state_words()?;
+    let marks: Vec<usize> = (0..nv).map(|v| g.planner_mut().vv_record(v as u32, 4) as usize * 4 + 1).collect();
+    for (name, w) in &mut words {
+        if *name == "misc" {
+            for &i in &marks {
+                if i < w.len() {
+                    w[i] = 0;
+                }
+            }
+        }
+    }
+    Ok(words)
+}
+
 fn first_diff(a: &[(&str, Vec<u32>)], b: &[(&str, Vec<u32>)]) -> Option<String> {
     for ((name, x), (_, y)) in a.iter().zip(b) {
         if x.len() != y.len() {
@@ -357,7 +376,7 @@ fn main() -> anyhow::Result<()> {
         }
         g.wait()?;
         let wall = t.elapsed().as_secs_f64() * 1e3 / f64::from(frames);
-        let words = g.state_words()?;
+        let words = member_marks_masked(&mut g, cpu.vehicles.len())?;
         // Again from the snapshot, timed: GPU time a frame, and per kernel.
         g.restore(&snap)?;
         g.enable_frame_timing(frames);
@@ -368,7 +387,7 @@ fn main() -> anyhow::Result<()> {
         let ft = g.frame_times_ms()?;
         let phases = g.phase_times_ms()?;
         g.set_phase_timing(false);
-        let again = g.state_words()?;
+        let again = member_marks_masked(&mut g, cpu.vehicles.len())?;
         let repeat = first_diff(&words, &again);
         // Against the CPU reference.
         let gp = g.positions()?;
