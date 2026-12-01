@@ -46,8 +46,8 @@ void flError(int code) { gAcc[vvCtl(VV_OVERFLOW)].max(code); }
 // (fkPileStale; its stale waits cleared, a choice of path); a pile build zeroes the counts of the
 // cover without the switch, so a pass without it after builds too.
 static const uint FK_COVER_PILE = 32u; // explicit_plan::VV_ROOM_MAX
-// (Bit 27 since 2026-12-01: explicit_plan::keep_pile's table. PERF_FLEET_HOIST covers the same way.)
-bool fkPile() { return (gP.beamOrderPad0 & 0x0C000000u) != 0u; }
+// (Bit 22: explicit_plan/carried.rs, the word's table. PERF2_FLEET_HOIST (bit 26) covers the same way.)
+bool fkPile() { return (gP.beamOrderPad0 & 0x04400000u) != 0u; }
 uint fkCoverMost() { return fkPile() ? min(vvRoom(), FK_COVER_PILE) : FK_COVER; }
 // (explicit_plan::fleet_pile_words: after the levels' words, flLvAt's.)
 uint fkPileBase() { return fkCtl(FL_CTL) + 3u * gP.vehicles + 1u + 2u * (LV_MAX + 3u); }

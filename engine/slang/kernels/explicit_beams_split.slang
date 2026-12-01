@@ -769,7 +769,11 @@ void explicit_beams_split_member(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThr
     if ((how & MT_STEPPED) != 0u && gP.offsetBase != 0u)
     {
         sync();
-        contactOffsets(vid.x, lid.x, LANES);
+        // (PERF_OFFSETS_BY_TRI: each triangle's normal once; the same vectors.)
+        if (offsetsByTriOn())
+            contactOffsetsByTri(vid.x, lid.x, LANES);
+        else
+            contactOffsets(vid.x, lid.x, LANES);
     }
     ebLoopCapFlush();
 }

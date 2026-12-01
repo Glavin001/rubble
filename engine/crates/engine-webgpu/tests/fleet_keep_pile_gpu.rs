@@ -1,4 +1,4 @@
-//! The kept candidates on piles (`explicit_plan::PERF_FLEET_KEEP_PILE`; the kernels' fkPile,
+//! The kept candidates on piles (`explicit_plan::PERF2_FLEET_KEEP_PILE`; the kernels' fkPile,
 //! engine/docs/measurements/fleet-tests-scale.md): a build covers every partner the plan
 //! gives a vehicle (up to the partners' room) in place of eight, so a pile keeps its list. A
 //! change of which passes reuse a list, not of what is tested: every frame from one saved
@@ -64,21 +64,22 @@ fn pile(text: &str) -> Vec<ExplicitBeams> {
     fleet
 }
 
-/// Each frame from one saved state with `PERF_FLEET_KEEP_PILE` off, then on: every state word
+/// Each frame from one saved state with `PERF2_FLEET_KEEP_PILE` off, then on: every state word
 /// the same. Returns the frames with a contact group, the largest group, the most hits an
 /// owner listed in a frame's last pass, and the kept candidates' counts of each side
 /// (`ExplicitBeamsGpu::take_fleet_keep_stats`: builds, reused passes, pairs kept, passes on
 /// the front's own path, ...), summed over the frames.
 fn keep_pile_matches(fleet: Vec<ExplicitBeams>, frames: u32, steps: u32, self_split: bool) -> Option<([u32; 3], [[u64; 10]; 2])> {
-    use engine_exec::explicit_plan::{PERF_FLEET_KEEP, PERF_FLEET_KEEP_PILE};
+    use engine_exec::explicit_plan::{PERF2_FLEET_KEEP_PILE, PERF_FLEET_KEEP};
     let (_, device, queue) = default_device().ok()?;
     let mut gpu = ExplicitBeamsGpu::new(&device, &queue, &fleet);
     gpu.set_vehicle_contact(true);
     gpu.set_wide(false);
     gpu.set_group_split(true);
     gpu.set_self_split(self_split);
-    let flags = gpu.perf_flags() | PERF_FLEET_KEEP;
-    let mask = PERF_FLEET_KEEP_PILE;
+    gpu.set_perf_flags(gpu.perf_flags() | PERF_FLEET_KEEP);
+    let flags2 = gpu.perf_flags2();
+    let mask = PERF2_FLEET_KEEP_PILE;
     let (mut grouped, mut largest, mut hits) = (0u32, 0u32, 0u32);
     let mut kept = [[0u64; 10]; 2];
     for f in 0..frames {
@@ -91,7 +92,7 @@ fn keep_pile_matches(fleet: Vec<ExplicitBeams>, frames: u32, steps: u32, self_sp
             }
             // (The counts are in the snapshot: this frame's alone.)
             gpu.take_fleet_keep_stats();
-            gpu.set_perf_flags(if on { flags | mask } else { flags & !mask });
+            gpu.set_perf_flags2(if on { flags2 | mask } else { flags2 & !mask });
             gpu.frame(steps);
             gpu.wait();
             // (Each vehicle's plan flag word VV_FLAGS.x, "big" in the vehicle grid, is
@@ -115,7 +116,7 @@ fn keep_pile_matches(fleet: Vec<ExplicitBeams>, frames: u32, steps: u32, self_sp
         }
         let sizes = gpu.contact_group_sizes();
         if let Some(d) = first_diff(&words[0], &words[1]) {
-            panic!("pile (self split {self_split}): frame {f} (groups {sizes:?}): PERF_FLEET_KEEP_PILE on differs from off at {d}; kept {kept:?}");
+            panic!("pile (self split {self_split}): frame {f} (groups {sizes:?}): PERF2_FLEET_KEEP_PILE on differs from off at {d}; kept {kept:?}");
         }
         if let Some(e) = gpu.take_contact_errors().into_iter().next() {
             panic!("pile: frame {f}: {e}");
@@ -124,7 +125,7 @@ fn keep_pile_matches(fleet: Vec<ExplicitBeams>, frames: u32, steps: u32, self_sp
         grouped += u32::from(!sizes.is_empty());
         largest = largest.max(sizes.iter().copied().max().unwrap_or(0));
     }
-    gpu.set_perf_flags(flags);
+    gpu.set_perf_flags2(flags2);
     eprintln!(
         "pile of 18 (self split {self_split}): {frames} frames bit for bit, {grouped} with a contact group (largest {largest}), most hits an owner {hits}; kept candidates off {:?}, on {:?} (builds, passes reused, pairs kept, passes on the front's own path, most an owner, builds for a calm node, for cover, ...)",
         kept[0], kept[1]

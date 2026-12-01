@@ -3111,6 +3111,14 @@ impl Lab {
             }
             return Ok(json!({ "perfFlags": n }));
         }
+        // { perfFlags2: n }: the callers' second word of them (ExplicitBeamsGpu::set_perf_flags2,
+        // explicit_plan::PERF2_*), from the next step.
+        if let Some(n) = cmd.get("perfFlags2").and_then(Value::as_u64) {
+            if let Some(x) = world.explicit_vehicles_mut() {
+                x.set_perf_flags2(n as u32);
+            }
+            return Ok(json!({ "perfFlags2": n }));
+        }
         // { pieceWindows: bool }: the coupling's window per piece (LabOptions::piece_windows).
         if let Some(on) = cmd.get("pieceWindows").and_then(Value::as_bool) {
             self.bench.opts.piece_windows = on;

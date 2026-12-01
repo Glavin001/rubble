@@ -1,4 +1,4 @@
-//! Car-against-car detection hoisted out of the substep loop (`explicit_plan::PERF_FLEET_HOIST`;
+//! Car-against-car detection hoisted out of the substep loop (`explicit_plan::PERF2_FLEET_HOIST`;
 //! engine/docs/hoisted-detection.md, explicit_beams_fleet_hoist.slang): the kept list built with a
 //! margin, each node's slack, the stale groups built again on the GPU. A change of which passes build
 //! a list, not of what is tested: every frame from one saved state with the switch off then on, every
@@ -75,10 +75,10 @@ fn crash(text: &str) -> Vec<ExplicitBeams> {
     vec![sedan(text, Vec3::new(0.0, 0.0, -gap / 2.0), 0.02, Vec3::new(0.0, 0.0, 15.0)), sedan(text, Vec3::new(0.0, 0.0, gap / 2.0), 0.02, Vec3::new(0.0, 0.0, -15.0))]
 }
 
-/// Each frame from one saved state with `PERF_FLEET_HOIST` off, then on: every state word the same.
+/// Each frame from one saved state with `PERF2_FLEET_HOIST` off, then on: every state word the same.
 /// Returns the frames with a contact group, and per frame the switch side's (builds, reused passes).
 fn hoist_matches(name: &str, fleet: Vec<ExplicitBeams>, frames: u32, steps: u32) -> Option<(u32, Vec<(u64, u64)>)> {
-    use engine_exec::explicit_plan::{PERF_FLEET_HOIST, PERF_FLEET_KEEP};
+    use engine_exec::explicit_plan::{PERF2_FLEET_HOIST, PERF_FLEET_KEEP};
     // (The invariant check: a planner setting from the environment, `set_fleet_hoist_check`.)
     std::env::set_var("RUBBLE_FLEET_HOIST_CHECK", "1");
     let (_, device, queue) = default_device().ok()?;
@@ -87,7 +87,8 @@ fn hoist_matches(name: &str, fleet: Vec<ExplicitBeams>, frames: u32, steps: u32)
     gpu.set_wide(false);
     gpu.set_group_split(true);
     gpu.set_self_split(true);
-    let flags = gpu.perf_flags() | PERF_FLEET_KEEP;
+    gpu.set_perf_flags(gpu.perf_flags() | PERF_FLEET_KEEP);
+    let flags2 = gpu.perf_flags2();
     let mut grouped = 0u32;
     let mut per_frame = Vec::new();
     for f in 0..frames {
@@ -100,7 +101,7 @@ fn hoist_matches(name: &str, fleet: Vec<ExplicitBeams>, frames: u32, steps: u32)
                 gpu.restore(&snap);
             }
             gpu.take_fleet_keep_stats();
-            gpu.set_perf_flags(if on { flags | PERF_FLEET_HOIST } else { flags & !PERF_FLEET_HOIST });
+            gpu.set_perf_flags2(if on { flags2 | PERF2_FLEET_HOIST } else { flags2 & !PERF2_FLEET_HOIST });
             gpu.frame(steps);
             gpu.wait();
             // (VV_FLAGS.x, the vehicle grid's "big" flag, follows atomic order in a dense pile:
@@ -123,7 +124,7 @@ fn hoist_matches(name: &str, fleet: Vec<ExplicitBeams>, frames: u32, steps: u32)
         }
         let sizes = gpu.contact_group_sizes();
         if let Some(d) = first_diff(&words[0], &words[1]) {
-            panic!("{name}: frame {f} (groups {sizes:?}): PERF_FLEET_HOIST on differs from off at {d}");
+            panic!("{name}: frame {f} (groups {sizes:?}): PERF2_FLEET_HOIST on differs from off at {d}");
         }
         if let Some(e) = gpu.take_contact_errors().into_iter().next() {
             panic!("{name}: frame {f}: {e}");
@@ -131,7 +132,7 @@ fn hoist_matches(name: &str, fleet: Vec<ExplicitBeams>, frames: u32, steps: u32)
         grouped += u32::from(sizes.iter().any(|&s| s > 1));
         per_frame.push(on_stats);
     }
-    gpu.set_perf_flags(flags);
+    gpu.set_perf_flags2(flags2);
     let (b, r) = per_frame.iter().fold((0, 0), |(b, r), &(x, y)| (b + x, r + y));
     eprintln!("{name}: {frames} frames bit for bit (check on), {grouped} with a group of two or more; hoisted builds {b}, passes reused {r}; per frame {per_frame:?}");
     Some((grouped, per_frame))

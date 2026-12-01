@@ -61,51 +61,11 @@ fn main() -> anyhow::Result<()> {
     let p = Portable::from_bytes(&std::fs::read(&file)?).map_err(|e| anyhow::anyhow!("{file}: {e}"))?;
     let mut x = CudaExplicitBeams::from_portable(&p)?;
     println!("{file}: {} ({} vehicles, t {:.3}) on {}", p.header.note, p.header.layout.spans.len(), p.header.t, x.device_name());
-    let perf0 = replay_perf_masks(&mut x);
-    let apply = |x: &mut CudaExplicitBeams, on: bool| -> anyhow::Result<()> {
-        match switch.as_str() {
-            s if s.starts_with("perf=") => {
-                let mask: u32 = s["perf=".len()..].parse()?;
-                x.planner_mut().set_perf_flags(if on { perf0 | mask } else { perf0 & !mask });
-            }
-            // (The kept candidates on piles: perf=PERF_FLEET_KEEP_PILE.)
-            "keeppile" => x.planner_mut().set_fleet_keep_pile(on),
-            // (Car-against-car detection hoisted: perf=PERF_FLEET_HOIST.)
-            "hoist" => x.planner_mut().set_fleet_hoist(on),
-            "groupsplit" => {
-                x.set_group_split(on);
-                x.set_self_split(on);
-            }
-            "selfsplit" => x.set_self_split(on),
-            // Surface contact on the fast schedules (the pass as pipelines).
-            "surffast" => x.set_surface_fast(on),
-            // Vehicle contact's frames without a group on the wide passes.
-            "vvwide" => x.planner_mut().set_vv_wide(on),
-            // Measurement (time only: the halves differ by design): vehicle contact on
-            // against off, where the fleet's own steps run as the wide passes.
-            "vv" => x.set_vehicle_contact(on),
-            "widelist" => {
-                x.set_wide(true);
-                x.set_wide_list(on);
-            }
-            "fused" => {
-                x.set_wide(true);
-                x.set_wide_list(true);
-                x.set_wide_fused(on);
-            }
-            "wide" => {
-                x.set_wide(on);
-            }
-            // The host's own: indirect launches' counts read on the GPU, or read back.
-            "devindirect" => x.set_device_indirect(on),
-            other => anyhow::bail!("switch {other} is not on this host (perf=MASK, groupsplit, selfsplit, surffast, vvwide, vv, widelist, fused, wide, devindirect)"),
-        }
-        Ok(())
-    };
+    let (perf0, perf2) = (replay_perf_masks(&mut x), x.planner_mut().perf_flags2());
+    let apply = |x: &mut CudaExplicitBeams, on: bool| apply_switch(x, &switch, perf0, perf2, on);
     let steps = env_u("AB_STEPS", 34);
     let snap = x.snapshot()?;
-    // (AB_WARM_MS: frames from the state first, so a GPU still at its idle clock does not
-    // slow the first half alone.)
+    // (AB_WARM_MS: frames from the state first, so a GPU at its idle clock slows no half alone.)
     let warm = f64::from(env_u("AB_WARM_MS", 0));
     if warm > 0.0 {
         let t = Instant::now();
@@ -133,6 +93,47 @@ fn main() -> anyhow::Result<()> {
             })
             .collect()
     };
+    if std::env::var("RUBBLE_REPLAY_SELF_CENSUS").is_ok() {
+        // Measurement (docs/measurements/car-step-depth.md §8; with tools/car-step-depth's
+        // census patch and RUBBLE_REPLAY_A2 holding 2^23): per vehicle over the frames, its
+        // member steps, tested triangles, tested-list changes, rests, listed pairs, hits.
+        x.restore(&snap)?;
+        for _ in 0..frames {
+            x.frame(steps)?;
+        }
+        let beams = x.download_words(4)?;
+        let nv = p.header.layout.spans.len();
+        let base = x.planner_mut().words[91] as usize + p.header.layout.total[0] as usize + 2 * nv;
+        let mut sum = [0u64; 8];
+        for v in 0..nv {
+            let w = &beams[(base + 2 * v) * 4..(base + 2 * v) * 4 + 8];
+            let steps = f64::from(w[0].max(1));
+            let rests = f64::from(w[4].max(1));
+            println!(
+                "   census car {v}: steps {} tested tris {:.1} changes {:.2} | rests {} listed pairs {:.1} hits {:.2} (most {})",
+                w[0],
+                f64::from(w[1]) / steps,
+                f64::from(w[2]) / steps,
+                w[4],
+                f64::from(w[5]) / rests,
+                f64::from(w[6]) / rests,
+                w[7]
+            );
+            for k in 0..8 {
+                sum[k] = if k == 7 { sum[k].max(u64::from(w[k])) } else { sum[k] + u64::from(w[k]) };
+            }
+        }
+        let (s, r) = (sum[0].max(1) as f64, sum[4].max(1) as f64);
+        println!(
+            "   census all {nv} cars a car-step: tested tris {:.1} changes {:.2} listed pairs {:.1} hits {:.2} (most a step {})",
+            sum[1] as f64 / s,
+            sum[2] as f64 / s,
+            sum[5] as f64 / r,
+            sum[6] as f64 / r,
+            sum[7]
+        );
+        return Ok(());
+    }
     if args.iter().any(|a| a == "--run") {
         // One build, no switch (matrix.py's two-build A/B runs this binary and another,
         // process by process): the frames from the state ROUNDS times, then the end state.
@@ -370,14 +371,16 @@ fn hoist_stats(
     let before = ctl(x)?;
     apply(x, on)?;
     println!(
-        "   hoist stats ({}): builds {} reused {} fell {} mode {} wait {} over {} ({frames} frames)",
+        "   hoist stats ({}): builds {} reused {} fell {} mode {} wait {} over {} kept {} ({frames} frames)",
         if on { "on" } else { "off" },
         after[5].wrapping_sub(before[5]),
         after[6].wrapping_sub(before[6]),
         after[8].wrapping_sub(before[8]),
         after[0],
         after[3] & 0xFFFF,
-        after[4] >> 7
+        after[4] >> 7,
+        // (Pairs kept, summed over the builds.)
+        after[7].wrapping_sub(before[7])
     );
     for _ in 0..frames {
         x.frame(steps)?;
@@ -386,10 +389,64 @@ fn hoist_stats(
     Ok(())
 }
 
+/// The A/B's switch `switch` on or off (`--ab-switch`), from the fixture's flags `perf0` and `perf2`.
+fn apply_switch(x: &mut CudaExplicitBeams, switch: &str, perf0: u32, perf2: u32, on: bool) -> anyhow::Result<()> {
+    match switch {
+        s if s.starts_with("perf=") => {
+            let mask: u32 = s["perf=".len()..].parse()?;
+            x.planner_mut().set_perf_flags(if on { perf0 | mask } else { perf0 & !mask });
+        }
+        // (The callers' second word, explicit_plan::PERF2_*.)
+        s if s.starts_with("perf2=") => {
+            let mask: u32 = s["perf2=".len()..].parse()?;
+            x.planner_mut().set_perf_flags2(if on { perf2 | mask } else { perf2 & !mask });
+        }
+        // (The kept candidates on piles: perf2=PERF2_FLEET_KEEP_PILE.)
+        "keeppile" => x.planner_mut().set_fleet_keep_pile(on),
+        // (Car-against-car detection hoisted: perf2=PERF2_FLEET_HOIST.)
+        "hoist" => x.planner_mut().set_fleet_hoist(on),
+        "groupsplit" => {
+            x.set_group_split(on);
+            x.set_self_split(on);
+        }
+        "selfsplit" => x.set_self_split(on),
+        // Surface contact on the fast schedules (the pass as pipelines).
+        "surffast" => x.set_surface_fast(on),
+        // Vehicle contact's frames without a group on the wide passes.
+        "vvwide" => x.planner_mut().set_vv_wide(on),
+        // Measurement (time only: the halves differ by design): vehicle contact on
+        // against off, where the fleet's own steps run as the wide passes.
+        "vv" => x.set_vehicle_contact(on),
+        "widelist" => {
+            x.set_wide(true);
+            x.set_wide_list(on);
+        }
+        "fused" => {
+            x.set_wide(true);
+            x.set_wide_list(true);
+            x.set_wide_fused(on);
+        }
+        "wide" => {
+            x.set_wide(on);
+        }
+        // The host's own: indirect launches' counts read on the GPU, or read back.
+        "devindirect" => x.set_device_indirect(on),
+        other => anyhow::bail!("switch {other} is not on this host (perf=MASK, perf2=MASK, keeppile, hoist, groupsplit, selfsplit, surffast, vvwide, vv, widelist, fused, wide, devindirect)"),
+    }
+    Ok(())
+}
+
 fn replay_perf_masks(x: &mut CudaExplicitBeams) -> u32 {
     let mut perf0 = x.planner_mut().perf_flags();
     let clear = env_u("RUBBLE_REPLAY_PERF_CLEAR", 0);
     let set = env_u("RUBBLE_REPLAY_PERF_SET", 0);
+    // (`RUBBLE_REPLAY_A2=MASK`: the second measurement word on both halves; time only,
+    // docs/measurements/car-step-depth.md.)
+    let a2 = env_u("RUBBLE_REPLAY_A2", 0);
+    if a2 != 0 {
+        x.planner_mut().set_ablation2(a2);
+        println!("replay measurement word {a2}");
+    }
     if clear | set != 0 {
         perf0 = (perf0 & !clear) | set;
         x.planner_mut().set_perf_flags(perf0);

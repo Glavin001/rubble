@@ -15,7 +15,8 @@
 //     (MASK: a perf flag mask, or a host switch's name: surffast, surffast_wide, vvwide;
 //     WebWorld.explicitAbSwitch; the page's query must compile its modules, e.g. surfaceFast=2.)
 //     Chrome's bit-for-bit A/B of perf flag MASK on the page's own run (the flag's
-//     `vehicle_lab --ab-switch perf=MASK` in the browser; WebWorld.explicitAb): every
+//     `vehicle_lab --ab-switch perf=MASK` in the browser; WebWorld.explicitAb; `perf2=MASK`: the second
+//     word's, WebWorld.explicitAb2): every
 //     --abEvery simulated seconds the World is held, the vehicles run --abFrames frames of
 //     --abSteps steps from the state now with the flag on, then from the same state with it
 //     off, every state word compared, the state put back and the World let go; until
@@ -224,7 +225,8 @@ if (PROBE && AB != null) {
         const r = await evaluate(`(async () => {
           {
             const t = window.__lab.time();
-            const diff = ${isNaN(Number(sw))} ? await window.__world.explicitAbSwitch(${JSON.stringify(sw)}, ${frames}, ${steps})
+            const diff = ${sw.startsWith('perf2=')} ? await window.__world.explicitAb2(${Number(sw.slice(6)) || 0}, ${frames}, ${steps})
+              : ${isNaN(Number(sw))} ? await window.__world.explicitAbSwitch(${JSON.stringify(sw)}, ${frames}, ${steps})
               : ${Number(sw) || 0} ? await window.__world.explicitAb(${Number(sw) || 0}, ${frames}, ${steps}) : [];
             let file = null;
             if ((diff.length && ${saved === null}) || ${SAVE_ALL}) {

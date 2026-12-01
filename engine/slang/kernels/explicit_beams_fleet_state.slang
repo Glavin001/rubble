@@ -626,9 +626,9 @@ void flPrefix(uint r, uint word, uint lane)
 {
     uint nv = gP.vehicles;
     sync();
-    // (PERF_FLEET_KEEP_PILE or PERF_FLEET_HOIST, bits 27 and 26 of the word after beamOrder: the scan over the lanes for any
+    // (PERF2_FLEET_KEEP_PILE or PERF2_FLEET_HOIST, bits 22 and 26 of the word after beamOrder: the scan over the lanes for any
     // fleet, not lane 0's chain of loads; integer sums, the same prefix in either order.)
-    if (nv <= FL_SERIAL && (gP.beamOrderPad0 & 0x0C000000u) == 0u)
+    if (nv <= FL_SERIAL && (gP.beamOrderPad0 & 0x04400000u) == 0u)
     {
         if (lane == 0u)
         {

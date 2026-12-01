@@ -1099,8 +1099,13 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
     // before its timed frames).
     // `--ab-switch perf=MASK`: the kernels' lossless schedule switches
     // (`ExplicitBeamsGpu::set_perf_flags`, `explicit_plan::PERF_*`): the run's flags with
-    // MASK's bits on against off (`keeppile`: perf=PERF_FLEET_KEEP_PILE, the kept candidates on piles).
-    let perf_ab: Option<u32> = arg("--ab-switch").map(|s| s.replace("keeppile", "perf=1073741824").replace("hoist", "perf=2147483648")).and_then(|s| s.strip_prefix("perf=").and_then(|m| m.parse().ok()));
+    // MASK's bits on against off. `--ab-switch perf2=MASK`: the second word's
+    // (`set_perf_flags2`, `explicit_plan::PERF2_*`; `keeppile`: perf2=PERF2_FLEET_KEEP_PILE, the kept
+    // candidates on piles; `hoist`: perf2=PERF2_FLEET_HOIST).
+    let perf_ab: Option<u32> = arg("--ab-switch").and_then(|s| s.strip_prefix("perf=").and_then(|m| m.parse().ok()));
+    let perf2_ab: Option<u32> = arg("--ab-switch")
+        .map(|s| s.replace("keeppile", "perf2=2").replace("hoist", "perf2=1"))
+        .and_then(|s| s.strip_prefix("perf2=").and_then(|m| m.parse().ok()));
     // `--ab-switch wide`: the fleet-wide passes (`set_wide`) against a workgroup a vehicle.
     let wide_ab = arg("--ab-switch").as_deref() == Some("wide");
     // `--ab-switch widelist`: the wide passes with the reused pair list against their own
@@ -1174,6 +1179,9 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
         } else if let Some(mask) = perf_ab {
             let f = x.perf_flags();
             x.set_perf_flags(if on { f | mask } else { f & !mask });
+        } else if let Some(mask) = perf2_ab {
+            let f = x.perf_flags2();
+            x.set_perf_flags2(if on { f | mask } else { f & !mask });
         } else if beams_ab {
             x.set_beam_order(on);
         } else if wheels_ab {
@@ -2458,6 +2466,8 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
                     "wide passes"
                 } else if perf_ab.is_some() {
                     "perf flags"
+                } else if perf2_ab.is_some() {
+                    "perf flags (second word)"
                 } else if beams_ab {
                     "sorted beams"
                 } else if selfsplit_ab {

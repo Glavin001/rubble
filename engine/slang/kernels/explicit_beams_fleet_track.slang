@@ -78,7 +78,7 @@ bool fkOn() { return all(bool2((gP.perfFlags & PERF_FLEET_KEEP) != 0u, gP.vvTriP
 // is a function of the positions now and at the build alone (no clock): any frame between, on any
 // path, is held to it by the next substep's rest. Two vehicles whose references differ, or a pair
 // the build did not cover, are stale (fhPairCheck).
-static const uint FH_PAD = 0x04000000u; // the switch (explicit_plan::keep_pile::pad_of)
+static const uint FH_PAD = 0x04000000u; // the switch, PERF2_FLEET_HOIST (explicit_plan/carried.rs)
 static const uint FH_PAD_CHECK = 0x02000000u; // the invariant check (set_fleet_hoist_check)
 static const uint FH_BUILT = 2u; // fkAcc: the vehicle's list built this pass (fhDecide)
 static const uint FH_STALE = 3u; // fkAcc: the vehicle's stale mark (a node past its slack)
