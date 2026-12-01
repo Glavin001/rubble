@@ -22,9 +22,9 @@
 
 use crate::backend;
 use cudarc::driver::{result, sys};
-use engine_exec::explicit_plan::schedule::{self, ArgBuf, Grid, Op, FLEET_ARGS_BYTES, SELF_ARGS_BYTES};
+use engine_exec::explicit_plan::schedule::{self, ArgBuf, FLEET_ARGS_BYTES, SELF_ARGS_BYTES};
 use engine_exec::explicit_plan::{
-    self as plan, coupling, Cmd, CouplingCapacity, CouplingLayout, ExplicitLayout, ExplicitUpload, FramePlanner,
+    self as plan, coupling, CouplingCapacity, CouplingLayout, ExplicitLayout, ExplicitUpload, FramePlanner,
     GpuBeam, Kernel, PlannerState, BIND_ARGS, BIND_COUNT, BIND_PARAMS, PARAM_STRIDE,
 };
 use engine_softbody::explicit_rigid::ProxySet;
@@ -35,6 +35,7 @@ use std::collections::HashMap;
 use std::ffi::{c_void, CString};
 
 mod continuous;
+mod stages;
 pub mod crash_runner;
 pub mod table {
     pub struct ExplicitCudaKernel {
@@ -206,6 +207,8 @@ pub struct CudaExplicitBeams {
     /// Per-launch events while [`Self::set_phase_timing`] is on: (kernel, start, end).
     phase_events: Vec<(Key, sys::CUevent, sys::CUevent)>,
     phase_timing: bool,
+    /// Measurement only (explicit/stages.rs): the substep census and the streams bound.
+    stages: stages::Stages,
 }
 
 /// Every binding's bytes and the planner's state ([`CudaExplicitBeams::snapshot`]).
@@ -497,6 +500,7 @@ impl CudaExplicitBeams {
             events: Vec::new(),
             phase_events: Vec::new(),
             phase_timing: false,
+            stages: stages::Stages::default(),
         })
     }
 
@@ -592,35 +596,8 @@ impl CudaExplicitBeams {
             return Ok(());
         }
         self.bind_ctx()?;
-        let ready = |_: &str| true;
-        // Wheels that see bodies leave out the schedules that run rays ahead.
-        if self.wheels_bodies {
-            let f = self.planner.perf_flags();
-            self.planner.set_perf_flags(f & !schedule::WHEELS_AHEAD_FLAGS);
-        }
-        let sw = schedule::Switches {
-            group_split: self.group_split,
-            group_split_tests: self.group_split_tests,
-            self_split: self.self_split,
-            wide_list: self.wide_list,
-            wide_fused: self.wide_fused,
-            wheels_bodies: self.wheels_bodies,
-            vv_grid: self.vv_grid,
-            group_apart: schedule::group_apart_default(),
-            current: true,
-            ablate: false,
-            debug: false,
-            wide_allowed: true,
-            aero: self.layout.aero,
-            lanes: self.layout.lanes,
-            vehicles: self.layout.spans.len(),
-            // (No level reports read on this host yet: the levels run in their groups'
-            // workgroups, the same results.)
-            level_want: 0,
-            self_split_skip: 0,
-            ready: &ready,
-        };
-        let frame = schedule::frame(&mut self.planner, &sw, steps);
+        // (The schedule and the launches: explicit/stages.rs.)
+        let frame = self.plan_frame(steps);
         self.split_frames += u64::from(frame.kind.split());
         // Pageable sources are staged before the call returns; stream order keeps
         // the last frame's kernels reading the old parameters.
@@ -634,44 +611,7 @@ impl CudaExplicitBeams {
             unsafe { result::event::record(a, self.stream) }.map_err(backend)?;
             stamp = Some(a);
         }
-        let (aero, lanes) = (self.layout.aero, self.layout.lanes);
-        for l in &frame.launches {
-            match l.op {
-                Op::Cmd(Cmd::Dispatch { kernel, groups, param_copy }) => {
-                    self.launch(Key::Plan(kernel), Launch::Groups((groups, 1, 1)), param_copy, [None, None])?;
-                    // The contact plan's passes and vehicle sleep's awake list write the
-                    // plan's arguments (the frames that follow read them).
-                    if matches!(kernel, Kernel::Vv(_) | Kernel::Sleep) {
-                        self.args_dirty = true;
-                    }
-                }
-                Op::Cmd(Cmd::Indirect { kernel, offset }) => {
-                    let grid = self.indirect(Key::Plan(kernel), ArgBuf::Plan, offset)?;
-                    self.launch(Key::Plan(kernel), grid, 0, [None, None])?;
-                }
-                Op::Cmd(Cmd::Copy { src, src_offset, dst, dst_offset, size }) => unsafe {
-                    result::memcpy_dtod_async(
-                        self.bufs[dst as usize] + dst_offset,
-                        self.bufs[src as usize] + src_offset,
-                        size as usize,
-                        self.stream,
-                    )
-                    .map_err(backend)?;
-                },
-                ref op => {
-                    let sl = schedule::split_launch(op, aero, lanes, &frame.kind).expect("a split path launch");
-                    let key = Key::Split(sl.module);
-                    let grid = match sl.grid {
-                        Grid::Groups(n) => Launch::Groups((n, 1, 1)),
-                        Grid::Indirect(buf, offset) => self.indirect(key.clone(), buf, offset)?,
-                    };
-                    self.launch(key, grid, sl.copy, [sl.binding10, sl.binding11])?;
-                    // (A split path's kernels write the arguments of the dispatches after
-                    // them: the groups', the fleet's, self split's.)
-                    self.args_dirty = true;
-                }
-            }
-        }
+        self.run_launches(&frame)?;
         if let Some(a) = stamp {
             let b = result::event::create(sys::CUevent_flags::CU_EVENT_DEFAULT).map_err(backend)?;
             unsafe { result::event::record(b, self.stream) }.map_err(backend)?;

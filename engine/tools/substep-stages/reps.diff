@@ -1,0 +1,25 @@
+diff --git a/engine/crates/engine-slang-build/src/lib.rs b/engine/crates/engine-slang-build/src/lib.rs
+index aea797cc2..ca26eead5 100644
+--- a/engine/crates/engine-slang-build/src/lib.rs
++++ b/engine/crates/engine-slang-build/src/lib.rs
+@@ -877,7 +877,11 @@ pub mod cuda_layout {
+              {head}\n{{\n    {entry}_body(blockIdx);\n}}\n\n\
+              // Indirect dispatch on the GPU (engine-slang-build grid_stride_entry): the\n\
+              // workgroups at counts[0..3], walked by this launch's blocks.\n\
++             // MEASUREMENT PATCH (tools/substep-stages/reps.diff): every workgroup walked\n\
++             // rubble_reps times (the host sets it; 1 by default).\n\
++             extern \"C\" __device__ unsigned int rubble_reps = 1u;\n\
+              extern \"C\" __global__ void {entry}{suffix}(const uint* rubble_counts)\n{{\n\
++             \x20   for (unsigned int rubble_rep = 0u; rubble_rep < rubble_reps; ++rubble_rep)\n    {{\n\
+              \x20   const uint nx = rubble_counts[0];\n\
+              \x20   const uint ny = rubble_counts[1];\n\
+              \x20   const uint nz = rubble_counts[2];\n\
+@@ -885,7 +889,7 @@ pub mod cuda_layout {
+              \x20   const unsigned long long total = plane * nz;\n\
+              \x20   for (unsigned long long v = blockIdx.x; v < total; v += gridDim.x)\n    {{\n\
+              \x20       {entry}_body(make_uint3((uint)(v % nx), (uint)((v / nx) % ny), (uint)(v / plane)));\n\
+-             \x20       __syncthreads();\n    }}\n}}\n{post}"
++             \x20       __syncthreads();\n    }}\n    }}\n}}\n{post}"
+         ))
+     }
+ 

@@ -789,6 +789,19 @@ def main():
             for l in r["out"].splitlines():
                 if re.search(r"profile at|^\s{5}\S.*\d+\.\d+%$|untimed frame|self split profile", l):
                     print("    " + l.rstrip())
+        # (Measurement: the substep census and the streams bound, explicit_replay's
+        # RUBBLE_STAGES_CENSUS and `streams`; docs/measurements/substep-stages.md.)
+        for l in r["out"].splitlines():
+            if re.match(r"(census|streams)[ :]", l):
+                print("    " + l.rstrip())
+        # (COUNTERS=1 with a switch: this build's counters once, on the row's state; the
+        # census's fixed-cost question, substep-stages.md.)
+        if os.environ.get("COUNTERS") == "1" and REPLAY:
+            ch, why = kernel_counters(REPLAY, row)
+            if ch is None:
+                print("    counters: " + why)
+            else:
+                print_counters(ch, ch)
     wall = time.time() - t_all
     if baseline:
         print(f"baseline: {len(rows)} rows in {wall:.1f} s" + (f"; failed: {', '.join(bad)}" if bad else ""))
