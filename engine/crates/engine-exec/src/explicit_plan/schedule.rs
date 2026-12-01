@@ -599,7 +599,9 @@ pub fn fleet_flags(planner: &FramePlanner, sw: &Switches, vv: bool) -> u32 {
         && ["fleetfront", "fleetplan", "fleetpost", "fleetlevels"]
             .iter()
             .all(|w| (sw.ready)(&split_module_name(w, sw.aero, sw.lanes)));
-    let mut flags = planner.perf_flags();
+    // (PERF_LEVELS_ONCE_OFFSETS, bit 28, is the host's alone: in the copies' word it would
+    // be read as level slots, FLEET_LEVEL_SLOTS_SHIFT.)
+    let mut flags = planner.perf_flags() & !super::PERF_LEVELS_ONCE_OFFSETS;
     if !ok {
         flags &= !PERF_FLEET_STATE;
     }
@@ -665,6 +667,7 @@ pub fn fleet_level_slots(planner: &FramePlanner, sw: &Switches, steps: u32) -> u
 /// ([`FLEET_LEVEL_SLOTS_SHIFT`]; with the levels across the GPU).
 pub fn fleet_flags_for(planner: &FramePlanner, sw: &Switches, vv: bool, slots: u32) -> u32 {
     let flags = fleet_flags(planner, sw, vv);
+    debug_assert_eq!(flags >> FLEET_LEVEL_SLOTS_SHIFT, 0, "a perf bit in the level slots");
     if flags & PERF_FLEET_LEVELS == 0 {
         return flags;
     }
