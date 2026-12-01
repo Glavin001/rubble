@@ -61,7 +61,7 @@ fn main() -> anyhow::Result<()> {
     let p = Portable::from_bytes(&std::fs::read(&file)?).map_err(|e| anyhow::anyhow!("{file}: {e}"))?;
     let mut x = CudaExplicitBeams::from_portable(&p)?;
     println!("{file}: {} ({} vehicles, t {:.3}) on {}", p.header.note, p.header.layout.spans.len(), p.header.t, x.device_name());
-    let perf0 = x.planner_mut().perf_flags();
+    let perf0 = replay_perf_masks(&mut x);
     let apply = |x: &mut CudaExplicitBeams, on: bool| -> anyhow::Result<()> {
         match switch.as_str() {
             s if s.starts_with("perf=") => {
@@ -319,4 +319,20 @@ fn print_peak(runs: &[Vec<f64>]) {
         each.len(),
         each.iter().map(|m| format!("{m:.2}")).collect::<Vec<_>>().join(" ")
     );
+}
+
+/// The fixture's own perf flags, with `RUBBLE_REPLAY_PERF_CLEAR` / `_SET` applied to both halves
+/// (measurement: a portable fixture carries its maker's flags, so `RUBBLE_PERF_FLAGS` does not
+/// reach it; docs/hoisted-detection.md).
+fn replay_perf_masks(x: &mut CudaExplicitBeams) -> u32 {
+    let mut perf0 = x.planner_mut().perf_flags();
+    let clear = env_u("RUBBLE_REPLAY_PERF_CLEAR", 0);
+    let set = env_u("RUBBLE_REPLAY_PERF_SET", 0);
+    if clear | set != 0 {
+        perf0 = (perf0 & !clear) | set;
+        x.planner_mut().set_perf_flags(perf0);
+        perf0 = x.planner_mut().perf_flags();
+        println!("replay perf flags {perf0} (clear {clear}, set {set})");
+    }
+    perf0
 }

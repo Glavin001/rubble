@@ -35,7 +35,10 @@
 #
 # Env: WARM (seconds counted as first-load, default 8), SECS (measured after it, 20),
 # BUDGET (ms, 8), EXTRA_QUERY (page options appended to every lab/derby/ring scenario's query,
-# e.g. EXTRA_QUERY=levelsOnceOffsets=1; the lab's perf-flag controls mirror their URL params),
+# e.g. EXTRA_QUERY=levelsOnceOffsets=1; the lab's perf-flag controls mirror their URL params;
+# EXTRA_QUERY=vehicleSleep=1 turns on the lab's "vehicle sleep" control at the engine's
+# thresholds, with sleepSpeed=M/S, sleepReach=MM, sleepDwell=STEPS to change them;
+# tools/vehicle-sleep/chrome-window.sh runs the rows both ways),
 # LOCK_WAIT (seconds the batch may wait for the GPU lock, default 3600), SITE (the page
 # folder to serve, default crates/engine-webgpu: a copy of it with another build's
 # generated/ measures that build while this tree rebuilds).

@@ -21,7 +21,12 @@ chrome = next((c for c in ("/Applications/Google Chrome.app/Contents/MacOS/Googl
                            shutil.which("google-chrome") or "", shutil.which("chromium") or "") if c and os.path.exists(c)), None)
 if chrome:
     per_chart = 70 + len(data["scenarios"]) * (14 * len(data["milestones"]) + 16)
-    h = 640 + 2 * per_chart + 36 * len(data["ledger"])
+    # A ledger row is as tall as its longest wrapped cell (columns hold about 44, 30 and
+    # 80 characters a line at this width; 16 px a line, 12 px of padding).
+    def row_px(r):
+        lines = max(-(-len(r[0]) // 44), -(-len(r[2]) // 30), -(-len(r[3]) // 80), 1)
+        return 12 + 16 * lines
+    h = 680 + 2 * per_chart + sum(row_px(r) for r in data["ledger"])
     subprocess.run([chrome, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--force-device-scale-factor=2",
                     f"--window-size=980,{h}", "--virtual-time-budget=5000",
                     f"--screenshot={os.path.join(out, 'progress.png')}", "file://" + path],
