@@ -20,6 +20,21 @@ run() {
   echo "$name rc $?: $(grep -E 'gpu ms a step, vehicles .*t >= 0.5' "$out/$name.log" | tail -1)"
   grep -E 'final vehicle sleep|final positions against|wall ms a World' "$out/$name.log"
 }
+if [ "$1" = "--more" ]; then
+  # The crash's own sensitivity: sleep off with car 1 placed 0.02 mm aside (sleep's
+  # frozen state differs from never sleeping by at most the reach, 0.1 mm); and car 0
+  # alone (the same drive, no other car: the frame of one car on its own path).
+  run wake-nudge --scenario tools/vehicle-sleep/wake-pile-nudge.json --vehicle-sleep 0 --compare-final "$out/wake-off-a.final"
+  run wake-lone --scenario tools/vehicle-sleep/wake-lone.json --vehicle-sleep 0
+  run wake-lone-on --scenario tools/vehicle-sleep/wake-lone.json --vehicle-sleep 1
+  exit 0
+fi
+if [ "$1" = "--nudge" ]; then
+  # Twins nudged by sleep's reach (car 1 placed 0.1 mm to either side).
+  run wake-nudge01 --scenario tools/vehicle-sleep/wake-pile-nudge01.json --vehicle-sleep 0 --compare-final "$out/wake-off-a.final"
+  run wake-nudge01n --scenario tools/vehicle-sleep/wake-pile-nudge01n.json --vehicle-sleep 0 --compare-final "$out/wake-off-a.final"
+  exit 0
+fi
 run wake-off-a --scenario tools/vehicle-sleep/wake-pile.json --vehicle-sleep 0 --save-final "$out/wake-off-a.final"
 run wake-off-b --scenario tools/vehicle-sleep/wake-pile.json --vehicle-sleep 0 --compare-final "$out/wake-off-a.final"
 run wake-on --scenario tools/vehicle-sleep/wake-pile.json --vehicle-sleep 1 --compare-final "$out/wake-off-a.final"

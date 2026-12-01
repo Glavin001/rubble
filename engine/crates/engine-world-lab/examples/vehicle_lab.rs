@@ -2551,10 +2551,13 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
         alt[usize::from(odd)].1 += 1;
         // With `--timing step|phases`: this step's GPU time, the vehicles' part of it (the
         // explicit frame's dispatches and the coupling's passes) and the frame alone.
+        // A step the World skipped (nothing awake, e.g. every car asleep) costs no GPU
+        // time: recorded as 0 (the last step's timing would otherwise repeat).
+        let ran = frames.is_empty() || frames.iter().any(|f| f.ran);
         if let Some(g) = world.last_step_gpu_time() {
             let veh: f64 = g.segments.iter().filter(|(l, _)| l.starts_with("explicit") || l.starts_with("cpl_")).map(|x| x.1).sum();
             let frame: f64 = g.segments.iter().filter(|(l, _)| l.starts_with("explicit")).map(|x| x.1).sum();
-            gpu_steps.push((lab.bench.t, g.span_ms, veh, frame));
+            gpu_steps.push(if ran { (lab.bench.t, g.span_ms, veh, frame) } else { (lab.bench.t, 0.0, 0.0, 0.0) });
             gpu_asleep.push(sleep_log.iter().filter(|s| s.2).count() as u32);
         }
         lab.read_blocking(&world, k % 6 == 5)?;
