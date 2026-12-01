@@ -1103,8 +1103,7 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
     // `--ab-switch wide`: the fleet-wide passes (`set_wide`) against a workgroup a vehicle.
     let wide_ab = arg("--ab-switch").as_deref() == Some("wide");
     // `widelist`: the wide passes' kept pair list against their walk; `wnl` / `wl`: against the frame kernel.
-    let widelist_ab = arg("--ab-switch").as_deref() == Some("widelist");
-    let wide_vs_frame = arg("--ab-switch").filter(|s| s == "wnl" || s == "wl");
+    let (widelist_ab, wide_vs_frame) = (arg("--ab-switch").as_deref() == Some("widelist"), arg("--ab-switch").filter(|s| s == "wnl" || s == "wl"));
     // `--ab-switch groupapart`: the groups' dispatches on the kernels of one kind each
     // (`set_group_apart`) against the kernel with every pass.
     let groupapart_ab = arg("--ab-switch").as_deref() == Some("groupapart");
@@ -1310,7 +1309,6 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
             let x = world.explicit_vehicles_mut().expect("vehicles");
             x.wait();
             let snap = x.snapshot();
-            // `--self-census N`: the self-collision pairs' census (census::self_pairs).
             census::self_pairs(x, &snap, arg("--self-census").and_then(|v| v.parse().ok()), lab.bench.t);
             // `--ab-ablate M1,M2,…`: after the A/B, the same frames under each ablation
             // mask (time only; 2147483648 is the ablation kernel with nothing skipped).

@@ -1,6 +1,16 @@
 //! Slang's CUDA prelude, corrected where it differs from the other targets.
 
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
+
+/// [`fix_prelude`] on a `.cu` file slangc wrote (`cuda_layout::compile_kernel_at`).
+pub(crate) fn fix_file(path: &std::path::Path) -> Result<()> {
+    let text = std::fs::read_to_string(path)?;
+    let fixed = fix_prelude(&text).with_context(|| format!("{}", path.display()))?;
+    if fixed != text {
+        std::fs::write(path, fixed)?;
+    }
+    Ok(())
+}
 
 /// Slang's CUDA prelude (2026.19): `asint` of a `uint`, as slangc writes it inline.
 const ASINT_UNSIGNED: &str =

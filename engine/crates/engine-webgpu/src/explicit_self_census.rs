@@ -1,9 +1,19 @@
-//! Measurement: the self-collision pairs' census (car-step-floor.md §6), split from
-//! `explicit_beams_gpu.rs`.
+//! Measurement: the self-collision pairs' census (car-step-floor.md §6) and the `wnl` / `wl`
+//! A/B's switch (§8), split from `explicit_beams_gpu.rs`.
 
 use super::ExplicitBeamsGpu;
 
 impl ExplicitBeamsGpu {
+    /// The `wnl` / `wl` A/B (car-step-floor.md §8): the wide passes without (`list` false) or
+    /// with the kept pair list, unfused, self split off (`on`), against a workgroup a vehicle
+    /// (the frame kernel; off). The same results bit for bit.
+    pub fn set_wide_against_frame(&mut self, list: bool, on: bool) {
+        self.set_self_split(false);
+        self.set_wide_fused(false);
+        self.set_wide_list(list);
+        self.set_wide(on);
+    }
+
     /// Measurement (car-step-floor.md, self-collision by triangle): a census of the
     /// self-collision pairs at the state now (the frame's last step), on the CPU from the
     /// buffers: what a list built now would hold (every triangle's box with its reach,

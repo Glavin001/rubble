@@ -786,24 +786,12 @@ fn self_split_on(planner: &FramePlanner, sw: &Switches, steps: u32, cmds: &[Cmd]
         })
 }
 
-/// [`Switches::wide_list`]'s default on every host: on (car-step-floor.md §8: the same
-/// results bit for bit, -11 % at 8 and -23 % at 20 parked sedans on the Mac, the CUDA
-/// matrix's wall, bricks and rocks rows 41-51 % faster; the coupled rows' CUDA mismatch was
-/// Slang's unsigned `asint` on CUDA, fixed in `cuda_layout::fix_prelude`);
-/// `RUBBLE_WIDE_LIST=0` off.
-pub fn wide_list_default() -> bool {
-    std::env::var("RUBBLE_WIDE_LIST").as_deref() != Ok("0")
-}
-
 /// Whether a wide frame (`wide`) runs with the reused pair list (the self split's list,
 /// walk and pairs kernels in the wide schedule), once its modules are compiled. (A wide
 /// frame of a fleet with surface contact has its pass as pipelines after each step's
-/// hits: [`FramePlanner::commands`].)
+/// hits: [`FramePlanner::commands`]; none without the list's build records, word 91.)
 fn wide_list_on(planner: &FramePlanner, sw: &Switches, steps: u32, wide: bool) -> bool {
-    // (Word 91, the pair list's build records: none for a fleet without self-collision, whose
-    // frames would only add the list's dispatches; car-step-floor.md §8.)
-    wide && sw.wide_list && steps > 0 && planner.words[91] != 0 && sw.current && self_split_ready(planner, sw, false)
-        && (sw.ready)(wide_list_module_name(sw.lanes))
+    wide && sw.wide_list && steps > 0 && planner.words[91] != 0 && sw.current && self_split_ready(planner, sw, false) && (sw.ready)(wide_list_module_name(sw.lanes))
 }
 
 /// A wide frame's surface pass (the planner's [`Kernel::Surf`] dispatches, a workgroup a
@@ -1244,8 +1232,7 @@ mod tests {
         planner.set_surface_fast(true);
         assert!(planner.is_wide());
         let on = frame(&mut planner, &sw, steps);
-        // (No triangles, so no self-collision: no pair list, wide_list_on.)
-        assert_eq!(on.kind.wide_list, 0);
+        assert_eq!(on.kind.wide_list, 0, "no triangles: no pair list");
         let ops: Vec<Op> = on.ops().copied().collect();
         let mut hits = 0;
         for (i, op) in ops.iter().enumerate() {

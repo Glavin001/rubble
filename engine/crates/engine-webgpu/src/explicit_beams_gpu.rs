@@ -48,11 +48,9 @@ mod surface_gpu;
 mod state_diff;
 pub use state_diff::state_differences;
 use surface_gpu::{split_entries, surface_split_for, Split};
-#[path = "explicit_vv_wide_gpu.rs"]
-mod vv_wide_gpu;
+#[path = "explicit_vv_wide_gpu.rs"] mod vv_wide_gpu;
 #[path = "explicit_continuous_gpu.rs"] mod continuous_gpu;
-#[path = "explicit_self_census.rs"]
-mod self_census;
+#[path = "explicit_self_census.rs"] mod self_census;
 #[path = "explicit_profile.rs"] mod profile;
 pub use profile::ProfileStaged;
 
@@ -1841,7 +1839,7 @@ impl ExplicitBeamsGpu {
             self_split_pipes: std::sync::OnceLock::new(),
             self_split_frame: std::cell::Cell::new(0),
             debug_labels: std::cell::Cell::new(crate::gpu_labels::env_enabled()),
-            wide_list: plan::schedule::wide_list_default(),
+            wide_list: plan::perf_bits::wide_list_default(),
             wide_fused: std::env::var("RUBBLE_WIDE_FUSED").as_deref() == Ok("1"),
             wide_list_frame: std::cell::Cell::new(0),
             self_split_vv: std::cell::Cell::new(false),
@@ -4192,10 +4190,9 @@ impl ExplicitBeamsGpu {
         self.group_split = on;
     }
 
-    /// The wide passes with the reused pair list (on, the default since car-step-floor.md
-    /// §8; `RUBBLE_WIDE_LIST=0` off) or with their own grid walk and tests every step: the
-    /// self split's list, walk and pairs kernels in the wide schedule, the same results bit
-    /// for bit.
+    /// The wide passes with the reused pair list (on, the default: car-step-floor.md §8;
+    /// `RUBBLE_WIDE_LIST=0` off) or their own grid walk every step: the self split's list,
+    /// walk and pairs kernels in the wide schedule, the same results bit for bit.
     pub fn set_wide_list(&mut self, on: bool) {
         self.wide_list = on;
     }
@@ -4206,16 +4203,6 @@ impl ExplicitBeamsGpu {
     /// on). The same results bit for bit.
     pub fn set_wide_fused(&mut self, on: bool) {
         self.wide_fused = on;
-    }
-
-    /// The `wnl` / `wl` A/B (car-step-floor.md §8): the wide passes without (`list` false) or
-    /// with the kept pair list, unfused, self split off (`on`), against a workgroup a vehicle
-    /// (the frame kernel; off). The same results bit for bit.
-    pub fn set_wide_against_frame(&mut self, list: bool, on: bool) {
-        self.set_self_split(false);
-        self.set_wide_fused(false);
-        self.set_wide_list(list);
-        self.set_wide(on);
     }
 
     /// Self-collision's listed pairs across workgroups (selfcol-design.md) on, or tested

@@ -40,33 +40,35 @@ bool pairCheapKeep(uint gt, uint h, float3 origin, float r)
     t.rb = r2.yzw;
     t.rn = r3.xyz;
     t.solvable = (flags & 1u) != 0u;
-    float alpha;
-    float beta;
-    float gamma;
-    float delta;
-    triangleHit(t, p, r, alpha, beta, gamma, delta);
-    float reach = max(r, CLIP_DEPTH) * 1.001 + 1.0e-4;
-    if (alpha >= -CHEAP_SLACK && beta >= -CHEAP_SLACK && gamma >= -CHEAP_SLACK && abs(delta) <= reach) return true;
-    // Crossed over the step: only with anti-clip's frame a step back (qs), solvable (else
-    // its distance is 0, never of a sign), and within CLIP_DEPTH (the crossed side's depth).
-    if ((flags & 24u) != 24u || abs(delta) > CLIP_DEPTH * 1.001 + 1.0e-4) return false;
-    float4 r6 = gBeams[at + 6u];
-    float4 r7 = gBeams[at + 7u];
-    float4 r8 = gBeams[at + 8u];
-    float3 V = gNodes[h * 3u + 1u].xyz;
-    TriGeo pf = (TriGeo)0;
-    pf.p0 = float3(r5.zw, r6.x);
-    pf.ra = r6.yzw;
-    pf.rb = r7.xyz;
-    pf.rn = float3(r7.w, r8.xy);
-    pf.solvable = true;
-    float3 pp = ssub3(p, sscale(V, STEP));
-    float a0;
-    float b0;
-    float g0;
-    float d0;
-    triangleHit(pf, pp, r, a0, b0, g0, d0);
-    return !((d0 > CHEAP_SLACK && delta > CHEAP_SLACK) || (d0 < -CHEAP_SLACK && delta < -CHEAP_SLACK));
+    // Pass 0 the triangle now and p; pass 1 (crossed over the step) anti-clip's frame a step
+    // back and p a step back: one call site of triangleHit (the compilers inline each).
+    float3 q = p;
+    float delta = 0.0;
+    for (uint k = 0u; k < 2u; k++)
+    {
+        float alpha;
+        float beta;
+        float gamma;
+        float d;
+        triangleHit(t, q, r, alpha, beta, gamma, d);
+        if (k == 1u) return !((d > CHEAP_SLACK && delta > CHEAP_SLACK) || (d < -CHEAP_SLACK && delta < -CHEAP_SLACK));
+        delta = d;
+        float reach = max(r, CLIP_DEPTH) * 1.001 + 1.0e-4;
+        if (alpha >= -CHEAP_SLACK && beta >= -CHEAP_SLACK && gamma >= -CHEAP_SLACK && abs(delta) <= reach) return true;
+        // Crossed over the step: only with anti-clip's frame a step back (qs), solvable (else
+        // its distance is 0, never of a sign), and within CLIP_DEPTH (the crossed side's depth).
+        if ((flags & 24u) != 24u || abs(delta) > CLIP_DEPTH * 1.001 + 1.0e-4) return false;
+        float4 r6 = gBeams[at + 6u];
+        float4 r7 = gBeams[at + 7u];
+        float4 r8 = gBeams[at + 8u];
+        t.p0 = float3(r5.zw, r6.x);
+        t.ra = r6.yzw;
+        t.rb = r7.xyz;
+        t.rn = float3(r7.w, r8.xy);
+        t.solvable = true;
+        q = ssub3(p, sscale(gNodes[h * 3u + 1u].xyz, STEP));
+    }
+    return true;
 }
 
 // A listed pair's box test before its contact test (pairReuseTest's; false: not tested).
