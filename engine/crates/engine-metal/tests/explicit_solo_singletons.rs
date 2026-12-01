@@ -275,13 +275,19 @@ fn solo_join_and_leave() {
     );
 }
 
-/// A rigid pole (a body's proxy) in a lone car's path, a crash pair beside it.
+/// A rigid pole (a body's proxy) in a lone coasting car's path, another lone car parked:
+/// no pair, so the solo frame steps both (a coasting car keeps its speed).
 #[test]
 fn solo_with_rigid_coupling() {
     use engine_softbody::explicit_rigid::{ProxyGeom, ProxySet, ProxyShape, RigidProxy};
-    let (len, _) = size();
-    let mut cars = vec![car(0.0, 0.0, 8.0, false)];
-    cars.extend(crash_pair(20.0, 0.0, false));
+    let c = coaster(0.0, 0.0, 8.0);
+    let len = {
+        let (lo, hi) = c.nodes.iter().fold((f32::MAX, f32::MIN), |(a, b), n| {
+            (a.min(n.pos.z), b.max(n.pos.z))
+        });
+        hi - lo
+    };
+    let cars = vec![c, coaster(20.0, 0.0, 0.0)];
     let Some((mut off, mut on)) = hosts(&cars, true) else {
         return;
     };
@@ -314,21 +320,31 @@ fn solo_with_rigid_coupling() {
         g.write_proxies(0, &set).unwrap();
         g.set_coupling_on(true);
     }
-    let g = lockstep("rigid pole", &mut off, &mut on, 45, &[(1, 2)]);
+    let g = lockstep("rigid pole", &mut off, &mut on, 45, &[(0, 1)]);
     let vz = on.velocities()[0].iter().map(|v| v.z).sum::<f32>() / cars[0].nodes.len() as f32;
     assert!(vz < 4.0, "the lone car did not hit the pole ({vz} m/s)");
-    assert!(g[0].iter().any(|&d| d < MET), "the crash pair never met");
+    assert!(
+        g[0].iter().all(|&d| d > 1.5),
+        "the two lone cars came within the margin"
+    );
 }
 
 #[test]
 fn solo_with_surface_contact() {
-    let mut cars = vec![car(0.0, 0.0, 10.0, true), car(10.0, 0.0, 0.0, true)];
-    cars.extend(crash_pair(20.0, 0.0, true));
+    // Three lone cars, no pair (the solo frame steps them).
+    let cars = vec![
+        car(0.0, 0.0, 10.0, true),
+        car(10.0, 0.0, 0.0, true),
+        car(20.0, 0.0, 10.0, true),
+    ];
     let Some((mut off, mut on)) = hosts(&cars, false) else {
         return;
     };
-    let g = lockstep("surface contact", &mut off, &mut on, 45, &[(2, 3)]);
-    assert!(g[0].iter().any(|&d| d < MET), "the crash pair never met");
+    let g = lockstep("surface contact", &mut off, &mut on, 45, &[(0, 1), (1, 2)]);
+    assert!(
+        g.iter().flatten().all(|&d| d > 1.5),
+        "lone cars came within the margin"
+    );
 }
 
 fn many(label: &str, n: usize, pairs: usize, frames: u32) {

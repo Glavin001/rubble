@@ -4,7 +4,11 @@
 //! of one (`explicit_beams_vv_group`), so that the split group path's members' module needs
 //! no solo step. On the contact path unsplit (native Metal; wgpu and CUDA without the split
 //! group path) the solo frame is the cheaper kernel for such a vehicle: 8 to 64 procedural
-//! sedans parked apart ran 27 % faster on Metal (`explicit_bench`). The step is the same bit
+//! sedans parked apart ran 27 % faster on Metal (`explicit_bench`). Only in a frame with no
+//! pair at all: there every vehicle is solo and the frame has no group. With a pair the
+//! lone vehicles stay groups of one, because the solo frame would then be a second
+//! dispatch beside the groups' frame and the two run one after the other (CUDA, rear-end
+//! pairs beside lone cars: 18-20 % slower when lone ones ran solo). The step is the same bit
 //! for bit (`engine-metal` `tests/explicit_solo_singletons.rs`, `engine-webgpu`
 //! `tests/explicit_solo_singletons_gpu.rs`). Off by default until reviewed.
 

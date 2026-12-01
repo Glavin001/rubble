@@ -228,6 +228,16 @@ struct Seen {
     marks: Vec<Vec<(u32, u32)>>,
 }
 
+impl Seen {
+    /// Frames the setting's half stepped every vehicle on the solo frame (no pair).
+    fn solo(&self) -> usize {
+        self.marks
+            .iter()
+            .filter(|m| m.iter().all(|v| v.0 == 0))
+            .count()
+    }
+}
+
 /// `frames` frames of 34 steps, each from one saved state with the setting off then on
 /// (continuing from the on half): every state and coupling word the same, and the plan's
 /// groups of two or more the same both ways.
@@ -337,6 +347,10 @@ fn solo_join_and_leave() {
     ];
     let mut gpu = ExplicitBeamsGpu::new(&device, &queue, &cars);
     let seen = compare("join and leave", &mut gpu, 120);
+    assert!(
+        seen.solo() > 0,
+        "no frame on the solo frame between the pairs"
+    );
     let m = &seen.members;
     assert_eq!(m[0], 2, "the leaving pair did not start as a group: {m:?}");
     let left = m
@@ -403,72 +417,72 @@ fn solo_rejoin() {
     );
 }
 
-/// Vehicle sleep on: two lone parked cars fall asleep while a crash pair is a group.
+/// Vehicle sleep on: three lone parked cars and one driving, no pair: the solo frame
+/// steps them and the parked ones fall asleep.
 #[test]
 fn solo_with_vehicle_sleep() {
     let Some((device, queue)) = device() else {
         return;
     };
-    let mut cars = vec![car(0.0, 0.0, 0.0, false), car(10.0, 0.0, 0.0, false)];
-    cars.extend(crash_pair(20.0, 0.0, false));
+    let cars = vec![
+        car(0.0, 0.0, 0.0, false),
+        car(10.0, 0.0, 0.0, false),
+        car(20.0, 0.0, 0.0, false),
+        coaster(30.0, 0.0, 6.0),
+    ];
     let mut gpu =
         ExplicitBeamsGpu::with_sleep(&device, &queue, &cars, None, Some(VehicleSleep::default()));
-    let mut asleep = 0;
-    let mut members = 0;
+    let (mut asleep, mut solo) = (0, 0);
     for _ in 0..8 {
         let seen = compare("vehicle sleep", &mut gpu, 25);
-        members += seen.members.iter().filter(|&&k| k >= 2).count();
+        solo += seen.solo();
         asleep = asleep.max(gpu.sleep_states().iter().filter(|s| s.1).count());
     }
-    assert!(
-        asleep >= 2,
-        "the lone parked cars never slept ({asleep} asleep)"
+    assert!(asleep >= 2, "the parked cars never slept ({asleep} asleep)");
+    assert_eq!(
+        solo, 200,
+        "frames off the solo frame: {} of 200 on it",
+        solo
     );
-    assert!(members > 0, "the crash pair never formed a group");
 }
 
-/// A rigid pole (a body's proxy) in a lone car's path, a crash pair beside it.
+/// A rigid pole (a body's proxy) in a lone coasting car's path, another lone car parked.
 #[test]
 fn solo_with_rigid_coupling() {
     let Some((device, queue)) = device() else {
         return;
     };
-    let (len, _) = size();
-    let mut cars = vec![car(0.0, 0.0, 8.0, false)];
-    cars.extend(crash_pair(20.0, 0.0, false));
+    let len = coaster_len();
+    let cars = vec![coaster(0.0, 0.0, 8.0), coaster(20.0, 0.0, 0.0)];
     let mut gpu = ExplicitBeamsGpu::with_coupling(&device, &queue, &cars, Some(CAP));
     write_proxies(&gpu, &queue, 0, &pole(Vec3::new(0.3, 0.9, len + 1.0))).unwrap();
     gpu.set_coupling_on(true);
-    let v0 = gpu.velocities()[0].iter().map(|v| v.z).sum::<f32>();
-    let seen = compare("rigid pole", &mut gpu, 45);
-    let v1 = gpu.velocities()[0].iter().map(|v| v.z).sum::<f32>();
     let n = cars[0].nodes.len() as f32;
+    let v0 = gpu.velocities()[0].iter().map(|v| v.z).sum::<f32>() / n;
+    let seen = compare("rigid pole", &mut gpu, 45);
+    let v1 = gpu.velocities()[0].iter().map(|v| v.z).sum::<f32>() / n;
+    // (A coasting car keeps its speed: the rejoin case's cars hold 4 m/s for seconds.)
     assert!(
-        v1 / n < 0.5 * v0 / n,
-        "the lone car did not hit the pole ({} -> {} m/s)",
-        v0 / n,
-        v1 / n
+        v1 < 0.5 * v0,
+        "the lone car did not hit the pole ({v0} -> {v1} m/s)"
     );
-    assert!(
-        seen.members.iter().any(|&k| k == 2),
-        "the crash pair never formed a group"
-    );
+    assert_eq!(seen.solo(), 45, "frames off the solo frame");
 }
 
-/// Surface contact on: a crash pair and two lone cars, one driving.
+/// Surface contact on: three lone cars, two driving, no pair.
 #[test]
 fn solo_with_surface_contact() {
     let Some((device, queue)) = device() else {
         return;
     };
-    let mut cars = vec![car(0.0, 0.0, 10.0, true), car(10.0, 0.0, 0.0, true)];
-    cars.extend(crash_pair(20.0, 0.0, true));
+    let cars = vec![
+        car(0.0, 0.0, 10.0, true),
+        car(10.0, 0.0, 0.0, true),
+        car(20.0, 0.0, 10.0, true),
+    ];
     let mut gpu = ExplicitBeamsGpu::new(&device, &queue, &cars);
     let seen = compare("surface contact", &mut gpu, 45);
-    assert!(
-        seen.members.iter().any(|&k| k == 2),
-        "the crash pair never formed a group"
-    );
+    assert_eq!(seen.solo(), 45, "frames off the solo frame");
 }
 
 /// `n` cars: `pairs` crash pairs, the others lone (half of them driving), 8 m apart.
@@ -492,6 +506,20 @@ fn many(label: &str, n: usize, pairs: usize, frames: u32) {
     }
     let mut gpu = ExplicitBeamsGpu::new(&device, &queue, &cars);
     let seen = compare(label, &mut gpu, frames);
+    // With a pair in the frame every vehicle stays in a group (the lone ones as groups of
+    // one, as without the setting); with none every vehicle is on the solo frame.
+    if pairs == 0 {
+        assert_eq!(
+            seen.solo(),
+            frames as usize,
+            "{label}: frames off the solo frame"
+        );
+    } else {
+        assert!(
+            seen.marks.iter().flatten().all(|m| m.0 == 1),
+            "{label}: a vehicle on the solo frame beside a pair"
+        );
+    }
     if pairs == 0 {
         assert!(
             seen.members.iter().all(|&k| k == 0),
