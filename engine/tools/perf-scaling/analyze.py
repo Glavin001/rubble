@@ -77,7 +77,9 @@ def rigid(path):
     return dict(scene=m["scene"], bodies=m["bodies"], awake=m.get("awake_after_timing") or 0,
                 contacts=m.get("contacts_after_timing") or 0, gpu=gpu, phases=ph, groups=groups,
                 iso_sum=sum(o["median_ms"] for o in ops), tail_dispatches=len(tail_ops),
-                tail_us=sorted(o["median_ms"] * 1e3 for o in tail_ops))
+                tail_us=sorted(o["median_ms"] * 1e3 for o in tail_ops),
+                colours=[[o["threads"], round(o["median_ms"] * 1e3, 1)]
+                         for o in sorted((o for o in ops if o["kernel"].startswith("solve_primal")), key=lambda o: o.get("index", 0))])
 
 
 def jsons(d):
@@ -295,6 +297,7 @@ def compare(D, old):
         m.update({f"settle {r['scene']} step {r['warm']}": r["gpu"] for r in D["settle"]})
         return m
     a, b = flat(old), flat(D)
+    D["compare"] = [[k, round(a[k], 3), round(b[k], 3)] for k in sorted(set(a) & set(b))]
     L = ["\n## Against the earlier run\n", f"Marked past {NOISE[0]:.0%} and {NOISE[1]} ms; rigid rows past "
          f"{RIGID_NOISE:.0%} (their run-to-run spread). Confirm a rigid change with a second run.\n",
          "| Scenario | before | now | change |", "|---|---|---|---|"]
@@ -324,6 +327,11 @@ def render(out, D, top):
         "VEH": {"labels": list(D["vehicles"]), "data": [[round(v["cats"].get(k, 0), 3) for k, _, _ in VCATS]
                                                        for v in D["vehicles"].values()]},
         "TOP": [html.escape(t) for t in top],
+        "BIG": (lambda r: {"scene": r["scene"], "gpu": r["gpu"], "iso": r["iso_sum"],
+                           "groups": sorted(([k, round(v, 3)] for k, v in r["groups"].items()), key=lambda kv: -kv[1]),
+                           "colours": r["colours"], "tail": TAIL_THREADS})(max(D["rigid"], key=lambda r: r["gpu"]))
+               if D["rigid"] else None,
+        "CMP": D.get("compare", []),
     }
     page = tpl.replace("/*DATA*/null", json.dumps(data))
     path = os.path.join(out, "report.html")
@@ -331,7 +339,7 @@ def render(out, D, top):
     chrome = next((c for c in ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
                                shutil.which("google-chrome") or "", shutil.which("chromium") or "") if c and os.path.exists(c)), None)
     if chrome:
-        h = 600 + 38 * len(D["rigid"]) + 32 * len(D["vehicles"]) + 24 * len(top) + (440 if D["settle"] else 0) + (320 if D["cars"] else 0)
+        h = 600 + (700 if D["rigid"] else 0) + 22 * len(D.get("compare", [])) + 38 * len(D["rigid"]) + 32 * len(D["vehicles"]) + 24 * len(top) + (440 if D["settle"] else 0) + (320 if D["cars"] else 0)
         subprocess.run([chrome, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--force-device-scale-factor=2",
                         f"--window-size=960,{h}", "--virtual-time-budget=5000",
                         f"--screenshot={os.path.join(out, 'report.png')}", "file://" + path],

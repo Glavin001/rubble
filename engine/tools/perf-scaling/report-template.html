@@ -11,6 +11,12 @@ ol{font-size:14px;line-height:1.55;padding-left:22px;margin:8px 0}</style></head
 <div id="s-rigid"><h3>1. Rigid: more bodies (GPU ms per step)</h3>
 <div class="sub">Ordered by body count; awake bodies and contacts drive the cost. Phases from the real step, scaled to the one-pass step.</div>
 <div class="lg" id="lg1"></div><div class="box" id="b1"><canvas id="c1"></canvas></div></div>
+<div id="s-big"><h3 id="big-title"></h3>
+<div class="sub" id="big-sub"></div>
+<div class="box" style="height:240px"><canvas id="c1b"></canvas></div>
+<div class="sub" id="col-sub" style="margin-top:14px"></div>
+<div class="lg"><span><i class="sw" style="background:#2a78d6"></i>Fills the GPU</span><span><i class="sw" style="background:#e34948"></i>Too small to fill it: a dependent round trip</span></div>
+<div class="box" style="height:240px"><canvas id="c1c"></canvas></div></div>
 <div id="s-settle"><h3>2. Rigid: the same scene over time (more contacts, fewer awake bodies)</h3>
 <div class="two" id="settle"></div><div class="lg" id="lg2"></div></div>
 <div id="s-cars"><h3>3. Vehicles apart, bare (native Metal, surface contact off; GPU ms per frame)</h3>
@@ -19,6 +25,9 @@ ol{font-size:14px;line-height:1.55;padding-left:22px;margin:8px 0}</style></head
 <div id="s-veh"><h3>4. Vehicles at full fidelity: apart, head-on, piled up (GPU ms per 60 Hz frame)</h3>
 <div class="sub">Scenario matrix rows, each frame split by dispatch kind and scaled to the untimed frame (dashed line: 16.7 ms).</div>
 <div class="lg" id="lg4"></div><div class="box" id="b4"><canvas id="c4"></canvas></div></div>
+<div id="s-cmp"><h3>5. Against the earlier run (--compare)</h3>
+<div class="sub">GPU ms before (outline) and now (solid); red: slower past the noise band (rigid 20 %, others 5 % and 0.05 ms).</div>
+<div class="box" id="b5"><canvas id="c5"></canvas></div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
 <script>
 const D=/*DATA*/null;
@@ -37,5 +46,17 @@ if(D.RIGID.labels.length){legend('lg1',D.PH);document.getElementById('b1').style
 const S=Object.entries(D.SETTLE);if(S.length){legend('lg2',D.PH);S.forEach(([name,s],i)=>{const d=document.createElement('div');d.innerHTML=`<div class="sub">${name}</div><div class="box" style="height:260px"><canvas id="s${i}"></canvas></div>`;document.getElementById('settle').appendChild(d);stackV(document.getElementById('s'+i),s.labels,s.data,D.PH,'GPU ms per step');});}else hide('s-settle');
 if(D.CARS.labels.length){new Chart(document.getElementById('c3'),{type:'bar',plugins:[total],data:{labels:D.CARS.labels.map(n=>n+(n==='1'?' car':' cars')),datasets:[{data:D.CARS.step,backgroundColor:'#2a78d6'},{data:D.CARS.vv,backgroundColor:'#eda100'}]},
  options:{responsive:true,maintainAspectRatio:false,layout:{padding:{top:16}},plugins:{legend:{display:false}},scales:{y:{stacked:true,grid:{color:grid},title:{display:true,text:'GPU ms per frame'}},x:{stacked:true,grid:{display:false}}},datasets:{bar:{maxBarThickness:40}}}});}else hide('s-cars');
+if(D.BIG){const B=D.BIG;document.getElementById('big-title').textContent=`1b. Where ${B.scene}'s ${B.gpu.toFixed(2)} ms step goes, by kernel group`;
+ document.getElementById('big-sub').textContent=`Each dispatch replayed alone from the real step's input; alone they sum to ${B.iso.toFixed(2)} ms (cold caches), so read shares.`;
+ const gc={'colour tail':'#e34948','contact list copies':'#eda100','sleep / islands':'#e87ba4','primal big colours':'#2a78d6','dual solve':'#6250d6'};
+ new Chart(document.getElementById('c1b'),{type:'bar',plugins:[total],data:{labels:B.groups.map(g=>g[0]),datasets:[{data:B.groups.map(g=>g[1]),backgroundColor:B.groups.map(g=>gc[g[0]]||'#b4b2a9')}]},
+  options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,layout:{padding:{right:56}},plugins:{legend:{display:false}},scales:{x:{grid:{color:grid},title:{display:true,text:'ms (each dispatch alone)'}},y:{grid:{display:false}}},datasets:{bar:{maxBarThickness:18}}}});
+ document.getElementById('col-sub').textContent=`The primal colour solve, dispatch by dispatch in step order (${B.colours.length} dispatches; µs each, bodies solved in the tooltip). Each waits for the one before.`;
+ new Chart(document.getElementById('c1c'),{type:'bar',data:{labels:B.colours.map((_,i)=>i+1),datasets:[{data:B.colours.map(c=>c[1]),backgroundColor:B.colours.map(c=>c[0]<B.tail?'#e34948':'#2a78d6')}]},
+  options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>`${c.raw} µs, ${B.colours[c.dataIndex][0].toLocaleString()} bodies`}}},scales:{y:{grid:{color:grid},title:{display:true,text:'µs'}},x:{grid:{display:false},ticks:{font:{size:9}}}}}});}else hide('s-big');
+if(D.CMP.length){const C=D.CMP;document.getElementById('b5').style.height=(60+22*C.length)+'px';
+ const slow=C.map(([k,a,b])=>b-a>0.05&&b-a>(k.startsWith('rigid')||k.startsWith('settle')?0.2:0.05)*a);
+ new Chart(document.getElementById('c5'),{type:'bar',data:{labels:C.map(c=>c[0]),datasets:[{data:C.map(c=>c[1]),backgroundColor:'transparent',borderColor:'#898781',borderWidth:1.2},{data:C.map(c=>c[2]),backgroundColor:slow.map(s=>s?'#e34948':'#2a78d6')}]},
+  options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{type:'logarithmic',grid:{color:grid},title:{display:true,text:'GPU ms (log scale)'},ticks:{autoSkip:false,callback:v=>[0.1,0.2,0.5,1,2,5,10,20,50].includes(Number(v.toPrecision(2)))?v:''}},y:{grid:{display:false},ticks:{font:{size:10}}}},datasets:{bar:{maxBarThickness:9,categoryPercentage:0.8}}}});}else hide('s-cmp');
 if(D.VEH.labels.length){legend('lg4',D.VC);document.getElementById('b4').style.height=(70+32*D.VEH.labels.length)+'px';stackH('c4',D.VEH.labels,D.VEH.data,D.VC,'GPU ms per 60 Hz frame',1000/60);}else hide('s-veh');
 </script></body></html>

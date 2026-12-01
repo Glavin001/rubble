@@ -30,7 +30,10 @@ Everything goes to `out/perf-scaling/TAG/` at the repository root.
   - the rigid breakdown, the colour tail and a fitted cost model;
   - the settle sweep, the car waves and the vehicle table;
   - failures, and the comparison table when `--compare` is given.
-- **`report.html` / `report.png`:** the stacked charts.
+- **`report.html` / `report.png`:** the stacked charts for each sweep, plus:
+  - the biggest rigid scene by kernel group, with its colour solve dispatch by dispatch
+    (red: too small to fill the GPU);
+  - with `--compare`, before-and-now bars for every scenario, red past the noise band.
 - **`data.json`:** every number. The raw runs are in `metal/` and `vehicles.log`.
 
 ## What each sweep isolates
