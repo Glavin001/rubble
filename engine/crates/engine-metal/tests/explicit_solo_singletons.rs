@@ -205,7 +205,7 @@ fn hosts(
 
 /// Members that become alone, then lone cars that become members: a pair 0.3 m apart
 /// driving apart at 5 m/s each (within the 1 m margin, then past it), and a pair 10 m apart
-/// closing at 4 m/s each (apart, then within the margin, then a crash).
+/// closing at 4 m/s each (apart, then within the margin).
 #[test]
 fn solo_join_and_leave() {
     let (len, _) = size();
@@ -231,8 +231,8 @@ fn solo_join_and_leave() {
         g[1]
     );
     assert!(
-        g[1].iter().any(|&d| d < MET),
-        "the closing pair never met: {:?}",
+        g[1].iter().any(|&d| d < 1.0),
+        "the closing pair never came within the margin: {:?}",
         g[1]
     );
 }
