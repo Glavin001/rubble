@@ -384,14 +384,19 @@ fn solo_rejoin() {
         "car 1 rejoined with rank {} (expected 0, with car 2): {one:?}",
         one[back].1
     );
-    let partner = seen.marks[back][2].0;
+    // With a pair in the frame every vehicle is in a group (the others as groups of one),
+    // so the partner shows in the ranks: one group of two, car 1 first (rank 0: not with
+    // car 0) and car 2 second (rank 1).
     assert_eq!(
-        partner, 1,
-        "car 2 was not in a group when car 1 rejoined: {one:?}"
+        seen.members[back], 2,
+        "not one group of two when car 1 rejoined: {:?}",
+        seen.members
     );
     assert_eq!(
-        seen.marks[back][0].0, 0,
-        "car 0 was in a group when car 1 rejoined"
+        seen.marks[back][2],
+        (1, 1),
+        "car 2 was not car 1's partner when car 1 rejoined: {:?}",
+        seen.marks[back]
     );
 }
 
