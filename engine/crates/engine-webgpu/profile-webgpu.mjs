@@ -17,6 +17,8 @@
 //   run.sh --page brick-ring-drive.html --query 'car=sedan&timing=phases' --replay 15 --name ring
 // Options: --secs N (measured, default 10), --warm N (seconds before, default 5), --trace S
 // (seconds of trace, default 3; 0: none), --replay REPS (0: none), --labels (debug groups),
+// --size WxH, --peak (record every step from the moment the page is ready, no warm-up
+// sleep, and write peaklog.json: tools/webgpu-profile/peak-gate.sh splits it at --warm),
 // --size WxH, --out DIR (default <repo>/out/webgpu-profile/<name>), --startLimit S.
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
@@ -140,16 +142,19 @@ const raf = await evaluate(`new Promise((done) => { let n = 0; const t0 = perfor
   const f = () => { n++; if (performance.now() - t0 < 1000) requestAnimationFrame(f); else done({ hz: n * 1000 / (performance.now() - t0), visibility: document.visibilityState }); };
   requestAnimationFrame(f); })`);
 console.log(`  ready in ${readyS.toFixed(1)} s; ${raf.visibility}, rAF ${raf.hz.toFixed(0)} Hz; ${adapter.description || adapter.vendor}`);
-if (raf.visibility !== 'visible' || raf.hz < 30) throw new Error(`the page is ${raf.visibility} at ${raf.hz.toFixed(1)} Hz rAF: timing would be throttled`);
+// --peak: a slow page (GPU-bound, rAF below 30 Hz) is still measured, and its rAF is reported;
+// a hidden or throttled one (about 1 Hz) is refused all the same.
+if (raf.visibility !== 'visible' || raf.hz < (args.includes('--peak') ? 5 : 30)) throw new Error(`the page is ${raf.visibility} at ${raf.hz.toFixed(1)} Hz rAF: timing would be throttled`);
 
+const PEAK = args.includes('--peak');
 if (args.includes('--labels')) await evaluate('window.__rubbleProfiler.setDebugLabels(true)');
-await sleep(WARM * 1000);
+if (!PEAK) await sleep(WARM * 1000);
 await evaluate(`window.__rubbleProfiler.start(${TRACE > 0})`);
 
 // The trace: the last TRACE seconds of the measured window.
 let traceFile = null;
 const traceTable = [];
-const measureMs = SECS * 1000;
+const measureMs = (SECS + (PEAK ? WARM : 0)) * 1000; // --peak records the warm-up window too
 if (TRACE > 0) await sleep(Math.max(0, measureMs - TRACE * 1000));
 else await sleep(measureMs);
 if (TRACE > 0) {
@@ -171,6 +176,7 @@ if (TRACE > 0) {
   traceTable.push(...analyzeTrace(JSON.parse(text)));
 }
 const summary = await evaluate('window.__rubbleProfiler.summary()');
+if (PEAK) writeFileSync(join(OUT, 'peaklog.json'), JSON.stringify(await evaluate('window.__rubbleProfiler.recording()')));
 await evaluate('window.__rubbleProfiler.stop()');
 let replay = null;
 if (REPLAY > 0) {

@@ -67,5 +67,3 @@ explicit_beams_selfsplit_member_vv_aero 18.8
 explicit_beams_selfsplit_member_vv_aero_wide 18.8
 explicit_beams_selfsplit_member_vv 16.4
 explicit_beams_selfsplit_member_vv_wide 16.4
-explicit_beams_split_grouplevels_aero 11.2
-explicit_beams_split_grouplevels_aero_wide 11.2
