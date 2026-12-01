@@ -1276,6 +1276,8 @@ mod imp {
                     g
                 }
             };
+            // Persistent contact rows are read by a kernel of 9 storage buffers a stage.
+            anyhow::ensure!(self.contact_storage != crate::ContactStorage::Persistent || gpu.entry_fits(&stress_gpu::shaders::COUPLING, "ingest_rows_persistent"), "StrengthModel::{:?} on ContactStorage::Persistent reads its contact rows with a kernel of 9 storage buffers per shader stage and this device allows {} (WebGPU's default is 8): request a device with maxStorageBuffersPerShaderStage of at least 9, or create the world with ContactStorage::Canonical", def.model, gpu.storage_limit);
             let instance = def.transform;
             let (ip, iq) = (
                 DVec3::from(instance.p().as_dvec3()),

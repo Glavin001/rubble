@@ -840,17 +840,17 @@ fn limits_fail_loudly() {
             ..DestructibleDef::new(a)
         })
     };
-    // The ingest reads canonical contact rows.
+    // The ingest reads canonical or persistent contact rows, not compact ones.
     let mut w = World::new(
         GpuContext::Default,
         &WorldDef {
-            capacity: capacity(&asset),
+            capacity: capacity(&asset), contacts: ContactStorage::Compact,
             ..WorldDef::default()
         },
     )
     .unwrap();
     let e = place(&mut w).unwrap_err().to_string();
-    assert!(e.contains("ContactStorage::Canonical"), "{e}");
+    assert!(e.contains("ContactStorage::Canonical or ContactStorage::Persistent"), "{e}");
     // Every piece a split can make needs a body slot, reserved up front.
     let small = WorldCapacity {
         max_bodies: 64,

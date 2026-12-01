@@ -1040,33 +1040,46 @@ impl World {
                 id.index()
             );
         }
-        self.dirty = true;
-        // What slept on it must not be left in the air: taking a support away is no touch,
-        // so nothing else would wake them.
-        let resting = self.sleepers_reaching(i);
-        for j in std::mem::take(&mut self.bodies[i].joints) {
-            self.release_joint(j);
+        self.destroy_bodies(&[id])
+    }
+
+    /// Remove user bodies (one, or a destructible's chunks), then wake the sleeping piles
+    /// that were on any of them: taking a support away is no touch, so nothing else would
+    /// wake them. Once, after all are gone: no wake for a body removed with them, none twice.
+    pub(crate) fn destroy_bodies(&mut self, ids: &[BodyId]) -> anyhow::Result<()> {
+        let (mut removed, mut everywhere) = (Vec::with_capacity(ids.len()), false);
+        for &id in ids {
+            let i = self.live_body(id)?;
+            anyhow::ensure!(self.bodies[i].owner == Owner::User, "body {} is not a user body", id.index());
+            let (reach, unbounded) = self.body_reach(i);
+            everywhere |= unbounded;
+            removed.push((self.bodies[i].last_transform.unwrap_or(self.bodies[i].origin).p(), reach));
+            self.dirty = true;
+            for j in std::mem::take(&mut self.bodies[i].joints) {
+                self.release_joint(j);
+            }
+            for s in std::mem::take(&mut self.bodies[i].shapes) {
+                self.release_shape(s);
+            }
+            let index = id.index();
+            self.fracture.body_destroyed(index);
+            self.sim.cancel_body_commands(index);
+            self.sim.clear_guide_body(index);
+            let p = graveyard(index);
+            let mut parked = BodyState::static_plane_support();
+            parked.position = p;
+            parked.initial_pos = p;
+            self.sim.write_bodies(index, &[parked]);
+            let slot = &mut self.bodies[i];
+            slot.alive = false;
+            slot.generation = slot.generation.wrapping_add(1).max(1);
+            slot.removed_at = Some(self.step);
+            self.free_bodies.push(index);
         }
-        for s in std::mem::take(&mut self.bodies[i].shapes) {
-            self.release_shape(s);
-        }
+        let resting = self.sleeping_pile(None, &removed, everywhere);
         if !resting.is_empty() {
             self.sim.push_body_commands(&resting)?;
         }
-        let index = id.index();
-        self.fracture.body_destroyed(index);
-        self.sim.cancel_body_commands(index);
-        self.sim.clear_guide_body(index);
-        let p = graveyard(index);
-        let mut parked = BodyState::static_plane_support();
-        parked.position = p;
-        parked.initial_pos = p;
-        self.sim.write_bodies(index, &[parked]);
-        let slot = &mut self.bodies[i];
-        slot.alive = false;
-        slot.generation = slot.generation.wrapping_add(1).max(1);
-        slot.removed_at = Some(self.step);
-        self.free_bodies.push(index);
         Ok(())
     }
 
@@ -1587,15 +1600,6 @@ impl World {
             })
             .fold(0.0, f32::max);
         (reach, unbounded)
-    }
-
-    /// Wake commands for the sleeping pile on body `i` (as of the last polled frame): what
-    /// rests on it, when it is taken away ([`Self::sleeping_pile`]).
-    fn sleepers_reaching(&self, i: usize) -> Vec<GpuCommand> {
-        let b = &self.bodies[i];
-        let (reach, unbounded) = self.body_reach(i);
-        let centre = b.last_transform.unwrap_or(b.origin).p();
-        self.sleeping_pile(Some(i), &[(centre, reach)], unbounded)
     }
 
     /// Wake commands for the sleeping piles on the `removed` volumes (centre, bounding
