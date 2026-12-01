@@ -232,12 +232,6 @@
    "1 car with surface contact 5.94 → 4.75 ms; no effect on the gate (pages run surface contact off)"
   ],
   [
-   "Self-collision cheap tests",
-   "finishing",
-   "folded into self-collision at rest: on by default or removed",
-   "8-car pile −1.6 %; ceiling of full regrouping 0.18 ms on one car"
-  ],
-  [
    "Surface launches merged (11 → 9)",
    "finishing",
    "re-measured on top of the cull: on by default or closed",
@@ -280,16 +274,22 @@
    "No car falls asleep in the gate's 28 s window (mountain 8/20/32, derby 32); Chrome medians and peaks unchanged. A sleeping car costs ~0.002 ms a frame where cars do rest"
   ],
   [
+   "Kept self-collision pair list on every path (not only the lab's)",
+   "running",
+   "Opus agent",
+   "Outside the lab a car's wide path builds no pair list: turning it on measured −1.1 ms a frame (1 car), −1.95 ms (8 cars), lossless. Likely the ring page's car"
+  ],
+  [
    "Car-against-car tests that scale with contact",
    "running",
    "Opus agent; step 1 built, flag off",
    "Step 1 (kept candidates past 8 partners; no scans without a group): bit for bit on 17 rows; 32 cars apart 21.8 → 20.1 ms (Mac), piles unchanged. Next: the walk (2–8 % of its threads find a pair; 3.8–6.0 ms a frame) and a rigid reference for kept lists"
   ],
   [
-   "Self-collision that costs nothing at rest",
-   "running",
-   "Opus agent",
-   "20 parked cars: 7.99 ms with self-collision, 3.06 without"
+   "Self-collision near list and cheap tests",
+   "finishing",
+   "Opus agent; on by default on its branch, ladder incomplete",
+   "Bit for bit on 14 rows on CUDA, every row faster (−0.2 to −3.8 %). Kept only if the full ladder and the Chrome gate pass and the inline budget holds; else removed"
   ],
   [
    "270–300 ms steps in the 20-car mountain from t 25 s",
