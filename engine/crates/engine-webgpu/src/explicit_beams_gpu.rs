@@ -4206,6 +4206,16 @@ impl ExplicitBeamsGpu {
         self.wide_fused = on;
     }
 
+    /// The `wnl` / `wl` A/B (car-step-floor.md §8): the wide passes without (`list` false) or
+    /// with the kept pair list, unfused, self split off (`on`), against a workgroup a vehicle
+    /// (the frame kernel; off). The same results bit for bit.
+    pub fn set_wide_against_frame(&mut self, list: bool, on: bool) {
+        self.set_self_split(false);
+        self.set_wide_fused(false);
+        self.set_wide_list(list);
+        self.set_wide(on);
+    }
+
     /// Self-collision's listed pairs across workgroups (selfcol-design.md) on, or tested
     /// in each vehicle's workgroup (off, as before): the same results bit for bit. Off by
     /// default (`RUBBLE_SELF_SPLIT=1` on). For frames on the per-vehicle frame kernel

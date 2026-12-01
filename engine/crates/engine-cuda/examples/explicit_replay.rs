@@ -86,32 +86,20 @@ fn main() -> anyhow::Result<()> {
                 x.set_wide(true);
                 x.set_wide_list(on);
             }
-            // The kept list alone, the aux work not fused (both halves run the coupling's
-            // and wheels' aux pass).
-            "widelistu" => {
-                x.set_wide(true);
-                x.set_wide_fused(false);
-                x.set_wide_list(on);
-            }
-            // The wide passes without the kept list (`wnl`) or with it, unfused (`wl`), on
-            // against a workgroup a vehicle (self split off) off: each against the frame kernel.
-            "wnl" | "wl" => {
-                x.set_self_split(false);
-                x.set_wide_fused(false);
-                x.set_wide_list(switch == "wl");
-                x.set_wide(on);
-            }
+            // The kept list alone, unfused, self split off (both halves run the aux pass).
+            "widelistu" => x.set_wide_against_frame(on, true),
+            // The wide passes without (`wnl`) or with the kept list, unfused, self split off,
+            // against the frame kernel (off).
+            "wnl" | "wl" => x.set_wide_against_frame(switch == "wl", on),
             "fused" => {
                 x.set_wide(true);
                 x.set_wide_list(true);
                 x.set_wide_fused(on);
             }
-            "wide" => {
-                x.set_wide(on);
-            }
+            "wide" => _ = x.set_wide(on),
             // The host's own: indirect launches' counts read on the GPU, or read back.
             "devindirect" => x.set_device_indirect(on),
-            other => anyhow::bail!("switch {other} is not on this host (perf=MASK, selftri, groupsplit, selfsplit, surffast, vvwide, vv, widelist, fused, wide, devindirect)"),
+            other => anyhow::bail!("switch {other} is not on this host (perf=MASK, selftri, groupsplit, selfsplit, surffast, vvwide, vv, widelist, widelistu, wnl, wl, fused, wide, devindirect)"),
         }
         Ok(())
     };

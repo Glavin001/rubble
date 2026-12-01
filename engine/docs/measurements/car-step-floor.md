@@ -511,41 +511,70 @@ eight `selfsplit_pairs` modules (§7.6).
 - At one car what remains is the list kernel's serial phases and a launch a phase: the floor's
   one-workgroup frame is the structural answer (§3).
 
-## 8. The kept pair list on the engine's default path, and the coupled-row mismatch (2026-12-01; open)
+## 8. The kept pair list on the engine's default path, and the coupled-row mismatch (2026-12-01; resolved)
 
-**State: the kept list is off by default (`schedule::wide_list_default`, `RUBBLE_WIDE_LIST=1`
-on).** Every host but the lab runs big vehicles on the wide passes without it.
+**State: the kept list is on by default (`schedule::wide_list_default`; `RUBBLE_WIDE_LIST=0`
+off).** The coupled-row mismatch was a CUDA-only miscompile, now fixed (§8.1).
 
-Measured:
+Measured before the fix:
 - Mac, parked generated sedans, default vs default + list (`car_step_ladder` `LADDER_LIST=1`):
   1 car neutral, 8 cars 7.63 → 6.76 ms (−11 %), 20 cars 12.68 → 9.77 ms (−23 %).
 - `tests/wide_list_default_gpu.rs` (list off vs on, every state word): bit for bit on tiny,
-  1 parked, driving, wall crash (static box, 440 self hits). The 8-car and sleep cases were
-  fixed in setup but not re-run.
+  1 parked, driving, wall crash (static box, 440 self hits).
 - CUDA (T4, `ENGINE_CUDA_FMAD=0`), `--ab-switch` against a workgroup a vehicle (self split
-  off, unfused): `wl` (the wide passes **with** the list) is bit for bit on wall, bricks,
-  rocks, drive, pile2, headon; `wnl` (**without** it) is bit for bit on drive, pile2, headon
-  and **not** on wall, bricks, rocks (the coupled rows).
-- First difference (`AB_STEPS=1 FRAMES=1`, wall): the first substep. Positions still equal;
-  the no-list wide path has self-collision accumulators, 29 anti-clip side records and
-  throttle words reset to −20000 where the frame kernel and the list have none.
-- Positive control (edits land on Modal: `nvcc ran` for the edited module, the diff moved):
-  with the wide walk (`explicit_beams_wide_tris`) returning at once, the accumulators and side
-  records equal the frame kernel's. So on wall **the frame kernel and the list path record no
-  self-collision contact at all, and the no-list wide path does.**
-- Kernel experiments that left `wnl` wall's diff unchanged (all reverted): `noPositionSteps`
-  in the wide passes' `vehicleAt` and grid fill; `selfRangeOf` for the wide passes' range;
-  `vehicleAt` reading `gStatic` in place of the table `gVt`; fused aux work off (`widelistu`).
+  off, unfused): `wl` bit for bit on wall, bricks, rocks, drive, pile2, headon; `wnl` (the
+  wide walk without the list) **not** on wall, bricks, rocks. First difference on wall's first
+  substep: the wide walk recorded self contacts (29 anti-clip side records, throttle words reset
+  to −20000) where the frame kernel and the list recorded none.
 
-Open question for the next agent (it decides which path is wrong): why the frame kernel and
-the list find no self contact on the coupled wall row while the wide walk does. The CPU
-reference skips its collision pass only with `no_position_steps` (velocity contact). Next:
-dump, for that one substep, the frame kernel's tested-triangle count and path (early / grid /
-list), its `candCount`, range and cell, against the wide walk's, on wall
-(`AB_STEPS=1 FRAMES=1 ROUNDS=1 ENGINE_CUDA_FMAD=0 tools/scenario-matrix/run.sh --cuda wnl wall`).
-If the frame kernel skips self-collision under coupling, the lab (list) and the frame kernel
-are the wrong ones and the no-list wide path is right.
+### 8.1 The cause: Slang's CUDA `asint` is unsigned (found by data)
 
-Queued on the Mac (not returned): `ROUNDS=1 run.sh wnl|wl wall bricks rocks`
-(`engine/out/logs/mac-wnl-wl.log`) and the ring Chrome gate, 3 rounds a side
-(`tools/self-at-rest/ring-gate.sh`, `engine/out/logs/ring-gate.log`).
+A temporary `printf` dump on CUDA (wall, `AB_STEPS=1 FRAMES=1 ROUNDS=1 ENGINE_CUDA_FMAD=0
+SHOW_HALVES=1 run.sh --cuda wnl wall`; the instrumentation is kept as
+`engine/out/dbg/debug-instrumentation.diff`, not committed), for triangle 100 (one the wide walk
+hit), on both paths:
+- Same inputs on both: 574 tested triangles, 426 candidates, cell 0.5204, range 0.025, origin 0,
+  triangle 100's box (−0.017, −0.066, 2.210)–(1.014, 0.279, 3.204) from its step records,
+  throttle word −20000 (hit at the fixture's step before), no pieces, no retirement.
+- Frame kernel: grid on, list built this step (6,874 pairs), 13 of them on triangle 100
+  (node 331 among them). Every one rejected by `pairReuseNear` before `tryContact`; reason
+  code 2: `if (asint(gMisc[gP.vehicles + gt].x) > 0) return false;` while the same word
+  printed as −20000.
+- Wide walk: the same candidates reach `tryContact`; node 331 makes an anti-clip contact
+  (`selfClip` 1).
+
+The generated CUDA: `if((U32_asint(...)) > int(0))`, and Slang 2026.19's CUDA prelude defines
+`uint32_t U32_asint(int32_t x)`: the comparison is unsigned, so −20000 > 0. WGSL, MSL and SPIR-V
+return a signed int. Every `asint(throttle) > 0` test (`pairReuseNear`, `trianglePairs`, the grid
+list, the members' and hit roles' tests) skipped each triangle hit at a recent step, **on CUDA
+only**; the wide walk assigns `int w = asint(...)` and was right. The CPU reference
+(`collision_pass`: `if tri.wait > 0 { skip }`, signed) tests those triangles as the wide walk
+does. The rows were "coupled" only because they are the matrix's single-car rows with self
+contact (crushes); coupling played no part.
+
+**So the wrong side was the frame kernel and the kept list on CUDA**; the lab page, Chrome,
+Metal and every wgpu host were right (the Mac's wgpu test above was bit for bit). The fix is at
+the cause: `engine_slang_build::cuda_layout::fix_prelude` (`cuda_prelude.rs`) renames the
+prelude's definition around its `#include` (or replaces it inline) and defines the signed one;
+a prelude in another form fails the build. **What changes: CUDA (engine-cuda, Modal) results
+on every path but the wide walk wherever a triangle was hit at a recent step;** no other
+host's results change.
+
+Evidence after the fix (T4, `ENGINE_CUDA_FMAD=0`):
+- `run.sh --cuda wnl wall bricks rocks drive pile2 headon`: PASS, 6 rows bit for bit (was FAIL
+  on wall, bricks, rocks). `wl`: PASS.
+- `engine-cuda/tests/self_collision_paths.rs` (new, the lowest rung that catches it): a
+  generated sedan with anti-clip into a wall, 50 frames each from one state on the frame
+  kernel, the wide walk and the wide passes with the list, every state word the same: PASS
+  (36 frames end with self hits; up to 39 triangles hit at a frame's start).
+- `engine-slang-build` unit test `asint_is_signed_on_cuda`.
+
+### 8.2 The kept list on by default
+
+`run.sh --cuda widelist` (the 12 default rows, T4, `ENGINE_CUDA_FMAD=0`): PASS, 12 rows bit for
+bit, no row slower: drive −41 %, tumble −52 %, wall −43 %, bricks −41 %, rocks −51 %, the
+multi-car rows and barrier and truss ±0.2 %. With the Mac's numbers above it is on by default
+(every host but the lab now runs big vehicles' self-collision from the kept list).
+
+The `wnl` / `wl` A/B stays (`set_wide_against_frame` on both hosts; `widelistu` now also runs
+with the self split off).

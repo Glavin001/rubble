@@ -36,6 +36,7 @@ use std::ffi::{c_void, CString};
 
 mod continuous;
 pub mod crash_runner;
+mod switches;
 pub mod table {
     pub struct ExplicitCudaKernel {
         /// The plan module (`engine_exec::explicit_plan::MODULES`).
@@ -625,15 +626,7 @@ impl CudaExplicitBeams {
         };
         let frame = schedule::frame(&mut self.planner, &sw, steps);
         self.split_frames += u64::from(frame.kind.split());
-        // (What the frame ran, for a replay's report: its switches, kind and launches.)
-        let mut kinds: Vec<String> = frame.ops().map(|op| format!("{op:?}").split(['(', ' ', '{']).next().unwrap_or("").to_string()).collect();
-        kinds.sort();
-        kinds.dedup();
-        self.last_frame = format!(
-            "switches self_split {} wide_list {} wide_fused {} group_split {} wheels_bodies {}, perf {:#x}, kind {:?}, {} launches ({})",
-            self.self_split, self.wide_list, self.wide_fused, self.group_split, self.wheels_bodies, self.planner.perf_flags(), frame.kind,
-            frame.launches.len(), kinds.join(" ")
-        );
+        self.note_frame(&frame);
         // Pageable sources are staged before the call returns; stream order keeps
         // the last frame's kernels reading the old parameters.
         unsafe { result::memcpy_htod_async(self.bufs[BIND_PARAMS as usize], &frame.params, self.stream) }
@@ -830,13 +823,6 @@ impl CudaExplicitBeams {
     }
     pub fn set_group_split_tests(&mut self, on: bool) {
         self.group_split_tests = on;
-    }
-    pub fn set_self_split(&mut self, on: bool) { self.self_split = on; }
-    pub fn set_wide_list(&mut self, on: bool) {
-        self.wide_list = on;
-    }
-    pub fn set_wide_fused(&mut self, on: bool) {
-        self.wide_fused = on;
     }
     /// A fleet with surface contact on the fast schedules, the surface pass as its own
     /// pipelines (`FramePlanner::set_surface_fast`; on by default,

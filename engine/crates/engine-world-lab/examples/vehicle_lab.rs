@@ -1100,11 +1100,8 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
     let perf_ab: Option<u32> = arg("--ab-switch").and_then(|s| s.strip_prefix("perf=").and_then(|m| m.parse().ok()).or(census::named_perf(&s)));
     // `--ab-switch wide`: the fleet-wide passes (`set_wide`) against a workgroup a vehicle.
     let wide_ab = arg("--ab-switch").as_deref() == Some("wide");
-    // `--ab-switch widelist`: the wide passes with the reused pair list against their own
-    // grid walk every step.
+    // `widelist`: the wide passes' kept pair list against their walk; `wnl` / `wl`: against the frame kernel.
     let widelist_ab = arg("--ab-switch").as_deref() == Some("widelist");
-    // `wnl` / `wl`: the wide passes without / with the kept list (unfused, self split off)
-    // against a workgroup a vehicle (the frame kernel).
     let wide_vs_frame = arg("--ab-switch").filter(|s| s == "wnl" || s == "wl");
     // `--ab-switch groupapart`: the groups' dispatches on the kernels of one kind each
     // (`set_group_apart`) against the kernel with every pass.
@@ -1166,12 +1163,8 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
             x.set_wide_list(true);
             x.set_wide_fused(on);
         } else if let Some(s) = &wide_vs_frame {
-            x.set_self_split(false);
-            x.set_wide_fused(false);
-            x.set_wide_list(s == "wl");
-            x.set_wide(on);
+            x.set_wide_against_frame(s == "wl", on);
         } else if widelist_ab {
-            // (Against the wide passes' own walk: both wide.)
             x.set_wide(true);
             x.set_wide_list(on);
         } else if wide_ab {

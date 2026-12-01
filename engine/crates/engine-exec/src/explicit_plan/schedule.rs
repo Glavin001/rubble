@@ -785,12 +785,13 @@ fn self_split_on(planner: &FramePlanner, sw: &Switches, steps: u32, cmds: &[Cmd]
         })
 }
 
-/// [`Switches::wide_list`]'s default on every host: off until the coupled rows are
-/// explained (car-step-floor.md §8: bit for bit natively without coupling, -12 % at 8 and
-/// -20 % at 20 parked sedans on the Mac; on CUDA the A/B of the matrix's coupled rows,
-/// wall, bricks, rocks, was not bit for bit); `RUBBLE_WIDE_LIST=1` on.
+/// [`Switches::wide_list`]'s default on every host: on (car-step-floor.md §8: the same
+/// results bit for bit, -11 % at 8 and -23 % at 20 parked sedans on the Mac, the CUDA
+/// matrix's wall, bricks and rocks rows 41-51 % faster; the coupled rows' CUDA mismatch was
+/// Slang's unsigned `asint` on CUDA, fixed in `cuda_layout::fix_prelude`);
+/// `RUBBLE_WIDE_LIST=0` off.
 pub fn wide_list_default() -> bool {
-    std::env::var("RUBBLE_WIDE_LIST").as_deref() == Ok("1")
+    std::env::var("RUBBLE_WIDE_LIST").as_deref() != Ok("0")
 }
 
 /// Whether a wide frame (`wide`) runs with the reused pair list (the self split's list,
