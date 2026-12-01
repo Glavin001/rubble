@@ -20,7 +20,8 @@ open(path, "w").write(page)
 chrome = next((c for c in ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
                            shutil.which("google-chrome") or "", shutil.which("chromium") or "") if c and os.path.exists(c)), None)
 if chrome:
-    h = 1010 + 44 * len(data["scenarios"]) * 2 + 30 * len(data["ledger"])
+    per_chart = 70 + len(data["scenarios"]) * (14 * len(data["milestones"]) + 16)
+    h = 640 + 2 * per_chart + 36 * len(data["ledger"])
     subprocess.run([chrome, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--force-device-scale-factor=2",
                     f"--window-size=980,{h}", "--virtual-time-budget=5000",
                     f"--screenshot={os.path.join(out, 'progress.png')}", "file://" + path],
