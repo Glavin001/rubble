@@ -8,8 +8,8 @@ use super::*;
 /// [`W_BEAM_ORDER`] (two bits down; [`pad_of`]): self-collision's listed pairs take the anti-clip rule's cheap tests first (the
 /// kernel's `pairCheapKeep`: tryContact's box, over the triangle near its plane, or crossed over the step,
 /// from the triangle's step records), and only the pairs they keep run the full tests. The same pairs tested
-/// and the same hits, so the same results bit for bit (car-step-floor.md §6). Off by default;
-/// `RUBBLE_SELF_BY_TRIANGLE=1` turns it on.
+/// and the same hits, so the same results bit for bit (car-step-floor.md §6). On by default (§8.3:
+/// the CUDA matrix 0.5-2.5 % faster on every vehicle row); `RUBBLE_SELF_BY_TRIANGLE=0` turns it off.
 pub const PERF_SELF_BY_TRIANGLE: u32 = 2147483648;
 /// The switches kept in the word after [`W_BEAM_ORDER`], not in the perf word (whose bits the
 /// split copies use up): [`PERF_FLEET_WALK_BOX`] one bit up (bit 30 there),

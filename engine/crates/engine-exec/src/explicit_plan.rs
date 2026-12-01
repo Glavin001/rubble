@@ -549,10 +549,11 @@ use perf_bits::{PAD_MASK, PERF_PAD_FLAGS};
 /// `RUBBLE_PERF_FLAGS=<mask>` overrides (a measurement; 0: every switch off).
 
 pub fn perf_flags_default() -> u32 {
-    let self_tri = if std::env::var("RUBBLE_SELF_BY_TRIANGLE").as_deref() == Ok("1") { PERF_SELF_BY_TRIANGLE } else { 0 };
-    self_tri
-        | std::env::var("RUBBLE_PERF_FLAGS").ok().and_then(|v| v.parse::<u32>().ok()).map(|f| f & !PERF_KEEP_TRACK_REST).unwrap_or(
-        PERF_HIT_FB
+    // (PERF_SELF_BY_TRIANGLE: on, car-step-floor.md §8.3; RUBBLE_SELF_BY_TRIANGLE=0 off.)
+    let off = if std::env::var("RUBBLE_SELF_BY_TRIANGLE").as_deref() == Ok("0") { PERF_SELF_BY_TRIANGLE } else { 0 };
+    !off & std::env::var("RUBBLE_PERF_FLAGS").ok().and_then(|v| v.parse::<u32>().ok()).map(|f| f & !PERF_KEEP_TRACK_REST).unwrap_or(
+        PERF_SELF_BY_TRIANGLE
+            | PERF_HIT_FB
             | PERF_VV_STREAM
             | PERF_VV_BIG_GRID
             | PERF_MEMBER_LIST
