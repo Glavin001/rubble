@@ -165,6 +165,8 @@ if (args.includes('--labels')) await evaluate('window.__rubbleProfiler.setDebugL
 // The steps the page took before the recording started (none, unless it steps while loading).
 const stepsBefore = await evaluate('window.__world?.stepCount?.() ?? null').catch(() => null);
 let locked = null;
+let traceFile = null;
+const traceTable = [];
 if (LOCKED) {
   // Frame-locked: unrecorded to FROM, then recorded to TO (simulated seconds).
   const [from, to] = LOCKED;
@@ -183,8 +185,6 @@ await evaluate(`window.__rubbleProfiler.start(${TRACE > 0})`);
 await evaluate('window.__cmdCount?.()');
 
 // The trace: the last TRACE seconds of the measured window.
-let traceFile = null;
-const traceTable = [];
 const measureMs = (SECS + (PEAK ? WARM : 0)) * 1000; // --peak records the warm-up window too
 if (TRACE > 0) await sleep(Math.max(0, measureMs - TRACE * 1000));
 else await sleep(measureMs);
