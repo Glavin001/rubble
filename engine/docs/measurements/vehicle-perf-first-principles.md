@@ -7740,3 +7740,155 @@ run):
 
 **Not run:** Chrome's A/B on the lab page (rung 3), the whole 40 s runs, and engine-metal
 (it never launches the fast schedules' pipelines).
+
+### 8.70 Surface contact's fast path: the cull on by default, the pair path, `surfmerge`, F11 (2026-12-01)
+
+Follows §8.66 (the vehicle cull, `surfcull`) and §8.65 on the parked branch
+`claude/surface-fewer-launches` (`surfmerge`). Everything here is with surface contact
+on (full fidelity; the pages ship with it off), bit-exact results on, the generated
+sedan from the current code.
+
+**The cull's kernel, before it goes on.**
+
+- *A node that is not finite.* The guard was `any(x != x)`. A compiler may fold that
+  away, and on wgpu/Metal it did not stop the cull of a car with a node at NaN
+  (`nan_position_is_never_culled_and_bit_for_bit` failed: culled on both frames). The
+  results were still bit for bit only because that car was 30 m from its slot. The test
+  is now on the exponent bits (NaN and infinite both), and the test asserts the node is
+  still not finite at the frame's end.
+- *The prep's cost on rows that are never culled.* The 256 lanes folded the vehicle's box
+  into 13 workgroup words with atomics, 256 lanes to a word. On rows that meet a slot every
+  step that cost about 4 µs a step (T4, `PROFILE_SPLIT=1`, ms a frame of the prep: wall_s
+  1.074 with the cull against 0.986 without). Folding into 64 lanes was worse (1.131:
+  the nodes' loads in a longer chain). Sixteen copies of the 13 words (lane % 16), reduced
+  after the barrier by every lane, cut it to 0.991 against 0.961 (wall_s), 1.369 / 1.332
+  (pole), 0.988 / 0.952 (bricks_s). A minimum or maximum is the same whichever copy a
+  value went through: lossless.
+- Loop-cap ids 1033–1036 (1030–1032 are the levels work's `fleet_once` now).
+
+**Rung 1.5 on CUDA** (T4, `ENGINE_CUDA_FMAD=0`, `run.sh --cuda surfcull`, the final
+kernel): every one of 22 rows bit for bit, PASS. ms a frame, on / off in one container:
+
+| row | on | off | delta |
+|---|---|---|---|
+| apart1 | 6.230 | 7.461 | −16.5 % |
+| apart2 | 9.477 | 10.700 | −11.4 % |
+| apart4 / apart8 | 16.129 / 18.075 | 16.058 / 18.493 | +0.4 / −2.3 % |
+| clash2 / clash8 | 15.499 / 27.341 | 16.736 / 27.614 | −7.4 / −1.0 % |
+| pole / wall_s / bricks_s / pile8_s | 29.080 / 9.256 / 13.402 / 51.799 | 29.046 / 9.225 / 13.297 / 51.811 | +0.1 / +0.3 / +0.8 / −0.0 % |
+| the 12 default rows (surface contact off: no launch changes) | | | −0.1 to +1.5 % (drive +1.5, tumble +1.4: noise, the launches are identical) |
+
+**The Mac and Chrome** (M3 Max shared with other sessions through the GPU lock):
+
+- Rung 1, `fast-check.sh surfcull`: the 21 surface-off fixtures (1, 2, 4, 8 and 32 cars;
+  no launch changes) and 6 new surface-on fixtures (`out/fixtures-surf/`, made with
+  `EXTRA="--surface 1"`: 1 car at 2.5, 6 and 20 s; 8 cars at 2, 3.7 and 8 s), every one
+  bit for bit.
+- `explicit_surface_cull_gpu`: 11 tests pass. New ones: four cars with culled and
+  unculled vehicles in the same frames (a head-on pair with proxies, one into its wall,
+  one far off; asserts a mixed frame, the wall met, the far car culled on all 16); a free
+  pole appearing in front of a culled car (culled for 3 frames, not after; the pole
+  pushed); a node at NaN (never culled; asserts the node is still not finite); vehicle
+  sleep with a parked car falling asleep beside a culled driving one (an asleep vehicle's
+  record is the last its prep wrote and is never read while it sleeps).
+- `compile_cost.py --check` (the cull's prep 2.4 s predicted), `--dup-check`,
+  `inline_budget.py`, `check.py`, `fanout.py --check`: pass. Chrome's validation of all
+  600 modules: pass (11.9 s).
+- Chrome's bit-for-bit A/B on the lab page (`run.sh --probe --locked --ab surfcull`,
+  `surface=1&surfaceCull=on`, frame-locked, 20 frames of 34 steps a sample; the recorder
+  now prints whether the cull's prep ran on the on side):
+  - wall crash, 1 car: 20 samples to 20 s, bit for bit, the cull's prep ran on all 20;
+  - drive, 1 car: 20 samples to 20 s, bit for bit, ran on all 20;
+  - pole crash, 1 car: 40 samples to 40 s, bit for bit; the prep ran from t 19 s on
+    (before that its module was still compiling, and the side ran main's prep). The car
+    has a proxy (the pole), so it takes the pair path and is never culled there.
+- Metal (`engine-metal`) does not launch the fast schedules' pipelines (no reference to
+  them in `engine-metal/src`): the cull cannot change it.
+
+**What the pair path costs, surface contact on** (T4, `PROFILE_SPLIT=1`, ms a frame of
+34 steps; kernel time, timed one dispatch at a time):
+
+| row | frame | listing (`cull_x`) | plan | find pair | apply pair | pair path share |
+|---|---|---|---|---|---|---|
+| apart1 (lone car, flat arena) | 6.5 | 0.218 | 0.153 | 0.163 | 0.183 | 11 % (empty launches) |
+| wall_s | 10.1 | 0.390 | 0.220 | 0.638 | 0.362 | 16 % |
+| bricks_s (car into 60 bricks) | 13.4 | 1.310 | 0.222 | 3.594 | 0.439 | 41 % |
+| pole (static pole, mid-crush) | 12.5 | 0.508 | 0.244 | 19.8 (overlapped) | 0.368 | the find dominates |
+| pile8_s (8 cars, mountain) | 52.0 | 1.863 | 0.283 | 3.827 | 0.681 | 13 % |
+| clash8 | 26.8 | 0.218 | 0.165 | 0.166 | 0.179 | 3 % (empty launches) |
+
+| derby20_t5 (20 cars, 86 props) | 57.7 | 1.266 | 0.234 | 2.085 | 0.811 | 7.6 % |
+
+On the derby row the cull itself is −2.2 % (57.213 / 58.513, bit for bit).
+
+**Extending the cull to the pair path: built, measured, removed (no gain).** The
+measurement variant `explicit_surface_prep_cullp` (`EB_SURF_CULL_PAIRS`, launch 12,
+`--ab-switch surfcullp`: the cull on both halves, with or without the pair path) culled a
+vehicle with proxies whose padded box meets no slot and no proxy sphere: no pair bounds,
+no listing, no plan, no finds. It is lossless by the same argument as the cull (the sphere
+holds the shape; the pair path's narrow phase finds nothing outside it, as the
+per-element path's does not) and was bit for bit on every row. It removed nothing
+measurable (T4, on / off in one container): apart1/2/4/8 +0.2 / +0.1 / +0.0 / +0.0 %,
+clash2/8 +0.0 / +0.0 %, pole +0.2 %, wall_s +0.7 %, bricks_s +0.8 %, pile8_s +0.1 %,
+derby20_t5 +0.3 %. The pair path's cost is real work of cars that touch rigid bodies
+(bricks_s 41 %, the derby 7.6 % of the frame), which no cull can remove; where the car
+meets nothing the listing's own work is a few µs a step over the launch floor. Below the
+0.5 ms bar on every row, so the variant was not committed (its patch is in
+`engine/out/cullp-files.patch` of the worktree, not in the repository). Not measured: the
+mountain20 rows and the ring-drive World (their states were queued behind the Mac's
+GPU lock).
+
+**F11 on CUDA.** `run.sh --cuda surffast derby20_t5` (the derby, 20 cars, surface on,
+in-kernel against the pipes for touching cars too): bit for bit. The F11 difference is
+Chrome's alone.
+
+**`surfmerge`: closed, not merged.** The parked branch merges the triangles' and nodes'
+finds and applies (11 → 9 launches a step). The cull removes a culled vehicle's work, not
+its launches (the finds and applies still launch, with no workgroups), and `surfmerge`
+removes launches, not work, so the two are close to independent. Measured before the cull
+(§8.65 there, Mac): apart1 −0.31 ms and −0.05 ms (two runs), wall_s −0.27 and −0.31 ms.
+wall_s meets its slots on every step: the cull changes neither its launches nor its work,
+so its post-cull saving is the pre-cull one, 0.27–0.31 ms, at the 0.3 ms bar and not over
+it on a median. After the cull, the two launches it would drop are empty on apart1 (T4
+kernel time 0.163 and 0.160 ms a frame for the triangles' find and apply, the launch
+floor). Bringing it on top of the cull needs a fifth prep variant (cull + merge, +1 to
+every explicit source's fan-out) and resolves conflicts in 15 files. The on-top-of-the-cull
+wall-time A/B was not run (inference above, from the unchanged row). Verdict: closed;
+`claude/surface-fewer-launches` left as is.
+
+**F11** (known-bugs.md). What §8.64 called "NaN accelerations" are the `acc` words of
+the state: `gAcc`'s first 3 × nodes words, each node's contact force summed as fixed-point
+integers (`accAdd` → `toFixed`). Read as floats, every small negative integer
+(0xFF800001..0xFFFFFFFF) shows as a NaN, so "six NaN words with different bit patterns" are
+three integers for each of two nodes that differ between the schedules. A difference
+between in-kernel and piped surface contact there means the two modules summed different
+integer forces into those nodes in that step. `toFixed` clamps and rounds a float:
+`clamp(NaN)` and `int(NaN)` are not defined alike in every compiler, while the CPU
+reference (`to_fixed`, Rust `as i32`) gives 0, so a force that is not finite in a surface
+hit would do this (inference, not shown). On CUDA the same comparison
+(`run.sh --cuda surffast derby20_t5`, the derby with 20 cars, surface on) is bit for bit.
+The Chrome reproduction (`--ab surffast_contact --abSteps 1 --abEvery 0.5 --abUntil 5`,
+derby, 8 cars) is queued behind the Mac's GPU lock; it prints each differing run of words
+with both values, which tells integer from float and which node's hit. Not fixed; the
+vehicle-contact part of `surffast` stays off in the browser.
+
+**Chrome, full fidelity.** The peak gate has three surface-on rows now (`lab8-gen-s`,
+`lab20-gen-s`, `derby8-gen-s`: `surface=1`; only rows were added to `peak-gate.sh`).
+Their before/after (`EXTRA_QUERY="bitExact=1&surfaceCull=off|on"`, one trajectory, three
+repeats) is queued behind the Mac's GPU lock. Expected from the mechanism: in the browser
+the cull acts on wide frames (a lone car, or cars before vehicle contact); touching cars
+run the surface pass inside their kernels (F11), so the 8- and 20-car rows' peaks, which
+are piles, should not move.
+
+**On by default** (`host_setting::surface_cull_default`): native wgpu, CUDA and the
+browser (whose page lists the cull's prep to compile). Opt-out: `RUBBLE_SURFACE_CULL=0`,
+the lab's "surface contact's vehicle cull: off" (`surfaceCull=off`), or
+`host_setting::set_surface_cull(Some(false))`. No pin changed: every proof above is bit for
+bit.
+
+**Not run** (the Mac's GPU lock had about 30 jobs queued; each hold waited 25–70
+minutes): perf-verify's suites with the cull on, `explicit_loop_cap`, the Mac matrix's
+surface rows, the whole 40 s runs natively and in Chrome, Chrome's A/B on the derby and the
+mountain with 8 cars, the peak gate's before/after, the mountain20 rows' states. They are
+queued in the worktree's `engine/out/q9.sh` (logs `out/q9.log`, `out/chrome/`,
+`out/chrome-peak/`).
