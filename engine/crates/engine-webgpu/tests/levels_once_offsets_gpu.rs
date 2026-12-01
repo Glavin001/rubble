@@ -51,14 +51,15 @@ fn sedan(text: &str, at: Vec3, vel: Vec3, off: f32) -> ExplicitBeams {
 }
 
 /// Each frame both ways from one state; returns (frames with a group, most hits an owner,
-/// highest level).
+/// highest level, most hits a group in a frame's last pass: past the workgroup's 256 lanes
+/// fleetLevelsOnceTry takes fleetLevelsLat's levels in its own body, the `lat` way).
 fn levels_once_matches(
     label: &str,
     fleet: Vec<ExplicitBeams>,
     frames: u32,
     steps: u32,
     self_split: bool,
-) -> Option<[u32; 3]> {
+) -> Option<[u32; 4]> {
     let (_, device, queue) = default_device().ok()?;
     assert!(
         fleet.iter().all(|v| !v.contact_offset.is_empty()),
@@ -78,7 +79,7 @@ fn levels_once_matches(
         "{label}: levels-once off by default with offsets"
     );
     let mask = PERF_LEVELS_ONCE | PERF_LEVELS_ONCE_OFFSETS;
-    let (mut grouped, mut hits, mut top) = (0u32, 0u32, 0u32);
+    let (mut grouped, mut hits, mut top, mut group_hits) = (0u32, 0u32, 0u32, 0u32);
     for f in 0..frames {
         gpu.wait();
         let snap = gpu.snapshot();
@@ -104,10 +105,18 @@ fn levels_once_matches(
         if let Some(e) = gpu.take_contact_errors().into_iter().next() {
             panic!("{label}: frame {f}: {e}");
         }
+        let counts = gpu.contact_group_counts();
         hits = hits.max(
-            gpu.contact_group_counts()
+            counts
                 .iter()
                 .flat_map(|g| g.2.iter().map(|m| m[1]))
+                .max()
+                .unwrap_or(0),
+        );
+        group_hits = group_hits.max(
+            counts
+                .iter()
+                .map(|g| g.2.iter().map(|m| m[1]).sum::<u32>())
                 .max()
                 .unwrap_or(0),
         );
@@ -115,8 +124,11 @@ fn levels_once_matches(
         grouped += u32::from(!sizes.is_empty());
     }
     gpu.set_perf_flags(flags);
-    eprintln!("{label} (self split {self_split}): {frames} frames bit for bit, {grouped} with a group, most hits an owner {hits}, highest level {top}");
-    Some([grouped, hits, top])
+    eprintln!(
+        "{label} (self split {self_split}): {frames} frames bit for bit, {grouped} with a group, most hits an owner {hits}, \
+         highest level {top}, most hits a group {group_hits}"
+    );
+    Some([grouped, hits, top, group_hits])
 }
 
 /// A column of ten pushed from behind (a chain of owners, many levels), 4 cm offsets on
@@ -154,7 +166,7 @@ fn levels_once_with_contact_offsets_is_bit_for_bit() {
             .collect()
     };
     for self_split in [true, false] {
-        let Some([grouped, hits, top]) = levels_once_matches(
+        let Some([grouped, hits, top, _]) = levels_once_matches(
             "a column of ten with offsets",
             column(10, 15.0),
             40,
@@ -169,4 +181,47 @@ fn levels_once_with_contact_offsets_is_bit_for_bit() {
             "a deep group formed and hit ({grouped} frames, {hits} hits, level {top})"
         );
     }
+}
+
+/// Two columns of ten driven into each other at 25 m/s each, 4 cm offsets on every node:
+/// a group with more hits than the workgroup's lanes, where fleetLevelsOnceTry takes
+/// fleetLevelsLat's levels in its own body (the `lat` way: one vvApplyOrdered call site
+/// with the lane's way, kernel-compile-time.md 2026-12-01).
+#[test]
+fn levels_once_with_offsets_past_the_lanes_is_bit_for_bit() {
+    let text = build(
+        &style("sedan").unwrap(),
+        &BuildParams {
+            resolution: Resolution::Low,
+            ..Default::default()
+        },
+    )
+    .unwrap()
+    .truck;
+    let probe = sedan(&text, Vec3::ZERO, Vec3::ZERO, 0.0);
+    let (lo, hi) = probe.nodes.iter().fold((f32::MAX, f32::MIN), |(l, h), n| {
+        (l.min(n.pos.z), h.max(n.pos.z))
+    });
+    let pitch = hi - lo + 0.1;
+    let fleet: Vec<ExplicitBeams> = (0..20)
+        .map(|i| {
+            let (z, v) = if i < 10 {
+                (-(i as f32 + 1.0) * pitch, 25.0)
+            } else {
+                ((i - 10) as f32 * pitch + 0.2, -25.0)
+            };
+            sedan(&text, Vec3::new(0.0, 0.0, z), Vec3::new(0.0, 0.0, v), 0.04)
+        })
+        .collect();
+    let Some([grouped, _, _, group_hits]) =
+        levels_once_matches("two columns of ten head-on", fleet, 40, 17, true)
+    else {
+        eprintln!("no GPU: skipped");
+        return;
+    };
+    assert!(grouped > 10, "a group formed ({grouped} frames)");
+    assert!(
+        group_hits > 256,
+        "a group past the lanes' 256 hits (most {group_hits})"
+    );
 }
