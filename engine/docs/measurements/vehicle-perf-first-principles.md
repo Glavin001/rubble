@@ -7448,9 +7448,8 @@ setting's modules, the four `split_grouplevels*` modules, before = main's manife
 | `..._aero_wide` | 10.81, 9.25 | 11.79, 11.20 |
 
 About 1.3 to 1.9 s (+15 %) a module, 38.7 and 38.9 s against 45.1 and 44.3 s for the four
-(the predictor said +0.3 s). Past 10 s on every module after; it was at or under 10 s
-before on all but one run. These modules are made on the first car-against-car frame only
-for a fleet with contact offsets, so a page with the switch off still builds the module.
+(the predictor said +0.3 s). Past 10 s on every module after; it was 9.2 to 10.8 s
+before.
 
 *The peak gate* (`peak-gate.sh`, GPU ms per step after an 8 s first-load window, 20 s
 measured; each side twice; median / p99 / max):
