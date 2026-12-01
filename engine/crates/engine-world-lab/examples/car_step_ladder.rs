@@ -6,6 +6,7 @@
 //! default schedule (one workgroup a car, one dispatch a frame) and on the lab's fleet-wide
 //! passes; `LADDER_ABLATE=M:M2,...` times the full car under the frame kernel's ablation
 //! masks instead. Wall ms a frame. Measurement only: a stripped car is not the shipped physics. Bit-exact on.
+//! `LADDER_DEBUG=1` also prints each timing's perf flags and its pair list's statistics.
 //!
 //!   cargo run --profile fast -p engine-world-lab --example car_step_ladder -- out/gen/sedan_new [1,8]
 //!
@@ -99,6 +100,9 @@ fn time_with(
         g.set_wide_list(true);
         g.set_wide_fused(true);
     }
+    if std::env::var("LADDER_DEBUG").is_ok() {
+        eprintln!("perf flags {:#x}", g.perf_flags());
+    }
     let mut clock = FrameClock::default();
     for _ in 0..WARMUP {
         g.frame(clock.next());
@@ -114,6 +118,9 @@ fn time_with(
             })
             .collect(),
     );
+    if std::env::var("LADDER_DEBUG").is_ok() {
+        eprintln!("pair list stats {:?}", g.take_pair_reuse_stats());
+    }
     wall
 }
 

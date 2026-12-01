@@ -664,7 +664,9 @@ pub fn fleet_level_slots(planner: &FramePlanner, sw: &Switches, steps: u32) -> u
 /// [`fleet_flags`] for a frame of `slots` level slots past the switches
 /// ([`FLEET_LEVEL_SLOTS_SHIFT`]; with the levels across the GPU).
 pub fn fleet_flags_for(planner: &FramePlanner, sw: &Switches, vv: bool, slots: u32) -> u32 {
-    let flags = fleet_flags(planner, sw, vv);
+    // (PERF_SELF_BY_TRIANGLE travels in the word after W_BEAM_ORDER: bit 28 of these
+    // copies' perf word is the level slots'.)
+    let flags = fleet_flags(planner, sw, vv) & !super::PERF_SELF_BY_TRIANGLE;
     if flags & PERF_FLEET_LEVELS == 0 {
         return flags;
     }

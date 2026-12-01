@@ -1097,8 +1097,8 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
     // before its timed frames).
     // `--ab-switch perf=MASK`: the kernels' lossless schedule switches
     // (`ExplicitBeamsGpu::set_perf_flags`, `explicit_plan::PERF_*`): the run's flags with
-    // MASK's bits on against off.
-    let perf_ab: Option<u32> = arg("--ab-switch").and_then(|s| s.strip_prefix("perf=").and_then(|m| m.parse().ok()));
+    // MASK's bits on against off (`selftri`: perf=PERF_SELF_BY_TRIANGLE).
+    let perf_ab: Option<u32> = arg("--ab-switch").and_then(|s| s.strip_prefix("perf=").and_then(|m| m.parse().ok()).or((s == "selftri").then_some(engine_exec::explicit_plan::PERF_SELF_BY_TRIANGLE)));
     // `--ab-switch wide`: the fleet-wide passes (`set_wide`) against a workgroup a vehicle.
     let wide_ab = arg("--ab-switch").as_deref() == Some("wide");
     // `--ab-switch widelist`: the wide passes with the reused pair list against their own
@@ -1305,6 +1305,8 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
             let x = world.explicit_vehicles_mut().expect("vehicles");
             x.wait();
             let snap = x.snapshot();
+            // `--self-census N`: the self-collision pairs' census (census::self_pairs).
+            census::self_pairs(x, &snap, arg("--self-census").and_then(|v| v.parse().ok()), lab.bench.t);
             // `--ab-ablate M1,M2,…`: after the A/B, the same frames under each ablation
             // mask (time only; 2147483648 is the ablation kernel with nothing skipped).
             if let Some(masks) = arg("--ab-ablate") {

@@ -68,6 +68,8 @@ fn main() -> anyhow::Result<()> {
                 let mask: u32 = s["perf=".len()..].parse()?;
                 x.planner_mut().set_perf_flags(if on { perf0 | mask } else { perf0 & !mask });
             }
+            // Self-collision's listed pairs, cheap tests first (perf=PERF_SELF_BY_TRIANGLE).
+            "selftri" => x.planner_mut().set_self_by_triangle(on),
             "groupsplit" => {
                 x.set_group_split(on);
                 x.set_self_split(on);
@@ -94,7 +96,7 @@ fn main() -> anyhow::Result<()> {
             }
             // The host's own: indirect launches' counts read on the GPU, or read back.
             "devindirect" => x.set_device_indirect(on),
-            other => anyhow::bail!("switch {other} is not on this host (perf=MASK, groupsplit, selfsplit, surffast, vvwide, vv, widelist, fused, wide, devindirect)"),
+            other => anyhow::bail!("switch {other} is not on this host (perf=MASK, selftri, groupsplit, selfsplit, surffast, vvwide, vv, widelist, fused, wide, devindirect)"),
         }
         Ok(())
     };

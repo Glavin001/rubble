@@ -212,3 +212,103 @@ Measurement only; no kernel, schedule or default changes (`main`'s behaviour is 
 - An Xcode capture with per-line cost: the vehicle hosts' capture covers `metal_profile`'s
   procedural car, not the generated sedan.
 - Counts of listed pairs and box passes a step at rest (they would size item 1 directly).
+  Done in §6.1.
+
+## 6. Change 1 sized, then stopped: self-collision's listed pairs, cheap tests first (2026-12-01)
+
+Branch `claude/self-collision-by-triangle` (this branch plus `claude/perf-tools-2`). The
+brief: size change 1 of §2 before building it, and stop if it cannot save 0.3 ms a frame on
+`drive` and 0.5 ms on `pile8` on the lab's path. **It cannot: the stop holds.** What was
+built on the way is a lossless switch, off by default, measured below.
+
+### 6.1 The counts (measured)
+
+`vehicle_lab --self-census N` (new, `census::self_pairs`, `ExplicitBeamsGpu::self_pair_census`):
+20 frames from each matrix row's state, after each the frame's last step's pairs counted on
+the CPU from the buffers (what a list built then holds: every triangle's box with its reach,
+padded by the list's margin; then the anti-clip rule's tests, with the kernels' records).
+A step, summed over the row's cars:
+
+| row | listed | triangles with a pair (most a triangle) | in the step box | \|delta\| ≤ max(r, 0.1 m) | and over the triangle | crossed (signs) | cheap survivors (on triangles) | hits |
+|---|---|---|---|---|---|---|---|---|
+| drive (1 car, rest) | 6,805 | 573 (60) | 3,866 | 2,778 | 111 | 4.3 | 115 (91) | 0 |
+| headon (2) | 13,874 | 1,148 (55) | 7,355 | 5,119 | 288 | 11.5 | 300 (220) | 24 |
+| clash8 (8) | 55,116 | 4,591 (62) | 29,321 | 20,418 | 1,103 | 40.1 | 1,142 (845) | 81 |
+| pile8 (8) | 76,626 | 4,592 (421) | 41,120 | 21,837 | 1,489 | 32.1 | 1,521 (1,047) | 264 |
+
+The GPU's own count agrees (`drive`: 6,796 pairs a build; `pile8`: 9,123 a car). So about
+2 % of the listed pairs can make a contact; about 12 pairs a triangle (most 60, 421 in the
+pile). Every triangle was tested every step on these rows (no throttle waits).
+
+### 6.2 The ceilings (measured, time only)
+
+- **Lab path, `drive`:** every listed pair rejected at its first test (`pairReuseNear`
+  returning at once; the results then differ) takes the row from 3.172 to 2.994 ms a frame:
+  **0.18 ms is all that testing the listed pairs costs there**, under the 0.3 ms the brief
+  asks for. The pairs dispatch is 0.42 ms a frame timed apart (12 µs a step), most of it the
+  dispatch and its pair records, not the tests. So no layout of the tests reaches 0.3 ms on
+  `drive`; what is left of self-collision there is the list kernel (1.1 ms a frame timed
+  apart, with the coupling's and wheels' workgroups in the same dispatch) and the launches.
+- **Lab path, `pile8`:** the same rejection takes 13.19 → 11.53 ms, but the state diverges
+  (no self hits), so that bound includes less contact work downstream; not a clean ceiling.
+- **The engine's default schedule (one workgroup a car):** §1.2's "pair loop 55 µs a step"
+  does not hold for the shipped module. With `car_step_ladder` (parked cars, the frame
+  kernel as shipped) the listed pairs' loop removed outright (its count 0) changes nothing:
+  1 car 4.08 against 4.05–4.07 ms, 8 cars 5.48 against 5.44–5.59. There the shipped module
+  keeps no pair list at all (`take_pair_reuse_stats`: 0 builds, 0 reused steps over the
+  timed frames), while the ablation module, on the same cars, builds and reuses one (90
+  builds, 2,910 reused steps): §1.2's attributions were measured on a module that takes a
+  different self-collision path. `LADDER_DEBUG=1` prints both. Where the shipped frame
+  kernel's 2.2 ms of self-collision (§1.1) goes is not attributed here.
+
+### 6.3 What was built: `PERF_SELF_BY_TRIANGLE` (off by default)
+
+`explicit_plan::PERF_SELF_BY_TRIANGLE` (perf bit 28, carried in bit 29 of the word after
+`W_BEAM_ORDER` like `PERF_FLEET_WALK_BOX`: bit 28 of the split copies' perf word is the
+level slots', and `fleet_flags_for` leaves it out of those copies), `RUBBLE_SELF_BY_TRIANGLE=1`,
+`FramePlanner::set_self_by_triangle`, `--ab-switch selftri` (or `perf=268435456`) in
+`vehicle_lab` and `explicit_replay`. Kernel: `pairCheapKeep` in
+`explicit_beams_tri_cands.slang`, called first in `pairReuseNear` behind the switch (every
+reused-list test: the self split's pairs dispatch, the frame kernel's pair loop, the
+groups' `pairReuseTests`). It rejects a listed pair only where tryContact returns before
+any effect: outside tryContact's box (its expression), or neither over the triangle within
+max(r, CLIP_DEPTH) of its plane nor (with anti-clip's frame a step back) crossed over the
+step within CLIP_DEPTH, computed by `triangleHit` on triGeoFill's records as selfClip does,
+each bound widened by an allowance (so the fast arithmetic cannot reject a pair the rule
+takes). Kept pairs run every test as before. The records are loaded in the order the tests
+need them. It is the cheap-tests-first half of change 1, a pair a thread: the pairs are not
+grouped by triangle (no new list layout), the survivors are not compacted, and the grid's
+counts are not moved off reuse steps.
+
+| row (Mac, wgpu, generated sedan; `run.sh selftri`) | off ms | on ms | | bit for bit |
+|---|---|---|---|---|
+| drive | 3.175 | 3.205 | +0.9 % (noise) | yes |
+| tumble | 3.135 | 3.163 | +0.9 % (noise) | yes |
+| wall | 3.877 | 3.876 | | yes |
+| pile2 | 8.629 | 8.617 | | yes |
+| pile8 | 13.157 | 12.944 | −1.6 % | yes |
+| pile32 | 56.141 | 55.416 | −1.3 % | yes |
+| headon | 9.082 | 9.101 | | yes |
+| side | 10.747 | 10.754 | | yes |
+| bricks, rocks, barrier, truss | | | within ±0.8 % | yes |
+
+Verdict PASS (12 rows bit for bit; an earlier four-row run: clash8 19.22 → 18.56). `pile8`
+by dispatch kind (`--ab-profile`): self pairs 0.906 → 0.660 ms a frame. The engine's
+default schedule (`car_step_ladder`, parked cars): no change, as §6.2 explains.
+
+Checks: `tests/self_by_triangle_gpu.rs` (new: a sedan with anti-clip and no throttle into a
+wall at 108 km/h, 60 frames of 34 steps each from one state off then on, every state word
+the same, 561 self hits at the frames' last steps, the list built 107 times and reused on
+1,933 steps; on the self split and on a workgroup a car); `engine-metal` `vehicle_parity`;
+`explicit_loop_cap`; Chrome's module validation (all 598 modules); `check.py`,
+`compile_cost.py --check` and `--dup-check`, `fanout.py --check`; `inline_budget.py` (the
+eight `selfsplit_pairs` modules +25 inlined lines, their lines raised).
+
+### 6.4 What it would take, and what is next
+
+- Grouping the list by triangle (geometry once a triangle) would cut the record loads that
+  remain, but on the lab path the ceiling is the dispatch: 0.18 ms on `drive`. On `pile8`
+  the pairs dispatch is now 0.66 ms a frame; grouping might take another 0.2–0.3 (inferred).
+- The engine's default schedule needs its own attribution on the shipped module before any
+  self-collision change there (§6.2): which path it takes at rest, and why it keeps no list.
+- Larger items for the 8 ms goal remain §2's 2–4 and the contact levels.

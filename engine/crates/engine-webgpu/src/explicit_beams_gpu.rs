@@ -51,6 +51,8 @@ use surface_gpu::{split_entries, surface_split_for, Split};
 #[path = "explicit_vv_wide_gpu.rs"]
 mod vv_wide_gpu;
 #[path = "explicit_continuous_gpu.rs"] mod continuous_gpu;
+#[path = "explicit_self_census.rs"]
+mod self_census;
 
 pub struct ExplicitBeamsGpu {
     device: wgpu::Device,
