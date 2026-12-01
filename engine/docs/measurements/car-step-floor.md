@@ -477,7 +477,12 @@ numbers.
   `#ifdef EB_SELF_SPLIT`), Chrome's A/B on the lab page (rung 3: the switch is not proposed as a
   default).
 
-### 7.6a Both self-collision switches together, then on by default
+### 7.6a Both self-collision switches together (superseded: see §8)
+
+**Now (2026-12-01, later):** `PERF_SELF_NEAR` is removed from the branch (neutral at one car;
+its build test put the pairs modules past their inline budget). `PERF_SELF_BY_TRIANGLE` is
+back to off by default, pending its Chrome gate (≥ 2 % on a gate scenario or removal). The
+text below records the measurement only.
 
 Owner's rule (2026-12-01): a switch that stays off has no value; it goes on by default with
 evidence or is removed. `PERF_SELF_BY_TRIANGLE` (§6) and `PERF_SELF_NEAR` together
@@ -505,3 +510,42 @@ eight `selfsplit_pairs` modules (§7.6).
 - The default schedule's −1.1 / −1.95 ms (§7.1), by its schedule default.
 - At one car what remains is the list kernel's serial phases and a launch a phase: the floor's
   one-workgroup frame is the structural answer (§3).
+
+## 8. The kept pair list on the engine's default path, and the coupled-row mismatch (2026-12-01; open)
+
+**State: the kept list is off by default (`schedule::wide_list_default`, `RUBBLE_WIDE_LIST=1`
+on).** Every host but the lab runs big vehicles on the wide passes without it.
+
+Measured:
+- Mac, parked generated sedans, default vs default + list (`car_step_ladder` `LADDER_LIST=1`):
+  1 car neutral, 8 cars 7.63 → 6.76 ms (−11 %), 20 cars 12.68 → 9.77 ms (−23 %).
+- `tests/wide_list_default_gpu.rs` (list off vs on, every state word): bit for bit on tiny,
+  1 parked, driving, wall crash (static box, 440 self hits). The 8-car and sleep cases were
+  fixed in setup but not re-run.
+- CUDA (T4, `ENGINE_CUDA_FMAD=0`), `--ab-switch` against a workgroup a vehicle (self split
+  off, unfused): `wl` (the wide passes **with** the list) is bit for bit on wall, bricks,
+  rocks, drive, pile2, headon; `wnl` (**without** it) is bit for bit on drive, pile2, headon
+  and **not** on wall, bricks, rocks (the coupled rows).
+- First difference (`AB_STEPS=1 FRAMES=1`, wall): the first substep. Positions still equal;
+  the no-list wide path has self-collision accumulators, 29 anti-clip side records and
+  throttle words reset to −20000 where the frame kernel and the list have none.
+- Positive control (edits land on Modal: `nvcc ran` for the edited module, the diff moved):
+  with the wide walk (`explicit_beams_wide_tris`) returning at once, the accumulators and side
+  records equal the frame kernel's. So on wall **the frame kernel and the list path record no
+  self-collision contact at all, and the no-list wide path does.**
+- Kernel experiments that left `wnl` wall's diff unchanged (all reverted): `noPositionSteps`
+  in the wide passes' `vehicleAt` and grid fill; `selfRangeOf` for the wide passes' range;
+  `vehicleAt` reading `gStatic` in place of the table `gVt`; fused aux work off (`widelistu`).
+
+Open question for the next agent (it decides which path is wrong): why the frame kernel and
+the list find no self contact on the coupled wall row while the wide walk does. The CPU
+reference skips its collision pass only with `no_position_steps` (velocity contact). Next:
+dump, for that one substep, the frame kernel's tested-triangle count and path (early / grid /
+list), its `candCount`, range and cell, against the wide walk's, on wall
+(`AB_STEPS=1 FRAMES=1 ROUNDS=1 ENGINE_CUDA_FMAD=0 tools/scenario-matrix/run.sh --cuda wnl wall`).
+If the frame kernel skips self-collision under coupling, the lab (list) and the frame kernel
+are the wrong ones and the no-list wide path is right.
+
+Queued on the Mac (not returned): `ROUNDS=1 run.sh wnl|wl wall bricks rocks`
+(`engine/out/logs/mac-wnl-wl.log`) and the ring Chrome gate, 3 rounds a side
+(`tools/self-at-rest/ring-gate.sh`, `engine/out/logs/ring-gate.log`).
