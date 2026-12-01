@@ -36,7 +36,6 @@ pub use loop_cap::{explicit_loop_cap_hit, EXPLICIT_LOOP_CAP, EXPLICIT_LOOP_CAP_T
 mod surface_fast;
 mod edge;
 mod contact_error;
-mod detach;
 pub use contact_error::contact_error;
 pub use edge::{PERF_FLEET_FAMILY, PERF_LEVELS_ONCE_OFFSETS};
 pub mod vv_wide;
@@ -44,9 +43,6 @@ pub mod vv_wide;
 use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitKind, StaticShape};
 use glam::Vec3;
 use std::sync::atomic::{AtomicBool, Ordering};
-
-pub use detach::DETACH_SLOT;
-use detach::{place_detach_lists, tri_break_record};
 
 /// A beam's state as read back: broken, and its rest length (m).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1374,10 +1370,6 @@ impl ExplicitUpload {
         let mut ext_state: Vec<[f32; 4]> = Vec::new();
         let mut ext_index: Vec<u32> = Vec::new();
         let mut tri_break_recs: Vec<[u32; 4]> = Vec::new();
-        // Detach conditions (spec §18.5): per triangle with any, a record in gLists (its
-        // condition count, then per condition its beam count and global beams), named by a
-        // free slot of its break record as DETACH_SLOT | its offset in this list.
-        let mut tri_detach_list: Vec<u32> = Vec::new();
         let mut deform_spans: Vec<(u32, u32)> = Vec::with_capacity(nv);
         let mut deform_total = 0u32;
         // Per vehicle its slide slots (node → 1-based global slot) and slot range.
@@ -1653,7 +1645,8 @@ impl ExplicitUpload {
             // Breakable triangles (spec §18): their four beams, bit 31 of the word.
             if any_tri_break {
                 for t in 0..v.triangles.len() {
-                    let g = tri_break_record(v, t, beam_off, &mut tri_detach_list);
+                    let l = v.tri_breaks.get(t).copied().unwrap_or([u32::MAX; 4]);
+                    let g = l.map(|j| if j == u32::MAX { j } else { beam_off + j });
                     if g.iter().any(|&j| j != u32::MAX) {
                         tri_misc[first_tri + t][2] |= 0x8000_0000;
                     }
@@ -2603,7 +2596,6 @@ impl ExplicitUpload {
         let ext_base = statics.len() as u32;
         statics.extend(ext_recs);
         let tri_break_base = statics.len() as u32;
-        place_detach_lists(&mut tri_break_recs, tri_detach_list, &mut lists);
         statics.extend(tri_break_recs);
         let ext_index_base = lists.len() as u32;
         lists.extend(ext_index);

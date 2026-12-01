@@ -503,14 +503,16 @@ pub const DETACH_BEAM: u32 = 0x8000_0000;
 /// representative `rep` (a list with a group that nothing sets off could never hold:
 /// dropped, counted in `no_rep`), a beam entry by its desc index (the solver's in JBeam
 /// mode). The GPU keeps the conditions in a slot of the kill list `l`: with all four in
-/// use, the group's representative joins the conditions as a list of one.
+/// use, the group's representative joins the conditions as a list of one. Pushed to
+/// `out` (one entry a triangle); true when there are any.
 pub(crate) fn conditions_of(
     desc: &SoftVehicleDesc,
     t: &SoftTriangle,
     rep: &HashMap<u32, u32>,
     l: &mut [u32; 4],
     no_rep: &mut usize,
-) -> Vec<Vec<u32>> {
+    out: &mut Vec<Vec<Vec<u32>>>,
+) -> bool {
     let mut conds: Vec<Vec<u32>> = Vec::new();
     if t.detach != 0 {
         for c in &desc.tri_detach_sets[t.detach as usize - 1] {
@@ -531,39 +533,200 @@ pub(crate) fn conditions_of(
         conds.push(vec![l[3]]);
         l[3] = NO_BEAM;
     }
-    conds
+    let any = !conds.is_empty();
+    out.push(conds);
+    any
+}
+
+/// A watcher beam's extension bit (§18.5): it breaks once **every** break group it watches
+/// (up to [`WATCH_GROUPS`], in E1 and E2 as bits, 0 none) has been set off; with
+/// [`EXT_WATCH_ANY`] once **any** has. The kernels' `jwatchUpdate`.
+pub const EXT_WATCH: u32 = 64;
+pub const EXT_WATCH_ANY: u32 = 128;
+pub const WATCH_GROUPS: usize = 8;
+
+/// The groups a watcher watches (its E1 and E2, 0 none).
+fn watched(x: &crate::explicit_crush::BeamExt) -> [u32; WATCH_GROUPS] {
+    let mut g = [0u32; WATCH_GROUPS];
+    for k in 0..WATCH_GROUPS {
+        g[k] = if k < 4 { x.e1[k] } else { x.e2[k - 4] }.to_bits();
+    }
+    g
 }
 
 impl ExplicitBeams {
-    /// The kernels' caps on a triangle's detach record (spec §18.5, `DETACH_CONDS` and
-    /// `DETACH_BEAMS` in `explicit_beams_triangles.slang`): a load past them fails.
-    pub(crate) fn check_detach_caps(&self) -> Result<(), String> {
-        match self
-            .tri_detach
-            .iter()
-            .enumerate()
-            .find(|(_, c)| c.len() > 8 || c.iter().any(|l| l.len() > 32))
-        {
-            Some((t, c)) => Err(format!(
-                "collision triangle {t}: {} detach conditions of up to {} groups (at most 8 of 32)",
-                c.len(),
-                c.iter().map(Vec::len).max().unwrap_or(0)
-            )),
-            None => Ok(()),
-        }
-    }
-
-    /// Whether collision triangle `t`'s kill rule holds with the beams `broken` reports:
-    /// a beam of its list (spec §18), or every beam of one of its detach conditions
-    /// (§18.5). The one rule the CPU's pass, contact's torn triangles, the debris labels
-    /// and the diagnostics apply.
+    /// Whether collision triangle `t`'s kill list (spec §18; with detach conditions, a
+    /// watcher beam in a slot, §18.5) holds with the beams `broken` reports: the one rule
+    /// the CPU's pass, the debris labels and the diagnostics apply, as the kernels'
+    /// `triangleDead`.
     pub fn tri_killed(&self, t: usize, broken: impl Fn(u32) -> bool) -> bool {
         self.tri_breaks
             .get(t)
             .is_some_and(|l| l.iter().any(|&j| j != NO_BEAM && broken(j)))
-            || self.tri_detach.get(t).is_some_and(|cs| {
-                cs.iter()
-                    .any(|c| !c.is_empty() && c.iter().all(|&j| broken(j)))
-            })
+    }
+
+    /// The detach conditions ([`Self::tri_detach`]) as watcher beams in the triangles'
+    /// free kill slots, so the kill test stays §18's (any listed beam broken) on the CPU and
+    /// the GPU. A condition (all of its groups set off) is a watcher of up to
+    /// [`WATCH_GROUPS`] groups, chained for more (a watcher sets off a group of its own
+    /// when it breaks, which the next one watches); a triangle with one condition lists
+    /// its watcher, one with several an any-of watcher of the conditions' groups. Watchers
+    /// are shared by equal conditions, sit on one node (they join nothing and carry no
+    /// force) and come after every other beam. A condition entry that is a beam with no
+    /// group gets a group of its own (it alone breaks with it, as before).
+    pub(crate) fn add_detach_watchers(&mut self) -> Result<(), String> {
+        let mut next = self
+            .beams
+            .iter()
+            .map(|b| b.group.unsigned_abs())
+            .chain(
+                self.beam_ext
+                    .iter()
+                    .flat_map(|x| x.extra_groups)
+                    .map(i32::unsigned_abs),
+            )
+            .max()
+            .unwrap_or(0)
+            + 1;
+        let mut done: HashMap<Vec<u32>, (u32, u32)> = HashMap::new();
+        for t in 0..self.tri_detach.len() {
+            if self.tri_detach[t].is_empty() {
+                continue;
+            }
+            let node = self.triangles[t].nodes[0];
+            let mut finals: Vec<(u32, u32)> = Vec::new();
+            for c in self.tri_detach[t].clone() {
+                let mut gs: Vec<u32> = Vec::new();
+                for j in c {
+                    if self.beams[j as usize].group == 0 {
+                        self.beams[j as usize].group = next as i32;
+                        next += 1;
+                    }
+                    gs.push(self.beams[j as usize].group.unsigned_abs());
+                }
+                gs.sort_unstable();
+                gs.dedup();
+                let key = gs.clone();
+                let w = match done.get(&key) {
+                    Some(&w) => w,
+                    None => {
+                        let w = self.watch_chain(node, gs, &mut next);
+                        done.insert(key, w);
+                        w
+                    }
+                };
+                finals.push(w);
+            }
+            finals.sort_unstable();
+            finals.dedup();
+            let slot = if finals.len() == 1 {
+                finals[0].0
+            } else {
+                if finals.len() > WATCH_GROUPS {
+                    return Err(format!(
+                        "collision triangle {t}: {} detach conditions (at most {WATCH_GROUPS})",
+                        finals.len()
+                    ));
+                }
+                let mut key: Vec<u32> = finals.iter().map(|w| w.1).collect();
+                key.insert(0, 0);
+                match done.get(&key) {
+                    Some(&w) => w.0,
+                    None => {
+                        let j = self.push_watcher(node, &key[1..], true, 0);
+                        done.insert(key, (j, 0));
+                        j
+                    }
+                }
+            };
+            let free = self.tri_breaks[t]
+                .iter()
+                .position(|&j| j == NO_BEAM)
+                .expect("a free kill slot (conditions_of)");
+            self.tri_breaks[t][free] = slot;
+        }
+        Ok(())
+    }
+
+    /// The watchers for one condition (all of `gs`): the last one's (beam, group).
+    fn watch_chain(&mut self, node: u32, mut gs: Vec<u32>, next: &mut u32) -> (u32, u32) {
+        loop {
+            let group = *next;
+            *next += 1;
+            let take = gs.len().min(WATCH_GROUPS);
+            let j = self.push_watcher(node, &gs[..take], false, group);
+            if take == gs.len() {
+                return (j, group);
+            }
+            gs = std::iter::once(group)
+                .chain(gs[take..].iter().copied())
+                .collect();
+        }
+    }
+
+    /// A watcher beam on `node` watching `gs` (all of them, or `any`), an active member of
+    /// `group` (0 none). Its mask of groups seen set off is its `tc` (the GPU's s0.y).
+    fn push_watcher(&mut self, node: u32, gs: &[u32], any: bool, group: u32) -> u32 {
+        let mut b = crate::explicit_beams::Beam::new(
+            node,
+            node,
+            ExplicitKind::JbeamPlain,
+            crate::explicit_beams::ExplicitType::Virtual,
+            0.0,
+            0.0,
+            0.0,
+            f32::INFINITY,
+            f32::INFINITY,
+            0.0,
+        );
+        b.tc = 0.0;
+        b.tt = 0.0;
+        b.group = group as i32;
+        let j = self.beams.len();
+        self.beams.push(b);
+        let mut x = crate::explicit_crush::BeamExt {
+            beam: j as u32,
+            mask: EXT_WATCH | if any { EXT_WATCH_ANY } else { 0 },
+            ..Default::default()
+        };
+        for (k, &g) in gs.iter().enumerate() {
+            let v = f32::from_bits(g);
+            if k < 4 {
+                x.e1[k] = v;
+            } else {
+                x.e2[k - 4] = v;
+            }
+        }
+        self.push_ext(j, x);
+        j as u32
+    }
+
+    /// A watcher's beam-pass update (the kernels' `jwatchUpdate`): the groups set off in
+    /// the last pass marked in its mask; once all (or any) are, it breaks on its own and
+    /// sets off its group.
+    pub(crate) fn watch_beam(&mut self, j: usize, x: usize) {
+        let ext = self.beam_ext[x];
+        let gs = watched(&ext);
+        let n = gs.iter().filter(|&&g| g != 0).count() as u32;
+        let mut m = self.beams[j].tc as u32;
+        for (k, &g) in gs.iter().enumerate() {
+            if g != 0 && self.groups_last.contains(&g) {
+                m |= 1 << k;
+            }
+        }
+        self.beams[j].tc = m as f32;
+        let hit = if ext.mask & EXT_WATCH_ANY != 0 {
+            m != 0
+        } else {
+            m == (1u32 << n) - 1
+        };
+        if hit {
+            self.beams[j].broken = true;
+            self.beams[j].force = 0.0;
+            let g = self.beams[j].group;
+            if g > 0 {
+                self.cascade(g);
+            }
+        }
     }
 }

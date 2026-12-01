@@ -10,52 +10,18 @@ float3 hitShare(float3 f, uint role, float alpha, float beta, float gamma)
 
 int3 toFixed3(float3 f) { return int3(toFixed(f.x), toFixed(f.y), toFixed(f.z)); }
 
-// A beam broken before this beam phase (.z set, .w not this phase's own break).
-bool beamGone(uint j)
-{
-    float4 s1 = gBeams[j * 2u + 1u];
-    return s1.z != 0.0 && s1.w != 1.0;
-}
-
-// A slot naming the triangle's detach record (spec §18.5): bit 31, its offset in gLists.
-// The record: its length, then each condition's beams followed by 0xFFFFFFFF; the
-// triangle is dead once every beam of one condition is gone. DETACH_LEN: the loader's
-// caps (8 conditions of 32).
-static const uint TRI_DETACH = 0x80000000u;
-static const uint DETACH_LEN = 264u;
-
 // Triangle gt's geometry; mi < vehicles (none) when it waits this step.
 // A breakable triangle (spec §18) is dead once any of its four listed beams was
-// broken before this beam phase, or one of its detach conditions holds (§18.5).
+// broken before this beam phase (.z set, .w not this phase's own break).
 bool triangleDead(uint gt)
 {
     uint4 l = gStatic[gP.triBreak + gt];
-    bool det = false;
-    uint at = 0u;
     for (uint k = 0u; k < 4u; k++)
     {
         uint j = l[k];
         if (j == 0xFFFFFFFFu) continue;
-        if ((j & TRI_DETACH) != 0u)
-        {
-            det = true;
-            at = j & ~TRI_DETACH;
-        }
-        else if (beamGone(j)) return true;
-    }
-    if (!det) return false;
-    uint n = gLists[at];
-    bool all = true;
-    for (uint k = 1u; k <= DETACH_LEN; k++)
-    {
-        if (k > n) break;
-        uint j = gLists[at + k];
-        if (j == 0xFFFFFFFFu)
-        {
-            if (all) return true;
-            all = true;
-        }
-        else if (all && !beamGone(j)) all = false;
+        float4 s1 = gBeams[j * 2u + 1u];
+        if (s1.z != 0.0 && s1.w != 1.0) return true;
     }
     return false;
 }

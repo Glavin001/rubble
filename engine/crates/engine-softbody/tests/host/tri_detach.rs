@@ -59,18 +59,42 @@ fn dies_once_every_fastening_let_go() {
     );
     let (g1, g2) = (beam(&s, 2, 3) as u32, beam(&s, 2, 4) as u32);
     assert_eq!(s.tri_detach[0], vec![vec![g1, g2]]);
-    // One fastening: alive (the part is still held); both: dead.
-    assert!(!s.tri_killed(0, |j| j == g1));
-    assert!(!s.tri_killed(0, |j| j == g2));
-    assert!(s.tri_killed(0, |j| j == g1 || j == g2));
-    // The GPU's record keeps a free slot for the conditions.
-    assert!(s.tri_breaks[0].contains(&u32::MAX));
+    // The kill list holds a watcher of both groups (after every other beam, on one node,
+    // no force); a fastening's break alone kills nothing.
+    let w = *s.tri_breaks[0]
+        .iter()
+        .find(|&&j| j != u32::MAX && s.beams[j as usize].k == 0.0)
+        .expect("a watcher in a kill slot");
+    let wb = &s.beams[w as usize];
+    assert_eq!((wb.a, wb.k, wb.c), (wb.b, 0.0, 0.0));
+    assert!(
+        !s.tri_killed(0, |j| j == g1 || j == g2),
+        "the fastenings alone are not in the list"
+    );
+    assert!(s.tri_killed(0, |j| j == w));
+}
+
+/// One fastening breaks, the other holds: the bridge lives (the part is still on).
+#[test]
+fn one_fastening_of_two_keeps_it() {
+    let mut s = load(&plates(r#"{"rubbleDetach": [["g1", "g2"]]},"#)).unwrap();
+    let g2 = beam(&s, 2, 4);
+    s.beams[g2].strength = f32::INFINITY;
+    s.beams[g2].gate = f32::INFINITY;
+    for i in [3usize, 4] {
+        s.nodes[i].vel = Vec3::new(0.0, 60.0, 0.0);
+    }
+    for _ in 0..20 {
+        s.frame();
+    }
+    assert!(s.beams[beam(&s, 2, 3)].broken && !s.beams[g2].broken);
+    assert_eq!(s.tri_dead, vec![false, false]);
 }
 
 #[test]
 fn without_detach_the_bridge_never_dies() {
     let s = load(&plates("")).unwrap();
-    assert!(s.tri_detach.is_empty());
+    assert!(s.tri_detach.iter().all(Vec::is_empty));
     assert!(!s.tri_killed(0, |_| true) || s.tri_breaks[0].iter().any(|&j| j != u32::MAX));
     // The structure says what the rule must: the bridge spans two components and comes off
     // when both groups break; the audit finds it a ghost without its condition.

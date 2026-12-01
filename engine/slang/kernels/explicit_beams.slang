@@ -102,6 +102,10 @@ static const uint EXT_GROUPS = 1u;
 static const uint EXT_DEFORM = 2u;
 static const uint EXT_REBOUND = 4u;
 static const uint EXT_RAMP = 8u;
+// A watcher beam (spec §18.5, explicit_tri_detach.rs): all (or with EXT_WATCH_ANY any)
+// of the break groups in E1 and E2 set off, it breaks on its own (jwatchUpdate).
+static const uint EXT_WATCH = 64u;
+static const uint EXT_WATCH_ANY = 128u;
 static const uint NODE_FRICTION_LIMIT = 32u;
 static const uint NODE_TREAD = 64u; // a pressure wheel's tread node (spec §34, treadGround)
 static const uint TRI_BREAKABLE = 0x80000000u;

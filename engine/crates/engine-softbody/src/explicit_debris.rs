@@ -90,7 +90,10 @@ pub fn piece_labels(s: &ExplicitBeams, pieces: &Pieces, broken: &[bool]) -> Vec<
     const LOOSE: u8 = 7;
     let mut own = vec![0u32; pieces.mass.len()];
     for (t, tri) in s.triangles.iter().enumerate() {
-        let dead = s.tri_killed(t, |b| broken.get(b as usize).copied().unwrap_or(false));
+        let dead = s
+            .tri_breaks
+            .get(t)
+            .is_some_and(|k| k.iter().any(|&b| b != u32::MAX && broken.get(b as usize).copied().unwrap_or(false)));
         let p = pieces.piece[tri.nodes[0] as usize];
         if !dead && tri.nodes.iter().all(|&v| pieces.piece[v as usize] == p) {
             own[p as usize] += 1;

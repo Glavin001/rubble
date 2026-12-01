@@ -3005,7 +3005,7 @@ impl ExplicitBeams {
         // NONCOLLIDABLE triangles: anti-clip only (§36), after the collision ones.
         s.add_anti_only_triangles(desc);
         s.add_triangle_breaks(desc, &mut warnings);
-        s.check_detach_caps()?;
+        s.add_detach_watchers()?;
         if s.settings.drag {
             // JBeam mode's air drag is the triangles' (spec §31), not the nodes'.
             s.add_triangle_aero(desc);

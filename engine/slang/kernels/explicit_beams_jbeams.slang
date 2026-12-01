@@ -251,11 +251,50 @@ void extPending(uint gj, uint local, uint groupOff, uint parity)
 
 // A JBeam beam with an extension record (the CPU reference's ext_beam,
 // jbeam_ext_force, lbeam_force and the pressure group; spec §16-§26).
+// A watcher beam (spec §18.5; the CPU's watch_beam): the groups in E1 and E2 (0 none) set
+// off in the last step (their slots of the other parity, as a torsion bar's watch) marked
+// in its mask (s0.y); once all are (or any, EXT_WATCH_ANY) it breaks on its own and sets
+// off its group. No force, no incidence.
+void jwatchUpdate(uint gj, uint local, uint groupOff, uint parity, uint4 bn, float4 s1, uint4 e0, uint x)
+{
+    uint4 w1 = gStatic[gP.extBase + x * 4u + 1u];
+    uint4 w2 = gStatic[gP.extBase + x * 4u + 2u];
+    float4 s0 = gBeams[gj * 2u];
+    uint m = uint(s0.y);
+    uint n = 0u;
+    for (uint k = 0u; k < 8u; k++)
+    {
+        uint g = k < 4u ? w1[k] : w2[k - 4u];
+        if (g == 0u) continue;
+        n++;
+        if (gGroups[groupSlot(parity ^ 1u, groupOff, g)].load() != NO_GROUP) m |= 1u << k;
+    }
+    if (float(m) != s0.y) gBeams[gj * 2u] = float4(s0.x, float(m), s0.zw);
+    bool hit = (e0.x & EXT_WATCH_ANY) != 0u ? m != 0u : m == (1u << n) - 1u;
+    int group = asint(bn.w);
+    if (hit)
+    {
+        if (group > 0)
+        {
+            gGroups[groupSlot(parity, groupOff, uint(group))].min(local);
+            gGroups[groupSlot(parity, groupOff, 0u)].min(local);
+        }
+        gBeams[gj * 2u + 1u] = float4(s1.x, 0.0, 1.0, 1.0);
+    }
+    else if (s1.w != 0.0)
+        gBeams[gj * 2u + 1u] = float4(s1.xyz, 0.0);
+}
+
 void jbeamExtUpdate(uint gj, uint local, uint groupOff, uint parity, uint4 bn, float4 s1)
 {
     uint kind = bn.z & 0xFFu;
     uint x = gLists[gP.extIndex + gj] - 1u;
     uint4 e0 = gStatic[gP.extBase + x * 4u];
+    if ((e0.x & EXT_WATCH) != 0u)
+    {
+        jwatchUpdate(gj, local, groupOff, parity, bn, s1, e0, x);
+        return;
+    }
     float4 e1 = asfloat(gStatic[gP.extBase + x * 4u + 1u]);
     float4 e2 = asfloat(gStatic[gP.extBase + x * 4u + 2u]);
     uint4 e3 = gStatic[gP.extBase + x * 4u + 3u];

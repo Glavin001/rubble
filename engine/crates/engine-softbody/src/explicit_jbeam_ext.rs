@@ -468,8 +468,9 @@ impl ExplicitBeams {
             if self.tri_dead[t] {
                 continue;
             }
-            let beams = &self.beams;
-            self.tri_dead[t] = self.tri_killed(t, |j| beams[j as usize].broken);
+            self.tri_dead[t] = self.tri_breaks[t]
+                .iter()
+                .any(|&j| j != NO_BEAM && self.beams[j as usize].broken);
         }
     }
 
@@ -493,6 +494,7 @@ impl ExplicitBeams {
     /// A live beam with an extension record in the beam pass.
     pub(crate) fn ext_beam(&mut self, j: usize) {
         let x = self.ext_index(j);
+        if self.beam_ext[x].mask & crate::explicit_tri_detach::EXT_WATCH != 0 { return self.watch_beam(j, x); }
         if self.beam_ext[x].mask & crate::explicit_crush::EXT_CELL != 0 && self.crush_cell(j, x) {
             return;
         }
@@ -733,7 +735,7 @@ impl ExplicitBeams {
         self.push_ext(j, ext);
     }
 
-    fn push_ext(&mut self, j: usize, ext: BeamExt) {
+    pub(crate) fn push_ext(&mut self, j: usize, ext: BeamExt) {
         self.beam_ext.push(ext);
         if self.ext_of.len() <= j {
             self.ext_of.resize(j + 1, 0);
@@ -986,7 +988,6 @@ impl ExplicitBeams {
             }
         }
         let mut lists = Vec::new();
-        let mut detach: Vec<Vec<Vec<u32>>> = Vec::new();
         let mut any = false;
         let mut no_rep = 0;
         // In collision-triangle order: the collision ones, then the anti-clip-only
@@ -1011,10 +1012,9 @@ impl ExplicitBeams {
                     None => no_rep += 1,
                 }
             }
-            let conds = crate::explicit_tri_detach::conditions_of(desc, t, &rep, &mut l, &mut no_rep);
-            any |= l.iter().any(|&j| j != NO_BEAM) || !conds.is_empty();
+            any |= crate::explicit_tri_detach::conditions_of(desc, t, &rep, &mut l, &mut no_rep, &mut self.tri_detach);
+            any |= l.iter().any(|&j| j != NO_BEAM);
             lists.push(l);
-            detach.push(conds);
         }
         if no_rep > 0 {
             warnings.push(format!(
@@ -1025,9 +1025,6 @@ impl ExplicitBeams {
         if any {
             self.tri_dead = vec![false; lists.len()];
             self.tri_breaks = lists;
-            if detach.iter().any(|c| !c.is_empty()) {
-                self.tri_detach = detach;
-            }
         }
     }
 

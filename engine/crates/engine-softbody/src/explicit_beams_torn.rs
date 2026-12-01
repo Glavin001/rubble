@@ -42,6 +42,7 @@ impl Torn {
 impl ExplicitBeams {
     /// Whether collision triangle `t` is torn for the contact pass, as the kernels see it.
     pub fn tri_torn(&self, t: usize) -> bool {
-        self.tri_dead.get(t).copied().unwrap_or(false) || self.tri_killed(t, |j| self.torn.now.get(j as usize).copied().unwrap_or(false))
+        self.tri_dead.get(t).copied().unwrap_or(false)
+            || self.tri_breaks.get(t).is_some_and(|l| l.iter().any(|&j| j != crate::explicit_jbeam_ext::NO_BEAM && self.torn.now.get(j as usize).copied().unwrap_or(false)))
     }
 }
