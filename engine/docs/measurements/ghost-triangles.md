@@ -157,6 +157,32 @@ QUEUED-GPU
 
 ## Performance
 
+### The engine change alone is lossless (CUDA, two builds, the old car's states)
+
+`ENGINE_CUDA_FMAD=0 STATES=<the old car's states> tools/scenario-matrix/run.sh --cuda --base
+569263c55 --head 7e1281654` (merge base against the watcher form; Modal T4, one container,
+ms a frame, every state word compared). The old car has no conditions, so this checks that
+the loader, the beam-phase kernel and everything else change nothing and cost nothing
+without them:
+
+| row | bit for bit | head | base | delta | noise |
+|---|---|---|---|---|---|
+| drive | yes | 3.892 | 3.894 | −0.1 % | 9.2 % |
+| tumble | yes | 4.112 | 4.106 | +0.1 % | 0.0 % |
+| wall | yes | 4.209 | 4.197 | +0.3 % | 0.1 % |
+| pile2 | yes | 12.616 | 12.558 | +0.5 % | 0.2 % |
+| pile8 | yes | 21.750 | 21.676 | +0.3 % | 0.2 % |
+| pile32 | yes | 103.213 | 102.933 | +0.3 % | 0.2 % |
+| headon | yes | 13.491 | 13.420 | +0.5 % | 0.1 % |
+| side | yes | 15.682 | 15.653 | +0.2 % | 0.3 % |
+| bricks | yes | 4.466 | 4.451 | +0.3 % | 0.1 % |
+| rocks | yes | 4.017 | 4.009 | +0.2 % | 0.2 % |
+| barrier | yes | 11.724 | 11.664 | +0.5 % | 0.0 % |
+| truss | yes | 1.301 | 1.298 | +0.2 % | 0.8 % |
+| mountain20_late | yes | 79.184 | 79.173 | +0.0 % | 0.1 % |
+
+(The record form, c0bcf79a5, passed the same matrix too: 13 rows bit for bit, −1.6 to +1.1 %.)
+
 QUEUED-PERF
 
 ## Compile cost of the kernel change
