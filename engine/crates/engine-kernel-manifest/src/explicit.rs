@@ -543,7 +543,7 @@ pub fn surface_fast_modules() -> Vec<SplitModule> {
 }
 
 /// The prep of [`SURF_FAST_PASSES`] with the vehicle cull (`EB_SURF_CULL`;
-/// `FramePlanner::set_surface_cull`, off by default): a vehicle whose padded nodes' box
+/// `FramePlanner::set_surface_cull`, on by default): a vehicle whose padded nodes' box
 /// meets no static slot and no proxy sphere (no fast proxy, no pair path) gets no find or
 /// apply work and no snapshot. Launch number 11 ([`surf_pass`]), in place of 0.
 pub const SURF_PREP_CULL: (&str, &str) = ("explicit_surface_prep_cull", "explicit_surface_prep");

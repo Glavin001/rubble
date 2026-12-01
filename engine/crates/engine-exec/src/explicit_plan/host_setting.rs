@@ -87,12 +87,14 @@ pub fn set_surface_cull(on: Option<bool>) {
     SURFACE_CULL.store(on.map_or(0, |on| 1 + u8::from(on)), Relaxed);
 }
 
-/// [`crate::explicit_plan::FramePlanner::set_surface_cull`]'s default: off unless a host
-/// asked for it or `RUBBLE_SURFACE_CULL=1` (a new schedule stays off until its gates
-/// pass and the owner turns it on).
+/// [`crate::explicit_plan::FramePlanner::set_surface_cull`]'s default: on (natively, on
+/// CUDA and in a browser) unless a host asked otherwise (the lab's `surfaceCull=off`) or
+/// `RUBBLE_SURFACE_CULL=0` (the opt-out, for bisecting). Bit for bit with it off on every
+/// scenario-matrix row on CUDA and the Mac and on Chrome's A/B; a lone surface car's frame
+/// 16 % faster (vehicle-perf-first-principles.md §8.66, §8.70).
 pub fn surface_cull_default() -> bool {
     match SURFACE_CULL.load(Relaxed) {
-        0 => std::env::var("RUBBLE_SURFACE_CULL").as_deref() == Ok("1"),
+        0 => std::env::var("RUBBLE_SURFACE_CULL").as_deref() != Ok("0"),
         v => v == 2,
     }
 }

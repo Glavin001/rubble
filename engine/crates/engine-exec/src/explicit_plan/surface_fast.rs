@@ -66,8 +66,8 @@ impl FramePlanner {
     /// no proxy's sphere (no fast proxy, no pair path this step) gets no find or apply
     /// work and no snapshot. Every per-element test starts with that cull on the
     /// element's own box, which is inside the vehicle's, so no element that could hit is
-    /// dropped: the same results bit for bit. Off by default
-    /// ([`schedule::surface_cull_default`], `RUBBLE_SURFACE_CULL=1`).
+    /// dropped: the same results bit for bit. On by default
+    /// ([`schedule::surface_cull_default`]; `RUBBLE_SURFACE_CULL=0` turns it off).
     pub fn set_surface_cull(&mut self, on: bool) {
         self.surface_fast = (self.surface_fast & !CULL) | if on { CULL } else { 0 };
     }
