@@ -13,16 +13,22 @@ does not already cover its separation gets Rubble's `rubbleDetach` (spec §18.5)
 conditions, each an all-of list of the fastenings (break groups) of one way its part can
 come off the body; the triangle dies once one condition holds. JBeam's own rule (any side
 beam, or one break group) cannot express "every fastening has let go", so this needed a
-minimal engine feature: the conditions' record in the triangle's break slots and
-`triangleDead` reading it (CPU and GPU, one rule). No length threshold: the stretch ratio
-appears only as a detector in the diagnostics. Intact structure keeps its whole skin (the
-triangles, their order, the beams and the 172 open edges are unchanged), and a car that does
-not lose a part runs bit for bit as before.
+minimal engine feature: the loader turns each condition into **watcher beams** (zero-force
+records on one node, after every other beam) placed in the triangle's free kill slots, so
+the kill test stays spec §18's "any listed beam broken", unchanged in the contact kernels. A
+watcher breaks once every group it watches has been set off (read from the last step's
+group slots, as a torsion bar's watch), and sets off a group of its own, which chains
+watchers past 8 groups and feeds an any-of watcher when a triangle has several conditions.
+No length threshold: the stretch ratio appears only as a detector in the diagnostics.
+Intact structure keeps its whole skin (the triangles, their order, the beams and the 172
+open edges are unchanged), and a car that does not lose a part runs bit for bit as before.
 
-**Deviation to review:** the GPU half of the feature is a change to `triangleDead` in
-`explicit_beams_triangles.slang`, a helper the contact kernels inline (the brief kept the
-contact kernels out of scope; the kill test is the loader's rule on the GPU, and no
-contact algorithm changed). It costs compile time (below).
+**For review:** the only kernel code is `jwatchUpdate` in `explicit_beams_jbeams.slang` (the
+beam phase), about 20 statements. `beamUpdate`, which inlines it, has two call sites in 60
+kernels (the beam phase and the hits' re-updates), so `compile_cost.py --dup-check` puts
+those 60 kernels 76 statements past their lines; those lines are left for the owner's
+decision, not raised (below). An earlier form (a record walked inside `triangleDead`) grew
+the contact modules by about 2,000 inlined lines and was replaced.
 
 ## Extent (static analysis of the loaded cars)
 
@@ -56,14 +62,14 @@ the body's never-breaking structure.
 
 ## The fix
 
-- `engine-softbody`: `rubbleDetach` parsed (group names or a beam's two nodes);
-  `ExplicitBeams::tri_detach` (conditions as beams) and `tri_killed` (the one rule the beam
-  pass, contact's torn triangles, the debris labels and the diagnostics use);
-  `explicit_tri_detach` (the structure, the rule, the audit). Load errors past the kernels'
-  caps (8 conditions of 32).
-- `engine-exec`: a triangle's conditions as a record at the end of `gLists`, named by a free
-  slot of its break record (bit 31). Vehicles without conditions: the same buffers.
-- Slang `triangleDead`: the slots as before, then the record in one loop.
+- `engine-softbody`: `rubbleDetach` parsed (`jbeam_triangles.rs`: group names or a beam's
+  two nodes); `ExplicitBeams::tri_detach` (the conditions, as beams standing for their
+  groups) for the audit; `explicit_tri_detach`: the structure, the rule, the audit, and the
+  watchers (`add_detach_watchers`, `watch_beam`, ext bit `EXT_WATCH` / `EXT_WATCH_ANY`).
+  A condition entry that is a beam with no group gets a group of its own. On the sedan: 31
+  watcher records (4,343 records before, 4,374 after).
+- Slang: `jwatchUpdate` in `jbeamExtUpdate` (the beam phase). `triangleDead`, the plan and
+  every contact kernel are main's.
 - Generator (`gen2/export.rs`): the car is written, loaded, the rule computed on what the
   solver sees, and written again with each triangle's `rubbleDetach` (a modifier row like
   `breakGroup`; the triangle rows are not reordered). `RIG_TRI_DETACH=0`: as before.
@@ -76,8 +82,8 @@ the body's never-breaking structure.
   list get none. On the sedan: 94 triangles, 196 conditions, at most 7 on a triangle and 15
   groups in one.
 - Sizes 1-5 of the set (sedan, audit ghost samples of 1.7 million): 40,810 / 5,911 / 2,162 /
-  1,273 / 577, at most 2 / 3 / 7 / 15 / 26 conditions on a triangle; 3 keeps every car within
-  the caps (the 4x4 needs a condition of 18 groups).
+  1,273 / 577, at most 2 / 3 / 7 / 15 / 26 conditions on a triangle (each condition costs
+  a watcher record at load, shared by equal conditions).
 
 ## Audit against random damage
 
@@ -128,7 +134,7 @@ killed a triangle.
 |---|---|---|---|---|
 | 100 + 100 km/h head on, edge contact, then 1 s reverse | never | never | 12.56 m apart, 8.77 m/s, 127 beams broken, 12 dead, longest live edge 1.59 m | the same, bit for bit |
 | 60 + 60 km/h, 0.9 m offset, edge contact, then reverse | never | never | 13.73 m, 10.22 m/s, 73 broken | the same, bit for bit |
-| 100 + 100 km/h head on, continuous velocity contact (`continuous_backs_apart`), then reverse | step 60 (30.5 ms): the left fender's 8 fastening groups all broken, in both cars | step 61 (31.0 ms) | 18.85 m apart, separating at 15.40 m/s; 186 broken; 12 dead; longest live edge 3.79 m | 15.74 m, 13.18 m/s; 185 broken; 34 dead (the 11 fender seam triangles of each car: 107, 367, 390-396, 446, 451); longest live edge 1.61 m |
+| 100 + 100 km/h head on, continuous velocity contact (`continuous_backs_apart`), then reverse | step 62 (31.5 ms): the left fender's 8 fastening groups all broken (at step 60), in both cars; its watcher breaks two steps later | step 63 (32.0 ms) | 18.85 m apart, separating at 15.40 m/s; 186 broken; 12 dead; longest live edge 3.79 m | 16.11 m, 13.14 m/s; 196 broken (10 of them watchers); 34 dead (the 11 fender seam triangles of each car: 107, 367, 390-396, 446, 451); longest live edge 1.61 m |
 
 The runs are identical until the first condition holds and differ from the next step, as
 they must: the detached fender's bridges to the hood, bumper and body no longer stop
@@ -155,12 +161,24 @@ QUEUED-PERF
 
 ## Compile cost of the kernel change
 
-`compile_cost.py` on this build's WGSL against the merge base's (164 modules): +1.7 % predicted
-in all (3,259 → 3,315 s summed), the most `explicit_beams_split_group*` 59.6 → 61.6 s; no
-kernel newly past the 10 s cap (`--check`: 0 failing). `inline_budget.py`:
-`explicit_beams_split_tests*` 76,351 → 78,343 lines (raised); `--dup-check`: the duplication
-lines of 83 kernels raised to this build's (each copy of a heavy helper that inlines
-`triangleDead` grew). Chrome (`explicit-wgsl-check.mjs`, modules only): all 598 compile.
+`compile_cost.py` on this build's WGSL against the merge base's (164 modules): +0.2 %
+predicted in all (3,258.9 → 3,265.5 s summed), at most +0.2 s a kernel; no kernel newly past
+the 10 s cap (`--check`: 0 failing). `inline_budget.py`: 0 past their budget (main's lines).
+`--dup-check`: 60 kernels 76 statements past their lines, all from `beamUpdate`'s two call
+sites in a kernel inlining `jwatchUpdate` twice. Not raised: the owner's decision.
+
+Why it cannot be one call site per kernel without a schedule change: `beamUpdate` has 14
+call sites in 11 files. The wide kernels (`explicit_beams_wide.slang`, `ref_wide`,
+`baseline_vv_records`) run one thread a beam across the fleet with no per-vehicle rejoin in
+the dispatch where a loop over the watchers could run; the duplicate copy in each failing
+kernel is the hits' re-update of beams marked w = 2 (`hit_roles.slang`, `ref_hits.slang`).
+Placement does not change results (a watcher reads only the previous step's group slots,
+which nothing writes during the step, and what it writes is read the next step or by
+contact after the phase), so a once-a-step pass after the beam phase would do it, at the
+cost of a planner change. The list of the 60 kernels and the lines they need is
+`out/ghost/dup_raise.txt` (worktree, regenerated by `compile_cost.py --dup-check`).
+
+Chrome (`explicit-wgsl-check.mjs`, modules only): all 598 modules compile.
 
 ## The ripple
 

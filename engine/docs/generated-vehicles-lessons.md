@@ -1384,8 +1384,8 @@ Full account: [beam-yield-law.md](beam-yield-law.md) §9 (`front_fold`, `tools/b
   same run bit for bit. The audit (3,000 random damage sets): ghosts 94 triangles in 61,866
   samples, now 28 in 2,162 (only assemblies of four or more parts coming off as one, which the
   rule does not follow), and never a triangle killed while its nodes are still joined.
-- **(Cost)** The kernels' `triangleDead` reads the record (compile cost predicted +1.7 % in
-  all); the run-time measurements are in `measurements/ghost-triangles.md`.
+- **(Cost)** One small beam-phase function for the watchers that carry the conditions
+  (`jwatchUpdate`; compile cost predicted +0.2 % in all); the run-time measurements are in `measurements/ghost-triangles.md`.
 - **Tests:** `engine-softbody` host `tri_detach`; `engine-softbody-authoring`
   `ghost_triangles` (every generated design: the loaded conditions are the rule's, no early
   death, the sedan's ghost samples a ratchet).

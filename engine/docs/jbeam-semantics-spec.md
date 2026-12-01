@@ -935,15 +935,21 @@ no kill at all, and torn-off parts dragged them hundreds of metres
   `breakGroup`: it applies to the rows after it until set again (`[]`: none).
 * Dead as §18's: from the step after; never back. Vehicles with no `rubbleDetach` load and
   run exactly as before (no record, the same buffers).
-* Load errors: a name no beam carries, a node pair with no beam, more than 8 conditions or
-  a condition of more than 32 entries (the kernels' caps).
-* CPU: `ExplicitBeams::tri_detach` (per triangle, conditions as beams),
-  `ExplicitBeams::tri_killed` (§18's list or a condition; the beam pass, contact's torn
-  triangles and the debris labels apply it). A triangle whose four slots are taken moves
-  its group's representative into its conditions (a condition of one).
-* GPU: a free slot of the triangle's four holds bit 31 and the offset in `gLists` of its
-  record (its length, then each condition's beams followed by 0xFFFFFFFF);
-  `triangleDead` reads it with the same broken test as the slots.
+* Load errors: a name no beam carries, a node pair with no beam.
+* **Watchers** (`explicit_tri_detach::add_detach_watchers`): each condition becomes a
+  watcher beam (a zero-force JBeam record on one node, after every other beam, extension
+  bit `EXT_WATCH`) placed in a free slot of the triangle's kill list, so the kill test is
+  §18's unchanged on the CPU and the GPU. A watcher marks the groups it watches (up to 8, in
+  E1 and E2) as their slots of the last step show them set off (a torsion bar's watch, §9),
+  keeps the mask in its state (s0.y, the CPU's `tc`), and once all are marked breaks on its
+  own and sets off a group of its own. More than 8 groups chain (the next watcher watches
+  the last one's group). A triangle with several conditions lists an any-of watcher
+  (`EXT_WATCH_ANY`) of the conditions' groups. A triangle whose four slots are taken moves
+  its group's representative into its conditions (a condition of one). Watchers are shared
+  by equal conditions. A condition entry that is a beam with no group gets a group of its
+  own (it alone breaks with it, as before). The triangle dies two steps after the last
+  fastening lets go (the watcher reads the last step; its own break is pending a step).
+* GPU: `jwatchUpdate` in `jbeamExtUpdate` (the beam phase); `triangleDead` is §18's.
 * What to write is `engine_softbody::explicit_tri_detach`'s rule (the generator writes it):
   per component the triangle touches other than the main one, each minimal cut between it
   and the main one (§ there).
