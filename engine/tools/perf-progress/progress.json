@@ -300,8 +300,8 @@
   [
    "Detection hoisted out of the substep loop",
    "running",
-   "bounded and designed; Opus agent building car-against-car first",
-   "Time-only bound on CUDA: 8-car pile 21.7 → 14.9 ms (1.45×), 20-car mountain 70.7 → 41.8 (1.69×), 32-car pile 103 → 69 (1.49×). Below the 2.5× first estimated: a list needs ~5 rebuilds a frame at the peak"
+   "step 1 built, lossless, off; far from its bound; Opus agent continuing",
+   "Bound on CUDA: 8-car pile −23 %, 32-car pile −28 %, 20-car mountain −36 %, derby 20 −21 %. Built so far (20 rows bit for bit): derby 20 −8.8 %, 32 head-on cars −4.3 %, 32-car pile −0.4 %, 8-car pile +1.0 %, late mountain +4.6 %. Misses because its trigger rebuilds 17 times a frame where ~6 would do, quiet passes still launch everything, and ghost triangles void every build on the mountain"
   ],
   [
    "First-load peaks; gate checks self-collision and late moments",
