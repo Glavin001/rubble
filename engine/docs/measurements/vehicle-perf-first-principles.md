@@ -7867,10 +7867,16 @@ integer forces into those nodes in that step. `toFixed` clamps and rounds a floa
 reference (`to_fixed`, Rust `as i32`) gives 0, so a force that is not finite in a surface
 hit would do this (inference, not shown). On CUDA the same comparison
 (`run.sh --cuda surffast derby20_t5`, the derby with 20 cars, surface on) is bit for bit.
-The Chrome reproduction (`--ab surffast_contact --abSteps 1 --abEvery 0.5 --abUntil 5`,
-derby, 8 cars) is queued behind the Mac's GPU lock; it prints each differing run of words
-with both values, which tells integer from float and which node's hit. Not fixed; the
-vehicle-contact part of `surffast` stays off in the browser.
+**Not reproduced on the current code.** Chrome, the release build of this branch, the
+derby with 8 generated sedans, surface contact on, `surfaceFast=all&vvWide=on`, bit-exact,
+frame-locked: `run.sh --probe --locked --ab surffast_contact --abFrames 1 --abSteps 1
+--abEvery 0.5 --abUntil 5` gave 10 samples (one step each, t 0.5 to 5.0, t 4.00 among
+them), every one bit for bit. The 2026-11-24 difference was on an older generated sedan
+(before the contact offsets of 5fcbd8692) and its trajectory; this run's derby is not the
+same run, so the cause was not found and the bug is not shown fixed either. The
+vehicle-contact part of `surffast` stays off in the browser: turning it on needs its own
+ladder (Chrome's A/B over whole runs with several frames a sample, and timing: on Metal it
+was 7.5–9.7 % slower on two derby rows, §8.53), which was not run.
 
 **Chrome, full fidelity.** The peak gate has three surface-on rows now (`lab8-gen-s`,
 `lab20-gen-s`, `derby8-gen-s`: `surface=1`; only rows were added to `peak-gate.sh`).
