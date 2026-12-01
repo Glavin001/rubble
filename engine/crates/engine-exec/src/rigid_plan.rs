@@ -162,6 +162,11 @@ pub struct StepModes {
     /// conflicts. Kept colours drift to more colours over the steps (ring110k: 14 against
     /// 9 from scratch on the same graph). A different solve order.
     pub colour_from_scratch: bool,
+    /// The sleep island gate's rounds return at once after a round that changed no flag
+    /// (host word 30 bit 14, world_step_sleep.slang gateQuietRounds; each round's pass is
+    /// its index from 1). Same flags: a round's only input is the flags the round before
+    /// it left.
+    pub gate_quiet_rounds: bool,
 }
 
 /// Scene sizes and last step's counters this step is planned from.
@@ -1033,8 +1038,12 @@ pub fn encode_step(
     // A sleep time beyond any run's length cannot produce candidates, so the
     // island gate has nothing to revoke (ring/gables benchmarks: 1e6 s).
     if i.sleep_island_rounds > 0 && i.sleep_time < SLEEP_NEVER_S {
-        for _ in 0..i.sleep_island_rounds.min(16) {
-            e.w("sleep_island_gate", 66);
+        for round in 0..i.sleep_island_rounds.min(16) {
+            if m.gate_quiet_rounds {
+                e.wp("sleep_island_gate", 66, round + 1);
+            } else {
+                e.w("sleep_island_gate", 66);
+            }
         }
         if soft {
             // The gate may have revoked part of a soft body: revoke it whole.
@@ -1520,6 +1529,8 @@ pub fn host_words(c: &WorldCapacity, m: &StepModes, i: &StepInputs, h: &HostStat
     s[30] |= u32::from(m.sleep_archive_blocks > 0 && m.archive_compact) << 9;
     // Bit 12: degree-first colouring priority (world_step_csr.slang jpPriority).
     s[30] |= u32::from(m.colour_degree_first) << 12;
+    // Bit 14: the island gate's quiet rounds (world_step_sleep.slang gateQuietRounds).
+    s[30] |= u32::from(m.gate_quiet_rounds) << 14;
     if awake_broadphase(m, i) {
         // Rest tables (bit 0); bit 1 rebuilds them this step. Word 5: last step's
         // sleep events (a pipelined step copies them on the GPU), in the uniform

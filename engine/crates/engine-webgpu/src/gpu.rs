@@ -499,6 +499,8 @@ pub struct WgpuSim {
     colour_degree_first: bool,
     /// Colouring from scratch each step (`EngineFeatures::colour_from_scratch`).
     colour_from_scratch: bool,
+    /// The island gate's quiet rounds (`EngineFeatures::gate_quiet_rounds`).
+    gate_quiet_rounds: bool,
     /// The solver iterations in one workgroup while few are awake
     /// (`EngineFeatures::solve_loop`).
     solve_loop: bool,
@@ -1262,6 +1264,7 @@ impl WgpuSim {
             primal_tail: features.primal_tail,
             colour_degree_first: features.colour_degree_first,
             colour_from_scratch: features.colour_from_scratch,
+            gate_quiet_rounds: features.gate_quiet_rounds,
             solve_loop: features.solve_loop,
             colliderless: std::cell::Cell::new(None),
             archive_cold: features.archive_cold,
@@ -2459,6 +2462,11 @@ impl WgpuSim {
     /// colours, a different solve order.
     pub fn set_colour_from_scratch(&mut self, on: bool) {
         self.colour_from_scratch = on;
+    }
+
+    /// The island gate's quiet rounds (`EngineFeatures::gate_quiet_rounds`). Same results.
+    pub fn set_gate_quiet_rounds(&mut self, on: bool) {
+        self.gate_quiet_rounds = on;
     }
 
     /// `ccd_wake` / `ccd_unhold` by collider or by body (`EngineFeatures::ccd_by_collider`).
@@ -3688,6 +3696,7 @@ impl WgpuSim {
             primal_tail: self.primal_tail,
             colour_degree_first: self.colour_degree_first,
             colour_from_scratch: self.colour_from_scratch,
+            gate_quiet_rounds: self.gate_quiet_rounds,
             solve_loop: self.solve_loop && self.solve_loop_built(),
             // Host commands that may move statics, sleepers, kinematics or colliders
             // (apply_commands, this step): every bound, and the table rebuilt.

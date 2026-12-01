@@ -54,12 +54,14 @@ fn apply(sim: &mut engine_webgpu::WgpuSim, spec: &str, base: &engine_webgpu::Eng
     sim.set_primal_tail(base.primal_tail);
     sim.set_colour_degree_first(base.colour_degree_first);
     sim.set_colour_from_scratch(base.colour_from_scratch);
+    sim.set_gate_quiet_rounds(base.gate_quiet_rounds);
     for part in spec.split('+') {
         match part {
             "off" | "" => {}
             "tail" => sim.set_primal_tail(true),
             "degree" => sim.set_colour_degree_first(true),
             "scratch" => sim.set_colour_from_scratch(true),
+            "quiet" => sim.set_gate_quiet_rounds(true),
             other => eprintln!("unknown A/B switch {other}; ignored"),
         }
     }
@@ -119,6 +121,8 @@ fn main() -> anyhow::Result<()> {
             }
         }
     }
+    // `RUBBLE_KERNEL_REPLAY_AT=PROBE_AT`: the replay runs between steps, so once more here.
+    engine_webgpu::replay::env_hook(w.sim_mut());
     if !ms.is_empty() {
         ms.sort_by(f64::total_cmp);
         println!(

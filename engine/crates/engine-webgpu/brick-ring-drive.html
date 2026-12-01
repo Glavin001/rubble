@@ -55,6 +55,7 @@
       </div>
       <div class="row">
         <label class="muted" for="colourSel" title="The rigid solver's colouring order (a different solve order; rigid-awake-cost.md)">Colouring</label><select id="colourSel"></select>
+        <label class="muted" for="gateSel" title="The sleep island gate: quiet rounds return after a round that changed nothing (same results)">Sleep gate</label><select id="gateSel"></select>
       </div>
     </div>
     <div id="stats"></div>
@@ -164,6 +165,12 @@
     colourSel.value = qs.get('colouring') || 'hash';
     colourSel.onchange = () => world.setRigidSwitch('colouring', colourSel.value);
     if (colourSel.value !== 'hash') world.setRigidSwitch('colouring', colourSel.value);
+    // The sleep island gate's rounds (?gate=quiet|all; empty: the engine's default).
+    const gateSel = document.getElementById('gateSel');
+    for (const [k, v] of [['', 'default'], ['quiet', 'quiet rounds'], ['all', 'every round']]) gateSel.add(new Option(v, k));
+    gateSel.value = qs.get('gate') || '';
+    gateSel.onchange = () => { if (gateSel.value) world.setRigidSwitch('gate', gateSel.value); };
+    if (gateSel.value) world.setRigidSwitch('gate', gateSel.value);
     // The profiler panel (a toggle beside the controls): frame breakdown, GPU per step, kernel replay.
     const prof = attachProfiler(() => world, { parent: document.getElementById('controls') });
     loading.stage('Building the renderers');

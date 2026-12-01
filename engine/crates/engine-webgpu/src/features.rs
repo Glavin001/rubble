@@ -176,6 +176,9 @@ pub struct EngineFeatures {
     /// keeping last step's colours: kept colours drift to more colours (ring110k: 14
     /// against 9 on the same graph). A different solve order, as above.
     pub colour_from_scratch: bool,
+    /// The sleep island gate's rounds after one that changed no flag return at once
+    /// (`ENGINE_GATE=quiet`; `ENGINE_GATE=all` runs every round in full). Same flags.
+    pub gate_quiet_rounds: bool,
     /// Every solver iteration in one workgroup while at most 256 bodies were awake and
     /// 128 contacts formed last step (`ENGINE_SOLVE=dispatch` keeps a dispatch per colour
     /// and dual; same results).
@@ -235,6 +238,7 @@ impl Default for EngineFeatures {
             primal_tail: false,
             colour_degree_first: false,
             colour_from_scratch: false,
+            gate_quiet_rounds: false,
             solve_loop: true,
             archive_cold: true,
             archive_spread_rounds: 0,
@@ -287,6 +291,11 @@ impl EngineFeatures {
             // `ENGINE_COLOUR=degree`, `scratch` or `scratch,degree`; `hash` the default.
             colour_degree_first: env_str("ENGINE_COLOUR")
                 .map_or(d.colour_degree_first, |v| v.split(',').any(|p| p == "degree")),
+            gate_quiet_rounds: match env_str("ENGINE_GATE").as_deref() {
+                Some("quiet") => true,
+                Some("all") => false,
+                _ => d.gate_quiet_rounds,
+            },
             colour_from_scratch: env_str("ENGINE_COLOUR")
                 .map_or(d.colour_from_scratch, |v| v.split(',').any(|p| p == "scratch")),
             solve_loop: env_default_on("ENGINE_SOLVE", &["dispatch"]),

@@ -227,3 +227,47 @@ fn solve_loop_solves_the_same_bodies() {
     eprintln!("solve loop: compared {compared} phases, {changed} body changes");
     assert!(compared >= 100, "compared {compared}");
 }
+
+/// The island gate's quiet rounds (`EngineFeatures::gate_quiet_rounds`): every body record
+/// after the sleep pass equal to the full rounds' on the same state (gate outcome included),
+/// at every step where the full rounds repeat themselves; and both cases happened: steps
+/// where a round changed a flag and steps where the last rounds were quiet.
+#[test]
+fn quiet_island_gate_rounds_sleep_the_same_bodies() {
+    let all = |b: &BodyState| bytemuck::bytes_of(b).to_vec();
+    let mut sim = scene();
+    let (mut compared, mut revoking, mut skipped) = (0, 0, 0);
+    for step in 0..260u32 {
+        fire(&mut sim, step);
+        if step >= 20 {
+            let start = sim.save_state();
+            let mut runs: Vec<Vec<Vec<u8>>> = Vec::new();
+            let mut last_round = 0;
+            for on in [false, true, false] {
+                sim.set_gate_quiet_rounds(on);
+                sim.restore_state(&start);
+                sim.debug_step_until("sleep");
+                runs.push(sim.download_bodies().iter().map(all).collect());
+                if on {
+                    // gCounters._pad5 (word 19): the last round that changed a flag.
+                    last_round = sim.read_words(7, 19, 1)[0];
+                }
+            }
+            sim.restore_state(&start);
+            sim.set_gate_quiet_rounds(true);
+            if runs[0] != runs[2] {
+                eprintln!("step {step}: the reference differs from itself; skipped");
+            } else {
+                let diff: Vec<usize> = (0..runs[0].len()).filter(|&i| runs[0][i] != runs[1][i]).collect();
+                assert!(diff.is_empty(), "step {step}: bodies {diff:?} differ with quiet rounds");
+                compared += 1;
+                revoking += usize::from(last_round > 0);
+                skipped += usize::from(last_round > 0 && last_round + 1 < 8);
+            }
+        }
+        sim.step().unwrap();
+    }
+    eprintln!("quiet gate: compared {compared} steps, {revoking} with revocations, {skipped} with quiet rounds skipped after one");
+    assert!(compared >= 150, "compared {compared}");
+    assert!(revoking > 0 && skipped > 0, "the scene must revoke and skip: {revoking} / {skipped}");
+}

@@ -304,6 +304,7 @@ impl CudaSim {
             color_round_headroom: (!control("ENGINE_COLOR_ROUND_HEADROOM", &["full"])).then_some(2),
             pose_output: false,
             colour_degree_first: std::env::var("ENGINE_COLOUR").is_ok_and(|v| v.split(',').any(|p| p == "degree")),
+            gate_quiet_rounds: std::env::var("ENGINE_GATE").as_deref() == Ok("quiet"),
             colour_from_scratch: std::env::var("ENGINE_COLOUR").is_ok_and(|v| v.split(',').any(|p| p == "scratch")),
             ..StepModes::default()
         };

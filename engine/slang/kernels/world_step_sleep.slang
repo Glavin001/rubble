@@ -17,6 +17,17 @@ static const uint SLEEP_REVOKED = 0x80000000u;
 bool sleepGateExact() { return (HOST_S(25) & 8u) != 0u; }
 // Candidate at the start of `round`: never revoked, or revoked in this round.
 bool gateCandidate(uint flag, uint round) { return flag == 1u || flag == (SLEEP_REVOKED | round); }
+// Quiet rounds (HOST_S(30) bit 14, StepModes::gate_quiet_rounds; PASS_U = the round from
+// 1): a round reads the flags the round before it left, so a round after one that changed
+// no flag would change none either and returns at once. A revocation records its round in
+// gCounters._pad5 (zeroed each step) only when it changes a flag.
+bool gateQuietRounds() { return (HOST_S(30) & 16384u) != 0u; }
+void gateRevoke(uint body, uint round)
+{
+    if (gCcdFlags[body] == 0u) return;
+    gCcdFlags[body] = 0;
+    AMAX2(gCounters[0]._pad5, round);
+}
 
 [shader("compute")]
 [numthreads(64, 1, 1)]
@@ -33,6 +44,8 @@ void sleep_island_gate(uint3 tid : SV_DispatchThreadID)
     // One thread per manifold (same connectivity as contacts, ~2–4× fewer).
     // Ring smash: no sleep candidates → scratch[13]==0 → entire gate is a no-op.
     if (ALOAD(gScratchAtomics[13]) == 0u) return;
+    bool quiet = gateQuietRounds() && !roundExact;
+    if (quiet && round >= 2u && ALOAD(gCounters[0]._pad5) + 1u < round) return;
     uint i = dispatchIndex(tid);
     uint n = min(ALOAD(gCounters[0].manifoldCount), HOST_S(10));
     uint ba, bb;
@@ -65,6 +78,12 @@ void sleep_island_gate(uint3 tid : SV_DispatchThreadID)
     bool dynB = bodyIsDynamic(b);
     if (driven)
     {
+        if (quiet)
+        {
+            if (dynA && !bodyIsSleeping(a)) gateRevoke(ba, round);
+            if (dynB && !bodyIsSleeping(b)) gateRevoke(bb, round);
+            return;
+        }
         if (dynA && !bodyIsSleeping(a)) gCcdFlags[ba] = 0;
         if (dynB && !bodyIsSleeping(b)) gCcdFlags[bb] = 0;
         return;
@@ -81,6 +100,11 @@ void sleep_island_gate(uint3 tid : SV_DispatchThreadID)
         {
             if (dynA && !bodyIsSleeping(a) && fa == 1u) gCcdFlags[ba] = SLEEP_REVOKED | round;
             if (dynB && !bodyIsSleeping(b) && fb == 1u) gCcdFlags[bb] = SLEEP_REVOKED | round;
+        }
+        else if (quiet)
+        {
+            if (dynA && !bodyIsSleeping(a)) gateRevoke(ba, round);
+            if (dynB && !bodyIsSleeping(b)) gateRevoke(bb, round);
         }
         else
         {

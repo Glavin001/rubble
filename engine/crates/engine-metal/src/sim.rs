@@ -227,6 +227,7 @@ impl MetalSim {
             // `ENGINE_COLOUR=degree`: degree-first colouring (WgpuSim's
             // `EngineFeatures::colour_degree_first`; a different solve order).
             colour_degree_first: std::env::var("ENGINE_COLOUR").is_ok_and(|v| v.split(',').any(|p| p == "degree")),
+            gate_quiet_rounds: std::env::var("ENGINE_GATE").as_deref() == Ok("quiet"),
             colour_from_scratch: std::env::var("ENGINE_COLOUR").is_ok_and(|v| v.split(',').any(|p| p == "scratch")),
             ..StepModes::default()
         };
