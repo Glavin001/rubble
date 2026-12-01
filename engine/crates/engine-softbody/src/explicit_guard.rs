@@ -85,7 +85,9 @@ pub fn guard(
         let Some(n) = inside(boxes, shapes, bounds, (x + v * h) + d) else {
             return (v, d);
         };
-        let (vn, dn) = (v.dot(n), d.dot(n));
+        // (The kernel's sdot: (x + y) + z, no fusing.)
+        let dot = |a: Vec3, b: Vec3| a.x * b.x + a.y * b.y + a.z * b.z;
+        let (vn, dn) = (dot(v, n), dot(d, n));
         if !(vn < 0.0 || dn < 0.0) {
             break;
         }
@@ -100,6 +102,19 @@ pub fn guard(
 }
 
 impl ExplicitBeams {
+    /// [`guard`] for a move of node `i` after the node pass: the centred damping's
+    /// correction, v += `dv` and x += `h`·`dv` (measured: it carried a guarded bumper node
+    /// 4.5 mm into the wall, the damper reading the speed the guard had just taken out).
+    /// Returns the `dv` to apply.
+    pub fn guard_step(&self, i: usize, dv: Vec3, h: f32) -> Vec3 {
+        let n = &self.nodes[i];
+        if !(self.static_guard && self.surface_contact) || n.has(crate::explicit_beams::NODE_NO_GROUND) {
+            return dv;
+        }
+        let bounds: Vec<StaticBox> = self.shapes.iter().map(|s| s.bounds()).collect();
+        guard(&self.boxes, &self.shapes, &bounds, self.origin + n.pos, dv, Vec3::ZERO, h).0
+    }
+
     /// [`guard`] for node `i` at world point `x` with its velocity after the step's forces
     /// (`vel`): the velocity to integrate; the node's applied position step
     /// ([`Self::shift_applied`]) is replaced by the guarded one.

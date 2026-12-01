@@ -202,6 +202,14 @@ fn the_guard_takes_out_the_closing_part_of_a_step_that_would_end_inside() {
     // already inside at the step's start: the node pass's own contact, not the guard's
     let fast = Vec3::new(0.0, 0.0, 8.0);
     assert_eq!(guard(&w, &[], &[], Vec3::new(0.0, 2.0, WALL_Z + 0.003), fast, Vec3::ZERO, h), (fast, Vec3::ZERO));
+    // a move after the node pass (the centred damping's correction) is guarded the same way
+    let mut s = pressed(false);
+    s.static_guard = false;
+    let dv = Vec3::new(0.5, 0.0, 8.0);
+    assert_eq!(s.guard_step(1, dv, h), dv, "off: untouched");
+    s.static_guard = true;
+    assert_eq!(s.guard_step(1, dv, h), Vec3::new(0.5, 0.0, 0.0));
+    assert_eq!(s.guard_step(1, -dv, h), -dv);
     // it never adds speed
     for &vz in &[0.5f32, 4.0, 8.0, 40.0, 120.0] {
         let u = Vec3::new(0.7, -0.3, vz);
