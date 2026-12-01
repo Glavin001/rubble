@@ -369,6 +369,7 @@ impl CudaExplicitBeams {
             bindings[table] = t;
         }
         plan::portable::pad_fleet_next(layout, &mut bindings);
+        plan::pad_hoist_acc(layout, &mut bindings);
         let mut g = Self::from_parts(p.header.layout.clone(), bindings)?;
         g.planner.apply(&p.header.planner);
         let s = p.header.switches;

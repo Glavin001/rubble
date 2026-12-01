@@ -36,7 +36,7 @@ pub use loop_cap::{explicit_loop_cap_hit, EXPLICIT_LOOP_CAP, EXPLICIT_LOOP_CAP_T
 mod surface_fast;
 mod edge;
 mod keep_pile;
-pub use keep_pile::{fleet_pile_words, PERF_FLEET_KEEP_PILE, PERF_PAD_FLAGS};
+pub use keep_pile::{fleet_pile_words, hoist_acc_words, pad_hoist_acc, PERF_FLEET_HOIST, PERF_FLEET_KEEP_PILE, PERF_PAD_FLAGS};
 mod contact_error;
 pub use contact_error::contact_error;
 pub use edge::{PERF_FLEET_FAMILY, PERF_LEVELS_ONCE_OFFSETS};
@@ -2440,6 +2440,12 @@ impl ExplicitUpload {
         } else {
             0
         };
+        // (PERF_FLEET_HOIST's words just before the loop-cap word, the kernel's fhSlack: per node
+        // its slack, per group its accumulators, the check's counters; with the kept candidates'
+        // regions only. The loop-cap word stays gAcc's last: the frozen WGSL modules write it.)
+        if vv_fleet != 0 && grid != 0 && total_tris > 0 {
+            acc_init.extend(std::iter::repeat_n(0, hoist_acc_words(total_nodes, nv)));
+        }
         let cap_at = acc_init.len();
         acc_init.push(0);
         for (k, rec) in vv_static.iter_mut().enumerate() {
@@ -2742,7 +2748,7 @@ impl ExplicitUpload {
         ];
         let mut words: [u32; PARAM_WORDS] = std::array::from_fn(|i| words.get(i).copied().unwrap_or(0));
         let flags = edge::contact_flags(perf_flags_default(), any_edge, any_offset);
-        (words[W_PERF_FLAGS], words[W_BEAM_ORDER + 1]) = (flags & !PERF_PAD_FLAGS, keep_pile::pad_of(flags));
+        (words[W_PERF_FLAGS], words[W_BEAM_ORDER + 1]) = (flags & !PERF_PAD_FLAGS, keep_pile::pad_of(flags) | keep_pile::hoist_settings_env());
         words[W_VV_SCRATCH] = vv_scratch;
         words[W_VV_SCRATCH_OFF] = vv_scratch_off;
         words[W_VV_TRI_PAIRS] = vv_tri_pairs;
@@ -3120,7 +3126,7 @@ impl FramePlanner {
     }
 
     pub fn set_ablation2(&mut self, mask: u32) {
-        self.words[W_BEAM_ORDER + 1] = mask | (self.words[W_BEAM_ORDER + 1] & keep_pile::PAD_MASK);
+        self.words[W_BEAM_ORDER + 1] = mask | (self.words[W_BEAM_ORDER + 1] & (keep_pile::PAD_MASK | keep_pile::HOIST_PAD_SETTINGS));
     }
 
     /// The parameters for a frame of `steps` steps, from byte 0 of binding 0: copy k
