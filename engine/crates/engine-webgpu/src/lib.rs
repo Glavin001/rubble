@@ -202,11 +202,14 @@ pub const EXPLICIT_BEAMS_SURF_SPLIT: [(&str, Kernel); 24] = [
 /// and bindings): the list's part of a step, a workgroup a vehicle, at 256 and 512 lanes.
 /// A fleet with vehicle contact on the wide passes while the contact plan holds no group
 /// (`engine_exec::explicit_plan::vv_wide`, `explicit_beams_vvwide.slang`): the gate, and
-/// the node and close passes with the solo vehicles' frame-bounds check.
-pub const EXPLICIT_BEAMS_VV_WIDE: [(&str, Kernel); 3] = [
+/// the node and close passes with the solo vehicles' frame-bounds check; and every
+/// vehicle's own step on the wide passes (`engine_exec::explicit_plan::members_wide`): the
+/// members' own module.
+pub const EXPLICIT_BEAMS_VV_WIDE: [(&str, Kernel); 4] = [
     ("explicit_vv_gate", kernel!("explicit_vv_gate")),
     ("explicit_beams_wide_nodes_vv", kernel!("explicit_beams_wide_nodes_vv")),
     ("explicit_beams_wide_close_vv", kernel!("explicit_beams_wide_close_vv")),
+    ("explicit_beams_wide_members_vv", kernel!("explicit_beams_wide_members_vv")),
 ];
 pub const EXPLICIT_BEAMS_WIDE_LIST: [(&str, Kernel); 2] = [
     ("explicit_beams_selfsplit_list", kernel!("explicit_beams_selfsplit_list")),

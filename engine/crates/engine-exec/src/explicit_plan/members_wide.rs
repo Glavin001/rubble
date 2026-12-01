@@ -17,7 +17,7 @@
 //!   (`explicit_beams_wide_nodes_vv`, `mwNodes`), and with centred damping a pass after
 //!   the centred nodes (`explicit_beams_wide_close_vv`, `mwCentredBox`);
 //! - a pending reset of its triangles' throttles: the list kernel;
-//! - its contact offsets at the step's end: the members' rest dispatch;
+//! - its contact offsets at the step's end: the wide hits kernel's end;
 //! - its frame's start (the rebase) and end (the last throttle update, the group breaks,
 //!   the step count): the groups' start and end, as before (no wide begin, end or close).
 //!
@@ -32,7 +32,7 @@ use super::{
     wide_list_module_name, Cmd, FramePlanner, BIND_MISC, BIND_TABLE, PERF_MEMBER_LIST, PERF_SPLIT_WHEELS_AHEAD,
     PERF_WIDE_FUSED, PERF_WIDE_GEO, PERF_WIDE_LIST, VV_GATE, VV_WIDE_CLOSE, VV_WIDE_NODES, WIDE_AUX, WIDE_BEAMS_PASS, WIDE_BEGIN,
     WIDE_CENTRED_BEAMS, WIDE_CENTRED_NODES, WIDE_CLOSE, WIDE_END, WIDE_HITS, WIDE_MAX_VEHICLES, WIDE_NODES, WIDE_PASSES,
-    WIDE_REBASE, WIDE_TRIS, W_BEAM_ORDER, W_OFFSET,
+    WIDE_REBASE, WIDE_TRIS, VV_WIDE_MEMBERS, W_BEAM_ORDER,
 };
 
 /// Host only, never in [`super::W_PERF_FLAGS`] (bits 27.. of the split group path's copies
@@ -56,7 +56,7 @@ impl FramePlanner {
 
 /// The modules this schedule launches beside the split group path's own.
 fn modules(sw: &Switches) -> Vec<String> {
-    let mut out: Vec<String> = [VV_GATE.0, VV_WIDE_NODES.0, VV_WIDE_CLOSE.0, wide_list_module_name(sw.lanes)].map(String::from).to_vec();
+    let mut out: Vec<String> = [VV_GATE.0, VV_WIDE_NODES.0, VV_WIDE_CLOSE.0, VV_WIDE_MEMBERS.0, wide_list_module_name(sw.lanes)].map(String::from).to_vec();
     out.extend(WIDE_PASSES.iter().map(|m| m.to_string()));
     out
 }
@@ -106,8 +106,8 @@ pub(super) fn mark(bytes: &mut [u8]) {
 /// The split group path's launches of such a frame: the gate (copy 3: the wide passes'
 /// counts), the groups' start, the vehicles' origins and steps into the wide table, then
 /// per step the vehicles' dispatch (their coupling and wheels), the wide node, centred,
-/// beam and list passes, the walk, the pairs, the wide hits, the members' rest (their
-/// contact offsets; none without offsets) and the groups' contact pass; the list's end in
+/// beam and list passes, the walk, the pairs, the wide hits (their contact offsets at its
+/// end) and the groups' contact pass; the list's end in
 /// place of the vehicles' last dispatch.
 pub(super) fn ops(planner: &FramePlanner, sw: &Switches, kind: &FrameKind, steps: u32) -> Vec<Op> {
     let w = |o: WideOp| Op::Group(GroupOp::Wide(o));
@@ -134,7 +134,6 @@ pub(super) fn ops(planner: &FramePlanner, sw: &Switches, kind: &FrameKind, steps
             _ => unreachable!("wide pass {p} in a members' frame"),
         }
     }
-    let offsets = planner.words[W_OFFSET] != 0;
     let mut out = vec![w(WideOp::Gate { mode: 3 })];
     for g in group_split_ops(planner, sw, kind, steps) {
         match g {
@@ -150,8 +149,9 @@ pub(super) fn ops(planner: &FramePlanner, sw: &Switches, kind: &FrameKind, steps
                     size: u64::from(planner.vehicles()) * 16,
                 }));
             }
+            // (The vehicles' step: their coupling and wheels on the members' wide module.)
             GroupOp::SelfMember(s) if s < steps => {
-                out.push(Op::Group(g));
+                out.push(w(WideOp::Members { copy: s }));
                 out.append(&mut pre[s as usize]);
             }
             GroupOp::SelfMember(_) => out.push(w(WideOp::List { copy: steps, slot: WideSlot::Nv })),
@@ -159,7 +159,9 @@ pub(super) fn ops(planner: &FramePlanner, sw: &Switches, kind: &FrameKind, steps
                 out.push(Op::Group(g));
                 out.append(&mut hits[copy as usize]);
             }
-            GroupOp::SelfRest { .. } if !offsets => {}
+            // (The members' rest: their hits are the wide hits', their contact offsets at
+            // that kernel's end.)
+            GroupOp::SelfRest { .. } => {}
             other => out.push(Op::Group(other)),
         }
     }
@@ -242,7 +244,7 @@ mod tests {
             }
         }
         for s in 0..steps {
-            let member = ops.iter().position(|o| *o == Op::Group(GroupOp::SelfMember(s))).expect("the vehicles' dispatch");
+            let member = at(WideOp::Members { copy: s });
             let nodes = at(WideOp::Pass { kind: WIDE_NODES as u8, copy: s, slot: WideSlot::NodesAll });
             let beams = at(WideOp::Pass { kind: WIDE_BEAMS_PASS as u8, copy: s, slot: WideSlot::BeamsAll });
             let list = at(WideOp::List { copy: s, slot: WideSlot::Nv });
@@ -256,7 +258,7 @@ mod tests {
         let old: Vec<GroupOp> = off
             .ops()
             .filter_map(|o| match o {
-                Op::Group(GroupOp::SelfRest { .. }) | Op::Group(GroupOp::SelfMember(4)) => None,
+                Op::Group(GroupOp::SelfRest { .. }) | Op::Group(GroupOp::SelfMember(_)) => None,
                 Op::Group(g) => Some(*g),
                 _ => None,
             })

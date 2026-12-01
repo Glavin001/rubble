@@ -40,6 +40,7 @@ pub(super) fn push_specs(specs: &mut Vec<crate::ComputeSpec>, vehicles: usize, u
             (plan::VV_GATE, fleet_args_entries()),
             (plan::VV_WIDE_NODES, wide_entries()),
             (plan::VV_WIDE_CLOSE, wide_entries()),
+            (plan::VV_WIDE_MEMBERS, wide_entries()),
         ] {
             specs.push(crate::ComputeSpec { label: entry, module, wgsl: u(module_wgsl(module)), entry, layout: Some(layout), deferred: true });
         }
@@ -52,6 +53,9 @@ pub(super) struct VvWide {
     /// group).
     nodes: wgpu::ComputePipeline,
     close: wgpu::ComputePipeline,
+    /// Every vehicle's own step on the wide passes: the members' own module
+    /// ([`WideOp::Members`]; the wide passes' layout and bind group), at first use.
+    members: std::sync::OnceLock<wgpu::ComputePipeline>,
     /// The gate's layout (the state bindings, then bindings 10 and 11) and its bind
     /// groups by mode, made at first use: binding 10 the contact plan's arguments, the
     /// self split's, the surface pass's; binding 11 the gate's buffer.
@@ -102,6 +106,7 @@ impl VvWide {
             gate: pipe(plan::VV_GATE, &gate_layout),
             nodes: pipe(plan::VV_WIDE_NODES, &wide.pipeline_layout),
             close: pipe(plan::VV_WIDE_CLOSE, &wide.pipeline_layout),
+            members: Default::default(),
             layout,
             binds: Default::default(),
             args,
@@ -180,6 +185,32 @@ impl ExplicitBeamsGpu {
                 pass.set_pipeline(&p.vv_pipes()[0]);
                 pass.set_bind_group(0, &p.step_bind, &at(s));
                 WideSlot::Old
+            }
+            WideOp::Members { copy } => {
+                let w = self.wide.as_ref().expect("explicit beams: wide passes not built");
+                let pipe = v.members.get_or_init(|| {
+                    let (name, entry) = plan::VV_WIDE_MEMBERS;
+                    let module = explicit_shader_module(&self.device, wgpu::ShaderModuleDescriptor {
+                        label: Some(name),
+                        source: wgpu::ShaderSource::Wgsl(host_wgsl(module_wgsl(name), self.bit_exact).into()),
+                    });
+                    self.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                        label: Some(name),
+                        layout: Some(&w.pipeline_layout),
+                        module: &module,
+                        entry_point: Some(entry),
+                        // (As the other modules here: its functions write the workgroup
+                        // memory they read first.)
+                        compilation_options: wgpu::PipelineCompilationOptions {
+                            zero_initialize_workgroup_memory: std::env::var("RUBBLE_WIDE_ZERO").as_deref() == Ok("1"),
+                            ..Default::default()
+                        },
+                        cache: None,
+                    })
+                });
+                pass.set_pipeline(pipe);
+                pass.set_bind_group(0, &w.group, &at(copy));
+                WideSlot::Nv
             }
             WideOp::SoloRest { copy } => {
                 let p = self.self_split_pipes();

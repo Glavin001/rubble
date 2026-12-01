@@ -505,6 +505,14 @@ void explicit_beams_wide_hits(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThread
         selfApplyLocal(v, lane, x.beamOff, x.groupOff, x.groupCount, parity, mapNodes);
     else if (on != 0u)
         selfApply(v, true, lane, 256u, lane, vehicleOrigin(v), x.range, x.beamOff, x.groupOff, x.groupCount, parity);
+    // The members' wide frame (mwOn, explicit_plan::members_wide): the vehicle's contact
+    // offsets at its step's end, before the step's contact pass reads them (a member's
+    // step dispatch computes them at its end; uniform).
+    if (mwOn() && gP.offsetBase != 0u)
+    {
+        sync();
+        contactOffsets(v, lane, 256u);
+    }
     // The next step's tyres (PERF_WIDE_FUSED), after this step's hits: their hubs'
     // accumulators are final (its rays and bars ran beside this step's list phases).
     if ((gP.perfFlags & PERF_WIDE_FUSED) != 0u && wideStep() + 1u < gP.steps && driveOn != 0u)

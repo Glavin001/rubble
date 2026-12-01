@@ -545,11 +545,16 @@ pub fn surface_fast_modules() -> Vec<SplitModule> {
 pub const VV_GATE: (&str, &str) = ("explicit_vv_gate", "explicit_vv_gate");
 pub const VV_WIDE_NODES: (&str, &str) = ("explicit_beams_wide_nodes_vv", "explicit_beams_wide_nodes_vv");
 pub const VV_WIDE_CLOSE: (&str, &str) = ("explicit_beams_wide_close_vv", "explicit_beams_wide_close_vv");
+/// Every vehicle's own step on the wide passes under vehicle contact
+/// (`engine_exec::explicit_plan::members_wide`): what of a member's step the wide passes
+/// do not run (its coupling and wheels at a step's start, its contact offsets at its end),
+/// a workgroup a vehicle, in the same file and defines as the three above.
+pub const VV_WIDE_MEMBERS: (&str, &str) = ("explicit_beams_wide_members_vv", "explicit_beams_wide_members_vv");
 
 /// [`VV_GATE`], [`VV_WIDE_NODES`] and [`VV_WIDE_CLOSE`] with their defines, for every
 /// host's build.
 pub fn vv_wide_modules() -> Vec<SplitModule> {
-    [VV_GATE, VV_WIDE_NODES, VV_WIDE_CLOSE]
+    [VV_GATE, VV_WIDE_NODES, VV_WIDE_CLOSE, VV_WIDE_MEMBERS]
         .into_iter()
         .map(|(name, entry)| SplitModule { name: name.to_string(), entry, defines: vec![W, ("EB_VV_WIDE", "1")] })
         .collect()

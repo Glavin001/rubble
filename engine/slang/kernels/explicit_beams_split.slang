@@ -18,17 +18,7 @@
 
 static const uint SPLIT_BEGIN = 0xFFFFFFFFu;
 
-// Lane 0 to every lane, uniform (gsUniformLanes: the WGSL post-process reads it with
-// workgroupUniformLoad). Barriers on both sides.
-uint splitUniform(uint lane, uint x)
-{
-    sync();
-    if (lane == 0u) gsUniformLanes = x;
-    sync();
-    uint u = gsUniformLanes;
-    sync();
-    return u;
-}
+#include "explicit_beams_split_step.slang"
 
 // Group record G's members, 0 for a group asleep: after the groups' frame start (or the
 // awake list's kernel) every member of a group is awake or every member asleep, so its
@@ -40,108 +30,6 @@ uint splitAwake(uint4 G)
     return sleepAsleep(gNext[gP.vvMembers + G.x]) ? 0u : G.y;
 }
 
-// The coupling's sphere and node-range table as contactGroup writes it for its k members
-// (lane 0): each member from the bases the earlier ones left.
-void splitCplTable(uint off, uint k)
-{
-    cplGsClear();
-    if (k > CPL_GS_VEHICLES) return;
-    uint base = 0u;
-    uint nodeBase = 0u;
-    for (uint m = 0u, mStop = EB_END(502, m, k, 1u); m < mStop; m++)
-    {
-        cplGsAdd(m, vvMember(off, m), base, nodeBase);
-        base += gsCpl[CPL_GS_TAB + 5u * m + 2u];
-        nodeBase += gsCpl[CPL_GS_TAB + 5u * m + 4u];
-    }
-}
-
-// coupleStepMembers for member `rank` alone (uniform `on`, k the group's members): the
-// same per-vehicle calls on the same lanes of its partition (the candidate list's
-// shapes' maxima and its count pass included, as contactGroup runs them).
-void splitCoupleStep(uint v, uint rank, uint k, uint lane, uint s, uint on)
-{
-    if (on == 0u) return;
-    if (k <= CPL_GS_VEHICLES && (on & 4u) == 0u)
-    {
-        uint P = vvPartLanes(k);
-        bool act = lane < P;
-        if (s > 0u)
-        {
-            if (act) cplReactBy(v, lane, P);
-            sync();
-            if (act) cplIntegrateBy(v, lane, P);
-        }
-        sync();
-        if (act)
-        {
-            cplSpheresBy(v, lane, P);
-            cplListShapes(v, lane, P, s);
-        }
-        sync();
-        if (act) cplCountStep(v, lane, P, s);
-        sync();
-        return;
-    }
-    if (s > 0u) cplIntegrate(v, lane);
-    sync();
-    cplSpheres(v, lane);
-    cplListShapes(v, lane, LANES, s);
-    sync();
-    cplCountStep(v, lane, LANES, s);
-    sync();
-}
-
-// --- PERF_SPLIT_WHEELS_AHEAD: a member's wheels' rays and bars off its step's workgroup ---
-// A member's step starts with its coupling's step and its wheels (splitDrive: the rays,
-// the bars, the tyres, a barrier after each), a chain of a few lanes ahead of its node
-// phase. The rays and the bars read the nodes' positions and velocities (final from a
-// step's node phase to the next: the walk, the pairs, the members' rest and the groups'
-// levels write accumulators and position steps, not nodes), the static shapes and the
-// drive's records, and write the wheels' scratch records, which only the tyres read
-// (driveAheadPart, as the solo frame's PERF_DRIVE_AHEAD and the wide passes'
-// PERF_AHEAD_APART run them). So step s + 1's run on a workgroup of their own in step s's
-// rest dispatch (its second row, splitWheelsAhead), beside the members' rests; step s + 1
-// then runs only the tyres, which read their hubs' forces after the levels. The same calls
-// on the same lanes with the same barriers between; the frame's first step runs all three.
-// (Self split only: its rest dispatch is the one between a member's steps.)
-bool splitWheelsAheadOn()
-{
-#ifdef EB_SELF_SPLIT
-    return (gP.perfFlags & (PERF_SPLIT_WHEELS_AHEAD | PERF_MEMBER_LIST)) == (PERF_SPLIT_WHEELS_AHEAD | PERF_MEMBER_LIST)
-           && pairReuseOn();
-#else
-    return false;
-#endif
-}
-// Member v's wheels of step s (driveStepMembers for one member: its wheels on lanes
-// 0 .. DRV_MAX_WHEELS - 1): driveWheelsSplit's work, or with `ahead` its tyres and end
-// alone, the rays and bars having run ahead (driveAheadCtx and driveAheadPart's part 2,
-// as before with the same context: a lane past the wheels has none, and the ahead
-// schedules' context keeps step 0). One function for both, so one copy of drvTyre (the
-// compilers inline every call: each path's own was a copy).
-void splitDrive(uint v, uint lane, uint s, uint on, bool ahead)
-{
-    if (on == 0u) return;
-    uint step = gMisc[v].w + s;
-    uint w = lane < DRV_MAX_WHEELS ? lane : DRV_MAX_WHEELS;
-    DrvCtx c;
-    bool has = w < DRV_MAX_WHEELS && drvCtx(v, c);
-    if (!ahead) c.step = step;
-    bool apart = has && drvWheelsApart(c);
-    uint k0 = apart ? w : 0u;
-    uint k1 = !has ? 0u : (apart ? min(w + 1u, c.nw) : (w == 0u ? c.nw : 0u));
-    if (!ahead)
-    {
-        for (uint k = k0, kStop = EB_END(647, k, k1, 1u); k < kStop; k++) drvRays(c, k);
-        sync();
-        if (has && w == 0u) drvBars(c);
-        sync();
-    }
-    for (uint k = k0, kStop = EB_END(648, k, k1, 1u); k < kStop; k++) drvTyre(c, k, step);
-    if (has && w == 0u) drvEnd(c);
-    sync();
-}
 // The rest dispatch's second row: member v's rays and bars of step s + 1 (every lane;
 // uniform returns).
 void splitWheelsAhead(uint v, uint lane, uint s)
@@ -209,8 +97,6 @@ uint splitMemberHead(uint v, uint lane, uint s, uint phase, out MemberTail t)
         // dispatch; uniform.)
         splitDrive(v, lane, s, driveOn, s > 0u && splitWheelsAheadOn());
     }
-    // (The members' wide frame: the rest of the step is the wide passes'; splitMwRest.)
-    if (mwOn()) return 0u;
     // Every member on the whole of its workgroup with the one member step
     // (contactMemberStep), whatever the group's size: the same results as a small
     // group's partitioned step in the groups' own workgroup (contactMembersStepAt, which
@@ -714,40 +600,11 @@ void memberRestEnd(uint v, uint lane)
 }
 #endif
 
-#ifdef EB_SELF_SPLIT
-// Every vehicle's own step on the wide passes (mwOn: explicit_plan::members_wide, §8.67).
-// The vehicles' dispatches of the self split stay in the frame and run what of a member's
-// step the wide passes do not, at the call sites they have: step s's (copy s) the
-// coupling's and the wheels' part at the step's start (splitMemberHead up to its node
-// phase: the members' partition of lanes, a large group's integration without its
-// reactions, the wheels whole), and the members' rest dispatch (a step's SPLIT_LEVELS
-// copy) the vehicle's contact offsets at its step's end (MT_STEPPED here), before the
-// step's contact pass reads them. Every vehicle is a group's member there (no vehicle
-// sleep); a vehicle in no group is not stepped, as by splitMemberHead.
-uint splitMwRest(uint v, uint lane, uint s, out MemberTail t)
-{
-    t = (MemberTail)0;
-    t.v = v;
-    t.s = s;
-    if (s >= gP.steps) return 0u;
-    uint4 fl = v < gP.vehicles ? gMisc[vvRec(v, VV_FLAGS)] : uint4(0u, 0u, 0u, 0u);
-    uint4 G = fl.y != 0u ? gMisc[gP.vvGroups + fl.z] : uint4(0u, 0u, 0u, 0u);
-    uint k = splitUniform(lane, v < gP.vehicles ? G.y : 0u);
-    if (k == 0u) return 0u;
-    t.stepBase = gMisc[vvMember(G.x, 0u)].w;
-    return MT_STEPPED;
-}
-#endif
-
 #ifdef EB_SOLO_STEP
 [shader("compute")]
 [numthreads(EB_LANES, 1, 1)]
 void explicit_beams_split_member(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
 {
-#ifdef EB_SELF_SPLIT
-    // (The members' wide frame, mwOn: no second row, the wheels ahead are not taken.)
-    if (mwOn() && gid.y != 0u) return ebLoopCapFlush();
-#endif
     // (A second row of workgroups: the self split rest dispatch's wheels ahead,
     // PERF_SPLIT_WHEELS_AHEAD; nothing in any other dispatch of these arguments.)
 #ifdef EB_SELF_SPLIT
@@ -784,9 +641,7 @@ void explicit_beams_split_member(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThr
     MemberTail t;
     uint how;
 #ifdef EB_SELF_SPLIT
-    if (rest && mwOn())
-        how = splitMwRest(vid.x, lid.x, gP.pad2 & SPLIT_STEP, t);
-    else if (rest)
+    if (rest)
         how = memberRestStepHead(vid.x, lid.x, gP.pad2 & SPLIT_STEP, t);
     else
 #endif

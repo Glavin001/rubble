@@ -277,7 +277,7 @@ impl CudaExplicitBeams {
         // FramePlanner::set_vv_wide: the gate, the two passes with the bounds check, and
         // the wide passes as its launches name them.)
         if layout.spans.len() > 1 && layout.wide_capable() {
-            let vv = [plan::VV_GATE.0, plan::VV_WIDE_NODES.0, plan::VV_WIDE_CLOSE.0];
+            let vv = [plan::VV_GATE.0, plan::VV_WIDE_NODES.0, plan::VV_WIDE_CLOSE.0, plan::VV_WIDE_MEMBERS.0];
             out.extend(vv.iter().chain(plan::WIDE_PASSES.iter()).map(|m| Key::Split(m.to_string())));
         }
         // (Surface contact on the frame modules, split: the segments and the pass's

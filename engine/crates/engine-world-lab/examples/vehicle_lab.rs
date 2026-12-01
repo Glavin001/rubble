@@ -1991,6 +1991,12 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
                 // (AB_PROFILE_A2=M2: with the second measurement word, time only.)
                 let a2: u32 = std::env::var("AB_PROFILE_A2").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
                 x.set_ablation2(a2);
+                // (AB_PROFILE_PERF=MASK: those perf flags on for the profile, e.g. an A/B's
+                // switch on, `perf=MASK`'s on half.)
+                if let Some(m) = std::env::var("AB_PROFILE_PERF").ok().and_then(|v| v.parse::<u32>().ok()) {
+                    let f = x.perf_flags();
+                    x.set_perf_flags(f | m);
+                }
                 for i in 0..3 + N {
                     let t = std::time::Instant::now();
                     x.frame(34);

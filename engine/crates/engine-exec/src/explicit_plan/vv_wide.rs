@@ -22,7 +22,7 @@ use super::schedule::{group_split_ops, surf_args_offset, ArgBuf, FrameKind, Grid
 use super::{
     self_split_module_names, solo_rest_module_name, wide_list_module_name, Cmd, FramePlanner, BIND_MISC, BIND_TABLE,
     PERF_AHEAD_APART, PERF_HIT_SLOT_MAP, PERF_WHEELS_APART, PERF_WIDE_FUSED, PERF_WIDE_LIST, SOLO_REST_ENTRY, SURF_FAST_PASSES, VV_GATE,
-    VV_WIDE_CLOSE, VV_WIDE_NODES, WIDE_AUX, WIDE_BEAMS_PASS, WIDE_BEGIN, WIDE_CENTRED_BEAMS, WIDE_CENTRED_NODES,
+    VV_WIDE_CLOSE, VV_WIDE_MEMBERS, VV_WIDE_NODES, WIDE_AUX, WIDE_BEAMS_PASS, WIDE_BEGIN, WIDE_CENTRED_BEAMS, WIDE_CENTRED_NODES,
     WIDE_CLOSE, WIDE_END, WIDE_GRID_BUCKETS, WIDE_HITS, WIDE_LIST_ENTRY, WIDE_MAX_VEHICLES, WIDE_NODES, WIDE_PASSES,
     WIDE_REBASE, WIDE_TRIS,
 };
@@ -131,6 +131,10 @@ pub enum WideOp {
     /// every vehicle when the plan holds a group, none otherwise.
     SelfMember(u32),
     SoloRest { copy: u32 },
+    /// The members' wide frame's own module ([`super::members_wide`], [`VV_WIDE_MEMBERS`]),
+    /// a workgroup a vehicle on step `copy`'s parameter copy: the coupling's and the
+    /// wheels' part of the members' step.
+    Members { copy: u32 },
 }
 
 impl WideOp {
@@ -142,6 +146,7 @@ impl WideOp {
             WideOp::SurfBind { pass, .. } => SURF_FAST_PASSES[pass as usize].0,
             WideOp::SelfMember(_) => "explicit self step",
             WideOp::SoloRest { .. } => "explicit self solo hits",
+            WideOp::Members { .. } => "explicit wide members",
         }
     }
 }
@@ -413,6 +418,7 @@ pub(super) fn launch(op: &WideOp, aero: bool, lanes: u32) -> SplitLaunch {
             l((&name, entry), s, WideSlot::Old, Some(ArgBuf::SelfSplit))
         }
         WideOp::SoloRest { copy } => l((&solo_rest_module_name(aero, lanes, true), SOLO_REST_ENTRY), copy, WideSlot::Old, None),
+        WideOp::Members { copy } => l(VV_WIDE_MEMBERS, copy, WideSlot::Nv, None),
     }
 }
 

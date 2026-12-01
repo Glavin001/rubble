@@ -200,6 +200,47 @@ void mwCentredBox(uint i)
     mwBox(i, v, gVt.rec[v * 4u].x, asfloat(misc.xyz), (misc.w + wideStep()) & 1u, false);
 }
 
+// The members' wide frame's own module (mwOn; explicit_plan::members_wide): a workgroup a
+// vehicle, what of a member's step the wide passes do not run, with the member's own
+// functions (explicit_beams_split_step.slang) on the same lanes as the members' module.
+// Copy s (its step word s): the coupling's and the wheels' part at step s's start
+// (splitMemberHead's before its node phase: the members' partition of lanes, a group
+// past CPL_GS_VEHICLES members or with header bit 4 its integration without the
+// reactions, the wheels whole, none of them ahead). (A member's contact offsets at its
+// step's end: the wide hits kernel's end, explicit_beams_wide_hits.)
+// Every vehicle is a group's member (no vehicle sleep in such a frame); a vehicle in no
+// group is not stepped, as by splitMemberHead.
+#include "explicit_beams_split_step.slang"
+[shader("compute")]
+[numthreads(EB_LANES, 1, 1)]
+void explicit_beams_wide_members_vv(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
+{
+    uint v = gid.x;
+    uint lane = lid.x;
+    uint s = gP.pad2;
+    if (v >= gP.vehicles || s >= gP.steps) return ebLoopCapFlush();
+    uint4 fl = gMisc[vvRec(v, VV_FLAGS)];
+    uint4 G = fl.y != 0u ? gMisc[gP.vvGroups + fl.z] : uint4(0u, 0u, 0u, 0u);
+    uint k = splitUniform(lane, G.y);
+    if (k == 0u) return ebLoopCapFlush();
+    uint rank = gMisc[vvRec(v, VV_MEMBER)].x;
+    if (lane == 0u)
+    {
+        coupleBegin();
+        driveBegin();
+        splitCplTable(G.x, k);
+        gsUniformHits = 0u;
+        gsUniformOpen = 0u;
+    }
+    sync();
+    uint coupleOn = gsUniformCouple;
+    uint driveOn = gsUniformDrive;
+    sync();
+    splitCoupleStep(v, rank, k, lane, s, coupleOn);
+    splitDrive(v, lane, s, driveOn, false);
+    ebLoopCapFlush();
+}
+
 // explicit_beams_wide_close with the frame's last bounds check: every node of the
 // vehicle at the last step's position (the solo frame's end, retired nodes included),
 // on the vehicle's thread. (With mwOn: no frame end here, the groups' end runs it; this
