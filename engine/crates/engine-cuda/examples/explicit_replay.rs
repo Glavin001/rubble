@@ -28,7 +28,7 @@
 //! `--modules FILE ...`: only print the modules a replay of those fixtures may launch.
 
 use engine_cuda::CudaExplicitBeams;
-use engine_exec::explicit_plan::{portable::Portable, VV_RECS};
+use engine_exec::explicit_plan::{self as plan, portable::Portable, VV_RECS};
 use std::time::Instant;
 
 fn arg(name: &str) -> Option<String> {
@@ -70,6 +70,8 @@ fn main() -> anyhow::Result<()> {
             }
             // (The kept candidates on piles: perf=PERF_FLEET_KEEP_PILE.)
             "keeppile" => x.planner_mut().set_fleet_keep_pile(on),
+            // (Car-against-car detection hoisted: perf=PERF_FLEET_HOIST.)
+            "hoist" => x.planner_mut().set_fleet_hoist(on),
             "groupsplit" => {
                 x.set_group_split(on);
                 x.set_self_split(on);
@@ -192,6 +194,8 @@ fn main() -> anyhow::Result<()> {
                 each.push(t.elapsed().as_secs_f64() * 1e3);
             }
             pooled[side].push(each);
+            // (HOIST_STATS=1: the kept candidates' counters of this half.)
+            hoist_stats(&mut x, &p, &snap, frames, steps, on, &apply)?;
             let now = x.state_words()?;
             unstable |= !words[side].is_empty() && masked(&words[side]) != masked(&now) && name_unstable(on, &words[side], &now);
             words[side] = now;
@@ -326,6 +330,53 @@ fn print_peak(runs: &[Vec<f64>]) {
 /// The fixture's own perf flags, with `RUBBLE_REPLAY_PERF_CLEAR` / `_SET` applied to both halves
 /// (measurement: a portable fixture carries its maker's flags, so `RUBBLE_PERF_FLAGS` does not
 /// reach it; docs/hoisted-detection.md).
+/// HOIST_STATS=1: the kept candidates' counters after a half's frames, less the state's (builds, passes
+/// reused, passes on the front's own path), the last pass's mode, the backoff left, the record of builds
+/// past the room; then the half's frames again from the state, so its end state is as it was.
+fn hoist_stats(
+    x: &mut CudaExplicitBeams,
+    p: &Portable,
+    snap: &engine_cuda::CudaSnapshot,
+    frames: u32,
+    steps: u32,
+    on: bool,
+    apply: &dyn Fn(&mut CudaExplicitBeams, bool) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    if !std::env::var("HOIST_STATS").is_ok_and(|v| v == "1") {
+        return Ok(());
+    }
+    let ctl = |x: &mut CudaExplicitBeams| -> anyhow::Result<Vec<u32>> {
+        let w = x.planner_mut().words;
+        let at = w[plan::W_VV_FLEET_NEXT] as usize;
+        if at == 0 {
+            return Ok(vec![0; plan::FLEET_CTL_WORDS]);
+        }
+        let nv = p.header.layout.spans.len();
+        let end = at + plan::fleet_next_words(nv, w[49] as usize, p.header.layout.total[2] as usize) - plan::fleet_level_words(nv) - plan::fleet_pile_words(nv);
+        let next = x.download_words(plan::BIND_NEXT)?;
+        Ok(next[end - plan::FLEET_CTL_WORDS..end].to_vec())
+    };
+    let after = ctl(x)?;
+    x.restore(snap)?;
+    let before = ctl(x)?;
+    apply(x, on)?;
+    println!(
+        "   hoist stats ({}): builds {} reused {} fell {} mode {} wait {} over {} ({frames} frames)",
+        if on { "on" } else { "off" },
+        after[5].wrapping_sub(before[5]),
+        after[6].wrapping_sub(before[6]),
+        after[8].wrapping_sub(before[8]),
+        after[0],
+        after[3] & 0xFFFF,
+        after[4] >> 7
+    );
+    for _ in 0..frames {
+        x.frame(steps)?;
+    }
+    x.wait()?;
+    Ok(())
+}
+
 fn replay_perf_masks(x: &mut CudaExplicitBeams) -> u32 {
     let mut perf0 = x.planner_mut().perf_flags();
     let clear = env_u("RUBBLE_REPLAY_PERF_CLEAR", 0);
@@ -335,6 +386,14 @@ fn replay_perf_masks(x: &mut CudaExplicitBeams) -> u32 {
         x.planner_mut().set_perf_flags(perf0);
         perf0 = x.planner_mut().perf_flags();
         println!("replay perf flags {perf0} (clear {clear}, set {set})");
+    }
+    // (PERF_FLEET_HOIST's invariant check and margin: not perf flags, so a fixture's planner does not
+    // carry this run's; from the environment, the same on both sides of the A/B.)
+    if std::env::var("RUBBLE_FLEET_HOIST_CHECK").as_deref() == Ok("1") {
+        x.planner_mut().set_fleet_hoist_check(true);
+    }
+    if let Some(cm) = std::env::var("RUBBLE_FLEET_HOIST_MARGIN").ok().and_then(|v| v.parse().ok()) {
+        x.planner_mut().set_fleet_hoist_margin(cm);
     }
     perf0
 }

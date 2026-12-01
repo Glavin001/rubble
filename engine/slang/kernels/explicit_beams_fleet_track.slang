@@ -57,7 +57,8 @@ static const uint FK_W_PAIRS = 101u;
 // The kept list's allowance for two vehicles' relative motion: the build's choice, the
 // same for its boxes and for the bound that holds the list to them.
 float fkBetween() { return min(max(asfloat(gNext[fkCtl(FK_BTW)]), FK_BETWEEN), FK_BETWEEN_MOST); }
-bool fkOn() { return (gP.perfFlags & PERF_FLEET_KEEP) != 0u && gP.vvTriPairs != 0u; }
+// (One expression, no short circuit: it is inlined in many places, Chrome's compile.)
+bool fkOn() { return all(bool2((gP.perfFlags & PERF_FLEET_KEEP) != 0u, gP.vvTriPairs != 0u)); }
 
 // --- Car-against-car detection hoisted out of the substep loop (explicit_plan::PERF_FLEET_HOIST,
 // bit 26 of the word after beamOrder; engine/docs/hoisted-detection.md steps 1-2; the build's and
@@ -79,11 +80,17 @@ bool fkOn() { return (gP.perfFlags & PERF_FLEET_KEEP) != 0u && gP.vvTriPairs != 
 // the build did not cover, are stale (fhPairCheck).
 static const uint FH_PAD = 0x04000000u; // the switch (explicit_plan::keep_pile::pad_of)
 static const uint FH_PAD_CHECK = 0x02000000u; // the invariant check (set_fleet_hoist_check)
+static const uint FH_BUILT = 2u; // fkAcc: the vehicle's list built this pass (fhDecide)
 static const uint FH_STALE = 3u; // fkAcc: the vehicle's stale mark (a node past its slack)
 static const uint FH_SUM = 11u; // fkAcc: its sampled nodes' predicted motion, fixed point (FH_FIX a metre)
 static const float FH_FIX = 1024.0;
 static const uint FH_TAG = 0x80000000u; // a hoisted list's signature (its second word's top bit)
-bool fhOn() { return (gP.beamOrderPad0 & FH_PAD) != 0u && fkOn() && fkTrackInRest(); }
+// (fkOn() && fkTrackInRest(), in one test: it is read in many places.)
+bool fhOn()
+{
+    uint k = PERF_FLEET_KEEP | PERF_KEEP_TRACK_REST;
+    return all(bool3((gP.beamOrderPad0 & FH_PAD) != 0u, (gP.perfFlags & k) == k, gP.vvTriPairs != 0u));
+}
 bool fhCheckOn() { return (gP.beamOrderPad0 & FH_PAD_CHECK) != 0u && gP.vvTriPairs != 0u; }
 float fhMargin()
 {
@@ -99,13 +106,13 @@ uint fhBase() { return fkAccCtl(4u) + 1u; }
 uint fhSlackAt(uint n) { return fhBase() + n; }
 uint fhGroupAt(uint g, uint w) { return fhBase() + gP.totalNodes + 8u * g + w; }
 uint fhCheckAt(uint i) { return fhBase() + gP.totalNodes + 8u * gP.vehicles + i; }
-// gNext after the pile's covers (explicit_plan::fleet_pile_words): per vehicle two words, 0 its
-// list built this pass.
-uint fhAt(uint v, uint i) { return fkCtl(FL_CTL) + 0u * i + fhPileEnd() + 2u * v + i; }
-uint fhPileEnd();
-bool fhRebuilt(uint v) { return gNext[fhAt(v, 0u)] != 0u; }
 // Vehicle v holds a list this switch built (no other path's since: today's walk writes its pairs
 // over the first word, another kept build its own signature).
+bool fkTrackInRest();
+// (explicit_beams_fleet_hoist.slang, with the fleet's passes.)
+bool fhRebuilt(uint v);
+bool fhCand(uint va, uint gt, uint4 tn, float4 E, float3 tlo, float3 thi, float hb);
+void fhPairStale(uint va, uint vb, bool covered);
 bool fhListed(uint v) { return gNext[vvTriPairsAt(v)] == FK_MAGIC && (gNext[vvTriPairsAt(v) + 1u] & FH_TAG) != 0u; }
 uint fkMode() { return fkOn() ? gNext[fkCtl(FK_MODE)] : FK_OFF; }
 // FK_WAIT: the passes left on today's path (low 16 bits) and how many builds past a room

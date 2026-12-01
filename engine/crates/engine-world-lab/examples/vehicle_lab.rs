@@ -1100,7 +1100,7 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
     // `--ab-switch perf=MASK`: the kernels' lossless schedule switches
     // (`ExplicitBeamsGpu::set_perf_flags`, `explicit_plan::PERF_*`): the run's flags with
     // MASK's bits on against off (`keeppile`: perf=PERF_FLEET_KEEP_PILE, the kept candidates on piles).
-    let perf_ab: Option<u32> = arg("--ab-switch").map(|s| s.replace("keeppile", "perf=1073741824")).and_then(|s| s.strip_prefix("perf=").and_then(|m| m.parse().ok()));
+    let perf_ab: Option<u32> = arg("--ab-switch").map(|s| s.replace("keeppile", "perf=1073741824").replace("hoist", "perf=2147483648")).and_then(|s| s.strip_prefix("perf=").and_then(|m| m.parse().ok()));
     // `--ab-switch wide`: the fleet-wide passes (`set_wide`) against a workgroup a vehicle.
     let wide_ab = arg("--ab-switch").as_deref() == Some("wide");
     // `--ab-switch widelist`: the wide passes with the reused pair list against their own

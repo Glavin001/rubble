@@ -40,7 +40,7 @@ void fleetPlan(uint lane, uint word)
         // (The kept candidates' checks of the pass, beside the owners' records: fkDecide
         // reads their result after this barrier.)
         // (Nothing offered: the pass decides nothing, fkDecide.)
-        if (fkOn() && total != 0u) fkCheck(lane);
+        if (fkOn() && (total != 0u || fhOn())) fkCheck(lane);
         sync();
         uint anyReset = gsUniformOpen;
         // The kept candidates' mode of the pass (PERF_FLEET_KEEP). A pass that reuses
@@ -48,7 +48,8 @@ void fleetPlan(uint lane, uint word)
         // step word alone) and nothing after; a build sizes the grids and the sorted copy
         // by its own run, and its tests are the listed pairs' dispatch.
         uint mode = FK_OFF;
-        if (fkOn()) mode = fkDecide(lane, untracked);
+        // (PERF_FLEET_HOIST: the stale groups built, explicit_beams_fleet_hoist.slang.)
+        if (fkOn()) mode = fkDecide(lane, untracked, total);
         if (lane == 0u)
         {
             uint offered = gNext[flPrefixAt(0u, nv)];
@@ -111,6 +112,9 @@ void fleetPlan(uint lane, uint word)
     }
     if (mode == FK_BUILD)
     {
+        // (PERF_FLEET_HOIST: an owner past its region, the built owners' lists void; the others'
+        // kept pairs are tested beside the walk's boxes, fleetWideTests.)
+        bool hoistOver = fhOn() && fhOver(lane);
         flPrefix(FK_ROW_PAIRS, FK_W_PAIRS, lane);
         if (lane == 0u)
         {
@@ -140,7 +144,13 @@ void fleetPlan(uint lane, uint word)
                 // owner's share alone: a build again two passes on, with the shares the
                 // counts now ask for.)
                 uint streak = gNext[fkCtl(FK_WAIT)] >> 16u;
-                if (pastRoom || streak >= 3u) fkBackoff();
+                if (hoistOver)
+                {
+                    total += gNext[fkPrefix(nv)];
+                    gNext[fkCtl(FK_SUBS)] = parts;
+                    gAcc[fhCheckAt(1u)].store(int(FK_BACKOFF));
+                }
+                else if (pastRoom || streak >= 3u) fkBackoff();
                 else gNext[fkCtl(FK_WAIT)] = ((streak + 1u) << 16u) | 2u;
             }
             else
@@ -236,6 +246,8 @@ void fleetWideTests(uint g, uint lane, uint word)
         uint count = 0u;
         if (g < nv) count = mode == FK_BUILD ? gNext[fkRun(g + 1u)] - gNext[fkRun(g)] : uint(gAcc[flOwn(g) + FL_OFFERED].load());
         uint packed = splitUniform(lane, (mode << 30) | min(count, 0x3FFFFFFFu));
+        // (PERF_FLEET_HOIST: a build's records of vehicle g's nodes.)
+        if ((packed >> 30) == FK_BUILD && g < nv && fhOn()) fhVehicleRecords(g, lane);
         if ((packed >> 30) == FK_REUSE)
         {
             fkTest(tid);
@@ -266,6 +278,13 @@ void fleetWideTests(uint g, uint lane, uint word)
             // the tests of listed triangle q's part, as flWalk's. One call: fkWalk is large.)
             bool test = (word & SPLIT_LEVELS) != 0u;
             uint subs = gNext[fkCtl(FK_SUBS)] & 127u;
+            // (PERF_FLEET_HOIST past an owner's region: after the walk's tests, the kept pairs of
+            // the owners not built this pass, fhOver.)
+            if (test && fhOn() && tid >= listed * subs)
+            {
+                fkTest(tid - listed * subs);
+                return;
+            }
             if (subs == 0u || tid >= (test ? listed : gP.totalTris) * subs) return;
             uint gt = tid / subs;
             if (test)

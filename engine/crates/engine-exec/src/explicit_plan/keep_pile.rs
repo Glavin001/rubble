@@ -96,11 +96,10 @@ pub(super) fn hoist_settings_env() -> u32 {
 
 /// Words of the fleet's gNext region after the levels' ([`PERF_FLEET_KEEP_PILE`], the kernel's fkCoverAt):
 /// the epoch of the pile build that wrote it, then per vehicle a build's covered partners, a count and
-/// [`vv_room`] entries; then [`PERF_FLEET_HOIST`]'s per vehicle two words (the kernel's fhAt: rebuilt this
-/// pass; spare). (At the region's end: a state saved before them reads zeros there, a stale epoch, so its
+/// [`vv_room`] entries. (At the region's end: a state saved before them reads zeros there, a stale epoch, so its
 /// first pass with the switch builds.)
 pub const fn fleet_pile_words(nv: usize) -> usize {
-    1 + nv * (vv_room(nv) + 1) + 2 * nv
+    1 + nv * (vv_room(nv) + 1)
 }
 
 /// Words of gAcc after the fleet's ([`super::fleet_acc_words`]) and before the loop-cap word that
@@ -110,6 +109,29 @@ pub const fn fleet_pile_words(nv: usize) -> usize {
 /// and a pair list).
 pub const fn hoist_acc_words(nodes: usize, nv: usize) -> usize {
     1 + nodes + 8 * nv + 4
+}
+
+/// [`hoist_acc_words`] when the kept candidates' regions exist (`pairs`: the upload has a pair list), else 0:
+/// after the fleet's own gAcc words.
+pub const fn hoist_words_if(pairs: bool, nodes: usize, nv: usize) -> usize {
+    if pairs {
+        hoist_acc_words(nodes, nv)
+    } else {
+        0
+    }
+}
+
+/// [`super::state_words`]' row of [`PERF_FLEET_HOIST`]'s invariant check (on with
+/// [`FramePlanner::set_fleet_hoist_check`]): the pairs inside today's box test, counted the same way by
+/// today's walk and by the kept list's tests (the kernels' fhCheckAt(0)). Empty without it.
+pub fn hoist_check_words(layout: &super::ExplicitLayout, w: &[u32], acc: &[u32]) -> Vec<u32> {
+    let at = w[super::W_VV_FLEET] as usize;
+    if at == 0 || w[super::W_VV_TRI_PAIRS] == 0 || w[super::W_BEAM_ORDER + 1] & (1 << 25) == 0 {
+        return Vec::new();
+    }
+    let nv = layout.spans.len();
+    let c = at + super::fleet_acc_words(nv) + 1 + layout.total[0] as usize + 8 * nv;
+    acc.get(c..c + 1).map(<[u32]>::to_vec).unwrap_or_default()
 }
 
 /// A fixture's gAcc for this build where [`hoist_acc_words`] were added since it was saved (CUDA's
@@ -127,6 +149,38 @@ pub fn pad_hoist_acc(layout: &super::ExplicitLayout, bindings: &mut [Vec<u8>]) {
         }
     }
 }
+
+// Every caller's perf bit once, and every use of the word after the beam order once (the module's table):
+// a merge that brings a second user of a bit fails to compile here.
+const _: () = {
+    use super::*;
+    let perf = [
+        PERF_HIT_FB, PERF_DRIVE_AHEAD, PERF_LEVELS_ONCE, PERF_KEEP_TRACK_REST, PERF_WIDE_LIST, PERF_WIDE_FUSED,
+        PERF_VV_STREAM, PERF_VV_BIG_GRID, PERF_MEMBER_LIST, PERF_VV_BEAM_SUM, PERF_HIT_ROLES, PERF_WIDE_GEO,
+        PERF_FLEET_STATE, PERF_FLEET_FRONT, PERF_FLEET_ANY, PERF_FLEET_KEEP, PERF_FLEET_POST, PERF_AHEAD_APART,
+        PERF_TYRE_AHEAD, PERF_FLEET_LEVELS, PERF_HITS_LOCAL, PERF_TYRE_EARLY, PERF_WHEELS_APART, PERF_FLEET_HITLAT,
+        PERF_FLEET_FUSE, PERF_SELF_HITS_LOCAL, PERF_SPLIT_WHEELS_AHEAD, PERF_HIT_SLOT_MAP, super::edge::PERF_LEVELS_ONCE_OFFSETS,
+        PERF_FLEET_WALK_BOX, PERF_FLEET_KEEP_PILE, PERF_FLEET_HOIST,
+    ];
+    let mut seen = 0u32;
+    let mut i = 0;
+    while i < perf.len() {
+        assert!(perf[i].count_ones() == 1 && seen & perf[i] == 0, "two PERF_ flags share a bit");
+        seen |= perf[i];
+        i += 1;
+    }
+    // The word after the beam order: the ablation mask, the hoist's settings, the pad flags, the
+    // tests' small-groups bit (bit 31), and bits 28 and 29, which other branches hold.
+    let pad = [0x3FFFu32, HOIST_PAD_SETTINGS, PERF_FLEET_HOIST >> 5, PERF_FLEET_KEEP_PILE >> 3, PERF_FLEET_WALK_BOX << 1, 1 << 31, 3 << 28];
+    let mut used = 0u32;
+    let mut j = 0;
+    while j < pad.len() {
+        assert!(used & pad[j] == 0, "two uses of the word after the beam order share a bit");
+        used |= pad[j];
+        j += 1;
+    }
+    assert!(PAD_MASK == PERF_FLEET_HOIST >> 5 | PERF_FLEET_KEEP_PILE >> 3 | PERF_FLEET_WALK_BOX << 1);
+};
 
 impl FramePlanner {
     /// [`PERF_FLEET_KEEP_PILE`] on or off, the other switches kept.

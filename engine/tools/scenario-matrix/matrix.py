@@ -328,6 +328,10 @@ def replay(row, switch):
     env = dict(os.environ, AB_WARM_MS=os.environ.get("WARM_MS", "150"), AB_ROUNDS=str(ROUNDS))
     p = subprocess.run(cmd, capture_output=True, text=True, cwd=ENGINE, env=env)
     out = p.stdout + p.stderr
+    # (HOIST_STATS=1: the kept candidates' counters each half printed, passed on.)
+    for line in out.splitlines():
+        if "hoist stats" in line or "kept candidates (" in line:
+            print(f"{row[0]}: {line.strip()}", flush=True)
     med = {m.group(1): (float(m.group(2)), float(m.group(3)), float(m.group(4))) for m in FRAME.finditer(out)}
     # The number compared: each frame's fastest round, their mean (the median of every
     # frame when there is one round).

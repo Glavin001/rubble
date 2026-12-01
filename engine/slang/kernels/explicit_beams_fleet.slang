@@ -46,7 +46,8 @@ void flError(int code) { gAcc[vvCtl(VV_OVERFLOW)].max(code); }
 // (fkPileStale; its stale waits cleared, a choice of path); a pile build zeroes the counts of the
 // cover without the switch, so a pass without it after builds too.
 static const uint FK_COVER_PILE = 32u; // explicit_plan::VV_ROOM_MAX
-bool fkPile() { return (gP.beamOrderPad0 & 0x10000000u) != 0u; }
+// (Bit 27 since 2026-12-01: explicit_plan::keep_pile's table. PERF_FLEET_HOIST covers the same way.)
+bool fkPile() { return (gP.beamOrderPad0 & 0x0C000000u) != 0u; }
 uint fkCoverMost() { return fkPile() ? min(vvRoom(), FK_COVER_PILE) : FK_COVER; }
 // (explicit_plan::fleet_pile_words: after the levels' words, flLvAt's.)
 uint fkPileBase() { return fkCtl(FL_CTL) + 3u * gP.vehicles + 1u + 2u * (LV_MAX + 3u); }
@@ -71,7 +72,9 @@ void fkPileRun(uint lane)
         {
             gNext[fkRun(v)] = run;
             uint at = fkCoverAt(v, 0u);
-            uint n = min(gNext[at], most);
+            // (PERF_FLEET_HOIST: the owners built this pass alone have a room; fkPoint's points
+            // past an owner's room are not its candidates.)
+            uint n = fhOn() && !fhRebuilt(v) ? 0u : min(gNext[at], most);
             for (uint j = 0u; j < FK_COVER_PILE; j++)
             {
                 if (j >= n) break;
@@ -564,9 +567,12 @@ void flOwnerEnd(uint v)
     gNext[flVehAt(2u, v)] = hits;
     gNext[flVehAt(3u, v)] = uint(gAcc[own + FL_LISTED].load());
     gNext[flVehAt(4u, v)] = uint(gAcc[own + FL_CANDS].load());
+    // (PERF_FLEET_HOIST's invariant check: today's listed pairs, the walk's box test passed.)
+    if (fhCheckOn() && fkMode() == FK_OFF) gAcc[fhCheckAt(0u)].add(int(gAcc[own + FL_PAIRS].load()));
     for (uint w = 0u; w < FL_OWN; w++) gAcc[own + w].store(0);
 }
 
 #include "explicit_beams_fleet_state.slang"
 #include "explicit_beams_fleet_keep.slang"
+#include "explicit_beams_fleet_hoist.slang"
 #include "explicit_beams_fleet_plan.slang"

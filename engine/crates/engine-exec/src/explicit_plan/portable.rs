@@ -120,6 +120,8 @@ pub fn pad_fleet_next(layout: &ExplicitLayout, bindings: &mut [Vec<u8>]) {
             next.resize(end, 0);
         }
     }
+    // (And PERF_FLEET_HOIST's gAcc words, added after the fleet's.)
+    super::pad_hoist_acc(layout, bindings);
 }
 
 #[cfg(test)]

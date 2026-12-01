@@ -900,6 +900,7 @@ pub fn state_words(
         ("misc", misc[..vv_groups * 4].to_vec()),
         // The trigger inputs: from keyBase to the contact lists (vvMembers − vehicles).
         ("keys", next[w[31] as usize..w[47] as usize - nv].to_vec()),
+        ("hoist check", keep_pile::hoist_check_words(layout, w, acc)),
     ]
 }
 const VV_SLOTS: usize = 8;
@@ -2435,17 +2436,11 @@ impl ExplicitUpload {
         // passes).
         let vv_fleet = if nv > 1 {
             let at = acc_init.len() as u32;
-            acc_init.extend(std::iter::repeat_n(0, fleet_acc_words(nv)));
+            acc_init.extend(std::iter::repeat_n(0, fleet_acc_words(nv) + keep_pile::hoist_words_if(grid != 0 && total_tris > 0, total_nodes, nv)));
             at
         } else {
             0
         };
-        // (PERF_FLEET_HOIST's words just before the loop-cap word, the kernel's fhSlack: per node
-        // its slack, per group its accumulators, the check's counters; with the kept candidates'
-        // regions only. The loop-cap word stays gAcc's last: the frozen WGSL modules write it.)
-        if vv_fleet != 0 && grid != 0 && total_tris > 0 {
-            acc_init.extend(std::iter::repeat_n(0, hoist_acc_words(total_nodes, nv)));
-        }
         let cap_at = acc_init.len();
         acc_init.push(0);
         for (k, rec) in vv_static.iter_mut().enumerate() {

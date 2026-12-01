@@ -3128,7 +3128,7 @@ impl ExplicitBeamsGpu {
     fn fleet_keep_debug(&self, next: &[u32], at: usize, ctl: usize) {
         let (w, nv, cover) = (&self.planner.words, self.layout.spans.len(), plan::FLEET_KEEP_COVER);
         let c = &next[ctl..ctl + plan::FLEET_CTL_WORDS];
-        eprintln!("     fk ctl: mode {} valid {} epoch {} wait {} (streak {}) subs {} (over {}) pass {}", c[0], c[1], c[2], c[3] & 0xFFFF, c[3] >> 16, c[4] & 127, c[4] >> 7, c[14]);
+        eprintln!("     fk ctl: mode {} valid {} epoch {} wait {} (streak {}) subs {} (over {}) pass {} builds {} reused {}", c[0], c[1], c[2], c[3] & 0xFFFF, c[3] >> 16, c[4] & 127, c[4] >> 7, c[14], c[5], c[6]);
         // The plan's adjacency (flAdjFirst, flAdjAt) and the last pass's bits (1 partners,
         // 4 a later copy of a pair); the build's cover (before four rows of nv + 1 and 9 · nv).
         let (adj, bits, covered) = (at + nv + 1, at + nv + 1 + 2 * w[49] as usize, ctl - 9 * nv - 4 * (nv + 1) - nv * (cover + 1));
