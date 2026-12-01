@@ -76,7 +76,7 @@ of the best of 3 rounds (5 for `chain_final`), `PROFILE_SPLIT=1`; levels = the
 
 | row | reference | chain | colour | simultaneous | cap 4 | cap 8 | cap+tail 4 | cap+tail 8 |
 |---|---|---|---|---|---|---|---|---|
-| pile32 frame | 75.5–76.3 | **72.3–72.5 (−4.6 to −4.9 %)** | 69.1 (−8.9 %) | 65.3 (−13.6 %) | 73.8 (−2.7 %) | 75.4 (0) | 71.8 (−5.9 %) | 73.7 (−2.6 %) |
+| pile32 frame | 75.5–76.3 | **72.0–72.5 (−4.6 to −4.9 %)** | 69.1 (−8.9 %) | 65.3 (−13.6 %) | 73.8 (−2.7 %) | 75.4 (0) | 71.8 (−5.9 %) | 73.7 (−2.6 %) |
 | pile32 levels | 21.0–21.1 | **17.4** | 14.2 | 10.8 | 17.8 | 19.5 | 16.6 | 18.8 |
 | pile8 | 21.8 | ±0.1 % | ±0.1 % | +0.1 % | +0.1 % | +0.1 % | +0.1 % | +0.1 % |
 | clash8 / clash32 | 27.0 / 48.3 | ±0.0 % | ±0.0 % | +0.3 / −0.1 % | ±0.1 % | ±0.3 % | ±0.0 % | ±0.1 % |
@@ -99,7 +99,9 @@ levels' cost is not the chain's depth.
 Bit for bit with chain (every state word, `run.sh --cuda order=chain`): drive, tumble, wall,
 pile2, pile8, pile32, headon, side, bricks, rocks, barrier, truss, clash2, clash8, clash32,
 apart32, pile8_s, pole, wall_s, bricks_s, mountain20_t2, t7, t12, derby20_t2, t5. (One run
-flagged tumble +5.5 % with retries off; with retries it was +0.3 %: noise, no contact there.)
+flagged tumble +5.5 % with retries off; with retries it was +0.3 %: noise, no contact there.
+The final run, after the other options were removed, 5 rounds a row: every row bit for bit,
+pile32 71.98 against 75.58 ms (−4.8 %), every other row −0.6 to +0.3 %.)
 
 ## Physics evidence (CUDA, whole runs)
 
