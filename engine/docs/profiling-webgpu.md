@@ -152,6 +152,25 @@ under 5 Hz (throttled, about 1 Hz) but measures a visible page that is merely sl
 rate. A page error (for example `capacity overflow (flags 0x100)`) is shown beside the
 verdict, not hidden.
 
+First run (2026-12-01, M3 Max, Chrome, release web build, `--tag 20261201-release2`, GPU ms
+per step after an 8 s first-load window, 20 s measured):
+
+| Scenario (car) | Steps | Median | p99 | Max | Worst step |
+|---|---:|---:|---:|---:|---|
+| `ring-sedan` (authored) | 467 | 17.20 | 18.27 | 18.61 | rigid `step` 12.57 of it; a `capacity overflow (flags 0x100)` page error at step 924 |
+| `lab8-sedan` (authored) | 826 | 14.63 | 17.24 | 18.12 | `explicit_frame` 16.21 |
+| `lab8-gen` (generated) | 910 | 13.65 | 18.83 | 20.10 | `explicit_frame` 19.01 |
+| `lab20-gen` | 453 | 25.99 | 47.43 | 50.35 | `explicit_frame` 47.01 |
+| `lab32-gen` | 330 | 33.61 | 64.94 | 67.85 | `explicit_frame` 64.74 |
+| `derby8-gen` | 812 | 16.42 | 22.01 | 22.94 | `explicit_frame` 21.95 |
+| `derby32-gen` | 392 | 27.87 | 33.65 | 34.86 | `explicit_frame` 30.43 |
+
+Every row fails the 8 ms gate on its median, so the peak is not the first problem yet. The
+vehicle frame (`explicit_frame`) is the worst step's cost in every vehicle row. Two runs of
+the same page differ in their worst step (`lab8-sedan` 24.78 then 18.12 ms): one outlier
+spike, so judge the peak over repeated runs. `timing=step` does not split `explicit_frame`;
+use `timing=phases` for that.
+
 Limits to know: a step's GPU time arrives when the page polls, so its time index is the
 frame that received it (a frame or two late). `timing=step` times the whole step as passes
 per phase group; the phase split is whatever segments the World reports in that mode.
