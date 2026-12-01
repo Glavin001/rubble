@@ -555,6 +555,15 @@ fn watched(x: &crate::explicit_crush::BeamExt) -> [u32; WATCH_GROUPS] {
 }
 
 impl ExplicitBeams {
+    /// Beam `j`'s extension record `ext` (spec §16).
+    pub(crate) fn push_ext(&mut self, j: usize, ext: crate::explicit_crush::BeamExt) {
+        self.beam_ext.push(ext);
+        if self.ext_of.len() <= j {
+            self.ext_of.resize(j + 1, 0);
+        }
+        self.ext_of[j] = self.beam_ext.len() as u32;
+    }
+
     /// Whether collision triangle `t`'s kill list (spec §18; with detach conditions, a
     /// watcher beam in a slot, §18.5) holds with the beams `broken` reports: the one rule
     /// the CPU's pass, the debris labels and the diagnostics apply, as the kernels'
@@ -574,7 +583,7 @@ impl ExplicitBeams {
     /// are shared by equal conditions, sit on one node (they join nothing and carry no
     /// force) and come after every other beam. A condition entry that is a beam with no
     /// group gets a group of its own (it alone breaks with it, as before).
-    pub(crate) fn add_detach_watchers(&mut self) -> Result<(), String> {
+    pub(crate) fn add_detach_watchers(&mut self) {
         let mut next = self
             .beams
             .iter()
@@ -610,7 +619,7 @@ impl ExplicitBeams {
                 let w = match done.get(&key) {
                     Some(&w) => w,
                     None => {
-                        let w = self.watch_chain(node, gs, &mut next);
+                        let w = self.watch_chain(node, gs, false, &mut next);
                         done.insert(key, w);
                         w
                     }
@@ -622,20 +631,15 @@ impl ExplicitBeams {
             let slot = if finals.len() == 1 {
                 finals[0].0
             } else {
-                if finals.len() > WATCH_GROUPS {
-                    return Err(format!(
-                        "collision triangle {t}: {} detach conditions (at most {WATCH_GROUPS})",
-                        finals.len()
-                    ));
-                }
-                let mut key: Vec<u32> = finals.iter().map(|w| w.1).collect();
+                let gs: Vec<u32> = finals.iter().map(|w| w.1).collect();
+                let mut key = gs.clone();
                 key.insert(0, 0);
                 match done.get(&key) {
                     Some(&w) => w.0,
                     None => {
-                        let j = self.push_watcher(node, &key[1..], true, 0);
-                        done.insert(key, (j, 0));
-                        j
+                        let w = self.watch_chain(node, gs, true, &mut next);
+                        done.insert(key, w);
+                        w.0
                     }
                 }
             };
@@ -645,16 +649,23 @@ impl ExplicitBeams {
                 .expect("a free kill slot (conditions_of)");
             self.tri_breaks[t][free] = slot;
         }
-        Ok(())
     }
 
-    /// The watchers for one condition (all of `gs`): the last one's (beam, group).
-    fn watch_chain(&mut self, node: u32, mut gs: Vec<u32>, next: &mut u32) -> (u32, u32) {
+    /// The watchers for one condition (all of `gs`, or `any` of them): the last one's
+    /// (beam, group). Past [`WATCH_GROUPS`] the next watcher watches the last one's group
+    /// with the rest.
+    fn watch_chain(
+        &mut self,
+        node: u32,
+        mut gs: Vec<u32>,
+        any: bool,
+        next: &mut u32,
+    ) -> (u32, u32) {
         loop {
             let group = *next;
             *next += 1;
             let take = gs.len().min(WATCH_GROUPS);
-            let j = self.push_watcher(node, &gs[..take], false, group);
+            let j = self.push_watcher(node, &gs[..take], any, group);
             if take == gs.len() {
                 return (j, group);
             }

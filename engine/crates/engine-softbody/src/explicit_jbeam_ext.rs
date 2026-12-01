@@ -735,14 +735,6 @@ impl ExplicitBeams {
         self.push_ext(j, ext);
     }
 
-    pub(crate) fn push_ext(&mut self, j: usize, ext: BeamExt) {
-        self.beam_ext.push(ext);
-        if self.ext_of.len() <= j {
-            self.ext_of.resize(j + 1, 0);
-        }
-        self.ext_of[j] = self.beam_ext.len() as u32;
-    }
-
     /// The desc's LBEAMs (spec §24): id1, id2, vertex id3.
     pub(crate) fn add_lbeams(&mut self, desc: &SoftVehicleDesc) {
         for e in desc
@@ -1026,6 +1018,7 @@ impl ExplicitBeams {
             self.tri_dead = vec![false; lists.len()];
             self.tri_breaks = lists;
         }
+        self.add_detach_watchers();
     }
 
     /// Break lists for a `.truck` vehicle's collision triangles that break

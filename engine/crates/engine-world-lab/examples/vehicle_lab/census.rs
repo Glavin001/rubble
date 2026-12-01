@@ -332,7 +332,19 @@ pub(super) fn print_beams(s: &ExplicitBeams, list: &str) {
     }
 }
 
-/// `TRI_SPAN_EVERY=S` (seconds) in a run: one line every S simulated seconds, the live
+/// Each window's hooks in the GPU run: `RUBBLE_KERNEL_REPLAY_AT=N`, the rigid step's kernels
+/// timed alone, once (docs/profiling-webgpu.md); `TRI_SPAN_EVERY=N`, every N windows the
+/// live triangles' stretch ([`tri_span_line`]).
+pub(super) fn window_hooks(world: &mut World, k: u64, t: f64, template: &ExplicitBeams) {
+    engine_webgpu::replay::env_hook(world.sim_mut());
+    let every: u64 = std::env::var("TRI_SPAN_EVERY").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+    if every > 0 && k % every == 0 {
+        let x = world.explicit_vehicles().expect("vehicles");
+        println!("  t {t:5.1}: {}", tri_span_line(template, &x.positions(), &x.beams()));
+    }
+}
+
+/// `TRI_SPAN_EVERY=N` (windows) in a run: one line every N windows, the live
 /// collision triangles' stretch (`docs/measurements/ghost-triangles.md`): over every car,
 /// the longest live triangle edge, the live triangles whose longest edge is past twice its
 /// spawn length (a detector, not a rule), the worst car, and the (triangle, other car's

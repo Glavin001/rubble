@@ -557,7 +557,7 @@ pub struct JbeamDb {
 }
 
 #[derive(Clone, Debug)]
-struct Placed {
+pub(crate) struct Placed {
     name: String,
     offset: [Value; 3],
     moved: [Value; 3],
@@ -810,7 +810,7 @@ fn resolve(v: &Value, vars: &HashMap<String, f64>) -> Option<Value> {
     }
 }
 
-fn as_f32(v: &Value) -> Option<f32> {
+pub(crate) fn as_f32(v: &Value) -> Option<f32> {
     v.as_f64().map(|x| {
         if x >= f32::MAX as f64 {
             f32::INFINITY
@@ -824,7 +824,7 @@ fn as_f32(v: &Value) -> Option<f32> {
 
 /// Rows of one section across the assembled parts: each row's fields by header
 /// name, merged over the modifiers in effect (and part-level defaults).
-fn expand(
+pub(crate) fn expand(
     db: &JbeamDb,
     parts: &[Placed],
     section: &str,
@@ -962,20 +962,6 @@ pub fn to_rubble(p: [f32; 3]) -> [f32; 3] {
     [p[0], p[2], -p[1]]
 }
 
-/// A triangle row's aerodynamic fields [T]: `dragCoef` (default 100), `liftCoef`
-/// (default `dragCoef`), `stallAngle` (default 0.58 rad), `skinDragCoef` (default 0).
-fn tri_aero(f: &Map<String, Value>) -> [f32; 4] {
-    let g = |k: &str| f.get(k).and_then(as_f32);
-    let drag = g("dragCoef").unwrap_or(100.0).max(0.0);
-    [
-        drag,
-        // Negative: the lift reversed (spoilers' downforce).
-        g("liftCoef").unwrap_or(drag),
-        g("stallAngle").unwrap_or(0.58).clamp(0.0, std::f32::consts::FRAC_PI_2),
-        g("skinDragCoef").unwrap_or(0.0).max(0.0),
-    ]
-}
-
 /// The node couplers coupled at spawn, and notes on the others.
 struct NodeCouplers {
     couplers: Vec<SoftCoupler>,
@@ -1107,26 +1093,6 @@ fn node_couplers(
         ));
     }
     out
-}
-
-/// A triangle's `externalCollisionBias` (m, ≥ 0).
-fn tri_bias(f: &Map<String, Value>) -> f32 {
-    f.get("externalCollisionBias")
-        .and_then(as_f32)
-        .filter(|b| b.is_finite())
-        .unwrap_or(0.0)
-        .max(0.0)
-}
-
-/// A triangle's `breakGroup` (a string, or a table of them: the first) as the
-/// beams' group index; 0 when no beam has that group.
-fn tri_group(f: &Map<String, Value>, groups: &HashMap<String, u32>) -> u32 {
-    let name = match f.get("breakGroup") {
-        Some(Value::String(s)) => Some(s.as_str()),
-        Some(Value::Array(a)) => a.first().and_then(Value::as_str),
-        _ => None,
-    };
-    name.and_then(|n| groups.get(n).copied()).unwrap_or(0)
 }
 
 /// Read a BeamNG vehicle laid out as `<vehicles>/<name>/**.jbeam` plus the shared
@@ -1859,54 +1825,7 @@ pub fn load_jbeam(files: &[(&str, &str)], config: Option<&str>) -> Result<SoftVe
         desc.warnings.push(format!("{n} beams: {key}"));
     }
 
-    // Triangles and quads.
-    for (_, f) in expand(&db, &parts, "triangles", &vars) {
-        let (Some(a), Some(b), Some(c)) = (node(&f, "id1"), node(&f, "id2"), node(&f, "id3"))
-        else {
-            continue;
-        };
-        let collision = f
-            .get("triangleType")
-            .and_then(Value::as_str)
-            .is_none_or(|t| !t.contains("NONCOLLIDABLE"));
-        let detach = crate::explicit_tri_detach::parse(&f, &groups, &desc.nodes, &desc.beams, &mut desc.tri_detach_sets)?;
-        desc.triangles.push(SoftTriangle {
-            nodes: [a, b, c],
-            collision,
-            bias: tri_bias(&f),
-            break_group: tri_group(&f, &groups),
-            break_sides: 7,
-            aero: tri_aero(&f),
-            detach,
-        });
-    }
-    for (_, f) in expand(&db, &parts, "quads", &vars) {
-        let (Some(a), Some(b), Some(c), Some(d)) = (
-            node(&f, "id1"),
-            node(&f, "id2"),
-            node(&f, "id3"),
-            node(&f, "id4"),
-        ) else {
-            continue;
-        };
-        let collision = f
-            .get("triangleType")
-            .and_then(Value::as_str)
-            .is_none_or(|t| !t.contains("NONCOLLIDABLE"));
-        let (bias, break_group) = (tri_bias(&f), tri_group(&f, &groups));
-        let detach = crate::explicit_tri_detach::parse(&f, &groups, &desc.nodes, &desc.beams, &mut desc.tri_detach_sets)?;
-        for nodes in [[a, b, c], [a, c, d]] {
-            desc.triangles.push(SoftTriangle {
-                nodes,
-                collision,
-                bias,
-                break_group,
-                break_sides: 7,
-                aero: tri_aero(&f),
-                detach,
-            });
-        }
-    }
+    crate::jbeam_triangles::read(&db, &parts, &vars, &ids, &groups, &mut desc)?;
 
     // Powertrain: wheels connected (through any chain) to an engine or motor are driven.
     let mut device_input: HashMap<String, (String, String)> = HashMap::new();

@@ -206,6 +206,172 @@ fn detach_of(car: &Car, files: &[(String, String)]) -> Result<Detach, String> {
     Ok(out)
 }
 
+/// A part's (or definition part's) beam rows: the defined beams with their own values,
+/// the gapped stops, the clips, the census beams.
+fn beam_rows(car: &Car, part: Part, sub: Option<&str>, deform_groups: &[(String, Vec<usize>, f32)]) -> Vec<Value> {
+    let n = |i: usize| car.nodes[i].name.clone();
+    let mut brows = Vec::new();
+    let mut list: Vec<usize> = (0..car.beams.len())
+        .filter(|&j| car.beams[j].part == part && car.beams[j].sub.as_deref() == sub)
+        .collect();
+    list.sort_by_key(|&j| (car.beams[j].role, car.beams[j].break_group.clone()));
+    for j in list {
+        let b = &car.beams[j];
+        let sp = b.role.spec(b.part);
+        let mut o = Map::new();
+        if let Some(f) = car.fixed.get(&j) {
+            // A defined beam: its own values and kind.
+            use super::build::FixedKind;
+            o.insert(
+                "beamType".into(),
+                json!(match f.kind {
+                    FixedKind::Normal => "|NORMAL",
+                    FixedKind::Support => "|SUPPORT",
+                    FixedKind::Bounded { .. } => "|BOUNDED",
+                }),
+            );
+            o.insert("beamSpring".into(), num(b.k));
+            o.insert("beamDamp".into(), num(b.c));
+            o.insert("beamDeform".into(), num(b.deform));
+            o.insert("beamStrength".into(), num(b.strength));
+            match f.kind {
+                FixedKind::Normal => {}
+                FixedKind::Support => {
+                    o.insert("beamLongBound".into(), json!(100.0));
+                }
+                FixedKind::Bounded {
+                    travel,
+                    limit_k,
+                    limit_c,
+                } => {
+                    o.insert("beamShortBound".into(), num(travel));
+                    o.insert("beamLongBound".into(), num(travel));
+                    o.insert("beamLimitSpring".into(), num(limit_k));
+                    o.insert("beamLimitDamp".into(), num(limit_c));
+                    o.insert("boundZone".into(), json!(0.02));
+                }
+            }
+            if f.limit_expansion > 0.0 {
+                o.insert("deformLimitExpansion".into(), num(f.limit_expansion));
+            }
+            if let Some(&(dl, ls)) = car.fixed_limits.get(&j) { o.insert("deformLimit".into(), json!(dl)); o.insert("deformLimitStress".into(), num(ls)); }
+            if let Some(keys) = car.crush_keys.get(&j) { o.extend(keys.clone()); }
+            if let Some(pc) = car.precomp.get(&j) {
+                o.insert("beamPrecompression".into(), json!((*pc as f64 * 1e6).round() / 1e6));
+            }
+            o.insert(
+                "breakGroup".into(),
+                json!(b.break_group.clone().unwrap_or_default()),
+            );
+            if let Some((g, ratio)) = &f.deform_group {
+                o.insert("deformGroup".into(), json!(g));
+                o.insert("deformationTriggerRatio".into(), json!(ratio));
+            }
+            brows.push(json!([n(b.a), n(b.b), Value::Object(o)]));
+            continue;
+        }
+        o.insert(
+            "beamType".into(),
+            json!(if sp.support { "|SUPPORT" } else { "|NORMAL" }),
+        );
+        if b.role == Role::Stop && car.stops_in_bound {
+            // A gapped stop: a push-only spring whose rest length is the
+            // length it engages at (its force rises from zero there), at
+            // the spring the step's bound left it; it lets go once
+            // stretched to twice its length (the parts have separated).
+            let l = car.nodes[b.a].p.distance(car.nodes[b.b].p);
+            let close = std::env::var("GEN3_STOP_CLOSE")
+                .ok()
+                .and_then(|v| v.parse::<f32>().ok())
+                .or_else(|| car.stop_close.get(&j).copied())
+                .unwrap_or(l - STOP_LEFT);
+            let ratio = (close / l).clamp(0.05, 0.95);
+            let mut s = Map::new();
+            s.insert("beamType".into(), json!("|SUPPORT"));
+            s.insert("beamSpring".into(), num(b.k));
+            s.insert("beamDamp".into(), num(STOP_DAMP * (b.k / STOP_SPRING).sqrt()));
+            s.insert(
+                "beamPrecompression".into(),
+                json!(((1.0 - ratio) as f64 * 1e6).round() / 1e6),
+            );
+            s.insert("beamLongBound".into(), json!(1.0));
+            s.insert("beamDeform".into(), json!("FLT_MAX"));
+            s.insert("beamStrength".into(), json!("FLT_MAX"));
+            s.insert("breakGroup".into(), json!(""));
+            brows.push(json!([n(b.a), n(b.b), Value::Object(s)]));
+            continue;
+        }
+        if b.role == Role::Stop {
+            // A gapped stop (spec §5): free until it has shortened to
+            // STOP_LEFT of its length, then the limit spring.
+            let l = car.nodes[b.a].p.distance(car.nodes[b.b].p);
+            let mut s = Map::new();
+            s.insert("beamType".into(), json!("|BOUNDED"));
+            s.insert("beamSpring".into(), json!(0));
+            s.insert("beamDamp".into(), json!(0));
+            let ks = env_f("GEN3_STOP_SPRING", STOP_SPRING);
+            s.insert("beamLimitSpring".into(), json!(ks));
+            s.insert(
+                "beamLimitDamp".into(),
+                json!(STOP_DAMP * (ks / STOP_SPRING).sqrt()),
+            );
+            // `GEN3_STOP_CLOSE`: engage after this much closure instead.
+            let close = std::env::var("GEN3_STOP_CLOSE")
+                .ok()
+                .and_then(|v| v.parse::<f32>().ok())
+                .or_else(|| car.stop_close.get(&j).copied())
+                .unwrap_or(l - STOP_LEFT);
+            s.insert("beamShortBound".into(), num((close / l).max(0.05)));
+            s.insert("beamLongBound".into(), json!(100.0));
+            s.insert("boundZone".into(), json!(0.02));
+            s.insert("beamStrength".into(), json!("FLT_MAX"));
+            s.insert("breakGroup".into(), json!(""));
+            brows.push(json!([n(b.a), n(b.b), Value::Object(s)]));
+            continue;
+        }
+        if b.role == Role::Clip {
+            // ANISOTROPIC (spec §20): soft while compressed, the bolt in
+            // tension.
+            o.insert("beamType".into(), json!("|ANISOTROPIC"));
+            o.insert("beamSpring".into(), num(b.k * CLIP_COMPRESSION));
+            o.insert("beamDamp".into(), num(b.c * CLIP_COMPRESSION.sqrt()));
+            o.insert("springExpansion".into(), num(b.k));
+            o.insert("dampExpansion".into(), num(b.c));
+        } else {
+            o.insert("beamSpring".into(), num(b.k));
+            o.insert("beamDamp".into(), num(b.c));
+        }
+        o.insert("beamDeform".into(), num(b.deform));
+        o.insert("beamStrength".into(), num(b.strength));
+        if b.deform_limit > 0.0 {
+            o.insert("deformLimit".into(), json!(b.deform_limit));
+        }
+        if sp.limit_expansion {
+            o.insert("deformLimitExpansion".into(), json!(1.2));
+        }
+        if sp.support {
+            o.insert("beamLongBound".into(), json!(100.0));
+        }
+        if let Some(pc) = car.precomp.get(&j) {
+            o.insert("beamPrecompression".into(), json!((*pc as f64 * 1e6).round() / 1e6));
+        }
+        o.insert(
+            "breakGroup".into(),
+            json!(b.break_group.clone().unwrap_or_default()),
+        );
+        let dg: Vec<&(String, Vec<usize>, f32)> = deform_groups
+            .iter()
+            .filter(|(_, ns, _)| ns.contains(&b.a) && ns.contains(&b.b))
+            .collect();
+        if let Some((g, _, ratio)) = dg.first() {
+            o.insert("deformGroup".into(), json!(g));
+            o.insert("deformationTriggerRatio".into(), json!(ratio));
+        }
+        brows.push(json!([n(b.a), n(b.b), Value::Object(o)]));
+    }
+    brows
+}
+
 /// A part's (or definition part's) collision triangle rows with their modifiers: break
 /// groups, air, detach conditions.
 fn triangle_rows(car: &Car, part: Part, sub: Option<&str>, detach: &Detach) -> Vec<Value> {
@@ -343,165 +509,7 @@ fn jbeam_files_with(
             rows(json!(["id", "posX", "posY", "posZ"]), nrows)
         ));
         // Beams.
-        let mut brows = Vec::new();
-        let mut list: Vec<usize> = (0..car.beams.len())
-            .filter(|&j| car.beams[j].part == part && car.beams[j].sub.as_deref() == sub)
-            .collect();
-        list.sort_by_key(|&j| (car.beams[j].role, car.beams[j].break_group.clone()));
-        for j in list {
-            let b = &car.beams[j];
-            let sp = b.role.spec(b.part);
-            let mut o = Map::new();
-            if let Some(f) = car.fixed.get(&j) {
-                // A defined beam: its own values and kind.
-                use super::build::FixedKind;
-                o.insert(
-                    "beamType".into(),
-                    json!(match f.kind {
-                        FixedKind::Normal => "|NORMAL",
-                        FixedKind::Support => "|SUPPORT",
-                        FixedKind::Bounded { .. } => "|BOUNDED",
-                    }),
-                );
-                o.insert("beamSpring".into(), num(b.k));
-                o.insert("beamDamp".into(), num(b.c));
-                o.insert("beamDeform".into(), num(b.deform));
-                o.insert("beamStrength".into(), num(b.strength));
-                match f.kind {
-                    FixedKind::Normal => {}
-                    FixedKind::Support => {
-                        o.insert("beamLongBound".into(), json!(100.0));
-                    }
-                    FixedKind::Bounded {
-                        travel,
-                        limit_k,
-                        limit_c,
-                    } => {
-                        o.insert("beamShortBound".into(), num(travel));
-                        o.insert("beamLongBound".into(), num(travel));
-                        o.insert("beamLimitSpring".into(), num(limit_k));
-                        o.insert("beamLimitDamp".into(), num(limit_c));
-                        o.insert("boundZone".into(), json!(0.02));
-                    }
-                }
-                if f.limit_expansion > 0.0 {
-                    o.insert("deformLimitExpansion".into(), num(f.limit_expansion));
-                }
-                if let Some(&(dl, ls)) = car.fixed_limits.get(&j) { o.insert("deformLimit".into(), json!(dl)); o.insert("deformLimitStress".into(), num(ls)); }
-                if let Some(keys) = car.crush_keys.get(&j) { o.extend(keys.clone()); }
-                if let Some(pc) = car.precomp.get(&j) {
-                    o.insert("beamPrecompression".into(), json!((*pc as f64 * 1e6).round() / 1e6));
-                }
-                o.insert(
-                    "breakGroup".into(),
-                    json!(b.break_group.clone().unwrap_or_default()),
-                );
-                if let Some((g, ratio)) = &f.deform_group {
-                    o.insert("deformGroup".into(), json!(g));
-                    o.insert("deformationTriggerRatio".into(), json!(ratio));
-                }
-                brows.push(json!([n(b.a), n(b.b), Value::Object(o)]));
-                continue;
-            }
-            o.insert(
-                "beamType".into(),
-                json!(if sp.support { "|SUPPORT" } else { "|NORMAL" }),
-            );
-            if b.role == Role::Stop && car.stops_in_bound {
-                // A gapped stop: a push-only spring whose rest length is the
-                // length it engages at (its force rises from zero there), at
-                // the spring the step's bound left it; it lets go once
-                // stretched to twice its length (the parts have separated).
-                let l = car.nodes[b.a].p.distance(car.nodes[b.b].p);
-                let close = std::env::var("GEN3_STOP_CLOSE")
-                    .ok()
-                    .and_then(|v| v.parse::<f32>().ok())
-                    .or_else(|| car.stop_close.get(&j).copied())
-                    .unwrap_or(l - STOP_LEFT);
-                let ratio = (close / l).clamp(0.05, 0.95);
-                let mut s = Map::new();
-                s.insert("beamType".into(), json!("|SUPPORT"));
-                s.insert("beamSpring".into(), num(b.k));
-                s.insert("beamDamp".into(), num(STOP_DAMP * (b.k / STOP_SPRING).sqrt()));
-                s.insert(
-                    "beamPrecompression".into(),
-                    json!(((1.0 - ratio) as f64 * 1e6).round() / 1e6),
-                );
-                s.insert("beamLongBound".into(), json!(1.0));
-                s.insert("beamDeform".into(), json!("FLT_MAX"));
-                s.insert("beamStrength".into(), json!("FLT_MAX"));
-                s.insert("breakGroup".into(), json!(""));
-                brows.push(json!([n(b.a), n(b.b), Value::Object(s)]));
-                continue;
-            }
-            if b.role == Role::Stop {
-                // A gapped stop (spec §5): free until it has shortened to
-                // STOP_LEFT of its length, then the limit spring.
-                let l = car.nodes[b.a].p.distance(car.nodes[b.b].p);
-                let mut s = Map::new();
-                s.insert("beamType".into(), json!("|BOUNDED"));
-                s.insert("beamSpring".into(), json!(0));
-                s.insert("beamDamp".into(), json!(0));
-                let ks = env_f("GEN3_STOP_SPRING", STOP_SPRING);
-                s.insert("beamLimitSpring".into(), json!(ks));
-                s.insert(
-                    "beamLimitDamp".into(),
-                    json!(STOP_DAMP * (ks / STOP_SPRING).sqrt()),
-                );
-                // `GEN3_STOP_CLOSE`: engage after this much closure instead.
-                let close = std::env::var("GEN3_STOP_CLOSE")
-                    .ok()
-                    .and_then(|v| v.parse::<f32>().ok())
-                    .or_else(|| car.stop_close.get(&j).copied())
-                    .unwrap_or(l - STOP_LEFT);
-                s.insert("beamShortBound".into(), num((close / l).max(0.05)));
-                s.insert("beamLongBound".into(), json!(100.0));
-                s.insert("boundZone".into(), json!(0.02));
-                s.insert("beamStrength".into(), json!("FLT_MAX"));
-                s.insert("breakGroup".into(), json!(""));
-                brows.push(json!([n(b.a), n(b.b), Value::Object(s)]));
-                continue;
-            }
-            if b.role == Role::Clip {
-                // ANISOTROPIC (spec §20): soft while compressed, the bolt in
-                // tension.
-                o.insert("beamType".into(), json!("|ANISOTROPIC"));
-                o.insert("beamSpring".into(), num(b.k * CLIP_COMPRESSION));
-                o.insert("beamDamp".into(), num(b.c * CLIP_COMPRESSION.sqrt()));
-                o.insert("springExpansion".into(), num(b.k));
-                o.insert("dampExpansion".into(), num(b.c));
-            } else {
-                o.insert("beamSpring".into(), num(b.k));
-                o.insert("beamDamp".into(), num(b.c));
-            }
-            o.insert("beamDeform".into(), num(b.deform));
-            o.insert("beamStrength".into(), num(b.strength));
-            if b.deform_limit > 0.0 {
-                o.insert("deformLimit".into(), json!(b.deform_limit));
-            }
-            if sp.limit_expansion {
-                o.insert("deformLimitExpansion".into(), json!(1.2));
-            }
-            if sp.support {
-                o.insert("beamLongBound".into(), json!(100.0));
-            }
-            if let Some(pc) = car.precomp.get(&j) {
-                o.insert("beamPrecompression".into(), json!((*pc as f64 * 1e6).round() / 1e6));
-            }
-            o.insert(
-                "breakGroup".into(),
-                json!(b.break_group.clone().unwrap_or_default()),
-            );
-            let dg: Vec<&(String, Vec<usize>, f32)> = deform_groups
-                .iter()
-                .filter(|(_, ns, _)| ns.contains(&b.a) && ns.contains(&b.b))
-                .collect();
-            if let Some((g, _, ratio)) = dg.first() {
-                o.insert("deformGroup".into(), json!(g));
-                o.insert("deformationTriggerRatio".into(), json!(ratio));
-            }
-            brows.push(json!([n(b.a), n(b.b), Value::Object(o)]));
-        }
+        let brows = beam_rows(car, part, sub, deform_groups);
         sec.push(format!(
             "    \"beams\": {}",
             rows(json!(["id1:", "id2:"]), brows)

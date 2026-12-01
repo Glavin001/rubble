@@ -3005,7 +3005,6 @@ impl ExplicitBeams {
         // NONCOLLIDABLE triangles: anti-clip only (§36), after the collision ones.
         s.add_anti_only_triangles(desc);
         s.add_triangle_breaks(desc, &mut warnings);
-        s.add_detach_watchers()?;
         if s.settings.drag {
             // JBeam mode's air drag is the triangles' (spec §31), not the nodes'.
             s.add_triangle_aero(desc);
@@ -4188,9 +4187,7 @@ impl ExplicitBeams {
         }
         std::mem::swap(&mut self.groups_last, &mut self.groups_now);
         self.groups_now.clear();
-        if !self.tri_breaks.is_empty() {
-            self.triangle_breaks();
-        }
+        self.triangle_breaks();
         let fire = self
             .contact_force
             .as_ref()
