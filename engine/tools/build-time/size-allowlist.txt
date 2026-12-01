@@ -2,7 +2,7 @@
 # Slang; about 500 the target) when the limit was set, each with the most lines it may have.
 # They may shrink (check.py --shrink lowers the numbers), not grow: split a
 # file instead, or raise its line in the same change, where review sees it.
-crates/engine-cuda/src/explicit.rs 1092
+crates/engine-cuda/src/explicit.rs 1103
 crates/engine-cuda/src/lib.rs 1082
 crates/engine-exec/src/explicit_plan.rs 3911
 crates/engine-exec/src/explicit_plan/schedule.rs 1404

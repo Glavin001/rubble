@@ -54,7 +54,11 @@ struct Fleet {
 fn fleet(x: &mut CudaExplicitBeams) -> anyhow::Result<Fleet> {
     let lay = x.layout().clone();
     let st = x.download_words(plan::BIND_STATIC)?;
-    let nodes: Vec<f32> = x.download_words(plan::BIND_NODES)?.into_iter().map(f32::from_bits).collect();
+    let nodes: Vec<f32> = x
+        .download_words(plan::BIND_NODES)?
+        .into_iter()
+        .map(f32::from_bits)
+        .collect();
     let tri_base = lay.words[4] as usize;
     let mut tris = Vec::new();
     let mut edges = Vec::new();
@@ -66,7 +70,11 @@ fn fleet(x: &mut CudaExplicitBeams) -> anyhow::Result<Fleet> {
         let mut e = std::collections::BTreeSet::new();
         for k in 0..s.tris as usize {
             let r = (tri_base + off + k) * 4;
-            let tn = [st[r] as usize - n0, st[r + 1] as usize - n0, st[r + 2] as usize - n0];
+            let tn = [
+                st[r] as usize - n0,
+                st[r + 1] as usize - n0,
+                st[r + 2] as usize - n0,
+            ];
             if tn.iter().any(|&i| i >= s.nodes as usize) {
                 continue;
             }
@@ -77,7 +85,11 @@ fn fleet(x: &mut CudaExplicitBeams) -> anyhow::Result<Fleet> {
         }
         tris.push(t);
         edges.push(e.into_iter().collect());
-        mass.push((0..s.nodes as usize).map(|i| nodes[(n0 + i) * 12 + 3]).collect());
+        mass.push(
+            (0..s.nodes as usize)
+                .map(|i| nodes[(n0 + i) * 12 + 3])
+                .collect(),
+        );
     }
     Ok(Fleet { tris, edges, mass })
 }
@@ -107,7 +119,10 @@ fn seg_tri(p0: Vec3, p1: Vec3, a: Vec3, b: Vec3, c: Vec3) -> bool {
 }
 
 fn bbox(p: &[Vec3]) -> (Vec3, Vec3) {
-    p.iter().fold((Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)), |(lo, hi), q| (lo.min(*q), hi.max(*q)))
+    p.iter().fold(
+        (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)),
+        |(lo, hi), q| (lo.min(*q), hi.max(*q)),
+    )
 }
 
 /// Every (edge of car a, triangle of car b) crossing, a ≠ b.
@@ -161,7 +176,10 @@ fn levels(x: &mut CudaExplicitBeams) -> anyhow::Result<(u32, usize)> {
     let next = x.download_words(plan::BIND_NEXT)?;
     let (nv, pair_cap) = (w[1] as usize, w[49] as usize);
     let at = w[plan::W_VV_FLEET_NEXT] as usize + (nv + 1) + 6 * pair_cap + 5 * (nv + 1);
-    let lv: Vec<(u32, u32)> = (0..nv).map(|v| (next[at + 2 * nv + v], next[at + 5 * nv + v])).filter(|&(h, l)| h > 0 && l > 0).collect();
+    let lv: Vec<(u32, u32)> = (0..nv)
+        .map(|v| (next[at + 2 * nv + v], next[at + 5 * nv + v]))
+        .filter(|&(h, l)| h > 0 && l > 0)
+        .collect();
     Ok((lv.iter().map(|p| p.1).max().unwrap_or(0), lv.len()))
 }
 
@@ -186,7 +204,8 @@ fn sample(x: &mut CudaExplicitBeams, f: &Fleet, with_cross: bool) -> anyhow::Res
         s.com.push(c / m.max(1e-9));
         s.car_v.push(mv / m.max(1e-9));
         s.car_ke.push(ke);
-        s.car_broken.push(beams[v].iter().filter(|b| b.broken).count());
+        s.car_broken
+            .push(beams[v].iter().filter(|b| b.broken).count());
         s.broken += beams[v].iter().filter(|b| b.broken).count();
         s.bent += beams[v].iter().filter(|b| b.bent()).count();
     }
@@ -208,12 +227,22 @@ fn sample(x: &mut CudaExplicitBeams, f: &Fleet, with_cross: bool) -> anyhow::Res
 /// impulse changes the kinetic energy by, the other forces as they are).
 /// Exact sums: momentum conserved means net 0 to the fixed point's rounding. Leaves the
 /// state as it was.
-fn ledger(x: &mut CudaExplicitBeams, f: &Fleet, order: u32, perf: u32) -> anyhow::Result<(f64, f64, f64, f64)> {
+fn ledger(
+    x: &mut CudaExplicitBeams,
+    f: &Fleet,
+    order: u32,
+    perf: u32,
+) -> anyhow::Result<(f64, f64, f64, f64)> {
     const FIXED: f64 = 32.0;
     let dt = f64::from(engine_softbody::explicit_beams::STEP);
     let snap = x.snapshot()?;
     let lay = x.layout().clone();
-    let total = lay.spans.iter().map(|s| (s.node_off + s.nodes) as usize).max().unwrap_or(0);
+    let total = lay
+        .spans
+        .iter()
+        .map(|s| (s.node_off + s.nodes) as usize)
+        .max()
+        .unwrap_or(0);
     let one = |x: &mut CudaExplicitBeams, on: bool, steps: u32| -> anyhow::Result<Vec<u32>> {
         x.restore(&snap)?;
         x.planner_mut().set_perf_flags(perf);
@@ -265,16 +294,33 @@ fn ledger(x: &mut CudaExplicitBeams, f: &Fleet, order: u32, perf: u32) -> anyhow
 pub fn run() -> anyhow::Result<()> {
     let file = arg("--fixture").ok_or_else(|| anyhow::anyhow!("--fixture FILE"))?;
     let switch = arg("--ab-switch").unwrap_or_default();
-    let spec = switch.strip_prefix("order=").unwrap_or("colour").to_string();
-    let order = plan::contact_order_from(&spec).ok_or_else(|| anyhow::anyhow!("--ab-switch order={spec}: none"))?;
-    let frames: u32 = arg("--ev-frames").and_then(|v| v.parse().ok()).unwrap_or(120);
-    let every: u32 = arg("--ev-every").and_then(|v| v.parse().ok()).unwrap_or(10).max(1);
+    let spec = switch
+        .strip_prefix("order=")
+        .unwrap_or("colour")
+        .to_string();
+    let order = plan::contact_order_from(&spec)
+        .ok_or_else(|| anyhow::anyhow!("--ab-switch order={spec}: none"))?;
+    let frames: u32 = arg("--ev-frames")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(120);
+    let every: u32 = arg("--ev-every")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(10)
+        .max(1);
     let steps: u32 = arg("--steps").and_then(|v| v.parse().ok()).unwrap_or(34);
-    let nudge_mm: f32 = arg("--nudge-mm").and_then(|v| v.parse().ok()).unwrap_or(0.02);
-    let cross_every: u32 = arg("--cross-every").and_then(|v| v.parse().ok()).unwrap_or(1).max(1);
-    let p = Portable::from_bytes(&std::fs::read(&file)?).map_err(|e| anyhow::anyhow!("{file}: {e}"))?;
+    let nudge_mm: f32 = arg("--nudge-mm")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0.02);
+    let cross_every: u32 = arg("--cross-every")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1)
+        .max(1);
+    let p =
+        Portable::from_bytes(&std::fs::read(&file)?).map_err(|e| anyhow::anyhow!("{file}: {e}"))?;
     let mut x = CudaExplicitBeams::from_portable(&p)?;
-    let perf_both: u32 = arg("--perf-both").and_then(|v| v.parse().ok()).unwrap_or(plan::PERF_LEVELS_ONCE | plan::PERF_LEVELS_ONCE_OFFSETS);
+    let perf_both: u32 = arg("--perf-both")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(plan::PERF_LEVELS_ONCE | plan::PERF_LEVELS_ONCE_OFFSETS);
     let perf = x.planner_mut().perf_flags() | perf_both;
     let f = fleet(&mut x)?;
     let snap = x.snapshot()?;
@@ -292,123 +338,210 @@ pub fn run() -> anyhow::Result<()> {
     for (name, o) in [("ref", 0u32), ("opt", order)] {
         runs.push((name.to_string(), o, None));
         for k in 1..=nudges {
-            runs.push((format!("{name}~{k}"), o, Some(k % p.header.layout.spans.len())));
+            runs.push((
+                format!("{name}~{k}"),
+                o,
+                Some(k % p.header.layout.spans.len()),
+            ));
         }
-    }
-    struct Sum {
-        name: String,
-        samples: Vec<Sample>,
-        cross_mean: f64,
-        cross_max: usize,
-        work_sum: f64,
-        work_max: f64,
-        created: usize,
-        net_rel_max: f64,
-        levels_mean: f64,
-        levels_max: u32,
     }
     let mut all: Vec<Sum> = Vec::new();
     for (name, o, nudge) in runs {
-        x.restore(&snap)?;
-        if let Some(k) = nudge {
-            let mut n: CudaSnapshot = x.snapshot()?;
-            n.nudge_node(p.header.layout.spans[k].node_off as usize, Vec3::Y * nudge_mm * 1e-3);
-            x.restore(&n)?;
-        }
-        x.planner_mut().set_perf_flags(perf);
-        x.planner_mut().set_contact_order(o);
-        let mut out = Vec::new();
-        let (mut work_sum, mut work_max, mut net_rel_max, mut created) = (0.0, f64::MIN, 0.0f64, 0usize);
-        let t0 = std::time::Instant::now();
-        let mut tops: Vec<u32> = Vec::new();
-        for fr in 0..=frames {
-            if fr % every == 0 || fr == frames {
-                let k = fr / every;
-                let smp = sample(&mut x, &f, k % cross_every == 0 || fr == frames)?;
-                let (net, gross, ang, work) = ledger(&mut x, &f, o, perf)?;
-                x.planner_mut().set_perf_flags(perf);
-                x.planner_mut().set_contact_order(o);
-                work_sum += work;
-                work_max = work_max.max(work);
-                if gross > 1.0 {
-                    net_rel_max = net_rel_max.max(net / gross);
-                }
-                if work > 1e-3 {
-                    created += 1;
-                }
-                let top_eff = if o & 7 == plan::CONTACT_ORDER_CAP { smp.top.min(o >> 3) } else { smp.top };
-                if verbose || nudge.is_none() {
-                    println!(
-                        "EV {name} frame {fr} t {:.3}: KE {:.1} J, KE+PE {:.1} J, |P| {:.1} Ns, broken {}, bent {}, crossings {}, levels {} (owners {}); substep contact: net {net:.2e} of gross {gross:.3e} Ns, angular {ang:.2e} Nms, work {work:+.3} J",
-                        p.header.t + f64::from(fr * steps) / 2040.0,
-                        smp.ke,
-                        smp.ke + smp.pe,
-                        smp.p.length(),
-                        smp.broken,
-                        smp.bent,
-                        smp.cross,
-                        top_eff,
-                        smp.owners
-                    );
-                }
-                tops.push(top_eff);
-                out.push(smp);
-            }
-            if fr < frames {
-                x.frame(steps)?;
-            }
-        }
-        x.wait()?;
-        let later = &out[1.min(out.len() - 1)..];
-        let cross_mean = later.iter().map(|s| s.cross as f64).sum::<f64>() / later.len() as f64;
-        let cross_max = later.iter().map(|s| s.cross).max().unwrap_or(0);
-        let busy: Vec<u32> = tops.iter().copied().filter(|&t| t > 0).collect();
-        let levels_mean = busy.iter().map(|&t| f64::from(t)).sum::<f64>() / busy.len().max(1) as f64;
-        let levels_max = tops.iter().copied().max().unwrap_or(0);
-        let last = out.last().unwrap();
-        if last.car_v.len() <= 4 {
-            // (Small scenes: each car's outcome; a symmetric head-on's two cars mirror each
-            // other in physics, whatever order the hits are applied in.)
-            for (k, v) in last.car_v.iter().enumerate() {
-                println!(
-                    "EV car {name} {k}: centre velocity ({:+.3}, {:+.3}, {:+.3}) m/s, KE {:.0} J, broken {}",
-                    v.x, v.y, v.z, last.car_ke[k], last.car_broken[k]
-                );
-            }
-        }
-        println!(
-            "EV sum {name} ({:.0} s): crossings mean {cross_mean:.1} max {cross_max}; final KE {:.0} J, KE+PE {:.0} J, broken {}, bent {}; substep contact over {} samples: work sum {work_sum:+.1} J, max {work_max:+.4} J, samples creating > 1 mJ {created}, net/gross impulse max {net_rel_max:.2e}; levels with contact mean {levels_mean:.1} max {levels_max} {:?}",
-            t0.elapsed().as_secs_f64(),
-            last.ke,
-            last.ke + last.pe,
-            last.broken,
-            last.bent,
-            out.len(),
-            tops
-        );
-        all.push(Sum { name, samples: out, cross_mean, cross_max, work_sum, work_max, created, net_rel_max, levels_mean, levels_max });
+        all.push(one_run(&mut x, &f, &snap, &p, &name, o, nudge, (perf, frames, every, steps, nudge_mm, cross_every, verbose))?);
     }
-    let _ = (all[0].work_sum, all[0].work_max, all[0].created, all[0].net_rel_max, all[0].levels_mean, all[0].levels_max, all[0].cross_max);
+    let _ = (
+        all[0].work_sum,
+        all[0].work_max,
+        all[0].created,
+        all[0].net_rel_max,
+        all[0].levels_mean,
+        all[0].levels_max,
+        all[0].cross_max,
+    );
     // Each run's largest car-centre distance from the reference at each sample.
     let reference = all[0].samples.clone();
-    let centre = |a: &Sample, b: &Sample| a.com.iter().zip(&b.com).map(|(p, q)| (*p - *q).length()).fold(0.0, f64::max);
+    let centre = |a: &Sample, b: &Sample| {
+        a.com
+            .iter()
+            .zip(&b.com)
+            .map(|(p, q)| (*p - *q).length())
+            .fold(0.0, f64::max)
+    };
     let n = reference.len();
-    let picks: Vec<usize> = [n / 8, n / 4, n / 2, n - 1].into_iter().filter(|&k| k > 0).collect();
+    let picks: Vec<usize> = [n / 8, n / 4, n / 2, n - 1]
+        .into_iter()
+        .filter(|&k| k > 0)
+        .collect();
     for run in &all[1..] {
-        let d: Vec<String> = picks.iter().map(|&k| format!("{:.3}", centre(&run.samples[k], &reference[k]))).collect();
-        println!("EV spread {}: largest car-centre distance from ref (m) at samples {:?}: {}", run.name, picks, d.join(" "));
+        let d: Vec<String> = picks
+            .iter()
+            .map(|&k| format!("{:.3}", centre(&run.samples[k], &reference[k])))
+            .collect();
+        println!(
+            "EV spread {}: largest car-centre distance from ref (m) at samples {:?}: {}",
+            run.name,
+            picks,
+            d.join(" ")
+        );
     }
-    let group = |pre: &str| -> Vec<&Sum> { all.iter().filter(|s| s.name == pre || s.name.starts_with(&format!("{pre}~"))).collect() };
+    let group = |pre: &str| -> Vec<&Sum> {
+        all.iter()
+            .filter(|s| s.name == pre || s.name.starts_with(&format!("{pre}~")))
+            .collect()
+    };
     for (label, take) in [
-        ("crossings mean", (|s: &Sum| s.cross_mean) as fn(&Sum) -> f64),
-        ("final broken", |s: &Sum| s.samples.last().unwrap().broken as f64),
+        (
+            "crossings mean",
+            (|s: &Sum| s.cross_mean) as fn(&Sum) -> f64,
+        ),
+        ("final broken", |s: &Sum| {
+            s.samples.last().unwrap().broken as f64
+        }),
         ("final KE kJ", |s: &Sum| s.samples.last().unwrap().ke / 1e3),
-        ("final KE+PE kJ", |s: &Sum| (s.samples.last().unwrap().ke + s.samples.last().unwrap().pe) / 1e3),
+        ("final KE+PE kJ", |s: &Sum| {
+            (s.samples.last().unwrap().ke + s.samples.last().unwrap().pe) / 1e3
+        }),
         ("contact work kJ", |s: &Sum| s.work_sum / 1e3),
         ("levels mean", |s: &Sum| s.levels_mean),
     ] {
-        let fmt = |g: Vec<&Sum>| g.iter().map(|s| format!("{:.1}", take(s))).collect::<Vec<_>>().join(" ");
-        println!("EV spread {label}: ref [{}] opt [{}]", fmt(group("ref")), fmt(group("opt")));
+        let fmt = |g: Vec<&Sum>| {
+            g.iter()
+                .map(|s| format!("{:.1}", take(s)))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        println!(
+            "EV spread {label}: ref [{}] opt [{}]",
+            fmt(group("ref")),
+            fmt(group("opt"))
+        );
     }
     Ok(())
+}
+
+/// What one run gives (the reference, the option, a nudged copy of either).
+struct Sum {
+    name: String,
+    samples: Vec<Sample>,
+    cross_mean: f64,
+    cross_max: usize,
+    work_sum: f64,
+    work_max: f64,
+    created: usize,
+    net_rel_max: f64,
+    levels_mean: f64,
+    levels_max: u32,
+}
+
+/// One run from the state (car `nudge`'s first node nudged when given): samples, sums.
+#[allow(clippy::too_many_arguments)]
+fn one_run(
+    x: &mut CudaExplicitBeams,
+    f: &Fleet,
+    snap: &engine_cuda::CudaSnapshot,
+    p: &Portable,
+    name: &str,
+    o: u32,
+    nudge: Option<usize>,
+    (perf, frames, every, steps, nudge_mm, cross_every, verbose): (u32, u32, u32, u32, f32, u32, bool),
+) -> anyhow::Result<Sum> {
+    let x = x;
+    x.restore(snap)?;
+    if let Some(k) = nudge {
+        let mut n: CudaSnapshot = x.snapshot()?;
+        n.nudge_node(
+            p.header.layout.spans[k].node_off as usize,
+            Vec3::Y * nudge_mm * 1e-3,
+        );
+        x.restore(&n)?;
+    }
+    x.planner_mut().set_perf_flags(perf);
+    x.planner_mut().set_contact_order(o);
+    let mut out = Vec::new();
+    let (mut work_sum, mut work_max, mut net_rel_max, mut created) =
+        (0.0, f64::MIN, 0.0f64, 0usize);
+    let t0 = std::time::Instant::now();
+    let mut tops: Vec<u32> = Vec::new();
+    for fr in 0..=frames {
+        if fr % every == 0 || fr == frames {
+            let k = fr / every;
+            let smp = sample(x, &f, k % cross_every == 0 || fr == frames)?;
+            let (net, gross, ang, work) = ledger(x, &f, o, perf)?;
+            x.planner_mut().set_perf_flags(perf);
+            x.planner_mut().set_contact_order(o);
+            work_sum += work;
+            work_max = work_max.max(work);
+            if gross > 1.0 {
+                net_rel_max = net_rel_max.max(net / gross);
+            }
+            if work > 1e-3 {
+                created += 1;
+            }
+            let top_eff = if o & 7 == plan::CONTACT_ORDER_CAP {
+                smp.top.min(o >> 3)
+            } else {
+                smp.top
+            };
+            if verbose || nudge.is_none() {
+                println!(
+                    "EV {name} frame {fr} t {:.3}: KE {:.1} J, KE+PE {:.1} J, |P| {:.1} Ns, broken {}, bent {}, crossings {}, levels {} (owners {}); substep contact: net {net:.2e} of gross {gross:.3e} Ns, angular {ang:.2e} Nms, work {work:+.3} J",
+                    p.header.t + f64::from(fr * steps) / 2040.0,
+                    smp.ke,
+                    smp.ke + smp.pe,
+                    smp.p.length(),
+                    smp.broken,
+                    smp.bent,
+                    smp.cross,
+                    top_eff,
+                    smp.owners
+                );
+            }
+            tops.push(top_eff);
+            out.push(smp);
+        }
+        if fr < frames {
+            x.frame(steps)?;
+        }
+    }
+    x.wait()?;
+    let later = &out[1.min(out.len() - 1)..];
+    let cross_mean = later.iter().map(|s| s.cross as f64).sum::<f64>() / later.len() as f64;
+    let cross_max = later.iter().map(|s| s.cross).max().unwrap_or(0);
+    let busy: Vec<u32> = tops.iter().copied().filter(|&t| t > 0).collect();
+    let levels_mean =
+        busy.iter().map(|&t| f64::from(t)).sum::<f64>() / busy.len().max(1) as f64;
+    let levels_max = tops.iter().copied().max().unwrap_or(0);
+    let last = out.last().unwrap();
+    if last.car_v.len() <= 4 {
+        // (Small scenes: each car's outcome; a symmetric head-on's two cars mirror each
+        // other in physics, whatever order the hits are applied in.)
+        for (k, v) in last.car_v.iter().enumerate() {
+            println!(
+                "EV car {name} {k}: centre velocity ({:+.3}, {:+.3}, {:+.3}) m/s, KE {:.0} J, broken {}",
+                v.x, v.y, v.z, last.car_ke[k], last.car_broken[k]
+            );
+        }
+    }
+    println!(
+        "EV sum {name} ({:.0} s): crossings mean {cross_mean:.1} max {cross_max}; final KE {:.0} J, KE+PE {:.0} J, broken {}, bent {}; substep contact over {} samples: work sum {work_sum:+.1} J, max {work_max:+.4} J, samples creating > 1 mJ {created}, net/gross impulse max {net_rel_max:.2e}; levels with contact mean {levels_mean:.1} max {levels_max} {:?}",
+        t0.elapsed().as_secs_f64(),
+        last.ke,
+        last.ke + last.pe,
+        last.broken,
+        last.bent,
+        out.len(),
+        tops
+    );
+    Ok(Sum {
+        name: name.to_string(),
+        samples: out,
+        cross_mean,
+        cross_max,
+        work_sum,
+        work_max,
+        created,
+        net_rel_max,
+        levels_mean,
+        levels_max,
+    })
 }

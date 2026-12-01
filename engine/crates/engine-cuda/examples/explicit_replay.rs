@@ -37,11 +37,16 @@ mod evidence;
 
 fn arg(name: &str) -> Option<String> {
     let a: Vec<String> = std::env::args().collect();
-    a.iter().position(|x| x == name).and_then(|i| a.get(i + 1).cloned())
+    a.iter()
+        .position(|x| x == name)
+        .and_then(|i| a.get(i + 1).cloned())
 }
 
 fn env_u(k: &str, d: u32) -> u32 {
-    std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d)
+    std::env::var(k)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(d)
 }
 
 fn main() -> anyhow::Result<()> {
@@ -51,7 +56,8 @@ fn main() -> anyhow::Result<()> {
     if args.get(1).map(String::as_str) == Some("--modules") {
         let mut all: Vec<String> = Vec::new();
         for file in &args[2..] {
-            let p = Portable::from_bytes(&std::fs::read(file)?).map_err(|e| anyhow::anyhow!("{file}: {e}"))?;
+            let p = Portable::from_bytes(&std::fs::read(file)?)
+                .map_err(|e| anyhow::anyhow!("{file}: {e}"))?;
             all.extend(CudaExplicitBeams::modules_for_replay(&p.header.layout));
         }
         all.sort();
@@ -62,62 +68,25 @@ fn main() -> anyhow::Result<()> {
     if args.iter().any(|a| a == "--evidence") {
         return evidence::run();
     }
-    let file = arg("--fixture").ok_or_else(|| anyhow::anyhow!("--fixture FILE (a portable fixture)"))?;
+    let file =
+        arg("--fixture").ok_or_else(|| anyhow::anyhow!("--fixture FILE (a portable fixture)"))?;
     let switch = arg("--ab-switch").unwrap_or_else(|| "perf=0".into());
-    let frames = arg("--ab-frames").and_then(|v| v.parse().ok()).unwrap_or(20u32).max(1);
-    let p = Portable::from_bytes(&std::fs::read(&file)?).map_err(|e| anyhow::anyhow!("{file}: {e}"))?;
+    let frames = arg("--ab-frames")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(20u32)
+        .max(1);
+    let p =
+        Portable::from_bytes(&std::fs::read(&file)?).map_err(|e| anyhow::anyhow!("{file}: {e}"))?;
     let mut x = CudaExplicitBeams::from_portable(&p)?;
-    println!("{file}: {} ({} vehicles, t {:.3}) on {}", p.header.note, p.header.layout.spans.len(), p.header.t, x.device_name());
+    println!(
+        "{file}: {} ({} vehicles, t {:.3}) on {}",
+        p.header.note,
+        p.header.layout.spans.len(),
+        p.header.t,
+        x.device_name()
+    );
     let perf0 = x.planner_mut().perf_flags();
-    let apply = |x: &mut CudaExplicitBeams, on: bool| -> anyhow::Result<()> {
-        match switch.as_str() {
-            s if s.starts_with("perf=") => {
-                let mask: u32 = s["perf=".len()..].parse()?;
-                x.planner_mut().set_perf_flags(if on { perf0 | mask } else { perf0 & !mask });
-            }
-            "groupsplit" => {
-                x.set_group_split(on);
-                x.set_self_split(on);
-            }
-            "selfsplit" => x.set_self_split(on),
-            // Surface contact on the fast schedules (the pass as pipelines).
-            "surffast" => x.set_surface_fast(on),
-            // Vehicle contact's frames without a group on the wide passes.
-            "vvwide" => x.planner_mut().set_vv_wide(on),
-            // Measurement (time only: the halves differ by design): vehicle contact on
-            // against off, where the fleet's own steps run as the wide passes.
-            "vv" => x.set_vehicle_contact(on),
-            "widelist" => {
-                x.set_wide(true);
-                x.set_wide_list(on);
-            }
-            "fused" => {
-                x.set_wide(true);
-                x.set_wide_list(true);
-                x.set_wide_fused(on);
-            }
-            "wide" => {
-                x.set_wide(on);
-            }
-            // The host's own: indirect launches' counts read on the GPU, or read back.
-            "devindirect" => x.set_device_indirect(on),
-            // A contact-order option (changes results by design: a measurement against
-            // today's levels; docs/measurements/contact-order-options.md).
-            s if s.starts_with("order=") => {
-                let o = engine_exec::explicit_plan::contact_order_from(&s["order=".len()..]).ok_or_else(|| anyhow::anyhow!("{s}: no such contact order"))?;
-                x.planner_mut().set_contact_order(if on { o } else { 0 });
-            }
-            other => anyhow::bail!("switch {other} is not on this host (perf=MASK, groupsplit, selfsplit, surffast, vvwide, vv, widelist, fused, wide, devindirect, order=SPEC)"),
-        }
-        // (AB_PERF_BOTH=MASK: those perf flags on in both halves, e.g. the levels-once path
-        // the contact-order options need: 268435460.)
-        let both = env_u("AB_PERF_BOTH", 0);
-        if both != 0 {
-            let f = x.planner_mut().perf_flags();
-            x.planner_mut().set_perf_flags(f | both);
-        }
-        Ok(())
-    };
+    let apply = |x: &mut CudaExplicitBeams, on: bool| apply_switch(x, &switch, perf0, on);
     let steps = env_u("AB_STEPS", 34);
     let snap = x.snapshot()?;
     // (AB_WARM_MS: frames from the state first, so a GPU still at its idle clock does not
@@ -167,22 +136,18 @@ fn main() -> anyhow::Result<()> {
             }
             runs.push(each);
         }
-        let best = (0..runs[0].len()).map(|k| runs.iter().map(|r| r[k]).fold(f64::MAX, f64::min)).sum::<f64>() / runs[0].len() as f64;
+        let best = (0..runs[0].len())
+            .map(|k| runs.iter().map(|r| r[k]).fold(f64::MAX, f64::min))
+            .sum::<f64>()
+            / runs[0].len() as f64;
         let words = x.state_words()?;
         if let Some(path) = arg("--save-state") {
-            // name, word count (u32 LE), the words; the plan's records zeroed.
-            let mut out = Vec::new();
-            for ((name, _), w) in words.iter().zip(masked(&words)) {
-                out.extend_from_slice(name.as_bytes());
-                out.push(0);
-                out.extend_from_slice(&(w.len() as u32).to_le_bytes());
-                for v in w {
-                    out.extend_from_slice(&v.to_le_bytes());
-                }
-            }
-            std::fs::write(&path, out)?;
+            save_state(&path, &words, masked(&words))?;
         }
-        println!("   run at t {:.1}: {best:.3} ms/frame (each frame's best of {rounds} rounds, mean)", p.header.t);
+        println!(
+            "   run at t {:.1}: {best:.3} ms/frame (each frame's best of {rounds} rounds, mean)",
+            p.header.t
+        );
         print_peak(&runs);
         return Ok(());
     }
@@ -204,7 +169,11 @@ fn main() -> anyhow::Result<()> {
             apply(&mut x, on)?;
             if pooled[side].is_empty() {
                 let pl = x.planner_mut();
-                println!("     half {side}: perf flags {}, contact order {}", pl.perf_flags(), pl.contact_order());
+                println!(
+                    "     half {side}: perf flags {}, contact order {}",
+                    pl.perf_flags(),
+                    pl.contact_order()
+                );
             }
             let mut each = Vec::with_capacity(frames as usize);
             for _ in 0..frames {
@@ -215,7 +184,9 @@ fn main() -> anyhow::Result<()> {
             }
             pooled[side].push(each);
             let now = x.state_words()?;
-            unstable |= !words[side].is_empty() && masked(&words[side]) != masked(&now) && name_unstable(on, &words[side], &now);
+            unstable |= !words[side].is_empty()
+                && masked(&words[side]) != masked(&now)
+                && name_unstable(on, &words[side], &now);
             words[side] = now;
         }
     }
@@ -223,7 +194,10 @@ fn main() -> anyhow::Result<()> {
         let runs = &pooled[side];
         // Frame k is the same work in every round: its fastest round is its time without
         // the noise, their mean the half's time.
-        let best = (0..runs[0].len()).map(|k| runs.iter().map(|r| r[k]).fold(f64::MAX, f64::min)).sum::<f64>() / runs[0].len() as f64;
+        let best = (0..runs[0].len())
+            .map(|k| runs.iter().map(|r| r[k]).fold(f64::MAX, f64::min))
+            .sum::<f64>()
+            / runs[0].len() as f64;
         println!("     frames ({name}): best of {rounds} rounds a frame, mean {best:.3} ms");
         let mut each: Vec<f64> = runs.concat();
         each.sort_by(f64::total_cmp);
@@ -239,18 +213,34 @@ fn main() -> anyhow::Result<()> {
     for ((name, a), (_, b)) in words[0].iter().zip(&words[1]) {
         let diff = a.iter().zip(b).filter(|(p, q)| p != q).count();
         if diff > 0 {
-            let at: Vec<String> = a.iter().zip(b).enumerate().filter(|(_, (p, q))| p != q).take(4).map(|(i, (p, q))| format!("[{i}] {p:#x} / {q:#x}")).collect();
-            println!("     {name}: {diff} of {} words differ: {}", a.len(), at.join(", "));
+            let at: Vec<String> = a
+                .iter()
+                .zip(b)
+                .enumerate()
+                .filter(|(_, (p, q))| p != q)
+                .take(4)
+                .map(|(i, (p, q))| format!("[{i}] {p:#x} / {q:#x}"))
+                .collect();
+            println!(
+                "     {name}: {diff} of {} words differ: {}",
+                a.len(),
+                at.join(", ")
+            );
         }
     }
-    let ms = |side: usize| pooled[side].concat().iter().sum::<f64>() / pooled[side].concat().len() as f64;
+    let ms = |side: usize| {
+        pooled[side].concat().iter().sum::<f64>() / pooled[side].concat().len() as f64
+    };
     println!(
         "   A/B at t {:.1}: {switch} on {:.2} ms/frame, off {:.2} ms/frame; state bit for bit: {same}",
         p.header.t,
         ms(0),
         ms(1)
     );
-    println!("   frames on a split path: {}; argument reads (waits): {}", x.split_frames, x.args_syncs);
+    println!(
+        "   frames on a split path: {}; argument reads (waits): {}",
+        x.split_frames, x.args_syncs
+    );
     if args.iter().any(|a| a == "--ab-profile") {
         profile(&mut x, &snap, steps, &p, "on", |x| apply(x, true))?;
         profile(&mut x, &snap, steps, &p, "off", |x| apply(x, false))?;
@@ -260,11 +250,26 @@ fn main() -> anyhow::Result<()> {
 
 /// A half that did not repeat its own last round, word for word (`last`, `now`): named,
 /// so a difference between the halves is not read as the switch's. Returns true.
-fn name_unstable(on: bool, last: &[(&'static str, Vec<u32>)], now: &[(&'static str, Vec<u32>)]) -> bool {
+fn name_unstable(
+    on: bool,
+    last: &[(&'static str, Vec<u32>)],
+    now: &[(&'static str, Vec<u32>)],
+) -> bool {
     for ((name, a), (_, b)) in last.iter().zip(now) {
-        let at: Vec<String> = a.iter().zip(b).enumerate().filter(|(_, (p, q))| p != q).take(4).map(|(i, (p, q))| format!("[{i}] {p:#x} / {q:#x}")).collect();
+        let at: Vec<String> = a
+            .iter()
+            .zip(b)
+            .enumerate()
+            .filter(|(_, (p, q))| p != q)
+            .take(4)
+            .map(|(i, (p, q))| format!("[{i}] {p:#x} / {q:#x}"))
+            .collect();
         if !at.is_empty() {
-            println!("     the {} half differs from its own last round: {name}: {}", if on { "on" } else { "off" }, at.join(", "));
+            println!(
+                "     the {} half differs from its own last round: {name}: {}",
+                if on { "on" } else { "off" },
+                at.join(", ")
+            );
         }
     }
     true
@@ -308,7 +313,11 @@ fn profile(
     let gpu = med(x.frame_times_ms()?);
     let wall = med(wall);
     let per = |a: u64, b: u64| (a - b) as f64 / N as f64;
-    let (launches, banks, syncs) = (per(x.launches, l0), per(x.bank_writes, b0), per(x.args_syncs, s0));
+    let (launches, banks, syncs) = (
+        per(x.launches, l0),
+        per(x.bank_writes, b0),
+        per(x.args_syncs, s0),
+    );
     x.restore(snap)?;
     on(x)?;
     x.set_phase_timing(true);
@@ -339,11 +348,91 @@ fn profile(
 /// The peak: each frame's best round (frame k is the same work in every round), the
 /// worst of them and where it is. A run is judged by its worst frame.
 fn print_peak(runs: &[Vec<f64>]) {
-    let each: Vec<f64> = (0..runs[0].len()).map(|k| runs.iter().map(|r| r[k]).fold(f64::MAX, f64::min)).collect();
-    let (at, worst) = each.iter().copied().enumerate().fold((0, 0.0), |a, b| if b.1 > a.1 { b } else { a });
+    let each: Vec<f64> = (0..runs[0].len())
+        .map(|k| runs.iter().map(|r| r[k]).fold(f64::MAX, f64::min))
+        .collect();
+    let (at, worst) =
+        each.iter()
+            .copied()
+            .enumerate()
+            .fold((0, 0.0), |a, b| if b.1 > a.1 { b } else { a });
     println!(
         "   run peak: worst {worst:.3} ms at frame {at} of {}; frames: {}",
         each.len(),
-        each.iter().map(|m| format!("{m:.2}")).collect::<Vec<_>>().join(" ")
+        each.iter()
+            .map(|m| format!("{m:.2}"))
+            .collect::<Vec<_>>()
+            .join(" ")
     );
+}
+
+/// The A/B switch `switch` on or off (`perf0`: the fixture's perf flags).
+fn apply_switch(
+    x: &mut CudaExplicitBeams,
+    switch: &str,
+    perf0: u32,
+    on: bool,
+) -> anyhow::Result<()> {
+    match switch {
+        s if s.starts_with("perf=") => {
+            let mask: u32 = s["perf=".len()..].parse()?;
+            x.planner_mut().set_perf_flags(if on { perf0 | mask } else { perf0 & !mask });
+        }
+        "groupsplit" => {
+            x.set_group_split(on);
+            x.set_self_split(on);
+        }
+        "selfsplit" => x.set_self_split(on),
+        // Surface contact on the fast schedules (the pass as pipelines).
+        "surffast" => x.set_surface_fast(on),
+        // Vehicle contact's frames without a group on the wide passes.
+        "vvwide" => x.planner_mut().set_vv_wide(on),
+        // Measurement (time only: the halves differ by design): vehicle contact on
+        // against off, where the fleet's own steps run as the wide passes.
+        "vv" => x.set_vehicle_contact(on),
+        "widelist" => {
+            x.set_wide(true);
+            x.set_wide_list(on);
+        }
+        "fused" => {
+            x.set_wide(true);
+            x.set_wide_list(true);
+            x.set_wide_fused(on);
+        }
+        "wide" => {
+            x.set_wide(on);
+        }
+        // The host's own: indirect launches' counts read on the GPU, or read back.
+        "devindirect" => x.set_device_indirect(on),
+        // A contact-order option (changes results by design: a measurement against
+        // today's levels; docs/measurements/contact-order-options.md).
+        s if s.starts_with("order=") => {
+            let o = engine_exec::explicit_plan::contact_order_from(&s["order=".len()..]).ok_or_else(|| anyhow::anyhow!("{s}: no such contact order"))?;
+            x.planner_mut().set_contact_order(if on { o } else { 0 });
+        }
+        other => anyhow::bail!("switch {other} is not on this host (perf=MASK, groupsplit, selfsplit, surffast, vvwide, vv, widelist, fused, wide, devindirect, order=SPEC)"),
+    }
+    // (AB_PERF_BOTH=MASK: those perf flags on in both halves, e.g. the levels-once path
+    // the contact-order options need: 268435460.)
+    let both = env_u("AB_PERF_BOTH", 0);
+    if both != 0 {
+        let f = x.planner_mut().perf_flags();
+        x.planner_mut().set_perf_flags(f | both);
+    }
+    Ok(())
+}
+
+/// `--save-state`: name, word count (u32 LE), the words; the plan's records zeroed.
+fn save_state(path: &str, words: &[(&'static str, Vec<u32>)], masked: Vec<Vec<u32>>) -> anyhow::Result<()> {
+    let mut out = Vec::new();
+    for ((name, _), w) in words.iter().zip(masked) {
+        out.extend_from_slice(name.as_bytes());
+        out.push(0);
+        out.extend_from_slice(&(w.len() as u32).to_le_bytes());
+        for v in w {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+    }
+    std::fs::write(path, out)?;
+    Ok(())
 }

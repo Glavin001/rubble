@@ -35,7 +35,11 @@ bool coAssign(uint k, uint off, uint lane, uint H, bool allTwo)
     uint mode = coMode();
     // (Every owner with hits is at level 1 already: the rounds' start.)
     if (mode == 2u) return allTwo;
-    if (mode != 1u || H == 0u) return false;
+    // (Controls: 5 today's rule over the members in reverse order, the chain mirrored; 6
+    // today's rule in member order by this code, the same levels as the rounds: bit for bit.)
+    if ((mode != 1u && mode != 5u && mode != 6u) || H == 0u) return false;
+    bool chain = mode != 1u;
+    bool rev = mode == 5u;
     for (uint m = lane, mStop = EB_END(1101, m, k, LANES); m < mStop; m += LANES) gsOff[CO_INV + m] = 0u;
     sync();
     for (uint j = lane, jStop = EB_END(1102, j, H, LANES); j < jStop; j += LANES) gsOff[CO_INV + gsOff[j]] = j + 1u;
@@ -43,16 +47,28 @@ bool coAssign(uint k, uint off, uint lane, uint H, bool allTwo)
     if (lane == 0u)
     {
         uint used = 0u;
-        for (uint m = 0u, mStop = EB_END(1103, m, k, 1u); m < mStop; m++)
+        for (uint i = 0u, mStop = EB_END(1103, i, k, 1u); i < mStop; i++)
         {
+            uint m = rev ? k - 1u - i : i;
             uint j1 = gsOff[CO_INV + m];
             if (j1 == 0u) continue;
             uint sx = gsPart[4u * (j1 - 1u) + 2u];
             uint sy = gsPart[4u * (j1 - 1u) + 3u];
             uint c = 0u;
-            for (uint cStop = EB_END(1104, c, used, 1u); c < cStop; c++)
+            if (chain)
             {
-                if ((gsOff[CO_COL + 2u * c] & sx) == 0u && (gsOff[CO_COL + 2u * c + 1u] & sy) == 0u) break;
+                // One past the highest level holding an owner it meets.
+                for (uint cc = 0u, ccStop = EB_END(1106, cc, used, 1u); cc < ccStop; cc++)
+                {
+                    if ((gsOff[CO_COL + 2u * cc] & sx) != 0u || (gsOff[CO_COL + 2u * cc + 1u] & sy) != 0u) c = cc + 1u;
+                }
+            }
+            else
+            {
+                for (uint cStop = EB_END(1104, c, used, 1u); c < cStop; c++)
+                {
+                    if ((gsOff[CO_COL + 2u * c] & sx) == 0u && (gsOff[CO_COL + 2u * c + 1u] & sy) == 0u) break;
+                }
             }
             if (c == used)
             {

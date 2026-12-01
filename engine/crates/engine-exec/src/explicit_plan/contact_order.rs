@@ -23,6 +23,10 @@ pub fn contact_order_from(s: &str) -> Option<u32> {
         "simultaneous" | "jacobi" => Some(CONTACT_ORDER_SIMULTANEOUS),
         "cap" if k > 0 => Some(CONTACT_ORDER_CAP | k << 3),
         "captail" if k > 0 => Some(CONTACT_ORDER_CAP_TAIL | k << 3),
+        // (Controls: today's rule over the members in reverse order; today's rule by the
+        // option's code, which must give today's results bit for bit.)
+        "reverse" => Some(5),
+        "chain" => Some(6),
         "off" | "0" => Some(0),
         _ => None,
     }

@@ -3132,7 +3132,7 @@ impl FramePlanner {
     /// decision (docs/measurements/contact-order-options.md), off by default. Kept in bits
     /// 16-24 of the word after [`W_BEAM_ORDER`]; read only by the `grouporder` modules.
     pub fn set_contact_order(&mut self, order: u32) {
-        assert!(order & !0x1ff == 0 && order & 7 <= CONTACT_ORDER_CAP_TAIL, "explicit beams: contact order {order} is none");
+        assert!(order & !0x1ff == 0 && order & 7 <= 6, "explicit beams: contact order {order} is none");
         self.words[W_BEAM_ORDER + 1] = (self.words[W_BEAM_ORDER + 1] & !CONTACT_ORDER_MASK) | order << 16;
     }
 
