@@ -228,6 +228,12 @@
    "The product path already keeps no rows for pairs at rest"
   ],
   [
+   "Vehicle sleep in the lab scenarios",
+   "closed",
+   "measured, no gain",
+   "No car falls asleep in the gate's 28 s window (mountain 8/20/32, derby 32); Chrome medians and peaks unchanged. A sleeping car costs ~0.002 ms a frame where cars do rest"
+  ],
+  [
    "Car-against-car tests that scale with contact",
    "running",
    "Opus agent",
@@ -240,16 +246,16 @@
    "20 parked cars: 7.99 ms with self-collision, 3.06 without"
   ],
   [
-   "Vehicle sleep in the lab scenarios",
-   "running",
-   "Opus agent",
-   "Cars at rest still run their whole frame"
-  ],
-  [
    "Why Chrome's 32-car median rises with the levels fix",
    "running",
    "Opus agent",
    "Natively the same moments are faster"
+  ],
+  [
+   "270–300 ms steps in the 20-car mountain from t 25 s",
+   "running",
+   "Opus agent",
+   "Native p99 292 ms, max 306 ms, with sleep on or off; Chrome's window ends before it (found by the sleep study)"
   ]
  ]
 }
