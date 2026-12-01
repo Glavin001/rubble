@@ -110,7 +110,30 @@ fi
 
 # Inside the lock. Re-running scenarios under an existing TAG replaces only those rows.
 mkdir -p "$OUT"; touch "$OUT/.rows"
-PROFILE_ARGS=(); [[ $WARM_CACHE == 1 ]] && PROFILE_ARGS=(--profileDir "$OUT/.chrome-profile")
+
+# Headless browsers that are not this run's: a harness browser left behind by a killed run
+# (its parent gone: ppid 1) drives the GPU outside the lock and skews every number after it.
+# `stale_sweep` kills those (whole process group) and says so; `other_headless` counts the
+# headless Chromes running that are not `$1`'s (another session's harness, or an orphan),
+# recorded per row under "Run quality" so a contaminated row is visible.
+HARNESS_DIRS='rubble-profile-chrome-|vehicle-lab-chrome-|explicit-wgsl-|/\.chrome/|\.chrome-profile'
+stale_sweep() {
+  ps -ax -o pid=,ppid=,pgid=,command= | awk -v re="$HARNESS_DIRS" '$2 == 1 && /--headless/ && $0 ~ re { print $1, $3 }' |
+    while read -r pid pgid; do
+      echo "   killed a stale harness browser (pid $pid, group $pgid, parent gone): $(ps -o command= -p "$pid" | cut -c1-160)"
+      kill -9 -- "-$pgid" 2>/dev/null || kill -9 "$pid" 2>/dev/null
+    done
+}
+other_headless() {
+  ps -ax -o pid=,ppid=,command= | awk -v mine="$1" '/--headless/ && /--remote-debugging-port/ && !/--type=/ && index($0, mine) == 0 { n++ } END { print n + 0 }'
+}
+kill_run_browser() {
+  # (A browser whose node was SIGKILLed cannot be cleaned up by node: find it by its
+  # profile path, unique to this run, and kill its group.)
+  ps -ax -o pid=,pgid=,command= | awk -v dir="$1" 'index($0, "--user-data-dir=" dir) && !/--type=/ { print $1, $2 }' |
+    while read -r pid pgid; do echo "   killed this run's leftover browser (pid $pid)"; kill -9 -- "-$pgid" 2>/dev/null || kill -9 "$pid" 2>/dev/null; done
+}
+stale_sweep
 for e in "${ALL[@]}"; do
   IFS='|' read -r name page query car note locked <<<"$e"
   selected "$name" || continue
@@ -123,16 +146,31 @@ for e in "${ALL[@]}"; do
     else
       LIM=300; MODE=(--warm "$WARM" --secs "$SECS")
     fi
+    # (Each run's Chrome profile under OUT/.chrome: a fresh one (a cold load), deleted after
+    # the run, or with --warm-cache one per tag kept between runs.)
+    if [[ $WARM_CACHE == 1 ]]; then PDIR="$OUT/.chrome-profile"; else PDIR="$OUT/.chrome/$run"; fi
+    stale_sweep
+    before=$(other_headless "$PDIR")
     perl -e 'alarm shift; exec @ARGV' "$LIM" node "$SITE/profile-webgpu.mjs" \
       --name "$run" --out "$OUT/$run" --page "$page" --query "$query" --peak "${MODE[@]}" --trace 0 --limit 11 \
-      --preload "$ENGINE/tools/webgpu-profile/pipeline-log.js" ${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"} \
-      </dev/null > "$OUT/$run.log" 2>&1
-    rc=$?
+      --preload "$ENGINE/tools/webgpu-profile/pipeline-log.js" --profileDir "$PDIR" \
+      </dev/null > "$OUT/$run.log" 2>&1 &
+    job=$!
+    # Other headless browsers seen while the job ran (sampled every 5 s).
+    seen=$before
+    while kill -0 "$job" 2>/dev/null; do
+      n=$(other_headless "$PDIR"); (( n > seen )) && seen=$n
+      sleep 5
+    done
+    wait "$job"; rc=$?
+    kill_run_browser "$PDIR"
+    [[ $WARM_CACHE == 1 ]] || rm -rf "$OUT/.chrome/$run"
     tail -4 "$OUT/$run.log"
     status=ok
     if [[ $rc != 0 ]]; then status="job exited $rc: $(grep -E '^(Error|time limit)|did not start' "$OUT/$run.log" | head -1 | cut -c1-200)"; fi
+    others="$seen"
     grep -v "^$run	" "$OUT/.rows" > "$OUT/.rows.tmp"; mv "$OUT/.rows.tmp" "$OUT/.rows"
-    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$run" "$page" "$query" "$car" "$note" "$status" "$locked" "$name" >> "$OUT/.rows"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$run" "$page" "$query" "$car" "$note" "$status" "$locked" "$name" "$others" >> "$OUT/.rows"
   done
 done
 # Rows in the scenario list's order, repeats together.
@@ -143,8 +181,9 @@ mv "$OUT/.rows.ordered" "$OUT/.rows"
 node -e '
 const fs = require("fs");
 const rows = fs.readFileSync(process.argv[1] + "/.rows", "utf8").trim().split("\n").filter(Boolean).map((l) => {
-  const [name, page, query, car, note, status, locked, scenario] = l.split("\t");
+  const [name, page, query, car, note, status, locked, scenario, others] = l.split("\t");
   return { name, scenario: scenario || name, page, query, car, note: note || undefined, status, locked: locked || null,
+    otherHeadless: others === undefined || others === "" ? null : +others,
     warmS: locked ? 0 : +process.argv[2], secs: +process.argv[3] };
 });
 fs.writeFileSync(process.argv[1] + "/scenarios.json", JSON.stringify(rows, null, 1));

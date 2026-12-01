@@ -198,6 +198,9 @@ function analyze(sc, dir) {
   if (r.visibility !== 'visible') problems.push(`page ${r.visibility}`);
   if (r.gpu.n <= 100) problems.push(`only ${r.gpu.n} timed steps`);
   if (r.lockedRun?.failed) problems.push(`frame-locked run stopped: ${r.lockedRun.failed}`);
+  // Another headless Chrome during the run (an orphaned harness browser, or a job that
+  // bypassed the GPU lock): the GPU was shared, so the row's numbers are not this page's.
+  if (sc.otherHeadless > 0) problems.push(`contaminated: ${sc.otherHeadless} other headless Chrome running during the run`);
   if (r.pageErrors) r.note = `${r.note ? `${r.note}; ` : ''}page error: ${r.firstError}`;
   if (r.gpu.n && !(r.gpu.max >= r.gpu.p99 && r.gpu.p99 >= r.gpu.median)) problems.push('stats out of order');
   r.problems = problems;
@@ -275,8 +278,8 @@ for (const r of rows) {
 }
 
 L.push('', '## Run quality', '');
-L.push('| Scenario | crossOriginIsolated | visibility | rAF Hz | ready in | page errors | notes |', '|---|---|---|---:|---:|---:|---|');
-for (const r of rows) L.push(`| ${r.name} | ${r.crossOriginIsolated} | ${r.visibility} | ${f(r.rafHz, 0)} | ${f(r.readyS, 0)} s | ${r.pageErrors ?? '—'} | ${[...(r.problems || []), ...(r.lockedRun ? [`frame-locked: to ${f(r.lockedRun.reached, 1)} s in ${f(r.lockedRun.toFromS, 0)} s, recorded to ${f(r.lockedRun.end, 1)} s in ${f(r.lockedRun.recordS, 0)} s`] : []), ...(r.pageErrors ? [`page error: ${(r.firstError || '').slice(0, 90)}`] : [])].join('; ') || 'ok'} |`);
+L.push('| Scenario | crossOriginIsolated | visibility | rAF Hz | ready in | page errors | other headless Chrome seen | notes |', '|---|---|---|---:|---:|---:|---:|---|');
+for (const r of rows) L.push(`| ${r.name} | ${r.crossOriginIsolated} | ${r.visibility} | ${f(r.rafHz, 0)} | ${f(r.readyS, 0)} s | ${r.pageErrors ?? '—'} | ${r.otherHeadless ?? 'not checked'} | ${[...(r.problems || []), ...(r.lockedRun ? [`frame-locked: to ${f(r.lockedRun.reached, 1)} s in ${f(r.lockedRun.toFromS, 0)} s, recorded to ${f(r.lockedRun.end, 1)} s in ${f(r.lockedRun.recordS, 0)} s`] : []), ...(r.pageErrors ? [`page error: ${(r.firstError || '').slice(0, 90)}`] : [])].join('; ') || 'ok'} |`);
 if (old) {
   L.push('', `## Compared with ${OLD.split('/').filter(Boolean).pop()}`, '', '| Scenario | Max before | Max now | Δ max | p99 before | p99 now | Median before | Median now | First-load peak before | now | Verdict before | Verdict now |', '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---|');
   for (const r of rows) {
