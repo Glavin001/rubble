@@ -2387,3 +2387,130 @@ its correction step; the 17-hit budget, 11 kJ against 21 J of 21 J taken out; th
 arithmetic). Not covered: car against car (vehicle contact shares its position step by the
 sub-bodies' masses on purpose, spec section 37: the same factor, a different trade, untouched);
 the rigid proxies of the World (the split and the budget apply to them, the guard does not).
+
+### 12.aq The skin fitted on every part; a pit's floor; a glass's free edge; the wheels' bar; four cars with no failed rule (2026-12-01)
+
+The owner's direction the same day: go on fixing what is open (the Rogue's and the Silverado's
+rules, the wheel landing's energy, the switches). What was found and built, in the order it was
+measured.
+
+**The skin's fit takes every part** (`skin_fit`, `FE_SKIN_FIT=1`; was the body alone, 12.ai). The
+Rogue with 48 more body skin nodes has a body that passes on its own (its outer surface to its own
+skin p99 0.117 m) and still fails C1 at 0.160: what is left is its four doors (0.19-0.26 m each,
+13-15 nodes on 0.8-0.9 m2: a tall SUV's doors at a sedan door's count). So the fit is by part.
+Each reduction reports, per part, its outer surface farther than C1's band from **any** part's
+skin (`PartSkin::far_m2`: its share of what C1 judges). Round by round the parts that hold at
+least a quarter of the largest share take a step more surface nodes (the body and a part with no
+count band 4, up to 60; a closure or a bumper 2, up to 8, and never past the count its mass
+allows at N5's least node mass), until C1 and both C9 rows pass. A part whose last three steps
+did not lower its share by 5 % takes no more (the body is exempt: the Taurus's share goes
+0.165, 0.265 at 12 nodes, none at 44). A round whose reduction fails (a cover's node with no
+mass left to take) is tried again a part at a time and the part that fails is left as it was.
+N1 and each fitted part's N2 or N3 are judged without the fitted nodes, as the body's were.
+A round that fails a rule the car did not fail as built is undone and what grew takes no more
+(the body's step alone when the body grew: the Silverado's cab at 8 more nodes has skin edges
+under C9's 0.36 m). A part takes a last pair where a whole step no longer fits its mass. When
+no round passes, the nearest miss is kept and said so in the report's substitutions (it was:
+the car as built).
+
+| car | fitted (surface nodes past the count) | C1 without the fit (m) | C1 with it (m) |
+|---|---|---|---|
+| Camry | none needed | passes | 0.118 |
+| Yaris | body 8 | 0.178 | 0.117 |
+| Taurus | body 44 | 0.142 | 0.123 |
+| Rogue | body 8, front doors 4, rear doors 2 | 0.192 | 0.121 |
+| Silverado | body 4, trunk 6, bumper_beam_F 6, bumper_F 8, bumper_beam_R 8, bed 30 (the nearest miss) | 0.255 (0.278 before the pit rule) | 0.129 |
+
+(Without the fit: at the converter's defaults on this build, the Silverado's with the other
+switches. With it: every switch on.) The Silverado still fails, by 2 mm: 0.148 m2 of its 14.5 m2
+is farther than the band from any skin, against the 1 % C1 allows (0.145). Of it 0.093 m2 is the
+cab's (its rear window above the bed and its left side where the deck welds the rear door in)
+and 0.055 m2 the bed's, which is at the most nodes its mass allows.
+
+**A pit's floor is not judged by coverage** (`skin_surface::pits`, on; `FE_PIT=0` off). The
+envelope's ball is 1.0 m across; a pickup's bed is 1.6 m wide and open above, so the ball enters
+it and touches the middle of its floor only: an island of outer surface 0.6 by 0.55 m (0.30 m2),
+0.9 m from the nearest skin triangle, and the Silverado's C1 was that island (drawn:
+`FE_SKIN_DUMP`, the scratch `draw.py`). The lint's own hole rule drops a skin piece under 2.5 m
+round (`skin_mesh::drop_islands`), so C1 asked for skin the hole rule forbids. An island under
+0.39 m2 (a square 2.5 m round) that faces up and has no other outer surface of the car within
+0.15 m is a pit's floor: its samples are marked (`PIT`), stay places for nodes and patches, and
+are left out of C1; their area is in the report (`skin.pit_m2`). The four other cars have none.
+Two first versions were wrong and the tests say so: taking the samples out of the surface
+altogether moved the box car's nodes (it has a 0.28 m2 floor island behind its cabin) and it
+parked 7.9 mm off against 5; without "faces up" and "stands apart" the rule took the Silverado's
+step bumper and a cowl panel of the Yaris.
+
+**A glass's free edge takes a node on the part's hidden steel** (`surface_nodes_inner`, on;
+`FE_GLASS_EDGE=0` off). Glass is a place for a node only along its border with outer steel.
+Where the visible glass ends with no outer steel within 0.10 m but the part's own FE steel
+within 5 cm (a backlight's lower edge over a deck the lid hides), the edge is a place too: the
+Taurus's C1 0.176 -> 0.142 m at defaults. Where the steel is farther (the Silverado's rear
+window is cut off 13 cm above the cab's back wall by the bed's shadow in the envelope's concave
+corner) no node is placed: it would stand on glass alone (N6 failed on three nodes when tried).
+
+**The Rogue's N9 is waived with its reason** (`tools/fe-import/models/rogue-2020-ccsa.json`,
+`rule_gate`). Its body's nearest-neighbour spacing is 0.223-0.229 m against 0.22: a tall SUV body
+(620 kg, 6.2 m2) at N2's count; 0.22 m would need about 179 nodes against N2's 166. The two bands
+cannot both hold; the count band holds. `fleet_accept.py table` now reports a waived rule apart.
+
+**The wheels' anti-roll bar** (`ExplicitBeams::series_bar`, `RUBBLE_SERIES_BAR=1`, off by default;
+`explicit_bar.rs`, `docs/deformable-vehicles.md` section 6). 12.ae's mechanism 2, fixed on the CPU
+reference: a bar acts with a wheel off the ground too, the hanging wheel's spring and the bar in
+series, so nothing switches on at a landing. The Rogue's 13.9 and 12.6 J at 481-494 ms (0.5 J
+with the converter's switches) are gone: 0 J in four runs, and 0 J in all 20 runs of the five
+cars. Two first versions created energy themselves, and the fitted Silverado and the Yaris
+showed it; both are recorded because each looked right on four cars:
+- v1 moved a wheel to where it hangs whenever its load went negative. The ray reaches to full
+  droop and a hanging wheel is shorter, so a ray that found the ground between the two was
+  taken as a landing (the damper makes a load of the closing speed) and stretched the bar at
+  once: 46.6, 61.9, 259.1, 55.2 J in a step at 344-426 ms on the fitted Silverado, none with the
+  switch off.
+- v2 added that the ground meets a wheel only at or above the length it hangs at, and kept
+  v1's move: a wheel on the ground whose damper took its load below zero for a step was moved
+  to its hanging length and back, and the bar's energy with it (the Yaris 31.4 J at 326.5 ms,
+  the Camry 0.1 J; the Silverado still 42-256 J).
+- As built: whether a wheel touches is decided by lengths alone (the ground at or above where
+  it hangs); a wheel that touches stays at the ground's length and a load its damper takes
+  below zero is clamped, as the old rule did.
+
+**Tried and taken out: nodes on crests.** A rule that moved each surface node onto the nearest
+crease or outline of its part within 0.10 m, a node on a crest covering both faces: C1 at
+defaults went 0.178 -> 0.134 (Yaris), 0.176 -> 0.139 (Taurus), 0.192 -> 0.159 (Rogue), and the
+Camry from passing to 0.198: a node at a panel's edge has a mirror image over 5 cm off the other
+side's surface more often (12.ao's image rule moves or drops it), and the right rear quarter
+lost its triangles. Not kept; the fit above passes the same cars without it.
+
+**With every built switch** (`FE_SKIN_FIT`, `FE_SNAP_B3`, `FE_SKIN_UNHELD`, `FE_COVER_FACE`,
+`FE_BOLT_SHARE`; the contact's `RUBBLE_WEIGHTED_SPLIT`, `RUBBLE_STATIC_GUARD`,
+`RUBBLE_BUDGETED_SHIFT`; `RUBBLE_SERIES_BAR`), `fleet_accept.py reduce visual convert check s11`,
+four S11 runs a car, one build:
+
+| car | rules passed | failed | waived | park (mm) | paint in the wall (mm) | crush (m) | t max (ms) | restitution | created energy a step, 4 runs (J) | nodes in the wall |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Camry | 100/100 | none | none | 1.34 | 45 | 0.62 | 53 | 0.25 | 0.0, 0.0, 0.0, 0.0 | none |
+| Yaris | 112/112 | none | none | 1.82 | 53 | 0.69 | 74 | 0.28 | 0.0, 0.0, 0.0, 0.0 | none |
+| Taurus | 108/108 | none | none | 4.66 | 64 | 0.83 | 79 | 0.18 | 0.0, 0.0, 0.0, 0.0 | none |
+| Rogue | 107/108 | none | N9 | 2.70 | 37 | 0.76 | 55 | 0.24 | 0.0, 0.0, 0.0, 0.0 | none |
+| Silverado | 98/99 | C1 | none | 19.11 | 89 | 0.70 | 73 | 0.12 | 0.0, 0.0, 0.0, 0.0 | none |
+
+The Camry at the tests' 1,663 kg (`s11test`, two runs, on the bar's first version; the bar acts
+after the rebound): crush 0.66 m (NHTSA 8545 / 7520: 0.663 /
+0.685), maximum crush at 67 / 68.5 ms (71 / 76), restitution 0.22-0.26 (0.095 / 0.057). At
+maximum crush 40.6 of the 203 kJ is elastic: mounts 18.1 kJ (the hubs' links 4.0 with no
+yield, the bumper beam's bolts 3.7, the engine's mounts 3.5, the steering rack 2.4, the
+cover's clips 2.0, the subframe 1.7), the body's structure 12.7 (the cabin 7.2, the front
+5.3). 10.7-11.4 kJ of it is the rebound (the real car's: 0.7-1.9 kJ). Restitution is the one
+number of the three that does not
+match; see `docs/handoff/fe-import.md`, "Strength at 2 kHz and what is left to remap".
+
+**The switches stay off by default**, the contact's and the bar's because they change the engine
+and their kernels are not built (12.ap, "The GPU"), the converter's because the lab page then
+runs the default contact, where they create energy (12.ak-12.am). Tests (planes of our own and
+the box car): `fe_import_skin_fit` (a pit's floor is marked and stays a place; a step bumper, a
+panel at a seam and a whole floor are none; a free glass edge takes nodes with steel 3 cm under
+it and none at 13 cm or unknown; fitted nodes are past the count, a door's twin takes its
+source's, the count rules are judged without them), `engine-softbody` host `explicit_bar` (the
+old rule with both wheels down; a landing switches nothing on, against the old rule's 1,147 N
+and 36 J at once; ground under a hanging wheel is no landing, whatever the damper's load; the bar lifts a
+lightly loaded wheel; the force is the energy's derivative).

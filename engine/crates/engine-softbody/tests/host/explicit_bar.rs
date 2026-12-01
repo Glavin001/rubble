@@ -62,6 +62,25 @@ fn a_landing_switches_nothing_on() {
     assert!((e_old - 36.1).abs() < 0.2, "old rule: {e_old} J appear at the landing");
 }
 
+/// The ray reaches to full droop (0.30 m); the hanging wheel is at 0.279 m. Ground between the
+/// two is under the wheel, not at it: whatever load the damper would make of the closing speed
+/// (6 kN here), the wheel still hangs and the bar's stretch does not jump.
+#[test]
+fn ground_below_a_hanging_wheel_is_not_a_landing() {
+    let l0 = 0.237f32;
+    let hang = (K[1] * SMAX[1] + KAR * l0) / (K[1] + KAR);
+    let (air_len, air) = series(K, SMAX, KAR, [true, false], [l0, SMAX[1]], [spring(0, l0), 0.0]);
+    for l1 in [0.299f32, 0.290, hang + 1e-4] {
+        let (ln, ld) = series(K, SMAX, KAR, [true, true], [l0, l1], [spring(0, l0), spring(1, l1) + 6_000.0]);
+        assert_eq!((ln, ld), (air_len, air), "ground at {l1} m under a wheel hanging at {hang} m");
+        let e = energy(K, SMAX, KAR, [false, true], ln);
+        assert!((e - energy(K, SMAX, KAR, [false, true], air_len)).abs() < 1e-9);
+    }
+    // at the length it hangs at, it lands: its load is the damper's, the bar's push unchanged
+    let (ln, ld) = series(K, SMAX, KAR, [true, true], [l0, hang - 1e-4], [spring(0, l0), spring(1, hang - 1e-4) + 6_000.0]);
+    assert!((ln[1] - hang).abs() < 2e-4 && (ld[1] - 6_000.0).abs() < 10.0 && (ld[0] - air[0]).abs() < 3.0, "{ln:?} {ld:?}");
+}
+
 #[test]
 fn the_bar_lifts_a_lightly_loaded_wheel() {
     // wheel 1 barely on the ground, wheel 0 pressed: the old rule clamped wheel 1's load at

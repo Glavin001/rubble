@@ -3,7 +3,7 @@
 Written 2026-11-29 for whoever continues the converter from public finite-element (LS-DYNA)
 vehicle models to Rubble node-beam cars. Read this first, then `engine/docs/fe-import.md`
 (how it works) and `engine/docs/fe-import-rules.md` (the rulebook; section 12 records every
-measurement, decision and rejected attempt, newest entries last by letter: 12.s to 12.ap).
+measurement, decision and rejected attempt, newest entries last by letter: 12.s to 12.aq).
 
 ## The goal
 
@@ -156,6 +156,104 @@ car, the synchronised energy 0 J in every run at the crash suite's default conta
 
 Steps 1 to 3 need no decision and may reach two clean models (Camry, Yaris). Steps 4 to 6 wait
 on the owner's go-ahead for a solver change. Steps 7 and 8 are independent of both.
+
+## State on 2026-12-01 (rulebook 12.aq): four cars with no failed rule, everything behind switches
+
+With every built switch on, on the CPU reference, one build, four S11 runs a car:
+
+| car | rules passed | failed | waived | park (mm) | paint in the wall (mm) | crush (m) | t max (ms) | restitution | created energy a step, 4 runs (J) | nodes in the wall |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Camry | 100/100 | none | none | 1.34 | 45 | 0.62 | 53 | 0.25 | 0.0, 0.0, 0.0, 0.0 | none |
+| Yaris | 112/112 | none | none | 1.82 | 53 | 0.69 | 74 | 0.28 | 0.0, 0.0, 0.0, 0.0 | none |
+| Taurus | 108/108 | none | none | 4.66 | 64 | 0.83 | 79 | 0.18 | 0.0, 0.0, 0.0, 0.0 | none |
+| Rogue | 107/108 | none | N9 | 2.70 | 37 | 0.76 | 55 | 0.24 | 0.0, 0.0, 0.0, 0.0 | none |
+| Silverado | 98/99 | C1 | none | 19.11 | 89 | 0.70 | 73 | 0.12 | 0.0, 0.0, 0.0, 0.0 | none |
+
+```text
+# from engine/ (the summaries and outputs are under the gitignored out/fe-import/)
+export FE_SKIN_FIT=1 FE_SNAP_B3=1 FE_SKIN_UNHELD=1 FE_COVER_FACE=1 FE_BOLT_SHARE=1           # the converter's
+export RUBBLE_WEIGHTED_SPLIT=1 RUBBLE_STATIC_GUARD=1 RUBBLE_BUDGETED_SHIFT=1 RUBBLE_SERIES_BAR=1  # the engine's (CPU)
+for st in reduce visual convert check s11; do FE_ACCEPT_OUT=$PWD/out/fe-import/y1 python3 tools/fe-import/fleet_accept.py $st MODEL; done
+FE_ACCEPT_OUT=$PWD/out/fe-import/y1 python3 tools/fe-import/fleet_accept.py table
+```
+
+What is not done, in the order it blocks the goal:
+
+1. **The kernels.** The contact's three switches (12.ap) and the anti-roll bar's (12.aq) are the
+   CPU reference's; a GPU upload with one on is refused, so the lab page still runs the old
+   contact and no converted car's crash is shown there with them. The work: a kernel variant
+   behind a define (`fast-kernels-and-builds`: a feature in its own file behind its define; the
+   runtime-flag version on `claude/wall-contact-gpu` adds 1-4.5 % of duplicated statements to
+   77 default kernels and fails `compile_cost.py --dup-check`), default kernels byte for byte
+   (`kernel_digest.py`), the variant against the CPU reference in bit-exact mode
+   (`explicit_wall_contact_gpu`, the pressed-node structure), self contact's cap in the three
+   self-contact kernels, the scenario matrix on Modal's CUDA against the base, Chrome's WGSL
+   check and compile cost, `engine-metal` parity, the lab's `wallContact` option. This machine's
+   disk was at 100 % on 2026-12-01 (10 GB free; a build directory was emptied under a running
+   build): build on Modal.
+2. **The switches off by default.** They go on together or not at all: the converter's create
+   energy under the default contact (12.ak-12.am), so they wait for 1 and the owner's review.
+3. **The Silverado** fails C1 by 2 mm (0.129 m against 0.127; 0.278 before) and is over two
+   limits the table does not gate by rule: it parks 19.11 mm off (limit 5; the frame's rear,
+   rulebook 12.ao) and its paint goes 89 mm into the wall (limit 70). Its skin does not
+   reach the cab's rear window (cut off 13 cm above the back wall's steel by the envelope's
+   concave corner, where no node may stand: N6), the cab's left side where the deck welds the
+   rear door in, and 0.055 m2 of the bed, which is at the most nodes its mass allows. The fit's
+   nodes cost it elsewhere: without them it parks 13.8 mm off and its paint goes 82 mm in.
+4. **Restitution** (next section).
+5. **The Rogue's paint with the converter's switches**: its worst stretch at 60 ms is 19 times
+   (the other cars 1.7 to 4.0; the Rogue at defaults 2.1; 20 with the switches before this
+   work, so it comes with one of them, not with the fit). A shard to the eye. Not traced.
+
+## Strength at 2 kHz and what is left to remap (the owner's question, 2026-12-01)
+
+"We accept that 2,000 Hz is different from real steel. Do we have to scale or remap the beams'
+strengths to accommodate it?" Yes, and the converter does it; one quantity is still not
+remapped, and it is the one the tests show.
+
+**What is carried from the FE model as it is.** Mass (every FE node's mass on its nearest node
+of its part: the total exact, the centre of mass within millimetres); geometry (nodes on the
+real steel, the paint bound to them); and strength **as a force**: a crush member yields at its
+real section's mean crush force, P_m = 13.06 σ₀ t² (C/t)^(1/3) from a cut through the FE
+steel, shared among the beams that cross the cut (rulebook Y1, Y3); a cabin member holds at its
+real collapse force (Y4); a joint at its hardware's strength.
+
+**What cannot be carried, and what stands in.** Stiffness. An explicit step of 0.5 ms is stable
+only while Σk/m ≤ 8.5e6 s⁻² at every node, so a beam's spring comes from its nodes' mass, never
+from E·A: the lattice is 24 to 76 times softer than the steel it stands for (rulebook §3). A
+beam therefore reaches its (real) yield force at 1-3 % strain where steel is at 0.1-0.3 %.
+Nothing is scaled to hide that: forces and masses are real, deflections at yield are long.
+
+**What follows, measured on the Camry at the tests' 1,663 kg** (NHTSA 8545 and 7520, 56 km/h
+full wall; `fleet_accept.py s11test camry`, every switch on, 2026-12-01):
+
+| | converted Camry | NHTSA 8545 / 7520 |
+|---|---|---|
+| crush (m) | 0.66 | 0.663 / 0.685 |
+| time of maximum crush (ms) | 67-69 | 71 / 76 |
+| restitution | 0.22-0.26 | 0.095 / 0.057 |
+
+Crush and timing follow from mass and force, which are real, so they match without any factor.
+Restitution does not: a beam at yield stores ½F²/k, and with k 24-76 times too small that is
+the same factor too much. At maximum crush 40.6 kJ of the crash's 203 kJ sits in elastic beams
+(every yieldable beam at its yield force would hold 27.3 kJ; the audit's estimate for the same
+forces in steel is 1.7 kJ), and 10.7-11.4 kJ of it comes back as the rebound, against 0.7-1.9 kJ
+in the tests. Where it sits: mounts 18.1 kJ (the hubs' links 4.0 with no yield at all, the
+bumper beam's bolts 3.7, the engine's mounts 3.5 on springs that reach their yield at 60 mm of
+stretch, the steering rack 2.4, the cover's clips 2.0, the subframe 1.7), the body's structure
+12.7 (the cabin 7.2, the front 5.3), braces, panels, hinges, latches and stops 6.7.
+
+**So the remap that is missing is the elastic return, not the strength.** Two ways, measured
+or bounded:
+
+| | what | expected restitution | cost |
+|---|---|---|---|
+| A | converter: mounts as the real hardware (a hub link that yields at its arm's buckling force; an engine mount with its rubber's 10-15 mm of travel and then its bracket; the bumper beam's bolts at the crash can) | about 0.15 (an earlier build measured 0.146 with the bumper and stop fixes, `fe-import-camry-nhtsa.md` §2.3); inside the published 0.13-0.20 the trade-off rules cite | converter work only, no engine change |
+| B | engine: a yielded beam returns only its steel's share of its elastic energy (its excess stretch relaxes into permanent set while it unloads; a time-dependent law, so no stiffness is added and the step stays stable) | 0.06-0.10 in principle: the tests' value | a new beam law: CPU reference, kernels, the scenario matrix, every car's crash numbers move; the owner's decision |
+
+Not options: lower yields (the forces are the real sections'), more damping (measured: ×0 and ×2
+change restitution by 0.005; beam damping acts at the nodes' kHz, the rebound takes 30 ms), or
+contact that absorbs (AGENTS.md).
 
 ## Hard constraints (owner's)
 

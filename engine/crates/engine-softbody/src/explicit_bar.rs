@@ -10,10 +10,13 @@
 //! A wheel off the ground carries no load, so it hangs where its own spring and the bar
 //! balance: the two in series. With the other wheel at length `l_o`, the hanging wheel's
 //! spring `k (l_max − l) = k_ar (l − l_o)` gives `l = (k l_max + k_ar l_o) / (k + k_ar)`,
-//! and the bar pushes the other wheel with `k_ar (l − l_o)`. A wheel on the ground that the
-//! bar would pull to a negative load lifts and hangs the same way. So the bar's force is
+//! and the bar pushes the other wheel with `k_ar (l − l_o)`. A wheel on the ground whose own
+//! spring cannot hold the bar's pull (the ground is below where the wheel would hang) lifts
+//! and hangs the same way; a load its damper alone takes below zero is clamped as before, the
+//! wheel at the ground's length. So the bar's force is
 //! continuous through a landing and a lift-off: the ground meets a hanging wheel at the length
-//! it hangs at, where its load is zero. The stored energy is
+//! it hangs at, where its load is zero (a ray that finds the ground below that length finds no
+//! wheel: the suspension's reach is its full droop, the hanging wheel is shorter). The stored energy is
 //! `½ k_ar (l_l − l_r)² + Σ ½ k (l_max − l)²` over the hanging wheels, a function of the
 //! lengths alone. With both wheels on the ground and loaded, the arithmetic is the old rule's.
 
@@ -38,32 +41,29 @@ pub fn series(k: [f32; 2], smax: [f32; 2], kar: f32, on: [bool; 2], len: [f32; 2
     };
     let mut on = on;
     if on[0] && on[1] {
-        let diff = len[0] - len[1];
-        let f = [load[0] - kar * diff, load[1] + kar * diff];
-        if f[0] >= 0.0 && f[1] >= 0.0 {
-            return (len, f);
+        // the ground meets a wheel only at or above the length the wheel hangs at (where its own
+        // spring's load is the bar's pull): a ray that finds the ground below it finds no wheel
+        // there, whatever load its damper would make of the closing speed
+        let over = [len[0] - free(0, len[1]), len[1] - free(1, len[0])];
+        if over[0] > 0.0 || over[1] > 0.0 {
+            on[if over[0] > over[1] { 0 } else { 1 }] = false;
+        } else {
+            // both on the ground: the old rule. A load its damper takes below zero is clamped;
+            // the wheel stays at the ground's length (it has no other: moving it to where it
+            // would hang and back moved the bar's energy with it, 31 J in a step on a converted
+            // hatchback)
+            let diff = len[0] - len[1];
+            return (len, [(load[0] - kar * diff).max(0.0), (load[1] + kar * diff).max(0.0)]);
         }
-        // the bar lifts the wheel it would pull to a negative load
-        on[if f[0] < 0.0 { 0 } else { 1 }] = false;
     }
     match on {
         [true, false] => {
             let e = free(1, len[0]);
-            let f = load[0] - kar * (len[0] - e);
-            if f < 0.0 {
-                both_free()
-            } else {
-                ([len[0], e], [f, 0.0])
-            }
+            ([len[0], e], [(load[0] - kar * (len[0] - e)).max(0.0), 0.0])
         }
         [false, true] => {
             let e = free(0, len[1]);
-            let f = load[1] + kar * (e - len[1]);
-            if f < 0.0 {
-                both_free()
-            } else {
-                ([e, len[1]], [0.0, f])
-            }
+            ([e, len[1]], [0.0, (load[1] + kar * (e - len[1])).max(0.0)])
         }
         _ => both_free(),
     }
