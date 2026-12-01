@@ -326,28 +326,7 @@ fn build_pipe(device: &wgpu::Device, name: &str, wgsl: String, bufs: &[wgpu::Buf
 
 fn build_pipe_inner(device: &wgpu::Device, name: &str, wgsl: String, bufs: &[wgpu::Buffer]) -> Pipe {
     let binds = bindings_of(&wgsl);
-    let mut entries = Vec::new();
-    for b in &binds {
-        let dynamic = b.index == 22;
-        entries.push(wgpu::BindGroupLayoutEntry {
-            binding: b.index,
-            visibility: wgpu::ShaderStages::COMPUTE,
-            ty: wgpu::BindingType::Buffer {
-                ty: if b.uniform {
-                    wgpu::BufferBindingType::Uniform
-                } else {
-                    wgpu::BufferBindingType::Storage { read_only: false }
-                },
-                has_dynamic_offset: dynamic,
-                min_binding_size: if dynamic {
-                    std::num::NonZeroU64::new(16)
-                } else {
-                    None
-                },
-            },
-            count: None,
-        });
-    }
+    let entries = warm::layout_entries(&binds);
     let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some(name),
         entries: &entries,
@@ -4931,6 +4910,8 @@ impl VehicleBackend for WgpuSim {
 
 #[path = "gpu_host_state.rs"]
 mod host_state;
+#[path = "gpu_warm.rs"]
+mod warm;
 #[path = "gpu_terrain.rs"]
 mod terrain;
 pub use terrain::TerrainStepReport;
