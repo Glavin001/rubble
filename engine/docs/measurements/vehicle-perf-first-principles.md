@@ -7549,7 +7549,7 @@ The same as before the restructure: lab32's peak −20 ms, median +2 ms. By Worl
 same bins. lab20 shows a smaller late rise (steps 600–679: 23 → 27 ms).
 
 Natively that phase is faster with the switch, on the lab's states and on Chrome's own
-(the page's frame-locked A/B, `--abSaveAll`, 32 cars, 8 of 8 bit for bit, its states at
+(the page's frame-locked A/B, `--abSaveAll`, 32 cars, bit-exact on, 8 of 8 bit for bit, its states at
 t 5, 6, 7 replayed by `vehicle_lab --ab-profile`, fast setting): the levels dispatch
 10.6 → 6.0, 17.0 → 7.9, 13.7 → 7.0 ms a frame, the untimed frame 29.8 → 25.2, 37.6 →
 28.6, 34.1 → 32.7 ms; no other dispatch kind moves. Those groups have 4–9 levels of 1–3
@@ -7562,3 +7562,34 @@ does not split the explicit frame by dispatch, so which kernel and why (Tint's c
 the staged hits held in registers across the levels' barriers is the guess) is open. No
 lossless fix is known yet; the next step is a per-dispatch Chrome timing of the levels
 (timestamps around the levels dispatch) on the saved t 6 state.
+
+*lab32's median, resolved (2026-12-01): not a kernel; two different runs.* Chrome now
+times the explicit frame by dispatch kind: `WebWorld.explicitProfileAb(mask, warm,
+frames, steps)` runs `explicitAb`'s two sides from one held state with each dispatch in
+its own timed pass (`ExplicitBeamsGpu::profile_dispatches_staged`, the non-blocking half
+of `profile_dispatches`; `explicit_profile.rs`), and the probe prints it
+(`tools/vehicle-lab/run.sh --probe --locked --ab MASK --abProfile WARM,FRAMES`). Lab32
+(the gate's settings, `bitExact=0`), frame-locked, 2 warm then 4 timed frames, ms a frame
+on / off: levels 6.91 / 10.41 (t 5), 6.47 / 9.24 (t 6), 5.45 / 7.04 (t 7); every other
+kind within ±3 %; the span 30.1 / 33.7, 31.3 / 33.6, 31.8 / 33.0 (t 1–4: 29.4 / 34.6,
+24.5 / 25.2, 25.5 / 28.1, 38.9 / 51.8). Chrome's levels-once kernel is faster on the
+same state, as natively.
+
+The cause of the median: in the fast setting (`bitExact=0`, the page's and the gate's
+default) the switch is lossless but not bit for bit (the two modules' arithmetic fused
+differently: the same probe's samples differ in the last bits at t 1, 3–7 and the
+differences grow), so the gate's on and off runs are two different piles from the first
+contacts on, each repeatable, and at t ≈ 5.3–7.3 the on run's pile happened to be the
+heavier. With bit-exact results on both sides (where the switch is bit for bit in Chrome:
+8 of 8 samples, above) the runs are the same pile, and every 40-step bin is faster with the
+switch (`EXTRA_QUERY=bitExact=1`, `...&levelsOnceOffsets=1`; median / p99 / max):
+
+| scenario | off, run 1 | off, run 2 | on, run 1 | on, run 2 |
+|---|---|---|---|---|
+| lab20-gen | 31.58 / 50.49 / 52.15 | 31.36 / 51.56 / 52.34 | 27.48 / 36.03 / 37.29 | 27.63 / 36.78 / 37.43 |
+| lab32-gen | 38.41 / 71.82 / 74.10 | 39.84 / 76.22 / 77.32 | 32.66 / 50.19 / 50.92 | 32.78 / 49.35 / 52.19 |
+
+lab32 by 40-step bin, off → on (run 1): 35.1 → 30.5 at steps 320–359, 40.0 → 32.0 at
+360–399, 37.3 → 31.3 at 400–439; no bin slower in either scenario. A fast-setting gate
+compares two trajectories; judge a switch's speed bit-exact (same run) or frame-locked
+from the same state, as here.
