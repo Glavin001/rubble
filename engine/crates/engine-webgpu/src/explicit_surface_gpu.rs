@@ -214,12 +214,21 @@ impl ExplicitBeamsGpu {
 
     /// A/B harnesses (`vehicle_lab --ab-switch NAME`): the host switch of that name set,
     /// or false for a name that is none. `surffast`: [`Self::set_surface_fast`]; `vvwide`:
-    /// [`FramePlanner::set_vv_wide`].
+    /// [`FramePlanner::set_vv_wide`]; `solo`: [`Self::set_solo_singletons`] (acts on frames
+    /// that run the contact path unsplit); `solo_unsplit`: the same with the split group
+    /// path and self split off on both halves, so that the fixtures of a split host take
+    /// the unsplit path it acts on.
     #[doc(hidden)]
     pub fn set_named_switch(&mut self, name: &str, on: bool) -> bool {
         match name {
             "surffast" => self.set_surface_fast(on),
             "vvwide" => self.set_vv_wide(on),
+            "solo" => self.set_solo_singletons(on),
+            "solo_unsplit" => {
+                self.set_group_split(false);
+                self.set_self_split(false);
+                self.set_solo_singletons(on);
+            }
             _ => return false,
         }
         true
@@ -231,6 +240,8 @@ impl ExplicitBeamsGpu {
         match name {
             "surffast" => Some("surface contact on the fast schedules"),
             "vvwide" => Some("vehicle contact's frames without a group on the wide passes"),
+            "solo" => Some("lone vehicles on the solo frame on unsplit contact frames"),
+            "solo_unsplit" => Some("lone vehicles on the solo frame, the contact path unsplit on both halves"),
             "surffast_wide" => Some("surface contact on the fast schedules, a wide frame's part alone"),
             "surffast_contact" => Some("surface contact on the fast schedules, its vehicle-contact part (the wide part on)"),
             _ => None,
