@@ -194,6 +194,9 @@ pub struct LabOptions {
     /// page asks (`None`: the host's default; [`settings`]). Live (`{ surfaceFast, vvWide }`).
     pub surface_fast: Option<u8>,
     pub vv_wide: Option<bool>,
+    /// The surface pass's vehicle cull (`FramePlanner::set_surface_cull`), as the page asks
+    /// (`None`: the host's default). Live (`{ surfaceCull }`: `default`, `on`, `off`).
+    pub surface_cull: Option<bool>,
 }
 
 /// The lab's debris time to live (`LabOptions::debris_ttl`).
@@ -308,6 +311,7 @@ impl LabOptions {
             wheels_hit_bodies: v.get("wheelsHitBodies").and_then(Value::as_bool).unwrap_or(d.wheels_hit_bodies),
             surface_fast: surface_fast_from(v.get("surfaceFast")).or(d.surface_fast),
             vv_wide: vv_wide_from(v.get("vvWide")).or(d.vv_wide),
+            surface_cull: vv_wide_from(v.get("surfaceCull")).or(d.surface_cull),
             debris_ttl: match v.get("debris") {
                 Some(x) if !x.is_null() => debris_ttl_from(x),
                 _ => d.debris_ttl,

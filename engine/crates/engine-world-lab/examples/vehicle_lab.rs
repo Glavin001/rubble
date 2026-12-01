@@ -2371,6 +2371,18 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
                 x.wait();
                 let mut extra = x.coupling_words();
                 extra.extend(sleep_words);
+                // (AB_NONFINITE=1: per state buffer, the words that read as a float that
+                // is not finite (NaN, infinite; an integer buffer's word can too), and the
+                // first few: where a NaN is, before the halves are compared.)
+                if env_u("AB_NONFINITE", 0) != 0 {
+                    for (name, w) in x.state_words() {
+                        let bad: Vec<usize> = w.iter().enumerate().filter(|(_, b)| !f32::from_bits(**b).is_finite()).map(|(i, _)| i).collect();
+                        if !bad.is_empty() {
+                            let first: Vec<String> = bad.iter().take(8).map(|&i| format!("[{i}] {:#x}", w[i])).collect();
+                            println!("     non-finite ({}): {name}: {} of {} words: {}", if on { "on" } else { "off" }, bad.len(), w.len(), first.join(", "));
+                        }
+                    }
+                }
                 out.push((ms, x.state_words(), extra));
                 let broken = x.beams().iter().flatten().filter(|b| b.broken).count();
                 let masses = x.masses();

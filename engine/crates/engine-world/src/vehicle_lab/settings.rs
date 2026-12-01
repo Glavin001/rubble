@@ -61,7 +61,7 @@ pub(super) fn surface_fast_from(x: Option<&Value>) -> Option<u8> {
     }
 }
 
-/// `default` (or null) as `None`, `on`/`off` (or a bool): the lab's `vvWide`.
+/// `default` (or null) as `None`, `on`/`off` (or a bool): the lab's `vvWide` and `surfaceCull`.
 pub(super) fn vv_wide_from(x: Option<&Value>) -> Option<bool> {
     match x? {
         Value::String(t) => match t.as_str() {
@@ -82,18 +82,19 @@ impl LabOptions {
         use engine_exec::explicit_plan::schedule::host_setting;
         host_setting::set_surface_fast(self.surface_fast);
         host_setting::set_vv_wide(self.vv_wide);
+        host_setting::set_surface_cull(self.surface_cull);
     }
 }
 
 impl Lab {
-    /// `{ surfaceFast, vvWide }`: the schedule switches ([`LabOptions::surface_fast`],
+    /// `{ surfaceFast, vvWide, surfaceCull }`: the schedule switches ([`LabOptions::surface_fast`],
     /// `vv_wide`; `default`, `off`, `wide`, `all` / `default`, `on`, `off`; the same
     /// results bit for bit), from the next frame, kept for the process
     /// (`schedule::host_setting`) so a rebuild keeps them. `rebuild`: a browser host did
     /// not compile the modules a switch now on takes (the page builds again). `None`:
     /// not this command.
     pub(super) fn schedule_command(&mut self, world: &mut World, cmd: &Value) -> Option<anyhow::Result<Value>> {
-        if cmd.get("surfaceFast").is_none() && cmd.get("vvWide").is_none() {
+        if cmd.get("surfaceFast").is_none() && cmd.get("vvWide").is_none() && cmd.get("surfaceCull").is_none() {
             return None;
         }
         if let Some(x) = cmd.get("surfaceFast") {
@@ -102,12 +103,15 @@ impl Lab {
         if let Some(x) = cmd.get("vvWide") {
             self.bench.opts.vv_wide = vv_wide_from(Some(x));
         }
+        if let Some(x) = cmd.get("surfaceCull") {
+            self.bench.opts.surface_cull = vv_wide_from(Some(x));
+        }
         self.bench.opts.apply_schedule_settings();
         let mut rebuild = false;
         if let Some(x) = world.explicit_vehicles_mut() {
             x.reset_schedule_switches();
             rebuild = !x.schedule_modules_listed();
         }
-        Some(Ok(json!({ "surfaceFast": self.bench.opts.surface_fast, "vvWide": self.bench.opts.vv_wide, "rebuild": rebuild })))
+        Some(Ok(json!({ "surfaceFast": self.bench.opts.surface_fast, "vvWide": self.bench.opts.vv_wide, "surfaceCull": self.bench.opts.surface_cull, "rebuild": rebuild })))
     }
 }

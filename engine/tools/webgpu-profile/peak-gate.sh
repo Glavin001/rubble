@@ -51,6 +51,9 @@ ALL=(
   "lab32-gen|vehicle-lab.html|$LAB&car=gen&cars=32&timing=step|generated sedan|the page's maximum (32 cars)"
   "derby8-gen|vehicle-lab.html|mode=derby&car=gen&derbyCars=8&timing=step|generated sedan|demolition derby"
   "derby32-gen|vehicle-lab.html|mode=derby&car=gen&derbyCars=32&timing=step|generated sedan|demolition derby, the page's maximum"
+  "lab8-gen-s|vehicle-lab.html|$LAB&car=gen&cars=8&surface=1&timing=step|generated sedan|full fidelity: surface contact on (the pages ship with it off)"
+  "lab20-gen-s|vehicle-lab.html|$LAB&car=gen&cars=20&surface=1&timing=step|generated sedan|full fidelity: surface contact on"
+  "derby8-gen-s|vehicle-lab.html|mode=derby&car=gen&derbyCars=8&surface=1&timing=step|generated sedan|full fidelity: surface contact on, demolition derby"
 )
 PICK=("$@")
 selected() { local n="$1"; [[ ${#PICK[@]} -eq 0 ]] && return 0; for p in "${PICK[@]}"; do [[ "$p" == "$n" ]] && return 0; done; return 1; }

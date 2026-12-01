@@ -237,7 +237,7 @@ if (PROBE && AB != null) {
         samples++;
         if (r.file && r.diff.length && saved === null) saved = r.file;
         if (r.diff.length) differ++;
-        console.log(`  t ${r.t.toFixed(2)} ${sw}: ${r.diff.length ? `DIFFER (${r.diff.length} runs)` : 'bit for bit'}; surface piped ${r.sched[0]}, vv wide used ${r.sched[1]}, wide ${r.sched[2]}${r.file ? `; state saved: ${join(AB_OUT, r.file)}` : ''}${r.errors.length ? `; errors ${r.errors.join('; ')}` : ''}`);
+        console.log(`  t ${r.t.toFixed(2)} ${sw}: ${r.diff.length ? `DIFFER (${r.diff.length} runs)` : 'bit for bit'}; surface piped ${r.sched[0]}, vv wide used ${r.sched[1]}, wide ${r.sched[2]}, surface cull ran ${r.sched[3]}${r.file ? `; state saved: ${join(AB_OUT, r.file)}` : ''}${r.errors.length ? `; errors ${r.errors.join('; ')}` : ''}`);
         for (const l of r.diff.slice(0, 8)) console.log(`     ${l}`);
         // (--abProfile WARM,FRAMES: the same switch's two sides timed by dispatch kind, each
         // dispatch its own timed pass, WebWorld.explicitProfileAb; ms a frame on / off.)

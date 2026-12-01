@@ -324,7 +324,8 @@ impl ExplicitBeamsGpu {
     /// true without the pipeline gate (native hosts create pipelines at first use).
     pub fn schedule_modules_listed(&self) -> bool {
         let now = schedule_defaults(self.layout.spans.len());
-        !crate::pipeline_gated() || ((!now.0 || self.schedule_listed.0) && (!now.1 || self.schedule_listed.1))
+        !crate::pipeline_gated()
+            || ((!now.0 || self.schedule_listed.0) && (!now.1 || self.schedule_listed.1) && (!now.2 || self.schedule_listed.2))
     }
 
     /// The fast schedules' surface launches ([`GroupOp::SoloRest`], [`GroupOp::Surf`]).
@@ -370,8 +371,12 @@ impl ExplicitBeamsGpu {
 /// compiled.
 /// The schedule switches' defaults as the host settings say now, for a fleet of
 /// `vehicles`: (surface contact on the fast schedules, vehicle contact's wide frames).
-pub(super) fn schedule_defaults(vehicles: usize) -> (bool, bool) {
-    (plan::schedule::surface_fast_default(), plan::vv_wide::vv_wide_default(vv_wide_gpu::default_on(vehicles)))
+pub(super) fn schedule_defaults(vehicles: usize) -> (bool, bool, bool) {
+    (
+        plan::schedule::surface_fast_default(),
+        plan::vv_wide::vv_wide_default(vv_wide_gpu::default_on(vehicles)),
+        plan::schedule::surface_cull_default(),
+    )
 }
 
 pub(super) fn fast_specs(specs: &mut Vec<crate::ComputeSpec>, aero: bool, lanes: u32, several: bool, u: &dyn Fn(&str) -> String) {

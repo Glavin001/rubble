@@ -12,7 +12,7 @@ thread_local! {
     /// Diagnostic: an explicit-vehicles snapshot (`debugExplicitSnapshot`).
     static SNAP: std::cell::RefCell<Option<engine_webgpu::GpuSnapshot>> = const { std::cell::RefCell::new(None) };
     /// The last A/B's switched-on side as it ended (`explicitScheduleState`).
-    static AB_ON: std::cell::Cell<[u8; 3]> = const { std::cell::Cell::new([0, 0, 0]) };
+    static AB_ON: std::cell::Cell<[u8; 4]> = const { std::cell::Cell::new([0, 0, 0, 0]) };
 }
 
 fn num(v: &serde_json::Value, k: &str, d: f64) -> f64 {
@@ -272,11 +272,12 @@ impl WebWorld {
         for on in [true, false] {
             g.restore(&snap);
             g.set_perf_flags(if on { flags | mask } else { flags & !mask });
+            let culls = g.surface_cull_launches();
             for _ in 0..frames {
                 g.frame(steps);
             }
             if on {
-                AB_ON.with(|a| a.set([u8::from(g.surface_fast()), u8::from(g.vv_wide_used()), u8::from(g.is_wide())]));
+                AB_ON.with(|a| a.set([u8::from(g.surface_fast()), u8::from(g.vv_wide_used()), u8::from(g.is_wide()), u8::from(g.surface_cull_launches() > culls)]));
             }
             staged.push(g.stage_state());
         }
@@ -308,11 +309,12 @@ impl WebWorld {
                 g.reset_schedule_switches();
                 return Err(err(&format!("explicitAbSwitch: no switch {name}")));
             }
+            let culls = g.surface_cull_launches();
             for _ in 0..frames {
                 g.frame(steps);
             }
             if on {
-                AB_ON.with(|a| a.set([u8::from(g.surface_fast()), u8::from(g.vv_wide_used()), u8::from(g.is_wide())]));
+                AB_ON.with(|a| a.set([u8::from(g.surface_fast()), u8::from(g.vv_wide_used()), u8::from(g.is_wide()), u8::from(g.surface_cull_launches() > culls)]));
             }
             staged.push(g.stage_state());
         }
@@ -379,7 +381,9 @@ impl WebWorld {
     }
 
     /// `[surface contact as pipelines on the fast schedules, the last frame held vehicle
-    /// contact's wide schedule, the last frame ran as the wide passes] (`ExplicitBeamsGpu::surface_fast`, `vv_wide_used`, `is_wide`) at the
+    /// contact's wide schedule, the last frame ran as the wide passes, the surface pass's
+    /// vehicle cull's prep ran on that side] (`ExplicitBeamsGpu::surface_fast`, `vv_wide_used`,
+    /// `is_wide`, `surface_cull_launches`) at the
     /// end of the last A/B's switched-on side: its evidence that the path was there to
     /// take.
     #[wasm_bindgen(js_name = explicitScheduleState)]

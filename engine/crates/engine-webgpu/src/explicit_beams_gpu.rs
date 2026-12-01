@@ -69,8 +69,9 @@ pub struct ExplicitBeamsGpu {
     vv_wide: std::sync::OnceLock<vv_wide_gpu::VvWide>,
     vv_seen: vv_wide_gpu::Seen,
     /// The schedule switches' modules listed for this fleet (surface contact on the
-    /// fast schedules, vehicle contact's wide frames; [`Self::schedule_modules_listed`]).
-    schedule_listed: (bool, bool),
+    /// fast schedules, vehicle contact's wide frames, the surface pass's vehicle cull;
+    /// [`Self::schedule_modules_listed`]).
+    schedule_listed: (bool, bool, bool),
     split_module: &'static str,
     /// Bit-exact results ([`Self::set_bit_exact`]): the kernels' strict arithmetic as
     /// built (true), or without it (false: the compilers may fuse and reassociate).
