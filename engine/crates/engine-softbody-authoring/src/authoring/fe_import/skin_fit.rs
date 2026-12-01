@@ -59,8 +59,7 @@ fn grow(r: &Reduced, body: &str, extra: &std::collections::BTreeMap<String, usiz
     for p in &skin.parts {
         let Some(b) = budget.parts.iter().flatten().find(|b| b.group == p.part) else { continue };
         let have = extra.get(&b.src).copied().unwrap_or(0);
-        let (st, most) = step(b, body);
-        if !full.contains(&b.src) && have + st <= most && (b.src == body || (b.count + st) as f64 <= b.by_mass[1].max(b.band[0])) {
+        if !full.contains(&b.src) && step(b, body, have).is_some() {
             *far.entry(b.src.clone()).or_default() += p.far_m2;
         }
     }
@@ -68,15 +67,14 @@ fn grow(r: &Reduced, body: &str, extra: &std::collections::BTreeMap<String, usiz
     far.into_iter().filter(|x| x.1 > 0.002 && x.1 >= GROW_SHARE * most).map(|x| x.0).collect()
 }
 
-/// A part's step and the most the fit adds to it: the body's, and a part with no count band
-/// (a frame, a pickup's bed: sheet metal as the body is), [`STEP`] and [`MOST`]; a closure's or
-/// a bumper's [`PART_STEP`] and [`PART_MOST`].
-fn step(b: &super::budget::PartBudget, body: &str) -> (usize, usize) {
-    if b.src == body || b.band[1].is_infinite() {
-        (STEP, MOST)
-    } else {
-        (PART_STEP, PART_MOST)
-    }
+/// The step a part may still take with `have` nodes fitted (None: no more): the body's, and a
+/// part's with no count band (a frame, a pickup's bed: sheet metal as the body is), [`STEP`]
+/// up to [`MOST`]; a closure's or a bumper's [`PART_STEP`] up to [`PART_MOST`]; never past
+/// the count the part's mass allows at N5's least node mass (the body's own most apart), and
+/// a last [`PART_STEP`] where a whole step no longer fits.
+fn step(b: &super::budget::PartBudget, body: &str, have: usize) -> Option<usize> {
+    let (st, most) = if b.src == body || b.band[1].is_infinite() { (STEP, MOST) } else { (PART_STEP, PART_MOST) };
+    [st, PART_STEP].into_iter().find(|&s| have + s <= most && (b.src == body || (b.count + s) as f64 <= b.by_mass[1].max(b.band[0])))
 }
 
 /// The failed rules of `r` (id and quantity).
@@ -163,7 +161,8 @@ pub fn fit(s: &Summary, o: &Options) -> Result<Reduced, String> {
         let before = extra.clone();
         for name in &g {
             let b = now.report.budget.as_ref().and_then(|b| b.parts.iter().flatten().find(|p| p.src == *name));
-            *extra.entry(name.clone()).or_default() += b.map_or(PART_STEP, |b| step(b, &body).0);
+            let have = extra.get(name).copied().unwrap_or(0);
+            *extra.entry(name.clone()).or_default() += b.and_then(|b| step(b, &body, have)).unwrap_or(PART_STEP);
         }
         if debug {
             eprintln!("skin fit: {extra:?}");
@@ -189,8 +188,23 @@ pub fn fit(s: &Summary, o: &Options) -> Result<Reduced, String> {
         if skin_fails(&r) == 0 {
             return Ok(r);
         }
+        // a round that fails a rule the car did not fail as built is undone: the body's step
+        // when the body grew (its skin's edges fall under C9's band: the Silverado's cab at 8
+        // more nodes), else every part's of the round; what is undone takes no more
+        if !failed(&r).is_subset(&base) {
+            let undo: Vec<String> = if g.contains(&body) { vec![body.clone()] } else { g.clone() };
+            if debug {
+                eprintln!("skin fit: {undo:?} undone: failing now and not as built: {:?}", failed(&r).difference(&base).collect::<Vec<_>>());
+            }
+            for n in &undo {
+                extra.insert(n.clone(), before.get(n).copied().unwrap_or(0));
+                was.entry(n.clone()).or_default().pop();
+            }
+            full.extend(undo);
+            continue;
+        }
         // the nearest miss: no rule failing that did not fail as built, and C1 lower
-        if failed(&r).is_subset(&base) && c1(&r) < best.as_ref().map_or(c1(&first), |b: &(std::collections::BTreeMap<String, usize>, f64)| b.1) {
+        if c1(&r) < best.as_ref().map_or(c1(&first), |b: &(std::collections::BTreeMap<String, usize>, f64)| b.1) {
             best = Some((extra.clone(), c1(&r)));
         }
         last = Some(r);
