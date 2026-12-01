@@ -37,6 +37,10 @@ pub struct Sample {
     top: u32,
     owners: usize,
     com: Vec<DVec3>,
+    /// Per car its centre of mass's velocity, kinetic energy and broken beams.
+    car_v: Vec<DVec3>,
+    car_ke: Vec<f64>,
+    car_broken: Vec<usize>,
     pos: Vec<Vec<Vec3>>,
 }
 
@@ -167,10 +171,12 @@ fn sample(x: &mut CudaExplicitBeams, f: &Fleet, with_cross: bool) -> anyhow::Res
     let beams = x.beams()?;
     let mut s = Sample::default();
     for v in 0..pos.len() {
-        let (mut m, mut c) = (0.0f64, DVec3::ZERO);
+        let (mut m, mut c, mut mv, mut ke) = (0.0f64, DVec3::ZERO, DVec3::ZERO, 0.0);
         for i in 0..pos[v].len() {
             let mi = f64::from(f.mass[v][i]);
             let (p, q) = (pos[v][i].as_dvec3(), vel[v][i].as_dvec3());
+            mv += mi * q;
+            ke += 0.5 * mi * q.length_squared();
             s.ke += 0.5 * mi * q.length_squared();
             s.pe += mi * 9.81 * p.y;
             s.p += mi * q;
@@ -178,6 +184,9 @@ fn sample(x: &mut CudaExplicitBeams, f: &Fleet, with_cross: bool) -> anyhow::Res
             c += mi * p;
         }
         s.com.push(c / m.max(1e-9));
+        s.car_v.push(mv / m.max(1e-9));
+        s.car_ke.push(ke);
+        s.car_broken.push(beams[v].iter().filter(|b| b.broken).count());
         s.broken += beams[v].iter().filter(|b| b.broken).count();
         s.bent += beams[v].iter().filter(|b| b.bent()).count();
     }
@@ -357,6 +366,16 @@ pub fn run() -> anyhow::Result<()> {
         let levels_mean = busy.iter().map(|&t| f64::from(t)).sum::<f64>() / busy.len().max(1) as f64;
         let levels_max = tops.iter().copied().max().unwrap_or(0);
         let last = out.last().unwrap();
+        if last.car_v.len() <= 4 {
+            // (Small scenes: each car's outcome; a symmetric head-on's two cars mirror each
+            // other in physics, whatever order the hits are applied in.)
+            for (k, v) in last.car_v.iter().enumerate() {
+                println!(
+                    "EV car {name} {k}: centre velocity ({:+.3}, {:+.3}, {:+.3}) m/s, KE {:.0} J, broken {}",
+                    v.x, v.y, v.z, last.car_ke[k], last.car_broken[k]
+                );
+            }
+        }
         println!(
             "EV sum {name} ({:.0} s): crossings mean {cross_mean:.1} max {cross_max}; final KE {:.0} J, KE+PE {:.0} J, broken {}, bent {}; substep contact over {} samples: work sum {work_sum:+.1} J, max {work_max:+.4} J, samples creating > 1 mJ {created}, net/gross impulse max {net_rel_max:.2e}; levels with contact mean {levels_mean:.1} max {levels_max} {:?}",
             t0.elapsed().as_secs_f64(),
