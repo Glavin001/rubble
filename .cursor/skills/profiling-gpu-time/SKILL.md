@@ -13,7 +13,8 @@ Full how-to and baseline numbers:
 - `engine/docs/profiling-metal.md`: native Metal hosts (`MetalSim` rigid, `MetalExplicitBeams` vehicles).
 - `engine/docs/profiling-webgpu.md`: wgpu, browser and native, the World, the pages.
 
-Read `gpu-safe-runs` first. Every GPU run on the Mac goes through the machine's one lock:
+To act on what you find (trace a regression to its PR, make a lossless change behind a
+switch, prove and report it), follow `improving-gpu-performance`. Read `gpu-safe-runs` first. Every GPU run on the Mac goes through the machine's one lock:
 `engine/scripts/gpu-lock.sh` or `tools/webgpu-profile/gpu-run.sh`, both of which wrap
 `scripts/with-gpu-lock.py`. Other sessions queue on the same lock and a wait can take
 45 minutes or more, so run profiles in the background and wait on the PID. Outputs go to
