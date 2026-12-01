@@ -17,53 +17,45 @@ bool beamGone(uint j)
     return s1.z != 0.0 && s1.w != 1.0;
 }
 
-// Caps of a triangle's detach record (spec §18.5; the loader refuses more).
+// A slot naming the triangle's detach record (spec §18.5): bit 31, its offset in gLists.
+// The record: its length, then each condition's beams followed by 0xFFFFFFFF; the
+// triangle is dead once every beam of one condition is gone. DETACH_LEN: the loader's
+// caps (8 conditions of 32).
 static const uint TRI_DETACH = 0x80000000u;
-static const uint DETACH_CONDS = 8u;
-static const uint DETACH_BEAMS = 32u;
-
-// A detach record at gLists[at] (explicit_plan's tri_detach_list): any condition all of
-// whose beams are gone.
-bool detachHolds(uint at)
-{
-    uint nc = gLists[at];
-    uint p = at + 1u;
-    for (uint c = 0u; c < DETACH_CONDS; c++)
-    {
-        if (c >= nc) break;
-        uint nb = gLists[p];
-        bool all = nb != 0u;
-        for (uint k = 0u; k < DETACH_BEAMS; k++)
-        {
-            if (k >= nb) break;
-            if (!beamGone(gLists[p + 1u + k]))
-            {
-                all = false;
-                break;
-            }
-        }
-        if (all) return true;
-        p += 1u + nb;
-    }
-    return false;
-}
+static const uint DETACH_LEN = 264u;
 
 // Triangle gt's geometry; mi < vehicles (none) when it waits this step.
 // A breakable triangle (spec §18) is dead once any of its four listed beams was
-// broken before this beam phase; a slot with bit 31 names its detach record (§18.5).
+// broken before this beam phase, or one of its detach conditions holds (§18.5).
 bool triangleDead(uint gt)
 {
     uint4 l = gStatic[gP.triBreak + gt];
+    bool det = false;
+    uint at = 0u;
     for (uint k = 0u; k < 4u; k++)
     {
         uint j = l[k];
         if (j == 0xFFFFFFFFu) continue;
         if ((j & TRI_DETACH) != 0u)
         {
-            if (detachHolds(j & ~TRI_DETACH)) return true;
-            continue;
+            det = true;
+            at = j & ~TRI_DETACH;
         }
-        if (beamGone(j)) return true;
+        else if (beamGone(j)) return true;
+    }
+    if (!det) return false;
+    uint n = gLists[at];
+    bool all = true;
+    for (uint k = 1u; k <= DETACH_LEN; k++)
+    {
+        if (k > n) break;
+        uint j = gLists[at + k];
+        if (j == 0xFFFFFFFFu)
+        {
+            if (all) return true;
+            all = true;
+        }
+        else if (all && !beamGone(j)) all = false;
     }
     return false;
 }

@@ -9,7 +9,7 @@ pub const DETACH_SLOT: u32 = 0x8000_0000;
 
 /// Triangle `t`'s break record (spec §18): its four beams as global indices, and with
 /// detach conditions (§18.5) a free slot naming them as [`DETACH_SLOT`] | their offset in
-/// `list` (the condition count, then per condition its beam count and global beams;
+/// `list` (the record's length, then each condition's global beams and u32::MAX;
 /// [`place_detach_lists`] moves the offsets into gLists).
 pub(super) fn tri_break_record(
     v: &ExplicitBeams,
@@ -25,10 +25,10 @@ pub(super) fn tri_break_record(
             "a triangle with detach conditions keeps a free slot (ExplicitBeams::tri_detach)",
         );
         g[free] = DETACH_SLOT | list.len() as u32;
-        list.push(conds.len() as u32);
+        list.push(conds.iter().map(|c| c.len() as u32 + 1).sum());
         for c in conds {
-            list.push(c.len() as u32);
             list.extend(c.iter().map(|&j| beam_off + j));
+            list.push(u32::MAX);
         }
     }
     g
