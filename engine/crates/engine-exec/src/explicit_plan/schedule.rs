@@ -920,7 +920,12 @@ pub fn group_split_ops(planner: &FramePlanner, sw: &Switches, kind: &FrameKind, 
             );
             // (A contact-order option, a measurement that changes results: its own module,
             // only on the levels-once path; anywhere else it is refused, not ignored.)
-            let levels = if planner.contact_order() != 0 {
+            // (The chain, today's levels by the one-pass code, changes nothing: it runs where
+            // the levels-once module would and nowhere else.)
+            let chain_only = planner.contact_order() == super::contact_order::CONTACT_ORDER_CHAIN;
+            let levels = if chain_only && !(apart && (sw.ready)(&split_module_name("grouporder", sw.aero, sw.lanes))) {
+                pick(GroupEntry::LevelsOnce)
+            } else if planner.contact_order() != 0 {
                 assert!(
                     apart && (sw.ready)(&split_module_name("grouporder", sw.aero, sw.lanes)),
                     "explicit beams: a contact-order option needs the levels-once path (PERF_LEVELS_ONCE, with \

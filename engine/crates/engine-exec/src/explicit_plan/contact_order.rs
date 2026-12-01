@@ -11,6 +11,9 @@ pub const CONTACT_ORDER_SIMULTANEOUS: u32 = 2;
 pub const CONTACT_ORDER_CAP: u32 = 3;
 /// Today's levels, those past K applied together at level K (every hit two-body).
 pub const CONTACT_ORDER_CAP_TAIL: u32 = 4;
+/// Today's levels found in one pass over the members (no relaxation rounds): the same levels,
+/// the same results bit for bit, fewer barriers.
+pub const CONTACT_ORDER_CHAIN: u32 = 6;
 pub(super) const CONTACT_ORDER_MASK: u32 = 0x1ff << 16;
 
 /// `RUBBLE_CONTACT_ORDER`: `colour`, `simultaneous`, `cap:K`, `captail:K` (a measurement
@@ -26,7 +29,7 @@ pub fn contact_order_from(s: &str) -> Option<u32> {
         // (Controls: today's rule over the members in reverse order; today's rule by the
         // option's code, which must give today's results bit for bit.)
         "reverse" => Some(5),
-        "chain" => Some(6),
+        "chain" => Some(CONTACT_ORDER_CHAIN),
         "off" | "0" => Some(0),
         _ => None,
     }
