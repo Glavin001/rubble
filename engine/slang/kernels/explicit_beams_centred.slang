@@ -192,7 +192,7 @@ void centredBeam(uint gj, bool objective)
 
 // Node gi's correction: its entries' sum (the beam phase's group drops, as the node
 // phase's), v += h·c/m, x += h·(h·c/m).
-void centredNode(uint gi, uint beamOff, uint groupOff, uint groupCount, uint parity)
+void centredNode(uint gi, uint beamOff, uint groupOff, uint groupCount, uint parity, bool guard)
 {
     // Retired debris: left at rest (nodeRetire).
     if (gP.retireBase != 0u && nodeRetired(gi)) return;
@@ -202,6 +202,15 @@ void centredNode(uint gi, uint beamOff, uint groupOff, uint groupCount, uint par
     float4 P = gNodes[gi * 3u];
     float4 V = gNodes[gi * 3u + 1u];
     float3 dv = sscale(sdiv3(c, P.w), STEP);
+    // explicit_guard.rs guard_step: the correction's move does not end inside a static slot.
+#ifndef EB_NO_SURFACE
+    if (guard && (info.x & NODE_NO_GROUND) == 0u)
+    {
+        uint4 r1 = gStatic[info.w * 4u + 1u];
+        float3 none = float3(0.0, 0.0, 0.0);
+        staticGuard(asfloat(gMisc[info.w].xyz) + P.xyz, r1.z, r1.w, dv, none);
+    }
+#endif
     // Both new records before either store (Slang's CUDA output may defer a load
     // to its use).
     float4 nV = float4(sadd3(V.xyz, dv), V.w);
@@ -227,8 +236,9 @@ void centredPhase(uint flagsV, uint nodeOff, uint nodeCount, uint beamOff, uint 
     if (on)
     {
         uint parity = (step + 1u) & 1u;
+        bool guard = (flagsV & (FLAG_STATIC_GUARD | 131072u)) == (FLAG_STATIC_GUARD | 131072u);
         for (uint i = lane, iStop = EB_END(9, i, nodeCount, lanes); i < iStop; i += lanes)
-            centredNode(nodeOff + i, beamOff, groupOff, groupCount, parity);
+            centredNode(nodeOff + i, beamOff, groupOff, groupCount, parity, guard);
     }
     // No barrier here: what follows reads a node only after its own barrier, or
     // (memberBox) its lane's own nodes.

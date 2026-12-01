@@ -184,7 +184,23 @@ What is not done, in the order it blocks the goal:
    contact and no converted car's crash is shown there with them. The work: a kernel variant
    behind a define (`fast-kernels-and-builds`: a feature in its own file behind its define; the
    runtime-flag version on `claude/wall-contact-gpu` adds 1-4.5 % of duplicated statements to
-   77 default kernels and fails `compile_cost.py --dup-check`), default kernels byte for byte
+   77 default kernels and fails `compile_cost.py --dup-check`). **Started on
+   `claude/fe-import-gpu`** (2026-12-01), as runtime flags after all: a define doubles every
+   module with a node update or the surface pass (the whole frame family, at four variants),
+   which the fan-out ratchet and nvcc's minutes a module rule out. What the draft's 77 failures
+   were, measured (`cargo run --profile fast -p engine-webgpu --bin kernels`, 27 s, then
+   `compile_cost.py --dup-check DIR`): `surfApplyTo` is inlined 12 times a member kernel and
+   every statement added to it counts 12 times. Now: its three per-node tails are one loop,
+   the budget's kappa comes from one function behind an early return and one `budgetedDepth`
+   call replaces the two depth calls (59 kernels back under their lines, the surface pipelines
+   among them), and the guard compiles only into kernels with surface contact. 18 kernels are
+   still over, all from the static guard in the node update: `_nocpl` x 12 by 126 statements,
+   `_seg` x 4 by 798, `wide_nodes` x 2 by 544 (a second copy of `shapeNormal` and of the guard
+   in `nodeUpdateShapes` and `nodeUpdateCoupled`). **Nothing has run on a GPU yet**: the
+   default path's arithmetic is meant to be unchanged (a division by a count of 1, a loop in
+   place of three lines, `budgetedDepth` with kappa 0 is `shiftDepth`) and that is to be
+   proven bit for bit (the scenario matrix on CUDA against the base, then
+   `explicit_wall_contact_gpu` with the upload's refusal lifted). Default kernels byte for byte
    (`kernel_digest.py`), the variant against the CPU reference in bit-exact mode
    (`explicit_wall_contact_gpu`, the pressed-node structure), self contact's cap in the three
    self-contact kernels, the scenario matrix on Modal's CUDA against the base, Chrome's WGSL
@@ -278,10 +294,25 @@ rule in brackets): Camry 0.62 m, 60 ms, 0.18 (53 ms, 0.25); Yaris 0.71, 76, 0.20
 Taurus 0.84, 88, 0.13 (0.83, 79, 0.18); Rogue 0.77, 57, 0.19 (0.76, 55, 0.24); Silverado 0.71, 79,
 0.09 (0.70, 73, 0.12). The Camry at the tests' mass by the table's measures: 0.67 m, 74 ms, 0.18.
 No energy created on the Camry, Taurus, Rogue and Silverado (0 J, four runs each). The Yaris
-shows 0.7-1.8 J in one step at a wheel's landing (408-418 ms) in the synchronised measure, with
-the bar's switch on or off; the plain total and the 4 ms samples show none. A damper engaging
-at a landing is a force step the half-step estimate misreads by about ½ ΔF v h, which is that
-size; not traced further, so it stands as open. With the rule on one existing host test reads
+shows 0.9-1.9 J in one step at 409-417 ms in the synchronised measure in three runs of four,
+with the bar's switch on or off; the plain total, the crash metric and the 4 ms samples show
+none. Traced on run 1 (`energy_probe ... --wheels --ledger --from 407 --to 411`): it is not a
+wheel's landing (an earlier guess, wrong: all four wheels are on the ground throughout, loads
+2.5-5.7 kN and steady). The car is rolling back from the wall and its structure rings: 4 to
+10 J moves between the beams and the nodes' speed every step (elastic +4.5, +8.3, -10.7,
+-7.6 J in four steps, kinetic the opposite), a mode near the step's limit that a beam's sudden
+unloading excites. The synchronised measure pairs a mid-step speed with a whole-step position,
+exact for slow motion and off by a share of the swing for such a mode: its reading goes up and
+down (rises sum 15 J over 90 ms, never more than 1.9 J above its running low) where a created
+joule would stay. So: read as the measure's error on ringing, not proven beyond the three
+other measures agreeing; a ringing-free form of the rule (the set spread over a few steps)
+would settle it and is not built. The rule now acts before the beam's force instead of after
+it (2026-12-01: after, with a stretch one step old, a beam whose stretch more than halved in a
+step could end past its new rest length holding more than before; before, at the positions it
+acts on, the stored energy only falls; host test
+`the_stored_energy_never_rises_however_fast_the_beam_unloads`). The five cars' numbers did not
+move with the order (`out/fe-import/y3`), and neither did the Yaris's reading, so the order
+was not its cause. With the rule on one existing host test reads
 outside its bound (`box_of_known_mass_takes_the_momentum_exchange_physics_predicts`: a 3.8 t car
 into a 4 t free box is still pushing when the test ends, box 5.64 m/s, car 6.00, common speed
 5.82; the momentum balance holds); the other 210 pass.

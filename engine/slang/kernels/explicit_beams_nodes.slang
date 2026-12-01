@@ -295,6 +295,59 @@ float4 shapeNormal(uint kind, uint at, float3 x)
     return roundNormal(ssub3(x, p0.xyz), p0.w);
 }
 
+#ifndef EB_NO_SURFACE
+// explicit_guard.rs inside: the face normal (w 1) of the first box slot world point x is
+// inside (the node pass's test and normal, slot by slot); w 0: none.
+float4 boxInside(uint boxOff, uint boxCount, float3 x)
+{
+    for (uint b = 0u, bStop = EB_END(1030, b, boxCount, 1u); b < bStop; b++)
+    {
+        uint4 lo4 = gStatic[gP.boxBase + (boxOff + b) * 2u];
+        uint4 hi4 = gStatic[gP.boxBase + (boxOff + b) * 2u + 1u];
+        float3 lo = asfloat(lo4.xyz);
+        float3 hi = asfloat(hi4.xyz);
+        if (!(x.x > lo.x && x.x < hi.x && x.y > lo.y && x.y < hi.y && x.z > lo.z && x.z < hi.z)) continue;
+        float4 n = float4(0.0, 0.0, -1.0, 1.0);
+        if (lo4.w == 0u)
+        {
+            float d = x.z - lo.z;
+            if (hi.z - x.z < d) { d = hi.z - x.z; n.xyz = float3(0.0, 0.0, 1.0); }
+            if (x.x - lo.x < d) { d = x.x - lo.x; n.xyz = float3(-1.0, 0.0, 0.0); }
+            if (hi.x - x.x < d) { d = hi.x - x.x; n.xyz = float3(1.0, 0.0, 0.0); }
+            if (x.y - lo.y < d) { d = x.y - lo.y; n.xyz = float3(0.0, -1.0, 0.0); }
+            if (hi.y - x.y < d) { d = hi.y - x.y; n.xyz = float3(0.0, 1.0, 0.0); }
+        }
+        else
+            n = shapeNormal(lo4.w, gP.boxBase + hi4.w, x);
+        if (n.w != 0.0) return n;
+    }
+    return float4(0.0, 0.0, 0.0, 0.0);
+}
+
+// explicit_guard.rs guard (FLAG_STATIC_GUARD): a node at world point x, outside every box
+// slot, about to move by STEP·vel and its position step `shift`. While the end point is
+// inside a slot, the parts of vel and of shift that close on its face are taken out; at
+// most three faces. One call site of boxInside (pass 0 is the start point's test).
+void staticGuard(float3 x, uint boxOff, uint boxCount, inout float3 vel, inout float3 shift)
+{
+    for (uint it = 0u, itStop = EB_END(1031, it, 4u, 1u); it < itStop; it++)
+    {
+        float4 n = boxInside(boxOff, boxCount, it == 0u ? x : sadd3(sadd3(x, sscale(vel, STEP)), shift));
+        if (it == 0u)
+        {
+            if (n.w != 0.0) return;
+            continue;
+        }
+        if (n.w == 0.0) return;
+        float vn = sdot(vel, n.xyz);
+        float dn = sdot(shift, n.xyz);
+        if (!(vn < 0.0 || dn < 0.0)) return;
+        if (vn < 0.0) vel = ssub3(vel, sscale(n.xyz, vn));
+        if (dn < 0.0) shift = ssub3(shift, sscale(n.xyz, dn));
+    }
+}
+#endif
+
 // nodeUpdate (and, `solo`, nodeUpdateSolo; with a fuselage drag, nodeUpdateFuse)
 // for a vehicle with static shapes: its box slots tested in order as above.
 uint nodeUpdateShapes(uint gi, uint4 info, uint vehicle, uint local, uint step, float3 origin, uint flagsV,
@@ -378,6 +431,10 @@ uint nodeUpdateShapes(uint gi, uint4 info, uint vehicle, uint local, uint step, 
     if ((flags & NODE_IMMOVABLE) == 0u)
     {
         vel = sadd3(vel, sscale(sdiv3(f, mass), STEP));
+#ifndef EB_NO_SURFACE
+        if ((flagsV & (FLAG_STATIC_GUARD | 131072u)) == (FLAG_STATIC_GUARD | 131072u) && (flags & NODE_NO_GROUND) == 0u)
+            staticGuard(origin + pos, boxOff, boxCount, vel, shift);
+#endif
         pos = sadd3(pos, sscale(vel, STEP));
         pos = takeSteps(pos, shift, lift);
     }

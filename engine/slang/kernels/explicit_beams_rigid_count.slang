@@ -698,6 +698,10 @@ uint nodeUpdateCoupled(uint gi, uint4 info, uint vehicle, uint local, uint step,
     if ((flags & NODE_IMMOVABLE) == 0u)
     {
         vel = sadd3(vel, sscale(sdiv3(f, mass), STEP));
+#ifndef EB_NO_SURFACE
+        if ((flagsV & (FLAG_STATIC_GUARD | 131072u)) == (FLAG_STATIC_GUARD | 131072u) && (flags & NODE_NO_GROUND) == 0u)
+            staticGuard(origin + pos, boxOff, boxCount, vel, shift);
+#endif
         pos = sadd3(pos, sscale(vel, STEP));
         pos = takeSteps(pos, shift, lift);
     }
