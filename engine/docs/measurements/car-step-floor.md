@@ -375,7 +375,7 @@ there; what is left on that path is §2's items 2–4.
 ### 7.4 What was built: the near list (`PERF_SELF_NEAR`, off by default)
 
 `explicit_plan::PERF_SELF_NEAR` (1 << 30, carried in bit 28 of the word after `W_BEAM_ORDER`;
-`explicit_plan/self_near.rs`), `RUBBLE_SELF_NEAR=1`, `FramePlanner::set_self_near`,
+`explicit_plan/self_near.rs`), `RUBBLE_SELF_NEAR` (=0 turns it off since §7.6a), `FramePlanner::set_self_near`,
 `--ab-switch selfnear` in `vehicle_lab` and `explicit_replay`, the lab page's checkbox
 "self-collision near list" (`selfNear`, OR'd into `perfFlags()`). Kernel: the near list's part
 of `explicit_beams_selfsplit.slang` (`EB_SELF_SPLIT` only), with hooks in `pairReuseTrack` and
@@ -476,6 +476,24 @@ numbers.
   `engine-metal` `vehicle_parity` (native Metal is always unsplit and every shared hook is behind
   `#ifdef EB_SELF_SPLIT`), Chrome's A/B on the lab page (rung 3: the switch is not proposed as a
   default).
+
+### 7.6a Both self-collision switches together, then on by default
+
+Owner's rule (2026-12-01): a switch that stays off has no value; it goes on by default with
+evidence or is removed. `PERF_SELF_BY_TRIANGLE` (§6) and `PERF_SELF_NEAR` together
+(`run.sh --cuda perf=1342177280`, T4, `ENGINE_CUDA_FMAD=0`): PASS, 14 rows bit for bit, every
+row faster: drive −2.2 %, tumble −1.6 %, wall −0.3 %, pile2 −0.4 %, pile8 −1.6 %, pile32 −1.3 %,
+headon −0.3 %, side −0.3 %, bricks −1.6 %, rocks −0.8 %, barrier −0.2 %, truss −0.4 %, apart8
+−3.8 %, clash8 −0.7 %. With the Mac's matrices (§6.3 for the first, §7.5 for the second) both
+are **on by default** (`perf_flags_default`; `RUBBLE_SELF_BY_TRIANGLE=0`, `RUBBLE_SELF_NEAR=0`
+turn them off; the lab page's two checkboxes start checked).
+
+Evidence not obtained (blocked or out of time, the owner's to require before merge): Chrome's
+bit-for-bit A/B on the lab page and the Chrome peak gate (the web build stops in this worktree:
+its Git LFS assets are pointers; `git lfs pull` was not run), `fast-check.sh` (no fixtures),
+`perf-verify.sh`, `engine-metal` `vehicle_parity` (both switches are `EB_SELF_SPLIT`-only or
+behind its `#ifdef`; native Metal is unsplit), the 40 s whole runs, and the inline budget of the
+eight `selfsplit_pairs` modules (§7.6).
 
 ### 7.7 What would remove the rest (not built)
 

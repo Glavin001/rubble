@@ -537,8 +537,8 @@ pub const PERF_FLEET_WALK_BOX: u32 = 536870912;
 /// [`PERF_FLEET_WALK_BOX`]): self-collision's listed pairs take the anti-clip rule's cheap tests first (the
 /// kernel's `pairCheapKeep`: tryContact's box, over the triangle near its plane, or crossed over the step,
 /// from the triangle's step records), and only the pairs they keep run the full tests. The same pairs tested
-/// and the same hits, so the same results bit for bit (car-step-floor.md §6). Off by default;
-/// `RUBBLE_SELF_BY_TRIANGLE=1` turns it on.
+/// and the same hits, so the same results bit for bit (car-step-floor.md §6, §7). On by default;
+/// `RUBBLE_SELF_BY_TRIANGLE=0` turns it off.
 pub const PERF_SELF_BY_TRIANGLE: u32 = 268435456;
 mod self_near;
 use self_near::{pad_bits, pad_defaults, pad_flags, PAD_SWITCH_BITS, PERF_PAD_FLAGS};

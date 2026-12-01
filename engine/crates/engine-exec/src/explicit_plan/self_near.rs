@@ -14,8 +14,8 @@ pub(super) const PERF_PAD_FLAGS: u32 = PERF_FLEET_WALK_BOX | PERF_SELF_BY_TRIANG
 /// steps), a building step's pairs dispatch also lists the kept pairs that could make a
 /// contact while no tracked node moves more than a skin from the build and the nodes' relative
 /// speeds stay under a cap (the near list), and the steps that reuse the list test only those
-/// while both hold. The same hits, so the same results bit for bit. Off by default;
-/// `RUBBLE_SELF_NEAR=1` turns it on.
+/// while both hold. The same hits, so the same results bit for bit. On by default;
+/// `RUBBLE_SELF_NEAR=0` turns it off.
 pub const PERF_SELF_NEAR: u32 = 1 << 30;
 
 /// That word's switch bits for `flags`: [`PERF_PAD_FLAGS`] one bit up, [`PERF_SELF_NEAR`] two
@@ -32,14 +32,15 @@ pub(super) fn pad_flags(word: u32) -> u32 {
 /// The bits of that word that hold switches.
 pub(super) const PAD_SWITCH_BITS: u32 = PERF_PAD_FLAGS << 1 | PERF_SELF_NEAR >> 2;
 
-/// The switches the environment turns on at start: `RUBBLE_SELF_BY_TRIANGLE=1`
-/// ([`PERF_SELF_BY_TRIANGLE`]), `RUBBLE_SELF_NEAR=1` ([`PERF_SELF_NEAR`]).
+/// The switches on at start: [`PERF_SELF_BY_TRIANGLE`] and [`PERF_SELF_NEAR`], on by default
+/// (car-step-floor.md §7: bit for bit, no matrix row slower on the Mac or CUDA);
+/// `RUBBLE_SELF_BY_TRIANGLE=0`, `RUBBLE_SELF_NEAR=0` turn them off.
 pub(super) fn pad_defaults() -> u32 {
     let on = |name: &str, flag: u32| {
-        if std::env::var(name).as_deref() == Ok("1") {
-            flag
-        } else {
+        if std::env::var(name).as_deref() == Ok("0") {
             0
+        } else {
+            flag
         }
     };
     on("RUBBLE_SELF_BY_TRIANGLE", PERF_SELF_BY_TRIANGLE) | on("RUBBLE_SELF_NEAR", PERF_SELF_NEAR)
