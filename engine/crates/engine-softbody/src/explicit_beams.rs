@@ -1045,15 +1045,12 @@ pub struct ExplicitBeams {
     /// lossless, on by default): off, every element whose box meets a shape's runs the
     /// narrow phase (tests and measurement).
     pub surface_separation: bool,
-    /// The surface pass's segments (beam-edge contact, [`crate::explicit_surface::surface_segments`]),
-    /// found at its first step.
+    /// The surface pass's segments (beam-edge contact, [`crate::explicit_surface::surface_segments`]), found at its first step.
     pub surface_segs: Option<Vec<u32>>,
-    /// The surface pass's total force on the nodes in the last step (N; as their
-    /// contact sums take it): a statistic for momentum ledgers, not simulated state.
+    /// The surface pass's total force on the nodes in the last step (N; as their contact sums take it): a statistic, not simulated state.
     pub surface_force: glam::DVec3,
-    /// [`Self::dissipative_contact`]'s position steps this step, per node in
-    /// [`SHIFT_FIXED`] units (summed as integers, order free); the next node pass
-    /// adds them to the positions after x + h·v (empty until used).
+    /// [`Self::dissipative_contact`]'s position steps this step, per node in [`SHIFT_FIXED`] units (summed as integers,
+    /// order free); the next node pass adds them to the positions after x + h·v (empty until used).
     pub contact_shift: Vec<[i32; 3]>,
     /// The position steps the last node pass applied (m; empty: none).
     pub shift_applied: Vec<Vec3>,
@@ -1065,6 +1062,8 @@ pub struct ExplicitBeams {
     pub weighted_split: bool,
     /// A node outside the static boxes and shapes does not end a step inside one ([`crate::explicit_guard`]; off by default).
     pub static_guard: bool,
+    /// An anti-roll bar acts with a wheel off the ground too ([`crate::explicit_bar`]; off by default).
+    pub series_bar: bool,
     /// [`crate::explicit_shift::node_stiffness`], made at its first use.
     pub shift_stiffness: Vec<f32>,
     /// The ground position steps the last node pass applied (m up, per node; empty
@@ -1797,6 +1796,7 @@ impl ExplicitBeams {
             budgeted_shift: crate::explicit_shift::budgeted_default(),
             weighted_split: crate::explicit_shift::weighted_default(),
             static_guard: crate::explicit_guard::guard_default(),
+            series_bar: crate::explicit_bar::series_default(),
             shift_stiffness: Vec::new(),
             ground_lift: Vec::new(),
             plastic_strength_drop: true,

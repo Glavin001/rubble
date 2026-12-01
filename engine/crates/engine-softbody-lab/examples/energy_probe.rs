@@ -69,7 +69,11 @@ fn drive_energy(v: &engine_softbody::explicit_beams::ExplicitBeams) -> f64 {
     }
     for &(l, r, k) in &d.config.anti_roll {
         let (a, b) = (&d.wheels[l as usize], &d.wheels[r as usize]);
-        if a.contact && b.contact {
+        if v.series_bar {
+            // the bar always, and a hanging wheel's own spring (`explicit_bar::energy`)
+            let (ca, cb) = (&d.config.wheels[l as usize], &d.config.wheels[r as usize]);
+            e += engine_softbody::explicit_bar::energy([ca.k, cb.k], [ca.susp_max, cb.susp_max], k, [!a.contact, !b.contact], [a.length, b.length]);
+        } else if a.contact && b.contact {
             e += 0.5 * f64::from(k) * f64::from(a.length - b.length).powi(2);
         }
     }

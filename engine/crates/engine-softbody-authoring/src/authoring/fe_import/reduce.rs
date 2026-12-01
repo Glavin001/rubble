@@ -41,6 +41,8 @@ pub struct Options {
     /// The body's skin fitted to C1 and C9 ([`super::skin_fit`], 12.ai; `FE_SKIN_FIT=0` off), and a count by hand.
     pub skin_fit: bool,
     pub body_skin_extra: usize,
+    /// Skin nodes past its count for a part by name ([`super::skin_fit`]; `FE_SKIN_EXTRA=bed:8,hood:2` by hand).
+    pub part_skin_extra: Vec<(String, usize)>,
 }
 
 /// An `FE_*` switch: "1" on, "0" off, else the default.
@@ -50,7 +52,7 @@ fn switch(name: &str, default: bool) -> bool {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { nodes: 550, hints: Hints::default(), name: None, strength: StrengthOptions::default(), side_frame: switch("FE_SIDE_FRAME", false), bolt_share: switch("FE_BOLT_SHARE", false), shell_skin: switch("FE_SHELL_SKIN", false), skin_fit: switch("FE_SKIN_FIT", false), body_skin_extra: std::env::var("FE_BODY_SKIN_EXTRA").ok().and_then(|x| x.parse().ok()).unwrap_or(0) }
+        Options { nodes: 550, hints: Hints::default(), name: None, strength: StrengthOptions::default(), side_frame: switch("FE_SIDE_FRAME", false), bolt_share: switch("FE_BOLT_SHARE", false), shell_skin: switch("FE_SHELL_SKIN", false), skin_fit: switch("FE_SKIN_FIT", false), body_skin_extra: std::env::var("FE_BODY_SKIN_EXTRA").ok().and_then(|x| x.parse().ok()).unwrap_or(0), part_skin_extra: std::env::var("FE_SKIN_EXTRA").map_or(Vec::new(), |v| v.split(',').filter_map(|x| x.split_once(':').and_then(|(a, b)| Some((a.to_string(), b.parse().ok()?)))).collect()) }
     }
 }
 
@@ -460,6 +462,7 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     // the bumper beam's and cover's own counts (two parts, `bumper`), before any node is placed
     super::bumper::budget(&cls, &mut budget);
     budget.body_extra(&cls, o.body_skin_extra);
+    o.part_skin_extra.iter().for_each(|(name, n)| budget.part_extra(&cls, name, *n));
     let outer: Vec<Vec<DVec3>> = surface.0.iter().map(|v| v.iter().filter(|x| x.kind != skin_surface::GLASS).map(|x| x.p).collect()).collect();
     let side = structure_seeds(&cls, &index, &outer, &budget, o.side_frame, &mut seeds, &mut tags);
     share_bolts(&cls, &mut seeds, &tags, o.bolt_share);
@@ -611,7 +614,8 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     rep.front = Some(front);
     rep.budget = Some(budget);
     rep.node_use = node_use;
-    super::skin_fit::count_rules(&mut rep.rules, &cls.groups.iter().find(|g| g.kind == Kind::Body).map_or(String::new(), |g| g.name.clone()), o.body_skin_extra);
+    let fitted: Vec<(String, usize)> = rep.budget.iter().flat_map(|b| b.parts.iter().flatten()).filter(|p| p.skin_extra > 0).map(|p| (p.group.clone(), p.skin_extra)).collect();
+    super::skin_fit::count_rules(&mut rep.rules, &fitted);
     let (failed, waived) = super::rule_gate::judge(&rep.rules, &o.hints.waive)?;
     rep.waived = waived.into_iter().map(|(r, why)| (r.id, r.quantity, r.value, r.band, why)).collect();
     rep.failed = failed.into_iter().map(|r| format!("{} {}: {} (band {})", r.id, r.quantity, r.value, r.band)).collect();

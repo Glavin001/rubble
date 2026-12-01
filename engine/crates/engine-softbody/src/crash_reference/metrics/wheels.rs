@@ -75,7 +75,16 @@ pub fn suspension_energy(s: &ExplicitBeams, pos: &[Vec3]) -> f64 {
         len.push(l);
     }
     for &(a, b, k) in &c.anti_roll {
-        if let (Some(Some(la)), Some(Some(lb))) = (len.get(a as usize), len.get(b as usize)) {
+        let (Some(&la), Some(&lb)) = (len.get(a as usize), len.get(b as usize)) else { continue };
+        if s.series_bar {
+            // the bar always, and a hanging wheel's own spring (`explicit_bar`); a wheel the
+            // bar lifts off the ground is counted at the ground's length (above)
+            let (wa, wb) = (&c.wheels[a as usize], &c.wheels[b as usize]);
+            let spring = |w: &crate::explicit_drive::DriveWheel, l: Option<f32>| l.map_or(0.0, |l| (w.k * (w.susp_max - l)).max(0.0));
+            let (kk, sm) = ([wa.k, wb.k], [wa.susp_max, wb.susp_max]);
+            let (ln, _) = crate::explicit_bar::series(kk, sm, k, [la.is_some(), lb.is_some()], [la.unwrap_or(sm[0]), lb.unwrap_or(sm[1])], [spring(wa, la), spring(wb, lb)]);
+            e += crate::explicit_bar::energy(kk, sm, k, [la.is_none(), lb.is_none()], ln);
+        } else if let (Some(la), Some(lb)) = (la, lb) {
             e += 0.5 * f64::from(k) * f64::from(la - lb).powi(2);
         }
     }

@@ -150,7 +150,10 @@ def row(m):
     rep = load(f"{d}/car/reduce_report.json")
     if rep:
         rules = rep.get("rules", [])
-        fails = [r for r in rules if r.get("pass") is False]
+        # a rule the model's hints waive with a stated reason (`rule_gate`) is reported apart
+        waived = {(w[0], w[1]) for w in rep.get("waived", [])}
+        out["waived_ids"] = sorted({w[0] for w in rep.get("waived", [])})
+        fails = [r for r in rules if r.get("pass") is False and (r["id"], r["quantity"]) not in waived]
         out["rules"] = "%d/%d" % (sum(1 for r in rules if r.get("pass") is True), sum(1 for r in rules if r.get("pass") is not None))
         out["failed"] = len(fails)
         out["failed_ids"] = sorted({r["id"] for r in fails})
@@ -222,6 +225,8 @@ def table(models):
     for r in rows:
         if r.get("failed_ids"):
             print(f"{r['model']}: failed rules {' '.join(r['failed_ids'])}")
+        if r.get("waived_ids"):
+            print(f"{r['model']}: waived with a stated reason (its hints file) {' '.join(r['waived_ids'])}")
     print("S11: the model's row is crash_ref at its own mass (as converted); NHTSA is compared with the row at the tests' mass (fe_crash_audit --ballast, crush at the reference location)")
     print("energy: energy_j is the crash report's (the 4 ms samples, median of the runs); energy_step_j and energy_worst_step_j are energy_probe's synchronised energy a step at a time (largest over the runs: its running gain and its worst single step; nodes, beams and the wheels as the drive pass holds them), metric_step_j the crash metric's own sum a step at a time (it also counts an anti-roll bar on a hanging wheel); reported rows (rulebook 12.ae)")
     print("ACCEPT" if ok else "NOT YET: every model needs 0 failed rules, 0 hard lint failures, no unbound paint, paint at most %.0f mm into the wall, no energy created" % (1e3 * PAINT_GUARD))
