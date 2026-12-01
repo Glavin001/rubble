@@ -300,7 +300,7 @@ void lvResFinal(LvRes s, uint h, uint4 tn, float alpha, float beta, float gamma,
 }
 
 // fleetLevelsLat with each hit worked out once (see above). Every lane of the group's
-// workgroup; more hits than lanes: fleetLevelsLat. True (and nothing done) when a hit list
+// workgroup; more hits than lanes: fleetLevelsLat's levels, in this function (`lat`). True (and nothing done) when a hit list
 // is past its room: the caller then runs fleetLevelsAny, at one call site (the compilers
 // inline every call: a call at each fallback was a copy of fleetLevelsAny each, half the
 // levels kernel). Uniform.
@@ -349,11 +349,12 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
     }
     uint H = splitUniform(lane, lane == 0u ? gsCount[0].load() : 0u);
     uint T = splitUniform(lane, gsOff[LAT_PRE + H]);
-    if (T > LANES)
-    {
-        // (A lane with a second hit: fleetLevelsLat, which takes it in each phase.)
-        return fleetLevelsLatTry(k, off, parity, lane, tag);
-    }
+    // More hits than lanes (a lane with a second hit): fleetLevelsLatTry's levels, here
+    // (`lat`): the same list, snapshot, rounds, ordered application and residual phases,
+    // nothing worked out ahead. Both ways share one vvApplyOrdered call site (the
+    // compilers inline every call: as a call of fleetLevelsLatTry it was a copy of its own
+    // levels, and the lane's ordered application here another; kernel-compile-time.md).
+    bool lat = T > LANES;
     gFl = 2u;
     gFlOff = off;
     gVvTag = 0u;
@@ -377,8 +378,8 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
         gVvTag = tag;
     }
     bool res = gP.vvSplit != 0u && gP.selfSplit != 0u;
-    // The lane's hit, found once and worked out once.
-    bool mine = lane < T;
+    // The lane's hit, found once and worked out once (not with `lat`).
+    bool mine = !lat && lane < T;
     uint a = 0u;
     uint va = 0u;
     uint base = 0u;
@@ -445,7 +446,7 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
     sync();
     uint notTwo = gsUniformLanes;
     sync();
-    bool fuse = res && notTwo == 0u;
+    bool fuse = res && notTwo == 0u && !lat;
     // The owners' levels: fleetLevelsAny's rule, partners and rounds (fleetLevelsLat's).
     for (uint m = lane, mStop = EB_END(436, m, k, LANES); m < mStop; m += LANES)
     {
@@ -533,13 +534,51 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
         }
         // The level before's merge (every hit two-body), beside this level's application.
         if (fuse && mine && kept.staged && lv + 1u == l) resMerge(h, tn.x, tn.y, tn.z);
-        if (mine && lv == l)
+        if (mine && lv == l && two) lvTryAdds(app, h, tn);
+        // The ordered application (one call site): the lane's hit when it is not two-body;
+        // with `lat` every hit of the level, a lane each (fleetLevelsLatTry's loop). Without
+        // `lat` x is the lane (T at most LANES) and its hit the lane's.
+        for (uint x = lane, xStop = EB_END(1030, x, T, LANES); x < xStop; x += LANES)
         {
-            if (two) lvTryAdds(app, h, tn);
-            else vvApplyOrdered(va, base, n, r, parity, i, n, a);
+            if (!lat && two) continue;
+            uint j = latOwner(H, x);
+            uint ax = gsOff[j];
+            uint vx = vvMember(off, ax);
+            if (gNext[flLevelAt(vx)] != l) continue;
+            uint nx = flHits(vx);
+            vvApplyOrdered(vx, vvHitSmall(0u, 0u, ax, 0u), nx, asfloat(gStatic[vx * 4u + 3u].z), parity, x - gsOff[LAT_PRE + j], nx, ax);
         }
         sync();
-        if (res)
+        if (res && lat)
+        {
+            // (fleetLevelsLatTry's residual phases, a lane a hit, staged in phase 0.)
+            LatKept held;
+            held.staged = false;
+            held.alpha = 0.0;
+            held.beta = 0.0;
+            held.gamma = 0.0;
+            held.nn = float3(0.0, 0.0, 0.0);
+            held.v = float3(0.0, 0.0, 0.0);
+            held.f1 = float3(0.0, 0.0, 0.0);
+            for (uint ph = 0u; ph < 3u; ph++)
+            {
+                for (uint x = lane, xStop = EB_END(1031, x, T, LANES); x < xStop; x += LANES)
+                {
+                    uint j = latOwner(H, x);
+                    uint ax = gsOff[j];
+                    uint vx = vvMember(off, ax);
+                    if (gNext[flLevelAt(vx)] != l) continue;
+                    // (The lane's first hit is the one it keeps: x == lane.)
+                    bool own = x == lane;
+                    LatKept use = held;
+                    latResidual(vx, vvHitSmall(0u, 0u, ax, 0u), x - gsOff[LAT_PRE + j], asfloat(gStatic[vx * 4u + 3u].z), parity, ax, ph,
+                                own && ph != 0u, own, use);
+                    if (own) held = use;
+                }
+                sync();
+            }
+        }
+        else if (res)
         {
             if (mine && lv == l && kept.staged)
             {
@@ -569,13 +608,22 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
         if (mine && kept.staged && lv == top) resMerge(h, tn.x, tn.y, tn.z);
         sync();
     }
-    // The two-body counts the hits wrote, once all levels are applied.
-    if (gP.vvSplit != 0u && mine)
+    // The two-body counts the hits wrote, once all levels are applied (fleetLevelsLatTry's
+    // loop; without `lat` x is the lane and its hit the lane's).
+    if (gP.vvSplit != 0u)
     {
-        gAcc[vvSplitTri(tn.x)].store(0);
-        gAcc[vvSplitTri(tn.y)].store(0);
-        gAcc[vvSplitTri(tn.z)].store(0);
-        gAcc[vvSplitPoint(a, h)].store(0);
+        for (uint x = lane, xStop = EB_END(1032, x, T, LANES); x < xStop; x += LANES)
+        {
+            uint j = latOwner(H, x);
+            uint ax = gsOff[j];
+            uint bx = vvHitSmall(0u, 0u, ax, 0u);
+            uint ix = x - gsOff[LAT_PRE + j];
+            uint4 tx = gStatic[gP.triBase + gNext[bx + 2u * ix]];
+            gAcc[vvSplitTri(tx.x)].store(0);
+            gAcc[vvSplitTri(tx.y)].store(0);
+            gAcc[vvSplitTri(tx.z)].store(0);
+            gAcc[vvSplitPoint(ax, gNext[bx + 2u * ix + 1u])].store(0);
+        }
     }
     gVvTag = 0u;
     gFl = 0u;

@@ -599,7 +599,9 @@ pub fn fleet_flags(planner: &FramePlanner, sw: &Switches, vv: bool) -> u32 {
         && ["fleetfront", "fleetplan", "fleetpost", "fleetlevels"]
             .iter()
             .all(|w| (sw.ready)(&split_module_name(w, sw.aero, sw.lanes)));
-    let mut flags = planner.perf_flags();
+    // (PERF_LEVELS_ONCE_OFFSETS, bit 28, is the host's alone: in the copies' word it would
+    // be read as level slots, FLEET_LEVEL_SLOTS_SHIFT.)
+    let mut flags = planner.perf_flags() & !super::PERF_LEVELS_ONCE_OFFSETS;
     if !ok {
         flags &= !PERF_FLEET_STATE;
     }
@@ -623,7 +625,7 @@ pub fn fleet_flags(planner: &FramePlanner, sw: &Switches, vv: bool) -> u32 {
     // level slots ([`FLEET_LEVEL_SLOTS_SHIFT`], the kernel's lvSlots): no bit of the
     // word is free. The map is the wide hits kernel's alone, which no split module is,
     // so these copies leave it out (the same results either way).)
-    flags &= !(PERF_HIT_SLOT_MAP | super::PERF_FLEET_WALK_BOX);
+    flags &= !(PERF_HIT_SLOT_MAP | super::PERF_PAD_FLAGS);
     let rest = PERF_FLEET_FRONT | PERF_FLEET_KEEP | PERF_FLEET_FUSE | PERF_MEMBER_LIST;
     if front
         && sw.group_split_tests
@@ -664,9 +666,8 @@ pub fn fleet_level_slots(planner: &FramePlanner, sw: &Switches, steps: u32) -> u
 /// [`fleet_flags`] for a frame of `slots` level slots past the switches
 /// ([`FLEET_LEVEL_SLOTS_SHIFT`]; with the levels across the GPU).
 pub fn fleet_flags_for(planner: &FramePlanner, sw: &Switches, vv: bool, slots: u32) -> u32 {
-    // (PERF_SELF_BY_TRIANGLE travels in the word after W_BEAM_ORDER: bit 28 of these
-    // copies' perf word is the level slots'.)
-    let flags = fleet_flags(planner, sw, vv) & !super::PERF_SELF_BY_TRIANGLE;
+    let flags = fleet_flags(planner, sw, vv);
+    debug_assert_eq!(flags >> FLEET_LEVEL_SLOTS_SHIFT, 0, "a perf bit in the level slots");
     if flags & PERF_FLEET_LEVELS == 0 {
         return flags;
     }
@@ -919,8 +920,12 @@ pub fn group_split_ops(planner: &FramePlanner, sw: &Switches, kind: &FrameKind, 
                     out.push(GroupOp::Fleet { copy: cl, kernel: 3, args: FLEET_WALK_ARGS, from: 2, part: 9 });
                 }
             }
-            // (The levels-once module has no contact offsets' code: EB_NO_OFFSETS.)
-            assert!(planner.words[super::W_OFFSET] == 0 || !apart, "explicit beams: the levels-once module with contact offsets");
+            // (Contact offsets on the levels-once module: only with PERF_LEVELS_ONCE_OFFSETS,
+            // edge::contact_flags.)
+            assert!(
+                planner.words[super::W_OFFSET] == 0 || !apart || planner.levels_once_offsets,
+                "explicit beams: the levels-once module with contact offsets without PERF_LEVELS_ONCE_OFFSETS"
+            );
             out.push(GroupOp::Group { copy: cl, tests: false, args: SPLIT_GROUP_ARGS, part: 4, entry: pick(GroupEntry::LevelsOnce) });
             // The levels across the GPU (explicit_beams_fleet_levels.slang): the plan (one
             // workgroup when a group exists), the snapshot, each slot's application and
@@ -1239,7 +1244,8 @@ mod tests {
         planner.set_surface_fast(true);
         assert!(planner.is_wide());
         let on = frame(&mut planner, &sw, steps);
-        assert_eq!(on.kind.wide_list, steps);
+        // (No triangles, so no self-collision: no pair list, wide_list_on.)
+        assert_eq!(on.kind.wide_list, 0);
         let ops: Vec<Op> = on.ops().copied().collect();
         let mut hits = 0;
         for (i, op) in ops.iter().enumerate() {
@@ -1270,7 +1276,7 @@ mod tests {
         let at = 4 * W_PERF_FLAGS;
         let flags = u32::from_le_bytes(on.params[at..at + 4].try_into().unwrap());
         assert_eq!(flags & PERF_WIDE_FUSED, 0);
-        assert_ne!(flags & PERF_WIDE_LIST, 0);
+        assert_eq!(flags & PERF_WIDE_LIST, 0);
     }
 
     /// Cars with surface contact and vehicle contact, the pass as pipelines: self split

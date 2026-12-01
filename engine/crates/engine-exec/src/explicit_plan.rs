@@ -37,7 +37,8 @@ mod surface_fast;
 mod edge;
 mod contact_error;
 pub use contact_error::contact_error;
-pub use edge::PERF_FLEET_FAMILY;
+pub use edge::{PERF_FLEET_FAMILY, PERF_LEVELS_ONCE_OFFSETS};
+mod perf_bits;
 pub mod vv_wide;
 
 use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitKind, StaticShape};
@@ -533,15 +534,8 @@ pub const PERF_HIT_SLOT_MAP: u32 = 134217728;
 /// copies' perf word has no free bit): the fleet-wide walk tests a candidate's position before it loads its records,
 /// its big triangles on threads of their own (flWalkBox; §8.56). On by default, in a browser too (Chrome's A/B: §8.64).
 pub const PERF_FLEET_WALK_BOX: u32 = 536870912;
-/// For [`FramePlanner::set_perf_flags`]'s callers; kept as bit 29 of the word after [`W_BEAM_ORDER`] (as
-/// [`PERF_FLEET_WALK_BOX`]): self-collision's listed pairs take the anti-clip rule's cheap tests first (the
-/// kernel's `pairCheapKeep`: tryContact's box, over the triangle near its plane, or crossed over the step,
-/// from the triangle's step records), and only the pairs they keep run the full tests. The same pairs tested
-/// and the same hits, so the same results bit for bit (car-step-floor.md §6). Off by default;
-/// `RUBBLE_SELF_BY_TRIANGLE=1` turns it on.
-pub const PERF_SELF_BY_TRIANGLE: u32 = 268435456;
-/// The switches kept in the word after [`W_BEAM_ORDER`], one bit up, not in the perf word.
-const PERF_PAD_FLAGS: u32 = PERF_FLEET_WALK_BOX | PERF_SELF_BY_TRIANGLE;
+pub use perf_bits::{flags_of_pad, pad_of, PERF_ALL, PERF_SELF_BY_TRIANGLE};
+use perf_bits::{PAD_MASK, PERF_PAD_FLAGS};
 /// The switches a host starts with: [`PERF_HIT_FB`] (bit for bit and faster natively and
 /// in Chrome: vehicle-perf-first-principles.md §7), [`PERF_VV_STREAM`] (§8.13),
 /// [`PERF_VV_BIG_GRID`] (§8.14), [`PERF_MEMBER_LIST`] (§8.19), [`PERF_VV_BEAM_SUM`] (§8.21),
@@ -2750,7 +2744,7 @@ impl ExplicitUpload {
         ];
         let mut words: [u32; PARAM_WORDS] = std::array::from_fn(|i| words.get(i).copied().unwrap_or(0));
         let flags = edge::contact_flags(perf_flags_default(), any_edge, any_offset);
-        (words[W_PERF_FLAGS], words[W_BEAM_ORDER + 1]) = (flags & !PERF_PAD_FLAGS, (flags & PERF_PAD_FLAGS) << 1);
+        (words[W_PERF_FLAGS], words[W_BEAM_ORDER + 1]) = (flags & !PERF_PAD_FLAGS, pad_of(flags));
         words[W_VV_SCRATCH] = vv_scratch;
         words[W_VV_SCRATCH_OFF] = vv_scratch_off;
         words[W_VV_TRI_PAIRS] = vv_tri_pairs;
@@ -2965,6 +2959,7 @@ pub struct FramePlanner {
     loop_unit: u64,
     vv_wide: bool,
     vv_seen: Option<u32>,
+    levels_once_offsets: bool, // (PERF_LEVELS_ONCE_OFFSETS: outside the words)
     /// Continuous contact (the split path's members in two halves) and its response ([`continuous::CcMode`]).
     pub continuous: continuous::CcMode,
 }
@@ -2994,6 +2989,7 @@ impl FramePlanner {
             loop_unit: layout.loop_unit,
             vv_wide: false,
             vv_seen: None,
+            levels_once_offsets: perf_flags_default() & PERF_LEVELS_ONCE_OFFSETS != 0,
             continuous: Default::default(),
         }
     }
@@ -3113,14 +3109,16 @@ impl FramePlanner {
     /// The lossless schedule switches ([`W_PERF_FLAGS`]: `PERF_*` bits; the same results
     /// bit for bit either way).
     pub fn set_perf_flags(&mut self, flags: u32) {
+        self.levels_once_offsets = flags & PERF_LEVELS_ONCE_OFFSETS != 0;
         let flags = edge::contact_flags(flags, self.words[W_EDGE] != 0, self.words[W_OFFSET] != 0);
         // (PERF_KEEP_TRACK_REST is the host's to set, frame by frame.)
         self.words[W_PERF_FLAGS] = flags & !(PERF_KEEP_TRACK_REST | PERF_PAD_FLAGS);
-        self.words[W_BEAM_ORDER + 1] = (self.words[W_BEAM_ORDER + 1] & !(PERF_PAD_FLAGS << 1)) | (flags & PERF_PAD_FLAGS) << 1;
+        self.words[W_BEAM_ORDER + 1] = (self.words[W_BEAM_ORDER + 1] & !PAD_MASK) | pad_of(flags);
     }
 
     pub fn perf_flags(&self) -> u32 {
-        self.words[W_PERF_FLAGS] | (self.words[W_BEAM_ORDER + 1] >> 1 & PERF_PAD_FLAGS)
+        let once_offsets = if self.levels_once_offsets { PERF_LEVELS_ONCE_OFFSETS } else { 0 };
+        self.words[W_PERF_FLAGS] | flags_of_pad(self.words[W_BEAM_ORDER + 1]) | once_offsets
     }
 
     /// [`PERF_SELF_BY_TRIANGLE`] on or off, the other switches kept.
@@ -3130,7 +3128,7 @@ impl FramePlanner {
     }
 
     pub fn set_ablation2(&mut self, mask: u32) {
-        self.words[W_BEAM_ORDER + 1] = mask | (self.words[W_BEAM_ORDER + 1] & PERF_PAD_FLAGS << 1);
+        self.words[W_BEAM_ORDER + 1] = mask | (self.words[W_BEAM_ORDER + 1] & PAD_MASK);
     }
 
     /// The parameters for a frame of `steps` steps, from byte 0 of binding 0: copy k

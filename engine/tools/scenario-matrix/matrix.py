@@ -163,6 +163,12 @@ GOAL = (
         ("derby20_peak", 20, derby(20), [], 13.5, "the derby's worst vehicle step of a 20 s run (t 13.58), 20 cars"),
         ("mountain20_peak", 20, mountain(20), [], 14.95, "the mountain's worst whole step of a 20 s run (t 15.02), 20 cars"),
         ("mountain20_t6", 20, mountain(20), [], 6.2, "the mountain's worst vehicle step of a 20 s run (t 6.27), 20 cars"),
+        # The page's 20-car mountain (surface off) at t 25.42, in the 270-300 ms steps an
+        # owner past its pair list's room took before the fix (docs/measurements/
+        # mountain20-spikes.md): made with BIT_EXACT=0 (the page's trajectory; the replay is
+        # bit-exact as every row's): `BIT_EXACT=0 run.sh --make mountain20_late`.
+        ("mountain20_late", 20, None, ["--cars", "20", "--terrain", "ledges", "--surface", "0"], 25.42,
+         "20 cars on the ledges at t 25.4, a torn triangle 360 m long across the pile (surface off)"),
     ]
 )
 # Edge vehicle contact on (docs/contact-design.md; off by default, so not in the default

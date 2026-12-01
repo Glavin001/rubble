@@ -23,7 +23,11 @@
 #   derby8-gen / derby32-gen           the lab's demolition derby (head-on, piled up)
 #
 # Env: WARM (seconds counted as first-load, default 8), SECS (measured after it, 20),
-# BUDGET (ms, 8).
+# BUDGET (ms, 8), EXTRA_QUERY (page options appended to every lab/derby/ring scenario's query,
+# e.g. EXTRA_QUERY=levelsOnceOffsets=1; the lab's perf-flag controls mirror their URL params;
+# EXTRA_QUERY=vehicleSleep=1 turns on the lab's "vehicle sleep" control at the engine's
+# thresholds, with sleepSpeed=M/S, sleepReach=MM, sleepDwell=STEPS to change them;
+# tools/vehicle-sleep/chrome-window.sh runs the rows both ways).
 set -uo pipefail
 ENGINE="$(cd "$(dirname "$0")/../.." && pwd)"
 REPO="$(cd "$ENGINE/.." && pwd)"
@@ -73,8 +77,7 @@ echo "peak gate $TAG -> $OUT"
 for e in "${ALL[@]}"; do
   IFS='|' read -r name page query car note <<<"$e"
   selected "$name" || continue
-  # EXTRA_QUERY=k=v[&...]: appended to every scenario's query (one side of an A/B).
-  query="$query${EXTRA_QUERY:+&$EXTRA_QUERY}"
+  [[ -n "${EXTRA_QUERY:-}" ]] && query="$query&$EXTRA_QUERY"
   echo "== $name: $page?$query"
   # The job: the GPU lock (gpu-run.sh, one lock per job; its --limit starts once the lock is
   # held, so waiting behind another session's job is not charged to the job) and a 300 s
