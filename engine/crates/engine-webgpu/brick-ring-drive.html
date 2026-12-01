@@ -55,7 +55,7 @@
       </div>
       <div class="row">
         <label class="muted" for="colourSel" title="The rigid solver's colouring order (a different solve order; rigid-awake-cost.md)">Colouring</label><select id="colourSel"></select>
-        <label class="muted" for="schedSel" title="The car's frame schedule: the vehicle lab's (self-collision across the GPU, touching groups split, the fleet-wide passes with the reused pair list, fused), or the engine's defaults. The same results bit for bit either way.">Car schedule</label><select id="schedSel"></select>
+        <label class="muted" for="schedSel" title="The car's frame schedule: the engine's defaults (the default), or the vehicle lab's (self-collision across the GPU, touching groups split, the fleet-wide passes with the reused pair list, fused).">Car schedule</label><select id="schedSel"></select>
         <label class="muted" for="gateSel" title="The sleep island gate: quiet rounds return after a round that changed nothing (same results)">Sleep gate</label><select id="gateSel"></select>
       </div>
     </div>
@@ -181,11 +181,13 @@
     gateSel.value = qs.get('gate') || '';
     gateSel.onchange = () => { if (gateSel.value) world.setRigidSwitch('gate', gateSel.value); };
     if (gateSel.value) world.setRigidSwitch('gate', gateSel.value);
-    // The car's frame schedule (?sched=lab|engine; default lab, as the vehicle lab runs
-    // every car): lossless switches, the same results bit for bit.
+    // The car's frame schedule (?sched=engine|lab; default engine, the schedule the page
+    // has always run): lab = the vehicle lab's lossless switches. The lab's reused pair
+    // list on the wide passes is under investigation on coupled scenes, so it is not the
+    // default here until that is settled.
     const schedSel = document.getElementById('schedSel');
-    for (const [k, v] of [['lab', 'as the vehicle lab'], ['engine', 'engine defaults']]) schedSel.add(new Option(v, k));
-    schedSel.value = qs.get('sched') === 'engine' ? 'engine' : 'lab';
+    for (const [k, v] of [['engine', 'engine defaults'], ['lab', 'as the vehicle lab']]) schedSel.add(new Option(v, k));
+    schedSel.value = qs.get('sched') === 'lab' ? 'lab' : 'engine';
     const engineWide = world.setExplicitSchedule({})?.wide ?? false;
     const applySched = () => {
       const on = schedSel.value === 'lab';

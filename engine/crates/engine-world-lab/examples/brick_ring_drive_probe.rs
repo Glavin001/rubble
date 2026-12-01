@@ -235,6 +235,21 @@ fn main() -> anyhow::Result<()> {
         }
         println!("moves off for {} bricks", s.brick_ids.len());
     }
+    // BR_SCHED=lab: the vehicle lab's lossless frame schedule (self split, group split, the
+    // wide passes with the reused pair list, fused), as the ring page's `sched=lab`.
+    if std::env::var("BR_SCHED").as_deref() == Ok("lab") {
+        if let Some(x) = w.explicit_vehicles_mut() {
+            x.set_self_split(true);
+            x.set_group_split(true);
+            x.set_wide_list(true);
+            x.set_wide_fused(true);
+            let wide = x.set_wide(true);
+            println!("schedule: lab (wide passes {wide})");
+        }
+    }
+    // BR_HITS=1: car 0's self-collision hits each step (a blocking read; measurement).
+    let hits_on = std::env::var("BR_HITS").as_deref() == Ok("1");
+    let (mut hits_window, mut hits_total, mut hit_steps) = (0u64, 0u64, 0u32);
     let throttle = env_f("BR_THROTTLE", 1.0);
     if let Some(x) = w.explicit_vehicles_mut() {
         for v in 0..x.vehicle_count() {
@@ -326,7 +341,19 @@ fn main() -> anyhow::Result<()> {
                 break;
             }
         }
+        if hits_on {
+            if let Some(x) = w.explicit_vehicles() {
+                let h = u64::from(x.self_hit_counts().first().copied().unwrap_or(0));
+                hits_window += h;
+                hits_total += h;
+                hit_steps += u32::from(h > 0);
+            }
+        }
         if k % 15 == 0 {
+            if hits_on {
+                println!("step {k}: car 0 self-collision hits {hits_window} in the last 15 steps ({hits_total} in all, {hit_steps} steps with any)");
+                hits_window = 0;
+            }
             // Each car's proxy shapes in its last window (the coupling's room per car).
             let shapes: Vec<usize> = w
                 .explicit_window_impulses()
