@@ -15,6 +15,7 @@ mod explicit_jbeam_ext;
 mod explicit_oracle;
 mod explicit_rigid;
 mod explicit_shapes;
+mod explicit_shift;
 mod explicit_surface;
 mod explicit_surface_cast;
 mod explicit_surface_cull;

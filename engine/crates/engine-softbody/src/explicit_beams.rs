@@ -1059,6 +1059,14 @@ pub struct ExplicitBeams {
     pub shift_applied: Vec<Vec3>,
     /// Velocity contact (`Dat::velocity`, which covers self and vehicle contact): self collision off (`docs/continuous-contact-design.md`).
     pub no_position_steps: bool,
+    /// The position step's whole budget rule ([`crate::explicit_shift`]; off by default).
+    pub budgeted_shift: bool,
+    /// The surface pass's mass split by the hits' weights ([`crate::explicit_shift::split_parts`]; off by default).
+    pub weighted_split: bool,
+    /// A node outside the static boxes and shapes does not end a step inside one ([`crate::explicit_guard`]; off by default).
+    pub static_guard: bool,
+    /// [`crate::explicit_shift::node_stiffness`], made at its first use.
+    pub shift_stiffness: Vec<f32>,
     /// The ground position steps the last node pass applied (m up, per node; empty
     /// without [`Self::dissipative_contact`]).
     pub ground_lift: Vec<f32>,
@@ -1478,24 +1486,7 @@ pub fn surface_response(
     (capped, budget)
 }
 
-/// §37: the penetration's position step, the pair's separation δ along the
-/// normal this step (m), from the depth `p` in the band, the `budget` the step's
-/// normal force took out of the pair ([`contact_response`]) and the pair's normal
-/// force `fn` (from the forces at the pass's start). RoR's push moves the pair
-/// 0.2·p apart per step as speed that stays; here δ = 0.2·p is a move without
-/// speed, as a position impulse P = δ·m shared like the hit's force (each node by
-/// its sub-body's inverse mass). Against an inward force (fn < 0) it stores |fn|·δ
-/// (first order), capped to the budget: δ ≤ budget/|fn|; with fn ≥ 0 the move
-/// releases energy and is not capped.
-pub fn shift_depth(p: f32, budget: f32, fn_: f32) -> f32 {
-    let budget = budget * shift_budget_scale();
-    let full = 0.2 * p;
-    if fn_ >= 0.0 || -fn_ * full <= budget {
-        full
-    } else {
-        budget / -fn_
-    }
-}
+pub use crate::explicit_shift::{shift_budget_scale, shift_depth};
 
 /// [`no_positive_work`] for a pair whose response to a force is not isotropic: a dynamic
 /// rigid body that turns (spec §38.4). `k(x)` is the pair's relative velocity change per
@@ -1803,6 +1794,10 @@ impl ExplicitBeams {
             contact_shift: Vec::new(),
             shift_applied: Vec::new(),
             no_position_steps: false,
+            budgeted_shift: crate::explicit_shift::budgeted_default(),
+            weighted_split: crate::explicit_shift::weighted_default(),
+            static_guard: crate::explicit_guard::guard_default(),
+            shift_stiffness: Vec::new(),
             ground_lift: Vec::new(),
             plastic_strength_drop: true,
             exact_friction: false,
@@ -3778,46 +3773,12 @@ impl ExplicitBeams {
                     }
                     n.force += c;
                 }
-                for bx in &self.boxes {
-                    if let Some(normal) = box_face(bx, x) {
-                        let c = contact_force(
-                            n.force,
-                            n.vel,
-                            n.mass,
-                            normal,
-                            h,
-                            &ContactSurface::BOX
-                                .exact_if(exact)
-                                .dissipative_if(dissipative),
-                            0.0,
-                            n.friction,
-                        );
-                        if let Some(l) = cf.as_mut() {
-                            l.add(i, c);
-                        }
-                        n.force += c;
+                let surf = ContactSurface::BOX.exact_if(exact).dissipative_if(dissipative);
+                crate::explicit_guard::inside_contacts(&self.boxes, &self.shapes, &shape_bounds, x, &mut n, h, &surf, |c| {
+                    if let Some(l) = cf.as_mut() {
+                        l.add(i, c);
                     }
-                }
-                for (sh, bd) in self.shapes.iter().zip(&shape_bounds) {
-                    if let Some(normal) = shape_face(sh, bd, x) {
-                        let c = contact_force(
-                            n.force,
-                            n.vel,
-                            n.mass,
-                            normal,
-                            h,
-                            &ContactSurface::BOX
-                                .exact_if(exact)
-                                .dissipative_if(dissipative),
-                            0.0,
-                            n.friction,
-                        );
-                        if let Some(l) = cf.as_mut() {
-                            l.add(i, c);
-                        }
-                        n.force += c;
-                    }
-                }
+                });
                 if let Some(r) = rigid.as_mut() {
                     let c = r.node_contact_rows(
                         x, &n, fast_side,
@@ -3834,6 +3795,9 @@ impl ExplicitBeams {
             }
             if !n.has(NODE_IMMOVABLE) {
                 n.vel += n.force / n.mass * h;
+                if self.static_guard && self.surface_contact && !n.has(NODE_NO_GROUND) {
+                    n.vel = self.guard_node(i, &shape_bounds, origin + n.pos, n.vel, h);
+                }
                 n.pos += n.vel * h;
                 if let Some(&d) = self.shift_applied.get(i) {
                     n.pos += d;
@@ -4775,7 +4739,8 @@ impl ExplicitBeams {
                 // the force moves it; the sub-bodies' k/m would move a node of k
                 // hits k times).
                 let tri = [(i1, alpha, n1), (i2, beta, n2), (i0, gamma, n0)];
-                let delta = shift_depth(depth, budget, fh.dot(n));
+                let own = [(hn, (1.0 - x.t) * (m * im(&node, 1))), (x.hn2, x.t * (m * im(&node2, 1))), (i1, alpha * (m * im(&n1, 1))), (i2, beta * (m * im(&n2, 1))), (i0, gamma * (m * im(&n0, 1)))];
+                let delta = self.shift_delta(depth, budget, fh.dot(n), &own.map(|(i, s)| (i, s, split[i as usize] as f32)));
                 if delta > 0.0 {
                     let q = delta * m;
                     if x.t > 0.0 {
@@ -4875,14 +4840,6 @@ impl ExplicitBeams {
     }
 
 }
-
-/// A measurement switch (CPU only; `SHIFT_BUDGET=x`, default 1): the share of a
-/// contact's budget its position step may store ([`shift_depth`]). 1 is the rule.
-pub fn shift_budget_scale() -> f32 {
-    static S: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
-    *S.get_or_init(|| std::env::var("SHIFT_BUDGET").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0))
-}
-
 
 /// §37.1's friction guard (on; `FRICTION_GUARD=0`, a measurement switch: off).
 pub fn friction_guard() -> bool {
