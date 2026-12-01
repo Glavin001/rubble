@@ -66,7 +66,7 @@ checks and repeats frame for frame.
 | `ft_glass_tower_airliner` | S3 | The nose breaks up in the curtain wall and floors (710) | It stops in the first bays and slides down the facade; no upper block fails (threshold has no stress solve) |
 | `vh_car_barrier_crash`, `vh_bus_barrier_crash` | V1 V2 | Into a rigid barrier: the front comes apart, wheels come off, the cabin holds (45, 39) | Wheels do not roll: the vehicles slide on them |
 | `lab_house_*` | S4 S7 | The veneer house in threshold and stress modes | — |
-| `lab_cuboid_grid_ball` | S4 S7 | Scale: about 11k awake bodies | Rubble's own mode does not repeat exactly at this scale |
+| `lab_cuboid_grid_ball` (retired 2026-12-01) | S4 S7 | Scale: about 11k awake bodies | Main's lab now runs its own modes on World with a three.js renderer, which the takes' director does not drive yet: the take is gone until it does |
 
 **Look:** true material colours (brick, tinted glass, concrete, a red body shell), sun
 shadows, a filmic tone curve, and dust and chips from real impacts only. The dust repeats

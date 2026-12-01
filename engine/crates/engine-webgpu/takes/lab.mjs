@@ -206,11 +206,4 @@ export const LAB_TAKES = {
     { n: 160, slow: 2, caption: 'Half speed: bonds that fail drop out of the graph; each new body gets its own colour', cam: { orbit: [0.6, 0.3, 22], to: [1.1, 0.33, 14] } },
     { n: 120, view: { bonds: false, color: 4 }, caption: 'Materials view', cam: { orbit: [1.1, 0.33, 14], to: [1.5, 0.3, 15] } },
   ]),
-  // The lab's wrecking ball (200 t at 40 m/s) through the 7 x 7 grid of cuboid houses.
-  lab_cuboid_grid_ball: take({ scene: 'cuboidGrid' }, [
-    { n: 60, caption: '49 cuboid houses, every box a rigid body', cam: { orbit: [0.35, 0.35, 140], to: [0.5, 0.3, 120] } },
-    { n: 1, act: 'fire', caption: 'The wrecking ball: 200 t at 40 m/s' },
-    { n: 300, caption: 'Through the grid', cam: { orbit: [0.5, 0.3, 120], to: [0.9, 0.25, 110] } },
-    { n: 180, slow: 2, caption: 'Half speed', cam: { orbit: [0.9, 0.25, 110], to: [1.3, 0.4, 130] } },
-  ]),
 };
