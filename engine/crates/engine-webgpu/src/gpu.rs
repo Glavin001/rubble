@@ -2801,6 +2801,13 @@ impl WgpuSim {
         self.last_counters.color_count = colors;
     }
 
+    /// The previous step's manifold count as a planning hint beside [`Self::set_plan_hints`]:
+    /// it sizes the warm-start record hash (one record per manifold), which contacts alone
+    /// do not track (a collapsing pile loses contact points while manifolds rise).
+    pub fn set_plan_manifolds(&mut self, manifolds: u32) {
+        self.last_counters.manifold_count = manifolds;
+    }
+
     /// Steps run so far (`HOST_S(17)`: a moved body's generation is the step it moved in).
     pub fn steps_done(&self) -> u32 {
         self.steps_done
@@ -3789,6 +3796,7 @@ impl WgpuSim {
             &self.capacity,
             self.body_count,
             prev_contacts,
+            self.last_counters.manifold_count,
             self.record_hash(),
         )
     }

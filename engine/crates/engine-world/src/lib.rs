@@ -2831,10 +2831,12 @@ impl World {
         } else {
             anyhow::ensure!(
                 c.overflow_flags == 0,
-                "step {step}: capacity overflow (flags {:#x}); raise the WorldCapacity",
-                c.overflow_flags
+                "step {step}: capacity overflow (flags {:#x}){}",
+                c.overflow_flags,
+                overflow_advice(c.overflow_flags)
             );
             self.sim.set_plan_hints(c.contact_count, c.color_count);
+            self.sim.set_plan_manifolds(c.manifold_count);
         }
         if let Some((contacts, colors)) = self.fracture.fixed_plan {
             self.sim.set_plan_hints(contacts, colors);
@@ -3774,6 +3776,17 @@ fn height_field_mesh(field: &HeightField, transform: Transform) -> ShapeMesh {
     ShapeMesh {
         vertices,
         triangles,
+    }
+}
+
+/// What to do about an overflow flag word. The warm-start hash has no capacity field of
+/// its own: its table is sized from the contact capacity and the bodies.
+fn overflow_advice(flags: u32) -> &'static str {
+    if flags & engine_schema::OVERFLOW_WARM_HASH != 0 {
+        "; the warm-start hash is full (OVERFLOW_WARM_HASH): more live contact manifolds than \
+         its table holds, which WorldCapacity::max_contacts (and max_bodies) bound; raise max_contacts"
+    } else {
+        "; raise the WorldCapacity"
     }
 }
 
