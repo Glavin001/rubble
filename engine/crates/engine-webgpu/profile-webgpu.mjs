@@ -137,6 +137,12 @@ for (;;) {
   if (Date.now() - t0 > Number(opt('--startLimit', '180')) * 1000) throw new Error(`the page did not start\n${pageErrors.join('\n')}`);
 }
 const readyS = (Date.now() - t0) / 1000;
+// --peak (not frame-locked): record from the moment the page is ready, before the checks
+// below (they take about a second, and the page steps meanwhile: those first steps are
+// part of the first-load window).
+const PEAK_EARLY = args.includes('--peak') && !LOCKED;
+const stepsAtReady = PEAK_EARLY ? await evaluate('window.__world?.stepCount?.() ?? null').catch(() => null) : null;
+if (PEAK_EARLY) await evaluate('window.__rubbleProfiler.start(false)');
 
 // The adapter: what this browser's WebGPU offers for timing.
 const adapter = await evaluate(`(async () => { const a = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
@@ -163,7 +169,7 @@ if (raf.visibility !== 'visible' || raf.hz < (args.includes('--peak') ? 5 : 30))
 const PEAK = args.includes('--peak');
 if (args.includes('--labels')) await evaluate('window.__rubbleProfiler.setDebugLabels(true)');
 // The steps the page took before the recording started (none, unless it steps while loading).
-const stepsBefore = await evaluate('window.__world?.stepCount?.() ?? null').catch(() => null);
+const stepsBefore = PEAK_EARLY ? stepsAtReady : await evaluate('window.__world?.stepCount?.() ?? null').catch(() => null);
 let locked = null;
 let traceFile = null;
 const traceTable = [];
@@ -181,7 +187,7 @@ if (LOCKED) {
   locked = { from, to, reached: a.t, end: b.t, toFromS: a.wallS, recordS: b.wallS, failed: b.failed || a.failed };
 } else await (async () => {
 if (!PEAK) await sleep(WARM * 1000);
-await evaluate(`window.__rubbleProfiler.start(${TRACE > 0})`);
+if (!PEAK_EARLY) await evaluate(`window.__rubbleProfiler.start(${TRACE > 0})`);
 await evaluate('window.__cmdCount?.()');
 
 // The trace: the last TRACE seconds of the measured window.

@@ -159,7 +159,10 @@ function analyze(sc, dir) {
   }
   // Pipelines: the first step's performance.now(), from the step-call log.
   const firstCall = (log.calls || [])[0];
-  const firstStepAbs = firstCall && (log.stepsBefore ?? 0) === 0 ? (log.t0 ?? 0) + firstCall[1] : null;
+  // (Steps the page took before the recording started, `stepsBefore`, are not in the log:
+  // then this is the first recorded step, and the row says how many came before.)
+  const firstStepAbs = firstCall ? (log.t0 ?? 0) + firstCall[1] : null;
+  r.stepsBefore = log.stepsBefore ?? null;
   r.pipelines = pipelinesAfter(log.pipeLog, firstStepAbs);
   r.load = loadCompiles(log.pipeLog, firstStepAbs);
   if (first.length) r.attribution = attribute(log, first, phaseMedian, r.gpu.median);
@@ -214,7 +217,7 @@ L.push('|---|---|---|---:|---:|---:|---:|---:|---:|---|---|---|');
 for (const r of rows) {
   if (!r.gpu) { L.push(`| ${r.name} | ${r.car} | — | — | — | — | — | — | — | ${r.verdict}: ${r.reason} | — | — |`); continue; }
   const p = r.pipelines;
-  const pt = !p ? '—' : `${p.sync} sync (${f(p.syncMs, 0)} ms${p.syncMax ? `, worst ${p.syncMax[1]} ${f(p.syncMax[3], 0)} ms` : ''}); ${p.asyncInFlight.length} async in flight`;
+  const pt = !p ? '—' : `${r.stepsBefore ? `(from step ${r.stepsBefore}) ` : ''}${p.sync} sync (${f(p.syncMs, 0)} ms${p.syncMax ? `, worst ${p.syncMax[1]} ${f(p.syncMax[3], 0)} ms` : ''}); ${p.asyncInFlight.length} async in flight`;
   const fl = r.locked ? 'frame-locked' : `${f(r.firstLoad.max)} ms (${r.firstLoad.n} steps in first ${r.firstLoad.seconds} s${r.firstLoad.over ? `, ${r.firstLoad.over} over` : ''})`;
   L.push(`| ${r.name} | ${r.car} | ${r.simRange ? `${f(r.simRange[0], 1)}–${f(r.simRange[1], 1)}` : '—'} | ${r.gpu.n} | ${f(r.gpu.median)} | ${f(r.gpu.p90)} | ${f(r.gpu.p99)} | **${f(r.gpu.max)}** | ${r.over} | ${r.verdict} | ${fl} | ${pt} |`);
 }
