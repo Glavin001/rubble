@@ -2,7 +2,10 @@
 //! frame in segments with the pass's pipelines between them, and the fast schedules with
 //! the pass as pipelines after each step's hits (vehicle-perf-first-principles.md §8.53).
 
-use super::{ExplicitLayout, FramePlanner, WIDE_MAX_VEHICLES};
+use super::{surf_launches, ExplicitLayout, FramePlanner, WIDE_MAX_VEHICLES};
+
+/// [`FramePlanner::set_surface_merge`]'s bit of the planner's surface setting.
+const MERGE: u8 = 4;
 #[allow(unused_imports)]
 use super::{schedule, Kernel};
 
@@ -32,7 +35,7 @@ impl FramePlanner {
     /// for bit (vehicle-perf-first-principles.md §8.53). No effect without surface
     /// contact.
     pub fn set_surface_fast(&mut self, on: bool) {
-        self.surface_fast = if on { 2 } else { 0 };
+        self.surface_fast = (self.surface_fast & MERGE) | if on { 2 } else { 0 };
     }
 
     /// With [`Self::set_surface_fast`] on: its vehicle-contact part (self split with
@@ -41,20 +44,42 @@ impl FramePlanner {
     /// A host's default ([`schedule::surface_fast_contact_default`]): the part is not
     /// faster on every row on every GPU.
     pub fn set_surface_fast_contact(&mut self, on: bool) {
-        if self.surface_fast != 0 {
-            self.surface_fast = if on { 2 } else { 1 };
+        if self.surface_fast & !MERGE != 0 {
+            self.surface_fast = (self.surface_fast & MERGE) | if on { 2 } else { 1 };
         }
     }
 
     /// The fleet has surface contact and runs it as pipelines on the fast schedules
     /// ([`Self::set_surface_fast`]): a wide frame's.
     pub fn surface_piped(&self) -> bool {
-        self.surface && self.surface_fast != 0
+        self.surface && self.surface_fast & !MERGE != 0
     }
 
     /// … and with vehicle contact too ([`Self::set_surface_fast_contact`]).
     pub fn surface_piped_contact(&self) -> bool {
-        self.surface && self.surface_fast == 2
+        self.surface && self.surface_fast & !MERGE == 2
+    }
+
+    /// The surface pass's pipelines ([`Self::surface_piped`]) as nine launches a step in
+    /// place of eleven: the triangles' and the nodes' finds in one dispatch over one
+    /// index, and their applies in another ([`surf_launches`]; the kernels'
+    /// `EB_SURF_MERGE`). The frame kernel runs those loops in one phase with no barrier
+    /// between them, and every element writes only its own mask and integer sums, so the
+    /// same results bit for bit. Off by default
+    /// ([`schedule::surface_merge_default`], `RUBBLE_SURFACE_MERGE=1`).
+    pub fn set_surface_merge(&mut self, on: bool) {
+        self.surface_fast = (self.surface_fast & !MERGE) | if on { MERGE } else { 0 };
+    }
+
+    /// [`Self::set_surface_merge`] is on.
+    pub fn surface_merge(&self) -> bool {
+        self.surface_fast & MERGE != 0
+    }
+
+    /// The surface launches of a step on the fast schedules, by pass number
+    /// ([`super::surf_pass`]).
+    pub fn surf_launches(&self) -> &'static [u8] {
+        surf_launches(self.surface_merge())
     }
 
     /// The wide passes may run this fleet: [`ExplicitLayout::wide_ok`], and with

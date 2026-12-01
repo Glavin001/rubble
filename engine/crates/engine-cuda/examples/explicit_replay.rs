@@ -75,6 +75,7 @@ fn main() -> anyhow::Result<()> {
             "selfsplit" => x.set_self_split(on),
             // Surface contact on the fast schedules (the pass as pipelines).
             "surffast" => x.set_surface_fast(on),
+            "surfmerge" => x.planner_mut().set_surface_merge(on),
             // Vehicle contact's frames without a group on the wide passes.
             "vvwide" => x.planner_mut().set_vv_wide(on),
             // Measurement (time only: the halves differ by design): vehicle contact on

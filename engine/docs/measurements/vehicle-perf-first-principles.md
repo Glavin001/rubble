@@ -7340,3 +7340,122 @@ headless and the cache was warm. A cold windowed load was not tried.
 - `cargo check -p engine-world-wasm --target wasm32-unknown-unknown`.
 
 Logs are in `out/chrome/` (`base-*`, `after-*`, `wb0r*`/`wb1r*`, `ab-*`, `sync-*`).
+
+### 8.65 A lone surface car's launches: fewer surface launches a step, bounded (2026-12-01)
+
+The question: §8.54 says a lone surface car's floor is its launches (19 a step), and the
+owner's target is a peak physics step of 8 ms in Chrome. Three ideas to cut the surface
+pass's eleven launches (`SURF_FAST_PASSES`), each lossless and behind a switch that is off
+by default. Mac, M3 Max, wgpu on Metal, the generated sedan from the current code,
+bit-exact on, ms a frame of 34 steps. The GPU was shared with other sessions through the
+lock, so absolute times moved between runs (apart1 5.5 to 7.2 ms); every delta below is
+on and off in one run.
+
+**Verdict: stopped at the brief's bound.** Lossless and under Chrome's compile cap, the
+surface launches go from 11 to 9 a step and save about 0.3 ms a frame. That is below the
+0.5 ms the brief asked for, so the work stopped there. The 11-to-7 merge saves 0.51 ms but
+is over the cap. The switch is built, bit for bit and off by default.
+
+**Per launch (step 1).** `RUBBLE_SPLIT_DISPATCH_TIMING=1 PROFILE_SPLIT=1 run.sh perf=0
+apart1`. The wide frame's surface launches are now `Fine::Split`, so this timing times
+each one in its own pass (before, one unit carried the first launch's name). The timing
+itself adds 118 %, so read shares and counts, not sums.
+
+| launch | non-empty a frame | µs each (timed alone) |
+|---|---|---|
+| prep_args | 34 | 20.9 |
+| cull_x | 2 | 45.2 |
+| plan | 34 | 4.3 |
+| find tri / seg / point | 34 each | 10.3 / 9.3 / 7.0 |
+| find pair | 5 | 44.7 |
+| apply tri / seg / point | 34 each | 8.3 / 7.3 / 5.9 |
+| apply pair | 5 | 54.9 |
+| empty indirect launches | 90 (cull 32, pair find 29, pair apply 29) | untimed |
+
+The car on the flat arena has proxies: the pair path listed pairs on 2 to 5 of 34 steps.
+The per-element finds and applies had work on every step. What one launch saves, measured
+on wall time: dropping 4 launches a step saved 0.51 ms, and dropping 2 saved 0.27 to
+0.31 ms. That is 3.7 to 4.5 µs a launch, about 0.13 ms a frame for each launch removed
+from every step.
+
+**Idea A, the per-element finds and applies merged (`surfmerge`).**
+`FramePlanner::set_surface_merge`, `RUBBLE_SURFACE_MERGE=1`, `--ab-switch surfmerge`
+(vehicle_lab, engine-cuda's `explicit_replay`), default off. The frame kernel's
+`surfaceStep` runs the triangles', segments' and nodes' loops in one phase with no
+barrier between them. Each element writes its own slot mask and integer sums (counts,
+fixed-point forces, position steps, the bodies' reaction sums), so which dispatch or
+thread takes an element changes no result. Built:
+
+- `explicit_surface_find_tripoint_x` and `explicit_surface_apply_tripoint_x`: one thread
+  an element over the triangles, then the nodes (`EB_SURF_KIND` 7). The segments and the
+  pair path keep their own launches.
+- `explicit_surface_prep_args_m` and `explicit_surface_plan_m` (`EB_SURF_MERGE`): they
+  size that dispatch in kind 0's slot of the surface arguments, so the buffer's layout is
+  unchanged.
+
+A step's launches are prep, cull, plan, then the finds of triangles and nodes, segments
+and the pair path, then their applies: nine (`surf_launches`). Main's modules have the
+same source outside `#ifdef EB_SURF_MERGE` and `EB_SURF_KIND == 7`. With the switch off,
+every schedule launches exactly main's eleven.
+
+| version | modules' predicted Chrome compile | apart1 on / off | wall_s on / off |
+|---|---|---|---|
+| 11 → 7 (triangles, segments and nodes in one dispatch) | **10.6 s, past the 10 s cap** | 5.615 / 6.127 (−0.51 ms, −8.4 %), bit for bit | not run |
+| 11 → 9 (triangles and nodes; built) | 4.1 s | 5.751 / 6.060 (−0.31 ms, −5.1 %); 7.223 / 7.270 in a busier run | 7.317 / 7.590 (−0.27 ms, −3.6 %); 7.533 / 7.841 |
+
+The 11-to-9 version, in a busier run: pole 23.580 / 23.797, bricks_s 10.008 / 10.133.
+Every row is bit for bit, PASS.
+
+The seven-launch version is over the cap because the three element functions each inline
+`surfApplyTo` and the casts' helpers: 8 copies of a 906-statement helper and 3 copies
+each of the casts' 1.6k-statement helpers. Under the cap it needs those helpers called
+from one place: each element function returns its hits and one site applies them. That
+changes the shared surface functions every frame module includes, so it is a change of
+its own, not done here.
+
+**Idea B, the fused aux work with surface contact: not buildable losslessly.** Step
+s + 1's coupling step and tyres must come after step s's surface applies:
+
+- the coupling integrates the proxies the pass meets and reads the shapes' reaction sums
+  the applies add to;
+- the tyres read their hubs' accumulators, which the applies add to.
+
+After the applies, the next per-vehicle kernel is step s + 1's node pass, which reads what
+the tyres write. WebGPU has no barrier across workgroups, so the aux work cannot ride on
+the applies' launch. It also cannot run before the pass: §8.53 explains why. The most
+Idea B could save is one launch a step, about 0.13 ms, below the brief's 0.2 ms line.
+
+**Skipping launches the host knows are empty: not applicable.** The pair path's three
+launches (cull, find pair, apply pair) can be empty only when no vehicle meets a proxy.
+In the World, the coupling's broadphase decides which proxies a vehicle meets, on the GPU,
+each step. The host cannot know that without a read-back, which is not allowed. apart1
+itself has proxies and lists pairs on some steps. Only an uncoupled fleet, whose layout
+has no pair region, could drop them, and no goal row runs one. Fusing the prep into the
+hits kernel (both a workgroup a vehicle) would save one launch, about 0.13 ms, below
+0.2 ms. Not built.
+
+**Proofs** (from `engine/`):
+
+- `tools/scenario-matrix/run.sh surfmerge apart1 pole wall_s bricks_s`: every row bit for
+  bit, PASS. The 11-to-7 version on apart1: bit for bit.
+- `cargo test --profile fast -p engine-webgpu --test explicit_surface_merge_gpu` (new):
+  every state word, coupling word, and node position and velocity, each frame, against
+  the eleven launches. Four tests pass:
+  - a lone car on flat ground;
+  - a lone car into a wall slot and a free pole (asserts the pole was pushed and the car
+    stopped);
+  - three cars with vehicle contact (asserts a contact group and a pushed pole);
+  - a tiny run.
+
+  Each frame asserts that the merged pipelines ran, four a step.
+- `engine-exec` tests, `check.py`, `compile_cost.py --check` and `--dup-check`,
+  `inline_budget.py`, and Chrome's validation of all 606 modules
+  (`EXPLICIT_WGSL_MODULES_ONLY=1`) pass. Lists raised by the measured growth:
+  - the duplication list and inline budget have the four new modules, the prep and plan
+    at their main twins' lines;
+  - `engine-webgpu/src/lib.rs` +4 lines (the module table);
+  - `engine-cuda/src/explicit.rs` +1 line (the default).
+
+**Not run** (the work stopped at the bound): the whole matrix with the default rows,
+apart2/4/8, clash2/8, CUDA on Modal, Chrome's A/B on the lab page, and engine-metal
+(its kernels are untouched).

@@ -2944,7 +2944,7 @@ pub struct FramePlanner {
     surface: bool,
     /// The host runs the surface pass as its own pipelines ([`Self::set_surface_split`]).
     surface_split: bool,
-    /// [`Self::set_surface_fast`]: 0 off, 1 a wide frame's alone, 2 with vehicle contact too.
+    /// [`Self::set_surface_fast`]: 0 off, 1 a wide frame's alone, 2 with vehicle contact too; bit 4 [`Self::set_surface_merge`].
     surface_fast: u8,
     /// The wide passes could run this fleet but for its surface contact (at most
     /// [`WIDE_MAX_VEHICLES`] vehicles, no wings): [`ExplicitLayout::wide_ok`] without

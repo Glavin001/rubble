@@ -167,8 +167,8 @@ impl ExplicitBeamsGpu {
                 slot
             }
             WideOp::SurfBind { copy, pass: i } => {
-                let (pipes, args_group) = self.split_pipes().fast();
-                pass.set_pipeline(&pipes[i as usize]);
+                let (pipe, args_group) = self.split_pipes().fast_pass(i);
+                pass.set_pipeline(pipe);
                 pass.set_bind_group(0, args_group, &at(copy));
                 WideSlot::Nv
             }

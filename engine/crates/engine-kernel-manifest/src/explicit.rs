@@ -536,7 +536,59 @@ pub fn surface_fast_modules() -> Vec<SplitModule> {
             defines,
         });
     }
+    // The merged schedule's own (`SURF_MERGED_PASSES`, `EB_SURF_MERGE`).
+    let merge = ("EB_SURF_MERGE", "1");
+    let spread = |kind| vec![W, ("EB_SURF_PIPE", "1"), ("EB_SURF_KIND", kind), ("EB_SURF_SPREAD", "1"), ("EB_CPL_DIRECT", "1"), merge];
+    for (i, defines) in [
+        vec![W, ("EB_SURF_PIPE", "1"), ("EB_SURF_ARGS", "1"), merge],
+        vec![W, ("EB_SURF_PIPE", "1"), ("EB_SURF_KIND", "6"), ("EB_SURF_ARGS", "1"), merge],
+        spread("7"),
+        spread("7"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        out.push(SplitModule { name: SURF_MERGED_PASSES[i].0.to_string(), entry: SURF_MERGED_PASSES[i].1, defines });
+    }
     out
+}
+
+/// The surface pass's merged schedule (`FramePlanner::set_surface_merge`, off by
+/// default): the prep and the plan that size the triangles and the nodes as one
+/// dispatch (kind 0's slot of the arguments), and that dispatch's find and apply (a
+/// thread an element over the triangles, then the nodes). With the listing and the
+/// segments' and the pair path's finds and applies of [`SURF_FAST_PASSES`]: nine
+/// launches a step in place of eleven, the same results bit for bit. (The segments in
+/// the same dispatch too, seven launches, put the module past Chrome's compile cap.)
+pub const SURF_MERGED_PASSES: [(&str, &str); 4] = [
+    ("explicit_surface_prep_args_m", "explicit_surface_prep"),
+    ("explicit_surface_plan_m", "explicit_surface_plan"),
+    ("explicit_surface_find_tripoint_x", "explicit_surface_find"),
+    ("explicit_surface_apply_tripoint_x", "explicit_surface_apply"),
+];
+
+/// A surface launch's (module, entry) by its pass number: [`SURF_FAST_PASSES`]' index,
+/// then [`SURF_MERGED_PASSES`]' from 11.
+pub fn surf_pass(pass: u8) -> (&'static str, &'static str) {
+    let p = pass as usize;
+    if p < SURF_FAST_PASSES.len() {
+        SURF_FAST_PASSES[p]
+    } else {
+        SURF_MERGED_PASSES[p - SURF_FAST_PASSES.len()]
+    }
+}
+
+/// The surface launches of a step, in order, by pass number ([`surf_pass`]): the eleven
+/// of [`SURF_FAST_PASSES`], or (`merged`) the prep, the listing, the plan, the finds of
+/// the triangles and nodes, the segments and the pair path, then their applies.
+pub fn surf_launches(merged: bool) -> &'static [u8] {
+    const ALL: [u8; 11] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+    const MERGED: [u8; 9] = [11, 1, 12, 13, 4, 6, 14, 8, 10];
+    if merged {
+        &MERGED
+    } else {
+        &ALL
+    }
 }
 
 /// A fleet with vehicle contact on the wide passes while the contact plan holds no

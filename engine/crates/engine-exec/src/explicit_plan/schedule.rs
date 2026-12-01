@@ -12,7 +12,7 @@
 
 use super::{
     self_split_module_names, solo_rest_module_name, split_module_name, wide_list_module_name, Cmd, FramePlanner, Kernel, PARAM_COPIES,
-    SOLO_REST_ENTRY, SURF_FAST_PASSES,
+    SOLO_REST_ENTRY, SURF_FAST_PASSES, SURF_MERGED_PASSES, surf_launches, surf_pass,
     PARAM_LEVEL_COPIES, PARAM_STRIDE, PERF_AHEAD_APART, PERF_FLEET_ANY, PERF_FLEET_FRONT, PERF_FLEET_FUSE,
     PERF_FLEET_HITLAT, PERF_FLEET_KEEP, PERF_FLEET_LEVELS, PERF_FLEET_POST, PERF_FLEET_STATE, PERF_HIT_SLOT_MAP, PERF_KEEP_TRACK_REST, PERF_MEMBER_LIST,
     PERF_WHEELS_APART, PERF_WIDE_FUSED, PERF_WIDE_LIST, PERF_DRIVE_AHEAD, PERF_SPLIT_WHEELS_AHEAD, PERF_TYRE_AHEAD,
@@ -71,8 +71,11 @@ pub const SURF_ARGS_BYTES: u64 = 192;
 pub fn surf_args_offset(copy: u32, pass: u8) -> Option<u64> {
     let slot = u64::from(if copy == 0 { 2 } else { copy & 1 });
     let kind = match pass {
-        0 | 2 => return None,
+        0 | 2 | 11 | 12 => return None,
         1 => 4,
+        // (The merged schedule's find and apply: kind 0's slot, which its prep and plan
+        // size for the three kinds together.)
+        13 | 14 => 0,
         p => (u64::from(p) - 3) % 4,
     };
     Some(12 * (5 * slot + kind))
@@ -211,7 +214,7 @@ impl GroupOp {
             GroupOp::SelfPairs { .. } => "explicit self pairs",
             GroupOp::SelfRest { .. } => "explicit self members' hits",
             GroupOp::SoloRest { .. } => "explicit self solo hits",
-            GroupOp::Surf { pass, .. } => SURF_FAST_PASSES[pass as usize].0,
+            GroupOp::Surf { pass, .. } => surf_pass(pass).0,
             GroupOp::Wheels { .. } => "explicit split wheels on cars",
             GroupOp::Edge { .. } => "explicit split edge contact",
             GroupOp::Wide(w) => w.label(),
@@ -568,7 +571,7 @@ pub fn split_launch(op: &Op, aero: bool, lanes: u32, kind: &FrameKind) -> Option
         ),
         Op::Group(GroupOp::Wide(w)) => super::vv_wide::launch(&w, aero, lanes),
         Op::Group(GroupOp::Surf { copy, pass, groups }) => {
-            let (module, entry) = SURF_FAST_PASSES[pass as usize];
+            let (module, entry) = surf_pass(pass);
             match surf_args_offset(copy, pass) {
                 None => l((module.to_string(), entry), copy, Grid::Groups(groups), Some(ArgBuf::Surf), None),
                 Some(at) => l((module.to_string(), entry), copy, Grid::Indirect(ArgBuf::Surf, at), None, None),
@@ -738,9 +741,20 @@ fn surface_pipes_ready(sw: &Switches) -> bool {
     SURF_FAST_PASSES.iter().all(|(m, _)| (sw.ready)(m)) && (sw.ready)(&solo_rest_module_name(sw.aero, sw.lanes, true))
 }
 
+/// A step's surface launches on the fast schedules by pass number ([`surf_pass`]):
+/// [`FramePlanner::surf_launches`] once the merged schedule's modules are compiled (a
+/// browser compiles them asynchronously), the eleven of [`SURF_FAST_PASSES`] until then.
+pub fn surf_launches_for(planner: &FramePlanner, sw: &Switches) -> &'static [u8] {
+    if planner.surface_merge() && SURF_MERGED_PASSES.iter().all(|(m, _)| (sw.ready)(m)) {
+        planner.surf_launches()
+    } else {
+        surf_launches(false)
+    }
+}
+
 #[path = "host_setting.rs"]
 pub mod host_setting;
-pub use host_setting::{surface_fast_contact_default, surface_fast_default};
+pub use host_setting::{surface_fast_contact_default, surface_fast_default, surface_merge_default};
 
 
 /// Whether this frame (its commands) runs self-collision split with vehicle contact.
@@ -795,12 +809,14 @@ fn wide_list_on(planner: &FramePlanner, sw: &Switches, steps: u32, wide: bool) -
 /// vehicle each) as the fast schedules' pipelines, sized on the GPU: in place of the
 /// step's first, every one of [`SURF_FAST_PASSES`]; the others dropped. Whether `cmd`
 /// was one of them.
-fn wide_surf_launches(cmd: &Cmd, unit: u32, launches: &mut Vec<Launch>) -> bool {
+fn wide_surf_launches(cmd: &Cmd, unit: u32, passes: &[u8], launches: &mut Vec<Launch>) -> bool {
     let Cmd::Dispatch { kernel: Kernel::Surf(i), groups, param_copy } = *cmd else { return false };
     if i == 0 {
-        for pass in 0..SURF_FAST_PASSES.len() {
-            let op = Op::Group(GroupOp::Surf { copy: param_copy, pass: pass as u8, groups });
-            launches.push(Launch { op, unit, fine: Fine::One, unit_label: None });
+        for &pass in passes {
+            let op = Op::Group(GroupOp::Surf { copy: param_copy, pass, groups });
+            // (Fine::Split: each timed apart under the hosts' split dispatch timing; the
+            // unit is labelled by its first launch otherwise.)
+            launches.push(Launch { op, unit, fine: Fine::Split, unit_label: None });
         }
     }
     true
@@ -861,7 +877,7 @@ pub fn group_split_ops(planner: &FramePlanner, sw: &Switches, kind: &FrameKind, 
             // and before the groups' pass.
             if planner.surface_piped_contact() {
                 out.push(GroupOp::SoloRest { copy: s });
-                out.extend((0..SURF_FAST_PASSES.len()).map(|i| GroupOp::Surf { copy: s, pass: i as u8, groups: planner.vehicles() }));
+                out.extend(surf_launches_for(planner, sw).iter().map(|&pass| GroupOp::Surf { copy: s, pass, groups: planner.vehicles() }));
             }
         } else {
             super::continuous::member_ops(planner, sw, kind, steps, s, &mut out);
@@ -1119,7 +1135,7 @@ fn frame_with(planner: &mut FramePlanner, sw: &Switches, steps: u32) -> Frame {
         // A wide frame with the reused pair list: no triangles' or hits' pass of its own;
         // after a step's beams the list kernel's part, the walk, the pairs and the hits'
         // part; before the frame's end the list's end.
-        if surf_fast && wide_surf_launches(cmd, unit, &mut launches) {
+        if surf_fast && wide_surf_launches(cmd, unit, surf_launches_for(planner, sw), &mut launches) {
             continue;
         }
         if let (true, Cmd::Dispatch { kernel: Kernel::Wide(k), param_copy, .. }) = (wl, *cmd) {

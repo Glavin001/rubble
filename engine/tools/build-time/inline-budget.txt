@@ -232,6 +232,7 @@ explicit_surface_apply_seg 76784
 explicit_surface_apply_seg_x 80427
 explicit_surface_apply_tri 68775
 explicit_surface_apply_tri_x 71238
+explicit_surface_apply_tripoint_x 117892
 explicit_surface_cull_x 8672
 explicit_surface_find_pair 83242
 explicit_surface_find_pair_x 86840
@@ -241,9 +242,12 @@ explicit_surface_find_seg 76784
 explicit_surface_find_seg_x 80427
 explicit_surface_find_tri 68775
 explicit_surface_find_tri_x 71238
+explicit_surface_find_tripoint_x 117892
 explicit_surface_plan 664
+explicit_surface_plan_m 664
 explicit_surface_prep 89154
 explicit_surface_prep_args 82750
+explicit_surface_prep_args_m 82750
 explicit_vv_gate 167
 explicit_beams_split_edges 96800
 explicit_beams_split_edges_aero 97261

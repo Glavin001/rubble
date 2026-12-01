@@ -187,9 +187,15 @@ void explicit_surface_plan(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
     // (A vehicle with the pair path has the flag: its counts are its own.)
     if (r1.w != 0u || px != 0u)
     {
+#ifdef EB_SURF_MERGE
+        // (The triangles and the nodes in one dispatch over one index: kind 0's slot.)
+        surfArgsWant(0u, surfChunks(r1.y + r0.y));
+        surfArgsWant(1u, surfChunks(sr.y));
+#else
         surfArgsWant(0u, surfChunks(r1.y));
         surfArgsWant(1u, surfChunks(sr.y));
         surfArgsWant(2u, surfChunks(r0.y));
+#endif
     }
     // (The find: a workgroup each SURF_WG pairs, then a workgroup a big pair.)
     if (pairs && listed != 0u) surfArgsWant(3u, max(surfChunks(max(listed, SURF_HIT_CAP)), surfChunks(n) + b));
@@ -265,9 +271,14 @@ void explicit_surface_prep(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
             surfArgsWant(4u, surfChunks(triCount + segCount + nodeCount));
         else if (r1.w != 0u || proxies != 0u)
         {
+#ifdef EB_SURF_MERGE
+            surfArgsWant(0u, surfChunks(triCount + nodeCount));
+            surfArgsWant(1u, surfChunks(segCount));
+#else
             surfArgsWant(0u, surfChunks(triCount));
             surfArgsWant(1u, surfChunks(segCount));
             surfArgsWant(2u, surfChunks(nodeCount));
+#endif
         }
     }
     return ebLoopCapFlush();
@@ -401,6 +412,22 @@ void surfSpreadKind(uint v, uint first, bool apply)
     {
         for (uint i = first, iStop = EB_END(601, i, nodeCount, stride); i < iStop; i += stride)
             surfPoint(v, r0.x + i, sr.w + i, origin, r, r1.z, r1.w, px, parity, apply);
+    }
+#elif EB_SURF_KIND == 7
+    // The triangles and the nodes over one index (EB_SURF_MERGE, the host's
+    // FramePlanner::set_surface_merge): the triangles, then the nodes, each element's call
+    // as kinds 1 and 3 make it. The frame kernel's surfaceStep runs the per-element loops
+    // in one phase with no barrier between them: each element writes its own mask and
+    // integer sums (counts, fixed-point forces and steps), so which dispatch or thread
+    // takes it changes no result. (The segments keep their own dispatch: with them the
+    // module is predicted past Chrome's 10 s compile cap, 10.6 s.)
+    if (loops)
+    {
+        for (uint e = first, eStop = EB_END(1030, e, triCount + nodeCount, stride); e < eStop; e += stride)
+        {
+            if (e < triCount) surfTriangle(v, r1.x + e, origin, r, r1.z, r1.w, px, parity, apply);
+            else surfPoint(v, r0.x + (e - triCount), sr.w + (e - triCount), origin, r, r1.z, r1.w, px, parity, apply);
+        }
     }
 #else
     if (pairs && !apply)

@@ -1779,6 +1779,7 @@ impl ExplicitBeamsGpu {
         let mut planner = FramePlanner::new(&layout);
         planner.set_surface_split(surface_split_for(coupled));
         planner.set_surface_fast(plan::schedule::surface_fast_default());
+        planner.set_surface_merge(plan::schedule::surface_merge_default());
         planner.set_surface_fast_contact(plan::schedule::surface_fast_contact_default(false));
         planner.set_vv_wide(plan::vv_wide::vv_wide_default(vv_wide_gpu::default_on(vehicles.len())));
         if std::env::var("RUBBLE_SLEEP_LIST").as_deref() == Ok("0") {
