@@ -215,6 +215,17 @@ pub struct CudaSnapshot {
     words: Vec<u32>,
 }
 
+impl CudaSnapshot {
+    /// Measurement: node `x`'s (global index) position moved by `d` metres in the saved
+    /// state (a scene's own sensitivity: two runs a nudge apart).
+    pub fn nudge_node(&mut self, x: usize, d: glam::Vec3) {
+        let nodes: &mut [f32] = bytemuck::cast_slice_mut(&mut self.bufs[plan::BIND_NODES as usize]);
+        for (k, v) in d.to_array().into_iter().enumerate() {
+            nodes[x * 12 + k] += v;
+        }
+    }
+}
+
 impl CudaExplicitBeams {
     /// The build embedded device code for every explicit module (nvcc was present).
     pub fn has_ptx() -> bool {

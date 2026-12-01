@@ -20,7 +20,13 @@ use crate::{
 /// explicit_beams_fleet.slang, contact-groups-design.md §8); and the members' raycast
 /// wheels on each other (`explicit_beams_split_wheels`).
 /// WebGPU only (native wgpu and browsers).
-pub const EXPLICIT_BEAMS_SPLIT_GROUPS: [(&str, Kernel); 48] = [
+pub const EXPLICIT_BEAMS_SPLIT_GROUPS: [(&str, Kernel); 52] = [
+    // (The contact-order options' levels, EB_CONTACT_ORDER: a measurement that changes
+    // results, off by default; docs/measurements/contact-order-options.md.)
+    ("explicit_beams_split_grouporder", kernel!("explicit_beams_split_grouporder")),
+    ("explicit_beams_split_grouporder_wide", kernel!("explicit_beams_split_grouporder_wide")),
+    ("explicit_beams_split_grouporder_aero", kernel!("explicit_beams_split_grouporder_aero")),
+    ("explicit_beams_split_grouporder_aero_wide", kernel!("explicit_beams_split_grouporder_aero_wide")),
     ("explicit_beams_split_edges", kernel!("explicit_beams_split_edges")),
     ("explicit_beams_split_edges_wide", kernel!("explicit_beams_split_edges_wide")),
     ("explicit_beams_split_edges_aero", kernel!("explicit_beams_split_edges_aero")),

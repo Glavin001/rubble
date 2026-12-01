@@ -220,6 +220,12 @@ impl ExplicitBeamsGpu {
         match name {
             "surffast" => self.set_surface_fast(on),
             "vvwide" => self.set_vv_wide(on),
+            // A contact-order option (`order=colour`, `order=simultaneous`, `order=cap:K`,
+            // `order=captail:K`): a measurement that changes results, against today's levels.
+            s if s.starts_with("order=") => match plan::contact_order_from(&s["order=".len()..]) {
+                Some(o) => self.planner.set_contact_order(if on { o } else { 0 }),
+                None => return false,
+            },
             _ => return false,
         }
         true
@@ -231,6 +237,7 @@ impl ExplicitBeamsGpu {
         match name {
             "surffast" => Some("surface contact on the fast schedules"),
             "vvwide" => Some("vehicle contact's frames without a group on the wide passes"),
+            s if s.starts_with("order=") => Some("a contact-order option (changes results) against today's levels"),
             "surffast_wide" => Some("surface contact on the fast schedules, a wide frame's part alone"),
             "surffast_contact" => Some("surface contact on the fast schedules, its vehicle-contact part (the wide part on)"),
             _ => None,

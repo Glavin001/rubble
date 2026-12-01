@@ -605,7 +605,7 @@ struct GroupSplit {
     /// LvEnd), each created at its first use: the one with every pass is the largest
     /// compile of the split path (267 s cold in Chrome) and with the default flags no
     /// dispatch runs it ([`plan::schedule::group_entries_apart`]).
-    groups: [std::sync::OnceLock<wgpu::ComputePipeline>; 4],
+    groups: [std::sync::OnceLock<wgpu::ComputePipeline>; 5],
     tests: wgpu::ComputePipeline,
     bind: wgpu::BindGroup,
     /// The contact pass's front as fleet-wide dispatches (explicit_beams_fleet.slang,
@@ -748,6 +748,7 @@ impl GroupSplit {
             E::Begin => 1,
             E::LevelsOnce => 2,
             E::LvEnd => 3,
+            E::LevelsOrder => 4,
         };
         self.groups[i].get_or_init(|| {
             let (which, name) = entry.which_entry();
@@ -1537,12 +1538,15 @@ impl ExplicitBeamsGpu {
             }
             // The split group path's: ahead for edge contact or contact offsets (`group`, minutes cold).
             let (edge, offs) = (vehicles.iter().any(|v| v.edge_contact), vehicles.iter().any(|v| !v.contact_offset.is_empty()));
-            let ahead = |w| if w == "edges" { edge } else { (edge || offs) && matches!(w, "member" | "tests" | "group" | "groupbegin" | "grouplevels" | "grouplv") };
+            // (The contact-order options' module ahead only when RUBBLE_CONTACT_ORDER asks for one.)
+            let order = plan::contact_order_default() != 0;
+            let ahead = |w| if w == "edges" { edge } else if w == "grouporder" { order } else { (edge || offs) && matches!(w, "member" | "tests" | "group" | "groupbegin" | "grouplevels" | "grouplv") };
             for (which, entry) in [
                 ("member", SPLIT_MEMBER_ENTRY),
                 ("group", SPLIT_GROUP_ENTRY),
                 ("groupbegin", plan::SPLIT_GROUP_BEGIN_ENTRY),
                 ("grouplevels", plan::SPLIT_GROUP_LEVELS_ENTRY),
+                ("grouporder", plan::SPLIT_GROUP_LEVELS_ENTRY),
                 ("grouplv", plan::SPLIT_GROUP_LV_ENTRY),
                 ("tests", SPLIT_TESTS_ENTRY),
                 ("fleetfront", FLEET_FRONT_ENTRY),
@@ -1552,7 +1556,7 @@ impl ExplicitBeamsGpu {
             ].into_iter().chain(ahead("edges").then_some(("edges", plan::SPLIT_EDGE_ENTRY))) {
                 let module = split_module(which, aero, lanes);
                 // (The groups' and the fleet plan's modules bind the fleet's arguments.)
-                let args = matches!(which, "group" | "groupbegin" | "grouplevels" | "grouplv" | "fleetplan");
+                let args = matches!(which, "group" | "groupbegin" | "grouplevels" | "grouporder" | "grouplv" | "fleetplan");
                 specs.push(crate::ComputeSpec {
                     label: entry,
                     module,
@@ -4487,7 +4491,7 @@ impl ExplicitBeamsGpu {
     /// LevelsOnce, LvEnd: [`plan::schedule::GroupEntry`]).
     #[doc(hidden)]
     pub fn group_kernels_made(&self) -> [bool; 4] {
-        self.group_split_pipes.get().map_or([false; 4], |g| g.groups.each_ref().map(|p| p.get().is_some()))
+        self.group_split_pipes.get().map_or([false; 4], |g| std::array::from_fn(|i| g.groups[i].get().is_some()))
     }
 
     pub fn set_group_split_tests(&mut self, on: bool) {

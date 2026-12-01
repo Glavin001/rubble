@@ -94,7 +94,20 @@ fn main() -> anyhow::Result<()> {
             }
             // The host's own: indirect launches' counts read on the GPU, or read back.
             "devindirect" => x.set_device_indirect(on),
-            other => anyhow::bail!("switch {other} is not on this host (perf=MASK, groupsplit, selfsplit, surffast, vvwide, vv, widelist, fused, wide, devindirect)"),
+            // A contact-order option (changes results by design: a measurement against
+            // today's levels; docs/measurements/contact-order-options.md).
+            s if s.starts_with("order=") => {
+                let o = engine_exec::explicit_plan::contact_order_from(&s["order=".len()..]).ok_or_else(|| anyhow::anyhow!("{s}: no such contact order"))?;
+                x.planner_mut().set_contact_order(if on { o } else { 0 });
+            }
+            other => anyhow::bail!("switch {other} is not on this host (perf=MASK, groupsplit, selfsplit, surffast, vvwide, vv, widelist, fused, wide, devindirect, order=SPEC)"),
+        }
+        // (AB_PERF_BOTH=MASK: those perf flags on in both halves, e.g. the levels-once path
+        // the contact-order options need: 268435460.)
+        let both = env_u("AB_PERF_BOTH", 0);
+        if both != 0 {
+            let f = x.planner_mut().perf_flags();
+            x.planner_mut().set_perf_flags(f | both);
         }
         Ok(())
     };

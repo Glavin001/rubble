@@ -234,9 +234,11 @@ pub fn solo_rest_module_name(aero: bool, lanes: u32, vv: bool) -> String {
 /// (Velocity contact's response module, `ccvel` (`EB_CC_VEL`), is not built: each kernel file it
 /// includes would rerun four more compiles an edit, past its line in fanout-allowlist.txt, an
 /// owner's decision; `ExplicitBeamsGpu::set_continuous_velocity` refuses meanwhile.)
-pub const SPLIT_WHICH: [&str; 12] = [
+/// (`grouporder`: the levels-once module with `EB_CONTACT_ORDER`, the measured contact-order
+/// options that change results, off by default: docs/measurements/contact-order-options.md.)
+pub const SPLIT_WHICH: [&str; 13] = [
     "member", "group", "tests", "fleetfront", "fleetplan", "fleetpost", "fleetlevels", "wheels", "groupbegin", "grouplevels", "grouplv",
-    "edges",
+    "edges", "grouporder",
 ];
 
 /// Every module of the split paths, which every host's build compiles from the one
@@ -263,7 +265,7 @@ pub fn split_modules() -> Vec<SplitModule> {
                 "member" => ("EB_SOLO_STEP", "1"),
                 // Raycast wheels on each other (explicit_beams_split_wheels: the groups'
                 // module's defines, a small kernel).
-                "group" | "wheels" | "groupbegin" | "grouplevels" | "grouplv" | "edges" | "ccvel" => GROUPS,
+                "group" | "wheels" | "groupbegin" | "grouplevels" | "grouplv" | "edges" | "ccvel" | "grouporder" => GROUPS,
                 // The front as fleet-wide dispatches (explicit_beams_fleet.slang): its
                 // thread kernels, and the one that writes the next dispatches' counts.
                 "fleetfront" => ("EB_FLEET_FRONT", "1"),
@@ -284,6 +286,10 @@ pub fn split_modules() -> Vec<SplitModule> {
             if which == "edges" || which == "ccvel" {
                 d.push(("EB_EDGE", "1"));
             }
+            // The contact-order options (explicit_beams_fleet_order.slang): in this module alone.
+            if which == "grouporder" {
+                d.push(("EB_CONTACT_ORDER", "1"));
+            }
             // The edges' module with velocity contact as continuous contact's response
             // (explicit_beams_split_cc_vel.slang): its code in this module alone, so the
             // edges' module, which every page with edge contact loads, compiles as before.
@@ -302,7 +308,7 @@ pub fn split_modules() -> Vec<SplitModule> {
                 "member" => SPLIT_MEMBER_ENTRY,
                 "group" => SPLIT_GROUP_ENTRY,
                 "groupbegin" => SPLIT_GROUP_BEGIN_ENTRY,
-                "grouplevels" => SPLIT_GROUP_LEVELS_ENTRY,
+                "grouplevels" | "grouporder" => SPLIT_GROUP_LEVELS_ENTRY,
                 "grouplv" => SPLIT_GROUP_LV_ENTRY,
                 "wheels" => SPLIT_WHEELS_ENTRY,
                 "edges" | "ccvel" => SPLIT_EDGE_ENTRY,

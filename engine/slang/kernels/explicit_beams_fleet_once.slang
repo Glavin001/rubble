@@ -32,6 +32,9 @@
 //     and the next level's phase 0 is after both. The last level's merge after the loop.
 // The same results bit for bit (fast-check.sh perf=4, fleet_contact_gpu).
 static const uint PERF_LEVELS_ONCE = 4u;
+#ifdef EB_CONTACT_ORDER
+#include "explicit_beams_fleet_order.slang"
+#endif
 bool lvOnceOn() { return (gP.perfFlags & PERF_LEVELS_ONCE) != 0u; }
 
 // A two-body hit's application as vvTry makes it, worked out ahead; its adds later.
@@ -473,7 +476,13 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
         gsPart[4u * j + 3u] = p.y | (m >= 32u ? 1u << (m - 32u) : 0u);
     }
     sync();
+#ifdef EB_CONTACT_ORDER
+    // (A measured option that changes results: explicit_beams_fleet_order.slang.)
+    bool coDone = coAssign(k, off, lane, H, notTwo == 0u);
+    for (uint round = 0u; round < EB_MAX_MEMBERS + 2u && !coDone; round++)
+#else
     for (uint round = 0u; round < EB_MAX_MEMBERS + 2u; round++)
+#endif
     {
         if (H == 0u) break;
         if (lane == 0u) gsUniformLanes = 0u;
@@ -503,12 +512,18 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
         sync();
         if (go == 0u) break;
     }
+#ifdef EB_CONTACT_ORDER
+    coAfterRounds(k, off, lane, notTwo == 0u);
+#endif
     uint top = 1u;
     if (lane == 0u)
     {
         for (uint m = 0u, mStop = EB_END(441, m, k, 1u); m < mStop; m++) top = max(top, gNext[flLevelAt(vvMember(off, m))]);
     }
     top = splitUniform(lane, top);
+#ifdef EB_CONTACT_ORDER
+    top = coTop(top);
+#endif
     uint lv = mine ? gNext[flLevelAt(va)] : 0u;
     // The phases' values of the lane's hit at its level.
     float rr = 0.0;

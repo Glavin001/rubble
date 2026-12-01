@@ -156,6 +156,9 @@ pub enum GroupEntry {
     LevelsOnce,
     /// The levels across the GPU's end (SPLIT_LV).
     LvEnd,
+    /// A step's levels as [`GroupEntry::LevelsOnce`] with a contact-order option on
+    /// ([`super::FramePlanner::set_contact_order`]; results differ by design, a measurement).
+    LevelsOrder,
 }
 
 impl GroupEntry {
@@ -166,6 +169,7 @@ impl GroupEntry {
             GroupEntry::Begin => ("groupbegin", super::SPLIT_GROUP_BEGIN_ENTRY),
             GroupEntry::LevelsOnce => ("grouplevels", super::SPLIT_GROUP_LEVELS_ENTRY),
             GroupEntry::LvEnd => ("grouplv", super::SPLIT_GROUP_LV_ENTRY),
+            GroupEntry::LevelsOrder => ("grouporder", super::SPLIT_GROUP_LEVELS_ENTRY),
         }
     }
 }
@@ -914,7 +918,19 @@ pub fn group_split_ops(planner: &FramePlanner, sw: &Switches, kind: &FrameKind, 
                 planner.words[super::W_OFFSET] == 0 || !apart || planner.levels_once_offsets,
                 "explicit beams: the levels-once module with contact offsets without PERF_LEVELS_ONCE_OFFSETS"
             );
-            out.push(GroupOp::Group { copy: cl, tests: false, args: SPLIT_GROUP_ARGS, part: 4, entry: pick(GroupEntry::LevelsOnce) });
+            // (A contact-order option, a measurement that changes results: its own module,
+            // only on the levels-once path; anywhere else it is refused, not ignored.)
+            let levels = if planner.contact_order() != 0 {
+                assert!(
+                    apart && (sw.ready)(&split_module_name("grouporder", sw.aero, sw.lanes)),
+                    "explicit beams: a contact-order option needs the levels-once path (PERF_LEVELS_ONCE, with \
+                     PERF_LEVELS_ONCE_OFFSETS for cars with contact offsets) and its module"
+                );
+                GroupEntry::LevelsOrder
+            } else {
+                pick(GroupEntry::LevelsOnce)
+            };
+            out.push(GroupOp::Group { copy: cl, tests: false, args: SPLIT_GROUP_ARGS, part: 4, entry: levels });
             // The levels across the GPU (explicit_beams_fleet_levels.slang): the plan (one
             // workgroup when a group exists), the snapshot, each slot's application and
             // residual phases (a thread a hit of that level), then the end (a workgroup a

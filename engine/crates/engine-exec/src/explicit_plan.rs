@@ -39,6 +39,9 @@ mod contact_error;
 pub use contact_error::contact_error;
 pub use edge::{PERF_FLEET_FAMILY, PERF_LEVELS_ONCE_OFFSETS};
 pub mod vv_wide;
+pub mod contact_order;
+pub use contact_order::{contact_order_default, contact_order_from, CONTACT_ORDER_CAP, CONTACT_ORDER_CAP_TAIL, CONTACT_ORDER_COLOUR, CONTACT_ORDER_SIMULTANEOUS};
+use contact_order::CONTACT_ORDER_MASK;
 
 use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitKind, StaticShape};
 use glam::Vec3;
@@ -2961,8 +2964,11 @@ pub struct FramePlanner {
 
 impl FramePlanner {
     pub fn new(layout: &ExplicitLayout) -> Self {
+        let mut words = layout.words;
+        // (RUBBLE_CONTACT_ORDER: a contact-order option, a measurement that changes results.)
+        words[W_BEAM_ORDER + 1] = (words[W_BEAM_ORDER + 1] & !CONTACT_ORDER_MASK) | contact_order_default() << 16;
         Self {
-            words: layout.words,
+            words,
             nv: layout.spans.len() as u32,
             total: layout.total,
             contact: ContactPlan {
@@ -3117,7 +3123,22 @@ impl FramePlanner {
     }
 
     pub fn set_ablation2(&mut self, mask: u32) {
-        self.words[W_BEAM_ORDER + 1] = mask | (self.words[W_BEAM_ORDER + 1] & PERF_FLEET_WALK_BOX << 1);
+        self.words[W_BEAM_ORDER + 1] = mask | (self.words[W_BEAM_ORDER + 1] & (PERF_FLEET_WALK_BOX << 1 | CONTACT_ORDER_MASK));
+    }
+
+    /// A contact-order option ([`CONTACT_ORDER_COLOUR`], [`CONTACT_ORDER_SIMULTANEOUS`],
+    /// [`CONTACT_ORDER_CAP`], [`CONTACT_ORDER_CAP_TAIL`], the last two with their cap K
+    /// `<< 3`; 0 today's levels). These CHANGE RESULTS: a measurement for the owner's
+    /// decision (docs/measurements/contact-order-options.md), off by default. Kept in bits
+    /// 16-24 of the word after [`W_BEAM_ORDER`]; read only by the `grouporder` modules.
+    pub fn set_contact_order(&mut self, order: u32) {
+        assert!(order & !0x1ff == 0 && order & 7 <= CONTACT_ORDER_CAP_TAIL, "explicit beams: contact order {order} is none");
+        self.words[W_BEAM_ORDER + 1] = (self.words[W_BEAM_ORDER + 1] & !CONTACT_ORDER_MASK) | order << 16;
+    }
+
+    /// [`Self::set_contact_order`]'s value (0: today's levels).
+    pub fn contact_order(&self) -> u32 {
+        (self.words[W_BEAM_ORDER + 1] & CONTACT_ORDER_MASK) >> 16
     }
 
     /// The parameters for a frame of `steps` steps, from byte 0 of binding 0: copy k
