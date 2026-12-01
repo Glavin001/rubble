@@ -688,4 +688,42 @@ mod tests {
             assert_eq!(got, expect, "case {case}");
         }
     }
+
+    /// Cost of folding two steps of 110k moves (the ring page when two steps land in one poll):
+    /// `cargo test --release -p engine-world --lib coalesce_two_ring_steps -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "a timing, not a check"]
+    fn coalesce_two_ring_steps() {
+        let n = 110_000u64;
+        let steps = |x: f32| -> Vec<BodyMoveEvent> {
+            (0..n)
+                .map(|b| mv(b << 32, x + b as f32, Some(x), false, false))
+                .collect()
+        };
+        let lists = [steps(0.0), steps(1.0)];
+        let time = |f: &dyn Fn() -> usize| {
+            let mut best = f64::MAX;
+            for _ in 0..20 {
+                let t = std::time::Instant::now();
+                let len = f();
+                best = best.min(t.elapsed().as_secs_f64() * 1e3);
+                assert_eq!(len, n as usize);
+            }
+            best
+        };
+        let map = time(&|| coalesce_moves_by_map(&lists).len());
+        let merged = time(&|| {
+            let frames = lists
+                .iter()
+                .cloned()
+                .enumerate()
+                .map(|(i, v)| frame(i as u64, v))
+                .collect();
+            coalesce(frames).moves.len()
+        });
+        println!(
+            "two steps of {n} moves: BTreeMap fold {map:.2} ms, merge {merged:.2} ms \
+             (best of 20; the merge includes cloning the lists)"
+        );
+    }
 }

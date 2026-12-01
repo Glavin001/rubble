@@ -204,6 +204,13 @@ fn main() -> anyhow::Result<()> {
             } else {
                 GpuTiming::Step
             };
+            // BR_HASH=contact|manifold|record: the page's ?hashInsert (the warm-start hash).
+            match std::env::var("BR_HASH").as_deref() {
+                Ok("contact") => d.features.warm_hash = engine_webgpu::WarmHash::Contact,
+                Ok("manifold") => d.features.warm_hash = engine_webgpu::WarmHash::Manifold,
+                Ok("record") => d.features.warm_hash = engine_webgpu::WarmHash::Record,
+                _ => {}
+            }
             // BR_SLEEP=1: demo.html's ?sleep=on (bodies sleep after 0.5 s still).
             if std::env::var("BR_SLEEP").as_deref() == Ok("1") {
                 d.solver.sleep_time = 0.5;
@@ -221,6 +228,13 @@ fn main() -> anyhow::Result<()> {
         t0.elapsed().as_secs_f32()
     );
     let w = &mut s.world;
+    // BR_MOVES=none: the bricks report no moves (the page's `bricksReportMoves: false`).
+    if std::env::var("BR_MOVES").as_deref() == Ok("none") {
+        for id in &s.brick_ids {
+            w.set_body_move_reports(*id, MoveReports::None)?;
+        }
+        println!("moves off for {} bricks", s.brick_ids.len());
+    }
     let throttle = env_f("BR_THROTTLE", 1.0);
     if let Some(x) = w.explicit_vehicles_mut() {
         for v in 0..x.vehicle_count() {
