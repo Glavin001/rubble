@@ -55,6 +55,7 @@
       </div>
       <div class="row">
         <label class="muted" for="colourSel" title="The rigid solver's colouring order (a different solve order; rigid-awake-cost.md)">Colouring</label><select id="colourSel"></select>
+        <label class="muted" for="schedSel" title="The car's frame schedule: the vehicle lab's (self-collision across the GPU, touching groups split, the fleet-wide passes with the reused pair list, fused), or the engine's defaults. The same results bit for bit either way.">Car schedule</label><select id="schedSel"></select>
         <label class="muted" for="gateSel" title="The sleep island gate: quiet rounds return after a round that changed nothing (same results)">Sleep gate</label><select id="gateSel"></select>
       </div>
     </div>
@@ -76,8 +77,9 @@
     // (one-world-render.mjs), the cars' textured bodies skinned on its explicit node buffer
     // (showcase-car-render.mjs).
     //
-    // ?car=etk (the BeamNG community ETK K-series in __mods, never committed) | sedan
-    // (Rubble's authored sedan); ?n=1|2; ?sleep=0 the demo's no-sleep ring; ?timing=step|
+    // ?car=gen (the generated sedan, __mods/sedan_new, which build-web.sh makes: the
+    // default, as on the lab page) | etk (the BeamNG community ETK K-series in __mods, never
+    // committed) | sedan (Rubble's older authored sedan); ?n=1|2; ?sleep=0 the demo's no-sleep ring; ?timing=step|
     // phases the GPU split; ?auto=1 a scripted run at the wall; ?record=1 frame-locked
     // (the recorder); ?runUp= m; ?speed= m/s at spawn; ?inspect=auto the post-crash
     // inspect orbit once the cars stand still (key I by hand; ?inspectSecs= per car).
@@ -85,7 +87,7 @@
     import { createLoading } from './load-progress.mjs';
     import { createStabilityStop } from './stability-stop.mjs';
     import { createShowcaseCarRenderer } from './showcase-car-render.mjs';
-    import { loadMod, modVisual, modTextures, LOCAL_MODS } from './beamng-mod.mjs';
+    import { loadMod, modVisual, modTextures, modModels, releaseModels, LOCAL_MODS } from './beamng-mod.mjs';
     import { createSceneRenderer } from './one-world-render.mjs';
     import { measureCrush } from './crash-measure.mjs';
     import { attachProfiler } from './profiler.mjs';
@@ -104,10 +106,14 @@
     if (!navigator.gpu) { fail('WebGPU is not available in this browser'); throw new Error('no WebGPU'); }
 
     // ---------------------------------------------------------------- the car
-    const MODS = { etk: { base: './__mods/etkk_tex', pc: 'etkk/kc6.pc', name: 'ETK K-series' } };
-    let kind = MODS[qs.get('car')] || qs.get('car') === 'sedan' ? qs.get('car') : 'etk';
+    // The generated sedan is the default (AGENTS.md: the car for every demo and benchmark).
+    const MODS = {
+      gen: { base: './__mods/sedan_new', pc: 'sedan/sedan.pc', name: 'Generated sedan', missing: 'not generated: run engine/scripts/build-web.sh' },
+      etk: { base: './__mods/etkk_tex', pc: 'etkk/kc6.pc', name: 'ETK K-series', missing: LOCAL_MODS },
+    };
+    let kind = MODS[qs.get('car')] || qs.get('car') === 'sedan' ? qs.get('car') : 'gen';
     const carSel = document.getElementById('carSel');
-    for (const [k, v] of [['etk', 'ETK K-series'], ['sedan', 'Soft-body sedan']]) carSel.add(new Option(v, k, k === kind, k === kind));
+    for (const [k, v] of [['gen', 'Generated sedan'], ['etk', 'ETK K-series'], ['sedan', 'Soft-body sedan (authored)']]) carSel.add(new Option(v, k, k === kind, k === kind));
     carSel.onchange = () => go('car', carSel.value);
     document.getElementById('again').onclick = () => location.reload();
     statusEl.textContent = 'loading…';
@@ -117,13 +123,15 @@
     await loadWasm();
     let mod = null;
     if (kind !== 'sedan') {
+      const want = kind;
       statusEl.textContent = `loading the ${MODS[kind].name}…`;
       loading.stage(`Loading the ${MODS[kind].name}`);
-      try { mod = await loadMod(MODS[kind].base, { pc: qs.get('pc') || MODS[kind].pc }); } catch (e) { console.warn(`${e.message} The sedan instead.`); kind = 'sedan'; }
-      // Without the local mod (a deployed site, a fresh clone): the sedan, and the menu says so.
-      if (kind === 'sedan') { carSel.value = 'sedan'; const o = carSel.options[0]; o.text += ' (local mod not found)'; o.disabled = true; carSel.title = LOCAL_MODS; }
+      try { mod = await modModels(await loadMod(MODS[kind].base, { pc: qs.get('pc') || MODS[kind].pc })); } catch (e) { console.warn(`${e.message} The authored sedan instead.`); kind = 'sedan'; }
+      // Without the car's files (a fresh clone without the generator's output, or the
+      // local-only ETK): the authored sedan, and the menu says why.
+      if (kind === 'sedan') { carSel.value = 'sedan'; const o = [...carSel.options].find((x) => x.value === want); o.text += ` (${MODS[want].missing})`; o.disabled = true; carSel.title = MODS[want].missing; }
     }
-    const NAME = { sedan: ['soft-body sedan', 'soft-body sedans'], etk: ['ETK K-series', 'ETK K-series cars'] }[kind];
+    const NAME = { sedan: ['authored sedan', 'authored sedans'], gen: ['generated sedan', 'generated sedans'], etk: ['ETK K-series', 'ETK K-series cars'] }[kind];
     const PAINTS = [[0.6, 0.04, 0.03], [0.02, 0.12, 0.42]];
     statusEl.textContent = 'building the car\'s body…';
     loading.stage('Building the car\'s body (Rust)');
@@ -134,6 +142,8 @@
       if (kind === 'sedan') { const c = showcaseCar({ style: qs.get('style') || 'sedan', resolution: qs.get('res') || 'low', paint, wheels: 'raycast' }); c.visual.lod = [c.visualLod, c.visualFar]; return c; }
       return modVisual(mod, { native: true, raycast: true, paint });
     });
+    // A generated car's model files (~140 MB) are not needed once its visuals are built.
+    if (mod) releaseModels(mod);
 
     // ---------------------------------------------------------------- the world
     const TIMING = qs.get('timing');
@@ -171,6 +181,19 @@
     gateSel.value = qs.get('gate') || '';
     gateSel.onchange = () => { if (gateSel.value) world.setRigidSwitch('gate', gateSel.value); };
     if (gateSel.value) world.setRigidSwitch('gate', gateSel.value);
+    // The car's frame schedule (?sched=lab|engine; default lab, as the vehicle lab runs
+    // every car): lossless switches, the same results bit for bit.
+    const schedSel = document.getElementById('schedSel');
+    for (const [k, v] of [['lab', 'as the vehicle lab'], ['engine', 'engine defaults']]) schedSel.add(new Option(v, k));
+    schedSel.value = qs.get('sched') === 'engine' ? 'engine' : 'lab';
+    const engineWide = world.setExplicitSchedule({})?.wide ?? false;
+    const applySched = () => {
+      const on = schedSel.value === 'lab';
+      const r = world.setExplicitSchedule({ selfSplit: on, groupSplit: on, wide: on || engineWide, wideList: on, wideFused: on });
+      window.__carSchedule = { schedule: schedSel.value, wide: r?.wide ?? null, surfaceContact: false };
+    };
+    schedSel.onchange = applySched;
+    applySched();
     // The profiler panel (a toggle beside the controls): frame breakdown, GPU per step, kernel replay.
     const prof = attachProfiler(() => world, { parent: document.getElementById('controls') });
     loading.stage('Building the renderers');
