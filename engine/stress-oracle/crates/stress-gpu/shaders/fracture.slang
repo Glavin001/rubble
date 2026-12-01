@@ -1668,8 +1668,8 @@ uint a_lp(uint b) { return a_strike() + 9 * params.body_count + 14 * b; }
 uint a_il(uint b) { return a_strike() + 23 * params.body_count + 6 * b; }
 // Per shot (`MAX_SHOTS`): the earliest strike time of this frame's strikes (float bits).
 uint a_first(uint shot) { return a_strike() + 29 * params.body_count + shot; }
-// The tubes listed so far (`fr_il_tube_base`), after the shots' words.
-uint a_il_cursor() { return a_first(0) + 64; }
+// The tubes listed so far (`fr_il_tube_base`), after the shots' words (`MAX_SHOTS`).
+uint a_il_cursor() { return a_first(0) + MAX_SHOTS; }
 // `work`: the struck bodies' tubes (2 words per chunk: its interval along the path), listed
 // body by body, after the in-step lists.
 uint w_il_tube() { return w_carry() + 2 * params.chunk_count + params.body_count; }

@@ -216,7 +216,7 @@ uint a_first_0(uint shot_0, KernelContext_0 thread* kernelContext_10)
 uint a_il_cursor_0(KernelContext_0 thread* kernelContext_11)
 {
     uint _S10 = a_first_0(0U, kernelContext_11);
-    return _S10 + 64U;
+    return _S10 + 1024U;
 }
 
 uint a_cs_0(uint b_3, KernelContext_0 thread* kernelContext_12)
@@ -2161,7 +2161,7 @@ void il_tube_collect_0(uint k_15, KernelContext_0 thread* kernelContext_67)
 uint a_il_cursor_1(KernelContext_0 thread* kernelContext_68)
 {
     uint _S360 = a_first_0(0U, kernelContext_68);
-    return _S360 + 64U;
+    return _S360 + 1024U;
 }
 
 void il_tube_base_0(uint b_24, KernelContext_0 thread* kernelContext_69)

@@ -218,7 +218,7 @@ fn a_first_0( shot_0 : u32) -> u32
 
 fn a_il_cursor_0() -> u32
 {
-    return a_first_0(u32(0)) + u32(64);
+    return a_first_0(u32(0)) + u32(1024);
 }
 
 fn a_cs_0( b_3 : u32) -> u32

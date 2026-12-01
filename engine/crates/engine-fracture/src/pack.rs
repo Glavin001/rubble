@@ -203,6 +203,52 @@ fn material_limits(json: &Value) -> Result<Vec<Option<[f64; 3]>>> {
         .collect()
 }
 
+/// A pack's bond limits (Blast's fatal tension, compression and shear, the module doc's
+/// units). A bond takes its material's own `limits` (a Rust-built pack's materials carry
+/// them, [`material_limits`]); without, the pack-wide `limits` when the pack has them, else
+/// its material's own `tensionFatal`, ... (ScenePack v2), else none (infinite).
+struct BondLimits<'a> {
+    pack: [f64; 3],
+    pack_wide: bool,
+    own: Vec<Option<[f64; 3]>>,
+    materials: Option<&'a Vec<Value>>,
+}
+
+impl<'a> BondLimits<'a> {
+    fn of(json: &'a Value) -> Result<Self> {
+        let limits = &json["defaults"]["solver"]["limits"];
+        let limit = |k: &str| f(limits, k).unwrap_or(f64::INFINITY);
+        Ok(BondLimits {
+            pack: [limit("tensionFatal"), limit("compressionFatal"), limit("shearFatal")],
+            pack_wide: !limits.is_null(),
+            own: material_limits(json)?,
+            materials: json["defaults"]["solver"]["materials"].as_array(),
+        })
+    }
+
+    /// Bond `b`'s (joining nodes `i0`, `i1`): an error when the pack's materials carry their
+    /// own limits but this bond's has none and the pack has no pack-wide ones.
+    fn of_bond(&self, b: &Value, i0: usize, i1: usize) -> Result<[f64; 3]> {
+        let m = b["m"].as_u64();
+        if let Some(l) = m.and_then(|m| self.own.get(m as usize).copied().flatten()) {
+            return Ok(l);
+        }
+        if self.own.iter().any(Option::is_some) && !self.pack_wide {
+            bail!(
+                "bond {i0}-{i1}: the pack's materials carry their own limits, but this bond's material (m = {}) has none and the pack has no pack-wide limits",
+                b["m"]
+            );
+        }
+        if self.pack_wide {
+            return Ok(self.pack);
+        }
+        Ok(match m.and_then(|m| self.materials.and_then(|ms| ms.get(m as usize))) {
+            Some(m) => ["tensionFatal", "compressionFatal", "shearFatal"].map(|k| f(m, k).unwrap_or(f64::INFINITY)),
+            None => self.pack,
+        })
+    }
+}
+
 pub fn build_pack_scene(bytes: &[u8]) -> Result<(Scene, PackInfo)> {
     let json: Value = serde_json::from_slice(bytes).context("scene pack is not JSON")?;
     let sc = &json["scenario"];
@@ -217,35 +263,8 @@ pub fn build_pack_scene(bytes: &[u8]) -> Result<(Scene, PackInfo)> {
     let library = sc["shapeLibrary"].as_array();
     let meshes = json["nodeMeshes"].as_array();
     let key = json["key"].as_str().unwrap_or("pack").to_string();
-    let limits = &json["defaults"]["solver"]["limits"];
-    let limit = |k: &str| f(limits, k).unwrap_or(f64::INFINITY);
-    let (l_tension, l_compression, l_shear) = (
-        limit("tensionFatal"),
-        limit("compressionFatal"),
-        limit("shearFatal"),
-    );
-    // ScenePack v2 gives the limits per material (`defaults.solver.materials[m]`, a bond's
-    // `m`); a pack-wide `limits` block, when present, still applies to every bond.
+    let limits = BondLimits::of(&json)?;
     let materials = json["defaults"]["solver"]["materials"].as_array();
-    let bond_limits = |b: &Value| -> (f64, f64, f64) {
-        if !limits.is_null() {
-            return (l_tension, l_compression, l_shear);
-        }
-        let m = b["m"].as_u64().and_then(|m| materials.and_then(|ms| ms.get(m as usize)));
-        match m {
-            Some(m) => (
-                f(m, "tensionFatal").unwrap_or(f64::INFINITY),
-                f(m, "compressionFatal").unwrap_or(f64::INFINITY),
-                f(m, "shearFatal").unwrap_or(f64::INFINITY),
-            ),
-            None => (l_tension, l_compression, l_shear),
-        }
-    };
-    // A Rust-built pack's materials carry their own Blast limits (`limits`): a bond of
-    // such a material takes them first (`material_limits`).
-    let pack_wide = limits.is_object();
-    let material_limits = material_limits(&json)?;
-    let per_material = material_limits.iter().any(Option::is_some);
     let color = base_color(&key);
 
     let centroid: Vec<V3> = nodes
@@ -600,17 +619,7 @@ pub fn build_pack_scene(bytes: &[u8]) -> Result<(Scene, PackInfo)> {
         if i0 >= map.len() || i1 >= map.len() || i0 == i1 {
             continue;
         }
-        let own = b["m"]
-            .as_u64()
-            .and_then(|m| material_limits.get(m as usize).copied().flatten());
-        let (l_tension, l_compression, l_shear) = match own {
-            Some([t, c, sh]) => (t, c, sh),
-            None if per_material && !pack_wide => bail!(
-                "bond {i0}-{i1}: the pack's materials carry their own limits, but this bond's material (m = {}) has none and the pack has no pack-wide limits",
-                b["m"]
-            ),
-            None => bond_limits(b),
-        };
+        let [l_tension, l_compression, l_shear] = limits.of_bond(b, i0, i1)?;
         let mut n = norm(v3(&b["normal"])?);
         let c = add(v3(&b["centroid"])?, shift);
         let area = f(b, "area").unwrap_or(0.0).max(1e-8);

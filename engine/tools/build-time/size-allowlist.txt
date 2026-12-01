@@ -9,7 +9,7 @@ crates/engine-exec/src/explicit_plan/schedule.rs 1401
 crates/engine-exec/src/rigid_plan.rs 2269
 crates/engine-ffi/src/controls.rs 1188
 crates/engine-ffi/src/lib.rs 3650
-crates/engine-fracture-wasm/src/lib.rs 1064
+crates/engine-fracture-wasm/src/lib.rs 1088
 crates/engine-fracture/src/plan.rs 1548
 crates/engine-fracture/src/scene.rs 1472
 crates/engine-metal/src/world.rs 1759
@@ -78,6 +78,6 @@ crates/engine-world/src/play/vehicles.rs 1420
 crates/engine-world/src/terrain.rs 1356
 crates/engine-world/src/threshold.rs 4061
 crates/engine-world/src/vehicle_lab/mod.rs 3512
-crates/engine-world/tests/crush.rs 1182
-crates/engine-world/tests/threshold.rs 1086
+crates/engine-world/tests/crush.rs 1295
+crates/engine-world/tests/threshold.rs 1090
 experiments/gpu-floor/src/floor.rs 1950
