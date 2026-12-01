@@ -192,17 +192,26 @@ void fkCheck(uint lane)
     uint epoch = gNext[fkCtl(FK_EPOCH)];
     uint code = 0u;
     uint pairs = gNext[flAdjFirst(nv)] / 2u;
+    // (PERF_FLEET_HOIST backing off: nothing to check, fhDecide.)
+    bool hoist = fhOn();
+    if (hoist && gAcc[fhCheckAt(1u)].load() > 0) return;
     for (uint p = lane, pStop = EB_END(369, p, pairs, LANES); p < pStop; p += LANES) code = max(code, fkPairCheck(p));
-    // (PERF_FLEET_HOIST: the pairs' stale marks alone; fhDecide decides.)
-    if (fhOn()) return;
     // (Another path's list in an owner's region: the kept one is gone.)
     for (uint v = lane, vStop = EB_END(370, v, nv, LANES); v < vStop; v += LANES)
     {
+        // (PERF_FLEET_HOIST: the pairs' stale marks alone, and group v's accumulators cleared for
+        // fhDecide, which decides.)
+        if (hoist)
+        {
+            for (uint w = 0u; w < 8u; w++) gAcc[fhGroupAt(v, w)].store(0);
+            continue;
+        }
         if (gNext[vvTriPairsAt(v)] != FK_MAGIC || gNext[vvTriPairsAt(v) + 1u] != epoch) code = max(code, 4u);
         // (Measurement: the vehicles' largest bounds of the pass.)
         gAcc[fkAccCtl(1u)].max(max(gAcc[fkAcc(v, FK_DEV)].load(), gAcc[fkAcc(v, FK_DEV + 2u)].load()));
     }
     // (A pile's covers not the list's, PERF_FLEET_KEEP_PILE: they say nothing; a build.)
+    if (hoist) return;
     if (fkPile() && fkPileStale()) code = max(code, 4u);
     if (code != 0u) gAcc[fkAccCtl(0u)].max(int(code));
 }
@@ -335,7 +344,8 @@ uint fkDecide(uint lane, bool untracked, uint total)
             gNext[fkShareAt(v)] = fkShare(v);
             for (uint w = 0u; w < 6u; w++) gAcc[fkAcc(v, FK_WILD_BOX + w)].store(w < 3u ? VV_INT_MAX : VV_INT_MIN);
             gNext[vvTriPairsAt(v)] = FK_MAGIC;
-            gNext[vvTriPairsAt(v) + 1u] = hoist ? FH_TAG | ((epoch + 1u) & ~FH_TAG) : epoch + 1u;
+            // (PERF_FLEET_HOIST: void until the grids' dispatch records the nodes, fhVehicleRecords.)
+            gNext[vvTriPairsAt(v) + 1u] = hoist ? 0u : epoch + 1u;
         }
         if (lane == 0u) gAcc[fkAccCtl(2u)].store(0);
         if (tooMany) gsUniformOpen = 1u;
@@ -357,14 +367,6 @@ uint fkDecide(uint lane, bool untracked, uint total)
         // (Past the fleet-wide run's room, or a vehicle with more partners than a build
         // covers: today's path.)
         if (runTotal > fkRunRoom()) mode = FK_OFF;
-        // (PERF_FLEET_HOIST: the built owners' lists void; today's front this pass.)
-        if (hoist && mode == FK_OFF)
-        {
-            for (uint v = lane, vStop = EB_END(1057, v, nv, LANES); v < vStop; v += LANES)
-            {
-                if (fhRebuilt(v)) gNext[vvTriPairsAt(v) + 1u] = 0u;
-            }
-        }
         if (lane == 0u)
         {
             gNext[fkCtl(FK_VALID)] = 0u;
@@ -573,6 +575,16 @@ void fkWalk(uint gt, uint sub, uint subs, bool test)
                  || !(all(abs(f0) < 1.0e8));
     uint at = vvTriPairsAt(va);
     uint run = gP.vvRun + gNext[fkRun(va)];
+    // (PERF_FLEET_HOIST: a triangle more than 16 m across, a torn one dragged across the scene,
+    // would keep every candidate of its owner: its list is past its room without listing them,
+    // fkKeepPair's, and the pass tests in the walk's boxes. A choice of path.)
+    float3 ext = thi - tlo;
+    if (every && hoist && !(max(ext.x, max(ext.y, ext.z)) <= 16.0))
+    {
+        gAcc[fkAccCtl(2u)].max(1);
+        gNext[vvTriPairsAt(va) + 1u] = 0u;
+        return;
+    }
     if (every)
     {
         for (uint e = sub, eStop = EB_END(376, e, cands, subs); e < eStop; e += subs)

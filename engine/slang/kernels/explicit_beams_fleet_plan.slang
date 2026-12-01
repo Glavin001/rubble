@@ -148,13 +148,17 @@ void fleetPlan(uint lane, uint word)
                 {
                     total += gNext[fkPrefix(nv)];
                     gNext[fkCtl(FK_SUBS)] = parts;
-                    gAcc[fhCheckAt(1u)].store(int(FK_BACKOFF));
+                    // (Its own backoff, doubling to 16 times with each build past a room in a row.)
+                    int streak = min(gAcc[fhCheckAt(3u)].load(), 4);
+                    gAcc[fhCheckAt(1u)].store(int(FK_BACKOFF) << streak);
+                    gAcc[fhCheckAt(3u)].store(streak + 1);
                 }
                 else if (pastRoom || streak >= 3u) fkBackoff();
                 else gNext[fkCtl(FK_WAIT)] = ((streak + 1u) << 16u) | 2u;
             }
             else
             {
+                if (hoistOver == false && fhOn()) gAcc[fhCheckAt(3u)].store(0);
                 gNext[fkCtl(FK_SUBS)] = subs;
                 // (Valid, and the pass it was built in: FK_PASS counts from 1 here.)
                 gNext[fkCtl(FK_VALID)] = max(gNext[fkCtl(FK_PASS)], 1u);

@@ -361,3 +361,43 @@ switches; one contact pipeline remains.
 - The mountain peak's rebuild-rate rows (the analysis' time cap); its displacement and candidate
   rows are in.
 - Task 4 (build step 1): the gate (1.8x on `pile8` and the 20-car mountain at (c)) is not met.
+
+## 8. Step 1 built (`PERF_FLEET_HOIST`, off by default; branch `claude/hoisted-fleet`, 2026-12-01)
+
+**Result: lossless (all 20 CUDA matrix rows bit for bit, with a direct invariant check), but far from the
+bound, so not turned on.** CUDA T4, `ENGINE_CUDA_FMAD=0 run.sh --cuda hoist`, 15 cm margin, on / off ms a
+frame: derby20_t5 54.5 / 59.8 (-8.8 %), clash32 47.1 / 49.2 (-4.3 %), side 15.4 / 15.7 (-2.1 %),
+mountain20_t7 69.9 / 70.9 (-1.4 %), pile32 102.8 / 103.2 (-0.4 %), mountain20_t12 85.4 / 85.7, pile8
+22.5 / 22.3 (+1.0 %), mountain20_late 83.5 / 79.8 (+4.6 %, worst frame 100 / 90), the rest within
++-1.5 %; verdict PASS (no row past 5 %). The time-only bound (§1) was pile8 -23 %, pile32 -28 %,
+mountain20_t7 -36 %, derby20_t5 -21 %.
+
+What is built (kernels `explicit_beams_fleet_hoist.slang` and the fh* parts of `_fleet_track.slang`,
+`_fleet_keep.slang`, `_fleet_plan.slang`, on the kept list's passes; host `explicit_plan/keep_pile.rs`):
+- Switch: callers' bit 31, bit 26 of the word after the beam order. The word's table, and compile-time
+  asserts that no two flags or pad uses share a bit, are in `keep_pile.rs`. Margin in bits 23..24 (0: 15 cm,
+  the default: faster than 10 cm on every row measured, half the builds); invariant check in bit 25.
+- Build: a pair is kept within base + M of the triangle's raw box. Each node's slack is a third of its
+  smallest room in the shell (base + M .. base + 2M), 2M/3 with none. Per-owner regions (FK_CAP pairs), so a
+  build of some groups leaves the others' lists in place.
+- Trigger: the members' rest (the existing `fkTrackVehicle` call: no new call site in another file)
+  holds each node's motion since its build, less its contact group's reference (the group's predicted
+  mean motion), plus its travel, to its slack. Past it, the vehicle is stale. A pair not covered by both
+  lists, or with two references, is stale too. The first plan builds the stale groups only, before that
+  substep's tests; no readback.
+- Room: an owner past its region, or a triangle more than 16 m across (torn and dragged:
+  mountain20_late's is 360 m), voids that build. That pass tests exactly in the walk's boxes (FK_OVER) and
+  the switch backs off (136 passes, doubling to 16 times). No error, no dropped pair. Thrash rule: while
+  builds pass about 45 % of passes, today's front for 68 passes.
+- Invariant: `RUBBLE_FLEET_HOIST_CHECK=1` counts, every pass, the pairs inside today's box test, by
+  today's walk (its listed pairs) and by the kept list's tests, into a word `state_words` compares. A
+  missed pair then differs even when it would not have hit.
+
+Why it falls short (measured with `HOIST_STATS=1` in `explicit_replay`; builds a frame of 34 passes, the
+old translation-reference list beside it): pile8 6.0 (old 1.9), clash8 7.6 (old 0.5), derby20_t5 5.2 (old
+0.6), pile32 17 at 15 cm (33 at 10 cm: every pass). The per-node bound (the point plus twice the
+vertices, each with its absolute travel, a third of the room each) is 2-5x the design's per-pair relative
+criterion (§2), so builds stay frequent, and a build costs about today's front. On the 20-car mountain
+rows torn triangles over 16 m void every build, so those rows run today's front. A quiet pass still
+launches the plan, the throttles, the kept tests, four empty indirect launches and the post-throttles:
+step 2's folding is not built.

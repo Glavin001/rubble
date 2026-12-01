@@ -14,7 +14,7 @@
 //! |---|---|---|
 //! | 0..13 | `EB_A2` second ablation mask (`set_ablation2`; measurement builds) | all |
 //! | 14..22 | free | |
-//! | 23..24 | [`PERF_FLEET_HOIST`]'s margin: 0 10 cm, 1 5 cm, 2 15 cm (`RUBBLE_FLEET_HOIST_MARGIN`) | this |
+//! | 23..24 | [`PERF_FLEET_HOIST`]'s margin: 0 15 cm, 1 5 cm, 2 10 cm (`RUBBLE_FLEET_HOIST_MARGIN`) | this |
 //! | 25 | [`PERF_FLEET_HOIST`]'s invariant check (`RUBBLE_FLEET_HOIST_CHECK=1`; tests) | this |
 //! | 26 | [`PERF_FLEET_HOIST`] (callers' bit 31) | this |
 //! | 27 | [`PERF_FLEET_KEEP_PILE`] (callers' bit 30; was bit 28 until 2026-12-01) | this |
@@ -48,7 +48,7 @@ pub const PERF_FLEET_KEEP_PILE: u32 = 1073741824;
 /// For [`FramePlanner::set_perf_flags`]'s callers (bit 31); kept as bit 26 of the word after the beam order.
 /// Car-against-car contact detection hoisted out of the substep loop (engine/docs/hoisted-detection.md
 /// steps 1-2): with [`PERF_FLEET_KEEP`] and the kept candidates' tracking in the members' rest (the host's
-/// `PERF_KEEP_TRACK_REST`), the kept (triangle, contact point) list is built with a fixed margin (10 cm by
+/// `PERF_KEEP_TRACK_REST`), the kept (triangle, contact point) list is built with a fixed margin (15 cm by
 /// default, [`FramePlanner::set_fleet_hoist_margin`]), each node records its slack (a third of its smallest
 /// room to a pair left off the list), each substep's members' rest marks a vehicle stale when one of its
 /// nodes moved past its slack relative to its contact group's reference motion, and the stale groups alone
@@ -82,12 +82,12 @@ pub(super) fn keep_pile_env() -> u32 {
     (if on("RUBBLE_FLEET_KEEP_PILE") { PERF_FLEET_KEEP_PILE } else { 0 }) | (if on("RUBBLE_FLEET_HOIST") { PERF_FLEET_HOIST } else { 0 })
 }
 
-/// [`HOIST_PAD_SETTINGS`] from the environment: `RUBBLE_FLEET_HOIST_MARGIN` = 5, 10 (default) or 15 (cm),
+/// [`HOIST_PAD_SETTINGS`] from the environment: `RUBBLE_FLEET_HOIST_MARGIN` = 5, 10 or 15 (default) (cm),
 /// `RUBBLE_FLEET_HOIST_CHECK=1`.
 pub(super) fn hoist_settings_env() -> u32 {
     let margin = match std::env::var("RUBBLE_FLEET_HOIST_MARGIN").ok().and_then(|v| v.parse::<u32>().ok()) {
         Some(5) => 1,
-        Some(15) => 2,
+        Some(10) => 2,
         _ => 0,
     };
     let check = u32::from(std::env::var("RUBBLE_FLEET_HOIST_CHECK").as_deref() == Ok("1"));
@@ -193,12 +193,13 @@ impl FramePlanner {
         let f = self.perf_flags();
         self.set_perf_flags(if on { f | PERF_FLEET_HOIST } else { f & !PERF_FLEET_HOIST });
     }
-    /// [`PERF_FLEET_HOIST`]'s margin: 5, 10 or 15 cm (another value: 10). Which pairs a build keeps; the
+    /// [`PERF_FLEET_HOIST`]'s margin: 5, 10 or 15 cm (another value: 15, the default; measured faster than 10
+    /// on every matrix row, CUDA T4, fewer builds for a few more pairs). Which pairs a build keeps; the
     /// results are the same bit for bit.
     pub fn set_fleet_hoist_margin(&mut self, cm: u32) {
         let m = match cm {
             5 => 1,
-            15 => 2,
+            10 => 2,
             _ => 0,
         };
         let w = &mut self.words[super::W_BEAM_ORDER + 1];

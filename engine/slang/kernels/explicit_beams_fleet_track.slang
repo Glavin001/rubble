@@ -84,6 +84,8 @@ static const uint FH_BUILT = 2u; // fkAcc: the vehicle's list built this pass (f
 static const uint FH_STALE = 3u; // fkAcc: the vehicle's stale mark (a node past its slack)
 static const uint FH_SUM = 11u; // fkAcc: its sampled nodes' predicted motion, fixed point (FH_FIX a metre)
 static const float FH_FIX = 1024.0;
+static const int FH_THRASH_UNIT = 32; // fhDecide's count of building passes
+static const int FH_THRASH = 115; // ... past it (about 45 % of passes building): today's front a while
 static const uint FH_TAG = 0x80000000u; // a hoisted list's signature (its second word's top bit)
 // (fkOn() && fkTrackInRest(), in one test: it is read in many places.)
 bool fhOn()
@@ -94,8 +96,9 @@ bool fhOn()
 bool fhCheckOn() { return (gP.beamOrderPad0 & FH_PAD_CHECK) != 0u && gP.vvTriPairs != 0u; }
 float fhMargin()
 {
+    // (0, the default: 15 cm, measured faster than 10 on every row; 1: 5 cm; 2: 10 cm.)
     uint m = (gP.beamOrderPad0 >> 23u) & 3u;
-    return m == 1u ? 0.05 : (m == 2u ? 0.15 : 0.10);
+    return m == 1u ? 0.05 : (m == 2u ? 0.10 : 0.15);
 }
 // The slack of a node with no pair in the shell (two margins out): the shell's width is M.
 float fhSlackMost() { return (2.0 * fhMargin()) / 3.0; }

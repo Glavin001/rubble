@@ -357,6 +357,15 @@ fn hoist_stats(
         Ok(next[end - plan::FLEET_CTL_WORDS..end].to_vec())
     };
     let after = ctl(x)?;
+    // (Each owner's box span, the largest axis (flBoxAt: gBeams at W_VV_FLEET_BOX, four records a vehicle).)
+    let wb = x.planner_mut().words[plan::W_VV_FLEET_BOX] as usize;
+    if wb != 0 {
+        let beams: Vec<f32> = bytemuck::cast_slice(&x.download_words(plan::BIND_BEAMS)?).to_vec();
+        let spans: Vec<f32> = (0..p.header.layout.spans.len())
+            .map(|v| (0..3).map(|k| beams[(wb + 4 * v + 1) * 4 + k] - beams[(wb + 4 * v) * 4 + k]).fold(f32::MIN, f32::max))
+            .collect();
+        println!("   hoist stats ({}): owner box spans {:?}", if on { "on" } else { "off" }, spans.iter().map(|s| (s * 10.0).round() / 10.0).collect::<Vec<_>>());
+    }
     x.restore(snap)?;
     let before = ctl(x)?;
     apply(x, on)?;

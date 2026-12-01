@@ -38,6 +38,9 @@ void fhVehicleRecords(uint v, uint lane)
         gBeams[fkRef(n)] = float4(gNodes[n * 3u].xyz, 0.0);
         gAcc[fhSlackAt(n)].store(most);
     }
+    // (Its list's signature: a build that ends on today's front this pass, past the run's room,
+    // leaves it void as the plan wrote it.)
+    if (lane == 0u) gNext[vvTriPairsAt(v) + 1u] = FH_TAG | (gNext[fkCtl(FK_EPOCH)] & ~FH_TAG);
 }
 #endif
 
@@ -84,15 +87,25 @@ uint fhGroup(uint v) { return min(gMisc[vvRec(v, VV_FLAGS)].z, gP.vehicles - 1u)
 
 // The first plan's decision of the pass (every lane; uniform; fkDecide's head, whose build section
 // writes the records of the vehicles built): FK_BUILD when a group with something offered is stale, FK_REUSE when none is, FK_OFF with
-// nothing offered or while backing off. `total`: the pass's offered contact points.
+// nothing offered or while backing off (or thrashing). `total`: the pass's offered contact points.
 uint fhDecide(uint lane, uint total)
 {
     uint nv = gP.vehicles;
-    // (The plan's pairs' stale marks: fkCheck, before the barrier ahead of this.)
-    for (uint v = lane, vStop = EB_END(1052, v, nv, LANES); v < vStop; v += LANES)
+    // (Backing off after a build past an owner's room, or thrashing: today's front, no build, and
+    // nothing else decided. Its own count, fhCheckAt(1): PERF_FLEET_KEEP's FK_WAIT is that path's,
+    // a state may carry it. The references stay as they are: still one a group, so still sound.)
+    if (splitUniform(lane, gAcc[fhCheckAt(1u)].load() > 0 ? 1u : 0u) != 0u)
     {
-        for (uint w = 0u; w < 8u; w++) gAcc[fhGroupAt(v, w)].store(0);
+        if (lane == 0u)
+        {
+            gAcc[fhCheckAt(1u)].add(-1);
+            gNext[fkCtl(FK_PASS)] += 1u;
+        }
+        return FK_OFF;
     }
+    // (The plan's pairs' stale marks and the groups' accumulators cleared: fkCheck, before the
+    // barrier ahead of this.)
+    if (lane == 0u) gsUniformOpen = 0u;
     sync();
     for (uint v = lane, vStop = EB_END(1053, v, nv, LANES); v < vStop; v += LANES)
     {
@@ -103,14 +116,11 @@ uint fhDecide(uint lane, uint total)
     }
     if (lane == 0u) gsUniformOpen = 0u;
     sync();
-    // (Backing off after a build past an owner's room: today's front, no build. Its own count,
-    // fhCheckAt(1): PERF_FLEET_KEEP's FK_WAIT is that path's, a state may carry it.)
-    bool wait = gAcc[fhCheckAt(1u)].load() > 0;
     bool any = false;
     for (uint v = lane, vStop = EB_END(1054, v, nv, LANES); v < vStop; v += LANES)
     {
         uint g = fhGroup(v);
-        bool build = total != 0u && !wait && gAcc[fhGroupAt(g, 7u)].load() != 0;
+        bool build = total != 0u && gAcc[fhGroupAt(g, 7u)].load() != 0;
         gAcc[fkAcc(v, FH_BUILT)].store(build ? 1 : 0);
         float3 r = float3(0.0, 0.0, 0.0);
         int c = gAcc[fhGroupAt(g, 3u)].load();
@@ -133,11 +143,24 @@ uint fhDecide(uint lane, uint total)
     }
     if (any) gsUniformOpen = 1u;
     sync();
-    uint mode = splitUniform(lane, total == 0u || wait ? FK_OFF : (gsUniformOpen != 0u ? FK_BUILD : FK_REUSE));
+    uint mode = splitUniform(lane, total == 0u ? FK_OFF : (gsUniformOpen != 0u ? FK_BUILD : FK_REUSE));
     if (lane == 0u)
     {
-        if (wait) gAcc[fhCheckAt(1u)].add(-1);
         gNext[fkCtl(FK_PASS)] += 1u;
+        // (Thrashing, a choice of path: a decaying count of the passes that built (FH_THRASH_UNIT
+        // each, an eighth off a pass) past FH_THRASH, about 45 % of the passes building: a build
+        // costs about today's front, so today's front for FH_THRASH_WAIT passes.)
+        if (mode != FK_OFF)
+        {
+            int s = gAcc[fhCheckAt(2u)].load();
+            s = s - (s >> 3) + (mode == FK_BUILD ? FH_THRASH_UNIT : 0);
+            if (s > FH_THRASH)
+            {
+                s = 0;
+                gAcc[fhCheckAt(1u)].store(int(FK_THRASH_WAIT));
+            }
+            gAcc[fhCheckAt(2u)].store(s);
+        }
     }
     return mode;
 }
