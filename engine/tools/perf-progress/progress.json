@@ -293,9 +293,9 @@
   ],
   [
    "Kept self-collision pair list on every path (not only the lab's)",
-   "finishing",
-   "Opus agent; correct on CUDA, Mac check queued",
-   "Coupled rows (wall, bricks, rocks) on CUDA: the kept list equals the per-vehicle kernel bit for bit; today's default path does not (29 spurious self-collision records from the first substep). So turning it on is a fix and a speed-up: wall 10.66 → 5.39 ms on CUDA. Cause not found yet"
+   "running",
+   "Opus agent (second); blocked on a path mismatch",
+   "Lossless gain measured: 8 parked cars 7.63 → 6.76 ms, 20 cars 12.68 → 9.77 (Mac); wall 10.66 → 5.39 (CUDA). Blocked: on CUDA's coupled rows (wall, bricks, rocks) the default path records self-collision hits on the first substep and the list path and the per-vehicle kernel record none. Which side is wrong is open until the CPU reference decides"
   ],
   [
    "Detection hoisted out of the substep loop",
