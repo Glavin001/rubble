@@ -22,7 +22,8 @@
 #   derby8-gen / derby32-gen           the lab's demolition derby (head-on, piled up)
 #
 # Env: WARM (seconds counted as first-load, default 8), SECS (measured after it, 20),
-# BUDGET (ms, 8).
+# BUDGET (ms, 8), EXTRA_QUERY (page options appended to every lab/derby/ring scenario's query,
+# e.g. EXTRA_QUERY=levelsOnceOffsets=1; the lab's perf-flag controls mirror their URL params).
 set -uo pipefail
 ENGINE="$(cd "$(dirname "$0")/../.." && pwd)"
 REPO="$(cd "$ENGINE/.." && pwd)"
@@ -71,6 +72,7 @@ echo "peak gate $TAG -> $OUT"
 for e in "${ALL[@]}"; do
   IFS='|' read -r name page query car note <<<"$e"
   selected "$name" || continue
+  [[ -n "${EXTRA_QUERY:-}" ]] && query="$query&$EXTRA_QUERY"
   echo "== $name: $page?$query"
   # The job: the GPU lock (gpu-run.sh, one lock per job; its --limit starts once the lock is
   # held, so waiting behind another session's job is not charged to the job) and a 300 s
