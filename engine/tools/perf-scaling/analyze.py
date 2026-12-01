@@ -332,8 +332,9 @@ def insights(D):
             n, ms, k, iso = max(tails, key=lambda t: t[1] / (t[3] or 1))
             if ms / (iso or 1) > 0.1:
                 top.append(f"The colour solve's small-colour tail is {ms / iso:.0%} of {n}'s step ({k} dispatches, "
-                           f"median {us[len(us) // 2]:.0f} µs each, too small to fill the GPU): dependent round trips, "
-                           "not work. Merging the tail into one persistent dispatch is lossless.")
+                           f"median {us[len(us) // 2]:.0f} µs each, too small to fill the GPU). Each costs one body's "
+                           "solve latency, not dispatch overhead: fusing them into one dispatch was measured and does "
+                           "not help (primal-tail-colours.md). The levers are fewer colours or a shorter per-body chain.")
         f = fit(D["rigid"])
         if f:
             (a, b, c), r2 = f
