@@ -1979,6 +1979,10 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
                     std::process::exit(0);
                 }
             }
+            // Measurement only (docs/hoisted-detection.md §2): HOIST_DUMP=file ([`hoist_dump`]).
+            if let Ok(path) = std::env::var("HOIST_DUMP") {
+                hoist_dump(x, template, &snap, &path)?;
+            }
             // `--ab-profile`: the frame as it runs now, by dispatch kind (time only): 10
             // frames untimed (wall), then the same 10 from the same snapshot with every
             // dispatch in its own timed pass (`profile_dispatches`). The table closes: the
@@ -3107,4 +3111,49 @@ fn ab_report(name: &str, runs: &[Vec<f64>], rounds: u32) -> f64 {
     each.sort_by(f64::total_cmp);
     println!("     frames ({name}): median {:.3} ms, min {:.3}, max {:.3} ({} frames)", each[each.len() / 2], each[0], each[each.len() - 1], each.len());
     ms
+}
+
+/// Measurement only (docs/hoisted-detection.md §2; tools/hoisted-detection): a header (cars;
+/// per car its node count; the template's collision triangles, self contacters and
+/// car-against-car contact points; its range and band), then every node's world position after
+/// each of HOIST_DUMP_N frames of HOIST_DUMP_STEPS steps from `snap` (f32 x, y, z; u32 words in
+/// the header) to `path`.
+fn hoist_dump(x: &mut engine_webgpu::ExplicitBeamsGpu, template: &ExplicitBeams, snap: &engine_webgpu::GpuSnapshot, path: &str) -> anyhow::Result<()> {
+    x.restore(snap);
+    let n: u32 = std::env::var("HOIST_DUMP_N").ok().and_then(|v| v.parse().ok()).unwrap_or(34);
+    let s: u32 = std::env::var("HOIST_DUMP_STEPS").ok().and_then(|v| v.parse().ok()).unwrap_or(1);
+    let mut head: Vec<u32> = Vec::new();
+    let pos0 = x.positions();
+    head.push(pos0.len() as u32);
+    head.extend(pos0.iter().map(|p| p.len() as u32));
+    head.push(template.triangles.len() as u32);
+    for t in &template.triangles {
+        head.extend(t.nodes);
+    }
+    head.push(template.candidates.len() as u32);
+    head.extend(&template.candidates);
+    head.push(template.contact_points.len() as u32);
+    head.extend(&template.contact_points);
+    head.push(template.collision_range.to_bits());
+    head.push(template.vehicle_contact_range.unwrap_or(template.collision_range).to_bits());
+    let mut out: Vec<f32> = Vec::new();
+    for k in 0..=n {
+        if k > 0 {
+            x.frame(s);
+            x.wait();
+        }
+        for p in x.positions() {
+            for q in p {
+                out.extend([q.x, q.y, q.z]);
+            }
+        }
+    }
+    let mut bytes: Vec<u8> = bytemuck::cast_slice(&head).to_vec();
+    bytes.extend_from_slice(bytemuck::cast_slice(&out));
+    std::fs::write(path, bytes)?;
+    println!("   hoist dump: {} states {s} steps apart to {path}", n + 1);
+    x.restore(snap);
+    x.wait();
+
+    Ok(())
 }
