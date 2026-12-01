@@ -304,10 +304,10 @@
    "Bound on CUDA: 8-car pile −23 %, 32-car pile −28 %, 20-car mountain −36 %, derby 20 −21 %. Built so far (20 rows bit for bit): derby 20 −8.8 %, 32 head-on cars −4.3 %, 32-car pile −0.4 %, 8-car pile +1.0 %, late mountain +4.6 %. Misses because its trigger rebuilds 17 times a frame where ~6 would do, quiet passes still launch everything, and ghost triangles void every build on the mountain"
   ],
   [
-   "First-load peaks; gate checks self-collision and late moments",
-   "running",
-   "Opus agent",
-   "First 8 s: 12–85 ms steps while pipelines compile and the scene settles"
+   "First-load peaks; the gate checks self-collision, the car and late moments",
+   "finishing",
+   "warm-up on by default on its branch; size checks to fix before merge",
+   "No first-load peak is a compile: compiling every kernel ahead moved none (lab 8 cars 26–28 ms, 20 cars 40 ms, derby 18–22 ms, ring one 0.55 s rigid step). After the first 8 s the ring as shipped (authored car) reads max 7.9–10.2 ms over six runs. Late rows: 20 cars at 25–30 s median 30.3 / max 36.4 ms; 32 cars at 15–20 s 54.0 / 60.2. Chrome also spends 4.1 ms a frame decoding ~1,200 dispatches at 8 cars, outside GPU time"
   ],
   [
    "Rigid step with every body awake: in-place rows, Chrome code shape, colouring",
