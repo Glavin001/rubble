@@ -4,7 +4,7 @@
 # file instead, or raise its line in the same change, where review sees it.
 crates/engine-cuda/src/explicit.rs 1092
 crates/engine-cuda/src/lib.rs 1082
-crates/engine-exec/src/explicit_plan.rs 3886
+crates/engine-exec/src/explicit_plan.rs 3890
 crates/engine-exec/src/explicit_plan/schedule.rs 1401
 crates/engine-exec/src/rigid_plan.rs 2269
 crates/engine-ffi/src/controls.rs 1188

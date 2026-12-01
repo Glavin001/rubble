@@ -905,8 +905,12 @@ pub fn group_split_ops(planner: &FramePlanner, sw: &Switches, kind: &FrameKind, 
                     out.push(GroupOp::Fleet { copy: cl, kernel: 3, args: FLEET_WALK_ARGS, from: 2, part: 9 });
                 }
             }
-            // (The levels-once module has no contact offsets' code: EB_NO_OFFSETS.)
-            assert!(planner.words[super::W_OFFSET] == 0 || !apart, "explicit beams: the levels-once module with contact offsets");
+            // (Contact offsets on the levels-once module: only with PERF_LEVELS_ONCE_OFFSETS,
+            // edge::contact_flags.)
+            assert!(
+                planner.words[super::W_OFFSET] == 0 || !apart || planner.levels_once_offsets,
+                "explicit beams: the levels-once module with contact offsets without PERF_LEVELS_ONCE_OFFSETS"
+            );
             out.push(GroupOp::Group { copy: cl, tests: false, args: SPLIT_GROUP_ARGS, part: 4, entry: pick(GroupEntry::LevelsOnce) });
             // The levels across the GPU (explicit_beams_fleet_levels.slang): the plan (one
             // workgroup when a group exists), the snapshot, each slot's application and
