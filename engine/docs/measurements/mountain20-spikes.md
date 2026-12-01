@@ -198,7 +198,7 @@ member 16.2, pairs 4.7, front 3.7, self walk 3.1, fleet plan 2.9.
 | `group_split_gpu` | 3 passed |
 | `levels_once_offsets_gpu` | 2 passed |
 | `explicit_contact_gpu` | 26 passed, 2 ignored |
-| `fleet_pair_room_gpu` (new) | see below |
+| `fleet_pair_room_gpu` (new: a column of six into a car whose torn front's triangles cross the column, kept candidates off, the fleet front against the group's own) | 1 passed: 30 frames bit for bit, 21 of them with an owner past the room (up to 39,238 listed pairs, 178 hits). It guards the over-room path's results; the spike's time is guarded by the fixture `cars20_t25.4` (`fast-check.sh --make 20`) and the matrix row `mountain20_late` (both: 355 ms a frame before the fix, 42 ms after) |
 | `check.py` | ok (the lab's size lines raised: it was already past them on this branch) |
 | `compile_cost.py --check` / `--dup-check` (this build's WGSL) | 0 failing / 0 failing; split_tests 4.7 s predicted, as before |
 | `inline_budget.py` | ok after raising split_tests* 76,330 → 76,351 (+21 lines) |
