@@ -407,5 +407,208 @@
    "Opus agent; measurement on CUDA",
    "Hypothesis from four studies: the frame is dispatches-with-work × a ~20 µs fixed start-up × 34 substeps. To be measured with CUDA streams before anything is built"
   ]
- ]
+ ],
+ "summary": {
+  "title": "Physics step in Chrome against the 8 ms target",
+  "verdict": "No scene meets 8 ms yet. Crowded scenes are 1.2–1.4× faster than main now that the levels fix is on by default; the ring and the 8-car lab are unchanged so far.",
+  "measured": "Worst GPU time of one 1/60 s physics step, WebGPU in Chrome on an M3 Max, self-collision on, surface contact off (the pages' default). Lab and derby use the generated sedan; the ring uses the authored sedan until the generated one lands. 'Now' was measured with the levels fix switched on, before it became the default: a re-run at the defaults is queued.",
+  "tiles": [
+   [
+    "0 of 7",
+    "scenes at or under 8 ms"
+   ],
+   [
+    "1.0–1.3×",
+    "over target at best: the ring as shipped"
+   ],
+   [
+    "6.3×",
+    "over target at worst: 32 cars on the mountain"
+   ],
+   [
+    "8 landed · 7 waiting",
+    "changes on by default in the PRs · proven, waiting on checks"
+   ]
+  ],
+  "rows": [
+   {
+    "name": "Ring 110k + 1 car, as shipped",
+    "main": [
+     7.8,
+     10.2
+    ],
+    "now": [
+     7.8,
+     10.2
+    ],
+    "note": "14 runs"
+   },
+   {
+    "name": "Ring 110k + 1 car, every brick awake",
+    "main": 18.6,
+    "now": 18.7
+   },
+   {
+    "name": "Lab mountain, 8 cars",
+    "main": 20.4,
+    "now": 20.6
+   },
+   {
+    "name": "Lab mountain, 20 cars",
+    "main": 52.3,
+    "now": 36.7
+   },
+   {
+    "name": "Lab mountain, 32 cars",
+    "main": 69.9,
+    "now": 50.5
+   },
+   {
+    "name": "Derby, 8 cars",
+    "main": 23.8,
+    "now": 18.7
+   },
+   {
+    "name": "Derby, 32 cars",
+    "main": 39.2,
+    "now": 30.5
+   }
+  ],
+  "groups": [
+   {
+    "title": "Landed: on by default in the open PRs, waiting for your review",
+    "status": "kept",
+    "items": [
+     [
+      "Levels fix for the generated cars (PR #176)",
+      "20 cars 52 → 37 ms, 32 cars 70 → 50, derby 32 39 → 31; 8 cars unchanged"
+     ],
+     [
+      "Fallback that caused 300–400 ms steps late in the mountain (PR #176)",
+      "late 20-car state 573 → 79 ms on CUDA; 32 cars p99 400 → 55 ms natively"
+     ],
+     [
+      "Kernels compiled before the first step (PR #176)",
+      "no kernel is created mid-run; no peak moved, since none was a compile"
+     ],
+     [
+      "Peak gate: checks self-collision and the car, late moments, repeats (PR #176)",
+      "the measurements behind every number here"
+     ],
+     [
+      "Levels kernel restructured (PR #176)",
+      "Chrome cold compile 9.5–10.4 → 8.6–9.1 s per module"
+     ],
+     [
+      "Ring with every brick awake no longer dies near step 925 (PR #175)",
+      "a crash fix, not a speed-up"
+     ],
+     [
+      "Page polling without per-brick events (PR #175)",
+      "JavaScript per frame 2.96 → 2.07 ms on the awake ring"
+     ],
+     [
+      "Scaling sweeps, CUDA route, this chart (PR #174)",
+      "tools"
+     ]
+    ]
+   },
+   {
+    "title": "Proven on CUDA, waiting on Mac and Chrome checks before landing",
+    "status": "finishing",
+    "items": [
+     [
+      "Kept self-collision pair list on every path",
+      "one car 42–55 % cheaper on CUDA (6.98 → 4.05 ms); Chrome not measured yet"
+     ],
+     [
+      "Levels in one pass",
+      "32-car pile another 4.7 % on CUDA"
+     ],
+     [
+      "Lone cars on the solo kernel (PR #173)",
+      "2 cars apart 32 → 13 ms on CUDA; helps World pages with 2+ cars, not the lab"
+     ],
+     [
+      "Contact offsets once per triangle",
+      "contact rows 2–4 % on CUDA"
+     ],
+     [
+      "Surface-contact cull",
+      "1 car with surface contact −16 %; only matters with surface contact on"
+     ],
+     [
+      "Sleep gate stops when nothing changes",
+      "at most 0.1 ms on the product path"
+     ],
+     [
+      "Self-collision: cheap tests first",
+      "1.6–2.7 %; must fit the old compile budget or be removed"
+     ]
+    ]
+   },
+   {
+    "title": "Needs your decision",
+    "status": "parked",
+    "items": [
+     [
+      "Ghost collision triangles (torn-off parts drag live triangles up to 459 m)",
+      "fixed in the generator: longest edge 459 → 2.5 m. Needs +76 statements on 60 kernels' duplication limits (compile +0.2 %)"
+     ]
+    ]
+   },
+   {
+    "title": "Being measured now",
+    "status": "running",
+    "items": [
+     [
+      "Do independent dispatches of a substep overlap?",
+      "the hypothesis for a larger win: a frame is ~35 working dispatches × 34 substeps × ~20 µs each"
+     ],
+     [
+      "Generated sedan on the ring page",
+      "it drives and breaks the wall in Chrome; GPU numbers queued"
+     ]
+    ]
+   },
+   {
+    "title": "Tried and dropped: no gain, or it breaks a rule",
+    "status": "closed",
+    "items": [
+     [
+      "Car-against-car detection hoisted out of the substep loop",
+      "lossless, but 0–9 % against a 21–36 % bound; parked on its branch"
+     ],
+     [
+      "Contact resolution in another order",
+      "9–14 % faster but more cars pass through each other"
+     ],
+     [
+      "Rigid step with every brick awake",
+      "in-place rows ≤ 4 %; faster colouring let bricks fall"
+     ],
+     [
+      "Car step as a shorter pipeline",
+      "a phase boundary costs under 1 µs: nothing to gain"
+     ],
+     [
+      "Self-collision in a pile: three small items",
+      "none moved the 8-car or 32-car pile"
+     ],
+     [
+      "Members on the wide passes; levels across the GPU",
+      "4–9 % and 78–139 % slower"
+     ],
+     [
+      "Walk by occupancy grid; rigid reference for kept lists",
+      "13–26 % slower"
+     ],
+     [
+      "Vehicle sleep in lab scenes; resting-contact store; fused colour tail",
+      "no car sleeps there; not needed on the product path; no gain"
+     ]
+    ]
+   }
+  ]
+ }
 }
