@@ -129,6 +129,47 @@ fn main() -> anyhow::Result<()> {
             })
             .collect()
     };
+    if std::env::var("RUBBLE_REPLAY_SELF_CENSUS").is_ok() {
+        // Measurement (docs/measurements/car-step-depth.md §8; with tools/car-step-depth's
+        // census patch and RUBBLE_REPLAY_A2 holding 2^23): per vehicle over the frames, its
+        // member steps, tested triangles, tested-list changes, rests, listed pairs, hits.
+        x.restore(&snap)?;
+        for _ in 0..frames {
+            x.frame(steps)?;
+        }
+        let beams = x.download_words(4)?;
+        let nv = p.header.layout.spans.len();
+        let base = x.planner_mut().words[91] as usize + p.header.layout.total[0] as usize + 2 * nv;
+        let mut sum = [0u64; 8];
+        for v in 0..nv {
+            let w = &beams[(base + 2 * v) * 4..(base + 2 * v) * 4 + 8];
+            let steps = f64::from(w[0].max(1));
+            let rests = f64::from(w[4].max(1));
+            println!(
+                "   census car {v}: steps {} tested tris {:.1} changes {:.2} | rests {} listed pairs {:.1} hits {:.2} (most {})",
+                w[0],
+                f64::from(w[1]) / steps,
+                f64::from(w[2]) / steps,
+                w[4],
+                f64::from(w[5]) / rests,
+                f64::from(w[6]) / rests,
+                w[7]
+            );
+            for k in 0..8 {
+                sum[k] = if k == 7 { sum[k].max(u64::from(w[k])) } else { sum[k] + u64::from(w[k]) };
+            }
+        }
+        let (s, r) = (sum[0].max(1) as f64, sum[4].max(1) as f64);
+        println!(
+            "   census all {nv} cars a car-step: tested tris {:.1} changes {:.2} listed pairs {:.1} hits {:.2} (most a step {})",
+            sum[1] as f64 / s,
+            sum[2] as f64 / s,
+            sum[5] as f64 / r,
+            sum[6] as f64 / r,
+            sum[7]
+        );
+        return Ok(());
+    }
     if args.iter().any(|a| a == "--run") {
         // One build, no switch (matrix.py's two-build A/B runs this binary and another,
         // process by process): the frames from the state ROUNDS times, then the end state.

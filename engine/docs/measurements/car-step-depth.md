@@ -272,3 +272,113 @@ state word compared; asserts car-against-car hits, self hits and raycast wheels.
 Default: on (`perf_flags_default`; the lab page's "contact offsets by triangle" box starts
 checked). Opt-out: clear the bit (`RUBBLE_PERF_FLAGS`, `set_perf_flags`, the box,
 `--ab-switch perf=2147483648`).
+
+## 8. Self-collision in a pile, attributed (measurement only; no kernel kept)
+
+The skip of "triangles' finish, tested list and list tracking" (§3, 2^27) took `pile8` from
+13.99 to 10.33 ms a frame on the Mac (−108 µs a substep) and 21.63 to 15.61 on the T4. That
+skip empties the tested list, so it removes **everything self-collision does downstream**
+(the list's build and tests, the walk and pairs dispatches, the hits): it is the whole of
+self-collision in a pile, not the cost of that phase. This section splits it.
+
+Tools (kept as patches, not in the build): `tools/car-step-depth/self-census.diff` (counters
+and do-twice bounds in the member step and the members' rest, read by `explicit_replay`'s new
+`RUBBLE_REPLAY_SELF_CENSUS=1` with `RUBBLE_REPLAY_A2=8388608`; ten frames of 34 substeps from
+each matrix row's state, CUDA T4). Bounds by doing a part twice keep the results bit for bit
+(both halves of every row compared: all "yes").
+
+### 8.1 The phase's own cost: do it twice (T4, ms a frame of the member kernel, pile8 / pile32)
+
+| measurement word | pile8 member kernel | Δ a substep | pile32 member kernel |
+|---|---|---|---|
+| none | 12.73 | | 23.32 |
+| the finish's loads and stores again (2^20) | 12.79 | +2 µs | 23.16 (noise) |
+| the tested list again, into scratch (2^21) | 12.84 | +3 µs | 23.44 |
+| the list tracking twice (a maximum, idempotent) (2^22) | 13.12 | **+12 µs** | 23.56 |
+
+So the phase itself is about 17 µs a substep on the T4 in `pile8`, three quarters of it the
+**list tracking** (`pairReuseTrack`): every node's lane loads its build record, position and
+velocity and then does eight workgroup atomic maxima on the same eight words, 548 nodes × 8
+atomics into 8 addresses a substep. The other 63 of the skip's 80 µs (T4) are downstream.
+
+### 8.2 What the self-collision dispatches do per substep (counts, T4, ten frames)
+
+Per car and substep (all cars, mean; most hits in one car-substep in brackets):
+
+| row | tested triangles | tested list changes | pairs tested (the kept list) | hits | hits / pairs |
+|---|---|---|---|---|---|
+| pile2 (first contact) | 574 of 574 | 0 | 8,274 | 0.04 (2) | 0.0005 % |
+| side | 574 | 0 | 6,442 | 1.1 (6) | 0.02 % |
+| headon | 574 | 0 | 6,899 | 4.4 (17) | 0.06 % |
+| clash8 | 574 | 0 | 6,840 | 3.0 (18) | 0.04 % |
+| pile8 | 574 | 0 | 9,045 | 32.1 (74) | 0.35 % |
+| pile32 | 574 | 0 | 8,315 | 17.8 (76) | 0.21 % |
+
+`mountain20_t7` and parked cars: not run here (no portable fixture of the first in this
+worktree; parked cars run the wide passes, which this patch does not count). For parked cars
+the at-rest branch's census (`car-step-floor.md` §6.1, §7.2 on `claude/self-collision-at-rest`)
+stands: `drive` 6,805 listed pairs a step, 0 hits; 37 within r of their triangle.
+
+Where this agrees with the at-rest branch's census (§6.1 there, `pile8`): listed pairs 76,626
+a step for 8 cars = 9,578 a car (here 9,045 over ten frames from the same moment), hits 264 a
+step = 33 a car (here 32.1). Its finer counts on the same row: 54 % of listed pairs inside the
+step box, 28 % within max(r, 0.1 m) of the plane, **1.9 % over the triangle** (186 a car),
+0.04 % crossed. Nothing here disagrees with it.
+
+Two facts the counts add:
+- **The tested list never changes**: every triangle of the generated sedan is tested every
+  substep (the throttle's `th.w` mark pins `wait` at −20,000), in every row. Rebuilding the
+  list each substep is pure bookkeeping (≈ 5 µs on the T4, §8.1).
+- **The kept list is rebuilt about every second substep in contact** (Mac `pile8`: the walk
+  dispatch runs on 17 of 34 substeps, 38 µs each; T4 1.67 ms a frame). The hoisted-detection
+  oracle (`docs/hoisted-detection.md` §2) needs only about 3 self-collision rebuilds a frame at
+  a 10 cm margin in `pile32`: the list's validity test (the tracked nodes' spread) is several
+  times more conservative than what the motion requires.
+
+### 8.3 Where a pile's self-collision time goes (Mac `pile8`, µs a substep; T4 in brackets)
+
+| part | µs a substep | what it does a car-substep |
+|---|---|---|
+| in the member step: finish, tested list, tracking | ≈ 15–20 (17) | 574 triangles, 548 nodes' tracking (atomics) |
+| walk dispatch (a build) | 19 averaged (49) | 38 µs on every second substep |
+| pairs dispatch (kept-list tests) | 25.5 (57) | ≈ 9,000 pairs, ≈ 190 over their triangle |
+| members' rest: hits applied (`selfApply`) | 58.7 (shared kernel) | ≈ 32 hits |
+| **total** | **≈ 120 (≈ 170)** | |
+
+So **the hits are half of it, not the tests**: 58.7 µs to apply about 32 hits a car (perf doc
+§8.36: `selfApply` 1.35 of the rest's 1.7 ms a frame; §8.46's floor applies a pile's hits in
+≈ 22 µs).
+
+### 8.4 If it scaled with the pairs near contact, and the design that gets there
+
+What the work could be: the tests' useful set is ≈ 2 % of the listed pairs (≈ 190 a car), the
+hits ≈ 0.35 %. Work proportional to those is sub-microsecond on a GPU; what remains is
+latency: a dispatch or a chain of a few dependent loads, ≈ 10 µs each (§8.42/§8.46 floors:
+self-collision at rest 11.5 µs a substep, with a pile's hits ≈ 22). A target of **≈ 35–45 µs a
+substep against ≈ 120 today (Mac `pile8`), about 2.5–3 ms of the 13.3 ms frame**, by:
+
+1. **Hits from workgroup memory** (`PERF_SELF_HITS_LOCAL`, built, bit for bit, off since §8.36
+   because its Chrome gain was inside the noise): the rest dispatch 1.69 → 1.18 ms a frame at
+   eight cars (−15 µs a substep). The owner's rule now says on with evidence or removed: rerun
+   its Chrome A/B on one trajectory (`EXTRA_QUERY=bitExact=1` both sides) and decide. Next,
+   §8.46's hit slot map on this path (applied in the wide hits kernel already).
+2. **Tracking as a reduction** (lossless: maxima are order-free): each lane's eight keys
+   reduced across its subgroup (`WaveActiveMax`), then one atomic per subgroup and key, in
+   place of 548 × 8 contended atomics. Bound: up to 12 µs a substep on the T4 (§8.1).
+3. **The tested list kept, not rebuilt**: when no triangle of a vehicle is throttled (every
+   `wait` pinned; known at upload or from a per-vehicle count kept by the finish), skip the
+   finish's list and reuse it. ≈ 3–5 µs.
+4. **Fewer builds in contact**: a sound per-pair validity test (hoisted-detection §2's "pair"
+   trigger: a listed pair's build distance minus its base against the point's motion relative
+   to its triangle's vertices) in place of the whole car's spread. Today ≈ 17 builds a frame in
+   a pile; the oracle needs ≈ 3. Bound: up to the walk's 19 µs a substep (Mac).
+5. **The pairs dispatch's cheap tests first** (`PERF_SELF_BY_TRIANGLE` on the at-rest branch:
+   −1.6 % `pile8`, pairs 0.906 → 0.660 ms a frame) and, beyond it, compacting the ≈ 190 pairs
+   a car that survive the plane-and-triangle test so the full rule runs on a dense list.
+
+Ownership: items 2–5 are in the kept list's code (`pairReuseTrack` and `pairReuseDecide` in
+`explicit_beams_pieces.slang`, the walk and pairs in `explicit_beams_selfsplit.slang` /
+`explicit_beams_tri_cands.slang`): `claude/self-collision-at-rest`'s files. Item 1 is a
+switch already built (`hit_roles` / the self split's rest). Recommended order for an
+implementer: 1 (exists; a Chrome A/B), 2 (small, lossless, bit for bit by construction), 4 (the
+largest; needs its validity proof as §7.4 of the at-rest doc did for the near list), 3, 5.
