@@ -60,7 +60,13 @@ fn world(detach: bool, kmh: f32, offset: f32) -> ExplicitBeamsWorld {
     let v = kmh / 3.6;
     let sa = spawn(&d, Vec3::new(0.0, 0.0, -0.025 - zmax), Vec3::Z * v);
     let sb = spawn(&tb, Vec3::new(offset, 0.0, 0.025 + zmax), -Vec3::Z * v);
-    ExplicitBeamsWorld::new(vec![sa, sb])
+    let mut w = ExplicitBeamsWorld::new(vec![sa, sb]);
+    // (`GHOST_CONTINUOUS=1`: continuous contact as `continuous_backs_apart`, with its
+    // `DAT_RESPONSE` from the environment.)
+    if std::env::var("GHOST_CONTINUOUS").is_ok() {
+        w.continuous = Some(engine_softbody::explicit_contact::Dat::new(0.08, 0.85));
+    }
+    w
 }
 
 fn hash(w: &ExplicitBeamsWorld) -> u64 {
@@ -175,4 +181,31 @@ fn main() {
     );
     report("before (no conditions)", &old);
     report("after (rubbleDetach)", &new);
+    // Which triangles a condition killed, and which condition held (its beams' nodes).
+    for (v, s) in new.vehicles.iter().enumerate() {
+        for t in 0..s.triangles.len() {
+            let by_list = s.tri_breaks[t]
+                .iter()
+                .any(|&j| j != u32::MAX && s.beams[j as usize].broken);
+            if !s.tri_dead.get(t).copied().unwrap_or(false) || by_list {
+                continue;
+            }
+            let held: Vec<String> = s.tri_detach[t]
+                .iter()
+                .filter(|c| c.iter().all(|&j| s.beams[j as usize].broken))
+                .map(|c| {
+                    format!(
+                        "{} beams, first {}-{}",
+                        c.len(),
+                        s.beams[c[0] as usize].a,
+                        s.beams[c[0] as usize].b
+                    )
+                })
+                .collect();
+            println!(
+                "  car {v} tri {t} {:?}: held {held:?}",
+                s.triangles[t].nodes
+            );
+        }
+    }
 }
