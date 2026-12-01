@@ -122,9 +122,11 @@ cd engine && tools/webgpu-profile/peak-gate.sh [--tag TAG] [--compare OLD_TAG] [
 ```
 
 It runs a fixed scenario list through the browser harness above (headless system Chrome,
-cross-origin isolated, visible, rAF asserted). Every scenario of a batch runs back to back
-under **one** acquisition of the GPU lock (`gpu-run.sh`), each with its own alarm (300 s; 600
-s for a frame-locked late row); the wait for the lock is bounded apart (`LOCK_WAIT`, 3600 s).
+cross-origin isolated, visible, rAF asserted). Each scenario, with its repeats, runs under
+**one hold** of the GPU lock (`gpu-run.sh`), so other sessions' jobs get the GPU between
+scenarios (a hold stays near ten minutes); each run has its own alarm (300 s; 600 s for a
+frame-locked late row) and the wait for the lock is bounded apart (`LOCK_WAIT`, 3600 s). The
+report is written once at the end.
 It writes `out/chrome-peak/TAG/summary.json` and `table.md` (plus each run's harness output).
 `WARM`, `SECS` and `BUDGET` set the first-load window (8 s), the measured window (20 s) and
 the budget (8 ms); `SITE` serves another copy of the page folder (a second build measured
@@ -136,7 +138,9 @@ while this tree rebuilds).
 - **`--warm-cache`** keeps one Chrome profile per tag, so loads after the first hit Chrome's
   shader cache (the default is a fresh profile each run: a cold load).
 - **Configuration from the page, not the URL.** Each row prints what its World ran
-  (`WebWorld.runConfig`): per car the self-collision candidates (nodes) and triangles,
+  (`WebWorld.runConfig`): the car (nodes, beams and a structural fingerprint; rows that
+  declare one car must run one fingerprint, else `CAR MISMATCH`), per car the
+  self-collision candidates (nodes) and triangles,
   surface contact, vehicle sleep, rigid sleep, bit-exact and the perf flags. A row whose
   cars have no self-collision is `FAIL: SELF-COLLISION OFF` and the gate exits 4: the
   target holds with self-collision on (AGENTS.md).

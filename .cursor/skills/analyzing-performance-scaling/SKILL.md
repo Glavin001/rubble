@@ -140,8 +140,8 @@ tools/webgpu-profile/peak-gate.sh [--tag TAG] [--compare OLD_TAG] [--repeat N] [
   mountain lab with 8, 20 and 32 generated sedans; the derby with 8 and 32; the
   authored-sedan 8-car row as the 2026-11-30 baseline; the late rows when named.
 - **Time:** about 1.5 minutes a scenario (a late row several). Each is a headless-Chrome
-  job with its own kill timer (300 s, late rows 600 s), all under one GPU-lock acquisition;
-  do not wrap the script in `with-gpu-lock.py`. Run it in the
+  job with its own kill timer (300 s, late rows 600 s), one GPU-lock hold per scenario; do
+  not wrap the script in `with-gpu-lock.py`. Run it in the
   background and wait on its PID. Needs the release web build (`profiling-webgpu.md`).
 - **Output:** `out/chrome-peak/TAG/{summary.json,table.md}`. Per scenario: GPU ms per step
   (median, p90, p99, **max**), steps over 8 ms, the worst step's time and phase split, JS ms
@@ -165,8 +165,12 @@ tools/webgpu-profile/peak-gate.sh [--tag TAG] [--compare OLD_TAG] [--repeat N] [
 - **Late moments:** `lab20-late` (t = 25–30 s) and `lab32-late` (t = 15–20 s) run
   frame-locked to a simulated time and time every step there; name them (or `LATE=1`), since
   they take several minutes each.
-- **One lock a batch:** every scenario named in one call runs under one GPU-lock
-  acquisition. Queue a batch in the background and do other work; never wait on the lock.
+- **One lock hold per scenario** (with its repeats), so a hold stays near ten minutes and
+  other sessions' jobs run between scenarios. Queue the gate in the background and do other
+  work; never wait on the lock. A before/after pair split across two holds is still a clean
+  pair (nothing else runs during a hold).
+- **Contamination:** a row with another headless Chrome running during it (an orphaned
+  harness browser, a job outside the lock) is invalid and left out of the repeat spread.
 
 ## Going deeper on a finding
 - **One rigid scene:** `scripts/metal-profile.sh --scene "rigid:NAME"` gives the replay's
