@@ -27,6 +27,8 @@ pub struct Relax {
     pub alpha: f32,
     /// Per beam: it has yielded since it last unloaded.
     yielded: Vec<bool>,
+    /// Per beam: its rest length at the last look (NaN: not looked at yet).
+    seen: Vec<f32>,
     /// The elastic energy turned into permanent set so far (J).
     pub removed_j: f64,
 }
@@ -45,25 +47,36 @@ impl Relax {
         Relax::new(r, it.next().unwrap_or(0.5))
     }
 
-    /// After beam `j`'s force this step: `old_rest` its rest length before it, `e` its
-    /// elastic stretch (length − rest) as the force saw it.
-    pub fn step(&mut self, j: usize, old_rest: f32, e: f32, beam: &mut Beam) {
+    /// Before beam `j`'s force this step, its ends `len` apart. A rest length that moved since
+    /// the last look is a yield. A yielded beam under `alpha` of its yield force gives up the
+    /// share `r` of its stretch here, before the force, so the force and the energy of this
+    /// step are the shortened stretch's: at these positions the stored energy only falls.
+    /// (After the force, with a stretch one step old, a beam whose stretch more than halved in
+    /// the step ended past its new rest length holding more than it had: 0.7 to 1.8 J in one
+    /// step on a converted Yaris at a wheel's landing.)
+    pub fn before(&mut self, j: usize, len: f32, beam: &mut Beam) {
         if self.r <= 0.0 || beam.broken || beam.ty != ExplicitType::Deformable || beam.k <= 0.0 {
             return;
         }
         if self.yielded.len() <= j {
             self.yielded.resize(j + 1, false);
+            self.seen.resize(j + 1, f32::NAN);
         }
-        if beam.rest != old_rest {
+        if self.seen[j].is_nan() {
+            self.seen[j] = beam.rest;
+        }
+        if beam.rest != self.seen[j] {
             self.yielded[j] = true;
-            return;
+            self.seen[j] = beam.rest;
         }
+        let e = len - beam.rest;
         let limit = if e < 0.0 { beam.tc } else { beam.tt };
         if self.yielded[j] && (beam.k * e).abs() < self.alpha * limit {
             self.yielded[j] = false;
             let keep = 1.0 - self.r;
             self.removed_j += 0.5 * f64::from(beam.k) * f64::from(e).powi(2) * f64::from(1.0 - keep * keep);
             beam.rest += self.r * e;
+            self.seen[j] = beam.rest;
         }
     }
 }

@@ -4218,6 +4218,7 @@ impl ExplicitBeams {
                 self.nodes[beam.b as usize].force -= push;
                 continue;
             }
+            self.relax.before(j, (na.pos - nb.pos).length(), &mut beam);
             let out = if beam.kind == ExplicitKind::Shock2 {
                 let sh = self.shocks2[beam.shock as usize];
                 shock2_force(&mut beam, &sh, &na, &nb, self.settings.fast_inv_sqrt)
@@ -4260,7 +4261,6 @@ impl ExplicitBeams {
                     cascade = beam.group > 0;
                 }
             }
-            self.relax.step(j, self.beams[j].rest, out.e, &mut beam);
             self.beams[j] = beam;
             if slopes && !beam.broken && beam.kind.is_jbeam() {
                 self.damp_slopes[j] = out.slope;
