@@ -3,7 +3,7 @@
 Written 2026-11-29 for whoever continues the converter from public finite-element (LS-DYNA)
 vehicle models to Rubble node-beam cars. Read this first, then `engine/docs/fe-import.md`
 (how it works) and `engine/docs/fe-import-rules.md` (the rulebook; section 12 records every
-measurement, decision and rejected attempt, newest entries last by letter: 12.s to 12.ao).
+measurement, decision and rejected attempt, newest entries last by letter: 12.s to 12.ap).
 
 ## The goal
 
@@ -81,6 +81,17 @@ Y5), parks 13.5 mm (was 22.8) and creates 0 J in four runs of four: its ladder f
 holds its rails' stations after its mounts, and a surface node's mirror image stands on its
 part's own surface. Left: the bed's skin (C1), the Rogue's N9, C1 and C9 with every switch on,
 and the switches themselves, which wait on the contact.
+
+**The contact fixed on the CPU reference (rulebook 12.ap, the owner's go-ahead 2026-12-01).**
+The created energy was the wall's contact, three faults in a row on one node (an equal mass
+split, nothing keeping a node out of the wall, a position step per hit). Fixed behind
+`ExplicitBeams::weighted_split`, `static_guard` and `budgeted_shift`, all off by default
+(`RUBBLE_WEIGHTED_SPLIT=1 RUBBLE_STATIC_GUARD=1 RUBBLE_BUDGETED_SHIFT=1` for the CPU tools). With
+them no node enters the wall and the wall crash creates nothing on any of the five cars, with or
+without the converter's switches; crush, timing and restitution do not move. So the converter's
+switches no longer wait on the contact. Open: the kernels (see 12.ap, "The GPU"), the wheel
+landing's 0.5 to 14 J after the rebound on the Rogue (the drive pass), and turning any of it on
+by default (the owner's review).
 
 **Why the Yaris and not the Taurus (the owner's question, rulebook 12.am).** One conversion
 difference was found and its rule built (`FE_COVER_FACE=1`: a plastic part is a bumper cover only

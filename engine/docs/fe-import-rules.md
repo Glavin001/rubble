@@ -2284,3 +2284,106 @@ front corners (0.29 m); the body's patch reports two openings and 2.39 m2 of sta
 6.17 m2. So the Rogue's C1 and C9 are the patch mesher's on a tall body, as the Silverado
 bed's is on an open box: one piece of work, not a count. N9 (0.222-0.231 against 0.22) is the
 count: its body is at N5's floor (620 kg at 4.0 kg a node is 155; 157 placed, N2 allows 165).
+
+### 12.ap The wall's contact: three engine faults traced on one node, fixed behind switches that are off (2026-12-01)
+
+The owner's go-ahead the same day: fix the engine's contact ("isn't the energy something the
+engine should prevent and fix?"). 12.ak to 12.am blamed "the self-contact position step"; traced
+hit by hit (the Rogue with `FE_COVER_FACE=1`, run 2, 175.5 ms: hood node `hd7c`, 0.573 kg, moved
+45.2 mm in one step, +711 J synchronised) it is the **wall's** contact, the surface pass
+(`explicit_surface.rs`), and three faults in a row:
+
+1. **A node's mass is split equally over hits that barely weigh on it.** `hd7c` sat 2 to 3 mm
+   off the wall's face, held by its own point hit against 9 to 12 kN from the structure behind
+   it. Then a second hit appeared: the beam to its neighbour `258`, which was at the face, a
+   contact point weighing 0.025 on `hd7c`. Mass splitting made `hd7c` two equal sub-bodies; the
+   beam's hit answered for its half through a point that is 97.5 % the neighbour, so 4.4 kN
+   went unopposed: 3.7 m/s in one step, 5.1 and 5.8 m/s in the next two, through the face.
+2. **Nothing keeps a node out of the wall.** A node in the band is the surface pass's; a node
+   inside is the node pass's; nothing stops the step that takes it from one to the other.
+3. **Across the face it is in a hit per beam that ends at it, and the position step moves it
+   once per hit.** 17 hits (two triangles, fifteen beams), each on a sub-body of one
+   seventeenth of the node, each capped for one seventeenth of its force (delta <= budget/|fn|),
+   each moving the whole node by its 2.7 mm: 45 mm, 17 times the budget, and the beams' second
+   order (half K d^2, K 5.1e6 N/m) on top.
+
+The fixes, on the CPU reference, each a switch of `ExplicitBeams` that is **off by default**
+(`RUBBLE_WEIGHTED_SPLIT=1`, `RUBBLE_STATIC_GUARD=1`, `RUBBLE_BUDGETED_SHIFT=1` for `crash_ref`,
+`energy_probe`, `fe_convert`; spec section 38.9 has the rules):
+`weighted_split` (a hit's sub-body of a node is the share of the node the hit weighs on),
+`static_guard` (a node outside a static box or shape does not end a step inside one: the closing
+part of its velocity and of its position step is taken out, also from the centred damping's
+correction, which had carried a guarded bumper node 4.5 mm in), `budgeted_shift` (a hit's
+position impulse shared by the nodes' own masses, capped by kappa d^2 - fn d <= budget, in the
+surface pass and in self contact). With the switches off nothing changes: the soft-body suite
+(335 tests) passes off and on, and the five cars convert and crash as before.
+
+**Measured, one build, four S11 runs a car** (`fleet_accept.py reduce visual convert check s11`;
+energy: the synchronised energy's rise in a step; nodes in the wall: `energy_probe`'s new
+measure, collidable nodes over 0.5 mm inside a static box, a step at a time).
+
+At the converter's defaults, the switches off against on:
+
+| car | failed rules | energy created, 4 runs (J): off | on | nodes in the wall, deepest (mm) and node-steps: off | on | crush / t max / restitution: off | on | paint in the wall (mm): off | on |
+|---|---|---|---|---|---|---|---|---|---|
+| Camry | 0 | 8.4, 6.8, 0, 0 | 0, 0, 0, 0 | 3.2; 4-8 | 0.0; 0-0 | 0.61 m / 53 ms / 0.25 | 0.62 m / 53 ms / 0.25 | 45 | 45 |
+| Yaris | 2 | 0, 0, 0, 15.2 | 0, 0, 0, 0 | 12.2; 31-260 | 0.0; 0-0 | 0.66 m / 74 ms / 0.25 | 0.67 m / 74 ms / 0.25 | 33 | 33 |
+| Taurus | 4 | 0.6, 0, 21.7, 0 | 0, 0, 0, 0 | 7.1; 2-13 | 0.0; 0-0 | 0.87 m / 77 ms / 0.20 | 0.88 m / 77 ms / 0.21 | 55 | 52 |
+| Rogue | 5 | 3.6, 0, 6.4, 0 | 13.9, 0, 12.6, 0 | 12.6; 86-113 | 0.0; 0-0 | 0.75 m / 55 ms / 0.22 | 0.76 m / 55 ms / 0.22 | 54 | 55 |
+| Silverado | 1 | 0, 0, 0, 0 | 0, 0, 0, 0 | 0.0; 0-0 | 0.0; 0-0 | 0.69 m / 70 ms / 0.17 | 0.69 m / 70 ms / 0.17 | 55 | 55 |
+
+With every built converter switch (`FE_SKIN_FIT`, `FE_SNAP_B3`, `FE_SKIN_UNHELD`,
+`FE_COVER_FACE`, `FE_BOLT_SHARE`):
+
+| car | failed rules | energy created, 4 runs (J): off | on | nodes in the wall, deepest (mm) and node-steps: off | on | crush / t max / restitution: off | on | paint in the wall (mm): off | on |
+|---|---|---|---|---|---|---|---|---|---|
+| Camry | 0 | 0, 0.5, 2.2, 0 | 0, 0, 0, 0 | 2.7; 3-11 | 0.0; 0-0 | 0.61 m / 53 ms / 0.25 | 0.62 m / 53 ms / 0.25 | 45 | 45 |
+| Yaris | 0 | 0, 0, 0, 0 | 0, 0, 0, 0 | 12.0; 225-302 | 0.0; 0-0 | 0.69 m / 74 ms / 0.28 | 0.69 m / 74 ms / 0.28 | 54 | 53 |
+| Taurus | 0 | 0, 0, 53.8, 0 | 0, 0, 0, 0 | 6.0; 40-178 | 0.0; 0-0 | 0.81 m / 76 ms / 0.19 | 0.81 m / 76 ms / 0.19 | 66 | 64 |
+| Rogue | 3 | 0.1, 1227.9, 0, 657.2 | 0.5, 0, 0, 0 | 4.4; 120-176 | 0.0; 0-0 | 0.75 m / 55 ms / 0.24 | 0.75 m / 55 ms / 0.24 | 38 | 39 |
+| Silverado | 1 | 0, 0, 0, 0 | 0, 0, 0, 0 | 0.0; 0-0 | 0.0; 0-0 | 0.71 m / 78 ms / 0.11 | 0.71 m / 78 ms / 0.11 | 77 | 77 |
+
+- **No node gets into the wall** with the switches on, on any car, in 40 runs (off: up to
+  12.6 mm, up to 302 node-steps a run).
+- **The wall crash's created energy is gone.** The Rogue with the cover-face rule went from
+  1,228 and 657 J in a step to none; the Taurus with its B3 fixes from 54 J to none; the
+  Yaris's 15 J and the Taurus's 22 J at defaults to none.
+- **What is left is not contact's**: the Rogue's 13.9 and 12.6 J at 494 and 481 ms (0.5 J at
+  489 ms with the converter's switches) are a wheel landing after the rebound, in the drive
+  pass (12.ae's mechanism 2, the anti-roll bar switching on with its axle's travel apart; the
+  ledger's position steps read under 0.1 J in those steps). It is there with the switches off
+  too (3.6 and 6.4 J; the Camry's 8.4 and 6.8 J at 427 to 457 ms), and it moves from run to run
+  with the rebound. Not fixed here.
+- **The crash itself does not change**: crush within 0.01 m, time of maximum crush the same,
+  restitution within 0.01, paint in the wall within 3 mm, on every car. The contact was not
+  carrying the crash; it was throwing single nodes.
+- So the converter switches no longer wait on the contact for energy: with them and the three
+  contact switches, the Camry, Yaris and Taurus have no failed rule and create nothing in the
+  wall. The Rogue (C1, C9, N9) and the Silverado (C1, and its paint 77 mm into the wall with
+  the converter switches, limit 70) are the converter's (12.ao).
+
+**One wrong turn, recorded.** The second-order cap was first taken out of self contact (three
+cars showed no difference: 0.4 J against 2.2 J in one run of twelve, both wheel landings). The
+Camry then created 14.5, 6.1 and 11 J at 291 to 382 ms: subframe node `lsubframefront6` (1.2 kg,
+sum k/m 8.7e6) moved 2.8 mm against the body's skin by a self-contact position step, its beams
+storing 32 J against a first-order 1.2 J. The cap is in self contact; the tables above are with it.
+
+**The GPU.** The three switches are the CPU reference's so far: a GPU upload of a vehicle with one
+on is refused with a clear error (`explicit_shift::assert_cpu_only`), so the lab page's crash is
+still the default contact. The kernels are written and parked on branch `claude/wall-contact-gpu`
+(one commit, marked not for merge): the split and the budgeted step in the surface kernels, the
+guard in the node updates and the centred correction, the lab's `wallContact` option, and a
+GPU-against-CPU test on the pressed-node structure. They compile, and they are not verified: the
+test that exercises the switches has not run on a GPU (the Mac's was held by another job for
+over 15 minutes), self contact's cap is not ported (three kernels), and the additions fail
+`compile_cost.py --dup-check` on 77 kernels (+798 to +2,748 duplicated statements each, 1.1 to
+4.5 %: they sit in helpers inlined at 2 to 12 sites, and that ratchet only comes down because it
+is Chrome's first-load compile). Each addition needs one call site, or its own define, then the
+Modal two-build A/B (bit for bit with the switches off, no row slower) and Chrome's WGSL check.
+
+Tests (structures of our own): `engine-softbody` host `explicit_shift` (8: the pressed node and
+its marginal hit, 5.0 m/s against 0.3 m/s; the guard, 17 mm inside against none at 80 kN, and
+its correction step; the 17-hit budget, 11 kJ against 21 J of 21 J taken out; the cap's
+arithmetic). Not covered: car against car (vehicle contact shares its position step by the
+sub-bodies' masses on purpose, spec section 37: the same factor, a different trade, untouched);
+the rigid proxies of the World (the split and the budget apply to them, the guard does not).
