@@ -204,9 +204,11 @@ Measurement only; no kernel, schedule or default changes (`main`'s behaviour is 
 
 - No switch was built, so no fast-check, matrix verdict, Chrome A/B or compile checks of a
   kernel change were needed. `tools/build-time/check.py` passes with the new example.
-- CUDA hardware counters (`COUNTERS=1`, two-build mode) for the member kernel: the first
-  container was pre-empted by Modal and restarted; see the report for whether it finished.
-  One-build `COUNTERS=1` prints no counters.
+- CUDA hardware counters (`COUNTERS=1`, two-build mode, HEAD against HEAD, `pile8 drive`)
+  for the member kernel: not obtained. Modal pre-empted the container during the base's
+  `ncu` pass (over 6 minutes for one row), the restart ran into the run's 25-minute bound.
+  One-build `COUNTERS=1` prints no counters. Registers, occupancy and stall reasons of
+  `selfsplit_member_vv` remain the next measurement (name one row only).
 - An Xcode capture with per-line cost: the vehicle hosts' capture covers `metal_profile`'s
   procedural car, not the generated sedan.
 - Counts of listed pairs and box passes a step at rest (they would size item 1 directly).
