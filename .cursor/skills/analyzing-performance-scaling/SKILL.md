@@ -36,6 +36,22 @@ Everything goes to `out/perf-scaling/TAG/` at the repository root.
   - with `--compare`, before-and-now bars for every scenario, red past the noise band.
 - **`data.json`:** every number. The raw runs are in `metal/` and `vehicles.log`.
 
+## A/B a switch in Chrome on ONE trajectory
+The peak gate runs the pages' default fast-arithmetic setting. There a switch that is
+lossless is still not bit for bit (last-bit rounding differs), so "off" and "on" runs drift
+onto two different crashes after the first contacts, and each repeats exactly. Comparing
+them compares two piles, not two kernels: a levels fix once looked 2 ms slower at the
+32-car median this way and was 13–18 % faster on the same run.
+- **Judge a switch with bit-exact results on both sides:**
+  `EXTRA_QUERY=bitExact=1` against `EXTRA_QUERY='bitExact=1&<switch>=1'`, twice each.
+- **Or from one held state:** `tools/vehicle-lab/run.sh --probe --locked --ab MASK
+  --abProfile WARM,FRAMES` times both sides per dispatch inside Chrome
+  (`WebWorld.explicitProfileAb`).
+- **Use the fast-setting gate for the absolute verdict** (what a visitor runs), never for a
+  before-and-after of one switch.
+- Bit-exact runs are slower than the fast setting (32 cars: 39 against 33 ms median), so
+  never mix the two in one comparison.
+
 ## What each sweep isolates
 | Sweep | Varies | Holds | Host |
 |---|---|---|---|
@@ -61,9 +77,16 @@ Everything goes to `out/perf-scaling/TAG/` at the repository root.
   - A rigid scene stepped once per 120 Hz frame has double the share.
 - **The four kinds of cost** (colour them this way when you explain a chart):
   - **Serial waits:** many dependent dispatches, each too small to fill the 40 cores. The
-    colour tail and the vehicle `split levels` are examples. Fix by merging rounds; it is
-    lossless when the order is kept.
-  - **Data movement:** `*copy*` kernels. Fix by swapping or updating in place.
+    colour tail and the vehicle `split levels` are examples. Measure before merging them:
+    - Removing a launch saves only about 4 µs.
+    - A small dispatch usually costs the latency of one element's dependent chain
+      (22–41 µs for one body's solve), which fusing does not remove.
+    - Fusing the rigid colour tail was measured and does not help
+      (`docs/measurements/primal-tail-colours.md` on `claude/primal-tail-colours`).
+    - The levers are fewer rounds, or a shorter chain per element.
+  - **Data movement:** `*copy*` kernels. On the product path (`WgpuSim`) resting pairs keep
+    no rows already; `MetalSim` and CUDA carry them, so their copy and sleep numbers
+    overstate the product's (`docs/resting-contact-store.md` on `claude/resting-store-design`).
   - **Real work:** big colours, dual solve, the car step at scale. Fix with better
     algorithms or occupancy; take an Xcode capture first.
   - **Host:** encode and poll time, seen in the browser harness.

@@ -1,0 +1,2 @@
+{ "scene": "flat", "cars": 1,
+  "events": [{ "t": 8, "drive": { "forward": 1 } }, { "t": 12, "drive": { "forward": 0, "brake": 1 } }] }

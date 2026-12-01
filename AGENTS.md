@@ -1,6 +1,27 @@
 # AGENTS.md
 
 - Assume our target is 10,000+ active rigid bodies when calculating performance at scale
+- **The real-time target (owner, 2026-12-01): one physics step of 1/60 s simulated time costs
+  at most 8 ms of GPU at its PEAK, in WebGPU in Chrome.** Physics runs at 60 steps a second;
+  half the GPU stays free for graphics.
+  - The peak counts, not the median or the average: judge the worst step.
+  - The verdict is the Chrome number. Iterate on native Metal or on CUDA (Modal) where that is
+    faster, since all three backends must be supported, then confirm in Chrome.
+  - Measure it with `engine/tools/webgpu-profile/peak-gate.sh` (max and p99 per scenario
+    against 8 ms; a single run's max is noisy, so repeat it). Skill:
+    `analyzing-performance-scaling`, "The verdict is Chrome's peak".
+  - Stepping more often with smaller steps (120 steps a second of 17 substeps) does not meet
+    it: that halves a step's duration, not the work per simulated second.
+  - **It holds with self-collision enabled** (owner, 2026-12-01): every vehicle scenario is
+    measured with the cars' self-collision on, and turning it off is never a way to meet
+    the target. A run with it off is a bound for analysis, labelled as one.
+  - **Measure on Modal, and never block** (owner, 2026-12-01): A/B timing, per-kernel
+    profiles and bit-for-bit proofs run on CUDA on Modal, in parallel containers, so runs
+    do not share a GPU or queue. This Mac's GPU is for what Modal cannot do (states only
+    wgpu can make, the final Chrome number): queue those in the background with a bound
+    and keep working on something else; never idle on a lock or a wait.
+  - Say which configuration a number is for. The pages ship with surface contact off and the
+    ring with sleep on; full fidelity (surface contact on) is tracked beside it.
 - Node: the repo pins its version in `.nvmrc`. Run `nvm use` (or rely on an
   nvm `cd` hook) before any `node`/`npm` command.
 - Never make tests, builds or runtime code depend on `inspiration/`: it is

@@ -1,0 +1,349 @@
+{
+ "target_ms": 8,
+ "note": "Chrome on an M3 Max, release web build: GPU ms for one physics step of 1/60 s simulated. Vehicle rows use the generated sedan with surface contact off (the pages' default). Bars after the baseline are with that change's switch ON. A change counts as done only when it is on by default in its PR ('finishing' = proven, ladder being completed); main is unchanged until those PRs merge. A missing bar means that row was not measured at that milestone.",
+ "scenarios": [
+  "Ring 110k + car, as shipped (sleep on)",
+  "Ring 110k + car, every brick awake",
+  "Lab mountain, 8 cars",
+  "Lab mountain, 20 cars",
+  "Lab mountain, 32 cars",
+  "Derby, 8 cars",
+  "Derby, 32 cars"
+ ],
+ "milestones": [
+  {
+   "name": "Baseline",
+   "when": "2026-12-01",
+   "what": "main, first Chrome peak gate",
+   "rows": [
+    [
+     6.3,
+     7.96
+    ],
+    [
+     17.2,
+     18.6
+    ],
+    [
+     13.72,
+     23.3
+    ],
+    [
+     25.98,
+     51.7
+    ],
+    [
+     33.09,
+     69.9
+    ],
+    [
+     18.09,
+     26.8
+    ],
+    [
+     28.58,
+     39.2
+    ]
+   ]
+  },
+  {
+   "name": "Levels fix",
+   "when": "2026-12-01",
+   "what": "levels-once for cars with contact offsets (flag on)",
+   "rows": [
+    null,
+    null,
+    [
+     13.56,
+     21.0
+    ],
+    [
+     26.03,
+     36.7
+    ],
+    [
+     36.45,
+     50.6
+    ],
+    [
+     15.49,
+     18.7
+    ],
+    [
+     23.76,
+     30.5
+    ]
+   ]
+  },
+  {
+   "name": "Levels kernel restructured",
+   "when": "2026-12-01",
+   "what": "same flag; kernel under the compile cap (PR #176)",
+   "rows": [
+    null,
+    null,
+    [
+     13.67,
+     20.6
+    ],
+    [
+     25.93,
+     36.7
+    ],
+    [
+     35.55,
+     50.5
+    ],
+    null,
+    null
+   ]
+  },
+  {
+   "name": "Host fixes",
+   "when": "2026-12-01",
+   "what": "warm-hash sizing and world.poll (PR #175)",
+   "rows": [
+    [
+     6.9,
+     8.17
+    ],
+    [
+     16.93,
+     18.67
+    ],
+    null,
+    null,
+    null,
+    null,
+    null
+   ]
+  },
+  {
+   "name": "Same-run baseline (bit-exact)",
+   "when": "2026-12-01",
+   "what": "bit-exact results on, so off and on simulate the same pile",
+   "rows": [
+    null,
+    null,
+    null,
+    [
+     31.47,
+     52.2
+    ],
+    [
+     39.1,
+     75.7
+    ],
+    null,
+    null
+   ]
+  },
+  {
+   "name": "Levels fix, same run (bit-exact)",
+   "when": "2026-12-01",
+   "what": "the valid A/B of the levels fix in Chrome",
+   "rows": [
+    null,
+    null,
+    null,
+    [
+     27.55,
+     37.4
+    ],
+    [
+     32.72,
+     51.6
+    ],
+    null,
+    null
+   ]
+  }
+ ],
+ "ring_runs": {
+  "label": "Ring as shipped: all eight runs (two builds, a busy machine)",
+  "median": [
+   6.2,
+   6.3,
+   6.35,
+   6.23,
+   7.07,
+   6.82,
+   7.03,
+   6.86
+  ],
+  "max": [
+   7.93,
+   7.83,
+   7.96,
+   7.78,
+   8.32,
+   8.49,
+   8.04,
+   7.99
+  ]
+ },
+ "ledger": [
+  [
+   "300 ms steps in the 20-car mountain (pair-list overflow fallback)",
+   "kept",
+   "PR #176; on by default (bug fix)",
+   "Late-mountain state 356 → 42 ms a frame (Metal), 573 → 79 (CUDA), bit for bit; 28 s run p99 292 → 43 ms. Not yet measured in Chrome: the gate's window ends before it"
+  ],
+  [
+   "Levels-once for cars with contact offsets",
+   "finishing",
+   "PR #176; ladder being completed, then on by default",
+   "32-car pile 57.4 → 36.9 ms (Mac), 103 → 75 (CUDA). Chrome, same run both sides: 20 cars median 31.5 → 27.5, max 52 → 37; 32 cars median 39.1 → 32.7, max 76 → 52. The earlier '+2 ms median' compared two different piles"
+  ],
+  [
+   "Levels kernel restructured",
+   "kept",
+   "PR #176",
+   "Chrome cold compile 9.5–10.4 → 8.6–9.1 s per module; results unchanged"
+  ],
+  [
+   "Warm-start hash sized by manifolds",
+   "kept",
+   "PR #175",
+   "Ring with every brick awake no longer dies near step 925"
+  ],
+  [
+   "world.poll without per-brick move events",
+   "kept",
+   "PR #175",
+   "JS per frame 2.96 → 2.07 ms on the awake ring"
+  ],
+  [
+   "Chrome peak gate, CUDA sweep, scaling sweeps",
+   "kept",
+   "PR #174",
+   "The measurements behind every number here"
+  ],
+  [
+   "Solo kernel for lone cars (unsplit hosts)",
+   "finishing",
+   "PR #173; Opus agent: full ladder, CUDA timing, then on by default",
+   "64 cars apart 1.99 → 1.45 ms on native Metal (−27 %)"
+  ],
+  [
+   "Per-dispatch timing inside Chrome",
+   "kept",
+   "PR #176",
+   "WebWorld.explicitProfileAb: both sides from one held state; levels dispatch 9.2 → 6.5 ms at t 6 with the fix"
+  ],
+  [
+   "Surface-contact vehicle cull",
+   "finishing",
+   "Opus agent: full ladder, pair path, browser bug F11, then on by default",
+   "1 car with surface contact 5.94 → 4.75 ms; no effect on the gate (pages run surface contact off)"
+  ],
+  [
+   "Surface launches merged (11 → 9)",
+   "finishing",
+   "re-measured on top of the cull: on by default or closed",
+   "−0.3 ms a frame; removing a launch saves about 4 µs"
+  ],
+  [
+   "Self-collision near list and cheap tests",
+   "finishing",
+   "Opus agent; on by default on its branch, ladder incomplete",
+   "Bit for bit on 14 rows on CUDA, every row faster (−0.2 to −3.8 %). Kept only if the full ladder and the Chrome gate pass and the inline budget holds; else removed"
+  ],
+  [
+   "Members' steps on the wide passes",
+   "closed",
+   "bit for bit, slower",
+   "Piles +4 to +9 % on the Mac"
+  ],
+  [
+   "Levels across the GPU",
+   "closed",
+   "bit for bit, slower",
+   "32-car pile +78 to +139 %"
+  ],
+  [
+   "Rigid colour tail fused",
+   "closed",
+   "no gain",
+   "Each small colour costs one body's solve latency, not a launch"
+  ],
+  [
+   "Per-car step rebuilt to the reference layout",
+   "closed",
+   "study",
+   "No lossless multiple on WebGPU; already slower in WGSL (#139)"
+  ],
+  [
+   "Resting-contact store",
+   "closed",
+   "design",
+   "The product path already keeps no rows for pairs at rest"
+  ],
+  [
+   "Vehicle sleep in the lab scenarios",
+   "closed",
+   "measured, no gain",
+   "No car falls asleep in the gate's 28 s window (mountain 8/20/32, derby 32); Chrome medians and peaks unchanged. A sleeping car costs ~0.002 ms a frame where cars do rest"
+  ],
+  [
+   "Car-against-car tests: walk by occupancy grid; rigid reference for kept lists",
+   "closed",
+   "bit for bit, slower",
+   "Walk restricted by a grid: 32-car pile +13 to +18 %. Rigid reference: 8-car pile +25.6 %. Kept candidates past 8 partners: 32 cars apart −11.6 %, piles +1 to +3 % (carried into the hoisted build)"
+  ],
+  [
+   "Kept self-collision pair list on every path (not only the lab's)",
+   "running",
+   "Opus agent (second); blocked on a path mismatch",
+   "Lossless gain measured: 8 parked cars 7.63 → 6.76 ms, 20 cars 12.68 → 9.77 (Mac); wall 10.66 → 5.39 (CUDA). Blocked: on CUDA's coupled rows (wall, bricks, rocks) the default path records self-collision hits on the first substep and the list path and the per-vehicle kernel record none. Which side is wrong is open until the CPU reference decides"
+  ],
+  [
+   "Detection hoisted out of the substep loop",
+   "running",
+   "bounded and designed; Opus agent building car-against-car first",
+   "Time-only bound on CUDA: 8-car pile 21.7 → 14.9 ms (1.45×), 20-car mountain 70.7 → 41.8 (1.69×), 32-car pile 103 → 69 (1.49×). Below the 2.5× first estimated: a list needs ~5 rebuilds a frame at the peak"
+  ],
+  [
+   "First-load peaks; gate checks self-collision and late moments",
+   "running",
+   "Opus agent",
+   "First 8 s: 12–85 ms steps while pipelines compile and the scene settles"
+  ],
+  [
+   "Rigid step with every body awake (in-place rows, Chrome code shape, bookkeeping)",
+   "running",
+   "Opus agent",
+   "110k awake: 10.6–12.6 ms in Chrome, about 3–4× its memory floor"
+  ],
+  [
+   "Contact resolution order options (results change: owner decision)",
+   "running",
+   "Opus agent",
+   "Colour order / simultaneous / bounded depth, measured with physics guards; not adopted"
+  ],
+  [
+   "Car's own step as a minimal-depth pipeline (independent phases side by side)",
+   "closed",
+   "bounded on CUDA and the Mac; nothing built",
+   "The step has 16–20 phases where 7–10 would do, but a phase boundary costs under 1 µs: at most 3–11 % from restructuring. The cost is the work inside the phases"
+  ],
+  [
+   "Ghost collision triangles: torn-off parts drag live triangles up to 363 m",
+   "running",
+   "Opus agent; generator fix",
+   "The cause of the overflow; inflates contact work in every long mountain run"
+  ],
+  [
+   "Contact offsets computed once per triangle, not per node",
+   "running",
+   "Opus agent",
+   "18 µs a substep on the Mac, 29 on CUDA: 4–5 % of the 8-car pile; same arithmetic in the same order"
+  ],
+  [
+   "Self-collision inside a pile: what it costs and why",
+   "running",
+   "Opus agent; measurement",
+   "Skipping it (time only) takes the 8-car pile from 13.99 to 10.33 ms on the Mac: 26 % of the frame, the largest single item in a car's own work"
+  ]
+ ]
+}
