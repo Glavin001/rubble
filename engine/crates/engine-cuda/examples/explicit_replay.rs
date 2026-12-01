@@ -269,7 +269,9 @@ fn profile(
     on(x)?;
     x.frame(steps)?;
     x.wait()?;
+    // (The snapshot holds the planner's words, the switch among them: set again after each restore.)
     x.restore(snap)?;
+    on(x)?;
     let (l0, b0, s0) = (x.launches, x.bank_writes, x.args_syncs);
     x.enable_frame_timing(N as u32);
     let mut wall = Vec::with_capacity(N);
@@ -284,6 +286,7 @@ fn profile(
     let per = |a: u64, b: u64| (a - b) as f64 / N as f64;
     let (launches, banks, syncs) = (per(x.launches, l0), per(x.bank_writes, b0), per(x.args_syncs, s0));
     x.restore(snap)?;
+    on(x)?;
     x.set_phase_timing(true);
     for _ in 0..N {
         x.frame(steps)?;
