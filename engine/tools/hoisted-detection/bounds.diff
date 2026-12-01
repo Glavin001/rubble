@@ -1,0 +1,214 @@
+diff --git a/engine/crates/engine-exec/src/explicit_plan/schedule.rs b/engine/crates/engine-exec/src/explicit_plan/schedule.rs
+index 09090d540..e94146f3a 100644
+--- a/engine/crates/engine-exec/src/explicit_plan/schedule.rs
++++ b/engine/crates/engine-exec/src/explicit_plan/schedule.rs
+@@ -823,6 +823,28 @@ pub fn list_groups(planner: &FramePlanner, sw: &Switches, nv: u32) -> u32 {
+     }
+ }
+ 
++/// Measurement only, TIME-ONLY bounds (`docs/hoisted-detection.md`): `RUBBLE_HOIST_BOUND=MASK`
++/// (unset or 0: off). Results differ with any bit set; never report them as results.
++/// 1: car-against-car detection (the fleet front: scans, owners' parts, triangles and
++/// points, grids, sorted copy, prefixes, walk, throttles) on each frame's substep 0 only;
++/// substeps 1.. test substep 0's listed pairs (the pairs dispatch, its arguments and the
++/// owners' counts kept by the kernels' `hoistKeepFleet`) and run the levels. Needs
++/// [`super::PERF_FLEET_KEEP`] off. 2: self-collision's list built on substep 0 and reused
++/// on every later substep (the kernels' `hoistSelf`), the walk dispatches of substeps 1..
++/// dropped. 4: the groups' levels skipped (`hoistNoLevels`: the dispatch and its owners'
++/// end kept, the hits not applied): an upper bound for an order-free application.
++pub fn hoist_bound() -> u32 {
++    static B: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
++    *B.get_or_init(|| std::env::var("RUBBLE_HOIST_BOUND").ok().and_then(|v| v.parse().ok()).unwrap_or(0))
++}
++
++/// [`hoist_bound`]'s bits in the kernels' ablate word (the explicit_beams_pieces.slang
++/// `hoist*` helpers).
++pub fn hoist_ablate_bits() -> u32 {
++    let b = hoist_bound();
++    (if b & 1 != 0 { 0x8000_0000 } else { 0 }) | (if b & 2 != 0 { 0x4000_0000 } else { 0 }) | (if b & 4 != 0 { 0x2000_0000 } else { 0 })
++}
++
+ /// The split group path's dispatches of a frame of `steps` steps, in order (with
+ /// self-collision split and contact, every vehicle's step, the walk and the pairs in
+ /// each substep).
+@@ -843,6 +865,7 @@ pub fn group_split_ops(planner: &FramePlanner, sw: &Switches, kind: &FrameKind,
+     let wheels = sw.wheels_bodies;
+     // Edge vehicle contact (the plan's W_EDGE): its pass after each step's groups' pass.
+     let edges = super::edge::edge_pass_on(planner);
++    let hoist = hoist_bound();
+     for s in 0..steps + u32::from(vv) {
+         if wheels && s < steps {
+             out.push(GroupOp::Wheels { copy: s });
+@@ -853,7 +876,9 @@ pub fn group_split_ops(planner: &FramePlanner, sw: &Switches, kind: &FrameKind,
+                 break;
+             }
+             let slot = u64::from(if s == 0 { 2 } else { s & 1 });
+-            out.push(GroupOp::SelfWalk { copy: s, offset: 12 * (3 + slot) });
++            if !(hoist & 2 != 0 && s >= 1) {
++                out.push(GroupOp::SelfWalk { copy: s, offset: 12 * (3 + slot) });
++            }
+             out.push(GroupOp::SelfPairs { copy: s, offset: 12 * slot });
+             if member_rest_on(planner, vv) {
+                 out.push(GroupOp::SelfRest { copy: steps + 2 + s });
+@@ -886,6 +911,10 @@ pub fn group_split_ops(planner: &FramePlanner, sw: &Switches, kind: &FrameKind,
+             // (PERF_KEEP_TRACK_REST: the tracking in the members' rest, the scans fused.)
+             let fuse = fleet & PERF_FLEET_FUSE != 0;
+             let keep = fleet & (PERF_FLEET_KEEP | PERF_KEEP_TRACK_REST) == PERF_FLEET_KEEP;
++            // (Measurement only, hoist_bound 1: substeps 1.. only the pairs' tests and the levels.)
++            let reuse = hoist & 1 != 0 && s >= 1;
++            assert!(hoist & 1 == 0 || fleet & PERF_FLEET_KEEP == 0, "RUBBLE_HOIST_BOUND=1 needs PERF_FLEET_KEEP off");
++            let at = out.len();
+             if !fuse || keep {
+                 out.push(GroupOp::Fleet { copy: c0, kernel: 0, args: FLEET_SCAN_ARGS, from: 0, part: 0 });
+             }
+@@ -908,6 +937,10 @@ pub fn group_split_ops(planner: &FramePlanner, sw: &Switches, kind: &FrameKind,
+                     out.push(GroupOp::Fleet { copy: cl, kernel: 3, args: FLEET_WALK_ARGS, from: 2, part: 9 });
+                 }
+             }
++            if reuse {
++                let tail: Vec<GroupOp> = out.split_off(at).into_iter().filter(|op| matches!(op, GroupOp::Fleet { part: 8, .. })).collect();
++                out.extend(tail);
++            }
+             // (Contact offsets on the levels-once module: only with PERF_LEVELS_ONCE_OFFSETS,
+             // edge::contact_flags.)
+             assert!(
+@@ -1076,6 +1109,16 @@ fn frame_with(planner: &mut FramePlanner, sw: &Switches, steps: u32) -> Frame {
+             put(base + 4 * slots + 2, SPLIT_LV | LV_END << 8 | slots);
+         }
+         super::continuous::copies(planner, sw, &kind, steps, &mut bytes);
++        // (Measurement only: hoist_bound's bits in every copy's ablate word.)
++        let hb = hoist_ablate_bits();
++        if hb != 0 {
++            let stride = PARAM_STRIDE as usize;
++            let at = 4 * W_ABLATE;
++            for k in 0..bytes.len() / stride {
++                let w = u32::from_le_bytes(bytes[stride * k + at..stride * k + at + 4].try_into().unwrap());
++                bytes[stride * k + at..stride * k + at + 4].copy_from_slice(&(w | hb).to_le_bytes());
++            }
++        }
+         bytes
+     } else {
+         let used = cmds
+diff --git a/engine/slang/kernels/explicit_beams_fleet.slang b/engine/slang/kernels/explicit_beams_fleet.slang
+index 648797842..aa9866cba 100644
+--- a/engine/slang/kernels/explicit_beams_fleet.slang
++++ b/engine/slang/kernels/explicit_beams_fleet.slang
+@@ -509,7 +509,13 @@ void flOwnerEnd(uint v)
+     gNext[flVehAt(2u, v)] = hits;
+     gNext[flVehAt(3u, v)] = uint(gAcc[own + FL_LISTED].load());
+     gNext[flVehAt(4u, v)] = uint(gAcc[own + FL_CANDS].load());
+-    for (uint w = 0u; w < FL_OWN; w++) gAcc[own + w].store(0);
++    // (Measurement only, time-only: hoistKeepFleet keeps what the listed pairs' test reads.)
++    bool keep = hoistKeepFleet();
++    for (uint w = 0u; w < FL_OWN; w++)
++    {
++        if (!keep || !(w == FL_OFFERED || w == FL_LISTED || w == FL_CANDS || w == FL_PAIRS || w == FL_FAST))
++            gAcc[own + w].store(0);
++    }
+ }
+ 
+ #include "explicit_beams_fleet_state.slang"
+diff --git a/engine/slang/kernels/explicit_beams_fleet_hitlat.slang b/engine/slang/kernels/explicit_beams_fleet_hitlat.slang
+index 903545533..9f46c4e51 100644
+--- a/engine/slang/kernels/explicit_beams_fleet_hitlat.slang
++++ b/engine/slang/kernels/explicit_beams_fleet_hitlat.slang
+@@ -121,6 +121,7 @@ bool fleetLevelsLatTry(uint k, uint off, uint parity, uint lane, uint tag)
+         }
+     }
+     open = splitUniform(lane, open);
++    if (hoistNoLevels()) open = 0u; // (measurement only, time-only)
+     if (open == 0u)
+     {
+         return true;  // (the caller runs fleetLevelsAny)
+diff --git a/engine/slang/kernels/explicit_beams_fleet_once.slang b/engine/slang/kernels/explicit_beams_fleet_once.slang
+index 93bd15054..7588e0ae8 100644
+--- a/engine/slang/kernels/explicit_beams_fleet_once.slang
++++ b/engine/slang/kernels/explicit_beams_fleet_once.slang
+@@ -634,5 +634,13 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
+ }
+ void fleetLevelsOnce(uint k, uint off, uint parity, uint lane, uint tag)
+ {
++    // (Measurement only, time-only: hoistNoLevels, the hits not applied.)
++    if (hoistNoLevels())
++    {
++        sync();
++        for (uint m = lane, mStop = EB_END(1033, m, k, LANES); m < mStop; m += LANES) flOwnerEnd(vvMember(off, m));
++        flArgsZero(lane);
++        return;
++    }
+     if (fleetLevelsOnceTry(k, off, parity, lane, tag)) fleetLevelsAny(k, off, parity, lane, tag);
+ }
+diff --git a/engine/slang/kernels/explicit_beams_fleet_state.slang b/engine/slang/kernels/explicit_beams_fleet_state.slang
+index 505a95af8..2858ed619 100644
+--- a/engine/slang/kernels/explicit_beams_fleet_state.slang
++++ b/engine/slang/kernels/explicit_beams_fleet_state.slang
+@@ -111,6 +111,7 @@ void fleetGroupLevels(uint k, uint off, uint runOff, uint points, uint parity, u
+         }
+     }
+     open = splitUniform(lane, open);
++    if (hoistNoLevels()) open = 0u; // (measurement only, time-only)
+     if (open != 0u)
+     {
+         if (lane == 0u)
+@@ -140,7 +141,7 @@ void fleetGroupLevels(uint k, uint off, uint runOff, uint points, uint parity, u
+ void flArgsZero(uint lane)
+ {
+ #ifdef EB_VV_GROUPS
+-    if (lane == 0u && (gP.perfFlags & PERF_FLEET_FRONT) != 0u)
++    if (lane == 0u && (gP.perfFlags & PERF_FLEET_FRONT) != 0u && !hoistKeepFleet())
+     {
+         gArgs[FL_ARGS_ELEMENTS] = 0u;
+         gArgs[FL_ARGS_GRIDS] = 0u;
+@@ -270,6 +271,7 @@ void fleetLevelsAny(uint k, uint off, uint parity, uint lane, uint tag)
+         }
+     }
+     open = splitUniform(lane, open);
++    if (hoistNoLevels()) open = 0u; // (measurement only, time-only)
+     if (open != 0u)
+     {
+         gFl = 2u;
+diff --git a/engine/slang/kernels/explicit_beams_pieces.slang b/engine/slang/kernels/explicit_beams_pieces.slang
+index 37e66c26d..c5d2b94b6 100644
+--- a/engine/slang/kernels/explicit_beams_pieces.slang
++++ b/engine/slang/kernels/explicit_beams_pieces.slang
+@@ -391,6 +391,7 @@ uint pairReuseDecide(uint v, uint grid, uint parity, float3 origin)
+ {
+     if (!pairReuseOn()) return 0u;
+     uint mode = 0u;
++    bool hoistValid = gsCount[GRID_BUCKETS + RU_VALID].load() != 0u;
+     uint streak = gsCount[GRID_BUCKETS + RU_STREAK].load();
+     if (grid != 0u && (streak & REUSE_BACKOFF_FLAG) != 0u)
+     {
+@@ -440,6 +441,14 @@ uint pairReuseDecide(uint v, uint grid, uint parity, float3 origin)
+         else
+             gsCount[GRID_BUCKETS + RU_STREAK].store(0u);
+     }
++    // (Measurement only, time-only: hoistSelf. Substep 0 builds, later substeps reuse a
++    // list valid before this decision, else the in-step walk.)
++    if (hoistSelf() && grid != 0u)
++    {
++        mode = gP.pad2 == 0u ? 1u : (hoistValid ? 2u : 0u);
++        gsCount[GRID_BUCKETS + RU_VALID].store(hoistValid ? 1u : 0u);
++        gsCount[GRID_BUCKETS + RU_STREAK].store(0u);
++    }
+     for (uint k = 0u; k < 8u; k++) gsCount[GRID_BUCKETS + k].store(0u);
+     piecesClear(v, mode);
+     if (mode == 2u) gsCount[GRID_BUCKETS + RU_STATS + 1u].add(1u);
+@@ -677,6 +686,17 @@ static const uint FL_RESET = 5u; // a partner approaches fast: its throttles res
+ static const uint FL_FIX = 6u; // … and that partner is a later vehicle (vvPassSmall's gsVvFix)
+ static const uint FL_FAST = 7u; // its fastest candidate's speed (float bits)
+ static const uint FL_CTL = 16u;
++// Measurement only, TIME-ONLY bounds (RUBBLE_HOIST_BOUND, explicit_plan::schedule::
++// hoist_bound; docs/hoisted-detection.md): bits of the ablate word, which otherwise only
++// EB_ABLATE builds read. Results differ with any of them set. 31: car-against-car
++// detection on a frame's first substep only (the owners' counts, the listed pairs and the
++// pairs' arguments kept through the levels' end until the frame's last substep); 30:
++// self-collision's list built on substep 0 and reused on every later one; 29: the
++// groups' levels skipped (hits not applied; the dispatch and its end kept).
++bool hoistFleet() { return (gP.ablate & 0x80000000u) != 0u; }
++bool hoistSelf() { return (gP.ablate & 0x40000000u) != 0u; }
++bool hoistNoLevels() { return (gP.ablate & 0x20000000u) != 0u; }
++bool hoistKeepFleet() { return hoistFleet() && (gP.pad2 & 0xFFFFu) + 1u < gP.steps; }
+ // The overflow word's values past the pair list's 1 (explicit_plan::contact_error).
+ static const int FL_ERR_RUN = 2;
+ static const int FL_ERR_HITS = 3;
