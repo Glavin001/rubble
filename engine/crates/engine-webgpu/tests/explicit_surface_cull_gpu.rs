@@ -6,7 +6,8 @@
 //! cull's prep launched, and whether the cull was on at the frame's last step
 //! (vehicle-perf-first-principles.md, the last section).
 //!
-//! * a lone car far from its wall slot and a static pole: culled on every frame;
+//! * a lone car far from its wall slot: culled on every frame; with a static pole far
+//!   off (a proxy: the pair path, which the cull leaves alone): not culled;
 //! * a lone car into a wall slot: culled while far, not culled once near, the wall met;
 //! * a lone car into a free pole: the pole pushed;
 //! * a lone car beside a slot parallel to its path, 1 cm and 10 cm from its side (the
@@ -156,27 +157,33 @@ fn compare(
 }
 
 /// A lone car at 10 m/s on the wide passes, with `boxes` as static slots and a pole of
-/// `mass` (0: static) at `pole_at` relative to its front centre. Returns (culled at
-/// each frame's end, the pole's speed, the car's mean speed along its heading).
-fn lone(label: &str, boxes: &dyn Fn(Vec3, Vec3) -> Vec<StaticBox>, pole_at: Vec3, mass: f32, frames: u32, steps: u32) -> Option<(Vec<bool>, f32, f32)> {
+/// `mass` (0: static) at `pole_at` relative to its front centre (`None`: no proxy; with
+/// one the pair path runs, which the cull leaves alone). Returns (culled at each frame's
+/// end, the pole's speed, the car's mean speed along its heading).
+fn lone(label: &str, boxes: &dyn Fn(Vec3, Vec3) -> Vec<StaticBox>, pole_at: Option<(Vec3, f32)>, frames: u32, steps: u32) -> Option<(Vec<bool>, f32, f32)> {
     let Ok((_, device, queue)) = default_device() else { return None };
     let mut car = sedan(Vec3::new(20.0, 0.0, -30.0), false, 10.0);
     let (lo, hi) = bounds(&car);
     car.boxes = boxes(lo, hi);
     let front = Vec3::new(0.5 * (lo.x + hi.x), 0.9, hi.z);
     let mut gpu = ExplicitBeamsGpu::with_coupling(&device, &queue, std::slice::from_ref(&car), Some(CAP));
-    let mut set = pole(front + pole_at, mass);
-    write_proxies(&gpu, &queue, 0, &set).unwrap();
+    let mut set = pole_at.map(|(at, mass)| pole(front + at, mass));
+    if let Some(set) = &set {
+        write_proxies(&gpu, &queue, 0, set).unwrap();
+    }
     gpu.set_coupling_on(true);
     gpu.set_self_split(true);
     gpu.set_wide_list(true);
     gpu.set_wide_fused(true);
     gpu.set_wide(true);
     let c = compare(label, &mut gpu, &device, &queue, frames, steps, &|g| g.is_wide());
-    read_proxies(&gpu, &device, &queue, 0, &mut set);
+    let pole_speed = set.as_mut().map_or(0.0, |set| {
+        read_proxies(&gpu, &device, &queue, 0, set);
+        set.bodies[0].vel.length()
+    });
     let v = gpu.velocities();
     let mean = v[0].iter().map(|x| x.z).sum::<f32>() / v[0].len() as f32;
-    Some((c.into_iter().map(|c| c[0]).collect(), set.bodies[0].vel.length(), mean))
+    Some((c.into_iter().map(|c| c[0]).collect(), pole_speed, mean))
 }
 
 /// A wall slot `ahead` m before the car's front, 4 m wide.
@@ -184,22 +191,27 @@ fn wall(ahead: f32) -> impl Fn(Vec3, Vec3) -> Vec<StaticBox> {
     move |lo, hi| vec![StaticBox::centered(Vec3::new(0.5 * (lo.x + hi.x), 1.0, hi.z + ahead + 0.5), Vec3::new(2.0, 1.0, 0.5))]
 }
 
-const FAR: Vec3 = Vec3::new(30.0, 0.0, 0.0);
-
 #[test]
 fn tiny_lone_car_culled_is_bit_for_bit() {
-    lone("tiny lone car", &wall(30.0), FAR, 0.0, 2, 4);
+    lone("tiny lone car", &wall(30.0), None, 2, 4);
 }
 
 #[test]
 fn lone_car_far_from_everything_is_culled_and_bit_for_bit() {
-    let Some((c, _, _)) = lone("lone car far from its slot and pole", &wall(30.0), FAR, 0.0, 8, 34) else { return };
+    let Some((c, _, _)) = lone("lone car far from its slot", &wall(30.0), None, 8, 34) else { return };
     assert!(c.iter().all(|&c| c), "not culled on every frame: {c:?}");
 }
 
 #[test]
+fn lone_car_with_a_far_static_pole_is_bit_for_bit() {
+    // A proxy turns the pair path on: the cull leaves the vehicle to it.
+    let Some((c, _, _)) = lone("lone car, a static pole 30 m off", &wall(30.0), Some((Vec3::new(30.0, 0.0, 0.0), 0.0)), 4, 34) else { return };
+    assert!(c.iter().all(|&c| !c), "culled with the pair path on: {c:?}");
+}
+
+#[test]
 fn lone_car_into_a_wall_culled_then_not_is_bit_for_bit() {
-    let Some((c, _, speed)) = lone("lone car into a wall 0.5 m ahead", &wall(0.5), FAR, 0.0, 12, 34) else { return };
+    let Some((c, _, speed)) = lone("lone car into a wall 0.5 m ahead", &wall(0.5), None, 12, 34) else { return };
     assert!(c[0], "not culled while far: {c:?}");
     assert!(c.iter().any(|&c| !c), "culled on every frame, the wall met: {c:?}");
     assert!(speed < 5.0, "the car did not meet the wall ({speed} m/s, from 10)");
@@ -207,7 +219,7 @@ fn lone_car_into_a_wall_culled_then_not_is_bit_for_bit() {
 
 #[test]
 fn lone_car_into_a_free_pole_is_bit_for_bit() {
-    let Some((_, pole_speed, _)) = lone("lone car into a free 60 kg pole", &wall(30.0), Vec3::new(0.4, 0.0, 0.3), 60.0, 12, 34) else { return };
+    let Some((_, pole_speed, _)) = lone("lone car into a free 60 kg pole", &wall(30.0), Some((Vec3::new(0.4, 0.0, 0.3), 60.0)), 12, 34) else { return };
     assert!(pole_speed > 0.1, "the pole was not pushed ({pole_speed} m/s)");
 }
 
@@ -219,9 +231,9 @@ fn beside(gap: f32) -> impl Fn(Vec3, Vec3) -> Vec<StaticBox> {
 #[test]
 fn lone_car_passing_near_a_slot_is_bit_for_bit() {
     // The band is 2.5 cm: within it the vehicle box meets the slot and nothing is culled.
-    let Some((c, _, _)) = lone("lone car 1 cm beside a slot", &beside(0.01), FAR, 0.0, 6, 34) else { return };
+    let Some((c, _, _)) = lone("lone car 1 cm beside a slot", &beside(0.01), None, 6, 34) else { return };
     assert!(c.iter().all(|&c| !c), "culled within the band: {c:?}");
-    let Some((c, _, _)) = lone("lone car 10 cm beside a slot", &beside(0.10), FAR, 0.0, 6, 34) else { return };
+    let Some((c, _, _)) = lone("lone car 10 cm beside a slot", &beside(0.10), None, 6, 34) else { return };
     assert!(c[0], "not culled past the band: {c:?}");
 }
 
