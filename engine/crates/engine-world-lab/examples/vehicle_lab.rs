@@ -1237,6 +1237,9 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
         // (The fixture's records hold the thresholds it was saved with: this run's.)
         x.set_sleep_config(options(&script).vehicle_sleep_cfg);
         x.wait();
+        if std::env::var("TRI_SPAN_DIAG").is_ok() {
+            tri_span_diag(&template, &x.positions(), &x.beams());
+        }
         lab.bench.t = t;
         // (AB_PRE=k: k frames of 34 steps with the run's own flags first, the A/B from the
         // state after them: a fixture's first differing frame found, then checked alone.)
@@ -3026,6 +3029,11 @@ fn main() -> anyhow::Result<()> {
         template.triangles.len(),
         template.nodes.iter().map(|n| n.mass).sum::<f32>()
     );
+    // `--beams I,J,…`: those beams of the template, then exit (no GPU).
+    if let Some(list) = arg("--beams") {
+        print_beams(&template, &list);
+        return Ok(());
+    }
     // `--node-masses I,J,…`: those nodes' masses and the car's mass distribution (kg), then
     // exit (no GPU).
     if let Some(list) = arg("--node-masses") {

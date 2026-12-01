@@ -177,17 +177,22 @@ void fleetPlan(uint lane, uint word)
         return;
     }
     // After the walk: the listed pairs' prefix and the pairs' threads (an owner past its
-    // list's room tests its listed triangles inline there, a thread each).
+    // list's room tests its listed triangles inline there, each in `parts` threads as the
+    // walk splits them: flWalkOver).
     flPrefix(2u, FL_PAIRS, lane);
     if (lane == 0u)
     {
-        uint over = 0u;
+        uint overListed = 0u;
         for (uint v = 0u, vStop = EB_END(385, v, nv, 1u); v < vStop; v++)
         {
-            if (uint(gAcc[flOwn(v) + FL_PAIRS].load()) > TRI_PAIR_CAP) over = 1u;
+            if (uint(gAcc[flOwn(v) + FL_PAIRS].load()) > TRI_PAIR_CAP) overListed += gNext[flPrefixAt(1u, v + 1u)] - gNext[flPrefixAt(1u, v)];
         }
-        gNext[flCtlNext(1u)] = over;
-        gArgs2[FL_ARGS2_PAIRS] = flWorkgroups(max(gNext[flPrefixAt(2u, nv)], over != 0u ? gNext[flPrefixAt(1u, nv)] : 0u));
+        // (0: no owner past its room. A torn panel's triangle stretched hundreds of metres
+        // across a pile lists thousands of pairs: one thread a triangle was its owner's
+        // every candidate in a chain, 7.6 ms a pass, mountain20-spikes.md.)
+        uint parts = overListed != 0u ? clamp(FL_WALK_THREADS / overListed, 1u, 64u) : 0u;
+        gNext[flCtlNext(1u)] = parts;
+        gArgs2[FL_ARGS2_PAIRS] = flWorkgroups(max(gNext[flPrefixAt(2u, nv)], overListed * parts));
         gArgs2[FL_ARGS2_PAIRS + 1u] = 1u;
         gArgs2[FL_ARGS2_PAIRS + 2u] = 1u;
     }
@@ -286,10 +291,24 @@ void fleetWideTests(uint g, uint lane, uint word)
         uint va = flFind(2u, tid);
         flPairTest(va, tid - gNext[flPrefixAt(2u, va)]);
     }
-    if (gNext[flCtlNext(1u)] != 0u && tid < listed)
+    uint parts = gNext[flCtlNext(1u)];
+    if (parts != 0u)
     {
-        uint va = flFind(1u, tid);
-        if (uint(gAcc[flOwn(va) + FL_PAIRS].load()) > TRI_PAIR_CAP) flWalkInline(va, tid - gNext[flPrefixAt(1u, va)], 0u, 1u);
+        // Thread tid of the owners past their room's listed triangles, `parts` a triangle
+        // (in vehicle order): the same (triangle, candidate) tests as one thread a
+        // triangle, the cells or candidates split as the walk's parts split them.
+        uint j = tid;
+        for (uint v = 0u, vStop = EB_END(1201, v, nv, 1u); v < vStop; v++)
+        {
+            if (uint(gAcc[flOwn(v) + FL_PAIRS].load()) <= TRI_PAIR_CAP) continue;
+            uint n = (gNext[flPrefixAt(1u, v + 1u)] - gNext[flPrefixAt(1u, v)]) * parts;
+            if (j < n)
+            {
+                flWalkInline(v, j / parts, j % parts, parts);
+                break;
+            }
+            j -= n;
+        }
     }
 }
 #endif
