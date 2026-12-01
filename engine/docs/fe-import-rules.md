@@ -2271,3 +2271,16 @@ Tests (`fe_import_frame`, points of our own): a frame's count grows by exactly t
 mounts left out, a unibody's never, a seed within a beam's least length of one placed is no
 shortage; an image on the surface or within 5 cm keeps its mirror, 0.12 m past the surface's end
 it moves onto it, is not placed where a node stands or with no surface in reach.
+
+**The Rogue, measured the same day (nothing changed).** Its body's 126 structure nodes are all
+seeds and none is spare (`FE_NODE_USE=1`): 23 bumper bolts, 49 lump mounts (seat 11, rear seat
+legs 8, front subframe support 8, tank 6, engine 6, rear subframe 6, battery 4), 16 hinges and
+latches, 8 hub links, 30 on members. More surface nodes do not clear C1: with every switch and
+the light lumps riding (`FE_LIGHT_LUMPS=1`), 44, 48, 52 and 56 more leave C1 at 0.158-0.164 m
+(max 0.256) while the edge falls under C9's 0.36 m from 44 on. The surface the skin does not
+reach is the same at every count: the rear quarters (x +-1.05, y 1.05, z -2.55 to -2.85, up to
+0.45 m), the roof's rear edge, the front fenders ahead of the doors, and the front doors' lower
+front corners (0.29 m); the body's patch reports two openings and 2.39 m2 of stand-ins on
+6.17 m2. So the Rogue's C1 and C9 are the patch mesher's on a tall body, as the Silverado
+bed's is on an open box: one piece of work, not a count. N9 (0.222-0.231 against 0.22) is the
+count: its body is at N5's floor (620 kg at 4.0 kg a node is 155; 157 placed, N2 allows 165).
