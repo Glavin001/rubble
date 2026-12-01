@@ -55,7 +55,7 @@ bit-exact on). GPU ms per 60 Hz frame (34 solver steps):
 |---|---|---|---|
 | drive: one car, flat, 60 km/h | 3.34 | 3.89 | Mac: one wide kernel, 175 dispatches a frame. CUDA: self-collision list 26 %, wide step 17 %, self pairs 14 % |
 | bricks: one car into 60 bricks | 3.79 | 4.45 | the same shape as drive |
-| pile8: 8 cars piling up | 13.64 | 21.57 | **self-collision dominates on both**: Mac self step 42 % plus members' hits 15 %; CUDA `selfsplit_member_vv` 58 % (12.6 ms) |
+| pile8: 8 cars piling up | 13.64 | 21.57 | **the cars' own step dominates on both**: Mac `explicit self step` 42 % (each car's whole step in the self-collision split mode, not the self-collision tests), self-collision tests 24 % (members' hits, pairs, walk), car-against-car tests 19 %; CUDA `selfsplit_member_vv` (the same car step) 58 % (12.6 ms) |
 
 How to run it: `--make ROW`, then `matrix.py --make-portable ROW` (without the GPU-lock
 wrapper: `vehicle_lab` takes the lock itself), then `PROFILE_SPLIT=1 run.sh --cuda perf=0
