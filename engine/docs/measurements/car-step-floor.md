@@ -513,7 +513,7 @@ eight `selfsplit_pairs` modules (§7.6).
 
 ## 8. The kept pair list on the engine's default path, and the coupled-row mismatch (2026-12-01; resolved)
 
-**State: the kept list is on by default (`schedule::wide_list_default`; `RUBBLE_WIDE_LIST=0`
+**State: the kept list is on by default (`perf_bits::wide_list_default`; `RUBBLE_WIDE_LIST=0`
 off).** The coupled-row mismatch was a CUDA-only miscompile, now fixed (§8.1).
 
 Measured before the fix:
@@ -560,6 +560,18 @@ a prelude in another form fails the build. **What changes: CUDA (engine-cuda, Mo
 on every path but the wide walk wherever a triangle was hit at a recent step;** no other
 host's results change.
 
+**Do not compare CUDA timings across the fix (commit 44ef6aae6).** Every CUDA measurement
+before it ran with too little self-collision work wherever a car had self contact: the frame
+kernel (solo, contact and big-group modules), the kept pair list (wide passes and self split:
+the scenario matrix's own path, since its fixtures carry the lab's schedule), the split group
+path's members' tests, the early pairs, the grid list and the hit roles all skipped every
+triangle hit at a recent step. Only the wide walk without the list was right. That covers every
+CUDA crash or contact row (wall, bricks, rocks, pile2/8/32, headon, side, barrier, clash8,
+mountain20, derby20 and their `_peak`/`_late` variants) in every CUDA matrix, two-build A/B,
+`COUNTERS` profile and Modal baseline before 2026-12-01 evening; drive, tumble and truss had no
+self contact at their fixtures' moments and are comparable. The fix's own cost on the contact
+rows (two builds, same container): §8.1a.
+
 Evidence after the fix (T4, `ENGINE_CUDA_FMAD=0`):
 - `run.sh --cuda wnl wall bricks rocks drive pile2 headon`: PASS, 6 rows bit for bit (was FAIL
   on wall, bricks, rocks). `wl`: PASS.
@@ -568,6 +580,25 @@ Evidence after the fix (T4, `ENGINE_CUDA_FMAD=0`):
   kernel, the wide walk and the wide passes with the list, every state word the same: PASS
   (36 frames end with self hits; up to 39 triangles hit at a frame's start).
 - `engine-slang-build` unit test `asint_is_signed_on_cuda`.
+
+### 8.1a The fix's own cost on CUDA (restating the CUDA baselines)
+
+Two builds in one container (`ALLOW_DIFF=1 PROCS=3 run.sh --cuda --base 88f5b66ff --head
+44ef6aae6`, T4, default floats; the base the tree just before the fix, the head the fix alone),
+ms a frame of 34 steps, the matrix's own schedule (the fixtures' lab path):
+
+| row | before (base) | after (head) | delta | end state |
+|---|---|---|---|---|
+| pile8 | 21.876 | 21.859 | −0.1 % | the same (no triangle hit recently at this moment) |
+| pile32 | 102.892 | 102.799 | −0.1 % | differs |
+| headon | 13.630 | 14.439 | **+5.9 %** | differs |
+| side | 15.638 | 16.559 | **+5.9 %** | differs |
+| wall | 4.346 | 5.074 | **+16.8 %** | differs |
+| bricks | 4.594 | 4.820 | +4.9 % | differs |
+| rocks | 4.166 | 4.729 | **+13.5 %** | differs |
+
+The "after" column is the self-collision work these rows always should have done: restate
+today's CUDA baselines for crash rows from after the fix.
 
 ### 8.2 The kept list on by default
 
@@ -585,32 +616,32 @@ the test would have caught the miscompile. The Mac's wgpu `run.sh wnl wall brick
 (before the fix, which touches no wgpu code): PASS, every row bit for bit (0.000 mm): the
 mismatch never existed on wgpu.
 
-### 8.3 `PERF_SELF_BY_TRIANGLE` on by default; its bit moved
+### 8.3 `PERF_SELF_BY_TRIANGLE`: removed
 
-After merging `claude/vehicle-architecture`, `PERF_SELF_BY_TRIANGLE` (host bit 28) collided with
-`PERF_LEVELS_ONCE_OFFSETS`. It is now host bit 31, carried as bit 29 of the word after
-`W_BEAM_ORDER` (`explicit_plan/perf_bits.rs`: `pad_of`, `flags_of_pad`; the kernel's
-`selfByTriOn` unchanged; the layout `claude/fleet-tests-scale`'s `keep_pile.rs` expects: walk box
-bit 30, keep pile bit 28, `EB_A2` bits 0..13, the tests' bit 31). `PERF_ALL` and a compile-time
-assert hold every single-bit `PERF_*` switch disjoint (`perf_consts_listed` checks the list is
-complete); `fleet_flags` strips every pad switch from the split copies' word (bits 27..31 there
-are level slots).
+After merging `claude/vehicle-architecture` its host bit (28) collided with
+`PERF_LEVELS_ONCE_OFFSETS`; `explicit_plan/perf_bits.rs` now holds `PERF_ALL` and a
+compile-time assert that no two `PERF_*` switches share a bit (`perf_consts_listed` checks the
+list is complete), and the pad word's layout (`pad_of`, `flags_of_pad`).
 
-The CUDA matrix judged it (merged tree, T4, `ENGINE_CUDA_FMAD=0`, `run.sh --cuda selftri`, twice,
-the second `ROUNDS=3`): PASS, 12 rows bit for bit; drive −1.6 / −2.5 %, tumble −2.7 / −2.5 %, the
-other vehicle rows −0.4 to −1.8 %, truss (no vehicle) +0.2 / 0.0 %. By the rule (≥ 2 % on a row,
-none slower) it is **on by default** (`perf_flags_default`; `RUBBLE_SELF_BY_TRIANGLE=0` off; the
-lab page's "self pairs, cheap tests first" checkbox starts checked).
+Judged on CUDA (merged tree, `run.sh --cuda selftri`): the version with two `triangleHit` call
+sites in `pairCheapKeep` gained 2.5 % on drive and tumble twice, but put the eight
+`explicit_beams_selfsplit_pairs*` modules at 5384 / 5430 inlined lines against the budget's
+5359 / 5409, and budgets are not raised. With one call site (a two-pass loop: 5242 / 5288 lines)
+it no longer gained: drive −0.6 / +2.5 %, tumble +0.4 / +0.5 %, pile8 −1.4 / −1.5 %, no row 2 %
+faster in either run. **So it is removed** (its kernel code, switch, lab checkbox, A/B name and
+`self_by_triangle_gpu.rs`); the kernels are the architecture branch's byte for byte. The CPU
+census of the cheap tests (`vehicle_lab --self-census`, a measurement) stays.
 
-Not run for the two defaults: Chrome's bit-for-bit A/B on the lab page and
-`explicit-wgsl-check.mjs` (no web build in this worktree; no kernel source changed on this
-branch since the last check), `perf-verify.sh`, `engine-metal` parity, the 40 s whole runs.
-Queued on the Mac: `engine-webgpu` `self_by_triangle_gpu` and `wide_list_default_gpu`
-(`engine/out/logs/mac-selftri-widelist-tests.log`), the ring page's Chrome gate
-(`engine/out/logs/ring-gate.log`).
-
-After the merge and both defaults (T4, `ENGINE_CUDA_FMAD=0`): `run.sh --cuda widelist` PASS, 12
+After the merge and the kept-list default (T4, `ENGINE_CUDA_FMAD=0`): `run.sh --cuda widelist` PASS, 12
 rows bit for bit (drive −42 %, tumble −53 %, wall −44 %, bricks −42 %, rocks −52 %, the rest
 ±0.1 %); `run.sh --cuda wnl` 12 rows bit for bit (its verdict flags truss, a frame with no vehicle,
 as slower on the wide passes than on the frame kernel, 1.06 against 0.51 ms: not a default this
 branch changes, the wide passes were already the default); `self_collision_paths` PASS.
+
+Final tree (limits equal to `claude/vehicle-architecture`'s, kernels byte for byte its own; T4,
+`ENGINE_CUDA_FMAD=0`): `run.sh --cuda widelist` on 19 rows (the 12 defaults, apart8, clash8,
+mountain20_t2/t7/t12, derby20_t2/t5): PASS, all bit for bit, none slower (the one-car rows
+−42 to −53 %, apart8 −16 %, the rest ±0.1 %); `run.sh --cuda wnl` on wall, bricks, rocks,
+headon, side, clash8, pile8, pile32, barrier: PASS, all bit for bit; `self_collision_paths`
+PASS. `check.py`, `compile_cost.py --check`, `--dup-check`, `inline_budget.py`: ok with
+`git diff origin/claude/vehicle-architecture -- engine/tools/build-time/` empty.
