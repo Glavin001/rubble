@@ -5,36 +5,29 @@
 #[allow(clippy::wildcard_imports)]
 use super::*;
 
-/// For [`FramePlanner::set_perf_flags`]'s callers (host bit 31); kept as bit 29 of the word after
-/// [`W_BEAM_ORDER`] (two bits down; [`pad_of`]): self-collision's listed pairs take the anti-clip rule's cheap tests first (the
-/// kernel's `pairCheapKeep`: tryContact's box, over the triangle near its plane, or crossed over the step,
-/// from the triangle's step records), and only the pairs they keep run the full tests. The same pairs tested
-/// and the same hits, so the same results bit for bit (car-step-floor.md §6). On by default (§8.3:
-/// the CUDA matrix 0.5-2.5 % faster on every vehicle row); `RUBBLE_SELF_BY_TRIANGLE=0` turns it off.
-pub const PERF_SELF_BY_TRIANGLE: u32 = 2147483648;
 /// The switches kept in the word after [`W_BEAM_ORDER`], not in the perf word (whose bits the
-/// split copies use up): [`PERF_FLEET_WALK_BOX`] one bit up (bit 30 there),
-/// [`PERF_SELF_BY_TRIANGLE`] two bits down (bit 29 there). That word's bits 0..13 are the
-/// second ablation mask (`EB_A2`), its bit 31 the tests' small-groups bit (`fleet_contact_gpu`).
-pub const PERF_PAD_FLAGS: u32 = PERF_FLEET_WALK_BOX | PERF_SELF_BY_TRIANGLE;
+/// split copies use up): [`PERF_FLEET_WALK_BOX`] one bit up (bit 30 there). That word's bits
+/// 0..13 are the second ablation mask (`EB_A2`), its bit 31 the tests' small-groups bit
+/// (`fleet_contact_gpu`).
+pub const PERF_PAD_FLAGS: u32 = PERF_FLEET_WALK_BOX;
 pub const PAD_MASK: u32 = pad_of(PERF_PAD_FLAGS);
 /// `flags`' [`PERF_PAD_FLAGS`] as the word after the beam order holds them.
 pub const fn pad_of(flags: u32) -> u32 {
-    (flags & PERF_FLEET_WALK_BOX) << 1 | (flags & PERF_SELF_BY_TRIANGLE) >> 2
+    (flags & PERF_FLEET_WALK_BOX) << 1
 }
 /// The [`PERF_PAD_FLAGS`] the word after the beam order `pad` holds.
 pub const fn flags_of_pad(pad: u32) -> u32 {
-    (pad >> 1) & PERF_FLEET_WALK_BOX | (pad << 2) & PERF_SELF_BY_TRIANGLE
+    (pad >> 1) & PERF_FLEET_WALK_BOX
 }
 /// Every single-bit `PERF_*` switch of the host's perf flags: no two share a bit (checked at
 /// compile time; `perf_consts_listed` holds the list complete against the sources).
-pub const PERF_ALL: [u32; 31] = [
+pub const PERF_ALL: [u32; 30] = [
     PERF_HIT_FB, PERF_DRIVE_AHEAD, PERF_LEVELS_ONCE, PERF_KEEP_TRACK_REST, PERF_WIDE_LIST, PERF_WIDE_FUSED,
     PERF_VV_STREAM, PERF_VV_BIG_GRID, PERF_MEMBER_LIST, PERF_VV_BEAM_SUM, PERF_HIT_ROLES, PERF_WIDE_GEO,
     PERF_FLEET_STATE, PERF_FLEET_FRONT, PERF_FLEET_ANY, PERF_FLEET_KEEP, PERF_FLEET_POST, PERF_AHEAD_APART,
     PERF_TYRE_AHEAD, PERF_FLEET_LEVELS, PERF_HITS_LOCAL, PERF_TYRE_EARLY, PERF_WHEELS_APART, PERF_FLEET_HITLAT,
     PERF_FLEET_FUSE, PERF_SELF_HITS_LOCAL, PERF_SPLIT_WHEELS_AHEAD, PERF_HIT_SLOT_MAP, PERF_LEVELS_ONCE_OFFSETS,
-    PERF_FLEET_WALK_BOX, PERF_SELF_BY_TRIANGLE,
+    PERF_FLEET_WALK_BOX,
 ];
 const _: () = {
     let mut i = 0;
@@ -48,7 +41,7 @@ const _: () = {
         i += 1;
     }
     // (The word after the beam order: its pad bits clear of the ablation mask and the tests' bit 31.)
-    assert!(PAD_MASK & (0x3FFF | 0x8000_0000) == 0 && PAD_MASK.count_ones() == 2);
+    assert!(PAD_MASK & (0x3FFF | 0x8000_0000) == 0 && PAD_MASK.count_ones() == 1);
 };
 
 /// The switches a host starts with: [`PERF_HIT_FB`] (bit for bit and faster natively and
@@ -64,11 +57,8 @@ const _: () = {
 /// `RUBBLE_PERF_FLAGS=<mask>` overrides (a measurement; 0: every switch off).
 
 pub fn perf_flags_default() -> u32 {
-    // (PERF_SELF_BY_TRIANGLE: on, car-step-floor.md §8.3; RUBBLE_SELF_BY_TRIANGLE=0 off.)
-    let off = if std::env::var("RUBBLE_SELF_BY_TRIANGLE").as_deref() == Ok("0") { PERF_SELF_BY_TRIANGLE } else { 0 };
-    !off & std::env::var("RUBBLE_PERF_FLAGS").ok().and_then(|v| v.parse::<u32>().ok()).map(|f| f & !PERF_KEEP_TRACK_REST).unwrap_or(
-        PERF_SELF_BY_TRIANGLE
-            | PERF_HIT_FB
+    std::env::var("RUBBLE_PERF_FLAGS").ok().and_then(|v| v.parse::<u32>().ok()).map(|f| f & !PERF_KEEP_TRACK_REST).unwrap_or(
+        PERF_HIT_FB
             | PERF_VV_STREAM
             | PERF_VV_BIG_GRID
             | PERF_MEMBER_LIST
@@ -90,14 +80,6 @@ pub fn perf_flags_default() -> u32 {
             | PERF_HIT_SLOT_MAP
             | PERF_FLEET_WALK_BOX,
     )
-}
-
-impl FramePlanner {
-    /// [`PERF_SELF_BY_TRIANGLE`] on or off, the other switches kept.
-    pub fn set_self_by_triangle(&mut self, on: bool) {
-        let f = self.perf_flags();
-        self.set_perf_flags(if on { f | PERF_SELF_BY_TRIANGLE } else { f & !PERF_SELF_BY_TRIANGLE });
-    }
 }
 
 /// [`schedule::Switches::wide_list`]'s default on every host: on (car-step-floor.md §8: the

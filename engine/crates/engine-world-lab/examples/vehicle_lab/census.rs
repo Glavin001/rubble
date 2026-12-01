@@ -365,10 +365,6 @@ pub fn self_pairs(x: &mut engine_webgpu::ExplicitBeamsGpu, snap: &engine_webgpu:
     x.restore(snap);
 }
 
-/// `--ab-switch` names of perf switches (`selftri`).
-pub fn named_perf(s: &str) -> Option<u32> {
-    (s == "selftri").then_some(engine_exec::explicit_plan::PERF_SELF_BY_TRIANGLE)
-}
 
 /// `--beams I,J,…`: those beams of the template (nodes, kind, type, stiffness, strength,
 /// yield thresholds, bounds, detacher group).

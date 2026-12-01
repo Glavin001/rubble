@@ -628,7 +628,7 @@ void explicit_beams_frame(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
             {
                 gt = gNext[pairAt + 2u * (i - earlyN)];
                 h = gNext[pairAt + 2u * (i - earlyN) + 1u];
-                if (reusedList && !pairReuseNear(gt, h, origin, range, cell)) continue;
+                if (reusedList && !pairReuseNear(gt, h, origin, cell)) continue;
                 tg = triGeoLoad(gt);
             }
             tryContact(tg, h, origin, range, beamOff, groupOff, groupCount, parity);

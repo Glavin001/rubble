@@ -534,7 +534,7 @@ pub const PERF_HIT_SLOT_MAP: u32 = 134217728;
 /// copies' perf word has no free bit): the fleet-wide walk tests a candidate's position before it loads its records,
 /// its big triangles on threads of their own (flWalkBox; §8.56). On by default, in a browser too (Chrome's A/B: §8.64).
 pub const PERF_FLEET_WALK_BOX: u32 = 536870912;
-pub use perf_bits::{flags_of_pad, pad_of, perf_flags_default, PAD_MASK, PERF_ALL, PERF_PAD_FLAGS, PERF_SELF_BY_TRIANGLE};
+pub use perf_bits::{flags_of_pad, pad_of, perf_flags_default, PAD_MASK, PERF_ALL, PERF_PAD_FLAGS};
 /// A beam-order entry's class: one beam by beamUpdate.
 pub const BEAM_ORDER_SINGLE: u32 = 0;
 /// A two-record element (its first record j, its second j + 1, which carries forces the

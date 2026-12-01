@@ -1097,9 +1097,9 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
     // time (the snapshot's bytes, the car's retired nodes and piece labels): every state
     // word compared bit for bit, and each one's ms a frame (B's pipelines compiled
     // before its timed frames).
-    // `--ab-switch perf=MASK` (or a name, census::named_perf): the kernels' lossless schedule
+    // `--ab-switch perf=MASK`: the kernels' lossless schedule
     // switches (`ExplicitBeamsGpu::set_perf_flags`): the run's flags with MASK's bits on against off.
-    let perf_ab: Option<u32> = arg("--ab-switch").and_then(|s| s.strip_prefix("perf=").and_then(|m| m.parse().ok()).or(census::named_perf(&s)));
+    let perf_ab: Option<u32> = arg("--ab-switch").and_then(|s| s.strip_prefix("perf=").and_then(|m| m.parse().ok()));
     // `--ab-switch wide`: the fleet-wide passes (`set_wide`) against a workgroup a vehicle.
     let wide_ab = arg("--ab-switch").as_deref() == Some("wide");
     // `widelist`: the wide passes' kept pair list against their walk; `wnl` / `wl`: against the frame kernel.

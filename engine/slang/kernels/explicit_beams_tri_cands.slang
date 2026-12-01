@@ -1,81 +1,8 @@
 // Included by explicit_beams.slang after pairFar.
 
-// --- A listed pair's cheap tests first (lossless; car-step-floor.md §6) ---
-// explicit_plan::PERF_SELF_BY_TRIANGLE, carried in bit 29 of beamOrderPad0 (the perf word
-// has no free bit on every path). At rest about 2 % of a car's listed pairs can make a
-// contact (§6.1), yet each ran the box and cell tests, loaded its triangle's geometry and
-// ran tryContact's exclusions, own-travel box and anti-clip rule. A pair makes a contact
-// only inside tryContact's box (triGeoFill's lo, hi) and, by the rule (selfClip, or
-// triangleHit without anti-clip), either over the triangle within max(r, CLIP_DEPTH) of its
-// plane (a new, held or plain contact) or, with anti-clip's frame a step back (qs), having
-// crossed the plane over the step (its two signed distances of opposite sign, the second
-// within CLIP_DEPTH). This tests just that, from the same records (triGeoFill's, as
-// triGeoLoad gives them) with the same functions (triangleHit) on the same inputs as the
-// rule; each bound is widened by an allowance, so that a pair the rule could take is kept
-// even where a compiler rounds the two copies differently (the fast arithmetic). A pair it
-// rejects is one tryContact returns on before any effect; the pairs it keeps run every
-// test as before. So the same pairs are tested, the same hits found: the results bit for bit.
-bool selfByTriOn() { return (gP.beamOrderPad0 & 0x20000000u) != 0u; }
-static const float CHEAP_SLACK = 1.0e-5;
-bool pairCheapKeep(uint gt, uint h, float3 origin, float r)
-{
-    // The records in the order the tests need them, each group loaded only for a pair the
-    // tests before it kept (the box rejects about 40 % of a list at rest, the plane most of
-    // the rest).
-    uint at = gP.triGeo + gt * TRI_GEO_RECS;
-    float4 r4 = gBeams[at + 4u];
-    float4 r5 = gBeams[at + 5u];
-    float3 P = gNodes[h * 3u].xyz;
-    // tryContact's box, with its expression.
-    float3 p = nf3(origin + P);
-    if (any(p < r4.xyz) || any(p > float3(r4.w, r5.xy))) return false;
-    float4 r0 = gBeams[at];
-    float4 r1 = gBeams[at + 1u];
-    float4 r2 = gBeams[at + 2u];
-    float4 r3 = gBeams[at + 3u];
-    uint flags = uint(r3.w);
-    TriGeo t = (TriGeo)0;
-    t.p0 = r0.xyz;
-    t.ra = float3(r1.zw, r2.x);
-    t.rb = r2.yzw;
-    t.rn = r3.xyz;
-    t.solvable = (flags & 1u) != 0u;
-    // Pass 0 the triangle now and p; pass 1 (crossed over the step) anti-clip's frame a step
-    // back and p a step back: one call site of triangleHit (the compilers inline each).
-    float3 q = p;
-    float delta = 0.0;
-    for (uint k = 0u; k < 2u; k++)
-    {
-        float alpha;
-        float beta;
-        float gamma;
-        float d;
-        triangleHit(t, q, r, alpha, beta, gamma, d);
-        if (k == 1u) return !((d > CHEAP_SLACK && delta > CHEAP_SLACK) || (d < -CHEAP_SLACK && delta < -CHEAP_SLACK));
-        delta = d;
-        float reach = max(r, CLIP_DEPTH) * 1.001 + 1.0e-4;
-        if (alpha >= -CHEAP_SLACK && beta >= -CHEAP_SLACK && gamma >= -CHEAP_SLACK && abs(delta) <= reach) return true;
-        // Crossed over the step: only with anti-clip's frame a step back (qs), solvable (else
-        // its distance is 0, never of a sign), and within CLIP_DEPTH (the crossed side's depth).
-        if ((flags & 24u) != 24u || abs(delta) > CLIP_DEPTH * 1.001 + 1.0e-4) return false;
-        float4 r6 = gBeams[at + 6u];
-        float4 r7 = gBeams[at + 7u];
-        float4 r8 = gBeams[at + 8u];
-        t.p0 = float3(r5.zw, r6.x);
-        t.ra = r6.yzw;
-        t.rb = r7.xyz;
-        t.rn = float3(r7.w, r8.xy);
-        t.solvable = true;
-        q = ssub3(p, sscale(gNodes[h * 3u + 1u].xyz, STEP));
-    }
-    return true;
-}
-
 // A listed pair's box test before its contact test (pairReuseTest's; false: not tested).
-bool pairReuseNear(uint gt, uint h, float3 origin, float r, float cell)
+bool pairReuseNear(uint gt, uint h, float3 origin, float cell)
 {
-    // PERF_SELF_BY_TRIANGLE: the cheap tests first (their own function, behind the switch).
-    if (selfByTriOn() && !pairCheapKeep(gt, h, origin, r)) return false;
     if (asint(gMisc[gP.vehicles + gt].x) > 0) return false;
     // The box from triGeoFill's records before its liveness (a dead triangle's empty box
     // fails tryContact's test, as in the walk).
@@ -117,7 +44,7 @@ bool pairReuseNear(uint gt, uint h, float3 origin, float r, float cell)
 void pairReuseTest(uint gt, uint h, float3 origin, float r, float cell, uint beamOff, uint groupOff,
                    uint groupCount, uint parity)
 {
-    if (pairReuseNear(gt, h, origin, r, cell)) tryContact(triGeoLoad(gt), h, origin, r, beamOff, groupOff, groupCount, parity);
+    if (pairReuseNear(gt, h, origin, cell)) tryContact(triGeoLoad(gt), h, origin, r, beamOff, groupOff, groupCount, parity);
 }
 
 // Triangle gt against its candidates: mode 0 every one (triangleTest); 1 those the grid's
