@@ -217,3 +217,58 @@ it:
 - Chrome: not measured (no change to measure). Apple's interval cost in Chrome is
   expected to be at least the native one plus Tint's checks (§8.48); a native interval
   cost under 2 µs leaves no room for a 25 % gain in Chrome either.
+
+## 7. Built from §5 item 1: contact offsets by triangle (`PERF_OFFSETS_BY_TRI`, on by default)
+
+`explicit_plan::PERF_OFFSETS_BY_TRI` (2^31 in the host's perf mask, carried in bit 27 of the
+word after `W_BEAM_ORDER`: `explicit_plan/carried.rs`, beside `PERF_FLEET_WALK_BOX`), the
+kernel's `contactOffsetsByTri` (explicit_beams_members.slang), called at the member step's
+end in place of `contactOffsets`. Each of the vehicle's collision triangles' unit normal is
+computed once, a lane a triangle, into the workgroup's tested list (free at that point; three
+words a triangle, a dead breakable triangle marked with a NaN pattern no normal has); then
+each node adds its outer triangles' normals in its list's order. The same function of the
+same positions per triangle and the same adds in the same order per node: the same bits. A
+triangle past the list's room, or outside the vehicle's collision triangles, is computed
+inline as before.
+
+**Where offsets are computed** (from the code): only on the contact paths. The self split's
+member step (changed) and, without the self split, the groups' pass (`vvPass`,
+`vvPassSmallFront`: not changed, since a barrier there would sit inside a loop over members).
+The wide passes and the frame kernel compute no offsets (no vehicle contact there), so
+`drive` and the ring page's single car do not change (measured: `drive` +0.2 %, `tumble`
+−0.3 %, `apart8/32` 0.0 %).
+
+| row (CUDA T4, `ENGINE_CUDA_FMAD=0 run.sh --cuda perf=2147483648`, 6 containers) | on ms | off ms | | bit for bit |
+|---|---|---|---|---|
+| drive | 3.910 | 3.901 | +0.2 % | yes |
+| tumble | 4.224 | 4.235 | −0.3 % | yes |
+| wall | 4.261 | 4.254 | +0.2 % | yes |
+| pile2 | 12.019 | 12.466 | **−3.6 %** | yes |
+| pile8 | 21.340 | 21.835 | **−2.3 %** (−15 µs a substep) | yes |
+| pile32 | 103.071 | 103.556 | −0.5 % | yes |
+| headon | 13.060 | 13.501 | **−3.3 %** | yes |
+| side | 15.237 | 15.709 | **−3.0 %** | yes |
+| bricks | 4.495 | 4.496 | 0.0 % | yes |
+| rocks | 4.064 | 4.066 | 0.0 % | yes |
+| barrier | 11.292 | 11.745 | **−3.9 %** | yes |
+| truss | 1.360 | 1.360 | 0.0 % | yes |
+| apart8 | 18.570 | 18.563 | 0.0 % | yes |
+| apart32 | 35.172 | 35.127 | +0.1 % | yes |
+| clash8 | 27.199 | 27.722 | −1.9 % | yes |
+| clash32 | 48.567 | 48.993 | −0.9 % | yes |
+
+Verdict PASS: 16 rows bit for bit, none slower past the noise line (5 % and 0.05 ms).
+`mountain20_t7` has no portable fixture in this worktree (its state is made on the Mac): not
+run.
+
+Checks: Chrome compiles all 162 explicit modules, strict and fast
+(`EXPLICIT_WGSL_MODULES_ONLY=1 explicit-wgsl-check.mjs`); `compile_cost.py --check` 0 failing,
+`--dup-check` 0 failing, `inline_budget.py` 0 past (no budget raised); `check.py` ok
+(`explicit_plan.rs` held at its 3,890 lines: the carrying moved to `carried.rs`); new loop ids
+874–876. `tests/offsets_by_tri_gpu.rs`: two generated sedans (low resolution, 4 cm offsets)
+head-on at 15 m/s each on the self split, 40 frames each from one state off then on, every
+state word compared; asserts car-against-car hits, self hits and raycast wheels.
+
+Default: on (`perf_flags_default`; the lab page's "contact offsets by triangle" box starts
+checked). Opt-out: clear the bit (`RUBBLE_PERF_FLAGS`, `set_perf_flags`, the box,
+`--ab-switch perf=2147483648`).
