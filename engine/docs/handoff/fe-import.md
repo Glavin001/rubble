@@ -177,6 +177,13 @@ for st in reduce visual convert check s11; do FE_ACCEPT_OUT=$PWD/out/fe-import/y
 FE_ACCEPT_OUT=$PWD/out/fe-import/y1 python3 tools/fe-import/fleet_accept.py table
 ```
 
+Pictures of the same cars (nothing committed; `OUT/MODEL/video/`): `FE_ACCEPT_OUT=$PWD/out/fe-import/y1
+tools/fe-import/crash_video.sh [MODEL ...]` films each car's S11 from 20 ms before impact to
+200 ms after (a frame every 4 ms, played 8 times slower than life), renders it from the front
+left and the right side (`blender_fe_bind_stills.py --video --engine cycles`: on the CPU, no
+GPU lock, about 3 s a frame; `ENGINE=eevee` on the GPU under the lock) and writes one video a
+view, the two side by side, and every car in one grid. A stopped run resumes.
+
 What is not done, in the order it blocks the goal:
 
 1. **The kernels.** The contact's three switches (12.ap) and the anti-roll bar's (12.aq) are the
