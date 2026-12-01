@@ -143,3 +143,33 @@ floor is 4 x 32k = 131,072 slots, which a pile of 32k boxes with about 3 manifol
   all; the field exists) apply to the ring page. Slang kernels were not mine to edit.
 - A release `build-web.sh` build and the Chrome peak gate: the numbers above are from the
   release world wasm (`wasm-pack ... --release`, the doc's Build section) on this page only.
+
+## Warm hash sizing fix (`claude/warm-hash-sizing`)
+
+**What is keyed.** One record per previous-step *manifold* (`insertWarmRecord`: key =
+`pairWarmKey(colliderA, colliderB)`, a murmur3 finalizer; four words a slot: claim = manifold + 1,
+both colliders, run start | length). Contact points are not keyed. The table is cleared and
+rebuilt every step (`contact_hash_clear`), so no record outlives a step and the table may change
+size between steps with no hysteresis. A lookup (reuse, persistence) probes from the key's slot to
+the first EMPTY and takes the minimum run start of matching colliders, so its result does not
+depend on the table size, only on whether every insert succeeded.
+
+**Measured safe load.** Linear probing with the real `pairWarmKey` over neighbour pairs, 64-probe
+limit, 6 seeds a size (a Python model of the kernel, not the GPU): zero failed inserts up to load
+0.50 at 131,072 and 524,288 slots; first failures at 0.55 (1 in 6 runs at both sizes), 6 at 0.60
+for 524,288 slots, 69 at 0.65, 418 at 0.70. The ring's real failure at 0.57 agrees. The rule keeps
+the load at or below 1/3, which leaves 1.5x growth in the manifold count (it arrives a step late)
+before the first failures.
+
+**New rule** (`rigid_plan::warm_hash_slots`, record mode): `pow2(max(contacts / 2, 4 x bodies,
+3 x manifolds, 1024))`, at most `max_record_slots(capacity)`: the table `constraint_id_words`
+always reserved (half the contact capacity, at least 4 x the bodies, within the id region), so
+memory is unchanged. The previous step's manifold count is `last.manifold_count` (the plan's own
+input); `WgpuSim::set_plan_manifolds` (called by `World::frame` beside `set_plan_hints`) carries it
+on the pipelined path. The ring's late state (299k manifolds, 0.935M contacts) keeps 1,048,576
+slots instead of halving; the unit test `record_hash_follows_manifolds_not_points` pins this.
+
+**Explicit limit.** More than about 0.4 x `max_record_slots` live manifolds (ring110k: 1,048,576
+slots, about 420k manifolds; failures begin near 575k) still raise `OVERFLOW_WARM_HASH`. The bound
+is `WorldCapacity::max_contacts` (and `max_bodies`), and the error now says so: "the warm-start
+hash is full (OVERFLOW_WARM_HASH): ... raise max_contacts".

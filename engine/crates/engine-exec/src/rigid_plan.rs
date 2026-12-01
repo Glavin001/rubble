@@ -1727,6 +1727,33 @@ mod tests {
         assert_eq!(warm_hash_slots(&ring, 110_000, 935_000, 0, true), 1 << 19);
     }
 
+    /// Wherever the old table already held 3 x manifolds the size is unchanged (so scenes
+    /// that never came near overflow keep their table); elsewhere it only grows.
+    #[test]
+    fn record_hash_size_unchanged_unless_manifolds_need_more() {
+        let old = |c: &WorldCapacity, bodies: u32, prev: u32| {
+            (prev / 2)
+                .max(4 * bodies)
+                .max(1024)
+                .next_power_of_two()
+                .min(constraint_id_cap(c) / 4)
+        };
+        for (mb, mcon) in [(131072, 2097152), (32768, 1 << 20), (4096, 32768), (1024, 4096)] {
+            let c = WorldCapacity { max_bodies: mb, max_contacts: mcon, ..WorldCapacity::small() };
+            for bodies in [0, mb / 4, mb] {
+                for prev in [256, mcon / 8, mcon / 2, mcon] {
+                    for m in [0, prev / 8, prev / 4, prev / 2, prev] {
+                        let (o, n) = (old(&c, bodies, prev), warm_hash_slots(&c, bodies, prev, m, true));
+                        assert!(n >= o && n <= max_record_slots(&c));
+                        if 3 * u64::from(m) <= u64::from(o) {
+                            assert_eq!(n, o, "{bodies} {prev} {m}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn awake_broadphase_runs_over_moving_colliders_only() {
         let names = |m: &StepModes, i: &StepInputs| -> Vec<&'static str> {
