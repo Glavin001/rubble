@@ -11,7 +11,7 @@
 //     the page's own real-time loop: World steps/s, FPS and the GPU split every second,
 //     then the lab's table; console errors fail the run.
 //   node vehicle-lab-record.mjs --probe --ab MASK [--abFrames 20] [--abSteps 34] [--abEvery 1]
-//       [--abUntil 40] [--abOut dir] name:query
+//       [--abUntil 40] [--abOut dir] [--abProfile WARM,FRAMES] name:query
 //     (MASK: a perf flag mask, or a host switch's name: surffast, surffast_wide, vvwide;
 //     WebWorld.explicitAbSwitch; the page's query must compile its modules, e.g. surfaceFast=2.)
 //     Chrome's bit-for-bit A/B of perf flag MASK on the page's own run (the flag's
@@ -55,6 +55,7 @@ setTimeout(() => { console.error(`time limit (${LIMIT_MIN} min)`); process.exit(
 // A static server over this directory (the vehicle folders in __mods may be symlinks).
 const TYPES = { '.html': 'text/html', '.mjs': 'text/javascript', '.js': 'text/javascript', '.json': 'application/json', '.wasm': 'application/wasm', '.png': 'image/png' };
 const AB = opt('--ab', null);
+const PROFILE_AB = opt('--abProfile', null);
 // (--abSaveAll TAG: the state saved at every sample, as cars<N>_t<T>TAG.fx; --ab 0: no
 // A/B, the samples only: two page runs' states compared natively, fast-check.sh's --compare.)
 const SAVE_ALL = args.includes('--abSaveAll'), TAG = SAVE_ALL ? opt('--abSaveAll', '') : '';
@@ -238,6 +239,18 @@ if (PROBE && AB != null) {
         if (r.diff.length) differ++;
         console.log(`  t ${r.t.toFixed(2)} ${sw}: ${r.diff.length ? `DIFFER (${r.diff.length} runs)` : 'bit for bit'}; surface piped ${r.sched[0]}, vv wide used ${r.sched[1]}, wide ${r.sched[2]}${r.file ? `; state saved: ${join(AB_OUT, r.file)}` : ''}${r.errors.length ? `; errors ${r.errors.join('; ')}` : ''}`);
         for (const l of r.diff.slice(0, 8)) console.log(`     ${l}`);
+        // (--abProfile WARM,FRAMES: the same switch's two sides timed by dispatch kind, each
+        // dispatch its own timed pass, WebWorld.explicitProfileAb; ms a frame on / off.)
+        if (PROFILE_AB && !isNaN(Number(sw)) && Number(sw)) {
+          const [warm, pf] = PROFILE_AB.split(',').map(Number);
+          const p = await evaluate(`window.__world.explicitProfileAb(${Number(sw)}, ${warm}, ${pf}, ${steps})`);
+          const off = new Map(p.off.map((x) => [x[0], x]));
+          for (const [label, ms, n] of p.on) {
+            const o = off.get(label) || [label, 0, 0];
+            console.log(`     ${label.padEnd(34)} on ${ms.toFixed(3).padStart(8)} (${n})  off ${o[1].toFixed(3).padStart(8)} (${o[2]})`);
+          }
+          for (const [label, ms, n] of p.off) if (!p.on.some((x) => x[0] === label)) console.log(`     ${label.padEnd(34)} on        - off ${ms.toFixed(3).padStart(8)} (${n})`);
+        }
       }
     }
     if (!locked) await evaluate('window.__hold(false)');
