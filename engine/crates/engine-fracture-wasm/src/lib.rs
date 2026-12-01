@@ -112,6 +112,23 @@ impl Asset {
 #[wasm_bindgen]
 pub struct Scene(scene::Scene);
 
+/// Rust access for crates that link these bindings into their own module
+/// (`engine-world-wasm` hands a lab scene to its `World`).
+impl Scene {
+    pub fn scene(&self) -> &scene::Scene {
+        &self.0
+    }
+    pub fn from_scene(scene: scene::Scene) -> Scene {
+        Scene(scene)
+    }
+}
+
+impl Asset {
+    pub fn asset(&self) -> &FractureAsset {
+        &self.0
+    }
+}
+
 /// Scene fields other than the large arrays (those are typed-array getters).
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -184,6 +201,25 @@ impl Scene {
         engine_fracture::pack::build_pack_scene(bytes)
             .map(|(s, _)| Scene(s))
             .map_err(err)
+    }
+    /// The glass tower and the pavilion it can be felled onto, as a scene pack's bytes
+    /// (engine-fracture `glass_tower.rs`; load it with `fromPack`).
+    #[wasm_bindgen(js_name = glassTowerPack)]
+    pub fn glass_tower_pack() -> Result<Vec<u8>, JsError> {
+        serde_json::to_vec(&engine_fracture::glass_tower::felling_scene_pack()).map_err(err)
+    }
+    /// A district scene as a scene pack's bytes (engine-fracture `district.rs`; load it with
+    /// `fromPack`). `key` is one of `districtScenes`'s.
+    #[wasm_bindgen(js_name = districtPack)]
+    pub fn district_pack(key: &str) -> Result<Vec<u8>, JsError> {
+        let scene = engine_fracture::district::DistrictScene::from_key(key).ok_or_else(|| JsError::new(&format!("unknown district scene {key}")))?;
+        serde_json::to_vec(&engine_fracture::district::district_scene_pack(scene)).map_err(err)
+    }
+    /// The district scenes, as JSON: `[{"key", "title"}]`, in menu order.
+    #[wasm_bindgen(js_name = districtScenes)]
+    pub fn district_scenes() -> String {
+        let list: Vec<serde_json::Value> = engine_fracture::district::DistrictScene::ALL.iter().map(|s| serde_json::json!({"key": s.key(), "title": s.title()})).collect();
+        serde_json::Value::Array(list).to_string()
     }
     /// Collision-cost benchmark scene (`count` stacks of shape `a` under `b`).
     #[wasm_bindgen(js_name = pairs)]
@@ -455,6 +491,23 @@ impl Orbit {
     #[wasm_bindgen(js_name = orbitState)]
     pub fn orbit_state(&self) -> Vec<f64> {
         self.0.orbit_state().to_vec()
+    }
+    /// A scripted camera: fly mode, the eye at (ex, ey, ez) looking at (tx, ty, tz).
+    #[wasm_bindgen(js_name = lookAt)]
+    pub fn look_at(&mut self, ex: f64, ey: f64, ez: f64, tx: f64, ty: f64, tz: f64) {
+        self.0.frame_shot([ex, ey, ez], [tx, ty, tz])
+    }
+    /// An orbit view from (ex, ey, ez) about (tx, ty, tz): orbit mode (drag orbits, a click
+    /// shoots at the pointer).
+    #[wasm_bindgen(js_name = orbitFrom)]
+    pub fn orbit_from(&mut self, ex: f64, ey: f64, ez: f64, tx: f64, ty: f64, tz: f64) {
+        self.0.orbit_shot([ex, ey, ez], [tx, ty, tz])
+    }
+    /// The camera `viewProj` describes, for renderers with their own camera (three.js):
+    /// `[eye.xyz, forward.xyz, fovY (radians), near, far]`.
+    pub fn camera(&self, aspect: f64) -> Vec<f64> {
+        let (e, f) = (self.0.eye(aspect), self.0.forward(aspect));
+        vec![e[0], e[1], e[2], f[0], f[1], f[2], engine_fracture::view::FOV_Y, engine_fracture::view::NEAR, self.0.far()]
     }
     /// Column-major view-projection for the draw shader.
     #[wasm_bindgen(js_name = viewProj)]

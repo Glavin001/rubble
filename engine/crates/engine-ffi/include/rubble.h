@@ -14,6 +14,26 @@
 
 #define RB_VERSION_MINOR 1
 
+#define RB_KERNELS_CHARACTERS (1 << 0)
+
+#define RB_KERNELS_QUERIES (1 << 1)
+
+#define RB_KERNELS_PROJECTILES (1 << 2)
+
+#define RB_KERNELS_VEHICLES (1 << 3)
+
+#define RB_KERNELS_SOFT_BODIES (1 << 4)
+
+#define RB_KERNELS_TERRAIN (1 << 5)
+
+#define RB_KERNELS_GUIDANCE (1 << 6)
+
+#define RB_KERNELS_EXPLOSIONS (1 << 7)
+
+#define RB_KERNELS_CCD (1 << 8)
+
+#define RB_KERNELS_ALL 4294967295
+
 // Motion-lock bits (`RbBodyDef::motion_locks`, `rbBody_SetMotionLocks`).
 #define RB_LOCK_LINEAR_X 1
 
@@ -42,6 +62,25 @@ typedef enum RbContacts {
   RB_CONTACTS_CANONICAL = 2,
 } RbContacts;
 
+// What a world with sleep does with the contacts of pairs at rest
+// (`RbWorldDef::resting_contacts`, rubble's `RestingContacts`).
+typedef enum RbRestingContacts {
+  // The sleep archive (default): a sleeper a moving body touches forms all its resting
+  // contacts in that step, and woken contacts restart as the carry's do. A sleeping
+  // pair costs nothing per step. Canonical contacts (threshold destructibles) keep
+  // main's archive: warm wakes from archived rows, enabled by the first threshold
+  // destructible. Compact contacts keep the carry instead.
+  RB_RESTING_ARCHIVE = 0,
+  // The resting-pair carry (opt-out): every pair at rest is re-emitted and kept each
+  // step (the earlier default).
+  RB_RESTING_CARRY = 1,
+  // Neither (measurement): a woken pair restarts cold.
+  RB_RESTING_DROP = 2,
+  // Opt-in: the touch query and cold wakes in canonical worlds too (threshold
+  // destructibles then break differently from main).
+  RB_RESTING_TOUCH = 3,
+} RbRestingContacts;
+
 typedef enum RbResult {
   RB_OK = 0,
   RB_ERROR = 1,
@@ -52,6 +91,16 @@ typedef enum RbResult {
   // An internal panic was caught; the world may be inconsistent.
   RB_PANIC = 5,
 } RbResult;
+
+// Which of a body's moves frames report (`rbBody_SetMoveReports`).
+typedef enum RbMoveReports {
+  // Every step it moves (the default).
+  RB_MOVES_ALL = 0,
+  // Only when it falls asleep, wakes, or is first reported: for bodies the host draws from
+  // `rbWorld_ExportPoses`, so moves stay per event on the CPU.
+  RB_MOVES_SLEEP_WAKE = 1,
+  RB_MOVES_NONE = 2,
+} RbMoveReports;
 
 typedef enum RbDestructionType {
   RB_JOINT_BROKE = 0,
@@ -123,6 +172,15 @@ typedef enum RbStrengthModel {
   // The fracture lab's GPU threshold splitter: bonded clusters are bodies that
   // split on the GPU (its `threshold` mode). Projectiles: `rbBody_SetProjectile`.
   RB_STRENGTH_THRESHOLD = 1,
+  // The threshold model's GPU fracture with the load path deciding the bonds: gravity
+  // and the contact loads carried through the bond graph to the supports, each bond
+  // checked against its tension, shear, compression and bending capacities.
+  RB_STRENGTH_LOAD_PATH = 2,
+  // The threshold model with an analytic local impact deciding a predicted strike
+  // (ballistic limit, plug, back-face spall, strain-rate strength).
+  RB_STRENGTH_IMPACT_LOCAL = 3,
+  // vibe-land's GPU stress solver: Blast's bond-impulse solve decides the bonds each step.
+  RB_STRENGTH_BLAST_GPU = 4,
 } RbStrengthModel;
 
 // What becomes of a crushed chunk's mass.
@@ -133,6 +191,38 @@ typedef enum RbCrushMass {
   // Removed (dust): the host draws it from `RB_CHUNK_CRUSHED`.
   RB_CRUSH_REMOVE = 1,
 } RbCrushMass;
+
+// A stress model's fracture switch (`RbDestructibleDef::contact_fracture`,
+// `strike_prediction`): the model's own, on or off.
+typedef enum RbFractureSwitch {
+  RB_FRACTURE_MODEL_DEFAULT = 0,
+  RB_FRACTURE_ON = 1,
+  RB_FRACTURE_OFF = 2,
+} RbFractureSwitch;
+
+// How a predicted strike breaks bonds (`RbDestructibleDef::strike`).
+typedef enum RbStrikeRule {
+  // The model's own.
+  RB_STRIKE_MODEL_DEFAULT = 0,
+  // Every bond whose share of the impact's Hertz peak force beats its tensile capacity.
+  RB_STRIKE_HERTZ = 1,
+  // The analytic local impact: a ballistic limit with a plug, back-face spall, crater,
+  // strain-rate strength, from the shot's speed and mass.
+  RB_STRIKE_ANALYTIC = 2,
+  // Radial damage, the common game rule, for comparison: every bond within
+  // `strike_radius` of the point struck breaks, whatever the shot's speed or mass.
+  RB_STRIKE_RADIAL = 3,
+} RbStrikeRule;
+
+// A strike's structural response (`RbDestructibleDef::impact_response`).
+typedef enum RbImpactResponse {
+  RB_IMPACT_RESPONSE_OFF = 0,
+  // The strike's peak force as a static load (a quasi-static solver's treatment).
+  RB_IMPACT_RESPONSE_STATIC = 1,
+  // The structure's dynamic response to the strike's force pulse: a pulse much shorter
+  // than the structure's own period loads it by its impulse, a long one by its peak.
+  RB_IMPACT_RESPONSE_DYNAMIC = 2,
+} RbImpactResponse;
 
 typedef enum RbVehicleDamageType {
   // The wheel falls off as a free body.
@@ -158,12 +248,75 @@ typedef enum RbZoneShape {
   RB_ZONE_ARC = 4,
 } RbZoneShape;
 
+// What a lab scene is built from.
+typedef enum RbLabSource {
+  // A fracture GLB (`bytes`) at hierarchy level `level`.
+  RB_LAB_GLB = 0,
+  // The procedural cuboid house (no bytes).
+  RB_LAB_CUBOID = 1,
+  // A scene pack's JSON (`bytes`).
+  RB_LAB_PACK = 2,
+  // The glass tower and its pavilion (generated; no bytes).
+  RB_LAB_GLASS_TOWER = 3,
+} RbLabSource;
+
+// How copies of the source are arranged.
+typedef enum RbLabArrangement {
+  RB_LAB_ONE = 0,
+  // `layout_columns` × `layout_rows` copies (a row or a grid), or a suburb of them.
+  RB_LAB_LAYOUT = 1,
+  // The 2×2 tower block of a pack with its city (cars, pedestrians).
+  RB_LAB_TOWER_BLOCK = 2,
+  // The tower block with the meteor's ball.
+  RB_LAB_METEOR_BLOCK = 3,
+} RbLabArrangement;
+
+// How the lab's bonds hold.
+typedef enum RbLabBonds {
+  // Loose pieces.
+  RB_LAB_BONDS_NONE = 0,
+  // Breakable D6 joints (settled under self-weight before placing).
+  RB_LAB_BONDS_D6 = 1,
+  // A stress model on the GPU fracture.
+  RB_LAB_BONDS_THRESHOLD = 2,
+  RB_LAB_BONDS_LOAD_PATH = 3,
+  RB_LAB_BONDS_IMPACT_LOCAL = 4,
+  RB_LAB_BONDS_BLAST_GPU = 5,
+} RbLabBonds;
+
+// Chunk crushing (stress models).
+typedef enum RbLabCrush {
+  RB_LAB_CRUSH_OFF = 0,
+  // The scene's own crush parameters.
+  RB_LAB_CRUSH_SCENE = 1,
+  // Those and the cited presets for the other materials.
+  RB_LAB_CRUSH_PRESETS = 2,
+} RbLabCrush;
+
+// A lab action (`rbLab_Queue`).
+typedef enum RbLabAction {
+  // A ball from `origin` along `direction`.
+  RB_LAB_SHOT = 0,
+  RB_LAB_ROW_SHOT = 1,
+  RB_LAB_VOLLEY = 2,
+  RB_LAB_TOPPLE = 3,
+  RB_LAB_METEOR = 4,
+  // The pack's authored shot `index`.
+  RB_LAB_PACK_SHOT = 5,
+} RbLabAction;
+
 typedef enum RbCastShape {
   RB_CAST_RAY = 0,
   RB_CAST_SPHERE = 1,
   // Upright capsule: `radius`, `half_height`.
   RB_CAST_CAPSULE = 2,
 } RbCastShape;
+
+// An opaque lab: its world and its placed scene.
+typedef struct RbLab RbLab;
+
+// A placed preset and its world (`rbCreatePlay`).
+typedef struct RbPlay RbPlay;
 
 // An opaque world.
 typedef struct RbWorld RbWorld;
@@ -205,8 +358,23 @@ typedef struct RbWorldDef {
   // waiting when all are.
   uint32_t readback_frames;
   bool drop_frames;
+  // Keep the contacts of pairs whose bodies have not moved instead of testing them again
+  // (three-avbd's `reuseContacts`, `FLAG_REUSE_CONTACTS`; demo.html turns it on for its brick
+  // and box scenes). Off by default.
+  bool reuse_contacts;
+  // Resting contacts in a world with sleep (`RB_RESTING_ARCHIVE` by default).
+  enum RbRestingContacts resting_contacts;
+  // Room in the sleep archive, in contact rows (0: the contact capacity); more fails
+  // the step.
+  uint32_t sleep_archive_rows;
   // Begins at or above this approach speed are hits (world units/s).
   float hit_event_threshold;
+  // Where the world ends (`WorldDef::kill_bounds`): a dynamic body whose origin
+  // leaves the box `kill_min`..`kill_max` (world coordinates) is destroyed and
+  // reported in `RbFrame::left_world`. Off by default.
+  bool enable_kill_bounds;
+  struct RbVec3 kill_min;
+  struct RbVec3 kill_max;
   uint64_t user_data;
   uint32_t internal_value;
 } RbWorldDef;
@@ -221,6 +389,8 @@ typedef struct RbQuat {
   float w;
 } RbQuat;
 
+// A position and rotation. A zero rotation (all four components 0, as in
+// `(RbTransform){0}`) is read as identity.
 typedef struct RbTransform {
   struct RbVec3 p;
   struct RbQuat q;
@@ -237,6 +407,13 @@ typedef struct RbBodyMove {
   bool woke;
   uint64_t user_data;
 } RbBodyMove;
+
+// A body destroyed for leaving the world (`RbWorldDef::enable_kill_bounds`).
+typedef struct RbBodyLeftWorld {
+  RbBodyId body;
+  struct RbVec3 position;
+  uint64_t user_data;
+} RbBodyLeftWorld;
 
 // A joint handle. 0 is null.
 typedef uint64_t RbJointId;
@@ -289,7 +466,8 @@ typedef struct RbDestructionEvent {
   const struct RbActor *children;
   uint32_t child_count;
   uint64_t assembly;
-  // The connection's name (UTF-8, NUL-terminated).
+  // The connection's name (UTF-8, NUL-terminated). A soft piece: the names
+  // of the parts it carries away, comma-separated (`door_fl`, `bumper_front`).
   const char *name;
   // `RB_BONDS_BROKEN`: what broke them.
   enum RbBreakCause break_cause;
@@ -307,6 +485,10 @@ typedef struct RbDestructionEvent {
   // stress it met.
   float peak_pressure;
   float peak_deviator;
+  // Where it happened, when `has_point`: a soft beam's midpoint or a soft
+  // piece's centre, from the frame's node output (`rbSoft_EnableOutput`).
+  struct RbVec3 point;
+  bool has_point;
 } RbDestructionEvent;
 
 typedef struct RbWheelState {
@@ -367,6 +549,14 @@ typedef struct RbSkinOutput {
   const struct RbVec3 *positions;
   const struct RbVec3 *normals;
   uint32_t vertex_count;
+  // Per vertex: 1 when its frame tore (stretched past 1.8× rest).
+  const uint8_t *torn;
+  // Per vertex: the largest crumple strain of the triangles around it.
+  const float *strain;
+  // Per triangle, in the order bound: crumple strain against the rest
+  // triangle, −1 when torn.
+  const float *face_strain;
+  uint32_t triangle_count;
 } RbSkinOutput;
 
 // A queued ray batch (`rbWorld_CastRays`). 0 is null.
@@ -542,6 +732,10 @@ typedef struct RbFrame {
   uint32_t contact_count;
   const struct RbBodyMove *moves;
   uint32_t move_count;
+  // Bodies destroyed for leaving the world (`enable_kill_bounds`); their handles
+  // are stale from now on.
+  const struct RbBodyLeftWorld *left_world;
+  uint32_t left_world_count;
   const struct RbDestructionEvent *destruction;
   uint32_t destruction_count;
   const struct RbVehicleOutput *vehicles;
@@ -795,7 +989,7 @@ typedef struct RbDestructibleDef {
   float friction;
   uint64_t user_data;
   enum RbStrengthModel model;
-  // `RB_STRENGTH_THRESHOLD` only: support loss. Each anchored piece's weight flows down its
+  // Stress models only (every model but `RB_STRENGTH_BONDS`): support loss. Each anchored piece's weight flows down its
   // intact bonds, and a bond carrying more than its compressive capacity breaks, so a
   // structure whose supports are shot away collapses. Off by default.
   bool support_loss;
@@ -803,13 +997,57 @@ typedef struct RbDestructibleDef {
   // sudden loss of support (a bond is held to before + k (after - before)). 1 (the
   // default): quasi-static.
   float support_loss_dynamic_factor;
-  // `RB_STRENGTH_THRESHOLD` only: blasts (`rbWorld_Detonate`) load its exposed chunk
+  // Stress models only: blasts (`rbWorld_Detonate`) load its exposed chunk
   // faces with their face pressures. Off by default.
   bool blast_loading;
-  // `RB_STRENGTH_THRESHOLD` only: chunk crushing. Off by default.
+  // Stress models only: chunk crushing. Off by default.
   struct RbCrushDef crush;
+  // Stress models only: the in-step contact fracture (a contact closing on a structure
+  // faster than the strike speed has its load solved within the step, before the solve).
+  // The model's own by default: on for `RB_STRENGTH_LOAD_PATH`, off for the others.
+  enum RbFractureSwitch contact_fracture;
+  // Stress models only: strike prediction for projectiles (`rbBody_SetProjectile`). The
+  // model's own by default: on unless the contact fracture is.
+  enum RbFractureSwitch strike_prediction;
+  // Stress models only: how a predicted strike breaks bonds. The model's own by default
+  // (the analytic local impact for `RB_STRENGTH_IMPACT_LOCAL`, the Hertz force for the
+  // others). `RB_STRENGTH_LOAD_PATH` with `RB_STRIKE_ANALYTIC` and strike prediction on
+  // is the quasi-static load solve and the dynamic impact together.
+  // `RB_STRENGTH_BLAST_GPU` takes Hertz or radial (analytic is an error there).
+  enum RbStrikeRule strike;
+  // `RB_STRIKE_RADIAL`'s radius (m, above 0; default 0.5).
+  float strike_radius;
+  // `RB_STRENGTH_LOAD_PATH` only (an error on another model): a strike's structural
+  // response, the impulse a strike leaves in the structure solved through its bonds. Off
+  // by default: a predicted analytic strike that does not get through then breaks
+  // nothing past its crater.
+  enum RbImpactResponse impact_response;
+  // A factor on the structural load (default 1: as computed). Tuning, not physics.
+  float impact_response_scale;
   uint32_t internal_value;
 } RbDestructibleDef;
+
+// A built-in soft vehicle's render mesh (`rbCreateSoftCarVisual`): the
+// softbody page's detailed car, in the vehicle's own frame and the host's
+// units, axes and winding. Bind it with `rbSoft_BindSkinParts(vertices,
+// triangles, vertex_parts, part_names)`.
+typedef struct RbSoftVisual {
+  const struct RbVec3 *vertices;
+  uint32_t vertex_count;
+  // Index triples.
+  const uint32_t *triangles;
+  uint32_t triangle_count;
+  // Per triangle: 0 paint, 1 glass, 2 chrome, 3 trim, 4 headlight,
+  // 5 taillight, 6 underbody, 7 interior, 8 engine, 9 grille.
+  const uint8_t *triangle_materials;
+  // Per vertex: an index into `part_names`.
+  const uint8_t *vertex_parts;
+  // Per vertex: 1 on a seam between two parts (panel gaps).
+  const uint8_t *vertex_seams;
+  // The descriptor part each part index binds to (UTF-8).
+  const char *const *part_names;
+  uint32_t part_count;
+} RbSoftVisual;
 
 // Mass, centre of mass (body frame) and rotational inertia about the centre
 // (body frame, rows), Box3D `b3MassData`.
@@ -1016,6 +1254,80 @@ typedef struct RbGuidanceZone {
   uint32_t internal_value;
 } RbGuidanceZone;
 
+// A lab run (`rbDefaultLabDef`).
+typedef struct RbLabDef {
+  enum RbLabSource source;
+  // The GLB or pack bytes (copied); null with length 0 for the generated sources.
+  const uint8_t *bytes;
+  size_t length;
+  uint8_t level;
+  enum RbLabArrangement arrangement;
+  uint32_t layout_columns;
+  uint32_t layout_rows;
+  bool layout_suburb;
+  enum RbLabBonds bonds;
+  // Physics steps per simulated second (default 60).
+  float physics_hz;
+  float strength_scale;
+  double ball_radius_scale;
+  double ball_mass_scale;
+  double ball_speed_scale;
+  // Continuous collision for the balls.
+  bool ccd;
+  // Stress models: the in-step contact fracture and strike prediction.
+  enum RbFractureSwitch contact_fracture;
+  enum RbFractureSwitch strike_prediction;
+  // Stress models only: how a predicted strike breaks bonds. The model's own by default
+  // (the analytic local impact for `RB_STRENGTH_IMPACT_LOCAL`, the Hertz force for the
+  // others). `RB_STRENGTH_LOAD_PATH` with `RB_STRIKE_ANALYTIC` and strike prediction on
+  // is the quasi-static load solve and the dynamic impact together.
+  // `RB_STRENGTH_BLAST_GPU` takes Hertz or radial (analytic is an error there).
+  enum RbStrikeRule strike;
+  // `RB_STRIKE_RADIAL`'s radius (m, above 0; default 0.5).
+  float strike_radius;
+  // `RB_STRENGTH_LOAD_PATH` only (an error on another model): a strike's structural
+  // response, the impulse a strike leaves in the structure solved through its bonds. Off
+  // by default: a predicted analytic strike that does not get through then breaks
+  // nothing past its crater.
+  enum RbImpactResponse impact_response;
+  // A factor on the structural load (default 1: as computed). Tuning, not physics.
+  float impact_response_scale;
+  // Stress models: support loss and its dynamic factor (`RbDestructibleDef`'s).
+  bool support_loss;
+  float support_loss_dynamic_factor;
+  enum RbLabCrush crush;
+  uint32_t internal_value;
+} RbLabDef;
+
+// A lab's counts (`rbLab_GetStats`).
+typedef struct RbLabStats {
+  uint64_t steps;
+  uint32_t shots;
+  uint32_t chunks;
+  uint32_t bonds;
+  uint32_t bonds_intact;
+  uint32_t bodies;
+  uint32_t crushed;
+  uint32_t awake;
+  uint32_t contacts;
+  // GPU time of a physics step (ms), what it allows, and the share of a second real
+  // time takes; negative where the device does not time steps.
+  double gpu_step_ms;
+  double max_steps_per_second;
+  double realtime_share;
+  float physics_hz;
+} RbLabStats;
+
+// A play's counts as of its last step (`rbPlay_GetStats`).
+typedef struct RbPlayStats {
+  uint64_t steps;
+  uint32_t bodies;
+  uint32_t awake;
+  uint32_t contacts;
+  // The last step's overflow flags (0: none).
+  uint32_t overflow;
+} RbPlayStats;
+
 // Deformable-terrain settings (from [`rbDefaultTerrainDef`]).
 typedef struct RbTerrainDef {
   // Limits: exceeding one fails the step with its name.
@@ -1208,10 +1520,79 @@ struct RbWorldDef rbDefaultWorldDef(void);
 
 enum RbResult rbCreateWorld(const struct RbWorldDef *def, struct RbWorld **out);
 
+// A world on the host renderer's Metal device (`MTLDevice*`; Unreal:
+// `IMetalDynamicRHI::RHIGetDevice`), submitting on `mtl_command_queue`, so
+// `rbWorld_ExportPoses` can write into the host's buffers. Give the world a queue of its own on
+// that device, made with room for many command buffers in flight
+// (`newCommandQueueWithMaxCommandBufferCount:`, 4096 as wgpu's own queues; Metal's default of 64
+// stalls fast soft scenes). Apple platforms only (elsewhere `RB_UNSUPPORTED`).
+enum RbResult rbCreateWorldOnMetal(const struct RbWorldDef *def,
+                                   void *mtl_device,
+                                   void *mtl_command_queue,
+                                   struct RbWorld **out);
+
+// Copy the latest step's render poses into the host's GPU buffers (`MTLBuffer*` on the
+// world's device, at byte offsets: hosts that sub-allocate pass their range). `current` gets
+// the latest step's poses, `previous` the poses before that step: `bytes` of 32-byte records
+// indexed by `rbBody_GetPoseIndex`, each `{ position xyz (f32), word, rotation xyzw (f32) }`
+// **in Rubble's frame** (Y up, metres; the renderer applies the host's axis map).
+//
+// The GPU copies are submitted on the world's queue now, and `out_ticket` names them. Read the
+// buffers only after `rbWorld_GetCompletedPoseExport` reaches the ticket, and don't export
+// into them again while the host's own GPU work still reads them: the host's buffers need not
+// be hazard-tracked, so a ring of a few is the usual pattern. Nothing is read back.
+enum RbResult rbWorld_ExportPoses(struct RbWorld *world,
+                                  void *current,
+                                  uint64_t current_offset,
+                                  void *previous,
+                                  uint64_t previous_offset,
+                                  uint64_t bytes,
+                                  uint64_t *out_ticket);
+
+// The latest `rbWorld_ExportPoses` ticket whose copies have finished on the GPU (0 for none).
+// Never waits.
+enum RbResult rbWorld_GetCompletedPoseExport(struct RbWorld *world, uint64_t *out_ticket);
+
+// Where a body's origin is relative to its exported pose record (`rbWorld_ExportPoses`):
+// origin = record × offset. Records are solver poses (centre of mass and its axes); the offset
+// is the identity when the centre of mass is the body's origin, and changes only when the
+// body's shapes change. In the world's coordinates and units, like the body's shape transforms.
+enum RbResult rbBody_GetPoseOffset(struct RbWorld *world, RbBodyId body, struct RbTransform *out);
+
+// Which of a body's moves `rbWorld_Poll` reports. The simulation is the same either way.
+enum RbResult rbBody_SetMoveReports(struct RbWorld *world,
+                                    RbBodyId body,
+                                    enum RbMoveReports reports);
+
+// A body's slot in the pose buffer and its exports.
+enum RbResult rbBody_GetPoseIndex(struct RbWorld *world, RbBodyId body, uint32_t *out);
+
 void rbDestroyWorld(struct RbWorld *world);
 
-// Advance one fixed step. Never waits on results (see `rbWorld_Poll`).
+// Advance one fixed step. Never waits on results (see `rbWorld_Poll`). A placed
+// scene's script (`rbWorld_PlaceScene`) runs first, as on every host.
 enum RbResult rbWorld_Step(struct RbWorld *world);
+
+// Compile the kernels of `groups` (`RB_KERNELS_*`, combined with `|`) now.
+// A world builds each GPU kernel the first time a step runs it, so the first
+// step with a character, vehicle, soft body, ... pays that compile; call this
+// at load time to move it there. Blocks while they compile. `out_built`
+// (optional): how many kernels this call built.
+enum RbResult rbWorld_Prewarm(struct RbWorld *world, uint32_t groups, uint32_t *out_built);
+
+// `rbWorld_Prewarm` on background threads, several kernels at once: returns
+// at once, so a loading screen keeps animating. Poll
+// `rbWorld_GetPrewarmProgress` each frame; the world can step meanwhile (a step
+// that needs a kernel still compiling waits for that one).
+enum RbResult rbWorld_PrewarmAsync(struct RbWorld *world, uint32_t groups);
+
+// Progress of the world's background prewarms: kernels compiled so far and in
+// all (`done == total` when finished; both 0 when none was started). A kernel the
+// platform's shader compiler could not build counts as done and makes this return
+// `RB_ERROR` (the progress is still written), so a loading loop always ends.
+enum RbResult rbWorld_GetPrewarmProgress(struct RbWorld *world,
+                                         uint32_t *out_done,
+                                         uint32_t *out_total);
 
 // Results of finished steps. `coalesce`: fold every ready step into one
 // frame (latest poses, earliest previous poses, all events). Otherwise hand
@@ -1250,6 +1631,8 @@ enum RbResult rbDestroyBody(struct RbWorld *world, RbBodyId body);
 bool rbBody_IsValid(struct RbWorld *world, RbBodyId body);
 
 // The body origin's pose as of the last polled frame.
+// The body origin's pose as of the last polled frame; before the body's first frame, the pose
+// it was created with (a destructible's chunk: where its asset and placement put it).
 enum RbResult rbBody_GetTransform(struct RbWorld *world, RbBodyId body, struct RbTransform *out);
 
 // Teleport the body origin (velocities kept).
@@ -1457,6 +1840,23 @@ enum RbResult rbDestructible_GetChunkBody(struct RbWorld *world,
                                           RbBodyId *out);
 
 // The glTF node that renders a chunk (-1: none).
+// A chunk's pose in its body's frame: its centre of mass and principal axes in the asset, in
+// the world's coordinates and units (every chunk body's origin is the destructible's frame).
+// To draw a pack node's collider, use rbDestructible_GetChunkNodeFrame: a hull's points are
+// in its node's frame, not this one.
+enum RbResult rbDestructible_GetChunkPose(struct RbWorld *world,
+                                          RbDestructibleId id,
+                                          uint32_t chunk,
+                                          struct RbTransform *out);
+
+// The frame a pack chunk's node is given in, in its body's frame (world coordinates and
+// units): its pack collider's points, or a box's centre and axes, are in it. Draw the node's
+// collider at the body's transform × this frame. A chunk not from a pack: its pose.
+enum RbResult rbDestructible_GetChunkNodeFrame(struct RbWorld *world,
+                                               RbDestructibleId id,
+                                               uint32_t chunk,
+                                               struct RbTransform *out);
+
 enum RbResult rbDestructible_GetChunkNode(struct RbWorld *world,
                                           RbDestructibleId id,
                                           uint32_t chunk,
@@ -1468,9 +1868,11 @@ enum RbResult rbSoft_SetInput(struct RbWorld *world, RbSoftId soft, struct RbVeh
 // Report this soft body's node positions in every frame.
 enum RbResult rbSoft_EnableOutput(struct RbWorld *world, RbSoftId soft, bool enabled);
 
-// Skin a render mesh (world coordinates at spawn) onto a soft body; every
-// frame then carries its deformed vertices and normals. Triangles are index
-// triples in the host's winding.
+// Skin a render mesh onto a soft body; every frame then carries its deformed
+// vertices and normals, and the damage the skinning measured. Vertices are in
+// the vehicle's own frame (the descriptor's node coordinates, in the host's
+// units and axes), not the world. Triangles are index triples in the host's
+// winding.
 enum RbResult rbSoft_BindSkin(struct RbWorld *world,
                               RbSoftId soft,
                               const struct RbVec3 *vertices,
@@ -1478,6 +1880,28 @@ enum RbResult rbSoft_BindSkin(struct RbWorld *world,
                               const uint32_t *triangles,
                               uint32_t triangle_count,
                               RbSkinId *out);
+
+// [`rbSoft_BindSkin`] with a part per vertex: vertex `v` binds only to the
+// nodes of the descriptor part named `part_names[vertex_parts[v]]`, so a door's
+// mesh follows the door and leaves with it when it tears off.
+enum RbResult rbSoft_BindSkinParts(struct RbWorld *world,
+                                   RbSoftId soft,
+                                   const struct RbVec3 *vertices,
+                                   uint32_t vertex_count,
+                                   const uint32_t *triangles,
+                                   uint32_t triangle_count,
+                                   const uint8_t *vertex_parts,
+                                   const char *const *part_names,
+                                   uint32_t part_count,
+                                   RbSkinId *out);
+
+// The render mesh of `"procedural_car"` or `"procedural_sedan"` (its node layout
+// does not depend on the preset's `strength`). Free it with `rbSoftVisual_Destroy`.
+enum RbResult rbCreateSoftCarVisual(const char *preset,
+                                    enum RbCoordinates coordinates,
+                                    const struct RbSoftVisual **out);
+
+void rbSoftVisual_Destroy(const struct RbSoftVisual *visual);
 
 // Change gravity (the world's coordinates and units).
 enum RbResult rbWorld_SetGravity(struct RbWorld *world, struct RbVec3 gravity);
@@ -1574,7 +1998,9 @@ enum RbResult rbVehicle_GetMountLoads(struct RbWorld *world,
                                       uint32_t *out_count);
 
 // A built-in soft vehicle's descriptor as JSON: `"procedural_car"` (the
-// softbody page's hatchback; `strength` scales its beams) or `"dune_buggy"`
+// softbody page's hatchback; `strength` scales its beams), `"procedural_sedan"`
+// (the same car built for crash tests: 21 rings and a bonnet that tents; see
+// `CarParams::sedan`) or `"dune_buggy"`
 // (soft frame with bolted rigid parts; `strength` scales its mounts). 0 or
 // less: the default.
 enum RbResult rbGetSoftVehiclePresetJson(const char *name,
@@ -1739,6 +2165,118 @@ enum RbResult rbBody_SetGuided(struct RbWorld *world, RbBodyId body, uint32_t ta
 enum RbResult rbDestructible_SetGuided(struct RbWorld *world,
                                        RbDestructibleId id,
                                        uint32_t tag_mask);
+
+struct RbLabDef rbDefaultLabDef(void);
+
+// Build and place a lab run on the default GPU: its scene, its world (D6 bonds settle
+// first, blocking). A combination that cannot work fails with its reason
+// (`rbGetLastError`).
+enum RbResult rbCreateLab(const struct RbLabDef *def, struct RbLab **out);
+
+void rbDestroyLab(struct RbLab *lab);
+
+// Queue `action` to start `delay` steps from now (`origin` and `direction`: a shot's ray,
+// Rubble's frame; `index`: a pack shot's). An action the scene has none of is an error.
+enum RbResult rbLab_Queue(struct RbLab *lab,
+                          enum RbLabAction action,
+                          struct RbVec3 origin,
+                          struct RbVec3 direction,
+                          uint32_t index,
+                          uint64_t delay);
+
+// `steps` steps (each launching the shots due), waiting for each step's results.
+enum RbResult rbLab_Step(struct RbLab *lab, uint32_t steps);
+
+// The lab's counts as of its last step.
+enum RbResult rbLab_GetStats(struct RbLab *lab, struct RbLabStats *out);
+
+// Preset `preset`'s scene (`gauntlet`, `soft-tbone`, `ring`, ...) placed in a world on
+// the default GPU; `query` (null or empty: none) is any of its page's URL switches
+// (`speed=80&overlap=0.5`) over the preset's own. A preset placed elsewhere (the lab,
+// the range, the city) fails with its reason (`rbGetLastError`).
+enum RbResult rbCreatePlay(const char *preset, const char *query, struct RbPlay **out);
+
+void rbDestroyPlay(struct RbPlay *play);
+
+// `steps` steps, waiting for each step's results.
+enum RbResult rbPlay_Step(struct RbPlay *play, uint32_t steps);
+
+// The play's counts as of its last step.
+enum RbResult rbPlay_GetStats(struct RbPlay *play, struct RbPlayStats *out);
+
+// Every preset (`PresetInfo[]` JSON): name, title, family, hub, page, query, and whether
+// its scene is placed in Rust (`placed`: `rbPresetScene` gives it).
+enum RbResult rbPresetList(const char **out_json);
+
+// Preset `name`'s scene (`SceneDef` JSON), as its page builds it.
+enum RbResult rbPresetScene(const char *name, const char **out_json);
+
+// The scene family `family`'s page builds from URL switches `query` (`scene=tbone&speed=80`;
+// null or empty: its defaults), as `SceneDef` JSON a host may edit before placing it.
+enum RbResult rbSceneFromQuery(const char *family, const char *query, const char **out_json);
+
+// The world scene `scene_json` (`SceneDef`) needs, on the default GPU, nothing placed
+// yet (`rbWorld_PlaceScene`). `coordinates`: the host's, as `RbWorldDef::coordinates`.
+enum RbResult rbCreateSceneWorld(const char *scene_json,
+                                 enum RbCoordinates coordinates,
+                                 struct RbWorld **out);
+
+// `rbCreateSceneWorld` on the host renderer's Metal device and queue (as
+// `rbCreateWorldOnMetal`). Apple platforms only (elsewhere `RB_UNSUPPORTED`).
+enum RbResult rbCreateSceneWorldOnMetal(const char *scene_json,
+                                        enum RbCoordinates coordinates,
+                                        void *mtl_device,
+                                        void *mtl_command_queue,
+                                        struct RbWorld **out);
+
+// Place scene `scene_json` (`SceneDef`) in this world (made by `rbCreateSceneWorld` from
+// the same scene) and start its script, which then runs before every `rbWorld_Step`.
+// `out_json` (optional): the family's placement (handles and layout) as JSON.
+enum RbResult rbWorld_PlaceScene(struct RbWorld *world,
+                                 const char *scene_json,
+                                 const char **out_json);
+
+// A player action on the placed scene before the next step (`Action` JSON:
+// `{"action":"fire","aim":{"eye":[..],"dir":[..]}}`, `{"action":"reset"}`, ...).
+enum RbResult rbWorld_Act(struct RbWorld *world, const char *action_json);
+
+// The placed scene's frame scripts before the frame's steps (the crusher's winch, the
+// traffic drivers): `dt` the frame's time (s); `user_car` the soft body the player steers
+// now (−1: none; its driver leaves it alone). No scene placed: nothing.
+enum RbResult rbWorld_BeforeFrame(struct RbWorld *world, double dt, int32_t user_car);
+
+// After the frame's steps: start the reads the scripts use next frame (never waits).
+enum RbResult rbWorld_AfterFrame(struct RbWorld *world);
+
+// Frame-locked runs: start every read the next `rbWorld_BeforeFrame` needs; then poll
+// while `rbWorld_ScriptPending`.
+enum RbResult rbWorld_PrepareFrame(struct RbWorld *world);
+
+// Whether a script read is still in flight (`out_pending`).
+enum RbResult rbWorld_ScriptPending(struct RbWorld *world, bool *out_pending);
+
+// The soft body the player drives (the ram aims at it). No scene placed: nothing.
+enum RbResult rbWorld_SetPlayer(struct RbWorld *world, uint32_t soft);
+
+// Whether the placed scene's script fires on its own. No scene placed: nothing.
+enum RbResult rbWorld_SetAutofire(struct RbWorld *world, bool on);
+
+// The placed scene's script state (JSON; `null` with no scene placed).
+enum RbResult rbWorld_GetScriptState(struct RbWorld *world, const char **out_json);
+
+// What the placed scene's director did since the last call (`Event[]` JSON, oldest first):
+// the script's own volleys as well as the player's actions.
+enum RbResult rbWorld_TakeEvents(struct RbWorld *world, const char **out_json);
+
+// Changes whenever a collider is added, removed or rewritten, or a heightfield is edited:
+// a renderer rebuilds its draw groups when it does.
+enum RbResult rbWorld_GetRenderVersion(struct RbWorld *world, uint64_t *out_version);
+
+// What to draw (`RenderManifest` JSON): every drawable collider grouped by geometry
+// (instanced boxes, spheres and capsules by collider index; merged hull and heightfield
+// meshes), planes, and what was skipped and why. In Rubble's frame: a vertex reaches the
+// world through its collider's and body's poses (`engine-world/src/render_manifest.rs`).
+enum RbResult rbWorld_GetRenderManifest(struct RbWorld *world, const char **out_json);
 
 // Defaults in `coordinates`' units (lengths, speeds, densities, energies).
 struct RbTerrainDef rbDefaultTerrainDef(enum RbCoordinates coordinates);

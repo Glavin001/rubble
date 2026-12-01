@@ -17,7 +17,7 @@ use stress_gpu::world::GpuWorld;
 use stress_ref::capability::Profile;
 use stress_ref::math::Vec3;
 use stress_ref::topple::{BACK_ROW, STREET_SIDE};
-use stress_rubble::scenes::topple;
+use stress_rubble::demolition::topple;
 
 /// The charges are set off before this frame (half a second of standing first).
 const AT: u64 = 30;

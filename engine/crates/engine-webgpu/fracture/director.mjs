@@ -17,9 +17,9 @@
 //   resume, reload, setStatus, stats, counters, shotSettings, applyShotSettings, shoot}
 
 const VIDEO_HZ = 60;
-// The View menu's colour mode a take starts in: 3, the materials untinted (debris keeps its
+// The View menu's colour mode a take starts in: 4, the materials untinted (debris keeps its
 // material's colour; the lab's default Materials view tints free bodies by body).
-const TAKE_COLOR = 3;
+const TAKE_COLOR = 4;
 
 export function createDirector(lab) {
   // Shots since the scene loaded: {tick, origin, direction, settings}, {tick, fire: true,
@@ -173,7 +173,7 @@ export function createDirector(lab) {
     const log = [];
     try {
       // Takes show true material colours (View: Materials, untinted) unless a segment says otherwise.
-      lab.setView({ color: TAKE_COLOR });
+      lab.setView({ color: TAKE_COLOR, fx: true });
       for (const seg of script) {
         if (seg.caption !== undefined) caption = seg.caption;
         if (seg.view) lab.setView(seg.view);

@@ -1,529 +1,959 @@
-//! Rubble's world API in the browser for the destruction page (`engine-webgpu/destruction/`): a
-//! scenario (`rubble::scenario`: a scene pack with driven vehicles as one `World`, its
-//! structure a `Threshold` destructible) stepped here on this module's WebGPU device, and
-//! each step's poses handed to the page, which draws them with the fracture lab's renderer
-//! (`fracture/render.mjs`). The page builds the structure's render scene from the same pack
-//! with engine-fracture (`buildPackScene`: its camera and floor); this module gives the
-//! meshes ([`showcase_vertices`]: that scene's, coloured by material, then the vehicles'
-//! parts and the balls) and every step's poses ([`showcase_poses`]).
+//! Rubble's [`World`] for the web pages (wasm-bindgen): the host native and Unreal
+//! run, on the browser's WebGPU through wgpu. A thin boundary like `engine-ffi`'s C
+//! ABI: definitions arrive as plain objects whose missing fields keep the Rust
+//! defaults, handles are numbers (`u64` bits as `f64`, exact below 2^53), and frames
+//! leave as flat typed arrays.
 //!
-//! The render scene stands in the pack's asset frame (the lab's: the pack's frame plus its
-//! placement); the world in the pack's own (the structure placed at -placement, as the lab
-//! places it). So the asset frame is the world's moved by `T0^-1` (`T0` the structure's
-//! transform), and a chunk at rest pose `R` (its render body's) is at `T0^-1 T R` while its
-//! piece is at `T` (the render contract: the piece's origin is the instance frame).
+//! Nothing here waits on the GPU. [`WebWorld::step`] steps only while a readback
+//! slot is free (otherwise it returns `false` and the page tries again next frame),
+//! so a step never blocks on an earlier one's readback; [`WebWorld::poll`] returns
+//! the frames that are ready.
 //!
-//! Exports that wait for the GPU (`showcase_load`, `showcase_frame`) suspend the wasm stack
-//! (`engine-gpu-wait`): the page calls them through `WebAssembly.promising` (JSPI), as the
-//! lab's stress mode does (`fracture/gpu-wait.mjs`).
+//! The page renders on the world's own device ([`WebWorld::device`]) and can bind
+//! the world's buffers in place ([`WebWorld::pose_buffer`]).
 
-use rubble::scenario::Scenario;
-use rubble::{GpuContext, Transform};
-use std::cell::RefCell;
-use stress_ref::scene::{ImpactorDesc, ImpactorShape};
-use stress_rubble::demolition::Demolition;
+use rubble::*;
 use wasm_bindgen::prelude::*;
 
-/// Floats a body takes in the draw shader's pose buffer (`fracture_draw.slang` `BodyPose`:
-/// seven float4; it reads the position and the rotation).
-const POSE_FLOATS: usize = 28;
-/// Floats a render vertex takes (position, normal, colour, body id).
-const VERTEX_FLOATS: usize = 10;
-/// Colours (as the lab's stress renderer's materials, stress-rubble `material_color`).
-const BODY: [f32; 3] = [0.55, 0.06, 0.05];
-const TYRE: [f32; 3] = [0.06, 0.06, 0.07];
-const BALL: [f32; 3] = [0.30, 0.31, 0.34];
-/// Where a ball not yet fired waits (far under the ground).
-const PARKED: [f32; 3] = [0.0, -1.0e4, 0.0];
+/// The range scenes (`rubble::play`), at the paths the pages' bindings use.
+pub use rubble::play::{broadside, range, timber_yard};
+/// Broadside (`broadside.html`) and the timber yard (`timber.html`): their scenes stepped
+/// in Rust, the page draws their poses.
+mod broadside_page;
+pub use broadside_page::*;
+/// What a range page plays (`rubble::play::stage`, also drawn natively by engine-viewer's
+/// `world_viewer`).
+pub use rubble::play::stage as play;
 
-struct Loaded {
-    scenario: Scenario,
-    demolition: Demolition,
-    /// The render scene's bodies at rest (its pose buffer as built): ground, the pack's
-    /// nodes in order, its projectiles.
-    rest: Vec<Transform>,
-    /// The asset frame from the world's: `T0^-1`.
-    to_render: Transform,
-    /// The pack's ball (`defaults.projectile`) and its line of attack (`wreckingYard`).
-    ball: (f64, f64, f64),
-    aim: Option<stress_ref::wrecking::Aim>,
-    /// Shots asked for since the last frame (stress frame, Z-up).
-    pending: Vec<ImpactorDesc>,
-    /// The render scene's vertices, each chunk coloured by its material.
-    structure: Vec<f32>,
-    /// The pose buffer's bodies as of the last polled step, and as of the step before it
-    /// (none until a step is taken): a frame drawn between two steps is drawn between them
-    /// ([`showcase_poses`]).
-    curr: Vec<Transform>,
-    prev: Option<Vec<Transform>>,
+/// The large-maps city (`city.html`): `rubble::city` placed over frames.
+mod city;
+mod compare;
+mod defs;
+mod demo;
+/// The destruction page's scenarios (`engine-webgpu/destruction/`).
+mod destruction;
+pub use destruction::*;
+mod explicit;
+mod explicit_world;
+mod frame;
+/// Physics first: which displayed frames a page draws while the World steps.
+mod draw_pacer;
+/// Real-time pacing of the explicit solver's fixed steps on a display.
+mod frame_pacer;
+mod guidance;
+/// The fracture lab (`fracture/`): its scenes as destructibles, its shots.
+mod lab;
+pub mod lab_scenes;
+mod motion;
+mod presets;
+mod profile;
+mod read;
+mod scene;
+mod showcase;
+mod showcase_world;
+mod stability;
+mod studio;
+mod ring_drive;
+mod vehicle_lab;
+mod soft;
+mod terrain;
+mod vehicle;
+
+pub use city::WebCity;
+pub use frame::WebFrame;
+pub use draw_pacer::DrawPacer;
+pub use frame_pacer::FramePacer;
+pub use lab::{check_lab_chunk_order, LabRun, LabScene, LabSettleJob};
+/// The lab's scene bindings (`engine-fracture-wasm`), exported from this module too.
+pub use engine_fracture_wasm;
+pub use scene::WebSnapshot;
+pub use explicit::{crash_reference_registry, crash_reference_registry_json, explicit_sedan_truck, ExplicitSim};
+
+fn err(e: impl std::fmt::Display) -> JsValue {
+    js_sys::Error::new(&e.to_string()).into()
 }
 
-thread_local! {
-    static GPU: RefCell<Option<stress_gpu::gpu::Gpu>> = const { RefCell::new(None) };
-    static LOADED: RefCell<Option<Loaded>> = const { RefCell::new(None) };
-    static ERROR: RefCell<String> = const { RefCell::new(String::new()) };
-    /// The scenario the next `showcase_load` builds (`showcase_select`).
-    static SELECTED: RefCell<String> = const { RefCell::new(String::new()) };
-}
-static PANIC: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
-
-fn fail(e: impl std::fmt::Display) -> bool {
-    ERROR.set(e.to_string());
-    false
-}
-
-fn compose(a: &Transform, b: &Transform) -> Transform {
-    let (qa, pa) = (glam::Quat::from_array(a.rotation), glam::Vec3::from(a.position));
-    let (qb, pb) = (glam::Quat::from_array(b.rotation), glam::Vec3::from(b.position));
-    Transform::new((pa + qa * pb).to_array(), (qa * qb).normalize().to_array())
+/// An error, with the device's first uncaptured error or loss after it: a failed
+/// readback says only that the browser refused to map it.
+fn res<T>(r: anyhow::Result<T>) -> Result<T, JsValue> {
+    r.map_err(|e| {
+        let gpu = gpu_error();
+        if gpu.is_empty() {
+            err(format!("{e:#}"))
+        } else {
+            err(format!("{e:#} (GPU: {gpu})"))
+        }
+    })
 }
 
-fn inverse(t: &Transform) -> Transform {
-    let q = glam::Quat::from_array(t.rotation).inverse();
-    Transform::new((-(q * glam::Vec3::from(t.position))).to_array(), q.to_array())
+static GPU_ERROR: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+/// The world device's first uncaptured WebGPU error and its loss, if any ("" while
+/// there is none): what a phone's missing console would otherwise hide.
+#[wasm_bindgen(js_name = gpuError)]
+pub fn gpu_error() -> String {
+    GPU_ERROR.lock().map(|s| s.clone()).unwrap_or_default()
 }
 
-/// Open this module's WebGPU device (the browser's adapter, no canvas: the page draws).
-#[wasm_bindgen]
-pub async fn showcase_init() -> Result<(), JsValue> {
+fn note_gpu_error(what: String) {
+    web_sys::console::error_1(&what.clone().into());
+    if let Ok(mut e) = GPU_ERROR.lock() {
+        if e.len() < 2000 {
+            if !e.is_empty() {
+                e.push_str("; ");
+            }
+            e.push_str(&what);
+        }
+    }
+}
+
+// A fast web build's kernels (compiled at run time, engine_webgpu::kernel_store): read
+// from `generated/kernels/` beside this module (build-web.sh copies the native store
+// there), synchronously, as the engine asks for one (its constructors do not wait).
+#[wasm_bindgen(inline_js = "export function rubble_kernel_file(rel) {
+  const r = new XMLHttpRequest();
+  r.open('GET', new URL('../../../kernels/' + rel, import.meta.url), false);
+  r.send();
+  if (r.status !== 200) throw new Error('kernels/' + rel + ': HTTP ' + r.status);
+  return r.responseText;
+}")]
+extern "C" {
+    #[wasm_bindgen(catch)]
+    fn rubble_kernel_file(rel: &str) -> Result<String, JsValue>;
+}
+
+fn kernel_file(rel: &str) -> Result<String, String> {
+    rubble_kernel_file(rel).map_err(|e| format!("{e:?}"))
+}
+
+#[wasm_bindgen(start)]
+pub fn start() {
+    engine_webgpu::set_kernel_loader(kernel_file);
     std::panic::set_hook(Box::new(|info| {
         web_sys::console::error_1(&info.to_string().into());
-        if let Ok(mut last) = PANIC.try_lock() {
+        if let Ok(mut last) = PANIC.lock() {
             *last = info.to_string();
         }
     }));
+}
+
+static PANIC: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+/// The last panic's message (a panic traps the export as "unreachable").
+#[wasm_bindgen(js_name = lastPanic)]
+pub fn last_panic() -> String {
+    PANIC.lock().map(|s| s.clone()).unwrap_or_default()
+}
+
+/// A high-performance WebGPU adapter's device with its full limits: what
+/// `engine_webgpu::default_device` opens natively.
+pub(crate) async fn web_device() -> Result<(wgpu::AdapterInfo, wgpu::Device, wgpu::Queue), JsValue> {
     let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
     desc.backends = wgpu::Backends::BROWSER_WEBGPU;
     let instance = wgpu::Instance::new(desc);
-    let gpu = stress_gpu::gpu::Gpu::with_instance(&instance, None).await.map_err(|e| JsValue::from_str(&e))?;
-    GPU.set(Some(gpu));
-    Ok(())
-}
-
-/// The last panic's message (a panic traps the export: "unreachable").
-#[wasm_bindgen]
-pub fn showcase_panic() -> String {
-    PANIC.lock().map(|p| p.clone()).unwrap_or_default()
-}
-
-/// Why the last call that returned false failed.
-#[wasm_bindgen]
-pub fn showcase_error() -> String {
-    ERROR.with_borrow(|e| e.clone())
-}
-
-/// The scenarios: the bundled scene packs with drives, as JSON `[{key, group, menu}]` in
-/// the lab's menu order.
-#[wasm_bindgen]
-pub fn showcase_scenarios() -> String {
-    let list: Vec<serde_json::Value> = engine_fracture::samples::PACK_SAMPLES
-        .iter()
-        .filter(|s| {
-            engine_fracture::samples::pack_sample_json(s.key)
-                .ok()
-                .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
-                .is_some_and(|p| p["defaults"]["drives"].as_array().is_some_and(|d| !d.is_empty()))
+    let adapter = instance
+        .request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            compatible_surface: None,
+            ..Default::default()
         })
-        .map(|s| serde_json::json!({"key": s.key, "group": s.group, "menu": s.menu}))
-        .collect();
-    serde_json::Value::from(list).to_string()
-}
-
-/// A scenario's pack (its JSON bytes): the page builds its render scene from it.
-#[wasm_bindgen]
-pub fn showcase_pack(key: &str) -> Result<Vec<u8>, JsValue> {
-    engine_fracture::samples::pack_sample_json(key).map_err(|e| JsValue::from_str(&format!("{e:#}")))
-}
-
-/// The scenario the next [`showcase_load`] builds. (A waiting export takes no string:
-/// `WebAssembly.promising` calls the raw export, past wasm-bindgen's argument glue.)
-#[wasm_bindgen]
-pub fn showcase_select(key: &str) {
-    SELECTED.set(key.to_string());
-}
-
-/// Load the selected scenario ([`showcase_select`]): its world on this module's device.
-/// Waits for the GPU. False on an error (`showcase_error`).
-#[wasm_bindgen]
-pub fn showcase_load() -> bool {
-    LOADED.set(None);
-    let key = SELECTED.with_borrow(|k| k.clone());
-    match load(&key) {
-        Ok(l) => {
-            LOADED.set(Some(l));
-            true
-        }
-        Err(e) => fail(format!("{key}: {e:#}")),
-    }
-}
-
-fn load(key: &str) -> anyhow::Result<Loaded> {
-    let pack = engine_fracture::samples::pack_sample_json(key)?;
-    let context = GPU.with_borrow(|g| {
-        g.as_ref().map(|g| GpuContext::Shared { info: g.adapter_info.clone(), device: g.device.clone(), queue: g.queue.clone() })
+        .await
+        .map_err(|e| err(format!("no WebGPU adapter: {e}")))?;
+    let info = adapter.get_info();
+    let features = adapter.features()
+        & (wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS);
+    let (device, queue) = adapter
+        .request_device(&wgpu::DeviceDescriptor {
+            label: Some("rubble world"),
+            required_features: features,
+            required_limits: adapter.limits(),
+            ..Default::default()
+        })
+        .await
+        .map_err(|e| err(format!("WebGPU device: {e}")))?;
+    device.on_uncaptured_error(std::sync::Arc::new(|e: wgpu::Error| note_gpu_error(e.to_string())));
+    DEVICE_LOST.store(false, std::sync::atomic::Ordering::Relaxed);
+    device.set_device_lost_callback(|reason, message| {
+        DEVICE_LOST.store(true, std::sync::atomic::Ordering::Relaxed);
+        note_gpu_error(format!("device lost ({reason:?}): {message}"))
     });
-    let scenario = Scenario::load(context.ok_or_else(|| anyhow::anyhow!("showcase_init first"))?, &pack)?;
-    let (scene, _) = engine_fracture::pack::build_pack_scene(&pack)?;
-    let f = |v: [f64; 3]| v.map(|x| x as f32);
-    let rest = scene.bodies.iter().map(|b| Transform::new(f(b.p), b.q.map(|x| x as f32))).collect();
-    let json: serde_json::Value = serde_json::from_slice(&pack)?;
-    // Each chunk (render body 1 + node) its material's colour, as the lab's stress renderer
-    // draws it, a little lighter or darker by chunk so the pieces read.
-    let materials: Vec<&str> = json["scenario"]["nodeMaterials"].as_array().map_or(Vec::new(), |m| m.iter().map(|v| v.as_str().unwrap_or("")).collect());
-    let mut structure = scene.vertices.clone();
-    for v in structure.chunks_exact_mut(VERTEX_FLOATS) {
-        let id = v[9] as usize;
-        if let Some(m) = id.checked_sub(1).and_then(|k| materials.get(k)) {
-            let h = (id as u32).wrapping_mul(2654435761) >> 24;
-            let k = 0.94 + 0.12 * (h as f32 / 255.0);
-            let c = stress_rubble::render::material_color(m);
-            v[6..9].copy_from_slice(&c.map(|x| (x * k).min(1.0)));
-        }
-    }
-    let p = &json["defaults"]["projectile"];
-    let ball = (p["radius"].as_f64().unwrap_or(0.5), p["mass"].as_f64().unwrap_or(1000.0), p["speed"].as_f64().unwrap_or(20.0));
-    let to_render = inverse(&scenario.instance);
-    let mut l = Loaded { demolition: Demolition::new(scenario.charges.clone()), scenario, rest, to_render, ball, aim: stress_ref::wrecking::aim_of(&json), pending: Vec::new(), structure, curr: Vec::new(), prev: None };
-    l.curr = render_poses(&l);
-    Ok(l)
+    Ok((info, device, queue))
 }
 
-/// The first body the extras take in the pose buffer: after the render scene's bodies.
-#[wasm_bindgen]
-pub fn showcase_body_base() -> u32 {
-    LOADED.with_borrow(|l| l.as_ref().map_or(0, |l| l.rest.len() as u32))
+/// Set by the device-lost callback; cleared when a new device is opened.
+static DEVICE_LOST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Set by the first step taken after a load's kernels were compiled: the page is
+/// running (its renderers built, its first frame owed). The deferred kernels' compiles
+/// start only then: started before, Chrome builds the page's render pipelines behind
+/// them (measured: "Building the renderers" 50 s behind a 50 s fallback kernel).
+static RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// What a load reports to its page (`load-progress.mjs` `loading.progress`), one
+/// line per event:
+/// - `spawn`: the vehicles are being built;
+/// - `kernels <json>`: the kernels about to compile, `[{name, key, bytes, deferred}]`
+///   (`key`: a hash of the kernel's WGSL and entry, so a page can tell a kernel it
+///   has compiled before from a changed one);
+/// - `compiling <name>`: that kernel's compile starts (they run one at a time);
+/// - `compiled <name> <ms>`: it finished, `ms` after it started;
+/// - `failed <name> <ms> <message>`: the browser rejected it (or lost the device).
+pub(crate) type Hear = std::rc::Rc<dyn Fn(String)>;
+
+/// Whether the browser has lost the world's device (nothing more may be created
+/// or submitted on it: wgpu panics on a lost device's errors).
+pub(crate) fn device_lost() -> bool {
+    DEVICE_LOST.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// Every mesh as render vertices (10 floats each, body-local): the render scene's chunks
-/// (coloured by material), then the extras (body ids from [`showcase_body_base`] on): each
-/// car's boxes, then its wheels (axle along x), then a ball per shot the scenario takes
-/// ([`Scenario::MAX_BALLS`]).
-#[wasm_bindgen]
-pub fn showcase_vertices() -> Vec<f32> {
-    LOADED.with_borrow(|l| {
-        let Some(l) = l.as_ref() else { return Vec::new() };
-        let mut out = l.structure.clone();
-        let mut id = l.rest.len() as f32;
-        for car in &l.scenario.cars {
-            for (_, half) in &car.boxes {
-                box_vertices(*half, BODY, id, &mut out);
-                id += 1.0;
-            }
-            for &(radius, half_width, _) in &car.wheels {
-                cylinder_vertices(radius, half_width, 24, TYRE, id, &mut out);
-                id += 1.0;
-            }
+/// Whether the browser has lost the world's WebGPU device. A page checks this
+/// before stepping and stops for good when it is set (no rebuild by itself).
+#[wasm_bindgen(js_name = deviceLost)]
+pub fn device_lost_js() -> bool {
+    device_lost()
+}
+
+/// World steps a page keeps in flight (submitted, their readback not yet back) in
+/// a world with explicit vehicles: the queue stays this short whatever a step
+/// costs, so a slow or broken state cannot pile up GPU work behind it. A step not
+/// taken is not owed later (the simulation runs slower instead). Pacing only: the
+/// steps taken are the same steps.
+pub const EXPLICIT_STEPS_IN_FLIGHT: usize = 2;
+static STEPS_IN_FLIGHT: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(EXPLICIT_STEPS_IN_FLIGHT);
+
+/// World steps with explicit vehicles kept in flight (1 to 4; the default is
+/// [`EXPLICIT_STEPS_IN_FLIGHT`]): more lets the GPU start a step while the last one's
+/// readback is still on its way back (the browser lands a map a while after the GPU is
+/// done), at the cost of the host's readings arriving that many steps later. Pacing
+/// only: the steps taken are the same steps.
+#[wasm_bindgen(js_name = setStepsInFlight)]
+pub fn set_steps_in_flight(n: u32) {
+    STEPS_IN_FLIGHT.store((n as usize).clamp(1, 4), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// A page's optional progress function as a [`Hear`].
+pub(crate) fn hear_fn(progress: Option<js_sys::Function>) -> Hear {
+    std::rc::Rc::new(move |line: String| {
+        if let Some(f) = progress.as_ref() {
+            let _ = f.call1(&JsValue::NULL, &line.into());
         }
-        for _ in 0..Scenario::MAX_BALLS {
-            sphere_vertices(l.ball.0 as f32, 16, BALL, id, &mut out);
-            id += 1.0;
-        }
-        out
     })
 }
 
-/// Advance `steps` steps (shots asked for and charges due fired between steps), then wait
-/// for their readbacks. Waits for the GPU: the scenario is taken out of its slot while
-/// this runs (no borrow is held across a suspension), so a call that reaches it meanwhile
-/// finds none. False on an error (`showcase_error`).
-#[wasm_bindgen]
-pub fn showcase_frame(steps: u32) -> bool {
-    let Some(mut l) = LOADED.take() else { return fail("no scenario loaded") };
-    let r = frame(&mut l, steps);
-    LOADED.set(Some(l));
-    match r {
-        Ok(()) => true,
-        Err(e) => fail(format!("{e:#}")),
-    }
+/// Each spec's display name: its module, with the entry point where two specs
+/// share a module.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+fn kernel_names(specs: &[engine_webgpu::ComputeSpec]) -> Vec<String> {
+    specs
+        .iter()
+        .map(|s| {
+            if specs.iter().filter(|o| o.module == s.module).count() > 1 {
+                format!("{}:{}", s.module, s.entry)
+            } else {
+                s.module.to_string()
+            }
+        })
+        .collect()
 }
 
-fn frame(l: &mut Loaded, steps: u32) -> anyhow::Result<()> {
-    for i in 0..steps {
-        for desc in std::mem::take(&mut l.pending) {
-            l.scenario.shoot(&desc)?;
+/// FNV-1a of a kernel's WGSL and entry point (the `key` of a `kernels` event).
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+fn kernel_key(s: &engine_webgpu::ComputeSpec) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in s.wgsl.bytes().chain([0]).chain(s.entry.bytes()) {
+        h = (h ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("{h:016x}")
+}
+
+/// Start one spec's `createComputePipelineAsync` (`None`: a layout this cannot
+/// express; the synchronous creation makes it).
+#[cfg(target_arch = "wasm32")]
+fn start_pipeline(device: &wgpu::Device, s: &engine_webgpu::ComputeSpec) -> Result<Option<js_sys::Promise>, JsValue> {
+    use js_sys::{Array, Function, Object, Reflect};
+    use wasm_bindgen::JsCast;
+    let Some(gpu) = device.as_webgpu() else {
+        return Ok(None);
+    };
+    let gpu: &JsValue = gpu.as_ref();
+        let call = |obj: &JsValue, name: &str, arg: &JsValue| -> Result<JsValue, JsValue> {
+            let f: Function = Reflect::get(obj, &name.into())?.dyn_into()?;
+            f.call1(obj, arg)
+        };
+        let object = |fields: &[(&str, JsValue)]| -> Result<JsValue, JsValue> {
+            let o = Object::new();
+            for (k, v) in fields {
+                Reflect::set(&o, &(*k).into(), v)?;
+            }
+            Ok(o.into())
+        };
+        let entry = |e: &wgpu::BindGroupLayoutEntry| -> Option<Result<JsValue, JsValue>> {
+            let wgpu::BindingType::Buffer {
+                ty,
+                has_dynamic_offset,
+                min_binding_size,
+            } = e.ty
+            else {
+                return None;
+            };
+            let kind = match ty {
+                wgpu::BufferBindingType::Uniform => "uniform",
+                wgpu::BufferBindingType::Storage { read_only: true } => "read-only-storage",
+                wgpu::BufferBindingType::Storage { read_only: false } => "storage",
+            };
+            Some((|| {
+                let buffer = object(&[
+                    ("type", kind.into()),
+                    ("hasDynamicOffset", has_dynamic_offset.into()),
+                    (
+                        "minBindingSize",
+                        (min_binding_size.map_or(0, |n| n.get()) as f64).into(),
+                    ),
+                ])?;
+                object(&[
+                    ("binding", e.binding.into()),
+                    ("visibility", e.visibility.bits().into()),
+                    ("buffer", buffer),
+                ])
+            })())
+        };
+            let layout = match &s.layout {
+                None => JsValue::from_str("auto"),
+                Some(entries) => {
+                    let list = Array::new();
+                    for e in entries {
+                        match entry(e) {
+                            Some(v) => list.push(&v?),
+                            None => return Ok(None),
+                        };
+                    }
+                    let bgl = call(
+                        gpu,
+                        "createBindGroupLayout",
+                        &object(&[("entries", list.into())])?,
+                    )?;
+                    let groups = Array::of1(&bgl);
+                    call(
+                        gpu,
+                        "createPipelineLayout",
+                        &object(&[("bindGroupLayouts", groups.into())])?,
+                    )?
+                }
+            };
+            let module = call(
+                gpu,
+                "createShaderModule",
+                &object(&[("label", s.label.into()), ("code", s.wgsl.as_str().into())])?,
+            )?;
+            let compute = object(&[("module", module), ("entryPoint", s.entry.into())])?;
+            let desc = object(&[
+                ("label", s.label.into()),
+                ("layout", layout),
+                ("compute", compute),
+            ])?;
+            Ok(Some(
+                call(gpu, "createComputePipelineAsync", &desc)?.dyn_into()?,
+            ))
+}
+
+/// Compile `specs` with `createComputePipelineAsync`, one at a time (the smallest
+/// first), and wait for them (`engine_webgpu::ComputeSpec`): the host's synchronous creation of the same
+/// descriptors afterwards is a cache hit. Chrome compiles an async pipeline on a
+/// worker thread; a synchronous one on the GPU process's main thread, where a
+/// kernel compiling for longer than the GPU watchdog kills the GPU process in a
+/// windowed browser.
+/// A spec this cannot express, or a compile the browser rejects, is left to the
+/// synchronous creation, which reports it as before. `hear` gets the [`Hear`]
+/// events (`kernels`, then per kernel `compiling` and `compiled`/`failed`).
+///
+/// One at a time because a compile cannot be taken back: on macOS the Metal
+/// compiler service (`MTLCompilerService`) goes on compiling a pipeline after the
+/// page that asked is closed, reloaded or has lost its device (seen at 100 % CPU for
+/// 9.5 and 28 minutes after the page was gone), and those leftovers slow every later
+/// load. Started all at once, an abandoned load leaves every kernel compiling;
+/// started in turn, at most the one in flight.
+/// A deferred spec ([`engine_webgpu::ComputeSpec::deferred`]) starts once the others
+/// are done and is not waited for: the host creates it at first use.
+///
+/// `Err`: the browser lost the device while these compiled. The caller must stop
+/// there (creating anything on a lost device panics in wgpu); the page offers a
+/// retry.
+pub(crate) async fn warm_pipelines(
+    device: &wgpu::Device,
+    specs: &[engine_webgpu::ComputeSpec],
+    hear: Hear,
+) -> Result<(), String> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        use js_sys::{Promise, Reflect};
+        use wasm_bindgen::JsCast;
+        if device.as_webgpu().is_none() {
+            return Ok(());
         }
-        for c in l.demolition.due(l.scenario.frame) {
-            l.scenario.cut(&c)?;
+        // Paths that only save time wait for their deferred kernels' compiles
+        // (engine_webgpu::pipeline_ready): marked below as each one finishes.
+        engine_webgpu::set_pipeline_gate(true);
+        RUNNING.store(false, std::sync::atomic::Ordering::Relaxed);
+        let names = kernel_names(specs);
+        hear(format!(
+            "kernels {}",
+            serde_json::Value::Array(
+                specs
+                    .iter()
+                    .zip(&names)
+                    .map(|(s, name)| {
+                        serde_json::json!({
+                            "name": name,
+                            "key": kernel_key(s),
+                            "bytes": s.wgsl.len(),
+                            "deferred": s.deferred,
+                        })
+                    })
+                    .collect()
+            )
+        ));
+        let start = |s: &engine_webgpu::ComputeSpec| start_pipeline(device, s);
+        let now = || js_sys::Date::now();
+        let t0 = now();
+        fn text(e: &JsValue) -> String {
+            Reflect::get(e, &"message".into())
+                .ok()
+                .and_then(|m| m.as_string())
+                .or_else(|| e.as_string())
+                .unwrap_or_else(|| format!("{e:?}"))
+                .replace('\n', " ")
         }
-        l.scenario.step()?;
-        // The poses a step before the last, to draw between (several steps a frame).
-        if i + 2 == steps {
-            l.scenario.poll()?;
-            l.curr = render_poses(l);
+        let lost = || DEVICE_LOST.load(std::sync::atomic::Ordering::Relaxed);
+        // One at a time, the smallest first: the page shows which one is compiling, and
+        // a load that is cancelled or loses its device leaves at most one compile
+        // behind (see the doc comment).
+        let mut order: Vec<usize> = (0..specs.len()).filter(|&i| !specs[i].deferred).collect();
+        order.sort_by_key(|&i| specs[i].wgsl.len());
+        let total = order.len();
+        for (k, &i) in order.iter().enumerate() {
+            let (s, name) = (&specs[i], &names[i]);
+            hear(format!("compiling {name}"));
+            let at = now();
+            let failed = match start(s) {
+                Ok(Some(p)) => wasm_bindgen_futures::JsFuture::from(p).await.err(),
+                Ok(None) => None,
+                Err(e) => Some(e),
+            };
+            let Some(e) = failed else {
+                engine_webgpu::mark_pipeline_compiled(s.module);
+                hear(format!("compiled {name} {:.0}", now() - at));
+                continue;
+            };
+            hear(format!("failed {name} {:.0} {}", now() - at, text(&e)));
+            // The device-lost callback is a task of its own: let it run before deciding
+            // what this failure was.
+            let _ = wasm_bindgen_futures::JsFuture::from(Promise::resolve(&JsValue::NULL)).await;
+            if lost() {
+                return Err(format!(
+                    "The browser lost the GPU device while compiling the solver's kernels ({k} of {total} done, {name} after {:.0} s; {:.0} s in all): {}",
+                    (now() - at) / 1000.0,
+                    (now() - t0) / 1000.0,
+                    gpu_error()
+                ));
+            }
+            web_sys::console::warn_2(
+                &format!("pipeline warm-up failed ({}); the synchronous creation reports it", s.label).into(),
+                &e,
+            );
+        }
+        if lost() {
+            return Err(format!(
+                "The browser lost the GPU device while compiling the solver's kernels (after {:.0} s): {}",
+                (now() - t0) / 1000.0,
+                gpu_error()
+            ));
+        }
+        // The deferred ones afterwards, also one at a time, not waited for.
+        let mut later = Vec::new();
+        for (s, name) in specs.iter().zip(&names).filter(|(s, _)| s.deferred) {
+            // (The module and layout objects are made now; the compile starts in turn.)
+            let layout = s.layout.clone();
+            later.push((
+                engine_webgpu::ComputeSpec {
+                    label: s.label,
+                    module: s.module,
+                    wgsl: s.wgsl.clone(),
+                    entry: s.entry,
+                    layout,
+                    deferred: true,
+                },
+                name.clone(),
+            ));
+        }
+        if !later.is_empty() {
+            let device = device.clone();
+            let hear = hear.clone();
+            wasm_bindgen_futures::spawn_local(async move {
+                // Not before the page runs (see RUNNING); a host that never steps
+                // through `step` starts them after two minutes.
+                let started = js_sys::Date::now();
+                while !RUNNING.load(std::sync::atomic::Ordering::Relaxed) && js_sys::Date::now() - started < 120_000.0 {
+                    let wait = Promise::new(&mut |done, _| {
+                        let timer = Reflect::get(&js_sys::global(), &"setTimeout".into()).ok();
+                        if let Some(f) = timer.and_then(|t| t.dyn_into::<js_sys::Function>().ok()) {
+                            let _ = f.call2(&JsValue::NULL, &done, &JsValue::from_f64(100.0));
+                        } else {
+                            let _ = done.call0(&JsValue::NULL);
+                        }
+                    });
+                    let _ = wasm_bindgen_futures::JsFuture::from(wait).await;
+                    if DEVICE_LOST.load(std::sync::atomic::Ordering::Relaxed) {
+                        return;
+                    }
+                }
+                for (s, name) in later {
+                    if DEVICE_LOST.load(std::sync::atomic::Ordering::Relaxed) {
+                        return;
+                    }
+                    hear(format!("compiling {name}"));
+                    let at = js_sys::Date::now();
+                    match start_pipeline(&device, &s) {
+                        Ok(Some(p)) => match wasm_bindgen_futures::JsFuture::from(p).await {
+                            Ok(_) => {
+                                engine_webgpu::mark_pipeline_compiled(s.module);
+                                hear(format!("compiled {name} {:.0}", js_sys::Date::now() - at))
+                            }
+                            Err(e) => hear(format!("failed {name} {:.0} {}", js_sys::Date::now() - at, text(&e))),
+                        },
+                        Ok(None) => {}
+                        Err(e) => web_sys::console::warn_2(
+                            &format!("pipeline warm-up skipped ({})", s.label).into(),
+                            &e,
+                        ),
+                    }
+                }
+            });
         }
     }
-    if steps > 0 {
-        l.scenario.poll()?;
-        let now = render_poses(l);
-        l.prev = Some(std::mem::replace(&mut l.curr, now));
-    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = (device, specs, hear);
     Ok(())
 }
 
-/// The pose buffer (`POSE_FLOATS` floats a body, the draw shader's layout) at `alpha`
-/// (0..1) of the way from the step before the last polled one to it: a frame between two
-/// steps (slow motion, or a display faster than the step rate) draws the bodies between
-/// them, as the steps' own poses at 0 and 1. Render only: the physics never sees it. A
-/// body that was not drawn at the step before (a ball fired since) is drawn where it is.
-#[wasm_bindgen]
-pub fn showcase_poses(alpha: f32) -> Vec<f32> {
-    LOADED.with_borrow(|l| {
-        let Some(l) = l.as_ref() else { return Vec::new() };
-        let a = alpha.clamp(0.0, 1.0);
-        let mut out = vec![0.0f32; POSE_FLOATS * l.curr.len()];
-        for (k, t) in l.curr.iter().enumerate() {
-            let t = match l.prev.as_ref().and_then(|p| p.get(k)) {
-                Some(p) if p.position != PARKED && t.position != PARKED => between(p, t, a),
-                _ => *t,
-            };
-            out[POSE_FLOATS * k..POSE_FLOATS * k + 3].copy_from_slice(&t.position);
-            out[POSE_FLOATS * k + 4..POSE_FLOATS * k + 8].copy_from_slice(&t.rotation);
-        }
-        out
-    })
+/// The limits a world's buffers and kernels run into, as one line.
+pub(crate) fn limits_text(l: &wgpu::Limits) -> String {
+    format!(
+        "maxBufferSize {}, maxStorageBufferBindingSize {}, maxStorageBuffersPerShaderStage {}, maxBindGroups {}, maxBindingsPerBindGroup {}, maxComputeWorkgroupStorageSize {}, maxComputeInvocationsPerWorkgroup {}, maxComputeWorkgroupsPerDimension {}, maxUniformBufferBindingSize {}",
+        l.max_buffer_size,
+        l.max_storage_buffer_binding_size,
+        l.max_storage_buffers_per_shader_stage,
+        l.max_bind_groups,
+        l.max_bindings_per_bind_group,
+        l.max_compute_workgroup_storage_size,
+        l.max_compute_invocations_per_workgroup,
+        l.max_compute_workgroups_per_dimension,
+        l.max_uniform_buffer_binding_size,
+    )
 }
 
-/// `a` of the way from `p` to `q`: position along the line, rotation along the arc.
-fn between(p: &Transform, q: &Transform, a: f32) -> Transform {
-    let x = glam::Vec3::from(p.position).lerp(glam::Vec3::from(q.position), a);
-    let r = glam::Quat::from_array(p.rotation).slerp(glam::Quat::from_array(q.rotation), a);
-    Transform::new(x.to_array(), r.normalize().to_array())
-}
-
-/// The pose buffer's bodies as of the last polled step: the render scene's (the ground and
-/// the projectiles at rest, each chunk where its piece is), then the extras
-/// ([`showcase_vertices`]' order; balls not fired parked under the ground).
-fn render_poses(l: &Loaded) -> Vec<Transform> {
-    let s = &l.scenario;
-    let mut poses: Vec<Transform> = l.rest.clone();
-    // The pack's nodes are the render scene's bodies 1..=n, in order.
-    let to_world = s.instance;
-    for (chunk, rest) in poses.iter_mut().skip(1).enumerate() {
-        let Ok(motion) = s.chunk_motion(chunk as u32) else { break };
-        // T0^-1 (T T0^-1) T0 R: the chunk's motion since rest, in the asset frame.
-        *rest = compose(&l.to_render, &compose(&motion, &compose(&to_world, rest)));
+/// Fails with every buffer, layout, shader or pipeline creation the browser rejected
+/// while the world was built (`engine_webgpu::creation_errors`), named, with the device's
+/// limits: the uncaptured error the page would see instead names none of them.
+pub(crate) async fn creation_check(world: &World) -> Result<(), JsValue> {
+    let errors = engine_webgpu::creation_errors().await;
+    if errors.is_empty() {
+        return Ok(());
     }
-    for parts in s.car_poses() {
-        poses.extend(parts.iter().map(|t| compose(&l.to_render, t)));
-    }
-    let balls = s.ball_poses();
-    for k in 0..Scenario::MAX_BALLS {
-        poses.push(balls.get(k).map_or(Transform::new(PARKED, [0.0, 0.0, 0.0, 1.0]), |(t, _)| compose(&l.to_render, t)));
-    }
-    poses
+    let (total, largest, at) = world.sim().buffer_bytes();
+    Err(err(format!(
+        "WebGPU rejected {} object(s) while building the world: {} — device limits: {}; world buffers {} MB, largest b{at} {} MB",
+        errors.len(),
+        errors.join(" | "),
+        limits_text(&world.device().limits()),
+        total >> 20,
+        largest >> 20
+    )))
 }
 
-/// Fire the pack's ball along a ray in the render scene's frame (the camera's aim): from
-/// `origin` along `direction` at the pack's speed. False when the scenario has taken its
-/// shots or none is loaded.
+/// A world and the device it runs on.
 #[wasm_bindgen]
-pub fn showcase_shoot_ray(origin: &[f64], direction: &[f64]) -> bool {
-    LOADED.with_borrow_mut(|l| {
-        let Some(l) = l.as_mut() else { return false };
-        if origin.len() != 3 || direction.len() != 3 || l.scenario.balls.len() + l.pending.len() >= Scenario::MAX_BALLS {
-            return false;
+pub struct WebWorld {
+    world: World,
+    /// The placed scene's script and actions (`placeScene`), run before every step.
+    director: Option<rubble::play::Director>,
+}
+
+impl WebWorld {
+    pub(crate) fn of(world: World) -> WebWorld {
+        WebWorld {
+            world,
+            director: None,
         }
-        let (radius, mass, speed) = l.ball;
-        // The asset frame (Y-up) to the world's, then to the stress frame (Z-up) shots use.
-        let at = compose(&l.scenario.instance, &Transform::new(origin.iter().map(|&x| x as f32).collect::<Vec<_>>().try_into().unwrap(), [0.0, 0.0, 0.0, 1.0])).position;
-        let d = glam::DVec3::new(direction[0], direction[1], direction[2]).normalize_or_zero() * speed;
-        let zup = |v: [f64; 3]| [v[0], -v[2], v[1]];
-        l.pending.push(ImpactorDesc {
-            name: format!("shot{}", l.scenario.balls.len() + l.pending.len()),
-            shape: ImpactorShape::Sphere { radius },
-            mass,
-            position: zup(at.map(|x| x as f64)),
-            orientation: [1.0, 0.0, 0.0, 0.0],
-            velocity: zup(d.to_array()),
-            angular_velocity: [0.0; 3],
-            material: "projectile".into(),
-            crush: None,
-        });
-        true
-    })
+    }
 }
 
-/// Fire the pack's ball along its line of attack (`defaults.wreckingYard`), as the lab's
-/// stress modes do. False without one.
 #[wasm_bindgen]
-pub fn showcase_fire() -> bool {
-    LOADED.with_borrow_mut(|l| {
-        let Some(l) = l.as_mut() else { return false };
-        let Some(aim) = l.aim.clone() else { return false };
-        if l.scenario.balls.len() + l.pending.len() >= Scenario::MAX_BALLS {
-            return false;
+impl WebWorld {
+    /// A world on a new device. `def`: a `WorldDef` (`defs::world_def`).
+    pub async fn create(def: JsValue) -> Result<WebWorld, JsValue> {
+        let def = defs::world_def(def)?;
+        let (info, device, queue) = web_device().await?;
+        let world = res(World::new(GpuContext::Shared { info, device, queue }, &def))?;
+        creation_check(&world).await?;
+        Ok(WebWorld::of(world))
+    }
+
+    /// The device's limits that size a world (requested as the adapter's): for a page's
+    /// error line and diagnostics.
+    #[wasm_bindgen(js_name = deviceLimits)]
+    pub fn device_limits(&self) -> String {
+        let (total, largest, at) = self.world.sim().buffer_bytes();
+        format!(
+            "{}; world buffers {} MB, largest b{at} {} MB",
+            limits_text(&self.world.device().limits()),
+            total >> 20,
+            largest >> 20
+        )
+    }
+
+    /// The world's `GPUDevice`: the page renders on it, so its passes read the
+    /// world's buffers in place.
+    pub fn device(&self) -> JsValue {
+        gpu_device(self.world.device())
+    }
+
+    /// The `GPUBuffer` of body poses (`engine_webgpu::POSE_RECORD_BYTES` per
+    /// body slot, in slot order), as the step left it.
+    #[wasm_bindgen(js_name = poseBuffer)]
+    pub fn pose_buffer(&self) -> JsValue {
+        gpu_buffer(self.world.sim().pose_buffer())
+    }
+
+    #[wasm_bindgen(js_name = stepCount)]
+    pub fn step_count(&self) -> f64 {
+        self.world.step_count() as f64
+    }
+
+    /// Whether a step can be taken now without waiting on a readback.
+    #[wasm_bindgen(js_name = canStep)]
+    pub fn can_step(&self) -> bool {
+        self.world.can_step_without_waiting()
+            && !device_lost()
+            && (self.world.explicit_vehicles().is_none() || self.world.readbacks_in_flight() < STEPS_IN_FLIGHT.load(std::sync::atomic::Ordering::Relaxed))
+    }
+
+    /// The stability check of this world's explicit vehicles (`stability.rs`:
+    /// read-only; the page stops stepping when it reports), `undefined` without
+    /// explicit vehicles.
+    #[wasm_bindgen(js_name = explicitHealth)]
+    pub fn explicit_health(&self) -> Option<stability::VehicleHealth> {
+        self.world
+            .explicit_vehicles()
+            .map(|g| stability::VehicleHealth::new(self.world.device(), self.world.queue(), g))
+    }
+
+    /// One fixed step if it can be taken without waiting (see [`Self::can_step`]);
+    /// `false`: nothing happened, try again after a poll.
+    pub fn step(&mut self) -> Result<bool, JsValue> {
+        if device_lost() {
+            return Err(err(format!("the browser lost the GPU device: {}", gpu_error())));
         }
-        let (radius, mass, speed) = l.ball;
-        let ball = stress_ref::wrecking::Ball { key: "", menu: "", mass, radius, speed, rolling: false };
-        let name = format!("shot{}", l.scenario.balls.len() + l.pending.len());
-        l.pending.push(stress_ref::wrecking::launch(&ball, &aim, &name));
-        true
-    })
+        if !self.can_step() {
+            let _ = self.world.device().poll(wgpu::PollType::Poll);
+            return Ok(false);
+        }
+        if let Some(d) = &mut self.director {
+            res(d.before_step(&mut self.world))?;
+        }
+        res(self.world.step())?;
+        RUNNING.store(true, std::sync::atomic::Ordering::Relaxed);
+        Ok(true)
+    }
+
+    /// Every ready frame folded into one (never waits).
+    pub fn poll(&mut self) -> Result<WebFrame, JsValue> {
+        let frame = res(self.world.poll_coalesced())?;
+        Ok(WebFrame::new(&self.world, frame))
+    }
+
+    // ---- bodies ----
+
+    /// A body (`BodyDef`); returns its handle.
+    #[wasm_bindgen(js_name = createBody)]
+    pub fn create_body(&mut self, def: JsValue) -> Result<f64, JsValue> {
+        let def = defs::body_def(def)?;
+        Ok(handle(res(self.world.create_body(&def))?.to_bits()))
+    }
+
+    #[wasm_bindgen(js_name = destroyBody)]
+    pub fn destroy_body(&mut self, body: f64) -> Result<(), JsValue> {
+        res(self.world.destroy_body(BodyId::from_bits(bits(body))))
+    }
+
+    /// A shape on `body`: `def` a `ShapeDef`, `geometry` a tagged `Geometry`
+    /// (`{ sphere: { center, radius } }`, `{ box: { half, transform } }`, ...).
+    #[wasm_bindgen(js_name = createShape)]
+    pub fn create_shape(&mut self, body: f64, def: JsValue, geometry: JsValue) -> Result<f64, JsValue> {
+        let def = defs::shape_def(def)?;
+        let geometry = defs::geometry(geometry)?;
+        let id = res(self.world.create_shape(BodyId::from_bits(bits(body)), &def, geometry))?;
+        Ok(handle(id.to_bits()))
+    }
+
+    /// A body's slot: its index in [`Self::pose_buffer`] and in frames.
+    #[wasm_bindgen(js_name = bodySlot)]
+    pub fn body_slot(&self, body: f64) -> u32 {
+        BodyId::from_bits(bits(body)).index()
+    }
+
+    #[wasm_bindgen(js_name = bodyCount)]
+    pub fn body_count(&self) -> u32 {
+        self.world.body_count() as u32
+    }
+
+    /// Enable or disable per-step `pose_pack` + `moved_buffer` CPU readbacks.
+    #[wasm_bindgen(js_name = setReadbackPoses)]
+    pub fn set_readback_poses(&mut self, on: bool) {
+        self.world.set_readback_poses(on);
+    }
+
+    /// Mass, centre (body frame) and principal inertia about it, axes aligned.
+    #[wasm_bindgen(js_name = bodySetMassData)]
+    pub fn body_set_mass_data(&mut self, body: f64, mass: f32, center: &[f32], inertia: &[f32]) -> Result<(), JsValue> {
+        let mass = MassData::principal(mass, vec3(center)?, vec3(inertia)?);
+        res(self.world.body_set_mass_data(id(body), mass))
+    }
+
+    #[wasm_bindgen(js_name = bodySetTransform)]
+    pub fn body_set_transform(&mut self, body: f64, position: &[f32], rotation: &[f32]) -> Result<(), JsValue> {
+        let t = Transform::new(vec3(position)?, vec4(rotation)?);
+        res(self.world.body_set_transform(id(body), t))
+    }
+
+    #[wasm_bindgen(js_name = bodySetVelocity)]
+    pub fn body_set_velocity(&mut self, body: f64, linear: &[f32], angular: &[f32]) -> Result<(), JsValue> {
+        res(self.world.body_set_velocity(id(body), vec3(linear)?, vec3(angular)?))
+    }
+
+    #[wasm_bindgen(js_name = bodyApplyLinearImpulse)]
+    pub fn body_apply_linear_impulse(&mut self, body: f64, impulse: &[f32], point: &[f32], wake: bool) -> Result<(), JsValue> {
+        res(self.world.body_apply_linear_impulse(id(body), vec3(impulse)?, vec3(point)?, wake))
+    }
+
+    #[wasm_bindgen(js_name = bodySetAwake)]
+    pub fn body_set_awake(&mut self, body: f64, awake: bool) -> Result<(), JsValue> {
+        res(self.world.body_set_awake(id(body), awake))
+    }
+
+    // ---- shapes ----
+
+    /// A heightfield of `nx × nz` samples (row-major `heights`, centred on
+    /// `transform`) on a static body.
+    #[wasm_bindgen(js_name = createHeightField)]
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_height_field(
+        &mut self,
+        body: f64,
+        def: JsValue,
+        nx: u32,
+        nz: u32,
+        dx: f32,
+        dz: f32,
+        heights: Vec<f32>,
+        transform: JsValue,
+    ) -> Result<f64, JsValue> {
+        let def = defs::shape_def(def)?;
+        let field = HeightField::new(nx, nz, dx, dz, heights).map_err(err)?;
+        let mut f = defs::Fields::new("createHeightField", serde_json::Map::new());
+        if !transform.is_undefined() && !transform.is_null() {
+            let mut m = serde_json::Map::new();
+            m.insert("t".into(), serde_wasm_bindgen::from_value(transform).map_err(err)?);
+            f = defs::Fields::new("createHeightField", m);
+        }
+        let t = defs::transform(&mut f, "t")?;
+        let s = res(self.world.create_height_field_shape(id(body), &def, &field, t))?;
+        Ok(handle(s.to_bits()))
+    }
+
+    /// Overwrite samples `[i0, i0 + w) × [j0, j0 + d)` (row-major `values`).
+    #[wasm_bindgen(js_name = setHeightFieldRegion)]
+    pub fn set_height_field_region(&mut self, shape: f64, i0: u32, j0: u32, w: u32, d: u32, values: &[f32]) -> Result<(), JsValue> {
+        res(self.world.set_height_field_region(ShapeId::from_bits(bits(shape)), i0, j0, w, d, values))
+    }
+
+    /// The heightfield's surface height under shape-local `(x, z)`, as the GPU
+    /// evaluates it (the triangle containing the point); `NaN` off the field.
+    #[wasm_bindgen(js_name = heightFieldSurface)]
+    pub fn height_field_surface(&self, shape: f64, x: f32, z: f32) -> Result<f32, JsValue> {
+        match res(self.world.shape_geometry(ShapeId::from_bits(bits(shape))))? {
+            Geometry::HeightField { field, .. } => Ok(field.surface(x, z).map_or(f32::NAN, |(h, _)| h)),
+            _ => Err(err("not a heightfield")),
+        }
+    }
+
+    /// The shape's index in [`Self::collider_buffer`].
+    #[wasm_bindgen(js_name = shapeCollider)]
+    pub fn shape_collider(&self, shape: f64) -> Result<u32, JsValue> {
+        res(self.world.shape_collider(ShapeId::from_bits(bits(shape))))
+    }
+
+    /// The arena base of a hull or heightfield shape's records in
+    /// [`Self::hull_arena_buffer`].
+    #[wasm_bindgen(js_name = shapeArenaBase)]
+    pub fn shape_arena_base(&self, shape: f64) -> Result<u32, JsValue> {
+        let c = self.shape_collider(shape)?;
+        Ok(engine_schema::convex::convex_params_base(self.world.sim().collider_record(c).params))
+    }
+
+    /// Collider records in use (the instance count for drawing every collider).
+    #[wasm_bindgen(js_name = colliderCount)]
+    pub fn collider_count(&self) -> u32 {
+        self.world.sim().collider_count()
+    }
+
+    // ---- solver ----
+
+    /// The solver constants (`AvbdParams`) as an object.
+    pub fn solver(&self) -> JsValue {
+        defs::solver_to_js(&self.world.solver())
+    }
+
+    /// Change solver constants: the fields given replace the current ones.
+    #[wasm_bindgen(js_name = setSolver)]
+    pub fn set_solver(&mut self, params: JsValue) -> Result<(), JsValue> {
+        let p = defs::solver(params, self.world.solver())?;
+        self.world.set_solver(p);
+        Ok(())
+    }
+
+    // ---- GPU buffers, for renderers on [`Self::device`] ----
+    // A buffer can be replaced when it grows: fetch it each frame and rebind
+    // when it is a different object.
+
+    /// `BodyState` records (112 B) by body slot: solver-frame (centre of mass) poses.
+    #[wasm_bindgen(js_name = bodyBuffer)]
+    pub fn body_buffer(&self) -> JsValue {
+        gpu_buffer(self.world.sim().body_buffer())
+    }
+
+    /// `Collider` records (64 B).
+    #[wasm_bindgen(js_name = colliderBuffer)]
+    pub fn collider_buffer(&self) -> JsValue {
+        gpu_buffer(self.world.sim().collider_buffer())
+    }
+
+    /// The hull and heightfield arena (`vec4<u32>` records).
+    #[wasm_bindgen(js_name = hullArenaBuffer)]
+    pub fn hull_arena_buffer(&self) -> JsValue {
+        gpu_buffer(self.world.sim().hull_arena_buffer())
+    }
+
+    /// Changes whenever a collider is added, removed or rewritten
+    /// (`World::render_version`): rebuild draw groups when it does.
+    #[wasm_bindgen(js_name = renderVersion)]
+    pub fn render_version(&self) -> f64 {
+        self.world.render_version() as f64
+    }
+
+    /// What to draw (`World::render_manifest`): `{ version, groups, planes, skipped }`.
+    /// A group is `{ kind: 'box' | 'sphere' | 'capsule', tag, colliders: Uint32Array }` or
+    /// `{ kind: 'mesh', tag, positions, normals: Float32Array, indices, vertexColliders:
+    /// Uint32Array }`, read with [`Self::body_buffer`] and [`Self::collider_buffer`].
+    #[wasm_bindgen(js_name = renderManifest, unchecked_return_type = "RenderManifest")]
+    pub fn render_manifest(&self) -> Result<JsValue, JsValue> {
+        render_manifest_js(&self.world.render_manifest())
+    }
 }
 
-/// The scenario's charges as JSON `[{name, delay, bonds}]`, in firing order.
-#[wasm_bindgen]
-pub fn showcase_charges() -> String {
-    LOADED.with_borrow(|l| {
-        let list: Vec<serde_json::Value> = l.as_ref().map_or(Vec::new(), |l| l.demolition.charges.iter().map(|c| serde_json::json!({"name": c.name, "delay": c.delay, "bonds": c.bonds.len()})).collect());
-        serde_json::Value::from(list).to_string()
-    })
+/// Solver flag bits (`AvbdParams::flags`).
+#[wasm_bindgen(js_name = solverFlags)]
+pub fn solver_flags() -> JsValue {
+    let o = js_sys::Object::new();
+    for (k, v) in [
+        ("REUSE_CONTACTS", engine_schema::FLAG_REUSE_CONTACTS),
+        ("CONTACT_GAP", engine_schema::FLAG_CONTACT_GAP),
+        ("SPEC_VELOCITY", engine_schema::FLAG_SPEC_VELOCITY),
+        ("WORLD_INERTIA", engine_schema::FLAG_WORLD_INERTIA),
+    ] {
+        let _ = js_sys::Reflect::set(&o, &k.into(), &v.into());
+    }
+    o.into()
 }
 
-/// Set off charge `name`, or with an empty name every charge, each at its delay: cut
-/// between two steps before the next. False when there is no such charge.
-#[wasm_bindgen]
-pub fn showcase_detonate(name: &str) -> bool {
-    LOADED.with_borrow_mut(|l| {
-        let Some(l) = l.as_mut() else { return false };
-        l.demolition.arm(name, l.scenario.frame, l.scenario.dt)
-    })
+/// The browser's `GPUBuffer` under `b` (`null` off the WebGPU backend, e.g. a
+/// native build of this crate for its tests).
+pub(crate) fn gpu_buffer(b: &wgpu::Buffer) -> JsValue {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(b) = b.as_webgpu() {
+        return JsValue::from(b.clone());
+    }
+    let _ = b;
+    JsValue::NULL
 }
 
-/// The scenario's state as JSON: steps, simulated time, the step rate, bonds broken,
-/// bodies, awake bodies, contacts, shots, charges pending, and each drive's name and speed.
-#[wasm_bindgen]
-pub fn showcase_stats() -> String {
-    LOADED.with_borrow(|l| {
-        let Some(l) = l.as_ref() else { return "{}".into() };
-        let s = &l.scenario;
-        let d = s.world.destructible_stats(s.destructible).ok();
-        serde_json::json!({
-            "frames": s.frame,
-            "simSeconds": s.frame as f64 * s.dt,
-            "frameHz": 1.0 / s.dt,
-            "brokenBonds": s.broken,
-            "bonds": d.map_or(0, |d| d.bonds),
-            "chunks": d.map_or(0, |d| d.chunks),
-            "bodies": d.map_or(0, |d| d.actors),
-            "awake": s.awake,
-            "contacts": s.contacts,
-            "shots": s.balls.len() + l.pending.len(),
-            "canFire": l.aim.is_some() && s.balls.len() + l.pending.len() < Scenario::MAX_BALLS,
-            "charges": l.demolition.names(),
-            "chargesArmed": l.demolition.pending(),
-            "drives": s.cars.iter().map(|c| c.drive.name.clone()).collect::<Vec<_>>(),
-            "driveKmh": s.speed_kmh(),
-            // The render frame less the world's (Y-up): a take's camera targets (`at`).
-            "placement": l.to_render.position,
-        })
-        .to_string()
-    })
+/// The browser's `GPUDevice` under `d` (`null` off the WebGPU backend).
+pub(crate) fn gpu_device(d: &wgpu::Device) -> JsValue {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(d) = d.as_webgpu() {
+        return JsValue::from(d.clone());
+    }
+    let _ = d;
+    JsValue::NULL
 }
 
-/// A box's faces (`half` extents), its body `id`.
-fn box_vertices(half: [f32; 3], color: [f32; 3], id: f32, out: &mut Vec<f32>) {
-    for axis in 0..3 {
-        for sign in [-1.0f32, 1.0] {
-            let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
-            let corner = |a: f32, b: f32| {
-                let mut p = [0.0f32; 3];
-                p[axis] = sign * half[axis];
-                p[u] = a * half[u];
-                p[v] = b * half[v];
-                p
-            };
-            let mut n = [0.0f32; 3];
-            n[axis] = sign;
-            let quad = [corner(-1.0, -1.0), corner(1.0, -1.0), corner(1.0, 1.0), corner(-1.0, 1.0)];
-            // Counter-clockwise seen from outside (the draw does not cull).
-            let tri = if sign > 0.0 { [0, 1, 2, 0, 2, 3] } else { [0, 2, 1, 0, 3, 2] };
-            for k in tri {
-                vertex(quad[k], n, color, id, out);
+fn id(body: f64) -> BodyId {
+    BodyId::from_bits(bits(body))
+}
+
+fn vec3(v: &[f32]) -> Result<[f32; 3], JsValue> {
+    v.try_into().map_err(|_| err("expected 3 numbers"))
+}
+
+fn vec4(v: &[f32]) -> Result<[f32; 4], JsValue> {
+    v.try_into().map_err(|_| err("expected 4 numbers"))
+}
+
+fn handle(bits: u64) -> f64 {
+    debug_assert!(bits < (1 << 53));
+    bits as f64
+}
+
+fn bits(handle: f64) -> u64 {
+    handle as u64
+}
+
+/// A render manifest as JS, its arrays as typed arrays (meshes can be large).
+fn render_manifest_js(m: &rubble::RenderManifest) -> Result<JsValue, JsValue> {
+    use rubble::RenderGroup;
+    use js_sys::{Array, Float32Array, Object, Reflect, Uint32Array};
+    let set = |o: &Object, k: &str, v: JsValue| Reflect::set(o, &k.into(), &v).map(|_| ());
+    let groups = Array::new();
+    for g in &m.groups {
+        let o = Object::new();
+        match g {
+            RenderGroup::Box { tag, colliders }
+            | RenderGroup::Sphere { tag, colliders }
+            | RenderGroup::Capsule { tag, colliders } => {
+                let kind = match g {
+                    RenderGroup::Box { .. } => "box",
+                    RenderGroup::Sphere { .. } => "sphere",
+                    _ => "capsule",
+                };
+                set(&o, "kind", kind.into())?;
+                set(&o, "tag", (*tag).into())?;
+                set(&o, "colliders", Uint32Array::from(colliders.as_slice()).into())?;
+            }
+            RenderGroup::Mesh { tag, positions, normals, indices, vertex_colliders } => {
+                set(&o, "kind", "mesh".into())?;
+                set(&o, "tag", (*tag).into())?;
+                set(&o, "positions", Float32Array::from(positions.as_slice()).into())?;
+                set(&o, "normals", Float32Array::from(normals.as_slice()).into())?;
+                set(&o, "indices", Uint32Array::from(indices.as_slice()).into())?;
+                set(&o, "vertexColliders", Uint32Array::from(vertex_colliders.as_slice()).into())?;
             }
         }
+        groups.push(&o);
     }
-}
-
-/// A wheel's faces: a cylinder of `radius` and half width along x, `segs` sides.
-fn cylinder_vertices(radius: f32, half_width: f32, segs: usize, color: [f32; 3], id: f32, out: &mut Vec<f32>) {
-    let at = |k: usize| {
-        let a = std::f32::consts::TAU * k as f32 / segs as f32;
-        (a.cos(), a.sin())
-    };
-    for k in 0..segs {
-        let ((c0, s0), (c1, s1)) = (at(k), at(k + 1));
-        let p = |x: f32, c: f32, s: f32| [x, radius * c, radius * s];
-        let (a, b, c, d) = (p(-half_width, c0, s0), p(half_width, c0, s0), p(half_width, c1, s1), p(-half_width, c1, s1));
-        let n0 = [0.0, c0, s0];
-        let n1 = [0.0, c1, s1];
-        for (q, n) in [(a, n0), (b, n0), (c, n1), (a, n0), (c, n1), (d, n1)] {
-            vertex(q, n, color, id, out);
-        }
-        for x in [-half_width, half_width] {
-            let n = [x.signum(), 0.0, 0.0];
-            for q in [[x, 0.0, 0.0], p(x, c0, s0), p(x, c1, s1)] {
-                vertex(q, n, color, id, out);
-            }
-        }
-    }
-}
-
-/// A ball's faces: a sphere of `radius`, `rings` rings of twice as many segments.
-fn sphere_vertices(radius: f32, rings: usize, color: [f32; 3], id: f32, out: &mut Vec<f32>) {
-    let segs = 2 * rings;
-    let n = |i: usize, j: usize| {
-        let (th, ph) = (std::f32::consts::PI * i as f32 / rings as f32, std::f32::consts::TAU * j as f32 / segs as f32);
-        [th.sin() * ph.cos(), th.cos(), th.sin() * ph.sin()]
-    };
-    for i in 0..rings {
-        for j in 0..segs {
-            let q = [n(i, j), n(i + 1, j), n(i + 1, j + 1), n(i, j + 1)];
-            for k in [0, 1, 2, 0, 2, 3] {
-                vertex(q[k].map(|x| x * radius), q[k], color, id, out);
-            }
-        }
-    }
-}
-
-fn vertex(p: [f32; 3], n: [f32; 3], color: [f32; 3], id: f32, out: &mut Vec<f32>) {
-    out.extend_from_slice(&p);
-    out.extend_from_slice(&n);
-    out.extend_from_slice(&color);
-    out.push(id);
-    debug_assert_eq!(out.len() % VERTEX_FLOATS, 0);
-}
-
-#[cfg(test)]
-mod tests {
-    use rubble::Transform;
-
-    /// A frame between two steps draws each body between its two poses: the steps' own
-    /// poses at 0 and 1, the shorter way round.
-    #[test]
-    fn between_steps_is_between_the_poses() {
-        let p = Transform::new([0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]);
-        let h = std::f32::consts::FRAC_PI_4;
-        // A quarter turn about y, written as the negated quaternion (the same rotation).
-        let q = Transform::new([2.0, 1.0, 0.0], [0.0, -h.sin(), 0.0, -h.cos()]);
-        assert_eq!(super::between(&p, &q, 0.0).position, p.position);
-        assert_eq!(super::between(&p, &q, 1.0).position, q.position);
-        let m = super::between(&p, &q, 0.5);
-        assert!((glam::Vec3::from(m.position) - glam::Vec3::new(1.0, 1.0, 0.0)).length() < 1e-6);
-        let turn = glam::Quat::from_array(m.rotation).to_axis_angle();
-        assert!((turn.1 - std::f32::consts::FRAC_PI_4).abs() < 1e-4, "{turn:?}");
-    }
-
-    /// The render frame's bookkeeping (natively): at rest every chunk's pose is its render
-    /// body's, and the vehicles stand where the pack puts them in the asset frame.
-    #[test]
-    fn rest_poses_are_the_render_scene() {
-        let pack = engine_fracture::samples::pack_sample_json("rr_drive_storefront").unwrap();
-        let s = rubble::scenario::Scenario::load(rubble::GpuContext::Default, &pack).unwrap();
-        let (scene, _) = engine_fracture::pack::build_pack_scene(&pack).unwrap();
-        let to_render = super::inverse(&s.instance);
-        for chunk in [0u32, 100, 600] {
-            let motion = s.chunk_motion(chunk).unwrap();
-            assert!(glam::Vec3::from(motion.position).length() < 1e-4, "{motion:?}");
-        }
-        // The sedan's drive point is the ground under it, in the pack's frame; drawn in the
-        // asset frame it is shifted by the placement, as every chunk is.
-        let json: serde_json::Value = serde_json::from_slice(&pack).unwrap();
-        let drives = stress_ref::drive::drives_of(&json).unwrap();
-        let car = super::compose(&to_render, &s.car_poses()[0][0]);
-        let at = drives[0].at;
-        // x and the street's direction: the asset frame is the world's less T0's translation.
-        assert!((car.position[0] - at[0] as f32 - to_render.position[0]).abs() < 0.2, "{car:?} {at:?}");
-        assert!(scene.bodies.len() > 1000);
-    }
+    let out = Object::new();
+    set(&out, "version", (m.version as f64).into())?;
+    set(&out, "groups", groups.into())?;
+    set(&out, "planes", serde_wasm_bindgen::to_value(&m.planes)?)?;
+    set(&out, "skipped", serde_wasm_bindgen::to_value(&m.skipped)?)?;
+    Ok(out.into())
 }

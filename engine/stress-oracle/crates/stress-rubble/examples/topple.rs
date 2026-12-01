@@ -1,5 +1,5 @@
 //! The Topple tower (`stress_ref::topple`) brought down by its charges, natively, as the
-//! lab's stress modes run it (`scenes::topple`: the GPU-resident threshold world for
+//! lab's stress modes run it (`demolition::topple`: the GPU-resident threshold world for
 //! `threshold`, the resident GpuWorld for `blast_parity`): the check that it leans as one
 //! mass, falls across the street and breaks up on landing.
 //!
@@ -36,7 +36,7 @@ fn main() {
     let frames: usize = args.next().map_or(480, |f| f.parse().expect("FRAMES"));
     let at: u64 = args.next().map_or(30, |f| f.parse().expect("DETONATE_AT"));
     let p = std::env::var("STRESS_PROFILE").ok().map(|v| Profile::parse(&v).unwrap_or_else(|| panic!("STRESS_PROFILE={v}: no such profile"))).unwrap_or(Profile::Threshold);
-    let (scene, mut demolition) = stress_rubble::scenes::topple(p, frames as f64 / 60.0);
+    let (scene, mut demolition) = stress_rubble::demolition::topple(p, frames as f64 / 60.0);
     // Margin checks: the back-row charge's delay (`TOPPLE_DELAY`, s) and the charges' kick
     // scaled (`TOPPLE_KICK`).
     let knob = |n: &str| std::env::var(n).ok().and_then(|v| v.parse::<f64>().ok());

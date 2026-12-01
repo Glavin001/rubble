@@ -1,0 +1,73 @@
+(diagnostic) first impactor's mass 6000 kg
+plate_weight under blast_gpu (15 frames): predict strikes true, contact sweeps 0
+frame 0: shot at Some([0.7200000286102295, -0.0, 1.2477749586105347]) moving Some([0.0, -0.0, -0.16350029408931732]); broken 0 (counter), error 0, pieces 0, peak utilization 0.0000; chunk loads on 0 chunks, sum |F| -0.0 N; solver: 1 islands, iterations [16], converged 0/1, skipped 0; largest stress/fatal 0.0058 (bond 0); breaks this frame: solver 0, fracture 0; tip node 15 input [0.0, 2.4893959e-7, -9.81] (load [0.0, 0.0, 0.0, 0.0])
+  root bond 0: health 1.0000e-2 force Vec3 { x: 3.801061422564088e-5, y: 2.9624631861224764e-6, z: -165.05425781249997 } moment Vec3 { x: -0.009701163053512561, y: -57.69291210937492, z: -1.036782487062736e-6 }
+    stress: normal +3.8011e-3 shear 1.6508e4 bend 1.7308e4 -> tension 1.7308e4 compression 1.7308e4 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 0.0058
+  root bond 15: health 1.0000e-2 force Vec3 { x: -4.904582989739835e-13, y: 3.4045352367684237e-6, z: -164.42800781249994 } moment Vec3 { x: -8.750739107199468e-8, y: -57.681099609374925, z: -1.0149658774025725e-6 }
+    stress: normal -4.9046e-11 shear 1.6443e4 bend 1.7304e4 -> tension 1.7304e4 compression 1.7304e4 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 0.0058
+  root bond 30: health 1.0000e-2 force Vec3 { x: -3.801061771810054e-5, y: 2.962466678582131e-6, z: -165.05425781249997 } moment Vec3 { x: 0.009700472116470325, y: -57.69291210937492, z: -1.0367823997512447e-6 }
+    stress: normal -3.8011e-3 shear 1.6508e4 bend 1.7308e4 -> tension 1.7308e4 compression 1.7308e4 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 0.0058
+frame 1: shot at Some([0.7203455567359924, 3.150274138774556e-11, 1.2476989030838013]) moving Some([0.020731685683131218, 1.8901644693869457e-9, -0.004563331138342619]); broken 16 (counter), error 0, pieces 5, peak utilization 0.0000; chunk loads on 2 chunks, sum |F| 116578.4 N; solver: 1 islands, iterations [16], converged 0/1, skipped 0; largest stress/fatal 0.8266 (bond 10); breaks this frame: solver 16, fracture 0; tip node 15 input [-0.55502665, 0.0015105845, -25400.459] (load [60937.56, -1.332064, 0.0020784475, -60937.56])
+  root bond 0: health 0.0000e0 force Vec3 { x: 0.0, y: 0.0, z: 0.0 } moment Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    stress: normal NaN shear NaN bend NaN -> tension 0.0000e0 compression 0.0000e0 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 0.0000
+  root bond 15: health 0.0000e0 force Vec3 { x: 0.0, y: 0.0, z: 0.0 } moment Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    stress: normal NaN shear NaN bend NaN -> tension 0.0000e0 compression 0.0000e0 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 0.0000
+  root bond 30: health 0.0000e0 force Vec3 { x: 0.0, y: 0.0, z: 0.0 } moment Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    stress: normal NaN shear NaN bend NaN -> tension 0.0000e0 compression 0.0000e0 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 0.0000
+frame 2: shot at Some([0.7207643389701843, 3.685822203003397e-10, 1.2459666728973389]) moving Some([0.025126932188868523, 2.0224767638410412e-8, -0.10393380373716354]); broken 16 (counter), error 0, pieces 5, peak utilization 0.0000; chunk loads on 10 chunks, sum |F| 6.2 N; solver: 5 islands, iterations [3, 3, 3, 3, 16], converged 4/5, skipped 0; largest stress/fatal 0.0000 (bond 9); breaks this frame: solver 0, fracture 0; tip node 15 input [0.04664841, 3.9322098e-5, -9.8099165] (load [0.0, 0.0, 0.0, 0.0])
+  root bond 0: health 0.0000e0 force Vec3 { x: 0.0, y: 0.0, z: 0.0 } moment Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    stress: normal NaN shear NaN bend NaN -> tension 0.0000e0 compression 0.0000e0 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 0.0000
+  root bond 15: health 0.0000e0 force Vec3 { x: 0.0, y: 0.0, z: 0.0 } moment Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    stress: normal NaN shear NaN bend NaN -> tension 0.0000e0 compression 0.0000e0 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 0.0000
+  root bond 30: health 0.0000e0 force Vec3 { x: 0.0, y: 0.0, z: 0.0 } moment Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    stress: normal NaN shear NaN bend NaN -> tension 0.0000e0 compression 0.0000e0 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 0.0000
+frame 3: shot at Some([0.7211979031562805, -2.4062827286286392e-9, 1.2417190074920654]) moving Some([0.026013849303126335, -1.6649188694373152e-7, -0.25485989451408386]); broken 16 (counter), error 0, pieces 5, peak utilization 0.0000; chunk loads on 9 chunks, sum |F| 61.3 N; solver: 5 islands, iterations [3, 3, 3, 3, 8], converged 5/5, skipped 0; largest stress/fatal 0.0004 (bond 13); breaks this frame: solver 0, fracture 0; tip node 15 input [0.04793932, 6.9859605e-5, -9.809884] (load [0.0, 0.0, 0.0, 0.0])
+  root bond 0: health 0.0000e0 force Vec3 { x: 0.0, y: 0.0, z: 0.0 } moment Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    stress: normal NaN shear NaN bend NaN -> tension 0.0000e0 compression 0.0000e0 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 0.0000
+  root bond 15: health 0.0000e0 force Vec3 { x: 0.0, y: 0.0, z: 0.0 } moment Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    stress: normal NaN shear NaN bend NaN -> tension 0.0000e0 compression 0.0000e0 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 0.0000
+  root bond 30: health 0.0000e0 force Vec3 { x: 0.0, y: 0.0, z: 0.0 } moment Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    stress: normal NaN shear NaN bend NaN -> tension 0.0000e0 compression 0.0000e0 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 0.0000
+frame 4: shot at Some([0.7216343283653259, -6.39648822797767e-9, 1.2347872257232666]) moving Some([0.02618551068007946, -2.3941231575008715e-7, -0.4159068763256073]); broken 16 (counter), error 0, pieces 5, peak utilization 0.0000; chunk loads on 13 chunks, sum |F| 7.9 N; solver: 5 islands, iterations [3, 3, 2, 0, 8], converged 5/5, skipped 0; largest stress/fatal 0.0000 (bond 3); breaks this frame: solver 0, fracture 0; tip node 15 input [0.053443164, 0.00019098398, -10.359347] (load [1.3187826, -0.0073010502, 0.00019777581, -1.3187624])
+  root bond 0: health 0.0000e0 force Vec3 { x: 0.0, y: 0.0, z: 0.0 } moment Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    stress: normal NaN shear NaN bend NaN -> tension 0.0000e0 compression 0.0000e0 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 0.0000
+  root bond 15: health 0.0000e0 force Vec3 { x: 0.0, y: 0.0, z: 0.0 } moment Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    stress: normal NaN shear NaN bend NaN -> tension 0.0000e0 compression 0.0000e0 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 0.0000
+  root bond 30: health 0.0000e0 force Vec3 { x: 0.0, y: 0.0, z: 0.0 } moment Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    stress: normal NaN shear NaN bend NaN -> tension 0.0000e0 compression 0.0000e0 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 0.0000
+frame 5: shot at Some([0.7220712900161743, -1.0760619950644923e-8, 1.2251384258270264]) moving Some([0.02621769718825817, -2.618478731619689e-7, -0.5789279341697693]); broken 16 (counter), error 0, pieces 5, peak utilization 0.0000; chunk loads on 1 chunks, sum |F| 1.6 N; solver: 5 islands, iterations [3, 3, 2, 0, 3], converged 5/5, skipped 0; largest stress/fatal 0.0000 (bond 29); breaks this frame: solver 0, fracture 0; tip node 15 input [0.05868972, 0.0003318815, -10.459248] (load [1.5586176, -0.010186596, 0.00044643725, -1.5585842])
+  root bond 0: health 0.0000e0 force Vec3 { x: 0.0, y: 0.0, z: 0.0 } moment Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    stress: normal NaN shear NaN bend NaN -> tension 0.0000e0 compression 0.0000e0 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 0.0000
+  root bond 15: health 0.0000e0 force Vec3 { x: 0.0, y: 0.0, z: 0.0 } moment Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    stress: normal NaN shear NaN bend NaN -> tension 0.0000e0 compression 0.0000e0 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 0.0000
+  root bond 30: health 0.0000e0 force Vec3 { x: 0.0, y: 0.0, z: 0.0 } moment Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    stress: normal NaN shear NaN bend NaN -> tension 0.0000e0 compression 0.0000e0 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 0.0000
+frame 6: shot at Some([0.7225083708763123, -1.525070736363432e-8, 1.212766170501709]) moving Some([0.026224849745631218, -2.6940523412122275e-7, -0.7423352599143982]); broken 16 (counter), error 0, pieces 5, peak utilization 0.0000; chunk loads on 4 chunks, sum |F| 0.3 N; solver: 5 islands, iterations [3, 0, 1, 3, 6], converged 5/5, skipped 0; largest stress/fatal 0.0000 (bond 9); breaks this frame: solver 0, fracture 0; tip node 15 input [0.06454296, 0.00017857445, -9.809789] (load [0.0, 0.0, 0.0, 0.0])
+  root bond 0: health 0.0000e0 force Vec3 { x: 0.0, y: 0.0, z: 0.0 } moment Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    stress: normal NaN shear NaN bend NaN -> tension 0.0000e0 compression 0.0000e0 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 0.0000
+  root bond 15: health 0.0000e0 force Vec3 { x: 0.0, y: 0.0, z: 0.0 } moment Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    stress: normal NaN shear NaN bend NaN -> tension 0.0000e0 compression 0.0000e0 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 0.0000
+  root bond 30: health 0.0000e0 force Vec3 { x: 0.0, y: 0.0, z: 0.0 } moment Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    stress: normal NaN shear NaN bend NaN -> tension 0.0000e0 compression 0.0000e0 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 0.0000
+frame 7: shot at Some([0.7229454517364502, -1.976468233522155e-8, 1.197669267654419]) moving Some([0.026224849745631218, -2.7083848408437916e-7, -0.9058141112327576]); broken 16 (counter), error 0, pieces 5, peak utilization 0.0000; chunk loads on 2 chunks, sum |F| 0.0 N; solver: 5 islands, iterations [3, 0, 1, 3, 0], converged 5/5, skipped 0; largest stress/fatal 0.0000 (bond 28); breaks this frame: solver 0, fracture 0; tip node 15 input [0.07002512, 0.00021766695, -9.8097515] (load [0.0, 0.0, 0.0, 0.0])
+  root bond 0: health 0.0000e0 force Vec3 { x: 0.0, y: 0.0, z: 0.0 } moment Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    stress: normal NaN shear NaN bend NaN -> tension 0.0000e0 compression 0.0000e0 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 0.0000
+  root bond 15: health 0.0000e0 force Vec3 { x: 0.0, y: 0.0, z: 0.0 } moment Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    stress: normal NaN shear NaN bend NaN -> tension 0.0000e0 compression 0.0000e0 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 0.0000
+  root bond 30: health 0.0000e0 force Vec3 { x: 0.0, y: 0.0, z: 0.0 } moment Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    stress: normal NaN shear NaN bend NaN -> tension 0.0000e0 compression 0.0000e0 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 0.0000
+frame 8: shot at Some([0.7233825325965881, -2.430060597191641e-8, 1.1798474788665771]) moving Some([0.026224849745631218, -2.7215540399083693e-7, -1.0693072080612183]); broken 16 (counter), error 0, pieces 5, peak utilization 0.0000; chunk loads on 0 chunks, sum |F| -0.0 N; solver: 5 islands, iterations [0, 0, 0, 0, 0], converged 5/5, skipped 0; largest stress/fatal 0.0000 (bond 28); breaks this frame: solver 0, fracture 0; tip node 15 input [0.07548856, 0.000259314, -9.809711] (load [0.0, 0.0, 0.0, 0.0])
+  root bond 0: health 0.0000e0 force Vec3 { x: 0.0, y: 0.0, z: 0.0 } moment Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    stress: normal NaN shear NaN bend NaN -> tension 0.0000e0 compression 0.0000e0 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 0.0000
+  root bond 15: health 0.0000e0 force Vec3 { x: 0.0, y: 0.0, z: 0.0 } moment Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    stress: normal NaN shear NaN bend NaN -> tension 0.0000e0 compression 0.0000e0 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 0.0000
+  root bond 30: health 0.0000e0 force Vec3 { x: 0.0, y: 0.0, z: 0.0 } moment Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    stress: normal NaN shear NaN bend NaN -> tension 0.0000e0 compression 0.0000e0 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 0.0000
+frame 14: shot at Some([0.7260050177574158, -5.1725017158332776e-8, 1.0156941413879395]) moving Some([0.026224849745631218, -2.760746156127425e-7, -2.0502660274505615]); broken 16 (counter), error 0, pieces 5, peak utilization 0.0000; chunk loads on 0 chunks, sum |F| -0.0 N; solver: 5 islands, iterations [0, 0, 0, 0, 0], converged 5/5, skipped 0; largest stress/fatal 0.0000 (bond 28); breaks this frame: solver 0, fracture 0; tip node 15 input [0.10818863, 0.00054198, -9.809405] (load [0.0, 0.0, 0.0, 0.0])
+  root bond 0: health 0.0000e0 force Vec3 { x: 0.0, y: 0.0, z: 0.0 } moment Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    stress: normal NaN shear NaN bend NaN -> tension 0.0000e0 compression 0.0000e0 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 0.0000
+  root bond 15: health 0.0000e0 force Vec3 { x: 0.0, y: 0.0, z: 0.0 } moment Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    stress: normal NaN shear NaN bend NaN -> tension 0.0000e0 compression 0.0000e0 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 0.0000
+  root bond 30: health 0.0000e0 force Vec3 { x: 0.0, y: 0.0, z: 0.0 } moment Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    stress: normal NaN shear NaN bend NaN -> tension 0.0000e0 compression 0.0000e0 Pa; over fatal (t 3.00e6, c 3.00e7, s 4.50e6): 0.0000
+end: broken 16 (solver 16, fracture 0), pieces 5, error 0, peak utilization 0.0000

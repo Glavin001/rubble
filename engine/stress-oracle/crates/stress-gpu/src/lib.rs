@@ -7,6 +7,7 @@
 //! Everything on the GPU is f32; accuracy against the reference is measured, not assumed.
 
 pub mod colliders;
+pub mod shapes;
 
 /// The GPU's split path: splits laid out on the GPU (`STRESS_GPU_LAYOUT`), and a frame's
 /// cascade and splits in one submission (`STRESS_GPU_FRAME`). On when a capability profile
@@ -36,6 +37,9 @@ pub fn gpu_layout() -> bool {
 pub fn gpu_frame() -> bool {
     gpu_layout() && switch("STRESS_GPU_FRAME")
 }
+pub mod blast;
+pub mod fracture_log;
+pub mod frame_timer;
 pub mod gpu;
 pub mod gpu_plan;
 pub mod gpu_pass;
@@ -172,7 +176,25 @@ pub mod shaders {
     );
     pub const COUPLING: ShaderSet = shader_set!(
         "coupling",
-        [("ingest_rows", (64, 1, 1)), ("ingest_wheels", (64, 1, 1)), ("ingest_clear", (64, 1, 1)), ("ingest_count", (64, 1, 1)), ("ingest_scan", (1024, 1, 1)), ("ingest_scatter", (64, 1, 1)), ("ingest_merge", (64, 1, 1))]
+        [
+            ("ingest_prep_rows", (1, 1, 1)),
+            ("ingest_prep_merge", (1, 1, 1)),
+            ("ingest_prep_awake", (1, 1, 1)),
+            ("ingest_copy_awake", (64, 1, 1)),
+            ("ingest_rows", (64, 1, 1)),
+            ("ingest_rows_persistent", (64, 1, 1)),
+            ("ingest_wheels", (64, 1, 1)),
+            ("ingest_clear", (64, 1, 1)),
+            ("ingest_count", (64, 1, 1)),
+            ("ingest_scan", (1024, 1, 1)),
+            ("ingest_scan_blocks", (1024, 1, 1)),
+            ("ingest_scan_add", (64, 1, 1)),
+            ("ingest_scatter", (64, 1, 1)),
+            ("ingest_merge", (64, 1, 1)),
+            ("ingest_merge_tile", (256, 1, 1)),
+            ("ingest_any", (64, 1, 1)),
+            ("ingest_gate", (1, 1, 1)),
+        ]
     );
     pub const RESIDENT: ShaderSet = shader_set!("resident", [("resident_poses", (64, 1, 1)), ("resident_filter", (64, 1, 1)), ("resident_static_loads", (256, 1, 1))]);
     pub const CASCADE: ShaderSet = shader_set!("cascade", [("cascade_begin", (64, 1, 1)), ("cascade_gate", (64, 1, 1)), ("cascade_fixed", (64, 1, 1)), ("cascade_restore", (64, 1, 1)), ("cascade_settle", (64, 1, 1)), ("cascade_end", (256, 1, 1)), ("cascade_backup", (64, 1, 1))]);
@@ -212,6 +234,7 @@ pub mod shaders {
             ("spawn_colliders_phased", (64, 1, 1)),
         ]
     );
+    pub const SHAPES: ShaderSet = shader_set!("shapes", [("shapes_deform", (64, 1, 1))]);
     pub const COLLIDERS: ShaderSet = shader_set!("colliders", [("collider_keys", (64, 1, 1)), ("collider_slots", (64, 1, 1)), ("collider_refresh", (64, 1, 1))]);
     pub const PASS: ShaderSet = shader_set!(
         "pass",
@@ -231,9 +254,37 @@ pub mod shaders {
     pub const SPLIT: ShaderSet = shader_set!("split", [("split_components", (256, 1, 1)), ("split_children", (64, 1, 1)), ("split_frames", (64, 1, 1)), ("split_children_group", (64, 1, 1))]);
     pub const HUD_OVERLAY: ShaderSet = shader_set!("hud_overlay", [("hud_vs", (1, 1, 1)), ("hud_fs", (1, 1, 1))]);
     pub const THRESHOLD: ShaderSet = shader_set!("threshold", [("threshold_breaks", (256, 1, 1)), ("threshold_predict", (256, 1, 1))]);
+    pub const BLAST_CGLS: ShaderSet = shader_set!("blast_cgls", [("blast_solve", (1024, 1, 1))]);
+    pub const BLAST_MATERIAL: ShaderSet = shader_set!("blast_material", [("blast_bond_stress", (64, 1, 1))]);
+    pub const FRACTURE_LOG: ShaderSet = shader_set!("fracture_log", [("log_bonds", (64, 1, 1)), ("log_chunks", (64, 1, 1)), ("log_frames", (64, 1, 1))]);
+    pub const BLAST_NATIVE_WIDE: ShaderSet = shader_set!("blast_native_wide", [("w_reset", (1, 1, 1)), ("w_classify", (64, 1, 1)), ("w_args", (1, 1, 1)), ("w_init_nodes", (1024, 1, 1)), ("w_init_bonds", (1024, 1, 1)), ("w_setup", (1024, 1, 1)), ("w_warm", (1024, 1, 1)), ("w_proj_part_r", (1024, 1, 1)), ("w_proj_solve", (1024, 1, 1)), ("w_proj_apply_r", (1024, 1, 1)), ("w_proj_part_rb", (1024, 1, 1)), ("w_proj_solve_rb", (1024, 1, 1)), ("w_proj_apply_rb", (1024, 1, 1)), ("w_proj_part_g", (1024, 1, 1)), ("w_proj_apply_g", (1024, 1, 1)), ("w_bond_r", (1024, 1, 1)), ("w_node_rn", (1024, 1, 1)), ("w_bond_rb", (1024, 1, 1)), ("w_node_rnb", (1024, 1, 1)), ("w_test", (1024, 1, 1)), ("w_rebuild", (1024, 1, 1)), ("w_decide", (1024, 1, 1)), ("w_pre1", (1024, 1, 1)), ("w_bond_loc", (1024, 1, 1)), ("w_pre2", (1024, 1, 1)), ("w_max", (1024, 1, 1)), ("w_mag", (1024, 1, 1)), ("w_scale", (1024, 1, 1)), ("w_gamma", (1024, 1, 1)), ("w_dir", (1024, 1, 1)), ("w_bond_p", (1024, 1, 1)), ("w_node_q", (1024, 1, 1)), ("w_den", (1024, 1, 1)), ("w_update", (1024, 1, 1)), ("w_final", (1024, 1, 1)), ("w_report", (1, 1, 1))]);
+    pub const BLAST_NATIVE: ShaderSet = shader_set!("blast_native", [("blast_native", (1024, 1, 1))]);
+    pub const BLAST_VIRIAL: ShaderSet = shader_set!("blast_virial", [("blast_virial", (64, 1, 1))]);
+    pub const BLAST_VIEW: ShaderSet = shader_set!("blast_view", [("blast_view_clear", (64, 1, 1)), ("blast_view", (64, 1, 1))]);
+    pub const BLAST_WIDE_GATE: ShaderSet = shader_set!("blast_wide_gate", [("w_gate", (1, 1, 1))]);
+    pub const BLAST_MOTION: ShaderSet = shader_set!("blast_motion", [("blast_motion", (1024, 1, 1)), ("blast_motion_selftest", (64, 1, 1))]);
+    pub const BLAST_FRACTURE: ShaderSet = shader_set!("blast_fracture", [("blast_sync", (64, 1, 1)), ("blast_loads", (64, 1, 1)), ("blast_breaks", (64, 1, 1))]);
+    pub const BLAST_TOPOLOGY: ShaderSet = shader_set!(
+        "blast_topology",
+        [
+            ("bt_gate", (1, 1, 1)),
+            ("bt_reset", (64, 1, 1)),
+            ("bt_union", (64, 1, 1)),
+            ("bt_flatten", (64, 1, 1)),
+            ("bt_count_nodes", (64, 1, 1)),
+            ("bt_count_bonds", (64, 1, 1)),
+            ("bt_scan_blocks", (1024, 1, 1)),
+            ("bt_scan_top", (1024, 1, 1)),
+            ("bt_scan_add", (1024, 1, 1)),
+            ("bt_islands", (64, 1, 1)),
+            ("bt_scatter_nodes", (64, 1, 1)),
+            ("bt_scatter_bonds", (64, 1, 1)),
+            ("bt_sort", (1024, 1, 1)),
+        ]
+    );
     pub const FRACTURE: ShaderSet = shader_set!(
         "fracture",
-        [
+        [("fr_frame_begin", (1, 1, 1)), ("fr_quiet", (1, 1, 1)), 
             ("fr_loads", (64, 1, 1)),
             ("fr_breaks", (64, 1, 1)),
             ("fr_gate", (1, 1, 1)),
@@ -263,6 +314,62 @@ pub mod shaders {
             ("fr_strike_nearest", (64, 1, 1)),
             ("fr_strike_force", (64, 1, 1)),
             ("fr_strike_breaks", (64, 1, 1)),
+            ("fr_strike_radial", (64, 1, 1)),
+            ("fr_gi_begin", (1, 1, 1)),
+            ("fr_gi_solve", (256, 1, 1)),
+            ("fr_events_reset", (1, 1, 1)),
+            ("fr_lp_clear", (64, 1, 1)),
+            ("fr_lp_sum", (64, 1, 1)),
+            ("fr_lp_relief", (64, 1, 1)),
+            ("fr_lp_block", (64, 1, 1)),
+            ("fr_lp_sweep_even", (64, 1, 1)),
+            ("fr_lp_sweep_odd", (64, 1, 1)),
+            ("fr_lp_breaks", (64, 1, 1)),
+            ("fr_lp_view", (64, 1, 1)),
+            ("fr_stress_clear", (64, 1, 1)),
+            ("fr_stress_breaks", (64, 1, 1)),
+            ("fr_il_first_reset", (64, 1, 1)),
+            ("fr_il_first", (64, 1, 1)),
+            ("fr_il_begin", (64, 1, 1)),
+            ("fr_il_tube_count", (64, 1, 1)),
+            ("fr_il_tube_base", (64, 1, 1)),
+            ("fr_il_tube_collect", (64, 1, 1)),
+            ("fr_il_run", (64, 1, 1)),
+            ("fr_il_strike", (64, 1, 1)),
+            ("fr_il_mark", (64, 1, 1)),
+            ("fr_il_breaks", (64, 1, 1)),
+            ("fr_il_carry", (64, 1, 1)),
+            ("fr_cs_begin", (1, 1, 1)),
+            ("fr_cs_contacts", (64, 1, 1)),
+            ("fr_cs_pick_a", (64, 1, 1)),
+            ("fr_cs_pick_b", (64, 1, 1)),
+            ("fr_cs_pick_c", (64, 1, 1)),
+            ("fr_cs_pick_d", (64, 1, 1)),
+            ("fr_cs_record", (64, 1, 1)),
+            ("fr_cs_hertz", (64, 1, 1)),
+            ("fr_cs_count", (64, 1, 1)),
+            ("fr_cs_base", (64, 1, 1)),
+            ("fr_cs_collect", (64, 1, 1)),
+            ("fr_cs_gate", (1, 1, 1)),
+            ("fr_cs_solve", (256, 1, 1)),
+            ("fr_cs_gate2", (1, 1, 1)),
+            ("fr_cs_save", (64, 1, 1)),
+            ("fr_cs_fix", (64, 1, 1)),
+            ("fr_cs_clean", (64, 1, 1)),
+            ("fr_csl_begin", (64, 1, 1)),
+            ("fr_csl_tube_count", (64, 1, 1)),
+            ("fr_csl_tube_base", (64, 1, 1)),
+            ("fr_csl_tube_collect", (64, 1, 1)),
+            ("fr_csl_run", (64, 1, 1)),
+            ("fr_csl_strike", (64, 1, 1)),
+            ("fr_csl_mark", (64, 1, 1)),
+            ("fr_csl_breaks", (64, 1, 1)),
+            ("fr_csl_carry", (64, 1, 1)),
+            ("fr_gp_pieces", (64, 1, 1)),
+            ("fr_gp_mass", (64, 1, 1)),
+            ("fr_gp_carry", (64, 1, 1)),
+            ("fr_gp_striker", (64, 1, 1)),
+            ("fr_gp_clean", (64, 1, 1)),
             ("fr_crush_loads", (64, 1, 1)),
             ("fr_strike_crush", (64, 1, 1)),
             ("fr_crush_bill", (64, 1, 1)),
@@ -277,13 +384,21 @@ pub mod shaders {
             ("fr_strike_cover", (64, 1, 1)),
             ("fr_strike_claim", (64, 1, 1)),
             ("fr_host_breaks", (64, 1, 1)),
+            ("fr_host_dirty", (64, 1, 1)),
+            ("fr_host_loads", (64, 1, 1)),
+            ("fr_host_cut", (64, 1, 1)),
+            ("fr_host_park", (64, 1, 1)),
+            ("fr_host_sum", (64, 1, 1)),
+            ("fr_host_apply", (64, 1, 1)),
+            ("fr_strike_gate", (1, 1, 1)),
+            ("fr_crush_bonds_gate", (1, 1, 1)),
         ]
     );
 
     /// Every set (each Slang file with entry points).
     pub const ALL: &[ShaderSet] = &[
-        WORLD_IC, SMOKE, STRESS_STEP, JOINT_TEST, CRUSH_TEST, WORLD, STRESS_RENDER, DESTRUCTION_RENDER, COUPLING, RESIDENT, CASCADE, PLAN, LAYOUT, SPAWN, COLLIDERS, PASS, PASSLOG, ROUTING, PUNCH, SPLIT,
-        HUD_OVERLAY, THRESHOLD, FRACTURE,
+        WORLD_IC, SMOKE, STRESS_STEP, JOINT_TEST, CRUSH_TEST, WORLD, STRESS_RENDER, DESTRUCTION_RENDER, COUPLING, RESIDENT, CASCADE, PLAN, LAYOUT, SPAWN, COLLIDERS, SHAPES, PASS, PASSLOG, ROUTING, PUNCH, SPLIT,
+        HUD_OVERLAY, THRESHOLD, FRACTURE, BLAST_CGLS, BLAST_MATERIAL, BLAST_TOPOLOGY, BLAST_FRACTURE, BLAST_NATIVE, FRACTURE_LOG, BLAST_NATIVE_WIDE, BLAST_MOTION, BLAST_VIRIAL, BLAST_WIDE_GATE, BLAST_VIEW,
     ];
 }
 

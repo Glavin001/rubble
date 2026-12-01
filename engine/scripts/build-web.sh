@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds the WebGPU demos into one static site: the demo scenes (demo.html), the vehicle
-# demo (vehicle.html), soft-body vehicles (softbody.html), heightfield terrain (terrain.html), the meteor impact (impact.html), the meteor run (showcase.html), vehicles driven into breakable structures (destruction/), the motion demo (motion.html:
-# CCD, characters, bullets), the fracture lab (fracture/) and a landing page (index.html).
+# demo (vehicle.html), soft-body vehicles (softbody.html: the soft AVBD solver), the crash lab (crash-lab.html: the explicit 2 kHz solver), heightfield terrain (terrain.html), the meteor impact (impact.html), the meteor run (showcase.html), Broadside (broadside.html), the timber yard (timber.html), the large-maps city (city.html), vehicles driven into breakable structures (destruction/), the motion demo (motion.html:
+# CCD, characters, bullets), the fracture lab (fracture/), the generated vehicle models viewer (models/), the live vehicle designer (vehicle-designer.html), Rubble's generated sedan
+# (__mods/<design>_new for every registered vehicle design, made by running its generator) and a landing page (index.html).
 # The one command Vercel, CI and local builds use. Runs on Linux and macOS; no GPU needed.
 #
 #   bash engine/scripts/build-web.sh            # output: engine/web-dist/
@@ -16,9 +17,45 @@
 # by its inputs so a hit is the same bytes. On Vercel it is node_modules/.cache/rubble-build:
 # Vercel's static builder keeps every **/node_modules/** between builds (and a branch's
 # first build starts from production's cache).
+#
+# RUBBLE_WEB_PARTS="<part> ..." builds only those parts (default: all four, in this
+# order, which is what Vercel and local builds do). CI builds kernels, world and stress
+# in three parallel jobs, merges their engine-webgpu/generated/ folders and then builds
+# the site part (.github/workflows/ci.yml): the same commands, the same site.
+#   kernels  WGSL kernels, vehicle presets and vehicle wasm (wgsl_export)
+#   world    vehicle-designer wasm, world wasm and the world wasm's Asyncify build
+#   stress   fracture scene wasm, stress-solver wasm and its Asyncify build
+#   site     scene snapshots, the generated sedan, scene packs, the assembled site
+#            (needs the other three parts' outputs in engine-webgpu/generated/)
 set -euo pipefail
 
-SLANG_VERSION=2026.19   # engine/TOOLCHAIN.md
+# RUBBLE_WEB_PROFILE=fast: a local build to iterate on. The engine's wasm and host tools
+# build with the `fast` profile (no link-time optimisation, incremental) and no wasm-opt,
+# and the world wasm gets no Asyncify build (pages that need it, Safari's, need a release
+# build). A Rust edit rebuilds the world wasm in about 5 s instead of 44, and the world
+# wasm reads its kernels at run time from generated/kernels/, so a kernel edit needs no
+# wasm rebuild at all: `cargo run --profile fast -p engine-webgpu --bin kernels --
+# --copy-to crates/engine-webgpu/generated/kernels` and a reload
+# (engine/docs/measurements/build-time.md). The physics is the same; the host code runs
+# slower than in release, so never measure with it. Default release: Vercel and CI.
+WEB_PROFILE="${RUBBLE_WEB_PROFILE:-release}"
+case "$WEB_PROFILE" in
+  release) PROFILE_ARGS=(--release); WASM_PACK_PROFILE=(--release) ;;
+  fast) PROFILE_ARGS=(--profile fast); WASM_PACK_PROFILE=(--profile fast --no-opt) ;;
+  *) echo "RUBBLE_WEB_PROFILE: release or fast, not '$WEB_PROFILE'" >&2; exit 1 ;;
+esac
+export RUBBLE_WEB_PROFILE="$WEB_PROFILE"
+
+PARTS=" ${RUBBLE_WEB_PARTS:-kernels world stress site} "
+for web_part in $PARTS; do
+  case "$web_part" in
+    kernels | world | stress | site) ;;
+    *) echo "RUBBLE_WEB_PARTS: unknown part '$web_part' (kernels, world, stress, site)" >&2; exit 1 ;;
+  esac
+done
+# part NAME: whether this run builds that part.
+part() { [[ "$PARTS" == *" $1 "* ]]; }
+
 WASM_PACK_VERSION=0.14.0
 # Binaryen's wasm-opt makes the stress solver's Asyncify build (browsers without JSPI).
 BINARYEN_VERSION=123
@@ -39,6 +76,12 @@ step() {
   STEP_START=$SECONDS
   if [[ -n "$1" ]]; then echo "==> $1"; fi
 }
+# The summary a build ends with.
+step_times() {
+  step ""
+  echo "==> Step times (total ${SECONDS}s)"
+  printf '%s\n' "${STEP_TIMES[@]}"
+}
 
 CACHE="${RUBBLE_BUILD_CACHE:-}"
 if [[ -z "$CACHE" && -n "${VERCEL:-}" ]]; then CACHE="$ENGINE/../node_modules/.cache/rubble-build"; fi
@@ -46,14 +89,25 @@ if [[ -n "$CACHE" ]]; then
   mkdir -p "$CACHE"
   CACHE="$(cd "$CACHE" && pwd)"
   export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$CACHE/cargo-target}"
-  # Cargo never deletes stale artifacts (old dependency versions, a new toolchain), and
-  # Vercel's build cache holds 1 GB. Past the cap, start the target dir over: one cold
-  # build, then it fits again.
+  # Cargo never deletes stale artifacts (a crate's old variants, old dependency versions,
+  # a new toolchain), and Vercel's build cache holds 1 GB. Past the cap, start the
+  # workspace's own crates over and keep the third-party crates (trim-cargo-target.mjs:
+  # most of the stale bytes are engine-webgpu's old variants). Never the whole dir, nor
+  # the whole wasm half of it: a build from nothing takes about 55 minutes on Vercel's
+  # 2 cores and one with the wasm crates from nothing about 48, past its 45-minute limit,
+  # and a build that fails keeps no cache, so the branch starts over and fails on every
+  # push (PR #144, 2026-11-21, both tried). With the workspace's crates alone to compile
+  # a build is the 31 to 33 minutes of any build after a change to engine-webgpu.
   CAP_MB="${RUBBLE_TARGET_CAP_MB:-1600}"
   if [[ -d "$CARGO_TARGET_DIR" ]] \
     && (( $(du -sm "$CARGO_TARGET_DIR" | cut -f1) > CAP_MB )); then
-    echo "==> $CARGO_TARGET_DIR is over ${CAP_MB} MB: starting it over"
-    rm -rf "$CARGO_TARGET_DIR"
+    echo "==> $CARGO_TARGET_DIR is over ${CAP_MB} MB: starting the workspace's crates over"
+    if command -v node >/dev/null 2>&1; then
+      node "$ENGINE/scripts/trim-cargo-target.mjs" "$CARGO_TARGET_DIR" "$ENGINE"
+      echo "    now $(du -sm "$CARGO_TARGET_DIR" | cut -f1) MB"
+    else
+      echo "    (no node to run trim-cargo-target.mjs: left as it is)"
+    fi
   fi
   export RUBBLE_SLANG_CACHE="$CACHE/slang"
   echo "==> Build cache: $CACHE"
@@ -102,28 +156,13 @@ os="$(uname -s)"
 arch="$(uname -m)"
 
 # slangc: Slang → SPIR-V for wgsl_export (and the build scripts of the WebGPU crates).
-if [[ -z "${SLANGC:-}" ]] && ! command -v slangc >/dev/null 2>&1 \
-  && [[ ! -x "$HOME/.local/bin/slangc" ]]; then
-  case "$os-$arch" in
-    Linux-x86_64) asset="slang-$SLANG_VERSION-linux-x86_64-glibc-2.27.tar.gz" ;;
-    Linux-aarch64) asset="slang-$SLANG_VERSION-linux-aarch64.tar.gz" ;;
-    Darwin-arm64) asset="slang-$SLANG_VERSION-macos-aarch64.tar.gz" ;;
-    Darwin-x86_64) asset="slang-$SLANG_VERSION-macos-x86_64.tar.gz" ;;
-    *) echo "no slangc release for $os-$arch; install slangc $SLANG_VERSION" >&2; exit 1 ;;
-  esac
-  dir="$TOOLS/slang-$SLANG_VERSION"
-  if [[ ! -x "$dir/bin/slangc" ]]; then
-    echo "==> Downloading $asset"
-    mkdir -p "$dir"
-    curl -fsSL "https://github.com/shader-slang/slang/releases/download/v$SLANG_VERSION/$asset" \
-      | tar -xz -C "$dir"
-  fi
-  export SLANGC="$dir/bin/slangc"
+# The site part compiles neither kernels nor wasm.
+if part kernels || part world || part stress; then
+  . "$ENGINE/scripts/slangc.sh"
 fi
-echo "==> slangc: ${SLANGC:-$(command -v slangc || echo "$HOME/.local/bin/slangc")}"
 
 # wasm-pack: the vehicle and fracture wasm modules.
-if ! command -v wasm-pack >/dev/null 2>&1; then
+if { part kernels || part world || part stress; } && ! command -v wasm-pack >/dev/null 2>&1; then
   case "$os-$arch" in
     Linux-x86_64) target="x86_64-unknown-linux-musl" ;;
     Linux-aarch64) target="aarch64-unknown-linux-musl" ;;
@@ -149,19 +188,47 @@ for glb in "$WEB"/fracture/assets/*.glb; do
   fi
 done
 
-step "WGSL kernels, vehicle presets and vehicle wasm (wgsl_export)"
-# Without the `gpu` feature: the exporter only needs the WGSL tables, not native wgpu.
-cargo run --release -p engine-webgpu --no-default-features --bin wgsl_export
-step "Fracture lab wasm"
-wasm-pack build crates/engine-fracture-wasm --release --target web \
-  --out-dir ../engine-webgpu/generated/fracture-wasm --no-typescript
-step "World API wasm (the destruction page: engine-world-wasm)"
-CARGO_PROFILE_RELEASE_DEBUG=0 wasm-pack build crates/engine-world-wasm --release --target web \
-  --out-dir ../engine-webgpu/generated/world-wasm --no-typescript
-step "Stress-solver wasm (the Fracture lab's stress bond mode)"
-CARGO_PROFILE_RELEASE_DEBUG=0 wasm-pack build stress-oracle/crates/stress-web --release --target web \
-  --out-dir ../../../crates/engine-webgpu/generated/stress-web --no-typescript
-step "Stress-solver wasm, Asyncify build (browsers without JSPI: Safari)"
+if part kernels; then
+  step "WGSL kernels, vehicle presets and vehicle wasm (wgsl_export)"
+  # Without the `gpu` feature: the exporter only needs the WGSL tables, not native wgpu.
+  cargo run "${PROFILE_ARGS[@]}" -p engine-webgpu --no-default-features --bin wgsl_export
+  # (A release build embeds them: no kernels/ folder ships, not even a fast build's.)
+  rm -rf "$WEB/generated/kernels"
+  if [[ "$WEB_PROFILE" == fast ]]; then
+    # The fast build's world wasm reads its kernels at run time from generated/kernels/
+    # (engine-webgpu kernel_store): the native store for the current sources, copied. A
+    # kernel edit for the pages is then this step and a reload, no wasm rebuild.
+    cargo run -q --profile fast -p engine-webgpu --bin kernels -- --copy-to "$WEB/generated/kernels" >/dev/null
+  fi
+fi
+if part stress; then
+  step "Fracture scene wasm (the unit tests; the page loads it inside the world wasm)"
+  wasm-pack build crates/engine-fracture-wasm "${WASM_PACK_PROFILE[@]}" --target web \
+    --out-dir ../engine-webgpu/generated/fracture-wasm --no-typescript
+fi
+if part world; then
+  step "World wasm (engine-world-wasm: the pages' physics host, the fracture lab's scenes, Broadside, the destruction page)"
+  # the vehicle generator (engine-vehiclegen) for the vehicle designer page
+  wasm-pack build crates/engine-vehiclegen-wasm "${WASM_PACK_PROFILE[@]}" --target web \
+    --out-dir ../engine-webgpu/generated/vehiclegen-wasm --no-typescript
+  # the vehicle rigger (engine-vehiclerig-wasm): the lab's Design panel rigs an edited design
+  wasm-pack build crates/engine-vehiclerig-wasm "${WASM_PACK_PROFILE[@]}" --target web \
+    --out-dir ../engine-webgpu/generated/vehiclerig-wasm --no-typescript
+  # (The fast build's world wasm reads its kernels from generated/kernels/ at run time.)
+  world_kernels=embed
+  [[ "$WEB_PROFILE" == fast ]] && world_kernels=runtime
+  RUBBLE_KERNELS=$world_kernels CARGO_PROFILE_RELEASE_DEBUG=0 wasm-pack build crates/engine-world-wasm "${WASM_PACK_PROFILE[@]}" --target web \
+    --out-dir ../engine-webgpu/generated/world-wasm
+fi
+if part stress; then
+  step "Stress-solver wasm (the Fracture lab's blast_parity, load path and local impact modes)"
+  CARGO_PROFILE_RELEASE_DEBUG=0 wasm-pack build stress-oracle/crates/stress-web --release --target web \
+    --out-dir ../../../crates/engine-webgpu/generated/stress-web --no-typescript
+fi
+STRESS_WASM="$ENGINE/crates/engine-webgpu/generated/stress-web/stress_web_bg.wasm"
+WORLD_WASM="$ENGINE/crates/engine-webgpu/generated/world-wasm/engine_world_wasm_bg.wasm"
+if part world || part stress; then
+step "Stress-solver and world wasm, Asyncify builds (browsers without JSPI: Safari)"
 # The solver waits on GPU maps through the import rubble-gpu-wait.yield_to_browser
 # (engine-gpu-wait). Chrome suspends the stack there with JSPI; elsewhere this build's
 # Asyncify unwinds it (fracture/gpu-wait.mjs). Only that import may unwind. Indirect calls
@@ -182,7 +249,6 @@ if [[ ! -x "$WASM_OPT" ]]; then
   curl -fsSL "https://github.com/WebAssembly/binaryen/releases/download/version_$BINARYEN_VERSION/binaryen-version_$BINARYEN_VERSION-$binaryen_target.tar.gz" \
     | tar -xz -C "$TOOLS"
 fi
-STRESS_WASM="$ENGINE/crates/engine-webgpu/generated/stress-web/stress_web_bg.wasm"
 # The features rustc's wasm32 target emits, all in Safari 15+ (nothing newer may appear).
 ASYNCIFY_ARGS=(--enable-bulk-memory --enable-sign-ext --enable-mutable-globals
   --enable-nontrapping-float-to-int --enable-multivalue --enable-reference-types --asyncify
@@ -191,12 +257,78 @@ asyncify() {
   mkdir -p "$STRESS_ASYNCIFY"
   "$WASM_OPT" "$STRESS_WASM" "${ASYNCIFY_ARGS[@]}" -o "$STRESS_ASYNCIFY/stress_web_bg.asyncify.wasm"
 }
-STRESS_ASYNCIFY="$(mktemp -d)/asyncify"
-cached asyncify "$( (cat "$STRESS_WASM"; echo "$BINARYEN_VERSION ${ASYNCIFY_ARGS[*]}") | key)" \
-  "$STRESS_ASYNCIFY" asyncify
-cp "$STRESS_ASYNCIFY/stress_web_bg.asyncify.wasm" "${STRESS_WASM%.wasm}.asyncify.wasm"
+if part stress; then
+  STRESS_ASYNCIFY="$(mktemp -d)/asyncify"
+  cached asyncify "$( (cat "$STRESS_WASM"; echo "$BINARYEN_VERSION ${ASYNCIFY_ARGS[*]}") | key)" \
+    "$STRESS_ASYNCIFY" asyncify
+  cp "$STRESS_ASYNCIFY/stress_web_bg.asyncify.wasm" "${STRESS_WASM%.wasm}.asyncify.wasm"
+fi
+# Broadside's world wasm waits on the GPU the same way: its Asyncify build too.
+world_asyncify() {
+  mkdir -p "$WORLD_ASYNCIFY"
+  "$WASM_OPT" "$WORLD_WASM" "${ASYNCIFY_ARGS[@]}" -o "$WORLD_ASYNCIFY/engine_world_wasm_bg.asyncify.wasm"
+}
+if part world && [[ "$WEB_PROFILE" == fast ]]; then
+  # (No Asyncify build in a fast build: an older one would not match the new wasm.)
+  rm -f "${WORLD_WASM%.wasm}.asyncify.wasm"
+elif part world; then
+  WORLD_ASYNCIFY="$(mktemp -d)/asyncify"
+  cached world-asyncify "$( (cat "$WORLD_WASM"; echo "$BINARYEN_VERSION ${ASYNCIFY_ARGS[*]}") | key)" \
+    "$WORLD_ASYNCIFY" world_asyncify
+  cp "$WORLD_ASYNCIFY/engine_world_wasm_bg.asyncify.wasm" "${WORLD_WASM%.wasm}.asyncify.wasm"
+fi
+fi # part world || part stress
+
+if ! part site; then
+  step_times
+  exit 0
+fi
+# The site takes engine-webgpu/generated/ as it is: the other parts' outputs must be
+# there (built above, or by the runs that built those parts).
+world_asyncify_file=world-wasm/engine_world_wasm_bg.asyncify.wasm
+[[ "$WEB_PROFILE" == fast ]] && world_asyncify_file=""
+for f in wgsl/manifest.json vehicle_wasm fracture-wasm vehiclegen-wasm vehiclerig-wasm \
+  "${WORLD_WASM#"$WEB/generated/"}" $world_asyncify_file \
+  "${STRESS_WASM#"$WEB/generated/"}" stress-web/stress_web_bg.asyncify.wasm; do
+  if [[ ! -e "$WEB/generated/$f" ]]; then
+    echo "error: generated/$f is missing: build the part that makes it (RUBBLE_WEB_PARTS)" >&2
+    exit 1
+  fi
+done
 step "Scene snapshots (scene_export, host build)"
-cargo run --release -p engine-scenes --no-default-features --bin scene_export
+cargo run "${PROFILE_ARGS[@]}" -p engine-scenes --no-default-features --bin scene_export
+
+step "Generated vehicles (the generator and rigger, run: every registered design)"
+# Rubble's generated vehicles are built here from their code (engine-vehiclegen's registry,
+# engine-softbody-lab's rigger: the vehicle_gen_rig example), never committed: one BeamNG mod
+# folder per design, __mods/<design>_new (JBeam, .pc, .glb, .rskin and files.json; the sedan
+# is __mods/sedan_new), and __mods/designs.json (name, title, folder, pc) which the vehicle
+# lab lists its "Vehicles" choices from. A local $OUT/__mods that is a link to one's own
+# mods folder (which may hold community cars, local only) is kept as it is and used instead.
+MODS_LINK=""
+if [[ -L "$OUT/__mods" ]]; then
+  MODS_LINK="$(readlink "$OUT/__mods")"
+  echo "    $OUT/__mods links to $MODS_LINK: using that local folder (the vehicles are not generated)"
+else
+  MODS_TMP="$(mktemp -d)"
+  RIG=(cargo run "${PROFILE_ARGS[@]}" -q -p engine-softbody-lab --example vehicle_gen_rig --)
+  DESIGNS=($("${RIG[@]}" --list))
+  "${RIG[@]}" --list-json > "$MODS_TMP/designs.json"
+  # A design is built in memory from the generator's own parameters: its output depends
+  # only on these crates' sources, the lock file and the compiler.
+  mods_key="$( ( (git ls-files -z crates/engine-vehiclegen crates/engine-softbody \
+    crates/engine-softbody-authoring crates/engine-vehicle crates/engine-schema Cargo.toml \
+    Cargo.lock rust-toolchain.toml \
+    ':(exclude,glob)crates/*/tests/**' ':(exclude,glob)crates/*/examples/**'
+    printf '%s\0' crates/engine-softbody-lab/examples/vehicle_gen_rig.rs) | sort -z | xargs -0 cat
+    rustc --version) | key)"
+  for design in "${DESIGNS[@]}"; do
+    gen_design() {
+      cargo run "${PROFILE_ARGS[@]}" -p engine-softbody-lab --example vehicle_gen_rig -- "$design" --out "$MODS_TMP/${design}_new"
+    }
+    cached "mod-$design" "$mods_key" "$MODS_TMP/${design}_new" gen_design
+  done
+fi
 
 step "vibe-city scene packs (engine/scenes/vibe-city, bun)"
 if command -v bun >/dev/null 2>&1; then BUN=(bun); else BUN=(npx --yes bun@1.2.4); fi
@@ -209,19 +341,56 @@ cached vibe-city "$vibe_key" "$WEB/generated/vibe-city" vibe_city
 step "Dune buggy render mesh (engine/scenes/dune-buggy, bun)"
 (cd "$ENGINE/scenes/dune-buggy" && "${BUN[@]}" install --frozen-lockfile && "${BUN[@]}" run bake-mesh.mjs)
 
+step "three.js, the pages' renderer (pinned in engine-webgpu/package.json, vendored)"
+(cd "$WEB" && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error && node vendor-three.mjs)
+
 step "Assembling $OUT"
 rm -rf "$OUT"
 mkdir -p "$OUT"
-cp "$WEB"/index.html "$WEB"/demo.html "$WEB"/vehicle.html "$WEB"/softbody.html "$WEB"/motion.html "$WEB"/terrain.html "$WEB"/impact.html "$WEB"/showcase.html "$OUT"/
+if [[ -n "$MODS_LINK" ]]; then
+  ln -s "$MODS_LINK" "$OUT/__mods"
+else
+  mkdir -p "$OUT/__mods"
+  cp "$MODS_TMP/designs.json" "$OUT/__mods/designs.json"
+  for design in "${DESIGNS[@]}"; do
+    mv "$MODS_TMP/${design}_new" "$OUT/__mods/${design}_new"
+    # Every file the folder's files.json lists must be in it (the loader fetches each).
+    for f in $(tr ',' '\n' < "$OUT/__mods/${design}_new/files.json" | tr -d '[]"'); do
+      if [[ ! -f "$OUT/__mods/${design}_new/$f" ]]; then
+        echo "error: __mods/${design}_new/files.json lists $f, which the export does not contain" >&2
+        exit 1
+      fi
+    done
+  done
+fi
+cp "$WEB"/index.html "$WEB"/play.html "$WEB"/demo.html "$WEB"/vehicle.html "$WEB"/softbody.html "$WEB"/crash-lab.html "$WEB"/motion.html "$WEB"/terrain.html "$WEB"/impact.html "$WEB"/showcase.html "$WEB"/broadside.html "$WEB"/timber.html "$WEB"/city.html "$WEB"/one-world.html "$WEB"/brick-ring-drive.html "$WEB"/vehicle-lab.html "$WEB"/explicit-world.html "$WEB"/crash-orbit.html "$WEB"/showcase-car.html "$WEB"/vehicle-designer.html "$WEB"/three.html "$OUT"/
 cp "$WEB"/*.mjs "$OUT"/
 cp -R "$WEB"/generated "$OUT"/generated
 cp -R "$WEB"/fracture "$OUT"/fracture
 cp -R "$WEB"/destruction "$OUT"/destruction
+# the vehicle lab's scripted scenarios (vehicle-lab.html?script=<name>)
+cp -R "$WEB"/vehicle-lab-scripts "$OUT"/vehicle-lab-scripts
+# the vehicle-gen model viewer, with the generated vehicles' .glb files and thumbnails
+mkdir -p "$OUT"/models/vehicles
+cp "$ENGINE"/tools/vehicle-gen/viewer/index.html "$OUT"/models/index.html
+cp "$ENGINE"/scenes/vehicles/index.json "$OUT"/models/vehicles/index.json
+for v in "$ENGINE"/scenes/vehicles/*/; do
+  n="$(basename "$v")"
+  [[ -f "$v/$n.glb" ]] || continue
+  mkdir -p "$OUT/models/vehicles/$n/renders"
+  cp "$v/$n.glb" "$OUT/models/vehicles/$n/"
+  if [[ -f "$v/renders/${n}_front34.jpg" ]]; then cp "$v/renders/${n}_front34.jpg" "$OUT/models/vehicles/$n/renders/"; fi
+done
+rm -f "$OUT"/vendor-three.mjs
 find "$OUT" \( -name '*.test.mjs' -o -name '.gitignore' -o -name '*-check.mjs' \) -delete
 rm -rf "$OUT"/generated/*/.gitignore "$OUT"/generated/*/package.json
+# Every page the landing page links to must be in the site.
+missing=0
+for page in $(grep -oE 'href="\./[^"?#]+\.html' "$OUT"/index.html | sed 's#href="\./##' | sort -u); do
+  if [[ ! -f "$OUT/$page" ]]; then echo "error: index.html links $page, which the site does not contain" >&2; missing=1; fi
+done
+[[ $missing == 0 ]] || exit 1
 echo "==> Done: $OUT ($(du -sh "$OUT" | cut -f1))"
 
 if [[ -n "$CACHE" ]]; then echo "==> Build cache: $(du -sh "$CACHE" | cut -f1)"; fi
-step ""
-echo "==> Step times (total ${SECONDS}s)"
-printf '%s\n' "${STEP_TIMES[@]}"
+step_times

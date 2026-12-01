@@ -37,7 +37,7 @@ impl SoftSkinner {
         let device = sim.device();
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("soft_skin"),
-            source: wgpu::ShaderSource::Wgsl(SOFT_SKIN_WGSL.into()),
+            source: wgpu::ShaderSource::Wgsl(SOFT_SKIN_WGSL.text().into()),
         });
         let pipe = |entry: &str| {
             device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -178,6 +178,11 @@ impl SoftSkinner {
     /// Vertices skinned (16 bytes each in `positions` and `normals`).
     pub fn vertex_count(&self) -> u32 {
         self.vertices
+    }
+
+    /// Triangles skinned (16 bytes each in `faces`).
+    pub fn triangle_count(&self) -> u32 {
+        self.triangles
     }
 
     /// Skin the mesh from the current body buffer (after a step).

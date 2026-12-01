@@ -25,20 +25,346 @@ use engine_softbody::{
     SoftBackend, SoftCapacity, SoftHandle, SoftHost, SoftSettings, SoftVehicleDesc, SpawnOptions,
 };
 
+use std::sync::Arc;
+
 /// Bindings of the render-pose buffers, after the shared plan's `BIND_COUNT`.
 pub const POSES_BINDING: usize = BIND_COUNT;
 pub const POSE_HEADER_BINDING: usize = BIND_COUNT + 1;
 pub const MOVED_BINDING: usize = BIND_COUNT + 2;
+
+/// Where the last step left the awake-indexed broadphase's resting table
+/// ([`WgpuSim::rest_view`]), in binding 14's words.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RestView {
+    /// world_step.slang restBase(): the 32-word header, then the resting heads
+    /// (`hash_size`), the awake heads (`hash_size`), a resting link per collider, then
+    /// the moving-collider list (its count: scratch word 6).
+    pub rest_base: u32,
+    pub hash_size: u32,
+    /// gAabbs index of collider 0's bounds (HOST_S(1)).
+    pub aabb_base: u32,
+    /// The hierarchical grid's levels (0: the uniform split grid's table).
+    pub levels: u32,
+    /// The grid's base cell size (m).
+    pub cell: f32,
+    pub uniform: bool,
+    pub colliders: u32,
+}
 /// Bytes of one [`crate::PoseRecord`].
 pub const POSE_RECORD_BYTES: u64 = 32;
 
 struct Pipe {
-    pipeline: wgpu::ComputePipeline,
+    /// Built on the first dispatch ([`Pipe::pipeline`]) or by a prewarm: a world
+    /// compiles only the kernels it runs, not every character, vehicle, soft-body
+    /// and terrain kernel. Shared with prewarm threads.
+    kernel: Arc<LazyKernel>,
     bind: wgpu::BindGroup,
     dynamic_pass: bool,
     /// Kept so bind groups can be rebuilt when a buffer is replaced (hull growth).
     layout: wgpu::BindGroupLayout,
     bindings: Vec<u32>,
+}
+
+impl Pipe {
+    fn pipeline(&self, device: &wgpu::Device, name: &str) -> &wgpu::ComputePipeline {
+        self.kernel.build(device, name)
+    }
+}
+
+/// A kernel's pipeline, compiled once by whichever thread asks first (a step or a
+/// prewarm thread; another thread asking meanwhile waits for that compile).
+struct LazyKernel {
+    pipeline: std::sync::OnceLock<wgpu::ComputePipeline>,
+    wgsl: String,
+    layout: wgpu::BindGroupLayout,
+}
+
+impl LazyKernel {
+    fn build(&self, device: &wgpu::Device, name: &str) -> &wgpu::ComputePipeline {
+        self.pipeline.get_or_init(|| scoped(device, || format!("pipeline {name}"), || {
+            let (_t, off) = (crate::explicit_pipe_log::Timed::new(name), rigid_shader_checks_off(device, name));
+            let module = crate::explicit_beams_gpu::shader_module_without(device, wgpu::ShaderModuleDescriptor {
+                label: Some(name),
+                source: wgpu::ShaderSource::Wgsl(self.wgsl.as_str().into()),
+            }, off);
+            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some(name),
+                layout: Some(
+                    &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                        label: Some(name),
+                        bind_group_layouts: &[Some(&self.layout)],
+                        immediate_size: 0,
+                    }),
+                ),
+                module: &module,
+                entry_point: None,
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    zero_initialize_workgroup_memory: off & 8 == 0,
+                    ..Default::default()
+                },
+                cache: None,
+            })
+        }))
+    }
+}
+
+/// What the World's own kernel `name` (every module but the explicit vehicles') is
+/// compiled without: 1 wgpu's bounds checks, 2 its forced loop bound, 4 its
+/// integer-division guards, 8 the zeroing of workgroup memory at each workgroup's start.
+/// `RUBBLE_RIGID_SHADER_CHECKS_OFF=MASK` sets it for every kernel (0: every check and the
+/// zeroing; a measurement, or the debugging mode). The default keeps what a result
+/// depends on or what is not proven (vehicle-perf-first-principles.md §8.49):
+/// - the loop bound out on native Metal: it changes nothing of a loop that ends, the
+///   rigid scenes' end states are the same bit for bit, and Metal is where it is measured;
+/// - the zeroing out, natively, for the `solve_primal*` kernels alone: their workgroup
+///   memory is 864 floats a workgroup, zeroed by one lane at every dispatch, and every
+///   value they read from it was written in the same dispatch before a barrier (a body's
+///   lanes are live together, so a lane's partner in `primalReduceStep` has written the
+///   slot it reads; `gsUniformLanes` is written by lane 0 before each read);
+/// - the bounds checks stay: without them the end states differ from step 20 on, through
+///   `narrowphase_fresh_copy_persistent` and `ccd_emit_copy_persistent` (the manifold
+///   code), and the other kernels gain nothing without them. The division guards stay:
+///   unproven.
+fn rigid_shader_checks_off(device: &wgpu::Device, name: &str) -> u32 {
+    static ENV: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
+    if let Some(mask) = *ENV.get_or_init(|| std::env::var("RUBBLE_RIGID_SHADER_CHECKS_OFF").ok().and_then(|v| v.parse().ok())) {
+        return mask;
+    }
+    // The search for the kernel whose result depends on the bounds checks:
+    // `RUBBLE_RIGID_BOUNDS_OFF_NAMES=a,b` compiles those kernels alone without them
+    // (`RUBBLE_RIGID_KERNEL_NAMES=1` prints each kernel as it is built).
+    static NAMES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    let names = NAMES.get_or_init(|| {
+        std::env::var("RUBBLE_RIGID_BOUNDS_OFF_NAMES").map(|v| v.split(',').map(str::to_owned).collect()).unwrap_or_default()
+    });
+    if std::env::var_os("RUBBLE_RIGID_KERNEL_NAMES").is_some() {
+        eprintln!("rigid kernel: {name}");
+    }
+    if cfg!(target_arch = "wasm32") {
+        return 0;
+    }
+    let mut off = u32::from(names.iter().any(|n| n == name));
+    if device.adapter_info().backend == wgpu::Backend::Metal {
+        off |= 2;
+    }
+    if name.starts_with("solve_primal") {
+        off |= 8;
+    }
+    off
+}
+
+/// A prewarm running on background threads ([`WgpuSim::prewarm_async`]): poll
+/// [`Self::progress`] each frame to draw a loading screen. Dropping it does not
+/// stop the compile; the world can step meanwhile (a step that needs a kernel
+/// being compiled waits for that one).
+pub struct Prewarm {
+    done: Arc<std::sync::atomic::AtomicUsize>,
+    failed: Arc<std::sync::atomic::AtomicUsize>,
+    errors: Arc<std::sync::Mutex<Vec<String>>>,
+    total: usize,
+}
+
+/// One background kernel build: a build that fails (a driver's compiler can fail
+/// transiently: seen on CI's Metal, "Compilation failed") is tried once more, and a
+/// build that still fails is counted in `failed`. Either way it counts in `done`, so a
+/// prewarm always finishes: a failure is reported, never a progress that stops short
+/// (a host waiting for `done == total` waited forever). The kernel is built again,
+/// and its error raised, by the first step that needs it.
+///
+/// Every failed attempt is written to stderr and kept in `errors` with all the
+/// platform said (wgpu's error text, which on Metal is the whole `NSError`), the
+/// kernel's WGSL size, how long the attempt ran and how many other kernels this
+/// prewarm was compiling at that moment: a compiler that gives up says little else.
+#[cfg(not(target_arch = "wasm32"))]
+fn prewarm_one(
+    name: &str,
+    wgsl_bytes: usize,
+    build: impl Fn(),
+    counts: &PrewarmCounts,
+) {
+    use std::sync::atomic::Ordering;
+    const ATTEMPTS: u32 = 2;
+    let mut built = false;
+    for attempt in 1..=ATTEMPTS {
+        let others = counts.compiling.fetch_add(1, Ordering::AcqRel);
+        let start = std::time::Instant::now();
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(&build));
+        counts.compiling.fetch_sub(1, Ordering::AcqRel);
+        match result {
+            Ok(()) => {
+                built = true;
+                break;
+            }
+            Err(payload) => {
+                let text = payload
+                    .downcast_ref::<String>()
+                    .map(String::as_str)
+                    .or_else(|| payload.downcast_ref::<&str>().copied())
+                    .unwrap_or("(a panic without a message)");
+                let message = format!(
+                    "prewarm: kernel '{name}' ({wgsl_bytes} bytes of WGSL) failed to compile \
+                     after {:.1} s, attempt {attempt} of {ATTEMPTS}, with {others} other \
+                     kernel(s) compiling: {}",
+                    start.elapsed().as_secs_f64(),
+                    text.trim()
+                );
+                eprintln!("{message}");
+                counts.errors.lock().unwrap_or_else(|e| e.into_inner()).push(message);
+            }
+        }
+    }
+    if !built {
+        counts.failed.fetch_add(1, Ordering::Release);
+    }
+    counts.done.fetch_add(1, Ordering::Release);
+}
+
+/// What a prewarm's threads share: its progress and what failed.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Default)]
+struct PrewarmCounts {
+    done: Arc<std::sync::atomic::AtomicUsize>,
+    failed: Arc<std::sync::atomic::AtomicUsize>,
+    errors: Arc<std::sync::Mutex<Vec<String>>>,
+    /// Kernels being compiled right now.
+    compiling: std::sync::atomic::AtomicUsize,
+}
+
+impl Prewarm {
+    /// Kernels this prewarm could not build (after a retry); they count as done.
+    pub fn failed(&self) -> usize {
+        self.failed.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    /// Every failed build attempt so far, in order (a kernel that built on its retry
+    /// is here once and not in [`Self::failed`]): the kernel, the platform's whole
+    /// error text and the conditions of the attempt.
+    pub fn errors(&self) -> Vec<String> {
+        self.errors.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Kernels compiled so far, and how many this prewarm compiles in all.
+    pub fn progress(&self) -> (usize, usize) {
+        (self.done.load(std::sync::atomic::Ordering::Acquire), self.total)
+    }
+
+    pub fn is_done(&self) -> bool {
+        let (done, total) = self.progress();
+        done == total
+    }
+}
+
+
+// ---- Creation error scopes (web) ----
+// A browser reports a failed buffer, layout, shader or pipeline creation only as an
+// uncaptured error, without saying which object failed (WebKit's text can be just
+// "Validation failure."). On wasm each creation below runs in its own validation and
+// out-of-memory scopes, and `creation_errors` (awaited by the web world's constructor)
+// names the object, its binding count and the device limits beside the browser's text.
+#[cfg(target_arch = "wasm32")]
+type ScopeFuture = std::pin::Pin<Box<dyn std::future::Future<Output = Option<wgpu::Error>>>>;
+#[cfg(target_arch = "wasm32")]
+thread_local! {
+    static CREATION_SCOPES: std::cell::RefCell<Vec<(String, ScopeFuture)>> =
+        std::cell::RefCell::new(Vec::new());
+}
+
+/// `f` inside validation and out-of-memory error scopes labelled `what()` (wasm only).
+pub(crate) fn scoped<T>(device: &wgpu::Device, what: impl FnOnce() -> String, f: impl FnOnce() -> T) -> T {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let oom = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+        let val = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let r = f();
+        let v = val.pop();
+        let o = oom.pop();
+        let label = what();
+        CREATION_SCOPES.with(|s| {
+            let mut s = s.borrow_mut();
+            s.push((label.clone(), Box::pin(v)));
+            s.push((label, Box::pin(o)));
+        });
+        r
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = (device, what);
+        f()
+    }
+}
+
+/// The creation errors captured since the last call, each `label: browser text`
+/// (empty off the web).
+pub async fn creation_errors() -> Vec<String> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let pending = CREATION_SCOPES.with(|s| std::mem::take(&mut *s.borrow_mut()));
+        let mut out = Vec::new();
+        for (label, f) in pending {
+            if let Some(e) = f.await {
+                out.push(format!("{label}: {e}"));
+            }
+        }
+        out
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        Vec::new()
+    }
+}
+
+/// One kernel over `bufs`: its bind group now, its pipeline on first use (`LazyKernel`).
+fn build_pipe(device: &wgpu::Device, name: &str, wgsl: String, bufs: &[wgpu::Buffer]) -> Pipe {
+    let storage = wgsl.matches("var<storage").count();
+    let workgroup = wgsl.matches("var<workgroup>").count();
+    scoped(
+        device,
+        || format!("kernel {name} ({storage} storage buffers, {workgroup} workgroup arrays)"),
+        || build_pipe_inner(device, name, wgsl, bufs),
+    )
+}
+
+fn build_pipe_inner(device: &wgpu::Device, name: &str, wgsl: String, bufs: &[wgpu::Buffer]) -> Pipe {
+    let binds = bindings_of(&wgsl);
+    let mut entries = Vec::new();
+    for b in &binds {
+        let dynamic = b.index == 22;
+        entries.push(wgpu::BindGroupLayoutEntry {
+            binding: b.index,
+            visibility: wgpu::ShaderStages::COMPUTE,
+            ty: wgpu::BindingType::Buffer {
+                ty: if b.uniform {
+                    wgpu::BufferBindingType::Uniform
+                } else {
+                    wgpu::BufferBindingType::Storage { read_only: false }
+                },
+                has_dynamic_offset: dynamic,
+                min_binding_size: if dynamic {
+                    std::num::NonZeroU64::new(16)
+                } else {
+                    None
+                },
+            },
+            count: None,
+        });
+    }
+    let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some(name),
+        entries: &entries,
+    });
+    let bindings: Vec<u32> = binds.iter().map(|b| b.index).collect();
+    let bind = make_bind_group(device, name, &layout, &bindings, bufs);
+    Pipe {
+        kernel: Arc::new(LazyKernel {
+            pipeline: std::sync::OnceLock::new(),
+            wgsl,
+            layout: layout.clone(),
+        }),
+        bind,
+        dynamic_pass: binds.iter().any(|b| b.index == 22),
+        layout,
+        bindings,
+    }
 }
 
 fn make_bind_group(
@@ -79,6 +405,53 @@ struct GuideHost {
     zones: u32,
 }
 
+/// The step's timestamp queries and their resolve buffer ([`WgpuSim::set_gpu_timing`]).
+struct StepQueries {
+    set: wgpu::QuerySet,
+    resolve: wgpu::Buffer,
+    /// Pass segments one step can time.
+    segments: u32,
+}
+
+/// A compute pass of the step, timestamped as segment `segment` when the
+/// queries have room for it.
+/// The pass is labelled `label` (`step`, or `step:<phase>` with debug labels, `gpu_labels`).
+fn begin_timed_named<'e>(enc: &'e mut wgpu::CommandEncoder, queries: Option<&StepQueries>, segment: usize, label: &str) -> wgpu::ComputePass<'e> {
+    let timestamp_writes = queries
+        .filter(|q| segment < q.segments as usize)
+        .map(|q| wgpu::ComputePassTimestampWrites {
+            query_set: &q.set,
+            beginning_of_pass_write_index: Some(2 * segment as u32),
+            end_of_pass_write_index: Some(2 * segment as u32 + 1),
+        });
+    enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+        label: Some(label),
+        timestamp_writes,
+    })
+}
+
+impl StepQueries {
+    fn new(device: &wgpu::Device) -> Self {
+        // (Room for a frame's dispatches each timed on its own: self-collision split
+        // runs three a substep, with contact groups up to seven: 34 × 7 + the step's.)
+        let segments = 512;
+        Self {
+            set: device.create_query_set(&wgpu::QuerySetDescriptor {
+                label: Some("step timestamps"),
+                ty: wgpu::QueryType::Timestamp,
+                count: 2 * segments,
+            }),
+            resolve: device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("step timestamps"),
+                size: 16 * u64::from(segments),
+                usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
+                mapped_at_creation: false,
+            }),
+            segments,
+        }
+    }
+}
+
 pub struct WgpuSim {
     /// Directed debris (`allocate_guidance`); `None`: not allocated.
     guide: Option<GuideHost>,
@@ -100,6 +473,48 @@ pub struct WgpuSim {
     pub(crate) persist_list: bool,
     /// Carry resting pairs across sleep (8ep, HOST_S(28)).
     pub(crate) carry_rest: bool,
+    /// Awake-indexed broadphase on hierarchical grids (`EngineFeatures::awake_broadphase`).
+    pub(crate) awake_broadphase: bool,
+    /// ...and on the uniform split grid (`EngineFeatures::awake_uniform`).
+    pub(crate) awake_uniform: bool,
+    /// Whether the uniform grid takes the awake-indexed pass now: while few bodies are
+    /// awake (it costs a scan over every collider plus work per awake one, the full
+    /// pass work per collider), with hysteresis ([`UNIFORM_REST_ENTER`], [`UNIFORM_REST_LEAVE`]).
+    uniform_rest_now: std::cell::Cell<bool>,
+    /// Test control: the uniform grid's awake-indexed pass at any awake fraction.
+    uniform_rest_always: bool,
+    /// Incremental resting-table inserts (`EngineFeatures::rest_incremental`).
+    pub(crate) rest_incremental: bool,
+    /// `ccd_wake` / `ccd_unhold` a thread per collider (`EngineFeatures::ccd_by_collider`),
+    /// unless a dynamic body has no collider (`colliderless`, from the mirror; the
+    /// per-collider passes never see such a body, which `ccd_wake` may wake).
+    ccd_by_collider: bool,
+    /// Prediction and velocity extraction over the awake list
+    /// (`EngineFeatures::awake_body_passes`).
+    awake_body_passes: bool,
+    /// The primal's headroom colours in the sparse tail's workgroup
+    /// (`EngineFeatures::primal_tail`).
+    primal_tail: bool,
+    /// The solver iterations in one workgroup while few are awake
+    /// (`EngineFeatures::solve_loop`).
+    solve_loop: bool,
+    colliderless: std::cell::Cell<Option<bool>>,
+    /// Measurement variants of the sleep archive (`EngineFeatures::archive_cold`,
+    /// `archive_spread_rounds`).
+    archive_cold: bool,
+    archive_spread_rounds: u32,
+    /// The archive's touch query (`EngineFeatures::archive_touch_query`).
+    archive_touch_query: bool,
+    /// Keep the resting-pair carry when the sleep archive is enabled.
+    carry_with_archive: bool,
+    /// The resting table no longer matches the bodies and colliders: a host wrote
+    /// them, or the last step did not keep the table. The next awake-indexed step
+    /// rebuilds it and bounds every collider.
+    pub(crate) rest_stale: bool,
+    /// A GPU fracture re-frames this world's bodies between steps (`StepModes::gpu_reframes`).
+    pub(crate) gpu_reframes: bool,
+    /// Test control: dispatch all FAST_CAP `broadphase_fast` workgroups (the old way).
+    fast_direct: bool,
     /// Local incremental color repair (8en, HOST_S(27)).
     pub(crate) local_repair: bool,
     /// Test hook: caps the persist list (HOST_S(23)); 0 uses the whole region.
@@ -137,12 +552,16 @@ pub struct WgpuSim {
     collider_count: u32,
     joint_count: u32,
     command_count: u32,
+    /// This step's commands may move a pose or a collider that does not move after
+    /// (any but the velocity, force, lock and wake commands): the awake-indexed
+    /// broadphase bounds every collider and rebuilds its resting table.
+    pub(crate) commands_move_poses: bool,
     /// Run `pose_pack` each step (render poses and the moved-body list).
     pose_output: bool,
     /// Deformable-terrain MPM pool (`terrain_enable`).
     terrain: Option<terrain::TerrainState>,
-    /// The terrain's coupled frame appended impulse records for this step.
-    terrain_impulses_pending: bool,
+    /// A host's GPU pass (terrain, explicit vehicles) appended impulse records for this step.
+    pub(crate) gpu_impulses: engine_exec::rigid_host::GpuImpulses,
     /// A heightfield is watched by the terrain look-ahead.
     terrain_watch_on: bool,
     /// Run `contact_events` each step (`set_contact_events`).
@@ -153,6 +572,14 @@ pub struct WgpuSim {
     motion_locks: bool,
     /// The last `step*` call ran the GPU step (false: skipped, nothing awake).
     last_step_ran: bool,
+    /// Timestamp queries around the step's passes ([`WgpuSim::set_gpu_timing`]).
+    gpu_timing: crate::GpuTiming,
+    step_queries: Option<StepQueries>,
+    /// Segments the last encoded step timed (empty: not timed), in pass order.
+    timed_segments: Vec<&'static str>,
+    /// Host passes timed before the next step's ([`WgpuSim::host_segment_before_step`]):
+    /// the step's own segments follow them.
+    pre_segments: Vec<&'static str>,
     sleep_island_rounds: u32,
     last_counters: StepCounters,
     last_timings: PhaseTimingsMs,
@@ -175,8 +602,30 @@ pub struct WgpuSim {
     grid_levels: u32,
     /// (collider count, base cell, levels): recomputed only when colliders change.
     grid_cache: Option<(u32, f32, u32)>,
+    /// The uniform grid's cell (`grid_cell_with` over every collider of the mirror), kept
+    /// until a write or a mirror update could change it: computing it is a pass over every
+    /// collider on the CPU each step.
+    uniform_cell: Option<(f32, u32)>,
+    /// The hierarchical grid's sizing from the colliders' shapes and sizes alone (their
+    /// median diameter and counts per level), kept until a collider is added or its shape
+    /// or size changes: a split's mirror update changes neither, and without this every
+    /// step that adopts one sorted every collider again. `Some(None)`: no collider but planes.
+    hier_geometry: Option<Option<engine_schema::convex::HierGridGeometry>>,
     /// Colliders were added after step 0; see `build_all_bounds`.
     bounds_dirty: bool,
+    /// Bumped on every collider write (add, replace, adopt): renderers rebuild their
+    /// draw groups when it changes (`collider_epoch`).
+    collider_epoch: u64,
+    /// Diagnostic GPU timing marks at the plan's phases (`set_marks`, `RUBBLE_GPU_TIMING`).
+    marks: Option<std::sync::Arc<crate::gpu_marks::GpuMarks>>,
+    /// Debug groups named `phase/kernel` around every dispatch of the step, so Dawn/Chrome
+    /// traces and Xcode captures read like the plan ([`WgpuSim::set_debug_labels`],
+    /// `RUBBLE_GPU_LABELS=1`). Off by default: it changes no work, only names it.
+    debug_labels: bool,
+    /// The sleep archive's blocks (`enable_sleep_archive`; 0: off).
+    sleep_archive_blocks: u32,
+    /// The sleep archive keeps no rows and is laid out without them (archiveCompact).
+    sleep_archive_compact: bool,
     /// Any collider carries a collision filter (HOST_S(21)).
     has_filters: bool,
     /// Some heightfield in the hull arena carries a soil (vehicle ruts, T5):
@@ -230,12 +679,7 @@ pub struct WgpuSim {
 
 /// Motion bookkeeping of uploaded bodies: CCD and kinematic flags.
 pub(crate) fn body_motion_flags(bodies: &[BodyState]) -> (bool, bool) {
-    let ccd = bodies.iter().any(|b| b.flags & BODY_CCD != 0);
-    let kin = bodies.iter().any(|b| {
-        b.flags & (BodyFlags::Kinematic as u32 | BodyFlags::Dynamic as u32)
-            == BodyFlags::Kinematic as u32
-    });
-    (ccd, kin)
+    engine_exec::rigid_host::body_motion_flags(bodies)
 }
 
 /// Must agree with Slang dispatchIndex: 2^21 threads per row, with no truncation.
@@ -278,6 +722,12 @@ fn bindings_of(wgsl: &str) -> Vec<Bind> {
     out
 }
 
+/// Awake fraction of the bodies below which the uniform grid enters its awake-indexed
+/// pass, and above which it leaves it (measured: gables506k, 5% awake, 1.5 → 0.8 ms;
+/// ring110k, 22% awake, 0.8 → 1.0 ms).
+const UNIFORM_REST_ENTER: f64 = 0.10;
+const UNIFORM_REST_LEAVE: f64 = 0.15;
+
 /// Word offset where the CSR index lives inside `gConstraintIds` on the WGSL path.
 fn persistent_entry(name: &str) -> &str {
     match name {
@@ -293,6 +743,8 @@ fn persistent_entry(name: &str) -> &str {
         "csr_scatter_contacts" => "csr_scatter_contacts_persistent",
         "solve_primal_color_compact" => "solve_primal_color_persistent",
         "solve_primal_sparse_compact" => "solve_primal_sparse_persistent",
+        "solve_primal_sparse_tail_compact" => "solve_primal_sparse_tail_persistent",
+        "solve_primal_sparse_loop_compact" => "solve_primal_sparse_loop_persistent",
         "solve_primal_one_compact" => "solve_primal_one_persistent",
         "solve_dual_compact" => "solve_dual_persistent",
         "convex_classify" => "convex_classify_persistent",
@@ -300,14 +752,86 @@ fn persistent_entry(name: &str) -> &str {
         "reuse_all_manifolds" => "reuse_all_manifolds_persistent",
         "vehicle_loads" => "vehicle_loads_persistent",
         "contact_events" => "contact_events_persistent",
+        "archive_count" => "archive_count_persistent",
+        "archive_scatter" => "archive_scatter_persistent",
         _ => name,
     }
 }
 
+/// Instance flags of the devices engine-webgpu creates: in release builds, wgpu's
+/// defaults without its indirect-call validation (`WGPU_VALIDATION_INDIRECT_CALL=1` turns it back on, as do
+/// the other `WGPU_*` flag variables). That validation runs an extra compute pass before
+/// every indirect dispatch to clamp its arguments to the device limits; a step has dozens of
+/// indirect dispatches, and it cost about 0.5 ms a step (city drive, 256 houses). The
+/// plans' indirect arguments are always within the limits: the step's come from
+/// `writeDispatchArgs` / `writeGroupArgs` (at most 32,768 groups a row, rows below the
+/// limit), and the terrain's particle, parcel and block counts are checked at
+/// `terrain_enable` (tests/indirect_args_writers.rs fails on any other writer). Debug
+/// builds keep the validation (wgpu's debug defaults). The browser validates indirect
+/// dispatches itself.
+pub fn instance_flags() -> wgpu::InstanceFlags {
+    let mut flags = wgpu::InstanceFlags::from_build_config();
+    if !cfg!(debug_assertions) {
+        flags -= wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL;
+    }
+    flags.with_env()
+}
+
+/// The host words as the scratch block (binding 21) starts a step: word 5, the
+/// uniform's last-step sleep events (`rigid_plan::host_words`), is the finer-scan
+/// count there (world_step.slang FINER_COUNT_SLOT), which starts at zero.
+fn scratch_words(s: &[u32; 64]) -> [u32; 64] {
+    let mut w = *s;
+    w[5] = 0;
+    w
+}
+
+/// One GPU job on the machine at a time: before its first native device, a process
+/// takes an exclusive lock on `~/.rubble/gpu.lock` (`RUBBLE_GPU_LOCK` overrides the
+/// path; `RUBBLE_GPU_LOCK=0` turns it off) and holds it until it exits, waiting for
+/// any other process that holds it. Two jobs sharing the GPU made runaway kernels
+/// hard to trace and hung submissions pile up; a job that waits here costs nothing.
+/// Devices of one process share the lock (tests in parallel threads).
+pub fn hold_gpu_lock() {
+    use std::sync::OnceLock;
+    static LOCK: OnceLock<Option<std::fs::File>> = OnceLock::new();
+    LOCK.get_or_init(|| {
+        let path = match std::env::var("RUBBLE_GPU_LOCK") {
+            Ok(v) if v == "0" => return None,
+            Ok(v) if !v.is_empty() => std::path::PathBuf::from(v),
+            _ => std::path::PathBuf::from(std::env::var("HOME").ok()?).join(".rubble/gpu.lock"),
+        };
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&path)
+            .ok()?;
+        if file.try_lock().is_err() {
+            eprintln!("rubble: waiting for the GPU lock {} (another GPU job is running)", path.display());
+            file.lock().ok()?;
+        }
+        Some(file)
+    });
+}
+
 /// A high-performance adapter's device with its full limits.
 pub fn default_device() -> anyhow::Result<(wgpu::AdapterInfo, wgpu::Device, wgpu::Queue)> {
+    default_device_with(false)
+}
+
+/// [`default_device`], also with timestamp queries when `timestamps` and the
+/// adapter has them (`WorldDef::gpu_timing`).
+pub fn default_device_with(
+    timestamps: bool,
+) -> anyhow::Result<(wgpu::AdapterInfo, wgpu::Device, wgpu::Queue)> {
+    hold_gpu_lock();
     let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
     desc.backends = wgpu::Backends::METAL | wgpu::Backends::VULKAN | wgpu::Backends::GL;
+    desc.flags = instance_flags();
     let instance = wgpu::Instance::new(desc);
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,
@@ -316,22 +840,30 @@ pub fn default_device() -> anyhow::Result<(wgpu::AdapterInfo, wgpu::Device, wgpu
     }))
     .map_err(|e| anyhow::anyhow!("no wgpu adapter: {e}"))?;
     let info = adapter.get_info();
-    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-        label: Some("engine-webgpu-sim"),
-        // Per-phase GPU timing (`RUBBLE_GPU_TIMING=1`, and the terrain's
-        // `RUBBLE_TERRAIN_TIMING` / `RUBBLE_TERRAIN_GPU_MS`) needs timestamp queries.
-        required_features: if ["RUBBLE_GPU_TIMING", "RUBBLE_TERRAIN_TIMING", "RUBBLE_TERRAIN_GPU_MS"]
-            .iter()
-            .any(|k| std::env::var(k).is_ok_and(|v| v == "1"))
-        {
-            adapter.features()
-                & (wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS)
-        } else {
-            wgpu::Features::empty()
-        },
-        required_limits: adapter.limits(),
-        ..Default::default()
-    }))?;
+    let (device, queue) = pollster::block_on(
+        adapter.request_device(&wgpu::DeviceDescriptor {
+            label: Some("engine-webgpu-sim"),
+            // Per-phase GPU timing (`RUBBLE_GPU_TIMING=1`, and the terrain's
+            // `RUBBLE_TERRAIN_TIMING` / `RUBBLE_TERRAIN_GPU_MS`) needs timestamp queries.
+            required_features: if timestamps
+                || [
+                    "RUBBLE_GPU_TIMING",
+                    "RUBBLE_TERRAIN_TIMING",
+                    "RUBBLE_TERRAIN_GPU_MS",
+                ]
+                .iter()
+                .any(|k| std::env::var(k).is_ok_and(|v| v == "1"))
+            {
+                adapter.features()
+                    & (wgpu::Features::TIMESTAMP_QUERY
+                        | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS)
+            } else {
+                wgpu::Features::empty()
+            },
+            required_limits: adapter.limits(),
+            ..Default::default()
+        }),
+    )?;
     Ok((info, device, queue))
 }
 
@@ -446,6 +978,7 @@ impl WgpuSim {
         let SimOptions {
             contacts,
             vehicles: vehicle_capacity,
+            characters: char_cap,
             soft,
             features,
             pose_output,
@@ -478,6 +1011,7 @@ impl WgpuSim {
             compact_contacts,
             persistent_contacts,
             vehicle_capacity,
+            char_cap,
             features,
             pose_output,
             info,
@@ -515,6 +1049,7 @@ impl WgpuSim {
         compact_contacts: bool,
         persistent_contacts: bool,
         vehicle_capacity: VehicleCapacity,
+        char_cap: engine_schema::character::CharacterCapacity,
         features: EngineFeatures,
         pose_output: bool,
         info: wgpu::AdapterInfo,
@@ -535,7 +1070,6 @@ impl WgpuSim {
         sizes[9] +=
             u64::from(4 * (vehicle_capacity.max_vehicles + vehicle_capacity.max_wheels)) * 32;
         sizes[31] = vehicle_capacity.bytes().max(16);
-        let char_cap = engine_schema::character::CharacterCapacity::default();
         sizes[33] = char_cap.bytes().max(16);
         let limits = device.limits();
         for (i, &bytes) in sizes.iter().enumerate() {
@@ -555,12 +1089,18 @@ impl WgpuSim {
                 } else {
                     wgpu::BufferUsages::empty()
                 };
-            bufs.push(device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(&format!("b{i}")),
-                size: bytes.max(4),
-                usage,
-                mapped_at_creation: false,
-            }));
+            bufs.push(scoped(
+                &device,
+                || format!("buffer b{i} ({} bytes)", bytes.max(4)),
+                || {
+                    device.create_buffer(&wgpu::BufferDescriptor {
+                        label: Some(&format!("b{i}")),
+                        size: bytes.max(4),
+                        usage,
+                        mapped_at_creation: false,
+                    })
+                },
+            ));
         }
         // Render-pose buffers (pose_pack.slang), past the shared plan's bindings:
         // full size only when the host asked for pose output.
@@ -587,7 +1127,9 @@ impl WgpuSim {
         }
         // Deformable-terrain MPM buffers (terrain_mpm.slang): placeholders until
         // `terrain_enable` sizes them from a TerrainConfig.
-        for binding in engine_terrain::layout::MPM_PARAMS_BINDING..engine_terrain::layout::MPM_BINDING_END {
+        for binding in
+            engine_terrain::layout::MPM_PARAMS_BINDING..engine_terrain::layout::MPM_BINDING_END
+        {
             debug_assert_eq!(bufs.len(), binding);
             bufs.push(terrain_buffer(&device, binding, 256));
         }
@@ -661,63 +1203,18 @@ impl WgpuSim {
                 .as_ref()
                 .map_err(|e| anyhow::anyhow!("{entry}: {e}"))?
                 .clone();
-            let binds = bindings_of(&wgsl);
-            let mut entries = Vec::new();
-            for b in &binds {
-                let dynamic = b.index == 22;
-                entries.push(wgpu::BindGroupLayoutEntry {
-                    binding: b.index,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: if b.uniform {
-                            wgpu::BufferBindingType::Uniform
-                        } else {
-                            wgpu::BufferBindingType::Storage { read_only: false }
-                        },
-                        has_dynamic_offset: dynamic,
-                        min_binding_size: if dynamic {
-                            std::num::NonZeroU64::new(16)
-                        } else {
-                            None
-                        },
-                    },
-                    count: None,
-                });
+            // Each pipeline compiles on its first dispatch (`LazyKernel`): a world that never
+            // has characters, queries or projectiles never compiles their kernels.
+            // The solve loop binds the primal's and the dual's buffers at once: past a
+            // device's storage-buffer limit (Chrome allows 10 a stage) it is not built,
+            // and the step keeps a dispatch per colour and dual.
+            if name.starts_with("solve_primal_sparse_loop")
+                && wgsl.matches("var<storage").count() as u32
+                    > device.limits().max_storage_buffers_per_shader_stage
+            {
+                continue;
             }
-            let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some(&name),
-                entries: &entries,
-            });
-            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some(&name),
-                source: wgpu::ShaderSource::Wgsl(wgsl.into()),
-            });
-            let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some(&name),
-                layout: Some(
-                    &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                        label: Some(&name),
-                        bind_group_layouts: &[Some(&layout)],
-                        immediate_size: 0,
-                    }),
-                ),
-                module: &module,
-                entry_point: None,
-                compilation_options: Default::default(),
-                cache: None,
-            });
-            let bindings: Vec<u32> = binds.iter().map(|b| b.index).collect();
-            let bind = make_bind_group(&device, name, &layout, &bindings, &bufs);
-            pipes.insert(
-                name.clone(),
-                Pipe {
-                    pipeline,
-                    bind,
-                    dynamic_pass: binds.iter().any(|b| b.index == 22),
-                    layout,
-                    bindings,
-                },
-            );
+            pipes.insert(name.clone(), build_pipe(&device, name, wgsl, &bufs));
         }
 
         let _ = mats;
@@ -738,11 +1235,7 @@ impl WgpuSim {
             compact_contacts,
             persistent_contacts,
             spec_reach_max: 0.0,
-            sparse_start: if capacity.max_bodies <= crate::WGSL_LOOP_CAP * 8 {
-                features.sparse_colors.min(32)
-            } else {
-                32
-            },
+            sparse_start: features.sparse_colors.min(32),
             fused_persistence: compact_contacts
                 && features.manifold_persistence == ManifoldPersistence::Fused,
             manifold_persistence: features.manifold_persistence == ManifoldPersistence::Manifolds,
@@ -755,6 +1248,23 @@ impl WgpuSim {
             persist_list_limit: 0,
             local_repair: features.local_repair,
             carry_rest: features.carry_rest,
+            awake_broadphase: features.awake_broadphase,
+            awake_uniform: features.awake_uniform,
+            uniform_rest_now: std::cell::Cell::new(true),
+            uniform_rest_always: false,
+            rest_incremental: features.rest_incremental,
+            ccd_by_collider: features.ccd_by_collider,
+            awake_body_passes: features.awake_body_passes,
+            primal_tail: features.primal_tail,
+            solve_loop: features.solve_loop,
+            colliderless: std::cell::Cell::new(None),
+            archive_cold: features.archive_cold,
+            archive_spread_rounds: features.archive_spread_rounds,
+            archive_touch_query: features.archive_touch_query,
+            carry_with_archive: features.carry_with_archive,
+            rest_stale: true,
+            gpu_reframes: false,
+            fast_direct: false,
             persist_list: persistent_contacts && features.reuse_copy && features.persist_list,
             // Split broadphase grids: awake dynamics in one table, sleepers and small
             // statics in a second (HOST_S(20)); awake queriers walk 14 cells.
@@ -777,14 +1287,19 @@ impl WgpuSim {
             collider_count: 0,
             joint_count: 0,
             command_count: 0,
+            commands_move_poses: false,
             pose_output,
             terrain: None,
-            terrain_impulses_pending: false,
+            gpu_impulses: Default::default(),
             terrain_watch_on: false,
             contact_events: false,
             explosion_count: 0,
             motion_locks: false,
             last_step_ran: false,
+            gpu_timing: crate::GpuTiming::Off,
+            step_queries: None,
+            timed_segments: Vec::new(),
+            pre_segments: Vec::new(),
             sleep_island_rounds: 8,
             last_counters: StepCounters::default(),
             last_timings: PhaseTimingsMs::default(),
@@ -800,7 +1315,14 @@ impl WgpuSim {
             has_height_field: false,
             grid_levels: 0,
             grid_cache: None,
+            uniform_cell: None,
+            hier_geometry: None,
             bounds_dirty: false,
+            collider_epoch: 0,
+            marks: None,
+            debug_labels: crate::gpu_labels::env_enabled(),
+            sleep_archive_blocks: 0,
+            sleep_archive_compact: false,
             has_filters: false,
             has_soil: false,
             manifolds_valid: false,
@@ -841,8 +1363,20 @@ impl WgpuSim {
         self.color_headroom = None;
     }
 
+    /// The resting-pair carry (`EngineFeatures::carry_rest`) from the next step on. Off
+    /// (`ENGINE_REST=drop`): a pair whose bodies are both at rest is no longer
+    /// re-emitted each step, so sleeping pairs keep no contact rows.
+    pub fn set_carry_rest(&mut self, on: bool) {
+        self.carry_rest = on;
+    }
+
+    /// Whether the resting-pair carry runs ([`Self::set_carry_rest`]).
+    pub fn carry_rest(&self) -> bool {
+        self.carry_rest
+    }
+
     /// The browser host's step modes (rigid_plan::StepModes::default): the
-    /// control path for checks that must match world-host.mjs.
+    /// control path for checks that matched the former JS host (world-host.mjs).
     pub fn use_control_modes(&mut self) {
         self.manifold_hash_insert = false;
         self.warm_record_hash = false;
@@ -862,18 +1396,21 @@ impl WgpuSim {
 
     /// Overwrite one of the 64 material slots (friction is combined per contact).
     pub fn set_material(&mut self, index: u32, material: Material) {
+        self.mark_rest_stale();
         assert!(index < 64, "material slot out of range");
         self.queue
             .write_buffer(&self.bufs[3], u64::from(index) * 16, bytes_of(&material));
     }
 
     pub fn set_params(&mut self, params: AvbdParams) {
+        self.mark_rest_stale();
         self.params = params;
     }
 
     /// Replace the material table that `Collider::material` indexes (64 entries, all
     /// friction 0.5 until set).
     pub fn set_materials(&mut self, mats: &[Material]) {
+        self.mark_rest_stale();
         assert!(mats.len() <= 64, "the material table holds 64 entries");
         self.queue
             .write_buffer(&self.bufs[3], 0, bytemuck::cast_slice(mats));
@@ -887,6 +1424,7 @@ impl WgpuSim {
     /// previous poses. A write per body can exhaust Metal staging allocations
     /// before the first submission on half-million-body scenes.
     pub fn add_bodies(&mut self, bodies: &[BodyState]) -> std::ops::Range<u32> {
+        self.mark_rest_stale();
         let start = self.body_count;
         let count = u32::try_from(bodies.len()).expect("body batch exceeds u32 index space");
         assert!(
@@ -916,6 +1454,12 @@ impl WgpuSim {
         start..self.body_count
     }
 
+    /// Some body has carried `BODY_CCD`: the step schedules the continuous
+    /// collision passes.
+    pub fn has_ccd(&self) -> bool {
+        self.has_ccd
+    }
+
     pub(crate) fn note_motion_flags(&mut self, bodies: &[BodyState]) {
         let (ccd, kin) = body_motion_flags(bodies);
         self.has_ccd |= ccd;
@@ -943,6 +1487,27 @@ impl WgpuSim {
         self.queue_impulses(&[ImpulseRecord::set_velocity(body, linear, angular)]);
     }
 
+    /// A host's GPU pass appends impulse records for the next step after the host's
+    /// (as the terrain coupling does, `IMPULSE_COUNT` atomics, then `IMPULSE_FIRST` set
+    /// to the count): the step schedules `apply_impulses` and wakes.
+    pub fn mark_gpu_impulses(&mut self) {
+        self.gpu_impulses.mark();
+        self.wake_pending = true;
+    }
+
+    /// [`Self::mark_gpu_impulses`] without the wake: the next step that runs applies the
+    /// records, and a step with nothing awake may still be skipped (a host whose pass
+    /// can only have appended records while some body is awake: explicit vehicles with
+    /// every one asleep).
+    pub fn schedule_gpu_impulses(&mut self) {
+        self.gpu_impulses.mark();
+    }
+
+    /// The scratch atomics buffer (binding 21: the impulse records at `IMPULSE_BASE`).
+    pub fn scratch_buffer(&self) -> &wgpu::Buffer {
+        &self.bufs[21]
+    }
+
     /// Queue impulse records for the next step. Panics past `IMPULSE_CAP` records
     /// in one step (an explicit limit, never a silent drop).
     pub fn queue_impulses(&mut self, records: &[ImpulseRecord]) {
@@ -967,7 +1532,7 @@ impl WgpuSim {
     fn upload_impulses(&mut self) {
         let n = self.impulse_queue.len() as u32;
         // Terrain coupling appended its reaction records on the GPU after these.
-        self.impulses_this_step = n > 0 || self.terrain_impulses_pending;
+        self.impulses_this_step = self.gpu_impulses.this_step(n as usize);
         if n > 0 {
             // Mode word: mode | queue index << 8 (the per-body sum order).
             let keyed: Vec<ImpulseRecord> = self
@@ -1011,6 +1576,8 @@ impl WgpuSim {
 
     /// Append collider records in one contiguous upload, preserving body indices.
     pub fn add_colliders(&mut self, colliders: &[Collider]) -> std::ops::Range<u32> {
+        self.mark_rest_stale();
+        self.collider_epoch += 1;
         self.bounds_dirty |= self.steps_done > 0 && !colliders.is_empty();
         let start = self.collider_count;
         let count = u32::try_from(colliders.len()).expect("collider batch exceeds u32 index space");
@@ -1020,15 +1587,10 @@ impl WgpuSim {
             self.capacity.max_colliders
         );
         if count > 0 {
-            self.has_convex |= colliders
-                .iter()
-                .any(|c| c.shape == ShapeType::ConvexHull as u32);
-            self.has_height_field |= colliders
-                .iter()
-                .any(|c| c.shape == ShapeType::HeightField as u32);
-            self.has_filters |= colliders
-                .iter()
-                .any(engine_schema::convex::CollisionFilter::is_set);
+            let f = engine_exec::rigid_host::ColliderFlags::of(colliders);
+            self.has_convex |= f.convex;
+            self.has_height_field |= f.height_field;
+            self.has_filters |= f.filters;
             self.manifolds_valid = false;
             self.queue.write_buffer(
                 &self.bufs[2],
@@ -1036,16 +1598,9 @@ impl WgpuSim {
                 bytemuck::cast_slice(colliders),
             );
             self.host_cols.extend_from_slice(colliders);
+            self.hier_geometry = None;
             self.collider_count += count;
-            for col in colliders {
-                if let Some(r) = engine_schema::collider_reach(col) {
-                    let b = col.body as usize;
-                    if self.body_reach.len() <= b {
-                        self.body_reach.resize(b + 1, 0.0);
-                    }
-                    self.body_reach[b] = self.body_reach[b].max(r);
-                }
-            }
+            engine_exec::rigid_host::note_collider_reach(&mut self.body_reach, colliders);
         }
         start..self.collider_count
     }
@@ -1060,6 +1615,7 @@ impl WgpuSim {
     /// first-fit reuse of released blocks). Grows the GPU buffer to the next
     /// power of two and rebuilds the bind groups that reference it.
     pub fn sync_hulls(&mut self, arena: &mut HullArena) {
+        self.mark_rest_stale();
         let needed = arena.len() as u32;
         if needed > self.hull_records_capacity {
             let records = needed.next_power_of_two();
@@ -1105,15 +1661,8 @@ impl WgpuSim {
         // from now on. Every upload of a field includes its header. (A record
         // that only looks like one costs two idle dispatches per step.)
         if !self.has_soil {
-            use engine_schema::heightfield::*;
-            let sides = HEIGHT_FIELD_MIN_SAMPLES..=HEIGHT_FIELD_MAX_SAMPLES;
             self.has_soil = dirty.iter().any(|r| {
-                records[r.start as usize..r.end as usize].iter().any(|h| {
-                    h[0] == HEIGHT_FIELD_MAGIC
-                        && h[3] & HEIGHT_FIELD_SOIL != 0
-                        && sides.contains(&h[1])
-                        && sides.contains(&h[2])
-                })
+                engine_exec::rigid_host::records_have_soil(&records[r.start as usize..r.end as usize])
             });
         }
         for r in dirty {
@@ -1146,6 +1695,7 @@ impl WgpuSim {
         bodies: &[BodyState],
         colliders: &[Collider],
     ) -> (std::ops::Range<u32>, std::ops::Range<u32>) {
+        self.collider_epoch += 1;
         let body_start = self.body_count;
         let count = u32::try_from(bodies.len()).expect("body batch exceeds u32 index space");
         assert!(
@@ -1156,6 +1706,8 @@ impl WgpuSim {
             self.host_bodies.extend_from_slice(bodies);
             self.body_count += count;
             self.manifolds_valid = false;
+            self.colliderless.set(None);
+            self.uniform_cell = None;
             self.note_motion_flags(bodies);
         }
         let col_start = self.collider_count;
@@ -1165,27 +1717,17 @@ impl WgpuSim {
             "adopted colliders exceed capacity"
         );
         if count > 0 {
-            self.has_convex |= colliders
-                .iter()
-                .any(|c| c.shape == ShapeType::ConvexHull as u32);
-            self.has_height_field |= colliders
-                .iter()
-                .any(|c| c.shape == ShapeType::HeightField as u32);
-            self.has_filters |= colliders
-                .iter()
-                .any(engine_schema::convex::CollisionFilter::is_set);
+            let f = engine_exec::rigid_host::ColliderFlags::of(colliders);
+            self.has_convex |= f.convex;
+            self.has_height_field |= f.height_field;
+            self.has_filters |= f.filters;
             self.manifolds_valid = false;
             self.host_cols.extend_from_slice(colliders);
+            self.hier_geometry = None;
             self.collider_count += count;
-            for col in colliders {
-                if let Some(r) = engine_schema::collider_reach(col) {
-                    let b = col.body as usize;
-                    if self.body_reach.len() <= b {
-                        self.body_reach.resize(b + 1, 0.0);
-                    }
-                    self.body_reach[b] = self.body_reach[b].max(r);
-                }
-            }
+            // The resting table's per-collider words are laid out by the collider count.
+            self.mark_rest_stale();
+            engine_exec::rigid_host::note_collider_reach(&mut self.body_reach, colliders);
         }
         (body_start..self.body_count, col_start..self.collider_count)
     }
@@ -1204,6 +1746,8 @@ impl WgpuSim {
         self.host_bodies[first as usize..(first + count) as usize].copy_from_slice(bodies);
         self.manifolds_valid = false;
         self.wake_pending = true;
+        self.colliderless.set(None);
+        self.uniform_cell = None;
         self.note_motion_flags(bodies);
     }
 
@@ -1218,6 +1762,8 @@ impl WgpuSim {
         b.flags = 0;
         self.manifolds_valid = false;
         self.wake_pending = true;
+        self.colliderless.set(None);
+        self.uniform_cell = None;
     }
 
     /// Colliders a GPU kernel already rewrote in place (as `set_colliders`): the host's
@@ -1235,15 +1781,23 @@ impl WgpuSim {
         let cleared = self.host_cols[first as usize..end]
             .iter()
             .any(CollisionFilter::is_set);
+        if !same_sizes(&self.host_cols[first as usize..end], cols) {
+            self.hier_geometry = None;
+        }
         self.host_cols[first as usize..end].copy_from_slice(cols);
+        self.colliderless.set(None);
+        self.uniform_cell = None;
         self.has_convex |= cols.iter().any(|c| c.shape == ShapeType::ConvexHull as u32);
-        self.has_height_field |= cols.iter().any(|c| c.shape == ShapeType::HeightField as u32);
+        self.has_height_field |= cols
+            .iter()
+            .any(|c| c.shape == ShapeType::HeightField as u32);
         if cols.iter().any(CollisionFilter::is_set) {
             self.has_filters = true;
         } else if cleared {
             self.has_filters = self.host_cols.iter().any(CollisionFilter::is_set);
         }
         self.grid_cache = None;
+        self.uniform_cell = None;
         self.manifolds_valid = false;
     }
 
@@ -1260,6 +1814,7 @@ impl WgpuSim {
     /// character's inner capsule must be kept; a dropped ground or hit reads
     /// as none, a queued impulse on a dropped body is discarded).
     pub fn compact(&mut self, keep_bodies: &[u32], keep_colliders: &[u32]) -> (Vec<u32>, Vec<u32>) {
+        self.mark_rest_stale();
         assert!(
             self.joint_count == 0 && self.vehicle_count() == 0,
             "compact: joints and vehicles name bodies and are not renumbered"
@@ -1369,13 +1924,14 @@ impl WgpuSim {
                 self.body_reach[b] = self.body_reach[b].max(r);
             }
         }
-        self.has_convex = cols.iter().any(|c| c.shape == ShapeType::ConvexHull as u32);
-        self.has_height_field = cols.iter().any(|c| c.shape == ShapeType::HeightField as u32);
-        self.has_filters = cols
-            .iter()
-            .any(engine_schema::convex::CollisionFilter::is_set);
+        let f = engine_exec::rigid_host::ColliderFlags::of(&cols);
+        self.has_convex = f.convex;
+        self.has_height_field = f.height_field;
+        self.has_filters = f.filters;
         self.host_cols = cols;
+        self.hier_geometry = None;
         self.grid_cache = None;
+        self.uniform_cell = None;
         self.manifolds_valid = false;
         self.wake_pending = true;
         self.remap_motion(&body_map, &col_map);
@@ -1384,6 +1940,8 @@ impl WgpuSim {
 
     /// Replace the contiguous colliders `first..first + cols.len()` in one upload.
     pub fn set_colliders(&mut self, first: u32, cols: &[Collider]) {
+        self.mark_rest_stale();
+        self.collider_epoch += 1;
         let end = first as usize + cols.len();
         assert!(
             end <= self.collider_count as usize,
@@ -1403,15 +1961,23 @@ impl WgpuSim {
         let cleared = self.host_cols[first as usize..end]
             .iter()
             .any(CollisionFilter::is_set);
+        if !same_sizes(&self.host_cols[first as usize..end], cols) {
+            self.hier_geometry = None;
+        }
         self.host_cols[first as usize..end].copy_from_slice(cols);
+        self.colliderless.set(None);
+        self.uniform_cell = None;
         self.has_convex |= cols.iter().any(|c| c.shape == ShapeType::ConvexHull as u32);
-        self.has_height_field |= cols.iter().any(|c| c.shape == ShapeType::HeightField as u32);
+        self.has_height_field |= cols
+            .iter()
+            .any(|c| c.shape == ShapeType::HeightField as u32);
         if cols.iter().any(CollisionFilter::is_set) {
             self.has_filters = true;
         } else if cleared {
             self.has_filters = self.host_cols.iter().any(CollisionFilter::is_set);
         }
         self.grid_cache = None;
+        self.uniform_cell = None;
         self.manifolds_valid = false;
     }
 
@@ -1426,27 +1992,11 @@ impl WgpuSim {
         rot: glam::Quat,
         density: f32,
     ) -> u32 {
-        let cooked = engine_schema::convex::cook_body(hulls, density);
-        let (p, q) = cooked.body_pose(pos, rot);
-        let body = self.add_body(BodyState::dynamic(p, q, cooked.mass, cooked.inertia));
-        let colliders: Vec<Collider> = cooked
-            .children
-            .iter()
-            .map(|child| Collider {
-                body,
-                shape: ShapeType::ConvexHull as u32,
-                material: 0,
-                generation: 0,
-                local_pos: child.local_pos.to_array(),
-                density,
-                local_rot: [0.0, 0.0, 0.0, 1.0],
-                params: engine_schema::convex::convex_collider_params(
-                    arena.insert(&child.hull).expect("hull arena capacity"),
-                    1.0,
-                    child.hull.bounding_radius(),
-                ),
-            })
-            .collect();
+        let (state, mut colliders) = engine_exec::rigid_host::convex_body(arena, hulls, pos, rot, density, 0);
+        let body = self.add_body(state);
+        for c in &mut colliders {
+            c.body = body;
+        }
         self.add_colliders(&colliders);
         self.sync_hulls(arena);
         body
@@ -1463,22 +2013,8 @@ impl WgpuSim {
         material: u32,
     ) -> Result<(u32, u32), engine_schema::heightfield::HeightFieldError> {
         let base = arena.insert_height_field(field)?;
-        let mut support = BodyState::static_plane_support();
-        support.position = pos.to_array();
-        support.orientation = rot.to_array();
-        support.initial_pos = support.position;
-        support.initial_rot = support.orientation;
-        let body = self.add_body(support);
-        let collider = self.add_collider(Collider {
-            body,
-            shape: ShapeType::HeightField as u32,
-            material,
-            generation: 0,
-            local_pos: [0.0; 3],
-            density: 0.0,
-            local_rot: [0.0, 0.0, 0.0, 1.0],
-            params: engine_schema::heightfield::height_field_collider_params(base, field),
-        });
+        let body = self.add_body(engine_exec::rigid_host::height_field_support(pos, rot));
+        let collider = self.add_collider(engine_exec::rigid_host::height_field_collider(body, base, field, material));
         self.sync_hulls(arena);
         Ok((body, collider))
     }
@@ -1493,7 +2029,11 @@ impl WgpuSim {
         rows: std::ops::Range<u32>,
     ) -> Result<(), engine_schema::heightfield::HeightFieldError> {
         let mut col = self.collider(collider);
-        assert_eq!(col.shape, ShapeType::HeightField as u32, "collider {collider} is not a heightfield");
+        assert_eq!(
+            col.shape,
+            ShapeType::HeightField as u32,
+            "collider {collider} is not a heightfield"
+        );
         let base = engine_schema::convex::convex_params_base(col.params);
         arena.update_height_field(base, field, rows)?;
         col.params = engine_schema::heightfield::height_field_collider_params(base, field);
@@ -1538,20 +2078,16 @@ impl WgpuSim {
     }
 
     fn joint_offset(id: u32) -> u64 {
-        u64::from(id) * std::mem::size_of::<Joint>() as u64
+        engine_exec::rigid_host::joint_offset(id)
     }
 
     /// Write a raw GPU joint, reusing a released slot when one is free.
     pub fn add_joint(&mut self, joint: Joint) -> u32 {
-        let id = match self.free_joints.pop() {
-            Some(id) => id,
-            None => {
-                let id = self.joint_count;
-                assert!(id < self.capacity.max_joints, "joint capacity exceeded");
-                self.joint_count += 1;
-                id
-            }
-        };
+        let id = engine_exec::rigid_host::alloc_joint_slot(
+            &mut self.joint_count,
+            &mut self.free_joints,
+            self.capacity.max_joints,
+        );
         self.queue.write_buffer(
             &self.bufs[5],
             Self::joint_offset(id),
@@ -1580,22 +2116,7 @@ impl WgpuSim {
     }
 
     pub fn add_joint_desc(&mut self, desc: &JointDesc) -> u32 {
-        let mut j = desc.to_gpu();
-        if desc.torque_arm <= 0.0 {
-            let reach = |id: u32| {
-                let dynamic = self
-                    .host_bodies
-                    .get(id as usize)
-                    .is_some_and(|b| b.inv_mass > 0.0);
-                if dynamic {
-                    self.body_reach.get(id as usize).copied().unwrap_or(0.0)
-                } else {
-                    0.0
-                }
-            };
-            j.torque_arm =
-                engine_schema::default_torque_arm(reach(desc.body_a), reach(desc.body_b));
-        }
+        let j = self.joint_from_desc(desc);
         self.add_joint(j)
     }
 
@@ -1674,6 +2195,15 @@ impl WgpuSim {
         );
     }
 
+    /// Start a joint's linear rows (penalty slots 0..3) at stiffness `k`
+    /// instead of the solver's `k_start`: the AVBD ramp continues from there.
+    /// For a joint written this step, before it has been solved.
+    pub fn set_joint_linear_penalty(&mut self, id: u32, k: f32) {
+        let off = Self::joint_offset(id) + std::mem::offset_of!(Joint, penalty) as u64;
+        self.queue
+            .write_buffer(&self.bufs[5], off, bytemuck::cast_slice(&[k; 3]));
+    }
+
     pub fn body_y(&self, id: u32) -> f32 {
         self.read_body(id).position[1]
     }
@@ -1686,6 +2216,11 @@ impl WgpuSim {
     /// scale diagnostics and cross-backend comparisons.
     pub fn download_bodies(&self) -> Vec<BodyState> {
         self.read_body_range(0, self.body_count)
+    }
+
+    /// Every collider's GPU record (diagnostic read; waits for the GPU).
+    pub fn download_colliders(&self) -> Vec<engine_schema::Collider> {
+        self.read_buffer_range(2, 0, self.collider_count as usize)
     }
 
     fn read_body_range(&self, first: u32, count: u32) -> Vec<BodyState> {
@@ -1702,25 +2237,15 @@ impl WgpuSim {
     pub fn validate_contact_coloring(&self) -> Result<(), String> {
         let bodies = self.download_bodies();
         let colors: Vec<u32> = self.read_buffer_range(12, 0, self.body_count as usize);
-        let active = |id: usize| bodies[id].is_dynamic() && !bodies[id].is_sleeping();
-        for id in 0..bodies.len() {
-            if active(id) && colors[id] >= self.capacity.max_colors {
-                return Err(format!("body {id} has unfinished/out-of-range colour {}; assigning unfinished bodies to colour zero introduces concurrent constraint writes", colors[id]));
-            }
-        }
         let manifolds: Vec<Manifold> =
             self.read_buffer_range(25, 0, self.last_counters.manifold_count as usize);
-        for (id, m) in manifolds.iter().enumerate() {
-            if m.contact_count == 0 {
-                continue;
-            }
-            let a = self.host_cols[m.collider_a as usize].body as usize;
-            let b = self.host_cols[m.collider_b as usize].body as usize;
-            if active(a) && active(b) && colors[a] == colors[b] {
-                return Err(format!("manifold {id}: active bodies {a} and {b} share colour {} and would race in the primal solver", colors[a]));
-            }
-        }
-        Ok(())
+        rigid_plan::validate_contact_coloring(
+            &bodies,
+            &colors,
+            &manifolds,
+            &self.host_cols,
+            self.capacity.max_colors,
+        )
     }
 
     /// Run the motion-lock passes each step (World turns them on while any
@@ -1841,6 +2366,7 @@ impl WgpuSim {
     /// later in a step, so this is the only point where the pairs are readable.
     pub fn debug_broadphase_pairs(&mut self) -> Vec<(u32, u32)> {
         self.refresh_cell();
+        self.ensure_rest_tables().expect("the awake broadphase's tables fit the device");
         self.write_host_uniforms_ex(false);
         let cmds = rigid_plan::encode_step(&self.step_modes(), &self.step_inputs(), false, false);
         let cut = cmds
@@ -1865,6 +2391,61 @@ impl WgpuSim {
                 )
             })
             .collect()
+    }
+
+    /// Diagnostic: this step's plan up to (not including) its phase marker `phase`, on
+    /// the GPU state as it is (no step is counted; commands are not flushed). For
+    /// comparing passes on the same state (restore a `save_state` between runs).
+    pub fn debug_step_until(&mut self, phase: &str) {
+        self.refresh_cell();
+        self.ensure_rest_tables().expect("the awake broadphase's tables fit the device");
+        self.write_host_uniforms_ex(false);
+        let cmds = rigid_plan::encode_step(&self.step_modes(), &self.step_inputs(), false, false);
+        let cut = cmds
+            .iter()
+            .position(|c| matches!(c, rigid_plan::Cmd::Phase { name } if *name == phase))
+            .expect("phase marker");
+        let mut enc = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("step-until"),
+            });
+        self.encode_dispatches(&mut enc, &cmds[..cut]);
+        self.queue.submit([enc.finish()]);
+    }
+
+    /// Prediction and velocity extraction over the awake list or every body slot
+    /// (`EngineFeatures::awake_body_passes`).
+    pub fn set_awake_body_passes(&mut self, on: bool) {
+        self.awake_body_passes = on;
+    }
+
+    /// Whether this device built the solve loop (it may bind more storage buffers than
+    /// the device allows a stage).
+    fn solve_loop_built(&self) -> bool {
+        let k = if self.compact_contacts {
+            "solve_primal_sparse_loop_compact"
+        } else {
+            "solve_primal_sparse_loop"
+        };
+        self.pipes.contains_key(k)
+    }
+
+    /// The solver iterations in one workgroup while few are awake, or a dispatch per
+    /// colour and dual (`EngineFeatures::solve_loop`).
+    pub fn set_solve_loop(&mut self, on: bool) {
+        self.solve_loop = on;
+    }
+
+    /// The primal's headroom colours in one tail dispatch, or one dispatch each
+    /// (`EngineFeatures::primal_tail`).
+    pub fn set_primal_tail(&mut self, on: bool) {
+        self.primal_tail = on;
+    }
+
+    /// `ccd_wake` / `ccd_unhold` by collider or by body (`EngineFeatures::ccd_by_collider`).
+    pub fn set_ccd_by_collider(&mut self, on: bool) {
+        self.ccd_by_collider = on;
     }
 
     /// Diagnostic read of `count` words of a binding from word `first` (waits
@@ -1956,11 +2537,236 @@ impl WgpuSim {
         self.fast_list_off = !on;
     }
 
+    /// Test control: `false` dispatches every FAST_CAP `broadphase_fast` workgroup
+    /// instead of sizing the dispatch from the fast list (the same pairs).
+    pub fn set_fast_indirect(&mut self, on: bool) {
+        self.fast_direct = !on;
+    }
+
+    /// A host write: the next awake-indexed step rebuilds the resting table and bounds
+    /// every collider. `RUBBLE_REST_DEBUG=1` names the caller.
+    #[track_caller]
+    pub(crate) fn mark_rest_stale(&mut self) {
+        if !self.rest_stale && std::env::var("RUBBLE_REST_DEBUG").is_ok() {
+            eprintln!("rest table stale: {}", std::panic::Location::caller());
+        }
+        self.rest_stale = true;
+        self.colliderless.set(None);
+        self.uniform_cell = None;
+    }
+
+    /// The uniform grid's awake-indexed pass while at most [`UNIFORM_REST_ENTER`] of the
+    /// bodies were awake last step, until more than [`UNIFORM_REST_LEAVE`] are (both
+    /// passes give the same pairs; the choice is cost only).
+    fn uniform_rest_wanted(&self) -> bool {
+        if self.uniform_rest_always {
+            return true;
+        }
+        let awake = f64::from(self.last_counters.awake_count);
+        let bodies = f64::from(self.body_count.max(1));
+        let on = if self.uniform_rest_now.get() {
+            awake <= UNIFORM_REST_LEAVE * bodies
+        } else {
+            awake <= UNIFORM_REST_ENTER * bodies
+        };
+        self.uniform_rest_now.set(on);
+        on
+    }
+
+    /// Whether some dynamic body of the host's mirror has no collider (cached until a
+    /// write or mirror update).
+    fn has_colliderless_dynamic(&self) -> bool {
+        if let Some(v) = self.colliderless.get() {
+            return v;
+        }
+        let mut has = vec![false; self.host_bodies.len()];
+        for c in &self.host_cols[..(self.collider_count as usize).min(self.host_cols.len())] {
+            if let Some(h) = has.get_mut(c.body as usize) {
+                *h = true;
+            }
+        }
+        let n = (self.body_count as usize).min(self.host_bodies.len());
+        let v = self.host_bodies[..n]
+            .iter()
+            .zip(&has)
+            .any(|(b, &h)| !h && b.is_dynamic());
+        self.colliderless.set(Some(v));
+        v
+    }
+
+    /// The awake-indexed broadphase on or off (`EngineFeatures::awake_broadphase`):
+    /// both give the same candidate pairs (tests/awake_broadphase.rs). A step taken
+    /// with it off leaves the resting table stale, so the next one with it on
+    /// rebuilds the table.
+    /// A GPU fracture re-frames this world's bodies and re-points its colliders between
+    /// steps with no host write (stress-gpu's threshold fracture): the awake-indexed
+    /// broadphase then bounds every collider and rebuilds its resting table on the steps
+    /// that see a re-framed body at rest (`StepModes::gpu_reframes`).
+    pub fn set_gpu_reframes(&mut self, on: bool) {
+        self.gpu_reframes = on;
+    }
+
+    pub fn set_awake_broadphase(&mut self, on: bool) {
+        self.awake_broadphase = on;
+    }
+
+    /// Test control: the uniform grid's awake-indexed pass at any awake fraction (it is
+    /// otherwise taken only while few bodies are awake).
+    pub fn set_uniform_rest_always(&mut self, on: bool) {
+        self.uniform_rest_always = on;
+    }
+
+    /// Incremental resting-table inserts on or off (`EngineFeatures::rest_incremental`).
+    pub fn set_rest_incremental(&mut self, on: bool) {
+        self.rest_incremental = on;
+    }
+
+    /// Bytes of the simulation's GPU buffers (bindings, poses, terrain and guidance
+    /// placeholders): the total and the largest with its binding.
+    pub fn buffer_bytes(&self) -> (u64, u64, usize) {
+        let mut total = 0;
+        let (mut largest, mut at) = (0, 0);
+        for (i, b) in self.bufs.iter().enumerate() {
+            total += b.size();
+            if b.size() > largest {
+                largest = b.size();
+                at = i;
+            }
+        }
+        (total, largest, at)
+    }
+
+    /// The persistent resting table (world_step.slang restBase: statics and sleepers,
+    /// each at its cell) and the moving-collider list as the last step left them, for
+    /// walkers outside the step (the explicit vehicles' proxy query,
+    /// `engine-world/src/explicit_vehicles.rs`). `None` when that step did not keep the
+    /// table (the full pass, reused manifolds, a fracture world) or a host write since
+    /// made it stale: then a walker must look at every collider.
+    pub fn rest_view(&self) -> Option<RestView> {
+        if self.rest_stale || !self.pose_output_enabled() {
+            return None;
+        }
+        let (base, hash) = self.debug_rest_layout();
+        let base = u32::try_from(base).ok()?;
+        Some(RestView {
+            rest_base: base,
+            hash_size: hash,
+            aabb_base: self.capacity.max_bodies,
+            levels: self.grid_levels,
+            cell: self.params.grid_cell_size,
+            uniform: self.grid_levels == 0,
+            colliders: self.collider_count,
+        })
+    }
+
+    /// Binding 14 (constraint ids: the resting table, the moving-collider list) and
+    /// binding 9 (collider bounds at [`RestView::aabb_base`]), for [`Self::rest_view`]'s
+    /// walkers.
+    pub fn rest_buffers(&self) -> (&wgpu::Buffer, &wgpu::Buffer) {
+        (&self.bufs[14], &self.bufs[9])
+    }
+
+    /// Whether the next step runs the awake-indexed broadphase (its gates on the
+    /// grid, kinematics, characters and soft bodies all met). For tests.
+    pub fn awake_broadphase_planned(&self) -> bool {
+        rigid_plan::awake_broadphase(&self.step_modes(), &self.step_inputs())
+    }
+
+    /// The awake-indexed broadphase's tables (rigid_plan::rest_table_words) in binding 14
+    /// before a step that takes that broadphase: binding 14 is created without them and
+    /// grows the first time a step needs them, for the colliders present (rounded up to a
+    /// power of two, at most the capacity), so a world whose steps never take it (a
+    /// fracture world, a uniform grid that never falls below its awake fraction) spends
+    /// nothing on them. Nothing in binding 14 outlives a step but those tables (the
+    /// constraint ids, CSR index, warm hash, grid heads and awake bitmap are rebuilt every
+    /// step), so the new buffer starts empty and the tables are rebuilt. A size past the
+    /// device's limits fails the step.
+    fn ensure_rest_tables(&mut self) -> anyhow::Result<()> {
+        if !rigid_plan::awake_broadphase(&self.step_modes(), &self.step_inputs()) {
+            return Ok(());
+        }
+        let c = &self.capacity;
+        let cols = self
+            .collider_count
+            .max(1)
+            .next_power_of_two()
+            .min(c.max_colliders)
+            .max(self.collider_count);
+        let base = u64::from(rigid_plan::constraint_id_words(c))
+            + u64::from(c.max_bodies)
+            + 1
+            + rigid_plan::awake_bits_words(c);
+        let bytes = 4 * (base + rigid_plan::rest_table_words(c, cols, self.grid_split, self.grid_fixed));
+        if self.bufs[14].size() >= bytes {
+            return Ok(());
+        }
+        check_limits(&self.device.limits(), 14, bytes)?;
+        let usage = self.bufs[14].usage();
+        // Freed before the new one is created (nothing is copied; work already submitted
+        // still completes), so the two never count together.
+        self.bufs[14].destroy();
+        self.bufs[14] = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("b14"),
+            size: bytes,
+            usage,
+            mapped_at_creation: false,
+        });
+        self.rebind_buffer(14);
+        self.rest_stale = true;
+        Ok(())
+    }
+
+    /// Diagnostic: a copy of one binding (for [`WgpuSim::debug_restore_binding`]), so
+    /// that two [`WgpuSim::debug_broadphase_pairs`] runs start from the same scratch
+    /// (the sleep archive lists touched sleepers per step there).
+    #[doc(hidden)]
+    pub fn debug_copy_binding(&self, binding: usize) -> wgpu::Buffer {
+        let src = &self.bufs[binding];
+        let copy = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("debug-copy"),
+            size: src.size(),
+            usage: wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        enc.copy_buffer_to_buffer(src, 0, &copy, 0, src.size());
+        self.queue.submit([enc.finish()]);
+        copy
+    }
+
+    /// Diagnostic: write back a [`WgpuSim::debug_copy_binding`] copy.
+    #[doc(hidden)]
+    pub fn debug_restore_binding(&self, binding: usize, copy: &wgpu::Buffer) {
+        let dst = &self.bufs[binding];
+        let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        enc.copy_buffer_to_buffer(copy, 0, dst, 0, copy.size().min(dst.size()));
+        self.queue.submit([enc.finish()]);
+    }
+
+    /// Diagnostic: binding 14's word of the resting table's header (world_step.slang
+    /// restBase, untagged warm hash) and the grid's heads per table (gridHashSize).
+    #[doc(hidden)]
+    pub fn debug_rest_layout(&self) -> (u64, u32) {
+        let base = u64::from(rigid_plan::constraint_id_words(&self.capacity))
+            + u64::from(self.capacity.max_bodies)
+            + 1
+            + rigid_plan::awake_bits_words(&self.capacity);
+        (base, self.grid_hash_words())
+    }
+
+    /// The awake-indexed broadphase on the uniform split grid too
+    /// (`EngineFeatures::awake_uniform`), or on hierarchical grids only.
+    pub fn set_awake_uniform(&mut self, on: bool) {
+        self.awake_uniform = on;
+    }
+
     /// Force the hierarchical grid on or off (`None`: convex scenes use it), as
     /// `ENGINE_GRID_LEVELS=on|off` does.
     pub fn set_grid_levels(&mut self, mode: Option<bool>) {
         self.grid_levels_mode = mode;
         self.grid_cache = None;
+        self.uniform_cell = None;
+        self.uniform_cell = None;
     }
 
     /// Size the broadphase grid for a moving collider of radius `radius` (m) even while
@@ -1973,6 +2779,8 @@ impl WgpuSim {
         if radius > self.movable_radius {
             self.movable_radius = radius;
             self.grid_cache = None;
+        self.uniform_cell = None;
+            self.uniform_cell = None;
         }
     }
 
@@ -2057,12 +2865,15 @@ impl WgpuSim {
             self.counted_steps = self.steps_done;
             self.last_timings.total_gpu = 0.0;
             self.last_step_ran = false;
+            self.timed_segments.clear();
+            self.pre_segments.clear();
             return Ok(self.last_counters);
         }
         let host_t = std::env::var("RUBBLE_HOST_TIMING")
             .is_ok()
             .then(web_time::Instant::now);
         self.refresh_cell();
+        self.ensure_rest_tables().map_err(|e| ExecError::Capacity(e.to_string()))?;
         let t_cell = host_t.map(|t| t.elapsed().as_secs_f64() * 1e3);
         self.last_step_ran = true;
         self.flush_commands();
@@ -2087,6 +2898,8 @@ impl WgpuSim {
         let modes = self.step_modes();
         let inputs = self.step_inputs();
         let cmds = rigid_plan::encode_step(&modes, &inputs, reuse_manifolds, !read);
+        // A step that kept the resting table leaves it valid for the next.
+        self.rest_stale = reuse_manifolds || !rigid_plan::awake_broadphase(&modes, &inputs);
         if let Some(t) = prof {
             eprintln!(
                 "rubble step profile: inputs+plan {:.3} ms since start {:.3}",
@@ -2240,17 +3053,257 @@ impl WgpuSim {
         self.finish_step(read, wall)
     }
 
+    /// Keep resting contacts through sleep (`world_step.slang` archiveMeta): a pair
+    /// that falls asleep keeps its contact rows, and when it forms again its body
+    /// restarts them warm, with the impulses and stiffness it fell asleep with, instead
+    /// of from rest. Turns the resting-pair carry off (the archive replaces it).
+    /// Room for `rows` archived rows (in blocks of 8 a body; an archive
+    /// that would hold more fails the step, `OVERFLOW_SLEEP_ARCHIVE`). Canonical or
+    /// persistent contacts (not compact ones; persistent ones need the touch query,
+    /// `EngineFeatures::archive_touch_query`). The contact and scratch buffers grow
+    /// (their contents kept): hosts holding them bind them again.
+    pub fn enable_sleep_archive(&mut self, rows: u32) -> anyhow::Result<()> {
+        if self.sleep_archive_blocks > 0 {
+            return Ok(());
+        }
+        anyhow::ensure!(
+            !self.compact_contacts || self.persistent_contacts,
+            "the sleep archive keeps canonical or persistent contact rows (not ContactStorage::Compact)"
+        );
+        anyhow::ensure!(
+            !self.persistent_contacts || self.archive_touch_query,
+            "the sleep archive's persistent rows need its touch query (EngineFeatures::archive_touch_query)"
+        );
+        // world_step.slang ARCHIVE_ROWS: a sleeping body's rows, in blocks of 8.
+        const ROWS: u32 = 8;
+        let max_c = self.capacity.max_contacts;
+        let blocks = (rows / ROWS).max(1);
+        let mb = self.capacity.max_bodies;
+        // Canonical rows (128 B, binding 4), or persistent ones: 32 B of pair data
+        // (binding 4) and a 64 B solver point (binding 27) a row.
+        let rows = 2 * u64::from(max_c) + u64::from(blocks * ROWS);
+        let mut grow = Vec::new();
+        // Cold wakes with the touch query read no archived rows (rigid_plan::archive_rows):
+        // the contact buffers keep their size (growing them doubled the largest buffers
+        // while the old ones waited for collection: gables506k 2.4 -> 3.6 GB).
+        if self.sleep_archive_keeps_rows() {
+            grow.push((
+                4usize,
+                rows * if self.persistent_contacts {
+                    32
+                } else {
+                    std::mem::size_of::<engine_schema::Contact>() as u64
+                },
+            ));
+            if self.persistent_contacts {
+                grow.push((27, rows * 64));
+            }
+        }
+        let meta = engine_schema::SCRATCH_WORDS;
+        // ... [touched list] x maxBodies [spread step] x maxBodies (archiveMeta). An archive
+        // that keeps no rows (cold wakes with the touch query: its rows, blocks and per-body
+        // row records are never read) holds only the touch query's three per-body words
+        // (archiveCompact).
+        let compact = !self.sleep_archive_keeps_rows();
+        let record_words = if compact { 3 * mb } else { 7 * mb + 2 * blocks };
+        let scratch_words = u64::from(meta) + 4 + u64::from(record_words);
+        let limits = self.device.limits();
+        grow.push((21, 4 * scratch_words));
+        for &(binding, bytes) in &grow {
+            check_limits(&limits, binding, bytes)?;
+        }
+        let mut enc = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("sleep archive"),
+            });
+        let mut replaced = Vec::new();
+        for &(binding, bytes) in &grow {
+            let old = &self.bufs[binding];
+            let new = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(&format!("b{binding}")),
+                size: bytes,
+                usage: old.usage(),
+                mapped_at_creation: false,
+            });
+            enc.copy_buffer_to_buffer(old, 0, &new, 0, old.size().min(bytes));
+            replaced.push(std::mem::replace(&mut self.bufs[binding], new));
+        }
+        self.queue.submit([enc.finish()]);
+        // Free the old buffers now (the copy above still completes), not whenever the
+        // browser collects them.
+        for b in replaced {
+            b.destroy();
+        }
+        // The records: no rows, no blocks, not just asleep; every block free (compact:
+        // nothing touched, nothing listed, nothing spread).
+        let mut words = vec![0u32; (4 + record_words) as usize];
+        if !compact {
+            words[0] = blocks;
+            words[1] = blocks;
+            let (head, stack) = ((4 + mb) as usize, (4 + 5 * mb + blocks) as usize);
+            words[head..head + mb as usize].fill(u32::MAX);
+            for k in 0..blocks {
+                words[stack + k as usize] = k;
+            }
+        }
+        self.queue.write_buffer(
+            &self.bufs[21],
+            u64::from(meta) * 4,
+            bytemuck::cast_slice(&words),
+        );
+        for &(binding, _) in &grow {
+            self.rebind_buffer(binding as u32);
+        }
+        self.sleep_archive_blocks = blocks;
+        self.sleep_archive_compact = compact;
+        // The archive keeps resting rows through sleep, so the resting-pair carry
+        // (8ep, which re-emits every resting pair each step to keep its warm start)
+        // is off: a sleeping pair then costs nothing per step. city_scale drive
+        // (1,024 houses, all asleep): 422k contacts solved per step -> 0.
+        // `EngineFeatures::carry_with_archive` keeps it (the behaviour before, for A/B runs).
+        if !self.carry_with_archive {
+            self.carry_rest = false;
+        }
+        Ok(())
+    }
+
+    /// Whether the sleep archive would keep rows: not when woken pairs start cold and the
+    /// touch query forms their pairs (`EngineFeatures::archive_cold`, `archive_touch_query`).
+    pub fn sleep_archive_keeps_rows(&self) -> bool {
+        !(self.archive_cold && self.archive_touch_query)
+    }
+
+    /// The sleep archive's blocks in use and in all (diagnostic read; waits for the GPU).
+    pub fn sleep_archive_use(&self) -> (u32, u32) {
+        // A compact archive has no blocks.
+        if self.sleep_archive_blocks == 0 || self.sleep_archive_compact {
+            return (0, 0);
+        }
+        let free =
+            self.read_buffer_range::<u32>(21, u64::from(engine_schema::SCRATCH_WORDS) * 4, 1)[0];
+        (
+            self.sleep_archive_blocks.saturating_sub(free),
+            self.sleep_archive_blocks,
+        )
+    }
+
+    /// The sleepers the last step listed for the sleep archive (`archiveMark`: touched by
+    /// a moving body, or hit since its broadphase); diagnostic read, waits for the GPU.
+    pub fn sleep_archive_touched(&self) -> Vec<u32> {
+        if self.sleep_archive_blocks == 0 || self.steps_done == 0 {
+            return Vec::new();
+        }
+        let meta = u64::from(engine_schema::SCRATCH_WORDS);
+        let step = self.steps_done - 1;
+        let n = self.read_buffer_range::<u32>(21, (meta + 2 + u64::from(step & 1)) * 4, 1)[0]
+            .min(self.capacity.max_bodies);
+        if n == 0 {
+            return Vec::new();
+        }
+        let mb = u64::from(self.capacity.max_bodies);
+        let list = if self.sleep_archive_compact {
+            meta + 4 + mb
+        } else {
+            meta + 4 + 5 * mb + 2 * u64::from(self.sleep_archive_blocks)
+        };
+        self.read_buffer_range::<u32>(21, list * 4, n as usize)
+    }
+
+    /// `body`'s archived resting rows (`world_step.slang` archiveRowOf; diagnostic read,
+    /// waits for the GPU).
+    pub fn sleep_archive_rows(&self, body: u32) -> Vec<engine_schema::Contact> {
+        if self.sleep_archive_blocks == 0 || self.persistent_contacts || self.sleep_archive_compact {
+            return Vec::new();
+        }
+        let meta = u64::from(engine_schema::SCRATCH_WORDS);
+        let mb = u64::from(self.capacity.max_bodies);
+        let word = |at: u64| self.read_buffer_range::<u32>(21, at * 4, 1)[0];
+        let n = word(meta + 4 + u64::from(body));
+        let mut k = word(meta + 4 + mb + u64::from(body));
+        let row = std::mem::size_of::<engine_schema::Contact>() as u64;
+        let mut out = Vec::new();
+        for slot in 0..n.min(4096) {
+            if k == u32::MAX {
+                break;
+            }
+            if slot > 0 && slot % 8 == 0 {
+                k = word(meta + 4 + 5 * mb + u64::from(k));
+            }
+            let at = 2 * u64::from(self.capacity.max_contacts) + u64::from(k) * 8 + u64::from(slot % 8);
+            out.extend(self.read_buffer_range::<engine_schema::Contact>(4, at * row, 1));
+        }
+        out
+    }
+
+    /// Mark every phase of the steps encoded from now on (`None`: stop): diagnostic GPU
+    /// timing a host reads with its own marks around the step.
+    pub fn set_marks(&mut self, marks: Option<std::sync::Arc<crate::gpu_marks::GpuMarks>>) {
+        self.marks = marks;
+    }
+
+    /// The marks [`Self::set_marks`] set (hosts' own passes mark into the same timeline).
+    /// Name the step's GPU work after the plan (`gpu_labels`): passes `step:<phase>` and a
+    /// debug group `phase/kernel` around every dispatch. The same work either way.
+    pub fn set_debug_labels(&mut self, on: bool) {
+        self.debug_labels = on;
+    }
+
+    pub fn debug_labels(&self) -> bool {
+        self.debug_labels
+    }
+
+    pub fn marks(&self) -> Option<&std::sync::Arc<crate::gpu_marks::GpuMarks>> {
+        self.marks.as_ref()
+    }
+
     /// The plan's dispatches in one compute pass of `enc` (its copies are encoded before).
-    fn encode_dispatches(&self, enc: &mut wgpu::CommandEncoder, cmds: &[rigid_plan::Cmd]) {
-        let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some("step"),
-            timestamp_writes: None,
-        });
+    fn encode_dispatches(&mut self, enc: &mut wgpu::CommandEncoder, cmds: &[rigid_plan::Cmd]) {
+        self.encode_dispatches_hooked(enc, cmds, None);
+    }
+
+    /// [`Self::encode_dispatches`], with `hook` encoded into `enc` where the plan marks
+    /// the end of phase `hook.0` (the step's pass ends before it and resumes after).
+    fn encode_dispatches_hooked(&mut self, enc: &mut wgpu::CommandEncoder, cmds: &[rigid_plan::Cmd], hook: Option<(&str, &mut dyn FnMut(&mut wgpu::CommandEncoder))>) {
+        let segments = self.encode_passes(enc, cmds, hook);
+        self.timed_segments = segments;
+        self.pre_segments.clear();
+    }
+
+    /// The plan's dispatches in compute passes of `enc`; returns the segments
+    /// it timed (see [`WgpuSim::set_gpu_timing`]).
+    fn encode_passes(&self, enc: &mut wgpu::CommandEncoder, cmds: &[rigid_plan::Cmd], mut hook: Option<(&str, &mut dyn FnMut(&mut wgpu::CommandEncoder))>) -> Vec<&'static str> {
         let split = std::env::var("RUBBLE_PASS_PER_PHASE").is_ok_and(|v| v == "1");
+        let per_dispatch = std::env::var("RUBBLE_GPU_TIMING_DISPATCH").is_ok_and(|v| v == "1");
+        let queries = self
+            .step_queries
+            .as_ref()
+            .filter(|_| self.gpu_timing != crate::GpuTiming::Off);
+        // A pass per phase when phases are timed, or when the pass is split
+        // anyway (then the step's time is the sum of its segments).
+        let per_phase = queries.is_some()
+            && (self.gpu_timing == crate::GpuTiming::Phases || split || hook.is_some());
+        // Host passes timed before the step come first (`host_segment_before_step`).
+        let mut segments: Vec<&'static str> = if queries.is_some() { self.pre_segments.clone() } else { Vec::new() };
         // `RUBBLE_SKIP_KERNELS=a,b` (diagnostic, A/B timing): leave those out.
         let skip = std::env::var("RUBBLE_SKIP_KERNELS").unwrap_or_default();
         let skipped = |k: &str| !skip.is_empty() && skip.split(',').any(|s| s == k);
-        for c in cmds {
+        // Timed per phase, a pass ends only at a marker after some dispatch: an
+        // empty pass need not write its timestamps (Dawn and Metal leave them
+        // zero), and a phase with no work has no time to report.
+        let mut dispatched = false;
+        // Pass labels and debug groups after the plan (`gpu_labels`): the same work, named.
+        let labels = self.debug_labels;
+        let phase_of = crate::gpu_labels::phase_of(cmds);
+        let label_at = |k: usize| -> String {
+            if labels {
+                crate::gpu_labels::pass_label(phase_of.get(k).copied())
+            } else {
+                "step".to_string()
+            }
+        };
+        let mut pass = Some(begin_timed_named(enc, queries, segments.len(), &label_at(0)));
+        for (k, c) in cmds.iter().enumerate() {
             match *c {
                 rigid_plan::Cmd::Dispatch { kernel, .. }
                 | rigid_plan::Cmd::Indirect { kernel, .. }
@@ -2260,13 +3313,45 @@ impl WgpuSim {
                 }
                 _ => {}
             }
+            if let (rigid_plan::Cmd::Phase { name, .. }, Some((at, f))) = (c, hook.as_mut()) {
+                if name == at {
+                    // Ends the step's pass (its borrow of `enc`) before the hook.
+                    #[allow(unused_assignments)]
+                    {
+                        pass = None;
+                    }
+                    if let Some(m) = self.marks.as_ref() {
+                        m.mark(enc, name);
+                    }
+                    segments.push(*name);
+                    dispatched = false;
+                    f(enc);
+                    hook = None;
+                    pass = Some(begin_timed_named(enc, queries, segments.len(), &label_at(k + 1)));
+                    continue;
+                }
+            }
             match *c {
-                rigid_plan::Cmd::Phase { .. } if split => {
-                    drop(pass);
-                    pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                        label: Some("step"),
-                        timestamp_writes: None,
-                    });
+                // Native per-phase marks (`RUBBLE_GPU_TIMING`): a mark between passes.
+                rigid_plan::Cmd::Phase { name } if self.marks.is_some() => {
+                    // Ends the pass (its borrow of `enc`) before the mark.
+                    #[allow(unused_assignments)]
+                    {
+                        pass = None;
+                    }
+                    self.marks.as_ref().expect("marks").mark(enc, name);
+                    segments.push(name);
+                    dispatched = false;
+                    pass = Some(begin_timed_named(enc, queries, segments.len(), &label_at(k + 1)));
+                }
+                rigid_plan::Cmd::Phase { .. } if per_phase && !dispatched => {}
+                rigid_plan::Cmd::Phase { name } if split || per_phase => {
+                    pass = None;
+                    segments.push(name);
+                    dispatched = false;
+                    if !(per_phase && k + 1 == cmds.len()) {
+                        pass = Some(begin_timed_named(enc, queries, segments.len(), &label_at(k + 1)));
+                    }
                 }
                 rigid_plan::Cmd::Copy { .. } | rigid_plan::Cmd::Phase { .. } => {}
                 rigid_plan::Cmd::Dispatch {
@@ -2274,21 +3359,63 @@ impl WgpuSim {
                     threads,
                     pass: p,
                 } => {
-                    self.disp(&mut pass, kernel, threads, Some(p));
+                    dispatched = true;
+                    let pass = pass.as_mut().expect("a pass");
+                    if labels {
+                        pass.push_debug_group(&format!("{}/{kernel}", phase_of[k]));
+                    }
+                    self.disp(pass, kernel, threads, Some(p));
+                    if labels {
+                        pass.pop_debug_group();
+                    }
                 }
                 rigid_plan::Cmd::Indirect {
                     kernel,
                     slot,
                     pass: p,
                 } => {
+                    dispatched = true;
+                    let pass = pass.as_mut().expect("a pass");
+                    if labels {
+                        pass.push_debug_group(&format!("{}/{kernel}", phase_of[k]));
+                    }
                     if kernel.starts_with("solve_primal_color") {
-                        self.disp_indirect(&mut pass, slot);
+                        self.disp_indirect(pass, slot);
                     } else {
-                        self.disp_work(&mut pass, kernel, slot, Some(p));
+                        self.disp_work(pass, kernel, slot, Some(p));
+                    }
+                    if labels {
+                        pass.pop_debug_group();
                     }
                 }
             }
+            // `RUBBLE_GPU_TIMING_DISPATCH=1` with marks (diagnostic): a mark after every
+            // dispatch, named by its kernel.
+            if let (
+                Some(m),
+                true,
+                rigid_plan::Cmd::Dispatch { kernel, .. } | rigid_plan::Cmd::Indirect { kernel, .. },
+            ) = (self.marks.as_ref(), per_dispatch, c)
+            {
+                #[allow(unused_assignments)]
+                {
+                    pass = None;
+                }
+                m.mark(enc, kernel);
+                pass = Some(begin_timed_named(enc, queries, segments.len(), &label_at(k + 1)));
+            }
         }
+        let pass_open = pass.is_some();
+        drop(pass);
+        let Some(q) = queries else {
+            return Vec::new();
+        };
+        if !per_phase || (dispatched && pass_open) {
+            segments.push(if per_phase { "tail" } else { "step" });
+        }
+        // Passes past the query set's capacity ran untimed (never in the shipped plans).
+        segments.truncate(q.segments as usize);
+        segments
     }
 
     /// `step_submit` encoded into the caller's `enc` instead of a submission of its own:
@@ -2296,6 +3423,20 @@ impl WgpuSim {
     /// once. The step's host writes (its uniforms) take effect at that submission, before
     /// its commands, as they would at its own.
     pub fn step_encode(&mut self, enc: &mut wgpu::CommandEncoder) -> Result<(), ExecError> {
+        self.step_encode_hooked(enc, None).map(|_| ())
+    }
+
+    /// [`Self::step_encode`] with `hook` encoded into `enc` within the step, where the
+    /// plan's phase `hook.0` ends (for example `"warm"`: the step's contacts are made and
+    /// warm-started, nothing is solved yet; a host may change bodies and colliders there
+    /// and the rest of the step sees them). Returns whether the hook was
+    /// encoded: not when the step was skipped (every body asleep) or the plan has no
+    /// such phase. A hook must leave the step's own buffers' layouts as they are.
+    pub fn step_encode_with(&mut self, enc: &mut wgpu::CommandEncoder, phase: &str, hook: &mut dyn FnMut(&mut wgpu::CommandEncoder)) -> Result<bool, ExecError> {
+        self.step_encode_hooked(enc, Some((phase, hook)))
+    }
+
+    fn step_encode_hooked(&mut self, enc: &mut wgpu::CommandEncoder, hook: Option<(&str, &mut dyn FnMut(&mut wgpu::CommandEncoder))>) -> Result<bool, ExecError> {
         // Its own submission, ahead of the caller's encoder.
         self.build_all_bounds_if_dirty();
         let wall = web_time::Instant::now();
@@ -2314,14 +3455,37 @@ impl WgpuSim {
             self.counted_steps = self.steps_done;
             self.last_timings.total_gpu = 0.0;
             self.last_step_ran = false;
-            return Ok(());
+            self.timed_segments.clear();
+            self.pre_segments.clear();
+            return Ok(false);
         }
-        self.refresh_cell();
+        let host_t = std::env::var("RUBBLE_HOST_TIMING")
+            .is_ok()
+            .then(web_time::Instant::now);
+        let lap = |t: &Option<web_time::Instant>, what: &str| {
+            if let Some(t) = t {
+                eprintln!(
+                    "rubble host step_encode: {what} at {:.3} ms",
+                    t.elapsed().as_secs_f64() * 1e3
+                );
+            }
+        };
+        let _span = crate::host_profile::span("sim.step_encode");
+        {
+            let _s = crate::host_profile::span("sim.refresh_cell");
+            self.refresh_cell();
+            self.ensure_rest_tables().map_err(|e| ExecError::Capacity(e.to_string()))?;
+        }
+        lap(&host_t, "refresh_cell");
         self.last_step_ran = true;
+        let s_up = crate::host_profile::span("sim.uploads");
         self.flush_commands();
         self.upload_impulses();
         self.write_host_uniforms_ex(true);
+        lap(&host_t, "uniforms");
         self.write_guide_params();
+        drop(s_up);
+        let s_plan = crate::host_profile::span("sim.plan");
         self.wake_pending = false;
         self.last_contact_offset = if self.contacts_parity == 0 {
             0
@@ -2331,6 +3495,8 @@ impl WgpuSim {
         let modes = self.step_modes();
         let inputs = self.step_inputs();
         let cmds = rigid_plan::encode_step(&modes, &inputs, false, true);
+        // A step that kept the resting table leaves it valid for the next.
+        self.rest_stale = !rigid_plan::awake_broadphase(&modes, &inputs);
         for c in &cmds {
             if let rigid_plan::Cmd::Copy {
                 src,
@@ -2354,8 +3520,15 @@ impl WgpuSim {
                 );
             }
         }
-        self.encode_dispatches(enc, &cmds);
-        self.finish_step(false, wall).map(|_| ())
+        lap(&host_t, "plan + copies");
+        drop(s_plan);
+        let s_enc = crate::host_profile::span("sim.encode_dispatches");
+        let phases: Vec<&str> = cmds.iter().filter_map(|c| if let rigid_plan::Cmd::Phase { name, .. } = c { Some(*name) } else { None }).collect();
+        let hooked = hook.as_ref().is_some_and(|(at, _)| phases.contains(at));
+        self.encode_dispatches_hooked(enc, &cmds, hook);
+        drop(s_enc);
+        lap(&host_t, "dispatches");
+        self.finish_step(false, wall).map(|_| hooked)
     }
 
     /// The step's host bookkeeping after its submission (and its counters, `read`).
@@ -2368,11 +3541,12 @@ impl WgpuSim {
             v.dirty = false;
         }
         self.impulses_this_step = false;
-        self.terrain_impulses_pending = false;
+        self.gpu_impulses.applied();
         if !read {
             self.contacts_parity ^= 1;
             self.steps_done = self.steps_done.saturating_add(1);
             self.command_count = 0;
+            self.commands_move_poses = false;
             self.explosion_count = 0;
             self.last_timings.total_gpu = wall.elapsed().as_secs_f64() * 1000.0;
             return Ok(self.last_counters);
@@ -2389,6 +3563,7 @@ impl WgpuSim {
         self.contacts_parity ^= 1;
         self.steps_done = self.steps_done.saturating_add(1);
         self.command_count = 0;
+        self.commands_move_poses = false;
         self.explosion_count = 0;
         self.last_timings.total_gpu = wall.elapsed().as_secs_f64() * 1000.0;
         self.last_counters = counters;
@@ -2415,7 +3590,7 @@ impl WgpuSim {
             .pipes
             .get(name)
             .unwrap_or_else(|| panic!("missing {name}"));
-        pass.set_pipeline(&p.pipeline);
+        pass.set_pipeline(p.pipeline(&self.device, name));
         if p.dynamic_pass {
             let idx = pass_idx.unwrap_or(0);
             pass.set_bind_group(0, &p.bind, &[idx * PASS_ALIGN as u32]);
@@ -2434,7 +3609,7 @@ impl WgpuSim {
         pass_idx: Option<u32>,
     ) {
         let p = &self.pipes[name];
-        pass.set_pipeline(&p.pipeline);
+        pass.set_pipeline(p.pipeline(&self.device, name));
         if p.dynamic_pass {
             pass.set_bind_group(0, &p.bind, &[pass_idx.unwrap_or(0) * PASS_ALIGN as u32]);
         } else {
@@ -2447,12 +3622,13 @@ impl WgpuSim {
         if !self.wg_allows("solve_primal_color") {
             return;
         }
-        let p = &self.pipes[if self.compact_contacts {
+        let name = if self.compact_contacts {
             "solve_primal_color_compact"
         } else {
             "solve_primal_color"
-        }];
-        pass.set_pipeline(&p.pipeline);
+        };
+        let p = &self.pipes[name];
+        pass.set_pipeline(p.pipeline(&self.device, name));
         pass.set_bind_group(0, &p.bind, &[color * PASS_ALIGN as u32]);
         pass.dispatch_workgroups_indirect(&self.bufs[23], (color as u64) * 12);
     }
@@ -2460,6 +3636,7 @@ impl WgpuSim {
     /// This step's resolved modes for the shared step graph.
     fn step_modes(&self) -> rigid_plan::StepModes {
         rigid_plan::StepModes {
+            sleep_archive_blocks: self.sleep_archive_blocks,
             compact_contacts: self.compact_contacts,
             persistent_contacts: self.persistent_contacts,
             manifold_persistence: self.manifold_persistence,
@@ -2474,10 +3651,27 @@ impl WgpuSim {
             sparse_start: self.sparse_start,
             color_headroom: self.color_headroom,
             color_round_headroom: self.color_round_headroom,
-            tail_ok: self.capacity.max_bodies <= crate::WGSL_LOOP_CAP * 8,
             pose_output: self.pose_output,
             contact_events: self.contact_events,
             motion_locks: self.motion_locks,
+            awake_broadphase: self.awake_broadphase
+                && (self.grid_levels > 0 || (self.awake_uniform && self.uniform_rest_wanted())),
+            rest_uniform: self.grid_levels == 0,
+            rest_incremental: self.rest_incremental,
+            ccd_by_collider: self.ccd_by_collider && !self.has_colliderless_dynamic(),
+            awake_body_passes: self.awake_body_passes,
+            primal_tail: self.primal_tail,
+            solve_loop: self.solve_loop && self.solve_loop_built(),
+            // Host commands that may move statics, sleepers, kinematics or colliders
+            // (apply_commands, this step): every bound, and the table rebuilt.
+            rest_rebuild: self.rest_stale || self.commands_move_poses,
+            full_bounds: self.rest_stale || self.commands_move_poses,
+            gpu_reframes: self.gpu_reframes,
+            fast_indirect: !self.fast_direct,
+            archive_cold: self.archive_cold,
+            archive_spread_rounds: self.archive_spread_rounds,
+            archive_touch_query: self.archive_touch_query,
+            archive_compact: self.sleep_archive_compact,
         }
     }
 
@@ -2528,6 +3722,7 @@ impl WgpuSim {
             guidance: self.guidance_active(),
             guide_slots: self.guide.as_ref().map_or(0, |g| g.cap.plan_budget),
             explosion_count: self.explosion_count,
+            post_stabilize: self.params.flags & engine_schema::FLAG_POST_STAB != 0,
         }
     }
 
@@ -2629,15 +3824,19 @@ impl WgpuSim {
         s[17] = 0;
         s[19] = 0;
         self.queue
-            .write_buffer(&self.bufs[21], 0, bytemuck::cast_slice(&s));
+            .write_buffer(&self.bufs[21], 0, bytemuck::cast_slice(&scratch_words(&s)));
         let host = rigid_plan::host_uniforms(&self.params, &s);
         self.queue.write_buffer(&self.bufs[6], 0, bytes_of(&host));
         // build_aabbs reads the collider count from the counter block, which
         // only a step would otherwise refresh (raycast_batch writes it too).
+        // Only the body and collider counts: a pipelined step forwards the
+        // contact and manifold counts the block still holds from the step
+        // before, and zeroing them would restart every resting contact cold.
+        let counts = rigid_plan::step_counters(&inputs);
         self.queue.write_buffer(
             &self.bufs[7],
             0,
-            bytes_of(&rigid_plan::step_counters(&inputs)),
+            bytemuck::cast_slice(&[counts.body_count, counts.collider_count]),
         );
         let mut enc = self
             .device
@@ -2684,7 +3883,7 @@ impl WgpuSim {
         // kernels' default.
         s[31] = self.spec_reach_max.to_bits();
         self.queue
-            .write_buffer(&self.bufs[21], 0, bytemuck::cast_slice(&s));
+            .write_buffer(&self.bufs[21], 0, bytemuck::cast_slice(&scratch_words(&s)));
         let c = rigid_plan::step_counters(&inputs);
         if pipelined {
             self.queue
@@ -2709,22 +3908,49 @@ impl WgpuSim {
     }
 
     fn refresh_cell(&mut self) {
-        let hier = self.grid_levels_mode.unwrap_or(self.has_convex);
-        let (cell, levels) = match self.grid_cache {
-            Some((n, cell, levels)) if hier && n == self.collider_count => (cell, levels),
+        let mut hier = self.grid_levels_mode.unwrap_or(self.has_convex);
+        // The hierarchical cache also holds the automatic grid's choice for a box scene
+        // the uniform grid could not hold, until the colliders change.
+        let auto = self.grid_levels_mode.is_none();
+        let (cell, levels) = match (self.grid_cache, self.uniform_cell) {
+            (Some((n, cell, levels)), _) if (hier || auto) && n == self.collider_count => {
+                (cell, levels)
+            }
+            (_, Some(c)) if !hier => c,
             _ => {
-                let r = rigid_plan::grid_cell_with(
-                    &self.host_cols,
-                    &self.host_bodies,
-                    hier,
-                    self.movable_radius,
+                // The automatic grid takes the hierarchical one for a box scene the
+                // uniform grid's large list cannot hold (the fracture lab's cuboid suburb).
+                // The hierarchical grid's values come from its kept geometry, not from
+                // sizing every collider again each step.
+                let (cols, bodies, radius) = (&self.host_cols, &self.host_bodies, self.movable_radius);
+                let geometry = &mut self.hier_geometry;
+                let (cell, levels, h) = engine_exec::rigid_host::choose_grid_with(
+                    cols,
+                    bodies,
+                    self.grid_levels_mode,
+                    self.has_convex,
+                    radius,
+                    &mut || {
+                        match geometry.get_or_insert_with(|| engine_schema::convex::HierGridGeometry::new(cols)) {
+                            Some(g) => g.grid(cols, bodies, radius),
+                            None => (1.0, 2),
+                        }
+                    },
                 );
+                hier = h;
+                let r = (cell, levels);
                 if hier {
                     self.grid_cache = Some((self.collider_count, r.0, r.1));
+                } else {
+                    self.uniform_cell = Some(r);
                 }
                 r
             }
         };
+        // The resting table's cells and levels are this grid's: another one rebuilds it.
+        if cell != self.params.grid_cell_size || levels != self.grid_levels {
+            self.mark_rest_stale();
+        }
         self.params.grid_cell_size = cell;
         self.grid_levels = levels;
     }
@@ -2758,6 +3984,191 @@ impl WgpuSim {
 
     pub fn timings_ms(&self) -> f64 {
         self.last_timings.total_gpu
+    }
+
+    /// Compile now the kernels of `groups` this world has (a world builds each
+    /// kernel the first time a step runs it), so no later step pays for them.
+    /// Blocks while they compile; returns how many were built by this call.
+    pub fn prewarm(&self, groups: crate::KernelGroups) -> usize {
+        let todo = self.unbuilt(groups);
+        for (name, kernel) in &todo {
+            kernel.build(&self.device, name);
+        }
+        todo.len()
+    }
+
+    /// [`Self::prewarm`] on background threads, several kernels at once: returns
+    /// at once with a [`Prewarm`] whose progress a loading screen polls each frame.
+    /// The world can step meanwhile. On wasm (no threads) it compiles inline.
+    pub fn prewarm_async(&self, groups: crate::KernelGroups) -> Prewarm {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let todo = Arc::new(self.unbuilt(groups));
+        let done = Arc::new(AtomicUsize::new(0));
+        let failed = Arc::new(AtomicUsize::new(0));
+        let errors = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let total = todo.len();
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            // The platform compilers (Metal's compiler service, Vulkan and D3D drivers)
+            // build pipelines in parallel; leave the host some cores.
+            let threads = std::thread::available_parallelism()
+                .map_or(2, |n| (n.get() / 2).clamp(1, 4))
+                .min(total);
+            let next = Arc::new(AtomicUsize::new(0));
+            let counts = Arc::new(PrewarmCounts {
+                done: done.clone(),
+                failed: failed.clone(),
+                errors: errors.clone(),
+                compiling: AtomicUsize::new(0),
+            });
+            for _ in 0..threads {
+                let (todo, next, counts) = (todo.clone(), next.clone(), counts.clone());
+                let device = self.device.clone();
+                std::thread::spawn(move || loop {
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    let Some((name, kernel)) = todo.get(i) else { break };
+                    prewarm_one(name, kernel.wgsl.len(), || { kernel.build(&device, name); }, &counts);
+                });
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        for (name, kernel) in todo.iter() {
+            kernel.build(&self.device, name);
+            done.fetch_add(1, Ordering::Release);
+        }
+        Prewarm { done, failed, errors, total }
+    }
+
+    /// The kernels of `groups` not built yet, slowest first (the largest WGSL), so
+    /// parallel threads finish together.
+    fn unbuilt(&self, groups: crate::KernelGroups) -> Vec<(String, Arc<LazyKernel>)> {
+        let mut todo: Vec<(String, Arc<LazyKernel>)> = self
+            .pipes
+            .iter()
+            .filter(|(name, p)| groups.covers(name) && p.kernel.pipeline.get().is_none())
+            .map(|(name, p)| (name.clone(), p.kernel.clone()))
+            .collect();
+        todo.sort_by(|a, b| b.1.wgsl.len().cmp(&a.1.wgsl.len()).then(a.0.cmp(&b.0)));
+        todo
+    }
+
+    /// Whether `kernel`'s pipeline has been built (by a step or a prewarm).
+    pub fn kernel_is_built(&self, kernel: &str) -> bool {
+        self.pipes
+            .get(kernel)
+            .is_some_and(|p| p.kernel.pipeline.get().is_some())
+    }
+
+    /// Time the rigid step on the GPU with timestamp queries: `Step` brackets
+    /// the step's compute pass, `Phases` gives each phase of the plan its own
+    /// pass and pair of timestamps (the extra pass boundaries perturb the
+    /// step a little). The host resolves each timed step's timestamps
+    /// ([`WgpuSim::resolve_step_timestamps`]) and copies them with its
+    /// readback; nothing waits. Needs `Features::TIMESTAMP_QUERY` on the device.
+    pub fn set_gpu_timing(&mut self, mode: crate::GpuTiming) -> anyhow::Result<()> {
+        if mode != crate::GpuTiming::Off {
+            anyhow::ensure!(
+                self.device.features().contains(wgpu::Features::TIMESTAMP_QUERY),
+                "GPU step timing needs timestamp queries (Features::TIMESTAMP_QUERY) on the device"
+            );
+            if self.step_queries.is_none() {
+                self.step_queries = Some(StepQueries::new(&self.device));
+            }
+        }
+        self.gpu_timing = mode;
+        Ok(())
+    }
+
+    pub fn gpu_timing(&self) -> crate::GpuTiming {
+        self.gpu_timing
+    }
+
+    /// Resolve the last encoded step's timestamps into
+    /// [`WgpuSim::step_timestamps`]' buffer. Encode it in a submission after
+    /// the step's: on Metal a resolve in the step's own command buffer can
+    /// read its last passes' samples before they are written.
+    pub fn resolve_step_timestamps(&self, enc: &mut wgpu::CommandEncoder) -> Option<(&wgpu::Buffer, u64, &[&'static str])> {
+        let (q, n) = (self.step_queries.as_ref()?, self.timed_segments.len() as u32);
+        if !self.last_step_ran || n == 0 {
+            return None;
+        }
+        enc.resolve_query_set(&q.set, 0..2 * n, &q.resolve, 0);
+        self.step_timestamps()
+    }
+
+    /// The last encoded step's timestamps once resolved
+    /// ([`WgpuSim::resolve_step_timestamps`]): the buffer (a begin and an end
+    /// tick, `u64` each, per segment, from offset 0), its byte size, and the
+    /// segments in pass order (each phase's name, or `"step"` for the whole
+    /// step). `None` when the step was skipped or timing is off.
+    pub fn step_timestamps(&self) -> Option<(&wgpu::Buffer, u64, &[&'static str])> {
+        let q = self.step_queries.as_ref()?;
+        if !self.last_step_ran || self.timed_segments.is_empty() {
+            return None;
+        }
+        Some((&q.resolve, 16 * self.timed_segments.len() as u64, &self.timed_segments))
+    }
+
+    /// A host's own work timed as a segment of the step's GPU times (with
+    /// [`WgpuSim::set_gpu_timing`] on), after the step's segments: encoded after
+    /// [`Self::step_encode`] in the same frame. Returns the segment's index `k`: the
+    /// host's first pass writes timestamp `2k` as it begins and its last `2k + 1` as it
+    /// ends ([`Self::segment_writes`]). `None`: timing off, the step skipped, or no room.
+    pub fn host_segment(&mut self, name: &'static str) -> Option<u32> {
+        let q = self.step_queries.as_ref().filter(|_| self.gpu_timing != crate::GpuTiming::Off)?;
+        let k = self.timed_segments.len() as u32;
+        if !self.last_step_ran || self.timed_segments.is_empty() || k >= q.segments {
+            return None;
+        }
+        self.timed_segments.push(name);
+        Some(k)
+    }
+
+    /// [`Self::host_segment`] for work encoded before the next [`Self::step_encode`]
+    /// in the same frame: its segment precedes the step's. If the step is then skipped,
+    /// nothing is reported.
+    pub fn host_segment_before_step(&mut self, name: &'static str) -> Option<u32> {
+        let q = self.step_queries.as_ref().filter(|_| self.gpu_timing != crate::GpuTiming::Off)?;
+        let k = self.pre_segments.len() as u32;
+        if k + 1 >= q.segments {
+            return None;
+        }
+        self.pre_segments.push(name);
+        Some(k)
+    }
+
+    /// Timestamp writes of a pass of host segment `segment` ([`Self::host_segment`]):
+    /// at its begin when `begin`, at its end when `end`.
+    pub fn segment_writes(&self, segment: Option<u32>, begin: bool, end: bool) -> Option<wgpu::ComputePassTimestampWrites<'_>> {
+        let (q, k) = (self.step_queries.as_ref()?, segment?);
+        Some(wgpu::ComputePassTimestampWrites {
+            query_set: &q.set,
+            beginning_of_pass_write_index: begin.then_some(2 * k),
+            end_of_pass_write_index: end.then_some(2 * k + 1),
+        })
+    }
+
+    /// Room for host segments after the step's (see [`Self::host_segment`]).
+    pub fn host_segments_left(&self) -> u32 {
+        match self.step_queries.as_ref().filter(|_| self.gpu_timing != crate::GpuTiming::Off) {
+            Some(q) if self.last_step_ran && !self.timed_segments.is_empty() => q.segments.saturating_sub(self.timed_segments.len() as u32),
+            _ => 0,
+        }
+    }
+
+    /// The next host segment's index ([`Self::host_segment`] returns it when called).
+    pub fn next_host_segment(&self) -> u32 {
+        self.timed_segments.len() as u32
+    }
+
+    /// The step's timestamp query set (with timing on).
+    pub fn step_query_set(&self) -> Option<&wgpu::QuerySet> {
+        self.step_queries.as_ref().filter(|_| self.gpu_timing != crate::GpuTiming::Off).map(|q| &q.set)
+    }
+
+    /// Nanoseconds per timestamp tick.
+    pub fn timestamp_period_ns(&self) -> f32 {
+        self.queue.get_timestamp_period()
     }
 
     /// Rebuild the bind groups that use `binding` after its buffer was replaced.
@@ -2906,6 +4317,18 @@ impl WgpuSim {
             u64::from(first) * stride,
             count as usize,
         )
+    }
+
+    /// The guidance body records and scratch (claims from
+    /// `GUIDE_SCRATCH_CLAIMS`), with the zone count: for hosts that copy them
+    /// without a blocking read. `None` without guidance.
+    pub fn guidance_buffers(&self) -> Option<(&wgpu::Buffer, &wgpu::Buffer, u32)> {
+        let g = self.guide.as_ref()?;
+        Some((
+            &self.bufs[guidance::GUIDE_BODIES_BINDING],
+            &self.bufs[guidance::GUIDE_SCRATCH_BINDING],
+            g.zones,
+        ))
     }
 
     /// Each zone's claimed bodies (blocking; for tools and tests).
@@ -3414,29 +4837,17 @@ impl SoftBackend for WgpuSim {
     }
 
     fn joint_from_desc(&self, desc: &JointDesc) -> Joint {
-        let mut j = desc.to_gpu();
-        if desc.torque_arm <= 0.0 {
-            let reach = |id: u32| {
-                let dynamic = self
-                    .host_bodies
-                    .get(id as usize)
-                    .is_some_and(|b| b.inv_mass > 0.0);
-                if dynamic {
-                    self.body_reach.get(id as usize).copied().unwrap_or(0.0)
-                } else {
-                    0.0
-                }
-            };
-            j.torque_arm =
-                engine_schema::default_torque_arm(reach(desc.body_a), reach(desc.body_b));
-        }
-        j
+        engine_exec::rigid_host::joint_from_desc(desc, &self.host_bodies, &self.body_reach)
     }
 }
 
 impl VehicleBackend for WgpuSim {
     fn body_count(&self) -> u32 {
         self.body_count
+    }
+
+    fn body_capacity(&self) -> Option<(u32, u32)> {
+        Some((self.capacity.max_bodies, self.capacity.max_colliders))
     }
 
     fn joint_count(&self) -> u32 {
@@ -3473,6 +4884,7 @@ impl VehicleBackend for WgpuSim {
     }
 
     fn write_body(&mut self, index: u32, body: &BodyState) {
+        self.mark_rest_stale();
         let stride = std::mem::size_of::<BodyState>() as u64;
         self.queue
             .write_buffer(&self.bufs[0], u64::from(index) * stride, bytes_of(body));
@@ -3485,11 +4897,15 @@ impl VehicleBackend for WgpuSim {
     }
 
     fn write_collider(&mut self, index: u32, collider: &Collider) {
+        self.mark_rest_stale();
         self.queue.write_buffer(
             &self.bufs[2],
             u64::from(index) * std::mem::size_of::<Collider>() as u64,
             bytes_of(collider),
         );
+        if !same_sizes(&self.host_cols[index as usize..=index as usize], std::slice::from_ref(collider)) {
+            self.hier_geometry = None;
+        }
         self.host_cols[index as usize] = *collider;
     }
 
@@ -3520,12 +4936,15 @@ mod terrain;
 pub use terrain::TerrainStepReport;
 #[path = "gpu_terrain_watch.rs"]
 mod terrain_watch;
-pub use terrain_watch::{TerrainStrike, TerrainWatch};
 pub(crate) use terrain::terrain_buffer;
+pub use terrain_watch::{TerrainStrike, TerrainWatch};
 #[path = "gpu_characters.rs"]
 mod characters;
+#[path = "gpu_replay.rs"]
+pub mod replay;
+pub use replay::{KernelReplayOptions, KernelReplayReport, ReplayedDispatch};
 pub use characters::{CharacterHandle, MotionEvent};
-pub use host_state::SimSnapshot;
+pub use host_state::{SimSnapshot, StateMeasure};
 
 #[cfg(test)]
 #[path = "gpu_tests.rs"]
@@ -3549,4 +4968,37 @@ pub struct SoftEvents {
     /// Records overwritten in the event ring before this poll (bodies were
     /// resynchronised from a readback).
     pub lost: u32,
+}
+
+/// Whether two runs of colliders have the same shapes and sizes, one for one (what the
+/// hierarchical grid's kept geometry depends on).
+fn same_sizes(a: &[Collider], b: &[Collider]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.shape == y.shape && x.params == y.params)
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod prewarm_tests {
+    use super::{prewarm_one, PrewarmCounts};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn a_build_that_panics_counts_as_done_and_failed() {
+        let (counts, tries) = (PrewarmCounts::default(), AtomicUsize::new(0));
+        prewarm_one("k", 7, || { tries.fetch_add(1, Ordering::SeqCst); panic!("Compilation failed"); }, &counts);
+        assert_eq!(counts.done.load(Ordering::SeqCst), 1, "a failed build still finishes");
+        assert_eq!(counts.failed.load(Ordering::SeqCst), 1, "and is reported");
+        assert_eq!(tries.load(Ordering::SeqCst), 2, "after one retry");
+        let errors = counts.errors.lock().unwrap();
+        assert_eq!(errors.len(), 2, "each attempt's error is kept");
+        assert!(errors[0].contains("kernel 'k' (7 bytes of WGSL)") && errors[0].contains("attempt 1 of 2"));
+        assert!(errors[1].ends_with("Compilation failed"), "with the platform's text: {}", errors[1]);
+    }
+
+    #[test]
+    fn a_transient_failure_is_retried() {
+        let (counts, tries) = (PrewarmCounts::default(), AtomicUsize::new(0));
+        prewarm_one("k", 7, || { if tries.fetch_add(1, Ordering::SeqCst) == 0 { panic!("transient {}", 1); } }, &counts);
+        assert_eq!((counts.done.load(Ordering::SeqCst), counts.failed.load(Ordering::SeqCst)), (1, 0));
+        assert_eq!(counts.errors.lock().unwrap().len(), 1, "the failed attempt is still reported");
+    }
 }

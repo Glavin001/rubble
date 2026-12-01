@@ -16,13 +16,21 @@ engine-terrain.workspace = true
 glam.workspace = true
 serde_json.workspace = true
 engine-slang-build.workspace = true
+# The kernel lists: the test-only modules test_kernels_dir compiles on demand.
+engine-kernel-manifest.workspace = true
 bytemuck.workspace = true
 wgpu = { workspace = true, optional = true }
 pollster = { workspace = true, optional = true }
 anyhow.workspace = true
 log.workspace = true
 env_logger.workspace = true
-naga = { version = "24", features = ["spv-in", "wgsl-in", "wgsl-out"] }
+naga = { version = "30", features = ["spv-in", "wgsl-in", "wgsl-out"] }
+
+# Building on a host renderer's Metal device and buffers (`metal_interop`): the same objc2
+# versions wgpu-hal uses.
+[target.'cfg(target_vendor = "apple")'.dependencies]
+objc2 = "0.6"
+objc2-metal = "0.3"
 
 [features]
 # The wgpu world, its device and the soft-body skinner. Without it the crate builds the
@@ -32,8 +40,12 @@ default = ["gpu"]
 gpu = ["dep:wgpu", "dep:pollster"]
 
 [dev-dependencies]
+engine-softbody-authoring.workspace = true
+# The shared scene builders and gate, without the Metal world (Linux builds).
+engine-scenes = { path = "../engine-scenes", default-features = false }
 
 [build-dependencies]
+engine-kernel-manifest.workspace = true
 engine-slang-build.workspace = true
 anyhow.workspace = true
 
@@ -69,4 +81,24 @@ required-features = ["gpu"]
 [[bin]]
 name = "gpu_dispatch_probe"
 path = "src/bin/gpu_dispatch_probe.rs"
+required-features = ["gpu"]
+
+[[bin]]
+name = "gpu_adapter"
+path = "src/bin/gpu_adapter.rs"
+required-features = ["gpu"]
+
+[[bin]]
+name = "explicit_beams_ablate"
+path = "src/bin/explicit_beams_ablate.rs"
+required-features = ["gpu"]
+
+[[bin]]
+name = "explicit_beams_scaling"
+path = "src/bin/explicit_beams_scaling.rs"
+required-features = ["gpu"]
+
+[[bin]]
+name = "explicit_beams_check"
+path = "src/bin/explicit_beams_check.rs"
 required-features = ["gpu"]

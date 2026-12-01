@@ -142,6 +142,30 @@ impl Orbit {
         }
     }
 
+    /// A scripted camera (a take's shot): fly mode, the eye at `eye` looking at `target`.
+    pub fn frame_shot(&mut self, eye: [f64; 3], target: [f64; 3]) {
+        self.mode = ViewMode::Fly;
+        self.position = eye;
+        self.look_at(target);
+    }
+
+    /// An orbit view from `eye` about `target`: orbit mode (drag orbits, a click shoots at
+    /// the pointer), its target, distance and angles set so the eye is at `eye` (narrow
+    /// viewports back off from it, as any orbit does).
+    pub fn orbit_shot(&mut self, eye: [f64; 3], target: [f64; 3]) {
+        let back = sub(eye, target);
+        let d = length(back);
+        if d < 1e-9 {
+            return;
+        }
+        let b = norm(back);
+        self.mode = ViewMode::Orbit;
+        self.target = target;
+        self.distance = d;
+        self.pitch = b[1].clamp(-1.0, 1.0).asin();
+        self.yaw = b[0].atan2(b[2]);
+    }
+
     /// Eye position; in orbit, narrow viewports back off so the scene still fits.
     pub fn eye(&self, aspect: f64) -> [f64; 3] {
         match self.mode {
@@ -161,9 +185,14 @@ impl Orbit {
         add(self.target, scale([sy * cp, sp, cy * cp], fitted))
     }
 
+    /// The far plane `view_proj` uses.
+    pub fn far(&self) -> f64 {
+        (self.extent * 50.0).max(500.0)
+    }
+
     /// Column-major view-projection (right-handed, depth 0..1).
     pub fn view_proj(&self, aspect: f64) -> [f32; 16] {
-        let (eye, far) = (self.eye(aspect), (self.extent * 50.0).max(500.0));
+        let (eye, far) = (self.eye(aspect), self.far());
         let z = scale(self.forward(aspect), -1.0);
         let x = norm(cross([0.0, 1.0, 0.0], z));
         let y = cross(z, x);

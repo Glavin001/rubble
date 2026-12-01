@@ -3,7 +3,7 @@
 // cam ({orbit: [yaw, pitch, dist], to?, spin?, target?} or {rel, relTo?, lift?, shift?}, and
 // at / atTo: a target in build coordinates; fracture/director.mjs), act ('fire' | {shoot:
 // [u, v]} | {ray: [origin, direction]} | {detonate: name} | {launch: name}: a pack's launched
-// bonded bodies, '' for all), view ({bonds, color}: color 3, materials untinted, unless a
+// bonded bodies, '' for all), view ({bonds, color}: color 4, materials untinted, unless a
 // segment says otherwise), mass / speed (the shot sliders, powers of two).
 
 // The lab's page state for a take: its Scene menu key and the menus' values, then a load.
@@ -30,7 +30,7 @@ const take = (state, script) => ({ page: 'fracture/index.html', setup: setup(sta
 const VEHICLE_TAKES = {
   // A crash test (V1 V2): the 1.4 t car slides 12 m on its locked wheels into a rigid
   // barrier at about 60 km/h; its front comes apart and the cabin holds.
-  vh_car_barrier_crash: take({ scene: 'vh_car_barrier', bonds: 'threshold' }, [
+  vh_car_barrier_crash: take({ scene: 'vh_car_barrier', bonds: 'stress-threshold' }, [
     { n: 40, caption: 'A 1.4 t car of 50 bonded parts: chassis, engine bay, doors, wheels, glass', cam: { orbit: [-0.75, 0.2, 9], to: [-0.6, 0.17, 8.5], at: [-14.25, 0, 0.6] } },
     { n: 1, act: { launch: '' }, caption: 'Launched at 71 km/h: it slides 12 m on its locked wheels into a rigid barrier' },
     { n: 36, caption: 'Launched at 71 km/h: it slides 12 m on its locked wheels into a rigid barrier', cam: { orbit: [-0.6, 0.17, 8.5], to: [-0.2, 0.14, 7.5], at: [-14.25, 0, 0.6], atTo: [-2.6, 0, 0.6] } },
@@ -38,7 +38,7 @@ const VEHICLE_TAKES = {
     { n: 120, caption: 'Real time', cam: { orbit: [0.75, 0.3, 7], to: [1.05, 0.38, 9], at: [-2.6, 0, 0.6] } },
   ]),
   // The 10.4 t bus into the barrier (V1 V4).
-  vh_bus_barrier_crash: take({ scene: 'vh_bus_barrier', bonds: 'threshold' }, [
+  vh_bus_barrier_crash: take({ scene: 'vh_bus_barrier', bonds: 'stress-threshold' }, [
     { n: 40, caption: 'A 10.4 t bus of 87 bonded parts: underframes, axles, panels, pillars, glass', cam: { orbit: [-0.8, 0.2, 22], to: [-0.65, 0.18, 21], at: [-18.2, 0, 1.6] } },
     { n: 1, act: { launch: '' }, caption: 'Launched at 71 km/h: it slides 12 m on its locked wheels into a rigid barrier' },
     { n: 36, caption: 'Launched at 71 km/h: it slides 12 m on its locked wheels into a rigid barrier', cam: { orbit: [-0.65, 0.18, 21], to: [-0.3, 0.15, 18], at: [-18.2, 0, 1.6], atTo: [-6.5, 0, 1.6] } },
@@ -47,7 +47,7 @@ const VEHICLE_TAKES = {
   ]),
   // Ram Raid (V5): the car, then the bus, driven at the storefront row from a street level
   // with its footings; each slides 12 m and hits at about 54 km/h.
-  rr_storefront_car_bus: take({ scene: 'rr_vehicles_storefront', bonds: 'threshold' }, [
+  rr_storefront_car_bus: take({ scene: 'rr_vehicles_storefront', bonds: 'stress-threshold' }, [
     { n: 40, caption: 'Five brick shops on a street; a 1.4 t car lines up on the middle shop window', cam: { orbit: [-0.45, 0.16, 12], to: [-0.4, 0.14, 11], at: [0.55, -17.75, 1.2] } },
     { n: 1, act: { launch: 'car' }, caption: 'The car: launched at 69 km/h, 12 m out' },
     { n: 42, caption: 'The car: launched at 69 km/h, 12 m out', cam: { orbit: [-0.4, 0.14, 11], to: [-0.8, 0.12, 10], at: [0.55, -17.75, 1.2], atTo: [0.55, -4.5, 1.4] } },
@@ -62,7 +62,7 @@ const VEHICLE_TAKES = {
   // API with the threshold model, driven by their wheels from 30 m out at full throttle;
   // their chassis boxes strike the shop fronts (strike prediction), so they break in. The
   // truck's front wheels meet the stallriser (a raycast wheel cannot climb it): it slews in.
-  rr_drive_storefront: take({ scene: 'rr_drive_storefront', bonds: 'threshold' }, [
+  rr_drive_storefront: take({ scene: 'rr_drive_storefront', bonds: 'stress-threshold' }, [
     { n: 60, caption: 'A 1.3 t sedan, driven: engine, gearbox and wheels take it up the street at the middle shop', cam: { orbit: [-0.5, 0.18, 12], to: [-0.45, 0.16, 11], at: [0.55, -35.7, 1.2], atTo: [0.55, -33, 1.2] } },
     { n: 140, caption: 'Full throttle from a standstill: about 50 km/h at the shop front', cam: { orbit: [-0.45, 0.16, 11], to: [-0.6, 0.14, 10], at: [0.55, -33, 1.2], atTo: [0.55, -10, 1.2] } },
     { n: 240, slow: 4, caption: 'Quarter speed: its body strikes the window a step before it meets it, and it drives into the shop', cam: { orbit: [-0.6, 0.14, 10], to: [-1.0, 0.2, 10], at: [0.55, -10, 1.2], atTo: [0.55, -2, 1.3] } },
@@ -71,7 +71,7 @@ const VEHICLE_TAKES = {
     { n: 150, caption: 'Real time: both vehicles drove in on their own wheels', cam: { orbit: [-1.1, 0.22, 16], to: [-0.5, 0.3, 32], at: [11.5, -3, 2.0], atTo: [6, -3, 2.5] } },
   ]),
   // V5 into the apartment block's ground floor: the car at a brick-sill bay, then the bus.
-  rr_apartment_car_bus: take({ scene: 'rr_vehicles_apartment', bonds: 'threshold' }, [
+  rr_apartment_car_bus: take({ scene: 'rr_vehicles_apartment', bonds: 'stress-threshold' }, [
     { n: 40, caption: 'A 7-storey apartment block; a 1.4 t car lines up on a ground-floor bay', cam: { orbit: [-0.45, 0.16, 13], to: [-0.4, 0.14, 12], at: [-9, -20.4, 1.2] } },
     { n: 1, act: { launch: 'car' }, caption: 'The car: launched at 69 km/h, 12 m out' },
     { n: 42, caption: 'The car: launched at 69 km/h, 12 m out', cam: { orbit: [-0.4, 0.14, 12], to: [-0.85, 0.14, 11], at: [-9, -20.4, 1.2], atTo: [-9, -7.5, 1.4] } },
@@ -96,14 +96,14 @@ export const LAB_TAKES = {
   // Fly-through (S3): a bonded 35 t regional jet (stress_ref::vehicles::airliner) thrown at
   // the building at 70 m/s along its line of attack, released 40 m out (threshold); the
   // camera follows it in. Replaces the 40 t ball stand-in.
-  ft_glass_tower_airliner: take({ scene: 'ft_airliner_tower', bonds: 'threshold' }, [
+  ft_glass_tower_airliner: take({ scene: 'ft_airliner_tower', bonds: 'stress-threshold' }, [
     { n: 1, act: { launch: 'airliner' }, caption: 'A 35 t, 30 m regional jet of 36 bonded parts, thrown at 252 km/h', cam: { orbit: [-0.6, 0.1, 40], at: [0, -61.2, 20.3] } },
     { n: 18, caption: 'A 35 t, 30 m regional jet of 36 bonded parts, thrown at 252 km/h', cam: { orbit: [-0.6, 0.1, 40], to: [-0.7, 0.1, 40], at: [0, -61.2, 20.3], atTo: [0, -39.2, 20.3] } },
     { n: 100, slow: 4, caption: 'Quarter speed: it meets the facade at 70 m/s', cam: { orbit: [-0.7, 0.1, 40], to: [-1.15, 0.12, 46], at: [0, -39.2, 20.3], atTo: [0, -8, 20.3] } },
     { n: 200, slow: 2, caption: 'Half speed: the nose breaks up in the curtain wall; the jet pitches up and slides down the facade', cam: { orbit: [-1.15, 0.12, 46], to: [-0.75, 0.2, 85], at: [0, -8, 20.3], atTo: [0, 0, 20.3] } },
     { n: 300, caption: 'Real time: a slot of broken panes and floors; the tower stands (no stress solve in threshold)', cam: { orbit: [-0.75, 0.2, 85], to: [-0.35, 0.25, 95], at: [0, 0, 20.3], atTo: [0, 0, 16.2] } },
   ]),
-  ft_apartment_airliner: take({ scene: 'ft_airliner_apartment', bonds: 'threshold' }, [
+  ft_apartment_airliner: take({ scene: 'ft_airliner_apartment', bonds: 'stress-threshold' }, [
     { n: 1, act: { launch: 'airliner' }, caption: 'A 35 t, 30 m regional jet thrown at the apartment block at 252 km/h', cam: { orbit: [-0.6, 0.1, 40], at: [0, -61.2, 11.0] } },
     { n: 18, caption: 'A 35 t, 30 m regional jet thrown at the apartment block at 252 km/h', cam: { orbit: [-0.6, 0.1, 40], to: [-0.7, 0.1, 40], at: [0, -61.2, 11.0], atTo: [0, -39.2, 11.0] } },
     { n: 100, slow: 4, caption: 'Quarter speed: it meets the facade at 70 m/s', cam: { orbit: [-0.7, 0.1, 40], to: [-1.15, 0.12, 46], at: [0, -39.2, 11.0], atTo: [0, -8, 11.0] } },
@@ -114,7 +114,7 @@ export const LAB_TAKES = {
   // columns, then the back line. The tower leans out over the street as one mass, turning
   // on its hinge line (about 4 s to its front edge meeting the ground), and lands across
   // the street at about 6.3 s, in Chrome as natively (README, Topple).
-  topple_detonate: take({ scene: 'topple_tower', bonds: 'threshold' }, [
+  topple_detonate: take({ scene: 'topple_tower', bonds: 'stress-threshold' }, [
     { n: 50, caption: 'A 10-storey tower beside a street: 425 bonded chunks, charges on the ground storey', cam: { rel: [0.9, 0.0, 1.15], relTo: [1.1, 0.0, 1.1], shift: [0, 0, -8] } },
     { n: 1, act: { detonate: '' }, caption: 'Charges: the street-side columns, then the back line 0.25 s later' },
     { n: 120, caption: 'Charges: the street-side columns, then the back line 0.25 s later', cam: { rel: [1.1, 0.0, 1.1], relTo: [1.3, 0.02, 1.15], shift: [0, 0, -8] } },
@@ -160,7 +160,7 @@ export const LAB_TAKES = {
   // frees the drop-in spans from their seats; they come down with their traffic. (Under
   // the threshold model the ball alone breaks only what it meets: bo_viaduct_traffic is the
   // ball's beat, under blast_parity.)
-  bo_drive_viaduct: take({ scene: 'bo_drive_viaduct', bonds: 'threshold' }, [
+  bo_drive_viaduct: take({ scene: 'bo_drive_viaduct', bonds: 'stress-threshold' }, [
     { n: 120, caption: 'Traffic on a four-span viaduct, 10 m up: six vehicles driving across it, two on the road below', cam: { rel: [0.45, 0.05, 0.5], relTo: [0.32, 0.03, 0.42] } },
     { n: 1, act: { detonate: 'hinge pier' }, caption: 'Charges blow the middle pier and cut the two drop-in spans loose' },
     { n: 30, caption: 'Charges blow the middle pier and cut the two drop-in spans loose' },
@@ -191,7 +191,7 @@ export const LAB_TAKES = {
   ]),
   // Threshold fracture of the baked veneer house: one heavy ball, the impact again at
   // quarter speed, then the settle.
-  lab_house_threshold: take({ scene: 'house', bonds: 'threshold', level: 1 }, [
+  lab_house_threshold: take({ scene: 'house', bonds: 'stress-threshold', level: 1 }, [
     { n: 50, caption: 'Veneer house, Shardwright bake: bonds break when a contact force beats their strength', cam: { orbit: [0.3, 0.22, 13], to: [0.4, 0.2, 15] } },
     { n: 1, act: { shoot: [0.5, 0.6] }, mass: 5, speed: 2, caption: 'A 32x ball at 4x speed' },
     { n: 14, caption: 'Incoming', cam: { orbit: [0.4, 0.2, 15], to: [0.45, 0.2, 12] } },
@@ -204,7 +204,7 @@ export const LAB_TAKES = {
     { n: 60, view: { bonds: true, color: 2 }, caption: 'Stress solver (blast_parity): every bond, and one colour per rigid body', cam: { orbit: [0.4, 0.3, 16], to: [0.6, 0.3, 22] } },
     { n: 1, act: { shoot: [0.5, 0.6] }, mass: 5, caption: 'A 32x ball into the front wall' },
     { n: 160, slow: 2, caption: 'Half speed: bonds that fail drop out of the graph; each new body gets its own colour', cam: { orbit: [0.6, 0.3, 22], to: [1.1, 0.33, 14] } },
-    { n: 120, view: { bonds: false, color: 3 }, caption: 'Materials view', cam: { orbit: [1.1, 0.33, 14], to: [1.5, 0.3, 15] } },
+    { n: 120, view: { bonds: false, color: 4 }, caption: 'Materials view', cam: { orbit: [1.1, 0.33, 14], to: [1.5, 0.3, 15] } },
   ]),
   // The lab's wrecking ball (200 t at 40 m/s) through the 7 x 7 grid of cuboid houses.
   lab_cuboid_grid_ball: take({ scene: 'cuboidGrid' }, [

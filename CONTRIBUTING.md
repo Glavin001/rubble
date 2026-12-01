@@ -67,7 +67,7 @@ the cross-engine review it comes from and the phase plan are in
   length goes through `src/coords.rs` with the right class (polar vector,
   pseudovector, rotation, length), and gets a round-trip test.
 - **The quick start compiles:** the README example is
-  `engine/crates/engine-world/examples/quickstart.rs`; keep them in sync.
+  `engine/crates/engine-world-lab/examples/quickstart.rs`; keep them in sync.
 - **Format only your files.** Parts of the tree aren't `rustfmt`-clean, so
   run `rustfmt <your files>` rather than `cargo fmt` across the workspace.
 
@@ -78,6 +78,7 @@ the cross-engine review it comes from and the phase plan are in
 | `engine/` | **The engine.** Slang AVBD solver for Metal, WebGPU (wgpu and the browser) and CUDA; convex hulls, D6 joints, vehicles, fracture lab, sleeping. Its own Cargo workspace | [engine/README.md](engine/README.md), [engine/DECISIONS.md](engine/DECISIONS.md) |
 | `engine/crates/engine-webgpu/` | Browser demos: `demo.html` (scenes and joints), `vehicle.html`, `fracture/` (fracture lab) | [README](engine/crates/engine-webgpu/README.md) |
 | `engine/stress-oracle/` | Destruction stress solver: the CPU f64 reference (`stress-ref`), the GPU solver (`stress-gpu`) and its coupling to the engine (`stress-rubble`), viewers and benchmarks. Its own Cargo workspace | [README](engine/stress-oracle/README.md), [improvement tracker](engine/docs/stress-solver-tracker.md) |
+| `apps/reference-studio/` | **Reference Studio**: a local React app (its own `package.json`, `npm run dev`) to collect crash reference images, trace them and compare with Rubble; its maths is the engine's Rust | [README](apps/reference-studio/README.md) |
 | `bench/` | Cross-engine rigid-body benchmark (rubble, three-avbd, rapier, PhysX) | [bench/README.md](bench/README.md) |
 | `crates/`, `web/` | **Legacy.** The original wgpu rigid-body crates (2D/3D), WASM build and web demos: the root Cargo workspace | [below](#legacy-wgpu-crates-crates-web) |
 
@@ -107,11 +108,62 @@ bash engine/scripts/build-web.sh
 python3 -m http.server 8080 -d engine/web-dist
 ```
 
+To iterate on a page, a kernel or the engine, build with the fast profile: the world
+wasm then rebuilds in about 5 s after an edit instead of 44 (no link-time optimisation,
+no wasm-opt, no Safari Asyncify build). The physics is the same; the host code runs
+slower, so measure performance with a release build only
+([engine/docs/build-architecture.md](engine/docs/build-architecture.md)):
+
+```bash
+RUBBLE_WEB_PROFILE=fast RUBBLE_WEB_PARTS="kernels world" bash engine/scripts/build-web.sh
+```
+
+That build's world wasm reads its kernels at run time from `generated/kernels/`, so after
+a kernel edit this is all the pages need (then reload):
+
+```bash
+cd engine && cargo run --profile fast -p engine-webgpu --bin kernels -- --copy-to crates/engine-webgpu/generated/kernels
+```
+
 Then open `http://localhost:8080/` in a WebGPU browser (Chrome or Edge on desktop). The
 build runs `wgsl_export` (Slang kernels to WGSL, the vehicle wasm), the fracture-lab
 wasm and `scene_export` (the Rust-built scenes as GPU snapshots), then copies the pages
 into `engine/web-dist/`. `demo.html` takes `?scene=`: `ring110k`, `wall`, `joints`,
 `ragdolls10k`, `legacyPyramid`, `legacyGrid10k`, and the rest of its scene menu.
+
+### Local BeamNG vehicles (`__mods/`)
+
+Some soft-body pages can also drive a converted BeamNG vehicle: `brick-ring-drive.html`
+and `one-world.html` (`?car=etk`, their default), `crash-lab.html` (`?mod=<folder>` and
+its converted-vehicles menu), `showcase-car.html?mod=` and `crash-orbit.html` (ETK
+snapshots). These vehicles are other people's content: they are **never committed or
+deployed**. They live only in your checkout, in the gitignored
+`engine/crates/engine-webgpu/__mods/`, and the site build does not copy that folder.
+Without it (the deployed site, a fresh clone) the pages fall back to Rubble's own
+soft-body sedan and say so (`crash-lab.html`, the car menu), or, where no stand-in makes
+sense (`showcase-car.html?mod=`, an ETK snapshot in `crash-orbit.html`), show an
+on-page message.
+
+Rubble's own generated sedan is different: `build-web.sh` makes it in every build (its
+step "Generated sedan" runs the generator and rigger, `vehicle_gen_rig`, cached by their
+sources) and writes it to the site's `__mods/sedan_new`, so the deployed site and its
+previews have it. Its output is never committed. If your `engine/web-dist/__mods` is a
+symlink to your own mods folder, the build keeps that link and uses it instead.
+
+To make one locally, point `community_cache` at an unpacked BeamNG `vehicles` folder
+(the vehicle's folder and `common/` side by side, for example unzipped from your own
+copy of the game's `content/vehicles/<vehicle>.zip` and `common.zip`):
+
+```bash
+cd engine
+cargo run --release -p engine-softbody-lab --example community_cache -- \
+  <vehicles-dir> etkk all crates/engine-webgpu/__mods/etkk_tex size=1024 label="ETK K-series"
+```
+
+That writes the folder the pages load (`__mods/etkk_tex`, configuration `etkk/kc6.pc`),
+its `files.json`, and `__mods/index.json` (the `crash-lab.html` menu). Only data files
+are copied (JBeam, `.pc`, Collada meshes, materials, downscaled textures); nothing in a
+mod runs. `git status` must never show anything under `__mods/`.
 
 ### Legacy scenes on the new engine
 
@@ -137,6 +189,7 @@ cd engine
 cargo test -p engine-metal --release -- --test-threads=1
 cargo run -p engine-scenes --release --bin demo_viewer -- "Wall Smash (2k)"
 cargo run -p engine-viewer --release --bin fracture_viewer -- grid --shoot
+cargo run -p engine-viewer --release --bin world_viewer   # the timber yard: click to fire
 ```
 
 The stress solver's viewer, from `engine/stress-oracle`:
@@ -346,9 +399,25 @@ requests:
 
 | Job | What runs |
 |-----|-----------|
-| Web demos | [engine/scripts/build-web.sh](engine/scripts/build-web.sh) on Linux (the Vercel build), then the JS tests of the WebGPU host, vehicle and fracture modules; uploads the site |
-| Engine host tests | `cargo test` of `engine-schema`, `engine-exec`, `engine-scenes` (host build), `engine-vehicle` and `engine-fracture`: no GPU |
+| Slang kernels | Compiles the Slang kernels once (`cargo check` of `engine-webgpu` runs its build script) into the cache the Linux jobs below read; only a cache lookup when the kernels did not change |
+| Web demos, build kernels / world / stress | Three parallel jobs, one per part of [engine/scripts/build-web.sh](engine/scripts/build-web.sh) (`RUBBLE_WEB_PARTS`): the WGSL kernels and vehicle wasm; the vehicle-designer and world wasm; the fracture and stress-solver wasm |
+| Web demos (build + JS tests) | Takes the three parts, builds the `site` part (scene snapshots, the generated sedan, scene packs: the same site as the Vercel build), then the JS tests of the WebGPU host, vehicle and fracture modules; uploads the site |
+| Engine host tests, … (7 jobs) | [.github/scripts/host-tests.sh](.github/scripts/host-tests.sh): `cargo test` without a GPU. One job for `engine-schema`, `engine-exec`, `engine-scenes` (host build), `engine-vehicle`, `engine-fracture` and `engine-vehiclegen`; six shards of `engine-softbody` ([host-test-shards.py](.github/scripts/host-test-shards.py) reads its targets from `cargo metadata`, so a new test is in a shard without being listed) |
+| Engine host tests (no GPU) | Joins the seven jobs' logs and checks them against [engine/tests-expected-failures.txt](engine/tests-expected-failures.txt) ([expected-failures.py](.github/scripts/expected-failures.py)): the one check to require |
+| C library (macos / linux / windows) | [.github/actions/c-library](.github/actions/c-library/action.yml) runs [engine/scripts/build-ffi.sh](engine/scripts/build-ffi.sh): builds and packages `engine-ffi`, checks the header, links `examples/hello.c` and runs it (Metal on macOS, lavapipe on Linux; linked only on Windows); uploads `rubble-<os>` |
 | Large files | [.github/scripts/check-large-files.sh](.github/scripts/check-large-files.sh): no raw file over 5 MB, every `*.glb` an LFS pointer |
+
+A new push to a pull request cancels that pull request's run still in progress; runs on
+`main` and manual runs are never cancelled. Every job has a timeout. Measured on GitHub's
+runners (2026-11-16): with nothing under `engine/slang` changed every job ends within 8
+minutes and the whole run in about 9; after a kernel change `slangc` runs once on Linux
+(about 6 minutes, then the web builds and the Linux C library) and once each in the macOS
+and Windows C library jobs, which then take 10-12.5 minutes, and the run about 14.
+Only `main` saves the Rust dependency caches (pull requests restore them), and
+[cache-cleanup.yml](.github/workflows/cache-cleanup.yml) deletes a closed pull request's
+caches and superseded ones: the repository's caches share a 10 GB limit.
+[engine-cuda.yml](.github/workflows/engine-cuda.yml) builds `engine-cuda` and runs its
+GPU tests on Modal when the kernels or that crate change.
 
 GPU tests (Metal, wgpu, the stress solver) need a real adapter and run locally; see
 [engine/README.md](engine/README.md). CI does no performance testing: software GPUs
@@ -357,7 +426,8 @@ don't predict real ones. The legacy workspace's jobs are in
 
 Vercel builds the same site from [vercel.json](vercel.json): production from `main`
 ([rubble-tau.vercel.app](https://rubble-tau.vercel.app)) and a preview for every pull
-request. A Linux build takes about 10 minutes. Pushes that change nothing the site uses
+request. A build takes 31–33 minutes after a change to the engine's crates (the cache keeps
+third-party crates; [engine/docs/measurements/build-time.md](engine/docs/measurements/build-time.md)). Pushes that change nothing the site uses
 (docs, the stress solver, the legacy crates) skip the build (`ignoreCommand`). The project
 needs **Git LFS enabled** (Project Settings → Git) so the fracture assets are real files;
 that setting can't live in `vercel.json`.

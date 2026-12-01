@@ -2,7 +2,7 @@ import {Orbit,IndexedMesh,floorVertices,sceneHandle} from './wasm.mjs';
 import {attachCameraInput} from './camera-input.mjs';
 // WebGPU draw of the fracture lab. The shader is the shared Slang draw shader
 // (slang/render/fracture_draw.slang, exported to WGSL), reading live poses
-// from the body buffer; the camera (orbit, first-person walk and fly), shot
+// from the body buffer (the World's in the bond modes, labPoses' in the threshold mode); the camera (orbit, first-person walk and fly), shot
 // rays, floor and indexed mesh come from engine-fracture (view.rs). The Metal viewer draws the same way.
 export async function createRenderer(device,canvas,simulation,scene,onShoot=()=>{}){
  const context=canvas.getContext('webgpu'),format=navigator.gpu.getPreferredCanvasFormat();context.configure({device,format,alphaMode:'opaque'});
@@ -27,7 +27,9 @@ export async function createRenderer(device,canvas,simulation,scene,onShoot=()=>
  const stream=data=>{const buffer=device.createBuffer({size:Math.max(16,data.byteLength),usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST});if(data.length)device.queue.writeBuffer(buffer,0,data);streams.push(buffer);
   return {count:data.length/10,group:device.createBindGroup({layout,entries:[{binding:0,resource:{buffer:simulation.renderBodyBuffer??simulation.bodyBuffer}},{binding:1,resource:{buffer}},{binding:2,resource:{buffer:uniform}},{binding:3,resource:{buffer:joints}}]})}};
  const indexed=new IndexedMesh(scene.vertices),indices=indexed.index();
- const mesh=stream(indexed.vertices()),projectiles=stream(scene.projectileVertices),props=stream(scene.propVertices??new Float32Array(0)),lines=stream(scene.lines),roads=stream(scene.roadVertices),floor=stream(floorVertices(scene.extent));
+ // Streams drawn once name their bodies by the simulation's slots (`remap`: the World's).
+ const once=data=>simulation.remap?simulation.remap(data):data;
+ const mesh=stream(indexed.vertices()),projectiles=stream(once(scene.projectileVertices)),props=stream(once(scene.propVertices??new Float32Array(0))),lines=stream(scene.lines),roads=stream(scene.roadVertices),floor=stream(floorVertices(scene.extent));
  // Directed-debris zone outlines (engine-fracture guidance.rs), drawn over the scene.
  let zones=stream(new Float32Array(0));
  indexed.free();
@@ -49,6 +51,8 @@ struct O{@builtin(position)p:vec4f,@location(0)c:vec4f};
  const trailPipe=device.createRenderPipeline({layout:'auto',vertex:{module:trailModule,entryPoint:'vs'},fragment:{module:trailModule,entryPoint:'fs',targets:[{format}]},primitive:{topology:'line-list'},depthStencil:{format:'depth24plus',depthWriteEnabled:false,depthCompare:'less'}});
  const trailView=device.createBuffer({size:80,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
  let trailBuf=null,trailGroup=null,trailVerts=0;
+ // A mesh the page replaces at will (setDynamic): render vertices, 10 floats each.
+ let dynBuf=null,dynGroup=null,dynVerts=0;
  let stamps=null,colorMode=0;
  // GPU time of a sampled frame's render pass, about four times a second (stats
  // panel). One sample in flight; nothing waits on its readback.
@@ -70,12 +74,34 @@ struct O{@builtin(position)p:vec4f,@location(0)c:vec4f};
    trailGroup=device.createBindGroup({layout:trailPipe.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:trailView}},{binding:1,resource:{buffer:trailBuf}}]})}
   device.queue.writeBuffer(trailBuf,0,data);
  },
+ // Render vertices (10 floats each, body-local) drawn with the scene's meshes until
+ // replaced: bodies the page adds while it runs (a character, balls, debris).
+ setDynamic(data){
+  dynVerts=data.length/10;if(!dynVerts)return;
+  if(!dynBuf||dynBuf.size<data.byteLength){dynBuf?.destroy();dynBuf=device.createBuffer({size:Math.max(65536,data.byteLength*2),usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST});
+   dynGroup=device.createBindGroup({layout,entries:[{binding:0,resource:{buffer:simulation.renderBodyBuffer??simulation.bodyBuffer}},{binding:1,resource:{buffer:dynBuf}},{binding:2,resource:{buffer:uniform}},{binding:3,resource:{buffer:joints}}]})}
+  device.queue.writeBuffer(dynBuf,0,data);
+ },
+ // Vertices written from vertex `at` on, the rest kept (debris the page adds as it
+ // goes). False when the buffer cannot hold them: replace the whole mesh then.
+ appendDynamic(data,at){
+  if(!dynBuf||(at*10+data.length)*4>dynBuf.size)return false;
+  if(data.length)device.queue.writeBuffer(dynBuf,at*40,data);
+  dynVerts=at+data.length/10;return true;
+ },
+ // The camera as a drag (px) and a scroll would move it (frame-locked recordings).
+ orbit(dx,dy){orbit.drag(dx,dy)},zoom(delta){orbit.zoom(delta)},
+ // A scripted camera (a take's shot): fly mode, the eye at `eye` looking at `target`.
+ lookAt(eye,target){orbit.lookAt(eye[0],eye[1],eye[2],target[0],target[1],target[2]);input.modeChanged()},
+ // An orbit view from `eye` about `target` (drag orbits, a click shoots at the pointer).
+ orbitFrom(eye,target){orbit.orbitFrom(eye[0],eye[1],eye[2],target[0],target[1],target[2]);input.modeChanged()},
  // The camera's view mode (0 orbit, 1 first-person walk, 2 fly: engine-fracture ViewMode).
  get viewMode(){return orbit.mode},
  set viewMode(mode){orbit.setMode(mode|0,aspect());input.modeChanged()},
  // GPU ms of the latest sampled frame's render pass, or null if unsupported.
  get gpuFrameMs(){return frameTimer?.ms??null},
- // 0: materials; 1: sleep state (awake orange, asleep blue, static grey).
+ // 0: materials; 1: sleep state (awake orange, asleep blue, static grey); 2: bodies;
+ // 3: stress (the stress models' chunks by load over strength, World setStressView).
  set colorMode(mode){colorMode=mode|0},
  // GPU time of one frame's render pass (ms), via timestamps.
  async profileDraw(showBonds=false){
@@ -90,13 +116,14 @@ struct O{@builtin(position)p:vec4f,@location(0)c:vec4f};
   const dpr=Math.min(devicePixelRatio,2),w=Math.max(1,Math.round(canvas.clientWidth*dpr)),h=Math.max(1,Math.round(canvas.clientHeight*dpr));
   if(w!==width||h!==height){width=canvas.width=w;height=canvas.height=h;depth?.destroy();depth=device.createTexture({size:[w,h],format:'depth24plus',usage:GPUTextureUsage.RENDER_ATTACHMENT});}
   input.update();
-  device.queue.writeBuffer(uniform,0,orbit.viewProj(w/h));device.queue.writeBuffer(uniform,64,new Uint32Array([scene.instanceStride||0,colorMode,jointsPerCopy,0]));
+  device.queue.writeBuffer(uniform,0,orbit.viewProj(w/h));device.queue.writeBuffer(uniform,64,new Uint32Array([scene.instanceStride||0,colorMode,jointsPerCopy,simulation.poseDraw?1:0]));
   const timed=!stamps&&frameTimer&&!frameTimer.busy&&performance.now()-frameTimer.last>250;
   const writes=stamps??(timed?{querySet:frameTimer.query,beginningOfPassWriteIndex:0,endOfPassWriteIndex:1}:null);
   const enc=device.createCommandEncoder(),pass=enc.beginRenderPass({colorAttachments:[{view:context.getCurrentTexture().createView(),clearValue:[.035,.055,.075,1],loadOp:'clear',storeOp:'store'}],depthStencilAttachment:{view:depth.createView(),depthClearValue:1,depthLoadOp:'clear',depthStoreOp:'store'},...(writes?{timestampWrites:writes}:{})});
   pass.setPipeline(ground);pass.setBindGroup(0,floor.group);pass.draw(floor.count);
   if(roads.count){pass.setPipeline(decal);pass.setBindGroup(0,roads.group);pass.draw(roads.count)}
   pass.setPipeline(solid);pass.setBindGroup(0,mesh.group);pass.setIndexBuffer(index,'uint32');pass.drawIndexed(indices.length,scene.copies||1);
+  if(dynVerts){pass.setBindGroup(0,dynGroup);pass.draw(dynVerts)}
   // The newest projectileCount balls (a shot past them reuses the oldest).
   // Street props (parked cars, pedestrians): their own bodies, drawn once.
   if(props.count){pass.setBindGroup(0,props.group);pass.draw(props.count)}
@@ -107,5 +134,5 @@ struct O{@builtin(position)p:vec4f,@location(0)c:vec4f};
   if(timed){frameTimer.busy=true;frameTimer.last=performance.now();enc.resolveQuerySet(frameTimer.query,0,2,frameTimer.resolve,0);enc.copyBufferToBuffer(frameTimer.resolve,0,frameTimer.read,0,16)}
   device.queue.submit([enc.finish()]);
   if(timed)frameTimer.read.mapAsync(GPUMapMode.READ).then(()=>{const t=new BigUint64Array(frameTimer.read.getMappedRange());frameTimer.ms=Number(t[1]-t[0])/1e6;frameTimer.read.unmap()}).catch(()=>{}).finally(()=>{frameTimer.busy=false});
- },dispose(){input.dispose();for(const b of [uniform,index,trailView,...streams])b.destroy();trailBuf?.destroy();if(joints!==simulation.jointBuffer)joints.destroy();orbit.free();if(frameTimer){frameTimer.query.destroy();frameTimer.resolve.destroy();frameTimer.read.destroy()}depth?.destroy()}};
+ },dispose(){input.dispose();for(const b of [uniform,index,trailView,...streams])b.destroy();trailBuf?.destroy();if(joints!==simulation.jointBuffer)joints.destroy();orbit.free();if(frameTimer){frameTimer.query.destroy();frameTimer.resolve.destroy();frameTimer.read.destroy()}depth?.destroy();dynBuf?.destroy()}};
 }

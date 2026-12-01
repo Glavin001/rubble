@@ -1,0 +1,93 @@
+{
+ "set": "impacts",
+ "regime": "wall_row2_ball",
+ "args": "--seconds 0.5",
+ "stress_bench_oracle": "bench-f26a753743feb4e1",
+ "seconds": 37.0,
+ "cores": 2,
+ "log": "",
+ "line": {
+  "broken_bonds": 824.0,
+  "config": "realtime",
+  "damage": {
+   "class": "toppled+toppled",
+   "structures": [
+    {
+     "class": "toppled",
+     "fragments": 153,
+     "main_mass_fraction": 0.06363636363636388,
+     "path_chunks": 24,
+     "path_chunks_off": 24,
+     "structure": "wall0",
+     "supported": false
+    },
+    {
+     "class": "toppled",
+     "fragments": 154,
+     "main_mass_fraction": 0.06363636363636388,
+     "path_chunks": 24,
+     "path_chunks_off": 24,
+     "structure": "wall1",
+     "supported": false
+    }
+   ]
+  },
+  "digest": "d1abb93683fd5b72",
+  "features": [],
+  "fragments": 307.0,
+  "frame_dt": 0.016666666666666666,
+  "frame_ms": [
+   969.025869,
+   1613.058982,
+   3710.208287,
+   2353.311454,
+   1799.012009,
+   1519.4603710000001,
+   1316.4145700000001,
+   1216.036277,
+   1181.31766,
+   1153.3557999999998,
+   1113.5140210000002,
+   1054.234005,
+   1012.481071,
+   1015.754501,
+   974.0806690000001,
+   971.8529930000001,
+   963.996853,
+   971.0490139999999,
+   1016.877113,
+   1058.450536,
+   1055.729879,
+   1001.021334,
+   946.753834,
+   991.94737,
+   982.1469950000001,
+   942.418437,
+   944.614409,
+   936.4750290000001,
+   932.8877209999999,
+   947.3742000000001
+  ],
+  "frame_wait_ms": [],
+  "metrics": {},
+  "profile": null,
+  "ram": 20.45951221450651,
+  "redone_frames": 0,
+  "regime": "wall_row2_ball",
+  "repeat": 0,
+  "seconds": 0.5,
+  "shot_depth": 9.063839978494999,
+  "shot_v": [
+   0.10487134130571249,
+   20.45647653791742,
+   -0.3364665079141674
+  ],
+  "shot_v0": [
+   0.0,
+   40.0,
+   0.0
+  ],
+  "solver": "oracle",
+  "unverified_fractures": 0
+ }
+}

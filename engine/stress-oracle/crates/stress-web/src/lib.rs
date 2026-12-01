@@ -19,6 +19,9 @@
 //! from the world, so input arriving while a frame is suspended never meets a borrowed
 //! world.
 
+// The stats object (`stress_stats`) is one `json!` past the macro's default depth.
+#![recursion_limit = "256"]
+
 use std::cell::{Cell, RefCell};
 
 use engine_fracture::view::{Orbit, ViewMode};
@@ -41,6 +44,8 @@ struct Device {
     config: wgpu::SurfaceConfiguration,
     /// The canvas texture's sRGB view format (the renderer's).
     view_format: wgpu::TextureFormat,
+    /// Each displayed frame's draw GPU time (timestamps), where the device has them.
+    draw_timer: Option<stress_gpu::frame_timer::FrameTimer>,
 }
 
 struct Loaded {
@@ -129,6 +134,16 @@ thread_local! {
     static VIEW: Cell<(bool, ColorMode)> = const { Cell::new((false, ColorMode::Material)) };
     /// The capability profile of the next `stress_load` (`stress_set_profile`).
     static PROFILE: Cell<Profile> = const { Cell::new(Profile::BlastParity) };
+    // Strike prediction as the lab set it (`stress_set_strike_prediction`), None: the
+    // profile's own (`Profile::predicts_strikes`). Kept across loads of one profile.
+    static STRIKE: Cell<Option<bool>> = const { Cell::new(None) };
+    // A change of it the loaded world has not taken yet: the next frame applies it (a
+    // frame holds the device and the world across its GPU waits).
+    static STRIKE_PENDING: Cell<bool> = const { Cell::new(false) };
+    // The in-step contact fracture as the lab set it (`stress_set_contact_fracture`), None:
+    // the profile's own (`Profile::contact_fracture`). Taken when a world is made; kept
+    // across loads of one profile.
+    static CONTACT: Cell<Option<bool>> = const { Cell::new(None) };
     /// The physics frame rate of the next `stress_load` (`stress_set_physics_hz`); 0 keeps
     /// the scene's own.
     static PHYSICS_HZ: Cell<f64> = const { Cell::new(0.0) };
@@ -199,7 +214,7 @@ pub async fn stress_init(canvas: web_sys::HtmlCanvasElement) -> Result<(), JsVal
     };
     surface.configure(&gpu.device, &config);
     SIZE.set((width, height));
-    DEVICE.with_borrow_mut(|d| *d = Some(Device { gpu, surface, config, view_format }));
+    DEVICE.with_borrow_mut(|d| *d = Some(Device { draw_timer: stress_gpu::frame_timer::FrameTimer::new(&gpu, "draw"), gpu, surface, config, view_format }));
     Ok(())
 }
 
@@ -421,13 +436,68 @@ pub fn stress_set_bond_strength_scale(scale: f64) {
     }
 }
 
-/// The capability profile of the next `stress_load`: `blast_parity` (the default) or
-/// `threshold` (the v0 stress mode: bonds break on contact force alone, no solve).
+/// The capability profile of the next `stress_load`: `blast_parity` (the default),
+/// `threshold` (the v0 stress mode: bonds break on contact force alone, no solve),
+/// `load_path` (the fracture world with a load path: gravity and contacts carried through
+/// the bonds) or `impact_local` (the fracture world with the analytic local impact model).
 #[wasm_bindgen]
 pub fn stress_set_profile(name: String) -> Result<(), JsValue> {
     let p = Profile::parse(&name).ok_or_else(|| JsValue::from_str(&format!("no profile {name}")))?;
+    if p != PROFILE.get() {
+        STRIKE.set(None);
+        CONTACT.set(None);
+    }
     PROFILE.set(p);
     Ok(())
+}
+
+/// Strike prediction on or off, now (the loaded world) and for the next loads of this
+/// profile: a shot's breaks predicted at the end of the frame before it reaches a
+/// structure and made before the engine steps, so the shot meets the pieces (forward
+/// only, no re-simulation). Off, the engine's contact meets the whole structure first and
+/// the shot rebounds; bonds break only on the contact loads after the step.
+#[wasm_bindgen]
+pub fn stress_set_strike_prediction(on: bool) {
+    STRIKE.set(Some(on));
+    // Taken by the loaded world at its next frame (`frame` holds the world across its GPU
+    // waits, so it is not touched here).
+    STRIKE_PENDING.set(true);
+}
+
+/// The in-step contact fracture on or off for the next load (the fracture world's
+/// profiles: threshold, load_path, impact_local): within rubble's step, after its contacts
+/// are made and before it solves them, a contact closing on a structure is judged by the
+/// profile's own stress solver, so its bonds break by that verdict and the structure splits
+/// before the contact is solved, or nothing breaks and the striker is stopped. Made with
+/// the world (its shots become CCD bodies): the lab reloads.
+#[wasm_bindgen]
+pub fn stress_set_contact_fracture(on: bool) {
+    CONTACT.set(Some(on));
+}
+
+/// Whether the loaded world runs the in-step contact fracture (false for a world without
+/// one: the GPU stress solver's).
+#[wasm_bindgen]
+pub fn stress_contact_fracture() -> bool {
+    TWORLD.with(|w| w.try_borrow().ok().and_then(|w| w.as_ref().map(|l| l.world.contact_fracture() > 0))).unwrap_or(false)
+}
+
+/// Whether the loaded world can run the in-step contact fracture (the fracture world).
+#[wasm_bindgen]
+pub fn stress_contact_fracture_available() -> bool {
+    TWORLD.with(|w| w.try_borrow().ok().is_some_and(|w| w.is_some()))
+}
+
+/// Whether strike prediction is on: as the lab set it, else the loaded world's (its
+/// profile's own).
+#[wasm_bindgen]
+pub fn stress_strike_prediction() -> bool {
+    if let Some(on) = STRIKE.get() {
+        return on;
+    }
+    let loaded = WORLD.with(|w| w.try_borrow().ok().and_then(|w| w.as_ref().map(|l| l.world.predict_strikes)));
+    let loaded = loaded.or_else(|| TWORLD.with(|w| w.try_borrow().ok().and_then(|w| w.as_ref().map(|l| l.world.strike_prediction()))));
+    loaded.unwrap_or_else(|| PROFILE.get().predicts_strikes())
 }
 
 /// Chunk crushing for the next `stress_load` (threshold profile on the GPU-resident world;
@@ -450,7 +520,7 @@ pub fn stress_set_physics_hz(hz: f64) {
 /// The lab's view, from the next frame drawn: the bond graph (each intact bond a line
 /// between its chunks' centres) and the colour mode (the View menu, `ColorMode::from_index`):
 /// 0 materials, 1 body state (moving orange, at rest blue, static grey: the coupled engine
-/// keeps bodies awake, so "at rest" means slow), 2 one colour per body, kept as it breaks, 3 materials untinted (debris too).
+/// keeps bodies awake, so "at rest" means slow), 2 one colour per body, kept as it breaks, 4 materials untinted (debris too); 3 (the World's stress view) draws materials.
 #[wasm_bindgen]
 pub fn stress_set_view(bond_graph: bool, color_mode: u32) {
     // Only noted: a frame may hold the world across a GPU wait (JSPI) while the page calls
@@ -798,12 +868,18 @@ fn load(level: u8) -> Result<(), String> {
     if crush != 0 && !(profile == Profile::Threshold && THRESHOLD_GPU.get()) {
         return Err("chunk crushing runs in the threshold profile on the GPU-resident world".into());
     }
-    if profile == Profile::Threshold && THRESHOLD_GPU.get() {
+    // The load path, the analytic strike and Blast exist only on the GPU-resident fracture world.
+    if (profile == Profile::Threshold && THRESHOLD_GPU.get()) || profile.fracture_world_only() {
         return DEVICE.with_borrow(|d| {
             let d = d.as_ref().ok_or("stress_init first")?;
             let gpu = &d.gpu;
             let s = SHOOTING.get().expect("shooting set");
-            let mut world = stress_rubble::threshold::ThresholdWorld::new_with_crush(gpu, &scene, s.radius, s.mass, crush != 0)?;
+            let options = stress_rubble::threshold::FractureOptions { contact: CONTACT.get(), toi_ccd: None, crush: crush != 0, strike_prediction: None, strike: None, impact_response: None };
+            let mut world = stress_rubble::threshold::ThresholdWorld::with_options(gpu, &scene, s.radius, s.mass, profile, options)?;
+            STRIKE_PENDING.set(false);
+            if let Some(on) = STRIKE.get() {
+                world.set_strike_prediction(gpu, on)?;
+            }
             let shots = world.shot_impactors();
             let renderer = Renderer::for_target(gpu, &world.mirror, &shots, d.config.width, d.config.height, d.view_format);
             world.attach_view(gpu, &renderer);
@@ -827,6 +903,10 @@ fn load(level: u8) -> Result<(), String> {
         world.redo_fractured_frames = false;
         world.set_impact_islands(true);
         world.apply_profile(profile);
+        STRIKE_PENDING.set(false);
+        if let Some(on) = STRIKE.get() {
+            world.set_strike_prediction(on)?;
+        }
         let shots = shot_meshes(&world);
         // Meshes for every chunk and for the shots to come.
         let (mut renderer, totals) = world.view_with(gpu, |mirror, _| {
@@ -971,6 +1051,11 @@ fn camera_view(width: u32, height: u32) -> ([[f32; 4]; 4], Vec3) {
 /// finished them (never waited for). Nothing here reads the GPU.
 fn frame_threshold(d: &mut Device, l: &mut TLoaded, advance: Advance) -> Result<(), String> {
     let gpu = &d.gpu;
+    if STRIKE_PENDING.replace(false) {
+        if let Some(on) = STRIKE.get() {
+            l.world.set_strike_prediction(gpu, on)?;
+        }
+    }
     let (width, height) = SIZE.get();
     if (width, height) != (d.config.width, d.config.height) {
         d.config.width = width;
@@ -1043,6 +1128,9 @@ fn frame_threshold(d: &mut Device, l: &mut TLoaded, advance: Advance) -> Result<
     let view = texture.texture.create_view(&wgpu::TextureViewDescriptor { format: Some(d.view_format), ..Default::default() });
     let t_draw = web_time::Instant::now();
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
+    if let Some(t) = &mut d.draw_timer {
+        t.begin_render();
+    }
     let (bonds, colors) = VIEW.get();
     let mode = colors.index();
     let lines = l.world.encode_view(gpu, &mut encoder, &l.renderer, mode, bonds);
@@ -1051,18 +1139,33 @@ fn frame_threshold(d: &mut Device, l: &mut TLoaded, advance: Advance) -> Result<
     if launched {
         l.renderer.set_fx_quiet();
     }
-    l.renderer.draw_resident(gpu, &mut encoder, &view, view_proj, eye, lines);
+    // The draw's GPU time: timestamps on its render pass.
+    l.renderer.draw_resident(gpu, &mut encoder, &view, view_proj, eye, lines, d.draw_timer.as_ref().and_then(|t| t.render_writes()));
+    if let Some(t) = &mut d.draw_timer {
+        t.finish(&mut encoder);
+    }
     gpu.queue.submit([encoder.finish()]);
+    if let Some(t) = &mut d.draw_timer {
+        t.submitted();
+    }
     gpu.queue.present(texture);
     let draw_ms = t_draw.elapsed().as_secs_f64() * 1e3;
     PHASES.set([step_ms, 0.0, draw_ms]);
     let st = l.world.poll(gpu);
+    let gpu_draw_ms = d.draw_timer.as_mut().and_then(|t| t.poll());
     update_dust(l.world.take_crush_events(), dt, l.world.frame as f64 * dt, view_proj, width, height);
     let s = SHOOTING.get();
     let stats = serde_json::json!({
         "gpuResident": true,
         "simSeconds": l.world.frame as f64 * dt,
+        // CPU time to encode and submit a frame (the GPU runs it later, never waited for).
         "stepMs": if stepped > 0 { step_ms / stepped as f64 } else { 0.0 },
+        // GPU time of a physics frame and of a displayed frame's draw (timestamps; null
+        // without them).
+        "gpuStepMs": l.world.gpu_frame_ms(),
+        "gpuDrawMs": gpu_draw_ms,
+        // The draw timer's spans begun and samples read (null: no timestamp queries).
+        "gpuTimer": d.draw_timer.as_ref().map(|t| [t.begun, t.samples]),
         "chunks": l.totals.0,
         "hulls": l.totals.1,
         "bonds": l.totals.2,
@@ -1082,6 +1185,10 @@ fn frame_threshold(d: &mut Device, l: &mut TLoaded, advance: Advance) -> Result<
         "ballSpeed": s.map_or(0.0, |s| engine_fracture::plan::default_shot_speed(s.extent, s.speed)),
         "frameHz": 1.0 / dt,
         "profile": PROFILE.get().name(),
+        "strikePrediction": l.world.strike_prediction(),
+        "contactFracture": l.world.contact_fracture() > 0,
+        "contactStrikes": st.contact_strikes,
+        "contactBreaks": st.contact_breaks,
         // As the GPU last finished them (a frame or two behind).
         "frames": l.world.frame,
         "statsFrame": st.frame,
@@ -1096,12 +1203,16 @@ fn frame_threshold(d: &mut Device, l: &mut TLoaded, advance: Advance) -> Result<
         "errors": st.error,
         "engineOverflow": st.engine_overflow,
         "compactions": 0,
+        // `impact_local`: the analytic strikes by outcome; `load_path`: its largest failure
+        // index (1: a bond's strength).
+        "strikes": { "bounce": st.bounces, "crater": st.craters, "spall": st.spalls, "perforate": st.perforations },
+        "peakUtilization": st.peak_utilization,
     });
     STATS.set(stats.to_string());
     if st.error != 0 || st.engine_overflow != 0 {
         // Paused: one report, not one a frame.
         RUNNING.set(false);
-        return Err(format!("threshold world: fracture errors {:#x}, engine overflow {:#x} (fracture: 1 no free body slot, 2 a mass sum out of range, 4 a union did not settle, 8 the impact pulse pool is full; engine: 1 contacts, 2 candidate pairs, 64 manifolds)", st.error, st.engine_overflow));
+        return Err(format!("threshold world: fracture errors {:#x}, engine overflow {:#x} (fracture: 1 no free body slot, 2 a mass sum out of range, 4 a union did not settle, 8 the impact pulse pool is full, 16 a crush found the fragment pool spent, 32 more crushes than the events' room, 64 a load-path block was not positive definite; engine: 1 contacts, 2 candidate pairs, 64 manifolds)", st.error, st.engine_overflow));
     }
     Ok(())
 }
@@ -1165,7 +1276,7 @@ fn frame_drive(d: &mut Device, l: &mut drive::DLoaded, advance: Advance) -> Resu
     let lines = l.encode_view(gpu, &mut encoder, colors.index(), bonds)?;
     l.renderer.set_fx(gpu, FX.get());
     l.renderer.set_fx_dt(stepped as f64 * dt);
-    l.renderer.draw_resident(gpu, &mut encoder, &view, view_proj, eye, lines);
+    l.renderer.draw_resident(gpu, &mut encoder, &view, view_proj, eye, lines, None);
     gpu.queue.submit([encoder.finish()]);
     gpu.queue.present(texture);
     let draw_ms = t_draw.elapsed().as_secs_f64() * 1e3;
@@ -1207,6 +1318,11 @@ fn frame(advance: Advance) -> Result<(), String> {
         WORLD.with_borrow_mut(|w| {
             let Some(l) = w.as_mut() else { return Ok(()) };
             let gpu = &d.gpu;
+            if STRIKE_PENDING.replace(false) {
+                if let Some(on) = STRIKE.get() {
+                    l.world.set_strike_prediction(on)?;
+                }
+            }
             let (width, height) = SIZE.get();
             if (width, height) != (d.config.width, d.config.height) {
                 d.config.width = width;
@@ -1280,6 +1396,7 @@ fn frame(advance: Advance) -> Result<(), String> {
             let want_stats = stepped > 0 || STATS.with_borrow(|s| s == "{}");
             let renderer = &l.renderer;
             let totals = l.totals;
+            let strike_prediction = l.world.predict_strikes;
             let (view_ms, draw_ms, stats) = l.world.view_with(gpu, |mirror, imps| {
                 let view_ms = t_view.elapsed().as_secs_f64() * 1e3;
                 let t_draw = web_time::Instant::now();
@@ -1310,6 +1427,7 @@ fn frame(advance: Advance) -> Result<(), String> {
                         "lastShot": imps.last().map(|i| serde_json::json!({"position": i.pose.position.to_array(), "velocity": i.velocity.to_array()})),
                         "frameHz": 1.0 / dt,
                         "profile": PROFILE.get().name(),
+                        "strikePrediction": strike_prediction,
                         // Rigid bodies the structures are now (each split's children).
                         "bodies": mirror.clusters.len(),
                     })

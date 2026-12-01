@@ -104,17 +104,25 @@ impl<K: Clone> ReadbackRing<K> {
         !self.free.is_empty()
     }
 
+    /// Slots in flight (encoded, not yet taken back).
+    pub fn in_flight(&self) -> usize {
+        self.slots.len() - self.free.len()
+    }
+
     /// Encode this step's copies into a free slot (the caller made sure one is
-    /// free). Returns the slot.
+    /// free). Returns the slot. When `copy_poses` is false, skips both the
+    /// moved-header and `body_count * 32 B` `moved_buffer` staging copies.
     pub fn encode(
         &mut self,
         sim: &WgpuSim,
         enc: &mut wgpu::CommandEncoder,
         step: u64,
+        copy_poses: bool,
         extras: &[Extra<'_, K>],
+        late: &[(K, u64)],
     ) -> usize {
         let slot = self.free.pop().expect("a free readback slot");
-        let bodies = sim.body_count();
+        let bodies = if copy_poses { sim.body_count() } else { 0 };
         let records = self.header + 16;
         let mut end = records + u64::from(bodies) * engine_webgpu::POSE_RECORD_BYTES;
         let mut placed = Vec::with_capacity(extras.len());
@@ -122,6 +130,12 @@ impl<K: Clone> ReadbackRing<K> {
             end = end.div_ceil(ALIGN) * ALIGN;
             placed.push((e.kind.clone(), end, e.size));
             end += e.size;
+        }
+        // Copied by the host in a later submission (`late_target`).
+        for (kind, size) in late {
+            end = end.div_ceil(ALIGN) * ALIGN;
+            placed.push((kind.clone(), end, *size));
+            end += size;
         }
         let s = &mut self.slots[slot];
         if s.capacity < end {
@@ -141,15 +155,17 @@ impl<K: Clone> ReadbackRing<K> {
         );
         let (ring, ring_offset, ring_bytes) = sim.event_ring_range();
         enc.copy_buffer_to_buffer(ring, ring_offset, &s.buffer, RING_OFFSET, ring_bytes);
-        enc.copy_buffer_to_buffer(sim.moved_header_buffer(), 0, &s.buffer, self.header, 16);
-        if bodies > 0 {
-            enc.copy_buffer_to_buffer(
-                sim.moved_buffer(),
-                0,
-                &s.buffer,
-                records,
-                u64::from(bodies) * engine_webgpu::POSE_RECORD_BYTES,
-            );
+        if copy_poses {
+            enc.copy_buffer_to_buffer(sim.moved_header_buffer(), 0, &s.buffer, self.header, 16);
+            if bodies > 0 {
+                enc.copy_buffer_to_buffer(
+                    sim.moved_buffer(),
+                    0,
+                    &s.buffer,
+                    records,
+                    u64::from(bodies) * engine_webgpu::POSE_RECORD_BYTES,
+                );
+            }
         }
         for (e, (_, at, size)) in extras.iter().zip(&placed) {
             if *size > 0 {
@@ -159,6 +175,16 @@ impl<K: Clone> ReadbackRing<K> {
         s.extras = placed;
         self.pending.push_back(Pending::Mapped { step, slot });
         slot
+    }
+
+    /// Where the `i`-th late extra of `slot`'s last `encode` goes: the
+    /// slot's buffer and byte offset. The host copies it there in a
+    /// submission after the step's own, before [`ReadbackRing::map`].
+    pub fn late_target(&self, slot: usize, i: usize) -> (&wgpu::Buffer, u64) {
+        let s = &self.slots[slot];
+        let n = s.extras.len();
+        let (_, at, _) = &s.extras[n - 1 - i];
+        (&s.buffer, *at)
     }
 
     /// Start mapping `slot` (after its copies were submitted).
@@ -198,33 +224,58 @@ impl<K: Clone> ReadbackRing<K> {
         }
     }
 
-    /// Read a mapped slot, unmap it and return it to the free list.
+    /// Read a mapped slot, unmap it and return it to the free list. Only the ranges in
+    /// use are viewed: the counters, ring and moved header, the moved records the header
+    /// counts (the slot holds room for every body, but a step moves few), and the extras.
+    /// On the web each view is copied into wasm memory, so viewing the whole slot copied a
+    /// record per body every step.
     pub fn take(&mut self, slot: usize) -> Readback<K> {
         let ring_bytes = self.ring_bytes;
         let header = self.header;
         let s = &mut self.slots[slot];
         let out = {
-            let data = s
+            let head = s
                 .buffer
-                .slice(..s.mapped)
+                .slice(..header + 16)
                 .get_mapped_range()
                 .expect("mapped range");
-            let words: &[u32] = bytemuck::cast_slice(&data[..header as usize + 16]);
+            let words: &[u32] = bytemuck::cast_slice(&head[..]);
             let w = |byte: u64| (byte / 4) as usize;
             let counters: StepCounters = bytemuck::pod_read_unaligned(
-                &data[COUNTERS_OFFSET as usize..][..COUNTERS_BYTES as usize],
+                &head[COUNTERS_OFFSET as usize..][..COUNTERS_BYTES as usize],
             );
             let ring = words[w(RING_OFFSET)..w(RING_OFFSET + ring_bytes)].to_vec();
-            let count = (words[w(header)] as usize).min(s.record_capacity as usize);
-            let records = &data[s.records as usize..];
-            let moved = (0..count)
-                .map(|k| bytemuck::pod_read_unaligned(&records[k * 32..k * 32 + 32]))
-                .collect();
+            let count = if s.record_capacity == 0 {
+                0
+            } else {
+                (words[w(header)] as usize).min(s.record_capacity as usize)
+            };
+            drop(head);
+            let moved = if count > 0 {
+                let records = s
+                    .buffer
+                    .slice(s.records..s.records + count as u64 * 32)
+                    .get_mapped_range()
+                    .expect("mapped range");
+                (0..count)
+                    .map(|k| bytemuck::pod_read_unaligned(&records[k * 32..k * 32 + 32]))
+                    .collect()
+            } else {
+                Vec::new()
+            };
             let extras = s
                 .extras
                 .iter()
                 .map(|(kind, at, size)| {
-                    let bytes = data[*at as usize..(*at + *size) as usize].to_vec();
+                    let bytes = if *size > 0 {
+                        s.buffer
+                            .slice(*at..*at + *size)
+                            .get_mapped_range()
+                            .expect("mapped range")
+                            .to_vec()
+                    } else {
+                        Vec::new()
+                    };
                     (kind.clone(), bytes)
                 })
                 .collect();

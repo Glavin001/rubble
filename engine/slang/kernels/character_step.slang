@@ -61,11 +61,26 @@ Collider capsuleShape(float r, float hh)
 // Workgroup state of one character
 // ---------------------------------------------------------------------------
 groupshared AUint gsCandCount;
-groupshared uint gsCand[CHAR_MAX_CANDIDATES];
-groupshared float4 gsPlane[CHAR_MAX_CANDIDATES];  // normal toward the character, gap (m)
-groupshared float4 gsMove[CHAR_MAX_CANDIDATES];   // obstacle displacement at the contact this step, asfloat(info)
-groupshared float4 gsSurf[CHAR_MAX_CANDIDATES];   // surface normal under the contact (faces, not edges)
 groupshared float4 gsShare[4];
+
+// The character's candidates live in its scratch region of gCharData (after the
+// projectiles, CAND_STRIDE slots each), not in workgroup memory, so a densely
+// fractured floor can offer CHAR_MAX_CANDIDATES of them: per candidate its
+// collider (x), contact plane (normal toward the character, gap), obstacle
+// displacement at the contact this step and asfloat(info), and surface normal
+// under the contact (faces, not edges). Lanes exchange them through
+// STORAGE_SYNC.
+static uint sCandBase;
+uint candBase(uint c)
+{
+    uint4 b = CU(CH_BASES);
+    return b.z + b.w * PROJ_STRIDE + c * CHAR_MAX_CANDIDATES * CAND_STRIDE;
+}
+uint candSlot(uint k) { return sCandBase + k * CAND_STRIDE; }
+uint candId(uint k) { return asuint(gCharData[candSlot(k)].x); }
+float4 candPlane(uint k) { return gCharData[candSlot(k) + 1u]; }
+float4 candMove(uint k) { return gCharData[candSlot(k) + 2u]; }
+float4 candSurf(uint k) { return gCharData[candSlot(k) + 3u]; }
 
 static const uint PI_VALID = 1u;
 static const uint PI_BLOCKS = 2u;   // static, kinematic or heavy dynamic: the character cannot push it
@@ -82,7 +97,7 @@ struct CollectVisitor : IColliderVisitor
         if (col.shape != SHAPE_PLANE && !segmentHitsAabb(mn, mx, gAabbs[HOST_S(1) + ci])) return;
         uint slot;
         AADD3(gsCandCount, 1u, slot);
-        if (slot < CHAR_MAX_CANDIDATES) gsCand[slot] = ci;
+        if (slot < CHAR_MAX_CANDIDATES) gCharData[candSlot(slot)] = asfloat(uint4(ci, 0u, 0u, 0u));
     }
 };
 
@@ -182,9 +197,12 @@ static const uint MOTION_NONE = 0u;
 static const uint MOTION_DURING = 1u;
 static const uint MOTION_AFTER = 2u;
 
-void castCandidates(uint lane, bool live, float3 S, float3 disp, float r, float hh, float skin, uint motion, bool blockingOnly,
-    bool upFacingOnly)
+void castCandidates(uint lane, bool live, float3 S, float3 disp, bool vertical, float r, float hh, float skin, uint motion,
+    bool blockingOnly, bool upFacingOnly)
 {
+    // `vertical`: disp is along CHAR_UP and no obstacle motion is taken from it, so
+    // its length is |disp.y| exactly (as when each cast was compiled for its own
+    // constant direction), not the rounded sqrt of a square.
     // The ground probe (which moves nothing) counts only surfaces that face
     // up: a riser beside the capsule is not ground and must not hide the floor
     // below. Casts that move the character stop at whatever they hit first.
@@ -194,18 +212,18 @@ void castCandidates(uint lane, bool live, float3 S, float3 disp, float r, float 
     Collider cap = capsuleShape(r, hh);
     for (uint k = lane; k < n; k += 64u)
     {
-        uint info = asuint(gsMove[k].w);
+        uint info = asuint(candMove(k).w);
         if ((info & PI_VALID) == 0u) continue;
         if (blockingOnly && (info & PI_BLOCKS) == 0u) continue;
-        float3 rel = disp - (motion == MOTION_DURING ? gsMove[k].xyz : float3(0, 0, 0));
-        float3 start = S - (motion == MOTION_AFTER ? gsMove[k].xyz : float3(0, 0, 0));
-        float L = length(rel);
+        float3 rel = disp - (motion == MOTION_DURING ? candMove(k).xyz : float3(0, 0, 0));
+        float3 start = S - (motion == MOTION_AFTER ? candMove(k).xyz : float3(0, 0, 0));
+        float L = vertical ? abs(rel.y) : length(rel);
         if (L < 1e-6) continue;
         float t;
         float3 nrm;
-        if (!shapeCastCollider(cap, start, float4(0, 0, 0, 1), rel / L, L + skin, gsCand[k], t, nrm)) continue;
+        if (!shapeCastCollider(cap, start, float4(0, 0, 0, 1), rel / L, L + skin, candId(k), t, nrm)) continue;
         if (t < 0.0) continue; // overlapping at the start: the planes own it
-        if (upFacingOnly && castSurfaceNormal(gsCand[k], r, hh, start, rel / L, t, nrm).y < 0.1) continue;
+        if (upFacingOnly && castSurfaceNormal(candId(k), r, hh, start, rel / L, t, nrm).y < 0.1) continue;
         // Stop `skin` short of the hit along the cast (the plane solve keeps
         // the perpendicular skin; this cast only catches what it missed).
         float back = skin;
@@ -231,6 +249,29 @@ float3 castSurfaceNormal(uint ci, float r, float hh, float3 S, float3 dir, float
     return surfaceNormal(ci, p, n, CHAR_UP, 0.01);
 }
 
+// The winning candidate k of a cast, cast again straight down from `start` (at
+// most maxDist): the hit distance and the surface normal under it. False when the
+// cast misses.
+bool castDownSurface(uint k, float3 start, float maxDist, float r, float hh, out float t, out float3 surf)
+{
+    t = 0.0;
+    surf = CHAR_UP;
+    float3 nrm;
+    Collider cap = capsuleShape(r, hh);
+    if (!shapeCastCollider(cap, start, float4(0, 0, 0, 1), -CHAR_UP, maxDist, candId(k), t, nrm)) return false;
+    surf = castSurfaceNormal(candId(k), r, hh, start, -CHAR_UP, t, nrm);
+    return true;
+}
+
+// char_move's casts, in order.
+static const uint CAST_VERIFY = 0u;
+static const uint CAST_STEP_UP = 1u;
+static const uint CAST_STEP_ACROSS = 2u;
+static const uint CAST_STEP_DOWN = 3u;
+static const uint CAST_STICK = 4u;
+static const uint CAST_GROUND = 5u;
+static const uint CAST_PHASES = 6u;
+
 // ---------------------------------------------------------------------------
 // char_move: one workgroup per character
 // ---------------------------------------------------------------------------
@@ -242,6 +283,7 @@ void char_move(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
     uint lane = lid.x;
     bool live = c < charCount();
     uint cr = live ? charRec(c) : 0u;
+    sCandBase = live ? candBase(c) : 0u;
     uint4 cfg = live ? CU(cr + C_CFG) : uint4(0, 0, 0, 0);
     live = live && (cfg.y & CF_ENABLED) != 0u;
     float4 shape = live ? CD(cr + C_SHAPE) : float4(0.3, 0.6, 0.02, 0.7);
@@ -283,17 +325,24 @@ void char_move(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
     // 2. Gather: everything near the capsule swept along D, plus room for the
     // step-up and stick-to-floor casts.
     float reach = r + hh + skin + max(mv.x, mv.y) + 0.05;
+    // The kept box is narrower across: every query below stays within the
+    // capsule's radius plus `spec` of its axis horizontally (contact planes stop
+    // at spec, casts move along D, up or down), so colliders farther out cannot
+    // matter; vertically the step casts need the full reach. A densely fractured
+    // floor otherwise floods the candidate list.
+    float reachH = r + length(D) + skin + 0.05;
+    float3 pad = float3(reachH, reach, reachH);
     if (lane == 0u) ASTORE(gsCandCount, 0u);
     GROUP_SYNC();
     {
         CollectVisitor v;
-        v.mn = min(P, P + D) - reach;
-        v.mx = max(P, P + D) + reach;
+        v.mn = min(P, P + D) - pad;
+        v.mx = max(P, P + D) + pad;
         v.filter.excludeBody = cfg.x;
         v.filter.mask = cfg.z;
         sceneWalk(lane, live, P, P + D, reach, charFullScan(), v);
     }
-    GROUP_SYNC();
+    STORAGE_SYNC();
     uint nCand = live ? candidateCount() : 0u;
     if (live && lane == 0u && ALOAD(gsCandCount) > CHAR_MAX_CANDIDATES)
         AOR2(gCounters[0].overflowFlags, OVERFLOW_CHAR_CANDIDATES);
@@ -301,7 +350,7 @@ void char_move(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
     float spec = length(D) + skin + 0.05;
     for (uint k = lane; k < nCand; k += 64u)
     {
-        uint ci = gsCand[k];
+        uint ci = candId(k);
         float3 n; float gap; float3 point;
         uint info = 0u;
         float3 U = float3(0, 0, 0);
@@ -317,11 +366,11 @@ void char_move(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
             if (!dyn || m >= mass.x * mass.y) info |= PI_BLOCKS;
             U = bodyPointMotion(ob, point);
         }
-        gsPlane[k] = float4(n, gap);
-        gsMove[k] = float4(U, asfloat(info));
-        gsSurf[k] = float4(sn, 0.0);
+        gCharData[candSlot(k) + 1u] = float4(n, gap);
+        gCharData[candSlot(k) + 2u] = float4(U, asfloat(info));
+        gCharData[candSlot(k) + 3u] = float4(sn, 0.0);
     }
-    GROUP_SYNC();
+    STORAGE_SYNC();
     // 4. Plane solve (lane 0): the displacement closest to D that keeps every
     // blocking plane `skin` away, each plane moving with its body. Cyclic
     // projection: one plane slides, two meet in a crease, three stop.
@@ -334,10 +383,10 @@ void char_move(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
             bool moved = false;
             for (uint k = 0u; k < nCand; k++)
             {
-                uint info = asuint(gsMove[k].w);
+                uint info = asuint(candMove(k).w);
                 if ((info & (PI_VALID | PI_BLOCKS)) != (PI_VALID | PI_BLOCKS)) continue;
-                float3 n = gsPlane[k].xyz;
-                float need = min(skin - gsPlane[k].w, mass.z) + dot(n, gsMove[k].xyz);
+                float3 n = candPlane(k).xyz;
+                float need = min(skin - candPlane(k).w, mass.z) + dot(n, candMove(k).xyz);
                 float cv = dot(n, X) - need;
                 if (cv < -1e-6)
                 {
@@ -347,7 +396,7 @@ void char_move(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
             }
             if (it == 0u)
                 for (uint k = 0u; k < nCand; k++)
-                    if ((asuint(gsMove[k].w) & (PI_VALID | PI_BLOCKS)) == (PI_VALID | PI_BLOCKS)) blocking++;
+                    if ((asuint(candMove(k).w) & (PI_VALID | PI_BLOCKS)) == (PI_VALID | PI_BLOCKS)) blocking++;
             if (!moved) break;
         }
         gsShare[0] = float4(X, asfloat(blocking));
@@ -356,93 +405,180 @@ void char_move(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
     float3 X = gsShare[0].xyz;
     uint blocking = asuint(gsShare[0].w);
     uint outFlags = jump ? CO_JUMPED : 0u;
-    // 5. Verify along X: geometry the planes missed (edges, thin pieces).
-    castCandidates(lane, live, P, X, r, hh, skin, MOTION_DURING, true, false);
-    rayReduce(lane);
-    float castF = gsRayT[0];
-    GROUP_SYNC(); // every lane has read the result before the next cast writes
-    if (castF < 1.0)
-    {
-        X *= castF;
-        outFlags |= CO_CAST_CUT;
-    }
-    // 6. Step up: on the ground, blocked horizontally by something steep. The
-    // casts always run (masked per lane): WGSL requires every barrier in
+    // 5-8. Six capsule casts against the candidates, one after another, each
+    // followed for its winner by a cast straight down and the surface under the
+    // hit (castDownSurface, lane 0). They run from one call site, a loop over the
+    // six: Metal inlines every call into the entry point, and six written-out
+    // casts were six copies of the whole cast code, which a slow compiler host
+    // could not build in time (engine/docs/measurements/kernel-compile-time.md,
+    // 2026-11-16). Same casts, same arguments, same order.
+    // The casts always run (masked per lane): WGSL requires every barrier in
     // uniform control flow, and record values read from storage are not.
     float3 Dh = float3(D.x, 0.0, D.z);
-    float3 Xh = float3(X.x, 0.0, X.z);
-    bool tryStep = live && wasGround && !jump && mv.x > 0.0 && length(Dh) > 1e-4 &&
-        length(Xh) < 0.9 * length(Dh);
+    float3 Xh = float3(0, 0, 0);
+    float castF = 1e30;
+    bool tryStep = false;
     float stepped = 0.0;
-    // Up (ceiling), across, then down onto the step.
-    castCandidates(lane, tryStep, P, CHAR_UP * mv.x, r, hh, skin, MOTION_NONE, true, false);
-    rayReduce(lane);
-    float up = mv.x * min(gsRayT[0], 1.0);
-    GROUP_SYNC();
-    float3 P1 = P + CHAR_UP * up;
-    castCandidates(lane, tryStep, P1, Dh, r, hh, skin, MOTION_NONE, true, false);
-    rayReduce(lane);
-    float across = min(gsRayT[0], 1.0);
-    GROUP_SYNC();
-    float3 P2 = P1 + Dh * across;
-    castCandidates(lane, tryStep, P2, -CHAR_UP * (up + skin), r, hh, skin, MOTION_NONE, true, false);
-    rayReduce(lane);
-    float downF = gsRayT[0];
-    uint downK = gsRayC[0];
-    GROUP_SYNC();
-    if (tryStep)
-    {
-        float3 P3 = P2 - CHAR_UP * ((up + skin) * min(downF, 1.0));
-        bool landed = downF < 1.0;
-        bool walkable = false;
-        if (landed && downK != NO_INDEX)
-        {
-            float t; float3 nrm;
-            Collider cap = capsuleShape(r, hh);
-            if (shapeCastCollider(cap, P2, float4(0, 0, 0, 1), -CHAR_UP, up + 2.0 * skin, gsCand[downK], t, nrm))
-                walkable = castSurfaceNormal(gsCand[downK], r, hh, P2, -CHAR_UP, t, nrm).y >= cosSlope;
-        }
-        float3 Xs = P3 - P;
-        if (landed && walkable && length(float3(Xs.x, 0.0, Xs.z)) > length(Xh) + 1e-4 && Xs.y > 1e-4)
-        {
-            X = Xs;
-            stepped = Xs.y;
-            outFlags |= CO_STEPPED_UP;
-        }
-    }
-    // 7. Stick to the floor: walking off a step or down a slope keeps contact.
-    bool tryStick = live && wasGround && !jump && mv.y > 0.0 && X.y <= 1e-4;
-    float3 S = P + X;
-    castCandidates(lane, tryStick, S, -CHAR_UP * (mv.y + skin), r, hh, skin, MOTION_AFTER, true, false);
-    rayReduce(lane);
-    float stickF = gsRayT[0];
-    uint stickK = gsRayC[0];
-    GROUP_SYNC();
-    if (lane == 0u)
-    {
-        gsShare[1] = float4(0, 0, 0, 0);
-        if (tryStick && stickF < 1.0 && stickK != NO_INDEX)
-        {
-            float t; float3 nrm;
-            Collider cap = capsuleShape(r, hh);
-            if (shapeCastCollider(cap, S - gsMove[stickK].xyz, float4(0, 0, 0, 1), -CHAR_UP, mv.y + 2.0 * skin, gsCand[stickK], t, nrm) &&
-                castSurfaceNormal(gsCand[stickK], r, hh, S - gsMove[stickK].xyz, -CHAR_UP, t, nrm).y >= cosSlope)
-                gsShare[1] = float4(-CHAR_UP * ((mv.y + skin) * stickF), 1.0);
-        }
-    }
-    GROUP_SYNC();
-    if (gsShare[1].w > 0.5)
-    {
-        X += gsShare[1].xyz;
-        outFlags |= CO_STUCK_TO_FLOOR;
-    }
-    // 8. Ground probe at the new pose (obstacles where the step leaves them).
-    float3 Pn = P + X;
+    float up = 0.0;
+    float across = 0.0;
+    float3 P1 = P;
+    float3 P2 = P;
+    bool tryStick = false;
+    float3 S = P;
+    float3 Pn = P;
     float probe = skin + 0.03;
-    castCandidates(lane, live, Pn, -CHAR_UP * probe, r, hh, 0.0, MOTION_AFTER, false, true);
-    rayReduce(lane);
-    float gF = gsRayT[0];
-    uint gK = gsRayC[0];
+    uint gK = NO_INDEX;
+    // Lane 0's castDownSurface of the last cast (the ground probe).
+    bool gHit = false;
+    float gT = 0.0;
+    float3 gSurf = CHAR_UP;
+    for (uint ph = 0u; ph < CAST_PHASES; ph++)
+    {
+        // CAST_VERIFY: along X, geometry the planes missed (edges, thin pieces).
+        bool on = live;
+        float3 from = P;
+        float3 disp = X;
+        float castSkin = skin;
+        uint motion = MOTION_DURING;
+        bool blockingOnly = true;
+        bool upFacingOnly = false;
+        bool vertical = ph == CAST_STEP_UP || ph == CAST_STEP_DOWN || ph == CAST_STICK || ph == CAST_GROUND;
+        if (ph == CAST_STEP_UP)
+        {
+            // Step up: on the ground, blocked horizontally by something steep.
+            // Up (ceiling), across, then down onto the step.
+            on = tryStep;
+            disp = CHAR_UP * mv.x;
+            motion = MOTION_NONE;
+        }
+        else if (ph == CAST_STEP_ACROSS)
+        {
+            on = tryStep;
+            from = P1;
+            disp = Dh;
+            motion = MOTION_NONE;
+        }
+        else if (ph == CAST_STEP_DOWN)
+        {
+            on = tryStep;
+            from = P2;
+            disp = -CHAR_UP * (up + skin);
+            motion = MOTION_NONE;
+        }
+        else if (ph == CAST_STICK)
+        {
+            // Stick to the floor: walking off a step or down a slope keeps contact.
+            on = tryStick;
+            from = S;
+            disp = -CHAR_UP * (mv.y + skin);
+            motion = MOTION_AFTER;
+        }
+        else if (ph == CAST_GROUND)
+        {
+            // Ground probe at the new pose (obstacles where the step leaves them).
+            from = Pn;
+            disp = -CHAR_UP * probe;
+            castSkin = 0.0;
+            motion = MOTION_AFTER;
+            blockingOnly = false;
+            upFacingOnly = true;
+        }
+        castCandidates(lane, on, from, disp, vertical, r, hh, castSkin, motion, blockingOnly, upFacingOnly);
+        rayReduce(lane);
+        float f = gsRayT[0];
+        uint fk = gsRayC[0];
+        GROUP_SYNC(); // every lane has read the result before the next cast writes
+        // The winner's surface (lane 0): is the step's landing walkable, is the
+        // floor to stick to walkable, what is the ground.
+        if (lane == 0u)
+        {
+            bool want = false;
+            float3 start = from;
+            float maxDist = 0.0;
+            if (ph == CAST_STEP_DOWN)
+            {
+                want = tryStep && f < 1.0;
+                maxDist = up + 2.0 * skin;
+            }
+            else if (ph == CAST_STICK)
+            {
+                want = tryStick && f < 1.0;
+                maxDist = mv.y + 2.0 * skin;
+            }
+            else if (ph == CAST_GROUND)
+            {
+                want = live && f <= 1.0;
+                maxDist = probe + skin;
+            }
+            want = want && fk != NO_INDEX;
+            // Obstacles where the step leaves them (the step-up casts leave them at x⁻).
+            if (want && ph != CAST_STEP_DOWN) start = from - candMove(fk).xyz;
+            float t = 0.0;
+            float3 surf = CHAR_UP;
+            bool hit = want && castDownSurface(fk, start, maxDist, r, hh, t, surf);
+            bool walkable = hit && surf.y >= cosSlope;
+            gsShare[1] = float4(0, 0, 0, 0);
+            if (ph == CAST_STEP_DOWN && walkable) gsShare[1] = float4(0, 0, 0, 1.0);
+            if (ph == CAST_STICK && walkable) gsShare[1] = float4(-CHAR_UP * ((mv.y + skin) * f), 1.0);
+            gHit = hit;
+            gT = t;
+            gSurf = surf;
+        }
+        GROUP_SYNC();
+        float4 shared = gsShare[1];
+        if (ph == CAST_VERIFY)
+        {
+            castF = f;
+            if (castF < 1.0)
+            {
+                X *= castF;
+                outFlags |= CO_CAST_CUT;
+            }
+            Xh = float3(X.x, 0.0, X.z);
+            tryStep = live && wasGround && !jump && mv.x > 0.0 && length(Dh) > 1e-4 &&
+                length(Xh) < 0.9 * length(Dh);
+        }
+        else if (ph == CAST_STEP_UP)
+        {
+            up = mv.x * min(f, 1.0);
+            P1 = P + CHAR_UP * up;
+        }
+        else if (ph == CAST_STEP_ACROSS)
+        {
+            across = min(f, 1.0);
+            P2 = P1 + Dh * across;
+        }
+        else if (ph == CAST_STEP_DOWN)
+        {
+            if (tryStep)
+            {
+                // The stepped move, up + across + down, summed as displacements (P3 − P
+                // with P added and taken away again loses the low bits of each).
+                float3 Xs = Dh * across + CHAR_UP * (up - (up + skin) * min(f, 1.0));
+                bool landed = f < 1.0;
+                bool walkable = shared.w > 0.5;
+                if (landed && walkable && length(float3(Xs.x, 0.0, Xs.z)) > length(Xh) + 1e-4 && Xs.y > 1e-4)
+                {
+                    X = Xs;
+                    stepped = Xs.y;
+                    outFlags |= CO_STEPPED_UP;
+                }
+            }
+            tryStick = live && wasGround && !jump && mv.y > 0.0 && X.y <= 1e-4;
+            S = P + X;
+        }
+        else if (ph == CAST_STICK)
+        {
+            if (shared.w > 0.5)
+            {
+                X += shared.xyz;
+                outFlags |= CO_STUCK_TO_FLOOR;
+            }
+            Pn = P + X;
+        }
+        else
+            gK = fk;
+    }
     if (!live || lane != 0u) return;
 
     uint newState = GS_IN_AIR;
@@ -450,22 +586,15 @@ void char_move(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
     uint gBody = NO_INDEX;
     uint gCol = NO_INDEX;
     float3 gPoint = Pn - CHAR_UP * (hh + r);
-    if (gF <= 1.0 && gK != NO_INDEX)
+    if (gHit)
     {
-        float t; float3 nrm;
-        Collider cap = capsuleShape(r, hh);
-        if (shapeCastCollider(cap, Pn - gsMove[gK].xyz, float4(0, 0, 0, 1), -CHAR_UP, probe + skin, gsCand[gK], t, nrm))
-        {
-            // Walkability from the face under the contact, not an edge's
-            // tilted contact normal (stairs: no steep-ground flicker).
-            float3 contactN = nrm;
-            nrm = castSurfaceNormal(gsCand[gK], r, hh, Pn - gsMove[gK].xyz, -CHAR_UP, t, nrm);
-            gN = nrm;
-            gCol = gsCand[gK];
-            gBody = gColliders[gCol].body;
-            newState = nrm.y >= cosSlope ? GS_ON_GROUND : GS_ON_STEEP;
-            gPoint = Pn - CHAR_UP * (hh + r + max(t, 0.0));
-        }
+        // Walkability from the face under the contact, not an edge's
+        // tilted contact normal (stairs: no steep-ground flicker).
+        gN = gSurf;
+        gCol = candId(gK);
+        gBody = gColliders[gCol].body;
+        newState = gSurf.y >= cosSlope ? GS_ON_GROUND : GS_ON_STEEP;
+        gPoint = Pn - CHAR_UP * (hh + r + max(gT, 0.0));
     }
     // Overlapping planes from the ground's side count as ground too (a body
     // resting exactly at the skin, or pressed into it).
@@ -473,16 +602,16 @@ void char_move(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
     {
         for (uint k = 0u; k < nCand; k++)
         {
-            uint info = asuint(gsMove[k].w);
-            float4 pl = gsPlane[k];
-            float gapNow = pl.w + dot(pl.xyz, X - gsMove[k].xyz);
-            float3 sn = gsSurf[k].xyz;
+            uint info = asuint(candMove(k).w);
+            float4 pl = candPlane(k);
+            float gapNow = pl.w + dot(pl.xyz, X - candMove(k).xyz);
+            float3 sn = candSurf(k).xyz;
             // Only surfaces that face up support the character.
             if ((info & PI_VALID) == 0u || gapNow > probe || pl.y <= 0.1 || sn.y <= 0.1) continue;
             if (sn.y > gN.y || newState == GS_IN_AIR)
             {
                 gN = sn;
-                gCol = gsCand[k];
+                gCol = candId(k);
                 gBody = gColliders[gCol].body;
                 newState = sn.y >= cosSlope ? GS_ON_GROUND : GS_ON_STEEP;
             }
@@ -491,9 +620,9 @@ void char_move(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
     // Crushed: a dynamic body presses down into a grounded character.
     for (uint k = 0u; k < nCand; k++)
     {
-        uint info = asuint(gsMove[k].w);
-        if ((info & (PI_VALID | PI_DYNAMIC)) == (PI_VALID | PI_DYNAMIC) && gsPlane[k].y < -0.5 &&
-            gsPlane[k].w < -0.25 * r && newState == GS_ON_GROUND)
+        uint info = asuint(candMove(k).w);
+        if ((info & (PI_VALID | PI_DYNAMIC)) == (PI_VALID | PI_DYNAMIC) && candPlane(k).y < -0.5 &&
+            candPlane(k).w < -0.25 * r && newState == GS_ON_GROUND)
             outFlags |= CO_CRUSHED;
     }
     // Velocity for the next step: the move made (walls and ceilings stop it).

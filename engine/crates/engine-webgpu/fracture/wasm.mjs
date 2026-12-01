@@ -1,14 +1,28 @@
-// Thin typed layer over the shared Rust host logic (engine-fracture, built to
-// wasm by engine-fracture-wasm): GLB parsing, scene building, hull cooking and
-// the per-tick dispatch plan. The native Metal viewer runs the same Rust.
-// Build: see fracture/README.md (wasm-pack ... --out-dir ../engine-webgpu/generated/fracture-wasm).
-import init,{initSync,Asset,Scene,Plan,nearMissSettings,HullArena as RustArena,hullView as rustHullView,hullBase,samples,packSamples,packSampleJson,colliderWorldVertices,colliderWorldBounds,preloadDone,scaleBondSprings,Orbit,IndexedMesh,floorVertices} from '../generated/fracture-wasm/engine_fracture_wasm.js';
+// Thin typed layer over the shared Rust host logic (engine-fracture): GLB parsing, scene
+// building and hull cooking. In the browser these bindings are part of the World module
+// (engine-world-wasm links engine-fracture-wasm), so a scene goes to the World that steps
+// it (lab-world.mjs) without a copy; Node (the unit tests) loads engine-fracture-wasm
+// alone. The native Metal viewer runs the same Rust.
+// Build: see fracture/README.md (wasm-pack ... --out-dir ../engine-webgpu/generated/world-wasm).
+const node=!!globalThis.process?.versions?.node;
+const mod=node?await import('../generated/fracture-wasm/engine_fracture_wasm.js'):await import('../generated/world-wasm/engine_world_wasm.js');
+const {Asset,Scene,nearMissSettings,HullArena:RustArena,hullView:rustHullView,hullBase,samples,packSamples,packSampleJson,colliderWorldVertices,colliderWorldBounds,preloadDone,scaleBondSprings,Orbit,IndexedMesh,floorVertices}=mod;
+if(node){const {readFileSync}=await import('node:fs');mod.initSync({module:readFileSync(new URL('../generated/fracture-wasm/engine_fracture_wasm_bg.wasm',import.meta.url))})}
+// The build Broadside also loads: its Asyncify one where the browser has no JSPI (Safari).
+else{const {JSPI}=await import('./gpu-wait.mjs');await mod.default({module_or_path:new URL(`../generated/world-wasm/engine_world_wasm_bg${JSPI?'':'.asyncify'}.wasm`,import.meta.url)})}
+// The lab's runs on World (browser only: engine-world-wasm lab.rs, over engine-world's
+// `rubble::lab`): a run of the page's choices, each stress model's own fracture switches,
+// the default physics rate.
+export const LabRun=mod.LabRun;
+export const labFractureDefaults=bonds=>mod.labFractureDefaults?.(bonds)??null;
+export const labDefaultPhysicsHz=()=>mod.labDefaultPhysicsHz?.()??60;
+// Destruction approaches side by side (engine-world-wasm compare.rs, over engine-world's
+// `rubble::play::compare`): the catalogue, a scenario's scene pack, its lab def under an approach.
+export const compareCatalog=()=>mod.compareCatalog();
+export const comparePack=scenario=>mod.comparePack(scenario);
+export const compareDef=(scenario,approach)=>mod.compareDef(scenario,approach);
 
-const wasmUrl=new URL('../generated/fracture-wasm/engine_fracture_wasm_bg.wasm',import.meta.url);
-if(globalThis.process?.versions?.node){const {readFileSync}=await import('node:fs');initSync({module:readFileSync(wasmUrl)})}
-else await init({module_or_path:wasmUrl});
-
-export {Plan,nearMissSettings,hullBase,preloadDone,scaleBondSprings,Orbit,IndexedMesh,floorVertices,packSampleJson};
+export {nearMissSettings,hullBase,preloadDone,scaleBondSprings,Orbit,IndexedMesh,floorVertices,packSampleJson};
 export const SAMPLES=samples();
 // Scene packs built in Rust (the Wrecking Yard): {key, group, menu, label}; packSampleJson(key) is the pack.
 export const PACK_SAMPLES=packSamples();
@@ -45,6 +59,11 @@ export function sceneHandle(scene){
 export const buildScene=(asset,level,{maxHullVertices}={})=>sceneObject(Scene.fromAsset(asset.handle,level,maxHullVertices));
 export const buildCuboidHouse=({colliders='box',pitchDeg}={})=>sceneObject(Scene.cuboidHouse(colliders==='hull',pitchDeg));
 export const buildPackScene=bytes=>sceneObject(Scene.fromPack(new Uint8Array(bytes)));
+// The glass tower and its pavilion (engine-fracture glass_tower.rs) as scene-pack bytes.
+export const glassTowerPack=()=>Scene.glassTowerPack();
+// The district scenes (engine-fracture district.rs): their list, and one as a pack's bytes.
+export const districtScenes=()=>JSON.parse(Scene.districtScenes());
+export const districtPack=key=>Scene.districtPack(key);
 export const buildPairScene=({a='box',b='box',count=4096}={})=>sceneObject(Scene.pairs(a,b,count));
 // Copies of one house: {columns, rows} grid/row, {suburb:true}, or null.
 export const layoutScene=(one,layout,procedural=false)=>sceneObject(sceneHandle(one).layout(layout??null,procedural));

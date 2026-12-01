@@ -3,9 +3,10 @@
 A local, dependency-free browser demo importing **one self-contained GLB** with
 `SHARDWRIGHT_fracture` v1. Shardwright does the slow fracture/hull cooking offline.
 The lab reads baked meshes, convex hulls, full mass/inertia tensors, bonds,
-hierarchy, and the resolved physical material library. Reading, scene building
-and the per-tick host plan run in Rust compiled to wasm (no fracture bake runs
-in the browser); the same Rust runs every scene natively on Metal
+hierarchy, and the resolved physical material library. Reading and scene building
+run in Rust compiled to wasm (no fracture bake runs in the browser), and the physics
+is rubble's `World` (`engine-world`, through `engine-world-wasm`): the host native and
+Unreal run. The same scene code runs every scene natively on Metal
 ([`fracture_viewer`](../../../README.md#native-fracture-viewer-macos--metal)).
 GPU shader compilation is a separate startup cost.
 
@@ -22,6 +23,9 @@ export RUSTUP_TOOLCHAIN=stable
 export WGPU_BACKEND=vulkan
 export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json
 cargo run --manifest-path engine/Cargo.toml -p engine-webgpu --bin wgsl_export
+wasm-pack build engine/crates/engine-world-wasm --release --target web \
+  --out-dir ../engine-webgpu/generated/world-wasm --no-typescript
+# The unit tests (Node) load the scene bindings alone:
 wasm-pack build engine/crates/engine-fracture-wasm --release --target web \
   --out-dir ../engine-webgpu/generated/fracture-wasm --no-typescript
 python3 -m http.server 8777 --bind 127.0.0.1 --directory engine/crates/engine-webgpu
@@ -29,7 +33,7 @@ python3 -m http.server 8777 --bind 127.0.0.1 --directory engine/crates/engine-we
 
 Open <http://127.0.0.1:8777/fracture/> in a WebGPU-enabled browser. Generated WGSL
 and wasm are ignored by git, so rerun the export after checkout or shader changes,
-and the `wasm-pack` build after changes to `engine-fracture`. `wasm-pack` comes
+and the `wasm-pack` builds after changes to `engine-fracture` or `engine-world`. `wasm-pack` comes
 from `web/`'s devDependencies (`npm --prefix web ci`) or `cargo install wasm-pack`.
 
 **Reference rigs.** `packs/` holds blast-stress-solver's crush-wall and reference
@@ -48,28 +52,32 @@ Each piece of logic has one source, used by both hosts:
 | GLB / FRAC reader, metadata | `engine-fracture` `asset.rs` | wasm `Asset` | direct |
 | Scene building: levels, compound hulls, bonds, rows/grids/suburbs, roads, cuboid house, Scene menu | `engine-fracture` `scene.rs`, `cuboid.rs`, `bonds.rs`, `samples.rs` | wasm `Scene` | direct |
 | Hull cooking and the hull arena (ABI v2) | `engine-schema` `convex.rs` | wasm `HullArena` | direct |
-| Per-tick host plan: buffer sizes, host words, step state, ordered dispatches | `engine-fracture` `plan.rs` | `simulation.mjs` replays it | `engine-viewer` `sim.rs` replays it |
+| The physics host: bodies, destructibles, the step | `engine-world` `World` (bond modes: `StrengthModel::Bonds`; the threshold mode: `StrengthModel::Threshold`), the lab's scenes placed by `engine-world-wasm` `lab.rs` | wasm `WebWorld` (`lab-world.mjs`, `lab-sim.mjs`) | `engine-viewer` `sim.rs` replays the lab plan (`engine-fracture` `plan.rs`) |
 | Physics kernels | `slang/kernels/*.slang` (`ENGINE_WGSL` layout) | WGSL (`wgsl_export`) | MSL (`engine-viewer` `build.rs`, from the plan's entry list) |
 | Camera (orbit, first-person walk and fly), shot rays, floor, indexed mesh | `engine-fracture` `view.rs` | wasm `Orbit`, `camera-input.mjs` | direct (orbit) |
 | Draw shader | `slang/render/fracture_draw.slang` | WGSL (`wgsl_export`) | MSL |
 
-`engine-fracture-wasm` is the wasm-bindgen surface; `wasm.mjs` loads it and adapts
-types. `Planner` emits each tick as flat command words: a copy (from the tick's host
-upload or between buffers), a direct dispatch (kernel, workgroups, pass-uniform
-slot), an indirect dispatch (kernel, argument slot, pass slot) or a phase marker
-(profiling and frame-slicing boundaries). The hosts only create buffers and
-pipelines, replay commands, read counters back into the plan, and draw. The JS
-left is GPU I/O, the page and input. On a recording mock device the
-replayed commands are byte-identical to the former JS host's, uploads included.
+`engine-fracture-wasm` is the scene's wasm-bindgen surface. In the browser it is linked
+into `engine-world-wasm`, so a scene built in Rust goes to the World that steps it without
+a copy; `wasm.mjs` loads it and adapts types (Node, for the unit tests, loads
+`engine-fracture-wasm` alone). The page builds a scene, turns it into a destructible asset
+(`LabAsset`: `DestructibleAssetDesc::from_scene`, or the stress import for the threshold
+mode), places it in a `World` on one shared device (`labPlace`: the ground, the
+destructible, the parked shots) and steps the world from its frame loop without waiting
+(`World::can_step_without_waiting`). The bond modes draw from the world's body and joint
+buffers in place (scene body *i* is world slot *i*); the threshold mode's chunks move
+between bodies as they split, so it draws them from poses made each frame from the polled
+frames (`labPoses`). The JS left is the page, input and drawing.
 
-**Deterministic parity shot.** Both hosts can run the same scene, deterministic
-budget, shot and tick count:
+**Parity shot.** Both hosts can run the same scene, shot and tick count (the Metal viewer
+replays the lab plan with a deterministic budget; the browser runs World's plan, which
+has no such budget, so counts differ as the plans do; the table is the old JS host's):
 
 ```sh
 cargo run -p engine-viewer --release --example fracture_compare -- arch 0 240
 ```
 ```js
-(await import('./parity.mjs')).parityShot(__FRACTURE_DEMO__.device,{scene:'arch',level:0,ticks:240})
+(await import('./parity.mjs')).parityShot(null,{scene:'arch',level:0,ticks:240})
 ```
 
 Measured on an M3 Max after 240 ticks:
@@ -165,17 +173,10 @@ and 79-86 ticks/s with a frame rendered every tick; 19 of 49 houses collapse by
 20 s and up to ~20k pieces are awake. The hull grid of the same layout runs at
 ~33 ticks/s.
 
-**Overlap physics ticks** (checkbox, opt-in) stops waiting for each tick's
-counter readback: up to three ticks are queued ahead of the GPU and counters
-are read in the background. The GPU runs the same ticks in the same order;
-only host-side uses of the counters lag a tick or two (HUD, overflow report,
-colour-slot estimate, few-awake solver choice, the all-asleep skip, which now
-applies only when the counters describe the latest tick). On the cuboid grid
-after the shot, 1 tick per call goes from 100 ticks/s waiting to 274
-overlapped; the hull grid, GPU-bound at ~28 ms per tick, goes from 28.9 to
-30.2. In lockstep, overlapped and waiting runs stay bit-identical until the
-engine's own run-to-run nondeterminism appears (two plain runs of the cuboid
-grid diverge at tick ~296).
+World steps whole ticks and never waits: each frame takes the ticks that fell due while
+a readback slot is free (at most 4), the rest stay due for the next frame, and counters
+arrive a frame or two later. The old JS host's **Overlap physics ticks** checkbox and
+its slicing of heavy ticks across frames are gone with it.
 
 ### Scene menu
 
@@ -972,30 +973,73 @@ traffic stands still for a second in both stress modes before the hit (`tests/ve
 ### Fractured towers · 2×2 city block (CCD showcase)
 
 Under Vibe City presets when the generated packs are present. Four copies of
-`fracturedTower` (14,844 pieces) with their breakable welds at 0.2× strength
-and the pack's 1 m, 30 t ball; the scene sets Bonds to breakable D6, Ball
-speed to 16× and CCD balls on. **Fire the volley** fires the scripted 24 shots
-(`engine-fracture/src/towers.rs`, the same as the Metal viewer's `fracture_viewer
-towers --volley`): eight raking shots at 20–45° off a face that clip a tower and
-carry on into the next, then sixteen at the lower floors until the towers fall
-into each other. Ball trails show every ball's path (cyan with CCD, red
-without); untick CCD balls and fire again to see plain balls pass through
-walls. See engine/docs/ccd.md, "The towers showcase".
+`fracturedTower` (14,844 pieces), the city's parked cars and pedestrians in the streets,
+and the block's 1 m, 30 t ball, under whichever bond model the panel has. Selecting the
+scene changes no setting: **Use the scene's suggested settings** applies the ones it was
+tuned with (breakable D6 at 0.2× strength, CCD balls at 16× speed) and reloads. **Fire the
+volley** queues the scripted 24 shots on World (`engine-fracture/src/towers.rs`, the same as
+the Metal viewer's `fracture_viewer towers --volley`): eight raking shots at 20–45° off a
+face that clip a tower and carry on into the next, then sixteen at the lower floors until
+the towers fall into each other. **Topple** and **Meteor strike** queue theirs the same way.
+Ball trails show every ball's path (cyan with CCD, red without). See engine/docs/ccd.md,
+"The towers showcase".
 
 ### Bond modes
 
-The **Bonds** menu picks how the baked bonds hold the fragments, on the same asset,
-level, camera and shot rule, so the three can be compared:
+Every run is one rubble `World` and this page's renderer, through the lab API every host
+calls (engine-world `rubble::lab`, engine/docs/lab-world-plan.md): the scene, the bond
+model, the settings and the actions are independent choices, and any scene runs under any
+bond model. A combination that cannot work fails with its reason in the status line. The
+page wires its controls to that API and draws what it reports.
 
-| Mode | What holds the fragments | Where it runs |
-|---|---|---|
-| **None** (default) | Nothing: pieces start asleep and wake when hit | rubble (this page's WGSL host) |
-| **Breakable D6 joints** | Each bond a breakable AVBD weld (below) | rubble (this page's WGSL host) |
-| **Stress solver** | The GPU stress solver's bonds (`engine/stress-oracle`, profile `blast_parity`): rubble steps the bodies, its contacts load the bond graph, and a quasi-static stress cascade breaks bonds and splits fragments on the GPU | Rust on wasm with its own WebGPU device and canvas (`stress-oracle/crates/stress-web`) |
-| **Stress solver · simple threshold (v0)** | The same pipeline with no stress solve (profile `threshold`), forward only. A strike is predicted before rubble steps (its Hertz force against each bond's strength × area) and its island split first. After each step, a contact force beyond a bond's capacity breaks it. The breaks split fragments into new bodies on the GPU, exactly as the stress solver's do | As **Stress solver** |
-| **Learned impact** | **Compute only** — lean MGN-T forward (H=48, P=64, ~139k random weights) on the house-1story pack graph. Does not break bonds or drive rubble; the HUD shows **ms/forward** so browser WebGPU latency can be compared to the native Metal M0 finding | This page's WebGPU device; Slang → WGSL (`slang/kernels/learned_impact.slang` → `generated/wgsl/learned_impact.wgsl`) |
+| Mode | What holds the fragments |
+|---|---|
+| **None** (default) | Nothing: pieces start asleep and wake when hit (`LabBonds::None`) |
+| **Breakable D6 joints** | Each bond a breakable AVBD weld, settled under self-weight first (`StrengthModel::Bonds`; below) |
+| **Stress · simple threshold** | `StrengthModel::Threshold` on World's GPU fracture: a contact force beyond a bond's capacity breaks it; a predicted strike's Hertz force against each bond's strength × area; breaks split fragments into new bodies on the GPU |
+| **Stress · load path** | `StrengthModel::LoadPath`: gravity and the contacts' forces and moments carried through the bond graph (warm-started relaxation sweeps a step), each bond checked against its tension, shear, compression and bending strengths. A weight on a cantilever breaks its root, not where it rests |
+| **Stress · local impact** | `StrengthModel::ImpactLocal`: an analytic local impact model for strikes: Hertz contact, a ballistic limit from crushing and plug shear, back-face spall, strain-rate strength |
+| **Stress · vibe-land's GPU stress solver** | `StrengthModel::BlastGpu`: Blast's bond-impulse solve decides the bonds each step (gravity, the contact forces and the centrifugal load in) |
+| **Learned impact** | **Compute only**: a lean MGN-T forward on the house-1story pack graph, timed on this page's WebGPU; the pieces are loose on World |
+| **blast_parity · a separate engine** | The stress oracle's quasi-static stress cascade (profile `blast_parity`) on its own engine, canvas and HUD (`stress-oracle/crates/stress-web`): it waits on the GPU every frame, so it cannot run in World yet. One structure |
 
-**Browser support (stress modes).** The two stress-solver modes wait on the GPU from Rust.
+The stress models share one fracture per world, so a GLB's layout, the cuboid houses' grid
+and the tower block's four copies all break, each copy at its own offset in the tables.
+
+**Strike prediction (stress models).** The checkbox beside **Bonds**. On, each shot's strike
+is predicted at the end of the frame before it reaches a structure, and the bonds the strike
+breaks are broken before rubble steps, so the shot meets the pieces and carries on through
+(forward only, no re-simulation). Which bonds break is the strike model's call, not the
+stress solve's:
+- `threshold`, `load_path` and the blast_parity solver: the Hertz force's share against each
+  bond's tensile capacity;
+- `local impact`: its ballistic limit and plug cone.
+
+Off, rubble meets the whole structure first and the shot rebounds, whatever breaks after.
+Each model starts at its own setting (`rubble::lab::fracture_defaults`): off for the load
+path, whose in-step contact fracture takes the strikes, on for the others. Switching it
+reloads the scene.
+`stress-rubble/tests/strike_through.rs` checks both on the cuboid house.
+
+**In-step contact fracture (stress models).** The checkbox beside **Strike prediction**;
+on by default in **load path**, available in every stress model, and it reloads the scene. Within rubble's step, after its contacts are
+made and before it solves them, rubble's own contacts are the strikes: a contact closing on a
+structure faster than 5 m/s is judged by the mode's own stress solver:
+- **threshold**: a bond breaks when its share of the strike's Hertz force beats its tensile
+  capacity;
+- **load path**: the strike's load is solved through the structure and each bond breaks by
+  its own strengths (an upper-bound load: it breaks more than the explicit reference does,
+  see `engine/docs/stress-threshold-gpu.md`);
+- **local impact**: the analytic outcome (bounce, crater, spall, perforation), the ball's
+  momentum with it.
+
+What breaks splits before the step solves, so the ball meets the pieces; or nothing breaks
+and the ball is stopped. With it on, strikes are not also predicted at the end of a frame
+(Strike prediction off).
+
+`stress-rubble/tests/contact_fracture.rs` checks it.
+
+**Browser support (stress modes).** The stress-solver modes wait on the GPU from Rust.
 Chrome and Edge 137+ suspend the wasm stack there with WebAssembly JavaScript Promise
 Integration (JSPI). Other WebGPU browsers (Safari, including iPhone) load an Asyncify build of
 the same Rust (`stress_web_bg.asyncify.wasm`), whose stack the page unwinds and rewinds
@@ -1022,16 +1066,15 @@ same order, `engine-fracture` `tests/bond_lines.rs`), and the draw reads that jo
 flag (`fracture_draw.slang`). With **None** there are no joints, so a line hides once its
 pieces part. The stress modes draw their own (see Stress solver, View options).
 
-**Physics rate.** The **Physics** menu sets the simulated frames per second and reloads
-the level:
-- **Auto** keeps each mode's own rate: 120 Hz for rubble's modes, 60 Hz for the stress
-  solver.
-- **60 Hz** and **120 Hz** force the rate (rubble's `params.dt`, or the stress scene's
-  `sim.frame_dt`).
+**Physics rate.** The **Physics** menu sets the simulated steps per second, one explicit
+rate for every bond model (60 Hz by default, `rubble::lab::DEFAULT_PHYSICS_HZ`; 120 Hz
+selectable), and reloads the level. No model picks its own, so models are compared at the
+same rate. Breakable D6 joints were tuned at 120 Hz.
 
-Breakable D6 joints are tuned for 120 Hz. In the stress modes, each animation frame catches
-up on up to 0.1 s of simulated time. Before, it caught up on at most two physics frames, so
-a 60 Hz display running a 120 Hz simulation dropped time even when a frame took 3 ms.
+**HUD.** The GPU time of a physics step is World's (`LabStats`: the whole tick, the rigid
+step and the fracture, from marker passes over the buffers the tick writes, so a browser
+orders them after its work), with what it allows (steps a second, the share of each second
+real time takes); the draw's GPU time and the frame rate are the page's.
 
 **Ground bonds (stress modes).** A Shardwright piece bonded to the world (the door frame,
 the fence posts, the walls' bottom courses) is held by a breakable bond to a thin fixed
@@ -1335,15 +1378,12 @@ no source sidecars or runtime bake are required.
   `engine-schema`'s cooker (`hull-golden.json` pins its bytes). Each compound child
   is recentred on its own bounds and placed by the collider's local position. CPU
   work is decoding/conversion, not hull generation.
-- `simulation.mjs`: replays the plan (`engine-fracture/src/plan.rs`), which
-  schedules Rubble's **core** Slang AVBD kernels with
-  persistent hot/cold contacts, the hierarchical size-level broadphase, the convex
-  narrowphase (`convex_classify` / `convex_sat_small|large` / `convex_manifold`),
-  the block CSR scan, stable colour tiles, degree-aware primal lanes and sized
-  sleep work — the same schedule as `engine-webgpu/src/gpu.rs`. Rendering reads
-  GPU body poses directly. Batches contain 1–4 ticks with one counter readback per
-  batch; rendering is submitted before awaiting that readback. Slow ticks reduce
-  the batch size, and fully sleeping scenes skip GPU physics.
+- `lab-world.mjs` / `lab-sim.mjs`: the scene on rubble's `World` (`engine-world-wasm`
+  `lab.rs`), which schedules Rubble's **core** Slang AVBD kernels with persistent
+  contacts, the hierarchical broadphase and the convex narrowphase
+  (`engine-webgpu/src/gpu.rs`, the plan every host runs). Rendering reads the world's
+  body poses directly. Each frame steps the ticks a free readback slot allows; a world
+  with nothing awake skips the step.
 - Convex collision lives in the core library (`slang/physics/convex.slang`,
   `slang/kernels/convex_step.slang`); see
   [`engine/docs/convex-hulls.md`](../../../docs/convex-hulls.md). The former
@@ -1396,10 +1436,9 @@ or pair-truncating chain shortcut. Storage capacities still report overflow.
 
 The target remains **10,000+ active rigid bodies**. Correctness at that count does
 not imply a 120 TPS performance guarantee. Use the scale regression below and
-record hardware, active counts, candidates, contacts and timings. The optional
-`simulation.profileStep()` reports GPU timestamp phases when supported; ordinary
-HUD timings include queue/readback waits. Projectiles still use discrete collision,
-not CCD. Bonds remain inspection metadata rather than stress constraints.
+record hardware, active counts, candidates, contacts and timings. `?gputime=phases`
+makes World time each phase of the step (`simulation.gpuTime.segments`); the HUD shows
+the step's GPU time when the browser has timestamp queries.
 
 The Gauss-map/contact-selection port is based on three-avbd at `2bb1a318`;
 its MIT copyright/license is preserved in `engine/slang/THIRD_PARTY_LICENSES.txt`.
@@ -1407,20 +1446,21 @@ its MIT copyright/license is preserved in `engine/slang/THIRD_PARTY_LICENSES.txt
 ## Headless physics benchmark
 
 Physics only: no canvas and no renderer, with WebGPU on the real GPU in
-headless Chrome. It prints JSON with ms/tick (ticks queued back to back),
-the counters, and per-kernel GPU times.
+headless Chrome, on rubble's World. It prints JSON with ms/tick (ticks pipelined
+back to back), the counters, and World's per-phase GPU times of the last tick.
 
 ```sh
 nvm use
 node engine/crates/engine-webgpu/fracture/headless.mjs grid warm=420 measure=120
-node engine/crates/engine-webgpu/fracture/headless.mjs cuboidGrid budget='{"deterministic":true}' trace=60
+node engine/crates/engine-webgpu/fracture/headless.mjs cuboidGrid trace=60
 ```
 
 - Scenes: `grid`, `suburb`, `house`, `cuboidGrid`, `cuboids`.
-- `shot=none` skips the row shot. `profile=0` skips the kernel timings.
-- `budget` is merged into the scene capacity. Use
-  `{"deterministic":true}` for run-to-run identical results, so two shader
-  builds can be compared tick for tick.
+- `shot=none` skips the row shot. `profile=0` times the whole step only.
+- `budget` is merged into the scene capacity (its contact and candidate budgets size
+  the World). The lab plan's deterministic budget, its kernel profile and the sleep
+  diagnostics (`sleepdiag`, `sleeptrace`, `wakewatch`, `sleepwatch`, `lockstep`,
+  `timeline`) went with the JavaScript host.
 - `CHROME=` picks the browser (default: Google Chrome).
 - `bonds=1` uses the lab's breakable bonds. `columns=`/`rows=` change the
   grid layout.
@@ -1437,8 +1477,9 @@ node --test engine/crates/engine-webgpu/fracture/*.test.mjs
 cargo test --manifest-path engine/Cargo.toml -p engine-oracles --test convex_slang_cpu
 ```
 
-`simulation.test.mjs` drives the browser host with a mock WebGPU device against
-the exported WGSL (no GPU). The node tests run the lab's wasm path (build it
+`lab-sim.test.mjs` drives the page's World bookkeeping with a mock World (no GPU);
+the World side is tested in Rust (`cargo test -p engine-world`, and
+`-p engine-world-wasm --test lab`). The node tests run the lab's wasm path (build it
 first, see *Run*); the scene, bond, hull and cuboid-house logic is tested in Rust:
 
 ```sh

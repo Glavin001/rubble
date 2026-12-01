@@ -85,8 +85,8 @@ const director=createDirector({
  resume(){held=false;last=0;credit=0;running=true;$('run').textContent='Pause'},
  reload:()=>open(key,false),
  aim:(u,v)=>renderer.aimAt(u,v),
- // The draw's colour modes (0 materials, 1 sleep state, 2 bodies); a take's untinted materials are 0.
- setView({color}={}){if(color!==undefined&&renderer)renderer.colorMode=color===3?0:color},
+ // The draw's colour modes (0 materials, 1 sleep state, 2 bodies); a take's untinted materials (4) are 0.
+ setView({color}={}){if(color!==undefined&&renderer)renderer.colorMode=color===4?0:color},
  shotSettings:()=>({mass:0,speed:0}),applyShotSettings(){},
  stats(){const s=stats();return `${s.bodies} pieces · ${s.brokenBonds} bonds broken · ${s.contacts} contacts · ${s.simSeconds.toFixed(2)} s`},
  async fullFrame(on){const was=document.body.classList.contains('collapsed');document.body.classList.toggle('collapsed',on);await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));return was},

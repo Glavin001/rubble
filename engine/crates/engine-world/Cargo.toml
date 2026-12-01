@@ -14,12 +14,17 @@ engine-webgpu.workspace = true
 engine-terrain.workspace = true
 engine-vehicle.workspace = true
 engine-softbody.workspace = true
+# The raycast wheels' records in the solver's misc buffer (the derby's poses).
+engine-exec.workspace = true
 engine-fracture.workspace = true
 engine-gpu-wait.workspace = true
 wgpu.workspace = true
 glam.workspace = true
+web-time.workspace = true
 bytemuck.workspace = true
 anyhow.workspace = true
+serde.workspace = true
+ts-rs.workspace = true
 serde_json = { workspace = true, optional = true }
 # The fracture lab's stress-solver modes (`StrengthModel::Threshold`): the stress
 # oracle's GPU fracture and contact ingest on the world's device, its scene import
@@ -27,6 +32,13 @@ serde_json = { workspace = true, optional = true }
 stress-gpu = { path = "../../stress-oracle/crates/stress-gpu", optional = true }
 stress-ref = { path = "../../stress-oracle/crates/stress-ref", optional = true }
 stress-rubble = { path = "../../stress-oracle/crates/stress-rubble", default-features = false, features = ["gpu"], optional = true }
+
+# The rigid benchmark scenes (`play::rigid`): engine-scenes' generators, host only (no
+# Metal world).
+engine-scenes = { path = "../engine-scenes", default-features = false }
+
+[dev-dependencies]
+engine-softbody-authoring.workspace = true
 
 [features]
 default = ["stress"]
@@ -37,10 +49,3 @@ reactions-crush = ["stress"]
 reactions-blast = ["stress"]
 reactions-support = ["stress"]
 
-[[example]]
-name = "destruction_reactions"
-required-features = ["stress"]
-
-[[example]]
-name = "reaction_replay"
-required-features = ["stress"]

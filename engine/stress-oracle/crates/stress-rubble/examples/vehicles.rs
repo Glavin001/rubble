@@ -100,7 +100,7 @@ fn main() {
             if std::env::var("STRESS_STRIKE_TRACE").is_ok() {
                 let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
                 let body = w.fracture.chunk_bodies(&gpu);
-                let (rec, words) = w.fracture.strike_records(&gpu);
+                let (rec, words) = w.fracture.strike_frames(&gpu);
                 let b = body[100] as usize;
                 println!("frame {}: building slot {b}: {:?} words {:?}", w.frame, rec[b], words[b]);
             }

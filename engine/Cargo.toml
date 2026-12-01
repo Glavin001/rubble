@@ -1,6 +1,11 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/engine-kernel-manifest",
+    "crates/engine-softbody-authoring",
+    "crates/engine-softbody-lab",
+    "crates/engine-world-lab",
+    "crates/engine-webgpu-lab",
     "crates/engine-schema",
     "crates/engine-exec",
     "crates/engine-metal",
@@ -20,6 +25,11 @@ members = [
     "crates/engine-world",
     "crates/engine-world-wasm",
     "crates/engine-ffi",
+    "crates/engine-vehiclegen",
+    "crates/engine-vehiclegen-wasm",
+    "crates/engine-vehiclerig-wasm",
+    "crates/engine-world-wasm",
+    "experiments/gpu-floor",
 ]
 # The stress oracle is its own workspace (wgpu 30); engine-fracture depends on its crates by path.
 exclude = ["stress-oracle"]
@@ -36,6 +46,7 @@ bytemuck = { version = "1", features = ["derive"] }
 glam = { version = "0.29", features = ["bytemuck"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+ts-rs = { version = "12", features = ["serde-json-impl", "no-serde-warnings"] }
 thiserror = "2"
 anyhow = "1"
 metal = "0.31"
@@ -47,6 +58,7 @@ pollster = "1"
 winit = "0.30"
 env_logger = "0.11"
 log = "0.4"
+engine-kernel-manifest = { path = "crates/engine-kernel-manifest" }
 engine-schema = { path = "crates/engine-schema" }
 engine-exec = { path = "crates/engine-exec" }
 engine-slang-build = { path = "crates/engine-slang-build" }
@@ -56,10 +68,23 @@ engine-oracles = { path = "crates/engine-oracles" }
 engine-fracture = { path = "crates/engine-fracture" }
 engine-vehicle = { path = "crates/engine-vehicle" }
 engine-softbody = { path = "crates/engine-softbody" }
+engine-softbody-authoring = { path = "crates/engine-softbody-authoring" }
 engine-terrain = { path = "crates/engine-terrain" }
+engine-vehiclegen = { path = "crates/engine-vehiclegen" }
 engine-webgpu = { path = "crates/engine-webgpu" }
 
 [profile.release]
 lto = "thin"
 codegen-units = 1
 strip = "debuginfo"
+
+# The fast loop's profile (`cargo build --profile fast`, `tools/explicit-2khz/fast-check.sh`):
+# release code generation without link-time optimisation, in parallel units and
+# incrementally, so that a rebuild after an edit links in seconds. The same optimisation
+# level, so the CPU reference's arithmetic is the release build's; what ships and what
+# the final checks run is `release`.
+[profile.fast]
+inherits = "release"
+lto = "off"
+codegen-units = 16
+incremental = true

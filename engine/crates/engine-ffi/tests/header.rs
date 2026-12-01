@@ -7,9 +7,12 @@ fn committed_header_is_current() {
     if std::env::var("RUBBLE_FFI_BLESS").is_ok() {
         std::fs::write(path, &generated).unwrap();
     }
-    let committed = std::fs::read_to_string(path).unwrap_or_default();
+    // A Windows checkout may have CRLF line endings; compare the text.
+    let committed = std::fs::read_to_string(path)
+        .unwrap_or_default()
+        .replace("\r\n", "\n");
     assert!(
-        committed == generated,
+        committed == generated.replace("\r\n", "\n"),
         "include/rubble.h is stale: run `RUBBLE_FFI_BLESS=1 cargo test -p engine-ffi --test header`"
     );
 }
@@ -33,4 +36,17 @@ fn every_export_is_in_the_header() {
         })
         .collect();
     assert!(missing.is_empty(), "not in rubble.h: {missing:?}");
+}
+
+/// Every scene operation (`rubble::play::api::HOST_API`) has its C function in the header,
+/// by the name the list gives, as the web module has its method.
+#[test]
+fn every_scene_operation_is_in_the_header() {
+    let header = include_str!("../include/rubble.h");
+    let missing: Vec<&str> = rubble::play::api::HOST_API
+        .iter()
+        .map(|op| op.c)
+        .filter(|c| !header.contains(&format!(" {c}(")))
+        .collect();
+    assert!(missing.is_empty(), "scene operations missing from rubble.h: {missing:?}");
 }

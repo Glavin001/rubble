@@ -1,337 +1,67 @@
-use anyhow::Result;
-use engine_slang_build::{compile, compile_with_defines, find_slangc, par_map, SlangTarget};
+use anyhow::{Context, Result};
+use engine_slang_build::{compile, compile_entries_to, compile_many, compile_with_defines, find_slangc, par_map, Compile, SlangTarget};
 use std::env;
 use std::path::{Path, PathBuf};
 
-/// Same world_step entries as `engine-metal`, minus `broadphase_grid` (thin wrapper;
-/// slangc SIGSEGV on SPIR-V — runtime aliases to `broadphase_query`).
-const WORLD_ENTRIES: &[&str] = &[
-    "solve_primal_sparse",
-    "solve_primal_sparse_compact",
-    "solve_primal_sparse_persistent",
-    "narrowphase_copy_persistent",
-    "narrowphase_defer_copy_persistent",
-    "narrowphase_fresh_copy_persistent",
-    "csr_degree_contacts_persistent",
-    "persist_list_copy_persistent",
-    "write_work_args_copy_persistent",
-    "csr_scatter_contacts_persistent",
-    "persist_contacts_copy_persistent",
-    "apply_commands",
-    "apply_commands_persistent",
-    "narrowphase_persistent",
-    "contact_hash_insert_persistent",
-    "contact_hash_insert_manifolds_persistent",
-    "persist_contacts_persistent",
-    "persist_manifolds_persistent",
-    "pack_solver_pairs_persistent",
-    "solve_primal_color_persistent",
-    "solve_primal_one_persistent",
-    "solve_dual_persistent",
-    "predict_bodies",
-    "build_aabbs",
-    "joint_hash_clear",
-    "joint_hash_insert",
-    "broadphase_clear",
-    "broadphase_insert",
-    "broadphase_query",
-    "broadphase_query_awake",
-    "broadphase_query_finer",
-    "write_finer_args",
-    "write_moved_args",
-    "list_awake_colliders",
-    "write_awake_collider_args",
-    "rest_clear",
-    "rest_insert",
-    "rest_publish",
-    "broadphase_insert_awake",
-    "broadphase_clear_awake",
-    "narrowphase",
-    "update_refs",
-    "contact_hash_clear",
-    "contact_hash_insert",
-    "contact_hash_insert_manifolds",
-    "persist_contacts",
-    "persist_manifolds",
-    "persist_manifolds_compact",
-    "warmstart_joints",
-    "bond_wake",
-    "build_awake_list",
-    "csr_clear",
-    "csr_degree_contacts",
-    "csr_degree_joints",
-    "csr_prefix",
-    "csr_prefix_blocks",
-    "csr_prefix_block_sums",
-    "csr_prefix_add",
-    "csr_prefix_init",
-    "csr_prefix_scan",
-    "csr_prefix_swap",
-    "csr_prefix_finalize",
-    "csr_scatter_contacts",
-    "csr_scatter_joints",
-    "csr_sort",
-    "csr_sort_append",
-    "color_bodies",
-    "color_bodies_local",
-    "color_bodies_tail",
-    "carry_rest_pairs",
-    "init_colors",
-    "pack_color_lists",
-    "count_color_tiles",
-    "prefix_color_tiles",
-    "prefix_color_tiles_parallel",
-    "scatter_color_tiles",
-    "write_color_args",
-    "write_work_args",
-    "write_sleep_args",
-    "clear_solver_contacts",
-    "pack_solver_contacts",
-    "solve_primal_color_compact",
-    "solve_primal_one_compact",
-    "solve_dual_compact",
-    "solve_primal_color",
-    "solve_primal_one",
-    "solve_dual",
-    "sleep_island_gate",
-    "sleep_island_commit",
-    "record_stab_velocity",
-    "extract_velocity_sleep",
-    "recompute_inertia",
-    // Continuous collision and step-start impulses (ccd_step.slang).
-    "apply_impulses",
-    "ccd_register",
-    "broadphase_fast",
-    "ccd_toi",
-    "ccd_pick",
-    "ccd_wake",
-    "ccd_mark",
-    "ccd_respond",
-    "ccd_respond_apply",
-    "ccd_trust",
-    "ccd_unhold",
-    "ccd_validate",
-    "ccd_clamp",
-    "ccd_emit",
-    "ccd_emit_persistent",
-    "ccd_emit_copy_persistent",
-    "record_color_degrees",
-    "reuse_all_manifolds",
-    "reuse_all_manifolds_persistent",
-    "convex_classify",
-    "convex_classify_persistent",
-    "convex_bucket",
-    "convex_write_args",
-    "convex_sat_small",
-    "convex_sat_large",
-    "convex_manifold",
-    "convex_manifold_persistent",
-    // Vehicle controller (slang/kernels/vehicle_step.slang).
-    "vehicle_input",
-    "wheel_query",
-    "vehicle_link",
-    "vehicle_prepare",
-    "vehicle_iterate",
-    "vehicle_loads",
-    "vehicle_loads_persistent",
-    "vehicle_post",
-    "raycast_batch",
-    "wheel_soil",
-    "wheel_soil_press",
-    // Characters, in-step queries, projectiles (slang/kernels/character_step.slang).
-    "char_move",
-    "char_post",
-    "query_batch",
-    "projectile_step",
-    // Soft bodies (slang/kernels/soft_step.slang).
-    "soft_wake",
-    "soft_begin",
-    "soft_bounds",
-    "soft_tri_planes",
-    "soft_pairs",
-    "soft_velocity",
-    "soft_contact_lists",
-    "soft_collide_nodes",
-    "soft_collide_tris",
-    "soft_primal",
-    "soft_primal_fused",
-    "soft_primal_bodies",
-    "soft_chebyshev",
-    "soft_mode",
-    "soft_dual",
-    "soft_plastic",
-    "soft_break_groups",
-    "soft_sleep",
-    // Render poses for hosts (slang/kernels/pose_pack.slang).
-    "pose_pack",
-    // Directed debris (slang/kernels/guide_step.slang).
-    "guide_scan",
-    "guide_select",
-    "guide_rank",
-    "guide_plan",
-    "guide_commit",
-    // Deformable terrain MPM (slang/kernels/terrain_mpm.slang).
-    "mpm_clear",
-    "mpm_touch",
-    "mpm_write_args",
-    "mpm_count",
-    "mpm_scan_cells",
-    "mpm_scatter",
-    "mpm_cell_sort",
-    "mpm_payload",
-    "mpm_p2g",
-    "mpm_grid",
-    "mpm_g2p",
-    "mpm_activate_count",
-    "mpm_activate_scan",
-    "mpm_activate_emit",
-    "mpm_activate_lower",
-    "mpm_bake_bin",
-    "mpm_bake_raise",
-    "mpm_bake_header",
-    "mpm_couple_clear",
-    "mpm_couple_bin",
-    "mpm_couple_gather",
-    "mpm_couple_apply",
-    "mpm_couple_emit",
-    "mpm_couple_finish",
-    "mpm_parcels",
-    "mpm_deposit_raise",
-    "mpm_deposit_header",
-    "mpm_source",
-    "mpm_absorb_init",
-    "mpm_geostatic",
-    "mpm_absorb_faces",
-    "mpm_bake_shift",
-    "mpm_bake_edge_clear",
-    "mpm_bake_edge_count",
-    "mpm_bake_edge_scan",
-    "mpm_bake_edge_scatter",
-    "mpm_bake_edge_sort",
-    "mpm_source_surface",
-    "mpm_grow_shift",
-    "mpm_wheel_loads",
-    "mpm_wheel_mass",
-    "mpm_parcels_land",
-    "mpm_pass",
-    "mpm_sleep_wheels",
-    "mpm_sleep_ring",
-    "mpm_sleep_dilate",
-    "mpm_sleep_touch",
-    "mpm_pool_reserve",
-    "mpm_pool_top",
-    "mpm_pool_trim",
-    "mpm_pool_holes_count",
-    "mpm_pool_holes_scan",
-    "mpm_pool_holes_list",
-    "mpm_pool_finish",
-    "mpm_parcels_pack",
-    "mpm_parcels_unpack",
-    // Terrain look-ahead (slang/kernels/terrain_watch.slang).
-    "terrain_watch_energy",
-    "terrain_watch_pick",
-    "terrain_watch_write",
-    // Render-only terrain surface (slang/kernels/terrain_surface.slang).
-    "terrain_surface_clear",
-    "terrain_surface_shift",
-    "terrain_surface_shift_mean",
-    "terrain_surface_bin",
-    "terrain_surface_resolve",
-    "terrain_surface_debris",
-    "terrain_surface_gather",
-    "terrain_surface_gather_parcels",
-    "terrain_surface_publish",
-    // Contact events (P4), canonical and persistent storage.
-    "contact_events",
-    "contact_events_persistent",
-    // Overlap queries (P5) and explosions.
-    "overlap_query",
-    "explode",
-    // Motion locks (P3).
-    "lock_predict",
-    "lock_project",
-];
-
-const CHARACTER_ENTRIES: &[&str] = &["char_move", "char_post", "query_batch", "projectile_step"];
-
-const VEHICLE_ENTRIES: &[&str] = &[
-    "vehicle_input",
-    "wheel_query",
-    "vehicle_link",
-    "vehicle_prepare",
-    "vehicle_iterate",
-    "vehicle_loads",
-    "vehicle_post",
-    "raycast_batch",
-    "wheel_soil",
-    "wheel_soil_press",
-];
-
-/// Slang source that defines `entry`.
-fn source_for(root: &std::path::Path, entry: &str) -> PathBuf {
-    let kernels = root.join("kernels");
-    if entry == "vehicle_loads_persistent" {
-        return kernels.join("vehicle_step_persistent.slang");
-    }
-    if VEHICLE_ENTRIES.contains(&entry) {
-        return kernels.join("vehicle_step.slang");
-    }
-    if CHARACTER_ENTRIES.contains(&entry) {
-        return kernels.join("character_step.slang");
-    }
-    if entry.starts_with("soft_") {
-        return kernels.join("soft_step.slang");
-    }
-    if entry == "pose_pack" {
-        return kernels.join("pose_pack.slang");
-    }
-    if entry.starts_with("guide_") {
-        return kernels.join("guide_step.slang");
-    }
-    if entry.starts_with("mpm_") {
-        return kernels.join("terrain_mpm.slang");
-    }
-    if entry.starts_with("terrain_surface_") {
-        return kernels.join("terrain_surface.slang");
-    }
-    if entry.starts_with("terrain_watch_") {
-        return kernels.join("terrain_watch.slang");
-    }
-    if entry.starts_with("convex_") {
-        return kernels.join(if entry.ends_with("_persistent") {
-            "convex_persistent.slang"
-        } else {
-            "convex_step.slang"
-        });
-    }
-    if entry.ends_with("_copy_persistent") {
-        kernels.join("reuse_copy.slang")
-    } else if entry.ends_with("_persistent") {
-        kernels.join("persistent_solve.slang")
-    } else if entry.ends_with("_compact")
-        || entry == "pack_solver_contacts"
-        || entry == "clear_solver_contacts"
-    {
-        kernels.join("compact_solve.slang")
-    } else {
-        kernels.join("world_step.slang")
-    }
-}
-
-/// What a compile leaves besides the files in OUT_DIR: the `cargo:warning` lines and
-/// the entries whose WGSL compiled (for `direct_wgsl.rs`, which names OUT_DIR paths).
-struct Compiled {
-    warnings: Vec<String>,
-    wgsl_ok: Vec<String>,
-}
+include!("src/wgsl_loop_cap.rs");
+include!("src/explicit_post.rs");
+include!("src/kernel_build.rs");
 
 fn main() -> Result<()> {
-    engine_slang_build::report_slangc_for_cargo();
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
     let slang_root = manifest.join("../../slang");
     let out_dir = PathBuf::from(env::var("OUT_DIR")?);
+    println!("cargo::rustc-check-cfg=cfg(kernels_at_runtime)");
+    // The compile code's key (the runtime store's directories are keyed by it too).
+    let mut code = vec![
+        manifest.join("src/kernel_build.rs"),
+        manifest.join("src/explicit_post.rs"),
+        manifest.join("src/wgsl_loop_cap.rs"),
+    ];
+    list_files(&manifest.join("../engine-kernel-manifest/src"), &mut code)?;
+    list_files(&manifest.join("../engine-slang-build/src"), &mut code)?;
+    code.sort();
+    {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        for f in &code {
+            println!("cargo:rerun-if-changed={}", f.display());
+            std::fs::read(f)?.hash(&mut h);
+        }
+        println!("cargo:rustc-env=KERNEL_BUILD_KEY={:016x}", h.finish());
+    }
+    // The kernels at run time: the fast profile on a native target (the iteration loop:
+    // fast-check, the scenario matrix, tests run with --profile fast), unless
+    // RUBBLE_KERNELS=embed. They are compiled on first use into a store keyed by the
+    // Slang sources (src/kernel_store.rs), so this script does not watch them and a
+    // kernel edit compiles no Rust. Everything else embeds them (release, the C library,
+    // wasm): the same compile, the same bytes.
+    println!("cargo:rerun-if-env-changed=RUBBLE_KERNELS");
+    let fast = out_dir.components().any(|c| c.as_os_str() == "fast");
+    let wasm = env::var("CARGO_CFG_TARGET_ARCH").is_ok_and(|a| a == "wasm32");
+    // (On wasm only when asked, RUBBLE_KERNELS=runtime: the fast web build's world wasm,
+    // whose page module installs the store's reader; see kernel_store::set_loader.)
+    let runtime = match env::var("RUBBLE_KERNELS").as_deref() {
+        Ok("embed") => false,
+        Ok("runtime") => true,
+        _ => fast && !wasm,
+    };
+    if runtime {
+        println!("cargo:rustc-cfg=kernels_at_runtime");
+        std::fs::write(out_dir.join("direct_wgsl.rs"), "")?;
+        return Ok(());
+    }
+    engine_slang_build::report_slangc_for_cargo();
     println!("cargo:rerun-if-changed={}", slang_root.display());
-    println!("cargo:rerun-if-env-changed=RUBBLE_SLANG_CACHE");
+    // (Not `rerun-if-env-changed=RUBBLE_SLANG_CACHE`: the outputs are the same with or
+    // without that cache, so switching between build-web.sh, which sets it, and plain
+    // cargo must not rerun this script and recompile every crate above this one.)
+    println!("cargo:rerun-if-env-changed=RUBBLE_EB_REF");
+    println!("cargo:rerun-if-env-changed=RUBBLE_EB_SRC");
+    println!("cargo:rerun-if-env-changed=RUBBLE_EB_REF_UNCAPPED");
+    if let Ok(f) = std::env::var("RUBBLE_EB_SRC") {
+        println!("cargo:rerun-if-changed={f}");
+    }
     let _ = find_slangc()?;
 
     // `RUBBLE_SLANG_CACHE`: a directory keeping these outputs between builds, keyed by
@@ -379,136 +109,29 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-/// Every slangc compile of this crate into `out_dir` (`spirv/`, `spirv_entries.txt`,
-/// `wgsl/`).
-fn compile_all(slang_root: &Path, out_dir: &Path) -> Result<Compiled> {
-    let out = out_dir.join("spirv");
-    std::fs::create_dir_all(&out)?;
-    let mut warnings = Vec::new();
-    let abi = slang_root.join("kernels/abi_probe.slang");
-    compile(
-        &abi,
-        "abi_roundtrip",
-        SlangTarget::Spirv,
-        &out.join("abi_roundtrip.spv"),
-        &[],
-    )?;
-
-    let mut ok = vec!["abi_roundtrip".to_string()];
-    let mut failed = Vec::new();
-    let spirv = par_map(WORLD_ENTRIES, |entry| {
-        let dest = out.join(format!("{entry}.spv"));
-        compile(
-            &source_for(slang_root, entry),
-            entry,
-            SlangTarget::Spirv,
-            &dest,
-            &[],
-        )
-    });
-    for (entry, result) in WORLD_ENTRIES.iter().zip(spirv) {
-        match result {
-            Ok(()) => ok.push((*entry).to_string()),
-            Err(e) => {
-                warnings.push(format!("SPIR-V skip {entry}: {e}"));
-                failed.push((*entry).to_string());
-            }
-        }
-    }
-    // Alias for phase-graph name used by Metal. Not conditional on the alias being
-    // absent: a reused OUT_DIR already holds it, and the entry list must not change.
-    let query = out.join("broadphase_query.spv");
-    let grid = out.join("broadphase_grid.spv");
-    if query.is_file() {
-        std::fs::copy(&query, &grid)?;
-        ok.push("broadphase_grid".to_string());
-    }
-
-    std::fs::write(out_dir.join("spirv_entries.txt"), ok.join("\n") + "\n")?;
-    if !failed.is_empty() {
-        warnings.push(format!(
-            "SPIR-V failed for {} entries: {}",
-            failed.len(),
-            failed.join(", ")
-        ));
-    }
-
-    // Direct Slang → WGSL. `ENGINE_WGSL` switches atomic slots to Atomic<uint>
-    // (physics/atomics.slang); the WGSL is embedded so wasm32 needs no filesystem.
-    let wgsl_dir = out_dir.join("wgsl");
-    std::fs::create_dir_all(&wgsl_dir)?;
-    let mut wgsl_ok = Vec::new();
-    let mut wgsl_failed = Vec::new();
-    let wgsl_entries: Vec<&str> = WORLD_ENTRIES
-        .iter()
-        .copied()
-        .chain(std::iter::once("broadphase_grid"))
-        .collect();
-    let wgsl = par_map(&wgsl_entries, |entry| {
-        compile_with_defines(
-            &source_for(slang_root, entry),
-            entry,
-            SlangTarget::Wgsl,
-            &wgsl_dir.join(format!("{entry}.wgsl")),
-            &[],
-            &[("ENGINE_WGSL", "1")],
-        )
-    });
-    for (entry, result) in wgsl_entries.iter().zip(wgsl) {
-        match result {
-            Ok(()) => wgsl_ok.push((*entry).to_string()),
-            Err(e) => {
-                warnings.push(format!("WGSL skip {entry}: {e}"));
-                wgsl_failed.push(*entry);
-            }
-        }
-    }
-    // Soft-body skinning: one standalone WGSL module, three entries.
-    let skin = wgsl_dir.join("soft_skin.wgsl");
-    let status = std::process::Command::new(find_slangc()?)
-        .args(["-target", "wgsl"])
-        .args(["-entry", "soft_skin_vertices", "-stage", "compute"])
-        .args(["-entry", "soft_skin_faces", "-stage", "compute"])
-        .args(["-entry", "soft_skin_normals", "-stage", "compute"])
-        .arg("-o")
-        .arg(&skin)
-        .arg(slang_root.join("kernels/soft_skin.slang"))
-        .status()?;
-    anyhow::ensure!(status.success(), "slangc failed for soft_skin.slang");
-    // MPM material probe (tests/mpm_material.rs): standalone, with its own bindings,
-    // so it stays out of the world's pipeline table.
-    compile_with_defines(
-        &slang_root.join("kernels/mpm_material_probe.slang"),
-        "mpm_material_probe",
-        SlangTarget::Wgsl,
-        &wgsl_dir.join("mpm_material_probe.wgsl"),
-        &[],
-        &[("ENGINE_WGSL", "1")],
-    )?;
-    if !wgsl_failed.is_empty() {
-        warnings.push(format!("direct WGSL failed: {}", wgsl_failed.join(", ")));
-    }
-    Ok(Compiled { warnings, wgsl_ok })
-}
-
 /// A hash of everything the outputs depend on: slangc's version, every file under
 /// `slang/` (path and bytes), this script and engine-slang-build (which pass the
 /// arguments). Equal keys mean slangc gets identical inputs, so a hit is the same bytes.
 fn cache_key(manifest: &Path, slang_root: &Path) -> Result<String> {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    let version = std::process::Command::new(find_slangc()?)
-        .arg("-version")
-        .output()?;
-    (version.stdout, version.stderr).hash(&mut h);
+    engine_slang_build::slangc_version()?.hash(&mut h);
     let mut files = Vec::new();
     list_files(slang_root, &mut files)?;
     files.sort();
     for f in &files {
         (f.strip_prefix(slang_root)?, std::fs::read(f)?).hash(&mut h);
     }
-    for f in ["build.rs", "../engine-slang-build/src/lib.rs"] {
-        std::fs::read(manifest.join(f))?.hash(&mut h);
+    // The kernel lists (engine-kernel-manifest: which modules, entries and defines).
+    let mut lists = Vec::new();
+    list_files(&manifest.join("../engine-kernel-manifest/src"), &mut lists)?;
+    lists.sort();
+    for f in ["build.rs", "src/wgsl_loop_cap.rs", "../engine-slang-build/src/lib.rs"]
+        .iter()
+        .map(|f| manifest.join(f))
+        .chain(lists)
+    {
+        std::fs::read(f)?.hash(&mut h);
     }
     Ok(format!("engine-webgpu-{:016x}", h.finish()))
 }

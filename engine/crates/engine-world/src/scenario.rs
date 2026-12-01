@@ -96,7 +96,8 @@ impl Scenario {
         capacity.max_contacts = stress_rubble::threshold::contact_capacity(chunks, capacity.max_contacts, 1 << 30);
         capacity.max_candidates = capacity.max_candidates.max(capacity.max_contacts);
         let dt = solver.dt as f64;
-        let def = WorldDef { capacity, gravity: [0.0, solver.gravity_y, 0.0], solver, enable_sleep: false, contacts: crate::ContactStorage::Canonical, ..WorldDef::default() };
+        // Wheels load the chunks they roll on (W5): a deck carries its traffic.
+        let def = WorldDef { capacity, gravity: [0.0, solver.gravity_y, 0.0], solver, enable_sleep: false, contacts: crate::ContactStorage::Canonical, threshold_wheel_loads: true, ..WorldDef::default() };
         let mut world = World::new(context, &def).context("world")?;
         // Placed as the lab places it (tests/threshold.rs): the world's frame is then the
         // pack's own, where the drives and the ground are given.

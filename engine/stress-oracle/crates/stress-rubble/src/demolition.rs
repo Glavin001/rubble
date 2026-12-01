@@ -52,3 +52,11 @@ impl Demolition {
         self.charges.iter().map(|c| c.name.clone()).collect()
     }
 }
+
+/// The Topple tower (`stress_ref::topple`) as the lab's stress modes load it
+/// (`scenes::wrecking_yard`), and its charges.
+pub fn topple(profile: stress_ref::capability::Profile, seconds: f64) -> (stress_ref::scene::Scene, Demolition) {
+    let key = "topple_tower";
+    let pack = stress_ref::wrecking::pack(key).expect("the Topple tower");
+    (crate::scenes::wrecking_yard(key, profile, seconds), Demolition::of_pack(&pack))
+}

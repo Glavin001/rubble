@@ -113,68 +113,119 @@ fn main() -> Result<()> {
         "wheel_soil_press",
     ];
     let convex = slang_root.join("kernels/convex_step.slang");
-    for entry in entries {
-        compile(
-            if vehicle_entries.contains(&entry) {
-                &vehicle
-            } else if entry.starts_with("convex_") {
-                &convex
-            } else if entry.ends_with("_compact")
-                || (entry == "pack_solver_contacts" || entry == "clear_solver_contacts")
-            {
-                &compact
-            } else {
-                &world
-            },
-            entry,
-            SlangTarget::Metal,
-            &msl_dir.join(format!("{entry}.metal")),
-            &[],
-        )?;
-    }
-
-    // Also emit SPIR-V and CUDA artifacts for the port crates to consume from OUT_DIR copy.
-    let spirv_dir = out_dir.join("spirv");
-    let cuda_dir = out_dir.join("cuda");
-    std::fs::create_dir_all(&spirv_dir)?;
-    std::fs::create_dir_all(&cuda_dir)?;
-    for entry in entries.iter().chain(["abi_roundtrip"].iter()) {
-        let src = if *entry == "abi_roundtrip" {
-            &abi
-        } else if vehicle_entries.contains(entry) {
+    // Each entry cached by what it depends on; the entries of one source in a few
+    // processes (compile_many). (No SPIR-V or CUDA copies: nothing reads them;
+    // engine-webgpu and engine-cuda compile their own.)
+    let source_of = |entry: &str| {
+        if vehicle_entries.contains(&entry) {
             &vehicle
         } else if entry.starts_with("convex_") {
             &convex
         } else if entry.ends_with("_compact")
-            || (*entry == "pack_solver_contacts" || *entry == "clear_solver_contacts")
+            || (entry == "pack_solver_contacts" || entry == "clear_solver_contacts")
         {
             &compact
         } else {
             &world
-        };
-        let _ = compile(
-            src,
+        }
+    };
+    let dests: Vec<PathBuf> = entries.iter().map(|e| msl_dir.join(format!("{e}.metal"))).collect();
+    let jobs: Vec<engine_slang_build::Compile> = entries
+        .iter()
+        .zip(&dests)
+        .map(|(entry, out)| engine_slang_build::Compile {
+            source: source_of(entry),
             entry,
-            SlangTarget::Spirv,
-            &spirv_dir.join(format!("{entry}.spv")),
-            &[],
-        );
-        let _ = compile(
-            src,
-            entry,
-            SlangTarget::Cuda,
-            &cuda_dir.join(format!("{entry}.cu")),
-            &[],
-        );
+            stage: "compute",
+            target: SlangTarget::Metal,
+            out,
+            include_dirs: &[],
+            defines: &[],
+        })
+        .collect();
+    for r in engine_slang_build::compile_many(&jobs) {
+        r?;
     }
 
     println!("cargo:rustc-env=ENGINE_MSL_DIR={}", msl_dir.display());
     rigid_kernels(&slang_root, &out_dir)?;
     terrain_kernels(&slang_root, &out_dir)?;
+    explicit_kernels(&slang_root, &out_dir)?;
     Ok(())
 }
 
-/// The terrain plan's kernels (`engine_terrain::plan::KERNELS`, bindings
+/// The explicit-beams solver's modules (`engine_kernel_manifest::explicit::MODULES`:
+/// name, entry, defines), Slang → MSL from `explicit_beams.slang` with each
+/// global's Metal buffer mapped to the plan's binding (its `[[vk::binding]]`),
+/// so `MetalExplicitBeams` replays the WebGPU host's commands on the same
+/// buffers. Emits `explicit_kernels.rs`.
+fn explicit_kernels(root: &std::path::Path, out_dir: &std::path::Path) -> Result<()> {
+    use engine_kernel_manifest::explicit::MODULES;
+    use engine_slang_build::msl_layout::{compile_kernel_with_defines, msl_buffers, vk_binding_slots};
+    use std::fmt::Write;
+    let slangc = find_slangc()?;
+    let dir = out_dir.join("explicit_msl");
+    std::fs::create_dir_all(&dir)?;
+    let source = root.join("kernels/explicit_beams.slang");
+    let slots = vk_binding_slots(std::slice::from_ref(&source))?;
+    let compiled = engine_slang_build::par_map(MODULES, |m| {
+        let dest = dir.join(format!("{}.metal", m.name));
+        let r = compile_kernel_with_defines(&slangc, root, &source, m.entry, &dest, m.defines);
+        (dest, r)
+    });
+    let mut table = String::from(
+        "/// Explicit-beams modules: (plan module, entry, MSL, threads, [(metal buffer, plan binding)])\n\
+         pub static EXPLICIT_KERNELS: &[ExplicitKernel] = &[\n",
+    );
+    for (m, (dest, r)) in MODULES.iter().zip(compiled) {
+        let (msl, threads) = r?;
+        // The kernel caps its loops in its source (explicit_loop_cap.slang): every
+        // module with a loop carries them on this target too.
+        anyhow::ensure!(
+            msl.contains("ebLoopCapHit") || msl.contains("ebLoopHit") || !(msl.contains("for(") || msl.contains("for (") || msl.contains("while")),
+            "{}: the MSL has no loop caps (explicit_loop_cap.slang)",
+            m.name
+        );
+        let mut binds = String::new();
+        for (global, index) in msl_buffers(&msl, m.entry, "[[kernel]]")? {
+            let slot = slots
+                .get(&global)
+                .ok_or_else(|| anyhow::anyhow!("{}: global {global} has no vk::binding", m.name))?;
+            write!(binds, "({index}, {slot}), ")?;
+        }
+        writeln!(
+            table,
+            "    ExplicitKernel {{ name: {:?}, entry: {:?}, msl: include_str!({:?}), threads: {threads:?}, binds: &[{binds}] }},",
+            m.name,
+            m.entry,
+            dest.display().to_string()
+        )?;
+    }
+    table.push_str("];\n");
+    // Tests only: the loop caps on a runaway (tests/explicit_loop_cap.rs).
+    let test_source = root.join("kernels/explicit_loop_cap_test.slang");
+    let test_slots = vk_binding_slots(std::slice::from_ref(&test_source))?;
+    let entry = "explicit_loop_cap_test";
+    let dest = dir.join(format!("{entry}.metal"));
+    let (msl, threads) = compile_kernel_with_defines(&slangc, root, &test_source, entry, &dest, &[])?;
+    let mut binds = String::new();
+    for (global, index) in msl_buffers(&msl, entry, "[[kernel]]")? {
+        let slot = test_slots
+            .get(&global)
+            .ok_or_else(|| anyhow::anyhow!("{entry}: global {global} has no vk::binding"))?;
+        write!(binds, "({index}, {slot}), ")?;
+    }
+    writeln!(
+        table,
+        "/// Tests only: `explicit_loop_cap_test.slang` (bindings 0 gAcc, 1 gOut).\n\
+         pub static LOOP_CAP_TEST: ExplicitKernel = ExplicitKernel {{ name: {entry:?}, entry: {entry:?}, msl: include_str!({:?}), threads: {threads:?}, binds: &[{binds}] }};",
+        dest.display().to_string()
+    )?;
+    std::fs::write(out_dir.join("explicit_kernels.rs"), table)?;
+    Ok(())
+}
+
+/// The terrain plan's kernels (`engine_kernel_manifest::terrain::KERNELS`, bindings
 /// 37-51) and the look-ahead's (`terrain_watch.slang`, binding 52), in the
 /// same `ENGINE_WGSL` layout as the rigid table, with each kernel's buffers
 /// renumbered from 0 (Slang numbers them across the whole module, past
@@ -200,7 +251,7 @@ fn terrain_kernels(root: &std::path::Path, out_dir: &std::path::Path) -> Result<
     ])?;
     // (table name, Slang entry, source): a fast path may be a plan kernel
     // compiled from terrain_mpm_fast.slang under a name of its own.
-    let entries: Vec<(&str, &str, &std::path::Path)> = engine_terrain::plan::KERNELS
+    let entries: Vec<(&str, &str, &std::path::Path)> = engine_kernel_manifest::terrain::KERNELS
         .iter()
         .map(|&e| (e, e, mpm.as_path()))
         .chain(
@@ -270,7 +321,7 @@ const TERRAIN_WATCH_ENTRIES: &[&str] = &[
 /// with the browser's `ENGINE_WGSL` buffer layout so `MetalSim` replays exactly
 /// the commands the WebGPU host does. Emits `rigid_kernels.rs`.
 fn rigid_kernels(root: &std::path::Path, out_dir: &std::path::Path) -> Result<()> {
-    use engine_exec::rigid_plan::{kernel_source, PERSISTENT_ENTRIES};
+    use engine_kernel_manifest::rigid::{kernel_source, PERSISTENT_ENTRIES};
     use engine_slang_build::msl_layout::{bind_slots, compile_kernel, msl_buffers};
     use std::fmt::Write;
     let slangc = find_slangc()?;

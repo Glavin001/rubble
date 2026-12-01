@@ -19,8 +19,9 @@ fn capacity(asset: &DestructibleAssetDesc) -> WorldCapacity {
 }
 
 /// Bonds broken in 2 s with the truck parked on span 3 (`truck`) or the deck empty, every
-/// bond's capacity scaled by `strength`.
-fn parked(truck: bool, strength: f32) -> usize {
+/// bond's capacity scaled by `strength`, the wheels' loads on (`WorldDef::threshold_wheel_loads`)
+/// or off.
+fn parked(truck: bool, strength: f32, wheel_loads: bool) -> usize {
     let pack = engine_fracture::samples::pack_sample_json("bo_viaduct").unwrap();
     let asset = DestructibleAssetDesc::from_pack(&pack).unwrap();
     let stress = asset.stress.as_ref().unwrap();
@@ -34,6 +35,7 @@ fn parked(truck: bool, strength: f32) -> usize {
             solver,
             enable_sleep: false,
             contacts: ContactStorage::Canonical,
+            threshold_wheel_loads: wheel_loads,
             ..WorldDef::default()
         },
     )
@@ -83,11 +85,13 @@ fn parked(truck: bool, strength: f32) -> usize {
 /// truck's wheels carries (5.5 t on six). Nothing but the wheels touches the deck, so
 /// without their loads nothing would break; with them the deck under the truck goes. The
 /// empty deck at the same strength keeps every bond, and at full strength the truck
-/// breaks nothing (its wheels carry tens of kN against MN bonds).
+/// breaks nothing (its wheels carry tens of kN against MN bonds). With the loads off (the
+/// default) the weak deck under the truck holds too.
 #[test]
 fn a_parked_truck_loads_the_deck() {
-    assert_eq!(parked(false, 1e-3), 0, "the empty deck holds");
-    let broken = parked(true, 1e-3);
+    assert_eq!(parked(false, 1e-3, true), 0, "the empty deck holds");
+    let broken = parked(true, 1e-3, true);
     assert!(broken > 0, "the truck's wheels break nothing: {broken} bonds");
-    assert_eq!(parked(true, 1.0), 0, "full strength: the deck carries the truck");
+    assert_eq!(parked(true, 1.0, true), 0, "full strength: the deck carries the truck");
+    assert_eq!(parked(true, 1e-3, false), 0, "wheel loads off: no wheel reaches the deck");
 }

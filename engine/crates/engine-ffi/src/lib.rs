@@ -20,7 +20,12 @@
 
 mod controls;
 mod guidance;
+pub mod lab;
+pub mod play;
+mod scene;
+pub use scene::*;
 pub use controls::*;
+use controls::text;
 mod terrain;
 pub use terrain::*;
 pub mod coords;
@@ -31,11 +36,35 @@ use coords::{Coords, RbCoordinates};
 use rubble::*;
 use std::cell::RefCell;
 use std::collections::VecDeque;
-use std::ffi::{c_char, CStr, CString};
+use std::ffi::{c_char, c_void, CStr, CString};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 pub const RB_VERSION_MAJOR: u32 = 0;
 pub const RB_VERSION_MINOR: u32 = 1;
+
+// Kernel groups for `rbWorld_Prewarm` (combine with `|`).
+pub const RB_KERNELS_CHARACTERS: u32 = 1 << 0;
+pub const RB_KERNELS_QUERIES: u32 = 1 << 1;
+pub const RB_KERNELS_PROJECTILES: u32 = 1 << 2;
+pub const RB_KERNELS_VEHICLES: u32 = 1 << 3;
+pub const RB_KERNELS_SOFT_BODIES: u32 = 1 << 4;
+pub const RB_KERNELS_TERRAIN: u32 = 1 << 5;
+pub const RB_KERNELS_GUIDANCE: u32 = 1 << 6;
+pub const RB_KERNELS_EXPLOSIONS: u32 = 1 << 7;
+pub const RB_KERNELS_CCD: u32 = 1 << 8;
+pub const RB_KERNELS_ALL: u32 = 0xFFFF_FFFF;
+const _: () = {
+    assert!(RB_KERNELS_CHARACTERS == KernelGroups::CHARACTERS.0);
+    assert!(RB_KERNELS_QUERIES == KernelGroups::QUERIES.0);
+    assert!(RB_KERNELS_PROJECTILES == KernelGroups::PROJECTILES.0);
+    assert!(RB_KERNELS_VEHICLES == KernelGroups::VEHICLES.0);
+    assert!(RB_KERNELS_SOFT_BODIES == KernelGroups::SOFT_BODIES.0);
+    assert!(RB_KERNELS_TERRAIN == KernelGroups::TERRAIN.0);
+    assert!(RB_KERNELS_GUIDANCE == KernelGroups::GUIDANCE.0);
+    assert!(RB_KERNELS_EXPLOSIONS == KernelGroups::EXPLOSIONS.0);
+    assert!(RB_KERNELS_CCD == KernelGroups::CCD.0);
+    assert!(RB_KERNELS_ALL == KernelGroups::ALL.0);
+};
 const COOKIE: u32 = 0x5242_4C45; // "RBLE"
 
 /// A body handle (Box3D `b3BodyId`, packed). 0 is null.
@@ -98,6 +127,8 @@ impl Default for RbQuat {
     }
 }
 
+/// A position and rotation. A zero rotation (all four components 0, as in
+/// `(RbTransform){0}`) is read as identity.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct RbTransform {
@@ -139,6 +170,18 @@ pub struct RbVersion {
     pub minor: u32,
 }
 
+/// Which of a body's moves frames report (`rbBody_SetMoveReports`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RbMoveReports {
+    /// Every step it moves (the default).
+    RB_MOVES_ALL = 0,
+    /// Only when it falls asleep, wakes, or is first reported: for bodies the host draws from
+    /// `rbWorld_ExportPoses`, so moves stay per event on the CPU.
+    RB_MOVES_SLEEP_WAKE = 1,
+    RB_MOVES_NONE = 2,
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RbContacts {
@@ -146,6 +189,27 @@ pub enum RbContacts {
     RB_CONTACTS_COMPACT = 1,
     /// Needed for soft bodies.
     RB_CONTACTS_CANONICAL = 2,
+}
+
+/// What a world with sleep does with the contacts of pairs at rest
+/// (`RbWorldDef::resting_contacts`, rubble's `RestingContacts`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RbRestingContacts {
+    /// The sleep archive (default): a sleeper a moving body touches forms all its resting
+    /// contacts in that step, and woken contacts restart as the carry's do. A sleeping
+    /// pair costs nothing per step. Canonical contacts (threshold destructibles) keep
+    /// main's archive: warm wakes from archived rows, enabled by the first threshold
+    /// destructible. Compact contacts keep the carry instead.
+    RB_RESTING_ARCHIVE = 0,
+    /// The resting-pair carry (opt-out): every pair at rest is re-emitted and kept each
+    /// step (the earlier default).
+    RB_RESTING_CARRY = 1,
+    /// Neither (measurement): a woken pair restarts cold.
+    RB_RESTING_DROP = 2,
+    /// Opt-in: the touch query and cold wakes in canonical worlds too (threshold
+    /// destructibles then break differently from main).
+    RB_RESTING_TOUCH = 3,
 }
 
 #[repr(C)]
@@ -184,10 +248,34 @@ pub struct RbWorldDef {
     /// waiting when all are.
     pub readback_frames: u32,
     pub drop_frames: bool,
+    /// Keep the contacts of pairs whose bodies have not moved instead of testing them again
+    /// (three-avbd's `reuseContacts`, `FLAG_REUSE_CONTACTS`; demo.html turns it on for its brick
+    /// and box scenes). Off by default.
+    pub reuse_contacts: bool,
+    /// Resting contacts in a world with sleep (`RB_RESTING_ARCHIVE` by default).
+    pub resting_contacts: RbRestingContacts,
+    /// Room in the sleep archive, in contact rows (0: the contact capacity); more fails
+    /// the step.
+    pub sleep_archive_rows: u32,
     /// Begins at or above this approach speed are hits (world units/s).
     pub hit_event_threshold: f32,
+    /// Where the world ends (`WorldDef::kill_bounds`): a dynamic body whose origin
+    /// leaves the box `kill_min`..`kill_max` (world coordinates) is destroyed and
+    /// reported in `RbFrame::left_world`. Off by default.
+    pub enable_kill_bounds: bool,
+    pub kill_min: RbVec3,
+    pub kill_max: RbVec3,
     pub user_data: u64,
     pub internal_value: u32,
+}
+
+/// A body destroyed for leaving the world (`RbWorldDef::enable_kill_bounds`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct RbBodyLeftWorld {
+    pub body: RbBodyId,
+    pub position: RbVec3,
+    pub user_data: u64,
 }
 
 /// A body (`rbDefaultBodyDef`).
@@ -486,7 +574,8 @@ pub struct RbDestructionEvent {
     pub children: *const RbActor,
     pub child_count: u32,
     pub assembly: u64,
-    /// The connection's name (UTF-8, NUL-terminated).
+    /// The connection's name (UTF-8, NUL-terminated). A soft piece: the names
+    /// of the parts it carries away, comma-separated (`door_fl`, `bumper_front`).
     pub name: *const c_char,
     /// `RB_BONDS_BROKEN`: what broke them.
     pub break_cause: RbBreakCause,
@@ -504,6 +593,10 @@ pub struct RbDestructionEvent {
     /// stress it met.
     pub peak_pressure: f32,
     pub peak_deviator: f32,
+    /// Where it happened, when `has_point`: a soft beam's midpoint or a soft
+    /// piece's centre, from the frame's node output (`rbSoft_EnableOutput`).
+    pub point: RbVec3,
+    pub has_point: bool,
 }
 
 #[repr(C)]
@@ -569,6 +662,14 @@ pub struct RbSkinOutput {
     pub positions: *const RbVec3,
     pub normals: *const RbVec3,
     pub vertex_count: u32,
+    /// Per vertex: 1 when its frame tore (stretched past 1.8× rest).
+    pub torn: *const u8,
+    /// Per vertex: the largest crumple strain of the triangles around it.
+    pub strain: *const f32,
+    /// Per triangle, in the order bound: crumple strain against the rest
+    /// triangle, −1 when torn.
+    pub face_strain: *const f32,
+    pub triangle_count: u32,
 }
 
 /// Two shapes started touching (`RbFrame::contact_begin`, and `hits`).
@@ -656,6 +757,10 @@ pub struct RbFrame {
     pub contact_count: u32,
     pub moves: *const RbBodyMove,
     pub move_count: u32,
+    /// Bodies destroyed for leaving the world (`enable_kill_bounds`); their handles
+    /// are stale from now on.
+    pub left_world: *const RbBodyLeftWorld,
+    pub left_world_count: u32,
     pub destruction: *const RbDestructionEvent,
     pub destruction_count: u32,
     pub vehicles: *const RbVehicleOutput,
@@ -722,6 +827,8 @@ impl RbFrame {
             contact_count: 0,
             moves: std::ptr::null(),
             move_count: 0,
+            left_world: std::ptr::null(),
+            left_world_count: 0,
             destruction: std::ptr::null(),
             destruction_count: 0,
             vehicles: std::ptr::null(),
@@ -766,10 +873,35 @@ impl RbFrame {
     }
 }
 
+/// The mean of a soft body's `nodes` (relative indices) in the frame's node
+/// output, when the body reports its nodes (`rbSoft_EnableOutput`).
+fn soft_point(soft: &[SoftOutput], body: u32, nodes: &[u32]) -> Option<[f32; 3]> {
+    let o = soft.iter().find(|o| o.soft.0 == body)?;
+    let mut sum = glam::Vec3::ZERO;
+    let mut n = 0;
+    for &i in nodes {
+        if let Some(p) = o.nodes.get(i as usize) {
+            sum += glam::Vec3::from(*p);
+            n += 1;
+        }
+    }
+    (n > 0).then(|| (sum / n as f32).to_array())
+}
+
+/// Backing for one skin's output arrays.
+struct SkinData {
+    positions: Vec<RbVec3>,
+    normals: Vec<RbVec3>,
+    torn: Vec<u8>,
+    strain: Vec<f32>,
+    face_strain: Vec<f32>,
+}
+
 /// Backing storage for the last polled frame.
 #[derive(Default)]
 struct FrameStore {
     moves: Vec<RbBodyMove>,
+    left_world: Vec<RbBodyLeftWorld>,
     destruction: Vec<RbDestructionEvent>,
     piece_nodes: Vec<Vec<u32>>,
     vehicles: Vec<RbVehicleOutput>,
@@ -777,7 +909,7 @@ struct FrameStore {
     soft: Vec<RbSoftOutput>,
     soft_nodes: Vec<Vec<RbVec3>>,
     skins: Vec<RbSkinOutput>,
-    skin_data: Vec<(Vec<RbVec3>, Vec<RbVec3>)>,
+    skin_data: Vec<SkinData>,
     rays: Vec<RbRayBatchResult>,
     ray_hits: Vec<Vec<RbRayHit>>,
     contact_begin: Vec<RbContactBeginEvent>,
@@ -807,6 +939,16 @@ pub struct RbWorld {
     /// Joints whose drive is a length (prismatic, distance); the rest drive
     /// angles (`rbJoint_SetDrive`).
     linear_joints: std::collections::HashSet<u64>,
+    /// Background prewarms (`rbWorld_PrewarmAsync`), their progress summed.
+    prewarms: Vec<Prewarm>,
+    /// Host GPU buffers imported for pose exports, by native handle (each imported once and
+    /// retained while the world lives).
+    #[cfg(target_vendor = "apple")]
+    imported: std::collections::HashMap<usize, wgpu::Buffer>,
+    /// The placed scene's script and actions (`rbWorld_PlaceScene`), run before every step.
+    director: Option<rubble::play::Director>,
+    /// The last JSON this world handed out (`rbWorld_TakeEvents`, ...), kept until the next.
+    json: CString,
 }
 
 thread_local! {
@@ -1003,6 +1145,15 @@ impl RbWorld {
                 user_data: m.user_data,
             })
             .collect();
+        s.left_world = c
+            .left_world
+            .iter()
+            .map(|l| RbBodyLeftWorld {
+                body: l.body.to_bits(),
+                position: RbVec3::of(coords.position_out(l.position)),
+                user_data: l.user_data,
+            })
+            .collect();
         for (step, e) in &c.destruction_events {
             let mut ev = RbDestructionEvent {
                 type_: RbDestructionType::RB_JOINT_BROKE,
@@ -1034,6 +1185,8 @@ impl RbWorld {
                 angular_velocity: RbVec3::default(),
                 peak_pressure: 0.0,
                 peak_deviator: 0.0,
+                point: RbVec3::default(),
+                has_point: false,
             };
             match e {
                 DestructionEvent::JointBroke {
@@ -1060,6 +1213,18 @@ impl RbWorld {
                     ev.soft = b.soft_body;
                     ev.index = b.beam;
                     ev.force = coords.length_out(b.force);
+                    let sim = self.world.sim();
+                    let ends = sim
+                        .has_soft()
+                        .then(|| sim.soft_host().entries.get(b.soft_body as usize))
+                        .flatten()
+                        .and_then(|e| e.beam_ends.get(b.beam.wrapping_sub(e.first_beam) as usize));
+                    if let Some(&(a, z)) = ends {
+                        if let Some(p) = soft_point(&c.soft, b.soft_body, &[a, z]) {
+                            ev.point = RbVec3::of(coords.position_out(p));
+                            ev.has_point = true;
+                        }
+                    }
                 }
                 DestructionEvent::PieceDetached(p) => {
                     ev.type_ = RbDestructionType::RB_PIECE_DETACHED;
@@ -1067,6 +1232,13 @@ impl RbWorld {
                     ev.mass = p.mass;
                     s.piece_nodes.push(p.nodes.clone());
                     ev.node_count = p.nodes.len() as u32;
+                    if let Some(at) = soft_point(&c.soft, p.soft_body.0, &p.nodes) {
+                        ev.point = RbVec3::of(coords.position_out(at));
+                        ev.has_point = true;
+                    }
+                    let name = CString::new(p.parts.join(",").replace('\0', " ")).unwrap_or_default();
+                    ev.name = name.as_ptr();
+                    s.names.push(name);
                 }
                 DestructionEvent::ConnectionBroke {
                     assembly,
@@ -1106,7 +1278,14 @@ impl RbWorld {
                     ev.destructible = destructible.to_bits();
                     let mut actor = |a: &ActorInfo| {
                         let chunks = a.chunks.clone();
-                        let bodies: Vec<RbBodyId> = a.bodies.iter().map(|b| b.to_bits()).collect();
+                        // One body per chunk, as RbActor promises: a threshold piece is one body
+                        // for all its chunks.
+                        let bodies: Vec<RbBodyId> = if a.bodies.len() == chunks.len() {
+                            a.bodies.iter().map(|b| b.to_bits()).collect()
+                        } else {
+                            let one = a.bodies.first().map_or(0, |b| b.to_bits());
+                            vec![one; chunks.len()]
+                        };
                         let out = RbActor {
                             chunks: chunks.as_ptr(),
                             bodies: bodies.as_ptr(),
@@ -1259,12 +1438,25 @@ impl RbWorld {
                 positions: std::ptr::null(),
                 normals: std::ptr::null(),
                 vertex_count: p.len() as u32,
+                torn: std::ptr::null(),
+                strain: std::ptr::null(),
+                face_strain: std::ptr::null(),
+                triangle_count: o.face_strain.len() as u32,
             });
-            s.skin_data.push((p, n));
+            s.skin_data.push(SkinData {
+                positions: p,
+                normals: n,
+                torn: o.torn.iter().map(|&t| u8::from(t)).collect(),
+                strain: o.strain.clone(),
+                face_strain: o.face_strain.clone(),
+            });
         }
-        for (out, (p, n)) in s.skins.iter_mut().zip(&s.skin_data) {
-            out.positions = p.as_ptr();
-            out.normals = n.as_ptr();
+        for (out, d) in s.skins.iter_mut().zip(&s.skin_data) {
+            out.positions = d.positions.as_ptr();
+            out.normals = d.normals.as_ptr();
+            out.torn = d.torn.as_ptr();
+            out.strain = d.strain.as_ptr();
+            out.face_strain = d.face_strain.as_ptr();
         }
         for r in &c.ray_results {
             let hits: Vec<RbRayHit> = r
@@ -1349,6 +1541,8 @@ impl RbWorld {
             contact_count: counters.map_or(0, |c| c.contact_count),
             moves: s.moves.as_ptr(),
             move_count: s.moves.len() as u32,
+            left_world: s.left_world.as_ptr(),
+            left_world_count: s.left_world.len() as u32,
             destruction: s.destruction.as_ptr(),
             destruction_count: s.destruction.len() as u32,
             vehicles: s.vehicles.as_ptr(),
@@ -1438,63 +1632,236 @@ pub extern "C" fn rbDefaultWorldDef() -> RbWorldDef {
         enable_guidance: false,
         readback_frames: 3,
         drop_frames: false,
+        reuse_contacts: false,
+        resting_contacts: RbRestingContacts::RB_RESTING_ARCHIVE,
+        sleep_archive_rows: 0,
         hit_event_threshold: 1.0,
+        enable_kill_bounds: false,
+        kill_min: RbVec3 {
+            x: -1.0e30,
+            y: -1.0e30,
+            z: -1.0e30,
+        },
+        kill_max: RbVec3 {
+            x: 1.0e30,
+            y: 1.0e30,
+            z: 1.0e30,
+        },
         user_data: 0,
         internal_value: COOKIE,
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn rbCreateWorld(def: *const RbWorldDef, out: *mut *mut RbWorld) -> RbResult {
-    guard_args(|| {
-        let d = read(def, "null world def")?;
-        check_cookie(d.internal_value, "world def not from rbDefaultWorldDef")?;
-        let coords = Coords::new(d.coordinates);
-        let solver = AvbdParams {
-            dt: d.time_step,
-            iterations: d.iterations,
-            ..AvbdParams::default()
-        };
-        let world_def = WorldDef {
-            gravity: coords.linear_in(d.gravity.a()),
-            enable_sleep: d.enable_sleep,
-            user_data: d.user_data,
-            capacity: WorldCapacity {
-                max_bodies: d.max_bodies,
-                max_colliders: d.max_colliders,
-                max_contacts: d.max_contacts,
-                max_joints: d.max_joints,
-                max_candidates: d.max_candidates,
-                max_colors: WorldCapacity::small().max_colors,
-                max_commands: d.max_commands,
-                max_hull_vertices: d.max_hull_vertices,
+fn world_def_of(d: &RbWorldDef) -> anyhow::Result<(WorldDef, Coords)> {
+    check_cookie(d.internal_value, "world def not from rbDefaultWorldDef")?;
+    let coords = Coords::new(d.coordinates);
+    let mut solver = AvbdParams {
+        dt: d.time_step,
+        iterations: d.iterations,
+        ..AvbdParams::default()
+    };
+    if d.reuse_contacts {
+        solver.flags |= engine_schema::FLAG_REUSE_CONTACTS;
+    }
+    let world_def = WorldDef {
+        gravity: coords.linear_in(d.gravity.a()),
+        enable_sleep: d.enable_sleep,
+        user_data: d.user_data,
+        capacity: WorldCapacity {
+            max_bodies: d.max_bodies,
+            max_colliders: d.max_colliders,
+            max_contacts: d.max_contacts,
+            max_joints: d.max_joints,
+            max_candidates: d.max_candidates,
+            max_colors: WorldCapacity::small().max_colors,
+            max_commands: d.max_commands,
+            max_hull_vertices: d.max_hull_vertices,
+        },
+        contacts: match d.contacts {
+            RbContacts::RB_CONTACTS_PERSISTENT => ContactStorage::Persistent,
+            RbContacts::RB_CONTACTS_COMPACT => ContactStorage::Compact,
+            RbContacts::RB_CONTACTS_CANONICAL => ContactStorage::Canonical,
+        },
+        soft: d.enable_soft_bodies.then(SoftCapacity::default),
+        guidance: d.enable_guidance.then(GuidanceCapacity::default),
+        solver,
+        readback_frames: d.readback_frames,
+        hit_event_threshold: coords.length_in(d.hit_event_threshold),
+        backpressure: if d.drop_frames {
+            Backpressure::Drop
+        } else {
+            Backpressure::Block
+        },
+        features: EngineFeatures {
+            resting_contacts: match d.resting_contacts {
+                RbRestingContacts::RB_RESTING_ARCHIVE => RestingContacts::Archive,
+                RbRestingContacts::RB_RESTING_CARRY => RestingContacts::Carry,
+                RbRestingContacts::RB_RESTING_DROP => RestingContacts::Drop,
+                RbRestingContacts::RB_RESTING_TOUCH => RestingContacts::Touch,
             },
-            contacts: match d.contacts {
-                RbContacts::RB_CONTACTS_PERSISTENT => ContactStorage::Persistent,
-                RbContacts::RB_CONTACTS_COMPACT => ContactStorage::Compact,
-                RbContacts::RB_CONTACTS_CANONICAL => ContactStorage::Canonical,
-            },
-            soft: d.enable_soft_bodies.then(SoftCapacity::default),
-            guidance: d.enable_guidance.then(GuidanceCapacity::default),
-            solver,
-            readback_frames: d.readback_frames,
-            hit_event_threshold: coords.length_in(d.hit_event_threshold),
-            backpressure: if d.drop_frames {
-                Backpressure::Drop
-            } else {
-                Backpressure::Block
-            },
-            ..WorldDef::default()
-        };
-        let world = World::new(GpuContext::Default, &world_def)?;
-        let boxed = Box::new(RbWorld {
+            ..EngineFeatures::default()
+        },
+        sleep_archive_rows: (d.sleep_archive_rows > 0).then_some(d.sleep_archive_rows),
+        kill_bounds: d.enable_kill_bounds.then(|| {
+            // The corners in rubble's frame; an axis swap can flip their order.
+            let (a, b) = (coords.position_in(d.kill_min.a()), coords.position_in(d.kill_max.a()));
+            KillBounds {
+                min: [0, 1, 2].map(|k| a[k].min(b[k])),
+                max: [0, 1, 2].map(|k| a[k].max(b[k])),
+            }
+        }),
+        ..WorldDef::default()
+    };
+    Ok((world_def, coords))
+}
+
+unsafe fn create_world(def: *const RbWorldDef, gpu: GpuContext, out: *mut *mut RbWorld) -> anyhow::Result<()> {
+    let d = read(def, "null world def")?;
+    let (world_def, coords) = world_def_of(&d)?;
+    let world = World::new(gpu, &world_def)?;
+    write(out, Box::into_raw(Box::new(RbWorld::of(world, coords))))
+}
+
+impl RbWorld {
+    /// A world handle over `world`, nothing placed.
+    pub(crate) fn of(world: World, coords: Coords) -> RbWorld {
+        RbWorld {
             world,
             coords,
             store: FrameStore::default(),
             pending: VecDeque::new(),
             linear_joints: Default::default(),
-        });
-        write(out, Box::into_raw(boxed))
+            prewarms: Vec::new(),
+            #[cfg(target_vendor = "apple")]
+            imported: Default::default(),
+            director: None,
+            json: CString::default(),
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn rbCreateWorld(def: *const RbWorldDef, out: *mut *mut RbWorld) -> RbResult {
+    guard_args(|| create_world(def, GpuContext::Default, out))
+}
+
+/// A world on the host renderer's Metal device (`MTLDevice*`; Unreal:
+/// `IMetalDynamicRHI::RHIGetDevice`), submitting on `mtl_command_queue`, so
+/// `rbWorld_ExportPoses` can write into the host's buffers. Give the world a queue of its own on
+/// that device, made with room for many command buffers in flight
+/// (`newCommandQueueWithMaxCommandBufferCount:`, 4096 as wgpu's own queues; Metal's default of 64
+/// stalls fast soft scenes). Apple platforms only (elsewhere `RB_UNSUPPORTED`).
+#[no_mangle]
+pub unsafe extern "C" fn rbCreateWorldOnMetal(
+    def: *const RbWorldDef,
+    mtl_device: *mut c_void,
+    mtl_command_queue: *mut c_void,
+    out: *mut *mut RbWorld,
+) -> RbResult {
+    #[cfg(target_vendor = "apple")]
+    {
+        guard_args(|| {
+            let (info, device, queue) = engine_webgpu::metal_interop::shared_device(mtl_device, mtl_command_queue)?;
+            create_world(def, GpuContext::Shared { info, device, queue }, out)
+        })
+    }
+    #[cfg(not(target_vendor = "apple"))]
+    {
+        let _ = (def, mtl_device, mtl_command_queue, out);
+        guard_args(|| Err(anyhow::Error::new(Unsupported("rbCreateWorldOnMetal needs an Apple platform"))))
+    }
+}
+
+/// Copy the latest step's render poses into the host's GPU buffers (`MTLBuffer*` on the
+/// world's device, at byte offsets: hosts that sub-allocate pass their range). `current` gets
+/// the latest step's poses, `previous` the poses before that step: `bytes` of 32-byte records
+/// indexed by `rbBody_GetPoseIndex`, each `{ position xyz (f32), word, rotation xyzw (f32) }`
+/// **in Rubble's frame** (Y up, metres; the renderer applies the host's axis map).
+///
+/// The GPU copies are submitted on the world's queue now, and `out_ticket` names them. Read the
+/// buffers only after `rbWorld_GetCompletedPoseExport` reaches the ticket, and don't export
+/// into them again while the host's own GPU work still reads them: the host's buffers need not
+/// be hazard-tracked, so a ring of a few is the usual pattern. Nothing is read back.
+#[no_mangle]
+pub unsafe extern "C" fn rbWorld_ExportPoses(
+    world: *mut RbWorld,
+    current: *mut c_void,
+    current_offset: u64,
+    previous: *mut c_void,
+    previous_offset: u64,
+    bytes: u64,
+    out_ticket: *mut u64,
+) -> RbResult {
+    guard_args(|| {
+        let w = world_mut(world)?;
+        #[cfg(target_vendor = "apple")]
+        {
+            anyhow::ensure!(!current.is_null() && !previous.is_null(), "null host buffer");
+            let device = w.world.device().clone();
+            for (ptr, label) in [(current, "host poses (current)"), (previous, "host poses (previous)")] {
+                if !w.imported.contains_key(&(ptr as usize)) {
+                    let b = engine_webgpu::metal_interop::import_buffer(&device, ptr, label)?;
+                    w.imported.insert(ptr as usize, b);
+                }
+            }
+            let cur = &w.imported[&(current as usize)];
+            let prev = &w.imported[&(previous as usize)];
+            let ticket = w.world.export_poses(cur, current_offset, prev, previous_offset, bytes)?;
+            write(out_ticket, ticket)
+        }
+        #[cfg(not(target_vendor = "apple"))]
+        {
+            let _ = (w, current, current_offset, previous, previous_offset, bytes, out_ticket);
+            Err(anyhow::Error::new(Unsupported("rbWorld_ExportPoses imports Metal buffers (Apple platforms)")))
+        }
+    })
+}
+
+/// The latest `rbWorld_ExportPoses` ticket whose copies have finished on the GPU (0 for none).
+/// Never waits.
+#[no_mangle]
+pub unsafe extern "C" fn rbWorld_GetCompletedPoseExport(world: *mut RbWorld, out_ticket: *mut u64) -> RbResult {
+    guard_args(|| {
+        let w = world_mut(world)?;
+        let t = w.world.completed_pose_export()?;
+        write(out_ticket, t)
+    })
+}
+
+/// Where a body's origin is relative to its exported pose record (`rbWorld_ExportPoses`):
+/// origin = record × offset. Records are solver poses (centre of mass and its axes); the offset
+/// is the identity when the centre of mass is the body's origin, and changes only when the
+/// body's shapes change. In the world's coordinates and units, like the body's shape transforms.
+#[no_mangle]
+pub unsafe extern "C" fn rbBody_GetPoseOffset(world: *mut RbWorld, body: RbBodyId, out: *mut RbTransform) -> RbResult {
+    guard_args(|| {
+        let w = world_mut(world)?;
+        let t = w.world.body_pose_offset(BodyId::from_bits(body))?;
+        write(out, w.transform_out(t))
+    })
+}
+
+/// Which of a body's moves `rbWorld_Poll` reports. The simulation is the same either way.
+#[no_mangle]
+pub unsafe extern "C" fn rbBody_SetMoveReports(world: *mut RbWorld, body: RbBodyId, reports: RbMoveReports) -> RbResult {
+    guard_args(|| {
+        let w = world_mut(world)?;
+        let r = match reports {
+            RbMoveReports::RB_MOVES_ALL => rubble::MoveReports::All,
+            RbMoveReports::RB_MOVES_SLEEP_WAKE => rubble::MoveReports::SleepWake,
+            RbMoveReports::RB_MOVES_NONE => rubble::MoveReports::None,
+        };
+        w.world.set_body_move_reports(BodyId::from_bits(body), r)
+    })
+}
+
+/// A body's slot in the pose buffer and its exports.
+#[no_mangle]
+pub unsafe extern "C" fn rbBody_GetPoseIndex(world: *mut RbWorld, body: RbBodyId, out: *mut u32) -> RbResult {
+    guard_args(|| {
+        let w = world_mut(world)?;
+        let i = w.world.body_pose_index(BodyId::from_bits(body))?;
+        write(out, i)
     })
 }
 
@@ -1505,10 +1872,87 @@ pub unsafe extern "C" fn rbDestroyWorld(world: *mut RbWorld) {
     }
 }
 
-/// Advance one fixed step. Never waits on results (see `rbWorld_Poll`).
+/// Advance one fixed step. Never waits on results (see `rbWorld_Poll`). A placed
+/// scene's script (`rbWorld_PlaceScene`) runs first, as on every host.
 #[no_mangle]
 pub unsafe extern "C" fn rbWorld_Step(world: *mut RbWorld) -> RbResult {
-    guard_args(|| world_mut(world)?.world.step())
+    guard_args(|| {
+        let w = world_mut(world)?;
+        if let Some(d) = &mut w.director {
+            d.before_step(&mut w.world)?;
+        }
+        w.world.step()
+    })
+}
+
+/// Compile the kernels of `groups` (`RB_KERNELS_*`, combined with `|`) now.
+/// A world builds each GPU kernel the first time a step runs it, so the first
+/// step with a character, vehicle, soft body, ... pays that compile; call this
+/// at load time to move it there. Blocks while they compile. `out_built`
+/// (optional): how many kernels this call built.
+#[no_mangle]
+pub unsafe extern "C" fn rbWorld_Prewarm(
+    world: *mut RbWorld,
+    groups: u32,
+    out_built: *mut u32,
+) -> RbResult {
+    guard_args(|| {
+        let built = world_mut(world)?
+            .world
+            .prewarm(KernelGroups(groups));
+        if !out_built.is_null() {
+            *out_built = built as u32;
+        }
+        Ok(())
+    })
+}
+
+/// `rbWorld_Prewarm` on background threads, several kernels at once: returns
+/// at once, so a loading screen keeps animating. Poll
+/// `rbWorld_GetPrewarmProgress` each frame; the world can step meanwhile (a step
+/// that needs a kernel still compiling waits for that one).
+#[no_mangle]
+pub unsafe extern "C" fn rbWorld_PrewarmAsync(world: *mut RbWorld, groups: u32) -> RbResult {
+    guard_args(|| {
+        let w = world_mut(world)?;
+        let p = w.world.prewarm_async(KernelGroups(groups));
+        w.prewarms.retain(|p| !p.is_done());
+        w.prewarms.push(p);
+        Ok(())
+    })
+}
+
+/// Progress of the world's background prewarms: kernels compiled so far and in
+/// all (`done == total` when finished; both 0 when none was started). A kernel the
+/// platform's shader compiler could not build counts as done and makes this return
+/// `RB_ERROR` (the progress is still written), so a loading loop always ends.
+#[no_mangle]
+pub unsafe extern "C" fn rbWorld_GetPrewarmProgress(
+    world: *mut RbWorld,
+    out_done: *mut u32,
+    out_total: *mut u32,
+) -> RbResult {
+    guard_args(|| {
+        let w = world_mut(world)?;
+        let (done, total) = w
+            .prewarms
+            .iter()
+            .map(Prewarm::progress)
+            .fold((0, 0), |(d, t), (a, b)| (d + a, t + b));
+        write(out_done, done as u32)?;
+        write(out_total, total as u32)?;
+        // A kernel the platform compiler could not build (after a retry) is an error
+        // the host sees here, with done == total, never a progress that stops short.
+        let failed: usize = w.prewarms.iter().map(Prewarm::failed).sum();
+        if failed != 0 {
+            let errors: Vec<String> = w.prewarms.iter().flat_map(Prewarm::errors).collect();
+            anyhow::bail!(
+                "prewarm: {failed} of {total} kernels failed to compile (the platform's shader compiler):\n{}",
+                errors.join("\n")
+            );
+        }
+        Ok(())
+    })
 }
 
 /// Results of finished steps. `coalesce`: fold every ready step into one
@@ -1559,8 +2003,12 @@ pub unsafe extern "C" fn rbWorld_GetTransforms(
         let ids = std::slice::from_raw_parts(bodies, count as usize);
         let outs = std::slice::from_raw_parts_mut(out, count as usize);
         for (id, o) in ids.iter().zip(outs) {
-            let t = w.world.body_transform(BodyId::from_bits(*id))?;
-            *o = t.map(|t| w.transform_out(t)).unwrap_or_default();
+            let id = BodyId::from_bits(*id);
+            let t = match w.world.body_transform(id)? {
+                Some(t) => t,
+                None => w.world.body_initial_transform(id)?,
+            };
+            *o = w.transform_out(t);
         }
         Ok(())
     })
@@ -1694,6 +2142,8 @@ pub unsafe extern "C" fn rbBody_IsValid(world: *mut RbWorld, body: RbBodyId) -> 
 }
 
 /// The body origin's pose as of the last polled frame.
+/// The body origin's pose as of the last polled frame; before the body's first frame, the pose
+/// it was created with (a destructible's chunk: where its asset and placement put it).
 #[no_mangle]
 pub unsafe extern "C" fn rbBody_GetTransform(
     world: *mut RbWorld,
@@ -1702,8 +2152,12 @@ pub unsafe extern "C" fn rbBody_GetTransform(
 ) -> RbResult {
     guard_args(|| {
         let w = world_mut(world)?;
-        let t = w.world.body_transform(BodyId::from_bits(body))?;
-        write(out, t.map(|t| w.transform_out(t)).unwrap_or_default())
+        let id = BodyId::from_bits(body);
+        let t = match w.world.body_transform(id)? {
+            Some(t) => t,
+            None => w.world.body_initial_transform(id)?,
+        };
+        write(out, w.transform_out(t))
     })
 }
 
@@ -2554,6 +3008,95 @@ pub enum RbStrengthModel {
     /// The fracture lab's GPU threshold splitter: bonded clusters are bodies that
     /// split on the GPU (its `threshold` mode). Projectiles: `rbBody_SetProjectile`.
     RB_STRENGTH_THRESHOLD = 1,
+    /// The threshold model's GPU fracture with the load path deciding the bonds: gravity
+    /// and the contact loads carried through the bond graph to the supports, each bond
+    /// checked against its tension, shear, compression and bending capacities.
+    RB_STRENGTH_LOAD_PATH = 2,
+    /// The threshold model with an analytic local impact deciding a predicted strike
+    /// (ballistic limit, plug, back-face spall, strain-rate strength).
+    RB_STRENGTH_IMPACT_LOCAL = 3,
+    /// vibe-land's GPU stress solver: Blast's bond-impulse solve decides the bonds each step.
+    RB_STRENGTH_BLAST_GPU = 4,
+}
+
+/// A stress model's fracture switch (`RbDestructibleDef::contact_fracture`,
+/// `strike_prediction`): the model's own, on or off.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RbFractureSwitch {
+    RB_FRACTURE_MODEL_DEFAULT = 0,
+    RB_FRACTURE_ON = 1,
+    RB_FRACTURE_OFF = 2,
+}
+
+/// How a predicted strike breaks bonds (`RbDestructibleDef::strike`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RbStrikeRule {
+    /// The model's own.
+    RB_STRIKE_MODEL_DEFAULT = 0,
+    /// Every bond whose share of the impact's Hertz peak force beats its tensile capacity.
+    RB_STRIKE_HERTZ = 1,
+    /// The analytic local impact: a ballistic limit with a plug, back-face spall, crater,
+    /// strain-rate strength, from the shot's speed and mass.
+    RB_STRIKE_ANALYTIC = 2,
+    /// Radial damage, the common game rule, for comparison: every bond within
+    /// `strike_radius` of the point struck breaks, whatever the shot's speed or mass.
+    RB_STRIKE_RADIAL = 3,
+}
+
+/// A strike's structural response (`RbDestructibleDef::impact_response`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RbImpactResponse {
+    RB_IMPACT_RESPONSE_OFF = 0,
+    /// The strike's peak force as a static load (a quasi-static solver's treatment).
+    RB_IMPACT_RESPONSE_STATIC = 1,
+    /// The structure's dynamic response to the strike's force pulse: a pulse much shorter
+    /// than the structure's own period loads it by its impulse, a long one by its peak.
+    RB_IMPACT_RESPONSE_DYNAMIC = 2,
+}
+
+/// A def's fracture options (`RbDestructibleDef`'s and `RbLabDef`'s alike).
+pub(crate) fn fracture_in(
+    contact_fracture: RbFractureSwitch,
+    strike_prediction: RbFractureSwitch,
+    strike: RbStrikeRule,
+    strike_radius: f32,
+    impact_response: RbImpactResponse,
+    impact_response_scale: f32,
+) -> anyhow::Result<FractureOptions> {
+    Ok(FractureOptions {
+        contact_fracture: switch_in(contact_fracture),
+        strike_prediction: switch_in(strike_prediction),
+        strike: match strike {
+            RbStrikeRule::RB_STRIKE_MODEL_DEFAULT => None,
+            RbStrikeRule::RB_STRIKE_HERTZ => Some(StrikeRule::Hertz),
+            RbStrikeRule::RB_STRIKE_ANALYTIC => Some(StrikeRule::Analytic),
+            RbStrikeRule::RB_STRIKE_RADIAL => {
+                anyhow::ensure!(strike_radius > 0.0 && strike_radius.is_finite(), "strike_radius {strike_radius}: radial damage needs a radius above 0 (m)");
+                Some(StrikeRule::Radial { radius_mm: (strike_radius * 1e3).round().max(1.0) as u32 })
+            }
+        },
+        impact_response: match impact_response {
+            RbImpactResponse::RB_IMPACT_RESPONSE_OFF => None,
+            r => {
+                anyhow::ensure!(impact_response_scale >= 0.0 && impact_response_scale.is_finite(), "impact_response_scale {impact_response_scale}: a factor of 0 or more");
+                Some(ImpactResponse {
+                    pulse: if r == RbImpactResponse::RB_IMPACT_RESPONSE_STATIC { ImpactPulse::Static } else { ImpactPulse::Dynamic },
+                    scale_pct: (impact_response_scale * 100.0).round() as u32,
+                })
+            }
+        },
+    })
+}
+
+fn switch_in(s: RbFractureSwitch) -> Option<bool> {
+    match s {
+        RbFractureSwitch::RB_FRACTURE_MODEL_DEFAULT => None,
+        RbFractureSwitch::RB_FRACTURE_ON => Some(true),
+        RbFractureSwitch::RB_FRACTURE_OFF => Some(false),
+    }
 }
 
 /// A placed destructible (`rbDefaultDestructibleDef`). Assets are authored in
@@ -2570,7 +3113,7 @@ pub struct RbDestructibleDef {
     pub friction: f32,
     pub user_data: u64,
     pub model: RbStrengthModel,
-    /// `RB_STRENGTH_THRESHOLD` only: support loss. Each anchored piece's weight flows down its
+    /// Stress models only (every model but `RB_STRENGTH_BONDS`): support loss. Each anchored piece's weight flows down its
     /// intact bonds, and a bond carrying more than its compressive capacity breaks, so a
     /// structure whose supports are shot away collapses. Off by default.
     pub support_loss: bool,
@@ -2578,11 +3121,33 @@ pub struct RbDestructibleDef {
     /// sudden loss of support (a bond is held to before + k (after - before)). 1 (the
     /// default): quasi-static.
     pub support_loss_dynamic_factor: f32,
-    /// `RB_STRENGTH_THRESHOLD` only: blasts (`rbWorld_Detonate`) load its exposed chunk
+    /// Stress models only: blasts (`rbWorld_Detonate`) load its exposed chunk
     /// faces with their face pressures. Off by default.
     pub blast_loading: bool,
-    /// `RB_STRENGTH_THRESHOLD` only: chunk crushing. Off by default.
+    /// Stress models only: chunk crushing. Off by default.
     pub crush: RbCrushDef,
+    /// Stress models only: the in-step contact fracture (a contact closing on a structure
+    /// faster than the strike speed has its load solved within the step, before the solve).
+    /// The model's own by default: on for `RB_STRENGTH_LOAD_PATH`, off for the others.
+    pub contact_fracture: RbFractureSwitch,
+    /// Stress models only: strike prediction for projectiles (`rbBody_SetProjectile`). The
+    /// model's own by default: on unless the contact fracture is.
+    pub strike_prediction: RbFractureSwitch,
+    /// Stress models only: how a predicted strike breaks bonds. The model's own by default
+    /// (the analytic local impact for `RB_STRENGTH_IMPACT_LOCAL`, the Hertz force for the
+    /// others). `RB_STRENGTH_LOAD_PATH` with `RB_STRIKE_ANALYTIC` and strike prediction on
+    /// is the quasi-static load solve and the dynamic impact together.
+    /// `RB_STRENGTH_BLAST_GPU` takes Hertz or radial (analytic is an error there).
+    pub strike: RbStrikeRule,
+    /// `RB_STRIKE_RADIAL`'s radius (m, above 0; default 0.5).
+    pub strike_radius: f32,
+    /// `RB_STRENGTH_LOAD_PATH` only (an error on another model): a strike's structural
+    /// response, the impulse a strike leaves in the structure solved through its bonds. Off
+    /// by default: a predicted analytic strike that does not get through then breaks
+    /// nothing past its crater.
+    pub impact_response: RbImpactResponse,
+    /// A factor on the structural load (default 1: as computed). Tuning, not physics.
+    pub impact_response_scale: f32,
     pub internal_value: u32,
 }
 
@@ -2639,6 +3204,8 @@ impl Default for RbCrushDef {
     fn default() -> Self {
         let (fragments, budget) = match CrushMass::default() {
             CrushMass::Conserve { fragments, budget } => (fragments, budget),
+            // Not offered through the C API yet.
+            CrushMass::Particles { budget, .. } => (0, budget),
             CrushMass::Remove => (0, 0),
         };
         Self {
@@ -2709,6 +3276,12 @@ pub extern "C" fn rbDefaultDestructibleDef() -> RbDestructibleDef {
         support_loss_dynamic_factor: 1.0,
         blast_loading: false,
         crush: RbCrushDef::default(),
+        contact_fracture: RbFractureSwitch::RB_FRACTURE_MODEL_DEFAULT,
+        strike_prediction: RbFractureSwitch::RB_FRACTURE_MODEL_DEFAULT,
+        strike: RbStrikeRule::RB_STRIKE_MODEL_DEFAULT,
+        strike_radius: StrikeRule::RADIAL_DEFAULT_MM as f32 * 1e-3,
+        impact_response: RbImpactResponse::RB_IMPACT_RESPONSE_OFF,
+        impact_response_scale: 1.0,
         internal_value: COOKIE,
     }
 }
@@ -2749,6 +3322,7 @@ pub unsafe extern "C" fn rbCreateDestructible(
             support_loss_dynamic_factor: d.support_loss_dynamic_factor,
             blast_loading: d.blast_loading,
             crush: crush_in(&d.crush)?,
+            fracture: fracture_in(d.contact_fracture, d.strike_prediction, d.strike, d.strike_radius, d.impact_response, d.impact_response_scale)?,
             ..base
         };
         let id = w.world.create_destructible(&def)?;
@@ -2760,6 +3334,9 @@ fn strength_model(m: RbStrengthModel) -> StrengthModel {
     match m {
         RbStrengthModel::RB_STRENGTH_BONDS => StrengthModel::Bonds,
         RbStrengthModel::RB_STRENGTH_THRESHOLD => StrengthModel::Threshold,
+        RbStrengthModel::RB_STRENGTH_LOAD_PATH => StrengthModel::LoadPath,
+        RbStrengthModel::RB_STRENGTH_IMPACT_LOCAL => StrengthModel::ImpactLocal,
+        RbStrengthModel::RB_STRENGTH_BLAST_GPU => StrengthModel::BlastGpu,
     }
 }
 
@@ -2808,6 +3385,41 @@ pub unsafe extern "C" fn rbDestructible_GetChunkBody(
 }
 
 /// The glTF node that renders a chunk (-1: none).
+/// A chunk's pose in its body's frame: its centre of mass and principal axes in the asset, in
+/// the world's coordinates and units (every chunk body's origin is the destructible's frame).
+/// To draw a pack node's collider, use rbDestructible_GetChunkNodeFrame: a hull's points are
+/// in its node's frame, not this one.
+#[no_mangle]
+pub unsafe extern "C" fn rbDestructible_GetChunkPose(
+    world: *mut RbWorld,
+    id: RbDestructibleId,
+    chunk: u32,
+    out: *mut RbTransform,
+) -> RbResult {
+    guard_args(|| {
+        let w = world_mut(world)?;
+        let t = w.world.destructible_chunk_pose(DestructibleId::from_bits(id), chunk)?;
+        write(out, w.transform_out(t))
+    })
+}
+
+/// The frame a pack chunk's node is given in, in its body's frame (world coordinates and
+/// units): its pack collider's points, or a box's centre and axes, are in it. Draw the node's
+/// collider at the body's transform × this frame. A chunk not from a pack: its pose.
+#[no_mangle]
+pub unsafe extern "C" fn rbDestructible_GetChunkNodeFrame(
+    world: *mut RbWorld,
+    id: RbDestructibleId,
+    chunk: u32,
+    out: *mut RbTransform,
+) -> RbResult {
+    guard_args(|| {
+        let w = world_mut(world)?;
+        let t = w.world.destructible_chunk_node_frame(DestructibleId::from_bits(id), chunk)?;
+        write(out, w.transform_out(t))
+    })
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn rbDestructible_GetChunkNode(
     world: *mut RbWorld,
@@ -2852,9 +3464,11 @@ pub unsafe extern "C" fn rbSoft_EnableOutput(
     })
 }
 
-/// Skin a render mesh (world coordinates at spawn) onto a soft body; every
-/// frame then carries its deformed vertices and normals. Triangles are index
-/// triples in the host's winding.
+/// Skin a render mesh onto a soft body; every frame then carries its deformed
+/// vertices and normals, and the damage the skinning measured. Vertices are in
+/// the vehicle's own frame (the descriptor's node coordinates, in the host's
+/// units and axes), not the world. Triangles are index triples in the host's
+/// winding.
 #[no_mangle]
 pub unsafe extern "C" fn rbSoft_BindSkin(
     world: *mut RbWorld,
@@ -2884,4 +3498,153 @@ pub unsafe extern "C" fn rbSoft_BindSkin(
             .soft_bind_skin(SoftHandle(soft), &verts, &tris, None)?;
         write(out, skin.0)
     })
+}
+
+/// [`rbSoft_BindSkin`] with a part per vertex: vertex `v` binds only to the
+/// nodes of the descriptor part named `part_names[vertex_parts[v]]`, so a door's
+/// mesh follows the door and leaves with it when it tears off.
+#[no_mangle]
+pub unsafe extern "C" fn rbSoft_BindSkinParts(
+    world: *mut RbWorld,
+    soft: RbSoftId,
+    vertices: *const RbVec3,
+    vertex_count: u32,
+    triangles: *const u32,
+    triangle_count: u32,
+    vertex_parts: *const u8,
+    part_names: *const *const c_char,
+    part_count: u32,
+    out: *mut RbSkinId,
+) -> RbResult {
+    guard_args(|| {
+        let w = world_mut(world)?;
+        if vertices.is_null() || triangles.is_null() || vertex_parts.is_null() || part_names.is_null() {
+            return Err(invalid("null mesh or parts"));
+        }
+        let verts: Vec<[f32; 3]> = std::slice::from_raw_parts(vertices, vertex_count as usize)
+            .iter()
+            .map(|v| w.coords.position_in(v.a()))
+            .collect();
+        let tris: Vec<[u32; 3]> =
+            std::slice::from_raw_parts(triangles, triangle_count as usize * 3)
+                .chunks_exact(3)
+                .map(|t| w.coords.triangle_out([t[0], t[1], t[2]]))
+                .collect();
+        let parts = std::slice::from_raw_parts(vertex_parts, vertex_count as usize);
+        let names: Vec<String> = std::slice::from_raw_parts(part_names, part_count as usize)
+            .iter()
+            .map(|&n| text(n, "null part name").map(|t| t.into_owned()))
+            .collect::<anyhow::Result<_>>()?;
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let skin = w
+            .world
+            .soft_bind_skin_parts(SoftHandle(soft), &verts, &tris, parts, &names)?;
+        write(out, skin.0)
+    })
+}
+
+/// A built-in soft vehicle's render mesh (`rbCreateSoftCarVisual`): the
+/// softbody page's detailed car, in the vehicle's own frame and the host's
+/// units, axes and winding. Bind it with `rbSoft_BindSkinParts(vertices,
+/// triangles, vertex_parts, part_names)`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct RbSoftVisual {
+    pub vertices: *const RbVec3,
+    pub vertex_count: u32,
+    /// Index triples.
+    pub triangles: *const u32,
+    pub triangle_count: u32,
+    /// Per triangle: 0 paint, 1 glass, 2 chrome, 3 trim, 4 headlight,
+    /// 5 taillight, 6 underbody, 7 interior, 8 engine, 9 grille.
+    pub triangle_materials: *const u8,
+    /// Per vertex: an index into `part_names`.
+    pub vertex_parts: *const u8,
+    /// Per vertex: 1 on a seam between two parts (panel gaps).
+    pub vertex_seams: *const u8,
+    /// The descriptor part each part index binds to (UTF-8).
+    pub part_names: *const *const c_char,
+    pub part_count: u32,
+}
+
+/// `repr(C)`: `out` comes first, so a pointer to it is a pointer to the store.
+#[repr(C)]
+struct SoftVisualStore {
+    out: RbSoftVisual,
+    _vertices: Vec<RbVec3>,
+    _triangles: Vec<u32>,
+    _materials: Vec<u8>,
+    _parts: Vec<u8>,
+    _seams: Vec<u8>,
+    _names: Vec<CString>,
+    _name_ptrs: Vec<*const c_char>,
+}
+
+/// The render mesh of `"procedural_car"` or `"procedural_sedan"` (its node layout
+/// does not depend on the preset's `strength`). Free it with `rbSoftVisual_Destroy`.
+#[no_mangle]
+pub unsafe extern "C" fn rbCreateSoftCarVisual(
+    preset: *const c_char,
+    coordinates: RbCoordinates,
+    out: *mut *const RbSoftVisual,
+) -> RbResult {
+    guard_args(|| {
+        let name = text(preset, "null preset name")?;
+        let p = match name.as_ref() {
+            "procedural_car" => engine_softbody::procedural::CarParams::default(),
+            "procedural_sedan" => engine_softbody::procedural::CarParams::sedan(),
+            other => anyhow::bail!(
+                "no render mesh for soft vehicle preset {other:?} (\"procedural_car\" or \"procedural_sedan\")"
+            ),
+        };
+        let c = Coords::new(coordinates);
+        let (v, _) = engine_softbody::visual::procedural_car_visual(&p);
+        let vertices: Vec<RbVec3> = v
+            .vertices
+            .iter()
+            .map(|p| RbVec3::of(c.position_out(p.to_array())))
+            .collect();
+        let triangles: Vec<u32> = v.tris.iter().flat_map(|t| c.triangle_out(*t)).collect();
+        let names: Vec<CString> = engine_softbody::visual::PART_NAMES
+            .iter()
+            .map(|n| CString::new(*n).expect("part names have no NUL"))
+            .collect();
+        let name_ptrs: Vec<*const c_char> = names.iter().map(|n| n.as_ptr()).collect();
+        let seams: Vec<u8> = v.seam.iter().map(|&b| u8::from(b)).collect();
+        let mut store = Box::new(SoftVisualStore {
+            out: RbSoftVisual {
+                vertices: std::ptr::null(),
+                vertex_count: vertices.len() as u32,
+                triangles: std::ptr::null(),
+                triangle_count: v.tris.len() as u32,
+                triangle_materials: std::ptr::null(),
+                vertex_parts: std::ptr::null(),
+                vertex_seams: std::ptr::null(),
+                part_names: std::ptr::null(),
+                part_count: names.len() as u32,
+            },
+            _vertices: vertices,
+            _triangles: triangles,
+            _materials: v.tri_material,
+            _parts: v.part,
+            _seams: seams,
+            _names: names,
+            _name_ptrs: name_ptrs,
+        });
+        store.out.vertices = store._vertices.as_ptr();
+        store.out.triangles = store._triangles.as_ptr();
+        store.out.triangle_materials = store._materials.as_ptr();
+        store.out.vertex_parts = store._parts.as_ptr();
+        store.out.vertex_seams = store._seams.as_ptr();
+        store.out.part_names = store._name_ptrs.as_ptr();
+        // The store's first field is the RbSoftVisual handed out.
+        write(out, Box::into_raw(store) as *const RbSoftVisual)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn rbSoftVisual_Destroy(visual: *const RbSoftVisual) {
+    if !visual.is_null() {
+        drop(Box::from_raw(visual as *mut SoftVisualStore));
+    }
 }

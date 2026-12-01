@@ -1,0 +1,14 @@
+row	same_as_second_edition	differ
+threshold	39	0
+threshold_instep	39	0
+load_path	39	0
+load_path_eof	39	0
+load_path_eof_analytic	39	0
+load_path_eof_analytic_static	39	0
+load_path_eof_analytic_dynamic	39	0
+load_path_instep_dynamic	39	0
+impact_local	39	0
+blast_gpu	39	0
+blast_gpu_section	39	0
+threshold_ccd	39	0
+impact_local_ccd	39	0
