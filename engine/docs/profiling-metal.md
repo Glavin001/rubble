@@ -231,6 +231,20 @@ The cars:8 change happened on `main` between the two runs: eight cars 8 m apart,
 never touch, now run the contact kernel. It is a lead, not a verdict: find the commit
 that moved them off the solo path, and check whether that was meant.
 
+**Found and fixed (PR #173, 2026-12-01).** Since #151 every vehicle is a contact group of
+one, so on the unsplit contact path (native Metal always; wgpu and CUDA without
+`RUBBLE_GROUP_SPLIT=1`, which includes the World's explicit vehicles) cars that touch
+nothing ran the contact kernel. In a frame with no pair at all every vehicle now goes back
+to the solo frame (`engine-exec/src/explicit_plan/solo_singletons.rs`, on by default;
+`RUBBLE_SOLO_SINGLETONS=0` turns it off), the same results bit for bit. A frame with a pair
+keeps every vehicle in a group: there lone ones on the solo frame were a second dispatch
+run after the groups' one (18-20 % slower on CUDA). `metal_profile`, lockstep GPU ms a
+frame, two rounds, off → on: cars:1 0.71 / 0.68 → 0.69 / 0.68, cars:2 1.04 / 1.02 → 0.74 /
+0.73, cars:8 1.04 / 1.03 → 0.77 / 0.76, cars:16 1.10 / 1.05 → 0.76 / 0.76, cars:64 2.00 /
+1.99 → 1.47 / 1.48, cars:256 7.22 / 7.22 → 5.72 / 5.72. On CUDA (T4, generated sedan, 60 Hz
+frames): 2 cars apart 32.1 → 13.4, 8: 34.2 → 16.4, 16: 38.5 → 20.8, 64: 104.5 → 74.4,
+256: 391 → 301; one car, mixed fleets and fleets where every car is in a group unchanged.
+
 ## Optimization opportunities (ranked)
 
 Leads with their evidence. Each needs a capture for its limiter before any change, and the
