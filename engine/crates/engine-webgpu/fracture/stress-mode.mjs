@@ -42,7 +42,7 @@ export async function createStressMode(canvas,onShot=()=>{}){
  return {
   async load(bytes,level){stress_set_glb(new Uint8Array(bytes));if(!await load(level))throw new Error(stress_error())},
   // The lab's cuboid houses in a sample's layout (null, {columns, rows} or {suburb: true}).
-  async loadCuboid(layout){stress_set_cuboid(JSON.stringify(layout??null));if(!await load(0))throw new Error(stress_error())},
+  async loadCuboid(layout,seatedRoof=false){stress_set_cuboid(JSON.stringify(layout??null),seatedRoof);if(!await load(0))throw new Error(stress_error())},
   // A scene pack's JSON bytes (vibe-city / blast-stress-solver).
   async loadPack(bytes){stress_set_pack(new Uint8Array(bytes));if(!await load(0))throw new Error(stress_error())},
   async frame(elapsedMs){fit();input.update();if(!await frame(elapsedMs))throw new Error(stress_error());drawDust()},

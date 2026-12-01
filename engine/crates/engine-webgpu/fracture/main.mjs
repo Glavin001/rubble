@@ -214,7 +214,7 @@ function labDef(level){
  const source=procedural==='cuboid'?'cuboid':procedural==='pack'?'pack':'glb';
  const def={source,level,maxHullVertices,bonds:labBonds(),physicsHz:physicsHz(),strengthScale:strengthScale(),
   ballRadiusScale:radiusScale(),ballMassScale:massScale(),ballSpeedScale:speedScale(),ccd:$('ball-ccd').checked,crush:crushMode(),gpuTiming:GPU_TIMING,
-  arrangement:towers?towers:layout?'layout':'one',...(layout&&!towers?{layout}:{})};
+  arrangement:towers?towers:layout?'layout':'one',...(layout&&!towers?{layout}:{}),...(source==='cuboid'?{seatedRoof:$('seated-roof').checked}:{})};
  if(stressModel()){def.strikePrediction=$('strike-prediction').checked;def.contactFracture=$('contact-fracture').checked;
   // The strike rule apart from the bond model's load rule (Rust: `FractureOptions::strike`), and support loss.
   const strike=$('strike-rule').value;if(strike){def.strike=strike;if(strike==='radial')def.strikeRadius=Number($('strike-radius').value)}
@@ -275,7 +275,7 @@ async function loadStress(level){
  $('ball-preset-row').hidden=false;$('replay').hidden=false;stress.setShotPreset(Number($('ball-preset').value));
  const profile=engineProfile();
  stress.viewMode=cameraMode();stress.setProfile(profile);stress.setPhysicsHz(physicsHz());stress.setCrush(profile==='threshold'?crushMode():0);stress.setBondStrengthScale(strengthScale());stress.setShotRadiusScale(radiusScale());applyView();
- if(cuboid)await stress.loadCuboid(layout);else if(pack)await stress.loadPack(packBytes);else await stress.load(assetBytes,level);
+ if(cuboid)await stress.loadCuboid(layout,$('seated-roof').checked);else if(pack)await stress.loadPack(packBytes);else await stress.load(assetBytes,level);
  await stress.frame(0);applyBall();showBallRadius();
  const st=stress.stats;stressHud=stressHudReset(performance.now());
  $('fragments').textContent=st.chunks;$('bonds').textContent=st.bonds;$('hulls').textContent=st.hulls;$('awake').textContent='0';$('contacts').textContent='—';
@@ -420,7 +420,7 @@ $('ball-radius').onchange=reload;
 $('bond-strength').oninput=()=>{$('bond-strength-value').textContent=scaleLabel(strengthScale())};
 $('bond-strength').onchange=()=>{if(bondMode()!=='none')reload()};
 $('bond-mode').onchange=()=>{showFractureSwitches();reload()};
-$('crush').onchange=reload;$('support-loss').onchange=reload;$('weapon').onchange=reload;
+$('crush').onchange=reload;$('support-loss').onchange=reload;$('seated-roof').onchange=reload;$('weapon').onchange=reload;
 $('physics-hz').onchange=reload;
 $('release').onclick=()=>{if(stressOn&&stress){stress.running=!stress.running;$('release').textContent=stress.running?'Pause':'Resume';return}released=true;running=!running;$('release').textContent=running?'Pause':'Resume';accumulator=0;rates.reset()};
 // Reset: the bond models restore the placed scene; the stress models place it again.
@@ -601,6 +601,7 @@ try{
  if(q.has('response'))$('impact-response').value=q.get('response');
  if(q.has('responseScale'))$('impact-scale').value=q.get('responseScale');
  if(q.has('support'))$('support-loss').checked=q.get('support')==='1';
+ if(q.has('seatedRoof'))$('seated-roof').checked=q.get('seatedRoof')==='1';
  if(q.has('crush'))$('crush').value=q.get('crush');
  if(q.has('hz'))$('physics-hz').value=q.get('hz');
  showFractureSwitches();

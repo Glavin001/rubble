@@ -420,8 +420,12 @@ pub fn layout_scene(one: Scene, layout: Option<Layout>, procedural: bool) -> Sce
 /// projectile and placement) and the same houses as the stress oracle's input
 /// (`cuboid_stress_json`), one per copy at its laid-out offset.
 pub fn cuboid_stress_scene(layout: Option<Layout>) -> Result<(Scene, serde_json::Value)> {
-    let o = CuboidOptions::default();
-    let one = build_cuboid_house(&o)?;
+    cuboid_stress_scene_with(layout, &CuboidOptions::default())
+}
+
+/// [`cuboid_stress_scene`] of houses built with `o`.
+pub fn cuboid_stress_scene_with(layout: Option<Layout>, o: &CuboidOptions) -> Result<(Scene, serde_json::Value)> {
+    let one = build_cuboid_house(o)?;
     let lab = layout_scene(one.clone(), layout, true);
     let stride = lab.instance_stride.max(1) as usize;
     let first = one.bodies[1].p;
@@ -431,5 +435,5 @@ pub fn cuboid_stress_scene(layout: Option<Layout>) -> Result<(Scene, serde_json:
             [p[0] - first[0], p[1] - first[1], p[2] - first[2]]
         })
         .collect();
-    Ok((lab, cuboid_stress_json(&cuboid_pieces(&o), &offsets)))
+    Ok((lab, cuboid_stress_json(&cuboid_pieces(o), &offsets)))
 }

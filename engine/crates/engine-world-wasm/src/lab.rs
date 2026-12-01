@@ -28,6 +28,9 @@ fn js<T: serde::Serialize>(v: &T) -> Result<JsValue, JsValue> {
 struct DefJs {
     /// `'glb'`, `'cuboid'`, `'pack'` or `'glassTower'`.
     source: String,
+    /// The cuboid house: its roof starts on its supports (`CuboidOptions::seated_roof`).
+    #[serde(default)]
+    seated_roof: bool,
     #[serde(default)]
     level: u8,
     #[serde(default)]
@@ -103,7 +106,7 @@ fn def_of(v: JsValue, bytes: Option<Vec<u8>>, prebuilt: Option<(&JsScene, bool)>
             level: d.level,
             max_hull_vertices: d.max_hull_vertices,
         },
-        "cuboid" => LabSource::Cuboid,
+        "cuboid" => LabSource::Cuboid(engine_fracture::cuboid::CuboidOptions { seated_roof: d.seated_roof, ..Default::default() }),
         "pack" => LabSource::Pack { bytes: bytes()? },
         "glassTower" => LabSource::glass_tower()?,
         "scene" => {

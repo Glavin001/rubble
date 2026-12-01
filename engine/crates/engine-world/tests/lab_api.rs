@@ -50,7 +50,7 @@ fn centre_shot(lab: &Lab) -> LabAction {
 fn every_bond_model_runs_the_cuboid_house_and_the_breakable_ones_break_it() {
     for bonds in LabBonds::ALL {
         let def = LabDef {
-            source: LabSource::Cuboid,
+            source: LabSource::Cuboid(Default::default()),
             arrangement: LabArrangement::One,
             settings: LabSettings {
                 bonds,
@@ -209,7 +209,7 @@ fn combinations_that_cannot_work_say_why() {
         Err(e) => e.to_string(),
     };
     let base = LabDef {
-        source: LabSource::Cuboid,
+        source: LabSource::Cuboid(Default::default()),
         arrangement: LabArrangement::One,
         settings: LabSettings::default(),
     };

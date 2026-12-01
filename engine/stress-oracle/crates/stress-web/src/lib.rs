@@ -168,8 +168,8 @@ thread_local! {
 enum Source {
     /// A fracture GLB, at the load's level.
     Glb(Vec<u8>),
-    /// The lab's cuboid houses in a sample's layout.
-    Cuboid(Option<engine_fracture::Layout>),
+    /// The lab's cuboid houses in a sample's layout, built with these options.
+    Cuboid(Option<engine_fracture::Layout>, engine_fracture::cuboid::CuboidOptions),
     /// A scene pack's JSON (vibe-city / blast-stress-solver).
     Pack(Vec<u8>),
 }
@@ -235,11 +235,13 @@ pub fn stress_set_pack(bytes: Vec<u8>) {
 }
 
 /// The lab's procedural cuboid houses for the next [`stress_load`], laid out as the
-/// sample's `layout` (its JSON: `null`, `{columns, rows}` or `{suburb: true, ...}`).
+/// sample's `layout` (its JSON: `null`, `{columns, rows}` or `{suburb: true, ...}`);
+/// `seated_roof`: each roof starts on its supports (`CuboidOptions::seated_roof`; absent: off).
 #[wasm_bindgen]
-pub fn stress_set_cuboid(layout: String) -> Result<(), JsValue> {
+pub fn stress_set_cuboid(layout: String, seated_roof: Option<bool>) -> Result<(), JsValue> {
     let layout: Option<engine_fracture::Layout> = serde_json::from_str(&layout).map_err(|e| JsValue::from_str(&format!("layout: {e}")))?;
-    SOURCE.set(Source::Cuboid(layout));
+    let options = engine_fracture::cuboid::CuboidOptions { seated_roof: seated_roof.unwrap_or(false), ..Default::default() };
+    SOURCE.set(Source::Cuboid(layout, options));
     Ok(())
 }
 
@@ -764,8 +766,8 @@ fn load(level: u8) -> Result<(), String> {
     let mut shots = Vec::new();
     let (lab, mut scene) = SOURCE.with_borrow(|source| -> Result<_, String> {
         Ok(match source {
-            Source::Cuboid(layout) => {
-                let (lab, json) = engine_fracture::samples::cuboid_stress_scene(*layout).map_err(|e| format!("cuboid houses: {e}"))?;
+            Source::Cuboid(layout, options) => {
+                let (lab, json) = engine_fracture::samples::cuboid_stress_scene_with(*layout, options).map_err(|e| format!("cuboid houses: {e}"))?;
                 // Bonds to the ground break like any bond (an anchored piece comes free when they do).
                 (lab, stress_ref::shardwright::import_value_with(&json, "cuboid_houses", true)?)
             }

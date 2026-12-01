@@ -205,8 +205,9 @@ pub enum LabSource {
         level: u8,
         max_hull_vertices: Option<u32>,
     },
-    /// The procedural cuboid house.
-    Cuboid,
+    /// The procedural cuboid house, built with these options (`Default::default()`: the
+    /// lab's house).
+    Cuboid(engine_fracture::cuboid::CuboidOptions),
     /// A scene pack (ScenePack JSON: the reference rigs, vibe-city presets, the glass tower).
     Pack { bytes: Arc<Vec<u8>> },
     /// A lab scene a host built itself (benchmarks, synthetic bond tests), placed as given:
@@ -405,7 +406,7 @@ impl LabPlan {
                 let parsed = engine_fracture::parse_fracture_glb(bytes)?;
                 engine_fracture::build_scene(&parsed, *level, max_hull_vertices.map(|v| v as usize))?
             }
-            LabSource::Cuboid => engine_fracture::cuboid::build_cuboid_house(&Default::default())?,
+            LabSource::Cuboid(o) => engine_fracture::cuboid::build_cuboid_house(o)?,
             LabSource::Pack { bytes } => engine_fracture::pack::build_pack_scene(bytes)?.0,
             LabSource::Scene { scene, .. } => {
                 anyhow::ensure!(
@@ -428,9 +429,7 @@ impl LabPlan {
                         DestructibleAssetDesc::from_pack(bytes)?,
                         engine_fracture::pack::pack_shots(bytes)?,
                     ),
-                    LabSource::Cuboid => {
-                        (DestructibleAssetDesc::cuboid_house(&Default::default())?, Vec::new())
-                    }
+                    LabSource::Cuboid(o) => (DestructibleAssetDesc::cuboid_house(o)?, Vec::new()),
                     LabSource::Scene { .. } => unreachable!("refused above"),
                 };
                 let stress = desc
@@ -557,7 +556,7 @@ impl LabPlan {
             LabArrangement::Layout(l) => engine_fracture::samples::layout_scene(
                 self.one.clone(),
                 Some(l),
-                matches!(self.def.source, LabSource::Cuboid),
+                matches!(self.def.source, LabSource::Cuboid(_)),
             ),
             LabArrangement::TowerBlock { meteor } => {
                 let (gap, columns, rows) = (engine_fracture::towers::GAP, 2, 2);
