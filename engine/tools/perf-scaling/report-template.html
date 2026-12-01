@@ -22,10 +22,13 @@ ol{font-size:14px;line-height:1.55;padding-left:22px;margin:8px 0}</style></head
 <div id="s-cars"><h3>3. Vehicles apart, bare (native Metal, surface contact off; GPU ms per frame)</h3>
 <div class="lg"><span><i class="sw" style="background:#2a78d6"></i>Car step kernel</span><span><i class="sw" style="background:#eda100"></i>Car-against-car grouping</span></div>
 <div class="box" style="height:240px"><canvas id="c3"></canvas></div></div>
-<div id="s-veh"><h3>4. Vehicles at full fidelity: apart, head-on, piled up (GPU ms per 60 Hz frame)</h3>
-<div class="sub">Scenario matrix rows, each frame split by dispatch kind and scaled to the untimed frame (dashed line: 16.7 ms).</div>
+<div id="s-veh"><h3>4. Vehicle matrix rows on Metal: apart, head-on, piled up, driving (GPU ms per 60 Hz frame)</h3>
+<div class="sub">Scenario matrix rows, each frame split by dispatch kind and scaled to the untimed frame (dashed line: 16.7 ms). Surface contact is on for apart and clash rows and off for pile, drive and bricks.</div>
 <div class="lg" id="lg4"></div><div class="box" id="b4"><canvas id="c4"></canvas></div></div>
-<div id="s-cmp"><h3>5. Against the earlier run (--compare)</h3>
+<div id="s-cuda"><h3>5. The same rows, Mac (Metal) against Modal T4 (CUDA)</h3>
+<div class="sub" id="cuda-sub"></div>
+<div class="lg" id="lg6"></div><div class="box" id="b6"><canvas id="c6"></canvas></div></div>
+<div id="s-cmp"><h3>6. Against the earlier run (--compare)</h3>
 <div class="sub">GPU ms before (outline) and now (solid); red: slower past the noise band (rigid 20 %, others 5 % and 0.05 ms).</div>
 <div class="box" id="b5"><canvas id="c5"></canvas></div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
@@ -58,5 +61,6 @@ if(D.CMP.length){const C=D.CMP;document.getElementById('b5').style.height=(60+22
  const slow=C.map(([k,a,b])=>b-a>0.05&&b-a>(k.startsWith('rigid')||k.startsWith('settle')?0.2:0.05)*a);
  new Chart(document.getElementById('c5'),{type:'bar',data:{labels:C.map(c=>c[0]),datasets:[{data:C.map(c=>c[1]),backgroundColor:'transparent',borderColor:'#898781',borderWidth:1.2},{data:C.map(c=>c[2]),backgroundColor:slow.map(s=>s?'#e34948':'#2a78d6')}]},
   options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{type:'logarithmic',grid:{color:grid},title:{display:true,text:'GPU ms (log scale)'},ticks:{autoSkip:false,callback:v=>[0.1,0.2,0.5,1,2,5,10,20,50].includes(Number(v.toPrecision(2)))?v:''}},y:{grid:{display:false},ticks:{font:{size:10}}}},datasets:{bar:{maxBarThickness:9,categoryPercentage:0.8}}}});}else hide('s-cmp');
+if(D.CUDA.labels.length){legend('lg6',D.VC);document.getElementById('cuda-sub').textContent=D.CUDA.note;document.getElementById('b6').style.height=(70+26*D.CUDA.labels.length)+'px';stackH('c6',D.CUDA.labels,D.CUDA.data,D.VC,'GPU ms per 60 Hz frame (T4 timing is directional)',1000/60);}else hide('s-cuda');
 if(D.VEH.labels.length){legend('lg4',D.VC);document.getElementById('b4').style.height=(70+32*D.VEH.labels.length)+'px';stackH('c4',D.VEH.labels,D.VEH.data,D.VC,'GPU ms per 60 Hz frame',1000/60);}else hide('s-veh');
 </script></body></html>
