@@ -7340,3 +7340,150 @@ headless and the cache was warm. A cold windowed load was not tried.
 - `cargo check -p engine-world-wasm --target wasm32-unknown-unknown`.
 
 Logs are in `out/chrome/` (`base-*`, `after-*`, `wb0r*`/`wb1r*`, `ab-*`, `sync-*`).
+
+### 8.66 A lone surface car's surface pass: the work, not the launches, and a vehicle cull (2026-12-01)
+
+(§8.65 is on the parked branch `claude/surface-fewer-launches`. It merged the
+per-element finds and applies to cut launches; a lone car gained only about 0.3 ms from
+it.) apart1 is one generated sedan with surface contact, 8 m from any other car. With
+surface contact on, its frame costs about 3 ms more than `drive`. This section finds where
+that 3 ms goes and removes the part that is work no element could ever turn into a hit.
+
+**What apart1's surface pass meets.** I read the saved state's records with a probe,
+taken from the portable fixture.
+
+- The sedan has 548 nodes, 574 collision triangles and 2,764 surface segments.
+- It has two static box slots from the flat arena: an oriented box at x 12.4 to 15.6 and
+  a slab at x −17 to −11. Both are at least 11 m from the car (x −0.94 to 0.95).
+- At t 1.0 it has no proxies (bodies 0, shapes 0), so the pair path is off on most steps.
+
+The per-element kinds get work because the vehicle has static slots (`r1.w != 0`, the
+prep's `else if (r1.w != 0u || proxies != 0u)`). A lone car anywhere in a world with a
+slot tests every triangle, segment and node against it on every step. On apart1, none of
+them passes the box cull, so 0 % of elements go on to the narrow phase.
+
+Threads a step on apart1:
+
+| launch | threads | µs a launch (timed alone) |
+|---|---|---|
+| prep | 1 workgroup × 256 lanes | 23.5 (16.8 with the cull) |
+| plan | 1 × 64 | 4.8 |
+| find / apply tri | 9 × 64 (574 triangles) | 11.2 / 9.6 |
+| find / apply seg | 44 × 64 (2,764 segments) | 10.1 / 8.1 |
+| find / apply point | 9 × 64 (548 nodes) | 8.0 / 6.8 |
+
+The timing adds 111 to 144 % to the frame, so read the shares, not the sums.
+
+**Where the gap to `drive` goes.** Measured on wall time:
+
+- The finds, the applies and the prep's snapshot: 1.2 ms a frame. This is the switch below
+  on against off. Each of those passes is one cheap test a thread, but six of them a step
+  are about 54 µs a step.
+- What is left after the cull: on the T4, apart1 is 6.26 ms against drive's 3.94 ms in the
+  same run, a gap of 2.3 ms. It is the eleven surface launches and the aux pass a step that
+  surface contact brings: §8.65 measured about 4 µs a launch, so 12 a step × 34 is about
+  1.6 ms. The rest is the prep (bodies, the bounds, the record) and the plan.
+
+I did not ablate the aux pass alone. That would need skipping work whose result differs,
+and one launch is bounded by §8.65's number.
+
+**The vehicle cull (`surfcull`).** It is set by `FramePlanner::set_surface_cull`,
+`RUBBLE_SURFACE_CULL=1`, or `--ab-switch surfcull` (vehicle_lab, engine-cuda's
+`explicit_replay`), and is off by default. A host launches `explicit_surface_prep_cull`
+(`EB_SURF_CULL`, `explicit_beams_surface_cull.slang`) in place of the fast schedules'
+prep. Each step it does this:
+
+1. Every lane folds its nodes' positions into the vehicle's box, as ordered-integer
+   atomics in workgroup memory. It keeps two boxes, from the same values the
+   per-element tests use: world, `nf3(origin + p)`, for the slots, and local, `nf3(p)`,
+   for the proxies.
+2. After the prep's existing barrier, the vehicle is culled when all of these hold:
+   - the pair path is off and no proxy is fast;
+   - no node position is NaN;
+   - the world box padded by the band `r` (`ssub3`/`sadd3`, as `fqNear` pads an element)
+     meets no slot's cull box;
+   - the local box padded by `r` meets no proxy's grown sphere (`surfProxyMay`, with the
+     coupling's cull on).
+3. A culled vehicle gets:
+   - no snapshot (read only by its applies);
+   - no find or apply sizes;
+   - `SURF_CULLED` in its record's `.z`, which is unused without the pair path.
+
+   The find and the apply skip a vehicle with that mark, so a culled vehicle among others
+   that have work does none either.
+
+Why it is conservative:
+
+- Every per-element test of a slot or a proxy starts with a cull on that element's box,
+  padded by `r`.
+- A triangle's, segment's or node's box lies inside the vehicle's nodes' box.
+- min, max, adding a constant with rounding, clamp and a sum of squares are all monotone.
+  So a vehicle box that misses a slot or a sphere has no element box that meets it.
+- A fast proxy is met through its casts whatever the boxes, so a vehicle with one is never
+  culled.
+
+The masks a culled step leaves are never read: the next step's find writes them before its
+apply reads them. The snapshot and the hit counts are scratch that state comparisons
+leave out.
+
+With the switch off, the find and apply modules' only change is the test of `.z`, which
+main's prep never sets without the pair path. So they take main's path, and the off half of
+every A/B below is main's behaviour.
+
+What it does not cover:
+
+- A vehicle with any proxy: then the pair path runs, and its listing and plan decide.
+  Extending the cull there means changing the plan's record and is not done.
+- Sizing the applies by the hits found: §8.53 tried it (bit for bit, no gain on the T4,
+  3 % slower on the Mac's clash20) and took it out. With the cull, a culled vehicle's
+  applies are empty anyway.
+
+**Results** (bit-exact, generated sedan from the current code, ms a frame; on / off in one
+run):
+
+| row | Mac, wgpu (shared GPU) | T4, CUDA (`ENGINE_CUDA_FMAD=0`) |
+|---|---|---|
+| apart1 | 4.749 / 5.942 (−20.1 %); 6.077 / 7.851 (−22.6 %); 7.080 / 8.348 (−15.2 %) | 6.257 / 7.455 (−16.1 %) |
+| apart2 | 13.796 / 13.362 (+3.2 %) | 9.364 / 10.560 (−11.3 %) |
+| apart4 / apart8 | +2.3 % / −2.3 % | +1.1 % / −1.8 % |
+| clash2 / clash8 | −5.8 % / +2.4 % | −7.4 % / −1.1 % |
+| pole / wall_s / bricks_s / pile8_s | +1.0 / −1.3 / +2.5 / +0.1 % | +0.3 / +1.0 / +0.7 / −0.1 % |
+| the 12 default rows (no surface contact; the switch changes no launch) | bit for bit, −7.2 to +6.3 % | bit for bit, −0.1 to +0.7 % |
+
+- Every row of both machines is bit for bit: 22 rows each.
+- CUDA's verdict is PASS.
+- The Mac's first run flagged `bricks` at +6.3 %. That row has no surface contact, so its
+  launches are the same with the switch on or off. A re-run gave −0.6 % (and drive
+  +1.3 %). The Mac's GPU was shared with other sessions, and absolute times moved by up to
+  60 % between runs.
+- The crash rows, which meet their slots on every step, are unchanged within noise. They
+  pay for the bounds loop (prep 16.8 against 23.5 µs timed alone, the snapshot saved when
+  culled).
+
+**Proofs** (from `engine/`):
+
+- `cargo test --profile fast -p engine-webgpu --test explicit_surface_cull_gpu` (new).
+  Every state word, coupling word, and node position and velocity, each frame, with the cull
+  on against off; the cull's prep launched every step. Seven tests pass:
+  - a lone car far from its slot: culled on every frame;
+  - the same with a static pole 30 m off: pair path, never culled;
+  - into a wall 0.5 m ahead: culled at frames 1 and 2, not while in contact, the car
+    stopped below 5 m/s, culled again once it bounced away;
+  - into a free pole: pushed;
+  - 1 cm beside a slot, within the 2.5 cm band: never culled;
+  - 10 cm beside it: culled;
+  - three cars with vehicle contact: a group on 30 of 30 frames;
+  - a tiny run.
+- `tools/scenario-matrix/run.sh surfcull` and `--cuda surfcull` on the 12 default rows and
+  apart1/2/4/8, clash2/8, pole, wall_s, bricks_s, pile8_s.
+- `engine-exec` tests; `check.py`; `compile_cost.py --check` (the prep with the cull
+  2.3 s); `--dup-check`; `inline_budget.py`; `fanout.py --check`; Chrome's validation of
+  all 600 modules (`EXPLICIT_WGSL_MODULES_ONLY=1`).
+- Lists raised by the measured growth:
+  - the new prep at its twin's duplication line (18,913) and a budget of its size plus
+    10 %;
+  - `engine-webgpu/src/lib.rs` +1 line and `engine-cuda/src/explicit.rs` +1 line;
+  - the explicit sources' fan-out +1, for one more module (37 lines).
+
+**Not run:** Chrome's A/B on the lab page (rung 3), the whole 40 s runs, and engine-metal
+(it never launches the fast schedules' pipelines).
