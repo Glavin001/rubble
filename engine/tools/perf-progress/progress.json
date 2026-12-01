@@ -296,6 +296,30 @@
    "running",
    "Opus agent",
    "Native p99 292 ms, max 306 ms, with sleep on or off; Chrome's window ends before it (found by the sleep study)"
+  ],
+  [
+   "Detection hoisted out of the substep loop (one contact pipeline, 3-stage inner loop)",
+   "running",
+   "Opus agent",
+   "Hypothesis: 8 cars 13.7 → 5–6 ms, 32 cars 33 → 10–13 ms; being bounded on real states before any refactor"
+  ],
+  [
+   "First-load peaks; gate checks self-collision and late moments",
+   "running",
+   "Opus agent",
+   "First 8 s: 12–85 ms steps while pipelines compile and the scene settles"
+  ],
+  [
+   "Rigid step with every body awake (in-place rows, Chrome code shape, bookkeeping)",
+   "running",
+   "Opus agent",
+   "110k awake: 10.6–12.6 ms in Chrome, about 3–4× its memory floor"
+  ],
+  [
+   "Contact resolution order options (results change: owner decision)",
+   "running",
+   "Opus agent",
+   "Colour order / simultaneous / bounded depth, measured with physics guards; not adopted"
   ]
  ]
 }
