@@ -198,7 +198,16 @@ fn scenario(name: &str, base: &ExplicitBeams, count: Option<usize>) -> anyhow::R
                 })
                 .collect()
         }
-        other => anyhow::bail!("unknown scenario {other} (parked, crash, tumble, apart, contact, overlimit)"),
+        // Car 1 starts 0.3 m behind parked car 0 (a group {0, 1}: rank 1), backs away at
+        // 4 m/s (alone: on the solo frame with solo singletons), then meets car 2 coming
+        // at 2 m/s from 6 m behind (a group {1, 2}: rank 0, another partner); car 3 alone.
+        "rejoin" => vec![
+            moved(base, Vec3::new(0.0, 0.0, len + 0.3), Vec3::ZERO),
+            moved(base, Vec3::ZERO, Vec3::new(0.0, 0.0, -4.0)),
+            moved(base, Vec3::new(0.0, 0.0, -(len + 6.0)), Vec3::new(0.0, 0.0, 2.0)),
+            moved(base, Vec3::new(10.0, 0.0, 0.0), Vec3::ZERO),
+        ],
+        other => anyhow::bail!("unknown scenario {other} (parked, crash, tumble, apart, contact, overlimit, rejoin)"),
     })
 }
 
@@ -266,27 +275,78 @@ fn rms_max(a: &[Vec3], b: &[Vec3]) -> (f32, f32) {
     ((sum / a.len().max(1) as f64).sqrt() as f32, max)
 }
 
-/// `words` with each vehicle's plan mark of how it was stepped (its contact record
-/// VV_FLAGS's .y: 1 in a contact group, 0 on the solo frame) cleared: planning state that
-/// differs by design between the solo-singletons settings (`env.RUBBLE_SOLO_SINGLETONS`),
-/// outside the verdict as the lab's and explicit_replay's plan records are.
+/// `words` with the plan's marks that differ by design between the solo-singletons
+/// settings (`env.RUBBLE_SOLO_SINGLETONS`) cleared, as the lab's and explicit_replay's
+/// plan records are kept outside their verdicts:
+/// * every vehicle's VV_FLAGS.y (record 4): 1 stepped in a contact group, 0 on the solo
+///   frame;
+/// * VV_MEMBER.x (record 5, a member's rank in its group) only of a vehicle on the solo
+///   frame (its .y 0). A group's step writes its members' ranks before reading any, so a
+///   member's rank is compared; a lone vehicle keeps the rank it left its group with,
+///   where a group of one gets 0 (the `rejoin` scenario: alone, then a member again with
+///   another rank and partner, every frame compared).
 fn member_marks_masked(g: &mut CudaExplicitBeams, nv: usize) -> anyhow::Result<Vec<(&'static str, Vec<u32>)>> {
     let mut words = g.state_words()?;
-    // (And VV_MEMBER.x, record 5: a member's rank, kept stale by a vehicle that leaves its
-    // group for the solo frame; read only for a pair's partner, whose rank is fresh.)
-    let marks: Vec<usize> = (0..nv)
-        .flat_map(|v| [g.planner_mut().vv_record(v as u32, 4) as usize * 4 + 1, g.planner_mut().vv_record(v as u32, 5) as usize * 4])
+    let recs: Vec<(usize, usize)> = (0..nv)
+        .map(|v| (g.planner_mut().vv_record(v as u32, 4) as usize * 4 + 1, g.planner_mut().vv_record(v as u32, 5) as usize * 4))
         .collect();
     for (name, w) in &mut words {
         if *name == "misc" {
-            for &i in &marks {
-                if i < w.len() {
-                    w[i] = 0;
+            for &(flag, rank) in &recs {
+                if rank < w.len() && w[flag] == 0 {
+                    w[rank] = 0;
+                }
+                if flag < w.len() {
+                    w[flag] = 0;
                 }
             }
         }
     }
     Ok(words)
+}
+
+/// Vehicle `v`'s (member mark, rank): VV_FLAGS.y and VV_MEMBER.x.
+fn mark_rank(g: &mut CudaExplicitBeams, v: u32) -> anyhow::Result<(u32, u32)> {
+    let (flag, rank) = (g.planner_mut().vv_record(v, 4) as usize * 4 + 1, g.planner_mut().vv_record(v, 5) as usize * 4);
+    let words = g.state_words()?;
+    let misc = &words.iter().find(|(n, _)| *n == "misc").expect("misc").1;
+    Ok((misc[flag], misc[rank]))
+}
+
+/// The gap between two vehicles' node boxes (0 when they overlap).
+fn box_gap(a: &[Vec3], b: &[Vec3]) -> f32 {
+    let bx = |p: &[Vec3]| p.iter().fold((Vec3::MAX, Vec3::MIN), |(l, h), q| (l.min(*q), h.max(*q)));
+    let ((la, ha), (lb, hb)) = (bx(a), bx(b));
+    (la - hb).max(lb - ha).max(Vec3::ZERO).length()
+}
+
+/// The `rejoin` scenario's frames, each state compared with the first variant's: per frame
+/// the masked words and car 1's (mark, rank, gap to car 0, gap to car 2).
+fn rejoin_frames(g: &mut CudaExplicitBeams, frames: u32, steps: u32) -> anyhow::Result<(Vec<Vec<(&'static str, Vec<u32>)>>, Vec<(u32, u32, f32, f32)>)> {
+    let (mut states, mut track) = (Vec::new(), Vec::new());
+    for _ in 0..frames {
+        g.frame(steps)?;
+        g.wait()?;
+        states.push(member_marks_masked(g, 4)?);
+        let (m, r) = mark_rank(g, 1)?;
+        let p = g.positions()?;
+        track.push((m, r, box_gap(&p[0], &p[1]), box_gap(&p[1], &p[2])));
+    }
+    Ok((states, track))
+}
+
+/// Whether car 1 was in a group with car 0, then alone, then in a group with car 2 (the
+/// gaps against the 1 m contact margin) with another rank (from a run with solo
+/// singletons on: there a lone vehicle's mark is 0).
+fn rejoined(track: &[(u32, u32, f32, f32)]) -> Option<String> {
+    let first = track.first()?;
+    let left = track.iter().position(|t| t.2 > 1.5)?;
+    let back = left + track[left..].iter().position(|t| t.3 < 0.5)?;
+    let alone = track[left..back].iter().any(|t| t.0 == 0);
+    let last = track.last()?;
+    (first.0 == 1 && alone && last.0 == 1 && last.1 != first.1 && last.3 < 1.0).then(|| {
+        format!("car 1: rank {} in a group with car 0, alone from frame {left}, a member again with car 2 from frame {back} with rank {}", first.1, last.1)
+    })
 }
 
 fn first_diff(a: &[(&str, Vec<u32>)], b: &[(&str, Vec<u32>)]) -> Option<String> {
@@ -369,14 +429,32 @@ fn main() -> anyhow::Result<()> {
 
     let mut first: Option<Vec<(&'static str, Vec<u32>)>> = None;
     let mut ok = true;
+    // (The rejoin scenario: the first variant's state every frame, and whether a variant
+    // saw the case.)
+    let mut rejoin_states: Option<Vec<Vec<(&'static str, Vec<u32>)>>> = None;
+    let mut rejoin_seen = false;
     for v in &variants {
         let vname = v.get("name").and_then(Value::as_str).unwrap_or("?").to_string();
         let switches = v.get("switches").and_then(Value::as_object).cloned().unwrap_or_default();
         let mut g = host(&start, &switches)?;
         let snap = g.snapshot()?;
         let t = std::time::Instant::now();
-        for _ in 0..frames {
-            g.frame(steps)?;
+        if name == "rejoin" {
+            let (states, track) = rejoin_frames(&mut g, frames, steps)?;
+            if let Some(seq) = &rejoin_states {
+                let d = states.iter().zip(seq).enumerate().find_map(|(f, (a, b))| first_diff(b, a).map(|d| format!("frame {f}: {d}")));
+                println!("  rejoin, every frame against the first variant: {}", d.as_deref().unwrap_or("bit for bit"));
+                ok &= d.is_none();
+            } else {
+                rejoin_states = Some(states);
+            }
+            let happened = rejoined(&track);
+            println!("  rejoin case: {}", happened.as_deref().unwrap_or("not seen in this variant"));
+            rejoin_seen |= happened.is_some();
+        } else {
+            for _ in 0..frames {
+                g.frame(steps)?;
+            }
         }
         g.wait()?;
         let wall = t.elapsed().as_secs_f64() * 1e3 / f64::from(frames);
@@ -440,6 +518,10 @@ fn main() -> anyhow::Result<()> {
                 }
             },
         }
+    }
+    if name == "rejoin" && !rejoin_seen {
+        println!("rejoin: the case did not happen (no variant with solo singletons saw car 1 leave and rejoin with another rank)");
+        ok = false;
     }
     println!("verdict: {}", if ok { "PASS" } else { "FAIL" });
     std::process::exit(if ok { 0 } else { 1 });

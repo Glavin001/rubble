@@ -188,38 +188,44 @@ fn first_diff(a: &[(&str, Vec<u32>)], b: &[(&str, Vec<u32>)]) -> Option<String> 
     None
 }
 
-/// Every state word but two plan marks that differ by design between the settings:
+/// Every state word but the plan's marks that differ by design between the settings, and
+/// per vehicle its (VV_FLAGS.y, VV_MEMBER.x) as read:
 /// * VV_FLAGS.y (record 4): how the plan stepped the vehicle, 1 in a group, 0 on the solo
-///   frame (the group index beside it is masked by `state_words`);
-/// * VV_MEMBER.x (record 5): a member's rank in its group, written by the groups' step.
-///   A vehicle that leaves a group keeps its last rank on the solo frame and gets 0 as a
-///   group of one; it is read only for a pair's partner (a member that frame, whose rank
-///   was just written), so a lone vehicle's is never read.
+///   frame (the group index beside it is masked by `state_words`): always masked;
+/// * VV_MEMBER.x (record 5): a member's rank in its group, which a group's step writes for
+///   its members before any is read. Masked only for a vehicle on the solo frame (its .y
+///   0), which keeps the rank it left its group with where a group of one gets 0
+///   (`solo_rejoin`: such a vehicle in a group again, with another rank and partner).
 ///
 /// Every other harness keeps all the vehicle-contact records outside the verdict
-/// (`vv_record_words`); this masks only these two words.
-fn words(gpu: &ExplicitBeamsGpu) -> Vec<(&'static str, Vec<u32>)> {
+/// (`vv_record_words`); this masks only these words.
+fn words(gpu: &ExplicitBeamsGpu) -> (Vec<(&'static str, Vec<u32>)>, Vec<(u32, u32)>) {
     let mut w = gpu.state_words();
     // (Records of 4 words, VV_RECS = 6 a vehicle.)
     let base = gpu.vv_record_words().start;
-    let marks: Vec<usize> = (0..gpu.vehicle_count())
-        .flat_map(|k| [base + (k * 6 + 4) * 4 + 1, base + (k * 6 + 5) * 4])
-        .collect();
+    let mut marks = Vec::new();
     for (name, v) in &mut w {
         if *name == "misc" {
-            for &i in &marks {
-                v[i] = 0;
+            for k in 0..gpu.vehicle_count() {
+                let (flag, rank) = (base + (k * 6 + 4) * 4 + 1, base + (k * 6 + 5) * 4);
+                marks.push((v[flag], v[rank]));
+                if v[flag] == 0 {
+                    v[rank] = 0;
+                }
+                v[flag] = 0;
             }
         }
     }
     w.extend(gpu.coupling_words());
-    w
+    (w, marks)
 }
 
 /// What the frames of [`compare`] held: per frame the vehicles in groups of two or more.
 #[derive(Default, Debug)]
 struct Seen {
     members: Vec<u32>,
+    /// Per frame, per vehicle (VV_FLAGS.y, VV_MEMBER.x) of the half with the setting on.
+    marks: Vec<Vec<(u32, u32)>>,
 }
 
 /// `frames` frames of 34 steps, each from one saved state with the setting off then on
@@ -238,12 +244,13 @@ fn compare(label: &str, gpu: &mut ExplicitBeamsGpu, frames: u32) -> Seen {
         gpu.set_solo_singletons(false);
         gpu.frame(34);
         gpu.wait();
-        let (old, mut old_groups) = (words(gpu), gpu.contact_group_sizes());
+        let ((old, _), mut old_groups) = (words(gpu), gpu.contact_group_sizes());
         gpu.restore(&snap);
         gpu.set_solo_singletons(true);
         gpu.frame(34);
         gpu.wait();
-        let (new, mut new_groups) = (words(gpu), gpu.contact_group_sizes());
+        let ((new, marks), mut new_groups) = (words(gpu), gpu.contact_group_sizes());
+        seen.marks.push(marks);
         if let Some(d) = first_diff(&old, &new) {
             panic!("{label}: frame {f}: lone vehicles on the solo frame differ at {d}");
         }
@@ -302,6 +309,55 @@ fn solo_join_and_leave() {
     assert!(
         m.iter().all(|&k| k <= 2),
         "both pairs in groups at once: {m:?}"
+    );
+}
+
+/// A member that leaves its group, runs alone (on the solo frame, its rank stale), then
+/// joins another group with another partner and another rank: car 1 starts 0.3 m behind
+/// parked car 0 (a group {0, 1}: rank 1), backs away at 4 m/s, then meets car 2 coming
+/// at 2 m/s from 6 m behind (a group {1, 2}: rank 0); car 3 parked alone.
+#[test]
+fn solo_rejoin() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let (len, _) = size();
+    let cars = [
+        car(0.0, len + 0.3, 0.0, false),
+        car(0.0, 0.0, -4.0, false),
+        car(0.0, -(len + 6.0), 2.0, false),
+        car(10.0, 0.0, 0.0, false),
+    ];
+    let mut gpu = ExplicitBeamsGpu::new(&device, &queue, &cars);
+    let seen = compare("rejoin", &mut gpu, 90);
+    let one: Vec<(u32, u32)> = seen.marks.iter().map(|m| m[1]).collect();
+    assert_eq!(
+        one[0],
+        (1, 1),
+        "car 1 did not start in a group with car 0 at rank 1: {one:?}"
+    );
+    let alone = one
+        .iter()
+        .position(|m| m.0 == 0)
+        .expect("car 1 never ran alone");
+    let back = alone
+        + one[alone..]
+            .iter()
+            .position(|m| m.0 == 1)
+            .expect("car 1 never joined a group again");
+    assert_eq!(
+        one[back].1, 0,
+        "car 1 rejoined with rank {} (expected 0, with car 2): {one:?}",
+        one[back].1
+    );
+    let partner = seen.marks[back][2].0;
+    assert_eq!(
+        partner, 1,
+        "car 2 was not in a group when car 1 rejoined: {one:?}"
+    );
+    assert_eq!(
+        seen.marks[back][0].0, 0,
+        "car 0 was in a group when car 1 rejoined"
     );
 }
 
