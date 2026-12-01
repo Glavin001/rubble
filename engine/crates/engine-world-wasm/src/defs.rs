@@ -279,6 +279,9 @@ pub fn features(f: &mut Fields, d: &mut EngineFeatures) -> Result<(), JsValue> {
     f.bool("awakeBodyPasses", &mut d.awake_body_passes)?;
     f.bool("primalTail", &mut d.primal_tail)?;
     f.bool("solveLoop", &mut d.solve_loop)?;
+    f.bool("gateQuietRounds", &mut d.gate_quiet_rounds)?;
+    f.bool("colourDegreeFirst", &mut d.colour_degree_first)?;
+    f.bool("colourFromScratch", &mut d.colour_from_scratch)?;
     if let Some(s) = f.string("grid")? {
         d.grid = match s.as_str() {
             "split" => engine_webgpu::GridLayout::Split,
