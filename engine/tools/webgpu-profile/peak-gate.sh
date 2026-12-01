@@ -161,6 +161,8 @@ for e in "${ALL[@]}"; do
       --preload "$ENGINE/tools/webgpu-profile/pipeline-log.js" --profileDir "$PDIR" \
       </dev/null > "$OUT/$run.log" 2>&1 &
     job=$!
+    # (A gate killed mid-run takes its job and that job's browser with it.)
+    trap 'kill -TERM "$job" 2>/dev/null; sleep 1; kill_run_browser "$PDIR"; exit 143' TERM INT HUP
     # Other headless browsers seen while the job ran (sampled every 5 s).
     seen=$before
     while kill -0 "$job" 2>/dev/null; do
@@ -168,6 +170,7 @@ for e in "${ALL[@]}"; do
       sleep 5
     done
     wait "$job"; rc=$?
+    trap - TERM INT HUP
     kill_run_browser "$PDIR"
     [[ $WARM_CACHE == 1 ]] || rm -rf "$OUT/.chrome/$run"
     tail -4 "$OUT/$run.log"

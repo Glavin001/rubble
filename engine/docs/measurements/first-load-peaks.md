@@ -338,10 +338,17 @@ Measured on the after build, `vehicle-lab.html?mode=mountain&terrain=ledges&car=
   The page's own JS stays small (world.step about 0.4 ms a frame).
 - **What a lossless cut would remove:** at about 3.3 µs of decode per command (246 ms/s over
   about 74,000 calls a second), each 1,000 calls a frame left out is about 3.3 ms a second.
-  How many `setPipeline` / `setBindGroup` calls repeat what the pass already has set is
-  measured by the counter's `setPipelineSame` / `setBindGroupSame` (see below); the
-  `createBindGroup` calls (11 a step) are new objects each step, which a cached bind group
-  would remove.
+  - **Redundant state sets are rare:** of about 1,199 `setPipeline` calls a step, 19.5 set
+    the pipeline the pass already had; of 1,183 `setBindGroup`, 2.2 repeat the bind group
+    already at that index (`out/cmdcost/lab8-cmd2`, 460 steps). Leaving them out would save
+    about 22 calls a step, about 0.07 ms of decode.
+  - **Bind groups made per step:** 11 `createBindGroup` a step (about 8 a frame). Caching
+    them saves at most their decode, by the per-call figure about 0.04 ms a step (even at
+    ten times a plain command's cost, under 0.4 ms a frame).
+  - **Verdict: no lossless cut on the host's encode path is measurable (> 0.3 ms a frame),
+    so none was built.** The decode cost is the number of distinct dispatches: each of the
+    ~1,210 a step has its own pipeline and bind group. Fewer, larger dispatches (the
+    schedule's business: `explicit_plan`, other sessions' work) is what would cut it.
 
 ## The gate's coverage
 
@@ -382,4 +389,41 @@ harness pieces they use. What a gate run now reports, all on by default:
 
 ## What remains, and why
 
-<!-- REMAINS -->
+**The late moments today** (after build, frame-locked, every step timed;
+`out/chrome-peak/after-rows`):
+
+| Row | Simulated window | Steps | Median | p99 | Max | Stepping there |
+|---|---|---:|---:|---:|---:|---|
+| `lab20-late` | 25.0–30.0 s | 300 | 30.25 ms | 32.93 | 36.44 | 127 s to reach 25 s, 18 s to record |
+| `lab32-late` | 15.0–20.0 s | 300 | 54.03 | 59.23 | 60.17 | 80 s, 30 s |
+
+Natively the 20-car mountain has 270–300 ms steps from t ≈ 25 s (`claude/mountain20-spikes`
+is fixing the cause); in Chrome's frame-locked run of this branch none appeared between 25 and
+30 s. The frame-locked run follows the same simulated inputs as the real-time page but takes
+its readbacks at fixed steps, so a moment that depends on readback timing can differ.
+
+**Every row, configuration verified from the World** (after build, `out/chrome-peak/after-rows`
+and the runs above): self-collision on for every car of every row (authored sedan 306 nodes,
+608 triangles; generated sedan 426 nodes, 574 triangles); surface contact off; vehicle sleep
+off; rigid sleep on except `ring-sedan` (off by its query); bit-exact off. `ring-sedan`
+(every brick awake) still ends with `capacity overflow (flags 0x100)` at step 925, as in the
+2026-11-30 baseline.
+
+**What remains, and why:**
+
+1. **Physics at the start (b)** is the first-load peak of every row: the ring's settling
+   (10–15 ms rigid steps for its first 2–3 s), the lab's first contacts (27 ms at 8 cars,
+   40 ms at 20, against later medians of 13.6 and 26), the derby's first impacts. These are
+   the same costs as the rows' later peaks; they need the solver work other sessions own (or,
+   for the ring, a pre-settled state: proposed above, needs a World file format).
+2. **The ring's 0.55 s step** (step 1 of every ring run, before and after the warm-up, sleep on
+   or off): see below.
+3. **A visitor without the system's Metal cache** pays the full compiles; the warm-up now
+   pays them on Chrome's compile threads before the first step instead of on the GPU
+   process's main thread inside the first steps. Not measured (it needs the machine's Metal
+   cache cleared, which would slow every other session).
+4. **The warm set for the World's kernels** is every kernel in no feature group (128), of
+   which 76–92 were used in 28 s; narrowing it needs the rigid planner to list what a World
+   can dispatch (the rigid solver's code: a follow-up for its owners).
+5. **Steady-state cost**: every row still fails 8 ms on its median except the ring as shipped
+   (6.2–7.1 ms median, max 7.8–10.2 ms over six runs: on the line).
