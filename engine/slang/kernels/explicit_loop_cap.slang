@@ -66,7 +66,7 @@ static uint ebSpent = 0u;
 // defines EB_LOOP_CENSUS; no shipped module defines it, so none of this is in them). Per
 // loop id, two words of gAcc right after the loop-cap flag: the loop's entries (an EB_END /
 // EB_END_UNIFORM loop: once per invocation that reaches it; an EB_PASS loop: none) and its
-// passes. The host appends the region when RUBBLE_LOOP_CENSUS=1 (`loop_census_pad`, only
+// passes. The host appends the region when RUBBLE_LOOP_CENSUS=1 (`pad_fleet_next`, only
 // where the flag is gAcc's last word) and marks it with EB_LOOP_CENSUS_MAGIC in its first
 // word; without the mark nothing is written. Counts only: no value the frame computes
 // reads them, so a census build's results are its own build's (not timed: every loop
