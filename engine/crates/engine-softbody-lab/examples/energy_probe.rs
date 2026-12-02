@@ -189,7 +189,6 @@ fn wheels_text(d: &engine_softbody::explicit_drive::Drive) -> String {
     w.join(" ")
 }
 
-/// `--track A,B,...`: the named nodes' positions every 10 ms (a gauge's ends, a panel's edge).
 fn print_track(track: &[(String, usize)], x: &cr::Sample, t_ms: f64) {
     if !track.is_empty() && (-0.01..0.26).contains(&((t_ms / 10.0).round() * 10.0 - t_ms)) {
         println!("track t {t_ms:7.2} {}", track.iter().map(|(n, i)| format!("{n} {:.4?}", x.pos[0][*i])).collect::<Vec<_>>().join(" "));
