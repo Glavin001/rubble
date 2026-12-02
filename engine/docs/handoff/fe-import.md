@@ -177,6 +177,11 @@ for st in reduce visual convert check s11; do FE_ACCEPT_OUT=$PWD/out/fe-import/y
 FE_ACCEPT_OUT=$PWD/out/fe-import/y1 python3 tools/fe-import/fleet_accept.py table
 ```
 
+A copy of these five cars, their reader summaries, videos and logs is kept beside the
+downloads, in the main checkout's `inspiration/fe-models/converted/` (local, gitignored; its
+README says how to use them and make them again): a session's worktree and its `out/` do not
+outlive the session.
+
 Pictures of the same cars (nothing committed; `OUT/MODEL/video/`): `FE_ACCEPT_OUT=$PWD/out/fe-import/y1
 tools/fe-import/crash_video.sh [MODEL ...]` films each car's S11 from 20 ms before impact to
 200 ms after (a frame every 4 ms, played 8 times slower than life), renders it from the front
