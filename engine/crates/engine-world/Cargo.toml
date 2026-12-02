@@ -39,6 +39,8 @@ engine-scenes = { path = "../engine-scenes", default-features = false }
 
 [dev-dependencies]
 engine-softbody-authoring.workspace = true
+# tests/api_wire.rs: the data types' wire forms (also without the `stress` feature).
+serde_json.workspace = true
 
 [features]
 default = ["stress"]

@@ -178,7 +178,7 @@ fn method(api: &Api, m: &Method, out: &mut String) {
 pub fn glue(api: &Api, methods: &[&Method], header: &str) -> String {
     let mut out = String::from(header);
     out.push_str(
-        "\nuse crate::{api, WebWorld};\nuse wasm_bindgen::prelude::*;\n\n#[wasm_bindgen]\n#[allow(clippy::too_many_arguments, clippy::useless_conversion, clippy::unit_arg)]\nimpl WebWorld {\n",
+        "\nuse crate::{api, WebWorld};\nuse wasm_bindgen::prelude::*;\n\n#[wasm_bindgen]\n#[allow(clippy::too_many_arguments, clippy::useless_conversion, clippy::unit_arg, clippy::needless_question_mark)]\nimpl WebWorld {\n",
     );
     for (i, m) in methods.iter().enumerate() {
         if i > 0 {

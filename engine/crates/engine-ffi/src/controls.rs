@@ -889,8 +889,8 @@ pub unsafe extern "C" fn rbWorld_OverlapAABB(
         let w = world_mut(world)?;
         let (lo, hi) = w.coords.box_in(min.a(), max.a());
         let filter = QueryFilter {
-            category_bits: category_bits,
-            mask_bits: mask_bits,
+            category_bits,
+            mask_bits,
         };
         let id = w.world.overlap_aabb(lo, hi, filter)?;
         write(out_query, id.0)

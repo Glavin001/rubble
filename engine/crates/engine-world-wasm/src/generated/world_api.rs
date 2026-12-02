@@ -5,7 +5,7 @@ use crate::{api, WebWorld};
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
-#[allow(clippy::too_many_arguments, clippy::useless_conversion, clippy::unit_arg)]
+#[allow(clippy::too_many_arguments, clippy::useless_conversion, clippy::unit_arg, clippy::needless_question_mark)]
 impl WebWorld {
     #[wasm_bindgen(js_name = bodyApplyAngularImpulse)]
     pub fn body_apply_angular_impulse(&mut self, #[wasm_bindgen(unchecked_param_type = "BodyId")] id: f64, #[wasm_bindgen(unchecked_param_type = "Vec3")] impulse: &[f32], wake: bool) -> Result<(), JsValue> {

@@ -202,7 +202,7 @@ fn mask_out(mask: u32) -> u16 {
 fn filter(mask_bits: u16) -> QueryFilter {
     QueryFilter {
         category_bits: 0xFFFF,
-        mask_bits: mask_bits,
+        mask_bits,
     }
 }
 
