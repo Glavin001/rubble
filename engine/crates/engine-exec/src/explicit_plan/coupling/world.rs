@@ -79,10 +79,11 @@ pub enum Entry {
     EmitEnd,
     SleepMask,
     Query,
+    Scan,
 }
 
 impl Entry {
-    pub const ALL: [Entry; 9] = [
+    pub const ALL: [Entry; 10] = [
         Entry::Bounds,
         Entry::Plan,
         Entry::Share,
@@ -92,6 +93,7 @@ impl Entry {
         Entry::EmitEnd,
         Entry::SleepMask,
         Entry::Query,
+        Entry::Scan,
     ];
 
     pub fn name(self) -> &'static str {
@@ -105,6 +107,7 @@ impl Entry {
             Entry::EmitEnd => "cpl_emit_end",
             Entry::SleepMask => "cpl_sleep_mask",
             Entry::Query => "cpl_query",
+            Entry::Scan => "cpl_scan",
         }
     }
 
@@ -242,7 +245,9 @@ pub struct Params {
     pub step: u32,
     pub filter: u32,
     pub row_cap: u32,
-    /// Tests: cpl_plan's serial walk (1) instead of its lane-parallel records.
+    /// Tests: cpl_plan's serial walk (non-zero) instead of its lane-parallel records;
+    /// cpl_emit's reference walk (every shape against those before it, every sum over
+    /// every shape) on lane 0 (1) or on every lane (2).
     pub serial_plan: u32,
     /// Vehicle sleep: gMisc record of vehicle 0's sleep record (0: off).
     pub sleep_base: u32,
@@ -251,7 +256,7 @@ pub struct Params {
     /// Hull proxies carry their vertices and edges (surface contact).
     pub hull_geom: u32,
     /// 0: cpl_plan scans every collider; 1: cpl_query's candidates from the World
-    /// broadphase's resting table.
+    /// broadphase's resting table; 2: cpl_scan's (every collider, a thread each).
     pub mode: u32,
     pub rest_base: u32,
     pub hash_size: u32,
@@ -332,6 +337,9 @@ pub struct ParamsInput<'a> {
     pub hull_geom: bool,
     /// The resting table the rigid step kept (the plan by `cpl_query`), or none (the scan).
     pub rest: Option<RestTable>,
+    /// Without `rest`: the scan by `cpl_scan`, a thread a collider (mode 2), not in the
+    /// plan's own group (mode 0). The same records ([`scan_groups`]).
+    pub wide_scan: bool,
     pub retire_base: u32,
     /// The piece windows' label and box records ((0, 0): one window per vehicle).
     pub piece_records: (u32, u32),
@@ -368,7 +376,13 @@ pub fn params(i: &ParamsInput) -> Params {
         sleep_base: i.sleep_base,
         list_base: i.work.list_word as u32,
         hull_geom: u32::from(i.hull_geom),
-        mode: u32::from(rest.is_some()),
+        mode: if rest.is_some() {
+            1
+        } else if i.wide_scan {
+            2
+        } else {
+            0
+        },
         rest_base: rest.map_or(0, |r| r.rest_base),
         hash_size: rest.map_or(1, |r| r.hash_size),
         aabb_base: rest.map_or(0, |r| r.aabb_base),
@@ -550,11 +564,37 @@ fn clears(work: &WorkLayout) -> [Cmd; 2] {
     ]
 }
 
+/// Colliders past which a window's scan of every collider is `cpl_scan` (a thread a
+/// collider) rather than the plan's own group: the extra launch (~25 us on a T4) costs
+/// more than the in-plan scan of fewer (~7.5 ns a collider; coupled-wide.md §9).
+pub const SCAN_WIDE_MIN: u32 = 4096;
+
+/// `cpl_scan`'s workgroups for `colliders` (a thread each), or `None` past 65535 groups
+/// (WebGPU's dispatch limit).
+pub fn scan_groups_any(colliders: u32) -> Option<u32> {
+    let g = colliders.div_ceil(256).max(1);
+    (g <= 65535).then_some(g)
+}
+
+/// A window's `cpl_scan` workgroups, or `None`: the plan scans in its own group (mode 0),
+/// at most [`SCAN_WIDE_MIN`] colliders, past 65535 groups or with `RUBBLE_CPL_SCAN=plan`;
+/// `RUBBLE_CPL_SCAN=wide` takes `cpl_scan` at any count. Both give the same records
+/// (coupled-wide.md §9); the choice is cost only.
+pub fn scan_groups(colliders: u32) -> Option<u32> {
+    match std::env::var("RUBBLE_CPL_SCAN").as_deref() {
+        Ok("plan") => None,
+        Ok("wide") => scan_groups_any(colliders),
+        _ => scan_groups_any(colliders).filter(|_| colliders > SCAN_WIDE_MIN),
+    }
+}
+
 /// What a window's commands depend on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FrameOpts {
     /// The rigid step kept its resting table: the candidates by `cpl_query`.
     pub query: bool,
+    /// Otherwise: `cpl_scan`'s workgroups ([`scan_groups`]), 0 for the plan's own scan.
+    pub scan: u32,
     /// Vehicle sleep is on: the asleep bits after the frame.
     pub sleep: bool,
 }
@@ -573,12 +613,7 @@ pub fn frame(work: &WorkLayout, o: FrameOpts) -> Vec<Cmd> {
         entry: Entry::Bounds,
         groups: nv,
     });
-    if o.query {
-        c.push(Cmd::Dispatch {
-            entry: Entry::Query,
-            groups: nv,
-        });
-    }
+    candidates(&mut c, nv, o.query, o.scan);
     c.push(Cmd::Dispatch {
         entry: Entry::Plan,
         groups: nv,
@@ -635,9 +670,26 @@ pub fn status_read() -> Cmd {
     }
 }
 
+/// The plan's candidates: `cpl_query` (`query`), else `cpl_scan` over `scan` groups (0:
+/// none, the plan scans).
+fn candidates(c: &mut Vec<Cmd>, nv: u32, query: bool, scan: u32) {
+    if query {
+        c.push(Cmd::Dispatch {
+            entry: Entry::Query,
+            groups: nv,
+        });
+    } else if scan > 0 {
+        c.push(Cmd::Dispatch {
+            entry: Entry::Scan,
+            groups: scan,
+        });
+    }
+}
+
 /// Tests and measurement: the plan alone from the current state (the clears, the bounds,
-/// the candidates when `query`, the plan, the share counts of every vehicle), untimed.
-pub fn plan_alone(work: &WorkLayout, query: bool, label: &'static str) -> Vec<Cmd> {
+/// the candidates when `query`, else `cpl_scan`'s over `scan` groups, the plan, the share
+/// counts of every vehicle), untimed.
+pub fn plan_alone(work: &WorkLayout, query: bool, scan: u32, label: &'static str) -> Vec<Cmd> {
     let nv = work.vehicles;
     let mut c = clears(work).to_vec();
     c.push(Cmd::Pass {
@@ -649,12 +701,7 @@ pub fn plan_alone(work: &WorkLayout, query: bool, label: &'static str) -> Vec<Cm
         entry: Entry::Bounds,
         groups: nv,
     });
-    if query {
-        c.push(Cmd::Dispatch {
-            entry: Entry::Query,
-            groups: nv,
-        });
-    }
+    candidates(&mut c, nv, query, scan);
     c.push(Cmd::Dispatch {
         entry: Entry::Plan,
         groups: nv,
@@ -678,6 +725,51 @@ pub fn emit_alone() -> Vec<Cmd> {
         Cmd::Indirect { entry: Entry::Emit },
     ]
 }
+
+/// Tests (`cpl_emit` old against new): vehicle `v`'s plan records in `words` (gMisc from
+/// `l.misc_base`, four words a record) given window impulses, about half of the shapes a
+/// linear and an angular impulse in -1..1 from `seed` (the others none). `how` bit 1
+/// ([`EMIT_TEST_MOVED`]): also as after a split, every third shape (from the second) on
+/// another shape's collider, so a proxy body's shapes belong to several bodies,
+/// interleaved. Bit 2 ([`EMIT_TEST_NO_RANGES`]): every fourth body record's shape range 0
+/// (as a host writes it: every shape).
+pub fn emit_test_records(l: &CouplingLayout, words: &mut [u32], v: u32, seed: u64, how: u32) {
+    let rec = |r: u32| 4 * (r - l.misc_base) as usize;
+    let h = rec(l.vehicle(v));
+    let (nb, ns) = (words[h], words[h + 1]);
+    let mut s = seed.wrapping_add(u64::from(v)).wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+    let mut next = || {
+        s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (s >> 33) as u32
+    };
+    for k in 0..ns {
+        let a = rec(l.shape(v, k));
+        let on = next() & 1 == 0;
+        for r in [4usize, 5] {
+            for c in 0..3 {
+                let x = if on { (next() % 2001) as f32 / 1000.0 - 1.0 } else { 0.0 };
+                words[a + 4 * r + c] = x.to_bits();
+            }
+        }
+    }
+    if how & EMIT_TEST_MOVED != 0 && ns >= 2 {
+        let colliders: Vec<u32> = (0..ns).map(|k| words[rec(l.shape(v, k)) + 2]).collect();
+        for k in (1..ns).step_by(3) {
+            let from = (k * 7 + 3) % ns;
+            words[rec(l.shape(v, k)) + 2] = colliders[from as usize];
+        }
+    }
+    if how & EMIT_TEST_NO_RANGES != 0 {
+        for j in (0..nb.min(l.cap.bodies)).step_by(4) {
+            words[rec(l.body(v, j)) + 4 * 4 + 3] = 0;
+        }
+    }
+}
+
+/// [`emit_test_records`]: shapes moved to other bodies, as after a split.
+pub const EMIT_TEST_MOVED: u32 = 1;
+/// [`emit_test_records`]: some bodies' shape ranges 0 (every shape).
+pub const EMIT_TEST_NO_RANGES: u32 = 2;
 
 /// The coupling's clock and what one window owes the next: the explicit steps owed to
 /// World time, and whether the last frame's impulses wait to be emitted.
@@ -809,6 +901,7 @@ mod tests {
             &w,
             FrameOpts {
                 query: true,
+                scan: 7,
                 sleep: true,
             },
         );
@@ -822,6 +915,7 @@ mod tests {
             &w,
             FrameOpts {
                 query: false,
+                scan: 0,
                 sleep: false,
             },
         );
@@ -829,9 +923,21 @@ mod tests {
             names(&least).join(" "),
             "clear clear | cpl_boundsx3 cpl_planx3 copy>ListArgs | cpl_share* mark FRAME mark | cpl_loads* cpl_loads_endx1"
         );
+        let wide = frame(
+            &w,
+            FrameOpts {
+                query: false,
+                scan: 7,
+                sleep: false,
+            },
+        );
+        assert_eq!(
+            names(&wide).join(" "),
+            "clear clear | cpl_boundsx3 cpl_scanx7 cpl_planx3 copy>ListArgs | cpl_share* mark FRAME mark | cpl_loads* cpl_loads_endx1"
+        );
         assert_eq!(names(&emit()).join(" "), "| cpl_emit* cpl_emit_endx1");
         assert_eq!(
-            names(&plan_alone(&w, true, "x")).join(" "),
+            names(&plan_alone(&w, true, 0, "x")).join(" "),
             "clear clear | cpl_boundsx3 cpl_queryx3 cpl_planx3 cpl_sharex3"
         );
     }

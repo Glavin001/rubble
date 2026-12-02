@@ -220,6 +220,8 @@ impl ExplicitBeamsGpu {
         match name {
             "surffast" => self.set_surface_fast(on),
             "vvwide" => self.set_vv_wide(on),
+            // (Process wide: an A/B's halves run in turn.)
+            "vvwidefleet" => plan::vv_wide::set_front_kept(Some(!on)),
             _ => return false,
         }
         true
@@ -231,6 +233,7 @@ impl ExplicitBeamsGpu {
         match name {
             "surffast" => Some("surface contact on the fast schedules"),
             "vvwide" => Some("vehicle contact's frames without a group on the wide passes"),
+            "vvwidefleet" => Some("a wide frame without the fleet-wide front"),
             "surffast_wide" => Some("surface contact on the fast schedules, a wide frame's part alone"),
             "surffast_contact" => Some("surface contact on the fast schedules, its vehicle-contact part (the wide part on)"),
             _ => None,

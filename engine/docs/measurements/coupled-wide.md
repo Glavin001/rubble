@@ -489,6 +489,108 @@ At the peak the ETK's swept box holds many more bricks than while cruising, and 
 grows faster than linearly with them. A per-vehicle sort or hash in place of the O(n²) scans
 would be the lossless fix (not built).
 
+## 9. The plan's scan of every collider, a thread a collider *(built, default on, 2026-12-02)*
+
+**What runs today.** After the rigid step, `cpl_plan` takes its colliders from `cpl_query`
+(mode 1: the resting table the awake-indexed broadphase kept, O(nearby + awake)) or, when
+the step did not keep that table, scans every collider itself (mode 0, loop 581): one
+group of 256 lanes a vehicle, ~430 passes a lane on the ring's 110k colliders. Mode 0 runs
+on the WebGPU World whenever the uniform grid left its awake-indexed pass (more than 15 %
+awake: the ring settling, after the car hits it), after a host write, and always on CUDA's
+World (no resting table there).
+
+**The lead idea, rejected: query the full pass's grid.** The full pass's heads live in
+binding 14 "before the contact hash and CSR reuse that region later in the step"
+(`world_step.slang`), so keeping them until the plan needs a new region of binding 14 (a
+head table, `gridHashSize()` words, ~1 MB) or a copy, a change to the rigid step's buffers.
+And it is not enough by itself: the grid holds each collider at its cell at the step's
+start, while the plan tests the poses after the step, so every collider that moved in the
+step (each awake one, >15 % of the ring, ~16k) must still be tested by a list, as
+cpl_query does with its moving list. The cost would be cells + ~16k tests a vehicle, with
+memory kept alive in the rigid step.
+
+**Built instead: `cpl_scan` (mode 2).** The same scan, wide: a thread a collider
+(`ceil(colliders / 256)` groups), each testing its collider for every vehicle in the
+broadphase with the scan's own test (`cplAccept` then `pieceAccept`, as `candTry`), and
+appending the ones that pass to the vehicle's candidates (`cpl_query`'s room). `cpl_plan`
+takes them exactly as it takes `cpl_query`'s. No rigid buffer is touched or kept alive.
+
+**Why the records are identical, bit for bit.**
+- *The same set.* Mode 0 keeps `{c < colliders : cplAccept(c, box) && pieceAccept(v, c,
+  reach)}`. `cpl_scan` evaluates that predicate once per collider, on the same buffers
+  (bodies and colliders after the rigid step; the vehicle's box and piece boxes from
+  `cpl_bounds`), with the same function, so it lists exactly that set, each collider once.
+- *Order does not matter.* Both paths then put the set into collider order before any
+  record is written: mode 0 by rank (≤ 128) or the bitonic sort; the candidates by the
+  duplicate walk + rank (≤ 16) or the sort with its run dedupe (each run of one keeps its
+  only copy). A sorted list of distinct indices is unique, so every later record (bodies
+  by first appearance, planes, shape ranges, share counts) is the same. The wake flag is
+  an OR over the same set.
+- *Overflow.* Past the shapes room mode 0 sets ST_SHAPES; `cpl_scan` past its candidates'
+  room (3 × shapes) sets ST_SHAPES too, and the plan then sets it again. Either way the
+  step fails, with the same status word.
+- This consumption path is already proven equal to the scan word for word
+  (`coupling_plan.rs`, shuffled and doubled candidates); the new test adds `cpl_scan`'s own
+  lists, including scenes with most colliders far away and more than 15 % of them awake.
+
+**Cost model.** Every collider's test once a step on all of the GPU's cores rather than on
+one: ~110k threads, one collider's three records and its body's pose and speed read once
+(about 14 MB), then a few multiplies per vehicle. On by default past
+`SCAN_WIDE_MIN` = 4096 colliders (below that the extra launch costs more than the in-plan
+scan saves; measured below); `RUBBLE_CPL_SCAN=plan` keeps the in-plan scan at any count,
+`=wide` takes `cpl_scan` at any count (tests, A/B). Over 65535 groups (16.7M colliders) the
+host uses the in-plan scan (same records).
+
+### Measured *(CUDA T4, `plan_cost --far`, median µs a plan of 30 launches, one vehicle)*
+
+`plan_cost --far N` adds N asleep free bricks 50 m from the car (none in its box) to K
+bricks in it. **Before (the bound, by doing the work twice):** the in-plan scan at 110k
+colliders is 831 µs at K = 58 (the ring's peak proxies) against 20 µs for the same plan
+from `cpl_query`'s candidates; doubling the colliders to 220k doubles the work and adds
+821 µs (1652 µs), identical records (hashes). So the scan is ~7.5 ns a collider, ~0.82 ms
+at the ring's 110k on the T4 (the ~0.5 ms seen in Chrome on the M3 Max).
+
+| scene, K | far colliders | in-plan scan | `cpl_scan` + plan | query (reference) |
+|---|---|---|---|---|
+| bricks, 0 | 110 000 | 822.8 | 90.2 | 6.1 |
+| bricks, 58 | 110 000 | 830.8 | 106.7 | 20.2 |
+| bricks, 256 | 110 000 | 844.1 | 116.6 | 29.5 |
+| bricks, 1000 | 110 000 | 877.2 | 151.6 | 63.4 |
+| bricks, 58 | 220 000 | 1651.3 | 183.5 | 20.2 |
+| compound, 58 | 110 000 | 842.8 | 108.6 | 20.5 |
+| bricks, 58 | 0 | 31.3 | 56.6 | 47.6 |
+| compound, 58 | 0 | 14.3 | 24.4 | 20.6 |
+
+- **The >15 %-awake case (the ring's 110k): 831 → 107 µs at the peak's 58 proxies, −724 µs
+  (−87 %).** `cpl_scan` alone is ~85 µs at 110k (~0.8 ns a collider, all cores).
+- **The normal case is unchanged:** the WebGPU World with its resting table runs
+  `cpl_query` (the last column), not `cpl_scan`. Small worlds (the last two rows: no far
+  colliders) would pay ~25 µs for the extra launch, so below 4096 colliders the plan keeps
+  its own scan.
+- Every row's records and share counts are the scan's word for word (`plan_cost` checks
+  each; the hashes match the first run's for the same scene: e.g. bricks K 58 at 110k
+  `a441aecb00577ffc` before and after).
+
+**Proof (built, default on past 4096 colliders; `RUBBLE_CPL_SCAN=wide|plan` forces either).**
+`coupling_plan` (K 12…1000, far bricks a third awake and moving, two cars, an overflow case
+whose status must equal the scan's), `world`, `explicit_parity` and `self_collision_paths`
+pass on Modal, default and `ENGINE_CUDA_FMAD=0`, with and without `RUBBLE_CPL_SCAN=wide`. The
+29-row two-build matrix against `claude/cpl-emit-linear` is bit for bit on every row, every
+delta within ±0.3 %. `--world --cuda` drive/bricks/rocks end on the same hashes forced wide or
+plan. On the Mac: engine-world's broadphase test compares `cpl_scan`'s plan with the scan's
+word for word; engine-metal `explicit_parity`/`explicit_drive_parity` pass.
+
+### 9b. The node pass's candidates, bounded again *(not built: under the bar)*
+
+The node pass's proxy loop already reads the count pass's records (§8) whenever a node has
+any. To bound it on today's tree, I ran that record loop a second time in `cplContacts` (a
+copy without atomics, folded in only on an impossible NaN payload, so the results stay bit for
+bit). A two-build CUDA A/B (`ENGINE_CUDA_FMAD=0`, 8 coupled rows, all bit for bit) gives
++0.00 to +0.08 ms a 34-step frame, i.e. at most ~2 µs a step (bricks +0.067, rocks +0.077,
+wall +0.056, drive +0.006, headon +0.027, bricks_s +0.059, clash8 +0.009, side −0.25 noise).
+The whole loop costs at most that much, well under the 0.15 ms bar, so "lanes take their
+candidates" is not worth building. The ring's own states were not in this A/B.
+
 ## Follow-ups
 
 - **A readiness gate for the frame kind** (owner's follow-up, 2026-12-02; not built). The

@@ -411,7 +411,10 @@ void splitGroupStep(uint g, uint lane, uint word)
         // whose owners lists more than FL_SCAN_MOST hits keeps the small groups' levels,
         // whose hits' order is by buckets, not by scan.
         uint longest = 0u;
-        if (small && anySize && (gP.beamOrderPad0 & 0x80000000u) == 0u)
+        // (fleetLevelsOnceTry makes this check itself, in its setup's phases.)
+        bool once = flHitLatOn() && lvOnceOn() && !flLevelsOn();
+        bool scan = small && anySize && (gP.beamOrderPad0 & 0x80000000u) == 0u;
+        if (scan && !once)
         {
             if (lane == 0u)
             {
@@ -424,17 +427,14 @@ void splitGroupStep(uint g, uint lane, uint word)
         // end dispatch.)
         if (flLevelsOn() && fleetLevelsDefer(k, off, lane, s, !(small && (!anySize || longest > FL_SCAN_MOST)))) return;
         // (fleetLevelsAny at one call site: the others' fallbacks come back here.)
-        bool any = true;
-        if (small && (!anySize || longest > FL_SCAN_MOST))
-        {
-            fleetGroupLevels(k, off, runOff, points, parity, lane, tag);
-            any = false;
-        }
+        uint how = 1u;
+        if (small && (!anySize || longest > FL_SCAN_MOST)) how = 2u;
         else if (flHitLatOn() && lvOnceOn())
-            any = fleetLevelsOnceTry(k, off, parity, lane, tag);
+            how = fleetLevelsOnceTry(k, off, parity, lane, tag, once && scan);
         else if (flHitLatOn())
-            any = fleetLevelsLatTry(k, off, parity, lane, tag);
-        if (any) fleetLevelsAny(k, off, parity, lane, tag);
+            how = fleetLevelsLatTry(k, off, parity, lane, tag) ? 1u : 0u;
+        if (how == 2u) fleetGroupLevels(k, off, runOff, points, parity, lane, tag);
+        if (how == 1u) fleetLevelsAny(k, off, parity, lane, tag);
         splitGroupEnd(off, k, lane, s);
         return;
     }
@@ -875,19 +875,13 @@ void splitGroupLevelsOnce(uint g, uint lane, uint word)
     // (Without SPLIT_LEVELS: the front's word, which is fleet-wide here: nothing.)
     if (!levels) return;
     uint tag = (gP.perfFlags & PERF_VV_BEAM_SUM) != 0u ? ((stepBase + s + 1u) | 0x80000000u) : 0u;
-    uint longest = 0u;
-    if (small && (gP.beamOrderPad0 & 0x80000000u) == 0u)
-    {
-        if (lane == 0u)
-        {
-            for (uint m = 0u, mStop = EB_END(520, m, k, 1u); m < mStop; m++) longest = max(longest, flHits(vvMember(off, m)));
-        }
-        longest = splitUniform(lane, longest);
-    }
-    if (small && longest > FL_SCAN_MOST)
+    // (A small group one of whose members lists more than FL_SCAN_MOST hits keeps the small
+    // groups' levels: fleetLevelsOnceTry checks it in its setup.)
+    uint how = fleetLevelsOnceTry(k, off, parity, lane, tag, small && (gP.beamOrderPad0 & 0x80000000u) == 0u);
+    if (how == 2u)
         fleetGroupLevels(k, off, runOff, points, parity, lane, tag);
-    else
-        fleetLevelsOnce(k, off, parity, lane, tag);
+    if (how == 1u)
+        fleetLevelsAny(k, off, parity, lane, tag);
     splitGroupEnd(off, k, lane, s);
 }
 #endif
