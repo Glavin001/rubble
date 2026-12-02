@@ -85,7 +85,9 @@
     .call.failed code { color: var(--bad); }
     .try input[type=text] { flex: 1; }
     .try textarea { width: 100%; resize: vertical; }
-    pre.detail { margin: 4px 0 0; max-height: 160px; overflow: auto; padding: 6px; background: var(--bg); border: 1px solid var(--line); border-radius: 5px; white-space: pre-wrap; word-break: break-word; }
+    .detail-box { position: relative; }
+    .detail-box .close { position: absolute; right: 4px; top: 8px; padding: 0 6px; }
+    pre.detail { margin: 4px 0 0; max-height: 130px; overflow: auto; padding: 6px; background: var(--bg); border: 1px solid var(--line); border-radius: 5px; white-space: pre-wrap; word-break: break-word; }
 
     #statusbar { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 0 10px; background: var(--panel); border-top: 1px solid var(--line); color: var(--muted); white-space: nowrap; overflow: hidden; }
     #status-msg { overflow: hidden; text-overflow: ellipsis; color: var(--text); } #status-msg.bad { color: var(--bad); }

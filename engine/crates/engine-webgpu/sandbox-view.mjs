@@ -140,14 +140,33 @@ export class View {
   }
 
   _makeGround() {
-    const plane = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: 0x2a303b, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+    // The grid is a texture on the ground plane rather than line geometry: thin GL lines
+    // vanish on some WebGL2 rasterisers (SwiftShader drew none), and the texture's mipmaps
+    // fade distant lines instead of aliasing them. One tile is 10 m: a line every metre and a
+    // brighter one every 10 m.
+    const size = 256, canvas = document.createElement('canvas');
+    canvas.width = canvas.height = size;
+    const g = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
+    g.fillStyle = '#2a303b';
+    g.fillRect(0, 0, size, size);
+    g.fillStyle = '#3a4250';
+    for (let i = 1; i < 10; i++) {
+      g.fillRect(Math.round((i * size) / 10), 0, 1, size);
+      g.fillRect(0, Math.round((i * size) / 10), size, 1);
+    }
+    g.fillStyle = '#566175';
+    g.fillRect(0, 0, 2, size);
+    g.fillRect(0, 0, size, 2);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(40, 40);
+    tex.anisotropy = 8;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95 }));
     plane.rotation.x = -Math.PI / 2;
     plane.receiveShadow = true;
-    const grid = new THREE.GridHelper(200, 200, 0x7d8aa0, 0x465063);
     const ground = new THREE.Group();
-    ground.add(plane, grid);
-    // The plane is pushed back in depth (polygonOffset) so the grid lines on it always win.
-    grid.position.y = 0.002;
+    ground.add(plane);
     this.scene.add(ground);
     this.groundPlane = plane;
     this.ground = ground;
@@ -551,6 +570,10 @@ export class View {
   }
 
   _storeCamera() {
+    // A click (or a gizmo drag) ends an orbit gesture without moving the camera: no change.
+    const cam = this.getCamera(), was = this.doc.scene.camera;
+    const same = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 1e-6);
+    if (same(cam.position, was.position) && same(cam.target, was.target)) return;
     this._storingCamera = true;
     try {
       this.doc.apply({ op: 'setCamera', camera: this.getCamera() });

@@ -116,6 +116,7 @@ const int = (description, extra = {}) => ({ type: 'integer', description, ...ext
 const str = (description, extra = {}) => ({ type: 'string', description, ...extra });
 const bool = (description) => ({ type: 'boolean', description });
 const vec3 = (description) => ({ type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description });
+/** @param {string} description @param {number} [maxItems] */
 const ids = (description, maxItems = LIMITS.maxObjects) => ({ type: 'array', items: { type: 'string' }, minItems: 1, maxItems, description });
 
 const SHAPE = obj({

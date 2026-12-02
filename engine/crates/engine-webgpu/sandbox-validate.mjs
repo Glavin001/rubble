@@ -112,6 +112,7 @@ export function record(v, path, allowed) {
 
 /** A finite number within [min, max]; `above` makes the lower bound exclusive. */
 export function num(v, path, { min = -Infinity, max = Infinity, above = false } = {}) {
+  if (v === undefined) invalid(path, 'required');
   if (typeof v !== 'number' || !Number.isFinite(v)) invalid(path, 'expected a finite number');
   if (above ? !(v > min) : v < min) invalid(path, `must be ${above ? 'greater than' : 'at least'} ${min}`);
   if (v > max) invalid(path, `must be at most ${max}`);
@@ -124,6 +125,7 @@ export function int(v, path, opts = {}) {
   return /** @type {number} */ (v);
 }
 
+/** @param {unknown} v @param {string} path @param {number} [maxLen] @returns {string} */
 export function str(v, path, maxLen = RANGES.name) {
   if (typeof v !== 'string') invalid(path, 'expected a string');
   if (v.length > maxLen) invalid(path, `longer than ${maxLen} characters`);
@@ -135,7 +137,7 @@ export function oneOf(v, path, values) {
   return v;
 }
 
-/** @returns {Vec3} */
+/** @param {unknown} v @param {string} path @param {number} [bound] @returns {Vec3} */
 export function vec3(v, path, bound = RANGES.coord) {
   if (!Array.isArray(v) || v.length !== 3) invalid(path, 'expected [x, y, z]');
   return [num(v[0], at(path, 0), { min: -bound, max: bound }), num(v[1], at(path, 1), { min: -bound, max: bound }),
@@ -310,7 +312,7 @@ export function completeJoint(v, path, jointId, lookup) {
   } else if (r.length !== undefined && r.length !== null) {
     invalid(at(path, 'length'), 'only distance joints have a length');
   }
-  return Object.freeze({ id: jointId, type, a: aId, b: bId, anchor: Object.freeze(anchor), axis: Object.freeze(axis), length });
+  return /** @type {SandboxJoint} */ (Object.freeze({ id: jointId, type, a: aId, b: bId, anchor: Object.freeze(anchor), axis: Object.freeze(axis), length }));
 }
 
 /** @returns {SandboxScene} */

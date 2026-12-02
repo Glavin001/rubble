@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {
   SceneDoc, SandboxError, LIMITS, GENERATORS, generate, emptyScene, validateScene, objectMass,
   sceneBounds, objectAabb, MAX_UNDO,
-} from './sandbox-doc.mjs';
+} from '../sandbox-doc.mjs';
 
 const box = (x = 0, y = 0.5, z = 0, extra = {}) => ({ shape: { type: 'box', half: [0.5, 0.5, 0.5] }, position: [x, y, z], ...extra });
 const plain = (v) => JSON.parse(JSON.stringify(v));

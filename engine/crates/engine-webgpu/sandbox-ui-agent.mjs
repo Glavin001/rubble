@@ -18,10 +18,12 @@ export function buildAgentPanel(root, app) {
   const badge = app.agent
     ? h('span', { class: `badge ${app.agent.native ? 'ok' : 'warn'}`, id: 'webmcp-badge' }, `WebMCP: ${app.agent.native ? 'native' : 'polyfill'}`)
     : h('span', { class: 'badge bad', id: 'webmcp-badge', title: app.agentError ?? '' }, 'WebMCP: not registered');
-  const detail = h('pre', { class: 'detail', hidden: true });
+  const detailText = h('pre', { class: 'detail' });
+  const detail = h('div', { class: 'detail-box', hidden: true },
+    h('button', { class: 'close', title: 'Close', onclick: () => { detail.hidden = true; } }, '\u00D7'), detailText);
   const show = (title, obj) => {
     detail.hidden = false;
-    detail.textContent = `${title}\n${typeof obj === 'string' ? obj : JSON.stringify(obj, null, 2)}`;
+    detailText.textContent = `${title}\n${typeof obj === 'string' ? obj : JSON.stringify(obj, null, 2)}`;
   };
 
   const toolList = h('div', { class: 'tool-list' }, ...app.tools.map((t) => h('div', {

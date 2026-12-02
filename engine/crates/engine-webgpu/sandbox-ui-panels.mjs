@@ -2,7 +2,7 @@
 // The sandbox's left column: the palette (add a shape, run a generator) and the outliner
 // (every object by name). The outliner draws only the rows in view, so a 20,000-object scene
 // costs a few dozen elements, not 20,000.
-import { GENERATORS } from './sandbox-doc.mjs';
+import { GENERATORS, generate, objectAabb, sceneBounds } from './sandbox-doc.mjs';
 import { h, errorMessage, SHAPE_ICON } from './sandbox-ui-dom.mjs';
 
 /** @typedef {import('./sandbox-doc.mjs').SceneDoc} SceneDoc */
@@ -36,6 +36,30 @@ function restingPosition(doc, view, shape) {
     if (Math.hypot(o.position[0] - t[0], o.position[2] - t[2]) < r + or) floor = Math.max(floor, o.position[1] + or);
   }
   return [t[0], floor + halfHeight(shape) + 0.001, t[2]];
+}
+
+/**
+ * Where a generated layout goes: `at`, unless its footprint would overlap objects already
+ * there; then just past the scene's +x side. Bodies that start overlapping are pushed apart
+ * by contact at the first step, which adds energy the scene never had.
+ * @param {SceneDoc} doc @param {string} kind @param {object} params @param {number[]} at
+ */
+export function clearSpot(doc, kind, params, at) {
+  const layout = generate(kind, params).objects;
+  if (!layout.length) return at;
+  const lmin = [Infinity, Infinity, Infinity], lmax = [-Infinity, -Infinity, -Infinity];
+  for (const o of layout) {
+    const b = objectAabb({ position: o.position ?? [0, 0, 0], rotation: o.rotation, shape: o.shape });
+    for (let i = 0; i < 3; i++) { lmin[i] = Math.min(lmin[i], b.min[i]); lmax[i] = Math.max(lmax[i], b.max[i]); }
+  }
+  const overlaps = doc.scene.objects.some((o) => {
+    const b = objectAabb(o);
+    return b.max[0] > lmin[0] + at[0] && b.min[0] < lmax[0] + at[0] && b.max[2] > lmin[2] + at[2] && b.min[2] < lmax[2] + at[2]
+      && b.max[1] > lmin[1] + at[1] && b.min[1] < lmax[1] + at[1];
+  });
+  if (!overlaps) return at;
+  const scene = /** @type {{ max: number[] }} */ (sceneBounds(doc.scene));
+  return [scene.max[0] - lmin[0] + 1, at[1], at[2]];
 }
 
 /** @param {HTMLElement} root @param {PanelApp} app */
@@ -86,8 +110,8 @@ export function buildPalette(root, app) {
     const params = Object.fromEntries(Object.entries(readers).map(([k, r]) => [k, r()]));
     const t = view.getCamera().target;
     const g = doc.scene.ground;
-    const at = [t[0], g.kind === 'plane' ? g.y : 0, t[2]];
     try {
+      const at = clearSpot(doc, select.value, params, [t[0], g.kind === 'plane' ? g.y : 0, t[2]]);
       const res = doc.apply({ op: 'generate', generator: select.value, params, at }, `Generate ${GENERATORS[select.value].title.toLowerCase()}`);
       view.select(res.ids.length <= 2000 ? res.ids : []);
       status(`generated ${res.ids.length} objects${res.joints?.length ? ` and ${res.joints.length} joints` : ''}`);
