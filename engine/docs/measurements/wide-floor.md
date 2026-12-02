@@ -1,0 +1,98 @@
+# Wide car step: the list and hits floor (2 December 2026)
+
+Three lossless switches in the callers' second perf word shorten the critical chain of a
+car's substep on the wide schedule (nodes, centred beams, centred nodes, beams, list,
+walk, pairs, hits). All three give the same results bit for bit, and all three are on by
+default (`perf_flags2_default`). `RUBBLE_PERF_FLAGS2=<mask>` replaces the word. The lab page
+has a control for each.
+
+| bit | constant | pad bit | what |
+|---|---|---|---|
+| 4 (16) | `PERF2_WIDE_HITS_NONE` | 14 | a step with nothing for the hits kernel's lane-0 phase skips it (§1) |
+| 5 (32) | `PERF2_WIDE_RAYS_BESIDE` | 15 | wheel rays beside the drive context, not after it (§2) |
+| 6 (64) | `PERF2_WIDE_HUB_SUMS` | 16 | the next step's hub beam sums on the list dispatch (§3) |
+
+Tool: `tools/wide-floor/ab.sh ROW SWITCH` replays a matrix row's saved state natively, with
+the switch on and then off in one process, and reports bit for bit and time.
+
+## 1. No hit, no hits phase (`PERF2_WIDE_HITS_NONE`)
+
+The hits kernel's lane 0 resolves pending breaks and applies self-collision hits, then
+waits at a barrier. A vehicle's step can have no hit, no pending break, no walk to record
+and no slide nodes. Then that phase only copies the drive's word, so the kernel skips the
+phase and the barrier. The next step's tyres (`driveTyresPost`) start at once, and each
+tyre lane reads the word itself.
+
+Every lane computes the same answer from words that earlier dispatches wrote. Chrome's
+uniformity analysis cannot prove that. So each lane stores its answer in `gsUniformNone`,
+which the WGSL post-pass reads with `workgroupUniformLoad`. The store sits in its own
+setter function because Slang would otherwise forward it past the read. Metal and CUDA add
+no barrier.
+
+On the Mac (own1, timed), the hits pass falls from 0.77 to 0.70 ms a frame.
+
+## 2. Rays beside the context (`PERF2_WIDE_RAYS_BESIDE`)
+
+In the list dispatch, the wheels workgroup (`wideWheelsApart`) ran three things in turn:
+the drive context (8.2 µs), then the wheel rays (5.6 µs), then the bars and the tyres'
+first part.
+
+A wheel's rays read only the context's records, the frame and record 5.
+`drvCtx(.., frameOnly = true)` stops at that point. With this switch, lane w computes the
+frame alone and runs wheel w's rays. Meanwhile the wheel lanes compute the full context. A
+vehicle whose wheels see bodies keeps its rays on the wheel lanes, as before. The rays,
+their order and the tyre forces are the same.
+
+**Deviation from the agreed design:** the design ran the rays as a workgroup per car on the
+beams dispatch. That version (commit a46450f71) worked: list −0.19 ms a frame, beams time
+unchanged. But it grew `explicit_beams_wide_beams` from 9384 to 14493 inlined lines,
+against a budget of 10311 (`drvRays` 3330, the context 1598). The same overlap inside the
+list dispatch stays within every ratchet.
+
+On the Mac (own1, timed), the list pass falls from 1.13 to 0.90 ms a frame.
+
+## 3. Hub sums ahead (`PERF2_WIDE_HUB_SUMS`)
+
+`drvTyrePost` (on the hits dispatch) summed the beam forces on each hub node: 5.3 µs of the
+hits chain. With this switch, idle lanes 64 + w of the wheels workgroup do those sums one
+dispatch earlier (`driveHubSumsAhead`). They run only when the vehicle has no pending
+beam, so the beams cannot change before the hits. The sums go into two new tyre records a
+wheel (`TYRE_PRE_RECS` / `DRV_PRE`, from 8 to 10). `drvTyrePost` takes them, with the same
+`drvForceFrom` arithmetic. A step with a pending beam stores a zero flag and sums as before.
+
+**Layout change:** portable `VERSION` goes to 2. A version 1 state with raycast wheels still
+replays: `portable::upgrade_v1_drive` lays its drive region out again at gMisc's end with
+the new stride. A `.fx` state, which is sized exactly, is refused with "remake the fixture".
+
+On the Mac (own1, timed), the hits pass falls from 0.82 to 0.56 ms a frame.
+
+## Results
+
+CUDA matrix (Modal T4, `run.sh --cuda SWITCH`, 36 rows). Every A/B in this table had all
+36 rows bit for bit and no row slower. The coupled and rigid rows (wall, wall_s, bricks,
+bricks_s, rocks, pole, barrier) are in the matrix.
+
+| switch (off = the rest of the default) | drive | own1 | own8 | headon | pile8 | wall | bricks | bricks_s | rocks |
+|---|---|---|---|---|---|---|---|---|---|
+| perf2=32 | −5.2 % | −5.3 % | −5.0 % | −0.0 % | +0.1 % | −4.2 % | −2.1 % | −0.1 % | −4.5 % |
+| perf2=64 | −2.8 % | −3.1 % | −1.7 % | +0.1 % | +0.0 % | −2.8 % | −3.5 % | +0.1 % | −3.4 % |
+| perf2=16 (32 and 64 on) | −2.4 % | −1.9 to −2.1 % (2 reruns) | −0.6 % | −0.0 % | +0.0 % | +0.3 % | −1.1 % | −0.2 % | +0.6 % |
+| perf2=112, all three | 4.100 → 3.670 ms (−10.5 %) | 4.105 → 3.970 (−3.3 %) | 10.703 → 9.982 (−6.7 %) | 14.648 → 14.642 | 22.152 → 22.157 | 4.930 → 4.595 (−6.8 %) | 4.430 → 4.116 (−7.1 %) | 13.636 → 13.578 | 4.742 → 4.397 (−7.3 %) |
+
+The perf2=16 run's first pass read own1 at +2.4 %. Two reruns of the one-car rows read
+−1.9 % and −2.1 %.
+
+Mac (M3 Max, own1, time only, frame ms):
+
+| perf2 | frame ms |
+|---|---|
+| 1 (old default) | 3.17–3.18 |
+| 65 (hub sums) | 3.07–3.10 |
+| 113 (all three, new default) | 2.95–2.99 |
+
+That is −0.22 ms a frame. At about 34 substeps a frame, it is about −6.5 µs a substep:
+from about 94 to about 87 µs untimed.
+
+Rows with more than a few cars (pile, derby, mountain, clash) change by less than the
+noise. Their critical chain is in the contact passes, not in the one-car chain that these
+switches shorten.
