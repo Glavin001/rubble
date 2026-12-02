@@ -13,7 +13,8 @@ impl CudaWorld {
     /// `steps` explicit steps. The clears and `cpl_bounds` once; then, `reps` times, the
     /// proxied list's count cleared, with `cands` (per vehicle) its candidates written as
     /// `cpl_query` would leave them (the plan's mode 1; `None`: mode 0, the scan of every
-    /// collider), and `cpl_plan` alone, timed by events around its launch. `serial`: its
+    /// collider), and `cpl_plan` alone, timed by events around its launch. `wide` (with
+    /// `cands` `None`): `cpl_scan` then the plan (mode 2), timed together. `serial`: its
     /// lane-0 walk. Returns each launch's GPU ms and, after the last, the plan's records
     /// (every vehicle's region of gMisc) and the work buffer's cleared words (status,
     /// share counts). The share counts add up over the reps.
@@ -22,6 +23,7 @@ impl CudaWorld {
         &mut self,
         steps: u32,
         cands: Option<&[Vec<u32>]>,
+        wide: bool,
         serial: bool,
         reps: u32,
     ) -> Result<(Vec<f64>, Vec<u32>, Vec<u32>), ExecError> {
@@ -29,9 +31,14 @@ impl CudaWorld {
         self.wait()?;
         let mut p = self.params_now(steps);
         p.serial_plan = u32::from(serial);
-        if cands.is_some() {
-            p.mode = 1;
-        }
+        let wide = wide && cands.is_none();
+        p.mode = if cands.is_some() {
+            1
+        } else if wide {
+            2
+        } else {
+            0
+        };
         self.write_params_block(&p)?;
         // The records zeroed first: a run's words are its own (none left by an earlier one).
         let l = self.layout;
@@ -48,7 +55,7 @@ impl CudaWorld {
         let nv = self.work_layout.vehicles;
         let wl = self.work_layout;
         // The clears and the bounds: the plan-alone commands up to the plan.
-        let cmds: Vec<cw::Cmd> = cw::plan_alone(&wl, false, "plan-time")
+        let cmds: Vec<cw::Cmd> = cw::plan_alone(&wl, false, 0, "plan-time")
             .into_iter()
             .take_while(|c| {
                 !matches!(
@@ -92,6 +99,10 @@ impl CudaWorld {
             }
             let mut ev = Some(Vec::new());
             self.stamp(&mut ev)?;
+            if wide {
+                let groups = self.sim.collider_count.div_ceil(256).max(1);
+                self.launch(cw::Entry::Scan, Some(groups))?;
+            }
             self.launch(cw::Entry::Plan, Some(nv))?;
             self.stamp(&mut ev)?;
             let ev = ev.unwrap();

@@ -489,6 +489,56 @@ At the peak the ETK's swept box holds many more bricks than while cruising, and 
 grows faster than linearly with them. A per-vehicle sort or hash in place of the O(n²) scans
 would be the lossless fix (not built).
 
+## 9. The plan's scan of every collider, a thread a collider *(design, 2026-12-02)*
+
+**What runs today.** After the rigid step, `cpl_plan` takes its colliders from `cpl_query`
+(mode 1: the resting table the awake-indexed broadphase kept, O(nearby + awake)) or, when
+the step did not keep that table, scans every collider itself (mode 0, loop 581): one
+group of 256 lanes a vehicle, ~430 passes a lane on the ring's 110k colliders. Mode 0 runs
+on the WebGPU World whenever the uniform grid left its awake-indexed pass (more than 15 %
+awake: the ring settling, after the car hits it), after a host write, and always on CUDA's
+World (no resting table there).
+
+**The lead idea, rejected: query the full pass's grid.** The full pass's heads live in
+binding 14 "before the contact hash and CSR reuse that region later in the step"
+(`world_step.slang`), so keeping them until the plan needs a new region of binding 14 (a
+head table, `gridHashSize()` words, ~1 MB) or a copy, a change to the rigid step's buffers.
+And it is not enough by itself: the grid holds each collider at its cell at the step's
+start, while the plan tests the poses after the step, so every collider that moved in the
+step (each awake one, >15 % of the ring, ~16k) must still be tested by a list, as
+cpl_query does with its moving list. The cost would be cells + ~16k tests a vehicle, with
+memory kept alive in the rigid step.
+
+**Built instead: `cpl_scan` (mode 2).** The same scan, wide: a thread a collider
+(`ceil(colliders / 256)` groups), each testing its collider for every vehicle in the
+broadphase with the scan's own test (`cplAccept` then `pieceAccept`, as `candTry`), and
+appending the ones that pass to the vehicle's candidates (`cpl_query`'s room). `cpl_plan`
+takes them exactly as it takes `cpl_query`'s. No rigid buffer is touched or kept alive.
+
+**Why the records are identical, bit for bit.**
+- *The same set.* Mode 0 keeps `{c < colliders : cplAccept(c, box) && pieceAccept(v, c,
+  reach)}`. `cpl_scan` evaluates that predicate once per collider, on the same buffers
+  (bodies and colliders after the rigid step; the vehicle's box and piece boxes from
+  `cpl_bounds`), with the same function, so it lists exactly that set, each collider once.
+- *Order does not matter.* Both paths then put the set into collider order before any
+  record is written: mode 0 by rank (≤ 128) or the bitonic sort; the candidates by the
+  duplicate walk + rank (≤ 16) or the sort with its run dedupe (each run of one keeps its
+  only copy). A sorted list of distinct indices is unique, so every later record (bodies
+  by first appearance, planes, shape ranges, share counts) is the same. The wake flag is
+  an OR over the same set.
+- *Overflow.* Past the shapes room mode 0 sets ST_SHAPES; `cpl_scan` past its candidates'
+  room (3 × shapes) sets ST_SHAPES too, and the plan then sets it again. Either way the
+  step fails, with the same status word.
+- This consumption path is already proven equal to the scan word for word
+  (`coupling_plan.rs`, shuffled and doubled candidates); the new test adds `cpl_scan`'s own
+  lists, including scenes with most colliders far away and more than 15 % of them awake.
+
+**Cost model.** Every collider's test once a step on all of the GPU's cores rather than on
+one: ~110k threads, one collider's three records and its body's pose and speed read once
+(about 14 MB), then a few multiplies per vehicle. On by default; `RUBBLE_CPL_SCAN=plan`
+brings back the in-plan scan for A/B. Over 65535 groups (16.7M colliders) the host uses the
+in-plan scan (same records).
+
 ## Follow-ups
 
 - **A readiness gate for the frame kind** (owner's follow-up, 2026-12-02; not built). The

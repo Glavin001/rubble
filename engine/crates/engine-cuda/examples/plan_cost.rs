@@ -14,7 +14,9 @@
 //! For each scene and K: `cpl_plan` alone, timed by events around its launch
 //! (`CudaWorld::debug_plan`), median and best of `--reps` launches:
 //!
-//! * `scan`: mode 0, the scan of every collider (what `CudaWorld` runs);
+//! * `scan`: mode 0, the plan's own scan of every collider in its group;
+//! * `cpl_scan+plan`: mode 2, `cpl_scan` (a thread a collider) lists the candidates, then
+//!   the plan takes them (what `CudaWorld` runs), the two launches timed together;
 //! * `query`: mode 1 (what the wgpu World runs with its resting table), the K candidates
 //!   as `cpl_query` leaves them (in a shuffled order);
 //! * `query x2`: the same with every candidate listed twice (a collider in both the
@@ -35,13 +37,15 @@
 //! and `emit hash` is their FNV hash (both runs').
 //!
 //! `--k 0,8,...` the K values; `--reps N` (default 50); `--scenes
-//! boxes,bricks,compound,mixed`.
+//! boxes,bricks,compound,mixed`; `--far N,...` (default 0): also N free bricks far from the
+//! vehicle (asleep, on a lattice 50 m away, none in its box: the ring's other bricks), so
+//! the scan's cost a collider shows against the query's, on the same records.
 
 use engine_cuda::{CouplingDef, CudaSim, CudaWorld};
 use engine_exec::explicit_plan::coupling::world as cw;
 use engine_exec::explicit_plan::CouplingCapacity;
 use engine_schema::convex::{ConvexHull, HullArena};
-use engine_schema::{AvbdParams, BodyState, Collider, ShapeType, WorldCapacity};
+use engine_schema::{AvbdParams, BodyFlags, BodyState, Collider, ShapeType, WorldCapacity};
 use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitBeamsSettings, GRAVITY};
 use engine_softbody::procedural::{car_truck_bare, CarParams};
 use glam::{Quat, Vec3};
@@ -118,10 +122,11 @@ fn three_hulls() -> Vec<ConvexHull> {
         .collect()
 }
 
-fn world(car: &ExplicitBeams, scene: &str, k: u32) -> anyhow::Result<CudaWorld> {
+fn world(car: &ExplicitBeams, scene: &str, k: u32, far: u32) -> anyhow::Result<CudaWorld> {
+    let room = (4096 + far).next_power_of_two();
     let cap = WorldCapacity {
-        max_bodies: 4096,
-        max_colliders: 4096,
+        max_bodies: room,
+        max_colliders: room,
         max_contacts: 1 << 16,
         max_joints: 64,
         max_candidates: 1 << 17,
@@ -189,6 +194,23 @@ fn world(car: &ExplicitBeams, scene: &str, k: u32) -> anyhow::Result<CudaWorld> 
         }
         _ => anyhow::bail!("scene {scene}: boxes, bricks, compound or mixed"),
     }
+    if far > 0 {
+        // Asleep free bricks on a lattice 50..150 m from the vehicle's box.
+        let flo = Vec3::new(hi.x + 50.0, lo.y, lo.z);
+        let fhi = flo + Vec3::splat(100.0);
+        let bodies: Vec<BodyState> = (0..far)
+            .map(|i| {
+                let mut b = brick(lattice(flo, fhi, i, far), half);
+                b.flags = (b.flags & !(BodyFlags::Awake as u32)) | BodyFlags::Sleeping as u32;
+                b
+            })
+            .collect();
+        let first = sim.add_bodies(&bodies).start;
+        let cols: Vec<Collider> = (0..far)
+            .map(|i| box_collider(first + i, half, Vec3::ZERO))
+            .collect();
+        sim.add_colliders(&cols);
+    }
     let def = CouplingDef {
         capacity: CouplingCapacity {
             bodies: 1024,
@@ -217,6 +239,50 @@ fn fnv(words: &[u32]) -> u64 {
     h
 }
 
+/// The emit over the scan's records with test impulses (`emit_test_records`, three ways):
+/// its reference walk on every lane (old) and the emit (new), timed, and the walk on one
+/// lane; every record word for word. Each run's times, its record counts and their hash.
+fn emits(w: &mut CudaWorld, scene: &str, k: u32, reps: u32) -> anyhow::Result<(Vec<Vec<f64>>, Vec<usize>, u64)> {
+    // The emit over the lanes' records.
+    let _ = w.debug_plan(34, None, false, false, 1)?;
+    let mut emit = Vec::new();
+    let mut emitted = Vec::new();
+    let mut counts = Vec::new();
+    for how in [0, cw::EMIT_TEST_MOVED, cw::EMIT_TEST_MOVED | cw::EMIT_TEST_NO_RANGES] {
+        let t = Some((0x5EED + u64::from(k), how));
+        let (told, old, s_old) = w.debug_emit_records(34, 2, t, reps)?;
+        let (tnew, new, s_new) = w.debug_emit_records(34, 0, t, reps)?;
+        let (_, one_lane, s_one) = w.debug_emit_records(34, 1, t, 1)?;
+        anyhow::ensure!(
+            s_old == 0 && s_new == 0 && s_one == 0,
+            "{scene} K {k} how {how}: emit status {s_old:#x} {s_new:#x} {s_one:#x}"
+        );
+        anyhow::ensure!(
+            old == one_lane,
+            "{scene} K {k} how {how}: the walk's records on every lane are not one lane's"
+        );
+        if new != one_lane {
+            let diff = new.len().max(one_lane.len());
+            for i in 0..diff {
+                if new.get(i) != one_lane.get(i) {
+                    println!("  emit record {i}: walk {:x?} emit {:x?}", one_lane.get(i), new.get(i));
+                    break;
+                }
+            }
+            anyhow::bail!(
+                "{scene} K {k} how {how}: the emit's records ({}) are not the walk's ({})",
+                new.len(),
+                one_lane.len()
+            );
+        }
+        emit.push(told);
+        emit.push(tnew);
+        counts.push(new.len());
+        emitted.extend(new.iter().flatten().copied());
+    }
+    Ok((emit, counts, fnv(&emitted)))
+}
+
 fn main() -> anyhow::Result<()> {
     anyhow::ensure!(CudaWorld::available(), "no CUDA device or no device code");
     let ks: Vec<u32> = arg("--k")
@@ -226,22 +292,37 @@ fn main() -> anyhow::Result<()> {
         .collect();
     let reps: u32 = arg("--reps").and_then(|v| v.parse().ok()).unwrap_or(50);
     let scenes = arg("--scenes").unwrap_or_else(|| "boxes,bricks,compound,mixed".into());
+    let fars: Vec<u32> = arg("--far")
+        .unwrap_or_else(|| "0".into())
+        .split(',')
+        .map(|s| s.parse().unwrap())
+        .collect();
     let car = sedan();
     println!("cpl_plan alone, GPU us a launch (median / best of {reps}), one vehicle");
-    for scene in scenes.split(',') {
-        println!("scene {scene}");
+    for (scene, far) in scenes
+        .split(',')
+        .flat_map(|s| fars.iter().map(move |&f| (s, f)))
+    {
+        println!("scene {scene}, {far} far colliders");
         println!(
-            "{:>6} {:>7} {:>7} {:>7} | {:>15} | {:>15} | {:>15} | {:>17} | {:>15} | {:>15} | {:>15} | {:>15} | {:>15} | {:>15} | {:>17} | hash             | emit hash",
-            "K", "shapes", "bodies", "planes", "scan", "query", "query x2", "serial", "emit old", "emit new", "moved old", "moved new", "no range old", "no range new", "recs"
+            "{:>6} {:>7} {:>7} {:>7} | {:>15} | {:>15} | {:>15} | {:>15} | {:>17} | {:>15} | {:>15} | {:>15} | {:>15} | {:>15} | {:>15} | {:>17} | hash             | emit hash",
+            "K", "shapes", "bodies", "planes", "scan", "cpl_scan+plan", "query", "query x2", "serial", "emit old", "emit new", "moved old", "moved new", "no range old", "no range new", "recs"
         );
         for &k in &ks {
-            let mut w = world(&car, scene, k)?;
+            let mut w = world(&car, scene, k, far)?;
             let colliders = w.sim().collider_count();
-            let (ts, scan, scan_work) = w.debug_plan(34, None, false, reps)?;
+            let (ts, scan, scan_work) = w.debug_plan(34, None, false, false, reps)?;
             // Vehicle 0's header record (bodies, shapes, planes, 0) opens the region.
             let (bodies, shapes, planes) = (scan[0], scan[1], scan[2]);
             // The share counts after one plan (the scan's reps add theirs up).
-            let (_, one, one_work) = w.debug_plan(34, None, false, 1)?;
+            let (_, one, one_work) = w.debug_plan(34, None, false, false, 1)?;
+            // cpl_scan's candidates (a thread a collider), then the plan: timed together.
+            let (tw, wide, wide_work) = w.debug_plan(34, None, true, false, reps)?;
+            let (_, wide1, wide1w) = w.debug_plan(34, None, true, false, 1)?;
+            anyhow::ensure!(
+                wide1 == one && wide1w == one_work && wide_work[1] == 0,
+                "{scene} K {k}: cpl_scan's plan is not the scan's"
+            );
             anyhow::ensure!(
                 one == scan,
                 "{scene} K {k}: one plan's records are not the reps'"
@@ -266,53 +347,13 @@ fn main() -> anyhow::Result<()> {
                 order.swap(i, (s >> 33) as usize % (i + 1));
             }
             let twice: Vec<u32> = order.iter().chain(order.iter().rev()).copied().collect();
-            let (tq, q, qw) = w.debug_plan(34, Some(&[order.clone()]), false, reps)?;
-            let (tq2, q2, _) = w.debug_plan(34, Some(&[twice]), false, reps)?;
-            let (_, q1, q1w) = w.debug_plan(34, Some(&[order]), false, 1)?;
-            let (tser, ser, ser_work) = w.debug_plan(34, None, true, reps)?;
-            let (_, ser1, ser1w) = w.debug_plan(34, None, true, 1)?;
-            // The emit over the lanes' records.
-            let _ = w.debug_plan(34, None, false, 1)?;
-            // The emit over the scan's records with test impulses: its reference walk on
-            // every lane (old) and the emit (new), timed, and the walk on one lane; every
-            // record word for word.
-            let mut emit = Vec::new();
-            let mut emitted = Vec::new();
-            let mut counts = Vec::new();
-            for how in [0, cw::EMIT_TEST_MOVED, cw::EMIT_TEST_MOVED | cw::EMIT_TEST_NO_RANGES] {
-                let t = Some((0x5EED + u64::from(k), how));
-                let (told, old, s_old) = w.debug_emit_records(34, 2, t, reps)?;
-                let (tnew, new, s_new) = w.debug_emit_records(34, 0, t, reps)?;
-                let (_, one_lane, s_one) = w.debug_emit_records(34, 1, t, 1)?;
-                anyhow::ensure!(
-                    s_old == 0 && s_new == 0 && s_one == 0,
-                    "{scene} K {k} how {how}: emit status {s_old:#x} {s_new:#x} {s_one:#x}"
-                );
-                anyhow::ensure!(
-                    old == one_lane,
-                    "{scene} K {k} how {how}: the walk's records on every lane are not one lane's"
-                );
-                if new != one_lane {
-                    let diff = new.len().max(one_lane.len());
-                    for i in 0..diff {
-                        if new.get(i) != one_lane.get(i) {
-                            println!("  emit record {i}: walk {:x?} emit {:x?}", one_lane.get(i), new.get(i));
-                            break;
-                        }
-                    }
-                    anyhow::bail!(
-                        "{scene} K {k} how {how}: the emit's records ({}) are not the walk's ({})",
-                        new.len(),
-                        one_lane.len()
-                    );
-                }
-                emit.push(told);
-                emit.push(tnew);
-                counts.push(new.len());
-                emitted.extend(new.iter().flatten().copied());
-            }
-            let emit_hash = fnv(&emitted);
-            for (name, other) in [("query", &q), ("query x2", &q2), ("serial", &ser)] {
+            let (tq, q, qw) = w.debug_plan(34, Some(&[order.clone()]), false, false, reps)?;
+            let (tq2, q2, _) = w.debug_plan(34, Some(&[twice]), false, false, reps)?;
+            let (_, q1, q1w) = w.debug_plan(34, Some(&[order]), false, false, 1)?;
+            let (tser, ser, ser_work) = w.debug_plan(34, None, false, true, reps)?;
+            let (_, ser1, ser1w) = w.debug_plan(34, None, false, true, 1)?;
+            let (emit, counts, emit_hash) = emits(&mut w, scene, k, reps)?;
+            for (name, other) in [("query", &q), ("query x2", &q2), ("serial", &ser), ("cpl_scan", &wide)] {
                 let diff: Vec<usize> = (0..scan.len()).filter(|&i| scan[i] != other[i]).collect();
                 if !diff.is_empty() {
                     let l = w.coupling_layout();
@@ -348,7 +389,7 @@ fn main() -> anyhow::Result<()> {
                 }
             }
             anyhow::ensure!(
-                q == scan && q2 == scan,
+                q == scan && q2 == scan && wide == scan,
                 "{scene} K {k}: the query's records are not the scan's"
             );
             anyhow::ensure!(
@@ -373,8 +414,9 @@ fn main() -> anyhow::Result<()> {
                 format!("{m:>7.1} / {b:>6.1}")
             };
             println!(
-                "{k:>6} {shapes:>7} {bodies:>7} {planes:>7} | {} | {} | {} | {:>17} | {} | {} | {} | {} | {} | {} | {:>5} {:>5} {:>5} | {hash:016x} | {emit_hash:016x}",
+                "{k:>6} {shapes:>7} {bodies:>7} {planes:>7} | {} | {} | {} | {} | {:>17} | {} | {} | {} | {} | {} | {} | {:>5} {:>5} {:>5} | {hash:016x} | {emit_hash:016x}",
                 f(&ts),
+                f(&tw),
                 f(&tq),
                 f(&tq2),
                 f(&tser),

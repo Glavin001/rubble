@@ -79,10 +79,11 @@ pub enum Entry {
     EmitEnd,
     SleepMask,
     Query,
+    Scan,
 }
 
 impl Entry {
-    pub const ALL: [Entry; 9] = [
+    pub const ALL: [Entry; 10] = [
         Entry::Bounds,
         Entry::Plan,
         Entry::Share,
@@ -92,6 +93,7 @@ impl Entry {
         Entry::EmitEnd,
         Entry::SleepMask,
         Entry::Query,
+        Entry::Scan,
     ];
 
     pub fn name(self) -> &'static str {
@@ -105,6 +107,7 @@ impl Entry {
             Entry::EmitEnd => "cpl_emit_end",
             Entry::SleepMask => "cpl_sleep_mask",
             Entry::Query => "cpl_query",
+            Entry::Scan => "cpl_scan",
         }
     }
 
@@ -253,7 +256,7 @@ pub struct Params {
     /// Hull proxies carry their vertices and edges (surface contact).
     pub hull_geom: u32,
     /// 0: cpl_plan scans every collider; 1: cpl_query's candidates from the World
-    /// broadphase's resting table.
+    /// broadphase's resting table; 2: cpl_scan's (every collider, a thread each).
     pub mode: u32,
     pub rest_base: u32,
     pub hash_size: u32,
@@ -334,6 +337,9 @@ pub struct ParamsInput<'a> {
     pub hull_geom: bool,
     /// The resting table the rigid step kept (the plan by `cpl_query`), or none (the scan).
     pub rest: Option<RestTable>,
+    /// Without `rest`: the scan by `cpl_scan`, a thread a collider (mode 2), not in the
+    /// plan's own group (mode 0). The same records ([`scan_groups`]).
+    pub wide_scan: bool,
     pub retire_base: u32,
     /// The piece windows' label and box records ((0, 0): one window per vehicle).
     pub piece_records: (u32, u32),
@@ -370,7 +376,13 @@ pub fn params(i: &ParamsInput) -> Params {
         sleep_base: i.sleep_base,
         list_base: i.work.list_word as u32,
         hull_geom: u32::from(i.hull_geom),
-        mode: u32::from(rest.is_some()),
+        mode: if rest.is_some() {
+            1
+        } else if i.wide_scan {
+            2
+        } else {
+            0
+        },
         rest_base: rest.map_or(0, |r| r.rest_base),
         hash_size: rest.map_or(1, |r| r.hash_size),
         aabb_base: rest.map_or(0, |r| r.aabb_base),
@@ -552,11 +564,21 @@ fn clears(work: &WorkLayout) -> [Cmd; 2] {
     ]
 }
 
+/// `cpl_scan`'s workgroups for `colliders` (a thread each), or `None`: the plan scans
+/// in its own group (mode 0), as with `RUBBLE_CPL_SCAN=plan` or past 65535 groups
+/// (WebGPU's dispatch limit). Both give the same records (coupled-wide.md §9).
+pub fn scan_groups(colliders: u32) -> Option<u32> {
+    let g = colliders.div_ceil(256).max(1);
+    (g <= 65535 && std::env::var("RUBBLE_CPL_SCAN").as_deref() != Ok("plan")).then_some(g)
+}
+
 /// What a window's commands depend on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FrameOpts {
     /// The rigid step kept its resting table: the candidates by `cpl_query`.
     pub query: bool,
+    /// Otherwise: `cpl_scan`'s workgroups ([`scan_groups`]), 0 for the plan's own scan.
+    pub scan: u32,
     /// Vehicle sleep is on: the asleep bits after the frame.
     pub sleep: bool,
 }
@@ -575,12 +597,7 @@ pub fn frame(work: &WorkLayout, o: FrameOpts) -> Vec<Cmd> {
         entry: Entry::Bounds,
         groups: nv,
     });
-    if o.query {
-        c.push(Cmd::Dispatch {
-            entry: Entry::Query,
-            groups: nv,
-        });
-    }
+    candidates(&mut c, nv, o.query, o.scan);
     c.push(Cmd::Dispatch {
         entry: Entry::Plan,
         groups: nv,
@@ -637,9 +654,26 @@ pub fn status_read() -> Cmd {
     }
 }
 
+/// The plan's candidates: `cpl_query` (`query`), else `cpl_scan` over `scan` groups (0:
+/// none, the plan scans).
+fn candidates(c: &mut Vec<Cmd>, nv: u32, query: bool, scan: u32) {
+    if query {
+        c.push(Cmd::Dispatch {
+            entry: Entry::Query,
+            groups: nv,
+        });
+    } else if scan > 0 {
+        c.push(Cmd::Dispatch {
+            entry: Entry::Scan,
+            groups: scan,
+        });
+    }
+}
+
 /// Tests and measurement: the plan alone from the current state (the clears, the bounds,
-/// the candidates when `query`, the plan, the share counts of every vehicle), untimed.
-pub fn plan_alone(work: &WorkLayout, query: bool, label: &'static str) -> Vec<Cmd> {
+/// the candidates when `query`, else `cpl_scan`'s over `scan` groups, the plan, the share
+/// counts of every vehicle), untimed.
+pub fn plan_alone(work: &WorkLayout, query: bool, scan: u32, label: &'static str) -> Vec<Cmd> {
     let nv = work.vehicles;
     let mut c = clears(work).to_vec();
     c.push(Cmd::Pass {
@@ -651,12 +685,7 @@ pub fn plan_alone(work: &WorkLayout, query: bool, label: &'static str) -> Vec<Cm
         entry: Entry::Bounds,
         groups: nv,
     });
-    if query {
-        c.push(Cmd::Dispatch {
-            entry: Entry::Query,
-            groups: nv,
-        });
-    }
+    candidates(&mut c, nv, query, scan);
     c.push(Cmd::Dispatch {
         entry: Entry::Plan,
         groups: nv,
@@ -856,6 +885,7 @@ mod tests {
             &w,
             FrameOpts {
                 query: true,
+                scan: 7,
                 sleep: true,
             },
         );
@@ -869,6 +899,7 @@ mod tests {
             &w,
             FrameOpts {
                 query: false,
+                scan: 0,
                 sleep: false,
             },
         );
@@ -876,9 +907,21 @@ mod tests {
             names(&least).join(" "),
             "clear clear | cpl_boundsx3 cpl_planx3 copy>ListArgs | cpl_share* mark FRAME mark | cpl_loads* cpl_loads_endx1"
         );
+        let wide = frame(
+            &w,
+            FrameOpts {
+                query: false,
+                scan: 7,
+                sleep: false,
+            },
+        );
+        assert_eq!(
+            names(&wide).join(" "),
+            "clear clear | cpl_boundsx3 cpl_scanx7 cpl_planx3 copy>ListArgs | cpl_share* mark FRAME mark | cpl_loads* cpl_loads_endx1"
+        );
         assert_eq!(names(&emit()).join(" "), "| cpl_emit* cpl_emit_endx1");
         assert_eq!(
-            names(&plan_alone(&w, true, "x")).join(" "),
+            names(&plan_alone(&w, true, 0, "x")).join(" "),
             "clear clear | cpl_boundsx3 cpl_queryx3 cpl_planx3 cpl_sharex3"
         );
     }
