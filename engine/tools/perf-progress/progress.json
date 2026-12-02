@@ -183,6 +183,52 @@
     ],
     null
    ]
+  },
+  {
+   "name": "Main, 2 Dec (same-day baseline)",
+   "when": "2026-12-02",
+   "what": "origin/main fd747ec69, quiet machine, median of 3 runs; ring row now the generated sedan",
+   "rows": [
+    [
+     5.67,
+     6.82
+    ],
+    null,
+    [
+     15.61,
+     20.8
+    ],
+    null,
+    null,
+    [
+     14.76,
+     18.97
+    ],
+    null
+   ]
+  },
+  {
+   "name": "2 Dec PRs combined",
+   "when": "2026-12-02",
+   "what": "PRs #180, #181, #184-#189, #191-#193 merged together (claude/wave1-integration), defaults, median of 3 runs; lab max excludes one first-run step at 27 ms that coincides with the cold compile finishing",
+   "rows": [
+    [
+     5.15,
+     7.18
+    ],
+    null,
+    [
+     15.19,
+     20.17
+    ],
+    null,
+    null,
+    [
+     13.82,
+     17.7
+    ],
+    null
+   ]
   }
  ],
  "ring_runs": {
@@ -414,24 +460,24 @@
  ],
  "summary": {
   "title": "Physics step in Chrome against the 8 ms target",
-  "verdict": "The ring now passes 8 ms in two of three Chrome runs with both test cars: the ETK K-series (7.1, 7.7, 9.6 ms worst step) and the generated sedan (7.2, 8.2, 6.9 ms). The steps that still fail are one moment: the car wedged among the bricks. The lab and derby scenes are 2 to 7 times over and cannot reach 8 ms without changing results.",
-  "measured": "Worst GPU time of one 1/60 s physics step, WebGPU in Chrome on an M3 Max, self-collision on, surface contact off (the pages' default). Ring rows with one car: PR #176 at 77b881527 on 2 December, three runs each, range shown; their main numbers are from 1 December, so compare loosely. Lab and derby rows: 2 December, two runs each where a range is shown. The authored sedan is no longer a test car (it is not stable); the ETK K-series and the generated sedan are.",
+  "verdict": "The ring with the generated sedan now passes 8 ms in every Chrome run (7.1, 7.2, 7.8 ms worst step, three of three). The 8-car lab and derby scenes are still 2 to 2.5 times over: today's eleven open PRs together take about 0.5 ms off their median and 1 ms off their worst step, and no lossless change found so far closes the rest.",
+  "measured": "Worst GPU time of one 1/60 s physics step, WebGPU in Chrome on an M3 Max, self-collision on, surface contact off (the pages' default). Ring + generated sedan, lab 8 and derby 8: main (fd747ec69) against today's open PRs merged together, both on 2 December on a quiet machine, three runs each, range shown. The other rows are older runs (PR #176, 1-2 December) and were not remeasured.",
   "tiles": [
    [
-    "0 of 8",
-    "scenes under 8 ms in every run; the ring passes 2 of 3"
+    "1 of 8",
+    "scenes under 8 ms in every run: the ring with the generated sedan"
    ],
    [
-    "7.1–9.6 ms",
-    "ring + ETK K-series, worst step, 3 runs (was 8.8–9.8)"
+    "7.1–7.8 ms",
+    "ring + generated sedan, worst step, 3 runs (main today 6.8–11.7)"
    ],
    [
-    "6.9–8.2 ms",
-    "ring + generated sedan, worst step, 3 runs"
+    "19.4–20.2 ms",
+    "lab, 8 cars, worst step (main today 20.5–21.0); one first-run step at 27 ms as the cold compile ends"
    ],
    [
-    "23 landed · 1 building",
-    "on by default in the PRs · aimed at the ring's peak"
+    "11 PRs open",
+    "all bit for bit on CUDA and Metal, on by default, ready for review"
    ]
   ],
   "rows": [
@@ -450,14 +496,14 @@
    {
     "name": "Ring 110k + generated sedan",
     "main": [
-     9.7,
-     10.8
+     6.8,
+     11.7
     ],
     "now": [
-     6.9,
-     8.2
+     7.1,
+     7.8
     ],
-    "note": "3 runs"
+    "note": "3 runs, same day"
    },
    {
     "name": "Ring 110k, every brick awake",
@@ -467,9 +513,15 @@
    },
    {
     "name": "Lab mountain, 8 cars",
-    "main": 21.2,
-    "now": 23.4,
-    "note": "1 run"
+    "main": [
+     20.5,
+     21.0
+    ],
+    "now": [
+     19.4,
+     20.2
+    ],
+    "note": "3 runs, same day"
    },
    {
     "name": "Lab mountain, 20 cars",
@@ -491,12 +543,15 @@
    },
    {
     "name": "Derby, 8 cars",
-    "main": 21.8,
-    "now": [
-     18.0,
-     18.6
+    "main": [
+     17.6,
+     19.8
     ],
-    "note": "2 runs"
+    "now": [
+     16.9,
+     18.0
+    ],
+    "note": "3 runs, same day"
    },
    {
     "name": "Derby, 32 cars",
