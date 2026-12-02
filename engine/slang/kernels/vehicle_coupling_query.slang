@@ -169,6 +169,36 @@ void cpl_query(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
     ebLoopCapFlush();
 }
 
+// --- cpl_scan: every collider tested once, a thread a collider (mode 2) ---
+// The plan's own scan of every collider (mode 0) runs in one group per vehicle, so a
+// World of 110k colliders is ~430 passes a lane on one core. Here a thread takes one
+// collider and, for each vehicle in the broadphase, applies the scan's own test (cplAccept
+// against the vehicle's swept box, then pieceAccept, as candTry); the colliders that pass
+// become the vehicle's candidates, each once, as cpl_query's do. cpl_plan then takes
+// them as it takes cpl_query's: sorted into collider order, so the order they were found
+// in is lost and the plan sees the set its scan would have kept, the same records. A
+// vehicle with more than its candidates' room (three times the shapes room) has more
+// colliders than its shapes room: the scan's status bit (ST_SHAPES), as the scan sets it.
+[shader("compute")]
+[numthreads(256, 1, 1)]
+void cpl_scan(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
+{
+    uint c = gid.x * 256u + lid.x;
+    uint nv = c < gP.colliders ? gP.vehicles : 0u;
+    for (uint v = 0u, vStop = EB_END(1241, v, nv, 1u); v < vStop; v++)
+    {
+        if ((vehicleAt(v).w & PROXY_OUT) != 0u) continue;
+        float3 lo;
+        float3 hi;
+        sweptBox(v, lo, hi, false);
+        if (!cplAccept(c, lo, hi) || !pieceAccept(v, c, sweptReach(v))) continue;
+        uint at = gWork[wCandCount(v)].add(1u);
+        if (at < gP.candCap) gWork[wCands(v) + at].store(c);
+        else gWork[1].or(ST_SHAPES);
+    }
+    ebLoopCapFlush();
+}
+
 // A hull proxy's records in the planes room: its planes, and with the surface contact
 // (hullGeom) its vertices (scaled) and edges (a | b << 8, four to a record) after them
 // (explicit_beams_surface.slang fqHull*).

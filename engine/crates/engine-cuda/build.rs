@@ -327,6 +327,7 @@ const COUPLING_ENTRIES: &[&str] = &[
     "cpl_emit_end",
     "cpl_sleep_mask",
     "cpl_query",
+    "cpl_scan",
 ];
 
 /// The World coupling's kernels (`vehicle_coupling.slang`, compiled as the WebGPU build

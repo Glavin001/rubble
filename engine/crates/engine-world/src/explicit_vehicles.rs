@@ -464,7 +464,8 @@ impl ExplicitVehicles {
         }
     }
 
-    fn write_params(&self, sim: &engine_webgpu::WgpuSim, steps: u32, ingest_rows: u32, rest: Option<engine_webgpu::RestView>) {
+    /// `scan`: `cpl_scan`'s groups without `rest` (0: the plan's own scan).
+    fn write_params(&self, sim: &engine_webgpu::WgpuSim, steps: u32, ingest_rows: u32, rest: Option<engine_webgpu::RestView>, scan: u32) {
         let p = cw::params(&cw::ParamsInput {
             layout: &self.layout,
             work: &self.work_layout,
@@ -488,6 +489,7 @@ impl ExplicitVehicles {
                 levels: r.levels,
                 cell: r.cell,
             }),
+            wide_scan: scan > 0,
             retire_base: self.gpu.retire_base(),
             piece_records: self.gpu.piece_window_records(),
             loop_budget: engine_webgpu::loop_budget_override(),
@@ -546,13 +548,14 @@ impl ExplicitVehicles {
         let steps = self.clock.window_steps(dt);
         let rows = ingest.map_or(0, |i| i.3);
         // The World broadphase's resting table when the rigid step just kept it (O(nearby)
-        // per vehicle); else every collider is scanned.
+        // per vehicle); else every collider is scanned (by `cpl_scan`, a thread each).
         let rest = if self.force_scan { None } else { sim.rest_view() };
         self.last_query = rest.is_some();
-        self.write_params(sim, steps, rows, rest);
+        let scan = if self.last_query { 0 } else { cw::scan_groups(sim.collider_count()).unwrap_or(0) };
+        self.write_params(sim, steps, rows, rest, scan);
         let group = self.bind(sim, ingest);
         let qgroup = self.bind_query(sim);
-        let cmds = cw::frame(&self.work_layout, cw::FrameOpts { query: self.last_query, sleep: self.gpu.sleep_on() });
+        let cmds = cw::frame(&self.work_layout, cw::FrameOpts { query: self.last_query, scan, sleep: self.gpu.sleep_on() });
         let mut read = false;
         let replay = Replay {
             pipes: &self.pipes,
@@ -863,23 +866,25 @@ impl World {
         Some((&x.work, x.work_layout.proxy(0), 32))
     }
 
-    /// Test hook: the coupling plan run now twice from the World's current state, from the
-    /// World broadphase's resting table and by the scan of every collider; each run's
+    /// Test hook: the coupling plan run now three times from the World's current state, from
+    /// the World broadphase's resting table, by the plan's own scan of every collider and
+    /// by `cpl_scan`'s (a thread a collider); each run's
     /// proxy records (every vehicle's region, every word) and status. Errors when the last
     /// step did not keep the resting table. Overwrites the last window's records (the
     /// next step's impulses): for tests that end or compare here.
     #[doc(hidden)]
-    pub fn debug_explicit_plans(&mut self) -> anyhow::Result<[(Vec<u32>, u32); 2]> {
+    pub fn debug_explicit_plans(&mut self) -> anyhow::Result<[(Vec<u32>, u32); 3]> {
         let rest = self.sim.rest_view().ok_or_else(|| anyhow::anyhow!("the last step kept no resting table"))?;
         let x = self.explicit.as_ref().ok_or_else(|| anyhow::anyhow!("no explicit vehicles"))?;
         let l = x.layout;
         let mut out: Vec<(Vec<u32>, u32)> = Vec::new();
-        for query in [true, false] {
-            x.write_params(&self.sim, 34, 0, query.then_some(rest));
+        let wide = cw::scan_groups_any(self.sim.collider_count()).unwrap_or(0);
+        for (query, scan) in [(true, 0), (false, 0), (false, wide)] {
+            x.write_params(&self.sim, 34, 0, query.then_some(rest), scan);
             let mut enc = self.sim.device().create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("plan-check") });
             let group = x.bind(&self.sim, None);
             let qgroup = x.bind_query(&self.sim);
-            x.replay(&group, &qgroup).run(&mut self.sim, &mut enc, &cw::plan_alone(&x.work_layout, query, "plan-check"), &mut |_, _| {});
+            x.replay(&group, &qgroup).run(&mut self.sim, &mut enc, &cw::plan_alone(&x.work_layout, query, scan, "plan-check"), &mut |_, _| {});
             self.sim.queue().submit([enc.finish()]);
             let words = engine_webgpu::explicit_coupling::read_words(
                 self.sim.device(),
@@ -891,9 +896,10 @@ impl World {
             let status = engine_webgpu::explicit_coupling::read_words(self.sim.device(), self.sim.queue(), &x.work, 0, 16)[1];
             out.push((words, status));
         }
+        let c = out.pop().unwrap();
         let b = out.pop().unwrap();
         let a = out.pop().unwrap();
-        Ok([a, b])
+        Ok([a, b, c])
     }
 
     /// Measurement hook: the coupling plan (bounds, the broadphase query or the scan, the
@@ -910,11 +916,12 @@ impl World {
             Some(self.sim.rest_view().ok_or_else(|| anyhow::anyhow!("the last step kept no resting table"))?)
         };
         let x = self.explicit.as_ref().ok_or_else(|| anyhow::anyhow!("no explicit vehicles"))?;
-        x.write_params(&self.sim, 34, 0, rest);
+        let wide = if scan { cw::scan_groups_any(self.sim.collider_count()).unwrap_or(0) } else { 0 };
+        x.write_params(&self.sim, 34, 0, rest, wide);
         let group = x.bind(&self.sim, None);
         let qgroup = x.bind_query(&self.sim);
         let mut enc = self.sim.device().create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("plan-time") });
-        let cmds = cw::plan_alone(&x.work_layout, rest.is_some(), "plan-time");
+        let cmds = cw::plan_alone(&x.work_layout, rest.is_some(), wide, "plan-time");
         for _ in 0..reps {
             x.replay(&group, &qgroup).run(&mut self.sim, &mut enc, &cmds, &mut |_, _| {});
         }

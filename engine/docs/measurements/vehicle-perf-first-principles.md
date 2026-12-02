@@ -7625,3 +7625,98 @@ world `explicit_vehicles`). The flip is one commit on `claude/levels-once-offset
 (the defaults gain bit 268435456; the lab's checkbox is checked; opt out with
 `RUBBLE_PERF_FLAGS` without it, or the page's `levelsOnceOffsets=0`); engine-cuda
 `explicit_parity` with the flipped default passed 5 of 5 on Modal.
+
+### 8.66 The lab's 8-car mountain never has a frame without a group (2026-12-02)
+
+The lab's 8-car mountain (`mode=mountain&car=gen&cars=8&terrain=ledges`, surface contact
+off as the page ships; matrix rows `lab8_t2`, `lab8_t13`, `lab8_t16`) spends about 3.4 ms
+of a 12 ms step at t 2 in vehicle contact's fleet-wide front with no pair found, and 1.1 ms
+in the levels. The wide frame for a plan without a group (§8.57, §8.63) does not take
+these frames, and the reason is not a missing module, a default or a scheduling gap.
+
+**What keeps it out.** `vv_wide::blocker` names the first condition of `vv_wide::on` that
+fails, and `RUBBLE_VV_WIDE_WHY=1` prints it whenever it changes. Natively (Metal,
+`vehicle_lab --cars 8 --terrain ledges --surface 0`, 20 s live), the output is:
+
+```
+vv_wide why: no plan without a group seen (seen None) (from planned frame 0; ...)
+vv_wide why: no plan without a group seen (seen Some(1)) (from planned frame 1; ...)
+```
+
+Nothing else is printed for the rest of the run. Every other condition holds: the default
+is on, contact is active, the wide passes and their list are on, the tests are split, and
+every module is ready. The plan holds one group of two or more members in every frame,
+and `--pair-gaps` from the saved states shows `contact groups [8]` at both t 2 and t 16. A
+car's frame bounds are its box, plus its travel over the plan (34 steps or more), plus the
+1 m margin (`DEFAULT_CONTACT_MARGIN`). At t 2 the cars stand side by side on the ledges,
+and the nearest node of one car comes 7 to 40 cm from another car's triangle boxes
+(cars 1–4, 2–5, 3–6, 3–7). The hoisted list keeps 786 candidate pairs a build. So the
+plan rightly puts all eight cars in one group.
+
+Each step's front is therefore pair detection between cars a few centimetres apart. It
+finds no pair, but it cannot be known to find none without running. The frame it would
+replace runs no detection at all, which is right only when no car is within reach of
+another. Shrinking the margin would change results (a node past its allowed box), so it
+is not an option. The ~4.5 ms "removable" a step is not removable by scheduling.
+
+In a browser (wasm32) the first condition that fails is `set_vv_wide off`, because the
+default is off there. With the page's `vvWide=on` the same plan holds. Natively the same
+check on the derby (8 cars, surface off) takes the wide frame from planned frame 1 to 212
+(sim t 0 to about 3.5 s), then the plan forms a group. That window falls inside the
+page's first load, which may explain §8.64's "never taken in Chrome" in the derby (not
+checked in Chrome).
+
+**Bit for bit, a pair forming within the run.** From a derby8 state at t 3.2
+(`vehicle_lab --from-fixture ... --ab-switch vvwide --ab-frames 30`, 3 rounds), the wide
+frame is taken in frames 1–20. The host then reads a plan with a group, so the group
+formed while frames still held the wide schedule. The state matches bit for bit, at
+7.72 ms on against 8.88 ms off a frame. `explicit_vv_wide_gpu` (6 tests, bit-exact) holds
+the frames that keep the wide schedule while the plan forms a group.
+
+**The native default, with #186's front left out of a wide frame.** Measured with
+`run.sh vvwide` on Metal (M3 Max), bit for bit throughout; on / off, ms a frame:
+
+| row | run 1 | run 2 | run 3 |
+|---|---|---|---|
+| apart2 | 7.58 / 9.51, −20.3 % | 7.69 / 9.48, −18.8 % | |
+| apart4 | 11.06 / 13.54, −18.3 % | | |
+| apart8 | 10.45 / 14.36, −27.3 % | 10.36 / 14.29, −27.5 % | |
+| apart16 | 13.89 / 15.08, −7.9 % | 13.76 / 15.10, −8.9 % | 13.73 / 15.09, −9.0 % |
+| apart20 | 14.04 / 15.31, −8.3 % | 14.59 / 15.23, −4.2 % | 14.17 / 15.26, −7.1 % |
+| apart32 | 15.65 / 19.06, −17.9 % | 16.47 / 19.09, −13.7 % | 16.04 / 19.07, −15.9 % |
+| pile32, clash32, mountain20_t2/t12, derby20_t2 (a group) | −0.4 to +0.5 % | | |
+
+`DEFAULT_MOST_VEHICLES` goes from 8 to 32. Past 32 it was not measured and stays off.
+The whole Metal `vvwide` matrix (32 rows, the lab rows among them) is bit for bit, PASS.
+The CUDA two-build matrix against `claude/no-contact-fleet` (29 rows, `ENGINE_CUDA_FMAD=0`)
+is bit for bit in every row, −0.5 to +0.4 %, PASS. CUDA's default was already on.
+
+**Chrome** (`peak-gate.sh --tag nopair --warm-cache --repeat 2`, this branch; the wasm
+build is unchanged by it). Each cell is median / max, GPU ms a step after the first load,
+with the two runs separated by a semicolon:
+
+| row | median / max | steps 60–180 (sim t 1–3 s), median / max |
+|---|---|---|
+| lab8-gen | 15.86 / 21.38; 15.99 / 21.39 | 10.23 / 16.07; 10.62 / 16.75 |
+| derby8-gen | 14.78 / 20.06; 15.92 / 19.99 | 8.74 / 9.85; 8.74 / 9.68 |
+| ring-gen-sleep | 5.86 / 7.48; 5.36 / 7.77 (PASS) | |
+
+**The browser default stays off.** The scenario this was for never takes the wide frame.
+The derby's frames without a group fall in its first load. No Chrome measurement exists
+of the frames being taken, so there is nothing to judge a default by.
+
+**The cars with no pair inside a group (not built).** In lab8 every car is in the one
+group, so "cars without a pair while others have one" means members of a group. Running
+their step on the wide passes is §8.57's "frames with a group", none of which is built.
+It needs the members' box by step parity in the wide node pass, the pending-beam reset
+of the triangle throttles in the list kernel, the groups' begin and end skipping what the
+wide begin and end ran, a proof for the coupling's large-group branch, and the tyres'
+order against the contact levels (the fused aux work is then impossible). Those are
+kernel edits in the wide node, list and end kernels and in `split_member`.
+
+Each step's levels run a workgroup per group whether or not the front found a hit. Sizing
+them from the step's hit count would need the pairs' prefix to write their arguments,
+plus a proof that levels without a hit write nothing (the levels kernel's contract).
+
+The groups' own-workgroup front (`perf=8192` off) is not cheaper either. On lab8_t2, t13
+and t16 it is 36 to 41 % slower than the fleet-wide front, bit for bit.

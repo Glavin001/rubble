@@ -566,6 +566,11 @@ impl CudaWorld {
             .map_err(backend)
     }
 
+    /// `cpl_scan`'s workgroups (0: the plan scans in its own group; the same records).
+    fn scan_groups(&self) -> u32 {
+        cw::scan_groups(self.sim.collider_count).unwrap_or(0)
+    }
+
     /// The window's parameter block now.
     fn params_now(&self, steps: u32) -> cw::Params {
         let sleep_base = match (self.explicit.layout().sleep, self.explicit.sleep_on()) {
@@ -587,8 +592,9 @@ impl CudaWorld {
             hull_geom: self.hull_geom,
             // The rigid host keeps no resting table for walkers yet (its awake-indexed
             // broadphase and `pose_pack` are not on CUDA): every collider is scanned,
-            // the same proxies (engine-world `set_explicit_plan_scan`).
+            // the same proxies (engine-world `set_explicit_plan_scan`), by `cpl_scan`.
             rest: None,
+            wide_scan: self.scan_groups() > 0,
             retire_base: self.explicit.retire_base(),
             piece_records: self.piece_records,
             loop_budget: plan::loop_budget_override(),
@@ -633,6 +639,7 @@ impl CudaWorld {
                 &self.work_layout,
                 cw::FrameOpts {
                     query: false,
+                    scan: self.scan_groups(),
                     sleep: self.explicit.sleep_on(),
                 },
             );
