@@ -414,7 +414,7 @@
   "measured": "Worst GPU time of one 1/60 s physics step, WebGPU in Chrome on an M3 Max, self-collision on, surface contact off (the pages' default). Lab and derby use the generated sedan; the ring uses the authored sedan until the generated one lands. 'Now' was measured with the levels fix switched on, before it became the default: a re-run at the defaults is queued.",
   "tiles": [
    [
-    "0 of 7",
+    "0 of 8",
     "scenes at or under 8 ms"
    ],
    [
@@ -432,7 +432,7 @@
   ],
   "rows": [
    {
-    "name": "Ring 110k + 1 car, as shipped",
+    "name": "Ring 110k + 1 authored car, as shipped",
     "main": [
      7.8,
      10.2
@@ -442,6 +442,18 @@
      10.2
     ],
     "note": "14 runs"
+   },
+   {
+    "name": "Ring 110k + 1 generated car (the product car)",
+    "main": [
+     9.7,
+     10.8
+    ],
+    "now": [
+     9.7,
+     10.8
+    ],
+    "note": "2 runs, before the list and schedule changes"
    },
    {
     "name": "Ring 110k + 1 car, every brick awake",
@@ -497,7 +509,7 @@
      ],
      [
       "Kept self-collision pair list on every path (PR #176)",
-      "one car 41–52 % cheaper on CUDA; a weak Chrome run showed the ring 11 % slower: a proper A/B is running"
+      "one moving car 10–25 % cheaper on the Mac at the World's settings, 41–52 % on CUDA; a Chrome A/B on the ring is running"
      ],
      [
       "Levels in one pass (PR #176)",
@@ -566,6 +578,10 @@
     "status": "running",
     "items": [
      [
+      "The lab's lossless schedule as the engine default",
+      "one car 4.37 → 3.16 ms on the Mac, same results: the World pages (the ring) run a slower schedule than the lab today"
+     ],
+     [
       "Applying hits, toward its floor",
       "the largest lossless item identified: 58.7 µs a substep per car on the 8-car pile against a ~22 µs floor; being split by measurement"
      ],
@@ -575,7 +591,7 @@
      ],
      [
       "Generated sedan on the ring page",
-      "it drives and breaks the wall in Chrome; GPU numbers queued"
+      "works; in Chrome the ring is slower with it (median 8.0–8.6 ms against 6.4–6.9): the car's frame is 6.4 ms against 4.0–4.6. Being merged as an option"
      ]
     ]
    },
