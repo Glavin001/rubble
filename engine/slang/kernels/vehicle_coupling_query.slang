@@ -420,7 +420,7 @@ void cplSort(uint lane, uint p)
         {
             if (js >= ks) break;
             uint stride = size >> (js + 1u);
-            for (uint t = lane, tStop = EB_END(1204, t, p >> 1, 256u); t < tStop; t += 256u)
+            for (uint t = lane, tStop = EB_END(1209, t, p >> 1, 256u); t < tStop; t += 256u)
             {
                 uint lo = ((t & ~(stride - 1u)) << 1) | (t & (stride - 1u));
                 uint hi = lo + stride;
@@ -506,7 +506,7 @@ void cpl_plan(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
         {
             // Sorted, each run of copies keeps its last; then the kept sorted to the front.
             uint p = cplPow2(nc);
-            for (uint i = lane, iStop = EB_END(1206, i, p, 256u); i < iStop; i += 256u)
+            for (uint i = lane, iStop = EB_END(1211, i, p, 256u); i < iStop; i += 256u)
                 gsMem[i] = i < nc ? gWork[wCands(v) + i].load() : NONE;
             GroupMemoryBarrierWithGroupSync();
             cplSort(lane, p);
@@ -550,7 +550,7 @@ void cpl_plan(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
     else if (!sorted)
     {
         uint p = cplPow2(n);
-        for (uint i = lane, iStop = EB_END(1205, i, p, 256u); i < iStop; i += 256u) gsMem[i] = i < n ? gsMem[GS_AUX + i] : NONE;
+        for (uint i = lane, iStop = EB_END(1210, i, p, 256u); i < iStop; i += 256u) gsMem[i] = i < n ? gsMem[GS_AUX + i] : NONE;
         GroupMemoryBarrierWithGroupSync();
         cplSort(lane, p);
     }
