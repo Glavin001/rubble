@@ -168,7 +168,7 @@ if [ "$fanout" = matrix ]; then
   # in the environment replays without it, silently. The fixtures' words carry their
   # maker's perf flags, so RUBBLE_REPLAY_PERF_SET is how a run puts a default back.)
   for k in FRAMES ROUNDS RETRIES THRESHOLD NOISE_MS WARM_MS PROFILE_SPLIT SHOW_HALVES AB_STEPS PROCS ALLOW_DIFF COUNTERS COUNTER_METRICS COUNTER_TOP WORST PROFILE_SIDE PROFILE_BUILD \
-    RUBBLE_REPLAY_PERF_SET RUBBLE_REPLAY_PERF_CLEAR RUBBLE_REPLAY_A2; do
+    RUBBLE_REPLAY_PERF_SET RUBBLE_REPLAY_PERF_CLEAR RUBBLE_REPLAY_PERF2_SET RUBBLE_REPLAY_PERF2_CLEAR RUBBLE_REPLAY_A2; do
     v="$(printenv "$k" || true)"
     if [ -n "$v" ]; then envs+=("$k=$v"); fi
   done
