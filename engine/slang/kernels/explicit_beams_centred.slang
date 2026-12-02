@@ -169,17 +169,21 @@ void centredBeam(uint gj, bool objective)
         gBeams[gP.incBase + gLists[gP.slotBase + (gj + 1u) * 2u + 1u]] = float4(f4, 0.0);
         return;
     }
+    // The ends' records before the slope's test, not after it: loaded with the slope, one
+    // round trip, not two (nothing here writes them; the same values).
+    float3 dva = gBeams[gP.centredDv + bn.x].xyz;
+    float3 dvb = gBeams[gP.centredDv + bn.y].xyz;
+    float3 xa = gNodes[bn.x * 3u].xyz;
+    float3 xb = gNodes[bn.y * 3u].xyz;
     if (slope != 0.0)
     {
-        float3 dva = gBeams[gP.centredDv + bn.x].xyz;
-        float3 dvb = gBeams[gP.centredDv + bn.y].xyz;
         if (kind == KIND_JCOUPLER)
         {
             fa = sscale(ssub3(dva, dvb), smul(-0.5, slope));
         }
         else
         {
-            float3 d = ssub3(gNodes[bn.x * 3u].xyz, gNodes[bn.y * 3u].xyz);
+            float3 d = ssub3(xa, xb);
             float inv = sExactLength(sdot(d, d)).y;
             float du = smul(sdot(ssub3(dva, dvb), d), inv);
             fa = sscale(d, smul(smul(smul(-0.5, slope), du), inv));
