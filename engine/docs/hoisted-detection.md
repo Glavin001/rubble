@@ -362,7 +362,7 @@ switches; one contact pipeline remains.
   rows are in.
 - Task 4 (build step 1): the gate (1.8x on `pile8` and the 20-car mountain at (c)) is not met.
 
-## 8. Step 1 built (`PERF_FLEET_HOIST`, off by default; branch `claude/hoisted-fleet`, 2026-12-01)
+## 8. Step 1 built (`PERF_FLEET_HOIST`; on by default since §8.2; branch `claude/hoisted-fleet`, 2026-12-01)
 
 **Result: lossless (all 20 CUDA matrix rows bit for bit, with a direct invariant check), but far from the
 bound, so not turned on.** CUDA T4, `ENGINE_CUDA_FMAD=0 run.sh --cuda hoist`, 15 cm margin, on / off ms a
@@ -490,3 +490,42 @@ Not run: Chrome module validation, `compile_cost.py`, `inline_budget.py`, `fanou
 built locally; the engine target was deleted for disk), and every Mac rung (no default flip). `check.py`
 passes. The wgpu crates' compile (vehicle_lab, engine-world, the wasm `explicitAb2`, the tests) was not
 built: two remote builds of that selection ran past the 10-minute cap.
+
+### 8.2 Third session (2026-12-01): merged, back under every build limit, on by default
+
+**Decision: `PERF2_FLEET_HOIST` is on by default** (`perf_bits::perf_flags2_default`, the lab page's
+"car-to-car detection hoisted" checked). Opt-out: `RUBBLE_FLEET_HOIST=0`, `RUBBLE_PERF_FLAGS2=0`, the lab's
+control or `fleetHoist=0`. The bar was the project's gate (every row bit for bit, none slower past 5 % and
+0.05 ms), not "contact rows 10 % faster" (§8.1's stop).
+
+- Merged `claude/vehicle-architecture` (levels fix, contact offsets by triangle and the kept self-collision
+  list on by default). The second word's defaults are `perf_bits.rs`'s; `carried.rs` keeps the one table of
+  the word after the beam order and its compile-time check.
+- Build limits: every line of `tools/build-time/` is vehicle-architecture's, plus one new line,
+  `kernels/explicit_beams_fleet_hoist.slang 44` (fan-out, its siblings' value; coordinator's go-ahead). The
+  branch had raised the inline budget of `split_fleetfront` and the duplication of `split_fleetplan`; both
+  now come in under the old lines: every prefix row is a run of words, so `flPrefix` takes its row's first
+  word once and `flFind` became `flFindAt(row, x)` with each caller's own row helper (the same integer
+  addresses): `split_fleetfront` 3121 -> 2896 inlined lines (vehicle-architecture: 2972), `split_fleetplan`
+  22144 -> 20160 (20126), its duplication 3686 -> under 3665. `compile_cost.py --check`, `--dup-check`,
+  `inline_budget.py`, `fanout.py --check`, `check.py`: pass. The size-allowlist lines the second word's
+  plumbing had raised are back (code moved to `explicit_fleet_keep_debug.rs`, `vehicle_lab/options.rs`,
+  `examples/vehicle_lab/ab.rs`).
+- Compile: `cargo check` of engine-webgpu, engine-world, engine-world-lab (tests, examples) and the wasm host
+  (`explicitAb2`) on wasm32.
+- CUDA T4, all 29 portable rows, `ENGINE_CUDA_FMAD=0`, `RUBBLE_FLEET_HOIST_CHECK=1`,
+  `RUBBLE_REPLAY_PERF_SET=268435460` (the levels kernel as it now runs by default), on / off ms a frame:
+  **PASS, every row bit for bit**; derby20_t5 48.5 / 54.0 (-10.3 %), mountain20_t2 33.9 / 37.8 (-10.5 %),
+  clash32 -3.7 %, side -2.6 %, pile8_s -1.9 %, derby20_t2 -1.4 %, pile32 -0.1 %; slowest barrier +1.4 %,
+  pile2 +1.3 %, pile8 +1.0 %; rows without contact within +-0.4 %.
+- Mac GPU suites with `RUBBLE_FLEET_HOIST=1` (`RUBBLE_BIT_EXACT=1`, `--profile fast`): `fleet_hoist_gpu` (its
+  first run: a pile and a head-on crash that rebuilds mid-frame, bit for bit with the check on),
+  `explicit_loop_cap`, `fleet_contact_gpu`, `group_split_gpu`, `explicit_contact_gpu`,
+  `levels_once_offsets_gpu`, `fleet_keep_pile_gpu`, and perf-verify's list (`explicit_beams_bitwise`,
+  `explicit_pair_reuse_gpu`, `explicit_beam_order_gpu`, `debris_retire_gpu`, `showcase_car_gpu`,
+  `vv_grid_gpu`, engine-world `explicit_vehicles`, `vehicle_lab_reset`, `vehicle_lab_piece_windows`): all
+  pass. `fleet_keep_pile_gpu` measures its own switch with the hoist off (the hoist covers piles the same
+  way, so with it on both halves reuse alike).
+- Not run: `fast-check.sh` on fresh fixtures (none in this worktree; the matrix's `.fx` here predate the
+  merge's layout and must not be replayed: one hung the Mac GPU). Chrome: below.
+
