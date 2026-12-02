@@ -189,6 +189,15 @@ fn wheels_text(d: &engine_softbody::explicit_drive::Drive) -> String {
     w.join(" ")
 }
 
+/// `--track A,B,...`: the named nodes' positions every 10 ms (a gauge's ends, a panel's edge).
+fn print_track(track: &[(String, usize)], x: &cr::Sample, t_ms: f64) {
+    let off = (t_ms / 10.0).round() * 10.0 - t_ms;
+    if !track.is_empty() && off > -0.01 && off < 0.26 {
+        let p: Vec<String> = track.iter().map(|(n, i)| format!("{n} {:.4?}", x.pos[0][*i])).collect();
+        println!("track t {t_ms:7.2} {}", p.join(" "));
+    }
+}
+
 /// `--watch`: one node's state and its beams this step (`--track A,B`: named nodes' positions every 10 ms).
 fn print_watch(v0: &engine_softbody::explicit_beams::ExplicitBeams, x: &cr::Sample, el: &[f64], w: usize, t_ms: f64, de: f64) {
     println!("watch t {t_ms:7.2} node {w} m {:.3} pos {:.4?} vel {:.3?} dE {de:+.3}", v0.nodes[w].mass, x.pos[0][w], x.vel[0][w]);
@@ -424,11 +433,7 @@ fn main() -> Result<(), String> {
         if let Some(w) = watch.filter(|_| t_ms >= from && t_ms <= to) {
             print_watch(&v0, &x, &el, w, t_ms, de);
         }
-        // `--track A,B,...`: the named nodes' positions every 10 ms (a gauge's ends, a panel's edge)
-        if !track.is_empty() && (t_ms / 10.0).round() * 10.0 - t_ms > -0.01 && ((t_ms / 10.0).round() * 10.0 - t_ms).abs() < 0.26 {
-            let p: Vec<String> = track.iter().map(|&(ref n, i)| format!("{n} {:.4?}", x.pos[0][i])).collect();
-            println!("track t {t_ms:7.2} {}", p.join(" "));
-        }
+        print_track(&track, &x, t_ms);
         gain = gain.max(e - emin);
         emin = emin.min(e);
         if let Some(d) = r.0.vehicles[0].drive.as_deref().filter(|_| wheels_dbg && t_ms >= from && t_ms <= to) {
