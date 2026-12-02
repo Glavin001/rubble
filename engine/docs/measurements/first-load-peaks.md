@@ -330,11 +330,24 @@ both steps in flight). It is GPU time inside the step's own passes:
 - **Not WebGPU's lazy zero-fill of never-written buffers:** a build that read every World
   buffer before the first step (60 buffers, 783 MB, 0.1 s) still had it (555.6 ms); that
   change was reverted.
-- **So it is one-time work in the rigid step itself** at its second step (for example a
-  first full build of a structure the later steps update incrementally: the resting table,
-  the warm-start hash, the colouring, over 110,440 bodies). That is the rigid solver's code,
-  not touched here. Next probe: the kernel replay of step 1 natively
-  (`RUBBLE_KERNEL_REPLAY_AT=1` on the ring probe, `profiling-webgpu.md`) names the dispatch.
+- **It is the primal solve, and only in Chrome** (follow-up, 2026-12-01):
+  - Chrome, `timing=phases` (`out/ring-phases`): step 0 is 25.0 ms (coloring 6.8, primal
+    3.8, coupling plan 3.2, ...); **step 1 is 558.4 ms, of it `primal` 550.2 ms, and the step
+    has no `coloring` or `dual` segment**; step 2 is 12.7 ms (primal 3.7, dual 1.8, ...).
+    Later steps' median 4.7 ms.
+  - Native, the same scene (`brick_ring_drive_probe`, `BR_CAR=showcase BR_SLEEP=1`): no step
+    after the first is over 250 ms of wall time (the first, 641 ms, includes the native
+    pipelines' creation). The kernel replay of step 1 from its own state
+    (`RUBBLE_KERNEL_REPLAY_AT=1`, `out/ring-replay-step1.json`): the whole step 11.2 ms in
+    107 dispatches; primal 46.5 % (`solve_primal_color_compact`, 36 dispatches, 5.2 ms),
+    dual 17.3 %, broadphase query 13.1 %, colouring present.
+  - So in Chrome the second step takes another primal path than natively: without its
+    colouring and dual segments, with the primal phase about 100× its normal cost (the shape
+    of a solve that runs serially, e.g. a single-workgroup or tail variant over 110k bodies).
+    Which path the rigid step picks there (a capacity, a device limit such as Chrome's 10
+    storage buffers a stage, or a colouring reused from step 0) is the rigid solver's code,
+    not touched here. Next: log the rigid plan's primal path choice per step in Chrome
+    (`timing=phases` plus `--labels`, or a host span per primal variant).
 
 ## (c) Catch-up
 
@@ -391,6 +404,34 @@ Measured on the after build, `vehicle-lab.html?mode=mountain&terrain=ledges&car=
     so none was built.** The decode cost is the number of distinct dispatches: each of the
     ~1,210 a step has its own pipeline and bind group. Fewer, larger dispatches (the
     schedule's business: `explicit_plan`, other sessions' work) is what would cut it.
+
+### Command decode across scenarios (follow-up, 2026-12-01)
+
+Each row: command counts over 10 s of steady state (`command-count.js`) and a 4 s Chrome trace
+from a second run, both from 12 s after ready, one GPU-lock hold per scenario
+(`out/cmdcost/<row>-cmd`, `-trace`; after build; self-collision on).
+
+| Row | Steps/s | Frames/s | Dispatches a step (indirect) | `setPipeline` a step | Decode, ms a step | Decode, ms a frame | CrGpuMain busy | Swap wait | GPU ms a step (median) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| ring, 1 authored sedan | 32 | 41 | 188 (122) | 185 | 1.9 | 1.0 | 46 % | 379 ms/s | 15.0 |
+| lab, 8 generated | 46 | 60 | 1,210 (1,066) | 1,198 | 5.4 | 4.1 | 97 % | 694 ms/s | 13.9 |
+| lab, 20 generated | 23 | 29 | 686 (542) | 665 | 6.3 | 5.3 | 98 % | 824 ms/s | 24.8 |
+| lab, 32 generated | 16 | 22 | 686 (512) | 659 | 7.2 | 4.6 | 99 % | 867 ms/s | 32.2 |
+
+(The ring's window includes the car's impact; its GPU median is not the gate's 6.9 ms.)
+
+- **Decode does not follow the dispatch count alone.** At 20 and 32 cars there are fewer
+  dispatches a step than at 8 (the fleet-wide passes take more cars a dispatch) but more
+  decode a step: the frame also carries the drawing of more cars and larger readbacks, and
+  decode is per command, not per dispatch. Per dispatch the decode works out at 4.4 µs (lab8)
+  to 10 µs (ring, lab32) when all of it is charged to the dispatches: an upper bound.
+- **What fewer launches would buy in wall time:** at most about 4.4 µs of GPU-process decode
+  each (lab8), so 1,000 fewer launches a step is at most about 4.4 ms a step of decode, on a
+  thread that is 97–99 % busy on the lab rows. Most of that thread's time is the swap wait
+  (blocked on the GPU), so the lab pages are GPU-bound; decode then overlaps the GPU's work
+  and its saving shows in wall time only where the GPU waits for commands. Inference, not
+  measured: an A/B of a schedule with fewer launches in Chrome, read from the trace's frame
+  times, would settle it.
 
 ## The gate's coverage
 
