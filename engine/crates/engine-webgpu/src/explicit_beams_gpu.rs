@@ -166,6 +166,10 @@ pub struct ExplicitBeamsGpu {
     /// of zero workgroups: the in-context cost of a dispatch boundary
     /// (vehicle-perf-first-principles.md §8.31).
     extra_dispatch: Option<ExtraDispatch>,
+    /// Measurement only (time; own-step-floor.md): with [`Self::set_repeat_launch`] on, each
+    /// launch whose label holds `RUBBLE_REPEAT_LAUNCH` is encoded twice in a row (an
+    /// idempotent pass then ends bit for bit: its in-frame cost by wall time).
+    repeat_launch: std::cell::Cell<bool>,
     /// Measurement: under per-dispatch timing, each dispatch of a self split or split
     /// group frame its own timed pass (off: the frame's split dispatches one segment).
     split_dispatch_timing: bool,
@@ -799,6 +803,12 @@ fn split_pipe(
     })
 }
 
+/// `RUBBLE_REPEAT_LAUNCH` ([`ExplicitBeamsGpu::set_repeat_launch`]).
+fn repeat_pattern() -> Option<String> {
+    static P: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    P.get_or_init(|| std::env::var("RUBBLE_REPEAT_LAUNCH").ok().filter(|s| !s.is_empty())).clone()
+}
+
 /// Measurement only ([`ExplicitBeamsGpu::extra_dispatch`]): a trivial dependent kernel
 /// (one workgroup adds one to a word of its own buffer) dispatched `n` times.
 struct ExtraDispatch {
@@ -1404,6 +1414,14 @@ fn op_label(op: &Op) -> &'static str {
     }
 }
 
+/// A launch's name for `RUBBLE_REPEAT_LAUNCH`: a wide pass's module, else its label.
+fn repeat_name(op: &Op) -> &'static str {
+    match op {
+        Op::Cmd(Cmd::Dispatch { kernel: Kernel::Wide(i), .. } | Cmd::Indirect { kernel: Kernel::Wide(i), .. }) => plan::WIDE_PASSES[*i],
+        _ => op_label(op),
+    }
+}
+
 /// A unit's label: the split path's, or its plan command's.
 fn unit_label(unit: &[Launch]) -> &'static str {
     unit[0].unit_label.unwrap_or_else(|| {
@@ -1855,6 +1873,7 @@ impl ExplicitBeamsGpu {
             split_last: std::cell::Cell::new(false),
             self_split_skip: 0,
             extra_dispatch: ExtraDispatch::from_env(device),
+            repeat_launch: std::cell::Cell::new(false),
             split_dispatch_timing: std::env::var("RUBBLE_SPLIT_DISPATCH_TIMING").as_deref() == Ok("1"),
             launch_timing: 0,
             contact_errors: Default::default(),
@@ -3545,6 +3564,11 @@ impl ExplicitBeamsGpu {
                     pass.push_debug_group(&format!("explicit/{}", op_label(&l.op)));
                 }
                 self.launch(&mut pass, l.op, alt);
+                if self.repeat_launch.get()
+                    && repeat_pattern().is_some_and(|p| repeat_name(&l.op).contains(p.as_str()))
+                {
+                    self.launch(&mut pass, l.op, alt);
+                }
                 if labels_on {
                     pass.pop_debug_group();
                 }
@@ -3558,6 +3582,12 @@ impl ExplicitBeamsGpu {
         }
         self.vv_wide_read(enc);
         (read, labels)
+    }
+
+    /// Measurement only (time): encode the launches named by `RUBBLE_REPEAT_LAUNCH` twice.
+    #[doc(hidden)]
+    pub fn set_repeat_launch(&self, on: bool) {
+        self.repeat_launch.set(on);
     }
 
     /// One launch of the schedule ([`schedule::Op`]).

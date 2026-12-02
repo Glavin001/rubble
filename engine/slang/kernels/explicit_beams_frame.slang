@@ -418,11 +418,15 @@ void explicit_beams_frame(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
 #endif
 #ifdef EB_ABLATE
         uint beamEnd = (gP.ablate & 32u) != 0u ? 0u : beamCount;
+        // (EB_A2 16384, measurement: the first half of the beam entries only, own-step-floor.md.)
+        uint4 beamHeadA = beamHead;
+        if (EB_A2(16384u)) beamHeadA.x = beamHeadA.x / 2u;
 #else
         uint beamEnd = beamCount;
+        uint4 beamHeadA = beamHead;
 #endif
         // (Sorted records or, gP.beamOrder 0, file order: one call site of beamUpdate.)
-        beamPhaseSorted(v, lane, LANES, beamHead, beamEnd != 0u, nodeOff, beamOff, fast, groupOff, parity, flagsV, beamEnd);
+        beamPhaseSorted(v, lane, LANES, beamHeadA, beamEnd != 0u, nodeOff, beamOff, fast, groupOff, parity, flagsV, beamEnd);
         // The next step's rays (driveAheadPart), on the lanes with the fewest beams.
         if (driveAhead && s + 1u < gP.steps)
         {

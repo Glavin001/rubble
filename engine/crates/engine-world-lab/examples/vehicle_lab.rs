@@ -1129,6 +1129,9 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
     // `--ab-switch bitexact`: bit-exact results (`set_bit_exact`) on against off (the
     // strict arithmetic's cost; the states differ in their last bits by design).
     let bitexact_ab = arg("--ab-switch").as_deref() == Some("bitexact");
+    // `--ab-switch repeat`: the launches named by RUBBLE_REPEAT_LAUNCH encoded twice (on)
+    // against once (measurement: an idempotent pass's in-frame cost, own-step-floor.md).
+    let repeat_ab = arg("--ab-switch").as_deref() == Some("repeat");
     let kernel_ab = arg("--ab-switch").as_deref() == Some("kernel");
     // `--ab-switch checks=MASK`: the same kernels compiled without wgpu's injected runtime
     // checks (1 bounds, 2 loop bounding, 4 integer division; on) against the checked
@@ -1150,6 +1153,8 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
     let switch = |x: &mut engine_webgpu::ExplicitBeamsGpu, on: bool, labels: &[u8]| {
         if bitexact_ab {
             x.set_bit_exact(on);
+        } else if repeat_ab {
+            x.set_repeat_launch(on);
         } else if groupapart_ab {
             x.set_group_apart(on);
         } else if groupsplit_ab {
