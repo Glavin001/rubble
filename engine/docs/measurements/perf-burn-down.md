@@ -1,0 +1,171 @@
+# Performance burn-down: what the profile says to fix, in order
+
+Written 2026-12-02 from the Nsight profile of 13 scenario rows (`out/modal-profile/matrix-1202`,
+tree 1ade04f51) and the Chrome peak gate on PR #176. This is the work list for agents: take the
+top open item, follow "How to work an item", update the status table when it lands.
+
+**Target:** the peak physics step is at most 8 ms in WebGPU in Chrome (M3 Max), 60 steps/s,
+34 vehicle substeps a step at 2 kHz, self-collision on. Beyond the target, the aim is the
+floor: the least GPU time the best known lossless algorithm needs.
+
+## 1. Where we stand (Chrome, GPU ms per step, peak)
+
+| Row (`peak-gate.sh` name) | Peak | Over 8 ms by | Limited by |
+|---|---|---|---|
+| Ring 110k + generated sedan, bricks asleep (`ring-gen-sleep`) | 6.7–8.4 | 0–5 % | car 4.8–5.8 + rigid ~3 at the wedge |
+| Ring 110k + ETK (`ring-etk-sleep`) | 7.4–7.7 (two runs) | 0 % | same, plus `cpl_plan` up to 0.7 |
+| Ring 110k, every brick awake (`ring-sedan`, `sleep=0`) | 17.3 | 2.2× | rigid step |
+| Lab, 8/20/32 cars (`lab8-gen`, `lab20-gen`, `lab32-gen`) | 18–58 | 2–7× | split-group frame |
+| Derby, 8/32 cars (`derby8-gen`, `derby32-gen`) | 18–58 | 2–7× | split-group frame |
+
+(Ranges are the runs' peaks. The ring rows include the coupling records (2026-12-02): in
+Chrome they are within run-to-run spread of the runs before them, generated sedan 6.9–8.2,
+ETK 7.1–9.6. The other rows were measured before the records.)
+
+## 2. What the profile says
+
+1. **No kernel is compute-bound.** Nsight Compute marks every kernel on every row as
+   limited by latency. Memory bandwidth limits nothing. So the gains are in fewer launches,
+   fewer barriers, shorter dependent-load chains and more warps in flight; faster arithmetic
+   buys nothing.
+2. **Cars in contact are the largest gap** (2–7× over). The split-group frame is 83–95 % of
+   those rows, in three kernels:
+
+   | Row | launches | `split_member` | `split_group` | `split_tests` |
+   |---|---|---|---|---|
+   | headon / side (2 cars) | 446 | 53 % | 29 % | 7 % |
+   | pile8 | 446 | 60 % | 4 % | 8 % |
+   | pile8_s (surface on) | 854 | 24 % | 31 % | 15 % |
+   | mountain20_t7 | 854 | 21 % | 18 % | 21 % |
+   | derby20_t5 | 854 | 23 % | 27 % | 14 % |
+   | pile32 | 446 | 20 % | 50 % | 16 % |
+
+3. **A lone car is launch-bound.** 279 launches a frame, each filling 0.02–0.09 of one wave
+   of the GPU; the GPU is idle 10–15 % of the frame between them. Self-collision is 36–45 %
+   of kernel time, the kept-list pass (`wide_list`) alone 21–27 %.
+4. **Surface contact is one kernel.** `surface_find` is 24–43 % of the frame (bricks_s,
+   apart8) at 15–17 % occupancy (149 registers), in 136 launches a frame.
+5. **One barrier shows up everywhere.** `sync()` (`explicit_beams.slang`, the
+   `DeviceMemoryBarrierWithGroupSync` line) holds 20–33 % of the samples of `split_member`
+   and `wide_list`, 71 % of `wide_aux`, 13–14 % of `split_group`/`split_tests` at 32 cars.
+6. **Every split kernel runs at half occupancy on CUDA**: 121–128 registers a thread, 50 %
+   theoretical occupancy. This is a CUDA fact; check Metal and Chrome before counting it.
+
+The profile's milliseconds were taken under tracing with unlocked clocks. Use its shares;
+take times from the timed A/B and the Chrome gate.
+
+## 3. Work list, highest return first
+
+Status: `open`, `in progress (who)`, `done (commit, Chrome before → after)`, `rejected (why)`.
+
+| # | Item | Rows it moves | Evidence | Status |
+|---|---|---|---|---|
+| A1 | `split_member`: fewer or cheaper barriers | every contact row | 20–31 % of its samples on the barrier line; it is 52–60 % of 2–8 car rows | open |
+| A2 | `split_group` step: the dependent-load chain | pile32, derby, lab | four adjacent lines of the step hold 90 % of its samples (long scoreboard, instruction-cache miss); 50 % of pile32 | open |
+| A3 | Split kernels below 128 registers (occupancy 50 → 75 %+) | every contact row, CUDA first | all three at 121–128 registers | open |
+| A4 | `split_tests`: its barrier and `fleet` scan | 20–32 car rows | 14–21 % of those rows; 102 launches a frame | open |
+| B1 | Lone car: fewer launches a frame | drive, wall, rocks, ring + car | 279 launches, 0.02–0.09 waves each, GPU idle 10–15 % | open |
+| B2 | `wide_list` and `wide_aux`: the barrier | lone car, bricks_s | 33 % and 71 % of their samples on the barrier line | open |
+| C1 | `surface_find`: registers, launches (11 → 7), hot loop | bricks_s, apart*, lab with surface | 24–43 % of the frame, occupancy 17 % | open |
+| D1 | `cpl_plan`: replace its quadratic scans with a sort or hash | ring + ETK peak | 0.18 ms cruising, up to 0.7 ms at the peak; cause read from the code, not yet measured | open |
+| D2 | Coupling's remaining ~0.9 ms of latency in the node pass | ring + car peak | records took 0.4 of the 1.3 ms; a time-only bound gives 0.76 ms with coupling off | open |
+| E1 | Rigid step, every brick awake | ring `sleep=0` | 17.3 ms; tail colours ~0.9 ms, sleep gate 0.7 ms, stable resting rows up to 3 ms (plan items 4, 5) | open |
+| F1 | Profile mode: cheaper and wider | all | hot lines only for the top three kernels; 26 min for apart8; `nsys` in the image is old | open |
+
+Notes per item:
+
+- **A1, B2 (barriers).** `sync()` is two device-wide barriers by default. The measurement
+  switches already exist: ablate bit 64 (one barrier) and 128 (none) bound the gain without
+  a correct result. Then find which `sync()` calls only need workgroup visibility of
+  group-shared values and which need storage writes visible; remove or merge the ones that
+  need neither. Chrome requires barriers in uniform control flow (`gsUniformLanes`), so run
+  `softbody-check.mjs`.
+- **A2.** Re-profile `pile32` and `headon` first: the line numbers in `matrix-1202` are from
+  1ade04f51 and the file has moved. Expect a chain of loads where each address depends on
+  the last (group header → member → hit record). The fix is to read the chain's ends once
+  per phase or to pack what the loop reads into one record.
+- **A3.** Values alive through the whole kernel cost registers; re-read bounds and bases at
+  each phase's start instead. Judge on wall time, not on the register count.
+- **B1.** Options, each to bound first by timing the launches alone
+  (`RUBBLE_SPLIT_DISPATCH_TIMING=1`): fuse passes that never run together with work, more
+  substeps a launch where no host decision sits between them. Plan item 3 has the list.
+- **C1.** Two changes wait on the owner (section 5); the launch count and the register
+  count do not.
+- **D1.** Measure before building: one fixture at the ETK's peak, `cpl_plan` timed alone,
+  candidates and shapes counted.
+- **E1.** Design for the stable store goes to the owner first (`docs/large-maps.md` §1c).
+
+## 4. How to work an item
+
+Rules that bind every item: lossless only (same results, bit for bit); on by default once
+proven; no CPU in the runtime path; build limits are not raised without the owner; one GPU
+job at a time on the Mac; every job under a 5–10 minute kill timer.
+
+1. **Bound it** before building: a time-only switch (do the work twice or ablate it) on the
+   item's row. If the bound is under ~2 % of the row, mark it rejected with the number.
+2. **Build** in your own worktree and branch, behind a switch that can be A/B'd.
+3. **Prove on CUDA** (Modal T4), from `engine/`:
+
+   ```bash
+   ENGINE_CUDA_FMAD=0 MODAL_OPTS="--pack 5" RUBBLE_REPLAY_PERF_SET=268435460 \
+     tools/scenario-matrix/run.sh --cuda --base BASE_REF --head HEAD_REF ROW ROW ...
+   ```
+
+   PASS means every row bit for bit and none slower. Run the item's rows first, then all 29.
+   In zsh pass the rows literally, not through a variable.
+4. **Build ratchets** on fresh WGSL (`cargo run -q --profile fast -p engine-webgpu --bin
+   kernels`, then the newest `target/fast/kernel-store/*/wgsl`): `check.py`,
+   `compile_cost.py --check DIR`, `compile_cost.py --dup-check DIR`, `inline_budget.py`,
+   `fanout.py CLOSURES --check`.
+5. **Metal parity:** `cargo test --release -p engine-metal --test explicit_parity --test
+   explicit_drive_parity`.
+6. **Chrome verdict**, last and small. Rebuild the page (`wgsl_export`, then `wasm-pack build
+   crates/engine-world-wasm ...`), then:
+
+   ```bash
+   tools/webgpu-profile/peak-gate.sh --tag TAG --warm-cache --repeat 3 ROW ROW
+   ```
+
+   A change that wins on CUDA and not in Chrome is recorded as such and not counted.
+7. **Record:** this table's status, `tools/perf-progress/progress.json`, re-render the chart.
+
+### Re-profiling
+
+```bash
+PROFILE=1 PROFILE_TAG=mytag tools/scenario-matrix/run.sh --cuda SWITCH ROW ...
+```
+
+Runs the timed A/B, then Nsight Systems and Nsight Compute on the same frame. Results land
+in `out/modal-profile/TAG/ROW/`: `kernels.md` (time, share, launches, registers, occupancy,
+what bounds each kernel), `hot-lines.md` (source lines of the top three kernels),
+`summary.json`, and the raw `timeline.sqlite` and `ncu-raw.csv` on the Modal volume
+`rubble-gpu-profiles`. Query with `tools/modal/profile_query.py`. Cost follows the launch
+count: about 2 minutes and 8 cents for a 279-launch row, 26 minutes and 44 cents for
+apart8. The 13 rows of 2026-12-02 took 27 minutes of wall time and about $2.40.
+
+Rows to profile per group: `drive wall rocks truss` (lone car), `headon side pile8 pile32`
+(contact), `bricks_s apart8 pile8_s` (surface), `mountain20_t7 derby20_t5` (lab scenes).
+
+### Feeling it in a browser
+
+Serve `engine/crates/engine-webgpu` with cross-origin isolation headers (not `file://`) and
+open `brick-ring-drive.html?timing=step` (`car=gen|etk`), `vehicle-lab.html?mode=mountain&
+terrain=ledges&car=gen&cars=8`, `vehicle-lab.html?mode=derby&car=gen&derbyCars=8`. Keep the
+page visible: a hidden page throttles. `demo.html` needs the scene table first: `cargo run
+--release -p engine-scenes --bin scene_export`.
+
+## 5. Waiting on the owner
+
+| Change | Gain | What it needs |
+|---|---|---|
+| Ghost-triangle fix | correctness of surface contact | +76 statements on 60 kernels' duplication limits |
+| Surface cull | fewer surface tests | +1 on 37 fan-out lines |
+| Coupling hits, hit-word version | −4.7 % on coupled rows (CUDA) | limits raised on 63 kernels |
+
+## 6. Already tried (do not repeat without new evidence)
+
+- Slot table: −4.5 % claimed, 0.0 % on the merged tree. Reverted.
+- Coupling hits, restructured version: no gain on the wide path.
+- Hoist: −10 % on CUDA, neutral in Chrome. Stays on.
+- Self split: no effect on the ETK in Chrome (its cost was the slide nodes, fixed). Stays on.
+- Coupling record cap 3 → 8: no change; overflowing nodes are not the cost.
