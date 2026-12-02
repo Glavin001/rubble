@@ -618,8 +618,9 @@ pub fn surface_shape(bp: Vec3, bq: Quat, s: &mut ProxyShape) -> SurfaceShape {
 pub mod candidate_list {
     use glam::Vec3;
 
-    /// Shapes a node's list holds at most (the GPU's 16 half-words a node).
-    pub const CAP: usize = 16;
+    /// Shapes a node's list holds at most (the GPU's 14 half-words a node: its record's
+    /// last word holds the count pass's hits, `explicit_beams_rigid_count.slang`).
+    pub const CAP: usize = 14;
     /// The skin's floor and ceiling (m).
     pub const MIN_MARGIN: f32 = 0.02;
     pub const MAX_MARGIN: f32 = 4.0;

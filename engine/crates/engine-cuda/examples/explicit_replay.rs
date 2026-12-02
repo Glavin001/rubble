@@ -62,45 +62,7 @@ fn main() -> anyhow::Result<()> {
     let mut x = CudaExplicitBeams::from_portable(&p)?;
     println!("{file}: {} ({} vehicles, t {:.3}) on {}", p.header.note, p.header.layout.spans.len(), p.header.t, x.device_name());
     let perf0 = replay_perf_masks(&mut x);
-    let apply = |x: &mut CudaExplicitBeams, on: bool| -> anyhow::Result<()> {
-        match switch.as_str() {
-            s if s.starts_with("perf=") => {
-                let mask: u32 = s["perf=".len()..].parse()?;
-                x.planner_mut().set_perf_flags(if on { perf0 | mask } else { perf0 & !mask });
-            }
-            "groupsplit" => {
-                x.set_group_split(on);
-                x.set_self_split(on);
-            }
-            "selfsplit" => x.set_self_split(on),
-            // Surface contact on the fast schedules (the pass as pipelines).
-            "surffast" => x.set_surface_fast(on),
-            // Vehicle contact's frames without a group on the wide passes.
-            "vvwide" => x.planner_mut().set_vv_wide(on),
-            // Measurement (time only: the halves differ by design): vehicle contact on
-            // against off, where the fleet's own steps run as the wide passes.
-            "vv" => x.set_vehicle_contact(on),
-            "widelist" => {
-                x.set_wide(true);
-                x.set_wide_list(on);
-            }
-            // The kept list alone, unfused, self split off (both halves run the aux pass).
-            "widelistu" => x.set_wide_against_frame(on, true),
-            // The wide passes without (`wnl`) or with the kept list, unfused, self split off,
-            // against the frame kernel (off).
-            "wnl" | "wl" => x.set_wide_against_frame(switch == "wl", on),
-            "fused" => {
-                x.set_wide(true);
-                x.set_wide_list(true);
-                x.set_wide_fused(on);
-            }
-            "wide" => _ = x.set_wide(on),
-            // The host's own: indirect launches' counts read on the GPU, or read back.
-            "devindirect" => x.set_device_indirect(on),
-            other => anyhow::bail!("switch {other} is not on this host (perf=MASK, groupsplit, selfsplit, surffast, vvwide, vv, widelist, widelistu, wnl, wl, fused, wide, devindirect)"),
-        }
-        Ok(())
-    };
+    let apply = |x: &mut CudaExplicitBeams, on: bool| apply_switch(x, &switch, perf0, on);
     let steps = env_u("AB_STEPS", 34);
     let snap = x.snapshot()?;
     // (AB_WARM_MS: frames from the state first, so a GPU still at its idle clock does not
@@ -197,6 +159,10 @@ fn main() -> anyhow::Result<()> {
             }
             pooled[side].push(each);
             println!("     half {}: {}", if on { "on" } else { "off" }, x.last_frame);
+            // (A header switch's own word is the one the halves set apart.)
+            if switch == "cplhits" {
+                apply(&mut x, true)?;
+            }
             let now = x.state_words()?;
             unstable |= !words[side].is_empty() && masked(&words[side]) != masked(&now) && name_unstable(on, &words[side], &now);
             words[side] = now;
@@ -476,4 +442,48 @@ fn census(p: &Portable, c: engine_exec::explicit_plan::CouplingLayout) {
     for (v, n) in all.iter().enumerate() {
         println!("census vehicle {v}: {n:?}");
     }
+}
+
+/// The A/B switch `switch` on or off (`perf0`: the fixture's perf flags).
+fn apply_switch(x: &mut CudaExplicitBeams, switch: &str, perf0: u32, on: bool) -> anyhow::Result<()> {
+    match switch {
+        s if s.starts_with("perf=") => {
+            let mask: u32 = s["perf=".len()..].parse()?;
+            x.planner_mut().set_perf_flags(if on { perf0 | mask } else { perf0 & !mask });
+        }
+        "groupsplit" => {
+            x.set_group_split(on);
+            x.set_self_split(on);
+        }
+        "selfsplit" => x.set_self_split(on),
+        // Surface contact on the fast schedules (the pass as pipelines).
+        "surffast" => x.set_surface_fast(on),
+        // Vehicle contact's frames without a group on the wide passes.
+        "vvwide" => x.planner_mut().set_vv_wide(on),
+        // Measurement (time only: the halves differ by design): vehicle contact on
+        // against off, where the fleet's own steps run as the wide passes.
+        "vv" => x.set_vehicle_contact(on),
+        "widelist" => {
+            x.set_wide(true);
+            x.set_wide_list(on);
+        }
+        // The kept list alone, unfused, self split off (both halves run the aux pass).
+        "widelistu" => x.set_wide_against_frame(on, true),
+        // The wide passes without (`wnl`) or with the kept list, unfused, self split off,
+        // against the frame kernel (off).
+        "wnl" | "wl" => x.set_wide_against_frame(switch == "wl", on),
+        "fused" => {
+            x.set_wide(true);
+            x.set_wide_list(true);
+            x.set_wide_fused(on);
+        }
+        "wide" => _ = x.set_wide(on),
+        // The node phase's use of the count pass's hits (the coupling header's bit
+        // COUPLING_HITS_OFF clear when on; ring-impact.md).
+        "cplhits" => x.set_coupling_header(true, if on { 0 } else { engine_exec::explicit_plan::COUPLING_HITS_OFF })?,
+        // The host's own: indirect launches' counts read on the GPU, or read back.
+        "devindirect" => x.set_device_indirect(on),
+        other => anyhow::bail!("switch {other} is not on this host (perf=MASK, groupsplit, selfsplit, surffast, vvwide, vv, widelist, widelistu, wnl, wl, fused, wide, cplhits, devindirect)"),
+    }
+    Ok(())
 }

@@ -803,6 +803,10 @@ pub const COUPLING_LIST_SKIN_CEILING: u32 = 512;
 /// The coupling's folded step (`explicit_beams_rigid.slang` `cplStepFolded`: 2 barriers a
 /// step, not 4) off: the header's bit 1024.
 pub const COUPLING_FOLD_OFF: u32 = 1024;
+/// The node phase's use of the count pass's hits (`explicit_beams_rigid_count.slang`, "The
+/// count pass's hits": no contact test again for a node inside no shape or one box) off:
+/// the header's bit 2048 (every candidate tested again, as before it; the same results).
+pub const COUPLING_HITS_OFF: u32 = 2048;
 /// The coupling header's other measurement bits (the WebGPU host's switches): 2 the
 /// shape cull off, 4 the cache off, 8 fast proxies' casts off, 16 surface pairs off,
 /// 32 surface culls off, 64 per-node shape ranges off.
