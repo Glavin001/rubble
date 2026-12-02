@@ -62,10 +62,10 @@ index c0b49f8c8..148e5b941 100644
      {
          // §37: the position step, a position impulse δ·m shared like the hit's
 diff --git a/engine/slang/kernels/explicit_beams_fleet_once.slang b/engine/slang/kernels/explicit_beams_fleet_once.slang
-index 93bd15054..b9b8650f7 100644
+index deb4a9ed6..f3e5ac13f 100644
 --- a/engine/slang/kernels/explicit_beams_fleet_once.slang
 +++ b/engine/slang/kernels/explicit_beams_fleet_once.slang
-@@ -78,6 +78,8 @@ LvApp lvTryStage(VvTri t, uint gt, uint h, float3 p, uint vh, float r, uint pari
+@@ -82,6 +82,8 @@ LvApp lvTryStage(VvTri t, uint gt, uint h, float3 p, uint vh, float r, uint pari
      float gamma;
      float pen;
      float3 nn;
@@ -74,7 +74,7 @@ index 93bd15054..b9b8650f7 100644
      if (vvAnti(t, vh))
      {
          uint word;
-@@ -118,6 +120,16 @@ LvApp lvTryStage(VvTri t, uint gt, uint h, float3 p, uint vh, float r, uint pari
+@@ -122,6 +124,16 @@ LvApp lvTryStage(VvTri t, uint gt, uint h, float3 p, uint vh, float r, uint pari
      float i2 = (beta > 0.0 && !vvImmovable(t.tn.z)) ? smul(smul(beta, beta), sdiv(vvSplitK(vvSplitTri(t.tn.z)), P2.w)) : 0.0;
      float i0 = (gamma > 0.0 && !vvImmovable(t.tn.x)) ? smul(smul(gamma, gamma), sdiv(vvSplitK(vvSplitTri(t.tn.x)), P0.w)) : 0.0;
      float inv = nf(imh + nf(nf(i1 + i2) + i0));
@@ -91,7 +91,7 @@ index 93bd15054..b9b8650f7 100644
      float m = inv > 0.0 ? sdiv(1.0, inv) : 0.0;
      float3 at = sadd3(sadd3(vvAccel(gBeams[gP.vvSnap + t.tn.y].xyz, t.tn.y, P1.w, alpha),
                              vvAccel(gBeams[gP.vvSnap + t.tn.z].xyz, t.tn.z, P2.w, beta)),
-@@ -126,6 +138,16 @@ LvApp lvTryStage(VvTri t, uint gt, uint h, float3 p, uint vh, float r, uint pari
+@@ -130,6 +142,16 @@ LvApp lvTryStage(VvTri t, uint gt, uint h, float3 p, uint vh, float r, uint pari
      Surface surf = contactSurfaceV(vh, gStatic[gP.nodeInfoBase + t.tn.x].w);
      float budget;
      float3 f = contactResponse(fh, v, m, nn, surf, pen, V.w, budget);
@@ -108,7 +108,7 @@ index 93bd15054..b9b8650f7 100644
      s.hit = true;
      s.alpha = alpha;
      s.beta = beta;
-@@ -375,6 +397,23 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
+@@ -379,6 +401,23 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
                         which == 3u ? gStatic[gP.nodeInfoBase + h].w : tn.w, parity, tag);
          }
          sync();
@@ -132,7 +132,7 @@ index 93bd15054..b9b8650f7 100644
          gVvTag = tag;
      }
      bool res = gP.vvSplit != 0u && gP.selfSplit != 0u;
-@@ -401,6 +440,8 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
+@@ -405,6 +444,8 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
      kept.nn = float3(0.0, 0.0, 0.0);
      kept.v = float3(0.0, 0.0, 0.0);
      kept.f1 = float3(0.0, 0.0, 0.0);
@@ -141,7 +141,7 @@ index 93bd15054..b9b8650f7 100644
      if (mine)
      {
          uint j = latOwner(H, lane);
-@@ -416,7 +457,10 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
+@@ -420,7 +461,10 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
          tn = gStatic[gP.triBase + gt];
          two = vvTwoBody(gStatic[gP.nodeInfoBase + tn.x].w, vh);
          // (vvApplyOrdered's coordinates: the owner's.)
@@ -153,17 +153,7 @@ index 93bd15054..b9b8650f7 100644
          // (The residual phases' coordinates: the World's, as latResidual takes them.)
          if (res)
          {
-@@ -448,6 +492,9 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
-     sync();
-     bool fuse = res && notTwo == 0u && !lat;
-     // The owners' levels: fleetLevelsAny's rule, partners and rounds (fleetLevelsLat's).
-+    // MEASURE 2^24: the levels found again from the start (the same levels).
-+    for (uint rep = 0u, repStop = HA_M(16777216u) ? 2u : 1u; rep < repStop; rep++)
-+    {
-     for (uint m = lane, mStop = EB_END(436, m, k, LANES); m < mStop; m += LANES)
-     {
-         uint v = vvMember(off, m);
-@@ -473,6 +520,30 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
+@@ -477,6 +521,30 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
          gsPart[4u * j + 3u] = p.y | (m >= 32u ? 1u << (m - 32u) : 0u);
      }
      sync();
@@ -191,18 +181,10 @@ index 93bd15054..b9b8650f7 100644
 +        }
 +        sync();
 +    }
-     for (uint round = 0u; round < EB_MAX_MEMBERS + 2u; round++)
-     {
-         if (H == 0u) break;
-@@ -503,6 +574,7 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
-         sync();
-         if (go == 0u) break;
-     }
-+    }
-     uint top = 1u;
-     if (lane == 0u)
-     {
-@@ -535,6 +607,17 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
+     // The owners' levels in one pass (contact-order-options.md): fleetLevelsAny's rule (an
+     // owner's level is 1 + the highest level of an earlier owner whose touched vehicles meet
+     // its own), found by lane 0 over the owners in member order, each level's touched
+@@ -549,6 +617,17 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
          // The level before's merge (every hit two-body), beside this level's application.
          if (fuse && mine && kept.staged && lv + 1u == l) resMerge(h, tn.x, tn.y, tn.z);
          if (mine && lv == l && two) lvTryAdds(app, h, tn);
@@ -220,7 +202,7 @@ index 93bd15054..b9b8650f7 100644
          // The ordered application (one call site): the lane's hit when it is not two-body;
          // with `lat` every hit of the level, a lane each (fleetLevelsLatTry's loop). Without
          // `lat` x is the lane (T at most LANES) and its hit the lane's.
-@@ -583,6 +666,8 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
+@@ -597,6 +676,8 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
              if (mine && lv == l && kept.staged)
              {
                  rr = lvResOf(rs, h, tn, kept.alpha, kept.beta, kept.gamma, kept.nn, kept.v);
@@ -229,7 +211,7 @@ index 93bd15054..b9b8650f7 100644
                  if (rr > 0.0) resStage(h, tn.x, tn.y, tn.z, kept.alpha, kept.beta, kept.gamma, sscale(kept.nn, rr));
              }
              sync();
-@@ -591,6 +676,7 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
+@@ -605,6 +686,7 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
                  float3 total = kept.f1;
                  if (rr > 0.0) total = sadd3(total, sscale(kept.nn, rr));
                  float3 g;
@@ -237,7 +219,7 @@ index 93bd15054..b9b8650f7 100644
                  if (lvGuardOf(rs, h, tn, kept.alpha, kept.beta, kept.gamma, kept.v, total, g)) total = sadd3(total, g);
                  lvResFinal(rs, h, tn, kept.alpha, kept.beta, kept.gamma, kept.f1, total);
              }
-@@ -625,6 +711,36 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
+@@ -639,6 +721,36 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
              gAcc[vvSplitPoint(ax, gNext[bx + 2u * ix + 1u])].store(0);
          }
      }
@@ -275,7 +257,7 @@ index 93bd15054..b9b8650f7 100644
      gFl = 0u;
      sync();
 diff --git a/engine/slang/kernels/explicit_beams_hit_roles.slang b/engine/slang/kernels/explicit_beams_hit_roles.slang
-index d91555bd3..500e90651 100644
+index d91555bd3..49e21b99d 100644
 --- a/engine/slang/kernels/explicit_beams_hit_roles.slang
 +++ b/engine/slang/kernels/explicit_beams_hit_roles.slang
 @@ -221,6 +221,12 @@ void selfApply(uint v, bool on, uint sub, uint lanes, uint lane, float3 origin,
@@ -291,7 +273,7 @@ index d91555bd3..500e90651 100644
      }
      // A lane with hits still open after round k sets gsUniformOpen to k: the round
      // numbers only grow within a step, so reading "at least k" after the barrier
-@@ -251,6 +257,67 @@ void selfApply(uint v, bool on, uint sub, uint lanes, uint lane, float3 origin,
+@@ -251,6 +257,78 @@ void selfApply(uint v, bool on, uint sub, uint lanes, uint lane, float3 origin,
          if (go == 0u) break;
      }
      if (go != 0u) sync();
@@ -353,6 +335,17 @@ index d91555bd3..500e90651 100644
 +        b.y += dwalk;
 +        b.z += forced;
 +        b.w = max(b.w, most);
++        // (With 2^16: the force twice, its census words instead.)
++        if (HA_M(65536u))
++        {
++            b = uint4(0u, 0u, 0u, 0u);
++            for (uint q = 0u; q < count; q++)
++            {
++                uint fl = gNext[hitList(v) + q * HIT_WORDS + 22u];
++                b += uint4(fl & 1u, (fl >> 1) & 1u, (fl >> 2) & 1u, (fl >> 3) & 1u);
++            }
++            b += asuint(gBeams[ca + 1u]);
++        }
 +        gBeams[ca] = asfloat(a);
 +        gBeams[ca + 1u] = asfloat(b);
 +    }
@@ -372,7 +365,7 @@ index d25b8dff8..5691e3095 100644
  #endif
  }
 diff --git a/engine/slang/kernels/explicit_beams_self_hits.slang b/engine/slang/kernels/explicit_beams_self_hits.slang
-index 2467c3ffa..0c168d11c 100644
+index 2467c3ffa..5ab711009 100644
 --- a/engine/slang/kernels/explicit_beams_self_hits.slang
 +++ b/engine/slang/kernels/explicit_beams_self_hits.slang
 @@ -139,6 +139,24 @@ void selfAddOne(uint at, uint key, uint nodeOff)
@@ -400,7 +393,7 @@ index 2467c3ffa..0c168d11c 100644
  // One round over vehicle v's hits (lane `sub` of `lanes`): every open hit whose
  // earlier hits (smaller keys) on its node were computed in an earlier round is
  // computed now. `round` 0 takes any hit whose earlier hits on its node are computed
-@@ -166,8 +184,19 @@ uint selfRound(uint v, uint sub, uint lanes, uint round, float3 origin, float r,
+@@ -166,8 +184,27 @@ uint selfRound(uint v, uint sub, uint lanes, uint round, float3 origin, float r,
              gNext[at + 4u] = asuint(f2.y);
              gNext[at + 5u] = asuint(f2.z);
              gNext[at + 6u] = round != 0u ? round : SELF_ROUNDS + 1u;
@@ -412,6 +405,14 @@ index 2467c3ffa..0c168d11c 100644
 +                gNext[at + 3u] = asuint(g2.x);
 +                gNext[at + 4u] = asuint(g2.y);
 +                gNext[at + 5u] = asuint(g2.z);
++                // (Census with 2^20: hits computed twice, the two differing, a third from
++                // the beam sums themselves (no records) equal to the first, to the second.)
++                if (HA_M(1048576u))
++                {
++                    float3 g3 = selfTwoBodyForce(at, h, beamOff, groupOff, groupCount, parity, 0u);
++                    gNext[at + 22u] = 1u | (any(asuint(g2) != asuint(f2)) ? 2u : 0u) | (all(asuint(g3) == asuint(f2)) ? 4u : 0u)
++                                      | (all(asuint(g3) == asuint(g2)) ? 8u : 0u);
++                }
 +            }
              // (PERF_HIT_ROLES: its shares a role a lane, after this round's barrier.)
              if (!hitRolesOn(v)) selfAddOne(at, key, nodeOff);
