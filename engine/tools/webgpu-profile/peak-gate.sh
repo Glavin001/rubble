@@ -40,7 +40,10 @@
 # e.g. EXTRA_QUERY=levelsOnceOffsets=1; the lab's perf-flag controls mirror their URL params;
 # EXTRA_QUERY=vehicleSleep=1 turns on the lab's "vehicle sleep" control at the engine's
 # thresholds, with sleepSpeed=M/S, sleepReach=MM, sleepDwell=STEPS to change them;
-# tools/vehicle-sleep/chrome-window.sh runs the rows both ways),
+# tools/vehicle-sleep/chrome-window.sh runs the rows both ways; EXTRA_QUERY=draw=0 turns
+# off the lab's and the ring's "draw the picture" control: the World alone on the GPU, the
+# A/B for the drawing's overlap with the step, which the report's "with and without the
+# drawing's overlap" table measures from the profiler's fences),
 # LOCK_WAIT (seconds the batch may wait for the GPU lock, default 3600), SITE (the page
 # folder to serve, default crates/engine-webgpu: a copy of it with another build's
 # generated/ measures that build while this tree rebuilds).

@@ -23,7 +23,8 @@ let installed = null;
 /**
  * Attach the profiler to a page whose World is `getWorld()` (a getter: pages that restart
  * build a new World). `opts.parent`: where the panel's toggle goes (a UI control, so the
- * profiler never needs a URL flag); `opts.keep`: frames kept (default 600).
+ * profiler never needs a URL flag); `opts.keep`: frames kept (default 600); `opts.device`:
+ * a getter of the World's GPUDevice, for the recording's draw-overlap fences (none without).
  */
 export function attachProfiler(getWorld, opts = {}) {
   if (installed) return installed;
@@ -37,13 +38,23 @@ export function attachProfiler(getWorld, opts = {}) {
   // and per display frame, so a run can report its peak, not only its median
   // (tools/webgpu-profile/peak-gate.sh). `t` is seconds since start().
   const LOG_CAP = 200000;
-  let log = { steps: [], frames: [], calls: [], t0: 0 }, logT0 = 0;
+  let log = { steps: [], frames: [], calls: [], draws: [], fences: [], t0: 0 }, logT0 = 0;
+  // The drawing's overlap with the next frame's steps (measurement only, while recording):
+  // the page reports each picture's GPU interval (drawTimes) and, before the first step a
+  // frame takes, a fence: an empty timed pass submitted on its own, whose begin timestamp
+  // is where the queue reached that frame's steps. A picture still on the GPU past that
+  // point overlaps the step's timed passes (the GPU shares itself, or the step waits on the
+  // picture's reads), and its time lands in the step's timestamps. Timestamps are kept as
+  // ms from the first one seen (one device: one clock).
+  let gpuBase = null;
+  const gpuMs = (raw) => { if (gpuBase === null) gpuBase = raw; return Number(raw - gpuBase) / 1e6; };
+  let fence = null;
 
   // Every rAF callback timed; callbacks of one display frame share its timestamp.
   window.requestAnimationFrame = (cb) => rafNative((now) => {
     if (held) { held.push(cb); return; }
     if (!on) { cb(now); return; }
-    if (!cur || cur.now !== now) { finishFrame(); cur = { now, js: 0, callbacks: 0 }; }
+    if (!cur || cur.now !== now) { finishFrame(); cur = { now, js: 0, callbacks: 0, drew: 0 }; }
     const t0 = performance.now();
     try { cb(now); } finally { cur.js += performance.now() - t0; cur.callbacks++; }
   });
@@ -62,7 +73,9 @@ export function attachProfiler(getWorld, opts = {}) {
       const step = w.step.bind(w);
       w.step = (...a) => {
         if (!on) return step(...a);
-        const i = w.stepCount(), t0 = performance.now();
+        const i = w.stepCount();
+        if (cur && stepsInFrame === 0 && (typeof w.canStep !== 'function' || w.canStep())) fenceBefore(i);
+        const t0 = performance.now();
         const r = step(...a);
         if (r !== false) {
           stepsInFrame++;
@@ -77,6 +90,60 @@ export function attachProfiler(getWorld, opts = {}) {
       if (on) { try { for (const t of f.gpuTimes() || []) gpuPending.push(t); } catch {} }
       return f;
     };
+  }
+
+  // The fence before the first step of a frame (see gpuBase): an empty pass with both
+  // timestamps, in a submission of its own, on the World's device (opts.device()). Skipped
+  // while its pipeline compiles or all 8 read slots are out.
+  function fenceBefore(stepIndex) {
+    const device = opts.device?.();
+    if (!device || !device.features.has('timestamp-query')) return;
+    if (!fence || fence.device !== device) {
+      const f = { device, pipe: null, free: [] };
+      fence = f;
+      const module = device.createShaderModule({ label: 'profiler fence', code: '@compute @workgroup_size(1) fn main() {}' });
+      device.createComputePipelineAsync({ label: 'profiler fence', layout: 'auto', compute: { module, entryPoint: 'main' } }).then((p) => { f.pipe = p; }, () => {});
+      for (let k = 0; k < 8; k++) {
+        f.free.push({ set: device.createQuerySet({ label: 'profiler fence', type: 'timestamp', count: 2 }),
+          resolve: device.createBuffer({ label: 'profiler fence', size: 16, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC }),
+          read: device.createBuffer({ label: 'profiler fence', size: 16, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }) });
+      }
+    }
+    const f = fence;
+    if (!f.pipe || !f.free.length) return;
+    const q = f.free.pop();
+    const enc = device.createCommandEncoder({ label: 'profiler fence' });
+    const pass = enc.beginComputePass({ label: 'profiler fence', timestampWrites: { querySet: q.set, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 } });
+    pass.setPipeline(f.pipe);
+    pass.dispatchWorkgroups(1);
+    pass.end();
+    enc.resolveQuerySet(q.set, 0, 2, q.resolve, 0);
+    enc.copyBufferToBuffer(q.resolve, 0, q.read, 0, 16);
+    device.queue.submit([enc.finish()]);
+    const t = (cur.now - logT0) / 1000;
+    q.read.mapAsync(GPUMapMode.READ).then(() => {
+      const v = new BigUint64Array(q.read.getMappedRange().slice(0));
+      q.read.unmap();
+      if (f === fence) f.free.push(q);
+      if (on && log.fences.length < LOG_CAP) log.fences.push([stepIndex, t, gpuMs(v[0]), gpuMs(v[1])]);
+    }, () => { if (f === fence) f.free.push(q); });
+  }
+
+  // Per fence (the first step of a frame): how long the last picture drawn before that
+  // frame was still on the GPU after the fence began (ms, 0 when it had finished; null when
+  // that picture was not timed). `[[step index, overlap ms | null, picture end − fence
+  // begin (ms, signed) | null]]`.
+  function overlaps() {
+    const drawnT = log.frames.filter((f) => f.d).map((f) => f.t);
+    const byT = new Map(log.draws.map((d) => [d[0], d]));
+    return log.fences.map(([i, t, b]) => {
+      let lo = 0, hi = drawnT.length - 1, k = -1;
+      while (lo <= hi) { const m = (lo + hi) >> 1; if (drawnT[m] < t) { k = m; lo = m + 1; } else hi = m - 1; }
+      const d = k >= 0 ? byT.get(drawnT[k]) : null;
+      if (!d) return [i, null, null];
+      const gap = d[5] - b;
+      return [i, +Math.max(0, gap).toFixed(4), +gap.toFixed(4)];
+    });
   }
 
   function finishFrame() {
@@ -103,7 +170,8 @@ export function attachProfiler(getWorld, opts = {}) {
       const t = (cur.now - logT0) / 1000;
       const top = Object.entries({ ...host, ...page }).sort((a, b) => b[1] - a[1]).slice(0, 6);
       // (dt: ms since the previous display frame; n: steps taken in this frame.)
-      if (log.frames.length < LOG_CAP) log.frames.push({ t, js: cur.js, spans: top, dt: prev ? +(cur.now - prev.now).toFixed(3) : 0, n: stepsInFrame });
+      // (d: the frame drew a picture, when the page reports it: drawn().)
+      if (log.frames.length < LOG_CAP) log.frames.push({ t, js: cur.js, spans: top, dt: prev ? +(cur.now - prev.now).toFixed(3) : 0, n: stepsInFrame, d: cur.drew });
       for (const g of gpu) pushStep(t, g);
     }
     stepsInFrame = 0;
@@ -123,13 +191,29 @@ export function attachProfiler(getWorld, opts = {}) {
     get on() { return on; },
     get frames() { return frames; },
     /** Start or stop recording; `withMeasures` also emits performance.measure per host span (traces). */
-    start(withMeasures = false) { watchWorld(); measures = withMeasures; setHostProfile(true, measures); on = true; frames.length = 0; hostSpans(); logT0 = performance.now(); log = { steps: [], frames: [], calls: [], t0: logT0 }; },
+    start(withMeasures = false) { watchWorld(); measures = withMeasures; setHostProfile(true, measures); on = true; frames.length = 0; hostSpans(); logT0 = performance.now(); log = { steps: [], frames: [], calls: [], draws: [], fences: [], t0: logT0 }; },
     /**
      * Every timed step and frame since start(): `{ t0, steps: [{t, step, ms, seg}],
-     * frames: [{t, js, spans, dt, n}], calls: [[step, t (ms since t0), host ms]] }`
-     * (t0: performance.now() at start; calls: each step taken).
+     * frames: [{t, js, spans, dt, n, d}], calls: [[step, t (ms since t0), host ms]],
+     * draws: [[frame t, skin ms, shadow ms, picture ms, picture pass GPU begin ms, its end ms]],
+     * fences: [[step, frame t, GPU begin ms, GPU end ms]], overlap: [[step, ms, signed ms]] }`
+     * (t0: performance.now() at start; calls: each step taken; d: the frame drew; draws and
+     * fences: the drawing's overlap with the next frame's first step, see gpuBase).
      */
-    recording() { finishFrame(); return log; },
+    recording() { finishFrame(); return { ...log, overlap: overlaps() }; },
+    /** The page drew a picture this frame. Returns the frame's token for drawTimes (null when not recording). */
+    drawn() { if (!on || !cur) return null; cur.drew = 1; return (cur.now - logT0) / 1000; },
+    /**
+     * The picture of frame `token` (drawn()), timed on the GPU: `raw`, its timestamps
+     * (BigUint64Array, ns) [skin begin, skin end, shadow begin, shadow end, picture begin, picture end].
+     */
+    drawTimes(token, raw) {
+      // (An empty pass may leave its timestamps zero: a part not timed is null. The interval
+      // is the picture pass's own, the last of the three.)
+      if (!on || token == null || log.draws.length >= LOG_CAP || !raw[4] || raw[5] < raw[4]) return;
+      const ms = (a, b) => (raw[a] && raw[b] >= raw[a] ? Number(raw[b] - raw[a]) / 1e6 : null);
+      log.draws.push([token, ms(0, 1), ms(2, 3), ms(4, 5), gpuMs(raw[4]), gpuMs(raw[5])]);
+    },
     stop() { finishFrame(); on = false; setHostProfile(false, false); },
     reset() { frames.length = 0; hostSpans(); gpuPending = []; },
     /** Time page work `fn` as span `name` (also a performance.measure while recording). */

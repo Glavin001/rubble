@@ -151,6 +151,44 @@ function attribute(log, first, phaseMedian, measMedian) {
   return { rows, catchUp, worldSyncBefore, primary: { a: count('a'), b: count('b'), "a'": count("a'"), d: count('d') } };
 }
 
+/**
+ * The drawing's overlap with the step (profiler.mjs `overlap`, from builds whose page
+ * reports it; null otherwise). Before the first step of each frame the profiler submits a
+ * fence (an empty timed pass); a picture of an earlier frame still on the GPU after the
+ * fence began overlaps that step's timed passes, and its time can land in the step's
+ * timestamps. Per measured step: `ms` is the step as timed, "incl. draw overlap"; the
+ * estimate without it is `ms − overlap` (at least 0), a lower bound of the step's own GPU
+ * time (the step may have worked while the picture ran). Steps that are not a frame's first
+ * have no fence and no overlap; a first step whose previous picture was not timed counts
+ * with its full `ms` (`unknown`).
+ */
+function drawOverlap(log, meas) {
+  if (!log.overlap) return null;
+  const ov = new Map(log.overlap.map(([i, ms, gap]) => [i, { ms, gap }]));
+  const rigid = (s) => s.seg.reduce((a, [n, ms]) => a + (n.startsWith('explicit') || n.startsWith('cpl_') ? 0 : ms), 0);
+  const excl = [], ovs = [], spikes = [];
+  let fenced = 0, unknown = 0;
+  for (const s of meas) {
+    const o = ov.get(s.step);
+    if (o) { fenced++; if (o.ms == null) unknown++; else ovs.push(o.ms); }
+    const m = o?.ms ?? 0;
+    excl.push(Math.max(0, s.ms - m));
+    const rg = rigid(s);
+    if (rg > 2) spikes.push({ rigid: rg, overlap: o ? o.ms : undefined });
+  }
+  const drawn = (log.frames || []).filter((f) => f.d).length;
+  const dr = log.draws || [];
+  const pic = dr.map((d) => (d[1] ?? 0) + (d[2] ?? 0) + (d[3] ?? 0));
+  return {
+    excl: stats(excl), overExcl: excl.filter((x) => x > BUDGET).length, overlap: stats(ovs), fenced, unknown, overlapped: ovs.filter((x) => x > 0.05).length,
+    framesDrawn: drawn, frames: (log.frames || []).length, drawGpu: stats(pic),
+    // Rigid steps over 2 ms: how many had a fence (a frame's first step), and of those how
+    // many were overlapped by at least half their time over 0.3 ms.
+    rigidSpikes: { n: spikes.length, fenced: spikes.filter((x) => x.overlap !== undefined).length,
+      covered: spikes.filter((x) => x.overlap != null && x.overlap >= 0.5 * (x.rigid - 0.3)).length },
+  };
+}
+
 /** One run's report from its recording. */
 function analyze(sc, dir) {
   const r = { ...sc, ok: false };
@@ -172,6 +210,7 @@ function analyze(sc, dir) {
   const steps = log.steps, frames = log.frames;
   const meas = steps.filter((s) => s.t >= warm), first = steps.filter((s) => s.t < warm);
   r.gpu = stats(meas.map((s) => s.ms));
+  r.drawOverlap = drawOverlap(log, meas);
   r.over = meas.filter((s) => s.ms > BUDGET).length;
   r.overAll = steps.filter((s) => s.ms > BUDGET).length;
   r.simRange = steps.length ? [Math.min(...steps.map((s) => s.step)) / RATE, Math.max(...steps.map((s) => s.step)) / RATE] : null;
@@ -279,6 +318,18 @@ for (const r of rows) {
   const pt = !p ? '—' : `${r.stepsBefore ? `(from step ${r.stepsBefore}) ` : ''}${p.sync} sync (${f(p.syncMs, 0)} ms${p.syncMax ? `, worst ${p.syncMax[1]} ${f(p.syncMax[3], 0)} ms` : ''})${cold ? `, ${cold.length} cold${cold.length ? ` (${cold.join(', ')})` : ''}` : ''}; ${p.asyncInFlight.length} async in flight`;
   const fl = r.locked ? 'frame-locked' : `${f(r.firstLoad.max)} ms (${r.firstLoad.n} steps in first ${r.firstLoad.seconds} s${r.firstLoad.over ? `, ${r.firstLoad.over} over` : ''})`;
   L.push(`| ${r.name} | ${r.car}${r.config?.car ? ` (World: ${r.config.car})` : ''} | ${r.simRange ? `${f(r.simRange[0], 1)}–${f(r.simRange[1], 1)}` : '—'} | ${r.gpu.n} | ${f(r.gpu.median)} | ${f(r.gpu.p90)} | ${f(r.gpu.p99)} | **${f(r.gpu.max)}** | ${r.over} | ${r.verdict} | ${fl} | ${pt} |`);
+}
+if (rows.some((r) => r.drawOverlap)) {
+  L.push('', '## The step with and without the drawing\'s overlap', '');
+  L.push('The table above is the step as timed: **incl. draw overlap** (the player waits for it; the verdict counts it). A picture of an earlier frame still on the GPU when a frame\'s first step starts (the profiler\'s fence: an empty timed pass submitted just before that step) shares the GPU with the step, and its time can land in the step\'s timestamps. **Excl.** is each step minus that overlap (at least 0): a lower bound of the step\'s own GPU time. Verdict excl. is informational until the owner decides what the 8 ms verdict counts. Rigid > 2 ms: rigid steps over 2 ms; fenced: a frame\'s first step; covered: overlapped for at least half of their time over 0.3 ms.', '');
+  L.push('| Scenario | Median incl. | Max incl. | Median excl. | p99 excl. | **Max excl.** | Over ' + BUDGET + ' ms excl. | Verdict excl. (informational) | First steps fenced (overlap unknown) | Overlapped | Overlap p50 / p99 / max | Frames drawn | Picture GPU ms p50 / max | Rigid > 2 ms: fenced, covered |');
+  L.push('|---|---:|---:|---:|---:|---:|---:|---|---:|---:|---|---:|---|---|');
+  for (const r of rows) {
+    const o = r.drawOverlap;
+    if (!r.gpu || !o) { L.push(`| ${r.name} | ${f(r.gpu?.median)} | ${f(r.gpu?.max)} | — (no overlap record in this build) | — | — | — | — | — | — | — | — | — | — |`); continue; }
+    const vx = o.excl.max <= BUDGET ? 'PASS' : o.excl.p99 <= BUDGET ? 'FAIL: peak only' : o.excl.median <= BUDGET ? 'FAIL: p99' : 'FAIL: median';
+    L.push(`| ${r.name} | ${f(r.gpu.median)} | ${f(r.gpu.max)} | ${f(o.excl.median)} | ${f(o.excl.p99)} | **${f(o.excl.max)}** | ${o.overExcl} | ${vx} | ${o.fenced} (${o.unknown}) | ${o.overlapped} | ${f(o.overlap.median)} / ${f(o.overlap.p99)} / ${f(o.overlap.max)} | ${o.framesDrawn} of ${o.frames} | ${f(o.drawGpu.median)} / ${f(o.drawGpu.max)} | ${o.rigidSpikes.n}: ${o.rigidSpikes.fenced}, ${o.rigidSpikes.covered} |`);
+  }
 }
 L.push('', '## Configuration each row ran (read from the page\'s World: `WebWorld.runConfig`)', '');
 L.push('| Scenario | Configuration |', '|---|---|');
