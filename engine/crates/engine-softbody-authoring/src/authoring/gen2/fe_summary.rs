@@ -31,15 +31,20 @@ use std::collections::HashMap;
 
 /// The longest edge a written triangle has (m).
 pub const EDGE: f64 = 0.025;
-/// A closure's sheet: (name starts with, gauge m, grade). Outer panels of a steel car are
-/// 0.65 to 0.75 mm drawing steel (the converted cars' doors, hoods and fenders: 0.65 to
-/// 0.8 mm, yield 150 to 220 MPa).
-const PANEL: [(&str, f64, Grade); 5] = [
-    ("door_", 0.7e-3, Grade::Mild),
-    ("fender_", 0.7e-3, Grade::Mild),
-    ("hood", 0.7e-3, Grade::Mild),
-    ("trunk_lid", 0.7e-3, Grade::Mild),
-    ("tailgate", 0.7e-3, Grade::Mild),
+/// A closure's sheet: (name starts with, gauge m, grade, depth m). Outer panels of a steel
+/// car are 0.65 to 0.75 mm drawing steel (the converted cars' doors, hoods and fenders: 0.65
+/// to 0.8 mm, yield 150 to 220 MPa). The depth is from the outer panel to the inner: a
+/// design draws a closure as a slab a few millimetres thick, and a real one is a box (a
+/// door's inner panel stands 0.10 m inside its skin, a hood's and a lid's ribbed inner
+/// 0.035 to 0.04 m), which is what its bending strength and its creases come from: a hood of
+/// two walls 5 mm apart reduced to beams yielding at 0.4 kN where a converted hood's yield at
+/// 1 kN, and lay flat in the wall. A fender is one skin (0: as drawn).
+const PANEL: [(&str, f64, Grade, f64); 5] = [
+    ("door_", 0.7e-3, Grade::Mild, 0.10),
+    ("fender_", 0.7e-3, Grade::Mild, 0.0),
+    ("hood", 0.7e-3, Grade::Mild, 0.035),
+    ("trunk_lid", 0.7e-3, Grade::Mild, 0.04),
+    ("tailgate", 0.7e-3, Grade::Mild, 0.04),
 ];
 /// A door's intrusion beam: a round tube of press-hardened steel from its hinge edge to its
 /// latch edge (outer diameter, wall; m). The converted cars' are 28 to 35 mm by 1.8 to
@@ -174,6 +179,26 @@ fn closed(kind: &str) -> bool {
     kind.ends_with("_pillar") || kind == "roof_rail" || kind == "roof_bow"
 }
 
+/// A closure's solid with its inner face `depth` inside its outer skin (0: as drawn): each
+/// inner vertex moved along its own normal, which points away from the skin, by what the
+/// drawn slab lacks. The edge walls follow, so it stays a closed box.
+fn deepened(m: &Mesh, depth: f64) -> Mesh {
+    let mut out = m.clone();
+    if depth <= 0.0 {
+        return out;
+    }
+    let n = m.vertex_normals();
+    let skin: Vec<DVec3> = (0..m.v.len()).filter(|&i| m.surf_of(i) == Surf::Outer).map(|i| m.v[i]).collect();
+    for i in 0..m.v.len() {
+        if m.surf_of(i) != Surf::Inner {
+            continue;
+        }
+        let drawn = skin.iter().map(|s| (*s - m.v[i]).length_squared()).fold(f64::MAX, f64::min).sqrt();
+        out.v[i] += n[i] * (depth - drawn).max(0.0);
+    }
+    out
+}
+
 /// A round tube from `a` to `b` (eight sides).
 fn tube(a: DVec3, b: DVec3, d: f64) -> (Vec<DVec3>, Vec<[u32; 3]>) {
     let ax = (b - a).normalize();
@@ -239,7 +264,8 @@ pub fn write(name: &str, params: &str, dir: &std::path::Path) -> Result<Vec<Stri
         }
         let tris = mesh.triangles();
         // (a door's trim card is plastic on the door, not a second door)
-        if let Some(&(_, gauge, grade)) = PANEL.iter().find(|p| pn.starts_with(p.0) && !pn.contains("trim")) {
+        if let Some(&(_, gauge, grade, depth)) = PANEL.iter().find(|p| pn.starts_with(p.0) && !pn.contains("trim")) {
+            let mesh = &deepened(mesh, depth);
             let whole = f64::from(match pn.as_str() {
                 n if n.starts_with("door_F") => ph.door_f,
                 n if n.starts_with("door_R") => ph.door_r,

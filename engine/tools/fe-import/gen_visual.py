@@ -9,8 +9,9 @@ SUMMARY_DIR is `gen_summary`'s (its `visual/<design>.glb`); CAR_DIR a first conv
 group each written part went to). Each mesh of the drawing takes the group of the part of
 its name; a mesh that is several parts' solids (`structure_*`) or the shell is the body's;
 a wheel's rim, tyre and disc are its raycast wheel; an arm, strut or shaft rides its hub.
-Sheet metal is bound as paint over its group's skin, panes as glass, everything else as a
-rigid piece. Standard library only.
+Sheet metal is bound as paint over its group's skin, panes as glass, a piece that spans
+its group (headliner, the body-in-white's solids, trim cards, liners) to the group's nodes,
+a small hard piece as one frame; a door's glass, trim, handle and mirror are its door's. Standard library only.
 """
 import json
 import os
@@ -49,9 +50,22 @@ def main():
             else:
                 unknown.append(name)
                 part = "body"
+        # what is fastened to a door moves with the door: its glass, its trim card, its
+        # handle, a front door's mirror
+        door = None
+        if corner and re.match(r"(glass_door|door_trim|handle)_", name):
+            door = "door_" + corner.group(1) + corner.group(2)
+        elif re.match(r"mirror_(L|R)$", name):
+            door = "door_F" + name[-1]
+        if door in groups:
+            part = door
         glass = name.startswith("glass_")
         paint = any(name.startswith(p) for p in PAINT) and not name.startswith("door_trim") and part in groups
-        meshes.append({"name": name, "part": part, "look": "glass" if glass else "paint" if paint else "trim", "material": "glass" if glass else "", "rigid": not (paint or glass)})
+        # one frame for a small hard piece (a lamp, a mirror, a handle, a wheel, a block);
+        # anything that spans its group (a headliner, the body-in-white's solids, a trim
+        # card, a wheel-arch liner, a subframe, a pipe) deforms with its group's nodes
+        spans = re.match(r"(headliner|structure_|door_trim_|wheel_well_|subframe_|impact_beam_|exhaust|driveshaft)", name) is not None
+        meshes.append({"name": name, "part": part, "look": "glass" if glass else "paint" if paint else "trim", "material": "glass" if glass else "", "rigid": not (paint or glass or spans)})
     json.dump({"glb": glb, "meshes": meshes}, open(os.path.join(vis, "visual.json"), "w"), indent=1)
     print(f"{len(meshes)} meshes -> {os.path.join(vis, 'visual.json')}; with no part of their name (on the body): {unknown}")
 

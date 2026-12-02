@@ -1554,6 +1554,24 @@ buckles; a pale panel leaves the roof; a door's trim card shows through its skin
 side pole its front door stands open. These are the drawing's binding and the closures'
 own beams (a 0.7 mm hood of two walls reduced to 24 nodes), not the cabin: next after (1).
 
+**The picture's faults, traced (same day).** (a) The panel leaving the roof was the
+headliner bound as one rigid piece; the trim through a door's skin was the trim card riding
+the body. `gen_visual.py` now binds what spans a group (headliner, the body-in-white's
+solids, trim cards, liners, subframes) to the group's nodes and gives a door its own glass,
+trim, handle and mirror. (b) The flat hood: a design draws a closure as a slab 5 mm thick,
+and the strength cut read two walls 5 mm apart (a hood's beams yielding at 0.37 kN, the
+converted Camry's at 0.96, the zone table's at 3.3). `fe_summary` now stands a closure's
+inner panel at its real depth inside the skin (door 0.10 m, hood 0.035, lid 0.04; a fender
+is one skin). With it: cabin over front 4.89 (the Camry 4.97), the cabin's planes 1,314 kN,
+across the cabin 298, restitution 0.28 (0.34; the Camry 0.25), crush 0.52 m, and the hood
+creases in S11 and S01.
+
+Filmed again (`out/video/compare2`), still not right: in the side pole (S13) the whole body
+bends about the struck door and the far door stands ajar, which is the cabin's missing
+sideways strength (298 kN across against 430 to 800) and its floor (30 cm² of steel across
+a cabin plane against 37 to 74); in the wall the tail lifts; the bumper cover stays a
+smooth box. So (1) below is next, with the floor and the cross-car members first.
+
 Next, in the order the measurements give: (1) the members' real build in
 `engine_vehiclegen::structure` (outer, inner and reinforcement walls for sills, pillars,
 roof rails and the door ring; the roof panel's and floor's own sheet), which is the cabin's
