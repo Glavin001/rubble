@@ -77,10 +77,12 @@ pub fn perf_flags_default() -> u32 {
 /// (0: none); `RUBBLE_FLEET_HOIST=0` turns the hoist off (the opt-out), `=1` on; `RUBBLE_FLEET_KEEP_PILE=1`
 /// adds the kept candidates on piles. And [`PERF2_FLEET_GIANT_LIST`] (hoisted-detection.md §8.3: 32 CUDA rows
 /// bit for bit with the invariant check, the lab's torn 8-car mountain -12 %, no row slower);
-/// `RUBBLE_FLEET_GIANT_LIST=0` off.
+/// `RUBBLE_FLEET_GIANT_LIST=0` off. And [`PERF2_FLEET_GIANT_ANY`] (no length limit on the giant list;
+/// engine/docs/hoisted-detection.md §8.4: the CUDA matrix bit for bit with the invariant check, no row slower);
+/// `RUBBLE_FLEET_GIANT_ANY=0` off.
 pub fn perf_flags2_default() -> u32 {
     let var = |k: &str| std::env::var(k).ok();
-    let base = var("RUBBLE_PERF_FLAGS2").and_then(|v| v.parse::<u32>().ok()).unwrap_or(PERF2_FLEET_HOIST | PERF2_FLEET_GIANT_LIST);
+    let base = var("RUBBLE_PERF_FLAGS2").and_then(|v| v.parse::<u32>().ok()).unwrap_or(PERF2_FLEET_HOIST | PERF2_FLEET_GIANT_LIST | PERF2_FLEET_GIANT_ANY);
     let hoist = match var("RUBBLE_FLEET_HOIST").as_deref() {
         Some("0") => 0,
         Some("1") => PERF2_FLEET_HOIST,
@@ -92,7 +94,12 @@ pub fn perf_flags2_default() -> u32 {
         Some("1") => PERF2_FLEET_GIANT_LIST,
         _ => base & PERF2_FLEET_GIANT_LIST,
     };
-    (base & PERF2_ALL & !(PERF2_FLEET_HOIST | PERF2_FLEET_GIANT_LIST)) | hoist | pile | giant
+    let any = match var("RUBBLE_FLEET_GIANT_ANY").as_deref() {
+        Some("0") => 0,
+        Some("1") => PERF2_FLEET_GIANT_ANY,
+        _ => base & PERF2_FLEET_GIANT_ANY,
+    };
+    (base & PERF2_ALL & !(PERF2_FLEET_HOIST | PERF2_FLEET_GIANT_LIST | PERF2_FLEET_GIANT_ANY)) | hoist | pile | giant | any
 }
 
 /// [`schedule::Switches::wide_list`]'s default on every host: on (car-step-floor.md §8: the

@@ -414,7 +414,7 @@ fn hoist_stats(
     let before = ctl(x)?;
     apply(x, on)?;
     println!(
-        "   hoist stats ({}): builds {} reused {} fell {} mode {} wait {} over {} kept {} ({frames} frames)",
+        "   hoist stats ({}): builds {} reused {} fell {} mode {} wait {} over {} kept {} most an owner {} ({frames} frames)",
         if on { "on" } else { "off" },
         after[5].wrapping_sub(before[5]),
         after[6].wrapping_sub(before[6]),
@@ -423,7 +423,9 @@ fn hoist_stats(
         after[3] & 0xFFFF,
         after[4] >> 7,
         // (Pairs kept, summed over the builds.)
-        after[7].wrapping_sub(before[7])
+        after[7].wrapping_sub(before[7]),
+        // (The most pairs one owner kept at a build, ever: FK_MOST.)
+        after[9]
     );
     for _ in 0..frames {
         x.frame(steps)?;

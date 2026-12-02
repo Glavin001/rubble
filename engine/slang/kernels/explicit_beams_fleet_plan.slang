@@ -144,6 +144,7 @@ void fleetPlan(uint lane, uint word)
                 // owner's share alone: a build again two passes on, with the shares the
                 // counts now ask for.)
                 uint streak = gNext[fkCtl(FK_WAIT)] >> 16u;
+                if (hoistOver && fhGiantAny()) gAcc[fhGiantCostAt()].store(gAcc[fhGiantCostAt()].load() & 15);
                 if (hoistOver)
                 {
                     total += gNext[fkPrefix(nv)];
@@ -159,6 +160,22 @@ void fleetPlan(uint lane, uint word)
             else
             {
                 if (hoistOver == false && fhOn()) gAcc[fhCheckAt(3u)].store(0);
+                // (FH_GIANT_ANY: a costly giant build, fhGiantCostAt.)
+                if (fhOn() && fhGiantAny())
+                {
+                    int c = gAcc[fhGiantCostAt()].load();
+                    int g = c & 15;
+                    if ((c >> 4) != 0)
+                    {
+                        if ((c >> 4) > FH_GIANT_PAIRS)
+                        {
+                            g = min(g + 1, FH_GIANT_TRIES);
+                            gAcc[fhCheckAt(1u)].max(int(FK_BACKOFF) << g);
+                        }
+                        else g = 0;
+                    }
+                    gAcc[fhGiantCostAt()].store(g);
+                }
                 gNext[fkCtl(FK_SUBS)] = subs;
                 // (Valid, and the pass it was built in: FK_PASS counts from 1 here.)
                 gNext[fkCtl(FK_VALID)] = max(gNext[fkCtl(FK_PASS)], 1u);
