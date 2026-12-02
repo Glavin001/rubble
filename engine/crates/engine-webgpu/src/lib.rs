@@ -76,7 +76,7 @@ pub use explicit_modules::{set_explicit_module_override, EXPLICIT_BEAMS_SPLIT_GR
 #[cfg(feature = "gpu")]
 pub use explicit_beams_gpu::{
     explicit_beams_shipped_wgsl, group_split_default, set_explicit_shader_checks_off, explicit_shader_module, explicit_shader_checks_off, explicit_compilation_options, SHADER_CHECKS_OFF_METAL, render_scene_json, CouplingCapacity, CouplingLayout, ExplicitBeamsGpu,
-    GpuBeam, GpuSnapshot, KernelVariant, LaunchProfile, LaunchTiming, ProfileStaged, StagedSnapshot, StagedState, state_differences, COUPLING_FOLD_OFF, COUPLING_LIST_OFF, COUPLING_LIST_SKIN_CEILING, COUPLING_LIST_SKIN_NODES_ONLY,
+    GpuBeam, GpuSnapshot, KernelVariant, LaunchProfile, LaunchTiming, ProfileStaged, WallProfile, WallRow, wall_classes, PER_DISPATCH_NOTE, WALL_PASS_COST_MS, StagedSnapshot, StagedState, state_differences, COUPLING_FOLD_OFF, COUPLING_LIST_OFF, COUPLING_LIST_SKIN_CEILING, COUPLING_LIST_SKIN_NODES_ONLY,
 };
 pub use fast_float::{bit_exact_default, explicit_wgsl, fast_float_wgsl};
 #[cfg(feature = "gpu")]
