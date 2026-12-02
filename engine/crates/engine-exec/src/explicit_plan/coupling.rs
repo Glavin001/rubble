@@ -17,6 +17,46 @@ fn q4(q: Quat) -> [u32; 4] {
     f4(q.x, q.y, q.z, q.w)
 }
 
+/// The parameter word of the count's records (the kernel's `gP.cplRec`,
+/// `explicit_beams_rigid_count.slang` cplRecAt; 0: none): gNext per node
+/// [`CPL_REC_WORDS`] words, after every other region. Lossless: the node phase runs the
+/// contact for the shapes the count found, in the same order, bit for bit.
+pub const W_CPL_REC: usize = 111;
+/// Words a node (the kernel's CPL_REC_WORDS: 1 + 4 · CPL_REC_CAP).
+pub const CPL_REC_WORDS: usize = 13;
+
+/// The records' region at the end of gNext (`next_len` words so far) for a fleet with
+/// coupling room: its first word (0 without coupling).
+pub fn records_alloc(coupling: bool, nodes: usize, next_len: &mut usize) -> u32 {
+    if !coupling {
+        return 0;
+    }
+    let at = *next_len as u32;
+    *next_len += CPL_REC_WORDS * nodes;
+    at
+}
+
+/// A fixture saved before the records (its word 0, with coupling room): the region added
+/// at the end of its gNext, zero (no record: the first count writes them). Returns the
+/// layout's records word, for [`records_on`].
+pub fn pad_records(layout: &mut super::ExplicitLayout, bindings: &mut [Vec<u8>]) -> u32 {
+    if layout.coupling.is_none() || layout.words[W_CPL_REC] != 0 {
+        return layout.words[W_CPL_REC];
+    }
+    let next = &mut bindings[super::BIND_NEXT as usize];
+    let mut len = next.len() / 4;
+    layout.words[W_CPL_REC] = records_alloc(true, layout.total[0] as usize, &mut len);
+    next.resize(4 * len, 0);
+    layout.words[W_CPL_REC]
+}
+
+/// A fixture's planner words from before the records (word 0): on, as a new upload's.
+pub fn records_on(words: &mut [u32], rec: u32) {
+    if words[W_CPL_REC] == 0 {
+        words[W_CPL_REC] = rec;
+    }
+}
+
 /// Shape kind codes (the kernel's CPL_*).
 pub const CPL_BOX: u32 = 0;
 pub const CPL_SPHERE: u32 = 1;

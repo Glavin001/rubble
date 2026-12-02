@@ -320,6 +320,9 @@ struct Params
     uint cc;
     // Its per-vehicle pair counts' first word in gAcc, then its counters (the host reads them).
     uint ccCounts;
+    // The coupling's count records (explicit_beams_rigid_count.slang cplRec*; gNext per node
+    // CPL_REC_WORDS words; 0: none, every node phase tests its shapes itself).
+    uint cplRec;
 };
 
 // Slide nodes in parallel (EB_AERO frame, see slideNode): gStatic at vehExtBase per

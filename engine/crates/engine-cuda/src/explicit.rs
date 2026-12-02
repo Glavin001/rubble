@@ -373,8 +373,11 @@ impl CudaExplicitBeams {
             bindings[table] = t;
         }
         plan::portable::pad_fleet_next(layout, &mut bindings);
-        let mut g = Self::from_parts(p.header.layout.clone(), bindings)?;
+        let mut layout = layout.clone();
+        let rec = plan::coupling::pad_records(&mut layout, &mut bindings);
+        let mut g = Self::from_parts(layout, bindings)?;
         g.planner.apply(&p.header.planner);
+        plan::coupling::records_on(&mut g.planner.words, rec);
         let s = p.header.switches;
         g.group_split = s.group_split;
         g.group_split_tests = s.group_split_tests;
