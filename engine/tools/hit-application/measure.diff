@@ -1,0 +1,473 @@
+diff --git a/engine/slang/kernels/explicit_beams.slang b/engine/slang/kernels/explicit_beams.slang
+index 6b614ddc1..53851dfe3 100644
+--- a/engine/slang/kernels/explicit_beams.slang
++++ b/engine/slang/kernels/explicit_beams.slang
+@@ -422,6 +422,10 @@ groupshared uint gsBlk[GRID_BLOCKS];
+ #else
+ #define EB_A2(b) false
+ #endif
++// MEASURE (hit-application.md, time only): HA_M(bit) of the second measurement word;
++// HA_ZERO a runtime 0 (bit 13, never set by these runs).
++#define HA_M(b) ((gP.beamOrderPad0 & (b)) != 0u)
++#define HA_ZERO float((gP.beamOrderPad0 >> 13) & 1u)
+ // Storage writes visible to the whole workgroup.
+ void sync()
+ {
+diff --git a/engine/slang/kernels/explicit_beams_beam_phase.slang b/engine/slang/kernels/explicit_beams_beam_phase.slang
+index c0b49f8c8..148e5b941 100644
+--- a/engine/slang/kernels/explicit_beams_beam_phase.slang
++++ b/engine/slang/kernels/explicit_beams_beam_phase.slang
+@@ -455,6 +455,14 @@ float3 selfTwoBodyCore(uint h, uint t0, uint t1, uint t2, float alpha, float bet
+                    + selfTerm(gamma, selfInvMass(t0)));
+     float inv = nf(selfInvMass(h) + imt);
+     float m = inv > 0.0 ? sdiv(1.0, inv) : 0.0;
++    // MEASURE 2^1: the inverse masses again (the same value).
++    if (HA_M(2u))
++    {
++        float imt2 = nf(nf(selfTerm(alpha, selfInvMass(t1)) + selfTerm(beta, selfInvMass(t2)))
++                        + selfTerm(gamma, selfInvMass(t0)));
++        float inv2 = nf(selfInvMass(h) + imt2);
++        m = inv2 > 0.0 ? sdiv(1.0, inv2) : 0.0;
++    }
+     // a3 = α·a(t1) + β·a(t2) + γ·a(t0), then a(h): the four accelerations from one call
+     // site (opaqueCount), the same strict sums in the same order.
+     float3 a3 = float3(0.0, 0.0, 0.0);
+@@ -469,11 +477,28 @@ float3 selfTwoBodyCore(uint h, uint t0, uint t1, uint t2, float alpha, float bet
+         else if (k == 2u) a3 = sadd3(a3, sscale(acc, gamma));
+         else ah = acc;
+     }
++    // MEASURE 2^0: the four accelerations again (the same values).
++    for (uint k = 0u, kStop = HA_M(1u) ? opaqueCount(4u) : 0u; k < kStop; k++)
++    {
++        float3 acc = selfAcc(k == 0u ? t1 : (k == 1u ? t2 : (k == 2u ? t0 : h)),
++                             fb == 0u ? 0u : fb + (k == 0u ? 6u : (k == 1u ? 9u : (k == 2u ? 3u : 0u))), beamOff, groupOff,
++                             groupCount, parity);
++        if (k == 0u) a3 = sscale(acc, alpha);
++        else if (k == 1u) a3 = sadd3(a3, sscale(acc, beta));
++        else if (k == 2u) a3 = sadd3(a3, sscale(acc, gamma));
++        else ah = acc;
++    }
+     float3 fh = sscale(ssub3(ah, a3), m);
+     uint hv = gStatic[gP.nodeInfoBase + h].w;
+     Surface surf = contactSurfaceV(hv, hv);
+     float budget;
+     float3 f = contactResponse(fh, vv, m, nn, surf, pen, friction, budget);
++    // MEASURE 2^2: the surface and the response again (the same value).
++    if (HA_M(4u))
++    {
++        Surface surf2 = contactSurfaceV(gStatic[gP.nodeInfoBase + h].w, hv);
++        f = contactResponse(fh, vv, m, nn, surf2, pen, friction, budget);
++    }
+     if (shifts && surf.dissipative != 0u && any(f != float3(0.0, 0.0, 0.0)))
+     {
+         // §37: the position step, a position impulse δ·m shared like the hit's
+diff --git a/engine/slang/kernels/explicit_beams_hit_roles.slang b/engine/slang/kernels/explicit_beams_hit_roles.slang
+index d91555bd3..b74b3ce6a 100644
+--- a/engine/slang/kernels/explicit_beams_hit_roles.slang
++++ b/engine/slang/kernels/explicit_beams_hit_roles.slang
+@@ -175,6 +175,17 @@ void selfResidualRoles(uint v, bool on, uint sub, uint lanes, uint beamOff, uint
+             else hitRolePhase(v, sub, lanes, phase, beamOff, groupOff, groupCount, parity);
+         }
+         sync();
++        // MEASURE 2^9: the pure phases again (1, 4: the role records; 2, 5: r and the total;
++        // the same words).
++        if (HA_M(512u) && (phase == 1u || phase == 2u || phase == 4u || phase == 5u))
++        {
++            if (on)
++            {
++                if (phase == 2u || phase == 5u) hitCombinePhase(v, sub, lanes, phase);
++                else hitRolePhase(v, sub, lanes, phase, beamOff, groupOff, groupCount, parity);
++            }
++            sync();
++        }
+     }
+ }
+ 
+@@ -221,6 +232,12 @@ void selfApply(uint v, bool on, uint sub, uint lanes, uint lane, float3 origin,
+     {
+         if (on) hitFbFill(v, sub, lanes, beamOff, groupOff, groupCount, parity);
+         sync();
++        // MEASURE 2^15: the beam forces' records again (the same bits).
++        if (HA_M(32768u))
++        {
++            if (on) hitFbFill(v, sub, lanes, beamOff, groupOff, groupCount, parity);
++            sync();
++        }
+     }
+     // A lane with hits still open after round k sets gsUniformOpen to k: the round
+     // numbers only grow within a step, so reading "at least k" after the barrier
+@@ -251,6 +268,79 @@ void selfApply(uint v, bool on, uint sub, uint lanes, uint lane, float3 origin,
+         if (go == 0u) break;
+     }
+     if (go != 0u) sync();
++    // MEASURE 2^18: four more barriers (the residual phases' count).
++    if (HA_M(262144u))
++    {
++        sync();
++        sync();
++        sync();
++        sync();
++    }
++    // MEASURE 2^20 (census): calls with hits, hits, beam entries walked (4 roles), most
++    // hits; distinct nodes, their beam entries, hits with a force, most entries of a node.
++    if (HA_M(1048576u) && on && sub == 0u && gP.pairBuild != 0u)
++    {
++        uint count = min(uint(gAcc[hitAcc(v)].load()), HIT_CAP);
++        uint nodeOff = gStatic[v * 4u].x;
++        uint walked = 0u;
++        uint distinct = 0u;
++        uint dwalk = 0u;
++        uint forced = 0u;
++        uint most = 0u;
++        for (uint q = 0u; q < count * 4u; q++)
++        {
++            uint at = hitList(v) + (q >> 2) * HIT_WORDS;
++            uint role = q & 3u;
++            uint x = role == 0u ? nodeOff + (gNext[at] & 0xFFFFu) : gNext[at + 7u + role];
++            uint z = gStatic[gP.nodeInfoBase + x].z;
++            walked += z;
++            most = max(most, z);
++            if (role == 0u && !all(asfloat(uint3(gNext[at + 3u], gNext[at + 4u], gNext[at + 5u])) == float3(0.0, 0.0, 0.0)))
++                forced++;
++            bool seen = false;
++            for (uint p = 0u; p < q; p++)
++            {
++                uint ap = hitList(v) + (p >> 2) * HIT_WORDS;
++                uint rp = p & 3u;
++                uint y = rp == 0u ? nodeOff + (gNext[ap] & 0xFFFFu) : gNext[ap + 7u + rp];
++                if (y == x)
++                {
++                    seen = true;
++                    break;
++                }
++            }
++            if (!seen)
++            {
++                distinct++;
++                dwalk += z;
++            }
++        }
++        uint ca = gP.pairBuild + gP.totalNodes + 2u * gP.vehicles + 2u * v;
++        uint4 a = asuint(gBeams[ca]);
++        uint4 b = asuint(gBeams[ca + 1u]);
++        a.x += 1u;
++        a.y += count;
++        a.z += walked;
++        a.w = max(a.w, count);
++        b.x += distinct;
++        b.y += dwalk;
++        b.z += forced;
++        b.w = max(b.w & 0xFFFFu, most) | (b.w & 0xFFFF0000u) | (hitRolesOn(v) ? 0x100000u : 0u) | (selfResidual(v) ? 0x200000u : 0u)
++              | (selfTwoBody(v) ? 0x400000u : 0u);
++        // (With 2^16: the force twice, its census words instead.)
++        if (HA_M(65536u))
++        {
++            b = uint4(0u, 0u, 0u, 0u);
++            for (uint q = 0u; q < count; q++)
++            {
++                uint fl = gNext[hitList(v) + q * HIT_WORDS + 22u];
++                b += uint4(fl & 1u, (fl >> 1) & 1u, (fl >> 2) & 1u, (fl >> 3) & 1u);
++            }
++            b += asuint(gBeams[ca + 1u]);
++        }
++        gBeams[ca] = asfloat(a);
++        gBeams[ca + 1u] = asfloat(b);
++    }
+     if (on && sub == 0u && uint(gAcc[hitAcc(v)].load()) > HIT_CAP)
+         selfSerial(v, origin, r, beamOff, groupOff, groupCount, parity);
+     // §37's residual pass (a listed vehicle's; selfSerial ran its own): the forces,
+diff --git a/engine/slang/kernels/explicit_beams_member_tail.slang b/engine/slang/kernels/explicit_beams_member_tail.slang
+index d25b8dff8..5691e3095 100644
+--- a/engine/slang/kernels/explicit_beams_member_tail.slang
++++ b/engine/slang/kernels/explicit_beams_member_tail.slang
+@@ -43,5 +43,7 @@ void memberTail(MemberTail t, uint how, uint lane)
+     sync();
+ #ifdef EB_SOLO_STEP
+     if ((how & MT_SAVE) != 0u) memberListSave(t.v, lane, t.s);
++    // MEASURE 2^19: the list state's store again (the same words).
++    if ((how & MT_SAVE) != 0u && HA_M(524288u) && t.s + 1u < gP.steps) memberListKeep(t.v, lane);
+ #endif
+ }
+diff --git a/engine/slang/kernels/explicit_beams_self_hits.slang b/engine/slang/kernels/explicit_beams_self_hits.slang
+index 2467c3ffa..3f2b3e3bf 100644
+--- a/engine/slang/kernels/explicit_beams_self_hits.slang
++++ b/engine/slang/kernels/explicit_beams_self_hits.slang
+@@ -139,6 +139,36 @@ void selfAddOne(uint at, uint key, uint nodeOff)
+     cfAdd(gNext[at + 8u], hitShare(f, 4u, alpha, beta, gamma));
+ }
+ 
++// MEASURE: selfTwoBodyForce without §37's position step (shifts false): the same force
++// bits, no shiftAdd. For recomputing a hit's force without applying its shift again.
++float3 selfTwoBodyForceNoShift(uint at, uint h, uint beamOff, uint groupOff, uint groupCount, uint parity, uint fb)
++{
++    float alpha = asfloat(gNext[at + 1u]);
++    float beta = asfloat(gNext[at + 2u]);
++    return selfTwoBodyCore(h, gNext[at + 8u], gNext[at + 9u], gNext[at + 10u], alpha, beta,
++                           nf(nf(1.0 - alpha) - beta), asfloat(uint3(gNext[at + 12u], gNext[at + 13u], gNext[at + 14u])),
++                           asfloat(gNext[at + 15u]), asfloat(uint3(gNext[at + 16u], gNext[at + 17u], gNext[at + 18u])),
++                           asfloat(gNext[at + 20u]), beamOff, groupOff, groupCount, parity, false, fb);
++}
++
++// MEASURE: selfAddOne's atomics with every value scaled by a runtime 0.
++void selfAddOneZero(uint at, uint key, uint nodeOff)
++{
++    float alpha = asfloat(gNext[at + 1u]);
++    float beta = asfloat(gNext[at + 2u]);
++    float gamma = nf(nf(1.0 - alpha) - beta);
++    float3 f = asfloat(uint3(gNext[at + 3u], gNext[at + 4u], gNext[at + 5u])) * HA_ZERO;
++    accAdd(nodeOff + (key & 0xFFFFu), f);
++    accAdd(gNext[at + 9u], hitShare(f, 2u, alpha, beta, gamma));
++    accAdd(gNext[at + 10u], hitShare(f, 3u, alpha, beta, gamma));
++    accAdd(gNext[at + 8u], hitShare(f, 4u, alpha, beta, gamma));
++    if (selfResidual(gStatic[gP.nodeInfoBase + nodeOff].w)) return;
++    cfAdd(nodeOff + (key & 0xFFFFu), f);
++    cfAdd(gNext[at + 9u], hitShare(f, 2u, alpha, beta, gamma));
++    cfAdd(gNext[at + 10u], hitShare(f, 3u, alpha, beta, gamma));
++    cfAdd(gNext[at + 8u], hitShare(f, 4u, alpha, beta, gamma));
++}
++
+ // One round over vehicle v's hits (lane `sub` of `lanes`): every open hit whose
+ // earlier hits (smaller keys) on its node were computed in an earlier round is
+ // computed now. `round` 0 takes any hit whose earlier hits on its node are computed
+@@ -166,8 +196,29 @@ uint selfRound(uint v, uint sub, uint lanes, uint round, float3 origin, float r,
+             gNext[at + 4u] = asuint(f2.y);
+             gNext[at + 5u] = asuint(f2.z);
+             gNext[at + 6u] = round != 0u ? round : SELF_ROUNDS + 1u;
++            // MEASURE 2^16: the force again (the same bits stored again).
++            if (HA_M(65536u))
++            {
++                // (Without its position step: selfTwoBodyForce also adds §37's shift, once
++                // a hit; a second call would add it twice. build-dependent-result.md.)
++                float3 g2 = selfTwoBodyForceNoShift(at, h, beamOff, groupOff, groupCount, parity,
++                                                    (gP.perfFlags & PERF_HIT_FB) != 0u ? hitFbAt(v, i) : 0u);
++                gNext[at + 3u] = asuint(g2.x);
++                gNext[at + 4u] = asuint(g2.y);
++                gNext[at + 5u] = asuint(g2.z);
++                // (Census with 2^20: hits computed twice, the two differing, a third from
++                // the beam sums themselves (no records) equal to the first, to the second.)
++                if (HA_M(1048576u))
++                {
++                    float3 g3 = selfTwoBodyForceNoShift(at, h, beamOff, groupOff, groupCount, parity, 0u);
++                    gNext[at + 22u] = 1u | (any(asuint(g2) != asuint(f2)) ? 2u : 0u) | (all(asuint(g3) == asuint(f2)) ? 4u : 0u)
++                                      | (all(asuint(g3) == asuint(g2)) ? 8u : 0u);
++                }
++            }
+             // (PERF_HIT_ROLES: its shares a role a lane, after this round's barrier.)
+             if (!hitRolesOn(v)) selfAddOne(at, key, nodeOff);
++            // MEASURE 2^17: the adds again, each scaled by a runtime 0 (the same atomics).
++            if (HA_M(131072u) && !hitRolesOn(v)) selfAddOneZero(at, key, nodeOff);
+             continue;
+         }
+         int3 sum = int3(0, 0, 0);
+diff --git a/engine/slang/kernels/explicit_beams_split.slang b/engine/slang/kernels/explicit_beams_split.slang
+index 0f7b86108..7f5b09aaf 100644
+--- a/engine/slang/kernels/explicit_beams_split.slang
++++ b/engine/slang/kernels/explicit_beams_split.slang
+@@ -679,6 +679,12 @@ uint memberRestStepHead(uint v, uint lane, uint s, out MemberTail t)
+     uint parity = (misc.w + s) & 1u;
+     soloStepLoad(v, lane);
+     sync();
++    // MEASURE 2^14: the list state's load again, and its barrier.
++    if (HA_M(16384u))
++    {
++        soloStepLoad(v, lane);
++        sync();
++    }
+     if (lane == 0u)
+     {
+         selfSplitWalkEnd(v);
+diff --git a/engine/slang/kernels/explicit_beams_fleet_once.slang b/engine/slang/kernels/explicit_beams_fleet_once.slang
+index deb4a9ed6..f3e5ac13f 100644
+--- a/engine/slang/kernels/explicit_beams_fleet_once.slang
++++ b/engine/slang/kernels/explicit_beams_fleet_once.slang
+@@ -82,6 +82,8 @@ LvApp lvTryStage(VvTri t, uint gt, uint h, float3 p, uint vh, float r, uint pari
+     float gamma;
+     float pen;
+     float3 nn;
++    // MEASURE 2^17: the hit test (clip or vote) again (the same values).
++    for (uint rep = 0u, repStop = HA_M(131072u) ? 2u : 1u; rep < repStop; rep++)
+     if (vvAnti(t, vh))
+     {
+         uint word;
+@@ -122,6 +124,16 @@ LvApp lvTryStage(VvTri t, uint gt, uint h, float3 p, uint vh, float r, uint pari
+     float i2 = (beta > 0.0 && !vvImmovable(t.tn.z)) ? smul(smul(beta, beta), sdiv(vvSplitK(vvSplitTri(t.tn.z)), P2.w)) : 0.0;
+     float i0 = (gamma > 0.0 && !vvImmovable(t.tn.x)) ? smul(smul(gamma, gamma), sdiv(vvSplitK(vvSplitTri(t.tn.x)), P0.w)) : 0.0;
+     float inv = nf(imh + nf(nf(i1 + i2) + i0));
++    // MEASURE 2^18: the masses again, the slot found again (the same values).
++    if (HA_M(262144u))
++    {
++        gFlSlotVa = 0xFFFFFFFFu;
++        float imh2 = vvImmovable(h) ? 0.0 : sdiv(vvSplitK(vvSplitPoint(slot, h)), P.w);
++        float j1 = (alpha > 0.0 && !vvImmovable(t.tn.y)) ? smul(smul(alpha, alpha), sdiv(vvSplitK(vvSplitTri(t.tn.y)), P1.w)) : 0.0;
++        float j2 = (beta > 0.0 && !vvImmovable(t.tn.z)) ? smul(smul(beta, beta), sdiv(vvSplitK(vvSplitTri(t.tn.z)), P2.w)) : 0.0;
++        float j0 = (gamma > 0.0 && !vvImmovable(t.tn.x)) ? smul(smul(gamma, gamma), sdiv(vvSplitK(vvSplitTri(t.tn.x)), P0.w)) : 0.0;
++        inv = nf(imh2 + nf(nf(j1 + j2) + j0));
++    }
+     float m = inv > 0.0 ? sdiv(1.0, inv) : 0.0;
+     float3 at = sadd3(sadd3(vvAccel(gBeams[gP.vvSnap + t.tn.y].xyz, t.tn.y, P1.w, alpha),
+                             vvAccel(gBeams[gP.vvSnap + t.tn.z].xyz, t.tn.z, P2.w, beta)),
+@@ -130,6 +142,16 @@ LvApp lvTryStage(VvTri t, uint gt, uint h, float3 p, uint vh, float r, uint pari
+     Surface surf = contactSurfaceV(vh, gStatic[gP.nodeInfoBase + t.tn.x].w);
+     float budget;
+     float3 f = contactResponse(fh, v, m, nn, surf, pen, V.w, budget);
++    // MEASURE 2^19: the accelerations, surface and response again (the same value).
++    if (HA_M(524288u))
++    {
++        float3 at2 = sadd3(sadd3(vvAccel(gBeams[gP.vvSnap + t.tn.y].xyz, t.tn.y, P1.w, alpha),
++                                 vvAccel(gBeams[gP.vvSnap + t.tn.z].xyz, t.tn.z, P2.w, beta)),
++                           vvAccel(gBeams[gP.vvSnap + t.tn.x].xyz, t.tn.x, P0.w, gamma));
++        float3 fh2 = sscale(ssub3(vvAccel(gBeams[gP.vvSnap + h].xyz, h, P.w, 1.0), at2), m);
++        Surface surf2 = contactSurfaceV(vh, gStatic[gP.nodeInfoBase + t.tn.x].w);
++        f = contactResponse(fh2, v, m, nn, surf2, pen, V.w, budget);
++    }
+     s.hit = true;
+     s.alpha = alpha;
+     s.beta = beta;
+@@ -379,6 +401,23 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
+                        which == 3u ? gStatic[gP.nodeInfoBase + h].w : tn.w, parity, tag);
+         }
+         sync();
++        // MEASURE 2^22: the snapshot again (the same values).
++        if (HA_M(4194304u))
++        {
++            for (uint x = lane, xStop = EB_END(435, x, 4u * T, LANES); x < xStop; x += LANES)
++            {
++                uint g = x >> 2u;
++                uint j = latOwner(H, g);
++                uint base = vvHitSmall(0u, 0u, gsOff[j], 0u);
++                uint i = g - gsOff[LAT_PRE + j];
++                uint4 tn = gStatic[gP.triBase + gNext[base + 2u * i]];
++                uint h = gNext[base + 2u * i + 1u];
++                uint which = x & 3u;
++                vvSnapNode(which == 3u ? h : (which == 0u ? tn.x : (which == 1u ? tn.y : tn.z)),
++                           which == 3u ? gStatic[gP.nodeInfoBase + h].w : tn.w, parity, tag);
++            }
++            sync();
++        }
+         gVvTag = tag;
+     }
+     bool res = gP.vvSplit != 0u && gP.selfSplit != 0u;
+@@ -405,6 +444,8 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
+     kept.nn = float3(0.0, 0.0, 0.0);
+     kept.v = float3(0.0, 0.0, 0.0);
+     kept.f1 = float3(0.0, 0.0, 0.0);
++    // MEASURE 2^23: the lane's hit found and worked out again (the same values).
++    for (uint rep = 0u, repStop = HA_M(8388608u) ? 2u : 1u; rep < repStop; rep++)
+     if (mine)
+     {
+         uint j = latOwner(H, lane);
+@@ -420,7 +461,10 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
+         tn = gStatic[gP.triBase + gt];
+         two = vvTwoBody(gStatic[gP.nodeInfoBase + tn.x].w, vh);
+         // (vvApplyOrdered's coordinates: the owner's.)
+-        if (two) app = lvTryStage(vvTriangle(gt, vvRel(va, va), r), gt, h, nf3(vvRel(vh, va) + gNodes[h * 3u].xyz), vh, r, parity, a);
++        // MEASURE 2^14: the triangle again (the same values).
++        VvTri mt = vvTriangle(gt, vvRel(va, va), r);
++        if (HA_M(16384u)) mt = vvTriangle(gt, vvRel(va, va), r);
++        if (two) app = lvTryStage(mt, gt, h, nf3(vvRel(vh, va) + gNodes[h * 3u].xyz), vh, r, parity, a);
+         // (The residual phases' coordinates: the World's, as latResidual takes them.)
+         if (res)
+         {
+@@ -477,6 +521,30 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
+         gsPart[4u * j + 3u] = p.y | (m >= 32u ? 1u << (m - 32u) : 0u);
+     }
+     sync();
++    // MEASURE 2^3: the partners' masks again (the same words).
++    if (HA_M(8u))
++    {
++        for (uint j = lane, jStop = EB_END(437, j, H, LANES); j < jStop; j += LANES)
++        {
++            uint m = gsOff[j];
++            uint v = vvMember(off, m);
++            uint2 p = uint2(0u, 0u);
++            uint e1 = gNext[flAdjFirst(v + 1u)];
++            for (uint e = gNext[flAdjFirst(v)], eStop = EB_END(438, e, e1, 1u); e < eStop; e++)
++            {
++                uint d = gNext[flAdjAt(e)];
++                if ((gNext[flBitsAt(d)] & 5u) != 1u) continue;
++                uint rk = gMisc[vvRec(flPartner(d), VV_MEMBER)].x;
++                if (rk < 32u) p.x |= 1u << rk;
++                else if (rk < 64u) p.y |= 1u << (rk - 32u);
++            }
++            gsPart[4u * j] = p.x;
++            gsPart[4u * j + 1u] = p.y;
++            gsPart[4u * j + 2u] = p.x | (m < 32u ? 1u << m : 0u);
++            gsPart[4u * j + 3u] = p.y | (m >= 32u ? 1u << (m - 32u) : 0u);
++        }
++        sync();
++    }
+     // The owners' levels in one pass (contact-order-options.md): fleetLevelsAny's rule (an
+     // owner's level is 1 + the highest level of an earlier owner whose touched vehicles meet
+     // its own), found by lane 0 over the owners in member order, each level's touched
+@@ -549,6 +617,17 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
+         // The level before's merge (every hit two-body), beside this level's application.
+         if (fuse && mine && kept.staged && lv + 1u == l) resMerge(h, tn.x, tn.y, tn.z);
+         if (mine && lv == l && two) lvTryAdds(app, h, tn);
++        // MEASURE 2^25: the adds again, each scaled by a runtime 0 (the same atomics).
++        if (HA_M(33554432u) && mine && lv == l && two)
++        {
++            LvApp z = app;
++            z.f = app.f * HA_ZERO;
++            z.sh = app.sh * HA_ZERO;
++            z.s1 = app.s1 * HA_ZERO;
++            z.s2 = app.s2 * HA_ZERO;
++            z.s0 = app.s0 * HA_ZERO;
++            lvTryAdds(z, h, tn);
++        }
+         // The ordered application (one call site): the lane's hit when it is not two-body;
+         // with `lat` every hit of the level, a lane each (fleetLevelsLatTry's loop). Without
+         // `lat` x is the lane (T at most LANES) and its hit the lane's.
+@@ -597,6 +676,8 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
+             if (mine && lv == l && kept.staged)
+             {
+                 rr = lvResOf(rs, h, tn, kept.alpha, kept.beta, kept.gamma, kept.nn, kept.v);
++                // MEASURE 2^26: the residual's reads again (the same value).
++                if (HA_M(67108864u)) rr = lvResOf(rs, h, tn, kept.alpha, kept.beta, kept.gamma, kept.nn, kept.v);
+                 if (rr > 0.0) resStage(h, tn.x, tn.y, tn.z, kept.alpha, kept.beta, kept.gamma, sscale(kept.nn, rr));
+             }
+             sync();
+@@ -605,6 +686,7 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
+                 float3 total = kept.f1;
+                 if (rr > 0.0) total = sadd3(total, sscale(kept.nn, rr));
+                 float3 g;
++                if (HA_M(67108864u)) lvGuardOf(rs, h, tn, kept.alpha, kept.beta, kept.gamma, kept.v, total, g);
+                 if (lvGuardOf(rs, h, tn, kept.alpha, kept.beta, kept.gamma, kept.v, total, g)) total = sadd3(total, g);
+                 lvResFinal(rs, h, tn, kept.alpha, kept.beta, kept.gamma, kept.f1, total);
+             }
+@@ -639,6 +721,36 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
+             gAcc[vvSplitPoint(ax, gNext[bx + 2u * ix + 1u])].store(0);
+         }
+     }
++    // MEASURE 2^21 (census, the group's first member's records): calls, hits T, owners
++    // with hits H, most T; levels, calls past the lanes (lat), beam entries of the hits'
++    // four nodes, calls not all two-body.
++    if (HA_M(2097152u) && lane == 0u && gP.pairBuild != 0u)
++    {
++        uint walked = 0u;
++        for (uint x = 0u; x < T; x++)
++        {
++            uint j = latOwner(H, x);
++            uint bx = vvHitSmall(0u, 0u, gsOff[j], 0u);
++            uint ix = x - gsOff[LAT_PRE + j];
++            uint4 tx = gStatic[gP.triBase + gNext[bx + 2u * ix]];
++            uint hx = gNext[bx + 2u * ix + 1u];
++            walked += gStatic[gP.nodeInfoBase + hx].z + gStatic[gP.nodeInfoBase + tx.x].z + gStatic[gP.nodeInfoBase + tx.y].z
++                      + gStatic[gP.nodeInfoBase + tx.z].z;
++        }
++        uint ca = gP.pairBuild + gP.totalNodes + 2u * gP.vehicles + 2u * vvMember(off, 0u);
++        uint4 a = asuint(gBeams[ca]);
++        uint4 b = asuint(gBeams[ca + 1u]);
++        a.x += 1u;
++        a.y += T;
++        a.z += H;
++        a.w = max(a.w, T);
++        b.x += top;
++        b.y += lat ? 1u : 0u;
++        b.z += walked;
++        b.w += notTwo;
++        gBeams[ca] = asfloat(a);
++        gBeams[ca + 1u] = asfloat(b);
++    }
+     gVvTag = 0u;
+     gFl = 0u;
+     sync();

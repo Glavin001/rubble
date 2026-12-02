@@ -424,6 +424,15 @@ fn hoist_stats(
     Ok(())
 }
 
+/// `--ab-switch a2=MASK` (measurement, time only): the second measurement word's MASK on the
+/// on half, `RUBBLE_REPLAY_A2` on both, so a do-twice bound runs both halves in one container
+/// (docs/measurements/hit-application.md).
+fn a2_half(s: &str, on: bool) -> anyhow::Result<u32> {
+    let mask: u32 = s["a2=".len()..].parse()?;
+    let a2 = env_u("RUBBLE_REPLAY_A2", 0);
+    Ok(if on { a2 | mask } else { a2 })
+}
+
 /// The A/B's switch `switch` on or off (`--ab-switch`), from the fixture's flags `perf0` and `perf2`.
 fn apply_switch(x: &mut CudaExplicitBeams, switch: &str, perf0: u32, perf2: u32, on: bool) -> anyhow::Result<()> {
     match switch {
@@ -431,6 +440,7 @@ fn apply_switch(x: &mut CudaExplicitBeams, switch: &str, perf0: u32, perf2: u32,
             let mask: u32 = s["perf=".len()..].parse()?;
             x.planner_mut().set_perf_flags(if on { perf0 | mask } else { perf0 & !mask });
         }
+        s if s.starts_with("a2=") => x.planner_mut().set_ablation2(a2_half(s, on)?),
         // (The callers' second word, explicit_plan::PERF2_*.)
         s if s.starts_with("perf2=") => {
             let mask: u32 = s["perf2=".len()..].parse()?;
@@ -521,6 +531,14 @@ fn replay_perf_masks(x: &mut CudaExplicitBeams) -> u32 {
         perf0 = x.planner_mut().perf_flags();
         println!("replay perf flags {perf0} (clear {clear}, set {set})");
     }
+    // (`RUBBLE_REPLAY_PERF2_SET=MASK`: the callers' second word's MASK on both halves, e.g. the
+    // hoist, PERF2_FLEET_HOIST = 1, on fixtures made before it.)
+    let set2 = env_u("RUBBLE_REPLAY_PERF2_SET", 0);
+    if set2 != 0 {
+        let f2 = x.planner_mut().perf_flags2() | set2;
+        x.planner_mut().set_perf_flags2(f2);
+        println!("replay perf flags2 {} (set {set2})", x.planner_mut().perf_flags2());
+    }
     // (PERF_FLEET_HOIST's invariant check and margin: not perf flags, so a fixture's planner does not
     // carry this run's; from the environment, the same on both sides of the A/B.)
     if std::env::var("RUBBLE_FLEET_HOIST_CHECK").as_deref() == Ok("1") {
@@ -560,6 +578,7 @@ fn self_census(x: &mut CudaExplicitBeams, snap: &engine_cuda::CudaSnapshot, p: &
             f64::from(w[6]) / rests,
             w[7]
         );
+        println!("   census raw car {v}: {:?}", w);
         for k in 0..8 {
             sum[k] = if k == 7 { sum[k].max(u64::from(w[k])) } else { sum[k] + u64::from(w[k]) };
         }
