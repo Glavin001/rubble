@@ -1,0 +1,42 @@
+#!/bin/bash
+cd "$(dirname "$0")/../.."
+export ENGINE_CUDA_FMAD=0 FRAMES=10 ROUNDS=3 RETRIES=0
+B="--env RUBBLE_REPLAY_PERF_SET=268435460 --env RUBBLE_STAGES_REPS=1 --env RUBBLE_STAGES_WARM_MS=200 --env RUBBLE_STAGES_TRACE=1 --timeout 900"
+ALL=$(seq -s, 0 33)
+EVEN=$(seq -s, 0 2 32),33
+MODAL_OPTS="$B --env RUBBLE_STAGES_WINDOWS=$ALL" perl -e 'alarm 1100; exec @ARGV' tools/scenario-matrix/run.sh --cuda streams headon </dev/null > out/substep-stages/streams_headon_all.log 2>&1; echo exit $? >> out/substep-stages/streams_headon_all.log
+MODAL_OPTS="$B --env RUBBLE_STAGES_WINDOWS=$EVEN" perl -e 'alarm 1100; exec @ARGV' tools/scenario-matrix/run.sh --cuda streams clash8 </dev/null > out/substep-stages/streams_clash8_even.log 2>&1; echo exit $? >> out/substep-stages/streams_clash8_even.log
+MODAL_OPTS="$B --pack 3 --env RUBBLE_STAGES_WINDOWS=0,16,33 --env RUBBLE_STAGES_EDGES=raw" perl -e 'alarm 1100; exec @ARGV' tools/scenario-matrix/run.sh --cuda streams pile8 pile32 mountain20_t7 </dev/null > out/substep-stages/streams_raw.log 2>&1; echo exit $? >> out/substep-stages/streams_raw.log
+#!/bin/bash
+# Fixed cost: counters on the committed kernels, then the reps measurement patch for (b) and (c).
+cd "$(dirname "$0")/../.."
+export ENGINE_CUDA_FMAD=0 FRAMES=10 ROUNDS=3 RETRIES=0
+B="--env RUBBLE_REPLAY_PERF_SET=268435460"
+PROFILE_SPLIT=1 MODAL_OPTS="$B --pack 6" perl -e 'alarm 1200; exec @ARGV' tools/scenario-matrix/run.sh --cuda perf=0 pile8 pile32 headon clash8 mountain20_t7 drive </dev/null > out/substep-stages/profile_today.log 2>&1; echo exit $? >> out/substep-stages/profile_today.log
+COUNTERS=1 COUNTER_TOP=30 MODAL_OPTS="$B" perl -e 'alarm 2000; exec @ARGV' tools/scenario-matrix/run.sh --cuda perf=0 pile8 </dev/null > out/substep-stages/counters_pile8.log 2>&1; echo exit $? >> out/substep-stages/counters_pile8.log
+(cd .. && git apply engine/tools/substep-stages/reps.diff) || exit 1
+for k in step hits pairs parts levels grids; do
+  for how in twice reps2; do
+    MODAL_OPTS="$B --timeout 900" perl -e 'alarm 1500; exec @ARGV' tools/scenario-matrix/run.sh --cuda $how:$k pile8 </dev/null > out/substep-stages/fixed_${how}_${k}.log 2>&1; echo exit $? >> out/substep-stages/fixed_${how}_${k}.log
+  done
+done
+MODAL_OPTS="$B --env RUBBLE_STAGES_CENSUS=16 --env RUBBLE_STAGES_REPS=5 --timeout 900" perl -e 'alarm 1500; exec @ARGV' tools/scenario-matrix/run.sh --cuda perf=0 pile8 </dev/null > out/substep-stages/census_reps_pile8.log 2>&1; echo exit $? >> out/substep-stages/census_reps_pile8.log
+(cd .. && git apply -R engine/tools/substep-stages/reps.diff)
+echo batch3 done
+#!/bin/bash
+cd "$(dirname "$0")/../.."
+export ENGINE_CUDA_FMAD=0 FRAMES=10 ROUNDS=3 RETRIES=0
+B="--env RUBBLE_REPLAY_PERF_SET=268435460 --env RUBBLE_STAGES_REPS=3 --env RUBBLE_STAGES_WARM_MS=200 --env RUBBLE_STAGES_TRACE=1 --timeout 900 --pack 3 --env RUBBLE_STAGES_WINDOWS=0,16,33"
+for e in raw,war raw,waw; do
+  t=$(echo $e | tr , _)
+  MODAL_OPTS="$B --env RUBBLE_STAGES_EDGES=$e" perl -e 'alarm 1100; exec @ARGV' tools/scenario-matrix/run.sh --cuda streams pile8 pile32 mountain20_t7 </dev/null > out/substep-stages/streams_$t.log 2>&1; echo exit $? >> out/substep-stages/streams_$t.log
+done
+echo batch4 done
+MODAL_OPTS="--env RUBBLE_REPLAY_PERF_SET=268435460 --env RUBBLE_STAGES_CENSUS=16 --env RUBBLE_STAGES_REPS=5 --timeout 900" perl -e 'alarm 1100; exec @ARGV' tools/scenario-matrix/run.sh --cuda perf=0 drive </dev/null > out/substep-stages/census_drive.log 2>&1; echo exit $? >> out/substep-stages/census_drive.log
+#!/bin/bash
+cd "$(dirname "$0")/../.."
+export ENGINE_CUDA_FMAD=0 FRAMES=3 ROUNDS=1 RETRIES=0
+(cd .. && git apply engine/tools/substep-stages/reps.diff) || exit 1
+MODAL_OPTS="--pack 5 --env RUBBLE_REPLAY_PERF_SET=268435460 --env RUBBLE_STAGES_CENSUS=16 --env RUBBLE_STAGES_REPS=3 --env RUBBLE_STAGES_SEQ_VARIANTS=1 --timeout 900" perl -e 'alarm 1500; exec @ARGV' tools/scenario-matrix/run.sh --cuda perf=0 pile8 pile32 headon clash8 mountain20_t7 </dev/null > out/substep-stages/seqvar.log 2>&1; echo exit $? >> out/substep-stages/seqvar.log
+(cd .. && git apply -R engine/tools/substep-stages/reps.diff)
+echo batch5 done

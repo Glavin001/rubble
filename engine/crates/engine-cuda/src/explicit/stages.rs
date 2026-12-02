@@ -247,7 +247,7 @@ impl CudaExplicitBeams {
             .map(|l| {
                 match l.op {
                     Op::Group(GroupOp::SelfMember(s)) | Op::Group(GroupOp::Member(s)) => sub = i64::from(s),
-                    Op::SelfOne(SelfDispatch::Step { copy, .. }) => sub = i64::from(copy),
+                    Op::SelfOne(SelfDispatch::Step { copy, .. }) | Op::SelfOne(SelfDispatch::List { copy, .. }) => sub = i64::from(copy),
                     _ => {}
                 }
                 let (label, module, kernel) = match l.op {
@@ -539,6 +539,63 @@ impl CudaExplicitBeams {
             }
         }
         let frame_sum: f64 = seq.iter().sum();
+        // 1b. RUBBLE_STAGES_SEQ_VARIANTS=1: each launch of the window timed in sequence (the
+        //     frame queued up to it, no wait) as is (a), with its workgroups walked twice in one
+        //     launch (b, the rubble_reps patch), launched twice in a row (c), and as an empty
+        //     indirect launch (z): every variant on the launch's exact input.
+        if std::env::var("RUBBLE_STAGES_SEQ_VARIANTS").as_deref() == Ok("1") {
+            let zero_buf = unsafe { result::malloc_sync(16) }.map_err(backend)?;
+            unsafe { result::memset_d8_sync(zero_buf, 0, 16) }.map_err(backend)?;
+            for &k in &win {
+                let mut out: Vec<String> = Vec::new();
+                for v in ["a", "b", "c", "z"] {
+                    let mut times = Vec::new();
+                    for _ in 0..3 {
+                        self.restore(snap)?;
+                        let fr = self.plan_frame(steps);
+                        upload_params(self, &fr)?;
+                        for l in &fr.launches[..k] {
+                            self.run_one(&l.op, &fr.kind)?;
+                        }
+                        let op = fr.launches[k].op;
+                        let kind = fr.kind;
+                        let res = self.resolve(&op, &kind)?;
+                        let Resolved::Kernel { key, grid, copy, args, .. } = res else { break };
+                        if v == "b" && !self.set_reps(&key, 1)? {
+                            break;
+                        }
+                        if v == "b" {
+                            self.reps_async(&key, 2)?;
+                        }
+                        let t = self.timed(|x| match v {
+                            "a" | "b" => x.launch(key.clone(), grid, copy, args),
+                            "c" => {
+                                x.launch(key.clone(), grid, copy, args)?;
+                                x.launch(key.clone(), grid, copy, args)
+                            }
+                            _ => match grid {
+                                Launch::Indirect(_) => x.launch(key.clone(), Launch::Indirect(zero_buf), copy, args),
+                                Launch::Groups(_) => Ok(()),
+                            },
+                        })?;
+                        if v == "b" {
+                            self.reps_async(&key, 1)?;
+                        }
+                        times.push(t);
+                    }
+                    if times.is_empty() {
+                        out.push(format!("{v} -"));
+                    } else {
+                        times.sort_by(f64::total_cmp);
+                        out.push(format!("{v} {:.1}", times[times.len() / 2] * 1e3));
+                    }
+                }
+                println!("census seqvar s{} {} [{}]: {} us", names[k].sub, names[k].label, names[k].module, out.join(" "));
+            }
+            unsafe {
+                let _ = result::free_sync(zero_buf);
+            }
+        }
         // 2. The frame again up to the window, then each launch of the window alone.
         self.restore(snap)?;
         let frame = self.plan_frame(steps);
