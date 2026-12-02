@@ -142,6 +142,7 @@ pub fn lab_car(template: &ExplicitBeams, opts: &LabOptions, start: Option<Start>
     }
     car.surface_contact = opts.surface_contact;
     (car.weighted_split, car.static_guard, car.budgeted_shift) = (opts.wall_contact, opts.wall_contact, opts.wall_contact);
+    car.series_bar = opts.series_bar;
     car.own_travel_reach = opts.own_travel_reach;
     // (Edge contact runs on two-body dissipative contact: the BeamNG profile's.)
     // (Continuous contact's tables come with edge contact's: it turns it on.)
@@ -181,6 +182,7 @@ pub fn lab_structure(
     s.origin = Vec3::ZERO;
     s.surface_contact = opts.surface_contact;
     (s.weighted_split, s.static_guard, s.budgeted_shift) = (opts.wall_contact, opts.wall_contact, opts.wall_contact);
+    s.series_bar = opts.series_bar;
     s.own_travel_reach = opts.own_travel_reach;
     s.edge_contact = opts.edge_contact && s.two_body_contact && s.dissipative_contact;
     s.vehicle_contact_range = opts.vehicle_contact_range;
