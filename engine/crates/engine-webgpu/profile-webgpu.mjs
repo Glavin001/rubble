@@ -146,7 +146,12 @@ for (;;) {
   const err = await evaluate('window.__failed ? String(window.__failed) : (document.getElementById("err")?.textContent || "")').catch(() => '');
   if (err) throw new Error(`page error: ${err}\n${pageErrors.join('\n')}`);
   if (await evaluate('window.__ready === true && !!window.__rubbleProfiler').catch(() => false)) break;
-  if (Date.now() - t0 > Number(opt('--startLimit', '180')) * 1000) throw new Error(`the page did not start\n${pageErrors.join('\n')}`);
+  if (Date.now() - t0 > Number(opt('--startLimit', '180')) * 1000) {
+    // (Where the load stood: the page's own text and the last pipelines it asked for, with
+    // their start time and duration (-1: still compiling), pipeline-log.js.)
+    const where = await evaluate(`JSON.stringify({ text: (document.body?.innerText || '').slice(-400), pipes: (window.__pipeLog || []).slice(-6).map((r) => [r[0], r[1], Math.round(r[2]), Math.round(r[3])]) })`).catch((e) => String(e));
+    throw new Error(`the page did not start\n${where}\n${pageErrors.join('\n')}`);
+  }
 }
 const readyS = (Date.now() - t0) / 1000;
 // --peak (not frame-locked): record from the moment the page is ready, before the checks

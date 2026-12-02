@@ -140,6 +140,9 @@ impl WebWorld {
             j["perfFlags"] = g.perf_flags().into();
             j["selfSplitUsed"] = g.self_split_used().into();
         }
+        // (Modules created synchronously after the first step before their compile finished:
+        // none on a correct schedule; engine_webgpu::note_pipeline_creation.)
+        j["coldPipelines"] = engine_webgpu::cold_pipeline_creations().into();
         j.to_string()
     }
 
