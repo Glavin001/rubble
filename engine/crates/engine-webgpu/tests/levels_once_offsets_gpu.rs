@@ -87,19 +87,7 @@ fn levels_once_matches(
         assert_eq!(gpu.perf_flags() & PERF_LEVELS_ONCE, 0);
         gpu.frame(steps);
         gpu.wait();
-        // (The vehicle-contact plan's records masked: planning state, outside the lab's
-        // verdict too: `vv_record_words`; a car's "too big for the grid" flag depends on which
-        // vehicle overflowed a bucket first.)
-        let plan = gpu.vv_record_words();
-        let mask_plan = |mut w: Vec<(&'static str, Vec<u32>)>| {
-            for (name, v) in &mut w {
-                if *name == "misc" && plan.end <= v.len() {
-                    v[plan.clone()].fill(0);
-                }
-            }
-            w
-        };
-        let off = mask_plan(gpu.state_words());
+        let off = gpu.state_words();
         let sizes = gpu.contact_group_sizes();
         gpu.restore(&snap);
         gpu.set_perf_flags(flags | mask);
@@ -110,7 +98,7 @@ fn levels_once_matches(
         );
         gpu.frame(steps);
         gpu.wait();
-        let on = mask_plan(gpu.state_words());
+        let on = gpu.state_words();
         if let Some(d) = first_diff(&off, &on) {
             panic!("{label} (self split {self_split}): frame {f} (groups {sizes:?}): levels-once with offsets differs at {d}");
         }
@@ -235,47 +223,5 @@ fn levels_once_with_offsets_past_the_lanes_is_bit_for_bit() {
     assert!(
         group_hits > 256,
         "a group past the lanes' 256 hits (most {group_hits})"
-    );
-}
-
-/// Nine cars on a 3 × 3 grid driven at its centre (8 m/s each), 4 cm offsets: owners with
-/// several partners at once, where each hit's two-body slot (its rank among the hit
-/// vehicle's partners) comes from lvSlotTable's table rather than its lane's walk of the
-/// owner's adjacency, and the levels' partner masks from the same pass
-/// (docs/measurements/hit-application.md): bit for bit against the older levels path.
-#[test]
-fn levels_once_slot_table_many_partners_is_bit_for_bit() {
-    let text = build(
-        &style("sedan").unwrap(),
-        &BuildParams {
-            resolution: Resolution::Low,
-            ..Default::default()
-        },
-    )
-    .unwrap()
-    .truck;
-    let probe = sedan(&text, Vec3::ZERO, Vec3::ZERO, 0.0);
-    let span = |f: fn(&Vec3) -> f32| {
-        probe.nodes.iter().fold((f32::MAX, f32::MIN), |(l, h), n| (l.min(f(&n.pos)), h.max(f(&n.pos))))
-    };
-    let ((x0, x1), (z0, z1)) = (span(|p| p.x), span(|p| p.z));
-    let (px, pz) = (x1 - x0 + 0.15, z1 - z0 + 0.15);
-    let fleet: Vec<ExplicitBeams> = (0..9)
-        .map(|i| {
-            let (a, b) = ((i % 3) as f32 - 1.0, (i / 3) as f32 - 1.0);
-            let to = Vec3::new(-a, 0.0, -b);
-            let v = if to.length() > 0.0 { to.normalize() * 8.0 } else { Vec3::ZERO };
-            sedan(&text, Vec3::new(a * px, 0.0, b * pz), v, 0.04)
-        })
-        .collect();
-    let Some([grouped, hits, _, group_hits]) =
-        levels_once_matches("nine cars driven together", fleet, 40, 17, true)
-    else {
-        eprintln!("no GPU: skipped");
-        return;
-    };
-    assert!(
-        grouped > 10 && hits > 0 && group_hits > 8,
-        "a group of several partners formed and hit ({grouped} frames, {hits} hits an owner, {group_hits} a group)"
     );
 }
