@@ -1629,20 +1629,27 @@ in `gen2::fe_summary`, none a number of this car's:
 A pipe or shaft (length over eight times its other extents) is a thin tube, not a block
 (an exhaust written as a block was a rigid bar the length of the cabin).
 
-With these: **60 of 61 measures inside the references' range**, no energy created in any
-crash, seams open past 30 mm on 13 % of seam pairs (references 6 to 21 %; it was 26.5 %),
-doors, hood and lid on three break groups each as on all four references, the collision
-skin's coverage rule C1 met. The one measure outside is on the holding side: after the
-80 km/h wall the door opening is 10 mm longer where the references' are 37 to 171 mm
-shorter (its peak change, 57 mm, is inside). Reduction rules not met: M2 (body share of the
-mass 41.3 % against 39.5 ± 0.5) and B3 (two sill nodes at the torque boxes whose beams lie
-near one plane).
+With these, against the four converted cars and BeamNG's ETK K-series (five references):
+**61 of 61 measures inside the references' range**, no energy created in any crash, seams
+open past 30 mm on 13 % of seam pairs (the converted cars 6 to 21 %; it was 26.5 %), doors,
+hood and lid on three break groups each as on all four converted cars, the collision skin's
+coverage rule C1 met. Against the four converted cars alone it is 60 of 61: after the
+80 km/h wall the door opening is 10 mm longer where theirs are 37 to 171 mm shorter (the
+ETK's 6 mm shorter; the sedan's peak change, 57 mm, is inside either way). The ETK is run
+from its own files in a local folder (`RUBBLE_LOCAL_MODS`, a `files.json` naming its
+`.jbeam` files and `.pc`, and a `crash.json` whose `door_left` gauge is the two body nodes
+carrying most of the door's two break groups, at sill height; its zones are by position);
+it has no bound drawing here, so it has no seam number and its picture is
+`crash_outlines`'. Reduction rules not met: M2 (body share of the mass 41.3 % against
+39.5 ± 0.5) and B3 (two sill nodes at the torque boxes whose beams lie near one plane).
 
 Where the 80 km/h wall's plastic work goes now: the front 130 kJ (references 113 to
 128; it was 76 before rule 2), its hood band 27 kJ (30 to 43), the cabin 25 kJ (31 to 80);
 peak 67 g, stopped in 60 ms (74 to 102). Not right yet: the design's body-in-white ahead
-of the axle is 38 kg of sheet against 49 to 59 kg; in the film the hood stays flatter than
-the Camry's and a head lamp too whole; and the door opening's lasting change (above).
+of the axle is 38 kg of sheet against 49 to 59 kg; in the film (front quarter, 80 km/h)
+the nose, the cover and the lamps crush with it and the cabin and doors hold, but the hood
+shortens in a smooth hump where the Camry's creases; and the door opening's lasting change
+against the converted cars (above).
 Measured, not adopted: the upper rails at twice their gauge and the aprons at 1.5 times
 bring that change to -15 mm (inside the range) and the door's peak to 42 mm, which says
 the upper load path into the hinge pillar is what the design lacks; its real section is
