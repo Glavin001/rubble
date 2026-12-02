@@ -211,14 +211,27 @@ pub fn vv_wide_default(host: bool) -> bool {
 /// so its groups' dispatches serve the rare frame whose own plan makes one after all: in
 /// a frame without one every one of them is sized to nothing. The fleet-wide front is
 /// nine of them a step (the scans, three plans, three tests, the throttles, then the
-/// levels), each a launch the host and driver pay for empty: 0.84 ms of an 8-car frame of
-/// 10.9 ms on the M3 Max, about 2.7 µs a launch. Without it a wide frame takes the front
-/// in the groups' own workgroups (the tests still split): four launches a step, as a
+/// levels), each a launch the host and driver pay for empty (leaving all nine out of an
+/// 8-car frame, M3 Max under load: 0.84 ms of 10.9 ms, about 2.7 µs a launch). Without it
+/// a wide frame takes the front in the groups' own workgroups (the tests still split):
+/// six fewer launches a step, as a
 /// browser host's frames before the fleet-wide modules compile. The same pairs, tests and
 /// hits either way (explicit_beams_fleet.slang's head): the same results bit for bit
 /// (tests/explicit_vv_wide_gpu.rs, cars closing into a group).
+/// [`set_front_kept`] wins over the variable.
 pub fn front_kept() -> bool {
-    std::env::var("RUBBLE_VV_WIDE_FLEET").as_deref() == Ok("1")
+    match FRONT_KEPT.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => std::env::var("RUBBLE_VV_WIDE_FLEET").as_deref() == Ok("1"),
+        v => v == 2,
+    }
+}
+
+static FRONT_KEPT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// [`front_kept`] for this process (an A/B's halves, `explicit_replay`'s `vvwidefleet`);
+/// `None` the variable's value again.
+pub fn set_front_kept(kept: Option<bool>) {
+    FRONT_KEPT.store(kept.map_or(0, |k| 1 + u8::from(k)), std::sync::atomic::Ordering::Relaxed);
 }
 
 /// Whether module `name` is one of the fleet-wide front's ([`super::schedule::fleet_flags`]'
