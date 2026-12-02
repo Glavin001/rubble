@@ -202,10 +202,11 @@ What is not done, in the order it blocks the goal:
      `selfBudgeted` for self contact (`explicit_beams_beam_phase.slang`, called from
      `selfTwoBodyCore` and the local hits kernel); the bar in `drvBars`
      (`explicit_beams_drive_partners.slang`), one loop for both rules.
-   - *The default path is bit for bit*: commit 74164d660 against 65a49efbb on Modal's T4
-     (`ENGINE_CUDA_FMAD=0 tools/scenario-matrix/run.sh --cuda --base 65a49efbb --head
-     74164d660`), 12 of 12 rows, verdict PASS; the head is 0.3 to 1.9 % slower a row (noise
-     0.0 to 0.8 %): the flags' branches. The matrix's rows have surface contact off, so the
+   - *The default path is bit for bit*: commit b922a56e4 (the last kernel change) against
+     65a49efbb on Modal's T4 (`ENGINE_CUDA_FMAD=0 tools/scenario-matrix/run.sh --cuda --base
+     65a49efbb --head b922a56e4`), 12 of 12 rows, verdict PASS; the head is 0.4 % faster to
+     1.0 % slower a row, 0.5 % slower in the mean (three runs of three commits: up to
+     1.9 %): the flags' branches. The matrix's rows have surface contact off, so the
      surface pass's default path is covered by the CUDA test below (switches off), not by it.
    - *The duplication ratchet was raised* (`tools/build-time/duplication-allowlist.txt`, each
      line with its reason; `--dup-check` and `--check` pass): 4 `_seg` modules by 85
@@ -219,13 +220,39 @@ What is not done, in the order it blocks the goal:
      landing one side first; each frame of two steps on the GPU from the CPU's state, switches
      off and on). Its modules are not CI's: `ENGINE_CUDA_FMAD=0
      ENGINE_CUDA_EXPLICIT_MODULES="explicit_beams_contact_big_wide,explicit_beams_contact_wide,explicit_beams_solo_wide,explicit_beams_wide,explicit_beams_vv_*,explicit_beams_wide_*,explicit_surface_*"
-     engine/tools/modal/run_cuda_tests.sh --tests wall_contact`. RESULT_PLACEHOLDER
+     engine/tools/modal/run_cuda_tests.sh --tests wall_contact --filter _` (`--filter`
+     prints the passing tests' lines). On a T4, 2026-12-02, 11 of 11 passed:
+     - the pressed node: every case bit for bit with the CPU at every frame (equal and
+       weighted split, 4.98 against 0.29 m/s; no guard and guard, 16.91 against 0 mm inside;
+       all three; the budgeted step, which changes nothing on this structure);
+     - the procedural sedan into the wall, 60 frames, frame kernel and wide passes: bit for
+       bit with the switches off (the default path with surface contact), with each switch
+       and with all three. No switch changes this crash, so it shows the default path and
+       that the switches' code does no harm, not that they act.
+     - **Not shown**: the budgeted step where it acts, and the bar's series rule. Both
+       tests are on the generated sedan (the budgeted step moves its crash by 58 mm in
+       60 ms on the CPU; the bar moves its landing by 12 mm), and there the GPU and the
+       CPU part by centimetres with every switch off too (185 mm in the crash, 21 mm in
+       the landing; 191 and 30 mm with the rules on). Why this harness's CPU run and the
+       CUDA run of the generated sedan part is not found (the procedural sedan's do not).
+       Until it is, those two rules are in the kernels unverified.
+   - *A fault found on the way, and a latent bug behind it*: with the budgeted step on, the
+     sedan ended in `CUDA_ERROR_ILLEGAL_ADDRESS`. NVIDIA's memory checker
+     (`--sanitize memcheck --filter NAME`) named `triangleDead` from `surfTriangle`: surface
+     contact (and `ccTriangle`) read a triangle's break record whatever its flag, the
+     table's base is never 0, and without breakable triangles the table is empty, so they
+     read what follows it as beam indices. It was harmless data until the stiffness records
+     followed. The host now writes the table whenever surface or edge contact is on
+     (`explicit_plan.rs`, `any_tri_break`). This changes the upload of every
+     surface-contact fleet (16 bytes a triangle) and is the one change to the default path
+     outside the kernels: the procedural sedan's crash stays bit for bit with the CPU.
    - *Not done*: the Mac's matrix and `fast-check.sh` (rung 1.5), Chrome's WGSL validation of
      every module and its bit-for-bit A/B (rungs 2 and 3), `engine-metal` parity,
-     `explicit_wall_contact_gpu` on wgpu, a surface-contact row of the matrix (the goal rows
-     `wall_s`, `pile8_s` have no portable fixtures), the lab's option for the bar (the
-     `wallContact` option sets the three contact switches only), and a converted car's
-     crash on the lab page.
+     `explicit_wall_contact_gpu` on wgpu (it restarts the GPU from the CPU's state each
+     frame, which loses a vehicle's contact state between steps: rewrite it as the CUDA
+     test, the GPU beside the CPU), a surface-contact row of the matrix (the goal rows
+     `wall_s`, `pile8_s` have no portable fixtures), the lab's options on the page (`wallContact`, `seriesBar`: wired and
+     compiled, not run), and a converted car's crash on the lab page.
 2. **The switches off by default.** They go on together or not at all: the converter's create
    energy under the default contact (12.ak-12.am), so they wait for 1 and the owner's review.
 3. **The Silverado** fails C1 by 2 mm (0.129 m against 0.127; 0.278 before) and is over two

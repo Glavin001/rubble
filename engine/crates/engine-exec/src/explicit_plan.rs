@@ -1337,7 +1337,13 @@ impl ExplicitUpload {
         // JBeam Part II (spec §16-§19): extension records, per beam its record + 1,
         // the extension states, the triangle break lists, the deform group words.
         let any_ext = vehicles.iter().any(|v| !v.beam_ext.is_empty());
-        let any_tri_break = vehicles.iter().any(|v| !v.tri_breaks.is_empty());
+        // (Surface and edge contact read a triangle's record whatever its flag
+        // (surfTriangle, ccTriangle: `gP.triBreak != 0`, and the base below is never 0), so
+        // with either on every triangle has one, "no beams" without breakable triangles.
+        // Without the records they read what follows the table as beam indices: found when
+        // the budgeted step's stiffness records came to follow it, an illegal address on
+        // CUDA.)
+        let any_tri_break = vehicles.iter().any(|v| !v.tri_breaks.is_empty() || v.surface_contact || v.edge_contact);
         // Self-collision spawn exclusions (spec §10.1): per triangle (start, count) in
         // the lists, the excluded nodes global.
         let any_tri_excl = vehicles.iter().any(|v| !v.tri_excl.is_empty());

@@ -90,10 +90,9 @@ fn sedan_crash(on: Switches) -> ExplicitBeams {
     s
 }
 
-/// The generated sedan (raycast wheels, anti-roll bars) 0.25 m above the ground, rolling
-/// at `roll` rad/s so one side lands first: its bars work with no wheel, one wheel and
-/// both wheels of an axle on the ground. `series`: [`ExplicitBeams::series_bar`].
-fn sedan_landing(series: bool, roll: f32) -> ExplicitBeams {
+/// The generated sedan (raycast wheels, anti-roll bars, a collision skin) with its lowest
+/// node `up` above the ground, moving at `v`.
+fn generated(up: f32, v: Vec3) -> ExplicitBeams {
     use engine_softbody_authoring::authoring::rig;
     let built = rig::rig_vehicle("sedan", None, None).expect("rig the generated sedan");
     let files = rig::mod_files(&built);
@@ -103,7 +102,14 @@ fn sedan_landing(series: bool, roll: f32) -> ExplicitBeams {
     let d = engine_softbody::jbeam::load_jbeam(&refs, pc.as_deref()).expect("load");
     let low = d.nodes.iter().map(|n| n.position[1]).fold(f32::MAX, f32::min);
     let settings = engine_softbody_authoring::vehicle_compare::settings();
-    let (mut s, _) = ExplicitBeams::from_desc_jbeam_raycast(&d, Vec3::new(0.0, 0.25 - low, 0.0), Vec3::ZERO, settings).expect("spawn");
+    ExplicitBeams::from_desc_jbeam_raycast(&d, Vec3::new(0.0, up - low, 0.0), v, settings).expect("spawn").0
+}
+
+/// The generated sedan 0.25 m above the ground, rolling at `roll` rad/s so one side lands
+/// first: its bars work with no wheel, one wheel and both wheels of an axle on the
+/// ground. `series`: [`ExplicitBeams::series_bar`].
+fn sedan_landing(series: bool, roll: f32) -> ExplicitBeams {
+    let mut s = generated(0.25, Vec3::ZERO);
     s.surface_contact = true;
     s.series_bar = series;
     s.finish();
@@ -111,6 +117,18 @@ fn sedan_landing(series: bool, roll: f32) -> ExplicitBeams {
     for n in &mut s.nodes {
         n.vel.y += roll * n.pos.x;
     }
+    s
+}
+
+/// The generated sedan 5 cm from a wall at 56 km/h, surface contact and the switches `on`:
+/// its skin meets the wall in the surface pass, where the switches act.
+fn skin_crash(on: Switches) -> ExplicitBeams {
+    let mut s = generated(0.02, Vec3::Z * (56.0 / 3.6));
+    let front = s.positions().iter().map(|p| p.z).fold(f32::MIN, f32::max);
+    s.boxes.push(StaticBox::centered(Vec3::new(0.0, 1.0, front + 0.05 + 1.0), Vec3::new(3.0, 2.0, 1.0)));
+    s.surface_contact = true;
+    (s.weighted_split, s.static_guard, s.budgeted_shift) = (on[0], on[1], on[2]);
+    s.finish();
     s
 }
 
@@ -166,6 +184,7 @@ fn check(label: &str, on: Switches, push: f32, frames: u32) -> Outcome {
 fn wall_contact_modules() {
     let mut need = std::collections::BTreeSet::new();
     need.extend(CudaExplicitBeams::modules_for(&[sedan_landing(true, 1.0)], None));
+    need.extend(CudaExplicitBeams::modules_for(&[skin_crash([true; 3])], None));
     for on in [[false; 3], [true; 3]] {
         need.extend(CudaExplicitBeams::modules_for(&[pressed(on, 10.0)], None));
         need.extend(CudaExplicitBeams::modules_for(&[sedan_crash(on)], None));
@@ -233,6 +252,54 @@ fn sedan_wall(on: Switches) -> f32 {
         worst = worst.max(o.apart);
     }
     worst
+}
+
+const NAMED: [(&str, Switches); 2] = [("the budgeted step", [false, false, true]), ("all three", [true; 3])];
+
+/// The case the generated sedan's crash stands on (CPU only): the budgeted step changes
+/// it (a node by 58 mm in 60 ms), so a kernel that ignored the rule would part from the
+/// CPU. The split by weights and the guard change nothing in these 60 ms (their case is
+/// the pressed node above), and none of the three changes the procedural sedan's crash
+/// below: its test is of the default path and of the switches' code doing no harm where
+/// they have nothing to do.
+#[test]
+fn the_budgeted_step_changes_the_generated_sedan_s_wall_crash() {
+    let end = |on: Switches| {
+        let mut s = skin_crash(on);
+        (0..120).for_each(|_| s.step());
+        s.positions()
+    };
+    let off = end([false; 3]);
+    let mut same = Vec::new();
+    for (name, on) in NAMED {
+        let moved = off.iter().zip(&end(on)).map(|(a, b)| (*a - *b).length()).fold(0.0, f32::max);
+        eprintln!("generated sedan into the wall, 120 steps: {name} moves a node by at most {:.3} mm", moved * 1e3);
+        if !(moved > 1e-6) {
+            same.push(name);
+        }
+    }
+    assert!(same.is_empty(), "these change nothing in the generated sedan's crash: {same:?}");
+}
+
+/// The generated sedan's first 60 ms against the wall, the GPU beside the CPU, with the
+/// switches off, with the budgeted step and with all three: with them the GPU is no
+/// further from the CPU than the default path is (four times its distance, or 1 um).
+#[test]
+fn the_generated_sedan_s_wall_crash_follows_the_cpu_with_the_budgeted_step() {
+    if !gpu() {
+        return;
+    }
+    let off = run(skin_crash([false; 3]), 60, false);
+    eprintln!("generated sedan into the wall, 60 frames of two steps, switches off: GPU and CPU at most {:.3e} mm apart at a frame's end, {} frames bit for bit", off.apart * 1e3, off.same);
+    let mut far = Vec::new();
+    for (name, on) in NAMED {
+        let o = run(skin_crash(on), 60, false);
+        eprintln!("  with {name}: {:.3e} mm apart, {} frames bit for bit", o.apart * 1e3, o.same);
+        if !(o.apart <= (off.apart * 4.0).max(1e-6)) {
+            far.push(name);
+        }
+    }
+    assert!(far.is_empty(), "further from the CPU than the default path ({} m) with: {far:?}", off.apart);
 }
 
 /// The default path with surface contact (the scenario matrix's rows have none).
