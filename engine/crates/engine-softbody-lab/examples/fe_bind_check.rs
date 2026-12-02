@@ -590,7 +590,7 @@ fn film(out: &Path, v: &ShowcaseVisual, frames: &[Vec<Vec3>], boxes: &[(Vec3, Ve
         })
         .collect();
     let (sc, note) = if front { ("pole", "a wall crash seen from the front-left three-quarter (render_film.py's pole camera); the wall drawn as its footprint, 2 cm tall") } else { ("wall", "") };
-    let scene = json!({"scene": sc, "note": note, "design": "fe", "continuous": false, "dt": 0.0, "frames": frames.len(), "camera": "side", "obstacles": obstacles});
+    let scene = json!({"scene": sc, "note": note, "design": "fe", "continuous": false, "dt": 0.0, "frames": frames.len(), "camera": "side", "obstacles": obstacles, "pieces": v.pieces});
     std::fs::write(out.join("scene.json"), serde_json::to_string_pretty(&scene).unwrap()).map_err(|e| e.to_string())
 }
 
