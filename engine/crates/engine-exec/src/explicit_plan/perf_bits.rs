@@ -114,17 +114,17 @@ pub fn coupled_wide_default() -> bool {
     std::env::var("RUBBLE_COUPLED_WIDE").as_deref() != Ok("0")
 }
 
-/// [`schedule::Switches::self_split`]'s default on every host: OFF again for now
-/// (`RUBBLE_SELF_SPLIT=1` on; the vehicle lab turns it on itself). It is lossless and far
-/// faster for cars in contact (car-step-floor.md §8.4: bit for bit on the CUDA matrix, the
-/// 8-car pile 445 -> 21.9 ms against the unsplit default), and was on by default for one
-/// commit (f1d300e01). Turned back off because the first Chrome runs of the ring page on
-/// that commit lost the GPU device in 2 of 4 runs, with `explicit_beams_selfsplit_step_wide`
-/// created synchronously after the first step: creating a large pipeline synchronously
-/// mid-run is what Chrome's GPU watchdog kills. On again once a browser host can never do
-/// that (the split modules compiled ahead or the frames kept off them until they are ready).
+/// [`schedule::Switches::self_split`]'s default on every host: on (`RUBBLE_SELF_SPLIT=0`
+/// off). Lossless and far faster for cars in contact (car-step-floor.md §8.4: bit for bit on
+/// the CUDA matrix, the 8-car pile 445 -> 21.9 ms against the unsplit default). It was off
+/// for one commit (4060a92af) after two Chrome device losses on the ring; those came from
+/// another job's killed kernels still running on the GPU, not from the split
+/// (first-load-peaks.md, "Device loss on the ring with the self split on"): its modules
+/// are compiled in the background on a browser host and frames take it only once they are
+/// (`pipeline_ready`; a cold creation after the first step is an error,
+/// `engine_webgpu::note_pipeline_creation`).
 pub fn self_split_default() -> bool {
-    std::env::var("RUBBLE_SELF_SPLIT").as_deref() == Ok("1")
+    std::env::var("RUBBLE_SELF_SPLIT").as_deref() != Ok("0")
 }
 
 #[cfg(test)]
