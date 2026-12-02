@@ -518,23 +518,28 @@ fn ram_raid(key: &'static str, title: &'static str, base: Structure, face: f64, 
 /// approach speed).
 pub const AIRLINER_SPEED: f64 = 70.0;
 
+/// The airliner's speed in the fast fly-through (`ft_airliner_apartment_fast`): 140 m/s
+/// (504 km/h), twice the approach speed and still well below the 2001 impacts' 210-260 m/s.
+pub const AIRLINER_FAST_SPEED: f64 = 140.0;
+
 /// How far the airliner's nose starts from the facade (m): 0.57 s of flight.
 pub const AIRLINER_STANDOFF: f64 = 40.0;
 
 /// The airliner thrown at a structure along its line of attack (`Structure::aim`, +y), its
 /// fuselage axis at the aim's height, its nose `AIRLINER_STANDOFF` m out: launched at
-/// `AIRLINER_SPEED` with the lift that brings it to the facade level under gravity (a
-/// thrown paper aeroplane: nothing holds it up), released at once.
-fn fly_through(key: &'static str, title: &'static str, base: Structure, offset: f64) -> Scene {
+/// `speed` (m/s) with the lift that brings it to the facade level under gravity (a thrown
+/// paper aeroplane: nothing holds it up), released at once; `offset` m along x from the
+/// aim.
+fn fly_through(key: &'static str, title: &'static str, base: Structure, offset: f64, speed: f64) -> Scene {
     let mut aim = base.aim;
     aim.target[0] += offset;
     let heading = aim.direction[1].atan2(aim.direction[0]);
     let nose = 0.5 * AirlinerLayout::LENGTH;
     let back = AIRLINER_STANDOFF + nose;
     let at = [aim.target[0] - back * heading.cos(), aim.target[1] - back * heading.sin(), aim.target[2]];
-    let flight = AIRLINER_STANDOFF / AIRLINER_SPEED;
+    let flight = AIRLINER_STANDOFF / speed;
     let lift = 0.5 * 9.81 * flight;
-    compose(key, title, base, Vec::new(), &[(airliner("airliner"), Placement { at, heading }, Some(along(heading, AIRLINER_SPEED, lift, 0.0)))])
+    compose(key, title, base, Vec::new(), &[(airliner("airliner"), Placement { at, heading }, Some(along(heading, speed, lift, 0.0)))])
 }
 
 /// The scenes with vehicles: (key, title), in menu order.
@@ -545,6 +550,8 @@ pub const SCENES: &[(&str, &str)] = &[
     ("rr_vehicles_apartment", "Car and bus through the apartment block"),
     ("ft_airliner_tower", "Airliner into the glass tower"),
     ("ft_airliner_apartment", "Airliner into the apartment block"),
+    ("ft_airliner_apartment_bay", "Airliner into the apartment block, through a bay"),
+    ("ft_airliner_apartment_fast", "Airliner at 140 m/s through the apartment block"),
     ("bo_viaduct_traffic", "Highway viaduct with stalled traffic"),
     ("rr_drive_storefront", "Sedan and truck driven through the storefront row"),
     ("bo_drive_viaduct", "Highway viaduct with traffic driving across"),
@@ -686,8 +693,13 @@ pub fn scene(key: &str) -> Option<Scene> {
         }
         // S3: the airliner into the glass tower's sixth storey and the apartment block's
         // fourth, along their lines of attack.
-        "ft_airliner_tower" => Some(fly_through(key, title, crate::buildings::glass_tower(), 0.0)),
-        "ft_airliner_apartment" => Some(fly_through(key, title, crate::buildings::apartment_block(), 0.0)),
+        "ft_airliner_tower" => Some(fly_through(key, title, crate::buildings::glass_tower(), 0.0, AIRLINER_SPEED)),
+        "ft_airliner_apartment" => Some(fly_through(key, title, crate::buildings::apartment_block(), 0.0, AIRLINER_SPEED)),
+        // The same, aimed half a bay over: the fuselage between two column lines, through a
+        // window bay of each frame line (front, middle, back) rather than along one; and
+        // that at twice the speed.
+        "ft_airliner_apartment_bay" => Some(fly_through(key, title, crate::buildings::apartment_block(), 0.5 * crate::buildings::ApartmentLayout::BAY, AIRLINER_SPEED)),
+        "ft_airliner_apartment_fast" => Some(fly_through(key, title, crate::buildings::apartment_block(), 0.5 * crate::buildings::ApartmentLayout::BAY, AIRLINER_FAST_SPEED)),
         "bo_viaduct_traffic" => Some(compose(key, title, crate::viaduct::viaduct(), Vec::new(), &traffic())),
         // Bridge Out driven: the viaduct with its traffic as raycast vehicles (a world API
         // host creates them, `drive`), the ball the lab's.

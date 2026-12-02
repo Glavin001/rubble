@@ -936,6 +936,41 @@ What happens, threshold, recorded in Chrome (takes `ft_glass_tower_airliner` and
   tension (1.35 MPa over 7 m²), and the crushing of the thin shell in compression is not a
   failure mode the profile has.
 
+Why the wings stay out of the apartment block (traced natively, threshold, 60 Hz:
+`cargo test --release -p stress-rubble --features gpu --test vehicles airliner_apartment_trace
+-- --ignored --nocapture`, switches in the test):
+- The nose reaches the facade at 0.60 s. The fuselage tearing through the facade and the
+  slabs takes 60 % of the jet's energy in 0.13 s (85 to 31 MJ).
+- The wings' leading edges are 13 to 16.5 m behind the nose, about the block's whole depth
+  (12.45 m). They and the engines reach the facade at about 0.9 s, on the column lines at
+  ±6 and ±12 m (the aim, x = 0, runs down the middle column line).
+- They get no strikes there: the strike pass gives a struck body one strike a frame
+  (`fr_strike_find`, the first sphere in order that reaches its bounds), and the nose's
+  sphere is still inside the block's bounds. Their contact loads alone do not break the
+  45 cm RC columns.
+- The wings are still bonded to the fuselage, so the 35 t assembly stops from 31 m/s in
+  about 0.07 s; the nose breaks off and goes out the back. 881 of the block's bonds break,
+  17 of the jet's 46.
+- At the Pentagon (about 240 m/s into an RC facade) the outer wings did not penetrate
+  either; the fuselage and engines did.
+
+The threshold rule depends on the step. A rigid contact's force is its impulse over the step,
+so a smaller step reads a larger force from the same closing: the same throw breaks about
+1,130 bonds at 120 Hz and 1,700 to 2,060 at 240 Hz, where the whole jet ends inside. It does
+not converge with the step; it is a limit of the threshold model, not of the contact. The
+lab's 240 Hz option (`hz=240`, four steps a frame) is what stages the two variants below.
+Contact fracture on (60 Hz) gets the engines 9 m in and the inner wings 4 m; the crush model
+with every material's cited preset stops the jet at the facade (480 bonds), not yet
+explained.
+
+Two staged variants aim at x = 3 m, between two column lines (`ft_airliner_apartment_bay`
+at 70 m/s, `ft_airliner_apartment_fast` at 140 m/s, takes `ft_apartment_airliner_stuck`
+and `ft_apartment_airliner_through`, both at 240 Hz):
+- **Stuck** (70 m/s): it ends wedged in the block, the fuselage's front 5 m out the back,
+  the wings 6 to 12 m in; 2,060 bonds.
+- **Through** (140 m/s): it goes through and out the back, wings and all, keeping 14 % of
+  its momentum; 2,449 bonds.
+
 `cargo test --release -p stress-rubble --features gpu --test vehicles airliner`: the jet
 flies in level at 70 m/s (within 0.5 m of its height), breaks over 300 of the apartment
 block's bonds and loses its nose.

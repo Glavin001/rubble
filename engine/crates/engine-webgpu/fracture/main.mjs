@@ -591,7 +591,7 @@ try{
  // World's device (lab-world.mjs): the physics and this page's renderer share it.
  device=await labDevice();
  device.addEventListener('uncapturederror',e=>fail(e.error));device.lost.then(info=>fail(new Error(`GPU device lost: ${info.message}. Reload this page.`)));
- // ?scene=<key>&bonds=<mode>&crush=<0|1|2>&hz=<60|120>&view=<0..3> preselect the panel.
+ // ?scene=<key>&bonds=<mode>&crush=<0|1|2>&hz=<60|120|240>&view=<0..3> preselect the panel.
  const q=new URLSearchParams(location.search);
  if(q.has('scene')&&samples[q.get('scene')])$('scene').value=q.get('scene');
  if(q.has('bonds'))$('bond-mode').value=q.get('bonds');

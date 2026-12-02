@@ -233,6 +233,20 @@ pub const PACK_SAMPLES: &[PackSample] = &[
         menu: "Apartment block and an airliner at 70 m/s · 1,391 chunks",
         label: "apartment block with an airliner",
     },
+    // Staged: aimed through a window bay between column lines, at 70 and at 140 m/s
+    // (the takes run them at 240 Hz; engine-webgpu/fracture/README.md, Fly-through).
+    PackSample {
+        key: "ft_airliner_apartment_bay",
+        group: FLY_THROUGH,
+        menu: "Apartment block and an airliner through a bay at 70 m/s · 1,391 chunks",
+        label: "apartment block with an airliner through a bay",
+    },
+    PackSample {
+        key: "ft_airliner_apartment_fast",
+        group: FLY_THROUGH,
+        menu: "Apartment block and an airliner through a bay at 140 m/s · 1,391 chunks",
+        label: "apartment block with a fast airliner",
+    },
     PackSample {
         key: "sb_skybridge",
         group: SKYBRIDGE,

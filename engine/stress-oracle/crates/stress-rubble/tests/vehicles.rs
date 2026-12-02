@@ -258,3 +258,129 @@ fn airliner_tears_into_the_apartment_block_threshold() {
     assert!(block > 300, "tears through the block: {block} bonds");
     assert!(own > 3 && off.iter().any(|k| k == "nose"), "breaks up itself: {off:?}");
 }
+
+/// S3 diagnostic (ignored; prints): the airliner into the apartment block, as the take runs
+/// it, part by part: where each part of the jet is along the line of attack (m past the
+/// facade's outer face) and how fast it goes, and which of the block's members break.
+/// Switches: `TRACE_KEY` (default ft_airliner_apartment), `TRACE_HZ`, `TRACE_CONTACT=0/1`, `TRACE_CRUSH=0/1/2`, `TRACE_STRIKE=0/1`,
+/// `TRACE_SPEED` (m/s), `TRACE_FRAMES` (default 2.5 s).
+///
+///   cargo test --release -p stress-rubble --features gpu --test vehicles airliner_apartment_trace -- --ignored --nocapture
+#[test]
+#[ignore]
+fn airliner_apartment_trace() {
+    let gpu = Gpu::new().expect("GPU");
+    let key_env = std::env::var("TRACE_KEY").unwrap_or_else(|_| "ft_airliner_apartment".into());
+    let key = key_env.as_str();
+    let vs = stress_ref::vehicles::scene(key).unwrap();
+    let pack = vs.to_pack();
+    let mut scene = pack_scene(&pack, key, Profile::Threshold, 2.0);
+    let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    // The lab's switches: physics rate, in-step contact fracture, crushing (2: the cited
+    // presets for materials without their own), strike prediction, launch speed.
+    if let Some(hz) = var("TRACE_HZ").and_then(|v| v.parse::<f64>().ok()) {
+        scene.sim.frame_dt = 1.0 / hz;
+    }
+    let crush = var("TRACE_CRUSH").map_or(0, |v| v.parse::<u32>().unwrap());
+    if crush == 2 {
+        for (name, m) in scene.materials.iter_mut() {
+            if m.crush.is_none() {
+                m.crush = stress_ref::crush::presets::for_material(name.split(['#', '@']).next().unwrap_or(name));
+            }
+        }
+    }
+    let options = stress_rubble::threshold::FractureOptions {
+        contact: var("TRACE_CONTACT").map(|v| v == "1"),
+        crush: crush != 0,
+        strike_prediction: var("TRACE_STRIKE").map(|v| v == "1"),
+        ..Default::default()
+    };
+    let mut launcher = Launcher::of_pack(&pack).unwrap();
+    if let Some(speed) = var("TRACE_SPEED").and_then(|v| v.parse::<f64>().ok()) {
+        // Along the line of attack (+y), with the lift that brings it to the aim's height
+        // over the same 40 m.
+        let flight = stress_ref::vehicles::AIRLINER_STANDOFF / speed;
+        for l in &mut launcher.launches {
+            l.velocity = [0.0, speed, 0.5 * 9.81 * flight];
+        }
+    }
+    let ball = stress_ref::wrecking::BALLS[0];
+    let mut w = stress_rubble::threshold::ThresholdWorld::with_options(&gpu, &scene, ball.radius, ball.mass, Profile::Threshold, options).expect("threshold world");
+    println!("options: {options:?}, frame_dt {:.5}, launch {:?}", w.frame_dt, launcher.launches[0].velocity);
+    let jet = vs.vehicles[0].1.clone();
+    let building = stress_ref::buildings::apartment_block().chunks.len();
+    type A = stress_ref::buildings::ApartmentLayout;
+    let face = A::line_y(0) - 0.5 * A::INFILL;
+    let c0 = w.chunk_centres(&gpu);
+    // Each jet part named by its kind and its station (x across the facade, at the start).
+    let name = |k: usize| -> String {
+        let x = c0[k].0[0];
+        let kd = kind(&scene, k);
+        match kd.as_str() {
+            "wing" | "engine" | "pylon" | "tailplane" => format!("{kd}{:+.0}", x),
+            _ => kd,
+        }
+    };
+    let mut parts: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for &k in &jet {
+        parts.entry(name(k)).or_default().push(k);
+    }
+    let masses = vs.masses.clone();
+    println!("facade outer face y = {face:.2}; columns at x = {:?}", (0..=A::BAYS_X).map(A::line_x).collect::<Vec<_>>());
+    assert!(launcher.arm("airliner", 0, w.frame_dt));
+    for l in launcher.due(0) {
+        w.launch_island(&gpu, 0, &l).expect("launch");
+    }
+    // 15 lines a simulated second from 0.45 s (contact is at 0.57 s), for 2.5 s.
+    let stride = (1.0 / (15.0 * w.frame_dt)).round().max(1.0) as u64;
+    let first = (0.45 / w.frame_dt) as u64;
+    let frames: u64 = std::env::var("TRACE_FRAMES").ok().and_then(|s| s.parse().ok()).unwrap_or((2.5 / w.frame_dt) as u64);
+    let bonds = &scene.bodies[0].bonds;
+    let mut prev: Option<Vec<([f64; 3], f64)>> = None;
+    for _ in 0..frames {
+        w.step_frame(&gpu).expect("frame");
+        if w.frame < first || w.frame % stride != 0 {
+            continue;
+        }
+        let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+        let c = w.chunk_centres(&gpu);
+        let dt = stride as f64 * w.frame_dt;
+        let mut line = format!("t{:.3}", w.frame as f64 * w.frame_dt);
+        // The jet's momentum along +y and its kinetic energy (centres' motion only).
+        let (mut p, mut ke) = (0.0, 0.0);
+        for &k in &jet {
+            if let Some(pv) = &prev {
+                let v = Vec3::from_array(c[k].0) - Vec3::from_array(pv[k].0);
+                let v = v * (1.0 / dt);
+                p += masses[k] * v.y;
+                ke += 0.5 * masses[k] * v.norm().powi(2);
+            }
+        }
+        line += &format!(" | jet p_y {:6.0} kN·s KE {:6.0} kJ |", p / 1e3, ke / 1e3);
+        for (n, ks) in &parts {
+            let m: f64 = ks.iter().map(|&k| masses[k]).sum();
+            let y = ks.iter().map(|&k| masses[k] * c[k].0[1]).sum::<f64>() / m;
+            let vy = prev.as_ref().map_or(0.0, |pv| ks.iter().map(|&k| masses[k] * (c[k].0[1] - pv[k].0[1])).sum::<f64>() / m / dt);
+            if ["fuselage", "nose", "tail", "fin"].contains(&n.as_str()) {
+                let front = ks.iter().map(|&k| c[k].0[1]).fold(f64::NEG_INFINITY, f64::max);
+                line += &format!(" {n} {:+.1}m(front {:+.1}) {vy:+.0};", y - face, front - face);
+            } else {
+                line += &format!(" {n} {:+.1}m {vy:+.0};", y - face);
+            }
+        }
+        if w.frame % (3 * stride) == 0 {
+            let intact = w.scene_bonds_intact(&gpu, 0);
+            let mut by: BTreeMap<String, usize> = BTreeMap::new();
+            for (b, bd) in bonds.iter().enumerate() {
+                if !intact[b] && bd.a < building && bd.b < building {
+                    let (ka, kb) = (kind(&scene, bd.a), kind(&scene, bd.b));
+                    *by.entry(if ka <= kb { format!("{ka}-{kb}") } else { format!("{kb}-{ka}") }).or_default() += 1;
+                }
+            }
+            let own = bonds.iter().enumerate().filter(|(b, bd)| !intact[*b] && jet.contains(&bd.a) && jet.contains(&bd.b)).count();
+            line += &format!("\n      block broken {by:?}; jet's own broken {own}");
+        }
+        println!("{line}");
+        prev = Some(c);
+    }
+}
