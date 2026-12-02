@@ -977,10 +977,11 @@ explained.
 Two staged variants aim at x = 3 m, between two column lines (`ft_airliner_apartment_bay`
 at 70 m/s, `ft_airliner_apartment_fast` at 140 m/s, takes `ft_apartment_airliner_stuck`
 and `ft_apartment_airliner_through`, both at 240 Hz):
-- **Stuck** (70 m/s): it ends wedged in the block, the fuselage's front 5 m out the back,
-  the wings 6 to 12 m in; 2,060 bonds.
+- **Stuck** (70 m/s): by 2.5 s it is wedged in the block, the fuselage's front 5 m out the
+  back, the wings 6 to 12 m in; 2,060 bonds. The storeys above have lost their columns and
+  come down over the next seconds: 2,880 of the block's 2,920 bonds by 7.1 s in Chrome.
 - **Through** (140 m/s): it goes through and out the back, wings and all, keeping 14 % of
-  its momentum; 2,449 bonds.
+  its momentum; 2,449 bonds by 2.5 s. The block then comes down on the wreck: 2,889 by 7.1 s.
 
 `cargo test --release -p stress-rubble --features gpu --test vehicles airliner`: the jet
 flies in level at 70 m/s (within 0.5 m of its height), breaks over 300 of the apartment

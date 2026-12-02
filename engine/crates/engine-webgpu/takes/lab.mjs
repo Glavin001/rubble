@@ -119,15 +119,15 @@ export const LAB_TAKES = {
     { n: 1, act: { launch: 'airliner' }, caption: 'The jet again at 252 km/h, aimed between two column lines; 240 physics steps a second', cam: { orbit: [-0.6, 0.1, 40], at: [3, -61.2, 11.0] } },
     { n: 18, caption: 'The jet again at 252 km/h, aimed between two column lines; 240 physics steps a second', cam: { orbit: [-0.6, 0.1, 40], to: [-0.7, 0.1, 40], at: [3, -61.2, 11.0], atTo: [3, -39.2, 11.0] } },
     { n: 100, slow: 4, caption: 'Quarter speed: through the bay, slab after slab', cam: { orbit: [-0.7, 0.1, 40], to: [-1.15, 0.12, 46], at: [3, -39.2, 11.0], atTo: [3, -8, 11.0] } },
-    { n: 200, slow: 2, caption: 'Half speed: the wings tear into the bays beside it', cam: { orbit: [-1.15, 0.12, 46], to: [-0.75, 0.2, 70], at: [3, -8, 11.0], atTo: [3, 4, 11.0] } },
-    { n: 300, caption: 'Real time: it ends wedged in the block, the fuselage out the back, the wings inside', cam: { orbit: [-0.75, 0.2, 70], to: [0.6, 0.3, 75], at: [3, 4, 11.0], atTo: [3, 6, 8.8] } },
+    { n: 200, slow: 2, caption: 'Half speed: the wings tear into the bays beside it; the storeys above lose their columns', cam: { orbit: [-1.15, 0.12, 46], to: [-0.75, 0.2, 70], at: [3, -8, 11.0], atTo: [3, 4, 11.0] } },
+    { n: 300, caption: 'Real time: the storeys above come down on the jet, and the block with them', cam: { orbit: [-0.75, 0.2, 70], to: [0.6, 0.3, 75], at: [3, 4, 11.0], atTo: [3, 6, 8.8] } },
   ]),
   ft_apartment_airliner_through: take({ scene: 'ft_airliner_apartment_fast', bonds: 'stress-threshold', hz: 240 }, [
     { n: 1, act: { launch: 'airliner' }, caption: 'Twice as fast: 504 km/h, between two column lines; 240 physics steps a second', cam: { orbit: [-0.6, 0.1, 40], at: [3, -61.2, 11.0] } },
     { n: 8, caption: 'Twice as fast: 504 km/h, between two column lines; 240 physics steps a second', cam: { orbit: [-0.6, 0.1, 40], to: [-0.65, 0.1, 40], at: [3, -61.2, 11.0], atTo: [3, -45, 11.0] } },
     { n: 100, slow: 4, caption: 'Quarter speed: in through the facade at 140 m/s', cam: { orbit: [-0.65, 0.1, 40], to: [-1.15, 0.12, 50], at: [3, -45, 11.0], atTo: [3, 0, 11.0] } },
-    { n: 200, slow: 2, caption: 'Half speed: through the block and out the back, wings and all', cam: { orbit: [-1.15, 0.12, 50], to: [-0.9, 0.2, 80], at: [3, 0, 11.0], atTo: [3, 25, 8] } },
-    { n: 300, caption: 'Real time: a tunnel through five storeys; the jet carries on at a seventh of its speed', cam: { orbit: [-0.9, 0.2, 80], to: [-0.4, 0.25, 90], at: [3, 25, 8], atTo: [3, 10, 8] } },
+    { n: 200, slow: 2, caption: 'Half speed: through the block, wings and all; the floors above the hole go', cam: { orbit: [-1.15, 0.12, 50], to: [-0.9, 0.2, 80], at: [3, 0, 11.0], atTo: [3, 25, 8] } },
+    { n: 300, caption: 'Real time: the block comes down on the wreck', cam: { orbit: [-0.9, 0.2, 80], to: [-0.4, 0.25, 90], at: [3, 25, 8], atTo: [3, 10, 8] } },
   ]),
   // Topple (stress_ref::topple), threshold profile: the charges cut the street-side
   // columns, then the back line. The tower leans out over the street as one mass, turning
@@ -214,8 +214,8 @@ export const LAB_TAKES = {
     { n: 50, caption: 'Veneer house, Shardwright bake: bonds break when a contact force beats their strength', cam: { orbit: [0.3, 0.22, 13], to: [0.4, 0.2, 15] } },
     { n: 1, act: { shoot: [0.5, 0.6] }, mass: 5, speed: 2, caption: 'A 32x ball at 4x speed' },
     { n: 14, caption: 'Incoming', cam: { orbit: [0.4, 0.2, 15], to: [0.45, 0.2, 12] } },
-    { n: 160, slow: 4, caption: 'Quarter speed: the wall lets go in large pieces first, then they break again', cam: { orbit: [0.45, 0.2, 12], to: [0.95, 0.26, 11] } },
-    { n: 180, caption: 'Real time: the roof comes down on the debris', cam: { orbit: [0.95, 0.26, 11], to: [1.5, 0.32, 13] } },
+    { n: 160, slow: 4, caption: 'Quarter speed: the wall stops the ball and lets go in large pieces', cam: { orbit: [0.45, 0.2, 12], to: [0.95, 0.26, 11] } },
+    { n: 180, caption: 'Real time: the front wall falls out; the roof holds', cam: { orbit: [0.95, 0.26, 11], to: [1.5, 0.32, 13] } },
   ]),
   // The quasi-static stress solver (blast_parity) with the bond graph drawn: the load
   // path before and after the shot.

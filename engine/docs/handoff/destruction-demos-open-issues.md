@@ -132,25 +132,20 @@ These are in [demo-scenarios.md](../demo-scenarios.md), "Known engine limits the
 
 ## Demos: to-dos
 
-### T1. Record the two staged airliner takes (Open)
-- **Takes:** `ft_apartment_airliner_stuck` and `ft_apartment_airliner_through`. Natively
-  they give 2,060 and 2,449 bonds; neither has been recorded in Chrome yet.
-- **Steps:** after the web build, from `engine/crates/engine-webgpu`, run
-  `node --experimental-websocket record-takes.mjs ft_apartment_airliner_stuck ft_apartment_airliner_through --page lab --check --repeat`.
-  Then update the two rows' bond counts in demo-scenarios.md.
-- **Needs:** a local GPU (headless Chrome gets no adapter on Modal). This Mac's WebGPU
-  was back on 2026-12-02 (the lab loads the `_bay` scene and launches the jet at 240 Hz).
-  Record with the browser pane closed: a hidden pane throttles the stress modes.
-- **Note:** these takes depend on D4's step dependence. When D1, D2 or D4 change, record
-  them again and re-check that the jet still sticks or goes through.
+### T1. Record the two staged airliner takes (Done 2026-12-02)
+- Recorded at `65cca1efb`, `--check --repeat`, both passing; videos in
+  `~/Development/rubble-artifacts/destruction-takes/2026-12-02-65cca1efb/`.
+- The block comes down after the hit in both: 2,880 and 2,889 of 2,920 bonds by 7.1 s.
+  The native traces stop at 2.5 s, before that (2,060 and 2,449). The captions now say so.
+- The collapse leans on D4: the same throw breaks about 1,100 bonds at 60 Hz. When D1, D2
+  or D4 change, record them again and rewrite the captions to what happens.
+- To record: after the web build, from `engine/crates/engine-webgpu`, run
+  `node --experimental-websocket record-takes.mjs ft_apartment_airliner_stuck ft_apartment_airliner_through --page lab --check --repeat --out DIR`
+  (about 15 s each on this Mac; close the browser pane first).
 
-### T2. Record `lab_house_threshold` again (Open)
-- **Why:** as recorded, its ball crossed the wall untouched, because the separate engine
-  gave balls no CCD. CCD balls now reach that engine (`stress_set_ccd`, d9f8bf19b).
-- **Steps:** as T1, with take `lab_house_threshold`. Expect the ball stopped at the front
-  wall, about 400 bonds by frame 3 (fracture README, "CCD balls on the separate engine").
-- **Browser check:** `fracture/?scene=house&bonds=stress-threshold`, **CCD balls** on,
-  Ball mass ×32, Ball speed ×4.
+### T2. Record `lab_house_threshold` again (Done 2026-12-02)
+With CCD balls the wall stops the 2.3 t ball and it rebounds; the front wall falls out in
+large pieces and the roof holds (649 bonds). The captions were changed to match.
 
 ### T3. Run `fracture/asset.test.mjs` after the web build (Done 2026-12-02)
 `node --test engine/crates/engine-webgpu/fracture/asset.test.mjs`: 6 of 6 pass, after
@@ -162,6 +157,30 @@ rebuilding the stress and world parts (`RUBBLE_WEB_PARTS="stress world" bash eng
 - Off, the separate engine's threshold breaks the ridge's two bonds before any shot.
 - It changes the lab's house, so it stays off until decided.
 - Details: [known-bugs.md](known-bugs.md), "Cuboid house: the loose roof's landing".
+
+### T6. Launches run only on the separate engine; World's bond modes hide **Launch vehicles** (Confirmed, open)
+- **What:** a scene with launched vehicles (the airliners, the car and bus, the barrier
+  crashes) shows **Launch vehicles** only under the two separate-engine Bonds entries:
+  - "Simple threshold · the separate engine";
+  - "blast_parity · a separate engine".
+- Under the World entries (simple threshold, load path, local impact, vibe-land's GPU stress
+  solver `blast_gpu`, Rubble full, D6) the button is hidden and the vehicle sits still.
+- **Where:**
+  - The button follows the separate engine's `st.launches` (`fracture/main.mjs`,
+    `loadStress`).
+  - World's lab host (`engine-world-wasm/src/lab.rs`) loads a pack's structure and its
+    authored shots, but not its `defaults.launches` (`stress_ref::launch`).
+- **Reproduce:** `fracture/?scene=ft_airliner_apartment_bay&bonds=blast`, or pick another
+  Bonds entry on the page.
+- **Fix:**
+  1. World's lab host reads `defaults.launches`.
+  2. Each launch's chunks become their own body, with the launch's velocity at its delay,
+     as `ThresholdWorld::launch` does.
+  3. The page shows the button when the World lab reports launches.
+  4. Each launch's strike spheres feed World's strikes; with D1 fixed, the contacts
+     instead.
+- **Note:** the airliner under blast_parity has its own artefacts (fracture README,
+  Fly-through): the jet shatters on contact and the pieces are thrown up out of the tower.
 
 ### T5. Demo gaps carried in demo-scenarios.md (Open)
 Each take's row lists its gaps. The biggest:

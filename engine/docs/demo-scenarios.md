@@ -48,7 +48,8 @@ runs in a browser.
 checks and repeats frame for frame. Bond counts (in brackets) are from the recording of
 2026-12-01 at `9b791fc7e`, after main's merge: all 20 takes passed and match that morning's run
 exactly (videos in `rubble-artifacts/destruction-takes/2026-12-01-9b791fc7e/`, with an 86 s
-highlight reel).
+highlight reel). `ft_apartment_airliner_stuck`, `_through` and `lab_house_threshold` were recorded
+(again) on 2026-12-02 at `65cca1efb`, `--check --repeat`, all passing (`.../2026-12-02-65cca1efb/`).
 
 | Take | Patterns | Works | Gaps |
 |---|---|---|---|
@@ -66,11 +67,11 @@ highlight reel).
 | `bo_drive_viaduct` | S2 V3 V5 | Driven traffic on the viaduct: four sedans, two six-wheel trucks and two on the road below, cruising. The hinge pier's charge cuts the drop-in spans loose; they swing down about their seats with four vehicles on them, support loss breaks what their fall overloads, the traffic behind drives into the gap, and a span lands on the lower road's truck (308, 292 before support loss) | Under the threshold model the ball alone cannot drop the spans (a span bonded at one end hangs there, support loss too): the charge cuts what the stress solver would break |
 | `sc_ram_raid`, `sc_bridge_out` (destruction page) | as above | The same two scenarios on the destruction page (`destruction/`: engine-world-wasm steps the world, the lab's renderer draws it, chunks in their materials' colours); the same breaks, frame for frame | Flat shading, no shadows or dust yet (the lab's stress renderer has them) |
 | `ft_apartment_airliner` | S3 | A bonded 35 t jet at 70 m/s punches through five storeys of the middle bays; engines and nose fly off; it falls back out (1,095) | — |
-| `ft_apartment_airliner_stuck` | S3 | Between two column lines, 240 Hz: it ends wedged in the block, the fuselage out the back, the wings in the bays (2,060 natively) | Not recorded yet. The threshold rule breaks more at smaller steps (fracture README, Fly-through) |
-| `ft_apartment_airliner_through` | S3 | The same at 140 m/s: through and out the back, wings and all (2,449 natively) | Not recorded yet. As above |
+| `ft_apartment_airliner_stuck` | S3 S5 | Between two column lines, 240 Hz: the jet wedges in the block with the wings in the bays (2,060 by 2.5 s natively); the storeys above lose their columns and the block comes down on it (2,880 of 2,920 by 7.1 s) | The collapse leans on the threshold rule's step dependence: the same throw breaks about 1,100 bonds at 60 Hz (open issues D4) |
+| `ft_apartment_airliner_through` | S3 S1 | The same at 140 m/s: through the block, wings and all; the floors above the hole go and the block comes down on the wreck (2,889) | As above |
 | `ft_glass_tower_airliner` | S3 | The nose breaks up in the curtain wall and floors (578) | It stops in the first bays and slides down the facade; no upper block fails (threshold has no stress solve) |
 | `vh_car_barrier_crash`, `vh_bus_barrier_crash` | V1 V2 | Into a rigid barrier: the front comes apart, wheels come off, the cabin holds (45, 39) | Wheels do not roll: the vehicles slide on them |
-| `lab_house_*` | S4 S7 | The veneer house in threshold and stress modes | `lab_house_threshold` as recorded: its 2.3 t ball at 72 m/s crossed the wall untouched (the separate engine gave balls no CCD). CCD balls now reach that engine (fracture README, "CCD balls on the separate engine"); to be recorded again |
+| `lab_house_*` | S4 S7 | The veneer house in threshold and stress modes. `lab_house_threshold` (recorded again 2026-12-02 with CCD balls): the wall stops the 2.3 t ball, the front wall falls out in large pieces, the roof holds (649) | — |
 | `lab_cuboid_grid_ball` (retired 2026-12-01) | S4 S7 | Scale: about 11k awake bodies | Main's lab now runs its own modes on World with a three.js renderer, which the takes' director does not drive yet: the take is gone until it does |
 
 **Look:** true material colours (brick, tinted glass, concrete, a red body shell), sun
