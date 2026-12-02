@@ -151,7 +151,8 @@ Notes per item:
     `claude/levels-barriers-setup-side` (6b6181e38: the walks over the lanes, the setup
     25 → 5 barriers): bit for bit on Metal (12 rows, kernel A/B, `engine-metal` parity
     passes), pile32 −1.8 %, pile8 −3.5 %, other rows within noise; CUDA two-build not run.
-    Not shipped: another session's lanes version measured ±0.4 % on CUDA.
+    Shipped after its CUDA two-build passed (below): bit for bit on both backends, slower
+    nowhere.
   - **Where the levels kernel's time is (2026-12-02).** Each piece of
     `explicit_beams_split_group_levels` was done twice in one build. The repeat is bit for
     bit: the same loads, or atomic adds of operands times a runtime zero. A selector in the
