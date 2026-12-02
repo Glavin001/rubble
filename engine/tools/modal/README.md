@@ -88,6 +88,7 @@ engine/tools/modal/gpu_run.sh --timeout 120 -- -p engine-world --test explicit_v
 | `--monitor SECS` | While a process runs, a line of GPU use and the process's CPU use every SECS (default 30; 0 off). GPU 0 % with one core busy is the driver compiling |
 | `--no-shader-cache` | Neither read nor write the shared shader cache |
 | `--data PATH` | An extra repo-relative file or directory to ship (32 MB cap, not counting the generated WGSL) |
+| `--asset PATH` | A large repo-relative file (a baked `.glb`), cached on Modal by SHA-256 and linked at `/repo/PATH` (repeatable; see "engine-world tests whose data is not shipped") |
 | `--sedan DIR` | The generated sedan's JBeam export (default `engine/out/gen/sedan_new (the generated sedan from the current code, AGENTS.md)`). Shipped only when an argument, `--env` or `--variant` says `@sedan`, which becomes `/scenarios/sedan_new`; only `files.json`, `*.jbeam` and `*.pc` (under 1 MB), never the `.glb`/`.rskin` |
 | `--fanout` | One container per executable of the selection (each test binary), all at once (see Fan-out) |
 | `--fanout-tests` | One container per test, all at once |
@@ -1006,10 +1007,19 @@ Findings that decided this:
   `lab_api` / `stress_block`'s `fracturedTower` parts (`engine-webgpu/generated/`,
   not in the repo; they skip). Shipped for engine-world: `fracture/packs`,
   `stress-oracle/packs`, the `.truck` cars, and `masonry-arch.glb` (4.7 MB) for
-  `equivalence`, `threshold`, `destruction` and the `quickstart` example. Not shipped
-  (52-170 MB `.glb`): `veneer-house` (`destruction`'s house cases fail), `galleon-stern`
-  (`broadside`, `broadside_take`, the broadside play preset) and `timber-yard`
-  (`timber_yard`, `timber_take`, the timber-yard preset): those cannot run here.
+  `equivalence`, `threshold`, `destruction` and the `quickstart` example. Not in the
+  archive (52-170 MB `.glb`): `veneer-house` (`destruction`'s house cases,
+  `lab_api`'s `ball_into_house_trace`), `galleon-stern` (`broadside`, `broadside_take`,
+  the broadside play preset) and `timber-yard` (`timber_yard`, `timber_take`, the
+  timber-yard preset). Pass each with `--asset` (below).
+- `--asset PATH` (repo-relative, repeatable): a large file kept on Modal in the volume
+  `rubble-gpu-run-assets` by its SHA-256, uploaded from this machine only when the volume
+  lacks that hash (the 54 MB veneer house: once), and linked at `/repo/PATH` in the
+  container. It is the committed file byte for byte; rebaking it instead would not be
+  (the bake differs by platform: `scripts/fracture-assets.lock` records a Darwin arm64
+  bake that is not the committed one). A Git LFS pointer is refused (`git lfs pull`
+  first). Reset: `modal volume delete rubble-gpu-run-assets`.
+  `gpu_run.sh --asset engine/crates/engine-webgpu/fracture/assets/veneer-house.glb -- -p engine-world --features stress --test destruction`
 - Files outside the repo other than `@sedan`: put them in the repo (a gitignored
   `out/` works) and pass `--data`. `RUBBLE_INSPIRATION` (Rigs of Rods content) is not
   shipped, so tests that need it skip as they do without it locally.

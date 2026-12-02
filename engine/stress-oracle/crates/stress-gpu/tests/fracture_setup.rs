@@ -174,8 +174,8 @@ fn ingest_digest(gpu: &Gpu, ingest: &EngineIngest, out: &mut String) {
 /// append and a retire, a frame without the gate and one with it.
 fn frames(gpu: &Gpu, f: &mut GpuFracture, t: &FractureTables, engine: &EngineBuffers, ingest: &EngineIngest) {
     let shots = [
-        Shot { body: 3, bound: 0.2, face: 0.1, mass: 2.0, modulus: 1e11, launch: 1 },
-        Shot { body: 4, bound: 0.3, face: 0.15, mass: 5.0, modulus: 2e11, launch: 2 },
+        Shot { body: 3, bound: 0.2, face: 0.1, mass: 2.0, modulus: 1e11, launch: 1, at: None, body_part: None },
+        Shot { body: 4, bound: 0.3, face: 0.15, mass: 5.0, modulus: 2e11, launch: 2, at: None, body_part: None },
     ];
     f.set_shots(gpu, &shots).expect("shots");
     f.set_contact_rows(gpu, 17);

@@ -57,9 +57,12 @@ async function placeRun(run,onProgress=()=>{}){
   await settle(run,onProgress);
   const scene=sceneObject(run.scene()),world=WebWorld.createForLab(run,holder,FULL_BROADPHASE);
   world.flags=holder.flags;
-  world.setReadbackPoses?.(false);
   try{
-   const sim=labSimulation(world,world.labPlace(run),scene);
+   const lab=world.labPlace(run);
+   // The bond models draw from the world's body buffer on the GPU: no pose readback. The
+   // stress models draw from labPoses, the host's poses, which need it.
+   world.setReadbackPoses?.(lab.drawsPoses);
+   const sim=labSimulation(world,lab,scene);
    // The scene drawn, and the scene's suggested settings (applied only when asked).
    sim.scene=scene;sim.suggested=run.suggestedSettings();
    return sim;

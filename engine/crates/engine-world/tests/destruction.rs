@@ -193,12 +193,20 @@ fn a_shot_breaks_bonds_and_splits_actors() {
     assert!(one.chunks.contains(&0));
 }
 
-/// The threshold model (tests/threshold.rs) reads canonical contact rows: this
-/// world's persistent ones are refused by name, and without the `stress`
+/// The threshold model (tests/threshold.rs) reads canonical or persistent contact
+/// rows: a world of compact ones is refused by name, and without the `stress`
 /// feature the model is unsupported.
 #[test]
 fn threshold_model_names_what_it_needs() {
-    let mut w = world();
+    let mut w = World::new(
+        GpuContext::Default,
+        &WorldDef {
+            capacity: capacity(),
+            contacts: ContactStorage::Compact,
+            ..WorldDef::default()
+        },
+    )
+    .unwrap();
     let asset = w.create_destructible_asset(&house()).unwrap();
     let def = DestructibleDef {
         model: StrengthModel::Threshold,
@@ -206,7 +214,7 @@ fn threshold_model_names_what_it_needs() {
     };
     let e = w.create_destructible(&def).unwrap_err();
     #[cfg(feature = "stress")]
-    assert!(e.to_string().contains("ContactStorage::Canonical"), "{e}");
+    assert!(e.to_string().contains("ContactStorage::Canonical or ContactStorage::Persistent"), "{e}");
     #[cfg(not(feature = "stress"))]
     assert!(e.downcast_ref::<Unsupported>().is_some(), "{e}");
 }
