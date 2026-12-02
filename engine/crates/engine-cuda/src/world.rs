@@ -30,6 +30,8 @@ use engine_softbody::explicit_beams::ExplicitBeams;
 use std::collections::VecDeque;
 use std::ffi::{c_void, CString};
 
+mod debug;
+
 pub mod table {
     pub struct CouplingCudaKernel {
         pub entry: &'static str,
@@ -555,11 +557,22 @@ impl CudaWorld {
 
     /// The window's parameters, queued on the stream.
     fn write_params(&mut self, steps: u32) -> Result<(), ExecError> {
+        let p = self.params_now(steps);
+        self.write_params_block(&p)
+    }
+
+    fn write_params_block(&mut self, p: &cw::Params) -> Result<(), ExecError> {
+        unsafe { result::memcpy_htod_async(self.params, bytemuck::bytes_of(p), self.stream) }
+            .map_err(backend)
+    }
+
+    /// The window's parameter block now.
+    fn params_now(&self, steps: u32) -> cw::Params {
         let sleep_base = match (self.explicit.layout().sleep, self.explicit.sleep_on()) {
             (Some(s), true) => s.base,
             _ => 0,
         };
-        let p = cw::params(&cw::ParamsInput {
+        cw::params(&cw::ParamsInput {
             layout: &self.layout,
             work: &self.work_layout,
             colliders: self.sim.collider_count,
@@ -579,9 +592,7 @@ impl CudaWorld {
             retire_base: self.explicit.retire_base(),
             piece_records: self.piece_records,
             loop_budget: plan::loop_budget_override(),
-        });
-        unsafe { result::memcpy_htod_async(self.params, bytemuck::bytes_of(&p), self.stream) }
-            .map_err(backend)
+        })
     }
 
     /// Queue one World step of `dt` seconds. Does not wait (unless every slot of the

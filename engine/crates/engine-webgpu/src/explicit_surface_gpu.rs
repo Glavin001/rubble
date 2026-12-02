@@ -225,6 +225,8 @@ impl ExplicitBeamsGpu {
             "levelsfull" => self.planner.set_levels_empty(!on),
             "levelstwolanes" => self.planner.set_levels_two_lanes(on),
             "levelsonelane" => self.planner.set_levels_two_lanes(!on),
+            // (Process wide: an A/B's halves run in turn.)
+            "vvwidefleet" => plan::vv_wide::set_front_kept(Some(!on)),
             _ => return false,
         }
         true
@@ -240,6 +242,7 @@ impl ExplicitBeamsGpu {
             "levelsfull" => Some("the whole levels pass in a substep whose group has no hit"),
             "levelstwolanes" => Some("a hit's two stagings in the levels on two lanes"),
             "levelsonelane" => Some("a hit's two stagings in the levels on one lane"),
+            "vvwidefleet" => Some("a wide frame without the fleet-wide front"),
             "surffast_wide" => Some("surface contact on the fast schedules, a wide frame's part alone"),
             "surffast_contact" => Some("surface contact on the fast schedules, its vehicle-contact part (the wide part on)"),
             _ => None,
