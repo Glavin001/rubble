@@ -241,6 +241,17 @@ fn mech_part(p: &MechPart, extra: &[&Mesh]) -> Option<Part> {
         let steel_kg = area(&v, &t) * gauge * RHO_STEEL;
         return Some(Part { name: p.name.clone(), kind: "shell", material: steel(grade), thickness: Some(gauge), mass: steel_kg, added: (mass - steel_kg).max(0.0), v, t });
     }
+    // A pipe or a shaft (its length eight times its other extents' mean: an exhaust line, a
+    // propeller shaft) is a thin steel tube on its hangers, which bends; written as a block
+    // it is one rigid bar the length of the cabin, a hand above the road.
+    let (lo, hi) = v.iter().fold((DVec3::splat(f64::MAX), DVec3::splat(f64::MIN)), |(lo, hi), x| (lo.min(*x), hi.max(*x)));
+    let mut e = (hi - lo).to_array();
+    e.sort_by(|a, b| b.total_cmp(a));
+    if e[0] > 8.0 * 0.5 * (e[1] + e[2]) {
+        let gauge = (mass / (area(&v, &t) * RHO_STEEL)).clamp(1.0e-3, 4.0e-3);
+        let steel_kg = area(&v, &t) * gauge * RHO_STEEL;
+        return Some(Part { name: p.name.clone(), kind: "shell", material: steel(Grade::Mild), thickness: Some(gauge), mass: steel_kg, added: (mass - steel_kg).max(0.0), v, t });
+    }
     Some(Part { name: p.name.clone(), kind: "solid", material: json!({ "model": "RIGID", "density": 7000.0, "e_pa": 2.0e11 }), thickness: None, mass, added: 0.0, v, t })
 }
 
