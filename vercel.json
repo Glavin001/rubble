@@ -4,5 +4,8 @@
   "buildCommand": "bash engine/scripts/build-web.sh",
   "outputDirectory": "engine/web-dist",
   "framework": null,
-  "ignoreCommand": "bash engine/scripts/vercel-ignore.sh"
+  "ignoreCommand": "bash engine/scripts/vercel-ignore.sh",
+  "git": {
+    "deploymentEnabled": false
+  }
 }
