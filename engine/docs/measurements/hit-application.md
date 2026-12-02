@@ -268,7 +268,12 @@ Costs and limits:
     `misc[43936]` (0x1 against 0x0), different at frame 26 of 40 between levels-once with the
     table and the older path, with nothing else different. It is unconfirmed: it ran in the
     wedged window, and a control run with the table off never got the GPU.
-  - It needs a clean re-run, with the table on and off, before the default is accepted.
+  - That word is car 2's `VV_FLAGS.x` ("too big for the vehicle grid"), found from the layout:
+    `vvVeh` is record 10968, and 10984 is car 2's record 4. It belongs to the vehicle-contact
+    plan's records, which are planning state: which vehicle overflowed a bucket first can differ
+    between two runs of one path. The lab's verdict and the CUDA replay's both mask those records
+    (`vv_record_words`), and this test did not. The test now masks them as they do (101d1ffd3).
+  - It needs a clean re-run before the default is accepted.
 - **Chrome: not run yet** (Mac GPU). Module validation is pending; the browser WGSL is generated
   in `out/browser-wgsl`. Also pending: one frame-locked bit-for-bit A/B on the 8-car mountain
   with `--ab 268435460`.
