@@ -564,12 +564,28 @@ fn clears(work: &WorkLayout) -> [Cmd; 2] {
     ]
 }
 
-/// `cpl_scan`'s workgroups for `colliders` (a thread each), or `None`: the plan scans
-/// in its own group (mode 0), as with `RUBBLE_CPL_SCAN=plan` or past 65535 groups
-/// (WebGPU's dispatch limit). Both give the same records (coupled-wide.md §9).
-pub fn scan_groups(colliders: u32) -> Option<u32> {
+/// Colliders past which a window's scan of every collider is `cpl_scan` (a thread a
+/// collider) rather than the plan's own group: the extra launch (~25 us on a T4) costs
+/// more than the in-plan scan of fewer (~7.5 ns a collider; coupled-wide.md §9).
+pub const SCAN_WIDE_MIN: u32 = 4096;
+
+/// `cpl_scan`'s workgroups for `colliders` (a thread each), or `None` past 65535 groups
+/// (WebGPU's dispatch limit).
+pub fn scan_groups_any(colliders: u32) -> Option<u32> {
     let g = colliders.div_ceil(256).max(1);
-    (g <= 65535 && std::env::var("RUBBLE_CPL_SCAN").as_deref() != Ok("plan")).then_some(g)
+    (g <= 65535).then_some(g)
+}
+
+/// A window's `cpl_scan` workgroups, or `None`: the plan scans in its own group (mode 0),
+/// at most [`SCAN_WIDE_MIN`] colliders, past 65535 groups or with `RUBBLE_CPL_SCAN=plan`;
+/// `RUBBLE_CPL_SCAN=wide` takes `cpl_scan` at any count. Both give the same records
+/// (coupled-wide.md §9); the choice is cost only.
+pub fn scan_groups(colliders: u32) -> Option<u32> {
+    match std::env::var("RUBBLE_CPL_SCAN").as_deref() {
+        Ok("plan") => None,
+        Ok("wide") => scan_groups_any(colliders),
+        _ => scan_groups_any(colliders).filter(|_| colliders > SCAN_WIDE_MIN),
+    }
 }
 
 /// What a window's commands depend on.

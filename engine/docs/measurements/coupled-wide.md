@@ -535,9 +535,41 @@ takes them exactly as it takes `cpl_query`'s. No rigid buffer is touched or kept
 
 **Cost model.** Every collider's test once a step on all of the GPU's cores rather than on
 one: ~110k threads, one collider's three records and its body's pose and speed read once
-(about 14 MB), then a few multiplies per vehicle. On by default; `RUBBLE_CPL_SCAN=plan`
-brings back the in-plan scan for A/B. Over 65535 groups (16.7M colliders) the host uses the
-in-plan scan (same records).
+(about 14 MB), then a few multiplies per vehicle. On by default past
+`SCAN_WIDE_MIN` = 4096 colliders (below that the extra launch costs more than the in-plan
+scan saves; measured below); `RUBBLE_CPL_SCAN=plan` keeps the in-plan scan at any count,
+`=wide` takes `cpl_scan` at any count (tests, A/B). Over 65535 groups (16.7M colliders) the
+host uses the in-plan scan (same records).
+
+### Measured *(CUDA T4, `plan_cost --far`, median µs a plan of 30 launches, one vehicle)*
+
+`plan_cost --far N` adds N asleep free bricks 50 m from the car (none in its box) to K
+bricks in it. **Before (the bound, by doing the work twice):** the in-plan scan at 110k
+colliders is 831 µs at K = 58 (the ring's peak proxies) against 20 µs for the same plan
+from `cpl_query`'s candidates; doubling the colliders to 220k doubles the work and adds
+821 µs (1652 µs), identical records (hashes). So the scan is ~7.5 ns a collider, ~0.82 ms
+at the ring's 110k on the T4 (the ~0.5 ms seen in Chrome on the M3 Max).
+
+| scene, K | far colliders | in-plan scan | `cpl_scan` + plan | query (reference) |
+|---|---|---|---|---|
+| bricks, 0 | 110 000 | 822.8 | 90.2 | 6.1 |
+| bricks, 58 | 110 000 | 830.8 | 106.7 | 20.2 |
+| bricks, 256 | 110 000 | 844.1 | 116.6 | 29.5 |
+| bricks, 1000 | 110 000 | 877.2 | 151.6 | 63.4 |
+| bricks, 58 | 220 000 | 1651.3 | 183.5 | 20.2 |
+| compound, 58 | 110 000 | 842.8 | 108.6 | 20.5 |
+| bricks, 58 | 0 | 31.3 | 56.6 | 47.6 |
+| compound, 58 | 0 | 14.3 | 24.4 | 20.6 |
+
+- **The >15 %-awake case (the ring's 110k): 831 → 107 µs at the peak's 58 proxies, −724 µs
+  (−87 %).** `cpl_scan` alone is ~85 µs at 110k (~0.8 ns a collider, all cores).
+- **The normal case is unchanged:** the WebGPU World with its resting table runs
+  `cpl_query` (the last column), not `cpl_scan`. Small worlds (the last two rows: no far
+  colliders) would pay ~25 µs for the extra launch, so below 4096 colliders the plan keeps
+  its own scan.
+- Every row's records and share counts are the scan's word for word (`plan_cost` checks
+  each; the hashes match the first run's for the same scene: e.g. bricks K 58 at 110k
+  `a441aecb00577ffc` before and after).
 
 ## Follow-ups
 

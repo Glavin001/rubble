@@ -7,7 +7,7 @@
 //! bodies are out of collider order) and at shape counts on both sides of the plan's
 //! walk-or-sort thresholds (16 candidates, 128 shapes). And `cpl_emit` against its
 //! reference walk on the same plans (`cuda_emit_is_its_reference_walk`). And `cpl_scan`
-//! (a thread a collider lists the candidates, the plan's mode 2, what `CudaWorld` runs)
+//! (a thread a collider lists the candidates, the plan's mode 2, what `CudaWorld` runs past 4096 colliders)
 //! against the plan's own scan, also among thousands of far colliders, a third of them
 //! awake and moving, near two vehicles (`cuda_wide_scan_is_the_plans_scan`).
 //!

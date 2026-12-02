@@ -73,6 +73,12 @@ impl CudaWorld {
             unsafe {
                 result::memset_d8_async(self.work + 4 * wl.list_word, 0, 4, self.stream)
                     .map_err(backend)?;
+                // cpl_scan appends: each rep's candidates from none (cpl_bounds clears
+                // them in a window).
+                if wide {
+                    result::memset_d8_async(self.work + wl.cand_counts(), 0, 4 * nv as usize, self.stream)
+                        .map_err(backend)?;
+                }
             }
             if let Some(c) = cands {
                 for (v, list) in c.iter().enumerate().take(nv as usize) {

@@ -16,7 +16,8 @@
 //!
 //! * `scan`: mode 0, the plan's own scan of every collider in its group;
 //! * `cpl_scan+plan`: mode 2, `cpl_scan` (a thread a collider) lists the candidates, then
-//!   the plan takes them (what `CudaWorld` runs), the two launches timed together;
+//!   the plan takes them (what `CudaWorld` runs past 4096 colliders), the two launches
+//!   timed together;
 //! * `query`: mode 1 (what the wgpu World runs with its resting table), the K candidates
 //!   as `cpl_query` leaves them (in a shuffled order);
 //! * `query x2`: the same with every candidate listed twice (a collider in both the

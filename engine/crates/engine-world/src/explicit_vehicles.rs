@@ -878,7 +878,7 @@ impl World {
         let x = self.explicit.as_ref().ok_or_else(|| anyhow::anyhow!("no explicit vehicles"))?;
         let l = x.layout;
         let mut out: Vec<(Vec<u32>, u32)> = Vec::new();
-        let wide = cw::scan_groups(self.sim.collider_count()).unwrap_or(0);
+        let wide = cw::scan_groups_any(self.sim.collider_count()).unwrap_or(0);
         for (query, scan) in [(true, 0), (false, 0), (false, wide)] {
             x.write_params(&self.sim, 34, 0, query.then_some(rest), scan);
             let mut enc = self.sim.device().create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("plan-check") });
@@ -916,7 +916,7 @@ impl World {
             Some(self.sim.rest_view().ok_or_else(|| anyhow::anyhow!("the last step kept no resting table"))?)
         };
         let x = self.explicit.as_ref().ok_or_else(|| anyhow::anyhow!("no explicit vehicles"))?;
-        let wide = if scan { cw::scan_groups(self.sim.collider_count()).unwrap_or(0) } else { 0 };
+        let wide = if scan { cw::scan_groups_any(self.sim.collider_count()).unwrap_or(0) } else { 0 };
         x.write_params(&self.sim, 34, 0, rest, wide);
         let group = x.bind(&self.sim, None);
         let qgroup = x.bind_query(&self.sim);
