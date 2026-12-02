@@ -1,0 +1,16 @@
+{
+  // The generated World API's type-level tests (types/rubble-world.test-d.ts), strict, with no
+  // dependency on the wasm build. `npm run typecheck` runs this and tsconfig.json.
+  "compilerOptions": {
+    "target": "es2022",
+    "module": "es2022",
+    "moduleResolution": "bundler",
+    "noEmit": true,
+    "strict": true,
+    "noUnusedLocals": false,
+    "skipLibCheck": false,
+    "lib": ["es2022"],
+    "types": []
+  },
+  "files": ["types/rubble-world.test-d.ts"]
+}
