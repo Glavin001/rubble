@@ -327,7 +327,13 @@ const stats = (list) => {
 const waitCap = Number(arg('--wait-cap', 300)) * 1000;
 const waitStart = performance.now();
 if (pending.size) console.log(stamp(), `waiting for ${[...pending].join(', ')} to finish compiling`);
-while (pending.size && performance.now() - waitStart < waitCap && world.stepCount() < at[0]) await stepTo(world.stepCount() + 1);
+// (Stepping meanwhile up to the first moment; past it, waiting without steps, so the
+// moments stay where they were asked.)
+while (pending.size && performance.now() - waitStart < waitCap) {
+  if (world.stepCount() < at[0]) await stepTo(world.stepCount() + 1);
+  else { await new Promise((r) => setTimeout(r, 250)); rw.pollFrame(world, onFrame); }
+}
+if (pending.size) console.log(stamp(), `still compiling after the wait: ${[...pending].join(', ')}`);
 out.stillCompiling = [...pending];
 lap('kernels');
 
