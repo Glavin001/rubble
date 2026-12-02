@@ -1,0 +1,163 @@
+diff --git a/engine/crates/engine-exec/src/explicit_plan.rs b/engine/crates/engine-exec/src/explicit_plan.rs
+index 1cbcab687..e9cb79ef7 100644
+--- a/engine/crates/engine-exec/src/explicit_plan.rs
++++ b/engine/crates/engine-exec/src/explicit_plan.rs
+@@ -326,7 +326,7 @@ pub const fn fleet_next_words(nv: usize, pair_cap: usize, tris: usize) -> usize
+     // fleet's counters; the kept candidates' (fleet_keep_words); then the levels across
+     // the GPU's (flLvAt).
+     (nv + 1) + 6 * pair_cap + 5 * (nv + 1) + 6 * nv + tris + FLEET_CTL_WORDS + fleet_keep_words(nv, tris) + fleet_level_words(nv)
+-        + fleet_pile_words(nv)
++        + fleet_pile_words(nv, tris)
+ }
+ /// Words of [`W_VV_FLEET_NEXT`] the levels across the GPU take ([`PERF_FLEET_LEVELS`]), at
+ /// its end, after the kept candidates' (explicit_beams_fleet_levels.slang flLvAt): per
+diff --git a/engine/crates/engine-exec/src/explicit_plan/keep_pile.rs b/engine/crates/engine-exec/src/explicit_plan/keep_pile.rs
+index a9bc59878..b12354bbe 100644
+--- a/engine/crates/engine-exec/src/explicit_plan/keep_pile.rs
++++ b/engine/crates/engine-exec/src/explicit_plan/keep_pile.rs
+@@ -31,12 +31,18 @@ pub(super) fn keep_pile_env() -> u32 {
+ 
+ /// Words of the fleet's gNext region after the levels' ([`PERF_FLEET_KEEP_PILE`], the kernel's fkCoverAt):
+ /// the epoch of the pile build that wrote it, then per vehicle a build's covered partners, a count and
+-/// [`vv_room`] entries. (At the region's end: a state
+-/// saved before them reads zeros there, a stale epoch, so its first pass with the switch builds.)
+-pub const fn fleet_pile_words(nv: usize) -> usize {
+-    1 + nv * (vv_room(nv) + 1)
++/// [`vv_room`] entries; then the walk near the points' (explicit_beams_fleet_near.slang fn*): per
++/// vehicle its kept triangles' count, their prefix (one more), the kept triangles (`tris`, at each
++/// owner's triangle offset), per vehicle its 16³ cells' stamps. (At the region's end: a state saved
++/// before them reads zeros there, a stale epoch and no stamp, so its first pass with the switch
++/// builds.)
++pub const fn fleet_pile_words(nv: usize, tris: usize) -> usize {
++    1 + nv * (vv_room(nv) + 1) + nv + (nv + 1) + tris + nv * FLEET_NEAR_CELLS
+ }
+ 
++/// The kernel's FN_CELLS³: the cells of an owner's grid of its candidates' stamps.
++pub const FLEET_NEAR_CELLS: usize = 16 * 16 * 16;
++
+ impl FramePlanner {
+     /// [`PERF_FLEET_KEEP_PILE`] on or off, the other switches kept.
+     pub fn set_fleet_keep_pile(&mut self, on: bool) {
+diff --git a/engine/crates/engine-webgpu/src/explicit_beams_gpu.rs b/engine/crates/engine-webgpu/src/explicit_beams_gpu.rs
+index fb50c411c..a6c134554 100644
+--- a/engine/crates/engine-webgpu/src/explicit_beams_gpu.rs
++++ b/engine/crates/engine-webgpu/src/explicit_beams_gpu.rs
+@@ -3108,7 +3108,7 @@ impl ExplicitBeamsGpu {
+         }
+         let nv = self.layout.spans.len();
+         // (The kept candidates' region ends before the levels'.)
+-        let end = at + plan::fleet_next_words(nv, w[49] as usize, self.layout.total[2] as usize) - plan::fleet_level_words(nv) - plan::fleet_pile_words(nv);
++        let end = at + plan::fleet_next_words(nv, w[49] as usize, self.layout.total[2] as usize) - plan::fleet_level_words(nv) - plan::fleet_pile_words(nv, self.layout.total[2] as usize);
+         let ctl = end - plan::FLEET_CTL_WORDS;
+         let next: Vec<u32> = bytemuck::cast_slice(&self.read(&self.bufs[8])).to_vec();
+         // (FK_DEBUG=1: why a list is or is not kept, from the control words and the plan.)
+@@ -3178,7 +3178,7 @@ impl ExplicitBeamsGpu {
+         }
+         let nv = self.layout.spans.len();
+         // (The kept candidates' region ends before the levels'.)
+-        let end = at + plan::fleet_next_words(nv, w[49] as usize, self.layout.total[2] as usize) - plan::fleet_level_words(nv) - plan::fleet_pile_words(nv);
++        let end = at + plan::fleet_next_words(nv, w[49] as usize, self.layout.total[2] as usize) - plan::fleet_level_words(nv) - plan::fleet_pile_words(nv, self.layout.total[2] as usize);
+         let mean = end - plan::FLEET_CTL_WORDS - 6 * nv;
+         let origin = mean - 3 * nv;
+         let next: Vec<u32> = bytemuck::cast_slice(&self.read(&self.bufs[8])).to_vec();
+diff --git a/engine/slang/kernels/explicit_beams_fleet.slang b/engine/slang/kernels/explicit_beams_fleet.slang
+index 053544a7e..ee313a203 100644
+--- a/engine/slang/kernels/explicit_beams_fleet.slang
++++ b/engine/slang/kernels/explicit_beams_fleet.slang
+@@ -313,6 +313,8 @@ void flPoint(uint vb, uint i)
+     float3 x = nf3(o + gNodes[h * 3u].xyz);
+     float3 vh3 = gNodes[h * 3u + 1u].xyz;
+     uint e1 = gNext[flAdjFirst(vb + 1u)];
++    // (The walk near the points, PERF_FLEET_KEEP_PILE: each candidate's cell stamped, fnMark.)
++    bool near = fnOn(fkMode());
+     for (uint e = gNext[flAdjFirst(vb)], eStop = EB_END(315, e, e1, 1u); e < eStop; e++)
+     {
+         uint d = gNext[flAdjAt(e)];
+@@ -334,6 +336,7 @@ void flPoint(uint vb, uint i)
+         uint b = gridBucket(int3(floor(E.xyz / vvGridCell(va))));
+         gNext[flRankAt(va) + ci] = b | (uint(gAcc[flGridCount(va) + b].add(1)) << 10);
+         gAcc[own + FL_FAST].max(int(asuint(ssqrt(sdot(vh3, vh3)))));
++        if (near) fnMark(va, x);
+     }
+ }
+ 
+@@ -508,14 +511,13 @@ void flWalkBoxed(uint va, uint gt, uint sub, uint subs, uint cands, float r, boo
+     vvMark(gt, cand, false);
+ }
+ 
+-// (T) Part `sub` of `subs` of owner va's listed triangle q: its box's cells, its pairs
+-// listed (vvTriangleCandsList).
+-void flWalk(uint va, uint q, uint sub, uint subs)
++// (T) Part `sub` of `subs` of owner va's listed triangle t (its index in the vehicle): its
++// box's cells, its pairs listed (vvTriangleCandsList).
++void flWalk(uint va, uint t, uint sub, uint subs)
+ {
+     gFl = 1u;
+     gFlV = va;
+     uint triOff = gStatic[va * 4u + 1u].x;
+-    uint t = gNext[vvTestedAt(triOff + q)];
+     if (flWalkBox()) flWalkBoxed(va, triOff + t, sub, subs, flCands(va), asfloat(gStatic[va * 4u + 3u].z), false);
+     else
+         vvTriangleCandsList(0u, va, triOff + t, sub, subs, 0u, uint(gAcc[flOwn(va) + FL_OFFERED].load()), flCands(va),
+@@ -569,4 +571,5 @@ void flOwnerEnd(uint v)
+ 
+ #include "explicit_beams_fleet_state.slang"
+ #include "explicit_beams_fleet_keep.slang"
++#include "explicit_beams_fleet_near.slang"
+ #include "explicit_beams_fleet_plan.slang"
+diff --git a/engine/slang/kernels/explicit_beams_fleet_plan.slang b/engine/slang/kernels/explicit_beams_fleet_plan.slang
+index bed777930..c27b13970 100644
+--- a/engine/slang/kernels/explicit_beams_fleet_plan.slang
++++ b/engine/slang/kernels/explicit_beams_fleet_plan.slang
+@@ -160,11 +160,14 @@ void fleetPlan(uint lane, uint word)
+     }
+     if ((word & SPLIT_TESTS) != 0u)
+     {
+-        // After the gather: the listed triangles' prefix and the walk's threads.
++        // After the gather: the listed triangles' prefix and the walk's threads (the walk near
++        // the points, PERF_FLEET_KEEP_PILE: over the kept triangles' prefix, fnPrefix).
+         flPrefix(1u, FL_LISTED, lane);
++        bool near = fnOn(mode);
++        if (near) fnPrefix(lane);
+         if (lane == 0u)
+         {
+-            uint listed = gNext[flPrefixAt(1u, nv)];
++            uint listed = near ? gNext[fnPrefixAt(nv)] : gNext[flPrefixAt(1u, nv)];
+             uint subs = clamp(FL_WALK_THREADS / max(listed, 1u), 1u, 64u);
+             gNext[flCtlNext(0u)] = subs;
+             // (The big triangles' threads after the listed ones': flWalkBig.)
+@@ -242,6 +245,9 @@ void fleetWideTests(uint g, uint lane, uint word)
+             if (flFuseOn() && (packed >> 30) == FK_BUILD && fkPile()) fkPileSortCands(g, lane);
+             else if (flFuseOn()) fuseSortCands(g, lane, (packed >> 30) == FK_BUILD);
+         }
++        // (The walk near the points, PERF_FLEET_KEEP_PILE: the owner's kept triangles, after
++        // its offsets; none for an owner offered nothing.)
++        if (g < nv && fnOn(packed >> 30)) fnFilter(g, lane, (packed & 0x3FFFFFFFu) != 0u);
+         return;
+     }
+     uint listed = gNext[flPrefixAt(1u, nv)];
+@@ -274,15 +280,20 @@ void fleetWideTests(uint g, uint lane, uint word)
+     {
+         uint subs = gNext[flCtlNext(0u)];
+         if (subs == 0u) return;
+-        if (tid >= listed * subs)
++        // (The walk near the points, PERF_FLEET_KEEP_PILE: over the kept triangles, fnFilter.)
++        bool near = fnOn(fkMode());
++        uint walked = near ? gNext[fnPrefixAt(nv)] : listed;
++        if (tid >= walked * subs)
+         {
+-            uint j = tid - listed * subs;
++            uint j = tid - walked * subs;
+             if (j < gNext[flCtlNext(FL_NEXT_BIG)] * FL_BIG_PARTS) flWalkBig(gNext[flListAt(j / FL_BIG_PARTS)], j % FL_BIG_PARTS);
+             return;
+         }
+         uint q = tid / subs;
+-        uint va = flFind(1u, q);
+-        flWalk(va, q - gNext[flPrefixAt(1u, va)], tid % subs, subs);
++        uint va = near ? fnFind(q) : flFind(1u, q);
++        uint triOff = gStatic[va * 4u + 1u].x;
++        uint t = near ? gNext[fnListAt(triOff + q - gNext[fnPrefixAt(va)])] : gNext[vvTestedAt(triOff + q - gNext[flPrefixAt(1u, va)])];
++        flWalk(va, t, tid % subs, subs);
+         return;
+     }
+     if (tid < gNext[flPrefixAt(2u, nv)])

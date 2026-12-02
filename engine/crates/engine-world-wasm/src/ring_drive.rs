@@ -158,10 +158,16 @@ impl WebWorld {
             let mut specs =
                 engine_webgpu::ExplicitBeamsGpu::compute_specs_for(&fleet, Some(coupling.capacity), coupling.bit_exact);
             if warmup {
-                // (Self-collision split is on by default, but its modules stay deferred here:
-                // compiled in the background, the frames gated on them; a lone car on the
-                // wide passes never takes the split, so warming them would only lengthen the
-                // load, by about 30 s cold.)
+                // (The self split's modules stay deferred here, though the ring's cars do
+                // take the split: a World car runs with the rigid coupling on, which turns
+                // its wide passes off (`set_coupling_on`), so every frame is the per-vehicle
+                // frame kernel, and with the self split on (and no vehicle contact, no
+                // surface contact) that frame becomes the self-split frame (step, walk,
+                // pairs) once those three modules are compiled. Until then the frames stay
+                // on the frame kernel (`pipeline_ready`, the same results bit for bit), so
+                // nothing is created cold mid-run, and the load does not wait for the step
+                // module (about 30 s cold) for a path a lone car gains little from:
+                // explicit_frame 4.45 ms split against 3.9-4.8 unsplit on the ring.)
                 engine_webgpu::ExplicitBeamsGpu::ahead_reachable(&mut specs, false);
             }
             crate::warm_pipelines(&device, &specs, hear.clone()).await.map_err(err)?;

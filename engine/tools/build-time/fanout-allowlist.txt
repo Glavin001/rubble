@@ -81,6 +81,7 @@ kernels/explicit_beams_split.slang 52
 kernels/persistent_solve.slang 44
 kernels/explicit_beams_fleet.slang 44
 kernels/explicit_beams_fleet_hitlat.slang 44
+kernels/explicit_beams_fleet_hoist.slang 44
 kernels/explicit_beams_fleet_keep.slang 44
 kernels/explicit_beams_fleet_levels.slang 44
 kernels/explicit_beams_fleet_once.slang 44

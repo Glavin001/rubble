@@ -35,12 +35,15 @@ mod loop_cap;
 pub use loop_cap::{explicit_loop_cap_hit, EXPLICIT_LOOP_CAP, EXPLICIT_LOOP_CAP_TAG};
 mod surface_fast;
 mod edge;
+mod keep_pile;
+pub use keep_pile::{fleet_pile_words, hoist_acc_words, pad_hoist_acc};
 mod contact_error;
 mod carried;
-pub use carried::{carried_in, carried_out, CARRIED_FLAGS, CARRIED_WORD, PERF_OFFSETS_BY_TRI};
+pub use carried::{carried2_in, carried2_out, carried_in, carried_out, CARRIED2_WORD, CARRIED_FLAGS, CARRIED_WORD, PERF2_ALL, PERF2_FLEET_HOIST, PERF2_FLEET_KEEP_PILE, PERF_OFFSETS_BY_TRI};
 pub use contact_error::contact_error;
 pub use edge::{PERF_FLEET_FAMILY, PERF_LEVELS_ONCE_OFFSETS};
 pub mod perf_bits;
+pub use perf_bits::perf_flags2_default;
 pub mod vv_wide;
 
 use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitKind, StaticShape};
@@ -327,6 +330,7 @@ pub const fn fleet_next_words(nv: usize, pair_cap: usize, tris: usize) -> usize 
     // fleet's counters; the kept candidates' (fleet_keep_words); then the levels across
     // the GPU's (flLvAt).
     (nv + 1) + 6 * pair_cap + 5 * (nv + 1) + 6 * nv + tris + FLEET_CTL_WORDS + fleet_keep_words(nv, tris) + fleet_level_words(nv)
+        + fleet_pile_words(nv)
 }
 /// Words of [`W_VV_FLEET_NEXT`] the levels across the GPU take ([`PERF_FLEET_LEVELS`]), at
 /// its end, after the kept candidates' (explicit_beams_fleet_levels.slang flLvAt): per
@@ -862,6 +866,7 @@ pub fn state_words(
         ("misc", misc[..vv_groups * 4].to_vec()),
         // The trigger inputs: from keyBase to the contact lists (vvMembers − vehicles).
         ("keys", next[w[31] as usize..w[47] as usize - nv].to_vec()),
+        ("hoist check", keep_pile::hoist_check_words(layout, w, acc)),
     ]
 }
 const VV_SLOTS: usize = 8;
@@ -2397,7 +2402,7 @@ impl ExplicitUpload {
         // passes).
         let vv_fleet = if nv > 1 {
             let at = acc_init.len() as u32;
-            acc_init.extend(std::iter::repeat_n(0, fleet_acc_words(nv)));
+            acc_init.extend(std::iter::repeat_n(0, fleet_acc_words(nv) + keep_pile::hoist_words_if(grid != 0 && total_tris > 0, total_nodes, nv)));
             at
         } else {
             0
@@ -2704,7 +2709,7 @@ impl ExplicitUpload {
         ];
         let mut words: [u32; PARAM_WORDS] = std::array::from_fn(|i| words.get(i).copied().unwrap_or(0));
         let flags = edge::contact_flags(perf_flags_default(), any_edge, any_offset);
-        (words[W_PERF_FLAGS], words[W_BEAM_ORDER + 1]) = (flags & !CARRIED_FLAGS, carried_in(flags));
+        (words[W_PERF_FLAGS], words[W_BEAM_ORDER + 1]) = (flags & !CARRIED_FLAGS, carried::pad_start(flags, any_edge));
         words[W_VV_SCRATCH] = vv_scratch;
         words[W_VV_SCRATCH_OFF] = vv_scratch_off;
         words[W_VV_TRI_PAIRS] = vv_tri_pairs;
@@ -3082,7 +3087,7 @@ impl FramePlanner {
     }
 
     pub fn set_ablation2(&mut self, mask: u32) {
-        self.words[W_BEAM_ORDER + 1] = mask | (self.words[W_BEAM_ORDER + 1] & CARRIED_WORD);
+        self.words[W_BEAM_ORDER + 1] = mask | (self.words[W_BEAM_ORDER + 1] & carried::PAD_KEPT);
     }
 
     /// The parameters for a frame of `steps` steps, from byte 0 of binding 0: copy k

@@ -320,30 +320,14 @@ impl WebWorld {
     /// the vehicle-contact plan's records masked as natively): empty, bit for bit.
     #[wasm_bindgen(js_name = explicitAb)]
     pub fn explicit_ab(&mut self, mask: u32, frames: u32, steps: u32) -> Result<js_sys::Promise, JsValue> {
-        let g = self.world.explicit_vehicles_mut().ok_or_else(|| err("explicitAb: no explicit vehicles"))?;
-        let flags = g.perf_flags();
-        let snap = g.snapshot();
-        let mut staged = Vec::new();
-        for on in [true, false] {
-            g.restore(&snap);
-            g.set_perf_flags(if on { flags | mask } else { flags & !mask });
-            for _ in 0..frames {
-                g.frame(steps);
-            }
-            if on {
-                AB_ON.with(|a| a.set([u8::from(g.surface_fast()), u8::from(g.vv_wide_used()), u8::from(g.is_wide())]));
-            }
-            staged.push(g.stage_state());
-        }
-        g.restore(&snap);
-        g.set_perf_flags(flags);
-        Ok(wasm_bindgen_futures::future_to_promise(async move {
-            for s in &staged {
-                crate::read::map_read(s.buffer()).await?;
-            }
-            let lines = engine_webgpu::state_differences(&staged[0].ab_words(), &staged[1].ab_words(), 64);
-            Ok(lines.into_iter().map(JsValue::from).collect::<js_sys::Array>().into())
-        }))
+        self.explicit_ab_word(mask, 0, frames, steps)
+    }
+
+    /// [`Self::explicit_ab`] for the callers' second word of perf flags (`vehicle_lab --ab-switch
+    /// perf2=MASK` in the browser; `explicit_plan::PERF2_*`).
+    #[wasm_bindgen(js_name = explicitAb2)]
+    pub fn explicit_ab2(&mut self, mask2: u32, frames: u32, steps: u32) -> Result<js_sys::Promise, JsValue> {
+        self.explicit_ab_word(0, mask2, frames, steps)
     }
 
     /// [`Self::explicit_ab`] for a host switch by name (`vehicle_lab --ab-switch NAME` in
@@ -519,5 +503,38 @@ impl WebWorld {
         self.world
             .explicit_vehicle_steps()
             .map_or(vec![0.0, 0.0], |(s, w)| vec![s as f64, w as f64])
+    }
+}
+
+impl WebWorld {
+    /// [`Self::explicit_ab`] and [`Self::explicit_ab2`]: the perf words' masks on, then off.
+    fn explicit_ab_word(&mut self, mask: u32, mask2: u32, frames: u32, steps: u32) -> Result<js_sys::Promise, JsValue> {
+        let g = self.world.explicit_vehicles_mut().ok_or_else(|| err("explicitAb: no explicit vehicles"))?;
+        let flags = g.perf_flags();
+        let flags2 = g.perf_flags2();
+        let snap = g.snapshot();
+        let mut staged = Vec::new();
+        for on in [true, false] {
+            g.restore(&snap);
+            g.set_perf_flags(if on { flags | mask } else { flags & !mask });
+            g.set_perf_flags2(if on { flags2 | mask2 } else { flags2 & !mask2 });
+            for _ in 0..frames {
+                g.frame(steps);
+            }
+            if on {
+                AB_ON.with(|a| a.set([u8::from(g.surface_fast()), u8::from(g.vv_wide_used()), u8::from(g.is_wide())]));
+            }
+            staged.push(g.stage_state());
+        }
+        g.restore(&snap);
+        g.set_perf_flags(flags);
+        g.set_perf_flags2(flags2);
+        Ok(wasm_bindgen_futures::future_to_promise(async move {
+            for s in &staged {
+                crate::read::map_read(s.buffer()).await?;
+            }
+            let lines = engine_webgpu::state_differences(&staged[0].ab_words(), &staged[1].ab_words(), 64);
+            Ok(lines.into_iter().map(JsValue::from).collect::<js_sys::Array>().into())
+        }))
     }
 }
