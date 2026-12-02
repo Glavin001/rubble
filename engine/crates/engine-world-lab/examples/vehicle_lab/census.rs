@@ -450,3 +450,58 @@ pub(super) fn tri_span_diag(s: &ExplicitBeams, pos: &[Vec<glam::Vec3>], beams: &
         }
     }
 }
+
+/// Measurement (FK_DEBUG=1): each car's collision triangles more than 15.9 m across (the hoisted
+/// list's giant mark, fhGiant), of them those with no kill beam (the generator's rule), its longest
+/// triangle (m); then each giant triangle's box and the other cars' nodes within it grown by 0.5 m
+/// (the pairs a kept list would hold for it).
+pub(super) fn giant_census(s: &ExplicitBeams, all: &[Vec<glam::Vec3>]) {
+    if !std::env::var("FK_DEBUG").is_ok_and(|v| v != "0") {
+        return;
+    }
+    let tri_box = |p: &[glam::Vec3], nodes: [u32; 3]| {
+        let q = nodes.map(|i| p.get(i as usize).copied().unwrap_or_default());
+        (q[0].min(q[1]).min(q[2]), q[0].max(q[1]).max(q[2]))
+    };
+    let g: Vec<String> = all
+        .iter()
+        .map(|p| {
+            let (mut n, mut never, mut longest) = (0, 0, 0.0f32);
+            for (t, tri) in s.triangles.iter().enumerate() {
+                let (lo, hi) = tri_box(p, tri.nodes);
+                let ext = (hi - lo).max_element();
+                longest = longest.max(ext);
+                if ext > 15.9 {
+                    n += 1;
+                    never += usize::from(s.tri_breaks.get(t).is_none_or(|k| k.iter().all(|&b| b == u32::MAX)));
+                }
+            }
+            format!("{n}/{never}/{longest:.0}")
+        })
+        .collect();
+    println!("   giant triangles (over 15.9 m / with no kill beam / longest m): {}", g.join(" "));
+    for (v, p) in all.iter().enumerate() {
+        for (t, tri) in s.triangles.iter().enumerate() {
+            let (lo, hi) = tri_box(p, tri.nodes);
+            if (hi - lo).max_element() <= 15.9 {
+                continue;
+            }
+            let (glo, ghi) = (lo - glam::Vec3::splat(0.5), hi + glam::Vec3::splat(0.5));
+            let near: usize = all.iter().enumerate().filter(|(u, _)| *u != v).map(|(_, o)| o.iter().filter(|n| n.cmpge(glo).all() && n.cmple(ghi).all()).count()).sum();
+            let kill = s.tri_breaks.get(t).map(|k| k.iter().filter(|&&b| b != u32::MAX).count()).unwrap_or(0);
+            println!("     giant car {v} tri {t}: box {:.1}x{:.1}x{:.1} m, kill beams {kill}, other cars' nodes in it {near}", hi.x - lo.x, hi.y - lo.y, hi.z - lo.z);
+        }
+    }
+}
+
+/// Every car's box diagonal (m), joined by spaces.
+pub(super) fn box_diagonals(all: &[Vec<glam::Vec3>]) -> String {
+    let d: Vec<String> = all
+        .iter()
+        .map(|p| {
+            let (lo, hi) = p.iter().fold((glam::Vec3::splat(f32::MAX), glam::Vec3::splat(f32::MIN)), |(a, b), q| (a.min(*q), b.max(*q)));
+            format!("{:.1}", (hi - lo).length())
+        })
+        .collect();
+    d.join(" ")
+}
