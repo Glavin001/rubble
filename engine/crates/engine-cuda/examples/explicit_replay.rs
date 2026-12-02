@@ -13,7 +13,8 @@
 //!
 //! Switches (vehicle_lab's `--ab-switch` names): `perf=MASK` (the planner's perf flags
 //! with MASK set or cleared), `groupsplit` (the split group path and self split),
-//! `selfsplit`, `surffast` (a fleet with surface contact on the fast schedules, its pass
+//! `selfsplit`, `solo` and `solo_unsplit` (lone vehicles on the solo frame; the second with
+//! the split paths off on both halves), `surffast` (a fleet with surface contact on the fast schedules, its pass
 //! as pipelines), `vvwide` (vehicle contact's frames without a group on the wide passes),
 //! `vv` (a measurement, not bit for bit: vehicle contact on against off), `widelist` (the wide passes with their reused pair list), `fused` (its
 //! fused aux pass), `wide` (the wide passes); this host's own `devindirect` (indirect
@@ -505,6 +506,15 @@ fn apply_switch(x: &mut CudaExplicitBeams, switch: &str, perf0: u32, perf2: u32,
             x.set_self_split(on);
             x.set_group_split(on);
         }
+        // Lone vehicles on the solo frame on unsplit contact frames (solo_singletons.rs);
+        // `solo_unsplit`: with the split paths off on both halves, so that a fixture
+        // of the lab's split path takes the unsplit path the switch acts on.
+        "solo" => x.planner_mut().set_solo_singletons(on),
+        "solo_unsplit" => {
+            x.set_group_split(false);
+            x.set_self_split(false);
+            x.planner_mut().set_solo_singletons(on);
+        }
         // The host's own: indirect launches' counts read on the GPU, or read back.
         "devindirect" => x.set_device_indirect(on),
         // The coupling's count records (plan::coupling::W_CPL_REC; lossless): off, every
@@ -519,7 +529,7 @@ fn apply_switch(x: &mut CudaExplicitBeams, switch: &str, perf0: u32, perf2: u32,
         "cplon" => {
             x.set_coupling_on(on)?;
         }
-        other => anyhow::bail!("switch {other} is not on this host (perf=MASK, perf2=MASK, keeppile, hoist, groupsplit, selfsplit, surffast, vvwide, vv, widelist, widelistu, wnl, wl, fused, wide, coupledwide, worldsched, labsched, devindirect, cplrec, cplon)"),
+        other => anyhow::bail!("switch {other} is not on this host (perf=MASK, perf2=MASK, keeppile, hoist, groupsplit, selfsplit, surffast, vvwide, vv, widelist, widelistu, wnl, wl, fused, wide, coupledwide, worldsched, labsched, solo, solo_unsplit, devindirect, cplrec, cplon)"),
     }
     Ok(())
 }

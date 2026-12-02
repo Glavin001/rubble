@@ -3,9 +3,9 @@
 # They may shrink (check.py --shrink lowers the numbers), not grow: split a
 # file instead, or raise its line in the same change, where review sees it.
 crates/engine-cuda/src/explicit.rs 1092
-crates/engine-cuda/src/lib.rs 1073
-crates/engine-exec/src/explicit_plan.rs 3890
-crates/engine-exec/src/explicit_plan/schedule.rs 1388
+crates/engine-cuda/src/lib.rs 1055
+crates/engine-exec/src/explicit_plan.rs 3888
+crates/engine-exec/src/explicit_plan/schedule.rs 1393
 crates/engine-exec/src/rigid_plan.rs 2269
 crates/engine-ffi/src/controls.rs 1188
 crates/engine-ffi/src/lib.rs 3650
@@ -58,7 +58,7 @@ crates/engine-vehiclegen/src/parts.rs 1381
 crates/engine-vehiclegen/src/solid.rs 1707
 crates/engine-webgpu/src/bin/explicit_beams_scaling.rs 2193
 crates/engine-webgpu/src/bin/soft_calibrate.rs 1064
-crates/engine-webgpu/src/explicit_beams_gpu.rs 5082
+crates/engine-webgpu/src/explicit_beams_gpu.rs 5085
 crates/engine-webgpu/src/gpu.rs 5004
 crates/engine-webgpu/src/gpu_tests.rs 5313
 crates/engine-webgpu/src/lib.rs 1324

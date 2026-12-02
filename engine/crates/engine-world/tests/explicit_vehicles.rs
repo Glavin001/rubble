@@ -818,6 +818,17 @@ fn the_group_split_with_the_coupling_is_bit_exact() {
             x.set_group_split(false);
             x.set_group_split_tests(true);
             let mut words = x.state_words();
+            // The plan's mark of how it stepped each vehicle (VV_FLAGS.y, record 4 of 6):
+            // the unsplit frames step vehicles in a frame with no pair on the solo frame
+            // (0; solo singletons, on by default), the split path as groups of one (1).
+            let base = x.vv_record_words().start;
+            for (name, v) in &mut words {
+                if *name == "misc" {
+                    for k in 0..x.vehicle_count() {
+                        v[base + (k * 6 + 4) * 4 + 1] = 0;
+                    }
+                }
+            }
             words.extend(x.coupling_words());
             // The candidate list's state (each node's list as the last step left it).
             let stats = x.coupling_list_stats();

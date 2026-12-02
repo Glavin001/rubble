@@ -207,6 +207,14 @@ impl MetalExplicitBeams {
         self.timing.take().map(|(_, t)| t).unwrap_or_default()
     }
 
+    /// Lone vehicles run on the solo frame instead of as contact groups of one
+    /// (`engine_exec::explicit_plan::FramePlanner::set_solo_singletons`; this host runs the
+    /// contact path unsplit). The same results bit for bit; on by default
+    /// (`RUBBLE_SOLO_SINGLETONS=0` turns it off).
+    pub fn set_solo_singletons(&mut self, on: bool) {
+        self.planner.set_solo_singletons(on);
+    }
+
     /// Submit one frame of `steps` steps (the plan's commands). Does not wait.
     pub fn frame(&mut self, steps: u32) {
         if self.layout.spans.is_empty() || steps == 0 {
@@ -226,7 +234,9 @@ impl MetalExplicitBeams {
         let labels = crate::profile::labels_enabled();
         let slot = self.ring;
         self.ring = (self.ring + 1) % PARAM_RING;
-        let bytes = self.planner.write_params(steps);
+        let mut bytes = self.planner.write_params(steps);
+        // This host runs the contact path unsplit: lone vehicles run solo (on by default).
+        self.planner.mark_solo_singletons(&mut bytes, steps);
         write(&self.params[slot], 0, &bytes);
         let cmds = self.planner.commands(steps, true);
         let cb = self.queue.new_command_buffer().to_owned();

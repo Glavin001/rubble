@@ -2889,6 +2889,14 @@ impl ExplicitBeamsGpu {
         self.planner.set_perf_flags(flags);
     }
 
+    /// Lone vehicles run on the solo frame instead of as contact groups of one on frames
+    /// that run the contact path unsplit ([`plan::FramePlanner::set_solo_singletons`]; the
+    /// split paths keep groups of one). The same results bit for bit; on by default
+    /// (`RUBBLE_SOLO_SINGLETONS=0` turns it off). Applies from the next frame.
+    pub fn set_solo_singletons(&mut self, on: bool) {
+        self.planner.set_solo_singletons(on);
+    }
+
     /// Raycast wheels that also meet the rigid proxies and push back on them
     /// (`engine_softbody::explicit_drive::DriveConfig::see_bodies`; the World's
     /// `wheels_hit_bodies`) for every vehicle with wheels, from the next frame. Off, every

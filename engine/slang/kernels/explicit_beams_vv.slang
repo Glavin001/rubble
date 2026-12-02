@@ -249,6 +249,16 @@ void explicit_beams_vv_bounds(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThread
 // (words 0..2), else the frame with the groups over vehicles + groups (words 4..6);
 // and every group again for the larger groups' module (words 12..14) when one has
 // more than VV_PART members (`big`), else none.
+// gP.vvOn bit (engine_exec::explicit_plan VV_ON_SOLO_ONES), set only on frames that run
+// the contact path unsplit: in a frame with no pair at all every vehicle stays solo (the
+// solo frame steps them) instead of becoming a group of one. The same step bit for bit;
+// on the unsplit path the solo frame is the cheaper kernel for them. A frame with a pair
+// keeps every vehicle in a group (lone ones as groups of one): there the solo frame would
+// be a second dispatch beside the groups' frame, and the two run one after the other
+// (CUDA: 18-20 % slower). The split group path never sets it (its members' module has no
+// solo step).
+static const uint VV_SOLO_ONES = 8u;
+
 void vvArgs(uint nv, uint groups, uint multi, bool big, bool larger, bool alone)
 {
     gArgs[12] = big ? groups : 0u;
@@ -468,10 +478,13 @@ void explicit_beams_vv_group(uint3 lid : SV_GroupThreadID)
     // holds that step alone (explicit_beams_split_member; kernel-compile-time.md). A group
     // past VV_MAX_GROUP members is reported below; its vehicles run alone in the contact
     // module, and are not stepped that frame on the split group path.
+    // (VV_SOLO_ONES with no pair: no vehicle is a member, so the frame has no group and
+    // the solo frame steps every vehicle, as without vehicle contact.)
+    bool soloOnes = (gP.vvOn & VV_SOLO_ONES) != 0u && pairs == 0u;
     for (uint v = lane, vStop = EB_END(126, v, nv, 256u); v < vStop; v += 256u)
     {
         gAcc[gP.vvLabel + v].store(int(v));
-        gMisc[vvRec(v, VV_FLAGS)].y = 1u;
+        gMisc[vvRec(v, VV_FLAGS)].y = soloOnes ? 0u : 1u;
     }
     sync();
     // The pairs by vehicle (the owners' state by vehicle reads its partners from them).

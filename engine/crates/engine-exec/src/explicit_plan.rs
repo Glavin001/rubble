@@ -38,6 +38,7 @@ mod edge;
 mod keep_pile;
 pub use keep_pile::{fleet_pile_words, hoist_acc_words, pad_hoist_acc};
 mod contact_error;
+pub mod solo_singletons;
 mod carried;
 pub use carried::{carried2_in, carried2_out, carried_in, carried_out, CARRIED2_WORD, CARRIED_FLAGS, CARRIED_WORD, PERF2_ALL, PERF2_FLEET_HOIST, PERF2_FLEET_KEEP_PILE, PERF_OFFSETS_BY_TRI};
 pub use contact_error::contact_error;
@@ -2908,6 +2909,7 @@ pub struct FramePlanner {
     levels_once_offsets: bool, // (PERF_LEVELS_ONCE_OFFSETS: outside the words)
     /// Continuous contact (the split path's members in two halves) and its response ([`continuous::CcMode`]).
     pub continuous: continuous::CcMode,
+    solo_singletons: bool, // solo_singletons.rs
 }
 
 impl FramePlanner {
@@ -2939,6 +2941,7 @@ impl FramePlanner {
             coupled_wide: perf_bits::coupled_wide_default(),
             levels_once_offsets: perf_flags_default() & PERF_LEVELS_ONCE_OFFSETS != 0,
             continuous: Default::default(),
+            solo_singletons: solo_singletons::solo_singletons_default(),
         }
     }
 
