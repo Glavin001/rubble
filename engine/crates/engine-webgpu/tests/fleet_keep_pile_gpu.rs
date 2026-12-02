@@ -70,7 +70,7 @@ fn pile(text: &str) -> Vec<ExplicitBeams> {
 /// (`ExplicitBeamsGpu::take_fleet_keep_stats`: builds, reused passes, pairs kept, passes on
 /// the front's own path, ...), summed over the frames.
 fn keep_pile_matches(fleet: Vec<ExplicitBeams>, frames: u32, steps: u32, self_split: bool) -> Option<([u32; 3], [[u64; 10]; 2])> {
-    use engine_exec::explicit_plan::{PERF2_FLEET_KEEP_PILE, PERF_FLEET_KEEP};
+    use engine_exec::explicit_plan::{PERF2_FLEET_HOIST, PERF2_FLEET_KEEP_PILE, PERF_FLEET_KEEP};
     let (_, device, queue) = default_device().ok()?;
     let mut gpu = ExplicitBeamsGpu::new(&device, &queue, &fleet);
     gpu.set_vehicle_contact(true);
@@ -78,7 +78,9 @@ fn keep_pile_matches(fleet: Vec<ExplicitBeams>, frames: u32, steps: u32, self_sp
     gpu.set_group_split(true);
     gpu.set_self_split(self_split);
     gpu.set_perf_flags(gpu.perf_flags() | PERF_FLEET_KEEP);
-    let flags2 = gpu.perf_flags2();
+    // (PERF2_FLEET_HOIST off: it covers piles as this switch does, so with it on both halves
+    // would keep their lists alike; fleet_hoist_gpu is its own test.)
+    let flags2 = gpu.perf_flags2() & !PERF2_FLEET_HOIST;
     let mask = PERF2_FLEET_KEEP_PILE;
     let (mut grouped, mut largest, mut hits) = (0u32, 0u32, 0u32);
     let mut kept = [[0u64; 10]; 2];
