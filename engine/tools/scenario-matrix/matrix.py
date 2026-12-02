@@ -146,6 +146,10 @@ def derby(n):
 GOAL = (
     [(f"apart{n}", n, apart(n), [], 1.0, f"{n} cars driving apart on flat ground (scaling, no contact)")
      for n in (1, 2, 4, 8, 16, 20, 32)]
+    # The cars' own step alone (docs/measurements/own-step-scaling.md): the apart rows with
+    # surface contact off, n identical generated sedans 8 m apart, never touching.
+    + [(f"own{n}", n, dict(apart(n), surface=False), [], 1.0, f"{n} cars driving apart, surface off (own-step scaling)")
+       for n in (1, 2, 4, 8, 16, 32)]
     + [(f"clash{n}", n, clash(n), [], 0.7, f"{n // 2} head-on pairs at 50 km/h each, all mid-crush at once (scaling, in contact)")
        for n in (2, 4, 8, 16, 20, 32)]
     + [(f"mountain20_t{t}", 20, mountain(20), [], float(t), f"20 cars down the mountain's ledges, t = {t} s")
