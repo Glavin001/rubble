@@ -55,6 +55,9 @@ const LOCKED = opt('--locked', null)?.split(',').map(Number) ?? null;
 // --eval FILE: an expression (a promise is awaited) evaluated once the page is ready, before
 // anything is measured; its JSON result is printed and saved as summary.json `eval`.
 const EVAL = opt('--eval', null);
+// --planLog: the rigid plan's per-step inputs and choices (profiler planLog), saved in
+// peaklog.json `planLog` with the counters each poll brought back (`counts`).
+const PLAN_LOG = args.includes('--planLog');
 const CHROME = process.env.CHROME || (process.platform === 'darwin'
   ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'google-chrome');
 mkdirSync(OUT, { recursive: true });
@@ -177,6 +180,7 @@ if (raf.visibility !== 'visible' || raf.hz < (args.includes('--peak') ? 5 : 30))
 
 const PEAK = args.includes('--peak');
 if (args.includes('--labels')) await evaluate('window.__rubbleProfiler.setDebugLabels(true)');
+if (PLAN_LOG) console.log(`  rigid plan log: ${await evaluate('window.__rubbleProfiler.planLog(true)')}`);
 let evalResult = null;
 if (EVAL) {
   evalResult = await evaluate(readFileSync(resolve(EVAL), 'utf8'));
@@ -234,7 +238,8 @@ const summary = await evaluate('window.__rubbleProfiler.summary()');
 const runConfig = await evaluate('(() => { try { return JSON.parse(window.__world?.runConfig?.() ?? "null"); } catch { return null; } })()').catch(() => null);
 const pipeLog = await evaluate('window.__pipeLog ?? null').catch(() => null);
 const loadTimes = await evaluate('window.__loadTimes ?? null').catch(() => null);
-if (PEAK) writeFileSync(join(OUT, 'peaklog.json'), JSON.stringify({ ...(await evaluate('window.__rubbleProfiler.recording()')), pipeLog, runConfig, stepsBefore, locked, readyS, loadTimes }));
+const planLog = PLAN_LOG ? await evaluate('window.__rubbleProfiler.planLogDrain()') : null;
+if (PEAK) writeFileSync(join(OUT, 'peaklog.json'), JSON.stringify({ ...(await evaluate('window.__rubbleProfiler.recording()')), pipeLog, runConfig, stepsBefore, locked, readyS, loadTimes, planLog }));
 await evaluate('window.__rubbleProfiler.stop()');
 let replay = null;
 if (REPLAY > 0) {

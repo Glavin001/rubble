@@ -2882,7 +2882,7 @@ impl WgpuSim {
             .then(web_time::Instant::now);
         let modes = self.step_modes();
         let inputs = self.step_inputs();
-        let cmds = rigid_plan::encode_step(&modes, &inputs, reuse_manifolds, !read);
+        let cmds = rigid_plan::encode_step(&modes, &inputs, reuse_manifolds, !read); plan_log::record(&modes, &inputs, self.counted_steps);
         // A step that kept the resting table leaves it valid for the next.
         self.rest_stale = reuse_manifolds || !rigid_plan::awake_broadphase(&modes, &inputs);
         if let Some(t) = prof {
@@ -4924,6 +4924,7 @@ impl VehicleBackend for WgpuSim {
 mod host_state;
 #[path = "gpu_warm.rs"]
 mod warm;
+#[path = "gpu_plan_log.rs"] pub mod plan_log;
 #[path = "gpu_terrain.rs"]
 mod terrain;
 pub use terrain::TerrainStepReport;

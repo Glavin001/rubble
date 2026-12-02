@@ -37,7 +37,7 @@ export function attachProfiler(getWorld, opts = {}) {
   // and per display frame, so a run can report its peak, not only its median
   // (tools/webgpu-profile/peak-gate.sh). `t` is seconds since start().
   const LOG_CAP = 200000;
-  let log = { steps: [], frames: [], calls: [], t0: 0 }, logT0 = 0;
+  let log = { steps: [], frames: [], calls: [], counts: [], t0: 0 }, logT0 = 0;
 
   // Every rAF callback timed; callbacks of one display frame share its timestamp.
   window.requestAnimationFrame = (cb) => rafNative((now) => {
@@ -75,6 +75,8 @@ export function attachProfiler(getWorld, opts = {}) {
     w.poll = () => {
       const f = poll();
       if (on) { try { for (const t of f.gpuTimes() || []) gpuPending.push(t); } catch {} }
+      // (The step counters each poll brought back: [last step, awake, contacts, colours].)
+      if (on && !f.empty && log.counts.length < LOG_CAP) { try { const c = f.counters(); if (c) log.counts.push([f.lastStep, c.awake, c.contacts, c.colors]); } catch {} }
       return f;
     };
   }
@@ -123,7 +125,7 @@ export function attachProfiler(getWorld, opts = {}) {
     get on() { return on; },
     get frames() { return frames; },
     /** Start or stop recording; `withMeasures` also emits performance.measure per host span (traces). */
-    start(withMeasures = false) { watchWorld(); measures = withMeasures; setHostProfile(true, measures); on = true; frames.length = 0; hostSpans(); logT0 = performance.now(); log = { steps: [], frames: [], calls: [], t0: logT0 }; },
+    start(withMeasures = false) { watchWorld(); measures = withMeasures; setHostProfile(true, measures); on = true; frames.length = 0; hostSpans(); logT0 = performance.now(); log = { steps: [], frames: [], calls: [], counts: [], t0: logT0 }; },
     /**
      * Every timed step and frame since start(): `{ t0, steps: [{t, step, ms, seg}],
      * frames: [{t, js, spans, dt, n}], calls: [[step, t (ms since t0), host ms]] }`
@@ -195,6 +197,12 @@ export function attachProfiler(getWorld, opts = {}) {
         for (const cb of q) window.requestAnimationFrame(cb);
       }
     },
+    /**
+     * Measurement: log per step the counters the rigid plan planned from and what it chose
+     * (`setRigidPlanLog`); `planLogDrain()` returns the rows (`rigidPlanLog`).
+     */
+    async planLog(on) { const wasm = await wasmExports(); wasm.setRigidPlanLog?.(on); return !!wasm.setRigidPlanLog; },
+    async planLogDrain() { const wasm = await wasmExports(); return JSON.parse(wasm.rigidPlanLog?.() ?? '[]'); },
     /** Name the step's GPU work after the plan (debug groups `phase/kernel`, for GPU traces). */
     setDebugLabels(v) { getWorld?.()?.setDebugLabels(v); },
     setGpuTiming(mode) { getWorld?.()?.setGpuTiming(mode); },

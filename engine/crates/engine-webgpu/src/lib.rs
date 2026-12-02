@@ -85,7 +85,7 @@ pub use features::{
     RestingContacts, SimOptions, WarmHash,
 };
 #[cfg(feature = "gpu")]
-pub use gpu::creation_errors;
+pub use gpu::{creation_errors, plan_log};
 /// The explicit kernels' loop-cap error (every target writes the flag): see
 /// `engine_exec::explicit_plan::EXPLICIT_LOOP_CAP`.
 pub use engine_exec::explicit_plan::{explicit_loop_cap_hit, loop_budget_override};

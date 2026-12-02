@@ -38,6 +38,20 @@ pub fn set_host_profile(on: bool, measures: bool) {
     engine_webgpu::host_profile::set_enabled(on);
 }
 
+/// Measurement: log, per step, the counters the rigid plan planned from and what it chose
+/// (`engine_webgpu::plan_log`); turning it on or off clears the log.
+#[wasm_bindgen(js_name = setRigidPlanLog)]
+pub fn set_rigid_plan_log(on: bool) {
+    engine_webgpu::plan_log::set_enabled(on);
+}
+
+/// The rigid plan log's rows since the last call, as JSON `[[step, awake, contacts, colours,
+/// countedSteps, loop, colourHeadroom, roundHeadroom], ...]`.
+#[wasm_bindgen(js_name = rigidPlanLog)]
+pub fn rigid_plan_log() -> String {
+    serde_json::to_string(&engine_webgpu::plan_log::drain()).unwrap_or_default()
+}
+
 /// The spans since the last call, as JSON `[{n, s, d, y}]` (name, start ms, ms, GPU-wait
 /// suspensions inside it).
 #[wasm_bindgen(js_name = hostSpans)]
