@@ -453,6 +453,7 @@ float4 cplFastSide(uint v, uint k, float3 vel, float4 n4)
 bool surfProxyFast(uint v, uint k, out float3 vb);
 
 bool cplListOn();
+uint cplRecAt(uint gi);
 
 // Vehicle v's static shape rule against an infinite-mass proxy takes its own surface
 // (jbeam-semantics-spec.md §37.1: on the BeamNG profile the node pass's ground, boxes and
@@ -467,7 +468,7 @@ float3 cplStaticContactV(float3 f, float3 u, float mass, float3 n, uint v, float
 {
     return contactForce(f, u, mass, n, surfaceV(boxSurface(), v), 0.0, friction);
 }
-float3 cplContacts(uint v, uint local, float3 x, float3 f, float3 vel, float mass, float friction)
+float3 cplContacts(uint v, uint local, float3 x, float3 f, float3 vel, float mass, float friction, uint rb, uint rn)
 {
     // With the candidate list (cplList*, lossless) the node's listed shapes (the count pass
     // this step left it valid; every shape when it keeps none), else every shape of its
@@ -487,8 +488,12 @@ float3 cplContacts(uint v, uint local, float3 x, float3 f, float3 vel, float mas
     uint2 gr = cplGsRange(v);
     uint k0 = 0u;
     uint k1 = hdr.y;
+    // This step's count record at rb (cplRecAt), its word 0 rn (read by the caller at the
+    // node's start, its latency under the beams' sum): exactly the shapes the node is
+    // inside, their directions; taken once (word 0 cleared).
+    if (rn != 0u) gNext[rb] = 0u;
     uint2 gn = cplGsNodes(v);
-    if (local < gn.y)
+    if (rn == 0u && local < gn.y)
     {
         uint r = gsCpl[CPL_GS_NODE + gn.x + local];
         if (r == CPL_NONE) return f;
@@ -497,16 +502,27 @@ float3 cplContacts(uint v, uint local, float3 x, float3 f, float3 vel, float mas
     }
     bool cull = listed || cplCullOn();
     uint nl = cplListNode(gStatic[v * 4u].x + local);
-    bool every = !listed || (gNext[nl + 4u] & 0xFFFFu) == CPL_LIST_ALL;
-    uint count = every ? k1 : CPL_LIST_CAP;
+    bool every = rn == 0u && (!listed || (gNext[nl + 4u] & 0xFFFFu) == CPL_LIST_ALL);
+    uint count = rn != 0u ? rn - 1u : (every ? k1 : CPL_LIST_CAP);
     for (uint e = every ? k0 : 0u, eStop = EB_END(464, e, count, 1u); e < eStop; e++)
     {
-        uint k = every ? e : ((gNext[nl + 4u + (e >> 1)] >> (16u * (e & 1u))) & 0xFFFFu);
-        if (k >= k1) break;
-        if (k < k0) continue;
-        if (!cplMay(v, k, x, cull, gr)) continue;
-        float4 n4 = cplFace(v, k, x);
-        if (n4.w == 0.0) continue;
+        uint k;
+        float4 n4;
+        if (rn != 0u)
+        {
+            uint a = rb + 1u + 4u * e;
+            k = gNext[a];
+            n4 = float4(asfloat(uint3(gNext[a + 1u], gNext[a + 2u], gNext[a + 3u])), 1.0);
+        }
+        else
+        {
+            k = every ? e : ((gNext[nl + 4u + (e >> 1)] >> (16u * (e & 1u))) & 0xFFFFu);
+            if (k >= k1) break;
+            if (k < k0) continue;
+            if (!cplMay(v, k, x, cull, gr)) continue;
+            n4 = cplFace(v, k, x);
+            if (n4.w == 0.0) continue;
+        }
         if (fastSide) n4 = cplFastSide(v, k, vel, n4);
         uint at = cplShape(v, k);
         uint j = gMisc[at].y;

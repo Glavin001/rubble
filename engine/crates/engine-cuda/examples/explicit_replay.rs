@@ -356,7 +356,15 @@ fn replay_switches(x: &mut CudaExplicitBeams) -> anyhow::Result<()> {
             "group_split" => x.set_group_split(on),
             "self_split" => x.set_self_split(on),
             "wide_fused" => x.set_wide_fused(on),
-            other => anyhow::bail!("RUBBLE_REPLAY_SWITCHES: {other} (group_split, self_split, wide_fused)"),
+            "wide_list" => x.set_wide_list(on),
+            // A coupled car's frame kind as the World chooses it (the switch coupledwide's on half).
+            "coupled_wide" => {
+                let wide = x.layout().wide_default;
+                x.planner_mut().set_coupled_wide(on);
+                x.set_wide(on && wide);
+                x.planner_mut().set_coupling(true);
+            }
+            other => anyhow::bail!("RUBBLE_REPLAY_SWITCHES: {other} (group_split, self_split, wide_fused, wide_list, coupled_wide)"),
         }
     }
     println!("replay switches {list} (both halves, before the A/B's switch)");
@@ -499,7 +507,19 @@ fn apply_switch(x: &mut CudaExplicitBeams, switch: &str, perf0: u32, perf2: u32,
         }
         // The host's own: indirect launches' counts read on the GPU, or read back.
         "devindirect" => x.set_device_indirect(on),
-        other => anyhow::bail!("switch {other} is not on this host (perf=MASK, perf2=MASK, keeppile, hoist, groupsplit, selfsplit, surffast, vvwide, vv, widelist, widelistu, wnl, wl, fused, wide, coupledwide, worldsched, labsched, devindirect)"),
+        // The coupling's count records (plan::coupling::W_CPL_REC; lossless): off, every
+        // node phase tests its shapes itself.
+        "cplrec" => {
+            let w = plan::coupling::W_CPL_REC;
+            let base = x.layout().words[w];
+            x.planner_mut().words[w] = if on { base } else { 0 };
+        }
+        // Measurement (time only: the halves differ by design): the coupling on against off
+        // (off: no proxy contacts, no count; what the proxies cost a frame).
+        "cplon" => {
+            x.set_coupling_on(on)?;
+        }
+        other => anyhow::bail!("switch {other} is not on this host (perf=MASK, perf2=MASK, keeppile, hoist, groupsplit, selfsplit, surffast, vvwide, vv, widelist, widelistu, wnl, wl, fused, wide, coupledwide, worldsched, labsched, devindirect, cplrec, cplon)"),
     }
     Ok(())
 }

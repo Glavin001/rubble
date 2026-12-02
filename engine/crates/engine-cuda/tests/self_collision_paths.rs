@@ -127,12 +127,64 @@ fn frame_kernel_and_wide_passes_with_and_without_the_list_agree() {
     assert!(hit_frames > 0 && negative_at_start > 0, "the panels never met: the case is not tested");
 }
 
+/// The coupled paths of `car` against the proxies `set` over `frames` frames, each from one
+/// state: the frame kernel without the count's records (the reference) against the frame
+/// kernel and the wide passes with them, and the fused wide passes without. Frames ending
+/// with a proxy body moving.
+fn coupled_paths_agree(
+    car: &ExplicitBeams,
+    set: &engine_softbody::explicit_rigid::ProxySet,
+    cap: engine_exec::explicit_plan::CouplingCapacity,
+    frames: u32,
+) -> u32 {
+    let mut g = CudaExplicitBeams::with_coupling(std::slice::from_ref(car), Some(cap)).expect("CUDA");
+    g.set_vehicle_contact(false);
+    g.write_proxies(0, &set).unwrap();
+    g.set_coupling_on(true).unwrap();
+    let w_rec = engine_exec::explicit_plan::coupling::W_CPL_REC;
+    let rec_base = g.layout().words[w_rec];
+    assert_ne!(rec_base, 0, "a fleet with coupling room has the count's records");
+    let mut moving = 0u32;
+    for f in 0..frames {
+        let snap = g.snapshot().unwrap();
+        let mut ends = Vec::new();
+        for (label, wide, list, fused, rec) in [
+            ("coupled, frame kernel, no records", false, false, false, false),
+            ("coupled, frame kernel", false, false, false, true),
+            ("coupled, wide, no list", true, false, false, true),
+            ("coupled, wide, list", true, true, false, true),
+            ("coupled, wide, list, fused", true, true, true, true),
+            ("coupled, wide, list, fused, no records", true, true, true, false),
+        ] {
+            g.restore(&snap).unwrap();
+            assert_eq!(g.set_wide(wide), wide, "{label}: the wide passes not taken");
+            g.set_wide_list(list);
+            g.set_self_split(false);
+            g.set_wide_fused(fused);
+            g.planner_mut().words[w_rec] = if rec { rec_base } else { 0 };
+            g.frame(34).unwrap();
+            ends.push((label, coupled_state(&mut g)));
+        }
+        for (label, w) in &ends[1..] {
+            if let Some(d) = first_diff(&ends[0].1, w) {
+                panic!("frame {f}: {label} differs from the coupled frame kernel: {d}");
+            }
+        }
+        let mut now = set.clone();
+        g.read_proxies(0, &mut now).unwrap();
+        moving += u32::from(now.bodies.iter().any(|b| b.vel.length() > 1e-4));
+    }
+    moving
+}
+
 /// The same sedan coupled to a rigid box (a proxy) in its path before the wall: the frame
 /// kernel against the wide passes with the coupling on (coupled-wide.md). The wide passes
 /// run the coupling in their aux pass (coupleStep, driveStep before each step's
 /// wide_nodes; the coupling's end after the last step) and the proxies' contacts in
 /// wide_nodes; fused, steps 1..'s coupling on the step before's list kernel. Every state
 /// word the same (the proxies' bodies and sums among them), frame by frame from one state.
+/// The reference runs without the count's records (coupling::W_CPL_REC 0: each node phase
+/// tests its shapes itself); every other path with them, and the fused one without too.
 #[test]
 fn coupled_frame_kernel_and_wide_passes_agree() {
     use engine_exec::explicit_plan::CouplingCapacity;
@@ -165,40 +217,52 @@ fn coupled_frame_kernel_and_wide_passes_agree() {
         frozen: false,
     };
     set.begin_window();
-    let cap = CouplingCapacity { bodies: 4, shapes: 8, planes: 64 };
-    let mut g = CudaExplicitBeams::with_coupling(std::slice::from_ref(&car), Some(cap)).expect("CUDA");
-    g.set_vehicle_contact(false);
-    g.write_proxies(0, &set).unwrap();
-    g.set_coupling_on(true).unwrap();
-    let mut moving = 0u32;
-    for f in 0..40u32 {
-        let snap = g.snapshot().unwrap();
-        let mut ends = Vec::new();
-        for (label, wide, list, fused) in [
-            ("coupled, frame kernel", false, false, false),
-            ("coupled, wide, no list", true, false, false),
-            ("coupled, wide, list", true, true, false),
-            ("coupled, wide, list, fused", true, true, true),
-        ] {
-            g.restore(&snap).unwrap();
-            assert_eq!(g.set_wide(wide), wide, "{label}: the wide passes not taken");
-            g.set_wide_list(list);
-            g.set_self_split(false);
-            g.set_wide_fused(fused);
-            g.frame(34).unwrap();
-            ends.push((label, coupled_state(&mut g)));
-        }
-        for (label, w) in &ends[1..] {
-            if let Some(d) = first_diff(&ends[0].1, w) {
-                panic!("frame {f}: {label} differs from the coupled frame kernel: {d}");
-            }
-        }
-        let mut now = set.clone();
-        g.read_proxies(0, &mut now).unwrap();
-        moving += u32::from(now.bodies[0].vel.length() > 1e-4);
-    }
-    eprintln!("40 coupled frames bit for bit on the four paths; frames ending with the box moving {moving}");
+    let moving = coupled_paths_agree(&car, &set, CouplingCapacity { bodies: 4, shapes: 8, planes: 64 }, 40);
+    eprintln!("40 coupled frames bit for bit on the six paths (with and without the count's records); frames ending with the box moving {moving}");
     assert!(moving > 0, "the box was never hit: the coupling is not tested");
+}
+
+/// The ring's peak, in small: the sedan with two slide nodes (the ETK's kind of car) into a
+/// wall of 12 overlapping rigid bricks (bodies of their own) before the static wall, so
+/// nodes sit inside one, two, three and more shapes at once (the count's records hold up
+/// to three; past that the node phase tests as before). The same six paths, bit for bit.
+#[test]
+fn coupled_slide_car_into_bricks_paths_agree() {
+    use engine_exec::explicit_plan::CouplingCapacity;
+    use engine_softbody::explicit_rigid::{ProxyGeom, ProxySet, ProxyShape, RigidProxy};
+    use glam::Quat;
+    if !gpu() {
+        return;
+    }
+    let car = with_slides(sedan_into_wall());
+    let front = car.nodes.iter().map(|n| (car.origin + n.pos).z).fold(f32::MIN, f32::max);
+    let (half, mass) = (Vec3::new(0.4, 0.2, 0.25), 40.0f32);
+    let inertia = Vec3::new(
+        mass / 3.0 * (half.y * half.y + half.z * half.z),
+        mass / 3.0 * (half.x * half.x + half.z * half.z),
+        mass / 3.0 * (half.x * half.x + half.y * half.y),
+    );
+    let mut set = ProxySet { bodies: Vec::new(), shapes: Vec::new(), frozen: false };
+    for i in 0..12u32 {
+        // 4 across, 3 high, each overlapping its neighbours by half a brick.
+        let (col, row) = ((i % 4) as f32, (i / 4) as f32);
+        set.bodies.push(RigidProxy {
+            body: 10 + i,
+            pos: Vec3::new(19.0 + 0.4 * col, 0.2 + 0.2 * row, front + 1.5 + 0.1 * (i % 2) as f32),
+            rot: Quat::from_rotation_y(0.1 * (i % 3) as f32),
+            vel: Vec3::ZERO,
+            ang_vel: Vec3::ZERO,
+            inv_mass: 1.0 / mass,
+            inv_inertia: Vec3::ONE / inertia,
+            share: 1.0,
+            count: 0,
+        });
+        set.shapes.push(ProxyShape::new(i, Vec3::ZERO, Quat::IDENTITY, ProxyGeom::Box { half }, 10 + i, None));
+    }
+    set.begin_window();
+    let moving = coupled_paths_agree(&car, &set, CouplingCapacity { bodies: 16, shapes: 16, planes: 64 }, 30);
+    eprintln!("30 frames of the slide car into 12 bricks bit for bit on the six paths; frames ending with a brick moving {moving}");
+    assert!(moving > 0, "no brick was hit: the coupling is not tested");
 }
 
 /// A lone coupled car with vehicle sleep (the ring page's `ring-sedan-sleep` row): the

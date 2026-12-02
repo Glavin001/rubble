@@ -211,7 +211,7 @@ pub const PARAM_LEVEL_COPIES: u32 = 4 * FLEET_LEVEL_MAX as u32 + 3;
 /// second ablation mask, 98 [`W_PERF_FLAGS`], 99–101 vehicle contact's own scratch
 /// ([`W_VV_SCRATCH`], [`W_VV_SCRATCH_OFF`], [`W_VV_TRI_PAIRS`]), 102–104 vehicle contact's
 /// state by owner vehicle ([`W_VV_FLEET`], [`W_VV_FLEET_NEXT`], [`W_VV_FLEET_BOX`])).
-pub const PARAM_WORDS: usize = 111;
+pub const PARAM_WORDS: usize = 112;
 pub use edge::{W_EDGE, W_OFFSET, W_SELF_RANGE};
 /// gBeams float4 per skin edge of edge contact's step scratch (its ends, outward normal
 /// and flags, its faces' opposite corners).
@@ -2470,8 +2470,7 @@ impl ExplicitUpload {
         } else {
             0
         };
-        // Vehicle contact's state by owner vehicle ([`W_VV_FLEET_NEXT`], [`W_VV_FLEET_BOX`];
-        // scratch, after every other region).
+        // Vehicle contact's state by owner vehicle ([`W_VV_FLEET_NEXT`], [`W_VV_FLEET_BOX`]).
         let vv_fleet_next = if nv > 1 {
             let at = next_len as u32;
             next_len += fleet_next_words(nv, vv_pair_cap as usize, total_tris);
@@ -2479,6 +2478,7 @@ impl ExplicitUpload {
         } else {
             0
         };
+        let cpl_rec = coupling::records_alloc(coupling.is_some(), total_nodes, &mut next_len);
         let vv_fleet_box = if nv > 1 {
             let at = beams.len() as u32;
             beams.extend(std::iter::repeat_n([0.0f32; 4], 4 * nv + total_nodes + 4 * FLEET_LEVEL_CACHE));
@@ -2717,7 +2717,7 @@ impl ExplicitUpload {
         words[W_VV_FLEET_NEXT] = vv_fleet_next;
         words[W_VV_FLEET_BOX] = vv_fleet_box;
         words[W_VV_ROOM] = vv_room(nv) as u32;
-        words[W_EDGE] = edge_base;
+        (words[W_EDGE], words[coupling::W_CPL_REC]) = (edge_base, cpl_rec);
         (words[W_OFFSET], words[W_SELF_RANGE], words[continuous::W_CC], words[continuous::W_CC + 1]) = (offset_base, self_range_base, cc_base, cc_counts);
         let total = [
             total_nodes as u32,
