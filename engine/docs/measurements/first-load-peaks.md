@@ -638,3 +638,49 @@ creation invalid.
 **Also found while waiting** (the harness): a load that does not start within its limit now
 reports the page's text and its last pipelines with their durations (`profile-webgpu.mjs`), so
 a stuck load says whether it was compiling.
+
+**Timeline** (local time, 2026-12-01; Chrome GPU-process dumps from `Crashpad/completed`):
+
+| Time | Ring run (f1d3, self split on) | Other GPU work just before |
+|---|---|---|
+| 22:46 | `ring-sedan-sleep` 1: clean (median 6.75, p90 7.18, max 8.36 ms) | none killed |
+| 22:49 | `ring-gen-sleep` 1: clean (7.38, 8.13, 10.48 ms) | `cars20_t7` replay: a host-side panic (no kernel) |
+| 22:58:27 | | `fast-check hoist`'s `cars2_side` replay killed at its 300 s limit |
+| 22:59:02 | `ring-sedan-sleep` 2: device lost at sim 10.98 s; GPU-process dump, `[Device] is lost` | |
+| 23:15:28 | | `fast-check hoist cars2_side` killed at its 600 s limit |
+| 23:15:55 | `ring-gen-sleep` 2: device lost at sim 6.83 s; GPU-process dump, `[Device] is lost` | |
+| 23:18–23:20 | (the owner's own Chrome: three GPU-process dumps, the watchdog during GPU init) | |
+| 23:27, 23:42 | runs 3: never finished loading | `side.fx --cars 2` replays (from 23:33, killed at 150 s) |
+| 23:58 | a re-run (this session): never started | |
+| 00:08 | | `levels_once_offsets_gpu` 12 min in `Device::poll`; the next job its whole 120 s limit; at 00:14 `explicit_loop_cap`'s first test did not finish: the GPU stays wedged until a reboot |
+
+**What now prevents a repeat.** A stale fixture fails on the host with the buffer and sizes
+named (`… buffer 0 is 52608 bytes, this fleet's is …: remake the fixture`) before anything of
+it reaches the GPU, so no replay of another layout can leave a runaway kernel. A schedule that
+creates a deferred module cold after the first step fails a debug build and invalidates a gate
+row. Neither can see a GPU already wedged by a kernel some earlier, killed process left: until
+there is a reliable idle signal (the utilisation counter is not one here), read the lock
+holders' logs before trusting a run that loses its device.
+
+**Runs still owed** (once the GPU is back; one scenario per lock hold, from `engine/`; frozen
+sites under `out/sites/`: `head-f1d3` the self split on at f1d300e01, `head-4060` off at
+4060a92af, `head-on` this branch with the default turned back on, `out/logs/self-split-on.patch`):
+
+```
+SITE=$PWD/../out/sites/head-4060 tools/webgpu-profile/peak-gate.sh --tag dl-off-sedan ring-sedan-sleep
+SITE=$PWD/../out/sites/head-4060 tools/webgpu-profile/peak-gate.sh --tag dl-off-gen ring-gen-sleep
+SITE=$PWD/../out/sites/head-on tools/webgpu-profile/peak-gate.sh --tag dl-on-sedan --repeat 2 ring-sedan-sleep
+SITE=$PWD/../out/sites/head-on tools/webgpu-profile/peak-gate.sh --tag dl-on-gen --repeat 2 ring-gen-sleep
+SITE=$PWD/../out/sites/head-on EXTRA_QUERY=n=2 tools/webgpu-profile/peak-gate.sh --tag dl-on-two ring-gen-sleep
+```
+
+Each to report median / p90 / p99 / max, the car's `explicit_frame` median, the rigid
+(`step`) median, slow or fast (p90 near 9.5 ms with hundreds of steps over 8, or not), the
+cold count (must be 0) and any device loss with its time against the impact
+(`out/logs/dl-summ.py TAG` prints all of it). Of the earlier clean runs, the self split on
+(f1d3) and off (da01, `wl-on-*`) give the car's `explicit_frame` median 4.45 (sedan) and 5.33
+(gen) on, 3.9–4.8 (sedan) off; slow runs (p90 9.4, 280 steps over 8: `wl-on-3`) occur with the
+split off too, and in that run the step's rigid and car medians match the fast runs'
+(rigid 2.07 against 1.97–2.03, car 4.66 against 3.94–4.77), so the slow group's excess is in
+the tail, not in either median. Then the default goes back on (the patch above), with
+`cargo test -p engine-exec --lib` and the World's `explicit_vehicles` suite on the Mac.
