@@ -50,7 +50,7 @@ pub use state_diff::state_differences;
 use surface_gpu::{split_entries, surface_split_for, Split};
 #[path = "explicit_vv_wide_gpu.rs"] mod vv_wide_gpu;
 #[path = "explicit_continuous_gpu.rs"] mod continuous_gpu;
-#[path = "explicit_self_census.rs"] mod self_census; #[path = "explicit_profile.rs"] mod profile; #[path = "explicit_warm.rs"] mod warm;
+#[path = "explicit_self_census.rs"] mod self_census; #[path = "explicit_profile.rs"] mod profile; #[path = "explicit_warm.rs"] mod warm; #[path = "explicit_schedule_state.rs"] mod schedule_state;
 pub use profile::ProfileStaged;
 
 pub struct ExplicitBeamsGpu {
@@ -1029,10 +1029,10 @@ impl SelfSplit {
 }
 
 /// Whether solo frames run self-collision's listed pairs across workgroups
-/// ([`ExplicitBeamsGpu::set_self_split`]): off unless `RUBBLE_SELF_SPLIT=1` (work in
-/// progress: not yet verified bit for bit on a GPU).
+/// ([`ExplicitBeamsGpu::set_self_split`]): on unless `RUBBLE_SELF_SPLIT=0`
+/// ([`plan::perf_bits::self_split_default`], every host's).
 pub fn self_split_default() -> bool {
-    std::env::var("RUBBLE_SELF_SPLIT").as_deref() == Ok("1")
+    plan::perf_bits::self_split_default()
 }
 
 /// A status read: its staging buffer and its map state (0 copied, not yet mapped;
@@ -1839,7 +1839,7 @@ impl ExplicitBeamsGpu {
             self_split_frame: std::cell::Cell::new(0),
             debug_labels: std::cell::Cell::new(crate::gpu_labels::env_enabled()),
             wide_list: plan::perf_bits::wide_list_default(),
-            wide_fused: std::env::var("RUBBLE_WIDE_FUSED").as_deref() == Ok("1"),
+            wide_fused: plan::perf_bits::wide_fused_default(),
             wide_list_frame: std::cell::Cell::new(0),
             self_split_vv: std::cell::Cell::new(false),
             level_slots: std::cell::Cell::new(0),
@@ -4198,15 +4198,15 @@ impl ExplicitBeamsGpu {
 
     /// With the wide passes' pair list: step s + 1's coupling phases and wheels' rays and
     /// bars beside step s's list phases, its tyres after step s's hits, in place of an
-    /// aux dispatch a step (on) or that dispatch (off, the default; `RUBBLE_WIDE_FUSED=1`
-    /// on). The same results bit for bit.
+    /// aux dispatch a step (on, the default; `RUBBLE_WIDE_FUSED=0` off) or that dispatch
+    /// (off). The same results bit for bit.
     pub fn set_wide_fused(&mut self, on: bool) {
         self.wide_fused = on;
     }
 
     /// Self-collision's listed pairs across workgroups (selfcol-design.md) on, or tested
-    /// in each vehicle's workgroup (off, as before): the same results bit for bit. Off by
-    /// default (`RUBBLE_SELF_SPLIT=1` on). For frames on the per-vehicle frame kernel
+    /// in each vehicle's workgroup (off): the same results bit for bit. On by default
+    /// (`RUBBLE_SELF_SPLIT=0` off). For frames on the per-vehicle frame kernel
     /// alone: no vehicle contact, surface contact, wide passes, test variants or
     /// diagnostic pipelines (those frames keep the tests in the workgroup).
     /// Name the frame's GPU work: a debug group `explicit/<kernel>` around each dispatch

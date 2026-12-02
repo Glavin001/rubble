@@ -121,58 +121,9 @@ fn main() -> anyhow::Result<()> {
             Some(s)
         }
     };
-    // BR_CPU=1: the car alone on the CPU reference (no World, no GPU): from z = 60 at
-    // BR_SPEED on full throttle across the origin rebase radius (100 m), each frame
-    // checked for non-finite nodes.
+    // BR_CPU=1: the car alone on the CPU reference (no World, no GPU).
     if std::env::var("BR_CPU").as_deref() == Ok("1") {
-        let t = template
-            .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("BR_CPU needs BR_CAR"))?;
-        let speed = env_f("BR_SPEED", 20.0);
-        let mut sim = rubble::explicit_scene::place_vehicle(
-            t,
-            glam::Vec3::new(0.0, 0.5, 60.0),
-            0,
-            speed,
-            0.5,
-        );
-        if let Some(d) = sim.drive.as_mut() {
-            d.roll(speed);
-        }
-        sim.set_drive_input(DriveInput {
-            forward: 1.0,
-            ..Default::default()
-        });
-        for f in 1..=(env_f("BR_SECS", 4.0) * 60.0) as u32 {
-            let o0 = sim.origin;
-            sim.frame();
-            let bad = sim
-                .nodes
-                .iter()
-                .filter(|n| !n.pos.is_finite() || !n.vel.is_finite())
-                .count();
-            let c = sim.nodes.iter().map(|n| n.pos).sum::<glam::Vec3>() / sim.nodes.len() as f32
-                + sim.origin;
-            if f % 15 == 0 || bad > 0 || sim.origin != o0 {
-                println!(
-                    "frame {f}: centroid ({:.2}, {:.2}, {:.2}), origin {:?}{}{}",
-                    c.x,
-                    c.y,
-                    c.z,
-                    sim.origin,
-                    if sim.origin != o0 { " REBASED" } else { "" },
-                    if bad > 0 {
-                        format!(" {bad} NON-FINITE")
-                    } else {
-                        String::new()
-                    }
-                );
-            }
-            if bad > 0 {
-                break;
-            }
-        }
-        return Ok(());
+        return cpu_run(template.as_ref());
     }
     let demo = RingSpec::demo();
     let ring = RingSpec {
@@ -204,6 +155,7 @@ fn main() -> anyhow::Result<()> {
             } else {
                 GpuTiming::Step
             };
+            env_warm_hash(&mut d.features);
             // BR_SLEEP=1: demo.html's ?sleep=on (bodies sleep after 0.5 s still).
             if std::env::var("BR_SLEEP").as_deref() == Ok("1") {
                 d.solver.sleep_time = 0.5;
@@ -221,6 +173,7 @@ fn main() -> anyhow::Result<()> {
         t0.elapsed().as_secs_f32()
     );
     let w = &mut s.world;
+    let mut x = Extras::setup(w, &s.brick_ids)?;
     let throttle = env_f("BR_THROTTLE", 1.0);
     if let Some(x) = w.explicit_vehicles_mut() {
         for v in 0..x.vehicle_count() {
@@ -244,7 +197,7 @@ fn main() -> anyhow::Result<()> {
         engine_webgpu::replay::env_hook(w.sim_mut());
         let ts = std::time::Instant::now();
         w.step()?;
-        for f in w.poll_blocking()? {
+        for f in x.poll(w, k, steps)? {
             for (n, t) in f.gpu_time.iter().flat_map(|t| t.segments.iter()) {
                 let e = seg.entry(n).or_default();
                 e.0 += t;
@@ -255,6 +208,7 @@ fn main() -> anyhow::Result<()> {
             }
             if let Some(c) = f.counters {
                 awake = c.awake_count;
+                x.last_c = c;
             }
         }
         // Guards (a GPU run must never hang the machine): a slow step is printed at once;
@@ -283,7 +237,9 @@ fn main() -> anyhow::Result<()> {
                 break;
             }
         }
+        x.hits(w, k);
         if k % 15 == 0 {
+            x.hits_window(k);
             // Each car's proxy shapes in its last window (the coupling's room per car).
             let shapes: Vec<usize> = w
                 .explicit_window_impulses()
@@ -291,8 +247,8 @@ fn main() -> anyhow::Result<()> {
                 .map(|v| v.len())
                 .collect();
             let line = match w.explicit_vehicles() {
-                Some(x) => {
-                    let (pos, vel, beams) = (x.positions(), x.velocities(), x.beams());
+                Some(g) => {
+                    let (pos, vel, beams) = (g.positions(), g.velocities(), g.beams());
 
                     let broken: Vec<usize> = beams
                         .iter()
@@ -319,14 +275,16 @@ fn main() -> anyhow::Result<()> {
                 None => String::new(),
             };
             println!(
-                "t {:.2} s ({:.0} ms/step wall): awake {awake}; {line}",
+                "t {:.2} s ({:.0} ms/step wall): awake {awake}, contacts {}, manifolds {}; {line}",
                 k as f32 * dt,
-                wall.elapsed().as_secs_f64() * 1e3 / 15.0
+                wall.elapsed().as_secs_f64() * 1e3 / 15.0,
+                x.last_c.contact_count,
+                x.last_c.manifold_count
             );
             wall = std::time::Instant::now();
             for e in w
                 .explicit_vehicles_mut()
-                .map(|x| x.take_contact_errors())
+                .map(|g| g.take_contact_errors())
                 .unwrap_or_default()
             {
                 println!("  error: {e}");
@@ -346,6 +304,7 @@ fn main() -> anyhow::Result<()> {
             .collect();
         println!("segments (mean ms per step): {}", list.join(", "));
     }
+    x.finish(steps);
     ms.sort_by(f64::total_cmp);
     if !ms.is_empty() {
         println!(
@@ -356,4 +315,184 @@ fn main() -> anyhow::Result<()> {
         );
     }
     Ok(())
+}
+
+/// BR_CPU=1: the car alone on the CPU reference (no World, no GPU): from z = 60 at
+/// BR_SPEED on full throttle across the origin rebase radius (100 m), each frame checked
+/// for non-finite nodes.
+fn cpu_run(template: Option<&ExplicitBeams>) -> anyhow::Result<()> {
+    let t = template.ok_or_else(|| anyhow::anyhow!("BR_CPU needs BR_CAR"))?;
+    let speed = env_f("BR_SPEED", 20.0);
+    let mut sim = rubble::explicit_scene::place_vehicle(
+        t,
+        glam::Vec3::new(0.0, 0.5, 60.0),
+        0,
+        speed,
+        0.5,
+    );
+    if let Some(d) = sim.drive.as_mut() {
+        d.roll(speed);
+    }
+    sim.set_drive_input(DriveInput {
+        forward: 1.0,
+        ..Default::default()
+    });
+    for f in 1..=(env_f("BR_SECS", 4.0) * 60.0) as u32 {
+        let o0 = sim.origin;
+        sim.frame();
+        let bad = sim
+            .nodes
+            .iter()
+            .filter(|n| !n.pos.is_finite() || !n.vel.is_finite())
+            .count();
+        let c = sim.nodes.iter().map(|n| n.pos).sum::<glam::Vec3>() / sim.nodes.len() as f32
+            + sim.origin;
+        if f % 15 == 0 || bad > 0 || sim.origin != o0 {
+            println!(
+                "frame {f}: centroid ({:.2}, {:.2}, {:.2}), origin {:?}{}{}",
+                c.x,
+                c.y,
+                c.z,
+                sim.origin,
+                if sim.origin != o0 { " REBASED" } else { "" },
+                if bad > 0 {
+                    format!(" {bad} NON-FINITE")
+                } else {
+                    String::new()
+                }
+            );
+        }
+        if bad > 0 {
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// BR_HASH=contact|manifold|record: the page's ?hashInsert (the warm-start hash).
+fn env_warm_hash(f: &mut engine_webgpu::EngineFeatures) {
+    match std::env::var("BR_HASH").as_deref() {
+        Ok("contact") => f.warm_hash = engine_webgpu::WarmHash::Contact,
+        Ok("manifold") => f.warm_hash = engine_webgpu::WarmHash::Manifold,
+        Ok("record") => f.warm_hash = engine_webgpu::WarmHash::Record,
+        _ => {}
+    }
+}
+
+/// The probe's measurement options around the run (BR_MOVES, BR_SCHED, BR_HITS, BR_POLL,
+/// RUBBLE_HOST_PROFILE) and what they collect.
+#[derive(Default)]
+struct Extras {
+    hits_on: bool,
+    hits_window: u64,
+    hits_total: u64,
+    hit_steps: u32,
+    poll_like_page: bool,
+    moved_total: u64,
+    last_c: engine_schema::StepCounters,
+    host_spans: std::collections::BTreeMap<&'static str, Vec<f64>>,
+}
+
+impl Extras {
+    fn setup(w: &mut World, brick_ids: &[BodyId]) -> anyhow::Result<Self> {
+        // BR_MOVES=none: the bricks report no moves (the page's `bricksReportMoves: false`).
+        if std::env::var("BR_MOVES").as_deref() == Ok("none") {
+            for id in brick_ids {
+                w.set_body_move_reports(*id, MoveReports::None)?;
+            }
+            println!("moves off for {} bricks", brick_ids.len());
+        }
+        // BR_SCHED=lab: the vehicle lab's lossless frame schedule (self split, group split,
+        // the wide passes with the reused pair list, fused), as the ring page's `sched=lab`.
+        if std::env::var("BR_SCHED").as_deref() == Ok("lab") {
+            if let Some(x) = w.explicit_vehicles_mut() {
+                x.set_self_split(true);
+                x.set_group_split(true);
+                x.set_wide_list(true);
+                x.set_wide_fused(true);
+                let wide = x.set_wide(true);
+                println!("schedule: lab (wide passes {wide})");
+            }
+        }
+        Ok(Self {
+            // BR_HITS=1: car 0's self-collision hits each step (a blocking read; measurement).
+            hits_on: std::env::var("BR_HITS").as_deref() == Ok("1"),
+            poll_like_page: std::env::var("BR_POLL").as_deref() == Ok("1"),
+            ..Self::default()
+        })
+    }
+
+    /// The step's frames. BR_POLL=1: the page's per-frame call (`poll_coalesced`, never
+    /// waits; with RUBBLE_HOST_PROFILE=1 the host spans print at the end) instead of a
+    /// blocking poll.
+    fn poll(&mut self, w: &mut World, k: u32, steps: u32) -> anyhow::Result<Vec<Frame>> {
+        let frames = if self.poll_like_page {
+            let c = w.poll_coalesced()?;
+            self.moved_total += c.moves.len() as u64;
+            Vec::new()
+        } else {
+            let c = self.last_c;
+            w.poll_blocking().inspect_err(|e| {
+                println!(
+                    "step {k}: {e}; last counters: contacts {}, manifolds {}, candidates {}, colors {}",
+                    c.contact_count, c.manifold_count, c.candidate_count, c.color_count
+                )
+            })?
+        };
+        // Drain every step (the buffer is bounded); the first tenth of the run is skipped.
+        for sp in engine_webgpu::host_profile::drain() {
+            if k > steps / 10 {
+                self.host_spans.entry(sp.name).or_default().push(sp.dur_ms);
+            }
+        }
+        Ok(frames)
+    }
+
+    /// BR_HITS=1, each step: car 0's hits, its nodes' sum (bits) and broken beams, for a
+    /// step-by-step comparison of two runs.
+    fn hits(&mut self, w: &World, k: u32) {
+        let Some(x) = w.explicit_vehicles().filter(|_| self.hits_on) else { return };
+        let h = u64::from(x.self_hit_counts().first().copied().unwrap_or(0));
+        let pos = x.positions();
+        let sum = pos[0].iter().copied().sum::<glam::Vec3>();
+        let broken = x.beams()[0].iter().filter(|b| b.broken).count();
+        println!(
+            "hitstep {k}: hits {h} sum {:08x} {:08x} {:08x} broken {broken}",
+            sum.x.to_bits(),
+            sum.y.to_bits(),
+            sum.z.to_bits()
+        );
+        self.hits_window += h;
+        self.hits_total += h;
+        self.hit_steps += u32::from(h > 0);
+    }
+
+    fn hits_window(&mut self, k: u32) {
+        if self.hits_on {
+            println!(
+                "step {k}: car 0 self-collision hits {} in the last 15 steps ({} in all, {} steps with any)",
+                self.hits_window, self.hits_total, self.hit_steps
+            );
+            self.hits_window = 0;
+        }
+    }
+
+    fn finish(self, steps: u32) {
+        if self.poll_like_page {
+            println!(
+                "moved bodies reported per step (mean): {:.0}",
+                self.moved_total as f64 / f64::from(steps)
+            );
+        }
+        // Host spans (RUBBLE_HOST_PROFILE=1): per name, count, median, mean and max ms (the
+        // first tenth of the run skipped).
+        if !self.host_spans.is_empty() {
+            println!("host spans (name: n, median, mean, max ms):");
+            for (n, mut v) in self.host_spans {
+                v.sort_by(f64::total_cmp);
+                let mean = v.iter().sum::<f64>() / v.len() as f64;
+                println!("  {n}: {} {:.3} {:.3} {:.3}", v.len(), v[v.len() / 2], mean, v[v.len() - 1]);
+            }
+        }
+    }
 }

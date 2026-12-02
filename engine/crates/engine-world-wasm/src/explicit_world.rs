@@ -107,6 +107,44 @@ impl WebWorld {
         self.world.explicit_vehicles_mut().is_some_and(|g| g.set_wide(on))
     }
 
+    /// The explicit frame's lossless schedule switches, as the vehicle lab sets them (its
+    /// `selfSplit`, `groupSplit`, `wide`, `wideList`, `wideFused`; the same results bit for
+    /// bit either way): `{ selfSplit, groupSplit, wide, wideList, wideFused }`, any subset.
+    /// Returns every switch as now set (`{}` reads them without a change; `wide` the choice)
+    /// and `wideNow`, whether frames run as the wide passes now.
+    #[wasm_bindgen(js_name = setExplicitSchedule)]
+    pub fn set_explicit_schedule(&mut self, opts: JsValue) -> Result<JsValue, JsValue> {
+        let v: serde_json::Value = serde_wasm_bindgen::from_value(opts).map_err(crate::err)?;
+        let Some(g) = self.world.explicit_vehicles_mut() else { return Ok(JsValue::NULL) };
+        let b = |k: &str| v.get(k).and_then(|x| x.as_bool());
+        if let Some(on) = b("selfSplit") {
+            g.set_self_split(on);
+        }
+        if let Some(on) = b("groupSplit") {
+            g.set_group_split(on);
+        }
+        if let Some(on) = b("wideList") {
+            g.set_wide_list(on);
+        }
+        if let Some(on) = b("wideFused") {
+            g.set_wide_fused(on);
+        }
+        if let Some(on) = b("wide") {
+            g.set_wide(on);
+        }
+        let [self_split, group_split, wide, wide_list, wide_fused] = g.schedule_switches();
+        let out = serde_json::json!({
+            "selfSplit": self_split,
+            "groupSplit": group_split,
+            "wide": wide,
+            "wideList": wide_list,
+            "wideFused": wide_fused,
+            "wideNow": g.is_wide(),
+        });
+        // As a plain object (to_value would give a JS Map).
+        serde::Serialize::serialize(&out, &serde_wasm_bindgen::Serializer::json_compatible()).map_err(crate::err)
+    }
+
     /// Measurement: the reused self-collision pair list's margin (m; 0 off) and backoff
     /// (a list reused on fewer steps than `streak` sends the next grid steps to the walk).
     #[wasm_bindgen(js_name = setExplicitPairReuse)]
