@@ -136,15 +136,21 @@ const chrome = spawn(CHROME, [
   // would still hit the driver's shader cache: keep the names (EXPLICIT_WGSL_COLD).
   ...(DUMP ? ['--enable-dawn-features=disable_symbol_renaming,dump_shaders', '--enable-logging=stderr', '--v=0']
     : process.env.EXPLICIT_WGSL_COLD === '1' ? ['--enable-dawn-features=disable_symbol_renaming'] : []), '--no-default-browser-check', 'about:blank',
-], { stdio: DUMP ? ['ignore', 'ignore', openSync(DUMP, 'w')] : ['ignore', 'ignore', 'pipe'] });
+], { stdio: DUMP ? ['ignore', 'ignore', openSync(DUMP, 'w')] : ['ignore', 'ignore', 'pipe'], detached: true });
 // Chrome's last words, for a launch that never comes up (CI: a slow or failed start).
 let chromeErr = '';
 let chromeExit = null;
 chrome.stderr?.on('data', (d) => { chromeErr = (chromeErr + d).slice(-4000); });
 chrome.on('exit', (code, signal) => { chromeExit = code ?? signal; });
 chrome.on('error', (e) => { chromeExit = `not started (${e.message})`; });
-const cleanup = () => { try { chrome.kill('SIGKILL'); } catch {} try { rmSync(profile, { recursive: true, force: true, maxRetries: 3 }); } catch {} server.close(); };
+const cleanup = () => { try { process.kill(-chrome.pid, 'SIGKILL'); } catch {} try { chrome.kill('SIGKILL'); } catch {} try { rmSync(profile, { recursive: true, force: true, maxRetries: 3 }); } catch {} server.close(); };
+// The browser goes down with this process on every exit path (a normal exit, a thrown
+// error, a time cap's SIGALRM, the GPU lock's SIGTERM, Ctrl-C): it runs in a process group
+// of its own (detached) and the whole group is killed, so no headless Chrome outlives its
+// run and drives the GPU outside the lock (an orphan did, 2026-12-01). A SIGKILL to this
+// process cannot be caught: the shell wrappers kill the run's browser by its profile path.
 process.on('exit', cleanup);
+for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP', 'SIGALRM']) process.on(sig, () => { cleanup(); process.exit(128 + ({ SIGHUP: 1, SIGINT: 2, SIGALRM: 14, SIGTERM: 15 })[sig]); });
 // A kill timer's signal (perl -e 'alarm N; exec ...' sends SIGALRM) or a TERM: close
 // Chrome too, or its GPU process is left compiling.
 for (const sig of ['SIGALRM', 'SIGTERM', 'SIGINT']) process.on(sig, () => { console.log(`${sig}: stopping`); process.exit(3); });

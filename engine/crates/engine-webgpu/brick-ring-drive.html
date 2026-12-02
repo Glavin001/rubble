@@ -53,6 +53,11 @@
         <label class="muted" for="carSel">Car</label><select id="carSel"></select>
         <button id="again">Again</button>
       </div>
+      <div class="row">
+        <label class="muted" for="schedSel" title="The car's frame schedule: the engine's defaults (the default), or the vehicle lab's (self-collision across the GPU, touching groups split, the fleet-wide passes with the reused pair list, fused).">Car schedule</label><select id="schedSel"></select>
+        <label class="muted" for="gateSel" title="The sleep island gate: quiet rounds return after a round that changed nothing (same results)">Sleep gate</label><select id="gateSel"></select>
+        <label title="Compile every GPU kernel the scene can reach before its first step (on, the default; the loading card shows progress). Off: the faster paths' kernels compile while it runs and the World's own kernels in the step that first needs them, which stalls those steps (first-load-peaks.md). The same physics either way. Reloads the page (URL: warmup=0)."><input type="checkbox" id="warmup" checked /> compile every kernel before starting</label>
+      </div>
     </div>
     <div id="stats"></div>
     <div id="about" class="muted"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> drive · <kbd>Space</kbd> handbrake · <kbd>C</kbd> camera · <kbd>T</kbd> slow motion · <kbd>I</kbd> inspect the car (bricks ghosted; <kbd>I</kbd>/<kbd>Esc</kbd> back) · <kbd>R</kbd> again. A 2 kHz node–beam car (BeamNG-style deformation) on raycast wheels and 110,440 rigid bricks act on each other both ways in one World.</div>
@@ -72,8 +77,9 @@
     // (one-world-render.mjs), the cars' textured bodies skinned on its explicit node buffer
     // (showcase-car-render.mjs).
     //
-    // ?car=etk (the BeamNG community ETK K-series in __mods, never committed) | sedan
-    // (Rubble's authored sedan); ?n=1|2; ?sleep=0 the demo's no-sleep ring; ?timing=step|
+    // ?car=gen (the generated sedan: the default,
+    // __mods/sedan_new, which build-web.sh makes, as the lab page's car=gen) | etk (the BeamNG
+    // community ETK K-series in __mods, never committed); ?n=1|2; ?sleep=0 the demo's no-sleep ring; ?timing=step|
     // phases the GPU split; ?auto=1 a scripted run at the wall; ?record=1 frame-locked
     // (the recorder); ?runUp= m; ?speed= m/s at spawn; ?inspect=auto the post-crash
     // inspect orbit once the cars stand still (key I by hand; ?inspectSecs= per car).
@@ -81,7 +87,7 @@
     import { createLoading } from './load-progress.mjs';
     import { createStabilityStop } from './stability-stop.mjs';
     import { createShowcaseCarRenderer } from './showcase-car-render.mjs';
-    import { loadMod, modVisual, modTextures, LOCAL_MODS } from './beamng-mod.mjs';
+    import { loadMod, modVisual, modTextures, modModels, releaseModels, LOCAL_MODS } from './beamng-mod.mjs';
     import { createSceneRenderer } from './one-world-render.mjs';
     import { measureCrush } from './crash-measure.mjs';
     import { attachProfiler } from './profiler.mjs';
@@ -100,11 +106,21 @@
     if (!navigator.gpu) { fail('WebGPU is not available in this browser'); throw new Error('no WebGPU'); }
 
     // ---------------------------------------------------------------- the car
-    const MODS = { etk: { base: './__mods/etkk_tex', pc: 'etkk/kc6.pc', name: 'ETK K-series' } };
-    let kind = MODS[qs.get('car')] || qs.get('car') === 'sedan' ? qs.get('car') : 'etk';
+    // The generated sedan is the default (owner, 2026-12-02: the authored sedan is not
+    // stable enough to be the test car; the ring's worst step with the generated one is
+    // under 8 ms in Chrome). Where it has not been generated the page falls back to the
+    // authored sedan and the menu says why.
+    const MODS = {
+      gen: { base: './__mods/sedan_new', pc: 'sedan/sedan.pc', name: 'Generated sedan', missing: 'not generated: run engine/scripts/build-web.sh' },
+      etk: { base: './__mods/etkk_tex', pc: 'etkk/kc6.pc', name: 'ETK K-series', missing: LOCAL_MODS },
+    };
+    let kind = MODS[qs.get('car')] ? qs.get('car') : qs.get('car') === 'sedan' ? 'sedan' : 'gen';
     const carSel = document.getElementById('carSel');
-    for (const [k, v] of [['etk', 'ETK K-series'], ['sedan', 'Soft-body sedan']]) carSel.add(new Option(v, k, k === kind, k === kind));
+    for (const [k, v] of [['sedan', 'Soft-body sedan (authored)'], ['gen', 'Generated sedan'], ['etk', 'ETK K-series']]) carSel.add(new Option(v, k, k === kind, k === kind));
     carSel.onchange = () => go('car', carSel.value);
+    const warmupEl = document.getElementById('warmup');
+    warmupEl.checked = qs.get('warmup') !== '0';
+    warmupEl.onchange = () => go('warmup', warmupEl.checked ? '1' : '0');
     document.getElementById('again').onclick = () => location.reload();
     statusEl.textContent = 'loading…';
     const loading = createLoading({ title: 'Loading Rubble' });
@@ -113,13 +129,15 @@
     await loadWasm();
     let mod = null;
     if (kind !== 'sedan') {
+      const want = kind;
       statusEl.textContent = `loading the ${MODS[kind].name}…`;
       loading.stage(`Loading the ${MODS[kind].name}`);
-      try { mod = await loadMod(MODS[kind].base, { pc: qs.get('pc') || MODS[kind].pc }); } catch (e) { console.warn(`${e.message} The sedan instead.`); kind = 'sedan'; }
-      // Without the local mod (a deployed site, a fresh clone): the sedan, and the menu says so.
-      if (kind === 'sedan') { carSel.value = 'sedan'; const o = carSel.options[0]; o.text += ' (local mod not found)'; o.disabled = true; carSel.title = LOCAL_MODS; }
+      try { mod = await modModels(await loadMod(MODS[kind].base, { pc: qs.get('pc') || MODS[kind].pc })); } catch (e) { console.warn(`${e.message} The authored sedan instead.`); kind = 'sedan'; }
+      // Without the car's files (a fresh clone without the generator's output, or the
+      // local-only ETK): the authored sedan, and the menu says why.
+      if (kind === 'sedan') { carSel.value = 'sedan'; const o = [...carSel.options].find((x) => x.value === want); o.text += ` (${MODS[want].missing})`; o.disabled = true; carSel.title = MODS[want].missing; }
     }
-    const NAME = { sedan: ['soft-body sedan', 'soft-body sedans'], etk: ['ETK K-series', 'ETK K-series cars'] }[kind];
+    const NAME = { sedan: ['authored sedan', 'authored sedans'], gen: ['generated sedan', 'generated sedans'], etk: ['ETK K-series', 'ETK K-series cars'] }[kind];
     const PAINTS = [[0.6, 0.04, 0.03], [0.02, 0.12, 0.42]];
     statusEl.textContent = 'building the car\'s body…';
     loading.stage('Building the car\'s body (Rust)');
@@ -130,6 +148,8 @@
       if (kind === 'sedan') { const c = showcaseCar({ style: qs.get('style') || 'sedan', resolution: qs.get('res') || 'low', paint, wheels: 'raycast' }); c.visual.lod = [c.visualLod, c.visualFar]; return c; }
       return modVisual(mod, { native: true, raycast: true, paint });
     });
+    // A generated car's model files (~140 MB) are not needed once its visuals are built.
+    if (mod) releaseModels(mod);
 
     // ---------------------------------------------------------------- the world
     const TIMING = qs.get('timing');
@@ -139,9 +159,15 @@
       runUp: Number(qs.get('runUp') || 100),
       speed: Number(qs.get('speed') || 0),
       sleep: qs.get('sleep') !== '0',
+      warmup: qs.get('warmup') !== '0',
+      // ?wideList=0: the cars' wide passes without the kept self-collision pair list.
+      wideList: qs.get('wideList') !== '0',
       // ?drag=0: the explicit solver's air drag and turbulence off (the authored sedan's
       // drag holds it near 41 km/h on full throttle; the ETK reaches 111 km/h with it).
       drag: qs.get('drag') !== '0',
+      // The page draws from the GPU's bodies (one-world-render.mjs) and never reads a frame's
+      // body moves: the host builds none for the 110k bricks.
+      bricksReportMoves: false,
       ring: Object.fromEntries(['scale', 'radius', 'courses', 'tier', 'rows', 'density'].filter((k) => qs.has(k)).map((k) => [k, Number(qs.get(k))])),
       ...(qs.has('shapes') ? { shapes: Number(qs.get('shapes')) } : {}),
       ...(TIMING ? { gpuTiming: TIMING } : {}),
@@ -152,6 +178,27 @@
     let made;
     try { made = await createBrickRingDrive(spec, loading.progress); } catch (e) { loading.fail({ detail: errorText(e) }); fail(e); throw e; }
     const { world, layout } = made;
+    // The sleep island gate's rounds (?gate=all: every round; quiet rounds are the engine's
+    // default, the same results).
+    const gateSel = document.getElementById('gateSel');
+    for (const [k, v] of [['quiet', 'quiet rounds (default)'], ['all', 'every round']]) gateSel.add(new Option(v, k));
+    gateSel.value = qs.get('gate') === 'all' ? 'all' : 'quiet';
+    gateSel.onchange = () => world.setRigidSwitch('gate', gateSel.value);
+    if (gateSel.value === 'all') world.setRigidSwitch('gate', 'all');
+    // The car's frame schedule (?sched=engine|lab|nosplit; default engine, the schedule the World
+    // chose at load, ?wideList=0 included): lab = the vehicle lab's lossless switches (the
+    // same results bit for bit). Engine puts back exactly what the World chose.
+    const schedSel = document.getElementById('schedSel');
+    for (const [k, v] of [['engine', 'engine defaults'], ['lab', 'as the vehicle lab'], ['nosplit', 'engine defaults, self split off']]) schedSel.add(new Option(v, k));
+    schedSel.value = ['lab', 'nosplit'].includes(qs.get('sched')) ? qs.get('sched') : 'engine';
+    const engineSched = world.setExplicitSchedule({});
+    const applySched = () => {
+      const lab = { selfSplit: true, groupSplit: true, wide: true, wideList: true, wideFused: true };
+      const r = engineSched && world.setExplicitSchedule(schedSel.value === 'lab' ? lab : schedSel.value === 'nosplit' ? { ...engineSched, selfSplit: false } : engineSched);
+      window.__carSchedule = { schedule: schedSel.value, ...(r ?? {}), surfaceContact: false };
+    };
+    schedSel.onchange = applySched;
+    applySched();
     // The profiler panel (a toggle beside the controls): frame breakdown, GPU per step, kernel replay.
     const prof = attachProfiler(() => world, { parent: document.getElementById('controls') });
     loading.stage('Building the renderers');

@@ -544,6 +544,70 @@ void contactOffsets(uint v, uint lane, uint lanes)
     }
 }
 
+// PERF_OFFSETS_BY_TRI (explicit_plan; carried in bit 27 of the word after W_BEAM_ORDER):
+// contactOffsets with each of the vehicle's collision triangles' unit normal computed once,
+// a lane a triangle, into the workgroup's tested list (gsTested: three words a triangle; a
+// dead breakable triangle marked 0xFFFFFFFF, which no normal is: contactNormOrZero returns
+// a finite vector or 0), then each node summing its outer triangles' normals in its list's
+// order. The same function of the same positions for each triangle and the same adds in the
+// same order for each node, so the same bits; a node's triangle outside the vehicle's
+// collision triangles (or past the list's room) is computed inline as before. contactOffsets
+// walks every outer triangle of a node serially on the node's lane (a chain of four
+// dependent loads a triangle); here a node's lane reads its triangles' normals from
+// workgroup memory. Caller: the self split's member step's end, after its barrier, with
+// gsTested free (docs/measurements/car-step-depth.md §7). Barrier: uniform (no return
+// before it).
+bool offsetsByTriOn() { return (gP.beamOrderPad0 & 0x08000000u) != 0u; }
+void contactOffsetsByTri(uint v, uint lane, uint lanes)
+{
+    bool on = contactOffMax(v) != 0.0;
+    uint4 r0 = gStatic[v * 4u];
+    uint4 r1 = gStatic[v * 4u + 1u];
+    uint triOff = r1.x;
+    uint triRoom = min(r1.y, TRI_LIST / 3u);
+    for (uint t = lane, tStop = EB_END(874, t, on ? triRoom : 0u, lanes); t < tStop; t += lanes)
+    {
+        uint gt = triOff + t;
+        uint3 w = uint3(0xFFFFFFFFu, 0u, 0u);
+        if (!((gMisc[gP.vehicles + gt].z & TRI_BREAKABLE) != 0u && triangleDead(gt)))
+        {
+            uint4 tn = gStatic[gP.triBase + gt];
+            float3 a = gNodes[tn.x * 3u].xyz;
+            w = asuint(contactNormOrZero(scross(ssub3(gNodes[tn.y * 3u].xyz, a), ssub3(gNodes[tn.z * 3u].xyz, a))));
+        }
+        gsTested[3u * t] = w.x;
+        gsTested[3u * t + 1u] = w.y;
+        gsTested[3u * t + 2u] = w.z;
+    }
+    sync();
+    if (!on) return;
+    uint vecs = gStatic[gP.offsetBase - 1u].x;
+    for (uint i = lane, iStop = EB_END(875, i, r0.y, lanes); i < iStop; i += lanes)
+    {
+        uint n = r0.x + i;
+        uint4 rec = gStatic[gP.offsetBase + n];
+        float o = asfloat(rec.z);
+        float3 sum = float3(0.0, 0.0, 0.0);
+        for (uint q = 0u, qStop = EB_END(876, q, o != 0.0 ? rec.y : 0u, 1u); q < qStop; q++)
+        {
+            uint gt = gLists[rec.x + q];
+            uint t = gt - triOff;
+            if (gt >= triOff && t < triRoom)
+            {
+                uint x = gsTested[3u * t];
+                if (x == 0xFFFFFFFFu) continue;
+                sum = sadd3(sum, asfloat(uint3(x, gsTested[3u * t + 1u], gsTested[3u * t + 2u])));
+                continue;
+            }
+            if ((gMisc[gP.vehicles + gt].z & TRI_BREAKABLE) != 0u && triangleDead(gt)) continue;
+            uint4 tn = gStatic[gP.triBase + gt];
+            float3 a = gNodes[tn.x * 3u].xyz;
+            sum = sadd3(sum, contactNormOrZero(scross(ssub3(gNodes[tn.y * 3u].xyz, a), ssub3(gNodes[tn.z * 3u].xyz, a))));
+        }
+        gBeams[vecs + n] = float4(o != 0.0 ? sscale(contactNormOrZero(sum), o) : float3(0.0, 0.0, 0.0), 0.0);
+    }
+}
+
 VvTri vvTriangle(uint gt, float3 origin, float r)
 {
     VvTri t;

@@ -1,0 +1,263 @@
+diff --git a/engine/crates/engine-exec/src/explicit_plan.rs b/engine/crates/engine-exec/src/explicit_plan.rs
+index c472fd072..963b61b0b 100644
+--- a/engine/crates/engine-exec/src/explicit_plan.rs
++++ b/engine/crates/engine-exec/src/explicit_plan.rs
+@@ -334,6 +334,8 @@ pub const fn fleet_level_words(nv: usize) -> usize {
+ }
+ /// The kernel's FK_COVER: the partners of a vehicle a build of the kept candidates covers.
+ pub const FLEET_KEEP_COVER: usize = 8;
++/// PROBE (measurement only).
++pub const FLEET_PROBE_WORDS: usize = 4 + 6 * 64 + 24 * 1024;
+ /// Words of [`W_VV_FLEET_NEXT`] the kept candidates take ([`PERF_FLEET_KEEP`]), at its end;
+ /// their counters ([`FLEET_CTL_WORDS`]) last.
+ pub const fn fleet_keep_words(nv: usize, tris: usize) -> usize {
+@@ -2808,6 +2810,10 @@ impl ExplicitUpload {
+                 cap: cap_at as u64 * 4,
+             },
+         };
++        // PROBE (measurement only, not for commit): the fleet probe's words at gAcc's end.
++        if std::env::var("RUBBLE_FLEET_PROBE").is_ok() {
++            acc_init.extend(std::iter::repeat_n(0, FLEET_PROBE_WORDS));
++        }
+         Self {
+             layout,
+             statics,
+diff --git a/engine/crates/engine-webgpu/src/explicit_beams_gpu.rs b/engine/crates/engine-webgpu/src/explicit_beams_gpu.rs
+index 32608388f..569804731 100644
+--- a/engine/crates/engine-webgpu/src/explicit_beams_gpu.rs
++++ b/engine/crates/engine-webgpu/src/explicit_beams_gpu.rs
+@@ -3135,6 +3135,32 @@ impl ExplicitBeamsGpu {
+         eprintln!("     fk partners in the plan (a build covers {cover}): {:?}; of the last pass: {:?}; covered at the last build: {:?}", per(&|v| count(v, 4, 0)), per(&|v| count(v, 5, 1)), per(&|v| next[covered + v * (cover + 1)] as usize));
+     }
+ 
++    /// PROBE (measurement only, not for commit): arms the fleet probe (RUBBLE_FLEET_PROBE=1
++    /// layouts), zeroing its words. False without one.
++    #[doc(hidden)]
++    pub fn fleet_probe_arm(&mut self) -> bool {
++        let w = &self.planner.words;
++        if std::env::var("RUBBLE_FLEET_PROBE").is_err() || w[plan::W_VV_FLEET] == 0 {
++            return false;
++        }
++        let nv = self.layout.spans.len();
++        let len = (self.bufs[5].size() / 4) as usize;
++        let base = len - plan::FLEET_PROBE_WORDS;
++        let ctl = w[plan::W_VV_FLEET] as usize + nv * (plan::FLEET_OWN_WORDS + 1 + 1024) + 15;
++        self.queue.write_buffer(&self.bufs[5], (base * 4) as u64, &vec![0u8; plan::FLEET_PROBE_WORDS * 4]);
++        self.queue.write_buffer(&self.bufs[5], (ctl * 4) as u64, bytemuck::cast_slice(&[base as u32]));
++        true
++    }
++    /// PROBE: the closed passes' records (24 words each).
++    #[doc(hidden)]
++    pub fn fleet_probe_read(&self) -> Vec<[u32; 24]> {
++        let acc: Vec<u32> = bytemuck::cast_slice(&self.read(&self.bufs[5])).to_vec();
++        let nv = self.layout.spans.len();
++        let base = acc.len() - plan::FLEET_PROBE_WORDS;
++        let n = acc[base] as usize;
++        (0..n.min(1024)).map(|k| std::array::from_fn(|i| acc[base + 4 + 6 * nv + 24 * k + i])).collect()
++    }
++
+     /// Measurement: the big triangles the last walking contact pass gave threads of their
+     /// own ([`plan::PERF_FLEET_WALK_BOX`], the kernel's FL_NEXT_BIG). 0 without the fleet state.
+     #[doc(hidden)]
+diff --git a/engine/crates/engine-world-lab/examples/vehicle_lab.rs b/engine/crates/engine-world-lab/examples/vehicle_lab.rs
+index e83904d51..ce72afce3 100644
+--- a/engine/crates/engine-world-lab/examples/vehicle_lab.rs
++++ b/engine/crates/engine-world-lab/examples/vehicle_lab.rs
+@@ -1984,6 +1984,26 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
+             // dispatch in its own timed pass (`profile_dispatches`). The table closes: the
+             // kinds' sum + the time between passes = the timed span; the span against the
+             // untimed frame is what the timing itself costs.
++            // PROBE (measurement only, not for commit): AB_PROBE=frames, RUBBLE_FLEET_PROBE=1.
++            if let Some(pf) = std::env::var("AB_PROBE").ok().and_then(|v| v.parse::<u32>().ok()) {
++                x.restore(&snap);
++                if x.fleet_probe_arm() {
++                    for _ in 0..pf {
++                        x.frame(34);
++                        x.wait();
++                    }
++                    let recs = x.fleet_probe_read();
++                    let out = std::env::var("AB_PROBE_OUT").unwrap_or_else(|_| "probe.csv".into());
++                    let mut s = String::from("pass,owners,offered,el_threads,listed,cands,grid_wg,walk_threads,walk_work,pairs,hits,big,ch_tris,ch_cands,ch_pairs,pair_threads,mode,nz_tris,nz_cands,nz_pairs,own_cands,plan_pairs,overlap_pairs,tris,points\n");
++                    for (k, r) in recs.iter().enumerate() {
++                        s += &format!("{k},{}\n", r.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(","));
++                    }
++                    std::fs::write(&out, s)?;
++                    println!("   probe: {} passes to {out}", recs.len());
++                } else {
++                    println!("   probe: not armed");
++                }
++            }
+             if std::env::args().any(|a| a == "--ab-profile") {
+                 const N: u32 = 10;
+                 let mut plain = 0.0;
+diff --git a/engine/slang/kernels/explicit_beams_fleet.slang b/engine/slang/kernels/explicit_beams_fleet.slang
+index 648797842..8a69d2ce7 100644
+--- a/engine/slang/kernels/explicit_beams_fleet.slang
++++ b/engine/slang/kernels/explicit_beams_fleet.slang
+@@ -28,6 +28,58 @@
+ 
+ void flError(int code) { gAcc[vvCtl(VV_OVERFLOW)].max(code); }
+ 
++// --- PROBE (measurement only, not for commit): per pass counts and set hashes ---
++static const uint PB_REC = 24u;
++static const uint PB_MAX = 1024u;
++uint pbBase() { return uint(gAcc[flCtl(15u)].load()); }
++uint pbRecAt(uint b, uint w) { return b + 4u + 6u * gP.vehicles + PB_REC * (uint(gAcc[b].load()) % PB_MAX) + w; }
++void pbAdd(uint w, uint n) { uint b = pbBase(); if (b != 0u) gAcc[pbRecAt(b, w)].add(int(n)); }
++void pbSet(uint w, uint n) { uint b = pbBase(); if (b != 0u) gAcc[pbRecAt(b, w)].store(int(n)); }
++uint pbMix(uint x)
++{
++    x ^= x >> 16u;
++    x *= 0x7feb352du;
++    x ^= x >> 15u;
++    x *= 0x846ca68bu;
++    x ^= x >> 16u;
++    return x;
++}
++void pbHash(uint v, uint k, uint x) { uint b = pbBase(); if (b != 0u) gAcc[b + 4u + 6u * v + k].add(int(pbMix(x))); }
++// The first plan of a pass, lane 0: the last pass's record closed, this pass's opened.
++void pbOpen(uint nv)
++{
++    uint b = pbBase();
++    if (b == 0u) return;
++    if (gAcc[b + 1u].load() != 0)
++    {
++        uint ch[3] = { 0u, 0u, 0u };
++        uint nz[3] = { 0u, 0u, 0u };
++        uint hits = 0u;
++        for (uint v = 0u; v < min(nv, 64u); v++)
++        {
++            if (gAcc[b + 4u + 6u * v].load() != 0) hits += gNext[flVehAt(2u, v)];
++            for (uint k = 0u; k < 3u; k++)
++            {
++                int cur = gAcc[b + 4u + 6u * v + k].load();
++                int prev = gAcc[b + 4u + 6u * v + 3u + k].load();
++                if (cur != prev) ch[k] += 1u;
++                if (cur != 0) nz[k] += 1u;
++                gAcc[b + 4u + 6u * v + 3u + k].store(cur);
++                gAcc[b + 4u + 6u * v + k].store(0);
++            }
++        }
++        gAcc[pbRecAt(b, 9u)].store(int(hits));
++        for (uint k = 0u; k < 3u; k++)
++        {
++            gAcc[pbRecAt(b, 11u + k)].store(int(ch[k]));
++            gAcc[pbRecAt(b, 16u + k)].store(int(nz[k]));
++        }
++        gAcc[b].add(1);
++    }
++    gAcc[b + 1u].store(1);
++    for (uint w = 0u; w < PB_REC; w++) gAcc[pbRecAt(b, w)].store(0);
++}
++
+ // --- The candidates kept across substeps (PERF_FLEET_KEEP; contact-groups-design.md
+ // §8.10) ---
+ // Each substep the front gathers every partner's contact points, grids and sorts them and
+@@ -238,6 +290,7 @@ void flTriangle(uint va, uint gt, uint parity)
+     uint triOff = gStatic[va * 4u + 1u].x;
+     gNext[vvTestedAt(triOff + uint(gAcc[own + FL_LISTED].add(1)))] = gt - triOff;
+     if (keep) gNext[fkListed(gt)] = 1u;
++    pbHash(va, 0u, gt);
+ }
+ 
+ // An owner's part of the fleet-wide candidate ranks (as its run: at its prefix).
+@@ -279,6 +332,7 @@ void flPoint(uint vb, uint i)
+         uint b = gridBucket(int3(floor(E.xyz / vvGridCell(va))));
+         gNext[flRankAt(va) + ci] = b | (uint(gAcc[flGridCount(va) + b].add(1)) << 10);
+         gAcc[own + FL_FAST].max(int(asuint(ssqrt(sdot(vh3, vh3)))));
++        pbHash(va, 1u, h);
+     }
+ }
+ 
+@@ -389,6 +443,7 @@ void flWalkBoxed(uint va, uint gt, uint sub, uint subs, uint cands, float r, boo
+             uint h = asuint(E.w);
+             if (!vvInBox(t, E.xyz, h, vvAnti(t, gStatic[gP.nodeInfoBase + h].w))) continue;
+             cand = true;
++            pbHash(va, 2u, pbMix(gt) + h);
+             uint n = vvPairAdd(0u);
+             if (n < TRI_PAIR_CAP)
+             {
+@@ -397,6 +452,7 @@ void flWalkBoxed(uint va, uint gt, uint sub, uint subs, uint cands, float r, boo
+             }
+         }
+         vvMark(gt, cand, false);
++        if (cand) pbAdd(7u, 1u);
+         return;
+     }
+     int3 c0 = int3(f0);
+@@ -441,6 +497,7 @@ void flWalkBoxed(uint va, uint gt, uint sub, uint subs, uint cands, float r, boo
+             uint h = asuint(E.w);
+             if (!vvInBox(t, E.xyz, h, vvAnti(t, gStatic[gP.nodeInfoBase + h].w))) continue;
+             cand = true;
++            pbHash(va, 2u, pbMix(gt) + h);
+             uint n = vvPairAdd(0u);
+             if (n < TRI_PAIR_CAP)
+             {
+@@ -451,6 +508,7 @@ void flWalkBoxed(uint va, uint gt, uint sub, uint subs, uint cands, float r, boo
+     }
+     vvVisit(seen);
+     vvMark(gt, cand, false);
++    if (cand) pbAdd(7u, 1u);
+ }
+ 
+ // (T) Part `sub` of `subs` of owner va's listed triangle q: its box's cells, its pairs
+diff --git a/engine/slang/kernels/explicit_beams_fleet_plan.slang b/engine/slang/kernels/explicit_beams_fleet_plan.slang
+index 9ed654606..ecf575686 100644
+--- a/engine/slang/kernels/explicit_beams_fleet_plan.slang
++++ b/engine/slang/kernels/explicit_beams_fleet_plan.slang
+@@ -75,6 +75,24 @@ void fleetPlan(uint lane, uint word)
+             gArgs[FL_ARGS_ONE] = on;
+             gArgs[FL_ARGS_ONE + 1u] = 1u;
+             gArgs[FL_ARGS_ONE + 2u] = 1u;
++            if (pbBase() != 0u)
++            {
++                pbOpen(nv);
++                uint owners = 0u;
++                for (uint v = 0u; v < nv; v++) owners += gAcc[flOwn(v) + FL_OFFERED].load() > 0 ? 1u : 0u;
++                uint pairs = gNext[flAdjFirst(nv)] / 2u;
++                uint ov = 0u;
++                for (uint p = 0u; p < pairs; p++) ov += (gNext[flBitsAt(2u * p)] & 5u) == 1u ? 1u : 0u;
++                pbSet(0u, owners);
++                pbSet(1u, offered);
++                pbSet(2u, gArgs[FL_ARGS_ELEMENTS] * LANES);
++                pbSet(5u, gArgs[FL_ARGS_GRIDS]);
++                pbSet(15u, mode);
++                pbSet(20u, pairs);
++                pbSet(21u, ov);
++                pbSet(22u, gP.totalTris);
++                pbSet(23u, gNext[flPrefixAt(4u, nv)]);
++            }
+         }
+         return;
+     }
+@@ -173,6 +191,9 @@ void fleetPlan(uint lane, uint word)
+             gArgs2[FL_ARGS2_WALK] = flWorkgroups(listed * subs + big * FL_BIG_PARTS);
+             gArgs2[FL_ARGS2_WALK + 1u] = 1u;
+             gArgs2[FL_ARGS2_WALK + 2u] = 1u;
++            pbSet(3u, listed);
++            pbSet(6u, gArgs2[FL_ARGS2_WALK] * LANES);
++            pbSet(10u, big);
+         }
+         return;
+     }
+@@ -188,6 +209,20 @@ void fleetPlan(uint lane, uint word)
+         }
+         gNext[flCtlNext(1u)] = over;
+         gArgs2[FL_ARGS2_PAIRS] = flWorkgroups(max(gNext[flPrefixAt(2u, nv)], over != 0u ? gNext[flPrefixAt(1u, nv)] : 0u));
++        if (pbBase() != 0u)
++        {
++            uint cs = 0u;
++            uint co = 0u;
++            for (uint v = 0u; v < nv; v++)
++            {
++                cs += flCands(v);
++                co += flCands(v) > 0u ? 1u : 0u;
++            }
++            pbSet(4u, cs);
++            pbSet(19u, co);
++            pbSet(8u, gNext[flPrefixAt(2u, nv)]);
++            pbSet(14u, gArgs2[FL_ARGS2_PAIRS] * LANES);
++        }
+         gArgs2[FL_ARGS2_PAIRS + 1u] = 1u;
+         gArgs2[FL_ARGS2_PAIRS + 2u] = 1u;
+     }

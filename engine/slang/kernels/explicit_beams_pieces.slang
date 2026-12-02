@@ -625,6 +625,9 @@ void piecesEnd(uint v)
 #ifdef EB_AERO
 #include "explicit_beams_aero.slang"
 #endif
+#ifdef EB_SLIDES
+#include "explicit_beams_slides_only.slang"
+#endif
 
 // --- Vehicle–vehicle contact: records the frame entry uses (the rest of the
 // section is at the end of the file) ---

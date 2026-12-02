@@ -138,12 +138,35 @@ uint4 cplSphereWords(uint v, uint k, uint2 gr)
     return uint4(gNext[s], gNext[s + 1u], gNext[s + 2u], gNext[s + 3u]);
 }
 
-// cplCountBy's test of one shape: counted on its body and in the range when inside.
-uint cplCountOne(uint v, uint k, float3 x, uint acc, uint range)
+// --- The count's records (lossless; gP.cplRec, 0 off) ---
+// The count pass already finds, per node, every shape it is inside and that shape's push
+// direction (cplFace), in shape order; the node phase then found them again (each listed
+// or ranged shape's sphere test and face test). With the records the count leaves them per
+// node: word 0 is 1 + the shapes inside (0: no record, or more than CPL_REC_CAP: the node
+// phase tests as before), then per shape (index, direction). The node phase takes the
+// record (and clears word 0: one record a count) and runs the contact for exactly those
+// shapes, in the same order, with the same directions: the same forces and sums, bit for
+// bit, and no lane walks shapes it is outside of.
+static const uint CPL_REC_CAP = 3u;
+static const uint CPL_REC_WORDS = 1u + 4u * CPL_REC_CAP;
+uint cplRecAt(uint gi) { return select(gP.cplRec != 0u, gP.cplRec + gi * CPL_REC_WORDS, 0u); }
+
+// cplCountBy's test of one shape: counted on its body and in the range when inside (and
+// written to the node's record at its cursor rec.x while before its end rec.y).
+uint cplCountOne(uint v, uint k, float3 x, uint acc, uint range, inout uint2 rec)
 {
-    if (cplFace(v, k, x).w == 0.0) return range;
+    float4 n4 = cplFace(v, k, x);
+    if (n4.w == 0.0) return range;
+    if (rec.x < rec.y)
+    {
+        gNext[rec.x] = k;
+        gNext[rec.x + 1u] = asuint(n4.x);
+        gNext[rec.x + 2u] = asuint(n4.y);
+        gNext[rec.x + 3u] = asuint(n4.z);
+    }
+    rec.x += 4u;
     gAcc[acc + gMisc[cplShape(v, k)].y].add(1);
-    return range == CPL_NONE ? (k | (k << 16)) : ((range & 0xFFFFu) | (k << 16));
+    return select(range == CPL_NONE, k, range & 0xFFFFu) | (k << 16);
 }
 
 // Node x's (node gi's) shapes counted, the range of those it is inside: mode 0 every
@@ -151,7 +174,9 @@ uint cplCountOne(uint v, uint k, float3 x, uint acc, uint range)
 // shapes, in order, the sphere first), 2 the node (re)building its list (every shape, the
 // ones within its skin listed). One function, so a count step that takes one of the
 // three per node has one copy of cplCountOne (cplFace) for them (the compilers inline
-// every call): the same tests and writes in the same order as the three had.
+// every call): the same tests and writes in the same order as the three had. (Its
+// conditionals as select, every test hoisted out of the loop that can be: this helper is
+// inlined at several sites of many kernels, tools/build-time/compile_cost.py --dup-check.)
 uint cplCountShapes(uint v, float3 x, uint gi, uint nl, uint shapes, uint acc, uint2 gr, uint mode, bool cull, float E,
                     float vs, uint left)
 {
@@ -159,7 +184,11 @@ uint cplCountShapes(uint v, float3 x, uint gi, uint nl, uint shapes, uint acc, u
     uint range = CPL_NONE;
     uint n = 0u;
     uint word = 0xFFFFFFFFu;
-    for (uint e = 0u, eStop = EB_END(461, e, mode == 1u ? CPL_LIST_CAP : shapes, 1u); e < eStop; e++)
+    bool every = mode == 0u && !cull;
+    // The record's cursor and end (equal: none, the records off).
+    uint rb = cplRecAt(gi);
+    uint2 rec = select(rb != 0u, uint2(rb + 1u, rb + CPL_REC_WORDS), uint2(0u, 0u));
+    for (uint e = 0u, eStop = EB_END(461, e, select(mode == 1u, CPL_LIST_CAP, shapes), 1u); e < eStop; e++)
     {
         uint k = e;
         if (mode == 1u)
@@ -171,15 +200,15 @@ uint cplCountShapes(uint v, float3 x, uint gi, uint nl, uint shapes, uint acc, u
         uint4 w = cplSphereWords(v, k, gr);
         float3 d = x - asfloat(w.xyz);
         float dd = dot(d, d);
-        if ((mode == 0u && !cull) || dd < asfloat(w.w)) range = cplCountOne(v, k, x, acc, range);
-        if (mode != 2u) continue;
+        bool inside = dd < asfloat(w.w);
+        if (every || inside) range = cplCountOne(v, k, x, acc, range, rec);
         float l = sqrt(asfloat(w.w)) + m;
         // NaN lists the shape.
-        if (!(dd >= l * l))
+        if (mode == 2u && !(dd >= l * l))
         {
             if (n < CPL_LIST_CAP)
             {
-                word = (n & 1u) == 0u ? (0xFFFF0000u | k) : ((word & 0xFFFFu) | (k << 16));
+                word = select((n & 1u) == 0u, 0xFFFF0000u | k, (word & 0xFFFFu) | (k << 16));
                 gNext[nl + 4u + (n >> 1)] = word;
             }
             n++;
@@ -189,13 +218,16 @@ uint cplCountShapes(uint v, float3 x, uint gi, uint nl, uint shapes, uint acc, u
     {
         if (n > CPL_LIST_CAP)
             gNext[nl + 4u] = 0xFFFF0000u | CPL_LIST_ALL;
-        else if ((n & 1u) == 0u && n < CPL_LIST_CAP)
+        // (n even and below CPL_LIST_CAP = 16, n <= 16 here.)
+        else if (((n & 1u) | (n >> 4)) == 0u)
             gNext[nl + 4u + (n >> 1)] = 0xFFFFFFFFu;
         gNext[nl] = asuint(x.x);
         gNext[nl + 1u] = asuint(x.y);
         gNext[nl + 2u] = asuint(x.z);
-        gNext[nl + 3u] = asuint(n > CPL_LIST_CAP ? -1.0 : m - E);
+        gNext[nl + 3u] = asuint(select(n > CPL_LIST_CAP, -1.0, m - E));
     }
+    uint nIn = (rec.x - rb - 1u) / 4u;
+    if (rb != 0u) gNext[rb] = select(nIn <= CPL_REC_CAP, nIn + 1u, 0u);
     return range;
 }
 // The node's mode for the listed count (cplCountShapes): 1 its list holds, 2 it builds.
@@ -619,6 +651,9 @@ uint nodeUpdateCoupled(uint gi, uint4 info, uint vehicle, uint local, uint step,
     if (solo && any(abs(P.xyz - gsVvBounds[0]) > gsVvBounds[1])) vvReportOutside(vehicle);
 #endif
     float4 V = gNodes[gi * 3u + 1u];
+    // The count's record (cplContacts), read first.
+    uint rb = cplRecAt(gi);
+    uint rn = rb != 0u ? gNext[rb] : 0u;
     cfRoll(gi, groupOff, flagsV);
     clipRoll(gi, flagsV);
     if (gP.selfSplit != 0u && (flagsV & FLAG_TWO_BODY) != 0u) gAcc[gP.selfSplit + gi].store(0);
@@ -633,8 +668,10 @@ uint nodeUpdateCoupled(uint gi, uint4 info, uint vehicle, uint local, uint step,
         gAcc[gi * 3u + 1u].store(0);
         gAcc[gi * 3u + 2u].store(0);
     }
-#ifdef EB_AERO
+#if defined(EB_AERO)
     if ((info.x >> NODE_SLOT_SHIFT) != 0u) f = slideTake(f, info.x >> NODE_SLOT_SHIFT);
+#elif defined(EB_SLIDES)
+    if ((info.x >> NODE_SLOT_SHIFT) != 0u) f = sadd3(f, gSlideTaken);
 #endif
     uint flags = info.x;
     float3 pos = P.xyz;
@@ -704,9 +741,9 @@ uint nodeUpdateCoupled(uint gi, uint4 info, uint vehicle, uint local, uint step,
             {
 #ifdef EB_ABLATE
                 // Measurement only: 65536 the node's proxy contact.
-                float3 fr = (gP.ablate & 65536u) != 0u ? f : cplContacts(vehicle, local, pos, f, vel, mass, V.w);
+                float3 fr = (gP.ablate & 65536u) != 0u ? f : cplContacts(vehicle, local, pos, f, vel, mass, V.w, rb, rn);
 #else
-                float3 fr = cplContacts(vehicle, local, pos, f, vel, mass, V.w);
+                float3 fr = cplContacts(vehicle, local, pos, f, vel, mass, V.w, rb, rn);
 #endif
                 cfAdd(gi, fr - f);
                 f = fr;
@@ -755,8 +792,9 @@ uint nodeUpdateCoupled(uint gi, uint4 info, uint vehicle, uint local, uint step,
 
 // Whether vehicle v has proxy shapes this window (the coupling on, read at the
 // frame's start, and its region non-empty).
-// The wide passes (no coupleBegin, gsCpl unset) read the header itself: the coupling
-// is off whenever they run, so the record arithmetic never sees an unset copy.
+// Every caller's kernel runs coupleBegin first (the frame kernels, wide_nodes, wide_aux:
+// coupled cars run the wide passes too, coupled-wide.md), except the surface pipelines
+// (EB_CPL_DIRECT), which read the header itself.
 bool cplHas(uint v)
 {
 #ifdef EB_CPL_DIRECT

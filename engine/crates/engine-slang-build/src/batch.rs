@@ -3,7 +3,7 @@
 //! per entry. engine/docs/build-architecture.md.
 
 use crate::{
-    build_jobs, find_slangc, include_closure, par_map, rel_to, slang_base, unique, SlangTarget, Slangc,
+    build_jobs, closure::include_closure, find_slangc, par_map, rel_to, slang_base, unique, SlangTarget, Slangc,
 };
 use anyhow::Result;
 use std::path::{Path, PathBuf};

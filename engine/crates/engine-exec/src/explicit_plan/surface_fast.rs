@@ -6,6 +6,23 @@ use super::{ExplicitLayout, FramePlanner, WIDE_MAX_VEHICLES};
 #[allow(unused_imports)]
 use super::{schedule, Kernel};
 
+/// Whether every vehicle's only aero feature (the `EB_AERO` modules') is slide nodes: no
+/// wings, fuselage drag, centering, shocks2, triggers, commands or parking brakes. The wide
+/// passes run such a fleet ([`ExplicitLayout::wide_ok`]): their node and hits passes take
+/// and run the slide nodes (`EB_SLIDES`, engine_kernel_manifest::explicit::WIDE_SLIDES_PASSES;
+/// the community ETK K-series has two). Surface contact's wide path stays without aero.
+pub(super) fn slides_only(vehicles: &[engine_softbody::explicit_beams::ExplicitBeams]) -> bool {
+    vehicles.iter().all(|v| {
+        v.wings.is_empty()
+            && v.fusedrag.is_none()
+            && v.centering.is_empty()
+            && v.shocks2.is_empty()
+            && v.triggers.is_empty()
+            && v.commands.is_empty()
+            && v.brakes.is_empty()
+    })
+}
+
 impl ExplicitLayout {
     /// The wide passes can run this fleet, or could but for its surface contact
     /// ([`Self::wide_ok`] without that term): with the surface pass as pipelines

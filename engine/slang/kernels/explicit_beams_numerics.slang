@@ -693,9 +693,16 @@ void nodeUpdateFuse(uint gi, uint4 info, uint vehicle, float3 origin, float grou
 static const uint FLAG_FUSEDRAG = 8u;
 // Vehicle flags: it has triggers (key-driven commands), slide nodes.
 static const uint FLAG_KEYS = 16u;
+#endif
+#if defined(EB_AERO) || defined(EB_SLIDES)
 static const uint FLAG_SLIDES = 32u;
 // Node info flags above this shift: the node's slide-force slot + 1 (0: none).
 static const uint NODE_SLOT_SHIFT = 8u;
 float3 slideTake(float3 f, uint slot1);
+#endif
+#ifdef EB_SLIDES
+// nodeUpdate's slide-force slot take (slideTakeForce), for the update's forms to add.
+static float3 gSlideTaken = float3(0.0, 0.0, 0.0);
+float3 slideTakeForce(uint slot1);
 #endif
 

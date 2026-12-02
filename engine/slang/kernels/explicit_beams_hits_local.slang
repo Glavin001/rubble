@@ -446,6 +446,29 @@ void selfApplyLocal(uint v, uint lane, uint beamOff, uint groupOff, uint groupCo
     }
 }
 
+#ifdef EB_SLIDES
+// Slide nodes on the wide passes (EB_SLIDES, the node and hits passes; a fleet whose only
+// EB_AERO feature is slide nodes, a vehicle flagged FLAG_SLIDES): the frame's slideNode
+// after a step's beams, its deferred breaks and its self-collision hits, a lane each of
+// the vehicle's workgroup. What it reads (this step's positions, broken flags and group
+// breaks) is final once wide_hits' first barrier passed, as in the frame after its beams'
+// barrier; what it writes (the slots' registrations and the slide state) nothing else in
+// the step reads. After the frame's last step, the frame's end: each slot's registered
+// contributions settled into it (slideSettle, a lane a slot after a barrier). `flags`
+// (the vehicle table's, uniform) decides the barrier for the whole workgroup.
+void wideSlideNodes(uint v, uint lane, uint flags, uint groupOff, uint parity)
+{
+    if ((flags & FLAG_SLIDES) == 0u) return;
+    uint4 aero2 = gStatic[gP.aeroBase + v * 3u + 2u];
+    uint count = min(aero2.y, gP.slideTotal - min(aero2.x, gP.slideTotal));
+    for (uint k = lane, kStop = EB_END(1202, k, count, 256u); k < kStop; k += 256u) slideNode(aero2.x + k, SLIDE_FRAME, groupOff, parity);
+    if (wideStep() + 1u < gP.steps) return;
+    sync();
+    uint4 ext = gStatic[gP.vehExtBase + v];
+    for (uint k = lane, kStop = EB_END(1203, k, ext.y, 256u); k < kStop; k += 256u) slideSettle(ext.x + k);
+}
+#endif
+
 // After the triangles: a workgroup per vehicle resolves its deferred breaks and
 // applies its self-collision hits in order (selfApply).
 [shader("compute")]
@@ -507,6 +530,9 @@ void explicit_beams_wide_hits(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThread
         selfApplyLocal(v, lane, x.beamOff, x.groupOff, x.groupCount, parity, mapNodes);
     else if (on != 0u)
         selfApply(v, true, lane, 256u, lane, vehicleOrigin(v), x.range, x.beamOff, x.groupOff, x.groupCount, parity);
+#ifdef EB_SLIDES
+    wideSlideNodes(v, lane, x.flags, x.groupOff, parity);
+#endif
     // The next step's tyres (PERF_WIDE_FUSED), after this step's hits: their hubs'
     // accumulators are final (its rays and bars ran beside this step's list phases).
     if ((gP.perfFlags & PERF_WIDE_FUSED) != 0u && wideStep() + 1u < gP.steps && driveOn != 0u)

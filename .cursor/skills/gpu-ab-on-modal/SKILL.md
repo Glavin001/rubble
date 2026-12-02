@@ -70,6 +70,14 @@ so you end up measuring the branch. Two builds measure exactly the code you woul
      Name one or two rows. Its timing table is noisier; judge speed by a run without
      `COUNTERS`.
 
+7. To see where a row's time goes in depth (timeline, rule findings with estimated
+   speedups, hot `.slang` lines), add `PROFILE=1` (switch or two-build form). After the
+   timed A/B, which runs unchanged, each row is profiled under Nsight Systems and Nsight
+   Compute in a container of its own; small files land in
+   `<repo>/out/modal-profile/TAG/ROW/` (`kernels.md`, `hot-lines.md`, `hardware.md`) with
+   the raw `timeline.sqlite` and `.ncu-rep`. Drill down with
+   `engine/tools/modal/profile_query.py`. Modal README, "Profile mode (PROFILE=1)".
+
 Proof it works (2026-11-21, T4): base 58a0cfe1 against a demo commit that makes the host
 read indirect counts back. 11 of 12 rows were flagged slower by 13–42 %, every row stayed
 bit for bit, and noise was ≤ 0.5 %. The same commit against itself passed with deltas

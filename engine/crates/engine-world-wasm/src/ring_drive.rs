@@ -7,7 +7,7 @@ use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitBeamsSettings, Jbea
 use engine_softbody::explicit_drive::DriveInput;
 use rubble::brick_ring_drive::{brick_ring_drive, car_starts, ring_coupling, RingSpec};
 use rubble::showcase_scene::jbeam_vehicle_on;
-use rubble::GpuContext;
+use rubble::{GpuContext, MoveReports};
 use wasm_bindgen::prelude::*;
 
 fn num(v: &serde_json::Value, k: &str, d: f64) -> f64 {
@@ -67,8 +67,10 @@ impl WebWorld {
     /// The brick ring drive on a new device. `spec`: `{ vehicles: [{ jbeam: [[name, text]],
     /// pc } | { truck }] (car k is `vehicles[k % len]`, on raycast wheels), count (1 or 2),
     /// speed (m/s at spawn), runUp (m from the wall), ring: { scale, radius, courses, tier,
-    /// rows, density }, sleep (default true), shapes (coupling room per car), gpuTiming ('off' | 'step' |
-    /// 'phases'), drag (default true) }`. No vehicles: the ring alone.
+    /// rows, density }, sleep (default true), bitExact (default off), shapes (coupling room per car), gpuTiming ('off' | 'step' |
+    /// 'phases'), drag (default true), bricksReportMoves (default true: frames carry the bricks'
+    /// moves; false for a page that draws from the GPU's bodies and never reads them, which
+    /// saves the host a report per awake brick a step) }`. No vehicles: the ring alone.
     #[wasm_bindgen(js_name = createBrickRingDrive)]
     pub async fn create_brick_ring_drive(spec: JsValue, progress: Option<js_sys::Function>) -> Result<WebWorld, JsValue> {
         let spec: serde_json::Value = serde_wasm_bindgen::from_value(spec).map_err(err)?;
@@ -129,24 +131,51 @@ impl WebWorld {
             num(&spec, "runUp", 30.0) as f32,
             num(&spec, "speed", 0.0) as f32,
         );
-        let coupling = ring_coupling(num(
+        let mut coupling = ring_coupling(num(
             &spec,
             "shapes",
             rubble::brick_ring_drive::DRIVE_SHAPES as f64,
         ) as u32);
+        // `bitExact` (default the engine's, off): the cars' bit-exact results, for
+        // bit-for-bit A/Bs (the lab's `bitExact`; `engine/tools/dawn/world_ab.mjs`).
+        if let Some(on) = spec.get("bitExact").and_then(|x| x.as_bool()) {
+            coupling.bit_exact = on;
+        }
         let timing = match spec.get("gpuTiming").and_then(|t| t.as_str()) {
             Some(t) => Some(crate::defs::gpu_timing(t)?),
             None => None,
         };
+        // `warmup` (default true): every kernel the scene can reach compiled before the
+        // first step (`first-load-peaks.md`; vehicle_lab.rs). The same results either way.
+        let warmup = spec.get("warmup").and_then(|x| x.as_bool()).unwrap_or(true);
+        let hear = crate::hear_fn(progress);
         let (info, device, queue) = crate::web_device().await?;
         if count > 0 {
             // The vehicles' kernels compiled without blocking first (as `createVehicleTown`).
             let fleet: Vec<ExplicitBeams> = (0..count)
                 .map(|k| templates[k % templates.len()].clone())
                 .collect();
-            let specs =
+            let mut specs =
                 engine_webgpu::ExplicitBeamsGpu::compute_specs_for(&fleet, Some(coupling.capacity), coupling.bit_exact);
-            crate::warm_pipelines(&device, &specs, crate::hear_fn(progress)).await.map_err(err)?;
+            if warmup {
+                // (The lone car runs the wide passes with the coupling on (coupled-wide.md;
+                // before 2026-12-02 `set_coupling_on` turned them off): the reused pair list's
+                // modules, the list's and the self split's walk and pairs, are compiled ahead
+                // with them. The self split's own step module stays deferred: a lone car on
+                // the wide passes never takes the split (only `Kernel::Frame` frames do), so
+                // warming it would only lengthen the load, by about 30 s cold. With
+                // RUBBLE_COUPLED_WIDE=0 (native only) the frames stay on the frame kernel until
+                // the split's modules are compiled (`pipeline_ready`, the same results).
+                // A car the wide passes do not run (an EB_AERO car with more than slide nodes:
+                // wings, commands, brakes, ...) takes the frame kernel and its self split: those
+                // modules are compiled ahead too, so it splits from the first frame
+                // (`self_split_reachable`). The ETK K-series, whose only aero feature is its two
+                // slide nodes, runs the wide passes (coupled-wide.md, slide nodes).)
+                let split = engine_webgpu::ExplicitBeamsGpu::self_split_reachable(&specs)
+                    && engine_exec::explicit_plan::perf_bits::self_split_default();
+                engine_webgpu::ExplicitBeamsGpu::ahead_reachable(&mut specs, split);
+            }
+            crate::warm_pipelines(&device, &specs, hear.clone()).await.map_err(err)?;
         }
         let s = res(brick_ring_drive(
             GpuContext::Shared {
@@ -169,8 +198,24 @@ impl WebWorld {
             &cars,
             &coupling,
         ))?;
+        if warmup {
+            crate::warm::warm_world(&s.world, engine_webgpu::KernelGroups::NONE, &hear).await.map_err(err)?;
+        }
         crate::creation_check(&s.world).await?;
-        Ok(WebWorld::of(s.world))
+        let mut world = s.world;
+        // `wideList` (default true, the engine's default): false runs the cars' wide passes
+        // without the kept self-collision pair list (the comparison's other side).
+        if spec.get("wideList").and_then(|x| x.as_bool()) == Some(false) {
+            if let Some(x) = world.explicit_vehicles_mut() {
+                x.set_wide_list(false);
+            }
+        }
+        if !spec.get("bricksReportMoves").and_then(|x| x.as_bool()).unwrap_or(true) {
+            for id in &s.brick_ids {
+                res(world.set_body_move_reports(*id, MoveReports::None))?;
+            }
+        }
+        Ok(WebWorld::of(world))
     }
 
     /// Whether explicit vehicle `vehicle` drives on raycast wheels.

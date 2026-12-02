@@ -41,6 +41,11 @@
 #       hosts (one explicit-beams pipeline took over 28 minutes, past the cap), so a
 #       changed kernel costs dollars before a row runs. Use --cuda.
 #   MODAL_OPTS="--gpu L4 --allow-cold-compile --timeout 1500" passes gpu_run options.
+#   PROFILE=1 with --cuda (either form): after the timed A/B, which runs unchanged, each row
+#       under Nsight Systems and Nsight Compute in a container of its own; kernels.md,
+#       hot-lines.md, hardware.md, timeline.sqlite and the .ncu-rep files land in
+#       <repo>/out/modal-profile/TAG/ROW/ (PROFILE_TAG; query: tools/modal/profile_query.py;
+#       tools/modal/README.md "Profile mode"). About 6 minutes and 10 cents a row.
 #
 # Rows and how the states are made: docs/measurements/scenario-matrix.md.
 here="$(cd "$(dirname "$0")" && pwd)"

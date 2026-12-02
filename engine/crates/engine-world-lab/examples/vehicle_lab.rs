@@ -31,6 +31,7 @@ use serde_json::{json, Value};
 
 #[path = "vehicle_lab/census.rs"]
 mod census;
+#[path = "vehicle_lab/ab.rs"] mod ab;
 use census::*;
 
 fn arg(k: &str) -> Option<String> {
@@ -1058,6 +1059,8 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
     let mut alt = [(0.0f64, 0u32); 2];
     // (t, the step's GPU span, the vehicles' segments, the explicit frame's), ms.
     let mut gpu_steps: Vec<(f64, f64, f64, f64)> = Vec::new();
+    // Vehicle sleep: the cars asleep after each of those steps (the `--gpu-csv`'s column).
+    let mut gpu_asleep: Vec<u32> = Vec::new();
     // (t, the World step's wall time: `world.step` and its `poll_blocking`, ms.)
     let mut wall_steps: Vec<(f64, f64)> = Vec::new();
     // Vehicle sleep, per car: (the time it first slept, its wakes, asleep now).
@@ -1095,22 +1098,20 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
     // time (the snapshot's bytes, the car's retired nodes and piece labels): every state
     // word compared bit for bit, and each one's ms a frame (B's pipelines compiled
     // before its timed frames).
-    // `--ab-switch perf=MASK`: the kernels' lossless schedule switches
-    // (`ExplicitBeamsGpu::set_perf_flags`, `explicit_plan::PERF_*`): the run's flags with
-    // MASK's bits on against off.
-    let perf_ab: Option<u32> = arg("--ab-switch").and_then(|s| s.strip_prefix("perf=").and_then(|m| m.parse().ok()));
+    // `--ab-switch perf=MASK` / `perf2=MASK` (`hoist`, `keeppile`): the kernels' lossless schedule
+    // switches (`set_perf_flags`, `set_perf_flags2`): the run's flags with MASK's bits on against off.
+    let perf_ab = ab::perf_ab(arg("--ab-switch"));
     // `--ab-switch wide`: the fleet-wide passes (`set_wide`) against a workgroup a vehicle.
     let wide_ab = arg("--ab-switch").as_deref() == Some("wide");
-    // `--ab-switch widelist`: the wide passes with the reused pair list against their own
-    // grid walk every step.
-    let widelist_ab = arg("--ab-switch").as_deref() == Some("widelist");
+    // `widelist`: the wide passes' kept pair list against their walk; `wnl` / `wl`: against the frame kernel.
+    let (widelist_ab, wide_vs_frame) = (arg("--ab-switch").as_deref() == Some("widelist"), arg("--ab-switch").filter(|s| s == "wnl" || s == "wl"));
     // `--ab-switch groupapart`: the groups' dispatches on the kernels of one kind each
     // (`set_group_apart`) against the kernel with every pass.
     let groupapart_ab = arg("--ab-switch").as_deref() == Some("groupapart");
     // `--ab-switch fused`: the wide passes' aux work on the list and hits kernels' lanes
     // against an aux dispatch a step (both wide with the list).
     let fused_ab = arg("--ab-switch").as_deref() == Some("fused");
-    let wide_ab = wide_ab || widelist_ab || fused_ab;
+    let wide_ab = wide_ab || widelist_ab || fused_ab || wide_vs_frame.is_some();
     // `--ab-switch groupsplit`: contact groups across workgroups with self-collision
     // split (`set_group_split`, `set_self_split`) against each group on one workgroup.
     let groupsplit_ab = arg("--ab-switch").as_deref() == Some("groupsplit");
@@ -1163,15 +1164,15 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
             x.set_wide(true);
             x.set_wide_list(true);
             x.set_wide_fused(on);
+        } else if let Some(s) = &wide_vs_frame {
+            x.set_wide_against_frame(s == "wl", on);
         } else if widelist_ab {
-            // (Against the wide passes' own walk: both wide.)
             x.set_wide(true);
             x.set_wide_list(on);
         } else if wide_ab {
             x.set_wide(on);
-        } else if let Some(mask) = perf_ab {
-            let f = x.perf_flags();
-            x.set_perf_flags(if on { f | mask } else { f & !mask });
+        } else if let Some(sw) = perf_ab {
+            ab::set_perf_ab(x, sw, on);
         } else if beams_ab {
             x.set_beam_order(on);
         } else if wheels_ab {
@@ -1210,9 +1211,9 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
         let u32_at = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
         let t = f64::from_bits(u64::from_le_bytes(bytes[0..8].try_into()?));
         let nv = u32_at(8);
-        let mut at = 12;
-        let x = world.explicit_vehicles_mut().expect("vehicles");
-        anyhow::ensure!(nv <= x.vehicle_count(), "{file}: a fixture of {nv} cars, this run has {}", x.vehicle_count());
+        let (mut at, x) = (12, world.explicit_vehicles_mut().expect("vehicles"));
+        anyhow::ensure!(nv == x.vehicle_count(), "{file}: a fixture of {nv} cars, this run has {}", x.vehicle_count()); // (Its fleet and layout on the host, before any GPU write:)
+        x.snapshot_layout_error(bytes.get((0..nv).fold(12, |a, _| (a + 4 + u32_at(a)) + 4 + u32_at(a + 4 + u32_at(a)))..).unwrap_or_default()).map_or(Ok(()), |e| Err(anyhow::anyhow!("{file}: {e}")))?;
         for v in 0..nv {
             let n = u32_at(at);
             let labels = &bytes[at + 4..at + 4 + n];
@@ -1235,6 +1236,9 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
         // (The fixture's records hold the thresholds it was saved with: this run's.)
         x.set_sleep_config(options(&script).vehicle_sleep_cfg);
         x.wait();
+        if std::env::var("TRI_SPAN_DIAG").is_ok() {
+            tri_span_diag(&template, &x.positions(), &x.beams());
+        }
         lab.bench.t = t;
         // (AB_PRE=k: k frames of 34 steps with the run's own flags first, the A/B from the
         // state after them: a fixture's first differing frame found, then checked alone.)
@@ -1305,6 +1309,7 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
             let x = world.explicit_vehicles_mut().expect("vehicles");
             x.wait();
             let snap = x.snapshot();
+            census::self_pairs(x, &snap, arg("--self-census").and_then(|v| v.parse().ok()), lab.bench.t);
             // `--ab-ablate M1,M2,…`: after the A/B, the same frames under each ablation
             // mask (time only; 2147483648 is the ablation kernel with nothing skipped).
             if let Some(masks) = arg("--ab-ablate") {
@@ -1979,6 +1984,10 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
                     std::process::exit(0);
                 }
             }
+            // Measurement only (docs/hoisted-detection.md §2): HOIST_DUMP=file ([`hoist_dump`]).
+            if let Ok(path) = std::env::var("HOIST_DUMP") {
+                hoist_dump(x, template, &snap, &path)?;
+            }
             // `--ab-profile`: the frame as it runs now, by dispatch kind (time only): 10
             // frames untimed (wall), then the same 10 from the same snapshot with every
             // dispatch in its own timed pass (`profile_dispatches`). The table closes: the
@@ -2549,10 +2558,14 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
         alt[usize::from(odd)].1 += 1;
         // With `--timing step|phases`: this step's GPU time, the vehicles' part of it (the
         // explicit frame's dispatches and the coupling's passes) and the frame alone.
+        // A step the World skipped (nothing awake, e.g. every car asleep) costs no GPU
+        // time: recorded as 0 (the last step's timing would otherwise repeat).
+        let ran = frames.is_empty() || frames.iter().any(|f| f.ran);
         if let Some(g) = world.last_step_gpu_time() {
             let veh: f64 = g.segments.iter().filter(|(l, _)| l.starts_with("explicit") || l.starts_with("cpl_")).map(|x| x.1).sum();
             let frame: f64 = g.segments.iter().filter(|(l, _)| l.starts_with("explicit")).map(|x| x.1).sum();
-            gpu_steps.push((lab.bench.t, g.span_ms, veh, frame));
+            gpu_steps.push(if ran { (lab.bench.t, g.span_ms, veh, frame) } else { (lab.bench.t, 0.0, 0.0, 0.0) });
+            gpu_asleep.push(sleep_log.iter().filter(|s| s.2).count() as u32);
         }
         lab.read_blocking(&world, k % 6 == 5)?;
         if let (Some(tr), Some(x)) = (trace.as_mut(), world.explicit_vehicles()) {
@@ -2940,9 +2953,9 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
             stat("explicit frame", &|x| x.3, from);
         }
         if let Some(path) = arg("--gpu-csv") {
-            let mut out = String::from("t,span_ms,vehicles_ms,frame_ms\n");
-            for x in &gpu_steps {
-                out.push_str(&format!("{:.4},{:.4},{:.4},{:.4}\n", x.0, x.1, x.2, x.3));
+            let mut out = String::from("t,span_ms,vehicles_ms,frame_ms,asleep\n");
+            for (x, a) in gpu_steps.iter().zip(&gpu_asleep) {
+                out.push_str(&format!("{:.4},{:.4},{:.4},{:.4},{a}\n", x.0, x.1, x.2, x.3));
             }
             std::fs::write(path, out)?;
         }
@@ -3020,6 +3033,11 @@ fn main() -> anyhow::Result<()> {
         template.triangles.len(),
         template.nodes.iter().map(|n| n.mass).sum::<f32>()
     );
+    // `--beams I,J,…`: those beams of the template, then exit (no GPU).
+    if let Some(list) = arg("--beams") {
+        print_beams(&template, &list);
+        return Ok(());
+    }
     // `--node-masses I,J,…`: those nodes' masses and the car's mass distribution (kg), then
     // exit (no GPU).
     if let Some(list) = arg("--node-masses") {
@@ -3107,4 +3125,49 @@ fn ab_report(name: &str, runs: &[Vec<f64>], rounds: u32) -> f64 {
     each.sort_by(f64::total_cmp);
     println!("     frames ({name}): median {:.3} ms, min {:.3}, max {:.3} ({} frames)", each[each.len() / 2], each[0], each[each.len() - 1], each.len());
     ms
+}
+
+/// Measurement only (docs/hoisted-detection.md §2; tools/hoisted-detection): a header (cars;
+/// per car its node count; the template's collision triangles, self contacters and
+/// car-against-car contact points; its range and band), then every node's world position after
+/// each of HOIST_DUMP_N frames of HOIST_DUMP_STEPS steps from `snap` (f32 x, y, z; u32 words in
+/// the header) to `path`.
+fn hoist_dump(x: &mut engine_webgpu::ExplicitBeamsGpu, template: &ExplicitBeams, snap: &engine_webgpu::GpuSnapshot, path: &str) -> anyhow::Result<()> {
+    x.restore(snap);
+    let n: u32 = std::env::var("HOIST_DUMP_N").ok().and_then(|v| v.parse().ok()).unwrap_or(34);
+    let s: u32 = std::env::var("HOIST_DUMP_STEPS").ok().and_then(|v| v.parse().ok()).unwrap_or(1);
+    let mut head: Vec<u32> = Vec::new();
+    let pos0 = x.positions();
+    head.push(pos0.len() as u32);
+    head.extend(pos0.iter().map(|p| p.len() as u32));
+    head.push(template.triangles.len() as u32);
+    for t in &template.triangles {
+        head.extend(t.nodes);
+    }
+    head.push(template.candidates.len() as u32);
+    head.extend(&template.candidates);
+    head.push(template.contact_points.len() as u32);
+    head.extend(&template.contact_points);
+    head.push(template.collision_range.to_bits());
+    head.push(template.vehicle_contact_range.unwrap_or(template.collision_range).to_bits());
+    let mut out: Vec<f32> = Vec::new();
+    for k in 0..=n {
+        if k > 0 {
+            x.frame(s);
+            x.wait();
+        }
+        for p in x.positions() {
+            for q in p {
+                out.extend([q.x, q.y, q.z]);
+            }
+        }
+    }
+    let mut bytes: Vec<u8> = bytemuck::cast_slice(&head).to_vec();
+    bytes.extend_from_slice(bytemuck::cast_slice(&out));
+    std::fs::write(path, bytes)?;
+    println!("   hoist dump: {} states {s} steps apart to {path}", n + 1);
+    x.restore(snap);
+    x.wait();
+
+    Ok(())
 }

@@ -356,7 +356,7 @@ float surfBudgeted(uint v, uint4 tn, float3 w, float m, inout float3 own)
     if ((gStatic[v * 4u + 3u].x & FLAG_BUDGETED_SHIFT) == 0u) return 0.0;
     uint3 x = uint3(tn.x, tn.y, tn.z);
     float kappa = 0.0;
-    for (uint j = 0u, jStop = EB_END(1032, j, 3u, 1u); j < jStop; j++)
+    for (uint j = 0u, jStop = EB_END(1206, j, 3u, 1u); j < jStop; j++)
     {
         bool fixed = (gStatic[gP.nodeInfoBase + x[j]].x & NODE_IMMOVABLE) != 0u;
         own[j] = fixed ? 0.0 : sdiv(1.0, gNodes[x[j] * 3u].w);

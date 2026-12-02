@@ -10,12 +10,12 @@ explicit_beams 163208
 explicit_beams_solo 163208
 explicit_beams_solo_wide 163208
 explicit_beams_wide 163208
-explicit_beams_split_group_aero 138377
-explicit_beams_split_group_aero_wide 138377
+explicit_beams_split_group_aero 128474
+explicit_beams_split_group_aero_wide 128474
 explicit_beams_contact_big_aero 133506
 explicit_beams_contact_big_aero_wide 133506
-explicit_beams_split_group 136988
-explicit_beams_split_group_wide 136988
+explicit_beams_split_group 127191
+explicit_beams_split_group_wide 127191
 explicit_beams_contact_big 131478
 explicit_beams_contact_big_wide 131478
 explicit_beams_contact_aero 122879
@@ -64,10 +64,10 @@ explicit_beams_contact_nocpl 33643
 explicit_beams_contact_wide_nocpl 33643
 explicit_beams_selfsplit_member_vv 32531  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice; +240, 2026-12-01: the anti-roll bar's series rule in drvBars, which the drive's parts inline at each of their sites
 explicit_beams_selfsplit_member_vv_wide 32531  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice; +240, 2026-12-01: the anti-roll bar's series rule in drvBars, which the drive's parts inline at each of their sites
-explicit_beams_split_grouplevels_aero 31461
-explicit_beams_split_grouplevels_aero_wide 31461
-explicit_beams_split_grouplevels 31170
-explicit_beams_split_grouplevels_wide 31170
+explicit_beams_split_grouplevels_aero 26214
+explicit_beams_split_grouplevels_aero_wide 26214
+explicit_beams_split_grouplevels 25964
+explicit_beams_split_grouplevels_wide 25964
 explicit_beams_contact_aero_nosurf 28603  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
 explicit_beams_contact_aero_wide_nosurf 28603  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
 explicit_beams_split_tests 29415

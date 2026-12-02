@@ -1,0 +1,209 @@
+diff --git a/engine/slang/kernels/explicit_beams_fleet_hoist.slang b/engine/slang/kernels/explicit_beams_fleet_hoist.slang
+index d42ff7e55..8c7e5ad64 100644
+--- a/engine/slang/kernels/explicit_beams_fleet_hoist.slang
++++ b/engine/slang/kernels/explicit_beams_fleet_hoist.slang
+@@ -5,10 +5,10 @@
+ //   the rest     each node's motion since the build, less its vehicle's reference, plus its
+ //                travel, against its slack; past it the vehicle is stale (fhTrackVehicle)
+ //   the plan     a pair of partners this pass not covered by both lists, or whose two vehicles'
+-//                references differ, makes both stale; a stale vehicle (or one without a list of
++//                relative motion is past three times either's least headroom, makes both stale; a stale vehicle (or one without a list of
+ //                this switch's) makes its contact group stale; a stale group is built this pass
+-//                (fkAcc FH_BUILT); every group's next reference is its members' predicted mean
+-//                motion since their builds (zero for a group built now) (fhDecide)
++//                (fkAcc FH_BUILT); every vehicle's next reference is its own sampled nodes'
++//                predicted mean motion since its build (zero for one built now) (fhDecide)
+ //   the build    the stale groups' owners only: their covers, their candidates within the shell
+ //                (fkPoint), every node's record and its slack at its most (fhNodeRecord), the
+ //                walk's pairs within the margin kept and the shell's rooms into the slacks
+@@ -67,18 +67,21 @@ bool fhCand(uint va, uint gt, uint4 tn, float4 E, float3 tlo, float3 thi, float
+ #endif
+ 
+ #ifdef EB_FLEET_PLAN
+-// Pair (va, vb) of the plan, partners this pass (fkPairCheck's): covered by both vehicles' lists
+-// and the same reference motion for both (the rest held each side to its own), else both stale.
+-void fhPairStale(uint va, uint vb, bool covered)
++// Pair (va, vb) of the plan, partners this pass (fkPairCheck's, with their relative motion since
++// the build `between`, their references' difference and the rounding): covered by both vehicles'
++// lists (so built in one group build, at one time), and a third of it within either vehicle's least
++// headroom of the pass (fkAcc FH_ROOM, the rest's), else both stale. Sound: an unlisted pair of a
++// point of one and a triangle of the other closes by at most the point's motion relative to its
++// vehicle's reference, the triangle's vertices' relative to theirs (twice, with the travels), and
++// the references' difference; each node's own part plus a third of `between` is within its slack,
++// a third of the pair's room.
++void fhPairStale(uint va, uint vb, bool covered, float between)
+ {
+-    bool ok = covered;
+-    uint ma = fkMean(va, 0u);
+-    uint mb = ma + 6u * vb - 6u * va;
+-    for (uint i = 0u; i < 3u; i++)
+-    {
+-        if (gNext[ma + i] != gNext[mb + i]) ok = false;
+-    }
+-    if (ok) return;
++    float h = asfloat(uint(min(gAcc[fkAcc(va, FH_ROOM)].load(), gAcc[fkAcc(vb, FH_ROOM)].load())));
++    // (A vehicle the rest did not track since the last decision has no headroom of its reference.)
++    int pass = int(FH_TAG | gNext[fkCtl(FK_PASS)]);
++    bool tracked = gAcc[fkAcc(va, FH_TRACKED)].load() == pass && gAcc[fkAcc(vb, FH_TRACKED)].load() == pass;
++    if (all(bool2(covered, tracked)) && between <= 3.0 * h) return;
+     gAcc[fkAcc(va, FH_STALE)].store(1);
+     gAcc[fkAcc(vb, FH_STALE)].store(1);
+ }
+@@ -109,32 +112,27 @@ uint fhDecide(uint lane, uint total)
+     sync();
+     for (uint v = lane, vStop = EB_END(1053, v, nv, LANES); v < vStop; v += LANES)
+     {
+-        uint g = fhGroup(v);
+-        if (gAcc[fkAcc(v, FH_STALE)].load() != 0 || !fhListed(v)) gAcc[fhGroupAt(g, 7u)].store(1);
+-        for (uint k = 0u; k < 3u; k++) gAcc[fhGroupAt(g, k)].add(gAcc[fkAcc(v, FH_SUM + k)].load());
+-        gAcc[fhGroupAt(g, 3u)].add(int(fkSampled(v)));
++        if (gAcc[fkAcc(v, FH_STALE)].load() != 0 || !fhListed(v)) gAcc[fhGroupAt(fhGroup(v), 7u)].store(1);
+     }
+     if (lane == 0u) gsUniformOpen = 0u;
+     sync();
+     bool any = false;
+     for (uint v = lane, vStop = EB_END(1054, v, nv, LANES); v < vStop; v += LANES)
+     {
+-        uint g = fhGroup(v);
+-        bool build = total != 0u && gAcc[fhGroupAt(g, 7u)].load() != 0;
++        bool build = total != 0u && gAcc[fhGroupAt(fhGroup(v), 7u)].load() != 0;
+         gAcc[fkAcc(v, FH_BUILT)].store(build ? 1 : 0);
+-        float3 r = float3(0.0, 0.0, 0.0);
+-        int c = gAcc[fhGroupAt(g, 3u)].load();
+-        if (!build && c > 0)
+-        {
+-            r = float3(float(gAcc[fhGroupAt(g, 0u)].load()), float(gAcc[fhGroupAt(g, 1u)].load()), float(gAcc[fhGroupAt(g, 2u)].load()))
+-                / (float(c) * FH_FIX);
+-        }
+-        uint3 rb = asuint(r);
++        // (Its reference of the next pass: its own sampled nodes' predicted mean motion since its
++        // build; zero for a vehicle built now. Any vector is sound: the pairs' checks take two
++        // vehicles' difference. Its headroom back to the most, for the next rest's minimum.)
++        float3 r = float3(float(gAcc[fkAcc(v, FH_SUM)].load()), float(gAcc[fkAcc(v, FH_SUM + 1u)].load()), float(gAcc[fkAcc(v, FH_SUM + 2u)].load()))
++                   / (float(max(fkSampled(v), 1u)) * FH_FIX);
++        uint3 rb = asuint(build ? float3(0.0, 0.0, 0.0) : r);
+         uint m = fkMean(v, 0u);
+         gNext[m] = rb.x;
+         gNext[m + 1u] = rb.y;
+         gNext[m + 2u] = rb.z;
+         for (uint k = 0u; k < 3u; k++) gAcc[fkAcc(v, FH_SUM + k)].store(0);
++        gAcc[fkAcc(v, FH_ROOM)].store(int(FH_ROOM_MOST));
+         if (build)
+         {
+             gAcc[fkAcc(v, FH_STALE)].store(0);
+diff --git a/engine/slang/kernels/explicit_beams_fleet_keep.slang b/engine/slang/kernels/explicit_beams_fleet_keep.slang
+index 3026e124e..0044d2667 100644
+--- a/engine/slang/kernels/explicit_beams_fleet_keep.slang
++++ b/engine/slang/kernels/explicit_beams_fleet_keep.slang
+@@ -148,16 +148,6 @@ uint fkPairCheck(uint p)
+     // kept pair's box of the other's triangles at the build (fkWalk).
+     uint ab = fkCovered(va, vb);
+     uint ba = fkCovered(vb, va);
+-    // (PERF_FLEET_HOIST: covered both ways and one reference motion, else both stale.)
+-    if (fhOn())
+-    {
+-        fhPairStale(va, vb, ab != 0u && ba != 0u);
+-        return 0u;
+-    }
+-    uint code = max(fkVehicleCheck(va), fkVehicleCheck(vb));
+-    if (code == 5u) return 5u;
+-    if (ab == 0u || ba == 0u) return 4u;
+-    float limit = ((ab | ba) & FK_NEAR) != 0u ? fkBetween() : fkBetween() + FK_FAR;
+     // The two vehicles' relative motion since the build, in the owner's frame as the tests
+     // have it (a point of vb at vvRel(vb, va) + its position): their reference motions'
+     // difference, with the origins' terms as the tests and the nodes' motions round them,
+@@ -176,6 +166,17 @@ uint fkPairCheck(uint p)
+     // (The rounding: the tests' few operations on these coordinates, each within half a
+     // unit in the last place, 6e-8 of them; 2 mm and thirty times that.)
+     float between = sqrt(dot(c, c)) + 0.002 + 2.0e-6 * max(m3.x, max(m3.y, m3.z));
++    // (PERF_FLEET_HOIST: covered both ways, and the two vehicles' relative motion within a third
++    // of either's least headroom, else both stale.)
++    if (fhOn())
++    {
++        fhPairStale(va, vb, ab != 0u && ba != 0u, between);
++        return 0u;
++    }
++    uint code = max(fkVehicleCheck(va), fkVehicleCheck(vb));
++    if (code == 5u) return 5u;
++    if (ab == 0u || ba == 0u) return 4u;
++    float limit = ((ab | ba) & FK_NEAR) != 0u ? fkBetween() : fkBetween() + FK_FAR;
+     uint bb = asuint(between);
+     if (bb >= 0x7F800000u) return 5u;
+     // (Measurement: the largest of the pass.)
+diff --git a/engine/slang/kernels/explicit_beams_fleet_track.slang b/engine/slang/kernels/explicit_beams_fleet_track.slang
+index 6ac35c971..08869ed02 100644
+--- a/engine/slang/kernels/explicit_beams_fleet_track.slang
++++ b/engine/slang/kernels/explicit_beams_fleet_track.slang
+@@ -68,21 +68,27 @@ bool fkOn() { return all(bool2((gP.perfFlags & PERF_FLEET_KEEP) != 0u, gP.vvTriP
+ // largest contact offset, room for rounding) plus M. Each node's slack is a third of the smallest
+ // room (distance less the base) of a pair left off the list within M more (the shell), (2M)/3 with
+ // none. Each substep the members' rest (fhTrackVehicle) holds every node's motion since the build
+-// relative to its group's reference motion, plus its travel over a step, to its slack; past it,
+-// its vehicle is stale, and the first plan builds the stale vehicles' contact groups again before
++// relative to its vehicle's reference motion, plus its travel over a step, to its slack (past it,
++// its vehicle is stale) and keeps the vehicle's least headroom; a pair of partners whose relative
++// reference motion is past three times either's headroom is stale too (fhPairStale), and the first plan builds the stale vehicles' contact groups again before
+ // that substep's tests. Sound: a pair today's walk lists has its point in the paint triangle's box
+ // grown by the range and (anti-clip) the two travels and CLIP_DEPTH; since the build its distance
+-// to the raw box closed by at most the point's motion and the farthest vertex's (relative to any
+-// one vector, the same for both: the group's reference), so with the travels at most the point's
+-// bound and twice the vertices' largest, under its room: an unlisted pair cannot pass. The check
++// to the raw box closed by at most the point's motion relative to its vehicle's reference, the
++// farthest vertex's relative to its own and the references' difference, so with the travels at
++// most the point's bound, twice the vertices' largest and that difference, each node's share with
++// a third of the difference under a third of its room: an unlisted pair cannot pass. The check
+ // is a function of the positions now and at the build alone (no clock): any frame between, on any
+-// path, is held to it by the next substep's rest. Two vehicles whose references differ, or a pair
+-// the build did not cover, are stale (fhPairCheck).
++// path, is held to it by the next substep's rest. A pair the build did not cover is stale.
+ static const uint FH_PAD = 0x04000000u; // the switch, PERF2_FLEET_HOIST (explicit_plan/carried.rs)
+ static const uint FH_PAD_CHECK = 0x02000000u; // the invariant check (set_fleet_hoist_check)
+ static const uint FH_BUILT = 2u; // fkAcc: the vehicle's list built this pass (fhDecide)
+ static const uint FH_STALE = 3u; // fkAcc: the vehicle's stale mark (a node past its slack)
+ static const uint FH_SUM = 11u; // fkAcc: its sampled nodes' predicted motion, fixed point (FH_FIX a metre)
++static const uint FH_ROOM = 0u; // fkAcc: its nodes' least headroom (slack less motion) of the pass, float bits
++static const uint FH_ROOM_MOST = 0x7F7FFFFFu; // ... before the rest's minimum
++static const uint FH_TRACKED = 1u; // fkAcc: the pass the rest last tracked the vehicle in, FH_TAG set
++// (fkCtl(FK_PASS) as the rest reads it, which the next plan's checks read too; PERF_FLEET_KEEP's
++// own tracking keeps float bits here, never with the top bit)
+ static const float FH_FIX = 1024.0;
+ static const int FH_THRASH_UNIT = 32; // fhDecide's count of building passes
+ static const int FH_THRASH = 115; // ... past it (about 45 % of passes building): today's front a while
+@@ -115,7 +121,7 @@ bool fkTrackInRest();
+ // (explicit_beams_fleet_hoist.slang, with the fleet's passes.)
+ bool fhRebuilt(uint v);
+ bool fhCand(uint va, uint gt, uint4 tn, float4 E, float3 tlo, float3 thi, float hb);
+-void fhPairStale(uint va, uint vb, bool covered);
++void fhPairStale(uint va, uint vb, bool covered, float between);
+ bool fhListed(uint v) { return gNext[vvTriPairsAt(v)] == FK_MAGIC && (gNext[vvTriPairsAt(v) + 1u] & FH_TAG) != 0u; }
+ uint fkMode() { return fkOn() ? gNext[fkCtl(FK_MODE)] : FK_OFF; }
+ // FK_WAIT: the passes left on today's path (low 16 bits) and how many builds past a room
+@@ -221,6 +227,7 @@ void fhTrackVehicle(uint v, uint lane)
+     float3 shift = fkOriginShift(v);
+     float3 refm = fkReference(v);
+     bool stale = false;
++    float room = asfloat(FH_ROOM_MOST);
+     int3 sum = int3(0, 0, 0);
+     bool sampled = false;
+     for (uint i = lane, iStop = EB_END(1050, i, r0.y, LANES); i < iStop; i += LANES)
+@@ -230,7 +237,9 @@ void fhTrackVehicle(uint v, uint lane)
+         float3 w = gNodes[n * 3u + 1u].xyz;
+         float3 d = m - refm;
+         float e = sqrt(dot(d, d)) + sqrt(dot(w, w)) * STEP;
+-        if (!(e <= asfloat(gAcc[fhSlackAt(n)].load()))) stale = true;
++        float sl = asfloat(gAcc[fhSlackAt(n)].load());
++        if (!(e <= sl)) stale = true;
++        else room = min(room, sl - e);
+         if ((n & 7u) == 0u)
+         {
+             sum += int3(clamp(m + w * STEP, float3(-8.0, -8.0, -8.0), float3(8.0, 8.0, 8.0)) * FH_FIX);
+@@ -238,6 +247,9 @@ void fhTrackVehicle(uint v, uint lane)
+         }
+     }
+     if (stale) gAcc[fkAcc(v, FH_STALE)].store(1);
++    if (lane == 0u) gAcc[fkAcc(v, FH_TRACKED)].store(int(FH_TAG | gNext[fkCtl(FK_PASS)]));
++    // (Float bits of values not negative order as the values.)
++    if (asuint(room) < FH_ROOM_MOST) gAcc[fkAcc(v, FH_ROOM)].min(int(asuint(room)));
+     if (sampled)
+     {
+         gAcc[fkAcc(v, FH_SUM)].add(sum.x);

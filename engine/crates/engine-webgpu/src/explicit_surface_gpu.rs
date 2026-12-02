@@ -258,6 +258,16 @@ impl ExplicitBeamsGpu {
         true
     }
 
+    /// The callers' second word of lossless schedule switches ([`plan::FramePlanner::set_perf_flags2`],
+    /// `plan::PERF2_*`; `RUBBLE_PERF_FLAGS2` sets the start value). Applies from the next frame.
+    pub fn set_perf_flags2(&mut self, flags2: u32) {
+        self.planner.set_perf_flags2(flags2);
+    }
+
+    pub fn perf_flags2(&self) -> u32 {
+        self.planner.perf_flags2()
+    }
+
     /// The schedule switches as this host starts them
     /// ([`plan::schedule::host_setting`] and the defaults [`Self::with_coupling`]
     /// applies): after an A/B of [`Self::set_ab_switch`], or once a host setting has

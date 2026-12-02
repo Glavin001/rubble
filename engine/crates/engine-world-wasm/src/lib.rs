@@ -33,6 +33,7 @@ mod demo;
 /// The destruction page's scenarios (`engine-webgpu/destruction/`).
 mod destruction;
 pub use destruction::*;
+mod warm;
 mod explicit;
 mod explicit_world;
 mod frame;
@@ -197,7 +198,8 @@ static RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::n
 ///   has compiled before from a changed one);
 /// - `compiling <name>`: that kernel's compile starts (they run one at a time);
 /// - `compiled <name> <ms>`: it finished, `ms` after it started;
-/// - `failed <name> <ms> <message>`: the browser rejected it (or lost the device).
+/// - `failed <name> <ms> <message>`: the browser rejected it (or lost the device);
+/// - `stage <text>`: a stage of the load (the World's own kernels: [`warm::warm_world`]).
 pub(crate) type Hear = std::rc::Rc<dyn Fn(String)>;
 
 /// Whether the browser has lost the world's device (nothing more may be created
@@ -271,6 +273,19 @@ fn kernel_key(s: &engine_webgpu::ComputeSpec) -> String {
 /// express; the synchronous creation makes it).
 #[cfg(target_arch = "wasm32")]
 fn start_pipeline(device: &wgpu::Device, s: &engine_webgpu::ComputeSpec) -> Result<Option<js_sys::Promise>, JsValue> {
+    start_pipeline_parts(device, s.label, &s.wgsl, Some(s.entry), s.layout.as_deref())
+}
+
+/// [`start_pipeline`] from its parts (`entry` `None`: the module's one entry point, as a
+/// World kernel is created; `layout` `None`: the automatic layout).
+#[cfg(target_arch = "wasm32")]
+fn start_pipeline_parts(
+    device: &wgpu::Device,
+    label: &str,
+    wgsl: &str,
+    entry_point: Option<&str>,
+    layout: Option<&[wgpu::BindGroupLayoutEntry]>,
+) -> Result<Option<js_sys::Promise>, JsValue> {
     use js_sys::{Array, Function, Object, Reflect};
     use wasm_bindgen::JsCast;
     let Some(gpu) = device.as_webgpu() else {
@@ -318,7 +333,7 @@ fn start_pipeline(device: &wgpu::Device, s: &engine_webgpu::ComputeSpec) -> Resu
                 ])
             })())
         };
-            let layout = match &s.layout {
+            let layout = match layout {
                 None => JsValue::from_str("auto"),
                 Some(entries) => {
                     let list = Array::new();
@@ -344,11 +359,14 @@ fn start_pipeline(device: &wgpu::Device, s: &engine_webgpu::ComputeSpec) -> Resu
             let module = call(
                 gpu,
                 "createShaderModule",
-                &object(&[("label", s.label.into()), ("code", s.wgsl.as_str().into())])?,
+                &object(&[("label", label.into()), ("code", wgsl.into())])?,
             )?;
-            let compute = object(&[("module", module), ("entryPoint", s.entry.into())])?;
+            let compute = match entry_point {
+                Some(e) => object(&[("module", module), ("entryPoint", e.into())])?,
+                None => object(&[("module", module)])?,
+            };
             let desc = object(&[
-                ("label", s.label.into()),
+                ("label", label.into()),
                 ("layout", layout),
                 ("compute", compute),
             ])?;
@@ -394,6 +412,7 @@ pub(crate) async fn warm_pipelines(
         // Paths that only save time wait for their deferred kernels' compiles
         // (engine_webgpu::pipeline_ready): marked below as each one finishes.
         engine_webgpu::set_pipeline_gate(true);
+        engine_webgpu::register_pipeline_specs(specs);
         RUNNING.store(false, std::sync::atomic::Ordering::Relaxed);
         let names = kernel_names(specs);
         hear(format!(
@@ -663,6 +682,7 @@ impl WebWorld {
         }
         res(self.world.step())?;
         RUNNING.store(true, std::sync::atomic::Ordering::Relaxed);
+        engine_webgpu::mark_first_step();
         Ok(true)
     }
 
@@ -819,6 +839,18 @@ impl WebWorld {
     pub fn set_solver(&mut self, params: JsValue) -> Result<(), JsValue> {
         let p = defs::solver(params, self.world.solver())?;
         self.world.set_solver(p);
+        Ok(())
+    }
+
+    /// A rigid step path switch, from the next step on (the native `ENGINE_*` switches;
+    /// `docs/measurements/rigid-awake-cost.md`): `gate` = `quiet` or `all`
+    /// (`EngineFeatures::gate_quiet_rounds`: same results).
+    #[wasm_bindgen(js_name = setRigidSwitch)]
+    pub fn set_rigid_switch(&mut self, name: &str, value: &str) -> Result<(), JsValue> {
+        match name {
+            "gate" => self.world.sim_mut().set_gate_quiet_rounds(value == "quiet"),
+            _ => return Err(err(format!("setRigidSwitch: unknown switch {name}"))),
+        }
         Ok(())
     }
 

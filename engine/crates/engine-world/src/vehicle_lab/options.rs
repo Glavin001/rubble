@@ -58,3 +58,22 @@ pub(super) fn continuous_on(x: &mut engine_webgpu::ExplicitBeamsGpu, on: bool) -
     }
     Ok(())
 }
+
+/// { perfFlags: n }: the kernels' lossless schedule switches (ExplicitBeamsGpu::set_perf_flags,
+/// explicit_plan::PERF_*: the same results bit for bit either way), from the next step;
+/// { perfFlags2: n }: the callers' second word of them (set_perf_flags2, explicit_plan::PERF2_*).
+pub(super) fn perf_flags_cmd(world: &mut World, cmd: &Value) -> Option<Value> {
+    for (key, second) in [("perfFlags", false), ("perfFlags2", true)] {
+        if let Some(n) = cmd.get(key).and_then(Value::as_u64) {
+            if let Some(x) = world.explicit_vehicles_mut() {
+                if second {
+                    x.set_perf_flags2(n as u32);
+                } else {
+                    x.set_perf_flags(n as u32);
+                }
+            }
+            return Some(json!({ key: n }));
+        }
+    }
+    None
+}
