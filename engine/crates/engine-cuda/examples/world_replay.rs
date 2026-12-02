@@ -109,7 +109,7 @@ struct Row {
 }
 
 /// The portable World, with `RUBBLE_REPLAY_SWITCHES=name=0|1:...` (or `,`) (`group_split`,
-/// `self_split`, `wide_fused`) in place of the explicit host switches the fixture carries
+/// `self_split`, `wide_fused`, `coupled_wide`) in place of the explicit host switches the fixture carries
 /// (its maker's: the lab's differ from the World's defaults).
 fn open_world(p: &engine_exec::world_portable::PortableWorld) -> anyhow::Result<CudaWorld> {
     let mut w = CudaWorld::from_portable(p)?;
@@ -120,7 +120,17 @@ fn open_world(p: &engine_exec::world_portable::PortableWorld) -> anyhow::Result<
             "group_split" => w.explicit().set_group_split(v == "1"),
             "self_split" => w.explicit().set_self_split(v == "1"),
             "wide_fused" => w.explicit().set_wide_fused(v == "1"),
-            other => anyhow::bail!("RUBBLE_REPLAY_SWITCHES: {other} (group_split, self_split, wide_fused)"),
+            // The World's frame kind for its coupled cars (coupled-wide.md): 1 the planner's
+            // own wide choice (the layout's default) kept with the coupling on, 0 a
+            // workgroup a vehicle (before 2026-12-02). The fixture carries its maker's.
+            "coupled_wide" => {
+                let x = w.explicit();
+                let wide = x.layout().wide_default;
+                x.planner_mut().set_coupled_wide(v == "1");
+                x.set_wide(wide);
+                x.planner_mut().set_coupling(true);
+            }
+            other => anyhow::bail!("RUBBLE_REPLAY_SWITCHES: {other} (group_split, self_split, wide_fused, coupled_wide)"),
         }
     }
     Ok(w)

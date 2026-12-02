@@ -58,9 +58,12 @@ fn main() -> anyhow::Result<()> {
     let file = arg("--fixture").ok_or_else(|| anyhow::anyhow!("--fixture FILE (a portable fixture)"))?;
     let switch = arg("--ab-switch").unwrap_or_else(|| "perf=0".into());
     let frames = arg("--ab-frames").and_then(|v| v.parse().ok()).unwrap_or(20u32).max(1);
-    let p = Portable::from_bytes(&std::fs::read(&file)?).map_err(|e| anyhow::anyhow!("{file}: {e}"))?;
+    let mut p = Portable::from_bytes(&std::fs::read(&file)?).map_err(|e| anyhow::anyhow!("{file}: {e}"))?;
+    wheels_bodies(&mut p);
     let mut x = CudaExplicitBeams::from_portable(&p)?;
     println!("{file}: {} ({} vehicles, t {:.3}) on {}", p.header.note, p.header.layout.spans.len(), p.header.t, x.device_name());
+    print_coupling(&p);
+    println!("vehicle sleep on: {}", x.planner_mut().sleep_on());
     replay_switches(&mut x)?;
     let (perf0, perf2) = (replay_perf_masks(&mut x), x.planner_mut().perf_flags2());
     let apply = |x: &mut CudaExplicitBeams, on: bool| apply_switch(x, &switch, perf0, perf2, on);
@@ -283,6 +286,52 @@ fn profile(
     Ok(())
 }
 
+/// The fixture's raycast wheels made to see bodies (`RUBBLE_REPLAY_WHEELS_BODIES=1`).
+fn wheels_bodies(p: &mut Portable) {
+    // `RUBBLE_REPLAY_WHEELS_BODIES=1`: the raycast wheels see bodies in both halves (the
+    // drive header's bit 2 and each wheeled vehicle's FLAG_SEE_BODIES, as the WebGPU host's
+    // set_wheels_see_bodies writes them; the host then leaves the fused aux work out).
+    if std::env::var("RUBBLE_REPLAY_WHEELS_BODIES").as_deref() == Ok("1") {
+        if let Some(d) = p.header.layout.drive {
+            let misc = &mut p.bindings[engine_exec::explicit_plan::BIND_MISC as usize];
+            let mut put = |at: usize, f: &dyn Fn(u32) -> u32| {
+                let w = u32::from_le_bytes(misc[at..at + 4].try_into().unwrap());
+                misc[at..at + 4].copy_from_slice(&f(w).to_le_bytes());
+            };
+            put(d.header as usize * 16, &|_| 3);
+            for v in 0..p.header.layout.spans.len() {
+                put((d.vehicle(v) as usize + 5) * 16 + 4, &|w| if w != 0 { w | engine_exec::explicit_plan::drive::FLAG_SEE_BODIES } else { w });
+            }
+        }
+    }
+}
+
+/// The coupling as the fixture saved it.
+fn print_coupling(p: &Portable) {
+    // The coupling as saved: its header's on word and each vehicle's proxy header record
+    // (bodies, shapes, ...; coupled-wide.md).
+    if let Some(c) = p.header.layout.coupling {
+        let misc = &p.bindings[engine_exec::explicit_plan::BIND_MISC as usize];
+        let word = |at: usize| misc.get(4 * at..4 * at + 4).map_or(0, |w| u32::from_le_bytes(w.try_into().unwrap()));
+        let on = word(p.header.layout.coupling_on_offset() as usize / 4);
+        let recs: Vec<String> = (0..p.header.layout.spans.len() as u32)
+            .map(|v| {
+                let r = 4 * c.vehicle(v) as usize;
+                format!("{:?}", [word(r), word(r + 1), word(r + 2), word(r + 3)])
+            })
+            .collect();
+        println!(
+            "coupling: on word {on:#x}, wide default {}, vehicle sleep room {}, wide sleep {}, vehicles' proxy headers {}",
+            p.header.layout.wide_default,
+            p.header.layout.sleep.is_some(),
+            p.header.planner.wide_sleep,
+            recs.join(" ")
+        );
+    } else {
+        println!("coupling: no room");
+    }
+}
+
 /// The peak: each frame's best round (frame k is the same work in every round), the
 /// worst of them and where it is. A run is judged by its worst frame.
 fn print_peak(runs: &[Vec<f64>]) {
@@ -420,6 +469,17 @@ fn apply_switch(x: &mut CudaExplicitBeams, switch: &str, perf0: u32, perf2: u32,
         "wide" => {
             x.set_wide(on);
         }
+        // A coupled car's frame kind as the World chooses it (coupled-wide.md): on, the
+        // planner's own wide choice for the fleet (`FramePlanner::set_coupling` with
+        // coupled wide on: the layout's default, big vehicles wide); off, a workgroup a
+        // vehicle (coupling on turned wide off, as before). The fixture's coupling header
+        // is left as saved.
+        "coupledwide" => {
+            let wide = x.layout().wide_default;
+            x.planner_mut().set_coupled_wide(on);
+            x.set_wide(wide);
+            x.planner_mut().set_coupling(true);
+        }
         // The World's schedule for a lone car: fused aux work and self split on
         // (the lab's), or both off (the World's defaults before 2026-12-01).
         "worldsched" => {
@@ -439,7 +499,7 @@ fn apply_switch(x: &mut CudaExplicitBeams, switch: &str, perf0: u32, perf2: u32,
         }
         // The host's own: indirect launches' counts read on the GPU, or read back.
         "devindirect" => x.set_device_indirect(on),
-        other => anyhow::bail!("switch {other} is not on this host (perf=MASK, perf2=MASK, keeppile, hoist, groupsplit, selfsplit, surffast, vvwide, vv, widelist, widelistu, wnl, wl, fused, wide, worldsched, labsched, devindirect)"),
+        other => anyhow::bail!("switch {other} is not on this host (perf=MASK, perf2=MASK, keeppile, hoist, groupsplit, selfsplit, surffast, vvwide, vv, widelist, widelistu, wnl, wl, fused, wide, coupledwide, worldsched, labsched, devindirect)"),
     }
     Ok(())
 }

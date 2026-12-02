@@ -745,7 +745,6 @@ fn surface_pipes_ready(sw: &Switches) -> bool {
 pub mod host_setting;
 pub use host_setting::{surface_fast_contact_default, surface_fast_default};
 
-
 /// Whether this frame (its commands) runs self-collision split with vehicle contact.
 fn self_split_vv_on(planner: &FramePlanner, sw: &Switches, steps: u32, cmds: &[Cmd]) -> bool {
     sw.self_split
@@ -786,12 +785,13 @@ fn self_split_on(planner: &FramePlanner, sw: &Switches, steps: u32, cmds: &[Cmd]
         })
 }
 
-/// Whether a wide frame (`wide`) runs with the reused pair list (the self split's list,
-/// walk and pairs kernels in the wide schedule), once its modules are compiled. (A wide
-/// frame of a fleet with surface contact has its pass as pipelines after each step's
-/// hits: [`FramePlanner::commands`]; none without the list's build records, word 91.)
+/// Whether a wide frame (`wide`) runs with the reused pair list once the modules it launches
+/// are compiled: the list's, the self split's walk and pairs (not its step; coupled-wide.md).
+/// (With surface contact its pass runs as pipelines after each step's hits:
+/// [`FramePlanner::commands`]; no list without its build records, word 91.)
 fn wide_list_on(planner: &FramePlanner, sw: &Switches, steps: u32, wide: bool) -> bool {
-    wide && sw.wide_list && steps > 0 && planner.words[91] != 0 && sw.current && self_split_ready(planner, sw, false) && (sw.ready)(wide_list_module_name(sw.lanes))
+    let ready = self_split_module_names(sw.aero, sw.lanes, false).iter().skip(1).all(|(m, _, _)| (sw.ready)(m));
+    wide && sw.wide_list && steps > 0 && planner.words[91] != 0 && sw.current && ready && (sw.ready)(wide_list_module_name(sw.lanes))
 }
 
 /// A wide frame's surface pass (the planner's [`Kernel::Surf`] dispatches, a workgroup a

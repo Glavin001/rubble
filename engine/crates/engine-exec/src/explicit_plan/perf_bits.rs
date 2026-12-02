@@ -104,6 +104,16 @@ pub fn wide_fused_default() -> bool {
     std::env::var("RUBBLE_WIDE_FUSED").as_deref() != Ok("0")
 }
 
+/// Whether a coupled car keeps the wide passes ([`FramePlanner::set_coupling`]): on (every
+/// host). The wide passes run the rigid coupling as the frame kernel does: the aux pass's
+/// coupleStep and driveStep before each step's node phase, the proxies' contacts in
+/// wide_nodes, the coupling's end after the last step (coupled-wide.md: bit for bit on
+/// CUDA against the frame kernel). Off (`RUBBLE_COUPLED_WIDE=0`): turning the coupling on
+/// sends the frames to a workgroup a vehicle, as before 2026-12-02.
+pub fn coupled_wide_default() -> bool {
+    std::env::var("RUBBLE_COUPLED_WIDE").as_deref() != Ok("0")
+}
+
 /// [`schedule::Switches::self_split`]'s default on every host: OFF again for now
 /// (`RUBBLE_SELF_SPLIT=1` on; the vehicle lab turns it on itself). It is lossless and far
 /// faster for cars in contact (car-step-floor.md §8.4: bit for bit on the CUDA matrix, the
@@ -119,6 +129,56 @@ pub fn self_split_default() -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// Turning the coupling on keeps the planner's wide choice with coupled wide on, and
+    /// takes the frames off the wide passes with it off (as before 2026-12-02).
+    #[test]
+    fn coupling_keeps_the_wide_passes_unless_coupled_wide_is_off() {
+        use super::super::{CouplingCapacity, ExplicitUpload, FramePlanner};
+        use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitBeamsSettings};
+        // The generated sedan: more than WIDE_BEAMS beams, wide by default.
+        use engine_softbody_authoring::authoring::{build, style, BuildParams, Resolution};
+        let truck = build(&style("sedan").unwrap(), &BuildParams { resolution: Resolution::Low, ..Default::default() }).unwrap().truck;
+        let car = ExplicitBeams::from_truck_config(&truck, None, glam::Vec3::ZERO, glam::Vec3::ZERO, ExplicitBeamsSettings::default()).expect("spawn");
+        let up = ExplicitUpload::new(std::slice::from_ref(&car), Some(CouplingCapacity { bodies: 2, shapes: 4, planes: 16 }));
+        assert!(up.layout.wide_default);
+        let mut p = FramePlanner::new(&up.layout);
+        p.set_coupled_wide(true);
+        assert!(p.is_wide());
+        assert!(p.set_coupling(true), "coupled wide on: the wide passes stay");
+        p.set_coupled_wide(false);
+        assert!(!p.set_coupling(true), "coupled wide off: a workgroup a vehicle");
+        assert!(!p.set_coupling(false) && p.set_wide(true), "the host may still choose wide");
+        // The reused pair list needs the modules it launches compiled (a page's warm-up:
+        // ExplicitBeamsGpu::ahead_wide_list), not the self split's step module.
+        p.set_coupled_wide(true);
+        p.set_coupling(true);
+        let lanes = up.layout.lanes;
+        let step = super::super::self_split_module_names(false, lanes, false)[0].0.clone();
+        let ready = |m: &str| m != step;
+        let sw = super::super::schedule::Switches {
+            group_split: false,
+            group_split_tests: true,
+            self_split: false,
+            wide_list: true,
+            wide_fused: true,
+            wheels_bodies: false,
+            vv_grid: true,
+            group_apart: true,
+            current: true,
+            ablate: false,
+            debug: false,
+            wide_allowed: true,
+            aero: false,
+            lanes,
+            vehicles: 1,
+            level_want: 0,
+            self_split_skip: 0,
+            ready: &ready,
+        };
+        let f = super::super::schedule::frame(&mut p, &sw, 34);
+        assert_eq!(f.kind.wide_list, 34, "a coupled lone car: wide with the list, its step module not compiled");
+    }
+
     /// [`super::PERF_ALL`] lists every single-bit `PERF_*` switch the sources define.
     #[test]
     fn perf_consts_listed() {

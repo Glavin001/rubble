@@ -867,8 +867,10 @@ impl ExtraDispatch {
 /// Self-collision's split pipelines (`EB_SELF_SPLIT`; selfcol-design.md): the solo
 /// frame's step cut at its tests and the pairs dispatch, bound as the split group path's.
 struct SelfSplit {
-    /// Without vehicle contact: [the step, the walk, the pairs], compiled on first use.
-    solo: std::sync::OnceLock<[wgpu::ComputePipeline; 3]>,
+    /// Without vehicle contact: the step, the walk, the pairs, each compiled on first use
+    /// (the wide passes' list frames launch the walk and the pairs alone: a page that
+    /// compiles those ahead never creates the step's pipeline unless the split runs).
+    solo: [std::sync::OnceLock<wgpu::ComputePipeline>; 3],
     list: std::sync::OnceLock<wgpu::ComputePipeline>,
     /// The step's bind group (the arguments buffer at binding 10, storage) and the pairs'
     /// (without it: the pairs dispatch takes its size from it).
@@ -942,7 +944,7 @@ impl SelfSplit {
         let pairs_bind = bind(&layouts[1].0, false);
         let [(_, step_layout), (_, pairs_layout)] = layouts;
         Self {
-            solo: std::sync::OnceLock::new(),
+            solo: Default::default(),
             list: std::sync::OnceLock::new(),
             step_bind,
             pairs_bind,
@@ -977,15 +979,15 @@ impl SelfSplit {
         })
     }
 
-    /// Without vehicle contact: [the step, the walk, the pairs].
-    fn solo_pipes(&self) -> &[wgpu::ComputePipeline; 3] {
-        self.solo.get_or_init(|| {
+    /// Without vehicle contact: pipeline `i` of [the step, the walk, the pairs].
+    fn solo_pipe(&self, i: usize) -> &wgpu::ComputePipeline {
+        self.solo[i].get_or_init(|| {
             let t = self.tag;
-            [
-                self.pipeline(&format!("explicit_beams_selfsplit_step{t}"), "explicit_beams_self_step", &self.step_layout),
-                self.pipeline(&format!("explicit_beams_selfsplit_walk{t}"), "explicit_beams_self_walk", &self.pairs_layout),
-                self.pipeline(&format!("explicit_beams_selfsplit_pairs{t}"), "explicit_beams_self_pairs", &self.pairs_layout),
-            ]
+            match i {
+                0 => self.pipeline(&format!("explicit_beams_selfsplit_step{t}"), "explicit_beams_self_step", &self.step_layout),
+                1 => self.pipeline(&format!("explicit_beams_selfsplit_walk{t}"), "explicit_beams_self_walk", &self.pairs_layout),
+                _ => self.pipeline(&format!("explicit_beams_selfsplit_pairs{t}"), "explicit_beams_self_pairs", &self.pairs_layout),
+            }
         })
     }
 
@@ -2754,14 +2756,12 @@ impl ExplicitBeamsGpu {
     }
 
     /// Turn the rigid coupling on or off from the next frame (its header's `on` word).
-    /// Panics without [`Self::with_coupling`]. On, the frames run on the per-vehicle
-    /// workgroups (the wide passes do not run the coupling; the same steps, as
-    /// [`Self::set_wide`] off).
+    /// Panics without [`Self::with_coupling`]. The frame kind is the planner's
+    /// (`FramePlanner::set_coupling`): the wide passes run the coupling too, so a coupled
+    /// car keeps them; `RUBBLE_COUPLED_WIDE=0`: a workgroup a vehicle, as before.
     pub fn set_coupling_on(&mut self, on: bool) {
         assert!(self.layout.coupling.is_some(), "explicit beams: built without coupling room");
-        if on {
-            self.set_wide(false);
-        }
+        self.planner.set_coupling(on);
         self.coupling_on = on;
         self.write_coupling_header();
     }
@@ -4244,7 +4244,7 @@ impl ExplicitBeamsGpu {
         let at = |k: u32| [k * PARAM_STRIDE as u32];
         match d {
             SelfDispatch::Step { copy, groups } => {
-                pass.set_pipeline(if self.variant == KernelVariant::Ablate { &p.ablate_pipes()[0] } else { &p.solo_pipes()[0] });
+                pass.set_pipeline(if self.variant == KernelVariant::Ablate { &p.ablate_pipes()[0] } else { p.solo_pipe(0) });
                 pass.set_bind_group(0, &p.step_bind, &at(copy));
                 if self.planner.sleep_listed() {
                     // Vehicle sleep: the awake vehicles only (the awake list's arguments).
@@ -4263,8 +4263,8 @@ impl ExplicitBeamsGpu {
                 pass.set_pipeline(match (self.variant == KernelVariant::Ablate, walk) {
                     (true, true) => &p.ablate_pipes()[1],
                     (true, false) => &p.ablate_pipes()[2],
-                    (false, true) => &p.solo_pipes()[1],
-                    (false, false) => &p.solo_pipes()[2],
+                    (false, true) => p.solo_pipe(1),
+                    (false, false) => p.solo_pipe(2),
                 });
                 pass.set_bind_group(0, &p.pairs_bind, &at(copy));
                 pass.dispatch_workgroups_indirect(&p.args, offset);
