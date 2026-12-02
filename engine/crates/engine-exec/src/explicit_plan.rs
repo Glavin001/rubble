@@ -39,7 +39,7 @@ mod keep_pile;
 pub use keep_pile::{fleet_pile_words, hoist_acc_words, pad_hoist_acc};
 mod contact_error;
 mod carried;
-pub use carried::{carried2_in, carried2_out, carried_in, carried_out, CARRIED2_WORD, CARRIED_FLAGS, CARRIED_WORD, PERF2_ALL, PERF2_FLEET_HOIST, PERF2_FLEET_KEEP_PILE, PERF_OFFSETS_BY_TRI};
+pub use carried::{carried2_in, carried2_out, carried_in, carried_out, CARRIED2_WORD, CARRIED_FLAGS, CARRIED_WORD, PERF2_ALL, PERF2_FLEET_HOIST, PERF2_FLEET_KEEP_PILE, PERF2_WIDE_HITS_NONE, PERF_OFFSETS_BY_TRI};
 pub use contact_error::contact_error;
 pub use edge::{PERF_FLEET_FAMILY, PERF_LEVELS_ONCE_OFFSETS};
 pub mod perf_bits;
