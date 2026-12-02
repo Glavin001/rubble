@@ -1,9 +1,11 @@
-import {parseFractureGlb,sceneHandle,glassTowerPack,districtScenes,districtPack,nearMissSettings,labFractureDefaults,labDefaultPhysicsHz,SAMPLES} from './wasm.mjs';
+import {parseFractureGlb,sceneHandle,glassTowerPack,districtScenes,districtPack,nearMissSettings,labFractureDefaults,labDefaultPhysicsHz,SAMPLES,PACK_SAMPLES,packSampleJson} from './wasm.mjs';
 import {createLab,labDevice} from './lab-world.mjs';
 // three.js draws the lab (render-three.mjs); ?renderer=slang: the Slang draw shader it
 // replaces (render.mjs), kept for A/B measurements.
 const {createRenderer}=await import(new URLSearchParams(location.search).get('renderer')==='slang'?'./render.mjs':'./render-three.mjs');
 import {createRates} from './rates.mjs';
+// Takes and instant replay (the stress mode's): director.mjs.
+import {createDirector} from './director.mjs';
 // The fracture lab: one World (rubble's Rust engine, the one the C library gives Unreal) per
 // run, drawn by this page's renderer. The page wires its controls to the lab API
 // (engine-world `rubble::lab`, through lab-world.mjs) and shows what it reports: Rust decides
@@ -53,6 +55,10 @@ function updateTrails(){
 // compute and timing only, the pieces loose on World).
 const bondMode=()=>$('bond-mode').value;
 const BLAST_PARITY='stress';
+// The Bonds entries the separate stress engine (stress-web) runs, by its profile: blast_parity,
+// and the simple threshold with the Rust-built packs' launches and charges (the recorded takes').
+const STRESS_ENGINE={[BLAST_PARITY]:'blast_parity','stress-threshold':'threshold'};
+const engineProfile=()=>STRESS_ENGINE[bondMode()];
 // 'rubble' is a panel preset over load_path (see showFractureSwitches), not a model of its own.
 const labBonds=()=>({learned:'none',blast:'blast_gpu',rubble:'load_path'})[bondMode()]??bondMode();
 const STRESS_MODELS=new Set(['threshold','load_path','impact_local','blast_gpu']);
@@ -99,7 +105,8 @@ let learned=null,learnedMs=0,learnedBusy=false;
 const viewMode=()=>Number($('view-mode').value);
 // The stress view (value 3) is the World's (lab-world): each step then carries every chunk's
 // load over strength; the separate stress engine has no such mode and draws materials.
-function applyView(){if(stressOn)stress?.setView($('show-bonds').checked,viewMode()===3?0:viewMode());sim?.world?.setStressView?.(viewMode()===3);$('stress-scale').disabled=viewMode()!==3;if(sim?.poseDraw)sim.setStressScale?.($('stress-scale').value)}
+// Dust and debris (the stress mode's drawing) follows its checkbox.
+function applyView(){if(stressOn){stress?.setView($('show-bonds').checked,viewMode()===3?0:viewMode());stress?.setFx($('fx').checked)}sim?.world?.setStressView?.(viewMode()===3);$('stress-scale').disabled=viewMode()!==3;if(sim?.poseDraw)sim.setStressScale?.($('stress-scale').value)}
 // The Camera menu (engine-fracture view.rs ViewMode: 0 orbit, 1 first-person walk, 2 fly),
 // remembered per viewer and kept across loads. V cycles it.
 const CAMERA_KEY='fracture-lab.camera';
@@ -150,7 +157,8 @@ function showBallRadius(){
 // `fracture_defaults`), the panel's choice sent explicitly.
 let wasFull=false;
 function showFractureSwitches(){
- const own=labFractureDefaults(labBonds());
+ // The separate engine's modes (blast_parity, its simple threshold) have no World switches.
+ const own=engineProfile()?null:labFractureDefaults(labBonds());
  for(const [id,key] of [['strike-prediction','strikePrediction'],['contact-fracture','contactFracture']]){
   $(id).disabled=!own;if(own)$(id).checked=own[key];
  }
@@ -189,7 +197,7 @@ const rates=createRates(value=>{
 document.addEventListener('visibilitychange',()=>{last=0;accumulator=0;rates.reset()});
 const setStatus=text=>{status.textContent=text;status.classList.remove('error')};
 const fail=e=>{console.error(e?.message??e);running=false;status.textContent=e?.message??String(e);status.classList.add('error');$('release').textContent=released?'Resume':'Start simulation'};
-const controls=enabled=>{enabled||=stressOn&&!loading;for(const id of ['release','reset','level','metadata','fire','volley','meteor','topple','suggested'])$(id).disabled=!enabled;for(const id of ['file','sample','scene'])$(id).disabled=!device||loading};
+const controls=enabled=>{enabled||=stressOn&&!loading;for(const id of ['release','reset','level','metadata','fire','volley','meteor','topple','suggested','detonate','launch'])$(id).disabled=!enabled;for(const id of ['file','sample','scene'])$(id).disabled=!device||loading};
 function serializeLoad(task){const result=loadTail.catch(()=>{}).then(async()=>{loading=true;running=false;controls(false);await frame;rates.reset();try{await task()}catch(e){fail(e)}finally{loading=false;last=0;rates.reset();controls(!!sim)}});loadTail=result;return result}
 // A click's shot: queued on World, fired by the next step (Rust's schedule).
 function shoot(ray){
@@ -207,7 +215,7 @@ function labDef(level){
  const source=procedural==='cuboid'?'cuboid':procedural==='pack'?'pack':'glb';
  const def={source,level,maxHullVertices,bonds:labBonds(),physicsHz:physicsHz(),strengthScale:strengthScale(),
   ballRadiusScale:radiusScale(),ballMassScale:massScale(),ballSpeedScale:speedScale(),ccd:$('ball-ccd').checked,crush:crushMode(),gpuTiming:GPU_TIMING,
-  arrangement:towers?towers:layout?'layout':'one',...(layout&&!towers?{layout}:{})};
+  arrangement:towers?towers:layout?'layout':'one',...(layout&&!towers?{layout}:{}),...(source==='cuboid'?{seatedRoof:$('seated-roof').checked}:{})};
  if(stressModel()){def.strikePrediction=$('strike-prediction').checked;def.contactFracture=$('contact-fracture').checked;
   // The strike rule apart from the bond model's load rule (Rust: `FractureOptions::strike`), and support loss.
   const strike=$('strike-rule').value;if(strike){def.strike=strike;if(strike==='radial')def.strikeRadius=Number($('strike-radius').value)}
@@ -216,8 +224,10 @@ function labDef(level){
  return {def,bytes:source==='glb'?assetBytes:source==='pack'?packBytes:null};
 }
 async function loadLevel(level){
- if(bondMode()===BLAST_PARITY)return loadStress(level);
+ if(engineProfile())return loadStress(level);
  stressOn=false;$('view').hidden=false;$('stress-view').hidden=true;if(stress)stress.running=false;
+ // The stress mode's own controls.
+ for(const id of ['ball-preset-row','detonate','launch','replay'])$(id).hidden=true;$('fire').textContent='Fire the wrecking ball through the row';director.reset();
  learned?.dispose();learned=null;learnedMs=0;
  const {def,bytes}=labDef(level);
  renderer?.dispose();renderer=null;sim?.dispose();sim=null;released=false;accumulator=0;
@@ -238,6 +248,8 @@ async function loadLevel(level){
  $('fire').hidden=!scene.rowShot||!!towers;$('volley').hidden=!towers;$('topple').hidden=!towers;$('meteor').hidden=towers!=='meteor';$('awake').textContent='0';$('contacts').textContent='0';
  // The scene's suggested settings (the tower block's), applied only when asked.
  $('suggested').hidden=!Object.keys(sim.suggested??{}).length;
+ // A pack's launches (a car, a bus, an aircraft): World's stress models set them moving too.
+ $('launch').hidden=!sim.launchNames?.length;
  const shots=sim.packShots;
  $('pack-shot').replaceChildren(...shots.map((s,i)=>new Option(`${s.label} · ${(s.mass/1000).toFixed(1)} t at ${s.speed.toFixed(1)} m/s`,i)));
  $('pack-shot-row').hidden=!shots.length;$('pack-shot').title=shots.map(s=>`${s.label}: ${s.note}`).join('\n');
@@ -258,16 +270,23 @@ async function loadStress(level){
  renderer?.dispose();renderer=null;sim?.dispose();sim=null;released=false;
  $('view').hidden=true;$('stress-view').hidden=false;
  setStatus('Loading blast_parity (its own engine: Rust and Slang on WebGPU)…');
- try{if(!stress){const {createStressMode}=await import('./stress-mode.mjs');stress=await createStressMode($('stress-view'))}}
+ try{if(!stress){const {createStressMode}=await import('./stress-mode.mjs');stress=await createStressMode($('stress-view'),(o,d)=>director.logShot(o,d))}}
  catch(e){$('view').hidden=false;$('stress-view').hidden=true;throw new Error(`blast_parity unavailable: ${e?.message??e}. Rebuild it (README, Bond modes).`)}
- stressOn=true;
- stress.viewMode=cameraMode();stress.setProfile('blast_parity');stress.setPhysicsHz(physicsHz());stress.setCrush(0);stress.setBondStrengthScale(strengthScale());stress.setShotRadiusScale(radiusScale());applyView();
- if(cuboid)await stress.loadCuboid(layout);else if(pack)await stress.loadPack(packBytes);else await stress.load(assetBytes,level);
+ stressOn=true;director.reset();
+ // The ball presets (stress-web, stress_ref::wrecking::BALLS), listed once.
+ if($('ball-preset').options.length===1)$('ball-preset').append(...stress.shotPresets.map((b,i)=>new Option(b.menu,i)));
+ $('ball-preset-row').hidden=false;$('replay').hidden=false;stress.setShotPreset(Number($('ball-preset').value));
+ const profile=engineProfile();
+ stress.viewMode=cameraMode();stress.setProfile(profile);stress.setPhysicsHz(physicsHz());stress.setCrush(profile==='threshold'?crushMode():0);stress.setBondStrengthScale(strengthScale());stress.setShotRadiusScale(radiusScale());stress.setCcd($('ball-ccd').checked);applyView();
+ if(cuboid)await stress.loadCuboid(layout,$('seated-roof').checked);else if(pack)await stress.loadPack(packBytes);else await stress.load(assetBytes,level);
  await stress.frame(0);applyBall();showBallRadius();
  const st=stress.stats;stressHud=stressHudReset(performance.now());
  $('fragments').textContent=st.chunks;$('bonds').textContent=st.bonds;$('hulls').textContent=st.hulls;$('awake').textContent='0';$('contacts').textContent='—';
  $('release').textContent='Start simulation';for(const id of ['fire','volley','meteor','topple','suggested','pack-shot-row'])$(id).hidden=true;
- setStatus(`blast_parity (a separate engine, not World: it waits on the GPU every frame) · ${st.chunks} chunks · ${st.bonds} bonds · ${Math.round(st.frameHz)} Hz · one structure${stressWarning(st)} · click the model to shoot`);
+ // A pack's line of attack, its demolition charges (Topple) and its launched bonded bodies.
+ $('fire').hidden=!st.canFire;$('fire').textContent='Fire the ball along the line of attack';$('detonate').hidden=!st.charges?.length;$('launch').hidden=!st.launches?.length;
+
+ setStatus(`${profile} (a separate engine, not World: it waits on the GPU every frame) · ${st.chunks} chunks · ${st.bonds} bonds · ${Math.round(st.frameHz)} Hz · one structure${stressWarning(st)} · click the model to shoot`);
 }
 async function importBytes(bytes,name,sampleKey="",entry={}){
  assetBytes=bytes;layout=entry.layout??null;maxHullVertices=entry.maxHullVertices;procedural=null;towers=null;
@@ -283,7 +302,10 @@ const optgroup=(label,options)=>{const g=document.createElement('optgroup');g.la
 const sceneGroups=[...new Set(SAMPLES.map(s=>s.group))].map(label=>optgroup(label,SAMPLES.filter(s=>s.group===label).map(s=>new Option(s.menu,s.key,s.key==='house',s.key==='house'))));
 // Generated in Rust (engine-fracture glass_tower.rs): a pack built on the spot, no file.
 samples['glass-tower']={key:'glass-tower',label:'glass tower and pavilion',generated:glassTowerPack};
-$('scene').replaceChildren(...sceneGroups,optgroup('Generated',[new Option('Glass tower · 10 storeys of shattering glass, a pavilion beside it','glass-tower')]),optgroup('Your file',[Object.assign(new Option('Custom GLB (choose or drop one below)',''),{disabled:true})]));
+// Scene packs built in Rust (engine-fracture samples.rs PACK_SAMPLES: the Wrecking Yard, Bridge Out, ...), loaded as any pack.
+for(const s of PACK_SAMPLES)samples[s.key]={...s,pack:true,builtin:true};
+const packGroups=[...new Set(PACK_SAMPLES.map(s=>s.group))].map(label=>optgroup(label,PACK_SAMPLES.filter(s=>s.group===label).map(s=>new Option(s.menu,s.key))));
+$('scene').replaceChildren(...sceneGroups,...packGroups,optgroup('Generated',[new Option('Glass tower · 10 storeys of shattering glass, a pavilion beside it','glass-tower')]),optgroup('Your file',[Object.assign(new Option('Custom GLB (choose or drop one below)',''),{disabled:true})]));
 // The district scenes, generated in Rust (engine-fracture district.rs): the list is Rust's.
 {const group=optgroup('Districts (generated)',districtScenes().map(s=>{samples[s.key]={key:s.key,label:s.title.toLowerCase(),generated:()=>districtPack(s.key),source:'district.rs'};return new Option(s.title,s.key)}));
  $('scene').insertBefore(group,$('scene').lastElementChild);}
@@ -328,6 +350,7 @@ const sample=(key=$('scene').value||'house')=>serializeLoad(async()=>{
  const entry=samples[key];if(!entry)throw new Error('Unknown bundled scene');
  if(entry.pack||entry.generated){
   if(entry.generated)packBytes=entry.generated().buffer;
+  else if(entry.builtin)packBytes=packSampleJson(key).buffer;
   else{
    setStatus(`Fetching ${entry.label}…`);
    const response=await fetch(entry.pack);
@@ -336,8 +359,8 @@ const sample=(key=$('scene').value||'house')=>serializeLoad(async()=>{
   }
   // Selecting a scene never changes the bond model or the settings: the tower block's
   // suggested ones are a button (Use the scene's suggested settings).
-  assetBytes=null;layout=null;procedural='pack';towers=entry.towers??null;asset?.handle.free();asset=null;$('scene').value=key;$('filename').textContent=entry.pack?entry.pack.split('/').pop():`generated in Rust (${entry.source??'glass_tower.rs'})`;
-  $('level').replaceChildren(new Option(entry.nodes!=null?`Scene pack · ${entry.nodes} nodes · ${entry.bonds} bonds`:'Scene pack · generated',0));$('level').value='0';
+  assetBytes=null;layout=null;procedural='pack';towers=entry.towers??null;asset?.handle.free();asset=null;$('scene').value=key;$('filename').textContent=entry.builtin?`${entry.label} (built in Rust)`:entry.pack?entry.pack.split('/').pop():`generated in Rust (${entry.source??'glass_tower.rs'})`;
+  $('level').replaceChildren(new Option(entry.builtin?entry.menu:entry.nodes!=null?`Scene pack · ${entry.nodes} nodes · ${entry.bonds} bonds`:'Scene pack · generated',0));$('level').value='0';
   await loadLevel(0);return;
  }
  if(entry.procedural){
@@ -355,7 +378,15 @@ $('sample').onclick=()=>sample();
 // Actions: each queues its plan on World (engine-world `LabAction`); Rust fires every shot
 // at its step.
 const act=action=>{if(sim){try{applyBall();sim.queue(action);go()}catch(e){fail(e)}}};
-$('fire').onclick=()=>act('row');
+// In the stress mode: the pack's ball along its line of attack.
+$('fire').onclick=()=>{if(stressOn){if(stress?.fire())director.logFire();return}act('row')};
+// Every charge, each at its delay (stress-web stress_detonate: cut between frames); logged
+// so a replay sets them off at the same frame.
+$('detonate').onclick=()=>{if(stressOn&&stress?.detonate(''))director.logDetonate('')};
+// Every launched bonded body, each at its delay (stress-web stress_launch: set moving between
+// frames); logged so a replay releases them at the same frame.
+$('launch').onclick=()=>{if(stressOn){if(stress?.launch(''))director.logLaunch('')}else if(sim?.launchNames?.length){sim.launchVehicles('');director.logLaunch('');go()}};
+$('ball-preset').onchange=()=>serializeLoad(()=>loadLevel(Number($('level').value)));
 $('volley').onclick=()=>act('volley');
 $('meteor').onclick=()=>act('meteor');
 $('topple').onclick=()=>act('topple');
@@ -373,6 +404,7 @@ $('file').onchange=()=>{const f=$('file').files[0];if(f)serializeLoad(async()=>i
 $('level').onchange=()=>serializeLoad(()=>loadLevel(Number($('level').value)));
 $('view-mode').onchange=()=>{if(renderer)renderer.colorMode=viewMode();applyView()};
 $('show-bonds').onchange=applyView;
+$('fx').onchange=applyView;
 $('stress-scale').onchange=applyView;
 const reload=()=>serializeLoad(()=>loadLevel(Number($('level').value)));
 $('strike-prediction').onchange=reload;
@@ -385,13 +417,14 @@ $('strike-radius').onchange=reload;
 $('support-loss').onchange=reload;
 $('ball-mass').oninput=applyBall;
 $('ball-speed').oninput=applyBall;
-$('ball-ccd').onchange=applyBall;
+// The separate engine takes it with the world (its shots' CCD): a reload.
+$('ball-ccd').onchange=()=>{if(stressOn)reload();else applyBall()};
 $('ball-radius').oninput=()=>{$('ball-radius-value').textContent=scaleLabel(radiusScale())};
 $('ball-radius').onchange=reload;
 $('bond-strength').oninput=()=>{$('bond-strength-value').textContent=scaleLabel(strengthScale())};
 $('bond-strength').onchange=()=>{if(bondMode()!=='none')reload()};
 $('bond-mode').onchange=()=>{showFractureSwitches();reload()};
-$('crush').onchange=reload;$('support-loss').onchange=reload;$('weapon').onchange=reload;
+$('crush').onchange=reload;$('support-loss').onchange=reload;$('seated-roof').onchange=reload;$('weapon').onchange=reload;
 $('physics-hz').onchange=reload;
 $('release').onclick=()=>{if(stressOn&&stress){stress.running=!stress.running;$('release').textContent=stress.running?'Pause':'Resume';return}released=true;running=!running;$('release').textContent=running?'Pause':'Resume';accumulator=0;rates.reset()};
 // Reset: the bond models restore the placed scene; the stress models place it again.
@@ -417,7 +450,7 @@ window.__FRACTURE_DEMO__={
    if(running&&n)await sim.step(n);renderer.draw($('show-bonds').checked);setStatus(runStatus());return runStats()}
   await stress.frame(ms);const st=stress.stats;setStatus(stressStatus(st));return st},
  stressRelease(){stressCapture=false;last=0},
- stressOrbit(dx,dy){if(!stressOn)renderer?.orbit(dx,dy);else stress.orbit(dx,dy)},stressZoom(delta){if(!stressOn)renderer?.zoom(delta);else stress.zoom(delta)},
+ stressOrbit(dx,dy){if(!stressOn)renderer?.orbit(dx,dy);else stress.drag(dx,dy)},stressZoom(delta){if(!stressOn)renderer?.zoom(delta);else stress.zoom(delta)},
  get status(){return $('status').textContent},
  // The page's own shot (a click's path).
  shoot:ray=>shoot(ray),
@@ -457,7 +490,7 @@ window.__lab={
 // blast_parity's HUD (its own engine): physics frames and display frames per second, GPU
 // time per physics frame and per draw, the display's refresh, the uncapped estimate.
 const stressWarning=st=>st.warnings?.length?` · ⚠ ${st.warnings.join('; ')}`:'';
-const stressStatus=st=>`blast_parity · ${st.shots} shots · ${st.frames} frames · ${st.bodies??'—'} bodies · ${st.brokenBonds} bonds broken · ${st.simSeconds.toFixed(2)} s${stressWarning(st)}`;
+const stressStatus=st=>`${engineProfile()} · ${st.shots} shots · ${st.frames} frames · ${st.bodies??'—'} bodies · ${st.brokenBonds} bonds broken · ${st.simSeconds.toFixed(2)} s${stressWarning(st)}`;
 function stressHudReset(now){return {t:now,frames:0,renders:0,gaps:[],cpuMs:0,last:now,stepMs:stressHud?.stepMs}}
 function stressHudShow(st,s){
  const h=stressHud,tps=h.frames/s,fps=h.renders/s,hz=st.frameHz;
@@ -480,16 +513,18 @@ function stressTick(now,elapsedMs){
   if(st.stepMs)h.stepMs=st.stepMs;
   if(now-h.t>=1000){stressHudShow(st,(now-h.t)/1000);stressHud=stressHudReset(now)}
   $('awake').textContent=st.moving??st.awake??'—';
-  if(stress.running||st.shots){$('release').textContent=stress.running?'Pause':'Resume';setStatus(stressStatus(st))}
+  if(stress.running||st.shots){$('release').textContent=stress.running?'Pause':'Resume';if(performance.now()>=noticeUntil)setStatus(stressStatus(st))}
  }catch(e){fail(e)}})();
  frame.finally(()=>requestAnimationFrame(tick));
 }
 // Frame-locked capture (record-reactions.mjs): the page steps only when asked.
 let stressCapture=false;
 function tick(now){
+  // The director (a take or a replay) steps and draws on its own meanwhile.
+ if(held){last=0;requestAnimationFrame(tick);return}
  if(stressCapture){requestAnimationFrame(tick);return}
- if(stressOn&&!loading&&stress){const ms=last?Math.min(250,now-last):0;last=now;return stressTick(now,ms)}
- const elapsed=last?Math.min(.04,(now-last)/1000):0;last=now;
+ if(stressOn&&!loading&&stress){const ms=last?Math.min(250,now-last):0;last=now;return stressTick(now,ms*timeScale())}
+ const elapsed=(last?Math.min(.04,(now-last)/1000):0)*timeScale();last=now;
  if(!loading&&renderer){frame=(async()=>{try{
   let ticks=0;
   if(running){
@@ -501,16 +536,65 @@ function tick(now){
   }else sim.poll();
   if(learned&&!learnedBusy){learnedBusy=true;learned.run().then(ms=>{learnedMs=ms;learnedBusy=false}).catch(e=>{learnedBusy=false;fail(e)})}
   updateTrails();renderer.draw($('show-bonds').checked);
-  if(running){const c=sim.counters;$("awake").textContent=c.awake;$("contacts").textContent=c.contact;updateNear(now);setStatus(runStatus())}
+  if(running){const c=sim.counters;$("awake").textContent=c.awake;$("contacts").textContent=c.contact;updateNear(now);if(performance.now()>=noticeUntil)setStatus(runStatus())}
   if(!document.hidden)rates.frame();
  }catch(e){fail(e)}})();frame.finally(()=>requestAnimationFrame(tick))}else requestAnimationFrame(tick);
 }
+// Takes and instant replay (director.mjs). While it holds the page, the tick loop idles.
+let held=false;
+// A replay's outcome stays on the status line this long before the live counters return.
+let noticeUntil=0;
+// Live slow motion (the Speed menu): simulated time per wall second; the step size is
+// unchanged, fewer steps run per frame.
+const timeScale=()=>Number($('time-scale').value);
+const shotSettings=()=>({mass:Number($('ball-mass').value),speed:Number($('ball-speed').value)});
+function hashFloats(f){let h=0x811c9dc5;const u=new Uint32Array(f.buffer,f.byteOffset,f.length);for(let i=0;i<u.length;i++){h^=u[i];h=Math.imul(h,0x01000193)}return(h>>>0).toString(16)}
+const director=createDirector({
+ get stressOn(){return stressOn},get stress(){return stress},get sim(){return sim},get renderer(){return renderer},get scene(){return scene},
+ canvas:()=>$(stressOn?'stress-view':'view'),stepHz,showBonds:()=>$('show-bonds').checked,
+ async pause(){held=true;await frame;await frame},
+ resume(){held=false;last=0;accumulator=0;rates.reset();
+  if(stressOn){if(stress){stress.running=true;$('release').textContent='Pause'}}else if(sim){released=running=true;$('release').textContent='Pause'}},
+ reload:()=>serializeLoad(()=>loadLevel(Number($('level').value))),
+ aim:(u,v)=>stressOn?stress.aim(u,v):renderer.aimAt(u,v),
+ setView({bonds,color,fx}={}){if(bonds!==undefined)$('show-bonds').checked=!!bonds;if(fx!==undefined)$('fx').checked=!!fx;if(color!==undefined){$('view-mode').value=String(color);if(renderer)renderer.colorMode=viewMode()}applyView()},
+ shotSettings,applyShotSettings(s){$('ball-mass').value=String(s.mass);$('ball-speed').value=String(s.speed);applyBall()},
+ stats(){if(stressOn){const st=stress.stats;
+  // The GPU-resident world's counters arrive a frame or two late: none yet reads '—', not 0.
+  const known=v=>st.gpuResident&&!st.statsFrame?'—':(v??'—');
+  return `${known(st.fragments)} fragments · ${st.brokenBonds??0} bonds broken · ${known(st.bodies)} bodies · ${(st.simSeconds??0).toFixed(2)} s`}
+  const c=sim.counters;return `${sim.shots} shots · ${c.awake} awake · ${c.contact} contacts · ${(sim.steps/stepHz()).toFixed(2)} s`},
+ // A recorded take's frame: the view over the whole window (the panel hidden, as collapsed)
+ // or back as it was. Returns whether it was full before.
+ async fullFrame(on){const was=document.body.classList.contains('collapsed');document.body.classList.toggle('collapsed',on);
+  await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));return was},
+ // The counters a recorded take logs per video frame (the take check: they never go back).
+ counters(){if(stressOn){const st=stress.stats;return {frames:st.frames??0,statsFrame:st.statsFrame??st.frames??0,simSeconds:st.simSeconds??0,brokenBonds:st.brokenBonds??0,fragments:st.fragments??0,bodies:st.bodies??0,chunks:st.chunks??0,lastShot:st.lastShot??null}}
+  return {frames:sim.steps,simSeconds:sim.steps/stepHz(),shots:sim.shots}},
+ // What a replay must reproduce: the stress modes' counters, or every body's pose and velocity.
+ async summary(){if(stressOn){const st=stress.stats;return {frames:st.frames,fragments:st.fragments,brokenBonds:st.brokenBonds,bodies:st.bodies}}
+  return {steps:sim.steps,shots:sim.shots,bodies:hashFloats(await sim.snapshot())}}});
+async function replay(){
+ if(director.busy||!director.shots)return;
+ $('replay').disabled=true;const was=status.textContent;
+ try{setStatus('Replay: re-running the scene from its load…');
+  const r=await director.replay({onProgress:p=>{status.textContent=`Replay ${Math.round(p*100)}%`}});
+  noticeUntil=performance.now()+6000;
+  if(r)setStatus(r.same?'Replay done: it reached the same state, carrying on live':`Replay done, but it ended in a different state (${JSON.stringify(r.after)} vs ${JSON.stringify(r.before)}): this mode did not repeat the run`);
+  else status.textContent=was}
+ catch(e){fail(e)}finally{$('replay').disabled=false}
+}
+$('replay').onclick=replay;
+// (The stress mode's: the World modes have no replay yet.)
+addEventListener('keydown',e=>{if(stressOn&&e.code==='KeyR'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!/^(INPUT|SELECT|TEXTAREA)$/.test(e.target?.tagName))replay()});
+window.__record=(script,opts)=>director.record(script,opts);
+window.__replay=opts=>director.replay(opts);
 try{
  if(!navigator.gpu)throw new Error('WebGPU is unavailable. Open this localhost page in a WebGPU-enabled browser.');
  // World's device (lab-world.mjs): the physics and this page's renderer share it.
  device=await labDevice();
  device.addEventListener('uncapturederror',e=>fail(e.error));device.lost.then(info=>fail(new Error(`GPU device lost: ${info.message}. Reload this page.`)));
- // ?scene=<key>&bonds=<mode>&crush=<0|1|2>&hz=<60|120>&view=<0..3> preselect the panel.
+ // ?scene=<key>&bonds=<mode>&crush=<0|1|2>&hz=<60|120|240>&view=<0..3> preselect the panel.
  const q=new URLSearchParams(location.search);
  if(q.has('scene')&&samples[q.get('scene')])$('scene').value=q.get('scene');
  if(q.has('bonds'))$('bond-mode').value=q.get('bonds');
@@ -521,6 +605,7 @@ try{
  if(q.has('response'))$('impact-response').value=q.get('response');
  if(q.has('responseScale'))$('impact-scale').value=q.get('responseScale');
  if(q.has('support'))$('support-loss').checked=q.get('support')==='1';
+ if(q.has('seatedRoof'))$('seated-roof').checked=q.get('seatedRoof')==='1';
  if(q.has('crush'))$('crush').value=q.get('crush');
  if(q.has('hz'))$('physics-hz').value=q.get('hz');
  showFractureSwitches();

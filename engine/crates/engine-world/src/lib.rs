@@ -59,6 +59,9 @@ use frame_extras::extras;
 mod readback;
 mod render_manifest;
 mod rig;
+/// Scene packs with driven vehicles as one world (the destruction page's and the lab's host).
+#[cfg(feature = "stress")]
+pub mod scenario;
 mod snapshot_import;
 mod support_loss;
 mod terrain;
@@ -126,7 +129,7 @@ pub use terrain::{
 };
 #[cfg(feature = "stress")]
 pub use threshold::ThresholdRenderBuffers;
-pub use threshold::{Projectile, StressSource};
+pub use threshold::{IslandStrike, Projectile, StressSource};
 
 pub use engine_schema::convex::{CollisionFilter as Filter, ConvexHull};
 pub use engine_schema::heightfield::{HeightField, HeightFieldError};
@@ -254,6 +257,11 @@ pub struct WorldDef {
     /// otherwise fall (and stay awake) forever. Bodies inside are never touched.
     /// `None`: no bounds.
     pub kill_bounds: Option<KillBounds>,
+    /// Raycast vehicles' wheels load threshold destructibles' chunks (W5): a wheel resting
+    /// or rolling on a chunk loads it as a contact does, with the tyre's force on the
+    /// ground (the deck carries the traffic, an overloaded one breaks). Off: a wheel's
+    /// load never reaches a chunk (the engine's contact rows do not see it).
+    pub threshold_wheel_loads: bool,
 }
 
 impl Default for WorldDef {
@@ -276,6 +284,7 @@ impl Default for WorldDef {
             sleep_archive_rows: None,
             readback_poses: true,
             kill_bounds: None,
+            threshold_wheel_loads: false,
             backpressure: Backpressure::Block,
             guidance: None,
             gpu_timing: GpuTiming::Off,
@@ -588,6 +597,8 @@ pub struct World {
     /// The terrain's counters as the last polled frame reported them.
     last_terrain_report: Option<engine_webgpu::TerrainStepReport>,
     contact_storage: ContactStorage,
+    /// `WorldDef::threshold_wheel_loads`.
+    threshold_wheel_loads: bool,
     /// Threshold destructibles (`StrengthModel::Threshold`).
     fracture: threshold::Fracture,
     blasts: blast::Blasts,
@@ -715,6 +726,7 @@ impl World {
             leaving: Vec::new(),
             last_terrain_report: None,
             contact_storage: contacts,
+            threshold_wheel_loads: def.threshold_wheel_loads,
             motion: Default::default(),
             resync: false,
             vehicles: Vec::new(),
@@ -1031,33 +1043,46 @@ impl World {
                 id.index()
             );
         }
-        self.dirty = true;
-        // What slept on it must not be left in the air: taking a support away is no touch,
-        // so nothing else would wake them.
-        let resting = self.sleepers_reaching(i);
-        for j in std::mem::take(&mut self.bodies[i].joints) {
-            self.release_joint(j);
+        self.destroy_bodies(&[id])
+    }
+
+    /// Remove user bodies (one, or a destructible's chunks), then wake the sleeping piles
+    /// that were on any of them: taking a support away is no touch, so nothing else would
+    /// wake them. Once, after all are gone: no wake for a body removed with them, none twice.
+    pub(crate) fn destroy_bodies(&mut self, ids: &[BodyId]) -> anyhow::Result<()> {
+        let (mut removed, mut everywhere) = (Vec::with_capacity(ids.len()), false);
+        for &id in ids {
+            let i = self.live_body(id)?;
+            anyhow::ensure!(self.bodies[i].owner == Owner::User, "body {} is not a user body", id.index());
+            let (reach, unbounded) = self.body_reach(i);
+            everywhere |= unbounded;
+            removed.push((self.bodies[i].last_transform.unwrap_or(self.bodies[i].origin).p(), reach));
+            self.dirty = true;
+            for j in std::mem::take(&mut self.bodies[i].joints) {
+                self.release_joint(j);
+            }
+            for s in std::mem::take(&mut self.bodies[i].shapes) {
+                self.release_shape(s);
+            }
+            let index = id.index();
+            self.fracture.body_destroyed(index);
+            self.sim.cancel_body_commands(index);
+            self.sim.clear_guide_body(index);
+            let p = graveyard(index);
+            let mut parked = BodyState::static_plane_support();
+            parked.position = p;
+            parked.initial_pos = p;
+            self.sim.write_bodies(index, &[parked]);
+            let slot = &mut self.bodies[i];
+            slot.alive = false;
+            slot.generation = slot.generation.wrapping_add(1).max(1);
+            slot.removed_at = Some(self.step);
+            self.free_bodies.push(index);
         }
-        for s in std::mem::take(&mut self.bodies[i].shapes) {
-            self.release_shape(s);
-        }
+        let resting = self.sleeping_pile(None, &removed, everywhere);
         if !resting.is_empty() {
             self.sim.push_body_commands(&resting)?;
         }
-        let index = id.index();
-        self.fracture.body_destroyed(index);
-        self.sim.cancel_body_commands(index);
-        self.sim.clear_guide_body(index);
-        let p = graveyard(index);
-        let mut parked = BodyState::static_plane_support();
-        parked.position = p;
-        parked.initial_pos = p;
-        self.sim.write_bodies(index, &[parked]);
-        let slot = &mut self.bodies[i];
-        slot.alive = false;
-        slot.generation = slot.generation.wrapping_add(1).max(1);
-        slot.removed_at = Some(self.step);
-        self.free_bodies.push(index);
         Ok(())
     }
 
@@ -1115,6 +1140,38 @@ impl World {
     /// Whether the body was awake as of the last polled frame.
     pub fn body_is_awake(&self, id: BodyId) -> anyhow::Result<bool> {
         Ok(!self.bodies[self.live_body(id)?].last_asleep)
+    }
+
+    /// The GPU's collider records of a body, whoever made them (its shapes, a
+    /// vehicle's parts and wheels' rims): each one's shape and its pose in the body
+    /// frame (`Collider::params`: sphere radius; capsule radius, half length; box half
+    /// extents). For drawing what is simulated.
+    pub fn body_colliders(
+        &self,
+        id: BodyId,
+    ) -> anyhow::Result<Vec<(engine_schema::ShapeType, Transform, [f32; 4])>> {
+        use engine_schema::ShapeType;
+        let b = self.live_body(id)? as u32;
+        let frame = self.bodies[b as usize].frame();
+        let mut out = Vec::new();
+        for c in 0..self.sim.collider_count() {
+            let col = self.sim.collider(c);
+            if col.body != b || self.free_colliders.iter().any(|f| f.0 == c) {
+                continue;
+            }
+            let shape = match col.shape {
+                0 => ShapeType::Sphere,
+                1 => ShapeType::Capsule,
+                2 => ShapeType::Box,
+                3 => ShapeType::ConvexHull,
+                _ => ShapeType::Plane,
+            };
+            // The record is posed in the body's solver frame.
+            let p = frame.center + frame.axes * glam::Vec3::from(col.local_pos);
+            let q = frame.axes * glam::Quat::from_array(col.local_rot);
+            out.push((shape, Transform::new(p.to_array(), q.to_array()), col.params));
+        }
+        Ok(out)
     }
 
     /// Centre of mass in the body frame.
@@ -1546,15 +1603,6 @@ impl World {
             })
             .fold(0.0, f32::max);
         (reach, unbounded)
-    }
-
-    /// Wake commands for the sleeping pile on body `i` (as of the last polled frame): what
-    /// rests on it, when it is taken away ([`Self::sleeping_pile`]).
-    fn sleepers_reaching(&self, i: usize) -> Vec<GpuCommand> {
-        let b = &self.bodies[i];
-        let (reach, unbounded) = self.body_reach(i);
-        let centre = b.last_transform.unwrap_or(b.origin).p();
-        self.sleeping_pile(Some(i), &[(centre, reach)], unbounded)
     }
 
     /// Wake commands for the sleeping piles on the `removed` volumes (centre, bounding

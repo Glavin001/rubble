@@ -329,6 +329,11 @@ pub struct ThresholdWorld {
     shot_radius: f64,
     /// What strike prediction knows of each shot (`GpuFracture::set_shots`).
     strikes: Vec<fracture::Shot>,
+    /// Each bond's index in the fracture's table, by the global chunks it joins (lower
+    /// first).
+    bond_of: HashMap<(u32, u32), u32>,
+    /// Blasts waiting for their chunks to come free ([`ThresholdWorld::cut_bonds`]).
+    kicks: Vec<Kick>,
     /// Each table bond's (structure, bond) in the mirror.
     pub bond_source: Vec<(usize, usize)>,
     /// The in-step contact fracture's sweeps (0 off; `Profile::contact_fracture`, set when
@@ -347,6 +352,16 @@ pub struct ThresholdWorld {
     /// (`GpuFracture::encode_frame_merged`, as engine-world's `World` runs them; one substep,
     /// no own rows). Off (the default): the merge, then the frame (`encode_frame`).
     pub gated: bool,
+}
+
+/// A charge's kick ([`ThresholdWorld::cut_bonds`]): the global chunks it throws and the
+/// velocity it adds (rubble's frame), applied before the frame `due` (the one after the
+/// cut's split).
+#[derive(Clone, Debug)]
+struct Kick {
+    chunks: Vec<u32>,
+    velocity: [f32; 3],
+    due: u64,
 }
 
 const RING: usize = 4;
@@ -578,6 +593,7 @@ impl ThresholdWorld {
         // Each cluster's body frame (its structure's frame: a cluster's shapes are its
         // chunks at their structure-frame poses) and its bonds (for crushing, each bond's
         // centroid and area).
+        let mut bond_of = HashMap::new();
         let mut bond_source = Vec::new();
         let mut crush_bonds: Vec<[f32; 4]> = Vec::new();
         for cl in &m.clusters {
@@ -590,6 +606,8 @@ impl ThresholdWorld {
                     continue;
                 }
                 let capacity = b.strength.tensile * b.geometry.area * b.weibull;
+                let (ga, gb) = (global(cl.structure, b.geometry.a), global(cl.structure, b.geometry.b));
+                bond_of.insert((ga.min(gb), ga.max(gb)), t.bonds.len() as u32);
                 t.bonds.push([global(cl.structure, b.geometry.a), global(cl.structure, b.geometry.b), (capacity as f32).to_bits(), (b.geometry.area as f32).to_bits()]);
                 bond_source.push((cl.structure, bi));
                 let centroid = b.geometry.centroid;
@@ -638,7 +656,7 @@ impl ThresholdWorld {
         let e_shot = projectile.youngs_modulus * scene.sim.stiffness_scale / (1.0 - projectile.poisson_ratio * projectile.poisson_ratio);
         let strikes: Vec<fracture::Shot> = shots
             .iter()
-            .map(|sh| fracture::Shot { body: sh.body, bound: (1.01 * shot_radius + 1e-3) as f32, face: shot_radius as f32, mass: shot_mass as f32, modulus: e_shot as f32, launch: 0 })
+            .map(|sh| fracture::Shot { body: sh.body, bound: (1.01 * shot_radius + 1e-3) as f32, face: shot_radius as f32, mass: shot_mass as f32, modulus: e_shot as f32, launch: 0, at: None, body_part: None })
             .collect();
         // With the in-step contact fracture, strikes are its, not predicted at the end of a
         // frame (unless the options turn prediction on).
@@ -659,7 +677,7 @@ impl ThresholdWorld {
             })
             .collect();
         let mirror = world.solver.clone();
-        Ok(ThresholdWorld { profile, mirror, scene: scene.clone(), engine, ingest, fracture, tables: t, chunk_of, frame_dt: scene.sim.frame_dt, frame: 0, shots, fired: 0, ring, ring_next: 0, last: ThresholdStats::default(), initial_bodies: m.clusters.len() as u32, phases: Vec::new(), frame_timer: stress_gpu::frame_timer::FrameTimer::new(gpu, "threshold frame"), gpu_frame_ms: None, ground_modulus, projectile_modulus: projectile.youngs_modulus, shot_radius, strikes, bond_source, predict_strikes, contact_sweeps, crush_events: Vec::new(), gated: false })
+        Ok(ThresholdWorld { profile, mirror, scene: scene.clone(), engine, ingest, fracture, tables: t, chunk_of, frame_dt: scene.sim.frame_dt, frame: 0, shots, fired: 0, ring, ring_next: 0, last: ThresholdStats::default(), initial_bodies: m.clusters.len() as u32, phases: Vec::new(), frame_timer: stress_gpu::frame_timer::FrameTimer::new(gpu, "threshold frame"), gpu_frame_ms: None, ground_modulus, projectile_modulus: projectile.youngs_modulus, shot_radius, strikes, bond_of, kicks: Vec::new(), bond_source, predict_strikes, contact_sweeps, crush_events: Vec::new(), gated: false })
     }
 
     /// Launch a shot (`desc`: the stress frame, its pose and velocity): its record written
@@ -712,6 +730,171 @@ impl ThresholdWorld {
         true
     }
 
+    /// Cut bonds now, between frames (a demolition charge, `stress_ref::wrecking::Charge`):
+    /// the bonds of structure `structure` joining each pair of its chunks in `pairs` break
+    /// as if the last frame had broken them, so the next frame splits their bodies after
+    /// its step, as it splits any frame's breaks (forward: nothing is stepped again). The
+    /// chunks of `debris` that come free then (bodies of debris chunks alone) get `kick`
+    /// (m/s, the stress frame) added to their motion before the frame after. Waits for
+    /// the GPU (it reads the bonds' and chunks' state). Returns the bonds cut (those not
+    /// already broken); an error names a pair no bond of the world joins.
+    pub fn cut_bonds(&mut self, gpu: &Gpu, structure: usize, pairs: &[[usize; 2]], debris: &[usize], kick: [f64; 3]) -> Result<usize, String> {
+        let offset = self.chunk_of.iter().position(|&(s, _)| s == structure).ok_or_else(|| format!("no structure {structure}"))? as u32;
+        let mut cut = Vec::with_capacity(pairs.len());
+        for &[a, b] in pairs {
+            let (ga, gb) = (offset + a as u32, offset + b as u32);
+            let i = self.bond_of.get(&(ga.min(gb), ga.max(gb))).copied().ok_or_else(|| format!("no bond joins chunks {a} and {b} of structure {structure}"))?;
+            cut.push(i);
+        }
+        let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+        let intact = self.fracture.bonds_intact(gpu);
+        let bodies = self.fracture.chunk_bodies(gpu);
+        let count = cut.iter().filter(|&&i| intact[i as usize]).count();
+        if count > 0 {
+            let total = self.fracture.counters(gpu).broken;
+            self.fracture.break_bonds(gpu, &cut, &intact, &bodies, &self.tables.bonds);
+            // The bonds broken in all (`C_BROKEN`) count the cut ones.
+            let at = 4 * (self.fracture.layout.a_counters() as u64 + 1);
+            gpu.queue.write_buffer(&self.fracture.atom, at, bytemuck::bytes_of(&(total + count as u32)));
+        }
+        if !debris.is_empty() && kick != [0.0; 3] {
+            let v = to_rubble(Vec3::from_array(kick));
+            self.kicks.push(Kick { chunks: debris.iter().map(|&c| offset + c as u32).collect(), velocity: v, due: self.frame + 1 });
+        }
+        Ok(count)
+    }
+
+    /// Set off a pack's charge (`stress_ref::wrecking::charges_of`) on the world's one
+    /// structure: [`Self::cut_bonds`] of its bonds, debris and kick.
+    pub fn detonate(&mut self, gpu: &Gpu, charge: &stress_ref::wrecking::PackCharge) -> Result<usize, String> {
+        self.cut_bonds(gpu, 0, &charge.bonds, &charge.debris, charge.kick)
+    }
+
+    /// Launch a free bonded island of structure `structure` now, between frames (a pack's
+    /// `defaults.launches`, `stress_ref::launch`): every body made of the launch's chunks
+    /// alone gets the island's rigid motion, `velocity + w x (c - c_island)` at its centre
+    /// `c` and the spin `w` (the stress frame), set in both pose regions, awake; the next
+    /// frame steps it (forward: nothing is stepped again). Its strike spheres join the
+    /// strike prediction's shots, fixed in the body that holds the island's chunk nearest
+    /// each centre (with the island's mass and that chunk's plane-strain modulus). Waits for
+    /// the GPU. Returns the bodies set moving; an error names a chunk the structure does not
+    /// have, an island with no body of its own (bonded to something else), or a strike past
+    /// the prediction's shots.
+    pub fn launch_island(&mut self, gpu: &Gpu, structure: usize, launch: &stress_ref::launch::Launch) -> Result<usize, String> {
+        let offset = self.chunk_of.iter().position(|&(s, _)| s == structure).ok_or_else(|| format!("no structure {structure}"))? as u32;
+        let count = self.chunk_of.iter().filter(|&&(s, _)| s == structure).count();
+        if let Some(&c) = launch.chunks.iter().find(|&&c| c >= count) {
+            return Err(format!("launch {}: no chunk {c} in structure {structure}", launch.name));
+        }
+        let chunks: Vec<u32> = launch.chunks.iter().map(|&c| offset + c as u32).collect();
+        let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+        let owner = self.fracture.chunk_bodies(gpu);
+        let mut members: HashMap<u32, usize> = HashMap::new();
+        for &b in &owner {
+            *members.entry(b).or_default() += 1;
+        }
+        let mut count: HashMap<u32, usize> = HashMap::new();
+        for &c in &chunks {
+            *count.entry(owner[c as usize]).or_default() += 1;
+        }
+        let mut moving: Vec<u32> = count.into_iter().filter(|(b, n)| members[b] == *n).map(|(b, _)| b).collect();
+        moving.sort_unstable();
+        let stride = std::mem::size_of::<BodyState>() as u64;
+        let max = self.engine.sim.capacity().max_bodies as u64;
+        let records: Vec<BodyState> = moving.iter().map(|&b| gpu.read_range::<BodyState>(self.engine.sim.body_buffer(), b as usize, 1)[0]).collect();
+        if moving.is_empty() || records.iter().any(|r| r.inv_mass <= 0.0) {
+            return Err(format!("launch {}: its chunks are not free bodies of their own", launch.name));
+        }
+        // The island's centre of mass (the stress frame).
+        let mass: f64 = records.iter().map(|r| 1.0 / r.inv_mass as f64).sum();
+        let com = records.iter().fold(Vec3::ZERO, |a, r| a + crate::from_rubble(r.position) * (1.0 / r.inv_mass as f64)) * (1.0 / mass);
+        let (v, w) = (Vec3::from_array(launch.velocity), Vec3::from_array(launch.angular_velocity));
+        for (&b, r) in moving.iter().zip(&records) {
+            let c = crate::from_rubble(r.position);
+            let vb = to_rubble(v + w.cross(c - com));
+            let wb = to_rubble(w);
+            for region in [0, max] {
+                let mut rec: BodyState = gpu.read_range::<BodyState>(self.engine.sim.body_buffer(), (region + b as u64) as usize, 1)[0];
+                rec.linear_vel = vb;
+                rec.angular_vel = wb;
+                rec.flags |= engine_schema::BodyFlags::Awake as u32;
+                gpu.queue.write_buffer(self.engine.sim.body_buffer(), (region + b as u64) * stride, bytemuck::bytes_of(&rec));
+            }
+        }
+        if !launch.strikes.is_empty() {
+            if self.strikes.len() + launch.strikes.len() > fracture::MAX_SHOTS {
+                return Err(format!("launch {}: {} strike spheres past the prediction's {} shots", launch.name, launch.strikes.len(), fracture::MAX_SHOTS - self.strikes.len()));
+            }
+            for s in &launch.strikes {
+                let p = Vec3::from_array(s.centre);
+                let k = *chunks
+                    .iter()
+                    .min_by(|&&a, &&b| {
+                        let d = |k: u32| {
+                            let c = self.tables.geometry[k as usize][0];
+                            (Vec3::new(c[0] as f64, c[1] as f64, c[2] as f64) - p).norm2()
+                        };
+                        d(a).total_cmp(&d(b)).then(a.cmp(&b))
+                    })
+                    .expect("an island has chunks");
+                let r = s.radius as f32;
+                self.strikes.push(fracture::Shot {
+                    body: owner[k as usize],
+                    bound: 1.01 * r + 1e-3,
+                    face: r,
+                    mass: mass as f32,
+                    modulus: self.tables.geometry[k as usize][1][3],
+                    launch: 0,
+                    at: Some([p.x as f32, p.y as f32, p.z as f32]),
+                    body_part: None,
+                });
+            }
+            if self.predict_strikes {
+                self.fracture.set_shots(gpu, &self.strikes)?;
+            }
+        }
+        Ok(moving.len())
+    }
+
+    /// The kicks due before this frame: each body made of a kick's chunks alone (its
+    /// chunks came free) gets the kick's velocity added, in both pose regions.
+    fn apply_kicks(&mut self, gpu: &Gpu) {
+        if !self.kicks.iter().any(|k| k.due <= self.frame) {
+            return;
+        }
+        let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+        let owner = self.fracture.chunk_bodies(gpu);
+        let mut members: HashMap<u32, usize> = HashMap::new();
+        for &b in &owner {
+            *members.entry(b).or_default() += 1;
+        }
+        let stride = std::mem::size_of::<BodyState>() as u64;
+        let max = self.engine.sim.capacity().max_bodies as u64;
+        let (due, later): (Vec<Kick>, Vec<Kick>) = std::mem::take(&mut self.kicks).into_iter().partition(|k| k.due <= self.frame);
+        self.kicks = later;
+        for k in due {
+            let mut count: HashMap<u32, usize> = HashMap::new();
+            for &c in &k.chunks {
+                *count.entry(owner[c as usize]).or_default() += 1;
+            }
+            let mut thrown: Vec<u32> = count.into_iter().filter(|(b, n)| members[b] == *n).map(|(b, _)| b).collect();
+            thrown.sort_unstable();
+            for b in thrown {
+                for region in [0, max] {
+                    let mut rec: BodyState = gpu.read_range::<BodyState>(self.engine.sim.body_buffer(), (region + b as u64) as usize, 1)[0];
+                    if rec.inv_mass <= 0.0 {
+                        continue;
+                    }
+                    for (v, dv) in rec.linear_vel.iter_mut().zip(k.velocity) {
+                        *v += dv;
+                    }
+                    rec.flags |= engine_schema::BodyFlags::Awake as u32;
+                    gpu.queue.write_buffer(self.engine.sim.body_buffer(), (region + b as u64) * stride, bytemuck::bytes_of(&rec));
+                }
+            }
+        }
+    }
+
     /// Strike prediction on or off (on by default): off, a shot's breaks come only from the
     /// contact loads after the step that meets the wall, so the engine's contact sees the
     /// wall whole.
@@ -740,8 +923,10 @@ impl ThresholdWorld {
     }
 
     /// One frame: rubble's step, its contacts ingested, the loads, breaks and splits. One
-    /// submission; nothing waited for.
+    /// submission; nothing waited for (but before the frame after a charge's cut, its
+    /// kick: [`Self::cut_bonds`]).
     pub fn step_frame(&mut self, gpu: &Gpu) -> Result<(), String> {
+        self.apply_kicks(gpu);
         // `STRESS_THRESHOLD_PHASES=1` (a diagnostic): each part submitted and waited for,
         // its wall time summed in `phases`.
         let timing = std::env::var("STRESS_THRESHOLD_PHASES").is_ok_and(|v| v == "1");
@@ -921,6 +1106,21 @@ impl ThresholdWorld {
             .collect()
     }
 
+    /// Diagnostic read (waits): whether each bond of structure `structure` is intact, in the
+    /// scene's order (its body's `bonds`; one the world never had is not).
+    pub fn scene_bonds_intact(&self, gpu: &Gpu, structure: usize) -> Vec<bool> {
+        let intact = self.fracture.bonds_intact(gpu);
+        let offset = self.chunk_of.iter().position(|&(s, _)| s == structure).unwrap_or(0) as u32;
+        self.scene.bodies[structure]
+            .bonds
+            .iter()
+            .map(|b| {
+                let (a, c) = (offset + b.a as u32, offset + b.b as u32);
+                self.bond_of.get(&(a.min(c), a.max(c))).is_some_and(|&i| intact[i as usize])
+            })
+            .collect()
+    }
+
     /// The shots as impactors (their meshes, for a renderer's shot objects).
     /// Diagnostic read (waits): each shot's centre and velocity in the stress frame, and
     /// whether it is in flight (not parked).
@@ -969,7 +1169,7 @@ impl ThresholdWorld {
             chunks.push([
                 [ch.center.x as f32, ch.center.y as f32, ch.center.z as f32, f32::from_bits(chunk_object[s][c])],
                 [q.x as f32, q.y as f32, q.z as f32, q.w as f32],
-                [col[0], col[1], col[2], 0.0],
+                [col[0], col[1], col[2], crate::render::material_surface(&ch.material)],
             ]);
         }
         let shot_bodies = self.shots.iter().map(|s| s.body).collect();
@@ -983,6 +1183,11 @@ impl ThresholdWorld {
         let bonds = bonds && 2 * self.tables.bond_count() as usize <= renderer.line_capacity();
         self.fracture.encode_view(gpu, encoder, objects, lines, mode, bonds);
         if bonds { 2 * self.tables.bond_count() } else { 0 }
+    }
+
+    /// The spheres strike prediction checks: the shots', then the launched islands'.
+    pub fn strike_count(&self) -> usize {
+        self.strikes.len()
     }
 
     /// The load path's network as the tables give it (the host's twin; stress-ref

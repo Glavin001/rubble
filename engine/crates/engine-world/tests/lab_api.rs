@@ -50,7 +50,7 @@ fn centre_shot(lab: &Lab) -> LabAction {
 fn every_bond_model_runs_the_cuboid_house_and_the_breakable_ones_break_it() {
     for bonds in LabBonds::ALL {
         let def = LabDef {
-            source: LabSource::Cuboid,
+            source: LabSource::Cuboid(Default::default()),
             arrangement: LabArrangement::One,
             settings: LabSettings {
                 bonds,
@@ -209,7 +209,7 @@ fn combinations_that_cannot_work_say_why() {
         Err(e) => e.to_string(),
     };
     let base = LabDef {
-        source: LabSource::Cuboid,
+        source: LabSource::Cuboid(Default::default()),
         arrangement: LabArrangement::One,
         settings: LabSettings::default(),
     };
@@ -304,3 +304,148 @@ fn cross_host_tower_block_reference() {
     assert!(s.bonds_intact < s.bonds, "the volley breaks the block");
 }
 
+
+/// Diagnostic (ignored; prints): the lab's ball into a house under World's simple threshold,
+/// as the page fires it (the click at the middle of the view), frame by frame: the ball's
+/// distance past the near wall's face and its speed, and the momentum the house's pieces
+/// carry along the shot (kg m/s) with how many move faster than 1 m/s. A ball that goes
+/// through without giving the pieces its momentum shows as a ball that keeps its speed past
+/// the wall while the pieces' momentum stays near zero.
+/// `BALL_SCENE=house|cuboid` (default house: the veneer house GLB, the lab's default
+/// scene), `BALL_CCD=0|1` (default 1, the page's), `BALL_STRIKE=0|1` (default the model's).
+///
+///   cargo test --release -p engine-world --features stress --test lab_api ball_into_house_trace -- --ignored --nocapture
+#[test]
+#[ignore]
+fn ball_into_house_trace() {
+    let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    let source = match var("BALL_SCENE").as_deref().unwrap_or("house") {
+        "cuboid" => LabSource::Cuboid(Default::default()),
+        _ => LabSource::Glb {
+            // Read at run time from the package directory (the test's working directory).
+            bytes: Arc::new(std::fs::read("../engine-webgpu/fracture/assets/veneer-house.glb").expect("veneer-house.glb")),
+            level: 1,
+            max_hull_vertices: None,
+        },
+    };
+    let mut fracture = FractureOptions::default();
+    if let Some(s) = var("BALL_STRIKE") {
+        fracture.strike_prediction = Some(s == "1");
+    }
+    let def = LabDef {
+        source,
+        arrangement: LabArrangement::One,
+        settings: LabSettings {
+            bonds: LabBonds::Model(StrengthModel::Threshold),
+            ccd: var("BALL_CCD").map_or(true, |v| v == "1"),
+            fracture,
+            ..LabSettings::default()
+        },
+    };
+    let (mut world, mut lab) = place(&def).unwrap();
+    let scene = lab.scene().clone();
+    let shot = centre_shot(&lab);
+    let LabAction::Shot { origin, .. } = shot else { unreachable!() };
+    // The house's near face along the shot (-z): its highest chunk-centre z less nothing
+    // (centres; the face is a wall's half thickness further out).
+    let masses: Vec<f64> = scene.bodies.iter().map(|b| if b.inv_mass > 0.0 { 1.0 / b.inv_mass } else { 0.0 }).collect();
+    let chunk = |i: usize| i < scene.projectile_start as usize && masses[i] > 0.0;
+    let near = (0..scene.bodies.len()).filter(|&i| chunk(i)).map(|i| scene.bodies[i].p[2]).fold(f64::NEG_INFINITY, f64::max);
+    println!(
+        "settings ccd {} strike {:?}; ball {:.0} kg r {:.2} m at {:.1} m/s; near wall chunk centres at z {near:.2}; shot from z {:.1}",
+        def.settings.ccd,
+        def.settings.fracture.strike_prediction,
+        lab.shot_mass(),
+        lab.shot_radius(),
+        lab.shot_speed(),
+        origin[2]
+    );
+    lab.queue(&world, &shot, 0).unwrap();
+    let dt = 1.0 / def.settings.physics_hz as f64;
+    let mut prev: Option<Vec<f32>> = None;
+    for f in 0..90 {
+        lab.step(&mut world).unwrap();
+        world.poll_blocking().unwrap();
+        let poses = lab.poses(&world).unwrap();
+        let ball = lab.balls().last().map(|&(b, _)| b);
+        let bp = ball.and_then(|b| world.body_transform(b).ok().flatten()).map(|t| t.position);
+        if let (Some(p), Some(bp)) = (&prev, bp) {
+            let (mut pz, mut moving, mut mass) = (0.0, 0, 0.0);
+            for i in (0..scene.bodies.len()).filter(|&i| chunk(i)) {
+                let o = RECORD_FLOATS * i;
+                let v = [0, 1, 2].map(|k| (poses[o + k] - p[o + k]) as f64 / dt);
+                if (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt() > 1.0 {
+                    moving += 1;
+                    mass += masses[i];
+                }
+                pz += masses[i] * -v[2];
+            }
+            let st = lab.stats(&world).unwrap();
+            let past = near - bp[2] as f64;
+            if past > -3.0 && past < 8.0 || f % 10 == 0 {
+                println!("f{f:2} ball {past:+.2} m past the near wall's centres; pieces: p {pz:8.0} kg·m/s, {moving} moving ({mass:.0} kg); broken {}", st.bonds - st.bonds_intact);
+            }
+        }
+        prev = Some(poses);
+    }
+}
+
+/// A pack's launches run on World's stress models too (the lab's **Launch vehicles** under
+/// every stress Bonds entry, not only the separate engine's): the airliner leaves its hover
+/// at its launch speed and, under the threshold and blast_gpu models, breaks the apartment
+/// block. `LAUNCH_STEPS` sets how long it runs after the launch (default 150, 2.5 s),
+/// `LAUNCH_HZ` the physics rate (default the lab's 60; 240 passes too).
+#[test]
+fn the_airliner_launches_under_world_stress_models() {
+    let key = "ft_airliner_apartment_bay";
+    let pack = stress_ref::vehicles::pack(key).expect("the scene");
+    let launch = stress_ref::launch::launches_of(&pack).unwrap().remove(0);
+    let bytes = Arc::new(serde_json::to_vec(&pack).unwrap());
+    // Its horizontal speed (the stress frame is Z up).
+    let speed = launch.velocity[0].hypot(launch.velocity[1]);
+    let steps: u32 = std::env::var("LAUNCH_STEPS").ok().and_then(|s| s.parse().ok()).unwrap_or(150);
+    for model in [StrengthModel::Threshold, StrengthModel::BlastGpu] {
+        let def = LabDef {
+            source: LabSource::Pack { bytes: bytes.clone() },
+            arrangement: LabArrangement::One,
+            settings: LabSettings {
+                bonds: LabBonds::Model(model),
+                physics_hz: std::env::var("LAUNCH_HZ").ok().and_then(|s| s.parse().ok()).unwrap_or(LabSettings::default().physics_hz),
+                ..LabSettings::default()
+            },
+        };
+        let (mut world, mut lab) = place(&def).unwrap();
+        assert_eq!(lab.launch_names(), vec![launch.name.clone()], "{model:?}");
+        let d = lab.destructibles()[0];
+        // The tail's chunk (the island's last): far from the nose, it stays on the jet's body
+        // while the nose meets the block.
+        let tail = *launch.chunks.last().unwrap() as u32;
+        let at = |world: &World| {
+            let b = world.destructible_chunk_body(d, tail).unwrap();
+            world.body_transform(b).unwrap().expect("polled").position
+        };
+        lab.queue(&world, &LabAction::Launch(String::new()), 0).unwrap();
+        assert_eq!(lab.queued(), 1);
+        run(&mut world, &mut lab, 1).unwrap();
+        assert_eq!(lab.queued(), 0, "released at its step");
+        let p0 = at(&world);
+        // A third of a second in flight, before the nose reaches the facade (0.6 s).
+        let flight = 20;
+        run(&mut world, &mut lab, flight).unwrap();
+        let p1 = at(&world);
+        let hz = def.settings.physics_hz as f64;
+        let horizontal = ((p1[0] - p0[0]) as f64).hypot((p1[2] - p0[2]) as f64) * hz / flight as f64;
+        let st = run(&mut world, &mut lab, steps).unwrap();
+        let broken = st.bonds - st.bonds_intact;
+        eprintln!(
+            "{key} {model:?}: {horizontal:.1} m/s in flight (launched at {speed:.1} horizontally); {broken} of {} bonds broken, {} bodies after {:.2} s",
+            st.bonds,
+            st.bodies,
+            (1 + flight + steps) as f64 / hz
+        );
+        assert!((horizontal - speed).abs() < 0.03 * speed, "{model:?}: flies at {horizontal:.1} m/s, launched at {speed:.1}");
+        if steps >= 60 {
+            assert!(broken > 100, "{model:?}: the jet breaks the block ({broken} bonds)");
+        }
+    }
+}

@@ -60,12 +60,12 @@ Status: `open`, `in progress (who)`, `done (commit, Chrome before → after)`, `
 
 | # | Item | Rows it moves | Evidence | Status |
 |---|---|---|---|---|
-| A1 | `split_member`: fewer or cheaper barriers | every contact row | 20–31 % of its samples on the barrier line; it is 52–60 % of 2–8 car rows | open |
+| A1 | `split_member`: fewer or cheaper barriers | every contact row | 20–31 % of its samples on the barrier line; it is 52–60 % of 2–8 car rows | done for the barrier instruction (af4f497c8: `sync()` one barrier, 29 rows bit for bit, −0.0 to −1.0 % CUDA; Chrome not measured); the rest rejected: the samples are warps waiting on uneven phases, not barrier cost (notes) |
 | A2 | `split_group` step: the dependent-load chain | pile32, derby, lab | four adjacent lines of the step hold 90 % of its samples (long scoreboard, instruction-cache miss); 50 % of pile32 | open |
 | A3 | Split kernels below 128 registers (occupancy 50 → 75 %+) | every contact row, CUDA first | all three at 121–128 registers | open |
 | A4 | `split_tests`: its barrier and `fleet` scan | 20–32 car rows | 14–21 % of those rows; 102 launches a frame | open |
 | B1 | Lone car: fewer launches a frame | drive, wall, rocks, ring + car | 279 launches, 0.02–0.09 waves each, GPU idle 10–15 % | open |
-| B2 | `wide_list` and `wide_aux`: the barrier | lone car, bricks_s | 33 % and 71 % of their samples on the barrier line | open |
+| B2 | `wide_list` and `wide_aux`: the barrier | lone car, bricks_s | 33 % and 71 % of their samples on the barrier line | rejected with A1: drive −0.0 %, bricks_s −0.2 % from halving the barriers; `wide_aux` is a few lanes' serial work with the rest idle at the barrier |
 | C1 | `surface_find`: registers, launches (11 → 7), hot loop | bricks_s, apart*, lab with surface | 24–43 % of the frame, occupancy 17 % | open |
 | D1 | `cpl_plan`: replace its quadratic scans with a sort or hash | ring + ETK peak | 0.18 ms cruising, up to 0.7 ms at the peak; cause read from the code, not yet measured | open |
 | D2 | Coupling's remaining ~0.9 ms of latency in the node pass | ring + car peak | records took 0.4 of the 1.3 ms; a time-only bound gives 0.76 ms with coupling off | open |
@@ -74,7 +74,19 @@ Status: `open`, `in progress (who)`, `done (commit, Chrome before → after)`, `
 
 Notes per item:
 
-- **A1, B2 (barriers).** `sync()` is two device-wide barriers by default. The measurement
+- **A1, B2 (barriers), 2026-12-02 result.** `sync()` was `DeviceMemoryBarrierWithGroupSync`
+  then `GroupMemoryBarrierWithGroupSync`: CUDA two `__syncthreads()`, WGSL `storageBarrier();
+  workgroupBarrier(); workgroupBarrier();`, Metal two `threadgroup_barrier`. Now one
+  `AllMemoryBarrierWithGroupSync` (CUDA one `__syncthreads()`, WGSL `storageBarrier();
+  workgroupBarrier();`, Metal one `threadgroup_barrier` with device and threadgroup flags):
+  lossless by each target's barrier semantics, 29 rows bit for bit on CUDA, −0.0 to −1.0 %.
+  That is ablate bit 64's bound on CUDA (there bit 64 is the same single `__syncthreads()`).
+  Bit 128 (no barrier) cannot be timed: headon and pile8 fault (illegal address), bricks_s
+  diverges and runs +160 %. The barrier line's samples are warps parked while other warps of
+  the workgroup finish an uneven phase (`wide_aux`: lane 0 and the wheel lanes work, the
+  rest wait), so removing a correct barrier cannot recover them; the gain is in evening the
+  phases' work across warps or shortening the serial lanes' chains (A2, B1), not in barriers.
+- **A1, B2 (barriers), as first written.** `sync()` is two device-wide barriers by default. The measurement
   switches already exist: ablate bit 64 (one barrier) and 128 (none) bound the gain without
   a correct result. Then find which `sync()` calls only need workgroup visibility of
   group-shared values and which need storage writes visible; remove or merge the ones that

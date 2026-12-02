@@ -43,7 +43,7 @@ export async function createRenderer(device, canvas, simulation, scene, onShoot 
   const renderer = new THREE.WebGPURenderer({ device, canvas, antialias: true });
   await renderer.init();
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap; // r186 WebGPURenderer has no PCFSoftShadowMap (it fell back to this with a warning)
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   const view = new THREE.Scene();
   const extent = Math.max(10, scene.extent ?? 50);
@@ -333,16 +333,16 @@ export async function createRenderer(device, canvas, simulation, scene, onShoot 
     trailPtsBuf = makeBuffer(new Float32Array(TRAIL_MAX_SHOTS * TRAIL_LEN * 4), GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
     trailUniformBuf = makeBuffer(new Uint32Array([0, TRAIL_LEN, BODY_VEC4, 0]), GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
     const trailCode = /* wgsl */`
-struct Params { active: u32, maxLen: u32, bodyVec4: u32, _pad: u32 };
+struct Params { shotCount: u32, maxLen: u32, bodyVec4: u32, _pad: u32 };
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var<storage, read> bodies: array<vec4f>;
-@group(0) @binding(2) var<storage, read_write> meta: array<vec4u>;
+@group(0) @binding(2) var<storage, read_write> trailMeta: array<vec4u>;
 @group(0) @binding(3) var<storage, read_write> pts: array<vec4f>;
 @compute @workgroup_size(64)
 fn recordTrails(@builtin(global_invocation_id) gid: vec3u) {
   let k = gid.x;
-  if (k >= params.active) { return; }
-  var m = meta[k];
+  if (k >= params.shotCount) { return; }
+  var m = trailMeta[k];
   if (m.w == 0xFFFFFFFFu) { return; }
   let p = bodies[m.w * params.bodyVec4].xyz;
   if (p.y <= -100.0) { return; }
@@ -355,7 +355,7 @@ fn recordTrails(@builtin(global_invocation_id) gid: vec3u) {
   pts[base + m.x] = vec4f(p, 1.0);
   m.x = (m.x + 1u) % params.maxLen;
   m.y = min(cnt + 1u, params.maxLen);
-  meta[k] = m;
+  trailMeta[k] = m;
 }`;
     const tMod = device.createShaderModule({ label: 'gpu trails', code: trailCode });
     trailPipe = device.createComputePipeline({ layout: 'auto', compute: { module: tMod, entryPoint: 'recordTrails' } });

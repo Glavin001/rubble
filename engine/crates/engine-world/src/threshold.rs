@@ -84,8 +84,9 @@ impl PartialEq for StressSource {
 }
 
 /// A body whose contacts load threshold destructibles as a projectile's do (the lab's
-/// shots): its mass and its single sphere or box shape give the impact, and strike
-/// prediction checks it each step (`World::body_set_projectile`).
+/// shots): its mass and its sphere and box colliders give the impact, and strike
+/// prediction checks each of them each step (`World::body_set_projectile`), a box as a
+/// box. Any body with such colliders: a ball, a crate, a vehicle's chassis.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Projectile {
     /// Pa.
@@ -101,6 +102,19 @@ impl Default for Projectile {
             poisson_ratio: 0.3,
         }
     }
+}
+
+/// A sphere fixed in a launched island of a threshold destructible
+/// ([`World::destructible_launch_island`]; a pack's `stress_ref::launch::Strike`): one of
+/// its leading parts (a car's nose, an aircraft's nose, wing roots and engines), which strike
+/// prediction checks as it checks a projectile.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct IslandStrike {
+    /// Its centre in the destructible's stress frame as built (Z up, m), moving with the
+    /// island's body as that body moves.
+    pub centre: [f64; 3],
+    /// m.
+    pub radius: f64,
 }
 
 #[cfg(feature = "stress")]
@@ -126,6 +140,11 @@ impl Fracture {
 
 #[cfg(feature = "stress")]
 mod imp {
+    // Views, bond cuts and projectile shots (threshold/imp/view.rs).
+    mod view;
+    // Launched islands' motion and strike spheres (threshold/imp/launch.rs).
+    mod launch;
+    use launch::IslandShot;
     /// Blast loading's threshold side (`crate::blast`): a child, so it reads the slots.
     mod blast {
         include!("blast_threshold.rs");
@@ -136,14 +155,14 @@ mod imp {
         include!("threshold_adopt.rs");
     }
 
-    use super::{Projectile, StressSource};
+    use super::{IslandStrike, Projectile, StressSource};
     use crate::defs::{BodyDef, BodyType, Geometry, MassData};
     use crate::destruction::{ActorInfo, CrushMass, DestructibleDef, StrengthModel};
     use crate::events::{BreakCause, DestructionEvent};
     use crate::math::SolverFrame;
     use crate::{BodyId, DestructibleAssetDesc, DestructibleId, Owner, Transform, World};
     use engine_schema::convex::ConvexHull;
-    use engine_schema::{AvbdParams, BodyState, FLAG_CONTACT_GAP, FLAG_WORLD_INERTIA};
+    use engine_schema::{AvbdParams, BodyState, ShapeType, FLAG_CONTACT_GAP, FLAG_WORLD_INERTIA};
     use glam::{DMat3, DQuat, DVec3, Vec3};
     use std::sync::Arc;
     use stress_gpu::fracture::{
@@ -846,6 +865,8 @@ mod imp {
         projectiles: Vec<(u32, u32, Projectile, u32)>,
         /// Launch marks handed out.
         launches: u32,
+        /// Launched islands' strike spheres ([`World::destructible_launch_island`]).
+        island_strikes: Vec<IslandShot>,
         projectiles_dirty: bool,
         /// The plan hints the lab fixes (`set_plan_hints`): the contact capacity, every
         /// colour its own dispatch.
@@ -900,9 +921,10 @@ mod imp {
 
         /// A destroyed body stops being a projectile (synced before the next step).
         pub fn body_destroyed(&mut self, body: u32) {
-            let before = self.projectiles.len();
+            let before = self.projectiles.len() + self.island_strikes.len();
             self.projectiles.retain(|p| p.0 != body);
-            self.projectiles_dirty |= self.projectiles.len() != before;
+            self.island_strikes.retain(|s| s.body != body);
+            self.projectiles_dirty |= self.projectiles.len() + self.island_strikes.len() != before;
         }
     }
 
@@ -931,6 +953,10 @@ mod imp {
 
     /// Each step's event lists' room (`fracture::Events`): a step that breaks, moves or
     /// re-frames more fails with an error naming the limit.
+    /// The ingest substep slot of the raycast wheels' loads (`WorldDef::threshold_wheel_loads`):
+    /// after the engine's contacts (0) and the explicit vehicles' rows (1).
+    const WHEEL_SLOT: u32 = 2;
+
     pub(crate) const EVENT_ROOM: fracture::Events = fracture::Events {
         broken: 16_384,
         moved: 16_384,
@@ -951,8 +977,9 @@ mod imp {
 
     impl World {
         /// Mark a body as a projectile for threshold destructibles (`None` clears it): its
-        /// contacts load chunks as the lab's shots do, and strike prediction checks it
-        /// each step. It needs mass and one sphere or box shape. At most 64.
+        /// contacts load chunks as the lab's shots do, and strike prediction checks each of
+        /// its sphere and box colliders each step. It needs mass. At most
+        /// `fracture::MAX_SHOTS` colliders in all.
         pub fn body_set_projectile(
             &mut self,
             body: BodyId,
@@ -961,7 +988,19 @@ mod imp {
             let b = self.live_body(body)?;
             if let Some(p) = &projectile {
                 // Its mass and shape are checked now (they are read again each sync).
-                self.projectile_shot(b as u32, p, 1.0, 0)?;
+                let n = self.projectile_shots(b as u32, p, 1.0, 0)?.len();
+                let others: usize = self
+                    .fracture
+                    .projectiles
+                    .iter()
+                    .filter(|q| q.0 != b as u32)
+                    .map(|q| self.projectile_shots(q.0, &q.2, 1.0, 0).map_or(0, |s| s.len()))
+                    .sum();
+                anyhow::ensure!(
+                    others + n <= fracture::MAX_SHOTS,
+                    "at most {} projectile colliders (strike prediction's shot table)",
+                    fracture::MAX_SHOTS
+                );
             }
             let f = &mut self.fracture;
             f.projectiles.retain(|p| p.0 != b as u32);
@@ -980,55 +1019,6 @@ mod imp {
                 self.sync_projectiles()?;
             }
             Ok(())
-        }
-
-        /// A projectile's strike record and contact side, from its body as it is now.
-        fn projectile_shot(
-            &self,
-            b: u32,
-            p: &Projectile,
-            stiffness_scale: f64,
-            launch: u32,
-        ) -> anyhow::Result<(fracture::Shot, u32, ColliderInfo)> {
-            let slot = &self.bodies[b as usize];
-            anyhow::ensure!(
-                slot.body_type == BodyType::Dynamic,
-                "projectile body {b} is not dynamic"
-            );
-            let mass = slot
-                .mass
-                .map(|m| m.mass)
-                .filter(|m| *m > 0.0)
-                .ok_or_else(|| anyhow::anyhow!("projectile body {b} has no mass"))?;
-            let [s] = slot.shapes[..] else {
-                anyhow::bail!("projectile body {b} needs exactly one shape");
-            };
-            let shape = &self.shapes[s as usize];
-            let (face, bound) = match &shape.geometry {
-                Geometry::Sphere { radius, .. } => (*radius, 1.01 * radius + 1e-3),
-                Geometry::Box { half, .. } => (
-                    half.iter().copied().fold(f32::INFINITY, f32::min),
-                    1.01 * Vec3::from(*half).length() + 1e-3,
-                ),
-                _ => anyhow::bail!("projectile body {b}: only sphere and box projectiles"),
-            };
-            let nu = p.poisson_ratio as f64;
-            let e_plane = p.youngs_modulus as f64 * stiffness_scale / (1.0 - nu * nu);
-            let shot = fracture::Shot {
-                body: b,
-                bound,
-                face,
-                mass,
-                modulus: e_plane as f32,
-                // The analytic strike's (`impact_local`) mark: its own debris is not struck
-                // again (the other models write no marks).
-                launch,
-            };
-            let info = ColliderInfo {
-                a: [NONE, b, KIND_BODY, 0],
-                b: [mass, p.youngs_modulus, face, f32::from_bits(launch)],
-            };
-            Ok((shot, shape.collider, info))
         }
 
         /// Every threshold destructible's shot table and the projectiles' contact sides:
@@ -1067,10 +1057,18 @@ mod imp {
                 let mut shots = Vec::with_capacity(live.len());
                 let mut sides = Vec::with_capacity(live.len());
                 for (b, p, launch) in &live {
-                    let (shot, collider, info) = self.projectile_shot(*b, p, scale, *launch)?;
-                    shots.push(shot);
-                    sides.push((collider, info));
+                    for (shot, collider, info) in self.projectile_shots(*b, p, scale, *launch)? {
+                        shots.push(shot);
+                        sides.push((collider, info));
+                    }
                 }
+                self.push_island_shots(k, &mut shots);
+                anyhow::ensure!(
+                    shots.len() <= fracture::MAX_SHOTS,
+                    "{} projectile colliders and island strikes: at most {} (strike prediction's shot table)",
+                    shots.len(),
+                    fracture::MAX_SHOTS
+                );
                 let (ingest, fracture, static_info, colliders) = match k {
                     None => {
                         let sh = self.fracture.shared.as_mut().expect("shared fracture");
@@ -1304,6 +1302,8 @@ mod imp {
                     g
                 }
             };
+            // Persistent contact rows are read by a kernel of 9 storage buffers a stage.
+            anyhow::ensure!(self.contact_storage != crate::ContactStorage::Persistent || gpu.entry_fits(&stress_gpu::shaders::COUPLING, "ingest_rows_persistent"), "StrengthModel::{:?} on ContactStorage::Persistent reads its contact rows with a kernel of 9 storage buffers per shader stage and this device allows {} (WebGPU's default is 8): request a device with maxStorageBuffersPerShaderStage of at least 9, or create the world with ContactStorage::Canonical", def.model, gpu.storage_limit);
             let instance = def.transform;
             let (ip, iq) = (
                 DVec3::from(instance.p().as_dvec3()),
@@ -1788,13 +1788,14 @@ mod imp {
                         b: [f32::INFINITY, ground_modulus as f32, 1.0, 0.0],
                     };
                 }
-                let ingest = EngineIngest::new(
+                let ingest = EngineIngest::with_wheels(
                     &gpu,
                     capacity.max_contacts,
-                    1,
+                    if self.threshold_wheel_loads { WHEEL_SLOT + 1 } else { 1 },
                     capacity.max_bodies,
                     chunk_count as u32,
                     &table,
+                    self.wheel_load_room(),
                 );
                 let own_cap = fracture::Capacity {
                     chunks: chunk_count as u32,
@@ -2101,6 +2102,16 @@ mod imp {
         /// The world's shared fracture, made on first use, or why a scene cannot join it
         /// (every threshold destructible in a world shares its ground's contact side, its
         /// stiffness scale and its frame).
+        /// Wheel slots an ingest takes (`WorldDef::threshold_wheel_loads`): the engine's
+        /// wheel capacity, else none.
+        fn wheel_load_room(&self) -> u32 {
+            if self.threshold_wheel_loads {
+                self.sim.vehicle_host().capacity.max_wheels
+            } else {
+                0
+            }
+        }
+
         fn threshold_shared(
             &mut self,
             gpu: &Gpu,
@@ -2110,6 +2121,7 @@ mod imp {
             dt: f32,
             setup: ProfileSetup,
         ) -> anyhow::Result<()> {
+            let wheel_room = self.wheel_load_room();
             if let Some(sh) = &self.fracture.shared {
                 anyhow::ensure!(
                     sh.setup == setup,
@@ -2176,14 +2188,16 @@ mod imp {
             };
             let table = vec![static_info; capacity.max_colliders as usize];
             // Two substep slots: the engine's contacts, then the explicit vehicles'
-            // chunk loads (`explicit_vehicles.rs`; merged only while vehicles are coupled).
-            let ingest = EngineIngest::new(
+            // chunk loads (`explicit_vehicles.rs`; merged only while vehicles are coupled);
+            // with wheel loads a third, the raycast wheels' (`WHEEL_SLOT`).
+            let ingest = EngineIngest::with_wheels(
                 gpu,
                 capacity.max_contacts,
-                2,
+                if wheel_room > 0 { WHEEL_SLOT + 1 } else { 2 },
                 capacity.max_bodies,
                 room.chunks,
                 &table,
+                wheel_room,
             );
             let rebuild = !setup.appendable();
             // Laid out anew at each placement: a placeholder until the first.
@@ -2244,6 +2258,7 @@ mod imp {
         /// split or loaded yet, so nothing is lost.
         fn rebuild_shared(&mut self, gpu: &Gpu) -> anyhow::Result<()> {
             let capacity = self.sim.capacity();
+            let wheel_room = self.wheel_load_room();
             let sh = self.fracture.shared.as_mut().expect("shared fracture");
             anyhow::ensure!(sh.rebuild && !sh.stepped, "rebuild_shared: a fracture that steps");
             let mut chunks = Ranges::new("chunks", sh.chunks.room);
@@ -2353,13 +2368,14 @@ mod imp {
             for &(col, info) in &sides {
                 table[col as usize] = info;
             }
-            sh.ingest = EngineIngest::new(
+            sh.ingest = EngineIngest::with_wheels(
                 gpu,
                 capacity.max_contacts,
-                1,
+                if wheel_room > 0 { WHEEL_SLOT + 1 } else { 1 },
                 capacity.max_bodies,
                 room.chunks,
                 &table,
+                wheel_room,
             );
             let mut f = GpuFracture::with_capacity(gpu, &t, room, &engine, &sh.ingest)
                 .map_err(|e| anyhow::anyhow!("{}: {e}", sh.setup.profile.name()))?;
@@ -2559,17 +2575,26 @@ mod imp {
             let vehicle_rows = self.explicit.as_ref().map(|x| x.ingest_rows());
             let persistent = self.contact_storage == crate::ContactStorage::Persistent;
             let sp = self.sim.solver_points_buffer();
+            // Raycast wheels' loads (`WorldDef::threshold_wheel_loads`) in their own slot,
+            // after the explicit vehicles': the merge then takes every slot (each slot's
+            // own row count says which of its records are live).
+            let wheels = self.threshold_wheel_loads;
+            let pool = self.sim.vehicle_pool_buffer();
+            let (substeps, rows) = if wheels { (WHEEL_SLOT + 1, None) } else { (1, vehicle_rows) };
             if let Some(sh) = self.fracture.shared.as_mut() {
                 if persistent {
                     sh.ingest.substep_persistent(&gpu, enc, &e, sp, offset, 0, dt);
                 } else {
                     sh.ingest.substep(&gpu, enc, &e, offset, 0, dt);
                 }
+                if wheels {
+                    sh.ingest.wheels(&gpu, enc, &e, pool, WHEEL_SLOT, dt);
+                }
                 // The merge and the frame behind the quiet gate: a step in which nothing
                 // touches a chunk dispatches none of their per-chunk and per-bond passes.
                 // With explicit vehicles the merge takes their rows of slot 1 too, and the
                 // gate sees those records as it sees the engine's.
-                sh.fracture.encode_frame_merged(&gpu, enc, step, &sh.ingest, &e, 1, vehicle_rows);
+                sh.fracture.encode_frame_merged(&gpu, enc, step, &sh.ingest, &e, substeps, rows);
                 sh.stepped = true;
             }
             for o in self
@@ -2584,7 +2609,10 @@ mod imp {
                 } else {
                     o.ingest.substep(&gpu, enc, &e, offset, 0, dt);
                 }
-                o.fracture.encode_frame_merged(&gpu, enc, step, &o.ingest, &e, 1, None);
+                if wheels {
+                    o.ingest.wheels(&gpu, enc, &e, pool, WHEEL_SLOT, dt);
+                }
+                o.fracture.encode_frame_merged(&gpu, enc, step, &o.ingest, &e, if wheels { WHEEL_SLOT + 1 } else { 1 }, None);
             }
         }
     }
@@ -3895,164 +3923,4 @@ Ok(if particles {
 /// The host's mirror of a crush's fragment bodies (`apply_crush`): dynamic, where the GPU
 /// put them. Reads the mirror, which no public call shows.
 #[cfg(all(test, feature = "stress"))]
-mod crush_mirror_tests {
-    use crate::*;
-
-    /// Two crush-wall blocks bonded front to back (`tests/crush.rs` `two_blocks_json`).
-    fn two_blocks() -> DestructibleAssetDesc {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../engine-webgpu/fracture/packs/crush-wall.json"
-        );
-        let mut json: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-        let sc = &mut json["scenario"];
-        let nodes = sc["nodes"].as_array().unwrap().clone();
-        let at = |x: f64| {
-            nodes
-                .iter()
-                .position(|n| {
-                    let c = &n["centroid"];
-                    let near = |k: &str, v: f64| (c[k].as_f64().unwrap() - v).abs() < 1e-6;
-                    near("x", x) && near("y", 1.8) && near("z", 0.2)
-                })
-                .unwrap()
-        };
-        let keep = [at(0.2), at(-0.2)];
-        for key in ["nodes", "nodeTypes", "nodeSizes", "nodeColliders"] {
-            if let Some(a) = sc[key].as_array() {
-                let a: Vec<serde_json::Value> = keep.iter().map(|&i| a[i].clone()).collect();
-                sc[key] = a.into();
-            }
-        }
-        let bonds: Vec<serde_json::Value> = sc["bonds"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(|b| {
-                let a = keep
-                    .iter()
-                    .position(|&k| k as u64 == b["node0"].as_u64().unwrap())?;
-                let c = keep
-                    .iter()
-                    .position(|&k| k as u64 == b["node1"].as_u64().unwrap())?;
-                let mut b = b.clone();
-                b["node0"] = a.into();
-                b["node1"] = c.into();
-                Some(b)
-            })
-            .collect();
-        sc["bonds"] = bonds.into();
-        DestructibleAssetDesc::from_pack(&serde_json::to_vec(&json).unwrap()).unwrap()
-    }
-
-    #[test]
-    fn fragments_are_mirrored_dynamic_where_the_gpu_put_them() {
-        let asset = two_blocks();
-        let stress = asset.stress.as_ref().unwrap();
-        let solver = asset.solver_for(StrengthModel::Threshold).unwrap();
-        let scene = stress.threshold_scene(1.0, solver.dt).unwrap();
-        let mut capacity = stress_rubble::capacity_for(&scene);
-        capacity.max_bodies = capacity.max_bodies.max(64);
-        capacity.max_colliders = capacity.max_colliders.max(capacity.max_bodies + 64);
-        capacity.max_contacts =
-            stress_rubble::threshold::contact_capacity(2, capacity.max_contacts, 1 << 30);
-        capacity.max_candidates = capacity.max_candidates.max(capacity.max_contacts);
-        let def = WorldDef {
-            capacity,
-            gravity: [0.0; 3],
-            solver: engine_schema::AvbdParams {
-                gravity_y: 0.0,
-                ..solver
-            },
-            enable_sleep: false,
-            contacts: ContactStorage::Canonical,
-            ..WorldDef::default()
-        };
-        let mut w = World::new(GpuContext::Default, &def).unwrap();
-        let offset = stress.placement().map(|x| -x as f32);
-        let a = w.create_destructible_asset(&asset).unwrap();
-        w.create_destructible(&DestructibleDef {
-            model: StrengthModel::Threshold,
-            transform: Transform::new(offset, [0.0, 0.0, 0.0, 1.0]),
-            asleep: false,
-            strength_scale: 1e6,
-            crush: Some(Crush {
-                mass: CrushMass::Conserve {
-                    fragments: 8,
-                    budget: 8,
-                },
-                ..Crush::default()
-            }),
-            ..DestructibleDef::new(a)
-        })
-        .unwrap();
-        // A heavy fast ball at the front block (chunk 0), from +x.
-        let p0 = glam::Vec3::from(asset.chunks[0].pose.position) + glam::Vec3::from(offset);
-        let (r, m) = (0.45f32, 4800.0f32);
-        let ball = w
-            .create_body(&BodyDef {
-                linear_velocity: [-100.0, 0.0, 0.0],
-                ..BodyDef::dynamic((p0 + glam::Vec3::new(3.8, 0.0, 0.0)).to_array())
-            })
-            .unwrap();
-        let shape = ShapeDef {
-            update_body_mass: false,
-            ..ShapeDef::default()
-        };
-        w.create_sphere_shape(ball, &shape, [0.0; 3], r).unwrap();
-        let i = 0.4 * m * r * r;
-        w.body_set_mass_data(
-            ball,
-            MassData {
-                mass: m,
-                center: [0.0; 3],
-                rotational_inertia: [[i, 0.0, 0.0], [0.0, i, 0.0], [0.0, 0.0, i]],
-            },
-        )
-        .unwrap();
-        w.body_set_projectile(ball, Some(Projectile::default()))
-            .unwrap();
-        let mut checked = 0;
-        for _ in 0..20 {
-            let f = w.step_sync().unwrap();
-            for e in &f.destruction_events {
-                let DestructionEvent::ChunkCrushed { fragments, .. } = e else {
-                    continue;
-                };
-                assert_eq!(fragments.len(), 8);
-                for b in fragments {
-                    let mirror = engine_softbody::SoftBackend::host_body(&w.sim, b.index());
-                    let gpu = w.sim.read_body(b.index());
-                    assert!(mirror.inv_mass > 0.0, "fragment {b:?} mirrored static");
-                    assert!((mirror.inv_mass - gpu.inv_mass).abs() <= 1e-4 * gpu.inv_mass);
-                    let d = glam::Vec3::from(mirror.position) - glam::Vec3::from(gpu.position);
-                    // No step since the crush: the GPU's record is `fr_crush_apply`'s.
-                    assert!(
-                        d.length() < 1e-4,
-                        "fragment {b:?}: mirror {:?}, GPU {:?}",
-                        mirror.position,
-                        gpu.position
-                    );
-                    let dv = glam::Vec3::from(mirror.linear_vel) - glam::Vec3::from(gpu.linear_vel);
-                    assert!(dv.length() < 1e-3, "fragment {b:?}: velocity");
-                    // A fragment's solver frame is the identity (`threshold_frame_now`
-                    // keeps the pool out of the fracture's frame records).
-                    let read = w.read_body_state(*b).unwrap().transform;
-                    assert_eq!(read.position, gpu.position, "fragment {b:?}: read pose");
-                    let q = glam::Quat::from_array(mirror.orientation);
-                    let qg = glam::Quat::from_array(gpu.orientation);
-                    assert!(q.dot(qg).abs() > 0.999, "fragment {b:?}: {q:?} vs {qg:?}");
-                    checked += 1;
-                }
-            }
-            if checked > 0 {
-                break;
-            }
-        }
-        assert!(
-            checked > 0,
-            "the strike crushes the front block into fragments"
-        );
-    }
-}
+mod crush_mirror_tests;

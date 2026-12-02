@@ -189,3 +189,170 @@ fn impact_local_ball_goes_through_above_its_limit_and_never_rebounds() {
     assert!(!below.turned_back && !below.through() && below.min_vx > -0.05, "below the limit the ball stops at the wall, no rebound ({below:?})");
     assert!(above.through(), "above the limit the ball goes through ({above:?})");
 }
+
+/// The ball's path on the fracture world's threshold with strike prediction off and
+/// time-of-impact CCD on or off.
+fn fast_path(gpu: &Gpu, speed: f64, toi: bool) -> Path {
+    let scene = house(Profile::Threshold);
+    let (desc, wall_x) = ball(&scene, speed);
+    let options = stress_rubble::threshold::FractureOptions { contact: Some(false), toi_ccd: Some(toi), ..Default::default() };
+    let mut w = ThresholdWorld::with_options(gpu, &scene, RADIUS, MASS, Profile::Threshold, options).expect("fracture world");
+    w.set_strike_prediction(gpu, false).expect("strike prediction");
+    assert!(w.launch(gpu, &desc));
+    let mut path = Path::new(wall_x);
+    for _ in 0..FRAMES {
+        w.step_frame(gpu).expect("frame");
+        let (p, v, _) = w.shot_states(gpu)[0];
+        path.record(p[0], v[0]);
+    }
+    path
+}
+
+/// A ball faster than its diameter a step (72 m/s, 1.2 m a 60 Hz step, 0.8 m across) with
+/// strike prediction off: without CCD it crosses the wall between two steps at full speed,
+/// the wall untouched (a crossing); with time-of-impact CCD (`FractureOptions::toi_ccd`,
+/// the lab's CCD balls on the separate engine) it never gets clear through.
+///
+/// Known (2026-12-02): against this intact brick wall the CCD pass catches the ball a
+/// step late (its centre 0.2 m past the wall's chunk centres at full speed, then stopped
+/// and backed out at 1 m/s; `house_ball_trace` with `BALL_SCENE=cuboid`), where against
+/// the veneer house's wall it catches it in the step it reaches the wall.
+#[test]
+fn threshold_fast_ball_does_not_cross_the_wall_with_toi_ccd() {
+    let gpu = Gpu::new().expect("GPU");
+    let off = fast_path(&gpu, 72.0, false);
+    let on = fast_path(&gpu, 72.0, true);
+    println!("72 m/s, strike prediction off: without CCD {off:?}; with TOI CCD {on:?}");
+    assert!(off.through(), "the control: without CCD the ball crosses the wall ({off:?})");
+    assert!(!on.through(), "with TOI CCD the ball never gets clear through the wall ({on:?})");
+}
+
+/// Diagnostic (ignored; prints, asserts nothing): the lab take `lab_house_threshold`'s shot
+/// on the separate engine's simple threshold (stress-web's `stress-threshold`): the veneer
+/// house at level 1 as stress-web imports it, the scene's ball at the take's 32x mass and
+/// 4x speed, level along +x into the middle of the -x wall. Per frame: the ball's x past
+/// the wall's chunk centres, its velocity along +x, the chunks' momentum along +x and how
+/// many move, and bonds broken.
+///
+/// `BALL_TOI=0|1` (default: the page's, off unless in-step contact fracture is on),
+/// `BALL_CONTACT=0|1` (in-step contact fracture, default the profile's), `BALL_STRIKE=0|1`,
+/// `BALL_MASS_X` (32), `BALL_SPEED_X` (4), `BALL_Z` (aim height above the chunks' lowest
+/// centre; default 0.4 of their height), `BALL_HZ` (frame steps a second; default the
+/// scene's).
+///
+///   cargo test --release -p stress-rubble --features gpu --test strike_through house_ball_trace -- --ignored --nocapture
+#[test]
+#[ignore]
+fn house_ball_trace() {
+    let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    let num = |k: &str, d: f64| var(k).and_then(|v| v.parse::<f64>().ok()).unwrap_or(d);
+    let profile = Profile::Threshold;
+    // `BALL_SCENE=cuboid`: the cuboid house and its own ball (500 kg, r 0.4 m, 18 m/s).
+    let (mut scene, radius, mass0, speed0) = if var("BALL_SCENE").as_deref() == Some("cuboid") {
+        (house(profile), RADIUS, MASS, 18.0)
+    } else {
+        let bytes = std::fs::read("../../../crates/engine-webgpu/fracture/assets/veneer-house.glb").expect("veneer-house.glb");
+        let asset = engine_fracture::parse_fracture_glb(&bytes).expect("fracture GLB");
+        let lab = engine_fracture::build_scene(&asset, 1, None).expect("level 1");
+        let json = engine_fracture::stress_export::shardwright_stress_json(&asset, 1);
+        let scene = stress_ref::shardwright::import_value_with(&json, &asset.physics.name, true).expect("import");
+        scene.validate().expect("valid scene");
+        let mut scene = scene.with_derived();
+        scene.sim.methods = Methods::established();
+        profile.apply_scene(&mut scene);
+        scene.materials.entry("projectile".into()).or_insert_with(stress_ref::builders::elastic_steel);
+        (scene, lab.projectile_radius, lab.projectile_mass, engine_fracture::plan::default_shot_speed(lab.extent, lab.projectile_speed))
+    };
+    if let Some(hz) = var("BALL_HZ").and_then(|v| v.parse::<f64>().ok()) {
+        scene.sim.frame_dt = 1.0 / hz;
+    }
+    let mass = mass0 * num("BALL_MASS_X", 32.0);
+    let speed = speed0 * num("BALL_SPEED_X", 4.0);
+    let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for c in scene.bodies.iter().flat_map(|b| &b.chunks) {
+        for k in 0..3 {
+            lo[k] = lo[k].min(c.center[k]);
+            hi[k] = hi[k].max(c.center[k]);
+        }
+    }
+    let aim = [0.5 * (lo[1] + hi[1]), lo[2] + num("BALL_Z", 0.4 * (hi[2] - lo[2]))];
+    // The chunks on the ball's line within a metre of the wall: the wall in its way.
+    let on_line: Vec<(f64, f64)> = scene
+        .bodies
+        .iter()
+        .flat_map(|b| &b.chunks)
+        .filter(|c| c.center[0] < lo[0] + 1.0 && (c.center[1] - aim[0]).hypot(c.center[2] - aim[1]) < radius + 0.3)
+        .map(|c| (c.center[0], c.half_extents.iter().product::<f64>() * 8.0))
+        .collect();
+    let desc = ImpactorDesc {
+        name: "shot".into(),
+        shape: ImpactorShape::Sphere { radius },
+        mass,
+        position: [lo[0] - 3.0 - radius, aim[0], aim[1]],
+        orientation: [1.0, 0.0, 0.0, 0.0],
+        velocity: [speed, 0.0, 0.0],
+        angular_velocity: [0.0; 3],
+        material: "projectile".into(),
+        crush: None,
+    };
+    let options = stress_rubble::threshold::FractureOptions {
+        contact: var("BALL_CONTACT").map(|v| v == "1"),
+        toi_ccd: var("BALL_TOI").map(|v| v == "1"),
+        crush: false,
+        strike_prediction: None,
+        strike: None,
+        impact_response: None,
+    };
+    let gpu = Gpu::new().expect("GPU");
+    let mut w = ThresholdWorld::with_options(&gpu, &scene, radius, mass, profile, options).expect("fracture world");
+    if let Some(s) = var("BALL_STRIKE") {
+        w.set_strike_prediction(&gpu, s == "1").expect("strike prediction");
+    }
+    println!(
+        "ball {mass:.0} kg r {radius:.2} m at {speed:.1} m/s ({:.2} m a frame at {:.0} Hz); toi {:?}; wall's near chunk centres x {:.2}; {} chunks on the line ({:.2} m³ of boxes), x {:.2}..{:.2}",
+        speed * scene.sim.frame_dt,
+        1.0 / scene.sim.frame_dt,
+        var("BALL_TOI"),
+        lo[0],
+        on_line.len(),
+        on_line.iter().map(|c| c.1).sum::<f64>(),
+        on_line.iter().map(|c| c.0).fold(f64::INFINITY, f64::min),
+        on_line.iter().map(|c| c.0).fold(f64::NEG_INFINITY, f64::max),
+    );
+    assert!(w.launch(&gpu, &desc));
+    // Chunk masses in the fracture tables' order (the scene's bodies' chunks in turn).
+    let chunk_mass: Vec<f64> = w.mirror.structures.iter().flat_map(|s| &s.chunks).map(|c| c.mass).collect();
+    let mut prev: Option<Vec<([f64; 3], f64)>> = None;
+    let reach = (3.0 + radius + 2.0) / (speed * scene.sim.frame_dt);
+    let frames = (reach as usize + 40).min(240);
+    for f in 0..frames {
+        w.step_frame(&gpu).expect("frame");
+        let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+        let (p, v, _) = w.shot_states(&gpu)[0];
+        let c = w.chunk_centres(&gpu);
+        let (mut px, mut moving, mut moving_kg) = (0.0, 0, 0.0);
+        if let Some(prev) = &prev {
+            for ((a, b), m) in c.iter().zip(prev).zip(&chunk_mass) {
+                let vx = (a.0[0] - b.0[0]) / scene.sim.frame_dt;
+                let sp = ((a.0[0] - b.0[0]).hypot(a.0[1] - b.0[1]).hypot(a.0[2] - b.0[2])) / scene.sim.frame_dt;
+                px += m * vx;
+                if sp > 1.0 {
+                    moving += 1;
+                    moving_kg += m;
+                }
+            }
+        }
+        prev = Some(c);
+        let stats = w.poll(&gpu);
+        if f % 2 == 0 || (p[0] - lo[0]).abs() < 3.0 {
+            println!(
+                "f{f:3} ball {:+.2} m past the wall's centres, v {:6.1} m/s (p {:7.0} kg·m/s); pieces p {:7.0} kg·m/s, {moving} moving ({moving_kg:.0} kg); broken {}",
+                p[0] - lo[0],
+                v[0],
+                mass * v[0],
+                px,
+                stats.broken
+            );
+        }
+    }
+}
