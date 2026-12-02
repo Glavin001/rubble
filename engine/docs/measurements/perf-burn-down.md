@@ -394,6 +394,87 @@ Notes per item:
     - Tests: the same engine-webgpu suites as above, and engine-metal `explicit_parity`,
       `explicit_drive_parity` and `vehicle_parity`: pass. Ratchets on fresh WGSL: pass, no
       limit raised. Chrome's form (modules only): all 598 modules compile.
+  - **The members' hits pass with no hit (2026-12-02, branch `claude/hits-empty`):
+    measured, not built (under 2 %).**
+    - The pass is `GroupOp::SelfRest` ("explicit self members' hits"),
+      `explicit_beams_split_member` with `SPLIT_LEVELS` in the step word:
+      `memberRestStepHead` → `memberTail` → `memberRestEnd`, one workgroup a car. It applies
+      each car's own self-collision hits, not hits between cars.
+    - `selfApply` already returns at once with no hit. A run with no hit still does four
+      things:
+      - lane 0 broadcasts the member word (3 barriers);
+      - it copies the pair list's state from `gAcc` to workgroup memory and back
+        (`soloStepLoad` → `memberListKeep`), with `selfSplitWalkEnd` between them, and
+        2 + 1 barriers;
+      - it runs the slide nodes (aero cars only);
+      - it runs `fkTrackVehicle` (kept candidates' tracking).
+    - Who reads those writes:
+      - The next substep's member step reads the list's state.
+      - At the frame's last substep the statistics (`pairReuseEnd`) are written.
+      - The next plan reads the tracking sums.
+      - With no hit and no walk this substep, the list's copy writes back the values it
+        read.
+    - Decomposition with time-only selectors (Metal, ms a frame of 34 substeps). The
+      selectors were: return at entry (launch floor), return after the broadcast, no
+      tracking, and no hit application.
+
+      | row | pass | launch floor | broadcast | list copy (+ walk end) | hit application | tracking | % of busy |
+      |---|---|---|---|---|---|---|---|
+      | lab8_t2 (no hit) | 0.509 | 0.242 | ~0.08 | 0.098 | 0.011 | 0.075 | list copy 1.0 % of 9.82 |
+      | own2 `--wide 0` (no hit) | 0.506 | 0.237 | ~0.03 | 0.110 | 0.055 | 0.080 | list copy 1.4 % of 7.70 |
+      | own8 `--wide 0` | 1.96 | 0.240 | – | – | ~1.4 | ~0.1 | self hits from substep 15 |
+      | lab8p_t17 | 1.86 | 0.239 | – | 0.10 | 1.33 | 0.11 | self hits every substep |
+      | headon | 1.95 | 0.236 | – | 0.11 | 1.46 | 0.08 | self hits every substep |
+
+      pile8 behaves the same: 1.81 ms, of which 1.43 ms is the self hits on every substep.
+      derby20_t5 has no pass of this kind.
+    - **What an early end inside the pass could save.** It must keep the broadcast and the
+      tracking, so at most the list copy: 0.10–0.11 ms, 1.0–1.4 %. That is under the bar.
+      Rows with self hits have no substep without a hit, so there is nothing to save there.
+    - **A launch sized to zero.** This is lossless only when all of these hold:
+      - no hit and no walk in the substep;
+      - not the last substep;
+      - no slide nodes;
+      - nothing tracked.
+    - lab8_t2's tracking costs 0.075 ms, so its launch cannot be skipped.
+    - The argument would have to be written after `self_pairs` and before the pass. That
+      needs one of:
+      - a new launch, at least 3–7 µs each substep (+0.1–0.24 ms on every row, so rows with
+        hits get slower);
+      - a cross-workgroup "last workgroup" reduction in `self_pairs` (not portable to WGSL);
+      - a write in the member step's tests, which is out of scope.
+    - The ceiling is about 14 µs × hit-less substeps less that cost: ≤ 0.3 ms on own2 and
+      negative on hit rows. Not built.
+    - **The other fleet passes with nothing to find.** Per-launch cost, lab8_t2: Metal
+      profile, every launch timed; 30 of 34 substeps have no hit between cars.
+      - `fleet_plan`: 35.5 µs for its first launch each substep; the second and third have
+        zero workgroups. 1.27 ms a frame.
+      - `split_tests`: 20.0 µs for the first launch; the other two have zero workgroups.
+        0.94 ms.
+      - `fleet_front`: 12.0 µs, 0.42 ms.
+      - `split_group_levels`: 12.4 µs, 0.52 ms (after the levels-empty early end).
+      - `fleet_post`: 6.3 µs, 0.21 ms.
+      - `split_group_begin`: 16.5 µs once a frame.
+    - An empty one-workgroup-a-car launch costs 7.1 µs here (the floor above), and
+      `explicit_vv_gate` costs 3.3–5 µs. `fleet_post` is at the floor already, and
+      `fleet_front` and the levels are within ~5 µs of it.
+      - `fleet_plan` (~28 µs over the floor) and `split_tests` (~13 µs over it) are the only
+        large ones.
+      - Bound if both ended at the floor on the substeps with no hit: ~1.2 ms a frame on
+        lab8_t2, 12 %.
+      - They are the passes that decide there is nothing to find, so an early end needs a
+        cheaper exact test ahead of them, in `fleet_plan` (not this branch's to edit).
+    - **own2/own8 (cars 8 m apart, `--wide 0`).** The fleet scans run 1–2 times a frame,
+      at full cost, with nothing to find:
+      - `profile_dispatches` medians, own2: pairs 0.22, throttles 0.28, pairs' prefix 0.21,
+        walk 0.24, grids 0.15, listed prefix 0.17, triangles 0.05 ms. About 1.3 ms a frame,
+        ranging frame to frame from 0.05 to 0.8 ms per label.
+      - Their per-launch Metal times in profile mode are not reliable (100–440 µs launches
+        timed in only some repetitions).
+      - These are re-detections after a kept list went stale, not launches with no work.
+      - A lossless early end needs a conservative box test that proves no pair (boxes
+        inflated by the slack) before the grids. That is the largest lead left, and it is
+        in `fleet_plan`'s scans.
 - **A2.** Re-profile `pile32` and `headon` first: the line numbers in `matrix-1202` are from
   1ade04f51 and the file has moved. Expect a chain of loads where each address depends on
   the last (group header → member → hit record). The fix is to read the chain's ends once
