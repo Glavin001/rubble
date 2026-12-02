@@ -82,6 +82,7 @@ ALL=(
   "derby32-gen|vehicle-lab.html|mode=derby&car=gen&derbyCars=32&timing=step|generated sedan|demolition derby, the page's maximum|"
   "lab20-late|vehicle-lab.html|$LAB&car=gen&cars=20&timing=step|generated sedan|frame-locked, t = 25 to 30 s (natively 270-300 ms steps from t = 25 s)|25,30"
   "lab32-late|vehicle-lab.html|$LAB&car=gen&cars=32&timing=step|generated sedan|frame-locked, t = 15 to 20 s|15,20"
+  "lab8-late|vehicle-lab.html|$LAB&car=gen&cars=8&timing=step|generated sedan|frame-locked, t = 12 to 21 s (real time: +3 ms from t 16.5, +5.5 ms from 19.5)|12,21"
 )
 PICK=("$@")
 selected() {
