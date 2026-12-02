@@ -144,8 +144,9 @@ void fhGiant(uint v, uint gt)
     float most = FH_GIANT_M;
     if (fhGiantList())
     {
-        if (fhTriDead(gt)) return;
-        most = fhGiantAny() ? FH_GIANT_ANY_M : FH_GIANT_LIST_M - 0.1;
+        // (FH_GIANT_ANY: no mark at any length. One expression: this module is at its inline budget.)
+        if (any(bool2(fhTriDead(gt), (gP.beamOrderPad0 & FH_GIANT_ANY) != 0u))) return;
+        most = FH_GIANT_LIST_M - 0.1;
     }
     if (!all(ext <= float3(most, most, most))) gAcc[fkAcc(v, FH_GIANT)].store(int(FH_TAG | gNext[fkCtl(FK_PASS)]));
 }
