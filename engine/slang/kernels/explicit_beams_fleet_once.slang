@@ -39,6 +39,8 @@ static const uint LV_UNION = 704u;
 // Bit 21 of the word after the beam order (explicit_plan/carried.rs, LEVELS_FULL_PAD): a
 // substep with no hit in the group runs the whole levels pass (measurement only).
 static const uint LV_FULL_PAD = 0x00200000u;
+// Bit 20 (LEVELS_ONE_LANE_PAD): a hit's two stagings on one lane, as before (measurement only).
+static const uint LV_ONE_LANE_PAD = 0x00100000u;
 bool lvOnceOn() { return (gP.perfFlags & PERF_LEVELS_ONCE) != 0u; }
 
 // A two-body hit's application as vvTry makes it, worked out ahead; its adds later.
@@ -487,8 +489,22 @@ uint fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag, bool
     sync();
     if (gP.vvSplit != 0u) gVvTag = tag;
     bool res = gP.vvSplit != 0u && gP.selfSplit != 0u;
-    // The lane's hit, found once and worked out once (not with `lat`).
-    bool mine = !lat && lane < T;
+    // The lane's hit, found once and worked out once (not with `lat`). With the residual
+    // phases and at most half a workgroup of hits (`two lanes`), a hit's two stagings, each
+    // the same leaf calls on the same words, run side by side on two lanes in different
+    // halves of the workgroup (so in different SIMD groups, not one diverged group): its
+    // owner-frame application (lane x: lvTryStage, then lvTryAdds) and its World-frame
+    // residual staging (lane LANES / 2 + x: vvStagedHit, lvResStage, then the residual
+    // phases and the merge). The barrier after the staging orders both before every reader,
+    // as one lane's did; which thread runs a call does not change its floats or the
+    // atomics' sums. LV_ONE_LANE_PAD keeps one lane a hit (measurement).
+    uint HALF = LANES / 2u;
+    bool twoLanes = !lat && res && T <= HALF && (gP.beamOrderPad0 & LV_ONE_LANE_PAD) == 0u;
+    bool doOwner = !lat && lane < T;
+    bool doWorld = twoLanes ? lane >= HALF && lane < HALF + T : doOwner;
+    bool mine = doOwner || doWorld;
+    // (The lane's hit: its own index, or, a World lane, the hit HALF before it.)
+    uint xi = doOwner ? lane : lane - HALF;
     uint a = 0u;
     uint va = 0u;
     uint base = 0u;
@@ -512,11 +528,11 @@ uint fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag, bool
     kept.f1 = float3(0.0, 0.0, 0.0);
     if (mine)
     {
-        uint j = latOwner(H, lane);
+        uint j = latOwner(H, xi);
         a = gsOff[j];
         va = vvMember(off, a);
         base = vvHitSmall(0u, 0u, a, 0u);
-        i = lane - gsOff[LAT_PRE + j];
+        i = xi - gsOff[LAT_PRE + j];
         n = flHits(va);
         r = asfloat(gStatic[va * 4u + 3u].z);
         gt = gNext[base + 2u * i];
@@ -525,9 +541,9 @@ uint fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag, bool
         tn = gStatic[gP.triBase + gt];
         two = vvTwoBody(gStatic[gP.nodeInfoBase + tn.x].w, vh);
         // (vvApplyOrdered's coordinates: the owner's.)
-        if (two) app = lvTryStage(vvTriangle(gt, vvRel(va, va), r), gt, h, nf3(vvRel(vh, va) + gNodes[h * 3u].xyz), vh, r, parity, a);
+        if (two && doOwner) app = lvTryStage(vvTriangle(gt, vvRel(va, va), r), gt, h, nf3(vvRel(vh, va) + gNodes[h * 3u].xyz), vh, r, parity, a);
         // (The residual phases' coordinates: the World's, as latResidual takes them.)
-        if (res)
+        if (res && doWorld)
         {
             VvTri t = vvTriangle(gt, asfloat(gMisc[va].xyz), r);
             float alpha;
@@ -581,7 +597,7 @@ uint fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag, bool
         }
         // The level before's merge (every hit two-body), beside this level's application.
         if (fuse && mine && kept.staged && lv + 1u == l) resMerge(h, tn.x, tn.y, tn.z);
-        if (mine && lv == l && two) lvTryAdds(app, h, tn);
+        if (doOwner && lv == l && two) lvTryAdds(app, h, tn);
         // The ordered application (one call site): the lane's hit when it is not two-body;
         // with `lat` every hit of the level, a lane each (fleetLevelsLatTry's loop). Without
         // `lat` x is the lane (T at most LANES) and its hit the lane's.

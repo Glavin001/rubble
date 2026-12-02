@@ -189,6 +189,27 @@ GOAL = (
          "the lab's 8 cars on the ledges at t 20, Chrome's late climb (surface off)"),
         ("lab8_t26", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 26.0,
          "the lab's 8 cars on the ledges at t 26, three torn cars spread over 300-400 m (surface off)"),
+        # The lab page's own frame-locked states (vehicle-lab-record.mjs --probe --locked --abSaveAll; the
+        # page's layout matches the native lab's with surface off), around Chrome's t 16-17 climb
+        # (docs/measurements/lab8-late.md): copy cars8_tT.00L.fx to STATES/lab8p_tT.fx.
+        ("lab8p_t14", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 14.0,
+         "the lab page's own frame-locked state at t 14 (8 generated sedans, ledges, surface off)"),
+        ("lab8p_t15", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 15.0,
+         "the lab page's own frame-locked state at t 15 (8 generated sedans, ledges, surface off)"),
+        ("lab8p_t16", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 16.0,
+         "the lab page's own frame-locked state at t 16 (8 generated sedans, ledges, surface off)"),
+        ("lab8p_t16_5", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 16.5,
+         "the lab page's own frame-locked state at t 16.5 (8 generated sedans, ledges, surface off)"),
+        ("lab8p_t17", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 17.0,
+         "the lab page's own frame-locked state at t 17 (8 generated sedans, ledges, surface off)"),
+        ("lab8p_t17_5", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 17.5,
+         "the lab page's own frame-locked state at t 17.5 (8 generated sedans, ledges, surface off)"),
+        ("lab8p_t18", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 18.0,
+         "the lab page's own frame-locked state at t 18 (8 generated sedans, ledges, surface off)"),
+        ("lab8p_t19", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 19.0,
+         "the lab page's own frame-locked state at t 19 (8 generated sedans, ledges, surface off)"),
+        ("lab8p_t20", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 20.0,
+         "the lab page's own frame-locked state at t 20 (8 generated sedans, ledges, surface off)"),
     ]
 )
 # Edge vehicle contact on (docs/contact-design.md; off by default, so not in the default

@@ -223,6 +223,8 @@ impl ExplicitBeamsGpu {
             "levelsempty" => self.planner.set_levels_empty(on),
             // (The same switch inverted, for the profile modes, which profile the on side.)
             "levelsfull" => self.planner.set_levels_empty(!on),
+            "levelstwolanes" => self.planner.set_levels_two_lanes(on),
+            "levelsonelane" => self.planner.set_levels_two_lanes(!on),
             _ => return false,
         }
         true
@@ -236,6 +238,8 @@ impl ExplicitBeamsGpu {
             "vvwide" => Some("vehicle contact's frames without a group on the wide passes"),
             "levelsempty" => Some("the levels' early end in a substep whose group has no hit"),
             "levelsfull" => Some("the whole levels pass in a substep whose group has no hit"),
+            "levelstwolanes" => Some("a hit's two stagings in the levels on two lanes"),
+            "levelsonelane" => Some("a hit's two stagings in the levels on one lane"),
             "surffast_wide" => Some("surface contact on the fast schedules, a wide frame's part alone"),
             "surffast_contact" => Some("surface contact on the fast schedules, its vehicle-contact part (the wide part on)"),
             _ => None,
