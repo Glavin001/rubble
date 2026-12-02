@@ -3,6 +3,7 @@
 //! coupling room ([`super::CouplingLayout`]). The World side (the passes of
 //! `vehicle_coupling.slang` around the rigid step and the explicit frame): [`world`].
 
+pub mod census;
 pub mod world;
 
 use super::CouplingLayout;

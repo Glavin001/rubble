@@ -37,8 +37,11 @@
 #   ring-gen-lock  frame-locked: the ring with the generated sedan, sleep on, the scripted
 #                run (record=1 implies auto=1) stepped to t = 6.5 s unrecorded and recorded to
 #                12 s: the impact (step 408, t 6.8; measurements/dawn-rung.md) and the car among
-#                the bricks, every step, the same steps every run (wide-floor.md).
-# The frame-locked rows (`*-late`, `*-lock`) run only when named, or with LATE=1.
+#                the bricks, every step, the same steps every run (wide-floor.md). A DEFAULT
+#                row: it is the ring's verdict on the impact. The unlocked ring rows count their
+#                first WARM (8) s as first-load, and the scripted impact is at 6.8 s, so they
+#                never judge it (they read 6.6-7.3 ms peak where the impact's steps are 8.2-10.6).
+# The `*-late` rows run only when named, or with LATE=1.
 #
 # Env: WARM (seconds counted as first-load, default 8), SECS (measured after it, 20),
 # BUDGET (ms, 8), EXTRA_QUERY (page options appended to every lab/derby/ring scenario's query,
@@ -92,7 +95,7 @@ ALL=(
 PICK=("$@")
 selected() {
   local n="$1"
-  if [[ ${#PICK[@]} -eq 0 ]]; then [[ ( "$n" != *-late && "$n" != *-lock ) || "${LATE:-0}" == 1 ]]; return; fi
+  if [[ ${#PICK[@]} -eq 0 ]]; then [[ "$n" != *-late || "${LATE:-0}" == 1 ]]; return; fi
   for p in "${PICK[@]}"; do [[ "$p" == "$n" ]] && return 0; done; return 1
 }
 for p in ${PICK[@]+"${PICK[@]}"}; do ok=0; for e in "${ALL[@]}"; do [[ "${e%%|*}" == "$p" ]] && ok=1; done; [[ $ok == 1 ]] || { echo "unknown scenario $p" >&2; exit 2; }; done
