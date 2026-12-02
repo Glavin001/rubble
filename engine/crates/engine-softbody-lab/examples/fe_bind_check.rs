@@ -576,7 +576,8 @@ fn film(out: &Path, v: &ShowcaseVisual, frames: &[Vec<Vec3>], boxes: &[(Vec3, Ve
     let obstacles: Vec<serde_json::Value> = boxes
         .iter()
         .map(|(c, h)| {
-            if front {
+            // A pole hides little of the car and is the crash's whole story: drawn as it is.
+            if front && h.x.max(h.z) > 0.3 {
                 json!({"box": {"centre": [c.x, 0.01, c.z], "half": [h.x, 0.01, h.z]}})
             } else {
                 json!({"box": {"centre": c.to_array(), "half": h.to_array()}})

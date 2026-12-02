@@ -337,6 +337,21 @@ fn joins(parts: &[Part], body_count: usize, markers: &[engine_vehiclegen::export
             out.push(json!({ "a": id(door), "b": id(&p.name), "kind": "spotweld", "count": 8 }));
         }
     }
+    // What is fastened to a door is the door's (its glass in its channel, its trim card, its
+    // handle, a front door's mirror): without the join the reduction hosts each on the
+    // nearest group, which is the body (its box holds the whole car), and the body's skin
+    // then runs over the door.
+    for p in parts {
+        let corner = p.name.rsplit_once('_').map(|(_, c)| c).unwrap_or("");
+        let door = match p.name.as_str() {
+            n if n.starts_with("glass_door_") || n.starts_with("door_trim_") || n.starts_with("handle_") => format!("door_{corner}"),
+            "mirror_L" | "mirror_R" => format!("door_F{corner}"),
+            _ => continue,
+        };
+        if let (Some(a), Some(b)) = (id(&door), id(&p.name)) {
+            out.push(json!({ "a": a, "b": b, "kind": "tied_contact", "count": 4 }));
+        }
+    }
     // markers: hinge_<part>_..., latch_<part>..., bolt_<part>_k
     let mut by: HashMap<(i64, &str), Vec<Value>> = HashMap::new();
     for m in markers {
