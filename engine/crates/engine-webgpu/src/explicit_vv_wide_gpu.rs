@@ -11,7 +11,7 @@ use plan::vv_wide::{pass_module, WideOp, WideSlot, WIDE_ARGS_BYTES};
 
 /// The largest fleet whose frames without a contact group this host runs as the wide
 /// passes by default. Measured on Metal (M3 Max; vehicle-perf-first-principles.md
-/// §8.57, §8.65): with the groups' fleet-wide front left out of a wide frame (§8.57's
+/// §8.57, §8.66): with the groups' fleet-wide front left out of a wide frame (§8.57's
 /// `front_kept`), cars apart are faster on them at every measured count, bit for bit:
 /// 2 cars −20 %, 8 −27 %, 16 −8 to −9 %, 20 −4 to −8 %, 32 −14 to −18 % (three runs at
 /// 16 to 32); rows with a group (pile32, clash32, mountain20, derby20) within ±0.5 %.
@@ -26,7 +26,7 @@ const DEFAULT_MOST_VEHICLES: usize = 32;
 /// without surface contact, its frames were never taken in Chrome, so there is no
 /// speed to judge it by (vehicle-perf-first-principles.md §8.64). The lab's 8-car
 /// mountain never takes them either (its plan holds one group of all eight cars from the
-/// start, §8.65), and the derby's frames without a group are its first ~3.5 simulated
+/// start, §8.66), and the derby's frames without a group are its first ~3.5 simulated
 /// seconds, inside a page's first load.
 pub(super) fn default_on(vehicles: usize) -> bool {
     cfg!(not(target_arch = "wasm32")) && vehicles <= DEFAULT_MOST_VEHICLES

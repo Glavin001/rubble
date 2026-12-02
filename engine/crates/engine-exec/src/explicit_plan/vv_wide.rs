@@ -280,7 +280,7 @@ pub(super) fn on(planner: &FramePlanner, sw: &Switches, steps: u32, vv: bool) ->
 /// a group seen (seen Some(1))" for the whole run: the plan makes one group of all eight
 /// cars from the start, their frame bounds (each car's box, its travel over the plan and
 /// the 1 m margin) overlapping while the nearest cars are 7 to 40 cm apart
-/// (vehicle-perf-first-principles.md §8.65).
+/// (vehicle-perf-first-principles.md §8.66).
 pub fn blocker(planner: &FramePlanner, sw: &Switches, steps: u32, vv: bool) -> Option<String> {
     let checks: [(bool, &str); 14] = [
         (planner.vv_wide, "set_vv_wide off"),
