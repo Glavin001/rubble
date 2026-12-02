@@ -1638,11 +1638,15 @@ shorter (its peak change, 57 mm, is inside). Reduction rules not met: M2 (body s
 mass 41.3 % against 39.5 ± 0.5) and B3 (two sill nodes at the torque boxes whose beams lie
 near one plane).
 
-Not right yet, measured: the front absorbs 76 kJ of the 80 km/h wall's plastic work where
-the references' fronts absorb 113 to 128 kJ (the hood band 17 kJ against 30 to 43), and the
-design's body-in-white ahead of the axle is 38 kg of sheet against 49 to 59 kg. The front's
-upper load path (upper rails 40 x 60 mm at 1.2 mm, aprons at 0.9 mm) is the next rule to
-measure. `GEN_FE_GAUGE=kind=factor`, `GEN_FE_SKIP=part` and `GEN_FE_ROOTS=0` are switches
+Where the 80 km/h wall's plastic work goes now: the front 130 kJ (references 113 to
+128; it was 76 before rule 2), its hood band 27 kJ (30 to 43), the cabin 25 kJ (31 to 80);
+peak 67 g, stopped in 60 ms (74 to 102). Not right yet: the design's body-in-white ahead
+of the axle is 38 kg of sheet against 49 to 59 kg; in the film the hood stays flatter than
+the Camry's and a head lamp too whole; and the door opening's lasting change (above).
+Measured, not adopted: the upper rails at twice their gauge and the aprons at 1.5 times
+bring that change to -15 mm (inside the range) and the door's peak to 42 mm, which says
+the upper load path into the hinge pillar is what the design lacks; its real section is
+the next rule to write. `GEN_FE_GAUGE=kind=factor`, `GEN_FE_SKIP=part` and `GEN_FE_ROOTS=0` are switches
 to measure a rule before it is written, never a car's tuning.
 
 Not done in §30.1 to §30.3: no generator change (30.4 is the first). Open before one: the acceptance cars' runs above are
