@@ -275,13 +275,16 @@ const onFrame = (f) => {
 // its A steps is the switch's ratio on that host (alternating may itself add a cost on a
 // switch's first step, the same for both sides).
 const alternate = arg('--alternate', '') ? JSON.parse(arg('--alternate')) : null;
+// --alternate-block N: each A or B is N steps (default 1): a switch whose work carries from
+// step to step (kept lists, hoisted detection) is timed in runs of N steps, not single steps.
 const ABBA = [0, 1, 1, 0];
+const block = Number(arg('--alternate-block', 1));
 let sideNow = -1;
 const sideOf = new Map();
 const pickSide = () => {
   if (!alternate) return;
   const s = world.stepCount();
-  const k = ABBA[s % 4];
+  const k = ABBA[Math.floor(s / block) % 4];
   sideOf.set(s, k);
   if (k !== sideNow) { world.setExplicitSide(alternate[k]); sideNow = k; }
 };
@@ -429,16 +432,19 @@ if (alternate) {
   for (const [lo, hi] of bounds) {
     const r = { from: lo, to: hi === 1 << 30 ? 'end' : hi, groups: 0 };
     const sum = { a: [0, 0], b: [0, 0] }, ratios = [[], []], side = [[], []];
-    for (let s = Math.ceil(lo / 4) * 4; s + 3 < hi; s += 4) {
-      const g = [0, 1, 2, 3].map((i) => byStep.get(s + i));
+    // (A group is 4 blocks of `block` steps: A B B A.)
+    const G = 4 * block;
+    for (let s = Math.ceil(lo / G) * G; s + G - 1 < hi; s += G) {
+      const g = Array.from({ length: G }, (_, i) => byStep.get(s + i));
       if (g.some((x) => !x)) continue;
       r.groups++;
+      const of = (k) => g.filter((_, i) => ABBA[Math.floor(i / block)] === k);
       for (const [j, f] of [[0, (x) => x.ms], [1, frameMs]]) {
-        const a = f(g[0]) + f(g[3]), b = f(g[1]) + f(g[2]);
+        const a = of(0).reduce((p, x) => p + f(x), 0), b = of(1).reduce((p, x) => p + f(x), 0);
         sum.a[j] += a; sum.b[j] += b;
         if (a > 0) ratios[j].push(b / a);
       }
-      side[0].push(g[0], g[3]); side[1].push(g[1], g[2]);
+      side[0].push(...of(0)); side[1].push(...of(1));
     }
     const med = (xs) => { const v = [...xs].sort((p, q) => p - q); return v.length ? +v[Math.floor(v.length / 2)].toFixed(3) : null; };
     if (!r.groups) continue;

@@ -26,8 +26,8 @@ def main() -> None:
     if "--to" in args:
         i = args.index("--to"); hi = int(args[i + 1]); del args[i:i + 2]
     a, b = (json.load(open(p)) for p in args[:2])
-    sa = {s: (t, f) for s, t, f in a.get("perStep", []) if lo <= s < hi}
-    sb = {s: (t, f) for s, t, f in b.get("perStep", []) if lo <= s < hi}
+    sa = {r[0]: (r[1], r[2]) for r in a.get("perStep", []) if lo <= r[0] < hi}
+    sb = {r[0]: (r[1], r[2]) for r in b.get("perStep", []) if lo <= r[0] < hi}
     common = sorted(set(sa) & set(sb))
     print(f"steps paired: {len(common)} ({lo}..{min(hi, max(common) + 1) if common else '-'})   A: {args[0]}   B: {args[1]}")
     for name, k in (("step", 0), ("explicit_frame", 1)):
