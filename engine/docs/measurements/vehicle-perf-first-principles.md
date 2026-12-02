@@ -7924,9 +7924,28 @@ the lab's "surface contact's vehicle cull: off" (`surfaceCull=off`), or
 `host_setting::set_surface_cull(Some(false))`. No pin changed: every proof above is bit for
 bit.
 
+**After the merge with `claude/vehicle-architecture`** (the levels fix on by default, the
+first-load work):
+
+- CUDA, `run.sh --cuda surfcull` on the 22 rows: every row bit for bit, PASS (apart1
+  −16.6 %, apart2 −12.3 %, clash2 −7.3 %; the others −2.0 to +1.1 %). mountain20_t7
+  +0.1 % and derby20_t5 −2.3 %, bit for bit.
+- The Mac matrix, a row a lock hold (`run.sh surfcull ROW`): apart1 4.926 / 5.819
+  (−15.3 %), apart2 6.512 / 7.418 (−12.2 %), clash2 +0.3 %, pole +0.1 %, wall_s −1.7 %;
+  every row bit for bit.
+- Chrome's A/B with 8 cars (3 frames of 34 steps every 2 s to 10 s): the derby 5 samples
+  and the mountain 5 samples, bit for bit; on every sample the cull's prep did not run and
+  the frame was not wide. In the browser the cull acts only on wide frames (lone cars,
+  cars before vehicle contact); cars with vehicle contact run surface contact inside
+  their own kernels (the vehicle-contact part of `surffast` is off there). So the peak
+  gate's 8- and 20-car surface rows cannot move with the cull: their before/after is
+  still queued, and is expected to be a tie.
+- The mountain with 20 cars (mountain20_t7, T4): the pair path is 8.3 of 65 ms a frame
+  (find 4.08, listing 3.22, apply 0.70, plan 0.29 ms). The pair-path extension was not
+  measured on this row (on pile8_s, 8 cars on the same mountain, it removed nothing).
+
 **Not run** (the Mac's GPU lock had about 30 jobs queued; each hold waited 25–70
-minutes): perf-verify's suites with the cull on, `explicit_loop_cap`, the Mac matrix's
-surface rows, the whole 40 s runs natively and in Chrome, Chrome's A/B on the derby and the
-mountain with 8 cars, the peak gate's before/after, the mountain20 rows' states. They are
-queued in the worktree's `engine/out/q9.sh` (logs `out/q9.log`, `out/chrome/`,
-`out/chrome-peak/`).
+minutes): perf-verify's suites with the cull on, `explicit_loop_cap`, the rest of the Mac
+matrix's rows, the whole runs natively and in Chrome, and the peak gate's before/after.
+They are queued in the worktree's `engine/out/q9.sh` (logs `out/q9.log`, `out/chrome/`,
+`out/chrome-peak/cull-{off,on}-r{1,2,3}/`).
