@@ -229,13 +229,26 @@ What is not done, in the order it blocks the goal:
        bit with the switches off (the default path with surface contact), with each switch
        and with all three. No switch changes this crash, so it shows the default path and
        that the switches' code does no harm, not that they act.
-     - **Not shown**: the budgeted step where it acts, and the bar's series rule. Both
-       tests are on the generated sedan (the budgeted step moves its crash by 58 mm in
-       60 ms on the CPU; the bar moves its landing by 12 mm), and there the GPU and the
-       CPU part by centimetres with every switch off too (185 mm in the crash, 21 mm in
-       the landing; 191 and 30 mm with the rules on). Why this harness's CPU run and the
-       CUDA run of the generated sedan part is not found (the procedural sedan's do not).
-       Until it is, those two rules are in the kernels unverified.
+     - the generated sedan (the wide passes, the executor's default): its wall crash bit
+       for bit at 60 of 60 frames with the switches off, with the budgeted step (which
+       moves a node by 58 mm in those 60 ms) and with all three; its landing one side
+       first bit for bit at 300 of 300 frames with the bar's default rule and with the
+       series rule (which moves the car by 12 mm). In flight, on the ground, rolling and
+       into the wall it is bit for bit at 1, 2 and 34 steps a frame
+       (`diagnose_generated_sedan_parity`).
+     - With `set_wide(false)` (one frame kernel a vehicle, not the World's path) the
+       generated sedan's crash parts from the CPU by 185 mm with every switch off. Not
+       looked into; the first version of these tests ran that path and read as a failure.
+   - **The five converted cars match the CPU reference on the GPU, bit for bit**
+     (2026-12-02, this Mac's GPU through wgpu with bit-exact results, the wide passes;
+     the cars stay local, so not Modal): `RUBBLE_FE_CARS=$PWD/out/fe-import/y1 cargo test
+     --release -p engine-webgpu --test fe_converted_gpu -- --nocapture` (13 minutes; it
+     skips without the folder). Surface contact, the three switches and the series bar
+     on; every node's position and velocity compared after every second step. Into a wall
+     at 56 km/h, 150 ms (300 steps): Camry 150 of 150 frames (830 beams bent), Rogue 150
+     (1,031), Silverado 150 (1,067), Taurus 150 (1,049), Yaris 150 (744 bent, 27 broken).
+     Landing one side first from 0.25 m, 0.3 s (600 steps): 300 of 300 frames each. The
+     unloading rule (`RUBBLE_YIELD_RELAX`) is not in the kernels and was off.
    - *A fault found on the way, and a latent bug behind it*: with the budgeted step on, the
      sedan ended in `CUDA_ERROR_ILLEGAL_ADDRESS`. NVIDIA's memory checker
      (`--sanitize memcheck --filter NAME`) named `triangleDead` from `surfTriangle`: surface
