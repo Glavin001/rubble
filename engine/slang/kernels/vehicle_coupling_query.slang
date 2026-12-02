@@ -420,7 +420,7 @@ void cplSort(uint lane, uint p)
         {
             if (js >= ks) break;
             uint stride = size >> (js + 1u);
-            for (uint t = lane, tStop = EB_END(1209, t, p >> 1, 256u); t < tStop; t += 256u)
+            for (uint t = lane, tStop = EB_END(1212, t, p >> 1, 256u); t < tStop; t += 256u)
             {
                 uint lo = ((t & ~(stride - 1u)) << 1) | (t & (stride - 1u));
                 uint hi = lo + stride;
@@ -506,7 +506,7 @@ void cpl_plan(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
         {
             // Sorted, each run of copies keeps its last; then the kept sorted to the front.
             uint p = cplPow2(nc);
-            for (uint i = lane, iStop = EB_END(1211, i, p, 256u); i < iStop; i += 256u)
+            for (uint i = lane, iStop = EB_END(1214, i, p, 256u); i < iStop; i += 256u)
                 gsMem[i] = i < nc ? gWork[wCands(v) + i].load() : NONE;
             GroupMemoryBarrierWithGroupSync();
             cplSort(lane, p);
@@ -550,7 +550,7 @@ void cpl_plan(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
     else if (!sorted)
     {
         uint p = cplPow2(n);
-        for (uint i = lane, iStop = EB_END(1210, i, p, 256u); i < iStop; i += 256u) gsMem[i] = i < n ? gsMem[GS_AUX + i] : NONE;
+        for (uint i = lane, iStop = EB_END(1213, i, p, 256u); i < iStop; i += 256u) gsMem[i] = i < n ? gsMem[GS_AUX + i] : NONE;
         GroupMemoryBarrierWithGroupSync();
         cplSort(lane, p);
     }
@@ -735,180 +735,5 @@ void cpl_share(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
         float4 r2 = asfloat(gMisc[b + 2u]);
         gMisc[b + 2u] = asuint(float4(r2.xyz, float(max(gWork[wShare() + body].load(), 1u))));
     }
-    ebLoopCapFlush();
-}
-
-float3 to_zup(float3 v) { return float3(v.x, -v.z, v.y); }
-
-// The point on a shape impulse's line of action nearest its reference.
-float3 actionPoint(float3 ref, float3 j, float3 m)
-{
-    float jj = dot(j, j);
-    return jj > 0.0 ? ref + cross(j, m) / jj : ref;
-}
-
-// cpl_loads for shape k of vehicle v.
-void shapeLoad(uint v, uint k)
-{
-    uint at = srec(v, k);
-    uint c = gMisc[at].z;
-    uint4 info = gChunkInfo[2u * c];
-    float3 j = asfloat(gMisc[at + 4u].xyz);
-    if (info.x == NONE || all(j == float3(0.0))) return;
-    float3 m = asfloat(gMisc[at + 5u].xyz);
-    float3 ref = asfloat(gMisc[at + 6u].xyz);
-    uint row = gWork[0].add(1u);
-    if (row >= gP.rowCap) { gWork[1].or(ST_ROWS); return; }
-    uint base = 2u * (gP.ingestSlot * gP.ingestRows + row);
-    float3 jz = to_zup(j);
-    float3 p = to_zup(actionPoint(ref, j, m) + asfloat(gMisc[v].xyz));
-    // coupling.slang Record: ids (chunk, other body: none, slot, valid), point (|J|),
-    // impulse (closing speed 0: a sustained load, J / dt), other (mass, modulus, radius),
-    // key (substep, this collider, other: the vehicle, feature).
-    float mass = asfloat(vehicleAt(v).z);
-    gRecords[5u * base] = uint4(info.x, NONE, base, 1u);
-    gRecords[5u * base + 1u] = asuint(float4(p, length(jz)));
-    gRecords[5u * base + 2u] = asuint(float4(jz, 0.0));
-    gRecords[5u * base + 3u] = asuint(float4(mass, 2.0e11, 1.0, 0.0));
-    gRecords[5u * base + 4u] = uint4(gP.ingestSlot, c, 0x80000000u | v, 2u * k);
-    gRecords[5u * (base + 1u)] = uint4(NONE, NONE, base + 1u, 0u);
-}
-
-[shader("compute")]
-[numthreads(64, 1, 1)]
-void cpl_loads(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
-{
-    uint v = listed(gid.x);
-    if (v == NONE) return ebLoopCapFlush();
-    if (gP.ingestRows == 0u) return ebLoopCapFlush();
-    for (uint k = lid.x, kStop = EB_END(595, k, gMisc[vrec(v)].y, 64u); k < kStop; k += 64u) shapeLoad(v, k);
-    ebLoopCapFlush();
-}
-
-[shader("compute")]
-[numthreads(1, 1, 1)]
-void cpl_loads_end(uint3 tid : SV_DispatchThreadID)
-{
-    if (gP.ingestRows == 0u) return ebLoopCapFlush();
-    gRowCounts[gP.ingestSlot] = min(gWork[0].load(), gP.rowCap);
-    ebLoopCapFlush();
-}
-
-// A proxy body's window impulse and its angular impulse about point c.
-void proxyImpulse(uint v, uint j, float3 c, out float3 J, out float3 L)
-{
-    J = float3(0.0);
-    L = float3(0.0);
-    uint ns = gMisc[vrec(v)].y;
-    for (uint q = 0u, qStop = EB_END(596, q, ns, 1u); q < qStop; q++)
-    {
-        uint aq = srec(v, q);
-        if (gMisc[aq].y != j) continue;
-        float3 i = asfloat(gMisc[aq + 4u].xyz);
-        J += i;
-        L += asfloat(gMisc[aq + 5u].xyz) + cross(asfloat(gMisc[aq + 6u].xyz) - c, i);
-    }
-}
-
-// The impulse records of vehicle v's window, one per (proxy body, body its shapes belong
-// to now). A proxy body of infinite mass in the window (static, anchored or kinematic: the
-// vehicle met an immovable body) sends nothing: its reaction went into the ground, as the
-// vehicle felt it. A proxy body still whole sends its impulse. One that split (or whose
-// shapes moved to other bodies) after the frame: each piece takes the change of motion
-// the whole body's impulse gives at the piece's centre of mass, m (dv + dw x r) and I dw,
-// as the pieces of a split move with their parent's motion. Momentum closes; no piece
-// moves faster than the whole body would have.
-void emitPair(uint v, uint j, uint body, uint key)
-{
-    uint b = brec(v, j);
-    float4 c0 = asfloat(gMisc[b]);
-    if (!(c0.w > 0.0)) return;
-    float4 cur = gBodies[7u * body];
-    if (!(cur.w > 0.0)) return;
-    float3 J;
-    float3 L;
-    bool whole = gMisc[b + 3u].w == body && asuint(cur.w) == asuint(c0.w);
-    if (whole)
-    {
-        proxyImpulse(v, j, cur.xyz - asfloat(gMisc[v].xyz), J, L);
-    }
-    else
-    {
-        float3 Jp;
-        float3 Lp;
-        proxyImpulse(v, j, c0.xyz, Jp, Lp);
-        float4 q = asfloat(gMisc[b + 1u]);
-        float3 ii = asfloat(gMisc[b + 4u].xyz);
-        float3 dv = Jp * c0.w;
-        float3 dw = qrot(q, ii * qrot(float4(-q.xyz, q.w), Lp));
-        J = (dv + cross(dw, (cur.xyz - asfloat(gMisc[v].xyz)) - c0.xyz)) / cur.w;
-        float4 rot = gBodies[7u * body + 1u];
-        float3 ci = gBodies[7u * body + 2u].xyz;
-        float3 lw = qrot(float4(-rot.xyz, rot.w), dw);
-        float3 li = float3(ci.x > 0.0 ? lw.x / ci.x : 0.0, ci.y > 0.0 ? lw.y / ci.y : 0.0, ci.z > 0.0 ? lw.z / ci.z : 0.0);
-        L = qrot(rot, li);
-    }
-    if (all(J == float3(0.0)) && all(L == float3(0.0))) return;
-    uint r = gScratch[gP.impulseCount].add(1u);
-    if (r >= gP.impulseCap) { gWork[1].or(ST_IMPULSES); return; }
-    uint w = gP.impulseBase + 8u * r;
-    gScratch[w].store(body);
-    gScratch[w + 1u].store(((gP.keyBase + v * 1024u + key) << 8) | IMPULSE_LINEAR_ANGULAR);
-    gScratch[w + 2u].store(asuint(J.x));
-    gScratch[w + 3u].store(asuint(J.y));
-    gScratch[w + 4u].store(asuint(J.z));
-    gScratch[w + 5u].store(asuint(L.x));
-    gScratch[w + 6u].store(asuint(L.y));
-    gScratch[w + 7u].store(asuint(L.z));
-}
-
-// A lane a shape (64 lanes, shape k by lane k % 64): each shape that is its pair's first
-// (in shape order) emits that pair's record, its sums in shape order as one lane wrote
-// them before. The records' order in the list is the appends', which the rigid step
-// never reads: it sums a body's records by key (ccd_step.slang apply_impulses).
-[shader("compute")]
-[numthreads(64, 1, 1)]
-void cpl_emit(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
-{
-    uint v = listed(gid.x);
-    if (v == NONE) return ebLoopCapFlush();
-    uint ns = gMisc[vrec(v)].y;
-    // (Tests, gP.serialPlan: lane 0 alone, the shapes one after another.)
-    uint lanes = gP.serialPlan != 0u ? 1u : 64u;
-    if (lid.x >= lanes) return ebLoopCapFlush();
-    for (uint k = lid.x, kStop = EB_END(597, k, ns, lanes); k < kStop; k += lanes)
-    {
-        uint at = srec(v, k);
-        uint j = gMisc[at].y;
-        uint body = gColliders[4u * gMisc[at].z].x;
-        bool first = true;
-        for (uint q = 0u, qStop = EB_END(598, q, k, 1u); q < qStop; q++)
-        {
-            uint aq = srec(v, q);
-            if (gMisc[aq].y == j && gColliders[4u * gMisc[aq].z].x == body) { first = false; break; }
-        }
-        if (first) emitPair(v, j, body, k);
-    }
-    ebLoopCapFlush();
-}
-
-[shader("compute")]
-[numthreads(1, 1, 1)]
-void cpl_emit_end(uint3 tid : SV_DispatchThreadID)
-{
-    gScratch[gP.impulseFirst].store(min(gScratch[gP.impulseCount].load(), gP.impulseCap));
-    ebLoopCapFlush();
-}
-
-[shader("compute")]
-[numthreads(64, 1, 1)]
-void cpl_sleep_mask(uint3 tid : SV_DispatchThreadID)
-{
-    uint t = tid.x;
-    if (gP.sleepBase == 0u || 32u * t >= gP.vehicles) return ebLoopCapFlush();
-    uint word = 0u;
-    for (uint k = 0u; k < 32u && 32u * t + k < gP.vehicles; k++)
-        word |= (gMisc[gP.sleepBase + 32u * t + k].y & 1u) << k;
-    gWork[2u + gP.maxBodies + 12u * gP.vehicles + t].store(word);
     ebLoopCapFlush();
 }
