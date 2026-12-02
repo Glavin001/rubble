@@ -1822,7 +1822,7 @@ them) and `--contact` chooses the wall contact. **Three runs each: 60 of 61.**
 | pitch at its most | 8.8° | -5.1 to 11.1 |
 | sideways drift | 0.04 m | -0.07 to 0.03 |
 | crush | 0.73 m | 0.57 to 0.91 |
-| door opening, peak / lasting | 137 / -40 mm | lasting -6 to -171 (converted cars -37 to -171) |
+| door opening, peak / lasting | 102 / -40 mm | lasting -6 to -171 (converted cars -37 to -171) |
 | energy created (any speed, any run) | 0 | 0 to 0.17 % |
 
 Offset block: door opening lasting -28 mm (-1 to -168); pole: -22 mm (-26 to +12). Seams
