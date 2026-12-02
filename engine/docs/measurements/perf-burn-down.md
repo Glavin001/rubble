@@ -504,7 +504,8 @@ timing's 0.8 ms, about 3 µs a pass. After taking that off, about 0.1 ms on `lab
 1. **Peer, lossless, measured:** the giant list (#183 / #190) saves −1.83 ms on `lab8p_t17`.
 2. **Not in this work's files:** self-collision in crumpled cars (`explicit_beams_selfsplit*`).
    It costs 3.26 ms at t 17 against 1.38 ms at t 2, and its time-only bound is 2.96 ms. It is
-   the largest open lead after the giant list. Nobody has decomposed it yet.
+   the largest open lead after the giant list. Decomposed in "Self-collision in crumpled cars"
+   below: no lossless piece over 2 %.
 3. **Levels with hits:** 2.5 ms at t 17. No new lossless piece over 2 % (the prior
    decomposition).
 4. **`fleet_plan`:** 1.1–1.2 ms in every frame (12 % of `lab8_t2`, 7 % of `lab8p_t17`).
@@ -519,6 +520,103 @@ timing's 0.8 ms, about 3 µs a pass. After taking that off, about 0.1 ms on `lab
    in all. The host cannot know a launch is empty without reading it back.
 6. **Under 2 %:** the throttles (about 0.1 ms after the timing's cost) and the levels without a
    hit (zero workgroups: 0.19 ms, rejected above).
+
+## Self-collision in crumpled cars
+
+Lead 2 above, decomposed on native Metal with the grouped timed passes (same method and harness
+as the section before; harness patch kept outside the repo, not committed). Nothing was built:
+no lossless piece clears 2 % of `lab8p_t17` (0.34 ms), and the one piece over that bound needs a
+results change.
+
+### The self path by class (ms a frame, grouped)
+
+| row | wall | car | front | levels | self-rest | self-pairs | self-walk |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `lab8_t2` (no-hit control) | 9.29 | 5.23 | 2.57 | 0.42 | 0.57 | 0.70 | 0.08 (1 launch) |
+| `lab8_t16` | 17.12 | 5.50 | 5.81 | 3.02 | 1.83 | 0.85 | 0.28 (7 launches) |
+| `lab8p_t17` | 17.18 | 5.62 | 5.91 | 2.56 | 1.81 | 0.88 | 0.59 (15 launches) |
+
+The self path (walk + pairs + rest) is 3.28 ms at t 17 against 1.35 at t 2. The growth is
++1.24 in the members' rest, +0.51 in the walk and +0.18 in the pairs.
+
+### (a) Why the lists are rebuilt 26 times a frame
+
+Builds are per car, counted by the pair-reuse statistics over 20 frames:
+
+- `lab8_t2`: 20 per car, the frame starts only. `pairReuseBegin` at s = 0 clears the state, so
+  every car builds at every frame's start (8 a frame).
+- `lab8_t16`: [20, 75, 56, 20, 35, 20, 20, 40].
+- `lab8p_t17`: [20, 20, 40, 115, 96, 126, 20, 83], i.e. 26 a frame: 8 forced and about 18 motion
+  builds.
+
+The causes recorded by `pairReuseDecide` on `lab8p_t17`:
+
+- The spread (R > M) is the main cause: 91 builds on car 3, 87 on car 5, 47 on car 4, 25 on
+  car 7, 18 on car 2.
+- Growth causes 4–38 builds per car; pieces, backoff and non-finite values cause about none.
+
+The criterion is a vehicle-wide per-axis displacement spread. A tumbling or sliding crumpled car
+rotates, so the spread exceeds the 0.1 m margin even though no two nodes came closer by that much.
+A criterion that tolerates rotation (for example a per-node relative bound) would rebuild less
+often.
+
+Every rebuild is needed for identical results. The list in use decides the set of pairs tested
+and the hit order, so keeping an older list where today's code rebuilds changes that set even
+when it holds every true contact.
+
+### (b) The cost of a rebuild
+
+The margin sweep shows that fewer builds trade against a larger list (`lab8p_t17`; grouped, ms a
+frame):
+
+| M (m) | builds a frame | pairs a build | self-walk | self-pairs | self-rest | wall |
+|---|---:|---:|---|---:|---:|---:|
+| 0.05 | — | — | 0.82 (21 launches) | 0.82 | 1.82 | 18.49 |
+| 0.1 (default) | 26 | 9,826 | 0.59 (15) | 0.86 | 1.80 | 17.22 |
+| 0.2 | 15.6 | 15,874 | 0.38 (8) | 1.04 | 1.82 | 17.28 |
+| 0.3 | 12.2 | 23,661 | — | — | — | 17.50 / 18.55 |
+
+- A motion build costs about 30–40 µs of walk: one walk launch for the substep, over the step-0
+  launch.
+- The pairs class barely moves with the build count (0.82–0.86 at 21 to 15 launches). Its cost is
+  the per-substep test of the kept list, not the rebuild. It grows with the list: +0.18 at
+  M = 0.2.
+- The prefix is inside these launches and was not separated: it is under the noise of the
+  grouped classes.
+
+### (c) The members' rest with 27–62 hits a step
+
+The self-hits per car per step:
+
+- `lab8p_t17`: [44, 43, 34, 64–68, 48–52, 54–56, 30, 18]. 99 car-steps were over the 48-hit
+  local cap in 34 steps.
+- `lab8_t16`: [24, 37, 45, 37, 51, 50, 64, 36]. 102 car-steps were over the cap.
+
+Time-only skips on `lab8p_t17` (`memberRestStepHead` drops the car's hits, state discarded):
+
+- Only cars over 48 hits skipped: self-rest 1.81, no change.
+- All hits skipped: self-rest 0.53 (15.6 µs a launch).
+- `PERF_SELF_HITS_LOCAL` off: wall 17.30 against 17.18; on `lab8_t16`, 17.28 against 17.19.
+
+So applying the hits costs about 1.28 ms a frame (about 38 µs a substep). The cost is fixed per
+substep: the hit chain's barrier-separated phases (load, round, shares, the restitution pass, the
+kept force), not the hit count and not the device path for cars over 48 hits.
+
+### Ranked by wall bound (`lab8p_t17`)
+
+1. **The hit chain's phases, 1.28 ms bound.** It is lossless only as a rewrite that keeps every
+   integer add and float operation in today's order: for example, fewer barriers by moving the
+   phases to per-hit lanes. Nothing such was found inside the existing phase structure; each
+   phase reads the previous one's shared sums. Not built; it would be a kernel redesign of shared
+   `selfApply` code with no measured piece to target.
+2. **Fewer motion rebuilds (a rotation-tolerant criterion), 0.4–0.5 ms bound** (the walk launches
+   beyond step 0), and only if the list size stays at M = 0.1's. Not lossless: a different rebuild
+   schedule changes the list in use, so the set of pairs tested and the hit order change.
+   **Owner decision**, not built. The margin sweep also suggests the net gain is smaller than the
+   bound, because a list kept longer must be wider.
+3. **Forced frame-start builds, 0.08–0.15 ms:** the step-0 walk. Under 2 %, and also not
+   lossless (same reason).
+4. **The local hit path past 48 hits:** about 0.1 ms. Under 2 %.
 
 ## 4. How to work an item
 
