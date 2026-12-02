@@ -172,6 +172,23 @@ GOAL = (
         # bit-exact as every row's): `BIT_EXACT=0 run.sh --make mountain20_late`.
         ("mountain20_late", 20, None, ["--cars", "20", "--terrain", "ledges", "--surface", "0"], 25.42,
          "20 cars on the ledges at t 25.4, a torn triangle 360 m long across the pile (surface off)"),
+        # The lab page's 8-car mountain (surface off), made as mountain20_late (BIT_EXACT=0, the
+        # page's trajectory: `BIT_EXACT=0 run.sh --make lab8_t13 lab8_t18`). At t 14 car 4 tears:
+        # nine collision triangles 25-35 m across, three with no kill beam (PERF2_FLEET_GIANT_LIST).
+        ("lab8_t13", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 13.0,
+         "the lab's 8 cars on the ledges at t 13, before a car tears (surface off)"),
+        ("lab8_t18", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 18.0,
+         "the lab's 8 cars on the ledges at t 18, a torn car's triangles 25-35 m long (surface off)"),
+        # Later moments of the same run (made as lab8_t13): Chrome's frame grows +3 ms from t 16.5
+        # and +5.5 ms by t 19.5 over its t 9-16 plateau (docs/measurements/lab8-late.md).
+        ("lab8_t2", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 2.0,
+         "the lab's 8 cars on the ledges at t 2, apart before their first contact (surface off)"),
+        ("lab8_t16", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 16.0,
+         "the lab's 8 cars on the ledges at t 16, the end of Chrome's mid-run plateau (surface off)"),
+        ("lab8_t20", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 20.0,
+         "the lab's 8 cars on the ledges at t 20, Chrome's late climb (surface off)"),
+        ("lab8_t26", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 26.0,
+         "the lab's 8 cars on the ledges at t 26, three torn cars spread over 300-400 m (surface off)"),
     ]
 )
 # Edge vehicle contact on (docs/contact-design.md; off by default, so not in the default
