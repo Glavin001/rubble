@@ -539,3 +539,102 @@ off; rigid sleep on except `ring-sedan` (off by its query); bit-exact off. `ring
    can dispatch (the rigid solver's code: a follow-up for its owners).
 5. **Steady-state cost**: every row still fails 8 ms on its median except the ring as shipped
    (6.2–7.1 ms median, max 7.8–10.2 ms over six runs: on the line).
+
+## Device loss on the ring with the self split on (2026-12-01/02)
+
+**Verdict: the two device losses were not the self split's synchronous pipeline creation, and
+the evidence does not blame the self split at all; each started seconds after another job's
+replay of a stale fixture (`cars2_side`, a one-car state offered to a two-car run) was killed
+at its GPU-lock limit, leaving its kernel running on Metal.** Every ring run after about 22:50
+that night is invalid. The fixes made: a host-side layout check that refuses such a fixture
+before any GPU write, and a guard that turns a cold synchronous creation after the first step
+into an error. The self split's default stays off until the Chrome rows are re-run on a clear
+GPU (the table below).
+
+**What was seen.** On `f1d3` (self split on by default) the ring's `ring-sedan-sleep` and
+`ring-gen-sleep` rows ran clean at 22:46 and 22:49, lost the device at 22:59 and 23:16 ("A
+valid external Instance reference no longer exists", at sim 10.98 s and 6.83 s), and never
+finished loading at 23:27 and 23:42.
+
+**The pipeline log rules out the creation** (`out/chrome-peak/fu-ring-*/…/peaklog.json`,
+`pipeLog`). All four runs, clean and lost, have the same sequence after the first step: the
+deferred self-split modules' async compiles start at t = 0.09 s and finish by 0.37 s (warm
+Metal cache, 0.24 s), the host marks them compiled, and the synchronous creations of
+`explicit_beams_selfsplit_{step,walk,pairs}_wide` follow at 0.42 s and take 0.0–0.2 ms each:
+cache hits of descriptors already compiled. The readiness gate held. Nothing was created
+after 0.42 s. The losses came 7–11 s later.
+
+**What the loss looked like.** In both lost runs the step timestamps stop at about the car's
+impact, the page's `requestAnimationFrame` stops for 4,966 ms, and then the device is lost.
+Chrome's crash dumps for those minutes (`Crashpad/completed`, GPU process, the ring's URL)
+carry `dawn-error: [Device] is lost. While calling [Device].CreateBuffer`: Metal lost the GPU
+process's whole device, the shape of a GPU that stopped completing work, not of the GPU
+watchdog killing a compile.
+
+**What was on the GPU then** (the hoist session's own logs, `agent-a3b92…/engine/out`):
+- `mac_job2.sh`: `fast-check.sh hoist` over that session's fixtures: `cars20_t7` panicked on
+  the host (the old layout assert), `cars2_headon` passed, and `cars2_side` was killed at its
+  300 s limit; the log holding that kill was written at 22:58:27. The sedan run started
+  about 22:58:30 and lost its device at 22:59:02.
+- `mac_job3.sh`: `fast-check hoist cars2_side`, killed at its 600 s limit; its log was written
+  at 23:15:28. The generated car's run lost its device at 23:15:55.
+- `mac_side.sh` (23:33): `side.fx` with `--cars 2`, killed at 150 s; the two loads that never
+  finished and a later one (23:58) followed. At 00:08 a `levels_once_offsets_gpu` test sat
+  12 minutes in `Device::poll` and the next job its whole 120 s limit: the GPU itself stayed
+  degraded.
+On Metal, killing a process does not abort the kernel it left on the GPU. The gate's check for
+other GPU users lists processes, and those were dead. (`ioreg`'s "Device Utilization %" was
+tried as an idle signal: on this machine it reads 100 with nothing of ours running, so it is
+not one.)
+
+**Why the stale fixture reached the GPU.** `side.fx` holds one car; it was replayed with
+`--cars 2`. `vehicle_lab --from-fixture` accepted a fixture of at most the run's car count,
+and `snapshot_from_bytes` accepted any buffer no longer than this build's (meant for the
+indirect arguments alone): a one-car state fits inside two-car buffers, so it was copied in
+and the kernels ran on records at the wrong offsets. Now (`explicit_snapshot_check.rs`,
+`snapshot_layout_error_for`, a pure host function with its test): every state buffer must be
+exactly this fleet's size, only the indirect arguments may be shorter, the buffer count must
+match and every word must be accounted for; `vehicle_lab` (and so fast-check and the scenario
+matrix) checks the car count (equal) and the layout before it writes the fixture's labels,
+retired nodes or state; every other loader goes through `snapshot_from_bytes`, which panics on
+the host before creating a buffer. Portable fixtures (`explicit_replay`, CUDA) carry their
+layout, version and every binding's length, and are unchanged.
+
+**When a lone car on the ring takes the self split** (task 1, from the code). A World car is
+added with the rigid coupling on, and `set_coupling_on(true)` turns its wide passes off: every
+frame is the per-vehicle frame kernel (`Kernel::Frame`). `schedule::self_split_on` then takes
+the self-split frame (step, walk, pairs: `explicit_beams_selfsplit_{step,walk,pairs}{tag}`)
+whenever the self split is on, there is no vehicle contact (one car: never), no surface
+contact (the ring ships with it off), and the three modules are ready; wheels seeing bodies
+and vehicle or rigid sleep do not change it (they decide fused aux work, which only the wide
+passes have, and the awake-indexed dispatch). So the ring's car takes it from the first frame
+after its modules compile, for the whole run, and the ring's old warm-up comment ("a lone car
+on the wide passes never takes the split") was wrong; it is corrected in `ring_drive.rs`. On
+the ring page (`ahead_reachable(specs, false)`) those modules stay deferred: compiled in the
+background once the page steps, the frames gated on `pipeline_ready` meanwhile, running the
+frame kernel (the same results bit for bit). Warming them ahead would add the step module's
+cold compile (about 30 s predicted) to the load for a car that gains little from it (car
+`explicit_frame` median on the ring: 4.45 ms split, 3.9–4.8 unsplit), so they stay deferred.
+
+Every way a deferred module could be created synchronously after the first step: the frame
+kinds' gates (`self_split_on`, `self_split_vv_on`, `group_split_on`, `wide_list_on`,
+`fleet_flags`' front and levels, `group_entries_apart`, the surface pipes, edge contact) all
+ask `Switches::ready`, which the browser host wires to `pipeline_ready`; the pipelines are made
+lazily (`OnceLock`) when a frame first takes a path, so a path is only taken once its modules'
+async compiles have finished, and the creation is then a cache hit. Several cars: without
+contact a fleet's specs hold only the contact self-split set (`self_split_modules(…, vv =
+true)`), so a several-car page never takes the solo self split (its modules are never marked)
+rather than creating them cold; with contact the vv set and the split groups' modules are
+gated the same way. No hole was found; the guard makes one loud if a later change opens it.
+
+**The guard.** `engine_webgpu::note_pipeline_creation`, called from `explicit_shader_module`
+(every explicit pipeline's module): on a gated host after the first step, a creation of a
+registered spec's module whose async compile has not finished panics in debug builds and is
+counted in release (`cold_pipeline_creations`). The pages report the count in
+`runConfig.coldPipelines`; the peak gate prints it in "Pipelines created after the first step"
+(the other synchronous creations listed there are cache hits) and marks a row with any cold
+creation invalid.
+
+**Also found while waiting** (the harness): a load that does not start within its limit now
+reports the page's text and its last pipelines with their durations (`profile-webgpu.mjs`), so
+a stuck load says whether it was compiling.
