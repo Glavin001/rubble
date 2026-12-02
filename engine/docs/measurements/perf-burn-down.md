@@ -394,6 +394,22 @@ Notes per item:
     - Tests: the same engine-webgpu suites as above, and engine-metal `explicit_parity`,
       `explicit_drive_parity` and `vehicle_parity`: pass. Ratchets on fresh WGSL: pass, no
       limit raised. Chrome's form (modules only): all 598 modules compile.
+- **beamSum's loads, 2026-12-02 (branch `claude/beamsum-once`).** The node update's four
+  forms summed the incidence entries at four call sites; the sum now runs once above the
+  forms' dispatch (`nodeBeams`). The fast path then loads eight entries a pass (indices past
+  the node's last entry clamped to it) and adds them in entry order with a select per add:
+  the same additions in the same order, a round trip every eight entries instead of every
+  four plus one per tail entry. beamSum is smaller as well (111 → 99 inlined statements a
+  copy; split_member 24 → 22 copies), so the ratchets pass and come down (87 duplication
+  lines, 66 compile-cost lines, each by exactly what it freed). Bound first (CUDA T4,
+  `ablate=` switch, the eight-wide loads behind a bit): drive −8.6 %, apart8 −5.3 %, headon
+  −4.4 %, pile8 −2.5 %, derby20_t5 −2.0 %, pile32 −1.2 %, bit for bit. Two-build matrix,
+  strict floats, base fd747ec69: 29 rows bit for bit, PASS, −0.3 to −10.1 % (single cars
+  −6 to −10 %, headon −2.9 %, pile8 −1.0 %, pile32 +0.5 % and clash32 +0.1 % within noise).
+  Not built: the hit roles' sites (resAccNow, selfAcc, hitForce, selfSerialResidual, the
+  tyre's drvForceNow) stay separate copies; with beamSum smaller no budget needed them.
+  The streamed node record (§8.16): its scattered words read twice first (time only)
+  cost −0.8 to +2.2 % on the same six rows, so its ceiling is about 2 %.
 - **A2.** Re-profile `pile32` and `headon` first: the line numbers in `matrix-1202` are from
   1ade04f51 and the file has moved. Expect a chain of loads where each address depends on
   the last (group header → member → hit record). The fix is to read the chain's ends once
