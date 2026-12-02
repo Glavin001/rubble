@@ -412,7 +412,7 @@ its own Modal image with `ncu` (`run_counters` in `gpu_run.py`, built once).
   `--clock-control none`. Every counter works that way (probed 2026-11-21), but ratios
   can come out wrong (one probe showed 142 % achieved occupancy). Use the counters to
   explain where time goes; the timed A/B decides what is faster.
-- Nsight Systems (`nsys`, the launch timeline) also works there. It is not wired in.
+- Nsight Systems (`nsys`, the launch timeline) also works there: profile mode, below.
 - Profiling is slow: about 6.5 minutes and 11 cents for one small row (truss, both
   builds, 8 cores; 388 s billed). Name one or two rows (`... --head X truss`).
   - `COUNTERS=1` gives the container 8 cores, 8 GiB and the 1800 s cap: Nsight works on
@@ -432,6 +432,129 @@ its own Modal image with `ncu` (`run_counters` in `gpu_run.py`, built once).
   - That run's timing was noisier than usual: the base's truss processes spread 81 %,
     against 0.4 % on 1 core, and the cause is not established. Judge speed by a run
     without `COUNTERS`.
+
+### Profile mode (`PROFILE=1`)
+
+One switch for NVIDIA's whole profiler output, kept as files a later session (or a model)
+reads and queries instead of raw dumps. From `engine/`, either form of the CUDA matrix:
+
+```bash
+PROFILE=1 tools/scenario-matrix/run.sh --cuda perf=0 drive                    # one row: about 6 min, 10 cents
+PROFILE=1 tools/scenario-matrix/run.sh --cuda selfsplit drive pile8           # one build, a switch
+PROFILE=1 tools/scenario-matrix/run.sh --cuda --base main --head X pile8      # two builds
+```
+
+What happens:
+
+1. **The timed A/B runs exactly as without it**, in its usual container (one core for the
+   switch form). Profile mode does not touch it: the verdict and the table are the normal
+   run's (measured below).
+2. **Then each row under Nsight, in a container of its own, all at once** (`gpu_run.py
+   _profile`, `matrix.py --nsight`, `tools/scenario-matrix/nsight.py`; the counters image
+   with Nsight Compute 2025.1.1 and Nsight Systems 2024.6.2, 8 cores, 8 GiB, cap 1800 s).
+   It profiles one replay with `AB_ROUNDS=1`, one frame a half: the switch's on half
+   (`PROFILE_SIDE=off`: the off half) or the two-build head (`PROFILE_BUILD=base`: the base).
+   - **Nsight Systems**: `nsys profile --trace cuda` (CPU sampling is refused in gVisor), then
+     `nsys export --type sqlite`, `nsys stats` (`cuda_gpu_kern_sum`, `cuda_api_sum`,
+     `cuda_gpu_mem_time_sum`, as CSV) and `nsys analyze` (its six rules: sync APIs, sync
+     memcpy/memset, pageable async memcpy, GPU gaps, GPU utilization). The replay restores its
+     fixture before every frame, a burst of host-to-device copies; the kernels between two
+     bursts are one frame. Times are the profiled side's timed frame.
+   - **Nsight Compute, the frame**: every launch of that side's untimed frame (the same
+     launches from the same state; selected by launch index from the timeline) with the
+     sections SpeedOfLight, Occupancy, LaunchStats, WarpStateStats, ComputeWorkloadAnalysis,
+     MemoryWorkloadAnalysis, SchedulerStats; `--replay-mode application --cache-control none
+     --clock-control none`. Kept as `kernels.ncu-rep`, every metric of every launch as
+     `ncu-raw.csv`, the rule results (with the estimated speedups the rules give, "global":
+     of the kernel's time, "local": of one unit's) as `ncu-rules.csv`.
+   - **Nsight Compute, the hot lines**: the top three kernels by frame time, first launch
+     each, `--set full --import-source yes --warp-sampling-interval 0` (`hot.ncu-rep`), read
+     through `ncu_report` (it ships with ncu in `extras/python`; it is on pip only from
+     Nsight Compute 2026.1, and 2025.1's has no rule API, so rules come from ncu's
+     `--page details`). Source lines need no profile build: every CUDA build already passes
+     `nvcc -lineinfo` (`engine-slang-build`, it does not change the code) and Slang's CUDA
+     keeps `#line` directives naming the `.slang` files, so samples land on `.slang` lines.
+3. **Files** go to the Modal Volume `rubble-gpu-profiles` under `TAG/ROW/` and are downloaded
+   to `<repo>/out/modal-profile/TAG/ROW/` (`PROFILE_TAG`, default the time and the switch).
+   The run ends with the paths and each row's kernels table.
+
+| File | What |
+|---|---|
+| `kernels.md` | One row per kernel, sorted by measured frame time: frame µs and share, launches, registers, achieved (theoretical) occupancy, SM / memory / DRAM throughput, L1/L2 hit, what bounds it (Speed of Light, waves, occupancy, top stall), the largest global rule estimate (and local), NVIDIA's rule-estimated recoverable µs. A header line gives the frame's span, kernel time and GPU idle share; a switch also shows both halves' frames |
+| `hot-lines.md` | The top three kernels: `.slang` file:line, share of warp samples and of executed instructions, the top stall at that line, the source text (added on this machine from the working tree) |
+| `TAG/hardware.md` | Once per run: GPU, driver, clocks (the SM clock measured while profiling), SM count, L2, tool versions, the caveats |
+| `timeline.sqlite`, `timeline.nsys-rep` | The Nsight Systems trace |
+| `nsys-stats_*.csv`, `nsys-analyze.txt` | `nsys stats` and `nsys analyze` |
+| `kernels.ncu-rep`, `ncu-raw.csv`, `ncu-rules.csv`, `hot.ncu-rep`, `hot-lines.json`, `summary.json` | Nsight Compute's reports and exports; logs `nsys.log`, `ncu.log` |
+
+**NVIDIA rule estimate, recoverable µs** is shown, never used to rank (the table is
+sorted by measured time). It is the kernel's frame time times the largest *global* speedup any rule
+estimates for it, each rule's estimate weighted by its launches' times. Rules overlap, so
+it is the largest, not a sum, and it is NVIDIA's estimate, not a promise: many small
+single-block launches read "LaunchConfiguration 9x %", which says the grid fills a few of
+the T4's 40 SMs, not that the kernel can vanish.
+
+**Querying** (`engine/tools/modal/profile_query.py`, standard library only, so it runs on
+the Mac without Nsight):
+
+```bash
+Q=engine/tools/modal/profile_query.py; R=out/modal-profile/TAG/pile8
+python3 $Q show $R                         # kernels.md and hot-lines.md
+python3 $Q frames $R                       # each frame: launches, span, kernel time, idle
+python3 $Q kernels $R wide                 # the whole trace by kernel
+python3 $Q sql $R "SELECT ... FROM CUPTI_ACTIVITY_KIND_KERNEL ..."   # tables: --help
+python3 $Q metric $R "registers|warps_active" --kernel wide_list [--launches]
+python3 $Q rules $R self_pairs             # every rule's text and estimate for a kernel
+```
+
+For the source view or a full-set page, open the `.ncu-rep` files in Nsight Compute (or
+`ncu --import FILE --page details`).
+
+Caveats:
+
+- Modal's gVisor refuses to lock clocks (and CPU sampling): the counters run at whatever
+  clock the GPU is at, measured at 580 MHz (drive) and 1000 MHz (pile8) against 1590 MHz
+  maximum on the first profiled launch (`hardware.md`), so throughput percentages are
+  against that clock's peak and ratios can be off.
+- Line attribution in optimized code is approximate: samples of inlined code can land on a
+  neighbouring line or a comment (seen in fleet_plan). Read a hot line with its
+  neighbours; the barrier and memory lines are reliable. The counters explain where time goes; the timed A/B decides what is faster.
+- A T4 (Turing, sm_75) through CUDA is not the M3 Max or Chrome's WebGPU.
+- Nsight Compute times are instrumented; `kernels.md` takes times and shares from Nsight
+  Systems, which only traces.
+- The hot lines are one launch each: a kernel whose launches differ (an indirect count)
+  shows that launch's lines.
+
+Cost (measured 2026-12-02, T4, generated sedan, switch `selfsplit`; 8 cores, 8 GiB, about
+$0.017/min):
+
+| Row | Launches a frame | nsys | ncu, the frame (13 passes) | ncu, hot lines | Container | Cost | Files |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| drive | 279 | 3 s | 302 s | 18 s | 354 s | $0.10 | 125 MB |
+| pile8 | 446 | 3 s | 529 s | 21 s | 599 s | $0.17 | 195 MB |
+| drive, two builds (head; `--run`, no off half) | 279 | 3 s | about 230 s | about 18 s | 278 s | $0.08 | 126 MB |
+
+(Kernel replay for the frame pass, `--replay-mode kernel`, was slower: past 230 s for drive's
+279 launches without finishing. Application replay stays.)
+
+Checked on these runs: `kernels.md`'s kernel times sum to the Nsight Systems frame total
+(drive 8,272 µs, pile8 48,133 µs), launches match the schedule (279 and 446 a frame), every
+kernel has its counters, `profile_query.py sql` answers on `timeline.sqlite` (1,116 kernels
+in drive's four frames), and the hot lines name `.slang` lines in the tree (the
+`GroupMemoryBarrierWithGroupSync` at `explicit_beams.slang:438` takes 28–34 % of the
+samples of `wide_list` and `split_member_gs`).
+
+The rows run at once, so the wall time is the slowest row's plus about a minute (652 s for
+these two). Almost all of it is Nsight Compute's application replay: the whole replay runs
+once per counter pass, and every launch of the frame is instrumented in each. The cost grows
+with the launches in a frame; name the rows you need. The `.ncu-rep` files are most of the
+size (`kernels.ncu-rep` 98 and 159 MB).
+
+The timed A/B is untouched: `run.sh --cuda selfsplit drive pile8` without and with
+`PROFILE=1`, same build, gave PASS both times, drive +1.4 % / +0.2 % (noise), pile8
+−38.6 % / −38.5 % faster, every row bit for bit.
+
+`COUNTERS=1` keeps working as before and can be combined.
 
 ## Cold kernel compiles (WebGPU route; read this first)
 
