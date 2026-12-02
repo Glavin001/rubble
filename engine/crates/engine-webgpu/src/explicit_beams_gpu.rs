@@ -51,7 +51,7 @@ use surface_gpu::{split_entries, surface_split_for, Split};
 #[path = "explicit_vv_wide_gpu.rs"] mod vv_wide_gpu;
 #[path = "explicit_continuous_gpu.rs"] mod continuous_gpu;
 #[path = "explicit_self_census.rs"] mod self_census; #[path = "explicit_profile.rs"] mod profile; #[path = "explicit_warm.rs"] mod warm; #[path = "explicit_schedule_state.rs"] mod schedule_state; #[path = "explicit_fleet_keep_debug.rs"] mod fleet_keep_debug; #[path = "explicit_snapshot_check.rs"] mod snapshot_check;
-pub use profile::ProfileStaged;
+pub use profile::{LaunchProfile, LaunchTiming, ProfileStaged};
 
 pub struct ExplicitBeamsGpu {
     device: wgpu::Device,
@@ -169,6 +169,8 @@ pub struct ExplicitBeamsGpu {
     /// Measurement: under per-dispatch timing, each dispatch of a self split or split
     /// group frame its own timed pass (off: the frame's split dispatches one segment).
     split_dispatch_timing: bool,
+    /// Measurement ([`Self::profile_launches`]): 1 each launch its own timed pass, 2 each also alone.
+    launch_timing: u8,
     /// Contact errors for the host ([`Self::take_contact_errors`]), and those a
     /// `wait` saw, not yet handled.
     contact_errors: std::sync::Mutex<Vec<String>>,
@@ -1854,6 +1856,7 @@ impl ExplicitBeamsGpu {
             self_split_skip: 0,
             extra_dispatch: ExtraDispatch::from_env(device),
             split_dispatch_timing: std::env::var("RUBBLE_SPLIT_DISPATCH_TIMING").as_deref() == Ok("1"),
+            launch_timing: 0,
             contact_errors: Default::default(),
             contact_errors_seen: Default::default(),
             bufs,
@@ -3496,9 +3499,14 @@ impl ExplicitBeamsGpu {
                 // (Split paths: each of their dispatches timed on its own only with
                 // RUBBLE_SPLIT_DISPATCH_TIMING=1: a hundred-odd passes a frame cost more
                 // than the dispatches they time, and empty indirect passes time nothing.)
-                let each = self.split_dispatch_timing;
+                let (each, every) = (self.split_dispatch_timing, self.launch_timing);
                 for unit in units(run) {
-                    if each && unit[0].fine == Fine::Split {
+                    if every > 0 {
+                        for l in unit {
+                            timed_pass(enc, self.launch_entry(&l.op, &frame.kind), &mut |pass| self.launch(pass, l.op, alt));
+                            if every == 2 { self.submit_alone(enc); }
+                        }
+                    } else if each && unit[0].fine == Fine::Split {
                         for l in unit {
                             timed_pass(enc, op_label(&l.op), &mut |pass| self.launch(pass, l.op, alt));
                         }

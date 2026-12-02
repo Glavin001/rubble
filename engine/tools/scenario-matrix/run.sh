@@ -14,6 +14,10 @@
 #       WORLD_MS (default 2.5 ms; about 30 s). Needs no saved states.
 #   tools/scenario-matrix/run.sh --make [ROW ...]       (re)save the states into
 #       out/scenario-matrix/ (minutes; once, and after a change of the buffers' layout)
+#   tools/scenario-matrix/run.sh --metal-profile SWITCH [ROW ...]  each row's kernels on this
+#       Mac's GPU in profile mode's files: out/metal-profile/TAG/ (PROFILE_TAG), report.html,
+#       COMPARE=DIR against a CUDA profile run (tools/modal/README.md "Metal profile mode";
+#       a few seconds a row)
 #   FRAMES=n (default 10) frames a half, ROUNDS=r (default 3) the halves in turn; PROFILE_SPLIT=1 each row's frame by dispatch
 #   kind (slower); PROFILE=fast|release (default fast); THRESHOLD=% and NOISE_MS=ms.
 #
@@ -88,6 +92,10 @@ if [ "$1" = "--modal" ]; then
   exec "$engine/tools/modal/gpu_run.sh" ${MODAL_OPTS:-} --matrix -- "$@"
 fi
 [ "$1" = "--local" ] && shift  # the default; kept for scripts that pass it
+# --metal-profile SWITCH [ROW ...]: each row's kernels on this Mac's GPU (metal_profile.py;
+# tools/modal/README.md "Metal profile mode"), all rows under one hold of the GPU lock.
+metal_profile=""
+[ "$1" = "--metal-profile" ] && { metal_profile=1; shift; }
 # (--make-world: each --world row's World as a portable World for --world --cuda.)
 [ "$profile" = release ] && flag="--release" || flag="--profile $profile"
 export LAB_BIN="${LAB_BIN:-$engine/target/$profile/examples/vehicle_lab}"
@@ -99,6 +107,7 @@ if [ -z "$SCENARIO_MATRIX_LOCKED" ]; then
   cargo run -q $flag -p engine-webgpu --bin kernels >/dev/null || exit 1
   [ -x "$LAB_BIN" ] || { echo "no $LAB_BIN"; exit 1; }
   # The machine's one GPU job at a time: the whole matrix under one hold of the lock.
+  [ -n "$metal_profile" ] && exec python3 "$engine/scripts/with-gpu-lock.py" --limit "${LIMIT:-590}" -- env RUBBLE_GPU_LOCK=0 python3 "$here/metal_profile.py" "$@"
   exec python3 "$engine/scripts/with-gpu-lock.py" --limit "${LIMIT:-590}" -- env RUBBLE_GPU_LOCK=0 SCENARIO_MATRIX_LOCKED=1 python3 "$here/matrix.py" "$@"
 fi
 exec python3 "$here/matrix.py" "$@"
