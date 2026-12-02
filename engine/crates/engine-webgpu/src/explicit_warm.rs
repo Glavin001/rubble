@@ -48,6 +48,17 @@ impl ExplicitBeamsGpu {
         specs.iter().any(|s| s.module == plan::WIDE_PASSES[0]) && !specs.iter().any(|s| s.module == plan::VV_PASSES[0])
     }
 
+    /// Whether a lone vehicle's frames can take the self split: they do unless the fleet runs
+    /// the wide passes ([`Self::lone_wide`]; only `Kernel::Frame` frames split). A car the wide
+    /// passes do not run (one with the `EB_AERO` features: wings, fuselage drag, commands,
+    /// shocks2, triggers, slide nodes or parking brakes, such as the community ETK K-series
+    /// with its two slide nodes) runs the frame kernel, which splits by default: its
+    /// page compiles the split's step, walk and pairs before the first step
+    /// ([`Self::ahead_reachable`] with `self_split` on), as the lab's pages do.
+    pub fn self_split_reachable(specs: &[crate::ComputeSpec]) -> bool {
+        !Self::lone_wide(specs)
+    }
+
     /// A module the wide passes' reused pair list launches: the list's, and the self
     /// split's walk and pairs without vehicle contact (schedule::wide_list_ready).
     fn wide_list_spec(s: &crate::ComputeSpec) -> bool {
@@ -65,6 +76,52 @@ impl ExplicitBeamsGpu {
         }
         for s in specs.iter_mut().filter(|s| s.deferred && Self::wide_list_spec(s)) {
             s.deferred = false;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ExplicitBeamsGpu;
+    use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitBeamsSettings};
+
+    /// The ring page's warm-up (ring_drive.rs): a lone wide car compiles the kept list's
+    /// modules ahead and leaves the self split's step module deferred; a car the wide passes
+    /// do not run (an `EB_AERO` car: here the generated sedan with one slide node, as the
+    /// ETK K-series has two) compiles the split's step, walk and pairs ahead.
+    #[test]
+    fn ring_warms_the_self_split_of_a_car_off_the_wide_passes() {
+        use engine_softbody_authoring::authoring::{build, style, BuildParams, Resolution};
+        let truck = build(&style("sedan").unwrap(), &BuildParams { resolution: Resolution::Low, ..Default::default() }).unwrap().truck;
+        let sedan = ExplicitBeams::from_truck_raycast(&truck, None, glam::Vec3::ZERO, 0.0, glam::Vec3::ZERO, ExplicitBeamsSettings::default())
+            .unwrap()
+            .0;
+        let mut aero = sedan.clone();
+        aero.slides.push(engine_softbody::explicit_triggers::SlideNode {
+            node: 0,
+            spring: 1.0e4,
+            break_force: 1.0e9,
+            tolerance: 0.0,
+            segment: None,
+            broken_away: false,
+        });
+        let cap = engine_exec::explicit_plan::CouplingCapacity { bodies: 2, shapes: 4, planes: 16 };
+        let ring = |car: &ExplicitBeams| {
+            let mut specs = ExplicitBeamsGpu::compute_specs_for(std::slice::from_ref(car), Some(cap), false);
+            let split = ExplicitBeamsGpu::self_split_reachable(&specs);
+            ExplicitBeamsGpu::ahead_reachable(&mut specs, split);
+            (split, specs)
+        };
+        let deferred = |specs: &[crate::ComputeSpec], m: &str| specs.iter().find(|s| s.module == m).unwrap_or_else(|| panic!("no spec {m}")).deferred;
+        let (split, specs) = ring(&sedan);
+        assert!(!split, "the generated sedan runs the wide passes");
+        assert!(deferred(&specs, "explicit_beams_selfsplit_step_wide"));
+        assert!(!deferred(&specs, "explicit_beams_selfsplit_walk_wide") && !deferred(&specs, "explicit_beams_selfsplit_pairs_wide"));
+        let (split, specs) = ring(&aero);
+        assert!(split, "a car with a slide node runs the frame kernel");
+        assert!(!specs.iter().any(|s| s.module == engine_exec::explicit_plan::WIDE_PASSES[0]));
+        for m in ["explicit_beams_selfsplit_step_aero_wide", "explicit_beams_selfsplit_walk_aero_wide", "explicit_beams_selfsplit_pairs_aero_wide"] {
+            assert!(!deferred(&specs, m), "{m} compiled ahead");
         }
     }
 }
