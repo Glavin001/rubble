@@ -13,12 +13,15 @@ h1{font-size:24px;margin:0 0 6px;font-weight:650}h2{font-size:16px;margin:30px 0
 .group{margin-top:14px;border:1px solid var(--grid);border-radius:8px;background:#fff;overflow:hidden}
 .group h3{margin:0;padding:9px 14px;font-size:13.5px;font-weight:650;display:flex;gap:10px;align-items:center;border-bottom:1px solid var(--grid)}
 .chip{font-size:11.5px;font-weight:600;border-radius:10px;padding:1px 9px}
+
+.alert{border:1px solid #e8c9a0;background:#fdf3e3;color:#633806;border-radius:8px;padding:10px 14px;margin:0 0 14px;font-size:13.5px}
 .kept{background:#dff3ea;color:#085041}.finishing{background:#e9e6fb;color:#3a2d8f}.parked{background:#faeeda;color:#633806}.running{background:#e6f1fb;color:#0d366b}.closed{background:#f1efe8;color:#444441}
 .item{display:grid;grid-template-columns:44% 56%;gap:14px;padding:7px 14px;border-top:1px solid #f0efea;font-size:13px}
 .item:first-of-type{border-top:0}.item span{color:var(--ink2)}
 text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 </style></head><body><main>
 <h1 id="t"></h1><p class="verdict" id="v"></p>
+<div id="alert"></div>
 <div class="tiles" id="tiles"></div>
 <h2>Worst step per scene: main against this work</h2>
 <p class="sub" id="m"></p>
@@ -29,11 +32,16 @@ text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
  <span><i><svg width="26" height="14"><rect x="0" y="0" width="26" height="14" fill="#0ca30c" opacity=".12"/><line x1="25" y1="0" x2="25" y2="14" stroke="#0ca30c" stroke-width="2"/></svg></i>target: 8 ms or less</span>
 </div>
 <div id="chart"></div>
+<div id="ladder"></div>
+<h2>What each change buys, by scene (CUDA, percent faster)</h2>
+<p class="sub" id="gn"></p>
+<div id="gains"></div>
 <h2>What has been done, and where each change stands</h2>
 <div id="groups"></div>
 </main><script>
 const D=/*DATA*/null,S=D.summary,T=D.target_ms,$=i=>document.getElementById(i);
 $('t').textContent=S.title;$('v').textContent=S.verdict;$('m').textContent=S.measured;
+if(S.alert)$('alert').innerHTML=`<div class="alert"><b>${S.alert[0]}</b> ${S.alert[1]}</div>`;
 $('tiles').innerHTML=S.tiles.map(t=>`<div class="tile"><b>${t[0]}</b><span>${t[1]}</span></div>`).join('');
 // Dumbbell: one row a scene, x = worst step in ms.
 const W=916,L=250,R=250,rowH=44,y0=26,H=y0+S.rows.length*rowH+44,X0=L,X1=W-R,max=80,x=v=>X0+(X1-X0)*v/max;
@@ -52,6 +60,27 @@ S.rows.forEach((r,i)=>{const y=y0+i*rowH+rowH/2,a=hi(r.main),b=hi(r.now),same=Ma
  const d=range||same?'unchanged':`${Math.round((1-b/a)*100)} % lower`;
  s+=`<text x="${X1+16}" y="${y-3}" font-size="13" fill="#0b0b0b" font-weight="600">${lab}</text><text x="${X1+16}" y="${y+13}" font-size="12" fill="#52514e">${d} · ${range?f(lo(r.now)/T)+'–'+f(over):f(over)}× the target</text>`;});
 $('chart').innerHTML=s+'</svg>';
+// Short ladders of bars: one frame's cost step by step (magnitude: one hue; a dashed
+// outline is a step proven but not landed yet). Each ladder has its own scale.
+const lads=S.ladders||(S.ladder?[S.ladder]:[]);
+$('ladder').innerHTML=lads.map(Ld=>{const LW=916,LL=420,LR=120,lh=34,mx=Ld.max||6,lx=v=>LL+(LW-LL-LR)*v/mx;
+ let l=`<h2>${Ld.title}</h2>${Ld.note?`<p class="sub">${Ld.note}</p>`:''}<svg width="${LW}" height="${Ld.rows.length*lh+8}" role="img" aria-label="${Ld.title}">`;
+ Ld.rows.forEach((r,i)=>{const y=i*lh+4,done=r[2]!=='running';
+  l+=`<text x="${LL-12}" y="${y+18}" font-size="13" fill="#0b0b0b" text-anchor="end">${r[0]}</text>`+
+     `<rect x="${LL}" y="${y+4}" width="${lx(r[1])-LL}" height="20" rx="4" fill="${done?'#2a78d6':'#fff'}" stroke="#2a78d6" stroke-width="${done?0:2}" ${done?'':'stroke-dasharray="5 3"'}/>`+
+     `<text x="${lx(r[1])+8}" y="${y+19}" font-size="13" font-weight="600" fill="#0b0b0b">${r[1].toFixed(2)} ms</text>`;});
+ return l+'</svg>';}).join('');
+// What each change buys: per change a block of bars, percent faster on CUDA.
+if(S.gains){$('gn').textContent=S.gains_note;const GW=916,GL=300,GR=70,bh=24,gx=v=>GL+(GW-GL-GR)*v/100;
+ const chip={kept:'landed',finishing:'waiting on checks'};
+ $('gains').innerHTML=S.gains.map(g=>{const h=g.rows.length*bh+6;
+  let v=`<svg width="${GW}" height="${h}" role="img" aria-label="${g.title}">`;
+  [0,25,50,75,100].forEach(t=>{v+=`<line x1="${gx(t)}" y1="0" x2="${gx(t)}" y2="${h}" stroke="#e1e0d9"/>`;});
+  g.rows.forEach((r,i)=>{const y=i*bh+3;
+   v+=`<text x="${GL-12}" y="${y+14}" font-size="12.5" fill="#52514e" text-anchor="end">${r[0]}</text>`+
+      `<rect x="${GL}" y="${y+2}" width="${Math.max(2,gx(r[1])-GL)}" height="16" rx="4" fill="#2a78d6" ${g.status==='kept'?'':'opacity=".45"'}/>`+
+      `<text x="${gx(r[1])+8}" y="${y+14}" font-size="12.5" font-weight="600" fill="#0b0b0b">−${r[1].toFixed(1).replace(/\.0$/,'')} %</text>`;});
+  return `<div class="group" style="margin-top:10px"><h3><span class="chip ${g.status}">${chip[g.status]}</span>${g.title}</h3><div style="padding:8px 14px 6px">${v}</svg></div></div>`;}).join('');}
 const word={kept:'landed',finishing:'waiting on checks',parked:'your decision',running:'in progress',closed:'dropped'};
 $('groups').innerHTML=S.groups.map(g=>`<div class="group"><h3><span class="chip ${g.status}">${word[g.status]} · ${g.items.length}</span>${g.title}</h3>${g.items.map(it=>`<div class="item"><b style="font-weight:550">${it[0]}</b><span>${it[1]}</span></div>`).join('')}</div>`).join('');
 document.title='h='+document.querySelector('main').offsetHeight;

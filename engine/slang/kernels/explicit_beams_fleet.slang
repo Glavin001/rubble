@@ -28,6 +28,64 @@
 
 void flError(int code) { gAcc[vvCtl(VV_OVERFLOW)].max(code); }
 
+// --- The kept candidates on piles (explicit_plan::PERF_FLEET_KEEP_PILE; the host keeps the
+// switch in bit 28 of the word after beamOrder; engine/docs/measurements/fleet-tests-scale.md) ---
+// A build covers each vehicle's partners in the plan, FK_COVER (8) of them: past it the build
+// ends before its gather and the fleet stays on today's front (a pile of 20 or 32 cars, where
+// most cars have 9 to 19 partners, never keeps a list: vehicle-perf-first-principles.md §8.56).
+// With the switch a build covers up to the partners' room (vvRoom: every other vehicle of a fleet
+// of at most 33), its covered partners in a region of their own after the levels' (fkCoverAt),
+// and its candidate run takes the fleet's room as the front's own does (vvRoomCp, in place of
+// VV_PART times the contact points; its sorted copy and ranks at the same offsets as the front's,
+// fkRunRoom). A covered partner is a covered partner whatever their number: the bound, the
+// build's boxes and the tests are the kept list's own, so the pairs tested are today's and the
+// results the same bit for bit; which passes reuse a list is a choice of path.
+// Each cover belongs to the build that wrote it. The region's first word holds the epoch of the
+// pile build that wrote its covers (FK_EPOCH then): a list built otherwise (the switch off for a
+// while) leaves it behind, and a pass with the switch whose region is not the list's builds
+// (fkPileStale; its stale waits cleared, a choice of path); a pile build zeroes the counts of the
+// cover without the switch, so a pass without it after builds too.
+static const uint FK_COVER_PILE = 32u; // explicit_plan::VV_ROOM_MAX
+// (Bit 22: explicit_plan/carried.rs, the word's table. PERF2_FLEET_HOIST (bit 26) covers the same way.)
+bool fkPile() { return (gP.beamOrderPad0 & 0x04400000u) != 0u; }
+uint fkCoverMost() { return fkPile() ? min(vvRoom(), FK_COVER_PILE) : FK_COVER; }
+// (explicit_plan::fleet_pile_words: after the levels' words, flLvAt's.)
+uint fkPileBase() { return fkCtl(FL_CTL) + 3u * gP.vehicles + 1u + 2u * (LV_MAX + 3u); }
+bool fkPileStale() { return gNext[fkPileBase()] != gNext[fkCtl(FK_EPOCH)]; }
+uint fkCoverAt(uint v, uint i)
+{
+    if (fkPile()) return fkPileBase() + 1u + v * (vvRoom() + 1u) + i;
+    return fkCover(v, i);
+}
+uint fkRunRoom() { return fkPile() ? vvRoomCp() : VV_PART * vvTotalCp(); }
+// A pile's build (every lane; uniform): each owner's room in the build's candidate run, its
+// covered partners' contact points (fkOffered's, over the pile's cover), and their prefix
+// (fkRun's row, as flPrefix(FK_ROW_RUN, FK_W_RUN) writes it), by lane 0 in vehicle order.
+void fkPileRun(uint lane)
+{
+    sync();
+    if (lane == 0u)
+    {
+        uint run = 0u;
+        uint most = fkCoverMost();
+        for (uint v = 0u, vStop = EB_END(1041, v, gP.vehicles, 1u); v < vStop; v++)
+        {
+            gNext[fkRun(v)] = run;
+            uint at = fkCoverAt(v, 0u);
+            // (PERF_FLEET_HOIST: the owners built this pass alone have a room; fkPoint's points
+            // past an owner's room are not its candidates.)
+            uint n = fhOn() && !fhRebuilt(v) ? 0u : min(gNext[at], most);
+            for (uint j = 0u; j < FK_COVER_PILE; j++)
+            {
+                if (j >= n) break;
+                run += vvCpCount(gNext[at + 1u + j] & ~FK_NEAR);
+            }
+        }
+        gNext[fkRun(gP.vehicles)] = run;
+    }
+    sync();
+}
+
 // --- The candidates kept across substeps (PERF_FLEET_KEEP; contact-groups-design.md
 // §8.10) ---
 // Each substep the front gathers every partner's contact points, grids and sorts them and
@@ -509,9 +567,12 @@ void flOwnerEnd(uint v)
     gNext[flVehAt(2u, v)] = hits;
     gNext[flVehAt(3u, v)] = uint(gAcc[own + FL_LISTED].load());
     gNext[flVehAt(4u, v)] = uint(gAcc[own + FL_CANDS].load());
+    // (PERF_FLEET_HOIST's invariant check: today's listed pairs, the walk's box test passed.)
+    if (fhCheckOn() && fkMode() == FK_OFF) gAcc[fhCheckAt(0u)].add(int(gAcc[own + FL_PAIRS].load()));
     for (uint w = 0u; w < FL_OWN; w++) gAcc[own + w].store(0);
 }
 
 #include "explicit_beams_fleet_state.slang"
 #include "explicit_beams_fleet_keep.slang"
+#include "explicit_beams_fleet_hoist.slang"
 #include "explicit_beams_fleet_plan.slang"

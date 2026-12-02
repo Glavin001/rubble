@@ -1,6 +1,6 @@
 //! The perf flags' bit layout: a compile-time check that no two `PERF_*` switches share a
 //! bit (the switches kept in the word after the beam order are `carried.rs`'s table); the
-//! switches a host starts with ([`perf_flags_default`], [`wide_list_default`]).
+//! switches a host starts with ([`perf_flags_default`], [`perf_flags2_default`], [`wide_list_default`]).
 
 #[allow(clippy::wildcard_imports)]
 use super::*;
@@ -71,6 +71,23 @@ pub fn perf_flags_default() -> u32 {
     )
 }
 
+/// The callers' second word a host starts with: [`PERF2_FLEET_HOIST`] (hoisted-detection.md §8.2: every
+/// CUDA matrix row bit for bit with its invariant check, -10 % on the 20-car derby and mountain, no row
+/// slower past the gate's noise; the GPU suites pass with it). `RUBBLE_PERF_FLAGS2=<mask>` replaces it
+/// (0: none); `RUBBLE_FLEET_HOIST=0` turns the hoist off (the opt-out), `=1` on; `RUBBLE_FLEET_KEEP_PILE=1`
+/// adds the kept candidates on piles.
+pub fn perf_flags2_default() -> u32 {
+    let var = |k: &str| std::env::var(k).ok();
+    let base = var("RUBBLE_PERF_FLAGS2").and_then(|v| v.parse::<u32>().ok()).unwrap_or(PERF2_FLEET_HOIST);
+    let hoist = match var("RUBBLE_FLEET_HOIST").as_deref() {
+        Some("0") => 0,
+        Some("1") => PERF2_FLEET_HOIST,
+        _ => base & PERF2_FLEET_HOIST,
+    };
+    let pile = if var("RUBBLE_FLEET_KEEP_PILE").as_deref() == Some("1") { PERF2_FLEET_KEEP_PILE } else { 0 };
+    (base & PERF2_ALL & !PERF2_FLEET_HOIST) | hoist | pile
+}
+
 /// [`schedule::Switches::wide_list`]'s default on every host: on (car-step-floor.md §8: the
 /// same results bit for bit, -11 % at 8 and -23 % at 20 parked sedans on the Mac, the CUDA
 /// matrix's wall, bricks and rocks rows 41-51 % faster; the coupled rows' CUDA mismatch was
@@ -78,6 +95,26 @@ pub fn perf_flags_default() -> u32 {
 /// `RUBBLE_WIDE_LIST=0` off.
 pub fn wide_list_default() -> bool {
     std::env::var("RUBBLE_WIDE_LIST").as_deref() != Ok("0")
+}
+
+/// [`schedule::Switches::wide_fused`]'s default on every host: on, as the vehicle lab's
+/// (car-step-floor.md §8.4: bit for bit on the CUDA matrix; [`schedule::Switches::wide_fused_on`]
+/// still leaves it out while wheels see bodies or with surface contact); `RUBBLE_WIDE_FUSED=0` off.
+pub fn wide_fused_default() -> bool {
+    std::env::var("RUBBLE_WIDE_FUSED").as_deref() != Ok("0")
+}
+
+/// [`schedule::Switches::self_split`]'s default on every host: OFF again for now
+/// (`RUBBLE_SELF_SPLIT=1` on; the vehicle lab turns it on itself). It is lossless and far
+/// faster for cars in contact (car-step-floor.md §8.4: bit for bit on the CUDA matrix, the
+/// 8-car pile 445 -> 21.9 ms against the unsplit default), and was on by default for one
+/// commit (f1d300e01). Turned back off because the first Chrome runs of the ring page on
+/// that commit lost the GPU device in 2 of 4 runs, with `explicit_beams_selfsplit_step_wide`
+/// created synchronously after the first step: creating a large pipeline synchronously
+/// mid-run is what Chrome's GPU watchdog kills. On again once a browser host can never do
+/// that (the split modules compiled ahead or the frames kept off them until they are ready).
+pub fn self_split_default() -> bool {
+    std::env::var("RUBBLE_SELF_SPLIT").as_deref() == Ok("1")
 }
 
 #[cfg(test)]

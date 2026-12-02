@@ -7,7 +7,7 @@ use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitBeamsSettings, Jbea
 use engine_softbody::explicit_drive::DriveInput;
 use rubble::brick_ring_drive::{brick_ring_drive, car_starts, ring_coupling, RingSpec};
 use rubble::showcase_scene::jbeam_vehicle_on;
-use rubble::GpuContext;
+use rubble::{GpuContext, MoveReports};
 use wasm_bindgen::prelude::*;
 
 fn num(v: &serde_json::Value, k: &str, d: f64) -> f64 {
@@ -68,7 +68,9 @@ impl WebWorld {
     /// pc } | { truck }] (car k is `vehicles[k % len]`, on raycast wheels), count (1 or 2),
     /// speed (m/s at spawn), runUp (m from the wall), ring: { scale, radius, courses, tier,
     /// rows, density }, sleep (default true), shapes (coupling room per car), gpuTiming ('off' | 'step' |
-    /// 'phases'), drag (default true) }`. No vehicles: the ring alone.
+    /// 'phases'), drag (default true), bricksReportMoves (default true: frames carry the bricks'
+    /// moves; false for a page that draws from the GPU's bodies and never reads them, which
+    /// saves the host a report per awake brick a step) }`. No vehicles: the ring alone.
     #[wasm_bindgen(js_name = createBrickRingDrive)]
     pub async fn create_brick_ring_drive(spec: JsValue, progress: Option<js_sys::Function>) -> Result<WebWorld, JsValue> {
         let spec: serde_json::Value = serde_wasm_bindgen::from_value(spec).map_err(err)?;
@@ -151,8 +153,16 @@ impl WebWorld {
             let mut specs =
                 engine_webgpu::ExplicitBeamsGpu::compute_specs_for(&fleet, Some(coupling.capacity), coupling.bit_exact);
             if warmup {
-                // (The World's vehicles run without self-collision split here: nothing sets
-                // it, and its default is off without `RUBBLE_SELF_SPLIT=1`.)
+                // (The self split's modules stay deferred here, though the ring's cars do
+                // take the split: a World car runs with the rigid coupling on, which turns
+                // its wide passes off (`set_coupling_on`), so every frame is the per-vehicle
+                // frame kernel, and with the self split on (and no vehicle contact, no
+                // surface contact) that frame becomes the self-split frame (step, walk,
+                // pairs) once those three modules are compiled. Until then the frames stay
+                // on the frame kernel (`pipeline_ready`, the same results bit for bit), so
+                // nothing is created cold mid-run, and the load does not wait for the step
+                // module (about 30 s cold) for a path a lone car gains little from:
+                // explicit_frame 4.45 ms split against 3.9-4.8 unsplit on the ring.)
                 engine_webgpu::ExplicitBeamsGpu::ahead_reachable(&mut specs, false);
             }
             crate::warm_pipelines(&device, &specs, hear.clone()).await.map_err(err)?;
@@ -188,6 +198,11 @@ impl WebWorld {
         if spec.get("wideList").and_then(|x| x.as_bool()) == Some(false) {
             if let Some(x) = world.explicit_vehicles_mut() {
                 x.set_wide_list(false);
+            }
+        }
+        if !spec.get("bricksReportMoves").and_then(|x| x.as_bool()).unwrap_or(true) {
+            for id in &s.brick_ids {
+                res(world.set_body_move_reports(*id, MoveReports::None))?;
             }
         }
         Ok(WebWorld::of(world))

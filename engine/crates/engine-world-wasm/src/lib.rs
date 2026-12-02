@@ -409,6 +409,7 @@ pub(crate) async fn warm_pipelines(
         // Paths that only save time wait for their deferred kernels' compiles
         // (engine_webgpu::pipeline_ready): marked below as each one finishes.
         engine_webgpu::set_pipeline_gate(true);
+        engine_webgpu::register_pipeline_specs(specs);
         RUNNING.store(false, std::sync::atomic::Ordering::Relaxed);
         let names = kernel_names(specs);
         hear(format!(
@@ -678,6 +679,7 @@ impl WebWorld {
         }
         res(self.world.step())?;
         RUNNING.store(true, std::sync::atomic::Ordering::Relaxed);
+        engine_webgpu::mark_first_step();
         Ok(true)
     }
 
@@ -834,6 +836,18 @@ impl WebWorld {
     pub fn set_solver(&mut self, params: JsValue) -> Result<(), JsValue> {
         let p = defs::solver(params, self.world.solver())?;
         self.world.set_solver(p);
+        Ok(())
+    }
+
+    /// A rigid step path switch, from the next step on (the native `ENGINE_*` switches;
+    /// `docs/measurements/rigid-awake-cost.md`): `gate` = `quiet` or `all`
+    /// (`EngineFeatures::gate_quiet_rounds`: same results).
+    #[wasm_bindgen(js_name = setRigidSwitch)]
+    pub fn set_rigid_switch(&mut self, name: &str, value: &str) -> Result<(), JsValue> {
+        match name {
+            "gate" => self.world.sim_mut().set_gate_quiet_rounds(value == "quiet"),
+            _ => return Err(err(format!("setRigidSwitch: unknown switch {name}"))),
+        }
         Ok(())
     }
 

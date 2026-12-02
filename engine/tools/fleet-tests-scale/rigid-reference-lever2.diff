@@ -1,0 +1,457 @@
+diff --git a/engine/crates/engine-exec/src/explicit_plan.rs b/engine/crates/engine-exec/src/explicit_plan.rs
+index 1cbcab687..fdfe7eb8e 100644
+--- a/engine/crates/engine-exec/src/explicit_plan.rs
++++ b/engine/crates/engine-exec/src/explicit_plan.rs
+@@ -803,7 +803,7 @@ pub const VV_SPLIT_SLOTS: usize = 9;
+ /// fleet-wide contact front's 128, 144 and 176; self-collision split's awake vehicles
+ /// without vehicle contact at 160, written by vehicle sleep's awake list, which rewrites
+ /// the plan's arguments every frame from the plan's values kept at words 3, 7 and 11.)
+-pub const ARGS_BYTES: u64 = 192;
++pub const ARGS_BYTES: u64 = 208;
+ /// The surface contact's pair path (`explicit_beams_surface.slang` `SURF_PAIR_CAP`,
+ /// `SURF_HIT_CAP`, `SURF_HIT_WORDS`): the pairs a vehicle lists per step before it takes
+ /// the per-element loops instead (a word each), and the hits it keeps for the apply
+@@ -2742,7 +2742,7 @@ impl ExplicitUpload {
+         ];
+         let mut words: [u32; PARAM_WORDS] = std::array::from_fn(|i| words.get(i).copied().unwrap_or(0));
+         let flags = edge::contact_flags(perf_flags_default(), any_edge, any_offset);
+-        (words[W_PERF_FLAGS], words[W_BEAM_ORDER + 1]) = (flags & !PERF_PAD_FLAGS, (flags & PERF_PAD_FLAGS) << 1);
++        (words[W_PERF_FLAGS], words[W_BEAM_ORDER + 1]) = (flags & !PERF_PAD_FLAGS, keep_pile::pad_of(flags));
+         words[W_VV_SCRATCH] = vv_scratch;
+         words[W_VV_SCRATCH_OFF] = vv_scratch_off;
+         words[W_VV_TRI_PAIRS] = vv_tri_pairs;
+@@ -3111,16 +3111,16 @@ impl FramePlanner {
+         let flags = edge::contact_flags(flags, self.words[W_EDGE] != 0, self.words[W_OFFSET] != 0);
+         // (PERF_KEEP_TRACK_REST is the host's to set, frame by frame.)
+         self.words[W_PERF_FLAGS] = flags & !(PERF_KEEP_TRACK_REST | PERF_PAD_FLAGS);
+-        self.words[W_BEAM_ORDER + 1] = (self.words[W_BEAM_ORDER + 1] & !(PERF_PAD_FLAGS << 1)) | (flags & PERF_PAD_FLAGS) << 1;
++        self.words[W_BEAM_ORDER + 1] = (self.words[W_BEAM_ORDER + 1] & !keep_pile::PAD_MASK) | keep_pile::pad_of(flags);
+     }
+ 
+     pub fn perf_flags(&self) -> u32 {
+         let once_offsets = if self.levels_once_offsets { PERF_LEVELS_ONCE_OFFSETS } else { 0 };
+-        self.words[W_PERF_FLAGS] | (self.words[W_BEAM_ORDER + 1] >> 1 & PERF_PAD_FLAGS) | once_offsets
++        self.words[W_PERF_FLAGS] | keep_pile::flags_of_pad(self.words[W_BEAM_ORDER + 1]) | once_offsets
+     }
+ 
+     pub fn set_ablation2(&mut self, mask: u32) {
+-        self.words[W_BEAM_ORDER + 1] = mask | (self.words[W_BEAM_ORDER + 1] & PERF_PAD_FLAGS << 1);
++        self.words[W_BEAM_ORDER + 1] = mask | (self.words[W_BEAM_ORDER + 1] & keep_pile::PAD_MASK);
+     }
+ 
+     /// The parameters for a frame of `steps` steps, from byte 0 of binding 0: copy k
+diff --git a/engine/crates/engine-exec/src/explicit_plan/keep_pile.rs b/engine/crates/engine-exec/src/explicit_plan/keep_pile.rs
+index a9bc59878..5fac3dd82 100644
+--- a/engine/crates/engine-exec/src/explicit_plan/keep_pile.rs
++++ b/engine/crates/engine-exec/src/explicit_plan/keep_pile.rs
+@@ -4,8 +4,8 @@
+ #[allow(unused_imports)] // (FLEET_KEEP_COVER, PERF_FLEET_KEEP, VV_PART, VV_ROOM_MAX: for the docs)
+ use super::{vv_room, FramePlanner, FLEET_KEEP_COVER, PERF_FLEET_KEEP, PERF_FLEET_WALK_BOX, VV_PART, VV_ROOM_MAX};
+ 
+-/// For [`FramePlanner::set_perf_flags`]'s callers; kept as bit 31 of the word after the beam order (as
+-/// [`PERF_FLEET_WALK_BOX`]): with [`PERF_FLEET_KEEP`], a build of the kept candidates covers every partner the
++/// For [`FramePlanner::set_perf_flags`]'s callers; kept as bit 28 of the word after the beam order
++/// ([`PERF_PAD_FLAGS`]): with [`PERF_FLEET_KEEP`], a build of the kept candidates covers every partner the
+ /// plan gives a vehicle, up to the partners' room ([`vv_room`]: every other vehicle of a fleet of at most
+ /// [`VV_ROOM_MAX`] + 1), in place of [`FLEET_KEEP_COVER`] (8), so a pile where a car has more than eight
+ /// partners keeps its list (the build's partners in a region of their own after the levels',
+@@ -16,9 +16,22 @@ use super::{vv_room, FramePlanner, FLEET_KEEP_COVER, PERF_FLEET_KEEP, PERF_FLEET
+ /// perf=1073741824` or `keeppile`.
+ pub const PERF_FLEET_KEEP_PILE: u32 = 1073741824;
+ 
+-/// The switches kept in the word after the beam order, one bit up, not in the perf word (whose bits the
+-/// split copies use up).
++/// The switches kept in the word after the beam order, not in the perf word (whose bits the split
++/// copies use up): [`PERF_FLEET_WALK_BOX`] one bit up (bit 30 there), [`PERF_FLEET_KEEP_PILE`] two bits
++/// down (bit 28 there). That word's bits 0..13 are the second ablation mask (`EB_A2`), its bit 31 the
++/// tests' "levels for any size for the small groups too" (`fleet_contact_gpu`), its bit 29
++/// `PERF_SELF_BY_TRIANGLE` on another branch.
+ pub const PERF_PAD_FLAGS: u32 = PERF_FLEET_WALK_BOX | PERF_FLEET_KEEP_PILE;
++/// The word after the beam order's bits of [`PERF_PAD_FLAGS`].
++pub const PAD_MASK: u32 = PERF_FLEET_WALK_BOX << 1 | PERF_FLEET_KEEP_PILE >> 2;
++/// `flags`' [`PERF_PAD_FLAGS`] as the word after the beam order holds them.
++pub const fn pad_of(flags: u32) -> u32 {
++    (flags & PERF_FLEET_WALK_BOX) << 1 | (flags & PERF_FLEET_KEEP_PILE) >> 2
++}
++/// The [`PERF_PAD_FLAGS`] the word after the beam order `pad` holds.
++pub const fn flags_of_pad(pad: u32) -> u32 {
++    (pad >> 1) & PERF_FLEET_WALK_BOX | (pad << 2) & PERF_FLEET_KEEP_PILE
++}
+ 
+ /// [`PERF_FLEET_KEEP_PILE`] from the environment (`RUBBLE_FLEET_KEEP_PILE=1`) for the default flags.
+ pub(super) fn keep_pile_env() -> u32 {
+@@ -31,11 +44,15 @@ pub(super) fn keep_pile_env() -> u32 {
+ 
+ /// Words of the fleet's gNext region after the levels' ([`PERF_FLEET_KEEP_PILE`], the kernel's fkCoverAt):
+ /// the epoch of the pile build that wrote it, then per vehicle a build's covered partners, a count and
+-/// [`vv_room`] entries. (At the region's end: a state
+-/// saved before them reads zeros there, a stale epoch, so its first pass with the switch builds.)
++/// [`vv_room`] entries, then per vehicle [`FLEET_RIGID_WORDS`] of the rigid reference
++/// (explicit_beams_fleet_track.slang fkRig). (At the region's end: a state saved before them reads
++/// zeros there, a stale epoch, so its first pass with the switch builds.)
+ pub const fn fleet_pile_words(nv: usize) -> usize {
+-    1 + nv * (vv_room(nv) + 1)
++    1 + nv * (vv_room(nv) + 1) + nv * FLEET_RIGID_WORDS
+ }
++/// The kernel's FK_RIG: per vehicle its rotation of the pass, the last fit's, the centre, the
++/// build's box and a spare word.
++pub const FLEET_RIGID_WORDS: usize = 16;
+ 
+ impl FramePlanner {
+     /// [`PERF_FLEET_KEEP_PILE`] on or off, the other switches kept.
+diff --git a/engine/crates/engine-exec/src/explicit_plan/portable.rs b/engine/crates/engine-exec/src/explicit_plan/portable.rs
+index 1654b55cd..2d3ccb33a 100644
+--- a/engine/crates/engine-exec/src/explicit_plan/portable.rs
++++ b/engine/crates/engine-exec/src/explicit_plan/portable.rs
+@@ -112,6 +112,11 @@ impl Portable {
+ /// [`super::fleet_pile_words`]): gNext padded with zeros to the region's end (a stale epoch
+ /// there: a pass with the switch builds).
+ pub fn pad_fleet_next(layout: &ExplicitLayout, bindings: &mut [Vec<u8>]) {
++    // (And the plan's arguments, grown by the levels' substeps' slot: super::ARGS_BYTES.)
++    let args = &mut bindings[super::BIND_ARGS as usize];
++    if args.len() < super::ARGS_BYTES as usize {
++        args.resize(super::ARGS_BYTES as usize, 0);
++    }
+     let at = layout.words[super::W_VV_FLEET_NEXT] as usize;
+     if at != 0 {
+         let end = 4 * (at + super::fleet_next_words(layout.spans.len(), layout.words[49] as usize, layout.total[2] as usize));
+diff --git a/engine/crates/engine-exec/src/explicit_plan/schedule.rs b/engine/crates/engine-exec/src/explicit_plan/schedule.rs
+index 924635a36..7ac9809c9 100644
+--- a/engine/crates/engine-exec/src/explicit_plan/schedule.rs
++++ b/engine/crates/engine-exec/src/explicit_plan/schedule.rs
+@@ -32,6 +32,10 @@ pub const SPLIT_ALL_ARGS: u64 = 112;
+ /// Self-collision split without vehicle contact, vehicle sleep listed: the awake
+ /// vehicles' steps (the awake list's words 40..42, `explicit_beams_sleep.slang`).
+ pub const SELF_AWAKE_ARGS: u64 = 160;
++/// With [`super::PERF_FLEET_KEEP_PILE`]: the groups' levels of a substep before a frame's last (words 48..50,
++/// the kernel's vvArgs): the groups, none when no group has two members (a group of one's levels then do
++/// nothing until its frame's end, which the last substep's levels run from [`SPLIT_GROUP_ARGS`]).
++pub const SPLIT_LEVELS_ARGS: u64 = 192;
+ /// The kernel's step-word phases (`explicit_beams_split.slang`): the triangle tests in
+ /// their own dispatches, the levels (and the tests' pairs) after them.
+ pub const SPLIT_TESTS: u32 = 0x2000_0000;
+@@ -914,7 +918,11 @@ pub fn group_split_ops(planner: &FramePlanner, sw: &Switches, kind: &FrameKind,
+                 planner.words[super::W_OFFSET] == 0 || !apart || planner.levels_once_offsets,
+                 "explicit beams: the levels-once module with contact offsets without PERF_LEVELS_ONCE_OFFSETS"
+             );
+-            out.push(GroupOp::Group { copy: cl, tests: false, args: SPLIT_GROUP_ARGS, part: 4, entry: pick(GroupEntry::LevelsOnce) });
++            // (PERF_FLEET_KEEP_PILE, not on a wide frame, whose gate sizes these: a substep's levels
++            // before the last from SPLIT_LEVELS_ARGS, none without a group of two.)
++            let pile = planner.perf_flags() & super::PERF_FLEET_KEEP_PILE != 0 && !kind.vv_wide && s + 1 < steps;
++            let args = if pile { SPLIT_LEVELS_ARGS } else { SPLIT_GROUP_ARGS };
++            out.push(GroupOp::Group { copy: cl, tests: false, args, part: 4, entry: pick(GroupEntry::LevelsOnce) });
+             // The levels across the GPU (explicit_beams_fleet_levels.slang): the plan (one
+             // workgroup when a group exists), the snapshot, each slot's application and
+             // residual phases (a thread a hit of that level), then the end (a workgroup a
+diff --git a/engine/slang/kernels/explicit_beams_fleet.slang b/engine/slang/kernels/explicit_beams_fleet.slang
+index 053544a7e..3d2684712 100644
+--- a/engine/slang/kernels/explicit_beams_fleet.slang
++++ b/engine/slang/kernels/explicit_beams_fleet.slang
+@@ -29,7 +29,7 @@
+ void flError(int code) { gAcc[vvCtl(VV_OVERFLOW)].max(code); }
+ 
+ // --- The kept candidates on piles (explicit_plan::PERF_FLEET_KEEP_PILE; the host keeps the
+-// switch in bit 31 of the word after beamOrder; engine/docs/measurements/fleet-tests-scale.md) ---
++// switch in bit 28 of the word after beamOrder; engine/docs/measurements/fleet-tests-scale.md) ---
+ // A build covers each vehicle's partners in the plan, FK_COVER (8) of them: past it the build
+ // ends before its gather and the fleet stays on today's front (a pile of 20 or 32 cars, where
+ // most cars have 9 to 19 partners, never keeps a list: vehicle-perf-first-principles.md §8.56).
+@@ -46,10 +46,8 @@ void flError(int code) { gAcc[vvCtl(VV_OVERFLOW)].max(code); }
+ // (fkPileStale; its stale waits cleared, a choice of path); a pile build zeroes the counts of the
+ // cover without the switch, so a pass without it after builds too.
+ static const uint FK_COVER_PILE = 32u; // explicit_plan::VV_ROOM_MAX
+-bool fkPile() { return (gP.beamOrderPad0 & 0x80000000u) != 0u; }
++// (fkPile, fkPileBase: explicit_beams_fleet_track.slang, with the rigid reference's words.)
+ uint fkCoverMost() { return fkPile() ? min(vvRoom(), FK_COVER_PILE) : FK_COVER; }
+-// (explicit_plan::fleet_pile_words: after the levels' words, flLvAt's.)
+-uint fkPileBase() { return fkCtl(FL_CTL) + 3u * gP.vehicles + 1u + 2u * (LV_MAX + 3u); }
+ bool fkPileStale() { return gNext[fkPileBase()] != gNext[fkCtl(FK_EPOCH)]; }
+ uint fkCoverAt(uint v, uint i)
+ {
+diff --git a/engine/slang/kernels/explicit_beams_fleet_keep.slang b/engine/slang/kernels/explicit_beams_fleet_keep.slang
+index 58074db68..ccb656ece 100644
+--- a/engine/slang/kernels/explicit_beams_fleet_keep.slang
++++ b/engine/slang/kernels/explicit_beams_fleet_keep.slang
+@@ -14,7 +14,7 @@ uint fkSampled(uint v)
+ float4 fkRefNow(uint n, uint v)
+ {
+     float3 w = gNodes[n * 3u + 1u].xyz;
+-    float3 dv = w * STEP - fkReference(v);
++    float3 dv = w * STEP - (fkReference(v) + fkRotAt(v, gNodes[n * 3u].xyz));
+     bool calm = dot(dv, dv) <= (FK_WILD_SPEED * STEP) * (FK_WILD_SPEED * STEP) && dot(w, w) * (STEP * STEP) <= 0.25 * FK_CALM * FK_CALM;
+     uint heat = asuint(gBeams[fkRef(n)].w) >> 1u;
+     if (heat > (gNext[fkCtl(FK_PASS)] >> 8u)) calm = false;
+@@ -131,6 +131,46 @@ uint fkVehicleCheck(uint v)
+     if (fkBits(asfloat(dc) + asfloat(tc)) > asuint(FK_CALM)) return 2u;
+     return fkBits(asfloat(max(dc, dw)) + asfloat(max(tc, tw))) > asuint(FK_WILD) ? 1u : 0u;
+ }
++// Two cars' bound with the rigid reference (PERF_FLEET_KEEP_PILE), in World coordinates at the
++// build (a record r of car v is at r + v's origin then; its field's centre C_v = c_v + that
++// origin). A point p of vb against a node n of owner va's triangle: the vector p − n has changed
++// since the build by f_b(X_p) − f_a(X_n) plus the two nodes' own deviations (their bounds, held
++// apart), and f_b(X_p) − f_a(X_n) = G(X_p) + ω_a × (X_p − X_n) with G = f_b − f_a, affine. X_p is in
++// vb's box at the build and X_n in va's (every node is in its own car's box), so |G(X_p)| is at
++// most its largest value at that box's corners (|G| is convex) and |X_p − X_n| at most the
++// diagonal of the two boxes' union; the same with the roles swapped. `c`: t_b − t_a with the
++// origins' terms as fkPairCheck rounds them; `room` its rounding allowance, to which the terms
++// here add 2·10⁻⁶ of their coordinates (a few operations each, each within half a unit in the
++// last place). Past a rotation of 0.25 rad since the build: a build (its bound is not taken).
++float fkRigBetween(uint va, uint vb, float3 c, float room)
++{
++    float3 oa = asfloat(uint3(gNext[fkOrigin(va)], gNext[fkOrigin(va) + 1u], gNext[fkOrigin(va) + 2u]));
++    float3 ob = asfloat(uint3(gNext[fkOrigin(vb)], gNext[fkOrigin(vb) + 1u], gNext[fkOrigin(vb) + 2u]));
++    float3 wa = fkRigAt(va, 0u);
++    float3 wb = fkRigAt(vb, 0u);
++    float3 ca = fkRigAt(va, 6u) + oa;
++    float3 cb = fkRigAt(vb, 6u) + ob;
++    float3 alo = fkRigAt(va, 9u);
++    float3 ahi = fkRigAt(va, 12u);
++    float3 blo = fkRigAt(vb, 9u);
++    float3 bhi = fkRigAt(vb, 12u);
++    float turn = max(length(wa), length(wb));
++    if (!(turn <= 0.25)) return 1.0e30;
++    float most = 0.0;
++    for (uint k = 0u; k < 16u; k++)
++    {
++        uint q = k & 7u;
++        float3 lo = k < 8u ? blo : alo;
++        float3 hi = k < 8u ? bhi : ahi;
++        float3 x = float3((q & 1u) != 0u ? hi.x : lo.x, (q & 2u) != 0u ? hi.y : lo.y, (q & 4u) != 0u ? hi.z : lo.z);
++        float3 g = c + (cross(wb, x - cb) - cross(wa, x - ca));
++        most = max(most, length(g));
++    }
++    float3 u = max(ahi, bhi) - min(alo, blo);
++    float3 m3 = max(max(max(abs(alo), abs(ahi)), max(abs(blo), abs(bhi))), max(abs(ca), abs(cb)));
++    float between = most + turn * length(u) + room + 2.0e-6 * max(m3.x, max(m3.y, m3.z));
++    return between < 1.0e30 ? between : 1.0e30;
++}
+ // Pair p of the plan this pass: 0 the kept list holds every pair today's walk would list
+ // for it (or its vehicles are not partners this pass); it may not, a build: 1, 2 its
+ // nodes having moved (fkVehicleCheck), 3 its vehicles' first nodes having, 4 the build
+@@ -167,6 +207,8 @@ uint fkPairCheck(uint p)
+     // (The rounding: the tests' few operations on these coordinates, each within half a
+     // unit in the last place, 6e-8 of them; 2 mm and thirty times that.)
+     float between = sqrt(dot(c, c)) + 0.002 + 2.0e-6 * max(m3.x, max(m3.y, m3.z));
++    // (The rigid reference, PERF_FLEET_KEEP_PILE: fkRigBetween.)
++    if (fkPile()) between = fkRigBetween(va, vb, c, between - sqrt(dot(c, c)));
+     uint bb = asuint(between);
+     if (bb >= 0x7F800000u) return 5u;
+     // (Measurement: the largest of the pass.)
+@@ -174,6 +216,59 @@ uint fkPairCheck(uint p)
+     return bb > asuint(limit) ? 3u : code;
+ }
+ 
++// Vehicle v's rigid reference for the next pass (fkDecide's lane; PERF_FLEET_KEEP_PILE): the
++// rotation ω that best carries its sampled nodes' records r onto their motions m since the build
++// (about their centre c and mean motion t: J ω = Σ (r − c) × (m − t) / n, J = tr(S) I − S, S the
++// records' covariance), predicted a pass ahead as the translation is (at a build: the change
++// over the last pass alone, the fit's ω kept as 0); the sums zeroed. Without sums (a pass not
++// tracked) ω is 0 and c kept. At a build, the car's box of the build (flOwnerPlan's, this pass's).
++// A choice of reference: sound whatever it is.
++void fkRigFit(uint v, float n, float3 t, bool build)
++{
++    float s[12];
++    for (uint k = 0u; k < 12u; k++)
++    {
++        s[k] = float(gAcc[fkRigSum(v, k)].load());
++        gAcc[fkRigSum(v, k)].store(0);
++    }
++    float3 omega = float3(0.0, 0.0, 0.0);
++    if (s[0] != 0.0 || s[1] != 0.0 || s[2] != 0.0)
++    {
++        float3 c = float3(s[0], s[1], s[2]) / (1024.0 * n);
++        float3 d = float3(s[3], s[4], s[5]) / (256.0 * n) - c * c;
++        float3 o = float3(s[6], s[7], s[8]) / (256.0 * n) - float3(c.x * c.y, c.x * c.z, c.y * c.z);
++        float3 rm = float3(s[9], s[10], s[11]) / (1024.0 * n) - cross(c, t);
++        float tr = d.x + d.y + d.z;
++        float3 j0 = float3(tr - d.x, -o.x, -o.y);
++        float3 j1 = float3(-o.x, tr - d.y, -o.z);
++        float3 j2 = float3(-o.y, -o.z, tr - d.z);
++        float3 a0 = cross(j1, j2);
++        float det = dot(j0, a0);
++        if (abs(det) > 1.0e-9) omega = (a0 * rm.x + cross(j2, j0) * rm.y + cross(j0, j1) * rm.z) / det;
++        uint3 cb = asuint(c);
++        for (uint k = 0u; k < 3u; k++) gNext[fkRig(v, 6u + k)] = cb[k];
++    }
++    if (!all(abs(omega) < 1.0)) omega = float3(0.0, 0.0, 0.0);
++    float3 prev = fkRigAt(v, 3u);
++    float3 next = build ? omega - prev : omega + (omega - prev);
++    uint3 nb = asuint(next);
++    uint3 pb = asuint(build ? float3(0.0, 0.0, 0.0) : omega);
++    for (uint k = 0u; k < 3u; k++)
++    {
++        gNext[fkRig(v, k)] = nb[k];
++        gNext[fkRig(v, 3u + k)] = pb[k];
++    }
++    if (build)
++    {
++        uint3 lo = asuint(gBeams[flBoxAt(v)].xyz);
++        uint3 hi = asuint(gBeams[flBoxAt(v) + 1u].xyz);
++        for (uint k = 0u; k < 3u; k++)
++        {
++            gNext[fkRig(v, 9u + k)] = lo[k];
++            gNext[fkRig(v, 12u + k)] = hi[k];
++        }
++    }
++}
+ // The first plan's decision of the pass (every lane; uniform): the mode, with a build's
+ // records (each vehicle's covered partners, origin, signature, its part of the build's
+ // run). Returns the mode. In two parts: the pairs' and vehicles' checks, before a barrier
+@@ -258,6 +353,9 @@ uint fkDecide(uint lane, bool untracked)
+         float3 mean = float3(float(gAcc[fkAcc(v, FK_SUM)].load()), float(gAcc[fkAcc(v, FK_SUM + 1u)].load()), float(gAcc[fkAcc(v, FK_SUM + 2u)].load())) / visits;
+         float3 delta = mean - asfloat(uint3(gNext[fkMean(v, 3u)], gNext[fkMean(v, 4u)], gNext[fkMean(v, 5u)]));
+         float3 next = mode == FK_BUILD ? delta : mean + delta;
++        // (The rigid reference, PERF_FLEET_KEEP_PILE: its rotation fitted about the motions' mean
++        // and predicted; at a build, the car's box of the build.)
++        if (fkPile()) fkRigFit(v, visits / 4096.0, mean, mode == FK_BUILD);
+         if (mode == FK_BUILD) mean = float3(0.0, 0.0, 0.0);
+         uint3 nb = asuint(next);
+         uint3 mb = asuint(mean);
+diff --git a/engine/slang/kernels/explicit_beams_fleet_state.slang b/engine/slang/kernels/explicit_beams_fleet_state.slang
+index 505a95af8..a4ed26d27 100644
+--- a/engine/slang/kernels/explicit_beams_fleet_state.slang
++++ b/engine/slang/kernels/explicit_beams_fleet_state.slang
+@@ -626,7 +626,9 @@ void flPrefix(uint r, uint word, uint lane)
+ {
+     uint nv = gP.vehicles;
+     sync();
+-    if (nv <= FL_SERIAL)
++    // (PERF_FLEET_KEEP_PILE, bit 28 of the word after beamOrder: the scan over the lanes for any
++    // fleet, not lane 0's chain of loads; integer sums, the same prefix in either order.)
++    if (nv <= FL_SERIAL && (gP.beamOrderPad0 & 0x10000000u) == 0u)
+     {
+         if (lane == 0u)
+         {
+diff --git a/engine/slang/kernels/explicit_beams_fleet_track.slang b/engine/slang/kernels/explicit_beams_fleet_track.slang
+index 4f89cd20d..7f41b0d0e 100644
+--- a/engine/slang/kernels/explicit_beams_fleet_track.slang
++++ b/engine/slang/kernels/explicit_beams_fleet_track.slang
+@@ -101,6 +101,51 @@ float3 fkOriginShift(uint v)
+     return asfloat(gMisc[v].xyz) - asfloat(uint3(gNext[fkOrigin(v)], gNext[fkOrigin(v) + 1u], gNext[fkOrigin(v) + 2u]));
+ }
+ float3 fkReference(uint v) { return asfloat(uint3(gNext[fkMean(v, 0u)], gNext[fkMean(v, 1u)], gNext[fkMean(v, 2u)])); }
++
++// --- The kept candidates on piles (explicit_plan::PERF_FLEET_KEEP_PILE, bit 28 of the word after
++// beamOrder; explicit_beams_fleet.slang's head) and their rigid reference ---
++// A car in a pile tumbles: its nodes leave a translation by centimetres in a few substeps while
++// they stay within millimetres of the car's rigid motion (fleet-tests-scale.md §2). With the
++// switch a car's reference motion is a rigid field, f(r) = t + ω × (r − c) for a node recorded at
++// r (the car's frame at the build): t is fkReference's translation, ω a rotation fitted to the
++// tracked nodes' motions each pass (fkRigidFit: the least-squares ω of the motions about their
++// centre c, sums of r, r rᵀ and r × m in fixed point) and predicted a pass ahead as t is. Any
++// field is sound, as any translation was: a node's bound is its motion less the field at its
++// record, and two cars' bound (fkPairCheck) is the largest difference of their two fields over
++// where their kept pairs can be, plus each owner's rotation over the reach between a point and its
++// triangle's nodes. The fit chooses only which pass builds.
++bool fkPile() { return (gP.beamOrderPad0 & 0x10000000u) != 0u; }
++// gNext after the levels' words (explicit_plan::fleet_pile_words; LV_MAX 16): the pile's epoch,
++// per vehicle its cover (a count and vvRoom() partners), then per vehicle FK_RIG words.
++uint fkPileBase() { return fkCtl(FL_CTL) + 3u * gP.vehicles + 1u + 2u * (16u + 3u); }
++static const uint FK_RIG = 16u; // ω of the pass (3), the last fit's ω (3), the centre c (3), the build's box (6), the reach (1)
++uint fkRig(uint v, uint k) { return fkPileBase() + 1u + gP.vehicles * (vvRoom() + 1u) + v * FK_RIG + k; }
++float3 fkRigAt(uint v, uint k) { return asfloat(uint3(gNext[fkRig(v, k)], gNext[fkRig(v, k + 1u)], gNext[fkRig(v, k + 2u)])); }
++// The rigid field's rotation part at record r of vehicle v (0 without the switch).
++float3 fkRotAt(uint v, float3 r) { return fkPile() ? cross(fkRigAt(v, 0u), r - fkRigAt(v, 6u)) : float3(0.0, 0.0, 0.0); }
++// The fit's sums: gAcc's owner grid counts 1..12, zero from the grids' dispatch (flOffsets) to
++// the next gather, which follows the first plan that reads and zeroes them (fkDecide).
++uint fkRigSum(uint v, uint k) { return flGridCount(v) + 1u + k; }
++// A sampled node's terms (fixed point): r 1024, r rᵀ 256 (xx yy zz xy xz yz), r × m 1024.
++void fkRigTerms(float3 r, float3 m, inout int3 sr, inout int3 sd, inout int3 so, inout int3 sm)
++{
++    float3 q = clamp(r, float3(-16.0, -16.0, -16.0), float3(16.0, 16.0, 16.0));
++    float3 mq = clamp(m, float3(-1.0, -1.0, -1.0), float3(1.0, 1.0, 1.0));
++    sr += int3(q * 1024.0);
++    sd += int3(q * q * 256.0);
++    so += int3(float3(q.x * q.y, q.x * q.z, q.y * q.z) * 256.0);
++    sm += int3(cross(q, mq) * 1024.0);
++}
++void fkRigPut(uint v, int3 sr, int3 sd, int3 so, int3 sm)
++{
++    for (uint k = 0u; k < 3u; k++)
++    {
++        gAcc[fkRigSum(v, k)].add(sr[k]);
++        gAcc[fkRigSum(v, 3u + k)].add(sd[k]);
++        gAcc[fkRigSum(v, 6u + k)].add(so[k]);
++        gAcc[fkRigSum(v, 9u + k)].add(sm[k]);
++    }
++}
+ bool fkWild(float4 ref) { return (asuint(ref.w) & 1u) != 0u; }
+ 
+ 
+@@ -113,9 +158,19 @@ void fkTrackNode(uint n, uint v)
+ {
+     float4 ref = gBeams[fkRef(n)];
+     float3 m = (gNodes[n * 3u].xyz - ref.xyz) + fkOriginShift(v);
+-    float3 d = m - fkReference(v);
++    float3 d = m - (fkReference(v) + fkRotAt(v, ref.xyz));
+     float3 w = gNodes[n * 3u + 1u].xyz;
+     uint c = fkWild(ref) ? 2u : 0u;
++    // (The rigid fit's terms, PERF_FLEET_KEEP_PILE: the node's own, one in eight as the mean.)
++    if (fkPile() && (n & 7u) == 0u)
++    {
++        int3 sr = int3(0, 0, 0);
++        int3 sd = sr;
++        int3 so = sr;
++        int3 sm = sr;
++        fkRigTerms(ref.xyz, m, sr, sd, so, sm);
++        fkRigPut(v, sr, sd, so, sm);
++    }
+     float dev = sqrt(dot(d, d));
+     float trav = sqrt(dot(w, w)) * STEP;
+     // (A bound only grows within a pass: no atomic for a value under it.)
+@@ -163,12 +218,21 @@ void fkTrackVehicle(uint v, uint lane)
+     int3 sum = int3(0, 0, 0);
+     bool sampled = false;
+     uint hot = (gNext[fkCtl(FK_PASS)] >> 8u) + FK_HOT;
++    // (The rigid reference, PERF_FLEET_KEEP_PILE: its rotation and centre; its fit's terms.)
++    bool rigid = fkPile();
++    float3 omega = rigid ? fkRigAt(v, 0u) : float3(0.0, 0.0, 0.0);
++    float3 centre = rigid ? fkRigAt(v, 6u) : float3(0.0, 0.0, 0.0);
++    int3 sr = int3(0, 0, 0);
++    int3 sd = sr;
++    int3 so = sr;
++    int3 sm = sr;
+     for (uint i = lane, iStop = EB_END(446, i, r0.y, LANES); i < iStop; i += LANES)
+     {
+         uint n = r0.x + i;
+         float4 ref = gBeams[fkRef(n)];
+         float3 m = (gNodes[n * 3u].xyz - ref.xyz) + shift;
+-        float3 d = m - refm;
++        float3 d = m - (refm + cross(omega, ref.xyz - centre));
++        if (rigid && (n & 7u) == 0u) fkRigTerms(ref.xyz, m, sr, sd, so, sm);
+         float3 w = gNodes[n * 3u + 1u].xyz;
+         float dev = sqrt(dot(d, d));
+         float trav = sqrt(dot(w, w)) * STEP;
+@@ -205,6 +269,7 @@ void fkTrackVehicle(uint v, uint lane)
+         gAcc[fkAcc(v, FK_SUM)].add(sum.x);
+         gAcc[fkAcc(v, FK_SUM + 1u)].add(sum.y);
+         gAcc[fkAcc(v, FK_SUM + 2u)].add(sum.z);
++        if (rigid) fkRigPut(v, sr, sd, so, sm);
+     }
+ }
+ // The kept pairs' places (explicit_beams_fleet.slang fkKeepPair): the fleet's pair regions
+diff --git a/engine/slang/kernels/explicit_beams_vv.slang b/engine/slang/kernels/explicit_beams_vv.slang
+index c71c80b20..ce446f7a0 100644
+--- a/engine/slang/kernels/explicit_beams_vv.slang
++++ b/engine/slang/kernels/explicit_beams_vv.slang
+@@ -292,12 +292,18 @@ void vvArgs(uint nv, uint groups, uint multi, bool big, bool larger, bool alone)
+     // without a group: a thread a pair (words 32..34, in workgroups of 256 at least) and
+     // one workgroup (36..38: the first plan, which sizes the rest).
+     uint any = groups == 0u ? 0u : 1u;
+-    // (explicit_plan::PERF_FLEET_KEEP_PILE, bit 31 of the word after beamOrder: none without a
++    // (explicit_plan::PERF_FLEET_KEEP_PILE, bit 28 of the word after beamOrder: none without a
+     // group of two or more either. Groups of one have no pair: the scans find no partner and
+     // the first plan offers nothing, so no test runs; what they also kept, the kept
+     // candidates' reference motion and clock, are choices of path. The offered total goes to
+     // zero as that plan would leave it, so the members' rest tracks nothing, fkTrackIdle.)
+-    if ((gP.beamOrderPad0 & 0x80000000u) != 0u && multi == 0u && gP.vvFleetNext != 0u)
++    // (And the groups' levels of a substep before the frame's last, words 48..50: none either;
++    // a group of one's levels do nothing but its frame's end, which the last substep's run.)
++    bool pile = (gP.beamOrderPad0 & 0x10000000u) != 0u;
++    gArgs[48] = pile && multi == 0u ? 0u : groups;
++    gArgs[49] = 1u;
++    gArgs[50] = 1u;
++    if (pile && multi == 0u && gP.vvFleetNext != 0u)
+     {
+         any = 0u;
+         gNext[flPrefixAt(0u, nv)] = 0u;

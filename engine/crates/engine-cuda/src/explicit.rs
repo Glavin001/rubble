@@ -371,6 +371,7 @@ impl CudaExplicitBeams {
             t.resize(plan::TABLE_BYTES as usize, 0);
             bindings[table] = t;
         }
+        plan::portable::pad_fleet_next(layout, &mut bindings);
         let mut g = Self::from_parts(p.header.layout.clone(), bindings)?;
         g.planner.apply(&p.header.planner);
         let s = p.header.switches;
@@ -484,9 +485,9 @@ impl CudaExplicitBeams {
             args_dirty: true,
             group_split: false,
             group_split_tests: true,
-            self_split: false,
+            self_split: plan::perf_bits::self_split_default(),
             wide_list: plan::perf_bits::wide_list_default(),
-            wide_fused: false,
+            wide_fused: plan::perf_bits::wide_fused_default(),
             vv_grid: true,
             wheels_bodies,
             device_indirect: std::env::var("RUBBLE_CUDA_HOST_INDIRECT").as_deref() != Ok("1"),

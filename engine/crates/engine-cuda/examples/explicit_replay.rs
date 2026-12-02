@@ -28,7 +28,7 @@
 //! `--modules FILE ...`: only print the modules a replay of those fixtures may launch.
 
 use engine_cuda::CudaExplicitBeams;
-use engine_exec::explicit_plan::{portable::Portable, VV_RECS};
+use engine_exec::explicit_plan::{self as plan, portable::Portable, VV_RECS};
 use std::time::Instant;
 
 fn arg(name: &str) -> Option<String> {
@@ -61,48 +61,12 @@ fn main() -> anyhow::Result<()> {
     let p = Portable::from_bytes(&std::fs::read(&file)?).map_err(|e| anyhow::anyhow!("{file}: {e}"))?;
     let mut x = CudaExplicitBeams::from_portable(&p)?;
     println!("{file}: {} ({} vehicles, t {:.3}) on {}", p.header.note, p.header.layout.spans.len(), p.header.t, x.device_name());
-    let perf0 = replay_perf_masks(&mut x);
-    let apply = |x: &mut CudaExplicitBeams, on: bool| -> anyhow::Result<()> {
-        match switch.as_str() {
-            s if s.starts_with("perf=") => x.planner_mut().set_perf_flags(perf_half(s, perf0, on)?),
-            s if s.starts_with("a2=") => x.planner_mut().set_ablation2(a2_half(s, on)?),
-            "groupsplit" => {
-                x.set_group_split(on);
-                x.set_self_split(on);
-            }
-            "selfsplit" => x.set_self_split(on),
-            // Surface contact on the fast schedules (the pass as pipelines).
-            "surffast" => x.set_surface_fast(on),
-            // Vehicle contact's frames without a group on the wide passes.
-            "vvwide" => x.planner_mut().set_vv_wide(on),
-            // Measurement (time only: the halves differ by design): vehicle contact on
-            // against off, where the fleet's own steps run as the wide passes.
-            "vv" => x.set_vehicle_contact(on),
-            "widelist" => {
-                x.set_wide(true);
-                x.set_wide_list(on);
-            }
-            // The kept list alone, unfused, self split off (both halves run the aux pass).
-            "widelistu" => x.set_wide_against_frame(on, true),
-            // The wide passes without (`wnl`) or with the kept list, unfused, self split off,
-            // against the frame kernel (off).
-            "wnl" | "wl" => x.set_wide_against_frame(switch == "wl", on),
-            "fused" => {
-                x.set_wide(true);
-                x.set_wide_list(true);
-                x.set_wide_fused(on);
-            }
-            "wide" => _ = x.set_wide(on),
-            // The host's own: indirect launches' counts read on the GPU, or read back.
-            "devindirect" => x.set_device_indirect(on),
-            other => anyhow::bail!("switch {other} is not on this host (perf=MASK, groupsplit, selfsplit, surffast, vvwide, vv, widelist, widelistu, wnl, wl, fused, wide, devindirect)"),
-        }
-        Ok(())
-    };
+    replay_switches(&mut x)?;
+    let (perf0, perf2) = (replay_perf_masks(&mut x), x.planner_mut().perf_flags2());
+    let apply = |x: &mut CudaExplicitBeams, on: bool| apply_switch(x, &switch, perf0, perf2, on);
     let steps = env_u("AB_STEPS", 34);
     let snap = x.snapshot()?;
-    // (AB_WARM_MS: frames from the state first, so a GPU still at its idle clock does not
-    // slow the first half alone.)
+    // (AB_WARM_MS: frames from the state first, so a GPU at its idle clock slows no half alone.)
     let warm = f64::from(env_u("AB_WARM_MS", 0));
     if warm > 0.0 {
         let t = Instant::now();
@@ -195,6 +159,8 @@ fn main() -> anyhow::Result<()> {
             }
             pooled[side].push(each);
             println!("     half {}: {}", if on { "on" } else { "off" }, x.last_frame);
+            // (HOIST_STATS=1: the kept candidates' counters of this half.)
+            hoist_stats(&mut x, &p, &snap, frames, steps, on, &apply)?;
             let now = x.state_words()?;
             unstable |= !words[side].is_empty() && masked(&words[side]) != masked(&now) && name_unstable(on, &words[side], &now);
             words[side] = now;
@@ -329,10 +295,84 @@ fn print_peak(runs: &[Vec<f64>]) {
     );
 }
 
-/// `--ab-switch perf=MASK`: the fixture's flags with MASK on the on half, without it on the off half.
-fn perf_half(s: &str, perf0: u32, on: bool) -> anyhow::Result<u32> {
-    let mask: u32 = s["perf=".len()..].parse()?;
-    Ok(if on { perf0 | mask } else { perf0 & !mask })
+/// `RUBBLE_REPLAY_SWITCHES=name=0|1:...` (or `,`) (`group_split`, `self_split`, `wide_fused`): the
+/// host switches both halves start from in place of the fixture's (a fixture carries its
+/// maker's; the lab's differ from the World's defaults).
+fn replay_switches(x: &mut CudaExplicitBeams) -> anyhow::Result<()> {
+    let Ok(list) = std::env::var("RUBBLE_REPLAY_SWITCHES") else { return Ok(()) };
+    for item in list.split([',', ':']).filter(|s| !s.is_empty()) {
+        let (name, v) = item.split_once('=').ok_or_else(|| anyhow::anyhow!("RUBBLE_REPLAY_SWITCHES: {item} is not name=0|1"))?;
+        let on = v == "1";
+        match name {
+            "group_split" => x.set_group_split(on),
+            "self_split" => x.set_self_split(on),
+            "wide_fused" => x.set_wide_fused(on),
+            other => anyhow::bail!("RUBBLE_REPLAY_SWITCHES: {other} (group_split, self_split, wide_fused)"),
+        }
+    }
+    println!("replay switches {list} (both halves, before the A/B's switch)");
+    Ok(())
+}
+
+/// The fixture's own perf flags, with `RUBBLE_REPLAY_PERF_CLEAR` / `_SET` applied to both halves
+/// (measurement: a portable fixture carries its maker's flags, so `RUBBLE_PERF_FLAGS` does not
+/// reach it; docs/hoisted-detection.md).
+/// HOIST_STATS=1: the kept candidates' counters after a half's frames, less the state's (builds, passes
+/// reused, passes on the front's own path), the last pass's mode, the backoff left, the record of builds
+/// past the room; then the half's frames again from the state, so its end state is as it was.
+fn hoist_stats(
+    x: &mut CudaExplicitBeams,
+    p: &Portable,
+    snap: &engine_cuda::CudaSnapshot,
+    frames: u32,
+    steps: u32,
+    on: bool,
+    apply: &dyn Fn(&mut CudaExplicitBeams, bool) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    if !std::env::var("HOIST_STATS").is_ok_and(|v| v == "1") {
+        return Ok(());
+    }
+    let ctl = |x: &mut CudaExplicitBeams| -> anyhow::Result<Vec<u32>> {
+        let w = x.planner_mut().words;
+        let at = w[plan::W_VV_FLEET_NEXT] as usize;
+        if at == 0 {
+            return Ok(vec![0; plan::FLEET_CTL_WORDS]);
+        }
+        let nv = p.header.layout.spans.len();
+        let end = at + plan::fleet_next_words(nv, w[49] as usize, p.header.layout.total[2] as usize) - plan::fleet_level_words(nv) - plan::fleet_pile_words(nv);
+        let next = x.download_words(plan::BIND_NEXT)?;
+        Ok(next[end - plan::FLEET_CTL_WORDS..end].to_vec())
+    };
+    let after = ctl(x)?;
+    // (Each owner's box span, the largest axis (flBoxAt: gBeams at W_VV_FLEET_BOX, four records a vehicle).)
+    let wb = x.planner_mut().words[plan::W_VV_FLEET_BOX] as usize;
+    if wb != 0 {
+        let beams: Vec<f32> = bytemuck::cast_slice(&x.download_words(plan::BIND_BEAMS)?).to_vec();
+        let spans: Vec<f32> = (0..p.header.layout.spans.len())
+            .map(|v| (0..3).map(|k| beams[(wb + 4 * v + 1) * 4 + k] - beams[(wb + 4 * v) * 4 + k]).fold(f32::MIN, f32::max))
+            .collect();
+        println!("   hoist stats ({}): owner box spans {:?}", if on { "on" } else { "off" }, spans.iter().map(|s| (s * 10.0).round() / 10.0).collect::<Vec<_>>());
+    }
+    x.restore(snap)?;
+    let before = ctl(x)?;
+    apply(x, on)?;
+    println!(
+        "   hoist stats ({}): builds {} reused {} fell {} mode {} wait {} over {} kept {} ({frames} frames)",
+        if on { "on" } else { "off" },
+        after[5].wrapping_sub(before[5]),
+        after[6].wrapping_sub(before[6]),
+        after[8].wrapping_sub(before[8]),
+        after[0],
+        after[3] & 0xFFFF,
+        after[4] >> 7,
+        // (Pairs kept, summed over the builds.)
+        after[7].wrapping_sub(before[7])
+    );
+    for _ in 0..frames {
+        x.frame(steps)?;
+    }
+    x.wait()?;
+    Ok(())
 }
 
 /// `--ab-switch a2=MASK` (measurement, time only): the second measurement word's MASK on the
@@ -344,9 +384,76 @@ fn a2_half(s: &str, on: bool) -> anyhow::Result<u32> {
     Ok(if on { a2 | mask } else { a2 })
 }
 
-/// The fixture's own perf flags, with `RUBBLE_REPLAY_PERF_CLEAR` / `_SET` applied to both halves
-/// (measurement: a portable fixture carries its maker's flags, so `RUBBLE_PERF_FLAGS` does not
-/// reach it; docs/hoisted-detection.md).
+/// The A/B's switch `switch` on or off (`--ab-switch`), from the fixture's flags `perf0` and `perf2`.
+fn apply_switch(x: &mut CudaExplicitBeams, switch: &str, perf0: u32, perf2: u32, on: bool) -> anyhow::Result<()> {
+    match switch {
+        s if s.starts_with("perf=") => {
+            let mask: u32 = s["perf=".len()..].parse()?;
+            x.planner_mut().set_perf_flags(if on { perf0 | mask } else { perf0 & !mask });
+        }
+        s if s.starts_with("a2=") => x.planner_mut().set_ablation2(a2_half(s, on)?),
+        // (The callers' second word, explicit_plan::PERF2_*.)
+        s if s.starts_with("perf2=") => {
+            let mask: u32 = s["perf2=".len()..].parse()?;
+            x.planner_mut().set_perf_flags2(if on { perf2 | mask } else { perf2 & !mask });
+        }
+        // (The kept candidates on piles: perf2=PERF2_FLEET_KEEP_PILE.)
+        "keeppile" => x.planner_mut().set_fleet_keep_pile(on),
+        // (Car-against-car detection hoisted: perf2=PERF2_FLEET_HOIST.)
+        "hoist" => x.planner_mut().set_fleet_hoist(on),
+        "groupsplit" => {
+            x.set_group_split(on);
+            x.set_self_split(on);
+        }
+        "selfsplit" => x.set_self_split(on),
+        // Surface contact on the fast schedules (the pass as pipelines).
+        "surffast" => x.set_surface_fast(on),
+        // Vehicle contact's frames without a group on the wide passes.
+        "vvwide" => x.planner_mut().set_vv_wide(on),
+        // Measurement (time only: the halves differ by design): vehicle contact on
+        // against off, where the fleet's own steps run as the wide passes.
+        "vv" => x.set_vehicle_contact(on),
+        "widelist" => {
+            x.set_wide(true);
+            x.set_wide_list(on);
+        }
+        // The kept list alone, unfused, self split off (both halves run the aux pass).
+        "widelistu" => x.set_wide_against_frame(on, true),
+        // The wide passes without (`wnl`) or with the kept list, unfused, self split off,
+        // against the frame kernel (off).
+        "wnl" | "wl" => x.set_wide_against_frame(switch == "wl", on),
+        "fused" => {
+            x.set_wide(true);
+            x.set_wide_list(true);
+            x.set_wide_fused(on);
+        }
+        "wide" => {
+            x.set_wide(on);
+        }
+        // The World's schedule for a lone car: fused aux work and self split on
+        // (the lab's), or both off (the World's defaults before 2026-12-01).
+        "worldsched" => {
+            x.set_wide(true);
+            x.set_wide_list(true);
+            x.set_wide_fused(on);
+            x.set_self_split(on);
+        }
+        // The lab's schedule (group split, self split, fused aux work on) against the
+        // World's defaults before 2026-12-01 (all three off); the kept list on in both.
+        "labsched" => {
+            x.set_wide(true);
+            x.set_wide_list(true);
+            x.set_wide_fused(on);
+            x.set_self_split(on);
+            x.set_group_split(on);
+        }
+        // The host's own: indirect launches' counts read on the GPU, or read back.
+        "devindirect" => x.set_device_indirect(on),
+        other => anyhow::bail!("switch {other} is not on this host (perf=MASK, perf2=MASK, keeppile, hoist, groupsplit, selfsplit, surffast, vvwide, vv, widelist, widelistu, wnl, wl, fused, wide, worldsched, labsched, devindirect)"),
+    }
+    Ok(())
+}
+
 fn replay_perf_masks(x: &mut CudaExplicitBeams) -> u32 {
     let mut perf0 = x.planner_mut().perf_flags();
     let clear = env_u("RUBBLE_REPLAY_PERF_CLEAR", 0);
@@ -363,6 +470,14 @@ fn replay_perf_masks(x: &mut CudaExplicitBeams) -> u32 {
         x.planner_mut().set_perf_flags(perf0);
         perf0 = x.planner_mut().perf_flags();
         println!("replay perf flags {perf0} (clear {clear}, set {set})");
+    }
+    // (PERF_FLEET_HOIST's invariant check and margin: not perf flags, so a fixture's planner does not
+    // carry this run's; from the environment, the same on both sides of the A/B.)
+    if std::env::var("RUBBLE_FLEET_HOIST_CHECK").as_deref() == Ok("1") {
+        x.planner_mut().set_fleet_hoist_check(true);
+    }
+    if let Some(cm) = std::env::var("RUBBLE_FLEET_HOIST_MARGIN").ok().and_then(|v| v.parse().ok()) {
+        x.planner_mut().set_fleet_hoist_margin(cm);
     }
     perf0
 }
