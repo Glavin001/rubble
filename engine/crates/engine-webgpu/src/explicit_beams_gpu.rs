@@ -171,8 +171,7 @@ pub struct ExplicitBeamsGpu {
     split_dispatch_timing: bool,
     /// Measurement ([`Self::profile_launches`]): 1 each launch its own timed pass, 2 each also alone.
     launch_timing: u8,
-    /// Measurement: a wall split's classes and passes ([`Self::profile_wall`]).
-    wall: Option<profile::Wall>,
+    wall: Option<profile::Wall>, // measurement: a wall split's classes and passes (`profile_wall`)
     /// Contact errors for the host ([`Self::take_contact_errors`]), and those a
     /// `wait` saw, not yet handled.
     contact_errors: std::sync::Mutex<Vec<String>>,
@@ -1858,8 +1857,7 @@ impl ExplicitBeamsGpu {
             self_split_skip: 0,
             extra_dispatch: ExtraDispatch::from_env(device),
             split_dispatch_timing: std::env::var("RUBBLE_SPLIT_DISPATCH_TIMING").as_deref() == Ok("1"),
-            launch_timing: 0,
-            wall: None,
+            launch_timing: 0, wall: None,
             contact_errors: Default::default(),
             contact_errors_seen: Default::default(),
             bufs,
@@ -3504,10 +3502,7 @@ impl ExplicitBeamsGpu {
                 // RUBBLE_SPLIT_DISPATCH_TIMING=1: a hundred-odd passes a frame cost more
                 // than the dispatches they time, and empty indirect passes time nothing.)
                 let (each, every) = (self.split_dispatch_timing, self.launch_timing);
-                if let Some(w) = &mut wall {
-                    w.encode(self, enc, run, alt, &mut timed_pass);
-                    continue;
-                }
+                if let Some(w) = &mut wall { w.encode(self, enc, run, alt, &mut timed_pass); continue; }
                 for unit in units(run) {
                     if every > 0 {
                         for l in unit {
