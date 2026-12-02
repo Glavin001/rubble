@@ -96,3 +96,39 @@ from about 94 to about 87 µs untimed.
 Rows with more than a few cars (pile, derby, mountain, clash) change by less than the
 noise. Their critical chain is in the contact passes, not in the one-car chain that these
 switches shorten.
+
+## Where the switches act (and where not: the lab's mountain)
+
+`WIDE_ACTIVITY=F` (vehicle_lab, with `--from-fixture`; `kernel_profile.rs`) counts, over F
+frames of 34 steps:
+
+- the pair list's builds. A build is a walk recorded, so the hits phase must run.
+- the hits unit's words after each frame's last step (one step sampled a frame).
+
+The rays switch acts on every step of a car with wheels when its wheels do not see bodies
+(`wheelsHitBodies` off, the lab's default). The hub sums act on every step with no pending
+beam.
+
+| state | steps with a build | sampled steps with self hits | pending | `HITS_NONE` takes |
+|---|---|---|---|---|
+| own1, drive (t 1) | 3 % (the frame's first) | 0 % | 0 % | about 97 % |
+| bricks (t 0.7) | 3 % | 70 % | 0 % | about 30 % at most |
+| wall (t 0.1), rocks (t 1) | 3–6 % | 100 % | 0 % | about 0 % |
+| lab mountain, ledges, 1 generated sedan, t 2 (in the air) | 3 % | 0 % | 0 % | about 97 % |
+| lab mountain, t 4 / 6 / 8 (on the ledges) | 6 / 11 / 17 % | 100 % | 0 % | 0 % |
+
+Mac, checks on (`RUBBLE_SHADER_CHECKS_OFF=0`), each dispatch timed apart (GPU ms a frame,
+off then on):
+
+- **Mountain t 6:** list 1.30–1.32 → 1.30–1.34. Hits 0.99–1.03 → 1.06–1.08.
+  - Each switch alone: hits-none 1.13–1.14, rays beside 1.02–1.03, hub sums 1.02–1.04.
+  - So on the ledges nothing gains. The hits-none test, which never passes there, costs
+    about 0.1 ms a frame, about 3 µs a substep.
+- **Mountain t 2:** hits about 0.1 ms lower (normalised by the nodes pass); list mixed.
+- **bricks:** hits 1.06–1.15 → 0.81–0.82. List 1.15–1.23 → 0.93–0.94.
+- **rocks:** list 1.16–1.21 → 0.96–1.03. Hits about the same.
+
+Rays beside and hub sums shorten the wheels workgroup and the tyre tail. That pays only
+where those are the dispatch's critical chain: a car driving, or a car at a rigid wall or
+bricks. On the ledges, a car resting with self-contact on every step is critical elsewhere:
+the list dispatch's other workgroups and the hits' lane-0 phase.

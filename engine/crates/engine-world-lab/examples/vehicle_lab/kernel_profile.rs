@@ -51,6 +51,35 @@ fn launches_json(p: &LaunchProfile) -> Value {
     })
 }
 
+/// `WIDE_ACTIVITY=F` (measurement, measurements/wide-floor.md): from the state, F frames of
+/// 34 steps. Per frame the pair list's builds (a walk recorded: steps the hits unit must
+/// take), and the hits unit's words after the frame's last step (a sample of one step a
+/// frame): self-collision hits, pending beams. `PERF2_WIDE_HITS_NONE` takes a step with none
+/// of the three; `PERF2_WIDE_HUB_SUMS` sums ahead on a step with no pending beam.
+fn wide_activity(x: &mut ExplicitBeamsGpu, snap: &GpuSnapshot, t: f64) {
+    let Some(n) = std::env::var("WIDE_ACTIVITY").ok().and_then(|v| v.parse::<u32>().ok()) else { return };
+    x.restore(snap);
+    x.take_pair_reuse_stats();
+    let (nv, at) = (x.layout().spans.len(), x.layout().hit_acc as usize);
+    let (mut hits, mut pend, mut built, mut reused) = (0u32, 0u32, 0u64, 0u64);
+    for _ in 0..n {
+        x.frame(STEPS);
+        x.wait();
+        let acc = x.read_acc_words();
+        let s = x.take_pair_reuse_stats();
+        hits += (0..nv).filter(|v| acc[at + 2 * v] != 0).count() as u32;
+        pend += (0..nv).filter(|v| acc[at + 2 * v + 1] != 0).count() as u32;
+        built += s[0];
+        reused += s[1];
+    }
+    let tot = (n as usize * nv) as f64 / 100.0;
+    println!(
+        "   wide activity at t {t:.1} ({n} frames x {nv} cars): last step with hits {:.0} %, pending {:.0} %; builds {built} reuses {reused} of {} car steps",
+        f64::from(hits) / tot, f64::from(pend) / tot, u64::from(n * STEPS) * nv as u64
+    );
+    x.restore(snap);
+}
+
 /// `--kernel-profile FILE`: profile, write FILE, exit. Nothing without the option.
 pub(super) fn run(
     x: &mut ExplicitBeamsGpu,
@@ -58,6 +87,7 @@ pub(super) fn run(
     t: f64,
     on: &dyn Fn(&mut ExplicitBeamsGpu, bool),
 ) -> anyhow::Result<()> {
+    wide_activity(x, snap, t);
     let args: Vec<String> = std::env::args().collect();
     let Some(file) = args.iter().position(|a| a == "--kernel-profile").and_then(|i| args.get(i + 1)) else {
         return Ok(());
