@@ -16,6 +16,7 @@ int3 toFixed3(float3 f) { return int3(toFixed(f.x), toFixed(f.y), toFixed(f.z));
 bool triangleDead(uint gt)
 {
     uint4 l = gStatic[gP.triBreak + gt];
+    [ForceUnroll]
     for (uint k = 0u; k < 4u; k++)
     {
         uint j = l[k];

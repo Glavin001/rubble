@@ -344,6 +344,7 @@ uint fkDecide(uint lane, bool untracked, uint total)
             gNext[fkOrigin(v) + 2u] = o.z;
             gAcc[fkAcc(v, FK_PAIRS)].store(0);
             gNext[fkShareAt(v)] = fkShare(v);
+            [ForceUnroll]
             for (uint w = 0u; w < 6u; w++) gAcc[fkAcc(v, FK_WILD_BOX + w)].store(w < 3u ? VV_INT_MAX : VV_INT_MIN);
             gNext[vvTriPairsAt(v)] = FK_MAGIC;
             // (PERF_FLEET_HOIST: void until the grids' dispatch records the nodes, fhVehicleRecords.)

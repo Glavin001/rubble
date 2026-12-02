@@ -309,6 +309,7 @@ void fkTrackVehicle(uint v, uint lane)
             if ((bits >> 1u) != hot) gBeams[fkRef(n)] = float4(ref.xyz, asfloat((hot << 1u) | (bits & 1u)));
         }
     }
+    [ForceUnroll]
     for (uint c = 0u; c < 4u; c++)
     {
         int b = c == 0u ? most.x : (c == 1u ? most.y : (c == 2u ? most.z : most.w));

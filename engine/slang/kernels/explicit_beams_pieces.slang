@@ -88,6 +88,7 @@ bool piecesTrack(uint nodeOff, uint nodeCount, uint lane)
         float3 V = gNodes[gi * 3u + 1u].xyz;
         float sp = ssqrt(sdot(V, V));
         vall = max(vall, sp);
+        [ForceUnroll]
         for (uint x = 0u; x < 3u; x++)
         {
             pieceKeyMax(RU_E + g * 6u + x, P[x]);
@@ -111,6 +112,7 @@ bool piecesTrack(uint nodeOff, uint nodeCount, uint lane)
         }
         if (g < PIECE_LOOSE)
         {
+            [ForceUnroll]
             for (uint x = 0u; x < 3u; x++)
             {
                 pieceKeyMax(RU_D + (g - 1u) * 6u + x, d[x]);
@@ -123,6 +125,7 @@ bool piecesTrack(uint nodeOff, uint nodeCount, uint lane)
             if (a == g) continue;
             float s = asfloat(gNext[pieceSigmaAt(gi, a)]);
             if (!(s < 3.0e38)) continue;
+            [ForceUnroll]
             for (uint x = 0u; x < 3u; x++)
             {
                 pieceKeyMax(RU_K + a * 6u + x, d[x] - s);
@@ -135,6 +138,7 @@ bool piecesTrack(uint nodeOff, uint nodeCount, uint lane)
     uint keys[8] = { pairReuseKey(dHi.x), pairReuseKey(dHi.y), pairReuseKey(dHi.z), pairReuseKey(dLo.x),
                      pairReuseKey(dLo.y), pairReuseKey(dLo.z), pairReuseKey(grow), pairReuseKey(size) };
     if (bad != 0u) keys[7] = 0xFFFFFFFFu;
+    [ForceUnroll]
     for (uint k = 0u; k < 8u; k++)
     {
         if (keys[k] > gsCount[GRID_BUCKETS + k].load()) gsCount[GRID_BUCKETS + k].max(keys[k]);
@@ -347,6 +351,7 @@ void pairReuseTrack(uint nodeOff, uint nodeCount, uint lane)
     uint keys[8] = { pairReuseKey(dHi.x), pairReuseKey(dHi.y), pairReuseKey(dHi.z), pairReuseKey(dLo.x),
                      pairReuseKey(dLo.y), pairReuseKey(dLo.z), pairReuseKey(grow), pairReuseKey(size) };
     if (bad != 0u) keys[7] = 0xFFFFFFFFu;
+    [ForceUnroll]
     for (uint k = 0u; k < 8u; k++)
     {
         if (keys[k] > gsCount[GRID_BUCKETS + k].load()) gsCount[GRID_BUCKETS + k].max(keys[k]);
