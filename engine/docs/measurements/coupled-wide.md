@@ -400,6 +400,95 @@ A car without slide nodes takes neither new branch: `FLAG_SLIDES` is off and no 
 The first design, separate `_slides` modules, was dropped because it would have raised the
 fanout and dup limits.
 
+## 8. The count's records: the node phase takes its shapes *(built, default on)*
+
+This is §5's item 1, built as the lossless form that fits the compile limits.
+
+**What it fixes.** The count pass already finds, per node, every proxy shape the node is
+inside and that shape's push direction (`cplFace`), in shape order. Then the node phase
+(`cplContacts`) found them again: a sphere test and a face test for each listed or ranged
+shape. That rescan is the "scan with skip" of §5. Every lane walks its candidate shapes, and
+most of them are outside.
+
+**Design.**
+- **The count records what it found.** It writes a record per node into gNext
+  (`gP.cplRec`, parameter word `coupling::W_CPL_REC`, `CPL_REC_WORDS` = 13 words a node).
+  Word 0 is 1 + the shapes inside. Then up to `CPL_REC_CAP` = 3 entries follow, each a shape
+  index and its direction.
+- **The node phase reads it.** It reads word 0 at the node's start, so the load's latency
+  hides under the beams' sum. It clears word 0 (one record per count). Then it runs the
+  contact for exactly those shapes, in the same order, with the same directions.
+- **The fallback.** A node inside more than 3 shapes, or any node with the records off, tests
+  as before.
+- **Same results.** The node phase sees the same shapes, order and normals, so the forces and
+  sums are the same bit for bit.
+- **Old fixtures.** `pad_records` extends their gNext, and `records_on` turns their planner
+  word on, as a new upload's would be.
+
+**Compile limits.** No limit was raised.
+- The first version added 27 duplicated statements to 63 kernels. `cplCountShapes` is inlined
+  at two or more sites of many kernels.
+- The count helper now uses `select` for its conditionals and hoists the tests that can leave
+  the loop. With the record code included, it is 311 statements, down from 315. For example,
+  `wide_nocpl` duplicates 75 793 statements against its line of 75 795.
+- A version that moved the bookkeeping into the callers failed the gate: the callers are
+  duplicated in the `contact` and `selfsplit_list` kernels.
+- A version that passed the cursor by pointer passed the gate, but only because Slang emitted
+  two specialised copies of the helper under different names. The compiler duplication was
+  real, so I did not use it.
+- On fresh WGSL (explicit directory):
+  - `compile_cost --check`: 0 failing;
+  - `--dup-check`: 0 failing;
+  - `inline_budget`: 0 past;
+  - `check.py`: ok.
+
+**Proofs (CUDA T4, `ENGINE_CUDA_FMAD=0`).**
+- `self_collision_paths`: 6/6 pass.
+  - `coupled_frame_kernel_and_wide_passes_agree` checks six paths against the frame kernel
+    without records: the frame kernel with records, then wide without the list, with the
+    list, and with the list fused, each with and without records. 40 frames bit for bit.
+  - The new `coupled_slide_car_into_bricks_paths_agree` (the ETK-like state: the sedan with
+    slide nodes, into 12 overlapping bricks): 30 frames bit for bit on the six paths.
+- `explicit_parity` 5/5. `world` 7/7, including the CPU-coupled sedan into a box
+  (early worst 6e-8 m).
+- **The ring's peak states**, records on against off (`explicit_replay --ab-switch cplrec`,
+  wide, list, fused), every state word compared:
+
+| state | self split | GPU ms a frame, on | off | Δ | Wide(2) on / off |
+|---|---|---|---|---|---|
+| gen_800 | 0 | 5.655 | 6.035 | −0.38 | 1.696 / 2.115 |
+| gen_800 | 1 | 5.553 | 5.934 | −0.38 | 1.673 / 2.093 |
+| gen_1100 | 0 | 5.519 | 5.925 | −0.41 | 1.681 / 2.086 |
+| gen_1100 | 1 | 5.565 | 5.966 | −0.40 | 1.690 / 2.104 |
+
+All four are bit for bit. The bricks row profiled is −9.6 %, bit for bit.
+- **The scenario matrix, two builds** (`run.sh --cuda --base 9d1155cda --head 009c2cea5`,
+  29 rows): PASS, all 29 bit for bit. Faster rows: bricks −10.3 %, tumble −9.5 %, wall
+  −4.2 %, bricks_s −2.3 %, wall_s −2.0 %. Every other row is within −2.7 % to +1.2 %, inside
+  the noise threshold.
+
+**Against the 0.7 ms target: about 0.4 ms reached, 0.3 ms short.**
+- What is left of the coupling in the node pass: with the coupling turned off (a time-only
+  bound, `cplon`), Wide(2) at gen_800 is 0.76 ms; with records it is 1.68 ms.
+- Most of that ~0.9 ms is not the scan. The profile's hot lines are latency-bound: the record
+  load, the vehicle header, the body loads, the fixed-point rounding of the reaction atomics,
+  and the beams' sum.
+- A larger record cap (8) measured the same as 3, so overflowing nodes are not the cost.
+- §5 item 2 (one test, not two) falls out of this design: the count's face test is the only
+  one now.
+
+**What `cpl_plan` costs at the ETK's peak (0.7 ms; 0.18 ms otherwise).** This is from reading
+the code, not measured. `cpl_plan` (`vehicle_coupling_query.slang`) runs one group per
+vehicle, and its work grows with the candidates and shapes in the car's swept box:
+- mode 1's duplicate scan, O(candidates) per candidate lane;
+- the rank sort, O(n) per lane;
+- `cplPlanShapes`' per-shape O(n) loops (first appearance, plane offsets);
+- the hull plane records.
+
+At the peak the ETK's swept box holds many more bricks than while cruising, and the cost
+grows faster than linearly with them. A per-vehicle sort or hash in place of the O(n²) scans
+would be the lossless fix (not built).
+
 ## Follow-ups
 
 - **A readiness gate for the frame kind** (owner's follow-up, 2026-12-02; not built). The
