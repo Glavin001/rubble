@@ -525,7 +525,13 @@ fn apply_switch(x: &mut CudaExplicitBeams, switch: &str, perf0: u32, perf2: u32,
         "cplon" => {
             x.set_coupling_on(on)?;
         }
-        other => anyhow::bail!("switch {other} is not on this host (perf=MASK, perf2=MASK, keeppile, hoist, groupsplit, selfsplit, surffast, surffast_contact, vvwide, vv, widelist, widelistu, wnl, wl, fused, wide, coupledwide, worldsched, labsched, devindirect, cplrec, cplon)"),
+        // Measurement (time only): the ablation word (gP.ablate) MASK on, 0 off. Bits the
+        // non-ablation modules read too (512, the time-only bounds' bits) work in any build.
+        s if s.starts_with("ablate=") => {
+            let mask: u32 = s["ablate=".len()..].parse()?;
+            x.planner_mut().set_ablation(if on { mask } else { 0 });
+        }
+        other => anyhow::bail!("switch {other} is not on this host (perf=MASK, perf2=MASK, keeppile, hoist, groupsplit, selfsplit, surffast, surffast_contact, vvwide, vv, widelist, widelistu, wnl, wl, fused, wide, coupledwide, worldsched, labsched, devindirect, cplrec, cplon, ablate=MASK)"),
     }
     Ok(())
 }
