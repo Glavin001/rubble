@@ -981,8 +981,7 @@ fn frame_with(planner: &mut FramePlanner, sw: &Switches, steps: u32) -> Frame {
     kind.self_split_vv = vv;
     let group = vv || group_split_on(planner, sw, steps);
     super::edge::edge_frame_check(planner, sw, group, steps);
-    kind.vv_wide = group && super::vv_wide::on(planner, sw, steps, vv);
-    super::vv_wide::why_print(planner, sw, steps, vv, group);
+    kind.vv_wide = super::vv_wide::taken(planner, sw, steps, vv, group);
     // (A wide frame's groups, if its plan makes one after all, on the front in the groups'
     // own workgroups: the fleet-wide front's modules taken as not compiled, a browser
     // host's frame before its compiles. vv_wide::front_kept.)

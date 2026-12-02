@@ -305,9 +305,16 @@ pub fn blocker(planner: &FramePlanner, sw: &Switches, steps: u32, vv: bool) -> O
     (!missing.is_empty()).then(|| format!("modules not ready: {}", missing.join(", ")))
 }
 
+/// Whether a frame (`group`: on the split group path) runs this schedule ([`on`]), with
+/// `RUBBLE_VV_WIDE_WHY=1`'s print.
+pub(super) fn taken(planner: &FramePlanner, sw: &Switches, steps: u32, vv: bool, group: bool) -> bool {
+    why_print(planner, sw, steps, vv, group);
+    group && on(planner, sw, steps, vv)
+}
+
 /// `RUBBLE_VV_WIDE_WHY=1`: [`blocker`] printed whenever it changes (`group`: the frame is
 /// on the split group path; off it, "not the split group path").
-pub(super) fn why_print(planner: &FramePlanner, sw: &Switches, steps: u32, vv: bool, group: bool) {
+fn why_print(planner: &FramePlanner, sw: &Switches, steps: u32, vv: bool, group: bool) {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     static LAST: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
     static FRAMES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
