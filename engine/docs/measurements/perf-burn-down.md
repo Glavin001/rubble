@@ -425,6 +425,101 @@ Notes per item:
   candidates and shapes counted.
 - **E1.** Design for the stable store goes to the owner first (`docs/large-maps.md` §1c).
 
+## The 8-car lab frame in wall time
+
+2026-12-02, branch `claude/lab8-wall-breakdown` on `claude/wave1-integration` (eec2c5eed). M3 Max,
+`vehicle_lab` (wgpu on Metal), fast profile, bit-exact on, generated sedan, surface off,
+self-collision on, 34 substeps a frame. Rows `lab8_t2` (cars 7–40 cm apart, no hit),
+`lab8p_t17` (the page's own state at t 17) and `lab8_t16`. All 8 cars are one contact group of
+4,384 points in every row, so the pair-less wide path never runs. Nothing was built: no lossless
+lead in the files this work could change clears 2 %.
+
+### How it was measured
+
+The per-dispatch profile (`--ab-profile`, a timed pass per dispatch, 446 passes) adds 1.5–1.9 ms a
+frame and misattributes. Two other ways were tried first and are not valid at this level:
+- A dispatch launched twice: most classes append with atomics or advance the kept list's
+  counters. A second `fleet_plan` launch keeps the state bit for bit but makes the walk build 10
+  times a frame instead of once, so it costs +1.97 ms that is not its own.
+- A dispatch skipped: later indirect launches read stale arguments. Skipping `fleet_plan` empties
+  every fleet launch after it, and `lab8p_t17` diverges.
+
+What is used instead: **grouped timed passes.** Consecutive launches of one class share one timed
+compute pass, and the frame runs in its normal order (a temporary `WB_GROUPS` in the
+per-dispatch path, not committed). With 4 classes a substep (138 passes) the timing adds
+0.29–0.33 ms (2–3 %). With 9 classes (274 passes) it adds 0.77–0.81 ms, about 3 µs a pass: about
+0.10 ms on each class that runs 34 times a frame. Two checks:
+- On `lab8_t2`, skipping the whole fleet front (every `explicit fleet …` launch, time only)
+  leaves the state bit for bit, because nothing in it hits. It saves 2.57 ms a frame. The grouped
+  front measures 2.58.
+- Launching the car's own step twice adds 4.85 ms. Its grouped time is 5.23.
+
+Repeat runs agree within 0.05 ms. Wall times are 10 frames from the saved state, with 3–5
+interleaved rounds.
+
+### The frame by class (ms a frame, grouped passes; each row includes ~0.10 of pass cost)
+
+| class (launches a frame) | `lab8_t2` | `lab8p_t17` | `lab8_t16` | t2 → t17 |
+|---|---:|---:|---:|---:|
+| the cars' own step, `self step` (34) | 5.23 | 5.65 | 5.50 | +0.42 |
+| `fleet_plan`, "owners' parts" (34, one workgroup) | 1.24 | 1.30 | 1.31 | +0.06 |
+| fleet triangles and points, grids (68) | 1.03 | 1.86 | 1.82 | +0.83 |
+| fleet listed prefix, walk, pairs' prefix, pairs (136) | 0.09 (1 of 34 non-empty) | 2.87 | 2.87 | +2.78 |
+| fleet throttles (34) | 0.21 | 0.22 | 0.22 | +0.01 |
+| self-collision walk and pairs (68) | 0.79 | 1.45 | 1.12 | +0.66 |
+| self-collision members' rest, "members' hits" (34) | 0.59 | 1.81 | 1.84 | +1.22 |
+| split levels (34) | 0.42 | 2.59 | 3.02 | +2.17 |
+| frame start, vv plan and bounds (3) | 0.09 | 0.07 | 0.07 | |
+| between passes (empty indirect launches) | 0.35 | 0.22 | 0.23 | |
+| **timed span** | **10.05** | **18.05** | **17.98** | |
+| **frame, untimed (wall)** | **9.28** | **17.24** | **17.19** | **+7.96** |
+
+The classes and the gaps sum to the timed span. The span exceeds the untimed frame by the
+timing's 0.8 ms, about 3 µs a pass. After taking that off, about 0.1 ms on `lab8_t2` and 0.2 ms on
+`lab8p_t17` are left unexplained.
+
+### Why the late frames cost twice the early ones
+
+- **Detection every substep, +2.8 ms (walk and pairs) and part of the +0.8 (triangles,
+  grids).** At t 17, car 2's torn triangles exceed the hoisted list's 15.9 m limit, so the
+  list falls back to the full front in every substep. On `lab8_t2` the walk runs once a frame.
+  The fix is the peer's #183 / #190 (`PERF2_FLEET_GIANT_LIST`/`_ANY`), which is not in this base.
+  Measured with that branch's `vehicle_lab` (`claude/lab-t16`, `--ab-switch perf2=4`, this
+  `lab8p_t17` fixture): 16.07 ms with the list on against 17.90 off (−1.83 ms, −10 %), bit for
+  bit. `lab8_t2` is unchanged (9.85 against 9.75, noise).
+- **Levels with hits, +2.2 ms.** Cars 0 and 6 hit in every substep (4 hits, 2 levels). A
+  levels launch costs 78 µs against 13 µs without a hit. That is the hits' dependent chain:
+  staging, application, the residual phases, the merge. It was decomposed above ("The levels
+  with few hits"), and every remaining piece is under 2 %.
+- **Self-collision in crumpled cars, +1.9 ms.**
+  - Each car has 27–62 self-collision hits a step at t 17, against 0 at t 2.
+  - The self lists are rebuilt 26 times a frame (9,826 pairs a build), against 8 (7,462).
+  - The members' rest applies those hits and also carries the kept candidates' tracking.
+  - Time-only bound (`--ab-skip 3`: the self walks and pairs left out): −2.96 ms on
+    `lab8p_t17`, −0.94 ms on `lab8_t2`.
+- **The cars' own step, +0.4 ms** (154 → 166 µs a substep).
+
+### Leads, ranked by wall-time bound
+
+1. **Peer, lossless, measured:** the giant list (#183 / #190) saves −1.83 ms on `lab8p_t17`.
+2. **Not in this work's files:** self-collision in crumpled cars (`explicit_beams_selfsplit*`).
+   It costs 3.26 ms at t 17 against 1.38 ms at t 2, and its time-only bound is 2.96 ms. It is
+   the largest open lead after the giant list. Nobody has decomposed it yet.
+3. **Levels with hits:** 2.5 ms at t 17. No new lossless piece over 2 % (the prior
+   decomposition).
+4. **`fleet_plan`:** 1.1–1.2 ms in every frame (12 % of `lab8_t2`, 7 % of `lab8p_t17`).
+   - Its pieces, each done twice, total about 0.5 ms; none is over 0.17. The kept checks read
+     ahead gave 0.0 % ("The fleet plan's floor").
+   - The rest is one workgroup's serial chain and the launch.
+   - Fusing it into the members' rest launch (for example, the last workgroup to finish runs
+     the plan) could save only fixed cost: an estimated 5–10 µs a substep, 0.17–0.34 ms. That
+     needs the self-split kernel and was neither bounded nor built.
+5. **Empty indirect launches:** `lab8_t2` has 163 a frame. Done twice they cost 1–3 µs each
+   (walk +0.09, listed prefix +0.04, pairs' prefix +0.06, pairs +0.03 ms a frame), about 0.2 ms
+   in all. The host cannot know a launch is empty without reading it back.
+6. **Under 2 %:** the throttles (about 0.1 ms after the timing's cost) and the levels without a
+   hit (zero workgroups: 0.19 ms, rejected above).
+
 ## 4. How to work an item
 
 Rules that bind every item: lossless only (same results, bit for bit); on by default once
