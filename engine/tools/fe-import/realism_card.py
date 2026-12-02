@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """One car against reference cars in the same crashes: is it within their range?
 
-    python3 -I tools/fe-import/realism_card.py OUT --subject NAME=CAR [--ref NAME=CAR ...] [--redo NAME] [--jobs 6]
+    python3 -I tools/fe-import/realism_card.py OUT --subject NAME=CAR [--ref NAME=CAR ...] [--redo NAME] [--jobs 6] [--runs N] [--contact discrete|edge|continuous]
 
 CAR is `MODS_DIR:path/to/car.pc` (a car folder under MODS_DIR, as crash_ref's
 `car=local:` with RUBBLE_LOCAL_MODS) or a built-in design's name (`sedan`). Runs each car
@@ -13,7 +13,9 @@ any measure is outside. Two more tables when the files are beside a car's report
 parts are fastened (OUT/NAME/fastenings.json: `connect_profile.py DUMP.json --json`, of that
 car alone) and how far its seams open in the 56 km/h wall (OUT/NAME/seams.json:
 `seam_gaps.py FILM --json`). Needs ${CARGO_TARGET_DIR:-target}/release/examples/crash_ref.
-Standard library only.
+`--runs N` runs each crash N times (crash_ref's runs 0 to N-1) and scores the median of each
+measure and the most energy any run created; `--contact` picks crash_ref's contact (its
+default, edge, when not given). Standard library only.
 """
 import json, os, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
@@ -70,8 +72,12 @@ def opt(k, many=False):
     v = [sys.argv[i + 1] for i, a in enumerate(sys.argv) if a == k]
     return v if many else (v[0] if v else None)
 
-def run(out, name, car, case, scen, sets, binary):
-    f = os.path.join(out, name, case.replace(" ", "_").replace("/", "") + ".json")
+def path(out, name, case, k, contact):
+    tag = ("" if k == 0 else f".run{k}") + (f".{contact}" if contact else "")
+    return os.path.join(out, name, case.replace(" ", "_").replace("/", "") + tag + ".json")
+
+def run(out, name, car, case, scen, sets, binary, k=0, contact=None):
+    f = path(out, name, case, k, contact)
     if os.path.exists(f) and os.path.getsize(f) > 100:
         return
     os.makedirs(os.path.dirname(f), exist_ok=True)
@@ -80,12 +86,21 @@ def run(out, name, car, case, scen, sets, binary):
         mods, pc = car.split(":", 1)
         env["RUBBLE_LOCAL_MODS"] = os.path.abspath(os.path.expanduser(mods))
         car = "local:" + pc
-    cmd = [binary, scen, "--set", "car=" + car] + [x for s in sets for x in ("--set", s)] + ["--run", "0", "--json"]
+    cmd = [binary, scen, "--set", "car=" + car] + [x for s in sets for x in ("--set", s)] + ["--run", str(k), "--json"] + (["--contact", contact] if contact else [])
     r = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=900)
     if r.returncode != 0 and not r.stdout.strip().startswith("{"):
         sys.stderr.write(f"{name} {case}: {r.stderr[-300:]}\n")
         return
     open(f, "w").write(r.stdout)
+
+def merged(out, name, case, runs, contact):
+    """A case's metrics over its runs: the median of each, and the most energy created."""
+    ms = [json.load(open(path(out, name, case, k, contact)))["metrics"] for k in range(runs)]
+    m = {}
+    for key in ms[0]:
+        v = sorted(x[key] for x in ms if key in x)
+        m[key] = v[-1] if "energy_gain" in key else v[len(v) // 2]
+    return m
 
 def main():
     out = sys.argv[1]
@@ -93,15 +108,18 @@ def main():
     refs = [r.split("=", 1) for r in opt("--ref", True)]
     cars = [subject] + refs
     binary = os.path.join(os.environ.get("CARGO_TARGET_DIR", "target"), "release/examples/crash_ref")
+    runs, contact = int(opt("--runs") or 1), opt("--contact")
     for n in opt("--redo", True):
         for c in CASES:
-            f = os.path.join(out, n, c[0].replace(" ", "_").replace("/", "") + ".json")
-            os.path.exists(f) and os.remove(f)
+            for k in range(runs):
+                f = path(out, n, c[0], k, contact)
+                os.path.exists(f) and os.remove(f)
     with ThreadPoolExecutor(int(opt("--jobs") or 6)) as ex:
         for name, car in cars:
             for case, scen, sets in CASES:
-                ex.submit(run, out, name, car, case, scen, sets, binary)
-    get = lambda n, c: json.load(open(os.path.join(out, n, c.replace(" ", "_").replace("/", "") + ".json")))["metrics"]
+                for k in range(runs):
+                    ex.submit(run, out, name, car, case, scen, sets, binary, k, contact)
+    get = lambda n, c: merged(out, n, c, runs, contact)
     bad = total = 0
     for case, _, _ in CASES:
         try:

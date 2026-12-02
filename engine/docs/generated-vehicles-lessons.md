@@ -1779,6 +1779,70 @@ lacking one is not a difference. What is real in that table: their hoods' rear e
 94 to 234 mm (the whole hood rides up and back) and the sedan's stays at the cowl (+15 mm
 now); its surface change, -13 %, is now inside theirs (-9 to -15).
 
+### 30.8 The exhaust's flex joint, the panes' lower frames, and the score over three runs (2026-12-02)
+
+§30.7's three misses, each traced to its cause.
+
+- **Sideways drift at 80 km/h (0.16 m): the exhaust was welded to the engine.** The summary
+  joined the pipe to the block, so the reduced body's nodes on the exhaust (left of the
+  tunnel only) were held to the engine by beams of engine-mount strength; the engine's
+  push went into the body's left side. **Rule 11: a pipe hung on the body meets a block
+  through a flex joint, not a join** (`fe_summary::joins`; the driveshaft, hung on blocks at
+  both ends, keeps its joins; `GEN_FE_FLEX=0` measures the weld). Drift 0.04 m (references
+  -0.07 to 0.03). A pipe's wall is also capped at 1.6 mm, the rest of its mass riding on it
+  (`PIPE_GAUGE`; the converted cars' pipes are 1.5 to 1.7 mm); on this car that changes
+  nothing in the reduced car.
+- **Energy created at 56 km/h (0.36 % in one run of four): the contact's position step.**
+  The default wall contact of `crash_ref` (`edge`) has a step that moves a node that is
+  through the wall back out; it moved an inner nose node 102 mm in one step. With
+  `--contact continuous` (prevention only) the same run creates none. The references
+  created none in 8 runs with `edge`, so it is rare, and it is the engine's to fix (a repair
+  layer; AGENTS.md "Contact prevents crossing"), not the car's. With rules 11 and 12 no run
+  of the sedan creates energy with either contact.
+- **Rule 12: a bonded pane's lower edge sits on steel** (`fe_summary::pane_frame`,
+  `PANE_FRAME`; `GEN_FE_PANE_FRAME=0`). With rule 11 the reduction failed C1 (0.216 m against
+  0.127): the lower half of the rear window had no collision triangle (0.29 m²), and no
+  count of extra skin nodes closed it. Cause, found with a probe of the reduction's node
+  candidates: the lid's leading edge stands 3 cm proud of the glass's base, so the lowest
+  10 cm of the glass is not outer surface; where the visible glass ends, the nearest steel
+  was the flat parcel shelf 7 cm below (the rule that lets a node stand on a glass's free
+  edge asks for steel within 5 cm), so the opening's lower edge could take no node and the
+  hole stayed over the 2.5 m a hole may be filled at. §30.7 passed only because one node
+  happened to sit on the roof's centre line. The converted cars' backlights and windscreens
+  are bonded along their lower edge to a flange of the deck or cowl that follows the glass
+  under its dark band; the frame is that flange: the pane's outer face over its lowest
+  100 mm, 12 mm under it, 0.8 mm mild steel, part of the body-in-white (0.8 kg a pane).
+  C1 0.095 m, every reduction rule passes, and the fit needs 16 extra body nodes, not 24.
+
+`realism_card.py --runs N` scores the median of N runs of each crash (energy: the most of
+them) and `--contact` chooses the wall contact. **Three runs each: 60 of 61.**
+
+| 80 km/h wall | sedan | references |
+|---|---|---|
+| pitch at its most | 8.8° | -5.1 to 11.1 |
+| sideways drift | 0.04 m | -0.07 to 0.03 |
+| crush | 0.73 m | 0.57 to 0.91 |
+| door opening, peak / lasting | 137 / -40 mm | lasting -6 to -171 (converted cars -37 to -171) |
+| energy created (any speed, any run) | 0 | 0 to 0.17 % |
+
+Offset block: door opening lasting -28 mm (-1 to -168); pole: -22 mm (-26 to +12). Seams
+open past 30 mm: 7.9 % (6.0 to 21.3); fastening counts and strengths all inside.
+
+The one measure outside: **the roof's height over the floor in the offset block changes
+3 mm (references 14 to 176, tolerance 10).** `energy_probe --track A,B,..` (named nodes'
+positions every 10 ms) on the gauge's nodes shows what the references' number is: their
+roof comes 20 to 110 mm nearer the belt line on both sides and stays there (the greenhouse
+shortens), with the roof racked 3 to 125 mm sideways; the sedan's roof racks 49 mm sideways
+(inside) and its greenhouse keeps its height (-6 mm). The sedan's cabin holds its height
+better than any reference's reduction does; no rule is made to lose that.
+
+Still different, measured and not covered by a rule (56 km/h wall, `part_shapes.py`, whose
+"sharpest turn" is now the turn that is new since rest): the hood shortens 16 % (references
+19 to 30) on a chord of 1.36 m (theirs 0.57 to 1.00), bows 146 mm (74 to 187) as one arc
+with no new fold (theirs 1 to 10 folds of 21 to 60°), and its rear edge stays at the cowl
+(-9 mm; theirs rise 94 to 234). §30.7's list of part strengths and the cabin floor's
+missing collision skin (underside to skin 0.29 m mean; theirs 0.07 to 0.10) also stand.
+
 Not done in §30.1 to §30.3: no generator change (30.4 is the first). Open before one: the acceptance cars' runs above are
 one run each with the default contact (the wall-contact switches are off by default); the
 Rogue's door opening (146 mm peak) is as large as the sedan's, so rule 4's number is the

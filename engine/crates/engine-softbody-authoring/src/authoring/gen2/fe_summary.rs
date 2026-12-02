@@ -226,6 +226,44 @@ fn back_end_params(params: &str) -> Result<String, String> {
     Ok(v.to_string())
 }
 
+/// How far up a bonded pane its lower frame runs, how far under the pane's outer face it lies
+/// and its gauge (m). The converted cars' backlights and windscreens are bonded along their
+/// lower edge to a flange of the deck or the cowl that follows the glass under its dark band
+/// (60 to 120 mm of it, 8 to 15 mm under the outer face, 0.7 to 1.0 mm sheet).
+const PANE_FRAME: (f64, f64, f64) = (0.10, 0.012, 0.8e-3);
+
+/// The steel a bonded pane's lower edge sits on (lessons §30.8): the design draws the parcel
+/// shelf and the cowl flat, 4 to 10 cm under the glass, so where the visible glass ended its
+/// frame had no steel and the reduction could put no node on the opening's lower edge (the
+/// rear window's lower half had no collision triangle: C1 0.216 m against 0.127). The frame
+/// is the pane's outer face over its lowest [`PANE_FRAME`] run, set under the glass.
+fn pane_frame(name: &str, pane: &Mesh) -> Option<Part> {
+    let (run, under, gauge) = PANE_FRAME;
+    let tris = pane.triangles();
+    let (lo, hi) = pane.v.iter().fold((DVec3::splat(f64::MAX), DVec3::splat(f64::MIN)), |a, p| (a.0.min(*p), a.1.max(*p)));
+    let rise = (hi.y - lo.y) / (hi.y - lo.y).hypot(hi.z - lo.z).max(1e-9);
+    let top = lo.y + run * rise;
+    let n = pane.vertex_normals();
+    let mut v = pane.v.clone();
+    let keep: Vec<[u32; 3]> = tris
+        .iter()
+        .filter(|t| {
+            let [a, b, c] = t.map(|i| pane.v[i as usize]);
+            (b - a).cross(c - a).normalize_or_zero().y > 0.3 && [a, b, c].iter().all(|p| p.y <= top)
+        })
+        .copied()
+        .collect();
+    if keep.is_empty() {
+        return None;
+    }
+    for t in &keep {
+        for &i in t {
+            v[i as usize] = pane.v[i as usize] - under * n[i as usize].normalize_or_zero();
+        }
+    }
+    Some(sheet(&format!("{name}_frame"), &v, &keep, gauge, Grade::Mild, 0.0))
+}
+
 /// A round tube from `a` to `b` (eight sides).
 fn tube(a: DVec3, b: DVec3, d: f64) -> (Vec<DVec3>, Vec<[u32; 3]>) {
     let ax = (b - a).normalize();
@@ -344,6 +382,13 @@ fn gauge(m: &Member) -> f64 {
     g * std::env::var("GEN_FE_GAUGE").ok().and_then(|v| v.split(',').filter_map(|kv| kv.split_once('=')).find(|(k, _)| is(k)).and_then(|(_, f)| f.parse().ok())).unwrap_or(1.0)
 }
 
+/// The most a pipe's or a shaft's wall is (m; §30.8). The converted cars' exhaust pipes are
+/// 1.5 to 1.7 mm. From its mass over its tube's area the sedan's exhaust was 2.9 mm from the
+/// engine to the tail down the left of the tunnel: a strut on one side, and the 80 km/h wall
+/// pushed the car 0.16 m sideways (the references -0.07 to 0.03; 0.04 without the pipe).
+/// `GEN_FE_PIPE=mass` writes the gauge from the mass (to measure the rule).
+const PIPE_GAUGE: f64 = 1.6e-3;
+
 /// A mechanical part: a sheet when it is a steel member (bumper beam, subframe: its gauge
 /// from its mass over its solid's faces), else a block of its mass.
 fn mech_part(p: &MechPart, extra: &[&Mesh]) -> Option<Part> {
@@ -374,7 +419,10 @@ fn mech_part(p: &MechPart, extra: &[&Mesh]) -> Option<Part> {
     let mut e = (hi - lo).to_array();
     e.sort_by(|a, b| b.total_cmp(a));
     if e[0] > 8.0 * 0.5 * (e[1] + e[2]) {
-        let gauge = (mass / (area(&v, &t) * RHO_STEEL)).clamp(1.0e-3, 4.0e-3);
+        // Its wall is a pipe's ([`PIPE_GAUGE`] at most): the rest of its mass is what hangs on
+        // it (an exhaust's silencers and converter), which rides and carries nothing.
+        let pipe = if std::env::var("GEN_FE_PIPE").is_ok_and(|v| v == "mass") { 4.0e-3 } else { PIPE_GAUGE };
+        let gauge = (mass / (area(&v, &t) * RHO_STEEL)).clamp(1.0e-3, pipe);
         let steel_kg = area(&v, &t) * gauge * RHO_STEEL;
         return Some(Part { name: p.name.clone(), kind: "shell", material: steel(Grade::Mild), thickness: Some(gauge), mass: steel_kg, added: (mass - steel_kg).max(0.0), v, t });
     }
@@ -403,6 +451,9 @@ pub fn write(name: &str, params: &str, dir: &std::path::Path) -> Result<Vec<Stri
         rail.mass += r.mass;
     }
     rail_root_gauge(&mut parts);
+    if !std::env::var("GEN_FE_PANE_FRAME").is_ok_and(|v| v == "0") {
+        parts.extend(["glass_windshield", "glass_rear"].iter().filter_map(|n| pane_frame(n, b.parts.get(n)?)));
+    }
     let body_count = parts.len();
     let mech_names: Vec<&str> = spec.mechanical.iter().flat_map(|p| std::iter::once(p.name.as_str()).chain(p.meshes.iter().map(String::as_str))).collect();
     for (pn, mesh) in &b.parts.0 {
@@ -575,6 +626,8 @@ fn joins(parts: &[Part], body_count: usize, markers: &[engine_vehiclegen::export
             owner.extend(p.nodes.iter().map(|n| (n.name.as_str(), (i, n.pos))));
         }
     }
+    // the mechanical parts with a mount on the body-in-white itself
+    let hung: Vec<i64> = mech.iter().filter(|p| p.mounts.iter().flat_map(|m| &m.to).any(|n| owner.get(n.as_str()).is_some_and(|o| (o.0 as usize) <= body_count))).filter_map(|p| id(&p.name)).collect();
     for p in mech {
         let Some(a) = id(&p.name) else { continue };
         let mut to: HashMap<i64, Vec<Value>> = HashMap::new();
@@ -588,7 +641,17 @@ fn joins(parts: &[Part], body_count: usize, markers: &[engine_vehiclegen::export
                     // radiator on its support are not part of the engine block).
                     let blocks = parts[b as usize - 1].kind == "solid" && parts[a as usize - 1].kind == "solid";
                     let unit = [p.name.as_str(), parts[b as usize - 1].name.as_str()].iter().all(|n| *n == "engine" || *n == "transmission");
-                    if b != a && (!blocks || unit) {
+                    // A pipe meets a block through a flexible joint (an exhaust's, behind the
+                    // manifold; §30.8), which carries no load: not a fastening. Written as one,
+                    // the pipe's body nodes were bolted to the engine at an engine mount's
+                    // strength on the pipe's side of the car alone, and the 80 km/h wall pushed
+                    // the car 0.16 m sideways. (`GEN_FE_FLEX=0` writes the fastening.)
+                    // (a pipe: a sheet part hung on the body by its own hangers; a shaft between
+                    // two blocks is held by them alone and stays fastened)
+                    let pipe_of = |i: i64| { let q = &parts[i as usize - 1]; q.kind == "shell" && hung.contains(&i) && !q.name.starts_with("impact_beam") && !q.name.starts_with("subframe") };
+                    let solid = |i: i64| parts[i as usize - 1].kind == "solid";
+                    let flex = (pipe_of(a) && solid(b) || pipe_of(b) && solid(a)) && !std::env::var("GEN_FE_FLEX").is_ok_and(|v| v == "0");
+                    if b != a && (!blocks || unit) && !flex {
                         to.entry(b).or_default().push(pt(pos));
                         at.entry(b).or_default().push(pos);
                     }

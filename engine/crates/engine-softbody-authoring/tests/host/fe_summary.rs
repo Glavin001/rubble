@@ -60,6 +60,16 @@ fn a_generated_sedan_is_a_valid_model_and_reduces_to_a_car() {
     for (lamp, host) in [("headlight_L_lens", "bumper_front"), ("grille", "bumper_front"), ("taillight_L_lens", name(1)), ("glass_windshield", name(1)), ("glass_rear", name(1))] {
         assert!(s.model.joins.iter().any(|j| j.kind == "tied_contact" && name(j.b) == lamp && name(j.a) == host), "{lamp} is not joined to {host}");
     }
+    // a bonded pane's lower edge sits on steel of the body (the frame under its dark band)
+    for pane in ["glass_windshield", "glass_rear"] {
+        let (g, fr) = (part(pane), part(&format!("{pane}_frame")));
+        assert!(fr.is_metal_shell() && fr.id < g.id, "{pane}'s frame is body steel");
+        let (gl, fl, fh) = (g.box_lo_m.unwrap(), fr.box_lo_m.unwrap(), fr.box_hi_m.unwrap());
+        assert!((fl[1] - gl[1]).abs() < 0.03 && fh[1] - fl[1] < 0.12, "{pane}'s frame from {} to {} m, the pane from {}", fl[1], fh[1], gl[1]);
+    }
+    // the exhaust hangs on the body; a flex joint, not a weld, meets the engine's manifold
+    let (ex, en) = (part("exhaust").id, part("engine").id);
+    assert!(!s.model.joins.iter().any(|j| [j.a, j.b].contains(&ex) && [j.a, j.b].contains(&en)), "the exhaust is joined to the engine");
     // a bumper cover: its four bolts and four clips where it wraps
     let cover = part("bumper_front").id;
     let held: usize = s.model.joins.iter().filter(|j| j.kind == "rigid_body" && j.b == cover).map(|j| j.count as usize).sum();

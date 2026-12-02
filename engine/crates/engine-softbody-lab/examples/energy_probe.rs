@@ -189,7 +189,7 @@ fn wheels_text(d: &engine_softbody::explicit_drive::Drive) -> String {
     w.join(" ")
 }
 
-/// `--watch`: one node's state and its beams this step.
+/// `--watch`: one node's state and its beams this step (`--track A,B`: named nodes' positions every 10 ms).
 fn print_watch(v0: &engine_softbody::explicit_beams::ExplicitBeams, x: &cr::Sample, el: &[f64], w: usize, t_ms: f64, de: f64) {
     println!("watch t {t_ms:7.2} node {w} m {:.3} pos {:.4?} vel {:.3?} dE {de:+.3}", v0.nodes[w].mass, x.pos[0][w], x.vel[0][w]);
     for (j, b) in v0.beams.iter().enumerate().filter(|(_, b)| b.a as usize == w || b.b as usize == w) {
@@ -320,6 +320,7 @@ fn main() -> Result<(), String> {
     let design = &built.layout.bodies[0].design;
     let info = Info::new(flag("--coarse"), templates.get(design).map(|t| &t.desc), &built.fleet[0])?;
     let lg = |r: &CpuRunner| r.0.ledger.as_ref().map(|l| vec![l.w_gravity, l.w_air, l.w_beams, l.w_self_contact, l.w_slides, l.w_contact_normal, l.w_contact_friction, l.w_ground_vertical, l.w_ground_horizontal, l.w_contact_shift, l.w_ground_shift, l.discretisation, l.mechanical(), l.elastic, l.kinetic]);
+    let track: Vec<(String, usize)> = flag("--track").map_or(Vec::new(), |v| v.split(',').filter_map(|n| info.names.iter().position(|x| x == n).map(|i| (n.to_string(), i))).collect());
     let mut pl = lg(&r);
     let n = s.samples(&built.layout) as usize * cr::SAMPLE_STEPS as usize;
     let v0 = built.fleet[0].clone();
@@ -422,6 +423,11 @@ fn main() -> Result<(), String> {
         pl = l;
         if let Some(w) = watch.filter(|_| t_ms >= from && t_ms <= to) {
             print_watch(&v0, &x, &el, w, t_ms, de);
+        }
+        // `--track A,B,...`: the named nodes' positions every 10 ms (a gauge's ends, a panel's edge)
+        if !track.is_empty() && (t_ms / 10.0).round() * 10.0 - t_ms > -0.01 && ((t_ms / 10.0).round() * 10.0 - t_ms).abs() < 0.26 {
+            let p: Vec<String> = track.iter().map(|&(ref n, i)| format!("{n} {:.4?}", x.pos[0][i])).collect();
+            println!("track t {t_ms:7.2} {}", p.join(" "));
         }
         gain = gain.max(e - emin);
         emin = emin.min(e);

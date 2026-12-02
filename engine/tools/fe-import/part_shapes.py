@@ -111,7 +111,7 @@ def measure(l0, l1):
         "chord_before_m": chord(l0), "chord_after_m": chord(l1), "chord_change": chord(l1) / chord(l0) - 1,
         "surface_before_m": arc(l0), "surface_after_m": arc(l1), "surface_change": arc(l1) / arc(l0) - 1,
         "fold_height_mm": 1e3 * float(off(l1).max()), "rest_height_mm": 1e3 * float(off(l0).max()),
-        "folds": int(((turn > 15) & (turn0 <= 15)).sum()), "sharpest_turn_deg": float(turn.max()),
+        "folds": int(((turn > 15) & (turn0 <= 15)).sum()), "sharpest_turn_deg": float((np.abs((np.diff(ang) - np.diff(ang0) + 180) % 360 - 180)).max()),
         "turned_deg": float(a(l1) - a(l0)), "rear_rise_mm": 1e3 * float(l1[-1, 1] - l0[-1, 1]),
     }
 
@@ -189,7 +189,7 @@ def main():
     for part in parts:
         if part not in report:
             continue
-        print(f"\n### {part}\n\n| car | chord before → after (m) | chord | surface before → after (m) | surface | fold height (mm; at rest) | folds | sharpest turn (deg) | turned (deg) | rear end rose (mm) | rigid share | across: surface, fold height (mm; at rest) |\n|---|---|---|---|---|---|---|---|---|---|---|---|")
+        print(f"\n### {part}\n\n| car | chord before → after (m) | chord | surface before → after (m) | surface | fold height (mm; at rest) | folds | sharpest new turn (deg) | turned (deg) | rear end rose (mm) | rigid share | across: surface, fold height (mm; at rest) |\n|---|---|---|---|---|---|---|---|---|---|---|---|")
         for name, m in report[part].items():
             print(f"| {name} | {m['chord_before_m']:.2f} → {m['chord_after_m']:.2f} | {100*m['chord_change']:+.0f} % | {m['surface_before_m']:.2f} → {m['surface_after_m']:.2f} | {100*m['surface_change']:+.0f} % | {m['fold_height_mm']:.0f} ({m['rest_height_mm']:.0f}) | {m['folds']} | {m['sharpest_turn_deg']:.0f} | {m['turned_deg']:+.0f} | {m['rear_rise_mm']:+.0f} | {100*m['rigid_share']:.0f} % | {100*m.get('across_surface_change', float('nan')):+.0f} %, {m.get('across_fold_height_mm', float('nan')):.0f} ({m.get('across_rest_height_mm', float('nan')):.0f}) |")
     draw(out, rows, [n for n, _ in cars])
