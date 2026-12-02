@@ -426,7 +426,7 @@
     "over target at worst: 32 cars on the mountain"
    ],
    [
-    "16 landed · 2 waiting",
+    "16 landed · 3 waiting",
     "changes on by default in the PRs · proven, waiting on checks"
    ]
   ],
@@ -450,10 +450,10 @@
      10.8
     ],
     "now": [
-     9.7,
-     10.8
+     10.5,
+     10.5
     ],
-    "note": "2 runs"
+    "note": "1 valid run on the newest head"
    },
    {
     "name": "Ring 110k, every brick awake",
@@ -492,8 +492,8 @@
     "status": "kept",
     "items": [
      [
-      "The lab's schedule as the engine default: fused aux work and the self split (PR #176)",
-      "World pages: one car 17–23 % cheaper; cars in contact many times cheaper on CUDA (8-car pile 445 → 21.9 ms). The lab rows do not move: the lab already ran it"
+      "Fused aux work on by default (half of the lab's schedule) (PR #176)",
+      "one car 17–23 % cheaper on CUDA, 15–20 % on the Mac, same results"
      ],
      [
       "Levels fix for the generated cars (PR #176)",
@@ -562,6 +562,10 @@
     "status": "finishing",
     "items": [
      [
+      "Self split on by default (the other half of the lab's schedule)",
+      "cars in contact on World pages many times cheaper on CUDA (8-car pile 445 → 21.9 ms). Turned back off after Chrome lost the GPU device on the ring in 2 of 4 runs; being fixed"
+     ],
+     [
       "Car-against-car detection hoisted out of the substep loop",
       "lossless on 29 CUDA rows: derby 20 −10.3 %, 20-car mountain −10.5 %, slowest row +1.4 %; all build limits held; Mac suites next"
      ],
@@ -590,12 +594,12 @@
     "status": "running",
     "items": [
      [
-      "Ring after impact: why the car's frame has a slow mode",
-      "in some runs the car's frame is 6.2 ms, not 4.3, for hundreds of steps: the cause of the ring's worst steps"
+      "Chrome lost the GPU device on the ring with the self split on",
+      "2 of 4 runs; a large pipeline was created mid-run. Default off again as a precaution; cause and fix in progress"
      ],
      [
-      "Chrome: the ring with both cars on the newest head",
-      "three runs each, after the schedule change; the two rows closest to the target"
+      "Ring after impact: why the car's frame has a slow mode",
+      "in some runs the car's frame is 6.2 ms, not 4.3, for hundreds of steps: the cause of the ring's worst steps"
      ]
     ]
    },
@@ -839,7 +843,7 @@
      "kept"
     ],
     [
-     "+ the lab's schedule as the engine default (landed)",
+     "+ the lab's schedule (fused landed; self split being fixed for Chrome)",
      3.16,
      "kept"
     ]
