@@ -1,0 +1,217 @@
+//! The wall-contact switches on CUDA against the CPU reference
+//! (`engine_softbody::explicit_shift`, `explicit_guard`; jbeam-semantics-spec.md §38.9):
+//! engine-webgpu's `explicit_wall_contact_gpu` on the CUDA executor, and a sedan's wall
+//! crash for the paths its three-node structure has none of (self contact's budgeted
+//! step, the guard in a whole car's node pass).
+//!
+//! * `weighted_split`: the pressed node leaves at 5 m/s with the equal split, stays with
+//!   the split by weights, on the GPU as on the CPU;
+//! * `static_guard`: pressed with 80 kN it ends 17 mm inside the wall, with the guard never
+//!   inside, on the GPU as on the CPU;
+//! * `budgeted_shift`: once inside (no guard) the position steps differ by the rule: the
+//!   GPU follows the CPU under either.
+//!
+//! Each frame runs on the GPU from the CPU's state (two steps: a step's hits act in the
+//! next step's node pass), so a difference in what a kernel computes for a hit shows as a
+//! difference of that frame, with nothing between them to grow or hide it. The switches
+//! off is the same test of the default path.
+//!
+//! GPU tests run when `ENGINE_CUDA_DEVICE=1`; without it they skip. Its modules are not
+//! CI's (`ci_explicit_modules.txt`): build with those `wall_contact_modules` prints,
+//!   ENGINE_CUDA_EXPLICIT_MODULES=... tools/modal/run_cuda_tests.sh --tests wall_contact
+
+use engine_cuda::CudaExplicitBeams;
+use engine_softbody::explicit_beams::{
+    ExplicitBeams, ExplicitBeamsSettings, StaticBox, NODE_IMMOVABLE, NODE_NO_GROUND,
+};
+use engine_softbody::procedural::{car_truck_bare, CarParams};
+use glam::Vec3;
+
+const WALL_Z: f32 = 1.0;
+/// [weighted split, static guard, budgeted step].
+type Switches = [bool; 3];
+
+fn gpu() -> bool {
+    if std::env::var("ENGINE_CUDA_DEVICE").as_deref() != Ok("1") {
+        eprintln!("skipped: set ENGINE_CUDA_DEVICE=1 on an NVIDIA host (built with nvcc)");
+        return false;
+    }
+    assert!(CudaExplicitBeams::available(), "ENGINE_CUDA_DEVICE=1 but no NVIDIA driver/device loaded");
+    true
+}
+
+fn contact(s: &mut ExplicitBeams, [weighted, guard, budgeted]: Switches) {
+    s.two_body_contact = true;
+    s.fixed_contact = true;
+    s.dissipative_contact = true;
+    s.surface_contact = true;
+    s.collision_range = 0.025;
+    (s.weighted_split, s.static_guard, s.budgeted_shift) = (weighted, guard, budgeted);
+}
+
+/// Node 1 (0.5 kg) 3 mm off the wall, pressed with `push` kN by a beam from the immovable
+/// node 0; node 2 (1 kg) 0.1 mm across the wall's face, a light beam between 1 and 2.
+fn pressed(on: Switches, push: f32) -> ExplicitBeams {
+    let text = "pressed\nglobals\n3, 0, tracks/semi\nnodes\n0, 0.0, 0.0, 0.5\n1, 0.0, 0.0, 0.997\n2, 0.3, 0.0, 1.0001\n\
+beams\n0, 1\n1, 2\nend\n";
+    let settings = ExplicitBeamsSettings {
+        fast_inv_sqrt: false,
+        drag: false,
+        turbulence: false,
+        triangle_throttle: false,
+        centred_damping: false,
+        centred_objective: false,
+    };
+    let mut s = ExplicitBeams::from_truck(text, Vec3::new(0.0, 2.0, 0.0), Vec3::ZERO, settings).unwrap();
+    s.ground = -1.0e4;
+    contact(&mut s, on);
+    s.nodes[0].flags |= NODE_IMMOVABLE | NODE_NO_GROUND;
+    for (n, m) in s.nodes.iter_mut().zip([1.0, 0.5, 1.0]) {
+        n.mass = m;
+    }
+    (s.beams[0].k, s.beams[0].c, s.beams[0].rest) = (1.0e6, 0.0, 0.497 + push * 1.0e-3);
+    (s.beams[1].k, s.beams[1].c) = (1.0e4, 0.0);
+    s.boxes.push(StaticBox::centered(Vec3::new(0.0, 2.0, WALL_Z + 1.0), Vec3::new(3.0, 3.0, 1.0)));
+    s
+}
+
+/// The procedural sedan 5 cm from a wall at 56 km/h (explicit_parity's crash), with
+/// surface contact and the switches `on`.
+fn sedan_crash(on: Switches) -> ExplicitBeams {
+    let text = car_truck_bare(&CarParams { minimass: 10.0, ..CarParams::sedan() });
+    let settings = ExplicitBeamsSettings { turbulence: false, ..Default::default() };
+    let v = Vec3::new(0.0, 0.0, 56.0 / 3.6);
+    let probe = ExplicitBeams::from_truck(&text, Vec3::ZERO, v, settings).unwrap();
+    let low = probe.nodes.iter().map(|n| n.pos.y).fold(f32::MAX, f32::min);
+    let mut s = ExplicitBeams::from_truck(&text, Vec3::new(0.0, 0.01 - low, 0.0), v, settings).unwrap();
+    let front = s.positions().iter().map(|p| p.z).fold(f32::MIN, f32::max);
+    s.boxes.push(StaticBox::centered(Vec3::new(0.0, 1.0, front + 0.05 + 1.0), Vec3::new(3.0, 2.0, 1.0)));
+    contact(&mut s, on);
+    s
+}
+
+struct Outcome {
+    /// The worst frame's largest node distance between the GPU and the CPU (m).
+    apart: f32,
+    /// Frames on which every position was the same bit for bit.
+    same: u32,
+    /// The GPU's node 1: its greatest speed toward the wall (m/s) and how far inside the
+    /// wall it got at most (m; 0: never), each at a frame's end.
+    speed: f32,
+    deep: f32,
+    /// The same of the CPU's.
+    cpu_speed: f32,
+    cpu_deep: f32,
+}
+
+/// `frames` frames of two steps of `cpu`, each on the GPU from the CPU's state.
+fn run(mut cpu: ExplicitBeams, frames: u32, wide: bool) -> Outcome {
+    let mut o = Outcome { apart: 0.0, same: 0, speed: 0.0, deep: 0.0, cpu_speed: 0.0, cpu_deep: 0.0 };
+    for _ in 0..frames {
+        let mut gpu = CudaExplicitBeams::new(std::slice::from_ref(&cpu)).unwrap();
+        gpu.set_wide(wide);
+        gpu.frame(2).unwrap();
+        gpu.wait().unwrap();
+        let (end, vel) = (gpu.positions().unwrap().remove(0), gpu.velocities().unwrap().remove(0));
+        cpu.step();
+        cpu.step();
+        let c = cpu.positions();
+        o.apart = end.iter().zip(&c).map(|(a, b)| (*a - *b).length()).fold(o.apart, f32::max);
+        o.same += u32::from(end.iter().zip(&c).all(|(a, b)| a.to_array().map(f32::to_bits) == b.to_array().map(f32::to_bits)));
+        (o.speed, o.deep) = (o.speed.max(vel[1].z), o.deep.max(end[1].z - WALL_Z));
+        (o.cpu_speed, o.cpu_deep) = (o.cpu_speed.max(cpu.nodes[1].vel.z), o.cpu_deep.max(c[1].z - WALL_Z));
+    }
+    o
+}
+
+fn check(label: &str, on: Switches, push: f32, frames: u32) -> Outcome {
+    let o = run(pressed(on, push), frames, false);
+    eprintln!(
+        "{label} ({push} kN, {frames} frames): GPU and CPU at most {:.3e} mm apart in a frame, {} bit for bit; pressed node {:.2} m/s toward the wall (CPU {:.2}), {:.2} mm inside it at most (CPU {:.2})",
+        o.apart * 1e3, o.same, o.speed, o.cpu_speed, o.deep * 1e3, o.cpu_deep * 1e3
+    );
+    // What the kernels compute for a frame's hits is the CPU's (float rounding only).
+    assert!(o.apart < 1e-6, "{label}: a frame ends {} m from the CPU", o.apart);
+    o
+}
+
+/// The modules these tests load (CPU only), for `ENGINE_CUDA_EXPLICIT_MODULES`.
+#[test]
+fn wall_contact_modules() {
+    let mut need = std::collections::BTreeSet::new();
+    for on in [[false; 3], [true; 3]] {
+        need.extend(CudaExplicitBeams::modules_for(&[pressed(on, 10.0)], None));
+        need.extend(CudaExplicitBeams::modules_for(&[sedan_crash(on)], None));
+    }
+    eprintln!("ENGINE_CUDA_EXPLICIT_MODULES={}", need.into_iter().collect::<Vec<_>>().join(","));
+}
+
+/// The first check of a new kernel version: a few frames with every switch.
+#[test]
+fn tiny_wall_contact_switches_match_the_cpu() {
+    if !gpu() {
+        return;
+    }
+    check("tiny, every switch", [true; 3], 10.0, 4);
+}
+
+#[test]
+fn the_split_by_weights_holds_the_pressed_node_on_cuda() {
+    if !gpu() {
+        return;
+    }
+    let equal = check("equal split", [false; 3], 10.0, 6);
+    let weighted = check("weighted split", [true, false, false], 10.0, 6);
+    assert!(equal.speed > 2.0, "the equal split lets the node go on the GPU too ({} m/s): the case this test stands on", equal.speed);
+    assert!(weighted.speed < 0.5, "by weights the node left at {} m/s on the GPU", weighted.speed);
+}
+
+#[test]
+fn the_guard_keeps_the_pressed_node_out_of_the_wall_on_cuda() {
+    if !gpu() {
+        return;
+    }
+    let open = check("no guard", [false; 3], 80.0, 100);
+    let guarded = check("static guard", [false, true, false], 80.0, 100);
+    let all = check("all three", [true; 3], 80.0, 100);
+    assert!(open.deep > 0.005, "without the guard the node gets {} m inside on the GPU: the case this test stands on", open.deep);
+    assert!(guarded.deep <= 0.0 && all.deep <= 0.0, "a guarded node was {} m / {} m inside the wall on the GPU", guarded.deep, all.deep);
+}
+
+#[test]
+fn the_budgeted_step_follows_the_cpu_where_the_rules_differ() {
+    if !gpu() {
+        return;
+    }
+    // Without the guard the node gets inside, where it is in more hits and the position
+    // steps are large: the two rules part there, and the GPU follows the CPU under each.
+    let default = check("default step", [false; 3], 40.0, 100);
+    let budgeted = check("budgeted step", [false, false, true], 40.0, 100);
+    check("budgeted step, split by weights", [true, false, true], 40.0, 100);
+    assert!(
+        (default.cpu_deep - budgeted.cpu_deep).abs() > 1e-4 || (default.cpu_speed - budgeted.cpu_speed).abs() > 0.05,
+        "the rules do not differ in this case (inside {} m and {} m): the case this test stands on",
+        default.cpu_deep,
+        budgeted.cpu_deep
+    );
+}
+
+/// A whole car: the sedan's first 60 ms against the wall (120 steps, 60 frames of two),
+/// with the switches off (the default path's own distance from the CPU: fast floats,
+/// sums in the lanes' order) and with all three on, in the frame kernel and in the wide
+/// passes. With the switches on the kernels are no further from the CPU than without.
+#[test]
+fn a_sedan_s_wall_crash_follows_the_cpu_with_every_switch() {
+    if !gpu() {
+        return;
+    }
+    for wide in [false, true] {
+        let off = run(sedan_crash([false; 3]), 60, wide);
+        let on = run(sedan_crash([true; 3]), 60, wide);
+        eprintln!(
+            "sedan into the wall (wide {wide}), 60 frames of two steps: GPU and CPU at most {:.3e} mm apart in a frame with the switches off ({} frames bit for bit), {:.3e} mm with all three on ({} bit for bit)",
+            off.apart * 1e3, off.same, on.apart * 1e3, on.same
+        );
+        assert!(on.apart <= (off.apart * 4.0).max(1e-6), "with the switches a frame ends {} m from the CPU, {} m without", on.apart, off.apart);
+    }
+}

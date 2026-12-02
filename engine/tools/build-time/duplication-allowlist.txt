@@ -36,46 +36,46 @@ explicit_beams_nocpl 75795
 explicit_beams_solo_nocpl 75795
 explicit_beams_solo_wide_nocpl 75795
 explicit_beams_wide_nocpl 75795
-explicit_beams_aero_seg 70838  # +85, 2026-12-01: the static guard of the centred correction (staticGuard) is a third site of shapeNormal; these modules have no surface pass whose saving covers it
-explicit_beams_aero_wide_seg 70838  # +85, 2026-12-01: the static guard of the centred correction (staticGuard) is a third site of shapeNormal; these modules have no surface pass whose saving covers it
-explicit_beams_aero_nosurf 70749
-explicit_beams_aero_wide_nosurf 70749
-explicit_beams_solo_aero_nosurf 70749
-explicit_beams_solo_aero_wide_nosurf 70749
-explicit_beams_selfsplit_step_aero 70650
-explicit_beams_selfsplit_step_aero_wide 70650
-explicit_beams_seg 68919  # +85, 2026-12-01: the static guard of the centred correction (staticGuard) is a third site of shapeNormal; these modules have no surface pass whose saving covers it
-explicit_beams_wide_seg 68919  # +85, 2026-12-01: the static guard of the centred correction (staticGuard) is a third site of shapeNormal; these modules have no surface pass whose saving covers it
-explicit_beams_nosurf 68830
-explicit_beams_solo_nosurf 68830
-explicit_beams_solo_wide_nosurf 68830
-explicit_beams_wide_nosurf 68830
-explicit_beams_selfsplit_step 68731
-explicit_beams_selfsplit_step_wide 68731
-explicit_beams_contact_big_aero_nosurf 39183
-explicit_beams_contact_big_aero_wide_nosurf 39183
-explicit_beams_contact_big_nosurf 37155
-explicit_beams_contact_big_wide_nosurf 37155
+explicit_beams_aero_seg 70885  # +85, 2026-12-01: the static guard of the centred correction (staticGuard) is a third site of shapeNormal; these modules have no surface pass whose saving covers it; +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
+explicit_beams_aero_wide_seg 70885  # +85, 2026-12-01: the static guard of the centred correction (staticGuard) is a third site of shapeNormal; these modules have no surface pass whose saving covers it; +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
+explicit_beams_aero_nosurf 70796  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
+explicit_beams_aero_wide_nosurf 70796  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
+explicit_beams_solo_aero_nosurf 70796  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
+explicit_beams_solo_aero_wide_nosurf 70796  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
+explicit_beams_selfsplit_step_aero 70697  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
+explicit_beams_selfsplit_step_aero_wide 70697  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
+explicit_beams_seg 68966  # +85, 2026-12-01: the static guard of the centred correction (staticGuard) is a third site of shapeNormal; these modules have no surface pass whose saving covers it; +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
+explicit_beams_wide_seg 68966  # +85, 2026-12-01: the static guard of the centred correction (staticGuard) is a third site of shapeNormal; these modules have no surface pass whose saving covers it; +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
+explicit_beams_nosurf 68877  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
+explicit_beams_solo_nosurf 68877  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
+explicit_beams_solo_wide_nosurf 68877  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
+explicit_beams_wide_nosurf 68877  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
+explicit_beams_selfsplit_step 68778  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
+explicit_beams_selfsplit_step_wide 68778  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
+explicit_beams_contact_big_aero_nosurf 39230  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
+explicit_beams_contact_big_aero_wide_nosurf 39230  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
+explicit_beams_contact_big_nosurf 37202  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
+explicit_beams_contact_big_wide_nosurf 37202  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
 explicit_beams_contact_aero_nocpl 35521
 explicit_beams_contact_aero_wide_nocpl 35521
-explicit_beams_selfsplit_member_vv_aero 34280
-explicit_beams_selfsplit_member_vv_aero_wide 34280
+explicit_beams_selfsplit_member_vv_aero 34327  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
+explicit_beams_selfsplit_member_vv_aero_wide 34327  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
 explicit_beams_contact_nocpl 33643
 explicit_beams_contact_wide_nocpl 33643
-explicit_beams_selfsplit_member_vv 32244
-explicit_beams_selfsplit_member_vv_wide 32244
+explicit_beams_selfsplit_member_vv 32291  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
+explicit_beams_selfsplit_member_vv_wide 32291  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
 explicit_beams_split_grouplevels_aero 31461
 explicit_beams_split_grouplevels_aero_wide 31461
 explicit_beams_split_grouplevels 31170
 explicit_beams_split_grouplevels_wide 31170
-explicit_beams_contact_aero_nosurf 28556
-explicit_beams_contact_aero_wide_nosurf 28556
+explicit_beams_contact_aero_nosurf 28603  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
+explicit_beams_contact_aero_wide_nosurf 28603  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
 explicit_beams_split_tests 29415
 explicit_beams_split_tests_aero 29415
 explicit_beams_split_tests_aero_wide 29415
 explicit_beams_split_tests_wide 29415
-explicit_beams_contact_nosurf 26678
-explicit_beams_contact_wide_nosurf 26678
+explicit_beams_contact_nosurf 26725  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
+explicit_beams_contact_wide_nosurf 26725  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
 explicit_surface_prep 20450
 explicit_surface_prep_args 18913
 explicit_surface_apply_pair_x 15556
@@ -86,15 +86,15 @@ explicit_surface_apply_seg_x 9620
 explicit_surface_find_seg_x 9620
 explicit_surface_apply_seg 8750
 explicit_surface_find_seg 8750
-explicit_beams_wide_hits 8423
+explicit_beams_wide_hits 8470  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
 explicit_surface_apply_tri_x 7028
 explicit_surface_find_tri_x 7028
 explicit_surface_apply_tri 6678
 explicit_surface_find_tri 6678
-explicit_beams_selfsplit_rest_vv 4813
-explicit_beams_selfsplit_rest_vv_aero 4813
-explicit_beams_selfsplit_rest_vv_aero_wide 4813
-explicit_beams_selfsplit_rest_vv_wide 4813
+explicit_beams_selfsplit_rest_vv 4860  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
+explicit_beams_selfsplit_rest_vv_aero 4860  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
+explicit_beams_selfsplit_rest_vv_aero_wide 4860  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
+explicit_beams_selfsplit_rest_vv_wide 4860  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
 explicit_beams_wide_tris 4714
 explicit_beams_split_fleetplan 3665
 explicit_beams_split_fleetplan_aero 3665

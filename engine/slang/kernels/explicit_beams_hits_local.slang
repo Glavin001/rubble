@@ -270,7 +270,9 @@ void selfApplyLocal(uint v, uint lane, uint beamOff, uint groupOff, uint groupCo
             float3 f = contactResponse(fh, vv, m, nn, surf, pen, friction, budget);
             if (surf.dissipative != 0u && any(f != float3(0.0, 0.0, 0.0)))
             {
-                float delta = shiftDepth(pen, budget, sdot(fh, nn));
+                float delta = budgetedDepth(pen, budget, sdot(fh, nn),
+                                            selfBudgeted(uint4(h, gsTested[(q + 2u) * LQ], gsTested[(q + 3u) * LQ], gsTested[(q + 1u) * LQ]),
+                                                         float4(1.0, alpha, beta, gamma), m));
                 if (delta > 0.0)
                 {
                     // The position steps for the items' own lanes to add (shiftAdd's
