@@ -155,22 +155,42 @@ Changes:
   - the town (`explicit_world.rs`, a no-op for several cars);
   - the showcase World.
 
-Added to the ring page's blocking warm-up (predicted cold compile):
+The ring page's blocking list for its lone car (`compute_specs_for` + `ahead_reachable(specs,
+false)`). Predicted cold compile seconds, from `compile_cost.py` on the fast-arithmetic WGSL:
 
-| module | predicted |
-|---|---|
-| `explicit_beams_selfsplit_list_wide` | 26.1 s (past the 10 s cap; allowlisted at 28.7) |
-| `explicit_beams_selfsplit_walk_wide` | 0.0 s |
-| `explicit_beams_selfsplit_pairs_wide` | 0.0 s |
-| **total** | **26.1 s** |
+| module | before | after |
+|---|---|---|
+| `explicit_beams_wide_nosurf` (the coupled frame module; a lone car's is never deferred) | 27.9 | 27.9 |
+| `explicit_beams_selfsplit_list_wide` (not in `EXPLICIT_BEAMS_SELF_SPLIT`, so `ahead_reachable` already moved it ahead) | 26.1 | 26.1 |
+| `explicit_beams_wide_hits` | 3.8 | 3.8 |
+| `explicit_beams_wide_aux` | 0.9 | 0.9 |
+| `explicit_beams_wide_tris`, `_nodes`, `_beams` | 0.4, 0.3, 0.1 | the same |
+| `explicit_beams_wide_begin`, `_rebase`, `_end`, `_close`, `_centred_beams`, `_centred_nodes` | 0.0 each | the same |
+| `explicit_beams_selfsplit_walk_wide` | deferred | 0.0 |
+| `explicit_beams_selfsplit_pairs_wide` | deferred | 0.0 |
+| **sum** | **59.5** | **59.5** |
 
-Already blocking on the ring before this change:
-- the wide passes (`wide_hits` 3.8 s, `wide_aux` 0.9 s, the rest under 0.5 s);
-- the coupled frame module `explicit_beams_wide_nosurf` (27.9 s).
+- **The change adds about 0 s to the ring's cold load.**
+  - The list module was already blocking.
+  - The only additions are the walk and pairs modules, predicted under 0.05 s each.
+  - (An earlier note on this branch counted the list module as an addition. That was wrong.)
+- **The page compiles them one at a time, smallest first** (`engine-world-wasm` `warm_pipelines`:
+  so that an abandoned load leaves at most one Metal compile behind). So the load is about the
+  sum, not the longest.
+- Before this branch, the coupling forced the frame kernel, so the list module was compiled and
+  never used. Now it is the module the car runs.
 
-With coupled wide on, the frame module is never reached by the ring's lone car. Deferring it
-would roughly pay for the list. That is not done: it would be a cold creation if any path
-reached it. It is the owner's call.
+**`explicit_beams_wide_nosurf` stays blocking.** It could be deferred only if no frame could
+take it before it is ready. No such gate exists today:
+- `FramePlanner::commands` chooses wide or a workgroup a vehicle (`Kernel::Frame`) from
+  `is_wide()` alone, with no module readiness;
+- the WebGPU host creates the frame pipeline at its first use.
+
+With coupled wide on, the ring's lone car never takes it: no vehicle contact for one car,
+`wide_sleep` on in the WebGPU host, no surface contact. But nothing enforces that, and a cold
+creation would be a GPU-watchdog risk. Deferring it would cut the cold load by 27.9 s to about
+31.6 s. It needs that gate first (a frame kind chosen only among ready modules, with a blocking
+fallback); not built here.
 
 ## 4. How it composes with the ring-impact rule
 
@@ -184,10 +204,39 @@ is not wide:
 So the choice is one decision in the planner: wide if `is_wide()`, otherwise the frame kernel
 or the self split by the per-car rule.
 
+## Merged-tree re-check
+
+After merging `claude/vehicle-architecture` c33088097 (the cold-pipeline guard), I re-ran
+`run.sh --cuda coupledwide` on 11 rows (T4, strict, World switches): PASS, every row bit for
+bit.
+
+| row | old ms | new ms | change |
+|---|---|---|---|
+| drive | 12.55 | 4.07 | −68 % |
+| bricks | 13.24 | 4.84 | −64 % |
+| wall | 14.87 | 5.10 | −66 % |
+| tumble | 12.70 | 4.27 | −66 % |
+| rocks | 13.87 | 4.87 | −65 % |
+| wall_s | 37.78 | 10.24 | −73 % |
+| bricks_s | 47.13 | 14.08 | −70 % |
+| apart1 | 32.35 | 7.83 | −76 % |
+
+headon, pile2 and truss are within ±0.4 %.
+
+## Follow-ups
+
+- **A readiness gate for the frame kind** (owner's follow-up, 2026-12-02; not built). The
+  planner would choose a frame kind only among modules that are `pipeline_ready`, with a
+  blocking fallback. `explicit_beams_wide_nosurf` could then be deferred on the ring page:
+  −27.9 s of predicted cold load, 59.5 → about 31.6 s.
+- **The combined re-run with `claude/ring-impact`'s coupling-hit change.** Its change runs in
+  the wide aux pass and `wide_nodes` too. Once it returns: the ring states for both cars at
+  300/800/1100 and the lone-car coupled rows, bit for bit against the frame kernel.
+
 ## Not done here (the Mac and Chrome rung)
 
 - The Mac wgpu suites: `explicit_rigid_gpu`, `explicit_beams_bitwise`, engine-world
   `explicit_vehicles`, and `engine-metal` parity (`explicit_parity.rs`'s coupled test asserts
   `!is_wide()` on a small procedural car, which still holds there).
-- Chrome's module validation (`explicit-wgsl-check.mjs`), the ring page's peak gate, and the
-  cold-load time with the list's module blocking.
+- Chrome's module validation (`explicit-wgsl-check.mjs`), the ring page's peak gate (with
+  `runConfig.coldPipelines`), and the measured cold load.
