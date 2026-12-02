@@ -123,6 +123,35 @@ Notes per item:
   `-maxrregcount=128`. A second block on a multiprocessor would need 64 registers, and the
   40-block grid already fills the T4's 40 multiprocessors, so cutting registers buys no
   occupancy on CUDA.
+- **Levels' barriers, 2026-12-02 (branch `claude/levels-barriers`): rejected, every bound
+  under 2 %.** `fleetLevelsOnceTry` (the default levels pass) spends 31 barriers a substep
+  before level 1 (six `splitUniform` broadcasts of three, seven single ones) and 3 a level
+  with every hit two-body (4 without). Time-only bounds in one build (`ablate` 2^31 with a
+  selector), CUDA T4 (`--env RUBBLE_REPLAY_PERF_SET=268435460`, so the replay runs the
+  levels-once pass) and native Metal (M3 Max, `vehicle_lab --ab-split-ablate`, wall ms a
+  frame, rounds interleaved):
+  - 31 more barriers in the setup: CUDA −0.1 to +0.1 % (headon, pile32, derby20_t2/t5,
+    mountain20_t7, clash8); Metal pile32 +0.8 %, derby20_t5 and mountain20_t7 +0.0 to
+    +0.3 %. Packing the broadcasts (at most 18 barriers fewer) is under that.
+  - 3 more barriers a level: CUDA −0.1 to +0.3 %; Metal pile32, derby20_t5, mountain20_t7,
+    headon ±0.3 %. The barriers are not the levels' cost: a level waits on its slowest
+    hit's chain. Sharing a barrier between level l's last residual phase and level l+1's
+    application is also not lossless: level l+1's owners meet level l's (that is the
+    level rule), so their nodes can be the same, and the merge of level l reads the
+    residual sums the other lanes wrote in that phase.
+  - The residual phases' accumulator loads (`lvResOf`, `lvGuardOf`) done twice: CUDA
+    pile32 +1.4 %, derby +0.4 to +0.7 %, others ≤ +0.4 %; Metal pile32 +5 %, derby20_t5
+    +1.3 %, mountain20_t7 +1.4 %, pile8 +1.1 %, headon +0.0 %. The only lossless saving
+    found there (phase 2 reuses phase 1's `A` words, unchanged between them: 12 of its 24
+    loads) is a fraction of that bound.
+  - The `l == 1` member loop does not run by default (`flPostOn()`: the throttles are
+    updated fleet-wide).
+  - Lane 0's member walks in the setup done twice: CUDA pile32 +1.3 %, others ≤ +0.5 %;
+    Metal pile32 +4.9 %, pile8 +2.0 %, derby20_t5 +0.8 %, mountain20_t7 +0.9 %. Built on
+    `claude/levels-barriers-setup-side` (6b6181e38: the walks over the lanes, the setup
+    25 → 5 barriers): bit for bit on Metal (12 rows, kernel A/B, `engine-metal` parity
+    passes), pile32 −1.8 %, pile8 −3.5 %, other rows within noise; CUDA two-build not run.
+    Not shipped: another session's lanes version measured ±0.4 % on CUDA.
 - **A2.** Re-profile `pile32` and `headon` first: the line numbers in `matrix-1202` are from
   1ade04f51 and the file has moved. Expect a chain of loads where each address depends on
   the last (group header → member → hit record). The fix is to read the chain's ends once
