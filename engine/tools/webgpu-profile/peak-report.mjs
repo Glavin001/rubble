@@ -119,12 +119,9 @@ function attribute(log, first, phaseMedian, measMedian) {
       .filter((p) => p.median != null && p.ms > 1.25 * p.median && p.ms - p.median > 0.3)
       .sort((a, b) => (b.ms - b.median) - (a.ms - a.median));
     const causes = [];
-    // A step taken before the recording started (the first steps, while the harness's poll
-    // saw the page become ready): no call or frame is logged for it. Its cause is 'a?' when
-    // the World created kernels synchronously before the first recorded step (the World's
-    // own kernels, not explicit_*: those are made when it is built), since without the
-    // warm-up they are created in the first steps.
-    if (!c && s.step < (log.stepsBefore ?? 0) && worldSyncBefore > 0) causes.push('a?');
+    // (A step taken before the recording started has no frame logged: its cause is read
+    // from its phases like any other. An earlier 'a?' guess, "the World's synchronous
+    // kernels", was wrong: the ring's 0.55 s step 1 was a plan from zeroed counters.)
     if (inCall.length || inFrame.length) causes.push('a');
     if (excess.length) causes.push('b');
     if (flying.length) causes.push("a'");
@@ -151,7 +148,7 @@ function attribute(log, first, phaseMedian, measMedian) {
   const firsts = [], laters = [];
   for (const v of byFrame.values()) if (v.length >= 2) { v.sort((x, y) => x[0] - y[0]); firsts.push(v[0][1]); for (const [, ms] of v.slice(1)) laters.push(ms); }
   const catchUp = { frames: firsts.length, firstMedian: quant(sorted(firsts), 0.5), laterMedian: quant(sorted(laters), 0.5) };
-  return { rows, catchUp, worldSyncBefore, primary: { 'a?': count('a?'), a: count('a'), b: count('b'), "a'": count("a'"), d: count('d') } };
+  return { rows, catchUp, worldSyncBefore, primary: { a: count('a'), b: count('b'), "a'": count("a'"), d: count('d') } };
 }
 
 /** One run's report from its recording. */
@@ -219,7 +216,7 @@ function analyze(sc, dir) {
   if (r.lockedRun?.failed) problems.push(`frame-locked run stopped: ${r.lockedRun.failed}`);
   // Another headless Chrome during the run (an orphaned harness browser, or a job that
   // bypassed the GPU lock): the GPU was shared, so the row's numbers are not this page's.
-  if (sc.otherHeadless > 0) problems.push(`contaminated: ${sc.otherHeadless} other headless Chrome running during the run`);
+  if (sc.otherHeadless > 0) problems.push(`contaminated: ${sc.otherHeadless} other GPU user(s) (headless Chrome or an orphaned engine binary) running during the run`);
   if (r.pageErrors) r.note = `${r.note ? `${r.note}; ` : ''}page error: ${r.firstError}`;
   if (r.gpu.n && !(r.gpu.max >= r.gpu.p99 && r.gpu.p99 >= r.gpu.median)) problems.push('stats out of order');
   r.problems = problems;
@@ -300,12 +297,12 @@ L.push('', '## Five worst steps', '');
 for (const r of rows) if (r.worstSteps) L.push(`- **${r.name}**: ${r.worstSteps.map((s) => `${f(s.ms)} ms at sim ${f(s.step / RATE, 2)} s${s.top ? ` (${s.top.name} ${f(s.top.ms)})` : ''}`).join('; ')}`);
 
 L.push('', '## First-load window: what its worst 20 steps paid for', '');
-L.push('Primary cause per step, in order: **a** a synchronous pipeline creation in the frame that took it; **b** physics (a phase over 1.25 × its median after the window); **a\'** an async compile in flight (on another thread); **d** none of these; **a?** a step taken before the recording started (no frame logged for it) in a run whose World created kernels synchronously before the first recorded step (without the warm-up the World creates its kernels in its first steps). Catch-up (the frame took 2 or more steps) is a column, not a cause: a step’s GPU ms is its own passes’ timestamps, and the line under each table compares the first and later steps of such frames. The load: async compiles before the first step (count, wall s from first start to last end), synchronous creations before it.', '');
+L.push('Primary cause per step, in order: **a** a synchronous pipeline creation in the frame that took it; **b** physics (a phase over 1.25 × its median after the window); **a\'** an async compile in flight (on another thread); **d** none of these. Catch-up (the frame took 2 or more steps) is a column, not a cause: a step’s GPU ms is its own passes’ timestamps, and the line under each table compares the first and later steps of such frames. The load: async compiles before the first step (count, wall s from first start to last end), synchronous creations before it.', '');
 for (const r of rows) {
   if (!r.attribution) continue;
   const a = r.attribution, ld = r.load;
   L.push(`### ${r.name}`, '');
-  L.push(`Primary causes of the worst 20: a? ${a.primary['a?']}, a ${a.primary.a}, b ${a.primary.b}, a' ${a.primary["a'"]}, d ${a.primary.d}. Frames in the window taking 2+ steps: ${r.firstFrames.multi} of ${r.firstFrames.frames} (most in one frame: ${r.firstFrames.maxSteps}); in all such frames of the run (${a.catchUp.frames}) the first step's median GPU ms ${f(a.catchUp.firstMedian)}, the later steps' ${f(a.catchUp.laterMedian)}. Ready in ${f(r.readyS, 1)} s${ld ? `; load: ${ld.asyncN} async compiles over ${f(ld.asyncS, 1)} s, ${ld.syncN} synchronous creations (${f(ld.syncSumS, 1)} s)` : ''}.`, '');
+  L.push(`Primary causes of the worst 20: a ${a.primary.a}, b ${a.primary.b}, a' ${a.primary["a'"]}, d ${a.primary.d}. Frames in the window taking 2+ steps: ${r.firstFrames.multi} of ${r.firstFrames.frames} (most in one frame: ${r.firstFrames.maxSteps}); in all such frames of the run (${a.catchUp.frames}) the first step's median GPU ms ${f(a.catchUp.firstMedian)}, the later steps' ${f(a.catchUp.laterMedian)}. Ready in ${f(r.readyS, 1)} s${ld ? `; load: ${ld.asyncN} async compiles over ${f(ld.asyncS, 1)} s, ${ld.syncN} synchronous creations (${f(ld.syncSumS, 1)} s)` : ''}.`, '');
   L.push('| Step | Sim s | GPU ms | Over median | Steps that frame | Frame dt | Host ms | Sync pipelines in its frame | Async in flight | Phases over their median (ms, median) | Causes |');
   L.push('|---:|---:|---:|---:|---:|---:|---:|---|---:|---|---|');
   for (const x of a.rows) L.push(`| ${x.step} | ${f(x.simT, 2)} | ${f(x.ms)} | ${f(x.overMedian)} | ${x.stepsInFrame ?? '—'} | ${f(x.frameDt, 1)} | ${f(x.hostMs)} | ${x.syncPipes.map((p) => `${p.label} ${f(p.ms, 1)}`).join(', ') || '—'} | ${x.asyncInFlight} | ${x.phases.map((p) => `${p.name} ${f(p.ms)} (${f(p.median)})`).join('; ') || `top: ${x.top.map(([n, ms]) => `${n} ${f(ms)}`).join('; ')}`} | ${x.causes.join(' ')} |`);
@@ -313,7 +310,7 @@ for (const r of rows) {
 }
 
 L.push('', '## Run quality', '');
-L.push('| Scenario | crossOriginIsolated | visibility | rAF Hz | ready in | page errors | other headless Chrome seen | notes |', '|---|---|---|---:|---:|---:|---:|---|');
+L.push('| Scenario | crossOriginIsolated | visibility | rAF Hz | ready in | page errors | other GPU users seen (headless Chrome, orphaned engine binaries) | notes |', '|---|---|---|---:|---:|---:|---:|---|');
 for (const r of rows) L.push(`| ${r.name} | ${r.crossOriginIsolated} | ${r.visibility} | ${f(r.rafHz, 0)} | ${f(r.readyS, 0)} s | ${r.pageErrors ?? '—'} | ${r.otherHeadless ?? 'not checked'} | ${[...(r.problems || []), ...(r.lockedRun ? [`frame-locked: to ${f(r.lockedRun.reached, 1)} s in ${f(r.lockedRun.toFromS, 0)} s, recorded to ${f(r.lockedRun.end, 1)} s in ${f(r.lockedRun.recordS, 0)} s`] : []), ...(r.pageErrors ? [`page error: ${(r.firstError || '').slice(0, 90)}`] : [])].join('; ') || 'ok'} |`);
 if (old) {
   L.push('', `## Compared with ${OLD.split('/').filter(Boolean).pop()}`, '', '| Scenario | Max before | Max now | Δ max | p99 before | p99 now | Median before | Median now | First-load peak before | now | Verdict before | Verdict now |', '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---|');

@@ -136,7 +136,8 @@ stale_sweep() {
     done
 }
 other_headless() {
-  ps -ax -o pid=,ppid=,command= | awk -v mine="$1" '/--headless/ && /--remote-debugging-port/ && !/--type=/ && index($0, mine) == 0 { n++ } END { print n + 0 }'
+  # (Also native engine binaries whose parent is gone: an orphaned job outside the lock.)
+  ps -ax -o pid=,ppid=,command= | awk -v mine="$1" '(/--headless/ && /--remote-debugging-port/ && !/--type=/ && index($0, mine) == 0) || ($2 == 1 && /\/target\/(release|fast|debug)\/(examples|deps)\//) { n++ } END { print n + 0 }'
 }
 kill_run_browser() {
   # (A browser whose node was SIGKILLed cannot be cleaned up by node: find it by its

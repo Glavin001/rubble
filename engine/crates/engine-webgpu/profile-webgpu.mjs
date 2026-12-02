@@ -52,6 +52,9 @@ const LIMIT_MIN = Number(opt('--limit', '10'));
 const PRELOADS = args.flatMap((a, i) => (a === '--preload' ? [args[i + 1]] : []));
 const PROFILE_DIR = opt('--profileDir', null);
 const LOCKED = opt('--locked', null)?.split(',').map(Number) ?? null;
+// --eval FILE: an expression (a promise is awaited) evaluated once the page is ready, before
+// anything is measured; its JSON result is printed and saved as summary.json `eval`.
+const EVAL = opt('--eval', null);
 const CHROME = process.env.CHROME || (process.platform === 'darwin'
   ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'google-chrome');
 mkdirSync(OUT, { recursive: true });
@@ -174,6 +177,11 @@ if (raf.visibility !== 'visible' || raf.hz < (args.includes('--peak') ? 5 : 30))
 
 const PEAK = args.includes('--peak');
 if (args.includes('--labels')) await evaluate('window.__rubbleProfiler.setDebugLabels(true)');
+let evalResult = null;
+if (EVAL) {
+  evalResult = await evaluate(readFileSync(resolve(EVAL), 'utf8'));
+  console.log(`  eval ${EVAL}: ${JSON.stringify(evalResult)}`);
+}
 // The steps the page took before the recording started (none, unless it steps while loading).
 const stepsBefore = PEAK_EARLY ? stepsAtReady : await evaluate('window.__world?.stepCount?.() ?? null').catch(() => null);
 let locked = null;
@@ -238,7 +246,7 @@ const pageState = await evaluate('JSON.stringify(window.__state?.() ?? null)').t
 const result = {
   name: NAME, page: PAGE, query: QUERY, at: new Date().toISOString(), readyS, raf, timer, adapter,
   flags: { labels: args.includes('--labels'), warmS: WARM, secs: SECS, traceS: TRACE, locked: LOCKED, profileDir: PROFILE_DIR, preloads: PRELOADS },
-  summary, trace: traceTable, replay, pageErrors: pageErrors.slice(0, 20), pageState, runConfig, locked, stepsBefore, commands,
+  summary, trace: traceTable, replay, pageErrors: pageErrors.slice(0, 20), pageState, runConfig, locked, stepsBefore, commands, eval: evalResult,
 };
 writeFileSync(join(OUT, 'summary.json'), JSON.stringify(result, null, 1));
 const table = textTable(result);
