@@ -1029,8 +1029,8 @@ impl SelfSplit {
 }
 
 /// Whether solo frames run self-collision's listed pairs across workgroups
-/// ([`ExplicitBeamsGpu::set_self_split`]): on unless `RUBBLE_SELF_SPLIT=0`
-/// ([`plan::perf_bits::self_split_default`], every host's).
+/// ([`ExplicitBeamsGpu::set_self_split`]): off unless `RUBBLE_SELF_SPLIT=1`
+/// ([`plan::perf_bits::self_split_default`], every host's, and why).
 pub fn self_split_default() -> bool {
     plan::perf_bits::self_split_default()
 }
@@ -4205,8 +4205,8 @@ impl ExplicitBeamsGpu {
     }
 
     /// Self-collision's listed pairs across workgroups (selfcol-design.md) on, or tested
-    /// in each vehicle's workgroup (off): the same results bit for bit. On by default
-    /// (`RUBBLE_SELF_SPLIT=0` off). For frames on the per-vehicle frame kernel
+    /// in each vehicle's workgroup (off): the same results bit for bit. Off by default
+    /// (`RUBBLE_SELF_SPLIT=1` on). For frames on the per-vehicle frame kernel
     /// alone: no vehicle contact, surface contact, wide passes, test variants or
     /// diagnostic pipelines (those frames keep the tests in the workgroup).
     /// Name the frame's GPU work: a debug group `explicit/<kernel>` around each dispatch

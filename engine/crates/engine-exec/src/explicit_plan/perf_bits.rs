@@ -87,10 +87,17 @@ pub fn wide_fused_default() -> bool {
     std::env::var("RUBBLE_WIDE_FUSED").as_deref() != Ok("0")
 }
 
-/// [`schedule::Switches::self_split`]'s default on every host: on, as the vehicle lab's
-/// (car-step-floor.md §8.4: bit for bit on the CUDA matrix); `RUBBLE_SELF_SPLIT=0` off.
+/// [`schedule::Switches::self_split`]'s default on every host: OFF again for now
+/// (`RUBBLE_SELF_SPLIT=1` on; the vehicle lab turns it on itself). It is lossless and far
+/// faster for cars in contact (car-step-floor.md §8.4: bit for bit on the CUDA matrix, the
+/// 8-car pile 445 -> 21.9 ms against the unsplit default), and was on by default for one
+/// commit (f1d300e01). Turned back off because the first Chrome runs of the ring page on
+/// that commit lost the GPU device in 2 of 4 runs, with `explicit_beams_selfsplit_step_wide`
+/// created synchronously after the first step: creating a large pipeline synchronously
+/// mid-run is what Chrome's GPU watchdog kills. On again once a browser host can never do
+/// that (the split modules compiled ahead or the frames kept off them until they are ready).
 pub fn self_split_default() -> bool {
-    std::env::var("RUBBLE_SELF_SPLIT").as_deref() != Ok("0")
+    std::env::var("RUBBLE_SELF_SPLIT").as_deref() == Ok("1")
 }
 
 #[cfg(test)]
