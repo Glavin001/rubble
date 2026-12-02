@@ -314,6 +314,12 @@ impl LabScene {
         self.lab.queued() as u32
     }
 
+    /// The pack's launches by name (the stress models; `{ launch: name }` sets one moving).
+    #[wasm_bindgen(js_name = launchNames)]
+    pub fn launch_names(&self) -> Vec<String> {
+        self.lab.launch_names()
+    }
+
     /// The scene's shot speed (m/s) before the speed scale; the mass and radius as fired.
     #[wasm_bindgen(getter, js_name = shotSpeed)]
     pub fn shot_speed(&self) -> f64 {
@@ -388,7 +394,7 @@ impl LabScene {
 }
 
 /// An action from the page: `{ shot: {origin, direction} }`, `'row'`, `'volley'`,
-/// `'topple'`, `'meteor'` or `{ pack: index }`.
+/// `'topple'`, `'meteor'`, `{ pack: index }` or `{ launch: name }`.
 fn action_of(v: JsValue) -> anyhow::Result<LabAction> {
     if let Some(s) = v.as_string() {
         return Ok(match s.as_str() {
@@ -402,6 +408,11 @@ fn action_of(v: JsValue) -> anyhow::Result<LabAction> {
     let j: serde_json::Value = serde_wasm_bindgen::from_value(v).map_err(|e| anyhow::anyhow!("lab action: {e}"))?;
     if let Some(i) = j.get("pack").and_then(|i| i.as_u64()) {
         return Ok(LabAction::PackShot(i as u32));
+    }
+    // `{ launch: name }`: a pack's launch ('' every launch).
+    if let Some(n) = j.get("launch") {
+        let name = n.as_str().ok_or_else(|| anyhow::anyhow!("launch: a name ('' for every launch)"))?;
+        return Ok(LabAction::Launch(name.to_string()));
     }
     // `{ rocket: { origin, direction, tntKg } }`: a charge where the ray meets a structure.
     if let Some(b) = j.get("rocket") {

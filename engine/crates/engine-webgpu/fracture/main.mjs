@@ -248,6 +248,8 @@ async function loadLevel(level){
  $('fire').hidden=!scene.rowShot||!!towers;$('volley').hidden=!towers;$('topple').hidden=!towers;$('meteor').hidden=towers!=='meteor';$('awake').textContent='0';$('contacts').textContent='0';
  // The scene's suggested settings (the tower block's), applied only when asked.
  $('suggested').hidden=!Object.keys(sim.suggested??{}).length;
+ // A pack's launches (a car, a bus, an aircraft): World's stress models set them moving too.
+ $('launch').hidden=!sim.launchNames?.length;
  const shots=sim.packShots;
  $('pack-shot').replaceChildren(...shots.map((s,i)=>new Option(`${s.label} · ${(s.mass/1000).toFixed(1)} t at ${s.speed.toFixed(1)} m/s`,i)));
  $('pack-shot-row').hidden=!shots.length;$('pack-shot').title=shots.map(s=>`${s.label}: ${s.note}`).join('\n');
@@ -383,7 +385,7 @@ $('fire').onclick=()=>{if(stressOn){if(stress?.fire())director.logFire();return}
 $('detonate').onclick=()=>{if(stressOn&&stress?.detonate(''))director.logDetonate('')};
 // Every launched bonded body, each at its delay (stress-web stress_launch: set moving between
 // frames); logged so a replay releases them at the same frame.
-$('launch').onclick=()=>{if(stressOn&&stress?.launch(''))director.logLaunch('')};
+$('launch').onclick=()=>{if(stressOn){if(stress?.launch(''))director.logLaunch('')}else if(sim?.launchNames?.length){sim.launchVehicles('');director.logLaunch('');go()}};
 $('ball-preset').onchange=()=>serializeLoad(()=>loadLevel(Number($('level').value)));
 $('volley').onclick=()=>act('volley');
 $('meteor').onclick=()=>act('meteor');

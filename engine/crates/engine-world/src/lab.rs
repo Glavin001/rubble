@@ -298,6 +298,11 @@ pub enum LabAction {
     Meteor,
     /// A pack's authored shot `index`, as authored (its scales do not apply).
     PackShot(u32),
+    /// A pack's launch by name (`""`: every launch), each its delay after the action's
+    /// step: its free island (a car, a bus, an aircraft) set moving
+    /// (`World::destructible_launch_island`). The stress models; a scene without that
+    /// launch is an error.
+    Launch(String),
     /// A charge of `tnt_kg` of TNT at `position` (`World::detonate`): a rocket's warhead, or
     /// a charge placed inside a building. Needs [`LabSettings::blast_loading`].
     Blast { position: [f64; 3], tnt_kg: f64 },
@@ -347,9 +352,10 @@ pub struct LabPlan {
     one: Scene,
     /// The arranged scene: what a renderer draws (its bodies in scene order).
     scene: Scene,
-    /// The stress models' asset (one copy) and its authored shots.
+    /// The stress models' asset (one copy), its authored shots and its launches.
     stress_asset: Option<DestructibleAssetDesc>,
     pack_shots: Vec<PackShot>,
+    launches: Vec<stress_ref::launch::Launch>,
     settled: bool,
 }
 
@@ -419,8 +425,13 @@ impl LabPlan {
         };
         let mut one = raw;
         one.params.dt = dt as f32;
+        let mut launches = Vec::new();
         let (stress_asset, pack_shots) = match s.bonds.stress() {
             Some(_) => {
+                if let LabSource::Pack { bytes } = &def.source {
+                    let json: serde_json::Value = serde_json::from_slice(bytes)?;
+                    launches = stress_ref::launch::launches_of(&json).map_err(|e| anyhow::anyhow!("{e}"))?;
+                }
                 let (desc, shots) = match &def.source {
                     LabSource::Glb { bytes, level, .. } => {
                         (DestructibleAssetDesc::from_glb(bytes, *level)?, Vec::new())
@@ -460,6 +471,7 @@ impl LabPlan {
             one,
             stress_asset,
             pack_shots,
+            launches,
             settled: false,
         };
         plan.arrange()?;
@@ -835,6 +847,10 @@ pub struct Lab {
     /// Stress models: what each scene body is drawn from.
     drawn: Vec<Drawn>,
     pack_shots: Vec<PackShot>,
+    /// Stress models: the pack's launches, and those asked for (launch, the step it is
+    /// released at), in release order.
+    launches: Vec<stress_ref::launch::Launch>,
+    armed: Vec<(u64, usize)>,
     /// Bond models: the placed scene, for [`Lab::reset`].
     saved: Option<WorldSnapshot>,
     /// Shots queued, by step.
@@ -965,6 +981,8 @@ impl Lab {
             material,
             drawn: Vec::new(),
             pack_shots: plan.pack_shots.clone(),
+            launches: Vec::new(),
+            armed: Vec::new(),
             saved,
             schedule: Vec::new(),
             blasts: Vec::new(),
@@ -1063,6 +1081,8 @@ impl Lab {
             material,
             drawn,
             pack_shots: plan.pack_shots.clone(),
+            launches: plan.launches.clone(),
+            armed: Vec::new(),
             saved: None,
             schedule: Vec::new(),
             blasts: Vec::new(),
@@ -1176,6 +1196,28 @@ impl Lab {
         };
         let mut due = Vec::new();
         match action {
+            LabAction::Launch(name) => {
+                anyhow::ensure!(
+                    self.settings.bonds.stress().is_some(),
+                    "launches are the stress models'; the {} bonds have none",
+                    self.settings.bonds.name()
+                );
+                let picked: Vec<usize> = (0..self.launches.len())
+                    .filter(|&k| name.is_empty() || self.launches[k].name == *name)
+                    .collect();
+                anyhow::ensure!(
+                    !picked.is_empty(),
+                    "no launch {name:?} (the scene has {:?})",
+                    self.launch_names()
+                );
+                let hz = self.settings.physics_hz as f64;
+                for k in picked {
+                    let at = base + (self.launches[k].delay * hz).round() as u64;
+                    self.armed.push((at, k));
+                }
+                self.armed.sort();
+                return Ok(());
+            }
             LabAction::Blast { position, tnt_kg } => {
                 anyhow::ensure!(
                     self.settings.blast_loading,
@@ -1304,13 +1346,19 @@ impl Lab {
 
     /// Shots and charges queued and not yet launched.
     pub fn queued(&self) -> usize {
-        self.schedule.len() + self.blasts.len()
+        self.schedule.len() + self.blasts.len() + self.armed.len()
     }
 
     /// Clear the queue.
     pub fn clear_queue(&mut self) {
         self.blasts.clear();
         self.schedule.clear();
+        self.armed.clear();
+    }
+
+    /// The pack's launches by name, in order (the stress models; empty otherwise).
+    pub fn launch_names(&self) -> Vec<String> {
+        self.launches.iter().map(|l| l.name.clone()).collect()
     }
 
     /// Launch every queued shot due at the world's next step. Returns their ball slots
@@ -1321,6 +1369,11 @@ impl Lab {
         for (_, def) in self.blasts.drain(..charges) {
             world.detonate(&def)?;
         }
+        let released = self.armed.iter().take_while(|a| a.0 <= now).count();
+        let launches: Vec<usize> = self.armed.drain(..released).map(|a| a.1).collect();
+        for k in launches {
+            self.release(world, k)?;
+        }
         let n = self.schedule.iter().take_while(|d| d.step <= now).count();
         let due: Vec<Due> = self.schedule.drain(..n).collect();
         let mut out = Vec::with_capacity(due.len());
@@ -1328,6 +1381,29 @@ impl Lab {
             out.push(self.fire(world, d.origin, d.velocity, d.spin, d.mass, d.radius)?);
         }
         Ok(out)
+    }
+
+    /// Set launch `k` moving in every copy: its island's chunks, velocity and spin turned
+    /// from the stress frame (Z up) into the world's (the asset frame is the stress frame
+    /// turned Y up; the copies are not rotated), its strike spheres as built.
+    fn release(&mut self, world: &mut World, k: usize) -> anyhow::Result<()> {
+        let l = &self.launches[k];
+        let y_up = |v: [f64; 3]| [v[0], v[2], -v[1]];
+        let chunks: Vec<u32> = l.chunks.iter().map(|&c| c as u32).collect();
+        let strikes: Vec<crate::IslandStrike> = l
+            .strikes
+            .iter()
+            .map(|s| crate::IslandStrike {
+                centre: s.centre,
+                radius: s.radius,
+            })
+            .collect();
+        for &d in &self.destructibles {
+            world
+                .destructible_launch_island(d, &chunks, y_up(l.velocity), y_up(l.angular_velocity), &strikes)
+                .map_err(|e| anyhow::anyhow!("launch {}: {e}", l.name))?;
+        }
+        Ok(())
     }
 
     /// One step: the due shots launched, then the world's step.
@@ -1455,6 +1531,7 @@ impl Lab {
         world.restore_state(saved)?;
         self.fired = 0;
         self.schedule.clear();
+        self.armed.clear();
         Ok(())
     }
 

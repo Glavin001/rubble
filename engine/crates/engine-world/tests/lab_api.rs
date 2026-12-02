@@ -389,3 +389,61 @@ fn ball_into_house_trace() {
         prev = Some(poses);
     }
 }
+
+/// A pack's launches run on World's stress models too (the lab's **Launch vehicles** under
+/// every stress Bonds entry, not only the separate engine's): the airliner leaves its hover
+/// at its launch speed and, under the threshold and blast_gpu models, breaks the apartment
+/// block. `LAUNCH_STEPS` sets how long it runs after the launch (default 150, 2.5 s).
+#[test]
+fn the_airliner_launches_under_world_stress_models() {
+    let key = "ft_airliner_apartment_bay";
+    let pack = stress_ref::vehicles::pack(key).expect("the scene");
+    let launch = stress_ref::launch::launches_of(&pack).unwrap().remove(0);
+    let bytes = Arc::new(serde_json::to_vec(&pack).unwrap());
+    // Its horizontal speed (the stress frame is Z up).
+    let speed = launch.velocity[0].hypot(launch.velocity[1]);
+    let steps: u32 = std::env::var("LAUNCH_STEPS").ok().and_then(|s| s.parse().ok()).unwrap_or(150);
+    for model in [StrengthModel::Threshold, StrengthModel::BlastGpu] {
+        let def = LabDef {
+            source: LabSource::Pack { bytes: bytes.clone() },
+            arrangement: LabArrangement::One,
+            settings: LabSettings {
+                bonds: LabBonds::Model(model),
+                ..LabSettings::default()
+            },
+        };
+        let (mut world, mut lab) = place(&def).unwrap();
+        assert_eq!(lab.launch_names(), vec![launch.name.clone()], "{model:?}");
+        let d = lab.destructibles()[0];
+        // The tail's chunk (the island's last): far from the nose, it stays on the jet's body
+        // while the nose meets the block.
+        let tail = *launch.chunks.last().unwrap() as u32;
+        let at = |world: &World| {
+            let b = world.destructible_chunk_body(d, tail).unwrap();
+            world.body_transform(b).unwrap().expect("polled").position
+        };
+        lab.queue(&world, &LabAction::Launch(String::new()), 0).unwrap();
+        assert_eq!(lab.queued(), 1);
+        run(&mut world, &mut lab, 1).unwrap();
+        assert_eq!(lab.queued(), 0, "released at its step");
+        let p0 = at(&world);
+        // A third of a second in flight, before the nose reaches the facade (0.6 s).
+        let flight = 20;
+        run(&mut world, &mut lab, flight).unwrap();
+        let p1 = at(&world);
+        let hz = def.settings.physics_hz as f64;
+        let horizontal = ((p1[0] - p0[0]) as f64).hypot((p1[2] - p0[2]) as f64) * hz / flight as f64;
+        let st = run(&mut world, &mut lab, steps).unwrap();
+        let broken = st.bonds - st.bonds_intact;
+        eprintln!(
+            "{key} {model:?}: {horizontal:.1} m/s in flight (launched at {speed:.1} horizontally); {broken} of {} bonds broken, {} bodies after {:.2} s",
+            st.bonds,
+            st.bodies,
+            (1 + flight + steps) as f64 / hz
+        );
+        assert!((horizontal - speed).abs() < 0.03 * speed, "{model:?}: flies at {horizontal:.1} m/s, launched at {speed:.1}");
+        if steps >= 60 {
+            assert!(broken > 100, "{model:?}: the jet breaks the block ({broken} bonds)");
+        }
+    }
+}

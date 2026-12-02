@@ -158,29 +158,39 @@ rebuilding the stress and world parts (`RUBBLE_WEB_PARTS="stress world" bash eng
 - It changes the lab's house, so it stays off until decided.
 - Details: [known-bugs.md](known-bugs.md), "Cuboid house: the loose roof's landing".
 
-### T6. Launches run only on the separate engine; World's bond modes hide **Launch vehicles** (Confirmed, open)
-- **What:** a scene with launched vehicles (the airliners, the car and bus, the barrier
-  crashes) shows **Launch vehicles** only under the two separate-engine Bonds entries:
-  - "Simple threshold · the separate engine";
-  - "blast_parity · a separate engine".
-- Under the World entries (simple threshold, load path, local impact, vibe-land's GPU stress
-  solver `blast_gpu`, Rubble full, D6) the button is hidden and the vehicle sits still.
-- **Where:**
-  - The button follows the separate engine's `st.launches` (`fracture/main.mjs`,
-    `loadStress`).
-  - World's lab host (`engine-world-wasm/src/lab.rs`) loads a pack's structure and its
-    authored shots, but not its `defaults.launches` (`stress_ref::launch`).
-- **Reproduce:** `fracture/?scene=ft_airliner_apartment_bay&bonds=blast`, or pick another
-  Bonds entry on the page.
-- **Fix:**
-  1. World's lab host reads `defaults.launches`.
-  2. Each launch's chunks become their own body, with the launch's velocity at its delay,
-     as `ThresholdWorld::launch` does.
-  3. The page shows the button when the World lab reports launches.
-  4. Each launch's strike spheres feed World's strikes; with D1 fixed, the contacts
-     instead.
-- **Note:** the airliner under blast_parity has its own artefacts (fracture README,
-  Fly-through): the jet shatters on contact and the pieces are thrown up out of the tower.
+### T6. Launches ran only on the separate engine; World's bond modes hid **Launch vehicles** (Done 2026-12-02)
+- **Was:** a scene with launched vehicles (the airliners, the car and bus, the barrier
+  crashes) showed **Launch vehicles** only under the two separate-engine Bonds entries;
+  under World's (simple threshold, load path, local impact, blast_gpu, Rubble full) the
+  vehicle sat still.
+- **Now:**
+  - World's lab reads the pack's `defaults.launches` (`LabPlan`).
+  - `LabAction::Launch(name)` arms them; `{launch: name}` from the page.
+  - `World::destructible_launch_island` sets each island's bodies moving and adds its strike
+    spheres to strike prediction (`IslandStrike`).
+  - The page shows the button for every stress entry (`lab-sim.mjs` `launchNames`,
+    `launchVehicles`).
+- **Guard:** `lab_api` `the_airliner_launches_under_world_stress_models`. The airliner flies
+  at 70.0 m/s under the threshold model and blast_gpu, and breaks 997 and 2,822 of the
+  block's 2,920 bonds in 2.85 s at 60 Hz.
+- **Chrome check:** `fracture/?scene=ft_airliner_apartment_bay&bonds=blast&hz=240`, then
+  **Launch vehicles**. 556 steps on: 2,686 bonds broken, 1,166 bodies.
+- **Still the separate engine's:** charges (**Detonate**) and the recorded takes.
+- **D1-D3 apply here too:** one strike per struck body, contact loads after the step, and
+  the hand-placed spheres.
+
+### T7. **Crush: with presets** fails on the Rust-built packs under World (Confirmed error, cause suspected)
+- **What:** `DestructibleDef::crush: no chunk can crush`. The packs' materials carry a
+  per-chunk mass suffix (`concrete#mass1000`, `brick#mass133`, `aluminium#mass1355`).
+- **Suspected cause:** `crush_for` (`engine-world/src/lab.rs`) strips the suffix to find a
+  preset (`name.split(['#', '@'])`), then registers the preset under the bare name. The
+  error lists the suffixed names, so the destructible seems to match exact names, and no
+  chunk's material is the bare name.
+- **Reproduce:** `fracture/?scene=ft_airliner_apartment_bay&bonds=blast&crush=2`. Seen in
+  Chrome's console, 2026-12-02.
+- **Next:** register each preset under every material name that has its base, or match
+  chunks by base name. Check against the separate engine's crush mode 2, which loads the
+  same packs (D6).
 
 ### T5. Demo gaps carried in demo-scenarios.md (Open)
 Each take's row lists its gaps. The biggest:

@@ -727,8 +727,8 @@ The pack carries its launches as `defaults.launches` (`launch::write`, read with
   body's bonds before the engine steps, so a fast island goes through a shop window as a
   ball does instead of stopping dead on it. A body's own chunks are never its strike's.
 
-**Releasing them.** Use **Launch vehicles** (stress modes, shown only for a scene with
-launches), or call stress-web `stress_launch(name)`, with an empty name for every launch,
+**Releasing them.** Use **Launch vehicles** (every stress Bonds entry, World's and the
+separate engine's, shown only for a scene with launches), or on the separate engine call stress-web `stress_launch(name)`, with an empty name for every launch,
 each at its delay. `stress_launches()` lists them and `stats.launches` holds their names.
 The island is set moving between two frames, at the start of the next one, and never by
 stepping a frame again:
@@ -741,6 +741,17 @@ stepping a frame again:
   predicted for an island here: its contacts load the stress solve after the engine's step,
   as every contact does, so an island stops at what it hits as the profile's balls rebound.
 - `stress_rubble::launch::Launcher` schedules them for natively run hosts.
+- **World's stress models** (Stress · simple threshold, load path, local impact,
+  vibe-land's GPU stress solver `blast_gpu`, Rubble full; 2026-12-02): the lab reads the
+  pack's launches (`LabPlan`), `LabAction::Launch(name)` (`{launch: name}` from the page)
+  arms them at their delays, and each is released before its step by
+  `World::destructible_launch_island`: the bodies made of the island's chunks alone get its
+  rigid motion (`body_set_velocity`, turned from the stress frame into the world's), and its
+  strike spheres join strike prediction (`IslandStrike`, the same `fracture::Shot::at` as the
+  threshold profile's, in the fracture that holds the island). `lab_api`'s
+  `the_airliner_launches_under_world_stress_models`: the airliner flies at 70.0 m/s and
+  breaks 997 of the block's 2,920 bonds under the threshold model and 2,822 under blast_gpu
+  in 2.85 s at 60 Hz (Modal). The recorded takes stay on the separate engine.
 
 A take step `act: {launch: name}` releases them, and the button's launches are logged, so
 instant replay releases them at the same frame.
