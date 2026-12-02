@@ -344,6 +344,17 @@ fn main() -> anyhow::Result<()> {
         if hits_on {
             if let Some(x) = w.explicit_vehicles() {
                 let h = u64::from(x.self_hit_counts().first().copied().unwrap_or(0));
+                // Each step: car 0's hits, its nodes' sum (bits) and broken beams, for a
+                // step-by-step comparison of two runs.
+                let pos = x.positions();
+                let sum = pos[0].iter().copied().sum::<glam::Vec3>();
+                let broken = x.beams()[0].iter().filter(|b| b.broken).count();
+                println!(
+                    "hitstep {k}: hits {h} sum {:08x} {:08x} {:08x} broken {broken}",
+                    sum.x.to_bits(),
+                    sum.y.to_bits(),
+                    sum.z.to_bits()
+                );
                 hits_window += h;
                 hits_total += h;
                 hit_steps += u32::from(h > 0);
