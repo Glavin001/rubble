@@ -481,7 +481,8 @@ stages), so the compile cost and duplication ratchets pass without new lines.
 - Metal matrix (`run.sh tyresbeside`, every row): bit for bit, none slower past the
   threshold (headon −3.3 %, pile8 −1.7 %, pile32 −0.9 %); side and barrier did not run, their
   saved states being one car against the current two (`run.sh --make side barrier`; CUDA ran
-  both bit for bit). engine-metal explicit_parity and vehicle_parity pass; the four member
+  both bit for bit). engine-metal explicit_parity and vehicle_parity pass, and on Modal
+  engine-cuda explicit_parity, world and self_collision_paths; the four member
   modules compile in Chrome (`explicit-wgsl-check.mjs`, uniformity included).
 
 Learned on the way: a stage loop holding the drive inside it (the first version) cost about
