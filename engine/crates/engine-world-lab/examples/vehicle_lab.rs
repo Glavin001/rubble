@@ -1189,9 +1189,6 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
         } else if reuse_ab {
             x.set_pair_reuse(on);
         } else if !x.set_ab_switch(arg("--ab-switch").as_deref().unwrap_or(""), on) {
-            // (Not a host switch: `set_ab_switch` takes the named ones and
-            // `surffast_contact` / `surffast_wide`, one part of surface contact on the
-            // fast schedules each.)
             x.set_surface_culls(on);
         }
     };
