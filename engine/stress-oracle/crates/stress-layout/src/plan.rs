@@ -97,8 +97,11 @@ pub mod arg {
     pub const BYTES: u64 = 12 * COUNT;
 }
 
-/// The shots strike prediction checks, at most.
-pub const MAX_SHOTS: u32 = 64;
+/// The shots strike prediction checks, at most: the shot table's capacity. Its kernels
+/// loop over the shots set, never over this, so room costs nothing; a vehicle's chassis is
+/// a few dozen shots (each of its boxes and rim and shell spheres), so this holds a
+/// street's traffic.
+pub const MAX_SHOTS: u32 = 1024;
 
 /// A row of `fr_il_run` / `fr_gi_solve` groups (WebGPU's largest dispatch dimension).
 pub const RUN_ROW: u32 = 65_535;
@@ -757,6 +760,19 @@ pub mod ingest {
             counts(ROWS_WORD, IND_ROWS),
             Cmd::Pass { label: Some("ingest rows"), stamp: None },
             Cmd::IndirectAt { module: M, entry: if persistent { "ingest_rows_persistent" } else { "ingest_rows" }, args: Buf::IngestIndirect, offset: IND_ROWS },
+        ]
+    }
+
+    /// The engine's raycast wheels' loads over its step of `h` s (W5, `ingest_wheels`), as
+    /// substep slot `slot`'s records (a row a wheel): `max_wheels` threads, the engine's
+    /// vehicle pool bound. A merge then counts `slot` as one more substep.
+    pub fn wheels(d: &Dims, slot: u32, h: f32, max_wheels: u32) -> Vec<Cmd> {
+        assert!(slot < d.max_substeps, "ingest: wheel slot {slot}, room for {} substeps", d.max_substeps);
+        assert!(max_wheels <= d.max_rows, "ingest: {max_wheels} wheels, {} rows a slot", d.max_rows);
+        vec![
+            params(d, 0, slot, 2 * d.max_rows * d.max_substeps, h, 0),
+            Cmd::Pass { label: Some("ingest wheels"), stamp: None },
+            Cmd::Groups { module: M, entry: "ingest_wheels", groups: groups(max_wheels as u64, 64) },
         ]
     }
 

@@ -19,6 +19,9 @@
 //! from the world, so input arriving while a frame is suspended never meets a borrowed
 //! world.
 
+// The stats object (`stress_stats`) is one `json!` past the macro's default depth.
+#![recursion_limit = "256"]
+
 use std::cell::{Cell, RefCell};
 
 use engine_fracture::view::{Orbit, ViewMode};
@@ -29,6 +32,8 @@ use stress_ref::math::Vec3;
 use stress_ref::scene::{ImpactorDesc, ImpactorShape};
 use stress_rubble::render::{ColorMode, Renderer};
 use wasm_bindgen::prelude::*;
+
+mod drive;
 
 /// Shots per load, as the lab's other modes (`Planner::launch`).
 const SHOTS: usize = 16;
@@ -72,6 +77,8 @@ struct Shooting {
     /// The lab's translation of the asset (`engine_fracture::Scene::placement`): a point of
     /// the lab's frame is the asset's plus this.
     placement: [f64; 3],
+    /// The ball rolls in on the ground when fired along the line of attack (`stress_fire`).
+    rolling: bool,
 }
 
 thread_local! {
@@ -80,6 +87,10 @@ thread_local! {
     /// The threshold profile's GPU-resident world (`stress_rubble::threshold`), when the
     /// load chose it (`stress_set_threshold_gpu`).
     static TWORLD: RefCell<Option<TLoaded>> = const { RefCell::new(None) };
+    /// A pack with driven vehicles (`defaults.drives`) in rubble's world API (`drive`).
+    static DWORLD: RefCell<Option<drive::DLoaded>> = const { RefCell::new(None) };
+    /// Whether the loaded scene is `DWORLD`'s (read by input that must not borrow it).
+    static DRIVING: Cell<bool> = const { Cell::new(false) };
     /// The threshold profile on the GPU-resident world (default) or the resident GpuWorld.
     static THRESHOLD_GPU: Cell<bool> = const { Cell::new(true) };
     /// What the next load builds (`stress_set_glb`, `stress_set_cuboid`, `stress_set_pack`).
@@ -101,6 +112,22 @@ thread_local! {
     static SPEED_SCALE: Cell<f64> = const { Cell::new(1.0) };
     /// The next load's ball radius as a multiple of the lab's (`stress_set_shot_radius_scale`).
     static RADIUS_SCALE: Cell<f64> = const { Cell::new(1.0) };
+    /// The ball preset of the next load (`stress_set_shot_preset`: an index into
+    /// `stress_ref::wrecking::BALLS`), or the scene's own ball.
+    static PRESET: Cell<Option<usize>> = const { Cell::new(None) };
+    /// The loaded pack's line of attack (`defaults.wreckingYard`, the stress frame), for
+    /// `stress_fire`.
+    static AIM: Cell<Option<stress_ref::wrecking::Aim>> = const { Cell::new(None) };
+    /// The loaded pack's demolition charges (`defaults.charges`) and the ones set off.
+    static DEMOLITION: RefCell<stress_rubble::demolition::Demolition> = RefCell::new(Default::default());
+    /// Charges asked for (`stress_detonate`) and not yet set off: the next frame sets them
+    /// off at its world's frame (the world may be held by a suspended frame now).
+    static DETONATE: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// The loaded pack's launched bonded bodies (`defaults.launches`) and the ones asked for.
+    static LAUNCHER: RefCell<stress_rubble::launch::Launcher> = RefCell::new(Default::default());
+    /// Launches asked for (`stress_launch`) and not yet armed: the next frame arms them at
+    /// its world's frame.
+    static LAUNCH: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     /// The bonds' strengths as a multiple of the asset's (`stress_set_bond_strength_scale`).
     static STRENGTH_SCALE: Cell<f64> = const { Cell::new(1.0) };
     /// The view (`stress_set_view`): bond graph, colour mode.
@@ -117,6 +144,9 @@ thread_local! {
     // the profile's own (`Profile::contact_fracture`). Taken when a world is made; kept
     // across loads of one profile.
     static CONTACT: Cell<Option<bool>> = const { Cell::new(None) };
+    /// Time-of-impact CCD for the fracture world's shots (`stress_set_ccd`, the lab's CCD
+    /// balls); off: the world's own (on with the in-step contact fracture).
+    static CCD: Cell<bool> = const { Cell::new(false) };
     /// The physics frame rate of the next `stress_load` (`stress_set_physics_hz`); 0 keeps
     /// the scene's own.
     static PHYSICS_HZ: Cell<f64> = const { Cell::new(0.0) };
@@ -125,6 +155,8 @@ thread_local! {
     static CRUSH: Cell<u32> = const { Cell::new(0) };
     static RUNNING: Cell<bool> = const { Cell::new(false) };
     static SIZE: Cell<(u32, u32)> = const { Cell::new((0, 0)) };
+    // Dust and chips from the fragments (render only; `stress_set_fx`).
+    static FX: Cell<bool> = const { Cell::new(true) };
     static STATS: RefCell<String> = RefCell::new("{}".into());
     /// The last frame's step, state copy and draw (ms).
     static PHASES: Cell<[f64; 3]> = const { Cell::new([0.0; 3]) };
@@ -139,8 +171,8 @@ thread_local! {
 enum Source {
     /// A fracture GLB, at the load's level.
     Glb(Vec<u8>),
-    /// The lab's cuboid houses in a sample's layout.
-    Cuboid(Option<engine_fracture::Layout>),
+    /// The lab's cuboid houses in a sample's layout, built with these options.
+    Cuboid(Option<engine_fracture::Layout>, engine_fracture::cuboid::CuboidOptions),
     /// A scene pack's JSON (vibe-city / blast-stress-solver).
     Pack(Vec<u8>),
 }
@@ -206,11 +238,13 @@ pub fn stress_set_pack(bytes: Vec<u8>) {
 }
 
 /// The lab's procedural cuboid houses for the next [`stress_load`], laid out as the
-/// sample's `layout` (its JSON: `null`, `{columns, rows}` or `{suburb: true, ...}`).
+/// sample's `layout` (its JSON: `null`, `{columns, rows}` or `{suburb: true, ...}`);
+/// `seated_roof`: each roof starts on its supports (`CuboidOptions::seated_roof`; absent: off).
 #[wasm_bindgen]
-pub fn stress_set_cuboid(layout: String) -> Result<(), JsValue> {
+pub fn stress_set_cuboid(layout: String, seated_roof: Option<bool>) -> Result<(), JsValue> {
     let layout: Option<engine_fracture::Layout> = serde_json::from_str(&layout).map_err(|e| JsValue::from_str(&format!("layout: {e}")))?;
-    SOURCE.set(Source::Cuboid(layout));
+    let options = engine_fracture::cuboid::CuboidOptions { seated_roof: seated_roof.unwrap_or(false), ..Default::default() };
+    SOURCE.set(Source::Cuboid(layout, options));
     Ok(())
 }
 
@@ -300,6 +334,103 @@ pub fn stress_set_shot_radius_scale(scale: f64) {
     }
 }
 
+/// The ball presets (`stress_ref::wrecking::BALLS`), as JSON: `[{key, menu, mass, radius,
+/// speed, rolling}]` in menu order.
+#[wasm_bindgen]
+pub fn stress_shot_presets() -> String {
+    serde_json::to_string(stress_ref::wrecking::BALLS).expect("presets serialize")
+}
+
+/// The ball from the next load on: a preset's index (`stress_shot_presets`; its mass,
+/// radius and speed, the mass, speed and radius scales applied on top), or -1 (any
+/// other) for the scene's own ball.
+#[wasm_bindgen]
+pub fn stress_set_shot_preset(index: i32) {
+    PRESET.set(usize::try_from(index).ok().filter(|&k| k < stress_ref::wrecking::BALLS.len()));
+}
+
+/// Fire the ball along the loaded pack's line of attack (a Wrecking Yard structure's,
+/// `stress_ref::wrecking::launch`: at the target's height, or rolling in on the ground),
+/// launched at the next frame. False when the scene has no line of attack or all shots are
+/// fired.
+#[wasm_bindgen]
+pub fn stress_fire() -> bool {
+    let (Some(s), Some(aim)) = (SHOOTING.get(), AIM.get()) else { return false };
+    let speed = engine_fracture::plan::default_shot_speed(s.extent, s.speed) * SPEED_SCALE.get();
+    let ball = stress_ref::wrecking::Ball { key: "", menu: "", mass: s.mass * MASS_SCALE.get(), radius: s.radius, speed, rolling: s.rolling };
+    let k = FIRED.get();
+    queue_shot(stress_ref::wrecking::launch(&ball, &aim, &format!("shot{k}")))
+}
+
+/// The loaded pack's demolition charges (`defaults.charges`, `stress_ref::wrecking`), as
+/// JSON: `[{name, delay, bonds}]` in firing order (`bonds` how many each cuts); empty for
+/// a scene without any.
+#[wasm_bindgen]
+pub fn stress_charges() -> String {
+    DEMOLITION.with_borrow(|d| serde_json::Value::from(d.charges.iter().map(|c| serde_json::json!({"name": c.name, "delay": c.delay, "bonds": c.bonds.len()})).collect::<Vec<_>>()).to_string())
+}
+
+/// Set off the loaded pack's charge `name`, or with an empty name every charge, each its
+/// delay after the next frame starts: its bonds are cut between two frames, before the
+/// frame steps (never by stepping one again), and the debris it throws gets its kick
+/// (`ThresholdWorld::cut_bonds`, `GpuWorld::cut_bonds`). Runs the simulation. False when
+/// the scene has no charge of that name.
+#[wasm_bindgen]
+pub fn stress_detonate(name: String) -> bool {
+    let known = DEMOLITION.with_borrow(|d| d.charges.iter().any(|c| name.is_empty() || c.name == name));
+    if known {
+        DETONATE.with_borrow_mut(|q| q.push(name));
+        RUNNING.set(true);
+    }
+    known
+}
+
+/// The loaded pack's launched bonded bodies (`defaults.launches`, `stress_ref::launch`), as
+/// JSON: `[{name, delay, chunks}]` in the pack's order; empty for a scene without any.
+#[wasm_bindgen]
+pub fn stress_launches() -> String {
+    LAUNCHER.with_borrow(|l| serde_json::Value::from(l.launches.iter().map(|x| serde_json::json!({"name": x.name, "delay": x.delay, "chunks": x.chunks.len()})).collect::<Vec<_>>()).to_string())
+}
+
+/// Launch the loaded pack's bonded body `name`, or with an empty name every one, each its
+/// delay after the next frame starts: its island is set moving between two frames, before
+/// the frame steps (`ThresholdWorld::launch_island`, `GpuWorld::launch_island`; never by
+/// stepping one again). Runs the simulation. False when the scene has no launch of that
+/// name.
+#[wasm_bindgen]
+pub fn stress_launch(name: String) -> bool {
+    let known = LAUNCHER.with_borrow(|l| l.launches.iter().any(|x| name.is_empty() || x.name == name));
+    if known {
+        LAUNCH.with_borrow_mut(|q| q.push(name));
+        RUNNING.set(true);
+    }
+    known
+}
+
+/// The launches asked for since the last frame, released from `frame` (each its delay
+/// later), and those due before it.
+fn launches_due(frame: u64, dt: f64) -> Vec<stress_ref::launch::Launch> {
+    let asked = LAUNCH.with_borrow_mut(std::mem::take);
+    LAUNCHER.with_borrow_mut(|l| {
+        for name in asked {
+            l.arm(&name, frame, dt);
+        }
+        l.due(frame)
+    })
+}
+
+/// The charges asked for since the last frame, set off from `frame` (the world's frames
+/// stepped), and those due before it.
+fn charges_due(frame: u64, dt: f64) -> Vec<stress_ref::wrecking::PackCharge> {
+    let asked = DETONATE.with_borrow_mut(std::mem::take);
+    DEMOLITION.with_borrow_mut(|d| {
+        for name in asked {
+            d.arm(&name, frame, dt);
+        }
+        d.due(frame)
+    })
+}
+
 /// The strength of every bond of the next `stress_load`, as a multiple of the asset's: the
 /// tensile, compressive and shear strengths of the bonds' materials (their fracture
 /// energies and stiffness stay).
@@ -349,6 +480,18 @@ pub fn stress_set_contact_fracture(on: bool) {
     CONTACT.set(Some(on));
 }
 
+/// Continuous collision for the fracture world's shots (threshold, load_path,
+/// impact_local) on the next load: each shot a time-of-impact CCD body
+/// (`RubbleEngine::set_toi_ccd`), stopped by the first piece in its path instead of
+/// passing it between steps. Off: the world's own setting (on only with the in-step
+/// contact fracture). Without it a shot moving more than its diameter a step crosses a
+/// wall untouched (the lab take `lab_house_threshold`'s 2.3 t ball at 72 m/s, 1.2 m a
+/// step: strike_through's `house_ball_trace`). blast_parity sweeps its own shots.
+#[wasm_bindgen]
+pub fn stress_set_ccd(on: bool) {
+    CCD.set(on);
+}
+
 /// Whether the loaded world runs the in-step contact fracture (false for a world without
 /// one: the GPU stress solver's).
 #[wasm_bindgen]
@@ -394,12 +537,19 @@ pub fn stress_set_physics_hz(hz: f64) {
 /// The lab's view, from the next frame drawn: the bond graph (each intact bond a line
 /// between its chunks' centres) and the colour mode (the View menu, `ColorMode::from_index`):
 /// 0 materials, 1 body state (moving orange, at rest blue, static grey: the coupled engine
-/// keeps bodies awake, so "at rest" means slow), 2 one colour per body, kept as it breaks.
+/// keeps bodies awake, so "at rest" means slow), 2 one colour per body, kept as it breaks, 4 materials untinted (debris too); 3 (the World's stress view) draws materials.
 #[wasm_bindgen]
 pub fn stress_set_view(bond_graph: bool, color_mode: u32) {
     // Only noted: a frame may hold the world across a GPU wait (JSPI) while the page calls
     // this; the frame applies it before it draws.
     VIEW.set((bond_graph, ColorMode::from_index(color_mode)));
+}
+
+/// Draw dust and chips where fragments change speed sharply (impacts, breaks, landings),
+/// from the next frame. Render only: the physics is the same either way. On by default.
+#[wasm_bindgen]
+pub fn stress_set_fx(on: bool) {
+    FX.set(on);
 }
 
 /// Orbit the camera (first person: turn the look) by a pointer drag (CSS pixels), as the
@@ -421,6 +571,26 @@ pub fn stress_zoom(delta_y: f64) {
             c.zoom(delta_y);
         }
     });
+}
+
+/// Place the orbit camera (scripted takes): yaw, pitch (radians), distance (m) and,
+/// unless `target` is empty, the target `[x, y, z]` in the lab's frame
+/// (`Orbit::set_orbit`). Switches to orbit mode.
+#[wasm_bindgen]
+pub fn stress_set_orbit(yaw: f64, pitch: f64, distance: f64, target: &[f64]) {
+    let target = (target.len() == 3).then(|| [target[0], target[1], target[2]]);
+    CAMERA.with_borrow_mut(|c| {
+        if let Some(c) = c {
+            c.set_orbit(yaw, pitch, distance, target);
+        }
+    });
+}
+
+/// `[yaw, pitch, distance, target x, y, z]`, as [`stress_set_orbit`] takes them (empty
+/// before a load).
+#[wasm_bindgen]
+pub fn stress_orbit_state() -> Vec<f64> {
+    CAMERA.with_borrow(|c| c.as_ref().map_or(Vec::new(), |c| c.orbit_state().to_vec()))
 }
 
 /// The camera's view mode, as the lab's other modes (the Camera menu: 0 orbit, 1
@@ -463,29 +633,67 @@ pub fn stress_travel(forward: f64, right: f64, up: f64, sprint: bool, dt: f64) {
 #[wasm_bindgen]
 pub fn stress_shoot(u: f64, v: f64) -> bool {
     let Some(s) = SHOOTING.get() else { return false };
-    // The resident GpuWorld draws SHOTS balls; the threshold world reuses its oldest.
+    let (w, h) = SIZE.get();
+    let Some(ray) = CAMERA.with_borrow(|c| c.as_ref().map(|c| c.aim(u, v, w as f64 / h as f64, s.radius))) else { return false };
+    shoot(s, ray)
+}
+
+/// The shot ray through viewport point (u, v in 0..1 from the top left), as
+/// [`stress_shoot`] aims: `[origin x, y, z, direction x, y, z]` in the lab's frame (empty
+/// before a load). With [`stress_shoot_ray`], a click's shot can be logged and fired again.
+#[wasm_bindgen]
+pub fn stress_aim(u: f64, v: f64) -> Vec<f64> {
+    let Some(s) = SHOOTING.get() else { return Vec::new() };
+    let (w, h) = SIZE.get();
+    CAMERA.with_borrow(|c| {
+        c.as_ref().map_or(Vec::new(), |c| {
+            let r = c.aim(u, v, w as f64 / h as f64, s.radius);
+            [r.origin, r.direction].concat()
+        })
+    })
+}
+
+/// Fire a projectile along a ray in the lab's frame (origin, then direction), by the
+/// same rule as [`stress_shoot`]: a shot that does not depend on the camera (replays and
+/// scripted takes). False when all shots are fired.
+#[wasm_bindgen]
+pub fn stress_shoot_ray(origin: &[f64], direction: &[f64]) -> bool {
+    let Some(s) = SHOOTING.get() else { return false };
     if FIRED.get() >= SHOTS && TWORLD.with_borrow(|w| w.is_none()) {
         return false;
     }
-    let (w, h) = SIZE.get();
-    let Some(ray) = CAMERA.with_borrow(|c| c.as_ref().map(|c| c.aim(u, v, w as f64 / h as f64, s.radius))) else { return false };
+    if origin.len() != 3 || direction.len() != 3 {
+        return false;
+    }
+    shoot(s, engine_fracture::scene::Ray { origin: [origin[0], origin[1], origin[2]], direction: [direction[0], direction[1], direction[2]] })
+}
+
+/// Queue the shot along `ray` for the next frame (`stress_shoot`, `stress_shoot_ray`).
+fn shoot(s: Shooting, ray: engine_fracture::scene::Ray) -> bool {
     let speed = engine_fracture::plan::default_shot_speed(s.extent, s.speed) * SPEED_SCALE.get();
     let vel = engine_fracture::plan::shot_velocity(s.center, s.extent, s.radius, ray.origin, ray.direction, Some(speed), s.arc);
     let k = FIRED.get();
-    FIRED.set(k + 1);
-    PENDING.with_borrow_mut(|p| {
-        p.push(ImpactorDesc {
-            name: format!("shot{k}"),
-            shape: ImpactorShape::Sphere { radius: s.radius },
-            mass: s.mass * MASS_SCALE.get(),
-            position: zup(std::array::from_fn(|k| ray.origin[k] - s.placement[k])),
-            orientation: [1.0, 0.0, 0.0, 0.0],
-            velocity: zup(vel),
-            angular_velocity: [0.0; 3],
-            material: "projectile".into(),
-            crush: None,
-        })
-    });
+    queue_shot(ImpactorDesc {
+        name: format!("shot{k}"),
+        shape: ImpactorShape::Sphere { radius: s.radius },
+        mass: s.mass * MASS_SCALE.get(),
+        position: zup(std::array::from_fn(|k| ray.origin[k] - s.placement[k])),
+        orientation: [1.0, 0.0, 0.0, 0.0],
+        velocity: zup(vel),
+        angular_velocity: [0.0; 3],
+        material: "projectile".into(),
+        crush: None,
+    })
+}
+
+/// Queue a shot for the next frame and run. False when all shots are fired: the resident
+/// GpuWorld draws SHOTS balls; the threshold world reuses its oldest.
+fn queue_shot(desc: ImpactorDesc) -> bool {
+    if FIRED.get() >= SHOTS && (DRIVING.get() || TWORLD.with_borrow(|w| w.is_none())) {
+        return false;
+    }
+    FIRED.set(FIRED.get() + 1);
+    PENDING.with_borrow_mut(|p| p.push(desc));
     RUNNING.set(true);
     true
 }
@@ -557,17 +765,24 @@ pub extern "C" fn stress_load(level: u32) -> u32 {
 fn load(level: u8) -> Result<(), String> {
     WORLD.with_borrow_mut(|w| *w = None);
     TWORLD.with_borrow_mut(|w| *w = None);
+    DWORLD.with_borrow_mut(|w| *w = None);
+    DRIVING.set(false);
     DUST.with_borrow_mut(|d| d.clear());
     DUST_VIEW.set("[]".into());
     // The lab's own scene (its camera, centre, extent and projectile) and the stress
     // oracle's input: the GLB's level, the cuboid houses in their layout, or the pack.
     let profile = PROFILE.get();
     let mut warnings = Vec::new();
+    let mut aim = None;
+    let mut demolition = stress_rubble::demolition::Demolition::default();
+    let mut launcher = stress_rubble::launch::Launcher::default();
+    let mut drives = Vec::new();
+    let mut pack = Vec::new();
     let mut shots = Vec::new();
     let (lab, mut scene) = SOURCE.with_borrow(|source| -> Result<_, String> {
         Ok(match source {
-            Source::Cuboid(layout) => {
-                let (lab, json) = engine_fracture::samples::cuboid_stress_scene(*layout).map_err(|e| format!("cuboid houses: {e}"))?;
+            Source::Cuboid(layout, options) => {
+                let (lab, json) = engine_fracture::samples::cuboid_stress_scene_with(*layout, options).map_err(|e| format!("cuboid houses: {e}"))?;
                 // Bonds to the ground break like any bond (an anchored piece comes free when they do).
                 (lab, stress_ref::shardwright::import_value_with(&json, "cuboid_houses", true)?)
             }
@@ -583,17 +798,34 @@ fn load(level: u8) -> Result<(), String> {
                 let json: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| format!("scene pack: {e}"))?;
                 let (scene, notes) = stress_ref::scene_pack::import_value_with(&json, &info.key, "structure", &info.key, profile.import_options())?;
                 warnings = notes;
+                aim = stress_ref::wrecking::aim_of(&json);
+                demolition = stress_rubble::demolition::Demolition::of_pack(&json);
+                launcher = stress_rubble::launch::Launcher::of_pack(&json).map_err(|e| format!("scene pack: {e}"))?;
+                drives = stress_ref::drive::drives_of(&json).map_err(|e| format!("scene pack: {e}"))?;
+                if !drives.is_empty() {
+                    pack = bytes.clone();
+                }
                 (lab, scene)
             }
         })
     })?;
     WARNINGS.set(warnings);
+    AIM.set(aim);
+    DEMOLITION.set(demolition);
+    DETONATE.with_borrow_mut(|q| q.clear());
+    LAUNCHER.set(launcher);
+    LAUNCH.with_borrow_mut(|q| q.clear());
     PACK_SHOTS.set(shots);
     let mut camera = Orbit::new(&lab);
     let (w, h) = SIZE.get();
     camera.set_mode(VIEW_MODE.get(), w.max(1) as f64 / h.max(1) as f64);
     CAMERA.set(Some(camera));
-    SHOOTING.set(Some(Shooting { center: lab.center, extent: lab.extent, radius: lab.projectile_radius * RADIUS_SCALE.get(), mass: lab.projectile_mass, speed: lab.projectile_speed, arc: lab.projectile_arc, placement: lab.placement }));
+    // The preset's ball, else the scene's.
+    let (radius, mass, speed, rolling) = match PRESET.get().map(|k| stress_ref::wrecking::BALLS[k]) {
+        Some(b) => (b.radius, b.mass, Some(b.speed), b.rolling),
+        None => (lab.projectile_radius, lab.projectile_mass, lab.projectile_speed, false),
+    };
+    SHOOTING.set(Some(Shooting { center: lab.center, extent: lab.extent, radius: radius * RADIUS_SCALE.get(), mass, speed, arc: lab.projectile_arc, placement: lab.placement, rolling }));
     FIRED.set(0);
     RUNNING.set(false);
     STATS.set("{}".into());
@@ -620,6 +852,26 @@ fn load(level: u8) -> Result<(), String> {
     scene.sim.methods = stress_ref::scene::Methods::established();
     profile.apply_scene(&mut scene);
     scene.materials.entry("projectile".into()).or_insert_with(stress_ref::builders::elastic_steel);
+    if !drives.is_empty() {
+        // Driven vehicles: rubble's world API with the threshold model, as the pack is (the
+        // lab's strength and rate settings are its own modes').
+        if profile != Profile::Threshold {
+            return Err("this scene's vehicles are driven in rubble's world API, with the threshold profile: choose Bonds · Stress solver · simple threshold".into());
+        }
+        if STRENGTH_SCALE.get() != 1.0 || PHYSICS_HZ.get() > 0.0 {
+            WARNINGS.with_borrow_mut(|w| w.push("driven scenes run the pack's own bond strengths and rate (Bond strength and Physics are not applied)".into()));
+        }
+        if CRUSH.get() != 0 {
+            WARNINGS.with_borrow_mut(|w| w.push("driven scenes run in rubble's world API: the lab's Crush is not applied to them".into()));
+        }
+        return DEVICE.with_borrow(|d| {
+            let d = d.as_ref().ok_or("stress_init first")?;
+            let l = drive::load(&d.gpu, &pack, d.config.width, d.config.height, d.view_format)?;
+            DWORLD.with_borrow_mut(|w| *w = Some(l));
+            DRIVING.set(true);
+            Ok(())
+        });
+    }
     let crush = CRUSH.get();
     if crush == 2 {
         // The presets, chosen explicitly, for chunk materials without their own (a pack
@@ -639,7 +891,7 @@ fn load(level: u8) -> Result<(), String> {
             let d = d.as_ref().ok_or("stress_init first")?;
             let gpu = &d.gpu;
             let s = SHOOTING.get().expect("shooting set");
-            let options = stress_rubble::threshold::FractureOptions { contact: CONTACT.get(), toi_ccd: None, crush: crush != 0, strike_prediction: None, strike: None, impact_response: None };
+            let options = stress_rubble::threshold::FractureOptions { contact: CONTACT.get(), toi_ccd: CCD.get().then_some(true), crush: crush != 0, strike_prediction: None, strike: None, impact_response: None };
             let mut world = stress_rubble::threshold::ThresholdWorld::with_options(gpu, &scene, s.radius, s.mass, profile, options)?;
             STRIKE_PENDING.set(false);
             if let Some(on) = STRIKE.get() {
@@ -703,10 +955,30 @@ const IN_FLIGHT: u64 = 3;
 
 #[no_mangle]
 pub extern "C" fn stress_frame(elapsed_ms: f64) -> u32 {
-    match frame(elapsed_ms) {
+    match frame(Advance::Elapsed(elapsed_ms)) {
         Ok(()) => 1,
         Err(e) => fail(e),
     }
+}
+
+/// One animation frame that steps exactly `steps` physics frames (shots launched first),
+/// running or paused, then draws: the frame-locked recording of a take (`__record`), where
+/// each video frame advances a fixed amount of simulated time whatever the wall clock does.
+/// Called through `WebAssembly.promising`. Returns 1, or 0 with [`stress_error`].
+#[no_mangle]
+pub extern "C" fn stress_frame_steps(steps: u32) -> u32 {
+    match frame(Advance::Steps(steps)) {
+        Ok(()) => 1,
+        Err(e) => fail(e),
+    }
+}
+
+/// How far a frame advances the simulation: the frames that fall due in this much wall
+/// time while running (live), or exactly this many (frame-locked recording).
+#[derive(Clone, Copy)]
+enum Advance {
+    Elapsed(f64),
+    Steps(u32),
 }
 
 /// A crushed chunk's dust puff (render only): where and when (simulated s) its chunk was
@@ -794,7 +1066,7 @@ fn camera_view(width: u32, height: u32) -> ([[f32; 4]; 4], Vec3) {
 /// A frame of the threshold profile's GPU-resident world: the frames due (shots
 /// launched), the view written on the GPU and drawn, the counters as the GPU last
 /// finished them (never waited for). Nothing here reads the GPU.
-fn frame_threshold(d: &mut Device, l: &mut TLoaded, elapsed_ms: f64) -> Result<(), String> {
+fn frame_threshold(d: &mut Device, l: &mut TLoaded, advance: Advance) -> Result<(), String> {
     let gpu = &d.gpu;
     if STRIKE_PENDING.replace(false) {
         if let Some(on) = STRIKE.get() {
@@ -812,12 +1084,35 @@ fn frame_threshold(d: &mut Device, l: &mut TLoaded, elapsed_ms: f64) -> Result<(
     }
     let dt = l.world.frame_dt;
     let mut stepped = 0;
+    // A launch set something moving: the effects must not read that as an impact.
+    let mut launched = false;
     let t_step = web_time::Instant::now();
-    if RUNNING.get() {
-        l.behind = (l.behind + elapsed_ms * 1e-3).min(MAX_BEHIND_S.max(2.0 * dt));
+    let fixed = match advance {
+        Advance::Steps(n) => Some(n),
+        Advance::Elapsed(_) => None,
+    };
+    if RUNNING.get() || fixed.is_some() {
         for desc in PENDING.with_borrow_mut(std::mem::take) {
             l.world.launch(gpu, &desc);
         }
+    }
+    if let Some(n) = fixed {
+        // Frame-locked: every frame asked for, however far the GPU is behind.
+        for _ in 0..n {
+            // Charges due: cut between this frame and the last, as live play does.
+            for c in charges_due(l.world.frame, dt) {
+                l.world.detonate(gpu, &c).map_err(|e| format!("charge {}: {e}", c.name))?;
+            }
+            // Launches due: set moving between this frame and the last.
+            for x in launches_due(l.world.frame, dt) {
+                l.world.launch_island(gpu, 0, &x).map_err(|e| format!("launch {}: {e}", x.name))?;
+                launched = true;
+            }
+            l.world.step_frame(gpu)?;
+            stepped += 1;
+        }
+    } else if let (true, Advance::Elapsed(elapsed_ms)) = (RUNNING.get(), advance) {
+        l.behind = (l.behind + elapsed_ms * 1e-3).min(MAX_BEHIND_S.max(2.0 * dt));
         // At most `IN_FLIGHT` frames queued ahead of what the GPU has finished: when it
         // cannot keep up, the simulation runs slower than real time instead of the queue
         // (and with it the display's frames) backing up.
@@ -826,6 +1121,15 @@ fn frame_threshold(d: &mut Device, l: &mut TLoaded, elapsed_ms: f64) -> Result<(
             if l.world.frame >= l.world.last.frame + IN_FLIGHT {
                 l.behind = 0.0;
                 break;
+            }
+            // Charges due: cut between this frame and the last (they wait for the GPU).
+            for c in charges_due(l.world.frame, dt) {
+                l.world.detonate(gpu, &c).map_err(|e| format!("charge {}: {e}", c.name))?;
+            }
+            // Launches due: set moving between this frame and the last.
+            for x in launches_due(l.world.frame, dt) {
+                l.world.launch_island(gpu, 0, &x).map_err(|e| format!("launch {}: {e}", x.name))?;
+                launched = true;
             }
             l.world.step_frame(gpu)?;
             l.behind -= dt;
@@ -845,12 +1149,13 @@ fn frame_threshold(d: &mut Device, l: &mut TLoaded, elapsed_ms: f64) -> Result<(
         t.begin_render();
     }
     let (bonds, colors) = VIEW.get();
-    let mode = match colors {
-        ColorMode::Material => 0,
-        ColorMode::Sleep => 1,
-        ColorMode::Bodies => 2,
-    };
+    let mode = colors.index();
     let lines = l.world.encode_view(gpu, &mut encoder, &l.renderer, mode, bonds);
+    l.renderer.set_fx(gpu, FX.get());
+    l.renderer.set_fx_dt(stepped as f64 * dt);
+    if launched {
+        l.renderer.set_fx_quiet();
+    }
     // The draw's GPU time: timestamps on its render pass.
     l.renderer.draw_resident(gpu, &mut encoder, &view, view_proj, eye, lines, d.draw_timer.as_ref().and_then(|t| t.render_writes()));
     if let Some(t) = &mut d.draw_timer {
@@ -883,6 +1188,15 @@ fn frame_threshold(d: &mut Device, l: &mut TLoaded, elapsed_ms: f64) -> Result<(
         "bonds": l.totals.2,
         "shots": FIRED.get(),
         "warnings": WARNINGS.with_borrow(|w| w.clone()),
+        "canFire": AIM.get().is_some(),
+        "charges": DEMOLITION.with_borrow(|d| d.names()),
+        "chargesArmed": DEMOLITION.with_borrow(|d| d.pending()) + DETONATE.with_borrow(|q| q.len()),
+        "launches": LAUNCHER.with_borrow(|l| l.names()),
+        // The lab's translation of the scene as built (`Scene::placement`, the asset frame):
+        // takes aim at built coordinates through it.
+        "placement": s.map_or([0.0; 3], |s| s.placement),
+        "strikes": l.world.strike_count(),
+        "launchesArmed": LAUNCHER.with_borrow(|l| l.pending()) + LAUNCH.with_borrow(|q| q.len()),
         "ballMass": s.map_or(0.0, |s| s.mass),
         "ballRadius": s.map_or(0.0, |s| s.radius),
         "ballSpeed": s.map_or(0.0, |s| engine_fracture::plan::default_shot_speed(s.extent, s.speed)),
@@ -920,10 +1234,96 @@ fn frame_threshold(d: &mut Device, l: &mut TLoaded, elapsed_ms: f64) -> Result<(
     Ok(())
 }
 
-fn frame(elapsed_ms: f64) -> Result<(), String> {
+/// A frame of a scene with driven vehicles (`drive`): the frames due, each vehicle's input
+/// and the world's step, then their readbacks waited for and the world drawn.
+fn frame_drive(d: &mut Device, l: &mut drive::DLoaded, advance: Advance) -> Result<(), String> {
+    let gpu = &d.gpu;
+    let (width, height) = SIZE.get();
+    if (width, height) != (d.config.width, d.config.height) {
+        d.config.width = width;
+        d.config.height = height;
+        d.surface.configure(&gpu.device, &d.config);
+        l.resize(gpu, width, height, d.view_format)?;
+    }
+    let dt = l.dt();
+    let mut stepped = 0;
+    let t_step = web_time::Instant::now();
+    // Shots fired since the last frame, and charges due: between this step and the last.
+    let before = |l: &mut drive::DLoaded| -> Result<(), String> {
+        for desc in PENDING.with_borrow_mut(std::mem::take) {
+            l.shoot(&desc)?;
+        }
+        for c in charges_due(l.frame(), dt) {
+            l.cut(&c)?;
+        }
+        Ok(())
+    };
+    match advance {
+        Advance::Steps(n) => {
+            for _ in 0..n {
+                before(l)?;
+                l.step()?;
+                stepped += 1;
+            }
+        }
+        Advance::Elapsed(elapsed_ms) if RUNNING.get() => {
+            l.behind = (l.behind + elapsed_ms * 1e-3).min(MAX_BEHIND_S.max(2.0 * dt));
+            while l.behind >= dt {
+                before(l)?;
+                l.step()?;
+                l.behind -= dt;
+                stepped += 1;
+            }
+        }
+        Advance::Elapsed(_) => {}
+    }
+    if stepped > 0 {
+        l.poll()?;
+    }
+    let step_ms = t_step.elapsed().as_secs_f64() * 1e3;
+    let (view_proj, eye) = camera_view(width, height);
+    let texture = match d.surface.get_current_texture() {
+        wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
+        _ => return Ok(()),
+    };
+    let view = texture.texture.create_view(&wgpu::TextureViewDescriptor { format: Some(d.view_format), ..Default::default() });
+    let t_draw = web_time::Instant::now();
+    let mut encoder = gpu.device.create_command_encoder(&Default::default());
+    let (bonds, colors) = VIEW.get();
+    let lines = l.encode_view(gpu, &mut encoder, colors.index(), bonds)?;
+    l.renderer.set_fx(gpu, FX.get());
+    l.renderer.set_fx_dt(stepped as f64 * dt);
+    l.renderer.draw_resident(gpu, &mut encoder, &view, view_proj, eye, lines, None);
+    gpu.queue.submit([encoder.finish()]);
+    gpu.queue.present(texture);
+    let draw_ms = t_draw.elapsed().as_secs_f64() * 1e3;
+    PHASES.set([step_ms, 0.0, draw_ms]);
+    let mut stats = l.stats(step_ms, stepped);
+    stats["charges"] = serde_json::json!(DEMOLITION.with_borrow(|d| d.names()));
+    stats["chargesArmed"] = serde_json::json!(DEMOLITION.with_borrow(|d| d.pending()) + DETONATE.with_borrow(|q| q.len()));
+    let s = SHOOTING.get();
+    stats["placement"] = serde_json::json!(s.map_or([0.0; 3], |s| s.placement));
+    stats["warnings"] = serde_json::json!(WARNINGS.with_borrow(|w| w.clone()));
+    STATS.set(stats.to_string());
+    Ok(())
+}
+
+fn frame(advance: Advance) -> Result<(), String> {
+    let driving = DEVICE.with_borrow_mut(|d| {
+        DWORLD.with_borrow_mut(|w| match (d.as_mut(), w.as_mut()) {
+            (Some(d), Some(l)) => Some(frame_drive(d, l, advance)),
+            _ => None,
+        })
+    });
+    if let Some(r) = driving {
+        if r.is_err() {
+            RUNNING.set(false);
+        }
+        return r;
+    }
     let threshold = DEVICE.with_borrow_mut(|d| {
         TWORLD.with_borrow_mut(|w| match (d.as_mut(), w.as_mut()) {
-            (Some(d), Some(l)) => Some(frame_threshold(d, l, elapsed_ms)),
+            (Some(d), Some(l)) => Some(frame_threshold(d, l, advance)),
             _ => None,
         })
     });
@@ -951,19 +1351,42 @@ fn frame(elapsed_ms: f64) -> Result<(), String> {
             }
             let dt = l.world.scene.sim.frame_dt;
             let mut stepped = 0;
+            let mut launched = false;
             let mut step_ms = 0.0;
-            if RUNNING.get() {
-                l.behind = (l.behind + elapsed_ms * 1e-3).min(MAX_BEHIND_S.max(2.0 * dt));
+            let due = match advance {
+                // Frame-locked: exactly the frames asked for, running or paused.
+                Advance::Steps(n) => Some(n),
+                Advance::Elapsed(elapsed_ms) if RUNNING.get() => {
+                    l.behind = (l.behind + elapsed_ms * 1e-3).min(MAX_BEHIND_S.max(2.0 * dt));
+                    let mut n = 0;
+                    while l.behind >= dt {
+                        l.behind -= dt;
+                        n += 1;
+                    }
+                    Some(n)
+                }
+                Advance::Elapsed(_) => None,
+            };
+            if let Some(n) = due {
                 let shots = PENDING.with_borrow_mut(std::mem::take);
                 for desc in &shots {
                     let imp = stress_ref::world::Impactor::from_desc(desc, &l.world.scene);
                     l.world.add_impactor(gpu, imp)?;
                 }
-                while l.behind >= dt {
+                for _ in 0..n {
                     let t = web_time::Instant::now();
+                    // Charges due: cut between this frame and the last.
+                    for c in charges_due(l.world.frame, dt) {
+                        let bonds = c.bond_indices(&l.world.scene.bodies[0].bonds).map_err(|e| format!("charge {}: {e}", c.name))?;
+                        l.world.cut_bonds(gpu, 0, &bonds, &c.debris, c.kick).map_err(|e| format!("charge {}: {e}", c.name))?;
+                    }
+                    // Launches due: set moving between this frame and the last.
+                    for x in launches_due(l.world.frame, dt) {
+                        l.world.launch_island(gpu, 0, &x.chunks, x.velocity, x.angular_velocity).map_err(|e| format!("launch {}: {e}", x.name))?;
+                        launched = true;
+                    }
                     l.world.step_frame(gpu)?;
                     step_ms += t.elapsed().as_secs_f64() * 1e3;
-                    l.behind -= dt;
                     stepped += 1;
                 }
             }
@@ -979,6 +1402,14 @@ fn frame(elapsed_ms: f64) -> Result<(), String> {
             let view = texture.texture.create_view(&wgpu::TextureViewDescriptor { format: Some(d.view_format), ..Default::default() });
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
             (l.renderer.bond_graph, l.renderer.colors) = VIEW.get();
+            l.renderer.set_fx(gpu, FX.get());
+            l.renderer.set_fx_dt(stepped as f64 * dt);
+            if launched {
+                l.renderer.set_fx_quiet();
+            }
+    if launched {
+        l.renderer.set_fx_quiet();
+    }
             let want_stats = stepped > 0 || STATS.with_borrow(|s| s == "{}");
             let renderer = &l.renderer;
             let totals = l.totals;
@@ -999,6 +1430,12 @@ fn frame(elapsed_ms: f64) -> Result<(), String> {
                         "bonds": totals.2,
                         "shots": FIRED.get(),
                         "warnings": WARNINGS.with_borrow(|w| w.clone()),
+                        "canFire": AIM.get().is_some(),
+                        "charges": DEMOLITION.with_borrow(|d| d.names()),
+                        "chargesArmed": DEMOLITION.with_borrow(|d| d.pending()) + DETONATE.with_borrow(|q| q.len()),
+                        "launches": LAUNCHER.with_borrow(|l| l.names()),
+                        "placement": SHOOTING.get().map_or([0.0; 3], |s| s.placement),
+                        "launchesArmed": LAUNCHER.with_borrow(|l| l.pending()) + LAUNCH.with_borrow(|q| q.len()),
                         "gpuWaits": engine_gpu_wait::WAITS.load(std::sync::atomic::Ordering::Relaxed),
                         "gpuYields": engine_gpu_wait::YIELDS.load(std::sync::atomic::Ordering::Relaxed),
                         "ballMass": SHOOTING.get().map_or(0.0, |s| s.mass),

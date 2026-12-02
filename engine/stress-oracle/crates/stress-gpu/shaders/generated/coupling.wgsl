@@ -93,6 +93,8 @@ struct PersistentContactMeta_std430_0
 
 @binding(15) @group(0) var<storage, read> contact_meta_0 : array<PersistentContactMeta_std430_0>;
 
+@binding(17) @group(0) var<storage, read> vehicle_pool_0 : array<vec4<u32>>;
+
 @binding(10) @group(0) var<storage, read_write> counts_0 : array<atomic<u32>>;
 
 @binding(8) @group(0) var<storage, read_write> sort_0 : array<u32>;
@@ -743,12 +745,116 @@ fn ingest_rows_persistent(@builtin(global_invocation_id) id_5 : vec3<u32>)
 
 @compute
 @workgroup_size(64, 1, 1)
-fn ingest_clear(@builtin(global_invocation_id) id_6 : vec3<u32>)
+fn ingest_wheels(@builtin(global_invocation_id) id_6 : vec3<u32>)
 {
-    var _S55 : u32 = id_6.x;
-    if(_S55 < (u32(2) * params_0.chunk_count_0))
+    var i_4 : u32 = id_6.x;
+    var _S55 : u32 = min(vehicle_pool_0[u32(0)].w, params_0.max_rows_0);
+    if(i_4 == u32(0))
     {
-        atomicStore(&(counts_0[_S55]), u32(0));
+        row_counts_0[params_0.substep_0] = _S55;
+    }
+    if(i_4 >= _S55)
+    {
+        return;
+    }
+    var base_2 : u32 = u32(2) * (params_0.substep_0 * params_0.max_rows_0 + i_4);
+    var none_2 : Record_0;
+    none_2.ids_0 = vec4<u32>(u32(4294967295), u32(4294967295), base_2, u32(0));
+    var _S56 : vec4<f32> = vec4<f32>(0.0f);
+    none_2.point_0 = _S56;
+    none_2.impulse_0 = _S56;
+    none_2.other_0 = _S56;
+    none_2.key_0 = vec4<u32>(vec4<i32>(i32(0)));
+    records_0[base_2].ids_0 = none_2.ids_0;
+    records_0[base_2].point_0 = none_2.point_0;
+    records_0[base_2].impulse_0 = none_2.impulse_0;
+    records_0[base_2].other_0 = none_2.other_0;
+    records_0[base_2].key_0 = none_2.key_0;
+    var _S57 : u32 = base_2 + u32(1);
+    none_2.ids_0[i32(2)] = _S57;
+    records_0[_S57].ids_0 = none_2.ids_0;
+    records_0[_S57].point_0 = none_2.point_0;
+    records_0[_S57].impulse_0 = none_2.impulse_0;
+    records_0[_S57].other_0 = none_2.other_0;
+    records_0[_S57].key_0 = none_2.key_0;
+    var wr_0 : u32 = vehicle_pool_0[u32(1)].y + i_4 * u32(48);
+    var dyn_0 : vec4<u32> = vehicle_pool_0[wr_0 + u32(12)];
+    var _S58 : u32 = dyn_0.z;
+    var _S59 : bool;
+    if(((_S58 & (u32(1)))) == u32(0))
+    {
+        _S59 = true;
+    }
+    else
+    {
+        _S59 = ((_S58 & (u32(24)))) != u32(0);
+    }
+    if(_S59)
+    {
+        return;
+    }
+    var _S60 : u32 = dyn_0.y;
+    var mine_2 : ColliderInfo_std430_0 = collider_info_0[_S60];
+    var _S61 : u32 = mine_2.a_0.x;
+    if(_S61 == u32(4294967295))
+    {
+        _S59 = true;
+    }
+    else
+    {
+        _S59 = (mine_2.a_0.w) == u32(0);
+    }
+    if(_S59)
+    {
+        return;
+    }
+    var f_0 : vec4<f32> = (bitcast<vec4<f32>>((vehicle_pool_0[wr_0 + u32(23)])));
+    var j_2 : vec3<f32> = (vec3<f32>(0) - ((bitcast<vec3<f32>>((vehicle_pool_0[wr_0 + u32(14)].xyz))) * vec3<f32>(f_0.x) - (bitcast<vec3<f32>>((vehicle_pool_0[wr_0 + u32(15)].xyz))) * vec3<f32>(f_0.y) - (bitcast<vec3<f32>>((vehicle_pool_0[wr_0 + u32(16)].xyz))) * vec3<f32>(f_0.z))) * vec3<f32>(params_0.h_0);
+    if((all((j_2 == vec3<f32>(0.0f)))))
+    {
+        _S59 = true;
+    }
+    else
+    {
+        _S59 = (any((isnan_1(j_2))));
+    }
+    if(_S59)
+    {
+        _S59 = true;
+    }
+    else
+    {
+        _S59 = (any((isinf_1(j_2))));
+    }
+    if(_S59)
+    {
+        return;
+    }
+    var vr_0 : u32 = vehicle_pool_0[u32(1)].x + vehicle_pool_0[wr_0].x * u32(44);
+    var chassis_0 : u32 = vehicle_pool_0[vr_0].x;
+    var r_2 : Record_0;
+    r_2.ids_0 = vec4<u32>(_S61, chassis_0, base_2, u32(1));
+    var jz_2 : vec3<f32> = to_zup_0(j_2);
+    r_2.point_0 = vec4<f32>(to_zup_0((bitcast<vec3<f32>>((vehicle_pool_0[wr_0 + u32(25)].xyz)))), length(jz_2));
+    r_2.impulse_0 = vec4<f32>(jz_2, 0.0f);
+    r_2.other_0 = vec4<f32>((bitcast<f32>((vehicle_pool_0[vr_0 + u32(15)].x))), mine_2.b_0.y, (bitcast<f32>((vehicle_pool_0[wr_0 + u32(1)].w))), 0.0f);
+    r_2.key_0 = vec4<u32>(u32(4294967295), _S60, chassis_0, i_4);
+    records_0[base_2].ids_0 = r_2.ids_0;
+    records_0[base_2].point_0 = r_2.point_0;
+    records_0[base_2].impulse_0 = r_2.impulse_0;
+    records_0[base_2].other_0 = r_2.other_0;
+    records_0[base_2].key_0 = r_2.key_0;
+    return;
+}
+
+@compute
+@workgroup_size(64, 1, 1)
+fn ingest_clear(@builtin(global_invocation_id) id_7 : vec3<u32>)
+{
+    var _S62 : u32 = id_7.x;
+    if(_S62 < (u32(2) * params_0.chunk_count_0))
+    {
+        atomicStore(&(counts_0[_S62]), u32(0));
     }
     return;
 }
@@ -756,35 +862,35 @@ fn ingest_clear(@builtin(global_invocation_id) id_6 : vec3<u32>)
 fn record_live_0( slot_0 : u32) -> bool
 {
     var per_0 : u32 = u32(2) * params_0.max_rows_0;
-    var _S56 : u32 = slot_0 % per_0;
-    var _S57 : u32 = _S56 / u32(2);
-    var _S58 : u32 = slot_0 / per_0;
-    return _S57 < row_counts_0[_S58];
+    var _S63 : u32 = slot_0 % per_0;
+    var _S64 : u32 = _S63 / u32(2);
+    var _S65 : u32 = slot_0 / per_0;
+    return _S64 < row_counts_0[_S65];
 }
 
 @compute
 @workgroup_size(64, 1, 1)
-fn ingest_count(@builtin(global_invocation_id) id_7 : vec3<u32>)
+fn ingest_count(@builtin(global_invocation_id) id_8 : vec3<u32>)
 {
-    var _S59 : u32 = id_7.x;
-    var _S60 : bool;
-    if(_S59 >= (params_0.record_count_0))
+    var _S66 : u32 = id_8.x;
+    var _S67 : bool;
+    if(_S66 >= (params_0.record_count_0))
     {
-        _S60 = true;
+        _S67 = true;
     }
     else
     {
-        var _S61 : bool = record_live_0(_S59);
-        _S60 = !_S61;
+        var _S68 : bool = record_live_0(_S66);
+        _S67 = !_S68;
     }
-    if(_S60)
+    if(_S67)
     {
         return;
     }
-    var r_2 : Record_std430_0 = records_0[_S59];
-    if((records_0[_S59].ids_0.w) != u32(0))
+    var r_3 : Record_std430_0 = records_0[_S66];
+    if((records_0[_S66].ids_0.w) != u32(0))
     {
-        var _S62 : u32 = atomicAdd(&(counts_0[r_2.ids_0.x]), u32(1));
+        var _S69 : u32 = atomicAdd(&(counts_0[r_3.ids_0.x]), u32(1));
     }
     return;
 }
@@ -826,14 +932,14 @@ fn group_scan_0( tid_0 : u32)
 fn ingest_scan(@builtin(local_invocation_id) thread_0 : vec3<u32>, @builtin(workgroup_id) group_0 : vec3<u32>)
 {
     var tid_1 : u32 = thread_0.x;
-    var _S63 : u32 = group_0.x;
-    var k_0 : u32 = _S63 * u32(1024) + tid_1;
-    var _S64 : bool = k_0 < (params_0.chunk_count_0);
+    var _S70 : u32 = group_0.x;
+    var k_0 : u32 = _S70 * u32(1024) + tid_1;
+    var _S71 : bool = k_0 < (params_0.chunk_count_0);
     var v_2 : u32;
-    if(_S64)
+    if(_S71)
     {
-        var _S65 : u32 = atomicLoad(&(counts_0[k_0]));
-        v_2 = _S65;
+        var _S72 : u32 = atomicLoad(&(counts_0[k_0]));
+        v_2 = _S72;
     }
     else
     {
@@ -841,13 +947,13 @@ fn ingest_scan(@builtin(local_invocation_id) thread_0 : vec3<u32>, @builtin(work
     }
     g_scan_0[tid_1] = v_2;
     group_scan_0(tid_1);
-    if(_S64)
+    if(_S71)
     {
         sort_0[k_0] = g_scan_0[tid_1] - v_2;
     }
     if(tid_1 == u32(1023))
     {
-        scan_blocks_0[_S63] = g_scan_0[i32(1023)];
+        scan_blocks_0[_S70] = g_scan_0[i32(1023)];
     }
     return;
 }
@@ -857,22 +963,22 @@ fn ingest_scan(@builtin(local_invocation_id) thread_0 : vec3<u32>, @builtin(work
 fn ingest_scan_blocks(@builtin(local_invocation_id) thread_1 : vec3<u32>)
 {
     var tid_2 : u32 = thread_1.x;
-    var _S66 : u32 = (params_0.chunk_count_0 + u32(1023)) / u32(1024);
-    var base_2 : u32 = u32(0);
+    var _S73 : u32 = (params_0.chunk_count_0 + u32(1023)) / u32(1024);
+    var base_3 : u32 = u32(0);
     var carry_0 : u32 = u32(0);
     loop
     {
-        if(base_2 < _S66)
+        if(base_3 < _S73)
         {
         }
         else
         {
             break;
         }
-        var b_2 : u32 = base_2 + tid_2;
-        var _S67 : bool = b_2 < _S66;
+        var b_2 : u32 = base_3 + tid_2;
+        var _S74 : bool = b_2 < _S73;
         var v_3 : u32;
-        if(_S67)
+        if(_S74)
         {
             v_3 = scan_blocks_0[b_2];
         }
@@ -882,14 +988,14 @@ fn ingest_scan_blocks(@builtin(local_invocation_id) thread_1 : vec3<u32>)
         }
         g_scan_0[tid_2] = v_3;
         group_scan_0(tid_2);
-        if(_S67)
+        if(_S74)
         {
             scan_blocks_0[b_2] = carry_0 + g_scan_0[tid_2] - v_3;
         }
         var total_0 : u32 = g_scan_0[i32(1023)];
         workgroupBarrier();
         var carry_1 : u32 = carry_0 + total_0;
-        base_2 = base_2 + u32(1024);
+        base_3 = base_3 + u32(1024);
         carry_0 = carry_1;
     }
     if(tid_2 == u32(0))
@@ -901,9 +1007,9 @@ fn ingest_scan_blocks(@builtin(local_invocation_id) thread_1 : vec3<u32>)
 
 @compute
 @workgroup_size(64, 1, 1)
-fn ingest_scan_add(@builtin(global_invocation_id) id_8 : vec3<u32>)
+fn ingest_scan_add(@builtin(global_invocation_id) id_9 : vec3<u32>)
 {
-    var k_1 : u32 = id_8.x;
+    var k_1 : u32 = id_9.x;
     if(k_1 < (params_0.chunk_count_0))
     {
         sort_0[k_1] = sort_0[k_1] + scan_blocks_0[k_1 / u32(1024)];
@@ -913,39 +1019,39 @@ fn ingest_scan_add(@builtin(global_invocation_id) id_8 : vec3<u32>)
 
 @compute
 @workgroup_size(64, 1, 1)
-fn ingest_scatter(@builtin(global_invocation_id) id_9 : vec3<u32>)
+fn ingest_scatter(@builtin(global_invocation_id) id_10 : vec3<u32>)
 {
-    var _S68 : u32 = id_9.x;
-    var _S69 : bool;
-    if(_S68 >= (params_0.record_count_0))
+    var _S75 : u32 = id_10.x;
+    var _S76 : bool;
+    if(_S75 >= (params_0.record_count_0))
     {
-        _S69 = true;
+        _S76 = true;
     }
     else
     {
-        var _S70 : bool = record_live_0(_S68);
-        _S69 = !_S70;
+        var _S77 : bool = record_live_0(_S75);
+        _S76 = !_S77;
     }
-    if(_S69)
+    if(_S76)
     {
         return;
     }
-    var r_3 : Record_std430_0 = records_0[_S68];
-    if((records_0[_S68].ids_0.w) == u32(0))
+    var r_4 : Record_std430_0 = records_0[_S75];
+    if((records_0[_S75].ids_0.w) == u32(0))
     {
         return;
     }
     var n_2 : u32 = params_0.chunk_count_0;
-    var _S71 : u32 = r_3.ids_0.x;
-    var at_0 : u32 = atomicAdd(&(counts_0[params_0.chunk_count_0 + _S71]), u32(1));
-    sort_0[u32(2) * n_2 + u32(1) + sort_0[_S71] + at_0] = _S68;
+    var _S78 : u32 = r_4.ids_0.x;
+    var at_0 : u32 = atomicAdd(&(counts_0[params_0.chunk_count_0 + _S78]), u32(1));
+    sort_0[u32(2) * n_2 + u32(1) + sort_0[_S78] + at_0] = _S75;
     return;
 }
 
 fn record_before_0( a_1 : u32,  b_3 : u32) -> bool
 {
-    var _S72 : vec4<u32> = records_0[a_1].key_0;
-    var _S73 : vec4<u32> = records_0[b_3].key_0;
+    var _S79 : vec4<u32> = records_0[a_1].key_0;
+    var _S80 : vec4<u32> = records_0[b_3].key_0;
     var q_1 : u32 = u32(0);
     loop
     {
@@ -956,11 +1062,11 @@ fn record_before_0( a_1 : u32,  b_3 : u32) -> bool
         {
             break;
         }
-        var _S74 : u32 = q_1;
-        var _S75 : u32 = q_1;
-        if((_S72[q_1]) != (_S73[q_1]))
+        var _S81 : u32 = q_1;
+        var _S82 : u32 = q_1;
+        if((_S79[q_1]) != (_S80[q_1]))
         {
-            return (_S72[_S74]) < (_S73[_S75]);
+            return (_S79[_S81]) < (_S80[_S82]);
         }
         q_1 = q_1 + u32(1);
     }
@@ -969,11 +1075,11 @@ fn record_before_0( a_1 : u32,  b_3 : u32) -> bool
 
 @compute
 @workgroup_size(64, 1, 1)
-fn ingest_merge(@builtin(global_invocation_id) id_10 : vec3<u32>)
+fn ingest_merge(@builtin(global_invocation_id) id_11 : vec3<u32>)
 {
     var b_4 : u32;
     var m_0 : u32;
-    var k_2 : u32 = id_10.x;
+    var k_2 : u32 = id_11.x;
     var n_3 : u32 = params_0.chunk_count_0;
     if(k_2 >= (params_0.chunk_count_0))
     {
@@ -983,14 +1089,14 @@ fn ingest_merge(@builtin(global_invocation_id) id_10 : vec3<u32>)
     var end_0 : u32 = sort_0[k_2 + u32(1)];
     if(sort_0[k_2] == sort_0[k_2 + u32(1)])
     {
-        var _S76 : u32 = n_3 + u32(1) + k_2;
-        if(sort_0[_S76] != u32(0))
+        var _S83 : u32 = n_3 + u32(1) + k_2;
+        if(sort_0[_S83] != u32(0))
         {
-            sort_0[_S76] = u32(0);
+            sort_0[_S83] = u32(0);
         }
         return;
     }
-    var _S77 : u32 = u32(2) * n_3 + u32(1);
+    var _S84 : u32 = u32(2) * n_3 + u32(1);
     var a_2 : u32 = begin_0 + u32(1);
     loop
     {
@@ -1001,31 +1107,31 @@ fn ingest_merge(@builtin(global_invocation_id) id_10 : vec3<u32>)
         {
             break;
         }
-        var v_4 : u32 = sort_0[_S77 + a_2];
+        var v_4 : u32 = sort_0[_S84 + a_2];
         b_4 = a_2;
         loop
         {
-            var _S78 : bool;
+            var _S85 : bool;
             if(b_4 > begin_0)
             {
-                _S78 = record_before_0(v_4, sort_0[_S77 + b_4 - u32(1)]);
+                _S85 = record_before_0(v_4, sort_0[_S84 + b_4 - u32(1)]);
             }
             else
             {
-                _S78 = false;
+                _S85 = false;
             }
-            if(_S78)
+            if(_S85)
             {
             }
             else
             {
                 break;
             }
-            var _S79 : u32 = _S77 + b_4;
-            sort_0[_S79] = sort_0[_S79 - u32(1)];
+            var _S86 : u32 = _S84 + b_4;
+            sort_0[_S86] = sort_0[_S86 - u32(1)];
             b_4 = b_4 - u32(1);
         }
-        sort_0[_S77 + b_4] = v_4;
+        sort_0[_S84 + b_4] = v_4;
         a_2 = a_2 + u32(1);
     }
     a_2 = begin_0;
@@ -1039,7 +1145,7 @@ fn ingest_merge(@builtin(global_invocation_id) id_10 : vec3<u32>)
         {
             break;
         }
-        var r_4 : Record_std430_0 = records_0[sort_0[_S77 + a_2]];
+        var r_5 : Record_std430_0 = records_0[sort_0[_S84 + a_2]];
         var q_2 : u32 = u32(0);
         loop
         {
@@ -1051,7 +1157,7 @@ fn ingest_merge(@builtin(global_invocation_id) id_10 : vec3<u32>)
                 m_0 = u32(4294967295);
                 break;
             }
-            if((manifolds_0[begin_0 + q_2].ids_0.y) == (r_4.ids_0.y))
+            if((manifolds_0[begin_0 + q_2].ids_0.y) == (r_5.ids_0.y))
             {
                 m_0 = q_2;
                 break;
@@ -1060,39 +1166,39 @@ fn ingest_merge(@builtin(global_invocation_id) id_10 : vec3<u32>)
         }
         if(m_0 == u32(4294967295))
         {
-            manifolds_0[begin_0 + b_4] = r_4;
+            manifolds_0[begin_0 + b_4] = r_5;
             b_4 = b_4 + u32(1);
             a_2 = a_2 + u32(1);
             continue;
         }
-        var _S80 : u32 = begin_0 + m_0;
+        var _S87 : u32 = begin_0 + m_0;
         var acc_0 : Record_0;
-        acc_0.ids_0 = manifolds_0[_S80].ids_0;
-        acc_0.point_0 = manifolds_0[_S80].point_0;
-        acc_0.impulse_0 = manifolds_0[_S80].impulse_0;
-        acc_0.other_0 = manifolds_0[_S80].other_0;
-        acc_0.key_0 = manifolds_0[_S80].key_0;
+        acc_0.ids_0 = manifolds_0[_S87].ids_0;
+        acc_0.point_0 = manifolds_0[_S87].point_0;
+        acc_0.impulse_0 = manifolds_0[_S87].impulse_0;
+        acc_0.other_0 = manifolds_0[_S87].other_0;
+        acc_0.key_0 = manifolds_0[_S87].key_0;
         var w0_0 : f32 = acc_0.point_0.w;
-        var w_0 : f32 = r_4.point_0.w;
+        var w_0 : f32 = r_5.point_0.w;
         var total_1 : f32 = w0_0 + w_0;
         if(total_1 > 0.0f)
         {
-            var _S81 : vec3<f32> = (acc_0.point_0.xyz * vec3<f32>(w0_0) + r_4.point_0.xyz * vec3<f32>(w_0)) / vec3<f32>(total_1);
-            acc_0.point_0.x = _S81.x;
-            acc_0.point_0.y = _S81.y;
-            acc_0.point_0.z = _S81.z;
-            acc_0.impulse_0[i32(3)] = (acc_0.impulse_0.w * w0_0 + r_4.impulse_0.w * w_0) / total_1;
+            var _S88 : vec3<f32> = (acc_0.point_0.xyz * vec3<f32>(w0_0) + r_5.point_0.xyz * vec3<f32>(w_0)) / vec3<f32>(total_1);
+            acc_0.point_0.x = _S88.x;
+            acc_0.point_0.y = _S88.y;
+            acc_0.point_0.z = _S88.z;
+            acc_0.impulse_0[i32(3)] = (acc_0.impulse_0.w * w0_0 + r_5.impulse_0.w * w_0) / total_1;
         }
-        var _S82 : vec3<f32> = acc_0.impulse_0.xyz + r_4.impulse_0.xyz;
-        acc_0.impulse_0.x = _S82.x;
-        acc_0.impulse_0.y = _S82.y;
-        acc_0.impulse_0.z = _S82.z;
+        var _S89 : vec3<f32> = acc_0.impulse_0.xyz + r_5.impulse_0.xyz;
+        acc_0.impulse_0.x = _S89.x;
+        acc_0.impulse_0.y = _S89.y;
+        acc_0.impulse_0.z = _S89.z;
         acc_0.point_0[i32(3)] = total_1;
-        manifolds_0[_S80].ids_0 = acc_0.ids_0;
-        manifolds_0[_S80].point_0 = acc_0.point_0;
-        manifolds_0[_S80].impulse_0 = acc_0.impulse_0;
-        manifolds_0[_S80].other_0 = acc_0.other_0;
-        manifolds_0[_S80].key_0 = acc_0.key_0;
+        manifolds_0[_S87].ids_0 = acc_0.ids_0;
+        manifolds_0[_S87].point_0 = acc_0.point_0;
+        manifolds_0[_S87].impulse_0 = acc_0.impulse_0;
+        manifolds_0[_S87].other_0 = acc_0.other_0;
+        manifolds_0[_S87].key_0 = acc_0.key_0;
         a_2 = a_2 + u32(1);
     }
     sort_0[n_3 + u32(1) + k_2] = b_4;
@@ -1105,55 +1211,55 @@ var<workgroup> g_merge_k_0 : array<u32, i32(64)>;
 
 var<workgroup> g_merge_next_0 : u32;
 
-fn merge_record_0( acc_1 : ptr<function, Record_std430_0>,  r_5 : ptr<function, Record_std430_0>) -> Record_0
+fn merge_record_0( acc_1 : ptr<function, Record_std430_0>,  r_6 : ptr<function, Record_std430_0>) -> Record_0
 {
-    var _S83 : Record_0;
-    _S83.ids_0 = (*acc_1).ids_0;
-    _S83.point_0 = (*acc_1).point_0;
-    _S83.impulse_0 = (*acc_1).impulse_0;
-    _S83.other_0 = (*acc_1).other_0;
-    _S83.key_0 = (*acc_1).key_0;
-    var w0_1 : f32 = _S83.point_0.w;
-    var _S84 : vec4<f32> = (*r_5).point_0;
-    var w_1 : f32 = (*r_5).point_0.w;
+    var _S90 : Record_0;
+    _S90.ids_0 = (*acc_1).ids_0;
+    _S90.point_0 = (*acc_1).point_0;
+    _S90.impulse_0 = (*acc_1).impulse_0;
+    _S90.other_0 = (*acc_1).other_0;
+    _S90.key_0 = (*acc_1).key_0;
+    var w0_1 : f32 = _S90.point_0.w;
+    var _S91 : vec4<f32> = (*r_6).point_0;
+    var w_1 : f32 = (*r_6).point_0.w;
     var total_2 : f32 = w0_1 + w_1;
     if(total_2 > 0.0f)
     {
-        var _S85 : vec3<f32> = (_S83.point_0.xyz * vec3<f32>(w0_1) + _S84.xyz * vec3<f32>(w_1)) / vec3<f32>(total_2);
-        _S83.point_0.x = _S85.x;
-        _S83.point_0.y = _S85.y;
-        _S83.point_0.z = _S85.z;
-        _S83.impulse_0[i32(3)] = (_S83.impulse_0.w * w0_1 + (*r_5).impulse_0.w * w_1) / total_2;
+        var _S92 : vec3<f32> = (_S90.point_0.xyz * vec3<f32>(w0_1) + _S91.xyz * vec3<f32>(w_1)) / vec3<f32>(total_2);
+        _S90.point_0.x = _S92.x;
+        _S90.point_0.y = _S92.y;
+        _S90.point_0.z = _S92.z;
+        _S90.impulse_0[i32(3)] = (_S90.impulse_0.w * w0_1 + (*r_6).impulse_0.w * w_1) / total_2;
     }
-    var _S86 : vec3<f32> = _S83.impulse_0.xyz + (*r_5).impulse_0.xyz;
-    _S83.impulse_0.x = _S86.x;
-    _S83.impulse_0.y = _S86.y;
-    _S83.impulse_0.z = _S86.z;
-    _S83.point_0[i32(3)] = total_2;
-    return _S83;
+    var _S93 : vec3<f32> = _S90.impulse_0.xyz + (*r_6).impulse_0.xyz;
+    _S90.impulse_0.x = _S93.x;
+    _S90.impulse_0.y = _S93.y;
+    _S90.impulse_0.z = _S93.z;
+    _S90.point_0[i32(3)] = total_2;
+    return _S90;
 }
 
-fn merge_record_1( acc_2 : Record_0,  r_6 : ptr<function, Record_std430_0>) -> Record_0
+fn merge_record_1( acc_2 : Record_0,  r_7 : ptr<function, Record_std430_0>) -> Record_0
 {
-    var _S87 : Record_0 = acc_2;
-    var w0_2 : f32 = _S87.point_0.w;
-    var _S88 : vec4<f32> = (*r_6).point_0;
-    var w_2 : f32 = (*r_6).point_0.w;
+    var _S94 : Record_0 = acc_2;
+    var w0_2 : f32 = _S94.point_0.w;
+    var _S95 : vec4<f32> = (*r_7).point_0;
+    var w_2 : f32 = (*r_7).point_0.w;
     var total_3 : f32 = w0_2 + w_2;
     if(total_3 > 0.0f)
     {
-        var _S89 : vec3<f32> = (_S87.point_0.xyz * vec3<f32>(w0_2) + _S88.xyz * vec3<f32>(w_2)) / vec3<f32>(total_3);
-        _S87.point_0.x = _S89.x;
-        _S87.point_0.y = _S89.y;
-        _S87.point_0.z = _S89.z;
-        _S87.impulse_0[i32(3)] = (_S87.impulse_0.w * w0_2 + (*r_6).impulse_0.w * w_2) / total_3;
+        var _S96 : vec3<f32> = (_S94.point_0.xyz * vec3<f32>(w0_2) + _S95.xyz * vec3<f32>(w_2)) / vec3<f32>(total_3);
+        _S94.point_0.x = _S96.x;
+        _S94.point_0.y = _S96.y;
+        _S94.point_0.z = _S96.z;
+        _S94.impulse_0[i32(3)] = (_S94.impulse_0.w * w0_2 + (*r_7).impulse_0.w * w_2) / total_3;
     }
-    var _S90 : vec3<f32> = _S87.impulse_0.xyz + (*r_6).impulse_0.xyz;
-    _S87.impulse_0.x = _S90.x;
-    _S87.impulse_0.y = _S90.y;
-    _S87.impulse_0.z = _S90.z;
-    _S87.point_0[i32(3)] = total_3;
-    return _S87;
+    var _S97 : vec3<f32> = _S94.impulse_0.xyz + (*r_7).impulse_0.xyz;
+    _S94.impulse_0.x = _S97.x;
+    _S94.impulse_0.y = _S97.y;
+    _S94.impulse_0.z = _S97.z;
+    _S94.point_0[i32(3)] = total_3;
+    return _S94;
 }
 
 fn merge_serial_0( k_3 : u32,  begin_1 : u32,  end_1 : u32)
@@ -1161,7 +1267,7 @@ fn merge_serial_0( k_3 : u32,  begin_1 : u32,  end_1 : u32)
     var b_5 : u32;
     var m_1 : u32;
     var n_4 : u32 = params_0.chunk_count_0;
-    var _S91 : u32 = u32(2) * params_0.chunk_count_0 + u32(1);
+    var _S98 : u32 = u32(2) * params_0.chunk_count_0 + u32(1);
     var a_3 : u32 = begin_1 + u32(1);
     loop
     {
@@ -1172,31 +1278,31 @@ fn merge_serial_0( k_3 : u32,  begin_1 : u32,  end_1 : u32)
         {
             break;
         }
-        var v_5 : u32 = sort_0[_S91 + a_3];
+        var v_5 : u32 = sort_0[_S98 + a_3];
         b_5 = a_3;
         loop
         {
-            var _S92 : bool;
+            var _S99 : bool;
             if(b_5 > begin_1)
             {
-                _S92 = record_before_0(v_5, sort_0[_S91 + b_5 - u32(1)]);
+                _S99 = record_before_0(v_5, sort_0[_S98 + b_5 - u32(1)]);
             }
             else
             {
-                _S92 = false;
+                _S99 = false;
             }
-            if(_S92)
+            if(_S99)
             {
             }
             else
             {
                 break;
             }
-            var _S93 : u32 = _S91 + b_5;
-            sort_0[_S93] = sort_0[_S93 - u32(1)];
+            var _S100 : u32 = _S98 + b_5;
+            sort_0[_S100] = sort_0[_S100 - u32(1)];
             b_5 = b_5 - u32(1);
         }
-        sort_0[_S91 + b_5] = v_5;
+        sort_0[_S98 + b_5] = v_5;
         a_3 = a_3 + u32(1);
     }
     a_3 = begin_1;
@@ -1210,7 +1316,7 @@ fn merge_serial_0( k_3 : u32,  begin_1 : u32,  end_1 : u32)
         {
             break;
         }
-        var _S94 : Record_std430_0 = records_0[sort_0[_S91 + a_3]];
+        var _S101 : Record_std430_0 = records_0[sort_0[_S98 + a_3]];
         var q_3 : u32 = u32(0);
         loop
         {
@@ -1222,7 +1328,7 @@ fn merge_serial_0( k_3 : u32,  begin_1 : u32,  end_1 : u32)
                 m_1 = u32(4294967295);
                 break;
             }
-            if((manifolds_0[begin_1 + q_3].ids_0.y) == (_S94.ids_0.y))
+            if((manifolds_0[begin_1 + q_3].ids_0.y) == (_S101.ids_0.y))
             {
                 m_1 = q_3;
                 break;
@@ -1231,19 +1337,19 @@ fn merge_serial_0( k_3 : u32,  begin_1 : u32,  end_1 : u32)
         }
         if(m_1 == u32(4294967295))
         {
-            manifolds_0[begin_1 + b_5] = _S94;
+            manifolds_0[begin_1 + b_5] = _S101;
             b_5 = b_5 + u32(1);
             a_3 = a_3 + u32(1);
             continue;
         }
-        var _S95 : u32 = begin_1 + m_1;
-        var _S96 : Record_std430_0 = manifolds_0[_S95];
-        var _S97 : Record_0 = merge_record_0(&(_S96), &(_S94));
-        manifolds_0[_S95].ids_0 = _S97.ids_0;
-        manifolds_0[_S95].point_0 = _S97.point_0;
-        manifolds_0[_S95].impulse_0 = _S97.impulse_0;
-        manifolds_0[_S95].other_0 = _S97.other_0;
-        manifolds_0[_S95].key_0 = _S97.key_0;
+        var _S102 : u32 = begin_1 + m_1;
+        var _S103 : Record_std430_0 = manifolds_0[_S102];
+        var _S104 : Record_0 = merge_record_0(&(_S103), &(_S101));
+        manifolds_0[_S102].ids_0 = _S104.ids_0;
+        manifolds_0[_S102].point_0 = _S104.point_0;
+        manifolds_0[_S102].impulse_0 = _S104.impulse_0;
+        manifolds_0[_S102].other_0 = _S104.other_0;
+        manifolds_0[_S102].key_0 = _S104.key_0;
         a_3 = a_3 + u32(1);
     }
     sort_0[n_4 + u32(1) + k_3] = b_5;
@@ -1266,8 +1372,8 @@ fn merge_uniform_n_0( value_0 : u32,  tid_3 : u32) -> u32
     {
         g_merge_u_n_0 = value_0;
     }
-    var _S98 : u32 = (workgroupUniformLoad(&((g_merge_u_n_0))));
-    return _S98;
+    var _S105 : u32 = (workgroupUniformLoad(&((g_merge_u_n_0))));
+    return _S105;
 }
 
 var<workgroup> g_merge_u_total_0 : u32;
@@ -1278,8 +1384,8 @@ fn merge_uniform_total_0( value_1 : u32,  tid_4 : u32) -> u32
     {
         g_merge_u_total_0 = value_1;
     }
-    var _S99 : u32 = (workgroupUniformLoad(&((g_merge_u_total_0))));
-    return _S99;
+    var _S106 : u32 = (workgroupUniformLoad(&((g_merge_u_total_0))));
+    return _S106;
 }
 
 fn batch_owner_0( t_1 : u32,  batch_n_0 : u32) -> u32
@@ -1289,16 +1395,16 @@ fn batch_owner_0( t_1 : u32,  batch_n_0 : u32) -> u32
     var step_1 : u32 = u32(0);
     loop
     {
-        var _S100 : bool;
+        var _S107 : bool;
         if(step_1 < u32(8))
         {
-            _S100 = (hi_0 - lo_0) > u32(1);
+            _S107 = (hi_0 - lo_0) > u32(1);
         }
         else
         {
-            _S100 = false;
+            _S107 = false;
         }
-        if(_S100)
+        if(_S107)
         {
         }
         else
@@ -1327,8 +1433,8 @@ var<workgroup> g_tile_other_0 : array<u32, i32(320)>;
 
 fn tile_before_0( a_4 : u32,  b_6 : u32) -> bool
 {
-    var _S101 : vec4<u32> = g_tile_key_0[a_4];
-    var _S102 : vec4<u32> = g_tile_key_0[b_6];
+    var _S108 : vec4<u32> = g_tile_key_0[a_4];
+    var _S109 : vec4<u32> = g_tile_key_0[b_6];
     var q_4 : u32 = u32(0);
     loop
     {
@@ -1339,11 +1445,11 @@ fn tile_before_0( a_4 : u32,  b_6 : u32) -> bool
         {
             break;
         }
-        var _S103 : u32 = q_4;
-        var _S104 : u32 = q_4;
-        if((_S101[q_4]) != (_S102[q_4]))
+        var _S110 : u32 = q_4;
+        var _S111 : u32 = q_4;
+        if((_S108[q_4]) != (_S109[q_4]))
         {
-            return (_S101[_S103]) < (_S102[_S104]);
+            return (_S108[_S110]) < (_S109[_S111]);
         }
         q_4 = q_4 + u32(1);
     }
@@ -1362,9 +1468,9 @@ fn ingest_merge_tile(@builtin(local_invocation_id) thread_2 : vec3<u32>, @builti
     var q_6 : u32;
     var tid_5 : u32 = thread_2.x;
     var n_5 : u32 = params_0.chunk_count_0;
-    var _S105 : u32 = u32(2) * params_0.chunk_count_0 + u32(1);
-    var base_3 : u32 = group_1.x * u32(64);
-    var c_1 : u32 = base_3 + tid_5;
+    var _S112 : u32 = u32(2) * params_0.chunk_count_0 + u32(1);
+    var base_4 : u32 = group_1.x * u32(64);
+    var c_1 : u32 = base_4 + tid_5;
     var round_0 : u32;
     if(tid_5 < u32(64))
     {
@@ -1384,8 +1490,8 @@ fn ingest_merge_tile(@builtin(local_invocation_id) thread_2 : vec3<u32>, @builti
         }
         g_merge_k_0[tid_5] = round_0;
     }
-    var _S106 : bool = tid_5 == u32(0);
-    if(_S106)
+    var _S113 : bool = tid_5 == u32(0);
+    if(_S113)
     {
         g_merge_next_0 = u32(0);
     }
@@ -1405,8 +1511,8 @@ fn ingest_merge_tile(@builtin(local_invocation_id) thread_2 : vec3<u32>, @builti
         var place_0 : u32;
         var t_3 : u32;
         var m_2 : u32;
-        var _S107 : bool;
-        if(_S106)
+        var _S114 : bool;
+        if(_S113)
         {
             t_2 = g_merge_next_0;
             u_1 = u32(0);
@@ -1429,50 +1535,50 @@ fn ingest_merge_tile(@builtin(local_invocation_id) thread_2 : vec3<u32>, @builti
                 }
                 if(k_4 > u32(320))
                 {
-                    _S107 = u_1 == u32(0);
+                    _S114 = u_1 == u32(0);
                 }
                 else
                 {
-                    _S107 = false;
+                    _S114 = false;
                 }
-                if(_S107)
+                if(_S114)
                 {
-                    merge_serial_0(base_3 + t_2, g_merge_begin_0[t_2], g_merge_begin_0[t_2] + k_4);
+                    merge_serial_0(base_4 + t_2, g_merge_begin_0[t_2], g_merge_begin_0[t_2] + k_4);
                     t_3 = t_2 + u32(1);
                     break;
                 }
-                var _S108 : u32 = place_0 + k_4;
-                if(_S108 > u32(320))
+                var _S115 : u32 = place_0 + k_4;
+                if(_S115 > u32(320))
                 {
                     t_3 = t_2;
                     break;
                 }
                 g_batch_chunk_0[u_1] = t_2;
                 g_batch_start_0[u_1] = place_0;
-                var _S109 : u32 = u_1 + u32(1);
+                var _S116 : u32 = u_1 + u32(1);
                 t_2 = t_2 + u32(1);
-                u_1 = _S109;
-                place_0 = _S108;
+                u_1 = _S116;
+                place_0 = _S115;
             }
             g_merge_next_0 = t_3;
             if(t_3 >= u32(64))
             {
-                _S107 = u_1 == u32(0);
+                _S114 = u_1 == u32(0);
             }
             else
             {
-                _S107 = false;
+                _S114 = false;
             }
-            var _S110 : bool;
-            if(_S107)
+            var _S117 : bool;
+            if(_S114)
             {
-                _S110 = place_0 == u32(0);
+                _S117 = place_0 == u32(0);
             }
             else
             {
-                _S110 = false;
+                _S117 = false;
             }
-            if(_S110)
+            if(_S117)
             {
                 m_2 = u32(4294967295);
             }
@@ -1489,43 +1595,43 @@ fn ingest_merge_tile(@builtin(local_invocation_id) thread_2 : vec3<u32>, @builti
         {
             break;
         }
-        var _S111 : u32 = merge_uniform_total_0(g_batch_total_0, tid_5);
+        var _S118 : u32 = merge_uniform_total_0(g_batch_total_0, tid_5);
         t_2 = tid_5;
         loop
         {
-            if(t_2 < _S111)
+            if(t_2 < _S118)
             {
             }
             else
             {
                 break;
             }
-            var j_2 : u32 = batch_owner_0(t_2, batch_n_1);
-            g_tile_slot_0[t_2] = sort_0[_S105 + g_merge_begin_0[g_batch_chunk_0[j_2]] + t_2 - g_batch_start_0[j_2]];
-            g_tile_key_0[t_2] = records_0[sort_0[_S105 + g_merge_begin_0[g_batch_chunk_0[j_2]] + t_2 - g_batch_start_0[j_2]]].key_0;
-            g_tile_other_0[t_2] = records_0[sort_0[_S105 + g_merge_begin_0[g_batch_chunk_0[j_2]] + t_2 - g_batch_start_0[j_2]]].ids_0.y;
+            var j_3 : u32 = batch_owner_0(t_2, batch_n_1);
+            g_tile_slot_0[t_2] = sort_0[_S112 + g_merge_begin_0[g_batch_chunk_0[j_3]] + t_2 - g_batch_start_0[j_3]];
+            g_tile_key_0[t_2] = records_0[sort_0[_S112 + g_merge_begin_0[g_batch_chunk_0[j_3]] + t_2 - g_batch_start_0[j_3]]].key_0;
+            g_tile_other_0[t_2] = records_0[sort_0[_S112 + g_merge_begin_0[g_batch_chunk_0[j_3]] + t_2 - g_batch_start_0[j_3]]].ids_0.y;
             t_2 = t_2 + u32(256);
         }
         workgroupBarrier();
         t_3 = tid_5;
         loop
         {
-            if(t_3 < _S111)
+            if(t_3 < _S118)
             {
             }
             else
             {
                 break;
             }
-            var j_3 : u32 = batch_owner_0(t_3, batch_n_1);
-            var own_0 : u32 = g_batch_chunk_0[j_3];
-            var s0_0 : u32 = g_batch_start_0[j_3];
-            var _S112 : u32 = g_merge_k_0[g_batch_chunk_0[j_3]];
-            u_1 = g_batch_start_0[j_3];
+            var j_4 : u32 = batch_owner_0(t_3, batch_n_1);
+            var own_0 : u32 = g_batch_chunk_0[j_4];
+            var s0_0 : u32 = g_batch_start_0[j_4];
+            var _S119 : u32 = g_merge_k_0[g_batch_chunk_0[j_4]];
+            u_1 = g_batch_start_0[j_4];
             place_0 = u32(0);
             loop
             {
-                if(u_1 < (s0_0 + _S112))
+                if(u_1 < (s0_0 + _S119))
                 {
                 }
                 else
@@ -1534,34 +1640,34 @@ fn ingest_merge_tile(@builtin(local_invocation_id) thread_2 : vec3<u32>, @builti
                 }
                 if(u_1 != t_3)
                 {
-                    _S107 = tile_before_0(u_1, t_3);
+                    _S114 = tile_before_0(u_1, t_3);
                 }
                 else
                 {
-                    _S107 = false;
+                    _S114 = false;
                 }
-                if(_S107)
+                if(_S114)
                 {
                     place_0 = place_0 + u32(1);
                 }
                 u_1 = u_1 + u32(1);
             }
             g_tile_perm_0[s0_0 + place_0] = t_3;
-            sort_0[_S105 + g_merge_begin_0[own_0] + place_0] = g_tile_slot_0[t_3];
+            sort_0[_S112 + g_merge_begin_0[own_0] + place_0] = g_tile_slot_0[t_3];
             t_3 = t_3 + u32(256);
         }
         workgroupBarrier();
         u_1 = tid_5;
         loop
         {
-            if(u_1 < _S111)
+            if(u_1 < _S118)
             {
             }
             else
             {
                 break;
             }
-            var _S113 : u32 = g_tile_other_0[g_tile_perm_0[u_1]];
+            var _S120 : u32 = g_tile_other_0[g_tile_perm_0[u_1]];
             q_5 = g_batch_start_0[batch_owner_0(u_1, batch_n_1)];
             loop
             {
@@ -1573,7 +1679,7 @@ fn ingest_merge_tile(@builtin(local_invocation_id) thread_2 : vec3<u32>, @builti
                     place_0 = u32(1);
                     break;
                 }
-                if((g_tile_other_0[g_tile_perm_0[q_5]]) == _S113)
+                if((g_tile_other_0[g_tile_perm_0[q_5]]) == _S120)
                 {
                     place_0 = u32(0);
                     break;
@@ -1587,7 +1693,7 @@ fn ingest_merge_tile(@builtin(local_invocation_id) thread_2 : vec3<u32>, @builti
         place_0 = tid_5;
         loop
         {
-            if(place_0 < _S111)
+            if(place_0 < _S118)
             {
             }
             else
@@ -1599,10 +1705,10 @@ fn ingest_merge_tile(@builtin(local_invocation_id) thread_2 : vec3<u32>, @builti
                 place_0 = place_0 + u32(256);
                 continue;
             }
-            var j_4 : u32 = batch_owner_0(place_0, batch_n_1);
-            var own_1 : u32 = g_batch_chunk_0[j_4];
-            var _S114 : u32 = g_batch_start_0[j_4] + g_merge_k_0[g_batch_chunk_0[j_4]];
-            q_5 = g_batch_start_0[j_4];
+            var j_5 : u32 = batch_owner_0(place_0, batch_n_1);
+            var own_1 : u32 = g_batch_chunk_0[j_5];
+            var _S121 : u32 = g_batch_start_0[j_5] + g_merge_k_0[g_batch_chunk_0[j_5]];
+            q_5 = g_batch_start_0[j_5];
             m_2 = u32(0);
             loop
             {
@@ -1617,18 +1723,18 @@ fn ingest_merge_tile(@builtin(local_invocation_id) thread_2 : vec3<u32>, @builti
                 q_5 = q_5 + u32(1);
                 m_2 = m_3;
             }
-            var _S115 : u32 = g_tile_other_0[g_tile_perm_0[place_0]];
-            var _S116 : u32 = place_0 + u32(1);
+            var _S122 : u32 = g_tile_other_0[g_tile_perm_0[place_0]];
+            var _S123 : u32 = place_0 + u32(1);
             var acc_3 : Record_0;
             acc_3.ids_0 = records_0[g_tile_slot_0[g_tile_perm_0[place_0]]].ids_0;
             acc_3.point_0 = records_0[g_tile_slot_0[g_tile_perm_0[place_0]]].point_0;
             acc_3.impulse_0 = records_0[g_tile_slot_0[g_tile_perm_0[place_0]]].impulse_0;
             acc_3.other_0 = records_0[g_tile_slot_0[g_tile_perm_0[place_0]]].other_0;
             acc_3.key_0 = records_0[g_tile_slot_0[g_tile_perm_0[place_0]]].key_0;
-            q_6 = _S116;
+            q_6 = _S123;
             loop
             {
-                if(q_6 < _S114)
+                if(q_6 < _S121)
                 {
                 }
                 else
@@ -1636,11 +1742,11 @@ fn ingest_merge_tile(@builtin(local_invocation_id) thread_2 : vec3<u32>, @builti
                     break;
                 }
                 var at_1 : u32 = g_tile_perm_0[q_6];
-                if((g_tile_other_0[g_tile_perm_0[q_6]]) == _S115)
+                if((g_tile_other_0[g_tile_perm_0[q_6]]) == _S122)
                 {
-                    var _S117 : Record_std430_0 = records_0[g_tile_slot_0[at_1]];
-                    var _S118 : Record_0 = merge_record_1(acc_3, &(_S117));
-                    acc_3 = _S118;
+                    var _S124 : Record_std430_0 = records_0[g_tile_slot_0[at_1]];
+                    var _S125 : Record_0 = merge_record_1(acc_3, &(_S124));
+                    acc_3 = _S125;
                 }
                 q_6 = q_6 + u32(1);
             }
@@ -1678,7 +1784,7 @@ fn ingest_merge_tile(@builtin(local_invocation_id) thread_2 : vec3<u32>, @builti
                 q_5 = q_5 + u32(1);
                 q_6 = count_0;
             }
-            sort_0[n_5 + u32(1) + base_3 + own_2] = q_6;
+            sort_0[n_5 + u32(1) + base_4 + own_2] = q_6;
             m_2 = m_2 + u32(256);
         }
         workgroupBarrier();
@@ -1689,24 +1795,24 @@ fn ingest_merge_tile(@builtin(local_invocation_id) thread_2 : vec3<u32>, @builti
 
 @compute
 @workgroup_size(64, 1, 1)
-fn ingest_any(@builtin(global_invocation_id) id_11 : vec3<u32>)
+fn ingest_any(@builtin(global_invocation_id) id_12 : vec3<u32>)
 {
-    var _S119 : u32 = id_11.x;
-    var _S120 : bool;
-    if(_S119 >= (params_0.record_count_0))
+    var _S126 : u32 = id_12.x;
+    var _S127 : bool;
+    if(_S126 >= (params_0.record_count_0))
     {
-        _S120 = true;
+        _S127 = true;
     }
     else
     {
-        var _S121 : bool = record_live_0(_S119);
-        _S120 = !_S121;
+        var _S128 : bool = record_live_0(_S126);
+        _S127 = !_S128;
     }
-    if(_S120)
+    if(_S127)
     {
         return;
     }
-    if((records_0[_S119].ids_0.w) != u32(0))
+    if((records_0[_S126].ids_0.w) != u32(0))
     {
         atomicStore(&(counts_0[u32(2) * params_0.chunk_count_0]), u32(1));
     }
@@ -1724,16 +1830,16 @@ fn gate_size_0( slot_1 : u32,  groups_0 : u32)
 
 @compute
 @workgroup_size(1, 1, 1)
-fn ingest_gate(@builtin(global_invocation_id) id_12 : vec3<u32>)
+fn ingest_gate(@builtin(global_invocation_id) id_13 : vec3<u32>)
 {
     var n_6 : u32 = params_0.chunk_count_0;
-    var _S122 : u32 = u32(2) * params_0.chunk_count_0;
-    var _S123 : u32 = atomicLoad(&(counts_0[_S122]));
-    var any_0 : bool = _S123 != u32(0);
-    atomicStore(&(counts_0[_S122]), u32(0));
+    var _S129 : u32 = u32(2) * params_0.chunk_count_0;
+    var _S130 : u32 = atomicLoad(&(counts_0[_S129]));
+    var any_0 : bool = _S130 != u32(0);
+    atomicStore(&(counts_0[_S129]), u32(0));
     var state_0 : u32 = u32(3) * (params_0.gate_0 + u32(7));
-    var _S124 : u32 = state_0 + u32(1);
-    var streak_0 : u32 = gate_1[_S124];
+    var _S131 : u32 = state_0 + u32(1);
+    var streak_0 : u32 = gate_1[_S131];
     var zero_0 : bool;
     if(gate_1[state_0] != u32(0))
     {
@@ -1752,26 +1858,26 @@ fn ingest_gate(@builtin(global_invocation_id) id_12 : vec3<u32>)
     {
         skip_0 = false;
     }
-    var _S125 : u32;
+    var _S132 : u32;
     if(zero_0)
     {
-        _S125 = min(streak_0 + u32(1), u32(2));
+        _S132 = min(streak_0 + u32(1), u32(2));
     }
     else
     {
-        _S125 = u32(0);
+        _S132 = u32(0);
     }
-    gate_1[_S124] = _S125;
-    var _S126 : i32;
+    gate_1[_S131] = _S132;
+    var _S133 : i32;
     if(skip_0)
     {
-        _S126 = i32(1);
+        _S133 = i32(1);
     }
     else
     {
-        _S126 = i32(0);
+        _S133 = i32(0);
     }
-    gate_1[state_0 + u32(2)] = u32(_S126);
+    gate_1[state_0 + u32(2)] = u32(_S133);
     if(skip_0)
     {
         gate_1[u32(3) * params_0.gate_0] = u32(0);
@@ -1779,50 +1885,50 @@ fn ingest_gate(@builtin(global_invocation_id) id_12 : vec3<u32>)
     }
     if(skip_0)
     {
-        _S125 = u32(0);
+        _S132 = u32(0);
     }
     else
     {
-        _S125 = (_S122 + u32(63)) / u32(64);
+        _S132 = (_S129 + u32(63)) / u32(64);
     }
-    gate_size_0(u32(2), _S125);
+    gate_size_0(u32(2), _S132);
     var live_records_2 : u32 = row_counts_0[i32(515)];
     if(skip_0)
     {
-        _S125 = u32(0);
+        _S132 = u32(0);
     }
     else
     {
-        _S125 = (live_records_2 + u32(63)) / u32(64);
+        _S132 = (live_records_2 + u32(63)) / u32(64);
     }
-    gate_size_0(u32(3), _S125);
+    gate_size_0(u32(3), _S132);
     if(skip_0)
     {
-        _S125 = u32(0);
+        _S132 = u32(0);
     }
     else
     {
-        _S125 = (n_6 + u32(1023)) / u32(1024);
+        _S132 = (n_6 + u32(1023)) / u32(1024);
     }
-    gate_size_0(u32(4), _S125);
+    gate_size_0(u32(4), _S132);
     if(skip_0)
     {
-        _S126 = i32(0);
+        _S133 = i32(0);
     }
     else
     {
-        _S126 = i32(1);
+        _S133 = i32(1);
     }
-    gate_size_0(u32(5), u32(_S126));
+    gate_size_0(u32(5), u32(_S133));
     if(skip_0)
     {
-        _S125 = u32(0);
+        _S132 = u32(0);
     }
     else
     {
-        _S125 = (n_6 + u32(63)) / u32(64);
+        _S132 = (n_6 + u32(63)) / u32(64);
     }
-    gate_size_0(u32(6), _S125);
+    gate_size_0(u32(6), _S132);
     return;
 }
 

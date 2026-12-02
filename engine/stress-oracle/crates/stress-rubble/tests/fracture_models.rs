@@ -58,6 +58,7 @@ fn digest(gpu: &Gpu, w: &ThresholdWorld) -> u64 {
 /// same loads (the GPU's relieved ones) and holds: the bonds' forces agree to f32.
 #[test]
 fn load_path_matches_its_host_twin() {
+    let _serial = stress_gpu::gpu::serial();
     let gpu = Gpu::new().expect("GPU");
     let mut w = world(&gpu, cantilever_plate(8), Profile::LoadPath, 0.1, 1.0);
     let net = w.load_path_network();
@@ -98,6 +99,7 @@ fn load_path_matches_its_host_twin() {
 /// the moment it makes at the root.
 #[test]
 fn a_weight_at_the_tip_breaks_the_root() {
+    let _serial = stress_gpu::gpu::serial();
     let gpu = Gpu::new().expect("GPU");
     // The first frame bonds broke, and whether they were all at the root; the digest.
     let run = |profile: Profile| -> (Option<(usize, bool)>, u64) {
@@ -139,6 +141,7 @@ fn a_weight_at_the_tip_breaks_the_root() {
 /// The house-1story pack standing for 10 s under the load path keeps every bond.
 #[test]
 fn an_idle_house_keeps_its_bonds() {
+    let _serial = stress_gpu::gpu::serial();
     let gpu = Gpu::new().expect("GPU");
     let mut scene = stress_rubble::scenes::house();
     scene.materials.entry("projectile".into()).or_insert_with(stress_ref::builders::elastic_steel);
@@ -222,6 +225,7 @@ fn host(scene: &Scene, mass: f64, speed: f64, r: &stress_gpu::fracture::StrikeRe
 /// along the path (two chunks, 0.2 m), the ballistic limit and the outcome.
 #[test]
 fn analytic_strike_matches_its_host_twin() {
+    let _serial = stress_gpu::gpu::serial();
     let gpu = Gpu::new().expect("GPU");
     let mass = steel_mass(R);
     for speed in [60.0, 150.0, 400.0] {
@@ -246,6 +250,7 @@ fn analytic_strike_matches_its_host_twin() {
 /// shot crossing more than a wall and its own diameter in a frame passes through it.
 #[test]
 fn holed_at_and_above_the_ballistic_limit_and_exit_speed_rises() {
+    let _serial = stress_gpu::gpu::serial();
     let gpu = Gpu::new().expect("GPU");
     let mass = steel_mass(R);
     let fine = || {
@@ -280,6 +285,7 @@ fn holed_at_and_above_the_ballistic_limit_and_exit_speed_rises() {
 /// (the same momentum, a 37.5th of the energy) does not.
 #[test]
 fn equal_momentum_only_the_fast_light_shot_holes_the_wall() {
+    let _serial = stress_gpu::gpu::serial();
     let gpu = Gpu::new().expect("GPU");
     let light = steel_mass(R);
     let fast = strike(&gpu, shot_wall(2, true), Profile::ImpactLocal, light, 300.0, 0).expect("a strike");
@@ -320,6 +326,7 @@ fn structural(gpu: &Gpu, response: Option<ImpactResponse>, mass: f64, speed: f64
 /// wall standing either way; the structure's frequency is the cantilever's.
 #[test]
 fn a_heavy_slow_shot_breaks_the_wall_through_its_structure() {
+    let _serial = stress_gpu::gpu::serial();
     let gpu = Gpu::new().expect("GPU");
     let light = steel_mass(R);
     let dynamic = Some(ImpactResponse::default());
@@ -359,6 +366,7 @@ fn scene_concrete() -> (f64, f64) {
 /// outcome for a thicker wall); every wall's thickness is its chunk layers'.
 #[test]
 fn thicker_walls_go_from_perforation_to_spall_to_crater() {
+    let _serial = stress_gpu::gpu::serial();
     let gpu = Gpu::new().expect("GPU");
     let mass = steel_mass(R);
     let rank = |o: &str| match o {
@@ -386,6 +394,7 @@ fn thicker_walls_go_from_perforation_to_spall_to_crater() {
 /// repeats bit for bit.
 #[test]
 fn the_outcome_is_the_same_at_any_frame_rate_and_repeats() {
+    let _serial = stress_gpu::gpu::serial();
     let gpu = Gpu::new().expect("GPU");
     let mass = steel_mass(R);
     for speed in [100.0, 250.0] {
@@ -418,6 +427,7 @@ fn momentum_y(gpu: &Gpu, w: &ThresholdWorld) -> f64 {
 /// through a perforation (the shot, its plug, the wall and every piece).
 #[test]
 fn a_strike_keeps_momentum_and_a_slow_shot_does_not_pass() {
+    let _serial = stress_gpu::gpu::serial();
     let gpu = Gpu::new().expect("GPU");
     let mass = steel_mass(R);
     let s = strike(&gpu, shot_wall(2, true), Profile::ImpactLocal, mass, 100.0, 30).expect("a strike");
@@ -446,6 +456,7 @@ fn a_strike_keeps_momentum_and_a_slow_shot_does_not_pass() {
 /// first, then the second with the speed the first left it, so it does not hole both.
 #[test]
 fn a_wall_row_is_struck_one_wall_at_a_time() {
+    let _serial = stress_gpu::gpu::serial();
     let gpu = Gpu::new().expect("GPU");
     let mass = steel_mass(R);
     let scene = stress_rubble::scenes::shot_row(2, 2, true);

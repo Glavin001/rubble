@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the WebGPU demos into one static site: the demo scenes (demo.html), the vehicle
-# demo (vehicle.html), soft-body vehicles (softbody.html: the soft AVBD solver), the crash lab (crash-lab.html: the explicit 2 kHz solver), heightfield terrain (terrain.html), the meteor impact (impact.html), the meteor run (showcase.html), Broadside (broadside.html), the timber yard (timber.html), the large-maps city (city.html), the motion demo (motion.html:
+# demo (vehicle.html), soft-body vehicles (softbody.html: the soft AVBD solver), the crash lab (crash-lab.html: the explicit 2 kHz solver), heightfield terrain (terrain.html), the meteor impact (impact.html), the meteor run (showcase.html), Broadside (broadside.html), the timber yard (timber.html), the large-maps city (city.html), vehicles driven into breakable structures (destruction/), the motion demo (motion.html:
 # CCD, characters, bullets), the fracture lab (fracture/), the generated vehicle models viewer (models/), the live vehicle designer (vehicle-designer.html), Rubble's generated sedan
 # (__mods/<design>_new for every registered vehicle design, made by running its generator) and a landing page (index.html).
 # The one command Vercel, CI and local builds use. Runs on Linux and macOS; no GPU needed.
@@ -207,7 +207,7 @@ if part stress; then
     --out-dir ../engine-webgpu/generated/fracture-wasm --no-typescript
 fi
 if part world; then
-  step "World wasm (engine-world-wasm: the pages' physics host, the fracture lab's scenes, Broadside)"
+  step "World wasm (engine-world-wasm: the pages' physics host, the fracture lab's scenes, Broadside, the destruction page)"
   # the vehicle generator (engine-vehiclegen) for the vehicle designer page
   wasm-pack build crates/engine-vehiclegen-wasm "${WASM_PACK_PROFILE[@]}" --target web \
     --out-dir ../engine-webgpu/generated/vehiclegen-wasm --no-typescript
@@ -367,6 +367,7 @@ cp "$WEB"/index.html "$WEB"/play.html "$WEB"/demo.html "$WEB"/vehicle.html "$WEB
 cp "$WEB"/*.mjs "$OUT"/
 cp -R "$WEB"/generated "$OUT"/generated
 cp -R "$WEB"/fracture "$OUT"/fracture
+cp -R "$WEB"/destruction "$OUT"/destruction
 # the vehicle lab's scripted scenarios (vehicle-lab.html?script=<name>)
 cp -R "$WEB"/vehicle-lab-scripts "$OUT"/vehicle-lab-scripts
 # the vehicle-gen model viewer, with the generated vehicles' .glb files and thumbnails

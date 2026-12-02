@@ -520,6 +520,119 @@ fn a_strike_never_pays_more_than_the_shots_kinetic_energy() {
 }
 
 #[test]
+fn a_body_of_several_shots_pays_once_for_all_its_strikes() {
+    // A vehicle registers a shot per part (`body_set_projectile`): here one 4.8 t body with
+    // a sphere 1.5 m either side of the costly free wall's middle (as above), the wall cut down
+    // its middle first, so each sphere strikes its own half (its own body) in one frame.
+    // The body pays for both strikes from its one kinetic energy (its first shot books
+    // and pays for all of them, the halves in slot order): they book exactly it between
+    // them, not once each, and it stops.
+    let mut json = free_wall_json();
+    for m in json["defaults"]["solver"]["materials"]
+        .as_array_mut()
+        .unwrap()
+    {
+        if let Some(c) = m.get_mut("crush") {
+            c["crushEnergy"] = 1.0e9.into();
+            c["crushViscosity"] = 20.0.into();
+        }
+    }
+    let asset = asset_of(&json);
+    // The free wall (no footing to hold its halves together), weightless.
+    let mut w = world_for(&asset, 256, false, false);
+    let id = place(
+        &mut w,
+        &asset,
+        Some(Crush {
+            mass: CrushMass::Remove,
+            ..Crush::default()
+        }),
+    )
+    .unwrap();
+    // The bonds across the wall's middle (stress frame: its width is along y).
+    let scene = asset
+        .stress
+        .as_ref()
+        .unwrap()
+        .threshold_scene(1.0, 1.0 / 60.0)
+        .unwrap();
+    let centres = chunk_centres(&asset);
+    let mid = 0.5
+        * (centres.iter().map(|c| c.y).fold(f64::INFINITY, f64::min)
+            + centres.iter().map(|c| c.y).fold(f64::NEG_INFINITY, f64::max));
+    let mut pairs = Vec::new();
+    let mut base = 0;
+    for st in &scene.bodies {
+        for b in &st.bonds {
+            let (ya, yb) = (centres[base + b.a].y, centres[base + b.b].y);
+            if (ya - mid) * (yb - mid) < 0.0 {
+                pairs.push([base + b.a, base + b.b]);
+            }
+        }
+        base += st.chunks.len();
+    }
+    assert!(!pairs.is_empty());
+    assert_eq!(w.destructible_cut_bonds(id, &pairs).unwrap(), pairs.len());
+    w.step_sync().unwrap();
+    let (speed, mass, r) = (35.0f32, 4800.0f32, 0.45f32);
+    let body = w
+        .create_body(&BodyDef {
+            linear_velocity: [-speed, 0.0, 0.0],
+            ..BodyDef::dynamic([4.0, 1.8, -mid as f32])
+        })
+        .unwrap();
+    for z in [-1.5f32, 1.5] {
+        w.create_sphere_shape(
+            body,
+            &ShapeDef {
+                update_body_mass: false,
+                ..ShapeDef::default()
+            },
+            [0.0, 0.0, z],
+            r,
+        )
+        .unwrap();
+    }
+    let i = mass * 1.5 * 1.5;
+    w.body_set_mass_data(
+        body,
+        MassData {
+            mass,
+            center: [0.0; 3],
+            rotational_inertia: [[i, 0.0, 0.0], [0.0, i, 0.0], [0.0, 0.0, 0.4 * mass * r * r]],
+        },
+    )
+    .unwrap();
+    w.body_set_projectile(body, Some(Projectile::default()))
+        .unwrap();
+    let data = chunk_data(&asset);
+    let ke0 = 0.5 * mass as f64 * speed as f64 * speed as f64;
+    let mut before = w.destructible_crush_state(id).unwrap();
+    let mut struck = false;
+    for _ in 0..20 {
+        w.step_sync().unwrap();
+        let now = w.destructible_crush_state(id).unwrap();
+        let booked: f64 = (0..now.len())
+            .map(|k| (now[k].0 - before[k].0) as f64 * data[k].2 * data[k].0)
+            .sum();
+        if booked > 0.0 {
+            let v = Vec3::from(w.read_body_state(body).unwrap().linear_velocity);
+            eprintln!("strikes: booked {booked:.0} J of the body's {ke0:.0} J; it leaves at {v:?}");
+            assert!(
+                (booked - ke0).abs() < 2e-3 * ke0,
+                "booked {booked} J, the body had {ke0} J"
+            );
+            assert!(v.length() < 0.5, "the body paid all it had: {v:?}");
+            // (Later damage is the halves' contacts, not a strike: nobody pays for it.)
+            struck = true;
+            break;
+        }
+        before = now;
+    }
+    assert!(struck, "the body strikes the wall");
+}
+
+#[test]
 fn conserve_keeps_mass_and_momentum_of_a_free_wall() {
     // No gravity, no ground: the free wall and the ball conserve momentum until they meet,
     // and the crush (the ball's impulse to the struck wall, the split, the fragments at the

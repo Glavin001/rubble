@@ -30,6 +30,9 @@ mod city;
 mod compare;
 mod defs;
 mod demo;
+/// The destruction page's scenarios (`engine-webgpu/destruction/`).
+mod destruction;
+pub use destruction::*;
 mod explicit;
 mod explicit_world;
 mod frame;
