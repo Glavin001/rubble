@@ -176,6 +176,14 @@ GOAL = (
         # bit-exact as every row's): `BIT_EXACT=0 run.sh --make mountain20_late`.
         ("mountain20_late", 20, None, ["--cars", "20", "--terrain", "ledges", "--surface", "0"], 25.42,
          "20 cars on the ledges at t 25.4, a torn triangle 360 m long across the pile (surface off)"),
+        # The vehicle lab's own one-car mountain (the Chrome gate's lab1-lock scene: ledges,
+        # surface off, one generated sedan), made as mountain20_late is (BIT_EXACT=0, the page's
+        # trajectory): in the air at t 2, resting on the ledges with self hits every step at t 6
+        # (docs/measurements/wide-floor.md, "Where the switches act").
+        ("lab1_t2", 1, None, ["--cars", "1", "--terrain", "ledges", "--surface", "0"], 2.0,
+         "the lab's one car on the mountain's ledges, in the air (t 2, surface off)"),
+        ("lab1_t6", 1, None, ["--cars", "1", "--terrain", "ledges", "--surface", "0"], 6.0,
+         "the lab's one car resting on the ledges, self hits every step (t 6, surface off)"),
     ]
 )
 # Edge vehicle contact on (docs/contact-design.md; off by default, so not in the default
