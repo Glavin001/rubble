@@ -396,6 +396,9 @@ if (timeFrames) {
 }
 out.timing = stats(stepTimes.filter((x) => x.step >= Number(arg('--time-skip', 0))));
 out.stepsTimed = stepTimes.length;
+// Every step's GPU ms and its explicit_frame ms: two runs of lossless settings with
+// bit-exact results on are the same steps, so they pair step by step (compare.py).
+out.perStep = stepTimes.map((x) => [x.step, +x.ms.toFixed(3), +(x.seg.find(([k]) => k === 'explicit_frame')?.[1] ?? 0).toFixed(3)]);
 out.runConfig = runConfig();
 if (out.timing) console.log(stamp(), `GPU ms a step over the run: median ${out.timing.median}, p90 ${out.timing.p90}, p99 ${out.timing.p99}, max ${out.timing.max} (step ${out.timing.worstStep})`);
 // Fail loudly: kernels created after the first step (a first-load stall in a page), and
