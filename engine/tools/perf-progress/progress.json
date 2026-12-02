@@ -426,7 +426,7 @@
     "over target at worst: 32 cars on the mountain"
    ],
    [
-    "10 landed · 5 waiting",
+    "13 landed · 2 waiting",
     "changes on by default in the PRs · proven, waiting on checks"
    ]
   ],
@@ -496,6 +496,18 @@
       "contact rows 2–4 % on CUDA; a single car unchanged"
      ],
      [
+      "Kept self-collision pair list on every path (PR #176)",
+      "one car 41–52 % cheaper on CUDA; a weak Chrome run showed the ring 11 % slower: a proper A/B is running"
+     ],
+     [
+      "Levels in one pass (PR #176)",
+      "32-car pile another 4.7 % on CUDA; Chrome confirmation queued"
+     ],
+     [
+      "Lone cars on the solo kernel (PR #173)",
+      "2 cars apart 32 → 13 ms on CUDA; helps World pages with 2+ cars, not the lab"
+     ],
+     [
       "Kernels compiled before the first step (PR #176)",
       "no kernel is created mid-run; no peak moved, since none was a compile"
      ],
@@ -526,24 +538,12 @@
     "status": "finishing",
     "items": [
      [
-      "Kept self-collision pair list on every path",
-      "one car 42–55 % cheaper on CUDA (6.98 → 4.05 ms); Chrome not measured yet"
-     ],
-     [
-      "Levels in one pass",
-      "32-car pile another 4.7 % on CUDA"
-     ],
-     [
-      "Lone cars on the solo kernel (PR #173)",
-      "2 cars apart 32 → 13 ms on CUDA; helps World pages with 2+ cars, not the lab"
-     ],
-     [
-      "Surface-contact cull",
-      "1 car with surface contact −16 %; only matters with surface contact on"
-     ],
-     [
       "Sleep gate stops when nothing changes",
-      "at most 0.1 ms on the product path"
+      "at most 0.1 ms on the product path; one Chrome confirmation queued"
+     ],
+     [
+      "Car-against-car detection hoisted out of the substep loop",
+      "lossless: derby 20 −8.7 %, 20-car mountain −10.6 % on CUDA; build checks and suites in progress"
      ]
     ]
    },
@@ -554,6 +554,10 @@
      [
       "Ghost collision triangles (torn-off parts drag live triangles up to 459 m)",
       "fixed in the generator: longest edge 459 → 2.5 m. Needs +76 statements on 60 kernels' duplication limits (compile +0.2 %)"
+     ],
+     [
+      "Surface-contact cull",
+      "1 car with surface contact −16 %. Its new kernel module adds 1 to 37 fan-out limit lines"
      ]
     ]
    },
@@ -562,16 +566,16 @@
     "status": "running",
     "items": [
      [
-      "Honest numbers at the defaults: PR #176 against main, 3 runs a scene",
-      "queued in Chrome; replaces the \"switch turned on by hand\" figures above"
+      "Applying hits, toward its floor",
+      "the largest lossless item identified: 58.7 µs a substep per car on the 8-car pile against a ~22 µs floor; being split by measurement"
+     ],
+     [
+      "Honest numbers at the defaults: PR #176 against main",
+      "one Chrome round on the current head, two runs a scene"
      ],
      [
       "Generated sedan on the ring page",
       "it drives and breaks the wall in Chrome; GPU numbers queued"
-     ],
-     [
-      "Ring: does the plan lag behind an impact?",
-      "checking whether stale counters cause the ring's worst steps"
      ]
     ]
    },
@@ -579,10 +583,6 @@
     "title": "Tried and dropped: no gain, or it breaks a rule",
     "status": "closed",
     "items": [
-     [
-      "Car-against-car detection hoisted out of the substep loop",
-      "lossless, but 0–9 % against a 21–36 % bound; parked on its branch"
-     ],
      [
       "Overlapping independent dispatches of a substep",
       "measured with CUDA streams: 0.4–5 %. A substep is a chain of a few long dispatches, not a wide graph"
