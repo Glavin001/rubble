@@ -544,7 +544,7 @@ void fleetPost(uint tid)
         return;
     }
     if (tid >= gNext[flPrefixAt(1u, nv)]) return;
-    uint va = flFind(1u, tid);
+    uint va = flFindAt(flPrefixAt(1u, 0u), tid);
     uint triOff = gStatic[va * 4u + 1u].x;
     uint gt = triOff + gNext[vvTestedAt(triOff + tid - gNext[flPrefixAt(1u, va)])];
     vvThrottleEnd(gt);
@@ -594,7 +594,9 @@ uint flParity(uint v, uint s) { return (gNext[flVehAt(0u, v)] + s) & 1u; }
 // fleet-wide list (the vehicles without a part have the next one's start).
 // (Rows FK_ROW_RUN and FK_ROW_PAIRS: the kept candidates' own, fkRun and fkPrefix.)
 uint flRowAt(uint r, uint v) { return r == FK_ROW_RUN ? fkRun(v) : (r == FK_ROW_PAIRS ? fkPrefix(v) : (r == FK_ROW_ALLOC ? fkAlloc(v) : flPrefixAt(r, v))); }
-uint flFind(uint r, uint x)
+// (Every row is a run of words, flRowAt(r, v) == flRowAt(r, 0) + v: `row` is its first word,
+// so a caller that knows its row passes that row's own helper, not flRowAt's choice of four.)
+uint flFindAt(uint row, uint x)
 {
     uint lo = 0u;
     uint hi = gP.vehicles;
@@ -602,7 +604,7 @@ uint flFind(uint r, uint x)
     {
         if (hi - lo <= 1u) break;
         uint mid = (lo + hi) >> 1u;
-        if (gNext[flRowAt(r, mid)] <= x) lo = mid;
+        if (gNext[row + mid] <= x) lo = mid;
         else hi = mid;
     }
     return lo;
@@ -625,6 +627,7 @@ uint flCount(uint v, uint word)
 void flPrefix(uint r, uint word, uint lane)
 {
     uint nv = gP.vehicles;
+    uint row = flRowAt(r, 0u);
     sync();
     // (PERF2_FLEET_KEEP_PILE or PERF2_FLEET_HOIST, bits 22 and 26 of the word after beamOrder: the scan over the lanes for any
     // fleet, not lane 0's chain of loads; integer sums, the same prefix in either order.)
@@ -635,10 +638,10 @@ void flPrefix(uint r, uint word, uint lane)
             uint run = 0u;
             for (uint v = 0u, vStop = EB_END(365, v, nv, 1u); v < vStop; v++)
             {
-                gNext[flRowAt(r, v)] = run;
+                gNext[row + v] = run;
                 run += flCount(v, word);
             }
-            gNext[flRowAt(r, nv)] = run;
+            gNext[row + nv] = run;
         }
         sync();
         return;
@@ -672,14 +675,14 @@ void flPrefix(uint r, uint word, uint lane)
             gsBlk[q] = run;
             run += x;
         }
-        gNext[flRowAt(r, nv)] = run;
+        gNext[row + nv] = run;
     }
     sync();
     {
         uint run = gsPart[lane] + gsBlk[lane / block];
         for (uint v = v0, vStop = EB_END(368, v, v1, 1u); v < vStop; v++)
         {
-            gNext[flRowAt(r, v)] = run;
+            gNext[row + v] = run;
             run += flCount(v, word);
         }
     }

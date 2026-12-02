@@ -293,7 +293,7 @@ void fleetWideTests(uint g, uint lane, uint word)
             uint gt = tid / subs;
             if (test)
             {
-                uint va = flFind(1u, gt);
+                uint va = flFindAt(flPrefixAt(1u, 0u), gt);
                 uint triOff = gStatic[va * 4u + 1u].x;
                 gt = triOff + gNext[vvTestedAt(triOff + gt - gNext[flPrefixAt(1u, va)])];
             }
@@ -312,13 +312,13 @@ void fleetWideTests(uint g, uint lane, uint word)
             return;
         }
         uint q = tid / subs;
-        uint va = flFind(1u, q);
+        uint va = flFindAt(flPrefixAt(1u, 0u), q);
         flWalk(va, q - gNext[flPrefixAt(1u, va)], tid % subs, subs);
         return;
     }
     if (tid < gNext[flPrefixAt(2u, nv)])
     {
-        uint va = flFind(2u, tid);
+        uint va = flFindAt(flPrefixAt(2u, 0u), tid);
         flPairTest(va, tid - gNext[flPrefixAt(2u, va)]);
     }
     uint parts = gNext[flCtlNext(1u)];

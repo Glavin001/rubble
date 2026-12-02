@@ -87,7 +87,7 @@ void fkSortCand(uint tid)
 {
     uint nv = gP.vehicles;
     if (tid >= gNext[fkRun(nv)]) return;
-    uint va = flFind(FK_ROW_RUN, tid);
+    uint va = flFindAt(fkRun(0u), tid);
     uint e = tid - gNext[fkRun(va)];
     if (e < fkCands(va)) fkSortCandPile(va, e);
 }
@@ -465,7 +465,7 @@ void fkTest(uint tid)
 {
     uint nv = gP.vehicles;
     if (tid >= gNext[fkPrefix(nv)]) return;
-    uint va = flFind(FK_ROW_PAIRS, tid);
+    uint va = flFindAt(fkPrefix(0u), tid);
     uint at = fkSlotAt(fkBase(va) + tid - gNext[fkPrefix(va)]);
     fkPairTry(va, gNext[at], gNext[at + 1u]);
 }
@@ -708,7 +708,7 @@ void fleetFront(uint tid, uint word)
         if (mode == FK_BUILD && tid < gP.totalNodes && !hoist) gBeams[fkRef(tid)] = fkRefNow(tid, gStatic[gP.nodeInfoBase + tid].w);
         if (tid < gNext[flPrefixAt(4u, gP.vehicles)] && mode != FK_REUSE)
         {
-            uint vb = flFind(4u, tid);
+            uint vb = flFindAt(flPrefixAt(4u, 0u), tid);
             if (mode == FK_BUILD) fkPoint(vb, tid - gNext[flPrefixAt(4u, vb)], hoist);
             else if (flVehicleOn(vb)) flPoint(vb, tid - gNext[flPrefixAt(4u, vb)]);
         }
@@ -721,7 +721,7 @@ void fleetFront(uint tid, uint word)
         return;
     }
     if (tid >= gNext[flPrefixAt(0u, gP.vehicles)]) return;
-    uint va = flFind(0u, tid);
+    uint va = flFindAt(flPrefixAt(0u, 0u), tid);
     uint e = tid - flRun(va);
     if (e < flCands(va)) flSortCand(va, e);
 }
