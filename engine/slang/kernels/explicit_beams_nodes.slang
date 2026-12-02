@@ -295,55 +295,58 @@ float4 shapeNormal(uint kind, uint at, float3 x)
     return roundNormal(ssub3(x, p0.xyz), p0.w);
 }
 
-#ifndef EB_NO_SURFACE
-// explicit_guard.rs inside: the face normal (w 1) of the first box slot world point x is
-// inside (the node pass's test and normal, slot by slot); w 0: none.
-float4 boxInside(uint boxOff, uint boxCount, float3 x)
+// explicit_guard.rs guard (FLAG_STATIC_GUARD), in the node updates' own loop over the box
+// slots so that the shapes' test (shapeNormal, heavy) has one call site: pass 0 is the node pass's contact at
+// the start point x; passes 1 to 3 test the end point x + STEP·gv + shift and take out
+// the parts of gv and of shift that close on the first slot it is inside. This is one
+// pass's verdict after its slots: true, another pass follows. `hit`: the pass's slot
+// normal (w 0: inside none). A node inside a slot at the start is left alone.
+bool guardPass(uint it, float4 hit, inout float3 gv, inout float3 shift)
 {
-    for (uint b = 0u, bStop = EB_END(1030, b, boxCount, 1u); b < bStop; b++)
-    {
-        uint4 lo4 = gStatic[gP.boxBase + (boxOff + b) * 2u];
-        uint4 hi4 = gStatic[gP.boxBase + (boxOff + b) * 2u + 1u];
-        float3 lo = asfloat(lo4.xyz);
-        float3 hi = asfloat(hi4.xyz);
-        if (!(x.x > lo.x && x.x < hi.x && x.y > lo.y && x.y < hi.y && x.z > lo.z && x.z < hi.z)) continue;
-        float4 n = float4(0.0, 0.0, -1.0, 1.0);
-        if (lo4.w == 0u)
-        {
-            float d = x.z - lo.z;
-            if (hi.z - x.z < d) { d = hi.z - x.z; n.xyz = float3(0.0, 0.0, 1.0); }
-            if (x.x - lo.x < d) { d = x.x - lo.x; n.xyz = float3(-1.0, 0.0, 0.0); }
-            if (hi.x - x.x < d) { d = hi.x - x.x; n.xyz = float3(1.0, 0.0, 0.0); }
-            if (x.y - lo.y < d) { d = x.y - lo.y; n.xyz = float3(0.0, -1.0, 0.0); }
-            if (hi.y - x.y < d) { d = hi.y - x.y; n.xyz = float3(0.0, 1.0, 0.0); }
-        }
-        else
-            n = shapeNormal(lo4.w, gP.boxBase + hi4.w, x);
-        if (n.w != 0.0) return n;
-    }
-    return float4(0.0, 0.0, 0.0, 0.0);
+    if (it == 0u) return hit.w == 0.0;
+    if (hit.w == 0.0) return false;
+    float vn = sdot(gv, hit.xyz);
+    float dn = sdot(shift, hit.xyz);
+    if (!(vn < 0.0 || dn < 0.0)) return false;
+    if (vn < 0.0) gv = ssub3(gv, sscale(hit.xyz, vn));
+    if (dn < 0.0) shift = ssub3(shift, sscale(hit.xyz, dn));
+    return true;
 }
 
-// explicit_guard.rs guard (FLAG_STATIC_GUARD): a node at world point x, outside every box
-// slot, about to move by STEP·vel and its position step `shift`. While the end point is
-// inside a slot, the parts of vel and of shift that close on its face are taken out; at
-// most three faces. One call site of boxInside (pass 0 is the start point's test).
-void staticGuard(float3 x, uint boxOff, uint boxCount, inout float3 vel, inout float3 shift)
+#ifndef EB_NO_SURFACE
+// The guard for a move that is not the node pass's (the centred correction's,
+// explicit_guard.rs guard_step): a node at x about to move by STEP·vel.
+void staticGuard(float3 x, uint boxOff, uint boxCount, inout float3 vel)
 {
+    float3 none = float3(0.0, 0.0, 0.0);
     for (uint it = 0u, itStop = EB_END(1031, it, 4u, 1u); it < itStop; it++)
     {
-        float4 n = boxInside(boxOff, boxCount, it == 0u ? x : sadd3(sadd3(x, sscale(vel, STEP)), shift));
-        if (it == 0u)
+        float3 q = it == 0u ? x : sadd3(x, sscale(vel, STEP));
+        float4 hit = float4(0.0, 0.0, 0.0, 0.0);
+        for (uint b = 0u, bStop = EB_END(1030, b, boxCount, 1u); b < bStop; b++)
         {
-            if (n.w != 0.0) return;
-            continue;
+            uint4 lo4 = gStatic[gP.boxBase + (boxOff + b) * 2u];
+            uint4 hi4 = gStatic[gP.boxBase + (boxOff + b) * 2u + 1u];
+            float3 lo = asfloat(lo4.xyz);
+            float3 hi = asfloat(hi4.xyz);
+            if (!(q.x > lo.x && q.x < hi.x && q.y > lo.y && q.y < hi.y && q.z > lo.z && q.z < hi.z)) continue;
+            float4 n = float4(0.0, 0.0, -1.0, 1.0);
+            if (lo4.w == 0u)
+            {
+                float d = q.z - lo.z;
+                if (hi.z - q.z < d) { d = hi.z - q.z; n.xyz = float3(0.0, 0.0, 1.0); }
+                if (q.x - lo.x < d) { d = q.x - lo.x; n.xyz = float3(-1.0, 0.0, 0.0); }
+                if (hi.x - q.x < d) { d = hi.x - q.x; n.xyz = float3(1.0, 0.0, 0.0); }
+                if (q.y - lo.y < d) { d = q.y - lo.y; n.xyz = float3(0.0, -1.0, 0.0); }
+                if (hi.y - q.y < d) { d = hi.y - q.y; n.xyz = float3(0.0, 1.0, 0.0); }
+            }
+            else
+                n = shapeNormal(lo4.w, gP.boxBase + hi4.w, q);
+            if (n.w == 0.0) continue;
+            hit = n;
+            break;
         }
-        if (n.w == 0.0) return;
-        float vn = sdot(vel, n.xyz);
-        float dn = sdot(shift, n.xyz);
-        if (!(vn < 0.0 || dn < 0.0)) return;
-        if (vn < 0.0) vel = ssub3(vel, sscale(n.xyz, vn));
-        if (dn < 0.0) shift = ssub3(shift, sscale(n.xyz, dn));
+        if (!guardPass(it, hit, vel, none)) return;
     }
 }
 #endif
@@ -380,6 +383,15 @@ uint nodeUpdateShapes(uint gi, uint4 info, uint vehicle, uint local, uint step, 
     float3 pos = P.xyz;
     float3 vel = V.xyz;
     float mass = P.w;
+    // FLAG_STATIC_GUARD: the passes of the box slots' loop below, the velocity the guard
+    // works on (the node's after its forces), and whether it took anything out.
+    uint guardPasses = 1u;
+#ifndef EB_NO_SURFACE
+    if ((flagsV & (FLAG_STATIC_GUARD | 131072u)) == (FLAG_STATIC_GUARD | 131072u) && (flags & NODE_IMMOVABLE) == 0u)
+        guardPasses = 4u;
+#endif
+    float3 gv = vel;
+    bool guarded = false;
     if ((flags & NODE_NO_GROUND) == 0u)
     {
         float3 x = origin + pos;
@@ -399,42 +411,52 @@ uint nodeUpdateShapes(uint gi, uint4 info, uint vehicle, uint local, uint step, 
             cfAdd(gi, c);
             f += c;
         }
-        for (uint b = 0u, bStop = EB_END(5, b, boxCount, 1u); b < bStop; b++)
+        // The box slots: the contact of a node inside one, then (guardPasses > 1, the
+        // guard) up to three tests of its end point.
+        for (uint it = 0u, itStop = EB_END(1034, it, guardPasses, 1u); it < itStop; it++)
         {
-            uint4 lo4 = gStatic[gP.boxBase + (boxOff + b) * 2u];
-            uint4 hi4 = gStatic[gP.boxBase + (boxOff + b) * 2u + 1u];
-            float3 lo = asfloat(lo4.xyz);
-            float3 hi = asfloat(hi4.xyz);
-            if (x.x > lo.x && x.x < hi.x && x.y > lo.y && x.y < hi.y && x.z > lo.z && x.z < hi.z)
+            float3 q = x;
+            if (it != 0u) q = sadd3(sadd3(x, sscale(gv, STEP)), shift);
+            float4 hit = float4(0.0, 0.0, 0.0, 0.0);
+            for (uint b = 0u, bStop = EB_END(5, b, boxCount, 1u); b < bStop; b++)
             {
+                uint4 lo4 = gStatic[gP.boxBase + (boxOff + b) * 2u];
+                uint4 hi4 = gStatic[gP.boxBase + (boxOff + b) * 2u + 1u];
+                float3 lo = asfloat(lo4.xyz);
+                float3 hi = asfloat(hi4.xyz);
+                if (!(q.x > lo.x && q.x < hi.x && q.y > lo.y && q.y < hi.y && q.z > lo.z && q.z < hi.z)) continue;
                 float4 n = float4(0.0, 0.0, -1.0, 1.0);
                 if (lo4.w == 0u)
                 {
-                    float d = x.z - lo.z;
-                    if (hi.z - x.z < d) { d = hi.z - x.z; n.xyz = float3(0.0, 0.0, 1.0); }
-                    if (x.x - lo.x < d) { d = x.x - lo.x; n.xyz = float3(-1.0, 0.0, 0.0); }
-                    if (hi.x - x.x < d) { d = hi.x - x.x; n.xyz = float3(1.0, 0.0, 0.0); }
-                    if (x.y - lo.y < d) { d = x.y - lo.y; n.xyz = float3(0.0, -1.0, 0.0); }
-                    if (hi.y - x.y < d) { d = hi.y - x.y; n.xyz = float3(0.0, 1.0, 0.0); }
+                    float d = q.z - lo.z;
+                    if (hi.z - q.z < d) { d = hi.z - q.z; n.xyz = float3(0.0, 0.0, 1.0); }
+                    if (q.x - lo.x < d) { d = q.x - lo.x; n.xyz = float3(-1.0, 0.0, 0.0); }
+                    if (hi.x - q.x < d) { d = hi.x - q.x; n.xyz = float3(1.0, 0.0, 0.0); }
+                    if (q.y - lo.y < d) { d = q.y - lo.y; n.xyz = float3(0.0, -1.0, 0.0); }
+                    if (hi.y - q.y < d) { d = hi.y - q.y; n.xyz = float3(0.0, 1.0, 0.0); }
                 }
                 else
-                    n = shapeNormal(lo4.w, gP.boxBase + hi4.w, x);
-                if (n.w != 0.0)
-                {
-                    float3 c = contactForce(f, vel, mass, n.xyz, surfaceV(boxSurface(), vehicle), 0.0, V.w);
-                    cfAdd(gi, c);
-                    f += c;
-                }
+                    n = shapeNormal(lo4.w, gP.boxBase + hi4.w, q);
+                if (n.w == 0.0) continue;
+                hit = n;
+                if (it != 0u) break;
+                float3 c = contactForce(f, vel, mass, n.xyz, surfaceV(boxSurface(), vehicle), 0.0, V.w);
+                cfAdd(gi, c);
+                f += c;
             }
+            if (it == 0u)
+            {
+                if (guardPasses == 1u) break;
+                gv = sadd3(vel, sscale(sdiv3(f, mass), STEP));
+            }
+            if (!guardPass(it, hit, gv, shift)) break;
+            guarded = true;
         }
     }
     if ((flags & NODE_IMMOVABLE) == 0u)
     {
         vel = sadd3(vel, sscale(sdiv3(f, mass), STEP));
-#ifndef EB_NO_SURFACE
-        if ((flagsV & (FLAG_STATIC_GUARD | 131072u)) == (FLAG_STATIC_GUARD | 131072u) && (flags & NODE_NO_GROUND) == 0u)
-            staticGuard(origin + pos, boxOff, boxCount, vel, shift);
-#endif
+        if (guarded) vel = gv;
         pos = sadd3(pos, sscale(vel, STEP));
         pos = takeSteps(pos, shift, lift);
     }

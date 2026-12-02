@@ -207,8 +207,7 @@ void centredNode(uint gi, uint beamOff, uint groupOff, uint groupCount, uint par
     if (guard && (info.x & NODE_NO_GROUND) == 0u)
     {
         uint4 r1 = gStatic[info.w * 4u + 1u];
-        float3 none = float3(0.0, 0.0, 0.0);
-        staticGuard(asfloat(gMisc[info.w].xyz) + P.xyz, r1.z, r1.w, dv, none);
+        staticGuard(asfloat(gMisc[info.w].xyz) + P.xyz, r1.z, r1.w, dv);
     }
 #endif
     // Both new records before either store (Slang's CUDA output may defer a load

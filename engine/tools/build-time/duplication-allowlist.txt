@@ -36,16 +36,16 @@ explicit_beams_nocpl 75795
 explicit_beams_solo_nocpl 75795
 explicit_beams_solo_wide_nocpl 75795
 explicit_beams_wide_nocpl 75795
-explicit_beams_aero_seg 70753
-explicit_beams_aero_wide_seg 70753
+explicit_beams_aero_seg 70838  # +85, 2026-12-01: the static guard of the centred correction (staticGuard) is a third site of shapeNormal; these modules have no surface pass whose saving covers it
+explicit_beams_aero_wide_seg 70838  # +85, 2026-12-01: the static guard of the centred correction (staticGuard) is a third site of shapeNormal; these modules have no surface pass whose saving covers it
 explicit_beams_aero_nosurf 70749
 explicit_beams_aero_wide_nosurf 70749
 explicit_beams_solo_aero_nosurf 70749
 explicit_beams_solo_aero_wide_nosurf 70749
 explicit_beams_selfsplit_step_aero 70650
 explicit_beams_selfsplit_step_aero_wide 70650
-explicit_beams_seg 68834
-explicit_beams_wide_seg 68834
+explicit_beams_seg 68919  # +85, 2026-12-01: the static guard of the centred correction (staticGuard) is a third site of shapeNormal; these modules have no surface pass whose saving covers it
+explicit_beams_wide_seg 68919  # +85, 2026-12-01: the static guard of the centred correction (staticGuard) is a third site of shapeNormal; these modules have no surface pass whose saving covers it
 explicit_beams_nosurf 68830
 explicit_beams_solo_nosurf 68830
 explicit_beams_solo_wide_nosurf 68830
