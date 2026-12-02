@@ -689,3 +689,24 @@ void driveStepMembers(uint off, uint k, uint lane, uint s, uint on)
     }
     sync();
 }
+
+// --- The next step's rays on the wide beams dispatch (perf2 bit 5,
+// explicit_plan::PERF2_WIDE_RAYS_EARLY; bit 15 of the word after the beam order) ---
+// With the wheels' own workgroup (PERF_WIDE_FUSED, PERF_AHEAD_APART, PERF_WHEELS_APART),
+// step s + 1's rays read the nodes' positions and velocities after step s's node phase,
+// the static shapes and the drive's records, none of which step s's beams dispatch
+// writes (it writes the beams, the triangles' geometry and the grab's force word). So a
+// workgroup per vehicle past the beams' own runs them there (wideRaysEarly,
+// explicit_beams_wide.slang) for wheels that do not see bodies (those rays read no
+// workgroup memory), and the list dispatch's wheels workgroup (wideWheelsLate,
+// explicit_beams_selfsplit_frame.slang) computes the context again and goes on with
+// the bars and the tyres' first part. The same calls on the same values.
+static const uint WIDE_RAYS_EARLY_PAD = 32768u;
+bool wideRaysEarlyOn()
+{
+    uint need = PERF_WIDE_FUSED | PERF_AHEAD_APART | PERF_WHEELS_APART;
+    return (gP.beamOrderPad0 & WIDE_RAYS_EARLY_PAD) != 0u && (gP.perfFlags & need) == need;
+}
+// Whether the early rays took a vehicle's wheels (c: drvCtx's context; wheels that see
+// bodies keep their rays on the list dispatch).
+bool wideRaysEarlyTook(DrvCtx c) { return (c.c5y & 8u) == 0u; }

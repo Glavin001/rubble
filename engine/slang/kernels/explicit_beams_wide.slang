@@ -226,12 +226,44 @@ void wideGeoThread(uint gt)
     triGeoFill(gt, asfloat(misc.xyz), selfRangeOf(v, asfloat(gStatic[v * 4u + 3u].z)), (misc.w + s) & 1u);
 }
 
+// Step s + 1's rays for vehicle v's wheels on a workgroup of the beams dispatch past
+// the beams' own (explicit_beams_drive_ahead.slang wideRaysEarlyOn): wheel w on lane
+// 255 - w as the list dispatch's wheels workgroup has it (driveAheadPart's part 0).
+void wideRaysEarly(uint v, uint lane)
+{
+    if (gP.sleepRec != 0u)
+    {
+        if (sleepSkip(v, lane)) return;
+    }
+    if (gP.pad2 + 1u >= gP.steps || gMisc[driveRec()].x == 0u) return;
+    uint w = 255u - lane;
+    DrvCtx c = (DrvCtx)0;
+    bool has = false;
+    bool apart = false;
+    driveAheadCtx(v, w, c, has, apart);
+    if (!has || !wideRaysEarlyTook(c)) return;
+    uint k0 = apart ? w : 0u;
+    uint k1 = apart ? min(w + 1u, c.nw) : (w == 0u ? c.nw : 0u);
+    for (uint k = k0, kStop = EB_END(1207, k, k1, 1u); k < kStop; k++) drvRaysPlain(c, k);
+}
+
 // Beams, then grid filling (candidates), then triangles' throttle and tested list.
+// (Perf2 bit 5: a workgroup a vehicle ahead of them, wideRaysEarly: the first
+// workgroups, so they start first.)
 [shader("compute")]
 [numthreads(256, 1, 1)]
-void explicit_beams_wide_beams(uint3 id : SV_DispatchThreadID)
+void explicit_beams_wide_beams(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
 {
     uint i = id.x;
+    if (wideRaysEarlyOn())
+    {
+        if (gid.x < gP.vehicles)
+        {
+            wideRaysEarly(gid.x, lid.x);
+            return ebLoopCapFlush();
+        }
+        i -= gP.vehicles * 256u;
+    }
     // The node grab, after this step's wide_nodes (one thread).
     if (i == 0u) grabApplyWide();
     if (i < gP.totalBeams)

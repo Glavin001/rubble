@@ -92,8 +92,35 @@ void wideCoupleApart(uint v, uint lane)
     sync();
     if (aheadFold) cplFoldC(v, lane, LANES, s + 1u, cBody, cC0, cQ, cC2, cW);
 }
+// wideWheelsApart after the beams dispatch ran the next step's rays (perf2 bit 5,
+// explicit_beams_drive_ahead.slang wideRaysEarlyOn): the context again (the same reads
+// of the same words), the rays only for wheels that see bodies, the same barriers.
+void wideWheelsLate(uint v, uint lane)
+{
+    uint s = gP.pad2;
+    uint4 misc = gMisc[v];
+    if (lane == 0u) driveBegin();
+    sync();
+    if (s + 1u >= gP.steps) return;
+    bool aheadDrive = gsUniformDrive != 0u;
+    DrvCtx drvC = (DrvCtx)0;
+    bool drvHas = false;
+    bool drvApart = false;
+    if (aheadDrive)
+    {
+        driveAheadCtx(v, LANES - 1u - lane, drvC, drvHas, drvApart);
+        if (!wideRaysEarlyTook(drvC))
+            driveAheadPart(drvC, drvHas, drvApart, LANES - 1u - lane, 0u, misc.w + s + 1u);
+    }
+    sync();
+    if (aheadDrive) driveAheadPart(drvC, drvHas, drvApart, LANES - 1u - lane, 1u, misc.w + s + 1u);
+    if ((gP.perfFlags & PERF_TYRE_AHEAD) == 0u) return;
+    sync();
+    if (aheadDrive) driveTyresPre(drvC, drvHas, drvApart, LANES - 1u - lane);
+}
 void wideWheelsApart(uint v, uint lane)
 {
+    if (wideRaysEarlyOn()) return wideWheelsLate(v, lane);
     uint s = gP.pad2;
     uint4 misc = gMisc[v];
     if (lane == 0u) driveBegin();

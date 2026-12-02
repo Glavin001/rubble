@@ -273,6 +273,7 @@ float3 drvAxle(DrvCtx c, uint k)
 // Section 2 for wheel k: its ray and suspension into its scratch records.
 void drvRaysBodies(DrvCtx c, uint k);
 bool drvSeeBodies(DrvCtx c);
+void drvRaysPlain(DrvCtx c, uint k);
 void drvRays(DrvCtx c, uint k)
 {
     // Wheels on rigid bodies: their own function (Metal's codegen of the path below
@@ -282,6 +283,12 @@ void drvRays(DrvCtx c, uint k)
         drvRaysBodies(c, k);
         return;
     }
+    drvRaysPlain(c, k);
+}
+// drvRays without the proxies (wheels that do not see bodies): no workgroup memory, so
+// the wide beams kernel's early rays (wideRaysEarly) take it too.
+void drvRaysPlain(DrvCtx c, uint k)
+{
     uint wr = drvWheel(c, k);
     float4 w1 = DF(wr + 1u);
     float4 w2 = DF(wr + 2u);

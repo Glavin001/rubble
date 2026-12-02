@@ -12,7 +12,8 @@
 //! |---|---|---|
 //! | 0..13 | `EB_A2` second ablation mask (`set_ablation2`; measurement builds) | |
 //! | 14 | [`PERF2_WIDE_HITS_NONE`] | second word, bit 4 |
-//! | 15..21 | free | |
+//! | 15 | [`PERF2_WIDE_RAYS_EARLY`] | second word, bit 5 |
+//! | 16..21 | free | |
 //! | 22 | [`PERF2_FLEET_KEEP_PILE`] | second word, bit 1 |
 //! | 23..24 | [`PERF2_FLEET_HOIST`]'s margin: 0 15 cm, 1 5 cm, 2 10 cm (`RUBBLE_FLEET_HOIST_MARGIN`) | |
 //! | 25 | [`PERF2_FLEET_HOIST`]'s invariant check (`RUBBLE_FLEET_HOIST_CHECK=1`; tests) | |
@@ -53,14 +54,27 @@ pub const PERF2_FLEET_KEEP_PILE: u32 = 2;
 /// record and no slide nodes (words the pairs and beams dispatches wrote, read by every lane): no lane-0
 /// phase and no barrier; the next step's tyres (`driveTyresPost`) start at once on their lanes, the drive's
 /// word read by each of them in place of the workgroup copy lane 0 made. The same calls on the same words,
-/// so the same results bit for bit. engine/docs/measurements/own-step-floor.md §5.
+/// so the same results bit for bit. engine/docs/measurements/wide-floor.md §1.
 pub const PERF2_WIDE_HITS_NONE: u32 = 16;
+/// The callers' second word, bit 5; bit 15 of the word after the beam order. In the wide passes with the
+/// wheels' own workgroup ([`super::PERF_WIDE_FUSED`], [`super::PERF_AHEAD_APART`],
+/// [`super::PERF_WHEELS_APART`]), the next step's wheel rays run on a workgroup a vehicle added to the beams
+/// dispatch ([`super::FramePlanner::wide_plan`]) instead of on the list dispatch's wheels workgroup, which
+/// computes the context again and runs the bars and the tyres' first part: that workgroup's chain is the
+/// list dispatch's longest. Wheels that see bodies keep their rays where they were. The rays read nothing
+/// the beams dispatch writes, so the same calls on the same values: the same results bit for bit.
+/// engine/docs/measurements/wide-floor.md §2.
+pub const PERF2_WIDE_RAYS_EARLY: u32 = 32;
 
 /// The callers' perf bits kept in the word after [`super::W_BEAM_ORDER`], and where: (bit, its place there).
 const PERF_CARRIED: [(u32, u32); 2] = [(PERF_FLEET_WALK_BOX, 1 << 30), (PERF_OFFSETS_BY_TRI, 1 << 27)];
 /// The callers' second word's bits, and where the word after the beam order holds them.
-const PERF2_CARRIED: [(u32, u32); 3] =
-    [(PERF2_FLEET_HOIST, 1 << 26), (PERF2_FLEET_KEEP_PILE, 1 << 22), (PERF2_WIDE_HITS_NONE, 1 << 14)];
+const PERF2_CARRIED: [(u32, u32); 4] = [
+    (PERF2_FLEET_HOIST, 1 << 26),
+    (PERF2_FLEET_KEEP_PILE, 1 << 22),
+    (PERF2_WIDE_HITS_NONE, 1 << 14),
+    (PERF2_WIDE_RAYS_EARLY, 1 << 15),
+];
 
 const fn fold(table: &[(u32, u32)], v: u32, out: bool) -> u32 {
     let mut a = 0;
@@ -99,7 +113,7 @@ pub const CARRIED_FLAGS: u32 = PERF_FLEET_WALK_BOX | PERF_OFFSETS_BY_TRI;
 #[doc(hidden)]
 pub const CARRIED_WORD: u32 = carried_in(CARRIED_FLAGS);
 /// Every bit of the callers' second word.
-pub const PERF2_ALL: u32 = PERF2_FLEET_HOIST | PERF2_FLEET_KEEP_PILE | PERF2_WIDE_HITS_NONE;
+pub const PERF2_ALL: u32 = PERF2_FLEET_HOIST | PERF2_FLEET_KEEP_PILE | PERF2_WIDE_HITS_NONE | PERF2_WIDE_RAYS_EARLY;
 /// The word after the beam order's bits of the callers' second word.
 pub const CARRIED2_WORD: u32 = carried2_in(PERF2_ALL);
 /// [`PERF2_FLEET_HOIST`]'s settings in the same word, which no perf flag carries: the margin (bits 23..24)
@@ -140,6 +154,7 @@ const _: () = {
         PERF2_CARRIED[0].1,
         PERF2_CARRIED[1].1,
         PERF2_CARRIED[2].1,
+        PERF2_CARRIED[3].1,
         1 << 31,
         3 << 28,
     ];
@@ -150,7 +165,7 @@ const _: () = {
         used |= pad[j];
         j += 1;
     }
-    assert!(PERF2_FLEET_HOIST & PERF2_FLEET_KEEP_PILE == 0 && PERF2_ALL.count_ones() == 3);
+    assert!(PERF2_FLEET_HOIST & PERF2_FLEET_KEEP_PILE == 0 && PERF2_ALL.count_ones() == 4);
     assert!(carried2_out(CARRIED2_WORD) == PERF2_ALL && carried_out(CARRIED_WORD) == CARRIED_FLAGS);
 };
 

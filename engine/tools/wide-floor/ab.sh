@@ -1,5 +1,5 @@
 #!/bin/sh
-# wide-floor (docs/measurements/own-step-floor.md): one scenario-matrix row's saved state replayed
+# wide-floor (docs/measurements/wide-floor.md): one scenario-matrix row's saved state replayed
 # natively with a switch on and off, in one process (bit for bit and time). From anywhere:
 #   tools/wide-floor/ab.sh ROW SWITCH [vehicle_lab args...]   (CARS=N for a fleet row)
 # ROW's state: out/scenario-matrix/ROW.fx (run.sh --make ROW). The process takes the GPU lock itself.
