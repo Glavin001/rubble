@@ -1815,7 +1815,7 @@ now); its surface change, -13 %, is now inside theirs (-9 to -15).
   C1 0.095 m, every reduction rule passes, and the fit needs 16 extra body nodes, not 24.
 
 `realism_card.py --runs N` scores the median of N runs of each crash (energy: the most of
-them) and `--contact` chooses the wall contact. **Three runs each: 60 of 61.**
+them) and `--contact` chooses the wall contact. **Three runs each: 60 of 61** on §30.5's five crashes.
 
 | 80 km/h wall | sedan | references |
 |---|---|---|
@@ -1828,13 +1828,26 @@ them) and `--contact` chooses the wall contact. **Three runs each: 60 of 61.**
 Offset block: door opening lasting -28 mm (-1 to -168); pole: -22 mm (-26 to +12). Seams
 open past 30 mm: 7.9 % (6.0 to 21.3); fastening counts and strengths all inside.
 
-The one measure outside: **the roof's height over the floor in the offset block changes
-3 mm (references 14 to 176, tolerance 10).** `energy_probe --track A,B,..` (named nodes'
-positions every 10 ms) on the gauge's nodes shows what the references' number is: their
-roof comes 20 to 110 mm nearer the belt line on both sides and stays there (the greenhouse
-shortens), with the roof racked 3 to 125 mm sideways; the sedan's roof racks 49 mm sideways
-(inside) and its greenhouse keeps its height (-6 mm). The sedan's cabin holds its height
-better than any reference's reduction does; no rule is made to lose that.
+**Every speed** (`realism_card.py` now also runs the offset block at 40 and 80 km/h and the
+pole at 20, 56 and 80): **91 of 95**, no energy created beyond the references' in any run,
+door openings, cabin beams bent, crush, the far side's motion and the cabin's width all
+inside at every speed (pole at 80 km/h: struck side crushed 1.30 m, references 0.72 to 1.58;
+cabin 0.60 m narrower, 0.34 to 1.07).
+
+The four outside are one measure, **the roof's height over the floor**: offset block 64 and
+80 km/h 3 and 7 mm (references 14 to 176 and 48 to 203), pole 56 and 80 km/h 2 and 15 mm
+(57 to 242 and 61 to 267). Its cause is in the reduction, not the design
+(`energy_probe --track A,B,..`, named nodes' positions every 10 ms, and
+`out/structure/roof_posts.py`): a skin node on a flat panel is held out of its plane by
+beams to the nearest nodes that lean out of it, and for a roof's middle those are on the
+tunnel, 1.0 to 1.2 m below, through the cabin's air. Every reduced car has such posts; the
+references have 2 to 6 of them yielding at 4 to 33 kN together, the sedan 16 at 101 kN,
+because four of its roof's skin nodes sit in one cluster on the windscreen's upper edge with
+three posts each. So the sedan's roof cannot come down on its floor where theirs can. A
+thicker roof rail (1.6 mm, the references' reinforcements are 1.2 to 1.9 mm) leaves the
+posts as they are. The remedy is a reduction rule (a hold may not cross the cabin; it goes
+to the panel's own frame), which changes every reference car's reduction as well: its own
+piece of work, with the references reconverted and rescored.
 
 Still different, measured and not covered by a rule (56 km/h wall, `part_shapes.py`, whose
 "sharpest turn" is now the turn that is new since rest): the hood shortens 16 % (references

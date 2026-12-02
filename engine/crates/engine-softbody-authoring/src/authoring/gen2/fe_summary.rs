@@ -383,10 +383,10 @@ fn gauge(m: &Member) -> f64 {
 }
 
 /// The most a pipe's or a shaft's wall is (m; §30.8). The converted cars' exhaust pipes are
-/// 1.5 to 1.7 mm. From its mass over its tube's area the sedan's exhaust was 2.9 mm from the
-/// engine to the tail down the left of the tunnel: a strut on one side, and the 80 km/h wall
-/// pushed the car 0.16 m sideways (the references -0.07 to 0.03; 0.04 without the pipe).
-/// `GEN_FE_PIPE=mass` writes the gauge from the mass (to measure the rule).
+/// 1.5 to 1.7 mm; from its mass over its tube's area the sedan's exhaust was 2.9 mm. The rest
+/// of the mass rides on the pipe. (Measured: this alone leaves the reduced sedan as it was;
+/// its sideways drift at 80 km/h came from the pipe's join to the engine, `joins`' flex
+/// rule.) `GEN_FE_PIPE=mass` writes the gauge from the mass (to measure the rule).
 const PIPE_GAUGE: f64 = 1.6e-3;
 
 /// A mechanical part: a sheet when it is a steel member (bumper beam, subframe: its gauge

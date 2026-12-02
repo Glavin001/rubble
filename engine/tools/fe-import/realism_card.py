@@ -24,8 +24,13 @@ CASES = [  # name, scenario, extra --set
     ("wall 40 km/h", "S11", ["speed=40"]),
     ("wall 56 km/h", "S11", []),
     ("wall 80 km/h", "S11", ["speed=80"]),
+    ("offset block 40 km/h", "S01", ["speed=40"]),
     ("offset block 64 km/h", "S01", []),
+    ("offset block 80 km/h", "S01", ["speed=80"]),
+    ("side pole 20 km/h", "S13", ["speed=20"]),
     ("side pole 32 km/h", "S13", []),
+    ("side pole 56 km/h", "S13", ["speed=56"]),
+    ("side pole 80 km/h", "S13", ["speed=80"]),
 ]
 # measure, label, absolute tolerance added to the references' range, cases it applies to (prefix)
 MEASURES = [
