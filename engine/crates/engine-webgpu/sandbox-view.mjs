@@ -101,6 +101,8 @@ export class View {
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(BACKGROUND);
+    // The ground fades into the background instead of ending at a hard horizon line.
+    scene.fog = new THREE.Fog(BACKGROUND, 80, 260);
     scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x3a3428, 1.4));
     const sun = new THREE.DirectionalLight(0xfff3e0, 2.4);
     sun.castShadow = true;
@@ -138,12 +140,13 @@ export class View {
   }
 
   _makeGround() {
-    const plane = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: 0x2a303b, roughness: 0.95 }));
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: 0x2a303b, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
     plane.rotation.x = -Math.PI / 2;
     plane.receiveShadow = true;
-    const grid = new THREE.GridHelper(200, 200, 0x4d5869, 0x343b48);
+    const grid = new THREE.GridHelper(200, 200, 0x7d8aa0, 0x465063);
     const ground = new THREE.Group();
     ground.add(plane, grid);
+    // The plane is pushed back in depth (polygonOffset) so the grid lines on it always win.
     grid.position.y = 0.002;
     this.scene.add(ground);
     this.groundPlane = plane;

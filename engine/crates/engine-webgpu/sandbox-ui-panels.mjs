@@ -56,7 +56,7 @@ export function buildPalette(root, app) {
 
   // The generator form is built from the generator's own parameter definitions.
   const kinds = Object.keys(GENERATORS);
-  const select = /** @type {HTMLSelectElement} */ (h('select', { id: 'gen-kind', onchange: () => fill() }, ...kinds.map((k) => h('option', { value: k }, GENERATORS[k].title)));
+  const select = /** @type {HTMLSelectElement} */ (h('select', { id: 'gen-kind', onchange: () => fill() }, ...kinds.map((k) => h('option', { value: k }, GENERATORS[k].title))));
   const desc = h('div', { class: 'muted small gen-desc' });
   const fields = h('div', { class: 'gen-fields' });
   /** @type {Record<string, () => any>} */

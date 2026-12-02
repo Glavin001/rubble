@@ -146,7 +146,7 @@ function buildHud(app) {
     const ms = s.lastStepMs;
     const msText = ms === null ? (s.state === 'edit' ? '—' : 'n/a') : `${ms.toFixed(2)} ms`;
     const over = ms !== null && ms > STEP_BUDGET_MS;
-    hud.replaceChildren(
+    hud.replaceChildren(...[
       h('span', { class: `state ${s.state}` }, s.state),
       h('span', null, `step ${s.steps}`),
       h('span', null, `${s.simulatedSeconds.toFixed(2)} s`),
@@ -155,7 +155,7 @@ function buildHud(app) {
       h('span', { class: over ? 'bad' : '', title: `GPU time of the last step against the ${STEP_BUDGET_MS} ms real-time budget` }, `${msText} / ${STEP_BUDGET_MS} ms`),
       s.lostEvents ? h('span', { class: 'bad', title: 'a World capacity ran out this frame' }, `overflow ${s.lostEvents}`) : null,
       sim.lastError ? h('span', { class: 'bad', title: sim.lastError }, 'error') : null,
-    );
+    ].filter((x) => x !== null));
   };
 }
 

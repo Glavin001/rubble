@@ -99,10 +99,11 @@ export function buildInspector(root, app) {
       h('div', { class: 'section-title' }, 'World'),
       h('div', { class: 'muted small' }, `${objects.length} objects, ${joints.length} joints. Click an object to edit it.`),
       vec('gravity', 'gravity m/s²', world.gravity, (k, v) => commit(() => doc.apply({ op: 'setWorld', patch: { gravity: world.gravity.map((c, i) => (i === k ? v : c)) } }, 'Change gravity'))),
-      field('ground', h('select', { dataset: { key: 'ground' }, onchange: (e) => commit(() => doc.apply({ op: 'setGround', patch: { kind: e.target.value } }, 'Change ground')) },
+      h('div', { class: 'section-title' }, 'Ground'),
+      field('kind', h('select', { dataset: { key: 'ground' }, onchange: (e) => commit(() => doc.apply({ op: 'setGround', patch: { kind: e.target.value } }, 'Change ground')) },
         h('option', { value: 'plane', selected: ground.kind === 'plane' }, 'plane'), h('option', { value: 'none', selected: ground.kind === 'none' }, 'none'))),
-      field('ground y', num('groundY', ground.y, (v) => commit(() => doc.apply({ op: 'setGround', patch: { y: v } }, 'Move ground')))),
-      field('ground friction', num('groundFriction', ground.friction, (v) => commit(() => doc.apply({ op: 'setGround', patch: { friction: v } }, 'Change ground friction')), { min: 0 })),
+      field('height y', num('groundY', ground.y, (v) => commit(() => doc.apply({ op: 'setGround', patch: { y: v } }, 'Move ground')))),
+      field('friction', num('groundFriction', ground.friction, (v) => commit(() => doc.apply({ op: 'setGround', patch: { friction: v } }, 'Change ground friction')), { min: 0 })),
     ];
   }
 
