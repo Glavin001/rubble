@@ -74,18 +74,26 @@ fn frame_kernel_and_wide_passes_with_and_without_the_list_agree() {
     let tris = car.triangles.len();
     let mut g = CudaExplicitBeams::new(std::slice::from_ref(&car)).expect("CUDA");
     g.set_vehicle_contact(false);
-    g.set_self_split(false);
-    g.set_wide_fused(false);
     let (mut negative_at_start, mut hit_frames) = (0usize, 0u32);
     for f in 0..50u32 {
         let snap = g.snapshot().unwrap();
         let start = g.state_words().unwrap();
         negative_at_start = negative_at_start.max(hit_triangles(&start, tris));
         let mut ends = Vec::new();
-        for (label, wide, list) in [("frame kernel", false, false), ("wide, no list", true, false), ("wide, list", true, true)] {
+        // (The last two: the engine's default schedule since 2026-12-01, self split and the
+        // fused aux work on; car-step-floor.md §8.4.)
+        for (label, wide, list, on) in [
+            ("frame kernel", false, false, false),
+            ("wide, no list", true, false, false),
+            ("wide, list", true, true, false),
+            ("frame kernel, self split", false, false, true),
+            ("wide, list, fused", true, true, true),
+        ] {
             g.restore(&snap).unwrap();
             assert_eq!(g.set_wide(wide), wide, "{label}: the wide passes not taken");
             g.set_wide_list(list);
+            g.set_self_split(on);
+            g.set_wide_fused(on);
             g.frame(34).unwrap();
             ends.push((label, g.state_words().unwrap()));
         }
@@ -96,6 +104,6 @@ fn frame_kernel_and_wide_passes_with_and_without_the_list_agree() {
         }
         hit_frames += u32::from(hit_triangles(&ends[0].1, tris) > 0);
     }
-    eprintln!("50 frames bit for bit on the three paths; frames ending with self hits {hit_frames}, most triangles hit at a frame's start {negative_at_start}");
+    eprintln!("50 frames bit for bit on the five paths; frames ending with self hits {hit_frames}, most triangles hit at a frame's start {negative_at_start}");
     assert!(hit_frames > 0 && negative_at_start > 0, "the panels never met: the case is not tested");
 }
