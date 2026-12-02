@@ -110,9 +110,10 @@ byte) and `colour_from_scratch` (host word 26 = 0: JP over the awake list every 
 on slot 67), with `ENGINE_COLOUR=degree|scratch|scratch,degree`, `WgpuSim::set_colour_*`,
 the World features `colourDegreeFirst` / `colourFromScratch` and the ring page's
 *Colouring* control (`?colouring=`). They are not on the branch as merged. To repeat the
-measurement, apply the patch on the commit that removed them (`git log -1 --format=%H --
-engine/tools/rigid-awake-cost/colouring-switches.diff`, or a later tree where it still
-applies): `git apply engine/tools/rigid-awake-cost/colouring-switches.diff`, then run
+measurement, apply the patch on the commit that last wrote it (`git log -1 --format=%H --
+engine/tools/rigid-awake-cost/colouring-switches.diff`: the merge with
+`claude/vehicle-architecture`, or a later tree where it still applies):
+`git apply engine/tools/rigid-awake-cost/colouring-switches.diff`, then run
 `rigid_replay` with `--variant degree:colour_degree_first=1` /
 `--variant scratch:colour_from_scratch=1` or `ENGINE_COLOUR=..` (both from step 0).
 
@@ -231,6 +232,27 @@ car and 8.0-8.6 / 9.7-10.8 ms with the generated one, so making the generated se
 default would make the shipped demo slower today. The owner decides that default once the
 generated car's frame has its pending speed-ups. The generated sedan on the page was checked
 in Chrome: it drives, breaks the wall, and the coupling works.
+
+## After the merge with `claude/vehicle-architecture`
+
+The colouring switches removed (patch above), the ring page's default car back to the
+authored sedan, and the merged tree re-checked (2026-12-01, Modal T4):
+
+- CUDA `rigid_replay`, sleep on, same input, every round (`gate_quiet_rounds=0`, as
+  `ENGINE_GATE=all`) against quiet rounds, 27 runs each:
+
+  | scene, step | every round | quiet rounds | hashes |
+  |---|---|---|---|
+  | Box Pile 32k, 151 | 7.883 ms | 7.681 (-2.6 %) | one, the same both ways |
+  | Brick Ring 9k, 151 | 3.293 | 3.275 (-0.5 %) | one, the same both ways |
+  | ring110k, 151 (52.9k awake) | 27.934 | 27.797 (-0.5 %) | 27 different each way (the in-place gate is not reproducible run to run with either setting) |
+  | Box Pile 32k, 91 | 5.250 | 5.145 (-2.0 %) | one, the same both ways |
+  | Brick Ring 9k, 91 | 4.336 | 4.258 (-1.8 %) | one, the same both ways |
+  | ring110k, 91 (69.0k awake) | 30.007 | 29.960 (-0.2 %) | different every run, either way |
+
+- Vulkan (WgpuSim): `ring_hold`, `columns_hold` (4), `gables_hold`, `awake_broadphase` (2)
+  and `ccd_wake_colliders` (5) pass; `quiet_island_gate_rounds_sleep_the_same_bodies`
+  compared 240 steps (167 with revocations, 46 with rounds skipped after a quiet one).
 
 ## Not run, and why
 

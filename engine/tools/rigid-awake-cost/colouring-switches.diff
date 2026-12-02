@@ -1,7 +1,7 @@
-diff --git b/engine/crates/engine-cuda/examples/rigid_replay.rs a/engine/crates/engine-cuda/examples/rigid_replay.rs
-index 94936eb91..b1004e8d7 100644
---- b/engine/crates/engine-cuda/examples/rigid_replay.rs
-+++ a/engine/crates/engine-cuda/examples/rigid_replay.rs
+diff --git a/engine/crates/engine-cuda/examples/rigid_replay.rs b/engine/crates/engine-cuda/examples/rigid_replay.rs
+index 94936eb..b1004e8 100644
+--- a/engine/crates/engine-cuda/examples/rigid_replay.rs
++++ b/engine/crates/engine-cuda/examples/rigid_replay.rs
 @@ -32,6 +32,8 @@ fn set(m: &mut StepModes, field: &str, v: &str) -> anyhow::Result<()> {
          "sparse_start" => m.sparse_start = n()?,
          "color_headroom" => m.color_headroom = Some(n()?),
@@ -11,11 +11,11 @@ index 94936eb91..b1004e8d7 100644
          "gate_quiet_rounds" => m.gate_quiet_rounds = b,
          other => anyhow::bail!("unknown StepModes field {other}"),
      }
-diff --git b/engine/crates/engine-cuda/src/lib.rs a/engine/crates/engine-cuda/src/lib.rs
-index 0e64fba05..720df628e 100644
---- b/engine/crates/engine-cuda/src/lib.rs
-+++ a/engine/crates/engine-cuda/src/lib.rs
-@@ -303,7 +303,9 @@ impl CudaSim {
+diff --git a/engine/crates/engine-cuda/src/lib.rs b/engine/crates/engine-cuda/src/lib.rs
+index e17c8e6..8ce6757 100644
+--- a/engine/crates/engine-cuda/src/lib.rs
++++ b/engine/crates/engine-cuda/src/lib.rs
+@@ -304,7 +304,9 @@ impl CudaSim {
              color_headroom: (!control("ENGINE_COLOR_HEADROOM", &["full"])).then_some(4),
              color_round_headroom: (!control("ENGINE_COLOR_ROUND_HEADROOM", &["full"])).then_some(2),
              pose_output: false,
@@ -25,11 +25,11 @@ index 0e64fba05..720df628e 100644
              ..StepModes::default()
          };
          let modes = if canonical { rigid_host::canonical_modes(modes) } else { modes };
-diff --git b/engine/crates/engine-exec/src/rigid_plan.rs a/engine/crates/engine-exec/src/rigid_plan.rs
-index bbf18942d..a212cadb0 100644
---- b/engine/crates/engine-exec/src/rigid_plan.rs
-+++ a/engine/crates/engine-exec/src/rigid_plan.rs
-@@ -152,6 +152,16 @@ pub struct StepModes {
+diff --git a/engine/crates/engine-exec/src/rigid_plan.rs b/engine/crates/engine-exec/src/rigid_plan.rs
+index d18e5ad..d4129a9 100644
+--- a/engine/crates/engine-exec/src/rigid_plan.rs
++++ b/engine/crates/engine-exec/src/rigid_plan.rs
+@@ -155,6 +155,16 @@ pub struct StepModes {
      /// archiveCompact): only the touch query's per-body records, for an archive that
      /// never keeps rows (cold wakes with the touch query).
      pub archive_compact: bool,
@@ -46,7 +46,7 @@ index bbf18942d..a212cadb0 100644
      /// The sleep island gate's rounds return at once after a round that changed no flag
      /// (host word 30 bit 14, world_step_sleep.slang gateQuietRounds; each round's pass is
      /// its index from 1). Same flags: a round's only input is the flags the round before
-@@ -802,8 +812,10 @@ pub fn encode_step(
+@@ -805,8 +815,10 @@ pub fn encode_step(
      // COLOR_ROUND_LIMIT rounds); full controls dispatch exactly the 32 rounds.
      // Pass value = round index (slots 0..47 hold i).
      let rounds = color_rounds_dispatched(m, &i.last);
@@ -58,7 +58,7 @@ index bbf18942d..a212cadb0 100644
      }
      if rounds < COLOR_ROUND_LIMIT || m.color_round_headroom.is_some() {
          e.dp("color_bodies_tail", 64, rounds);
-@@ -1493,7 +1505,8 @@ pub fn host_words(c: &WorldCapacity, m: &StepModes, i: &StepInputs, h: &HostStat
+@@ -1444,7 +1456,8 @@ pub fn host_words(c: &WorldCapacity, m: &StepModes, i: &StepInputs, h: &HostStat
      s[23] = h.persist_list_limit;
      // CSR index region starts past the hash/id words inside gConstraintIds.
      s[24] = constraint_id_words(c);
@@ -68,7 +68,7 @@ index bbf18942d..a212cadb0 100644
      s[27] = u32::from(m.local_repair);
      s[28] = u32::from(m.carry_rest);
      // Degree-aware primal lanes for convex/compound scenes (high-degree bodies).
-@@ -1514,6 +1527,8 @@ pub fn host_words(c: &WorldCapacity, m: &StepModes, i: &StepInputs, h: &HostStat
+@@ -1465,6 +1478,8 @@ pub fn host_words(c: &WorldCapacity, m: &StepModes, i: &StepInputs, h: &HostStat
      s[30] |= u32::from(archive_touch(m)) << 8;
      // Bit 9: the archive's compact layout (world_step.slang archiveCompact).
      s[30] |= u32::from(m.sleep_archive_blocks > 0 && m.archive_compact) << 9;
@@ -77,10 +77,10 @@ index bbf18942d..a212cadb0 100644
      // Bit 14: the island gate's quiet rounds (world_step_sleep.slang gateQuietRounds).
      s[30] |= u32::from(m.gate_quiet_rounds) << 14;
      if awake_broadphase(m, i) {
-diff --git b/engine/crates/engine-metal/src/sim.rs a/engine/crates/engine-metal/src/sim.rs
-index ef0c231cd..91f37c843 100644
---- b/engine/crates/engine-metal/src/sim.rs
-+++ a/engine/crates/engine-metal/src/sim.rs
+diff --git a/engine/crates/engine-metal/src/sim.rs b/engine/crates/engine-metal/src/sim.rs
+index ef0c231..91f37c8 100644
+--- a/engine/crates/engine-metal/src/sim.rs
++++ b/engine/crates/engine-metal/src/sim.rs
 @@ -224,8 +224,12 @@ impl MetalSim {
              sparse_start: 32,
              color_headroom: Some(4),
@@ -94,10 +94,10 @@ index ef0c231cd..91f37c843 100644
              ..StepModes::default()
          };
          let hull_records_capacity = (sizes[18] / 16) as u32;
-diff --git b/engine/crates/engine-webgpu/brick-ring-drive.html a/engine/crates/engine-webgpu/brick-ring-drive.html
-index cc6a97c90..f40d1e2a9 100644
---- b/engine/crates/engine-webgpu/brick-ring-drive.html
-+++ a/engine/crates/engine-webgpu/brick-ring-drive.html
+diff --git a/engine/crates/engine-webgpu/brick-ring-drive.html b/engine/crates/engine-webgpu/brick-ring-drive.html
+index 828bc26..480a8e0 100644
+--- a/engine/crates/engine-webgpu/brick-ring-drive.html
++++ b/engine/crates/engine-webgpu/brick-ring-drive.html
 @@ -54,6 +54,7 @@
          <button id="again">Again</button>
        </div>
@@ -105,8 +105,8 @@ index cc6a97c90..f40d1e2a9 100644
 +        <label class="muted" for="colourSel" title="The rigid solver's colouring order (a different solve order; rigid-awake-cost.md)">Colouring</label><select id="colourSel"></select>
          <label class="muted" for="schedSel" title="The car's frame schedule: the engine's defaults (the default), or the vehicle lab's (self-collision across the GPU, touching groups split, the fleet-wide passes with the reused pair list, fused).">Car schedule</label><select id="schedSel"></select>
          <label class="muted" for="gateSel" title="The sleep island gate: quiet rounds return after a round that changed nothing (same results)">Sleep gate</label><select id="gateSel"></select>
-       </div>
-@@ -168,6 +169,12 @@
+         <label title="Compile every GPU kernel the scene can reach before its first step (on, the default; the loading card shows progress). Off: the faster paths' kernels compile while it runs and the World's own kernels in the step that first needs them, which stalls those steps (first-load-peaks.md). The same physics either way. Reloads the page (URL: warmup=0)."><input type="checkbox" id="warmup" checked /> compile every kernel before starting</label>
+@@ -177,6 +178,12 @@
      let made;
      try { made = await createBrickRingDrive(spec, loading.progress); } catch (e) { loading.fail({ detail: errorText(e) }); fail(e); throw e; }
      const { world, layout } = made;
@@ -116,13 +116,13 @@ index cc6a97c90..f40d1e2a9 100644
 +    colourSel.value = qs.get('colouring') || 'hash';
 +    colourSel.onchange = () => world.setRigidSwitch('colouring', colourSel.value);
 +    if (colourSel.value !== 'hash') world.setRigidSwitch('colouring', colourSel.value);
-     // The sleep island gate's rounds (?gate=quiet|all; empty: the engine's default).
+     // The sleep island gate's rounds (?gate=all: every round; quiet rounds are the engine's
+     // default, the same results).
      const gateSel = document.getElementById('gateSel');
-     for (const [k, v] of [['', 'default'], ['quiet', 'quiet rounds'], ['all', 'every round']]) gateSel.add(new Option(v, k));
-diff --git b/engine/crates/engine-webgpu/src/features.rs a/engine/crates/engine-webgpu/src/features.rs
-index 07b11d75b..7098c49b7 100644
---- b/engine/crates/engine-webgpu/src/features.rs
-+++ a/engine/crates/engine-webgpu/src/features.rs
+diff --git a/engine/crates/engine-webgpu/src/features.rs b/engine/crates/engine-webgpu/src/features.rs
+index 07b11d7..7098c49 100644
+--- a/engine/crates/engine-webgpu/src/features.rs
++++ b/engine/crates/engine-webgpu/src/features.rs
 @@ -167,6 +167,15 @@ pub struct EngineFeatures {
      /// empty headroom dispatches it saves cost next to nothing, and a step whose colours
      /// grew solves the new ones in one workgroup.
@@ -165,11 +165,11 @@ index 07b11d75b..7098c49b7 100644
              solve_loop: env_default_on("ENGINE_SOLVE", &["dispatch"]),
              archive_cold: env_str("ENGINE_ARCHIVE").as_deref() != Some("warm"),
              archive_spread_rounds: env_str("ENGINE_ARCHIVE_SPREAD")
-diff --git b/engine/crates/engine-webgpu/src/gpu.rs a/engine/crates/engine-webgpu/src/gpu.rs
-index a58ad5bc5..5da57e417 100644
---- b/engine/crates/engine-webgpu/src/gpu.rs
-+++ a/engine/crates/engine-webgpu/src/gpu.rs
-@@ -495,6 +495,10 @@ pub struct WgpuSim {
+diff --git a/engine/crates/engine-webgpu/src/gpu.rs b/engine/crates/engine-webgpu/src/gpu.rs
+index b6ca27b..ca19254 100644
+--- a/engine/crates/engine-webgpu/src/gpu.rs
++++ b/engine/crates/engine-webgpu/src/gpu.rs
+@@ -474,6 +474,10 @@ pub struct WgpuSim {
      /// The primal's headroom colours in the sparse tail's workgroup
      /// (`EngineFeatures::primal_tail`).
      primal_tail: bool,
@@ -180,7 +180,7 @@ index a58ad5bc5..5da57e417 100644
      /// The island gate's quiet rounds (`EngineFeatures::gate_quiet_rounds`).
      gate_quiet_rounds: bool,
      /// The solver iterations in one workgroup while few are awake
-@@ -1258,6 +1262,8 @@ impl WgpuSim {
+@@ -1240,6 +1244,8 @@ impl WgpuSim {
              ccd_by_collider: features.ccd_by_collider,
              awake_body_passes: features.awake_body_passes,
              primal_tail: features.primal_tail,
@@ -189,7 +189,20 @@ index a58ad5bc5..5da57e417 100644
              gate_quiet_rounds: features.gate_quiet_rounds,
              solve_loop: features.solve_loop,
              colliderless: std::cell::Cell::new(None),
-@@ -2446,6 +2452,18 @@ impl WgpuSim {
+@@ -3642,6 +3648,8 @@ impl WgpuSim {
+             ccd_by_collider: self.ccd_by_collider && !self.has_colliderless_dynamic(),
+             awake_body_passes: self.awake_body_passes,
+             primal_tail: self.primal_tail,
++            colour_degree_first: self.colour_degree_first,
++            colour_from_scratch: self.colour_from_scratch,
+             gate_quiet_rounds: self.gate_quiet_rounds,
+             solve_loop: self.solve_loop && self.solve_loop_built() && known,
+             // Host commands that may move statics, sleepers, kinematics or colliders
+diff --git a/engine/crates/engine-webgpu/src/gpu_step_switches.rs b/engine/crates/engine-webgpu/src/gpu_step_switches.rs
+index dd05ca5..2be0250 100644
+--- a/engine/crates/engine-webgpu/src/gpu_step_switches.rs
++++ b/engine/crates/engine-webgpu/src/gpu_step_switches.rs
+@@ -16,6 +16,18 @@ impl WgpuSim {
          self.primal_tail = on;
      }
  
@@ -208,19 +221,10 @@ index a58ad5bc5..5da57e417 100644
      /// The island gate's quiet rounds (`EngineFeatures::gate_quiet_rounds`). Same results.
      pub fn set_gate_quiet_rounds(&mut self, on: bool) {
          self.gate_quiet_rounds = on;
-@@ -3676,6 +3694,8 @@ impl WgpuSim {
-             ccd_by_collider: self.ccd_by_collider && !self.has_colliderless_dynamic(),
-             awake_body_passes: self.awake_body_passes,
-             primal_tail: self.primal_tail,
-+            colour_degree_first: self.colour_degree_first,
-+            colour_from_scratch: self.colour_from_scratch,
-             gate_quiet_rounds: self.gate_quiet_rounds,
-             solve_loop: self.solve_loop && self.solve_loop_built(),
-             // Host commands that may move statics, sleepers, kinematics or colliders
-diff --git b/engine/crates/engine-world-lab/examples/rigid_awake_probe.rs a/engine/crates/engine-world-lab/examples/rigid_awake_probe.rs
-index c7462006f..c542ac5fd 100644
---- b/engine/crates/engine-world-lab/examples/rigid_awake_probe.rs
-+++ a/engine/crates/engine-world-lab/examples/rigid_awake_probe.rs
+diff --git a/engine/crates/engine-world-lab/examples/rigid_awake_probe.rs b/engine/crates/engine-world-lab/examples/rigid_awake_probe.rs
+index c746200..c542ac5 100644
+--- a/engine/crates/engine-world-lab/examples/rigid_awake_probe.rs
++++ b/engine/crates/engine-world-lab/examples/rigid_awake_probe.rs
 @@ -4,7 +4,7 @@
  //!
  //! ```bash
@@ -248,10 +252,10 @@ index c7462006f..c542ac5fd 100644
              other => eprintln!("unknown A/B switch {other}; ignored"),
          }
      }
-diff --git b/engine/crates/engine-world-wasm/src/defs.rs a/engine/crates/engine-world-wasm/src/defs.rs
-index 820656b3a..77e095d8b 100644
---- b/engine/crates/engine-world-wasm/src/defs.rs
-+++ a/engine/crates/engine-world-wasm/src/defs.rs
+diff --git a/engine/crates/engine-world-wasm/src/defs.rs b/engine/crates/engine-world-wasm/src/defs.rs
+index 820656b..77e095d 100644
+--- a/engine/crates/engine-world-wasm/src/defs.rs
++++ b/engine/crates/engine-world-wasm/src/defs.rs
 @@ -280,6 +280,8 @@ pub fn features(f: &mut Fields, d: &mut EngineFeatures) -> Result<(), JsValue> {
      f.bool("primalTail", &mut d.primal_tail)?;
      f.bool("solveLoop", &mut d.solve_loop)?;
@@ -261,11 +265,11 @@ index 820656b3a..77e095d8b 100644
      if let Some(s) = f.string("grid")? {
          d.grid = match s.as_str() {
              "split" => engine_webgpu::GridLayout::Split,
-diff --git b/engine/crates/engine-world-wasm/src/lib.rs a/engine/crates/engine-world-wasm/src/lib.rs
-index 24f508efe..40e4859df 100644
---- b/engine/crates/engine-world-wasm/src/lib.rs
-+++ a/engine/crates/engine-world-wasm/src/lib.rs
-@@ -820,11 +820,19 @@ impl WebWorld {
+diff --git a/engine/crates/engine-world-wasm/src/lib.rs b/engine/crates/engine-world-wasm/src/lib.rs
+index a88440d..e640d76 100644
+--- a/engine/crates/engine-world-wasm/src/lib.rs
++++ b/engine/crates/engine-world-wasm/src/lib.rs
+@@ -838,11 +838,19 @@ impl WebWorld {
      }
  
      /// A rigid step path switch, from the next step on (the native `ENGINE_*` switches;
@@ -286,10 +290,10 @@ index 24f508efe..40e4859df 100644
              "gate" => self.world.sim_mut().set_gate_quiet_rounds(value == "quiet"),
              _ => return Err(err(format!("setRigidSwitch: unknown switch {name}"))),
          }
-diff --git b/engine/slang/kernels/world_step_csr.slang a/engine/slang/kernels/world_step_csr.slang
-index a57bd5b4c..bc76e568e 100644
---- b/engine/slang/kernels/world_step_csr.slang
-+++ a/engine/slang/kernels/world_step_csr.slang
+diff --git a/engine/slang/kernels/world_step_csr.slang b/engine/slang/kernels/world_step_csr.slang
+index a57bd5b..bc76e56 100644
+--- a/engine/slang/kernels/world_step_csr.slang
++++ b/engine/slang/kernels/world_step_csr.slang
 @@ -473,6 +473,9 @@ void csr_sort(uint3 tid : SV_DispatchThreadID)
  }
  
