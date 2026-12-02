@@ -11,7 +11,7 @@
 //! - the API reference ([`reference::markdown`]): every operation's name in each language
 //!   and, for a method no binding has yet, why.
 //!
-//! The generated files are checked in; `engine-world`'s `tests/api_bindings.rs` fails when
+//! The generated files are checked in; this crate's `tests/current.rs` fails when
 //! one is stale and rewrites them with `BLESS=1`. Nothing depends on this crate at build
 //! time.
 //!
@@ -22,6 +22,7 @@
 pub mod cxx;
 pub mod names;
 pub mod parse;
+pub mod reference;
 pub mod repo;
 pub mod ts;
 pub mod wasm;

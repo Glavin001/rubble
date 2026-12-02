@@ -112,8 +112,7 @@ rbDestroyWorld(world);
 prototypes in `rubble.h` and writes one `rb::World` method per C function that takes the
 world, so it has every call the C ABI has. `cargo test -p engine-api-gen` fails when the
 committed copy is stale; `BLESS=1 cargo test -p engine-api-gen` rewrites it (after
-`rubble.h` itself is current). Do not edit it. The CI package and `build-ffi.sh` do not
-carry it yet: take it from `crates/engine-ffi/include/`, beside `rubble.h`.
+`rubble.h` itself is current). Do not edit it. `build-ffi.sh` packages it beside `rubble.h`.
 
 What a method changes from its C function, and nothing else:
 

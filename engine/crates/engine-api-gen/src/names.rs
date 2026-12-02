@@ -47,7 +47,8 @@ pub fn snake(camel: &str) -> String {
 
 /// The C function of a World method, after Box3D: `create_*` and `destroy_*` are free
 /// functions (`rbCreateBody`), a method on a body, shape or joint carries its object
-/// (`rbBody_SetTransform`), everything else is the world's (`rbWorld_Step`).
+/// (`rbBody_SetTransform`), everything else is the world's (`rbWorld_Step`). Where the C
+/// ABI names an operation otherwise, `repo::C_RENAMED` says so.
 pub fn c_function(method: &str) -> String {
     if method.starts_with("create_") || method.starts_with("destroy_") {
         return format!("rb{}", pascal(method));

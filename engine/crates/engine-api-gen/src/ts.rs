@@ -223,7 +223,7 @@ pub fn declarations(api: &Api, methods: &[&Method], header: &str) -> String {
     out.push_str(
         "\n/**\n * The World's methods (generated from the Rust `World`; the wasm module's `WebWorld`\n \
          * has every one of them). A method that fails throws an `Error` whose `code` is\n \
-         * `'unsupported'`, `'staleHandle'` or `'error'`.\n */\nexport interface WorldApi {\n",
+         * `'unsupported'`, `'staleHandle'`, `'invalid'` (an argument did not read as its type) or\n * `'error'`.\n */\nexport interface WorldApi {\n",
     );
     for m in methods {
         jsdoc(&m.docs, "  ", &mut out);

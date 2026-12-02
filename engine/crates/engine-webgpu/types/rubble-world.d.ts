@@ -392,7 +392,8 @@ export interface WeldJointDef {
 /**
  * The World's methods (generated from the Rust `World`; the wasm module's `WebWorld`
  * has every one of them). A method that fails throws an `Error` whose `code` is
- * `'unsupported'`, `'staleHandle'` or `'error'`.
+ * `'unsupported'`, `'staleHandle'`, `'invalid'` (an argument did not read as its type) or
+ * `'error'`.
  */
 export interface WorldApi {
   bodyApplyAngularImpulse(id: BodyId, impulse: Vec3, wake: boolean): void;

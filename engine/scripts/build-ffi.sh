@@ -2,7 +2,7 @@
 # Build Rubble's C library for this platform and package it for a game engine:
 #
 #   engine/ffi-dist/rubble-<os>-<arch>/
-#     include/rubble.h
+#     include/rubble.h, include/rubble.hpp (the C++ wrapper over it)
 #     lib/        librubble_ffi.{a,dylib,so} or rubble_ffi.{lib,dll,dll.lib}
 #                 static-link-libs.txt (what the static library needs)
 #     examples/hello.c, lab.c (the fracture lab: `lab <pack.json> [bonds] [steps]`)
@@ -54,7 +54,7 @@ case "$arch" in arm64) arch=aarch64 ;; esac
 PKG="$ENGINE/ffi-dist/rubble-$os-$arch"
 rm -rf "$PKG"
 mkdir -p "$PKG/include" "$PKG/lib" "$PKG/examples"
-cp crates/engine-ffi/include/rubble.h "$PKG/include/"
+cp crates/engine-ffi/include/rubble.h crates/engine-ffi/include/rubble.hpp "$PKG/include/"
 cp crates/engine-ffi/examples/hello.c crates/engine-ffi/examples/lab.c "$PKG/examples/"
 cp crates/engine-ffi/README.md "$PKG/README.md"
 printf 'Link the static library with these system libraries:\n%s\n' "$NATIVE_LIBS" \
