@@ -61,8 +61,8 @@ Status: `open`, `in progress (who)`, `done (commit, Chrome before → after)`, `
 | # | Item | Rows it moves | Evidence | Status |
 |---|---|---|---|---|
 | A1 | `split_member`: fewer or cheaper barriers | every contact row | 20–31 % of its samples on the barrier line; it is 52–60 % of 2–8 car rows | done for the barrier instruction (af4f497c8: `sync()` one barrier, 29 rows bit for bit, −0.0 to −1.0 % CUDA; Chrome not measured); the rest rejected: the samples are warps waiting on uneven phases, not barrier cost (notes) |
-| A2 | `split_group` step: the dependent-load chain | pile32, derby, lab | four adjacent lines of the step hold 90 % of its samples (long scoreboard, instruction-cache miss); 50 % of pile32 | open |
-| A3 | Split kernels below 128 registers (occupancy 50 → 75 %+) | every contact row, CUDA first | all three at 121–128 registers | open |
+| A2 | `split_group` step: the dependent-load chain | pile32, derby, lab | four adjacent lines of the step hold 90 % of its samples (long scoreboard, instruction-cache miss); 50 % of pile32 | open, re-scoped: those lines were the first launch's (profiler fixed, a3684fbc0); the step's longest launch is 71–82 % barrier, a few lanes' serial chains (notes) |
+| A3 | Split kernels below 128 registers (occupancy 50 → 75 %+) | every contact row, CUDA first | all three at 121–128 registers | rejected on CUDA: 128 is the cap 512-thread blocks force, a second block a multiprocessor needs ≤ 64, and the grid is 40 blocks on the T4's 40 (notes) |
 | A4 | `split_tests`: its barrier and `fleet` scan | 20–32 car rows | 14–21 % of those rows; 102 launches a frame | open |
 | B1 | Lone car: fewer launches a frame | drive, wall, rocks, ring + car | 279 launches, 0.02–0.09 waves each, GPU idle 10–15 % | open |
 | B2 | `wide_list` and `wide_aux`: the barrier | lone car, bricks_s | 33 % and 71 % of their samples on the barrier line | rejected with A1: drive −0.0 %, bricks_s −0.2 % from halving the barriers; `wide_aux` is a few lanes' serial work with the rest idle at the barrier |
@@ -108,6 +108,37 @@ Notes per item:
   tyre's drvForceNow) stay separate copies; with beamSum smaller no budget needed them.
   The streamed node record (§8.16): its scattered words read twice first (time only)
   cost −0.8 to +2.2 % on the same six rows, so its ceiling is about 2 %.
+- **A2, A3, 2026-12-02 result (branch `claude/split-group-loads`).** Profile mode took each
+  kernel's hot lines from its first launch, often a short one; `nsight.py` now takes the
+  longest launch in the profiled frame (`HOT_LAUNCH=first` keeps the old pick). On that
+  launch, the `split_group` step on pile32 is one workgroup for 1.5–2.7 ms and 71–82 % of
+  its samples are the barrier: about 15 levels a step of 1–2 owners each, every level an
+  apply phase and three residual phases, and lane 0 looping over the members while the
+  others wait. The time is in those serial chains, not in a load chain the other lanes could
+  overlap. The dependent load chains found:
+  - `beamUpdate`: state, then static record, then nodes (`explicit_beams_centred.slang`,
+    `jbeamUpdate`).
+  - `centredBeam`: record and list, then slope, then velocities and nodes.
+  - `beamSum`: header, then group check, then entries four a pass and a serial tail.
+
+  Time-only bounds (CUDA T4, `ablate=MASK` switch of `explicit_replay`, bit 0x80000000):
+  - `beamSum` done twice: headon +14.8 %, pile32 +3.5 %.
+  - `vvApplyOrderedIn`'s earlier-hit scan done twice: +0.1 %, +1.1 %. Rejected.
+
+  Built and dropped:
+  - `beamUpdate`'s static record loaded with its state. Two-build A/B: headon −0.4 %,
+    pile32 +0.3 %, bit for bit. Neutral.
+  - `centredBeam`'s end records loaded with the slope. Not timed: local Docker was down.
+  - `beamSum`'s tail loaded together, and eight entries a pass. These fail the build
+    ratchets: the duplication check fails on 87 kernels (`beamSum` is inlined at 41 sites),
+    and the inline budget is exceeded (`wide_centred_nodes` 683 and 857 lines against 656).
+    The eight-wide version also pushes two `selfsplit_member_vv` kernels past their
+    compile-cost line. `beamSum` needs one call site per kernel before its loads can widen.
+
+  A3: the split kernels run 512-thread blocks, so `fatbin_threads` sets
+  `-maxrregcount=128`. A second block on a multiprocessor would need 64 registers, and the
+  40-block grid already fills the T4's 40 multiprocessors, so cutting registers buys no
+  occupancy on CUDA.
 - **A2.** Re-profile `pile32` and `headon` first: the line numbers in `matrix-1202` are from
   1ade04f51 and the file has moved. Expect a chain of loads where each address depends on
   the last (group header → member → hit record). The fix is to read the chain's ends once
