@@ -598,6 +598,12 @@ uint flRowAt(uint r, uint v) { return r == FK_ROW_RUN ? fkRun(v) : (r == FK_ROW_
 // so a caller that knows its row passes that row's own helper, not flRowAt's choice of four.)
 uint flFindAt(uint row, uint x)
 {
+    // (BOUND, time only: the search twice, the second dependent on the first; r < 2^31.)
+    uint r = flFindAt1(row, x);
+    return flFindAt1(row, x + (r >> 31u));
+}
+uint flFindAt1(uint row, uint x)
+{
     uint lo = 0u;
     uint hi = gP.vehicles;
     for (uint it = 0u; it < 32u; it++)
