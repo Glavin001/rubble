@@ -294,52 +294,6 @@ float4 cplFaceFrame(uint v, uint k, float3 x)
     return cplFaceLocal(v, h, lp, pr, r, d);
 }
 
-// The count pass's face test (cplCountOne; explicit_beams_rigid_count.slang, "The count
-// pass's hits"): for a node inside a box shape its nearest face (0..5 in cplFaceLocal's
-// order), CPL_FACE_OTHER inside another kind (or with the cull off), CPL_FACE_OUT
-// outside. The same reads and expressions as cplFace, so the same inside decisions.
-static const uint CPL_FACE_OTHER = 6u;
-static const uint CPL_FACE_OUT = 7u;
-uint cplFaceId(uint v, uint k, float3 x)
-{
-    uint s = cplSphere(v, k);
-    if (!cplCullOn() || gNext[s + 13u] != CPL_BOX) return cplFace(v, k, x).w == 0.0 ? CPL_FACE_OUT : CPL_FACE_OTHER;
-    float3 p = asfloat(uint3(gNext[s], gNext[s + 1u], gNext[s + 2u]));
-    float4 pr = asfloat(uint4(gNext[s + 8u], gNext[s + 9u], gNext[s + 10u], gNext[s + 11u]));
-    float3 d = x - p;
-    if (dot(d, d) >= pr.z * pr.z) return CPL_FACE_OUT;
-    float4 r = asfloat(uint4(gNext[s + 4u], gNext[s + 5u], gNext[s + 6u], gNext[s + 7u]));
-    float3 l = cplRot(float4(-r.xyz, r.w), d);
-    float3 hh = float3(asfloat(gNext[s + 12u]), pr.x, pr.y);
-    if (!(l.x > -hh.x && l.x < hh.x && l.y > -hh.y && l.y < hh.y && l.z > -hh.z && l.z < hh.z)) return CPL_FACE_OUT;
-    uint face = 0u;
-    float dist = l.z + hh.z;
-    float t = hh.z - l.z;
-    if (t < dist) { dist = t; face = 1u; }
-    t = l.x + hh.x;
-    if (t < dist) { dist = t; face = 2u; }
-    t = hh.x - l.x;
-    if (t < dist) { dist = t; face = 3u; }
-    t = l.y + hh.y;
-    if (t < dist) { dist = t; face = 4u; }
-    t = hh.y - l.y;
-    if (t < dist) { dist = t; face = 5u; }
-    return face;
-}
-// cplFaceLocal's box normal for face `face` of shape k (its step frame's rotation).
-float4 cplBoxNormal(uint v, uint k, uint face)
-{
-    uint s = cplSphere(v, k);
-    float4 r = asfloat(uint4(gNext[s + 4u], gNext[s + 5u], gNext[s + 6u], gNext[s + 7u]));
-    float3 n = float3(0.0, 0.0, -1.0);
-    if (face == 1u) n = float3(0.0, 0.0, 1.0);
-    if (face == 2u) n = float3(-1.0, 0.0, 0.0);
-    if (face == 3u) n = float3(1.0, 0.0, 0.0);
-    if (face == 4u) n = float3(0.0, -1.0, 0.0);
-    if (face == 5u) n = float3(0.0, 1.0, 0.0);
-    return float4(cplRot(r, n), 1.0);
-}
-
 // --- The per-step shape cull (lossless; engine/docs/explicit-vehicles-in-world.md §6) ---
 // Every node tests every proxy shape of its vehicle (cplCount, cplContacts), and a
 // shape whose bounding sphere does not hold the node returns nothing at once
@@ -357,12 +311,8 @@ float4 cplBoxNormal(uint v, uint k, uint face)
 uint cplSphere(uint v, uint k) { return cplHdr(4u) + (v * cplS() + k) * CPL_SPHERE_WORDS; }
 #ifdef EB_CPL_DIRECT
 bool cplCullOn() { return (gMisc[coupleRec()].x & 2u) == 0u; }
-bool cplHitsOn() { return (gMisc[coupleRec()].x & 2050u) == 0u; }
 #else
 bool cplCullOn() { return (gsCpl[0] & 2u) == 0u; }
-// The node phase takes the count pass's hits (CPL_LIST_HIT): the cull on (bit 2 clear)
-// and the hits not turned off (bit 2048).
-bool cplHitsOn() { return (gsCpl[0] & 2050u) == 0u; }
 #endif
 
 // The spheres in workgroup memory as well (the same words): the frame's vehicle, or a
@@ -538,35 +488,32 @@ float3 cplContacts(uint v, uint local, float3 x, float3 f, float3 vel, float mas
     uint k0 = 0u;
     uint k1 = hdr.y;
     uint2 gn = cplGsNodes(v);
+    // `one`: the count pass found the node inside one shape alone this step (its range a
+    // single shape; the same position and step frames): the loop takes that shape at once,
+    // without walking the candidates and their cull tests again (a node inside the shape
+    // is inside its cull sphere). The same contact, arithmetic and sums. Off with the
+    // coupling header's bit 2048 (ring-impact.md).
+    bool one = false;
     if (local < gn.y)
     {
         uint r = gsCpl[CPL_GS_NODE + gn.x + local];
         if (r == CPL_NONE) return f;
         k0 = r & 0xFFFFu;
         k1 = min((r >> 16) + 1u, hdr.y);
+        one = k1 == k0 + 1u && (gsCpl[0] & 2048u) == 0u;
     }
     bool cull = listed || cplCullOn();
     uint nl = cplListNode(gStatic[v * 4u].x + local);
-    // The count pass's hits this step (CPL_LIST_HIT): none, one box and its face, or test.
-    uint hit = cplHitsOn() ? gNext[nl + CPL_LIST_HIT] : CPL_HIT_MANY;
-    if (hit == CPL_HIT_NONE) return f;
-    bool one = (hit >> 16) < CPL_FACE_OTHER;
-    bool every = !listed || (gNext[nl + 4u] & 0xFFFFu) == CPL_LIST_ALL;
-    uint count = one ? 1u : (every ? k1 : CPL_LIST_CAP);
-    for (uint e = one || !every ? 0u : k0, eStop = EB_END(464, e, count, 1u); e < eStop; e++)
+    bool every = one || !listed || (gNext[nl + 4u] & 0xFFFFu) == CPL_LIST_ALL;
+    uint count = every ? k1 : CPL_LIST_CAP;
+    for (uint e = every ? k0 : 0u, eStop = EB_END(464, e, count, 1u); e < eStop; e++)
     {
-        uint k = one ? (hit & 0xFFFFu) : (every ? e : ((gNext[nl + 4u + (e >> 1)] >> (16u * (e & 1u))) & 0xFFFFu));
-        float4 n4;
-        if (one)
-            n4 = cplBoxNormal(v, k, hit >> 16);
-        else
-        {
-            if (k >= k1) break;
-            if (k < k0) continue;
-            if (!cplMay(v, k, x, cull, gr)) continue;
-            n4 = cplFace(v, k, x);
-            if (n4.w == 0.0) continue;
-        }
+        uint k = every ? e : ((gNext[nl + 4u + (e >> 1)] >> (16u * (e & 1u))) & 0xFFFFu);
+        if (k >= k1) break;
+        if (k < k0) continue;
+        if (!one && !cplMay(v, k, x, cull, gr)) continue;
+        float4 n4 = cplFace(v, k, x);
+        if (n4.w == 0.0) continue;
         if (fastSide) n4 = cplFastSide(v, k, vel, n4);
         uint at = cplShape(v, k);
         uint j = gMisc[at].y;

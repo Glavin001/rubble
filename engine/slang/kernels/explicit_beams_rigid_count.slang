@@ -45,25 +45,11 @@ void cplCountBy(uint v, uint lane, uint lanes)
 // E and the shapes' fastest point speed, as float bits (atomic max; cleared at the
 // frame's start, cplListBegin). gNext right after the spheres (CouplingLayout::list_base):
 // per vehicle and shape its centre at the frame's first step (4 words), then per node
-// (global index) 12 words: x0, the limit m - E(build) (-1: no list), then 14 shape
-// indices, 16 bits each, in order, ended by 0xFFFF (0xFFFE first: more than 14 in reach,
-// every shape tested), then the step's hit word (CPL_LIST_HIT).
-static const uint CPL_LIST_CAP = 14u;
+// (global index) 12 words: x0, the limit m - E(build) (-1: no list), then 16 shape
+// indices, 16 bits each, in order, ended by 0xFFFF (0xFFFE first: more than 16 in reach,
+// every shape tested).
+static const uint CPL_LIST_CAP = 16u;
 static const uint CPL_LIST_WORDS = 12u;
-// --- The count pass's hits for the node phase (lossless) ---
-// The count pass (cplCountShapes, every step, every node it counts) already finds the
-// shapes a node is inside, in the order the node phase applies their contacts
-// (cplContacts tests the same candidates: the node's list, or every shape, in shape
-// order, the same position and step frames). It leaves the node word 11 of its record:
-// CPL_HIT_NONE inside none, a box shape k and its nearest face (k | face << 16: the
-// node is inside that box alone), else CPL_HIT_MANY. The node phase then applies no
-// proxy contact, or that box's contact with the face's normal (cplBoxNormal: the same
-// expression cplFaceLocal returns), without testing every candidate again; CPL_HIT_MANY
-// tests as before. The same contacts, forces and sums, in the same order, bit for bit.
-// Only with the shape cull (the step frames); off with the coupling header's bit 2048.
-static const uint CPL_LIST_HIT = 11u;
-static const uint CPL_HIT_NONE = 0xFFFFFFFFu;
-static const uint CPL_HIT_MANY = 0xFFFFFFFEu;
 static const uint CPL_LIST_ALL = 0xFFFEu;
 static const float CPL_LIST_MIN = 0.02;
 static const float CPL_LIST_MAX = 4.0;
@@ -152,14 +138,11 @@ uint4 cplSphereWords(uint v, uint k, uint2 gr)
     return uint4(gNext[s], gNext[s + 1u], gNext[s + 2u], gNext[s + 3u]);
 }
 
-// cplCountBy's test of one shape: counted on its body and in the range when inside, and
-// in the node's hit word (CPL_LIST_HIT).
-uint cplCountOne(uint v, uint k, float3 x, uint acc, uint range, inout uint hit)
+// cplCountBy's test of one shape: counted on its body and in the range when inside.
+uint cplCountOne(uint v, uint k, float3 x, uint acc, uint range)
 {
-    uint face = cplFaceId(v, k, x);
-    if (face == CPL_FACE_OUT) return range;
+    if (cplFace(v, k, x).w == 0.0) return range;
     gAcc[acc + gMisc[cplShape(v, k)].y].add(1);
-    hit = hit == CPL_HIT_NONE && face < CPL_FACE_OTHER ? (k | (face << 16)) : CPL_HIT_MANY;
     return range == CPL_NONE ? (k | (k << 16)) : ((range & 0xFFFFu) | (k << 16));
 }
 
@@ -174,7 +157,6 @@ uint cplCountShapes(uint v, float3 x, uint gi, uint nl, uint shapes, uint acc, u
 {
     float m = mode == 2u ? cplListMargin(length(gNodes[gi * 3u + 1u].xyz), vs, left) : 0.0;
     uint range = CPL_NONE;
-    uint hit = CPL_HIT_NONE;
     uint n = 0u;
     uint word = 0xFFFFFFFFu;
     for (uint e = 0u, eStop = EB_END(461, e, mode == 1u ? CPL_LIST_CAP : shapes, 1u); e < eStop; e++)
@@ -189,7 +171,7 @@ uint cplCountShapes(uint v, float3 x, uint gi, uint nl, uint shapes, uint acc, u
         uint4 w = cplSphereWords(v, k, gr);
         float3 d = x - asfloat(w.xyz);
         float dd = dot(d, d);
-        if ((mode == 0u && !cull) || dd < asfloat(w.w)) range = cplCountOne(v, k, x, acc, range, hit);
+        if ((mode == 0u && !cull) || dd < asfloat(w.w)) range = cplCountOne(v, k, x, acc, range);
         if (mode != 2u) continue;
         float l = sqrt(asfloat(w.w)) + m;
         // NaN lists the shape.
@@ -214,8 +196,6 @@ uint cplCountShapes(uint v, float3 x, uint gi, uint nl, uint shapes, uint acc, u
         gNext[nl + 2u] = asuint(x.z);
         gNext[nl + 3u] = asuint(n > CPL_LIST_CAP ? -1.0 : m - E);
     }
-    // (nl 0: cplCountBy's call, no record.)
-    if (nl != 0u) gNext[nl + CPL_LIST_HIT] = hit;
     return range;
 }
 // The node's mode for the listed count (cplCountShapes): 1 its list holds, 2 it builds.
