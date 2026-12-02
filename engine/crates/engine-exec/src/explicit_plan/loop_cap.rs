@@ -49,7 +49,10 @@ pub const LOOP_CENSUS_MAGIC: i32 = 0x4345_4E53;
 pub fn loop_census_pad(acc: &mut Vec<u8>, cap: u64) -> Result<(), String> {
     let end = cap as usize + 4;
     if acc.len() != end {
-        return Err(format!("loop census: the loop-cap flag (byte {cap}) is not gAcc's last word ({} bytes)", acc.len()));
+        return Err(format!(
+            "loop census: the loop-cap flag (byte {cap}) is not gAcc's last word ({} bytes)",
+            acc.len()
+        ));
     }
     acc.extend_from_slice(&LOOP_CENSUS_MAGIC.to_le_bytes());
     acc.resize(end + 4 + 8 * LOOP_CENSUS_IDS, 0);
@@ -60,7 +63,9 @@ pub fn loop_census_pad(acc: &mut Vec<u8>, cap: u64) -> Result<(), String> {
 /// since the counts were last zeroed. None without the mark.
 pub fn loop_census_read(acc: &[u32], cap: u64) -> Option<Vec<(u32, u32, u32)>> {
     let at = cap as usize / 4 + 1;
-    if acc.get(at).copied() != Some(LOOP_CENSUS_MAGIC as u32) || acc.len() < at + 1 + 2 * LOOP_CENSUS_IDS {
+    if acc.get(at).copied() != Some(LOOP_CENSUS_MAGIC as u32)
+        || acc.len() < at + 1 + 2 * LOOP_CENSUS_IDS
+    {
         return None;
     }
     Some(
@@ -81,7 +86,10 @@ mod tests {
     fn loop_census_region() {
         let mut acc = vec![0u8; 16];
         loop_census_pad(&mut acc, 12).unwrap();
-        let mut w: Vec<u32> = acc.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+        let mut w: Vec<u32> = acc
+            .chunks_exact(4)
+            .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+            .collect();
         w[4 + 1 + 2 * 7] = 3;
         w[4 + 2 + 2 * 7] = 51;
         assert_eq!(loop_census_read(&w, 12), Some(vec![(7, 3, 51)]));
