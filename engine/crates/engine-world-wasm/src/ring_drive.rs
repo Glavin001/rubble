@@ -161,11 +161,11 @@ impl WebWorld {
                 // warming it would only lengthen the load, by about 30 s cold. With
                 // RUBBLE_COUPLED_WIDE=0 (native only) the frames stay on the frame kernel until
                 // the split's modules are compiled (`pipeline_ready`, the same results).
-                // A car the wide passes do not run (the ETK K-series: its slide nodes make it
-                // an EB_AERO car) takes the frame kernel and its self split: those modules
-                // are compiled ahead too, so it splits from the first frame
-                // (`self_split_reachable`; before 2026-12-02 they compiled in the background,
-                // 18 s of unsplit frames on a cold load).)
+                // A car the wide passes do not run (an EB_AERO car with more than slide nodes:
+                // wings, commands, brakes, ...) takes the frame kernel and its self split: those
+                // modules are compiled ahead too, so it splits from the first frame
+                // (`self_split_reachable`). The ETK K-series, whose only aero feature is its two
+                // slide nodes, runs the wide passes (coupled-wide.md, slide nodes).)
                 let split = engine_webgpu::ExplicitBeamsGpu::self_split_reachable(&specs)
                     && engine_exec::explicit_plan::perf_bits::self_split_default();
                 engine_webgpu::ExplicitBeamsGpu::ahead_reachable(&mut specs, split);

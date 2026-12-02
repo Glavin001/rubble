@@ -158,9 +158,10 @@ impl FramePlanner {
     /// [`Self::set_vv_wide`] is on and can act: vehicle contact active, the wide passes
     /// possible and chosen ([`Self::set_wide`]; a fleet with surface contact: its pass as
     /// pipelines), no vehicle sleep (a sleeping vehicle's step count stands, and the wide
-    /// passes need one step parity for the fleet).
+    /// passes need one step parity for the fleet), no slide nodes (the node pass with the
+    /// frame-bounds check does not take their forces).
     pub fn vv_wide(&self) -> bool {
-        self.vv_wide && self.contact_active() && self.wide_ok() && self.wide_on && !self.sleep_on()
+        self.vv_wide && self.contact_active() && self.wide_ok() && self.wide_on && !self.sleep_on() && !self.aero
     }
 
     /// The contact plan's groups of two or more members as the host last read them back

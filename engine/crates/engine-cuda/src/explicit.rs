@@ -273,7 +273,8 @@ impl CudaExplicitBeams {
         for vv in [false, true] {
             out.extend(plan::self_split_module_names(aero, lanes, vv).into_iter().map(|(m, _, _)| Key::Split(m)));
         }
-        if !aero {
+        // (An aero fleet on the wide passes, slide nodes alone: the same list module.)
+        if !aero || layout.wide_ok {
             out.push(Key::Split(plan::wide_list_module_name(lanes).to_string()));
         }
         // (A fleet with vehicle contact on the wide passes while its plan holds no group,

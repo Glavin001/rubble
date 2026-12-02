@@ -40,6 +40,12 @@ Replays use `explicit_replay --ab-switch coupledwide` with
 
 T4 timings are directional. The Mac and Chrome numbers are the next rung.
 
+- **Later (§5–§7):**
+  - The ring car's peak frame is the node pass's proxy loop and the hits pass's tests. The
+    lossless options are ranked in §5.
+  - Slide nodes run on the wide passes (default on). The community ETK takes them:
+    9.97 → 6.17 ms GPU, bit for bit.
+
 ## 1. What each path runs for the coupling *(code reading)*
 
 | phase | frame kernel (`explicit_beams_frame.slang`) | wide passes |
@@ -223,6 +229,177 @@ bit.
 
 headon, pile2 and truss are within ±0.4 %.
 
+## 5. The ring car's peak frame *(measured, CUDA T4, strict floats)*
+
+The generated sedan on the wide passes with the list and fused aux work (`self_split=1`), from
+the ring's saved states. Each dispatch's GPU ms a frame of 34 steps, medians of 10 frames.
+
+| dispatch | step 300, driving | step 800, among bricks (peak) | growth |
+|---|---|---|---|
+| `wide_nodes` (Wide(2)) | 0.77 | 2.05 | +1.28 |
+| `wide_hits` (Wide(7)) | 0.50 | 1.05 | +0.55 |
+| `selfsplit_list_wide` | 0.98 | 0.95 | −0.03 |
+| `wide_centred_nodes` (Wide(9)) | 0.49 | 0.49 | 0 |
+| `selfsplit_pairs_wide` | 0.42 | 0.46 | +0.04 |
+| `wide_beams` (Wide(3)) | 0.39 | 0.39 | 0 |
+| `selfsplit_walk_wide` | 0.21 | 0.20 | 0 |
+| `wide_centred_beams` (Wide(8)) | 0.19 | 0.19 | 0 |
+| `wide_aux` (Wide(10)) | 0.05 | 0.12 | +0.07 |
+| the frame (GPU) | 3.83 | 5.73 | +1.90 |
+
+- There are 279 launches a frame at both points. The peak adds no launches; it is work inside
+  two kernels.
+- Step 1100 (wedged) is the same frame: 5.71 ms, nodes 2.05, hits 1.05.
+- The authored sedan at step 800 shows the same shape: 5.10 ms, nodes 2.78 (55 %).
+- **Where the growth is.** At step 800 the car touches 58 rigid proxies (the bricks). The node
+  pass runs each node's coupling loop over them, and the hits pass tests more self contacts.
+
+**Bounds by doing work twice** (memory: time-only bounds, bit for bit). A throwaway build ran
+one part of the node phase a second time with a runtime zero folded in; never committed.
+Step 800, best of 3 rounds:
+
+| repeated work | frame ms | bound on its cost |
+|---|---|---|
+| none | 5.93 | — |
+| the whole proxy loop, without its atomics | 6.68 | +0.74 |
+| each candidate's sphere test and face test | 6.34 | +0.40 |
+| the reactions' six atomics a contact | 5.99 | +0.06 (noise) |
+
+So the node pass's 1.28 ms of growth is about 0.74 ms of proxy loop. About 0.40 ms of that is
+the per-candidate sphere and face tests; the rest is the loop's walk over proxies. The atomics
+cost nothing.
+
+**Warm-up.** No cold pipeline was found on the peak frames. The cold-pipeline guard catches
+any cold creation.
+
+**The new profile tool's first reading** (coordinator, `PROFILE=1 run.sh --cuda`, the one-car
+drive row; not re-run here):
+- every wide pass is launch- or latency-bound (0.02–0.18 waves on the T4);
+- the GPU idles 14 % of the frame between its 279 launches;
+- one group barrier (explicit_beams.slang:438) takes a third of `wide_list`'s samples.
+
+### Ranked: lossless ways to take 1 ms off the peak frame
+
+Every item gives the same results bit for bit; nothing is dropped or coarsened.
+
+1. **The node pass's proxy loop: lanes take their candidates** (up to about 0.7 ms). Today each
+   node lane walks every proxy of its car and skips the far ones. Memory "scan-with-skip runs
+   serial on GPU": a loop shaped "skip unless mine" runs its body once per lane. Instead:
+   - build a per-step candidate list (node, proxy) once, from the broadphase the pass already
+     has;
+   - give each lane its own pairs;
+   - keep the same per-node sum order (sorted by node, then proxy), so the sums are bit for bit.
+
+   The bound says the loop costs about 0.74 ms at the peak and nothing while cruising. This is
+   the single largest lossless item.
+2. **The sphere and face tests: one pass, not two** (up to about 0.4 ms, part of item 1's
+   bound). The in-flight one-pass hits work (another session) tests each candidate once. Ship
+   that, or fold it into item 1's candidate list.
+3. **Launch overhead: 279 launches, 14 % idle** (about 0.5–0.8 ms on the T4). Every wide pass
+   runs at well under one wave. Ways to cut it:
+   - CUDA graphs for the 34-step frame (same kernels in the same order, so bit for bit);
+   - on WebGPU, fewer passes per step: the centred nodes and centred beams pair (0.68 ms
+     together) already shares one shape.
+
+   This is the cheapest to try on CUDA. Chrome's per-dispatch cost differs, so confirm it there
+   last.
+4. **`wide_list` (0.95 ms a frame, flat):** the barrier at explicit_beams.slang:438 takes a third
+   of its samples. A list kept across steps with an exact invalidation test would give the same
+   pairs with fewer builds; so would a barrier-free compaction (a warp-level prefix). This item
+   is worth up to about 0.3 ms.
+5. **Not worth it:** the reactions' atomics (≤0.06 ms) and the begin, rebase, end and close
+   passes (0.02 ms together).
+
+Items 1 and 3 together reach 1 ms with room. Item 1 alone is the only one that targets the
+peak's own growth.
+
+## 6. The community ETK on the wide passes *(measured, CUDA T4, strict floats)*
+
+**The 2848 against 3800 beams gap.** It comes from the loader settings, not from the content.
+- **The page** loads JBeam cars with `jbeam_vehicle_on(…, JbeamWheels::Raycast)` →
+  `from_desc_jbeam_raycast`, with `{fast_inv_sqrt: true, drag: true, turbulence: true}`. Drag
+  adds 476 `JbeamAeroTri` and 476 `JbeamAeroTri2` beam records: 2848 + 952 = 3800.
+- **The old `explicit_ab` timing** loaded with `drag: false, turbulence: false`, which gives
+  2848. It also dropped the slide nodes, through a local hack.
+- **Now:** `explicit_ab`'s JBeam loader matches the page (`fast_inv_sqrt: true`, drag and
+  turbulence on, raycast wheels), keeps the slide nodes, and prints the car's census.
+
+The ETK census under the page loader:
+- 457 nodes, 3800 beams, 508 triangles;
+- 2 slide nodes;
+- no wings, commands, brakes, shocks2 or triggers.
+
+**Timing:** the crash scenario, 30 frames of 34 steps, the page's loader with the slides kept.
+
+| path | GPU ms a frame | wall ms a frame |
+|---|---|---|
+| frame kernel, self split (`selfsplit_step_aero_wide`) | 9.97 | 15.61 |
+| wide passes + list + fused (this branch) | 6.17 | 5.69 |
+
+- That is −38 % GPU and −64 % wall.
+- The two paths match bit for bit (every state word).
+- Each matches the CPU reference: 0.000 mm rms, 4/4 broken, 341/341 bent.
+- The earlier 6.51 against 5.02 ms used the old loader with the slides dropped. It is
+  superseded.
+
+## 7. Slide nodes on the wide passes *(built, default on)*
+
+**Design.** `EB_SLIDES` is a define on the two existing wide modules that need it. There are no
+new modules and no new pipelines.
+- **`wide_nodes`** takes a slide slot's force once, at the top of `nodeUpdate`
+  (`slideTakeForce`, into `gSlideTaken`). Each update form adds it where the frame kernel's
+  `slideTake` would.
+- **`wide_hits`** runs the slide nodes (`slideNode`, a lane each) after the self hits are
+  applied, as the frame kernel does. On the frame's last step it syncs, then runs
+  `slideSettle` per slot. The sync's condition is uniform: it comes from the step constant.
+- **`wide_close` is unchanged.** Its budget could not take `slideSettle`.
+- **The slide code moved, unchanged,** from `explicit_beams_aero.slang` into
+  `explicit_beams_slides.slang` and `explicit_beams_slide_math.slang`. The aero modules include
+  them where the code was, so their WGSL is byte-identical.
+
+**Planner rule:**
+- `wide_ok` admits an aero fleet whose only aero feature is slide nodes
+  (`surface_fast::slides_only`).
+- `vv_wide` stays off for aero fleets: its node pass has no slide take.
+- The wide list for aero fleets uses the lane-based list and the aero walk and pairs.
+
+**Kept the same for other cars.** Of 447 WGSL modules, only `explicit_beams_wide_nodes.wgsl` and
+`explicit_beams_wide_hits.wgsl` changed. Every frame-kernel and aero module is byte-identical.
+A car without slide nodes takes neither new branch: `FLAG_SLIDES` is off and no node has a slot.
+
+**Proofs (CUDA T4, `ENGINE_CUDA_FMAD=0`):**
+- `self_collision_paths::slide_nodes_frame_kernel_and_wide_passes_agree`: the generated sedan
+  into a wall with two slide nodes (one holds, one breaks away). 40 frames bit for bit on five
+  paths:
+  - the frame kernel;
+  - wide without the list;
+  - wide with the list;
+  - the frame kernel's self split;
+  - wide with the list, fused.
+- `slide_nodes_on_the_wide_passes_match_cpu`: the sedan parked with the slides, 1 s against
+  the CPU reference. Results are the same wide and on the frame kernel:
+  - rms 0.51 mm, max 1.97 mm (bars 3 mm and 1 cm);
+  - the held node's distance to its rail is 138.45 mm on the GPU and on the CPU, against
+    163.33 mm without slide nodes;
+  - the weak node breaks away.
+- The other `self_collision_paths` tests and `explicit_parity` pass (5 + 5).
+- The ETK above: bit for bit against the frame kernel, and 0.000 mm against the CPU.
+- **The ring states.** The generated sedan at 300, 800 and 1100 and the authored sedan at 800,
+  wide against the frame kernel on this build: all four bit for bit (`explicit_replay --ab-switch wide`, 10 frames × 3 rounds). The frame kernel's sources are
+  byte-identical to the base, so wide on this build equals the base's wide.
+- **The scenario matrix, two builds** (`run.sh --cuda --base f55b83c8c`, 29 rows): PASS, all 29 rows bit for bit base against head, every row within −0.3 % to +1.1 % (12 rows, then the other 17; each build alternating, 3 processes).
+
+**Build ratchets** on fresh WGSL, with the directory passed explicitly:
+- `compile_cost --check`: 164 kernels, 0 failing.
+- `--dup-check`: 0 failing.
+- `inline_budget`: 0 past.
+- `check.py`: ok.
+- `fanout`, with fresh closures: within its lines. The allowlist gains one line per new file
+  only: `slide_math` 64, `slides` 64 and `slides_only` 2. No existing limit was raised.
+
+The first design, separate `_slides` modules, was dropped because it would have raised the
+fanout and dup limits.
+
 ## Follow-ups
 
 - **A readiness gate for the frame kind** (owner's follow-up, 2026-12-02; not built). The
@@ -233,10 +410,16 @@ headon, pile2 and truss are within ±0.4 %.
   the wide aux pass and `wide_nodes` too. Once it returns: the ring states for both cars at
   300/800/1100 and the lone-car coupled rows, bit for bit against the frame kernel.
 
+- **A possible inconsistency in the frame kernel (pre-existing, not changed here).** The
+  segmented frame's path (`EB_FRAME_SEG`) passes `origin` to `slideNode`; the main path passes
+  `SLIDE_FRAME`. Check which one is meant.
+
 ## Not done here (the Mac and Chrome rung)
 
 - The Mac wgpu suites: `explicit_rigid_gpu`, `explicit_beams_bitwise`, engine-world
   `explicit_vehicles`, and `engine-metal` parity (`explicit_parity.rs`'s coupled test asserts
   `!is_wide()` on a small procedural car, which still holds there).
+- `engine-metal` `vehicle_parity` after the slide-node change (§7): `wide_nodes` and
+  `wide_hits` changed for every wide car. Asked of the coordinator; no Mac GPU from here.
 - Chrome's module validation (`explicit-wgsl-check.mjs`), the ring page's peak gate (with
   `runConfig.coldPipelines`), and the measured cold load.

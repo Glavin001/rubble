@@ -2726,14 +2726,14 @@ impl ExplicitUpload {
             total_cands,
             group_total,
         ];
-        // The wide passes do not run wings, the fuselage drag, commands or shocks2.
-        // Raycast wheels run in the vehicle workgroups only.
+        // The wide passes do not run wings, the fuselage drag, commands, shocks2, centering,
+        // triggers or parking brakes; slide nodes they do (surface_fast::slides_only).
         // (Surface contact runs in the frame modules: not in the wide passes.)
         // (RUBBLE_WIDE_FORCE=1, a measurement of time only: the wide passes for a fleet
         // with raycast wheels, whose wheels then do nothing.)
         let _force = std::env::var("RUBBLE_WIDE_FORCE").as_deref() == Ok("1");
         // (Raycast wheels and the rigid coupling run in the wide passes' aux pass.)
-        let wide_ok = nv <= WIDE_MAX_VEHICLES && !aero && !any_surface;
+        let wide_ok = nv <= WIDE_MAX_VEHICLES && (!aero || surface_fast::slides_only(vehicles)) && !any_surface;
         // Every vehicle must have run the same steps for the wide passes (one
         // step parity for the group slots).
         let same_steps = vehicles.windows(2).all(|w| w[0].steps == w[1].steps);
@@ -2924,6 +2924,8 @@ pub struct FramePlanner {
     loop_unit: u64,
     vv_wide: bool,
     vv_seen: Option<u32>,
+    /// [`ExplicitLayout::aero`] (on the wide passes: slide nodes alone, [`Self::vv_wide`]).
+    aero: bool,
     /// [`Self::set_coupled_wide`] ([`perf_bits::coupled_wide_default`]).
     coupled_wide: bool,
     levels_once_offsets: bool, // (PERF_LEVELS_ONCE_OFFSETS: outside the words)
@@ -2956,6 +2958,7 @@ impl FramePlanner {
             loop_unit: layout.loop_unit,
             vv_wide: false,
             vv_seen: None,
+            aero: layout.aero,
             coupled_wide: perf_bits::coupled_wide_default(),
             levels_once_offsets: perf_flags_default() & PERF_LEVELS_ONCE_OFFSETS != 0,
             continuous: Default::default(),

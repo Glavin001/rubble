@@ -633,8 +633,10 @@ uint nodeUpdateCoupled(uint gi, uint4 info, uint vehicle, uint local, uint step,
         gAcc[gi * 3u + 1u].store(0);
         gAcc[gi * 3u + 2u].store(0);
     }
-#ifdef EB_AERO
+#if defined(EB_AERO)
     if ((info.x >> NODE_SLOT_SHIFT) != 0u) f = slideTake(f, info.x >> NODE_SLOT_SHIFT);
+#elif defined(EB_SLIDES)
+    if ((info.x >> NODE_SLOT_SHIFT) != 0u) f = sadd3(f, gSlideTaken);
 #endif
     uint flags = info.x;
     float3 pos = P.xyz;

@@ -993,7 +993,10 @@ impl SelfSplit {
 
     /// The wide passes' reused pair list: the list's part of a step (explicit_beams_wide_list).
     fn list_pipe(&self) -> &wgpu::ComputePipeline {
-        self.list.get_or_init(|| self.pipeline(&format!("explicit_beams_selfsplit_list{}", self.tag), "explicit_beams_wide_list", &self.step_layout))
+        // (Its module by lane count alone: an aero fleet on the wide passes, slide nodes
+        // alone, runs the same list.)
+        let lanes = if self.tag.ends_with("_wide") { 512 } else { 256 };
+        self.list.get_or_init(|| self.pipeline(wide_list_module(lanes), plan::WIDE_LIST_ENTRY, &self.step_layout))
     }
 
     /// With vehicle contact: [the vehicles' step, the walk, the pairs].
@@ -1595,8 +1598,9 @@ impl ExplicitBeamsGpu {
             }
         }
         // The wide passes' reused pair list (explicit_beams_wide_list), deferred as the
-        // self split's: wide frames walk their own grid until it is compiled.
-        if (!surface || fast) && !aero && layout.wide_capable() {
+        // self split's: wide frames walk their own grid until it is compiled. (An aero
+        // fleet is wide capable with slide nodes alone: the same list module.)
+        if (!surface || fast) && layout.wide_capable() {
             let name = wide_list_module(lanes);
             specs.push(crate::ComputeSpec {
                 label: "explicit_beams_wide_list",
