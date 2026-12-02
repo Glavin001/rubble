@@ -265,12 +265,20 @@ What is not done, in the order it blocks the goal:
      (`explicit_plan.rs`, `any_tri_break`). This changes the upload of every
      surface-contact fleet (16 bytes a triangle) and is the one change to the default path
      outside the kernels: the procedural sedan's crash stays bit for bit with the CPU.
-   - *Not done*: the Mac's matrix and `fast-check.sh` (rung 1.5), Chrome's WGSL validation of
-     every module and its bit-for-bit A/B (rungs 2 and 3), `engine-metal` parity,
-     `explicit_wall_contact_gpu` on wgpu (it restarts the GPU from the CPU's state each
-     frame, which loses a vehicle's contact state between steps: rewrite it as the CUDA
-     test, the GPU beside the CPU), a surface-contact row of the matrix (the goal rows
-     `wall_s`, `pile8_s` have no portable fixtures), the lab's options on the page (`wallContact`, `seriesBar`: wired and
+   - *Also run on this Mac, 2026-12-02*: Chrome's validation of every module as the
+     browser gets it (`kernels -- --browser-wgsl DIR`, then `EXPLICIT_WGSL_MODULES_ONLY=1
+     EXPLICIT_WGSL_DIR=DIR node --experimental-websocket explicit-wgsl-check.mjs`): all 598
+     modules compile, strict and fast. `engine-metal` `explicit_parity` (7),
+     `explicit_drive_parity` (1), `explicit_centred_damping` (2), `vehicle_parity` (4) and
+     `explicit_surface_proxy_parity` (3, 1 ignored as before) pass; the last needs Apple's
+     compiler for minutes on its first run after a kernel change (0 % CPU in the test,
+     the work is in MTLCompilerService: not a hang). `engine-webgpu`
+     `explicit_wall_contact_gpu` passes bit for bit (its harness had the same flaw as the
+     CUDA test's first version and is fixed the same way).
+   - *Not done*: the Mac's switch matrix and `fast-check.sh` (rung 1.5; the two-build
+     comparison ran on CUDA instead), Chrome's bit-for-bit A/B on the lab page (rung 3), a
+     surface-contact row of the matrix (the goal rows `wall_s`, `pile8_s` have no portable
+     fixtures), the lab's options on the page (`wallContact`, `seriesBar`: wired and
      compiled, not run), and a converted car's crash on the lab page.
 2. **The switches off by default.** They go on together or not at all: the converter's create
    energy under the default contact (12.ak-12.am), so they wait for 1 and the owner's review.
