@@ -152,40 +152,64 @@ function attribute(log, first, phaseMedian, measMedian) {
 }
 
 /**
- * The drawing's overlap with the step (profiler.mjs `overlap`, from builds whose page
- * reports it; null otherwise). Before the first step of each frame the profiler submits a
- * fence (an empty timed pass); a picture of an earlier frame still on the GPU after the
- * fence began overlaps that step's timed passes, and its time can land in the step's
- * timestamps. Per measured step: `ms` is the step as timed, "incl. draw overlap"; the
- * estimate without it is `ms − overlap` (at least 0), a lower bound of the step's own GPU
- * time (the step may have worked while the picture ran). Steps that are not a frame's first
- * have no fence and no overlap; a first step whose previous picture was not timed counts
- * with its full `ms` (`unknown`).
+ * The step against the drawing, on the GPU's clock (profiler.mjs `draws`, `fences`,
+ * `overlap`; null for recordings without them).
+ *
+ * The fence (on unless the run had fence=0): an empty timed pass submitted just before each
+ * frame's first step. `overlap`: how long the last picture was still on the GPU after the
+ * fence began; `idle`: the fence's begin minus that picture's end (the GPU idle before the
+ * frame's steps, when positive).
+ *
+ * The window test (with or without the fence): between two drawn frames A and B, every step
+ * taken after A's picture was submitted and before B's runs on the GPU after A's picture ends
+ * and before B's drawing begins (each frame submits its steps, then its picture; B's drawing
+ * reads what the steps wrote). So their timed ms add up to at most that window, B's first
+ * begin − A's picture end. A window whose steps add up to more: their timestamps cover GPU
+ * time outside it (a picture, or time before the steps really ran). Counted per window, and
+ * for the windows holding a rigid step over 2 ms.
  */
-function drawOverlap(log, meas) {
-  if (!log.overlap) return null;
-  const ov = new Map(log.overlap.map(([i, ms, gap]) => [i, { ms, gap }]));
+function drawWindow(log, meas, warm) {
+  if (!log.draws) return null;
   const rigid = (s) => s.seg.reduce((a, [n, ms]) => a + (n.startsWith('explicit') || n.startsWith('cpl_') ? 0 : ms), 0);
-  const excl = [], ovs = [], spikes = [];
-  let fenced = 0, unknown = 0;
-  for (const s of meas) {
-    const o = ov.get(s.step);
-    if (o) { fenced++; if (o.ms == null) unknown++; else ovs.push(o.ms); }
-    const m = o?.ms ?? 0;
-    excl.push(Math.max(0, s.ms - m));
-    const rg = rigid(s);
-    if (rg > 2) spikes.push({ rigid: rg, overlap: o ? o.ms : undefined });
-  }
-  const drawn = (log.frames || []).filter((f) => f.d).length;
-  const dr = log.draws || [];
+  const fenceOn = log.fenceOn ?? !!log.overlap;
+  const ovs = [], idle = [];
+  for (const [, ms, gap] of log.overlap || []) if (ms != null) { ovs.push(ms); idle.push(-gap); }
+  const frames = log.frames || [];
+  const drawn = frames.filter((f) => f.d);
+  const dr = log.draws;
   const pic = dr.map((d) => (d[1] ?? 0) + (d[2] ?? 0) + (d[3] ?? 0));
+  // The window test.
+  const byT = new Map(dr.map((d) => [d[0], d]));
+  const fstart = frames.map((f) => f.t);
+  const frameOf = (tS) => { let lo = 0, hi = fstart.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (fstart[m] <= tS + 1e-9) { k = m; lo = m + 1; } else hi = m - 1; } return k; };
+  const stepMs = new Map(meas.map((s) => [s.step, s]));
+  const takenIn = new Map(); // frame t -> step indices
+  for (const [i, tMs] of log.calls || []) { const k = frameOf(tMs / 1000); if (k < 0) continue; const t = frames[k].t; if (!takenIn.has(t)) takenIn.set(t, []); takenIn.get(t).push(i); }
+  const fIndex = new Map(frames.map((f, k) => [f.t, k]));
+  let windows = 0, over = 0, spikeWin = 0, spikeOver = 0, untimed = 0;
+  const excess = [], spikeExcess = [];
+  for (let k = 1; k < drawn.length; k++) {
+    const A = byT.get(drawn[k - 1].t), B = byT.get(drawn[k].t);
+    // (Recordings before the drawing's first begin was kept: the picture pass's begin, a
+    // wider window, so a weaker test.)
+    const bBegin = B?.[6] ?? B?.[4];
+    if (!A || !B || drawn[k - 1].t < warm || bBegin == null) continue;
+    const ia = fIndex.get(drawn[k - 1].t), ib = fIndex.get(drawn[k].t);
+    const idx = [];
+    for (let j = ia + 1; j <= ib; j++) idx.push(...(takenIn.get(frames[j].t) || []));
+    if (!idx.length) continue;
+    const ss = idx.map((i) => stepMs.get(i));
+    if (ss.some((s) => !s)) { untimed++; continue; }
+    const sum = ss.reduce((a, s) => a + s.ms, 0), win = bBegin - A[5], x = sum - win;
+    windows++; excess.push(x);
+    if (x > 0.1) over++;
+    if (ss.some((s) => rigid(s) > 2)) { spikeWin++; spikeExcess.push(x); if (x > 0.1) spikeOver++; }
+  }
   return {
-    excl: stats(excl), overExcl: excl.filter((x) => x > BUDGET).length, overlap: stats(ovs), fenced, unknown, overlapped: ovs.filter((x) => x > 0.05).length,
-    framesDrawn: drawn, frames: (log.frames || []).length, drawGpu: stats(pic),
-    // Rigid steps over 2 ms: how many had a fence (a frame's first step), and of those how
-    // many were overlapped by at least half their time over 0.3 ms.
-    rigidSpikes: { n: spikes.length, fenced: spikes.filter((x) => x.overlap !== undefined).length,
-      covered: spikes.filter((x) => x.overlap != null && x.overlap >= 0.5 * (x.rigid - 0.3)).length },
+    fenceOn, overlap: stats(ovs), idle: stats(idle), idleP10: quant(sorted(idle), 0.1), fenced: (log.overlap || []).length, overlapped: ovs.filter((x) => x > 0.05).length,
+    framesDrawn: drawn.length, frames: frames.length, drawGpu: stats(pic),
+    rigidSpikes: meas.filter((s) => rigid(s) > 2).length,
+    window: { n: windows, over, untimed, excess: stats(excess), spikeN: spikeWin, spikeOver, spikeExcess: stats(spikeExcess) },
   };
 }
 
@@ -210,7 +234,7 @@ function analyze(sc, dir) {
   const steps = log.steps, frames = log.frames;
   const meas = steps.filter((s) => s.t >= warm), first = steps.filter((s) => s.t < warm);
   r.gpu = stats(meas.map((s) => s.ms));
-  r.drawOverlap = drawOverlap(log, meas);
+  r.drawWindow = drawWindow(log, meas, warm);
   r.over = meas.filter((s) => s.ms > BUDGET).length;
   r.overAll = steps.filter((s) => s.ms > BUDGET).length;
   r.simRange = steps.length ? [Math.min(...steps.map((s) => s.step)) / RATE, Math.max(...steps.map((s) => s.step)) / RATE] : null;
@@ -319,16 +343,16 @@ for (const r of rows) {
   const fl = r.locked ? 'frame-locked' : `${f(r.firstLoad.max)} ms (${r.firstLoad.n} steps in first ${r.firstLoad.seconds} s${r.firstLoad.over ? `, ${r.firstLoad.over} over` : ''})`;
   L.push(`| ${r.name} | ${r.car}${r.config?.car ? ` (World: ${r.config.car})` : ''} | ${r.simRange ? `${f(r.simRange[0], 1)}–${f(r.simRange[1], 1)}` : '—'} | ${r.gpu.n} | ${f(r.gpu.median)} | ${f(r.gpu.p90)} | ${f(r.gpu.p99)} | **${f(r.gpu.max)}** | ${r.over} | ${r.verdict} | ${fl} | ${pt} |`);
 }
-if (rows.some((r) => r.drawOverlap)) {
-  L.push('', '## The step with and without the drawing\'s overlap', '');
-  L.push('The table above is the step as timed: **incl. draw overlap** (the player waits for it; the verdict counts it). A picture of an earlier frame still on the GPU when a frame\'s first step starts (the profiler\'s fence: an empty timed pass submitted just before that step) shares the GPU with the step, and its time can land in the step\'s timestamps. **Excl.** is each step minus that overlap (at least 0): a lower bound of the step\'s own GPU time. Verdict excl. is informational until the owner decides what the 8 ms verdict counts. Rigid > 2 ms: rigid steps over 2 ms; fenced: a frame\'s first step; covered: overlapped for at least half of their time over 0.3 ms.', '');
-  L.push('| Scenario | Median incl. | Max incl. | Median excl. | p99 excl. | **Max excl.** | Over ' + BUDGET + ' ms excl. | Verdict excl. (informational) | First steps fenced (overlap unknown) | Overlapped | Overlap p50 / p99 / max | Frames drawn | Picture GPU ms p50 / max | Rigid > 2 ms: fenced, covered |');
-  L.push('|---|---:|---:|---:|---:|---:|---:|---|---:|---:|---|---:|---|---|');
+if (rows.some((r) => r.drawWindow)) {
+  L.push('', '## The step against the drawing (GPU clock)', '');
+  L.push('Fence: the profiler\'s empty timed pass before each frame\'s first step (part of the measurement; docs/profiling-webgpu.md); a run with fence=0 is the A/B without it. Overlap: the last picture still on the GPU after the fence began. Idle: the fence began this long after that picture ended. Window test: between two drawn frames, the steps taken between them run after the first picture ends and before the second drawing begins, so their timed ms add up to at most that window; "over": windows whose steps add up to more than the window (+0.1 ms), i.e. timestamps covering GPU time outside it.', '');
+  L.push('| Scenario | Fence | Rigid steps > 2 ms | Overlapped (of fenced) | Overlap max | Idle before the steps p10 / p50 | Frames drawn | Drawing GPU ms p50 / max | Windows | Over | Excess p50 / max | Windows with a rigid step > 2 ms | of them over | their excess p50 / max |');
+  L.push('|---|---|---:|---:|---:|---|---:|---|---:|---:|---|---:|---:|---|');
   for (const r of rows) {
-    const o = r.drawOverlap;
-    if (!r.gpu || !o) { L.push(`| ${r.name} | ${f(r.gpu?.median)} | ${f(r.gpu?.max)} | — (no overlap record in this build) | — | — | — | — | — | — | — | — | — | — |`); continue; }
-    const vx = o.excl.max <= BUDGET ? 'PASS' : o.excl.p99 <= BUDGET ? 'FAIL: peak only' : o.excl.median <= BUDGET ? 'FAIL: p99' : 'FAIL: median';
-    L.push(`| ${r.name} | ${f(r.gpu.median)} | ${f(r.gpu.max)} | ${f(o.excl.median)} | ${f(o.excl.p99)} | **${f(o.excl.max)}** | ${o.overExcl} | ${vx} | ${o.fenced} (${o.unknown}) | ${o.overlapped} | ${f(o.overlap.median)} / ${f(o.overlap.p99)} / ${f(o.overlap.max)} | ${o.framesDrawn} of ${o.frames} | ${f(o.drawGpu.median)} / ${f(o.drawGpu.max)} | ${o.rigidSpikes.n}: ${o.rigidSpikes.fenced}, ${o.rigidSpikes.covered} |`);
+    const o = r.drawWindow;
+    if (!r.gpu || !o) { L.push(`| ${r.name} | — (no drawing record in this build) | | | | | | | | | | | | |`); continue; }
+    const w = o.window;
+    L.push(`| ${r.name} | ${o.fenceOn ? 'on' : 'OFF'} | ${o.rigidSpikes} | ${o.fenceOn ? `${o.overlapped} of ${o.fenced}` : '—'} | ${o.fenceOn ? f(o.overlap.max) : '—'} | ${o.fenceOn ? `${f(o.idleP10)} / ${f(o.idle.median)}` : '—'} | ${o.framesDrawn} of ${o.frames} | ${f(o.drawGpu.median)} / ${f(o.drawGpu.max)} | ${w.n}${w.untimed ? ` (+${w.untimed} untimed)` : ''} | ${w.over} | ${f(w.excess.median)} / ${f(w.excess.max)} | ${w.spikeN} | ${w.spikeOver} | ${f(w.spikeExcess.median)} / ${f(w.spikeExcess.max)} |`);
   }
 }
 L.push('', '## Configuration each row ran (read from the page\'s World: `WebWorld.runConfig`)', '');

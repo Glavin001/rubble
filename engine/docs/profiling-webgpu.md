@@ -181,6 +181,35 @@ spans, the top span) and a verdict: `PASS` (max at most 8 ms), `FAIL: peak only`
 `FAIL: p99`, `FAIL: median`, or `invalid` (not cross-origin isolated, not visible, 100 steps
 or fewer, page errors, statistics out of order). `--compare OLD_TAG` adds a before/now table.
 
+**The fence is part of the measurement.** While it records, `profiler.mjs` submits an empty
+timed compute pass on its own just before each frame's first World step (the fence; panel
+checkbox "fence", URL `fence=0` turns it off). Without it, the vehicle lab's rigid `step`
+showed isolated 4 to 10 ms steps (median 0.3 ms), and only on a frame's first step: 0 of 1,543
+later steps, 1 to 22 % of first steps (`step-position.py`; main-061d29a, 2026-12-02). With the
+fence (2026-12-02, one run per row on a loaded machine), lab8, lab20 and derby8 had **0** rigid
+steps over 2 ms. That was so with the drawing on and with it off (`draw=0`, the pages' "draw the
+picture" control). The fence's own pass took 0.002 ms (p50), 0.014 ms at most.
+
+The fence also records the GPU clock against the drawing. The picture of the frame before had
+always finished before the fence began: 0 of about 3,200 first steps were overlapped, with the
+GPU idle 0.65 ms or more (lab: 0.95 ms p50; ring: 4.9 ms). So the old spikes were not the
+picture's own time inside the step's timestamps. What the fence changes is that the step's pass
+is no longer the first work the GPU gets after going idle (see "Timestamps on Apple GPUs": a
+pass's begin tick can come before the GPU really runs it).
+
+The A/B with `fence=0` checks two things:
+- **The spikes return** without the fence.
+- **The window test** (`peak-report.mjs`, "The step against the drawing"). The steps taken
+  between two pictures must fit between the first picture's end and the next drawing's first
+  begin. If a spiking step's ms do not fit, its timestamps cover time outside that window: a
+  measurement artifact. If they fit, the time was spent between the pictures, after the GPU sat
+  idle: a wake-up cost that the fence hides by waking the GPU early. A page without the profiler
+  still pays that cost.
+
+Until that run settles it, the as-timed number with the fence is the gate's step. The A/B
+commands are `EXTRA_QUERY=fence=0` against the default, and `EXTRA_QUERY=draw=0` for the
+drawing.
+
 The rAF assertion differs from a normal run: `--peak` refuses a page that is hidden or
 under 5 Hz (throttled, about 1 Hz) but measures a visible page that is merely slow (a
 32-car scene runs rAF at 17 to 30 Hz because it is GPU-bound), and the table prints the rAF

@@ -6,6 +6,12 @@
 # the configuration each row really ran (read from the page's World, not from the URL) and a
 # PASS/FAIL verdict.
 #
+# The step is timed with the profiler's fence: an empty timed pass submitted just before each
+# frame's first World step. Without it the lab's first steps showed 4–10 ms rigid spikes that
+# the fence removes (docs/profiling-webgpu.md, "The fence is part of the measurement").
+# The report's "step against the drawing" table holds the GPU-clock evidence (overlap, idle,
+# the window test).
+#
 #   tools/webgpu-profile/peak-gate.sh [--tag TAG] [--compare OLD_TAG] [--repeat N] [--warm-cache] [SCENARIO...]
 #
 # From engine/. Writes <repo>/out/chrome-peak/TAG/{summary.json,table.md} (and one folder
@@ -41,9 +47,8 @@
 # EXTRA_QUERY=vehicleSleep=1 turns on the lab's "vehicle sleep" control at the engine's
 # thresholds, with sleepSpeed=M/S, sleepReach=MM, sleepDwell=STEPS to change them;
 # tools/vehicle-sleep/chrome-window.sh runs the rows both ways; EXTRA_QUERY=draw=0 turns
-# off the lab's and the ring's "draw the picture" control: the World alone on the GPU, the
-# A/B for the drawing's overlap with the step, which the report's "with and without the
-# drawing's overlap" table measures from the profiler's fences),
+# off the lab's and the ring's "draw the picture" control: the World alone on the GPU;
+# EXTRA_QUERY=fence=0 records without the profiler's fence, the A/B for it),
 # LOCK_WAIT (seconds the batch may wait for the GPU lock, default 3600), SITE (the page
 # folder to serve, default crates/engine-webgpu: a copy of it with another build's
 # generated/ measures that build while this tree rebuilds).

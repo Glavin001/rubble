@@ -49,6 +49,9 @@ export function attachProfiler(getWorld, opts = {}) {
   let gpuBase = null;
   const gpuMs = (raw) => { if (gpuBase === null) gpuBase = raw; return Number(raw - gpuBase) / 1e6; };
   let fence = null;
+  // Whether the fence is submitted (on by default; ?fence=0 or the panel's checkbox: off, to
+  // record the step without it, the A/B that shows what the fence changes).
+  let fenceOn = new URLSearchParams(location.search).get('fence') !== '0';
 
   // Every rAF callback timed; callbacks of one display frame share its timestamp.
   window.requestAnimationFrame = (cb) => rafNative((now) => {
@@ -74,7 +77,7 @@ export function attachProfiler(getWorld, opts = {}) {
       w.step = (...a) => {
         if (!on) return step(...a);
         const i = w.stepCount();
-        if (cur && stepsInFrame === 0 && (typeof w.canStep !== 'function' || w.canStep())) fenceBefore(i);
+        if (fenceOn && cur && stepsInFrame === 0 && (typeof w.canStep !== 'function' || w.canStep())) fenceBefore(i);
         const t0 = performance.now();
         const r = step(...a);
         if (r !== false) {
@@ -195,12 +198,16 @@ export function attachProfiler(getWorld, opts = {}) {
     /**
      * Every timed step and frame since start(): `{ t0, steps: [{t, step, ms, seg}],
      * frames: [{t, js, spans, dt, n, d}], calls: [[step, t (ms since t0), host ms]],
-     * draws: [[frame t, skin ms, shadow ms, picture ms, picture pass GPU begin ms, its end ms]],
+     * draws: [[frame t, skin ms, shadow ms, picture ms, picture pass GPU begin ms, its end ms,
+     * the drawing's first GPU begin ms]], fenceOn,
      * fences: [[step, frame t, GPU begin ms, GPU end ms]], overlap: [[step, ms, signed ms]] }`
      * (t0: performance.now() at start; calls: each step taken; d: the frame drew; draws and
      * fences: the drawing's overlap with the next frame's first step, see gpuBase).
      */
-    recording() { finishFrame(); return { ...log, overlap: overlaps() }; },
+    recording() { finishFrame(); return { ...log, fenceOn, overlap: fenceOn ? overlaps() : null }; },
+    get fence() { return fenceOn; },
+    /** Submit the fence before each frame's first step while recording (default on). */
+    setFence(v) { fenceOn = !!v; },
     /** The page drew a picture this frame. Returns the frame's token for drawTimes (null when not recording). */
     drawn() { if (!on || !cur) return null; cur.drew = 1; return (cur.now - logT0) / 1000; },
     /**
@@ -212,7 +219,9 @@ export function attachProfiler(getWorld, opts = {}) {
       // is the picture pass's own, the last of the three.)
       if (!on || token == null || log.draws.length >= LOG_CAP || !raw[4] || raw[5] < raw[4]) return;
       const ms = (a, b) => (raw[a] && raw[b] >= raw[a] ? Number(raw[b] - raw[a]) / 1e6 : null);
-      log.draws.push([token, ms(0, 1), ms(2, 3), ms(4, 5), gpuMs(raw[4]), gpuMs(raw[5])]);
+      // (The drawing's first timestamp: the earliest written of the three passes' begins.)
+      const first = [raw[0], raw[2], raw[4]].filter((x) => x && x <= raw[4]).reduce((a, b) => (b < a ? b : a));
+      log.draws.push([token, ms(0, 1), ms(2, 3), ms(4, 5), gpuMs(raw[4]), gpuMs(raw[5]), gpuMs(first)]);
     },
     stop() { finishFrame(); on = false; setHostProfile(false, false); },
     reset() { frames.length = 0; hostSpans(); gpuPending = []; },
@@ -304,6 +313,7 @@ function panel(prof, parent) {
     <b style="margin-right:auto">Profiler</b>
     <label title="GPU timestamps per step: one span, or a pass per phase (the split itself adds a little GPU time)">GPU <select data-k="timing"><option value="off">off</option><option value="step" selected>step</option><option value="phases">phases</option></select></label>
     <label title="Name every dispatch phase/kernel in GPU captures (no change to the work)"><input type="checkbox" data-k="labels"> labels</label>
+    <label title="While profiling: an empty timed pass, submitted on its own just before each frame's first World step (part of the measurement: without it that step's timestamps can include GPU time that is not the step's, docs/profiling-webgpu.md). Off only to show that difference (URL: fence=0). No change to the physics."><input type="checkbox" data-k="fence"> fence</label>
     <button data-k="replay" title="Replay the next step one dispatch at a time (15 reps each) and time every kernel alone. Holds the page for a moment; the simulation is left exactly as it was.">Kernel replay</button>
     <button data-k="copy" title="Copy the breakdown as JSON">Copy</button></div><pre data-k="out" style="margin:0;white-space:pre-wrap"></pre><pre data-k="rep" style="margin:6px 0 0;white-space:pre"></pre>`;
   document.body.append(box);
@@ -317,6 +327,13 @@ function panel(prof, parent) {
   };
   q('timing').onchange = (e) => prof.setGpuTiming(e.target.value);
   q('labels').onchange = (e) => prof.setDebugLabels(e.target.checked);
+  q('fence').checked = prof.fence;
+  q('fence').onchange = (e) => {
+    prof.setFence(e.target.checked);
+    const u = new URLSearchParams(location.search);
+    if (e.target.checked) u.delete('fence'); else u.set('fence', '0');
+    history.replaceState(null, '', `${location.pathname}?${u}`);
+  };
   q('copy').onclick = () => navigator.clipboard?.writeText(JSON.stringify(prof.summary(), null, 1));
   q('replay').onclick = async () => {
     q('rep').textContent = 'replaying…';
