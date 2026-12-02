@@ -32,6 +32,7 @@ use serde_json::{json, Value};
 #[path = "vehicle_lab/census.rs"] mod census;
 #[path = "vehicle_lab/ab.rs"] mod ab;
 #[path = "vehicle_lab/kernel_profile.rs"] mod kernel_profile;
+#[path = "vehicle_lab/wall_split.rs"] mod wall_split;
 use census::*;
 
 fn arg(k: &str) -> Option<String> {
@@ -2077,7 +2078,12 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
                         span - plain,
                         100.0 * (span - plain) / plain
                     );
+                    println!("     {}", engine_webgpu::PER_DISPATCH_NOTE);
                 }
+            }
+            // `--ab-wall`: the frame by dispatch class in wall time (vehicle_lab/wall_split.rs).
+            if std::env::args().any(|a| a == "--ab-wall") {
+                wall_split::run(x, &snap, lab.bench.t)?;
             }
             // `--ab-wide-profile`: 10 frames on the fleet-wide passes, each dispatch in its
             // own timed pass (`profile_wide_frame`): GPU ms a frame per pass kind (time

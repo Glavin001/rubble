@@ -40,7 +40,8 @@ one state, the same build), compares every state word and times each frame apart
         PASS only if each row is bit for bit (a host change the A/B cannot see, since
         it changes both halves alike)
 Options (environment): EXTRA (more vehicle_lab options for the replays, e.g. "--wheels-bodies 1"), FRAMES (default 10) frames a half, ROUNDS (default 3) the halves in turn, PROFILE_SPLIT=1 (each row's
-`--ab-profile`: the frame by dispatch kind; slower), THRESHOLD (% slower that fails,
+`--ab-profile`: the frame by dispatch kind, isolated passes; slower), PROFILE_SPLIT=wall (`--ab-wall`:
+by dispatch class in wall time, RUBBLE_WALL_CLASSES; docs/profiling-metal.md "Wall split"), THRESHOLD (% slower that fails,
 default below), WARM_MS (default 150: the GPU warmed from the state before the timed halves), LAB_BIN,
 CAR, STATES (the states' directory), RETRIES (default 2: a row past the threshold runs again,
 the median run decides), WORST=1 (each row's worst frame of either side beside its line), BIT_EXACT (default 1: the rows run with bit-exact results, the
@@ -324,6 +325,8 @@ def replay(row, switch):
                                "--ab-frames", str(FRAMES)] + os.environ.get("EXTRA", "").split()
     if os.environ.get("PROFILE_SPLIT") == "1":
         cmd.append("--ab-profile")
+    elif os.environ.get("PROFILE_SPLIT") == "wall":
+        cmd.append("--ab-wall")
     t0 = time.time()
     # (The GPU warmed for WARM_MS from the state first: a small row's first half otherwise
     # runs at the idle clock; scenario-matrix.md "Noise".)
@@ -833,9 +836,9 @@ def main():
             for l in r["out"].splitlines():
                 if "half on:" in l or "half off:" in l:
                     print("    " + l.strip())
-        if os.environ.get("PROFILE_SPLIT") == "1":
+        if os.environ.get("PROFILE_SPLIT") in ("1", "wall"):
             for l in r["out"].splitlines():
-                if re.search(r"profile at|^\s{5}\S.*\d+\.\d+%$|untimed frame|self split profile", l):
+                if re.search(r"profile at|wall split|^\s{5}(class|kind)\s|^\s{5}\S.*\d+\.\d+%$|untimed frame|self split profile|isolated-pass times", l):
                     print("    " + l.rstrip())
     wall = time.time() - t_all
     if baseline:
