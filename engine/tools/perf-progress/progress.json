@@ -186,7 +186,7 @@
   }
  ],
  "ring_runs": {
-  "label": "Ring as shipped (authored sedan): all fourteen runs, in the order taken",
+  "label": "Ring as shipped (authored sedan): all sixteen runs, in the order taken",
   "median": [
    6.2,
    6.3,
@@ -201,7 +201,9 @@
    6.5,
    6.48,
    6.22,
-   7.05
+   7.05,
+   6.03,
+   4.86
   ],
   "max": [
    7.93,
@@ -217,7 +219,9 @@
    8.34,
    8.22,
    8.78,
-   10.04
+   10.04,
+   8.05,
+   8.92
   ]
  },
  "ledger": [
@@ -410,24 +414,24 @@
  ],
  "summary": {
   "title": "Physics step in Chrome against the 8 ms target",
-  "verdict": "No scene meets 8 ms yet. Tonight's main finding: the ring's car has been running on a slower path than it needs to since mid-November; taken off it, the same frame costs 58 % less on CUDA with identical results. Whether that puts the ring under 8 ms is a Chrome question, and Chrome cannot be measured until the Mac's GPU is back.",
-  "measured": "Worst GPU time of one 1/60 s physics step, WebGPU in Chrome on an M3 Max, self-collision on, surface contact off (the pages' default). Main and this work were measured in the same session, each at its own defaults, two runs a scene (three for the ring), worst run shown; the build is PR #176 at da01f4ef6, before the schedule change (which affects World pages such as the ring, not the lab and derby rows). Lab and derby use the generated sedan. The ring page ships the authored sedan; the generated-sedan ring row is older (before today's list and schedule changes) and is being re-measured.",
+  "verdict": "One scene now meets 8 ms: the ring with the generated sedan, worst step 7.0 and 7.4 ms over two Chrome runs with no step over. The ring as shipped (authored sedan) is on the line at 8.1 and 8.9 ms, 2 and 5 steps over of about 1,280. The lab and derby scenes are far over and cannot reach 8 ms without changing results.",
+  "measured": "Worst GPU time of one 1/60 s physics step, WebGPU in Chrome on an M3 Max, self-collision on, surface contact off (the pages' default). The two ring rows with one car are new: PR #176 at 37617ec66, measured on 2 December after the reboot, two runs each; their main numbers are from the 1 December session, so compare loosely. The other six rows are from the last valid round before the GPU stuck (PR #176 at da01f4ef6) and are owed a new round on this build. Lab and derby use the generated sedan.",
   "tiles": [
    [
-    "0 of 8",
-    "scenes at or under 8 ms (Chrome, last valid round)"
+    "1 of 8",
+    "scenes at or under 8 ms in Chrome"
    ],
    [
-    "1.0–1.3×",
-    "over target at best: the ring as shipped"
+    "7.0–7.4 ms",
+    "ring + generated sedan, worst step, 2 runs: passes"
    ],
    [
-    "6.2×",
-    "over target at worst: 32 cars on the mountain"
+    "8.1–8.9 ms",
+    "ring as shipped (authored sedan): 2–5 steps over"
    ],
    [
-    "16 landed · 5 waiting",
-    "on by default in the PRs · proven on CUDA, waiting on the Mac"
+    "19 landed · 2 waiting",
+    "on by default in the PRs · proven on CUDA, not merged yet"
    ]
   ],
   "rows": [
@@ -438,10 +442,10 @@
      9.2
     ],
     "now": [
-     8.1,
-     10.0
+     8.05,
+     8.92
     ],
-    "note": "3 runs"
+    "note": "2 runs, new build"
    },
    {
     "name": "Ring 110k + 1 generated car",
@@ -450,40 +454,46 @@
      10.8
     ],
     "now": [
-     10.5,
-     10.5
+     6.97,
+     7.36
     ],
-    "note": "1 run"
+    "note": "2 runs, new build"
    },
    {
     "name": "Ring 110k, every brick awake",
     "main": 18.6,
-    "now": 18.7
+    "now": 18.7,
+    "note": "older build"
    },
    {
     "name": "Lab mountain, 8 cars",
     "main": 21.2,
-    "now": 21.4
+    "now": 21.4,
+    "note": "older build"
    },
    {
     "name": "Lab mountain, 20 cars",
     "main": 51.7,
-    "now": 37.6
+    "now": 37.6,
+    "note": "older build"
    },
    {
     "name": "Lab mountain, 32 cars",
     "main": 71.6,
-    "now": 49.7
+    "now": 49.7,
+    "note": "older build"
    },
    {
     "name": "Derby, 8 cars",
     "main": 21.8,
-    "now": 18.2
+    "now": 18.2,
+    "note": "older build"
    },
    {
     "name": "Derby, 32 cars",
     "main": 34.3,
-    "now": 31.3
+    "now": 31.3,
+    "note": "older build"
    }
   ],
   "groups": [
@@ -491,6 +501,18 @@
     "title": "Landed: on by default in the open PRs, waiting for your review",
     "status": "kept",
     "items": [
+     [
+      "Coupled cars on the faster path (PR #176)",
+      "the ring's car is off the one-workgroup kernel. CUDA, 29 rows bit for bit: one car 32 → 7.8 ms, bricks with surface contact −71 %, pole −61 %. Chrome: the generated-sedan ring passes at 7.0–7.4 ms"
+     ],
+     [
+      "Self split on by default (PR #176)",
+      "CUDA, 29 rows bit for bit: 8-car pile −39 %, head-on −23 %, 32-car pile −13 %; bit for bit with rigid coupling through the ring's impact"
+     ],
+     [
+      "Car-against-car detection hoisted out of the substep loop (PR #176)",
+      "CUDA, 29 rows bit for bit: 20-car mountain −10.5 %, derby 20 −9.4 %; its Chrome lab round is owed"
+     ],
      [
       "Fused aux work on by default (half of the lab's schedule) (PR #176)",
       "one car 17–23 % cheaper on CUDA, 15–20 % on the Mac, on the wide passes; like the list, it does not reach World pages"
@@ -558,28 +580,16 @@
     ]
    },
    {
-    "title": "Proven on CUDA, waiting on the Mac and one Chrome check before landing",
+    "title": "Proven on CUDA, not merged yet",
     "status": "finishing",
     "items": [
      [
-      "Coupled cars on the faster path",
-      "the ring's generated car 14.1 → 5.9 ms a frame on CUDA, bit for bit; no kernel change, only a stale rule removed. Remaining: the authored car's numbers, the 29-row proof, the page's warm-up list"
+      "Levels: slot table in place of a per-lane walk",
+      "CUDA, 29 rows bit for bit: 32-car pile −4.5 %, 20-car mountain −2.1 %; merges after a two-build compare in WebGPU on Modal"
      ],
      [
       "Coupling hits applied in one pass",
-      "12 rows bit for bit across two builds: bricks −10.0 %, tumble −8.6 %, wall −4.4 %"
-     ],
-     [
-      "Car-against-car detection hoisted out of the substep loop",
-      "merged into the integration branch and re-proven there: 29 CUDA rows bit for bit (20-car mountain −10.5 %, derby 20 −9.4 %, no row over +1.4 %); 16 Mac suites passed before the GPU stuck; Chrome confirmation waits"
-     ],
-     [
-      "Levels: slot table in place of a per-lane walk",
-      "CUDA, 29 rows bit for bit: 32-car pile −4.7 %, 20-car mountain −2.2 %; its Mac suites wait"
-     ],
-     [
-      "Self split on by default",
-      "the two Chrome device losses are explained by the stuck GPU, not this switch; it waits for a bit-for-bit proof with rigid coupling through the ring's impact (running on CUDA)"
+      "bricks −10.0 %, tumble −8.6 %, wall −4.4 % on CUDA, but it put 63 kernels over the duplication limit; being restructured to fit"
      ]
     ]
    },
@@ -588,16 +598,16 @@
     "status": "parked",
     "items": [
      [
-      "Reboot the Mac",
-      "the GPU has been stuck since 22:50; no Chrome or Mac measurement until it clears"
-     ],
-     [
       "Ghost collision triangles (torn-off parts drag live triangles up to 459 m)",
       "fixed in the generator: longest edge 459 → 2.5 m. Needs +76 statements on 60 kernels' duplication limits (compile +0.2 %)"
      ],
      [
       "Surface-contact cull",
       "1 car with surface contact −16 %. Its new kernel module adds 1 to 37 fan-out limit lines"
+     ],
+     [
+      "Ring page's default car",
+      "the generated sedan passes 8 ms on the ring; the authored sedan, the page's default, does not quite"
      ]
     ]
    },
@@ -606,16 +616,16 @@
     "status": "running",
     "items": [
      [
-      "Self split with rigid coupling: bit-for-bit proof through the impact",
-      "on CUDA from saved ring states, both cars"
+      "WebGPU checks on Modal (Dawn in Node on a T4)",
+      "Tint validation and bit-for-bit A/Bs of each new default without the Mac; shader cache filling"
      ],
      [
-      "Why the generated car lists 6,000 self-collision pairs against 575",
-      "a census by how far apart node and triangle sit at rest, for the generator's rulebook"
+      "NVIDIA profilers as one profile mode on Modal",
+      "timeline and per-kernel counters exported to a database and three small reports after each timed A/B"
      ],
      [
-      "Guards against tonight's cause",
-      "a fixture of another layout is refused on the host before any GPU write (with its test); a pipeline created after the first step is counted and fails the gate. Built, on the integration branch"
+      "Chrome round for the lab and derby rows on the new build",
+      "six rows above are from the older build"
      ]
     ]
    },
@@ -666,11 +676,11 @@
     ]
    }
   ],
-  "gains_note": "Each bar is one saved scene run both ways from the same state on CUDA (Modal T4), results bit for bit. CUDA timings are directional: they show which scenes a change helps and roughly how much, not the Chrome number. Pale bars are proven on CUDA and wait for the Mac checks.",
+  "gains_note": "Each bar is one saved scene run both ways from the same state on CUDA (Modal T4), results bit for bit. CUDA timings are directional: they show which scenes a change helps and roughly how much, not the Chrome number. Pale bars are proven on CUDA and are not merged yet.",
   "gains": [
    {
     "title": "Coupled cars on the faster path (the ring and every World page with one car)",
-    "status": "finishing",
+    "status": "kept",
     "rows": [
      [
       "Generated sedan among bricks (ring state)",
@@ -838,7 +848,7 @@
    },
    {
     "title": "Car-against-car detection hoisted out of the substep loop",
-    "status": "finishing",
+    "status": "kept",
     "rows": [
      [
       "20-car mountain at 2 s",
@@ -881,15 +891,11 @@
     ]
    }
   ],
-  "alert": [
-   "Chrome numbers below are from before 22:50 on 1 December.",
-   "The Mac's GPU has been stuck since then (a test fixture of an older layout was replayed and its kernels kept running); it probably needs a reboot. Everything new on this page is from CUDA, where results are checked bit for bit and timings are directional."
-  ],
   "ladders": [
    {
     "title": "The ring's car, one frame on CUDA: generated sedan wedged among the bricks, identical results",
     "max": 16,
-    "note": "A car coupled to rigid bodies was forced onto the one-workgroup kernel by a line older than the faster path's support for coupling. Dashed: proven on CUDA, not landed yet.",
+    "note": "A car coupled to rigid bodies was forced onto the one-workgroup kernel by a line older than the faster path's support for coupling.",
     "rows": [
      [
       "Today: the one-workgroup kernel",
@@ -897,9 +903,9 @@
       "main"
      ],
      [
-      "The faster path, with the kept list and fused work",
+      "The faster path, with the kept list and fused work (landed)",
       5.92,
-      "running"
+      "kept"
      ]
     ]
    },
