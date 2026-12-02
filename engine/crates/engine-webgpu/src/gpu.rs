@@ -474,8 +474,6 @@ pub struct WgpuSim {
     /// The primal's headroom colours in the sparse tail's workgroup
     /// (`EngineFeatures::primal_tail`).
     primal_tail: bool,
-    /// The island gate's quiet rounds (`EngineFeatures::gate_quiet_rounds`).
-    gate_quiet_rounds: bool,
     /// The solver iterations in one workgroup while few are awake
     /// (`EngineFeatures::solve_loop`).
     solve_loop: bool,
@@ -1202,6 +1200,7 @@ impl WgpuSim {
             pipes.insert(name.clone(), build_pipe(&device, name, wgsl, &bufs));
         }
 
+        let _ = mats;
         let hull_records = capacity.max_hull_vertices;
         // Every arena starts with the unit cube that box-versus-hull pairs reuse.
         let arena = HullArena::new();
@@ -1240,7 +1239,6 @@ impl WgpuSim {
             ccd_by_collider: features.ccd_by_collider,
             awake_body_passes: features.awake_body_passes,
             primal_tail: features.primal_tail,
-            gate_quiet_rounds: features.gate_quiet_rounds,
             solve_loop: features.solve_loop,
             colliderless: std::cell::Cell::new(None),
             archive_cold: features.archive_cold,
@@ -2414,6 +2412,18 @@ impl WgpuSim {
             "solve_primal_sparse_loop"
         };
         self.pipes.contains_key(k)
+    }
+
+    /// The solver iterations in one workgroup while few are awake, or a dispatch per
+    /// colour and dual (`EngineFeatures::solve_loop`).
+    pub fn set_solve_loop(&mut self, on: bool) {
+        self.solve_loop = on;
+    }
+
+    /// The primal's headroom colours in one tail dispatch, or one dispatch each
+    /// (`EngineFeatures::primal_tail`).
+    pub fn set_primal_tail(&mut self, on: bool) {
+        self.primal_tail = on;
     }
 
     /// `ccd_wake` / `ccd_unhold` by collider or by body (`EngineFeatures::ccd_by_collider`).
@@ -3642,7 +3652,6 @@ impl WgpuSim {
             ccd_by_collider: self.ccd_by_collider && !self.has_colliderless_dynamic(),
             awake_body_passes: self.awake_body_passes,
             primal_tail: self.primal_tail,
-            gate_quiet_rounds: self.gate_quiet_rounds,
             solve_loop: self.solve_loop && self.solve_loop_built() && known,
             // Host commands that may move statics, sleepers, kinematics or colliders
             // (apply_commands, this step): every bound, and the table rebuilt.
@@ -3771,7 +3780,6 @@ impl WgpuSim {
             &self.capacity,
             self.body_count,
             prev_contacts,
-            self.last_counters.manifold_count,
             self.record_hash(),
         )
     }
@@ -4916,8 +4924,6 @@ impl VehicleBackend for WgpuSim {
 mod host_state;
 #[path = "gpu_warm.rs"]
 mod warm;
-#[path = "gpu_step_switches.rs"]
-mod step_switches;
 #[path = "gpu_terrain.rs"]
 mod terrain;
 pub use terrain::TerrainStepReport;

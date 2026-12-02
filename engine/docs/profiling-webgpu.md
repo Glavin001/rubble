@@ -84,11 +84,8 @@ limiter, and the scenario matrix to admit any change.
    than bandwidth-bound. Next step: a capture of the colour passes for limiter and occupancy.
 2. **`world.poll` takes 2.4 ms per browser frame on the ring** (80 % of the frame's JS),
    against 0.03 ms on the 8-car lab. `world.poll.device` is 0, so it is host work that grows
-   with body count, not a GPU wait. Split and fixed 2026-12-01
-   (`docs/measurements/world-poll-cost.md`): it is the host turning 110k pose records into move
-   events the page never reads; the page now asks for none (JS 2.8 to 2.0-2.3 ms a frame). The
-   `capacity overflow (flags 0x100)` is the warm-start hash running out of slots, sized from
-   contacts rather than manifolds (same document).
+   with body count, not a GPU wait. Next step: split the span to find which part of poll
+   scales with the 110k bodies.
 3. **`solve_primal_sparse_compact` runs 4 workgroups on a 40-core GPU**: 0.15 ms per
    iteration, 0.6 ms per step. This is a near-serial tail of the colouring.
 4. **Empty and tiny dispatches in small rigid steps.** On the 8-car lab's rigid step (0.55

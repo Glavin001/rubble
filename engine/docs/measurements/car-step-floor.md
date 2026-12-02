@@ -645,3 +645,62 @@ mountain20_t2/t7/t12, derby20_t2/t5): PASS, all bit for bit, none slower (the on
 headon, side, clash8, pile8, pile32, barrier: PASS, all bit for bit; `self_collision_paths`
 PASS. `check.py`, `compile_cost.py --check`, `--dup-check`, `inline_budget.py`: ok with
 `git diff origin/claude/vehicle-architecture -- engine/tools/build-time/` empty.
+
+### 8.4 The lab's schedule as the engine's default: fused aux work and self split on
+
+**State: `wide_fused` and `self_split` are on by default on every host
+(`perf_bits::wide_fused_default`, `perf_bits::self_split_default`; `RUBBLE_WIDE_FUSED=0`,
+`RUBBLE_SELF_SPLIT=0` off). The group split stays off: it adds nothing measurable once self
+split is on.** Before this, the World ran a slower schedule than the lab page. On the Mac, one
+moving generated sedan with identical results took 4.37 ms a frame on the World's defaults
+(kept list on) and 3.16 ms on the lab's.
+
+CUDA (T4, `ENGINE_CUDA_FMAD=0`, every fixture row: 29). `explicit_replay` now takes
+`RUBBLE_REPLAY_SWITCHES=group_split=0:self_split=0:wide_fused=0`, so both halves start
+from the World's switches instead of the lab fixture's. Use `:` as the separator: gpu_run's
+`--env` splits on `,`. It also has two new switches, `worldsched` and `labsched`.
+`SHOW_HALVES=1` prints each half's switches and launches.
+- `fused`, self split and group split off on both halves: PASS, 29 rows bit for bit. The
+  one-car rows are faster (drive 4.90 → 4.08 ms, wall 6.27 → 5.12, bricks 6.30 → 4.88, rocks
+  5.97 → 4.79, tumble 5.37 → 4.24; 313 → 280 launches a frame). Every other row is within
+  ±0.4 %. `Switches::wide_fused_on` still leaves the fused work out while wheels see bodies or
+  surface contact is on.
+- `selfsplit`, fused and group split off: PASS, 29 rows bit for bit. One car: ±0.2 %. Cars
+  in contact or several cars are far faster, because self split with vehicle contact runs the
+  split group path (`schedule::frame_with`: `group = self_split_vv || group_split_on`). pile8
+  444 → 21.9 ms, headon 66.6 → 14.4, apart8 52.4 → 19.1, mountain20_t2 896 → 37.5,
+  derby20_t2 120 → 43.9.
+- `labsched`, all three on against all three off (the World's old defaults), on pile2, pile8,
+  headon, side, clash8, apart8, mountain20_t2 and derby20_t2: PASS, all bit for bit. The on
+  half matches `worldsched` (fused and self split on, group split off) within noise, so the
+  group switch adds nothing on top.
+  - The old default's frame is 5 launches, almost all of it one contact-kernel dispatch: one
+    workgroup per contact group runs all 34 steps. pile8, one 8-car group: ContactBig 446 ms;
+    apart8: Contact 52.7 ms.
+- `self_collision_paths` (engine-cuda) now also checks "frame kernel, self split" and "wide,
+  list, fused": 50 frames bit for bit on all five paths.
+- `world_replay` on drive, bricks and rocks, World step (median, wall), old switches → new:
+  5.03 → 4.29, 6.67 → 5.49, 6.33 → 5.27 ms. These ran in separate containers, so read them as
+  directional.
+
+Mac (wgpu, release, `RUBBLE_BIT_EXACT=1`, one binary per lock hold, new defaults):
+`explicit_beams_bitwise` 12/12, `explicit_rigid_gpu` 6/6 and `engine-world`'s
+`explicit_vehicles` 11/11 all pass. `run.sh fused ROW` with `EXTRA="--self-split 0"` (the off
+half is the World's old schedule), one row per hold, every row bit for bit (0.000 mm):
+drive 3.79 → 3.14 ms (−17 %), wall 4.95 → 4.09 (−17 %), bricks 4.52 → 3.53 (−22 %), rocks
+4.86 → 3.88 (−20 %).
+
+Browser compile cost: no module is added to any page's blocking warm-up. The ring page keeps
+`ahead_reachable(specs, false)`. Warming the self split there would add selfsplit_step
+(28.7 s predicted) to the load of a lone car that runs the wide passes and never takes it.
+`compute_specs_for` already lists the self-split and split-group modules, as deferred:
+compiled in the background after the load, with frames gated on `pipeline_ready`. That was
+already the case before this change. Fused adds no module.
+
+Not changed (the lab sets these; the World does not):
+- `piece_labels`: a hint for the kept list; any labels give the same results (doc of
+  `set_piece_labels`).
+- `piece_windows`: already on by default in the World; with no labels it is one window.
+- `own_travel_reach`: a vehicle flag that pads each contacter's anti-clip box by its own
+  travel instead of the fastest node's. The fixtures carry it on, since the lab makes them.
+  It is not proven bit for bit.

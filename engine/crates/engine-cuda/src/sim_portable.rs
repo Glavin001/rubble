@@ -94,10 +94,4 @@ impl CudaSim {
         self.last_counters.contact_count = contacts;
         self.last_counters.color_count = colors;
     }
-
-    /// The previous step's manifold count as a planning hint (sizes the warm-start record
-    /// hash; `WgpuSim::set_plan_manifolds`).
-    pub fn set_plan_manifolds(&mut self, manifolds: u32) {
-        self.last_counters.manifold_count = manifolds;
-    }
 }

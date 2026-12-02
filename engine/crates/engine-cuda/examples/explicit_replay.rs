@@ -61,46 +61,9 @@ fn main() -> anyhow::Result<()> {
     let p = Portable::from_bytes(&std::fs::read(&file)?).map_err(|e| anyhow::anyhow!("{file}: {e}"))?;
     let mut x = CudaExplicitBeams::from_portable(&p)?;
     println!("{file}: {} ({} vehicles, t {:.3}) on {}", p.header.note, p.header.layout.spans.len(), p.header.t, x.device_name());
+    replay_switches(&mut x)?;
     let perf0 = replay_perf_masks(&mut x);
-    let apply = |x: &mut CudaExplicitBeams, on: bool| -> anyhow::Result<()> {
-        match switch.as_str() {
-            s if s.starts_with("perf=") => {
-                let mask: u32 = s["perf=".len()..].parse()?;
-                x.planner_mut().set_perf_flags(if on { perf0 | mask } else { perf0 & !mask });
-            }
-            "groupsplit" => {
-                x.set_group_split(on);
-                x.set_self_split(on);
-            }
-            "selfsplit" => x.set_self_split(on),
-            // Surface contact on the fast schedules (the pass as pipelines).
-            "surffast" => x.set_surface_fast(on),
-            // Vehicle contact's frames without a group on the wide passes.
-            "vvwide" => x.planner_mut().set_vv_wide(on),
-            // Measurement (time only: the halves differ by design): vehicle contact on
-            // against off, where the fleet's own steps run as the wide passes.
-            "vv" => x.set_vehicle_contact(on),
-            "widelist" => {
-                x.set_wide(true);
-                x.set_wide_list(on);
-            }
-            // The kept list alone, unfused, self split off (both halves run the aux pass).
-            "widelistu" => x.set_wide_against_frame(on, true),
-            // The wide passes without (`wnl`) or with the kept list, unfused, self split off,
-            // against the frame kernel (off).
-            "wnl" | "wl" => x.set_wide_against_frame(switch == "wl", on),
-            "fused" => {
-                x.set_wide(true);
-                x.set_wide_list(true);
-                x.set_wide_fused(on);
-            }
-            "wide" => _ = x.set_wide(on),
-            // The host's own: indirect launches' counts read on the GPU, or read back.
-            "devindirect" => x.set_device_indirect(on),
-            other => anyhow::bail!("switch {other} is not on this host (perf=MASK, groupsplit, selfsplit, surffast, vvwide, vv, widelist, widelistu, wnl, wl, fused, wide, devindirect)"),
-        }
-        Ok(())
-    };
+    let apply = |x: &mut CudaExplicitBeams, on: bool| apply_switch(x, &switch, perf0, on);
     let steps = env_u("AB_STEPS", 34);
     let snap = x.snapshot()?;
     // (AB_WARM_MS: frames from the state first, so a GPU still at its idle clock does not
@@ -326,6 +289,83 @@ fn print_peak(runs: &[Vec<f64>]) {
         each.len(),
         each.iter().map(|m| format!("{m:.2}")).collect::<Vec<_>>().join(" ")
     );
+}
+
+/// The A/B's switch on one half (`on`) or the other, from the fixture's perf flags `perf0`.
+fn apply_switch(x: &mut CudaExplicitBeams, switch: &str, perf0: u32, on: bool) -> anyhow::Result<()> {
+    match switch {
+        s if s.starts_with("perf=") => {
+            let mask: u32 = s["perf=".len()..].parse()?;
+            x.planner_mut().set_perf_flags(if on { perf0 | mask } else { perf0 & !mask });
+        }
+        "groupsplit" => {
+            x.set_group_split(on);
+            x.set_self_split(on);
+        }
+        "selfsplit" => x.set_self_split(on),
+        // Surface contact on the fast schedules (the pass as pipelines).
+        "surffast" => x.set_surface_fast(on),
+        // Vehicle contact's frames without a group on the wide passes.
+        "vvwide" => x.planner_mut().set_vv_wide(on),
+        // Measurement (time only: the halves differ by design): vehicle contact on
+        // against off, where the fleet's own steps run as the wide passes.
+        "vv" => x.set_vehicle_contact(on),
+        "widelist" => {
+            x.set_wide(true);
+            x.set_wide_list(on);
+        }
+        // The kept list alone, unfused, self split off (both halves run the aux pass).
+        "widelistu" => x.set_wide_against_frame(on, true),
+        // The wide passes without (`wnl`) or with the kept list, unfused, self split off,
+        // against the frame kernel (off).
+        "wnl" | "wl" => x.set_wide_against_frame(switch == "wl", on),
+        "fused" => {
+            x.set_wide(true);
+            x.set_wide_list(true);
+            x.set_wide_fused(on);
+        }
+        "wide" => _ = x.set_wide(on),
+        // The World's schedule for a lone car: fused aux work and self split on
+        // (the lab's), or both off (the World's defaults before 2026-12-01).
+        "worldsched" => {
+            x.set_wide(true);
+            x.set_wide_list(true);
+            x.set_wide_fused(on);
+            x.set_self_split(on);
+        }
+        // The lab's schedule (group split, self split, fused aux work on) against the
+        // World's defaults before 2026-12-01 (all three off); the kept list on in both.
+        "labsched" => {
+            x.set_wide(true);
+            x.set_wide_list(true);
+            x.set_wide_fused(on);
+            x.set_self_split(on);
+            x.set_group_split(on);
+        }
+        // The host's own: indirect launches' counts read on the GPU, or read back.
+        "devindirect" => x.set_device_indirect(on),
+        other => anyhow::bail!("switch {other} is not on this host (perf=MASK, groupsplit, selfsplit, surffast, vvwide, vv, widelist, widelistu, wnl, wl, fused, wide, worldsched, labsched, devindirect)"),
+    }
+    Ok(())
+}
+
+/// `RUBBLE_REPLAY_SWITCHES=name=0|1:...` (or `,`) (`group_split`, `self_split`, `wide_fused`): the
+/// host switches both halves start from in place of the fixture's (a fixture carries its
+/// maker's; the lab's differ from the World's defaults).
+fn replay_switches(x: &mut CudaExplicitBeams) -> anyhow::Result<()> {
+    let Ok(list) = std::env::var("RUBBLE_REPLAY_SWITCHES") else { return Ok(()) };
+    for item in list.split([',', ':']).filter(|s| !s.is_empty()) {
+        let (name, v) = item.split_once('=').ok_or_else(|| anyhow::anyhow!("RUBBLE_REPLAY_SWITCHES: {item} is not name=0|1"))?;
+        let on = v == "1";
+        match name {
+            "group_split" => x.set_group_split(on),
+            "self_split" => x.set_self_split(on),
+            "wide_fused" => x.set_wide_fused(on),
+            other => anyhow::bail!("RUBBLE_REPLAY_SWITCHES: {other} (group_split, self_split, wide_fused)"),
+        }
+    }
+    println!("replay switches {list} (both halves, before the A/B's switch)");
+    Ok(())
 }
 
 /// The fixture's own perf flags, with `RUBBLE_REPLAY_PERF_CLEAR` / `_SET` applied to both halves

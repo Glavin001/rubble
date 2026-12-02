@@ -257,7 +257,9 @@ impl<K: Clone> ReadbackRing<K> {
                     .slice(s.records..s.records + count as u64 * 32)
                     .get_mapped_range()
                     .expect("mapped range");
-                bytemuck::pod_collect_to_vec(&records[..])
+                (0..count)
+                    .map(|k| bytemuck::pod_read_unaligned(&records[k * 32..k * 32 + 32]))
+                    .collect()
             } else {
                 Vec::new()
             };

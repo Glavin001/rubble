@@ -80,6 +80,19 @@ pub fn wide_list_default() -> bool {
     std::env::var("RUBBLE_WIDE_LIST").as_deref() != Ok("0")
 }
 
+/// [`schedule::Switches::wide_fused`]'s default on every host: on, as the vehicle lab's
+/// (car-step-floor.md §8.4: bit for bit on the CUDA matrix; [`schedule::Switches::wide_fused_on`]
+/// still leaves it out while wheels see bodies or with surface contact); `RUBBLE_WIDE_FUSED=0` off.
+pub fn wide_fused_default() -> bool {
+    std::env::var("RUBBLE_WIDE_FUSED").as_deref() != Ok("0")
+}
+
+/// [`schedule::Switches::self_split`]'s default on every host: on, as the vehicle lab's
+/// (car-step-floor.md §8.4: bit for bit on the CUDA matrix); `RUBBLE_SELF_SPLIT=0` off.
+pub fn self_split_default() -> bool {
+    std::env::var("RUBBLE_SELF_SPLIT").as_deref() != Ok("0")
+}
+
 #[cfg(test)]
 mod tests {
     /// [`super::PERF_ALL`] lists every single-bit `PERF_*` switch the sources define.

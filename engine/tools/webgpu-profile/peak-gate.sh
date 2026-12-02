@@ -22,10 +22,9 @@
 #
 # Scenarios (page, query, car; the generated sedan `car=gen` is the benchmark car,
 # AGENTS.md "The car for every vehicle benchmark"):
-#   ring-sedan   brick-ring-drive.html, ring 110k + one car (the page's default, the authored
-#                sedan), sleep off.
+#   ring-sedan   brick-ring-drive.html, ring 110k + one car, sleep off. The page offers only
+#                the authored sedan (or the local-only ETK): no generated sedan there.
 #   ring-sedan-sleep  the same page with sleep on (its default): the product's ring row.
-#   ring-gen / ring-gen-sleep  the same two rows with the generated sedan (the page's car=gen)
 #   lab8-sedan   vehicle-lab mountain, 8 cars, AUTHORED sedan: the 2026-11-30 baseline row
 #   lab8-gen / lab20-gen / lab32-gen   the mountain, 8 / 20 / 32 generated sedans
 #   derby8-gen / derby32-gen           the lab's demolition derby (head-on, piled up)
@@ -68,10 +67,8 @@ if [[ -s "$HOME/.nvm/nvm.sh" ]]; then . "$HOME/.nvm/nvm.sh"; cd "$REPO" && nvm u
 LAB='mode=mountain&terrain=ledges'
 # name|page|query|car|note|locked (FROM,TO simulated seconds; empty: the page's real-time loop)
 ALL=(
-  "ring-sedan|brick-ring-drive.html|car=sedan&auto=1&sleep=0&timing=step|authored sedan|ring 110k, one car (the page's default car)|"
+  "ring-sedan|brick-ring-drive.html|car=sedan&auto=1&sleep=0&timing=step|authored sedan|ring 110k, one car; this page has no generated sedan|"
   "ring-sedan-sleep|brick-ring-drive.html|car=sedan&auto=1&timing=step|authored sedan|ring 110k, one car, sleep ON: the page as it ships (ring-sedan forces every brick awake)|"
-  "ring-gen|brick-ring-drive.html|car=gen&auto=1&sleep=0&timing=step|generated sedan|ring 110k, the generated sedan, every brick awake|"
-  "ring-gen-sleep|brick-ring-drive.html|car=gen&auto=1&timing=step|generated sedan|ring 110k, the generated sedan, sleep ON|"
   "lab8-sedan|vehicle-lab.html|$LAB&car=sedan&res=low&cars=8&timing=step|authored sedan|2026-11-30 baseline row (14.8 ms median)|"
   "lab8-gen|vehicle-lab.html|$LAB&car=gen&cars=8&timing=step|generated sedan||"
   "lab20-gen|vehicle-lab.html|$LAB&car=gen&cars=20&timing=step|generated sedan||"

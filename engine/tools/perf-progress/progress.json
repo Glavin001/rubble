@@ -411,10 +411,10 @@
  "summary": {
   "title": "Physics step in Chrome against the 8 ms target",
   "verdict": "No scene meets 8 ms yet. Crowded scenes are 1.2–1.4× faster than main with the levels fix on by default; the ring and the 8-car lab are unchanged so far. No lossless change found so far gives the 2.5–6× the crowded scenes still need.",
-  "measured": "Worst GPU time of one 1/60 s physics step, WebGPU in Chrome on an M3 Max, self-collision on, surface contact off (the pages' default). Lab and derby use the generated sedan. The ring page ships the authored sedan; the generated sedan (the product car) was measured on it before today's list and schedule changes. 'Now' was measured with the levels fix switched on, before it became the default: a re-run at the defaults is queued.",
+  "measured": "Worst GPU time of one 1/60 s physics step, WebGPU in Chrome on an M3 Max, self-collision on, surface contact off (the pages' default). Lab and derby use the generated sedan; the ring uses the authored sedan until the generated one lands. 'Now' was measured with the levels fix switched on, before it became the default: a re-run at the defaults is queued.",
   "tiles": [
    [
-    "0 of 8",
+    "0 of 7",
     "scenes at or under 8 ms"
    ],
    [
@@ -426,13 +426,13 @@
     "over target at worst: 32 cars on the mountain"
    ],
    [
-    "13 landed · 2 waiting",
+    "10 landed · 5 waiting",
     "changes on by default in the PRs · proven, waiting on checks"
    ]
   ],
   "rows": [
    {
-    "name": "Ring 110k + 1 authored car",
+    "name": "Ring 110k + 1 car, as shipped",
     "main": [
      7.8,
      10.2
@@ -444,19 +444,7 @@
     "note": "14 runs"
    },
    {
-    "name": "Ring 110k + 1 generated car",
-    "main": [
-     9.7,
-     10.8
-    ],
-    "now": [
-     9.7,
-     10.8
-    ],
-    "note": "2 runs"
-   },
-   {
-    "name": "Ring 110k, every brick awake",
+    "name": "Ring 110k + 1 car, every brick awake",
     "main": 18.6,
     "now": 18.7
    },
@@ -508,18 +496,6 @@
       "contact rows 2–4 % on CUDA; a single car unchanged"
      ],
      [
-      "Kept self-collision pair list on every path (PR #176)",
-      "one moving car 10–25 % cheaper on the Mac at the World's settings, 41–52 % on CUDA; a Chrome A/B on the ring is running"
-     ],
-     [
-      "Levels in one pass (PR #176)",
-      "32-car pile another 4.7 % on CUDA; Chrome confirmation queued"
-     ],
-     [
-      "Lone cars on the solo kernel (PR #173)",
-      "2 cars apart 32 → 13 ms on CUDA; helps World pages with 2+ cars, not the lab"
-     ],
-     [
       "Kernels compiled before the first step (PR #176)",
       "no kernel is created mid-run; no peak moved, since none was a compile"
      ],
@@ -550,12 +526,24 @@
     "status": "finishing",
     "items": [
      [
-      "Sleep gate stops when nothing changes",
-      "at most 0.1 ms on the product path; one Chrome confirmation queued"
+      "Kept self-collision pair list on every path",
+      "one car 42–55 % cheaper on CUDA (6.98 → 4.05 ms); Chrome not measured yet"
      ],
      [
-      "Car-against-car detection hoisted out of the substep loop",
-      "lossless on 29 CUDA rows: derby 20 −10.3 %, 20-car mountain −10.5 %, slowest row +1.4 %; all build limits held; Mac suites next"
+      "Levels in one pass",
+      "32-car pile another 4.7 % on CUDA"
+     ],
+     [
+      "Lone cars on the solo kernel (PR #173)",
+      "2 cars apart 32 → 13 ms on CUDA; helps World pages with 2+ cars, not the lab"
+     ],
+     [
+      "Surface-contact cull",
+      "1 car with surface contact −16 %; only matters with surface contact on"
+     ],
+     [
+      "Sleep gate stops when nothing changes",
+      "at most 0.1 ms on the product path"
      ]
     ]
    },
@@ -566,10 +554,6 @@
      [
       "Ghost collision triangles (torn-off parts drag live triangles up to 459 m)",
       "fixed in the generator: longest edge 459 → 2.5 m. Needs +76 statements on 60 kernels' duplication limits (compile +0.2 %)"
-     ],
-     [
-      "Surface-contact cull",
-      "1 car with surface contact −16 %. Its new kernel module adds 1 to 37 fan-out limit lines"
      ]
     ]
    },
@@ -578,20 +562,16 @@
     "status": "running",
     "items": [
      [
-      "The lab's lossless schedule as the engine default",
-      "one car 4.37 → 3.16 ms on the Mac, same results: the World pages (the ring) run a slower schedule than the lab today"
-     ],
-     [
-      "Applying hits, toward its floor",
-      "the largest lossless item identified: 58.7 µs a substep per car on the 8-car pile against a ~22 µs floor; being split by measurement"
-     ],
-     [
-      "Honest numbers at the defaults: PR #176 against main",
-      "one Chrome round on the current head, two runs a scene"
+      "Honest numbers at the defaults: PR #176 against main, 3 runs a scene",
+      "queued in Chrome; replaces the \"switch turned on by hand\" figures above"
      ],
      [
       "Generated sedan on the ring page",
-      "works; in Chrome the ring is slower with it (median 8.0–8.6 ms against 6.4–6.9): the car's frame is 6.4 ms against 4.0–4.6. Being merged as an option"
+      "it drives and breaks the wall in Chrome; GPU numbers queued"
+     ],
+     [
+      "Ring: does the plan lag behind an impact?",
+      "checking whether stale counters cause the ring's worst steps"
      ]
     ]
    },
@@ -599,6 +579,10 @@
     "title": "Tried and dropped: no gain, or it breaks a rule",
     "status": "closed",
     "items": [
+     [
+      "Car-against-car detection hoisted out of the substep loop",
+      "lossless, but 0–9 % against a 21–36 % bound; parked on its branch"
+     ],
      [
       "Overlapping independent dispatches of a substep",
       "measured with CUDA streams: 0.4–5 %. A substep is a chain of a few long dispatches, not a wide graph"
@@ -637,163 +621,6 @@
      ]
     ]
    }
-  ],
-  "gains_note": "Each bar is one saved scene run both ways from the same state on CUDA (Modal T4), results bit for bit. CUDA timings are directional: they show which scenes a change helps and roughly how much, not the Chrome number. The Chrome picture above updates when the single Chrome round on the current head returns.",
-  "gains": [
-   {
-    "title": "Levels fix + levels in one pass",
-    "status": "kept",
-    "rows": [
-     [
-      "32-car pile",
-      30.1
-     ],
-     [
-      "8-car pile, surface contact on",
-      14.3
-     ],
-     [
-      "20-car mountain at 7 s",
-      9.1
-     ],
-     [
-      "20-car derby at 5 s",
-      9.1
-     ],
-     [
-      "Side impact",
-      4.4
-     ],
-     [
-      "Head-on",
-      3.8
-     ]
-    ]
-   },
-   {
-    "title": "Kept self-collision pair list on every path",
-    "status": "kept",
-    "rows": [
-     [
-      "One car tumbling",
-      52.2
-     ],
-     [
-      "Rocks onto a car",
-      51.8
-     ],
-     [
-      "Car into a wall",
-      43.6
-     ],
-     [
-      "One car driving",
-      41.2
-     ],
-     [
-      "Car into 60 bricks",
-      41.4
-     ],
-     [
-      "8 cars apart",
-      16.0
-     ],
-     [
-      "32 cars apart",
-      11.3
-     ]
-    ]
-   },
-   {
-    "title": "Contact offsets once per triangle",
-    "status": "kept",
-    "rows": [
-     [
-      "Barrier",
-      3.8
-     ],
-     [
-      "Two-car pile",
-      3.6
-     ],
-     [
-      "Head-on",
-      3.3
-     ],
-     [
-      "8-car pile",
-      2.3
-     ]
-    ]
-   },
-   {
-    "title": "Lone cars on the solo kernel (PR #173; the unsplit path)",
-    "status": "kept",
-    "rows": [
-     [
-      "2 cars apart",
-      58.0
-     ],
-     [
-      "8 cars apart",
-      53.0
-     ],
-     [
-      "16 cars apart",
-      46.0
-     ],
-     [
-      "64 cars apart",
-      29.0
-     ],
-     [
-      "256 cars apart",
-      23.0
-     ]
-    ]
-   },
-   {
-    "title": "Car-against-car detection hoisted out of the substep loop",
-    "status": "finishing",
-    "rows": [
-     [
-      "20-car mountain at 2 s",
-      10.5
-     ],
-     [
-      "20-car derby at 5 s",
-      10.3
-     ],
-     [
-      "32 cars head-on",
-      3.7
-     ],
-     [
-      "Side impact",
-      2.6
-     ]
-    ]
-   }
-  ],
-  "ladder": {
-   "title": "One moving car's frame on the Mac (wgpu), same results at every step",
-   "rows": [
-    [
-     "World defaults before today (what the ring page ran)",
-     5.16,
-     "main"
-    ],
-    [
-     "+ kept self-collision list (landed)",
-     4.37,
-     "kept"
-    ],
-    [
-     "+ the lab's schedule as the engine default (in progress)",
-     3.16,
-     "running"
-    ]
-   ]
-  }
+  ]
  }
 }

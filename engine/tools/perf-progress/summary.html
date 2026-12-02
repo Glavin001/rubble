@@ -29,11 +29,6 @@ text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
  <span><i><svg width="26" height="14"><rect x="0" y="0" width="26" height="14" fill="#0ca30c" opacity=".12"/><line x1="25" y1="0" x2="25" y2="14" stroke="#0ca30c" stroke-width="2"/></svg></i>target: 8 ms or less</span>
 </div>
 <div id="chart"></div>
-<h2 id="lt"></h2>
-<div id="ladder"></div>
-<h2>What each change buys, by scene (CUDA, percent faster)</h2>
-<p class="sub" id="gn"></p>
-<div id="gains"></div>
 <h2>What has been done, and where each change stands</h2>
 <div id="groups"></div>
 </main><script>
@@ -57,25 +52,6 @@ S.rows.forEach((r,i)=>{const y=y0+i*rowH+rowH/2,a=hi(r.main),b=hi(r.now),same=Ma
  const d=range||same?'unchanged':`${Math.round((1-b/a)*100)} % lower`;
  s+=`<text x="${X1+16}" y="${y-3}" font-size="13" fill="#0b0b0b" font-weight="600">${lab}</text><text x="${X1+16}" y="${y+13}" font-size="12" fill="#52514e">${d} · ${range?f(lo(r.now)/T)+'–'+f(over):f(over)}× the target</text>`;});
 $('chart').innerHTML=s+'</svg>';
-// One car's frame as a short ladder of bars (magnitude: one hue; the step's state is in its label).
-if(S.ladder){$('lt').textContent=S.ladder.title;const LW=916,LL=420,LR=120,lh=34,mx=6,lx=v=>LL+(LW-LL-LR)*v/mx;
- let l=`<svg width="${LW}" height="${S.ladder.rows.length*lh+8}" role="img" aria-label="${S.ladder.title}">`;
- S.ladder.rows.forEach((r,i)=>{const y=i*lh+4,done=r[2]!=='running';
-  l+=`<text x="${LL-12}" y="${y+18}" font-size="13" fill="#0b0b0b" text-anchor="end">${r[0]}</text>`+
-     `<rect x="${LL}" y="${y+4}" width="${lx(r[1])-LL}" height="20" rx="4" fill="${done?'#2a78d6':'#fff'}" stroke="#2a78d6" stroke-width="${done?0:2}" ${done?'':'stroke-dasharray="5 3"'}/>`+
-     `<text x="${lx(r[1])+8}" y="${y+19}" font-size="13" font-weight="600" fill="#0b0b0b">${r[1].toFixed(2)} ms</text>`;});
- $('ladder').innerHTML=l+'</svg>';}
-// What each change buys: per change a block of bars, percent faster on CUDA.
-if(S.gains){$('gn').textContent=S.gains_note;const GW=916,GL=300,GR=70,bh=24,gx=v=>GL+(GW-GL-GR)*v/60;
- const chip={kept:'landed',finishing:'waiting on checks'};
- $('gains').innerHTML=S.gains.map(g=>{const h=g.rows.length*bh+6;
-  let v=`<svg width="${GW}" height="${h}" role="img" aria-label="${g.title}">`;
-  [0,20,40,60].forEach(t=>{v+=`<line x1="${gx(t)}" y1="0" x2="${gx(t)}" y2="${h}" stroke="#e1e0d9"/>`;});
-  g.rows.forEach((r,i)=>{const y=i*bh+3;
-   v+=`<text x="${GL-12}" y="${y+14}" font-size="12.5" fill="#52514e" text-anchor="end">${r[0]}</text>`+
-      `<rect x="${GL}" y="${y+2}" width="${Math.max(2,gx(r[1])-GL)}" height="16" rx="4" fill="#2a78d6" ${g.status==='kept'?'':'opacity=".45"'}/>`+
-      `<text x="${gx(r[1])+8}" y="${y+14}" font-size="12.5" font-weight="600" fill="#0b0b0b">−${r[1].toFixed(1).replace(/\.0$/,'')} %</text>`;});
-  return `<div class="group" style="margin-top:10px"><h3><span class="chip ${g.status}">${chip[g.status]}</span>${g.title}</h3><div style="padding:8px 14px 6px">${v}</svg></div></div>`;}).join('');}
 const word={kept:'landed',finishing:'waiting on checks',parked:'your decision',running:'in progress',closed:'dropped'};
 $('groups').innerHTML=S.groups.map(g=>`<div class="group"><h3><span class="chip ${g.status}">${word[g.status]} · ${g.items.length}</span>${g.title}</h3>${g.items.map(it=>`<div class="item"><b style="font-weight:550">${it[0]}</b><span>${it[1]}</span></div>`).join('')}</div>`).join('');
 document.title='h='+document.querySelector('main').offsetHeight;
