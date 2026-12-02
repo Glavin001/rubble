@@ -113,7 +113,9 @@ for o in scene.get("obstacles", []):
         bpy.ops.mesh.primitive_cube_add(location=(c[0], -c[2], c[1]))
         bpy.context.object.scale = (h[0], h[2], h[1])
         bpy.context.object.data.materials.append(solid("wall", (0.55, 0.55, 0.52)))
-        walls.append((bpy.context.object, h[1]))
+        # a pole hides little and is the crash's whole story: never flattened
+        if max(h[0], h[2]) > 0.3:
+            walls.append((bpy.context.object, h[1]))
 sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
 sun.data.energy = 3.5
 sun.rotation_euler = (math.radians(40), math.radians(10), math.radians(-35))

@@ -61,10 +61,12 @@ def main():
             part = door
         glass = name.startswith("glass_")
         paint = any(name.startswith(p) for p in PAINT) and not name.startswith("door_trim") and part in groups
-        # one frame for a small hard piece (a lamp, a mirror, a handle, a wheel, a block);
+        # one frame for a small hard piece (a mirror, a handle, a wheel, a block);
         # anything that spans its group (a headliner, the body-in-white's solids, a trim
         # card, a wheel-arch liner, a subframe, a pipe) deforms with its group's nodes
-        spans = re.match(r"(headliner|structure_|door_trim_|wheel_well_|subframe_|impact_beam_|exhaust|driveshaft)", name) is not None
+        # a lamp and the grille are thin plastic in the crush zone: they crush with the metal
+        # round them (bound rigid they ride out a wall crash whole, standing proud of the wreck)
+        spans = re.match(r"(headliner|structure_|door_trim_|wheel_well_|subframe_|impact_beam_|exhaust|driveshaft|headlight_|taillight_|grille)", name) is not None
         meshes.append({"name": name, "part": part, "look": "glass" if glass else "paint" if paint else "trim", "material": "glass" if glass else "", "rigid": not (paint or glass or spans)})
     json.dump({"glb": glb, "meshes": meshes}, open(os.path.join(vis, "visual.json"), "w"), indent=1)
     print(f"{len(meshes)} meshes -> {os.path.join(vis, 'visual.json')}; with no part of their name (on the body): {unknown}")

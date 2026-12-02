@@ -460,7 +460,12 @@ fn crash(dir: &Path, car: &Car) -> Result<(Vec<(String, f32, Vec<Vec3>)>, Vec<(V
     let id = std::env::var("FE_FILM_SCENARIO").unwrap_or_else(|_| "S11".into());
     let s = cr::get(&id).ok_or_else(|| format!("no scenario {id}"))?;
     let (f, base) = s.family().ok_or_else(|| format!("{id} has no family"))?;
-    let v = f.parse_onto(base, &[("car".into(), format!("local:{folder}/{}", car.pc_path))])?;
+    // `FE_FILM_SET=speed=80,overlap=0.4`: the scenario's own parameters (crash_ref's --set).
+    let mut set = vec![("car".to_string(), format!("local:{folder}/{}", car.pc_path))];
+    if let Ok(more) = std::env::var("FE_FILM_SET") {
+        set.extend(more.split(',').filter_map(|kv| kv.split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())));
+    }
+    let v = f.parse_onto(base, &set)?;
     let s = s.with_values(&v)?;
     let templates = engine_softbody_authoring::crash_templates::templates_for(&s)?;
     let built = s.build(&templates, Jitter::run(0), Contact::Edge)?;
