@@ -138,8 +138,9 @@ These are in [demo-scenarios.md](../demo-scenarios.md), "Known engine limits the
 - **Steps:** after the web build, from `engine/crates/engine-webgpu`, run
   `node --experimental-websocket record-takes.mjs ft_apartment_airliner_stuck ft_apartment_airliner_through --page lab --check --repeat`.
   Then update the two rows' bond counts in demo-scenarios.md.
-- **Blocked on:** a working local GPU. This Mac's GPU was wedged on 2026-12-02; reboot
-  first. Headless Chrome gets no adapter on Modal.
+- **Needs:** a local GPU (headless Chrome gets no adapter on Modal). This Mac's WebGPU
+  was back on 2026-12-02 (the lab loads the `_bay` scene and launches the jet at 240 Hz).
+  Record with the browser pane closed: a hidden pane throttles the stress modes.
 - **Note:** these takes depend on D4's step dependence. When D1, D2 or D4 change, record
   them again and re-check that the jet still sticks or goes through.
 
@@ -151,9 +152,9 @@ These are in [demo-scenarios.md](../demo-scenarios.md), "Known engine limits the
 - **Browser check:** `fracture/?scene=house&bonds=stress-threshold`, **CCD balls** on,
   Ball mass ×32, Ball speed ×4.
 
-### T3. Run `fracture/asset.test.mjs` after the web build (Open)
-Not run on this branch yet; it needs the generated fracture wasm.
-`node --test engine/crates/engine-webgpu/fracture/asset.test.mjs`.
+### T3. Run `fracture/asset.test.mjs` after the web build (Done 2026-12-02)
+`node --test engine/crates/engine-webgpu/fracture/asset.test.mjs`: 6 of 6 pass, after
+rebuilding the stress and world parts (`RUBBLE_WEB_PARTS="stress world" bash engine/scripts/build-web.sh`).
 
 ### T4. Whether the cuboid houses seat their roofs by default (Open, owner's decision)
 - `CuboidOptions::seated_roof` (the lab's **Seat the roof**, `seatedRoof=1`) starts the
