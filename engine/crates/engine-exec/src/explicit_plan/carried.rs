@@ -11,8 +11,9 @@
 //! | bit(s) | meaning | callers' bit |
 //! |---|---|---|
 //! | 0..13 | `EB_A2` second ablation mask (`set_ablation2`; measurement builds) | |
-//! | 14..19 | free | |
-//! | 20 | [`PERF2_FLEET_GIANT_LIST`] | second word, bit 2 |
+//! | 14..17 | free | |
+//! | 18 | [`PERF2_FLEET_GIANT_LIST`] | second word, bit 2 |
+//! | 19..20 | free (20: `LEVELS_ONE_LANE_PAD`, PR #193) | |
 //! | 21 | [`LEVELS_FULL_PAD`]: a substep with no hit in a group runs the whole levels pass (measurement) | |
 //! | 22 | [`PERF2_FLEET_KEEP_PILE`] | second word, bit 1 |
 //! | 23..24 | [`PERF2_FLEET_HOIST`]'s margin: 0 15 cm, 1 5 cm, 2 10 cm (`RUBBLE_FLEET_HOIST_MARGIN`) | |
@@ -49,7 +50,7 @@ pub const PERF2_FLEET_HOIST: u32 = 1;
 /// results bit for bit. `RUBBLE_FLEET_KEEP_PILE=1`, [`FramePlanner::set_fleet_keep_pile`], `--ab-switch
 /// keeppile` or `perf2=2`.
 pub const PERF2_FLEET_KEEP_PILE: u32 = 2;
-/// The callers' second word, bit 2; bit 20 of the word after the beam order. With [`PERF2_FLEET_HOIST`], a
+/// The callers' second word, bit 2; bit 18 of the word after the beam order. With [`PERF2_FLEET_HOIST`], a
 /// live triangle up to 64 m across (a torn part's, stretched) is listed by a build's every-candidate walk
 /// instead of sending its stale group to today's front every pass (the kernel's `fhGiantList`); a dead one
 /// (a kill beam broken) lists nothing and marks nothing. Past 64 m, or once a build has ended past a room
@@ -61,7 +62,7 @@ pub const PERF2_FLEET_GIANT_LIST: u32 = 4;
 /// The callers' perf bits kept in the word after [`super::W_BEAM_ORDER`], and where: (bit, its place there).
 const PERF_CARRIED: [(u32, u32); 2] = [(PERF_FLEET_WALK_BOX, 1 << 30), (PERF_OFFSETS_BY_TRI, 1 << 27)];
 /// The callers' second word's bits, and where the word after the beam order holds them.
-const PERF2_CARRIED: [(u32, u32); 3] = [(PERF2_FLEET_HOIST, 1 << 26), (PERF2_FLEET_KEEP_PILE, 1 << 22), (PERF2_FLEET_GIANT_LIST, 1 << 20)];
+const PERF2_CARRIED: [(u32, u32); 3] = [(PERF2_FLEET_HOIST, 1 << 26), (PERF2_FLEET_KEEP_PILE, 1 << 22), (PERF2_FLEET_GIANT_LIST, 1 << 18)];
 
 const fn fold(table: &[(u32, u32)], v: u32, out: bool) -> u32 {
     let mut a = 0;

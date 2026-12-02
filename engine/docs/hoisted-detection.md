@@ -542,7 +542,7 @@ stopped the list. The mark (bcaf84b83) exists for `mountain20_late`'s 360 m tria
 the room and backed off (+4.6 %, then +1.9 % with the mark).
 
 **What it does** (`explicit_beams_fleet_track.slang` `fhGiantList`, `fhTriDead`, `fhGiant`;
-`explicit_beams_fleet_keep.slang` `fkWalk`; switch: the callers' second word, bit 2, pad bit 20):
+`explicit_beams_fleet_keep.slang` `fkWalk`; switch: the callers' second word, bit 2, pad bit 18):
 - A live triangle up to `FH_GIANT_LIST_M` (64 m) across does not mark its owner; the build lists it with the
   every-candidate walk and `fhCand`, the same as any triangle past the grid's 216 cells (a pair kept within
   the box grown by the base and the margin; slack as before). Past 64 m: today's 16 m mark.
