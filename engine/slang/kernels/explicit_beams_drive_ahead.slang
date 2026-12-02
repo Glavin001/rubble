@@ -182,7 +182,7 @@ void driveHubSumsAhead(uint v, uint w, uint step)
     uint nodeOff = gStatic[v * 4u].x;
     uint beamOff = gStatic[v * 4u].z;
     uint4 r2 = gStatic[v * 4u + 2u];
-    for (uint hb = 0u, hbStop = EB_END(1208, hb, w0.x != w0.y ? 2u : 1u, 1u); hb < hbStop; hb++)
+    for (uint hb = 0u, hbStop = EB_END(1242, hb, w0.x != w0.y ? 2u : 1u, 1u); hb < hbStop; hb++)
     {
         uint g = nodeOff + (hb == 0u ? w0.x : w0.y);
         float3 bs = beamSum(gNodes[g * 3u + 2u].xyz, gStatic[gP.nodeInfoBase + g], beamOff, r2.z, r2.w, (step + 1u) & 1u, false);
@@ -236,7 +236,7 @@ void drvTyrePost(uint v, uint vr, uint k, uint step)
         // (PERF2_WIDE_HUB_SUMS: record 8's .w set). One call site of each.
         float4 hs1 = DF(p + 8u);
         float3 fpre = float3(0.0, 0.0, 0.0);
-        for (uint hb = 0u, hbStop = EB_END(1207, hb, w0.x != w0.y ? 2u : 1u, 1u); hb < hbStop; hb++)
+        for (uint hb = 0u, hbStop = EB_END(1243, hb, w0.x != w0.y ? 2u : 1u, 1u); hb < hbStop; hb++)
         {
             uint g = nodeOff + (hb == 0u ? w0.x : w0.y);
             float3 bs;
