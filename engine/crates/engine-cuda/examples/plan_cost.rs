@@ -5,6 +5,7 @@
 //! A procedural sedan with K colliders inside its box, so every one is a proxy. Scenes:
 //!
 //! * `boxes`: K static boxes (bricks, the ring's shape), a body each;
+//! * `bricks`: the same free (2 kg each, as the ring's bricks: the emit sums them);
 //! * `compound`: K/3 dynamic convex bodies of three box hulls each (hull planes; a body's
 //!   shapes adjacent in collider order);
 //! * `mixed`: compound bodies for half the colliders, then box colliders on K/8 bodies
@@ -19,13 +20,21 @@
 //! * `query x2`: the same with every candidate listed twice (a collider in both the
 //!   resting table and the moving or moved list);
 //! * `serial`: the scan with the plan's lane-0 walk (`serialPlan`, the reference);
-//! * `cpl_emit`: the emit over the plan's records (lanes, not the serial walk).
+//! * `emit old` / `emit new`: `cpl_emit` over the scan's records given test impulses on
+//!   about half the shapes (`emit_test_records`), as its reference walk on every lane
+//!   (every shape against those before it, every sum over every shape: the emit before
+//!   it took each proxy body's shape range) and as the emit (a lane a proxy body);
+//!   `moved old` / `moved new`: the same as after a split (a proxy body's shapes on
+//!   several bodies, interleaved; some shape ranges 0); `recs` the records of each.
 //!
 //! Every run's records are compared with the scan's, word for word (the plan's output
 //! does not depend on the candidates' order or copies), and `hash` is the records' and
-//! share counts' FNV hash: two builds print the same hashes when they plan the same.
+//! share counts' FNV hash: two builds print the same hashes when they plan the same. The
+//! emit's records, both ways and on one lane, are compared word for word (sorted by key)
+//! and `emit hash` is their FNV hash (both runs').
 //!
-//! `--k 0,8,...` the K values; `--reps N` (default 50); `--scenes boxes,compound,mixed`.
+//! `--k 0,8,...` the K values; `--reps N` (default 50); `--scenes
+//! boxes,bricks,compound,mixed`.
 
 use engine_cuda::{CouplingDef, CudaSim, CudaWorld};
 use engine_exec::explicit_plan::CouplingCapacity;
@@ -71,6 +80,15 @@ fn fixed(pos: Vec3) -> BodyState {
     s.inv_inertia = [0.0; 3];
     s.flags = 0;
     s
+}
+
+/// A free 2 kg brick of half extents `half` (the ring's bricks: dynamic, so the emit
+/// sums their shapes).
+fn brick(pos: Vec3, half: Vec3) -> BodyState {
+    let m = 2.0;
+    let e = half * 2.0;
+    let inertia = Vec3::new(e.y * e.y + e.z * e.z, e.x * e.x + e.z * e.z, e.x * e.x + e.y * e.y) * (m / 12.0);
+    BodyState::dynamic(pos, Quat::IDENTITY, m, inertia)
 }
 
 fn box_collider(body: u32, half: Vec3, at: Vec3) -> Collider {
@@ -120,8 +138,17 @@ fn world(car: &ExplicitBeams, scene: &str, k: u32) -> anyhow::Result<CudaWorld> 
     let half = Vec3::new(0.1, 0.05, 0.2);
     let mut arena = HullArena::new();
     match scene {
-        "boxes" => {
-            let bodies: Vec<BodyState> = (0..k).map(|i| fixed(lattice(lo, hi, i, k))).collect();
+        "boxes" | "bricks" => {
+            let bodies: Vec<BodyState> = (0..k)
+                .map(|i| {
+                    let at = lattice(lo, hi, i, k);
+                    if scene == "boxes" {
+                        fixed(at)
+                    } else {
+                        brick(at, half)
+                    }
+                })
+                .collect();
             sim.add_bodies(&bodies);
             let cols: Vec<Collider> = (0..k).map(|i| box_collider(i, half, Vec3::ZERO)).collect();
             sim.add_colliders(&cols);
@@ -158,7 +185,7 @@ fn world(car: &ExplicitBeams, scene: &str, k: u32) -> anyhow::Result<CudaWorld> 
                 .collect();
             sim.add_colliders(&cols);
         }
-        _ => anyhow::bail!("scene {scene}: boxes, compound or mixed"),
+        _ => anyhow::bail!("scene {scene}: boxes, bricks, compound or mixed"),
     }
     let def = CouplingDef {
         capacity: CouplingCapacity {
@@ -196,14 +223,14 @@ fn main() -> anyhow::Result<()> {
         .map(|s| s.parse().unwrap())
         .collect();
     let reps: u32 = arg("--reps").and_then(|v| v.parse().ok()).unwrap_or(50);
-    let scenes = arg("--scenes").unwrap_or_else(|| "boxes,compound,mixed".into());
+    let scenes = arg("--scenes").unwrap_or_else(|| "boxes,bricks,compound,mixed".into());
     let car = sedan();
     println!("cpl_plan alone, GPU us a launch (median / best of {reps}), one vehicle");
     for scene in scenes.split(',') {
         println!("scene {scene}");
         println!(
-            "{:>6} {:>7} {:>7} {:>7} | {:>15} | {:>15} | {:>15} | {:>17} | {:>15} | hash",
-            "K", "shapes", "bodies", "planes", "scan", "query", "query x2", "serial", "cpl_emit"
+            "{:>6} {:>7} {:>7} {:>7} | {:>15} | {:>15} | {:>15} | {:>17} | {:>15} | {:>15} | {:>15} | {:>15} | {:>11} | hash             | emit hash",
+            "K", "shapes", "bodies", "planes", "scan", "query", "query x2", "serial", "emit old", "emit new", "moved old", "moved new", "recs"
         );
         for &k in &ks {
             let mut w = world(&car, scene, k)?;
@@ -244,7 +271,45 @@ fn main() -> anyhow::Result<()> {
             let (_, ser1, ser1w) = w.debug_plan(34, None, true, 1)?;
             // The emit over the lanes' records.
             let _ = w.debug_plan(34, None, false, 1)?;
-            let temit = w.debug_emit(reps)?;
+            // The emit over the scan's records with test impulses: its reference walk on
+            // every lane (old) and the emit (new), timed, and the walk on one lane; every
+            // record word for word.
+            let mut emit = Vec::new();
+            let mut emitted = Vec::new();
+            let mut counts = Vec::new();
+            for moved in [false, true] {
+                let t = Some((0x5EED + u64::from(k), moved));
+                let (told, old, s_old) = w.debug_emit_records(34, 2, t, reps)?;
+                let (tnew, new, s_new) = w.debug_emit_records(34, 0, t, reps)?;
+                let (_, one_lane, s_one) = w.debug_emit_records(34, 1, t, 1)?;
+                anyhow::ensure!(
+                    s_old == 0 && s_new == 0 && s_one == 0,
+                    "{scene} K {k} moved {moved}: emit status {s_old:#x} {s_new:#x} {s_one:#x}"
+                );
+                anyhow::ensure!(
+                    old == one_lane,
+                    "{scene} K {k} moved {moved}: the walk's records on every lane are not one lane's"
+                );
+                if new != one_lane {
+                    let diff = new.len().max(one_lane.len());
+                    for i in 0..diff {
+                        if new.get(i) != one_lane.get(i) {
+                            println!("  emit record {i}: walk {:x?} emit {:x?}", one_lane.get(i), new.get(i));
+                            break;
+                        }
+                    }
+                    anyhow::bail!(
+                        "{scene} K {k} moved {moved}: the emit's records ({}) are not the walk's ({})",
+                        new.len(),
+                        one_lane.len()
+                    );
+                }
+                emit.push(told);
+                emit.push(tnew);
+                counts.push(new.len());
+                emitted.extend(new.iter().flatten().copied());
+            }
+            let emit_hash = fnv(&emitted);
             for (name, other) in [("query", &q), ("query x2", &q2), ("serial", &ser)] {
                 let diff: Vec<usize> = (0..scan.len()).filter(|&i| scan[i] != other[i]).collect();
                 if !diff.is_empty() {
@@ -306,12 +371,17 @@ fn main() -> anyhow::Result<()> {
                 format!("{m:>7.1} / {b:>6.1}")
             };
             println!(
-                "{k:>6} {shapes:>7} {bodies:>7} {planes:>7} | {} | {} | {} | {:>17} | {} | {hash:016x}",
+                "{k:>6} {shapes:>7} {bodies:>7} {planes:>7} | {} | {} | {} | {:>17} | {} | {} | {} | {} | {:>5} {:>5} | {hash:016x} | {emit_hash:016x}",
                 f(&ts),
                 f(&tq),
                 f(&tq2),
                 f(&tser),
-                f(&temit)
+                f(&emit[0]),
+                f(&emit[1]),
+                f(&emit[2]),
+                f(&emit[3]),
+                counts[0],
+                counts[1]
             );
         }
     }

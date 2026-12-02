@@ -141,4 +141,108 @@ impl CudaWorld {
         }
         Ok(times)
     }
+
+    /// Measurement and tests: `cpl_emit` alone over the proxied list the last
+    /// [`Self::debug_plan`] left (a plan of `steps` steps), as `walk` 0 (the emit), 1 (its
+    /// reference walk on one lane) or 2 (that walk on every lane). `test`: the plan's
+    /// records first given test impulses (`engine_exec`'s
+    /// `coupling::world::emit_test_records`, seed and moved), put back after. `reps`
+    /// launches from the same impulse list, each timed by events. Returns the times, the
+    /// last launch's records sorted by key, and the status word; the impulse list's
+    /// count is put back.
+    #[doc(hidden)]
+    #[allow(clippy::type_complexity)]
+    pub fn debug_emit_records(
+        &mut self,
+        steps: u32,
+        walk: u32,
+        test: Option<(u64, bool)>,
+        reps: u32,
+    ) -> Result<(Vec<f64>, Vec<[u32; 8]>, u32), ExecError> {
+        use engine_schema::{IMPULSE_BASE, IMPULSE_CAP, IMPULSE_COUNT};
+        self.wait()?;
+        let mut p = self.params_now(steps);
+        p.serial_plan = walk;
+        self.write_params_block(&p)?;
+        let l = self.layout;
+        let (misc, _) = self.explicit.buffer(plan::BIND_MISC);
+        let misc_at = misc + 16 * u64::from(l.misc_base);
+        let kept = match test {
+            Some((seed, moved)) => {
+                let all = self.explicit.download_words(plan::BIND_MISC)?;
+                let a = 4 * l.misc_base as usize;
+                let words = all[a..a + 4 * l.misc_words() as usize].to_vec();
+                let mut t = words.clone();
+                for v in 0..l.vehicles {
+                    cw::emit_test_records(&l, &mut t, v, seed, moved);
+                }
+                unsafe {
+                    result::memcpy_htod_async(misc_at, bytemuck::cast_slice::<u32, u8>(&t), self.stream)
+                        .map_err(backend)?;
+                    result::stream::synchronize(self.stream).map_err(backend)?;
+                }
+                Some(words)
+            }
+            None => None,
+        };
+        let wl = self.work_layout;
+        let (scratch, _) = self.sim.buffer(21);
+        let count_at = scratch + 4 * u64::from(IMPULSE_COUNT);
+        let stream = self.stream;
+        let read = |at: u64, words: usize| -> Result<Vec<u32>, ExecError> {
+            let mut out = vec![0u32; words];
+            unsafe {
+                result::memcpy_dtoh_async(bytemuck::cast_slice_mut::<u32, u8>(&mut out), at, stream)
+                    .map_err(backend)?;
+                result::stream::synchronize(stream).map_err(backend)?;
+            }
+            Ok(out)
+        };
+        let count0 = read(count_at, 1)?[0];
+        unsafe {
+            result::memcpy_dtod_async(self.list_args, self.work + 4 * wl.list_word, 4, self.stream)
+                .map_err(backend)?;
+        }
+        let mut times = Vec::new();
+        for _ in 0..reps.max(1) {
+            unsafe {
+                result::memcpy_htod_async(count_at, bytemuck::bytes_of(&count0), self.stream)
+                    .map_err(backend)?;
+            }
+            let mut ev = Some(Vec::new());
+            self.stamp(&mut ev)?;
+            self.launch(cw::Entry::Emit, None)?;
+            self.stamp(&mut ev)?;
+            let ev = ev.unwrap();
+            unsafe { result::stream::synchronize(self.stream) }.map_err(backend)?;
+            times.push(f64::from(
+                unsafe { result::event::elapsed(ev[0], ev[1]) }.map_err(backend)?,
+            ));
+            for e in ev {
+                unsafe {
+                    let _ = result::event::destroy(e);
+                }
+            }
+        }
+        let count1 = read(count_at, 1)?[0].min(IMPULSE_CAP);
+        let n = count1.saturating_sub(count0) as usize;
+        let words = read(scratch + 4 * u64::from(IMPULSE_BASE + 8 * count0), 8 * n.max(1))?;
+        let mut recs: Vec<[u32; 8]> = words
+            .chunks_exact(8)
+            .take(n)
+            .map(|c| c.try_into().unwrap())
+            .collect();
+        recs.sort_by_key(|r| (r[1], r[0]));
+        unsafe {
+            result::memcpy_htod_async(count_at, bytemuck::bytes_of(&count0), self.stream)
+                .map_err(backend)?;
+            if let Some(w) = &kept {
+                result::memcpy_htod_async(misc_at, bytemuck::cast_slice::<u32, u8>(w), self.stream)
+                    .map_err(backend)?;
+            }
+            result::stream::synchronize(self.stream).map_err(backend)?;
+        }
+        let status = self.read_work(0, 2)?[1];
+        Ok((times, recs, status))
+    }
 }

@@ -72,7 +72,7 @@ struct Params
     uint step;
     uint filter;         // the vehicles' collision filter: categories | mask << 16
     uint rowCap;         // chunk records at most (the ingest merges this many of slot 1)
-    uint serialPlan;     // tests: cpl_plan's lane-0 walk even within every room; cpl_emit on lane 0
+    uint serialPlan;     // tests: cpl_plan's lane-0 walk even within every room; cpl_emit's reference walk (1 lane 0, 2 every lane)
     uint sleepBase;      // vehicle sleep: gMisc record of vehicle 0's sleep record (0 off)
     uint listBase;       // gWork word of the proxied list's count (0: every vehicle, gid.x)
     uint hullGeom;       // nonzero: hull proxies carry their vertices and edges (surface contact)
@@ -430,3 +430,4 @@ bool cplAccept(uint c, float3 lo, float3 hi)
 }
 
 #include "vehicle_coupling_query.slang"
+#include "vehicle_coupling_emit.slang"

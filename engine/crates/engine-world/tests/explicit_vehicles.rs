@@ -544,9 +544,12 @@ fn a_vehicle_contact_margin_changes_no_result() {
     assert!(checked >= 1, "the wider margin grouped more vehicles");
 }
 
-/// The window impulse records `cpl_emit` writes a lane a shape are its one-lane walk's,
-/// word for word (sorted by key, the order the rigid step sums them in). Four cars into
-/// one house at 120 Hz, compared once they meet its chunks.
+/// The window impulse records `cpl_emit` writes a lane a proxy body (each body's shape
+/// range, each sum once) are its reference walk's (one lane, every shape against those
+/// before it, every sum over every shape), word for word (sorted by key, the order the
+/// rigid step sums them in). Four cars into one house at 120 Hz, compared once they meet
+/// its chunks: with the window's own impulses, and with test impulses on the same plan,
+/// also as after a split (`emit_test_records`).
 #[test]
 fn the_coupling_emit_in_parallel_is_the_serial_walk() {
     let template = sedan(0.0, 0.0, Vec3::ZERO, 0);
@@ -565,20 +568,38 @@ fn the_coupling_emit_in_parallel_is_the_serial_walk() {
     .unwrap();
     let w = &mut town.world;
     let mut checked = 0;
+    let mut checked_moved = 0;
     for step in 0..150 {
         w.step().unwrap();
         w.poll_blocking().unwrap();
         if step < 40 || step % 10 != 0 {
             continue;
         }
-        let serial = w.explicit_emit_records(true);
-        let parallel = w.explicit_emit_records(false);
+        let serial = w.explicit_emit_records(true, None);
+        let parallel = w.explicit_emit_records(false, None);
         assert_eq!(serial, parallel, "step {step}: the emitted records differ");
+        // The same plan's records with test impulses on about half the shapes, then also
+        // as after a split (a proxy body's shapes on several bodies, interleaved; some
+        // bodies' shape ranges 0, every shape).
+        for moved in [false, true] {
+            let test = Some((0x5EED ^ step as u64, moved));
+            let serial_t = w.explicit_emit_records(true, test);
+            let parallel_t = w.explicit_emit_records(false, test);
+            println!("step {step}: {} records; test impulses (moved {moved}): {}", serial.len(), serial_t.len());
+            assert!(serial_t.len() < engine_schema::IMPULSE_CAP as usize / 2, "step {step}: the impulse list's room");
+            assert_eq!(serial_t, parallel_t, "step {step}: test impulses (moved {moved}): the emitted records differ");
+            if moved && serial_t.len() >= 10 {
+                checked_moved += 1;
+            }
+        }
+        // The World's records are untouched by the test runs.
+        assert_eq!(w.explicit_emit_records(false, None), parallel, "step {step}: the plan's records were not put back");
         if serial.len() >= 10 {
             checked += 1;
         }
     }
     assert!(checked >= 2, "the comparison ran with tens of records");
+    assert!(checked_moved >= 2, "the moved comparison ran with tens of records");
 }
 
 /// The coupling plan's lane-parallel records (`vehicle_coupling.slang` `cplPlanShapes`)

@@ -99,8 +99,20 @@ fn world(car: &ExplicitBeams, scene: &str, k: u32) -> CudaWorld {
         ..AvbdParams::default()
     });
     let mut arena = HullArena::new();
-    if scene == "boxes" {
-        let bodies: Vec<BodyState> = (0..k).map(|i| fixed(lattice(lo, hi, i, k))).collect();
+    if scene == "boxes" || scene == "bricks" {
+        let bodies: Vec<BodyState> = (0..k)
+            .map(|i| {
+                let at = lattice(lo, hi, i, k);
+                if scene == "boxes" {
+                    fixed(at)
+                } else {
+                    // A free 2 kg brick (the ring's: the emit sums its shapes).
+                    let e = Vec3::new(0.2, 0.1, 0.4);
+                    let i = Vec3::new(e.y * e.y + e.z * e.z, e.x * e.x + e.z * e.z, e.x * e.x + e.y * e.y) * (2.0 / 12.0);
+                    BodyState::dynamic(at, Quat::IDENTITY, 2.0, i)
+                }
+            })
+            .collect();
         sim.add_bodies(&bodies);
         let cols: Vec<Collider> = (0..k).map(|i| box_collider(i, Vec3::ZERO)).collect();
         sim.add_colliders(&cols);
@@ -151,7 +163,7 @@ fn cuda_plan_lanes_query_and_serial_agree() {
         return;
     }
     let car = sedan();
-    for scene in ["boxes", "compound", "mixed"] {
+    for scene in ["boxes", "bricks", "compound", "mixed"] {
         for k in [12u32, 40, 200, 600] {
             let mut w = world(&car, scene, k);
             let (_, scan, scan_work) = w.debug_plan(34, None, false, 1).unwrap();
@@ -186,4 +198,42 @@ fn cuda_plan_lanes_query_and_serial_agree() {
             }
         }
     }
+}
+
+/// `cpl_emit` (a lane a proxy body over its shape range, each sum once) against its
+/// reference walk (every shape against those before it, every sum over every shape; on
+/// one lane and on every lane) on the same plan's records with test impulses
+/// (`emit_test_records`: about half the shapes), also as after a split (a proxy body's
+/// shapes on several bodies, interleaved; some bodies' shape ranges 0, every shape). The
+/// records, sorted by key, agree word for word, and no status bit is set.
+#[test]
+fn cuda_emit_is_its_reference_walk() {
+    if !gpu() {
+        return;
+    }
+    let car = sedan();
+    let mut moved_pairs = 0;
+    for scene in ["boxes", "bricks", "compound", "mixed"] {
+        for k in [12u32, 40, 200, 600] {
+            let mut w = world(&car, scene, k);
+            let (_, scan, _) = w.debug_plan(34, None, false, 1).unwrap();
+            assert!(scan[1] > 0, "{scene} K {k}: no shape in the vehicle's box");
+            for moved in [false, true] {
+                let t = Some((0xE417 + u64::from(k), moved));
+                let (_, one, s1) = w.debug_emit_records(34, 1, t, 1).unwrap();
+                let (_, lanes, s2) = w.debug_emit_records(34, 2, t, 1).unwrap();
+                let (_, new, s0) = w.debug_emit_records(34, 0, t, 1).unwrap();
+                assert_eq!((s0, s1, s2), (0, 0, 0), "{scene} K {k} moved {moved}: status");
+                assert_eq!(lanes, one, "{scene} K {k} moved {moved}: the walk on every lane");
+                assert_eq!(new, one, "{scene} K {k} moved {moved}: the emit is not the walk");
+                if scene != "boxes" {
+                    assert!(!one.is_empty(), "{scene} K {k} moved {moved}: no record");
+                }
+                if moved {
+                    moved_pairs += one.len();
+                }
+            }
+        }
+    }
+    assert!(moved_pairs > 100, "the moved runs emitted records");
 }
