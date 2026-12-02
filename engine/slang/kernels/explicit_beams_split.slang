@@ -29,6 +29,24 @@ uint splitUniform(uint lane, uint x)
     sync();
     return u;
 }
+// splitUniform of lane 0's x folded with gsPart[0, n), words the lanes wrote before the call (a
+// sum, or with `most` a maximum; integers, so in any order the same): splitUniform's barriers.
+// n = 0: splitUniform (PERF2_LEVELS_LANES, explicit_plan/carried.rs).
+uint splitUniformFold(uint lane, uint x, uint n, bool most)
+{
+    sync();
+    if (lane == 0u)
+    {
+        for (uint m = 0u, mStop = EB_END(1207, m, n, 1u); m < mStop; m++) x = most ? max(x, gsPart[m]) : x + gsPart[m];
+        gsUniformLanes = x;
+    }
+    sync();
+    uint u = gsUniformLanes;
+    sync();
+    return u;
+}
+// PERF2_LEVELS_LANES: bit 21 of the word after the beam order (explicit_plan/carried.rs).
+bool lvLanesOn() { return (gP.beamOrderPad0 & 0x00200000u) != 0u; }
 
 // Group record G's members, 0 for a group asleep: after the groups' frame start (or the
 // awake list's kernel) every member of a group is awake or every member asleep, so its
@@ -878,11 +896,16 @@ void splitGroupLevelsOnce(uint g, uint lane, uint word)
     uint longest = 0u;
     if (small && (gP.beamOrderPad0 & 0x80000000u) == 0u)
     {
-        if (lane == 0u)
+        // (PERF2_LEVELS_LANES: a lane a member into gsPart, lane 0's maximum there.)
+        bool lanes = lvLanesOn();
+        uint step = lanes ? LANES : 1u;
+        for (uint m = lanes ? lane : (lane == 0u ? 0u : k), mStop = EB_END(520, m, k, step); m < mStop; m += step)
         {
-            for (uint m = 0u, mStop = EB_END(520, m, k, 1u); m < mStop; m++) longest = max(longest, flHits(vvMember(off, m)));
+            uint hits = flHits(vvMember(off, m));
+            if (lanes) gsPart[m] = hits;
+            else longest = max(longest, hits);
         }
-        longest = splitUniform(lane, longest);
+        longest = splitUniformFold(lane, longest, lanes ? k : 0u, true);
     }
     if (small && longest > FL_SCAN_MOST)
         fleetGroupLevels(k, off, runOff, points, parity, lane, tag);

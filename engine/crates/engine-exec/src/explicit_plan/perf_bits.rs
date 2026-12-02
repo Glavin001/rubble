@@ -85,7 +85,12 @@ pub fn perf_flags2_default() -> u32 {
         _ => base & PERF2_FLEET_HOIST,
     };
     let pile = if var("RUBBLE_FLEET_KEEP_PILE").as_deref() == Some("1") { PERF2_FLEET_KEEP_PILE } else { 0 };
-    (base & PERF2_ALL & !PERF2_FLEET_HOIST) | hoist | pile
+    let lanes = match var("RUBBLE_LEVELS_LANES").as_deref() {
+        Some("0") => 0,
+        Some("1") => PERF2_LEVELS_LANES,
+        _ => base & PERF2_LEVELS_LANES,
+    };
+    (base & PERF2_ALL & !(PERF2_FLEET_HOIST | PERF2_LEVELS_LANES)) | hoist | pile | lanes
 }
 
 /// [`schedule::Switches::wide_list`]'s default on every host: on (car-step-floor.md §8: the

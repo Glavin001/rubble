@@ -11,7 +11,8 @@
 //! | bit(s) | meaning | callers' bit |
 //! |---|---|---|
 //! | 0..13 | `EB_A2` second ablation mask (`set_ablation2`; measurement builds) | |
-//! | 14..21 | free | |
+//! | 14..20 | free | |
+//! | 21 | [`PERF2_LEVELS_LANES`] | second word, bit 2 |
 //! | 22 | [`PERF2_FLEET_KEEP_PILE`] | second word, bit 1 |
 //! | 23..24 | [`PERF2_FLEET_HOIST`]'s margin: 0 15 cm, 1 5 cm, 2 10 cm (`RUBBLE_FLEET_HOIST_MARGIN`) | |
 //! | 25 | [`PERF2_FLEET_HOIST`]'s invariant check (`RUBBLE_FLEET_HOIST_CHECK=1`; tests) | |
@@ -47,13 +48,20 @@ pub const PERF2_FLEET_HOIST: u32 = 1;
 /// results bit for bit. `RUBBLE_FLEET_KEEP_PILE=1`, [`FramePlanner::set_fleet_keep_pile`], `--ab-switch
 /// keeppile` or `perf2=2`.
 pub const PERF2_FLEET_KEEP_PILE: u32 = 2;
+/// The callers' second word, bit 2; bit 21 of the word after the beam order. A group's levels taken once (the
+/// kernel's fleetLevelsOnceTry, [`super::PERF_LEVELS_ONCE`]) with lane 0's walks over the members spread over
+/// the lanes. Each lane reads its members' words into the workgroup's memory, and lane 0 folds them there
+/// (integer sums and maxima, the hits' prefix in the same order). The levels' highest comes from the level
+/// pass itself, and each level's ordered application takes the lane's hit as found once. The same integer
+/// values in the same places, so the same results bit for bit. `perf2=4`, `RUBBLE_LEVELS_LANES=0|1`.
+pub const PERF2_LEVELS_LANES: u32 = 4;
 
 /// The callers' perf bits kept in the word after [`super::W_BEAM_ORDER`], and where: (bit, its place there).
 const PERF_CARRIED: [(u32, u32); 2] = [(PERF_FLEET_WALK_BOX, 1 << 30), (PERF_OFFSETS_BY_TRI, 1 << 27)];
 /// The callers' second word's bits, and where the word after the beam order holds them.
-const PERF2_CARRIED: [(u32, u32); 2] = [(PERF2_FLEET_HOIST, 1 << 26), (PERF2_FLEET_KEEP_PILE, 1 << 22)];
+const PERF2_CARRIED: [(u32, u32); 3] = [(PERF2_FLEET_HOIST, 1 << 26), (PERF2_FLEET_KEEP_PILE, 1 << 22), (PERF2_LEVELS_LANES, 1 << 21)];
 
-const fn fold(table: &[(u32, u32); 2], v: u32, out: bool) -> u32 {
+const fn fold(table: &[(u32, u32)], v: u32, out: bool) -> u32 {
     let mut a = 0;
     let mut i = 0;
     while i < table.len() {
@@ -90,7 +98,7 @@ pub const CARRIED_FLAGS: u32 = PERF_FLEET_WALK_BOX | PERF_OFFSETS_BY_TRI;
 #[doc(hidden)]
 pub const CARRIED_WORD: u32 = carried_in(CARRIED_FLAGS);
 /// Every bit of the callers' second word.
-pub const PERF2_ALL: u32 = PERF2_FLEET_HOIST | PERF2_FLEET_KEEP_PILE;
+pub const PERF2_ALL: u32 = PERF2_FLEET_HOIST | PERF2_FLEET_KEEP_PILE | PERF2_LEVELS_LANES;
 /// The word after the beam order's bits of the callers' second word.
 pub const CARRIED2_WORD: u32 = carried2_in(PERF2_ALL);
 /// [`PERF2_FLEET_HOIST`]'s settings in the same word, which no perf flag carries: the margin (bits 23..24)
@@ -130,6 +138,7 @@ const _: () = {
         PERF_CARRIED[1].1,
         PERF2_CARRIED[0].1,
         PERF2_CARRIED[1].1,
+        PERF2_CARRIED[2].1,
         1 << 31,
         3 << 28,
     ];
@@ -140,7 +149,7 @@ const _: () = {
         used |= pad[j];
         j += 1;
     }
-    assert!(PERF2_FLEET_HOIST & PERF2_FLEET_KEEP_PILE == 0 && PERF2_ALL.count_ones() == 2);
+    assert!(PERF2_FLEET_HOIST & PERF2_FLEET_KEEP_PILE == 0 && PERF2_ALL.count_ones() == 3);
     assert!(carried2_out(CARRIED2_WORD) == PERF2_ALL && carried_out(CARRIED_WORD) == CARRIED_FLAGS);
 };
 
