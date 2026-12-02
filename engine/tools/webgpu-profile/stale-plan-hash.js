@@ -1,13 +1,14 @@
 // Evaluated in a frame-locked page (profile-webgpu.mjs --locked … --eval THIS): the World's
 // first two steps taken back to back, so the second is planned before the first's counters
-// have come back (as the browser's real-time loop does), then the body poses hashed after
-// step 1 and, stepping on frame-locked, after step 60. A plan that only changes how the step
+// have come back (as the browser's real-time loop does), then the state hashed after
+// step 1 and, stepping on frame-locked, after step 60 (the World's body records and the
+// car's nodes). A plan that only changes how the step
 // is dispatched leaves both hashes the same (first-load-peaks.md, "The ring's 0.55 s step").
 (async () => {
   const w = window.__world, device = w.device();
-  const hash = async () => {
+  const hash = async () => `bodies ${await hashOf(w.bodyBuffer())} car ${await hashOf(w.explicitNodesBuffer())}`;
+  const hashOf = async (src) => {
     await device.queue.onSubmittedWorkDone();
-    const src = w.poseBuffer();
     const buf = device.createBuffer({ size: src.size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
     const enc = device.createCommandEncoder();
     enc.copyBufferToBuffer(src, 0, buf, 0, src.size);
@@ -18,8 +19,9 @@
     // equality check, not a cryptographic hash).
     let lo = 0x811c9dc5 >>> 0, hi = 0;
     for (let i = 0; i < b.length; i++) { lo ^= b[i]; lo = Math.imul(lo, 0x01000193) >>> 0; hi = (hi + lo) >>> 0; }
+    const n = b.length;
     buf.unmap(); buf.destroy();
-    return `${hi.toString(16).padStart(8, '0')}${lo.toString(16).padStart(8, '0')}:${b.length}`;
+    return `${hi.toString(16).padStart(8, '0')}${lo.toString(16).padStart(8, '0')}:${n}`;
   };
   const t0 = performance.now();
   const before = w.stepCount();
