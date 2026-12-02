@@ -6,7 +6,7 @@ Per step: first or later among the steps one page frame took (joined through `ca
 time each step call was made), and per segment the p50/p90/p99/max for first and for
 later steps, with the count of rigid steps over 2 ms. Steps before WARM_S (default 0.3 s)
 are left out. Written for the vehicle lab's rigid spikes (2026-12-02): every one of them
-was a frame's first step, the drawing's overlap (peak-report's draw-overlap table)."""
+was a frame's first step (docs/profiling-webgpu.md, "Every picture timed")."""
 import json, sys, statistics as st
 from collections import defaultdict
 

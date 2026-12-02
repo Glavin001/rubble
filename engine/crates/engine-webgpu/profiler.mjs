@@ -23,8 +23,7 @@ let installed = null;
 /**
  * Attach the profiler to a page whose World is `getWorld()` (a getter: pages that restart
  * build a new World). `opts.parent`: where the panel's toggle goes (a UI control, so the
- * profiler never needs a URL flag); `opts.keep`: frames kept (default 600); `opts.device`:
- * a getter of the World's GPUDevice, for the recording's draw-overlap fences (none without).
+ * profiler never needs a URL flag); `opts.keep`: frames kept (default 600).
  */
 export function attachProfiler(getWorld, opts = {}) {
   if (installed) return installed;
@@ -38,20 +37,13 @@ export function attachProfiler(getWorld, opts = {}) {
   // and per display frame, so a run can report its peak, not only its median
   // (tools/webgpu-profile/peak-gate.sh). `t` is seconds since start().
   const LOG_CAP = 200000;
-  let log = { steps: [], frames: [], calls: [], draws: [], fences: [], t0: 0 }, logT0 = 0;
-  // The drawing's overlap with the next frame's steps (measurement only, while recording):
-  // the page reports each picture's GPU interval (drawTimes) and, before the first step a
-  // frame takes, a fence: an empty timed pass submitted on its own, whose begin timestamp
-  // is where the queue reached that frame's steps. A picture still on the GPU past that
-  // point overlaps the step's timed passes (the GPU shares itself, or the step waits on the
-  // picture's reads), and its time lands in the step's timestamps. Timestamps are kept as
-  // ms from the first one seen (one device: one clock).
+  let log = { steps: [], frames: [], calls: [], draws: [], t0: 0 }, logT0 = 0;
+  // The drawing on the GPU's clock (measurement only, while recording): the page reports
+  // which frames drew (drawn) and each timed picture's GPU interval (drawTimes), so the
+  // report can set the steps against the pictures between them (peak-report.mjs, the window
+  // test). Timestamps are kept as ms from the first one seen (one device: one clock).
   let gpuBase = null;
   const gpuMs = (raw) => { if (gpuBase === null) gpuBase = raw; return Number(raw - gpuBase) / 1e6; };
-  let fence = null;
-  // Whether the fence is submitted (on by default; ?fence=0 or the panel's checkbox: off, to
-  // record the step without it, the A/B that shows what the fence changes).
-  let fenceOn = new URLSearchParams(location.search).get('fence') !== '0';
 
   // Every rAF callback timed; callbacks of one display frame share its timestamp.
   window.requestAnimationFrame = (cb) => rafNative((now) => {
@@ -76,9 +68,7 @@ export function attachProfiler(getWorld, opts = {}) {
       const step = w.step.bind(w);
       w.step = (...a) => {
         if (!on) return step(...a);
-        const i = w.stepCount();
-        if (fenceOn && cur && stepsInFrame === 0 && (typeof w.canStep !== 'function' || w.canStep())) fenceBefore(i);
-        const t0 = performance.now();
+        const i = w.stepCount(), t0 = performance.now();
         const r = step(...a);
         if (r !== false) {
           stepsInFrame++;
@@ -93,60 +83,6 @@ export function attachProfiler(getWorld, opts = {}) {
       if (on) { try { for (const t of f.gpuTimes() || []) gpuPending.push(t); } catch {} }
       return f;
     };
-  }
-
-  // The fence before the first step of a frame (see gpuBase): an empty pass with both
-  // timestamps, in a submission of its own, on the World's device (opts.device()). Skipped
-  // while its pipeline compiles or all 8 read slots are out.
-  function fenceBefore(stepIndex) {
-    const device = opts.device?.();
-    if (!device || !device.features.has('timestamp-query')) return;
-    if (!fence || fence.device !== device) {
-      const f = { device, pipe: null, free: [] };
-      fence = f;
-      const module = device.createShaderModule({ label: 'profiler fence', code: '@compute @workgroup_size(1) fn main() {}' });
-      device.createComputePipelineAsync({ label: 'profiler fence', layout: 'auto', compute: { module, entryPoint: 'main' } }).then((p) => { f.pipe = p; }, () => {});
-      for (let k = 0; k < 8; k++) {
-        f.free.push({ set: device.createQuerySet({ label: 'profiler fence', type: 'timestamp', count: 2 }),
-          resolve: device.createBuffer({ label: 'profiler fence', size: 16, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC }),
-          read: device.createBuffer({ label: 'profiler fence', size: 16, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }) });
-      }
-    }
-    const f = fence;
-    if (!f.pipe || !f.free.length) return;
-    const q = f.free.pop();
-    const enc = device.createCommandEncoder({ label: 'profiler fence' });
-    const pass = enc.beginComputePass({ label: 'profiler fence', timestampWrites: { querySet: q.set, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 } });
-    pass.setPipeline(f.pipe);
-    pass.dispatchWorkgroups(1);
-    pass.end();
-    enc.resolveQuerySet(q.set, 0, 2, q.resolve, 0);
-    enc.copyBufferToBuffer(q.resolve, 0, q.read, 0, 16);
-    device.queue.submit([enc.finish()]);
-    const t = (cur.now - logT0) / 1000;
-    q.read.mapAsync(GPUMapMode.READ).then(() => {
-      const v = new BigUint64Array(q.read.getMappedRange().slice(0));
-      q.read.unmap();
-      if (f === fence) f.free.push(q);
-      if (on && log.fences.length < LOG_CAP) log.fences.push([stepIndex, t, gpuMs(v[0]), gpuMs(v[1])]);
-    }, () => { if (f === fence) f.free.push(q); });
-  }
-
-  // Per fence (the first step of a frame): how long the last picture drawn before that
-  // frame was still on the GPU after the fence began (ms, 0 when it had finished; null when
-  // that picture was not timed). `[[step index, overlap ms | null, picture end − fence
-  // begin (ms, signed) | null]]`.
-  function overlaps() {
-    const drawnT = log.frames.filter((f) => f.d).map((f) => f.t);
-    const byT = new Map(log.draws.map((d) => [d[0], d]));
-    return log.fences.map(([i, t, b]) => {
-      let lo = 0, hi = drawnT.length - 1, k = -1;
-      while (lo <= hi) { const m = (lo + hi) >> 1; if (drawnT[m] < t) { k = m; lo = m + 1; } else hi = m - 1; }
-      const d = k >= 0 ? byT.get(drawnT[k]) : null;
-      if (!d) return [i, null, null];
-      const gap = d[5] - b;
-      return [i, +Math.max(0, gap).toFixed(4), +gap.toFixed(4)];
-    });
   }
 
   function finishFrame() {
@@ -194,20 +130,15 @@ export function attachProfiler(getWorld, opts = {}) {
     get on() { return on; },
     get frames() { return frames; },
     /** Start or stop recording; `withMeasures` also emits performance.measure per host span (traces). */
-    start(withMeasures = false) { watchWorld(); measures = withMeasures; setHostProfile(true, measures); on = true; frames.length = 0; hostSpans(); logT0 = performance.now(); log = { steps: [], frames: [], calls: [], draws: [], fences: [], t0: logT0 }; },
+    start(withMeasures = false) { watchWorld(); measures = withMeasures; setHostProfile(true, measures); on = true; frames.length = 0; hostSpans(); logT0 = performance.now(); log = { steps: [], frames: [], calls: [], draws: [], t0: logT0 }; },
     /**
      * Every timed step and frame since start(): `{ t0, steps: [{t, step, ms, seg}],
      * frames: [{t, js, spans, dt, n, d}], calls: [[step, t (ms since t0), host ms]],
      * draws: [[frame t, skin ms, shadow ms, picture ms, picture pass GPU begin ms, its end ms,
-     * the drawing's first GPU begin ms]], fenceOn,
-     * fences: [[step, frame t, GPU begin ms, GPU end ms]], overlap: [[step, ms, signed ms]] }`
-     * (t0: performance.now() at start; calls: each step taken; d: the frame drew; draws and
-     * fences: the drawing's overlap with the next frame's first step, see gpuBase).
+     * the drawing's first GPU begin ms]] }` (t0: performance.now() at start; calls: each step
+     * taken; d: the frame drew, when the page reports it; draws: its timed pictures, see gpuBase).
      */
-    recording() { finishFrame(); return { ...log, fenceOn, overlap: fenceOn ? overlaps() : null }; },
-    get fence() { return fenceOn; },
-    /** Submit the fence before each frame's first step while recording (default on). */
-    setFence(v) { fenceOn = !!v; },
+    recording() { finishFrame(); return log; },
     /** The page drew a picture this frame. Returns the frame's token for drawTimes (null when not recording). */
     drawn() { if (!on || !cur) return null; cur.drew = 1; return (cur.now - logT0) / 1000; },
     /**
@@ -312,9 +243,7 @@ function panel(prof, parent) {
   box.innerHTML = `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:6px">
     <b style="margin-right:auto">Profiler</b>
     <label title="GPU timestamps per step: one span, or a pass per phase (the split itself adds a little GPU time)">GPU <select data-k="timing"><option value="off">off</option><option value="step" selected>step</option><option value="phases">phases</option></select></label>
-    <label title="Name every dispatch phase/kernel in GPU captures (no change to the work)"><input type="checkbox" data-k="labels"> labels</label>
-    <label title="While profiling: an empty timed pass, submitted on its own just before each frame's first World step (part of the measurement: without it that step's timestamps can include GPU time that is not the step's, docs/profiling-webgpu.md). Off only to show that difference (URL: fence=0). No change to the physics."><input type="checkbox" data-k="fence"> fence</label>
-    <button data-k="replay" title="Replay the next step one dispatch at a time (15 reps each) and time every kernel alone. Holds the page for a moment; the simulation is left exactly as it was.">Kernel replay</button>
+    <label title="Name every dispatch phase/kernel in GPU captures (no change to the work)"><input type="checkbox" data-k="labels"> labels</label>    <button data-k="replay" title="Replay the next step one dispatch at a time (15 reps each) and time every kernel alone. Holds the page for a moment; the simulation is left exactly as it was.">Kernel replay</button>
     <button data-k="copy" title="Copy the breakdown as JSON">Copy</button></div><pre data-k="out" style="margin:0;white-space:pre-wrap"></pre><pre data-k="rep" style="margin:6px 0 0;white-space:pre"></pre>`;
   document.body.append(box);
   parent.append(btn);
@@ -327,13 +256,6 @@ function panel(prof, parent) {
   };
   q('timing').onchange = (e) => prof.setGpuTiming(e.target.value);
   q('labels').onchange = (e) => prof.setDebugLabels(e.target.checked);
-  q('fence').checked = prof.fence;
-  q('fence').onchange = (e) => {
-    prof.setFence(e.target.checked);
-    const u = new URLSearchParams(location.search);
-    if (e.target.checked) u.delete('fence'); else u.set('fence', '0');
-    history.replaceState(null, '', `${location.pathname}?${u}`);
-  };
   q('copy').onclick = () => navigator.clipboard?.writeText(JSON.stringify(prof.summary(), null, 1));
   q('replay').onclick = async () => {
     q('rep').textContent = 'replaying…';
