@@ -394,6 +394,63 @@ Notes per item:
     - Tests: the same engine-webgpu suites as above, and engine-metal `explicit_parity`,
       `explicit_drive_parity` and `vehicle_parity`: pass. Ratchets on fresh WGSL: pass, no
       limit raised. Chrome's form (modules only): all 598 modules compile.
+  - **The fleet plan's floor (2026-12-02, branch `claude/fleet-plan-floor`): not built.** No
+    lossless piece of `fleet_plan` or `split_tests` clears 2 % of wall time. The profile's
+    per-launch costs (each dispatch in its own timed pass) are not the launches' wall cost.
+    - Profile decomposition of one launch, Metal M3 Max, lab8_t2 (30 of 34 substeps with no
+      hit between cars). Pieces are cumulative early returns and pieces done twice (time
+      only). µs a launch:
+      - `fleet_plan` (the "owners' parts" label):
+        - launch floor 4.3;
+        - the pairs' box scans 7.3 (fused here when the members' rest tracks the nodes);
+        - prefix and uniform total 7.5;
+        - owners' records and kept-candidate checks 10.9, of which `fkCheck` is ~9;
+        - `fkDecide` ~0;
+        - the args block 9.4.
+      - The args block is not its stores. Compare-and-store, plain stores and a workgroup
+        copy each leave it unchanged. It is the label's downstream indirect launches, which
+        those args size.
+      - `split_tests` word 0: floor 7.8, uniform 2.3, find and slot 1.2, `fkPairTry` 10.2
+        (the exact per-candidate test).
+    - Wall time does not follow the profile. Measured as 20 frames from the saved state,
+      3 interleaved rounds, ms a frame. Each piece was done twice in a build carrying every
+      selector:
+      - `fleet_plan` on lab8_t2: prefix +0.17, owners' loop +0.13, kept checks +0.10, box
+        scans +0.05, six barriers +0.04, args +0.02, uniform 0.
+      - `split_tests` (lab8_t2 / lab8p_t17): offsets +0.00 / +0.07, sort +0.01 / 0.00,
+        barriers +0.03 / −0.10.
+      - In a clean build, skipping the kept checks entirely (time only) saves nothing: lab8_t2
+        9.24 with or without them, lab8p_t17 17.23 against 17.25–17.28.
+      - The lane shift and box staging measured −0.13 ms on lab8_t2 only in the build
+        carrying every selector. That gain was the selectors' own overhead.
+    - Built, measured, not kept: the kept checks read ahead.
+      - `fkCheck`'s reads have no writer in the launch except the scans' bits, which only
+        gate a pair. They ran at the launch's start in the upper half's lanes, beside the
+        scans. Their writes went beside the owners' records, gated by the bits as in
+        `fkPairCheck`.
+      - Bit for bit on all 9 rows. The profile label fell 0.32 ms on lab8_t2 and 0.28 ms on
+        lab8p_t17.
+      - Metal A/B wall, 10 frames, on / off ms:
+
+        | row | on | off |
+        |---|---:|---:|
+        | lab8_t2 | 9.286 | 9.352 |
+        | lab8p_t17 | 17.246 | 17.217 |
+        | lab8_t16 | 17.233 | 17.247 |
+        | apart8 (noisy) | 11.559 | 11.298 |
+        | pile8 | 12.807 | 12.852 |
+        | headon | 7.661 | 7.724 |
+        | clash8 | 17.498 | 17.688 |
+        | derby20_t5 | 29.649 | 29.698 |
+        | pile32 | 33.143 | 32.984 |
+
+        All within noise.
+    - Cars far apart (own8, own2, apart8; a box test with slack ahead of the scans). Doing
+      the scans' box tests twice costs nothing in wall time: 4.84 / 4.82, 4.30 / 4.32 and
+      9.78 / 9.78 ms. A test ahead of them can save no more than that. Not built.
+    - Lesson: a one-workgroup launch bound by load latency costs far less in the frame
+      than in the profile, which times each dispatch in its own pass. Bound on A/B wall
+      frames before building.
 - **A2.** Re-profile `pile32` and `headon` first: the line numbers in `matrix-1202` are from
   1ade04f51 and the file has moved. Expect a chain of loads where each address depends on
   the last (group header → member → hit record). The fix is to read the chain's ends once
@@ -484,3 +541,6 @@ page visible: a hidden page throttles. `demo.html` needs the scene table first: 
 - Hoist: −10 % on CUDA, neutral in Chrome. Stays on.
 - Self split: no effect on the ETK in Chrome (its cost was the slide nodes, fixed). Stays on.
 - Coupling record cap 3 → 8: no change; overflowing nodes are not the cost.
+- Fleet plan kept checks read ahead (lane shift, box staging, reads at the launch's start):
+  the profile showed −0.3 ms, but wall time showed 0.0 %, bit for bit. Not kept (section 3,
+  "The fleet plan's floor").
