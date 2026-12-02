@@ -32,6 +32,10 @@
 //     and the next level's phase 0 is after both. The last level's merge after the loop.
 // The same results bit for bit (fast-check.sh perf=4, fleet_contact_gpu).
 static const uint PERF_LEVELS_ONCE = 4u;
+// gsOff past the owners' hits' prefix (LAT_PRE + at most 65): per member its place among the
+// owners with hits + 1, then per level its owners' touched vehicles (two words).
+static const uint LV_INV = 640u;
+static const uint LV_UNION = 704u;
 bool lvOnceOn() { return (gP.perfFlags & PERF_LEVELS_ONCE) != 0u; }
 
 // A two-body hit's application as vvTry makes it, worked out ahead; its adds later.
@@ -473,35 +477,45 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
         gsPart[4u * j + 3u] = p.y | (m >= 32u ? 1u << (m - 32u) : 0u);
     }
     sync();
-    for (uint round = 0u; round < EB_MAX_MEMBERS + 2u; round++)
+    // The owners' levels in one pass (contact-order-options.md): fleetLevelsAny's rule (an
+    // owner's level is 1 + the highest level of an earlier owner whose touched vehicles meet
+    // its own), found by lane 0 over the owners in member order, each level's touched
+    // vehicles kept as their union (two words: at most 64 members). An owner meets a level's
+    // union exactly when it meets one of that level's owners, so these are the levels the
+    // relaxation rounds settled on (a round a barrier pair and every owner against every
+    // other, as many as the longest chain plus one): the same order, the same results.
+    if (H != 0u)
     {
-        if (H == 0u) break;
-        if (lane == 0u) gsUniformLanes = 0u;
+        for (uint m = lane, mStop = EB_END(439, m, k, LANES); m < mStop; m += LANES) gsOff[LV_INV + m] = 0u;
         sync();
-        bool changed = false;
-        for (uint j = lane, jStop = EB_END(439, j, H, LANES); j < jStop; j += LANES)
+        for (uint j = lane, jStop = EB_END(440, j, H, LANES); j < jStop; j += LANES) gsOff[LV_INV + gsOff[j]] = j + 1u;
+        sync();
+        if (lane == 0u)
         {
-            uint m = gsOff[j];
-            uint v = vvMember(off, m);
-            uint l = 1u;
-            for (uint c = 0u, cStop = EB_END(440, c, H, 1u); c < cStop; c++)
+            uint used = 0u;
+            for (uint m = 0u, mStop = EB_END(1101, m, k, 1u); m < mStop; m++)
             {
-                uint mc = gsOff[c];
-                if (mc >= m) continue;
-                if ((gsPart[4u * j] & gsPart[4u * c + 2u]) == 0u && (gsPart[4u * j + 1u] & gsPart[4u * c + 3u]) == 0u) continue;
-                l = max(l, gNext[flLevelAt(vvMember(off, mc))] + 1u);
-            }
-            if (l != gNext[flLevelAt(v)])
-            {
-                gNext[flLevelAt(v)] = l;
-                changed = true;
+                uint j1 = gsOff[LV_INV + m];
+                if (j1 == 0u) continue;
+                uint sx = gsPart[4u * (j1 - 1u) + 2u];
+                uint sy = gsPart[4u * (j1 - 1u) + 3u];
+                uint c = 0u;
+                for (uint u = 0u, uStop = EB_END(1102, u, used, 1u); u < uStop; u++)
+                {
+                    if ((gsOff[LV_UNION + 2u * u] & sx) != 0u || (gsOff[LV_UNION + 2u * u + 1u] & sy) != 0u) c = u + 1u;
+                }
+                if (c == used)
+                {
+                    gsOff[LV_UNION + 2u * c] = 0u;
+                    gsOff[LV_UNION + 2u * c + 1u] = 0u;
+                    used++;
+                }
+                gsOff[LV_UNION + 2u * c] |= sx;
+                gsOff[LV_UNION + 2u * c + 1u] |= sy;
+                gNext[flLevelAt(vvMember(off, m))] = c + 1u;
             }
         }
-        if (changed) gsUniformLanes = 1u;
         sync();
-        uint go = gsUniformLanes;
-        sync();
-        if (go == 0u) break;
     }
     uint top = 1u;
     if (lane == 0u)

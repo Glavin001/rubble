@@ -19,7 +19,15 @@
 // (seconds of trace, default 3; 0: none), --replay REPS (0: none), --labels (debug groups),
 // --size WxH, --peak (record every step from the moment the page is ready, no warm-up
 // sleep, and write peaklog.json: tools/webgpu-profile/peak-gate.sh splits it at --warm),
-// --size WxH, --out DIR (default <repo>/out/webgpu-profile/<name>), --startLimit S.
+// --size WxH, --out DIR (default <repo>/out/webgpu-profile/<name>), --startLimit S,
+// --preload FILE (repeatable: a script run before the page's own, e.g.
+// tools/webgpu-profile/pipeline-log.js, whose `window.__pipeLog` is saved in peaklog.json),
+// --profileDir DIR (a Chrome profile kept between runs, so its shader cache is warm; default
+// a fresh one each run: a cold load),
+// --locked FROM,TO (frame-locked: the page opened with `record=1` steps one 1/60 s frame a
+// call, each step's readback awaited; it is stepped to FROM s of simulated time unrecorded,
+// then every step to TO s is recorded with its GPU ms: the late moments a real-time run
+// never reaches in its window. With --peak.)
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, statSync, realpathSync } from 'node:fs';
@@ -41,6 +49,12 @@ const TRACE = Number(opt('--trace', '3'));
 const REPLAY = Number(opt('--replay', '0'));
 const [W, H] = opt('--size', '1280x720').split('x').map(Number);
 const LIMIT_MIN = Number(opt('--limit', '10'));
+const PRELOADS = args.flatMap((a, i) => (a === '--preload' ? [args[i + 1]] : []));
+const PROFILE_DIR = opt('--profileDir', null);
+const LOCKED = opt('--locked', null)?.split(',').map(Number) ?? null;
+// --eval FILE: an expression (a promise is awaited) evaluated once the page is ready, before
+// anything is measured; its JSON result is printed and saved as summary.json `eval`.
+const EVAL = opt('--eval', null);
 const CHROME = process.env.CHROME || (process.platform === 'darwin'
   ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'google-chrome');
 mkdirSync(OUT, { recursive: true });
@@ -65,7 +79,7 @@ const base = `http://127.0.0.1:${server.address().port}`;
 // Timestamps unquantised (developer features; Dawn's timestamp_quantization off) and the
 // unsafe APIs (the experimental timestamp features, to report what exists). No flag here
 // changes the work the page does.
-const profile = mkdtempSync(join(tmpdir(), 'rubble-profile-chrome-'));
+const profile = PROFILE_DIR ? (mkdirSync(resolve(PROFILE_DIR), { recursive: true }), resolve(PROFILE_DIR)) : mkdtempSync(join(tmpdir(), 'rubble-profile-chrome-'));
 const debugPort = 9300 + Math.floor(Math.random() * 500);
 const chrome = spawn(CHROME, [
   '--headless=new', `--remote-debugging-port=${debugPort}`, `--user-data-dir=${profile}`,
@@ -73,9 +87,15 @@ const chrome = spawn(CHROME, [
   '--enable-dawn-features=allow_unsafe_apis', '--disable-dawn-features=timestamp_quantization',
   `--window-size=${W},${H}`, '--no-first-run', '--no-default-browser-check',
   '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', 'about:blank',
-], { stdio: 'ignore' });
-const cleanup = () => { try { chrome.kill('SIGKILL'); } catch {} try { rmSync(profile, { recursive: true, force: true, maxRetries: 3 }); } catch {} };
+], { stdio: 'ignore', detached: true });
+const cleanup = () => { try { process.kill(-chrome.pid, 'SIGKILL'); } catch {} try { chrome.kill('SIGKILL'); } catch {} if (!PROFILE_DIR) try { rmSync(profile, { recursive: true, force: true, maxRetries: 3 }); } catch {} };
+// The browser goes down with this process on every exit path (a normal exit, a thrown
+// error, a time cap's SIGALRM, the GPU lock's SIGTERM, Ctrl-C): it runs in a process group
+// of its own (detached) and the whole group is killed, so no headless Chrome outlives its
+// run and drives the GPU outside the lock (an orphan did, 2026-12-01). A SIGKILL to this
+// process cannot be caught: the shell wrappers kill the run's browser by its profile path.
 process.on('exit', cleanup);
+for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP', 'SIGALRM']) process.on(sig, () => { cleanup(); process.exit(128 + ({ SIGHUP: 1, SIGINT: 2, SIGALRM: 14, SIGTERM: 15 })[sig]); });
 
 let targets = [];
 for (let i = 0; i < 100 && !targets.length; i++) {
@@ -108,10 +128,13 @@ const evaluate = async (expression) => {
   return r.result?.result?.value;
 };
 await page.send('Runtime.enable');
+await page.send('Page.enable');
+for (const f of PRELOADS) await page.send('Page.addScriptToEvaluateOnNewDocument', { source: readFileSync(resolve(f), 'utf8') });
 await page.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const url = `${base}/${PAGE}${QUERY ? `?${QUERY}` : ''}`;
+const Q = LOCKED ? [QUERY, 'record=1'].filter(Boolean).join('&') : QUERY;
+const url = `${base}/${PAGE}${Q ? `?${Q}` : ''}`;
 console.log(`profile ${NAME}: ${url}`);
 await page.send('Page.navigate', { url });
 const t0 = Date.now();
@@ -123,6 +146,12 @@ for (;;) {
   if (Date.now() - t0 > Number(opt('--startLimit', '180')) * 1000) throw new Error(`the page did not start\n${pageErrors.join('\n')}`);
 }
 const readyS = (Date.now() - t0) / 1000;
+// --peak (not frame-locked): record from the moment the page is ready, before the checks
+// below (they take about a second, and the page steps meanwhile: those first steps are
+// part of the first-load window).
+const PEAK_EARLY = args.includes('--peak') && !LOCKED;
+const stepsAtReady = PEAK_EARLY ? await evaluate('window.__world?.stepCount?.() ?? null').catch(() => null) : null;
+if (PEAK_EARLY) await evaluate('window.__rubbleProfiler.start(false)');
 
 // The adapter: what this browser's WebGPU offers for timing.
 const adapter = await evaluate(`(async () => { const a = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
@@ -148,12 +177,34 @@ if (raf.visibility !== 'visible' || raf.hz < (args.includes('--peak') ? 5 : 30))
 
 const PEAK = args.includes('--peak');
 if (args.includes('--labels')) await evaluate('window.__rubbleProfiler.setDebugLabels(true)');
-if (!PEAK) await sleep(WARM * 1000);
-await evaluate(`window.__rubbleProfiler.start(${TRACE > 0})`);
-
-// The trace: the last TRACE seconds of the measured window.
+let evalResult = null;
+if (EVAL) {
+  evalResult = await evaluate(readFileSync(resolve(EVAL), 'utf8'));
+  console.log(`  eval ${EVAL}: ${JSON.stringify(evalResult)}`);
+}
+// The steps the page took before the recording started (none, unless it steps while loading).
+const stepsBefore = PEAK_EARLY ? stepsAtReady : await evaluate('window.__world?.stepCount?.() ?? null').catch(() => null);
+let locked = null;
 let traceFile = null;
 const traceTable = [];
+if (LOCKED) {
+  // Frame-locked: unrecorded to FROM, then recorded to TO (simulated seconds).
+  const [from, to] = LOCKED;
+  const run = (until) => evaluate(`(async () => { const w0 = performance.now(); let r = null, n = 0;
+    do { r = await window.__rec.frame(60); n++; if (r?.failed) break; } while ((r?.t ?? 1e9) < ${until});
+    return { t: r?.t ?? null, frames: n, wallS: (performance.now() - w0) / 1000, failed: r?.failed ?? null }; })()`);
+  const a = await run(from);
+  console.log(`  frame-locked to t=${a.t?.toFixed(2)} s in ${a.wallS.toFixed(1)} s (unrecorded)`);
+  await evaluate(`window.__rubbleProfiler.start(false)`);
+  const b = await run(to);
+  console.log(`  frame-locked t=${a.t?.toFixed(2)} -> ${b.t?.toFixed(2)} s recorded in ${b.wallS.toFixed(1)} s`);
+  locked = { from, to, reached: a.t, end: b.t, toFromS: a.wallS, recordS: b.wallS, failed: b.failed || a.failed };
+} else await (async () => {
+if (!PEAK) await sleep(WARM * 1000);
+if (!PEAK_EARLY) await evaluate(`window.__rubbleProfiler.start(${TRACE > 0})`);
+await evaluate('window.__cmdCount?.()');
+
+// The trace: the last TRACE seconds of the measured window.
 const measureMs = (SECS + (PEAK ? WARM : 0)) * 1000; // --peak records the warm-up window too
 if (TRACE > 0) await sleep(Math.max(0, measureMs - TRACE * 1000));
 else await sleep(measureMs);
@@ -175,8 +226,15 @@ if (TRACE > 0) {
   writeFileSync(traceFile, text);
   traceTable.push(...analyzeTrace(JSON.parse(text)));
 }
+})();
+// (--preload tools/webgpu-profile/command-count.js: the WebGPU calls of the measured window.)
+const commands = await evaluate('window.__cmdCount?.() ?? null').catch(() => null);
 const summary = await evaluate('window.__rubbleProfiler.summary()');
-if (PEAK) writeFileSync(join(OUT, 'peaklog.json'), JSON.stringify(await evaluate('window.__rubbleProfiler.recording()')));
+// What the page's World runs, from its own state (WebWorld.runConfig; an older build: null).
+const runConfig = await evaluate('(() => { try { return JSON.parse(window.__world?.runConfig?.() ?? "null"); } catch { return null; } })()').catch(() => null);
+const pipeLog = await evaluate('window.__pipeLog ?? null').catch(() => null);
+const loadTimes = await evaluate('window.__loadTimes ?? null').catch(() => null);
+if (PEAK) writeFileSync(join(OUT, 'peaklog.json'), JSON.stringify({ ...(await evaluate('window.__rubbleProfiler.recording()')), pipeLog, runConfig, stepsBefore, locked, readyS, loadTimes }));
 await evaluate('window.__rubbleProfiler.stop()');
 let replay = null;
 if (REPLAY > 0) {
@@ -187,8 +245,8 @@ const pageState = await evaluate('JSON.stringify(window.__state?.() ?? null)').t
 
 const result = {
   name: NAME, page: PAGE, query: QUERY, at: new Date().toISOString(), readyS, raf, timer, adapter,
-  flags: { labels: args.includes('--labels'), warmS: WARM, secs: SECS, traceS: TRACE },
-  summary, trace: traceTable, replay, pageErrors: pageErrors.slice(0, 20), pageState,
+  flags: { labels: args.includes('--labels'), warmS: WARM, secs: SECS, traceS: TRACE, locked: LOCKED, profileDir: PROFILE_DIR, preloads: PRELOADS },
+  summary, trace: traceTable, replay, pageErrors: pageErrors.slice(0, 20), pageState, runConfig, locked, stepsBefore, commands, eval: evalResult,
 };
 writeFileSync(join(OUT, 'summary.json'), JSON.stringify(result, null, 1));
 const table = textTable(result);

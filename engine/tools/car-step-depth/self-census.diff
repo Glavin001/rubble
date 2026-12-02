@@ -1,0 +1,98 @@
+diff --git a/engine/slang/kernels/explicit_beams_groups.slang b/engine/slang/kernels/explicit_beams_groups.slang
+index ff40cb034..39158ea51 100644
+--- a/engine/slang/kernels/explicit_beams_groups.slang
++++ b/engine/slang/kernels/explicit_beams_groups.slang
+@@ -98,6 +98,7 @@ void memberListTests(uint v, uint lane, uint mode, uint triOff, uint triCount, u
+ }
+ #endif
+ 
++groupshared Atomic<uint> gsMeasFlip;
+ #include "explicit_beams_member_tail.slang"
+ 
+ // Member v's step s up to its tail (memberTail, which t and the MT_* bits returned
+@@ -204,14 +205,21 @@ uint contactMemberStepHeadPhase(uint v, uint lane, uint s, bool first, uint phas
+         if ((flagsV & FLAG_CENTRED) != 0u) memberBox(v, nodeOff, nodeCount, origin, parity, lane, LANES);
+     }
+     if (phase == 1u) return 0u;
++    // MEASURE (car-step-depth §8, A2 word): 2^20 the finish's loads and stores again
++    // (unchanged values), 2^21 the tested list again into scratch, 2^22 the tracking twice
++    // (a maximum: idempotent), 2^23 counters. Time-only bounds are bit for bit.
++    uint mw = gP.beamOrderPad0;
++    if (lane == 0u) gsMeasFlip.store(0u);
+ #ifdef EB_SOLO_STEP
+     if (keep) pairReuseTrack(nodeOff, nodeCount, lane);
++    if (keep && (mw & 0x400000u) != 0u) pairReuseTrack(nodeOff, nodeCount, lane);
+ #endif
+     for (uint g = lane, gStop = EB_END(140, g, groupCount, LANES); g < gStop; g += LANES) gGroups[groupSlot(parity, groupOff, g)].store(NO_GROUP);
+     if (candCount > 0u)
+     {
+         for (uint t = lane, tStop = EB_END(141, t, triCount, LANES); t < tStop; t += LANES)
+         {
++            int was = asint(gMisc[gP.vehicles + triOff + t].x);
+             int w = s > 0u ? triangleFinish(triOff + t) : asint(gMisc[gP.vehicles + triOff + t].x);
+             if (s > 0u && pending)
+             {
+@@ -219,6 +227,23 @@ uint contactMemberStepHeadPhase(uint v, uint lane, uint s, bool first, uint phas
+                 gMisc[gP.vehicles + triOff + t].x = 0u;
+             }
+             if (triCount <= TRI_LIST && w <= 0) gsTested[gsTestedCount[parity].add(1u)] = t;
++            if ((mw & 0x800000u) != 0u && ((was <= 0) != (w <= 0))) gsMeasFlip.add(1u);
++        }
++        if ((mw & 0x100000u) != 0u)
++        {
++            for (uint t = lane, tStop = EB_END(141, t, triCount, LANES); t < tStop; t += LANES)
++            {
++                uint4 th = gMisc[gP.vehicles + triOff + t];
++                gMisc[gP.vehicles + triOff + t] = th;
++            }
++        }
++        if ((mw & 0x200000u) != 0u)
++        {
++            for (uint t = lane, tStop = EB_END(141, t, triCount, LANES); t < tStop; t += LANES)
++            {
++                int w = asint(gMisc[gP.vehicles + triOff + t].x);
++                if (triCount <= TRI_LIST && w <= 0) gsOff[gsMeasFlip.add(0x10000u) >> 16 & (GRID_BUCKETS - 1u)] = t;
++            }
+         }
+     }
+     for (uint b = lane; b < GRID_BUCKETS; b += LANES) gsCount[b].store(0u);
+@@ -236,6 +261,15 @@ uint contactMemberStepHeadPhase(uint v, uint lane, uint s, bool first, uint phas
+         gsUniformOpen = 0u;
+     }
+     sync();
++    if (lane == 0u && (mw & 0x800000u) != 0u && gP.pairBuild != 0u)
++    {
++        uint at = gP.pairBuild + gP.totalNodes + 2u * gP.vehicles + 2u * v;
++        uint4 a = asuint(gBeams[at]);
++        a.x += 1u;
++        a.y += triCount <= TRI_LIST ? gsTestedCount[parity].load() : triCount;
++        a.z += gsMeasFlip.load() & 0xFFFFu;
++        gBeams[at] = asfloat(a);
++    }
+     if (lane == 0u) grabApply(nodeOff, nodeCount, origin);
+ #ifdef EB_AERO
+     if (lane == 0u) brakeApply(aero2.z, aero2.w);
+diff --git a/engine/slang/kernels/explicit_beams_split.slang b/engine/slang/kernels/explicit_beams_split.slang
+index 0f7b86108..55c87cf85 100644
+--- a/engine/slang/kernels/explicit_beams_split.slang
++++ b/engine/slang/kernels/explicit_beams_split.slang
+@@ -683,6 +683,19 @@ uint memberRestStepHead(uint v, uint lane, uint s, out MemberTail t)
+     {
+         selfSplitWalkEnd(v);
+         gsUniformHits = gAcc[hitAcc(v)].load() != 0 ? 1u : 0u;
++        // MEASURE (car-step-depth §8): rests, the list's pairs (tested this step), hits.
++        if ((gP.beamOrderPad0 & 0x800000u) != 0u && gP.pairBuild != 0u)
++        {
++            uint at = gP.pairBuild + gP.totalNodes + 2u * gP.vehicles + 2u * v + 1u;
++            uint4 b = asuint(gBeams[at]);
++            uint hits = uint(gAcc[hitAcc(v)].load());
++            uint listed = gsCount[GRID_BUCKETS + RU_VALID].load() != 0u ? gsCount[GRID_BUCKETS + RU_COUNT].load() : 0u;
++            b.x += 1u;
++            b.y += listed;
++            b.z += hits;
++            b.w = max(b.w, hits);
++            gBeams[at] = asfloat(b);
++        }
+         gsUniformOpen = 0u;
+         gsUniformLanes = r1.y > 0u ? 1u : 0u;
+         // (PERF_SELF_HITS_LOCAL: the hits from workgroup memory.)

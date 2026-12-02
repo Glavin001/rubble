@@ -36,6 +36,7 @@ use std::ffi::{c_void, CString};
 
 mod continuous;
 pub mod crash_runner;
+mod switches;
 pub mod table {
     pub struct ExplicitCudaKernel {
         /// The plan module (`engine_exec::explicit_plan::MODULES`).
@@ -198,6 +199,8 @@ pub struct CudaExplicitBeams {
     /// Frames that ran a split path ([`schedule::FrameKind::split`]): tests see the
     /// switches took effect.
     pub split_frames: u64,
+    /// The last frame's switches, kind and launch kinds (a replay's report).
+    pub last_frame: String,
     /// A frame queued since the last wait copied the status.
     status_due: bool,
     /// Events around timed frames ([`Self::enable_frame_timing`]).
@@ -482,7 +485,7 @@ impl CudaExplicitBeams {
             group_split: false,
             group_split_tests: true,
             self_split: false,
-            wide_list: false,
+            wide_list: plan::perf_bits::wide_list_default(),
             wide_fused: false,
             vv_grid: true,
             wheels_bodies,
@@ -492,6 +495,7 @@ impl CudaExplicitBeams {
             launches: 0,
             bank_writes: 0,
             split_frames: 0,
+            last_frame: String::new(),
             status_due: false,
             timing_left: 0,
             events: Vec::new(),
@@ -622,6 +626,7 @@ impl CudaExplicitBeams {
         };
         let frame = schedule::frame(&mut self.planner, &sw, steps);
         self.split_frames += u64::from(frame.kind.split());
+        self.note_frame(&frame);
         // Pageable sources are staged before the call returns; stream order keeps
         // the last frame's kernels reading the old parameters.
         unsafe { result::memcpy_htod_async(self.bufs[BIND_PARAMS as usize], &frame.params, self.stream) }
@@ -818,13 +823,6 @@ impl CudaExplicitBeams {
     }
     pub fn set_group_split_tests(&mut self, on: bool) {
         self.group_split_tests = on;
-    }
-    pub fn set_self_split(&mut self, on: bool) { self.self_split = on; }
-    pub fn set_wide_list(&mut self, on: bool) {
-        self.wide_list = on;
-    }
-    pub fn set_wide_fused(&mut self, on: bool) {
-        self.wide_fused = on;
     }
     /// A fleet with surface contact on the fast schedules, the surface pass as its own
     /// pipelines (`FramePlanner::set_surface_fast`; on by default,

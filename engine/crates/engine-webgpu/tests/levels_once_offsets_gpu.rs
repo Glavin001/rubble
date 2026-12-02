@@ -1,8 +1,8 @@
 //! A contact group's levels with each hit worked out once (`explicit_plan::PERF_LEVELS_ONCE`,
 //! fleetLevelsOnce) on an upload with contact offsets (`ExplicitBeams::contact_offset`, as
-//! the generated cars carry), which runs it only with `PERF_LEVELS_ONCE_OFFSETS` (off by
-//! default): every frame from one saved state with the switch off (the hits by latency,
-//! fleetLevelsLat, as main runs such an upload) then on, every state word the same.
+//! the generated cars carry), which runs it only with `PERF_LEVELS_ONCE_OFFSETS` (on by
+//! default since §8.65): every frame from one saved state with the switch off (the hits by
+//! latency, fleetLevelsLat, the opt-out) then on, every state word the same.
 //! vehicle-perf-first-principles.md §8.65. In a file of its own: a process of its own (two
 //! flag-toggling tests side by side in one process diverge, §8.25's open finding).
 
@@ -72,11 +72,11 @@ fn levels_once_matches(
     gpu.set_group_split(true);
     gpu.set_self_split(self_split);
     let flags = gpu.perf_flags();
-    // (Main's behaviour: an upload with offsets runs without levels-once.)
+    // (The default since §8.65's evidence: an upload with offsets runs levels-once.)
     assert_eq!(
         flags & (PERF_LEVELS_ONCE | PERF_LEVELS_ONCE_OFFSETS),
-        0,
-        "{label}: levels-once off by default with offsets"
+        PERF_LEVELS_ONCE | PERF_LEVELS_ONCE_OFFSETS,
+        "{label}: levels-once on by default with offsets"
     );
     let mask = PERF_LEVELS_ONCE | PERF_LEVELS_ONCE_OFFSETS;
     let (mut grouped, mut hits, mut top, mut group_hits) = (0u32, 0u32, 0u32, 0u32);

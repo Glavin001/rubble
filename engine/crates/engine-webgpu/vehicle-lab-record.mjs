@@ -91,9 +91,15 @@ const chrome = spawn(CHROME, [
   // `--enable-dawn-features=disable_robustness`: what Dawn's bounds checks cost. Never
   // for a measurement of the page.)
   ...(process.env.CHROME_FLAGS || '').split(/\s+/).filter(Boolean), 'about:blank',
-], { stdio: 'ignore' });
-const cleanup = () => { try { chrome.kill('SIGKILL'); } catch {} try { rmSync(profile, { recursive: true, force: true, maxRetries: 3 }); } catch {} };
+], { stdio: 'ignore', detached: true });
+const cleanup = () => { try { process.kill(-chrome.pid, 'SIGKILL'); } catch {} try { chrome.kill('SIGKILL'); } catch {} try { rmSync(profile, { recursive: true, force: true, maxRetries: 3 }); } catch {} };
+// The browser goes down with this process on every exit path (a normal exit, a thrown
+// error, a time cap's SIGALRM, the GPU lock's SIGTERM, Ctrl-C): it runs in a process group
+// of its own (detached) and the whole group is killed, so no headless Chrome outlives its
+// run and drives the GPU outside the lock (an orphan did, 2026-12-01). A SIGKILL to this
+// process cannot be caught: the shell wrappers kill the run's browser by its profile path.
 process.on('exit', cleanup);
+for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP', 'SIGALRM']) process.on(sig, () => { cleanup(); process.exit(128 + ({ SIGHUP: 1, SIGINT: 2, SIGALRM: 14, SIGTERM: 15 })[sig]); });
 
 let targets = [];
 for (let i = 0; i < 100 && !targets.length; i++) {

@@ -110,7 +110,8 @@ impl WebWorld {
     /// The explicit frame's lossless schedule switches, as the vehicle lab sets them (its
     /// `selfSplit`, `groupSplit`, `wide`, `wideList`, `wideFused`; the same results bit for
     /// bit either way): `{ selfSplit, groupSplit, wide, wideList, wideFused }`, any subset.
-    /// Returns `{ wide }`: whether the frame now runs as the wide passes.
+    /// Returns every switch as now set (`{}` reads them without a change; `wide` the choice)
+    /// and `wideNow`, whether frames run as the wide passes now.
     #[wasm_bindgen(js_name = setExplicitSchedule)]
     pub fn set_explicit_schedule(&mut self, opts: JsValue) -> Result<JsValue, JsValue> {
         let v: serde_json::Value = serde_wasm_bindgen::from_value(opts).map_err(crate::err)?;
@@ -131,8 +132,17 @@ impl WebWorld {
         if let Some(on) = b("wide") {
             g.set_wide(on);
         }
-        let out = serde_json::json!({ "wide": g.is_wide() });
-        serde_wasm_bindgen::to_value(&out).map_err(crate::err)
+        let [self_split, group_split, wide, wide_list, wide_fused] = g.schedule_switches();
+        let out = serde_json::json!({
+            "selfSplit": self_split,
+            "groupSplit": group_split,
+            "wide": wide,
+            "wideList": wide_list,
+            "wideFused": wide_fused,
+            "wideNow": g.is_wide(),
+        });
+        // As a plain object (to_value would give a JS Map).
+        serde::Serialize::serialize(&out, &serde_wasm_bindgen::Serializer::json_compatible()).map_err(crate::err)
     }
 
     /// Measurement: the reused self-collision pair list's margin (m; 0 off) and backoff

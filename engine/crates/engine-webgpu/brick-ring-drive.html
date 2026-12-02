@@ -56,6 +56,7 @@
       <div class="row">
         <label class="muted" for="schedSel" title="The car's frame schedule: the engine's defaults (the default), or the vehicle lab's (self-collision across the GPU, touching groups split, the fleet-wide passes with the reused pair list, fused).">Car schedule</label><select id="schedSel"></select>
         <label class="muted" for="gateSel" title="The sleep island gate: quiet rounds return after a round that changed nothing (same results)">Sleep gate</label><select id="gateSel"></select>
+        <label title="Compile every GPU kernel the scene can reach before its first step (on, the default; the loading card shows progress). Off: the faster paths' kernels compile while it runs and the World's own kernels in the step that first needs them, which stalls those steps (first-load-peaks.md). The same physics either way. Reloads the page (URL: warmup=0)."><input type="checkbox" id="warmup" checked /> compile every kernel before starting</label>
       </div>
     </div>
     <div id="stats"></div>
@@ -116,6 +117,9 @@
     const carSel = document.getElementById('carSel');
     for (const [k, v] of [['sedan', 'Soft-body sedan (authored)'], ['gen', 'Generated sedan'], ['etk', 'ETK K-series']]) carSel.add(new Option(v, k, k === kind, k === kind));
     carSel.onchange = () => go('car', carSel.value);
+    const warmupEl = document.getElementById('warmup');
+    warmupEl.checked = qs.get('warmup') !== '0';
+    warmupEl.onchange = () => go('warmup', warmupEl.checked ? '1' : '0');
     document.getElementById('again').onclick = () => location.reload();
     statusEl.textContent = 'loading…';
     const loading = createLoading({ title: 'Loading Rubble' });
@@ -154,6 +158,9 @@
       runUp: Number(qs.get('runUp') || 100),
       speed: Number(qs.get('speed') || 0),
       sleep: qs.get('sleep') !== '0',
+      warmup: qs.get('warmup') !== '0',
+      // ?wideList=0: the cars' wide passes without the kept self-collision pair list.
+      wideList: qs.get('wideList') !== '0',
       // ?drag=0: the explicit solver's air drag and turbulence off (the authored sedan's
       // drag holds it near 41 km/h on full throttle; the ETK reaches 111 km/h with it).
       drag: qs.get('drag') !== '0',
@@ -170,24 +177,24 @@
     let made;
     try { made = await createBrickRingDrive(spec, loading.progress); } catch (e) { loading.fail({ detail: errorText(e) }); fail(e); throw e; }
     const { world, layout } = made;
-    // The sleep island gate's rounds (?gate=quiet|all; empty: the engine's default).
+    // The sleep island gate's rounds (?gate=all: every round; quiet rounds are the engine's
+    // default, the same results).
     const gateSel = document.getElementById('gateSel');
-    for (const [k, v] of [['', 'default'], ['quiet', 'quiet rounds'], ['all', 'every round']]) gateSel.add(new Option(v, k));
-    gateSel.value = qs.get('gate') || '';
-    gateSel.onchange = () => { if (gateSel.value) world.setRigidSwitch('gate', gateSel.value); };
-    if (gateSel.value) world.setRigidSwitch('gate', gateSel.value);
-    // The car's frame schedule (?sched=engine|lab; default engine, the schedule the page
-    // has always run): lab = the vehicle lab's lossless switches. The lab's reused pair
-    // list on the wide passes is under investigation on coupled scenes, so it is not the
-    // default here until that is settled.
+    for (const [k, v] of [['quiet', 'quiet rounds (default)'], ['all', 'every round']]) gateSel.add(new Option(v, k));
+    gateSel.value = qs.get('gate') === 'all' ? 'all' : 'quiet';
+    gateSel.onchange = () => world.setRigidSwitch('gate', gateSel.value);
+    if (gateSel.value === 'all') world.setRigidSwitch('gate', 'all');
+    // The car's frame schedule (?sched=engine|lab; default engine, the schedule the World
+    // chose at load, ?wideList=0 included): lab = the vehicle lab's lossless switches (the
+    // same results bit for bit). Engine puts back exactly what the World chose.
     const schedSel = document.getElementById('schedSel');
     for (const [k, v] of [['engine', 'engine defaults'], ['lab', 'as the vehicle lab']]) schedSel.add(new Option(v, k));
     schedSel.value = qs.get('sched') === 'lab' ? 'lab' : 'engine';
-    const engineWide = world.setExplicitSchedule({})?.wide ?? false;
+    const engineSched = world.setExplicitSchedule({});
     const applySched = () => {
-      const on = schedSel.value === 'lab';
-      const r = world.setExplicitSchedule({ selfSplit: on, groupSplit: on, wide: on || engineWide, wideList: on, wideFused: on });
-      window.__carSchedule = { schedule: schedSel.value, wide: r?.wide ?? null, surfaceContact: false };
+      const lab = { selfSplit: true, groupSplit: true, wide: true, wideList: true, wideFused: true };
+      const r = engineSched && world.setExplicitSchedule(schedSel.value === 'lab' ? lab : engineSched);
+      window.__carSchedule = { schedule: schedSel.value, ...(r ?? {}), surfaceContact: false };
     };
     schedSel.onchange = applySched;
     applySched();
