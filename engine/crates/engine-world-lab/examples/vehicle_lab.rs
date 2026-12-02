@@ -1213,7 +1213,7 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
         let nv = u32_at(8);
         let mut at = 12;
         let x = world.explicit_vehicles_mut().expect("vehicles");
-        anyhow::ensure!(nv <= x.vehicle_count(), "{file}: a fixture of {nv} cars, this run has {}", x.vehicle_count());
+        anyhow::ensure!(nv == x.vehicle_count(), "{file}: a fixture of {nv} cars, this run has {}", x.vehicle_count()); // (and its layout, below: on the host, never the GPU)
         for v in 0..nv {
             let n = u32_at(at);
             let labels = &bytes[at + 4..at + 4 + n];
@@ -1231,7 +1231,7 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
             }
             fixture_host.push((labels.to_vec(), retired));
         }
-        let snap = x.snapshot_from_bytes(&bytes[at..]);
+        let snap = x.snapshot_layout_error(&bytes[at..]).map_or(Ok(()), |e| Err(anyhow::anyhow!("{file}: {e}"))).map(|_| x.snapshot_from_bytes(&bytes[at..]))?;
         x.restore(&snap);
         // (The fixture's records hold the thresholds it was saved with: this run's.)
         x.set_sleep_config(options(&script).vehicle_sleep_cfg);

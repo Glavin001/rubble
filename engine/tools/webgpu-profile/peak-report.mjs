@@ -216,6 +216,10 @@ function analyze(sc, dir) {
   if (r.lockedRun?.failed) problems.push(`frame-locked run stopped: ${r.lockedRun.failed}`);
   // Another headless Chrome during the run (an orphaned harness browser, or a job that
   // bypassed the GPU lock): the GPU was shared, so the row's numbers are not this page's.
+  // A module created synchronously after the first step before its compile finished (the
+  // engine's count): compiled on the GPU process's main thread mid-run.
+  const coldPipes = r.config?.raw?.coldPipelines;
+  if (coldPipes?.length) problems.push(`${coldPipes.length} pipeline(s) created cold after the first step: ${coldPipes.join(', ')}`);
   if (sc.otherHeadless > 0) problems.push(`contaminated: ${sc.otherHeadless} other GPU user(s) (headless Chrome or an orphaned engine binary) running during the run`);
   if (r.pageErrors) r.note = `${r.note ? `${r.note}; ` : ''}page error: ${r.firstError}`;
   if (r.gpu.n && !(r.gpu.max >= r.gpu.p99 && r.gpu.p99 >= r.gpu.median)) problems.push('stats out of order');
@@ -267,7 +271,12 @@ L.push('|---|---|---|---:|---:|---:|---:|---:|---:|---|---|---|');
 for (const r of rows) {
   if (!r.gpu) { L.push(`| ${r.name} | ${r.car} | — | — | — | — | — | — | — | ${r.verdict}: ${r.reason} | — | — |`); continue; }
   const p = r.pipelines;
-  const pt = !p ? '—' : `${r.stepsBefore ? `(from step ${r.stepsBefore}) ` : ''}${p.sync} sync (${f(p.syncMs, 0)} ms${p.syncMax ? `, worst ${p.syncMax[1]} ${f(p.syncMax[3], 0)} ms` : ''}); ${p.asyncInFlight.length} async in flight`;
+  // (cold: the engine's own count of modules created before their compile finished,
+  // runConfig.coldPipelines, engine_webgpu::note_pipeline_creation; the other synchronous
+  // creations after the first step re-create a module whose async compile has finished: a
+  // cache hit.)
+  const cold = r.config?.raw?.coldPipelines;
+  const pt = !p ? '—' : `${r.stepsBefore ? `(from step ${r.stepsBefore}) ` : ''}${p.sync} sync (${f(p.syncMs, 0)} ms${p.syncMax ? `, worst ${p.syncMax[1]} ${f(p.syncMax[3], 0)} ms` : ''})${cold ? `, ${cold.length} cold${cold.length ? ` (${cold.join(', ')})` : ''}` : ''}; ${p.asyncInFlight.length} async in flight`;
   const fl = r.locked ? 'frame-locked' : `${f(r.firstLoad.max)} ms (${r.firstLoad.n} steps in first ${r.firstLoad.seconds} s${r.firstLoad.over ? `, ${r.firstLoad.over} over` : ''})`;
   L.push(`| ${r.name} | ${r.car}${r.config?.car ? ` (World: ${r.config.car})` : ''} | ${r.simRange ? `${f(r.simRange[0], 1)}–${f(r.simRange[1], 1)}` : '—'} | ${r.gpu.n} | ${f(r.gpu.median)} | ${f(r.gpu.p90)} | ${f(r.gpu.p99)} | **${f(r.gpu.max)}** | ${r.over} | ${r.verdict} | ${fl} | ${pt} |`);
 }

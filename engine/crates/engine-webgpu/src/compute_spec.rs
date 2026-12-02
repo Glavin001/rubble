@@ -62,5 +62,99 @@ mod ready {
     pub fn pipeline_ready(module: &str) -> bool {
         !GATE.load(Ordering::Relaxed) || DONE.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|m| m == module)
     }
+
+    static STEPPING: AtomicBool = AtomicBool::new(false);
+    static COLD: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    /// The gated specs' (module, label, entry): a creation names its module by one of them.
+    static SPECS: Mutex<Vec<[String; 3]>> = Mutex::new(Vec::new());
+
+    /// The specs a gated host compiles ([`set_pipeline_gate`]): the modules
+    /// [`note_pipeline_creation`] judges.
+    pub fn register_pipeline_specs(specs: &[super::ComputeSpec]) {
+        let mut d = SPECS.lock().unwrap_or_else(|e| e.into_inner());
+        for s in specs {
+            if !d.iter().any(|k| k[0] == s.module) {
+                d.push([s.module.to_string(), s.label.to_string(), s.entry.to_string()]);
+            }
+        }
+    }
+
+    /// The host's first step has run: from now on a gated host must never create a module
+    /// whose compile has not finished ([`note_pipeline_creation`]).
+    pub fn mark_first_step() {
+        STEPPING.store(true, Ordering::Relaxed);
+    }
+
+    /// A host is about to create a pipeline of `module` synchronously. On a gated host (a
+    /// browser's) after the first step, a module whose async compile has not finished
+    /// compiles on the GPU process's main thread, the way a windowed Chrome's GPU watchdog
+    /// kills the device: a schedule that let a frame take a path before its module was
+    /// ready. Debug builds panic; release builds count it ([`cold_pipeline_creations`],
+    /// the peak gate's "pipelines created after the first step"). A module whose compile
+    /// has finished is a cache hit and is not counted here.
+    pub fn note_pipeline_creation(module: &str) {
+        if !GATE.load(Ordering::Relaxed) || !STEPPING.load(Ordering::Relaxed) {
+            return;
+        }
+        // (A creation names its module, label or entry; one of no gated spec is not judged.)
+        let known = {
+            let d = SPECS.lock().unwrap_or_else(|e| e.into_inner());
+            let by = |i: usize| d.iter().find(|k| k[i] == module).map(|k| k[0].clone());
+            by(0).or_else(|| by(1)).or_else(|| by(2))
+        };
+        let Some(module) = known else { return };
+        if pipeline_ready(&module) {
+            return;
+        }
+        let module = module.as_str();
+        if cfg!(debug_assertions) {
+            panic!("pipeline {module} created synchronously after the first step before its compile finished");
+        }
+        COLD.lock().unwrap_or_else(|e| e.into_inner()).push(module.to_string());
+    }
+
+    /// The modules created cold after the first step ([`note_pipeline_creation`]): none on
+    /// a correct schedule.
+    pub fn cold_pipeline_creations() -> Vec<String> {
+        COLD.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
 }
-pub use ready::{mark_pipeline_compiled, pipeline_gated, pipeline_ready, set_pipeline_gate};
+pub use ready::{
+    cold_pipeline_creations, mark_first_step, mark_pipeline_compiled, note_pipeline_creation, pipeline_gated,
+    pipeline_ready, register_pipeline_specs, set_pipeline_gate,
+};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A gated host's creation of a registered module after the first step: a cold one
+    /// (its compile not finished) is an error (debug: a panic; release: counted), a
+    /// compiled one (a cache hit) and a module of no spec are not. Before the first step
+    /// nothing is judged.
+    #[test]
+    fn cold_creation_after_the_first_step_is_caught() {
+        let spec = |module: &'static str, label: &'static str, entry: &'static str| ComputeSpec {
+            label,
+            module,
+            wgsl: String::new(),
+            entry,
+            layout: None,
+            deferred: true,
+        };
+        register_pipeline_specs(&[spec("test_cold_mod", "test_cold_label", "test_cold_entry"), spec("test_warm_mod", "l", "e")]);
+        set_pipeline_gate(true);
+        note_pipeline_creation("test_cold_mod"); // (before the first step: not judged)
+        mark_first_step();
+        mark_pipeline_compiled("test_warm_mod");
+        note_pipeline_creation("test_warm_mod");
+        note_pipeline_creation("not_a_spec");
+        let cold = std::panic::catch_unwind(|| note_pipeline_creation("test_cold_label"));
+        set_pipeline_gate(false);
+        if cfg!(debug_assertions) {
+            assert!(cold.is_err(), "a cold creation must panic in debug builds");
+        } else {
+            assert_eq!(cold_pipeline_creations(), vec!["test_cold_mod".to_string()]);
+        }
+    }
+}

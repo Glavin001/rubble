@@ -409,6 +409,7 @@ pub(crate) async fn warm_pipelines(
         // Paths that only save time wait for their deferred kernels' compiles
         // (engine_webgpu::pipeline_ready): marked below as each one finishes.
         engine_webgpu::set_pipeline_gate(true);
+        engine_webgpu::register_pipeline_specs(specs);
         RUNNING.store(false, std::sync::atomic::Ordering::Relaxed);
         let names = kernel_names(specs);
         hear(format!(
@@ -678,6 +679,7 @@ impl WebWorld {
         }
         res(self.world.step())?;
         RUNNING.store(true, std::sync::atomic::Ordering::Relaxed);
+        engine_webgpu::mark_first_step();
         Ok(true)
     }
 

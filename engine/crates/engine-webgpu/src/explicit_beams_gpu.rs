@@ -50,7 +50,7 @@ pub use state_diff::state_differences;
 use surface_gpu::{split_entries, surface_split_for, Split};
 #[path = "explicit_vv_wide_gpu.rs"] mod vv_wide_gpu;
 #[path = "explicit_continuous_gpu.rs"] mod continuous_gpu;
-#[path = "explicit_self_census.rs"] mod self_census; #[path = "explicit_profile.rs"] mod profile; #[path = "explicit_warm.rs"] mod warm; #[path = "explicit_schedule_state.rs"] mod schedule_state; #[path = "explicit_fleet_keep_debug.rs"] mod fleet_keep_debug;
+#[path = "explicit_self_census.rs"] mod self_census; #[path = "explicit_profile.rs"] mod profile; #[path = "explicit_warm.rs"] mod warm; #[path = "explicit_schedule_state.rs"] mod schedule_state; #[path = "explicit_fleet_keep_debug.rs"] mod fleet_keep_debug; #[path = "explicit_snapshot_check.rs"] mod snapshot_check;
 pub use profile::ProfileStaged;
 
 pub struct ExplicitBeamsGpu {
@@ -1117,6 +1117,7 @@ pub fn explicit_shader_checks_off(device: &wgpu::Device) -> u32 {
 /// An explicit module, with wgpu's runtime checks as [`explicit_shader_checks_off`] says.
 #[doc(hidden)]
 pub fn explicit_shader_module(device: &wgpu::Device, desc: wgpu::ShaderModuleDescriptor<'_>) -> wgpu::ShaderModule {
+    desc.label.inspect(|name| crate::note_pipeline_creation(name)); // (A browser host's cold creation mid-run.)
     shader_module_without(device, desc, explicit_shader_checks_off(device))
 }
 
@@ -3937,9 +3938,10 @@ impl ExplicitBeamsGpu {
         bytemuck::cast_slice(&out).to_vec()
     }
 
-    /// Tests only: a snapshot from [`Self::snapshot_to_bytes`] (the same fleet and layout).
+    /// Tests only: a snapshot from [`Self::snapshot_to_bytes`] (the same fleet and layout; else a panic first, [`Self::snapshot_layout_error`]).
     #[doc(hidden)]
     pub fn snapshot_from_bytes(&self, bytes: &[u8]) -> GpuSnapshot {
+        self.snapshot_layout_error(bytes).inspect(|e| panic!("explicit beams: {e}"));
         let w: Vec<u32> = bytemuck::pod_collect_to_vec(bytes);
         let state = plan::PlannerState::from_words([w[0], w[1], w[2], w[3], w[4]]);
         let n = w[5] as usize;
@@ -3948,9 +3950,6 @@ impl ExplicitBeamsGpu {
         for b in self.snapshot_sources().iter().take(n) {
             let len = w[at] as usize;
             at += 1;
-            // (A shorter buffer: the indirect arguments of a build with fewer dispatches,
-            // the rest zero.)
-            assert!(len as u64 * 4 <= b.size(), "explicit beams: a snapshot of another layout");
             let c = self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("explicit-beams-snapshot"),
                 size: b.size(),
@@ -3977,7 +3976,7 @@ impl ExplicitBeamsGpu {
         self.planner.restore(snap.state);
     }
 
-    fn snapshot_sources(&self) -> Vec<wgpu::Buffer> {
+    pub(crate) fn snapshot_sources(&self) -> Vec<wgpu::Buffer> {
         let mut v: Vec<wgpu::Buffer> = self.bufs[3..9].to_vec();
         v.push(self.contact.args.clone());
         v
