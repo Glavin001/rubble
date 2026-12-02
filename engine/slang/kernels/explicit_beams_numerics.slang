@@ -654,7 +654,18 @@ float3 beamSum(float3 f, uint4 info, uint beamOff, uint groupOff, uint groupCoun
             f = sadd3(f, d);
         }
         uint kStop = EB_END(3, k, info.z, 1u);
-        for (; k < kStop; k++) f = sadd3(f, gBeams[base + k].xyz);
+        // The rest (fewer than four) loaded together, then added in order: one round trip,
+        // not one an entry.
+        if (k < kStop)
+        {
+            float3 a = gBeams[base + k].xyz;
+            float3 b = k + 1u < kStop ? gBeams[base + k + 1u].xyz : a;
+            float3 c = k + 2u < kStop ? gBeams[base + k + 2u].xyz : a;
+            f = sadd3(f, a);
+            if (k + 1u < kStop) f = sadd3(f, b);
+            if (k + 2u < kStop) f = sadd3(f, c);
+            for (k += 3u; k < kStop; k++) f = sadd3(f, gBeams[base + k].xyz);
+        }
         return f;
     }
     for (uint k = 0u, kStop = EB_END(4, k, info.z, 1u); k < kStop; k++)
