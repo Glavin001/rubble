@@ -282,24 +282,26 @@ fn the_budgeted_step_changes_the_generated_sedan_s_wall_crash() {
 }
 
 /// The generated sedan's first 60 ms against the wall, the GPU beside the CPU, with the
-/// switches off, with the budgeted step and with all three: with them the GPU is no
-/// further from the CPU than the default path is (four times its distance, or 1 um).
+/// switches off, with the budgeted step and with all three, bit for bit at every frame.
+/// (The wide passes, the executor's default and the World's: with `set_wide(false)`, one
+/// frame kernel a vehicle, the generated sedan's crash parts from the CPU by 185 mm with
+/// every switch off; that path is not looked into here.)
 #[test]
 fn the_generated_sedan_s_wall_crash_follows_the_cpu_with_the_budgeted_step() {
     if !gpu() {
         return;
     }
-    let off = run(skin_crash([false; 3]), 60, false);
+    let off = run(skin_crash([false; 3]), 60, true);
     eprintln!("generated sedan into the wall, 60 frames of two steps, switches off: GPU and CPU at most {:.3e} mm apart at a frame's end, {} frames bit for bit", off.apart * 1e3, off.same);
     let mut far = Vec::new();
     for (name, on) in NAMED {
-        let o = run(skin_crash(on), 60, false);
+        let o = run(skin_crash(on), 60, true);
         eprintln!("  with {name}: {:.3e} mm apart, {} frames bit for bit", o.apart * 1e3, o.same);
-        if !(o.apart <= (off.apart * 4.0).max(1e-6)) {
+        if o.same != 60 {
             far.push(name);
         }
     }
-    assert!(far.is_empty(), "further from the CPU than the default path ({} m) with: {far:?}", off.apart);
+    assert!(off.same == 60 && far.is_empty(), "not bit for bit with the CPU: switches off {} of 60 frames; with {far:?} fewer", off.same);
 }
 
 /// The default path with surface contact (the scenario matrix's rows have none).
@@ -351,15 +353,14 @@ fn a_sedan_s_wall_crash_follows_the_cpu_with_every_switch() {
 }
 
 /// The anti-roll bar's series rule: the sedan's landing, 0.3 s in frames of two steps,
-/// the GPU beside the CPU, with the rule off (the default path's own
-/// distance from the CPU) and on. The rule changes the landing (the case), and with it
-/// the kernels are no further from the CPU than without.
+/// the GPU beside the CPU (the wide passes), with the rule off and on, bit for bit at
+/// every frame. The rule changes the landing (the case).
 #[test]
 fn the_series_bar_follows_the_cpu_through_a_landing() {
     if !gpu() {
         return;
     }
-    let (off, on) = (run(sedan_landing(false, 1.0), 300, false), run(sedan_landing(true, 1.0), 300, false));
+    let (off, on) = (run(sedan_landing(false, 1.0), 300, true), run(sedan_landing(true, 1.0), 300, true));
     let end = |series: bool| {
         let mut s = sedan_landing(series, 1.0);
         (0..600).for_each(|_| s.step());
@@ -371,5 +372,44 @@ fn the_series_bar_follows_the_cpu_through_a_landing() {
         off.apart * 1e3, off.same, on.apart * 1e3, on.same, moved * 1e3
     );
     assert!(moved > 1e-4, "the series rule changes nothing in this landing ({moved} m): the case this test stands on");
-    assert!(on.apart <= (off.apart * 4.0).max(1e-6), "with the series rule a frame ends {} m from the CPU, {} m without", on.apart, off.apart);
+    assert!(off.same == 300 && on.same == 300, "not bit for bit with the CPU: {} of 300 frames with the default rule, {} with the series rule", off.same, on.same);
+}
+
+/// Diagnosis (prints only): where the generated sedan's CUDA run first parts from the
+/// CPU's, step by step, in runs that add one thing at a time.
+#[test]
+fn diagnose_generated_sedan_parity() {
+    if !gpu() {
+        return;
+    }
+    let cases: Vec<(&str, Box<dyn Fn() -> ExplicitBeams>)> = vec![
+        ("flight, ground far below", Box::new(|| { let mut s = generated(0.25, Vec3::ZERO); s.ground = -1.0e4; s.surface_contact = true; s.finish(); s })),
+        ("flight at 15 m/s, ground far below", Box::new(|| { let mut s = generated(0.25, Vec3::Z * 15.0); s.ground = -1.0e4; s.surface_contact = true; s.finish(); s })),
+        ("dropped 2 cm onto the ground", Box::new(|| { let mut s = generated(0.02, Vec3::ZERO); s.surface_contact = true; s.finish(); s })),
+        ("rolling at 15 m/s on the ground", Box::new(|| { let mut s = generated(0.02, Vec3::Z * 15.0); s.surface_contact = true; s.finish(); s })),
+        ("into the wall, surface contact", Box::new(|| skin_crash([false; 3]))),
+    ];
+    for (name, make) in cases {
+      for per in [1u32, 2, 34] {
+        let mut cpu = make();
+        let mut gpu = CudaExplicitBeams::new(std::slice::from_ref(&cpu)).unwrap();
+        let (mut first, mut apart) = (None, 0.0f32);
+        for step in 0..(238 / per) {
+            gpu.frame(per).unwrap();
+            gpu.wait().unwrap();
+            (0..per).for_each(|_| cpu.step());
+            let (g, c) = (gpu.positions().unwrap().remove(0), cpu.positions());
+            let d: Vec<f32> = g.iter().zip(&c).map(|(a, b)| (*a - *b).length()).collect();
+            let bits = g.iter().zip(&c).position(|(a, b)| a.to_array().map(f32::to_bits) != b.to_array().map(f32::to_bits));
+            if first.is_none() {
+                if let Some(i) = bits {
+                    let n = d.iter().filter(|x| **x > 0.0).count();
+                    first = Some(format!("frame {step}: node {i} of {} first ({n} differ, at most {:.3e} mm; flags {:#x}, mass {:.2} kg, y {:.3} m)", g.len(), d.iter().cloned().fold(0.0, f32::max) * 1e3, cpu.nodes[i].flags, cpu.nodes[i].mass, c[i].y));
+                }
+            }
+            apart = d.iter().cloned().fold(apart, f32::max);
+        }
+        eprintln!("DIAG {name}, {per} steps a frame: {}; after 238 steps at most {:.3e} mm apart", first.unwrap_or_else(|| "bit for bit throughout".into()), apart * 1e3);
+      }
+    }
 }
