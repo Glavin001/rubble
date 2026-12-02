@@ -668,7 +668,7 @@ impl RigidStep {
             sleep_time: self.params.sleep_time,
             sleep_island_rounds: self.sleep_rounds,
             grid_hash_words: rp::grid_hash_words(&self.cap, colliders, false, false),
-            warm_hash_words: u64::from(rp::warm_hash_slots(&self.cap, bodies, prev_n, false)),
+            warm_hash_words: u64::from(rp::warm_hash_slots(&self.cap, bodies, prev_n, 0, false)),
             steps_done: self.steps,
             last: self.last,
             vehicle_count: vehicles,

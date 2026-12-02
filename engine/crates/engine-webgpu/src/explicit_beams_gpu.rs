@@ -50,7 +50,7 @@ pub use state_diff::state_differences;
 use surface_gpu::{split_entries, surface_split_for, Split};
 #[path = "explicit_vv_wide_gpu.rs"] mod vv_wide_gpu;
 #[path = "explicit_continuous_gpu.rs"] mod continuous_gpu;
-#[path = "explicit_self_census.rs"] mod self_census; #[path = "explicit_profile.rs"] mod profile; #[path = "explicit_warm.rs"] mod warm;
+#[path = "explicit_self_census.rs"] mod self_census; #[path = "explicit_profile.rs"] mod profile; #[path = "explicit_warm.rs"] mod warm; #[path = "explicit_schedule_state.rs"] mod schedule_state;
 pub use profile::ProfileStaged;
 
 pub struct ExplicitBeamsGpu {

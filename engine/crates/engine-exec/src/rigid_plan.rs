@@ -8,6 +8,9 @@
 
 use engine_schema::{AvbdParams, StepCounters, WorldCapacity};
 
+mod warm_hash;
+pub use warm_hash::{max_record_slots, warm_hash_slots};
+
 /// Jones-Plassmann rounds a step may dispatch (more run in the tail).
 pub const COLOR_ROUND_LIMIT: u32 = 32;
 /// Rounds `color_bodies_tail` may run in all (the dispatched ones included). It stops as
@@ -152,6 +155,11 @@ pub struct StepModes {
     /// archiveCompact): only the touch query's per-body records, for an archive that
     /// never keeps rows (cold wakes with the touch query).
     pub archive_compact: bool,
+    /// The sleep island gate's rounds return at once after a round that changed no flag
+    /// (host word 30 bit 14, world_step_sleep.slang gateQuietRounds; each round's pass is
+    /// its index from 1). Same flags: a round's only input is the flags the round before
+    /// it left.
+    pub gate_quiet_rounds: bool,
 }
 
 /// Scene sizes and last step's counters this step is planned from.
@@ -1018,11 +1026,11 @@ pub fn encode_step(
         e.d("char_post", 64);
     }
     e.d("write_sleep_args", 64);
-    // A sleep time beyond any run's length cannot produce candidates, so the
-    // island gate has nothing to revoke (ring/gables benchmarks: 1e6 s).
+    // A sleep time beyond any run's length (ring/gables benchmarks: 1e6 s) gives the island
+    // gate nothing to revoke. Quiet rounds: pass = round index from 1 (0: every round in full).
     if i.sleep_island_rounds > 0 && i.sleep_time < SLEEP_NEVER_S {
-        for _ in 0..i.sleep_island_rounds.min(16) {
-            e.w("sleep_island_gate", 66);
+        for round in 0..i.sleep_island_rounds.min(16) {
+            e.wp("sleep_island_gate", 66, u32::from(m.gate_quiet_rounds) * (round + 1));
         }
         if soft {
             // The gate may have revoked part of a soft body: revoke it whole.
@@ -1262,8 +1270,8 @@ pub fn constraint_id_words(c: &WorldCapacity) -> u32 {
     let fixed = 2 * grid_hash_words(c, c.max_colliders, true, true);
     // The warm hash at the most contacts and bodies its callers pass (both clamped
     // to the capacity), heads or records.
-    let heads = warm_hash_slots(c, c.max_bodies, c.max_contacts.max(256), false);
-    let records = 4 * warm_hash_slots(c, c.max_bodies, c.max_contacts.max(256), true);
+    let heads = warm_hash_slots(c, c.max_bodies, c.max_contacts.max(256), 0, false);
+    let records = 4 * max_record_slots(c);
     ids.max(grid)
         .max(fixed)
         .max(heads)
@@ -1282,29 +1290,6 @@ pub fn grid_hash_words(c: &WorldCapacity, colliders: u32, split: bool, fixed: bo
     let region = constraint_id_cap(c) / if split { 2 } else { 1 };
     let cap = 1u32 << (31 - region.leading_zeros());
     (2 * colliders).max(131072).next_power_of_two().min(cap)
-}
-
-/// Warm hash size in slots: one word per slot (heads), or four-word record
-/// slots at ~2x manifolds, never below 4x bodies, within the pre-CSR region.
-/// `bodies` and `prev_contacts` are at most the capacity's ([`constraint_id_words`]
-/// holds the largest table).
-pub fn warm_hash_slots(c: &WorldCapacity, bodies: u32, prev_contacts: u32, record: bool) -> u32 {
-    let ids_len = constraint_id_cap(c);
-    if record {
-        (prev_contacts / 2)
-            .max(4 * bodies)
-            .max(1024)
-            .next_power_of_two()
-            .min(ids_len / 4)
-    } else {
-        const MAX_WARM_HASH: u32 = 1 << 21;
-        prev_contacts
-            .saturating_mul(4)
-            .max(1024)
-            .next_power_of_two()
-            .min(ids_len)
-            .min(MAX_WARM_HASH)
-    }
 }
 
 /// Byte size of every binding for a capacity and contact layout.
@@ -1435,7 +1420,7 @@ pub fn host_words(c: &WorldCapacity, m: &StepModes, i: &StepInputs, h: &HostStat
     s[4] = c.max_colors.min(32);
     s[7] = i.last.contact_count.min(max_c);
     s[8] = prev;
-    s[9] = warm_hash_slots(c, i.body_count, prev_n, h.record_hash);
+    s[9] = warm_hash_slots(c, i.body_count, prev_n, i.last.manifold_count, h.record_hash);
     s[10] = c.max_candidates;
     s[11] = cur;
     let mut log = 0u32;
@@ -1480,6 +1465,8 @@ pub fn host_words(c: &WorldCapacity, m: &StepModes, i: &StepInputs, h: &HostStat
     s[30] |= u32::from(archive_touch(m)) << 8;
     // Bit 9: the archive's compact layout (world_step.slang archiveCompact).
     s[30] |= u32::from(m.sleep_archive_blocks > 0 && m.archive_compact) << 9;
+    // Bit 14: the island gate's quiet rounds (world_step_sleep.slang gateQuietRounds).
+    s[30] |= u32::from(m.gate_quiet_rounds) << 14;
     if awake_broadphase(m, i) {
         // Rest tables (bit 0); bit 1 rebuilds them this step. Word 5: last step's
         // sleep events (a pipelined step copies them on the GPU), in the uniform
@@ -1639,8 +1626,8 @@ mod tests {
             }
             for bodies in [0, mb / 2, mb] {
                 for prev in [256, mcon / 2, mcon.max(256)] {
-                    let h = warm_hash_slots(&c, bodies, prev, false);
-                    let r = warm_hash_slots(&c, bodies, prev, true);
+                    let h = warm_hash_slots(&c, bodies, prev, prev / 3, false);
+                    let r = warm_hash_slots(&c, bodies, prev, prev, true);
                     assert!(h.is_power_of_two() && r.is_power_of_two());
                     assert!(h <= words && 4 * r <= words, "warm {h} / {r} records > {words}");
                 }
