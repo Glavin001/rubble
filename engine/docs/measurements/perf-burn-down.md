@@ -263,6 +263,68 @@ Notes per item:
     mountain20_t7 −0.8 %, pile8 −0.6 %, headon −0.5 %, the rest −0.4 to +0.2 %. With
     Metal's kernel A/B (pile32 −1.8 %, pile8 −3.5 %), it is bit for bit on both backends
     and slower nowhere.
+  - **The levels with no hit (2026-12-02, branch `claude/levels-empty`): shipped, on by
+    default.** The levels kernel ran its whole pass every substep, hit or not.
+    - The bound. Metal profile (`run.sh --metal-profile`, each launch timed in its own pass,
+      7 repetitions, median a launch), the whole pass (`levelsfull`) against the early end
+      (`levelsempty`). Launches that got much cheaper are the substeps with no hit:
+
+      | row | substeps with no hit | a launch with no hit, whole / early end | levels kernel a frame, whole / early end | saving (% of the profiled frame) |
+      |---|---:|---:|---:|---:|
+      | lab8_t2 | 30 / 34 | 21.1 / 12.4 µs | 0.82 / 0.52 ms | 0.30 ms (3.0 %) |
+      | pile8 | 31 / 34 | 21.2 / 12.4 µs | 0.83 / 0.52 ms | 0.30 ms (2.1 %) |
+      | lab8_t16, headon, clash8, pile32 | 0 / 34 | – | unchanged | 0 |
+      | derby20_t5 | ≤ 1 / 34 | – | – | ~0 |
+
+      headon has hits in every substep of its frame (1–3 a level), so its ~113 µs a
+      substep is the setup's chain with hits, not a pass with none. The last substep of a
+      frame costs ~110 µs with or without hits: the frame's end (`splitGroupEnd`), which
+      stays. The 1.1 ms a frame quoted for lab8_t2 and pile8 includes it and the fixed
+      launch cost (5–7 µs a launch).
+    - Mechanism (A), an early end in the kernel. `fleetLevelsOnceTry`'s setup already
+      makes lane 0's uniform word (`gsUniformLanes`, bit 8: an owner with hits) after its
+      third barrier. When it is 0 and the throttles are fleet-wide (`flPostOn`, the
+      default), the pass writes each member's level word 0 when an owner is open, runs
+      each owner's end (`flOwnerEnd`) and the fleet-wide counts' zero (`flArgsZero`), and
+      returns; `splitGroupEnd` follows as before. Chrome's form validates
+      (`explicit-wgsl-check.mjs`, modules only, 598 modules): the branch is on a
+      workgroup-uniform load and holds no barrier.
+    - (B), zero workgroups, was not built: a hit-less group must still run each owner's
+      end (its record back to zero for the next substep, its counts for the host), the
+      counts' zero and, in the last substep, the frame's end, so sizing the launch to zero
+      needs that work moved into another kernel. What (A) leaves is ~12 µs a launch,
+      5–7 µs of it the launch itself; the rest (~6 µs × 31 ≈ 0.19 ms, 1.3–1.9 % of
+      lab8_t2's and pile8's frames) is under 2 %.
+    - Why it is lossless. With no owner with hits, the rest of today's pass writes only:
+      workgroup memory; the invocation's privates (`gFl` back to 0, so `gFlOff` is not
+      read; `gVvTag` 0); loops over no hit (the snapshot, the application, the residual
+      phases, the two-body counts' clear); the level words (kept); the first level's
+      throttle loop, which runs only without `flPostOn` (that case keeps the whole pass);
+      the owners' ends and the counts' zero (kept). Without an open owner today's pass
+      went to `fleetLevelsAny`, which with nothing open runs only the same ends. The level
+      words of members without hits are read nowhere else (every reader writes them
+      first or reads owners with hits; `contact_levels` filters on hits), but they are
+      kept so every state word matches.
+    - `LEVELS_FULL_PAD` (bit 21 of the word after the beam order, `carried.rs`) keeps the
+      whole pass, for measurement: `--ab-switch levelsempty` (on: the early end) or
+      `levelsfull` (its inverse, for the profile modes) on Metal and on CUDA's replay.
+    - Metal A/B, `run.sh levelsempty` (one build, from saved states, every state word
+      compared), ms a frame on / off: lab8_t2 9.315 / 9.523 (−2.2 %), lab8_t16 17.671 /
+      17.659 (+0.1 %), pile8 12.741 / 12.957 (−1.7 %), headon 8.845 / 8.897 (−0.6 %),
+      apart8 11.300 / 11.415 (−1.0 %), clash8 18.994 / 18.999 (−0.0 %), derby20_t5
+      30.787 / 30.744 (+0.1 %), pile32 34.393 / 34.642 (−0.7 %). Bit for bit in all 8,
+      PASS.
+    - Tests: engine-webgpu `fleet_contact_gpu`, `levels_once_offsets_gpu`,
+      `levels_once_offsets_fast_gpu`, `group_split_gpu`, `explicit_vv_wide_gpu`;
+      engine-metal `explicit_parity`, `explicit_drive_parity`: pass. Build ratchets on
+      fresh WGSL (`check.py`, `compile_cost.py --check` and `--dup-check`,
+      `inline_budget.py`, `fanout.py --check`): pass, no limit raised.
+    - CUDA two-build against `claude/levels-barriers` (29 rows, `ENGINE_CUDA_FMAD=0`,
+      `--env RUBBLE_REPLAY_PERF_SET=268435460`, fixtures made by this branch; barrier and
+      side's `--make-portable` failed, the known tool problem, so theirs are today's from
+      another worktree): 29/29 bit for bit, PASS. pile8 −1.5 %, mountain20_t2 −1.3 %,
+      side −1.0 %, barrier −0.7 %, clash2 −0.5 %, the rest −0.4 to +0.2 % (pile32 +0.2 %,
+      tumble +0.2 %, within noise).
 - **A2.** Re-profile `pile32` and `headon` first: the line numbers in `matrix-1202` are from
   1ade04f51 and the file has moved. Expect a chain of loads where each address depends on
   the last (group header → member → hit record). The fix is to read the chain's ends once
