@@ -167,8 +167,10 @@ Evidence:
 - **Scenario matrix, CUDA, `run.sh --cuda cplhits`** (bit-exact, 12 rows): PASS, every row bit
   for bit. None slower: pile2 −2.3 %, pile8 −2.2 %; bricks, rocks, wall and the rest within
   ±0.3 %.
-- **Two-build A/B against 4060a92af** (covers the count pass's own change and the list cap):
-  see "Proof status".
+- **Two-build A/B against 4060a92af**, which also covers the count pass's own change and the
+  list cap (CUDA, `ENGINE_CUDA_FMAD=0`, 3 processes each): PASS, all 12 rows bit for bit,
+  none slower. Faster: bricks −10.0 %, tumble −8.6 %, wall −4.4 %, piles −0.6 to −1.3 %; the
+  rest within ±0.4 %.
 - **Build checks:** `check.py`, `compile_cost.py --check` (0 failing) and `inline_budget.py`
   (0 past) pass; no limit line raised.
 - **Not run (no Chrome for this work):** Chrome's WGSL validation of the modules
@@ -207,6 +209,63 @@ fast mode, but the self split's bit-exact proof should be repeated on a bit-exac
 A per-car choice of the self split (taken only when the listed pairs are many) would gain on
 both cars. It is the self split's owners' to decide; not built here.
 
+## 5. The self-collision pair census (rest topology)
+
+`BR_SELF_CENSUS=1` (CPU) counts the node–triangle pairs the reused pair list holds. A pair is
+a candidate node in the triangle's box padded by the collision range, plus `CLIP_DEPTH`
+(0.1 m) with anti-clip, plus the list's margin (0.1 m). Each pair is classed by the fewest
+beams from the node to a vertex of the triangle at rest. "In range" counts the pairs with the
+node within the collision range of the triangle: at most the hits, since a hit also needs the
+node over the face.
+
+| car | anti-clip | pad | pairs at rest | 1 beam | 2 beams | 3 beams | 4+ | in range (rest; wedged, step 1100) |
+|---|---|---|---|---|---|---|---|---|
+| authored sedan (306 nodes, 608 triangles) | off | 0.12 m | 577 | 576 | 1 | 0 | 0 | 0; 0 |
+| generated sedan (426 nodes, 574 triangles) | on | 0.225 m | 4,334 | 2,617 | 1,507 | 173 | 37 | 15; 24 (18 / 4 / 2 / 0 by class) |
+| generated wagon | on | 0.225 m | 4,200 | 2,436 | 1,541 | 176 | 47 | 20 |
+| generated 4x4 | on | 0.225 m | 4,046 | 2,280 | 1,460 | 190 | 116 | 26 |
+
+- **The exclusions today** (CPU `explicit_beams.rs` self pass, the GPU's the same):
+  - the triangle's own three nodes;
+  - with JBeam self groups, a node in the group of a triangle all in that group;
+  - the spawn exclusion `tri_excl`: the nodes inside the triangle's range at spawn (spec
+    §10.1; 19 pairs on the generated sedan, none on the authored one).
+- Nothing excludes beam neighbours.
+- **Anti-clip roughly doubles the pairs.** Its box reaches `CLIP_DEPTH` behind the triangle.
+  The generated cars have it on (the BeamNG profile); the authored sedan has it off. Without
+  that term the generated sedan has 2,316 pairs.
+- 60 % of the generated sedan's pairs are a node one beam from the triangle and 35 % two
+  beams; 99.8 % of the authored car's are one beam.
+- The GPU's own count (`take_pair_reuse_stats`, about 6,000 a build) is higher still. Its
+  boxes also grow by the step's travel, which this census leaves out.
+- **Unreachable? Not provably.** A node one beam from a triangle vertex reaches the
+  triangle's plane when the panel folds or the beam yields, and crushed panels do both.
+  - 14 to 18 one-beam pairs are within range at rest and in the wedged states: neighbours
+    pressed close by the skin's shape.
+  - In the wedged states two-beam and three-beam pairs come within range too (4 and 2).
+  - So no class is unreachable, and the exclusion rule stays as it is. This is a census for
+    the generator's rulebook (how closely its skin packs nodes against neighbouring
+    triangles), not a proposal.
+- Hits by class in a whole crash were not counted (the GPU keeps no per-pair hit record). The
+  "in range" column at the saved moments is the bound.
+
+## The saved ring states (for other work)
+
+- Worktree `.claude/worktrees/ring-impact/engine/out/ring-impact/`:
+  - `showA/ring_{300,800,950,1100}.{pfx,wfx}`: authored sedan, run-up 100 m from rest,
+    impact at step about 600;
+  - `genA/ring_{...}`: the generated sedan, the same drive, impact at step about 380;
+  - `showB/ring_130.{pfx,wfx}`: authored sedan, run-up 30 m at 11 m/s, at the first impact
+    steps.
+- Copies: `cuda/{show,gen}_{300,800,1100}.pfx` and `engine/ring-impact-pfx/*.pfx` (shipped to
+  Modal from there).
+- How they were made: `brick_ring_drive_probe` at abb49fcf4 (`BR_SLEEP=1 BR_AUTO=1 BR_LOG=1
+  BR_SAVE=...`), on the Mac (wgpu), bit-exact off (the World's default).
+- `.pfx` is the explicit frame's portable fixture (every binding, the proxies as the window
+  left them). `.wfx` is the portable World with 30 steps of inputs: 36.8 MB, over Modal's
+  32 MB data cap.
+- For a bit-exact comparison on CUDA, replay them with strict floats (`ENGINE_CUDA_FMAD=0`).
+
 ## Proof status
 
 - Committed:
@@ -214,7 +273,9 @@ both cars. It is the self split's owners' to decide; not built here.
   - 32f96cb32 (the hits);
   - the merge of 4060a92af;
   - the replay fix after the merge.
-- Mac tests (bit-exact): see the log `out/ring-impact/logs/mac_tests.log`:
+- Mac tests (bit-exact), not run yet; the Mac GPU was unavailable from about 22:50
+  (another agent's runaway replays). Native numbers from after 22:50 are not used here:
+  showB's later steps, genB, showC and showD. The tests still to run:
   - `explicit_vehicles the_coupling_candidate_list*` with a new case for bit 2048;
   - `explicit_loop_cap`;
   - Metal `explicit_parity`, `explicit_surface_proxy_parity` and `vehicle_parity`.
