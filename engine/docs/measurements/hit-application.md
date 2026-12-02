@@ -293,6 +293,20 @@ Costs and limits:
   in `out/browser-wgsl`. Also pending: one frame-locked bit-for-bit A/B on the 8-car mountain
   with `--ab 268435460`.
 
+## 6a. On the merged tree with the hoist (c33088097 merged, 2026-12-02)
+
+The base now includes hoisted detection, the fixture layout check and the cold-pipeline guard. The
+29 CUDA rows were run with the levels fix and `RUBBLE_REPLAY_PERF2_SET=1` (the hoist) on both
+halves, strict floats:
+- **Against the older levels path** (`perf=268435460`): PASS, every row bit for bit.
+- **The table's own A/B** (the temporary gate again, not committed): PASS, every row bit for bit.
+  - pile32: 72.33 → 69.11 ms a frame, −4.5 %.
+  - mountain20_t7: 64.99 → 63.64 ms, −2.1 %.
+  - pile8_s −1.5 %, derby20_t5 −1.3 %.
+  - Every other row within ±0.8 % (apart4 +0.8 %, noise; no row slower with the table).
+- I could not confirm that the hoist engages in these replays. Its own A/B on pile32 (`--ab-switch
+  hoist`) was +0.0 %, with the same launches each way.
+
 ## 7. Owed: the Mac rungs (run when the Mac's GPU is clear)
 
 From `engine/`, one GPU job at a time, each under `alarm 300` (the test binaries take the GPU lock
