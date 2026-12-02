@@ -95,7 +95,7 @@ bool fhOn()
     uint k = PERF_FLEET_KEEP | PERF_KEEP_TRACK_REST;
     return all(bool3((gP.beamOrderPad0 & FH_PAD) != 0u, (gP.perfFlags & k) == k, gP.vvTriPairs != 0u));
 }
-// Giant triangles listed (explicit_plan::PERF2_FLEET_GIANT_LIST, bit 20 of the word after beamOrder):
+// Giant triangles listed (explicit_plan::PERF2_FLEET_GIANT_LIST, bit 18 of the word after beamOrder):
 // a live triangle up to FH_GIANT_LIST_M across is walked by a build (fkWalk's every-candidate walk,
 // fhCand: each pair kept within its box grown by the base and the margin, as any triangle past the
 // grid's cells), and its owner is not marked; past it, or once a build has ended past a room (the
@@ -106,7 +106,7 @@ bool fhOn()
 // (its candidates over its parts, EB_END-capped), the pairs kept are capped by the owner's share
 // of the room (past it the build is void, FK_OVER, and the streak sends giants back to the mark).
 // A choice of path alone: the same pairs tested by the same tests.
-static const uint FH_GIANT_LIST = 0x00100000u;
+static const uint FH_GIANT_LIST = 0x00040000u;
 static const float FH_GIANT_LIST_M = 64.0;
 bool fhGiantList();
 // Giant triangles listed at any length (explicit_plan::PERF2_FLEET_GIANT_ANY, bit 19 of the word after
