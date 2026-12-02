@@ -28,6 +28,8 @@
 //   --ab-sides JSON         any two sides (world.explicitAbSides)
 //   --side JSON             one side's settings for the whole run (world.setExplicitSide): a
 //                           timing run of a switch (compare with a run of the other side)
+//   --alternate '[A, B]'    two sides' settings in turn (steps A B B A): a switch's GPU-time
+//                           ratio within one run (two runs on Modal's T4s differ by up to 1.6x)
 //   --hash                  the cars' state hashed per car (nodes + origin, beams): a
 //                           two-build comparison at fixed steps (bit-exact on)
 // Timing: every step's GPU time (the World's timestamps) is kept; the report gives median
@@ -266,7 +268,24 @@ const stepTimes = [];
 const onFrame = (f) => {
   for (const t of f.gpuTimes?.() ?? []) stepTimes.push({ step: t.step, ms: t.totalMs, seg: t.segments });
 };
-const before = lab ? () => lab.beforeStep(world) : () => {};
+// --alternate '[A, B]': two lossless sides (setExplicitSide JSON) taken in turn, steps in
+// groups of four A B B A, in one process on one GPU. Separate runs of one setting on Modal's
+// T4s differed by up to 1.6x (other hosts, clocks), so a ratio between two runs is noise;
+// with bit-exact results on both sides compute the same states, and a group's B steps over
+// its A steps is the switch's ratio on that host (alternating may itself add a cost on a
+// switch's first step, the same for both sides).
+const alternate = arg('--alternate', '') ? JSON.parse(arg('--alternate')) : null;
+const ABBA = [0, 1, 1, 0];
+let sideNow = -1;
+const sideOf = new Map();
+const pickSide = () => {
+  if (!alternate) return;
+  const s = world.stepCount();
+  const k = ABBA[s % 4];
+  sideOf.set(s, k);
+  if (k !== sideNow) { world.setExplicitSide(alternate[k]); sideNow = k; }
+};
+const before = lab ? () => { pickSide(); lab.beforeStep(world); } : pickSide;
 // Steps `k` World steps (the page's lab hooks before each), bounded: a step that does not
 // come back within the bound fails the run.
 const bounded = async (k) => {
@@ -398,7 +417,39 @@ out.timing = stats(stepTimes.filter((x) => x.step >= Number(arg('--time-skip', 0
 out.stepsTimed = stepTimes.length;
 // Every step's GPU ms and its explicit_frame ms: two runs of lossless settings with
 // bit-exact results on are the same steps, so they pair step by step (compare.py).
-out.perStep = stepTimes.map((x) => [x.step, +x.ms.toFixed(3), +(x.seg.find(([k]) => k === 'explicit_frame')?.[1] ?? 0).toFixed(3)]);
+const frameMs = (x) => x.seg.find(([k]) => k === 'explicit_frame')?.[1] ?? 0;
+out.perStep = stepTimes.map((x) => [x.step, +x.ms.toFixed(3), +frameMs(x).toFixed(3), ...(alternate ? [sideOf.get(x.step) ?? -1] : [])]);
+if (alternate) {
+  // Per window (first load to the first moment, then between moments, then all after
+  // --time-skip): over the A B B A groups, B's sum over A's (whole step and explicit_frame),
+  // the median of the groups' ratios, and each side's median / p90 / max.
+  out.alternate = { sides: alternate, windows: [] };
+  const byStep = new Map(stepTimes.map((x) => [x.step, x]));
+  const bounds = [[0, at[0]], ...at.slice(1).map((m, i) => [at[i], m]), [Number(arg('--time-skip', 0)), 1 << 30]];
+  for (const [lo, hi] of bounds) {
+    const r = { from: lo, to: hi === 1 << 30 ? 'end' : hi, groups: 0 };
+    const sum = { a: [0, 0], b: [0, 0] }, ratios = [[], []], side = [[], []];
+    for (let s = Math.ceil(lo / 4) * 4; s + 3 < hi; s += 4) {
+      const g = [0, 1, 2, 3].map((i) => byStep.get(s + i));
+      if (g.some((x) => !x)) continue;
+      r.groups++;
+      for (const [j, f] of [[0, (x) => x.ms], [1, frameMs]]) {
+        const a = f(g[0]) + f(g[3]), b = f(g[1]) + f(g[2]);
+        sum.a[j] += a; sum.b[j] += b;
+        if (a > 0) ratios[j].push(b / a);
+      }
+      side[0].push(g[0], g[3]); side[1].push(g[1], g[2]);
+    }
+    const med = (xs) => { const v = [...xs].sort((p, q) => p - q); return v.length ? +v[Math.floor(v.length / 2)].toFixed(3) : null; };
+    if (!r.groups) continue;
+    r.step = { sumRatio: +(sum.b[0] / sum.a[0]).toFixed(3), medianRatio: med(ratios[0]) };
+    r.frame = { sumRatio: sum.a[1] ? +(sum.b[1] / sum.a[1]).toFixed(3) : null, medianRatio: med(ratios[1]) };
+    r.A = stats(side[0]); r.B = stats(side[1]);
+    for (const k of ['A', 'B']) if (r[k]) { delete r[k].meanSegments; r[k].frameMedian = med(side[k === 'A' ? 0 : 1].map(frameMs)); }
+    out.alternate.windows.push(r);
+    console.log(stamp(), `alternate ${r.from}..${r.to}: B/A step sum ${r.step.sumRatio} (median ${r.step.medianRatio}), explicit_frame sum ${r.frame.sumRatio} (median ${r.frame.medianRatio}); A median ${r.A.median} max ${r.A.max}, B median ${r.B.median} max ${r.B.max}`);
+  }
+}
 out.runConfig = runConfig();
 if (out.timing) console.log(stamp(), `GPU ms a step over the run: median ${out.timing.median}, p90 ${out.timing.p90}, p99 ${out.timing.p99}, max ${out.timing.max} (step ${out.timing.worstStep})`);
 // Fail loudly: kernels created after the first step (a first-load stall in a page), and
