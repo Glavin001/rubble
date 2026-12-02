@@ -325,6 +325,75 @@ Notes per item:
       another worktree): 29/29 bit for bit, PASS. pile8 −1.5 %, mountain20_t2 −1.3 %,
       side −1.0 %, barrier −0.7 %, clash2 −0.5 %, the rest −0.4 to +0.2 % (pile32 +0.2 %,
       tumble +0.2 %, within noise).
+  - **The levels with few hits (2026-12-02, branch `claude/levels-few-hits`): shipped, on
+    by default.** The 8-car lab's mid-run plateau (lab8-late.md on `claude/lab-t16`): a
+    levels launch costs ~30 µs with no hit and 93–107 µs with 2–7 hits, all between cars 0
+    and 6 of the group of eight. The question was what in a substep with hits scales with
+    the group (8 cars, 4384 points) rather than with the hits.
+    - Decomposition, each piece done twice in one build (time only, bit for bit: the same
+      loads, or atomic adds of operands times a runtime zero; selectors as above,
+      `ablate` 2^31 + A2, temporary, not committed). Metal M3 Max, the levels kernel's own
+      GPU time a frame (the profile's frame, 5 repetitions, median of 3 interleaved
+      rounds), ms:
+
+      | piece (selector) | kind | lab8p_t17 | headon | derby20_t5 | pile8 |
+      |---|---|---:|---:|---:|---:|
+      | levels kernel, the frame | | 3.13 | 3.66 | 5.11 | 0.48 |
+      | 5 more setup barriers (14) | group, fixed | +0.00 | +0.06 | +0.01 | +0.05 |
+      | setup member walk's loads (5) | group | +0.02 | +0.05 | +0.02 | +0.04 |
+      | lane 0's level assignment over the members (4) | group | +0.07 | +0.05 | +0.07 | +0.04 |
+      | owners' end loads (6) | group | −0.02 | +0.05 | +0.03 | +0.04 |
+      | partner masks, owners with hits (3) | owners | +0.10 | +0.06 | +0.03 | +0.03 |
+      | snapshot, a lane a node of a hit (1) | hits | +0.09 | +0.11 | +0.09 | +0.02 |
+      | staging, a lane a hit (2) | hits | **+0.65** | **+0.77** | **+1.14** | −0.00 |
+      | — owner frame, `lvTryStage` (27) | | +0.31 | +0.40 | +0.46 | |
+      | — World frame, `vvStagedHit` (28) | | +0.39 | +0.35 | +0.45 | |
+      | — `lvResStage` (29) | | +0.17 | +0.13 | +0.12 | |
+      | 3 more barriers a level (12) | levels, fixed | +0.00 | +0.07 | +0.05 | +0.04 |
+      | two-body application (7) | hits | +0.23 | +0.30 | +0.61 | +0.04 |
+      | residual phase 0 (9) | hits | +0.12 | +0.21 | +0.53 | +0.04 |
+      | residual phase 1 (10) | hits | +0.25 | +0.44 | +0.94 | +0.04 |
+      | merge (11) | hits | −0.01 | +0.11 | +0.28 | +0.04 |
+      | two-body counts cleared (13) | hits | +0.02 | +0.04 | +0.03 | +0.02 |
+
+      (pile8 has hits in 3 of 34 substeps; its rows are noise.)
+    - Nothing scales with the group. The pieces that walk every member (the setup's walk,
+      lane 0's level assignment, the owners' end) and the fixed barriers are 0.1 ms a frame
+      or less each, all of them together ~0.1–0.2 ms. The hit-bearing substep's cost is the
+      hits' own chain, and it does not grow with their count: each lane works one hit, so
+      a substep with 2 hits pays the latency of one hit's staging, application and residual
+      phases, level by level (lab8p_t17.5 has two levels: cars 0 and 6 meet). The largest
+      piece is the staging, ~19 µs a substep on lab8p_t17: each hit's geometry worked out
+      twice in one lane, in the owner's frame (`lvTryStage`) and then in the World's
+      (`vvStagedHit`, then `lvResStage`). Doing it once changes floats (above).
+    - Built: the two stagings on two lanes. With the residual phases and at most LANES/2
+      hits, lane x stages hit x in the owner's frame and runs its two-body application;
+      lane LANES/2 + x stages it in the World's frame and runs its residual phases and
+      merge. Same leaf calls on the same words, ordered by the same barriers. Which thread
+      makes a call changes no float, and the atomics are integer sums. Bound: the smaller
+      half, ≤ 0.31 ms lab8p_t17 (~1.8 % of its 17.5 ms frame), ≤ 0.40 ms headon (~4.5 %),
+      ≤ 0.46 ms derby20_t5 (1.5 %). The first build put the World lane at T + x, in the
+      same SIMD group as the owner lanes. The halves then ran one after the other in a
+      diverged group, and headon was +1.8 % slower. Half a workgroup apart they run side by
+      side.
+    - `LEVELS_ONE_LANE_PAD` (bit 20 of the word after the beam order) keeps one lane a hit,
+      for measurement: `--ab-switch levelstwolanes` (on: two lanes) or `levelsonelane`.
+    - Metal A/B, `run.sh levelstwolanes` (one build, saved states, every state word
+      compared), on / off ms a frame: lab8p_t17 17.702 / 18.117 (−2.3 %), lab8p_t16_5
+      17.931 / 18.546 (−3.3 %), headon 8.822 / 8.919 (−1.1 %), pile8 13.322 / 13.247
+      (+0.6 %, within noise), derby20_t5 29.905 / 30.784 (−2.9 %), pile32 32.428 / 33.940
+      (−4.5 %), clash8 18.661 / 18.846 (−1.0 %), lab8_t16 17.869 / 18.331 (−2.5 %). Bit for
+      bit in all 8, PASS. A second run: lab8p_t17 −2.2 %, lab8p_t16_5 −0.6 %, headon
+      −2.5 %, pile8 −0.4 %, derby20_t5 −2.3 %, pile32 −4.1 %, clash8 −0.9 %, lab8_t16
+      −2.7 %, bit for bit, PASS.
+    - CUDA two-build against `claude/levels-empty` (29 rows, `ENGINE_CUDA_FMAD=0`,
+      `--env RUBBLE_REPLAY_PERF_SET=268435460`, the same fixtures): 29/29 bit for bit,
+      PASS. pile32 −5.4 %, derby20_t5 −3.3 %, pile8_s −3.1 %, derby20_t2 −2.9 %,
+      mountain20_t7 −2.3 %, side −1.7 %, headon, clash2, clash8 and mountain20_t12 −0.9 %;
+      the rest −0.5 to +0.2 %.
+    - Tests: the same engine-webgpu suites as above, and engine-metal `explicit_parity`,
+      `explicit_drive_parity` and `vehicle_parity`: pass. Ratchets on fresh WGSL: pass, no
+      limit raised. Chrome's form (modules only): all 598 modules compile.
 - **A2.** Re-profile `pile32` and `headon` first: the line numbers in `matrix-1202` are from
   1ade04f51 and the file has moved. Expect a chain of loads where each address depends on
   the last (group header → member → hit record). The fix is to read the chain's ends once
