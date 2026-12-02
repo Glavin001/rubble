@@ -426,7 +426,7 @@
     "over target at worst: 32 cars on the mountain"
    ],
    [
-    "13 landed · 2 waiting",
+    "16 landed · 2 waiting",
     "changes on by default in the PRs · proven, waiting on checks"
    ]
   ],
@@ -492,6 +492,10 @@
     "status": "kept",
     "items": [
      [
+      "The lab's schedule as the engine default: fused aux work and the self split (PR #176)",
+      "World pages: one car 17–23 % cheaper; cars in contact many times cheaper on CUDA (8-car pile 445 → 21.9 ms). The lab rows do not move: the lab already ran it"
+     ],
+     [
       "Levels fix for the generated cars (PR #176)",
       "20 cars 52 → 37 ms, 32 cars 70 → 50, derby 32 39 → 31; 8 cars unchanged"
      ],
@@ -542,6 +546,14 @@
      [
       "Scaling sweeps, CUDA route, this chart (PR #174)",
       "tools"
+     ],
+     [
+      "Sleep gate stops when nothing changes (PR #176)",
+      "at most 0.1 ms on the product path; runs in WebGPU"
+     ],
+     [
+      "Generated sedan selectable on the ring page (PR #176)",
+      "the authored sedan stays the default until the car's frame is re-measured"
      ]
     ]
    },
@@ -550,12 +562,12 @@
     "status": "finishing",
     "items": [
      [
-      "Sleep gate stops when nothing changes",
-      "at most 0.1 ms on the product path; one Chrome confirmation queued"
-     ],
-     [
       "Car-against-car detection hoisted out of the substep loop",
       "lossless on 29 CUDA rows: derby 20 −10.3 %, 20-car mountain −10.5 %, slowest row +1.4 %; all build limits held; Mac suites next"
+     ],
+     [
+      "Levels: slot table in place of a per-lane walk",
+      "predicted 32-car pile −3.0 to −3.4 %, 20-car mountain −2.3 to −2.7 %; being built"
      ]
     ]
    },
@@ -578,20 +590,16 @@
     "status": "running",
     "items": [
      [
-      "The lab's lossless schedule as the engine default",
-      "one car 4.37 → 3.16 ms on the Mac, same results: the World pages (the ring) run a slower schedule than the lab today"
+      "Ring after impact: why the car's frame has a slow mode",
+      "in some runs the car's frame is 6.2 ms, not 4.3, for hundreds of steps: the cause of the ring's worst steps"
      ],
      [
-      "Applying hits, toward its floor",
-      "the largest lossless item identified: 58.7 µs a substep per car on the 8-car pile against a ~22 µs floor; being split by measurement"
+      "Chrome round: PR #176 against main, and the ring with both cars",
+      "running; the ring rows are re-taken once on the newest head"
      ],
      [
-      "Honest numbers at the defaults: PR #176 against main",
-      "one Chrome round on the current head, two runs a scene"
-     ],
-     [
-      "Generated sedan on the ring page",
-      "works; in Chrome the ring is slower with it (median 8.0–8.6 ms against 6.4–6.9): the car's frame is 6.4 ms against 4.0–4.6. Being merged as an option"
+      "A build-dependent result on CUDA",
+      "adding unrelated code changed an end state: being reproduced for a separate hunt"
      ]
     ]
    },
@@ -634,12 +642,58 @@
      [
       "Self-collision: cheap tests first",
       "restructured to fit the compile budget it no longer gained; removed"
+     ],
+     [
+      "Applying self-collision hits, restructured",
+      "the work is 22 µs of a 58.7 µs dispatch; the rest is its cold start: 0.8–1.6 % at best"
      ]
     ]
    }
   ],
   "gains_note": "Each bar is one saved scene run both ways from the same state on CUDA (Modal T4), results bit for bit. CUDA timings are directional: they show which scenes a change helps and roughly how much, not the Chrome number. The Chrome picture above updates when the single Chrome round on the current head returns.",
   "gains": [
+   {
+    "title": "The lab's schedule as the engine default (World pages; against the World's old defaults)",
+    "status": "kept",
+    "rows": [
+     [
+      "20-car mountain at 2 s",
+      95.8
+     ],
+     [
+      "8-car pile",
+      95.1
+     ],
+     [
+      "Two-car pile",
+      82.7
+     ],
+     [
+      "Head-on",
+      78.4
+     ],
+     [
+      "Side impact",
+      77.0
+     ],
+     [
+      "8 cars apart",
+      63.5
+     ],
+     [
+      "20-car derby at 2 s",
+      63.5
+     ],
+     [
+      "Car into 60 bricks",
+      23.1
+     ],
+     [
+      "One car driving",
+      16.2
+     ]
+    ]
+   },
    {
     "title": "Levels fix + levels in one pass",
     "status": "kept",
@@ -789,9 +843,9 @@
      "kept"
     ],
     [
-     "+ the lab's schedule as the engine default (in progress)",
+     "+ the lab's schedule as the engine default (landed)",
      3.16,
-     "running"
+     "kept"
     ]
    ]
   }
