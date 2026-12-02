@@ -58,7 +58,7 @@ fn main() -> anyhow::Result<()> {
     let file = arg("--fixture").ok_or_else(|| anyhow::anyhow!("--fixture FILE (a portable fixture)"))?;
     let switch = arg("--ab-switch").unwrap_or_else(|| "perf=0".into());
     let frames = arg("--ab-frames").and_then(|v| v.parse().ok()).unwrap_or(20u32).max(1);
-    let p = Portable::from_bytes(&std::fs::read(&file)?).map_err(|e| anyhow::anyhow!("{file}: {e}"))?;
+    let p = coupling_measure(Portable::from_bytes(&std::fs::read(&file)?).map_err(|e| anyhow::anyhow!("{file}: {e}"))?);
     let mut x = CudaExplicitBeams::from_portable(&p)?;
     println!("{file}: {} ({} vehicles, t {:.3}) on {}", p.header.note, p.header.layout.spans.len(), p.header.t, x.device_name());
     let perf0 = replay_perf_masks(&mut x);
@@ -396,4 +396,84 @@ fn self_census(x: &mut CudaExplicitBeams, snap: &engine_cuda::CudaSnapshot, p: &
         sum[7]
     );
     Ok(())
+}
+
+/// Measurement only (time; results then differ by design): `RUBBLE_REPLAY_COUPLING=empty`
+/// leaves the rigid coupling on with no proxy bodies or shapes in any vehicle's region
+/// (its per-step phases and barriers run, over nothing); `off` turns the coupling off
+/// (its `on` word 0: the frame as with no proxies); `far` and `idle` below. Unset: the
+/// fixture as saved.
+fn coupling_measure(mut p: Portable) -> Portable {
+    // `RUBBLE_REPLAY_CPL_BITS=MASK`: the coupling header's switch bits set (the same
+    // results: 64 node ranges off as in browsers, 128 the candidate list off, 256 and 512
+    // its test skins, 1024 the folded step off).
+    if let Some(bits) = std::env::var("RUBBLE_REPLAY_CPL_BITS").ok().and_then(|v| v.parse::<u32>().ok()) {
+        let at = p.header.layout.coupling_on_offset() as usize;
+        let misc = &mut p.bindings[engine_exec::explicit_plan::BIND_MISC as usize];
+        let on = u32::from_le_bytes(misc[at..at + 4].try_into().unwrap());
+        misc[at..at + 4].copy_from_slice(&(on | bits).to_le_bytes());
+        println!("replay measurement: coupling header {on:#x} | {bits}");
+    }
+    let (Ok(how), Some(c)) = (std::env::var("RUBBLE_REPLAY_COUPLING"), p.header.layout.coupling) else {
+        return p;
+    };
+    let misc = &mut p.bindings[engine_exec::explicit_plan::BIND_MISC as usize];
+    let word = |m: &[u8], rec: u32, i: u32| -> u32 {
+        let at = (rec * 16 + 4 * i) as usize;
+        u32::from_le_bytes(m[at..at + 4].try_into().unwrap())
+    };
+    // `far`: every proxy body 1 km up (no node reaches a shape: the shapes' per-step
+    // bookkeeping without their tests); `idle`: only the bodies none of whose shapes took
+    // an impulse in the saved window (those near the car that it did not touch).
+    if how == "census" {
+        census(&p, c);
+        return p;
+    }
+    if how == "far" || how == "idle" {
+        for v in 0..c.vehicles {
+            let (nb, ns) = (word(misc, c.vehicle(v), 0), word(misc, c.vehicle(v), 1));
+            let mut touched = vec![false; nb as usize];
+            for k in 0..ns {
+                let j = word(misc, c.shape(v, k), 1) as usize;
+                let imp = (0..3).any(|i| f32::from_bits(word(misc, c.shape(v, k) + 4, i)) != 0.0);
+                if imp && j < touched.len() {
+                    touched[j] = true;
+                }
+            }
+            let moved = (0..nb).filter(|&j| how == "far" || !touched[j as usize]).collect::<Vec<_>>();
+            for &j in &moved {
+                let at = (c.body(v, j) * 16 + 4) as usize;
+                let y = f32::from_le_bytes(misc[at..at + 4].try_into().unwrap()) + 1000.0;
+                misc[at..at + 4].copy_from_slice(&y.to_le_bytes());
+            }
+            println!("replay measurement: vehicle {v}: {nb} proxy bodies, {ns} shapes, {} touched, {} moved 1 km up", touched.iter().filter(|t| **t).count(), moved.len());
+        }
+        return p;
+    }
+    match how.as_str() {
+        "empty" => {
+            for v in 0..c.vehicles {
+                let at = c.vehicle(v) as usize * 16;
+                misc[at..at + 8].fill(0);
+            }
+        }
+        "off" => {
+            let at = p.header.layout.coupling_on_offset() as usize;
+            misc[at..at + 4].fill(0);
+        }
+        other => panic!("RUBBLE_REPLAY_COUPLING={other}: empty, off, far, idle or census"),
+    }
+    println!("replay measurement: coupling {how}");
+    p
+}
+
+/// `RUBBLE_REPLAY_COUPLING=census`: the saved moment's node–shape pairs on the CPU (the
+/// state unchanged; `engine_exec::explicit_plan::coupling::census`).
+fn census(p: &Portable, c: engine_exec::explicit_plan::CouplingLayout) {
+    use engine_exec::explicit_plan::{BIND_MISC, BIND_NODES};
+    let words = |b: u32| -> Vec<u32> { p.bindings[b as usize].chunks_exact(4).map(|w| u32::from_le_bytes(w.try_into().unwrap())).collect() };
+    let all = engine_exec::explicit_plan::coupling::census::census(&c, &p.header.layout.spans, &words(BIND_MISC), &words(BIND_NODES));
+    for (v, n) in all.iter().enumerate() {
+        println!("census vehicle {v}: {n:?}");
+    }
 }

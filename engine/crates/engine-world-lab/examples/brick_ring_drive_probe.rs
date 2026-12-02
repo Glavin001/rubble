@@ -249,6 +249,7 @@ fn main() -> anyhow::Result<()> {
             }
         }
         x.hits(w, k);
+        imp.ab(w, k);
         k += imp.save(w, k, k as f32 * dt, &format!("ring, car {car}"))?;
         if k % 15 == 0 {
             x.hits_window(k);

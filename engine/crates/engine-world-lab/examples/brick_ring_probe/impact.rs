@@ -141,9 +141,11 @@ impl Impact {
         // share, the car's frame (one segment, or its dispatches), the loads.
         let (mut rigid, mut cpl, mut in_frame) = (0.0, 0.0, false);
         let mut car = Vec::new();
+        let mut parts = String::new();
         for (n, t) in frame.and_then(|f| f.gpu_time.as_ref()).map(|g| g.segments.as_slice()).unwrap_or(&[]) {
             if n.starts_with("cpl") {
                 cpl += t;
+                parts += &format!(" {}={t:.2}", &n[4..]);
                 in_frame = *n == "cpl_share";
             } else if in_frame {
                 car.push((*n, *t));
@@ -176,6 +178,17 @@ impl Impact {
                 touch_awake += u32::from(awake_b);
             }
         }
+        // Car 0's node–proxy pairs now (engine_exec's census of the buffers).
+        let cen = w
+            .explicit_vehicles()
+            .and_then(|g| {
+                let c = g.layout().coupling?;
+                let (dev, q) = (w.sim().device(), w.sim().queue());
+                let read = |b: &wgpu::Buffer| engine_webgpu::explicit_coupling::read_words(dev, q, b, 0, b.size());
+                let (misc, nodes) = (read(g.misc_buffer()), read(g.nodes_buffer()));
+                Some(engine_exec::explicit_plan::coupling::census::census(&c, &g.layout().spans, &misc, &nodes).remove(0))
+            })
+            .unwrap_or_default();
         let Some(g) = w.explicit_vehicles_mut() else { return };
         let (kind, launches) = g.last_frame();
         let path = format!(
@@ -199,7 +212,7 @@ impl Impact {
         println!(
             "L {k} t {t:.3} total {total:.3} frame {frame_ms:.3} rigid {rigid:.3} cpl {cpl:.3} path {path} launches {launches} \
              shapes {} awake {proxy_awake} touch {touch} touch_awake {touch_awake} cand {cand} hits {hits} lists {} reused {} pairs {} maxpairs {} \
-             broken {nbroken} pieces {} awake_bodies {awake} speed {:.2} past {past:.2}",
+             broken {nbroken} pieces {} awake_bodies {awake} speed {:.2} past {past:.2} sphere_pairs {} inside {} nodes_in {} shapes_in {} most {} |{parts}",
             shapes.len(),
             reuse[0],
             reuse[1],
@@ -207,12 +220,63 @@ impl Impact {
             reuse[3],
             self.pieces(&broken),
             v.length(),
+            cen.sphere_pairs,
+            cen.inside_pairs,
+            cen.nodes_inside,
+            cen.shapes_touched,
+            cen.most_in_one,
         );
         if self.phases {
             car.sort_by(|a, b| b.1.total_cmp(&a.1));
             let top: Vec<String> = car.iter().take(6).map(|(n, t)| format!("{n}={t:.3}")).collect();
             println!("P {k} {}", top.join(" "));
         }
+    }
+
+    /// `BR_AB=K1,K2`: after step K, the car's frame alone from that state (its proxies as
+    /// the window left them), 10 frames of `BR_AB_STEPS` (33) under each ablation mask of
+    /// `BR_AB_MASKS` (time only; 0 the shipped kernel, 2147483648 the ablation kernel with
+    /// nothing skipped), two rounds, the GPU ms a frame (median of each, the lower round).
+    /// The state is put back after: the run goes on as without it.
+    pub fn ab(&self, w: &mut World, k: u32) {
+        let at: Vec<u32> = std::env::var("BR_AB").unwrap_or_default().split(',').filter_map(|s| s.trim().parse().ok()).collect();
+        if !at.contains(&k) {
+            return;
+        }
+        let masks: Vec<u32> = std::env::var("BR_AB_MASKS")
+            .unwrap_or_else(|_| "0,2147483648,57344,122880,1,256,128".into())
+            .split(',')
+            .filter_map(|s| s.trim().parse().ok())
+            .collect();
+        let steps: u32 = std::env::var("BR_AB_STEPS").ok().and_then(|v| v.parse().ok()).unwrap_or(33);
+        let Some(x) = w.explicit_vehicles_mut() else { return };
+        x.wait();
+        let snap = x.snapshot();
+        let mut best = vec![f64::MAX; masks.len()];
+        for _round in 0..2 {
+            for (i, &m) in masks.iter().enumerate() {
+                x.restore(&snap);
+                x.set_ablation(m);
+                for _ in 0..2 {
+                    x.frame(steps);
+                }
+                x.wait();
+                x.enable_frame_timing(10);
+                for _ in 0..10 {
+                    x.frame(steps);
+                }
+                let mut t = x.frame_times_ms();
+                t.sort_by(f64::total_cmp);
+                if let Some(m) = t.get(t.len() / 2) {
+                    best[i] = best[i].min(*m);
+                }
+            }
+        }
+        x.set_ablation(0);
+        x.restore(&snap);
+        x.wait();
+        let line: Vec<String> = masks.iter().zip(&best).map(|(m, t)| format!("{m}: {t:.3}")).collect();
+        println!("AB {k} (GPU ms a frame of {steps} steps, the car alone): {}", line.join(", "));
     }
 
     /// BR_SAVE: after step `k` (time `t`), the portable World and frame fixture. Returns the
