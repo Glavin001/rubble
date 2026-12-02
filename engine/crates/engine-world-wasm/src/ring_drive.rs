@@ -153,8 +153,10 @@ impl WebWorld {
             let mut specs =
                 engine_webgpu::ExplicitBeamsGpu::compute_specs_for(&fleet, Some(coupling.capacity), coupling.bit_exact);
             if warmup {
-                // (The World's vehicles run without self-collision split here: nothing sets
-                // it, and its default is off without `RUBBLE_SELF_SPLIT=1`.)
+                // (Self-collision split is on by default, but its modules stay deferred here:
+                // compiled in the background, the frames gated on them; a lone car on the
+                // wide passes never takes the split, so warming them would only lengthen the
+                // load, by about 30 s cold.)
                 engine_webgpu::ExplicitBeamsGpu::ahead_reachable(&mut specs, false);
             }
             crate::warm_pipelines(&device, &specs, hear.clone()).await.map_err(err)?;

@@ -66,11 +66,11 @@ if(S.ladder){$('lt').textContent=S.ladder.title;const LW=916,LL=420,LR=120,lh=34
      `<text x="${lx(r[1])+8}" y="${y+19}" font-size="13" font-weight="600" fill="#0b0b0b">${r[1].toFixed(2)} ms</text>`;});
  $('ladder').innerHTML=l+'</svg>';}
 // What each change buys: per change a block of bars, percent faster on CUDA.
-if(S.gains){$('gn').textContent=S.gains_note;const GW=916,GL=300,GR=70,bh=24,gx=v=>GL+(GW-GL-GR)*v/60;
+if(S.gains){$('gn').textContent=S.gains_note;const GW=916,GL=300,GR=70,bh=24,gx=v=>GL+(GW-GL-GR)*v/100;
  const chip={kept:'landed',finishing:'waiting on checks'};
  $('gains').innerHTML=S.gains.map(g=>{const h=g.rows.length*bh+6;
   let v=`<svg width="${GW}" height="${h}" role="img" aria-label="${g.title}">`;
-  [0,20,40,60].forEach(t=>{v+=`<line x1="${gx(t)}" y1="0" x2="${gx(t)}" y2="${h}" stroke="#e1e0d9"/>`;});
+  [0,25,50,75,100].forEach(t=>{v+=`<line x1="${gx(t)}" y1="0" x2="${gx(t)}" y2="${h}" stroke="#e1e0d9"/>`;});
   g.rows.forEach((r,i)=>{const y=i*bh+3;
    v+=`<text x="${GL-12}" y="${y+14}" font-size="12.5" fill="#52514e" text-anchor="end">${r[0]}</text>`+
       `<rect x="${GL}" y="${y+2}" width="${Math.max(2,gx(r[1])-GL)}" height="16" rx="4" fill="#2a78d6" ${g.status==='kept'?'':'opacity=".45"'}/>`+
