@@ -48,8 +48,9 @@ void driveAheadPart(DrvCtx c, bool has, bool apart, uint w, uint part, uint step
 // the hubs' forces and runs the rest: the same functions on the same values in the same
 // order (the values cross in float records, exactly), so the same bits as drvTyre. The
 // records: DRV_PRE a wheel after the vehicle's wheels (DriveLayout::stride_for), cleared
-// by drvTyrePost (a frame leaves them zero, as without the split).
-static const uint DRV_PRE = 8u;
+// by drvTyrePost (a frame leaves them zero, as without the split): 0..7 drvTyrePre's,
+// 8..9 the hubs' beam sums ahead (driveHubSumsAhead).
+static const uint DRV_PRE = 10u;
 uint drvPreAt(uint vr, uint k)
 {
     uint nwMax = (gMisc[driveRec()].z - DRV_VEH) / (DRV_WHEEL + DRV_PRE);
@@ -156,6 +157,46 @@ void drvTyrePre(DrvCtx c, uint k, bool apart)
     DSet(wr + 18u, float4(scross(uw, fwd), 0.0));
     DSet(wr + 19u, float4(uw, 0.0));
 }
+// --- The hubs' beam sums ahead (perf2 bit 6, explicit_plan::PERF2_WIDE_HUB_SUMS; bit 16
+// of the word after the beam order) ---
+// drvTyrePost's hub forces are drvForceNow's `beam sum + accForce`. The beam sum reads the
+// hub node's force word and its beams' incidence entries and group state: final after the
+// step's beams dispatch unless a pending beam is resolved in the hits kernel
+// (resolvePending, before its first barrier). So with no pending beam (the vehicle's count,
+// which only the beam phase adds to, zero), the list dispatch's wheels workgroup sums them
+// on its low lanes (wheel w on lane w, beside the context on the wheel lanes) into the
+// wheel's records 8..9, and drvTyrePost adds the accumulators to them
+// (drvHubForceAhead): drvForceFrom's arithmetic, as drvTyreFinish has it, on the same
+// bits. A step with a pending beam stores nothing (record 8's .w 0): drvForceNow as before.
+static const uint HUB_SUMS_AHEAD_PAD = 65536u;
+void driveHubSumsAhead(uint v, uint w, uint step)
+{
+    if ((gP.beamOrderPad0 & HUB_SUMS_AHEAD_PAD) == 0u) return;
+    if ((gP.perfFlags & (PERF_TYRE_EARLY | PERF_TYRE_AHEAD)) != PERF_TYRE_AHEAD) return;
+    if (w >= DRV_MAX_WHEELS) return;
+    uint vr = driveBase(v);
+    uint nw = min(gMisc[vr + 2u].x, DRV_MAX_WHEELS);
+    if (w >= nw || gAcc[hitAcc(v) + 1u].load() != 0) return;
+    uint p = drvPreAt(vr, w);
+    uint4 w0 = gMisc[vr + DRV_VEH + w * DRV_WHEEL];
+    uint nodeOff = gStatic[v * 4u].x;
+    uint beamOff = gStatic[v * 4u].z;
+    uint4 r2 = gStatic[v * 4u + 2u];
+    uint g1 = nodeOff + w0.x;
+    float3 b1 = beamSum(gNodes[g1 * 3u + 2u].xyz, gStatic[gP.nodeInfoBase + g1], beamOff, r2.z, r2.w, (step + 1u) & 1u, false);
+    DSet(p + 8u, float4(b1, 1.0));
+    if (w0.x == w0.y) return;
+    uint g2 = nodeOff + w0.y;
+    float3 b2 = beamSum(gNodes[g2 * 3u + 2u].xyz, gStatic[gP.nodeInfoBase + g2], beamOff, r2.z, r2.w, (step + 1u) & 1u, false);
+    DSet(p + 9u, float4(b2, 0.0));
+}
+float3 drvForceFrom(float3 f, uint gi);
+float3 drvHubForceAhead(uint p, float4 hs1, uint nodeOff, uint4 w0)
+{
+    float3 f = drvForceFrom(hs1.xyz, nodeOff + w0.x);
+    if (w0.x != w0.y) f = sadd3(f, drvForceFrom(DF(p + 9u).xyz, nodeOff + w0.y));
+    return f;
+}
 void drvTyrePost(uint v, uint vr, uint k, uint step)
 {
     float h = STEP;
@@ -198,8 +239,15 @@ void drvTyrePost(uint v, uint vr, uint k, uint step)
         uint beamOff = gStatic[v * 4u].z;
         uint4 r2 = gStatic[v * 4u + 2u];
         uint g1 = nodeOff + w0.x;
-        float3 fpre = drvForceNow(g1, beamOff, r2.z, r2.w, step);
-        if (w0.x != w0.y) fpre = sadd3(fpre, drvForceNow(nodeOff + w0.y, beamOff, r2.z, r2.w, step));
+        float3 fpre;
+        float4 hs1 = DF(p + 8u);
+        if (hs1.w != 0.0)
+            fpre = drvHubForceAhead(p, hs1, nodeOff, w0);
+        else
+        {
+            fpre = drvForceNow(g1, beamOff, r2.z, r2.w, step);
+            if (w0.x != w0.y) fpre = sadd3(fpre, drvForceNow(nodeOff + w0.y, beamOff, r2.z, r2.w, step));
+        }
         float ft = sdot(fpre, t);
         float fs = sdot(fpre, sd);
         float ftRaw = -nf(fs + sdiv(smul(m, vs), h));

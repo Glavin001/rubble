@@ -13,7 +13,8 @@
 //! | 0..13 | `EB_A2` second ablation mask (`set_ablation2`; measurement builds) | |
 //! | 14 | [`PERF2_WIDE_HITS_NONE`] | second word, bit 4 |
 //! | 15 | [`PERF2_WIDE_RAYS_EARLY`] | second word, bit 5 |
-//! | 16..21 | free | |
+//! | 16 | [`PERF2_WIDE_HUB_SUMS`] | second word, bit 6 |
+//! | 17..21 | free | |
 //! | 22 | [`PERF2_FLEET_KEEP_PILE`] | second word, bit 1 |
 //! | 23..24 | [`PERF2_FLEET_HOIST`]'s margin: 0 15 cm, 1 5 cm, 2 10 cm (`RUBBLE_FLEET_HOIST_MARGIN`) | |
 //! | 25 | [`PERF2_FLEET_HOIST`]'s invariant check (`RUBBLE_FLEET_HOIST_CHECK=1`; tests) | |
@@ -65,15 +66,25 @@ pub const PERF2_WIDE_HITS_NONE: u32 = 16;
 /// the beams dispatch writes, so the same calls on the same values: the same results bit for bit.
 /// engine/docs/measurements/wide-floor.md §2.
 pub const PERF2_WIDE_RAYS_EARLY: u32 = 32;
+/// The callers' second word, bit 6; bit 16 of the word after the beam order. With the wheels' own workgroup
+/// on the list dispatch and the tyres split at their hubs' forces ([`super::PERF_TYRE_AHEAD`], not
+/// [`super::PERF_TYRE_EARLY`]), that workgroup sums the next step's hub nodes' beam forces on its idle low
+/// lanes into the wheels' tyre records 8..9 ([`super::drive::TYRE_PRE_RECS`]) when the vehicle has no
+/// pending beam (the hits kernel then changes no beam), and the hits kernel's tyres (`drvTyrePost`) add
+/// the contact accumulators to them instead of summing there, on the hits dispatch's longest chain. The
+/// same sums of the same values in the same order, so the same results bit for bit.
+/// engine/docs/measurements/wide-floor.md §3.
+pub const PERF2_WIDE_HUB_SUMS: u32 = 64;
 
 /// The callers' perf bits kept in the word after [`super::W_BEAM_ORDER`], and where: (bit, its place there).
 const PERF_CARRIED: [(u32, u32); 2] = [(PERF_FLEET_WALK_BOX, 1 << 30), (PERF_OFFSETS_BY_TRI, 1 << 27)];
 /// The callers' second word's bits, and where the word after the beam order holds them.
-const PERF2_CARRIED: [(u32, u32); 4] = [
+const PERF2_CARRIED: [(u32, u32); 5] = [
     (PERF2_FLEET_HOIST, 1 << 26),
     (PERF2_FLEET_KEEP_PILE, 1 << 22),
     (PERF2_WIDE_HITS_NONE, 1 << 14),
     (PERF2_WIDE_RAYS_EARLY, 1 << 15),
+    (PERF2_WIDE_HUB_SUMS, 1 << 16),
 ];
 
 const fn fold(table: &[(u32, u32)], v: u32, out: bool) -> u32 {
@@ -113,7 +124,8 @@ pub const CARRIED_FLAGS: u32 = PERF_FLEET_WALK_BOX | PERF_OFFSETS_BY_TRI;
 #[doc(hidden)]
 pub const CARRIED_WORD: u32 = carried_in(CARRIED_FLAGS);
 /// Every bit of the callers' second word.
-pub const PERF2_ALL: u32 = PERF2_FLEET_HOIST | PERF2_FLEET_KEEP_PILE | PERF2_WIDE_HITS_NONE | PERF2_WIDE_RAYS_EARLY;
+pub const PERF2_ALL: u32 = PERF2_FLEET_HOIST | PERF2_FLEET_KEEP_PILE | PERF2_WIDE_HITS_NONE | PERF2_WIDE_RAYS_EARLY
+    | PERF2_WIDE_HUB_SUMS;
 /// The word after the beam order's bits of the callers' second word.
 pub const CARRIED2_WORD: u32 = carried2_in(PERF2_ALL);
 /// [`PERF2_FLEET_HOIST`]'s settings in the same word, which no perf flag carries: the margin (bits 23..24)
@@ -155,6 +167,7 @@ const _: () = {
         PERF2_CARRIED[1].1,
         PERF2_CARRIED[2].1,
         PERF2_CARRIED[3].1,
+        PERF2_CARRIED[4].1,
         1 << 31,
         3 << 28,
     ];
@@ -165,7 +178,7 @@ const _: () = {
         used |= pad[j];
         j += 1;
     }
-    assert!(PERF2_FLEET_HOIST & PERF2_FLEET_KEEP_PILE == 0 && PERF2_ALL.count_ones() == 4);
+    assert!(PERF2_FLEET_HOIST & PERF2_FLEET_KEEP_PILE == 0 && PERF2_ALL.count_ones() == 5);
     assert!(carried2_out(CARRIED2_WORD) == PERF2_ALL && carried_out(CARRIED_WORD) == CARRIED_FLAGS);
 };
 

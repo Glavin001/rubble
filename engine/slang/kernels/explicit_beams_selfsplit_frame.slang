@@ -103,6 +103,7 @@ void wideWheelsLate(uint v, uint lane)
     sync();
     if (s + 1u >= gP.steps) return;
     bool aheadDrive = gsUniformDrive != 0u;
+    if (aheadDrive) driveHubSumsAhead(v, lane, misc.w + s + 1u);
     DrvCtx drvC = (DrvCtx)0;
     bool drvHas = false;
     bool drvApart = false;
@@ -128,6 +129,7 @@ void wideWheelsApart(uint v, uint lane)
     if (s + 1u >= gP.steps || (gP.perfFlags & PERF_WIDE_FUSED) == 0u) return;
     uint driveOn = gsUniformDrive;
     bool aheadDrive = driveOn != 0u;
+    if (aheadDrive) driveHubSumsAhead(v, lane, misc.w + s + 1u);
     DrvCtx drvC = (DrvCtx)0;
     bool drvHas = false;
     bool drvApart = false;
