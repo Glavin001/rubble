@@ -1580,6 +1580,71 @@ mesh bound to these nodes (`fe_convert --visual`: the design's own `.glb` and a
 `visual.json` naming each part's group), so the car is drawn; (4) the other designs. Until
 (1) to (3) the zone-table sedan stays the shipped car.
 
+### 30.5 Scored against the reference cars, and four rules the score found (2026-12-02)
+
+`tools/fe-import/realism_card.py OUT --subject NAME=CAR --ref NAME=CAR ...` runs one car and
+the reference cars through the same five crashes (wall at 40, 56 and 80 km/h, the 64 km/h
+offset block, the side pole; CPU reference, one run each) and prints every measure with the
+references' range and whether the car is inside it: energy created, pitch, yaw, roll,
+sideways drift, crush, front and cabin beams bent, the door opening (peak and lasting), roof
+height, the pole's two sides and the cabin's width. Two more tables when the files are
+there: how each closure and cover is fastened (`connect_profile.py DUMP --json`: break
+groups and what breaks them all) and how far the drawn car's seams open in the 56 km/h wall
+(`seam_gaps.py FILM --json`). The references here are the converted Camry, Rogue, Taurus and
+Yaris (local, never committed); each range is widened by a stated tolerance because they
+are four.
+
+The back-end sedan started at 42 of 46: at 80 km/h it pitched 15°, yawed 11° and drifted
+0.38 m sideways. Every miss traced to how the summary was written, and each fix is a rule
+in `gen2::fe_summary`, none a number of this car's:
+
+1. **A mount is its own part.** The finite-element decks write an engine mount as a
+   bracket, a rubber and a tube, so the block and its subframe are never joined directly.
+   Ours joined them directly, and the reduction (lumps joined together are one) made the
+   engine, the gearbox, the subframe and the rack one rigid block 1.2 m long with its mount
+   beams uneven left to right (1,340 kN against 906). Now each mount of a block on a steel
+   member is a rubber bush of its own; the subframe is a lump, as the Camry's is. Pitch at
+   80 km/h 15.1° to 9.7°, yaw 10.8° to 8.2°, drift 0.38 to 0.13 m, door opening 110 to
+   53 mm.
+2. **A gearbox behind its engine is a second block.** A transverse engine and gearbox are
+   one compact block (the converted cars'). In line, the pair as one box is as wide as the
+   engine and stands through the firewall into the tunnel: it cannot move back, and the
+   car stopped in 55 ms with 107 g between 0.3 and 0.4 m of travel (the references peak at
+   0.5 to 0.6 m and stop in 74 to 102 ms). Written as two blocks bolted through the bell
+   housing: crush at 80 km/h 0.55 to 0.73 m (references 0.66 to 0.91), cabin beams bent
+   49 % to 38 % (Camry 36 %).
+3. **A front rail has roots.** The design's rail ends at the toe board and its floor
+   member starts 0.13 m behind it, so the dash plane carried 59 kN (yield force by
+   station; the Camry 1,383, the Rogue 1,571). Added by rule, from the three members'
+   ends: the rail's extension into the floor member at the rail's gauge and a torque box
+   to the sill at the sill's. Yaw at 80 km/h 5.8° to 2.9°, drift 0.10 to 0.04 m. This
+   belongs in `engine_vehiclegen::structure` once the back-end car is the shipped one.
+4. **What is fastened is written as fastened.** Head lamps and the grille are the front
+   cover's, tail lamps and wipers the body's (the converted cars host them so; unjoined,
+   each was mass on the nearest node and its drawing did not move with its holder). A
+   bumper cover has its four bolts and four clips where it wraps (wheel arch ends, top
+   edge): seven fastenings found each end, the converted cars' seven to eight (it had
+   four, breaking at 456 kN against 840 to 1,130).
+
+A pipe or shaft (length over eight times its other extents) is a thin tube, not a block
+(an exhaust written as a block was a rigid bar the length of the cabin).
+
+With these: **60 of 61 measures inside the references' range**, no energy created in any
+crash, seams open past 30 mm on 13 % of seam pairs (references 6 to 21 %; it was 26.5 %),
+doors, hood and lid on three break groups each as on all four references, the collision
+skin's coverage rule C1 met. The one measure outside is on the holding side: after the
+80 km/h wall the door opening is 10 mm longer where the references' are 37 to 171 mm
+shorter (its peak change, 57 mm, is inside). Reduction rules not met: M2 (body share of the
+mass 41.3 % against 39.5 ± 0.5) and B3 (two sill nodes at the torque boxes whose beams lie
+near one plane).
+
+Not right yet, measured: the front absorbs 76 kJ of the 80 km/h wall's plastic work where
+the references' fronts absorb 113 to 128 kJ (the hood band 17 kJ against 30 to 43), and the
+design's body-in-white ahead of the axle is 38 kg of sheet against 49 to 59 kg. The front's
+upper load path (upper rails 40 x 60 mm at 1.2 mm, aprons at 0.9 mm) is the next rule to
+measure. `GEN_FE_GAUGE=kind=factor`, `GEN_FE_SKIP=part` and `GEN_FE_ROOTS=0` are switches
+to measure a rule before it is written, never a car's tuning.
+
 Not done in §30.1 to §30.3: no generator change (30.4 is the first). Open before one: the acceptance cars' runs above are
 one run each with the default contact (the wall-contact switches are off by default); the
 Rogue's door opening (146 mm peak) is as large as the sedan's, so rule 4's number is the
