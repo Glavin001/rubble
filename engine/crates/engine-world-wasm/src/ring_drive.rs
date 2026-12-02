@@ -67,7 +67,7 @@ impl WebWorld {
     /// The brick ring drive on a new device. `spec`: `{ vehicles: [{ jbeam: [[name, text]],
     /// pc } | { truck }] (car k is `vehicles[k % len]`, on raycast wheels), count (1 or 2),
     /// speed (m/s at spawn), runUp (m from the wall), ring: { scale, radius, courses, tier,
-    /// rows, density }, sleep (default true), shapes (coupling room per car), gpuTiming ('off' | 'step' |
+    /// rows, density }, sleep (default true), bitExact (default off), shapes (coupling room per car), gpuTiming ('off' | 'step' |
     /// 'phases'), drag (default true), bricksReportMoves (default true: frames carry the bricks'
     /// moves; false for a page that draws from the GPU's bodies and never reads them, which
     /// saves the host a report per awake brick a step) }`. No vehicles: the ring alone.
@@ -131,11 +131,16 @@ impl WebWorld {
             num(&spec, "runUp", 30.0) as f32,
             num(&spec, "speed", 0.0) as f32,
         );
-        let coupling = ring_coupling(num(
+        let mut coupling = ring_coupling(num(
             &spec,
             "shapes",
             rubble::brick_ring_drive::DRIVE_SHAPES as f64,
         ) as u32);
+        // `bitExact` (default the engine's, off): the cars' bit-exact results, for
+        // bit-for-bit A/Bs (the lab's `bitExact`; `engine/tools/dawn/world_ab.mjs`).
+        if let Some(on) = spec.get("bitExact").and_then(|x| x.as_bool()) {
+            coupling.bit_exact = on;
+        }
         let timing = match spec.get("gpuTiming").and_then(|t| t.as_str()) {
             Some(t) => Some(crate::defs::gpu_timing(t)?),
             None => None,
