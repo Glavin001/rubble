@@ -62,10 +62,19 @@ fn every_referenced_type_is_declared() {
 /// plain method of that name) in the binding's source.
 #[test]
 fn every_scene_operation_is_bound_in_wasm() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine-world-wasm/src");
+    // The whole source tree: the generated methods are in `src/generated/`.
+    let mut dirs =
+        vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine-world-wasm/src")];
     let mut src = String::new();
-    for e in std::fs::read_dir(&dir).unwrap() {
-        src += &std::fs::read_to_string(e.unwrap().path()).unwrap();
+    while let Some(dir) = dirs.pop() {
+        for e in std::fs::read_dir(&dir).unwrap() {
+            let path = e.unwrap().path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else if path.extension().is_some_and(|x| x == "rs") {
+                src += &std::fs::read_to_string(&path).unwrap();
+            }
+        }
     }
     let snake = |s: &str| {
         s.chars()
