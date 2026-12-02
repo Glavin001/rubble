@@ -13,7 +13,7 @@ Per row, into OUT (the Modal Volume rubble-gpu-profiles, TAG/ROW/, downloaded to
                                        every launch (`ncu --page raw --csv`)
   ncu-rules.csv                        the rule results (`--page details`), with the
                                        estimated speedups the rules give
-  hot.ncu-rep                          the top three kernels' first launch, `--set full`
+  hot-J.ncu-rep                        the top three kernels' longest launch, `--set full`
                                        with source counters (SASS to .slang lines)
   kernels.md, hot-lines.md, hot-lines.json, summary.json   the small text artifacts
 and TAG/hardware.md once per run.
@@ -201,19 +201,51 @@ def ncu_frame(cmd, env, out, skip, count):
     return {"capture_s": round(t, 1), "exit": code, "rules": rules}
 
 
-def ncu_hot(cmd, env, out, names):
-    """The top kernels' first launch each, the full set with source counters (kernel
-    replay: memory saved and restored around each pass)."""
-    rep = os.path.join(out, "hot")
-    rx = "regex:^(" + "|".join(re.escape(n) for n in names) + ")$"
-    # (--warp-sampling-interval 0: a sample every 32 cycles, the densest; one launch of a
-    # small kernel otherwise gives a few dozen samples.)
-    code, t, text = run([*ncu_base(), "--replay-mode", "kernel", "--set", "full", "--import-source", "yes",
-                         "--warp-sampling-interval", "0", "--kernel-id", f"::{rx}:1", "-o", rep, *cmd],
-                        out, "ncu.log", env)
-    if not os.path.isfile(rep + ".ncu-rep"):
-        return {"error": f"ncu exit {code}: " + " | ".join(text.strip().splitlines()[-3:])}
-    return {"capture_s": round(t, 1), "exit": code}
+def ncu_hot(cmd, env, out, picks):
+    """The top kernels, one launch each, the full set with source counters (kernel replay:
+    memory saved and restored around each pass). picks: [(name, invocation)], the
+    invocation counted over the whole process from 1 (ncu --kernel-id's), one ncu run a
+    kernel into hot-J.ncu-rep. Each kernel's longest launch of the profiled frame
+    (hot_picks): its first launch can be a different pass of the same kernel (the split
+    groups' frame start, 0.2 % of the kernel's frame time on pile32)."""
+    res = {"capture_s": 0.0, "reps": []}
+    for j, (name, inv) in enumerate(picks):
+        rep = os.path.join(out, f"hot-{j}")
+        rx = "regex:^" + re.escape(name) + "$"
+        # (--warp-sampling-interval 0: a sample every 32 cycles, the densest; one launch of a
+        # small kernel otherwise gives a few dozen samples.)
+        code, t, text = run([*ncu_base(), "--replay-mode", "kernel", "--set", "full", "--import-source", "yes",
+                             "--warp-sampling-interval", "0", "--kernel-id", f"::{rx}:{inv}", "-o", rep, *cmd],
+                            out, "ncu.log", env)
+        res["capture_s"] = round(res["capture_s"] + t, 1)
+        if os.path.isfile(rep + ".ncu-rep"):
+            res["reps"].append(rep + ".ncu-rep")
+        else:
+            res.setdefault("errors", []).append(f"{name}: ncu exit {code}: " + " | ".join(text.strip().splitlines()[-3:]))
+    if not res["reps"]:
+        res["error"] = "; ".join(res.get("errors", ["no report"]))
+    return res
+
+
+def hot_picks(frames, frame_index, names):
+    """Per name: (name, invocation over the process from 1, that launch's frame µs, its index
+    among the kernel's launches in the frame from 0, the kernel's launches in the frame):
+    the kernel's longest launch in the profiled (untimed) frame. HOT_LAUNCH=first keeps the
+    process's first launch of each kernel."""
+    before = {}
+    for f in frames[:frame_index]:
+        for k in f:
+            before[k["name"]] = before.get(k["name"], 0) + 1
+    frame = frames[frame_index]
+    picks = []
+    for name in names:
+        mine = [k for k in frame if k["name"] == name]
+        if not mine or os.environ.get("HOT_LAUNCH") == "first":
+            picks.append((name, 1, None, None, len(mine)))
+            continue
+        i = max(range(len(mine)), key=lambda i: mine[i]["end"] - mine[i]["start"])
+        picks.append((name, before.get(name, 0) + i + 1, us(mine[i]["end"] - mine[i]["start"]), i, len(mine)))
+    return picks
 
 
 def kname(s):
@@ -529,9 +561,11 @@ def short_path(f):
     return f.split("/repo/", 1)[1] if "/repo/" in f else f
 
 
-def write_hot_md(out, row, hot, top):
+def write_hot_md(out, row, hot, top, picks=None):
+    picks = picks or {}
     L = [f"# Hot lines: {row}", "",
-         "The top three kernels by frame time, their first launch under `ncu --set full` (source counters). "
+         "The top three kernels by frame time, each one's longest launch in the profiled frame under `ncu --set full` "
+         "(source counters; `HOT_LAUNCH=first`: the process's first launch). "
          "Lines are the .slang sources' (nvcc -lineinfo with Slang's #line directives; every build already "
          "carries it, nothing is rebuilt for profiling). `samples`: warp-state samples at the line's "
          "instructions (where warps spend time); `inst`: instructions executed there. Source text is added "
@@ -546,7 +580,10 @@ def write_hot_md(out, row, hot, top):
         tot_i = sum(l.get("inst_executed", l.get("smsp__sass_inst_executed", 0)) for l in lines) or 0
         key = (lambda l: l.get("smsp__pcsamp_sample_count", 0)) if tot_s else (lambda l: l.get("inst_executed", l.get("smsp__sass_inst_executed", 0)))
         lines.sort(key=key, reverse=True)
-        L += [f"## `{name}` ({us(h.get('time_ns')):.1f} µs this launch)", "",
+        p = picks.get(name)
+        which = (f"; launch {p[3] + 1} of {p[4]} in the frame, {p[2]:.1f} µs there" if p and p[2] is not None
+                 else "; the process's first launch")
+        L += [f"## `{name}` ({us(h.get('time_ns')):.1f} µs this launch{which})", "",
               "| file:line | samples | inst | top stall here |", "|---|---:|---:|---|"]
         for l in lines[:15]:
             stalls = {k[len("smsp__pcsamp_warps_issue_stalled_"):]: v for k, v in l.items()
@@ -644,15 +681,18 @@ def profile_row(row, cmd, env, out, what, side, frame_index, hw_path):
     top = [r[0] for r in sorted(table, key=lambda r: -r[1])[:HOT_TOP]]
     summary["hot_kernels"] = top
     if top:
-        nh = ncu_hot(cmd, env, out, top)
+        picks = hot_picks(frames, frame_index, top)
+        summary["hot_launches"] = picks
+        nh = ncu_hot(cmd, env, out, [(p[0], p[1]) for p in picks])
         summary["steps"]["ncu_hot"] = nh
         hot = {}
-        if rep is not None and "error" not in nh:
-            try:
-                hot = hot_lines(rep, os.path.join(out, "hot.ncu-rep"))
-            except Exception as e:  # noqa: BLE001
-                summary["steps"]["ncu_hot"]["read_error"] = str(e)
-        write_hot_md(out, row, hot, top)
+        if rep is not None:
+            for path in nh.get("reps", []):
+                try:
+                    hot.update(hot_lines(rep, path))
+                except Exception as e:  # noqa: BLE001
+                    summary["steps"]["ncu_hot"]["read_error"] = str(e)
+        write_hot_md(out, row, hot, top, {p[0]: p for p in picks})
     summary["secs"] = round(time.time() - t0, 1)
     json.dump(summary, open(os.path.join(out, "summary.json"), "w"), indent=1)
     return summary

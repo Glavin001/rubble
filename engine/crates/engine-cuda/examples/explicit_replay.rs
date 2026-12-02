@@ -14,7 +14,7 @@
 //! Switches (vehicle_lab's `--ab-switch` names): `perf=MASK` (the planner's perf flags
 //! with MASK set or cleared), `groupsplit` (the split group path and self split),
 //! `selfsplit`, `surffast` (a fleet with surface contact on the fast schedules, its pass
-//! as pipelines), `vvwide` (vehicle contact's frames without a group on the wide passes),
+//! as pipelines), `surffast_contact` (its vehicle-contact part alone), `vvwide` (vehicle contact's frames without a group on the wide passes),
 //! `vv` (a measurement, not bit for bit: vehicle contact on against off), `widelist` (the wide passes with their reused pair list), `fused` (its
 //! fused aux pass), `wide` (the wide passes); this host's own `devindirect` (indirect
 //! launches read their counts on the GPU, off: the host reads them back).
@@ -457,8 +457,16 @@ fn apply_switch(x: &mut CudaExplicitBeams, switch: &str, perf0: u32, perf2: u32,
         "selfsplit" => x.set_self_split(on),
         // Surface contact on the fast schedules (the pass as pipelines).
         "surffast" => x.set_surface_fast(on),
+        // Its vehicle-contact part alone, the wide part on either side (the browser's
+        // `surffast_contact`).
+        "surffast_contact" => {
+            x.set_surface_fast(true);
+            x.planner_mut().set_surface_fast_contact(on);
+        }
         // Vehicle contact's frames without a group on the wide passes.
         "vvwide" => x.planner_mut().set_vv_wide(on),
+        // A wide frame without the fleet-wide front (on) against with it (vv_wide::front_kept).
+        "vvwidefleet" => engine_exec::explicit_plan::vv_wide::set_front_kept(Some(!on)),
         // Measurement (time only: the halves differ by design): vehicle contact on
         // against off, where the fleet's own steps run as the wide passes.
         "vv" => x.set_vehicle_contact(on),
@@ -521,7 +529,13 @@ fn apply_switch(x: &mut CudaExplicitBeams, switch: &str, perf0: u32, perf2: u32,
         "cplon" => {
             x.set_coupling_on(on)?;
         }
-        other => anyhow::bail!("switch {other} is not on this host (perf=MASK, perf2=MASK, keeppile, hoist, groupsplit, selfsplit, surffast, vvwide, vv, widelist, widelistu, wnl, wl, fused, wide, coupledwide, worldsched, labsched, devindirect, cplrec, cplon)"),
+        // Measurement (time only): the ablation word (gP.ablate) MASK on, 0 off. Bits the
+        // non-ablation modules read too (512, the time-only bounds' bits) work in any build.
+        s if s.starts_with("ablate=") => {
+            let mask: u32 = s["ablate=".len()..].parse()?;
+            x.planner_mut().set_ablation(if on { mask } else { 0 });
+        }
+        other => anyhow::bail!("switch {other} is not on this host (perf=MASK, perf2=MASK, keeppile, hoist, groupsplit, selfsplit, surffast, surffast_contact, vvwide, vv, widelist, widelistu, wnl, wl, fused, wide, coupledwide, worldsched, labsched, devindirect, cplrec, cplon, ablate=MASK)"),
     }
     Ok(())
 }
