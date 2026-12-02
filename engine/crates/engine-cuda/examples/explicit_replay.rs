@@ -471,6 +471,14 @@ fn replay_perf_masks(x: &mut CudaExplicitBeams) -> u32 {
         perf0 = x.planner_mut().perf_flags();
         println!("replay perf flags {perf0} (clear {clear}, set {set})");
     }
+    // (`RUBBLE_REPLAY_PERF2_SET=MASK`: the callers' second word's MASK on both halves, e.g. the
+    // hoist, PERF2_FLEET_HOIST = 1, on fixtures made before it.)
+    let set2 = env_u("RUBBLE_REPLAY_PERF2_SET", 0);
+    if set2 != 0 {
+        let f2 = x.planner_mut().perf_flags2() | set2;
+        x.planner_mut().set_perf_flags2(f2);
+        println!("replay perf flags2 {} (set {set2})", x.planner_mut().perf_flags2());
+    }
     // (PERF_FLEET_HOIST's invariant check and margin: not perf flags, so a fixture's planner does not
     // carry this run's; from the environment, the same on both sides of the A/B.)
     if std::env::var("RUBBLE_FLEET_HOIST_CHECK").as_deref() == Ok("1") {
