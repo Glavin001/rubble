@@ -363,13 +363,15 @@ else
     done
   done
 fi
-cp "$WEB"/index.html "$WEB"/play.html "$WEB"/demo.html "$WEB"/vehicle.html "$WEB"/softbody.html "$WEB"/crash-lab.html "$WEB"/motion.html "$WEB"/terrain.html "$WEB"/impact.html "$WEB"/showcase.html "$WEB"/broadside.html "$WEB"/timber.html "$WEB"/city.html "$WEB"/one-world.html "$WEB"/brick-ring-drive.html "$WEB"/vehicle-lab.html "$WEB"/explicit-world.html "$WEB"/crash-orbit.html "$WEB"/showcase-car.html "$WEB"/vehicle-designer.html "$WEB"/three.html "$OUT"/
+cp "$WEB"/index.html "$WEB"/play.html "$WEB"/demo.html "$WEB"/vehicle.html "$WEB"/softbody.html "$WEB"/crash-lab.html "$WEB"/motion.html "$WEB"/terrain.html "$WEB"/impact.html "$WEB"/showcase.html "$WEB"/broadside.html "$WEB"/timber.html "$WEB"/city.html "$WEB"/one-world.html "$WEB"/brick-ring-drive.html "$WEB"/vehicle-lab.html "$WEB"/explicit-world.html "$WEB"/crash-orbit.html "$WEB"/showcase-car.html "$WEB"/vehicle-designer.html "$WEB"/three.html "$WEB"/sandbox.html "$OUT"/
 cp "$WEB"/*.mjs "$OUT"/
 cp -R "$WEB"/generated "$OUT"/generated
 cp -R "$WEB"/fracture "$OUT"/fracture
 cp -R "$WEB"/destruction "$OUT"/destruction
 # the vehicle lab's scripted scenarios (vehicle-lab.html?script=<name>)
 cp -R "$WEB"/vehicle-lab-scripts "$OUT"/vehicle-lab-scripts
+# the sandbox's example scenes (sandbox.html?scene=<name>, listed in index.json)
+cp -R "$WEB"/sandbox-scenes "$OUT"/sandbox-scenes
 # the vehicle-gen model viewer, with the generated vehicles' .glb files and thumbnails
 mkdir -p "$OUT"/models/vehicles
 cp "$ENGINE"/tools/vehicle-gen/viewer/index.html "$OUT"/models/index.html

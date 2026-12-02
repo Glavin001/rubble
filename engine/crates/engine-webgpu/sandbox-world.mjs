@@ -188,7 +188,15 @@ export class Sim {
       try {
         const gpu = /** @type {any} */ (navigator).gpu;
         if (!gpu) return { ok: false, reason: 'WebGPU is not available in this browser (try desktop Chrome or Edge)' };
-        const adapter = await gpu.requestAdapter({ powerPreference: 'high-performance' });
+        // Asked again after a moment when the first request comes back empty: Chrome on a
+        // software adapter (SwiftShader) answered null once while the renderer's own device
+        // was being set up ("A valid external Instance reference no longer exists"), then
+        // found it.
+        let adapter = null;
+        for (let i = 0; i < 3 && !adapter; i++) {
+          if (i) await new Promise((r) => setTimeout(r, 150));
+          adapter = await gpu.requestAdapter({ powerPreference: 'high-performance' });
+        }
         if (!adapter) return { ok: false, reason: 'WebGPU is present but no GPU adapter was found' };
         this._gpuTiming = adapter.features?.has?.('timestamp-query') ?? false;
         try {
@@ -499,7 +507,11 @@ function checkMaterials(scene) {
 const channel = typeof MessageChannel === 'function' ? new MessageChannel() : null;
 /** @type {(() => void)[]} */
 let waiting = [];
-if (channel) channel.port1.onmessage = () => { const w = waiting; waiting = []; for (const r of w) r(); };
+if (channel) {
+  channel.port1.onmessage = () => { const w = waiting; waiting = []; for (const r of w) r(); };
+  // Node (unit tests): an open port would keep the process alive.
+  /** @type {any} */ (channel.port1).unref?.();
+}
 /** @returns {Promise<void>} */
 function macrotask() {
   return new Promise((r) => {

@@ -19,7 +19,7 @@ import { buildAgentPanel } from './sandbox-ui-agent.mjs';
  * @property {Sim} sim
  * @property {View} view
  * @property {any[]} tools
- * @property {{ native: boolean, registered: number } | null} agent
+ * @property {{ native: boolean, registered: number, mode?: string } | null} agent
  * @property {string | null} [agentError]
  * @property {Example[]} examples
  * @property {(name: string) => Promise<void>} loadExample

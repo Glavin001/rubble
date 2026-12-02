@@ -67,6 +67,8 @@ export class View {
     this.sim = sim;
     /** @type {string[]} */
     this._selection = [];
+    /** The same ids as a set: colouring 10,000 objects asks once per object. */
+    this._selected = new Set();
     /** @type {Set<(ids: string[]) => void>} */
     this._selectionListeners = new Set();
     /** @type {Map<string, { kind: Kind, index: number }>} */
@@ -308,7 +310,7 @@ export class View {
     }
     if (!colour && pose) return;
     _c.set(o.color);
-    if (this._selection.includes(o.id)) _c.lerp(SELECT_TINT, SELECT_MIX);
+    if (this._selected.has(o.id)) _c.lerp(SELECT_TINT, SELECT_MIX);
     if (s.type === 'box') b.box.mesh.setColorAt(w.index, _c);
     else if (s.type === 'sphere') b.sphere.mesh.setColorAt(w.index, _c);
     else {
@@ -434,6 +436,7 @@ export class View {
   _setSelection(next) {
     const before = this._selection;
     this._selection = next;
+    this._selected = new Set(next);
     // Re-colour only the objects whose selection changed.
     for (const id of new Set([...before, ...next])) {
       const o = this.doc.object(id);

@@ -12,12 +12,16 @@ const MAX_LOG = 200;
 
 /**
  * @param {HTMLElement} root
- * @param {{ tools: ToolInfo[], agent: { native: boolean, registered: number } | null, agentError?: string | null }} app
+ * @param {{ tools: ToolInfo[], agent: { native: boolean, registered: number, mode?: string } | null, agentError?: string | null }} app
  */
 export function buildAgentPanel(root, app) {
-  const badge = app.agent
-    ? h('span', { class: `badge ${app.agent.native ? 'ok' : 'warn'}`, id: 'webmcp-badge' }, `WebMCP: ${app.agent.native ? 'native' : 'polyfill'}`)
-    : h('span', { class: 'badge bad', id: 'webmcp-badge', title: app.agentError ?? '' }, 'WebMCP: not registered');
+  // 'none': no document.modelContext (not a secure context, or the polyfill did not load);
+  // window.sandbox.call still works.
+  const mode = app.agent ? (app.agent.mode ?? (app.agent.native ? 'native' : 'polyfill')) : 'none';
+  const badge = h('span', {
+    class: `badge ${mode === 'native' ? 'ok' : mode === 'polyfill' ? 'warn' : 'bad'}`, id: 'webmcp-badge',
+    title: mode === 'none' ? (app.agentError ?? 'no document.modelContext here; window.sandbox.call still works') : `${app.agent?.registered ?? 0} tools registered with document.modelContext`,
+  }, mode === 'none' ? 'WebMCP: unavailable' : `WebMCP: ${mode}`);
   const detailText = h('pre', { class: 'detail' });
   const detail = h('div', { class: 'detail-box', hidden: true },
     h('button', { class: 'close', title: 'Close', onclick: () => { detail.hidden = true; } }, '\u00D7'), detailText);
