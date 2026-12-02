@@ -1239,6 +1239,7 @@ Full account: [beam-yield-law.md](beam-yield-law.md) §9 (`front_fold`, `tools/b
 
 ## Changelog
 
+- 2026-12-02: §30, every car on one scale (`crush_profile.py`): the converted cars' and BeamNG's patterns the generated sedan lacks, as rules.
 - 2026-11-27: section 28, the lattice rail buckles before it folds (measured mode by mode; content does not reach it).
 - 2026-11-27: section 27, the front load path read off the Camry and built behind one switch (measured; the cells turn; off).
 - 2026-11-27: section 26, the crash box as a closed cell (built, measured: it still turns; the six rules again; stroke options; defaults).
@@ -1346,3 +1347,142 @@ Full account: [beam-yield-law.md](beam-yield-law.md) §9 (`front_fold`, `tools/b
   177) and S13 (2 runs, 67-74 J against 57), and one car of S08's two turns the other way in 1
   of 8 runs with edge contact and 2 of 8 with continuous (`engine/docs/crash-reference.md`,
   "Currently failing").
+
+## 30. Every car on one scale: what the converted cars and BeamNG's have that the generated sedan lacks (2026-12-02)
+
+The owner's question: the cars converted from the government's finite-element models look,
+act and crumple well; the BeamNG cars do; the generated sedan is good but does not always
+crumple right. Which patterns do the first two share that the generator does not yet build
+in? Measured here on one scale, with one tool, so that the answer becomes rules the
+generator holds by construction and not a car tuned by hand.
+
+**The tool.** `tools/beamng-structure-study/crush_profile.py DUMP.json ... [--html PAGE]
+[--json OUT]` reads the `structure_dump` files `analyze.py` reads (any JBeam folder: the
+generated designs, a converted car's folder, a BeamNG mod; `run.sh` shows the dump's
+command, `RUBBLE_CENSUS_CARS="name=<folder>,<model>,<file.pc>"`). It classes every beam by
+its part (structure, closure, subframe, lump, running gear, interior), leaves the lumps'
+own beams out (an engine block's are hundreds of kN each and hide the body's), and reports
+the body's yield force across 20 planes nose to tail, by height, across the cabin's width
+and down through the roof, the elastic energy held at yield, and each node against the
+2 kHz budget. `--html` draws every car the same way on one page: side, top and floor-level
+views with each beam coloured by its yield force, seven cross-sections, and the profiles
+overlaid. The page holds the cars' geometry: local only, like the dumps.
+
+The yield force of a plane is an upper bound (a lattice buckles before every member
+yields): it ranks cars and zones, it is not a crash force.
+
+**Cars:** the generated sedan (main, 2026-12-02), five converted cars (the acceptance
+run's, `docs/handoff/fe-import.md`), and BeamNG's ETK K-series, CCF, Vertex and full-size
+SUV (`beamng-structure-study.md`'s).
+
+### 30.1 What was measured
+
+Body structure and closures only, kN:
+
+| | generated sedan | converted (Camry, Rogue, Taurus, Yaris) | BeamNG (ETK, CCF, Vertex) |
+|---|---|---|---|
+| front (median plane, nose to 25 % of the length) | 777 | 393, 620, 608, 599 | 511, 1028, 873 |
+| cabin (35 to 65 %) | 2,058 | 1,955, 2,843, 1,320, 1,520 | 1,967, 4,728, 1,372 |
+| **cabin over front** | **2.65** | **4.97, 4.59, 2.17, 2.54** | **3.85, 4.60, 1.57** |
+| hood and fenders, along the car, in the front | 262 | 40, 58, 82, 72 | 196, 0, 422 |
+| median yield of a front beam | 7.2 | 2.8, 2.7, 3.1, 3.8 | 7.4, 4.8, 8.5 |
+| median yield of a cabin beam | 10.9 | 9.5, 7.0, 4.5, 7.9 | 12.0, 15.0, 7.0 |
+| share of a cabin plane in its 8 strongest beams | 20 % | 34, 39, 38, 31 % | 17, 29, 17 % |
+| strongest door beam crossing the cabin | 26 | 128, 39, 54, 78 | 30, 53, 29 |
+| across the cabin's width (side impact) | 311 | 643, 798, 487, 432 | 846, 1,046, 413 |
+| down through the roof, over the car's weight | 41 | 61, 39, 26, 57 | 57, 97, 67 |
+| mass in the front quarter | 30 % | 41, 43, 35, 34 % | 28, 28, 35 % |
+
+The pickup (body on frame) is flat by design: 1,284 front, 2,030 cabin, 1,651 rear.
+
+The same 56 km/h wall (S11, one run each, default contact; `crash_ref S11 --run 0 --json`):
+
+| | generated sedan | converted Camry | converted Rogue |
+|---|---|---|---|
+| front beams bent | 35 % | 61 % | 64 % |
+| plastic work in the hood band (front, upper) | 33 % | 17 % | 19 % |
+| plastic work in the cabin | 3.8 % | 13.9 % | 21.5 % |
+| cabin beams bent | 6 % | 24 % | 30 % |
+| door opening, peak / left over (mm) | 137 / 47 | 39 / 14 | 146 / 43 |
+| wheelbase shortens, peak (mm) | 44 | 212 | 337 |
+| dynamic crush (m), peak deceleration (g, CFC 60) | 0.46, 39 | 0.50, 64 | 0.58, 68 |
+
+What the 2 kHz step leaves is the same for every source: with every beam at yield the body
+holds 120 to 170 kJ of elastic energy, 75 to 90 % of a 56 km/h crash's (sedan 154, Camry
+144, ETK 124), and the yield strain is 1.2 to 3 % against steel's 0.2 %. The springs cannot
+rise (the node budget; the converted cars sit at 0.77 of it at the median and exactly at
+it at the 95th percentile, by construction). So nothing below asks for stiffer beams: every
+rule is about where the yield force and the mass are.
+
+### 30.2 The patterns, as rules a generator can hold
+
+1. **A flat, soft front, then a step.** The converted Camry's body carries 370 to 460 kN
+   at every plane of its first 20 %, then 650, 1,400 and 2,000 kN across the firewall; the
+   ETK is 500 to 650 kN for 30 % and then 2,000. The sedan climbs through its front (350,
+   750, 780, 810, 1,280) and its step is 2.65 times, where the passenger cars built from
+   real steel are 4.6 to 5. *Rule: the cabin's median plane is at least 4 times the
+   front's; the front's planes between the bumper beam and the firewall stay within
+   ±30 % of each other.* (The Taurus and the Yaris are at 2.2 and 2.5: a 2001 design and a
+   small car with a short nose; the rule is the modern sedan's.)
+2. **Panels are skin.** The converted hoods and fenders carry 40 to 82 kN along the car;
+   the sedan's carry 262, and its hood band takes a third of the crash's plastic work
+   (the converted cars' a sixth). The typical front beam yields at 2.7 to 3.8 kN on the
+   converted cars and 7.2 kN on the sedan, which is why 61 to 64 % of their front beams
+   bend in the wall and 35 % of the sedan's: their front crumples everywhere, the
+   sedan's in fewer, stronger members. *Rule: outer panels' yield comes from their own
+   sheet (thickness times yield stress times the width a beam stands for), not from a
+   zone's table; hood and fenders together carry at most a fifth of the front's lengthwise
+   yield.* (§25.5's `hood_fold_row` is this rule for the hood; it is off.)
+3. **The safety cage is a ring of a few strong members.** On the converted cars 31 to
+   39 % of a cabin plane is in its eight strongest beams (sills, the floor's tunnel and
+   cross-members' ends, roof rails), at 80 to 130 kN each; on the sedan 20 %, its strongest
+   57 kN. The strength is the same in total (2,058 against 1,955 kN) and spread thin.
+   *Rule: sills, A and B pillars, roof rails and the door ring take their yield from their
+   closed section at the grade their steel has (the press-hardened ring is 1,000 to
+   1,500 MPa; the front rails 350 to 600), and the panels between them from their sheet.*
+4. **Doors carry a beam.** The converted doors have a member of 39 to 128 kN along the
+   car at the belt or below (the side-impact beam); the sedan's strongest door beam is
+   26 kN. With it the cabin's width carries 430 to 800 kN across; the sedan's 311.
+   *Rule: every side door has an intrusion beam from hinge pillar to latch pillar, its
+   yield from its tube; the cabin across its width carries at least 430 kN on a 1.4 t
+   sedan (the lowest of the converted passenger cars).*
+5. **The wheels and the engine move.** In the wall the converted cars' front wheels are
+   driven back 0.21 to 0.34 m (the wheelbase shortens); the sedan's 0.04 m. Their front
+   quarter holds 34 to 43 % of the mass (engine with transaxle 290 to 590 kg, from 3 to
+   30 % of the length, plus a subframe of 140 to 180 kg); the sedan's 30 % (engine 299 kg
+   from 7 %). A sedan's subframe beams carry 800 to 1,500 kN across the front planes,
+   more than its rails and panels together. *Rule: lumps have their real mass at their
+   real place; a subframe and its mounts yield at their own section's and bolts' force, so
+   the wheel and the engine travel into the firewall's foot in a crash and the footwell,
+   not the hood, is where the cabin is tested.* (§25.7 and §27 record the engine's
+   position; this adds the wheel's travel as the measure.)
+6. **Break ratios are narrow.** Where a beam can break at all, its break force is 2 to
+   3.8 times its yield on the converted cars and on the sedan; BeamNG's range is 0.8 to
+   8. No new rule: the converter's is the sedan's.
+
+### 30.3 What follows for the generator
+
+The converted cars hold these patterns because nothing in them comes from a table: each
+beam's yield is a cut through the real sheet between its two nodes (`fe_import::strength`:
+area, thickness, flow stress, the section's mean crush or collapse force), each node's mass
+is the steel nearest it, each spring is fitted to the 2 kHz budget, and 108 band rules fail
+the conversion when one is broken. The generator's shell takes its yields from nine zones
+(`gen2/shell.rs` `Zone::values`), which is where the even green of its drawing comes from.
+
+So the route to "a shape in, a car out, every best practice held" is one back end, not more
+zone numbers: a generated design is already solid parts with a sheet thickness and a
+material (`generated-vehicle-principles`: one definition a part gives its drawing and its
+physics). Written out as the converter's neutral summary (parts as triangles with thickness
+and material, joins, lumps with their mass), it goes through the same reduction, strength
+cuts, fit and rule gate as a government model. The rules of 30.2 then hold for the same
+reason they hold on the Camry, and the same page and tables check any new car. What the
+generator must add is what a styling surface does not carry: the members inside the skin
+(rails, sills, pillars, the door beam, cross-members) as closed sections with their grade.
+Rules 1 to 5 are the checklist for that list.
+
+Not done here: no generator change. Open before one: the acceptance cars' runs above are
+one run each with the default contact (the wall-contact switches are off by default); the
+Rogue's door opening (146 mm peak) is as large as the sedan's, so rule 4's number is the
+Camry's and the Yaris's; BeamNG's cars are not consistent with each other on rules 1 to 4
+(the Vertex has the sedan's step and a stronger hood), so the converted cars, which come
+from real steel, are the reference and BeamNG's the cross-check.
