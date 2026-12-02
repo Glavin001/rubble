@@ -71,7 +71,8 @@ pub enum Buffer {
     RowCounts,
     /// Per block of 1024 chunks, the scan's block totals and starts.
     ScanBlocks,
-    /// Bound in the awake list's and the solver points' slots by a pass without them.
+    /// Bound in the awake list's, the solver points' and the vehicle pool's slots by a pass
+    /// without them.
     NoAwake,
     /// The prep kernels' workgroup counts as indirect arguments (`plan::ingest::IND_*`).
     Indirect,
@@ -107,10 +108,13 @@ pub enum Bind {
     ContactMeta,
     /// The engine's persistent solver points (a persistent substep), else [`Buffer::NoAwake`].
     SolverPoints,
+    /// The engine's vehicle pool (the wheels' pass, `plan::ingest::wheels`), else
+    /// [`Buffer::NoAwake`].
+    VehiclePool,
 }
 
 /// The coupling module's binding slots, in order.
-pub const BINDINGS: [Bind; 17] = [
+pub const BINDINGS: [Bind; 18] = [
     Bind::Params,
     Bind::Contacts,
     Bind::Colliders,
@@ -128,13 +132,14 @@ pub const BINDINGS: [Bind; 17] = [
     Bind::AwakeList,
     Bind::ContactMeta,
     Bind::SolverPoints,
+    Bind::VehiclePool,
 ];
 
 impl Bind {
     pub const fn access(self) -> Access {
         match self {
             Bind::Params => Access::Uniform,
-            Bind::Contacts | Bind::Colliders | Bind::Bodies | Bind::Counters | Bind::ColliderInfo | Bind::AwakeList | Bind::ContactMeta | Bind::SolverPoints => Access::Read,
+            Bind::Contacts | Bind::Colliders | Bind::Bodies | Bind::Counters | Bind::ColliderInfo | Bind::AwakeList | Bind::ContactMeta | Bind::SolverPoints | Bind::VehiclePool => Access::Read,
             Bind::StartBodies | Bind::Records | Bind::Sort | Bind::Manifolds | Bind::Counts | Bind::RowCounts | Bind::ScanBlocks | Bind::Gate => Access::ReadWrite,
         }
     }
@@ -152,7 +157,7 @@ impl Bind {
             Bind::RowCounts => Buffer::RowCounts,
             Bind::ScanBlocks => Buffer::ScanBlocks,
             Bind::Gate => Buffer::NoGate,
-            Bind::AwakeList | Bind::SolverPoints => Buffer::NoAwake,
+            Bind::AwakeList | Bind::SolverPoints | Bind::VehiclePool => Buffer::NoAwake,
             Bind::Params | Bind::Contacts | Bind::Colliders | Bind::Bodies | Bind::Counters | Bind::ContactMeta => return None,
         })
     }

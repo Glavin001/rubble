@@ -8,7 +8,8 @@
 //! GATE_MODE=time GATE_SCENES="Brick Ring (110k)" cargo run --release -p engine-world-lab --example rigid_gate
 //! ```
 //!
-//! `GATE_SCENES` (comma-separated scene names), `GATE_SLEEP=on|off` (default on), `STEPS`,
+//! `GATE_SCENES` (comma-separated scene names), `GATE_SLEEP=on|off` (default on), `GATE_ENV=1`
+//! (apply `ENGINE_*` switches), `STEPS`,
 //! `WARM`. A ball is fired into the scene at step `STEPS / 3` so the hash covers impacts.
 //! Native wgpu is not bit-reproducible run to run once a scene's contacts pile up (atomic
 //! ordering), so the hash mode prints a hash at each checkpoint step: compare two builds
@@ -52,6 +53,8 @@ fn world(name: &str, sleep: bool) -> World {
             ..c
         },
         enable_sleep: sleep,
+        // GATE_ENV=1: the `ENGINE_*` switches apply (an A/B of one build's switch).
+        env_overrides: std::env::var("GATE_ENV").as_deref() == Ok("1"),
         ..WorldDef::default()
     };
     let mut w = World::new(GpuContext::Default, &def).unwrap();

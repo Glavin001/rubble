@@ -1,0 +1,375 @@
+<title>GPU kernel profile __TAG__</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: one reading column of stacked sections; each chart sits under a heading that says what it shows. */
+:root {
+  --bg: #f5f6f8; --panel: #ffffff; --fg: #191c20; --muted: #5d6570; --line: #dfe3e8; --track: #eceff3;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --s6: #008a17;
+  --rest: #c9ced6; --warn: #b45309;
+  --sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111316; --panel: #191c20; --fg: #eceef1; --muted: #9aa2ad; --line: #2c3138; --track: #23272d;
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23;
+    --rest: #3a4049; --warn: #f0a23b; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111316; --panel: #191c20; --fg: #eceef1; --muted: #9aa2ad; --line: #2c3138; --track: #23272d;
+  --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23;
+  --rest: #3a4049; --warn: #f0a23b; color-scheme: dark;
+}
+body { background: var(--bg); color: var(--fg); font-family: var(--sans); font-size: 14px; line-height: 1.5; margin: 0; }
+.pv { position: relative; max-width: 1120px; margin: 0 auto; padding-block: 28px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 28px; }
+.pv h1 { font-size: 26px; line-height: 1.2; margin: 0; font-weight: 650; text-wrap: balance; letter-spacing: -0.01em; }
+.pv h2 { font-size: 17px; line-height: 1.3; margin: 0; font-weight: 650; text-wrap: balance; }
+.pv p { margin: 0; max-width: 72ch; }
+.pv .sub { color: var(--muted); }
+.pv .eyebrow { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.pv header { display: flex; flex-direction: column; gap: 8px; }
+.pv section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 20px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.pv .num { font-variant-numeric: tabular-nums; }
+.pv code, .pv .mono { font-family: var(--mono); font-size: 12.5px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.bars { display: flex; flex-direction: column; gap: 8px; }
+.bar-row { display: grid; grid-template-columns: 118px minmax(0, 1fr) 210px; gap: 12px; align-items: center; }
+.bar-row .name { font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; }
+.bar-row .meta { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
+.stack { display: flex; gap: 2px; height: 22px; min-width: 0; }
+.stack div { min-width: 2px; border-radius: 3px; font-size: 11px; line-height: 22px; color: #fff; text-align: center; overflow: hidden; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.stack div.dark-ink { color: #191c20; }
+.stack div.rest { background: var(--rest); color: var(--muted); }
+.group-label { font-size: 12px; color: var(--muted); margin-top: 6px; }
+@media (max-width: 720px) { .bar-row { grid-template-columns: 1fr; gap: 3px; } .bar-row .meta { text-align: left; } }
+.scroll { overflow-x: auto; min-width: 0; }
+table { border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+th, td { padding: 5px 8px; text-align: right; white-space: nowrap; }
+th { font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--line); vertical-align: bottom; }
+th:first-child, td:first-child { text-align: left; }
+td.txt, th.txt { text-align: left; white-space: normal; min-width: 180px; }
+tbody tr + tr td { border-top: 1px solid var(--line); }
+.heat td.c { text-align: center; min-width: 46px; border: 2px solid var(--panel); border-radius: 5px; color: var(--fg); }
+.heat td.c.hi { color: #fff; }
+.heat th.col { font-family: var(--mono); font-weight: 500; writing-mode: vertical-rl; transform: rotate(180deg); text-align: left; padding: 6px 4px; }
+.heat tbody tr + tr td { border-top: 2px solid var(--panel); }
+.heat td:first-child { font-family: var(--mono); }
+.cellbar { display: inline-block; height: 8px; border-radius: 2px; background: var(--s1); vertical-align: middle; margin-right: 6px; }
+.bullet { position: relative; display: inline-block; width: 90px; height: 8px; background: var(--track); border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+.bullet b { position: absolute; left: 0; top: 0; bottom: 0; background: var(--s1); border-radius: 2px; }
+.bullet u { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--fg); }
+.chip { display: inline-block; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.chip i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
+select { font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
+select:focus-visible, .seg:focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; }
+.tip { position: absolute; z-index: 5; pointer-events: none; background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 12.5px; box-shadow: 0 6px 20px rgba(0,0,0,.18); max-width: 320px; }
+.tip b { font-weight: 650; }
+.tip .mono { display: block; }
+svg text { font-family: var(--sans); font-size: 11.5px; fill: var(--muted); }
+svg .lab { fill: var(--fg); font-family: var(--mono); font-size: 11px; }
+.kv { display: flex; flex-wrap: wrap; gap: 6px 22px; font-size: 13px; }
+.kv span b { font-weight: 650; font-variant-numeric: tabular-nums; }
+.hot { display: flex; flex-direction: column; gap: 4px; }
+.hot-row { display: grid; grid-template-columns: minmax(0, 250px) minmax(0, 1fr) auto; gap: 10px; align-items: center; font-size: 12.5px; }
+.hot-row .track { height: 10px; background: var(--track); border-radius: 3px; overflow: hidden; }
+.hot-row .track b { display: block; height: 100%; border-radius: 3px; }
+.hot-row .src { grid-column: 1 / -1; color: var(--muted); font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
+@media (max-width: 720px) { .hot-row { grid-template-columns: 1fr; gap: 2px; } }
+h3 { font-size: 13.5px; margin: 8px 0 0; font-weight: 650; }
+.note { font-size: 12.5px; color: var(--muted); }
+</style>
+
+<div class="pv" id="pv">
+  <header>
+    <div class="eyebrow">Nsight profile · <span id="hw"></span></div>
+    <h1>GPU kernel profile <span class="mono" style="font-size:.8em">__TAG__</span></h1>
+    <p id="lede"></p>
+    <p class="sub note">Times were taken under tracing with unlocked clocks, so they run higher than the timed A/B. Read shares; take milliseconds from the timed A/B and the Chrome gate.</p>
+  </header>
+
+  <section id="s-fam">
+    <h2>Where each row's kernel time goes</h2>
+    <p class="sub">Share of one frame's kernel time by kernel family. Rows are grouped by the family that dominates them.</p>
+    <div class="legend" id="fam-legend"></div>
+    <div class="bars" id="fam-bars"></div>
+  </section>
+
+  <section id="s-heat">
+    <h2>Which kernels carry which rows</h2>
+    <p class="sub">Percent of each row's kernel time, for every kernel that reaches 3 % on some row. Darker is a larger share.</p>
+    <div class="scroll"><table class="heat" id="heat"></table></div>
+  </section>
+
+  <section id="s-launch">
+    <h2>Launches, time per launch and idle GPU</h2>
+    <p class="sub">A frame is many small launches. Idle is the part of the frame's span with no kernel running: the gap between launches.</p>
+    <div class="scroll"><table id="launch"></table></div>
+  </section>
+
+  <section id="s-occ">
+    <h2>Registers against occupancy, every kernel</h2>
+    <p class="sub">Each dot is one kernel (time-weighted over the rows it runs in); its area is its total time. The tick above a dot is the occupancy its register count allows; the dot is what it achieved.</p>
+    <div id="occ"></div>
+  </section>
+
+  <section id="s-stall">
+    <h2>What the hot kernels wait on</h2>
+    <p class="sub">Share of each row's kernel time, attributed by Nsight Compute's source counters to a stall reason. Only the listed lines of the three hottest kernels are sampled; the grey remainder is everything else.</p>
+    <div class="legend" id="stall-legend"></div>
+    <div class="bars" id="stall-bars"></div>
+  </section>
+
+  <section id="s-row">
+    <h2>One row in full</h2>
+    <div><label class="sub" for="row-sel">Row </label><select id="row-sel"></select></div>
+    <div class="kv" id="row-kv"></div>
+    <h3>Kernels</h3>
+    <div class="scroll"><table id="row-kernels"></table></div>
+    <h3>Hot source lines of the three hottest kernels</h3>
+    <p class="note">Bars are the share of the kernel's warp-state samples at that line. Line numbers are those of the tree that was profiled.</p>
+    <div id="row-hot"></div>
+  </section>
+  <div class="tip" id="tip" hidden></div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var DATA = /*__DATA__*/null;
+  var FAM = DATA.families, STALLS = DATA.stalls, ROWS = DATA.rows;
+  var FAM_COLOR = {}, STALL_COLOR = {};
+  FAM.forEach(function (f, i) { FAM_COLOR[f] = "var(--s" + (i + 1) + ")"; });
+  STALLS.forEach(function (s, i) { STALL_COLOR[s] = "var(--s" + (i + 1) + ")"; });
+  // Slots whose light-mode fill is too light for white ink (palette relief rule).
+  var DARK_INK = { 2: 1, 3: 1, 4: 1, 5: 1 };
+  var root = document.getElementById("pv"), tip = document.getElementById("tip");
+  var $ = function (id) { return document.getElementById(id); };
+  function h(tag, attrs, kids) {
+    var e = document.createElement(tag);
+    for (var k in attrs || {}) { if (k === "text") e.textContent = attrs[k]; else if (k === "style") e.style.cssText = attrs[k]; else e.setAttribute(k, attrs[k]); }
+    (kids || []).forEach(function (c) { e.appendChild(typeof c === "string" ? document.createTextNode(c) : c); });
+    return e;
+  }
+  function s(tag, attrs) {
+    var e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (var k in attrs || {}) { if (k === "text") e.textContent = attrs[k]; else e.setAttribute(k, attrs[k]); }
+    return e;
+  }
+  function f1(x) { return x == null ? "–" : (Math.round(x * 10) / 10).toFixed(1); }
+  function f0(x) { return x == null ? "–" : String(Math.round(x)); }
+  function ms(us) { return (us / 1000).toFixed(us < 10000 ? 2 : 1) + " ms"; }
+  function showTip(ev, lines) {
+    tip.replaceChildren();
+    lines.forEach(function (l, i) { tip.appendChild(h(i === 0 ? "b" : "div", { text: l, "class": i === 0 ? "" : (l.charAt(0) === " " ? "mono" : "") })); });
+    tip.hidden = false;
+    var r = root.getBoundingClientRect(), x = ev.clientX - r.left + 14, y = ev.clientY - r.top + 14;
+    var w = tip.offsetWidth, hh = tip.offsetHeight;
+    if (x + w > r.width - 8) x = Math.max(8, ev.clientX - r.left - w - 14);
+    if (y + hh > r.height - 8) y = Math.max(8, ev.clientY - r.top - hh - 14);
+    tip.style.left = x + "px"; tip.style.top = y + "px";
+  }
+  function hideTip() { tip.hidden = true; }
+  function hover(el, fn) {
+    el.addEventListener("pointermove", function (ev) { showTip(ev, fn()); });
+    el.addEventListener("pointerleave", hideTip);
+    el.addEventListener("focus", function () { var b = el.getBoundingClientRect(); showTip({ clientX: b.left + b.width / 2, clientY: b.bottom }, fn()); });
+    el.addEventListener("blur", hideTip);
+  }
+  function legend(node, names, colors, labels) {
+    names.forEach(function (n) { node.appendChild(h("span", {}, [h("i", { style: "background:" + colors[n] }), (labels && labels[n]) || n])); });
+  }
+  function seg(color, slot, pct, label, tipFn, cls) {
+    var e = h("div", { "class": "seg" + (cls ? " " + cls : "") + (DARK_INK[slot] ? " dark-ink" : ""), tabindex: "0", style: "flex:" + Math.max(pct, 0.01) + " 0 0;" + (color ? "background:" + color : ""), text: pct >= 7 ? label : "" });
+    hover(e, tipFn);
+    return e;
+  }
+
+  // Header.
+  $("hw").textContent = (DATA.hardware || "GPU") + " · " + ROWS.length + " rows";
+  (function () {
+    var n = 0, lat = 0, dram = 0, dk = "";
+    ROWS.forEach(function (r) { r.kernels.forEach(function (k) { n++; if (/latency/.test(k.bound)) lat++; if (k.share >= 5 && (k.dram_pct || 0) > dram) { dram = k.dram_pct; dk = k.name + " on " + r.row; } }); });
+    var worst = ROWS.slice().sort(function (a, b) { return b.kernel_us - a.kernel_us; })[0];
+    var top = worst.kernels[0];
+    $("lede").textContent = lat + " of " + n + " kernel measurements are limited by latency or launch size. Among kernels above 5 % of a row, the highest memory-bandwidth use is " + f0(dram) + " % (" + dk + "). The heaviest row is " + worst.row + " at " + ms(worst.kernel_us) + " of kernel time a frame, " + f0(top.share) + " % of it in " + top.name + ".";
+  })();
+
+  // 1. Families.
+  legend($("fam-legend"), FAM, FAM_COLOR);
+  (function () {
+    var box = $("fam-bars"), last = null;
+    ROWS.forEach(function (r) {
+      if (r.dominant !== last) { box.appendChild(h("div", { "class": "group-label", text: r.dominant + " dominates" })); last = r.dominant; }
+      var st = h("div", { "class": "stack", role: "img", "aria-label": r.row + ": " + FAM.map(function (f) { return f + " " + f0(r.families[f]) + " %"; }).join(", ") });
+      FAM.forEach(function (f, i) {
+        var p = r.families[f]; if (!(p > 0.05)) return;
+        st.appendChild(seg(FAM_COLOR[f], i + 1, p, f0(p) + " %", function () {
+          var ks = r.kernels.filter(function (k) { return k.family === f; }).map(function (k) { return " " + k.name + "  " + f1(k.share) + " %"; });
+          return [r.row + " · " + f + " " + f1(p) + " %"].concat(ks);
+        }));
+      });
+      box.appendChild(h("div", { "class": "bar-row" }, [h("div", { "class": "name", text: r.row }), st,
+        h("div", { "class": "meta", text: ms(r.kernel_us) + " · " + r.launches + " launches · " + f0(r.idle_pct) + " % idle" })]));
+    });
+  })();
+
+  // 2. Heat matrix.
+  (function () {
+    var maxShare = {}, order = [];
+    ROWS.forEach(function (r) { r.kernels.forEach(function (k) { if (!(k.name in maxShare)) { maxShare[k.name] = 0; } maxShare[k.name] = Math.max(maxShare[k.name], k.share); }); });
+    order = Object.keys(maxShare).filter(function (k) { return maxShare[k] >= 3; }).sort(function (a, b) { return maxShare[b] - maxShare[a] || (a < b ? -1 : 1); });
+    var t = $("heat"), hr = h("tr", {}, [h("th", { text: "kernel" })]);
+    ROWS.forEach(function (r) { hr.appendChild(h("th", { "class": "col", text: r.row })); });
+    t.appendChild(h("thead", {}, [hr]));
+    var tb = h("tbody");
+    order.forEach(function (kn) {
+      var tr = h("tr", {}, [h("td", { text: kn })]);
+      ROWS.forEach(function (r) {
+        var k = r.kernels.filter(function (x) { return x.name === kn; })[0];
+        var td = h("td", { "class": "c" });
+        if (k) {
+          var a = Math.min(100, 6 + 94 * Math.sqrt(k.share / 100));
+          td.style.background = "color-mix(in srgb, var(--s1) " + a.toFixed(0) + "%, var(--panel))";
+          if (a > 55) td.className = "c hi";
+          td.textContent = k.share >= 1 ? f0(k.share) : "";
+          td.tabIndex = 0;
+          hover(td, function () { return [kn + " on " + r.row, f1(k.share) + " % of kernel time", ms(k.us) + " in " + k.launches + " launches", k.bound]; });
+        }
+        tr.appendChild(td);
+      });
+      tb.appendChild(tr);
+    });
+    t.appendChild(tb);
+  })();
+
+  // 3. Launches.
+  (function () {
+    var t = $("launch");
+    t.appendChild(h("thead", {}, [h("tr", {}, ["row", "launches a frame", "mean µs a launch", "GPU idle", "kernel time", "emptiest hot launch"].map(function (x) { return h("th", { text: x }); }))]));
+    var mx = { l: 0, u: 0, i: 0 };
+    ROWS.forEach(function (r) { mx.l = Math.max(mx.l, r.launches); mx.u = Math.max(mx.u, r.kernel_us / r.launches); mx.i = Math.max(mx.i, r.idle_pct); });
+    function bar(v, m, txt) { return h("td", { style: "text-align:left" }, [h("span", { "class": "bullet" }, [h("b", { style: "width:" + (100 * v / m).toFixed(1) + "%" })]), txt]); }
+    var tb = h("tbody");
+    ROWS.forEach(function (r) {
+      var w = r.kernels.filter(function (k) { return k.waves != null && k.share >= 5; }).sort(function (a, b) { return a.waves - b.waves; })[0];
+      tb.appendChild(h("tr", {}, [h("td", { "class": "mono", text: r.row }), bar(r.launches, mx.l, String(r.launches)),
+        bar(r.kernel_us / r.launches, mx.u, f0(r.kernel_us / r.launches)), bar(r.idle_pct, mx.i, f0(r.idle_pct) + " %"),
+        h("td", { text: ms(r.kernel_us) }), h("td", { "class": "txt", text: w ? w.name + ": " + w.waves + " of one wave" : "–" })]));
+    });
+    t.appendChild(tb);
+  })();
+
+  // 4. Registers vs occupancy.
+  function drawOcc() {
+    var box = $("occ"); box.replaceChildren();
+    var agg = {};
+    ROWS.forEach(function (r) { r.kernels.forEach(function (k) {
+      if (k.regs == null || k.occ == null) return;
+      var a = agg[k.name] || (agg[k.name] = { name: k.name, us: 0, occ: 0, th: 0, regs: k.regs, fam: k.family, rows: 0 });
+      a.us += k.us; a.occ += k.occ * k.us; a.th += (k.occ_theory || 0) * k.us; a.regs = Math.max(a.regs, k.regs); a.rows++;
+    }); });
+    var pts = Object.keys(agg).sort().map(function (n) { var a = agg[n]; a.occ /= a.us; a.th /= a.us; return a; });
+    var W = Math.max(320, box.clientWidth), H = 360, m = { l: 44, r: 16, t: 14, b: 40 };
+    var xmax = Math.ceil(Math.max.apply(null, pts.map(function (p) { return p.regs; })) / 32) * 32;
+    var X = function (v) { return m.l + (W - m.l - m.r) * v / xmax; }, Y = function (v) { return H - m.b - (H - m.t - m.b) * v / 100; };
+    var umax = Math.max.apply(null, pts.map(function (p) { return p.us; }));
+    var svg = s("svg", { width: W, height: H, viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": "Scatter of registers per thread against achieved occupancy for " + pts.length + " kernels" });
+    [0, 25, 50, 75, 100].forEach(function (v) {
+      svg.appendChild(s("line", { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v), stroke: "var(--line)", "stroke-width": 1 }));
+      svg.appendChild(s("text", { x: m.l - 8, y: Y(v) + 4, "text-anchor": "end", text: v + " %" }));
+    });
+    for (var v = 0; v <= xmax; v += 32) { svg.appendChild(s("text", { x: X(v), y: H - m.b + 16, "text-anchor": "middle", text: String(v) })); }
+    svg.appendChild(s("text", { x: (m.l + W - m.r) / 2, y: H - 6, "text-anchor": "middle", text: "registers per thread" }));
+    pts.sort(function (a, b) { return b.us - a.us; });
+    var placed = [];
+    pts.forEach(function (p, i) {
+      var r = 4 + 14 * Math.sqrt(p.us / umax), cx = X(p.regs), cy = Y(p.occ);
+      svg.appendChild(s("line", { x1: cx, x2: cx, y1: Y(p.th), y2: cy, stroke: "var(--muted)", "stroke-width": 1 }));
+      svg.appendChild(s("line", { x1: cx - 5, x2: cx + 5, y1: Y(p.th), y2: Y(p.th), stroke: "var(--fg)", "stroke-width": 2 }));
+      var c = s("circle", { cx: cx, cy: cy, r: r, fill: "var(--s1)", "fill-opacity": 0.72, stroke: "var(--panel)", "stroke-width": 2, tabindex: 0 });
+      hover(c, function () { return [p.name, p.regs + " registers", "occupancy " + f0(p.occ) + " % of a possible " + f0(p.th) + " %", ms(p.us) + " over " + p.rows + " row(s)", p.fam]; });
+      svg.appendChild(c);
+      if (i < 9) {
+        var right = cx < W - 170, lx = cx + (right ? r + 5 : -r - 5), ly = cy + 4;
+        for (var t = 0; t < 12 && placed.some(function (q) { return Math.abs(q[1] - ly) < 12 && Math.abs(q[0] - lx) < 150; }); t++) ly += 12;
+        placed.push([lx, ly]);
+        svg.appendChild(s("text", { "class": "lab", x: lx, y: ly, "text-anchor": right ? "start" : "end", text: p.name }));
+      }
+    });
+    box.appendChild(svg);
+  }
+
+  // 5. Stalls.
+  legend($("stall-legend"), STALLS, STALL_COLOR, DATA.stall_names);
+  $("stall-legend").appendChild(h("span", {}, [h("i", { style: "background:var(--rest)" }), "Not sampled (other kernels and lines)"]));
+  (function () {
+    var box = $("stall-bars");
+    ROWS.forEach(function (r) {
+      var st = h("div", { "class": "stack", role: "img", "aria-label": r.row + " stall shares" }), tot = 0;
+      STALLS.forEach(function (x, i) {
+        var p = r.stalls[x]; tot += p; if (!(p > 0.05)) return;
+        st.appendChild(seg(STALL_COLOR[x], i + 1, p, f0(p) + " %", function () { return [r.row + " · " + DATA.stall_names[x], f1(p) + " % of the frame's kernel time", "from the three hottest kernels (" + f0(r.hot_cover) + " % of the frame)"]; }));
+      });
+      st.appendChild(seg("", 0, Math.max(0, 100 - tot), "", function () { return [r.row + " · not sampled", f1(100 - tot) + " % of kernel time", "kernels outside the top three, and their unlisted lines"]; }, "rest"));
+      box.appendChild(h("div", { "class": "bar-row" }, [h("div", { "class": "name", text: r.row }), st,
+        h("div", { "class": "meta", text: "barrier " + f1(r.stalls.barrier) + " % · memory " + f1(r.stalls.long_scoreboard) + " %" })]));
+    });
+  })();
+
+  // 6. One row.
+  var sel = $("row-sel");
+  ROWS.forEach(function (r) { sel.appendChild(h("option", { value: r.row, text: r.row })); });
+  function drawRow() {
+    var r = ROWS.filter(function (x) { return x.row === sel.value; })[0] || ROWS[0];
+    var kv = $("row-kv"); kv.replaceChildren();
+    function add(k, v) { kv.appendChild(h("span", {}, [k + " ", h("b", { text: v })])); }
+    add("kernel time", ms(r.kernel_us)); add("span", ms(r.span_us)); add("launches", String(r.launches)); add("GPU idle", f0(r.idle_pct) + " %");
+    add("profiled side", r.side || "–"); if (r.what) add("run", r.what);
+    if (r.halves) {
+      var a = r.halves.on, b = r.halves.off, d = 100 * (a.span_us - b.span_us) / b.span_us;
+      add("switch on", ms(a.span_us) + ", " + a.launches + " launches"); add("switch off", ms(b.span_us) + ", " + b.launches + " launches");
+      add("on against off (traced)", (d >= 0 ? "+" : "") + f1(d) + " %");
+    }
+    var t = $("row-kernels"); t.replaceChildren();
+    t.appendChild(h("thead", {}, [h("tr", {}, ["kernel", "share", "time", "launches", "µs a launch", "registers", "occupancy (| possible)", "DRAM", "L1 / L2 hit", "limited by", "top Nsight rule"].map(function (x, i) { return h("th", { text: x, "class": i >= 9 ? "txt" : "" }); }))]));
+    var tb = h("tbody");
+    r.kernels.forEach(function (k) {
+      var bul = h("span", { "class": "bullet" }, [h("b", { style: "width:" + (k.occ || 0) + "%" })]);
+      if (k.occ_theory != null) bul.appendChild(h("u", { style: "left:calc(" + k.occ_theory + "% - 1px)" }));
+      tb.appendChild(h("tr", {}, [
+        h("td", {}, [h("span", { "class": "chip" }, [h("i", { style: "background:" + FAM_COLOR[k.family] }), k.name])]),
+        h("td", {}, [h("span", { "class": "cellbar", style: "width:" + (0.9 * k.share).toFixed(1) + "px" }), f1(k.share) + " %"]),
+        h("td", { text: ms(k.us) }), h("td", { text: String(k.launches) }), h("td", { text: f1(k.us_per_launch) }), h("td", { text: f0(k.regs) }),
+        h("td", {}, [bul, f0(k.occ) + " | " + f0(k.occ_theory) + " %"]), h("td", { text: f0(k.dram_pct) + " %" }),
+        h("td", { text: f0(k.l1_hit) + " / " + f0(k.l2_hit) + " %" }), h("td", { "class": "txt", text: k.bound }), h("td", { "class": "txt", text: k.rule })]));
+    });
+    t.appendChild(tb);
+    var hot = $("row-hot"); hot.replaceChildren();
+    if (!r.hot.length) hot.appendChild(h("p", { "class": "note", text: "No hot-line capture for this row." }));
+    r.hot.forEach(function (hk) {
+      var share = (r.kernels.filter(function (k) { return k.name === hk.kernel; })[0] || {}).share;
+      hot.appendChild(h("h3", {}, [h("span", { "class": "mono", text: hk.kernel }), "  " + f1(share) + " % of the frame" + (hk.samples ? " · " + hk.samples + " samples" : "")]));
+      var box = h("div", { "class": "hot" });
+      hk.lines.forEach(function (l) {
+        var key = STALLS.indexOf(l.stall) >= 0 ? l.stall : "other";
+        var row = h("div", { "class": "hot-row" }, [
+          h("div", { "class": "mono", text: l.file + (l.line != null ? ":" + l.line : "") }),
+          h("div", { "class": "track" }, [h("b", { style: "width:" + Math.min(100, l.samples_pct) + "%;background:" + STALL_COLOR[key] })]),
+          h("div", { "class": "num" }, [f1(l.samples_pct) + " %  ", h("span", { "class": "chip" }, [h("i", { style: "background:" + STALL_COLOR[key] }), l.stall || "–"])])]);
+        if (l.source) row.appendChild(h("div", { "class": "src", text: l.source }));
+        box.appendChild(row);
+      });
+      hot.appendChild(box);
+    });
+  }
+  sel.addEventListener("change", drawRow);
+  sel.value = ROWS.slice().sort(function (a, b) { return b.kernel_us - a.kernel_us; })[0].row;
+  drawRow(); drawOcc();
+  var rt; window.addEventListener("resize", function () { clearTimeout(rt); rt = setTimeout(drawOcc, 120); });
+})();
+</script>

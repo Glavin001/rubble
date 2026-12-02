@@ -444,7 +444,9 @@ fn metal_coupled_sedan_into_a_rigid_box_matches_cpu() {
     };
     gpu.write_proxies(0, &set).unwrap();
     gpu.set_coupling_on(true);
-    assert!(!gpu.is_wide());
+    // (A coupled car runs the wide passes by default since 2026-12-02; RUBBLE_COUPLED_WIDE=0
+    // puts it back on the frame kernel, and this test passes either way.)
+    assert_eq!(gpu.is_wide(), engine_exec::explicit_plan::perf_bits::coupled_wide_default());
     let mut cpu = sim.clone();
     cpu.rigid = Some(Box::new(set.clone()));
     let horizontal = |v: Vec3| Vec3::new(v.x, 0.0, v.z);

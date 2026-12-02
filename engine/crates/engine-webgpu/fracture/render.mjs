@@ -60,6 +60,12 @@ struct O{@builtin(position)p:vec4f,@location(0)c:vec4f};
   resolve:device.createBuffer({size:16,usage:GPUBufferUsage.QUERY_RESOLVE|GPUBufferUsage.COPY_SRC}),
   read:device.createBuffer({size:16,usage:GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST}),busy:false,last:0,ms:null}:null;
  return {aim,
+ // The shot ray through a viewport point (u, v in 0..1 from the top left).
+ aimAt:(u,v)=>shotAt(u,v),
+ // The orbit camera (scripted takes): [yaw, pitch, distance, tx, ty, tz]; a target is optional.
+ setOrbit(yaw,pitch,distance,target=[]){orbit.setOrbit(yaw,pitch,distance,new Float64Array(target));input.modeChanged()},
+ // (Not `orbit`: that is the drag, below.)
+ get orbitState(){return [...orbit.orbitState()]},
  // Line-list vertices outlining the guidance zones (empty: none).
  setZones(vertices){zones=stream(vertices)},
  // Trail segments for the next frames (8 floats per vertex: xyz, pad, rgba).

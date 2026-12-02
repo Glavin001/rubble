@@ -320,6 +320,9 @@ struct Params
     uint cc;
     // Its per-vehicle pair counts' first word in gAcc, then its counters (the host reads them).
     uint ccCounts;
+    // The coupling's count records (explicit_beams_rigid_count.slang cplRec*; gNext per node
+    // CPL_REC_WORDS words; 0: none, every node phase tests its shapes itself).
+    uint cplRec;
 };
 
 // Slide nodes in parallel (EB_AERO frame, see slideNode): gStatic at vehExtBase per
@@ -422,11 +425,20 @@ groupshared uint gsBlk[GRID_BLOCKS];
 #else
 #define EB_A2(b) false
 #endif
-// Storage writes visible to the whole workgroup.
+// Storage and workgroup writes visible to the whole workgroup: one barrier. HLSL's
+// AllMemoryBarrierWithGroupSync orders both (device and groupshared memory) and every
+// target lowers it to one barrier that does: CUDA `__syncthreads()` (global and shared
+// accesses of the block), Metal `threadgroup_barrier(mem_device | mem_threadgroup | ...)`,
+// SPIR-V `OpControlBarrier` with UniformMemory | WorkgroupMemory, WGSL `storageBarrier();
+// workgroupBarrier();` (explicit_post.rs drops the texture barrier Slang adds). It was
+// DeviceMemoryBarrierWithGroupSync then GroupMemoryBarrierWithGroupSync: the second
+// barrier came right after the first with no memory access between them, so it ordered
+// nothing the first had not (CUDA: two `__syncthreads()`, WGSL: one more
+// `workgroupBarrier()`); the same results bit for bit.
 void sync()
 {
 #ifdef EB_ABLATE
-    // Measurement only: 64 one barrier instead of two, 128 none.
+    // Measurement only: 64 a workgroup barrier alone (storage writes unordered), 128 none.
     if ((gP.ablate & 128u) != 0u) return;
     if ((gP.ablate & 64u) != 0u)
     {
@@ -434,8 +446,7 @@ void sync()
         return;
     }
 #endif
-    DeviceMemoryBarrierWithGroupSync();
-    GroupMemoryBarrierWithGroupSync();
+    AllMemoryBarrierWithGroupSync();
 }
 
 Surface groundSurface()

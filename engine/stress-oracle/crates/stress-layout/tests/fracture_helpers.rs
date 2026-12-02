@@ -93,7 +93,7 @@ fn every_buffer_is_set_up_once_and_sized_by_the_layout() {
         assert_eq!(size(Buffer::Frames), 16 * (2 * l.b + 9 * l.n + 3 * l.b + 3 * room.events.frames) as u64);
         assert_eq!(size(Buffer::Args), 12 * arg::COUNT);
         assert_eq!(size(Buffer::Geometry), 48 * l.n as u64);
-        assert_eq!(size(Buffer::Shots), 32 * MAX_SHOTS as u64);
+        assert_eq!(size(Buffer::Shots), 16 * stress_layout::fracture::SHOT_WORDS as u64 * MAX_SHOTS as u64);
         assert_eq!(s.buffer(Buffer::Args).kind, Kind::Indirect);
         assert_eq!(s.crush_on, crush);
         assert_eq!(s.crush.enabled, crush as u32);
@@ -196,9 +196,9 @@ fn appends_retires_and_shots_write_their_words() {
     let ws = writes::retire(&l, Base { chunk: 1, bond: 0, part: 0 }, 2, 1, &[4]);
     assert_eq!(ws.len(), 3);
     assert_eq!(ws[0].bytes, bytemuck::cast_slice::<u32, u8>(&[setup::NONE; 2]).to_vec());
-    let shot = Shot { body: 2, bound: 0.1, face: 0.05, mass: 1.0, modulus: 1e11, launch: 1 };
+    let shot = Shot { body: 2, bound: 0.1, face: 0.05, mass: 1.0, modulus: 1e11, launch: 1, at: None, body_part: None };
     let ws = writes::shots(&l, &mut p, geometry, &[shot]).expect("shots");
-    assert_eq!((ws.len(), ws[0].buf, ws[0].bytes.len(), p.shot_count), (2, Buffer::Shots, 32, 1));
+    assert_eq!((ws.len(), ws[0].buf, ws[0].bytes.len(), p.shot_count), (2, Buffer::Shots, 16 * stress_layout::fracture::SHOT_WORDS, 1));
     assert!(writes::shots(&l, &mut p, 16, &[shot]).is_err(), "shots need the strike geometry");
     assert!(writes::contact_rows(&mut p, 0).is_none());
     assert!(writes::contact_rows(&mut p, 9).is_some());
@@ -216,7 +216,8 @@ fn the_ingest_is_set_up_by_its_table() {
         Access::Read => 'R',
         Access::ReadWrite => 'W',
     }).collect();
-    assert_eq!(access, "URRRWRRWWWWWWWRRR");
+    // (The last: the vehicle pool, `ingest_wheels`.)
+    assert_eq!(access, "URRRWRRWWWWWWWRRRR");
     let colliders = [ColliderInfo::default(); 3];
     let specs = ingest::setup(64, 2, 10, 2049, &colliders);
     assert_eq!(specs.iter().map(|s| s.buf).collect::<Vec<_>>(), ingest::Buffer::ALL.to_vec());

@@ -36,6 +36,7 @@ use std::ffi::{c_void, CString};
 
 mod continuous;
 pub mod crash_runner;
+mod switches;
 pub mod table {
     pub struct ExplicitCudaKernel {
         /// The plan module (`engine_exec::explicit_plan::MODULES`).
@@ -198,6 +199,8 @@ pub struct CudaExplicitBeams {
     /// Frames that ran a split path ([`schedule::FrameKind::split`]): tests see the
     /// switches took effect.
     pub split_frames: u64,
+    /// The last frame's switches, kind and launch kinds (a replay's report).
+    pub last_frame: String,
     /// A frame queued since the last wait copied the status.
     status_due: bool,
     /// Events around timed frames ([`Self::enable_frame_timing`]).
@@ -270,7 +273,8 @@ impl CudaExplicitBeams {
         for vv in [false, true] {
             out.extend(plan::self_split_module_names(aero, lanes, vv).into_iter().map(|(m, _, _)| Key::Split(m)));
         }
-        if !aero {
+        // (An aero fleet on the wide passes, slide nodes alone: the same list module.)
+        if !aero || layout.wide_ok {
             out.push(Key::Split(plan::wide_list_module_name(lanes).to_string()));
         }
         // (A fleet with vehicle contact on the wide passes while its plan holds no group,
@@ -368,8 +372,12 @@ impl CudaExplicitBeams {
             t.resize(plan::TABLE_BYTES as usize, 0);
             bindings[table] = t;
         }
-        let mut g = Self::from_parts(p.header.layout.clone(), bindings)?;
+        plan::portable::pad_fleet_next(layout, &mut bindings);
+        let mut layout = layout.clone();
+        let rec = plan::coupling::pad_records(&mut layout, &mut bindings);
+        let mut g = Self::from_parts(layout, bindings)?;
         g.planner.apply(&p.header.planner);
+        plan::coupling::records_on(&mut g.planner.words, rec);
         let s = p.header.switches;
         g.group_split = s.group_split;
         g.group_split_tests = s.group_split_tests;
@@ -481,9 +489,9 @@ impl CudaExplicitBeams {
             args_dirty: true,
             group_split: false,
             group_split_tests: true,
-            self_split: false,
-            wide_list: false,
-            wide_fused: false,
+            self_split: plan::perf_bits::self_split_default(),
+            wide_list: plan::perf_bits::wide_list_default(),
+            wide_fused: plan::perf_bits::wide_fused_default(),
             vv_grid: true,
             wheels_bodies,
             device_indirect: std::env::var("RUBBLE_CUDA_HOST_INDIRECT").as_deref() != Ok("1"),
@@ -492,6 +500,7 @@ impl CudaExplicitBeams {
             launches: 0,
             bank_writes: 0,
             split_frames: 0,
+            last_frame: String::new(),
             status_due: false,
             timing_left: 0,
             events: Vec::new(),
@@ -622,6 +631,7 @@ impl CudaExplicitBeams {
         };
         let frame = schedule::frame(&mut self.planner, &sw, steps);
         self.split_frames += u64::from(frame.kind.split());
+        self.note_frame(&frame);
         // Pageable sources are staged before the call returns; stream order keeps
         // the last frame's kernels reading the old parameters.
         unsafe { result::memcpy_htod_async(self.bufs[BIND_PARAMS as usize], &frame.params, self.stream) }
@@ -819,13 +829,6 @@ impl CudaExplicitBeams {
     pub fn set_group_split_tests(&mut self, on: bool) {
         self.group_split_tests = on;
     }
-    pub fn set_self_split(&mut self, on: bool) { self.self_split = on; }
-    pub fn set_wide_list(&mut self, on: bool) {
-        self.wide_list = on;
-    }
-    pub fn set_wide_fused(&mut self, on: bool) {
-        self.wide_fused = on;
-    }
     /// A fleet with surface contact on the fast schedules, the surface pass as its own
     /// pipelines (`FramePlanner::set_surface_fast`; on by default,
     /// `schedule::surface_fast_default`): the same results bit for bit.
@@ -930,9 +933,7 @@ impl CudaExplicitBeams {
     /// `COUPLING_FOLD_OFF`, `COUPLING_HEADER_BITS`), as the WebGPU host writes it.
     pub fn set_coupling_header(&mut self, on: bool, bits: u32) -> Result<(), ExecError> {
         assert!(self.layout.coupling.is_some(), "explicit beams: built without coupling room");
-        if on {
-            self.set_wide(false);
-        }
+        self.planner.set_coupling(on);
         let word = u32::from(on) | if on { bits } else { 0 };
         self.upload(plan::BIND_MISC, self.layout.coupling_on_offset(), bytemuck::bytes_of(&word))
     }
@@ -952,13 +953,11 @@ impl CudaExplicitBeams {
         self.layout.coupling
     }
 
-    /// Turn the rigid coupling on or off from the next frame (frames then run per
-    /// vehicle: the wide passes do not run it).
+    /// Turn the rigid coupling on or off from the next frame (the frame kind is the
+    /// planner's, `FramePlanner::set_coupling`: the wide passes run the coupling too).
     pub fn set_coupling_on(&mut self, on: bool) -> Result<(), ExecError> {
         assert!(self.layout.coupling.is_some(), "explicit beams: built without coupling room");
-        if on {
-            self.set_wide(false);
-        }
+        self.planner.set_coupling(on);
         self.upload(plan::BIND_MISC, self.layout.coupling_on_offset(), bytemuck::bytes_of(&(on as u32)))
     }
 

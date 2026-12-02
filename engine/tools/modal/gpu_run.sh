@@ -37,6 +37,9 @@
 #   --no-shader-cache    compile every pipeline cold (the shared NVIDIA shader cache
 #                        is neither read nor written)
 #   --data PATH          an extra repo-relative file or directory to ship (small)
+#   --asset PATH         a large repo-relative file (a baked GLB) the archive does not
+#                        carry: kept on Modal by SHA-256 (volume rubble-gpu-run-assets),
+#                        uploaded only when it changed, linked at /repo/PATH (repeatable)
 #   --sedan DIR          the generated sedan's JBeam export (default
 #                        engine/out/gen/sedan_new (the generated sedan from the current code, AGENTS.md));
 #                        shipped when an argument says @sedan, which becomes its
@@ -64,6 +67,9 @@
 #                        A/B (--base/--head) builds local. --remote-build = --build modal
 #   --build-only         build and pack, do not call Modal
 #   --keep               keep the run directory (engine/target/gpu-run/<id>)
+#   PROFILE=1            (--matrix-cuda) profile mode: after the timed A/B, each row under
+#                        Nsight in a container of its own, files to <repo>/out/modal-profile/
+#                        TAG/ (PROFILE_TAG, PROFILE_SIDE=off, PROFILE_BUILD=base; README)
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../../.." && pwd)"
@@ -71,7 +77,7 @@ repo="$(cd "$here/../../.." && pwd)"
 gpu=T4 cpus="" mem="" pack="" allow_cold=0 warm=1 cap=600 queue=300 monitor=30 shader_cache=1 repeat=1 timing=0 build_only=0 keep=0
 fanout=""
 sedan="$repo/engine/out/gen/sedan_new"
-envs=() variants=() data=() pack_opts=()
+envs=() variants=() data=() pack_opts=() assets=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --gpu) gpu="$2"; shift 2 ;;
@@ -89,6 +95,7 @@ while [ $# -gt 0 ]; do
     --timing) timing=1; shift ;;
     --no-shader-cache) shader_cache=0; shift ;;
     --data) data+=(--data "$2"); shift 2 ;;
+    --asset) assets+=("$2"); shift 2 ;;
     --sedan) sedan="$2"; shift 2 ;;
     --build-only) build_only=1; shift ;;
     --keep) keep=1; shift ;;
@@ -101,7 +108,7 @@ while [ $# -gt 0 ]; do
     --base) base_ref="$2"; shift 2 ;;
     --head) head_ref="$2"; shift 2 ;;
     --) shift; break ;;
-    -h|--help) sed -n '2,66p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,69p' "$0"; exit 0 ;;
     *) echo "gpu_run: unknown option $1 (the cargo selection goes after --)" >&2; exit 2 ;;
   esac
 done
@@ -157,7 +164,7 @@ if [ "$fanout" = matrix ]; then
   data+=(--data engine/tools/scenario-matrix)
   if [ -n "${CAR:-}" ]; then sedan="$CAR"; fi
   envs+=("CAR=@sedan")
-  for k in FRAMES ROUNDS RETRIES THRESHOLD NOISE_MS WARM_MS PROFILE_SPLIT PROCS ALLOW_DIFF COUNTERS COUNTER_METRICS COUNTER_TOP WORST; do
+  for k in FRAMES ROUNDS RETRIES THRESHOLD NOISE_MS WARM_MS PROFILE_SPLIT SHOW_HALVES AB_STEPS PROCS ALLOW_DIFF COUNTERS COUNTER_METRICS COUNTER_TOP WORST PROFILE_SIDE PROFILE_BUILD; do
     v="$(printenv "$k" || true)"
     if [ -n "$v" ]; then envs+=("$k=$v"); fi
   done
@@ -207,6 +214,22 @@ run="$repo/engine/target/gpu-run/$id"
 mkdir -p "$run"
 cleanup() { if [ "$keep" = 0 ]; then rm -rf "$run"; fi; }
 trap cleanup EXIT
+
+# --asset: each file hard-linked (else copied) into the run directory under its SHA-256,
+# for gpu_run.py to upload when the asset volume lacks it. A Git LFS pointer is refused.
+asset_specs=()
+for a in ${assets[@]+"${assets[@]}"}; do
+  f="$repo/$a"
+  [ -f "$f" ] || { echo "gpu_run: --asset $a: no such file (repo-relative)" >&2; exit 2; }
+  if head -c 64 "$f" | grep -q '^version https://git-lfs'; then
+    echo "gpu_run: --asset $a is a Git LFS pointer: git lfs pull --include '$a' first" >&2; exit 2
+  fi
+  sha="$(shasum -a 256 "$f" | cut -c1-64)"
+  size="$(wc -c < "$f" | tr -d ' ')"
+  mkdir -p "$run/assets"
+  ln "$f" "$run/assets/$sha" 2>/dev/null || cp "$f" "$run/assets/$sha"
+  asset_specs+=("$a" "$sha" "$size")
+done
 
 # `@sedan`: stage the export's JBeam text only (files.json, *.jbeam, *.pc; never the
 # .glb/.rskin) at the container path, and point the arguments there.
@@ -345,10 +368,12 @@ fi
 
 # The run's spec (JSON) for gpu_run.py.
 python3 - "$run/spec.json" "$gpu" "$cap" "$repeat" "$timing" "$monitor" "$queue" "$shader_cache" "$id" "$cpus" "$allow_cold" "$warm" "$mem" "$pack" \
-  "$fanout" "${#matrix_args[@]}" ${matrix_args[@]+"${matrix_args[@]}"} "${#matrix_rows[@]}" ${matrix_rows[@]+"${matrix_rows[@]}"} \
+  "$fanout" "${#asset_specs[@]}" ${asset_specs[@]+"${asset_specs[@]}"} "${#matrix_args[@]}" ${matrix_args[@]+"${matrix_args[@]}"} "${#matrix_rows[@]}" ${matrix_rows[@]+"${matrix_rows[@]}"} \
   "${#envs[@]}" ${envs[@]+"${envs[@]}"} ${variants[@]+"${variants[@]}"} <<'PY'
 import json, sys
 out, gpu, cap, repeat, timing, monitor, queue, shader_cache, run_id, cpus, allow_cold, warm, mem, pack, fanout, *rest = sys.argv[1:]
+nx = int(rest.pop(0)); flat, rest = rest[:nx], rest[nx:]
+assets = [{"path": flat[i], "sha": flat[i + 1], "size": int(flat[i + 2])} for i in range(0, nx, 3)]
 na = int(rest.pop(0)); matrix_args, rest = rest[:na], rest[na:]
 nr = int(rest.pop(0)); matrix_rows, rest = rest[:nr], rest[nr:]
 n = int(rest.pop(0))
@@ -379,9 +404,27 @@ for v in rest[n:]:
 json.dump({"gpu": gpu, "cap": int(cap), "repeat": int(repeat), "timing": timing == "1", "monitor": int(monitor), "queue": int(queue),
            "shader_cache": shader_cache == "1", "id": run_id, "cpus": float(cpus), "mem": float(mem), "pack": int(pack),
            "allow_cold": allow_cold == "1", "warm": warm == "1",
-           "env": env, "variants": variants,
+           "env": env, "variants": variants, "assets": assets,
            "fanout": fanout, "matrix_args": matrix_args, "matrix_rows": matrix_rows}, open(out, "w"))
 PY
+# Profile mode (PROFILE=1, the CUDA matrix): after the timed A/B, each row under Nsight
+# Systems and Nsight Compute in a container of its own (gpu_run.py _profile), the files
+# downloaded to <repo>/out/modal-profile/TAG/ (PROFILE_TAG, default the time and the switch).
+profile_tag=""
+if [ "${PROFILE:-}" = 1 ] && [ "$fanout" = matrix ] && [ -n "${matrix_cuda:-}" ] && [ "${matrix_args[0]:-}" != --make ]; then
+  what="${matrix_args[0]:-run}"; what="${what#--}"
+  profile_tag="${PROFILE_TAG:-$(date +%Y%m%d-%H%M%S)-$(printf '%s' "$what" | tr -c 'A-Za-z0-9_.-' '_')}"
+  mkdir -p "$repo/out/modal-profile"
+  python3 - "$run/spec.json" "$profile_tag" <<'PY'
+import json, sys
+spec, tag = sys.argv[1:]
+s = json.load(open(spec))
+s["nsight_tag"] = tag
+json.dump(s, open(spec, "w"))
+PY
+elif [ "${PROFILE:-}" = 1 ]; then
+  echo "gpu_run: PROFILE=1 is for the CUDA matrix (tools/scenario-matrix/run.sh --cuda ...); ignored" >&2
+fi
 if [ "${remote_build:-0}" = 1 ]; then
   # The archive is on Modal already: its key and manifest go in the spec.
   python3 - "$run/spec.json" "$run/remote.json" <<'PY'
@@ -425,6 +468,9 @@ states_mount=()
 if [ "$fanout" = matrix ]; then
   states_mount=(-v "$repo/engine/out/scenario-matrix:/run-dir/states")
 fi
+if [ -n "$profile_tag" ]; then
+  states_mount+=(-v "$repo/out/modal-profile:/run-dir/profile")
+fi
 set +e
 docker run --rm --name "$cli_name" \
   -v "$run:/run-dir" ${states_mount[@]+"${states_mount[@]}"} \
@@ -438,5 +484,9 @@ set -e
 code=$cli_code
 if [ -f "$run/exit_code" ]; then code=$(cat "$run/exit_code"); fi
 t2=$(date +%s)
+if [ -n "$profile_tag" ] && [ -d "$repo/out/modal-profile/$profile_tag" ]; then
+  # Source text for the hot lines from this tree, then the paths and the kernels tables.
+  python3 "$here/profile_query.py" finish "$repo/out/modal-profile/$profile_tag" || true
+fi
 echo "gpu_run: modal $((t2 - t1)) s, total $((t2 - t0)) s, exit $code" >&2
 exit "$code"

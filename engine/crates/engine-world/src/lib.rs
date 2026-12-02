@@ -53,9 +53,15 @@ mod math;
 mod motion;
 mod queries;
 mod pose_export;
+mod pose_order;
+mod frame_extras;
+use frame_extras::extras;
 mod readback;
 mod render_manifest;
 mod rig;
+/// Scene packs with driven vehicles as one world (the destruction page's and the lab's host).
+#[cfg(feature = "stress")]
+pub mod scenario;
 mod snapshot_import;
 mod support_loss;
 mod terrain;
@@ -123,7 +129,7 @@ pub use terrain::{
 };
 #[cfg(feature = "stress")]
 pub use threshold::ThresholdRenderBuffers;
-pub use threshold::{Projectile, StressSource};
+pub use threshold::{IslandStrike, Projectile, StressSource};
 
 pub use engine_schema::convex::{CollisionFilter as Filter, ConvexHull};
 pub use engine_schema::heightfield::{HeightField, HeightFieldError};
@@ -251,6 +257,11 @@ pub struct WorldDef {
     /// otherwise fall (and stay awake) forever. Bodies inside are never touched.
     /// `None`: no bounds.
     pub kill_bounds: Option<KillBounds>,
+    /// Raycast vehicles' wheels load threshold destructibles' chunks (W5): a wheel resting
+    /// or rolling on a chunk loads it as a contact does, with the tyre's force on the
+    /// ground (the deck carries the traffic, an overloaded one breaks). Off: a wheel's
+    /// load never reaches a chunk (the engine's contact rows do not see it).
+    pub threshold_wheel_loads: bool,
 }
 
 impl Default for WorldDef {
@@ -273,6 +284,7 @@ impl Default for WorldDef {
             sleep_archive_rows: None,
             readback_poses: true,
             kill_bounds: None,
+            threshold_wheel_loads: false,
             backpressure: Backpressure::Block,
             guidance: None,
             gpu_timing: GpuTiming::Off,
@@ -585,6 +597,8 @@ pub struct World {
     /// The terrain's counters as the last polled frame reported them.
     last_terrain_report: Option<engine_webgpu::TerrainStepReport>,
     contact_storage: ContactStorage,
+    /// `WorldDef::threshold_wheel_loads`.
+    threshold_wheel_loads: bool,
     /// Threshold destructibles (`StrengthModel::Threshold`).
     fracture: threshold::Fracture,
     blasts: blast::Blasts,
@@ -712,6 +726,7 @@ impl World {
             leaving: Vec::new(),
             last_terrain_report: None,
             contact_storage: contacts,
+            threshold_wheel_loads: def.threshold_wheel_loads,
             motion: Default::default(),
             resync: false,
             vehicles: Vec::new(),
@@ -1028,33 +1043,46 @@ impl World {
                 id.index()
             );
         }
-        self.dirty = true;
-        // What slept on it must not be left in the air: taking a support away is no touch,
-        // so nothing else would wake them.
-        let resting = self.sleepers_reaching(i);
-        for j in std::mem::take(&mut self.bodies[i].joints) {
-            self.release_joint(j);
+        self.destroy_bodies(&[id])
+    }
+
+    /// Remove user bodies (one, or a destructible's chunks), then wake the sleeping piles
+    /// that were on any of them: taking a support away is no touch, so nothing else would
+    /// wake them. Once, after all are gone: no wake for a body removed with them, none twice.
+    pub(crate) fn destroy_bodies(&mut self, ids: &[BodyId]) -> anyhow::Result<()> {
+        let (mut removed, mut everywhere) = (Vec::with_capacity(ids.len()), false);
+        for &id in ids {
+            let i = self.live_body(id)?;
+            anyhow::ensure!(self.bodies[i].owner == Owner::User, "body {} is not a user body", id.index());
+            let (reach, unbounded) = self.body_reach(i);
+            everywhere |= unbounded;
+            removed.push((self.bodies[i].last_transform.unwrap_or(self.bodies[i].origin).p(), reach));
+            self.dirty = true;
+            for j in std::mem::take(&mut self.bodies[i].joints) {
+                self.release_joint(j);
+            }
+            for s in std::mem::take(&mut self.bodies[i].shapes) {
+                self.release_shape(s);
+            }
+            let index = id.index();
+            self.fracture.body_destroyed(index);
+            self.sim.cancel_body_commands(index);
+            self.sim.clear_guide_body(index);
+            let p = graveyard(index);
+            let mut parked = BodyState::static_plane_support();
+            parked.position = p;
+            parked.initial_pos = p;
+            self.sim.write_bodies(index, &[parked]);
+            let slot = &mut self.bodies[i];
+            slot.alive = false;
+            slot.generation = slot.generation.wrapping_add(1).max(1);
+            slot.removed_at = Some(self.step);
+            self.free_bodies.push(index);
         }
-        for s in std::mem::take(&mut self.bodies[i].shapes) {
-            self.release_shape(s);
-        }
+        let resting = self.sleeping_pile(None, &removed, everywhere);
         if !resting.is_empty() {
             self.sim.push_body_commands(&resting)?;
         }
-        let index = id.index();
-        self.fracture.body_destroyed(index);
-        self.sim.cancel_body_commands(index);
-        self.sim.clear_guide_body(index);
-        let p = graveyard(index);
-        let mut parked = BodyState::static_plane_support();
-        parked.position = p;
-        parked.initial_pos = p;
-        self.sim.write_bodies(index, &[parked]);
-        let slot = &mut self.bodies[i];
-        slot.alive = false;
-        slot.generation = slot.generation.wrapping_add(1).max(1);
-        slot.removed_at = Some(self.step);
-        self.free_bodies.push(index);
         Ok(())
     }
 
@@ -1112,6 +1140,38 @@ impl World {
     /// Whether the body was awake as of the last polled frame.
     pub fn body_is_awake(&self, id: BodyId) -> anyhow::Result<bool> {
         Ok(!self.bodies[self.live_body(id)?].last_asleep)
+    }
+
+    /// The GPU's collider records of a body, whoever made them (its shapes, a
+    /// vehicle's parts and wheels' rims): each one's shape and its pose in the body
+    /// frame (`Collider::params`: sphere radius; capsule radius, half length; box half
+    /// extents). For drawing what is simulated.
+    pub fn body_colliders(
+        &self,
+        id: BodyId,
+    ) -> anyhow::Result<Vec<(engine_schema::ShapeType, Transform, [f32; 4])>> {
+        use engine_schema::ShapeType;
+        let b = self.live_body(id)? as u32;
+        let frame = self.bodies[b as usize].frame();
+        let mut out = Vec::new();
+        for c in 0..self.sim.collider_count() {
+            let col = self.sim.collider(c);
+            if col.body != b || self.free_colliders.iter().any(|f| f.0 == c) {
+                continue;
+            }
+            let shape = match col.shape {
+                0 => ShapeType::Sphere,
+                1 => ShapeType::Capsule,
+                2 => ShapeType::Box,
+                3 => ShapeType::ConvexHull,
+                _ => ShapeType::Plane,
+            };
+            // The record is posed in the body's solver frame.
+            let p = frame.center + frame.axes * glam::Vec3::from(col.local_pos);
+            let q = frame.axes * glam::Quat::from_array(col.local_rot);
+            out.push((shape, Transform::new(p.to_array(), q.to_array()), col.params));
+        }
+        Ok(out)
     }
 
     /// Centre of mass in the body frame.
@@ -1543,15 +1603,6 @@ impl World {
             })
             .fold(0.0, f32::max);
         (reach, unbounded)
-    }
-
-    /// Wake commands for the sleeping pile on body `i` (as of the last polled frame): what
-    /// rests on it, when it is taken away ([`Self::sleeping_pile`]).
-    fn sleepers_reaching(&self, i: usize) -> Vec<GpuCommand> {
-        let b = &self.bodies[i];
-        let (reach, unbounded) = self.body_reach(i);
-        let centre = b.last_transform.unwrap_or(b.origin).p();
-        self.sleeping_pile(Some(i), &[(centre, reach)], unbounded)
     }
 
     /// Wake commands for the sleeping piles on the `removed` volumes (centre, bounding
@@ -2660,7 +2711,9 @@ impl World {
     /// latest transforms, earliest previous transforms, all events in order.
     /// Never blocks.
     pub fn poll_coalesced(&mut self) -> anyhow::Result<CoalescedFrame> {
-        Ok(coalesce(self.poll()?))
+        let frames = self.poll()?;
+        let _s = engine_webgpu::host_profile::span("world.poll.coalesce");
+        Ok(coalesce(frames))
     }
 
     /// Wait for every step taken so far and return their frames.
@@ -2742,7 +2795,11 @@ impl World {
                     let timing = std::env::var("RUBBLE_WORLD_TIMING")
                         .is_ok()
                         .then(web_time::Instant::now);
-                    if !self.readback.ready(self.sim.device(), slot, wait)? {
+                    let ready = {
+                        let _s = engine_webgpu::host_profile::span("world.poll.ready");
+                        self.readback.ready(self.sim.device(), slot, wait)?
+                    };
+                    if !ready {
                         break;
                     }
                     if let Some(t) = timing {
@@ -2753,8 +2810,14 @@ impl World {
                     }
                     self.readback.pending.pop_front();
                     let timing = timing.map(|_| web_time::Instant::now());
-                    let raw = self.readback.take(slot);
-                    frames.push(self.frame(step, raw)?);
+                    let raw = {
+                        let _s = engine_webgpu::host_profile::span("world.poll.take");
+                        self.readback.take(slot)
+                    };
+                    {
+                        let _s = engine_webgpu::host_profile::span("world.poll.frame");
+                        frames.push(self.frame(step, raw)?);
+                    }
                     if let Some(t) = timing {
                         eprintln!(
                             "world frame {step}: build {:.2} ms",
@@ -2764,6 +2827,7 @@ impl World {
                 }
             }
         }
+        let _tail = engine_webgpu::host_profile::span("world.poll.tail");
         for f in &mut frames {
             f.terrain_bakes = self.terrain_take_bakes(f.step);
         }
@@ -2801,6 +2865,7 @@ impl World {
     }
 
     fn frame(&mut self, step: u64, raw: readback::Readback<Extra>) -> anyhow::Result<Frame> {
+        let _pre_span = engine_webgpu::host_profile::span("world.poll.frame.events");
         let c = raw.counters;
         let stale = step < self.restored_at;
         // Counters describe the world as it is now when they are the newest
@@ -2816,10 +2881,12 @@ impl World {
         } else {
             anyhow::ensure!(
                 c.overflow_flags == 0,
-                "step {step}: capacity overflow (flags {:#x}); raise the WorldCapacity",
-                c.overflow_flags
+                "step {step}: capacity overflow (flags {:#x}){}",
+                c.overflow_flags,
+                overflow_advice(c.overflow_flags)
             );
             self.sim.set_plan_hints(c.contact_count, c.color_count);
+            self.sim.set_plan_manifolds(c.manifold_count);
         }
         if let Some((contacts, colors)) = self.fracture.fixed_plan {
             self.sim.set_plan_hints(contacts, colors);
@@ -2899,6 +2966,8 @@ impl World {
             }
         }
         let destruction = self.connection_events(destruction);
+        drop(_pre_span);
+        let _records_span = engine_webgpu::host_profile::span("world.poll.frame.records");
         let resync = raw
             .extras
             .iter()
@@ -2918,17 +2987,9 @@ impl World {
         // (most bodies moved) is placed by slot instead of sorted; records past
         // the world's slots are skipped below either way.
         let body_slots = self.bodies.len();
-        if records.len() >= 1024 && records.len() * 4 >= body_slots {
-            let mut placed: Vec<Option<engine_webgpu::PoseRecord>> = vec![None; body_slots];
-            for r in records.drain(..) {
-                if let Some(p) = placed.get_mut(r.body() as usize) {
-                    *p = Some(r);
-                }
-            }
-            records.extend(placed.into_iter().flatten());
-        } else {
-            records.sort_unstable_by_key(|r| r.body());
-        }
+        pose_order::order_records(&mut records, body_slots);
+        drop(_records_span);
+        let _moves_span = engine_webgpu::host_profile::span("world.poll.frame.moves");
         let mut moves = Vec::with_capacity(records.len() + adopted.len());
         for r in &records {
             let i = r.body() as usize;
@@ -3006,6 +3067,8 @@ impl World {
                 user_data: slot.user_data,
             });
         }
+        drop(_moves_span);
+        let _extras_span = engine_webgpu::host_profile::span("world.poll.frame.extras");
         let mut vehicles = Vec::new();
         let mut soft = Vec::new();
         let mut skins: Vec<SkinOutput> = Vec::new();
@@ -3663,75 +3726,6 @@ fn xyz(bytes: &[u8]) -> Vec<[f32; 3]> {
         .collect()
 }
 
-/// The extra copies a step's readback carries.
-fn extras<'a>(
-    sim: &'a WgpuSim,
-    resync: bool,
-    vehicles: &[VehicleHandle],
-    soft: &[SoftHandle],
-    skins: &'a [(SoftHandle, engine_webgpu::SoftSkinner)],
-) -> Vec<readback::Extra<'a, Extra>> {
-    let mut out = Vec::new();
-
-    let pose = engine_webgpu::POSE_RECORD_BYTES;
-    if resync {
-        out.push(readback::Extra {
-            kind: Extra::Resync,
-            buffer: sim.pose_buffer(),
-            offset: 0,
-            size: u64::from(sim.body_count()) * pose,
-        });
-    }
-    for &v in vehicles {
-        let [(vs, vn), (ws, wn)] = sim.vehicle_state_slots(v);
-        let pool = sim.vehicle_pool_buffer();
-        out.push(readback::Extra {
-            kind: Extra::VehicleRecord(v),
-            buffer: pool,
-            offset: u64::from(vs) * 16,
-            size: u64::from(vn) * 16,
-        });
-        out.push(readback::Extra {
-            kind: Extra::VehicleWheels(v),
-            buffer: pool,
-            offset: u64::from(ws) * 16,
-            size: u64::from(wn) * 16,
-        });
-    }
-    for &h in soft {
-        let e = &sim.soft_host().entries[h.0 as usize];
-        out.push(readback::Extra {
-            kind: Extra::SoftNodes(h),
-            buffer: sim.pose_buffer(),
-            offset: u64::from(e.first_body) * pose,
-            size: u64::from(e.particles) * pose,
-        });
-    }
-    for (k, (_, skin)) in skins.iter().enumerate() {
-        let size = u64::from(skin.vertex_count()) * 16;
-        let id = SkinId(k as u32);
-        out.push(readback::Extra {
-            kind: Extra::SkinPositions(id),
-            buffer: &skin.positions,
-            offset: 0,
-            size,
-        });
-        out.push(readback::Extra {
-            kind: Extra::SkinNormals(id),
-            buffer: &skin.normals,
-            offset: 0,
-            size,
-        });
-        out.push(readback::Extra {
-            kind: Extra::SkinFaces(id),
-            buffer: &skin.faces,
-            offset: 0,
-            size: u64::from(skin.triangle_count()) * 16,
-        });
-    }
-    out
-}
-
 fn engine_ray(r: &RayInput) -> engine_vehicle::Ray {
     let t = Vec3::from(r.translation);
     engine_vehicle::Ray {
@@ -3763,6 +3757,17 @@ fn height_field_mesh(field: &HeightField, transform: Transform) -> ShapeMesh {
     ShapeMesh {
         vertices,
         triangles,
+    }
+}
+
+/// What to do about an overflow flag word. The warm-start hash has no capacity field of
+/// its own: its table is sized from the contact capacity and the bodies.
+fn overflow_advice(flags: u32) -> &'static str {
+    if flags & engine_schema::OVERFLOW_WARM_HASH != 0 {
+        "; the warm-start hash is full (OVERFLOW_WARM_HASH): more live contact manifolds than \
+         its table holds, which WorldCapacity::max_contacts (and max_bodies) bound; raise max_contacts"
+    } else {
+        "; raise the WorldCapacity"
     }
 }
 

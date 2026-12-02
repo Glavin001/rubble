@@ -466,13 +466,12 @@ impl MetalExplicitBeams {
         self.layout.coupling
     }
 
-    /// Turn the rigid coupling on or off from the next frame (frames then run per
-    /// vehicle: the wide passes do not run it). Waits for the frames in flight.
+    /// Turn the rigid coupling on or off from the next frame (the frame kind is the
+    /// planner's, `FramePlanner::set_coupling`: the wide passes run the coupling too).
+    /// Waits for the frames in flight.
     pub fn set_coupling_on(&mut self, on: bool) {
         assert!(self.layout.coupling.is_some(), "explicit beams: built without coupling room");
-        if on {
-            self.set_wide(false);
-        }
+        self.planner.set_coupling(on);
         self.wait();
         write(&self.bufs[plan::BIND_MISC as usize], self.layout.coupling_on_offset(), bytemuck::bytes_of(&(on as u32)));
     }

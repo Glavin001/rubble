@@ -493,7 +493,7 @@ fn buffers(t: &FractureTables, room: Capacity, layout: &Layout, params: &Fractur
     let geometry_records = if t.geometry.is_empty() && used_n > 0 { 0 } else { 3 * n as u64 };
     let g: Vec<[f32; 4]> = t.geometry.iter().flatten().copied().collect();
     out.push(storage_sized(Buffer::Geometry, "fracture strike geometry", 16 * geometry_records, bytes(&g)));
-    out.push(storage_sized(Buffer::Shots, "fracture strike shots", 32 * MAX_SHOTS as u64, Vec::new()));
+    out.push(storage_sized(Buffer::Shots, "fracture strike shots", 16 * fr::SHOT_WORDS as u64 * MAX_SHOTS as u64, Vec::new()));
     // + per contact row 2 (`fracture.slang` `lp_anchor`).
     let mut lp_words = vec![[0.0f32; 4]; (layout.lp_words() + 2 * t.max_contacts) as usize];
     for (k, x) in t.lp_init.iter().enumerate() {

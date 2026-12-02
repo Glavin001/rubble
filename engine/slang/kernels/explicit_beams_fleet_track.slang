@@ -57,7 +57,81 @@ static const uint FK_W_PAIRS = 101u;
 // The kept list's allowance for two vehicles' relative motion: the build's choice, the
 // same for its boxes and for the bound that holds the list to them.
 float fkBetween() { return min(max(asfloat(gNext[fkCtl(FK_BTW)]), FK_BETWEEN), FK_BETWEEN_MOST); }
-bool fkOn() { return (gP.perfFlags & PERF_FLEET_KEEP) != 0u && gP.vvTriPairs != 0u; }
+// (One expression, no short circuit: it is inlined in many places, Chrome's compile.)
+bool fkOn() { return all(bool2((gP.perfFlags & PERF_FLEET_KEEP) != 0u, gP.vvTriPairs != 0u)); }
+
+// --- Car-against-car detection hoisted out of the substep loop (explicit_plan::PERF_FLEET_HOIST,
+// bit 26 of the word after beamOrder; engine/docs/hoisted-detection.md steps 1-2; the build's and
+// the plan's parts: explicit_beams_fleet_hoist.slang) ---
+// The kept list (fk*) built with a fixed margin M: a (triangle, contact point) pair is kept when the
+// point is within the triangle's raw corners' box grown by the base (the range, CLIP_DEPTH, the
+// largest contact offset, room for rounding) plus M. Each node's slack is a third of the smallest
+// room (distance less the base) of a pair left off the list within M more (the shell), (2M)/3 with
+// none. Each substep the members' rest (fhTrackVehicle) holds every node's motion since the build
+// relative to its group's reference motion, plus its travel over a step, to its slack; past it,
+// its vehicle is stale, and the first plan builds the stale vehicles' contact groups again before
+// that substep's tests. Sound: a pair today's walk lists has its point in the paint triangle's box
+// grown by the range and (anti-clip) the two travels and CLIP_DEPTH; since the build its distance
+// to the raw box closed by at most the point's motion and the farthest vertex's (relative to any
+// one vector, the same for both: the group's reference), so with the travels at most the point's
+// bound and twice the vertices' largest, under its room: an unlisted pair cannot pass. The check
+// is a function of the positions now and at the build alone (no clock): any frame between, on any
+// path, is held to it by the next substep's rest. Two vehicles whose references differ, or a pair
+// the build did not cover, are stale (fhPairCheck).
+static const uint FH_PAD = 0x04000000u; // the switch, PERF2_FLEET_HOIST (explicit_plan/carried.rs)
+static const uint FH_PAD_CHECK = 0x02000000u; // the invariant check (set_fleet_hoist_check)
+static const uint FH_BUILT = 2u; // fkAcc: the vehicle's list built this pass (fhDecide)
+static const uint FH_STALE = 3u; // fkAcc: the vehicle's stale mark (a node past its slack)
+static const uint FH_SUM = 11u; // fkAcc: its sampled nodes' predicted motion, fixed point (FH_FIX a metre)
+static const float FH_FIX = 1024.0;
+static const int FH_THRASH_UNIT = 32; // fhDecide's count of building passes
+static const int FH_THRASH = 115; // ... past it (about 45 % of passes building): today's front a while
+static const uint FH_TAG = 0x80000000u; // a hoisted list's signature (its second word's top bit)
+static const uint FH_GIANT = 0u; // fkAcc: the pass its throttle step last saw a giant triangle in, FH_TAG set
+static const float FH_GIANT_M = 15.9; // ... more than this across (fkWalk voids a build past 16 m)
+// (fkOn() && fkTrackInRest(), in one test: it is read in many places.)
+bool fhOn()
+{
+    uint k = PERF_FLEET_KEEP | PERF_KEEP_TRACK_REST;
+    return all(bool3((gP.beamOrderPad0 & FH_PAD) != 0u, (gP.perfFlags & k) == k, gP.vvTriPairs != 0u));
+}
+// Triangle gt of vehicle v in its throttle step (the elements' dispatch, every pass): more than
+// FH_GIANT_M across (torn and dragged across the scene), its vehicle marked for this pass, which the
+// next first plan reads (fhDecide): a stale group with it takes today's front without a build, as
+// a build would end past its room (fkWalk). A choice of path alone.
+void fhGiant(uint v, uint gt)
+{
+    uint4 tn = gStatic[gP.triBase + gt];
+    float3 p0 = gNodes[tn.x * 3u].xyz;
+    float3 p1 = gNodes[tn.y * 3u].xyz;
+    float3 p2 = gNodes[tn.z * 3u].xyz;
+    float3 ext = max(max(p0, p1), p2) - min(min(p0, p1), p2);
+    if (!all(ext <= float3(FH_GIANT_M, FH_GIANT_M, FH_GIANT_M))) gAcc[fkAcc(v, FH_GIANT)].store(int(FH_TAG | gNext[fkCtl(FK_PASS)]));
+}
+bool fhCheckOn() { return (gP.beamOrderPad0 & FH_PAD_CHECK) != 0u && gP.vvTriPairs != 0u; }
+float fhMargin()
+{
+    // (0, the default: 15 cm, measured faster than 10 on every row; 1: 5 cm; 2: 10 cm.)
+    uint m = (gP.beamOrderPad0 >> 23u) & 3u;
+    return m == 1u ? 0.05 : (m == 2u ? 0.10 : 0.15);
+}
+// The slack of a node with no pair in the shell (two margins out): the shell's width is M.
+float fhSlackMost() { return (2.0 * fhMargin()) / 3.0; }
+// gAcc after the fleet's (explicit_plan::hoist_acc_words; the first word unused): per node its
+// slack (float bits), per group 8 accumulators (0..2 the members' summed motion, 3 their sampled
+// nodes, 7 stale), the check's counters.
+uint fhBase() { return fkAccCtl(4u) + 1u; }
+uint fhSlackAt(uint n) { return fhBase() + n; }
+uint fhGroupAt(uint g, uint w) { return fhBase() + gP.totalNodes + 8u * g + w; }
+uint fhCheckAt(uint i) { return fhBase() + gP.totalNodes + 8u * gP.vehicles + i; }
+// Vehicle v holds a list this switch built (no other path's since: today's walk writes its pairs
+// over the first word, another kept build its own signature).
+bool fkTrackInRest();
+// (explicit_beams_fleet_hoist.slang, with the fleet's passes.)
+bool fhRebuilt(uint v);
+bool fhCand(uint va, uint gt, uint4 tn, float4 E, float3 tlo, float3 thi, float hb);
+void fhPairStale(uint va, uint vb, bool covered);
+bool fhListed(uint v) { return gNext[vvTriPairsAt(v)] == FK_MAGIC && (gNext[vvTriPairsAt(v) + 1u] & FH_TAG) != 0u; }
 uint fkMode() { return fkOn() ? gNext[fkCtl(FK_MODE)] : FK_OFF; }
 // FK_WAIT: the passes left on today's path (low 16 bits) and how many builds past a room
 // in a row (above): each one doubles the next wait, to FK_BACKOFF << 4 at most; a build
@@ -151,8 +225,48 @@ bool fkTrackInRest() { return (gP.perfFlags & (PERF_FLEET_KEEP | PERF_KEEP_TRACK
 // which this pass's first plan replaces after the rest) is not tracked: its plan then reuses
 // no list (fkDecide's `untracked`). Cars in a group but apart track nothing.
 bool fkTrackIdle() { return gNext[flPrefixAt(0u, gP.vehicles)] == 0u; }
+// Workgroup v of the members' rest with PERF_FLEET_HOIST (every lane; no barrier): each node's
+// motion since its list's build, less the vehicle's reference, plus its travel, against its slack
+// (past it, or not finite: the vehicle stale); the sampled nodes' predicted motion summed for the
+// group's next reference. Nothing for a vehicle without a list of the switch's (the plan builds it).
+void fhTrackVehicle(uint v, uint lane)
+{
+    if (v >= gP.vehicles || !fhListed(v)) return;
+    uint4 r0 = gStatic[v * 4u];
+    float3 shift = fkOriginShift(v);
+    float3 refm = fkReference(v);
+    bool stale = false;
+    int3 sum = int3(0, 0, 0);
+    bool sampled = false;
+    for (uint i = lane, iStop = EB_END(1050, i, r0.y, LANES); i < iStop; i += LANES)
+    {
+        uint n = r0.x + i;
+        float3 m = (gNodes[n * 3u].xyz - gBeams[fkRef(n)].xyz) + shift;
+        float3 w = gNodes[n * 3u + 1u].xyz;
+        float3 d = m - refm;
+        float e = sqrt(dot(d, d)) + sqrt(dot(w, w)) * STEP;
+        if (!(e <= asfloat(gAcc[fhSlackAt(n)].load()))) stale = true;
+        if ((n & 7u) == 0u)
+        {
+            sum += int3(clamp(m + w * STEP, float3(-8.0, -8.0, -8.0), float3(8.0, 8.0, 8.0)) * FH_FIX);
+            sampled = true;
+        }
+    }
+    if (stale) gAcc[fkAcc(v, FH_STALE)].store(1);
+    if (sampled)
+    {
+        gAcc[fkAcc(v, FH_SUM)].add(sum.x);
+        gAcc[fkAcc(v, FH_SUM + 1u)].add(sum.y);
+        gAcc[fkAcc(v, FH_SUM + 2u)].add(sum.z);
+    }
+}
 void fkTrackVehicle(uint v, uint lane)
 {
+    if (fhOn())
+    {
+        fhTrackVehicle(v, lane);
+        return;
+    }
     if (v >= gP.vehicles || gP.vvTriPairs == 0u || fkWaitLeft() > 1u || fkTrackIdle() || !flVehicleOn(v)) return;
     uint4 r0 = gStatic[v * 4u];
     // (fkTrackNode's values, each lane's maxima and sum kept in registers and put once: the

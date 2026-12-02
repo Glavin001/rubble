@@ -138,7 +138,7 @@ fn world(gpu: &Gpu, scene: &Scene, desc: &ImpactorDesc, profile: Profile, contac
         stress_ref::scene::ImpactorShape::Sphere { radius } => radius,
         _ => unreachable!(),
     };
-    let options = FractureOptions { contact: Some(contact), toi_ccd: Some(true), crush: false, strike_prediction: None };
+    let options = FractureOptions { contact: Some(contact), toi_ccd: Some(true), crush: false, strike_prediction: None, ..FractureOptions::default() };
     let mut w = ThresholdWorld::with_options(gpu, scene, radius, desc.mass, profile, options).expect("fracture world");
     w.set_strike_prediction(gpu, false).expect("no end-of-frame prediction");
     assert!(w.launch(gpu, desc));
@@ -196,6 +196,7 @@ fn until_struck(gpu: &Gpu, w: &mut ThresholdWorld, limit: usize) -> bool {
 /// GPU against the host's sweeps from rest on the same loads (f32).
 #[test]
 fn contact_strike_matches_its_host_twins() {
+    let _serial = stress_gpu::gpu::serial();
     let gpu = Gpu::new().expect("GPU");
     let scene = prepared(shot_wall(2, true), Profile::LoadPath);
     let speed = 60.0;
@@ -246,6 +247,7 @@ fn contact_strike_matches_its_host_twins() {
 /// strike whole; nothing breaks and the ball is held (rubble's contact stops it).
 #[test]
 fn every_solver_holds_a_strong_wall() {
+    let _serial = stress_gpu::gpu::serial();
     let gpu = Gpu::new().expect("GPU");
     for profile in SOLVERS {
         let wall = prepared(stronger(shot_wall(2, true), 1000.0), profile);
@@ -263,6 +265,7 @@ fn every_solver_holds_a_strong_wall() {
 /// whole, whatever breaks after.
 #[test]
 fn every_solver_lets_the_ball_through_a_wall_it_breaks_only_in_the_step() {
+    let _serial = stress_gpu::gpu::serial();
     let gpu = Gpu::new().expect("GPU");
     for profile in SOLVERS {
         let wall = prepared(shot_wall(2, true), profile);
@@ -281,6 +284,7 @@ fn every_solver_lets_the_ball_through_a_wall_it_breaks_only_in_the_step() {
 /// 1e-4 of its capacity may go either way).
 #[test]
 fn the_threshold_rule_breaks_exactly_the_bonds_its_share_condemns() {
+    let _serial = stress_gpu::gpu::serial();
     let gpu = Gpu::new().expect("GPU");
     let scene = prepared(shot_wall(2, true), Profile::Threshold);
     let mut w = world(&gpu, &scene, &ball(60.0), Profile::Threshold, true);
@@ -318,6 +322,7 @@ fn the_threshold_rule_breaks_exactly_the_bonds_its_share_condemns() {
 /// ballistic limit, below and above it.
 #[test]
 fn the_analytic_strike_judges_as_its_host_twin() {
+    let _serial = stress_gpu::gpu::serial();
     let gpu = Gpu::new().expect("GPU");
     let scene = prepared(shot_wall(2, true), Profile::ImpactLocal);
     let m = scene.material("concrete");
@@ -348,10 +353,11 @@ fn the_analytic_strike_judges_as_its_host_twin() {
 /// the whole wall. This holds in the step and in the end-of-frame prediction, with no error.
 #[test]
 fn the_analytic_thickness_crosses_a_thick_wall() {
+    let _serial = stress_gpu::gpu::serial();
     let gpu = Gpu::new().expect("GPU");
     let scene = prepared(shot_wall(40, true), Profile::ImpactLocal);
     for contact in [true, false] {
-        let options = FractureOptions { contact: Some(contact), toi_ccd: Some(true), crush: false, strike_prediction: None };
+        let options = FractureOptions { contact: Some(contact), toi_ccd: Some(true), crush: false, strike_prediction: None, ..FractureOptions::default() };
         let mut w = ThresholdWorld::with_options(&gpu, &scene, R, steel_mass(R), Profile::ImpactLocal, options).expect("fracture world");
         w.set_strike_prediction(&gpu, !contact).expect("prediction");
         assert!(w.launch(&gpu, &ball(30.0)));
@@ -376,6 +382,7 @@ fn the_analytic_thickness_crosses_a_thick_wall() {
 /// the wall within a step and rubble's narrowphase finds it already through.)
 #[test]
 fn a_flying_block_strikes_a_wall() {
+    let _serial = stress_gpu::gpu::serial();
     let gpu = Gpu::new().expect("GPU");
     let with_block = |k: f64, profile: Profile| {
         use stress_ref::builders::{auto_bonds, body, grid};
@@ -434,6 +441,7 @@ fn energy(gpu: &Gpu, w: &ThresholdWorld) -> f64 {
 /// would push the pieces apart).
 #[test]
 fn a_struck_free_wall_makes_no_energy() {
+    let _serial = stress_gpu::gpu::serial();
     let gpu = Gpu::new().expect("GPU");
     for profile in SOLVERS {
         let mut scene = shot_wall(2, false);
@@ -461,6 +469,7 @@ fn a_struck_free_wall_makes_no_energy() {
 /// course far from the hole stays at rest (wrong anchors would throw it).
 #[test]
 fn pieces_on_the_ground_stay_at_rest_after_the_split() {
+    let _serial = stress_gpu::gpu::serial();
     let gpu = Gpu::new().expect("GPU");
     for profile in [Profile::Threshold, Profile::LoadPath] {
         let mut scene = shot_wall(2, false);
@@ -493,6 +502,7 @@ fn pieces_on_the_ground_stay_at_rest_after_the_split() {
 /// wall with the in-step pass, not without it; a house a thousand times stronger holds it.
 #[test]
 fn the_lab_ball_goes_through_the_house_only_with_the_pass() {
+    let _serial = stress_gpu::gpu::serial();
     let gpu = Gpu::new().expect("GPU");
     let home = prepared(house(), Profile::LoadPath);
     let on = run(&gpu, &home, &lab_ball(&home, 18.0), 0, Profile::LoadPath, true, 90);
@@ -511,6 +521,7 @@ fn the_lab_ball_goes_through_the_house_only_with_the_pass() {
 /// stops at the 0.2 m wall at 15 m/s and goes through at 120 and 250 m/s, in both.
 #[test]
 fn agrees_with_the_explicit_reference_where_it_is_clear() {
+    let _serial = stress_gpu::gpu::serial();
     let gpu = Gpu::new().expect("GPU");
     for (speed, through) in [(15.0, false), (120.0, true), (250.0, true)] {
         let mut s = shot_wall(2, true);
@@ -535,6 +546,7 @@ fn agrees_with_the_explicit_reference_where_it_is_clear() {
 /// among them by collider, not by its candidates' order, `ccd_pick_key`), and the house.
 #[test]
 fn runs_repeat_bit_for_bit() {
+    let _serial = stress_gpu::gpu::serial();
     let gpu = Gpu::new().expect("GPU");
     for profile in SOLVERS {
         for walls in [1, 2] {

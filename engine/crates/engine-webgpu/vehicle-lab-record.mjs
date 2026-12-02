@@ -15,7 +15,8 @@
 //     (MASK: a perf flag mask, or a host switch's name: surffast, surffast_wide, vvwide;
 //     WebWorld.explicitAbSwitch; the page's query must compile its modules, e.g. surfaceFast=2.)
 //     Chrome's bit-for-bit A/B of perf flag MASK on the page's own run (the flag's
-//     `vehicle_lab --ab-switch perf=MASK` in the browser; WebWorld.explicitAb): every
+//     `vehicle_lab --ab-switch perf=MASK` in the browser; WebWorld.explicitAb; `perf2=MASK`: the second
+//     word's, WebWorld.explicitAb2): every
 //     --abEvery simulated seconds the World is held, the vehicles run --abFrames frames of
 //     --abSteps steps from the state now with the flag on, then from the same state with it
 //     off, every state word compared, the state put back and the World let go; until
@@ -91,9 +92,15 @@ const chrome = spawn(CHROME, [
   // `--enable-dawn-features=disable_robustness`: what Dawn's bounds checks cost. Never
   // for a measurement of the page.)
   ...(process.env.CHROME_FLAGS || '').split(/\s+/).filter(Boolean), 'about:blank',
-], { stdio: 'ignore' });
-const cleanup = () => { try { chrome.kill('SIGKILL'); } catch {} try { rmSync(profile, { recursive: true, force: true, maxRetries: 3 }); } catch {} };
+], { stdio: 'ignore', detached: true });
+const cleanup = () => { try { process.kill(-chrome.pid, 'SIGKILL'); } catch {} try { chrome.kill('SIGKILL'); } catch {} try { rmSync(profile, { recursive: true, force: true, maxRetries: 3 }); } catch {} };
+// The browser goes down with this process on every exit path (a normal exit, a thrown
+// error, a time cap's SIGALRM, the GPU lock's SIGTERM, Ctrl-C): it runs in a process group
+// of its own (detached) and the whole group is killed, so no headless Chrome outlives its
+// run and drives the GPU outside the lock (an orphan did, 2026-12-01). A SIGKILL to this
+// process cannot be caught: the shell wrappers kill the run's browser by its profile path.
 process.on('exit', cleanup);
+for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP', 'SIGALRM']) process.on(sig, () => { cleanup(); process.exit(128 + ({ SIGHUP: 1, SIGINT: 2, SIGALRM: 14, SIGTERM: 15 })[sig]); });
 
 let targets = [];
 for (let i = 0; i < 100 && !targets.length; i++) {
@@ -224,7 +231,8 @@ if (PROBE && AB != null) {
         const r = await evaluate(`(async () => {
           {
             const t = window.__lab.time();
-            const diff = ${isNaN(Number(sw))} ? await window.__world.explicitAbSwitch(${JSON.stringify(sw)}, ${frames}, ${steps})
+            const diff = ${sw.startsWith('perf2=')} ? await window.__world.explicitAb2(${Number(sw.slice(6)) || 0}, ${frames}, ${steps})
+              : ${isNaN(Number(sw))} ? await window.__world.explicitAbSwitch(${JSON.stringify(sw)}, ${frames}, ${steps})
               : ${Number(sw) || 0} ? await window.__world.explicitAb(${Number(sw) || 0}, ${frames}, ${steps}) : [];
             let file = null;
             if ((diff.length && ${saved === null}) || ${SAVE_ALL}) {

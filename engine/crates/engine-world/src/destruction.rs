@@ -1281,10 +1281,8 @@ impl World {
         for j in std::mem::take(&mut slot.bond_joints).into_iter().flatten() {
             self.bond_owner.remove(&j.index());
         }
-        for b in bodies.into_iter().chain(anchor) {
-            self.destroy_body(b)?;
-        }
-        Ok(())
+        let all: Vec<BodyId> = bodies.into_iter().chain(anchor).collect();
+        self.destroy_bodies(&all)
     }
 
     pub fn destructible_is_valid(&self, id: DestructibleId) -> bool {

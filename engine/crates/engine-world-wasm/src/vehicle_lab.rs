@@ -63,6 +63,12 @@ pub async fn create_vehicle_lab(spec: JsValue, progress: Option<js_sys::Function
         Some(t) => Some(crate::defs::gpu_timing(t)?),
         None => None,
     };
+    // `warmup` (default true): every kernel the lab's settings can reach is compiled before
+    // the first step (`first-load-peaks.md`); false: as before, the faster paths' modules
+    // compile in the background while the lab runs and the World's own kernels at their
+    // first dispatch. The same pipelines and results either way.
+    let warmup = spec.get("warmup").and_then(|x| x.as_bool()).unwrap_or(true);
+    let hear = crate::hear_fn(progress);
     let (info, device, queue) = crate::web_device().await?;
     // The page's schedule settings (what `RUBBLE_SURFACE_FAST` / `RUBBLE_VV_WIDE` say
     // natively) before the kernels are listed and the World is built.
@@ -77,7 +83,10 @@ pub async fn create_vehicle_lab(spec: JsValue, progress: Option<js_sys::Function
         if opts.self_split {
             engine_webgpu::ExplicitBeamsGpu::prefer_self_split(&mut specs);
         }
-        crate::warm_pipelines(&device, &specs, crate::hear_fn(progress)).await.map_err(err)?;
+        if warmup {
+            engine_webgpu::ExplicitBeamsGpu::ahead_reachable(&mut specs, opts.self_split);
+        }
+        crate::warm_pipelines(&device, &specs, hear.clone()).await.map_err(err)?;
     }
     let (world, lab) = res(Lab::build_mixed(
         GpuContext::Shared {
@@ -93,6 +102,9 @@ pub async fn create_vehicle_lab(spec: JsValue, progress: Option<js_sys::Function
             }
         },
     ))?;
+    if warmup {
+        crate::warm::warm_world(&world, engine_webgpu::KernelGroups::NONE, &hear).await.map_err(err)?;
+    }
     crate::creation_check(&world).await?;
     Ok(js_sys::Array::of2(
         &JsValue::from(WebWorld::of(world)),

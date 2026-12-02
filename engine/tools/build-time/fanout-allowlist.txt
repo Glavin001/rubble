@@ -69,6 +69,8 @@ kernels/terrain_mpm_g2p.slang 130
 kernels/terrain_mpm_growth.slang 130
 kernels/terrain_mpm_sleep.slang 130
 kernels/scene_query.slang 66
+kernels/explicit_beams_slide_math.slang 64
+kernels/explicit_beams_slides.slang 64
 kernels/explicit_beams_aero.slang 62
 kernels/vehicle_step.slang 58
 kernels/vehicle_step_ground.slang 58
@@ -81,6 +83,7 @@ kernels/explicit_beams_split.slang 52
 kernels/persistent_solve.slang 44
 kernels/explicit_beams_fleet.slang 44
 kernels/explicit_beams_fleet_hitlat.slang 44
+kernels/explicit_beams_fleet_hoist.slang 44
 kernels/explicit_beams_fleet_keep.slang 44
 kernels/explicit_beams_fleet_levels.slang 44
 kernels/explicit_beams_fleet_once.slang 44
@@ -105,6 +108,7 @@ physics/character_layout.slang 8
 kernels/terrain_watch.slang 6
 kernels/convex_persistent.slang 4
 kernels/explicit_beams_vvwide.slang 3
+kernels/explicit_beams_slides_only.slang 2
 kernels/pose_pack.slang 2
 kernels/vehicle_step_persistent.slang 2
 kernels/abi_probe.slang 1

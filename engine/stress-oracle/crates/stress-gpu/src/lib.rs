@@ -183,6 +183,7 @@ pub mod shaders {
             ("ingest_copy_awake", (64, 1, 1)),
             ("ingest_rows", (64, 1, 1)),
             ("ingest_rows_persistent", (64, 1, 1)),
+            ("ingest_wheels", (64, 1, 1)),
             ("ingest_clear", (64, 1, 1)),
             ("ingest_count", (64, 1, 1)),
             ("ingest_scan", (1024, 1, 1)),

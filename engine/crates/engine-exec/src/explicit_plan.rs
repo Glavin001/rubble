@@ -35,10 +35,16 @@ mod loop_cap;
 pub use loop_cap::{explicit_loop_cap_hit, EXPLICIT_LOOP_CAP, EXPLICIT_LOOP_CAP_TAG};
 mod surface_fast;
 mod edge;
+mod keep_pile;
+pub use keep_pile::{fleet_pile_words, hoist_acc_words, pad_hoist_acc};
 mod contact_error;
 pub mod solo_singletons;
+mod carried;
+pub use carried::{carried2_in, carried2_out, carried_in, carried_out, CARRIED2_WORD, CARRIED_FLAGS, CARRIED_WORD, PERF2_ALL, PERF2_FLEET_HOIST, PERF2_FLEET_KEEP_PILE, PERF_OFFSETS_BY_TRI};
 pub use contact_error::contact_error;
 pub use edge::{PERF_FLEET_FAMILY, PERF_LEVELS_ONCE_OFFSETS};
+pub mod perf_bits;
+pub use perf_bits::perf_flags2_default;
 pub mod vv_wide;
 
 use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitKind, StaticShape};
@@ -206,7 +212,7 @@ pub const PARAM_LEVEL_COPIES: u32 = 4 * FLEET_LEVEL_MAX as u32 + 3;
 /// second ablation mask, 98 [`W_PERF_FLAGS`], 99–101 vehicle contact's own scratch
 /// ([`W_VV_SCRATCH`], [`W_VV_SCRATCH_OFF`], [`W_VV_TRI_PAIRS`]), 102–104 vehicle contact's
 /// state by owner vehicle ([`W_VV_FLEET`], [`W_VV_FLEET_NEXT`], [`W_VV_FLEET_BOX`])).
-pub const PARAM_WORDS: usize = 111;
+pub const PARAM_WORDS: usize = 112;
 pub use edge::{W_EDGE, W_OFFSET, W_SELF_RANGE};
 /// gBeams float4 per skin edge of edge contact's step scratch (its ends, outward normal
 /// and flags, its faces' opposite corners).
@@ -325,6 +331,7 @@ pub const fn fleet_next_words(nv: usize, pair_cap: usize, tris: usize) -> usize 
     // fleet's counters; the kept candidates' (fleet_keep_words); then the levels across
     // the GPU's (flLvAt).
     (nv + 1) + 6 * pair_cap + 5 * (nv + 1) + 6 * nv + tris + FLEET_CTL_WORDS + fleet_keep_words(nv, tris) + fleet_level_words(nv)
+        + fleet_pile_words(nv)
 }
 /// Words of [`W_VV_FLEET_NEXT`] the levels across the GPU take ([`PERF_FLEET_LEVELS`]), at
 /// its end, after the kept candidates' (explicit_beams_fleet_levels.slang flLvAt): per
@@ -530,47 +537,9 @@ pub const PERF_SPLIT_WHEELS_AHEAD: u32 = 67108864;
 /// item before it, a chain that grew with the step's hits (the kernel's PERF_HIT_SLOT_MAP,
 /// `selfApplyLocal`). The same slots, so the same bits. vehicle-perf-first-principles.md §8.46.
 pub const PERF_HIT_SLOT_MAP: u32 = 134217728;
-/// For [`FramePlanner::set_perf_flags`]'s callers; kept as bit 30 of the word after [`W_BEAM_ORDER`] (the fleet
-/// copies' perf word has no free bit): the fleet-wide walk tests a candidate's position before it loads its records,
-/// its big triangles on threads of their own (flWalkBox; §8.56). On by default, in a browser too (Chrome's A/B: §8.64).
+/// Bit 30 of the word after [`W_BEAM_ORDER`] (`carried`): the fleet walk tests positions first (flWalkBox; §8.56, §8.64).
 pub const PERF_FLEET_WALK_BOX: u32 = 536870912;
-/// The switches a host starts with: [`PERF_HIT_FB`] (bit for bit and faster natively and
-/// in Chrome: vehicle-perf-first-principles.md §7), [`PERF_VV_STREAM`] (§8.13),
-/// [`PERF_VV_BIG_GRID`] (§8.14), [`PERF_MEMBER_LIST`] (§8.19), [`PERF_VV_BEAM_SUM`] (§8.21),
-/// [`PERF_HIT_ROLES`] and [`PERF_WIDE_GEO`] (§8.22), [`PERF_FLEET_STATE`] and
-/// [`PERF_FLEET_FRONT`] (§8.25), [`PERF_FLEET_ANY`] and [`PERF_FLEET_POST`] (§8.29),
-/// [`PERF_AHEAD_APART`], [`PERF_TYRE_AHEAD`] (§8.31), [`PERF_FLEET_HITLAT`] and
-/// [`PERF_FLEET_FUSE`] (§8.32), [`PERF_LEVELS_ONCE`] (§8.37), [`PERF_HITS_LOCAL`] (§8.33), [`PERF_WHEELS_APART`] (§8.35);
-/// [`PERF_FLEET_KEEP`] (§8.39: bit for bit natively and in Chrome, faster at the median
-/// with 8 cars, a tie at 32; on by the owner's decision, 2026-11-19); and
-/// [`PERF_HIT_SLOT_MAP`] (§8.46); [`PERF_FLEET_WALK_BOX`] (§8.56, §8.64);
-/// `RUBBLE_PERF_FLAGS=<mask>` overrides (a measurement; 0: every switch off).
-
-pub fn perf_flags_default() -> u32 {
-    std::env::var("RUBBLE_PERF_FLAGS").ok().and_then(|v| v.parse::<u32>().ok()).map(|f| f & !PERF_KEEP_TRACK_REST).unwrap_or(
-        PERF_HIT_FB
-            | PERF_VV_STREAM
-            | PERF_VV_BIG_GRID
-            | PERF_MEMBER_LIST
-            | PERF_VV_BEAM_SUM
-            | PERF_HIT_ROLES
-            | PERF_WIDE_GEO
-            | PERF_FLEET_STATE
-            | PERF_FLEET_FRONT
-            | PERF_FLEET_ANY
-            | PERF_FLEET_POST
-            | PERF_FLEET_HITLAT
-            | PERF_LEVELS_ONCE
-            | PERF_FLEET_FUSE
-            | PERF_AHEAD_APART
-            | PERF_TYRE_AHEAD
-            | PERF_HITS_LOCAL
-            | PERF_WHEELS_APART
-            | PERF_FLEET_KEEP
-            | PERF_HIT_SLOT_MAP
-            | PERF_FLEET_WALK_BOX,
-    )
-}
+pub use perf_bits::{perf_flags_default, PERF_ALL};
 /// A beam-order entry's class: one beam by beamUpdate.
 pub const BEAM_ORDER_SINGLE: u32 = 0;
 /// A two-record element (its first record j, its second j + 1, which carries forces the
@@ -898,6 +867,7 @@ pub fn state_words(
         ("misc", misc[..vv_groups * 4].to_vec()),
         // The trigger inputs: from keyBase to the contact lists (vvMembers − vehicles).
         ("keys", next[w[31] as usize..w[47] as usize - nv].to_vec()),
+        ("hoist check", keep_pile::hoist_check_words(layout, w, acc)),
     ]
 }
 const VV_SLOTS: usize = 8;
@@ -2433,7 +2403,7 @@ impl ExplicitUpload {
         // passes).
         let vv_fleet = if nv > 1 {
             let at = acc_init.len() as u32;
-            acc_init.extend(std::iter::repeat_n(0, fleet_acc_words(nv)));
+            acc_init.extend(std::iter::repeat_n(0, fleet_acc_words(nv) + keep_pile::hoist_words_if(grid != 0 && total_tris > 0, total_nodes, nv)));
             at
         } else {
             0
@@ -2501,8 +2471,7 @@ impl ExplicitUpload {
         } else {
             0
         };
-        // Vehicle contact's state by owner vehicle ([`W_VV_FLEET_NEXT`], [`W_VV_FLEET_BOX`];
-        // scratch, after every other region).
+        // Vehicle contact's state by owner vehicle ([`W_VV_FLEET_NEXT`], [`W_VV_FLEET_BOX`]).
         let vv_fleet_next = if nv > 1 {
             let at = next_len as u32;
             next_len += fleet_next_words(nv, vv_pair_cap as usize, total_tris);
@@ -2510,6 +2479,7 @@ impl ExplicitUpload {
         } else {
             0
         };
+        let cpl_rec = coupling::records_alloc(coupling.is_some(), total_nodes, &mut next_len);
         let vv_fleet_box = if nv > 1 {
             let at = beams.len() as u32;
             beams.extend(std::iter::repeat_n([0.0f32; 4], 4 * nv + total_nodes + 4 * FLEET_LEVEL_CACHE));
@@ -2740,7 +2710,7 @@ impl ExplicitUpload {
         ];
         let mut words: [u32; PARAM_WORDS] = std::array::from_fn(|i| words.get(i).copied().unwrap_or(0));
         let flags = edge::contact_flags(perf_flags_default(), any_edge, any_offset);
-        (words[W_PERF_FLAGS], words[W_BEAM_ORDER + 1]) = (flags & !PERF_FLEET_WALK_BOX, (flags & PERF_FLEET_WALK_BOX) << 1);
+        (words[W_PERF_FLAGS], words[W_BEAM_ORDER + 1]) = (flags & !CARRIED_FLAGS, carried::pad_start(flags, any_edge));
         words[W_VV_SCRATCH] = vv_scratch;
         words[W_VV_SCRATCH_OFF] = vv_scratch_off;
         words[W_VV_TRI_PAIRS] = vv_tri_pairs;
@@ -2748,7 +2718,7 @@ impl ExplicitUpload {
         words[W_VV_FLEET_NEXT] = vv_fleet_next;
         words[W_VV_FLEET_BOX] = vv_fleet_box;
         words[W_VV_ROOM] = vv_room(nv) as u32;
-        words[W_EDGE] = edge_base;
+        (words[W_EDGE], words[coupling::W_CPL_REC]) = (edge_base, cpl_rec);
         (words[W_OFFSET], words[W_SELF_RANGE], words[continuous::W_CC], words[continuous::W_CC + 1]) = (offset_base, self_range_base, cc_base, cc_counts);
         let total = [
             total_nodes as u32,
@@ -2757,14 +2727,14 @@ impl ExplicitUpload {
             total_cands,
             group_total,
         ];
-        // The wide passes do not run wings, the fuselage drag, commands or shocks2.
-        // Raycast wheels run in the vehicle workgroups only.
+        // The wide passes do not run wings, the fuselage drag, commands, shocks2, centering,
+        // triggers or parking brakes; slide nodes they do (surface_fast::slides_only).
         // (Surface contact runs in the frame modules: not in the wide passes.)
         // (RUBBLE_WIDE_FORCE=1, a measurement of time only: the wide passes for a fleet
         // with raycast wheels, whose wheels then do nothing.)
         let _force = std::env::var("RUBBLE_WIDE_FORCE").as_deref() == Ok("1");
         // (Raycast wheels and the rigid coupling run in the wide passes' aux pass.)
-        let wide_ok = nv <= WIDE_MAX_VEHICLES && !aero && !any_surface;
+        let wide_ok = nv <= WIDE_MAX_VEHICLES && (!aero || surface_fast::slides_only(vehicles)) && !any_surface;
         // Every vehicle must have run the same steps for the wide passes (one
         // step parity for the group slots).
         let same_steps = vehicles.windows(2).all(|w| w[0].steps == w[1].steps);
@@ -2955,6 +2925,10 @@ pub struct FramePlanner {
     loop_unit: u64,
     vv_wide: bool,
     vv_seen: Option<u32>,
+    /// [`ExplicitLayout::aero`] (on the wide passes: slide nodes alone, [`Self::vv_wide`]).
+    aero: bool,
+    /// [`Self::set_coupled_wide`] ([`perf_bits::coupled_wide_default`]).
+    coupled_wide: bool,
     levels_once_offsets: bool, // (PERF_LEVELS_ONCE_OFFSETS: outside the words)
     /// Continuous contact (the split path's members in two halves) and its response ([`continuous::CcMode`]).
     pub continuous: continuous::CcMode,
@@ -2986,6 +2960,8 @@ impl FramePlanner {
             loop_unit: layout.loop_unit,
             vv_wide: false,
             vv_seen: None,
+            aero: layout.aero,
+            coupled_wide: perf_bits::coupled_wide_default(),
             levels_once_offsets: perf_flags_default() & PERF_LEVELS_ONCE_OFFSETS != 0,
             continuous: Default::default(),
             solo_singletons: solo_singletons::solo_singletons_default(),
@@ -3086,6 +3062,25 @@ impl FramePlanner {
         self.wide_sleep = on;
     }
 
+    /// The host turned the rigid coupling on or off (every host's `set_coupling_on`):
+    /// the one place a coupled car's frame kind is decided. With [`Self::set_coupled_wide`]
+    /// on (the default) the wide choice stands: the wide passes run the coupling (the aux
+    /// pass and wide_nodes) with the same results as a workgroup a vehicle. Off, coupling
+    /// on sends the frames to a workgroup a vehicle (wide off), as before. Returns
+    /// [`Self::is_wide`].
+    pub fn set_coupling(&mut self, on: bool) -> bool {
+        if on && !self.coupled_wide {
+            self.set_wide(false);
+        }
+        self.is_wide()
+    }
+
+    /// Whether turning the coupling on keeps the wide passes
+    /// ([`perf_bits::coupled_wide_default`]; `RUBBLE_COUPLED_WIDE=0` off).
+    pub fn set_coupled_wide(&mut self, on: bool) {
+        self.coupled_wide = on;
+    }
+
     /// Run frames as the wide passes or one workgroup per vehicle; returns
     /// [`Self::is_wide`].
     pub fn set_wide(&mut self, on: bool) -> bool {
@@ -3110,17 +3105,17 @@ impl FramePlanner {
         self.levels_once_offsets = flags & PERF_LEVELS_ONCE_OFFSETS != 0;
         let flags = edge::contact_flags(flags, self.words[W_EDGE] != 0, self.words[W_OFFSET] != 0);
         // (PERF_KEEP_TRACK_REST is the host's to set, frame by frame.)
-        self.words[W_PERF_FLAGS] = flags & !(PERF_KEEP_TRACK_REST | PERF_FLEET_WALK_BOX);
-        self.words[W_BEAM_ORDER + 1] = (self.words[W_BEAM_ORDER + 1] & !(PERF_FLEET_WALK_BOX << 1)) | (flags & PERF_FLEET_WALK_BOX) << 1;
+        self.words[W_PERF_FLAGS] = flags & !(PERF_KEEP_TRACK_REST | CARRIED_FLAGS);
+        self.words[W_BEAM_ORDER + 1] = (self.words[W_BEAM_ORDER + 1] & !CARRIED_WORD) | carried_in(flags);
     }
 
     pub fn perf_flags(&self) -> u32 {
         let once_offsets = if self.levels_once_offsets { PERF_LEVELS_ONCE_OFFSETS } else { 0 };
-        self.words[W_PERF_FLAGS] | (self.words[W_BEAM_ORDER + 1] >> 1 & PERF_FLEET_WALK_BOX) | once_offsets
+        self.words[W_PERF_FLAGS] | carried_out(self.words[W_BEAM_ORDER + 1]) | once_offsets
     }
 
     pub fn set_ablation2(&mut self, mask: u32) {
-        self.words[W_BEAM_ORDER + 1] = mask | (self.words[W_BEAM_ORDER + 1] & PERF_FLEET_WALK_BOX << 1);
+        self.words[W_BEAM_ORDER + 1] = mask | (self.words[W_BEAM_ORDER + 1] & carried::PAD_KEPT);
     }
 
     /// The parameters for a frame of `steps` steps, from byte 0 of binding 0: copy k

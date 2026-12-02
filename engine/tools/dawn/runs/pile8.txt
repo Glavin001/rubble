@@ -1,0 +1,2 @@
+# The hoist on the 8-car pile (mountain, to 14 s), in blocks of 30 steps.
+alt30-2a-pile8 --page lab --cars 8 --at 840 --alternate '[{"perf2Off":1},{"perf2On":1}]' --alternate-block 30

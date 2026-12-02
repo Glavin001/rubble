@@ -164,6 +164,18 @@ each JSON line's `digest`, `broken_bonds`, `fragments`, `ram` and `profile` fiel
   rigid engine's `threshold frame` pipeline is invalid); 11 of 11 pass with
   `--test-threads 1`.
 - `stress-rubble/tests/contact_fracture.rs` does not compile.
+- 2026-12-01 (PR #171): fixed: the ingest builds `ingest_rows_persistent` only where the
+  device allows 9 storage buffers (a persistent-contact threshold destructible is refused by
+  name otherwise); `destroy_destructible` wakes the sleeping pile once after all its bodies
+  (no 1,427 wake commands); the two refusal tests ask for compact contacts (persistent ones
+  are accepted since `ced9ccbd2`); `contact_fracture` compiles; `contact_fracture` and
+  `fracture_models` hold `stress_gpu::gpu::serial()` (parallel test threads ran the GPU out
+  of memory: "pipeline ... is invalid").
+  `cuboid_house_breaks_and_splits_as_in_the_lab` compares the strike, not the settling: the
+  house's loose roof lands in frame 2 on the ridge beam at 97.1 % (World) and 100.6 % (lab)
+  of its bonds' 12 kN (`known-bugs.md`).
+  `CuboidOptions::seated_roof` (off by default; the lab's "Seat the roof") starts the roof on
+  its supports: ridge peak 5.7-6.7 kN, settling at 4.0 kN, nothing broken in either host.
 - Lab cells that break nothing: `impact_local` on `cuboid`; `d6` and `threshold` on
   `glass-tower`. `crush-wall × d6` overflows (`Overflow(256)`).
 - `city.html`: the War action errors from `destroyBody`.

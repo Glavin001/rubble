@@ -7593,3 +7593,35 @@ lab32 by 40-step bin, off → on (run 1): 35.1 → 30.5 at steps 320–359, 40.0
 360–399, 37.3 → 31.3 at 400–439; no bin slower in either scenario. A fast-setting gate
 compares two trajectories; judge a switch's speed bit-exact (same run) or frame-locked
 from the same state, as here.
+
+#### Default-on evidence (2026-12-01)
+
+Every check for turning `PERF_LEVELS_ONCE_OFFSETS` on by default, with the build of this
+branch (generated sedan unless named; bit-exact on unless "fast setting").
+
+| check | verdict | numbers |
+|---|---|---|
+| Rung 3: `perf-verify.sh 970457029` (the defaults and the flag) | PASS, 11 of 11 suites | explicit_loop_cap 6, explicit_beams_bitwise 12, explicit_contact_gpu 26, explicit_pair_reuse_gpu 2, explicit_beam_order_gpu 3, debris_retire_gpu 1, showcase_car_gpu 6, vv_grid_gpu 2, world explicit_vehicles 11, vehicle_lab_reset 3, vehicle_lab_piece_windows 1 |
+| Rung 3: `engine-metal` `vehicle_parity`, `explicit_parity` with the flag | PASS (4, 7) | the flag does not reach native Metal: it runs the unsplit contact path, and levels-once is a split-path module |
+| Rung 3: engine-cuda `explicit_parity` with the flag (Modal) | PASS, 5 of 5 | |
+| Rung 1.5: Mac matrix `run.sh perf=268435460`, 16 rows (the 12, clash8/32, apart8/32) | PASS, every row bit for bit, none slower | pile32 −35.4 %, side −5.2 %, headon −3.5 %, clash8 −2.7 %, clash32 −2.2 %, the rest within ±1.7 % |
+| CUDA matrix (Modal, strict floats), 20 rows incl. pile8_s, wall_s, bricks_s, pole, clash2, apart4 | PASS, every row bit for bit | pile32 −26.4 %, pile8_s −13.9 %, side −4.1 %, headon −3.2 %, clash2 −3.1 % |
+| Rung 4, native whole runs (bit-exact, `vehicle_lab`, explicit frame GPU ms a step median / p99 / max, off → on) | PASS: end states identical (0.0 mm every car) | mountain 8, 40 s: 12.48 / 19.15 / 25.31 → 12.26 / 16.84 / 18.85; derby 8, 40 s: 19.51 / 25.70 / 27.42 → 15.36 / 18.19 / 19.06; mountain 32, 20 s: 54.64 / 423.7 / 431.6 → 37.37 / 400.3 / 406.5; derby 32, 20 s: 30.93 / 49.71 / 52.48 → 23.53 / 30.93 / 32.25 |
+| Rung 4, Chrome frame-locked A/B (`--probe --locked --ab 268435460 --abUntil 40`) | queued, not yet returned (mountain 8 and 32, derby 8 and 32, to t 40) | |
+| Chrome peak gate, bit-exact both sides, two runs each (median / p99 / max) | PASS on lab32, lab20, derby8, derby32 (median and peak better in every run); lab8 open: run 1 on is +0.13–0.25 ms at the median against the two off runs (whose own spread is 0.12 ms), run 2 on invalid (every 40-step bin +6–8 ms from step 0: the GPU shared), two more pairs queued | lab32 38.41/71.82/74.10, 39.84/76.22/77.32 → 32.66/50.19/50.92, 32.78/49.35/52.19; lab20 31.58/50.49/52.15, 31.36/51.56/52.34 → 27.48/36.03/37.29, 27.63/36.78/37.43; lab8 15.71/17.22/17.62, 15.83/17.37/18.09 → 15.96/17.58/18.27, (run 2 invalid: GPU shared); derby8 20.98/25.37/25.96, 18.15/24.17/24.99 → 18.37/20.75/21.50, 16.49/19.47/20.77; derby32 29.98/37.28/39.92, 29.55/38.68/39.65 → 26.45/31.68/32.21, (run 2 queued) |
+| Fast setting within the scene's own last-bit spread (`BIT_EXACT=0 run.sh perf=268435460` against `run.sh bitexact` on the same 16 rows, largest node difference after 10 frames) | PASS within 4× (fast_arithmetic_gpu's SPREAD_FACTOR) | 12 rows 0.000 mm (bit for bit even in the fast setting); pile32 1736 mm against the spread's 1549 (1.1×), side 29.3 against 21.0 (1.4×), clash8/clash32 503.9 against 126.2 (4.0×, at the limit); broken beams 837/827 against 834/827 (pile32), equal elsewhere |
+| Cars without offsets: procedural sedan (`--car sedan`), 8 cars t 2, 3.7, 8, `fast-check perf=268435460` | PASS, bit for bit; inert | 14.00/14.00, 14.78/14.70 ms; t 2 6.65/6.83 and 6.62/6.85 (a first run's 6.09/5.02 was the warm-up) |
+| Authored sedan (`--car showcase`, with offsets): 8 cars t 2, 3.7, 8 and 32 cars t 1, 2.5, 4 | PASS, 6 of 6 bit for bit, faster | 8.72/8.76, 16.81/26.63, 15.35/20.33, 38.18/41.21, 15.97/21.00, 58.87/59.61 ms on/off |
+| Non-vehicle rows (`truss`, `barrier`) | PASS, bit for bit, within noise | Mac truss 1.576/1.549, barrier 8.025/8.051; CUDA truss 1.306/1.305, barrier 11.657/11.718 |
+
+Seen on the way, both sides alike (not this flag): 32 cars on the mountain from t ≈ 13 s run
+~385–415 ms a step (the explicit frame) with the flag off and on (worst at t 15.02 either way).
+
+Not yet flipped: the default stays off on this branch until the queued rows return (the
+Chrome frame-locked probes, lab8's two extra gate pairs, derby32's second on run, and the
+default-path suites with the flip: `explicit_beams_bitwise`, `explicit_contact_gpu`,
+`fleet_contact_gpu`, `group_split_gpu`, `levels_once_offsets_gpu`, `explicit_loop_cap`,
+world `explicit_vehicles`). The flip is one commit on `claude/levels-once-offsets-default-on`
+(the defaults gain bit 268435456; the lab's checkbox is checked; opt out with
+`RUBBLE_PERF_FLAGS` without it, or the page's `levelsOnceOffsets=0`); engine-cuda
+`explicit_parity` with the flipped default passed 5 of 5 on Modal.
