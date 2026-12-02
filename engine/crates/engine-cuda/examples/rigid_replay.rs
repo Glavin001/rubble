@@ -32,8 +32,6 @@ fn set(m: &mut StepModes, field: &str, v: &str) -> anyhow::Result<()> {
         "sparse_start" => m.sparse_start = n()?,
         "color_headroom" => m.color_headroom = Some(n()?),
         "awake_body_passes" => m.awake_body_passes = b,
-        "colour_degree_first" => m.colour_degree_first = b,
-        "colour_from_scratch" => m.colour_from_scratch = b,
         "gate_quiet_rounds" => m.gate_quiet_rounds = b,
         other => anyhow::bail!("unknown StepModes field {other}"),
     }

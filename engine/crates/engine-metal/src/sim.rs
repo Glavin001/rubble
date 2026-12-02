@@ -224,12 +224,8 @@ impl MetalSim {
             sparse_start: 32,
             color_headroom: Some(4),
             color_round_headroom: Some(2),
-            // `ENGINE_COLOUR=degree`: degree-first colouring (WgpuSim's
-            // `EngineFeatures::colour_degree_first`; a different solve order).
-            colour_degree_first: std::env::var("ENGINE_COLOUR").is_ok_and(|v| v.split(',').any(|p| p == "degree")),
             // The island gate's quiet rounds (same flags); `ENGINE_GATE=all`: every round.
             gate_quiet_rounds: std::env::var("ENGINE_GATE").as_deref() != Ok("all"),
-            colour_from_scratch: std::env::var("ENGINE_COLOUR").is_ok_and(|v| v.split(',').any(|p| p == "scratch")),
             ..StepModes::default()
         };
         let hull_records_capacity = (sizes[18] / 16) as u32;

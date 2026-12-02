@@ -19,8 +19,9 @@ warm-hash fix and the two rigid studies merged). Owner's target: one 1/60 s step
   -1 to -2.6 % on five scenes (-23 % on Sphere Pile 10k) but **fails `gables_hold`** (3 runs
   of 3). Colouring from scratch passes every hold test, but its extra Jones-Plassmann rounds
   cost more than the colours save on every big scene. Owner decision; recommendation: keep
-  the hash order. The switches stay as measurement options (`ENGINE_COLOUR`, the page's
-  *Colouring* control).
+  the hash order. Both switches were removed before the merge; the removed code is kept as a
+  patch, `engine/tools/rigid-awake-cost/colouring-switches.diff` (below), so the measurement
+  can be repeated.
 - **A, B, C and the rest of E were bounded and stopped.** A (contact rows in place): even
   skipping the reused rows' copy outright (a lossy upper bound) saves 4.4-4.8 % on the brick
   rings and 0.3 % on Box Pile; a store updated in place must still read, refresh and write
@@ -103,12 +104,17 @@ JP with fixed priorities equals greedy colouring in priority order, so the CPU r
 the GPU would give from scratch. Most of the excess is the incremental scheme's drift (14
 against 9 on the same graph), not the priority.
 
-**Built behind switches, off on every host:** `StepModes::colour_degree_first` (host word 30
-bit 12: `jpPriority` puts the body's CSR degree, capped at 255, in the top byte) and
-`colour_from_scratch` (host word 26 = 0: JP over the awake list every step, rounds on slot
-67). `ENGINE_COLOUR=degree|scratch|scratch,degree`, `WgpuSim::set_colour_*`, the World
-features `colourDegreeFirst` / `colourFromScratch`, the ring page's *Colouring* control
-(`?colouring=`, at run time).
+**Built behind switches for the measurement, then removed:** `StepModes::colour_degree_first`
+(host word 30 bit 12: `jpPriority` puts the body's CSR degree, capped at 255, in the top
+byte) and `colour_from_scratch` (host word 26 = 0: JP over the awake list every step, rounds
+on slot 67), with `ENGINE_COLOUR=degree|scratch|scratch,degree`, `WgpuSim::set_colour_*`,
+the World features `colourDegreeFirst` / `colourFromScratch` and the ring page's
+*Colouring* control (`?colouring=`). They are not on the branch as merged. To repeat the
+measurement, apply the patch on the commit that removed them (`git log -1 --format=%H --
+engine/tools/rigid-awake-cost/colouring-switches.diff`, or a later tree where it still
+applies): `git apply engine/tools/rigid-awake-cost/colouring-switches.diff`, then run
+`rigid_replay` with `--variant degree:colour_degree_first=1` /
+`--variant scratch:colour_from_scratch=1` or `ENGINE_COLOUR=..` (both from step 0).
 
 **CUDA, each variant from step 0** (T4, sleep off, the 121st step replayed 27 times from one
 input; the trajectories differ, so the contacts differ slightly; "JP" is the colouring
@@ -213,6 +219,18 @@ line; the design (`resting-contact-store.md` §2.1) stands for when the floor ma
   (`out/probe/chrome2.sh`; results land in `<repo>/out/chrome-peak/gate-*` and
   `colour-*`). The release web build with both controls is built (`build-web.sh`, kernels
   and world).
+
+## The ring page's car
+
+The ring page (`brick-ring-drive.html`) offers the generated sedan as `car=gen`
+(`__mods/sedan_new`, as the lab's `car=gen`), with a *Car schedule* control
+(`?sched=engine|lab`) and the peak gate's rows `ring-gen` and `ring-gen-sleep`. Its default
+car stays the **authored sedan** (`car=sedan`). Measured in Chrome on this branch, the ring
+as shipped (sleep on) runs at median 6.4-6.9 ms / max 7.9-8.3 ms a step with the authored
+car and 8.0-8.6 / 9.7-10.8 ms with the generated one, so making the generated sedan the
+default would make the shipped demo slower today. The owner decides that default once the
+generated car's frame has its pending speed-ups. The generated sedan on the page was checked
+in Chrome: it drives, breaks the wall, and the coupling works.
 
 ## Not run, and why
 

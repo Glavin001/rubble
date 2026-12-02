@@ -495,10 +495,6 @@ pub struct WgpuSim {
     /// The primal's headroom colours in the sparse tail's workgroup
     /// (`EngineFeatures::primal_tail`).
     primal_tail: bool,
-    /// Degree-first colouring priority (`EngineFeatures::colour_degree_first`).
-    colour_degree_first: bool,
-    /// Colouring from scratch each step (`EngineFeatures::colour_from_scratch`).
-    colour_from_scratch: bool,
     /// The island gate's quiet rounds (`EngineFeatures::gate_quiet_rounds`).
     gate_quiet_rounds: bool,
     /// The solver iterations in one workgroup while few are awake
@@ -1262,8 +1258,6 @@ impl WgpuSim {
             ccd_by_collider: features.ccd_by_collider,
             awake_body_passes: features.awake_body_passes,
             primal_tail: features.primal_tail,
-            colour_degree_first: features.colour_degree_first,
-            colour_from_scratch: features.colour_from_scratch,
             gate_quiet_rounds: features.gate_quiet_rounds,
             solve_loop: features.solve_loop,
             colliderless: std::cell::Cell::new(None),
@@ -2450,18 +2444,6 @@ impl WgpuSim {
     /// (`EngineFeatures::primal_tail`).
     pub fn set_primal_tail(&mut self, on: bool) {
         self.primal_tail = on;
-    }
-
-    /// Degree-first colouring priority (`EngineFeatures::colour_degree_first`): fewer
-    /// colours, a different solve order (results differ from the hash order's).
-    pub fn set_colour_degree_first(&mut self, on: bool) {
-        self.colour_degree_first = on;
-    }
-
-    /// Colouring from scratch each step (`EngineFeatures::colour_from_scratch`): fewer
-    /// colours, a different solve order.
-    pub fn set_colour_from_scratch(&mut self, on: bool) {
-        self.colour_from_scratch = on;
     }
 
     /// The island gate's quiet rounds (`EngineFeatures::gate_quiet_rounds`). Same results.
@@ -3694,8 +3676,6 @@ impl WgpuSim {
             ccd_by_collider: self.ccd_by_collider && !self.has_colliderless_dynamic(),
             awake_body_passes: self.awake_body_passes,
             primal_tail: self.primal_tail,
-            colour_degree_first: self.colour_degree_first,
-            colour_from_scratch: self.colour_from_scratch,
             gate_quiet_rounds: self.gate_quiet_rounds,
             solve_loop: self.solve_loop && self.solve_loop_built(),
             // Host commands that may move statics, sleepers, kinematics or colliders

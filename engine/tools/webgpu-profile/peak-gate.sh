@@ -18,7 +18,7 @@
 #   ring-sedan   brick-ring-drive.html, ring 110k + one car, sleep off. The page offers only
 #                the authored sedan (or the local-only ETK): no generated sedan there.
 #   ring-sedan-sleep  the same page with sleep on (its default): the product's ring row.
-#   ring-gen / ring-gen-sleep  the same two rows with the generated sedan (the page's default car)
+#   ring-gen / ring-gen-sleep  the same two rows with the generated sedan (the page's car=gen option)
 #   lab8-sedan   vehicle-lab mountain, 8 cars, AUTHORED sedan: the 2026-11-30 baseline row
 #   lab8-gen / lab20-gen / lab32-gen   the mountain, 8 / 20 / 32 generated sedans
 #   derby8-gen / derby32-gen           the lab's demolition derby (head-on, piled up)

@@ -820,19 +820,11 @@ impl WebWorld {
     }
 
     /// A rigid step path switch, from the next step on (the native `ENGINE_*` switches;
-    /// `docs/measurements/rigid-awake-cost.md`): `colouring` = `hash` (the default),
-    /// `degree`, `scratch` or `scratch,degree` (`EngineFeatures::colour_degree_first`,
-    /// `colour_from_scratch`: a different solve order); `gate` = `quiet` or `all`
+    /// `docs/measurements/rigid-awake-cost.md`): `gate` = `quiet` or `all`
     /// (`EngineFeatures::gate_quiet_rounds`: same results).
     #[wasm_bindgen(js_name = setRigidSwitch)]
     pub fn set_rigid_switch(&mut self, name: &str, value: &str) -> Result<(), JsValue> {
-        let has = |p: &str| value.split(',').any(|v| v == p);
         match name {
-            "colouring" => {
-                let sim = self.world.sim_mut();
-                sim.set_colour_degree_first(has("degree"));
-                sim.set_colour_from_scratch(has("scratch"));
-            }
             "gate" => self.world.sim_mut().set_gate_quiet_rounds(value == "quiet"),
             _ => return Err(err(format!("setRigidSwitch: unknown switch {name}"))),
         }

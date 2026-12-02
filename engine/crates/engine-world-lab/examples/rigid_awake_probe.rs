@@ -4,7 +4,7 @@
 //!
 //! ```bash
 //! PROBE_SCENE="Brick Ring (110k)" PROBE_SLEEP=off PROBE_AT=120 PROBE_GRAPH=1 \
-//!   PROBE_AB=off,colour_ldf engine/scripts/gpu-lock.sh --limit 300 -- \
+//!   PROBE_AB=off,all engine/scripts/gpu-lock.sh --limit 300 -- \
 //!   target/release/examples/rigid_awake_probe
 //! ```
 //!
@@ -52,16 +52,13 @@ fn world(name: &str, sleep: bool) -> anyhow::Result<World> {
 /// One A/B side: `off` keeps the world's switches; any other name sets its switch on.
 fn apply(sim: &mut engine_webgpu::WgpuSim, spec: &str, base: &engine_webgpu::EngineFeatures) {
     sim.set_primal_tail(base.primal_tail);
-    sim.set_colour_degree_first(base.colour_degree_first);
-    sim.set_colour_from_scratch(base.colour_from_scratch);
     sim.set_gate_quiet_rounds(base.gate_quiet_rounds);
     for part in spec.split('+') {
         match part {
             "off" | "" => {}
             "tail" => sim.set_primal_tail(true),
-            "degree" => sim.set_colour_degree_first(true),
-            "scratch" => sim.set_colour_from_scratch(true),
             "quiet" => sim.set_gate_quiet_rounds(true),
+            "all" => sim.set_gate_quiet_rounds(false),
             other => eprintln!("unknown A/B switch {other}; ignored"),
         }
     }

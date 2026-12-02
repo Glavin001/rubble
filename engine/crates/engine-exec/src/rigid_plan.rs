@@ -152,16 +152,6 @@ pub struct StepModes {
     /// archiveCompact): only the touch query's per-body records, for an archive that
     /// never keeps rows (cold wakes with the touch query).
     pub archive_compact: bool,
-    /// Colouring priority with the body's CSR degree first (host word 30 bit 12,
-    /// world_step_csr.slang jpPriority): Jones-Plassmann colours busy bodies first, which
-    /// gives fewer colours (fewer dependent primal dispatches). A different colouring is a
-    /// different Gauss-Seidel order, so results differ from the hash order's.
-    pub colour_degree_first: bool,
-    /// Colour every awake body from scratch each step (host word 26 = 0: Jones-Plassmann
-    /// over the awake list) instead of keeping last step's colours and repairing
-    /// conflicts. Kept colours drift to more colours over the steps (ring110k: 14 against
-    /// 9 from scratch on the same graph). A different solve order.
-    pub colour_from_scratch: bool,
     /// The sleep island gate's rounds return at once after a round that changed no flag
     /// (host word 30 bit 14, world_step_sleep.slang gateQuietRounds; each round's pass is
     /// its index from 1). Same flags: a round's only input is the flags the round before
@@ -812,10 +802,8 @@ pub fn encode_step(
     // COLOR_ROUND_LIMIT rounds); full controls dispatch exactly the 32 rounds.
     // Pass value = round index (slots 0..47 hold i).
     let rounds = color_rounds_dispatched(m, &i.last);
-    // From scratch: every awake body (slot 67); incremental: the recolour list (69).
-    let colour_slot = if m.colour_from_scratch { 67 } else { 69 };
     for round in 0..rounds {
-        e.wp("color_bodies", colour_slot, round);
+        e.wp("color_bodies", 69, round);
     }
     if rounds < COLOR_ROUND_LIMIT || m.color_round_headroom.is_some() {
         e.dp("color_bodies_tail", 64, rounds);
@@ -1505,8 +1493,7 @@ pub fn host_words(c: &WorldCapacity, m: &StepModes, i: &StepInputs, h: &HostStat
     s[23] = h.persist_list_limit;
     // CSR index region starts past the hash/id words inside gConstraintIds.
     s[24] = constraint_id_words(c);
-    // Incremental coloring: history row + compact work slot 69 (0: from scratch).
-    s[26] = u32::from(!m.colour_from_scratch);
+    s[26] = 1; // incremental coloring: history row + compact work slot 69
     s[27] = u32::from(m.local_repair);
     s[28] = u32::from(m.carry_rest);
     // Degree-aware primal lanes for convex/compound scenes (high-degree bodies).
@@ -1527,8 +1514,6 @@ pub fn host_words(c: &WorldCapacity, m: &StepModes, i: &StepInputs, h: &HostStat
     s[30] |= u32::from(archive_touch(m)) << 8;
     // Bit 9: the archive's compact layout (world_step.slang archiveCompact).
     s[30] |= u32::from(m.sleep_archive_blocks > 0 && m.archive_compact) << 9;
-    // Bit 12: degree-first colouring priority (world_step_csr.slang jpPriority).
-    s[30] |= u32::from(m.colour_degree_first) << 12;
     // Bit 14: the island gate's quiet rounds (world_step_sleep.slang gateQuietRounds).
     s[30] |= u32::from(m.gate_quiet_rounds) << 14;
     if awake_broadphase(m, i) {
