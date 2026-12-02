@@ -12,11 +12,11 @@ impl ExplicitVehicles {
     /// counts as words.
     fn replan_words(&mut self, sim: &mut engine_webgpu::WgpuSim, steps: u32, ingest: Ingest, serial: bool) -> Vec<u32> {
         self.serial_plan = serial;
-        self.write_params(sim, steps, ingest.map_or(0, |i| i.3), None);
+        self.write_params(sim, steps, ingest.map_or(0, |i| i.3), None, 0);
         self.serial_plan = false;
         let mut enc = sim.device().create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         let group = self.bind(sim, ingest);
-        self.replay(&group, &group).run(sim, &mut enc, &cw::plan_alone(&self.work_layout, false, "plan-alone"), &mut |_, _| {});
+        self.replay(&group, &group).run(sim, &mut enc, &cw::plan_alone(&self.work_layout, false, 0, "plan-alone"), &mut |_, _| {});
         sim.queue().submit([enc.finish()]);
         let l = self.layout;
         let mut out = engine_webgpu::explicit_coupling::read_words(
@@ -53,7 +53,7 @@ impl ExplicitVehicles {
         });
         let count0 = read(sim, IMPULSE_COUNT, 1)[0];
         self.serial_plan = serial;
-        self.write_params(sim, steps, ingest.map_or(0, |i| i.3), None);
+        self.write_params(sim, steps, ingest.map_or(0, |i| i.3), None, 0);
         self.serial_plan = false;
         let group = self.bind(sim, ingest);
         let mut enc = sim.device().create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
