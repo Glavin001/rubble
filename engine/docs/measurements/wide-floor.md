@@ -1,35 +1,40 @@
 # Wide car step: the list and hits floor (2 December 2026)
 
-Three lossless switches in the callers' second perf word shorten the critical chain of a
+Two lossless switches in the callers' second perf word shorten the critical chain of a
 car's substep on the wide schedule (nodes, centred beams, centred nodes, beams, list,
-walk, pairs, hits). All three give the same results bit for bit, and all three are on by
-default (`perf_flags2_default`). `RUBBLE_PERF_FLAGS2=<mask>` replaces the word. The lab page
-has a control for each.
+walk, pairs, hits). Both give the same results bit for bit, and both are on by default
+(`perf_flags2_default`). `RUBBLE_PERF_FLAGS2=<mask>` replaces the word. The lab page has a
+control for each. A third switch was measured and removed (§1).
 
 | bit | constant | pad bit | what |
 |---|---|---|---|
-| 4 (16) | `PERF2_WIDE_HITS_NONE` | 14 | a step with nothing for the hits kernel's lane-0 phase skips it (§1) |
+| 4 (16) | (`PERF2_WIDE_HITS_NONE`, removed) | 14 (free) | §1 |
 | 5 (32) | `PERF2_WIDE_RAYS_BESIDE` | 15 | wheel rays beside the drive context, not after it (§2) |
 | 6 (64) | `PERF2_WIDE_HUB_SUMS` | 16 | the next step's hub beam sums on the list dispatch (§3) |
 
 Tool: `tools/wide-floor/ab.sh ROW SWITCH` replays a matrix row's saved state natively, with
 the switch on and then off in one process, and reports bit for bit and time.
 
-## 1. No hit, no hits phase (`PERF2_WIDE_HITS_NONE`)
+## 1. No hit, no hits phase (`PERF2_WIDE_HITS_NONE`): closed, measured, removed
 
-The hits kernel's lane 0 resolves pending breaks and applies self-collision hits, then
-waits at a barrier. A vehicle's step can have no hit, no pending break, no walk to record
-and no slide nodes. Then that phase only copies the drive's word, so the kernel skips the
-phase and the barrier. The next step's tyres (`driveTyresPost`) start at once, and each
-tyre lane reads the word itself.
+On a step with no self-collision hit, no pending break, no walk to record and no slide
+nodes, the hits kernel's lane-0 phase only copies the drive's word. The switch skipped that
+phase and its barrier, and started the next step's tyres at once.
 
-Every lane computes the same answer from words that earlier dispatches wrote. Chrome's
-uniformity analysis cannot prove that. So each lane stores its answer in `gsUniformNone`,
-which the WGSL post-pass reads with `workgroupUniformLoad`. The store sits in its own
-setter function because Slang would otherwise forward it past the read. Metal and CUDA add
-no barrier.
+- **Gain:** about 2 µs a substep, only for a car with no self hit. On the Mac (own1, timed)
+  the hits pass fell from 0.77 to 0.70 ms a frame. On CUDA, drive was −2.4 % and own1
+  −1.9 to −2.1 %.
+- **Cost where the test never passes:** about +0.1 ms a frame, about 3 µs a substep. The
+  lab's mountain car resting on the ledges has self hits on every step (see "Where the
+  switches act" below). There the hits pass went from 0.99–1.03 to 1.13–1.14 ms a frame
+  with this switch alone.
+- **Cost in Chrome:** the test needs every lane to branch the same way, which Chrome's
+  uniformity analysis cannot prove. The fix read the answer through `workgroupUniformLoad`,
+  an extra barrier on every step, including the steps where the test fails.
 
-On the Mac (own1, timed), the hits pass falls from 0.77 to 0.70 ms a frame.
+It cost in the scene the Chrome gate judges and gained 2 µs elsewhere, so it was removed,
+not kept off. The kernel function, its workgroup variable and the uniformize entry are gone.
+The callers' bit 4 and pad bit 14 are free again.
 
 ## 2. Rays beside the context (`PERF2_WIDE_RAYS_BESIDE`)
 
@@ -71,6 +76,9 @@ On the Mac (own1, timed), the hits pass falls from 0.82 to 0.56 ms a frame.
 CUDA matrix (Modal T4, `run.sh --cuda SWITCH`, 36 rows). Every A/B in this table had all
 36 rows bit for bit and no row slower. The coupled and rigid rows (wall, wall_s, bricks,
 bricks_s, rocks, pole, barrier) are in the matrix.
+
+Measured while the third switch existed. The final default is 32 | 64; its own A/B is
+below.
 
 | switch (off = the rest of the default) | drive | own1 | own8 | headon | pile8 | wall | bricks | bricks_s | rocks |
 |---|---|---|---|---|---|---|---|---|---|

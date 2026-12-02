@@ -11,7 +11,7 @@
 //! | bit(s) | meaning | callers' bit |
 //! |---|---|---|
 //! | 0..13 | `EB_A2` second ablation mask (`set_ablation2`; measurement builds) | |
-//! | 14 | [`PERF2_WIDE_HITS_NONE`] | second word, bit 4 |
+//! | 14 | free (was `PERF2_WIDE_HITS_NONE`, removed: wide-floor.md §1) | |
 //! | 15 | [`PERF2_WIDE_RAYS_BESIDE`] | second word, bit 5 |
 //! | 16 | [`PERF2_WIDE_HUB_SUMS`] | second word, bit 6 |
 //! | 17..21 | free | |
@@ -50,19 +50,12 @@ pub const PERF2_FLEET_HOIST: u32 = 1;
 /// results bit for bit. `RUBBLE_FLEET_KEEP_PILE=1`, [`FramePlanner::set_fleet_keep_pile`], `--ab-switch
 /// keeppile` or `perf2=2`.
 pub const PERF2_FLEET_KEEP_PILE: u32 = 2;
-/// The callers' second word, bit 4; bit 14 of the word after the beam order. The wide passes' hits kernel
-/// (`explicit_beams_wide_hits`) on a vehicle's step with no self-collision hit, no pending beam, no walk to
-/// record and no slide nodes (words the pairs and beams dispatches wrote, read by every lane): no lane-0
-/// phase and no barrier; the next step's tyres (`driveTyresPost`) start at once on their lanes, the drive's
-/// word read by each of them in place of the workgroup copy lane 0 made. The same calls on the same words,
-/// so the same results bit for bit. engine/docs/measurements/wide-floor.md §1.
-pub const PERF2_WIDE_HITS_NONE: u32 = 16;
 /// The callers' second word, bit 5; bit 15 of the word after the beam order. In the wide passes' wheels
 /// workgroup on the list dispatch ([`super::PERF_WIDE_FUSED`], [`super::PERF_AHEAD_APART`],
 /// [`super::PERF_WHEELS_APART`]; that workgroup's chain is the list dispatch's longest), the next step's
 /// rays run on idle low lanes (wheel w on lane w) beside the full context on the wheel lanes: those lanes
-/// compute only the context's first part the rays read (the frame: `drvFrame`, which `drvCtx` starts
-/// with), and the wheel lanes go on to the bars after the barrier as before. Wheels that see bodies keep
+/// compute only the context's first part the rays read (the frame: `drvCtx` with `frameOnly`, which
+/// stops there), and the wheel lanes go on to the bars after the barrier as before. Wheels that see bodies keep
 /// their rays on the wheel lanes. The same calls on the same values: the same results bit for bit.
 /// engine/docs/measurements/wide-floor.md §2.
 pub const PERF2_WIDE_RAYS_BESIDE: u32 = 32;
@@ -79,10 +72,9 @@ pub const PERF2_WIDE_HUB_SUMS: u32 = 64;
 /// The callers' perf bits kept in the word after [`super::W_BEAM_ORDER`], and where: (bit, its place there).
 const PERF_CARRIED: [(u32, u32); 2] = [(PERF_FLEET_WALK_BOX, 1 << 30), (PERF_OFFSETS_BY_TRI, 1 << 27)];
 /// The callers' second word's bits, and where the word after the beam order holds them.
-const PERF2_CARRIED: [(u32, u32); 5] = [
+const PERF2_CARRIED: [(u32, u32); 4] = [
     (PERF2_FLEET_HOIST, 1 << 26),
     (PERF2_FLEET_KEEP_PILE, 1 << 22),
-    (PERF2_WIDE_HITS_NONE, 1 << 14),
     (PERF2_WIDE_RAYS_BESIDE, 1 << 15),
     (PERF2_WIDE_HUB_SUMS, 1 << 16),
 ];
@@ -124,8 +116,7 @@ pub const CARRIED_FLAGS: u32 = PERF_FLEET_WALK_BOX | PERF_OFFSETS_BY_TRI;
 #[doc(hidden)]
 pub const CARRIED_WORD: u32 = carried_in(CARRIED_FLAGS);
 /// Every bit of the callers' second word.
-pub const PERF2_ALL: u32 = PERF2_FLEET_HOIST | PERF2_FLEET_KEEP_PILE | PERF2_WIDE_HITS_NONE | PERF2_WIDE_RAYS_BESIDE
-    | PERF2_WIDE_HUB_SUMS;
+pub const PERF2_ALL: u32 = PERF2_FLEET_HOIST | PERF2_FLEET_KEEP_PILE | PERF2_WIDE_RAYS_BESIDE | PERF2_WIDE_HUB_SUMS;
 /// The word after the beam order's bits of the callers' second word.
 pub const CARRIED2_WORD: u32 = carried2_in(PERF2_ALL);
 /// [`PERF2_FLEET_HOIST`]'s settings in the same word, which no perf flag carries: the margin (bits 23..24)
@@ -167,7 +158,6 @@ const _: () = {
         PERF2_CARRIED[1].1,
         PERF2_CARRIED[2].1,
         PERF2_CARRIED[3].1,
-        PERF2_CARRIED[4].1,
         1 << 31,
         3 << 28,
     ];
@@ -178,7 +168,7 @@ const _: () = {
         used |= pad[j];
         j += 1;
     }
-    assert!(PERF2_FLEET_HOIST & PERF2_FLEET_KEEP_PILE == 0 && PERF2_ALL.count_ones() == 5);
+    assert!(PERF2_FLEET_HOIST & PERF2_FLEET_KEEP_PILE == 0 && PERF2_ALL.count_ones() == 4);
     assert!(carried2_out(CARRIED2_WORD) == PERF2_ALL && carried_out(CARRIED_WORD) == CARRIED_FLAGS);
 };
 

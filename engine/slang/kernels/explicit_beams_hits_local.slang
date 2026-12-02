@@ -469,40 +469,6 @@ void wideSlideNodes(uint v, uint lane, uint flags, uint groupOff, uint parity)
 }
 #endif
 
-// explicit_plan::PERF2_WIDE_HITS_NONE (bit 14 of the word after the beam order): a
-// vehicle's step with no self-collision hit, no pending beam (resolvePending's count), no
-// walk to record (the reused list's flag) and no slide nodes leaves nothing for lane 0's
-// phase or the barrier after it to do but copy the drive's word; the next step's tyres
-// (driveTyresPost, the default PERF_TYRE_AHEAD | PERF_AHEAD_APART path) then start at once,
-// each tyre lane reading that word itself. Every word read here the pairs, beams and node
-// dispatches wrote; nothing in this dispatch writes them, so every lane sees the same
-// values and takes the same branch. Any other case: false, and the kernel's path below.
-// Chrome's uniformity analysis cannot see that, so every lane stores its (equal) answer in
-// gsUniformNone and branches on the read, which the WGSL post-pass makes a
-// workgroupUniformLoad; no other code writes it, so a lane's read is never another value.
-static const uint WIDE_HITS_NONE_PAD = 16384u;
-groupshared uint gsUniformNone;
-// (Its own function: Slang would otherwise forward the stored value past the read.)
-void wideNoneSet(bool none) { gsUniformNone = none ? 1u : 0u; }
-bool wideHitsNone(uint v, uint lane)
-{
-    if ((gP.beamOrderPad0 & WIDE_HITS_NONE_PAD) == 0u) return false;
-    if ((gP.perfFlags & (PERF_TYRE_EARLY | PERF_TYRE_AHEAD | PERF_AHEAD_APART)) != (PERF_TYRE_AHEAD | PERF_AHEAD_APART))
-        return false;
-    bool none = gAcc[hitAcc(v)].load() == 0 && gAcc[hitAcc(v) + 1u].load() == 0;
-    if ((gP.perfFlags & PERF_WIDE_LIST) != 0u
-        && gAcc[gP.gridCountBase + v * GRID_BUCKETS + REUSE_WORDS + 2u].load() != 0)
-        none = false;
-#ifdef EB_SLIDES
-    if ((vehicleAt(v).flags & FLAG_SLIDES) != 0u) none = false;
-#endif
-    wideNoneSet(none);
-    if (gsUniformNone == 0u) return false;
-    if ((gP.perfFlags & PERF_WIDE_FUSED) != 0u && wideStep() + 1u < gP.steps && gMisc[driveRec()].x != 0u)
-        driveTyresPost(v, 255u - lane, vehicleStep(v) + 1u);
-    return true;
-}
-
 // After the triangles: a workgroup per vehicle resolves its deferred breaks and
 // applies its self-collision hits in order (selfApply).
 [shader("compute")]
@@ -516,8 +482,6 @@ void explicit_beams_wide_hits(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThread
     {
         if (sleepSkip(v, lane)) return ebLoopCapFlush();
     }
-    // (PERF2_WIDE_HITS_NONE: a step with nothing for the phases below.)
-    if (wideHitsNone(v, lane)) return ebLoopCapFlush();
     Vehicle x = vehicleAt(v);
     uint parity = vehicleStep(v) & 1u;
     if (lane == 0u)

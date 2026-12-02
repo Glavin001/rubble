@@ -54,8 +54,8 @@ fn launches_json(p: &LaunchProfile) -> Value {
 /// `WIDE_ACTIVITY=F` (measurement, measurements/wide-floor.md): from the state, F frames of
 /// 34 steps. Per frame the pair list's builds (a walk recorded: steps the hits unit must
 /// take), and the hits unit's words after the frame's last step (a sample of one step a
-/// frame): self-collision hits, pending beams. `PERF2_WIDE_HITS_NONE` takes a step with none
-/// of the three; `PERF2_WIDE_HUB_SUMS` sums ahead on a step with no pending beam.
+/// frame): self-collision hits, pending beams. A step with none of the three is one the removed
+/// `PERF2_WIDE_HITS_NONE` took; `PERF2_WIDE_HUB_SUMS` sums ahead on a step with no pending beam.
 fn wide_activity(x: &mut ExplicitBeamsGpu, snap: &GpuSnapshot, t: f64) {
     let Some(n) = std::env::var("WIDE_ACTIVITY").ok().and_then(|v| v.parse::<u32>().ok()) else { return };
     x.restore(snap);
