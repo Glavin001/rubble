@@ -641,28 +641,6 @@ float3 beamSum(float3 f, uint4 info, uint beamOff, uint groupOff, uint groupCoun
     if (groupCount == 0u || gGroups[groupSlot(parity, groupOff, 0u)].load() == NO_GROUP)
     {
         uint k = 0u;
-        // Eight entries' loads in flight a pass, then four: fewer round trips a node, the
-        // same additions in the same order.
-        for (uint kGuard = 0u; k + 8u <= info.z; k += 8u)
-        {
-            EB_PASS(2, kGuard);
-            float3 a = gBeams[base + k].xyz;
-            float3 b = gBeams[base + k + 1u].xyz;
-            float3 c = gBeams[base + k + 2u].xyz;
-            float3 d = gBeams[base + k + 3u].xyz;
-            float3 a2 = gBeams[base + k + 4u].xyz;
-            float3 b2 = gBeams[base + k + 5u].xyz;
-            float3 c2 = gBeams[base + k + 6u].xyz;
-            float3 d2 = gBeams[base + k + 7u].xyz;
-            f = sadd3(f, a);
-            f = sadd3(f, b);
-            f = sadd3(f, c);
-            f = sadd3(f, d);
-            f = sadd3(f, a2);
-            f = sadd3(f, b2);
-            f = sadd3(f, c2);
-            f = sadd3(f, d2);
-        }
         for (uint kGuard = 0u; k + 4u <= info.z; k += 4u)
         {
             EB_PASS(2, kGuard);
