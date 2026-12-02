@@ -373,6 +373,11 @@ impl CudaExplicitBeams {
             bindings[table] = t;
         }
         plan::portable::pad_fleet_next(layout, &mut bindings);
+        // Measurement only: the loop census's words (a census build, RUBBLE_EB_SRC =
+        // explicit_beams_census.slang; explicit_replay's RUBBLE_REPLAY_LOOP_CENSUS).
+        if std::env::var("RUBBLE_LOOP_CENSUS").is_ok_and(|v| v == "1") {
+            plan::loop_census_pad(&mut bindings[plan::BIND_ACC as usize], layout.status.cap).map_err(anyhow::Error::msg)?;
+        }
         let mut layout = layout.clone();
         let rec = plan::coupling::pad_records(&mut layout, &mut bindings);
         let mut g = Self::from_parts(layout, bindings)?;

@@ -32,7 +32,9 @@ pub mod portable;
 pub mod schedule;
 pub mod continuous;
 mod loop_cap;
-pub use loop_cap::{explicit_loop_cap_hit, EXPLICIT_LOOP_CAP, EXPLICIT_LOOP_CAP_TAG};
+pub use loop_cap::{
+    explicit_loop_cap_hit, loop_census_pad, loop_census_read, EXPLICIT_LOOP_CAP, EXPLICIT_LOOP_CAP_TAG, LOOP_CENSUS_IDS,
+};
 mod surface_fast;
 mod edge;
 mod keep_pile;

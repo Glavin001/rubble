@@ -62,6 +62,29 @@ void ebLoopCapFlush()
 // budget is far above any legitimate count, so a budgeted loop computes what an
 // uncapped one does.
 static uint ebSpent = 0u;
+// The loop census (measurement only: a census build, `explicit_beams_census.slang`, which
+// defines EB_LOOP_CENSUS; no shipped module defines it, so none of this is in them). Per
+// loop id, two words of gAcc right after the loop-cap flag: the loop's entries (an EB_END /
+// EB_END_UNIFORM loop: once per invocation that reaches it; an EB_PASS loop: none) and its
+// passes. The host appends the region when RUBBLE_LOOP_CENSUS=1 (`loop_census_pad`, only
+// where the flag is gAcc's last word) and marks it with EB_LOOP_CENSUS_MAGIC in its first
+// word; without the mark nothing is written. Counts only: no value the frame computes
+// reads them, so a census build's results are its own build's (not timed: every loop
+// entry is an atomic).
+#ifdef EB_LOOP_CENSUS
+static const uint EB_LOOP_CENSUS_IDS = 2048u;
+static const int EB_LOOP_CENSUS_MAGIC = 0x43454E53; // "CENS"
+void ebCensus(uint id, uint entries, uint passes)
+{
+    uint at = EB_LOOP_CAP_WORD + 1u;
+    if (gAcc[at].load() != EB_LOOP_CENSUS_MAGIC || id >= EB_LOOP_CENSUS_IDS) return;
+    if (entries != 0u) gAcc[at + 1u + 2u * id].add(int(entries));
+    if (passes != 0u) gAcc[at + 2u + 2u * id].add(int(passes));
+}
+#define EB_CENSUS(id, entries, passes) ebCensus(id, entries, passes)
+#else
+#define EB_CENSUS(id, entries, passes)
+#endif
 // (Branch-free, selects in place of the ifs: the same ends and counts. Every capped loop
 // inlines it (~220 copies in a frame module), and its branches cost the GPU drivers'
 // compilers ~20% of the frame's compile; engine/docs/measurements/kernel-compile-time.md.)
@@ -81,6 +104,9 @@ uint ebEnd(uint start, uint bound, uint step, uint id, bool budgeted)
     ebSpent = select(budget == 0u, ebSpent, select(over, budget, ebSpent + passes));
 #endif
     ebLoopHit = max(ebLoopHit, select(end < bound, EB_LOOP_CAP_TAG | id, 0u));
+#ifdef EB_LOOP_CENSUS
+    EB_CENSUS(id, 1u, select(end > start, (end - start - 1u) / max(step, 1u) + 1u, 0u));
+#endif
     return end;
 }
 // One pass of a counted loop from the budget (false: none left).
@@ -109,8 +135,17 @@ uint ebEndMost(uint start, uint bound, uint step, uint id, uint most)
     end = min(end, 0xFFFFFFFFu - s + 1u);
     end = select(step == 0u, min(end, start), end);
     ebLoopHit = max(ebLoopHit, select(end < bound, EB_LOOP_CAP_TAG | id, 0u));
+#ifdef EB_LOOP_CENSUS
+    EB_CENSUS(id, 1u, select(end > start, (end - start - 1u) / s + 1u, 0u));
+#endif
     return end;
 }
 #define EB_END_UNIFORM(id, start, bound, step, most) ebEndMost(start, bound, step, id, most)
+#ifdef EB_LOOP_CENSUS
+// (A census build: each pass of a pass-counted loop counted too; its entries are not seen.)
+#define EB_PASS(id, guard) EB_CENSUS(id, 0u, 1u); if (++guard > EB_LOOP_CAP || !ebSpend()) { ebLoopCapHit(id); break; }
+#define EB_PASS_UNIFORM(id, guard, most) EB_CENSUS(id, 0u, 1u); if (++guard > min(EB_LOOP_CAP, most)) { ebLoopCapHit(id); break; }
+#else
 #define EB_PASS(id, guard) if (++guard > EB_LOOP_CAP || !ebSpend()) { ebLoopCapHit(id); break; }
 #define EB_PASS_UNIFORM(id, guard, most) if (++guard > min(EB_LOOP_CAP, most)) { ebLoopCapHit(id); break; }
+#endif

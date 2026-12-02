@@ -440,7 +440,14 @@ fn explicit_kernels(
         .collect();
     let dir = out_dir.join("cuda_explicit");
     std::fs::create_dir_all(&dir)?;
-    let source = root.join("kernels/explicit_beams.slang");
+    // (`ENGINE_CUDA_EB_SRC=<file in slang/kernels>`: a measurement build's source in place
+    // of the shipped one, e.g. the loop census `explicit_beams_census.slang`; its own target
+    // directory. An ENGINE_* name, so the Modal builds pass it: remote_build.sh.)
+    println!("cargo:rerun-if-env-changed=ENGINE_CUDA_EB_SRC");
+    let source = match std::env::var("ENGINE_CUDA_EB_SRC").ok().filter(|f| !f.trim().is_empty()) {
+        Some(f) => root.join("kernels").join(f.trim()),
+        None => root.join("kernels/explicit_beams.slang"),
+    };
     // The bindings of the solver and of the split paths' files it includes (the fleet's
     // second arguments, gArgs2 at binding 11, are declared in explicit_beams_fleet.slang).
     let slots = vk_binding_slots(

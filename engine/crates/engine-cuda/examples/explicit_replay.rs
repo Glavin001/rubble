@@ -100,6 +100,9 @@ fn main() -> anyhow::Result<()> {
     if std::env::var("RUBBLE_REPLAY_SELF_CENSUS").is_ok() {
         return self_census(&mut x, &snap, &p, frames, steps);
     }
+    if std::env::var("RUBBLE_REPLAY_LOOP_CENSUS").is_ok() {
+        return loop_census(&mut x, &snap, &p, frames, steps);
+    }
     if args.iter().any(|a| a == "--run") {
         // One build, no switch (matrix.py's two-build A/B runs this binary and another,
         // process by process): the frames from the state ROUNDS times, then the end state.
@@ -553,6 +556,30 @@ fn replay_perf_masks(x: &mut CudaExplicitBeams) -> u32 {
 }
 
 /// `RUBBLE_REPLAY_SELF_CENSUS`: see the comment at its head (measurement only).
+fn loop_census(x: &mut CudaExplicitBeams, snap: &engine_cuda::CudaSnapshot, p: &Portable, frames: u32, steps: u32) -> anyhow::Result<()> {
+    // Measurement (a census build, ENGINE_CUDA_EB_SRC=explicit_beams_census.slang, with
+    // RUBBLE_LOOP_CENSUS=1: explicit_loop_cap.slang `ebCensus`): per loop id its entries
+    // and passes a frame, summed over every invocation (lanes and workgroups), over the
+    // frames from the state (the restore zeroes the counts: the snapshot holds them at 0).
+    x.restore(snap)?;
+    for _ in 0..frames {
+        x.frame(steps)?;
+    }
+    x.wait()?;
+    let acc = x.download_words(plan::BIND_ACC)?;
+    let Some(mut c) = plan::loop_census_read(&acc, p.header.layout.status.cap) else {
+        anyhow::bail!("no loop census: build with ENGINE_CUDA_EB_SRC=explicit_beams_census.slang and run with RUBBLE_LOOP_CENSUS=1");
+    };
+    c.sort_by_key(|&(id, e, n)| (std::cmp::Reverse(u64::from(e) + u64::from(n)), id));
+    let f = f64::from(frames);
+    let (te, tp) = c.iter().fold((0u64, 0u64), |(a, b), &(_, e, n)| (a + u64::from(e), b + u64::from(n)));
+    println!("   loop census, a frame of {steps} steps over {frames} frames: {} loops, entries {:.0}, passes {:.0}", c.len(), te as f64 / f, tp as f64 / f);
+    for (id, e, n) in c {
+        println!("   loop {id}: entries {:.0} passes {:.0} (passes an entry {:.2})", f64::from(e) / f, f64::from(n) / f, f64::from(n) / f64::from(e.max(1)));
+    }
+    Ok(())
+}
+
 fn self_census(x: &mut CudaExplicitBeams, snap: &engine_cuda::CudaSnapshot, p: &Portable, frames: u32, steps: u32) -> anyhow::Result<()> {
     // Measurement (docs/measurements/car-step-depth.md §8; with tools/car-step-depth's
     // census patch and RUBBLE_REPLAY_A2 holding 2^23): per vehicle over the frames, its
