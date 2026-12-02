@@ -414,86 +414,95 @@
  ],
  "summary": {
   "title": "Physics step in Chrome against the 8 ms target",
-  "verdict": "One scene now meets 8 ms: the ring with the generated sedan, worst step 7.0 and 7.4 ms over two Chrome runs with no step over. The ring as shipped (authored sedan) is on the line at 8.1 and 8.9 ms, 2 and 5 steps over of about 1,280. The lab and derby scenes are far over and cannot reach 8 ms without changing results.",
-  "measured": "Worst GPU time of one 1/60 s physics step, WebGPU in Chrome on an M3 Max, self-collision on, surface contact off (the pages' default). The two ring rows with one car are new: PR #176 at 37617ec66, measured on 2 December after the reboot, two runs each; their main numbers are from the 1 December session, so compare loosely. The other six rows are from the last valid round before the GPU stuck (PR #176 at da01f4ef6) and are owed a new round on this build. Lab and derby use the generated sedan.",
+  "verdict": "The ring now passes 8 ms in two of three Chrome runs with both test cars: the ETK K-series (7.1, 7.7, 9.6 ms worst step) and the generated sedan (7.2, 8.2, 6.9 ms). The steps that still fail are one moment: the car wedged among the bricks. The lab and derby scenes are 2 to 7 times over and cannot reach 8 ms without changing results.",
+  "measured": "Worst GPU time of one 1/60 s physics step, WebGPU in Chrome on an M3 Max, self-collision on, surface contact off (the pages' default). Ring rows with one car: PR #176 at 77b881527 on 2 December, three runs each, range shown; their main numbers are from 1 December, so compare loosely. Lab and derby rows: 2 December, two runs each where a range is shown. The authored sedan is no longer a test car (it is not stable); the ETK K-series and the generated sedan are.",
   "tiles": [
    [
-    "1 of 8",
-    "scenes at or under 8 ms in Chrome"
+    "0 of 8",
+    "scenes under 8 ms in every run; the ring passes 2 of 3"
    ],
    [
-    "7.0–7.4 ms",
-    "ring + generated sedan, worst step, 2 runs: passes"
+    "7.1–9.6 ms",
+    "ring + ETK K-series, worst step, 3 runs (was 8.8–9.8)"
    ],
    [
-    "8.1–8.9 ms",
-    "ring as shipped (authored sedan): 2–5 steps over"
+    "6.9–8.2 ms",
+    "ring + generated sedan, worst step, 3 runs"
    ],
    [
-    "19 landed · 2 waiting",
-    "on by default in the PRs · proven on CUDA, not merged yet"
+    "23 landed · 1 building",
+    "on by default in the PRs · aimed at the ring's peak"
    ]
   ],
   "rows": [
    {
-    "name": "Ring 110k + 1 authored car",
+    "name": "Ring 110k + ETK K-series",
     "main": [
-     8.4,
-     9.2
+     8.8,
+     9.8
     ],
     "now": [
-     8.05,
-     8.92
+     7.1,
+     9.6
     ],
-    "note": "2 runs, new build"
+    "note": "3 runs"
    },
    {
-    "name": "Ring 110k + 1 generated car",
+    "name": "Ring 110k + generated sedan",
     "main": [
      9.7,
      10.8
     ],
     "now": [
-     6.97,
-     7.36
+     6.9,
+     8.2
     ],
-    "note": "2 runs, new build"
+    "note": "3 runs"
    },
    {
     "name": "Ring 110k, every brick awake",
     "main": 18.6,
-    "now": 18.7,
-    "note": "older build"
+    "now": 17.3,
+    "note": "1 run, authored sedan"
    },
    {
     "name": "Lab mountain, 8 cars",
     "main": 21.2,
-    "now": 21.4,
-    "note": "older build"
+    "now": 23.4,
+    "note": "1 run"
    },
    {
     "name": "Lab mountain, 20 cars",
     "main": 51.7,
-    "now": 37.6,
-    "note": "older build"
+    "now": [
+     38.6,
+     38.8
+    ],
+    "note": "2 runs"
    },
    {
     "name": "Lab mountain, 32 cars",
     "main": 71.6,
-    "now": 49.7,
-    "note": "older build"
+    "now": [
+     51.7,
+     57.9
+    ],
+    "note": "2 runs"
    },
    {
     "name": "Derby, 8 cars",
     "main": 21.8,
-    "now": 18.2,
-    "note": "older build"
+    "now": [
+     18.0,
+     18.6
+    ],
+    "note": "2 runs"
    },
    {
     "name": "Derby, 32 cars",
     "main": 34.3,
-    "now": 31.3,
-    "note": "older build"
+    "now": 32.4,
+    "note": "1 run"
    }
   ],
   "groups": [
@@ -501,6 +510,22 @@
     "title": "Landed: on by default in the open PRs, waiting for your review",
     "status": "kept",
     "items": [
+     [
+      "Slide nodes on the wide passes (PR #176)",
+      "the ETK's two slide nodes kept it on the slow kernel. Chrome: its car phase 6.2 → 3.7 ms, worst ring step 8.8–9.8 → 7.1–9.6. CUDA 29 rows bit for bit; no build limit raised"
+     ],
+     [
+      "Ring page: generated sedan is the default car; ETK row in the gate (PR #176)",
+      "the authored sedan stays selectable"
+     ],
+     [
+      "NVIDIA profilers as one profile mode on Modal (PR #176)",
+      "PROFILE=1: timeline database, per-kernel counters, hot lines; 13 rows profiled for $2.40"
+     ],
+     [
+      "WebGPU checks on Modal, Dawn in Node (PR #176)",
+      "hoist, self split and coupled cars bit for bit in real WebGPU; in-run alternating timing"
+     ],
      [
       "Coupled cars on the faster path (PR #176)",
       "the ring's car is off the one-workgroup kernel. CUDA, 29 rows bit for bit: one car 32 → 7.8 ms, bricks with surface contact −71 %, pole −61 %. Chrome: the generated-sedan ring passes at 7.0–7.4 ms"
@@ -511,7 +536,7 @@
      ],
      [
       "Car-against-car detection hoisted out of the substep loop (PR #176)",
-      "CUDA, 29 rows bit for bit: 20-car mountain −10.5 %, derby 20 −9.4 %; its Chrome lab round is owed"
+      "CUDA −10 % on 20-car rows; neutral (±3 %) in WebGPU and in Chrome's lab rows. Stays on: lossless, helps CUDA"
      ],
      [
       "Fused aux work on by default (half of the lab's schedule) (PR #176)",
@@ -580,16 +605,12 @@
     ]
    },
    {
-    "title": "Proven on CUDA, not merged yet",
-    "status": "finishing",
+    "title": "Building: aimed at the ring's failing steps",
+    "status": "running",
     "items": [
      [
-      "Levels: slot table in place of a per-lane walk",
-      "CUDA, 29 rows bit for bit: 32-car pile −4.5 %, 20-car mountain −2.1 %; merges after a two-build compare in WebGPU on Modal"
-     ],
-     [
-      "Coupling hits applied in one pass",
-      "bricks −10.0 %, tumble −8.6 %, wall −4.4 % on CUDA, but it put 63 kernels over the duplication limit; being restructured to fit"
+      "Brick proxies: each lane gets its own candidates",
+      "at the peak every lane scans all proxies and skips most; bounded at about 0.7 ms on CUDA"
      ]
     ]
    },
@@ -606,26 +627,8 @@
       "1 car with surface contact −16 %. Its new kernel module adds 1 to 37 fan-out limit lines"
      ],
      [
-      "Ring page's default car",
-      "the generated sedan passes 8 ms on the ring; the authored sedan, the page's default, does not quite"
-     ]
-    ]
-   },
-   {
-    "title": "In progress",
-    "status": "running",
-    "items": [
-     [
-      "WebGPU checks on Modal (Dawn in Node on a T4)",
-      "Tint validation and bit-for-bit A/Bs of each new default without the Mac; shader cache filling"
-     ],
-     [
-      "NVIDIA profilers as one profile mode on Modal",
-      "timeline and per-kernel counters exported to a database and three small reports after each timed A/B"
-     ],
-     [
-      "Chrome round for the lab and derby rows on the new build",
-      "six rows above are from the older build"
+      "Coupling hits in one pass",
+      "−4.7 % on the ring's car, but needs duplication limits raised on 63 kernels (two by +4,266 statements)"
      ]
     ]
    },
@@ -633,6 +636,14 @@
     "title": "Tried and dropped: no gain, or it breaks a rule",
     "status": "closed",
     "items": [
+     [
+      "Levels slot table",
+      "bit for bit, but 0.0 % on the merged tree (its −4.5 % predates the hoist and the coupled path); reverted"
+     ],
+     [
+      "Coupling hits, restructured to fit the limits",
+      "no gain on the wide passes that coupled cars now use"
+     ],
      [
       "Overlapping independent dispatches of a substep",
       "measured with CUDA streams: 0.4–5 %. A substep is a chain of a few long dispatches, not a wide graph"
@@ -865,28 +876,6 @@
      [
       "Side impact",
       2.7
-     ]
-    ]
-   },
-   {
-    "title": "Coupling hits applied in one pass",
-    "status": "finishing",
-    "rows": [
-     [
-      "Car into 60 bricks",
-      10.0
-     ],
-     [
-      "One car tumbling",
-      8.6
-     ],
-     [
-      "Car into a wall",
-      4.4
-     ],
-     [
-      "8-car pile",
-      1.3
      ]
     ]
    }
