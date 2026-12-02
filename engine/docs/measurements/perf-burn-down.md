@@ -63,7 +63,7 @@ Status: `open`, `in progress (who)`, `done (commit, Chrome before → after)`, `
 | A1 | `split_member`: fewer or cheaper barriers | every contact row | 20–31 % of its samples on the barrier line; it is 52–60 % of 2–8 car rows | done for the barrier instruction (af4f497c8: `sync()` one barrier, 29 rows bit for bit, −0.0 to −1.0 % CUDA; Chrome not measured); the rest rejected: the samples are warps waiting on uneven phases, not barrier cost (notes) |
 | A2 | `split_group` step: the dependent-load chain | pile32, derby, lab | four adjacent lines of the step hold 90 % of its samples (long scoreboard, instruction-cache miss); 50 % of pile32 | open |
 | A3 | Split kernels below 128 registers (occupancy 50 → 75 %+) | every contact row, CUDA first | all three at 121–128 registers | open |
-| A4 | `split_tests`: its barrier and `fleet` scan | 20–32 car rows | 14–21 % of those rows; 102 launches a frame | open |
+| A4 | `split_tests`: its barrier and `fleet` scan | 20–32 car rows | 14–21 % of those rows; 102 launches a frame | `flFindAt` and `fleet_plan`'s prefix and vehicle loops rejected: bounds ≤ 1.0 % and ≤ 1.2 % (section "split_tests and fleet_plan"); the barrier and grid-offset loops open |
 | B1 | Lone car: fewer launches a frame | drive, wall, rocks, ring + car | 279 launches, 0.02–0.09 waves each, GPU idle 10–15 % | open |
 | B2 | `wide_list` and `wide_aux`: the barrier | lone car, bricks_s | 33 % and 71 % of their samples on the barrier line | rejected with A1: drive −0.0 %, bricks_s −0.2 % from halving the barriers; `wide_aux` is a few lanes' serial work with the rest idle at the barrier |
 | C1 | `surface_find`: registers, launches (11 → 7), hot loop | bricks_s, apart*, lab with surface | 24–43 % of the frame, occupancy 17 % | open |
@@ -106,6 +106,34 @@ Notes per item:
 - **D1.** Measure before building: one fixture at the ETK's peak, `cpl_plan` timed alone,
   candidates and shapes counted.
 - **E1.** Design for the stable store goes to the owner first (`docs/large-maps.md` §1c).
+
+### split_tests and fleet_plan (A4), 2026-12-02: bounded, not built
+
+Two suspects, each bounded by doing its work twice (results bit for bit, so the second
+copy's time is the most removing the work could save), two builds on CUDA (T4) against
+origin/main fd747ec69, `ENGINE_CUDA_FMAD=0`, `--env RUBBLE_REPLAY_PERF_SET=268435460`:
+
+| Bound (commit) | clash8 | clash32 | pile8 | pile32 | derby20_t5 | mountain20_t7 | apart8 |
+|---|---|---|---|---|---|---|---|
+| `flFindAt` (owner of a fleet-wide place, binary search) twice, the second search dependent on the first (44b888367, branch `claude/split-tests-find-bound-find`) | +0.1 % | +0.3 % | +0.0 % | +0.3 % | +1.0 % | +0.4 % | +0.1 % |
+| `fleet_plan`: every `flPrefix` twice (serial and lane-scan paths) and lane 0's loops over the vehicles (ids 381–385) twice, each repeat dependent on the first (abfa326ad, branch `claude/split-tests-find-bound-plan`) | +0.3 % | +0.4 % | +0.6 % | +1.2 % | −0.1 % (noise 1.4 %) | +0.8 % | +0.0 % |
+
+Every row bit for bit; every delta under the 2 % bar, so neither the direct index for
+`flFindAt` nor a lane-parallel plan was built.
+
+- `flFindAt` is not a 32-step chain: the loop stops at `hi - lo <= 1`, so it is
+  ceil(log2(vehicles)) loads (5 at 32 cars), and the lanes of a warp mostly search for the
+  same owner (broadcast loads of a small, cached row). The long-scoreboard stalls in
+  `split_tests` are elsewhere: the grid offsets' count and scatter loops
+  (`explicit_beams_fleet.slang` `flOffsets`, ids 316/318) and the member flags read in
+  `split.slang`, per the `matrix-1202` hot lines (one launch each).
+- `fleet_plan`'s prefix and vehicle loops cost at most 1.2 % (pile32). The kernel's 3–10 %
+  share is its other work and its fixed cost a launch (one workgroup, 102 launches a
+  frame: `flOwnerPlan`, `fkCheck`/`fkDecide`, barriers), not the vehicle loops. Fewer plan
+  launches (B1's direction) is the lever there; it was not bounded here.
+- Limit of the method: the repeated work reads addresses the first copy just loaded (L1
+  hits), so a bound by repetition can under-count cold-miss latency. With the first
+  copy's loads that small (a few words a warp), that does not move a 2 % verdict.
 
 ## 4. How to work an item
 
