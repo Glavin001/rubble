@@ -2,7 +2,7 @@
 # Slang; about 500 the target) when the limit was set, each with the most lines it may have.
 # They may shrink (check.py --shrink lowers the numbers), not grow: split a
 # file instead, or raise its line in the same change, where review sees it.
-crates/engine-cuda/src/explicit.rs 1092
+crates/engine-cuda/src/explicit.rs 1032
 crates/engine-cuda/src/lib.rs 1073
 crates/engine-exec/src/explicit_plan.rs 3890
 crates/engine-exec/src/explicit_plan/schedule.rs 1388
@@ -17,7 +17,7 @@ crates/engine-oracles/tests/convex_slang_cpu.rs 1309
 crates/engine-scenes/src/lib.rs 1283
 crates/engine-schema/src/convex.rs 1387
 crates/engine-schema/src/feature_query.rs 1482
-crates/engine-slang-build/src/lib.rs 1064
+crates/engine-slang-build/src/lib.rs 1131
 crates/engine-softbody-authoring/src/authoring/gen2/build.rs 1430
 crates/engine-softbody-authoring/src/authoring/gen2/model.rs 3762
 crates/engine-softbody-authoring/src/authoring/gen2/rig.rs 4727

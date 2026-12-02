@@ -94,27 +94,11 @@ fn main() -> anyhow::Result<()> {
             }
             // The host's own: indirect launches' counts read on the GPU, or read back.
             "devindirect" => x.set_device_indirect(on),
-            // MEASUREMENT ONLY (docs/measurements/substep-stages.md): the launches on
-            // several streams by the census's dependencies (learned below, before the A/B).
+            // MEASUREMENT ONLY (substep-stages.md): streams; twice:KIND / reps2:KIND (time only).
             "streams" => x.set_streams(on)?,
-            // MEASUREMENT ONLY (time; results differ unless the kernel is idempotent): one
-            // dispatch kind run twice in a row, or its workgroups walked twice in one launch
-            // (a build with tools/substep-stages/reps.diff): twice:KIND, reps2:KIND.
             s if s.starts_with("twice:") || s.starts_with("reps2:") => {
-                let label = match &s[6..] {
-                    "step" => "explicit self step",
-                    "hits" => "explicit self members' hits",
-                    "pairs" => "explicit self pairs",
-                    "parts" => "explicit fleet owners' parts",
-                    "front" => "explicit fleet triangles, points",
-                    "grids" => "explicit fleet grids",
-                    "throttles" => "explicit fleet throttles",
-                    "levels" => "explicit split levels",
-                    "walk" => "explicit self walk",
-                    other => anyhow::bail!("{other}: step, hits, pairs, parts, front, grids, throttles, levels, walk"),
-                };
                 let how = if s.starts_with("twice:") { "twice" } else { "reps2" };
-                x.set_stage_variant(how, on.then(|| label.to_string()));
+                x.set_stage_variant(how, on.then(|| stage_label(&s[6..])).transpose()?.map(str::to_string));
             }
             other => anyhow::bail!("switch {other} is not on this host (perf=MASK, groupsplit, selfsplit, surffast, vvwide, vv, widelist, fused, wide, devindirect, streams)"),
         }
@@ -122,19 +106,7 @@ fn main() -> anyhow::Result<()> {
     };
     let steps = env_u("AB_STEPS", 34);
     let snap = x.snapshot()?;
-    // MEASUREMENT ONLY (docs/measurements/substep-stages.md): RUBBLE_STAGES_CENSUS=s,s,...
-    // prints the census of each window (substeps s and s + 1) of the first frame; the
-    // `streams` switch learns its dependencies from RUBBLE_STAGES_WINDOWS (default
-    // 0,1,16,32,33). Both put the state back.
-    let windows = |k: &str, d: &str| -> Vec<u32> {
-        std::env::var(k).unwrap_or_else(|_| d.into()).split(',').filter_map(|v| v.trim().parse().ok()).collect()
-    };
-    if std::env::var("RUBBLE_STAGES_CENSUS").is_ok() {
-        x.census(steps, &windows("RUBBLE_STAGES_CENSUS", "0"), env_u("RUBBLE_STAGES_REPS", 5))?;
-    }
-    if switch == "streams" {
-        x.learn_streams(steps, &windows("RUBBLE_STAGES_WINDOWS", "0,1,16,32,33"))?;
-    }
+    stage_hooks(&mut x, steps, &switch)?;
     // (AB_WARM_MS: frames from the state first, so a GPU still at its idle clock does not
     // slow the first half alone.)
     let warm = f64::from(env_u("AB_WARM_MS", 0));
@@ -373,4 +345,37 @@ fn replay_perf_masks(x: &mut CudaExplicitBeams) -> u32 {
         println!("replay perf flags {perf0} (clear {clear}, set {set})");
     }
     perf0
+}
+
+/// MEASUREMENT ONLY (docs/measurements/substep-stages.md): RUBBLE_STAGES_CENSUS=s,s,... prints
+/// the census of each window (substeps s and s + 1) of the first frame; the `streams` switch
+/// learns its dependencies from RUBBLE_STAGES_WINDOWS (default 0,1,16,32,33). Both put the
+/// state back.
+fn stage_hooks(x: &mut CudaExplicitBeams, steps: u32, switch: &str) -> anyhow::Result<()> {
+    let windows = |k: &str, d: &str| -> Vec<u32> {
+        std::env::var(k).unwrap_or_else(|_| d.into()).split(',').filter_map(|v| v.trim().parse().ok()).collect()
+    };
+    if std::env::var("RUBBLE_STAGES_CENSUS").is_ok() {
+        x.census(steps, &windows("RUBBLE_STAGES_CENSUS", "0"), env_u("RUBBLE_STAGES_REPS", 5))?;
+    }
+    if switch == "streams" {
+        x.learn_streams(steps, &windows("RUBBLE_STAGES_WINDOWS", "0,1,16,32,33"))?;
+    }
+    Ok(())
+}
+
+/// A dispatch kind's label for the `twice:` and `reps2:` switches.
+fn stage_label(kind: &str) -> anyhow::Result<&'static str> {
+    Ok(match kind {
+        "step" => "explicit self step",
+        "hits" => "explicit self members' hits",
+        "pairs" => "explicit self pairs",
+        "parts" => "explicit fleet owners' parts",
+        "front" => "explicit fleet triangles, points",
+        "grids" => "explicit fleet grids",
+        "throttles" => "explicit fleet throttles",
+        "levels" => "explicit split levels",
+        "walk" => "explicit self walk",
+        other => anyhow::bail!("{other}: step, hits, pairs, parts, front, grids, throttles, levels, walk"),
+    })
 }

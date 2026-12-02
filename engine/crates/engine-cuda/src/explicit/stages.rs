@@ -495,8 +495,43 @@ impl CudaExplicitBeams {
         pattern: &mut Pattern,
     ) -> Result<(), ExecError> {
         let (w0, w1) = (i64::from(w), i64::from(w) + 1);
-        // (Each window: the GPU at its working clock first (frames from the state; a T4 left idle runs
-        // its first launches several times slower).
+        self.restore(snap)?;
+        let frame = self.plan_frame(steps);
+        let names = self.names(&frame);
+        let win: Vec<usize> = (0..names.len()).filter(|&i| names[i].sub == w0 || names[i].sub == w1).collect();
+        if win.is_empty() {
+            println!("census window s{w}: no launches (the frame has {} launches)", names.len());
+            return Ok(());
+        }
+        // 1. Each launch's time in sequence; 1b. the in-sequence variants.
+        let seq = self.census_in_sequence(snap, steps)?;
+        if std::env::var("RUBBLE_STAGES_SEQ_VARIANTS").as_deref() == Ok("1") {
+            self.census_seq_variants(snap, steps, &win, &names)?;
+        }
+        // 2. The frame again up to the window, then each launch of the window alone.
+        self.restore(snap)?;
+        let frame = self.plan_frame(steps);
+        self.upload_params(&frame)?;
+        for l in &frame.launches[..win[0]] {
+            self.run_one(&l.op, &frame.kind)?;
+        }
+        unsafe { result::stream::synchronize(self.stream) }.map_err(backend)?;
+        let s0 = self.capture()?;
+        let mut mirror = s0.clone();
+        let rows = self.census_alone(&frame, &win, &s0, &mut mirror, reps, zero)?;
+        let dep = self.census_deps(&frame, &win, &rows, &s0, &mut mirror)?;
+        census_report(w, &names, &win, &rows, &seq, &dep, pattern, self.stage_bufs());
+        Ok(())
+    }
+
+    fn upload_params(&self, frame: &schedule::Frame) -> Result<(), ExecError> {
+        unsafe { result::memcpy_htod_async(self.bufs[super::BIND_PARAMS as usize], &frame.params, self.stream) }.map_err(backend)
+    }
+
+    /// The census's step 1: the GPU warmed, then the frame with an event pair around each
+    /// launch (each one's time in sequence).
+    fn census_in_sequence(&mut self, snap: &super::CudaSnapshot, steps: u32) -> Result<Vec<f64>, ExecError> {
+        // (The GPU at its working clock first: a T4 left idle runs several times slower.)
         let warm = std::env::var("RUBBLE_STAGES_WARM_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(1000.0f64);
         let t = std::time::Instant::now();
         while t.elapsed().as_secs_f64() * 1e3 < warm {
@@ -506,21 +541,10 @@ impl CudaExplicitBeams {
             }
             self.wait()?;
         }
-        // 1. The frame in sequence, an event pair around each launch: each one's time
-        //    in sequence.
         self.restore(snap)?;
         let frame = self.plan_frame(steps);
-        let names = self.names(&frame);
-        let win: Vec<usize> = (0..names.len()).filter(|&i| names[i].sub == w0 || names[i].sub == w1).collect();
-        if win.is_empty() {
-            println!("census window s{w}: no launches (the frame has {} launches)", names.len());
-            return Ok(());
-        }
-        let upload_params = |x: &Self, frame: &schedule::Frame| unsafe {
-            result::memcpy_htod_async(x.bufs[super::BIND_PARAMS as usize], &frame.params, x.stream).map_err(backend)
-        };
-        upload_params(self, &frame)?;
-        let mut seq = vec![0.0f64; names.len()];
+        self.upload_params(&frame)?;
+        let mut seq = vec![0.0f64; frame.launches.len()];
         let mut stamps = Vec::new();
         for l in &frame.launches {
             let a = result::event::create(sys::CUevent_flags::CU_EVENT_DEFAULT).map_err(backend)?;
@@ -538,22 +562,26 @@ impl CudaExplicitBeams {
                 let _ = result::event::destroy(b);
             }
         }
-        let frame_sum: f64 = seq.iter().sum();
+        Ok(seq)
+    }
+
+    /// The census's step 1b (RUBBLE_STAGES_SEQ_VARIANTS=1).
+    fn census_seq_variants(&mut self, snap: &super::CudaSnapshot, steps: u32, win: &[usize], names: &[Named]) -> Result<(), ExecError> {
         // 1b. RUBBLE_STAGES_SEQ_VARIANTS=1: each launch of the window timed in sequence (the
         //     frame queued up to it, no wait) as is (a), with its workgroups walked twice in one
         //     launch (b, the rubble_reps patch), launched twice in a row (c), and as an empty
         //     indirect launch (z): every variant on the launch's exact input.
-        if std::env::var("RUBBLE_STAGES_SEQ_VARIANTS").as_deref() == Ok("1") {
+        {
             let zero_buf = unsafe { result::malloc_sync(16) }.map_err(backend)?;
             unsafe { result::memset_d8_sync(zero_buf, 0, 16) }.map_err(backend)?;
-            for &k in &win {
+            for &k in win {
                 let mut out: Vec<String> = Vec::new();
                 for v in ["a", "b", "c", "z"] {
                     let mut times = Vec::new();
                     for _ in 0..3 {
                         self.restore(snap)?;
                         let fr = self.plan_frame(steps);
-                        upload_params(self, &fr)?;
+                        self.upload_params(&fr)?;
                         for l in &fr.launches[..k] {
                             self.run_one(&l.op, &fr.kind)?;
                         }
@@ -596,17 +624,21 @@ impl CudaExplicitBeams {
                 let _ = result::free_sync(zero_buf);
             }
         }
-        // 2. The frame again up to the window, then each launch of the window alone.
-        self.restore(snap)?;
-        let frame = self.plan_frame(steps);
-        upload_params(self, &frame)?;
-        for l in &frame.launches[..win[0]] {
-            self.run_one(&l.op, &frame.kind)?;
-        }
-        unsafe { result::stream::synchronize(self.stream) }.map_err(backend)?;
-        let s0 = self.capture()?;
-        let mut mirror = s0.clone();
-        let mut cur = s0.clone();
+        Ok(())
+    }
+
+    /// The census's step 2: each launch of the window alone from its exact state (the
+    /// device at the window's start, `s0`), its variants and its writes.
+    fn census_alone(
+        &mut self,
+        frame: &schedule::Frame,
+        win: &[usize],
+        s0: &[Vec<u32>],
+        mirror: &mut Vec<Vec<u32>>,
+        reps: u32,
+        zero: sys::CUdeviceptr,
+    ) -> Result<Vec<Row>, ExecError> {
+        let mut cur = s0.to_vec();
         let diff = |a: &[Vec<u32>], b: &[Vec<u32>]| -> Vec<Write> {
             let mut out = Vec::new();
             for (k, (x, y)) in a.iter().zip(b).enumerate() {
@@ -616,23 +648,12 @@ impl CudaExplicitBeams {
             }
             out
         };
-        struct Row {
-            groups: Option<u64>,
-            alone: f64,
-            twice: f64,
-            zero: Option<f64>,
-            exact: Option<f64>,
-            reps2: Option<f64>,
-            nondet: bool,
-            writes: Vec<Write>,
-            unstable: HashSet<(usize, usize)>,
-        }
         let mut rows: Vec<Row> = Vec::new();
         let median = |mut v: Vec<f64>| {
             v.sort_by(f64::total_cmp);
             v[v.len() / 2]
         };
-        for &i in &win {
+        for &i in win {
             let op = frame.launches[i].op;
             let kind = frame.kind;
             let res = self.resolve(&op, &kind)?;
@@ -651,7 +672,7 @@ impl CudaExplicitBeams {
             let mut nondet = false;
             let mut unstable: HashSet<(usize, usize)> = HashSet::new();
             for r in 0..reps {
-                self.put(&cur, &mut mirror)?;
+                self.put(&cur, mirror)?;
                 times.push(self.timed(|x| x.run_one(&op, &kind))?);
                 // (Every run captured: words that differ between runs from one state are
                 // the launch's own order-dependent scratch, left out of the dependency
@@ -685,9 +706,9 @@ impl CudaExplicitBeams {
                 x.put(&cur, mirror)
             };
             // Launched twice in a row (time only: the second runs on the first's result).
-            restore(self, &mut mirror)?;
+            restore(self, mirror)?;
             let twice = median((0..reps).map(|_| {
-                restore(self, &mut mirror)?;
+                restore(self, mirror)?;
                 self.timed(|x| {
                     x.run_one(&op, &kind)?;
                     x.run_one(&op, &kind)
@@ -698,7 +719,7 @@ impl CudaExplicitBeams {
                 // The indirect entry with no workgroups: its launch and the counts' read.
                 let mut v = Vec::new();
                 for _ in 0..reps {
-                    restore(self, &mut mirror)?;
+                    restore(self, mirror)?;
                     let k = key.clone();
                     v.push(self.timed(|x| x.launch(k, Launch::Indirect(zero), copy, args))?);
                 }
@@ -711,7 +732,7 @@ impl CudaExplicitBeams {
                     if u64::from(g.0) * u64::from(g.1) * u64::from(g.2) > 0 {
                         let mut v = Vec::new();
                         for _ in 0..reps {
-                            restore(self, &mut mirror)?;
+                            restore(self, mirror)?;
                             let k = key.clone();
                             v.push(self.timed(|x| x.launch(k, Launch::Groups(g), copy, args))?);
                         }
@@ -722,7 +743,7 @@ impl CudaExplicitBeams {
                 if self.set_reps(&key, 2)? {
                     let mut v = Vec::new();
                     for _ in 0..reps {
-                        restore(self, &mut mirror)?;
+                        restore(self, mirror)?;
                         v.push(self.timed(|x| x.run_one(&op, &kind))?);
                     }
                     self.set_reps(&key, 1)?;
@@ -733,12 +754,23 @@ impl CudaExplicitBeams {
             for &b in &touched {
                 mirror[b].iter_mut().for_each(|v| *v = !*v);
             }
-            self.put(&after, &mut mirror)?;
+            self.put(&after, mirror)?;
             cur = after;
             rows.push(Row { groups, alone: median(times), twice, zero: zero_t, exact: exact_t, reps2: reps2_t, nondet, writes, unstable });
         }
-        // 3. Dependencies: read after write (undo j's writes before i), write after read
-        //    (apply i's writes before j), write after write (a word both write).
+        Ok(rows)
+    }
+
+    /// The census's step 3: read after write (undo j's writes before i), write after read
+    /// (apply i's writes before j), write after write (a word both write).
+    fn census_deps(
+        &mut self,
+        frame: &schedule::Frame,
+        win: &[usize],
+        rows: &[Row],
+        s0: &[Vec<u32>],
+        mirror: &mut Vec<Vec<u32>>,
+    ) -> Result<Vec<Vec<&'static str>>, ExecError> {
         let n = win.len();
         let mut dep = vec![vec![""; n]; n];
         let maps: Vec<HashMap<(usize, usize), u32>> =
@@ -751,7 +783,7 @@ impl CudaExplicitBeams {
             }
         }
         // Read after write.
-        let mut si = s0.clone();
+        let mut si = s0.to_vec();
         for c in 0..n {
             for a in 0..c {
                 if !dep[c][a].is_empty() || rows[a].writes.is_empty() {
@@ -764,7 +796,7 @@ impl CudaExplicitBeams {
                 for &(b, i, old, _) in &undo {
                     si[b][i] = old;
                 }
-                if self.differs(&frame.launches[win[c]].op, &frame.kind, &si, &mut mirror, &maps[c], &rows[c].unstable)? {
+                if self.differs(&frame.launches[win[c]].op, &frame.kind, &si, mirror, &maps[c], &rows[c].unstable)? {
                     dep[c][a] = "raw";
                 }
                 for &(b, i, _, new) in &undo {
@@ -776,7 +808,7 @@ impl CudaExplicitBeams {
             }
         }
         // Write after read.
-        let mut sj = s0.clone();
+        let mut sj = s0.to_vec();
         for a in 0..n {
             for c in a + 1..n {
                 if !dep[c][a].is_empty() || rows[c].writes.is_empty() {
@@ -786,7 +818,7 @@ impl CudaExplicitBeams {
                 for &(b, i, _, new) in &saved {
                     sj[b][i] = new;
                 }
-                if self.differs(&frame.launches[win[a]].op, &frame.kind, &sj, &mut mirror, &maps[a], &rows[a].unstable)? {
+                if self.differs(&frame.launches[win[a]].op, &frame.kind, &sj, mirror, &maps[a], &rows[a].unstable)? {
                     dep[c][a] = "war";
                 }
                 for &(b, i, old, _) in &saved {
@@ -797,13 +829,76 @@ impl CudaExplicitBeams {
                 sj[b][i] = new;
             }
         }
-        // 4. Report.
+        Ok(dep)
+    }
+    /// Whether launch `op` from state `x` writes other words or values than `want`
+    /// (its writes from the frame's own state).
+    fn differs(
+        &mut self,
+        op: &Op,
+        kind: &FrameKind,
+        x: &[Vec<u32>],
+        mirror: &mut Vec<Vec<u32>>,
+        want: &HashMap<(usize, usize), u32>,
+        unstable: &HashSet<(usize, usize)>,
+    ) -> Result<bool, ExecError> {
+        self.put(x, mirror)?;
+        self.run_one(op, kind)?;
+        let got = self.capture()?;
+        let mut n = 0usize;
+        for (b, (p, q)) in x.iter().zip(&got).enumerate() {
+            if p == q {
+                continue;
+            }
+            for (i, (u, v)) in p.iter().zip(q).enumerate() {
+                if u != v && !unstable.contains(&(b, i)) {
+                    n += 1;
+                    if want.get(&(b, i)) != Some(v) {
+                        mirror.clone_from_slice(&got);
+                        return Ok(true);
+                    }
+                }
+            }
+        }
+        mirror.clone_from_slice(&got);
+        Ok(n != want.keys().filter(|k| !unstable.contains(k)).count())
+    }
+}
+
+/// One launch of a census window, alone.
+struct Row {
+    groups: Option<u64>,
+    alone: f64,
+    twice: f64,
+    zero: Option<f64>,
+    exact: Option<f64>,
+    reps2: Option<f64>,
+    nondet: bool,
+    writes: Vec<Write>,
+    unstable: HashSet<(usize, usize)>,
+}
+
+/// The census's steps 4 and 5: the report, and the dependencies kept by key.
+#[allow(clippy::too_many_arguments)]
+fn census_report(
+    w: u32,
+    names: &[Named],
+    win: &[usize],
+    rows: &[Row],
+    seq: &[f64],
+    dep: &[Vec<&'static str>],
+    pattern: &mut Pattern,
+    bufs: Vec<(sys::CUdeviceptr, u64)>,
+) {
+    let (w0, w1) = (i64::from(w), i64::from(w) + 1);
+    let n = win.len();
+    let frame_sum: f64 = seq.iter().sum();
         let us = |ms: f64| ms * 1e3;
         println!(
             "census window s{w}: {n} launches of {} in the frame (sum in sequence {:.3} ms a frame); buffers {}",
             names.len(),
             frame_sum,
-            NAMES.iter().zip(self.stage_bufs()).map(|(nm, (_, b))| format!("{nm} {:.1}MB", b as f64 / 1e6)).collect::<Vec<_>>().join(", ")
+            NAMES.iter().zip(bufs.iter().copied()).map(|(nm, (_, b))| format!("{nm} {:.1}MB", b as f64 / 1e6)).collect::<Vec<_>>().join(", ")
         );
         let mut level = vec![0usize; n];
         let mut cp = vec![0.0f64; n];
@@ -902,39 +997,4 @@ impl CudaExplicitBeams {
                 pattern.cross.insert(nc.key.clone());
             }
         }
-        Ok(())
-    }
-
-    /// Whether launch `op` from state `x` writes other words or values than `want`
-    /// (its writes from the frame's own state).
-    fn differs(
-        &mut self,
-        op: &Op,
-        kind: &FrameKind,
-        x: &[Vec<u32>],
-        mirror: &mut Vec<Vec<u32>>,
-        want: &HashMap<(usize, usize), u32>,
-        unstable: &HashSet<(usize, usize)>,
-    ) -> Result<bool, ExecError> {
-        self.put(x, mirror)?;
-        self.run_one(op, kind)?;
-        let got = self.capture()?;
-        let mut n = 0usize;
-        for (b, (p, q)) in x.iter().zip(&got).enumerate() {
-            if p == q {
-                continue;
-            }
-            for (i, (u, v)) in p.iter().zip(q).enumerate() {
-                if u != v && !unstable.contains(&(b, i)) {
-                    n += 1;
-                    if want.get(&(b, i)) != Some(v) {
-                        mirror.clone_from_slice(&got);
-                        return Ok(true);
-                    }
-                }
-            }
-        }
-        mirror.clone_from_slice(&got);
-        Ok(n != want.keys().filter(|k| !unstable.contains(k)).count())
-    }
 }
