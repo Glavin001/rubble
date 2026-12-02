@@ -32,7 +32,7 @@ nameId -> StringIds), TARGET_INFO_GPU. Example:
       GROUP BY 1 ORDER BY 3 DESC LIMIT 10"
 
 For anything ncu-raw.csv lacks (the source view, the full set of a top kernel), open
-kernels.ncu-rep / hot.ncu-rep in Nsight Compute, or `ncu --import FILE --page details`.
+kernels.ncu-rep / hot-J.ncu-rep in Nsight Compute, or `ncu --import FILE --page details`.
 """
 import csv
 import os
@@ -204,7 +204,7 @@ def cmd_finish(tag_dir):
         d = os.path.join(tag_dir, r)
         if os.path.isfile(os.path.join(d, "hot-lines.md")):
             annotate(os.path.join(d, "hot-lines.md"))
-        files = [f for f in ("kernels.md", "hot-lines.md", "timeline.sqlite", "kernels.ncu-rep", "hot.ncu-rep")
+        files = [f for f in ("kernels.md", "hot-lines.md", "timeline.sqlite", "kernels.ncu-rep", "hot.ncu-rep", "hot-0.ncu-rep", "hot-1.ncu-rep", "hot-2.ncu-rep")
                  if os.path.isfile(os.path.join(d, f))]
         print(f"  {d}/  {' '.join(files)}")
     for r in rows:
