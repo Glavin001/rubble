@@ -489,7 +489,7 @@ At the peak the ETK's swept box holds many more bricks than while cruising, and 
 grows faster than linearly with them. A per-vehicle sort or hash in place of the O(n²) scans
 would be the lossless fix (not built).
 
-## 9. The plan's scan of every collider, a thread a collider *(design, 2026-12-02)*
+## 9. The plan's scan of every collider, a thread a collider *(built, default on, 2026-12-02)*
 
 **What runs today.** After the rigid step, `cpl_plan` takes its colliders from `cpl_query`
 (mode 1: the resting table the awake-indexed broadphase kept, O(nearby + awake)) or, when
@@ -570,6 +570,26 @@ at the ring's 110k on the T4 (the ~0.5 ms seen in Chrome on the M3 Max).
 - Every row's records and share counts are the scan's word for word (`plan_cost` checks
   each; the hashes match the first run's for the same scene: e.g. bricks K 58 at 110k
   `a441aecb00577ffc` before and after).
+
+**Proof (built, default on past 4096 colliders; `RUBBLE_CPL_SCAN=wide|plan` forces either).**
+`coupling_plan` (K 12…1000, far bricks a third awake and moving, two cars, an overflow case
+whose status must equal the scan's), `world`, `explicit_parity` and `self_collision_paths`
+pass on Modal, default and `ENGINE_CUDA_FMAD=0`, with and without `RUBBLE_CPL_SCAN=wide`. The
+29-row two-build matrix against `claude/cpl-emit-linear` is bit for bit on every row, every
+delta within ±0.3 %. `--world --cuda` drive/bricks/rocks end on the same hashes forced wide or
+plan. On the Mac: engine-world's broadphase test compares `cpl_scan`'s plan with the scan's
+word for word; engine-metal `explicit_parity`/`explicit_drive_parity` pass.
+
+### 9b. The node pass's candidates, bounded again *(not built: under the bar)*
+
+The node pass's proxy loop already reads the count pass's records (§8) whenever a node has
+any. To bound it on today's tree, I ran that record loop a second time in `cplContacts` (a
+copy without atomics, folded in only on an impossible NaN payload, so the results stay bit for
+bit). A two-build CUDA A/B (`ENGINE_CUDA_FMAD=0`, 8 coupled rows, all bit for bit) gives
++0.00 to +0.08 ms a 34-step frame, i.e. at most ~2 µs a step (bricks +0.067, rocks +0.077,
+wall +0.056, drive +0.006, headon +0.027, bricks_s +0.059, clash8 +0.009, side −0.25 noise).
+The whole loop costs at most that much, well under the 0.15 ms bar, so "lanes take their
+candidates" is not worth building. The ring's own states were not in this A/B.
 
 ## Follow-ups
 
