@@ -181,6 +181,55 @@ spans, the top span) and a verdict: `PASS` (max at most 8 ms), `FAIL: peak only`
 `FAIL: p99`, `FAIL: median`, or `invalid` (not cross-origin isolated, not visible, 100 steps
 or fewer, page errors, statistics out of order). `--compare OLD_TAG` adds a before/now table.
 
+**Every picture timed.** The lab and the ring time the drawing's passes on the GPU: the skin,
+the shadow map and the picture. Their "Time the drawing" control (URL `drawTimer`) has three
+settings:
+- `all`: every picture, with four query sets. This is the default and the gate's measurement.
+- `one`: only while no reading is out. This was the lab before 2026-12-02, and it leaves about
+  every other picture untimed.
+- `off`: never, as on a player's page.
+
+The configuration table prints the setting each row ran, and "The step against the drawing"
+sets the steps against the timed pictures on the GPU clock (the window test).
+
+**Why the gate times every picture.** With a picture untimed, the next frame's first rigid
+`step` takes in part of that picture. Rigid steps over 2 ms after the 8 s first-load window
+(2026-12-02, M3 Max, one run each):
+
+| Run | Drawing timed | lab8-gen | lab20-gen | derby8-gen |
+|---|---|---:|---:|---:|
+| `spikes-main-ctl` | main's pages (`one`) | 27 of 1,137 | 79 of 579 | 14 of 1,360 |
+| `fence-off` | `all` | 0 of 998 | 0 | 0 |
+| `timer-all` | `all` | 0 of 653 (max 0.35 ms) | 0 of 312 (max 0.35 ms) | — |
+| `timer-one` | `one` | 1 of 842 (p99 1.41, max 2.20) | 34 of 399 (p99 3.80, max 3.93) | — |
+| `timer-off` | `off` | 2 of 971 (max 3.27) | 45 of 457 (max 3.97) | — |
+
+These counts are a frame's first steps. Later steps of a frame never went over: 0 of 26 to 125
+per run, and 0 of 1,543 on `main-061d29a`. With every picture timed, the rigid step is the same
+for first and later steps (max 0.35 ms, its median 0.3 ms). Natively (wgpu on Metal,
+`vehicle_lab --measure mountain-perf`, 8 cars) it never spikes either (max 0.77 ms).
+
+On Apple GPUs a pass's begin tick can be taken before the GPU really starts it ("Timestamps on
+Apple GPUs"). After an untimed picture, the next frame's first rigid pass is stamped while that
+picture is still finishing. Where the window test can decide this (`timer-one`, lab8), the
+spiking step still fits between the pictures around it. So the GPU does no extra work: the
+picture's time is charged to `step`.
+
+The limit, stated plainly: a player's page times nothing, and with `drawTimer=off` the same
+spikes appear in `step`. So timing every picture does not make a player's frame faster. Its
+total GPU time is the same; only the split between drawing and step is right. The gate's
+`step` is the physics step's own work. The drawing's cost is reported apart ("Drawing GPU ms"
+in "The step against the drawing").
+
+Lab-row `step` peaks from runs with the pages before 2026-12-02 overstate the step by up to
+about 4–10 ms on first steps. All these runs were on a loaded machine (load 20–30), so their
+absolute ms are directional. The evidence is the first-step/later-step asymmetry and its
+dependence on the drawing timer.
+
+`draw=0` (the "draw the picture" control on both pages) draws nothing while the World steps.
+The readbacks are kept, so the physics and its inputs are the same: the ring with it had the
+same impact time (6.7414 s) and final car. It measures the World alone on the GPU.
+
 The rAF assertion differs from a normal run: `--peak` refuses a page that is hidden or
 under 5 Hz (throttled, about 1 Hz) but measures a visible page that is merely slow (a
 32-car scene runs rAF at 17 to 30 Hz because it is GPU-bound), and the table prints the rAF

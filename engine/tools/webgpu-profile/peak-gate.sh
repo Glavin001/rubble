@@ -6,6 +6,11 @@
 # the configuration each row really ran (read from the page's World, not from the URL) and a
 # PASS/FAIL verdict.
 #
+# The step is timed with every picture timed too (the pages' "Time the drawing", default
+# every picture). With about every other picture untimed, the lab's first steps showed 4–10 ms
+# rigid spikes (docs/profiling-webgpu.md, "Every picture timed"). The report's "step against
+# the drawing" table sets the steps against the pictures on the GPU clock (the window test).
+#
 #   tools/webgpu-profile/peak-gate.sh [--tag TAG] [--compare OLD_TAG] [--repeat N] [--warm-cache] [SCENARIO...]
 #
 # From engine/. Writes <repo>/out/chrome-peak/TAG/{summary.json,table.md} (and one folder
@@ -40,7 +45,9 @@
 # e.g. EXTRA_QUERY=levelsOnceOffsets=1; the lab's perf-flag controls mirror their URL params;
 # EXTRA_QUERY=vehicleSleep=1 turns on the lab's "vehicle sleep" control at the engine's
 # thresholds, with sleepSpeed=M/S, sleepReach=MM, sleepDwell=STEPS to change them;
-# tools/vehicle-sleep/chrome-window.sh runs the rows both ways),
+# tools/vehicle-sleep/chrome-window.sh runs the rows both ways; EXTRA_QUERY=draw=0 turns
+# off the lab's and the ring's "draw the picture" control: the World alone on the GPU;
+# EXTRA_QUERY=drawTimer=one|off times the drawing only while no reading is out, or never),
 # LOCK_WAIT (seconds the batch may wait for the GPU lock, default 3600), SITE (the page
 # folder to serve, default crates/engine-webgpu: a copy of it with another build's
 # generated/ measures that build while this tree rebuilds).
