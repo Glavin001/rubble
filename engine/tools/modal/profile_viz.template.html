@@ -415,7 +415,7 @@ td.diff { font-weight: 650; }
         var item = h("div", { "class": "slow-item", tabindex: "0" }, [
           h("div", { "class": "k", text: g.name }), h("div", { "class": "st", text: ms(g.stake_us) + " on " + who }),
           h("div", { "class": "track" }, [h("b", { style: "width:" + (100 * g.score / top).toFixed(1) + "%;background:var(" + (onA ? "--up" : "--down") + ")" })]),
-          h("div", { "class": "where", text: g.rows.slice(0, 4).map(function (x) { return x.row + " " + fx(onA ? x.norm : 1 / x.norm); }).join(" · ") + (g.rows.length > 4 ? " · +" + (g.rows.length - 4) + " rows" : "") })]);
+          h("div", { "class": "where", text: g.rows.slice(0, 4).map(function (x) { return x.row + " " + fx(onA ? x.norm : 1 / x.norm) + (x.unstamped ? "*" : ""); }).join(" · ") + (g.rows.length > 4 ? " · +" + (g.rows.length - 4) + " rows" : "") })]);
         hover(item, function () { return [g.name + " · relatively slow on " + who, "score " + f1(g.score) + " (|log2 normalised ratio| × share, summed over rows)", ms(g.stake_us) + " beyond the rows' ratios, on " + who].concat(g.rows.map(function (x) { return " " + x.row + "  " + fx(onA ? x.norm : 1 / x.norm) + " of expected, " + f1(x.share) + " % of the frame, " + ms(x.stake_us); })); });
         node.appendChild(item);
       });
@@ -451,17 +451,19 @@ td.diff { font-weight: 650; }
         var tr = h("tr", {}, [h("td", { text: kn })]);
         CR.forEach(function (r) {
           var k = r.kernels.filter(function (x) { return x.name === kn; })[0];
-          tr.appendChild(divCell(k && k[field], sat, k && k[field] != null ? fx(k[field]) : "", function () {
+          var un = k ? (k.a_unstamped || 0) + (k.b_unstamped || 0) : 0;
+          tr.appendChild(divCell(k && k[field], sat, k && k[field] != null ? fx(k[field]) + (un ? "*" : "") : "", function () {
             return [kn + " on " + r.row, "normalised " + fx(k.norm) + " (raw " + fx(k.ratio) + " over the row's " + fx(r.ratio) + ")",
-              A + " " + ms(k.a_us) + ", " + f1(k.a_share) + " % of the frame, rank " + k.a_rank + ", " + k.a_launches + " launches",
-              B + " " + ms(k.b_us) + ", " + f1(k.b_share) + " % of the frame, rank " + k.b_rank + ", " + k.b_launches + " launches"];
+              A + " " + ms(k.a_us) + ", " + f1(k.a_share) + " % of the frame, rank " + k.a_rank + ", " + k.a_launches + " launches" + (k.a_unstamped ? ", " + k.a_unstamped + " unstamped" : ""),
+              B + " " + ms(k.b_us) + ", " + f1(k.b_share) + " % of the frame, rank " + k.b_rank + ", " + k.b_launches + " launches" + (k.b_unstamped ? ", " + k.b_unstamped + " unstamped" : "")]
+              .concat(un ? ["* some launches were not timed (empty indirect dispatches): this cell is less certain"] : []);
           }));
         });
         tb.appendChild(tr);
       });
       t.appendChild(tb);
     }
-    $("cmp-norm-note").textContent = "Each kernel's " + A + " ÷ " + B + " time divided by its row's " + A + " ÷ " + B + " kernel time: 1× is as expected from the two GPUs on that row. Red: relatively slower on " + A + "; blue: relatively slower on " + B + ". Log scale, full colour at 4× either way. Kernels with 1 % of a frame on either backend.";
+    $("cmp-norm-note").textContent = "Each kernel's " + A + " ÷ " + B + " time divided by its row's " + A + " ÷ " + B + " kernel time: 1× is as expected from the two GPUs on that row. Red: relatively slower on " + A + "; blue: relatively slower on " + B + ". Log scale, full colour at 4× either way. Kernels with 1 % of a frame on either backend. *: some of the kernel's launches on that row were empty indirect dispatches, which " + A + " does not time; with many of them (cars apart) the time around them is attributed less surely.";
     var leg = $("cmp-leg");
     leg.appendChild(h("span", { text: "slower on " + B + " ¼×" })); leg.appendChild(h("span", { "class": "ramp" })); leg.appendChild(h("span", { text: "4× slower on " + A }));
     matrix("cmp-norm", "norm", 4);

@@ -163,6 +163,7 @@ class MetalCompare(unittest.TestCase):
         # split_member (CUDA: split_member_gs): 1260 / 600 = 2.1, as the row: 1x.
         self.assertEqual((k["split_member"]["ratio"], k["split_member"]["norm"]), (2.1, 1.0))
         self.assertEqual(k["surface_find"]["norm"], 2.0)
+        self.assertEqual((k["surface_find"]["a_unstamped"], k["wide_list"]["a_unstamped"]), (1, 0))
         self.assertEqual(c["renamed"], ["split_member_gs", "surface_find_gs"])
         self.assertEqual((c["only_a"], c["only_b"], r["launch_diff"]), ([], [], []))
         self.assertEqual([g["name"] for g in c["slow_a"]], ["surface_find"])

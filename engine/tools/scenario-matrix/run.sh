@@ -14,6 +14,10 @@
 #       WORLD_MS (default 2.5 ms; about 30 s). Needs no saved states.
 #   tools/scenario-matrix/run.sh --make [ROW ...]       (re)save the states into
 #       out/scenario-matrix/ (minutes; once, and after a change of the buffers' layout)
+#   tools/scenario-matrix/run.sh --metal-profile SWITCH [ROW ...]  each row's kernels on this
+#       Mac's GPU in profile mode's files: out/metal-profile/TAG/ (PROFILE_TAG), report.html,
+#       COMPARE=DIR against a CUDA profile run (tools/modal/README.md "Metal profile mode";
+#       a few seconds a row)
 #   FRAMES=n (default 10) frames a half, ROUNDS=r (default 3) the halves in turn; PROFILE_SPLIT=1 each row's frame by dispatch
 #   kind (slower); PROFILE=fast|release (default fast); THRESHOLD=% and NOISE_MS=ms.
 #

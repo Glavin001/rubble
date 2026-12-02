@@ -271,7 +271,8 @@ def compare(a, b):
     def merged(r):
         out = {}
         for k in r["kernels"]:
-            m = out.setdefault(key(k["name"]), {"us": 0.0, "launches": 0, "share": 0.0, "family": family(key(k["name"]))})
+            m = out.setdefault(key(k["name"]), {"us": 0.0, "launches": 0, "share": 0.0, "unstamped": 0, "family": family(key(k["name"]))})
+            m["unstamped"] += k.get("unstamped", 0)
             m["us"] += k["us"]
             m["launches"] += k["launches"]
             m["share"] += k["share"]
@@ -293,7 +294,10 @@ def compare(a, b):
                  "a_us": r4(x["us"]) if x else None, "b_us": r4(y["us"]) if y else None,
                  "a_share": r4(x["share"]) if x else None, "b_share": r4(y["share"]) if y else None,
                  "a_launches": x["launches"] if x else 0, "b_launches": y["launches"] if y else 0,
-                 "a_rank": rank_a.get(n), "b_rank": rank_b.get(n), "ratio": None, "norm": None}
+                 "a_rank": rank_a.get(n), "b_rank": rank_b.get(n), "ratio": None, "norm": None,
+                 # (Launches the backend did not time: Metal's empty indirect dispatches.
+                 # Their neighbours' times are then less certain.)
+                 "a_unstamped": x["unstamped"] if x else 0, "b_unstamped": y["unstamped"] if y else 0}
             if x and y and x["us"] > 0 and y["us"] > 0 and ratio:
                 c["ratio"] = r4(x["us"] / y["us"])
                 c["norm"] = r4(x["us"] / y["us"] / ratio)
@@ -319,7 +323,8 @@ def compare(a, b):
             g = agg.setdefault(c["name"], {"name": c["name"], "family": c["family"], "score": 0.0, "stake_us": 0.0, "rows": []})
             g["score"] += score
             g["stake_us"] += stake
-            g["rows"].append({"row": row, "norm": c["norm"], "stake_us": r4(stake), "share": share})
+            g["rows"].append({"row": row, "norm": c["norm"], "stake_us": r4(stake), "share": share,
+                              "unstamped": c["a_unstamped"] + c["b_unstamped"]})
         out = sorted(agg.values(), key=lambda g: (-g["score"], g["name"]))[:8]
         for g in out:
             g["score"], g["stake_us"] = r4(g["score"]), r4(g["stake_us"])
