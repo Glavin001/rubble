@@ -73,12 +73,33 @@ On the Mac (own1, timed), the hits pass falls from 0.82 to 0.56 ms a frame.
 
 ## Results
 
+**The final default, perf2=96** (rays beside and hub sums, against neither). CUDA matrix,
+Modal T4, 38 rows: the 36 rows below plus `lab1_t2` and `lab1_t6`, the lab's one-car
+mountain. All 38 rows are bit for bit and none is slower.
+
+| row | off ms | on ms | change |
+|---|---|---|---|
+| drive | 4.085 | 3.734 | −8.6 % |
+| own1 | 4.130 | 4.041 | −2.2 % |
+| own2 | 7.237 | 6.768 | −6.5 % |
+| own4 | 8.621 | 8.084 | −6.2 % |
+| own8 | 10.719 | 10.040 | −6.3 % |
+| own16 | 15.567 | 14.995 | −3.7 % |
+| own32 | 25.277 | 24.393 | −3.5 % |
+| wall | 4.939 | 4.578 | −7.3 % |
+| bricks | 4.378 | 4.154 | −5.1 % |
+| rocks | 4.678 | 4.321 | −7.6 % |
+| lab1_t2 | 3.780 | 3.761 | −0.5 % |
+| lab1_t6 | 4.594 | 4.576 | −0.4 % |
+
+headon, pile, derby, mountain20, clash, barrier, pole, wall_s, bricks_s and truss change by
+less than 0.3 %. On the lab's mountain the two switches are neutral, as natively.
+
 CUDA matrix (Modal T4, `run.sh --cuda SWITCH`, 36 rows). Every A/B in this table had all
 36 rows bit for bit and no row slower. The coupled and rigid rows (wall, wall_s, bricks,
 bricks_s, rocks, pole, barrier) are in the matrix.
 
-Measured while the third switch existed. The final default is 32 | 64; its own A/B is
-below.
+Measured while the third switch existed:
 
 | switch (off = the rest of the default) | drive | own1 | own8 | headon | pile8 | wall | bricks | bricks_s | rocks |
 |---|---|---|---|---|---|---|---|---|---|
