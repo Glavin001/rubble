@@ -3129,6 +3129,58 @@ impl ExplicitBeamsGpu {
         out
     }
 
+    /// Measurement (blocking reads): with the owners' state by vehicle, per owner with hits
+    /// in the last pass its hits as (global triangle, point's vehicle, point's node in that
+    /// vehicle): the kernel's list at vvHitSmall (gP.vvHits + 4 flRun(owner) + 2 i, words
+    /// gt and h), flRun the owners' prefix row 0, the count flVehAt row 2.
+    #[doc(hidden)]
+    pub fn fleet_hits(&self) -> Vec<(u32, Vec<(u32, u32, u32)>)> {
+        if !self.contact_active() || self.fleet_flags() & plan::PERF_FLEET_STATE == 0 {
+            return Vec::new();
+        }
+        let next: Vec<u32> = bytemuck::cast_slice(&self.read(&self.bufs[8])).to_vec();
+        let w = &self.planner.words;
+        let (nv, pair_cap, hits) = (w[1] as usize, w[49] as usize, w[62] as usize);
+        let prefix = w[plan::W_VV_FLEET_NEXT] as usize + (nv + 1) + 6 * pair_cap;
+        let veh = prefix + 5 * (nv + 1);
+        let spans = &self.layout.spans;
+        (0..nv)
+            .filter_map(|v| {
+                let n = next[veh + 2 * nv + v] as usize;
+                (n > 0).then(|| {
+                    let run = next[prefix + v] as usize;
+                    let list = (0..n)
+                        .map(|i| {
+                            let at = hits + 4 * run + 2 * i;
+                            let (gt, h) = (next[at], next[at + 1]);
+                            let pv = spans.iter().position(|s| h >= s.node_off && h < s.node_off + s.nodes).unwrap_or(usize::MAX);
+                            (gt, pv as u32, h - spans.get(pv).map_or(0, |s| s.node_off))
+                        })
+                        .collect();
+                    (v as u32, list)
+                })
+            })
+            .collect()
+    }
+
+    /// Measurement: each owner's box of the fleet (the kernel's flBoxAt: gBeams at
+    /// [`plan::W_VV_FLEET_BOX`], four records a vehicle, the first two its low and high
+    /// corners), World-relative. Empty without the fleet state.
+    #[doc(hidden)]
+    pub fn fleet_owner_boxes(&self) -> Vec<([f32; 3], [f32; 3])> {
+        let wb = self.planner.words[plan::W_VV_FLEET_BOX] as usize;
+        if wb == 0 {
+            return Vec::new();
+        }
+        let beams: Vec<f32> = bytemuck::cast_slice(&self.read(&self.bufs[4])).to_vec();
+        (0..self.layout.spans.len())
+            .map(|v| {
+                let r = |k: usize| [beams[(wb + 4 * v + k) * 4], beams[(wb + 4 * v + k) * 4 + 1], beams[(wb + 4 * v + k) * 4 + 2]];
+                (r(0), r(1))
+            })
+            .collect()
+    }
+
     /// Measurement: the big triangles the last walking contact pass gave threads of their
     /// own ([`plan::PERF_FLEET_WALK_BOX`], the kernel's FL_NEXT_BIG). 0 without the fleet state.
     #[doc(hidden)]

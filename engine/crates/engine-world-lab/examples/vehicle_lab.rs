@@ -2032,6 +2032,30 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
                         }
                     }
                 }
+                // (T16_BOXES=1, measurement: each owner's fleet box and each car's nodes' box,
+                // the whole car's and its core's (nodes within 4 m of its median), World-relative.)
+                if std::env::var("T16_BOXES").as_deref() == Ok("1") {
+                    let pos = x.positions();
+                    for (v, list) in x.fleet_hits() {
+                        let s: Vec<String> = list
+                            .iter()
+                            .map(|&(gt, pv, n)| {
+                                let p = pos.get(pv as usize);
+                                let far = p.map_or(f32::NAN, |p| {
+                                    let med = |k: usize| {
+                                        let mut c: Vec<f32> = p.iter().map(|q| q[k]).collect();
+                                        c.sort_by(f32::total_cmp);
+                                        c[c.len() / 2]
+                                    };
+                                    (p[n as usize] - glam::Vec3::new(med(0), med(1), med(2))).length()
+                                });
+                                format!("tri {gt} x car {pv} node {n} ({far:.1} m from its median)")
+                            })
+                            .collect();
+                        println!("   t16 hits of owner {v}: {}", s.join("; "));
+                    }
+                    t16_boxes(x.fleet_owner_boxes(), pos);
+                }
                 for (k, points, per) in x.contact_group_counts() {
                     println!("   group of {k}, {points} points; per member [listed pairs, hits, listed triangles, candidates] (hit list room {}): {per:?}", 2 * points);
                 }
@@ -3007,6 +3031,87 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
         t_all.elapsed().as_secs_f64()
     );
     Ok(())
+}
+
+/// T16_BOXES=1 (measurement, docs/measurements/lab8-late.md): per car its owner box in the fleet state,
+/// its nodes' box and its core's (nodes within 4 m of the median node), and the pairs of cars whose
+/// owner boxes overlap and whose cores' boxes (grown 0.5 m) overlap.
+fn t16_boxes(own: Vec<([f32; 3], [f32; 3])>, pos: Vec<Vec<glam::Vec3>>) {
+    let span = |lo: [f32; 3], hi: [f32; 3]| (0..3).map(|k| hi[k] - lo[k]).fold(f32::MIN, f32::max);
+    let bx = |p: &[glam::Vec3]| {
+        let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+        for q in p {
+            for k in 0..3 {
+                lo[k] = lo[k].min(q[k]);
+                hi[k] = hi[k].max(q[k]);
+            }
+        }
+        (lo, hi)
+    };
+    let mut cores = Vec::new();
+    let mut line = Vec::new();
+    for (v, p) in pos.iter().enumerate() {
+        let med = |k: usize| {
+            let mut c: Vec<f32> = p.iter().map(|q| q[k]).collect();
+            c.sort_by(f32::total_cmp);
+            c[c.len() / 2]
+        };
+        let m = glam::Vec3::new(med(0), med(1), med(2));
+        let core: Vec<glam::Vec3> = p.iter().copied().filter(|q| (*q - m).length() < 4.0).collect();
+        let far = p.len() - core.len();
+        let (a, b) = bx(p);
+        let (c0, c1) = bx(&core);
+        let o = own.get(v).map_or(0.0, |o| span(o.0, o.1));
+        line.push(format!("{v}: owner {o:.1} nodes {:.1} core {:.1} ({far} past 4 m)", span(a, b), span(c0, c1)));
+        cores.push((c0, c1));
+    }
+    println!("   t16 boxes (span m): {}", line.join("; "));
+    let over = |a: ([f32; 3], [f32; 3]), b: ([f32; 3], [f32; 3]), g: f32| (0..3).all(|k| a.0[k] - g <= b.1[k] && b.0[k] - g <= a.1[k]);
+    let mut po = Vec::new();
+    let mut pc = Vec::new();
+    for a in 0..pos.len() {
+        for b in a + 1..pos.len() {
+            if own.len() == pos.len() && over(own[a], own[b], 0.0) {
+                po.push(format!("{a}-{b}"));
+            }
+            if over(cores[a], cores[b], 0.5) {
+                pc.push(format!("{a}-{b}"));
+            }
+        }
+    }
+    println!("   t16 overlapping pairs: owner boxes {} [{}]; cores +0.5 m {} [{}]", po.len(), po.join(" "), pc.len(), pc.join(" "));
+    // Nodes of two different cars within 0.3 m of each other (a proxy for the point/triangle
+    // hits): per car pair the count, how many of those nodes are torn (past 4 m from their
+    // car's median node) and the closest distance.
+    let meds: Vec<glam::Vec3> = pos
+        .iter()
+        .map(|p| {
+            let med = |k: usize| {
+                let mut c: Vec<f32> = p.iter().map(|q| q[k]).collect();
+                c.sort_by(f32::total_cmp);
+                c[c.len() / 2]
+            };
+            glam::Vec3::new(med(0), med(1), med(2))
+        })
+        .collect();
+    let mut near = std::collections::BTreeMap::<(usize, usize), (u32, u32, f32)>::new();
+    for a in 0..pos.len() {
+        for b in a + 1..pos.len() {
+            for &p in pos[a].iter() {
+                for &q in pos[b].iter() {
+                    let d = (p - q).length();
+                    if d < 0.3 {
+                        let e = near.entry((a, b)).or_insert((0, 0, f32::MAX));
+                        e.0 += 1;
+                        e.1 += u32::from((p - meds[a]).length() >= 4.0) + u32::from((q - meds[b]).length() >= 4.0);
+                        e.2 = e.2.min(d);
+                    }
+                }
+            }
+        }
+    }
+    let s: Vec<String> = near.iter().map(|((a, b), (n, t, d))| format!("{a}-{b}: {n} node pairs, {t} torn nodes, closest {d:.3} m")).collect();
+    println!("   t16 near nodes (< 0.3 m, two cars): {}", if s.is_empty() { "none".to_string() } else { s.join("; ") });
 }
 
 fn main() -> anyhow::Result<()> {

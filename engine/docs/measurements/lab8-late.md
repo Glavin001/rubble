@@ -91,3 +91,43 @@ vehicle-lab-record.mjs --probe --locked --ab 0 --abFrames 1 --abEvery 0.5 --abUn
 
 To get the per-pass profile, use `--ab 4 --abProfile 1,3` instead. The gate row is `lab8-late` in
 `peak-gate.sh`.
+
+## The t 16 → 17 step (frame-locked page states, native)
+
+The page's frame-locked states (`--locked`, surface off, 548 nodes a car) replay natively as rows
+`lab8p_t14` … `lab8p_t20`. Each row copies `cars8_tT.00L.fx` to `STATES/lab8p_tT.fx`.
+`T16_BOXES=1` with `--ab-profile` prints the following for the last frame:
+
+- each owner's fleet box;
+- each car's node box and core box, where the core is the nodes within 4 m of the median node;
+- the car pairs whose nodes are within 0.3 m of each other;
+- every hit as (triangle, point's car, node).
+
+| t | frame ms | split levels ms | fleet grids ms (dispatches) | hits (owner: n) | cars with nodes < 0.3 m |
+|---|---|---|---|---|---|
+| 14 | 13.4 | 1.03 | 0.12 (6) | none | 0-2, 4-7 (torn pieces only) |
+| 15 | 14.0 | 1.05 | 0.16 (8) | none | same |
+| 16 | 14.2 | 1.02 | 0.52 (27) | none | same; cores of 0 and 6 within 0.5 m |
+| 16.5 | 17.0 | 3.16 | 0.74 (34) | 6: 2 | + 0-6: 46 node pairs, no torn node |
+| 17 | 17.1 | 3.03 | 0.74 (34) | 6: 3 | + 0-6: 82 |
+| 17.5 | 17.3 | 3.61 | 0.75 (34) | 0: 4, 6: 3 | + 0-6: 72 |
+| 18 | 17.6 | 3.45 | 0.73 (34) | 0: 3, 6: 1 | + 0-6: 56 |
+
+**Every hit from t 16 to t 18 is between car 0 and car 6.**
+
+- In each hit, a body node of one car (1.2 to 2.5 m from its median node) meets a triangle of the
+  other car.
+- Car 2's torn pieces produce no hit. They lie 8 mm from car 0's torn pieces from t 14 on.
+
+**The levels climb is real contact.** Once the group of 8 has hits, a split levels dispatch costs
+93 to 107 µs instead of 30 µs.
+
+**The grids climb is not box size.**
+
+- The grids pass scans each owner's fixed GRID_BUCKETS at a fixed cell. A dispatch costs 19.5 to
+  22 µs throughout, while car 3's box grows from 101 m to 176 m.
+- What grows is the number of steps that run the pass, from 6 to 34 a frame, as cars 0 and 6 close
+  in.
+
+All 28 owner-box pairs already overlap at t 14, because of the torn pieces. That is a constant cost
+before the climb, not a part of it.
