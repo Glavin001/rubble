@@ -410,8 +410,8 @@
  ],
  "summary": {
   "title": "Physics step in Chrome against the 8 ms target",
-  "verdict": "No scene meets 8 ms yet. Crowded scenes are 1.2–1.4× faster than main with the levels fix on by default; the ring and the 8-car lab are unchanged so far. No lossless change found so far gives the 2.5–6× the crowded scenes still need.",
-  "measured": "Worst GPU time of one 1/60 s physics step, WebGPU in Chrome on an M3 Max, self-collision on, surface contact off (the pages' default). Lab and derby use the generated sedan. The ring page ships the authored sedan; the generated sedan (the product car) was measured on it before today's list and schedule changes. 'Now' was measured with the levels fix switched on, before it became the default: a re-run at the defaults is queued.",
+  "verdict": "No scene meets 8 ms yet. Measured at its defaults against main in one session, this work lowers the worst step by 8–31 % on the crowded scenes (20 cars 51.7 → 37.6 ms, 32 cars 71.6 → 49.7); the 8-car lab and the ring are unchanged within the spread. Medians barely move; the gain is in the peaks.",
+  "measured": "Worst GPU time of one 1/60 s physics step, WebGPU in Chrome on an M3 Max, self-collision on, surface contact off (the pages' default). Main and this work were measured in the same session, each at its own defaults, two runs a scene (three for the ring), worst run shown; the build is PR #176 at da01f4ef6, before the schedule change (which affects World pages such as the ring, not the lab and derby rows). Lab and derby use the generated sedan. The ring page ships the authored sedan; the generated-sedan ring row is older (before today's list and schedule changes) and is being re-measured.",
   "tiles": [
    [
     "0 of 8",
@@ -422,7 +422,7 @@
     "over target at best: the ring as shipped"
    ],
    [
-    "6.3×",
+    "6.2×",
     "over target at worst: 32 cars on the mountain"
    ],
    [
@@ -434,14 +434,14 @@
    {
     "name": "Ring 110k + 1 authored car",
     "main": [
-     7.8,
-     10.2
+     8.4,
+     9.2
     ],
     "now": [
-     7.8,
-     10.2
+     8.1,
+     10.0
     ],
-    "note": "14 runs"
+    "note": "3 runs"
    },
    {
     "name": "Ring 110k + 1 generated car",
@@ -462,28 +462,28 @@
    },
    {
     "name": "Lab mountain, 8 cars",
-    "main": 20.4,
-    "now": 20.6
+    "main": 21.2,
+    "now": 21.4
    },
    {
     "name": "Lab mountain, 20 cars",
-    "main": 52.3,
-    "now": 36.7
+    "main": 51.7,
+    "now": 37.6
    },
    {
     "name": "Lab mountain, 32 cars",
-    "main": 69.9,
-    "now": 50.5
+    "main": 71.6,
+    "now": 49.7
    },
    {
     "name": "Derby, 8 cars",
-    "main": 23.8,
-    "now": 18.7
+    "main": 21.8,
+    "now": 18.2
    },
    {
     "name": "Derby, 32 cars",
-    "main": 39.2,
-    "now": 30.5
+    "main": 34.3,
+    "now": 31.3
    }
   ],
   "groups": [
@@ -567,7 +567,7 @@
      ],
      [
       "Levels: slot table in place of a per-lane walk",
-      "predicted 32-car pile −3.0 to −3.4 %, 20-car mountain −2.3 to −2.7 %; being built"
+      "CUDA, 29 rows bit for bit: 32-car pile −4.7 %, 20-car mountain −2.2 %; Mac suites running"
      ]
     ]
    },
@@ -594,8 +594,8 @@
       "in some runs the car's frame is 6.2 ms, not 4.3, for hundreds of steps: the cause of the ring's worst steps"
      ],
      [
-      "Chrome round: PR #176 against main, and the ring with both cars",
-      "running; the ring rows are re-taken once on the newest head"
+      "Chrome: the ring with both cars on the newest head",
+      "three runs each, after the schedule change; the two rows closest to the target"
      ],
      [
       "A build-dependent result on CUDA",
