@@ -2,7 +2,8 @@
 //! (`engine_softbody::explicit_shift`, `explicit_guard`; jbeam-semantics-spec.md §38.9):
 //! engine-webgpu's `explicit_wall_contact_gpu` on the CUDA executor, and a sedan's wall
 //! crash for the paths its three-node structure has none of (self contact's budgeted
-//! step, the guard in a whole car's node pass).
+//! step, the guard in a whole car's node pass), and the anti-roll bar's series rule
+//! (`explicit_bar`) on the generated sedan landing one side first.
 //!
 //! * `weighted_split`: the pressed node leaves at 5 m/s with the equal split, stays with
 //!   the split by weights, on the GPU as on the CPU;
@@ -90,6 +91,30 @@ fn sedan_crash(on: Switches) -> ExplicitBeams {
     s
 }
 
+/// The generated sedan (raycast wheels, anti-roll bars) 0.25 m above the ground, rolling
+/// at `roll` rad/s so one side lands first: its bars work with no wheel, one wheel and
+/// both wheels of an axle on the ground. `series`: [`ExplicitBeams::series_bar`].
+fn sedan_landing(series: bool, roll: f32) -> ExplicitBeams {
+    use engine_softbody_authoring::authoring::rig;
+    let built = rig::rig_vehicle("sedan", None, None).expect("rig the generated sedan");
+    let files = rig::mod_files(&built);
+    let txt: Vec<(String, String)> = files.iter().filter(|(p, _)| p.ends_with(".jbeam")).map(|(p, b)| (p.clone(), String::from_utf8_lossy(b).into_owned())).collect();
+    let pc = files.iter().find(|(p, _)| p.ends_with(".pc")).map(|(_, b)| String::from_utf8_lossy(b).into_owned());
+    let refs: Vec<(&str, &str)> = txt.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    let d = engine_softbody::jbeam::load_jbeam(&refs, pc.as_deref()).expect("load");
+    let low = d.nodes.iter().map(|n| n.position[1]).fold(f32::MAX, f32::min);
+    let settings = engine_softbody_authoring::vehicle_compare::settings();
+    let (mut s, _) = ExplicitBeams::from_desc_jbeam_raycast(&d, Vec3::new(0.0, 0.25 - low, 0.0), Vec3::ZERO, settings).expect("spawn");
+    s.surface_contact = true;
+    s.series_bar = series;
+    s.finish();
+    assert!(s.drive.as_ref().is_some_and(|d| !d.config.anti_roll.is_empty()), "the generated sedan has anti-roll bars: the case this test stands on");
+    for n in &mut s.nodes {
+        n.vel.y += roll * n.pos.x;
+    }
+    s
+}
+
 struct Outcome {
     /// The worst frame's largest node distance between the GPU and the CPU (m).
     apart: f32,
@@ -139,6 +164,7 @@ fn check(label: &str, on: Switches, push: f32, frames: u32) -> Outcome {
 #[test]
 fn wall_contact_modules() {
     let mut need = std::collections::BTreeSet::new();
+    need.extend(CudaExplicitBeams::modules_for(&[sedan_landing(true, 1.0)], None));
     for on in [[false; 3], [true; 3]] {
         need.extend(CudaExplicitBeams::modules_for(&[pressed(on, 10.0)], None));
         need.extend(CudaExplicitBeams::modules_for(&[sedan_crash(on)], None));
@@ -214,4 +240,28 @@ fn a_sedan_s_wall_crash_follows_the_cpu_with_every_switch() {
         );
         assert!(on.apart <= (off.apart * 4.0).max(1e-6), "with the switches a frame ends {} m from the CPU, {} m without", on.apart, off.apart);
     }
+}
+
+/// The anti-roll bar's series rule: the sedan's landing, 0.4 s in frames of two steps,
+/// each on the GPU from the CPU's state, with the rule off (the default path's own
+/// distance from the CPU) and on. The rule changes the landing (the case), and with it
+/// the kernels are no further from the CPU than without.
+#[test]
+fn the_series_bar_follows_the_cpu_through_a_landing() {
+    if !gpu() {
+        return;
+    }
+    let (off, on) = (run(sedan_landing(false, 1.0), 400, false), run(sedan_landing(true, 1.0), 400, false));
+    let end = |series: bool| {
+        let mut s = sedan_landing(series, 1.0);
+        (0..800).for_each(|_| s.step());
+        s.positions()
+    };
+    let moved = end(false).iter().zip(&end(true)).map(|(a, b)| (*a - *b).length()).fold(0.0, f32::max);
+    eprintln!(
+        "sedan landing one side first, 400 frames of two steps: GPU and CPU at most {:.3e} mm apart in a frame with the bar's default rule ({} frames bit for bit), {:.3e} mm with the series rule ({} bit for bit); the rule moves the car's end state by {:.2} mm",
+        off.apart * 1e3, off.same, on.apart * 1e3, on.same, moved * 1e3
+    );
+    assert!(moved > 1e-4, "the series rule changes nothing in this landing ({moved} m): the case this test stands on");
+    assert!(on.apart <= (off.apart * 4.0).max(1e-6), "with the series rule a frame ends {} m from the CPU, {} m without", on.apart, off.apart);
 }

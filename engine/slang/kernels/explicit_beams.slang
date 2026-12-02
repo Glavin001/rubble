@@ -162,6 +162,9 @@ static const uint FLAG_STATIC_GUARD = 8388608u;
 // ExplicitBeams::budgeted_shift (explicit_shift.rs): the surface pass's position step
 // stores no more than its contact's force took out (surfBudgeted).
 static const uint FLAG_BUDGETED_SHIFT = 16777216u;
+// ExplicitBeams::series_bar (explicit_bar.rs): an anti-roll bar acts with a wheel off the
+// ground too, that wheel hanging on its spring and the bar in series (drvBars).
+static const uint FLAG_SERIES_BAR = 33554432u;
 // The contact position steps' fixed point, units per metre (explicit_beams.rs
 // SHIFT_FIXED, 2^24).
 static const float SHIFT_FIXED = 16777216.0;

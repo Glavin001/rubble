@@ -97,11 +97,3 @@ pub fn energy(k: [f32; 2], smax: [f32; 2], kar: f32, hangs: [bool; 2], len: [f32
     }
     e
 }
-
-/// Refuse a GPU upload of a fleet with [`ExplicitBeams::series_bar`] on: the CPU reference
-/// only, no kernel implements it yet.
-pub fn assert_cpu_only(vehicles: &[ExplicitBeams]) {
-    for (i, v) in vehicles.iter().enumerate() {
-        assert!(!v.series_bar, "explicit vehicles: vehicle {i} has series_bar on (engine-softbody explicit_bar.rs): it runs on the CPU reference only, no GPU kernel implements it yet");
-    }
-}

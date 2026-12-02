@@ -161,17 +161,16 @@ impl ExplicitBeams {
 }
 
 /// What a GPU upload refuses: the measurements with no kernel
-/// ([`crate::explicit_crush::assert_cpu_only`], the anti-roll bar's series rule, the
-/// yielded beam's unloading), and [`ExplicitBeams::budgeted_shift`] without surface
+/// ([`crate::explicit_crush::assert_cpu_only`], the yielded beam's unloading), and [`ExplicitBeams::budgeted_shift`] without surface
 /// contact (the kernels read each node's stiffness from surface contact's records). The
 /// three wall-contact switches themselves run in the kernels (explicit_beams_surface.slang
 /// surfBudgeted and surfUnits, explicit_beams_nodes.slang guardPass,
-/// explicit_beams_beam_phase.slang selfBudgeted). Called by
+/// explicit_beams_beam_phase.slang selfBudgeted), and the anti-roll bar's series rule
+/// (explicit_beams_drive_partners.slang drvBars). Called by
 /// `engine_exec::explicit_plan::ExplicitUpload::new`, the one packer every GPU executor
 /// uploads through.
 pub fn assert_cpu_only(vehicles: &[ExplicitBeams]) {
     crate::explicit_crush::assert_cpu_only(vehicles);
-    crate::explicit_bar::assert_cpu_only(vehicles);
     crate::explicit_relax::assert_cpu_only(vehicles);
     for (i, v) in vehicles.iter().enumerate() {
         assert!(!v.budgeted_shift || v.surface_contact, "explicit vehicles: vehicle {i} has the budgeted position step (budgeted_shift; engine-softbody explicit_shift.rs) without surface contact: on the GPU the rule needs surface_contact on (its records carry each node's stiffness)");

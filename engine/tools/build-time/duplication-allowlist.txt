@@ -26,44 +26,44 @@ explicit_beams_split_member_aero 118259
 explicit_beams_split_member_aero_wide 118259
 explicit_beams_split_member 116405
 explicit_beams_split_member_wide 116405
-explicit_beams_selfsplit_list 97745
-explicit_beams_selfsplit_list_wide 97745
-explicit_beams_aero_nocpl 77714
-explicit_beams_aero_wide_nocpl 77714
-explicit_beams_solo_aero_nocpl 77714
-explicit_beams_solo_aero_wide_nocpl 77714
-explicit_beams_nocpl 75795
-explicit_beams_solo_nocpl 75795
-explicit_beams_solo_wide_nocpl 75795
-explicit_beams_wide_nocpl 75795
-explicit_beams_aero_seg 70885  # +85, 2026-12-01: the static guard of the centred correction (staticGuard) is a third site of shapeNormal; these modules have no surface pass whose saving covers it; +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
-explicit_beams_aero_wide_seg 70885  # +85, 2026-12-01: the static guard of the centred correction (staticGuard) is a third site of shapeNormal; these modules have no surface pass whose saving covers it; +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
-explicit_beams_aero_nosurf 70796  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
-explicit_beams_aero_wide_nosurf 70796  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
-explicit_beams_solo_aero_nosurf 70796  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
-explicit_beams_solo_aero_wide_nosurf 70796  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
-explicit_beams_selfsplit_step_aero 70697  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
-explicit_beams_selfsplit_step_aero_wide 70697  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
-explicit_beams_seg 68966  # +85, 2026-12-01: the static guard of the centred correction (staticGuard) is a third site of shapeNormal; these modules have no surface pass whose saving covers it; +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
-explicit_beams_wide_seg 68966  # +85, 2026-12-01: the static guard of the centred correction (staticGuard) is a third site of shapeNormal; these modules have no surface pass whose saving covers it; +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
-explicit_beams_nosurf 68877  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
-explicit_beams_solo_nosurf 68877  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
-explicit_beams_solo_wide_nosurf 68877  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
-explicit_beams_wide_nosurf 68877  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
-explicit_beams_selfsplit_step 68778  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
-explicit_beams_selfsplit_step_wide 68778  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
+explicit_beams_selfsplit_list 98490  # +745, 2026-12-01: the anti-roll bar's series rule in drvBars, which the drive's parts inline at each of their sites
+explicit_beams_selfsplit_list_wide 98490  # +745, 2026-12-01: the anti-roll bar's series rule in drvBars, which the drive's parts inline at each of their sites
+explicit_beams_aero_nocpl 77861  # +147, 2026-12-01: the anti-roll bar's series rule in drvBars, which the drive's parts inline at each of their sites
+explicit_beams_aero_wide_nocpl 77861  # +147, 2026-12-01: the anti-roll bar's series rule in drvBars, which the drive's parts inline at each of their sites
+explicit_beams_solo_aero_nocpl 77861  # +147, 2026-12-01: the anti-roll bar's series rule in drvBars, which the drive's parts inline at each of their sites
+explicit_beams_solo_aero_wide_nocpl 77861  # +147, 2026-12-01: the anti-roll bar's series rule in drvBars, which the drive's parts inline at each of their sites
+explicit_beams_nocpl 75942  # +147, 2026-12-01: the anti-roll bar's series rule in drvBars, which the drive's parts inline at each of their sites
+explicit_beams_solo_nocpl 75942  # +147, 2026-12-01: the anti-roll bar's series rule in drvBars, which the drive's parts inline at each of their sites
+explicit_beams_solo_wide_nocpl 75942  # +147, 2026-12-01: the anti-roll bar's series rule in drvBars, which the drive's parts inline at each of their sites
+explicit_beams_wide_nocpl 75942  # +147, 2026-12-01: the anti-roll bar's series rule in drvBars, which the drive's parts inline at each of their sites
+explicit_beams_aero_seg 71572  # +85, 2026-12-01: the static guard of the centred correction (staticGuard) is a third site of shapeNormal; these modules have no surface pass whose saving covers it; +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice; +687, 2026-12-01: the anti-roll bar's series rule in drvBars, which the drive's parts inline at each of their sites
+explicit_beams_aero_wide_seg 71572  # +85, 2026-12-01: the static guard of the centred correction (staticGuard) is a third site of shapeNormal; these modules have no surface pass whose saving covers it; +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice; +687, 2026-12-01: the anti-roll bar's series rule in drvBars, which the drive's parts inline at each of their sites
+explicit_beams_aero_nosurf 71483  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice; +687, 2026-12-01: the anti-roll bar's series rule in drvBars, which the drive's parts inline at each of their sites
+explicit_beams_aero_wide_nosurf 71483  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice; +687, 2026-12-01: the anti-roll bar's series rule in drvBars, which the drive's parts inline at each of their sites
+explicit_beams_solo_aero_nosurf 71483  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice; +687, 2026-12-01: the anti-roll bar's series rule in drvBars, which the drive's parts inline at each of their sites
+explicit_beams_solo_aero_wide_nosurf 71483  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice; +687, 2026-12-01: the anti-roll bar's series rule in drvBars, which the drive's parts inline at each of their sites
+explicit_beams_selfsplit_step_aero 71384  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice; +687, 2026-12-01: the anti-roll bar's series rule in drvBars, which the drive's parts inline at each of their sites
+explicit_beams_selfsplit_step_aero_wide 71384  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice; +687, 2026-12-01: the anti-roll bar's series rule in drvBars, which the drive's parts inline at each of their sites
+explicit_beams_seg 69653  # +85, 2026-12-01: the static guard of the centred correction (staticGuard) is a third site of shapeNormal; these modules have no surface pass whose saving covers it; +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice; +687, 2026-12-01: the anti-roll bar's series rule in drvBars, which the drive's parts inline at each of their sites
+explicit_beams_wide_seg 69653  # +85, 2026-12-01: the static guard of the centred correction (staticGuard) is a third site of shapeNormal; these modules have no surface pass whose saving covers it; +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice; +687, 2026-12-01: the anti-roll bar's series rule in drvBars, which the drive's parts inline at each of their sites
+explicit_beams_nosurf 69564  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice; +687, 2026-12-01: the anti-roll bar's series rule in drvBars, which the drive's parts inline at each of their sites
+explicit_beams_solo_nosurf 69564  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice; +687, 2026-12-01: the anti-roll bar's series rule in drvBars, which the drive's parts inline at each of their sites
+explicit_beams_solo_wide_nosurf 69564  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice; +687, 2026-12-01: the anti-roll bar's series rule in drvBars, which the drive's parts inline at each of their sites
+explicit_beams_wide_nosurf 69564  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice; +687, 2026-12-01: the anti-roll bar's series rule in drvBars, which the drive's parts inline at each of their sites
+explicit_beams_selfsplit_step 69465  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice; +687, 2026-12-01: the anti-roll bar's series rule in drvBars, which the drive's parts inline at each of their sites
+explicit_beams_selfsplit_step_wide 69465  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice; +687, 2026-12-01: the anti-roll bar's series rule in drvBars, which the drive's parts inline at each of their sites
 explicit_beams_contact_big_aero_nosurf 39230  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
 explicit_beams_contact_big_aero_wide_nosurf 39230  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
 explicit_beams_contact_big_nosurf 37202  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
 explicit_beams_contact_big_wide_nosurf 37202  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
 explicit_beams_contact_aero_nocpl 35521
 explicit_beams_contact_aero_wide_nocpl 35521
-explicit_beams_selfsplit_member_vv_aero 34327  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
-explicit_beams_selfsplit_member_vv_aero_wide 34327  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
+explicit_beams_selfsplit_member_vv_aero 34567  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice; +240, 2026-12-01: the anti-roll bar's series rule in drvBars, which the drive's parts inline at each of their sites
+explicit_beams_selfsplit_member_vv_aero_wide 34567  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice; +240, 2026-12-01: the anti-roll bar's series rule in drvBars, which the drive's parts inline at each of their sites
 explicit_beams_contact_nocpl 33643
 explicit_beams_contact_wide_nocpl 33643
-explicit_beams_selfsplit_member_vv 32291  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
-explicit_beams_selfsplit_member_vv_wide 32291  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice
+explicit_beams_selfsplit_member_vv 32531  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice; +240, 2026-12-01: the anti-roll bar's series rule in drvBars, which the drive's parts inline at each of their sites
+explicit_beams_selfsplit_member_vv_wide 32531  # +47, 2026-12-01: the budgeted position step of self contact (selfBudgeted) sits in selfTwoBodyCore, which these kernels inline twice; +240, 2026-12-01: the anti-roll bar's series rule in drvBars, which the drive's parts inline at each of their sites
 explicit_beams_split_grouplevels_aero 31461
 explicit_beams_split_grouplevels_aero_wide 31461
 explicit_beams_split_grouplevels 31170

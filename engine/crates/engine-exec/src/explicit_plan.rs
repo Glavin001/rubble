@@ -1458,7 +1458,7 @@ impl ExplicitUpload {
                 | (v.settings.centred_damping as u32) << 18
                 | ((v.settings.centred_damping && v.settings.centred_objective) as u32) << 19
                 | (v.own_travel_reach as u32) << 20
-                | (v.edge_contact as u32) << 21 | (v.weighted_split as u32) << 22 | (v.static_guard as u32) << 23 | (v.budgeted_shift as u32) << 24;
+                | (v.edge_contact as u32) << 21 | (v.weighted_split as u32) << 22 | (v.static_guard as u32) << 23 | (v.budgeted_shift as u32) << 24 | (v.series_bar as u32) << 25;
             vehicle_recs.push([
                 node_off,
                 v.nodes.len() as u32,
