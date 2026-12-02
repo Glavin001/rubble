@@ -86,7 +86,7 @@ impl WebWorld {
     /// self-collision), `triangles` (its collision triangles), `cars` (per vehicle: nodes,
     /// beams and a structural fingerprint, to tell which car file it is), and for the fleet
     /// `surface`
-    /// (surface contact), `vehicleSleep`, `bitExact`, `perfFlags`, `selfSplitUsed` (the
+    /// (surface contact), `vehicleSleep`, `bitExact`, `perfFlags`, `perfFlags2` (the second word), `selfSplitUsed` (the
     /// last frame ran self-collision's split passes).
     #[wasm_bindgen(js_name = runConfig)]
     pub fn run_config(&self) -> String {
@@ -124,6 +124,7 @@ impl WebWorld {
             j["vehicleSleep"] = g.sleep_on().into();
             j["bitExact"] = g.bit_exact().into();
             j["perfFlags"] = g.perf_flags().into();
+            j["perfFlags2"] = g.perf_flags2().into();
             j["selfSplitUsed"] = g.self_split_used().into();
         }
         // (Modules created synchronously after the first step before their compile finished:
