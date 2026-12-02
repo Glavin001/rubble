@@ -186,34 +186,46 @@ view, the two side by side, and every car in one grid. A stopped run resumes.
 
 What is not done, in the order it blocks the goal:
 
-1. **The kernels.** The contact's three switches (12.ap) and the anti-roll bar's (12.aq) are the
-   CPU reference's; a GPU upload with one on is refused, so the lab page still runs the old
-   contact and no converted car's crash is shown there with them. The work: a kernel variant
-   behind a define (`fast-kernels-and-builds`: a feature in its own file behind its define; the
-   runtime-flag version on `claude/wall-contact-gpu` adds 1-4.5 % of duplicated statements to
-   77 default kernels and fails `compile_cost.py --dup-check`). **Started on
-   `claude/fe-import-gpu`** (2026-12-01), as runtime flags after all: a define doubles every
-   module with a node update or the surface pass (the whole frame family, at four variants),
-   which the fan-out ratchet and nvcc's minutes a module rule out. What the draft's 77 failures
-   were, measured (`cargo run --profile fast -p engine-webgpu --bin kernels`, 27 s, then
-   `compile_cost.py --dup-check DIR`): `surfApplyTo` is inlined 12 times a member kernel and
-   every statement added to it counts 12 times. Now: its three per-node tails are one loop,
-   the budget's kappa comes from one function behind an early return and one `budgetedDepth`
-   call replaces the two depth calls (59 kernels back under their lines, the surface pipelines
-   among them), and the guard compiles only into kernels with surface contact. 18 kernels are
-   still over, all from the static guard in the node update: `_nocpl` x 12 by 126 statements,
-   `_seg` x 4 by 798, `wide_nodes` x 2 by 544 (a second copy of `shapeNormal` and of the guard
-   in `nodeUpdateShapes` and `nodeUpdateCoupled`). **Nothing has run on a GPU yet**: the
-   default path's arithmetic is meant to be unchanged (a division by a count of 1, a loop in
-   place of three lines, `budgetedDepth` with kappa 0 is `shiftDepth`) and that is to be
-   proven bit for bit (the scenario matrix on CUDA against the base, then
-   `explicit_wall_contact_gpu` with the upload's refusal lifted). Default kernels byte for byte
-   (`kernel_digest.py`), the variant against the CPU reference in bit-exact mode
-   (`explicit_wall_contact_gpu`, the pressed-node structure), self contact's cap in the three
-   self-contact kernels, the scenario matrix on Modal's CUDA against the base, Chrome's WGSL
-   check and compile cost, `engine-metal` parity, the lab's `wallContact` option. This machine's
-   disk was at 100 % on 2026-12-01 (10 GB free; a build directory was emptied under a running
-   build): build on Modal.
+1. **The kernels.** The contact's three switches (12.ap) and the anti-roll bar's series rule
+   (12.aq) are in the kernels on `claude/fe-import-gpu` (2026-12-01), as runtime flags on the
+   vehicle's flags word (bits 22 to 25), off by default; a GPU upload no longer refuses them
+   (it refuses the crush law, the unloading rule, and the budgeted step without surface
+   contact, whose records carry each node's stiffness). The unloading rule is not ported (its
+   open items are in the strength section).
+   - *Why flags and not a define* (the plan here said a define): a define doubles every
+     module with a node update, the surface pass or the drive (the whole frame family, at
+     four variants), which the fan-out ratchet and nvcc's minutes a module rule out.
+   - *Where*: `surfUnits`/`surfInvMass`/`surfBudgeted` and one `budgetedDepth` call
+     (`explicit_beams_surface.slang`); the guard as passes 1 to 3 of each node update's own
+     loop over the box slots (`guardPass`, `explicit_beams_nodes.slang`,
+     `explicit_beams_rigid_count.slang`), and `staticGuard` for the centred correction;
+     `selfBudgeted` for self contact (`explicit_beams_beam_phase.slang`, called from
+     `selfTwoBodyCore` and the local hits kernel); the bar in `drvBars`
+     (`explicit_beams_drive_partners.slang`), one loop for both rules.
+   - *The default path is bit for bit*: commit 74164d660 against 65a49efbb on Modal's T4
+     (`ENGINE_CUDA_FMAD=0 tools/scenario-matrix/run.sh --cuda --base 65a49efbb --head
+     74164d660`), 12 of 12 rows, verdict PASS; the head is 0.3 to 1.9 % slower a row (noise
+     0.0 to 0.8 %): the flags' branches. The matrix's rows have surface contact off, so the
+     surface pass's default path is covered by the CUDA test below (switches off), not by it.
+   - *The duplication ratchet was raised* (`tools/build-time/duplication-allowlist.txt`, each
+     line with its reason; `--dup-check` and `--check` pass): 4 `_seg` modules by 85
+     statements (the centred correction's guard is a third site of `shapeNormal`), 33 kernels
+     by 47 (`selfBudgeted` in `selfTwoBodyCore`, inlined twice), 30 drive kernels by 147 to
+     745, at most 1.1 % (`drvBars` is inlined at each site of the drive's parts). The lines
+     are meant to come down only: this is for the owner's review. What would pay it back many
+     times is one call site for `driveAheadPart` (5 copies of 3,047 statements).
+   - *Against the CPU reference*: `engine-cuda` `tests/wall_contact.rs` (the pressed-node
+     structure of `explicit_wall_contact_gpu`, a sedan's wall crash, the generated sedan
+     landing one side first; each frame of two steps on the GPU from the CPU's state, switches
+     off and on). Its modules are not CI's: `ENGINE_CUDA_FMAD=0
+     ENGINE_CUDA_EXPLICIT_MODULES="explicit_beams_contact_big_wide,explicit_beams_contact_wide,explicit_beams_solo_wide,explicit_beams_wide,explicit_beams_vv_*,explicit_beams_wide_*,explicit_surface_*"
+     engine/tools/modal/run_cuda_tests.sh --tests wall_contact`. RESULT_PLACEHOLDER
+   - *Not done*: the Mac's matrix and `fast-check.sh` (rung 1.5), Chrome's WGSL validation of
+     every module and its bit-for-bit A/B (rungs 2 and 3), `engine-metal` parity,
+     `explicit_wall_contact_gpu` on wgpu, a surface-contact row of the matrix (the goal rows
+     `wall_s`, `pile8_s` have no portable fixtures), the lab's option for the bar (the
+     `wallContact` option sets the three contact switches only), and a converted car's
+     crash on the lab page.
 2. **The switches off by default.** They go on together or not at all: the converter's create
    energy under the default contact (12.ak-12.am), so they wait for 1 and the owner's review.
 3. **The Silverado** fails C1 by 2 mm (0.129 m against 0.127; 0.278 before) and is over two

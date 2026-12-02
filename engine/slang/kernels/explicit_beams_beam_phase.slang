@@ -454,10 +454,14 @@ float selfBudgeted(uint4 x, float4 w, float m)
     float kappa = 0.0;
     for (uint j = 0u, jStop = EB_END(1036, j, 4u, 1u); j < jStop; j++)
     {
-        float share = smul(w[j], smul(m, ownInvMass(x[j])));
-        if (share != 0.0)
+        // A node the hit does not weigh on may be no node at all: not read. (The CPU skips
+        // a share of 0; an immovable node's is 0 with a weight, and adds 0 here.)
+        if (w[j] > 0.0)
+        {
+            float share = smul(w[j], smul(m, ownInvMass(x[j])));
             kappa = nf(kappa + smul(smul(asfloat(gStatic[gP.surfSeg + gP.vehicles + x[j]].x),
                                          float(uint(gAcc[gP.selfSplit + x[j]].load()))), smul(share, share)));
+        }
     }
     return kappa;
 }
