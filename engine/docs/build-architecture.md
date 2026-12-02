@@ -20,6 +20,7 @@ engine-softbody-authoring  the generated cars, visual meshes (flexmesh, glb), co
 engine-exec                the plans (rigid, explicit, terrain), built on the runtime model
 engine-webgpu / -metal / -cuda   executors; their build scripts compile the kernels
 engine-world, -ffi, -world-wasm  the World and its bindings
+engine-api-gen                   writes the bindings from the World's Rust (dev tool, leaf)
 ```
 
 Direction is downward only. In particular:
@@ -36,6 +37,13 @@ Direction is downward only. In particular:
   (`engine-world-wasm`) use.
 - **`engine-kernel-manifest` depends on nothing.** It is the bottom of every kernel
   build; anything it imports would rerun every kernel build script when edited.
+- **`engine-api-gen` is a leaf that only runs as a test.** It depends on `syn` and no
+  engine crate: it reads `engine-world`'s source as text, so it never compiles the World,
+  and nothing depends on it, so no build waits for it. It writes the wasm methods, the
+  TypeScript declarations and the C++ wrapper (checked in; `cargo test -p engine-api-gen`
+  fails when one is stale, `BLESS=1` rewrites them). The generated Rust
+  (`engine-world-wasm/src/generated/`) is compiled with that crate like any other source;
+  `check.py`'s size rules skip `generated/` folders, and it has no other rule for this crate.
 
 ## Kernels as data
 

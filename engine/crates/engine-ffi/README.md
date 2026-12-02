@@ -105,6 +105,54 @@ for (;;) {
 rbDestroyWorld(world);
 ```
 
+## C++: `include/rubble.hpp`
+
+`rubble.hpp` is a header-only C++ wrapper over `rubble.h` (C++14 or later; it includes
+`rubble.h`, which stays the ABI). It is generated, not written: `engine-api-gen` reads the
+prototypes in `rubble.h` and writes one `rb::World` method per C function that takes the
+world, so it has every call the C ABI has. `cargo test -p engine-api-gen` fails when the
+committed copy is stale; `BLESS=1 cargo test -p engine-api-gen` rewrites it (after
+`rubble.h` itself is current). Do not edit it. The CI package and `build-ffi.sh` do not
+carry it yet: take it from `crates/engine-ffi/include/`, beside `rubble.h`.
+
+What a method changes from its C function, and nothing else:
+
+- `rb::World` owns the `RbWorld` (move-only, destroyed with the object);
+- a failing `RbResult` is thrown as `rb::Error` (`code` is the `RbResult`, `what()` is
+  `rbGetLastError()`);
+- a single result written through a last `T *out` is returned by value;
+- a `const T *def` is taken as `const T &def`.
+
+Names drop the `rb` prefix and the `World_` of world calls: `rbBody_SetTransform` is
+`world.bodySetTransform`, `rbCreateBody` is `world.createBody`, `rbWorld_Step` is
+`world.step`. Definitions are the C structs and come from the same `rbDefault*Def()`
+functions; arrays stay a pointer and a count, and units and axes follow
+`RbWorldDef::coordinates` as in C. Each method's comment names its C function.
+
+```cpp
+#include "rubble.hpp"
+
+RbWorldDef wd = rbDefaultWorldDef();
+rb::World world(wd);                          // rbCreateWorld; rbDestroyWorld at scope end
+
+RbBodyDef bd = rbDefaultBodyDef();
+bd.type_ = RB_DYNAMIC_BODY;
+bd.transform.p = {0, 4, 0};
+RbBodyId crate = world.createBody(bd);        // the id is returned, not an out parameter
+
+world.createBoxShape(crate, rbDefaultShapeDef(), {0.5f, 0.5f, 0.5f}, RbTransform{});
+world.step();                                 // never waits
+RbFrame frame = world.poll(/*coalesce*/ true, /*wait*/ false);
+for (uint32_t i = 0; i < frame.move_count; ++i) { /* frame.moves[i].transform */ }
+```
+
+The fragment is the body of a function; wrap it in `try { ... } catch (const rb::Error &e)`
+to handle a refused call. It compiles with
+`g++ -std=c++20 -Wall -Wextra -Werror -fsyntax-only -I include` (C++14 is the minimum). The
+wrapper covers calls that take the world: functions that do not (`rbDefault*Def`,
+`rbGetLastError`, the `rbPlay_*` family, which has its own handle) are called as in C, and
+`world.get()` gives the `RbWorld *` for a C function it has no method for.
+
 ## Destruction reactions
 
 Every reaction of `engine/docs/destruction-reactions.md` is reachable from C
