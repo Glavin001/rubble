@@ -50,11 +50,12 @@ impl ExplicitBeamsGpu {
 
     /// Whether a lone vehicle's frames can take the self split: they do unless the fleet runs
     /// the wide passes ([`Self::lone_wide`]; only `Kernel::Frame` frames split). A car the wide
-    /// passes do not run (one with the `EB_AERO` features: wings, fuselage drag, commands,
-    /// shocks2, triggers, slide nodes or parking brakes, such as the community ETK K-series
-    /// with its two slide nodes) runs the frame kernel, which splits by default: its
-    /// page compiles the split's step, walk and pairs before the first step
-    /// ([`Self::ahead_reachable`] with `self_split` on), as the lab's pages do.
+    /// passes do not run (one with the `EB_AERO` features other than slide nodes: wings,
+    /// fuselage drag, commands, shocks2, triggers or parking brakes) runs the frame kernel,
+    /// which splits by default: its page compiles the split's step, walk and pairs before
+    /// the first step ([`Self::ahead_reachable`] with `self_split` on), as the lab's pages
+    /// do. (A car with slide nodes alone, such as the community ETK K-series, runs the wide
+    /// passes, whose node and hits passes take their forces and run them: `EB_SLIDES`.)
     pub fn self_split_reachable(specs: &[crate::ComputeSpec]) -> bool {
         !Self::lone_wide(specs)
     }
@@ -86,18 +87,21 @@ mod tests {
     use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitBeamsSettings};
 
     /// The ring page's warm-up (ring_drive.rs): a lone wide car compiles the kept list's
-    /// modules ahead and leaves the self split's step module deferred; a car the wide passes
-    /// do not run (an `EB_AERO` car: here the generated sedan with one slide node, as the
-    /// ETK K-series has two) compiles the split's step, walk and pairs ahead.
+    /// modules ahead and leaves the self split's step module deferred; a car with slide
+    /// nodes alone (here the generated sedan with one, as the ETK K-series has two) runs
+    /// the wide passes too, with the same warm-up; a car with another aero feature (a
+    /// parking brake) runs the frame kernel and compiles the split's step, walk and pairs
+    /// ahead.
     #[test]
     fn ring_warms_the_self_split_of_a_car_off_the_wide_passes() {
+        use engine_exec::explicit_plan::WIDE_PASSES;
         use engine_softbody_authoring::authoring::{build, style, BuildParams, Resolution};
         let truck = build(&style("sedan").unwrap(), &BuildParams { resolution: Resolution::Low, ..Default::default() }).unwrap().truck;
         let sedan = ExplicitBeams::from_truck_raycast(&truck, None, glam::Vec3::ZERO, 0.0, glam::Vec3::ZERO, ExplicitBeamsSettings::default())
             .unwrap()
             .0;
-        let mut aero = sedan.clone();
-        aero.slides.push(engine_softbody::explicit_triggers::SlideNode {
+        let mut slide = sedan.clone();
+        slide.slides.push(engine_softbody::explicit_triggers::SlideNode {
             node: 0,
             spring: 1.0e4,
             break_force: 1.0e9,
@@ -105,6 +109,8 @@ mod tests {
             segment: None,
             broken_away: false,
         });
+        let mut brake = slide.clone();
+        brake.brakes.push(engine_softbody::explicit_beams::WheelBrake { axle: [0, 1], arm: 2, first: 3, count: 1, torque: 100.0 });
         let cap = engine_exec::explicit_plan::CouplingCapacity { bodies: 2, shapes: 4, planes: 16 };
         let ring = |car: &ExplicitBeams| {
             let mut specs = ExplicitBeamsGpu::compute_specs_for(std::slice::from_ref(car), Some(cap), false);
@@ -117,9 +123,19 @@ mod tests {
         assert!(!split, "the generated sedan runs the wide passes");
         assert!(deferred(&specs, "explicit_beams_selfsplit_step_wide"));
         assert!(!deferred(&specs, "explicit_beams_selfsplit_walk_wide") && !deferred(&specs, "explicit_beams_selfsplit_pairs_wide"));
-        let (split, specs) = ring(&aero);
-        assert!(split, "a car with a slide node runs the frame kernel");
-        assert!(!specs.iter().any(|s| s.module == engine_exec::explicit_plan::WIDE_PASSES[0]));
+        let (split, specs) = ring(&slide);
+        assert!(!split, "a car with slide nodes alone runs the wide passes");
+        for m in WIDE_PASSES {
+            assert!(!deferred(&specs, m), "{m} compiled ahead");
+        }
+        // (The kept list's modules: the list's, the aero frame variant's walk and pairs.)
+        for m in ["explicit_beams_selfsplit_list_wide", "explicit_beams_selfsplit_walk_aero_wide", "explicit_beams_selfsplit_pairs_aero_wide"] {
+            assert!(!deferred(&specs, m), "{m} compiled ahead");
+        }
+        assert!(deferred(&specs, "explicit_beams_selfsplit_step_aero_wide"));
+        let (split, specs) = ring(&brake);
+        assert!(split, "a car with a parking brake runs the frame kernel");
+        assert!(!specs.iter().any(|s| s.module == WIDE_PASSES[0]));
         for m in ["explicit_beams_selfsplit_step_aero_wide", "explicit_beams_selfsplit_walk_aero_wide", "explicit_beams_selfsplit_pairs_aero_wide"] {
             assert!(!deferred(&specs, m), "{m} compiled ahead");
         }

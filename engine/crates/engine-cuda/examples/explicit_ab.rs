@@ -49,7 +49,7 @@
 
 use engine_cuda::CudaExplicitBeams;
 use engine_exec::explicit_plan::VV_PART;
-use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitBeamsSettings, JbeamWheels, StaticBox};
+use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitBeamsSettings, StaticBox};
 use engine_softbody::explicit_contact::ExplicitBeamsWorld;
 use engine_softbody::procedural::{car_truck_bare, CarParams};
 use glam::{Quat, Vec3};
@@ -127,10 +127,25 @@ fn car(kind: &str) -> anyhow::Result<ExplicitBeams> {
             }
             let refs: Vec<(&str, &str)> = texts.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
             let desc = engine_softbody::jbeam::load_jbeam(&refs, pc.as_deref()).map_err(anyhow::Error::msg)?;
-            let s = ExplicitBeamsSettings { turbulence: false, drag: false, ..Default::default() };
-            ExplicitBeams::from_desc_jbeam_with(&desc, JbeamWheels::Pressure, Vec3::ZERO, Vec3::ZERO, s)
-                .map_err(anyhow::Error::msg)?
-                .0
+            // As the ring page loads a JBeam car (engine-world-wasm ring_drive.rs,
+            // jbeam_vehicle_on with raycast wheels: from_desc_jbeam_raycast, which also
+            // attaches the drive), with the page's settings: the car the page times.
+            let s = ExplicitBeamsSettings { fast_inv_sqrt: true, ..Default::default() };
+            let c = ExplicitBeams::from_desc_jbeam_raycast(&desc, Vec3::ZERO, Vec3::ZERO, s).map_err(anyhow::Error::msg)?.0;
+            println!(
+                "car {}: nodes {} beams {} triangles {} slide nodes {} (wings {} commands {} brakes {} shocks2 {} triggers {})",
+                dir.display(),
+                c.nodes.len(),
+                c.beams.len(),
+                c.triangles.len(),
+                c.slides.len(),
+                c.wings.len(),
+                c.commands.len(),
+                c.brakes.len(),
+                c.shocks2.len(),
+                c.triggers.len()
+            );
+            c
         }
     };
     let low = c.nodes.iter().map(|n| n.pos.y).fold(f32::MAX, f32::min);

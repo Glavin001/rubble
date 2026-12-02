@@ -45,6 +45,11 @@ void nodeUpdate(uint gi, uint4 info, uint vehicle, uint local, uint step, float3
         nodeRetire(gi);
         return;
     }
+#ifdef EB_SLIDES
+    // (Slide nodes, EB_SLIDES: the slot's forces taken here, once, and added where the
+    // update adds them, in each of its forms: slideTake's sum at one call site.)
+    if ((info.x >> NODE_SLOT_SHIFT) != 0u) gSlideTaken = slideTakeForce(info.x >> NODE_SLOT_SHIFT);
+#endif
     if (cplHas(vehicle))
     {
         nodeUpdateCoupled(gi, info, vehicle, local, step, origin, flagsV, ground, boxOff, boxCount, beamOff, groupOff,
@@ -77,8 +82,10 @@ void nodeUpdate(uint gi, uint4 info, uint vehicle, uint local, uint step, float3
         gAcc[gi * 3u + 1u].store(0);
         gAcc[gi * 3u + 2u].store(0);
     }
-#ifdef EB_AERO
+#if defined(EB_AERO)
     if ((info.x >> NODE_SLOT_SHIFT) != 0u) f = slideTake(f, info.x >> NODE_SLOT_SHIFT);
+#elif defined(EB_SLIDES)
+    if ((info.x >> NODE_SLOT_SHIFT) != 0u) f = sadd3(f, gSlideTaken);
 #endif
     uint flags = info.x;
     float3 pos = P.xyz;
@@ -124,6 +131,9 @@ uint nodeUpdateSolo(uint gi, uint4 info, uint vehicle, uint local, uint step, fl
         nodeRetire(gi);
         return 0u;
     }
+#ifdef EB_SLIDES
+    if ((info.x >> NODE_SLOT_SHIFT) != 0u) gSlideTaken = slideTakeForce(info.x >> NODE_SLOT_SHIFT);
+#endif
     if (cplHas(vehicle))
     {
         return nodeUpdateCoupled(gi, info, vehicle, local, step, origin, flagsV, ground, boxOff, boxCount, beamOff,
@@ -156,8 +166,10 @@ uint nodeUpdateSolo(uint gi, uint4 info, uint vehicle, uint local, uint step, fl
         gAcc[gi * 3u + 1u].store(0);
         gAcc[gi * 3u + 2u].store(0);
     }
-#ifdef EB_AERO
+#if defined(EB_AERO)
     if ((info.x >> NODE_SLOT_SHIFT) != 0u) f = slideTake(f, info.x >> NODE_SLOT_SHIFT);
+#elif defined(EB_SLIDES)
+    if ((info.x >> NODE_SLOT_SHIFT) != 0u) f = sadd3(f, gSlideTaken);
 #endif
     uint flags = info.x;
     float3 pos = P.xyz;
@@ -320,8 +332,10 @@ uint nodeUpdateShapes(uint gi, uint4 info, uint vehicle, uint local, uint step, 
         gAcc[gi * 3u + 1u].store(0);
         gAcc[gi * 3u + 2u].store(0);
     }
-#ifdef EB_AERO
+#if defined(EB_AERO)
     if ((info.x >> NODE_SLOT_SHIFT) != 0u) f = slideTake(f, info.x >> NODE_SLOT_SHIFT);
+#elif defined(EB_SLIDES)
+    if ((info.x >> NODE_SLOT_SHIFT) != 0u) f = sadd3(f, gSlideTaken);
 #endif
     uint flags = info.x;
     float3 pos = P.xyz;
