@@ -16,9 +16,10 @@ build was measured while the other was built.
 
 - **Attribution:** no first-load peak in these runs was a pipeline compile. The worst steps
   of the first 8 s are physics heavier at the start (the ring settling, the cars' first
-  contacts and impacts) and, on the ring, one 0.55 s rigid step at step 1 that is neither a
-  compile nor a lazy buffer clear (one-time work inside the rigid step: for the rigid
-  solver's owners). Catch-up does not raise a step's GPU time.
+  contacts and impacts) and, on the ring, one 0.55 s step at step 1: the browser planned it
+  from zeroed counters (the solve loop over 110k bodies in one workgroup). **Fixed** (same
+  results, hashed): the ring's first-load peak is now 23–24 ms. Catch-up does not raise a
+  step's GPU time.
 - **Fix (a), on by default:** the pages compile every kernel their settings can reach before
   the first step (vehicle modules that used to compile in the background and switch paths
   mid-run, and the World's own kernels that used to be created inside the first steps), with
@@ -58,9 +59,9 @@ Measurement only (nothing the page does changes):
   cost). Catch-up is a column: see below why it is not a cause.
 
 Tables from the before build's first run of each scenario (`out/chrome-peak/before3`; the
-other runs agree, see the repeat table). The `a?` mark on the ring's steps 0 and 1 turned
-out wrong: the 550–575 ms step is just as large with every kernel compiled ahead (after
-build), so it is not a compile (see "The ring's 0.55 s step" below).
+other runs agree, see the repeat table). The `a?` mark these tables gave the ring's steps 0
+and 1 turned out wrong and was removed from the report: the 550–575 ms step was a plan from
+zeroed counters (see "The ring's 0.55 s step" below), fixed.
 
 **ring-sedan-sleep** (before build, run 1; first-load peak 561.51 ms, 131 of 413 steps over 8 ms; median after the window 6.88 ms). Primary causes of the worst 20: a? 2, a 1, b 17.
 
@@ -318,36 +319,58 @@ run equals one that settled live. What it needs, and why it was not built in thi
   instead of stepping to them); until then the first 2–3 s of the ring are the scene's
   settling, reported as such by the gate.
 
-## The ring's 0.55 s step
+## The ring's 0.55 s step: found and fixed
 
-Every ring run has one step of 550–576 ms: World step 1 (the second), in the rigid `step`
-phase (about 550 ms of it), before and after the warm-up, with sleep on (`ring-sedan-sleep`)
-and off (`ring-sedan`, 558 ms). The page waits for it (a 617 ms frame with no step taken:
-both steps in flight). It is GPU time inside the step's own passes:
+Every ring run had one step of 550–576 ms at World step 1 (the second): a half-second freeze
+right after load, before and after the warm-up, with sleep on or off.
 
-- **Not a pipeline compile:** with every World kernel compiled ahead and created as a cache
-  hit before the first step (after build), it is unchanged.
-- **Not WebGPU's lazy zero-fill of never-written buffers:** a build that read every World
-  buffer before the first step (60 buffers, 783 MB, 0.1 s) still had it (555.6 ms); that
-  change was reverted.
-- **It is the primal solve, and only in Chrome** (follow-up, 2026-12-01):
-  - Chrome, `timing=phases` (`out/ring-phases`): step 0 is 25.0 ms (coloring 6.8, primal
-    3.8, coupling plan 3.2, ...); **step 1 is 558.4 ms, of it `primal` 550.2 ms, and the step
-    has no `coloring` or `dual` segment**; step 2 is 12.7 ms (primal 3.7, dual 1.8, ...).
-    Later steps' median 4.7 ms.
-  - Native, the same scene (`brick_ring_drive_probe`, `BR_CAR=showcase BR_SLEEP=1`): no step
-    after the first is over 250 ms of wall time (the first, 641 ms, includes the native
-    pipelines' creation). The kernel replay of step 1 from its own state
-    (`RUBBLE_KERNEL_REPLAY_AT=1`, `out/ring-replay-step1.json`): the whole step 11.2 ms in
-    107 dispatches; primal 46.5 % (`solve_primal_color_compact`, 36 dispatches, 5.2 ms),
-    dual 17.3 %, broadphase query 13.1 %, colouring present.
-  - So in Chrome the second step takes another primal path than natively: without its
-    colouring and dual segments, with the primal phase about 100× its normal cost (the shape
-    of a solve that runs serially, e.g. a single-workgroup or tail variant over 110k bodies).
-    Which path the rigid step picks there (a capacity, a device limit such as Chrome's 10
-    storage buffers a stage, or a colouring reused from step 0) is the rigid solver's code,
-    not touched here. Next: log the rigid plan's primal path choice per step in Chrome
-    (`timing=phases` plus `--labels`, or a host span per primal variant).
+**Cause.** The browser's World is pipelined: it plans step 1 before step 0's counters
+(awake bodies, contacts, colours) have come back, and until any arrive `WgpuSim`'s
+`last_counters` are all zeros. The rigid plan reads zeros as "nothing awake, no contacts,
+no colours", so for step 1 it chose the **solve loop** (`solve_primal_sparse_loop*`: every
+solver iteration in ONE workgroup, meant for at most 256 awake bodies and 128 contacts,
+`rigid_plan::solve_loop`) and colour headrooms counted from zero. On the ring that solved
+110,440 bodies in one workgroup:
+
+- Chrome, `timing=phases` (`out/ring-phases`): step 1 558.4 ms, of it `primal` 550.2 ms,
+  and no `coloring` or `dual` segment (the loop runs the duals inside its one dispatch);
+  step 0 25.0 ms, step 2 12.7 ms.
+- Native (`brick_ring_drive_probe`, `BR_CAR=showcase BR_SLEEP=1`): the host drains every
+  step's counters before the next, so step 1 is planned from real counters. No step after
+  the first takes over 250 ms of wall time, and the kernel replay of step 1
+  (`RUBBLE_KERNEL_REPLAY_AT=1`, `out/ring-replay-step1.json`) is 11.2 ms in 107 dispatches,
+  `solve_primal_color_compact` per colour plus the duals.
+- Ruled out earlier: a compile (unchanged with the warm-up) and the browser's lazy buffer
+  zero-fill (reading every World buffer first changed nothing).
+
+**Fix (a bug fix, behind nothing; `gpu.rs`, 3de48824e).** Until some counters or plan hints
+have reached the host (`counters_seen`), `WgpuSim::step_modes` plans as step 0 does: no
+solve loop, no colour headrooms.
+
+**Same results:** `tools/webgpu-profile/stale-plan-hash.js` (harness `--eval`, the ring
+frame-locked, sleep off) takes the first two steps back to back, as the real-time loop does,
+then hashes the World's body records and the car's nodes after step 1 and after step 60.
+Before (the merged tree without the fix) and after, twice each: the same hashes, body
+`f7c5e900e6383003` and car `93bcfe066449924f` after step 1, body `98a3aa364e852c47` and car
+`b6543d5643bce32a` after step 60 (`out/logs/hashrun2.log`). Step 1's GPU time: 553.5 and
+556.8 ms before, 13.41 and 13.49 ms after.
+
+**The gate, before and after** (`ring-sedan-sleep`, `--repeat 3`, one hold each, no other
+GPU users seen; `out/chrome-peak/ringfix-before`, `ringfix-after`):
+
+| | First-load peak (3 runs) | First-load steps over 8 ms | Max after the window | Median | First step result |
+|---|---|---|---|---|---|
+| before | 549.0–553.0 ms | 116, 116, 131 | 7.76–10.50 | 6.56–6.91 | 18.3, 18.3, 18.4 s |
+| after | **23.0–24.1 ms** | 124, 131, 133 | 7.78–8.70 | 6.10–7.03 | 17.9, 17.8, 17.6 s |
+
+The ring's first-load peak is now its settling (b); step 1 is 13.6 ms.
+
+**Still true:** in the browser `last_counters.awake_count` is refreshed only when a step's
+counters are drained (`World` drains when nothing is in flight); otherwise only the contact
+and colour hints are updated. The solve loop's gate therefore reads an awake count that can
+be old. It no longer matters at load; whether it picks the loop wrongly later (after an
+impact wakes many bodies while the counted awake count is still small) was not seen here and
+was not checked: a follow-up for the rigid plan's owners.
 
 ## (c) Catch-up
 
@@ -505,8 +528,8 @@ off; rigid sleep on except `ring-sedan` (off by its query); bit-exact off. `ring
    40 ms at 20, against later medians of 13.6 and 26), the derby's first impacts. These are
    the same costs as the rows' later peaks; they need the solver work other sessions own (or,
    for the ring, a pre-settled state: proposed above, needs a World file format).
-2. **The ring's 0.55 s step** (step 1 of every ring run, before and after the warm-up, sleep on
-   or off): see below.
+2. **The ring's 0.55 s step** is fixed (above); the solve loop's gate can still read an old
+   awake count in the browser later in a run (not seen; a follow-up).
 3. **A visitor without the system's Metal cache** pays the full compiles; the warm-up now
    pays them on Chrome's compile threads before the first step instead of on the GPU
    process's main thread inside the first steps. Not measured (it needs the machine's Metal
