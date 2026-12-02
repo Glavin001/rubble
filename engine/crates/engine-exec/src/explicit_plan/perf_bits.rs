@@ -131,6 +131,35 @@ mod tests {
         p.set_coupled_wide(false);
         assert!(!p.set_coupling(true), "coupled wide off: a workgroup a vehicle");
         assert!(!p.set_coupling(false) && p.set_wide(true), "the host may still choose wide");
+        // The reused pair list needs the modules it launches compiled (a page's warm-up:
+        // ExplicitBeamsGpu::ahead_wide_list), not the self split's step module.
+        p.set_coupled_wide(true);
+        p.set_coupling(true);
+        let lanes = up.layout.lanes;
+        let step = super::super::self_split_module_names(false, lanes, false)[0].0.clone();
+        let ready = |m: &str| m != step;
+        let sw = super::super::schedule::Switches {
+            group_split: false,
+            group_split_tests: true,
+            self_split: false,
+            wide_list: true,
+            wide_fused: true,
+            wheels_bodies: false,
+            vv_grid: true,
+            group_apart: true,
+            current: true,
+            ablate: false,
+            debug: false,
+            wide_allowed: true,
+            aero: false,
+            lanes,
+            vehicles: 1,
+            level_want: 0,
+            self_split_skip: 0,
+            ready: &ready,
+        };
+        let f = super::super::schedule::frame(&mut p, &sw, 34);
+        assert_eq!(f.kind.wide_list, 34, "a coupled lone car: wide with the list, its step module not compiled");
     }
 
     /// [`super::PERF_ALL`] lists every single-bit `PERF_*` switch the sources define.

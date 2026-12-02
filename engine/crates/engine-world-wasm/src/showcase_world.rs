@@ -122,8 +122,11 @@ impl WebWorld {
         let fleet: Vec<ExplicitBeams> = (0..n)
             .map(|k| templates[k % templates.len()].clone())
             .collect();
-        let specs =
+        let mut specs =
             engine_webgpu::ExplicitBeamsGpu::compute_specs_for(&fleet, Some(town_coupling().capacity), town_coupling().bit_exact);
+        // A lone car runs the wide passes coupled (coupled-wide.md): their reused pair
+        // list's modules before the first step, as the ring page's warm-up.
+        engine_webgpu::ExplicitBeamsGpu::ahead_wide_list(&mut specs);
         crate::warm_pipelines(&device, &specs, crate::hear_fn(progress)).await.map_err(err)?;
         let s = res(showcase(
             GpuContext::Shared {
