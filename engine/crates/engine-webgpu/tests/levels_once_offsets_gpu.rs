@@ -87,7 +87,19 @@ fn levels_once_matches(
         assert_eq!(gpu.perf_flags() & PERF_LEVELS_ONCE, 0);
         gpu.frame(steps);
         gpu.wait();
-        let off = gpu.state_words();
+        // (The vehicle-contact plan's records masked: planning state, outside the lab's
+        // verdict too: `vv_record_words`; a car's "too big for the grid" flag depends on which
+        // vehicle overflowed a bucket first.)
+        let plan = gpu.vv_record_words();
+        let mask_plan = |mut w: Vec<(&'static str, Vec<u32>)>| {
+            for (name, v) in &mut w {
+                if *name == "misc" && plan.end <= v.len() {
+                    v[plan.clone()].fill(0);
+                }
+            }
+            w
+        };
+        let off = mask_plan(gpu.state_words());
         let sizes = gpu.contact_group_sizes();
         gpu.restore(&snap);
         gpu.set_perf_flags(flags | mask);
@@ -98,7 +110,7 @@ fn levels_once_matches(
         );
         gpu.frame(steps);
         gpu.wait();
-        let on = gpu.state_words();
+        let on = mask_plan(gpu.state_words());
         if let Some(d) = first_diff(&off, &on) {
             panic!("{label} (self split {self_split}): frame {f} (groups {sizes:?}): levels-once with offsets differs at {d}");
         }
