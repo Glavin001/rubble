@@ -596,10 +596,6 @@
      [
       "Chrome: the ring with both cars on the newest head",
       "three runs each, after the schedule change; the two rows closest to the target"
-     ],
-     [
-      "A build-dependent result on CUDA",
-      "adding unrelated code changed an end state: being reproduced for a separate hunt"
      ]
     ]
    },
