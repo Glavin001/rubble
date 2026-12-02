@@ -33,6 +33,11 @@ export function attachProfiler(getWorld, opts = {}) {
   const rafNative = window.requestAnimationFrame.bind(window);
   const pageSpans = new Map();
   let gpuPending = [];
+  // The whole recording, unbounded by `keep` (capped at LOG_CAP): one entry per timed step
+  // and per display frame, so a run can report its peak, not only its median
+  // (tools/webgpu-profile/peak-gate.sh). `t` is seconds since start().
+  const LOG_CAP = 200000;
+  let log = { steps: [], frames: [], calls: [], t0: 0 }, logT0 = 0;
 
   // Every rAF callback timed; callbacks of one display frame share its timestamp.
   window.requestAnimationFrame = (cb) => rafNative((now) => {
@@ -44,10 +49,28 @@ export function attachProfiler(getWorld, opts = {}) {
   });
 
   // The World's frames carry their steps' GPU times: read them as the page polls.
+  // Each step call is logged too (measurement only: the call is forwarded unchanged):
+  // its index, when it was taken and its host ms, so a step's GPU time can be joined
+  // with the frame that took it (several steps a frame: catch-up) and with a pipeline
+  // created during it (tools/webgpu-profile/pipeline-log.js).
+  let stepsInFrame = 0;
   function watchWorld() {
     const w = getWorld?.();
     if (!w || wrapped.has(w)) return;
     wrapped.add(w);
+    if (typeof w.step === 'function' && typeof w.stepCount === 'function') {
+      const step = w.step.bind(w);
+      w.step = (...a) => {
+        if (!on) return step(...a);
+        const i = w.stepCount(), t0 = performance.now();
+        const r = step(...a);
+        if (r !== false) {
+          stepsInFrame++;
+          if (log.calls.length < LOG_CAP) log.calls.push([i, +(t0 - logT0).toFixed(3), +(performance.now() - t0).toFixed(3)]);
+        }
+        return r;
+      };
+    }
     const poll = w.poll.bind(w);
     w.poll = () => {
       const f = poll();
@@ -57,7 +80,16 @@ export function attachProfiler(getWorld, opts = {}) {
   }
 
   function finishFrame() {
-    if (!cur) return;
+    if (!cur) {
+      // Steps polled outside a display frame (a frame-locked page steps from a call, not
+      // from rAF): logged at the time they arrived.
+      if (on && gpuPending.length) {
+        const t = (performance.now() - logT0) / 1000;
+        for (const g of gpuPending) pushStep(t, g);
+        gpuPending = [];
+      }
+      return;
+    }
     const spans = JSON.parse(hostSpans());
     const host = {}; let suspendedMs = 0, suspended = 0;
     for (const s of spans) {
@@ -67,17 +99,37 @@ export function attachProfiler(getWorld, opts = {}) {
     const page = Object.fromEntries(pageSpans); pageSpans.clear();
     const gpu = gpuPending; gpuPending = [];
     const prev = frames[frames.length - 1];
+    if (on) {
+      const t = (cur.now - logT0) / 1000;
+      const top = Object.entries({ ...host, ...page }).sort((a, b) => b[1] - a[1]).slice(0, 6);
+      // (dt: ms since the previous display frame; n: steps taken in this frame.)
+      if (log.frames.length < LOG_CAP) log.frames.push({ t, js: cur.js, spans: top, dt: prev ? +(cur.now - prev.now).toFixed(3) : 0, n: stepsInFrame });
+      for (const g of gpu) pushStep(t, g);
+    }
+    stepsInFrame = 0;
     frames.push({ now: cur.now, dt: prev ? cur.now - prev.now : 0, js: cur.js, callbacks: cur.callbacks, host, page, suspended, suspendedMs,
       gpu: gpu.map((t) => ({ step: t.step, totalMs: t.totalMs, segments: t.segments })) });
     if (frames.length > keep) frames.shift();
     cur = null;
   }
 
+  function pushStep(t, g) {
+    const per = new Map();
+    for (const [n, ms] of g.segments || []) per.set(n, (per.get(n) || 0) + ms);
+    if (log.steps.length < LOG_CAP) log.steps.push({ t, step: g.step, ms: g.totalMs, seg: [...per].sort((a, b) => b[1] - a[1]) });
+  }
+
   const api = {
     get on() { return on; },
     get frames() { return frames; },
     /** Start or stop recording; `withMeasures` also emits performance.measure per host span (traces). */
-    start(withMeasures = false) { watchWorld(); measures = withMeasures; setHostProfile(true, measures); on = true; frames.length = 0; hostSpans(); },
+    start(withMeasures = false) { watchWorld(); measures = withMeasures; setHostProfile(true, measures); on = true; frames.length = 0; hostSpans(); logT0 = performance.now(); log = { steps: [], frames: [], calls: [], t0: logT0 }; },
+    /**
+     * Every timed step and frame since start(): `{ t0, steps: [{t, step, ms, seg}],
+     * frames: [{t, js, spans, dt, n}], calls: [[step, t (ms since t0), host ms]] }`
+     * (t0: performance.now() at start; calls: each step taken).
+     */
+    recording() { finishFrame(); return log; },
     stop() { finishFrame(); on = false; setHostProfile(false, false); },
     reset() { frames.length = 0; hostSpans(); gpuPending = []; },
     /** Time page work `fn` as span `name` (also a performance.measure while recording). */

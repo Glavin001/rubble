@@ -31,6 +31,9 @@ one state, the same build), compares every state word and times each frame apart
         failing (a change that reorders arithmetic). run.sh --cuda --base REF [--head REF].
         COUNTERS=1: then each row's kernels under Nsight Compute, both builds (time, registers,
         occupancy, SM and DRAM throughput, L1 and L2 hit rates; COUNTER_METRICS, COUNTER_TOP).
+    matrix.py --nsight SWITCH|--baseline|--two-builds [ROW ...]   each row under Nsight
+        Systems and Nsight Compute, no timing (nsight.py; PROFILE=1 on run.sh --cuda runs it
+        in containers of its own after the timed A/B).
     matrix.py --end-state DIR [ROW ...] each row's state after END_FRAMES (default 20)
         frames from its moment, into DIR/ROW.fx (one build's; a host refactor's gate)
     matrix.py --compare-end A B [ROW ...]  two builds' end states, every state word:
@@ -163,6 +166,12 @@ GOAL = (
         ("derby20_peak", 20, derby(20), [], 13.5, "the derby's worst vehicle step of a 20 s run (t 13.58), 20 cars"),
         ("mountain20_peak", 20, mountain(20), [], 14.95, "the mountain's worst whole step of a 20 s run (t 15.02), 20 cars"),
         ("mountain20_t6", 20, mountain(20), [], 6.2, "the mountain's worst vehicle step of a 20 s run (t 6.27), 20 cars"),
+        # The page's 20-car mountain (surface off) at t 25.42, in the 270-300 ms steps an
+        # owner past its pair list's room took before the fix (docs/measurements/
+        # mountain20-spikes.md): made with BIT_EXACT=0 (the page's trajectory; the replay is
+        # bit-exact as every row's): `BIT_EXACT=0 run.sh --make mountain20_late`.
+        ("mountain20_late", 20, None, ["--cars", "20", "--terrain", "ledges", "--surface", "0"], 25.42,
+         "20 cars on the ledges at t 25.4, a torn triangle 360 m long across the pile (surface off)"),
     ]
 )
 # Edge vehicle contact on (docs/contact-design.md; off by default, so not in the default
@@ -322,6 +331,10 @@ def replay(row, switch):
     env = dict(os.environ, AB_WARM_MS=os.environ.get("WARM_MS", "150"), AB_ROUNDS=str(ROUNDS))
     p = subprocess.run(cmd, capture_output=True, text=True, cwd=ENGINE, env=env)
     out = p.stdout + p.stderr
+    # (HOIST_STATS=1: the kept candidates' counters each half printed, passed on.)
+    for line in out.splitlines():
+        if "hoist stats" in line or "kept candidates (" in line:
+            print(f"{row[0]}: {line.strip()}", flush=True)
     med = {m.group(1): (float(m.group(2)), float(m.group(3)), float(m.group(4))) for m in FRAME.finditer(out)}
     # The number compared: each frame's fastest round, their mean (the median of every
     # frame when there is one round).
@@ -675,10 +688,46 @@ def compare_end(a_dir, b_dir, rows):
     return 0 if not bad else 1
 
 
+def nsight(args):
+    """`--nsight SWITCH|--baseline|--two-builds [ROW ...]`: each row under Nsight Systems
+    and Nsight Compute (nsight.py), into NSIGHT_OUT/ROW/. No timing: gpu_run.py runs it
+    in a container of its own after the timed A/B (PROFILE=1 on run.sh --cuda). Profiles
+    the switch's on half (PROFILE_SIDE=off: the off half) or the two-build head
+    (PROFILE_BUILD=base: the base)."""
+    import nsight
+    out_root = os.environ.get("NSIGHT_OUT", os.path.join(ENGINE, "out", "modal-profile", "local"))
+    two = args[:1] == ["--two-builds"]
+    switch = "perf=0" if args[:1] in (["--baseline"], ["--two-builds"]) else args[0]
+    rows = pick(args[1:])
+    if not REPLAY:
+        sys.exit("--nsight runs on CUDA (REPLAY_BIN): run.sh --cuda with PROFILE=1")
+    os.environ.setdefault("NSIGHT_CWD", ENGINE)
+    env = dict(os.environ, AB_WARM_MS="0", AB_ROUNDS="1")
+    bad = []
+    for row in rows:
+        if two:
+            base = os.environ.get("PROFILE_BUILD") == "base"
+            binary = BASE if base else REPLAY
+            cmd = [binary, "--fixture", portable_file(row), "--run", "--ab-frames", "1"]
+            what, side, at = "two builds", "base" if base else "head", 0
+        else:
+            off = os.environ.get("PROFILE_SIDE") == "off"
+            cmd = [REPLAY, "--fixture", portable_file(row), "--ab-switch", switch, "--ab-frames", "1"]
+            what, side, at = f"--ab-switch {switch}", f"switch {'off' if off else 'on'}", 2 if off else 0
+        s = nsight.profile_row(row[0], cmd, env, os.path.join(out_root, row[0]), what, side, at,
+                               os.path.join(out_root, "hardware.md"))
+        nsight.print_table(s)
+        if s.get("error"):
+            bad.append(row[0])
+    return 1 if bad else 0
+
+
 def main():
     args = sys.argv[1:]
     if not args:
         sys.exit(__doc__)
+    if args[0] == "--nsight":
+        return nsight(args[1:])
     if args[0] == "--make-portable":
         return make_portable(pick(args[1:]))
     if args[0] == "--make-world":
@@ -778,6 +827,11 @@ def main():
         if not r["bfb"]:
             for l in r["out"].splitlines():
                 if "differ" in l or "Error" in l or "panicked" in l:
+                    print("    " + l.strip())
+        if os.environ.get("SHOW_HALVES") == "1":
+            # (What each half ran: the replay's `half on|off:` lines, switches and frame kind.)
+            for l in r["out"].splitlines():
+                if "half on:" in l or "half off:" in l:
                     print("    " + l.strip())
         if os.environ.get("PROFILE_SPLIT") == "1":
             for l in r["out"].splitlines():

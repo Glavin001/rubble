@@ -292,6 +292,16 @@ void vvArgs(uint nv, uint groups, uint multi, bool big, bool larger, bool alone)
     // without a group: a thread a pair (words 32..34, in workgroups of 256 at least) and
     // one workgroup (36..38: the first plan, which sizes the rest).
     uint any = groups == 0u ? 0u : 1u;
+    // (explicit_plan::PERF2_FLEET_KEEP_PILE or PERF2_FLEET_HOIST, bits 22 and 26 of the word after beamOrder: none without a
+    // group of two or more either. Groups of one have no pair: the scans find no partner and
+    // the first plan offers nothing, so no test runs; what they also kept, the kept
+    // candidates' reference motion and clock, are choices of path. The offered total goes to
+    // zero as that plan would leave it, so the members' rest tracks nothing, fkTrackIdle.)
+    if ((gP.beamOrderPad0 & 0x04400000u) != 0u && multi == 0u && gP.vvFleetNext != 0u)
+    {
+        any = 0u;
+        gNext[flPrefixAt(0u, nv)] = 0u;
+    }
     // (With the kept candidates, PERF_FLEET_KEEP, also a thread a node: its motion since
     // the list's build, fkTrack.)
     uint scanThreads = gNext[flAdjFirst(nv)] / 2u;

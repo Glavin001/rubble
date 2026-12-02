@@ -319,3 +319,134 @@ pub(super) fn beam_census(template: &ExplicitBeams) {
         inc[inc.len() - 1]
     );
 }
+
+/// `--self-census N` (car-step-floor.md §6): N frames from the A/B's state, after each the
+/// self-collision pairs' census of its last step (`ExplicitBeamsGpu::self_pair_census`),
+/// summed and printed a step; then the state restored. Measurement only.
+pub fn self_pairs(x: &mut engine_webgpu::ExplicitBeamsGpu, snap: &engine_webgpu::GpuSnapshot, n: Option<u32>, t: f64) {
+    let Some(n) = n else { return };
+    let mut sum = [0u64; 16];
+    for _ in 0..n {
+        x.frame(34);
+        x.wait();
+        let c = x.self_pair_census();
+        for k in 0..16 {
+            sum[k] = if k == 4 { sum[k].max(c[k]) } else { sum[k] + c[k] };
+        }
+    }
+    let mut dist = [0f64; 13];
+    dist[10] = f64::MAX;
+    for _ in 0..n.min(5) {
+        x.frame(34);
+        x.wait();
+        let d = x.self_dist_census();
+        for k in 0..13 {
+            dist[k] = match k {
+                8 | 9 | 11 => dist[k].max(d[k]),
+                10 => dist[k].min(d[k]),
+                _ => dist[k] + d[k] / f64::from(n.min(5).max(1)),
+            };
+        }
+    }
+    println!(
+        "   self distance census at t {t:.1} (a step): listed {:.0}; within r {:.0}, 0.02 {:.0}, 0.05 {:.0}, 0.07 {:.0}, 0.1 {:.0}, 0.15 {:.0}, 0.2 {:.0}; \
+         r {:.4}; velocity spread {:.3} m/s; smallest altitude {:.4} m ({:.0} under 1 cm); largest (|e1|+|e2|)/2A {:.1}",
+        dist[7], dist[0], dist[1], dist[2], dist[3], dist[4], dist[5], dist[6], dist[8], dist[9], dist[10], dist[12], dist[11]
+    );
+    let st = x.take_pair_reuse_stats();
+    let a = |k: usize| sum[k] as f64 / f64::from(n.max(1));
+    println!(
+        "   self census at t {t:.1} ({n} frames, a step): triangles {:.0}, tested {:.0}; listed {:.0} on {:.0} triangles (most {}), of tested {:.0}; \
+         in box {:.1} on {:.1} triangles; |delta|<=max(r,CD) {:.1}; and over {:.1}; crossed signs {:.1}; cheap survivors {:.1} on {:.1} triangles; \
+         crossed inside {:.1}; over within r {:.1}; hits {:.1}; GPU builds {} reused {} pairs a build {:.0}",
+        a(0), a(1), a(2), a(3), sum[4], a(15), a(5), a(12), a(6), a(7), a(8), a(9), a(14), a(10), a(11), a(13),
+        st[0], st[1], st[2] as f64 / st[0].max(1) as f64
+    );
+    x.restore(snap);
+}
+
+
+/// `--beams I,J,…`: those beams of the template (nodes, kind, type, stiffness, strength,
+/// yield thresholds, bounds, detacher group).
+pub(super) fn print_beams(s: &ExplicitBeams, list: &str) {
+    for i in list.split(',').filter_map(|i| i.parse::<usize>().ok()).filter(|&i| i < s.beams.len()) {
+        let b = &s.beams[i];
+        println!(
+            "beam {i}: {}-{} kind {:?} type {:?} k {:.0} c {:.0} rest {:.3} strength {:.0} deform tc {:.0} tt {:.0} limit k {:.0} bounds {:.2}..{:.2} group {}",
+            b.a, b.b, b.kind, b.ty, b.k, b.c, b.rest0, b.strength, b.tc, b.tt, b.limit_k, b.short_bound, b.long_bound, b.group
+        );
+    }
+}
+
+/// `TRI_SPAN_DIAG=1` on a fixture: each car's live collision triangles by span, and the
+/// (triangle, other car's node) pairs inside the triangles' boxes (grown by the band), in
+/// all and from the triangles longer than 2 m: about what the fleet's walk lists for an
+/// owner (without the speed pads, so a lower bound).
+pub(super) fn tri_span_diag(s: &ExplicitBeams, pos: &[Vec<glam::Vec3>], beams: &[Vec<engine_exec::explicit_plan::GpuBeam>]) {
+    let r = s.vehicle_contact_range.unwrap_or(s.collision_range);
+    for (v, p) in pos.iter().enumerate() {
+        let (mut live, mut long, mut longest, mut pairs, mut long_pairs, mut never_long) = (0u32, 0u32, 0.0f32, 0u64, 0u64, 0u32);
+        let mut top: Vec<(f32, u64, usize)> = Vec::new();
+        for (t, tri) in s.triangles.iter().enumerate() {
+            let kills = s.tri_breaks.get(t).copied().unwrap_or([u32::MAX; 4]);
+            if kills.iter().any(|&b| b != u32::MAX && beams[v].get(b as usize).is_some_and(|b| b.broken)) {
+                continue;
+            }
+            live += 1;
+            let q = tri.nodes.map(|i| p[i as usize]);
+            let lo = q[0].min(q[1]).min(q[2]) - glam::Vec3::splat(r);
+            let hi = q[0].max(q[1]).max(q[2]) + glam::Vec3::splat(r);
+            let ext = (hi - lo).max_element() - 2.0 * r;
+            longest = longest.max(ext);
+            let n: u64 = pos
+                .iter()
+                .enumerate()
+                .filter(|(w, _)| *w != v)
+                .map(|(_, o)| o.iter().filter(|h| !(h.cmplt(lo).any() || h.cmpgt(hi).any())).count() as u64)
+                .sum();
+            pairs += n;
+            if ext > 2.0 {
+                long += 1;
+                long_pairs += n;
+                never_long += u32::from(kills.iter().all(|&x| x == u32::MAX));
+                top.push((ext, n, t));
+            }
+        }
+        top.sort_by(|a, b| b.1.cmp(&a.1));
+        let t4: Vec<String> = top.iter().take(4).map(|(e, n, t)| format!("tri {t} {e:.0} m {n} pairs")).collect();
+        println!(
+            "   tri span car {v}: live {live}, longer than 2 m {long} ({never_long} with no kill beam), longest {longest:.1} m; pairs {pairs}, from the long ones {long_pairs}; {}",
+            t4.join(", ")
+        );
+        // The worst one: its nodes, edges, kill beams (broken, rest / spawn rest, length
+        // now) and every beam between two of its nodes.
+        if let Some(&(_, _, t)) = top.first() {
+            let tri = &s.triangles[t];
+            let n = tri.nodes;
+            let len = |a: u32, b: u32| (p[a as usize] - p[b as usize]).length();
+            let kills: Vec<String> = s.tri_breaks[t]
+                .iter()
+                .filter(|&&b| b != u32::MAX)
+                .map(|&b| {
+                    let (bm, g) = (&s.beams[b as usize], beams[v][b as usize]);
+                    format!("beam {b} ({}-{}) broken {} rest {:.2}/{:.2} now {:.1} m", bm.a, bm.b, g.broken, g.rest, g.rest0, len(bm.a, bm.b))
+                })
+                .collect();
+            let edges: Vec<String> = s
+                .beams
+                .iter()
+                .enumerate()
+                .filter(|(_, bm)| n.contains(&bm.a) && n.contains(&bm.b))
+                .map(|(j, bm)| format!("beam {j} ({}-{}) broken {} now {:.1} m", bm.a, bm.b, beams[v][j].broken, len(bm.a, bm.b)))
+                .collect();
+            println!(
+                "     worst tri {t} nodes {n:?} sides {:.1} {:.1} {:.1} m; kill beams [{}]; beams on its sides [{}]",
+                len(n[0], n[1]),
+                len(n[1], n[2]),
+                len(n[2], n[0]),
+                kills.join("; "),
+                edges.join("; ")
+            );
+        }
+    }
+}

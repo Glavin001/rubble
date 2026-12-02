@@ -23,11 +23,11 @@ if [[ -z "${SLANGC:-}" ]] && ! command -v slangc >/dev/null 2>&1 \
     echo "==> Downloading $slang_asset.$slang_ext"
     mkdir -p "$slang_dir"
     if [[ "$slang_ext" == zip ]]; then
-      curl -fsSL -o "$slang_dir/slang.zip" "$slang_url"
+      curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 -o "$slang_dir/slang.zip" "$slang_url"
       unzip -q "$slang_dir/slang.zip" -d "$slang_dir"
       rm "$slang_dir/slang.zip"
     else
-      curl -fsSL "$slang_url" | tar -xz -C "$slang_dir"
+      curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 "$slang_url" | tar -xz -C "$slang_dir"
     fi
   fi
   if [[ -f "$slang_dir/bin/slangc.exe" ]]; then

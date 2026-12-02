@@ -410,6 +410,58 @@ pub struct CoalescedFrame {
     pub explicit_sleep: Vec<ExplicitSleepEvent>,
 }
 
+/// Folds a later report of a body into the earlier one (the coalesced move: the latest pose,
+/// the earliest `previous`, the net sleep/wake).
+fn fold_move(e: &mut BodyMoveEvent, m: BodyMoveEvent) {
+    e.transform = m.transform;
+    if m.previous.is_none() {
+        e.previous = None;
+    }
+    if m.fell_asleep {
+        e.fell_asleep = !e.woke;
+        e.woke = false;
+    } else if m.woke {
+        e.woke = !e.fell_asleep;
+        e.fell_asleep = false;
+    }
+}
+
+/// `acc` (one report per body, in body order) with `next` (a later step's) folded in: one
+/// linear merge of two sorted lists, where a map keyed by body took a tree insert per body.
+/// A body twice in `next` folds in order, as the map's entries did.
+fn merge_moves(acc: Vec<BodyMoveEvent>, mut next: Vec<BodyMoveEvent>) -> Vec<BodyMoveEvent> {
+    if next.is_empty() {
+        return acc;
+    }
+    if !next.is_sorted_by_key(|e| e.body) {
+        next.sort_by_key(|e| e.body); // Stable: a body's reports stay in step order.
+    }
+    if acc.is_empty() {
+        let mut out: Vec<BodyMoveEvent> = Vec::with_capacity(next.len());
+        for m in next {
+            match out.last_mut() {
+                Some(e) if e.body == m.body => fold_move(e, m),
+                _ => out.push(m),
+            }
+        }
+        return out;
+    }
+    let mut out: Vec<BodyMoveEvent> = Vec::with_capacity(acc.len() + next.len());
+    let mut a = acc.into_iter().peekable();
+    for m in next {
+        // Earlier reports first: everything in `acc` up to this body (a tie goes to `acc`).
+        while let Some(e) = a.next_if(|e| e.body <= m.body) {
+            out.push(e);
+        }
+        match out.last_mut() {
+            Some(e) if e.body == m.body => fold_move(e, m),
+            _ => out.push(m),
+        }
+    }
+    out.extend(a);
+    out
+}
+
 /// Fold frames (in step order) into one.
 pub fn coalesce(frames: Vec<Frame>) -> CoalescedFrame {
     let mut out = CoalescedFrame::default();
@@ -419,7 +471,7 @@ pub fn coalesce(frames: Vec<Frame>) -> CoalescedFrame {
     out.steps = Some((first.step, last.step));
     // One frame (the common poll): its moves are already one per body.
     let single = frames.len() == 1;
-    let mut moves: BTreeMap<BodyId, BodyMoveEvent> = BTreeMap::new();
+    let mut moves: Vec<BodyMoveEvent> = Vec::new();
     let mut vehicles = BTreeMap::new();
     let mut soft = BTreeMap::new();
     let mut skins = BTreeMap::new();
@@ -434,23 +486,8 @@ pub fn coalesce(frames: Vec<Frame>) -> CoalescedFrame {
             }
             out.moves = m;
         }
-        for m in f.body_events.moves {
-            moves
-                .entry(m.body)
-                .and_modify(|e| {
-                    e.transform = m.transform;
-                    if m.previous.is_none() {
-                        e.previous = None;
-                    }
-                    if m.fell_asleep {
-                        e.fell_asleep = !e.woke;
-                        e.woke = false;
-                    } else if m.woke {
-                        e.woke = !e.fell_asleep;
-                        e.fell_asleep = false;
-                    }
-                })
-                .or_insert(m);
+        if !single {
+            moves = merge_moves(moves, std::mem::take(&mut f.body_events.moves));
         }
         out.left_world.extend(f.body_events.left_world);
         out.explicit_sleep.extend(f.explicit_sleep);
@@ -496,7 +533,7 @@ pub fn coalesce(frames: Vec<Frame>) -> CoalescedFrame {
         }
     }
     if !single {
-        out.moves = moves.into_values().collect();
+        out.moves = moves;
     }
     out.vehicles = vehicles.into_values().collect();
     out.soft = soft.into_values().collect();
@@ -579,6 +616,114 @@ mod tests {
         assert!(
             !m.fell_asleep && !m.woke,
             "slept then woke nets to no change"
+        );
+    }
+
+    /// The map keyed by body that `coalesce` folded moves with before the merge.
+    fn coalesce_moves_by_map(frames: &[Vec<BodyMoveEvent>]) -> Vec<BodyMoveEvent> {
+        let mut moves: BTreeMap<BodyId, BodyMoveEvent> = BTreeMap::new();
+        for f in frames {
+            for m in f.iter().copied() {
+                moves
+                    .entry(m.body)
+                    .and_modify(|e| {
+                        e.transform = m.transform;
+                        if m.previous.is_none() {
+                            e.previous = None;
+                        }
+                        if m.fell_asleep {
+                            e.fell_asleep = !e.woke;
+                            e.woke = false;
+                        } else if m.woke {
+                            e.woke = !e.fell_asleep;
+                            e.fell_asleep = false;
+                        }
+                    })
+                    .or_insert(m);
+            }
+        }
+        moves.into_values().collect()
+    }
+
+    #[test]
+    fn merged_moves_equal_the_map_fold_on_random_steps() {
+        // A small deterministic generator (no dependency): several steps of unsorted and
+        // sometimes repeated bodies, sleep/wake flags, first reports, empty steps.
+        let mut state = 0x9e37_79b9_7f4a_7c15u64;
+        let mut rnd = move |n: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state % n
+        };
+        for case in 0..300 {
+            let steps = 2 + rnd(4) as usize;
+            let mut lists: Vec<Vec<BodyMoveEvent>> = Vec::new();
+            for step in 0..steps {
+                let n = if rnd(5) == 0 { 0 } else { rnd(40) as usize };
+                let mut v = Vec::new();
+                for k in 0..n {
+                    let body = (rnd(30) << 32) | rnd(2);
+                    let prev = (rnd(4) != 0).then_some((step * 100 + k) as f32);
+                    v.push(mv(
+                        body,
+                        (step * 100 + k) as f32,
+                        prev,
+                        rnd(6) == 0,
+                        rnd(6) == 0,
+                    ));
+                }
+                if rnd(2) == 0 {
+                    v.sort_by_key(|m| m.body);
+                }
+                lists.push(v);
+            }
+            let expect = coalesce_moves_by_map(&lists);
+            let frames: Vec<Frame> = lists
+                .iter()
+                .enumerate()
+                .map(|(i, v)| frame(i as u64, v.clone()))
+                .collect();
+            let got = coalesce(frames).moves;
+            assert_eq!(got, expect, "case {case}");
+        }
+    }
+
+    /// Cost of folding two steps of 110k moves (the ring page when two steps land in one poll):
+    /// `cargo test --release -p engine-world --lib coalesce_two_ring_steps -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "a timing, not a check"]
+    fn coalesce_two_ring_steps() {
+        let n = 110_000u64;
+        let steps = |x: f32| -> Vec<BodyMoveEvent> {
+            (0..n)
+                .map(|b| mv(b << 32, x + b as f32, Some(x), false, false))
+                .collect()
+        };
+        let lists = [steps(0.0), steps(1.0)];
+        let time = |f: &dyn Fn() -> usize| {
+            let mut best = f64::MAX;
+            for _ in 0..20 {
+                let t = std::time::Instant::now();
+                let len = f();
+                best = best.min(t.elapsed().as_secs_f64() * 1e3);
+                assert_eq!(len, n as usize);
+            }
+            best
+        };
+        let map = time(&|| coalesce_moves_by_map(&lists).len());
+        let merged = time(&|| {
+            let frames = lists
+                .iter()
+                .cloned()
+                .enumerate()
+                .map(|(i, v)| frame(i as u64, v))
+                .collect();
+            coalesce(frames).moves.len()
+        });
+        println!(
+            "two steps of {n} moves: BTreeMap fold {map:.2} ms, merge {merged:.2} ms \
+             (best of 20; the merge includes cloning the lists)"
         );
     }
 }

@@ -1,0 +1,7 @@
+# Second round: the hoist in blocks of 30 steps (its work carries between steps; single-step
+# alternation may cost it), the pile, and the ring's run-to-run determinism (two plain runs).
+alt30-2a-derby20 --page derby --cars 20 --at 300 --alternate '[{"perf2Off":1},{"perf2On":1}]' --alternate-block 30
+alt30-2a-mtn20 --page lab --cars 20 --at 120,420 --alternate '[{"perf2Off":1},{"perf2On":1}]' --alternate-block 30
+alt30-2a-pile8 --page lab --cars 8 --at 840 --alternate '[{"perf2Off":1},{"perf2On":1}]' --alternate-block 30
+ring-gen-hash2 --page ring --car gen --at 400,800,1100 --hash
+ring-gen-hash3 --page ring --car gen --at 400,800,1100 --hash

@@ -237,6 +237,7 @@ export function createLoading({ title = 'Loading', note = '', cancel = null } = 
       const i = line.indexOf(' ');
       const [what, rest] = i < 0 ? [line, ''] : [line.slice(0, i), line.slice(i + 1)];
       if (what === 'spawn') api.stage('Building the vehicles (Rust)');
+      else if (what === 'stage') api.stage(rest);
       else if (what === 'kernels') api.kernels(JSON.parse(rest));
       else if (what === 'compiling') api.compiling(rest);
       else if (what === 'compiled' || what === 'failed') {

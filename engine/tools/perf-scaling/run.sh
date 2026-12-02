@@ -9,14 +9,23 @@
 #   settle    the same scene over time: Box Pile 32k collapsing (more contacts, same awake
 #             bodies) and Brick Ring 28k settling (fewer awake bodies, same contacts)
 #   cars      the bare vehicle fleet apart, 1 to 256 cars (native Metal, surface contact off)
-#   vehicles  full fidelity (surface contact on, wgpu on Metal): the scenario matrix's rows
-#             apart1-32, clash2-32 (head-on pairs mid-crush) and pile2-32, each frame split
-#             by dispatch kind (PROFILE_SPLIT=1). Missing saved states are made first.
+#   vehicles  the scenario matrix's vehicle rows on wgpu on Metal: apart1-32 and clash2-32
+#             (surface contact on), pile2/8/32 (the matrix's mountain rows: surface contact
+#             OFF), and drive and bricks (one generated sedan, surface contact off), each
+#             frame split by dispatch kind (PROFILE_SPLIT=1). Missing saved states are
+#             made first.
+#   cuda      the same rows on Modal's T4 through CUDA (run.sh --cuda perf=0, per-kernel
+#             split; COUNTERS=1 adds hardware counters): vehicles-cuda.log. Then the
+#             World's own step on CUDA for drive, bricks and rocks (run.sh --world --cuda):
+#             world-cuda.log. Missing states and portable fixtures are made first on the
+#             Mac (briefly). A T4 is directional: read shares and ratios. Costs cents.
+#
+# (`all` and the default leave out cuda: it needs Modal; name it.)
 #
 # Writes out/perf-scaling/TAG/ at the repository root (TAG defaults to the date and commit):
 #   insights.md   the findings, ranked, with the frame budget at 60 and 120 Hz
 #   report.html   the charts (report.png beside it when a Chrome is found)
-#   data.json     every number the report uses; metal/ and vehicles.log the raw runs
+#   data.json     every number the report uses; metal/ and vehicles.log, vehicles-cuda.log and world-cuda.log the raw runs
 # --compare OLD_TAG adds a before-and-after table against out/perf-scaling/OLD_TAG.
 # Re-run the report alone: python3 tools/perf-scaling/analyze.py out/perf-scaling/TAG
 #
@@ -37,8 +46,8 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --tag) tag="$2"; shift 2 ;;
         --compare) compare="$2"; shift 2 ;;
-        -h|--help) sed -n 2,28p "$0"; exit 0 ;;
-        rigid|settle|cars|vehicles) sweeps="$sweeps $1"; shift ;;
+        -h|--help) sed -n 2,34p "$0"; exit 0 ;;
+        rigid|settle|cars|vehicles|cuda) sweeps="$sweeps $1"; shift ;;
         all) sweeps="rigid settle cars vehicles"; shift ;;
         *) echo "unknown argument $1 (see --help)" >&2; exit 2 ;;
     esac
@@ -55,11 +64,12 @@ echo "perf-scaling $tag: $sweeps -> $out" | tee "$log"
 # One bounded job; its last error line goes to failures.txt.
 job() { # job LIMIT_S LABEL CMD...
     limit="$1"; label="$2"; shift 2
+    keep="${KEEP:-}"; unset KEEP   # (an assignment before a function call can outlive it)
     tmp="$out/.job.log"
     perl -e "alarm $limit; exec @ARGV" "$@" </dev/null >"$tmp" 2>&1
     rc=$?
     cat "$tmp" >>"$log"
-    [ -n "${KEEP:-}" ] && cat "$tmp" >>"$KEEP"
+    [ -n "$keep" ] && cat "$tmp" >>"$keep"
     if [ $rc -ne 0 ]; then
         why="$(grep -E 'rror|panicked|overflow|sleeps' "$tmp" | tail -1)"
         [ -n "$why" ] || why="exit $rc"
@@ -99,10 +109,11 @@ for s in $sweeps; do
         for n in 1 2 4 8 16 32 64 128 256; do
             profile cars "cars $n" --scene "cars:$n"
         done ;;
-    vehicles)
-        rows="apart1 apart2 apart4 apart8 apart16 apart32 clash2 clash4 clash8 clash16 clash32 pile2 pile8 pile32"
+    vehicles|cuda)
+        rows="apart1 apart2 apart4 apart8 apart16 apart32 clash2 clash4 clash8 clash16 clash32 pile2 pile8 pile32 drive bricks"
+        batches="apart1,apart2,apart4,apart8,apart16,apart32 clash2,clash4,clash8,clash16,clash32 pile2,pile8,pile32 drive,bricks"
         if [ ! -d out/gen/sedan_new ]; then
-            job 300 "vehicles: generate the sedan" cargo run -q --release -p engine-softbody-lab \
+            job 300 "$s: generate the sedan" cargo run -q --release -p engine-softbody-lab \
                 --example vehicle_gen_rig -- sedan --out "$engine/out/gen/sedan_new"
         fi
         missing=""
@@ -111,15 +122,52 @@ for s in $sweeps; do
         set -- $missing
         while [ $# -gt 0 ]; do
             batch="$1 ${2:-} ${3:-} ${4:-}"
-            job 300 "vehicles: make $batch" tools/scenario-matrix/run.sh --make $batch
+            job 300 "$s: make $batch" tools/scenario-matrix/run.sh --make $batch
             shift $(( $# < 4 ? $# : 4 ))
         done
-        : >"$out/vehicles.log"
-        for batch in "apart1 apart2 apart4 apart8 apart16 apart32" \
-            "clash2 clash4 clash8 clash16 clash32" "pile2 pile8 pile32"; do
-            KEEP="$out/vehicles.log" PROFILE_SPLIT=1 job 300 "vehicles $batch" \
-                tools/scenario-matrix/run.sh perf=0 $batch
-        done ;;
+        if [ "$s" = vehicles ]; then
+            : >"$out/vehicles.log"
+            for b in $batches; do
+                b="$(echo "$b" | tr , ' ')"
+                KEEP="$out/vehicles.log" PROFILE_SPLIT=1 job 300 "vehicles $b" \
+                    tools/scenario-matrix/run.sh perf=0 $b
+            done
+        else
+            # Portable fixtures for the CUDA replay. NOT wrapped in with-gpu-lock.py:
+            # vehicle_lab takes the lock itself (a second lock deadlocks).
+            missing=""
+            for r in $rows; do [ -f "out/scenario-matrix/portable/$r.pfx" ] || missing="$missing $r"; done
+            set -- $missing
+            while [ $# -gt 0 ]; do
+                batch="$1 ${2:-} ${3:-} ${4:-}"
+                job 300 "cuda: make portable $batch" python3 tools/scenario-matrix/matrix.py --make-portable $batch
+                shift $(( $# < 4 ? $# : 4 ))
+            done
+            # The first build of a worktree on Modal takes about 6 minutes, over one job's
+            # limit; the build goes on there after the client is killed, so try again (an
+            # up-to-date build answers in seconds). Not a failure: only the log keeps it.
+            for try in 1 2 3; do
+                perl -e 'alarm 300; exec @ARGV' tools/scenario-matrix/run.sh --cuda perf=0 apart1 \
+                    </dev/null >>"$log" 2>&1 && break
+                echo "cuda: Modal build not ready after try $try" | tee -a "$log"
+            done
+            # One Modal T4 container a batch (RUBBLE_BUILD=modal: Modal's CPUs build). COUNTERS
+            # (hardware counters, about 11 cents a row) only when set in the environment.
+            : >"$out/vehicles-cuda.log"
+            for b in $batches; do
+                b="$(echo "$b" | tr , ' ')"
+                KEEP="$out/vehicles-cuda.log" PROFILE_SPLIT=1 job 300 "cuda $b" \
+                    tools/scenario-matrix/run.sh --cuda perf=0 $b
+            done
+            # The World's own step on CUDA (rigid step, coupling, explicit frame): every
+            # row's portable World (the World rows have a scenario file: no apart/clash/pile).
+            : >"$out/world-cuda.log"
+            wrows="drive bricks rocks"
+            wmissing=""
+            for r in $wrows; do [ -f "out/scenario-matrix/world/$r.wfx" ] || wmissing="$wmissing $r"; done
+            [ -z "$wmissing" ] || job 300 "cuda: make world$wmissing" tools/scenario-matrix/run.sh --make-world $wmissing
+            KEEP="$out/world-cuda.log" job 300 "cuda world $wrows" tools/scenario-matrix/run.sh --world --cuda $wrows
+        fi ;;
     esac
     echo "== $s: $(( $(date +%s) - t0 )) s" | tee -a "$log"
 done

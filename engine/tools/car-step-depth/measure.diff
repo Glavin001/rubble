@@ -1,0 +1,97 @@
+diff --git a/engine/slang/kernels/explicit_beams_groups.slang b/engine/slang/kernels/explicit_beams_groups.slang
+index ff40cb034..d9c0cdc4c 100644
+--- a/engine/slang/kernels/explicit_beams_groups.slang
++++ b/engine/slang/kernels/explicit_beams_groups.slang
+@@ -182,7 +182,10 @@ uint contactMemberStepHeadPhase(uint v, uint lane, uint s, bool first, uint phas
+             sync();
+         }
+     }
+-    if (phase != 2u)
++    // MEASURE (car-step-depth, time only): 24 no node phase, 25 no centred damping, 26 no
++    // beams, 27 no triangles' finish, tested list and tracking, 18 no grid counts.
++    uint mw = gP.beamOrderPad0;
++    if (phase != 2u && (mw & 0x1000000u) == 0u)
+     {
+         bool centredV = gP.centredDv != 0u && (flagsV & FLAG_CENTRED) != 0u;
+         for (uint i = lane, iStop = EB_END(139, i, nodeCount, LANES); i < iStop; i += LANES)
+@@ -198,17 +201,17 @@ uint contactMemberStepHeadPhase(uint v, uint lane, uint s, bool first, uint phas
+         if (lane < 6u) gAcc[vvBoxKey(v, parity ^ 1u) + lane].store(lane < 3u ? VV_INT_MAX : VV_INT_MIN);
+         memberBox(v, nodeOff, nodeCount, origin, parity, lane, LANES);
+     }
+-    if (gP.centredDv != 0u && phase != 2u)
++    if (gP.centredDv != 0u && phase != 2u && (mw & 0x2000000u) == 0u)
+     {
+         centredPhase(flagsV, nodeOff, nodeCount, beamOff, beamCount, groupOff, groupCount, step, lane, LANES);
+         if ((flagsV & FLAG_CENTRED) != 0u) memberBox(v, nodeOff, nodeCount, origin, parity, lane, LANES);
+     }
+     if (phase == 1u) return 0u;
+ #ifdef EB_SOLO_STEP
+-    if (keep) pairReuseTrack(nodeOff, nodeCount, lane);
++    if (keep && (mw & 0x8000000u) == 0u) pairReuseTrack(nodeOff, nodeCount, lane);
+ #endif
+     for (uint g = lane, gStop = EB_END(140, g, groupCount, LANES); g < gStop; g += LANES) gGroups[groupSlot(parity, groupOff, g)].store(NO_GROUP);
+-    if (candCount > 0u)
++    if (candCount > 0u && (mw & 0x8000000u) == 0u)
+     {
+         for (uint t = lane, tStop = EB_END(141, t, triCount, LANES); t < tStop; t += LANES)
+         {
+@@ -255,7 +258,7 @@ uint contactMemberStepHeadPhase(uint v, uint lane, uint s, bool first, uint phas
+ #endif
+         gsUniformLanes = grid | (triCount > 0u ? 2u : 0u) | (mode << 2);
+     }
+-    if (cell > 0.0)
++    if (cell > 0.0 && (mw & 0x40000u) == 0u)
+     {
+         for (uint c = lane, cStop = EB_END(142, c, candCount, LANES); c < cStop; c += LANES)
+         {
+@@ -282,6 +285,7 @@ uint contactMemberStepHeadPhase(uint v, uint lane, uint s, bool first, uint phas
+         for (uint k = lane; k < KEYS; k += LANES) gNext[keySlot(v, parity ^ 1u, k)] = 0u;
+     }
+ #endif
++    if ((mw & 0x4000000u) == 0u)
+     for (uint j = lane, jStop = EB_END(146, j, beamCount, LANES); j < jStop; j += LANES) beamUpdate(beamOff + j, j, fast, groupOff, parity);
+     // The grid this step (lane 0's decision above, from the same counts): each tested
+     // triangle's geometry of this step for its walk, which loads it (triangleGridWalk,
+diff --git a/engine/slang/kernels/explicit_beams_split.slang b/engine/slang/kernels/explicit_beams_split.slang
+index 0d9392f97..9929e1fa7 100644
+--- a/engine/slang/kernels/explicit_beams_split.slang
++++ b/engine/slang/kernels/explicit_beams_split.slang
+@@ -201,10 +201,29 @@ uint splitMemberHead(uint v, uint lane, uint s, uint phase, out MemberTail t)
+     uint surfOn = surfaceOn();
+     sync();
+     uint stepBase = gMisc[vvMember(off, 0u)].w;
++    // MEASURE (car-step-depth, time only): bit 20 eight empty barrier intervals, bit 21
++    // eight intervals of one device load and a workgroup store a lane each.
++    uint mw = gP.beamOrderPad0;
++    if ((mw & 0x100000u) != 0u)
++    {
++        for (uint mk = 0u; mk < 8u; mk++) sync();
++    }
++    if ((mw & 0x200000u) != 0u)
++    {
++        uint4 mr0 = gStatic[v * 4u];
++        for (uint mk = 0u; mk < 8u; mk++)
++        {
++            uint mn = mr0.x + (lane + mk * 61u + gsPart[(lane + 1u) % LANES]) % mr0.y;
++            gsPart[lane] = (asuint(gNodes[mn * 3u].x) & 7u) + mk;
++            sync();
++        }
++    }
+     // (The coupling and the drive before the node update: not in the rest's half.)
+     if (phase != 2u)
+     {
++        if ((mw & 0x400000u) == 0u)
+         splitCoupleStep(v, rank, k, lane, s, coupleOn);
++        if ((mw & 0x800000u) == 0u)
+         // (PERF_SPLIT_WHEELS_AHEAD: this step's rays and bars ran in the last step's rest
+         // dispatch; uniform.)
+         splitDrive(v, lane, s, driveOn, s > 0u && splitWheelsAheadOn());
+@@ -766,7 +785,7 @@ void explicit_beams_split_member(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThr
+     if ((how & MT_STEPPED) != 0u) splitMemberEnd(t, lid.x);
+     // Contact offsets: the vehicle's offset vectors at its step's end, for every contact
+     // path after it (the fleet-wide front reads them; the groups' pass computes the same).
+-    if ((how & MT_STEPPED) != 0u && gP.offsetBase != 0u)
++    if ((how & MT_STEPPED) != 0u && gP.offsetBase != 0u && (gP.beamOrderPad0 & 0x80000u) == 0u)
+     {
+         sync();
+         contactOffsets(vid.x, lid.x, LANES);

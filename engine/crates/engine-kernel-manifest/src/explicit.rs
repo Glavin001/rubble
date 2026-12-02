@@ -72,6 +72,22 @@ const fn pass(name: &'static str) -> Module {
     }
 }
 
+/// Slide nodes on the wide passes (`EB_SLIDES`, never with `EB_AERO`): the node pass takes
+/// a slot's slide forces and the hits pass runs the slide nodes (and at a frame's last step
+/// settles the slots), each in a function of its own behind a vehicle's `FLAG_SLIDES`, so a
+/// fleet whose only aero feature is slide nodes (the community ETK K-series) runs the wide
+/// passes ([`WIDE_SLIDES_PASSES`]).
+pub const SLIDES: (&str, &str) = ("EB_SLIDES", "1");
+/// The [`WIDE_PASSES`] built with [`SLIDES`]: the node and hits passes.
+pub const WIDE_SLIDES_PASSES: [usize; 2] = [2, 7];
+const fn slides_pass(name: &'static str) -> Module {
+    Module {
+        name,
+        entry: name,
+        defines: &[W, SLIDES],
+    }
+}
+
 /// Every shipped explicit-beams module (the defines are those engine-webgpu's
 /// build.rs passes for the WGSL of the same name).
 pub const MODULES: &[Module] = &[
@@ -121,12 +137,12 @@ pub const MODULES: &[Module] = &[
     pass(VV_PASSES[2]),
     pass(WIDE_PASSES[0]),
     pass(WIDE_PASSES[1]),
-    pass(WIDE_PASSES[2]),
+    slides_pass(WIDE_PASSES[2]),
     pass(WIDE_PASSES[3]),
     pass(WIDE_PASSES[4]),
     pass(WIDE_PASSES[5]),
     pass(WIDE_PASSES[6]),
-    pass(WIDE_PASSES[7]),
+    slides_pass(WIDE_PASSES[7]),
     pass(WIDE_PASSES[8]),
     pass(WIDE_PASSES[9]),
     Module {
@@ -192,7 +208,8 @@ pub fn self_split_module_names(aero: bool, lanes: u32, vv: bool) -> Vec<(String,
     }
 }
 
-/// The wide passes' list module for a fleet at `lanes` (wide fleets have no aero).
+/// The wide passes' list module for a fleet at `lanes` (the same with slide nodes, the
+/// only aero feature a wide fleet may have: the list builds no slide state).
 pub fn wide_list_module_name(lanes: u32) -> &'static str {
     if lanes == 512 {
         "explicit_beams_selfsplit_list_wide"
@@ -295,11 +312,9 @@ pub fn split_modules() -> Vec<SplitModule> {
             if which == "group" || which == "fleetlevels" {
                 d.push(("EB_EDGE_CLAMP", "1"));
             }
-            // The levels-once module runs only with the fleet-wide schedules, which an upload
-            // with contact offsets leaves off (PERF_FLEET_FAMILY): no offsets' code in it.
-            if which == "grouplevels" {
-                d.push(("EB_NO_OFFSETS", "1"));
-            }
+            // (The levels-once module keeps the offsets' code: an upload with contact
+            // offsets runs it with PERF_LEVELS_ONCE_OFFSETS, explicit_plan's
+            // edge::contact_flags. EB_NO_OFFSETS, which left it out, is set by no module.)
             let entry = match which {
                 "member" => SPLIT_MEMBER_ENTRY,
                 "group" => SPLIT_GROUP_ENTRY,

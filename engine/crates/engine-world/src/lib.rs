@@ -53,6 +53,9 @@ mod math;
 mod motion;
 mod queries;
 mod pose_export;
+mod pose_order;
+mod frame_extras;
+use frame_extras::extras;
 mod readback;
 mod render_manifest;
 mod rig;
@@ -2708,7 +2711,9 @@ impl World {
     /// latest transforms, earliest previous transforms, all events in order.
     /// Never blocks.
     pub fn poll_coalesced(&mut self) -> anyhow::Result<CoalescedFrame> {
-        Ok(coalesce(self.poll()?))
+        let frames = self.poll()?;
+        let _s = engine_webgpu::host_profile::span("world.poll.coalesce");
+        Ok(coalesce(frames))
     }
 
     /// Wait for every step taken so far and return their frames.
@@ -2790,7 +2795,11 @@ impl World {
                     let timing = std::env::var("RUBBLE_WORLD_TIMING")
                         .is_ok()
                         .then(web_time::Instant::now);
-                    if !self.readback.ready(self.sim.device(), slot, wait)? {
+                    let ready = {
+                        let _s = engine_webgpu::host_profile::span("world.poll.ready");
+                        self.readback.ready(self.sim.device(), slot, wait)?
+                    };
+                    if !ready {
                         break;
                     }
                     if let Some(t) = timing {
@@ -2801,8 +2810,14 @@ impl World {
                     }
                     self.readback.pending.pop_front();
                     let timing = timing.map(|_| web_time::Instant::now());
-                    let raw = self.readback.take(slot);
-                    frames.push(self.frame(step, raw)?);
+                    let raw = {
+                        let _s = engine_webgpu::host_profile::span("world.poll.take");
+                        self.readback.take(slot)
+                    };
+                    {
+                        let _s = engine_webgpu::host_profile::span("world.poll.frame");
+                        frames.push(self.frame(step, raw)?);
+                    }
                     if let Some(t) = timing {
                         eprintln!(
                             "world frame {step}: build {:.2} ms",
@@ -2812,6 +2827,7 @@ impl World {
                 }
             }
         }
+        let _tail = engine_webgpu::host_profile::span("world.poll.tail");
         for f in &mut frames {
             f.terrain_bakes = self.terrain_take_bakes(f.step);
         }
@@ -2849,6 +2865,7 @@ impl World {
     }
 
     fn frame(&mut self, step: u64, raw: readback::Readback<Extra>) -> anyhow::Result<Frame> {
+        let _pre_span = engine_webgpu::host_profile::span("world.poll.frame.events");
         let c = raw.counters;
         let stale = step < self.restored_at;
         // Counters describe the world as it is now when they are the newest
@@ -2864,10 +2881,12 @@ impl World {
         } else {
             anyhow::ensure!(
                 c.overflow_flags == 0,
-                "step {step}: capacity overflow (flags {:#x}); raise the WorldCapacity",
-                c.overflow_flags
+                "step {step}: capacity overflow (flags {:#x}){}",
+                c.overflow_flags,
+                overflow_advice(c.overflow_flags)
             );
             self.sim.set_plan_hints(c.contact_count, c.color_count);
+            self.sim.set_plan_manifolds(c.manifold_count);
         }
         if let Some((contacts, colors)) = self.fracture.fixed_plan {
             self.sim.set_plan_hints(contacts, colors);
@@ -2947,6 +2966,8 @@ impl World {
             }
         }
         let destruction = self.connection_events(destruction);
+        drop(_pre_span);
+        let _records_span = engine_webgpu::host_profile::span("world.poll.frame.records");
         let resync = raw
             .extras
             .iter()
@@ -2966,17 +2987,9 @@ impl World {
         // (most bodies moved) is placed by slot instead of sorted; records past
         // the world's slots are skipped below either way.
         let body_slots = self.bodies.len();
-        if records.len() >= 1024 && records.len() * 4 >= body_slots {
-            let mut placed: Vec<Option<engine_webgpu::PoseRecord>> = vec![None; body_slots];
-            for r in records.drain(..) {
-                if let Some(p) = placed.get_mut(r.body() as usize) {
-                    *p = Some(r);
-                }
-            }
-            records.extend(placed.into_iter().flatten());
-        } else {
-            records.sort_unstable_by_key(|r| r.body());
-        }
+        pose_order::order_records(&mut records, body_slots);
+        drop(_records_span);
+        let _moves_span = engine_webgpu::host_profile::span("world.poll.frame.moves");
         let mut moves = Vec::with_capacity(records.len() + adopted.len());
         for r in &records {
             let i = r.body() as usize;
@@ -3054,6 +3067,8 @@ impl World {
                 user_data: slot.user_data,
             });
         }
+        drop(_moves_span);
+        let _extras_span = engine_webgpu::host_profile::span("world.poll.frame.extras");
         let mut vehicles = Vec::new();
         let mut soft = Vec::new();
         let mut skins: Vec<SkinOutput> = Vec::new();
@@ -3711,75 +3726,6 @@ fn xyz(bytes: &[u8]) -> Vec<[f32; 3]> {
         .collect()
 }
 
-/// The extra copies a step's readback carries.
-fn extras<'a>(
-    sim: &'a WgpuSim,
-    resync: bool,
-    vehicles: &[VehicleHandle],
-    soft: &[SoftHandle],
-    skins: &'a [(SoftHandle, engine_webgpu::SoftSkinner)],
-) -> Vec<readback::Extra<'a, Extra>> {
-    let mut out = Vec::new();
-
-    let pose = engine_webgpu::POSE_RECORD_BYTES;
-    if resync {
-        out.push(readback::Extra {
-            kind: Extra::Resync,
-            buffer: sim.pose_buffer(),
-            offset: 0,
-            size: u64::from(sim.body_count()) * pose,
-        });
-    }
-    for &v in vehicles {
-        let [(vs, vn), (ws, wn)] = sim.vehicle_state_slots(v);
-        let pool = sim.vehicle_pool_buffer();
-        out.push(readback::Extra {
-            kind: Extra::VehicleRecord(v),
-            buffer: pool,
-            offset: u64::from(vs) * 16,
-            size: u64::from(vn) * 16,
-        });
-        out.push(readback::Extra {
-            kind: Extra::VehicleWheels(v),
-            buffer: pool,
-            offset: u64::from(ws) * 16,
-            size: u64::from(wn) * 16,
-        });
-    }
-    for &h in soft {
-        let e = &sim.soft_host().entries[h.0 as usize];
-        out.push(readback::Extra {
-            kind: Extra::SoftNodes(h),
-            buffer: sim.pose_buffer(),
-            offset: u64::from(e.first_body) * pose,
-            size: u64::from(e.particles) * pose,
-        });
-    }
-    for (k, (_, skin)) in skins.iter().enumerate() {
-        let size = u64::from(skin.vertex_count()) * 16;
-        let id = SkinId(k as u32);
-        out.push(readback::Extra {
-            kind: Extra::SkinPositions(id),
-            buffer: &skin.positions,
-            offset: 0,
-            size,
-        });
-        out.push(readback::Extra {
-            kind: Extra::SkinNormals(id),
-            buffer: &skin.normals,
-            offset: 0,
-            size,
-        });
-        out.push(readback::Extra {
-            kind: Extra::SkinFaces(id),
-            buffer: &skin.faces,
-            offset: 0,
-            size: u64::from(skin.triangle_count()) * 16,
-        });
-    }
-    out
-}
-
 fn engine_ray(r: &RayInput) -> engine_vehicle::Ray {
     let t = Vec3::from(r.translation);
     engine_vehicle::Ray {
@@ -3811,6 +3757,17 @@ fn height_field_mesh(field: &HeightField, transform: Transform) -> ShapeMesh {
     ShapeMesh {
         vertices,
         triangles,
+    }
+}
+
+/// What to do about an overflow flag word. The warm-start hash has no capacity field of
+/// its own: its table is sized from the contact capacity and the bodies.
+fn overflow_advice(flags: u32) -> &'static str {
+    if flags & engine_schema::OVERFLOW_WARM_HASH != 0 {
+        "; the warm-start hash is full (OVERFLOW_WARM_HASH): more live contact manifolds than \
+         its table holds, which WorldCapacity::max_contacts (and max_bodies) bound; raise max_contacts"
+    } else {
+        "; raise the WorldCapacity"
     }
 }
 

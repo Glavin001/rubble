@@ -1,0 +1,16 @@
+# The switches' T4 GPU-time ratios within one run (--alternate: A B B A steps), the
+# integration bundle. A is the old side, B the new: B/A < 1 is the new side faster.
+# 2d coupled-wide: old (wide off, the self split on as the integration default) / new (wide)
+alt-2d-gen-wide --page ring --car gen --at 400,800,1100 --alternate '[{"schedule":{"wide":false}},{"schedule":{"wide":true}}]' --hash
+alt-2d-sedan-wide --page ring --car sedan --at 650,800,1100 --alternate '[{"schedule":{"wide":false}},{"schedule":{"wide":true}}]'
+# 2d against the frame kernel (wide off, self split off: the path CUDA's 14.1 -> 5.9 ms compares)
+alt-2d-gen-kern --page ring --car gen --at 400,800,1100 --alternate '[{"schedule":{"wide":false,"selfSplit":false}},{"schedule":{"wide":true,"selfSplit":true}}]'
+alt-2d-sedan-kern --page ring --car sedan --at 650,800,1100 --alternate '[{"schedule":{"wide":false,"selfSplit":false}},{"schedule":{"wide":true,"selfSplit":true}}]'
+# 2b self split with coupling: frame kernel / self-split frame (both wide off)
+alt-2b-gen --page ring --car gen --at 400,800,1100 --alternate '[{"schedule":{"wide":false,"selfSplit":false}},{"schedule":{"wide":false,"selfSplit":true}}]'
+alt-2b-sedan --page ring --car sedan --at 650,800,1100 --alternate '[{"schedule":{"wide":false,"selfSplit":false}},{"schedule":{"wide":false,"selfSplit":true}}]'
+# the ring's determinism control (with alt-2d-gen-wide's hashes: alternating changes nothing)
+ring-gen-hash --page ring --car gen --at 400,800,1100 --hash
+# 2a hoist: off / on
+alt-2a-derby20 --page derby --cars 20 --at 300 --alternate '[{"perf2Off":1},{"perf2On":1}]'
+alt-2a-mtn20 --page lab --cars 20 --at 120,420 --alternate '[{"perf2Off":1},{"perf2On":1}]'

@@ -108,6 +108,34 @@ struct Row {
     repeat: Option<bool>,
 }
 
+/// The portable World, with `RUBBLE_REPLAY_SWITCHES=name=0|1:...` (or `,`) (`group_split`,
+/// `self_split`, `wide_fused`, `coupled_wide`) in place of the explicit host switches the fixture carries
+/// (its maker's: the lab's differ from the World's defaults).
+fn open_world(p: &engine_exec::world_portable::PortableWorld) -> anyhow::Result<CudaWorld> {
+    let mut w = CudaWorld::from_portable(p)?;
+    let Ok(list) = std::env::var("RUBBLE_REPLAY_SWITCHES") else { return Ok(w) };
+    for item in list.split([',', ':']).filter(|s| !s.is_empty()) {
+        let (name, v) = item.split_once('=').ok_or_else(|| anyhow::anyhow!("RUBBLE_REPLAY_SWITCHES: {item} is not name=0|1"))?;
+        match name {
+            "group_split" => w.explicit().set_group_split(v == "1"),
+            "self_split" => w.explicit().set_self_split(v == "1"),
+            "wide_fused" => w.explicit().set_wide_fused(v == "1"),
+            // The World's frame kind for its coupled cars (coupled-wide.md): 1 the planner's
+            // own wide choice (the layout's default) kept with the coupling on, 0 a
+            // workgroup a vehicle (before 2026-12-02). The fixture carries its maker's.
+            "coupled_wide" => {
+                let x = w.explicit();
+                let wide = x.layout().wide_default;
+                x.planner_mut().set_coupled_wide(v == "1");
+                x.set_wide(wide);
+                x.planner_mut().set_coupling(true);
+            }
+            other => anyhow::bail!("RUBBLE_REPLAY_SWITCHES: {other} (group_split, self_split, wide_fused, coupled_wide)"),
+        }
+    }
+    Ok(w)
+}
+
 /// The first replay of a process runs once before anything is timed: a GPU that has just
 /// been given to the container runs its first seconds of work slower (a T4's clocks
 /// come up under load: the first row's first round read 14 to 25 ms a step against
@@ -119,7 +147,7 @@ fn warm_gpu(file: &str) -> anyhow::Result<()> {
         return Ok(());
     }
     let p = read(file)?;
-    let mut w = CudaWorld::from_portable(&p)?;
+    let mut w = open_world(&p)?;
     w.explicit().preload()?;
     let steps = num::<usize>("--warm", 5) + num::<usize>("--steps", 20);
     for k in 0..steps.max(p.header.inputs.len()) {
@@ -136,7 +164,7 @@ fn replay(file: &str) -> anyhow::Result<Row> {
     // Past the recorded inputs the last ones stand; with none recorded any count runs.
     let n = num::<usize>("--steps", 20).max(1);
     let n = if held > warm { n.min(held - warm) } else { n };
-    let mut w = CudaWorld::from_portable(&p)?;
+    let mut w = open_world(&p)?;
     let name = std::path::Path::new(file)
         .file_stem()
         .and_then(|s| s.to_str())
@@ -244,7 +272,7 @@ fn replay(file: &str) -> anyhow::Result<Row> {
     let repeat = if std::env::args().any(|a| a == "--no-repeat") {
         None
     } else {
-        let mut again = CudaWorld::from_portable(&p)?;
+        let mut again = open_world(&p)?;
         for k in 0..warm + n {
             step(&mut again, &p, k)?;
         }

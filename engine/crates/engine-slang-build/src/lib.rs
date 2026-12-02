@@ -479,7 +479,7 @@ fn compile_key(
     // `-D` nor any of those files defines (such a block is never compiled: the split
     // group path's file, say, in a module built without it). Anything less plain than
     // `#ifdef NAME` keeps its includes.
-    let all = include_closure(source, include_dirs, None)?;
+    let all = closure::include_closure(source, include_dirs, None)?;
     let mut known: std::collections::HashSet<String> = defines.iter().map(|(n, _)| n.to_string()).collect();
     for (_, text) in &all {
         for line in text.lines() {
@@ -490,7 +490,7 @@ fn compile_key(
             }
         }
     }
-    let files = include_closure(source, include_dirs, Some(&known))?;
+    let files = closure::include_closure(source, include_dirs, Some(&known))?;
     // Two independent 64-bit hashes (std's SipHash with two seeds' worth of prefix).
     let hash = |seed: u8| {
         let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -559,7 +559,7 @@ pub fn report_slangc_for_cargo() {
 }
 
 mod closure;
-pub(crate) use closure::include_closure;
+mod cuda_prelude;
 
 /// Slang → MSL with the browser's `ENGINE_WGSL` buffer layout, so one host
 /// buffer set and one command list serve WebGPU and native Metal. Slang assigns
@@ -645,7 +645,7 @@ pub mod cuda_layout {
         }
         .run()
         .with_context(|| format!("slangc {entry}"))?;
-        read_kernel(&reflection, entry)
+        super::cuda_prelude::fix_file(dest).and_then(|()| read_kernel(&reflection, entry))
     }
 
     fn read_kernel(reflection: &Path, entry: &str) -> Result<CudaKernel> {

@@ -48,9 +48,10 @@ mod surface_gpu;
 mod state_diff;
 pub use state_diff::state_differences;
 use surface_gpu::{split_entries, surface_split_for, Split};
-#[path = "explicit_vv_wide_gpu.rs"]
-mod vv_wide_gpu;
+#[path = "explicit_vv_wide_gpu.rs"] mod vv_wide_gpu;
 #[path = "explicit_continuous_gpu.rs"] mod continuous_gpu;
+#[path = "explicit_self_census.rs"] mod self_census; #[path = "explicit_profile.rs"] mod profile; #[path = "explicit_warm.rs"] mod warm; #[path = "explicit_schedule_state.rs"] mod schedule_state; #[path = "explicit_fleet_keep_debug.rs"] mod fleet_keep_debug; #[path = "explicit_snapshot_check.rs"] mod snapshot_check;
+pub use profile::ProfileStaged;
 
 pub struct ExplicitBeamsGpu {
     device: wgpu::Device,
@@ -866,8 +867,10 @@ impl ExtraDispatch {
 /// Self-collision's split pipelines (`EB_SELF_SPLIT`; selfcol-design.md): the solo
 /// frame's step cut at its tests and the pairs dispatch, bound as the split group path's.
 struct SelfSplit {
-    /// Without vehicle contact: [the step, the walk, the pairs], compiled on first use.
-    solo: std::sync::OnceLock<[wgpu::ComputePipeline; 3]>,
+    /// Without vehicle contact: the step, the walk, the pairs, each compiled on first use
+    /// (the wide passes' list frames launch the walk and the pairs alone: a page that
+    /// compiles those ahead never creates the step's pipeline unless the split runs).
+    solo: [std::sync::OnceLock<wgpu::ComputePipeline>; 3],
     list: std::sync::OnceLock<wgpu::ComputePipeline>,
     /// The step's bind group (the arguments buffer at binding 10, storage) and the pairs'
     /// (without it: the pairs dispatch takes its size from it).
@@ -941,7 +944,7 @@ impl SelfSplit {
         let pairs_bind = bind(&layouts[1].0, false);
         let [(_, step_layout), (_, pairs_layout)] = layouts;
         Self {
-            solo: std::sync::OnceLock::new(),
+            solo: Default::default(),
             list: std::sync::OnceLock::new(),
             step_bind,
             pairs_bind,
@@ -976,21 +979,24 @@ impl SelfSplit {
         })
     }
 
-    /// Without vehicle contact: [the step, the walk, the pairs].
-    fn solo_pipes(&self) -> &[wgpu::ComputePipeline; 3] {
-        self.solo.get_or_init(|| {
+    /// Without vehicle contact: pipeline `i` of [the step, the walk, the pairs].
+    fn solo_pipe(&self, i: usize) -> &wgpu::ComputePipeline {
+        self.solo[i].get_or_init(|| {
             let t = self.tag;
-            [
-                self.pipeline(&format!("explicit_beams_selfsplit_step{t}"), "explicit_beams_self_step", &self.step_layout),
-                self.pipeline(&format!("explicit_beams_selfsplit_walk{t}"), "explicit_beams_self_walk", &self.pairs_layout),
-                self.pipeline(&format!("explicit_beams_selfsplit_pairs{t}"), "explicit_beams_self_pairs", &self.pairs_layout),
-            ]
+            match i {
+                0 => self.pipeline(&format!("explicit_beams_selfsplit_step{t}"), "explicit_beams_self_step", &self.step_layout),
+                1 => self.pipeline(&format!("explicit_beams_selfsplit_walk{t}"), "explicit_beams_self_walk", &self.pairs_layout),
+                _ => self.pipeline(&format!("explicit_beams_selfsplit_pairs{t}"), "explicit_beams_self_pairs", &self.pairs_layout),
+            }
         })
     }
 
     /// The wide passes' reused pair list: the list's part of a step (explicit_beams_wide_list).
     fn list_pipe(&self) -> &wgpu::ComputePipeline {
-        self.list.get_or_init(|| self.pipeline(&format!("explicit_beams_selfsplit_list{}", self.tag), "explicit_beams_wide_list", &self.step_layout))
+        // (Its module by lane count alone: an aero fleet on the wide passes, slide nodes
+        // alone, runs the same list.)
+        let lanes = if self.tag.ends_with("_wide") { 512 } else { 256 };
+        self.list.get_or_init(|| self.pipeline(wide_list_module(lanes), plan::WIDE_LIST_ENTRY, &self.step_layout))
     }
 
     /// With vehicle contact: [the vehicles' step, the walk, the pairs].
@@ -1028,10 +1034,10 @@ impl SelfSplit {
 }
 
 /// Whether solo frames run self-collision's listed pairs across workgroups
-/// ([`ExplicitBeamsGpu::set_self_split`]): off unless `RUBBLE_SELF_SPLIT=1` (work in
-/// progress: not yet verified bit for bit on a GPU).
+/// ([`ExplicitBeamsGpu::set_self_split`]): on unless `RUBBLE_SELF_SPLIT=0`
+/// ([`plan::perf_bits::self_split_default`], every host's).
 pub fn self_split_default() -> bool {
-    std::env::var("RUBBLE_SELF_SPLIT").as_deref() == Ok("1")
+    plan::perf_bits::self_split_default()
 }
 
 /// A status read: its staging buffer and its map state (0 copied, not yet mapped;
@@ -1116,6 +1122,7 @@ pub fn explicit_shader_checks_off(device: &wgpu::Device) -> u32 {
 /// An explicit module, with wgpu's runtime checks as [`explicit_shader_checks_off`] says.
 #[doc(hidden)]
 pub fn explicit_shader_module(device: &wgpu::Device, desc: wgpu::ShaderModuleDescriptor<'_>) -> wgpu::ShaderModule {
+    desc.label.inspect(|name| crate::note_pipeline_creation(name)); // (A browser host's cold creation mid-run.)
     shader_module_without(device, desc, explicit_shader_checks_off(device))
 }
 
@@ -1591,8 +1598,9 @@ impl ExplicitBeamsGpu {
             }
         }
         // The wide passes' reused pair list (explicit_beams_wide_list), deferred as the
-        // self split's: wide frames walk their own grid until it is compiled.
-        if (!surface || fast) && !aero && layout.wide_capable() {
+        // self split's: wide frames walk their own grid until it is compiled. (An aero
+        // fleet is wide capable with slide nodes alone: the same list module.)
+        if (!surface || fast) && layout.wide_capable() {
             let name = wide_list_module(lanes);
             specs.push(crate::ComputeSpec {
                 label: "explicit_beams_wide_list",
@@ -1837,8 +1845,8 @@ impl ExplicitBeamsGpu {
             self_split_pipes: std::sync::OnceLock::new(),
             self_split_frame: std::cell::Cell::new(0),
             debug_labels: std::cell::Cell::new(crate::gpu_labels::env_enabled()),
-            wide_list: std::env::var("RUBBLE_WIDE_LIST").as_deref() == Ok("1"),
-            wide_fused: std::env::var("RUBBLE_WIDE_FUSED").as_deref() == Ok("1"),
+            wide_list: plan::perf_bits::wide_list_default(),
+            wide_fused: plan::perf_bits::wide_fused_default(),
             wide_list_frame: std::cell::Cell::new(0),
             self_split_vv: std::cell::Cell::new(false),
             level_slots: std::cell::Cell::new(0),
@@ -2752,14 +2760,12 @@ impl ExplicitBeamsGpu {
     }
 
     /// Turn the rigid coupling on or off from the next frame (its header's `on` word).
-    /// Panics without [`Self::with_coupling`]. On, the frames run on the per-vehicle
-    /// workgroups (the wide passes do not run the coupling; the same steps, as
-    /// [`Self::set_wide`] off).
+    /// Panics without [`Self::with_coupling`]. The frame kind is the planner's
+    /// (`FramePlanner::set_coupling`): the wide passes run the coupling too, so a coupled
+    /// car keeps them; `RUBBLE_COUPLED_WIDE=0`: a workgroup a vehicle, as before.
     pub fn set_coupling_on(&mut self, on: bool) {
         assert!(self.layout.coupling.is_some(), "explicit beams: built without coupling room");
-        if on {
-            self.set_wide(false);
-        }
+        self.planner.set_coupling(on);
         self.coupling_on = on;
         self.write_coupling_header();
     }
@@ -3106,7 +3112,7 @@ impl ExplicitBeamsGpu {
         }
         let nv = self.layout.spans.len();
         // (The kept candidates' region ends before the levels'.)
-        let end = at + plan::fleet_next_words(nv, w[49] as usize, self.layout.total[2] as usize) - plan::fleet_level_words(nv);
+        let end = at + plan::fleet_next_words(nv, w[49] as usize, self.layout.total[2] as usize) - plan::fleet_level_words(nv) - plan::fleet_pile_words(nv);
         let ctl = end - plan::FLEET_CTL_WORDS;
         let next: Vec<u32> = bytemuck::cast_slice(&self.read(&self.bufs[8])).to_vec();
         // (FK_DEBUG=1: why a list is or is not kept, from the control words and the plan.)
@@ -3118,21 +3124,6 @@ impl ExplicitBeamsGpu {
         self.queue.write_buffer(&self.bufs[8], ((ctl + 5) * 4) as u64, &[0u8; 32]);
         self.queue.write_buffer(&self.bufs[8], ((ctl + 15) * 4) as u64, &[0u8; 4]);
         out
-    }
-
-    /// Measurement (FK_DEBUG=1, with [`Self::take_fleet_keep_stats`]): why a list is or is
-    /// not kept: the control words (the kernel's fkCtl), each vehicle's partners in the plan
-    /// and of the last pass against the partners a build covers, and what the last build covered.
-    fn fleet_keep_debug(&self, next: &[u32], at: usize, ctl: usize) {
-        let (w, nv, cover) = (&self.planner.words, self.layout.spans.len(), plan::FLEET_KEEP_COVER);
-        let c = &next[ctl..ctl + plan::FLEET_CTL_WORDS];
-        eprintln!("     fk ctl: mode {} valid {} epoch {} wait {} (streak {}) subs {} (over {}) pass {}", c[0], c[1], c[2], c[3] & 0xFFFF, c[3] >> 16, c[4] & 127, c[4] >> 7, c[14]);
-        // The plan's adjacency (flAdjFirst, flAdjAt) and the last pass's bits (1 partners,
-        // 4 a later copy of a pair); the build's cover (before four rows of nv + 1 and 9 · nv).
-        let (adj, bits, covered) = (at + nv + 1, at + nv + 1 + 2 * w[49] as usize, ctl - 9 * nv - 4 * (nv + 1) - nv * (cover + 1));
-        let count = |v: usize, mask: u32, want: u32| (next[at + v]..next[at + v + 1]).filter(|&e| next[bits + next[adj + e as usize] as usize] & mask == want).count();
-        let per = |f: &dyn Fn(usize) -> usize| (0..nv).map(f).collect::<Vec<_>>();
-        eprintln!("     fk partners in the plan (a build covers {cover}): {:?}; of the last pass: {:?}; covered at the last build: {:?}", per(&|v| count(v, 4, 0)), per(&|v| count(v, 5, 1)), per(&|v| next[covered + v * (cover + 1)] as usize));
     }
 
     /// Measurement: the big triangles the last walking contact pass gave threads of their
@@ -3156,7 +3147,7 @@ impl ExplicitBeamsGpu {
         }
         let nv = self.layout.spans.len();
         // (The kept candidates' region ends before the levels'.)
-        let end = at + plan::fleet_next_words(nv, w[49] as usize, self.layout.total[2] as usize) - plan::fleet_level_words(nv);
+        let end = at + plan::fleet_next_words(nv, w[49] as usize, self.layout.total[2] as usize) - plan::fleet_level_words(nv) - plan::fleet_pile_words(nv);
         let mean = end - plan::FLEET_CTL_WORDS - 6 * nv;
         let origin = mean - 3 * nv;
         let next: Vec<u32> = bytemuck::cast_slice(&self.read(&self.bufs[8])).to_vec();
@@ -3951,9 +3942,10 @@ impl ExplicitBeamsGpu {
         bytemuck::cast_slice(&out).to_vec()
     }
 
-    /// Tests only: a snapshot from [`Self::snapshot_to_bytes`] (the same fleet and layout).
+    /// Tests only: a snapshot from [`Self::snapshot_to_bytes`] (the same fleet and layout; else a panic first, [`Self::snapshot_layout_error`]).
     #[doc(hidden)]
     pub fn snapshot_from_bytes(&self, bytes: &[u8]) -> GpuSnapshot {
+        self.snapshot_layout_error(bytes).inspect(|e| panic!("explicit beams: {e}"));
         let w: Vec<u32> = bytemuck::pod_collect_to_vec(bytes);
         let state = plan::PlannerState::from_words([w[0], w[1], w[2], w[3], w[4]]);
         let n = w[5] as usize;
@@ -3962,9 +3954,6 @@ impl ExplicitBeamsGpu {
         for b in self.snapshot_sources().iter().take(n) {
             let len = w[at] as usize;
             at += 1;
-            // (A shorter buffer: the indirect arguments of a build with fewer dispatches,
-            // the rest zero.)
-            assert!(len as u64 * 4 <= b.size(), "explicit beams: a snapshot of another layout");
             let c = self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("explicit-beams-snapshot"),
                 size: b.size(),
@@ -3991,7 +3980,7 @@ impl ExplicitBeamsGpu {
         self.planner.restore(snap.state);
     }
 
-    fn snapshot_sources(&self) -> Vec<wgpu::Buffer> {
+    pub(crate) fn snapshot_sources(&self) -> Vec<wgpu::Buffer> {
         let mut v: Vec<wgpu::Buffer> = self.bufs[3..9].to_vec();
         v.push(self.contact.args.clone());
         v
@@ -4188,24 +4177,24 @@ impl ExplicitBeamsGpu {
         self.group_split = on;
     }
 
-    /// The wide passes with the reused pair list (on) or with their own grid walk and
-    /// tests every step (off, the default; `RUBBLE_WIDE_LIST=1` on): the self split's
-    /// list, walk and pairs kernels in the wide schedule, the same results bit for bit.
+    /// The wide passes with the reused pair list (on, the default: car-step-floor.md §8;
+    /// `RUBBLE_WIDE_LIST=0` off) or their own grid walk every step: the self split's list,
+    /// walk and pairs kernels in the wide schedule, the same results bit for bit.
     pub fn set_wide_list(&mut self, on: bool) {
         self.wide_list = on;
     }
 
     /// With the wide passes' pair list: step s + 1's coupling phases and wheels' rays and
     /// bars beside step s's list phases, its tyres after step s's hits, in place of an
-    /// aux dispatch a step (on) or that dispatch (off, the default; `RUBBLE_WIDE_FUSED=1`
-    /// on). The same results bit for bit.
+    /// aux dispatch a step (on, the default; `RUBBLE_WIDE_FUSED=0` off) or that dispatch
+    /// (off). The same results bit for bit.
     pub fn set_wide_fused(&mut self, on: bool) {
         self.wide_fused = on;
     }
 
     /// Self-collision's listed pairs across workgroups (selfcol-design.md) on, or tested
-    /// in each vehicle's workgroup (off, as before): the same results bit for bit. Off by
-    /// default (`RUBBLE_SELF_SPLIT=1` on). For frames on the per-vehicle frame kernel
+    /// in each vehicle's workgroup (off): the same results bit for bit. On by default
+    /// (`RUBBLE_SELF_SPLIT=0` off). For frames on the per-vehicle frame kernel
     /// alone: no vehicle contact, surface contact, wide passes, test variants or
     /// diagnostic pipelines (those frames keep the tests in the workgroup).
     /// Name the frame's GPU work: a debug group `explicit/<kernel>` around each dispatch
@@ -4259,7 +4248,7 @@ impl ExplicitBeamsGpu {
         let at = |k: u32| [k * PARAM_STRIDE as u32];
         match d {
             SelfDispatch::Step { copy, groups } => {
-                pass.set_pipeline(if self.variant == KernelVariant::Ablate { &p.ablate_pipes()[0] } else { &p.solo_pipes()[0] });
+                pass.set_pipeline(if self.variant == KernelVariant::Ablate { &p.ablate_pipes()[0] } else { p.solo_pipe(0) });
                 pass.set_bind_group(0, &p.step_bind, &at(copy));
                 if self.planner.sleep_listed() {
                     // Vehicle sleep: the awake vehicles only (the awake list's arguments).
@@ -4278,8 +4267,8 @@ impl ExplicitBeamsGpu {
                 pass.set_pipeline(match (self.variant == KernelVariant::Ablate, walk) {
                     (true, true) => &p.ablate_pipes()[1],
                     (true, false) => &p.ablate_pipes()[2],
-                    (false, true) => &p.solo_pipes()[1],
-                    (false, false) => &p.solo_pipes()[2],
+                    (false, true) => p.solo_pipe(1),
+                    (false, false) => p.solo_pipe(2),
                 });
                 pass.set_bind_group(0, &p.pairs_bind, &at(copy));
                 pass.dispatch_workgroups_indirect(&p.args, offset);
@@ -4301,6 +4290,25 @@ impl ExplicitBeamsGpu {
     /// Waits.
     #[doc(hidden)]
     pub fn profile_dispatches(&mut self, steps: u32) -> Option<(Vec<(&'static str, f64, u32)>, f64)> {
+        let Some(staged) = self.profile_dispatches_staged(steps) else {
+            self.wait();
+            return None;
+        };
+        let slice = staged.buffer().slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |r| {
+            let _ = tx.send(r);
+        });
+        let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
+        rx.recv().expect("map").expect("map ok");
+        Some(staged.rows())
+    }
+
+    /// [`Self::profile_dispatches`] without waiting (a browser host): the frame and the
+    /// timestamps' copy submitted; map [`ProfileStaged::buffer`], then
+    /// [`ProfileStaged::rows`]. `None` as there, nothing to map.
+    #[doc(hidden)]
+    pub fn profile_dispatches_staged(&mut self, steps: u32) -> Option<ProfileStaged> {
         if !self.device.features().contains(wgpu::Features::TIMESTAMP_QUERY) || self.layout.spans.is_empty() || steps == 0 {
             return None;
         }
@@ -4312,12 +4320,16 @@ impl ExplicitBeamsGpu {
             ty: wgpu::QueryType::Timestamp,
             count: 2 * CAP,
         });
-        let resolve = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("explicit-beams-dispatch-profile"),
-            size: u64::from(2 * CAP) * 8,
-            usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
-            mapped_at_creation: false,
-        });
+        let buffer = |usage| {
+            self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("explicit-beams-dispatch-profile"),
+                size: u64::from(2 * CAP) * 8,
+                usage,
+                mapped_at_creation: false,
+            })
+        };
+        let resolve = buffer(wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC);
+        let staging = buffer(wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST);
         let each = std::mem::replace(&mut self.split_dispatch_timing, true);
         let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         let (read, labels) = self.encode(&mut enc, steps, None, Some((&set, 0, CAP)));
@@ -4325,64 +4337,15 @@ impl ExplicitBeamsGpu {
         let n = labels.len() as u32;
         if n > 0 {
             enc.resolve_query_set(&set, 0..2 * n, &resolve, 0);
+            enc.copy_buffer_to_buffer(&resolve, 0, &staging, 0, u64::from(2 * n) * 8);
         }
         self.queue.submit([enc.finish()]);
         self.frame_submitted(read);
         if n == 0 || n == CAP {
-            self.wait();
             return None;
         }
         let period = f64::from(self.queue.get_timestamp_period()) * 1e-6;
-        let raw = self.read(&resolve);
-        let ticks: &[u64] = bytemuck::cast_slice(&raw);
-        // A pass whose indirect dispatch was empty has no work to stamp (Metal: its
-        // stamps land on its neighbours' work, or are stale). The passes run one after
-        // another, so a real pass's interval never holds another's: a pass outside the
-        // frame (from the first begin, at most a minute) or whose interval holds a
-        // shorter pass's is counted as an empty dispatch, time 0. (An empty pass with a
-        // short interval inside a real one is not caught: the table's "between passes"
-        // row goes negative by it.)
-        let t0 = ticks[0];
-        let limit = (60_000.0 / period) as u64;
-        let at = |i: usize| (ticks[2 * i], ticks[2 * i + 1]);
-        let inside = |i: usize| {
-            let (b, e) = at(i);
-            b >= t0 && e >= b && e - t0 < limit
-        };
-        let mut order: Vec<usize> = (0..labels.len()).filter(|&i| inside(i) && at(i).1 > at(i).0).collect();
-        order.sort_by_key(|&i| at(i).0);
-        let mut keep: Vec<bool> = (0..labels.len()).map(inside).collect();
-        for (k, &i) in order.iter().enumerate() {
-            let (b, e) = at(i);
-            // (Sorted by begin: a pass held by i begins at or after b and before e.)
-            for &j in order[k + 1..].iter().take_while(|&&j| at(j).0 < e) {
-                if at(j).1 <= e && at(j).1 - at(j).0 < e - b {
-                    keep[i] = false;
-                    break;
-                }
-            }
-        }
-        let mut out: Vec<(&'static str, f64, u32)> = Vec::new();
-        let (mut end, mut empty) = (t0, 0u32);
-        for (i, label) in labels.iter().enumerate() {
-            if !keep[i] {
-                empty += 1;
-                continue;
-            }
-            end = end.max(ticks[2 * i + 1]);
-            let ms = (ticks[2 * i + 1] - ticks[2 * i]) as f64 * period;
-            match out.iter_mut().find(|r| r.0 == *label) {
-                Some(r) => {
-                    r.1 += ms;
-                    r.2 += 1;
-                }
-                None => out.push((label, ms, 1)),
-            }
-        }
-        if empty > 0 {
-            out.push(("(empty dispatches, untimed)", 0.0, empty));
-        }
-        Some((out, (end - t0) as f64 * period))
+        Some(ProfileStaged { staging, labels, period })
     }
 
     /// Measurement: one frame of `steps` steps with self-collision split (when this frame

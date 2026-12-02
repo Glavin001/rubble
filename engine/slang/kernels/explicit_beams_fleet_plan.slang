@@ -40,7 +40,7 @@ void fleetPlan(uint lane, uint word)
         // (The kept candidates' checks of the pass, beside the owners' records: fkDecide
         // reads their result after this barrier.)
         // (Nothing offered: the pass decides nothing, fkDecide.)
-        if (fkOn() && total != 0u) fkCheck(lane);
+        if (fkOn() && (total != 0u || fhOn())) fkCheck(lane);
         sync();
         uint anyReset = gsUniformOpen;
         // The kept candidates' mode of the pass (PERF_FLEET_KEEP). A pass that reuses
@@ -48,7 +48,8 @@ void fleetPlan(uint lane, uint word)
         // step word alone) and nothing after; a build sizes the grids and the sorted copy
         // by its own run, and its tests are the listed pairs' dispatch.
         uint mode = FK_OFF;
-        if (fkOn()) mode = fkDecide(lane, untracked);
+        // (PERF_FLEET_HOIST: the stale groups built, explicit_beams_fleet_hoist.slang.)
+        if (fkOn()) mode = fkDecide(lane, untracked, total);
         if (lane == 0u)
         {
             uint offered = gNext[flPrefixAt(0u, nv)];
@@ -111,6 +112,9 @@ void fleetPlan(uint lane, uint word)
     }
     if (mode == FK_BUILD)
     {
+        // (PERF_FLEET_HOIST: an owner past its region, the built owners' lists void; the others'
+        // kept pairs are tested beside the walk's boxes, fleetWideTests.)
+        bool hoistOver = fhOn() && fhOver(lane);
         flPrefix(FK_ROW_PAIRS, FK_W_PAIRS, lane);
         if (lane == 0u)
         {
@@ -140,11 +144,21 @@ void fleetPlan(uint lane, uint word)
                 // owner's share alone: a build again two passes on, with the shares the
                 // counts now ask for.)
                 uint streak = gNext[fkCtl(FK_WAIT)] >> 16u;
-                if (pastRoom || streak >= 3u) fkBackoff();
+                if (hoistOver)
+                {
+                    total += gNext[fkPrefix(nv)];
+                    gNext[fkCtl(FK_SUBS)] = parts;
+                    // (Its own backoff, doubling to 16 times with each build past a room in a row.)
+                    int streak = min(gAcc[fhCheckAt(3u)].load(), 4);
+                    gAcc[fhCheckAt(1u)].store(int(FK_BACKOFF) << streak);
+                    gAcc[fhCheckAt(3u)].store(streak + 1);
+                }
+                else if (pastRoom || streak >= 3u) fkBackoff();
                 else gNext[fkCtl(FK_WAIT)] = ((streak + 1u) << 16u) | 2u;
             }
             else
             {
+                if (hoistOver == false && fhOn()) gAcc[fhCheckAt(3u)].store(0);
                 gNext[fkCtl(FK_SUBS)] = subs;
                 // (Valid, and the pass it was built in: FK_PASS counts from 1 here.)
                 gNext[fkCtl(FK_VALID)] = max(gNext[fkCtl(FK_PASS)], 1u);
@@ -177,17 +191,25 @@ void fleetPlan(uint lane, uint word)
         return;
     }
     // After the walk: the listed pairs' prefix and the pairs' threads (an owner past its
-    // list's room tests its listed triangles inline there, a thread each).
+    // list's room tests its listed triangles inline there, each in `parts` threads as the
+    // walk splits them: flWalkOver).
     flPrefix(2u, FL_PAIRS, lane);
     if (lane == 0u)
     {
-        uint over = 0u;
+        uint overListed = 0u;
         for (uint v = 0u, vStop = EB_END(385, v, nv, 1u); v < vStop; v++)
         {
-            if (uint(gAcc[flOwn(v) + FL_PAIRS].load()) > TRI_PAIR_CAP) over = 1u;
+            if (uint(gAcc[flOwn(v) + FL_PAIRS].load()) > TRI_PAIR_CAP) overListed += gNext[flPrefixAt(1u, v + 1u)] - gNext[flPrefixAt(1u, v)];
         }
-        gNext[flCtlNext(1u)] = over;
-        gArgs2[FL_ARGS2_PAIRS] = flWorkgroups(max(gNext[flPrefixAt(2u, nv)], over != 0u ? gNext[flPrefixAt(1u, nv)] : 0u));
+        // (0: no owner past its room. A torn panel's triangle stretched hundreds of metres
+        // across a pile lists thousands of pairs: one thread a triangle was its owner's
+        // every candidate in a chain, 7.6 ms a pass, mountain20-spikes.md.)
+        uint parts = overListed != 0u ? clamp(FL_WALK_THREADS / overListed, 1u, 64u) : 0u;
+        gNext[flCtlNext(1u)] = parts;
+        // (After them the big triangles' FL_BIG_PARTS threads each, as the walk's:
+        // flPairsOver.)
+        uint big = parts != 0u ? gNext[flCtlNext(FL_NEXT_BIG)] : 0u;
+        gArgs2[FL_ARGS2_PAIRS] = flWorkgroups(max(gNext[flPrefixAt(2u, nv)], overListed * parts + big * FL_BIG_PARTS));
         gArgs2[FL_ARGS2_PAIRS + 1u] = 1u;
         gArgs2[FL_ARGS2_PAIRS + 2u] = 1u;
     }
@@ -228,6 +250,8 @@ void fleetWideTests(uint g, uint lane, uint word)
         uint count = 0u;
         if (g < nv) count = mode == FK_BUILD ? gNext[fkRun(g + 1u)] - gNext[fkRun(g)] : uint(gAcc[flOwn(g) + FL_OFFERED].load());
         uint packed = splitUniform(lane, (mode << 30) | min(count, 0x3FFFFFFFu));
+        // (PERF_FLEET_HOIST: a build's records of vehicle g's nodes.)
+        if ((packed >> 30) == FK_BUILD && g < nv && fhOn()) fhVehicleRecords(g, lane);
         if ((packed >> 30) == FK_REUSE)
         {
             fkTest(tid);
@@ -238,7 +262,9 @@ void fleetWideTests(uint g, uint lane, uint word)
             flOffsets(g, lane);
             // (PERF_FLEET_FUSE: the owner's sorted copy here, explicit_beams_fleet_hitlat.slang;
             // a build's of its own run.)
-            if (flFuseOn()) fuseSortCands(g, lane, (packed >> 30) == FK_BUILD);
+            // (A pile's build, PERF_FLEET_KEEP_PILE: its copy at the fleet room's offsets.)
+            if (flFuseOn() && (packed >> 30) == FK_BUILD && fkPile()) fkPileSortCands(g, lane);
+            else if (flFuseOn()) fuseSortCands(g, lane, (packed >> 30) == FK_BUILD);
         }
         return;
     }
@@ -247,22 +273,31 @@ void fleetWideTests(uint g, uint lane, uint word)
         uint mode = fkMode();
         if (mode == FK_BUILD || mode == FK_OVER)
         {
-            if ((word & SPLIT_LEVELS) == 0u)
+            if ((word & SPLIT_LEVELS) != 0u && mode == FK_BUILD)
             {
-                uint subs = gNext[fkCtl(FK_SUBS)] & 127u;
-                if (subs != 0u && tid < gP.totalTris * subs) fkWalk(tid / subs, tid % subs, subs, false);
+                fkTest(tid);
+                return;
             }
-            else if (mode == FK_BUILD) fkTest(tid);
-            else
+            // (The build's walk, a part of every triangle a thread; or past an owner's room,
+            // the tests of listed triangle q's part, as flWalk's. One call: fkWalk is large.)
+            bool test = (word & SPLIT_LEVELS) != 0u;
+            uint subs = gNext[fkCtl(FK_SUBS)] & 127u;
+            // (PERF_FLEET_HOIST past an owner's region: after the walk's tests, the kept pairs of
+            // the owners not built this pass, fhOver.)
+            if (test && fhOn() && tid >= listed * subs)
             {
-                // (Past an owner's room: listed triangle q's part, as flWalk.)
-                uint subs = gNext[fkCtl(FK_SUBS)] & 127u;
-                if (subs == 0u || tid >= listed * subs) return;
-                uint q = tid / subs;
-                uint va = flFind(1u, q);
+                fkTest(tid - listed * subs);
+                return;
+            }
+            if (subs == 0u || tid >= (test ? listed : gP.totalTris) * subs) return;
+            uint gt = tid / subs;
+            if (test)
+            {
+                uint va = flFindAt(flPrefixAt(1u, 0u), gt);
                 uint triOff = gStatic[va * 4u + 1u].x;
-                fkWalk(triOff + gNext[vvTestedAt(triOff + q - gNext[flPrefixAt(1u, va)])], tid % subs, subs, true);
+                gt = triOff + gNext[vvTestedAt(triOff + gt - gNext[flPrefixAt(1u, va)])];
             }
+            fkWalk(gt, tid % subs, subs, test);
             return;
         }
     }
@@ -277,20 +312,71 @@ void fleetWideTests(uint g, uint lane, uint word)
             return;
         }
         uint q = tid / subs;
-        uint va = flFind(1u, q);
+        uint va = flFindAt(flPrefixAt(1u, 0u), q);
         flWalk(va, q - gNext[flPrefixAt(1u, va)], tid % subs, subs);
         return;
     }
     if (tid < gNext[flPrefixAt(2u, nv)])
     {
-        uint va = flFind(2u, tid);
+        uint va = flFindAt(flPrefixAt(2u, 0u), tid);
         flPairTest(va, tid - gNext[flPrefixAt(2u, va)]);
     }
-    if (gNext[flCtlNext(1u)] != 0u && tid < listed)
+    uint parts = gNext[flCtlNext(1u)];
+    if (parts != 0u) flPairsOver(tid, parts);
+}
+
+// Thread tid of the inline tests of the owners past their pair list's room (`parts`
+// from the plan; mountain20-spikes.md): first their listed triangles, `parts` threads a
+// triangle in vehicle order (the cells or candidates split as the walk's parts split
+// them), then the walk's big triangles (flListAt), FL_BIG_PARTS threads each, an owner
+// past its room's alone. A big triangle (its stored mark, flWalkBox) is its threads'
+// and skipped by the first ones, as the walk does: every (triangle, candidate) of such an
+// owner tested once, the same tests as one thread a triangle.
+void flPairsOver(uint tid, uint parts)
+{
+    uint nv = gP.vehicles;
+    uint j = tid;
+    uint va = 0u;
+    uint gt = 0u;
+    uint sub = 0u;
+    uint subs = 0u;
+    bool listed = false;
+    for (uint v = 0u, vStop = EB_END(1201, v, nv, 1u); v < vStop; v++)
     {
-        uint va = flFind(1u, tid);
-        if (uint(gAcc[flOwn(va) + FL_PAIRS].load()) > TRI_PAIR_CAP) flWalkInline(va, tid - gNext[flPrefixAt(1u, va)], 0u, 1u);
+        if (uint(gAcc[flOwn(v) + FL_PAIRS].load()) <= TRI_PAIR_CAP) continue;
+        uint n = (gNext[flPrefixAt(1u, v + 1u)] - gNext[flPrefixAt(1u, v)]) * parts;
+        if (j < n)
+        {
+            uint triOff = gStatic[v * 4u + 1u].x;
+            va = v;
+            gt = triOff + gNext[vvTestedAt(triOff + j / parts)];
+            sub = j % parts;
+            subs = parts;
+            listed = true;
+            break;
+        }
+        j -= n;
     }
+    if (listed)
+    {
+        // (A big triangle is its own threads', below.)
+        if (flWalkBox() && (gNext[fkListed(gt)] & 2u) != 0u) return;
+    }
+    else
+    {
+        if (j >= gNext[flCtlNext(FL_NEXT_BIG)] * FL_BIG_PARTS) return;
+        gt = gNext[flListAt(j / FL_BIG_PARTS)];
+        va = gStatic[gP.triBase + gt].w;
+        if (uint(gAcc[flOwn(va) + FL_PAIRS].load()) <= TRI_PAIR_CAP) return;
+        sub = j % FL_BIG_PARTS;
+        subs = FL_BIG_PARTS;
+    }
+    // (One call site: the compilers inline every call.)
+    gFl = 1u;
+    gFlV = va;
+    vvTriangleCandsGrid(0u, va, gt, sub, subs, 0u, uint(gAcc[flOwn(va) + FL_OFFERED].load()), flCands(va),
+                        asfloat(gStatic[va * 4u + 3u].z));
+    gFl = 0u;
 }
 #endif
 

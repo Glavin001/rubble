@@ -1,19 +1,75 @@
 # The web World on Dawn (Chrome's WebGPU) on Modal
 
-`engine/tools/dawn/run.sh` runs the vehicle lab's physics, the same World wasm and JS the
-pages ship, in Node with Dawn on a Modal T4. Dawn (with its WGSL compiler, Tint) is
-Chrome's WebGPU implementation. The harness is the lab without its page:
+`engine/tools/dawn/run.sh` runs the pages' physics, the same World wasm and JS the pages
+ship, in Node with Dawn on a Modal T4. Dawn (with its WGSL compiler, Tint) is Chrome's
+WebGPU implementation. The harness (`world_ab.mjs`, every option in its header) is a page
+without its drawing:
 
-1. Build the lab as the page does (`createVehicleLab`, the generated sedan read from disk).
-2. Step it to a moment.
-3. Time frames, by wall clock and by the World's own GPU timestamps.
-4. Run the explicit vehicles' A/B of a perf flag (`world.explicitAb`: the same frames with
-   the flag on and off from one state, every state word compared).
+1. Build the page's World: the vehicle lab's mountain (`--page lab`), its demolition derby
+   (`--page derby`), or the brick ring drive (`--page ring`: 110,440 bricks, the page's
+   scripted drive `?auto=1`), with the generated sedan (`--car gen`) or the authored one
+   (`--car sedan`), bit-exact results on (`--bit-exact 1`, the default; the pages ship 0).
+2. Step it through moments (`--at 400,800,1100`, World steps of 1/60 s).
+3. At each moment, same-state A/Bs (the vehicles' frames from one snapshot both ways, every
+   state word compared): `--ab MASK` (perf word), `--ab2 MASK` (second perf word),
+   `--ab-sched selfsplit|wide|widelist|groupsplit|widefused`, `--ab-cpl-bits MASK` (the
+   coupling header's test bits), `--ab-sides '[A, B]'` (any two settings); `--hash` (each
+   car's state hashed, for two builds of a deterministic scene).
+4. The GPU time of every step from the World's timestamps: median / p90 / p99 / max per
+   window between moments, the worst step's phases, every step in the RESULT
+   (`compare.py` pairs two RESULTs step by step).
+5. Fails loudly (exit 3): device loss, an uncaptured GPU error (Tint's validation
+   included), a step not back within `--step-timeout-s`, `runConfig.coldPipelines` not
+   empty, explicit errors.
 
 ```bash
-engine/tools/dawn/run.sh -- --cars 2 --scene mountain --until 0.5 --ab 1 \
-  --frames 10 --time-frames 30 --max-compile-s 60
+# one run (engine/out/dawn/TAG.json, log on stdout); --bundle reuses a built bundle
+engine/tools/dawn/run.sh --bundle 7ebce3e44c1d09bc428c6195.tar.gz --tag r1 -- \
+  --page ring --car gen --at 400,800,1100 --ab-sched wide --max-compile-s 60
+# several runs at once, each in its own container, each capped (DAWN_CAP 590 s, alarm 660 s)
+engine/tools/dawn/batch.sh BUNDLE engine/tools/dawn/runs/alternate.txt [TAG_SUFFIX]
+# this tree's bundle name without running anything
+engine/tools/dawn/run.sh --build-only
 ```
+
+### Timing a switch: alternate within one run
+
+**Two runs on Modal's T4s are not comparable.** Two runs of the same bundle, setting and
+driver (620.70.06) differed by up to 1.6x in GPU ms a step (ring, generated sedan: medians
+48.4 against 37.7 ms; wall 449 against 187 s): other hosts, other clocks. A ratio between
+two runs, or two builds, is noise at ±30 % and more.
+
+`--alternate '[A, B]'` runs two lossless settings in turn in one process (steps A B B A;
+`world.setExplicitSide`) and reports B's GPU time over A's per window, for the whole step and
+the car's `explicit_frame`. With bit-exact results on both sides compute the same states, so
+the groups compare like with like. `--alternate-block N` makes each A or B a run of N steps,
+for a switch whose work carries between steps (kept lists, hoisted detection).
+`runs/alternate.txt` has the rungs' lines. Each number is **T4, Dawn, directional**: a
+ratio between two settings, never "the Chrome number".
+
+### What is and is not deterministic
+
+- The vehicle lab (mountain) and the derby: two runs of one bundle give identical per-car
+  state hashes (mountain 20 cars at steps 120 and 420), so two builds compare by hashes.
+- **The brick ring is not deterministic run to run after the impact** (generated sedan,
+  impact at step 408): two plain runs of one bundle have identical car state at step 400
+  and different at 800 and 1100 (three runs). On the ring only same-state A/Bs prove
+  anything; a two-build hash compare there means nothing.
+
+## The rungs (2026-12-02, integration 37617ec66, driver 620.70.06)
+
+Full results, commands and what is inferred: `engine/docs/measurements/dawn-rung.md`.
+Every A/B passed Tint's validation with no device loss, no explicit error and no cold
+pipeline. Ratios are B over A, **T4, Dawn, directional**, from in-run alternation.
+
+| Rung | Same-state verdict | T4 ratio (`explicit_frame` sum) |
+|---|---|---|
+| 2a fleet hoist (`--ab2 1`) | bit for bit: derby 20 @300, mountain 20 @120/420, pile 8 @840 | 0.98–1.01 (neutral) |
+| 2b self split, coupled (ring) | bit for bit: generated @400/800/1100, authored @650/800/1100 | gen 0.70, authored 1.01–1.02 |
+| 2d coupled-wide (ring) | bit for bit at the same six moments | gen 0.50 vs self split, 0.36 vs frame kernel; authored 0.41 / 0.43 |
+| 2e slot table (two builds) | identical hashes: mountain 20 @120/420, pile 32 @180/300 | not resolvable across runs |
+
+2c (coupling-hit bit) and item 3 (main against integration) were skipped by decision.
 
 ## Why Dawn in Node, not Chrome
 

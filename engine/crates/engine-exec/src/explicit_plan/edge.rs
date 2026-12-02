@@ -19,6 +19,16 @@ pub const PERF_FLEET_FAMILY: u32 = PERF_FLEET_STATE
     | PERF_HIT_SLOT_MAP
     | PERF_FLEET_WALK_BOX;
 
+/// Host only, never in [`W_PERF_FLAGS`] (bit 28 of the split group path's copies is the
+/// level slots', [`super::FLEET_LEVEL_SLOTS_SHIFT`]): [`PERF_LEVELS_ONCE`] on an upload with
+/// contact offsets too (`ExplicitBeams::contact_offset`, the generated cars' paint
+/// surface), the levels-once module compiled with the offsets' code (the same leaf
+/// functions as `fleetLevelsLat`'s). Without it an upload with offsets runs every
+/// schedule but levels-once (edge::contact_flags). On by default (§8.65's evidence);
+/// off for bisecting: `RUBBLE_PERF_FLAGS` without it (the defaults less 268435456), the
+/// lab page's `levelsOnceOffsets=0`. vehicle-perf-first-principles.md §8.65.
+pub const PERF_LEVELS_ONCE_OFFSETS: u32 = 268435456;
+
 /// The upload has edge contact; each vehicle with it has two-body and dissipative contact.
 pub(super) fn any_edge(vehicles: &[ExplicitBeams]) -> bool {
     // Edge vehicle contact (`ExplicitBeams::edge_contact`): the kernels run its hits as
@@ -160,13 +170,17 @@ pub fn edge_pass_on(planner: &FramePlanner) -> bool {
 }
 
 /// The perf flags an upload with edge contact or contact offsets runs: all but the
-/// levels-once module, which has neither the offsets' code (EB_NO_OFFSETS) nor the edge
-/// pairs' residual clamp (EB_EDGE_CLAMP: the groups' and the fleet levels' modules).
+/// levels-once module, which has no edge pairs' residual clamp (EB_EDGE_CLAMP: the
+/// groups' and the fleet levels' modules); with contact offsets it runs only with
+/// [`PERF_LEVELS_ONCE_OFFSETS`] (off by default). That host-only bit never reaches the
+/// words.
 pub(super) fn contact_flags(flags: u32, edge: bool, offset: bool) -> u32 {
-    if edge || offset {
-        flags & !PERF_LEVELS_ONCE
-    } else {
+    let once_ok = !edge && (!offset || flags & PERF_LEVELS_ONCE_OFFSETS != 0);
+    let flags = flags & !PERF_LEVELS_ONCE_OFFSETS;
+    if once_ok {
         flags
+    } else {
+        flags & !PERF_LEVELS_ONCE
     }
 }
 

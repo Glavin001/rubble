@@ -1,0 +1,4 @@
+# 2e, the levels slot table: two builds (batch.sh BUNDLE FILE once per bundle), the same
+# scripted run, state hashes at fixed steps (bit-exact on). 32 generated sedans on the
+# mountain piling up.
+2e-pile32 --page lab --cars 32 --at 180,300 --hash

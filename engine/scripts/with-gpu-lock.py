@@ -38,6 +38,15 @@ def main() -> int:
         t0 = time.time()
         fcntl.flock(lock, fcntl.LOCK_EX)
         print(f"with-gpu-lock: got the lock after {time.time() - t0:.0f} s", file=sys.stderr, flush=True)
+    # A signal that would end this wrapper (kill, a closed terminal, an outer alarm) must take
+    # the command with it: the command runs in its own session with RUBBLE_GPU_LOCK=0, so
+    # left alone it would keep the GPU busy with the lock released (found 2026-12-01: an
+    # orphaned 20-car run overlapped other sessions' Chrome measurements for 50 minutes).
+    def stop(signum, _frame):
+        raise KeyboardInterrupt(f"signal {signum}")
+
+    for s in (signal.SIGTERM, signal.SIGHUP, signal.SIGALRM, signal.SIGQUIT):
+        signal.signal(s, stop)
     child = subprocess.Popen(args, start_new_session=True)
     try:
         return child.wait(timeout=limit)
