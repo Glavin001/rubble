@@ -506,12 +506,23 @@ python3 engine/tools/modal/profile_viz.py out/modal-profile/TAG            # rep
 python3 engine/tools/modal/profile_viz.py out/modal-profile/TAG --check    # fail on inconsistent data
 python3 engine/tools/modal/profile_viz.py out/modal-profile/TAG --fragment # report.fragment.html, for an Artifact
 python3 engine/tools/modal/profile_viz.py out/modal-profile/TAG --json F   # the parsed data
+python3 engine/tools/modal/profile_viz.py out/metal-profile/M --compare out/modal-profile/TAG  # Metal against CUDA
 (cd engine && python3 -m unittest tools/modal/test_profile_viz.py)        # its tests
 ```
 
 `--check` compares the parsed data with itself (kernel times against the frame total, shares
 against 100 %, launches against the frame's count, hot kernels against the row's kernels) and
-is also run, as warnings, on every render. The same input gives the same bytes. The page's
+is also run, as warnings, on every render; with `--compare` it also checks each ratio against
+its parts and the one-backend kernel lists. The same input gives the same bytes.
+
+`--compare OTHER_TAG_DIR` (another backend's run of the same rows; ratios are this run over the
+other) adds a section at the top: "Relatively slow on" each backend (kernels furthest from 1×
+normalised, weighted by their share, with the rows and the ms at stake), a callout naming any
+row whose kernels were launched differently, each row's kernel time on both and their ratio,
+the **normalised ratio matrix** (each kernel's ratio over its row's: 1× means as the two GPUs
+differ on that row; diverging, log scale), the raw ratio matrix, the kernels only one backend
+ran, each backend's top ten for a row side by side with the rank change, and each family's
+share difference. The page's
 layout is `profile_viz.template.html`; a new chart is a new section there and, if it needs a
 new number, a new field in `load()`.
 
@@ -576,6 +587,113 @@ The timed A/B is untouched: `run.sh --cuda selfsplit drive pile8` without and wi
 −38.6 % / −38.5 % faster, every row bit for bit.
 
 `COUNTERS=1` keeps working as before and can be combined.
+
+### Metal profile mode (`run.sh --metal-profile`)
+
+The same rows' kernels on this Mac's GPU (native wgpu on Metal), written in profile mode's
+files so `profile_viz.py` draws them and compares them with a CUDA run. From `engine/`:
+
+```bash
+tools/scenario-matrix/run.sh --metal-profile selfsplit drive headon bricks_s
+PROFILE_TAG=matrix-1202-metal COMPARE=../out/modal-profile/matrix-1202 \
+  tools/scenario-matrix/run.sh --metal-profile selfsplit          # every row, and the comparison
+```
+
+It builds `vehicle_lab` as the matrix does, then, under one hold of the GPU lock (`LIMIT`,
+default 590 s; each row also under `ROW_LIMIT`, default 300 s), replays each row's saved
+state (`out/scenario-matrix/ROW.fx`, `run.sh --make ROW`) with `vehicle_lab --from-fixture
+ROW.fx --ab-switch SWITCH --kernel-profile FILE`
+(`engine-world-lab/examples/vehicle_lab/kernel_profile.rs`). The frame profiled is the CUDA
+mode's: the first 34-step frame from the state with the switch on, after an untimed one.
+`KP_REPS` (default 7) repetitions, each from the state, after `KP_WARM_MS` (300) of warm-up
+frames; the first repetition is discarded. Each repetition runs the frame three ways:
+
+- **in the frame** (the report's numbers): every launch in a timed compute pass of its own,
+  one command buffer (`ExplicitBeamsGpu::profile_launches(_, LaunchTiming::Passes)`). Apple
+  GPUs take timestamps only at pass boundaries (`MTLCounterSamplingPoint` at stage boundary;
+  not between dispatches), so this is the finest split there is inside a frame;
+- **each launch alone** (a column): every launch in its own command buffer, waited for, the
+  conditions of a kernel replay (engine-metal's `profile::replay`);
+- **as it runs** (a header line): the normal frame, untimed, submit to finish on the host
+  clock. GPU timestamps around a whole frame are not used: a long pass's stamps came back stale
+  or zero in about half the frames.
+
+Kernel times are the median over repetitions of each kernel's sum; the spread (min, median,
+max of the frame's kernel time and of the frame as it runs) is in `kernels.md` and the report.
+An empty indirect dispatch is not stamped by Metal (the interval would hold an earlier pass);
+those count 0 µs and are listed as `unstamped`.
+
+Files, in `<repo>/out/metal-profile/TAG/` (`PROFILE_TAG`, default `metal-SWITCH`; the same
+root as `scripts/metal-profile.sh`, other tags):
+
+| File | What |
+|---|---|
+| `ROW/kernels.md` | Profile mode's table: kernel (the compiled entry name), µs, share, launches; the counter columns are present and empty; `alone µs` and `unstamped` added. Header: backend, launches, kernel time, span, the frame as it runs, each launch alone, the repetitions' spread |
+| `ROW/launches.json` | Every repetition's launches in order: entry name and ms (null: unstamped), span, busy time; the frames' wall ms |
+| `hardware.md` | `backend: Metal`, `device:` (chip, GPU cores, memory), the wgpu adapter, macOS |
+| `report.html` | `profile_viz.py`, with `--compare COMPARE` when it is set |
+
+**Kernel names.** Metal's rows use the entry each launch runs (`schedule::split_launch`'s
+entry for split ops, the plan module's entry otherwise), so they read as CUDA's after
+`short()`, except two differences the comparison shows rather than hides: CUDA's indirect
+launches run the grid-stride entry `{entry}_gs` (compared without the suffix, and the
+report lists which); and the split groups' dispatch runs `split_group_begin` and
+`split_group_levels` on wgpu (one module per pass, `schedule::GroupEntry`, kept because the
+whole `split_group` kernel took Chrome 267 s to compile) where CUDA's run used
+`split_group`. Those kernels are "only on one backend" and the row is flagged.
+
+**What Metal cannot report, and why.** The counter columns (registers, occupancy, SM / memory /
+DRAM throughput, L1/L2 hit, what bounds a kernel), the stall reasons and the hot lines stay
+empty; the report hides those sections with one line saying why. Checked on this machine
+(Xcode 15.3, M3 Max):
+
+- Metal's API gives timestamps only, and only at pass boundaries on Apple GPUs.
+- `xcrun xctrace` (Metal System Trace) exports interval tables per channel, command buffer and
+  encoder (`scripts/metal-trace.sh`). Its trace does have the schemas
+  `metal-shader-profiler-intervals`, `metal-shader-profiler-shader-list`,
+  `metal-gpu-counter-intervals` and `gpu-counter-info`, but they are empty in a recording
+  in a recording from the command line. Adding the "Metal GPU Counters" instrument
+  (`xctrace record --template 'Metal System Trace' --instrument 'Metal GPU Counters'`, drive's
+  kernel profile, 2026-12-02) leaves them empty too, with "GPU Service reported error:
+  Selected counter profile is not supported on target device". The trace's encoder list
+  (`metal-application-encoders-list`) does carry each timed pass's label, the kernel's
+  entry, so a trace can cross-check the times, not add counters.
+- A `.gputrace` (`MTLCaptureManager`, `docs/profiling-metal.md` section 2) holds the per-dispatch
+  limiter, occupancy and per-line cost only after Xcode replays it; there is no command-line
+  tool that exports them (`gputrace-tool` does not exist in Xcode 15.3).
+
+Nothing is estimated in their place.
+
+**In the frame or alone.** drive (279 launches; 2026-12-02, M3 Max, median of 7): the
+frame as it runs 3.85 ms; the kernels in the frame 4.36 ms (a pass per launch costs about
+2 µs a launch); each launch alone 13.19 ms. Of alone's extra 8.8 ms, 8.4 ms is
+`self_walk`: 34 indirect dispatches that are empty in this frame (33 unstamped in the
+frame, 0.04 ms) and cost about 0.25 ms each as a command buffer of their own. The kernels
+that do work run 5–12 % slower alone (`wide_list` 1.36 ms against 1.23, `wide_hits` 0.94
+against 0.85): an idle GPU between launches, no overlap with the previous launch's tail.
+So the report's numbers are in the frame. Alone stays a column because it is what a kernel
+replay or a capture shows for one dispatch. On rows with many empty dispatches (apart8: cars
+apart, most groups empty) alone is meaningless (452 ms against 19 ms), and in the frame the
+time next to the unstamped passes is less certain. The comparison marks those cells `*`.
+
+An empty indirect dispatch costs CUDA a few µs a launch (`self_walk` 265 µs over drive's 34)
+and is counted 0 on Metal, so that kernel reads as relatively slow on CUDA partly by
+construction (marked `*`).
+
+**Host defaults differ, so schedules can differ.** `surface_fast_contact_default` is on for
+CUDA and off for wgpu (`explicit_plan/host_setting.rs`, §8.53). On rows with surface contact,
+`selfsplit` then changes nothing on wgpu. On derby20_t5, pile8_s and mountain20_t7 Metal ran
+378 launches a frame, CUDA's switch-off schedule, against CUDA's 854. The comparison's callout
+names these rows. `RUBBLE_SURFACE_FAST=1` gives Metal CUDA's schedule (854 and 1099
+launches: the same counts as CUDA, only the `split_group` naming above differs); profile
+those rows with it under another `PROFILE_TAG` for a like-for-like comparison.
+
+**Cost.** 3–15 s a row on the M3 Max (KP_REPS 7): truss, drive, rocks and wall 3 s;
+pile8, headon, pile8_s and bricks_s 5–9 s; the 20- and 32-car rows 6–8 s; apart8 12–15 s
+(1,066–1,099 launches, its alone runs most of it). That is about 75 s for 12 rows, plus the
+`vehicle_lab` build when sources changed. A saved state costs 1–39 s a row once
+(`run.sh --make`). The `side` row's saved state does not replay on the current code ("a
+fixture of 1 cars, this run has 2"; the plain matrix fails the same way).
 
 ## Cold kernel compiles (WebGPU route; read this first)
 

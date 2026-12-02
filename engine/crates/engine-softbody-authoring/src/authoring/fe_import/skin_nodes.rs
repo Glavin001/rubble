@@ -51,6 +51,8 @@ fn out_of_plane(d: &Draft, n: usize, targets: &[usize], picks: &[usize]) -> Opti
         .min_by(|&x, &y| d.len(n, x).total_cmp(&d.len(n, y)).then(x.cmp(&y)))
 }
 
+/// The places a part passes over at most because it could not hold a node there (`add`).
+pub const UNHELD_MOST: usize = 4;
 /// A hold out of the others' plane leans at least this far out of it (|cos| to its normal).
 pub const OUT_OF_PLANE: f64 = 0.3;
 /// Its reach (m).
@@ -225,11 +227,33 @@ fn close_tetra(d: &mut Draft, cls: &Classification, g: usize, left: bool) {
     }
 }
 
+/// A surface node's image this far off its part's FE surface (m) is not on it: rulebook
+/// N6's "over 5 cm", judged as N6 is (the part's FE points).
+pub const IMAGE_OFF: f64 = 0.05;
+
+/// Where a surface node's mirror image `q` stands (rulebook N6, 12.ao). An FE part is not
+/// always symmetric (the Silverado's right rear door is a closure and its left one is welded
+/// into the body, so the body's left side has a door's surface the right has not): an image
+/// farther than [`IMAGE_OFF`] from both the part's own steel (`fe`, N6's measure) and its
+/// outer surface (`own`) goes to the nearest of that surface within `nodes::MIRROR_REACH`, as the structure's images do; with none in reach, or when
+/// that place is nearer than a beam's least length to a node the part has, it stands for
+/// nothing and is not placed.
+pub fn image(d: &Draft, g: usize, fe: Option<&super::summary::Grid>, own: &super::summary::Grid, q: DVec3) -> Option<DVec3> {
+    let near = own.nearest(q, super::nodes::MIRROR_REACH);
+    if fe.is_none_or(|f| f.dist(q, super::nodes::MIRROR_REACH) <= IMAGE_OFF) || near.is_some_and(|n| n.1 <= IMAGE_OFF) {
+        return Some(q);
+    }
+    match near {
+        Some((i, _)) => Some(own.pts[i as usize]).filter(|m| d.of(g).into_iter().all(|o| d.p(o).distance(*m) >= MIN_BEAM)),
+        None => None,
+    }
+}
+
 /// Move the existing nodes near the paint onto it ([`super::skin_snap`]), then add every
 /// skinned part's surface nodes and their beams, within each part's node budget
 /// (`budget::Budget::room`: the skin's nodes are counted in the part's count, never on top);
 /// returns how many nodes were moved or added (the masses are assigned again when any).
-pub fn add<F: skin_surface::Faces + ?Sized>(d: &mut Draft, cls: &Classification, faces: &F, budget: &super::budget::Budget) -> usize {
+pub fn add<F: skin_surface::Faces + ?Sized>(d: &mut Draft, cls: &Classification, faces: &F, budget: &super::budget::Budget, cands: &[Option<super::nodes::Cands>]) -> usize {
     if std::env::var("FE_SKIN_DEBUG").is_ok() {
         eprintln!("flat before the skin's nodes (B3): {:?}", super::report::flat_nodes(d));
     }
@@ -269,7 +293,35 @@ pub fn add<F: skin_surface::Faces + ?Sized>(d: &mut Draft, cls: &Classification,
         // within the budget's room (the car's ends first, then the farthest gaps)
         let mut room = budget.room(g, have.len());
         let others = super::summary::Grid::new((0..surface.len()).filter(|&h| h != g).flat_map(|h| surface[h].iter().filter(|s| s.kind != skin_surface::GLASS).map(|s| s.p)).collect(), 0.05);
-        let mut pts = skin_surface::surface_nodes_within(&surface[g], &have, cls, g, sym, MIN_BEAM, GROUND_CLEAR, SNAP, room, Some(&others));
+        // rulebook B3 by construction: a place where the part could not hold a node out of its
+        // plane (every node of the part within the holds reach lies near one plane through it:
+        // the forward end of the Taurus rear cover on the side wall, a strip one node high) is
+        // passed over as if covered, and the room goes to the next widest gap
+        // OFF by default (`FE_SKIN_UNHELD=1`, rulebook 12.aj): measured only together with
+        // `FE_SNAP_B3`, and the two created 32-76 J in a step in the Taurus's wall crash
+        let part: Vec<DVec3> = d.of(g).into_iter().map(|i| d.p(i)).collect();
+        let mut skip: Vec<DVec3> = Vec::new();
+        let mut pts;
+        loop {
+            let seen: Vec<DVec3> = have.iter().chain(&skip).copied().collect();
+            pts = skin_surface::surface_nodes_within(&surface[g], &seen, cls, g, sym, MIN_BEAM, GROUND_CLEAR, SNAP, room, Some(&others), cands[g].as_ref().map(|c| &c.grid));
+            let all: Vec<DVec3> = part.iter().copied().chain(pts.iter().flat_map(|q| if sym && q.x != 0.0 { vec![*q, DVec3::new(-q.x, q.y, q.z)] } else { vec![*q] })).collect();
+            let unheld = |p: DVec3| {
+                let v: Vec<DVec3> = all.iter().filter(|q| (!sym || q.x * p.x >= 0.0) && (MIN_BEAM..=OUT_OF_PLANE_REACH).contains(&q.distance(p))).map(|&q| q - p).collect();
+                // flat, and no node leans out of that plane as far as a brace must (the holds rule)
+                let (s, weak) = spread(dir_tensor(v.iter().copied()));
+                v.len() >= 3 && s < super::report::B3_SPREAD && v.iter().all(|u| u.normalize_or_zero().dot(weak).abs() < OUT_OF_PLANE)
+            };
+            let bad = if skip.len() >= 2 * UNHELD_MOST || !std::env::var("FE_SKIN_UNHELD").is_ok_and(|v| v == "1") { None } else { pts.iter().copied().find(|&p| unheld(p)) };
+            let Some(p) = bad else { break };
+            if std::env::var("FE_SKIN_DEBUG").is_ok() {
+                eprintln!("surface node of {} at {p:.3} passed over: the part has no node off its plane (B3)", gr.name);
+            }
+            skip.push(p);
+            if sym && p.x != 0.0 {
+                skip.push(DVec3::new(-p.x, p.y, p.z));
+            }
+        }
         if std::env::var("FE_BUDGET_DEBUG").is_ok() {
             eprintln!("skin {}: have {}, room {room}, want {}", gr.name, have.len(), pts.len());
         }
@@ -283,6 +335,7 @@ pub fn add<F: skin_surface::Faces + ?Sized>(d: &mut Draft, cls: &Classification,
             continue;
         }
         let twin = cls.groups.iter().position(|o| o.mirror == Some(g));
+        let own = super::summary::Grid::new(surface[g].iter().filter(|s| s.kind != skin_surface::GLASS).map(|s| s.p).collect(), 0.05);
         let start = d.beams.len();
         let pre = d.groups[g].prefix.clone();
         let mut new = Vec::new();
@@ -297,7 +350,9 @@ pub fn add<F: skin_surface::Faces + ?Sized>(d: &mut Draft, cls: &Classification,
                 new.push(d.node(g, format!("{pre}s{k}c"), *p, true));
             } else {
                 new.push(d.node(g, format!("{pre}s{k}l"), *p, true));
-                d.node(g, format!("{pre}s{k}r"), DVec3::new(-p.x, p.y, p.z), true);
+                if let Some(q) = image(d, g, cands[g].as_ref().map(|c| &c.grid), &own, DVec3::new(-p.x, p.y, p.z)) {
+                    d.node(g, format!("{pre}s{k}r"), q, true);
+                }
             }
         }
         // each node's holds mirrored before the next is held, so each sees the beams so far

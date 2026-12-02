@@ -7,6 +7,8 @@ impl Default for LabOptions {
         Self {
             scene: Scene::Flat,
             surface_contact: false,
+            wall_contact: false,
+            series_bar: false,
             edge_contact: false,
             vehicle_contact_range: None,
             own_travel_reach: true,

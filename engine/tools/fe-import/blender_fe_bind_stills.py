@@ -4,9 +4,17 @@ from two cameras that frame the car itself: front three-quarter from the left, a
 side. Same files as `engine/tools/vehicle-gen/render_film.py` reads.
 
     Blender -b --factory-startup --python blender_fe_bind_stills.py -- FILM_DIR OUT_DIR [--size 1280x720] [--samples 16]
+        [--engine eevee|cycles] [--video] [--views front_left,right_side]
 
-Writes OUT_DIR/<film dir name>_<frame>_<camera>.png. Run it under the GPU lock
-(engine/scripts/with-gpu-lock.py): EEVEE renders on the GPU.
+Writes OUT_DIR/<film dir name>_<frame>_<camera>.png. EEVEE (the default) renders on the GPU:
+run it under the GPU lock (engine/scripts/with-gpu-lock.py). `--engine cycles` renders on the
+CPU and needs no lock (the same look, about 5 s a frame of 300,000 triangles at 24 samples).
+
+`--video`: every frame of a moving film (`FE_FILM_EVERY_MS=N fe_bind_check --film`), each
+camera fixed where it frames the car's first and last frames together, to
+OUT_DIR/<camera>/f<frame>.png; a frame already there is not rendered again, so a stopped run
+resumes. In the front-left view the wall is drawn as its footprint (it would hide the car's
+front). `crash_video.sh` runs the film, this and ffmpeg.
 """
 import json
 import math
@@ -27,6 +35,9 @@ def opt(k, d):
 
 W, H = (int(x) for x in opt("--size", "1280x720").split("x"))
 samples = int(opt("--samples", "16"))
+engine = opt("--engine", "eevee")
+video = "--video" in argv
+only = opt("--views", "front_left,right_side").split(",")
 scene = json.load(open(os.path.join(film, "scene.json")))
 with open(os.path.join(film, "mesh.bin"), "rb") as f:
     nv, nt = struct.unpack("<II", f.read(8))
@@ -42,11 +53,17 @@ def frame_pos(k):
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 sc = bpy.context.scene
-try:
-    sc.render.engine = "BLENDER_EEVEE_NEXT"
-except TypeError:
-    sc.render.engine = "BLENDER_EEVEE"
-sc.eevee.taa_render_samples = samples
+if engine == "cycles":
+    sc.render.engine = "CYCLES"
+    sc.cycles.device = "CPU"
+    sc.cycles.samples = samples
+    sc.cycles.use_denoising = False
+else:
+    try:
+        sc.render.engine = "BLENDER_EEVEE_NEXT"
+    except TypeError:
+        sc.render.engine = "BLENDER_EEVEE"
+    sc.eevee.taa_render_samples = samples
 sc.render.resolution_x, sc.render.resolution_y = W, H
 sc.view_settings.view_transform = "AgX"
 world = bpy.data.worlds.new("w")
@@ -87,6 +104,7 @@ def solid(name, rgb):
     return m
 
 
+walls = []
 bpy.ops.mesh.primitive_plane_add(size=400, location=(0, 0, 0))
 bpy.context.object.data.materials.append(solid("ground", (0.32, 0.32, 0.30)))
 for o in scene.get("obstacles", []):
@@ -95,6 +113,7 @@ for o in scene.get("obstacles", []):
         bpy.ops.mesh.primitive_cube_add(location=(c[0], -c[2], c[1]))
         bpy.context.object.scale = (h[0], h[2], h[1])
         bpy.context.object.data.materials.append(solid("wall", (0.55, 0.55, 0.52)))
+        walls.append((bpy.context.object, h[1]))
 sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
 sun.data.energy = 3.5
 sun.rotation_euler = (math.radians(40), math.radians(10), math.radians(-35))
@@ -111,23 +130,55 @@ def look(at, frm):
     cam.rotation_euler = (math.atan2(math.hypot(d[0], d[1]), -d[2]), 0, math.atan2(d[1], d[0]) - math.pi / 2)
 
 
-os.makedirs(out, exist_ok=True)
-name = os.path.basename(os.path.normpath(film))
-for k in range(scene["frames"]):
+def box_of(k):
     P = frame_pos(k)
-    me.vertices.foreach_set("co", P.reshape(-1))
-    me.update()
     ok = np.isfinite(P).all(1)
-    lo, hi = P[ok].min(0), P[ok].max(0)
+    return P, P[ok].min(0), P[ok].max(0)
+
+
+def cameras(lo, hi):
     c = 0.5 * (lo + hi)
     span = float(np.max(hi - lo))
     # The car's front is toward Blender -Y; its left is +X.
-    views = {
+    at = (c[0], c[1], 0.45 * (lo[2] + hi[2]))
+    return at, {
         "front_left": (c[0] + 0.75 * span, c[1] - 0.95 * span, 0.42 * span),
         "right_side": (c[0] - 1.25 * span, c[1] + 0.05 * span, 0.22 * span),
     }
-    for v, frm in views.items():
-        look((c[0], c[1], 0.45 * (lo[2] + hi[2])), frm)
-        sc.render.filepath = os.path.join(out, "%s_%d_%s.png" % (name, k, v))
+
+
+def wall_as_footprint(on):
+    for o, half in walls:
+        o.scale[2] = 0.01 if on else half
+        o.location[2] = 0.01 if on else half
+
+
+os.makedirs(out, exist_ok=True)
+name = os.path.basename(os.path.normpath(film))
+n = scene["frames"]
+# --video: one camera position a view, framing the car in its first, middle and last frames
+# together. The car is where all but a thousandth of its vertices are at each end: a shard of
+# glass or a part thrown clear does not move the camera.
+if video:
+    boxes = []
+    for k in (0, n // 2, n - 1):
+        P = frame_pos(k)
+        P = P[np.isfinite(P).all(1) & (np.abs(P).sum(1) > 0)]
+        boxes.append(np.percentile(P, [0.1, 99.9], axis=0))
+    lo, hi = np.min([b[0] for b in boxes], 0), np.max([b[1] for b in boxes], 0)
+    print("video: the car within", lo.round(2), hi.round(2))
+    fixed = cameras(lo, hi)
+for k in range(n):
+    todo = [v for v in only if not (video and os.path.exists(os.path.join(out, v, "f%04d.png" % k)))]
+    if not todo:
+        continue
+    P, lo, hi = box_of(k)
+    me.vertices.foreach_set("co", P.reshape(-1))
+    me.update()
+    at, views = fixed if video else cameras(lo, hi)
+    for v in todo:
+        look(at, views[v])
+        wall_as_footprint(video and v == "front_left")
+        sc.render.filepath = os.path.join(out, v, "f%04d.png" % k) if video else os.path.join(out, "%s_%d_%s.png" % (name, k, v))
         bpy.ops.render.render(write_still=True)
 print("wrote", out)

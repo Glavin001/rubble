@@ -40,7 +40,7 @@ uint surfPointProxies(uint v, uint gi, float3 x, float r, uint boxCount, uint pr
         if (!apply)
         {
             found |= surfMarkBit(b);
-            gAcc[gP.surfSplit + gi].add(1);
+            gAcc[gP.surfSplit + gi].add(surfUnits(v, 1.0));
             surfBodyHit(v, j);
         }
         else
@@ -83,7 +83,7 @@ void surfPoint(uint v, uint gi, uint mk, float3 origin, float r, uint boxOff, ui
         if (!apply)
         {
             found |= surfMarkBit(b);
-            gAcc[gP.surfSplit + gi].add(1);
+            gAcc[gP.surfSplit + gi].add(surfUnits(v, 1.0));
         }
         else
             surfApply(v, uint4(gi, gi, gi, 0u), float3(1.0, 0.0, 0.0), nn, g, r);
@@ -394,18 +394,12 @@ void surfPairKeep(uint v, uint code, uint4 tn, uint j, float3 w, float3 nn, floa
     uint kind = code >> 30;
     if (kind == SURF_TRI)
     {
-        if (w.x > 0.0) gAcc[gP.surfSplit + tn.x].add(1);
-        if (w.y > 0.0) gAcc[gP.surfSplit + tn.y].add(1);
-        if (w.z > 0.0) gAcc[gP.surfSplit + tn.z].add(1);
+        surfCountTri(v, tn, w);
     }
     else if (kind == SURF_SEG)
-    {
-        int hits = two ? 2 : 1;
-        gAcc[gP.surfSplit + tn.x].add(hits);
-        gAcc[gP.surfSplit + tn.y].add(hits);
-    }
+        surfCountSeg(v, tn.x, tn.y, w, two, w2);
     else
-        gAcc[gP.surfSplit + tn.x].add(1);
+        gAcc[gP.surfSplit + tn.x].add(surfUnits(v, 1.0));
     surfBodyHit(v, j);
     if (two) surfBodyHit(v, j);
     uint h = uint(gAcc[surfHitCount(v)].add(1));

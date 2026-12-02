@@ -54,6 +54,8 @@ pub struct SkinReport {
     /// skin (m; mean, p99, max), not part of C1.
     pub under_m2: f64,
     pub under_to_skin: [f64; 3],
+    /// Pits' floors (`skin_surface::pits`): outer surface C1 does not judge (m²).
+    pub pit_m2: f64,
     /// The area the skin covers (m²): every skinned part's outer surface seen from the side or
     /// above (glass and trim standing in included) and the body's bottom (C9's count, §12).
     pub skinned_m2: f64,
@@ -309,11 +311,13 @@ fn shell_skin(d: &Draft, samples: &[Vec<Sample>], nodes: &[Vec<usize>]) -> Vec<S
 /// The skin into `d.tris` (see the module docs).
 /// `surface`: the outer surface per group and the stand-in parts (`skin_surface::outer_samples`).
 pub fn build(d: &mut Draft, sites: &[Site], s: &Summary, surface: skin_surface::Outer) -> SkinReport {
-    let skin_surface::Outer(samples, glass, under, bottom) = surface;
+    let skin_surface::Outer(all_samples, glass, under, bottom) = surface;
+    // (a pit's floor is a place for nodes and patches, not judged by coverage: `skin_surface::pits`)
+    let samples: Vec<Vec<Sample>> = all_samples.iter().map(|v| v.iter().filter(|s| s.kind != skin_surface::PIT).copied().collect()).collect();
     // the patches lie on the whole surface, the underside and the body's bottom included
     // (rulebook C11: the shell closed underneath on the nodes it has); coverage (C1) is judged
     // on what is seen from outside, as before, and the underside's reported apart
-    let whole_surface: Vec<Vec<Sample>> = samples.iter().zip(&under).zip(&bottom).map(|((a, b), c)| a.iter().chain(b).chain(c).copied().collect()).collect();
+    let whole_surface: Vec<Vec<Sample>> = all_samples.iter().zip(&under).zip(&bottom).map(|((a, b), c)| a.iter().chain(b).chain(c).copied().collect()).collect();
     if std::env::var("FE_SKIN_DEBUG").is_ok() {
         eprintln!("flat sheet nodes (B3): {:?}", super::report::flat_nodes(d));
     }
@@ -375,6 +379,8 @@ pub fn build(d: &mut Draft, sites: &[Site], s: &Summary, surface: skin_surface::
             let m = if rep.method == "surface" { "surface" } else { "hull" };
             let mut p = skin_checks::measure(d, g, &samples[g], m, ns.len() - left, left);
             skin_checks::measure_under(d, g, &under[g], &mut p);
+            let world: Vec<[DVec3; 3]> = d.tris.iter().map(|t| t.n.map(|i| d.p(i))).collect();
+            p.far_m2 = samples[g].iter().zip(skin_checks::distances(&samples[g], &world)).filter(|x| x.1 > super::report::C1_BAND).map(|x| x.0.area).sum();
             rep.parts.push(p);
         }
     }
@@ -382,6 +388,7 @@ pub fn build(d: &mut Draft, sites: &[Site], s: &Summary, surface: skin_surface::
     rep.fe_to_skin = whole(&samples, d);
     rep.under_to_skin = whole(&under, d);
     rep.under_m2 = under.iter().flatten().map(|s| s.area).sum();
+    rep.pit_m2 = all_samples.iter().flatten().filter(|s| s.kind == skin_surface::PIT).map(|s| s.area).sum();
     rep.skinned_m2 = samples.iter().chain(&bottom).flatten().map(|s| s.area).sum();
     rep.triangles = d.tris.len();
     rep.shell = shell_skin(d, &whole_surface, &nodes);

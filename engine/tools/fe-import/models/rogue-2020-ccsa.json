@@ -1,0 +1,10 @@
+{
+ "note": "2020 Nissan Rogue, CCSA. One waiver, with its reason (rulebook 12.aq).",
+ "waive": [
+  {
+   "rule": "N9",
+   "quantity": "body",
+   "reason": "the body's nearest-neighbour spacing is 0.223 to 0.229 m against the band's 0.22 m. The band was read off sedan shells of 110 to 140 nodes; this body is a tall SUV's (620 kg, 6.2 m2 of outer surface without its doors and lid). At the most nodes N2 allows (166) the spacing is 0.223 m, and 0.22 m would need about 179. N2 and N9 cannot both hold on a body this size; the count band holds (stiffness at 2 kHz is bought with node mass, and its nodes are already at N5's least count), so the spacing is 2 to 4 % over."
+  }
+ ]
+}

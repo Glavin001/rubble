@@ -119,6 +119,26 @@ pub fn snap(d: &mut Draft, cls: &Classification, surface: &[Vec<Sample>], under:
                         if d.nodes[o].group == d.nodes[j].group { e >= MIN_BEAM } else { e >= MIN_BEAM.min(d.p(o).distance(d.p(j))) }
                     })
             }) && (to.len() < 2 || to[0].1.distance(to[1].1) >= MIN_BEAM);
+            // rulebook B3 by construction: the move leaves no node (the moved ones, their own
+            // part's neighbours) with its part's beams flatter than the band (0.02), unless
+            // it was flatter before (the Taurus's `b7c`, moved 0.03 m onto its paint after its
+            // braces were chosen, went to 0.0195 against the band's 0.02 with nothing left to
+            // brace to)
+            let flat = |j: usize, now: bool| {
+                let pj = if now { at(j) } else { d.p(j) };
+                let own = nb[j].iter().filter(|&&b| d.nodes[b].group == d.nodes[j].group);
+                super::draft::spread(super::draft::dir_tensor(own.map(|&b| (if now { at(b) } else { d.p(b) }) - pj))).0
+            };
+            // OFF by default (`FE_SNAP_B3=1`, rulebook 12.aj): with `b7c` left 0.03 m behind its
+            // paint the Taurus created 34-42 J in a step in four S11 runs of four (0-4 J before)
+            let held = !std::env::var("FE_SNAP_B3").is_ok_and(|v| v == "1")
+                || to.iter().all(|&(j, _)| {
+                    std::iter::once(j).chain(nb[j].iter().copied().filter(|&b| d.nodes[b].group == d.nodes[j].group)).all(|o| {
+                        let s = flat(o, true);
+                        s >= super::report::B3_SPREAD || s >= flat(o, false)
+                    })
+                });
+            let ok = ok && held;
             if !ok {
                 why[2] += (gr.kind == Kind::Body) as usize;
                 if dbg { eprintln!("snap {}: {dist:.3} m off, a beam or node too near", d.nodes[i].name); }
