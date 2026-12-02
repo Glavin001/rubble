@@ -493,7 +493,7 @@
     "items": [
      [
       "Fused aux work on by default (half of the lab's schedule) (PR #176)",
-      "one car 17–23 % cheaper on CUDA, 15–20 % on the Mac, same results"
+      "one car 17–23 % cheaper on CUDA, 15–20 % on the Mac, on the wide passes; like the list, it does not reach World pages"
      ],
      [
       "Levels fix for the generated cars (PR #176)",
@@ -513,7 +513,7 @@
      ],
      [
       "Kept self-collision pair list on every path (PR #176)",
-      "one moving car 10–25 % cheaper on the Mac at the World's settings, 41–52 % on CUDA; a Chrome A/B on the ring is running"
+      "one moving car 10–25 % cheaper on the Mac, 41–52 % on CUDA, where the wide passes run. Not on World pages: a car coupled to rigid bodies runs the per-vehicle kernel, so the ring is unaffected (Chrome A/B: no difference)"
      ],
      [
       "Levels in one pass (PR #176)",
@@ -563,11 +563,11 @@
     "items": [
      [
       "Self split on by default (the other half of the lab's schedule)",
-      "cars in contact on World pages many times cheaper on CUDA (8-car pile 445 → 21.9 ms). Turned back off after Chrome lost the GPU device on the ring in 2 of 4 runs; being fixed"
+      "the switch that does reach World pages: a coupled car takes the self-split frame, and cars in contact are many times cheaper on CUDA (8-car pile 445 → 21.9 ms). Off again after Chrome lost the GPU device on the ring in 2 of 4 runs; cause being decided"
      ],
      [
       "Car-against-car detection hoisted out of the substep loop",
-      "lossless on 29 CUDA rows: derby 20 −10.3 %, 20-car mountain −10.5 %, slowest row +1.4 %; all build limits held; Mac suites next"
+      "on by default on its branch: 29 CUDA rows bit for bit (derby 20 −10.3 %, 20-car mountain −10.5 %), 16 Mac suites pass; one Chrome confirmation running"
      ],
      [
       "Levels: slot table in place of a per-lane walk",
@@ -595,11 +595,11 @@
     "items": [
      [
       "Chrome lost the GPU device on the ring with the self split on",
-      "2 of 4 runs; a large pipeline was created mid-run. Default off again as a precaution; cause and fix in progress"
+      "2 of 4 runs, both at about the impact; up to eight runs to decide whether the self-split frame with rigid coupling is the cause"
      ],
      [
-      "Ring after impact: why the car's frame has a slow mode",
-      "in some runs the car's frame is 6.2 ms, not 4.3, for hundreds of steps: the cause of the ring's worst steps"
+      "Ring after impact: the car's frame",
+      "its extra cost follows the number of nodes inside bricks; a lossless change is built (−7 % of the frame at the slow state, authored car). Open: why the generated car's frame is nearly twice the authored car's on this path"
      ]
     ]
    },
@@ -830,10 +830,10 @@
    }
   ],
   "ladder": {
-   "title": "One moving car's frame on the Mac (wgpu), same results at every step",
+   "title": "One moving car's frame on the Mac (wgpu), same results at every step: a car WITHOUT rigid coupling (the lab's drive row)",
    "rows": [
     [
-     "World defaults before today (what the ring page ran)",
+     "Engine defaults before today",
      5.16,
      "main"
     ],
@@ -843,7 +843,7 @@
      "kept"
     ],
     [
-     "+ the lab's schedule (fused landed; self split being fixed for Chrome)",
+     "+ fused aux work (landed)",
      3.16,
      "kept"
     ]
