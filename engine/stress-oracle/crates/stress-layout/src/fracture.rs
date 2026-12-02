@@ -385,7 +385,29 @@ pub struct Shot {
     /// Which launch it is (1, 2, ...; 0 parked): a later analytic strike of the same launch
     /// on what it broke out is not a new strike (`fr_il_mark`).
     pub launch: u32,
+    /// None: the sphere is the body's (a ball, centred on its body). Some: a sphere fixed in
+    /// a launched bonded island (`stress_ref::launch::Strike`), its centre at this point of
+    /// the body's structure frame, moving with the body (its velocity there, spin
+    /// included). A body's own chunks are never its strike's.
+    pub at: Option<[f32; 3]>,
+    /// Some: the shot is this collider of its body (with `at` None), a box met by chunk
+    /// boxes exactly: `bound` is then its bounding radius (the broad phase only) and `face`
+    /// its Hertz face (a sphere's radius).
+    pub body_part: Option<ShotPart>,
 }
+
+/// A sphere or box collider of a shot's body, posed in the engine body's frame (rubble's,
+/// Y up).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShotPart {
+    pub centre: [f32; 3],
+    pub rotation: [f32; 4],
+    /// A box's half extents; None for a sphere (its radius is the shot's `face`).
+    pub half: Option<[f32; 3]>,
+}
+
+/// float4s a shot takes in the shot table (`fracture.slang` `SHOT_WORDS`).
+pub const SHOT_WORDS: usize = 5;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]

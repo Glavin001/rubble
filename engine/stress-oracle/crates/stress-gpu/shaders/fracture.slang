@@ -946,7 +946,9 @@ void fr_body_clear(uint3 id: SV_DispatchThreadID)
 //                   rows and translation, the stress frame) from its body, and its colour by
 //                   `view.mode`: 0 its material (a free body's mixed with its slot's colour),
 //                   1 its body's state (moving orange, at rest blue, static grey), 2 its body
-//                   slot's colour (stable: a split's largest piece keeps its slot);
+//                   slot's colour (stable: a split's largest piece keeps its slot), 3 its
+//                   material, untinted; the colour's alpha is its material's surface
+//                   (render.rs `material_surface`) in modes 0 and 3, else 1 (matte);
 //   fr_view_shots   one thread per shot: its sphere at its body (hidden while parked);
 //   fr_view_bonds   one thread per bond: its line between its chunks' centres, or nothing
 //                   once it broke (both ends at one point).
@@ -965,7 +967,7 @@ struct ViewParams
 
 [[vk::binding(16, 0)]] ConstantBuffer<ViewParams> view;
 // Per chunk 3 float4: (object as bits, render centre (structure frame)); its rotation
-// (structure frame); (material colour, -).
+// (structure frame); (material colour, surface (render.rs `material_surface`)).
 [[vk::binding(17, 0)]] StructuredBuffer<float4> view_chunks;
 // The renderer's objects (4 float4: 3 rows, colour) and bond-line vertices (7 floats).
 [[vk::binding(18, 0)]] RWStructuredBuffer<float4> objects;
@@ -975,9 +977,17 @@ struct ViewParams
 // Per chunk 3 float4 (the strike's): (box centre (structure frame), bounding radius); (half
 // extents, plane-strain modulus E'); box rotation (structure frame).
 [[vk::binding(21, 0)]] StructuredBuffer<float4> geometry;
-// Per shot 2 float4: (engine body as bits, bounding radius, face radius, mass); (E', its
-// launch as bits (1, 2, ...: which shot in flight it is, `fr_il_mark`), -, -).
+// Per shot SHOT_WORDS float4: (engine body as bits, bounding radius, face radius, mass); (E',
+// its launch as bits (1, 2, ...: which shot in flight it is, `fr_il_mark`), -, -); where it
+// sits on its body: (a point of the body's structure frame, 1) for a sphere fixed in a
+// launched island, (a collider's centre in the engine body's frame, 2 for a box, 3 for a
+// sphere) for a collider of the body, else 0 (a sphere at the body); the box's rotation in
+// the engine body's frame; (the box's half extents, -).
 [[vk::binding(22, 0)]] StructuredBuffer<float4> shots;
+static const uint SHOT_WORDS = 5;
+static const float SHOT_FIXED = 1.0;
+static const float SHOT_BOX = 2.0;
+static const float SHOT_SPHERE = 3.0;
 
 static const float3 MOVING = float3(1.0, 0.45, 0.12);
 static const float3 AT_REST = float3(0.25, 0.45, 0.85);
@@ -1023,15 +1033,21 @@ void fr_view_chunks(uint3 id: SV_DispatchThreadID)
     uint k = id.x;
     if (!live(k))
         return;
+    float4 v0 = view_chunks[3 * k];
+    // A chunk the view does not draw (another destructible's in a shared fracture).
+    if (asuint(v0.w) == NONE)
+        return;
     uint slot = body_of(k);
     uint b = BODY_WORDS * slot;
     Quat q;
     float3 origin;
     structure_pose(slot, b, q, origin);
-    float4 v0 = view_chunks[3 * k];
     float3 base = view_chunks[3 * k + 2].xyz;
     bool fixed = bodies[b].w == 0.0;
     float3 color;
+    float surface = 1.0;
+    if (view.mode == 0 || view.mode == 3)
+        surface = max(view_chunks[3 * k + 2].w, 1.0);
     if (view.mode == 1)
     {
         float speed = max(length(bodies[b + 3].xyz), length(bodies[b + 4].xyz));
@@ -1039,9 +1055,11 @@ void fr_view_chunks(uint3 id: SV_DispatchThreadID)
     }
     else if (view.mode == 2)
         color = slot_color(slot);
+    else if (view.mode == 3)
+        color = base;
     else
         color = fixed ? base : 0.45 * base + 0.55 * slot_color(slot);
-    write_object(asuint(v0.w), normalized(quat_mul(q, quat_of(view_chunks[3 * k + 1]))), origin + rotate(q, v0.xyz), float4(color, 1.0));
+    write_object(asuint(v0.w), normalized(quat_mul(q, quat_of(view_chunks[3 * k + 1]))), origin + rotate(q, v0.xyz), float4(color, surface));
 }
 
 [shader("compute")]
@@ -1059,7 +1077,8 @@ void fr_view_shots(uint3 id: SV_DispatchThreadID)
             objects[4 * o + w] = float4(0.0);
         return;
     }
-    write_object(o, rot_from_rubble(quat_of(bodies[b + 1])), from_rubble(bodies[b].xyz), float4(0.18, 0.19, 0.22, 1.0));
+    // render.rs `SHOT`: dark, metal.
+    write_object(o, rot_from_rubble(quat_of(bodies[b + 1])), from_rubble(bodies[b].xyz), float4(0.30, 0.31, 0.34, 4.0));
 }
 
 void write_line_vertex(uint v, float3 p)
@@ -1098,8 +1117,8 @@ void fr_view_bonds(uint3 id: SV_DispatchThreadID)
 //   fr_strike_reset    one thread per body: no bounds, no strike;
 //   fr_strike_bounds   one thread per chunk: its body's bounds (chunk centres +- bounding
 //                      radius);
-//   fr_strike_find     one thread per body: the first shot (in order) whose sphere reaches
-//                      its bounds within the frame;
+//   fr_strike_find     one thread per body: the first shot (in order) whose sphere (a box
+//                      shot's bounding sphere) reaches its bounds within the frame;
 //   fr_strike_entry    one thread per chunk of a struck body: the first time the shot meets
 //                      its box, and its distance to the shot's path (stored per chunk, and
 //                      the body's minimum);
@@ -1171,6 +1190,105 @@ void fr_strike_bounds(uint3 id: SV_DispatchThreadID)
     }
 }
 
+// Shot k at the frame's start (the stress frame): its centre, its velocity there (spin
+// included) and, for a box, its rotation.
+void shot_motion(uint k, out float3 c, out float3 vs, out Quat q)
+{
+    uint slot = asuint(shots[SHOT_WORDS * k].x);
+    uint sb = BODY_WORDS * slot;
+    c = from_rubble(bodies[sb].xyz);
+    vs = from_rubble(bodies[sb + 3].xyz);
+    q = rot_from_rubble(quat_of(bodies[sb + 1]));
+    float4 fixed_at = shots[SHOT_WORDS * k + 2];
+    if (fixed_at.w == 0.0)
+        return;
+    float3 p;
+    if (fixed_at.w == SHOT_FIXED)
+    {
+        // A sphere fixed in a launched island: at its point of the body's structure
+        // frame, moving with the body there.
+        Quat qs;
+        float3 os;
+        structure_pose(slot, sb, qs, os);
+        p = os + rotate(qs, fixed_at.xyz);
+    }
+    else
+    {
+        // A collider of the body: its centre and rotation in the engine body's frame.
+        Quat qb = quat_of(bodies[sb + 1]);
+        p = from_rubble(bodies[sb].xyz + rotate(qb, fixed_at.xyz));
+        q = normalized(rot_from_rubble(quat_mul(qb, quat_of(shots[SHOT_WORDS * k + 3]))));
+    }
+    vs = vs + cross(from_rubble(bodies[sb + 4].xyz), p - c);
+    c = p;
+}
+
+bool shot_is_box(uint k)
+{
+    return shots[SHOT_WORDS * k + 2].w == SHOT_BOX;
+}
+
+// A box's extent along unit `axis`: its support distance.
+float box_extent(Quat q, float3 half, float3 axis)
+{
+    return half.x * abs(dot(rotate(q, float3(1.0, 0.0, 0.0)), axis)) + half.y * abs(dot(rotate(q, float3(0.0, 1.0, 0.0)), axis)) + half.z * abs(dot(rotate(q, float3(0.0, 0.0, 1.0)), axis));
+}
+
+// Shot k's reach from its centre toward the struck structure along unit `d`: a sphere's
+// bounding radius, a box's leading face.
+float shot_lead(uint k, float3 d)
+{
+    if (!shot_is_box(k))
+        return shots[SHOT_WORDS * k].y;
+    float3 c;
+    float3 vs;
+    Quat qs;
+    shot_motion(k, c, vs, qs);
+    return box_extent(qs, shots[SHOT_WORDS * k + 4].xyz, d);
+}
+
+// Whether shots j and k are of one engine body (a vehicle's parts are a shot each).
+bool same_body(uint j, uint k)
+{
+    return asuint(shots[SHOT_WORDS * j].x) == asuint(shots[SHOT_WORDS * k].x);
+}
+
+// Shot k's body's first shot: the one that pays its body's crushes (fr_crush_bill) and
+// holds the impulse paid (`crush.r_shot`).
+uint lead_of(uint k)
+{
+    for (uint j = 0; j < k; j++)
+    {
+        if (same_body(j, k))
+            return j;
+    }
+    return k;
+}
+
+bool lead_shot(uint k)
+{
+    return lead_of(k) == k;
+}
+
+// Narrows [t_in, t_out] to when two boxes, `o` apart (shot centre less chunk centre) and
+// moving `rel` apart, overlap along unit `axis` (`ext`: their extents along it summed).
+void sweep_axis(float3 axis, float3 o, float3 rel, float ext, inout float t_in, inout float t_out)
+{
+    float inf = float_bits(0x7f800000u);
+    float p = dot(o, axis);
+    float dv = dot(rel, axis);
+    if (abs(dv) < 1e-12)
+    {
+        if (abs(p) > ext)
+            t_in = inf;
+        return;
+    }
+    float ta = (-ext - p) / dv;
+    float tb = (ext - p) / dv;
+    t_in = max(t_in, min(ta, tb));
+    t_out = min(t_out, max(ta, tb));
+}
+
 [shader("compute")]
 [numthreads(64, 1, 1)]
 void fr_strike_find(uint3 id: SV_DispatchThreadID)
@@ -1187,12 +1305,16 @@ void fr_strike_find(uint3 id: SV_DispatchThreadID)
     float inf = float_bits(0x7f800000u);
     for (uint k = 0; k < params.shot_count; k++)
     {
-        float4 info = shots[2 * k];
-        uint sb = BODY_WORDS * asuint(info.x);
-        if (bodies[sb].w == 0.0)
-            continue; // parked
-        float3 c = from_rubble(bodies[sb].xyz);
-        float3 rel = from_rubble(bodies[sb + 3].xyz) - v;
+        float4 info = shots[SHOT_WORDS * k];
+        uint slot = asuint(info.x);
+        uint sb = BODY_WORDS * slot;
+        if (bodies[sb].w == 0.0 || slot == b)
+            continue; // parked, or the body's own
+        float3 c;
+        float3 vs;
+        Quat qs;
+        shot_motion(k, c, vs, qs);
+        float3 rel = vs - v;
         float sp = length(rel);
         if (!(sp > params.strike_speed))
             continue;
@@ -1270,7 +1392,7 @@ void fr_strike_entry(uint3 id: SV_DispatchThreadID)
     float3 from = s0.xyz;
     float3 rel = s1.xyz;
     float3 d = rel / max(length(rel), 1e-12);
-    float radius = shots[2 * shot].y;
+    float radius = shots[SHOT_WORDS * shot].y;
     Quat q;
     float3 cc = chunk_box_world(k, q);
     Quat box = normalized(quat_mul(q, quat_of(geometry[3 * k + 2])));
@@ -1278,6 +1400,38 @@ void fr_strike_entry(uint3 id: SV_DispatchThreadID)
     float inf = float_bits(0x7f800000u);
     float t_in = 0.0;
     float t_out = params.dt;
+    if (shot_is_box(shot))
+    {
+        // The shot's box against the chunk's, swept over the frame: overlapping on every
+        // separating axis (each box's faces and their edges' cross products) at once.
+        float3 c;
+        float3 vs;
+        Quat qs;
+        shot_motion(shot, c, vs, qs);
+        float3 hs = shots[SHOT_WORDS * shot + 4].xyz;
+        float3 o = from - cc;
+        for (uint i = 0; i < 3; i++)
+        {
+            float3 e = float3(0.0);
+            e[i] = 1.0;
+            float3 a = rotate(box, e);
+            float3 b = rotate(qs, e);
+            sweep_axis(a, o, rel, half[i] + box_extent(qs, hs, a), t_in, t_out);
+            sweep_axis(b, o, rel, box_extent(box, half, b) + hs[i], t_in, t_out);
+            for (uint j = 0; j < 3; j++)
+            {
+                float3 f = float3(0.0);
+                f[j] = 1.0;
+                float3 n = cross(a, rotate(qs, f));
+                float len = length(n);
+                if (len < 1e-6)
+                    continue; // parallel edges: the face axes cover them
+                n = n / len;
+                sweep_axis(n, o, rel, box_extent(box, half, n) + box_extent(qs, hs, n), t_in, t_out);
+            }
+        }
+    }
+    else
     for (uint ax = 0; ax < 3; ax++)
     {
         float3 e = float3(0.0);
@@ -1349,11 +1503,11 @@ void fr_strike_force(uint3 id: SV_DispatchThreadID)
     float3 rel = s1.xyz;
     float speed = length(rel);
     float3 d = rel / max(speed, 1e-12);
-    float4 info = shots[2 * shot];
-    float radius = info.y;
+    float4 info = shots[SHOT_WORDS * shot];
+    float radius = shot_lead(shot, d);
     float face = max(info.z, 1e-3);
     float m_imp = info.w;
-    float e_imp = shots[2 * shot + 1].x;
+    float e_imp = shots[SHOT_WORDS * shot + 1].x;
     float3 contact = s0.xyz + rel * t_in + d * radius;
     float inv_mass = bodies[BODY_WORDS * b].w;
     bool anchored = inv_mass == 0.0;
@@ -1514,8 +1668,8 @@ uint a_lp(uint b) { return a_strike() + 9 * params.body_count + 14 * b; }
 uint a_il(uint b) { return a_strike() + 23 * params.body_count + 6 * b; }
 // Per shot (`MAX_SHOTS`): the earliest strike time of this frame's strikes (float bits).
 uint a_first(uint shot) { return a_strike() + 29 * params.body_count + shot; }
-// The tubes listed so far (`fr_il_tube_base`), after the shots' words.
-uint a_il_cursor() { return a_first(0) + 64; }
+// The tubes listed so far (`fr_il_tube_base`), after the shots' words (`MAX_SHOTS`).
+uint a_il_cursor() { return a_first(0) + MAX_SHOTS; }
 // `work`: the struck bodies' tubes (2 words per chunk: its interval along the path), listed
 // body by body, after the in-step lists.
 uint w_il_tube() { return w_carry() + 2 * params.chunk_count + params.body_count; }
@@ -2161,15 +2315,15 @@ IlStriker il_striker<let SRC : uint>(uint b)
         return s;
     }
     uint shot = uint(frames[strike_at(b)].w) - 1;
-    float4 info = shots[2 * shot];
+    float4 info = shots[SHOT_WORDS * shot];
     s.body = asuint(info.x);
     s.bound = info.y;
     s.radius = info.z;
     s.mass = info.w;
     float inv_mass = bodies[BODY_WORDS * b].w;
     s.m_eff = inv_mass == 0.0 ? s.mass : s.mass / (1.0 + s.mass * inv_mass);
-    s.modulus = shots[2 * shot + 1].x;
-    s.launch = asuint(shots[2 * shot + 1].y);
+    s.modulus = shots[SHOT_WORDS * shot + 1].x;
+    s.launch = asuint(shots[SHOT_WORDS * shot + 1].y);
     return s;
 }
 
@@ -4279,7 +4433,7 @@ static const uint C_FRAME_CRUSHED = 10; // chunks crushed this frame (fr_crush_g
 static const uint ARG_CRUSH_CHUNKS = 14;
 static const uint ARG_CRUSH_SCAN = 15;
 static const uint ARG_CRUSH_ONE = 16;
-static const uint MAX_SHOTS = 64;
+static const uint MAX_SHOTS = 1024;
 // The crush scan's value: one event in the high bits, the chunk's pool entries below
 // (the host keeps the pool under CRUSH_POOL_SPAN and the events a frame under 4096).
 static const uint CRUSH_EVENT_ONE = 1u << 20;
@@ -4752,14 +4906,14 @@ void fr_strike_patch(uint3 id: SV_DispatchThreadID)
     float4 s1 = frames[st + 1];
     float speed = length(s1.xyz);
     float3 d = s1.xyz / max(speed, 1e-12);
-    float4 info = shots[2 * shot];
-    float radius = info.y;
+    float4 info = shots[SHOT_WORDS * shot];
+    float radius = shot_lead(shot, d);
     float face = max(info.z, 1e-3);
     float m_imp = info.w;
     float inv_mass = bodies[BODY_WORDS * b].w;
     float m_body = inv_mass == 0.0 ? 0.0 : 1.0 / inv_mass;
     float m_eff = inv_mass == 0.0 ? m_imp : m_imp * m_body / (m_imp + m_body);
-    float modulus = 1.0 / (1.0 / shots[2 * shot + 1].x + 1.0 / geometry[3 * k + 1].w);
+    float modulus = 1.0 / (1.0 / shots[SHOT_WORDS * shot + 1].x + 1.0 / geometry[3 * k + 1].w);
     float v = max(speed, 1e-3);
     float tau = 2.87 * pow(m_eff * m_eff / (face * modulus * modulus * v), 0.2);
     float force = m_eff * speed / tau;
@@ -4771,7 +4925,8 @@ void fr_strike_patch(uint3 id: SV_DispatchThreadID)
     float a_p = p_cap > 0.0 ? sqrt(force / (PI * p_cap)) : 0.0;
     float a = min(radius, max(a_h, a_p));
     float depth = max(delta, radius - sqrt(max(radius * radius - a * a, 0.0)));
-    crush_rw[bill + 1] = float4(contact, 0.0);
+    // (The patch's radius rides with the contact until fr_strike_crush books the bill.)
+    crush_rw[bill + 1] = float4(contact, radius);
     crush_rw[bill + 2] = float4(d, a);
     crush_rw[bill + 3] = float4(force, tau, depth, float(k + 1));
     uint base = a_cover() + 2 * COVER_SAMPLES * b;
@@ -4795,7 +4950,7 @@ bool cover_patch(uint k, out uint b, out float4 p1, out float4 p2)
     uint bill = crush.r_bill + BILL_WORDS * b;
     if (crush_rw[bill + 3].w == 0.0)
         return false;
-    p1 = float4(crush_rw[bill + 1].xyz, shots[2 * shot].y);
+    p1 = crush_rw[bill + 1];
     p2 = crush_rw[bill + 2];
     return true;
 }
@@ -4891,7 +5046,7 @@ float strike_crush_body(uint b, uint s, float budget)
     float3 contact = p1.xyz;
     float3 d = p2.xyz;
     float a = p2.w;
-    float radius = shots[2 * s].y;
+    float radius = p1.w;
     uint base = a_cover() + 2 * COVER_SAMPLES * b;
     // The first surface the ball touches: the least depth plus its curvature.
     float first = COVER_MISS;
@@ -4970,20 +5125,20 @@ float strike_crush_body(uint b, uint s, float budget)
 void fr_strike_crush(uint3 id: SV_DispatchThreadID)
 {
     uint s = id.x;
-    if (s >= params.shot_count || crush.enabled == 0)
+    if (s >= params.shot_count || crush.enabled == 0 || !lead_shot(s))
         return;
-    uint sb = BODY_WORDS * asuint(shots[2 * s].x);
+    uint sb = BODY_WORDS * asuint(shots[SHOT_WORDS * s].x);
     float inv_mass = bodies[sb].w;
     float3 v = bodies[sb + 3].xyz;
-    // fr_crush_bill pays from this: the shot's kinetic energy (an anchored shot's is
-    // unbounded).
+    // fr_crush_bill pays from this: the shot's body's kinetic energy (an anchored shot's
+    // is unbounded), once for all its shots (a vehicle's parts).
     float budget = inv_mass > 0.0 ? 0.5 * dot(v, v) / inv_mass : COVER_MISS;
     for (uint b = 0; b < params.body_count; b++)
     {
         uint shot;
-        if (!struck(b, shot) || shot != s || crush_rw[crush.r_bill + BILL_WORDS * b + 3].w == 0.0)
+        if (!struck(b, shot) || !same_body(shot, s) || crush_rw[crush.r_bill + BILL_WORDS * b + 3].w == 0.0)
             continue;
-        budget -= strike_crush_body(b, s, budget);
+        budget -= strike_crush_body(b, shot, budget);
     }
 }
 
@@ -4994,17 +5149,21 @@ void fr_crush_bill(uint3 id: SV_DispatchThreadID)
     uint s = id.x;
     if (s >= params.shot_count || crush.enabled == 0)
         return;
+    crush_rw[crush.r_shot + s] = float4(0.0);
+    // A body's shots (a vehicle's parts) pay together, through its first: one thread
+    // writes its velocity.
+    if (!lead_shot(s))
+        return;
     float energy = 0.0;
     for (uint b = 0; b < params.body_count; b++)
     {
         float4 bill = crush_rw[crush.r_bill + BILL_WORDS * b];
-        if (bill.y == float(s + 1))
+        if (bill.y > 0.0 && same_body(uint(bill.y) - 1, s))
             energy += bill.x;
     }
-    crush_rw[crush.r_shot + s] = float4(0.0);
     if (!(energy > 0.0))
         return;
-    uint sb = BODY_WORDS * asuint(shots[2 * s].x);
+    uint sb = BODY_WORDS * asuint(shots[SHOT_WORDS * s].x);
     float inv_mass = bodies[sb].w;
     if (!(inv_mass > 0.0))
         return;
@@ -5033,7 +5192,8 @@ void fr_crush_push(uint3 id: SV_DispatchThreadID)
     float4 bill = crush_rw[crush.r_bill + BILL_WORDS * b];
     if (!(bill.x > 0.0))
         return;
-    uint s = uint(bill.y) - 1;
+    // The impulse its shot's body paid, for all that body's strikes (bill.x of paid.w).
+    uint s = lead_of(uint(bill.y) - 1);
     float4 paid = crush_rw[crush.r_shot + s];
     uint bw = BODY_WORDS * b;
     float inv_mass = bodies[bw].w;

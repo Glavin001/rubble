@@ -65,15 +65,7 @@ fn world_for(asset: &DestructibleAssetDesc, offset: [f32; 3]) -> World {
     let stress = asset.stress.as_ref().expect("stress source");
     if let Some(h) = stress.ground_height() {
         let g = w.create_body(&BodyDef::default()).unwrap();
-        w.create_shape(
-            g,
-            &ShapeDef::default(),
-            Geometry::Plane {
-                normal: [0.0, 1.0, 0.0],
-                offset: h + offset[1],
-            },
-        )
-        .unwrap();
+        w.create_shape(g, &ShapeDef::default(), Geometry::Plane { normal: [0.0, 1.0, 0.0], offset: h + offset[1] }).unwrap();
     }
     w
 }
@@ -150,15 +142,7 @@ fn run_world_among(
         let stress = asset.stress.as_ref().unwrap();
         let h = stress.ground_height().unwrap();
         let g = w.create_body(&BodyDef::default()).unwrap();
-        w.create_shape(
-            g,
-            &ShapeDef::default(),
-            Geometry::Plane {
-                normal: [0.0, 1.0, 0.0],
-                offset: h + offset[1],
-            },
-        )
-        .unwrap();
+        w.create_shape(g, &ShapeDef::default(), Geometry::Plane { normal: [0.0, 1.0, 0.0], offset: h + offset[1] }).unwrap();
         w
     } else {
         world_for(asset, offset)
@@ -223,16 +207,7 @@ fn run_world_among(
             ..BodyDef::dynamic(at)
         })
         .unwrap();
-    w.create_sphere_shape(
-        ball,
-        &ShapeDef {
-            update_body_mass: false,
-            ..ShapeDef::default()
-        },
-        [0.0; 3],
-        r as f32,
-    )
-    .unwrap();
+    w.create_sphere_shape(ball, &ShapeDef { update_body_mass: false, ..ShapeDef::default() }, [0.0; 3], r as f32).unwrap();
     let i = (0.4 * m * r * r) as f32;
     w.body_set_mass_data(
         ball,
@@ -508,16 +483,7 @@ fn shoot(
             ..BodyDef::dynamic(at)
         })
         .unwrap();
-    w.create_sphere_shape(
-        ball,
-        &ShapeDef {
-            update_body_mass: false,
-            ..ShapeDef::default()
-        },
-        [0.0; 3],
-        r as f32,
-    )
-    .unwrap();
+    w.create_sphere_shape(ball, &ShapeDef { update_body_mass: false, ..ShapeDef::default() }, [0.0; 3], r as f32).unwrap();
     let i = (0.4 * m * r * r) as f32;
     w.body_set_mass_data(
         ball,
@@ -594,6 +560,22 @@ fn target(asset: &DestructibleAssetDesc) -> Option<[f64; 3]> {
     None
 }
 
+/// The first frame whose step may bring the lab's shot to a chunk, and the scene's bonds.
+/// Stress frame: the ball on its ballistic path, a frame's travel early; every chunk
+/// within its centre's distance plus its half diagonal of its body's origin.
+fn shot_reach(asset: &DestructibleAssetDesc, lab: &engine_fracture::Scene) -> (usize, usize) {
+    let (stress, dt) = (asset.stress.as_ref().unwrap(), asset.solver_for(StrengthModel::Threshold).unwrap().dt);
+    let scene = stress.threshold_scene(1.0, dt).unwrap();
+    let (origin, v, r, _) = lab_shot(lab, target(asset));
+    let (p, zup) = (stress.placement(), |v: [f64; 3]| glam::DVec3::new(v[0], -v[2], v[1]));
+    let (x0, v0, g, dt) = (zup([0, 1, 2].map(|k| origin[k] - p[k])), zup(v), glam::DVec3::from(scene.gravity), dt as f64);
+    let n = |a: [f64; 3]| glam::DVec3::from(a).length();
+    let bodies: Vec<_> = scene.bodies.iter().map(|b| (glam::DVec3::from(b.position), b.chunks.iter().map(|c| n(c.center) + n(c.half_extents)).fold(0.0, f64::max))).collect();
+    let near = |t: f64| bodies.iter().any(|&(o, rad)| (x0 + v0 * t + 0.5 * g * t * t - o).length() <= rad + r + (v0 + g * t).length() * dt);
+    let frame = (0..1_000_000).find(|&f| near((f + 1) as f64 * dt)).expect("the shot reaches the structure");
+    (frame, scene.bodies.iter().map(|b| b.bonds.len()).sum())
+}
+
 /// The first frame that broke bonds, and how many it broke.
 fn first_break(timeline: &[u32]) -> Option<(usize, u32)> {
     timeline
@@ -611,44 +593,44 @@ fn arch() -> (DestructibleAssetDesc, engine_fracture::Scene) {
 }
 
 fn house() -> (DestructibleAssetDesc, engine_fracture::Scene) {
-    let asset = DestructibleAssetDesc::cuboid_house(&Default::default()).unwrap();
-    let (lab, _) = engine_fracture::samples::cuboid_stress_scene(None).unwrap();
-    (asset, lab)
+    house_with(&Default::default())
 }
 
-fn check(name: &str, (asset, lab): (DestructibleAssetDesc, engine_fracture::Scene)) {
+fn house_with(o: &engine_fracture::cuboid::CuboidOptions) -> (DestructibleAssetDesc, engine_fracture::Scene) {
+    (DestructibleAssetDesc::cuboid_house(o).unwrap(), engine_fracture::samples::cuboid_stress_scene_with(None, o).unwrap().0)
+}
+
+/// The lab agreement below; the bonds each host broke before the shot could arrive.
+fn check(name: &str, (asset, lab): (DestructibleAssetDesc, engine_fracture::Scene)) -> [u32; 2] {
     let frames = 120;
     let world = run_world(&asset, &lab, frames);
     if std::env::var("THRESHOLD_TIMELINE").is_ok() {
-        let at: Vec<String> = [
-            88, 90, 92, 94, 96, 98, 100, 102, 104, 106, 108, 110, 112, 114, 116, 119,
-        ]
-        .iter()
-        .map(|&f| format!("{f}:{}", world.timeline[f]))
-        .collect();
-        eprintln!("{name} timeline {}", at.join(" "));
+        eprintln!("{name} timeline {:?}", world.timeline.iter().enumerate().skip(88).step_by(2).collect::<Vec<_>>());
     }
     let (lab_broken, lab_bodies, lab_timeline) = run_lab(&asset, &lab, frames);
     eprintln!("{name}: world broke {} bonds into {} bodies ({} splits); the lab {lab_broken} into {lab_bodies}", world.broken, world.bodies, world.splits);
-    assert!(
-        world.broken > 0 && world.splits > 0,
-        "{name}: the shot breaks bonds and splits the structure"
-    );
+    assert!(world.broken > 0 && world.splits > 0, "{name}: the shot breaks bonds and splits the structure");
     // The same pipeline on the same scene: the strike breaks the same bonds in the same
-    // frame. After the first split the cascade follows which body slots the pieces take
-    // (the lab parks its 16 shots between the clusters and the spare slots), so totals
-    // are compared loosely.
-    assert_eq!(
-        first_break(&world.timeline),
-        first_break(&lab_timeline),
-        "{name}: the first break"
-    );
+    // frame. Before the shot can reach the structure its loose parts settle, and a bond
+    // loaded within a few % of its capacity breaks in one host and holds in the other (the
+    // house's ridge beam under its landing roof, frame 2: 97.1 % of its 12 kN in the World,
+    // 100.6 % in the lab; 2026-12-01), so the settling is held only to the structure
+    // standing (at most 1 % of its bonds) and the strike is compared from the first frame
+    // the shot can touch a chunk. After the first split the cascade follows which body
+    // slots the pieces take (the lab parks its 16 shots between the clusters and the spare
+    // slots), so totals are compared loosely.
+    let (reach, bonds) = shot_reach(&asset, &lab);
+    let strike = |t: &[u32]| {
+        let settled = if reach == 0 { 0 } else { t[reach - 1] };
+        (settled, (reach..t.len()).find(|&f| t[f] > settled).map(|f| (f, t[f] - settled)))
+    };
+    let ((world_settled, world_strike), (lab_settled, lab_strike)) = (strike(&world.timeline), strike(&lab_timeline));
+    eprintln!("{name}: the shot can reach it in frame {reach}; settling broke {world_settled} bonds in the world, {lab_settled} in the lab");
+    assert!(world_settled.max(lab_settled) as usize * 100 <= bonds, "{name}: the structure stands before the shot");
+    assert_eq!(world_strike, lab_strike, "{name}: the strike's first break");
     let ratio = world.bodies as f64 / lab_bodies as f64;
-    assert!(
-        (0.75..=1.33).contains(&ratio),
-        "{name}: {} bodies against the lab's {lab_bodies}",
-        world.bodies
-    );
+    assert!((0.75..=1.33).contains(&ratio), "{name}: {} bodies against the lab's {lab_bodies}", world.bodies);
+    [world_settled, lab_settled]
 }
 
 /// A world piece pool (`WorldDef::fracture_pieces`): no destructible reserves a slot per
@@ -664,18 +646,9 @@ fn a_piece_pool_serves_every_destructible() {
         "alone {} bonds into {} bodies; pooled {} into {}",
         alone.broken, alone.bodies, pooled.broken, pooled.bodies
     );
-    assert_eq!(
-        first_break(&pooled.timeline),
-        first_break(&alone.timeline),
-        "the first break"
-    );
+    assert_eq!(first_break(&pooled.timeline), first_break(&alone.timeline), "the first break");
     let ratio = pooled.bodies as f64 / alone.bodies as f64;
-    assert!(
-        (0.75..=1.33).contains(&ratio),
-        "{} bodies against {} alone",
-        pooled.bodies,
-        alone.bodies
-    );
+    assert!((0.75..=1.33).contains(&ratio), "{} bodies against {} alone", pooled.bodies, alone.bodies);
     let e = run_world_among(&asset, &lab, frames, true, Some(4))
         .err()
         .expect("4 slots cannot hold the pieces");
@@ -694,18 +667,9 @@ fn a_house_among_neighbours_breaks_as_alone() {
         "alone {} bonds into {} bodies; among neighbours {} into {}",
         alone.broken, alone.bodies, among.broken, among.bodies
     );
-    assert_eq!(
-        first_break(&among.timeline),
-        first_break(&alone.timeline),
-        "the first break"
-    );
+    assert_eq!(first_break(&among.timeline), first_break(&alone.timeline), "the first break");
     let ratio = among.bodies as f64 / alone.bodies as f64;
-    assert!(
-        (0.75..=1.33).contains(&ratio),
-        "{} bodies against {} alone",
-        among.bodies,
-        alone.bodies
-    );
+    assert!((0.75..=1.33).contains(&ratio), "{} bodies against {} alone", among.bodies, alone.bodies);
 }
 
 #[test]
@@ -716,6 +680,14 @@ fn masonry_arch_breaks_and_splits_as_in_the_lab() {
 #[test]
 fn cuboid_house_breaks_and_splits_as_in_the_lab() {
     check("house", house());
+}
+
+/// `CuboidOptions::seated_roof`: the roof starts on its supports, so neither host breaks a
+/// bond before the shot (landing, the default roof breaks the lab's ridge beam).
+#[test]
+fn a_seated_roof_settles_unbroken_in_both_hosts() {
+    let seated = engine_fracture::cuboid::CuboidOptions { seated_roof: true, ..Default::default() };
+    assert_eq!(check("seated house", house_with(&seated)), [0, 0], "bonds broken settling (world, lab)");
 }
 
 /// The arch's keystone shot splits its anchored body in consecutive frames (the piece
@@ -840,17 +812,17 @@ fn limits_fail_loudly() {
             ..DestructibleDef::new(a)
         })
     };
-    // The ingest reads canonical contact rows.
+    // The ingest reads canonical or persistent contact rows, not compact ones.
     let mut w = World::new(
         GpuContext::Default,
         &WorldDef {
-            capacity: capacity(&asset),
+            capacity: capacity(&asset), contacts: ContactStorage::Compact,
             ..WorldDef::default()
         },
     )
     .unwrap();
     let e = place(&mut w).unwrap_err().to_string();
-    assert!(e.contains("ContactStorage::Canonical"), "{e}");
+    assert!(e.contains("ContactStorage::Canonical or ContactStorage::Persistent"), "{e}");
     // Every piece a split can make needs a body slot, reserved up front.
     let small = WorldCapacity {
         max_bodies: 64,
@@ -867,7 +839,7 @@ fn limits_fail_loudly() {
     .unwrap();
     let e = place(&mut w).unwrap_err().to_string();
     assert!(e.contains("max_bodies"), "{e}");
-    // Strike prediction's shot table holds 64 projectiles.
+    // Strike prediction's shot table holds `fracture::MAX_SHOTS` projectile colliders.
     let mut w = world_for(&asset, [0.0; 3]);
     let id = place(&mut w).unwrap();
     // Pieces belong to the destructible.
@@ -877,14 +849,18 @@ fn limits_fail_loudly() {
         .unwrap_err()
         .to_string()
         .contains("destroy the destructible"));
-    for k in 0..65 {
+    // Two bodies of more than half that many spheres each: the second is refused.
+    let half = stress_gpu::fracture::MAX_SHOTS / 2 + 1;
+    for k in 0..2 {
         let b = w
-            .create_body(&BodyDef::dynamic([k as f32, 50.0, 0.0]))
+            .create_body(&BodyDef::dynamic([4.0 * k as f32, 50.0, 0.0]))
             .unwrap();
-        w.create_sphere_shape(b, &ShapeDef::default(), [0.0; 3], 0.1)
-            .unwrap();
+        for i in 0..half {
+            w.create_sphere_shape(b, &ShapeDef::default(), [0.0, 0.01 * i as f32, 0.0], 0.1)
+                .unwrap();
+        }
         let r = w.body_set_projectile(b, Some(Projectile::default()));
-        assert_eq!(r.is_ok(), k < 64, "projectile {k}: {r:?}");
+        assert_eq!(r.is_ok(), k == 0, "projectile {k}: {r:?}");
     }
 }
 

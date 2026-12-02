@@ -1017,10 +1017,49 @@ oracle's `stress-gpu`, `stress-ref` and `stress-rubble`.
   `previous`): it starts at its parent's origin, so it is drawable at once.
   `read_body_state` poses a piece in the solver frame the GPU holds now, so a
   read after a step whose split is not yet polled is still the piece's origin.
-- **Projectiles.** `body_set_projectile(body, Some(Projectile))` adds a body
-  with one sphere or box shape to strike prediction and gives its contacts
-  the lab's shot loads. Other non-chunk colliders load chunks as static
-  geometry does (the lab's ground).
+- **Projectiles.** `body_set_projectile(body, Some(Projectile))` adds every
+  sphere and box collider of a body to strike prediction and gives their
+  contacts the lab's shot loads. That covers a vehicle's chassis: its body
+  boxes and its wheels' rim spheres, read from the GPU's collider records, with
+  its mass from the GPU body. A box strikes as a box: the shot's box and each
+  chunk's box are swept over the frame on every separating axis (the
+  `fracture.slang` strike kernels), never as a bounding sphere. A sphere
+  centred on its body strikes as the lab's ball does. Other non-chunk
+  colliders load chunks as static geometry does (the lab's ground).
+  `engine-world/tests/drive_through.rs` drives the sedan preset on its wheels
+  into the Ram Raid storefront row. It gets 3 m and more into the shop.
+  Without prediction the shop front stops it dead in the step it meets it.
+  Place a vehicle at `VehicleDesc::droop_height` over the ground (its wheels
+  at full droop, the centre of mass where `create_vehicle` puts the pose):
+  placed lower, its bump stops start inside the road and throw it up.
+- **Wheel loads (W5).** A raycast wheel standing on a chunk loads it: the
+  ingest reads each wheel's tyre forces from the vehicle pool
+  (`ingest_wheels`), as an impulse at its hit point over the step. The engine's
+  contact rows never see a wheel. Its closing speed is zero: the tyre and the
+  suspension pass on this force, so it is a sustained load and never a Hertz
+  pulse. `engine-world/tests/wheel_loads.rs` parks the six-wheel truck on the
+  viaduct with its bonds at a thousandth of their strength: the deck under it
+  breaks; with the wheel loads left out it does not, and at full strength the
+  deck carries it.
+- **Charges.** `destructible_cut_bonds(id, pairs)` cuts bonds between two
+  steps (a pack's `defaults.charges`), as if the last step had broken them:
+  the next step splits their bodies and reports them. It waits for the GPU.
+  `engine-world/tests/bridge_out.rs` cuts the viaduct's hinge-pier charge
+  under driven traffic: the drop-in spans come down with the four vehicles on
+  them. (Without support loss the threshold model breaks a bond only under a
+  contact's load, so a span still bonded at a seat hangs there whatever it
+  carries: the lab's ball alone breaks what it meets. The charge cuts what
+  `blast_parity`'s stress solver breaks. `DestructibleDef::support_loss`
+  breaks such links by their load flow, section 4 of
+  `destruction-reactions.md`.)
+- **Scenarios.** `rubble::scenario::Scenario` (feature `stress`) is a scene
+  pack with drives (`defaults.drives`) as one world: the structure placed as
+  the lab places it, the lab's ground, each drive a preset vehicle on its
+  wheels, its chassis a projectile; shots as projectile balls, the pack's
+  charges cut between steps, a drive's cruising speed held by lifting the
+  throttle. It gives the vehicles' and balls' poses and each chunk's motion
+  since rest. The lab (stress-web), the destruction page (engine-world-wasm) and
+  the native tests run it.
 - **Settings.** `solver_for(StrengthModel::Threshold)` gives the lab's
   threshold engine settings: never asleep, zero-gap contact, world inertia,
   4 iterations, 60 Hz. `StressSource::ground_height` gives the lab's ground
@@ -1028,7 +1067,9 @@ oracle's `stress-gpu`, `stress-ref` and `stress-rubble`.
 - **Limits (fail loudly).**
   - The world must use `ContactStorage::Canonical`, the rows the ingest reads.
   - Reserved slots count against `max_bodies`.
-  - At most 64 projectiles (the strike table).
+  - At most 1024 projectile colliders (`fracture::MAX_SHOTS`, the strike
+    table's capacity; its kernels loop over the shots set, so room costs
+    nothing): a sedan has 22, its 2 body boxes and 20 rim spheres.
   - At most 2^20 chunks or body slots (the fracture's scans).
   - The impact pulse pool is sized from `max_contacts`.
   - A fracture error bit fails the frame.
@@ -1041,8 +1082,8 @@ oracle's `stress-gpu`, `stress-ref` and `stress-rubble`.
   `ThresholdWorld` on the same scene. The first break comes in the same frame
   with the same bond count in both. Afterwards the totals follow body-slot
   order (the lab parks 16 shots between its clusters and its spare slots).
-  The arch breaks 87 bonds in World against the lab's 92, both ending at 17
-  bodies; the house ends at 104 bodies against 95 (50 bonds against 21). Each
+  The arch breaks 125 bonds into 25 bodies in World against the lab's 139
+  into 28; the house breaks 58 bonds into 107 bodies against 63 into 109. Each
   new piece starts where its parent was. `engine-ffi/tests/threshold.rs` runs both
   scenes through the C ABI in Unreal coordinates.
 - **Shaders.** The kernels run as WGSL on World's device, as in the browser.

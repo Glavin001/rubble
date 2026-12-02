@@ -62,6 +62,15 @@ pub enum Binding {
     StorageRw,
 }
 
+/// One GPU test of a test binary at a time: hold the guard for the test's length. Test
+/// threads that each make a device and full-size fracture worlds at once run the GPU out of
+/// memory, and the first allocation that fails leaves an object invalid (stress-rubble
+/// `contact_fracture`, `fracture_models`: "pipeline ... is invalid" in parallel only).
+pub fn serial() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 impl Gpu {
     /// The default high-performance adapter (Metal on macOS, WebGPU in a browser).
     /// `STRESS_GPU_SHADERS=metallib|msl|wgsl` picks the shader path (default: the Metal

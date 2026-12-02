@@ -24,10 +24,10 @@ pub struct EngineBuffers<'a> {
 }
 
 /// The coupling module's binding slots (`stress_layout::ingest_setup::BINDINGS`).
-const BINDINGS: [Binding; 17] = {
-    let mut out = [Binding::Uniform; 17];
+const BINDINGS: [Binding; 18] = {
+    let mut out = [Binding::Uniform; 18];
     let mut i = 0;
-    while i < 17 {
+    while i < 18 {
         out[i] = match setup::BINDINGS[i].access() {
             stress_layout::fracture_setup::Access::Uniform => Binding::Uniform,
             stress_layout::fracture_setup::Access::Read => Binding::Storage,
@@ -44,7 +44,9 @@ pub struct EngineIngest {
     prep_awake: Kernel,
     copy_awake: Kernel,
     rows: Kernel,
-    rows_persistent: Kernel,
+    /// `ingest_rows_persistent` (`substep_persistent`): built only where the device allows
+    /// the storage buffers it binds (9; WebGPU's default is 8).
+    rows_persistent: Option<Kernel>,
     clear: Kernel,
     count: Kernel,
     scan: Kernel,
@@ -54,6 +56,10 @@ pub struct EngineIngest {
     merge: Kernel,
     any: Kernel,
     gate: Kernel,
+    /// `ingest_wheels`: built only for an ingest that takes wheels (`with_wheels`).
+    wheel_kernel: Option<Kernel>,
+    /// Raycast wheels whose loads it takes (`with_wheels`, `wheels`); 0: none.
+    max_wheels: u32,
     /// Bound where a pass has no gate (`merge`).
     no_gate: wgpu::Buffer,
     /// Dummy awake list when no awake list is bound.
@@ -94,6 +100,13 @@ impl EngineIngest {
     /// contact rows each, into `chunk_count` GPU chunks, for an engine of `max_bodies`
     /// bodies; `colliders` is the collider table (indexed by engine collider id).
     pub fn new(gpu: &Gpu, max_rows: u32, max_substeps: u32, max_bodies: u32, chunk_count: u32, colliders: &[ColliderInfo]) -> EngineIngest {
+        EngineIngest::with_wheels(gpu, max_rows, max_substeps, max_bodies, chunk_count, colliders, 0)
+    }
+
+    /// `new`, taking the loads of up to `max_wheels` raycast wheels (the engine's wheel
+    /// capacity; [`EngineIngest::wheels`]).
+    pub fn with_wheels(gpu: &Gpu, max_rows: u32, max_substeps: u32, max_bodies: u32, chunk_count: u32, colliders: &[ColliderInfo], max_wheels: u32) -> EngineIngest {
+        assert!(max_wheels <= max_rows, "ingest: {max_wheels} wheels, {max_rows} rows a substep");
         let k = |e: &str| gpu.compute(&shaders::COUPLING, e, &BINDINGS);
         // Every buffer as the set-up describes it, in `Buffer::ALL` order.
         let mut made: Vec<Option<wgpu::Buffer>> = setup::setup(max_rows, max_substeps, max_bodies, chunk_count, colliders).iter().map(|spec| Some(crate::fracture::make(gpu, spec))).collect();
@@ -104,7 +117,7 @@ impl EngineIngest {
             prep_awake: k("ingest_prep_awake"),
             copy_awake: k("ingest_copy_awake"),
             rows: k("ingest_rows"),
-            rows_persistent: k("ingest_rows_persistent"),
+            rows_persistent: gpu.entry_fits(&shaders::COUPLING, "ingest_rows_persistent").then(|| k("ingest_rows_persistent")),
             clear: k("ingest_clear"),
             count: k("ingest_count"),
             scan: k("ingest_scan"),
@@ -115,6 +128,8 @@ impl EngineIngest {
             merge: k(plan::ingest::merge_kernel()),
             any: k("ingest_any"),
             gate: k("ingest_gate"),
+            wheel_kernel: (max_wheels > 0).then(|| k("ingest_wheels")),
+            max_wheels,
             no_gate: take(Buffer::NoGate),
             no_awake: take(Buffer::NoAwake),
             indirect: take(Buffer::Indirect),
@@ -136,8 +151,9 @@ impl EngineIngest {
 
     /// The bind groups of `kernels` over `params` (made by `make` on a miss), cached by `key` and
     /// every buffer bound.
-    fn binds(&self, gpu: &Gpu, kernels: &[&Kernel], key: [u32; 8], e: &EngineBuffers, gate: &wgpu::Buffer, awake: &wgpu::Buffer, solver_points: &wgpu::Buffer, make: impl FnOnce() -> IngestParams) -> Vec<wgpu::BindGroup> {
-        let buffers: Vec<wgpu::Buffer> = [e.contacts, e.colliders, e.bodies, &self.start_bodies, e.counters, &self.collider_info, &self.records, &self.sort, &self.manifolds, &self.counts, &self.row_counts, &self.scan_blocks, gate, awake, solver_points]
+    #[allow(clippy::too_many_arguments)]
+    fn binds(&self, gpu: &Gpu, kernels: &[&Kernel], key: [u32; 8], e: &EngineBuffers, gate: &wgpu::Buffer, awake: &wgpu::Buffer, solver_points: &wgpu::Buffer, vehicle_pool: &wgpu::Buffer, make: impl FnOnce() -> IngestParams) -> Vec<wgpu::BindGroup> {
+        let buffers: Vec<wgpu::Buffer> = [e.contacts, e.colliders, e.bodies, &self.start_bodies, e.counters, &self.collider_info, &self.records, &self.sort, &self.manifolds, &self.counts, &self.row_counts, &self.scan_blocks, gate, awake, solver_points, vehicle_pool]
             .into_iter()
             .cloned()
             .collect();
@@ -149,7 +165,7 @@ impl EngineIngest {
             return binds;
         }
         let params = gpu.uniform("ingest params", &make());
-        let binds: Vec<wgpu::BindGroup> = kernels.iter().map(|k| self.bind(gpu, k, &params, e, gate, awake, solver_points)).collect();
+        let binds: Vec<wgpu::BindGroup> = kernels.iter().map(|k| self.bind(gpu, k, &params, e, gate, awake, solver_points, vehicle_pool)).collect();
         cache.insert(0, Cached { key, buffers, binds: binds.clone() });
         cache.truncate(CACHED);
         binds
@@ -225,9 +241,10 @@ impl EngineIngest {
         gpu.write_buffer(&self.collider_info, 0, bytemuck::cast_slice(table(colliders)));
     }
 
-    fn bind(&self, gpu: &Gpu, kernel: &Kernel, params: &wgpu::Buffer, e: &EngineBuffers, gate: &wgpu::Buffer, awake: &wgpu::Buffer, solver_points: &wgpu::Buffer) -> wgpu::BindGroup {
+    #[allow(clippy::too_many_arguments)]
+    fn bind(&self, gpu: &Gpu, kernel: &Kernel, params: &wgpu::Buffer, e: &EngineBuffers, gate: &wgpu::Buffer, awake: &wgpu::Buffer, solver_points: &wgpu::Buffer, vehicle_pool: &wgpu::Buffer) -> wgpu::BindGroup {
         // The slots in `stress_layout::ingest_setup::BINDINGS` order.
-        let buffers: [&wgpu::Buffer; 17] = std::array::from_fn(|i| match setup::BINDINGS[i] {
+        let buffers: [&wgpu::Buffer; 18] = std::array::from_fn(|i| match setup::BINDINGS[i] {
             Bind::Params => params,
             Bind::Contacts | Bind::ContactMeta => e.contacts,
             Bind::Colliders => e.colliders,
@@ -236,6 +253,7 @@ impl EngineIngest {
             Bind::Gate => gate,
             Bind::AwakeList => awake,
             Bind::SolverPoints => solver_points,
+            Bind::VehiclePool => vehicle_pool,
             b => self.own(b.own().expect("the ingest's own")),
         });
         gpu.bind(&kernel.group, &buffers)
@@ -249,8 +267,9 @@ impl EngineIngest {
     /// The plan's commands (`stress_layout::plan::ingest`), in order. `gate`: the
     /// fracture's sizes and their indirect copy, for a merge behind the quiet gate.
     /// `awake`, `solver_points`: the engine's, for the passes that read them.
-    fn replay(&self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder, cmds: &[Cmd], e: &EngineBuffers, gate: Option<(&wgpu::Buffer, &wgpu::Buffer)>, awake: Option<&wgpu::Buffer>, solver_points: Option<&wgpu::Buffer>) {
-        const ENTRIES: [&str; 15] = [
+    #[allow(clippy::too_many_arguments)]
+    fn replay(&self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder, cmds: &[Cmd], e: &EngineBuffers, gate: Option<(&wgpu::Buffer, &wgpu::Buffer)>, awake: Option<&wgpu::Buffer>, solver_points: Option<&wgpu::Buffer>, vehicle_pool: Option<&wgpu::Buffer>) {
+        const ENTRIES: [&str; 16] = [
             "ingest_prep_rows",
             "ingest_prep_merge",
             "ingest_prep_awake",
@@ -266,9 +285,24 @@ impl EngineIngest {
             "ingest_merge",
             "ingest_any",
             "ingest_gate",
+            "ingest_wheels",
         ];
-        let kernels = [&self.prep_rows, &self.prep_merge, &self.prep_awake, &self.copy_awake, &self.rows, &self.rows_persistent, &self.clear, &self.count, &self.scan, &self.scan_top, &self.scan_add, &self.scatter, &self.merge, &self.any, &self.gate];
-        let index = |entry: &str| ENTRIES.iter().position(|e| *e == entry).expect("ingest entry");
+        let kernels = [Some(&self.prep_rows), Some(&self.prep_merge), Some(&self.prep_awake), Some(&self.copy_awake), Some(&self.rows), self.rows_persistent.as_ref(), Some(&self.clear), Some(&self.count), Some(&self.scan), Some(&self.scan_top), Some(&self.scan_add), Some(&self.scatter), Some(&self.merge), Some(&self.any), Some(&self.gate), self.wheel_kernel.as_ref()];
+        // The kernels this ingest built, and each entry's place among them (its bind group).
+        let built: Vec<&Kernel> = kernels.iter().flatten().copied().collect();
+        let mut place = [usize::MAX; 16];
+        let mut n = 0;
+        for (k, kernel) in kernels.iter().enumerate() {
+            if kernel.is_some() {
+                place[k] = n;
+                n += 1;
+            }
+        }
+        let index = |entry: &str| {
+            let k = ENTRIES.iter().position(|e| *e == entry).expect("ingest entry");
+            assert!(kernels[k].is_some(), "ingest: {entry} was not built (ingest_rows_persistent needs 9 storage buffers a stage, ingest_wheels an ingest with wheels)");
+            k
+        };
         let mut binds: Vec<wgpu::BindGroup> = Vec::new();
         let mut i = 0;
         while i < cmds.len() {
@@ -276,7 +310,7 @@ impl EngineIngest {
             i += 1;
             match cmd {
                 Cmd::Params { words, .. } => {
-                    binds = self.binds(gpu, &kernels, words, e, gate.map_or(&self.no_gate, |g| g.0), awake.unwrap_or(&self.no_awake), solver_points.unwrap_or(&self.no_awake), || bytemuck::cast(words));
+                    binds = self.binds(gpu, &built, words, e, gate.map_or(&self.no_gate, |g| g.0), awake.unwrap_or(&self.no_awake), solver_points.unwrap_or(&self.no_awake), vehicle_pool.unwrap_or(&self.no_awake), || bytemuck::cast(words));
                 }
                 Cmd::Copy { src, src_offset, dst, dst_offset, size } => {
                     let buffer = |b: Buf| match b {
@@ -296,8 +330,8 @@ impl EngineIngest {
                         let (entry, args, offset) = match cmd {
                             Cmd::Groups { entry, groups, .. } => {
                                 let k = index(entry);
-                                pass.set_pipeline(&kernels[k].pipeline);
-                                pass.set_bind_group(0, &binds[k], &[]);
+                                pass.set_pipeline(&built[place[k]].pipeline);
+                                pass.set_bind_group(0, &binds[place[k]], &[]);
                                 pass.dispatch_workgroups(groups, 1, 1);
                                 i += 1;
                                 continue;
@@ -307,8 +341,8 @@ impl EngineIngest {
                             _ => break,
                         };
                         let k = index(entry);
-                        pass.set_pipeline(&kernels[k].pipeline);
-                        pass.set_bind_group(0, &binds[k], &[]);
+                        pass.set_pipeline(&built[place[k]].pipeline);
+                        pass.set_bind_group(0, &binds[place[k]], &[]);
                         pass.dispatch_workgroups_indirect(args, offset);
                         i += 1;
                     }
@@ -346,9 +380,9 @@ impl EngineIngest {
             return;
         }
         if !legacy_recorder() {
-            return self.replay(gpu, encoder, &plan::ingest::begin_frame_active(&self.dims()), e, None, Some(awake_list), None);
+            return self.replay(gpu, encoder, &plan::ingest::begin_frame_active(&self.dims()), e, None, Some(awake_list), None, None);
         }
-        let binds = self.binds(gpu, &[&self.prep_awake, &self.copy_awake], [2, 0, 0, 0, 0, 0, 0, 0], e, &self.no_gate, awake_list, &self.no_awake, || self.params(0, 0, 0.0));
+        let binds = self.binds(gpu, &[&self.prep_awake, &self.copy_awake], [2, 0, 0, 0, 0, 0, 0, 0], e, &self.no_gate, awake_list, &self.no_awake, &self.no_awake, || self.params(0, 0, 0.0));
         {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("ingest prep awake"), timestamp_writes: None });
             pass.set_pipeline(&self.prep_awake.pipeline);
@@ -393,14 +427,14 @@ impl EngineIngest {
     fn substep_inner(&self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder, e: &EngineBuffers, solver_points: Option<&wgpu::Buffer>, row_offset: u32, substep: u32, h: f64) {
         assert!(substep < self.max_substeps, "ingest: {substep} substeps, room for {}", self.max_substeps);
         if !legacy_recorder() {
-            return self.replay(gpu, encoder, &plan::ingest::substep(&self.dims(), row_offset, substep, h as f32, solver_points.is_some()), e, None, None, solver_points);
+            return self.replay(gpu, encoder, &plan::ingest::substep(&self.dims(), row_offset, substep, h as f32, solver_points.is_some()), e, None, None, solver_points, None);
         }
         let (rows_kernel, mode_key, sp_buf) = match solver_points {
-            Some(sp) => (&self.rows_persistent, 3u32, sp),
+            Some(sp) => (self.rows_persistent.as_ref().expect("ingest: ingest_rows_persistent needs 9 storage buffers a stage; this device allows fewer"), 3u32, sp),
             None => (&self.rows, 0u32, &self.no_awake),
         };
         let key = [mode_key, row_offset, substep, (h as f32).to_bits(), 0, 0, 0, 0];
-        let binds = self.binds(gpu, &[&self.prep_rows, rows_kernel], key, e, &self.no_gate, &self.no_awake, sp_buf, || self.params(row_offset, substep, h));
+        let binds = self.binds(gpu, &[&self.prep_rows, rows_kernel], key, e, &self.no_gate, &self.no_awake, sp_buf, &self.no_awake, || self.params(row_offset, substep, h));
         {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("ingest prep rows"), timestamp_writes: None });
             pass.set_pipeline(&self.prep_rows.pipeline);
@@ -414,6 +448,32 @@ impl EngineIngest {
             pass.set_bind_group(0, &binds[1], &[]);
             pass.dispatch_workgroups_indirect(&self.indirect, 0);
         }
+    }
+
+    /// The loads of the engine's raycast wheels over its step of `h` s (W5,
+    /// `ingest_wheels`), from `vehicle_pool` (the engine's, engine-schema `vehicle.rs`), as
+    /// substep slot `slot`'s records: a merge of `slot + 1` substeps takes them. Nothing
+    /// without wheels (`with_wheels`).
+    pub fn wheels(&self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder, e: &EngineBuffers, vehicle_pool: &wgpu::Buffer, slot: u32, h: f64) {
+        if self.max_wheels == 0 {
+            return;
+        }
+        let cmds = plan::ingest::wheels(&self.dims(), slot, h as f32, self.max_wheels);
+        if !legacy_recorder() {
+            return self.replay(gpu, encoder, &cmds, e, None, None, None, Some(vehicle_pool));
+        }
+        let key = [4, 0, slot, (h as f32).to_bits(), 0, 0, 0, 0];
+        let wheel_kernel = self.wheel_kernel.as_ref().expect("an ingest with wheels");
+        let binds = self.binds(gpu, &[wheel_kernel], key, e, &self.no_gate, &self.no_awake, &self.no_awake, vehicle_pool, || self.params(0, slot, h));
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("ingest wheels"), timestamp_writes: None });
+        pass.set_pipeline(&wheel_kernel.pipeline);
+        pass.set_bind_group(0, &binds[0], &[]);
+        pass.dispatch_workgroups(groups(self.max_wheels as usize, 64), 1, 1);
+    }
+
+    /// The wheels it takes (`with_wheels`).
+    pub fn max_wheels(&self) -> u32 {
+        self.max_wheels
     }
 
     /// [`Self::merge`] of substep 0 and the first `rows` rows of substep 1 (a host's own
@@ -452,7 +512,7 @@ impl EngineIngest {
     fn merge_records(&self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder, e: &EngineBuffers, record_count: u32, key: u32, gate: Option<(&wgpu::Buffer, &wgpu::Buffer, u32)>) {
         if !legacy_recorder() {
             let cmds = plan::ingest::merge(&self.dims(), record_count, gate.map(|g| g.2));
-            return self.replay(gpu, encoder, &cmds, e, gate.map(|g| (g.0, g.1)), None, None);
+            return self.replay(gpu, encoder, &cmds, e, gate.map(|g| (g.0, g.1)), None, None, None);
         }
         let substeps = key;
         // Only the substeps run are merged, and in each only its rows (`record_live`): the
@@ -472,7 +532,7 @@ impl EngineIngest {
         let sizes = [groups(2 * n, 64), 0, groups(n, 1024), 1, groups(n, 64), 0, groups(n, 64)];
         // The gate's slots of each pass (`coupling.slang` `GATE_IG_*`).
         let slots = [2u64, 3, 4, 5, 6, 3, 6];
-        let binds = self.binds(gpu, &kernels, [1, gate.map_or(0, |g| 1 + g.2), record_count, 0, substeps, 0, 0, 0], e, gate.map_or(&self.no_gate, |g| g.0), &self.no_awake, &self.no_awake, || params);
+        let binds = self.binds(gpu, &kernels, [1, gate.map_or(0, |g| 1 + g.2), record_count, 0, substeps, 0, 0, 0], e, gate.map_or(&self.no_gate, |g| g.0), &self.no_awake, &self.no_awake, &self.no_awake, || params);
         {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("ingest prep merge"), timestamp_writes: None });
             pass.set_pipeline(&self.prep_merge.pipeline);
