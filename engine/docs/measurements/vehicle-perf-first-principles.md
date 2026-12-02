@@ -7691,6 +7691,16 @@ The whole Metal `vvwide` matrix (32 rows, the lab rows among them) is bit for bi
 The CUDA two-build matrix against `claude/no-contact-fleet` (29 rows, `ENGINE_CUDA_FMAD=0`)
 is bit for bit in every row, −0.5 to +0.4 %, PASS. CUDA's default was already on.
 
+**Chrome** (`peak-gate.sh --tag nopair --warm-cache --repeat 2`, this branch; the wasm
+build is unchanged by it). Each cell is median / max, GPU ms a step after the first load,
+with the two runs separated by a semicolon:
+
+| row | median / max | steps 60–180 (sim t 1–3 s), median / max |
+|---|---|---|
+| lab8-gen | 15.86 / 21.38; 15.99 / 21.39 | 10.23 / 16.07; 10.62 / 16.75 |
+| derby8-gen | 14.78 / 20.06; 15.92 / 19.99 | 8.74 / 9.85; 8.74 / 9.68 |
+| ring-gen-sleep | 5.86 / 7.48; 5.36 / 7.77 (PASS) | |
+
 **The browser default stays off.** The scenario this was for never takes the wide frame.
 The derby's frames without a group fall in its first load. No Chrome measurement exists
 of the frames being taken, so there is nothing to judge a default by.
