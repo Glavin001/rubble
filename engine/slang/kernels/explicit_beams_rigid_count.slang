@@ -732,8 +732,9 @@ uint nodeUpdateCoupled(uint gi, uint4 info, uint vehicle, uint local, uint step,
 
 // Whether vehicle v has proxy shapes this window (the coupling on, read at the
 // frame's start, and its region non-empty).
-// The wide passes (no coupleBegin, gsCpl unset) read the header itself: the coupling
-// is off whenever they run, so the record arithmetic never sees an unset copy.
+// Every caller's kernel runs coupleBegin first (the frame kernels, wide_nodes, wide_aux:
+// coupled cars run the wide passes too, coupled-wide.md), except the surface pipelines
+// (EB_CPL_DIRECT), which read the header itself.
 bool cplHas(uint v)
 {
 #ifdef EB_CPL_DIRECT
