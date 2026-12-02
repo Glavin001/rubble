@@ -404,7 +404,9 @@ if (out.timing) console.log(stamp(), `GPU ms a step over the run: median ${out.t
 // Fail loudly: kernels created after the first step (a first-load stall in a page), and
 // the explicit solver's own errors.
 const cold = out.runConfig?.coldPipelines;
-if (cold > 0) out.fail.push(`coldPipelines ${cold}: kernels compiled after the first step`);
+// (A count, or the list of the kernels created cold.)
+const coldN = Array.isArray(cold) ? cold.length : Number(cold ?? 0);
+if (coldN > 0) out.fail.push(`coldPipelines ${JSON.stringify(cold)}: kernels created after the first step`);
 const errs = out.moments.flatMap((m) => m.errors);
 if (errs.length) out.fail.push(`explicit errors: ${errs.slice(0, 4).join('; ')}`);
 const abFail = out.moments.flatMap((m) => m.ab).filter((a) => !a.bitForBit);
