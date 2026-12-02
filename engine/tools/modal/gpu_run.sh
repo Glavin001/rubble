@@ -157,7 +157,7 @@ if [ "$fanout" = matrix ]; then
   data+=(--data engine/tools/scenario-matrix)
   if [ -n "${CAR:-}" ]; then sedan="$CAR"; fi
   envs+=("CAR=@sedan")
-  for k in FRAMES ROUNDS RETRIES THRESHOLD NOISE_MS WARM_MS PROFILE_SPLIT SHOW_HALVES AB_STEPS PROCS ALLOW_DIFF COUNTERS COUNTER_METRICS COUNTER_TOP WORST; do
+  for k in FRAMES ROUNDS RETRIES THRESHOLD NOISE_MS WARM_MS PROFILE_SPLIT SHOW_HALVES AB_STEPS PROCS ALLOW_DIFF COUNTERS COUNTER_METRICS COUNTER_TOP WORST PROFILE_SIDE PROFILE_BUILD; do
     v="$(printenv "$k" || true)"
     if [ -n "$v" ]; then envs+=("$k=$v"); fi
   done
@@ -382,6 +382,24 @@ json.dump({"gpu": gpu, "cap": int(cap), "repeat": int(repeat), "timing": timing 
            "env": env, "variants": variants,
            "fanout": fanout, "matrix_args": matrix_args, "matrix_rows": matrix_rows}, open(out, "w"))
 PY
+# Profile mode (PROFILE=1, the CUDA matrix): after the timed A/B, each row under Nsight
+# Systems and Nsight Compute in a container of its own (gpu_run.py _profile), the files
+# downloaded to <repo>/out/modal-profile/TAG/ (PROFILE_TAG, default the time and the switch).
+profile_tag=""
+if [ "${PROFILE:-}" = 1 ] && [ "$fanout" = matrix ] && [ -n "${matrix_cuda:-}" ] && [ "${matrix_args[0]:-}" != --make ]; then
+  what="${matrix_args[0]:-run}"; what="${what#--}"
+  profile_tag="${PROFILE_TAG:-$(date +%Y%m%d-%H%M%S)-$(printf '%s' "$what" | tr -c 'A-Za-z0-9_.-' '_')}"
+  mkdir -p "$repo/out/modal-profile"
+  python3 - "$run/spec.json" "$profile_tag" <<'PY'
+import json, sys
+spec, tag = sys.argv[1:]
+s = json.load(open(spec))
+s["nsight_tag"] = tag
+json.dump(s, open(spec, "w"))
+PY
+elif [ "${PROFILE:-}" = 1 ]; then
+  echo "gpu_run: PROFILE=1 is for the CUDA matrix (tools/scenario-matrix/run.sh --cuda ...); ignored" >&2
+fi
 if [ "${remote_build:-0}" = 1 ]; then
   # The archive is on Modal already: its key and manifest go in the spec.
   python3 - "$run/spec.json" "$run/remote.json" <<'PY'
@@ -425,6 +443,9 @@ states_mount=()
 if [ "$fanout" = matrix ]; then
   states_mount=(-v "$repo/engine/out/scenario-matrix:/run-dir/states")
 fi
+if [ -n "$profile_tag" ]; then
+  states_mount+=(-v "$repo/out/modal-profile:/run-dir/profile")
+fi
 set +e
 docker run --rm --name "$cli_name" \
   -v "$run:/run-dir" ${states_mount[@]+"${states_mount[@]}"} \
@@ -438,5 +459,9 @@ set -e
 code=$cli_code
 if [ -f "$run/exit_code" ]; then code=$(cat "$run/exit_code"); fi
 t2=$(date +%s)
+if [ -n "$profile_tag" ] && [ -d "$repo/out/modal-profile/$profile_tag" ]; then
+  # Source text for the hot lines from this tree, then the paths and the kernels tables.
+  python3 "$here/profile_query.py" finish "$repo/out/modal-profile/$profile_tag" || true
+fi
 echo "gpu_run: modal $((t2 - t1)) s, total $((t2 - t0)) s, exit $code" >&2
 exit "$code"

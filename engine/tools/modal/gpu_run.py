@@ -260,17 +260,26 @@ def run(archive_key: str, spec: dict) -> dict:
     return _run_impl(archive_key, spec)
 
 
-# COUNTERS=1 (the two-build matrix's hardware counters): the same run in an image with
-# NVIDIA's Nsight Compute (ncu, ~1.2 GB; built once and cached by Modal). Measured
-# 2026-11-21 on a T4: Modal's sandbox refuses to lock the GPU clocks, and every counter
-# works with --clock-control none.
+# COUNTERS=1 (the two-build matrix's hardware counters) and PROFILE=1 (profile mode): the
+# same run in an image with NVIDIA's Nsight Compute 2025.1.1 (ncu, with its Python report
+# interface ncu_report in extras/python) and Nsight Systems 2024.6.2 (nsys), from CUDA
+# 12.8's repository (~1.2 GB; built once and cached by Modal). Measured on a T4: Modal's
+# sandbox (gVisor) refuses to lock the GPU clocks (every counter works with
+# --clock-control none) and CPU sampling (perf_event_open), so nsys traces CUDA only.
 counters_image = modal.Image.from_registry("nvidia/cuda:12.8.0-base-ubuntu22.04", add_python="3.12").run_commands(
     "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends"
-    " cuda-nsight-compute-12-8 && rm -rf /var/lib/apt/lists/*"
+    " cuda-nsight-compute-12-8 cuda-nsight-systems-12-8 && rm -rf /var/lib/apt/lists/*"
 )
+# Profile mode's outputs (TAG/ROW/...): written by the profile containers, downloaded by
+# the local side to <repo>/out/modal-profile/TAG/. Reset: modal volume delete rubble-gpu-profiles
+profiles_volume = modal.Volume.from_name("rubble-gpu-profiles", create_if_missing=True)
+PROFILES_MOUNT = "/profiles"
+# A profile container: Nsight works on the CPU (8 cores, as COUNTERS=1), one row each.
+PROFILE_CPUS, PROFILE_MEM, PROFILE_CAP = 8, 8, 1800
 
 
-@app.function(**{**FUNCTION, "image": counters_image})
+@app.function(**{**FUNCTION, "image": counters_image,
+                 "volumes": {**FUNCTION["volumes"], PROFILES_MOUNT: profiles_volume}})
 def run_counters(archive_key: str, spec: dict) -> dict:
     PREFIX[0] = f"[{spec['shard']['label']}] " if spec.get("shard") else ""
     return _run_impl(archive_key, spec)
@@ -465,6 +474,10 @@ def _matrix_row(spec: dict, shard: dict, runs: list[dict], base: dict, deadline:
             (states / ("portable" if cuda else "") / f"{r['row']}{'.pfx' if cuda else '.fx'}").symlink_to(src)
     env = {**base, "LAB_BIN": lab["exec"], "STATES": str(states),
            "CAR": base.get("CAR", "/scenarios/sedan_new")}
+    nsight = spec["matrix_args"][:1] == ["--nsight"]
+    if nsight:
+        # Profile mode: matrix.py --nsight writes each row under the profiles Volume.
+        env["NSIGHT_OUT"] = f"{PROFILES_MOUNT}/{spec['nsight_tag']}"
     if cuda:
         # (--head REF: that commit's build is the head; else the one built from the tree.)
         env["REPLAY_BIN"] = base.get("HEAD_BIN", lab["exec"])
@@ -475,6 +488,8 @@ def _matrix_row(spec: dict, shard: dict, runs: list[dict], base: dict, deadline:
     cmd = ["python3", MATRIX_PY, *[a for a in spec["matrix_args"] if a not in picked], *rows]
     _say(f"=== rows {','.join(rows)}: {' '.join(cmd[2:])}")
     code, secs = _run(cmd, "/repo/engine", env, deadline, spec["monitor"], keep=lines)
+    if nsight:
+        profiles_volume.commit()
     row = rows[0]
     if make and code == 0 and (states / f"{row}.fx").is_file():
         dest = Path(STATES_MOUNT) / "made" / spec["id"]
@@ -638,7 +653,69 @@ def main(archive: str, spec: str):
         if out["code"] != 0:
             raise SystemExit(out["code"])
         return
-    _fanout(fn, key, s, shards, run_dir, rate, t0)
+    worst = _fanout(fn, key, s, shards, run_dir, rate, t0)
+    if s.get("nsight_tag") and s.get("fanout") == "matrix" and s["matrix_args"][:1] != ["--make"]:
+        # Profile mode: after the timed A/B (which ran as it always does, in its own
+        # containers), each row under Nsight in a container of its own, all at once.
+        _profile(key, s, shards, run_dir, gpu)
+    if worst:
+        raise SystemExit(worst)
+
+
+def _profile(key: str, s: dict, shards: list[dict], run_dir: Path, gpu: str) -> None:
+    """Profile mode (PROFILE=1): each row under Nsight (matrix.py --nsight) in a container
+    of its own, all at once, then TAG/ downloaded from the profiles Volume."""
+    tag = s["nsight_tag"]
+    rate = GPU_PRICE[gpu] + PROFILE_CPUS * CPU_PRICE + PROFILE_MEM * MEM_PRICE
+    fn = run_counters.with_options(gpu=gpu, timeout=PROFILE_CAP, cpu=PROFILE_CPUS, memory=PROFILE_MEM * 1024)
+    rows = [r for sh in shards for r in sh["rows"]]
+    print(f"\n[gpu_run] profile mode: {len(rows)} row(s) under Nsight Systems and Nsight Compute, a "
+          f"container each ({PROFILE_CPUS} cores, cap {PROFILE_CAP} s), tag {tag}", flush=True)
+    t0 = time.time()
+    calls = []
+    for i, r in enumerate(rows):
+        shard = {"label": f"profile {r['row']}", "rows": [{k: v for k, v in r.items() if k != "local"}]}
+        spec = {**s, "shard": shard, "id": f"{s['id']}-p{i}", "cap": PROFILE_CAP, "cpus": PROFILE_CPUS,
+                "mem": PROFILE_MEM, "matrix_args": ["--nsight", *s["matrix_args"]]}
+        calls.append((r["row"], fn.spawn(key, spec)))
+    billed = 0.0
+    for row, c in calls:
+        try:
+            o = c.get(timeout=PROFILE_CAP + int(s["queue"]))
+        except TimeoutError:
+            c.cancel()
+            print(f"[gpu_run] profile {row}: no result (queued or past the cap)", flush=True)
+            continue
+        except Exception as e:  # noqa: BLE001 - one row's failure is that row's
+            print(f"[gpu_run] profile {row}: call failed: {e}", flush=True)
+            continue
+        billed += o["secs"]
+        print(f"[gpu_run] profile {row}: {_status(o['code'])}, container {o['secs']:.0f} s, "
+              f"about ${o['secs'] * rate:.4f}", flush=True)
+    # TAG/ into the run directory's profile mount (<repo>/out/modal-profile/TAG/).
+    dest = run_dir / "profile" / tag
+    n = size = 0
+    try:
+        profiles_volume.reload()
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        entries = profiles_volume.listdir(f"/{tag}", recursive=True)
+    except Exception as e:  # noqa: BLE001
+        entries = []
+        print(f"[gpu_run] profile mode: nothing under {tag} in the profiles volume ({e})", flush=True)
+    for e in entries:
+        if e.type != modal.volume.FileEntryType.FILE:
+            continue
+        out = dest / Path(e.path.lstrip("/")).relative_to(tag)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        with open(out, "wb") as f:
+            for chunk in profiles_volume.read_file(e.path):
+                f.write(chunk)
+        n += 1
+        size += out.stat().st_size
+    print(f"[gpu_run] profile mode: wall {time.time() - t0:.0f} s, billed {billed:.0f} container-s, about "
+          f"${billed * rate:.4f}; downloaded {n} files ({size / 1e6:.1f} MB) to out/modal-profile/{tag}/", flush=True)
 
 
 def _fanout(fn, key: str, s: dict, shards: list[dict], run_dir: Path, rate: float, t0: float) -> None:
@@ -758,8 +835,7 @@ def _fanout(fn, key: str, s: dict, shards: list[dict], run_dir: Path, rate: floa
     print(f"[gpu_run] {len(shards)} containers, wall {wall:.1f} s; billed {billed:.0f} container-s, "
           f"about ${billed_cost:.4f}", flush=True)
     (run_dir / "exit_code").write_text(str(worst))
-    if worst:
-        raise SystemExit(worst)
+    return worst
 
 
 def _matrix_report(s: dict, done: list[tuple[dict, dict | None]], run_dir: Path) -> None:

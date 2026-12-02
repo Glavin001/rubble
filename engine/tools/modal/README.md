@@ -412,7 +412,7 @@ its own Modal image with `ncu` (`run_counters` in `gpu_run.py`, built once).
   `--clock-control none`. Every counter works that way (probed 2026-11-21), but ratios
   can come out wrong (one probe showed 142 % achieved occupancy). Use the counters to
   explain where time goes; the timed A/B decides what is faster.
-- Nsight Systems (`nsys`, the launch timeline) also works there. It is not wired in.
+- Nsight Systems (`nsys`, the launch timeline) also works there: profile mode, below.
 - Profiling is slow: about 6.5 minutes and 11 cents for one small row (truss, both
   builds, 8 cores; 388 s billed). Name one or two rows (`... --head X truss`).
   - `COUNTERS=1` gives the container 8 cores, 8 GiB and the 1800 s cap: Nsight works on
