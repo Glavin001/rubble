@@ -260,10 +260,6 @@ bool damperTorn(uint gj, bool fast, uint4 bn, float4 s1)
 
 void beamUpdate(uint gj, uint local, bool fast, uint groupOff, uint parity)
 {
-    // The beam's static record with its state, not after the broken test: both loads in
-    // flight at once, so the node loads wait for one round trip, not two (gStatic is
-    // read-only; the same values).
-    uint4 bn = gStatic[gP.beamBase + gj * 3u];
     cfFire(gj, groupOff, parity);
     float4 s1 = gBeams[gj * 2u + 1u];
     if (s1.z != 0.0)
@@ -277,10 +273,11 @@ void beamUpdate(uint gj, uint local, bool fast, uint groupOff, uint parity)
         gBeams[gP.incBase + gLists[gP.slotBase + gj * 2u]] = float4(0.0, 0.0, 0.0, 0.0);
         gBeams[gP.incBase + gLists[gP.slotBase + gj * 2u + 1u]] = float4(0.0, 0.0, 0.0, 0.0);
         // A broken LBEAM's vertex record (it has no update of its own).
-        if ((bn.z & 0xFFu) == KIND_JLBEAM)
+        if ((gStatic[gP.beamBase + gj * 3u].z & 0xFFu) == KIND_JLBEAM)
             gBeams[gP.incBase + gLists[gP.slotBase + (gj + 1u) * 2u]] = float4(0.0, 0.0, 0.0, 0.0);
         return;
     }
+    uint4 bn = gStatic[gP.beamBase + gj * 3u];
     if ((bn.z & 0xFFu) >= KIND_JPLAIN)
     {
         if ((bn.z & (TYPE_EXT << 8)) != 0u)
