@@ -1,0 +1,43 @@
+--- a/engine/slang/kernels/explicit_beams_self_hits.slang
++++ b/engine/slang/kernels/explicit_beams_self_hits.slang
+@@ -137,6 +137,18 @@
+     cfAdd(gNext[at + 9u], hitShare(f, 2u, alpha, beta, gamma));
+     cfAdd(gNext[at + 10u], hitShare(f, 3u, alpha, beta, gamma));
+     cfAdd(gNext[at + 8u], hitShare(f, 4u, alpha, beta, gamma));
++}
++
++// MEASURE: selfTwoBodyForce without §37's position step (shifts false): the same force
++// bits, no shiftAdd. For recomputing a hit's force without applying its shift again.
++float3 selfTwoBodyForceNoShift(uint at, uint h, uint beamOff, uint groupOff, uint groupCount, uint parity, uint fb)
++{
++    float alpha = asfloat(gNext[at + 1u]);
++    float beta = asfloat(gNext[at + 2u]);
++    return selfTwoBodyCore(h, gNext[at + 8u], gNext[at + 9u], gNext[at + 10u], alpha, beta,
++                           nf(nf(1.0 - alpha) - beta), asfloat(uint3(gNext[at + 12u], gNext[at + 13u], gNext[at + 14u])),
++                           asfloat(gNext[at + 15u]), asfloat(uint3(gNext[at + 16u], gNext[at + 17u], gNext[at + 18u])),
++                           asfloat(gNext[at + 20u]), beamOff, groupOff, groupCount, parity, false, fb);
+ }
+ 
+ // MEASURE: selfAddOne's atomics with every value scaled by a runtime 0.
+@@ -187,8 +199,10 @@
+             // MEASURE 2^16: the force again (the same bits stored again).
+             if (HA_M(65536u))
+             {
+-                float3 g2 = selfTwoBodyForce(at, h, beamOff, groupOff, groupCount, parity,
+-                                             (gP.perfFlags & PERF_HIT_FB) != 0u ? hitFbAt(v, i) : 0u);
++                // (Without its position step: selfTwoBodyForce also adds §37's shift, once
++                // a hit; a second call would add it twice. build-dependent-result.md.)
++                float3 g2 = selfTwoBodyForceNoShift(at, h, beamOff, groupOff, groupCount, parity,
++                                                    (gP.perfFlags & PERF_HIT_FB) != 0u ? hitFbAt(v, i) : 0u);
+                 gNext[at + 3u] = asuint(g2.x);
+                 gNext[at + 4u] = asuint(g2.y);
+                 gNext[at + 5u] = asuint(g2.z);
+@@ -196,7 +210,7 @@
+                 // the beam sums themselves (no records) equal to the first, to the second.)
+                 if (HA_M(1048576u))
+                 {
+-                    float3 g3 = selfTwoBodyForce(at, h, beamOff, groupOff, groupCount, parity, 0u);
++                    float3 g3 = selfTwoBodyForceNoShift(at, h, beamOff, groupOff, groupCount, parity, 0u);
+                     gNext[at + 22u] = 1u | (any(asuint(g2) != asuint(f2)) ? 2u : 0u) | (all(asuint(g3) == asuint(f2)) ? 4u : 0u)
+                                       | (all(asuint(g3) == asuint(g2)) ? 8u : 0u);
+                 }
