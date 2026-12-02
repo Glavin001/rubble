@@ -559,12 +559,12 @@ void commandUpdateKeys(uint gc, uint vehicle, uint prev)
 // nodeUpdate for a vehicle with a `fusedrag` line: the restart adds the stored
 // fuselage drag D instead of the air drag and turbulence.
 void nodeUpdateFuse(uint gi, uint4 info, uint vehicle, float3 origin, float ground, uint boxOff, uint boxCount,
-                    uint beamOff, uint groupOff, uint groupCount, uint parity, bool hits)
+                    uint beamOff, uint groupOff, uint groupCount, uint parity, bool hits, float3 fBeams)
 {
     float4 P = gNodes[gi * 3u];
     float4 V = gNodes[gi * 3u + 1u];
     float selfGroup = gNodes[gi * 3u + 2u].w; // JBeam self-collision group (kept)
-    float3 f = beamSum(gNodes[gi * 3u + 2u].xyz, info, beamOff, groupOff, groupCount, parity, true);
+    float3 f = fBeams; // (nodeBeams: summed before the forms' dispatch)
     if (hits)
     {
         f = f + accForce(gi);
@@ -594,7 +594,7 @@ void nodeUpdateFuse(uint gi, uint4 info, uint vehicle, float3 origin, float grou
 }
 #ifdef EB_VV_SOLO
 uint nodeUpdateFuseSolo(uint gi, uint4 info, uint vehicle, float3 origin, float ground, uint boxOff, uint boxCount,
-                    uint beamOff, uint groupOff, uint groupCount, uint parity, bool hits)
+                    uint beamOff, uint groupOff, uint groupCount, uint parity, bool hits, float3 fBeams)
 {
     float4 P = gNodes[gi * 3u];
     // The position the last step left (each step's checked once: the frame's
@@ -602,7 +602,7 @@ uint nodeUpdateFuseSolo(uint gi, uint4 info, uint vehicle, float3 origin, float 
     if (any(abs(P.xyz - gsVvBounds[0]) > gsVvBounds[1])) vvReportOutside(vehicle);
     float4 V = gNodes[gi * 3u + 1u];
     float selfGroup = gNodes[gi * 3u + 2u].w; // JBeam self-collision group (kept)
-    float3 f = beamSum(gNodes[gi * 3u + 2u].xyz, info, beamOff, groupOff, groupCount, parity, true);
+    float3 f = fBeams; // (nodeBeams: summed before the forms' dispatch)
     if (hits)
     {
         f = f + accForce(gi);

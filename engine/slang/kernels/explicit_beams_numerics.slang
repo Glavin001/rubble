@@ -689,7 +689,7 @@ groupshared float3 gsVvBounds[2];
 
 #ifdef EB_AERO
 void nodeUpdateFuse(uint gi, uint4 info, uint vehicle, float3 origin, float ground, uint boxOff, uint boxCount,
-                    uint beamOff, uint groupOff, uint groupCount, uint parity, bool hits);
+                    uint beamOff, uint groupOff, uint groupCount, uint parity, bool hits, float3 fBeams);
 static const uint FLAG_FUSEDRAG = 8u;
 // Vehicle flags: it has triggers (key-driven commands), slide nodes.
 static const uint FLAG_KEYS = 16u;
