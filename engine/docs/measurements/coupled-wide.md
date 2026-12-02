@@ -204,6 +204,35 @@ is not wide:
 So the choice is one decision in the planner: wide if `is_wide()`, otherwise the frame kernel
 or the self split by the per-car rule.
 
+## Merged-tree re-check
+
+After merging `claude/vehicle-architecture` c33088097 (the cold-pipeline guard), I re-ran
+`run.sh --cuda coupledwide` on 11 rows (T4, strict, World switches): PASS, every row bit for
+bit.
+
+| row | old ms | new ms | change |
+|---|---|---|---|
+| drive | 12.55 | 4.07 | −68 % |
+| bricks | 13.24 | 4.84 | −64 % |
+| wall | 14.87 | 5.10 | −66 % |
+| tumble | 12.70 | 4.27 | −66 % |
+| rocks | 13.87 | 4.87 | −65 % |
+| wall_s | 37.78 | 10.24 | −73 % |
+| bricks_s | 47.13 | 14.08 | −70 % |
+| apart1 | 32.35 | 7.83 | −76 % |
+
+headon, pile2 and truss are within ±0.4 %.
+
+## Follow-ups
+
+- **A readiness gate for the frame kind** (owner's follow-up, 2026-12-02; not built). The
+  planner would choose a frame kind only among modules that are `pipeline_ready`, with a
+  blocking fallback. `explicit_beams_wide_nosurf` could then be deferred on the ring page:
+  −27.9 s of predicted cold load, 59.5 → about 31.6 s.
+- **The combined re-run with `claude/ring-impact`'s coupling-hit change.** Its change runs in
+  the wide aux pass and `wide_nodes` too. Once it returns: the ring states for both cars at
+  300/800/1100 and the lone-car coupled rows, bit for bit against the frame kernel.
+
 ## Not done here (the Mac and Chrome rung)
 
 - The Mac wgpu suites: `explicit_rigid_gpu`, `explicit_beams_bitwise`, engine-world
