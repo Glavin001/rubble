@@ -1,0 +1,19 @@
+{
+  "examples": [
+    {
+      "name": "tower",
+      "title": "Tower",
+      "description": "Ten cubes in a column and a heavy ball rolling into its foot."
+    },
+    {
+      "name": "wall-and-ball",
+      "title": "Wall and ball",
+      "description": "A 12 x 8 brick wall in running bond and a wrecking ball thrown at it."
+    },
+    {
+      "name": "chain",
+      "title": "Chain",
+      "description": "Fourteen capsule links on spherical joints hanging from a static link, swinging onto a short stack."
+    }
+  ]
+}

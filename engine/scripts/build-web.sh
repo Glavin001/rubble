@@ -341,8 +341,8 @@ cached vibe-city "$vibe_key" "$WEB/generated/vibe-city" vibe_city
 step "Dune buggy render mesh (engine/scenes/dune-buggy, bun)"
 (cd "$ENGINE/scenes/dune-buggy" && "${BUN[@]}" install --frozen-lockfile && "${BUN[@]}" run bake-mesh.mjs)
 
-step "three.js, the pages' renderer (pinned in engine-webgpu/package.json, vendored)"
-(cd "$WEB" && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error && node vendor-three.mjs)
+step "three.js, the pages' renderer, and the sandbox's WebMCP polyfill (pinned in engine-webgpu/package.json, vendored)"
+(cd "$WEB" && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error && node vendor-three.mjs && node vendor-webmcp.mjs)
 
 step "Assembling $OUT"
 rm -rf "$OUT"
@@ -381,7 +381,7 @@ for v in "$ENGINE"/scenes/vehicles/*/; do
   cp "$v/$n.glb" "$OUT/models/vehicles/$n/"
   if [[ -f "$v/renders/${n}_front34.jpg" ]]; then cp "$v/renders/${n}_front34.jpg" "$OUT/models/vehicles/$n/renders/"; fi
 done
-rm -f "$OUT"/vendor-three.mjs
+rm -f "$OUT"/vendor-three.mjs "$OUT"/vendor-webmcp.mjs
 find "$OUT" \( -name '*.test.mjs' -o -name '.gitignore' -o -name '*-check.mjs' \) -delete
 rm -rf "$OUT"/generated/*/.gitignore "$OUT"/generated/*/package.json
 # Every page the landing page links to must be in the site.

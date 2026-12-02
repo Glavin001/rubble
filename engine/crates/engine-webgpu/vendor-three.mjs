@@ -14,7 +14,8 @@ if (!existsSync(pkg)) throw new Error('node_modules/three is missing: run `npm c
 
 // three's builds and the addons the pages import (examples/jsm paths).
 const BUILD = ['three.webgpu.js', 'three.tsl.js', 'three.core.js'];
-const ADDONS = ['controls/OrbitControls.js'];
+// TransformControls (sandbox.html's move / rotate gizmo) imports only from 'three'.
+const ADDONS = ['controls/OrbitControls.js', 'controls/TransformControls.js'];
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(join(out, 'addons'), { recursive: true });
