@@ -581,14 +581,15 @@ fn the_coupling_emit_in_parallel_is_the_serial_walk() {
         // The same plan's records with test impulses on about half the shapes, then also
         // as after a split (a proxy body's shapes on several bodies, interleaved; some
         // bodies' shape ranges 0, every shape).
-        for moved in [false, true] {
-            let test = Some((0x5EED ^ step as u64, moved));
+        use engine_exec::explicit_plan::coupling::world::{EMIT_TEST_MOVED, EMIT_TEST_NO_RANGES};
+        for how in [0, EMIT_TEST_MOVED, EMIT_TEST_MOVED | EMIT_TEST_NO_RANGES] {
+            let test = Some((0x5EED ^ step as u64, how));
             let serial_t = w.explicit_emit_records(true, test);
             let parallel_t = w.explicit_emit_records(false, test);
-            println!("step {step}: {} records; test impulses (moved {moved}): {}", serial.len(), serial_t.len());
+            println!("step {step}: {} records; test impulses (how {how}): {}", serial.len(), serial_t.len());
             assert!(serial_t.len() < engine_schema::IMPULSE_CAP as usize / 2, "step {step}: the impulse list's room");
-            assert_eq!(serial_t, parallel_t, "step {step}: test impulses (moved {moved}): the emitted records differ");
-            if moved && serial_t.len() >= 10 {
+            assert_eq!(serial_t, parallel_t, "step {step}: test impulses (how {how}): the emitted records differ");
+            if how != 0 && serial_t.len() >= 10 {
                 checked_moved += 1;
             }
         }

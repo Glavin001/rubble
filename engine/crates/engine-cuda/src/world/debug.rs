@@ -146,7 +146,7 @@ impl CudaWorld {
     /// [`Self::debug_plan`] left (a plan of `steps` steps), as `walk` 0 (the emit), 1 (its
     /// reference walk on one lane) or 2 (that walk on every lane). `test`: the plan's
     /// records first given test impulses (`engine_exec`'s
-    /// `coupling::world::emit_test_records`, seed and moved), put back after. `reps`
+    /// `coupling::world::emit_test_records`, seed and how), put back after. `reps`
     /// launches from the same impulse list, each timed by events. Returns the times, the
     /// last launch's records sorted by key, and the status word; the impulse list's
     /// count is put back.
@@ -156,7 +156,7 @@ impl CudaWorld {
         &mut self,
         steps: u32,
         walk: u32,
-        test: Option<(u64, bool)>,
+        test: Option<(u64, u32)>,
         reps: u32,
     ) -> Result<(Vec<f64>, Vec<[u32; 8]>, u32), ExecError> {
         use engine_schema::{IMPULSE_BASE, IMPULSE_CAP, IMPULSE_COUNT};
@@ -168,13 +168,13 @@ impl CudaWorld {
         let (misc, _) = self.explicit.buffer(plan::BIND_MISC);
         let misc_at = misc + 16 * u64::from(l.misc_base);
         let kept = match test {
-            Some((seed, moved)) => {
+            Some((seed, how)) => {
                 let all = self.explicit.download_words(plan::BIND_MISC)?;
                 let a = 4 * l.misc_base as usize;
                 let words = all[a..a + 4 * l.misc_words() as usize].to_vec();
                 let mut t = words.clone();
                 for v in 0..l.vehicles {
-                    cw::emit_test_records(&l, &mut t, v, seed, moved);
+                    cw::emit_test_records(&l, &mut t, v, seed, how);
                 }
                 unsafe {
                     result::memcpy_htod_async(misc_at, bytemuck::cast_slice::<u32, u8>(&t), self.stream)

@@ -33,20 +33,20 @@ impl ExplicitVehicles {
     /// The last window's impulse records as `cpl_emit` writes them (`serial`: its
     /// reference walk on one lane, every shape against those before it), sorted by key;
     /// the impulse list left as it was. `test`: over the plan's records as
-    /// `cw::emit_test_records` gives them (seed, moved), put back after.
-    fn emit_records(&mut self, sim: &mut engine_webgpu::WgpuSim, steps: u32, ingest: Ingest, serial: bool, test: Option<(u64, bool)>) -> Vec<[u32; 8]> {
+    /// `cw::emit_test_records` gives them (seed, how), put back after.
+    fn emit_records(&mut self, sim: &mut engine_webgpu::WgpuSim, steps: u32, ingest: Ingest, serial: bool, test: Option<(u64, u32)>) -> Vec<[u32; 8]> {
         use engine_schema::{IMPULSE_BASE, IMPULSE_COUNT};
         let read = |sim: &engine_webgpu::WgpuSim, at: u32, words: u32| {
             engine_webgpu::explicit_coupling::read_words(sim.device(), sim.queue(), sim.scratch_buffer(), u64::from(at) * 4, u64::from(words) * 4)
         };
         let l = self.layout;
         let misc_at = u64::from(l.misc_base) * 16;
-        let kept = test.map(|(seed, moved)| {
+        let kept = test.map(|(seed, how)| {
             let misc = self.gpu.misc_buffer();
             let words = engine_webgpu::explicit_coupling::read_words(sim.device(), sim.queue(), misc, misc_at, u64::from(l.misc_words()) * 16);
             let mut t = words.clone();
             for v in 0..l.vehicles {
-                cw::emit_test_records(&l, &mut t, v, seed, moved);
+                cw::emit_test_records(&l, &mut t, v, seed, how);
             }
             sim.queue().write_buffer(misc, misc_at, bytemuck::cast_slice(&t));
             words
@@ -93,10 +93,10 @@ impl World {
 
     /// The last window's impulse records from `cpl_emit` (a lane a proxy body, or
     /// `serial` its reference walk on one lane), sorted by key, the World's impulse list
-    /// left as it was. `test`: over the plan's records with test impulses (seed, moved;
+    /// left as it was. `test`: over the plan's records with test impulses (seed, how;
     /// `engine_exec`'s `coupling::world::emit_test_records`), the records put back after.
     #[doc(hidden)]
-    pub fn explicit_emit_records(&mut self, serial: bool, test: Option<(u64, bool)>) -> Vec<[u32; 8]> {
+    pub fn explicit_emit_records(&mut self, serial: bool, test: Option<(u64, u32)>) -> Vec<[u32; 8]> {
         let steps = self.explicit_window_steps();
         let Some(mut x) = self.explicit.take() else {
             return Vec::new();

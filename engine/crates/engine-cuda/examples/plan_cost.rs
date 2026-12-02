@@ -25,7 +25,8 @@
 //!   (every shape against those before it, every sum over every shape: the emit before
 //!   it took each proxy body's shape range) and as the emit (a lane a proxy body);
 //!   `moved old` / `moved new`: the same as after a split (a proxy body's shapes on
-//!   several bodies, interleaved; some shape ranges 0); `recs` the records of each.
+//!   several bodies, interleaved); `no range`: also every fourth body's shape range 0
+//!   (as a host writes it, every shape: the GPU plan never does); `recs` the records of each.
 //!
 //! Every run's records are compared with the scan's, word for word (the plan's output
 //! does not depend on the candidates' order or copies), and `hash` is the records' and
@@ -37,6 +38,7 @@
 //! boxes,bricks,compound,mixed`.
 
 use engine_cuda::{CouplingDef, CudaSim, CudaWorld};
+use engine_exec::explicit_plan::coupling::world as cw;
 use engine_exec::explicit_plan::CouplingCapacity;
 use engine_schema::convex::{ConvexHull, HullArena};
 use engine_schema::{AvbdParams, BodyState, Collider, ShapeType, WorldCapacity};
@@ -229,8 +231,8 @@ fn main() -> anyhow::Result<()> {
     for scene in scenes.split(',') {
         println!("scene {scene}");
         println!(
-            "{:>6} {:>7} {:>7} {:>7} | {:>15} | {:>15} | {:>15} | {:>17} | {:>15} | {:>15} | {:>15} | {:>15} | {:>11} | hash             | emit hash",
-            "K", "shapes", "bodies", "planes", "scan", "query", "query x2", "serial", "emit old", "emit new", "moved old", "moved new", "recs"
+            "{:>6} {:>7} {:>7} {:>7} | {:>15} | {:>15} | {:>15} | {:>17} | {:>15} | {:>15} | {:>15} | {:>15} | {:>15} | {:>15} | {:>17} | hash             | emit hash",
+            "K", "shapes", "bodies", "planes", "scan", "query", "query x2", "serial", "emit old", "emit new", "moved old", "moved new", "no range old", "no range new", "recs"
         );
         for &k in &ks {
             let mut w = world(&car, scene, k)?;
@@ -277,18 +279,18 @@ fn main() -> anyhow::Result<()> {
             let mut emit = Vec::new();
             let mut emitted = Vec::new();
             let mut counts = Vec::new();
-            for moved in [false, true] {
-                let t = Some((0x5EED + u64::from(k), moved));
+            for how in [0, cw::EMIT_TEST_MOVED, cw::EMIT_TEST_MOVED | cw::EMIT_TEST_NO_RANGES] {
+                let t = Some((0x5EED + u64::from(k), how));
                 let (told, old, s_old) = w.debug_emit_records(34, 2, t, reps)?;
                 let (tnew, new, s_new) = w.debug_emit_records(34, 0, t, reps)?;
                 let (_, one_lane, s_one) = w.debug_emit_records(34, 1, t, 1)?;
                 anyhow::ensure!(
                     s_old == 0 && s_new == 0 && s_one == 0,
-                    "{scene} K {k} moved {moved}: emit status {s_old:#x} {s_new:#x} {s_one:#x}"
+                    "{scene} K {k} how {how}: emit status {s_old:#x} {s_new:#x} {s_one:#x}"
                 );
                 anyhow::ensure!(
                     old == one_lane,
-                    "{scene} K {k} moved {moved}: the walk's records on every lane are not one lane's"
+                    "{scene} K {k} how {how}: the walk's records on every lane are not one lane's"
                 );
                 if new != one_lane {
                     let diff = new.len().max(one_lane.len());
@@ -299,7 +301,7 @@ fn main() -> anyhow::Result<()> {
                         }
                     }
                     anyhow::bail!(
-                        "{scene} K {k} moved {moved}: the emit's records ({}) are not the walk's ({})",
+                        "{scene} K {k} how {how}: the emit's records ({}) are not the walk's ({})",
                         new.len(),
                         one_lane.len()
                     );
@@ -371,7 +373,7 @@ fn main() -> anyhow::Result<()> {
                 format!("{m:>7.1} / {b:>6.1}")
             };
             println!(
-                "{k:>6} {shapes:>7} {bodies:>7} {planes:>7} | {} | {} | {} | {:>17} | {} | {} | {} | {} | {:>5} {:>5} | {hash:016x} | {emit_hash:016x}",
+                "{k:>6} {shapes:>7} {bodies:>7} {planes:>7} | {} | {} | {} | {:>17} | {} | {} | {} | {} | {} | {} | {:>5} {:>5} {:>5} | {hash:016x} | {emit_hash:016x}",
                 f(&ts),
                 f(&tq),
                 f(&tq2),
@@ -380,8 +382,11 @@ fn main() -> anyhow::Result<()> {
                 f(&emit[1]),
                 f(&emit[2]),
                 f(&emit[3]),
+                f(&emit[4]),
+                f(&emit[5]),
                 counts[0],
-                counts[1]
+                counts[1],
+                counts[2]
             );
         }
     }

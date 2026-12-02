@@ -5,7 +5,8 @@
 //! Every record must agree word for word, and no status bit may be set, in three scenes (a body a
 //! box; convex bodies of three hulls each; box colliders added to earlier bodies, so the
 //! bodies are out of collider order) and at shape counts on both sides of the plan's
-//! walk-or-sort thresholds (16 candidates, 128 shapes).
+//! walk-or-sort thresholds (16 candidates, 128 shapes). And `cpl_emit` against its
+//! reference walk on the same plans (`cuda_emit_is_its_reference_walk`).
 //!
 //! GPU tests run when `ENGINE_CUDA_DEVICE=1` (an NVIDIA host with nvcc at build time).
 
@@ -211,6 +212,7 @@ fn cuda_emit_is_its_reference_walk() {
     if !gpu() {
         return;
     }
+    use engine_exec::explicit_plan::coupling::world::{EMIT_TEST_MOVED, EMIT_TEST_NO_RANGES};
     let car = sedan();
     let mut moved_pairs = 0;
     for scene in ["boxes", "bricks", "compound", "mixed"] {
@@ -218,18 +220,18 @@ fn cuda_emit_is_its_reference_walk() {
             let mut w = world(&car, scene, k);
             let (_, scan, _) = w.debug_plan(34, None, false, 1).unwrap();
             assert!(scan[1] > 0, "{scene} K {k}: no shape in the vehicle's box");
-            for moved in [false, true] {
-                let t = Some((0xE417 + u64::from(k), moved));
+            for how in [0, EMIT_TEST_MOVED, EMIT_TEST_MOVED | EMIT_TEST_NO_RANGES] {
+                let t = Some((0xE417 + u64::from(k), how));
                 let (_, one, s1) = w.debug_emit_records(34, 1, t, 1).unwrap();
                 let (_, lanes, s2) = w.debug_emit_records(34, 2, t, 1).unwrap();
                 let (_, new, s0) = w.debug_emit_records(34, 0, t, 1).unwrap();
-                assert_eq!((s0, s1, s2), (0, 0, 0), "{scene} K {k} moved {moved}: status");
-                assert_eq!(lanes, one, "{scene} K {k} moved {moved}: the walk on every lane");
-                assert_eq!(new, one, "{scene} K {k} moved {moved}: the emit is not the walk");
+                assert_eq!((s0, s1, s2), (0, 0, 0), "{scene} K {k} how {how}: status");
+                assert_eq!(lanes, one, "{scene} K {k} how {how}: the walk on every lane");
+                assert_eq!(new, one, "{scene} K {k} how {how}: the emit is not the walk");
                 if scene != "boxes" {
-                    assert!(!one.is_empty(), "{scene} K {k} moved {moved}: no record");
+                    assert!(!one.is_empty(), "{scene} K {k} how {how}: no record");
                 }
-                if moved {
+                if how != 0 {
                     moved_pairs += one.len();
                 }
             }
