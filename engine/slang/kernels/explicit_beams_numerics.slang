@@ -652,21 +652,33 @@ float3 beamSum(float3 f, uint4 info, uint beamOff, uint groupOff, uint groupCoun
     // master broke in that step: without one no beam drops its force.
     if (groupCount == 0u || gGroups[groupSlot(parity, groupOff, 0u)].load() == NO_GROUP)
     {
-        uint k = 0u;
-        for (uint kGuard = 0u; k + 4u <= info.z; k += 4u)
+        // Eight entries' loads a pass, all issued before the first add (an index past the
+        // node's last entry reads the last entry again, and its add is not taken), then the
+        // adds in entry order: the same additions in the same order as one at a time, with
+        // a round trip to memory every eight entries instead of every four and one for
+        // each entry of the tail.
+        uint n = info.z;
+        uint last = base + max(n, 1u) - 1u;
+        for (uint k = 0u, kGuard = 0u; k < n; k += 8u)
         {
             EB_PASS(2, kGuard);
-            float3 a = gBeams[base + k].xyz;
-            float3 b = gBeams[base + k + 1u].xyz;
-            float3 c = gBeams[base + k + 2u].xyz;
-            float3 d = gBeams[base + k + 3u].xyz;
-            f = sadd3(f, a);
-            f = sadd3(f, b);
-            f = sadd3(f, c);
-            f = sadd3(f, d);
+            float3 e0 = gBeams[min(base + k, last)].xyz;
+            float3 e1 = gBeams[min(base + k + 1u, last)].xyz;
+            float3 e2 = gBeams[min(base + k + 2u, last)].xyz;
+            float3 e3 = gBeams[min(base + k + 3u, last)].xyz;
+            float3 e4 = gBeams[min(base + k + 4u, last)].xyz;
+            float3 e5 = gBeams[min(base + k + 5u, last)].xyz;
+            float3 e6 = gBeams[min(base + k + 6u, last)].xyz;
+            float3 e7 = gBeams[min(base + k + 7u, last)].xyz;
+            f = sadd3(f, e0);
+            f = select(k + 1u < n, sadd3(f, e1), f);
+            f = select(k + 2u < n, sadd3(f, e2), f);
+            f = select(k + 3u < n, sadd3(f, e3), f);
+            f = select(k + 4u < n, sadd3(f, e4), f);
+            f = select(k + 5u < n, sadd3(f, e5), f);
+            f = select(k + 6u < n, sadd3(f, e6), f);
+            f = select(k + 7u < n, sadd3(f, e7), f);
         }
-        uint kStop = EB_END(3, k, info.z, 1u);
-        for (; k < kStop; k++) f = sadd3(f, gBeams[base + k].xyz);
         return f;
     }
     for (uint k = 0u, kStop = EB_END(4, k, info.z, 1u); k < kStop; k++)
