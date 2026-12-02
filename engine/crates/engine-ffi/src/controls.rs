@@ -282,9 +282,9 @@ pub unsafe extern "C" fn rbShape_SetFilter(
         let w = world_mut(world)?;
         let id = ShapeId::from_bits(shape);
         let mut f = w.world.shape_filter(id)?;
-        f.categories = category_bits;
-        f.mask = mask_bits;
-        f.group = group_index;
+        f.category_bits = category_bits;
+        f.mask_bits = mask_bits;
+        f.group_index = group_index;
         w.world.shape_set_filter(id, f)
     })
 }
@@ -889,8 +889,8 @@ pub unsafe extern "C" fn rbWorld_OverlapAABB(
         let w = world_mut(world)?;
         let (lo, hi) = w.coords.box_in(min.a(), max.a());
         let filter = QueryFilter {
-            categories: category_bits,
-            mask: mask_bits,
+            category_bits: category_bits,
+            mask_bits: mask_bits,
         };
         let id = w.world.overlap_aabb(lo, hi, filter)?;
         write(out_query, id.0)
@@ -921,7 +921,7 @@ pub extern "C" fn rbDefaultExplosionDef(coordinates: RbCoordinates) -> RbExplosi
         radius: c.length_out(d.radius),
         falloff: c.length_out(d.falloff),
         impulse_per_area: c.impulse_per_area_out(d.impulse_per_area),
-        mask_bits: d.mask,
+        mask_bits: d.mask_bits,
     }
 }
 
@@ -941,7 +941,7 @@ pub unsafe extern "C" fn rbWorld_Explode(
             radius: c.length_in(d.radius),
             falloff: c.length_in(d.falloff),
             impulse_per_area: c.impulse_per_area_in(d.impulse_per_area),
-            mask: d.mask_bits,
+            mask_bits: d.mask_bits,
         })
     })
 }

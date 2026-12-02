@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/engine-api-gen",
     "crates/engine-kernel-manifest",
     "crates/engine-softbody-authoring",
     "crates/engine-softbody-lab",

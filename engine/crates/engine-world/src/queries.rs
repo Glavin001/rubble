@@ -6,25 +6,38 @@ use engine_schema::{EXPLODE_CAP, QUERY_BASE, QUERY_CAP, QUERY_RESULT_BASE, QUERY
 use std::collections::BTreeMap;
 
 /// Which shapes a query sees (Box3D `b3QueryFilter`): a shape is reported
-/// when its categories meet `mask` and its own mask meets `categories`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// when its categories meet `mask_bits` and its own mask meets `category_bits`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct QueryFilter {
-    pub categories: u16,
-    pub mask: u16,
+    pub category_bits: u16,
+    pub mask_bits: u16,
 }
 
 impl Default for QueryFilter {
     fn default() -> Self {
         Self {
-            categories: 0xFFFF,
-            mask: 0xFFFF,
+            category_bits: 0xFFFF,
+            mask_bits: 0xFFFF,
         }
     }
 }
 
 /// A queued overlap query ([`World::overlap_aabb`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+#[serde(transparent)]
 pub struct QueryId(pub u64);
+
+impl QueryId {
+    /// The ticket as one number (as a handle's `to_bits`).
+    pub fn to_bits(self) -> u64 {
+        self.0
+    }
+
+    pub fn from_bits(bits: u64) -> Self {
+        Self(bits)
+    }
+}
 
 /// A query's shapes, in shape order, each once.
 #[derive(Clone, Debug, PartialEq)]
@@ -34,7 +47,8 @@ pub struct OverlapResult {
 }
 
 /// A radial impulse (Box3D `b3ExplosionDef`).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct ExplosionDef {
     pub position: [f32; 3],
     /// Full strength within this distance of a shape's surface (m).
@@ -44,7 +58,7 @@ pub struct ExplosionDef {
     /// Impulse per unit of a shape's cross-section (N s / m²).
     pub impulse_per_area: f32,
     /// Shapes whose categories meet these bits are pushed.
-    pub mask: u16,
+    pub mask_bits: u16,
 }
 
 impl Default for ExplosionDef {
@@ -54,7 +68,7 @@ impl Default for ExplosionDef {
             radius: 1.0,
             falloff: 0.0,
             impulse_per_area: 1.0,
-            mask: 0xFFFF,
+            mask_bits: 0xFFFF,
         }
     }
 }
@@ -101,8 +115,8 @@ impl World {
         self.queries.boxes.push((
             min,
             max,
-            u32::from(filter.categories),
-            u32::from(filter.mask),
+            u32::from(filter.category_bits),
+            u32::from(filter.mask_bits),
         ));
         self.queries.ids.push(id);
         Ok(id)
@@ -124,7 +138,7 @@ impl World {
             def.radius,
             def.falloff,
             def.impulse_per_area,
-            u32::from(def.mask),
+            u32::from(def.mask_bits),
         ));
         self.dirty = true;
         Ok(())

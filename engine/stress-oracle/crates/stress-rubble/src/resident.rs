@@ -183,7 +183,7 @@ impl ResidentEngine for RubbleEngine {
             let Some(e) = self.bodies.remove(key) else { continue };
             retired_ids.insert(*key, e.id);
             self.sim.mirror_retire(e.id);
-            let never = CollisionFilter { categories: 0x8000, mask: 0, group: 0 };
+            let never = CollisionFilter { category_bits: 0x8000, mask_bits: 0, group_index: 0 };
             for id in e.colliders.clone() {
                 never.apply(&mut self.cols[id as usize]);
                 self.owners[id as usize] = Owner::Retired;

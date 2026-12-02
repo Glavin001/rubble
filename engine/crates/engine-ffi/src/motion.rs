@@ -201,8 +201,8 @@ fn mask_out(mask: u32) -> u16 {
 
 fn filter(mask_bits: u16) -> QueryFilter {
     QueryFilter {
-        categories: 0xFFFF,
-        mask: mask_bits,
+        category_bits: 0xFFFF,
+        mask_bits: mask_bits,
     }
 }
 
@@ -375,7 +375,7 @@ pub extern "C" fn rbDefaultCastDef(coordinates: RbCoordinates) -> RbCastDef {
         shape: RbCastShape::RB_CAST_RAY,
         radius: 0.0,
         half_height: 0.0,
-        mask_bits: d.filter.mask,
+        mask_bits: d.filter.mask_bits,
         ignore_body: 0,
         internal_value: COOKIE,
     }
@@ -427,7 +427,7 @@ pub extern "C" fn rbDefaultProjectileDef(coordinates: RbCoordinates) -> RbProjec
         penetration_cost: c.force_out(d.penetration_cost),
         drag: d.drag,
         max_hits_per_step: d.max_hits_per_step,
-        mask_bits: d.filter.mask,
+        mask_bits: d.filter.mask_bits,
         ignore_body: 0,
         push_bodies: d.push_bodies,
         user_data: 0,

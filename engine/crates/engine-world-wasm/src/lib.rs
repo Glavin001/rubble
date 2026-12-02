@@ -26,6 +26,12 @@ pub use broadside_page::*;
 pub use rubble::play::stage as play;
 
 /// The large-maps city (`city.html`): `rubble::city` placed over frames.
+/// What the generated World methods cross to JavaScript with.
+mod api;
+/// The World's methods, generated from the Rust `World` (engine-api-gen).
+#[rustfmt::skip]
+#[path = "generated/world_api.rs"]
+mod world_api;
 mod city;
 mod compare;
 mod defs;
@@ -590,6 +596,11 @@ pub(crate) async fn creation_check(world: &World) -> Result<(), JsValue> {
     )))
 }
 
+// The World's data types, generated from the Rust types (engine-api-gen), in this module's
+// own declarations.
+#[wasm_bindgen(typescript_custom_section)]
+const WORLD_TYPES: &str = include_str!("../../engine-webgpu/types/rubble-world.d.ts");
+
 /// A world and the device it runs on.
 #[wasm_bindgen]
 pub struct WebWorld {
@@ -644,11 +655,6 @@ impl WebWorld {
         gpu_buffer(self.world.sim().pose_buffer())
     }
 
-    #[wasm_bindgen(js_name = stepCount)]
-    pub fn step_count(&self) -> f64 {
-        self.world.step_count() as f64
-    }
-
     /// Whether a step can be taken now without waiting on a readback.
     #[wasm_bindgen(js_name = canStep)]
     pub fn can_step(&self) -> bool {
@@ -694,71 +700,10 @@ impl WebWorld {
 
     // ---- bodies ----
 
-    /// A body (`BodyDef`); returns its handle.
-    #[wasm_bindgen(js_name = createBody)]
-    pub fn create_body(&mut self, def: JsValue) -> Result<f64, JsValue> {
-        let def = defs::body_def(def)?;
-        Ok(handle(res(self.world.create_body(&def))?.to_bits()))
-    }
-
-    #[wasm_bindgen(js_name = destroyBody)]
-    pub fn destroy_body(&mut self, body: f64) -> Result<(), JsValue> {
-        res(self.world.destroy_body(BodyId::from_bits(bits(body))))
-    }
-
-    /// A shape on `body`: `def` a `ShapeDef`, `geometry` a tagged `Geometry`
-    /// (`{ sphere: { center, radius } }`, `{ box: { half, transform } }`, ...).
-    #[wasm_bindgen(js_name = createShape)]
-    pub fn create_shape(&mut self, body: f64, def: JsValue, geometry: JsValue) -> Result<f64, JsValue> {
-        let def = defs::shape_def(def)?;
-        let geometry = defs::geometry(geometry)?;
-        let id = res(self.world.create_shape(BodyId::from_bits(bits(body)), &def, geometry))?;
-        Ok(handle(id.to_bits()))
-    }
-
     /// A body's slot: its index in [`Self::pose_buffer`] and in frames.
     #[wasm_bindgen(js_name = bodySlot)]
     pub fn body_slot(&self, body: f64) -> u32 {
         BodyId::from_bits(bits(body)).index()
-    }
-
-    #[wasm_bindgen(js_name = bodyCount)]
-    pub fn body_count(&self) -> u32 {
-        self.world.body_count() as u32
-    }
-
-    /// Enable or disable per-step `pose_pack` + `moved_buffer` CPU readbacks.
-    #[wasm_bindgen(js_name = setReadbackPoses)]
-    pub fn set_readback_poses(&mut self, on: bool) {
-        self.world.set_readback_poses(on);
-    }
-
-    /// Mass, centre (body frame) and principal inertia about it, axes aligned.
-    #[wasm_bindgen(js_name = bodySetMassData)]
-    pub fn body_set_mass_data(&mut self, body: f64, mass: f32, center: &[f32], inertia: &[f32]) -> Result<(), JsValue> {
-        let mass = MassData::principal(mass, vec3(center)?, vec3(inertia)?);
-        res(self.world.body_set_mass_data(id(body), mass))
-    }
-
-    #[wasm_bindgen(js_name = bodySetTransform)]
-    pub fn body_set_transform(&mut self, body: f64, position: &[f32], rotation: &[f32]) -> Result<(), JsValue> {
-        let t = Transform::new(vec3(position)?, vec4(rotation)?);
-        res(self.world.body_set_transform(id(body), t))
-    }
-
-    #[wasm_bindgen(js_name = bodySetVelocity)]
-    pub fn body_set_velocity(&mut self, body: f64, linear: &[f32], angular: &[f32]) -> Result<(), JsValue> {
-        res(self.world.body_set_velocity(id(body), vec3(linear)?, vec3(angular)?))
-    }
-
-    #[wasm_bindgen(js_name = bodyApplyLinearImpulse)]
-    pub fn body_apply_linear_impulse(&mut self, body: f64, impulse: &[f32], point: &[f32], wake: bool) -> Result<(), JsValue> {
-        res(self.world.body_apply_linear_impulse(id(body), vec3(impulse)?, vec3(point)?, wake))
-    }
-
-    #[wasm_bindgen(js_name = bodySetAwake)]
-    pub fn body_set_awake(&mut self, body: f64, awake: bool) -> Result<(), JsValue> {
-        res(self.world.body_set_awake(id(body), awake))
     }
 
     // ---- shapes ----
@@ -778,15 +723,13 @@ impl WebWorld {
         heights: Vec<f32>,
         transform: JsValue,
     ) -> Result<f64, JsValue> {
-        let def = defs::shape_def(def)?;
+        let def: ShapeDef = api::from_js("ShapeDef", def)?;
         let field = HeightField::new(nx, nz, dx, dz, heights).map_err(err)?;
-        let mut f = defs::Fields::new("createHeightField", serde_json::Map::new());
-        if !transform.is_undefined() && !transform.is_null() {
-            let mut m = serde_json::Map::new();
-            m.insert("t".into(), serde_wasm_bindgen::from_value(transform).map_err(err)?);
-            f = defs::Fields::new("createHeightField", m);
-        }
-        let t = defs::transform(&mut f, "t")?;
+        let t: Transform = if transform.is_undefined() || transform.is_null() {
+            Transform::default()
+        } else {
+            api::from_js("transform", transform)?
+        };
         let s = res(self.world.create_height_field_shape(id(body), &def, &field, t))?;
         Ok(handle(s.to_bits()))
     }
@@ -805,12 +748,6 @@ impl WebWorld {
             Geometry::HeightField { field, .. } => Ok(field.surface(x, z).map_or(f32::NAN, |(h, _)| h)),
             _ => Err(err("not a heightfield")),
         }
-    }
-
-    /// The shape's index in [`Self::collider_buffer`].
-    #[wasm_bindgen(js_name = shapeCollider)]
-    pub fn shape_collider(&self, shape: f64) -> Result<u32, JsValue> {
-        res(self.world.shape_collider(ShapeId::from_bits(bits(shape))))
     }
 
     /// The arena base of a hull or heightfield shape's records in
@@ -874,13 +811,6 @@ impl WebWorld {
     #[wasm_bindgen(js_name = hullArenaBuffer)]
     pub fn hull_arena_buffer(&self) -> JsValue {
         gpu_buffer(self.world.sim().hull_arena_buffer())
-    }
-
-    /// Changes whenever a collider is added, removed or rewritten
-    /// (`World::render_version`): rebuild draw groups when it does.
-    #[wasm_bindgen(js_name = renderVersion)]
-    pub fn render_version(&self) -> f64 {
-        self.world.render_version() as f64
     }
 
     /// What to draw (`World::render_manifest`): `{ version, groups, planes, skipped }`.

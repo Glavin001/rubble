@@ -66,6 +66,13 @@ impl WebFrame {
         out
     }
 
+    /// The results of every ray batch (`castRays`) traced by the steps folded in: one
+    /// entry per batch, its `hits` in the order the rays were queued (`null`: no hit).
+    #[wasm_bindgen(js_name = rayResults, unchecked_return_type = "RayBatchResult[]")]
+    pub fn ray_results(&self) -> Result<JsValue, JsValue> {
+        crate::api::to_js(&self.frame.ray_results)
+    }
+
     /// Bodies destroyed for leaving the world (`WorldDef.killBelow` /
     /// `killBounds`), 5 floats each: slot, generation, position xyz. Their
     /// handles are stale; a renderer hides their slot.

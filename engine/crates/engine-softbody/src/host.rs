@@ -533,7 +533,7 @@ impl SoftHost {
             for ci in cols_before..backend.collider_count() {
                 let mut c = backend.host_collider(ci);
                 engine_schema::convex::CollisionFilter {
-                    group,
+                    group_index: group,
                     ..Default::default()
                 }
                 .apply(&mut c);
@@ -657,7 +657,7 @@ impl SoftHost {
                     };
                     // No contact with its own vehicle's nodes, core or parts: the joints hold it.
                     engine_schema::convex::CollisionFilter {
-                        group,
+                        group_index: group,
                         ..Default::default()
                     }
                     .apply(&mut col);

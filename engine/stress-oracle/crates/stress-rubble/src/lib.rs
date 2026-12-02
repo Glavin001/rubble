@@ -851,7 +851,7 @@ impl RubbleEngine {
         self.sim.write_bodies(e.id, &[s]);
         self.bodies_changed();
         // A category no collider's mask includes, and a mask that admits none.
-        let never = CollisionFilter { categories: 0x8000, mask: 0, group: 0 };
+        let never = CollisionFilter { category_bits: 0x8000, mask_bits: 0, group_index: 0 };
         // The body's colliders are contiguous: retired in one upload.
         for id in e.colliders.clone() {
             never.apply(&mut self.cols[id as usize]);

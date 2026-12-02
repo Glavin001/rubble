@@ -57,6 +57,8 @@ mod pose_order;
 mod frame_extras;
 use frame_extras::extras;
 mod readback;
+mod reads;
+pub use reads::{BodyStateRead, RayInput, RayResult, ShapeMesh};
 mod render_manifest;
 mod rig;
 /// Scene packs with driven vehicles as one world (the destruction page's and the lab's host).
@@ -292,43 +294,6 @@ impl Default for WorldDef {
     }
 }
 
-/// A body's state read straight from the GPU ([`World::read_body_state`]).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct BodyStateRead {
-    pub transform: Transform,
-    pub linear_velocity: [f32; 3],
-    pub angular_velocity: [f32; 3],
-    pub awake: bool,
-}
-
-/// A shape's triangle mesh in its body's frame ([`World::shape_mesh`]).
-#[derive(Clone, Debug, PartialEq)]
-pub struct ShapeMesh {
-    pub vertices: Vec<[f32; 3]>,
-    /// Counter-clockwise seen from outside.
-    pub triangles: Vec<[u32; 3]>,
-}
-
-/// A ray hit ([`World::cast_ray_blocking`]).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct RayResult {
-    /// Null for a vehicle's or soft body's own colliders.
-    pub shape: ShapeId,
-    pub body: BodyId,
-    pub point: [f32; 3],
-    pub normal: [f32; 3],
-    pub distance: f32,
-}
-
-/// A ray for [`World::cast_ray_blocking`]: it runs the full length of
-/// `translation`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct RayInput {
-    pub origin: [f32; 3],
-    pub translation: [f32; 3],
-    pub ignore_body: Option<BodyId>,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Owner {
     User,
@@ -497,9 +462,9 @@ fn retired_collider(body: u32) -> Collider {
         params: [1e-3, 0.0, 0.0, 1e-3],
     };
     Filter {
-        categories: 0,
-        mask: 1,
-        group: 0,
+        category_bits: 0,
+        mask_bits: 1,
+        group_index: 0,
     }
     .apply(&mut c);
     c

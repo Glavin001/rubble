@@ -2322,7 +2322,7 @@ impl Lab {
             },
             density: 2400.0,
             filter: CollisionFilter {
-                categories: FIXTURE_CATEGORY,
+                category_bits: FIXTURE_CATEGORY,
                 ..CollisionFilter::default()
             },
             ..ShapeDef::default()
