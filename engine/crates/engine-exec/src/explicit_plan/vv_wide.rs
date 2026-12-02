@@ -204,6 +204,44 @@ pub fn vv_wide_default(host: bool) -> bool {
     super::schedule::host_setting::vv_wide().unwrap_or(host)
 }
 
+/// Whether a wide frame keeps the groups' front as fleet-wide dispatches
+/// (`RUBBLE_VV_WIDE_FLEET=1`, an opt-out for A/Bs and bisecting); by default it does not.
+///
+/// A wide frame is taken only after the host read a plan without a group of two or more,
+/// so its groups' dispatches serve the rare frame whose own plan makes one after all: in
+/// a frame without one every one of them is sized to nothing. The fleet-wide front is
+/// nine of them a step (the scans, three plans, three tests, the throttles, then the
+/// levels), each a launch the host and driver pay for empty (leaving all nine out of an
+/// 8-car frame, M3 Max under load: 0.84 ms of 10.9 ms, about 2.7 µs a launch). Without it
+/// a wide frame takes the front in the groups' own workgroups (the tests still split):
+/// six fewer launches a step, as a
+/// browser host's frames before the fleet-wide modules compile. The same pairs, tests and
+/// hits either way (explicit_beams_fleet.slang's head): the same results bit for bit
+/// (tests/explicit_vv_wide_gpu.rs, cars closing into a group).
+/// [`set_front_kept`] wins over the variable.
+pub fn front_kept() -> bool {
+    match FRONT_KEPT.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => std::env::var("RUBBLE_VV_WIDE_FLEET").as_deref() == Ok("1"),
+        v => v == 2,
+    }
+}
+
+static FRONT_KEPT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// [`front_kept`] for this process (an A/B's halves, `explicit_replay`'s `vvwidefleet`);
+/// `None` the variable's value again.
+pub fn set_front_kept(kept: Option<bool>) {
+    FRONT_KEPT.store(kept.map_or(0, |k| 1 + u8::from(k)), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether module `name` is one of the fleet-wide front's ([`super::schedule::fleet_flags`]'
+/// `front`), for the fleet's variant.
+pub(super) fn fleet_front_module(name: &str, sw: &Switches) -> bool {
+    ["fleetfront", "fleetplan", "fleetpost", "fleetlevels"]
+        .iter()
+        .any(|w| super::split_module_name(w, sw.aero, sw.lanes) == name)
+}
+
 /// The modules this schedule launches beside the split group path's own.
 fn modules(sw: &Switches, vv: bool, surface: bool) -> Vec<String> {
     let mut out: Vec<String> = [VV_GATE.0, VV_WIDE_NODES.0, VV_WIDE_CLOSE.0, wide_list_module_name(sw.lanes)].map(String::from).to_vec();
@@ -234,6 +272,62 @@ pub(super) fn on(planner: &FramePlanner, sw: &Switches, steps: u32, vv: bool) ->
         && !sw.wheels_bodies
         && steps >= 2
         && modules(sw, vv, planner.has_surface()).iter().all(|m| (sw.ready)(m))
+}
+
+/// The first condition of [`on`] that fails (`None`: the frame runs this schedule), by
+/// name: a diagnostic (`RUBBLE_VV_WIDE_WHY=1` prints it from [`super::schedule::frame`]
+/// whenever it changes). On the lab's 8-car mountain (surface off) it is "no plan without
+/// a group seen (seen Some(1))" for the whole run: the plan makes one group of all eight
+/// cars from the start, their frame bounds (each car's box, its travel over the plan and
+/// the 1 m margin) overlapping while the nearest cars are 7 to 40 cm apart
+/// (vehicle-perf-first-principles.md §8.66).
+pub fn blocker(planner: &FramePlanner, sw: &Switches, steps: u32, vv: bool) -> Option<String> {
+    let checks: [(bool, &str); 14] = [
+        (planner.vv_wide, "set_vv_wide off"),
+        (planner.contact_active(), "vehicle contact not active"),
+        (planner.wide_ok(), "wide passes not possible (wide_ok)"),
+        (planner.wide_on, "wide passes not chosen (set_wide)"),
+        (!planner.sleep_on(), "vehicle sleep on"),
+        (!planner.aero, "slide nodes (aero)"),
+        (planner.vv_seen == Some(0), "no plan without a group seen"),
+        (sw.wide_allowed, "wide not allowed"),
+        (sw.wide_list, "wide list off"),
+        (sw.group_split_tests, "group split tests off"),
+        (sw.current, "not the current kernels"),
+        (!sw.debug, "debug pipeline"),
+        (!sw.wheels_bodies, "wheels see bodies"),
+        (steps >= 2, "fewer than 2 steps"),
+    ];
+    if let Some((_, why)) = checks.iter().find(|(ok, _)| !ok) {
+        return Some(if *why == "no plan without a group seen" { format!("{why} (seen {:?})", planner.vv_seen) } else { why.to_string() });
+    }
+    let missing: Vec<String> = modules(sw, vv, planner.has_surface()).into_iter().filter(|m| !(sw.ready)(m)).collect();
+    (!missing.is_empty()).then(|| format!("modules not ready: {}", missing.join(", ")))
+}
+
+/// Whether a frame (`group`: on the split group path) runs this schedule ([`on`]), with
+/// `RUBBLE_VV_WIDE_WHY=1`'s print.
+pub(super) fn taken(planner: &FramePlanner, sw: &Switches, steps: u32, vv: bool, group: bool) -> bool {
+    why_print(planner, sw, steps, vv, group);
+    group && on(planner, sw, steps, vv)
+}
+
+/// `RUBBLE_VV_WIDE_WHY=1`: [`blocker`] printed whenever it changes (`group`: the frame is
+/// on the split group path; off it, "not the split group path").
+fn why_print(planner: &FramePlanner, sw: &Switches, steps: u32, vv: bool, group: bool) {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static LAST: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+    static FRAMES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    if !*ON.get_or_init(|| std::env::var("RUBBLE_VV_WIDE_WHY").as_deref() == Ok("1")) {
+        return;
+    }
+    let frame = FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let why = if group { blocker(planner, sw, steps, vv).unwrap_or_else(|| "taken".into()) } else { "not the split group path".into() };
+    let mut last = LAST.lock().unwrap();
+    if last.as_deref() != Some(why.as_str()) {
+        eprintln!("vv_wide why: {why} (from planned frame {frame}; vehicles {}, steps {steps}, self split vv {vv})", planner.vehicles());
+        *last = Some(why);
+    }
 }
 
 /// The perf flags `flags` of a step's parameter copy on the split group path. Today's
@@ -475,6 +569,35 @@ mod tests {
         }
     }
 
+    /// The diagnostic names a blocker exactly when the schedule is not taken, and names
+    /// the one that holds the frame back.
+    #[test]
+    fn the_blocker_is_what_keeps_the_wide_frame_out() {
+        let up = ExplicitUpload::new(&cars(3, false), None);
+        let ready = |_: &str| true;
+        let late = |m: &str| m != VV_GATE.0;
+        let mut planner = FramePlanner::new(&up.layout);
+        planner.set_wide(true);
+        let sw = switches(&ready, 3, up.layout.lanes);
+        let check = |planner: &FramePlanner, sw: &Switches, want: Option<&str>| {
+            let b = blocker(planner, sw, 4, true);
+            assert_eq!(b.is_none(), on(planner, sw, 4, true));
+            match want {
+                None => assert!(b.is_none(), "{b:?}"),
+                Some(w) => assert!(b.as_deref().is_some_and(|b| b.starts_with(w)), "{b:?}, want {w}"),
+            }
+        };
+        check(&planner, &sw, Some("set_vv_wide off"));
+        planner.set_vv_wide(true);
+        check(&planner, &sw, Some("no plan without a group seen (seen None)"));
+        planner.set_vv_wide_seen(Some(1));
+        check(&planner, &sw, Some("no plan without a group seen (seen Some(1))"));
+        planner.set_vv_wide_seen(Some(0));
+        check(&planner, &sw, None);
+        check(&planner, &Switches { wide_list: false, ..switches(&ready, 3, up.layout.lanes) }, Some("wide list off"));
+        check(&planner, &switches(&late, 3, up.layout.lanes), Some("modules not ready: explicit_vv_gate"));
+    }
+
     /// The host's read of the plan's groups of two or more: word 15 less one; a plan
     /// before that word (0 there) by its group count, word 3.
     #[test]
@@ -568,6 +691,54 @@ mod tests {
         // Until its modules are compiled: today's frame.
         let late = |m: &str| m != VV_GATE.0;
         assert!(!frame(&mut planner, &switches(&late, 3, up.layout.lanes), steps).kind.vv_wide);
+    }
+
+    /// The repo sedans (vehicle contact's triangles and grid, so today's frame takes the
+    /// fleet-wide front): a wide frame leaves the front's launches out and keeps the
+    /// groups' front in their own workgroups, its tests split, every launch gated;
+    /// today's frame keeps the fleet-wide front.
+    #[test]
+    fn a_wide_frame_takes_the_groups_front_in_their_workgroups() {
+        use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitBeamsSettings};
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/explicit-beams-acceptance/vehicles/rubble_sedan_ror.truck")).expect("sedan");
+        let cars: Vec<ExplicitBeams> = (0..3)
+            .map(|k| {
+                let mut v = ExplicitBeams::from_truck(&text, glam::Vec3::new(8.0 * k as f32, 0.5, 0.0), glam::Vec3::ZERO, ExplicitBeamsSettings::default()).unwrap();
+                v.two_body_contact = true;
+                // (Self-collision on: every node a candidate, the grid that the
+                // fleet-wide front needs.)
+                v.candidates = (0..v.nodes.len() as u32).collect();
+                v.grid_cell = v.default_grid_cell();
+                v
+            })
+            .collect();
+        let up = ExplicitUpload::new(&cars, None);
+        let ready = |_: &str| true;
+        let sw = switches(&ready, 3, up.layout.lanes);
+        let steps = 4;
+        let mut planner = FramePlanner::new(&up.layout);
+        planner.set_perf_flags(super::super::perf_flags_default());
+        planner.set_wide(true);
+        planner.set_vv_wide(true);
+        planner.set_vv_wide_seen(Some(1));
+        let fleet = |f: &super::super::schedule::Frame| f.ops().filter(|o| matches!(o, Op::Group(GroupOp::Fleet { .. }))).count();
+        let today = frame(&mut planner, &sw, steps);
+        assert!(!today.kind.vv_wide && fleet(&today) > 0, "today's frame without the fleet-wide front");
+        planner.set_vv_wide_seen(Some(0));
+        let on = frame(&mut planner, &sw, steps);
+        assert!(on.kind.vv_wide);
+        if front_kept() {
+            return;
+        }
+        assert_eq!(fleet(&on), 0);
+        let groups: Vec<GroupOp> = on.ops().filter_map(|o| if let Op::Group(g @ GroupOp::Group { .. }) = o { Some(*g) } else { None }).collect();
+        // (The frame start, then per step the front, the two tests' dispatches and the levels.)
+        assert_eq!(groups.len(), 1 + 4 * steps as usize, "{groups:?}");
+        for o in on.ops() {
+            if let (Op::Group(GroupOp::Group { args, .. }), Some(l)) = (o, split_launch(o, false, up.layout.lanes, &on.kind)) {
+                assert_eq!(l.grid, Grid::Indirect(ArgBuf::Wide, gated_slot(*args).offset()), "{o:?}");
+            }
+        }
     }
 
     /// Cars with surface contact, its pass in the kernels with vehicle contact (the wgpu

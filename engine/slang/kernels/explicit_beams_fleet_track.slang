@@ -95,10 +95,45 @@ bool fhOn()
     uint k = PERF_FLEET_KEEP | PERF_KEEP_TRACK_REST;
     return all(bool3((gP.beamOrderPad0 & FH_PAD) != 0u, (gP.perfFlags & k) == k, gP.vvTriPairs != 0u));
 }
+// Giant triangles listed (explicit_plan::PERF2_FLEET_GIANT_LIST, bit 18 of the word after beamOrder):
+// a live triangle up to FH_GIANT_LIST_M across is walked by a build (fkWalk's every-candidate walk,
+// fhCand: each pair kept within its box grown by the base and the margin, as any triangle past the
+// grid's cells), and its owner is not marked; past it, or once a build has ended past a room (the
+// hoist's streak, fhCheckAt(3), until a build keeps its lists), FH_GIANT_M as before. A dead
+// triangle (a kill beam broken: triangleDead, which only a full state upload undoes, and that
+// uploads the lists too) neither marks its owner nor lists a pair: it tests nothing (triangleKill).
+// The build's cost stays bounded: the walk is the same loop as any triangle over the grid's cells
+// (its candidates over its parts, EB_END-capped), the pairs kept are capped by the owner's share
+// of the room (past it the build is void, FK_OVER, and the streak sends giants back to the mark).
+// A choice of path alone: the same pairs tested by the same tests.
+static const uint FH_GIANT_LIST = 0x00040000u;
+static const float FH_GIANT_LIST_M = 64.0;
+bool fhGiantList();
+// Giant triangles listed at any length (explicit_plan::PERF2_FLEET_GIANT_ANY, bit 19 of the word after
+// beamOrder; with FH_GIANT_LIST): no FH_GIANT_LIST_M. The walk lists every pair inside a giant's grown box,
+// as any triangle's (the throttle's had-candidate mark needs all of them), so the owner's share of the
+// room alone bounds the build; past it the build is void (FK_OVER, exact) and the hoist's streak sends
+// giants back to the FH_GIANT_M mark, its retries spaced out as the void builds repeat (fhGiantRetry).
+static const uint FH_GIANT_ANY = 0x00080000u;
+static const float FH_GIANT_ANY_M = 3.0e38;
+bool fhGiantAny() { return (gP.beamOrderPad0 & FH_GIANT_ANY) != 0u; }
+// The cost of listing giants (a choice of path alone). With FH_GIANT_ANY a triangle past FH_GIANT_LIST_M
+// (which the switch off marks) is listed; when a build's such triangles keep more than FH_GIANT_PAIRS pairs
+// between them, the list costs more than today's front (a 360 m triangle across a 20-car pile,
+// mountain20_late: a build every third pass, +17 %), so the passes after it take today's front (the hoist's
+// backoff, fhCheckAt(1)) for FK_BACKOFF << g passes, g the costly builds in a row (to FH_GIANT_TRIES), and
+// the next build lists them again; one within FH_GIANT_PAIRS sets g back to 0. Triangles up to
+// FH_GIANT_LIST_M go as with the switch off. fkAccCtl(4) (the hoist region's first word, otherwise unused):
+// g in bits 0-3, the build's pairs of those triangles above bit 4 (fkWalk, fhKept: a walk thread's).
+static const int FH_GIANT_PAIRS = 8192;
+static const int FH_GIANT_TRIES = 5;
+static uint fhKept;
+uint fhGiantCostAt() { return fkAccCtl(4u); }
+bool fhTriDead(uint gt) { return (gMisc[gP.vehicles + gt].z & TRI_BREAKABLE) != 0u && triangleDead(gt); }
 // Triangle gt of vehicle v in its throttle step (the elements' dispatch, every pass): more than
 // FH_GIANT_M across (torn and dragged across the scene), its vehicle marked for this pass, which the
 // next first plan reads (fhDecide): a stale group with it takes today's front without a build, as
-// a build would end past its room (fkWalk). A choice of path alone.
+// a build would end past its room (fkWalk). A choice of path alone. (With FH_GIANT_LIST: above.)
 void fhGiant(uint v, uint gt)
 {
     uint4 tn = gStatic[gP.triBase + gt];
@@ -106,7 +141,14 @@ void fhGiant(uint v, uint gt)
     float3 p1 = gNodes[tn.y * 3u].xyz;
     float3 p2 = gNodes[tn.z * 3u].xyz;
     float3 ext = max(max(p0, p1), p2) - min(min(p0, p1), p2);
-    if (!all(ext <= float3(FH_GIANT_M, FH_GIANT_M, FH_GIANT_M))) gAcc[fkAcc(v, FH_GIANT)].store(int(FH_TAG | gNext[fkCtl(FK_PASS)]));
+    float most = FH_GIANT_M;
+    if (fhGiantList())
+    {
+        // (FH_GIANT_ANY: no mark at any length. One expression: this module is at its inline budget.)
+        if (any(bool2(fhTriDead(gt), (gP.beamOrderPad0 & FH_GIANT_ANY) != 0u))) return;
+        most = FH_GIANT_LIST_M - 0.1;
+    }
+    if (!all(ext <= float3(most, most, most))) gAcc[fkAcc(v, FH_GIANT)].store(int(FH_TAG | gNext[fkCtl(FK_PASS)]));
 }
 bool fhCheckOn() { return (gP.beamOrderPad0 & FH_PAD_CHECK) != 0u && gP.vvTriPairs != 0u; }
 float fhMargin()
@@ -124,6 +166,7 @@ uint fhBase() { return fkAccCtl(4u) + 1u; }
 uint fhSlackAt(uint n) { return fhBase() + n; }
 uint fhGroupAt(uint g, uint w) { return fhBase() + gP.totalNodes + 8u * g + w; }
 uint fhCheckAt(uint i) { return fhBase() + gP.totalNodes + 8u * gP.vehicles + i; }
+bool fhGiantList() { return (gP.beamOrderPad0 & FH_GIANT_LIST) != 0u && gAcc[fhCheckAt(3u)].load() == 0; }
 // Vehicle v holds a list this switch built (no other path's since: today's walk writes its pairs
 // over the first word, another kept build its own signature).
 bool fkTrackInRest();

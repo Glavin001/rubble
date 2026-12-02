@@ -118,6 +118,7 @@ kernels/soft_skin.slang 1
 kernels/state_extent.slang 1
 kernels/vehicle_coupling.slang 1
 kernels/vehicle_coupling_query.slang 1
+kernels/vehicle_coupling_emit.slang 1
 kernels/explicit_beams_cc_math.slang 4
 kernels/explicit_beams_split_cc.slang 4
 kernels/explicit_beams_split_cc_respond.slang 4

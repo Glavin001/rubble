@@ -36,6 +36,9 @@ static const uint PERF_LEVELS_ONCE = 4u;
 // owners with hits + 1, then per level its owners' touched vehicles (two words).
 static const uint LV_INV = 640u;
 static const uint LV_UNION = 704u;
+// Bit 21 of the word after the beam order (explicit_plan/carried.rs, LEVELS_FULL_PAD): a
+// substep with no hit in the group runs the whole levels pass (measurement only).
+static const uint LV_FULL_PAD = 0x00200000u;
 bool lvOnceOn() { return (gP.perfFlags & PERF_LEVELS_ONCE) != 0u; }
 
 // A two-body hit's application as vvTry makes it, worked out ahead; its adds later.
@@ -304,61 +307,124 @@ void lvResFinal(LvRes s, uint h, uint4 tn, float alpha, float beta, float gamma,
 }
 
 // fleetLevelsLat with each hit worked out once (see above). Every lane of the group's
-// workgroup; more hits than lanes: fleetLevelsLat's levels, in this function (`lat`). True (and nothing done) when a hit list
-// is past its room: the caller then runs fleetLevelsAny, at one call site (the compilers
-// inline every call: a call at each fallback was a copy of fleetLevelsAny each, half the
-// levels kernel). Uniform.
-bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
+// workgroup; more hits than lanes: fleetLevelsLat's levels, in this function (`lat`). 1 (and
+// nothing done) when a hit list is past its room: the caller then runs fleetLevelsAny, at one
+// call site (the compilers inline every call: a call at each fallback was a copy of
+// fleetLevelsAny each, half the levels kernel); with `scan`, 2 (nothing done) when a member
+// lists more than FL_SCAN_MOST hits: the caller then runs fleetGroupLevels (the check the
+// callers made before, here so that it shares the setup's phases); 0 when done. Uniform.
+// The setup takes five barriers (it was 25, and lane 0 walked the members four times, a
+// chain of dependent loads each: the members' open counts, their hits, the hits' prefix
+// and the highest level). A lane a member reads the member's words once: the open counts'
+// sum, the longest list and the over-room test as integer atomics in the workgroup (the
+// same sum, maximum and test in any order), the owner's place in the list of owners with
+// hits and its hit count; lane 0 then takes the prefix of the counts from workgroup memory
+// and packs the uniform answers into one word. The level rule and its order are unchanged;
+// the highest level is lane 0's count of levels (`used`, at least 1), not a second walk.
+uint fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag, bool scan)
 {
-    uint open = 0u;
+    // (gsCount 0: owners with hits, 1: open counts' sum, 2: longest list, 3: over room.)
     if (lane == 0u)
     {
-        for (uint m = 0u, mStop = EB_END(432, m, k, 1u); m < mStop; m++)
+        gsCount[0].store(0u);
+        gsCount[1].store(0u);
+        gsCount[2].store(0u);
+        gsCount[3].store(0u);
+        gsUniformOpen = 0u;
+    }
+    sync();
+    for (uint m = lane, mStop = EB_END(432, m, k, LANES); m < mStop; m += LANES)
+    {
+        uint v = vvMember(off, m);
+        uint own = flOwn(v);
+        uint offered = uint(gAcc[own + FL_OFFERED].load());
+        gsCount[1].add(offered + uint(gAcc[own + FL_RESET].load()) + uint(gAcc[own + FL_FIX].load()));
+        uint n = flHits(v);
+        gsCount[2].max(n);
+        uint j1 = 0u;
+        if (n != 0u)
         {
-            uint own = flOwn(vvMember(off, m));
-            open += uint(gAcc[own + FL_OFFERED].load()) + uint(gAcc[own + FL_RESET].load()) + uint(gAcc[own + FL_FIX].load());
+            uint j = gsCount[0].add(1u);
+            gsOff[j] = m;
+            // (Its count, for lane 0's prefix: gsOff[LAT_PRE + j] once it is taken.)
+            gsOff[LAT_PRE + 1u + j] = n;
+            if (n > 2u * offered) gsCount[3].max(1u);
+            j1 = j + 1u;
         }
-    }
-    open = splitUniform(lane, open);
-    if (open == 0u)
-    {
-        return true;  // (the caller runs fleetLevelsAny)
-    }
-    if (lane == 0u) gsCount[0].store(0u);
-    sync();
-    for (uint m = lane, mStop = EB_END(433, m, k, LANES); m < mStop; m += LANES)
-    {
-        if (flHits(vvMember(off, m)) != 0u) gsOff[gsCount[0].add(1u)] = m;
+        // (Its place among the owners with hits + 1, 0 without hits.)
+        gsOff[LV_INV + m] = j1;
     }
     sync();
-    uint over = 0u;
+    uint H = gsCount[0].load();
     if (lane == 0u)
     {
-        uint H = gsCount[0].load();
         uint run = 0u;
         for (uint j = 0u, jStop = EB_END(434, j, H, 1u); j < jStop; j++)
         {
-            uint v = vvMember(off, gsOff[j]);
-            uint n = flHits(v);
-            if (n > 2u * uint(gAcc[flOwn(v) + FL_OFFERED].load())) over = 1u;
+            uint n = gsOff[LAT_PRE + 1u + j];
             gsOff[LAT_PRE + j] = run;
             run += n;
         }
         gsOff[LAT_PRE + H] = run;
+        uint f = gsCount[1].load() != 0u ? 1u : 0u;
+        if (gsCount[3].load() != 0u) f |= 2u;
+        if (gsCount[2].load() > FL_SCAN_MOST) f |= 4u;
+        if (H != 0u) f |= 8u;
+        if (run > LANES) f |= 16u;
+        gsUniformLanes = f;
     }
-    over = splitUniform(lane, over);
-    if (over != 0u || (gP.ablate & (65536u | 32768u | 16384u | 262144u)) != 0u)
+    // Each owner with hits: its partners by member, then with itself (gsPart).
+    for (uint j = lane, jStop = EB_END(437, j, H, LANES); j < jStop; j += LANES)
     {
-        return true;  // (the caller runs fleetLevelsAny)
+        uint m = gsOff[j];
+        uint v = vvMember(off, m);
+        uint2 p = uint2(0u, 0u);
+        uint e1 = gNext[flAdjFirst(v + 1u)];
+        for (uint e = gNext[flAdjFirst(v)], eStop = EB_END(438, e, e1, 1u); e < eStop; e++)
+        {
+            uint d = gNext[flAdjAt(e)];
+            if ((gNext[flBitsAt(d)] & 5u) != 1u) continue;
+            uint rk = gMisc[vvRec(flPartner(d), VV_MEMBER)].x;
+            if (rk < 32u) p.x |= 1u << rk;
+            else if (rk < 64u) p.y |= 1u << (rk - 32u);
+        }
+        gsPart[4u * j] = p.x;
+        gsPart[4u * j + 1u] = p.y;
+        gsPart[4u * j + 2u] = p.x | (m < 32u ? 1u << m : 0u);
+        gsPart[4u * j + 3u] = p.y | (m >= 32u ? 1u << (m - 32u) : 0u);
     }
-    uint H = splitUniform(lane, lane == 0u ? gsCount[0].load() : 0u);
-    uint T = splitUniform(lane, gsOff[LAT_PRE + H]);
+    sync();
+    uint f = gsUniformLanes;
+    // A substep with no hit in the group (no owner with hits; uniform: f is lane 0's word)
+    // ends here, with what the rest would write that is kept: each member's level word 0
+    // when an owner is open (the level loop's, and fleetLevelsAny's with no hits), each
+    // owner's end and the fleet-wide counts' zero. Everything else the rest does with no
+    // hit is workgroup memory, this invocation's privates, or loops over no hit (the
+    // snapshot, the application, the residual phases, the two-body counts); the first
+    // level's throttle loop runs only without flPostOn, so that case keeps the rest.
+    // Without an open owner the rest was fleetLevelsAny's, which with open 0 runs only the
+    // same end. LV_FULL_PAD keeps the rest (measurement: --ab-switch levelsempty).
+    if ((f & 8u) == 0u && flPostOn() && (gP.beamOrderPad0 & LV_FULL_PAD) == 0u)
+    {
+        for (uint m = lane, mStop = EB_END(1461, m, (f & 1u) != 0u ? k : 0u, LANES); m < mStop; m += LANES)
+            gNext[flLevelAt(vvMember(off, m))] = 0u;
+        for (uint m = lane, mStop = EB_END(1462, m, k, LANES); m < mStop; m += LANES) flOwnerEnd(vvMember(off, m));
+        flArgsZero(lane);
+        return 0u;
+    }
+    if (scan && (f & 4u) != 0u) return 2u;  // (the caller runs fleetGroupLevels)
+    if ((f & 1u) == 0u) return 1u;  // (the caller runs fleetLevelsAny)
+    if ((f & 2u) != 0u || (gP.ablate & (65536u | 32768u | 16384u | 262144u)) != 0u)
+    {
+        return 1u;  // (the caller runs fleetLevelsAny)
+    }
+    uint T = gsOff[LAT_PRE + H];
     // More hits than lanes (a lane with a second hit): fleetLevelsLatTry's levels, here
     // (`lat`): the same list, snapshot, rounds, ordered application and residual phases,
     // nothing worked out ahead. Both ways share one vvApplyOrdered call site (the
     // compilers inline every call: as a call of fleetLevelsLatTry it was a copy of its own
     // levels, and the lane's ordered application here another; kernel-compile-time.md).
-    bool lat = T > LANES;
+    bool lat = (f & 16u) != 0u;
     gFl = 2u;
     gFlOff = off;
     gVvTag = 0u;
@@ -378,9 +444,48 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
             vvSnapNode(which == 3u ? h : (which == 0u ? tn.x : (which == 1u ? tn.y : tn.z)),
                        which == 3u ? gStatic[gP.nodeInfoBase + h].w : tn.w, parity, tag);
         }
-        sync();
-        gVvTag = tag;
     }
+    // The owners' levels in one pass (contact-order-options.md): fleetLevelsAny's rule (an
+    // owner's level is 1 + the highest level of an earlier owner whose touched vehicles meet
+    // its own), found by lane 0 over the owners in member order, each level's touched
+    // vehicles kept as their union (two words: at most 64 members). An owner meets a level's
+    // union exactly when it meets one of that level's owners, so these are the levels the
+    // relaxation rounds settled on (a round a barrier pair and every owner against every
+    // other, as many as the longest chain plus one): the same order, the same results.
+    // Beside the snapshot, which reads no level: a member without hits level 0 (its lane),
+    // an owner with hits its level (lane 0); the highest level is lane 0's `used`.
+    for (uint m = lane, mStop = EB_END(436, m, k, LANES); m < mStop; m += LANES)
+    {
+        if (gsOff[LV_INV + m] == 0u) gNext[flLevelAt(vvMember(off, m))] = 0u;
+    }
+    uint used = 0u;
+    if (lane == 0u && (f & 8u) != 0u)
+    {
+        for (uint m = 0u, mStop = EB_END(1101, m, k, 1u); m < mStop; m++)
+        {
+            uint j1 = gsOff[LV_INV + m];
+            if (j1 == 0u) continue;
+            uint sx = gsPart[4u * (j1 - 1u) + 2u];
+            uint sy = gsPart[4u * (j1 - 1u) + 3u];
+            uint c = 0u;
+            for (uint u = 0u, uStop = EB_END(1102, u, used, 1u); u < uStop; u++)
+            {
+                if ((gsOff[LV_UNION + 2u * u] & sx) != 0u || (gsOff[LV_UNION + 2u * u + 1u] & sy) != 0u) c = u + 1u;
+            }
+            if (c == used)
+            {
+                gsOff[LV_UNION + 2u * c] = 0u;
+                gsOff[LV_UNION + 2u * c + 1u] = 0u;
+                used++;
+            }
+            gsOff[LV_UNION + 2u * c] |= sx;
+            gsOff[LV_UNION + 2u * c + 1u] |= sy;
+            gNext[flLevelAt(vvMember(off, m))] = c + 1u;
+        }
+    }
+    // (A barrier whether or not there is a snapshot: lane 0 writes gsUniformLanes next.)
+    sync();
+    if (gP.vvSplit != 0u) gVvTag = tag;
     bool res = gP.vvSplit != 0u && gP.selfSplit != 0u;
     // The lane's hit, found once and worked out once (not with `lat`).
     bool mine = !lat && lane < T;
@@ -443,86 +548,14 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
             if (staged) rs = lvResStage(va, vh, h, tn, alpha, beta, gamma, parity, a);
         }
     }
-    // Every hit two-body: a level's merge beside the next level's application.
-    if (lane == 0u) gsUniformLanes = 0u;
+    // Every hit two-body: a level's merge beside the next level's application (gsUniformOpen,
+    // cleared at the start). The highest level, 1 without owners with hits (lane 0).
+    if (mine && !two) gsUniformOpen = 1u;
+    if (lane == 0u) gsUniformLanes = max(used, 1u);
     sync();
-    if (mine && !two) gsUniformLanes = 1u;
-    sync();
-    uint notTwo = gsUniformLanes;
-    sync();
+    uint notTwo = gsUniformOpen;
+    uint top = gsUniformLanes;
     bool fuse = res && notTwo == 0u && !lat;
-    // The owners' levels: fleetLevelsAny's rule, partners and rounds (fleetLevelsLat's).
-    for (uint m = lane, mStop = EB_END(436, m, k, LANES); m < mStop; m += LANES)
-    {
-        uint v = vvMember(off, m);
-        gNext[flLevelAt(v)] = flHits(v) != 0u ? 1u : 0u;
-    }
-    for (uint j = lane, jStop = EB_END(437, j, H, LANES); j < jStop; j += LANES)
-    {
-        uint m = gsOff[j];
-        uint v = vvMember(off, m);
-        uint2 p = uint2(0u, 0u);
-        uint e1 = gNext[flAdjFirst(v + 1u)];
-        for (uint e = gNext[flAdjFirst(v)], eStop = EB_END(438, e, e1, 1u); e < eStop; e++)
-        {
-            uint d = gNext[flAdjAt(e)];
-            if ((gNext[flBitsAt(d)] & 5u) != 1u) continue;
-            uint rk = gMisc[vvRec(flPartner(d), VV_MEMBER)].x;
-            if (rk < 32u) p.x |= 1u << rk;
-            else if (rk < 64u) p.y |= 1u << (rk - 32u);
-        }
-        gsPart[4u * j] = p.x;
-        gsPart[4u * j + 1u] = p.y;
-        gsPart[4u * j + 2u] = p.x | (m < 32u ? 1u << m : 0u);
-        gsPart[4u * j + 3u] = p.y | (m >= 32u ? 1u << (m - 32u) : 0u);
-    }
-    sync();
-    // The owners' levels in one pass (contact-order-options.md): fleetLevelsAny's rule (an
-    // owner's level is 1 + the highest level of an earlier owner whose touched vehicles meet
-    // its own), found by lane 0 over the owners in member order, each level's touched
-    // vehicles kept as their union (two words: at most 64 members). An owner meets a level's
-    // union exactly when it meets one of that level's owners, so these are the levels the
-    // relaxation rounds settled on (a round a barrier pair and every owner against every
-    // other, as many as the longest chain plus one): the same order, the same results.
-    if (H != 0u)
-    {
-        for (uint m = lane, mStop = EB_END(439, m, k, LANES); m < mStop; m += LANES) gsOff[LV_INV + m] = 0u;
-        sync();
-        for (uint j = lane, jStop = EB_END(440, j, H, LANES); j < jStop; j += LANES) gsOff[LV_INV + gsOff[j]] = j + 1u;
-        sync();
-        if (lane == 0u)
-        {
-            uint used = 0u;
-            for (uint m = 0u, mStop = EB_END(1101, m, k, 1u); m < mStop; m++)
-            {
-                uint j1 = gsOff[LV_INV + m];
-                if (j1 == 0u) continue;
-                uint sx = gsPart[4u * (j1 - 1u) + 2u];
-                uint sy = gsPart[4u * (j1 - 1u) + 3u];
-                uint c = 0u;
-                for (uint u = 0u, uStop = EB_END(1102, u, used, 1u); u < uStop; u++)
-                {
-                    if ((gsOff[LV_UNION + 2u * u] & sx) != 0u || (gsOff[LV_UNION + 2u * u + 1u] & sy) != 0u) c = u + 1u;
-                }
-                if (c == used)
-                {
-                    gsOff[LV_UNION + 2u * c] = 0u;
-                    gsOff[LV_UNION + 2u * c + 1u] = 0u;
-                    used++;
-                }
-                gsOff[LV_UNION + 2u * c] |= sx;
-                gsOff[LV_UNION + 2u * c + 1u] |= sy;
-                gNext[flLevelAt(vvMember(off, m))] = c + 1u;
-            }
-        }
-        sync();
-    }
-    uint top = 1u;
-    if (lane == 0u)
-    {
-        for (uint m = 0u, mStop = EB_END(441, m, k, 1u); m < mStop; m++) top = max(top, gNext[flLevelAt(vvMember(off, m))]);
-    }
-    top = splitUniform(lane, top);
     uint lv = mine ? gNext[flLevelAt(va)] : 0u;
     // The phases' values of the lane's hit at its level.
     float rr = 0.0;
@@ -644,9 +677,5 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
     sync();
     for (uint m = lane, mStop = EB_END(445, m, k, LANES); m < mStop; m += LANES) flOwnerEnd(vvMember(off, m));
     flArgsZero(lane);
-    return false;
-}
-void fleetLevelsOnce(uint k, uint off, uint parity, uint lane, uint tag)
-{
-    if (fleetLevelsOnceTry(k, off, parity, lane, tag)) fleetLevelsAny(k, off, parity, lane, tag);
+    return 0u;
 }

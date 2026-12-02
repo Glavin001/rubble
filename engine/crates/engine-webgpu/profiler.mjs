@@ -23,7 +23,8 @@ let installed = null;
 /**
  * Attach the profiler to a page whose World is `getWorld()` (a getter: pages that restart
  * build a new World). `opts.parent`: where the panel's toggle goes (a UI control, so the
- * profiler never needs a URL flag); `opts.keep`: frames kept (default 600).
+ * profiler never needs a URL flag); `opts.keep`: frames kept (default 600); `opts.pageConfig`: a getter of
+ * the page's measurement settings, saved with the recording (the peak gate's configuration).
  */
 export function attachProfiler(getWorld, opts = {}) {
   if (installed) return installed;
@@ -37,13 +38,19 @@ export function attachProfiler(getWorld, opts = {}) {
   // and per display frame, so a run can report its peak, not only its median
   // (tools/webgpu-profile/peak-gate.sh). `t` is seconds since start().
   const LOG_CAP = 200000;
-  let log = { steps: [], frames: [], calls: [], t0: 0 }, logT0 = 0;
+  let log = { steps: [], frames: [], calls: [], draws: [], t0: 0 }, logT0 = 0;
+  // The drawing on the GPU's clock (measurement only, while recording): the page reports
+  // which frames drew (drawn) and each timed picture's GPU interval (drawTimes), so the
+  // report can set the steps against the pictures between them (peak-report.mjs, the window
+  // test). Timestamps are kept as ms from the first one seen (one device: one clock).
+  let gpuBase = null;
+  const gpuMs = (raw) => { if (gpuBase === null) gpuBase = raw; return Number(raw - gpuBase) / 1e6; };
 
   // Every rAF callback timed; callbacks of one display frame share its timestamp.
   window.requestAnimationFrame = (cb) => rafNative((now) => {
     if (held) { held.push(cb); return; }
     if (!on) { cb(now); return; }
-    if (!cur || cur.now !== now) { finishFrame(); cur = { now, js: 0, callbacks: 0 }; }
+    if (!cur || cur.now !== now) { finishFrame(); cur = { now, js: 0, callbacks: 0, drew: 0 }; }
     const t0 = performance.now();
     try { cb(now); } finally { cur.js += performance.now() - t0; cur.callbacks++; }
   });
@@ -103,7 +110,8 @@ export function attachProfiler(getWorld, opts = {}) {
       const t = (cur.now - logT0) / 1000;
       const top = Object.entries({ ...host, ...page }).sort((a, b) => b[1] - a[1]).slice(0, 6);
       // (dt: ms since the previous display frame; n: steps taken in this frame.)
-      if (log.frames.length < LOG_CAP) log.frames.push({ t, js: cur.js, spans: top, dt: prev ? +(cur.now - prev.now).toFixed(3) : 0, n: stepsInFrame });
+      // (d: the frame drew a picture, when the page reports it: drawn().)
+      if (log.frames.length < LOG_CAP) log.frames.push({ t, js: cur.js, spans: top, dt: prev ? +(cur.now - prev.now).toFixed(3) : 0, n: stepsInFrame, d: cur.drew });
       for (const g of gpu) pushStep(t, g);
     }
     stepsInFrame = 0;
@@ -123,13 +131,31 @@ export function attachProfiler(getWorld, opts = {}) {
     get on() { return on; },
     get frames() { return frames; },
     /** Start or stop recording; `withMeasures` also emits performance.measure per host span (traces). */
-    start(withMeasures = false) { watchWorld(); measures = withMeasures; setHostProfile(true, measures); on = true; frames.length = 0; hostSpans(); logT0 = performance.now(); log = { steps: [], frames: [], calls: [], t0: logT0 }; },
+    start(withMeasures = false) { watchWorld(); measures = withMeasures; setHostProfile(true, measures); on = true; frames.length = 0; hostSpans(); logT0 = performance.now(); log = { steps: [], frames: [], calls: [], draws: [], t0: logT0 }; },
     /**
      * Every timed step and frame since start(): `{ t0, steps: [{t, step, ms, seg}],
-     * frames: [{t, js, spans, dt, n}], calls: [[step, t (ms since t0), host ms]] }`
-     * (t0: performance.now() at start; calls: each step taken).
+     * frames: [{t, js, spans, dt, n, d}], calls: [[step, t (ms since t0), host ms]],
+     * draws: [[frame t, skin ms, shadow ms, picture ms, picture pass GPU begin ms, its end ms,
+     * the drawing's first GPU begin ms]] }` (t0: performance.now() at start; calls: each step
+     * taken; d: the frame drew, when the page reports it; draws: its timed pictures, see gpuBase),
+     * and `pageConfig`: the page's own measurement settings (opts.pageConfig(), e.g. drawTimer).
      */
-    recording() { finishFrame(); return log; },
+    recording() { finishFrame(); return { ...log, pageConfig: opts.pageConfig?.() ?? null }; },
+    /** The page drew a picture this frame. Returns the frame's token for drawTimes (null when not recording). */
+    drawn() { if (!on || !cur) return null; cur.drew = 1; return (cur.now - logT0) / 1000; },
+    /**
+     * The picture of frame `token` (drawn()), timed on the GPU: `raw`, its timestamps
+     * (BigUint64Array, ns) [skin begin, skin end, shadow begin, shadow end, picture begin, picture end].
+     */
+    drawTimes(token, raw) {
+      // (An empty pass may leave its timestamps zero: a part not timed is null. The interval
+      // is the picture pass's own, the last of the three.)
+      if (!on || token == null || log.draws.length >= LOG_CAP || !raw[4] || raw[5] < raw[4]) return;
+      const ms = (a, b) => (raw[a] && raw[b] >= raw[a] ? Number(raw[b] - raw[a]) / 1e6 : null);
+      // (The drawing's first timestamp: the earliest written of the three passes' begins.)
+      const first = [raw[0], raw[2], raw[4]].filter((x) => x && x <= raw[4]).reduce((a, b) => (b < a ? b : a));
+      log.draws.push([token, ms(0, 1), ms(2, 3), ms(4, 5), gpuMs(raw[4]), gpuMs(raw[5]), gpuMs(first)]);
+    },
     stop() { finishFrame(); on = false; setHostProfile(false, false); },
     reset() { frames.length = 0; hostSpans(); gpuPending = []; },
     /** Time page work `fn` as span `name` (also a performance.measure while recording). */
@@ -219,8 +245,7 @@ function panel(prof, parent) {
   box.innerHTML = `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:6px">
     <b style="margin-right:auto">Profiler</b>
     <label title="GPU timestamps per step: one span, or a pass per phase (the split itself adds a little GPU time)">GPU <select data-k="timing"><option value="off">off</option><option value="step" selected>step</option><option value="phases">phases</option></select></label>
-    <label title="Name every dispatch phase/kernel in GPU captures (no change to the work)"><input type="checkbox" data-k="labels"> labels</label>
-    <button data-k="replay" title="Replay the next step one dispatch at a time (15 reps each) and time every kernel alone. Holds the page for a moment; the simulation is left exactly as it was.">Kernel replay</button>
+    <label title="Name every dispatch phase/kernel in GPU captures (no change to the work)"><input type="checkbox" data-k="labels"> labels</label>    <button data-k="replay" title="Replay the next step one dispatch at a time (15 reps each) and time every kernel alone. Holds the page for a moment; the simulation is left exactly as it was.">Kernel replay</button>
     <button data-k="copy" title="Copy the breakdown as JSON">Copy</button></div><pre data-k="out" style="margin:0;white-space:pre-wrap"></pre><pre data-k="rep" style="margin:6px 0 0;white-space:pre"></pre>`;
   document.body.append(box);
   parent.append(btn);

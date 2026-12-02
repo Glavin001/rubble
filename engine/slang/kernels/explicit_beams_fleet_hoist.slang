@@ -56,7 +56,11 @@ bool fhCand(uint va, uint gt, uint4 tn, float4 E, float3 tlo, float3 thi, float 
     float m = fhMargin();
     if (!(d <= hb + 2.0 * m)) return true;
     uint h = asuint(E.w);
-    if (d <= hb + m) return fkKeepPair(va, gt, h);
+    if (d <= hb + m)
+    {
+        fhKept += 1u;
+        return fkKeepPair(va, gt, h);
+    }
     int s = asint((d - hb) / 3.0);
     if (s < gAcc[fhSlackAt(h)].load()) gAcc[fhSlackAt(h)].min(s);
     if (s < gAcc[fhSlackAt(tn.x)].load()) gAcc[fhSlackAt(tn.x)].min(s);

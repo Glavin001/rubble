@@ -191,12 +191,18 @@ fn main() -> anyhow::Result<()> {
     let mut ms = Vec::new();
     let mut seg: std::collections::BTreeMap<&'static str, (f64, u32)> = Default::default();
     let mut awake = 0u32;
+    // Windows whose proxies came from a scan of every collider (the resting table stale).
+    let (mut scans, mut windows) = (0u32, 0u32);
     let mut wall = std::time::Instant::now();
     for k in 1..=steps {
         // `RUBBLE_KERNEL_REPLAY_AT=N`: the rigid step's kernels timed alone, once (docs/profiling-webgpu.md).
         engine_webgpu::replay::env_hook(w.sim_mut());
         let ts = std::time::Instant::now();
         w.step()?;
+        if let Some(q) = w.explicit_plan_used_broadphase() {
+            windows += 1;
+            scans += u32::from(!q);
+        }
         for f in x.poll(w, k, steps)? {
             for (n, t) in f.gpu_time.iter().flat_map(|t| t.segments.iter()) {
                 let e = seg.entry(n).or_default();
@@ -275,13 +281,14 @@ fn main() -> anyhow::Result<()> {
                 None => String::new(),
             };
             println!(
-                "t {:.2} s ({:.0} ms/step wall): awake {awake}, contacts {}, manifolds {}; {line}",
+                "t {:.2} s ({:.0} ms/step wall): awake {awake}, scans {scans}/{windows}, contacts {}, manifolds {}; {line}",
                 k as f32 * dt,
                 wall.elapsed().as_secs_f64() * 1e3 / 15.0,
                 x.last_c.contact_count,
                 x.last_c.manifold_count
             );
             wall = std::time::Instant::now();
+            (scans, windows) = (0, 0);
             for e in w
                 .explicit_vehicles_mut()
                 .map(|g| g.take_contact_errors())
