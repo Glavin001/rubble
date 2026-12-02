@@ -310,19 +310,16 @@ void lvResFinal(LvRes s, uint h, uint4 tn, float alpha, float beta, float gamma,
 // levels kernel). Uniform.
 bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
 {
-    // (PERF2_LEVELS_LANES: lane 0's walks over the members read by the lanes into gsPart,
-    // lane 0 then folding them there, from the workgroup's memory.)
-    bool lanes = lvLanesOn();
-    uint step = lanes ? LANES : 1u;
     uint open = 0u;
-    for (uint m = lanes ? lane : (lane == 0u ? 0u : k), mStop = EB_END(432, m, k, step); m < mStop; m += step)
+    if (lane == 0u)
     {
-        uint own = flOwn(vvMember(off, m));
-        uint o = uint(gAcc[own + FL_OFFERED].load()) + uint(gAcc[own + FL_RESET].load()) + uint(gAcc[own + FL_FIX].load());
-        if (lanes) gsPart[m] = o;
-        else open += o;
+        for (uint m = 0u, mStop = EB_END(432, m, k, 1u); m < mStop; m++)
+        {
+            uint own = flOwn(vvMember(off, m));
+            open += uint(gAcc[own + FL_OFFERED].load()) + uint(gAcc[own + FL_RESET].load()) + uint(gAcc[own + FL_FIX].load());
+        }
     }
-    open = splitUniformFold(lane, open, lanes ? k : 0u, false);
+    open = splitUniform(lane, open);
     if (open == 0u)
     {
         return true;  // (the caller runs fleetLevelsAny)
@@ -331,15 +328,7 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
     sync();
     for (uint m = lane, mStop = EB_END(433, m, k, LANES); m < mStop; m += LANES)
     {
-        uint v = vvMember(off, m);
-        uint n = flHits(v);
-        if (n != 0u)
-        {
-            uint at = gsCount[0].add(1u);
-            gsOff[at] = m;
-            // (Its hits, and its list past its room in the top bit.)
-            if (lanes) gsPart[at] = min(n, 0x7FFFFFFFu) | (n > 2u * uint(gAcc[flOwn(v) + FL_OFFERED].load()) ? 0x80000000u : 0u);
-        }
+        if (flHits(vvMember(off, m)) != 0u) gsOff[gsCount[0].add(1u)] = m;
     }
     sync();
     uint over = 0u;
@@ -349,19 +338,9 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
         uint run = 0u;
         for (uint j = 0u, jStop = EB_END(434, j, H, 1u); j < jStop; j++)
         {
-            uint n = 0u;
-            if (lanes)
-            {
-                uint w = gsPart[j];
-                n = w & 0x7FFFFFFFu;
-                if ((w & 0x80000000u) != 0u) over = 1u;
-            }
-            else
-            {
-                uint v = vvMember(off, gsOff[j]);
-                n = flHits(v);
-                if (n > 2u * uint(gAcc[flOwn(v) + FL_OFFERED].load())) over = 1u;
-            }
+            uint v = vvMember(off, gsOff[j]);
+            uint n = flHits(v);
+            if (n > 2u * uint(gAcc[flOwn(v) + FL_OFFERED].load())) over = 1u;
             gsOff[LAT_PRE + j] = run;
             run += n;
         }
@@ -505,7 +484,6 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
     // union exactly when it meets one of that level's owners, so these are the levels the
     // relaxation rounds settled on (a round a barrier pair and every owner against every
     // other, as many as the longest chain plus one): the same order, the same results.
-    uint levelsUsed = 0u;
     if (H != 0u)
     {
         for (uint m = lane, mStop = EB_END(439, m, k, LANES); m < mStop; m += LANES) gsOff[LV_INV + m] = 0u;
@@ -536,20 +514,13 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
                 gsOff[LV_UNION + 2u * c + 1u] |= sy;
                 gNext[flLevelAt(vvMember(off, m))] = c + 1u;
             }
-            levelsUsed = used;
         }
         sync();
     }
-    // The highest level. (PERF2_LEVELS_LANES: the level pass's count: an owner without hits
-    // is at 0, each listed one at a level it made or met, and the last level made has one.)
     uint top = 1u;
     if (lane == 0u)
     {
-        if (lanes) top = max(top, levelsUsed);
-        else
-        {
-            for (uint m = 0u, mStop = EB_END(441, m, k, 1u); m < mStop; m++) top = max(top, gNext[flLevelAt(vvMember(off, m))]);
-        }
+        for (uint m = 0u, mStop = EB_END(441, m, k, 1u); m < mStop; m++) top = max(top, gNext[flLevelAt(vvMember(off, m))]);
     }
     top = splitUniform(lane, top);
     uint lv = mine ? gNext[flLevelAt(va)] : 0u;
@@ -584,23 +555,12 @@ bool fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag)
         for (uint x = lane, xStop = EB_END(1030, x, T, LANES); x < xStop; x += LANES)
         {
             if (!lat && two) continue;
-            // (PERF2_LEVELS_LANES without `lat`: the lane's hit as found once, `mine`'s.)
-            bool found = lanes && !lat;
-            uint ax = a;
-            uint vx = va;
-            uint lx = lv;
-            uint ix = i;
-            if (!found)
-            {
-                uint j = latOwner(H, x);
-                ax = gsOff[j];
-                vx = vvMember(off, ax);
-                lx = gNext[flLevelAt(vx)];
-                ix = x - gsOff[LAT_PRE + j];
-            }
-            if (lx != l) continue;
-            uint nx = found ? n : flHits(vx);
-            vvApplyOrdered(vx, vvHitSmall(0u, 0u, ax, 0u), nx, found ? r : asfloat(gStatic[vx * 4u + 3u].z), parity, ix, nx, ax);
+            uint j = latOwner(H, x);
+            uint ax = gsOff[j];
+            uint vx = vvMember(off, ax);
+            if (gNext[flLevelAt(vx)] != l) continue;
+            uint nx = flHits(vx);
+            vvApplyOrdered(vx, vvHitSmall(0u, 0u, ax, 0u), nx, asfloat(gStatic[vx * 4u + 3u].z), parity, x - gsOff[LAT_PRE + j], nx, ax);
         }
         sync();
         if (res && lat)
