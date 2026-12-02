@@ -69,14 +69,14 @@ crates/engine-world-lab/examples/vehicle_lab.rs 3110
 crates/engine-world-wasm/src/explicit.rs 1498
 crates/engine-world/src/destruction.rs 1609
 crates/engine-world/src/explicit_vehicles.rs 1054
-crates/engine-world/src/lab.rs 1775
+crates/engine-world/src/lab.rs 1723
 crates/engine-world/src/lib.rs 3858
 crates/engine-world/src/play/director.rs 1200
 crates/engine-world/src/play/showcase.rs 1963
 crates/engine-world/src/play/softbody.rs 1019
 crates/engine-world/src/play/vehicles.rs 1420
 crates/engine-world/src/terrain.rs 1356
-crates/engine-world/src/threshold.rs 4061
+crates/engine-world/src/threshold.rs 3926
 crates/engine-world/src/vehicle_lab/mod.rs 3512
 crates/engine-world/tests/crush.rs 1295
 crates/engine-world/tests/threshold.rs 1062

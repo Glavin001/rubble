@@ -28,6 +28,13 @@ use std::sync::Arc;
 use crate::*;
 use engine_fracture::scene::{Scene, SHAPE_PLANE};
 
+mod chunks;
+mod launches;
+
+use chunks::chunk_bound;
+pub use chunks::check_lab_chunk_order;
+use launches::Launches;
+
 /// Floats a body record takes (`BodyState`, the lab renderer's `BodyPose`).
 pub const RECORD_FLOATS: usize = 28;
 /// Where a body not in play is drawn (far under the ground).
@@ -355,7 +362,7 @@ pub struct LabPlan {
     /// The stress models' asset (one copy), its authored shots and its launches.
     stress_asset: Option<DestructibleAssetDesc>,
     pack_shots: Vec<PackShot>,
-    launches: Vec<stress_ref::launch::Launch>,
+    launches: Launches,
     settled: bool,
 }
 
@@ -425,12 +432,11 @@ impl LabPlan {
         };
         let mut one = raw;
         one.params.dt = dt as f32;
-        let mut launches = Vec::new();
+        let mut launches = Launches::default();
         let (stress_asset, pack_shots) = match s.bonds.stress() {
             Some(_) => {
                 if let LabSource::Pack { bytes } = &def.source {
-                    let json: serde_json::Value = serde_json::from_slice(bytes)?;
-                    launches = stress_ref::launch::launches_of(&json).map_err(|e| anyhow::anyhow!("{e}"))?;
+                    launches = Launches::of_pack(bytes)?;
                 }
                 let (desc, shots) = match &def.source {
                     LabSource::Glb { bytes, level, .. } => {
@@ -847,10 +853,8 @@ pub struct Lab {
     /// Stress models: what each scene body is drawn from.
     drawn: Vec<Drawn>,
     pack_shots: Vec<PackShot>,
-    /// Stress models: the pack's launches, and those asked for (launch, the step it is
-    /// released at), in release order.
-    launches: Vec<stress_ref::launch::Launch>,
-    armed: Vec<(u64, usize)>,
+    /// Stress models: the pack's launches, and those asked for.
+    launches: Launches,
     /// Bond models: the placed scene, for [`Lab::reset`].
     saved: Option<WorldSnapshot>,
     /// Shots queued, by step.
@@ -981,8 +985,7 @@ impl Lab {
             material,
             drawn: Vec::new(),
             pack_shots: plan.pack_shots.clone(),
-            launches: Vec::new(),
-            armed: Vec::new(),
+            launches: Launches::default(),
             saved,
             schedule: Vec::new(),
             blasts: Vec::new(),
@@ -1081,8 +1084,7 @@ impl Lab {
             material,
             drawn,
             pack_shots: plan.pack_shots.clone(),
-            launches: plan.launches.clone(),
-            armed: Vec::new(),
+            launches: plan.launches.fresh(),
             saved: None,
             schedule: Vec::new(),
             blasts: Vec::new(),
@@ -1202,21 +1204,7 @@ impl Lab {
                     "launches are the stress models'; the {} bonds have none",
                     self.settings.bonds.name()
                 );
-                let picked: Vec<usize> = (0..self.launches.len())
-                    .filter(|&k| name.is_empty() || self.launches[k].name == *name)
-                    .collect();
-                anyhow::ensure!(
-                    !picked.is_empty(),
-                    "no launch {name:?} (the scene has {:?})",
-                    self.launch_names()
-                );
-                let hz = self.settings.physics_hz as f64;
-                for k in picked {
-                    let at = base + (self.launches[k].delay * hz).round() as u64;
-                    self.armed.push((at, k));
-                }
-                self.armed.sort();
-                return Ok(());
+                return self.launches.arm(name, base, self.settings.physics_hz as f64);
             }
             LabAction::Blast { position, tnt_kg } => {
                 anyhow::ensure!(
@@ -1346,19 +1334,19 @@ impl Lab {
 
     /// Shots and charges queued and not yet launched.
     pub fn queued(&self) -> usize {
-        self.schedule.len() + self.blasts.len() + self.armed.len()
+        self.schedule.len() + self.blasts.len() + self.launches.armed()
     }
 
     /// Clear the queue.
     pub fn clear_queue(&mut self) {
         self.blasts.clear();
         self.schedule.clear();
-        self.armed.clear();
+        self.launches.disarm();
     }
 
     /// The pack's launches by name, in order (the stress models; empty otherwise).
     pub fn launch_names(&self) -> Vec<String> {
-        self.launches.iter().map(|l| l.name.clone()).collect()
+        self.launches.names()
     }
 
     /// Launch every queued shot due at the world's next step. Returns their ball slots
@@ -1369,11 +1357,7 @@ impl Lab {
         for (_, def) in self.blasts.drain(..charges) {
             world.detonate(&def)?;
         }
-        let released = self.armed.iter().take_while(|a| a.0 <= now).count();
-        let launches: Vec<usize> = self.armed.drain(..released).map(|a| a.1).collect();
-        for k in launches {
-            self.release(world, k)?;
-        }
+        self.launches.release_due(world, now, &self.destructibles)?;
         let n = self.schedule.iter().take_while(|d| d.step <= now).count();
         let due: Vec<Due> = self.schedule.drain(..n).collect();
         let mut out = Vec::with_capacity(due.len());
@@ -1381,29 +1365,6 @@ impl Lab {
             out.push(self.fire(world, d.origin, d.velocity, d.spin, d.mass, d.radius)?);
         }
         Ok(out)
-    }
-
-    /// Set launch `k` moving in every copy: its island's chunks, velocity and spin turned
-    /// from the stress frame (Z up) into the world's (the asset frame is the stress frame
-    /// turned Y up; the copies are not rotated), its strike spheres as built.
-    fn release(&mut self, world: &mut World, k: usize) -> anyhow::Result<()> {
-        let l = &self.launches[k];
-        let y_up = |v: [f64; 3]| [v[0], v[2], -v[1]];
-        let chunks: Vec<u32> = l.chunks.iter().map(|&c| c as u32).collect();
-        let strikes: Vec<crate::IslandStrike> = l
-            .strikes
-            .iter()
-            .map(|s| crate::IslandStrike {
-                centre: s.centre,
-                radius: s.radius,
-            })
-            .collect();
-        for &d in &self.destructibles {
-            world
-                .destructible_launch_island(d, &chunks, y_up(l.velocity), y_up(l.angular_velocity), &strikes)
-                .map_err(|e| anyhow::anyhow!("launch {}: {e}", l.name))?;
-        }
-        Ok(())
     }
 
     /// One step: the due shots launched, then the world's step.
@@ -1531,7 +1492,7 @@ impl Lab {
         world.restore_state(saved)?;
         self.fired = 0;
         self.schedule.clear();
-        self.armed.clear();
+        self.launches.disarm();
         Ok(())
     }
 
@@ -1662,50 +1623,6 @@ impl Lab {
     }
 }
 
-/// A chunk's bounding box in its own (principal) frame: the box's frame and half extents.
-/// A single box's is its own; anything else gets the frame-aligned box around its shapes.
-fn chunk_bound(c: &ChunkDesc) -> (Transform, [f32; 3]) {
-    if let [Geometry::Box { half, transform }] = &c.shapes[..] {
-        return (*transform, *half);
-    }
-    let (mut lo, mut hi) = (glam::Vec3::splat(f32::INFINITY), glam::Vec3::splat(f32::NEG_INFINITY));
-    let mut take = |t: &Transform, p: glam::Vec3| {
-        let w = glam::Vec3::from(t.position) + glam::Quat::from_array(t.rotation) * p;
-        lo = lo.min(w);
-        hi = hi.max(w);
-    };
-    for shape in &c.shapes {
-        match shape {
-            Geometry::Box { half, transform } => {
-                for i in 0..8 {
-                    let s = glam::Vec3::new(if i & 1 == 0 { -1.0 } else { 1.0 }, if i & 2 == 0 { -1.0 } else { 1.0 }, if i & 4 == 0 { -1.0 } else { 1.0 });
-                    take(transform, s * glam::Vec3::from(*half));
-                }
-            }
-            Geometry::Hull { hull, transform } => {
-                for v in &hull.vertices {
-                    take(transform, glam::Vec3::from(<[f32; 3]>::from(*v)));
-                }
-            }
-            Geometry::Sphere { center, radius } => {
-                for s in [-1.0, 1.0] {
-                    take(&Transform::IDENTITY, glam::Vec3::from(*center) + glam::Vec3::splat(s * radius));
-                }
-            }
-            Geometry::Capsule { center, radius, half_len } => {
-                for s in [-1.0, 1.0] {
-                    take(&Transform::IDENTITY, glam::Vec3::from(*center) + glam::Vec3::splat(s * (radius + half_len)));
-                }
-            }
-            Geometry::Plane { .. } | Geometry::HeightField { .. } => {}
-        }
-    }
-    if !lo.is_finite() {
-        return (Transform::IDENTITY, [0.0; 3]);
-    }
-    (Transform::new((0.5 * (lo + hi)).to_array(), [0.0, 0.0, 0.0, 1.0]), (0.5 * (hi - lo)).to_array())
-}
-
 /// The street props as a destructible of loose pieces (no bonds), each a dynamic body.
 fn place_props(world: &mut World, s: &Scene, material: SurfaceMaterial) -> anyhow::Result<(DestructibleId, Vec<BodyId>)> {
     // A scene of the ground and the props alone (their colliders and hulls as the scene
@@ -1783,51 +1700,6 @@ fn crush_for(mode: LabCrush, stress: &StressSource) -> anyhow::Result<Option<Cru
         materials,
         max_per_step: 0,
     }))
-}
-
-/// The stress import's first chunks are the asset's chunks (the lab scene's bodies after
-/// the ground), in order: each chunk's centre (stress frame, turned Y up, plus the
-/// placement) on its chunk.
-pub fn check_lab_chunk_order(desc: &DestructibleAssetDesc) -> anyhow::Result<()> {
-    let stress = desc
-        .stress
-        .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("no stress import"))?;
-    let n = desc.chunks.len();
-    let scene = stress.scene()?;
-    let p = stress.placement();
-    let rot = |q: [f64; 4], v: [f64; 3]| {
-        let q = glam::DQuat::from_xyzw(q[1], q[2], q[3], q[0]);
-        (q * glam::DVec3::from(v)).to_array()
-    };
-    let mut k = 0;
-    for body in &scene.bodies {
-        for ch in &body.chunks {
-            if k >= n {
-                return Ok(());
-            }
-            let c = rot(body.orientation, ch.center);
-            let zup = [body.position[0] + c[0], body.position[1] + c[1], body.position[2] + c[2]];
-            // Z up to Y up: (x, y, z) -> (x, z, -y).
-            let at = [p[0] + zup[0], p[1] + zup[2], p[2] - zup[1]];
-            let dist = |i: usize| {
-                let b = desc.chunks[i - 1].pose.position;
-                (0..3).map(|j| (at[j] - b[j] as f64).powi(2)).sum::<f64>().sqrt()
-            };
-            let d = dist(1 + k);
-            // The import's centre is its box's, the lab's the mesh's centre of mass: within
-            // the chunk's bounds, and nearer its own body than the bodies numbered next to it.
-            let bound = ch.half_extents.iter().map(|h| h * h).sum::<f64>().sqrt();
-            let neighbours = [k, k + 2].into_iter().filter(|&i| i >= 1 && i <= n).map(dist);
-            anyhow::ensure!(
-                d <= bound && neighbours.into_iter().all(|o| d <= o),
-                "the stress import's chunk {k} is {d:.3} m from the lab scene's chunk {k} (chunk order differs)"
-            );
-            k += 1;
-        }
-    }
-    anyhow::ensure!(k >= n, "the stress import has {k} chunks for the asset's {n}");
-    Ok(())
 }
 
 fn body_flags(world: &World, body: BodyId) -> u32 {
