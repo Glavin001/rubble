@@ -41,29 +41,32 @@ Patterns, strongest first:
 breaks both), the stress X-ray (why it fell), scale (10k+ bodies), and live, repeatable
 runs in a browser.
 
-## Our takes (2026-10-24), scored on those beats
+## Our takes, scored on those beats
 
-19 lab takes and 2 destruction-page takes, recorded in headless Chrome with `record-takes.mjs
+18 lab takes and 2 destruction-page takes, recorded in headless Chrome with `record-takes.mjs
 --page lab --check --repeat` (and `--page destruction`). Every stress-mode take passes the
-checks and repeats frame for frame.
+checks and repeats frame for frame. Bond counts (in brackets) are from the recording of
+2026-12-01 at `9b791fc7e`, after main's merge: all 20 takes passed and match that morning's run
+exactly (videos in `rubble-artifacts/destruction-takes/2026-12-01-9b791fc7e/`, with an 86 s
+highlight reel).
 
 | Take | Patterns | Works | Gaps |
 |---|---|---|---|
-| `wy_frame10_ball` | S4 S5 S7 | 50 t ball into the corner columns: the collapse climbs, the core and upper storeys stand (483 bonds) | — |
+| `wy_frame10_ball` | S4 S5 S7 | 50 t ball into the corner columns: the collapse climbs, the core and upper storeys stand (766 bonds) | — |
 | `wy_frame10_xray` | S4 + X-ray | The bond graph drops out as bonds fail; one colour per body | — |
-| `wy_round_tower_sphere` | S4 | 15 m sphere: the floors drop, the core stands (645) | — |
-| `bo_viaduct_pier` | S2 S1 | Both drop-in spans hinge down whole and break on the road (459) | Stress solver only (threshold breaks a few bonds at the pier) |
-| `bo_viaduct_traffic` | S2 V3 V4 | The spans carry 5 cars and a bus down onto a queue of 2 cars and a bus (1,237) | The traffic's weight breaks the spans up sooner |
-| `topple_detonate` | S1 | The charges fire; it leans out as one mass for about 4 s and lands across the street, in Chrome as natively (310) | It lands as one long piece, not storey-sized slabs. No cars on the street yet |
+| `wy_round_tower_sphere` | S4 | 15 m sphere: the floors drop, the core stands (648) | — |
+| `bo_viaduct_pier` | S2 S1 | Both drop-in spans hinge down whole and break on the road (471) | Stress solver only (threshold breaks a few bonds at the pier) |
+| `bo_viaduct_traffic` | S2 V3 V4 | The spans carry 5 cars and a bus down onto a queue of 2 cars and a bus (1,257) | The traffic's weight breaks the spans up sooner |
+| `topple_detonate` | S1 | The charges fire; it leans out as one mass for about 4 s and lands across the street, in Chrome as natively (429) | It lands as one long piece, not storey-sized slabs. No cars on the street yet |
 | `sb_skybridge` | S2 S6 | One charge: the walkway hangs from its west ledge, tears out and lands on the plaza in big sections; the towers stand (150) | Threshold needs both charges |
-| `rr_storefront_car_bus` | V5 V1 V2 | A bonded car through the shop window crumples inside; the bus drives into the next shop with the fascia on its roof (442) | — |
+| `rr_storefront_car_bus` | V5 V1 V2 | A bonded car through the shop window crumples inside; the bus drives into the next shop with the fascia on its roof (390) | — |
 | `rr_apartment_car_bus` | V5 | Both hit the apartment block's ground floor | Neither gets through: the brick infill is two 1.15 t panels a bay |
 | `rr_storefront_car` | V5 | Ball stand-in: a local break | Superseded by `rr_storefront_car_bus` |
 | `rr_drive_storefront` | V5 V4 | Driven, not launched: rubble's raycast sedan and six-wheel truck, in the world API (`World`, the `Threshold` model), accelerate on their own wheels from 30 m out. The sedan breaks the window at about 50 km/h and drives into the shop; the truck's front wheels meet the brick stallriser under the fourth shop's window and it breaks through slewed about 40° (136) | The vehicles are rigid: no crumple yet (soft bodies, plan Phase D). A raycast wheel cannot climb the stallriser |
 | `bo_drive_viaduct` | S2 V3 V5 | Driven traffic on the viaduct: four sedans, two six-wheel trucks and two on the road below, cruising. The hinge pier's charge cuts the drop-in spans loose; they swing down about their seats with four vehicles on them, support loss breaks what their fall overloads, the traffic behind drives into the gap, and a span lands on the lower road's truck (308, 292 before support loss) | Under the threshold model the ball alone cannot drop the spans (a span bonded at one end hangs there, support loss too): the charge cuts what the stress solver would break |
 | `sc_ram_raid`, `sc_bridge_out` (destruction page) | as above | The same two scenarios on the destruction page (`destruction/`: engine-world-wasm steps the world, the lab's renderer draws it, chunks in their materials' colours); the same breaks, frame for frame | Flat shading, no shadows or dust yet (the lab's stress renderer has them) |
-| `ft_apartment_airliner` | S3 | A bonded 35 t jet at 70 m/s punches through five storeys of the middle bays; engines and nose fly off; it falls back out (1,148) | — |
-| `ft_glass_tower_airliner` | S3 | The nose breaks up in the curtain wall and floors (710) | It stops in the first bays and slides down the facade; no upper block fails (threshold has no stress solve) |
+| `ft_apartment_airliner` | S3 | A bonded 35 t jet at 70 m/s punches through five storeys of the middle bays; engines and nose fly off; it falls back out (1,095) | — |
+| `ft_glass_tower_airliner` | S3 | The nose breaks up in the curtain wall and floors (578) | It stops in the first bays and slides down the facade; no upper block fails (threshold has no stress solve) |
 | `vh_car_barrier_crash`, `vh_bus_barrier_crash` | V1 V2 | Into a rigid barrier: the front comes apart, wheels come off, the cabin holds (45, 39) | Wheels do not roll: the vehicles slide on them |
 | `lab_house_*` | S4 S7 | The veneer house in threshold and stress modes | — |
 | `lab_cuboid_grid_ball` (retired 2026-12-01) | S4 S7 | Scale: about 11k awake bodies | Main's lab now runs its own modes on World with a three.js renderer, which the takes' director does not drive yet: the take is gone until it does |

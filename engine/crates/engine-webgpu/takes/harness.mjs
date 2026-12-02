@@ -52,7 +52,9 @@ export async function openHarness(root, { width = 1280, height = 720 } = {}) {
     '--enable-unsafe-webgpu', `--window-size=${width},${height}`, '--no-first-run', '--no-default-browser-check',
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding', 'about:blank',
   ], { stdio: 'ignore' });
-  const cleanup = () => { try { chrome.kill('SIGKILL'); } catch {} rmSync(profile, { recursive: true, force: true }); rmSync(frames, { recursive: true, force: true }); };
+  // SIGKILL does not wait, and Chrome's helper processes may still write the profile while it goes
+  // (ENOTEMPTY): retry, and leave a temporary profile behind rather than fail a recorded take.
+  const cleanup = () => { try { chrome.kill('SIGKILL'); } catch {} try { rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch {} rmSync(frames, { recursive: true, force: true }); };
   process.on('exit', cleanup);
 
   let targets = [];
