@@ -88,6 +88,10 @@ if [ "$1" = "--modal" ]; then
   exec "$engine/tools/modal/gpu_run.sh" ${MODAL_OPTS:-} --matrix -- "$@"
 fi
 [ "$1" = "--local" ] && shift  # the default; kept for scripts that pass it
+# --metal-profile SWITCH [ROW ...]: each row's kernels on this Mac's GPU (metal_profile.py;
+# tools/modal/README.md "Metal profile mode"), all rows under one hold of the GPU lock.
+metal_profile=""
+[ "$1" = "--metal-profile" ] && { metal_profile=1; shift; }
 # (--make-world: each --world row's World as a portable World for --world --cuda.)
 [ "$profile" = release ] && flag="--release" || flag="--profile $profile"
 export LAB_BIN="${LAB_BIN:-$engine/target/$profile/examples/vehicle_lab}"
@@ -99,6 +103,7 @@ if [ -z "$SCENARIO_MATRIX_LOCKED" ]; then
   cargo run -q $flag -p engine-webgpu --bin kernels >/dev/null || exit 1
   [ -x "$LAB_BIN" ] || { echo "no $LAB_BIN"; exit 1; }
   # The machine's one GPU job at a time: the whole matrix under one hold of the lock.
+  [ -n "$metal_profile" ] && exec python3 "$engine/scripts/with-gpu-lock.py" --limit "${LIMIT:-590}" -- env RUBBLE_GPU_LOCK=0 python3 "$here/metal_profile.py" "$@"
   exec python3 "$engine/scripts/with-gpu-lock.py" --limit "${LIMIT:-590}" -- env RUBBLE_GPU_LOCK=0 SCENARIO_MATRIX_LOCKED=1 python3 "$here/matrix.py" "$@"
 fi
 exec python3 "$here/matrix.py" "$@"

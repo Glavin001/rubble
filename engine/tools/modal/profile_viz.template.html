@@ -1,4 +1,4 @@
-<title>GPU kernel profile __TAG__</title>
+<title>__BACKEND__ kernel profile __TAG__</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
 /* Layout: one reading column of stacked sections; each chart sits under a heading that says what it shows. */
@@ -6,6 +6,7 @@
   --bg: #f5f6f8; --panel: #ffffff; --fg: #191c20; --muted: #5d6570; --line: #dfe3e8; --track: #eceff3;
   --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --s6: #008a17;
   --rest: #c9ced6; --warn: #b45309;
+  --up: #d1453b; --down: #257de0;
   --sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
@@ -13,13 +14,13 @@
   :root:not([data-theme="light"]) {
     --bg: #111316; --panel: #191c20; --fg: #eceef1; --muted: #9aa2ad; --line: #2c3138; --track: #23272d;
     --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23;
-    --rest: #3a4049; --warn: #f0a23b; color-scheme: dark;
+    --rest: #3a4049; --warn: #f0a23b; --up: #e5534b; --down: #338ced; color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --bg: #111316; --panel: #191c20; --fg: #eceef1; --muted: #9aa2ad; --line: #2c3138; --track: #23272d;
   --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23;
-  --rest: #3a4049; --warn: #f0a23b; color-scheme: dark;
+  --rest: #3a4049; --warn: #f0a23b; --up: #e5534b; --down: #338ced; color-scheme: dark;
 }
 body { background: var(--bg); color: var(--fg); font-family: var(--sans); font-size: 14px; line-height: 1.5; margin: 0; }
 .pv { position: relative; max-width: 1120px; margin: 0 auto; padding-block: 28px 56px;
@@ -82,15 +83,55 @@ svg .lab { fill: var(--fg); font-family: var(--mono); font-size: 11px; }
 @media (max-width: 720px) { .hot-row { grid-template-columns: 1fr; gap: 2px; } }
 h3 { font-size: 13.5px; margin: 8px 0 0; font-weight: 650; }
 .note { font-size: 12.5px; color: var(--muted); }
+.callout { border: 1px solid var(--warn); border-left-width: 4px; border-radius: 8px; padding: 10px 12px; font-size: 13px; }
+.callout b { font-weight: 650; }
+.cols2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }
+@media (max-width: 720px) { .cols2 { grid-template-columns: 1fr; } }
+.slow { display: flex; flex-direction: column; gap: 10px; }
+.slow-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; font-size: 12.5px; }
+.slow-item .k { font-family: var(--mono); overflow-wrap: anywhere; }
+.slow-item .st { font-variant-numeric: tabular-nums; text-align: right; }
+.slow-item .track { grid-column: 1 / -1; height: 6px; background: var(--track); border-radius: 3px; overflow: hidden; }
+.slow-item .track b { display: block; height: 100%; border-radius: 3px; }
+.slow-item .where { grid-column: 1 / -1; color: var(--muted); }
+.divleg { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+.divleg .ramp { width: 180px; height: 10px; border-radius: 3px; background: linear-gradient(90deg, var(--down), var(--panel), var(--up)); border: 1px solid var(--line); }
+td.diff { font-weight: 650; }
 </style>
 
 <div class="pv" id="pv">
   <header>
-    <div class="eyebrow">Nsight profile · <span id="hw"></span></div>
-    <h1>GPU kernel profile <span class="mono" style="font-size:.8em">__TAG__</span></h1>
+    <div class="eyebrow" id="eb"></div>
+    <h1>__BACKEND__ kernel profile <span class="mono" style="font-size:.8em">__TAG__</span></h1>
     <p id="lede"></p>
-    <p class="sub note">Times were taken under tracing with unlocked clocks, so they run higher than the timed A/B. Read shares; take milliseconds from the timed A/B and the Chrome gate.</p>
+    <p class="sub note" id="note"></p>
   </header>
+
+  <section id="s-cmp" hidden>
+    <h2 id="cmp-title"></h2>
+    <p class="sub" id="cmp-lede"></p>
+    <div class="callout" id="cmp-launch" hidden></div>
+    <div class="cols2">
+      <div><h3 id="slow-a-h"></h3><p class="note">Kernels furthest above their row's ratio, weighted by their share of that backend's frame; the time is what they take beyond the row's ratio.</p><div class="slow" id="slow-a"></div></div>
+      <div><h3 id="slow-b-h"></h3><p class="note">The same the other way round.</p><div class="slow" id="slow-b"></div></div>
+    </div>
+    <h3>Each row on both backends</h3>
+    <div class="scroll"><table id="cmp-rows"></table></div>
+    <h3>Normalised ratio: what is slow on one GPU beyond the row</h3>
+    <p class="note" id="cmp-norm-note"></p>
+    <div class="divleg" id="cmp-leg"></div>
+    <div class="scroll"><table class="heat" id="cmp-norm"></table></div>
+    <h3>Raw time ratio</h3>
+    <p class="note" id="cmp-raw-note"></p>
+    <div class="scroll"><table class="heat" id="cmp-raw"></table></div>
+    <p class="note" id="cmp-only"></p>
+    <h3>Each backend's own ranking</h3>
+    <div><label class="sub" for="cmp-sel">Row </label><select id="cmp-sel"></select></div>
+    <div class="scroll"><table id="cmp-rank"></table></div>
+    <h3>Share of the row by kernel family: the difference</h3>
+    <p class="note" id="cmp-fam-note"></p>
+    <div class="scroll"><table class="heat" id="cmp-fam"></table></div>
+  </section>
 
   <section id="s-fam">
     <h2>Where each row's kernel time goes</h2>
@@ -113,13 +154,15 @@ h3 { font-size: 13.5px; margin: 8px 0 0; font-weight: 650; }
 
   <section id="s-occ">
     <h2>Registers against occupancy, every kernel</h2>
-    <p class="sub">Each dot is one kernel (time-weighted over the rows it runs in); its area is its total time. The tick above a dot is the occupancy its register count allows; the dot is what it achieved.</p>
+    <p class="sub" id="occ-sub">Each dot is one kernel (time-weighted over the rows it runs in); its area is its total time. The tick above a dot is the occupancy its register count allows; the dot is what it achieved.</p>
+    <p class="note" id="occ-why" hidden></p>
     <div id="occ"></div>
   </section>
 
   <section id="s-stall">
     <h2>What the hot kernels wait on</h2>
-    <p class="sub">Share of each row's kernel time, attributed by Nsight Compute's source counters to a stall reason. Only the listed lines of the three hottest kernels are sampled; the grey remainder is everything else.</p>
+    <p class="sub" id="stall-sub">Share of each row's kernel time, attributed by Nsight Compute's source counters to a stall reason. Only the listed lines of the three hottest kernels are sampled; the grey remainder is everything else.</p>
+    <p class="note" id="stall-why" hidden></p>
     <div class="legend" id="stall-legend"></div>
     <div class="bars" id="stall-bars"></div>
   </section>
@@ -131,7 +174,7 @@ h3 { font-size: 13.5px; margin: 8px 0 0; font-weight: 650; }
     <h3>Kernels</h3>
     <div class="scroll"><table id="row-kernels"></table></div>
     <h3>Hot source lines of the three hottest kernels</h3>
-    <p class="note">Bars are the share of the kernel's warp-state samples at that line. Line numbers are those of the tree that was profiled.</p>
+    <p class="note" id="hot-note">Bars are the share of the kernel's warp-state samples at that line. Line numbers are those of the tree that was profiled.</p>
     <div id="row-hot"></div>
   </section>
   <div class="tip" id="tip" hidden></div>
@@ -190,8 +233,15 @@ h3 { font-size: 13.5px; margin: 8px 0 0; font-weight: 650; }
   }
 
   // Header.
-  $("hw").textContent = (DATA.hardware || "GPU") + " · " + ROWS.length + " rows";
-  (function () {
+  var NOCOUNT = DATA.backend + " reports no per-kernel hardware counters from the command line (Apple has no equivalent of Nsight Compute; registers, occupancy, limiter and per-line cost appear only in Xcode's GPU capture), so ";
+  $("eb").textContent = DATA.backend + " profile · " + (DATA.hardware || "GPU") + " · " + ROWS.length + " rows";
+  $("note").textContent = DATA.counters
+    ? "Times were taken under tracing with unlocked clocks, so they run higher than the timed A/B. Read shares; take milliseconds from the timed A/B and the Chrome gate."
+    : "Kernel times are GPU timestamps with every launch in a compute pass of its own (Apple GPUs time only at pass boundaries), which adds a few µs a launch; the frame as it runs and each launch alone are in the row's details. Read shares; take milliseconds from the timed A/B and the Chrome gate.";
+  if (!DATA.counters) {
+    var worst0 = ROWS.slice().sort(function (a, b) { return b.kernel_us - a.kernel_us; })[0];
+    $("lede").textContent = "The heaviest row is " + worst0.row + " at " + ms(worst0.kernel_us) + " of kernel time a frame, " + f0(worst0.kernels[0].share) + " % of it in " + worst0.kernels[0].name + ".";
+  } else (function () {
     var n = 0, lat = 0, dram = 0, dk = "";
     ROWS.forEach(function (r) { r.kernels.forEach(function (k) { n++; if (/latency/.test(k.bound)) lat++; if (k.share >= 5 && (k.dram_pct || 0) > dram) { dram = k.dram_pct; dk = k.name + " on " + r.row; } }); });
     var worst = ROWS.slice().sort(function (a, b) { return b.kernel_us - a.kernel_us; })[0];
@@ -250,7 +300,8 @@ h3 { font-size: 13.5px; margin: 8px 0 0; font-weight: 650; }
   // 3. Launches.
   (function () {
     var t = $("launch");
-    t.appendChild(h("thead", {}, [h("tr", {}, ["row", "launches a frame", "mean µs a launch", "GPU idle", "kernel time", "emptiest hot launch"].map(function (x) { return h("th", { text: x }); }))]));
+    var cols = ["row", "launches a frame", "mean µs a launch", "GPU idle", "kernel time"].concat(DATA.counters ? ["emptiest hot launch"] : []);
+    t.appendChild(h("thead", {}, [h("tr", {}, cols.map(function (x) { return h("th", { text: x }); }))]));
     var mx = { l: 0, u: 0, i: 0 };
     ROWS.forEach(function (r) { mx.l = Math.max(mx.l, r.launches); mx.u = Math.max(mx.u, r.kernel_us / r.launches); mx.i = Math.max(mx.i, r.idle_pct); });
     function bar(v, m, txt) { return h("td", { style: "text-align:left" }, [h("span", { "class": "bullet" }, [h("b", { style: "width:" + (100 * v / m).toFixed(1) + "%" })]), txt]); }
@@ -259,14 +310,19 @@ h3 { font-size: 13.5px; margin: 8px 0 0; font-weight: 650; }
       var w = r.kernels.filter(function (k) { return k.waves != null && k.share >= 5; }).sort(function (a, b) { return a.waves - b.waves; })[0];
       tb.appendChild(h("tr", {}, [h("td", { "class": "mono", text: r.row }), bar(r.launches, mx.l, String(r.launches)),
         bar(r.kernel_us / r.launches, mx.u, f0(r.kernel_us / r.launches)), bar(r.idle_pct, mx.i, f0(r.idle_pct) + " %"),
-        h("td", { text: ms(r.kernel_us) }), h("td", { "class": "txt", text: w ? w.name + ": " + w.waves + " of one wave" : "–" })]));
+        h("td", { text: ms(r.kernel_us) })].concat(DATA.counters ? [h("td", { "class": "txt", text: w ? w.name + ": " + w.waves + " of one wave" : "–" })] : [])));
     });
     t.appendChild(tb);
   })();
 
   // 4. Registers vs occupancy.
+  if (!DATA.counters) {
+    $("occ-sub").hidden = true; $("occ-why").hidden = false;
+    $("occ-why").textContent = NOCOUNT + "this section is left out.";
+  }
   function drawOcc() {
     var box = $("occ"); box.replaceChildren();
+    if (!DATA.counters) return;
     var agg = {};
     ROWS.forEach(function (r) { r.kernels.forEach(function (k) {
       if (k.regs == null || k.occ == null) return;
@@ -305,10 +361,15 @@ h3 { font-size: 13.5px; margin: 8px 0 0; font-weight: 650; }
   }
 
   // 5. Stalls.
+  if (!DATA.hot_lines) {
+    $("stall-sub").hidden = true; $("stall-why").hidden = false; $("stall-legend").hidden = true;
+    $("stall-why").textContent = DATA.counters ? "No row has a hot-line capture, so this section is left out." : NOCOUNT + "stall reasons are not available and this section is left out.";
+  } else
   legend($("stall-legend"), STALLS, STALL_COLOR, DATA.stall_names);
   $("stall-legend").appendChild(h("span", {}, [h("i", { style: "background:var(--rest)" }), "Not sampled (other kernels and lines)"]));
   (function () {
     var box = $("stall-bars");
+    if (!DATA.hot_lines) return;
     ROWS.forEach(function (r) {
       var st = h("div", { "class": "stack", role: "img", "aria-label": r.row + " stall shares" }), tot = 0;
       STALLS.forEach(function (x, i) {
@@ -321,6 +382,141 @@ h3 { font-size: 13.5px; margin: 8px 0 0; font-weight: 650; }
     });
   })();
 
+  // 0. The other backend.
+  var C = DATA.compare;
+  function fx(v) { return v == null ? "–" : (v >= 10 || v < 0.1 ? v.toPrecision(2) : v.toFixed(2)) + "×"; }
+  function divCell(v, sat, txt, tipFn) {
+    var td = h("td", { "class": "c" });
+    if (v == null) return td;
+    var t = Math.max(-1, Math.min(1, Math.log(v) / Math.log(sat))), a = Math.abs(t) * 88;
+    td.style.background = "color-mix(in srgb, var(" + (t > 0 ? "--up" : "--down") + ") " + a.toFixed(0) + "%, var(--panel))";
+    if (a > 55) td.className = "c hi";
+    td.textContent = txt; td.tabIndex = 0;
+    hover(td, tipFn);
+    return td;
+  }
+  if (C) (function () {
+    var A = DATA.backend, B = C.backend, CR = C.rows;
+    $("s-cmp").hidden = false;
+    $("cmp-title").textContent = A + " against " + B;
+    $("cmp-lede").textContent = "This run (" + A + ", " + (DATA.hardware || "?") + ") against " + C.tag + " (" + B + ", " + (C.hardware || "?") + "), " + CR.length + " rows in both" + (C.missing.length ? "; not in " + C.tag + ": " + C.missing.join(", ") : "") + ". Ratios are " + A + " time over " + B + " time." + (C.renamed.length ? " " + C.renamed.length + " kernels are compared without their _gs suffix: CUDA's indirect launches run the grid-stride entry {entry}_gs (" + C.renamed.slice(0, 3).join(", ") + (C.renamed.length > 3 ? ", …" : "") + ")." : "");
+    var bad = CR.filter(function (r) { return r.a_launches !== r.b_launches || r.launch_diff.length; });
+    if (bad.length) {
+      var box = $("cmp-launch"); box.hidden = false;
+      box.appendChild(h("b", { text: "The launches differ on " + bad.length + " of " + CR.length + " rows: there the two backends ran different kernels (or the same kernels a different number of times), so those kernels' ratios compare different work." }));
+      bad.forEach(function (r) { box.appendChild(h("div", { "class": "mono", text: r.row + ": " + A + " " + r.a_launches + " launches a frame, " + B + " " + r.b_launches + (r.a_launches === r.b_launches ? " (the same count)" : "") + "; launched a different number of times: " + r.launch_diff.join(", ") })); });
+    }
+    function slowList(node, list, onA) {
+      var who = onA ? A : B;
+      $(onA ? "slow-a-h" : "slow-b-h").textContent = "Relatively slow on " + who;
+      if (!list.length) { node.appendChild(h("p", { "class": "note", text: "None." })); return; }
+      var top = list[0].score;
+      list.forEach(function (g) {
+        var item = h("div", { "class": "slow-item", tabindex: "0" }, [
+          h("div", { "class": "k", text: g.name }), h("div", { "class": "st", text: ms(g.stake_us) + " on " + who }),
+          h("div", { "class": "track" }, [h("b", { style: "width:" + (100 * g.score / top).toFixed(1) + "%;background:var(" + (onA ? "--up" : "--down") + ")" })]),
+          h("div", { "class": "where", text: g.rows.slice(0, 4).map(function (x) { return x.row + " " + fx(onA ? x.norm : 1 / x.norm); }).join(" · ") + (g.rows.length > 4 ? " · +" + (g.rows.length - 4) + " rows" : "") })]);
+        hover(item, function () { return [g.name + " · relatively slow on " + who, "score " + f1(g.score) + " (|log2 normalised ratio| × share, summed over rows)", ms(g.stake_us) + " beyond the rows' ratios, on " + who].concat(g.rows.map(function (x) { return " " + x.row + "  " + fx(onA ? x.norm : 1 / x.norm) + " of expected, " + f1(x.share) + " % of the frame, " + ms(x.stake_us); })); });
+        node.appendChild(item);
+      });
+    }
+    slowList($("slow-a"), C.slow_a, true); slowList($("slow-b"), C.slow_b, false);
+    // Rows.
+    (function () {
+      var t = $("cmp-rows");
+      t.appendChild(h("thead", {}, [h("tr", {}, ["row", A + " kernels", B + " kernels", A + " ÷ " + B, A + " frame as it runs", B + " frame span", "launches " + A + " / " + B].map(function (x) { return h("th", { text: x }); }))]));
+      var mx = Math.max.apply(null, CR.map(function (r) { return Math.abs(Math.log(r.ratio || 1)); }).concat([Math.log(2)]));
+      var tb = h("tbody");
+      CR.forEach(function (r) {
+        var lr = Math.log(r.ratio || 1), w = 45 * Math.abs(lr) / mx;
+        var bar = h("span", { "class": "bullet", style: "width:90px", tabindex: "0" }, [h("b", { style: "left:" + (lr >= 0 ? 45 : 45 - w).toFixed(1) + "px;width:" + w.toFixed(1) + "px;background:var(" + (lr >= 0 ? "--up" : "--down") + ")" }), h("u", { style: "left:44px" })]);
+        hover(bar, function () { return [r.row + ": " + A + " ÷ " + B + " " + fx(r.ratio), A + " " + ms(r.a_us) + " of kernels, " + B + " " + ms(r.b_us)]; });
+        var same = r.a_launches === r.b_launches && !r.launch_diff.length;
+        tb.appendChild(h("tr", {}, [h("td", { "class": "mono", text: r.row }), h("td", { text: ms(r.a_us) }), h("td", { text: ms(r.b_us) }),
+          h("td", { style: "text-align:left" }, [bar, fx(r.ratio)]), h("td", { text: r.a_frame_us != null ? ms(r.a_frame_us) : "–" }), h("td", { text: ms(r.b_span_us) }),
+          h("td", { "class": same ? "" : "diff", text: r.a_launches + " / " + r.b_launches + (same ? "" : " (kernels differ)") })]));
+      });
+      t.appendChild(tb);
+    })();
+    // Matrices: kernels with a ratio in some row and 1 % of a frame on either backend.
+    var big = {};
+    CR.forEach(function (r) { r.kernels.forEach(function (k) { if (k.norm == null) return; var m = Math.max(k.a_share || 0, k.b_share || 0); big[k.name] = Math.max(big[k.name] || 0, m); }); });
+    var order = Object.keys(big).filter(function (k) { return big[k] >= 1; }).sort(function (a, b) { return big[b] - big[a] || (a < b ? -1 : 1); });
+    function matrix(tid, field, sat) {
+      var t = $(tid), hr = h("tr", {}, [h("th", { text: "kernel" })]);
+      CR.forEach(function (r) { hr.appendChild(h("th", { "class": "col", text: r.row })); });
+      t.appendChild(h("thead", {}, [hr]));
+      var tb = h("tbody");
+      order.forEach(function (kn) {
+        var tr = h("tr", {}, [h("td", { text: kn })]);
+        CR.forEach(function (r) {
+          var k = r.kernels.filter(function (x) { return x.name === kn; })[0];
+          tr.appendChild(divCell(k && k[field], sat, k && k[field] != null ? fx(k[field]) : "", function () {
+            return [kn + " on " + r.row, "normalised " + fx(k.norm) + " (raw " + fx(k.ratio) + " over the row's " + fx(r.ratio) + ")",
+              A + " " + ms(k.a_us) + ", " + f1(k.a_share) + " % of the frame, rank " + k.a_rank + ", " + k.a_launches + " launches",
+              B + " " + ms(k.b_us) + ", " + f1(k.b_share) + " % of the frame, rank " + k.b_rank + ", " + k.b_launches + " launches"];
+          }));
+        });
+        tb.appendChild(tr);
+      });
+      t.appendChild(tb);
+    }
+    $("cmp-norm-note").textContent = "Each kernel's " + A + " ÷ " + B + " time divided by its row's " + A + " ÷ " + B + " kernel time: 1× is as expected from the two GPUs on that row. Red: relatively slower on " + A + "; blue: relatively slower on " + B + ". Log scale, full colour at 4× either way. Kernels with 1 % of a frame on either backend.";
+    var leg = $("cmp-leg");
+    leg.appendChild(h("span", { text: "slower on " + B + " ¼×" })); leg.appendChild(h("span", { "class": "ramp" })); leg.appendChild(h("span", { text: "4× slower on " + A }));
+    matrix("cmp-norm", "norm", 4);
+    $("cmp-raw-note").textContent = "Each kernel's " + A + " ÷ " + B + " time, before normalising: the two GPUs' difference in speed and the kernel's own. Full colour at 8× either way.";
+    matrix("cmp-raw", "ratio", 8);
+    $("cmp-only").textContent = "Only on " + A + ": " + (C.only_a.join(", ") || "none") + ". Only on " + B + ": " + (C.only_b.join(", ") || "none") + ".";
+    // Rankings.
+    var sel2 = $("cmp-sel");
+    CR.forEach(function (r) { sel2.appendChild(h("option", { value: r.row, text: r.row })); });
+    function drawRank() {
+      var r = CR.filter(function (x) { return x.row === sel2.value; })[0] || CR[0], t = $("cmp-rank"); t.replaceChildren();
+      var ka = r.kernels.filter(function (k) { return k.a_rank != null; }).sort(function (a, b) { return a.a_rank - b.a_rank; }).slice(0, 10);
+      var kb = r.kernels.filter(function (k) { return k.b_rank != null; }).sort(function (a, b) { return a.b_rank - b.b_rank; }).slice(0, 10);
+      t.appendChild(h("thead", {}, [h("tr", {}, ["#", A + " kernel", "share", "rank on " + B, "#", B + " kernel", "share", "rank on " + A].map(function (x, i) { return h("th", { text: x, "class": i === 1 || i === 5 ? "txt" : "" }); }))]));
+      function move(a, b) { if (b == null) return "absent"; var d = b - a; return "#" + b + (d === 0 ? "" : d > 0 ? " (↓" + d + ")" : " (↑" + (-d) + ")"); }
+      var tb = h("tbody");
+      for (var i = 0; i < Math.max(ka.length, kb.length); i++) {
+        var x = ka[i], y = kb[i], c = [];
+        c.push(h("td", { text: x ? String(x.a_rank) : "" }), h("td", { "class": "txt mono", text: x ? x.name : "" }), h("td", { text: x ? f1(x.a_share) + " %" : "" }),
+          h("td", { "class": x && (x.b_rank == null || Math.abs(x.b_rank - x.a_rank) >= 3) ? "diff" : "", text: x ? move(x.a_rank, x.b_rank) : "" }));
+        c.push(h("td", { text: y ? String(y.b_rank) : "" }), h("td", { "class": "txt mono", text: y ? y.name : "" }), h("td", { text: y ? f1(y.b_share) + " %" : "" }),
+          h("td", { "class": y && (y.a_rank == null || Math.abs(y.a_rank - y.b_rank) >= 3) ? "diff" : "", text: y ? move(y.b_rank, y.a_rank) : "" }));
+        tb.appendChild(h("tr", {}, c));
+      }
+      t.appendChild(tb);
+    }
+    sel2.addEventListener("change", drawRank);
+    drawRank();
+    // Families.
+    $("cmp-fam-note").textContent = "Percentage points of each row's kernel time, " + A + " share minus " + B + " share, by family (the burn-down list's groups). Red: a larger share on " + A + "; blue: on " + B + ". Full colour at 30 points.";
+    (function () {
+      var t = $("cmp-fam"), hr = h("tr", {}, [h("th", { text: "row" })]);
+      FAM.forEach(function (f) { hr.appendChild(h("th", { text: f })); });
+      t.appendChild(h("thead", {}, [hr]));
+      var tb = h("tbody");
+      CR.forEach(function (r) {
+        var tr = h("tr", {}, [h("td", { text: r.row })]);
+        FAM.forEach(function (f) {
+          var d = r.families[f], ra = ROWS.filter(function (x) { return x.row === r.row; })[0];
+          var td = h("td", { "class": "c" });
+          if (Math.abs(d) >= 0.05) {
+            var a = Math.min(1, Math.abs(d) / 30) * 88;
+            td.style.background = "color-mix(in srgb, var(" + (d > 0 ? "--up" : "--down") + ") " + a.toFixed(0) + "%, var(--panel))";
+            if (a > 55) td.className = "c hi";
+          }
+          td.textContent = (d > 0 ? "+" : "") + f0(d); td.tabIndex = 0;
+          hover(td, function () { return [r.row + " · " + f, A + " " + f1(ra.families[f]) + " %, " + B + " " + f1(ra.families[f] - d) + " %", (d > 0 ? "+" : "") + f1(d) + " points on " + A]; });
+          tr.appendChild(td);
+        });
+        tb.appendChild(tr);
+      });
+      t.appendChild(tb);
+    })();
+  })();
+
   // 6. One row.
   var sel = $("row-sel");
   ROWS.forEach(function (r) { sel.appendChild(h("option", { value: r.row, text: r.row })); });
@@ -330,27 +526,38 @@ h3 { font-size: 13.5px; margin: 8px 0 0; font-weight: 650; }
     function add(k, v) { kv.appendChild(h("span", {}, [k + " ", h("b", { text: v })])); }
     add("kernel time", ms(r.kernel_us)); add("span", ms(r.span_us)); add("launches", String(r.launches)); add("GPU idle", f0(r.idle_pct) + " %");
     add("profiled side", r.side || "–"); if (r.what) add("run", r.what);
+    if (r.frame_us != null) add("frame as it runs", ms(r.frame_us) + " (" + ms(r.frame_min_us) + " to " + ms(r.frame_max_us) + ", " + r.reps + " reps)");
+    if (r.kernel_min_us != null) add("kernel time over the reps", ms(r.kernel_min_us) + " to " + ms(r.kernel_max_us));
+    if (r.alone_us != null) add("each launch alone", ms(r.alone_us));
     if (r.halves) {
       var a = r.halves.on, b = r.halves.off, d = 100 * (a.span_us - b.span_us) / b.span_us;
       add("switch on", ms(a.span_us) + ", " + a.launches + " launches"); add("switch off", ms(b.span_us) + ", " + b.launches + " launches");
       add("on against off (traced)", (d >= 0 ? "+" : "") + f1(d) + " %");
     }
     var t = $("row-kernels"); t.replaceChildren();
-    t.appendChild(h("thead", {}, [h("tr", {}, ["kernel", "share", "time", "launches", "µs a launch", "registers", "occupancy (| possible)", "DRAM", "L1 / L2 hit", "limited by", "top Nsight rule"].map(function (x, i) { return h("th", { text: x, "class": i >= 9 ? "txt" : "" }); }))]));
+    var alone = r.kernels.some(function (k) { return k.alone_us != null; });
+    var heads = ["kernel", "share", "time", "launches", "µs a launch"].concat(DATA.counters ? ["registers", "occupancy (| possible)", "DRAM", "L1 / L2 hit", "limited by", "top Nsight rule"] : []).concat(alone ? ["alone", "alone ÷ in frame", "unstamped"] : []);
+    t.appendChild(h("thead", {}, [h("tr", {}, heads.map(function (x, i) { return h("th", { text: x, "class": DATA.counters && (i === 9 || i === 10) ? "txt" : "" }); }))]));
     var tb = h("tbody");
     r.kernels.forEach(function (k) {
-      var bul = h("span", { "class": "bullet" }, [h("b", { style: "width:" + (k.occ || 0) + "%" })]);
-      if (k.occ_theory != null) bul.appendChild(h("u", { style: "left:calc(" + k.occ_theory + "% - 1px)" }));
-      tb.appendChild(h("tr", {}, [
+      var cells = [
         h("td", {}, [h("span", { "class": "chip" }, [h("i", { style: "background:" + FAM_COLOR[k.family] }), k.name])]),
         h("td", {}, [h("span", { "class": "cellbar", style: "width:" + (0.9 * k.share).toFixed(1) + "px" }), f1(k.share) + " %"]),
-        h("td", { text: ms(k.us) }), h("td", { text: String(k.launches) }), h("td", { text: f1(k.us_per_launch) }), h("td", { text: f0(k.regs) }),
-        h("td", {}, [bul, f0(k.occ) + " | " + f0(k.occ_theory) + " %"]), h("td", { text: f0(k.dram_pct) + " %" }),
-        h("td", { text: f0(k.l1_hit) + " / " + f0(k.l2_hit) + " %" }), h("td", { "class": "txt", text: k.bound }), h("td", { "class": "txt", text: k.rule })]));
+        h("td", { text: ms(k.us) }), h("td", { text: String(k.launches) }), h("td", { text: f1(k.us_per_launch) })];
+      if (DATA.counters) {
+        var bul = h("span", { "class": "bullet" }, [h("b", { style: "width:" + (k.occ || 0) + "%" })]);
+        if (k.occ_theory != null) bul.appendChild(h("u", { style: "left:calc(" + k.occ_theory + "% - 1px)" }));
+        cells = cells.concat([h("td", { text: f0(k.regs) }),
+          h("td", {}, [bul, f0(k.occ) + " | " + f0(k.occ_theory) + " %"]), h("td", { text: f0(k.dram_pct) + " %" }),
+          h("td", { text: f0(k.l1_hit) + " / " + f0(k.l2_hit) + " %" }), h("td", { "class": "txt", text: k.bound }), h("td", { "class": "txt", text: k.rule })]);
+      }
+      if (alone) cells = cells.concat([h("td", { text: ms(k.alone_us || 0) }), h("td", { text: k.us > 0 ? (k.alone_us / k.us).toFixed(2) + "×" : "–" }), h("td", { text: String(k.unstamped || 0) })]);
+      tb.appendChild(h("tr", {}, cells));
     });
     t.appendChild(tb);
     var hot = $("row-hot"); hot.replaceChildren();
-    if (!r.hot.length) hot.appendChild(h("p", { "class": "note", text: "No hot-line capture for this row." }));
+    $("hot-note").hidden = !r.hot.length;
+    if (!r.hot.length) hot.appendChild(h("p", { "class": "note", text: DATA.counters ? "No hot-line capture for this row." : NOCOUNT + "per-line cost is not available here." }));
     r.hot.forEach(function (hk) {
       var share = (r.kernels.filter(function (k) { return k.name === hk.kernel; })[0] || {}).share;
       hot.appendChild(h("h3", {}, [h("span", { "class": "mono", text: hk.kernel }), "  " + f1(share) + " % of the frame" + (hk.samples ? " · " + hk.samples + " samples" : "")]));
