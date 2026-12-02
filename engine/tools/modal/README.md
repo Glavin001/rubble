@@ -467,8 +467,8 @@ What happens:
      --clock-control none`. Kept as `kernels.ncu-rep`, every metric of every launch as
      `ncu-raw.csv`, the rule results (with the estimated speedups the rules give, "global":
      of the kernel's time, "local": of one unit's) as `ncu-rules.csv`.
-   - **Nsight Compute, the hot lines**: the top three kernels by frame time, first launch
-     each, `--set full --import-source yes --warp-sampling-interval 0` (`hot.ncu-rep`), read
+   - **Nsight Compute, the hot lines**: the top three kernels by frame time, each one's longest launch in the profiled frame (`HOT_LAUNCH=first`: the first launch; a kernel's first launch can be another pass of it, as the split groups' frame start was on pile32),
+     one `ncu` run each, `--set full --import-source yes --warp-sampling-interval 0` (`hot-J.ncu-rep`), read
      through `ncu_report` (it ships with ncu in `extras/python`; it is on pip only from
      Nsight Compute 2026.1, and 2025.1's has no rule API, so rules come from ncu's
      `--page details`). Source lines need no profile build: every CUDA build already passes
@@ -485,7 +485,7 @@ What happens:
 | `TAG/hardware.md` | Once per run: GPU, driver, clocks (the SM clock measured while profiling), SM count, L2, tool versions, the caveats |
 | `timeline.sqlite`, `timeline.nsys-rep` | The Nsight Systems trace |
 | `nsys-stats_*.csv`, `nsys-analyze.txt` | `nsys stats` and `nsys analyze` |
-| `kernels.ncu-rep`, `ncu-raw.csv`, `ncu-rules.csv`, `hot.ncu-rep`, `hot-lines.json`, `summary.json` | Nsight Compute's reports and exports; logs `nsys.log`, `ncu.log` |
+| `kernels.ncu-rep`, `ncu-raw.csv`, `ncu-rules.csv`, `hot-J.ncu-rep`, `hot-lines.json`, `summary.json` | Nsight Compute's reports and exports; logs `nsys.log`, `ncu.log` |
 
 **NVIDIA rule estimate, recoverable µs** is shown, never used to rank (the table is
 sorted by measured time). It is the kernel's frame time times the largest *global* speedup any rule
