@@ -459,6 +459,8 @@ fn apply_switch(x: &mut CudaExplicitBeams, switch: &str, perf0: u32, perf2: u32,
         "vvwide" => x.planner_mut().set_vv_wide(on),
         // The levels' early end in a substep whose group has no hit (on: the default).
         "levelsempty" => x.planner_mut().set_levels_empty(on),
+        // A wide frame without the fleet-wide front (on) against with it (vv_wide::front_kept).
+        "vvwidefleet" => engine_exec::explicit_plan::vv_wide::set_front_kept(Some(!on)),
         // Measurement (time only: the halves differ by design): vehicle contact on
         // against off, where the fleet's own steps run as the wide passes.
         "vv" => x.set_vehicle_contact(on),

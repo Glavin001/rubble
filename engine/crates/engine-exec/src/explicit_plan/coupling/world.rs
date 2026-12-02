@@ -242,7 +242,9 @@ pub struct Params {
     pub step: u32,
     pub filter: u32,
     pub row_cap: u32,
-    /// Tests: cpl_plan's serial walk (1) instead of its lane-parallel records.
+    /// Tests: cpl_plan's serial walk (non-zero) instead of its lane-parallel records;
+    /// cpl_emit's reference walk (every shape against those before it, every sum over
+    /// every shape) on lane 0 (1) or on every lane (2).
     pub serial_plan: u32,
     /// Vehicle sleep: gMisc record of vehicle 0's sleep record (0: off).
     pub sleep_base: u32,
@@ -678,6 +680,51 @@ pub fn emit_alone() -> Vec<Cmd> {
         Cmd::Indirect { entry: Entry::Emit },
     ]
 }
+
+/// Tests (`cpl_emit` old against new): vehicle `v`'s plan records in `words` (gMisc from
+/// `l.misc_base`, four words a record) given window impulses, about half of the shapes a
+/// linear and an angular impulse in -1..1 from `seed` (the others none). `how` bit 1
+/// ([`EMIT_TEST_MOVED`]): also as after a split, every third shape (from the second) on
+/// another shape's collider, so a proxy body's shapes belong to several bodies,
+/// interleaved. Bit 2 ([`EMIT_TEST_NO_RANGES`]): every fourth body record's shape range 0
+/// (as a host writes it: every shape).
+pub fn emit_test_records(l: &CouplingLayout, words: &mut [u32], v: u32, seed: u64, how: u32) {
+    let rec = |r: u32| 4 * (r - l.misc_base) as usize;
+    let h = rec(l.vehicle(v));
+    let (nb, ns) = (words[h], words[h + 1]);
+    let mut s = seed.wrapping_add(u64::from(v)).wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+    let mut next = || {
+        s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (s >> 33) as u32
+    };
+    for k in 0..ns {
+        let a = rec(l.shape(v, k));
+        let on = next() & 1 == 0;
+        for r in [4usize, 5] {
+            for c in 0..3 {
+                let x = if on { (next() % 2001) as f32 / 1000.0 - 1.0 } else { 0.0 };
+                words[a + 4 * r + c] = x.to_bits();
+            }
+        }
+    }
+    if how & EMIT_TEST_MOVED != 0 && ns >= 2 {
+        let colliders: Vec<u32> = (0..ns).map(|k| words[rec(l.shape(v, k)) + 2]).collect();
+        for k in (1..ns).step_by(3) {
+            let from = (k * 7 + 3) % ns;
+            words[rec(l.shape(v, k)) + 2] = colliders[from as usize];
+        }
+    }
+    if how & EMIT_TEST_NO_RANGES != 0 {
+        for j in (0..nb.min(l.cap.bodies)).step_by(4) {
+            words[rec(l.body(v, j)) + 4 * 4 + 3] = 0;
+        }
+    }
+}
+
+/// [`emit_test_records`]: shapes moved to other bodies, as after a split.
+pub const EMIT_TEST_MOVED: u32 = 1;
+/// [`emit_test_records`]: some bodies' shape ranges 0 (every shape).
+pub const EMIT_TEST_NO_RANGES: u32 = 2;
 
 /// The coupling's clock and what one window owes the next: the explicit steps owed to
 /// World time, and whether the last frame's impulses wait to be emitted.
