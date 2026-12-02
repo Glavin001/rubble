@@ -140,12 +140,21 @@ fn body_parts(st: &Structure, shell: &Mesh) -> Vec<Part> {
     }
     let tris = shell.triangles();
     let mut of: HashMap<usize, Vec<[u32; 3]>> = HashMap::new();
+    // A member with no node of its own (the roof panel) is found by what it is: the shell's
+    // faces that look up from the top tenth of its height.
+    let roof = st.members.iter().position(|m| m.on_shell && m.kind == "roof_panel" && !seeds.iter().any(|s| std::ptr::eq(&st.members[s.1], m)));
+    let (lo, hi) = shell.bbox();
     for t in &tris {
-        let c = (shell.v[t[0] as usize] + shell.v[t[1] as usize] + shell.v[t[2] as usize]) / 3.0;
-        let m = seeds.iter().min_by(|a, b| (a.0 - c).length_squared().total_cmp(&(b.0 - c).length_squared())).unwrap().1;
+        let [a, b, c] = t.map(|i| shell.v[i as usize]);
+        let mid = (a + b + c) / 3.0;
+        let up = (b - a).cross(c - a).normalize_or_zero().y.abs();
         let outer = t.iter().all(|&i| shell.surf_of(i as usize) == Surf::Outer);
+        let m = match roof {
+            Some(r) if up > 0.8 && mid.y > hi.y - 0.1 * (hi.y - lo.y) && outer => r,
+            _ => seeds.iter().min_by(|a, b| (a.0 - mid).length_squared().total_cmp(&(b.0 - mid).length_squared())).unwrap().1,
+        };
         // a pressed panel is one sheet (the outer face); a closed section is both walls
-        if outer || st.members[m].section != Section::Panel {
+        if outer || closed(st.members[m].kind) {
             of.entry(m).or_default().push(*t);
         }
     }
@@ -156,6 +165,13 @@ fn body_parts(st: &Structure, shell: &Mesh) -> Vec<Part> {
         }
     }
     out
+}
+
+/// Whether a member that is the shell's skin is a closed section (its outer and its inner
+/// wall are both its sheet): the pillars, the roof's rails, headers and bows. The floor, the
+/// roof panel and the quarters are one pressed sheet.
+fn closed(kind: &str) -> bool {
+    kind.ends_with("_pillar") || kind == "roof_rail" || kind == "roof_bow"
 }
 
 /// A round tube from `a` to `b` (eight sides).
@@ -273,6 +289,12 @@ pub fn write(name: &str, params: &str, dir: &std::path::Path) -> Result<Vec<Stri
     for (f, bytes) in files {
         std::fs::write(dir.join(f), bytes).map_err(|e| format!("{}: {e}", dir.join(f).display()))?;
     }
+    // The design's own drawing, for the reduction to bind to its nodes (`fe_convert --visual`:
+    // `visual/visual.json` names each mesh's group once the reduction has made them,
+    // tools/fe-import/gen_visual.py).
+    let glb = engine_vehiclegen::export::glb(&rp, &b.markers, b.paint, b.metallic, b.roughness);
+    std::fs::create_dir_all(dir.join("visual")).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join("visual").join(format!("{name}.glb")), glb).map_err(|e| e.to_string())?;
     notes.push(format!("{} parts ({body_count} of the body-in-white), {} joins", parts.len(), joins.len()));
     Ok(notes)
 }

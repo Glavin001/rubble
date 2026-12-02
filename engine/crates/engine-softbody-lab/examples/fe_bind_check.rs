@@ -455,8 +455,11 @@ fn crash(dir: &Path, car: &Car) -> Result<(Vec<(String, f32, Vec<Vec3>)>, Vec<(V
     let parent = abs.parent().ok_or("CAR_DIR has no parent")?;
     let folder = abs.file_name().and_then(|f| f.to_str()).ok_or("CAR_DIR name")?;
     std::env::set_var("RUBBLE_LOCAL_MODS", parent);
-    let s = cr::get("S11").ok_or("no S11")?;
-    let (f, base) = s.family().ok_or("S11 has no family")?;
+    // `FE_FILM_SCENARIO=S01` (or any scenario of one car against fixed boxes): that crash in
+    // place of S11, for a film of it.
+    let id = std::env::var("FE_FILM_SCENARIO").unwrap_or_else(|_| "S11".into());
+    let s = cr::get(&id).ok_or_else(|| format!("no scenario {id}"))?;
+    let (f, base) = s.family().ok_or_else(|| format!("{id} has no family"))?;
     let v = f.parse_onto(base, &[("car".into(), format!("local:{folder}/{}", car.pc_path))])?;
     let s = s.with_values(&v)?;
     let templates = engine_softbody_authoring::crash_templates::templates_for(&s)?;
@@ -538,7 +541,7 @@ fn crash(dir: &Path, car: &Car) -> Result<(Vec<(String, f32, Vec<Vec3>)>, Vec<(V
     let m = |k: &str| report.metrics.get(k).copied();
     let fails: Vec<String> = report.failures().iter().map(|r| r.name.clone()).collect();
     println!(
-        "S11 on {folder}: impact at {impact:.3} s; crush peak {:?} m, residual {:?} m, COM restitution {:?}, energy created {:?} J at the 4 ms samples (per step, which they can hide: energy_probe, fleet_accept.py s11); failing {fails:?}",
+        "{id} on {folder}: impact at {impact:.3} s; crush peak {:?} m, residual {:?} m, COM restitution {:?}, energy created {:?} J at the 4 ms samples (per step, which they can hide: energy_probe, fleet_accept.py s11); failing {fails:?}",
         m("car.crush_peak"), m("car.crush_residual"), m("car.com.restitution"), m("all.energy_gain_j")
     );
     let metrics = json!({"impact_s": impact, "failures": fails, "metrics": report.metrics});

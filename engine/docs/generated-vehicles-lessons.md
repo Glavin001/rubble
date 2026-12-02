@@ -1531,6 +1531,29 @@ what the front's peak asks) and Y1 are this, C1 and C9 are the collision skin (1
 triangles where the band is 236 to 414: the generator's 25 mm refinement of large flat
 faces is not a real model's mesh), M2, M3 and N5 are mass shares within 2 % of their bands.
 
+**Later the same day.** The bridge gives the pillars, the roof's rails, headers and bows
+both of the shell's walls (they are closed sections; the design's `Section` says `Panel` for
+every member on the shell, so the member's kind decides) and the roof panel the shell's
+upward faces at roof height (it has no node to be found by). Body sheet 370 kg. Across the
+cabin 257 kN (154), through the roof 357 (228), the door opening 57 mm at its peak and
+21 left (the Camry's 39 and 14), and rule Y5 is met; the cabin's planes 1,154 kN,
+restitution 0.34 and 38 % of the cabin's beams bent are as they were. The steel crossing a
+cabin plane, measured on the summaries: the design's 84 cm² against 150 to 170 cm² on four
+real models, the floor the largest part of the difference (30 cm² against 37 to 74).
+
+The design's own drawing is bound to the car (`gen_summary` writes `visual/<design>.glb`,
+`tools/fe-import/gen_visual.py` names each mesh's group from the reduction's report,
+`fe_convert --visual`): 103 meshes, rest error 0.001 mm, panes as glass.
+
+`tools/fe-import/compare_video.sh OUT BEFORE_CAR AFTER_CAR [SCENARIO ...]` films two car
+folders in the same reference crashes side by side (`fe_bind_check` takes any crash of one
+car against fixed boxes with `FE_FILM_SCENARIO`). The zone-table sedan against the back-end
+sedan in S11, S01 and S13, looked at: **the back-end car is not yet the better picture.**
+Its nose shortens with the hood staying a flat sheet where the zone-table car's hood
+buckles; a pale panel leaves the roof; a door's trim card shows through its skin; in the
+side pole its front door stands open. These are the drawing's binding and the closures'
+own beams (a 0.7 mm hood of two walls reduced to 24 nodes), not the cabin: next after (1).
+
 Next, in the order the measurements give: (1) the members' real build in
 `engine_vehiclegen::structure` (outer, inner and reinforcement walls for sills, pillars,
 roof rails and the door ring; the roof panel's and floor's own sheet), which is the cabin's
