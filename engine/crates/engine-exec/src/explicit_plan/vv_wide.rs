@@ -274,6 +274,55 @@ pub(super) fn on(planner: &FramePlanner, sw: &Switches, steps: u32, vv: bool) ->
         && modules(sw, vv, planner.has_surface()).iter().all(|m| (sw.ready)(m))
 }
 
+/// The first condition of [`on`] that fails (`None`: the frame runs this schedule), by
+/// name: a diagnostic (`RUBBLE_VV_WIDE_WHY=1` prints it from [`super::schedule::frame`]
+/// whenever it changes). On the lab's 8-car mountain (surface off) it is "no plan without
+/// a group seen (seen Some(1))" for the whole run: the plan makes one group of all eight
+/// cars from the start, their frame bounds (each car's box, its travel over the plan and
+/// the 1 m margin) overlapping while the nearest cars are 7 to 40 cm apart
+/// (vehicle-perf-first-principles.md §8.65).
+pub fn blocker(planner: &FramePlanner, sw: &Switches, steps: u32, vv: bool) -> Option<String> {
+    let checks: [(bool, &str); 14] = [
+        (planner.vv_wide, "set_vv_wide off"),
+        (planner.contact_active(), "vehicle contact not active"),
+        (planner.wide_ok(), "wide passes not possible (wide_ok)"),
+        (planner.wide_on, "wide passes not chosen (set_wide)"),
+        (!planner.sleep_on(), "vehicle sleep on"),
+        (!planner.aero, "slide nodes (aero)"),
+        (planner.vv_seen == Some(0), "no plan without a group seen"),
+        (sw.wide_allowed, "wide not allowed"),
+        (sw.wide_list, "wide list off"),
+        (sw.group_split_tests, "group split tests off"),
+        (sw.current, "not the current kernels"),
+        (!sw.debug, "debug pipeline"),
+        (!sw.wheels_bodies, "wheels see bodies"),
+        (steps >= 2, "fewer than 2 steps"),
+    ];
+    if let Some((_, why)) = checks.iter().find(|(ok, _)| !ok) {
+        return Some(if *why == "no plan without a group seen" { format!("{why} (seen {:?})", planner.vv_seen) } else { why.to_string() });
+    }
+    let missing: Vec<String> = modules(sw, vv, planner.has_surface()).into_iter().filter(|m| !(sw.ready)(m)).collect();
+    (!missing.is_empty()).then(|| format!("modules not ready: {}", missing.join(", ")))
+}
+
+/// `RUBBLE_VV_WIDE_WHY=1`: [`blocker`] printed whenever it changes (`group`: the frame is
+/// on the split group path; off it, "not the split group path").
+pub(super) fn why_print(planner: &FramePlanner, sw: &Switches, steps: u32, vv: bool, group: bool) {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static LAST: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+    static FRAMES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    if !*ON.get_or_init(|| std::env::var("RUBBLE_VV_WIDE_WHY").as_deref() == Ok("1")) {
+        return;
+    }
+    let frame = FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let why = if group { blocker(planner, sw, steps, vv).unwrap_or_else(|| "taken".into()) } else { "not the split group path".into() };
+    let mut last = LAST.lock().unwrap();
+    if last.as_deref() != Some(why.as_str()) {
+        eprintln!("vv_wide why: {why} (from planned frame {frame}; vehicles {}, steps {steps}, self split vv {vv})", planner.vehicles());
+        *last = Some(why);
+    }
+}
+
 /// The perf flags `flags` of a step's parameter copy on the split group path. Today's
 /// frame: without [`PERF_HIT_SLOT_MAP`] (on that path bit 27 is the level slots', which
 /// the groups' pass reads from these copies when its tests are not split). With the
@@ -511,6 +560,35 @@ mod tests {
             }
             assert!(WideSlot::FleetLarger.offset() + 16 == WIDE_ARGS_BYTES);
         }
+    }
+
+    /// The diagnostic names a blocker exactly when the schedule is not taken, and names
+    /// the one that holds the frame back.
+    #[test]
+    fn the_blocker_is_what_keeps_the_wide_frame_out() {
+        let up = ExplicitUpload::new(&cars(3, false), None);
+        let ready = |_: &str| true;
+        let late = |m: &str| m != VV_GATE.0;
+        let mut planner = FramePlanner::new(&up.layout);
+        planner.set_wide(true);
+        let sw = switches(&ready, 3, up.layout.lanes);
+        let check = |planner: &FramePlanner, sw: &Switches, want: Option<&str>| {
+            let b = blocker(planner, sw, 4, true);
+            assert_eq!(b.is_none(), on(planner, sw, 4, true));
+            match want {
+                None => assert!(b.is_none(), "{b:?}"),
+                Some(w) => assert!(b.as_deref().is_some_and(|b| b.starts_with(w)), "{b:?}, want {w}"),
+            }
+        };
+        check(&planner, &sw, Some("set_vv_wide off"));
+        planner.set_vv_wide(true);
+        check(&planner, &sw, Some("no plan without a group seen (seen None)"));
+        planner.set_vv_wide_seen(Some(1));
+        check(&planner, &sw, Some("no plan without a group seen (seen Some(1))"));
+        planner.set_vv_wide_seen(Some(0));
+        check(&planner, &sw, None);
+        check(&planner, &Switches { wide_list: false, ..switches(&ready, 3, up.layout.lanes) }, Some("wide list off"));
+        check(&planner, &switches(&late, 3, up.layout.lanes), Some("modules not ready: explicit_vv_gate"));
     }
 
     /// The host's read of the plan's groups of two or more: word 15 less one; a plan
