@@ -185,7 +185,7 @@ explicit_beams_wide_aux 34596
 explicit_beams_wide_beams 10311
 explicit_beams_wide_begin 191
 explicit_beams_wide_centred_beams 3568
-explicit_beams_wide_centred_nodes 656
+explicit_beams_wide_centred_nodes 1931  # 2026-12-02: the static guard of the centred correction (staticGuard: the box slots and shapeNormal), 1755 + 10 %
 explicit_beams_wide_close 271
 explicit_beams_wide_close_vv 330
 explicit_beams_wide_end 251
