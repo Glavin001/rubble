@@ -14,7 +14,7 @@
 //!   folder or a design's name (`--mods DIR`/`<design>_new`, default `out/gen`).
 //! - `--car showcase` (default: the page's authored sedan, low resolution) | `sedan` (the
 //!   explicit solver's procedural sedan).
-//! - `--surface 0|1`: the car's opt-in surface contact (default: the script's, else off).
+//! - `--surface 0|1`, `--wall-contact 0|1`, `--series-bar 0|1`: the car's opt-in surface contact and, with it, the wall-contact rules (spec §38.9); the anti-roll bars' series rule (default: the script's, else off).
 //! - `--edge 0|1`: edge vehicle contact (default off).
 //! - `--secs S`: the run's length (default: the script's duration).
 //! - `--seed N`, `--steepness D`, `--roughness R`, `--terrain ledges|rolling`: the mountain's.
@@ -29,9 +29,9 @@ use rubble::vehicle_lab::{Lab, LabOptions, Scene};
 use rubble::*;
 use serde_json::{json, Value};
 
-#[path = "vehicle_lab/census.rs"]
-mod census;
+#[path = "vehicle_lab/census.rs"] mod census;
 #[path = "vehicle_lab/ab.rs"] mod ab;
+#[path = "vehicle_lab/kernel_profile.rs"] mod kernel_profile;
 use census::*;
 
 fn arg(k: &str) -> Option<String> {
@@ -148,7 +148,7 @@ fn options(script: &Value) -> LabOptions {
     let o = v.as_object_mut().expect("a script object");
     // `--surface`, `--edge` (edge vehicle contact, off by default), `--wheels-bodies` (off), `--pieces`
     // (on) and `--bit-exact` (`RUBBLE_BIT_EXACT=1` too): 0|1, the lab's options of those names.
-    for (flag, key) in [("--surface", "surface"), ("--edge", "edge"), ("--bit-exact", "bitExact"), ("--wheels-bodies", "wheelsHitBodies"), ("--pieces", "pieceLabels")] {
+    for (flag, key) in [("--surface", "surface"), ("--wall-contact", "wallContact"), ("--series-bar", "seriesBar"), ("--edge", "edge"), ("--bit-exact", "bitExact"), ("--wheels-bodies", "wheelsHitBodies"), ("--pieces", "pieceLabels")] {
         if let Some(s) = arg(flag) {
             o.insert(key.into(), json!(s == "1"));
         }
@@ -1188,7 +1188,6 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
             x.set_piece_labels(0, if on && !labels.is_empty() { labels } else { &zeros });
         } else if reuse_ab {
             x.set_pair_reuse(on);
-
         } else if !x.set_named_switch(arg("--ab-switch").as_deref().unwrap_or(""), on) {
             x.set_surface_culls(on);
         }
@@ -1310,6 +1309,7 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
             x.wait();
             let snap = x.snapshot();
             census::self_pairs(x, &snap, arg("--self-census").and_then(|v| v.parse().ok()), lab.bench.t);
+            kernel_profile::run(x, &snap, lab.bench.t, &|x, on| switch(x, on, &labels))?;
             // `--ab-ablate M1,M2,…`: after the A/B, the same frames under each ablation
             // mask (time only; 2147483648 is the ablation kernel with nothing skipped).
             if let Some(masks) = arg("--ab-ablate") {

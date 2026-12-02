@@ -33,6 +33,8 @@ pub const FACING_DOWN: f64 = 0.3;
 pub const OWN: u8 = 0;
 pub const TRIM: u8 = 1;
 pub const GLASS: u8 = 2;
+/// A pit's floor ([`pits`]): the part's own steel, a place for nodes, not judged by C1.
+pub const PIT: u8 = 3;
 
 /// Whether a group gets a surface skin.
 pub fn skinned(k: Kind) -> bool {
@@ -191,7 +193,92 @@ pub fn outer_samples(s: &Summary, cls: &Classification) -> Outer {
     let bottom: Vec<Vec<Sample>> = (0..cls.groups.len())
         .map(|g| if cls.groups[g].kind == Kind::Body && !std::env::var("FE_SKIN_BOTTOM").is_ok_and(|x| x == "0") { bottom_samples(s, cls, &owner, &glass, g) } else { Vec::new() })
         .collect();
-    Outer(done(pools), glass, done(under_pools), bottom)
+    let mut side = done(pools);
+    let pit = pits(&mut side);
+    if std::env::var("FE_SKIN_DEBUG").is_ok() {
+        eprintln!("pit floors (not judged by C1): {pit:.3} m2");
+    }
+    Outer(side, glass, done(under_pools), bottom)
+}
+
+/// A pit's floor faces up: its samples' mean outward normal's y at least this (an exposed
+/// part of its own, a step bumper facing back, a mirror cap, is no floor).
+pub const PIT_UP: f64 = 0.7;
+/// A free glass edge takes a node only within this of the part's own steel (`fe`: its FE
+/// points, hidden ones too; rulebook N6's 5 cm): the flange the glass sits in.
+pub const GLASS_STEEL: f64 = 0.05;
+/// A glass edge with no outer steel of its part within this (m) is a free edge.
+pub const GLASS_FREE: f64 = 0.10;
+
+/// The free glass edge rule (rulebook 12.aq; `FE_GLASS_EDGE=0` off): see `surface_nodes_inner`.
+pub fn free_glass_edge() -> bool {
+    !std::env::var("FE_GLASS_EDGE").is_ok_and(|v| v == "0")
+}
+
+/// A pit's floor has no other outer surface within this of it (m).
+pub const PIT_APART: f64 = 0.15;
+/// A pit's floor is under this area (m2): a square [`super::skin_mesh::FILL_MAX`] round.
+pub const PIT_M2: f64 = 0.39;
+
+/// The pit rule (rulebook 12.aq; `FE_PIT=0` off). The envelope's ball (1.0 m across) enters an
+/// opening wider than itself (a pickup's bed, 1.6 m) and touches the middle of its floor only:
+/// an island of outer surface that touches no other outer surface of the car. Under
+/// [`PIT_M2`] it cannot carry skin, by the lint's own hole rule (a piece under 2.5 m round is a
+/// hole, `skin_mesh::drop_islands`), and nothing wider than the ball reaches it without
+/// meeting the rim first. Such an island is a pit's floor: its samples are marked [`PIT`].
+/// They stay places for nodes and patches as before; coverage (C1) does not judge them, and
+/// their area is reported. Returns the area marked (m2).
+pub fn pits(side: &mut [Vec<Sample>]) -> f64 {
+    if std::env::var("FE_PIT").is_ok_and(|v| v == "0") {
+        return 0.0;
+    }
+    let all: Vec<(usize, usize)> = side.iter().enumerate().flat_map(|(g, v)| (0..v.len()).map(move |k| (g, k))).collect();
+    let grid = super::summary::Grid::new(all.iter().map(|&(g, k)| side[g][k].p).collect(), 0.05);
+    let mut comp = vec![usize::MAX; all.len()];
+    let (mut area, mut up, mut n) = (Vec::new(), Vec::new(), 0usize);
+    for s in 0..all.len() {
+        if comp[s] != usize::MAX {
+            continue;
+        }
+        comp[s] = n;
+        let (mut stack, mut a, mut ny) = (vec![s], 0.0, 0.0);
+        while let Some(i) = stack.pop() {
+            let x = &side[all[i].0][all[i].1];
+            a += x.area;
+            ny += x.area * x.n.y;
+            grid.within(grid.pts[i], super::skin_mesh::TOUCH, |j, _| {
+                if comp[j as usize] == usize::MAX {
+                    comp[j as usize] = n;
+                    stack.push(j as usize);
+                }
+            });
+        }
+        area.push(a);
+        up.push(ny / a.max(1e-12));
+        n += 1;
+    }
+    // (the largest piece is the car; a pit's floor is a piece of its own)
+    let most = area.iter().copied().fold(0.0, f64::max);
+    let mut pit: Vec<bool> = area.iter().zip(&up).map(|(&a, &u)| a < PIT_M2 && a < most && u >= PIT_UP).collect();
+    // and it stands apart: no other outer surface within [`PIT_APART`] of it (a cowl panel, a
+    // step pad or a lamp a seam away from its neighbours is the car's surface)
+    for i in 0..all.len() {
+        if pit[comp[i]] {
+            let mut near = false;
+            grid.within(grid.pts[i], PIT_APART, |j, _| near |= comp[j as usize] != comp[i]);
+            if near {
+                pit[comp[i]] = false;
+            }
+        }
+    }
+    let mut marked = 0.0;
+    for (i, &(g, k)) in all.iter().enumerate() {
+        if pit[comp[i]] {
+            marked += side[g][k].area;
+            side[g][k].kind = PIT;
+        }
+    }
+    marked
 }
 
 /// The column the body's bottom is pooled on (m): the samples' own cell, so two neighbouring columns touch ([`super::skin_mesh::TOUCH`]).
@@ -319,7 +406,7 @@ pub fn node_cap(kind: Kind, mass_kg: f64) -> usize {
 /// put on it) and mirrored as the placement does. Deterministic: ties to the lower sample.
 #[allow(clippy::too_many_arguments)]
 pub fn surface_nodes(samples: &[Sample], have: &[DVec3], cls: &Classification, g: usize, mirror: bool, min_sep: f64, ground: f64, snap: f64) -> Vec<DVec3> {
-    surface_nodes_within(samples, have, cls, g, mirror, min_sep, ground, snap, usize::MAX, None)
+    surface_nodes_within(samples, have, cls, g, mirror, min_sep, ground, snap, usize::MAX, None, None)
 }
 
 /// The reach a sample's outline test looks round it (m).
@@ -349,14 +436,14 @@ pub fn outline(samples: &[Sample], cand: &[(DVec3, DVec3)]) -> Vec<bool> {
 /// parts' outer surface, whose edge against this part's glass is its glass's border too (a
 /// backlight's lower edge meets the trunk lid, its own deck flange under the glass hidden).
 #[allow(clippy::too_many_arguments)]
-pub fn surface_nodes_within(samples: &[Sample], have: &[DVec3], cls: &Classification, g: usize, mirror: bool, min_sep: f64, ground: f64, snap: f64, room: usize, others: Option<&super::summary::Grid>) -> Vec<DVec3> {
+pub fn surface_nodes_within(samples: &[Sample], have: &[DVec3], cls: &Classification, g: usize, mirror: bool, min_sep: f64, ground: f64, snap: f64, room: usize, others: Option<&super::summary::Grid>, fe: Option<&super::summary::Grid>) -> Vec<DVec3> {
     // the part's count exactly (rulebook N3): a symmetric part whose room ends one unit short
     // with no centre-plane place left took a centre-plane place earlier that a pair could have
     // taken; that place is passed over and the room filled again (the 2012 Camry's front cover
     // ended 18 against its 19)
     let mut forbid: Vec<DVec3> = Vec::new();
     loop {
-        let out = surface_nodes_inner(samples, have, cls, g, mirror, min_sep, ground, snap, room, others, &forbid);
+        let out = surface_nodes_inner(samples, have, cls, g, mirror, min_sep, ground, snap, room, others, fe, &forbid);
         let units: usize = out.iter().map(|q| if mirror && q.x != 0.0 { 2 } else { 1 }).sum();
         let short = mirror && room != usize::MAX && room >= units && room - units == 1;
         let last_c = out.iter().rev().find(|q| q.x == 0.0).copied();
@@ -368,7 +455,7 @@ pub fn surface_nodes_within(samples: &[Sample], have: &[DVec3], cls: &Classifica
 }
 
 #[allow(clippy::too_many_arguments)]
-fn surface_nodes_inner(samples: &[Sample], have: &[DVec3], cls: &Classification, g: usize, mirror: bool, min_sep: f64, ground: f64, snap: f64, room: usize, others: Option<&super::summary::Grid>, forbid: &[DVec3]) -> Vec<DVec3> {
+fn surface_nodes_inner(samples: &[Sample], have: &[DVec3], cls: &Classification, g: usize, mirror: bool, min_sep: f64, ground: f64, snap: f64, room: usize, others: Option<&super::summary::Grid>, fe: Option<&super::summary::Grid>, forbid: &[DVec3]) -> Vec<DVec3> {
     let (kind, mass_kg) = (cls.groups[g].kind, cls.groups[g].mass_kg);
     let units = |q: &DVec3| if mirror && q.x != 0.0 { 2 } else { 1 };
     let mut count = have.len();
@@ -381,9 +468,21 @@ fn surface_nodes_inner(samples: &[Sample], have: &[DVec3], cls: &Classification,
     // rear window's lower edge on the deck: with no node there no triangle spans the Taurus's
     // backlight, 0.5 m from the skin)
     let steel = super::summary::Grid::new(samples.iter().filter(|s| s.kind != GLASS).map(|s| s.p).collect(), 0.05);
+    // and a glass's free edge: where the glass ends with no outer steel of its part within
+    // [`GLASS_FREE`] but its hidden steel within [`GLASS_STEEL`] (a backlight's edge over a
+    // parcel shelf or a deck hidden by the lid: the Taurus's C1 0.176 -> 0.142 m). Where the
+    // visible glass ends far from any steel (a pickup's rear window cut off by the bed, 13 cm
+    // above the cab's back wall) a node would stand on glass alone (N6): none is placed
+    let free: Vec<bool> = if free_glass_edge() && fe.is_some() {
+        let pairs: Vec<(DVec3, DVec3)> = samples.iter().map(|s| (s.p, s.n)).collect();
+        outline(samples, &pairs)
+    } else {
+        Vec::new()
+    };
+    let edge = |k: usize, s: &Sample| s.kind == GLASS && free.get(k).copied().unwrap_or(false) && steel.dist(s.p, GLASS_FREE) >= GLASS_FREE && fe.is_some_and(|f| f.dist(s.p, 0.1) <= GLASS_STEEL);
     let border = |s: &Sample| s.kind != GLASS || steel.dist(s.p, 0.1) < GLASS_BORDER || others.is_some_and(|o| o.dist(s.p, 0.1) < GLASS_BORDER);
     let banned = |p: DVec3| mirror && p.x.abs() < snap && forbid.iter().any(|f| f.distance(DVec3::new(0.0, p.y, p.z)) < min_sep);
-    let keep: Vec<&Sample> = samples.iter().filter(|s| border(s) && s.p.y >= ground && (!mirror || s.p.x > -snap) && !banned(s.p)).collect();
+    let keep: Vec<&Sample> = samples.iter().enumerate().filter(|(k, s)| border(s) || edge(*k, s)).map(|x| x.1).filter(|s| s.p.y >= ground && (!mirror || s.p.x > -snap) && !banned(s.p)).collect();
     let cand: Vec<(DVec3, DVec3)> = keep.iter().map(|s| (s.p, s.n)).collect();
     // the ends pass places nodes on the part's own steel or cover only: a trim the part carries
     // (a plate, a grille insert ahead of the bumper on the Taurus's body) has no structure of

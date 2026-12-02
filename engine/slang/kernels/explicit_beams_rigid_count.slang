@@ -677,6 +677,15 @@ uint nodeUpdateCoupled(uint gi, uint4 info, uint vehicle, uint local, uint step,
     float3 pos = P.xyz;
     float3 vel = V.xyz;
     float mass = P.w;
+    // FLAG_STATIC_GUARD: the passes of the box slots' loop below, the velocity the guard
+    // works on (the node's after its forces), and whether it took anything out.
+    uint guardPasses = 1u;
+#ifndef EB_NO_SURFACE
+    if ((flagsV & (FLAG_STATIC_GUARD | 131072u)) == (FLAG_STATIC_GUARD | 131072u) && (flags & NODE_IMMOVABLE) == 0u)
+        guardPasses = 4u;
+#endif
+    float3 gv = vel;
+    bool guarded = false;
     if ((flags & NODE_NO_GROUND) == 0u)
     {
         float3 x = origin + pos;
@@ -695,46 +704,60 @@ uint nodeUpdateCoupled(uint gi, uint4 info, uint vehicle, uint local, uint step,
             cfAdd(gi, c);
             f += c;
         }
-        for (uint b = 0u, bStop = EB_END(476, b, boxCount, 1u); b < bStop; b++)
+        // The box slots: the contact of a node inside one, then (guardPasses > 1, the
+        // guard) up to three tests of its end point.
+        for (uint it = 0u, itStop = EB_END(1035, it, guardPasses, 1u); it < itStop; it++)
         {
-            uint4 lo4 = gStatic[gP.boxBase + (boxOff + b) * 2u];
-            uint4 hi4 = gStatic[gP.boxBase + (boxOff + b) * 2u + 1u];
-            float3 lo = asfloat(lo4.xyz);
-            float3 hi = asfloat(hi4.xyz);
-            if (x.x > lo.x && x.x < hi.x && x.y > lo.y && x.y < hi.y && x.z > lo.z && x.z < hi.z)
+            float3 q = x;
+            if (it != 0u) q = sadd3(sadd3(x, sscale(gv, STEP)), shift);
+            float4 hit = float4(0.0, 0.0, 0.0, 0.0);
+            for (uint b = 0u, bStop = EB_END(476, b, boxCount, 1u); b < bStop; b++)
             {
+                uint4 lo4 = gStatic[gP.boxBase + (boxOff + b) * 2u];
+                uint4 hi4 = gStatic[gP.boxBase + (boxOff + b) * 2u + 1u];
+                float3 lo = asfloat(lo4.xyz);
+                float3 hi = asfloat(hi4.xyz);
+                if (!(q.x > lo.x && q.x < hi.x && q.y > lo.y && q.y < hi.y && q.z > lo.z && q.z < hi.z)) continue;
                 float4 n = float4(0.0, 0.0, -1.0, 1.0);
                 if (lo4.w == 0u)
                 {
-                    float d = x.z - lo.z;
-                    if (hi.z - x.z < d) { d = hi.z - x.z; n.xyz = float3(0.0, 0.0, 1.0); }
-                    if (x.x - lo.x < d) { d = x.x - lo.x; n.xyz = float3(-1.0, 0.0, 0.0); }
-                    if (hi.x - x.x < d) { d = hi.x - x.x; n.xyz = float3(1.0, 0.0, 0.0); }
-                    if (x.y - lo.y < d) { d = x.y - lo.y; n.xyz = float3(0.0, -1.0, 0.0); }
-                    if (hi.y - x.y < d) { d = hi.y - x.y; n.xyz = float3(0.0, 1.0, 0.0); }
+                    float d = q.z - lo.z;
+                    if (hi.z - q.z < d) { d = hi.z - q.z; n.xyz = float3(0.0, 0.0, 1.0); }
+                    if (q.x - lo.x < d) { d = q.x - lo.x; n.xyz = float3(-1.0, 0.0, 0.0); }
+                    if (hi.x - q.x < d) { d = hi.x - q.x; n.xyz = float3(1.0, 0.0, 0.0); }
+                    if (q.y - lo.y < d) { d = q.y - lo.y; n.xyz = float3(0.0, -1.0, 0.0); }
+                    if (hi.y - q.y < d) { d = hi.y - q.y; n.xyz = float3(0.0, 1.0, 0.0); }
                 }
                 else
-                    n = shapeNormal(lo4.w, gP.boxBase + hi4.w, x);
-                if (n.w != 0.0)
-                {
-                    float3 c = contactForce(f, vel, mass, n.xyz, surfaceV(boxSurface(), vehicle), 0.0, V.w);
-                    cfAdd(gi, c);
-                    f += c;
-                }
+                    n = shapeNormal(lo4.w, gP.boxBase + hi4.w, q);
+                if (n.w == 0.0) continue;
+                hit = n;
+                if (it != 0u) break;
+                float3 c = contactForce(f, vel, mass, n.xyz, surfaceV(boxSurface(), vehicle), 0.0, V.w);
+                cfAdd(gi, c);
+                f += c;
             }
-        }
+            if (it == 0u)
+            {
 #ifdef EB_ABLATE
-        // Measurement only: 65536 the node's proxy contact.
-        float3 fr = (gP.ablate & 65536u) != 0u ? f : cplContacts(vehicle, local, pos, f, vel, mass, V.w, rb, rn);
+                // Measurement only: 65536 the node's proxy contact.
+                float3 fr = (gP.ablate & 65536u) != 0u ? f : cplContacts(vehicle, local, pos, f, vel, mass, V.w, rb, rn);
 #else
-        float3 fr = cplContacts(vehicle, local, pos, f, vel, mass, V.w, rb, rn);
+                float3 fr = cplContacts(vehicle, local, pos, f, vel, mass, V.w, rb, rn);
 #endif
-        cfAdd(gi, fr - f);
-        f = fr;
+                cfAdd(gi, fr - f);
+                f = fr;
+                if (guardPasses == 1u) break;
+                gv = sadd3(vel, sscale(sdiv3(f, mass), STEP));
+            }
+            if (!guardPass(it, hit, gv, shift)) break;
+            guarded = true;
+        }
     }
     if ((flags & NODE_IMMOVABLE) == 0u)
     {
         vel = sadd3(vel, sscale(sdiv3(f, mass), STEP));
+        if (guarded) vel = gv;
         pos = sadd3(pos, sscale(vel, STEP));
         pos = takeSteps(pos, shift, lift);
     }

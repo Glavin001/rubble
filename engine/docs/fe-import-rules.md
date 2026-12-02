@@ -1916,3 +1916,601 @@ their cell already stand within 1-4 cm of it, so moving them adds no skin: far f
 is exhausted as a way to C1 and C9 at this node count.** What is left is the owner's decision
 (handoff, "Decisions waiting"): a band for converted cars set from evidence, or a node count
 above N2.
+
+### 12.ai The body's skin fitted to C1 and C9: clears the Yaris, creates energy; built, OFF (2026-11-30)
+
+The owner's go-ahead (2026-11-30) was to give the body the nodes its skin lacks. Measured
+first with a count by hand (`FE_BODY_SKIN_EXTRA=n`: n more body nodes, surface nodes only):
+
+| model | extra | C1 p99 (band <= 0.127 m) | C9 count | C9 edge p50 (band 0.36-0.54) |
+|---|---|---|---|---|
+| Yaris | 0 / 16 / 24 / 32 / 40 | 0.178 / 0.118 / 0.118 / 0.123 / pass | 189 fail / 215 / 231 / 239 / pass | 0.50 / 0.429 / 0.364 / 0.353 fail / 0.330 fail |
+| Taurus | 0 / 40 / 50 / 60 / 70 | 0.176 / 0.159 / 0.084 / 0.084 / pass | 203 fail / pass | 0.556 fail / pass / 0.369 / 0.347 fail / 0.319 fail |
+| Rogue | 0 / 40 / 50 / 58 / 70 | 0.192 / 0.136 / 0.127 / 0.127 / pass | pass | 0.544 fail / pass / 0.344 fail / 0.326 fail / 0.320 fail |
+| Silverado | 0 / 40 / 70 | 0.281 / 0.285 / 0.309 | - | 0.36 / 0.294 fail / 0.266 fail |
+| Camry | 0 / 40 / 70 | pass | pass | pass / 0.346 fail / 0.304 fail |
+
+So the count that meets coverage is each body's own, the window is narrow (too many nodes and
+the skin's edges fall under C9's band), the Rogue has no count that passes both (C1 reaches its
+band at 50, the edge leaves its band before 50), and the Silverado's coverage does not depend on
+the count (its worst surface is where no node may stand: see handoff item 4).
+
+**The fit (`skin_fit.rs`, `FE_SKIN_FIT=1`):** the body takes the fewest surface nodes past its
+count, in steps of 4 up to 60, with which C1 and both C9 rows pass; N1 and N2 are judged on the
+count without them (the bands count a shell; a converted body also carries 32-59 inside member
+nodes, 12.af); when no count passes all three the car is as built. Result: Yaris 8 nodes, **no
+failed rule** (112 of 112), parked 1.82 mm, paint in the wall 36 mm; Taurus 44 nodes, B3 alone,
+parked 6.36 to 4.75 mm, paint 55 mm; Rogue, Silverado, Camry unchanged. A model with no passing
+count pays for the search: 16 reductions (Rogue 243 s, Silverado 332 s on a loaded machine).
+
+**Corrected in 12.ak: the default Yaris creates the same energy without the fit; the comparison below was not like for like.**
+
+**Why it is off.** S11 with the fitted cars (crash_ref 2 runs, energy_probe 4): Yaris crush
+0.67 m, 84 ms (74 before), restitution 0.25, and **260-350 J created in one step in four runs
+of four** (at 169-171 ms, in the rebound; 15 J in one run of four before); Taurus 0.86 m, 78 ms,
+0.19, 141 J in one run and 26 J in another (22 J in one before). More skin nodes are more
+stiffly held nodes for the self-contact position step to move (12.ae). Created energy is not
+traded for a rule (deciding-tradeoffs rule 1), and the cure is on the solver's side. With the
+fit off a car failing C1 or C9 says in its report's substitutions what would meet the rule.
+**When the solver's fault is fixed, turn the fit on and measure again: the Yaris is then the
+second model at zero failed rules.**
+
+### 12.aj The Taurus's B3 by construction: clears B3, creates energy; built, OFF (2026-11-30)
+
+The Taurus's three flat nodes (B3) have two causes, found with `FE_B3_DEBUG` and `FE_SKIN_DEBUG`:
+
+- **`b7c`** (the body's front centre node, 15 own beams): not flat when its braces were chosen;
+  the snap onto the paint (`skin_snap`) then moved it 0.03 m and left it at 0.0195 against the
+  band's 0.02, with no node of the body left off its plane to brace to.
+- **`bprs4l`, `bprs4r`** (surface nodes at the forward ends of the rear cover, on the side
+  wall): every cover node within the holds' reach lies within |cos| 0.17 of one plane through
+  them. The cover is one node high there: it has nothing to hold a node out of that plane.
+
+**Built:** (1) `FE_SNAP_B3=1`: a snap that would leave the moved node or one of its own part's
+neighbours under 0.02 (and flatter than it was) is not made; (2) `FE_SKIN_UNHELD=1`: a surface
+place where the part has no node leaning 0.3 out of the plane of all it could reach is passed
+over, and the room goes to the next widest gap (at most 4 places a part). Both on: the Taurus
+has no B3 failure (C1 0.176 -> 0.178, C9 203 -> 205 triangles, edge 0.556 -> 0.554, all three
+still failing); the Camry keeps no failed rule; the Yaris, Rogue and Silverado are unchanged
+(the Silverado's `bs16r` still fails B3). A first, wider version of each cost coverage
+elsewhere (the snap held to the braces' 0.03: Yaris C1 0.178 -> 0.187; the pass-over by spread
+alone: Rogue C1 0.191 -> 0.215) and was narrowed to the above.
+
+**Why they are off.** S11 on the Taurus, `energy_probe` a step at a time, four runs each, the
+crash metric's own sum (largest rise in a step):
+
+| | run 0 | run 1 | run 2 | run 3 | crush, t_max, restitution |
+|---|---|---|---|---|---|
+| both off (as before) | 1.8 J | 0 | 4.4 J | 0 | 0.87 m, 77 ms, 0.20 |
+| the snap rule alone | 38.0 J | 36.8 J | 34.4 J | 42.1 J | 0.86 m, 77 ms, 0.22 |
+| both on | 75.6 J | 50.5 J | 34.4 J | 63.5 J | 0.86 m, 76 ms, 0.22 |
+
+A front node left 0.03 m behind its paint is enough to raise the energy created in the rebound
+from 0-4 J to 34-42 J in every run: the same fault as 12.ae and 12.ai (the contact position
+step), which this work may not change. Created energy is not traded for a rule
+(deciding-tradeoffs rule 1). The pass-over alone was not crash-tested (it clears `bprs4` and
+leaves `b7c`, so B3 would still fail). **When the solver's fault is fixed, turn both on and
+measure again.**
+
+### 12.ak Re-evaluation on merged main: the Yaris's energy is not the skin fit's; velocity contact removes it; a mount node of 0.29 kg (2026-11-30)
+
+Main (e7741257f: continuous and velocity contact, #163, off by default) was merged into this
+branch and everything run again. **The five cars are byte for byte what they were, the failed
+rules are the same** (Camry none; Yaris C1 C9; Taurus B3 C1 C9; Rogue N9 C1 C9 Y1 P16; Silverado
+N6 B3 C1 Y1 Y5), and `energy_probe` built from the branch before the merge (85363f93a) gives
+the same numbers run for run: the merge changed nothing in these crashes.
+
+S11, `energy_probe`, four runs each, the **synchronised** energy's rise in a step (J; the
+measure that says energy was created, 12.ae). `energy_probe --contact discrete|edge|continuous`
+is new (it was fixed to edge); velocity contact is `--contact continuous` with `DAT_RESPONSE=vel`.
+
+| car | edge contact (the crash suite's default) | velocity contact |
+|---|---|---|
+| Camry, default | 8.4, 6.8, 0, 0 (at 427-456 ms) | 0, 0, 0, 0 |
+| Yaris, default | **419, 370, 379, 382** (at 167-187 ms) | 0, 0, 0, 0 |
+| Yaris, `FE_SKIN_FIT=1` (no failed rule) | 485, 369, 415, 428 | 0, 0, 0, 0 |
+| Taurus, default | 0.6, 0, 21.7, 0 | 0, 0, 0, 0 |
+| Taurus, `FE_SNAP_B3=1 FE_SKIN_UNHELD=1` | 92, 63, 32, 108 | **19,519**, 54, 0, 47 |
+| Rogue, default | 3.6, 0, 6.4, 0 (at 482-484 ms) | 21.8, 0, 12.6, 0 (at 484-492 ms) |
+| Silverado, default | 0, 0, 0, 0 | 0, 16.2, 0, 0 (at 357 ms) |
+
+(Discrete contact equals edge contact on the Yaris and the Silverado: one car and a wall.
+Continuous contact with position steps: Yaris 0, 463, 392, 0.)
+
+**Corrections to 12.ai and to the handoff.**
+- *The skin fit does not create the Yaris's energy.* The default Yaris creates 370-419 J in a
+  step in four runs of four; fitted, 369-485 J. 12.ai compared the fitted car with "15 J in one
+  run of four", which was 12.ae's Yaris, converted before 12.af-12.ah changed the car: not the
+  same car, not a like-for-like baseline. Which of those changes brought the Yaris from 15 J to
+  about 400 J has not been found.
+- *The Silverado creates none at defaults.* Its 32-41 J in a step is the unsynchronised sum
+  (support beams engaging at 101 ms, the explicit step's own exchange).
+- 12.aj's Taurus comparison was on one build and stands (default 0-22 J, fixed 32-108 J).
+
+**The Yaris, traced (the same in all four runs).** Body node `b8l` (the radiator support,
+0.290 kg, 19 beams, sum k/m 8.5e6 at the cap, a contact node that is not on the skin) is moved
+69-70.5 mm in one step by the contact position step, out of the front cover's triangle
+`bpfs3l bpf1l bpfs4c`. It carries the engine mount `eng3`, the battery mount `lbattery1`, three
+bumper-beam bolts, a cover bolt and both hood latch beams, each at k 1.3e5 N/m (the cap on a
+0.29 kg node). The battery mount alone stores +426 J in that step (1/2 k d^2 = 317 J for 70 mm).
+Two faults stacked:
+1. **The solver's position step** moves a node 70 mm in a step with no account of the energy
+   its beams store (12.ae's mechanism 1). Confirmed by exchange: with velocity contact, which
+   has no position step in car-against-car and car-against-itself contact, the default and the
+   fitted Yaris create 0 J in eight runs of eight.
+2. **The conversion put eight mounts and latches on a 0.29 kg node.** No rule covers it: P15
+   judges a mount node's yield capacity against its parked load, nothing judges its mass
+   against what hangs on it. 12.ae's mass floor (0.55-2.4 kg a part) was not this rule.
+
+**Velocity contact is not a finished cure.** On the B3-fixed Taurus one run of four creates
+19.5 kJ in a step at 162 ms: the cover node `bpf12r` is 44 mm *behind* the wall and is moved
+97 mm, the subframe lump's `lsubframe7` 88 mm, and the ledger still books +3,795 J to a position
+step in that step. So a position step still runs in that mode (the wall's and, by the lump node,
+at least one more), and a node passed through the wall first. The Rogue's and the Silverado's
+late rises (357-492 ms, 12-22 J) appear only or more with it; not traced (12.ae's mechanism 2,
+the anti-roll bar switching on at a landing, is the candidate). On the GPU velocity contact
+runs at about 1 s a frame and has no lab control (#163).
+
+The plan that follows from this is in `docs/handoff/fe-import.md`, "Fix plan".
+
+### 12.al Front-wall nodes only on a group as deep as a beam: the Yaris's energy was 12.ag's (2026-11-30)
+
+**Found** (the fix plan's step 2: the Yaris converted and probed with each later placement
+change off; S11, `energy_probe`, synchronised energy's rise in a step, four runs):
+
+| Yaris | energy (J) | at |
+|---|---|---|
+| as converted (12.ag's front-wall seeds on) | 419, 370, 379, 382 | 167-187 ms |
+| `FE_BEAM_FRONT=0` | 0, 0, 0, 15.2 | 440.5 ms (12.ae's door node) |
+| `FE_SKIN_SNAP=0` | 0, 198, 338, 130 | 170 ms |
+| both off | 6.8, 7.1, 5.7, 0 | 442-459 ms |
+
+So 12.ag's rule 2 (the front beam's count onto its front wall) took the Yaris from 15 J in one
+run of four to about 400 J in every run. 12.ag's own table had the signs (the Yaris's time of
+maximum crush 74 -> 83 ms, its deepest node 5.5 -> 10.8 mm, paint 33 -> 36 mm: no gain) and its
+energy was read at the 4 ms samples only (0 J), which this fault never shows.
+
+**Why.** The Yaris's and the Silverado's `bumper_beam_F` group is the beam *and the radiator
+support* (the deck welds them): its bins' median depth is 0.249 m and 0.282 m, against 0.067 m
+(Camry) and 0.056 m (Rogue), where the group is the beam alone. Seeds on the front wall moved the
+support's nodes to the beam's face, and the body's support node `b8l` (0.29 kg, eight mounts and
+latches, 12.ak) was left where the cover is pushed through it.
+
+**The rule as built** (`bumper::front_seeds`, `BEAM_DEPTH_MOST` 0.15 m): a group whose bins'
+median depth is past 0.15 m gets no front-wall seeds (`FE_BEAM_FRONT=deep` seeds it all the
+same; `FE_BEAM_FRONT_DEBUG` prints the depths). The bound lies between the two kinds measured
+(beams 5-9 cm, beam and support 25-28 cm); a third kind would need its own evidence.
+
+**Measured** (four S11 runs; `fleet_accept.py` convert, check, s11):
+
+| car | failed rules | energy a step (J) | paint in the wall | parked | crush, t max, restitution |
+|---|---|---|---|---|---|
+| Camry, Taurus, Rogue | as before | as before | as before | as before | byte for byte the same car |
+| Yaris | C1 C9 -> C1 C9 | 419 370 379 382 -> 0 0 0 15.2 | 36 -> 33 mm | 1.76 -> 1.78 mm | 0.67 m, 83 ms, 0.25 -> 0.66 m, 74 ms, 0.25 |
+| Yaris, `FE_SKIN_FIT=1` | **none (112 of 112)** | 485 369 415 428 -> **0 0 0 0** | 35 mm | 1.82 mm | 0.66 m, 76 ms, 0.26 |
+| Silverado | N6 B3 C1 Y1 Y5 -> same | 0 0 0 0 -> 7.6 0.2 0.5 6.0 (at 411-493 ms) | 42 -> 40 mm | 22.73 -> 22.81 mm | 0.79 m, 77 ms, 0.20 -> 0.76 m, 72 ms, 0.23 |
+
+The Silverado is back at 12.ae's 7.6 J (late, at a landing; not traced: 12.ae's mechanism 2 is
+the candidate). **The Yaris with the skin fit is the second car that meets every acceptance
+criterion**, and the fit is still off by default, for the Taurus:
+
+| Taurus (no front beam group; unchanged by this rule) | failed rules | energy a step (J) | parked | paint |
+|---|---|---|---|---|
+| default | B3 C1 C9 C9-edge | 0.6, 0, 21.7, 0 | 6.36 mm | 55 mm |
+| `FE_SKIN_FIT=1` | B3 | 0, 151, 30, 0 | 4.75 mm | 55 mm |
+| `FE_SKIN_FIT=1 FE_SNAP_B3=1 FE_SKIN_UNHELD=1` | **none (108 of 108)** | 38, 55, 39, 27 | 4.72 mm | 53 mm |
+
+The Taurus has no failed rule with the three switches on, and creates 27-55 J in every run:
+front cover nodes (`bpf8l`, `bpf12l`, `bpf4c`: 0.20-0.34 kg, on the skin, sum k/m 8.6e6-9.2e6)
+moved 78-94 mm in one step by the position step, 220-300 mm from any other part's triangle. With
+no front beam group its cover meets the wall itself. This is the solver's fault of 12.ae with
+nothing of the conversion's left to move; the fit stays off by default until that is fixed or
+the owner decides otherwise (a default that creates energy, deciding-tradeoffs rule 1).
+
+### 12.am Why the Yaris is clean and the Taurus is not: a cover that is not the car's face; the rule built, OFF; the fault is one fault on every car (2026-11-30)
+
+The owner's question: why does the fitted Yaris pass everything and the Taurus not.
+
+**A conversion difference, found.** A plastic sheet in a bumper's place was a bumper cover
+whatever it was. The Yaris's and the Camry's covers are their fascias. On three cars they are not:
+
+| car | classed as a bumper cover | what it is |
+|---|---|---|
+| 2001 Taurus | `BIW - tie bar module` 6.3 kg (its front 0.21 m behind the fascia's); `IN - trunk trim - I` 1.3 kg | the composite radiator support; an interior trim |
+| 2020 Rogue | `831_radiatorhousing` 2.7 kg, `Air_flow_channel` 2.1 kg (and through them the radiator, its fans and hoses, about 11 kg of trim on the cover) | the radiator's housing and duct |
+| 2007 Silverado | `48-mc-radiator_side` 1.9 kg, `mc-fanhousing` 2.3 kg (and the fans) | the radiator's side tank and fan shroud |
+
+**The rule as built** (`bumper::face_only`, `COVER_FACE` 0.10 m, `FE_COVER_FACE=1`): a cover
+candidate ends within 0.10 m of the outermost of its slot's candidates; one that does not is
+classified by the rules that follow (trim on its carrier). Reductions with it on: Camry and
+Yaris byte for byte the same; Taurus front cover 37 -> 20 nodes, B3 3 nodes -> 1 (`b7c`);
+Rogue **Y1 passes** (0.86-1.37 -> in band), N9 0.228 -> 0.224, P16 3.07 -> 2.76 mm; Silverado
+**B3 passes**, N6 6 -> 5 nodes, C1 0.281 -> 0.268 m. Not finished: the Taurus's tie bar module
+then rides the cover as trim (one join away; a bumper outranks the body at equal joins).
+
+**Why it is off.** S11 with it on (visuals remade; four runs; synchronised energy a step, J):
+
+| car | failed rules | energy, rule off | energy, rule on | paint in the wall | parked |
+|---|---|---|---|---|---|
+| Taurus, default | B3 C1 C9 | 0.6, 0, 21.7, 0 | 19.5, 0, 73.9, 0 | 55 -> 53 mm | 6.36 -> 6.22 mm |
+| Taurus, `FE_SKIN_FIT=1` | B3 | 0, 151, 30, 0 | 0.8, 0, 45.3, 0 | 55 -> 52 | 4.75 -> 4.76 |
+| Taurus, fit and the B3 switches | none | 38, 55, 39, 27 | 83, 486, 5.8, 410 | 53 -> 51 | 4.72 -> 5.05 |
+| Rogue, default | N9 C1 C9 Y1 P16 -> N9 C1 C9 P16 | 3.6, 0, 6.4, 0 | **0, 546, 711, 147** | 54 -> **102 mm** (band 70) | 3.42 -> 2.89 |
+| Silverado, default | N6 B3 C1 Y1 Y5 -> N6 C1 Y1 Y5 | 7.6, 0.2, 0.5, 6.0 | 0, 0, 0, 0 | 40 -> 42 | 22.81 -> 28.09 |
+
+A more truthful classification, and the Rogue creates 700 J and puts its paint 102 mm into the
+wall (its body's front now leads where the radiator's mass sat on the cover). Created energy is
+not traded (deciding-tradeoffs rule 1): off.
+
+**What every traced case has in common** (this entry's and 12.ak's, 12.al's):
+
+| car, state | node thrown | moved in one step | its distance from the wall after |
+|---|---|---|---|
+| Yaris (12.ag seeds) | body `b8l`, 0.29 kg | 69-70.5 mm | 68-70 mm |
+| Taurus, fit and B3 | cover `bpf8l` 0.20 kg, `bpf12l` 0.34 kg | 78-94 mm | 77-92 mm |
+| Taurus, fit, B3 and this rule | hood `hd3l`, 0.94 kg | 61 mm | 60-61 mm |
+| Rogue, this rule | hood `hd7c`, 0.57 kg | 33-62 mm | 32-62 mm |
+
+The node is moved by as much as it then stands from the wall: it was **at the wall**, on the
+wrong side of another part's skin (a body or hood node squeezed between the cover and the wall,
+or a cover node folded behind its own part), and the self-contact position step put it back on
+the right side in one step, 30-94 mm, its beams (a stop, a mount, k 1.3e5-4.4e5 N/m) storing
+500-1,350 J of which 80-710 J stays in the car. Two things in the solver, both outside this
+work: a node may cross another part's skin at the wall, and the crossing is then repaired in one
+step with no account of the energy ("prevent, not recover" is the owner's rule for contact;
+#163's continuous contact is that work). Which car shows it is decided by which node its
+front's layout traps: the default Camry, Yaris and Silverado trap none, the Taurus one in a run
+of four, and each change of the front's nodes or classes (12.ag's seeds, the fit on the Taurus,
+this rule on the Rogue) moves it to another node or another car. **The conversion cannot make
+this hold on every car by placement; it can only avoid the layouts measured to trap a node.**
+
+### 12.an Conversion audits, their tests, and telling the converter from the contact (2026-11-30)
+
+The owner asked for unit tests that detect these conversion faults and a way to reproduce a
+fault and say which layer it belongs to. Built:
+
+**Audits** (`fe_import::audit`, printed by `fe_convert` as `audit A1..A3`; reported, not judged):
+
+| audit | finds | the fault it came from |
+|---|---|---|
+| A1 a cover off the car's face | a bumper cover part ending more than 0.10 m behind its group's face | 12.am: the Taurus's tie bar module, the Rogue's radiator housing |
+| A2 a beam group deeper than a beam | a bumper beam group whose median depth is past 0.15 m (it gets no front-wall seeds) | 12.al: the Yaris's and the Silverado's beam and radiator support |
+| A3 a light node loaded with mounts | a body, frame or subframe node under 0.5 kg holding more than two mounts of other parts | 12.ak: the Yaris's `b8l`, 0.29 kg |
+
+On the real models they name what was found by hand, and more: the Yaris A2 and seven A3 nodes
+(`b8l` 0.29 kg with 5 mounts, `b13l` 0.42 kg with 7, `b26r` 0.30 kg with 7); the Taurus three A1
+parts (the tie bar module, the trunk trim, and `MC - radiator` 2.6 kg, 0.31 m behind the face,
+not seen before) and six A3 nodes.
+
+**Tests** (synthetic decks only: the box car with parts added, `tests/fe_import_decks/`):
+- `fe_import_faults`: A1 on a plastic radiator support 0.21 m behind the fascia (the default
+  classification's fault pinned as it stands, the audit's finding, the rule's effect on the
+  candidates, a rear slot judged from the rear); A2 on a 0.26 m beam group against a 0.10 m one
+  (no seeds and a finding; seeds and none); A3 on a 0.29 kg body node given three more mounts
+  (and none on the box car; none once the node is heavy); no A1 or A2 finding on the plain decks;
+  the layer function on the values measured in 12.ak-12.am.
+- `fe_import_cover_face` (its own binary: the switch is the process's environment): with
+  `FE_COVER_FACE=1` the support is not the cover's part and every part's mass has one carrier.
+- The deck helpers moved out of `fe_import_reduce` (980 -> 844 lines) into the shared module;
+  its 23 tests pass unchanged.
+
+Two first versions of A3 were wrong and the box car said so: counting hinges and latches
+reported every door hinge node (six beams by design); counting mounts on both ends reported
+the hubs' own nodes. It counts mounts on the carrier's side only.
+
+**Converter or contact** (`fleet_accept.py layers MODEL`, after `s11`; `fe_layers EDGE VEL`):
+the same four S11 runs under velocity contact (`energy_probe --contact continuous`,
+`DAT_RESPONSE=vel`), which has no position step between a car's surfaces, beside the default
+contact's; `audit::layer` reads the two:
+
+| default contact | velocity contact | layer |
+|---|---|---|
+| none | none | none |
+| energy | none (or under half) | the contact position step, on a layout of this car that exposes it: find the node (`energy_probe`'s `shifted` lines) and what of the conversion put it there (the audits) |
+| energy | the same | not the contact step: the wheels' drive pass, a beam law, the car's own beams (read the probe's ledger at the step) |
+| none, or less than half | energy | velocity contact's own |
+
+Run on the Yaris: with 12.ag's seeds, "the contact position step" (370-419 J against 0); after
+12.al with the skin fit, "none". A contact-step verdict does not clear the conversion: on the
+Yaris the cure was the conversion's (12.al). It says where the energy enters, the audits say
+what of the car invited it.
+
+**What these tests do not do.** They do not run a crash: no synthetic deck yet reproduces a
+node thrown at the wall, so a conversion change is still proven on the real models with
+`fleet_accept.py s11` and `layers` (four runs, the synchronised energy a step, never the 4 ms
+samples alone: 12.ag was adopted on those and created 400 J).
+
+### 12.ao A ladder frame's rails are chorded; a surface node's image on its own surface: the Silverado from five failed rules to one (2026-11-30)
+
+The owner's direction the same day: fix the converter's faults; created energy is the engine's
+to prevent. Two placement faults found on the Silverado, both the converter's, both on by default.
+
+**The frame's count holds every seed** (`seed_takes::frame_short`, in `nodes::place`;
+`FE_FRAME_SEEDS=0` off). Evidence (`FE_NODE_USE=1`, `FE_CHORD_DEBUG=1`, `FE_MEMBERS_DEBUG=1`): the
+frame's 60 nodes (6 kg a node) went to its seeds in order: 52 units of mounts, bolts and hub
+links (cab 8, bed 8, bumper bolts 10, engine 5, rear axle 8, hub links 8, ...), then 12 of the 36
+units its rails' stations ask for. Under the cab no frame node stood within 0.15 m of the rail
+for up to 0.2 m along it, so `chord_members` found no pair on 114 cuts: rail cells of 143-247 kN
+a side with no chord (z -0.46 to -2.70). Y1's weakest station was 0.39 and Y5's cabin station
+carried 487 kN of 1,088 kN: the missing 490 kN is the two rails. A frame has no count band (N2
+and N3 are the unibody's; its count already grows by B3's depth nodes), so the count grows by
+the units of the seeds a structure of its size leaves out: 60 -> 86, with B3's 7, 93 (3.9 kg a
+node, over the frame's 3 kg floor; N1 522). Chord cuts with no pair 114 -> 7.
+
+**A surface node's image stands on its part's own surface** (`skin_nodes::image`). The deck has
+a right rear door closure and no left one (12.t: the left door is welded into the body), so the
+body's left side has a door's surface the right has not. The skin's surface nodes were mirrored
+without a look: five right images stood 5-9 cm off the body's steel (`bs1r`, `bs2r`, `bs5r`,
+`bs8r`, `bs10r`: N6), and `bs16r` could not be held out of its plane (B3). The rule the
+structure's images already follow, now the skin's too: an image over 5 cm from both the part's
+FE points (N6's measure) and its outer surface goes to the nearest of that surface within
+0.2 m; with none in reach, or a node of the part already there, it is not placed.
+
+| Silverado | failed rules | parked 1 s | S11 created, 4 runs (J) | crush / t max / restitution | paint in the wall |
+|---|---|---|---|---|---|
+| before | N6 B3 C1 Y1 Y5 | 22.81 mm | 7.6, 0.2, 0.5, 6.0 | 0.76-0.80 m / 74-75 ms / 0.17-0.19 | within 70 mm |
+| after | C1 | 13.53 mm | 0, 0, 0, 0 | 0.69 m / 70 ms / 0.17 | 68 mm |
+
+The Camry, Yaris, Taurus and Rogue are byte for byte as before (no frame; no image past 5 cm by
+both measures; a first version judged by the outer surface alone moved one Yaris node, and by
+the FE points alone moved nodes on all four: parts whose FE points are not all shells).
+
+**C1 that is left (0.278 m) is the bed's skin.** Its outer surface is 2.62 m2, of which the
+skin loses 1.48 m2 (the side panels' front and rear ends, the front wall's top). Measured, not
+the cause: its node count (36 by its surface's own need instead of 30: 24 skin nodes, 14
+triangles, 1.67 m2 lost) and the skin's share (0.5: 8 triangles, 2.00 m2 lost). The patch mesher
+closes few triangles on an open box (two openings reported); that is the next thing to look at.
+
+**With every built converter switch on** (`FE_SKIN_FIT`, `FE_SNAP_B3`, `FE_SKIN_UNHELD`,
+`FE_COVER_FACE`, `FE_BOLT_SHARE`), failed rules: Camry none, Yaris none, Taurus none; Rogue N9
+(0.223 against 0.22), C1 0.191, C9 edge 0.544; Silverado (before this entry) N6 C1 Y1 Y5. The
+switches stay off: each was measured to raise the energy created in the wall crash on some car
+(12.af, 12.ai, 12.aj, 12.am), which is the contact's position step (12.ak, 12.am).
+
+Tests (`fe_import_frame`, points of our own): a frame's count grows by exactly the units its
+mounts left out, a unibody's never, a seed within a beam's least length of one placed is no
+shortage; an image on the surface or within 5 cm keeps its mirror, 0.12 m past the surface's end
+it moves onto it, is not placed where a node stands or with no surface in reach.
+
+**The Rogue, measured the same day (nothing changed).** Its body's 126 structure nodes are all
+seeds and none is spare (`FE_NODE_USE=1`): 23 bumper bolts, 49 lump mounts (seat 11, rear seat
+legs 8, front subframe support 8, tank 6, engine 6, rear subframe 6, battery 4), 16 hinges and
+latches, 8 hub links, 30 on members. More surface nodes do not clear C1: with every switch and
+the light lumps riding (`FE_LIGHT_LUMPS=1`), 44, 48, 52 and 56 more leave C1 at 0.158-0.164 m
+(max 0.256) while the edge falls under C9's 0.36 m from 44 on. The surface the skin does not
+reach is the same at every count: the rear quarters (x +-1.05, y 1.05, z -2.55 to -2.85, up to
+0.45 m), the roof's rear edge, the front fenders ahead of the doors, and the front doors' lower
+front corners (0.29 m); the body's patch reports two openings and 2.39 m2 of stand-ins on
+6.17 m2. So the Rogue's C1 and C9 are the patch mesher's on a tall body, as the Silverado
+bed's is on an open box: one piece of work, not a count. N9 (0.222-0.231 against 0.22) is the
+count: its body is at N5's floor (620 kg at 4.0 kg a node is 155; 157 placed, N2 allows 165).
+
+### 12.ap The wall's contact: three engine faults traced on one node, fixed behind switches that are off (2026-12-01)
+
+The owner's go-ahead the same day: fix the engine's contact ("isn't the energy something the
+engine should prevent and fix?"). 12.ak to 12.am blamed "the self-contact position step"; traced
+hit by hit (the Rogue with `FE_COVER_FACE=1`, run 2, 175.5 ms: hood node `hd7c`, 0.573 kg, moved
+45.2 mm in one step, +711 J synchronised) it is the **wall's** contact, the surface pass
+(`explicit_surface.rs`), and three faults in a row:
+
+1. **A node's mass is split equally over hits that barely weigh on it.** `hd7c` sat 2 to 3 mm
+   off the wall's face, held by its own point hit against 9 to 12 kN from the structure behind
+   it. Then a second hit appeared: the beam to its neighbour `258`, which was at the face, a
+   contact point weighing 0.025 on `hd7c`. Mass splitting made `hd7c` two equal sub-bodies; the
+   beam's hit answered for its half through a point that is 97.5 % the neighbour, so 4.4 kN
+   went unopposed: 3.7 m/s in one step, 5.1 and 5.8 m/s in the next two, through the face.
+2. **Nothing keeps a node out of the wall.** A node in the band is the surface pass's; a node
+   inside is the node pass's; nothing stops the step that takes it from one to the other.
+3. **Across the face it is in a hit per beam that ends at it, and the position step moves it
+   once per hit.** 17 hits (two triangles, fifteen beams), each on a sub-body of one
+   seventeenth of the node, each capped for one seventeenth of its force (delta <= budget/|fn|),
+   each moving the whole node by its 2.7 mm: 45 mm, 17 times the budget, and the beams' second
+   order (half K d^2, K 5.1e6 N/m) on top.
+
+The fixes, on the CPU reference, each a switch of `ExplicitBeams` that is **off by default**
+(`RUBBLE_WEIGHTED_SPLIT=1`, `RUBBLE_STATIC_GUARD=1`, `RUBBLE_BUDGETED_SHIFT=1` for `crash_ref`,
+`energy_probe`, `fe_convert`; spec section 38.9 has the rules):
+`weighted_split` (a hit's sub-body of a node is the share of the node the hit weighs on),
+`static_guard` (a node outside a static box or shape does not end a step inside one: the closing
+part of its velocity and of its position step is taken out, also from the centred damping's
+correction, which had carried a guarded bumper node 4.5 mm in), `budgeted_shift` (a hit's
+position impulse shared by the nodes' own masses, capped by kappa d^2 - fn d <= budget, in the
+surface pass and in self contact). With the switches off nothing changes: the soft-body suite
+(335 tests) passes off and on, and the five cars convert and crash as before.
+
+**Measured, one build, four S11 runs a car** (`fleet_accept.py reduce visual convert check s11`;
+energy: the synchronised energy's rise in a step; nodes in the wall: `energy_probe`'s new
+measure, collidable nodes over 0.5 mm inside a static box, a step at a time).
+
+At the converter's defaults, the switches off against on:
+
+| car | failed rules | energy created, 4 runs (J): off | on | nodes in the wall, deepest (mm) and node-steps: off | on | crush / t max / restitution: off | on | paint in the wall (mm): off | on |
+|---|---|---|---|---|---|---|---|---|---|
+| Camry | 0 | 8.4, 6.8, 0, 0 | 0, 0, 0, 0 | 3.2; 4-8 | 0.0; 0-0 | 0.61 m / 53 ms / 0.25 | 0.62 m / 53 ms / 0.25 | 45 | 45 |
+| Yaris | 2 | 0, 0, 0, 15.2 | 0, 0, 0, 0 | 12.2; 31-260 | 0.0; 0-0 | 0.66 m / 74 ms / 0.25 | 0.67 m / 74 ms / 0.25 | 33 | 33 |
+| Taurus | 4 | 0.6, 0, 21.7, 0 | 0, 0, 0, 0 | 7.1; 2-13 | 0.0; 0-0 | 0.87 m / 77 ms / 0.20 | 0.88 m / 77 ms / 0.21 | 55 | 52 |
+| Rogue | 5 | 3.6, 0, 6.4, 0 | 13.9, 0, 12.6, 0 | 12.6; 86-113 | 0.0; 0-0 | 0.75 m / 55 ms / 0.22 | 0.76 m / 55 ms / 0.22 | 54 | 55 |
+| Silverado | 1 | 0, 0, 0, 0 | 0, 0, 0, 0 | 0.0; 0-0 | 0.0; 0-0 | 0.69 m / 70 ms / 0.17 | 0.69 m / 70 ms / 0.17 | 55 | 55 |
+
+With every built converter switch (`FE_SKIN_FIT`, `FE_SNAP_B3`, `FE_SKIN_UNHELD`,
+`FE_COVER_FACE`, `FE_BOLT_SHARE`):
+
+| car | failed rules | energy created, 4 runs (J): off | on | nodes in the wall, deepest (mm) and node-steps: off | on | crush / t max / restitution: off | on | paint in the wall (mm): off | on |
+|---|---|---|---|---|---|---|---|---|---|
+| Camry | 0 | 0, 0.5, 2.2, 0 | 0, 0, 0, 0 | 2.7; 3-11 | 0.0; 0-0 | 0.61 m / 53 ms / 0.25 | 0.62 m / 53 ms / 0.25 | 45 | 45 |
+| Yaris | 0 | 0, 0, 0, 0 | 0, 0, 0, 0 | 12.0; 225-302 | 0.0; 0-0 | 0.69 m / 74 ms / 0.28 | 0.69 m / 74 ms / 0.28 | 54 | 53 |
+| Taurus | 0 | 0, 0, 53.8, 0 | 0, 0, 0, 0 | 6.0; 40-178 | 0.0; 0-0 | 0.81 m / 76 ms / 0.19 | 0.81 m / 76 ms / 0.19 | 66 | 64 |
+| Rogue | 3 | 0.1, 1227.9, 0, 657.2 | 0.5, 0, 0, 0 | 4.4; 120-176 | 0.0; 0-0 | 0.75 m / 55 ms / 0.24 | 0.75 m / 55 ms / 0.24 | 38 | 39 |
+| Silverado | 1 | 0, 0, 0, 0 | 0, 0, 0, 0 | 0.0; 0-0 | 0.0; 0-0 | 0.71 m / 78 ms / 0.11 | 0.71 m / 78 ms / 0.11 | 77 | 77 |
+
+- **No node gets into the wall** with the switches on, on any car, in 40 runs (off: up to
+  12.6 mm, up to 302 node-steps a run).
+- **The wall crash's created energy is gone.** The Rogue with the cover-face rule went from
+  1,228 and 657 J in a step to none; the Taurus with its B3 fixes from 54 J to none; the
+  Yaris's 15 J and the Taurus's 22 J at defaults to none.
+- **What is left is not contact's**: the Rogue's 13.9 and 12.6 J at 494 and 481 ms (0.5 J at
+  489 ms with the converter's switches) are a wheel landing after the rebound, in the drive
+  pass (12.ae's mechanism 2, the anti-roll bar switching on with its axle's travel apart; the
+  ledger's position steps read under 0.1 J in those steps). It is there with the switches off
+  too (3.6 and 6.4 J; the Camry's 8.4 and 6.8 J at 427 to 457 ms), and it moves from run to run
+  with the rebound. Not fixed here.
+- **The crash itself does not change**: crush within 0.01 m, time of maximum crush the same,
+  restitution within 0.01, paint in the wall within 3 mm, on every car. The contact was not
+  carrying the crash; it was throwing single nodes.
+- So the converter switches no longer wait on the contact for energy: with them and the three
+  contact switches, the Camry, Yaris and Taurus have no failed rule and create nothing in the
+  wall. The Rogue (C1, C9, N9) and the Silverado (C1, and its paint 77 mm into the wall with
+  the converter switches, limit 70) are the converter's (12.ao).
+
+**One wrong turn, recorded.** The second-order cap was first taken out of self contact (three
+cars showed no difference: 0.4 J against 2.2 J in one run of twelve, both wheel landings). The
+Camry then created 14.5, 6.1 and 11 J at 291 to 382 ms: subframe node `lsubframefront6` (1.2 kg,
+sum k/m 8.7e6) moved 2.8 mm against the body's skin by a self-contact position step, its beams
+storing 32 J against a first-order 1.2 J. The cap is in self contact; the tables above are with it.
+
+**The GPU.** The three switches are the CPU reference's so far: a GPU upload of a vehicle with one
+on is refused with a clear error (`explicit_shift::assert_cpu_only`), so the lab page's crash is
+still the default contact. The kernels are written and parked on branch `claude/wall-contact-gpu`
+(one commit, marked not for merge): the split and the budgeted step in the surface kernels, the
+guard in the node updates and the centred correction, the lab's `wallContact` option, and a
+GPU-against-CPU test on the pressed-node structure. They compile, and they are not verified: the
+test that exercises the switches has not run on a GPU (the Mac's was held by another job for
+over 15 minutes), self contact's cap is not ported (three kernels), and the additions fail
+`compile_cost.py --dup-check` on 77 kernels (+798 to +2,748 duplicated statements each, 1.1 to
+4.5 %: they sit in helpers inlined at 2 to 12 sites, and that ratchet only comes down because it
+is Chrome's first-load compile). Each addition needs one call site, or its own define, then the
+Modal two-build A/B (bit for bit with the switches off, no row slower) and Chrome's WGSL check.
+
+Tests (structures of our own): `engine-softbody` host `explicit_shift` (8: the pressed node and
+its marginal hit, 5.0 m/s against 0.3 m/s; the guard, 17 mm inside against none at 80 kN, and
+its correction step; the 17-hit budget, 11 kJ against 21 J of 21 J taken out; the cap's
+arithmetic). Not covered: car against car (vehicle contact shares its position step by the
+sub-bodies' masses on purpose, spec section 37: the same factor, a different trade, untouched);
+the rigid proxies of the World (the split and the budget apply to them, the guard does not).
+
+### 12.aq The skin fitted on every part; a pit's floor; a glass's free edge; the wheels' bar; four cars with no failed rule (2026-12-01)
+
+The owner's direction the same day: go on fixing what is open (the Rogue's and the Silverado's
+rules, the wheel landing's energy, the switches). What was found and built, in the order it was
+measured.
+
+**The skin's fit takes every part** (`skin_fit`, `FE_SKIN_FIT=1`; was the body alone, 12.ai). The
+Rogue with 48 more body skin nodes has a body that passes on its own (its outer surface to its own
+skin p99 0.117 m) and still fails C1 at 0.160: what is left is its four doors (0.19-0.26 m each,
+13-15 nodes on 0.8-0.9 m2: a tall SUV's doors at a sedan door's count). So the fit is by part.
+Each reduction reports, per part, its outer surface farther than C1's band from **any** part's
+skin (`PartSkin::far_m2`: its share of what C1 judges). Round by round the parts that hold at
+least a quarter of the largest share take a step more surface nodes (the body and a part with no
+count band 4, up to 60; a closure or a bumper 2, up to 8, and never past the count its mass
+allows at N5's least node mass), until C1 and both C9 rows pass. A part whose last three steps
+did not lower its share by 5 % takes no more (the body is exempt: the Taurus's share goes
+0.165, 0.265 at 12 nodes, none at 44). A round whose reduction fails (a cover's node with no
+mass left to take) is tried again a part at a time and the part that fails is left as it was.
+N1 and each fitted part's N2 or N3 are judged without the fitted nodes, as the body's were.
+A round that fails a rule the car did not fail as built is undone and what grew takes no more
+(the body's step alone when the body grew: the Silverado's cab at 8 more nodes has skin edges
+under C9's 0.36 m). A part takes a last pair where a whole step no longer fits its mass. When
+no round passes, the nearest miss is kept and said so in the report's substitutions (it was:
+the car as built).
+
+| car | fitted (surface nodes past the count) | C1 without the fit (m) | C1 with it (m) |
+|---|---|---|---|
+| Camry | none needed | passes | 0.118 |
+| Yaris | body 8 | 0.178 | 0.117 |
+| Taurus | body 44 | 0.142 | 0.123 |
+| Rogue | body 8, front doors 4, rear doors 2 | 0.192 | 0.121 |
+| Silverado | body 4, trunk 6, bumper_beam_F 6, bumper_F 8, bumper_beam_R 8, bed 30 (the nearest miss) | 0.255 (0.278 before the pit rule) | 0.129 |
+
+(Without the fit: at the converter's defaults on this build, the Silverado's with the other
+switches. With it: every switch on.) The Silverado still fails, by 2 mm: 0.148 m2 of its 14.5 m2
+is farther than the band from any skin, against the 1 % C1 allows (0.145). Of it 0.093 m2 is the
+cab's (its rear window above the bed and its left side where the deck welds the rear door in)
+and 0.055 m2 the bed's, which is at the most nodes its mass allows.
+
+**A pit's floor is not judged by coverage** (`skin_surface::pits`, on; `FE_PIT=0` off). The
+envelope's ball is 1.0 m across; a pickup's bed is 1.6 m wide and open above, so the ball enters
+it and touches the middle of its floor only: an island of outer surface 0.6 by 0.55 m (0.30 m2),
+0.9 m from the nearest skin triangle, and the Silverado's C1 was that island (drawn:
+`FE_SKIN_DUMP`, the scratch `draw.py`). The lint's own hole rule drops a skin piece under 2.5 m
+round (`skin_mesh::drop_islands`), so C1 asked for skin the hole rule forbids. An island under
+0.39 m2 (a square 2.5 m round) that faces up and has no other outer surface of the car within
+0.15 m is a pit's floor: its samples are marked (`PIT`), stay places for nodes and patches, and
+are left out of C1; their area is in the report (`skin.pit_m2`). The four other cars have none.
+Two first versions were wrong and the tests say so: taking the samples out of the surface
+altogether moved the box car's nodes (it has a 0.28 m2 floor island behind its cabin) and it
+parked 7.9 mm off against 5; without "faces up" and "stands apart" the rule took the Silverado's
+step bumper and a cowl panel of the Yaris.
+
+**A glass's free edge takes a node on the part's hidden steel** (`surface_nodes_inner`, on;
+`FE_GLASS_EDGE=0` off). Glass is a place for a node only along its border with outer steel.
+Where the visible glass ends with no outer steel within 0.10 m but the part's own FE steel
+within 5 cm (a backlight's lower edge over a deck the lid hides), the edge is a place too: the
+Taurus's C1 0.176 -> 0.142 m at defaults. Where the steel is farther (the Silverado's rear
+window is cut off 13 cm above the cab's back wall by the bed's shadow in the envelope's concave
+corner) no node is placed: it would stand on glass alone (N6 failed on three nodes when tried).
+
+**The Rogue's N9 is waived with its reason** (`tools/fe-import/models/rogue-2020-ccsa.json`,
+`rule_gate`). Its body's nearest-neighbour spacing is 0.223-0.229 m against 0.22: a tall SUV body
+(620 kg, 6.2 m2) at N2's count; 0.22 m would need about 179 nodes against N2's 166. The two bands
+cannot both hold; the count band holds. `fleet_accept.py table` now reports a waived rule apart.
+
+**The wheels' anti-roll bar** (`ExplicitBeams::series_bar`, `RUBBLE_SERIES_BAR=1`, off by default;
+`explicit_bar.rs`, `docs/deformable-vehicles.md` section 6). 12.ae's mechanism 2, fixed on the CPU
+reference: a bar acts with a wheel off the ground too, the hanging wheel's spring and the bar in
+series, so nothing switches on at a landing. The Rogue's 13.9 and 12.6 J at 481-494 ms (0.5 J
+with the converter's switches) are gone: 0 J in four runs, and 0 J in all 20 runs of the five
+cars. Two first versions created energy themselves, and the fitted Silverado and the Yaris
+showed it; both are recorded because each looked right on four cars:
+- v1 moved a wheel to where it hangs whenever its load went negative. The ray reaches to full
+  droop and a hanging wheel is shorter, so a ray that found the ground between the two was
+  taken as a landing (the damper makes a load of the closing speed) and stretched the bar at
+  once: 46.6, 61.9, 259.1, 55.2 J in a step at 344-426 ms on the fitted Silverado, none with the
+  switch off.
+- v2 added that the ground meets a wheel only at or above the length it hangs at, and kept
+  v1's move: a wheel on the ground whose damper took its load below zero for a step was moved
+  to its hanging length and back, and the bar's energy with it (the Yaris 31.4 J at 326.5 ms,
+  the Camry 0.1 J; the Silverado still 42-256 J).
+- As built: whether a wheel touches is decided by lengths alone (the ground at or above where
+  it hangs); a wheel that touches stays at the ground's length and a load its damper takes
+  below zero is clamped, as the old rule did.
+
+**Tried and taken out: nodes on crests.** A rule that moved each surface node onto the nearest
+crease or outline of its part within 0.10 m, a node on a crest covering both faces: C1 at
+defaults went 0.178 -> 0.134 (Yaris), 0.176 -> 0.139 (Taurus), 0.192 -> 0.159 (Rogue), and the
+Camry from passing to 0.198: a node at a panel's edge has a mirror image over 5 cm off the other
+side's surface more often (12.ao's image rule moves or drops it), and the right rear quarter
+lost its triangles. Not kept; the fit above passes the same cars without it.
+
+**With every built switch** (`FE_SKIN_FIT`, `FE_SNAP_B3`, `FE_SKIN_UNHELD`, `FE_COVER_FACE`,
+`FE_BOLT_SHARE`; the contact's `RUBBLE_WEIGHTED_SPLIT`, `RUBBLE_STATIC_GUARD`,
+`RUBBLE_BUDGETED_SHIFT`; `RUBBLE_SERIES_BAR`), `fleet_accept.py reduce visual convert check s11`,
+four S11 runs a car, one build:
+
+| car | rules passed | failed | waived | park (mm) | paint in the wall (mm) | crush (m) | t max (ms) | restitution | created energy a step, 4 runs (J) | nodes in the wall |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Camry | 100/100 | none | none | 1.34 | 45 | 0.62 | 53 | 0.25 | 0.0, 0.0, 0.0, 0.0 | none |
+| Yaris | 112/112 | none | none | 1.82 | 53 | 0.69 | 74 | 0.28 | 0.0, 0.0, 0.0, 0.0 | none |
+| Taurus | 108/108 | none | none | 4.66 | 64 | 0.83 | 79 | 0.18 | 0.0, 0.0, 0.0, 0.0 | none |
+| Rogue | 107/108 | none | N9 | 2.70 | 37 | 0.76 | 55 | 0.24 | 0.0, 0.0, 0.0, 0.0 | none |
+| Silverado | 98/99 | C1 | none | 19.11 | 89 | 0.70 | 73 | 0.12 | 0.0, 0.0, 0.0, 0.0 | none |
+
+The Camry at the tests' 1,663 kg (`s11test`, two runs, on the bar's first version; the bar acts
+after the rebound): crush 0.66 m (NHTSA 8545 / 7520: 0.663 /
+0.685), maximum crush at 67 / 68.5 ms (71 / 76), restitution 0.22-0.26 (0.095 / 0.057). At
+maximum crush 40.6 of the 203 kJ is elastic: mounts 18.1 kJ (the hubs' links 4.0 with no
+yield, the bumper beam's bolts 3.7, the engine's mounts 3.5, the steering rack 2.4, the
+cover's clips 2.0, the subframe 1.7), the body's structure 12.7 (the cabin 7.2, the front
+5.3). 10.7-11.4 kJ of it is the rebound (the real car's: 0.7-1.9 kJ). Restitution is the one
+number of the three that does not
+match; see `docs/handoff/fe-import.md`, "Strength at 2 kHz and what is left to remap".
+
+**The switches stay off by default**, the contact's and the bar's because they change the engine
+and their kernels are not built (12.ap, "The GPU"), the converter's because the lab page then
+runs the default contact, where they create energy (12.ak-12.am). Tests (planes of our own and
+the box car): `fe_import_skin_fit` (a pit's floor is marked and stays a place; a step bumper, a
+panel at a seam and a whole floor are none; a free glass edge takes nodes with steel 3 cm under
+it and none at 13 cm or unknown; fitted nodes are past the count, a door's twin takes its
+source's, the count rules are judged without them), `engine-softbody` host `explicit_bar` (the
+old rule with both wheels down; a landing switches nothing on, against the old rule's 1,147 N
+and 36 J at once; ground under a hanging wheel is no landing, whatever the damper's load; the bar lifts a
+lightly loaded wheel; the force is the energy's derivative).

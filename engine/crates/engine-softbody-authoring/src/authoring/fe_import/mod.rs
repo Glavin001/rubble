@@ -11,6 +11,7 @@
 //! CLI: `cargo run --release -p engine-softbody-lab --example fe_emit -- COARSE.json --out DIR`.
 //! Guide: `engine/docs/fe-import.md`, "The coarse car".
 
+pub mod audit;
 pub mod bind;
 pub mod budget;
 pub mod bumper;
@@ -35,6 +36,7 @@ pub mod nodes;
 pub mod reduce;
 pub mod rule_gate;
 pub mod report;
+pub mod seed_takes;
 pub mod skin;
 pub mod skin_checks;
 pub mod skin_ends;
@@ -42,6 +44,7 @@ pub mod skin_hull;
 pub mod skin_front;
 pub mod skin_mesh;
 pub mod skin_nodes;
+pub mod skin_fit;
 pub mod skin_snap;
 pub mod skin_surface;
 pub mod skin_voxels;

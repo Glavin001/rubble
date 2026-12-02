@@ -18,6 +18,8 @@ STEP is one of (each well under five minutes a model, so each is run on its own)
 - `s11`: `crash_ref S11 --set car=local:... --runs 4 --json` to `OUT/MODEL/s11.json`, then the
   same four runs a step at a time (`energy_probe S11 ... --run K --ledger --json`) to
   `OUT/MODEL/probeK.json`: the 4 ms samples can hide a single step's rise (rulebook 12.ae);
+- `layers` (after `s11`): the same four runs under velocity contact to `OUT/MODEL/vel/`, then
+  `fe_layers`: whether the energy created belongs to the contact position step or not;
 - `s11test` (models with an NHTSA row): S11 again at the tests' mass, `fe_crash_audit S11
   --ballast KG --run K` (K = 0, 1) to `OUT/MODEL/s11_test_rK.json`, KG the test mass less the
   car's. The crash suite has no occupant or ballast mechanism (`crash_reference`,
@@ -34,7 +36,7 @@ the 2012 Camry's NHTSA values beside the Camry (tests 8545 and 7520:
 MODEL names and their summary folders are in `MODELS` (relative to `out/fe-import/`, where
 `fe_model.py` wrote them). Everything read and written is under the gitignored `engine/out/`:
 the FE models state no licence, so nothing derived from them is committed. The examples are
-built first: `cargo build --release -p engine-softbody-lab --example fe_convert --example energy_probe --example
+built first: `cargo build --release -p engine-softbody-lab --example fe_convert --example energy_probe --example fe_layers --example
 fe_bind_check --example crash_ref --example fe_crash_audit`.
 """
 import json
@@ -113,6 +115,16 @@ def step(what, m):
         for k in range(4):
             rc |= run([f"{BIN}/energy_probe", "S11", "--set", f"car=local:car/{pc_of(m)}", "--run", str(k), "--ledger", "--quiet", "--top", "3", "--coarse", f"{d}/car/coarse.json", "--json", f"{d}/probe{k}.json"], f"{d}/probe{k}.log", env)
         return rc
+    if what == "layers":
+        # converter or contact (rulebook 12.ak): the same four runs under velocity contact, which
+        # has no position step between a car's surfaces, beside `s11`'s under the default contact
+        env = dict(os.environ, RUBBLE_LOCAL_MODS=os.path.abspath(d), DAT_RESPONSE="vel")
+        os.makedirs(f"{d}/vel", exist_ok=True)
+        rc = 0
+        for k in range(4):
+            rc |= run([f"{BIN}/energy_probe", "S11", "--set", f"car=local:car/{pc_of(m)}", "--run", str(k), "--contact", "continuous", "--ledger", "--quiet", "--top", "3", "--coarse", f"{d}/car/coarse.json", "--json", f"{d}/vel/probe{k}.json"], f"{d}/vel/probe{k}.log", env)
+        r = subprocess.run([f"{BIN}/fe_layers", d, f"{d}/vel"], stdin=subprocess.DEVNULL)
+        return rc | r.returncode
     if what == "s11test":
         if m not in NHTSA:
             return 0
@@ -138,7 +150,10 @@ def row(m):
     rep = load(f"{d}/car/reduce_report.json")
     if rep:
         rules = rep.get("rules", [])
-        fails = [r for r in rules if r.get("pass") is False]
+        # a rule the model's hints waive with a stated reason (`rule_gate`) is reported apart
+        waived = {(w[0], w[1]) for w in rep.get("waived", [])}
+        out["waived_ids"] = sorted({w[0] for w in rep.get("waived", [])})
+        fails = [r for r in rules if r.get("pass") is False and (r["id"], r["quantity"]) not in waived]
         out["rules"] = "%d/%d" % (sum(1 for r in rules if r.get("pass") is True), sum(1 for r in rules if r.get("pass") is not None))
         out["failed"] = len(fails)
         out["failed_ids"] = sorted({r["id"] for r in fails})
@@ -210,6 +225,8 @@ def table(models):
     for r in rows:
         if r.get("failed_ids"):
             print(f"{r['model']}: failed rules {' '.join(r['failed_ids'])}")
+        if r.get("waived_ids"):
+            print(f"{r['model']}: waived with a stated reason (its hints file) {' '.join(r['waived_ids'])}")
     print("S11: the model's row is crash_ref at its own mass (as converted); NHTSA is compared with the row at the tests' mass (fe_crash_audit --ballast, crush at the reference location)")
     print("energy: energy_j is the crash report's (the 4 ms samples, median of the runs); energy_step_j and energy_worst_step_j are energy_probe's synchronised energy a step at a time (largest over the runs: its running gain and its worst single step; nodes, beams and the wheels as the drive pass holds them), metric_step_j the crash metric's own sum a step at a time (it also counts an anti-roll bar on a hanging wheel); reported rows (rulebook 12.ae)")
     print("ACCEPT" if ok else "NOT YET: every model needs 0 failed rules, 0 hard lint failures, no unbound paint, paint at most %.0f mm into the wall, no energy created" % (1e3 * PAINT_GUARD))

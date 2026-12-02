@@ -89,6 +89,10 @@ fn run() -> Result<(), String> {
         };
         println!("  {} {}: {} (band {}) {p}", x.id, x.quantity, x.value, x.band);
     }
+    // the conversion audits (`fe_import::audit`, rulebook 12.ak-12.am): reported, not judged
+    for f in fe_import::audit::run(&s, &fe_import::classify::classify(&s, &o.hints)?, &r.car) {
+        println!("  audit {}: {}", f.code, f.what);
+    }
     let k = &r.report.skin;
     println!(
         "  skin: {}; {} triangles (v1 hull {}), edge p50 {:.3} m; FE outer surface to skin mean {:.3} / p99 {:.3} / max {:.3} m (hull {:.3} / {:.3} / {:.3}); {} nodes left out; failing {:?}",
