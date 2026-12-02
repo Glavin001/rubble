@@ -4,7 +4,7 @@
 // runs on World (lab-world.mjs). This file loads the
 // module, forwards input (camera-input.mjs, as the page's renderer) and drives one frame per
 // animation frame; the physics, camera, shot rule and drawing are the Rust's.
-import init,{stress_init,stress_set_glb,stress_set_cuboid,stress_set_pack,stress_error,stress_stats,stress_set_running,stress_running,stress_resize,stress_drag,stress_zoom,stress_shoot,stress_set_view_mode,stress_mouse_look,stress_travel,stress_set_shot_mass_scale,stress_set_shot_speed_scale,stress_set_shot_radius_scale,stress_set_bond_strength_scale,stress_set_profile,stress_set_view,stress_set_physics_hz,stress_panic,stress_set_strike_prediction,stress_strike_prediction,stress_set_contact_fracture,stress_contact_fracture,stress_contact_fracture_available,stress_set_crush,stress_pack_shots,stress_fire_pack_shot,stress_dust,stress_set_orbit,stress_orbit_state,stress_shoot_ray,stress_aim,stress_set_fx,stress_shot_presets,stress_set_shot_preset,stress_fire,stress_charges,stress_detonate,stress_launches,stress_launch} from '../generated/stress-web/stress_web.js';
+import init,{stress_init,stress_set_glb,stress_set_cuboid,stress_set_pack,stress_error,stress_stats,stress_set_running,stress_running,stress_resize,stress_drag,stress_zoom,stress_shoot,stress_set_view_mode,stress_mouse_look,stress_travel,stress_set_shot_mass_scale,stress_set_shot_speed_scale,stress_set_shot_radius_scale,stress_set_bond_strength_scale,stress_set_profile,stress_set_view,stress_set_physics_hz,stress_panic,stress_set_strike_prediction,stress_strike_prediction,stress_set_contact_fracture,stress_set_ccd,stress_contact_fracture,stress_contact_fracture_available,stress_set_crush,stress_pack_shots,stress_fire_pack_shot,stress_dust,stress_set_orbit,stress_orbit_state,stress_shoot_ray,stress_aim,stress_set_fx,stress_shot_presets,stress_set_shot_preset,stress_fire,stress_charges,stress_detonate,stress_launches,stress_launch} from '../generated/stress-web/stress_web.js';
 // Chrome and Edge 137+ suspend the wasm stack natively (JSPI). Elsewhere (Safari) the
 // Asyncify build of the same Rust does, driven by gpu-wait.mjs, which picks the build.
 import {JSPI,bindAsyncify,asyncifyPromising} from './gpu-wait.mjs';
@@ -96,6 +96,9 @@ export async function createStressMode(canvas,onShot=()=>{}){
   get contactFracture(){return stress_contact_fracture()},
   get contactFractureAvailable(){return stress_contact_fracture_available()},
   setContactFracture(on){stress_set_contact_fracture(on)},
+  // Time-of-impact CCD for the fracture world's shots, for the next load (the lab's CCD
+  // balls; off: the world's own, on with the in-step contact fracture).
+  setCcd(on){stress_set_ccd(on)},
   // The physics frame rate of the next load (Hz; 0 keeps the scene's).
   setPhysicsHz(hz){stress_set_physics_hz(hz)},
   // Chunk crushing of the next threshold load: 0 off, 1 the scene's crush parameters,

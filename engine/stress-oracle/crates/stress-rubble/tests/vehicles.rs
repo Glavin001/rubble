@@ -262,7 +262,7 @@ fn airliner_tears_into_the_apartment_block_threshold() {
 /// S3 diagnostic (ignored; prints): the airliner into the apartment block, as the take runs
 /// it, part by part: where each part of the jet is along the line of attack (m past the
 /// facade's outer face) and how fast it goes, and which of the block's members break.
-/// Switches: `TRACE_KEY` (default ft_airliner_apartment), `TRACE_HZ`, `TRACE_CONTACT=0/1`, `TRACE_CRUSH=0/1/2`, `TRACE_STRIKE=0/1`,
+/// Switches: `TRACE_KEY` (default ft_airliner_apartment), `TRACE_HZ`, `TRACE_CONTACT=0/1`, `TRACE_CRUSH=0/1/2`, `TRACE_STRIKE=0/1`, `TRACE_TOI=0/1`,
 /// `TRACE_SPEED` (m/s), `TRACE_FRAMES` (default 2.5 s).
 ///
 ///   cargo test --release -p stress-rubble --features gpu --test vehicles airliner_apartment_trace -- --ignored --nocapture
@@ -293,6 +293,7 @@ fn airliner_apartment_trace() {
         contact: var("TRACE_CONTACT").map(|v| v == "1"),
         crush: crush != 0,
         strike_prediction: var("TRACE_STRIKE").map(|v| v == "1"),
+        toi_ccd: var("TRACE_TOI").map(|v| v == "1"),
         ..Default::default()
     };
     let mut launcher = Launcher::of_pack(&pack).unwrap();

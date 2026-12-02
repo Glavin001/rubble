@@ -70,7 +70,7 @@ highlight reel).
 | `ft_apartment_airliner_through` | S3 | The same at 140 m/s: through and out the back, wings and all (2,449 natively) | Not recorded yet. As above |
 | `ft_glass_tower_airliner` | S3 | The nose breaks up in the curtain wall and floors (578) | It stops in the first bays and slides down the facade; no upper block fails (threshold has no stress solve) |
 | `vh_car_barrier_crash`, `vh_bus_barrier_crash` | V1 V2 | Into a rigid barrier: the front comes apart, wheels come off, the cabin holds (45, 39) | Wheels do not roll: the vehicles slide on them |
-| `lab_house_*` | S4 S7 | The veneer house in threshold and stress modes | — |
+| `lab_house_*` | S4 S7 | The veneer house in threshold and stress modes | `lab_house_threshold` as recorded: its 2.3 t ball at 72 m/s crossed the wall untouched (the separate engine gave balls no CCD). CCD balls now reach that engine (fracture README, "CCD balls on the separate engine"); to be recorded again |
 | `lab_cuboid_grid_ball` (retired 2026-12-01) | S4 S7 | Scale: about 11k awake bodies | Main's lab now runs its own modes on World with a three.js renderer, which the takes' director does not drive yet: the take is gone until it does |
 
 **Look:** true material colours (brick, tinted glass, concrete, a red body shell), sun

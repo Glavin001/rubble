@@ -304,3 +304,88 @@ fn cross_host_tower_block_reference() {
     assert!(s.bonds_intact < s.bonds, "the volley breaks the block");
 }
 
+
+/// Diagnostic (ignored; prints): the lab's ball into a house under World's simple threshold,
+/// as the page fires it (the click at the middle of the view), frame by frame: the ball's
+/// distance past the near wall's face and its speed, and the momentum the house's pieces
+/// carry along the shot (kg m/s) with how many move faster than 1 m/s. A ball that goes
+/// through without giving the pieces its momentum shows as a ball that keeps its speed past
+/// the wall while the pieces' momentum stays near zero.
+/// `BALL_SCENE=house|cuboid` (default house: the veneer house GLB, the lab's default
+/// scene), `BALL_CCD=0|1` (default 1, the page's), `BALL_STRIKE=0|1` (default the model's).
+///
+///   cargo test --release -p engine-world --features stress --test lab_api ball_into_house_trace -- --ignored --nocapture
+#[test]
+#[ignore]
+fn ball_into_house_trace() {
+    let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    let source = match var("BALL_SCENE").as_deref().unwrap_or("house") {
+        "cuboid" => LabSource::Cuboid(Default::default()),
+        _ => LabSource::Glb {
+            // Read at run time from the package directory (the test's working directory).
+            bytes: Arc::new(std::fs::read("../engine-webgpu/fracture/assets/veneer-house.glb").expect("veneer-house.glb")),
+            level: 1,
+            max_hull_vertices: None,
+        },
+    };
+    let mut fracture = FractureOptions::default();
+    if let Some(s) = var("BALL_STRIKE") {
+        fracture.strike_prediction = Some(s == "1");
+    }
+    let def = LabDef {
+        source,
+        arrangement: LabArrangement::One,
+        settings: LabSettings {
+            bonds: LabBonds::Model(StrengthModel::Threshold),
+            ccd: var("BALL_CCD").map_or(true, |v| v == "1"),
+            fracture,
+            ..LabSettings::default()
+        },
+    };
+    let (mut world, mut lab) = place(&def).unwrap();
+    let scene = lab.scene().clone();
+    let shot = centre_shot(&lab);
+    let LabAction::Shot { origin, .. } = shot else { unreachable!() };
+    // The house's near face along the shot (-z): its highest chunk-centre z less nothing
+    // (centres; the face is a wall's half thickness further out).
+    let masses: Vec<f64> = scene.bodies.iter().map(|b| if b.inv_mass > 0.0 { 1.0 / b.inv_mass } else { 0.0 }).collect();
+    let chunk = |i: usize| i < scene.projectile_start as usize && masses[i] > 0.0;
+    let near = (0..scene.bodies.len()).filter(|&i| chunk(i)).map(|i| scene.bodies[i].p[2]).fold(f64::NEG_INFINITY, f64::max);
+    println!(
+        "settings ccd {} strike {:?}; ball {:.0} kg r {:.2} m at {:.1} m/s; near wall chunk centres at z {near:.2}; shot from z {:.1}",
+        def.settings.ccd,
+        def.settings.fracture.strike_prediction,
+        lab.shot_mass(),
+        lab.shot_radius(),
+        lab.shot_speed(),
+        origin[2]
+    );
+    lab.queue(&world, &shot, 0).unwrap();
+    let dt = 1.0 / def.settings.physics_hz as f64;
+    let mut prev: Option<Vec<f32>> = None;
+    for f in 0..90 {
+        lab.step(&mut world).unwrap();
+        world.poll_blocking().unwrap();
+        let poses = lab.poses(&world).unwrap();
+        let ball = lab.balls().last().map(|&(b, _)| b);
+        let bp = ball.and_then(|b| world.body_transform(b).ok().flatten()).map(|t| t.position);
+        if let (Some(p), Some(bp)) = (&prev, bp) {
+            let (mut pz, mut moving, mut mass) = (0.0, 0, 0.0);
+            for i in (0..scene.bodies.len()).filter(|&i| chunk(i)) {
+                let o = RECORD_FLOATS * i;
+                let v = [0, 1, 2].map(|k| (poses[o + k] - p[o + k]) as f64 / dt);
+                if (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt() > 1.0 {
+                    moving += 1;
+                    mass += masses[i];
+                }
+                pz += masses[i] * -v[2];
+            }
+            let st = lab.stats(&world).unwrap();
+            let past = near - bp[2] as f64;
+            if past > -3.0 && past < 8.0 || f % 10 == 0 {
+                println!("f{f:2} ball {past:+.2} m past the near wall's centres; pieces: p {pz:8.0} kg·m/s, {moving} moving ({mass:.0} kg); broken {}", st.bonds - st.bonds_intact);
+            }
+        }
+        prev = Some(poses);
+    }
+}

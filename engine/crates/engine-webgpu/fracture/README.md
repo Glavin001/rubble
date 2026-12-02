@@ -1074,6 +1074,38 @@ and the ball is stopped. With it on, strikes are not also predicted at the end o
 
 `stress-rubble/tests/contact_fracture.rs` checks it.
 
+**CCD balls on the separate engine (2026-12-02).** **CCD balls** (on by default) now also
+reaches the separate engine's simple threshold (`stress-threshold`, the takes'), where it
+makes the shots time-of-impact CCD bodies (`stress_set_ccd`, `FractureOptions::toi_ccd`);
+it reloads the scene there. Before, that engine gave its balls CCD only with the in-step
+contact fracture on, so a ball moving more than its diameter a step crossed a wall between
+two steps untouched. Take `lab_house_threshold`'s shot (the veneer house at level 1, the
+scene's ball at 32× mass and 4× speed: 2,281 kg, r 0.25 m, 72 m/s, 1.2 m a 60 Hz step;
+natively, `strike_through`'s `house_ball_trace`):
+
+| Setting | The ball at the front wall | Front wall's bonds broken |
+|---|---|---|
+| No CCD (before) | Passes at 72 m/s, no momentum lost; strike prediction broke 384 bonds a frame ahead and the pieces stay put | 449 by frame 3 |
+| No CCD, no strike prediction | Passes at 72 m/s; nothing breaks | 0 |
+| TOI CCD (now) | Stopped to 13.5 m/s in two steps, through the hole, then stopped at 4.4 m/s by the back wall | 404 by frame 3, 570 by frame 42 |
+| In-step contact fracture (TOI on with it) | Through the front wall at 70.8 m/s with 382 kg of pieces thrown ahead, stopped by the back wall | 726 by frame 3, 964 by frame 42 |
+| No CCD at 240 Hz (0.3 m a step) | Stopped at the wall, rebounds at 3.5 m/s | 477 by frame 11 |
+
+The scene's own ball (71 kg at 18 m/s, 0.3 m a step) stops at the wall and rebounds either
+way. The momentum the ball loses goes into the house's anchored body (the ground) except
+what the freed pieces take. On World (**Stress · simple threshold**) the balls had CCD
+already: the same house and ball stops at the wall (`engine-world`'s `lab_api`
+`ball_into_house_trace`). `strike_through`'s `threshold_fast_ball_does_not_cross_the_wall_with_toi_ccd`
+guards it on the cuboid house (500 kg at 72 m/s, strike prediction off): without CCD the ball
+crosses the wall; with it, it never gets through.
+
+Known: against the cuboid house's intact brick wall the CCD pass catches that ball a step
+late. Its centre gets 0.2 m past the wall's chunk centres at full speed (the ball through
+most of the wall), then the next step stops it and it backs out at 1 m/s. Against the
+veneer house's wall it is caught in the step it arrives (72 to 41 m/s, its centre 0.16 m
+short of the wall's centres). Not yet explained; it is the engine's TOI pass, not the
+fracture.
+
 **Browser support (stress modes).** The stress-solver modes wait on the GPU from Rust.
 Chrome and Edge 137+ suspend the wasm stack there with WebAssembly JavaScript Promise
 Integration (JSPI). Other WebGPU browsers (Safari, including iPhone) load an Asyncify build of

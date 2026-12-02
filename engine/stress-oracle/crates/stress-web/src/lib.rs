@@ -144,6 +144,9 @@ thread_local! {
     // the profile's own (`Profile::contact_fracture`). Taken when a world is made; kept
     // across loads of one profile.
     static CONTACT: Cell<Option<bool>> = const { Cell::new(None) };
+    /// Time-of-impact CCD for the fracture world's shots (`stress_set_ccd`, the lab's CCD
+    /// balls); off: the world's own (on with the in-step contact fracture).
+    static CCD: Cell<bool> = const { Cell::new(false) };
     /// The physics frame rate of the next `stress_load` (`stress_set_physics_hz`); 0 keeps
     /// the scene's own.
     static PHYSICS_HZ: Cell<f64> = const { Cell::new(0.0) };
@@ -475,6 +478,18 @@ pub fn stress_set_strike_prediction(on: bool) {
 #[wasm_bindgen]
 pub fn stress_set_contact_fracture(on: bool) {
     CONTACT.set(Some(on));
+}
+
+/// Continuous collision for the fracture world's shots (threshold, load_path,
+/// impact_local) on the next load: each shot a time-of-impact CCD body
+/// (`RubbleEngine::set_toi_ccd`), stopped by the first piece in its path instead of
+/// passing it between steps. Off: the world's own setting (on only with the in-step
+/// contact fracture). Without it a shot moving more than its diameter a step crosses a
+/// wall untouched (the lab take `lab_house_threshold`'s 2.3 t ball at 72 m/s, 1.2 m a
+/// step: strike_through's `house_ball_trace`). blast_parity sweeps its own shots.
+#[wasm_bindgen]
+pub fn stress_set_ccd(on: bool) {
+    CCD.set(on);
 }
 
 /// Whether the loaded world runs the in-step contact fracture (false for a world without
@@ -876,7 +891,7 @@ fn load(level: u8) -> Result<(), String> {
             let d = d.as_ref().ok_or("stress_init first")?;
             let gpu = &d.gpu;
             let s = SHOOTING.get().expect("shooting set");
-            let options = stress_rubble::threshold::FractureOptions { contact: CONTACT.get(), toi_ccd: None, crush: crush != 0, strike_prediction: None, strike: None, impact_response: None };
+            let options = stress_rubble::threshold::FractureOptions { contact: CONTACT.get(), toi_ccd: CCD.get().then_some(true), crush: crush != 0, strike_prediction: None, strike: None, impact_response: None };
             let mut world = stress_rubble::threshold::ThresholdWorld::with_options(gpu, &scene, s.radius, s.mass, profile, options)?;
             STRIKE_PENDING.set(false);
             if let Some(on) = STRIKE.get() {

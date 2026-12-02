@@ -275,7 +275,7 @@ async function loadStress(level){
  if($('ball-preset').options.length===1)$('ball-preset').append(...stress.shotPresets.map((b,i)=>new Option(b.menu,i)));
  $('ball-preset-row').hidden=false;$('replay').hidden=false;stress.setShotPreset(Number($('ball-preset').value));
  const profile=engineProfile();
- stress.viewMode=cameraMode();stress.setProfile(profile);stress.setPhysicsHz(physicsHz());stress.setCrush(profile==='threshold'?crushMode():0);stress.setBondStrengthScale(strengthScale());stress.setShotRadiusScale(radiusScale());applyView();
+ stress.viewMode=cameraMode();stress.setProfile(profile);stress.setPhysicsHz(physicsHz());stress.setCrush(profile==='threshold'?crushMode():0);stress.setBondStrengthScale(strengthScale());stress.setShotRadiusScale(radiusScale());stress.setCcd($('ball-ccd').checked);applyView();
  if(cuboid)await stress.loadCuboid(layout,$('seated-roof').checked);else if(pack)await stress.loadPack(packBytes);else await stress.load(assetBytes,level);
  await stress.frame(0);applyBall();showBallRadius();
  const st=stress.stats;stressHud=stressHudReset(performance.now());
@@ -415,7 +415,8 @@ $('strike-radius').onchange=reload;
 $('support-loss').onchange=reload;
 $('ball-mass').oninput=applyBall;
 $('ball-speed').oninput=applyBall;
-$('ball-ccd').onchange=applyBall;
+// The separate engine takes it with the world (its shots' CCD): a reload.
+$('ball-ccd').onchange=()=>{if(stressOn)reload();else applyBall()};
 $('ball-radius').oninput=()=>{$('ball-radius-value').textContent=scaleLabel(radiusScale())};
 $('ball-radius').onchange=reload;
 $('bond-strength').oninput=()=>{$('bond-strength-value').textContent=scaleLabel(strengthScale())};
