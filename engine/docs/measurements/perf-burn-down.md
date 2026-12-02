@@ -71,6 +71,7 @@ Status: `open`, `in progress (who)`, `done (commit, Chrome before → after)`, `
 | D2 | Coupling's remaining ~0.9 ms of latency in the node pass | ring + car peak | records took 0.4 of the 1.3 ms; a time-only bound gives 0.76 ms with coupling off | open |
 | E1 | Rigid step, every brick awake | ring `sleep=0` | 17.3 ms; tail colours ~0.9 ms, sleep gate 0.7 ms, stable resting rows up to 3 ms (plan items 4, 5) | open |
 | F1 | Profile mode: cheaper and wider | all | hot lines only for the top three kernels; 26 min for apart8; `nsys` in the image is old | open |
+| G1 | Hoisted list after a tear: list giant torn triangles (`PERF2_FLEET_GIANT_LIST`, perf2=4) | lab8 after t 14, any torn car | lab8: from t 14 one car's nine 25-35 m triangles marked it giant on every pass, so every pass went to today's front (0 % reuse; the room was not the cause: ~8.5k pairs of 262k) | done (claude/lab-peak, default on; CUDA T4 31 rows + mountain20_late bit for bit with the hoist check on: lab8_t18 −12.1 %, mountain20_late +0.5 %, the rest ±0.5 %; Mac lab8_t18 −9.1 %; reuse 76-85 % from t 15; Chrome not measured). The cap is 64 m, not unbounded: mountain20_late's 360 m triangle grows a box that holds most of the field, its build ends past the room and is void every time (the reason for the 16 m mark, bcaf84b83), so past 64 m the old mark stays and that row keeps its old path (its +0.5 % is at the matrix's noise; the cost a giant up to 64 m can add is bounded to one void build before the streak restores the mark, hoisted-detection.md §8.3) |
 
 Notes per item:
 
@@ -92,6 +93,22 @@ Notes per item:
   group-shared values and which need storage writes visible; remove or merge the ones that
   need neither. Chrome requires barriers in uniform control flow (`gsUniformLanes`), so run
   `softbody-check.mjs`.
+- **beamSum's loads, 2026-12-02 (branch `claude/beamsum-once`).** The node update's four
+  forms summed the incidence entries at four call sites; the sum now runs once above the
+  forms' dispatch (`nodeBeams`). The fast path then loads eight entries a pass (indices past
+  the node's last entry clamped to it) and adds them in entry order with a select per add:
+  the same additions in the same order, a round trip every eight entries instead of every
+  four plus one per tail entry. beamSum is smaller as well (111 → 99 inlined statements a
+  copy; split_member 24 → 22 copies), so the ratchets pass and come down (87 duplication
+  lines, 66 compile-cost lines, each by exactly what it freed). Bound first (CUDA T4,
+  `ablate=` switch, the eight-wide loads behind a bit): drive −8.6 %, apart8 −5.3 %, headon
+  −4.4 %, pile8 −2.5 %, derby20_t5 −2.0 %, pile32 −1.2 %, bit for bit. Two-build matrix,
+  strict floats, base fd747ec69: 29 rows bit for bit, PASS, −0.3 to −10.1 % (single cars
+  −6 to −10 %, headon −2.9 %, pile8 −1.0 %, pile32 +0.5 % and clash32 +0.1 % within noise).
+  Not built: the hit roles' sites (resAccNow, selfAcc, hitForce, selfSerialResidual, the
+  tyre's drvForceNow) stay separate copies; with beamSum smaller no budget needed them.
+  The streamed node record (§8.16): its scattered words read twice first (time only)
+  cost −0.8 to +2.2 % on the same six rows, so its ceiling is about 2 %.
 - **A2, A3, 2026-12-02 result (branch `claude/split-group-loads`).** Profile mode took each
   kernel's hot lines from its first launch, often a short one; `nsight.py` now takes the
   longest launch in the profiled frame (`HOT_LAUNCH=first` keeps the old pick). On that

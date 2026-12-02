@@ -529,3 +529,93 @@ control or `fleetHoist=0`. The bar was the project's gate (every row bit for bit
 - Not run: `fast-check.sh` on fresh fixtures (none in this worktree; the matrix's `.fx` here predate the
   merge's layout and must not be replayed: one hung the Mac GPU). Chrome: below.
 
+
+### 8.3 Giant triangles listed (`PERF2_FLEET_GIANT_LIST`; branch `claude/lab-peak`, 2026-12-02)
+
+**Why.** On the lab page's 8-car mountain (surface off; matrix rows `lab8_t13`, `lab8_t18`), car 4 tears at
+t 14. Nine of its collision triangles stretch to boxes of about 15 x 20 x 25 m (25-35 m across); three of
+them have no kill beam. From then on `fhGiant` marked car 4 on every pass, its stale group held all eight
+cars, and `fhDecide` sent every pass to today's front: 0 builds and 0 reused passes in 2,000, every second to
+t 20 (`FK_DEBUG=1`: backoff 0, streak 0, nothing past a room). Listing those nine triangles takes about 8,500
+pairs (794-1,006 other cars' nodes in each grown box); the room is 8 x 32,767. So the mark, not the room,
+stopped the list. The mark (bcaf84b83) exists for `mountain20_late`'s 360 m triangle, whose builds ended past
+the room and backed off (+4.6 %, then +1.9 % with the mark).
+
+**What it does** (`explicit_beams_fleet_track.slang` `fhGiantList`, `fhTriDead`, `fhGiant`;
+`explicit_beams_fleet_keep.slang` `fkWalk`; switch: the callers' second word, bit 2, pad bit 18):
+- A live triangle up to `FH_GIANT_LIST_M` (64 m) across does not mark its owner; the build lists it with the
+  every-candidate walk and `fhCand`, the same as any triangle past the grid's 216 cells (a pair kept within
+  the box grown by the base and the margin; slack as before). Past 64 m: today's 16 m mark.
+- A bound on the build: the walk is the existing loop (its owner's candidates over its parts, EB_END-capped);
+  the pairs kept are capped by the owner's share of the room (past it the build is void, `FK_OVER`). After a
+  build past a room the hoist's streak (`fhCheckAt(3)`) is non-zero, and until a build keeps its lists the
+  16 m mark applies again: a giant that overflows costs one void build, then today's behaviour.
+- A dead triangle (a kill beam broken, `triangleDead`) neither marks its owner nor lists a pair. It tests
+  nothing (`triangleKill` gives it an empty box), and a broken beam stays broken until a full state upload,
+  which uploads the lists too.
+
+**Lossless.** The same pairs tested by the same tests. Mac (`run.sh perf2=4 lab8_t13 lab8_t18`, bit-exact):
+both bit for bit; lab8_t18 16.9 / 18.6 ms (-9.1 %), lab8_t13 unchanged. CUDA T4 (`ENGINE_CUDA_FMAD=0`,
+`RUBBLE_REPLAY_PERF_SET=268435460`, `RUBBLE_FLEET_HOIST_CHECK=1`, `run.sh --cuda perf2=4`, 31 portable rows
+plus `mountain20_late`): **PASS, every row bit for bit with the invariant check on**; lab8_t18 24.8 / 28.2
+ms (-12.1 %), mountain20_late +0.5 %, mountain20_t7 -0.5 %, every other row within +-0.5 %.
+
+**Reuse holds.** Live lab8 run to t 20 (`RUBBLE_FLEET_GIANT_LIST=1 FK_DEBUG=1`): from t 15 the kept list
+reuses 76-85 % of passes every second (298-472 builds a second), 0 passes on today's front, backoff 0, streak
+0, the thrash count 35-63 (its trigger is 115). Before: 0 % from t 15.
+
+Other checks: Mac `vehicle_parity` (engine-metal), `fleet_hoist_gpu`, `fleet_contact_gpu`, `group_split_gpu`,
+`explicit_loop_cap` with the switch on: pass. Chrome's validation of the 36 changed `split_fleet*` /
+`split_tests*` modules: pass. `check.py`, `inline_budget.py` (0 past), `compile_cost.py --check` and
+`--dup-check` (0 failing): pass, no line raised.
+
+**Default on** (`perf_bits::perf_flags2_default`; the lab page's "torn triangles kept in the hoisted list",
+checked). Opt-out: `RUBBLE_FLEET_GIANT_LIST=0`, `perf2` without bit 2, the lab's control.
+
+### 8.4 Giant triangles of any length (`PERF2_FLEET_GIANT_ANY`; branch `claude/lab-late`, 2026-12-02)
+
+**Why.** On the lab page (frame-locked, 8 generated sedans on the ledges, surface off), car 2 tears at t 9.
+Its seven torn triangles grow about 9 m a simulated second and pass 64 m at t ≈ 19.3; from there the list
+falls back (the list-off run matches list-on from t 19.5) and Chrome's frame climbs +2 to 2.5 ms
+(measurements/lab8-late.md).
+
+**Why not a table of giants.** A lossless list has to hold every pair that passes `vvInBox`, not only
+those that touch: `vvInBox` sets the triangle's had-candidate mark, and `vvThrottleEnd` raises a triangle's
+throttle when it had none, which decides what later steps test. So a giant's stored pairs grow with its
+box, and a count of giants bounds nothing (`mountain20_late`'s one 360 m triangle).
+
+**What it does** (`fhGiant`, `fkWalk`, `fhCand`, the build's end in `explicit_beams_fleet_plan.slang`;
+switch: the callers' second word, bit 3, pad bit 19; with `PERF2_FLEET_GIANT_LIST`):
+- No length limit: a live triangle of any length is listed by the every-candidate walk and marks nothing.
+  The owner's share of the room is the only bound (past it the build is void and tested exactly, `FK_OVER`,
+  and the streak puts back the 16 m mark, as in §8.3).
+- The list is not always cheaper. `mountain20_late`'s 360 m triangle fits the room (13,964 pairs its owner,
+  49,000 a build), but it builds every third pass: +17 % over today's front, which the switch off takes
+  every pass. So a build whose triangles past 64 m (the ones the switch off marks) keep more than
+  `FH_GIANT_PAIRS` (8,192) pairs between them sends the next `FK_BACKOFF << g` passes to today's front, g
+  the costly builds in a row (to 5, 4,352 passes); a build within the budget sets g back to 0. Triangles up
+  to 64 m go as with the switch off. The count and g live in the hoist region's unused first word
+  (`fkAccCtl(4)`). A choice of path alone.
+
+**Lossless.** The same pairs tested by the same tests. CUDA T4 (`ENGINE_CUDA_FMAD=0`,
+`RUBBLE_REPLAY_PERF_SET=268435460`, `RUBBLE_REPLAY_PERF2_SET=4`, `RUBBLE_FLEET_HOIST_CHECK=1`,
+`run.sh --cuda perf2=8`, 36 portable rows with `lab8_t2/t16/t20/t26` and `mountain20_late`): **PASS, every
+row bit for bit with the invariant check on, none slower**; `mountain20_late` 50.9 / 51.4 ms (-0.9 %), every
+other row within +-0.5 %. `HOIST_STATS=1` on `mountain20_late` (10 frames, 340 passes): the switch off marks
+the 360 m triangle and takes today's front every pass (0 builds); on without the budget, 112 builds and 227
+reused passes, no void build (+17 %); with the budget 9 builds (one costly, then 4,352 passes at most
+between tries: below one costly build a simulated second), then today's front (-0.9 %). A first budget of
+the owner's whole count (8,192) made `lab8_t16` +10 % (its owners keep 11,000 pairs a build with
+triangles under 64 m, listed by the switch off too); counting only the triangles past 64 m fixed it.
+
+Other checks: Mac `vehicle_parity` (engine-metal, 4), `fleet_hoist_gpu`, `fleet_contact_gpu`,
+`group_split_gpu`, `explicit_loop_cap`, `fleet_keep_pile_gpu`, `fleet_pair_room_gpu`, `fleet_walk_gpu` with
+the switch on (default): pass. Chrome's validation of all 162 fast-setting modules: pass. `check.py`,
+`inline_budget.py` (0 past; `split_fleetfront` was at its budget, so `fhGiant`'s test is one expression),
+`compile_cost.py --check` and `--dup-check` (0 failing): pass, no line raised.
+
+The native lab rows do not reach the page's 72–97 m state (the native fleet layout and trajectory differ),
+so the page is confirmed in Chrome with `peak-gate.sh`'s `lab8-late` row.
+
+**Default on** (`perf_bits::perf_flags2_default`; the lab page's "torn triangles of any length", checked).
+Opt-out: `RUBBLE_FLEET_GIANT_ANY=0`, `perf2` without bit 3, the lab's control.

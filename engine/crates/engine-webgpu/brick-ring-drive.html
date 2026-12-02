@@ -57,6 +57,8 @@
         <label class="muted" for="schedSel" title="The car's frame schedule: the engine's defaults (the default), or the vehicle lab's (self-collision across the GPU, touching groups split, the fleet-wide passes with the reused pair list, fused).">Car schedule</label><select id="schedSel"></select>
         <label class="muted" for="gateSel" title="The sleep island gate: quiet rounds return after a round that changed nothing (same results)">Sleep gate</label><select id="gateSel"></select>
         <label title="Compile every GPU kernel the scene can reach before its first step (on, the default; the loading card shows progress). Off: the faster paths' kernels compile while it runs and the World's own kernels in the step that first needs them, which stalls those steps (first-load-peaks.md). The same physics either way. Reloads the page (URL: warmup=0)."><input type="checkbox" id="warmup" checked /> compile every kernel before starting</label>
+        <label title="Off: no picture is drawn at all (the canvas keeps its last one) while the World keeps stepping; each frame still reads back the cars' nodes and beams (the crash detector, the auto-drive and the camera follow them), so the physics and its inputs are the same. A measurement: the World's GPU time with nothing else on the GPU (URL: draw=0). Applies as it runs."><input type="checkbox" id="drawOn" checked /> draw the picture</label>
+        <label class="muted" for="drawTimerSel" title="GPU timestamps on the drawing's passes (the cars' skin, the shadow map, the picture), when the device has timestamp queries. Every picture: the World's step GPU times are measured with every picture timed (the peak gate's measurement, docs/profiling-webgpu.md). Only while no reading is out: about every other picture. Never: none (the page before 2026-12-02). The picture and the physics are the same either way. URL: drawTimer=all|one|off. Applies as it runs.">Time the drawing</label><select id="drawTimerSel"><option value="all">every picture</option><option value="one">only while no reading is out</option><option value="off">never</option></select>
       </div>
     </div>
     <div id="stats"></div>
@@ -121,6 +123,14 @@
     const warmupEl = document.getElementById('warmup');
     warmupEl.checked = qs.get('warmup') !== '0';
     warmupEl.onchange = () => go('warmup', warmupEl.checked ? '1' : '0');
+    // "draw the picture" (?draw=0 off): applies as it runs, the URL follows without a reload.
+    const drawEl = document.getElementById('drawOn');
+    drawEl.checked = qs.get('draw') !== '0';
+    drawEl.onchange = () => { if (drawEl.checked) qs.delete('draw'); else qs.set('draw', '0'); history.replaceState(null, '', `${location.pathname}?${qs}`); };
+    // "Time the drawing" (?drawTimer=all|one|off, default all): applies as it runs.
+    const drawTimerEl = document.getElementById('drawTimerSel');
+    drawTimerEl.value = ['one', 'off'].includes(qs.get('drawTimer')) ? qs.get('drawTimer') : 'all';
+    drawTimerEl.onchange = () => { if (drawTimerEl.value === 'all') qs.delete('drawTimer'); else qs.set('drawTimer', drawTimerEl.value); history.replaceState(null, '', `${location.pathname}?${qs}`); };
     document.getElementById('again').onclick = () => location.reload();
     statusEl.textContent = 'loading…';
     const loading = createLoading({ title: 'Loading Rubble' });
@@ -200,7 +210,7 @@
     schedSel.onchange = applySched;
     applySched();
     // The profiler panel (a toggle beside the controls): frame breakdown, GPU per step, kernel replay.
-    const prof = attachProfiler(() => world, { parent: document.getElementById('controls') });
+    const prof = attachProfiler(() => world, { parent: document.getElementById('controls'), pageConfig: () => ({ drawTimer: drawTimerEl.value, draw: drawEl.checked }) });
     loading.stage('Building the renderers');
     const buildMs = performance.now() - t0;
     document.getElementById('capSub').textContent = `${N > 1 ? 'two ' + NAME[1] : 'the ' + NAME[0]} through ${layout.bricks.toLocaleString('en-US')} rigid bricks`;
@@ -614,30 +624,67 @@
       detect(t);
       trackCars(t, simDt);
       updateCamera(t, wallDt);
-      const aspect = canvas.width / canvas.height;
-      const vp = viewProj(cam.eye, cam.at, aspect, 0.1, 2500);
-      const focus = mix3(cam.at, carState[0].c, 0.5);
-      env.frame({ viewProj: vp, invViewProj: invert(vp), eye: cam.eye, focus: [focus[0], G, focus[2]], ground: G, lead, time: performance.now() / 1000,
-        road: [3.2, layout.cars[0].front[0], 400], fogDist: 220 });
       const enc = device.createCommandEncoder();
-      cars.update(enc, { dt: simDt, floorY: G, lead });
-      env.shadowPass(enc, world, (pass, lvp) => cars.drawDepth(pass, { viewProj: lvp, format: 'depth32float' }));
-      const tex = context.getCurrentTexture().createView();
-      const pass = enc.beginRenderPass({
-        colorAttachments: [msaaTex ? { view: msaaTex.createView(), resolveTarget: tex, loadOp: 'clear', storeOp: 'discard', clearValue: [0, 0, 0, 1] } : { view: tex, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }],
-        depthStencilAttachment: { view: depthTex.createView(), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard' },
-      });
-      env.draw(pass, world);
-      cars.draw(pass, { viewProj: vp, eye: cam.eye, light: env.sun, height: canvas.height });
-      env.drawGhosts(pass, world);
-      pass.end();
+      // "draw the picture" off (?draw=0): the readbacks below only (the cars' tracking, the
+      // crash detector and the auto-drive read them), no GPU drawing at all.
+      const picture = drawEl.checked || RECORD;
+      const dq = picture ? drawTimer() : null;
+      const drawToken = picture ? prof.drawn() : null;
+      if (picture) {
+        // The drawing's GPU time (when the device has timestamp queries): the cars' skin, the
+        // shadow map and the picture, each pass's own begin and end (as the lab's drawTimer).
+        const stamp = (k) => (dq ? { timestampWrites: { querySet: dq.set, beginningOfPassWriteIndex: 2 * k, endOfPassWriteIndex: 2 * k + 1 } } : {});
+        const aspect = canvas.width / canvas.height;
+        const vp = viewProj(cam.eye, cam.at, aspect, 0.1, 2500);
+        const focus = mix3(cam.at, carState[0].c, 0.5);
+        env.frame({ viewProj: vp, invViewProj: invert(vp), eye: cam.eye, focus: [focus[0], G, focus[2]], ground: G, lead, time: performance.now() / 1000,
+          road: [3.2, layout.cars[0].front[0], 400], fogDist: 220 });
+        cars.update(enc, { dt: simDt, floorY: G, lead, ...stamp(0) });
+        env.shadowPass(enc, world, (pass, lvp) => cars.drawDepth(pass, { viewProj: lvp, format: 'depth32float' }), stamp(1));
+        const tex = context.getCurrentTexture().createView();
+        const pass = enc.beginRenderPass({
+          colorAttachments: [msaaTex ? { view: msaaTex.createView(), resolveTarget: tex, loadOp: 'clear', storeOp: 'discard', clearValue: [0, 0, 0, 1] } : { view: tex, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }],
+          depthStencilAttachment: { view: depthTex.createView(), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard' },
+          ...stamp(2),
+        });
+        env.draw(pass, world);
+        cars.draw(pass, { viewProj: vp, eye: cam.eye, light: env.sun, height: canvas.height });
+        env.drawGhosts(pass, world);
+        pass.end();
+      }
       const finishNodes = readNodes(enc);
       const now = performance.now();
       const finishBeams = now - lastBeamRead > 300 || RECORD ? readBeams(enc) : null;
       if (finishBeams) lastBeamRead = now;
+      if (dq) { enc.resolveQuerySet(dq.set, 0, 6, dq.resolve, 0); enc.copyBufferToBuffer(dq.resolve, 0, dq.read, 0, 48); }
       device.queue.submit([enc.finish()]);
+      if (dq) {
+        dq.busy = true;
+        dq.read.mapAsync(GPUMapMode.READ).then(() => {
+          const t = new BigUint64Array(dq.read.getMappedRange().slice(0));
+          dq.read.unmap(); dq.busy = false;
+          prof.drawTimes(drawToken, t);
+          const ms = [0, 1, 2].map((k) => Number(t[2 * k + 1] - t[2 * k]) / 1e6);
+          if (ms.every((x) => x >= 0 && x < 1000)) { drawGpu.skin.push(ms[0]); drawGpu.shadow.push(ms[1]); drawGpu.picture.push(ms[2]); if (drawGpu.skin.length > 120) { drawGpu.skin.shift(); drawGpu.shadow.shift(); drawGpu.picture.shift(); } }
+        }).catch(() => { dq.busy = false; });
+      }
       return Promise.all([finishNodes.then((f) => f?.()), finishBeams?.then((f) => f?.())]);
     }
+    // The draw timer's queries ("Time the drawing": four sets, so a reading still out leaves
+    // the next frames timed; one set; none); null without timestamp queries or while all are out.
+    const drawGpu = { skin: [], shadow: [], picture: [] };
+    let drawQ = null;
+    function drawTimer() {
+      if (drawTimerEl.value === 'off' || !device.features.has('timestamp-query')) return null;
+      const n = drawTimerEl.value === 'one' ? 1 : 4;
+      if (!drawQ || drawQ.length !== n) {
+        drawQ = Array.from({ length: n }, () => ({ busy: false, set: device.createQuerySet({ type: 'timestamp', count: 6 }),
+          resolve: device.createBuffer({ size: 48, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC }),
+          read: device.createBuffer({ size: 48, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }) }));
+      }
+      return drawQ.find((q) => !q.busy) ?? null;
+    }
+    window.__drawGpu = () => ({ n: drawGpu.skin.length, skin: median(drawGpu.skin), shadow: median(drawGpu.shadow), picture: median(drawGpu.picture) });
 
     // ---------------------------------------------------------------- HUD
     const statsEl = document.getElementById('stats');
