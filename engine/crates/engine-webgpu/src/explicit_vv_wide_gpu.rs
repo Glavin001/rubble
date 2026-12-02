@@ -11,10 +11,12 @@ use plan::vv_wide::{pass_module, WideOp, WideSlot, WIDE_ARGS_BYTES};
 
 /// The largest fleet whose frames without a contact group this host runs as the wide
 /// passes by default. Measured on Metal (M3 Max; vehicle-perf-first-principles.md
-/// §8.57): 2 to 8 cars apart are 6 to 20 % faster on them, 16 and 20 within 5 % either
-/// way, 32 are 5 to 10 % slower (a workgroup a vehicle costs that GPU the same for 2
-/// cars as for 32, the wide passes' work grows with the cars).
-const DEFAULT_MOST_VEHICLES: usize = 8;
+/// §8.57, §8.66): with the groups' fleet-wide front left out of a wide frame (§8.57's
+/// `front_kept`), cars apart are faster on them at every measured count, bit for bit:
+/// 2 cars −20 %, 8 −27 %, 16 −8 to −9 %, 20 −4 to −8 %, 32 −14 to −18 % (three runs at
+/// 16 to 32); rows with a group (pile32, clash32, mountain20, derby20) within ±0.5 %.
+/// Not measured past 32: off there.
+const DEFAULT_MOST_VEHICLES: usize = 32;
 
 /// [`FramePlanner::set_vv_wide`]'s default on this host for a fleet of `vehicles`
 /// unless `RUBBLE_VV_WIDE` says (`plan::vv_wide::vv_wide_default`): on natively up to
@@ -22,7 +24,10 @@ const DEFAULT_MOST_VEHICLES: usize = 8;
 /// held it bit for bit wherever it ran (8 cars in the derby with surface contact's
 /// vehicle-contact part on), but with that part off, as it is there, and in the derby
 /// without surface contact, its frames were never taken in Chrome, so there is no
-/// speed to judge it by (vehicle-perf-first-principles.md §8.64).
+/// speed to judge it by (vehicle-perf-first-principles.md §8.64). The lab's 8-car
+/// mountain never takes them either (its plan holds one group of all eight cars from the
+/// start, §8.66), and the derby's frames without a group are its first ~3.5 simulated
+/// seconds, inside a page's first load.
 pub(super) fn default_on(vehicles: usize) -> bool {
     cfg!(not(target_arch = "wasm32")) && vehicles <= DEFAULT_MOST_VEHICLES
 }
@@ -214,7 +219,7 @@ impl ExplicitBeamsGpu {
     /// A fleet with vehicle contact runs the frames whose contact plan holds no group as
     /// the wide passes (on), or a workgroup a vehicle (off): the same results bit for bit
     /// (`--ab-switch vvwide`; vehicle-perf-first-principles.md §8.57). By default on
-    /// natively for a fleet of at most eight vehicles ([`default_on`]; `RUBBLE_VV_WIDE=1`
+    /// natively for a fleet of at most 32 vehicles ([`default_on`]; `RUBBLE_VV_WIDE=1`
     /// any fleet, 0 none). It acts where the wide passes with the reused pair list could
     /// run the fleet but for its contact ([`FramePlanner::vv_wide`]), once this host has
     /// read a plan without a group back ([`FramePlanner::set_vv_wide_seen`]).
