@@ -79,6 +79,11 @@ exactly; vehicles, glass and metal shed chips, not dust.
 
 ## Known engine limits the demos hit
 
+Open issues, to-dos and how to reproduce each: [handoff/destruction-demos-open-issues.md](handoff/destruction-demos-open-issues.md)
+(one strike per struck body, after-step contact loads, the threshold rule's step
+dependence, the late TOI catch, takes still to record).
+
+
 - **Strike loads in blast_parity.** A strike loads the whole anchored structure, so heavy
   hits break bonds in every storey instead of along their path (the apartment block, the
   glass tower).
