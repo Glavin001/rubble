@@ -2755,14 +2755,9 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
             if let Some(x) = world.explicit_vehicles() {
                 let all = x.positions();
                 if all.len() > 1 {
-                    let d: Vec<String> = all
-                        .iter()
-                        .map(|p| {
-                            let (lo, hi) = p.iter().fold((glam::Vec3::splat(f32::MAX), glam::Vec3::splat(f32::MIN)), |(a, b), q| (a.min(*q), b.max(*q)));
-                            format!("{:.1}", (hi - lo).length())
-                        })
-                        .collect();
-                    println!("   boxes m: {}", d.join(" "));
+                    println!("   boxes m: {}", box_diagonals(&all));
+                    // (FK_DEBUG=1: each car's giant triangles.)
+                    giant_census(template, &all);
                     // (median node speed / fastest node, km/h: a body that has blown up
                     // has nodes far faster than its own motion.)
                     let v: Vec<String> = x

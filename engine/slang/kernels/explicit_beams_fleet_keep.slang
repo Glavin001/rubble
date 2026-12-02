@@ -581,7 +581,10 @@ void fkWalk(uint gt, uint sub, uint subs, bool test)
     // would keep every candidate of its owner: its list is past its room without listing them,
     // fkKeepPair's, and the pass tests in the walk's boxes. A choice of path.)
     float3 ext = thi - tlo;
-    if (every && hoist && !(max(ext.x, max(ext.y, ext.z)) <= 16.0))
+    // (FH_GIANT_LIST, fhGiantList: up to FH_GIANT_LIST_M listed by the walk below; a dead triangle none.)
+    bool giantList = hoist && fhGiantList();
+    if (giantList && fhTriDead(gt)) return;
+    if (every && hoist && !(max(ext.x, max(ext.y, ext.z)) <= (giantList ? FH_GIANT_LIST_M : 16.0)))
     {
         gAcc[fkAccCtl(2u)].max(1);
         gNext[vvTriPairsAt(va) + 1u] = 0u;
