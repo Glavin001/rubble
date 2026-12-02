@@ -1,0 +1,231 @@
+# The ring's slow stretch: what the car's frame costs after the impact (2026-12-01/02)
+
+Branch `claude/ring-impact` (from `claude/vehicle-architecture` abb49fcf4, later merged with
+4060a92af; `origin/claude/world-lab-schedule` did not exist when the work started, so it was
+not merged; its schedule arrived with 4060a92af). Page: `brick-ring-drive.html`, ring of
+110,440 bricks, rigid sleep on, one car, surface contact off, self-collision on.
+
+## Verdict
+
+- **The slow stretch is the coupling's contact work with the wreck resting among bricks.**
+  After the impact, the car's frame grows with the number of node-in-brick contacts. It does
+  not grow with the number of proxies, the awake bricks, self-collision hits, pair-list builds
+  or the frame kind: the path never changes. Proxies that touch nothing cost 1.5 % of the
+  frame. Measured on CUDA from states saved natively at the slow moment, each part removed in
+  turn.
+- **Every World car runs the per-vehicle frame kernel.** `World::add_explicit_vehicles` turns
+  the coupling on, which turns the wide passes off (`set_coupling_on` → `set_wide(false)`). On
+  the ring, the kept self pair list and the fused aux work never apply. With the self split on,
+  the car takes the self-split frame from its first frame after those modules compile, not at
+  the impact. The ring page's warm-up comment assumed the lone car runs on the wide passes;
+  that is false (handed to the agent on the Chrome device losses).
+- **Built, on by default, proven:** the node phase takes the count pass's hits. A node inside
+  no proxy shape, or inside exactly one box, is not tested again. Results:
+  - **CUDA, authored sedan, slow state: −7.2 %, bit for bit.**
+  - Generated sedan: −2.2 %.
+  - No proxies: 0.
+  - CUDA scenario matrix (bit-exact): 12 rows bit for bit, none slower.
+- **The generated sedan's frame is twice the authored car's because of its self-collision
+  tests serialised in one workgroup** (about 6,000 listed node–triangle pairs against 575).
+  The self split cuts its frame by 27 to 38 % on the ring's states but costs the authored car
+  5 to 11 %. That is the largest lever on this page; it is a schedule choice, not built here.
+
+## 1. Attribution, native (wgpu on the M3 Max)
+
+`brick_ring_drive_probe` with `BR_LOG=1` (`examples/brick_ring_probe/impact.rs`) prints one
+line a step:
+- the GPU ms of the step, the car's frame, the rigid step and the coupling's passes;
+- the frame's paths and launches (`ExplicitBeamsGpu::last_frame`);
+- car 0's proxy shapes, those touching it (a nonzero impulse in the window) and those awake;
+- the coupling's candidates, the self-collision hits of the last substep, pair lists built
+  and reused, broken beams and detached pieces, the awake bodies, speed and position;
+- later also the node–proxy census (`engine_exec::explicit_plan::coupling::census`).
+
+The drive is the page's script (`BR_AUTO=1`: throttle from 0.3 s, brakes 9 m past the wall's
+inner face), run-up 100 m from rest (`showA`, `genA`; logs in the worktree's
+`out/ring-impact/logs/`).
+
+Means over 40-step buckets, GPU ms:
+
+| car | phase | car frame | proxies | touching | path, launches | self hits | lists a frame |
+|---|---|---|---|---|---|---|---|
+| authored | driving (t 1–10 s) | 2.72 | 0 | 0 | frame kernel, 1 | 0 | 1 |
+| authored | impact (10.2–10.8 s) | 3.4–4.9 (max 6.6) | 0–41 | 0–10 | frame kernel, 1 | 0–0.3 | 1 |
+| authored | wedged at the wall (11–20 s) | 4.04–4.19 | 63–114 | 25–44 | frame kernel, 1 | 0 | 1 |
+| generated | driving | 4.86–5.16 | 0 | 0 | frame kernel, 1 | 0 | 1 |
+| generated | impact (6.2–6.8 s) | 7.96 (max 10.9) | 104 | 19 | frame kernel, 1 | 5 | 2.2 |
+| generated | through, among debris (7.5–20 s) | 6.63–7.23 | 58–70 | 18–21 | frame kernel, 1 | 12 | 1 |
+
+- The rise is +1.35 ms (authored) and +1.6 ms (generated) once the car rests against bricks.
+- From 63 to 114 proxies it rises only 0.12 ms.
+- It holds while the awake bodies fall from 2,500 to 20 and the awake proxies from 70 to 20.
+- The frame kind never changes: the solo frame kernel, one launch, every frame of both runs.
+
+The page's Chrome numbers (slow runs: car frame 6.1–6.3 ms against 4.0–4.6) match this picture.
+The slow kind is a run whose car ends up resting in the bricks.
+
+Not measured natively: the step-by-step census of contacts. The runs that carried it were
+lost: one waited on the GPU lock, the next was stopped.
+
+## 2. The frame on CUDA (Modal T4) from the saved states
+
+Portable states (`BR_SAVE`): the World (`.wfx`, 36.8 MB) and the explicit frame's own
+fixture (`.pfx`, 4.4 MB) at steps 300 (driving, the control), 800 and 1100 (wedged) of each
+run.
+- **What was kept:** the `.pfx` holds every binding of the frame, with the proxies as the
+  window left them. That is exactly the car frame's inputs.
+- The `.wfx` is over the Modal data cap (32 MB), so the World replay was not run.
+- These fixtures were saved with bit-exact results off (the World's default). The proofs
+  below use the scenario matrix's bit-exact rows.
+
+The frame is one dispatch on this path, so `--ab-profile` has one row. It was split instead
+by measurement variants:
+- `explicit_replay`'s `RUBBLE_REPLAY_COUPLING` (`empty`, `off`, `far`, `idle`, `census`) and
+  `RUBBLE_REPLAY_CPL_BITS`;
+- a throwaway kernel build with skip bits (time only, never committed:
+  `out/ring-impact/measure*.slang`).
+
+**Authored sedan, step 1100**: 987 nodes, 105 proxies, 42 touched, 592 node-in-brick pairs
+(576 nodes inside a brick, at most 46 in one), 2,518 node–sphere pairs. GPU ms a frame, medians:
+
+| variant | ms | the part removed |
+|---|---|---|
+| as saved | 11.9–12.0 | |
+| node phase's reaction atomics skipped | 11.14 | atomics 0.79 (6.6 %) |
+| node phase stops after the face test | 9.36 | contact maths, body reads, atomics 2.6 (22 %) |
+| node phase skips the face test | 8.73 | face tests again 0.65 (5.4 %) |
+| node phase's proxy contact skipped | 7.92 | the list walk and sphere tests again 0.79 (6.6 %) |
+| untouched proxies 1 km away (`idle`) | 11.68 | proxies that touch nothing 0.18 (1.5 %) |
+| every proxy 1 km away (`far`) | 7.48 | |
+| no proxies, coupling on (`empty`) | 6.44 | per-step proxy bookkeeping 1.04 |
+| coupling off | 6.26 | the coupling's barriers 0.18 |
+
+Step 800 (64 proxies, 432 pairs): 10.8 → atomics 0.66, the node phase's re-tests 1.22,
+`far` 7.41.
+
+**Generated sedan, step 1100**: 548 nodes, 58 proxies, 20 touched, 169 pairs. As saved:
+14.03 ms. Removing parts in turn:
+- untouched proxies away: 14.01;
+- node-phase atomics skipped: 13.81;
+- after the face test: 13.29;
+- no node-phase contact: 12.59;
+- `far`: 12.41;
+- `empty`: 11.78;
+- off: 11.66.
+
+The coupling header's lossless switches change little on the authored car's slow state. Each
+is a time ratio against the shipped settings:
+
+| switch | ratio |
+|---|---|
+| list off | 1.09 |
+| node ranges off, as browsers run | 0.98 (step 1100), 1.07 (step 800) |
+| skins at their ceiling | 1.26 |
+| fold off | 0.99 |
+
+The candidate list is not churning.
+
+## 3. What is avoidable
+
+| work | share in the slow state (authored, T4) | avoidable? |
+|---|---|---|
+| node phase re-walking its list and re-testing the faces the count pass found this step | 1.44 ms, 12 % | **yes, lossless: built (below)** |
+| reaction atomics (6 a contact, up to 46 contacts on one brick) | 0.79 ms, 6.6 % bound | partly: workgroup-memory sums would be exact (integer adds), but the frame kernel's workgroup memory is nearly full (`soft-rigid-world.md`). Not built: the realistic gain is under 5 % |
+| proxies that touch nothing | 0.18 ms, 1.5 % | under the 5 % line |
+| per-step bookkeeping of the proxies (integration, spheres, records) | 1.0 ms, 8.7 % | not losslessly: the plan proxies only bodies within reach, and their integration decides whether they come into contact |
+| frame kind (a fallback by a count limit) | none seen | – |
+| self-collision lists rebuilt by the wreck's deformation | lists built once a frame before and after | – |
+| contact maths for the 592 real contacts | 1.9 ms | no: the physics |
+
+### Built: the count pass's hits (32f96cb32)
+
+The count pass already finds, every step, the shapes each node is inside, in the order the
+node phase applies their contacts.
+- It now leaves each node a hit word: word 11 of its candidate-list record. The list holds 14
+  shapes, not 16; a node with more keeps no list, as before.
+- The word says: no shape, one box and its nearest face, or many.
+- The node phase then applies no proxy contact, or that box's contact with the face's
+  normal (`cplBoxNormal`: the expression `cplFaceLocal` returns). It skips walking its list and
+  re-testing.
+- For many, it tests as before.
+- The same contacts, forces and sums come out in the same order.
+- It works without the per-node ranges, so browsers, which run with ranges off, take it too.
+- The coupling header's bit 2048 (`COUPLING_HITS_OFF`, `--ab-switch cplhits`) turns it off.
+
+Evidence:
+- **Ring states**, CUDA, each frame's best of 5 rounds:
+
+  | state | on | off | change |
+  |---|---|---|---|
+  | authored, step 1100 | 11.11 | 11.96 | −7.2 % |
+  | authored, step 800 | 10.42 | 10.86 | −4.1 % |
+  | generated, step 1100 | 13.79 | 14.11 | −2.2 % |
+  | generated, step 800 | 13.84 | 14.14 | −2.1 % |
+  | authored, step 300 (no proxies) | 6.199 | 6.202 | 0 |
+
+  Each halves' end states are bit for bit.
+- **Scenario matrix, CUDA, `run.sh --cuda cplhits`** (bit-exact, 12 rows): PASS, every row bit
+  for bit. None slower: pile2 −2.3 %, pile8 −2.2 %; bricks, rocks, wall and the rest within
+  ±0.3 %.
+- **Two-build A/B against 4060a92af** (covers the count pass's own change and the list cap):
+  see "Proof status".
+- **Build checks:** `check.py`, `compile_cost.py --check` (0 failing) and `inline_budget.py`
+  (0 past) pass; no limit line raised.
+- **Not run (no Chrome for this work):** Chrome's WGSL validation of the modules
+  (`explicit-wgsl-check.mjs`) and Chrome's bit-for-bit A/B.
+
+Keep bit 2048 as a switch while Chrome has not run this. Once Chrome's A/B passes, it can go
+together with the other test bits.
+
+## 4. The generated sedan's frame
+
+The two cars run the identical path: the solo frame kernel, 1 launch, nothing set differently.
+With the self split, the per-vehicle step kernel (everything but the self-collision tests)
+costs the same for both before the impact:
+
+| car | step 300, coupling off | frame kernel | self split: step + walk + pairs |
+|---|---|---|---|
+| authored (987 nodes, 6,865 beams) | | 5.96 | 6.32 + 0.18 + 0.20 = 6.64 (+11 %) |
+| generated (548 nodes) | | 11.44 | 6.50 + 0.21 + 0.41 = 7.06 (−38 %) |
+
+So about 5 ms of the generated car's frame is its self-collision tests, serialised in one
+workgroup.
+- It is the car's data, not a switch.
+- Its reused self pair list holds about 6,000 node–triangle pairs a build, against about 575
+  (`take_pair_reuse_stats` in the native logs; 426 against 306 self nodes, 574 against 608
+  triangles).
+- Its skin nodes sit within the pair margin of about 10× more triangles.
+
+Self split on the slow states (fast-mode fixtures):
+- generated: 13.83 → 10.13 ms (−27 %);
+- authored: 11.22 → 11.74 ms (+4.7 %), since 103 launches buy only about 0.4 ms of self tests.
+
+The halves of the slow states were not bit for bit on these fast-mode fixtures (authored 8,646
+node words differ, generated 29); the pre-impact halves were. This is not a proof failure in
+fast mode, but the self split's bit-exact proof should be repeated on a bit-exact ring state.
+
+A per-car choice of the self split (taken only when the listed pairs are many) would gain on
+both cars. It is the self split's owners' to decide; not built here.
+
+## Proof status
+
+- Committed:
+  - 556384090, bb5f30af2 (measurement tools: no engine behaviour change);
+  - 32f96cb32 (the hits);
+  - the merge of 4060a92af;
+  - the replay fix after the merge.
+- Mac tests (bit-exact): see the log `out/ring-impact/logs/mac_tests.log`:
+  - `explicit_vehicles the_coupling_candidate_list*` with a new case for bit 2048;
+  - `explicit_loop_cap`;
+  - Metal `explicit_parity`, `explicit_surface_proxy_parity` and `vehicle_parity`.
+
+## Tools
+
+- `brick_ring_drive_probe` options: `BR_CAR=gen`, `BR_AUTO`, `BR_OFFSET`, `BR_LOG`, `BR_SAVE`,
+  `BR_AB` (a same-state ablation A/B: the native ablation pipeline compiles too slowly to be
+  useful) and `BR_WALL_CAP`.
+- `explicit_replay`:
+  - `RUBBLE_REPLAY_COUPLING=empty|off|far|idle|census`;
+  - `RUBBLE_REPLAY_CPL_BITS=MASK`;
+  - `--ab-switch cplhits`.
+- `engine_exec::explicit_plan::coupling::census`: node–proxy pairs from the buffers.

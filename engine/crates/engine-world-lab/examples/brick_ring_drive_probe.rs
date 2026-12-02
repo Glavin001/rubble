@@ -23,6 +23,8 @@ use rubble::*;
 
 #[path = "brick_ring_probe/impact.rs"]
 mod impact;
+#[path = "brick_ring_probe/self_census.rs"]
+mod self_census;
 
 fn env_f(k: &str, d: f32) -> f32 {
     std::env::var(k)
@@ -123,6 +125,9 @@ fn main() -> anyhow::Result<()> {
             Some(s)
         }
     };
+    if let (Ok("1"), Some(t)) = (std::env::var("BR_SELF_CENSUS").as_deref(), template.as_ref()) {
+        return self_census::run(t);
+    }
     // BR_CPU=1: the car alone on the CPU reference (no World, no GPU).
     if std::env::var("BR_CPU").as_deref() == Ok("1") {
         return cpu_run(template.as_ref());
