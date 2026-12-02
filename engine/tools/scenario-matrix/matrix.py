@@ -172,6 +172,13 @@ GOAL = (
         # bit-exact as every row's): `BIT_EXACT=0 run.sh --make mountain20_late`.
         ("mountain20_late", 20, None, ["--cars", "20", "--terrain", "ledges", "--surface", "0"], 25.42,
          "20 cars on the ledges at t 25.4, a torn triangle 360 m long across the pile (surface off)"),
+        # The lab page's 8-car mountain (surface off), made as mountain20_late (BIT_EXACT=0, the
+        # page's trajectory: `BIT_EXACT=0 run.sh --make lab8_t13 lab8_t18`). At t 14 car 4 tears:
+        # nine collision triangles 25-35 m across, three with no kill beam (PERF2_FLEET_GIANT_LIST).
+        ("lab8_t13", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 13.0,
+         "the lab's 8 cars on the ledges at t 13, before a car tears (surface off)"),
+        ("lab8_t18", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 18.0,
+         "the lab's 8 cars on the ledges at t 18, a torn car's triangles 25-35 m long (surface off)"),
     ]
 )
 # Edge vehicle contact on (docs/contact-design.md; off by default, so not in the default
