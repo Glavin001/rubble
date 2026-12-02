@@ -64,11 +64,11 @@ void ebLoopCapFlush()
 static uint ebSpent = 0u;
 // The loop census (measurement only: a census build, `explicit_beams_census.slang`, which
 // defines EB_LOOP_CENSUS; no shipped module defines it, so none of this is in them). Per
-// loop id, two words of gAcc right after the loop-cap flag: the loop's entries (an EB_END /
-// EB_END_UNIFORM loop: once per invocation that reaches it; an EB_PASS loop: none) and its
-// passes. The host appends the region when RUBBLE_LOOP_CENSUS=1 (`pad_fleet_next`, only
-// where the flag is gAcc's last word) and marks it with EB_LOOP_CENSUS_MAGIC in its first
-// word; without the mark nothing is written. Counts only: no value the frame computes
+// loop id, two words at gAcc's end (found from the buffer's length, so past every region of
+// any layout): the loop's entries (an EB_END / EB_END_UNIFORM loop: once per invocation that
+// reaches it; an EB_PASS loop: none) and its passes. The host appends the region when
+// RUBBLE_LOOP_CENSUS=1 (`pad_fleet_next`) and marks it with EB_LOOP_CENSUS_MAGIC in its
+// first word; without the mark nothing is written. Counts only: no value the frame computes
 // reads them, so a census build's results are its own build's (not timed: every loop
 // entry is an atomic).
 #ifdef EB_LOOP_CENSUS
@@ -76,8 +76,11 @@ static const uint EB_LOOP_CENSUS_IDS = 2048u;
 static const int EB_LOOP_CENSUS_MAGIC = 0x43454E53; // "CENS"
 void ebCensus(uint id, uint entries, uint passes)
 {
-    uint at = EB_LOOP_CAP_WORD + 1u;
-    if (gAcc[at].load() != EB_LOOP_CENSUS_MAGIC || id >= EB_LOOP_CENSUS_IDS) return;
+    uint words, stride;
+    gAcc.GetDimensions(words, stride);
+    if (words < 1u + 2u * EB_LOOP_CENSUS_IDS || id >= EB_LOOP_CENSUS_IDS) return;
+    uint at = words - 1u - 2u * EB_LOOP_CENSUS_IDS;
+    if (gAcc[at].load() != EB_LOOP_CENSUS_MAGIC) return;
     if (entries != 0u) gAcc[at + 1u + 2u * id].add(int(entries));
     if (passes != 0u) gAcc[at + 2u + 2u * id].add(int(passes));
 }

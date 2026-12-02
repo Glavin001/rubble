@@ -123,12 +123,9 @@ pub fn pad_fleet_next(layout: &ExplicitLayout, bindings: &mut [Vec<u8>]) {
     // (And PERF_FLEET_HOIST's gAcc words, added after the fleet's.)
     super::pad_hoist_acc(layout, bindings);
     // Measurement only (RUBBLE_LOOP_CENSUS=1 with a census build, explicit_beams_census.slang):
-    // the loop census's words after the loop-cap flag. Where they cannot go, none: the
-    // census's reader then fails, naming the build and the variable.
+    // the loop census's words at gAcc's end.
     if std::env::var("RUBBLE_LOOP_CENSUS").is_ok_and(|v| v == "1") {
-        if let Err(e) = super::loop_census_pad(&mut bindings[super::BIND_ACC as usize], layout.status.cap) {
-            eprintln!("{e}");
-        }
+        super::loop_census_pad(&mut bindings[super::BIND_ACC as usize]);
     }
 }
 

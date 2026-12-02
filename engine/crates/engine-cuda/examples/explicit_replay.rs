@@ -567,7 +567,7 @@ fn loop_census(x: &mut CudaExplicitBeams, snap: &engine_cuda::CudaSnapshot, p: &
     }
     x.wait()?;
     let acc = x.download_words(plan::BIND_ACC)?;
-    let Some(mut c) = plan::loop_census_read(&acc, p.header.layout.status.cap) else {
+    let Some(mut c) = plan::loop_census_read(&acc) else {
         anyhow::bail!("no loop census: build with ENGINE_CUDA_EB_SRC=explicit_beams_census.slang and run with RUBBLE_LOOP_CENSUS=1");
     };
     c.sort_by_key(|&(id, e, n)| (std::cmp::Reverse(u64::from(e) + u64::from(n)), id));
