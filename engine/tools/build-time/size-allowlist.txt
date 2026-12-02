@@ -5,7 +5,7 @@
 crates/engine-cuda/src/explicit.rs 1092
 crates/engine-cuda/src/lib.rs 1073
 crates/engine-exec/src/explicit_plan.rs 3890
-crates/engine-exec/src/explicit_plan/schedule.rs 1388
+crates/engine-exec/src/explicit_plan/schedule.rs 1335
 crates/engine-exec/src/rigid_plan.rs 2269
 crates/engine-ffi/src/controls.rs 1188
 crates/engine-ffi/src/lib.rs 3650
