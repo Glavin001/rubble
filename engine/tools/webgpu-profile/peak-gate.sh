@@ -34,6 +34,14 @@
 #                stepped to t = 25 s and recorded to 30 s, the 32-car one to 15 → 20 s; the
 #                moments a real-time window never reaches (a 28 s wall window reaches ~11 s
 #                of simulated time at 20 cars). Every step timed, no first-load window.
+#   ring-gen-lock  frame-locked: the ring with the generated sedan, sleep on, the scripted
+#                run (record=1 implies auto=1) stepped to t = 6.5 s unrecorded and recorded to
+#                12 s: the impact (step 408, t 6.8; measurements/dawn-rung.md) and the car among
+#                the bricks, every step, the same steps every run (wide-floor.md). A DEFAULT
+#                row: it is the ring's verdict on the impact. The unlocked ring rows count their
+#                first WARM (8) s as first-load, and the scripted impact is at 6.8 s, so they
+#                never judge it (they read 6.6-7.3 ms peak where the impact's steps are 8.2-10.6).
+# The `*-late` rows run only when named, or with LATE=1.
 #
 # Env: WARM (seconds counted as first-load, default 8), SECS (measured after it, 20),
 # BUDGET (ms, 8), EXTRA_QUERY (page options appended to every lab/derby/ring scenario's query,
@@ -82,6 +90,7 @@ ALL=(
   "derby32-gen|vehicle-lab.html|mode=derby&car=gen&derbyCars=32&timing=step|generated sedan|demolition derby, the page's maximum|"
   "lab20-late|vehicle-lab.html|$LAB&car=gen&cars=20&timing=step|generated sedan|frame-locked, t = 25 to 30 s (natively 270-300 ms steps from t = 25 s)|25,30"
   "lab32-late|vehicle-lab.html|$LAB&car=gen&cars=32&timing=step|generated sedan|frame-locked, t = 15 to 20 s|15,20"
+  "ring-gen-lock|brick-ring-drive.html|car=gen&auto=1&timing=step|generated sedan|frame-locked ring, sleep ON, t = 6.5 to 12 s (impact at 6.8 s, then the car among the bricks)|6.5,12"
 )
 PICK=("$@")
 selected() {

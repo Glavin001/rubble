@@ -12,12 +12,19 @@
 //!   (0..1, held), BR_SECS, BR_SHAPES (coupling room per car);
 //! - the ring: BR_SCALE, BR_RADIUS, BR_COURSES, BR_TIER, BR_ROWS, BR_DENSITY, BR_BALL
 //!   (default: the demo's ring110k with its ball when there is no car); BR_SLEEP=1 sleep on.
+//! - BR_CAR=gen: the generated sedan (BR_MOD default out/gen/sedan_new, BR_PC sedan/sedan.pc);
+//!   BR_OFFSET (m, the start's x); BR_AUTO, BR_LOG, BR_SAVE: `brick_ring_probe/impact.rs`.
 
 use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitBeamsSettings, JbeamWheels};
 use engine_softbody::explicit_drive::DriveInput;
 use rubble::brick_ring_drive::{brick_ring_drive, car_starts, ring_coupling, RingSpec};
 use rubble::showcase_scene::jbeam_vehicle_on;
 use rubble::*;
+
+#[path = "brick_ring_probe/impact.rs"]
+mod impact;
+#[path = "brick_ring_probe/self_census.rs"]
+mod self_census;
 
 fn env_f(k: &str, d: f32) -> f32 {
     std::env::var(k)
@@ -88,12 +95,9 @@ fn main() -> anyhow::Result<()> {
             Some(s)
         }
         _ => {
-            let dir = std::env::var("BR_MOD").unwrap_or_else(|_| {
-                concat!(
-                    env!("CARGO_MANIFEST_DIR"),
-                    "/../engine-webgpu/__mods/etkk_tex"
-                )
-                .into()
+            let dir = std::env::var("BR_MOD").unwrap_or_else(|_| match car.as_str() {
+                "gen" => concat!(env!("CARGO_MANIFEST_DIR"), "/../../out/gen/sedan_new").into(),
+                _ => concat!(env!("CARGO_MANIFEST_DIR"), "/../engine-webgpu/__mods/etkk_tex").into(),
             });
             let dir = std::path::Path::new(&dir);
             let list: Vec<String> =
@@ -103,7 +107,7 @@ fn main() -> anyhow::Result<()> {
                 files.push((f.clone(), std::fs::read_to_string(dir.join(f))?));
             }
             let pc = std::fs::read_to_string(
-                dir.join(std::env::var("BR_PC").unwrap_or_else(|_| "etkk/kc6.pc".into())),
+                dir.join(std::env::var("BR_PC").unwrap_or_else(|_| if car == "gen" { "sedan/sedan.pc" } else { "etkk/kc6.pc" }.into())),
             )?;
             let refs: Vec<(&str, &str)> = files
                 .iter()
@@ -121,6 +125,9 @@ fn main() -> anyhow::Result<()> {
             Some(s)
         }
     };
+    if let (Ok("1"), Some(t)) = (std::env::var("BR_SELF_CENSUS").as_deref(), template.as_ref()) {
+        return self_census::run(t);
+    }
     // BR_CPU=1: the car alone on the CPU reference (no World, no GPU).
     if std::env::var("BR_CPU").as_deref() == Ok("1") {
         return cpu_run(template.as_ref());
@@ -143,7 +150,10 @@ fn main() -> anyhow::Result<()> {
         ball: env_f("BR_BALL", if template.is_some() { 0.0 } else { 1.0 }) > 0.0,
     };
     let n = env_f("BR_N", 1.0) as usize;
-    let cars = car_starts(&ring, n, env_f("BR_RUNUP", 30.0), env_f("BR_SPEED", 0.0));
+    let mut cars = car_starts(&ring, n, env_f("BR_RUNUP", 30.0), env_f("BR_SPEED", 0.0));
+    for c in &mut cars {
+        c.front[0] += env_f("BR_OFFSET", 0.0);
+    }
     let phases = std::env::var("BR_PHASES").as_deref() == Ok("1");
     let t0 = std::time::Instant::now();
     let mut s = brick_ring_drive(
@@ -174,6 +184,7 @@ fn main() -> anyhow::Result<()> {
     );
     let w = &mut s.world;
     let mut x = Extras::setup(w, &s.brick_ids)?;
+    let mut imp = impact::Impact::setup(w, ring.inner(), s.vehicles.first());
     let throttle = env_f("BR_THROTTLE", 1.0);
     if let Some(x) = w.explicit_vehicles_mut() {
         for v in 0..x.vehicle_count() {
@@ -194,7 +205,10 @@ fn main() -> anyhow::Result<()> {
     // Windows whose proxies came from a scan of every collider (the resting table stale).
     let (mut scans, mut windows) = (0u32, 0u32);
     let mut wall = std::time::Instant::now();
-    for k in 1..=steps {
+    let mut k = 0;
+    while k < steps {
+        k += 1;
+        imp.drive(w, k as f32 * dt);
         // `RUBBLE_KERNEL_REPLAY_AT=N`: the rigid step's kernels timed alone, once (docs/profiling-webgpu.md).
         engine_webgpu::replay::env_hook(w.sim_mut());
         let ts = std::time::Instant::now();
@@ -203,7 +217,9 @@ fn main() -> anyhow::Result<()> {
             windows += 1;
             scans += u32::from(!q);
         }
-        for f in x.poll(w, k, steps)? {
+        let frames = x.poll(w, k, steps)?;
+        imp.log(w, k, k as f32 * dt, frames.last(), frames.last().and_then(|f| f.counters).map_or(awake, |c| c.awake_count));
+        for f in frames {
             for (n, t) in f.gpu_time.iter().flat_map(|t| t.segments.iter()) {
                 let e = seg.entry(n).or_default();
                 e.0 += t;
@@ -244,6 +260,10 @@ fn main() -> anyhow::Result<()> {
             }
         }
         x.hits(w, k);
+        imp.ab(w, k);
+        imp.profile(w, k);
+            imp.bound(w, k);
+        k += imp.save(w, k, k as f32 * dt, &format!("ring, car {car}"))?;
         if k % 15 == 0 {
             x.hits_window(k);
             // Each car's proxy shapes in its last window (the coupling's room per car).
