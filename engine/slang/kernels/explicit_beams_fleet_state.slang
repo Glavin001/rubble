@@ -626,6 +626,12 @@ uint flCount(uint v, uint word)
 }
 void flPrefix(uint r, uint word, uint lane)
 {
+    // (BOUND, time only: the prefix twice; it reads counts no prefix row feeds, so the same words.)
+    flPrefixOnce(r, word, lane);
+    flPrefixOnce(r, word, lane);
+}
+void flPrefixOnce(uint r, uint word, uint lane)
+{
     uint nv = gP.vehicles;
     uint row = flRowAt(r, 0u);
     sync();

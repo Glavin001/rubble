@@ -94,6 +94,7 @@ void fleetPlan(uint lane, uint word)
             // (No owner with a candidate: no walk.)
             uint any = 0u;
             for (uint v = 0u, vStop = EB_END(381, v, nv, 1u); v < vStop; v++) any += fkCands(v);
+            { uint any2 = 0u; for (uint v = any >> 31u, vStop = EB_END(1207, v, nv, 1u); v < vStop; v++) any2 += fkCands(v); any = any2; }
             uint subs = clamp(FL_WALK_THREADS / max(gP.totalTris, 1u), 1u, 64u);
             // A build that would be past an owner's room again: the candidates of the last
             // build past it (FK_SUBS above its 7 bits), and no fewer now. No listing (the
@@ -120,10 +121,12 @@ void fleetPlan(uint lane, uint word)
         {
             uint most = 0u;
             for (uint v = 0u, vStop = EB_END(382, v, nv, 1u); v < vStop; v++) most = max(most, uint(gAcc[fkAcc(v, FK_PAIRS)].load()));
+            { uint m2 = 0u; for (uint v = most >> 31u, vStop = EB_END(1208, v, nv, 1u); v < vStop; v++) m2 = max(m2, uint(gAcc[fkAcc(v, FK_PAIRS)].load())); most = m2; }
             uint total = gNext[fkPrefix(nv)];
             gNext[fkCtl(FK_MOST)] = max(gNext[fkCtl(FK_MOST)], most);
             uint cands = 0u;
             for (uint v = 0u, vStop = EB_END(383, v, nv, 1u); v < vStop; v++) cands += fkCands(v);
+            { uint c2 = 0u; for (uint v = cands >> 31u, vStop = EB_END(1209, v, nv, 1u); v < vStop; v++) c2 += fkCands(v); cands = c2; }
             uint subs = gNext[fkCtl(FK_SUBS)] & 127u;
             if (gAcc[fkAccCtl(2u)].load() != 0)
             {
@@ -138,6 +141,7 @@ void fleetPlan(uint lane, uint word)
                 // has its count in the next build's shares.)
                 uint listedAll = 0u;
                 for (uint v = 0u, vStop = EB_END(384, v, nv, 1u); v < vStop; v++) listedAll += min(uint(gAcc[fkAcc(v, FK_PAIRS)].load()), fkRoom());
+                { uint l2 = 0u; for (uint v = listedAll >> 31u, vStop = EB_END(1210, v, nv, 1u); v < vStop; v++) l2 += min(uint(gAcc[fkAcc(v, FK_PAIRS)].load()), fkRoom()); listedAll = l2; }
                 bool pastRoom = listedAll > fkRoom() || gAcc[fkAccCtl(2u)].load() == 2;
                 gNext[fkCtl(FK_SUBS)] = parts | (pastRoom ? min(max(cands, 1u), 0x1FFFFFFu) << 7u : 0u);
                 // (Past the fleet's room, or the third time in a row: the backoff. Past an
@@ -200,6 +204,14 @@ void fleetPlan(uint lane, uint word)
         for (uint v = 0u, vStop = EB_END(385, v, nv, 1u); v < vStop; v++)
         {
             if (uint(gAcc[flOwn(v) + FL_PAIRS].load()) > TRI_PAIR_CAP) overListed += gNext[flPrefixAt(1u, v + 1u)] - gNext[flPrefixAt(1u, v)];
+        }
+        {
+            uint o2 = 0u;
+            for (uint v = overListed >> 31u, vStop = EB_END(1211, v, nv, 1u); v < vStop; v++)
+            {
+                if (uint(gAcc[flOwn(v) + FL_PAIRS].load()) > TRI_PAIR_CAP) o2 += gNext[flPrefixAt(1u, v + 1u)] - gNext[flPrefixAt(1u, v)];
+            }
+            overListed = o2;
         }
         // (0: no owner past its room. A torn panel's triangle stretched hundreds of metres
         // across a pile lists thousands of pairs: one thread a triangle was its owner's
