@@ -13,3 +13,11 @@ impl ExplicitBeamsGpu {
         [self.self_split, self.group_split, wide, self.wide_list, self.wide_fused]
     }
 }
+
+impl ExplicitBeamsGpu {
+    /// Measurement: the last frame's paths ([`engine_exec::explicit_plan::schedule::FrameKind`])
+    /// and its launches (dispatches and copies the plan gave it).
+    pub fn last_frame(&self) -> (engine_exec::explicit_plan::schedule::FrameKind, u32) {
+        self.split_last.get()
+    }
+}
