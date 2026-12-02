@@ -61,6 +61,221 @@ index c0b49f8c8..148e5b941 100644
      if (shifts && surf.dissipative != 0u && any(f != float3(0.0, 0.0, 0.0)))
      {
          // §37: the position step, a position impulse δ·m shared like the hit's
+diff --git a/engine/slang/kernels/explicit_beams_hit_roles.slang b/engine/slang/kernels/explicit_beams_hit_roles.slang
+index d91555bd3..b74b3ce6a 100644
+--- a/engine/slang/kernels/explicit_beams_hit_roles.slang
++++ b/engine/slang/kernels/explicit_beams_hit_roles.slang
+@@ -175,6 +175,17 @@ void selfResidualRoles(uint v, bool on, uint sub, uint lanes, uint beamOff, uint
+             else hitRolePhase(v, sub, lanes, phase, beamOff, groupOff, groupCount, parity);
+         }
+         sync();
++        // MEASURE 2^9: the pure phases again (1, 4: the role records; 2, 5: r and the total;
++        // the same words).
++        if (HA_M(512u) && (phase == 1u || phase == 2u || phase == 4u || phase == 5u))
++        {
++            if (on)
++            {
++                if (phase == 2u || phase == 5u) hitCombinePhase(v, sub, lanes, phase);
++                else hitRolePhase(v, sub, lanes, phase, beamOff, groupOff, groupCount, parity);
++            }
++            sync();
++        }
+     }
+ }
+ 
+@@ -221,6 +232,12 @@ void selfApply(uint v, bool on, uint sub, uint lanes, uint lane, float3 origin,
+     {
+         if (on) hitFbFill(v, sub, lanes, beamOff, groupOff, groupCount, parity);
+         sync();
++        // MEASURE 2^15: the beam forces' records again (the same bits).
++        if (HA_M(32768u))
++        {
++            if (on) hitFbFill(v, sub, lanes, beamOff, groupOff, groupCount, parity);
++            sync();
++        }
+     }
+     // A lane with hits still open after round k sets gsUniformOpen to k: the round
+     // numbers only grow within a step, so reading "at least k" after the barrier
+@@ -251,6 +268,79 @@ void selfApply(uint v, bool on, uint sub, uint lanes, uint lane, float3 origin,
+         if (go == 0u) break;
+     }
+     if (go != 0u) sync();
++    // MEASURE 2^18: four more barriers (the residual phases' count).
++    if (HA_M(262144u))
++    {
++        sync();
++        sync();
++        sync();
++        sync();
++    }
++    // MEASURE 2^20 (census): calls with hits, hits, beam entries walked (4 roles), most
++    // hits; distinct nodes, their beam entries, hits with a force, most entries of a node.
++    if (HA_M(1048576u) && on && sub == 0u && gP.pairBuild != 0u)
++    {
++        uint count = min(uint(gAcc[hitAcc(v)].load()), HIT_CAP);
++        uint nodeOff = gStatic[v * 4u].x;
++        uint walked = 0u;
++        uint distinct = 0u;
++        uint dwalk = 0u;
++        uint forced = 0u;
++        uint most = 0u;
++        for (uint q = 0u; q < count * 4u; q++)
++        {
++            uint at = hitList(v) + (q >> 2) * HIT_WORDS;
++            uint role = q & 3u;
++            uint x = role == 0u ? nodeOff + (gNext[at] & 0xFFFFu) : gNext[at + 7u + role];
++            uint z = gStatic[gP.nodeInfoBase + x].z;
++            walked += z;
++            most = max(most, z);
++            if (role == 0u && !all(asfloat(uint3(gNext[at + 3u], gNext[at + 4u], gNext[at + 5u])) == float3(0.0, 0.0, 0.0)))
++                forced++;
++            bool seen = false;
++            for (uint p = 0u; p < q; p++)
++            {
++                uint ap = hitList(v) + (p >> 2) * HIT_WORDS;
++                uint rp = p & 3u;
++                uint y = rp == 0u ? nodeOff + (gNext[ap] & 0xFFFFu) : gNext[ap + 7u + rp];
++                if (y == x)
++                {
++                    seen = true;
++                    break;
++                }
++            }
++            if (!seen)
++            {
++                distinct++;
++                dwalk += z;
++            }
++        }
++        uint ca = gP.pairBuild + gP.totalNodes + 2u * gP.vehicles + 2u * v;
++        uint4 a = asuint(gBeams[ca]);
++        uint4 b = asuint(gBeams[ca + 1u]);
++        a.x += 1u;
++        a.y += count;
++        a.z += walked;
++        a.w = max(a.w, count);
++        b.x += distinct;
++        b.y += dwalk;
++        b.z += forced;
++        b.w = max(b.w & 0xFFFFu, most) | (b.w & 0xFFFF0000u) | (hitRolesOn(v) ? 0x100000u : 0u) | (selfResidual(v) ? 0x200000u : 0u)
++              | (selfTwoBody(v) ? 0x400000u : 0u);
++        // (With 2^16: the force twice, its census words instead.)
++        if (HA_M(65536u))
++        {
++            b = uint4(0u, 0u, 0u, 0u);
++            for (uint q = 0u; q < count; q++)
++            {
++                uint fl = gNext[hitList(v) + q * HIT_WORDS + 22u];
++                b += uint4(fl & 1u, (fl >> 1) & 1u, (fl >> 2) & 1u, (fl >> 3) & 1u);
++            }
++            b += asuint(gBeams[ca + 1u]);
++        }
++        gBeams[ca] = asfloat(a);
++        gBeams[ca + 1u] = asfloat(b);
++    }
+     if (on && sub == 0u && uint(gAcc[hitAcc(v)].load()) > HIT_CAP)
+         selfSerial(v, origin, r, beamOff, groupOff, groupCount, parity);
+     // §37's residual pass (a listed vehicle's; selfSerial ran its own): the forces,
+diff --git a/engine/slang/kernels/explicit_beams_member_tail.slang b/engine/slang/kernels/explicit_beams_member_tail.slang
+index d25b8dff8..5691e3095 100644
+--- a/engine/slang/kernels/explicit_beams_member_tail.slang
++++ b/engine/slang/kernels/explicit_beams_member_tail.slang
+@@ -43,5 +43,7 @@ void memberTail(MemberTail t, uint how, uint lane)
+     sync();
+ #ifdef EB_SOLO_STEP
+     if ((how & MT_SAVE) != 0u) memberListSave(t.v, lane, t.s);
++    // MEASURE 2^19: the list state's store again (the same words).
++    if ((how & MT_SAVE) != 0u && HA_M(524288u) && t.s + 1u < gP.steps) memberListKeep(t.v, lane);
+ #endif
+ }
+diff --git a/engine/slang/kernels/explicit_beams_self_hits.slang b/engine/slang/kernels/explicit_beams_self_hits.slang
+index 2467c3ffa..3f2b3e3bf 100644
+--- a/engine/slang/kernels/explicit_beams_self_hits.slang
++++ b/engine/slang/kernels/explicit_beams_self_hits.slang
+@@ -139,6 +139,36 @@ void selfAddOne(uint at, uint key, uint nodeOff)
+     cfAdd(gNext[at + 8u], hitShare(f, 4u, alpha, beta, gamma));
+ }
+ 
++// MEASURE: selfTwoBodyForce without §37's position step (shifts false): the same force
++// bits, no shiftAdd. For recomputing a hit's force without applying its shift again.
++float3 selfTwoBodyForceNoShift(uint at, uint h, uint beamOff, uint groupOff, uint groupCount, uint parity, uint fb)
++{
++    float alpha = asfloat(gNext[at + 1u]);
++    float beta = asfloat(gNext[at + 2u]);
++    return selfTwoBodyCore(h, gNext[at + 8u], gNext[at + 9u], gNext[at + 10u], alpha, beta,
++                           nf(nf(1.0 - alpha) - beta), asfloat(uint3(gNext[at + 12u], gNext[at + 13u], gNext[at + 14u])),
++                           asfloat(gNext[at + 15u]), asfloat(uint3(gNext[at + 16u], gNext[at + 17u], gNext[at + 18u])),
++                           asfloat(gNext[at + 20u]), beamOff, groupOff, groupCount, parity, false, fb);
++}
++
++// MEASURE: selfAddOne's atomics with every value scaled by a runtime 0.
++void selfAddOneZero(uint at, uint key, uint nodeOff)
++{
++    float alpha = asfloat(gNext[at + 1u]);
++    float beta = asfloat(gNext[at + 2u]);
++    float gamma = nf(nf(1.0 - alpha) - beta);
++    float3 f = asfloat(uint3(gNext[at + 3u], gNext[at + 4u], gNext[at + 5u])) * HA_ZERO;
++    accAdd(nodeOff + (key & 0xFFFFu), f);
++    accAdd(gNext[at + 9u], hitShare(f, 2u, alpha, beta, gamma));
++    accAdd(gNext[at + 10u], hitShare(f, 3u, alpha, beta, gamma));
++    accAdd(gNext[at + 8u], hitShare(f, 4u, alpha, beta, gamma));
++    if (selfResidual(gStatic[gP.nodeInfoBase + nodeOff].w)) return;
++    cfAdd(nodeOff + (key & 0xFFFFu), f);
++    cfAdd(gNext[at + 9u], hitShare(f, 2u, alpha, beta, gamma));
++    cfAdd(gNext[at + 10u], hitShare(f, 3u, alpha, beta, gamma));
++    cfAdd(gNext[at + 8u], hitShare(f, 4u, alpha, beta, gamma));
++}
++
+ // One round over vehicle v's hits (lane `sub` of `lanes`): every open hit whose
+ // earlier hits (smaller keys) on its node were computed in an earlier round is
+ // computed now. `round` 0 takes any hit whose earlier hits on its node are computed
+@@ -166,8 +196,29 @@ uint selfRound(uint v, uint sub, uint lanes, uint round, float3 origin, float r,
+             gNext[at + 4u] = asuint(f2.y);
+             gNext[at + 5u] = asuint(f2.z);
+             gNext[at + 6u] = round != 0u ? round : SELF_ROUNDS + 1u;
++            // MEASURE 2^16: the force again (the same bits stored again).
++            if (HA_M(65536u))
++            {
++                // (Without its position step: selfTwoBodyForce also adds §37's shift, once
++                // a hit; a second call would add it twice. build-dependent-result.md.)
++                float3 g2 = selfTwoBodyForceNoShift(at, h, beamOff, groupOff, groupCount, parity,
++                                                    (gP.perfFlags & PERF_HIT_FB) != 0u ? hitFbAt(v, i) : 0u);
++                gNext[at + 3u] = asuint(g2.x);
++                gNext[at + 4u] = asuint(g2.y);
++                gNext[at + 5u] = asuint(g2.z);
++                // (Census with 2^20: hits computed twice, the two differing, a third from
++                // the beam sums themselves (no records) equal to the first, to the second.)
++                if (HA_M(1048576u))
++                {
++                    float3 g3 = selfTwoBodyForceNoShift(at, h, beamOff, groupOff, groupCount, parity, 0u);
++                    gNext[at + 22u] = 1u | (any(asuint(g2) != asuint(f2)) ? 2u : 0u) | (all(asuint(g3) == asuint(f2)) ? 4u : 0u)
++                                      | (all(asuint(g3) == asuint(g2)) ? 8u : 0u);
++                }
++            }
+             // (PERF_HIT_ROLES: its shares a role a lane, after this round's barrier.)
+             if (!hitRolesOn(v)) selfAddOne(at, key, nodeOff);
++            // MEASURE 2^17: the adds again, each scaled by a runtime 0 (the same atomics).
++            if (HA_M(131072u) && !hitRolesOn(v)) selfAddOneZero(at, key, nodeOff);
+             continue;
+         }
+         int3 sum = int3(0, 0, 0);
+diff --git a/engine/slang/kernels/explicit_beams_split.slang b/engine/slang/kernels/explicit_beams_split.slang
+index 0f7b86108..7f5b09aaf 100644
+--- a/engine/slang/kernels/explicit_beams_split.slang
++++ b/engine/slang/kernels/explicit_beams_split.slang
+@@ -679,6 +679,12 @@ uint memberRestStepHead(uint v, uint lane, uint s, out MemberTail t)
+     uint parity = (misc.w + s) & 1u;
+     soloStepLoad(v, lane);
+     sync();
++    // MEASURE 2^14: the list state's load again, and its barrier.
++    if (HA_M(16384u))
++    {
++        soloStepLoad(v, lane);
++        sync();
++    }
+     if (lane == 0u)
+     {
+         selfSplitWalkEnd(v);
 diff --git a/engine/slang/kernels/explicit_beams_fleet_once.slang b/engine/slang/kernels/explicit_beams_fleet_once.slang
 index deb4a9ed6..f3e5ac13f 100644
 --- a/engine/slang/kernels/explicit_beams_fleet_once.slang
@@ -256,185 +471,3 @@ index deb4a9ed6..f3e5ac13f 100644
      gVvTag = 0u;
      gFl = 0u;
      sync();
-diff --git a/engine/slang/kernels/explicit_beams_hit_roles.slang b/engine/slang/kernels/explicit_beams_hit_roles.slang
-index d91555bd3..49e21b99d 100644
---- a/engine/slang/kernels/explicit_beams_hit_roles.slang
-+++ b/engine/slang/kernels/explicit_beams_hit_roles.slang
-@@ -221,6 +221,12 @@ void selfApply(uint v, bool on, uint sub, uint lanes, uint lane, float3 origin,
-     {
-         if (on) hitFbFill(v, sub, lanes, beamOff, groupOff, groupCount, parity);
-         sync();
-+        // MEASURE 2^15: the beam forces' records again (the same bits).
-+        if (HA_M(32768u))
-+        {
-+            if (on) hitFbFill(v, sub, lanes, beamOff, groupOff, groupCount, parity);
-+            sync();
-+        }
-     }
-     // A lane with hits still open after round k sets gsUniformOpen to k: the round
-     // numbers only grow within a step, so reading "at least k" after the barrier
-@@ -251,6 +257,78 @@ void selfApply(uint v, bool on, uint sub, uint lanes, uint lane, float3 origin,
-         if (go == 0u) break;
-     }
-     if (go != 0u) sync();
-+    // MEASURE 2^18: four more barriers (the residual phases' count).
-+    if (HA_M(262144u))
-+    {
-+        sync();
-+        sync();
-+        sync();
-+        sync();
-+    }
-+    // MEASURE 2^20 (census): calls with hits, hits, beam entries walked (4 roles), most
-+    // hits; distinct nodes, their beam entries, hits with a force, most entries of a node.
-+    if (HA_M(1048576u) && on && sub == 0u && gP.pairBuild != 0u)
-+    {
-+        uint count = min(uint(gAcc[hitAcc(v)].load()), HIT_CAP);
-+        uint nodeOff = gStatic[v * 4u].x;
-+        uint walked = 0u;
-+        uint distinct = 0u;
-+        uint dwalk = 0u;
-+        uint forced = 0u;
-+        uint most = 0u;
-+        for (uint q = 0u; q < count * 4u; q++)
-+        {
-+            uint at = hitList(v) + (q >> 2) * HIT_WORDS;
-+            uint role = q & 3u;
-+            uint x = role == 0u ? nodeOff + (gNext[at] & 0xFFFFu) : gNext[at + 7u + role];
-+            uint z = gStatic[gP.nodeInfoBase + x].z;
-+            walked += z;
-+            most = max(most, z);
-+            if (role == 0u && !all(asfloat(uint3(gNext[at + 3u], gNext[at + 4u], gNext[at + 5u])) == float3(0.0, 0.0, 0.0)))
-+                forced++;
-+            bool seen = false;
-+            for (uint p = 0u; p < q; p++)
-+            {
-+                uint ap = hitList(v) + (p >> 2) * HIT_WORDS;
-+                uint rp = p & 3u;
-+                uint y = rp == 0u ? nodeOff + (gNext[ap] & 0xFFFFu) : gNext[ap + 7u + rp];
-+                if (y == x)
-+                {
-+                    seen = true;
-+                    break;
-+                }
-+            }
-+            if (!seen)
-+            {
-+                distinct++;
-+                dwalk += z;
-+            }
-+        }
-+        uint ca = gP.pairBuild + gP.totalNodes + 2u * gP.vehicles + 2u * v;
-+        uint4 a = asuint(gBeams[ca]);
-+        uint4 b = asuint(gBeams[ca + 1u]);
-+        a.x += 1u;
-+        a.y += count;
-+        a.z += walked;
-+        a.w = max(a.w, count);
-+        b.x += distinct;
-+        b.y += dwalk;
-+        b.z += forced;
-+        b.w = max(b.w, most);
-+        // (With 2^16: the force twice, its census words instead.)
-+        if (HA_M(65536u))
-+        {
-+            b = uint4(0u, 0u, 0u, 0u);
-+            for (uint q = 0u; q < count; q++)
-+            {
-+                uint fl = gNext[hitList(v) + q * HIT_WORDS + 22u];
-+                b += uint4(fl & 1u, (fl >> 1) & 1u, (fl >> 2) & 1u, (fl >> 3) & 1u);
-+            }
-+            b += asuint(gBeams[ca + 1u]);
-+        }
-+        gBeams[ca] = asfloat(a);
-+        gBeams[ca + 1u] = asfloat(b);
-+    }
-     if (on && sub == 0u && uint(gAcc[hitAcc(v)].load()) > HIT_CAP)
-         selfSerial(v, origin, r, beamOff, groupOff, groupCount, parity);
-     // §37's residual pass (a listed vehicle's; selfSerial ran its own): the forces,
-diff --git a/engine/slang/kernels/explicit_beams_member_tail.slang b/engine/slang/kernels/explicit_beams_member_tail.slang
-index d25b8dff8..5691e3095 100644
---- a/engine/slang/kernels/explicit_beams_member_tail.slang
-+++ b/engine/slang/kernels/explicit_beams_member_tail.slang
-@@ -43,5 +43,7 @@ void memberTail(MemberTail t, uint how, uint lane)
-     sync();
- #ifdef EB_SOLO_STEP
-     if ((how & MT_SAVE) != 0u) memberListSave(t.v, lane, t.s);
-+    // MEASURE 2^19: the list state's store again (the same words).
-+    if ((how & MT_SAVE) != 0u && HA_M(524288u) && t.s + 1u < gP.steps) memberListKeep(t.v, lane);
- #endif
- }
-diff --git a/engine/slang/kernels/explicit_beams_self_hits.slang b/engine/slang/kernels/explicit_beams_self_hits.slang
-index 2467c3ffa..5ab711009 100644
---- a/engine/slang/kernels/explicit_beams_self_hits.slang
-+++ b/engine/slang/kernels/explicit_beams_self_hits.slang
-@@ -139,6 +139,24 @@ void selfAddOne(uint at, uint key, uint nodeOff)
-     cfAdd(gNext[at + 8u], hitShare(f, 4u, alpha, beta, gamma));
- }
- 
-+// MEASURE: selfAddOne's atomics with every value scaled by a runtime 0.
-+void selfAddOneZero(uint at, uint key, uint nodeOff)
-+{
-+    float alpha = asfloat(gNext[at + 1u]);
-+    float beta = asfloat(gNext[at + 2u]);
-+    float gamma = nf(nf(1.0 - alpha) - beta);
-+    float3 f = asfloat(uint3(gNext[at + 3u], gNext[at + 4u], gNext[at + 5u])) * HA_ZERO;
-+    accAdd(nodeOff + (key & 0xFFFFu), f);
-+    accAdd(gNext[at + 9u], hitShare(f, 2u, alpha, beta, gamma));
-+    accAdd(gNext[at + 10u], hitShare(f, 3u, alpha, beta, gamma));
-+    accAdd(gNext[at + 8u], hitShare(f, 4u, alpha, beta, gamma));
-+    if (selfResidual(gStatic[gP.nodeInfoBase + nodeOff].w)) return;
-+    cfAdd(nodeOff + (key & 0xFFFFu), f);
-+    cfAdd(gNext[at + 9u], hitShare(f, 2u, alpha, beta, gamma));
-+    cfAdd(gNext[at + 10u], hitShare(f, 3u, alpha, beta, gamma));
-+    cfAdd(gNext[at + 8u], hitShare(f, 4u, alpha, beta, gamma));
-+}
-+
- // One round over vehicle v's hits (lane `sub` of `lanes`): every open hit whose
- // earlier hits (smaller keys) on its node were computed in an earlier round is
- // computed now. `round` 0 takes any hit whose earlier hits on its node are computed
-@@ -166,8 +184,27 @@ uint selfRound(uint v, uint sub, uint lanes, uint round, float3 origin, float r,
-             gNext[at + 4u] = asuint(f2.y);
-             gNext[at + 5u] = asuint(f2.z);
-             gNext[at + 6u] = round != 0u ? round : SELF_ROUNDS + 1u;
-+            // MEASURE 2^16: the force again (the same bits stored again).
-+            if (HA_M(65536u))
-+            {
-+                float3 g2 = selfTwoBodyForce(at, h, beamOff, groupOff, groupCount, parity,
-+                                             (gP.perfFlags & PERF_HIT_FB) != 0u ? hitFbAt(v, i) : 0u);
-+                gNext[at + 3u] = asuint(g2.x);
-+                gNext[at + 4u] = asuint(g2.y);
-+                gNext[at + 5u] = asuint(g2.z);
-+                // (Census with 2^20: hits computed twice, the two differing, a third from
-+                // the beam sums themselves (no records) equal to the first, to the second.)
-+                if (HA_M(1048576u))
-+                {
-+                    float3 g3 = selfTwoBodyForce(at, h, beamOff, groupOff, groupCount, parity, 0u);
-+                    gNext[at + 22u] = 1u | (any(asuint(g2) != asuint(f2)) ? 2u : 0u) | (all(asuint(g3) == asuint(f2)) ? 4u : 0u)
-+                                      | (all(asuint(g3) == asuint(g2)) ? 8u : 0u);
-+                }
-+            }
-             // (PERF_HIT_ROLES: its shares a role a lane, after this round's barrier.)
-             if (!hitRolesOn(v)) selfAddOne(at, key, nodeOff);
-+            // MEASURE 2^17: the adds again, each scaled by a runtime 0 (the same atomics).
-+            if (HA_M(131072u) && !hitRolesOn(v)) selfAddOneZero(at, key, nodeOff);
-             continue;
-         }
-         int3 sum = int3(0, 0, 0);
-diff --git a/engine/slang/kernels/explicit_beams_split.slang b/engine/slang/kernels/explicit_beams_split.slang
-index 0f7b86108..7f5b09aaf 100644
---- a/engine/slang/kernels/explicit_beams_split.slang
-+++ b/engine/slang/kernels/explicit_beams_split.slang
-@@ -679,6 +679,12 @@ uint memberRestStepHead(uint v, uint lane, uint s, out MemberTail t)
-     uint parity = (misc.w + s) & 1u;
-     soloStepLoad(v, lane);
-     sync();
-+    // MEASURE 2^14: the list state's load again, and its barrier.
-+    if (HA_M(16384u))
-+    {
-+        soloStepLoad(v, lane);
-+        sync();
-+    }
-     if (lane == 0u)
-     {
-         selfSplitWalkEnd(v);

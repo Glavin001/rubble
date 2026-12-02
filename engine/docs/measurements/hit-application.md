@@ -24,16 +24,23 @@ pass (`lvSlotTable` in `explicit_beams_fleet_once.slang`).**
 | derby20_t5 | −1.0 % |
 | every other row | within ±0.4 % (noise) |
 
-**Not built: the self hits' path.** The split shows the hits' own work is short ALU chains, not
-loads, atomics, barriers or order. The lossless restructuring available removes 5 to 10 µs a
-substep, which is −0.8 to −1.6 % of pile8. That is under the 3 % bar the brief set for it.
+**Not built: the self hits' path.** The split shows the hits' own work is short ALU chains and
+the residual's phases, not barriers or order. The coordinator's decision, on the prediction then
+(−5 to −10 µs a substep, −0.8 to −1.6 % of pile8, under the brief's 3 %), was not to build it.
 
-**Two side findings:**
+That prediction counted the fill and the round only. The corrected split (§2.1, §3) adds the
+residual pass's phases that the sedan does run: about 13 µs a substep of pure work, plus their
+adds. A restructuring that reaches into those phases should be predicted again before it is
+ruled out.
+
+**Side findings:**
 - `explicit_replay --ab-profile` timed its per-kernel table with the snapshot's flags on both
   halves. It is fixed here by cherry-picking 2bf8c5453 (§4).
-- Computing a self hit's force twice leaves the force bit-identical, but changes the end state
-  repeatably per build: a defect lead, handed off (§3,
-  `tools/hit-application/force-twice-repro.md`).
+- **The generated sedan's self contact is dissipative.** Its hits take the residual pass on the
+  (hit, role) lanes (`hitRolesOn` is true; measured, §2.1). car-step-depth §9.1 and §10 read it as
+  not dissipative, and that is wrong. That doc's account of `PERF_SELF_HITS_LOCAL` being inert
+  needs another look.
+- The force-twice "mismatch" was the measurement's own side effect, not an engine defect (§3).
 
 ## 1. How it was measured
 
@@ -56,8 +63,20 @@ frames from each row's state.
 
 ### 2.1 Self hits: the members' rest dispatch (`selfApply` on the generated sedan)
 
-The sedan is two-body and not dissipative. Its hits run one round, with no scan and no residual
-pass (car-step-depth §10).
+The sedan is two-body and dissipative, measured with the census's flags: `selfTwoBody`,
+`selfResidual` and `hitRolesOn` are all true on every car. Its hits run:
+1. one round (no scan, car-step-depth §10), each lane computing its hit's force and its §37
+   position step;
+2. `selfResidualRoles`'s seven phases, each followed by a barrier:
+   - 0: the first pass's adds, a (hit, role) a lane;
+   - 1: the roles' accelerations;
+   - 2: the residual r, a hit a lane;
+   - 3: its adds;
+   - 4: the accelerations with B;
+   - 5: the total with its guard;
+   - 6: the total's adds, the log and the merge.
+
+`selfAddOne` does not run on this path.
 
 Census, per car-substep:
 
@@ -84,17 +103,26 @@ Do-twice bounds, µs a substep:
 | part | pile8 | headon | mountain20_t7 | pile32 |
 |---|---|---|---|---|
 | the beam forces' records (`hitFbFill`) | 8.0 | 7.8 | 8.0 | 10.9 |
-| the force round (`selfTwoBodyForce`) | 14.0 | 13.6 | 14.1 | 8.8 |
+| the force round (`selfTwoBodyForce`, duplicated without its position step) | 11.6 | ≈ 12 | 11.4 | 8.3 |
 |   of it: the 4 accelerations | 2.3 | 2.4 | 2.1 | 2.0 |
 |   of it: the inverse masses | 1.0 | 1.2 | 1.2 | 1.4 |
 |   of it: the surface and `contactResponse` | 4.3 | 5.2 | 4.0 | 2.8 |
-| the adds (24 atomics a hit) | ≈ 0 | ≈ 0 | ≈ 0 | ≈ 0 |
+| the residual's pure phases (1, 2, 4, 5; `hitRolePhase` / `hitCombinePhase` again) | 13.3 | ≈ 10 | 10.3 | 12.2 |
+| `selfAddOne`'s adds (not on this path: the bound was a no-op) | — | — | — | — |
 | 4 barriers (the residual phases') | ≈ 0 | ≈ 0 | ≈ 0 | ≈ 0 |
 | the prologue (list state) and the list save | ≈ 0 | ≈ 0 | ≈ 0 | ≈ 0 |
 
 "≈ 0" means within ±0.7 µs.
 
-So the hits' own work is about 22 µs a substep on pile8 (T4) of the dispatch's 58.7 (Mac,
+(An earlier version of this table had 14.0 µs for the force round on pile8. That duplicate
+called `selfTwoBodyForce` again, which also applied each hit's position step a second time (§3),
+so it was not a pure duplicate. The row above is re-taken with the pure duplicate, bit for bit on
+all five rows. Its parts, 2^0, 2^1 and 2^2, were pure duplicates inside the core and stand.
+headon's ≈ figures share a profile line with clash8, both at t 0.7.)
+
+So the hits' own measured work is about 33 µs a substep on pile8 (T4): the fill 8, the round
+11.6, and the residual's pure phases 13.3, plus the adds' phases 0, 3 and 6, which were not
+bounded. Against that, the dispatch takes 58.7 µs (Mac,
 car-step-depth §8.3) or 66 (T4, substep-stages). The rest of the dispatch is its cold start:
 - the launch's fixed 6–10 µs (substep-stages §0);
 - first touch of the hit records and nodes.
@@ -146,24 +174,28 @@ one-pass base. The others were taken before it, and that part of the kernel did 
 Before the change, pile32's levels kernel was 17.0 ms a frame, 500 µs a substep, on the one-pass
 base. The largest lossless item is the slot walk, which every hit's lane does on its own.
 
-## 3. The force computed twice (open; handed off)
+## 3. The force computed twice (resolved: the measurement's side effect)
 
-Bit 2^16 makes `selfRound` compute each self hit's force a second time and store it again. The A/B
-is not bit for bit on any of the 5 rows; after 10 frames every binding differs. The other bits'
-duplicates were bit for bit: the fill, the adds, barriers, prologue and save.
+Bit 2^16 made `selfRound` compute each self hit's force a second time by calling
+`selfTwoBodyForce` again. That A/B was not bit for bit on any row, although a census showed the
+two copies' forces equal word for word.
 
-A census with 2^16 and 2^20 compared the two copies, and a third copy summed straight from the
-beams (no records), word for word for every hit. On pile8 and headon it found **0 differences**
-(for example car 3 of pile8: 22,687 hits computed twice, all equal). So the second copy reads
-nothing the first wrote, and the compiler does not change the values. Yet the end state differs,
-repeatably within the build.
+The cause, found by the coordinator's separate agent (`origin/claude/build-dependent-result`,
+b6337f3c5, `docs/measurements/build-dependent-result.md`): `selfTwoBodyForce` is not pure. Through
+`selfTwoBodyCore(..., shifts = true, ...)` it also applies the hit's §37 position step (`shiftAdd`)
+on a dissipative surface, and this sedan's is dissipative. So the duplicate stepped every hit
+twice.
 
-Hypothesis, not proven: a layout-dependent value elsewhere in the member module, such as a local
-read before it is written. Added code moves register allocation and changes it. If so, it could
-sit behind other unexplained mismatches.
+The engine is right and nothing changes in it. The measurement patch now duplicates with
+`shifts = false`, and is bit for bit on all five rows.
 
-Exact commands, first differing words and leads: `tools/hit-application/force-twice-repro.md`.
-The coordinator has given it to a separate agent.
+Rule: a do-twice bound duplicates only pure work. Check the call for atomics, stores and `out`
+parameters first. Two of my bounds were affected:
+- the force round: re-taken, §2.1;
+- the adds' bound (2^17): it guarded on `!hitRolesOn`, so on this sedan it was a no-op. It is
+  removed from the table.
+
+`tools/hit-application/force-twice-repro.md` keeps the original note, marked resolved.
 
 ## 4. The `--ab-profile` tool bug
 

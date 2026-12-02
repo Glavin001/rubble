@@ -1,5 +1,27 @@
 # Force computed twice: equal forces, different end state (repro)
 
+**RESOLVED (2026-12-01): a side effect in the measurement, not an engine defect.** Part (b)'s
+conclusion below is wrong. `selfTwoBodyForce` is not pure: it calls
+`selfTwoBodyCore(..., shifts = true, ...)`, and on the generated sedan the self contact *is*
+dissipative. So the core also applies the hit's §37 position step (`shiftAdd`, atomic adds into
+the shift accumulators). The duplicate therefore applied every hit's position step twice.
+- The returned force was the same bits, which is why the census, comparing forces only, saw no
+  difference.
+- The census's third copy added a third shift.
+- The production kernel is right: one step per hit, as the CPU reference.
+
+The evidence and the fix are on `origin/claude/build-dependent-result` (b6337f3c5,
+`docs/measurements/build-dependent-result.md`). `measure.diff` here now carries that fix: the
+duplicates call the core with `shifts = false` (`selfTwoBodyForceNoShift`). With it, 2^16 is bit
+for bit on all five rows (CUDA, `run-bound.sh f4 a2=65536`).
+
+The rule for measurement patches: duplicate only pure work. Check the call for atomics, stores
+and `out` parameters first.
+
+The original note follows, kept for the record.
+
+---
+
 An open defect lead found during `docs/measurements/hit-application.md` (2026-12-01). It is not
 fixed here.
 
