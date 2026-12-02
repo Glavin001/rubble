@@ -68,6 +68,7 @@ fn main() -> anyhow::Result<()> {
                 let mask: u32 = s["perf=".len()..].parse()?;
                 x.planner_mut().set_perf_flags(if on { perf0 | mask } else { perf0 & !mask });
             }
+            s if s.starts_with("a2=") => x.planner_mut().set_ablation2(a2_half(s, on)?),
             "groupsplit" => {
                 x.set_group_split(on);
                 x.set_self_split(on);
@@ -328,6 +329,15 @@ fn print_peak(runs: &[Vec<f64>]) {
     );
 }
 
+/// `--ab-switch a2=MASK` (measurement, time only): the second measurement word's MASK on the
+/// on half, `RUBBLE_REPLAY_A2` on both, so a do-twice bound runs both halves in one container
+/// (docs/measurements/hit-application.md).
+fn a2_half(s: &str, on: bool) -> anyhow::Result<u32> {
+    let mask: u32 = s["a2=".len()..].parse()?;
+    let a2 = env_u("RUBBLE_REPLAY_A2", 0);
+    Ok(if on { a2 | mask } else { a2 })
+}
+
 /// The fixture's own perf flags, with `RUBBLE_REPLAY_PERF_CLEAR` / `_SET` applied to both halves
 /// (measurement: a portable fixture carries its maker's flags, so `RUBBLE_PERF_FLAGS` does not
 /// reach it; docs/hoisted-detection.md).
@@ -379,6 +389,7 @@ fn self_census(x: &mut CudaExplicitBeams, snap: &engine_cuda::CudaSnapshot, p: &
             f64::from(w[6]) / rests,
             w[7]
         );
+        println!("   census raw car {v}: {:?}", w);
         for k in 0..8 {
             sum[k] = if k == 7 { sum[k].max(u64::from(w[k])) } else { sum[k] + u64::from(w[k]) };
         }
