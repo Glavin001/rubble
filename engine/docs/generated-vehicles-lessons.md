@@ -1645,8 +1645,7 @@ it has no bound drawing here, so it has no seam number and its picture is
 
 Where the 80 km/h wall's plastic work goes now: the front 130 kJ (references 113 to
 128; it was 76 before rule 2), its hood band 27 kJ (30 to 43), the cabin 25 kJ (31 to 80);
-peak 67 g, stopped in 60 ms (74 to 102). Not right yet: the design's body-in-white ahead
-of the axle is 38 kg of sheet against 49 to 59 kg; in the film (front quarter, 80 km/h)
+peak 67 g, stopped in 60 ms (74 to 102). Not right yet: in the film (front quarter, 80 km/h)
 the nose, the cover and the lamps crush with it and the cabin and doors hold, but the hood
 shortens in a smooth hump where the Camry's creases; and the door opening's lasting change
 against the converted cars (above).
@@ -1655,6 +1654,72 @@ bring that change to -15 mm (inside the range) and the door's peak to 42 mm, whi
 the upper load path into the hinge pillar is what the design lacks; its real section is
 the next rule to write. `GEN_FE_GAUGE=kind=factor`, `GEN_FE_SKIP=part` and `GEN_FE_ROOTS=0` are switches
 to measure a rule before it is written, never a car's tuning.
+
+### 30.6 The hood and the nose: measured shapes, a crown, and the rail's root (2026-12-02)
+
+The owner, on the 56 and 80 km/h films: the hood and the front crumple zone are "very
+clearly mechanically different" from the converted Camry's (shape, outline, how it breaks).
+Two tools make that a number and a picture.
+
+`tools/fe-import/part_shapes.py` follows a panel's centre line through a filmed crash in
+the cabin's frame: chord, surface length, how far it stands off its chord, folds, the rear
+edge's rise; also the nose's silhouette (`nose`) and a fender's top (`fender`). 56 km/h wall:
+
+| | hood chord | hood surface | off its chord (mm; at rest) | sharpest turn | rear edge rose (mm) | nose surface | fender surface |
+|---|---|---|---|---|---|---|---|
+| sedan, flat hood (§30.5) | -17 % | -17 % | 45 (12) | 1° | -29 | -12 % | -14 % |
+| sedan, this section | -17 % | -15 % | 128 (57) | 4° | +6 | -14 % | -14 % |
+| Camry | -19 % | -11 % | 126 (49) | 152° | +154 | +2 % | +2 % |
+| Rogue | -27 % | -9 % | 118 (62) | 166° | +94 | -7 % | -3 % |
+| Taurus | -24 % | -12 % | 187 (48) | 108° | +220 | +14 % | -4 % |
+| Yaris | -30 % | -15 % | 74 (46) | 163° | +234 | +8 % | +0 % |
+
+Sheet metal keeps its surface and folds; the sedan's panels lost a sixth of theirs in their
+own plane. `tools/fe-import/part_breakdown.py` (Blender) draws any summary's body by steel
+strength on one scale, and every part pulled apart. Beside the converted cars the design's
+body is 280 kg of members and flat sheets (36 % mild, 60 % at 340 to 380 MPa, no 210 to
+330 MPa class) where theirs are 392 to 492 kg with 41 to 55 % in that class and a nose of
+sheet (inner fenders, aprons, a radiator frame, a cowl box) where the design has four rails
+and two towers. (§30.5's "38 kg of sheet ahead of the axle against 49 to 59" was unfair:
+the references' band took in their firewalls and cowls; without those they are 33 to 45.)
+
+**Rule 5: the hood has a crown** (`SedanParams::hood_crown`, 0 by default: the shipped
+sedan is unchanged; the back end sets 60 mm, `fe_summary::HOOD_CROWN`). The design's hood
+was nearly flat (12 mm on 1.4 m, under 1 %; the converted cars' 46 to 62 mm, 4 to 6 %).
+Pushed from the nose a flat hood's beams yield along their length; a crowned one bows.
+Measured first on the FE sheet alone, then drawn by the design (keys 7 to 9 raised between
+the cowl and the nose, nothing at the shut lines). Not the cause, measured: fold
+initiators pressed into the inner panel (no change).
+
+**Rule 6: a rail and its root are one member.** With the crown the front can send the
+cabin more (its peak section 197 to 265 kN), the cabin's weakest station held 1.04 times
+that (the converted cars' 2.1 to 4.1), and the skin fit stopped at every body count. The
+cause was in §30.5's rule 3: written as two short parts beside the rail, the roots got no
+node pair in the reduction, and the reduced rail ended 0.3 m ahead of the cabin on one
+beam yielding at 0.8 kN. Body beams crossing the plane between the strut towers and the
+firewall (Σ yield along the car): 40 kN, against the Camry's 543 and the Rogue's 1,286;
+across the dash 246 kN against 1,394 and 2,194. The nose hung on its subframe. Written
+into the rail's own sheet: 146 kN and 314 kN, the cabin holds 1.39 times, the skin fits.
+`tools/fe-import/plane_beams.py CAR/coarse.json Z ...` (the beams crossing a plane, by part and role)
+is the quick check for this; it should become a reduction rule with the converted cars'
+band.
+
+Scored again (one run each; `realism_card.py`): 61 of 61 measures inside the five
+references' range, energy created 0 in the walls. 80 km/h wall: pitch 4.3°, crush 0.73 m,
+door opening 53 mm at its peak and +18 mm lasting (converted cars -37 to -171, the ETK
+-6), seams open past 30 mm 10.8 % (13.3 before; 6.0 to 21.3).
+
+Still different, by the table above: the sedan's hood bows as one smooth arc (no fold
+over 15°; theirs kink by 108 to 166°) and its rear edge stays at the cowl (theirs rise 94
+to 234 mm); its nose and fenders still shorten in their own plane; the body's beams at the
+two planes are a quarter of the converted cars'. What the pictures say to try next, as
+rules: the nose's sheet (inner fender and apron boxes joining rail, tower and upper rail),
+the 210 to 330 MPa class for panels and inner members, and the hood's inner frame as ribs
+with a soft line across (where a production hood is made to fold). Measured, not adopted:
+the roots at 1.275 times the rail's gauge (the reduction's chords did not carry it: Y1
+0.34) and the fixed panes joined to the body (M2 then passes, the 26.8 kg of glass being
+the whole of its 1.7 points, but the panes become outer surface the skin does not cover:
+C1 0.215). Reduction rules not met: M2 and B3 as in §30.5.
 
 Not done in §30.1 to §30.3: no generator change (30.4 is the first). Open before one: the acceptance cars' runs above are
 one run each with the default contact (the wall-contact switches are off by default); the

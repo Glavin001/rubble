@@ -199,6 +199,21 @@ fn deepened(m: &Mesh, depth: f64) -> Mesh {
     out
 }
 
+/// The back-end route's hood crown (m; lessons §30.6): the design's own hood is nearly flat
+/// (12 mm of crown on 1.4 m), and in the 56 km/h wall it shortened by 18 % in its own plane
+/// and stayed level where the four converted cars' hoods bowed up 74 to 187 mm and kept 85
+/// to 91 % of their surface. Their hoods carry 46 to 62 mm of crown (4 to 6 % of their
+/// length); with 60 mm drawn the same hood bows up 151 mm and keeps 86 %. A design's
+/// parameters that name `hood_crown` keep theirs (0 measures the flat hood).
+const HOOD_CROWN: f64 = 0.06;
+
+fn back_end_params(params: &str) -> Result<String, String> {
+    let mut v: Value = serde_json::from_str(params).map_err(|e| format!("parameters: {e}"))?;
+    let o = v.as_object_mut().ok_or("parameters: not an object")?;
+    o.entry("hood_crown").or_insert(json!(HOOD_CROWN));
+    Ok(v.to_string())
+}
+
 /// A round tube from `a` to `b` (eight sides).
 fn tube(a: DVec3, b: DVec3, d: f64) -> (Vec<DVec3>, Vec<[u32; 3]>) {
     let ax = (b - a).normalize();
@@ -217,6 +232,13 @@ fn tube(a: DVec3, b: DVec3, d: f64) -> (Vec<DVec3>, Vec<[u32; 3]>) {
 /// toe board into the floor member (the rail's extension, its gauge) and out to the sill (the
 /// torque box, the sill's gauge). Added by rule from the three members' ends, each side;
 /// `GEN_FE_ROOTS=0` leaves them out (to measure the rule, never a car's tuning).
+///
+/// A root is written into its rail's own sheet, not as a part beside it (§30.6): as two
+/// short parts the reduction gave the roots no node pair, and the reduced car's rail ended
+/// 0.3 m ahead of the cabin on one beam yielding at 0.8 kN. Its body beams crossing the
+/// plane between the strut towers and the firewall carried 40 kN, the converted Camry's 543
+/// and the Rogue's 1,286: the nose hung on its subframe. As one member 146 kN cross there
+/// and the cabin's weakest station holds 1.39 times what the front can send it (1.04).
 fn rail_roots(parts: &[Part]) -> Vec<Part> {
     if std::env::var("GEN_FE_ROOTS").is_ok_and(|v| v == "0") {
         return Vec::new();
@@ -299,7 +321,7 @@ fn mech_part(p: &MechPart, extra: &[&Mesh]) -> Option<Part> {
 /// The design `name` (its parameters `params`, JSON) as a summary in `dir`: `model.json`,
 /// `nodes.f32`, `tris.u32` (format 1). Returns notes on what was written.
 pub fn write(name: &str, params: &str, dir: &std::path::Path) -> Result<Vec<String>, String> {
-    let d = engine_vehiclegen::design_from_json(name, params)?;
+    let d = engine_vehiclegen::design_from_json(name, &back_end_params(params)?)?;
     let opts = engine_vehiclegen::BuildOpts { posed: false, ..Default::default() };
     let (b, _) = engine_vehiclegen::build_with_body(d.as_ref(), opts);
     let rp = engine_vehiclegen::export::render_parts(&b.parts);
@@ -308,8 +330,15 @@ pub fn write(name: &str, params: &str, dir: &std::path::Path) -> Result<Vec<Stri
     let ph = &spec.physics;
     let mut notes = Vec::new();
     let mut parts = body_parts(st, b.parts.get("body_shell").ok_or("no body_shell part")?);
-    let roots = rail_roots(&parts);
-    parts.extend(roots);
+    // each root is part of its rail's own sheet: one member from the nose to the floor
+    for r in rail_roots(&parts) {
+        let side = &r.name[r.name.len() - 2..];
+        let rail = parts.iter_mut().find(|p| p.name == format!("front_rail{side}")).ok_or("no front rail")?;
+        let o = rail.v.len() as u32;
+        rail.v.extend(r.v.iter().copied());
+        rail.t.extend(r.t.iter().map(|t| t.map(|i| i + o)));
+        rail.mass += r.mass;
+    }
     let body_count = parts.len();
     let mech_names: Vec<&str> = spec.mechanical.iter().flat_map(|p| std::iter::once(p.name.as_str()).chain(p.meshes.iter().map(String::as_str))).collect();
     for (pn, mesh) in &b.parts.0 {

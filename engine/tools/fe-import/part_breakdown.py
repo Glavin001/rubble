@@ -1,7 +1,7 @@
 """A picture of a car's parts from its neutral FE summary (a generated design's from
 `gen_summary`, or a converted model's): what each part is made of, or what kind of part it is.
 
-    blender -b -P tools/fe-import/part_breakdown.py -- SUMMARY_DIR OUT.png [--mode grade|parts] [--report CAR/reduce_report.json] [--size 1800x1200] [--samples 96] [--view front|rear]
+    blender -b -P tools/fe-import/part_breakdown.py -- SUMMARY_DIR OUT.png [--mode grade|parts] [--title TEXT] [--report CAR/reduce_report.json] [--size 1800x1200] [--samples 96] [--view front|rear]
 
   grade   the body-in-white alone (welded steel members and panels, the bumper beams and the
           subframes; no closures, glass, trim or drivetrain), each part in the colour of its
@@ -12,7 +12,7 @@
   parts   every part, pulled apart (doors out, hood and lid up, covers and beams off the
           ends, roof up, drivetrain and running gear down), in the colour of its kind
 
-A legend is drawn into the picture (ffmpeg's drawtext) and a table of the parts is printed
+A title (--title: the car's name; the summary's by default), what is shown and a legend are drawn into the picture (ffmpeg's drawtext) and a table of the parts is printed
 (name, steel, gauge, mass). Reads only SUMMARY_DIR/{model.json, nodes.f32, tris.u32}.
 """
 import json, os, subprocess, sys
@@ -214,6 +214,18 @@ def main():
         f.append(f"drawbox=x={x0}:y={y}:w={int(fs * 2.6)}:h={int(fs * 1.1)}:color={c}:t=fill")
         if font:
             f.append(f"drawtext=fontfile={font}:text='{k.replace(',', chr(92) + ',')}':x={x0 + int(fs * 3.2)}:y={y}:fontsize={fs}:fontcolor=0x222222")
+    # the title: the car, what the picture shows, and (by steel) the body's mass in each class
+    esc = lambda t: t.replace(chr(92), "").replace("'", "").replace(":", chr(92) + ":").replace(",", chr(92) + ",").replace("%", chr(92) + "%")
+    what = "body structure by steel strength (yield stress)" if mode == "grade" else "every part, pulled apart, by kind"
+    lines = [(opt("--title", model.get("name", os.path.basename(src))), int(fs * 1.7)), (what, int(fs * 1.15))]
+    if by_grade:
+        whole = sum(by_grade.values())
+        lines.append((f"{whole:.0f} kg, by mass in percent: " + ", ".join(f"{k.split(' (')[0].replace(' steel', '').lower()} {100 * by_grade[k] / whole:.0f}" for k in order if k in by_grade), fs))
+    y = int(fs * 1.4)
+    for text, size in lines:
+        if font:
+            f.append(f"drawtext=fontfile={font}:text='{esc(text)}':x={int(fs * 1.6)}:y={y}:fontsize={size}:fontcolor=0x222222")
+        y += int(size * 1.5)
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", raw, "-vf", ",".join(f), out], check=True)
     os.remove(raw)
     print(f"\n{out}: {len(rows)} parts ({mode})\n\n| part | {'steel' if mode == 'grade' else 'kind'} | gauge (mm) | mass (kg) |\n|---|---|---|---|")

@@ -65,7 +65,13 @@ fn a_generated_sedan_is_a_valid_model_and_reduces_to_a_car() {
     let held: usize = s.model.joins.iter().filter(|j| j.kind == "rigid_body" && j.b == cover).map(|j| j.count as usize).sum();
     assert_eq!(held, 8, "the front cover's fastenings");
     // a front rail runs on under the toe board into the floor member and out to the sill
-    for n in ["rail_extension_l", "torque_box_r"] {
-        assert!(part(n).is_metal_shell(), "{n}");
+    // (as one member: its own sheet reaches behind the floor member's front end and out past
+    // the sill's inner wall)
+    for side in ["l", "r"] {
+        let (rail, floor, sill) = (part(&format!("front_rail_{side}")), part(&format!("floor_longitudinal_{side}")), part(&format!("sill_{side}")));
+        let (rl, rh, fh, sl, sh) = (rail.box_lo_m.unwrap(), rail.box_hi_m.unwrap(), floor.box_hi_m.unwrap(), sill.box_lo_m.unwrap(), sill.box_hi_m.unwrap());
+        assert!(rl[2] < fh[2] - 0.1, "{side}: the rail ends at {} m, its floor member begins at {}", rl[2], fh[2]);
+        let reach = rl[0].abs().max(rh[0].abs());
+        assert!(reach > sl[0].abs().min(sh[0].abs()) - 0.06, "{side}: the rail's torque box reaches {reach} m across");
     }
 }
