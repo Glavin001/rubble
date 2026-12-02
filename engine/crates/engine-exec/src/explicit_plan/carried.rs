@@ -11,7 +11,9 @@
 //! | bit(s) | meaning | callers' bit |
 //! |---|---|---|
 //! | 0..13 | `EB_A2` second ablation mask (`set_ablation2`; measurement builds) | |
-//! | 14..21 | free | |
+//! | 14..19 | free | |
+//! | 20 | [`LEVELS_ONE_LANE_PAD`]: a hit's two stagings in the levels on one lane (measurement) | |
+//! | 21 | [`LEVELS_FULL_PAD`]: a substep with no hit in a group runs the whole levels pass (measurement) | |
 //! | 22 | [`PERF2_FLEET_KEEP_PILE`] | second word, bit 1 |
 //! | 23..24 | [`PERF2_FLEET_HOIST`]'s margin: 0 15 cm, 1 5 cm, 2 10 cm (`RUBBLE_FLEET_HOIST_MARGIN`) | |
 //! | 25 | [`PERF2_FLEET_HOIST`]'s invariant check (`RUBBLE_FLEET_HOIST_CHECK=1`; tests) | |
@@ -96,8 +98,19 @@ pub const CARRIED2_WORD: u32 = carried2_in(PERF2_ALL);
 /// [`PERF2_FLEET_HOIST`]'s settings in the same word, which no perf flag carries: the margin (bits 23..24)
 /// and the invariant check (bit 25).
 pub const HOIST_PAD_SETTINGS: u32 = 7 << 23;
+/// Bit 21 (measurement only, off by default): the levels-once pass (`fleetLevelsOnceTry`) runs whole in a
+/// substep whose group has no hit, as before its early end ([`FramePlanner::set_levels_empty`]). The end
+/// writes what that substep's pass writes and anything later reads: the same results bit for bit
+/// (perf-burn-down.md, "Levels' barriers": the levels with no hit).
+pub const LEVELS_FULL_PAD: u32 = 1 << 21;
+/// Bit 20 (measurement only, off by default): the levels-once pass stages a hit's owner-frame application
+/// and its World-frame residual staging on one lane, as before ([`FramePlanner::set_levels_two_lanes`]).
+/// By default, with at most half a lane a hit, they run side by side on two lanes: the same leaf calls on
+/// the same words, ordered by the same barrier, so the same results bit for bit (perf-burn-down.md,
+/// "Levels' barriers": the levels with few hits).
+pub const LEVELS_ONE_LANE_PAD: u32 = 1 << 20;
 /// What [`FramePlanner::set_ablation2`] keeps: every switch and setting in the word.
-pub const PAD_KEPT: u32 = CARRIED_WORD | CARRIED2_WORD | HOIST_PAD_SETTINGS;
+pub const PAD_KEPT: u32 = CARRIED_WORD | CARRIED2_WORD | HOIST_PAD_SETTINGS | LEVELS_FULL_PAD | LEVELS_ONE_LANE_PAD;
 
 /// [`HOIST_PAD_SETTINGS`] from the environment: `RUBBLE_FLEET_HOIST_MARGIN` = 5, 10 or 15 (default) (cm),
 /// `RUBBLE_FLEET_HOIST_CHECK=1`.
@@ -132,6 +145,8 @@ const _: () = {
         PERF2_CARRIED[1].1,
         1 << 31,
         3 << 28,
+        LEVELS_FULL_PAD,
+        LEVELS_ONE_LANE_PAD,
     ];
     let mut used = 0u32;
     let mut j = 0;
@@ -186,5 +201,17 @@ impl FramePlanner {
     pub fn set_fleet_hoist_check(&mut self, on: bool) {
         let w = &mut self.words[super::W_BEAM_ORDER + 1];
         *w = (*w & !(1 << 25)) | u32::from(on) << 25;
+    }
+    /// The levels-once pass's early end in a substep whose group has no hit: on (the default), or off
+    /// ([`LEVELS_FULL_PAD`]: the whole pass, as before; measurement and `--ab-switch levelsempty`).
+    pub fn set_levels_empty(&mut self, on: bool) {
+        let w = &mut self.words[super::W_BEAM_ORDER + 1];
+        *w = (*w & !LEVELS_FULL_PAD) | if on { 0 } else { LEVELS_FULL_PAD };
+    }
+    /// A hit's two stagings in the levels-once pass on two lanes side by side: on (the default), or off
+    /// ([`LEVELS_ONE_LANE_PAD`]: one lane, as before; measurement and `--ab-switch levelstwolanes`).
+    pub fn set_levels_two_lanes(&mut self, on: bool) {
+        let w = &mut self.words[super::W_BEAM_ORDER + 1];
+        *w = (*w & !LEVELS_ONE_LANE_PAD) | if on { 0 } else { LEVELS_ONE_LANE_PAD };
     }
 }
