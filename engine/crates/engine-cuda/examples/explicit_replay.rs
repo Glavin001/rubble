@@ -84,17 +84,20 @@ fn main() -> anyhow::Result<()> {
                 x.set_wide(true);
                 x.set_wide_list(on);
             }
+            // The kept list alone, unfused, self split off (both halves run the aux pass).
+            "widelistu" => x.set_wide_against_frame(on, true),
+            // The wide passes without (`wnl`) or with the kept list, unfused, self split off,
+            // against the frame kernel (off).
+            "wnl" | "wl" => x.set_wide_against_frame(switch == "wl", on),
             "fused" => {
                 x.set_wide(true);
                 x.set_wide_list(true);
                 x.set_wide_fused(on);
             }
-            "wide" => {
-                x.set_wide(on);
-            }
+            "wide" => _ = x.set_wide(on),
             // The host's own: indirect launches' counts read on the GPU, or read back.
             "devindirect" => x.set_device_indirect(on),
-            other => anyhow::bail!("switch {other} is not on this host (perf=MASK, groupsplit, selfsplit, surffast, vvwide, vv, widelist, fused, wide, devindirect)"),
+            other => anyhow::bail!("switch {other} is not on this host (perf=MASK, groupsplit, selfsplit, surffast, vvwide, vv, widelist, widelistu, wnl, wl, fused, wide, devindirect)"),
         }
         Ok(())
     };
@@ -193,6 +196,7 @@ fn main() -> anyhow::Result<()> {
                 each.push(t.elapsed().as_secs_f64() * 1e3);
             }
             pooled[side].push(each);
+            println!("     half {}: {}", if on { "on" } else { "off" }, x.last_frame);
             let now = x.state_words()?;
             unstable |= !words[side].is_empty() && masked(&words[side]) != masked(&now) && name_unstable(on, &words[side], &now);
             words[side] = now;
