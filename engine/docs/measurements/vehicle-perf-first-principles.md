@@ -7944,8 +7944,15 @@ first-load work):
   (find 4.08, listing 3.22, apply 0.70, plan 0.29 ms). The pair-path extension was not
   measured on this row (on pile8_s, 8 cars on the same mountain, it removed nothing).
 
-**Not run** (the Mac's GPU lock had about 30 jobs queued; each hold waited 25–70
-minutes): perf-verify's suites with the cull on, `explicit_loop_cap`, the rest of the Mac
-matrix's rows, the whole runs natively and in Chrome, and the peak gate's before/after.
-They are queued in the worktree's `engine/out/q9.sh` (logs `out/q9.log`, `out/chrome/`,
-`out/chrome-peak/cull-{off,on}-r{1,2,3}/`).
+- The rest of the Mac matrix: bricks_s −0.1 %, pile8_s +0.0 %, drive +0.0 %, pile8 −0.3 %;
+  bit for bit.
+- `explicit_loop_cap`: 6 of 6 pass.
+- Native 20 s runs, surface on, bit-exact, the cull's A/B (5 frames each way) every 4 s
+  from the run's own state: the mountain with 8 cars, the derby with 8 cars and apart1's
+  scene (one car), every sample bit for bit (the mountain's also 0.000 mm, the same broken
+  beams and kinetic energy); apart1 5.5–5.7 against 6.6–7.0 ms a frame.
+
+**Not run:** perf-verify's suites with the cull on; the 40 s length of the whole runs (20 s
+were run); the peak gate's before/after and Chrome's whole runs (dropped by the owner:
+Chrome only confirms what CUDA proved, the A/Bs above are its confirmation, and the
+surface-on gate rows cannot move with the cull in the browser).
