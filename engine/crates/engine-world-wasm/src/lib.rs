@@ -837,6 +837,18 @@ impl WebWorld {
         Ok(())
     }
 
+    /// A rigid step path switch, from the next step on (the native `ENGINE_*` switches;
+    /// `docs/measurements/rigid-awake-cost.md`): `gate` = `quiet` or `all`
+    /// (`EngineFeatures::gate_quiet_rounds`: same results).
+    #[wasm_bindgen(js_name = setRigidSwitch)]
+    pub fn set_rigid_switch(&mut self, name: &str, value: &str) -> Result<(), JsValue> {
+        match name {
+            "gate" => self.world.sim_mut().set_gate_quiet_rounds(value == "quiet"),
+            _ => return Err(err(format!("setRigidSwitch: unknown switch {name}"))),
+        }
+        Ok(())
+    }
+
     // ---- GPU buffers, for renderers on [`Self::device`] ----
     // A buffer can be replaced when it grows: fetch it each frame and rebind
     // when it is a different object.

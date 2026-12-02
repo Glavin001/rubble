@@ -7,7 +7,7 @@ use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitBeamsSettings, Jbea
 use engine_softbody::explicit_drive::DriveInput;
 use rubble::brick_ring_drive::{brick_ring_drive, car_starts, ring_coupling, RingSpec};
 use rubble::showcase_scene::jbeam_vehicle_on;
-use rubble::GpuContext;
+use rubble::{GpuContext, MoveReports};
 use wasm_bindgen::prelude::*;
 
 fn num(v: &serde_json::Value, k: &str, d: f64) -> f64 {
@@ -68,7 +68,9 @@ impl WebWorld {
     /// pc } | { truck }] (car k is `vehicles[k % len]`, on raycast wheels), count (1 or 2),
     /// speed (m/s at spawn), runUp (m from the wall), ring: { scale, radius, courses, tier,
     /// rows, density }, sleep (default true), shapes (coupling room per car), gpuTiming ('off' | 'step' |
-    /// 'phases'), drag (default true) }`. No vehicles: the ring alone.
+    /// 'phases'), drag (default true), bricksReportMoves (default true: frames carry the bricks'
+    /// moves; false for a page that draws from the GPU's bodies and never reads them, which
+    /// saves the host a report per awake brick a step) }`. No vehicles: the ring alone.
     #[wasm_bindgen(js_name = createBrickRingDrive)]
     pub async fn create_brick_ring_drive(spec: JsValue, progress: Option<js_sys::Function>) -> Result<WebWorld, JsValue> {
         let spec: serde_json::Value = serde_wasm_bindgen::from_value(spec).map_err(err)?;
@@ -190,6 +192,11 @@ impl WebWorld {
         if spec.get("wideList").and_then(|x| x.as_bool()) == Some(false) {
             if let Some(x) = world.explicit_vehicles_mut() {
                 x.set_wide_list(false);
+            }
+        }
+        if !spec.get("bricksReportMoves").and_then(|x| x.as_bool()).unwrap_or(true) {
+            for id in &s.brick_ids {
+                res(world.set_body_move_reports(*id, MoveReports::None))?;
             }
         }
         Ok(WebWorld::of(world))

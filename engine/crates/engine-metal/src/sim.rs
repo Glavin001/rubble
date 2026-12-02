@@ -224,6 +224,8 @@ impl MetalSim {
             sparse_start: 32,
             color_headroom: Some(4),
             color_round_headroom: Some(2),
+            // The island gate's quiet rounds (same flags); `ENGINE_GATE=all`: every round.
+            gate_quiet_rounds: std::env::var("ENGINE_GATE").as_deref() != Ok("all"),
             ..StepModes::default()
         };
         let hull_records_capacity = (sizes[18] / 16) as u32;
@@ -453,6 +455,7 @@ impl MetalSim {
                 &self.capacity,
                 self.body_count,
                 prev_n,
+                self.last_counters.manifold_count,
                 self.record_hash(),
             )) * if self.record_hash() { 4 } else { 1 },
             steps_done: self.steps_done,

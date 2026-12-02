@@ -167,6 +167,10 @@ pub struct EngineFeatures {
     /// empty headroom dispatches it saves cost next to nothing, and a step whose colours
     /// grew solves the new ones in one workgroup.
     pub primal_tail: bool,
+    /// The sleep island gate's rounds after one that changed no flag return at once
+    /// (default; `ENGINE_GATE=all` runs every round in full). Same flags
+    /// (`docs/measurements/rigid-awake-cost.md`).
+    pub gate_quiet_rounds: bool,
     /// Every solver iteration in one workgroup while at most 256 bodies were awake and
     /// 128 contacts formed last step (`ENGINE_SOLVE=dispatch` keeps a dispatch per colour
     /// and dual; same results).
@@ -224,6 +228,7 @@ impl Default for EngineFeatures {
             ccd_by_collider: true,
             awake_body_passes: true,
             primal_tail: false,
+            gate_quiet_rounds: true,
             solve_loop: true,
             archive_cold: true,
             archive_spread_rounds: 0,
@@ -273,6 +278,11 @@ impl EngineFeatures {
             ccd_by_collider: env_default_on("ENGINE_CCD_WAKE", &["body"]),
             awake_body_passes: env_default_on("ENGINE_BODY_PASSES", &["all"]),
             primal_tail: env_str("ENGINE_PRIMAL").as_deref() == Some("tail"),
+            gate_quiet_rounds: match env_str("ENGINE_GATE").as_deref() {
+                Some("quiet") => true,
+                Some("all") => false,
+                _ => d.gate_quiet_rounds,
+            },
             solve_loop: env_default_on("ENGINE_SOLVE", &["dispatch"]),
             archive_cold: env_str("ENGINE_ARCHIVE").as_deref() != Some("warm"),
             archive_spread_rounds: env_str("ENGINE_ARCHIVE_SPREAD")
