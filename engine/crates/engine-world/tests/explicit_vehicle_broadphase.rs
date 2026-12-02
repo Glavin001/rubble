@@ -145,11 +145,14 @@ fn compare(hulls: bool, posts: usize) {
         if step % 12 != 11 {
             continue;
         }
-        let Ok([(a, sa), (b, sb)]) = w.debug_explicit_plans() else {
+        let Ok([(a, sa), (b, sb), (c, sc)]) = w.debug_explicit_plans() else {
             continue;
         };
         assert_eq!(sa, 0, "step {step}: broadphase plan status {sa}");
         assert_eq!(sb, 0, "step {step}: scan plan status {sb}");
+        assert_eq!(sc, 0, "step {step}: cpl_scan plan status {sc}");
+        let wide = c.iter().zip(&b).filter(|(p, q)| p != q).count();
+        assert_eq!(wide, 0, "step {step}: cpl_scan's plan differs from the scan in {wide} words");
         let diff = a.iter().zip(&b).filter(|(p, q)| p != q).count();
         let shapes = b[1];
         let z = w.explicit_vehicles().unwrap().positions()[0]

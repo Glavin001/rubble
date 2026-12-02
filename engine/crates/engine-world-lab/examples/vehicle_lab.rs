@@ -1188,7 +1188,7 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
             x.set_piece_labels(0, if on && !labels.is_empty() { labels } else { &zeros });
         } else if reuse_ab {
             x.set_pair_reuse(on);
-        } else if !x.set_named_switch(arg("--ab-switch").as_deref().unwrap_or(""), on) {
+        } else if !x.set_ab_switch(arg("--ab-switch").as_deref().unwrap_or(""), on) {
             x.set_surface_culls(on);
         }
     };
