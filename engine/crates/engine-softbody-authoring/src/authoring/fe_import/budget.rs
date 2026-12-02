@@ -66,6 +66,8 @@ pub fn skin_share(kind: Kind, name: &str) -> f64 {
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct PartBudget {
     pub group: String,
+    /// The group whose count this one shares (a mirrored door's twin; else itself).
+    pub src: String,
     /// Nodes (rigidifiers not counted).
     pub count: usize,
     pub area_m2: f64,
@@ -82,6 +84,8 @@ pub struct PartBudget {
     /// structure at least `structure_least` ([`least`]).
     pub skin_share: f64,
     pub structure_least: usize,
+    /// Body nodes past the count band, all the skin (rulebook 12.ai, `skin_fit`; 0: none).
+    pub skin_extra: usize,
     /// Rules this part's count does not meet, with why.
     pub yields: Vec<String>,
 }
@@ -153,7 +157,9 @@ pub fn part(name: &str, kind: Kind, mass_kg: f64, samples: &[Sample]) -> PartBud
         // a frame: its mass at 6 kg a node, at least 30 (no band in the rulebook)
         pb.count = (mass_kg / 6.0).round().max(30.0) as usize;
         pb.band = [30.0, f64::INFINITY];
-        pb.by_mass = [mass_kg / 6.0, mass_kg / 6.0];
+        // (the most its mass allows: at the body's least node mass, N5's 2.4 kg; `skin_fit`
+        // may grow a bed's or a frame's skin up to it)
+        pb.by_mass = [mass_kg / 6.0, mass_kg / 2.4];
         return pb;
     };
     let by_mass = [mass_kg / kg[1], mass_kg / kg[0]];
@@ -205,9 +211,30 @@ impl Budget {
             let riding: f64 = cls.riding.iter().filter(|r| r.carrier == src && !r.on_lump).map(|r| r.kg).sum();
             let mut pb = part(&gr.name, gr.kind, cls.groups[src].mass_kg - riding, s);
             pb.group = gr.name.clone();
+            pb.src = cls.groups[src].name.clone();
             parts.push(Some(pb));
         }
         Budget { parts, yields: Vec::new(), shell_skin: false }
+    }
+    /// The body's skin nodes past its count (`skin_fit`, rulebook 12.ai).
+    pub fn body_extra(&mut self, cls: &Classification, extra: usize) {
+        for (g, gr) in cls.groups.iter().enumerate() {
+            if let (Kind::Body, Some(Some(p))) = (gr.kind, self.parts.get_mut(g)) {
+                p.skin_extra = extra;
+                p.count += extra;
+            }
+        }
+    }
+    /// Skin nodes past its count for the part named `name` (and its mirror twin), as
+    /// [`Budget::body_extra`] for the body (`skin_fit`).
+    pub fn part_extra(&mut self, cls: &Classification, name: &str, extra: usize) {
+        for (g, gr) in cls.groups.iter().enumerate() {
+            let src = &cls.groups[gr.mirror.unwrap_or(g)].name;
+            if let (true, Some(Some(p))) = (src == name && gr.kind != Kind::Body, self.parts.get_mut(g)) {
+                p.skin_extra += extra;
+                p.count += extra;
+            }
+        }
     }
     pub fn count(&self, g: usize) -> Option<usize> {
         self.parts.get(g).and_then(|p| p.as_ref()).map(|p| p.count)
@@ -215,8 +242,9 @@ impl Budget {
     /// The skin's most for a part's structure of `structure` nodes.
     pub fn skin_most(&self, g: usize) -> usize {
         self.parts.get(g).and_then(|p| p.as_ref()).map_or(0, |p| {
-            let base = (SKIN_SHARE * p.count as f64).floor() as usize;
-            base.max(((p.skin_share * p.count as f64).floor() as usize).min(p.count.saturating_sub(p.structure_least)))
+            let n = p.count - p.skin_extra;
+            let base = (SKIN_SHARE * n as f64).floor() as usize;
+            p.skin_extra + base.max(((p.skin_share * n as f64).floor() as usize).min(n.saturating_sub(p.structure_least)))
         })
     }
     /// The skin's most for a body or frame whose seeds (its sites, mounts, hub links, members
@@ -229,6 +257,13 @@ impl Budget {
             return most;
         }
         most.min(self.count(g).unwrap_or(0).saturating_sub(seeded))
+    }
+    /// Group `g`'s count set to `n`, with why (a part with no count band: a frame).
+    pub fn grow(&mut self, g: usize, n: usize, why: String) {
+        if let Some(b) = self.parts[g].as_mut() {
+            b.count = n;
+            b.yields.push(why);
+        }
     }
     /// How many more nodes group `g` may take with `have` (rigidifiers not counted); a group
     /// with no budget takes none.

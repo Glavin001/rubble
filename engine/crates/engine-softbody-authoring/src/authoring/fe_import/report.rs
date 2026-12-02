@@ -414,10 +414,13 @@ pub fn panel_face_rules(cls: &Classification, d: &Draft, outer: &[Vec<glam::DVec
 /// The census's body triangle area, p50 range over its cars (m², rulebook §12).
 pub const CENSUS_TRI_M2: [f64; 2] = [0.045, 0.079];
 
+/// C1's band (m): the FE outer surface to the skin, p99.
+pub const C1_BAND: f64 = 0.127;
+
 fn skin_rules(k: &SkinReport) -> Vec<Rule> {
     let mut r = Vec::new();
     let [mean, p99, max] = k.fe_to_skin;
-    r.push(rule("C1", "coverage: FE outer surface to the skin p99 (m; mean, max)", format!("{p99:.3} ({mean:.3}, {max:.3}); v1 hull {:.3}", k.hull_fe_to_skin[1]), "<= 0.127", Some(p99 <= 0.127)));
+    r.push(rule("C1", "coverage: FE outer surface to the skin p99 (m; mean, max)", format!("{p99:.3} ({mean:.3}, {max:.3}); v1 hull {:.3}", k.hull_fe_to_skin[1]), "<= 0.127", Some(p99 <= C1_BAND)));
     for (id, name) in [("C2", "skin_winding"), ("C3", "skin_facing"), ("C4", "skin_self_crossing"), ("C5", "skin_clearance"), ("C6", "skin_holes"), ("C7", "rest_penetration")] {
         let bad = k.failing.iter().any(|f| f.starts_with(name));
         r.push(rule(id, name, if bad { "fails".into() } else { "0".into() }, "0", Some(!bad)));

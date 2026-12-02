@@ -98,6 +98,13 @@ pub struct LabOptions {
     pub scene: Scene,
     /// The car's opt-in triangle-against-shape contact (`ExplicitBeams::surface_contact`).
     pub surface_contact: bool,
+    /// With surface contact, the wall-contact rules (`ExplicitBeams::weighted_split`,
+    /// `static_guard`, `budgeted_shift`; jbeam-semantics-spec.md §38.9; `{ wallContact }`, a
+    /// build option, off by default).
+    pub wall_contact: bool,
+    /// The anti-roll bars' series rule (`ExplicitBeams::series_bar`, `explicit_bar.rs`;
+    /// `{ seriesBar }`, a build option, off by default).
+    pub series_bar: bool,
     /// Edge vehicle contact (`ExplicitBeams::edge_contact`; `{ edge }`, a build option).
     pub edge_contact: bool,
     /// The car-to-car band (m; `ExplicitBeams::vehicle_contact_range`; `{ vvBandMm }`; None: each car's own).
@@ -282,6 +289,8 @@ impl LabOptions {
                 .get("surface")
                 .and_then(Value::as_bool)
                 .unwrap_or(d.surface_contact),
+            wall_contact: v.get("wallContact").and_then(Value::as_bool).unwrap_or(d.wall_contact),
+            series_bar: v.get("seriesBar").and_then(Value::as_bool).unwrap_or(d.series_bar),
             edge_contact: v.get("edge").and_then(Value::as_bool).unwrap_or(d.edge_contact),
             vehicle_contact_range: v.get("vvBandMm").and_then(Value::as_f64).filter(|&x| x > 0.0).map(|x| x as f32 * 1e-3).or(d.vehicle_contact_range),
             own_travel_reach: v
@@ -1928,6 +1937,8 @@ impl Bench {
             "t": self.t,
             "scene": self.opts.scene.name(),
             "surfaceContact": self.opts.surface_contact,
+            "wallContact": self.opts.wall_contact,
+            "seriesBar": self.opts.series_bar,
             "edgeContact": self.opts.edge_contact,
             "vvBandMm": self.opts.vehicle_contact_range.map(|r| r * 1e3),
             "ownTravel": self.opts.own_travel_reach,

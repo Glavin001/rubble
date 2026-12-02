@@ -1005,14 +1005,7 @@ pub fn drive_pass(s: &mut ExplicitBeams) {
             }
         }
     }
-    for &(l, r, kar) in &c.anti_roll {
-        let (l, r) = (l as usize, r as usize);
-        if hits[l].is_some() && hits[r].is_some() {
-            let diff = len[l] - len[r];
-            load[l] = (load[l] - kar * diff).max(0.0);
-            load[r] = (load[r] + kar * diff).max(0.0);
-        }
-    }
+    crate::explicit_bar::apply(s.series_bar, c, &hits.map(|h| h.is_some()), &mut len, &mut load);
     // On rigid bodies: each such wheel's surface (velocity, effective mass, share).
     let mut surf: [Option<Surface>; MAX_WHEELS] = [None; MAX_WHEELS];
     for k in 0..nw {

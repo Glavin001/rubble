@@ -442,6 +442,30 @@ float3 selfAcc(uint x, uint fb, uint beamOff, uint groupOff, uint groupCount, ui
     return sdiv3(f, gNodes[x * 3u].w);
 }
 
+// The whole budget rule's κ for a self hit's position step (FLAG_BUDGETED_SHIFT;
+// explicit_shift.rs shift_delta as apply_two_body_self_hits calls it), 0 without the rule
+// (budgetedDepth is then shiftDepth). x: the contacter, then the triangle's nodes in the
+// CPU's order (α's, β's, γ's); w their weights (the contacter's 1). Each node's beam stiffness (gStatic, after
+// the vehicles' segment records: the host uploads it with the rule) by the hits it is
+// in by its share squared.
+float selfBudgeted(uint4 x, float4 w, float m)
+{
+    if ((gStatic[gStatic[gP.nodeInfoBase + x.x].w * 4u + 3u].x & FLAG_BUDGETED_SHIFT) == 0u) return 0.0;
+    float kappa = 0.0;
+    for (uint j = 0u, jStop = EB_END(1036, j, 4u, 1u); j < jStop; j++)
+    {
+        // A node the hit does not weigh on may be no node at all: not read. (The CPU skips
+        // a share of 0; an immovable node's is 0 with a weight, and adds 0 here.)
+        if (w[j] > 0.0)
+        {
+            float share = smul(w[j], smul(m, ownInvMass(x[j])));
+            kappa = nf(kappa + smul(smul(asfloat(gStatic[gP.surfSeg + gP.vehicles + x[j]].x),
+                                         float(uint(gAcc[gP.selfSplit + x[j]].load()))), smul(share, share)));
+        }
+    }
+    return kappa;
+}
+
 float selfTerm(float w, float im) { return w > 0.0 ? smul(smul(w, w), im) : 0.0; }
 
 // The two-body force of the hit at record `at` (contacter h): reduced mass from the
@@ -480,7 +504,7 @@ float3 selfTwoBodyCore(uint h, uint t0, uint t1, uint t2, float alpha, float bet
         // force, each node by its own inverse mass (explicit_beams.rs
         // apply_two_body_self_hits). Called once per hit (selfRound marks it
         // computed; selfSerial applies in order).
-        float delta = shiftDepth(pen, budget, sdot(fh, nn));
+        float delta = budgetedDepth(pen, budget, sdot(fh, nn), selfBudgeted(uint4(h, t1, t2, t0), float4(1.0, alpha, beta, gamma), m));
         if (delta > 0.0)
         {
             float q = smul(delta, m);

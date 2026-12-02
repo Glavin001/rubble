@@ -69,7 +69,11 @@ fn drive_energy(v: &engine_softbody::explicit_beams::ExplicitBeams) -> f64 {
     }
     for &(l, r, k) in &d.config.anti_roll {
         let (a, b) = (&d.wheels[l as usize], &d.wheels[r as usize]);
-        if a.contact && b.contact {
+        if v.series_bar {
+            // the bar always, and a hanging wheel's own spring (`explicit_bar::energy`)
+            let (ca, cb) = (&d.config.wheels[l as usize], &d.config.wheels[r as usize]);
+            e += engine_softbody::explicit_bar::energy([ca.k, cb.k], [ca.susp_max, cb.susp_max], k, [!a.contact, !b.contact], [a.length, b.length]);
+        } else if a.contact && b.contact {
             e += 0.5 * f64::from(k) * f64::from(a.length - b.length).powi(2);
         }
     }
@@ -195,6 +199,39 @@ fn print_watch(v0: &engine_softbody::explicit_beams::ExplicitBeams, x: &cr::Samp
     }
 }
 
+/// Contact prevents crossing: the collidable nodes inside a static box (the wall), a step
+/// at a time: the deepest (m, and when, ms) and the node-steps over 0.5 mm inside.
+#[derive(Default)]
+struct Wall {
+    deep: f32,
+    deep_t: f64,
+    steps: u32,
+    /// The deepest node and where it was.
+    node: usize,
+    at: Vec3,
+}
+
+impl Wall {
+    fn see(&mut self, v: &engine_softbody::explicit_beams::ExplicitBeams, boxes: &[(Vec3, Vec3)], pos: &[Vec3], t_ms: f64) {
+        for (i, (nd, q)) in v.nodes.iter().zip(pos).enumerate() {
+            if nd.has(engine_softbody::explicit_beams::NODE_NO_GROUND) {
+                continue;
+            }
+            let inside = boxes.iter().map(|(c, h)| (*h - (*q - *c).abs()).min_element()).fold(0.0f32, f32::max);
+            if inside > 0.0005 {
+                self.steps += 1;
+            }
+            if inside > self.deep {
+                (self.deep, self.deep_t, self.node, self.at) = (inside, t_ms, i, *q);
+            }
+        }
+    }
+
+    fn print(&self, info: &Info) {
+        println!("nodes inside a static box (the wall): deepest {:.1} mm at {:.1} ms ({} at {:.3?}); {} node-steps over 0.5 mm inside", self.deep * 1e3, self.deep_t, info.name(self.node), self.at.to_array(), self.steps);
+    }
+}
+
 /// The `top` largest rises: the ledger's terms, the beams whose stored energy grew most, the
 /// nodes whose kinetic energy grew most, and the nodes the position step moved most with what
 /// they were pushed off (the nearest triangle of another part, closest point; the wall).
@@ -249,6 +286,12 @@ fn print_top(rises: &[Rise], top: usize, v0: &engine_softbody::explicit_beams::E
     }
 }
 
+/// --contact discrete|edge|continuous (edge, the crash suite default; continuous takes
+/// DAT_RESPONSE=vel for velocity contact).
+fn contact_flag(v: Option<String>) -> Result<Contact, String> {
+    Ok(v.map(|x| Contact::from_name(&x).ok_or(format!("no contact setting {x}"))).transpose()?.unwrap_or(Contact::Edge))
+}
+
 fn main() -> Result<(), String> {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let flag = |k: &str| a.iter().position(|x| x == k).and_then(|i| a.get(i + 1)).cloned();
@@ -268,7 +311,7 @@ fn main() -> Result<(), String> {
     let quiet = a.iter().any(|x| x == "--quiet");
     let wheels_dbg = a.iter().any(|x| x == "--wheels");
     let templates = engine_softbody_authoring::crash_templates::templates_for(&s)?;
-    let built = s.build(&templates, Jitter::run(run), Contact::Edge)?;
+    let built = s.build(&templates, Jitter::run(run), contact_flag(flag("--contact"))?)?;
     let mut r = CpuRunner::new(&built);
     let ledger = a.iter().any(|x| x == "--ledger");
     if ledger {
@@ -287,7 +330,7 @@ fn main() -> Result<(), String> {
     rec_4ms.push(&prev);
     let (mut pk, mut pp, mut pkn, mut pel) = terms(&v0, &prev);
     let mut emin = pk + pp + pel.iter().sum::<f64>();
-    let mut gain = 0.0f64;
+    let (mut gain, mut wall) = (0.0f64, Wall::default());
     let mut rises: Vec<Rise> = Vec::new();
     // the self-contact pass's net work per step (its forces' and its position steps')
     let (mut worst_self_net, mut worst_self_net_t, mut self_net_pos_sum, mut worst_shift, mut worst_shift_t) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
@@ -314,6 +357,7 @@ fn main() -> Result<(), String> {
         let es: f64 = el.iter().sum();
         let e = ke + pe + es;
         let t_ms = k as f64 * f64::from(DT) * 1e3;
+        wall.see(&v0, &built.layout.boxes, &x.pos[0], t_ms);
         let de = e - (pk + pp + pel.iter().sum::<f64>());
         let ed = e + drive_energy(&r.0.vehicles[0]);
         if k == 1 {
@@ -422,19 +466,16 @@ fn main() -> Result<(), String> {
     if ledger {
         println!("self-contact pass (self + cshift): worst step {worst_self_net:+.3} J at {worst_self_net_t:.2} ms, positive steps sum {self_net_pos_sum:.3} J; worst position step (cshift) {worst_shift:+.3} J at {worst_shift_t:.2} ms");
     }
-    if !quiet {
-        for x in &rises {
-            println!("rise t {:7.2} ms  dKE {:+9.3}  dPE {:+9.3}  del {:+9.3}  sum {:+8.3}  metric {:+8.3}", x.t_ms, x.dke, x.dpe, x.del, x.dke + x.dpe + x.del, x.full);
-        }
-    }
+    rises.iter().filter(|_| !quiet).for_each(|x| println!("rise t {:7.2} ms  dKE {:+9.3}  dPE {:+9.3}  del {:+9.3}  sum {:+8.3}  metric {:+8.3}", x.t_ms, x.dke, x.dpe, x.del, x.dke + x.dpe + x.del, x.full));
     // the largest rises first; a position step that stored over 20 J ranks by what it stored
     let key = |x: &Rise| (x.dke + x.dpe + x.del).max(x.cshift).max(x.full);
     rises.sort_by(|a, b| key(b).total_cmp(&key(a)));
+    wall.print(&info);
     print_top(&rises, top, &v0, &built.layout.boxes, &info);
     if let Some(f) = flag("--json") {
         let worst = rises.first();
         let j = serde_json::json!({
-            "scenario": id, "run": run,
+            "scenario": id, "run": run, "wall_deep_m": wall.deep, "wall_deep_ms": wall.deep_t, "wall_node_steps": wall.steps,
             "metric_4ms_j": m_4ms, "metric_step_j": m_step,
             "sync_4ms_j": s4gain, "sync_step_j": sgain, "sync_worst_step_j": sworst, "sync_worst_ms": sworst_t, "sync_rises_sum_j": ssum,
             "drive_4ms_j": d4gain, "drive_step_j": dgain, "drive_worst_step_j": dworst, "drive_worst_ms": dworst_t, "drive_rises_sum_j": dsum,

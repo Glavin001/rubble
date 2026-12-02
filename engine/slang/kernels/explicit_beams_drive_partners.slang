@@ -317,25 +317,66 @@ void drvRays(DrvCtx c, uint k)
     DSet(wr + DRV_SCRATCH + 1u, hit);
 }
 
-// The anti-roll bars, in order, on the wheels' scratch loads.
+// The anti-roll bars, in order, on the wheels' scratch lengths and loads: a bar acts
+// while both its wheels are on the ground. With FLAG_SERIES_BAR (explicit_bar.rs series)
+// it acts whether or not they touch: a wheel off the ground hangs where its spring and
+// the bar balance, and of two on the ground one whose ground is below where it would
+// hang lifts. Strict, in the CPU's order; both on the ground is one arithmetic.
 void drvBars(DrvCtx c)
 {
+    bool series = (gStatic[c.v * 4u + 3u].x & FLAG_SERIES_BAR) != 0u;
     for (uint i = 0u, iStop = EB_END(296, i, c.arCount, 1u); i < iStop; i++)
     {
         uint4 ar = gMisc[c.vr + 12u + i];
-        uint l = ar.x, r = ar.y;
-        uint sl = drvWheel(c, l) + DRV_SCRATCH;
-        uint sr = drvWheel(c, r) + DRV_SCRATCH;
-        if (DF(sl + 1u).w >= 0.0 && DF(sr + 1u).w >= 0.0)
+        uint sl = drvWheel(c, ar.x) + DRV_SCRATCH;
+        uint sr = drvWheel(c, ar.y) + DRV_SCRATCH;
+        bool onL = DF(sl + 1u).w >= 0.0;
+        bool onR = DF(sr + 1u).w >= 0.0;
+        if (!series && !(onL && onR)) continue;
+        float4 a = DF(sl);
+        float4 b = DF(sr);
+        float kar = asfloat(ar.z);
+        float2 len = float2(a.x, b.x);
+        float2 load = float2(0.0, 0.0);
+        if (series)
         {
-            float4 a = DF(sl);
-            float4 b = DF(sr);
-            float kar = asfloat(ar.z);
-            float diff = nf(a.x - b.x);
-            DSet(sl, float4(a.x, max(nf(a.y - smul(kar, diff)), 0.0), a.zw));
-            b = DF(sr);
-            DSet(sr, float4(b.x, max(nf(b.y + smul(kar, diff)), 0.0), b.zw));
+            float4 wl = DF(sl - DRV_SCRATCH + 2u); // .y full droop, .w the spring's rate
+            float4 wr = DF(sr - DRV_SCRATCH + 2u);
+            // where each would hang with the other at its length
+            float fl = sdiv(nf(smul(wl.w, wl.y) + smul(kar, b.x)), nf(wl.w + kar));
+            float fr = sdiv(nf(smul(wr.w, wr.y) + smul(kar, a.x)), nf(wr.w + kar));
+            float ol = nf(a.x - fl);
+            float orr = nf(b.x - fr);
+            if (onL && onR && (ol > 0.0 || orr > 0.0))
+            {
+                onL = !(ol > orr);
+                onR = !onL;
+            }
+            if (onL && !onR)
+            {
+                len.y = fr;
+                load.x = max(nf(a.y - smul(kar, nf(a.x - fr))), 0.0);
+            }
+            if (onR && !onL)
+            {
+                len.x = fl;
+                load.y = max(nf(b.y + smul(kar, nf(fl - b.x))), 0.0);
+            }
+            if (!onL && !onR)
+            {
+                float ql = sdiv(kar, wl.w);
+                float qr = sdiv(kar, wr.w);
+                float d = sdiv(nf(wl.y - wr.y), nf(nf(1.0 + ql) + qr));
+                len = float2(nf(wl.y - smul(ql, d)), nf(wr.y + smul(qr, d)));
+            }
         }
+        if (onL && onR)
+        {
+            float diff = nf(a.x - b.x);
+            load = float2(max(nf(a.y - smul(kar, diff)), 0.0), max(nf(b.y + smul(kar, diff)), 0.0));
+        }
+        DSet(sl, float4(len.x, load.x, a.zw));
+        DSet(sr, float4(len.y, load.y, b.zw));
     }
 }
 

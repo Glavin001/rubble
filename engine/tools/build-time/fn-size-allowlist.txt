@@ -90,7 +90,6 @@ crates/engine-softbody/src/crash_rigs.rs::mdb214_jbeam 226
 crates/engine-softbody/src/drive_ai.rs::derby_input 225
 crates/engine-softbody/src/explicit_beams.rs::from_desc_jbeam_with 228
 crates/engine-softbody/src/explicit_beams.rs::from_truck_yawed_tyres 408
-crates/engine-softbody/src/explicit_beams.rs::node_pass 226
 crates/engine-softbody/src/explicit_contact.rs::triangle_loop 202
 crates/engine-softbody/src/explicit_drive.rs::drive_pass 321
 crates/engine-softbody/src/explicit_jbeam_ext.rs::add_pressure_wheel 310
