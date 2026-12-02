@@ -185,16 +185,16 @@
     gateSel.value = qs.get('gate') === 'all' ? 'all' : 'quiet';
     gateSel.onchange = () => world.setRigidSwitch('gate', gateSel.value);
     if (gateSel.value === 'all') world.setRigidSwitch('gate', 'all');
-    // The car's frame schedule (?sched=engine|lab; default engine, the schedule the World
+    // The car's frame schedule (?sched=engine|lab|nosplit; default engine, the schedule the World
     // chose at load, ?wideList=0 included): lab = the vehicle lab's lossless switches (the
     // same results bit for bit). Engine puts back exactly what the World chose.
     const schedSel = document.getElementById('schedSel');
-    for (const [k, v] of [['engine', 'engine defaults'], ['lab', 'as the vehicle lab']]) schedSel.add(new Option(v, k));
-    schedSel.value = qs.get('sched') === 'lab' ? 'lab' : 'engine';
+    for (const [k, v] of [['engine', 'engine defaults'], ['lab', 'as the vehicle lab'], ['nosplit', 'engine defaults, self split off']]) schedSel.add(new Option(v, k));
+    schedSel.value = ['lab', 'nosplit'].includes(qs.get('sched')) ? qs.get('sched') : 'engine';
     const engineSched = world.setExplicitSchedule({});
     const applySched = () => {
       const lab = { selfSplit: true, groupSplit: true, wide: true, wideList: true, wideFused: true };
-      const r = engineSched && world.setExplicitSchedule(schedSel.value === 'lab' ? lab : engineSched);
+      const r = engineSched && world.setExplicitSchedule(schedSel.value === 'lab' ? lab : schedSel.value === 'nosplit' ? { ...engineSched, selfSplit: false } : engineSched);
       window.__carSchedule = { schedule: schedSel.value, ...(r ?? {}), surfaceContact: false };
     };
     schedSel.onchange = applySched;
