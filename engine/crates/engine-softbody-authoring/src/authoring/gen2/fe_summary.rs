@@ -134,7 +134,7 @@ fn body_parts(st: &Structure, shell: &Mesh) -> Vec<Part> {
     let mut out = Vec::new();
     for (i, m) in st.members.iter().enumerate() {
         if !m.on_shell && !m.mesh.v.is_empty() {
-            let p = sheet(&m.name, &m.mesh.v, &m.mesh.triangles(), m.gauge, m.grade, 0.0);
+            let p = sheet(&m.name, &m.mesh.v, &m.mesh.triangles(), m.gauge * tried(m.kind), m.grade, 0.0);
             out.push(Part { added: (rides[i] - p.mass).max(0.0), ..p });
         }
     }
@@ -165,7 +165,7 @@ fn body_parts(st: &Structure, shell: &Mesh) -> Vec<Part> {
     }
     for (i, m) in skin {
         if let Some(t) = of.get(&i) {
-            let p = sheet(&m.name, &shell.v, t, m.gauge, m.grade, 0.0);
+            let p = sheet(&m.name, &shell.v, t, m.gauge * tried(m.kind), m.grade, 0.0);
             out.push(Part { added: (rides[i] - p.mass).max(0.0), ..p });
         }
     }
@@ -210,6 +210,39 @@ fn tube(a: DVec3, b: DVec3, d: f64) -> (Vec<DVec3>, Vec<[u32; 3]>) {
     (v, t)
 }
 
+/// The front rails' roots (§30.5): where a design's rail ends at the toe board and its floor
+/// longitudinal begins behind it, the rail's load crosses the dash plane through the toe
+/// board's sheet alone (the sedan: 59 kN at that station, the converted cars 1,400 to
+/// 1,600), and the nose folds at its root before it crushes. A real rail runs on under the
+/// toe board into the floor member (the rail's extension, its gauge) and out to the sill (the
+/// torque box, the sill's gauge). Added by rule from the three members' ends, each side;
+/// `GEN_FE_ROOTS=0` leaves them out (to measure the rule, never a car's tuning).
+fn rail_roots(parts: &[Part]) -> Vec<Part> {
+    if std::env::var("GEN_FE_ROOTS").is_ok_and(|v| v == "0") {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    // the middle of a member's end: its vertices within 60 mm of its foremost (or rearmost) z
+    let end = |p: &Part, front: bool| {
+        let z = p.v.iter().map(|v| if front { v.z } else { -v.z }).fold(f64::MIN, f64::max);
+        let e: Vec<DVec3> = p.v.iter().filter(|v| (if front { v.z } else { -v.z }) > z - 0.06).copied().collect();
+        e.iter().sum::<DVec3>() / e.len() as f64
+    };
+    for s in ["l", "r"] {
+        let find = |n: &str| parts.iter().find(|p| p.name == format!("{n}_{s}"));
+        let (Some(rail), Some(floor), Some(sill)) = (find("front_rail"), find("floor_longitudinal"), find("sill")) else { continue };
+        let (a, b, c) = (end(rail, false), end(floor, true), end(sill, true));
+        if a.z <= b.z {
+            continue; // the rail already reaches its floor member
+        }
+        let (v, t) = tube(a + DVec3::Z * 0.12, b - DVec3::Z * 0.15, 0.09);
+        out.push(sheet(&format!("rail_extension_{s}"), &v, &t, rail.thickness.unwrap_or(1.8e-3), Grade::Hsla, 0.0));
+        let (v, t) = tube(a, c - DVec3::Z * 0.06, 0.09);
+        out.push(sheet(&format!("torque_box_{s}"), &v, &t, sill.thickness.unwrap_or(1.4e-3), Grade::Hsla, 0.0));
+    }
+    out
+}
+
 /// A side door's intrusion beam (§30.2 rule 4): from the door's hinge edge to its latch edge
 /// at 0.4 of its height, inside its inner panel.
 fn door_beam(name: &str, door: &Mesh) -> Part {
@@ -218,6 +251,12 @@ fn door_beam(name: &str, door: &Mesh) -> Part {
     let y = lo.y + 0.4 * (hi.y - lo.y);
     let (v, t) = tube(DVec3::new(x, y + 0.05, hi.z - 0.04), DVec3::new(x, y - 0.05, lo.z + 0.04), DOOR_BEAM.0);
     sheet(&format!("{name}_beam"), &v, &t, DOOR_BEAM.1, Grade::Boron, 0.0)
+}
+
+/// `GEN_FE_GAUGE=upper_rail=2,front_rail=0.8`: a member kind's gauge times a factor, to
+/// measure what a rule would do before it is written into the design (never a car's tuning).
+fn tried(kind: &str) -> f64 {
+    std::env::var("GEN_FE_GAUGE").ok().and_then(|v| v.split(',').filter_map(|kv| kv.split_once('=')).find(|(k, _)| *k == kind).and_then(|(_, f)| f.parse().ok())).unwrap_or(1.0)
 }
 
 /// A mechanical part: a sheet when it is a steel member (bumper beam, subframe: its gauge
@@ -231,7 +270,9 @@ fn mech_part(p: &MechPart, extra: &[&Mesh]) -> Option<Part> {
         t.extend(m.triangles().iter().map(|t| t.map(|i| i + o)));
     }
     let mass = p.mass();
-    if t.is_empty() || mass <= 0.0 {
+    // `GEN_FE_SKIP=exhaust,...`: left out, to measure what a part does (never a car's tuning).
+    let skipped = std::env::var("GEN_FE_SKIP").is_ok_and(|v| v.split(',').any(|n| n == p.name));
+    if t.is_empty() || mass <= 0.0 || skipped {
         return None;
     }
     let (v, t) = compact(&v, &t);
@@ -267,6 +308,8 @@ pub fn write(name: &str, params: &str, dir: &std::path::Path) -> Result<Vec<Stri
     let ph = &spec.physics;
     let mut notes = Vec::new();
     let mut parts = body_parts(st, b.parts.get("body_shell").ok_or("no body_shell part")?);
+    let roots = rail_roots(&parts);
+    parts.extend(roots);
     let body_count = parts.len();
     let mech_names: Vec<&str> = spec.mechanical.iter().flat_map(|p| std::iter::once(p.name.as_str()).chain(p.meshes.iter().map(String::as_str))).collect();
     for (pn, mesh) in &b.parts.0 {
@@ -320,7 +363,12 @@ pub fn write(name: &str, params: &str, dir: &std::path::Path) -> Result<Vec<Stri
     for p in &mut parts {
         p.t = refine(&mut p.v, std::mem::take(&mut p.t));
     }
-    let joins = joins(&parts, body_count, &b.markers, &spec.mechanical, st);
+    let (joins, bushes) = joins(&parts, body_count, &b.markers, &spec.mechanical, st);
+    parts.extend(bushes.iter().enumerate().map(|(k, p)| {
+        let mut b = bush(k, *p);
+        b.t = refine(&mut b.v, std::mem::take(&mut b.t));
+        b
+    }));
     let files = files(name, &parts, &joins, &spec)?;
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     for (f, bytes) in files {
@@ -339,7 +387,7 @@ pub fn write(name: &str, params: &str, dir: &std::path::Path) -> Result<Vec<Stri
 /// Welds of the body-in-white (every member to the first), a closure's hinges and latch and
 /// a bolted part's bolts at the design's markers, a mechanical part's mounts at the nodes
 /// they reach.
-fn joins(parts: &[Part], body_count: usize, markers: &[engine_vehiclegen::export::Marker], mech: &[MechPart], st: &Structure) -> Vec<Value> {
+fn joins(parts: &[Part], body_count: usize, markers: &[engine_vehiclegen::export::Marker], mech: &[MechPart], st: &Structure) -> (Vec<Value>, Vec<DVec3>) {
     let id = |n: &str| parts.iter().position(|p| p.name == n).map(|i| i as i64 + 1);
     let pt = |p: DVec3| json!([p.x, p.y, p.z]);
     let mut out: Vec<Value> = (1..body_count).map(|i| json!({ "a": 1, "b": i as i64 + 1, "kind": "spotweld", "count": 20 })).collect();
@@ -378,6 +426,37 @@ fn joins(parts: &[Part], body_count: usize, markers: &[engine_vehiclegen::export
             by.entry((i, kind)).or_default().push(pt(m.pos));
         }
     }
+    // A bumper cover is held where it wraps, not only on its beam: a clip at each end at the
+    // wheel arch and one a side on its top edge, with its four bolts eight fastenings (the
+    // converted cars' covers: seven to eight). The top clip stands where it is farthest from
+    // the bolts (under a lamp on a tall front cover, beside the plate on a low rear one): two
+    // fastenings a hand apart are one.
+    for (i, p) in parts.iter().enumerate().filter(|(_, p)| p.name == "bumper_front" || p.name == "bumper_rear") {
+        let bolts: Vec<DVec3> = markers.iter().filter(|m| m.name.starts_with(&format!("bolt_{}_", p.name))).map(|m| m.pos).collect();
+        let clear = |v: &DVec3| bolts.iter().map(|b| b.distance(*v)).fold(f64::MAX, f64::min);
+        let half = p.v.iter().fold(0.0f64, |m, v| m.max(v.x.abs()));
+        for sg in [-1.0, 1.0] {
+            let end = p.v.iter().filter(|v| sg * v.x > 0.95 * half).min_by(|a, b| (a.z.abs() - 0.5 * a.y).total_cmp(&(b.z.abs() - 0.5 * b.y))).copied();
+            let top = [0.6, 0.15].iter().filter_map(|f| p.v.iter().filter(|v| (sg * v.x - f * half).abs() < 0.08).max_by(|a, b| a.y.total_cmp(&b.y)).copied()).max_by(|a, b| clear(a).total_cmp(&clear(b)));
+            for v in [end, top].into_iter().flatten() {
+                by.entry((i as i64 + 1, "rigid_body")).or_default().push(pt(v));
+            }
+        }
+    }
+    // A lamp and the grille sit in the bumper cover's openings and go with it; a tail lamp and
+    // a wiper are the body's (the converted cars' lamps: carried by the front cover, by the
+    // body at the rear). Unjoined, each is mass on the nearest node and its drawing does not
+    // move with what holds it.
+    for (i, p) in parts.iter().enumerate() {
+        let host = match p.name.as_str() {
+            n if n.starts_with("headlight_") || n == "grille" => id("bumper_front"),
+            n if n.starts_with("taillight_") || n.starts_with("wiper_") => Some(1),
+            _ => continue,
+        };
+        if let Some(a) = host {
+            out.push(json!({ "a": a, "b": i as i64 + 1, "kind": "tied_contact", "count": 4 }));
+        }
+    }
     let mut keys: Vec<_> = by.keys().copied().collect();
     keys.sort();
     for k in keys {
@@ -388,6 +467,7 @@ fn joins(parts: &[Part], body_count: usize, markers: &[engine_vehiclegen::export
         out.push(j);
     }
     // mounts: to a shell node (the body) or to another part's node
+    let mut bushes: Vec<DVec3> = Vec::new();
     let mut owner: HashMap<&str, (i64, DVec3)> = st.nodes.iter().map(|n| (n.name.as_str(), (1, n.pos))).collect();
     for p in mech {
         if let Some(i) = id(&p.name) {
@@ -397,6 +477,7 @@ fn joins(parts: &[Part], body_count: usize, markers: &[engine_vehiclegen::export
     for p in mech {
         let Some(a) = id(&p.name) else { continue };
         let mut to: HashMap<i64, Vec<Value>> = HashMap::new();
+        let mut at: HashMap<i64, Vec<DVec3>> = HashMap::new();
         for m in &p.mounts {
             for n in &m.to {
                 if let Some(&(b, pos)) = owner.get(n.as_str()) {
@@ -408,6 +489,7 @@ fn joins(parts: &[Part], body_count: usize, markers: &[engine_vehiclegen::export
                     let unit = [p.name.as_str(), parts[b as usize - 1].name.as_str()].iter().all(|n| *n == "engine" || *n == "transmission");
                     if b != a && (!blocks || unit) {
                         to.entry(b).or_default().push(pt(pos));
+                        at.entry(b).or_default().push(pos);
                     }
                 }
             }
@@ -415,10 +497,43 @@ fn joins(parts: &[Part], body_count: usize, markers: &[engine_vehiclegen::export
         let mut bs: Vec<_> = to.keys().copied().collect();
         bs.sort();
         for b in bs {
-            out.push(json!({ "a": a, "b": b, "kind": "extra_nodes", "count": to[&b].len(), "points_m": to[&b] }));
+            // A block on a steel member sits on rubber mounts (an engine on its subframe). The
+            // finite-element decks write each mount as its own small parts (bracket, rubber),
+            // so block and member are never joined directly; joined directly, the reduction
+            // takes them for one rigid unit, and the engine, its gearbox, the subframe and the
+            // rack become one block the length of the nose. Each mount: a rubber bush of its
+            // own, fastened to the block and to the member.
+            let sprung = parts[a as usize - 1].kind == "solid" && b != 1 && parts[b as usize - 1].kind == "shell";
+            // A gearbox behind its engine (a longitudinal drive line) reaches through the dash
+            // plane into the tunnel. One rigid block with the engine, the pair is a box as wide
+            // as the engine and as long as both, standing through the firewall, which cannot
+            // move back in a crash; a gearbox beside its engine (transverse) is one compact
+            // block with it, as the converted cars' are. In line: two blocks, bolted through
+            // the bell housing, written like a mount.
+            let zr = |i: i64| parts[i as usize - 1].v.iter().fold((f64::MAX, f64::MIN), |(lo, hi), v| (lo.min(v.z), hi.max(v.z)));
+            let ((alo, ahi), (blo, bhi)) = (zr(a), zr(b));
+            let in_line = parts[a as usize - 1].kind == "solid" && parts[b as usize - 1].kind == "solid" && (0.5 * (alo + ahi) < blo || 0.5 * (alo + ahi) > bhi);
+            if sprung || in_line {
+                for (p, pos) in to[&b].iter().zip(&at[&b]) {
+                    let bush = (parts.len() + bushes.len()) as i64 + 1;
+                    bushes.push(*pos);
+                    out.push(json!({ "a": a, "b": bush, "kind": "extra_nodes", "count": 1, "points_m": [p] }));
+                    out.push(json!({ "a": bush, "b": b, "kind": "extra_nodes", "count": 1, "points_m": [p] }));
+                }
+            } else {
+                out.push(json!({ "a": a, "b": b, "kind": "extra_nodes", "count": to[&b].len(), "points_m": to[&b] }));
+            }
         }
     }
-    out
+    (out, bushes)
+}
+
+/// A mount's rubber bush at `p`: a 40 mm block of 0.3 kg.
+fn bush(k: usize, p: DVec3) -> Part {
+    let h = 0.02;
+    let v: Vec<DVec3> = (0..8).map(|i| p + DVec3::new(if i & 1 == 0 { -h } else { h }, if i & 2 == 0 { -h } else { h }, if i & 4 == 0 { -h } else { h })).collect();
+    let t = vec![[0, 2, 1], [1, 2, 3], [4, 5, 6], [5, 7, 6], [0, 1, 4], [1, 5, 4], [2, 6, 3], [3, 6, 7], [0, 4, 2], [2, 4, 6], [1, 3, 5], [3, 7, 5]];
+    Part { name: format!("mount_bush_{k}"), kind: "solid", material: json!({ "model": "ELASTIC", "density": 1100.0, "e_pa": 1.0e7 }), thickness: None, mass: 0.3, added: 0.0, v, t }
 }
 
 /// The three files' bytes: each node's mass its part's, shared by the area of its triangles.

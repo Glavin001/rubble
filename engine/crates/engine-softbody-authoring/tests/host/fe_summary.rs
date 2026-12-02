@@ -43,11 +43,29 @@ fn a_generated_sedan_is_a_valid_model_and_reduces_to_a_car() {
         assert!(groups.contains(&g), "no group {g} in {groups:?}");
     }
     assert_eq!(r.car.wheels.len(), 4);
-    // the engine group is the block, its transmission and the light parts the reduction
-    // rides on it (215 kg of block and transmission; all the mechanical parts are 515 kg)
+    // the engine group is the block and the light parts the reduction rides on it (170 kg of
+    // block; the gearbox behind it is a lump of its own: one rigid box with the engine, the
+    // pair would stand through the firewall)
     let engine: f64 = r.car.nodes.iter().filter(|n| n.part == "engine").map(|n| n.mass).sum();
-    assert!((215.0..290.0).contains(&engine), "the engine group is {engine} kg");
+    assert!((165.0..230.0).contains(&engine), "the engine group is {engine} kg");
+    assert!(groups.contains(&"lump_transmission"), "no gearbox lump in {groups:?}");
     let nose = r.car.nodes.iter().filter(|n| n.part == "body" || n.part.starts_with("bumper")).map(|n| n.pos[2]).fold(f64::MIN, f64::max);
     let block = r.car.nodes.iter().filter(|n| n.part == "engine").map(|n| n.pos[2]).fold(f64::MIN, f64::max);
     assert!(block < nose - 0.3, "the engine's front at {block} m, the nose at {nose} m");
+    // the engine sits on its subframe by rubber mounts, so the subframe is a lump of its own
+    // (joined directly they are one rigid block the length of the nose)
+    assert!(groups.iter().any(|g| g.starts_with("lump_subframe")), "no subframe lump in {groups:?}");
+    // a lamp is fastened to what holds it (the converted cars': the front cover, the body)
+    let name = |id: i64| s.model.parts.iter().find(|p| p.id == id).map_or("", |p| p.name.as_str());
+    for (lamp, host) in [("headlight_L_lens", "bumper_front"), ("grille", "bumper_front"), ("taillight_L_lens", name(1))] {
+        assert!(s.model.joins.iter().any(|j| j.kind == "tied_contact" && name(j.b) == lamp && name(j.a) == host), "{lamp} is not joined to {host}");
+    }
+    // a bumper cover: its four bolts and four clips where it wraps
+    let cover = part("bumper_front").id;
+    let held: usize = s.model.joins.iter().filter(|j| j.kind == "rigid_body" && j.b == cover).map(|j| j.count as usize).sum();
+    assert_eq!(held, 8, "the front cover's fastenings");
+    // a front rail runs on under the toe board into the floor member and out to the sill
+    for n in ["rail_extension_l", "torque_box_r"] {
+        assert!(part(n).is_metal_shell(), "{n}");
+    }
 }
