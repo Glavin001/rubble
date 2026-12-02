@@ -656,7 +656,9 @@ void tryContact(TriGeo t, uint h, float3 origin, float r, uint beamOff, uint gro
     uint4 ex = gP.triExcl != 0u ? gStatic[gP.triExcl + (t.mi - gP.vehicles)] : uint4(0u, 0u, 0u, 0u);
     // JBeam mode: a node skips the triangles of its own self-collision group.
     if (tg != 0u && uint(hg) == tg) return;
-    // Spawn exclusions (spec §10.1): the nodes that started inside its range.
+    // Spawn exclusions (spec §10.1): the nodes that started inside its range. (Entered only
+    // with any: once a test otherwise, for a loop whose first pass ends at once.)
+    if (ex.y != 0u)
     for (uint k = 0u; k < TRI_EXCL_CAP; k++)
     {
         if (k >= ex.y) break;
