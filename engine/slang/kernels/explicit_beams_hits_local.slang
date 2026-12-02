@@ -568,13 +568,14 @@ void explicit_beams_wide_hits(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThread
         if (on != 0u) sync();
         // (PERF_TYRE_AHEAD: their first part ran on the list dispatch's coupling and
         // wheels workgroup; the rest here.)
-        if (tyreEarly)
+        // (One call site of driveTyresPost here: with PERF_TYRE_EARLY, for a lane whose
+        // wheel did not load.)
+        if (tyreEarly && tyreIn.ok)
         {
-            if (tyreIn.ok) drvTyreFinish(tyreIn);
-            else driveTyresPost(v, 255u - lane, vehicleStep(v) + 1u);
+            drvTyreFinish(tyreIn);
             return ebLoopCapFlush();
         }
-        if ((gP.perfFlags & (PERF_TYRE_AHEAD | PERF_AHEAD_APART)) == (PERF_TYRE_AHEAD | PERF_AHEAD_APART))
+        if (tyreEarly || (gP.perfFlags & (PERF_TYRE_AHEAD | PERF_AHEAD_APART)) == (PERF_TYRE_AHEAD | PERF_AHEAD_APART))
         {
             driveTyresPost(v, 255u - lane, vehicleStep(v) + 1u);
             return ebLoopCapFlush();

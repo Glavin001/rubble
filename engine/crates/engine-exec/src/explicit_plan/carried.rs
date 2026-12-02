@@ -12,7 +12,7 @@
 //! |---|---|---|
 //! | 0..13 | `EB_A2` second ablation mask (`set_ablation2`; measurement builds) | |
 //! | 14 | [`PERF2_WIDE_HITS_NONE`] | second word, bit 4 |
-//! | 15 | [`PERF2_WIDE_RAYS_EARLY`] | second word, bit 5 |
+//! | 15 | [`PERF2_WIDE_RAYS_BESIDE`] | second word, bit 5 |
 //! | 16 | [`PERF2_WIDE_HUB_SUMS`] | second word, bit 6 |
 //! | 17..21 | free | |
 //! | 22 | [`PERF2_FLEET_KEEP_PILE`] | second word, bit 1 |
@@ -57,18 +57,18 @@ pub const PERF2_FLEET_KEEP_PILE: u32 = 2;
 /// word read by each of them in place of the workgroup copy lane 0 made. The same calls on the same words,
 /// so the same results bit for bit. engine/docs/measurements/wide-floor.md §1.
 pub const PERF2_WIDE_HITS_NONE: u32 = 16;
-/// The callers' second word, bit 5; bit 15 of the word after the beam order. In the wide passes with the
-/// wheels' own workgroup ([`super::PERF_WIDE_FUSED`], [`super::PERF_AHEAD_APART`],
-/// [`super::PERF_WHEELS_APART`]), the next step's wheel rays run on a workgroup a vehicle added to the beams
-/// dispatch ([`super::FramePlanner::wide_plan`]) instead of on the list dispatch's wheels workgroup, which
-/// computes the context again and runs the bars and the tyres' first part: that workgroup's chain is the
-/// list dispatch's longest. Wheels that see bodies keep their rays where they were. The rays read nothing
-/// the beams dispatch writes, so the same calls on the same values: the same results bit for bit.
+/// The callers' second word, bit 5; bit 15 of the word after the beam order. In the wide passes' wheels
+/// workgroup on the list dispatch ([`super::PERF_WIDE_FUSED`], [`super::PERF_AHEAD_APART`],
+/// [`super::PERF_WHEELS_APART`]; that workgroup's chain is the list dispatch's longest), the next step's
+/// rays run on idle low lanes (wheel w on lane w) beside the full context on the wheel lanes: those lanes
+/// compute only the context's first part the rays read (the frame: `drvFrame`, which `drvCtx` starts
+/// with), and the wheel lanes go on to the bars after the barrier as before. Wheels that see bodies keep
+/// their rays on the wheel lanes. The same calls on the same values: the same results bit for bit.
 /// engine/docs/measurements/wide-floor.md §2.
-pub const PERF2_WIDE_RAYS_EARLY: u32 = 32;
+pub const PERF2_WIDE_RAYS_BESIDE: u32 = 32;
 /// The callers' second word, bit 6; bit 16 of the word after the beam order. With the wheels' own workgroup
 /// on the list dispatch and the tyres split at their hubs' forces ([`super::PERF_TYRE_AHEAD`], not
-/// [`super::PERF_TYRE_EARLY`]), that workgroup sums the next step's hub nodes' beam forces on its idle low
+/// [`super::PERF_TYRE_EARLY`]), that workgroup sums the next step's hub nodes' beam forces on idle
 /// lanes into the wheels' tyre records 8..9 ([`super::drive::TYRE_PRE_RECS`]) when the vehicle has no
 /// pending beam (the hits kernel then changes no beam), and the hits kernel's tyres (`drvTyrePost`) add
 /// the contact accumulators to them instead of summing there, on the hits dispatch's longest chain. The
@@ -83,7 +83,7 @@ const PERF2_CARRIED: [(u32, u32); 5] = [
     (PERF2_FLEET_HOIST, 1 << 26),
     (PERF2_FLEET_KEEP_PILE, 1 << 22),
     (PERF2_WIDE_HITS_NONE, 1 << 14),
-    (PERF2_WIDE_RAYS_EARLY, 1 << 15),
+    (PERF2_WIDE_RAYS_BESIDE, 1 << 15),
     (PERF2_WIDE_HUB_SUMS, 1 << 16),
 ];
 
@@ -124,7 +124,7 @@ pub const CARRIED_FLAGS: u32 = PERF_FLEET_WALK_BOX | PERF_OFFSETS_BY_TRI;
 #[doc(hidden)]
 pub const CARRIED_WORD: u32 = carried_in(CARRIED_FLAGS);
 /// Every bit of the callers' second word.
-pub const PERF2_ALL: u32 = PERF2_FLEET_HOIST | PERF2_FLEET_KEEP_PILE | PERF2_WIDE_HITS_NONE | PERF2_WIDE_RAYS_EARLY
+pub const PERF2_ALL: u32 = PERF2_FLEET_HOIST | PERF2_FLEET_KEEP_PILE | PERF2_WIDE_HITS_NONE | PERF2_WIDE_RAYS_BESIDE
     | PERF2_WIDE_HUB_SUMS;
 /// The word after the beam order's bits of the callers' second word.
 pub const CARRIED2_WORD: u32 = carried2_in(PERF2_ALL);

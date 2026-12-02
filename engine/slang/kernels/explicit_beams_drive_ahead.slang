@@ -164,10 +164,10 @@ void drvTyrePre(DrvCtx c, uint k, bool apart)
 // step's beams dispatch unless a pending beam is resolved in the hits kernel
 // (resolvePending, before its first barrier). So with no pending beam (the vehicle's count,
 // which only the beam phase adds to, zero), the list dispatch's wheels workgroup sums them
-// on its low lanes (wheel w on lane w, beside the context on the wheel lanes) into the
-// wheel's records 8..9, and drvTyrePost adds the accumulators to them
-// (drvHubForceAhead): drvForceFrom's arithmetic, as drvTyreFinish has it, on the same
-// bits. A step with a pending beam stores nothing (record 8's .w 0): drvForceNow as before.
+// on idle lanes (wheel w on lane 64 + w, beside the context on the wheel lanes) into the
+// wheel's records 8..9, and drvTyrePost adds the accumulators to them: drvForceFrom's
+// arithmetic, as drvTyreFinish has it, on the same bits. A step with a pending beam stores
+// nothing (record 8's .w 0): drvTyrePost sums them itself, as before.
 static const uint HUB_SUMS_AHEAD_PAD = 65536u;
 void driveHubSumsAhead(uint v, uint w, uint step)
 {
@@ -182,21 +182,14 @@ void driveHubSumsAhead(uint v, uint w, uint step)
     uint nodeOff = gStatic[v * 4u].x;
     uint beamOff = gStatic[v * 4u].z;
     uint4 r2 = gStatic[v * 4u + 2u];
-    uint g1 = nodeOff + w0.x;
-    float3 b1 = beamSum(gNodes[g1 * 3u + 2u].xyz, gStatic[gP.nodeInfoBase + g1], beamOff, r2.z, r2.w, (step + 1u) & 1u, false);
-    DSet(p + 8u, float4(b1, 1.0));
-    if (w0.x == w0.y) return;
-    uint g2 = nodeOff + w0.y;
-    float3 b2 = beamSum(gNodes[g2 * 3u + 2u].xyz, gStatic[gP.nodeInfoBase + g2], beamOff, r2.z, r2.w, (step + 1u) & 1u, false);
-    DSet(p + 9u, float4(b2, 0.0));
+    for (uint hb = 0u, hbStop = EB_END(1208, hb, w0.x != w0.y ? 2u : 1u, 1u); hb < hbStop; hb++)
+    {
+        uint g = nodeOff + (hb == 0u ? w0.x : w0.y);
+        float3 bs = beamSum(gNodes[g * 3u + 2u].xyz, gStatic[gP.nodeInfoBase + g], beamOff, r2.z, r2.w, (step + 1u) & 1u, false);
+        DSet(p + 8u + hb, float4(bs, hb == 0u ? 1.0 : 0.0));
+    }
 }
 float3 drvForceFrom(float3 f, uint gi);
-float3 drvHubForceAhead(uint p, float4 hs1, uint nodeOff, uint4 w0)
-{
-    float3 f = drvForceFrom(hs1.xyz, nodeOff + w0.x);
-    if (w0.x != w0.y) f = sadd3(f, drvForceFrom(DF(p + 9u).xyz, nodeOff + w0.y));
-    return f;
-}
 void drvTyrePost(uint v, uint vr, uint k, uint step)
 {
     float h = STEP;
@@ -238,15 +231,21 @@ void drvTyrePost(uint v, uint vr, uint k, uint step)
         float ws = p5.z;
         uint beamOff = gStatic[v * 4u].z;
         uint4 r2 = gStatic[v * 4u + 2u];
-        uint g1 = nodeOff + w0.x;
-        float3 fpre;
+        // The hubs' forces: drvForceNow's `beam sum + accForce` (drvForceFrom), the second
+        // hub's added; the beam sums from records 8..9 when the list dispatch stored them
+        // (PERF2_WIDE_HUB_SUMS: record 8's .w set). One call site of each.
         float4 hs1 = DF(p + 8u);
-        if (hs1.w != 0.0)
-            fpre = drvHubForceAhead(p, hs1, nodeOff, w0);
-        else
+        float3 fpre = float3(0.0, 0.0, 0.0);
+        for (uint hb = 0u, hbStop = EB_END(1207, hb, w0.x != w0.y ? 2u : 1u, 1u); hb < hbStop; hb++)
         {
-            fpre = drvForceNow(g1, beamOff, r2.z, r2.w, step);
-            if (w0.x != w0.y) fpre = sadd3(fpre, drvForceNow(nodeOff + w0.y, beamOff, r2.z, r2.w, step));
+            uint g = nodeOff + (hb == 0u ? w0.x : w0.y);
+            float3 bs;
+            if (hs1.w != 0.0)
+                bs = DF(p + 8u + hb).xyz;
+            else
+                bs = beamSum(gNodes[g * 3u + 2u].xyz, gStatic[gP.nodeInfoBase + g], beamOff, r2.z, r2.w, (step + 1u) & 1u, false);
+            float3 f = drvForceFrom(bs, g);
+            fpre = hb == 0u ? f : sadd3(fpre, f);
         }
         float ft = sdot(fpre, t);
         float fs = sdot(fpre, sd);
@@ -738,23 +737,22 @@ void driveStepMembers(uint off, uint k, uint lane, uint s, uint on)
     sync();
 }
 
-// --- The next step's rays on the wide beams dispatch (perf2 bit 5,
-// explicit_plan::PERF2_WIDE_RAYS_EARLY; bit 15 of the word after the beam order) ---
-// With the wheels' own workgroup (PERF_WIDE_FUSED, PERF_AHEAD_APART, PERF_WHEELS_APART),
-// step s + 1's rays read the nodes' positions and velocities after step s's node phase,
-// the static shapes and the drive's records, none of which step s's beams dispatch
-// writes (it writes the beams, the triangles' geometry and the grab's force word). So a
-// workgroup per vehicle past the beams' own runs them there (wideRaysEarly,
-// explicit_beams_wide.slang) for wheels that do not see bodies (those rays read no
-// workgroup memory), and the list dispatch's wheels workgroup (wideWheelsLate,
-// explicit_beams_selfsplit_frame.slang) computes the context again and goes on with
-// the bars and the tyres' first part. The same calls on the same values.
-static const uint WIDE_RAYS_EARLY_PAD = 32768u;
-bool wideRaysEarlyOn()
+// --- The next step's rays beside the context (perf2 bit 5,
+// explicit_plan::PERF2_WIDE_RAYS_BESIDE; bit 15 of the word after the beam order) ---
+// In the list dispatch's wheels workgroup (wideWheelsApart: PERF_WIDE_FUSED,
+// PERF_AHEAD_APART, PERF_WHEELS_APART) each wheel lane computes the full context and
+// then its rays, one after the other. A wheel's rays read of the context only its first
+// part (drvCtx's frameOnly: the records, the frame, record 5). So wheel w's rays run on lane w (a
+// rays lane, idle otherwise) on a context of the frame alone, beside the full context on
+// the wheel lane, which then has nothing to do before the barrier; the bars and the tyres'
+// first part stay on the wheel lanes. Wheels that see bodies (record 5's bit 8) keep their
+// rays on the wheel lanes. The same calls on the same values: the same bits.
+static const uint WIDE_RAYS_BESIDE_PAD = 32768u;
+bool wideRaysBesideOn()
 {
     uint need = PERF_WIDE_FUSED | PERF_AHEAD_APART | PERF_WHEELS_APART;
-    return (gP.beamOrderPad0 & WIDE_RAYS_EARLY_PAD) != 0u && (gP.perfFlags & need) == need;
+    return (gP.beamOrderPad0 & WIDE_RAYS_BESIDE_PAD) != 0u && (gP.perfFlags & need) == need;
 }
-// Whether the early rays took a vehicle's wheels (c: drvCtx's context; wheels that see
-// bodies keep their rays on the list dispatch).
-bool wideRaysEarlyTook(DrvCtx c) { return (c.c5y & 8u) == 0u; }
+// Whether a lane runs its wheels' rays: every wheel lane without beside; with it the rays
+// lanes for wheels that do not see bodies, the wheel lanes for those that do.
+bool wideRaysHere(DrvCtx c, bool beside, bool rayLane) { return !beside || rayLane == ((c.c5y & 8u) == 0u); }

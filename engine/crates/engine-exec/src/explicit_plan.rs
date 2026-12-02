@@ -40,7 +40,7 @@ pub use keep_pile::{fleet_pile_words, hoist_acc_words, pad_hoist_acc};
 mod contact_error;
 mod carried;
 pub use carried::{carried2_in, carried2_out, carried_in, carried_out, CARRIED2_WORD, CARRIED_FLAGS, CARRIED_WORD, PERF2_ALL, PERF2_FLEET_HOIST, PERF2_FLEET_KEEP_PILE, PERF2_WIDE_HITS_NONE,
-    PERF2_WIDE_HUB_SUMS, PERF2_WIDE_RAYS_EARLY, PERF_OFFSETS_BY_TRI};
+    PERF2_WIDE_HUB_SUMS, PERF2_WIDE_RAYS_BESIDE, PERF_OFFSETS_BY_TRI};
 pub use contact_error::contact_error;
 pub use edge::{PERF_FLEET_FAMILY, PERF_LEVELS_ONCE_OFFSETS};
 pub mod perf_bits;
@@ -3293,7 +3293,6 @@ impl FramePlanner {
         let [nodes, beams, tris, cands, slots] = self.total;
         let buckets = nv * WIDE_GRID_BUCKETS as u32;
         let centred = self.words[W_CENTRED_DV] != 0;
-        let rays_early = if self.perf_flags2() & PERF2_WIDE_RAYS_EARLY != 0 { nv } else { 0 };
         let mut plan = vec![(0, WIDE_BEGIN, groups(nv)), (0, WIDE_REBASE, groups(nodes))];
         for k in 0..steps {
             if self.wide_aux {
@@ -3304,9 +3303,7 @@ impl FramePlanner {
                 plan.push((k, WIDE_CENTRED_BEAMS, groups(beams)));
                 plan.push((k, WIDE_CENTRED_NODES, groups(nodes)));
             }
-            // (PERF2_WIDE_RAYS_EARLY: first a workgroup a vehicle, the next step's wheel
-            // rays; the beams' own follow.)
-            plan.push((k, WIDE_BEAMS_PASS, groups(beams + cands + tris) + rays_early));
+            plan.push((k, WIDE_BEAMS_PASS, groups(beams + cands + tris)));
             plan.push((k, WIDE_TRIS, groups(tris * WIDE_SUBS)));
             // One workgroup per vehicle: deferred breaks and self-collision hits.
             plan.push((k, WIDE_HITS, nv));
