@@ -119,6 +119,14 @@ pub fn lead_past_beam(s: &Summary, wall: &Wall, p: usize) -> Option<f64> {
 /// A beam's section has depth in a lateral bin when its own steel there spans at least this
 /// along the car (m): rulebook N6's 2 cm, a node's reach off its surface.
 pub const FRONT_DEPTH: f64 = 0.02;
+/// The deepest a bumper beam's own section is (m; the 2012 Camry's and the 2020 Rogue's are
+/// 5-9 cm). A beam group whose median depth is past it also holds the radiator support (the
+/// 2010 Yaris's and the 2007 Silverado's, 26-29 cm): front-wall seeds there took the support's
+/// nodes onto the beam's front, gave their paint nothing (Yaris 33 -> 36 mm, Silverado 40 -> 42)
+/// and left the Yaris's support node `b8l` to be thrown 70 mm by the contact position step in
+/// S11 (370-419 J created in a step in four runs of four, 0-15 J without; rulebook 12.al).
+/// `FE_BEAM_FRONT=deep` seeds them all the same (a measurement).
+pub const BEAM_DEPTH_MOST: f64 = 0.15;
 /// The bumper beam's nodes on its outer wall (rulebook §12.ag, N3): the beam is the first
 /// structure to meet a barrier, so where its section has depth ([`FRONT_DEPTH`]) its nodes stand
 /// on its front wall (the rear wall of a rear beam), not on its centreline or rear wall. Seeds
@@ -150,6 +158,11 @@ pub fn front_seeds(s: &Summary, cls: &Classification, g: usize, taken: &[DVec3])
             e.0 = q;
         }
         e.1 = e.1.min(out_z(q));
+    }
+    // a group deeper than a beam holds more than the beam (a radiator support): its count is
+    // not moved onto the front wall (`audit::group_depth`, audit A2)
+    if which != "deep" && super::audit::group_depth(s, &gr.parts).is_some_and(|m| m > BEAM_DEPTH_MOST) {
+        return Vec::new();
     }
     let rows: Vec<DVec3> = bins.values().filter(|(q, inner)| out_z(*q) - inner >= FRONT_DEPTH).map(|(q, _)| *q).collect();
     let (Some(&end), Some(&mid)) = (rows.last(), rows.first()) else { return Vec::new() };

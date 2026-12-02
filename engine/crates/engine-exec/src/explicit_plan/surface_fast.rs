@@ -98,3 +98,43 @@ impl FramePlanner {
             && !self.is_wide()
     }
 }
+
+/// Whether the upload carries the triangles' break records (gP.triBreak, one a triangle).
+/// A vehicle with breakable triangles needs them; so does surface and edge contact, which
+/// read a triangle's record whatever its flag (surfTriangle, ccTriangle: `gP.triBreak !=
+/// 0`, and the base is never 0): "no beams" for a triangle without any. Without the
+/// records they read what follows the table as beam indices: found when the budgeted
+/// step's stiffness records came to follow it, an illegal address on CUDA.
+pub(super) fn any_tri_break(vehicles: &[engine_softbody::explicit_beams::ExplicitBeams]) -> bool {
+    vehicles.iter().any(|v| !v.tri_breaks.is_empty() || v.surface_contact || v.edge_contact)
+}
+
+/// Surface contact's segment records (`ExplicitUpload::with_sleep`'s surf_seg): per
+/// vehicle (start in gLists, count, its first segment's mask, its first node's mask), the
+/// global beams in gLists; `seg_mark` the first segment's mask in gAcc. Then, when a
+/// vehicle has the budgeted position step (`ExplicitBeams::budgeted_shift`), per node of
+/// every vehicle its beams' stiffness (`explicit_shift::node_stiffness`, float bits).
+pub(super) fn surf_seg_records(
+    vehicles: &[engine_softbody::explicit_beams::ExplicitBeams],
+    surf_segs: &[Vec<u32>],
+    mut seg_mark: u32,
+    statics: &mut Vec<[u32; 4]>,
+    lists: &mut Vec<u32>,
+) -> u32 {
+    let base = statics.len() as u32;
+    let mut beam_at = 0u32;
+    let mut node_mark = seg_mark + surf_segs.iter().map(Vec::len).sum::<usize>() as u32;
+    for (v, segs) in vehicles.iter().zip(surf_segs) {
+        statics.push([lists.len() as u32, segs.len() as u32, seg_mark, node_mark]);
+        lists.extend(segs.iter().map(|&j| beam_at + j));
+        beam_at += v.beams.len() as u32;
+        seg_mark += segs.len() as u32;
+        node_mark += v.nodes.len() as u32;
+    }
+    if vehicles.iter().any(|v| v.budgeted_shift) {
+        for v in vehicles {
+            statics.extend(engine_softbody::explicit_shift::node_stiffness(v).iter().map(|k| [k.to_bits(), 0, 0, 0]));
+        }
+    }
+    base
+}

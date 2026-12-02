@@ -110,6 +110,7 @@ The BeamNG mod's shared tyre content isn't converted. On pressure wheels it ride
 - **Seen:** a generated sedan whose collision triangles had the 0.15 kg contact-only pole-lane nodes as corners diverged at the 32 km/h side pole with `SURFACE_CONTACT=1` (energy rise 3.7e29 J); without the lanes, or with surface contact off, the ledger closes. Sliver triangles lying across their neighbours did the same (police sedan, 1.97e12 J).
 - **Authoring answer (in place):** generated cars have no lanes, and their collision skin drops sliver and off-skin triangles (`generated-vehicles.md`).
 - **Engine question (the user's):** whether surface contact's force on a triangle should be limited by its corners' masses (as ground contact is, spec §28).
+- **Engine answer for the wall (2026-12-01, off by default):** three faults of surface contact's response were traced on a converted car (a node's mass split equally over hits that barely weigh on it; nothing keeping a node out of a static shape; the position step moving a node once per hit) and fixed behind `weighted_split`, `static_guard` and `budgeted_shift` (spec §38.9, `fe-import-rules.md` 12.ap). Not yet run on the two cases above (the pole lanes, the sliver triangles).
 
 ### S2. Two generated sedans head on: the fronts overlap (Confirmed, CPU; authoring part fixed)
 - **Seen:** `sedan-c2c.mp4` (50 + 50 km/h): the noses and front wheels occupy the same space.

@@ -80,6 +80,9 @@ pub struct PartSkin {
     pub fe_to_skin_max_m: f64,
     /// Outer surface farther than 5 cm from the skin (m²): concave places spanned or lost.
     pub lost_m2: f64,
+    /// Outer surface farther than C1's band from every part's skin (m²): this part's share of
+    /// what C1 judges (`skin_fit` grows the parts that hold it).
+    pub far_m2: f64,
     /// The underside (rulebook C11): its area (m²), its distance to this part's skin (m;
     /// p99), its triangles (facing down: outward normal's y under -0.3).
     pub under_m2: f64,

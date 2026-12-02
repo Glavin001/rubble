@@ -10,6 +10,9 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import profile_viz as pv  # noqa: E402
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scenario-matrix"))
+import metal_profile as mp  # noqa: E402
+
 KERNELS = """# Kernels: demo (--ab-switch x)
 
 Side profiled: switch on. Times from Nsight Systems, the timed frame (10 launches, kernels 1000 µs, GPU busy 1000 µs of a 1250 µs span: 20 % of the span the GPU is idle between launches).
@@ -90,6 +93,102 @@ class ProfileViz(unittest.TestCase):
         self.assertNotIn("/*__DATA__*/null", a)
         self.assertNotIn("<script src", a)
         self.assertFalse(pv.render(pv.load(self.tag), fragment=True).startswith("<!doctype"))
+
+
+# One row of the Metal profile mode, as vehicle_lab --kernel-profile writes it: two
+# repetitions, the same launches as KERNELS's row (entry names, no `_gs`).
+LAUNCHES = (["explicit_beams_split_member"] * 4 + ["explicit_beams_wide_list"] * 4
+            + ["explicit_surface_find"] * 2)
+
+
+def metal_doc(scale=(1.0, 1.1)):
+    reps = []
+    for f in scale:
+        ms = [0.3 * f] * 4 + [0.1 * f] * 4 + [0.4 * f, None]  # one empty indirect dispatch
+        reps.append({"span_ms": 2.6 * f, "busy_ms": 2.0 * f, "launches": [list(x) for x in zip(LAUNCHES, ms)]})
+    alone = [{"span_ms": 9.0, "busy_ms": 5.0, "launches": [[n, 0.5] for n in LAUNCHES]} for _ in scale]
+    return {"t": 1.0, "adapter": "Apple M3 Max (Metal)", "steps": 34, "reps": len(scale),
+            "frame_wall_ms": [2.2, 2.4], "passes": reps, "alone": alone}
+
+
+METAL_HW = "# Hardware\n\nbackend: Metal\ndevice: Apple M3 Max, 40-core GPU, 128 GB\n"
+
+
+class MetalCompare(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.cuda = os.path.join(self.tmp.name, "cuda")
+        self.metal = os.path.join(self.tmp.name, "metal")
+        os.makedirs(os.path.join(self.cuda, "demo"))
+        os.makedirs(os.path.join(self.metal, "demo"))
+        open(os.path.join(self.cuda, "demo", "kernels.md"), "w", encoding="utf-8").write(KERNELS)
+        open(os.path.join(self.cuda, "hardware.md"), "w", encoding="utf-8").write("# Hardware (Nsight)\n\nTesla T4, 7.5, 15360 MiB\n")
+        self.write_metal(metal_doc())
+
+    def write_metal(self, doc):
+        s = mp.summarize(doc)
+        open(os.path.join(self.metal, "demo", "kernels.md"), "w", encoding="utf-8").write(mp.kernels_md("demo", "drive", "x", s))
+        open(os.path.join(self.metal, "hardware.md"), "w", encoding="utf-8").write(METAL_HW)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_metal_summary_takes_medians_and_counts_unstamped(self):
+        s = mp.summarize(metal_doc())
+        k = {x["name"]: x for x in s["kernels"]}
+        self.assertEqual(s["launches"], 10)
+        self.assertAlmostEqual(k["explicit_beams_split_member"]["us"], 1260.0)  # median of 1200, 1320
+        self.assertEqual(k["explicit_surface_find"]["unstamped"], 1)
+        self.assertAlmostEqual(k["explicit_surface_find"]["alone_us"], 1000.0)
+        self.assertTrue(s["same_launches"])
+        self.assertAlmostEqual(s["frame_us"], 2300.0)
+
+    def test_metal_parses_without_counters(self):
+        d = pv.load(self.metal)
+        self.assertEqual((d["backend"], d["hardware"], d["counters"], d["hot_lines"]),
+                         ("Metal", "Apple M3 Max, 40-core GPU, 128 GB", False, False))
+        r = d["rows"][0]
+        self.assertEqual((r["launches"], r["frame_us"], r["reps"], r["alone_us"]), (10, 2300, 2, 5000))
+        self.assertEqual((r["kernel_min_us"], r["kernel_max_us"]), (2000, 2200))
+        k = r["kernels"][0]
+        self.assertEqual((k["name"], k["regs"], k["occ"], k["dram_pct"], k["bound"]), ("split_member", None, None, None, ""))
+        self.assertEqual(pv.check(d), [])
+        self.assertEqual(pv.load(self.cuda)["backend"], "CUDA")
+
+    def test_compare_ratios_normalised_and_gs_names(self):
+        c = pv.compare(pv.load(self.metal), pv.load(self.cuda))
+        r = c["rows"][0]
+        self.assertEqual((r["a_us"], r["b_us"], r["ratio"]), (2100, 1000, 2.1))
+        k = {x["name"]: x for x in r["kernels"]}
+        # split_member (CUDA: split_member_gs): 1260 / 600 = 2.1, as the row: 1x.
+        self.assertEqual((k["split_member"]["ratio"], k["split_member"]["norm"]), (2.1, 1.0))
+        self.assertEqual(k["surface_find"]["norm"], 2.0)
+        self.assertEqual((k["surface_find"]["a_unstamped"], k["wide_list"]["a_unstamped"]), (1, 0))
+        self.assertEqual(c["renamed"], ["split_member_gs", "surface_find_gs"])
+        self.assertEqual((c["only_a"], c["only_b"], r["launch_diff"]), ([], [], []))
+        self.assertEqual([g["name"] for g in c["slow_a"]], ["surface_find"])
+        self.assertEqual([g["name"] for g in c["slow_b"]], ["wide_list"])
+        self.assertEqual((k["split_member"]["a_rank"], k["split_member"]["b_rank"]), (1, 1))
+
+    def test_compare_flags_a_launch_mismatch(self):
+        doc = metal_doc()
+        for rep in doc["passes"] + doc["alone"]:
+            rep["launches"].append(["explicit_beams_wide_list", 0.1])
+        self.write_metal(doc)
+        r = pv.compare(pv.load(self.metal), pv.load(self.cuda))["rows"][0]
+        self.assertEqual((r["a_launches"], r["b_launches"], r["launch_diff"]), (11, 10, ["wide_list"]))
+
+    def test_compare_renders_repeatably_and_check_catches_a_broken_ratio(self):
+        def data():
+            d = pv.load(self.metal)
+            d["compare"] = pv.compare(d, pv.load(self.cuda))
+            return d
+        self.assertEqual(pv.render(data()), pv.render(data()))
+        self.assertIn("Metal kernel profile", pv.render(data()))
+        d = data()
+        self.assertEqual(pv.check(d), [])
+        d["compare"]["rows"][0]["ratio"] = 3.0
+        self.assertTrue(any("ratio" in b for b in pv.check(d)))
 
 
 if __name__ == "__main__":

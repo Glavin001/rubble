@@ -29,8 +29,9 @@
 //! Every operation is single precision in a fixed order (sums left to right, no
 //! fusing): the GPU kernel (`explicit_beams.slang`, `surfaceContact`) does the same.
 
+use crate::explicit_shift::{split_parts, split_units};
 use crate::explicit_beams::{
-    contact_response, no_positive_work_body, shift_depth, surface_response, to_fixed,
+    contact_response, no_positive_work_body, surface_response, to_fixed,
     ContactSurface, ExplicitBeams, ExplicitKind, Node, StaticShape, CONTACT_FIXED, NODE_IMMOVABLE,
     NODE_NO_GROUND, STEP,
 };
@@ -410,12 +411,14 @@ impl ExplicitBeams {
 
     fn apply_surface_hits(&mut self, found: &[Found], statics: u32) {
         let exact = self.exact_friction;
+        // Mass splitting: per node its hits, or (weighted) the sum of their weights' units.
+        let weighted = self.weighted_split;
         let mut split = vec![0u32; self.nodes.len()];
         for f in found {
             let tri = f.nodes;
             for (j, &i) in tri.iter().enumerate() {
                 if f.hit.w[j] > 0.0 {
-                    split[i as usize] += 1;
+                    split[i as usize] += if weighted { split_units(f.hit.w[j]) } else { 1 };
                 }
             }
         }
@@ -449,7 +452,9 @@ impl ExplicitBeams {
             let nd = tri.map(|i| self.nodes[i as usize]);
             let w = f.hit.w;
             let nn = f.hit.n;
-            let ims = [0, 1, 2].map(|j| im(&nd[j], split[tri[j] as usize]));
+            // Each node's sub-body in this hit: its mass over `parts`.
+            let parts = [0, 1, 2].map(|j| if w[j] > 0.0 { split_parts(weighted, split[tri[j] as usize], w[j]) } else { 0.0 });
+            let ims = [0, 1, 2].map(|j| if nd[j].has(NODE_IMMOVABLE) { 0.0 } else { parts[j] / nd[j].mass });
             let term = |j: usize| {
                 if w[j] > 0.0 {
                     (w[j] * w[j]) * ims[j]
@@ -511,7 +516,10 @@ impl ExplicitBeams {
                 None => fc,
             };
             // §37: the position step (the triangle's share; a rigid body takes none).
-            let delta = shift_depth(p, budget, dot3(fh, nn));
+            // With the whole budget rule (explicit_shift): shared by the nodes' own masses.
+            let ims = if self.budgeted_shift { [0, 1, 2].map(|j| im(&nd[j], 1)) } else { ims };
+            let own = [0, 1, 2].map(|j| (tri[j], if w[j] > 0.0 { w[j] * (m * ims[j]) } else { 0.0 }, parts[j]));
+            let delta = self.shift_delta(p, budget, dot3(fh, nn), &own);
             if delta > 0.0 {
                 let qd = delta * m;
                 for j in 0..3 {
