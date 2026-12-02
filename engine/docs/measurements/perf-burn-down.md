@@ -182,3 +182,13 @@ page visible: a hidden page throttles. `demo.html` needs the scene table first: 
 - Hoist: −10 % on CUDA, neutral in Chrome. Stays on.
 - Self split: no effect on the ETK in Chrome (its cost was the slide nodes, fixed). Stays on.
 - Coupling record cap 3 → 8: no change; overflowing nodes are not the cost.
+- Every car's own step on the wide passes under vehicle contact (`PERF_MEMBERS_WIDE`,
+  branch `claude/members-on-wide`, vehicle-perf-first-principles.md §8.67): parked
+  2026-12-02. Bit for bit; not faster with contact on (Mac pile2 +7.8 %, pile8 +8.6 %,
+  pile32 +4.0 %; T4 headon −7.8 %, pile8 +4.2 %). Its T4 numbers were taken before
+  `RUBBLE_REPLAY_PERF_SET` was forwarded to the Modal containers, so they may have run
+  the old path. The switch never applies with surface contact, so derby20_*, mountain20_*
+  and clash* (surface on) cannot take it; its contact-on rows are pile*, headon, side and
+  lab8_t13/t18. Not rerun: the branch is 361 commits behind main (8 conflicts), its
+  kernel bit (pad bit 29) collides with `PERF_SELF_BY_TRIANGLE`, and its bound is at
+  best 1.4-2 ms.
