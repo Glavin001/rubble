@@ -25,6 +25,27 @@ fn js(v: serde_json::Value) -> JsValue {
         .unwrap_or(JsValue::NULL)
 }
 
+/// The schedule switches named in `v` (`{ selfSplit, groupSplit, wide, wideList, wideFused }`,
+/// any subset), `wide` last (it reads the others).
+fn apply_schedule(g: &mut engine_webgpu::ExplicitBeamsGpu, v: &serde_json::Value) {
+    let b = |k: &str| v.get(k).and_then(|x| x.as_bool());
+    if let Some(on) = b("selfSplit") {
+        g.set_self_split(on);
+    }
+    if let Some(on) = b("groupSplit") {
+        g.set_group_split(on);
+    }
+    if let Some(on) = b("wideList") {
+        g.set_wide_list(on);
+    }
+    if let Some(on) = b("wideFused") {
+        g.set_wide_fused(on);
+    }
+    if let Some(on) = b("wide") {
+        g.set_wide(on);
+    }
+}
+
 /// `{ houses, ground, centres: [[x, y, z], ...] }` of a crash town for `count` vehicles
 /// (at least one house per four).
 #[wasm_bindgen(js_name = vehicleTownLayout)]
@@ -116,22 +137,7 @@ impl WebWorld {
     pub fn set_explicit_schedule(&mut self, opts: JsValue) -> Result<JsValue, JsValue> {
         let v: serde_json::Value = serde_wasm_bindgen::from_value(opts).map_err(crate::err)?;
         let Some(g) = self.world.explicit_vehicles_mut() else { return Ok(JsValue::NULL) };
-        let b = |k: &str| v.get(k).and_then(|x| x.as_bool());
-        if let Some(on) = b("selfSplit") {
-            g.set_self_split(on);
-        }
-        if let Some(on) = b("groupSplit") {
-            g.set_group_split(on);
-        }
-        if let Some(on) = b("wideList") {
-            g.set_wide_list(on);
-        }
-        if let Some(on) = b("wideFused") {
-            g.set_wide_fused(on);
-        }
-        if let Some(on) = b("wide") {
-            g.set_wide(on);
-        }
+        apply_schedule(g, &v);
         let [self_split, group_split, wide, wide_list, wide_fused] = g.schedule_switches();
         let out = serde_json::json!({
             "selfSplit": self_split,
@@ -362,6 +368,65 @@ impl WebWorld {
             }
             let lines = engine_webgpu::state_differences(&staged[0].ab_words(), &staged[1].ab_words(), 64);
             Ok(lines.into_iter().map(JsValue::from).collect::<js_sys::Array>().into())
+        }))
+    }
+
+    /// [`Self::explicit_ab`] for any two settings (`engine/tools/dawn/world_ab.mjs`): `sides`
+    /// is `[a, b]`, each `{ perfOn, perfOff (masks set and cleared in the perf word),
+    /// schedule: { selfSplit, groupSplit, wide, wideList, wideFused } (as
+    /// [`Self::set_explicit_schedule`]), couplingBits (the coupling header's extra bits,
+    /// [`Self::debug_explicit_coupling_bits`]) }`. From the vehicles' state now, `frames`
+    /// frames of `steps` steps with side a's settings, the state staged; the state put back,
+    /// the same with side b's; then the state and every setting put back. Resolves to
+    /// `{ differences (empty: bit for bit), sides: [{ selfSplitUsed, wide, vvWide,
+    /// surfaceFast }] }`: what each side's last frame actually ran, so an A/B whose switch
+    /// did not take (its modules not compiled yet) is visible.
+    #[wasm_bindgen(js_name = explicitAbSides)]
+    pub fn explicit_ab_sides(&mut self, sides: JsValue, frames: u32, steps: u32) -> Result<js_sys::Promise, JsValue> {
+        let sides: Vec<serde_json::Value> = serde_wasm_bindgen::from_value(sides).map_err(err)?;
+        if sides.len() != 2 {
+            return Err(err("explicitAbSides: sides must be [a, b]"));
+        }
+        let g = self.world.explicit_vehicles_mut().ok_or_else(|| err("explicitAbSides: no explicit vehicles"))?;
+        let flags = g.perf_flags();
+        let [self_split, group_split, wide, wide_list, wide_fused] = g.schedule_switches();
+        let snap = g.snapshot();
+        let mut staged = Vec::new();
+        let mut ran = Vec::new();
+        let word = |s: &serde_json::Value, k: &str| s.get(k).and_then(|x| x.as_u64()).unwrap_or(0) as u32;
+        for s in &sides {
+            g.restore(&snap);
+            g.set_perf_flags((flags | word(s, "perfOn")) & !word(s, "perfOff"));
+            if let Some(sch) = s.get("schedule") {
+                apply_schedule(g, sch);
+            }
+            // (After the restore's copies: the header write is queued behind them.)
+            g.debug_coupling_bits(word(s, "couplingBits"));
+            for _ in 0..frames {
+                g.frame(steps);
+            }
+            ran.push(serde_json::json!({
+                "selfSplitUsed": g.self_split_used(),
+                "wide": g.is_wide(),
+                "vvWide": g.vv_wide_used(),
+                "surfaceFast": g.surface_fast(),
+            }));
+            staged.push(g.stage_state());
+        }
+        g.restore(&snap);
+        g.set_perf_flags(flags);
+        g.set_self_split(self_split);
+        g.set_group_split(group_split);
+        g.set_wide_list(wide_list);
+        g.set_wide_fused(wide_fused);
+        g.set_wide(wide);
+        g.debug_coupling_bits(0);
+        Ok(wasm_bindgen_futures::future_to_promise(async move {
+            for s in &staged {
+                crate::read::map_read(s.buffer()).await?;
+            }
+            let lines = engine_webgpu::state_differences(&staged[0].ab_words(), &staged[1].ab_words(), 64);
+            Ok(js(serde_json::json!({ "differences": lines, "sides": ran })))
         }))
     }
 
