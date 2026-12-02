@@ -281,8 +281,9 @@ impl Impact {
 
     /// BR_BOUND=K1,K2,...: after step K, whole car frames (GPU ms, `steps` = 34, the median
     /// of 10 frames each from the state, best of 2 rounds) with one switch changed each
-    /// (time only: the off variants change results): base; the coupling off; the coupling's
-    /// candidate list off; the pair list rebuilt every step; base again.
+    /// (time only: the off variants change results): base; the coupling off; the wheels'
+    /// pass off; no throttle; brakes on; base again (or the BR_BOUND_A2 set). Also the self
+    /// census and the coupling lists at the state (ring-impact-wide.md).
     pub fn bound(&self, w: &mut World, k: u32) {
         let at: Vec<u32> = std::env::var("BR_BOUND").unwrap_or_default().split(',').filter_map(|s| s.trim().parse().ok()).collect();
         if !at.contains(&k) {
@@ -292,31 +293,86 @@ impl Impact {
         let Some(x) = w.explicit_vehicles_mut() else { return };
         x.wait();
         let snap = x.snapshot();
-        let names = ["base", "cpl_off", "wheels_blind", "reuse_off", "base2"];
+        // (name, coupling off, ablation mask, second mask, drive: 0 as scripted, 1 the wheels'
+        // pass off, 2 no throttle, 3 brakes on, 4 the coupling's candidate list off). An
+        // ablation build's own baseline is mask 2^29 (changes nothing). BR_BOUND_A2=m1,...:
+        // instead, base, the second mask
+        // (`set_ablation2`, the beam order's pad word) at each value, base again: for a
+        // measurement kernel build that reads those bits (time only).
+        let a2: Vec<u32> = std::env::var("BR_BOUND_A2").unwrap_or_default().split(',').filter_map(|s| s.trim().parse().ok()).collect();
+        let a2_names: Vec<String> = a2.iter().map(|m| format!("a2={m}")).collect();
+        let vars: Vec<(&str, bool, u32, u32, u8)> = if a2.is_empty() {
+            vec![
+                ("base", false, 0, 0, 0),
+                ("cpl_off", true, 0, 0, 0),
+                ("drive_off", false, 0, 0, 1),
+                ("no_throttle", false, 0, 0, 2),
+                ("brake", false, 0, 0, 3),
+                ("base2", false, 0, 0, 0),
+            ]
+        } else {
+            let mut v = vec![("base", false, 0, 0, 0)];
+            v.extend(a2.iter().zip(&a2_names).map(|(&m, n)| (n.as_str(), false, 0, m, 0)));
+            v.push(("cpl_off", true, 0, 0, 0));
+            v.push(("cpl_list_off", false, 0, 0, 4));
+            v.push(("base2", false, 0, 0, 0));
+            v
+        };
+        let names: Vec<&str> = vars.iter().map(|v| v.0).collect();
         let wheels = x.wheels_see_bodies();
+        let c = x.self_pair_census();
+        println!(
+            "CN {k} (self census at the state): tested triangles {} of {}, pairs a build would list {}, listed pairs of tested triangles {}, last step hits {}, step-box pairs {}, cheap survivors {}",
+            c[1], c[0], c[2], c[15], c[13], c[5], c[9]
+        );
+        // The coupling's candidate lists as the frame's last step left them: nodes with a
+        // list holding a shape, nodes with more than CPL_LIST_CAP (16) shapes in reach (no
+        // list: they scan every shape and rebuild every step).
+        println!("CL {k} (coupling lists at the state, car 0: listed, over the cap): {:?} of {} nodes", x.coupling_list_stats().first(), x.layout().spans.first().map_or(0, |s| s.nodes));
         let mut passes = vec![String::new(); names.len()];
         let mut best = vec![f64::MAX; names.len()];
         let mut built = vec![[0u64; 4]; names.len()];
         for round in 0..2 {
             for i in 0..names.len() {
-                x.restore(&snap);
-                match i {
-                    1 => x.set_coupling_on(false),
-                    2 => x.set_wheels_see_bodies(false),
-                    3 => x.set_pair_reuse(false),
-                    _ => {}
-                }
+                let (_, cpl_off, abl, abl2, drive) = vars[i];
+                // (The switches that live in the buffers, the coupling's header and the
+                // drive's, after every restore: a restore puts the saved words back.)
+                let apply = |x: &mut engine_webgpu::ExplicitBeamsGpu| {
+                    x.restore(&snap);
+                    if cpl_off {
+                        x.set_coupling_on(false);
+                    }
+                    match drive {
+                        1 => x.set_drive_pass_for_timing(false),
+                        2 => x.set_drive_input(0, engine_softbody::explicit_drive::DriveInput::default()),
+                        3 => x.set_drive_input(0, engine_softbody::explicit_drive::DriveInput { brake: 1.0, ..Default::default() }),
+                        4 => x.set_coupling_candidate_list(false),
+                        _ => {}
+                    }
+                };
+                apply(x);
+                x.set_ablation(abl);
+                x.set_ablation2(abl2);
                 x.take_pair_reuse_stats();
                 x.take_piece_stats();
+                let la = x.layout().coupling.as_ref().map(|c| c.list_acc as usize);
+                let before = if round == 0 && i == 0 && std::env::var("BR_BOUND_REBUILDS").is_ok() { la.map(|_| x.read_acc_words()) } else { None };
                 x.frame(steps);
                 x.wait();
+                if let (Some(a), Some(la)) = (before, la) {
+                    // (A measurement kernel build's words: list_acc + 2 the nodes that rebuilt
+                    // their candidate list past the frame's first step, + 3 node-steps counted.)
+                    let b = x.read_acc_words();
+                    let d = |j: usize| b[la + j].wrapping_sub(a[la + j]);
+                    println!("RB {k} (car frame from the state): coupling list rebuilds {} of {} node-steps past the first", d(2), d(3));
+                }
                 if round == 0 {
                     let b = x.take_pair_reuse_stats();
                     built[i] = [b[0], b[1], b[2], x.take_piece_stats()];
                     // Each pass timed apart (3 frames from the state, median): list, walk, pairs, hits.
                     let mut runs = Vec::new();
                     for _ in 0..3 {
-                        x.restore(&snap);
+                        apply(x);
                         runs.push(x.profile_wide_frame(steps));
                     }
                     let mut out = Vec::new();
@@ -331,7 +387,7 @@ impl Impact {
                 }
                 x.enable_frame_timing(10);
                 for _ in 0..10 {
-                    x.restore(&snap);
+                    apply(x);
                     x.frame(steps);
                 }
                 let mut t = x.frame_times_ms();
@@ -339,12 +395,20 @@ impl Impact {
                 if let Some(m) = t.get(t.len() / 2) {
                     best[i] = best[i].min(*m);
                 }
-                match i {
-                    1 => x.set_coupling_on(true),
-                    2 => x.set_wheels_see_bodies(wheels),
-                    3 => x.set_pair_reuse(true),
-                    _ => {}
+                if cpl_off {
+                    x.set_coupling_on(true);
                 }
+                if drive == 1 {
+                    x.set_drive_pass_for_timing(true);
+                }
+                if drive == 4 {
+                    x.set_coupling_candidate_list(true);
+                }
+                if drive == 2 || drive == 3 {
+                    x.set_drive_input(0, engine_softbody::explicit_drive::DriveInput { forward: 1.0, ..Default::default() });
+                }
+                x.set_ablation2(0);
+                x.set_ablation(0);
             }
         }
         x.restore(&snap);
