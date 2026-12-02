@@ -542,7 +542,7 @@ pub const PERF_FLEET_WALK_BOX: u32 = 536870912;
 /// [`PERF_FLEET_FUSE`] (§8.32), [`PERF_LEVELS_ONCE`] (§8.37), [`PERF_HITS_LOCAL`] (§8.33), [`PERF_WHEELS_APART`] (§8.35);
 /// [`PERF_FLEET_KEEP`] (§8.39: bit for bit natively and in Chrome, faster at the median
 /// with 8 cars, a tie at 32; on by the owner's decision, 2026-11-19); and
-/// [`PERF_HIT_SLOT_MAP`] (§8.46); [`PERF_FLEET_WALK_BOX`] (§8.56, §8.64);
+/// [`PERF_HIT_SLOT_MAP`] (§8.46); [`PERF_FLEET_WALK_BOX`] (§8.56, §8.64); [`PERF_LEVELS_ONCE_OFFSETS`] (§8.65);
 /// `RUBBLE_PERF_FLAGS=<mask>` overrides (a measurement; 0: every switch off).
 
 pub fn perf_flags_default() -> u32 {
@@ -567,7 +567,7 @@ pub fn perf_flags_default() -> u32 {
             | PERF_WHEELS_APART
             | PERF_FLEET_KEEP
             | PERF_HIT_SLOT_MAP
-            | PERF_FLEET_WALK_BOX,
+            | PERF_FLEET_WALK_BOX | PERF_LEVELS_ONCE_OFFSETS,
     )
 }
 /// A beam-order entry's class: one beam by beamUpdate.

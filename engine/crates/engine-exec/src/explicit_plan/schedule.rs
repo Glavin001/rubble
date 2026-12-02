@@ -12,7 +12,7 @@
 
 use super::{
     self_split_module_names, solo_rest_module_name, split_module_name, wide_list_module_name, Cmd, FramePlanner, Kernel, PARAM_COPIES,
-    SOLO_REST_ENTRY, SURF_FAST_PASSES, SURF_PREP_CULL, surf_pass,
+    SOLO_REST_ENTRY, SURF_FAST_PASSES, surf_pass,
     PARAM_LEVEL_COPIES, PARAM_STRIDE, PERF_AHEAD_APART, PERF_FLEET_ANY, PERF_FLEET_FRONT, PERF_FLEET_FUSE,
     PERF_FLEET_HITLAT, PERF_FLEET_KEEP, PERF_FLEET_LEVELS, PERF_FLEET_POST, PERF_FLEET_STATE, PERF_HIT_SLOT_MAP, PERF_KEEP_TRACK_REST, PERF_MEMBER_LIST,
     PERF_WHEELS_APART, PERF_WIDE_FUSED, PERF_WIDE_LIST, PERF_DRIVE_AHEAD, PERF_SPLIT_WHEELS_AHEAD, PERF_TYRE_AHEAD,
@@ -741,17 +741,10 @@ fn surface_pipes_ready(sw: &Switches) -> bool {
     SURF_FAST_PASSES.iter().all(|(m, _)| (sw.ready)(m)) && (sw.ready)(&solo_rest_module_name(sw.aero, sw.lanes, true))
 }
 
-/// A step's surface launches on the fast schedules by number ([`surf_pass`]): the eleven
-/// of [`SURF_FAST_PASSES`], the prep with the vehicle cull in place of the first with
-/// [`FramePlanner::set_surface_cull`] once its module is compiled (a browser compiles
-/// it asynchronously).
-pub fn surf_launches(planner: &FramePlanner, sw: &Switches) -> [u8; 11] {
-    let mut out = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
-    if planner.surface_cull() && (sw.ready)(SURF_PREP_CULL.0) {
-        out[0] = 11;
-    }
-    out
-}
+#[path = "surface_launches.rs"]
+mod surface_launches;
+pub use surface_launches::surf_launches;
+use surface_launches::wide_surf_launches;
 
 #[path = "host_setting.rs"]
 pub mod host_setting;
@@ -804,23 +797,6 @@ fn self_split_on(planner: &FramePlanner, sw: &Switches, steps: u32, cmds: &[Cmd]
 /// hits: [`FramePlanner::commands`].)
 fn wide_list_on(planner: &FramePlanner, sw: &Switches, steps: u32, wide: bool) -> bool {
     wide && sw.wide_list && steps > 0 && sw.current && self_split_ready(planner, sw, false) && (sw.ready)(wide_list_module_name(sw.lanes))
-}
-
-/// A wide frame's surface pass (the planner's [`Kernel::Surf`] dispatches, a workgroup a
-/// vehicle each) as the fast schedules' pipelines, sized on the GPU: in place of the
-/// step's first, every one of [`SURF_FAST_PASSES`]; the others dropped. Whether `cmd`
-/// was one of them.
-fn wide_surf_launches(cmd: &Cmd, unit: u32, passes: [u8; 11], launches: &mut Vec<Launch>) -> bool {
-    let Cmd::Dispatch { kernel: Kernel::Surf(i), groups, param_copy } = *cmd else { return false };
-    if i == 0 {
-        for pass in passes {
-            let op = Op::Group(GroupOp::Surf { copy: param_copy, pass, groups });
-            // (Fine::Split: each timed apart under the hosts' split dispatch timing; the
-            // unit is labelled by its first launch otherwise.)
-            launches.push(Launch { op, unit, fine: Fine::Split, unit_label: None });
-        }
-    }
-    true
 }
 
 /// The list kernel's workgroups for a step of `nv` vehicles: with [`PERF_AHEAD_APART`]

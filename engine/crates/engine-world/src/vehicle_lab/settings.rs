@@ -3,11 +3,15 @@
 //! fast schedules, vehicle contact's wide frames: what `RUBBLE_SURFACE_FAST` and
 //! `RUBBLE_VV_WIDE` say natively, `explicit_plan::schedule::host_setting`).
 
-use super::{num, Lab, LabOptions, LAB_DEBRIS_TTL};
+use super::{Lab, LabOptions, LAB_DEBRIS_TTL};
 use crate::World;
 use engine_softbody::explicit_debris::DebrisTtl;
 use engine_softbody::explicit_sleep::VehicleSleep;
 use serde_json::{json, Value};
+
+pub(super) fn num(v: &Value, k: &str, d: f64) -> f64 {
+    v.get(k).and_then(Value::as_f64).unwrap_or(d)
+}
 
 /// `{ on, speed, reachMm, dwell }` (missing: `d`'s) as the vehicle sleep setting: on or
 /// off, and the thresholds (speed m/s, reach mm, dwell in 0.5 ms steps).

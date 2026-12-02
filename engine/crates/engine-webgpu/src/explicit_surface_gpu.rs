@@ -310,9 +310,7 @@ impl ExplicitBeamsGpu {
     /// applies): after an A/B of [`Self::set_ab_switch`], or once a host setting has
     /// changed.
     pub fn reset_schedule_switches(&mut self) {
-        self.planner.set_surface_fast(plan::schedule::surface_fast_default());
-        self.planner.set_surface_cull(plan::schedule::surface_cull_default());
-        self.planner.set_surface_fast_contact(plan::schedule::surface_fast_contact_default(false));
+        self.planner.set_surface_defaults(false);
         let n = self.layout.spans.len();
         self.planner.set_vv_wide(plan::vv_wide::vv_wide_default(vv_wide_gpu::default_on(n)));
     }

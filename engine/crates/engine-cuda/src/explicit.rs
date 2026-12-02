@@ -460,9 +460,7 @@ impl CudaExplicitBeams {
             arg_bufs.insert(buf, (ptr, bytes));
         }
         let mut planner = FramePlanner::new(&layout);
-        planner.set_surface_fast(schedule::surface_fast_default());
-        planner.set_surface_cull(schedule::surface_cull_default());
-        planner.set_surface_fast_contact(schedule::surface_fast_contact_default(true));
+        planner.set_surface_defaults(true);
         // (Vehicle contact's frames without a group on the wide passes: on here unless
         // RUBBLE_VV_WIDE=0. On a T4 every row of 2 to 32 cars apart is 3 to 15 % faster
         // and no row slower; vehicle-perf-first-principles.md §8.57.)

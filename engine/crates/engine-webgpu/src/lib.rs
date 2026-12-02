@@ -166,8 +166,7 @@ pub const EXPLICIT_BEAMS_NOSURF: [(&str, Kernel); 16] = [
 pub const EXPLICIT_BEAMS_SURF_SPLIT: [(&str, Kernel); 25] = [
     ("explicit_surface_cull_x", kernel!("explicit_surface_cull_x")),
     ("explicit_surface_plan", kernel!("explicit_surface_plan")),
-    // (The fast schedules' pipelines, `SURF_FAST_PASSES`: the prep that sizes the others'
-    // dispatches, each kind's find and apply a thread an element.)
+    // (The fast schedules' pipelines, `SURF_FAST_PASSES`, and the prep with the vehicle cull.)
     ("explicit_surface_prep_args", kernel!("explicit_surface_prep_args")),
     ("explicit_surface_find_tri_x", kernel!("explicit_surface_find_tri_x")),
     ("explicit_surface_find_seg_x", kernel!("explicit_surface_find_seg_x")),

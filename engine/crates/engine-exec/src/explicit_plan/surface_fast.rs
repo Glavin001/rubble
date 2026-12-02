@@ -77,6 +77,15 @@ impl FramePlanner {
         self.surface_fast & CULL != 0
     }
 
+    /// A host's surface schedule settings as its defaults say ([`schedule::surface_fast_default`],
+    /// [`schedule::surface_cull_default`], [`schedule::surface_fast_contact_default`] with
+    /// the host's own `contact`).
+    pub fn set_surface_defaults(&mut self, contact: bool) {
+        self.set_surface_fast(schedule::surface_fast_default());
+        self.set_surface_cull(schedule::surface_cull_default());
+        self.set_surface_fast_contact(schedule::surface_fast_contact_default(contact));
+    }
+
     /// The wide passes may run this fleet: [`ExplicitLayout::wide_ok`], and with
     /// surface contact only with the pass as pipelines ([`Self::surface_piped`]).
     pub(super) fn wide_ok(&self) -> bool {

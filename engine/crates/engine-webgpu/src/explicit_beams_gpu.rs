@@ -51,7 +51,7 @@ use surface_gpu::{split_entries, surface_split_for, Split};
 #[path = "explicit_vv_wide_gpu.rs"]
 mod vv_wide_gpu;
 #[path = "explicit_continuous_gpu.rs"] mod continuous_gpu;
-#[path = "explicit_profile.rs"] mod profile;
+#[path = "explicit_profile.rs"] mod profile; #[path = "explicit_warm.rs"] mod warm;
 pub use profile::ProfileStaged;
 
 pub struct ExplicitBeamsGpu {
@@ -1781,9 +1781,7 @@ impl ExplicitBeamsGpu {
         ];
         let mut planner = FramePlanner::new(&layout);
         planner.set_surface_split(surface_split_for(coupled));
-        planner.set_surface_fast(plan::schedule::surface_fast_default());
-        planner.set_surface_cull(plan::schedule::surface_cull_default());
-        planner.set_surface_fast_contact(plan::schedule::surface_fast_contact_default(false));
+        planner.set_surface_defaults(false);
         planner.set_vv_wide(plan::vv_wide::vv_wide_default(vv_wide_gpu::default_on(vehicles.len())));
         if std::env::var("RUBBLE_SLEEP_LIST").as_deref() == Ok("0") {
             planner.set_sleep_listing(false);

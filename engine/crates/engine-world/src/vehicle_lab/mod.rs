@@ -38,7 +38,7 @@ use glam::{DVec3, Quat, Vec3};
 use monitor::{CarModel, CarRead, CarStats, ProxyFrame};
 use mountain::{MountainSpec, RockGeom, Terrain};
 pub use settings::{debris_ttl_from, vehicle_sleep_from};
-use settings::{debris_json, surface_fast_from, vehicle_sleep_json, vv_wide_from};
+use settings::{debris_json, num, surface_fast_from, vehicle_sleep_json, vv_wide_from};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -190,12 +190,11 @@ pub struct LabOptions {
     /// default): the cars' wheels drive on crates, bricks, blocks and ramps that are World
     /// bodies and push them. Live (`{ wheelsHitBodies: bool }`).
     pub wheels_hit_bodies: bool,
-    /// Surface contact on the fast schedules and vehicle contact's wide frames, as the
-    /// page asks (`None`: the host's default; [`settings`]). Live (`{ surfaceFast, vvWide }`).
+    /// Surface contact on the fast schedules, vehicle contact's wide frames and the surface
+    /// pass's vehicle cull, as the page asks (`None`: the host's default; [`settings`]).
+    /// Live (`{ surfaceFast, vvWide, surfaceCull }`).
     pub surface_fast: Option<u8>,
     pub vv_wide: Option<bool>,
-    /// The surface pass's vehicle cull (`FramePlanner::set_surface_cull`), as the page asks
-    /// (`None`: the host's default). Live (`{ surfaceCull }`: `default`, `on`, `off`).
     pub surface_cull: Option<bool>,
 }
 
@@ -217,10 +216,6 @@ fn start_from(s: &Value) -> Start {
         lift: num(s, "lift", 0.0) as f32,
         ..Start::default()
     }
-}
-
-fn num(v: &Value, k: &str, d: f64) -> f64 {
-    v.get(k).and_then(Value::as_f64).unwrap_or(d)
 }
 
 fn vec3(v: &Value, k: &str) -> Option<Vec3> {

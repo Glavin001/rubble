@@ -1058,6 +1058,8 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
     let mut alt = [(0.0f64, 0u32); 2];
     // (t, the step's GPU span, the vehicles' segments, the explicit frame's), ms.
     let mut gpu_steps: Vec<(f64, f64, f64, f64)> = Vec::new();
+    // Vehicle sleep: the cars asleep after each of those steps (the `--gpu-csv`'s column).
+    let mut gpu_asleep: Vec<u32> = Vec::new();
     // (t, the World step's wall time: `world.step` and its `poll_blocking`, ms.)
     let mut wall_steps: Vec<(f64, f64)> = Vec::new();
     // Vehicle sleep, per car: (the time it first slept, its wakes, asleep now).
@@ -1235,6 +1237,9 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
         // (The fixture's records hold the thresholds it was saved with: this run's.)
         x.set_sleep_config(options(&script).vehicle_sleep_cfg);
         x.wait();
+        if std::env::var("TRI_SPAN_DIAG").is_ok() {
+            tri_span_diag(&template, &x.positions(), &x.beams());
+        }
         lab.bench.t = t;
         // (AB_PRE=k: k frames of 34 steps with the run's own flags first, the A/B from the
         // state after them: a fixture's first differing frame found, then checked alone.)
@@ -1979,6 +1984,10 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
                     std::process::exit(0);
                 }
             }
+            // Measurement only (docs/hoisted-detection.md §2): HOIST_DUMP=file ([`hoist_dump`]).
+            if let Ok(path) = std::env::var("HOIST_DUMP") {
+                hoist_dump(x, template, &snap, &path)?;
+            }
             // `--ab-profile`: the frame as it runs now, by dispatch kind (time only): 10
             // frames untimed (wall), then the same 10 from the same snapshot with every
             // dispatch in its own timed pass (`profile_dispatches`). The table closes: the
@@ -2351,9 +2360,6 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
                         f32::from_bits(fk[8] as u32)
                     );
                 }
-                if env_u("AB_COUNTS", 0) != 0 {
-                    println!("     counts ({}): {:?}", if on { "on" } else { "off" }, x.contact_group_counts());
-                }
                 // (FK_MOTION=1: the kept candidates' reference motions after the frames.)
                 if on && env_u("FK_MOTION", 0) != 0 {
                     for (v, m) in x.fleet_keep_motion().iter().enumerate() {
@@ -2371,18 +2377,7 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
                 x.wait();
                 let mut extra = x.coupling_words();
                 extra.extend(sleep_words);
-                // (AB_NONFINITE=1: per state buffer, the words that read as a float that
-                // is not finite (NaN, infinite; an integer buffer's word can too), and the
-                // first few: where a NaN is, before the halves are compared.)
-                if env_u("AB_NONFINITE", 0) != 0 {
-                    for (name, w) in x.state_words() {
-                        let bad: Vec<usize> = w.iter().enumerate().filter(|(_, b)| !f32::from_bits(**b).is_finite()).map(|(i, _)| i).collect();
-                        if !bad.is_empty() {
-                            let first: Vec<String> = bad.iter().take(8).map(|&i| format!("[{i}] {:#x}", w[i])).collect();
-                            println!("     non-finite ({}): {name}: {} of {} words: {}", if on { "on" } else { "off" }, bad.len(), w.len(), first.join(", "));
-                        }
-                    }
-                }
+                ab_reports(x, on);
                 out.push((ms, x.state_words(), extra));
                 let broken = x.beams().iter().flatten().filter(|b| b.broken).count();
                 let masses = x.masses();
@@ -2561,10 +2556,14 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
         alt[usize::from(odd)].1 += 1;
         // With `--timing step|phases`: this step's GPU time, the vehicles' part of it (the
         // explicit frame's dispatches and the coupling's passes) and the frame alone.
+        // A step the World skipped (nothing awake, e.g. every car asleep) costs no GPU
+        // time: recorded as 0 (the last step's timing would otherwise repeat).
+        let ran = frames.is_empty() || frames.iter().any(|f| f.ran);
         if let Some(g) = world.last_step_gpu_time() {
             let veh: f64 = g.segments.iter().filter(|(l, _)| l.starts_with("explicit") || l.starts_with("cpl_")).map(|x| x.1).sum();
             let frame: f64 = g.segments.iter().filter(|(l, _)| l.starts_with("explicit")).map(|x| x.1).sum();
-            gpu_steps.push((lab.bench.t, g.span_ms, veh, frame));
+            gpu_steps.push(if ran { (lab.bench.t, g.span_ms, veh, frame) } else { (lab.bench.t, 0.0, 0.0, 0.0) });
+            gpu_asleep.push(sleep_log.iter().filter(|s| s.2).count() as u32);
         }
         lab.read_blocking(&world, k % 6 == 5)?;
         if let (Some(tr), Some(x)) = (trace.as_mut(), world.explicit_vehicles()) {
@@ -2952,9 +2951,9 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
             stat("explicit frame", &|x| x.3, from);
         }
         if let Some(path) = arg("--gpu-csv") {
-            let mut out = String::from("t,span_ms,vehicles_ms,frame_ms\n");
-            for x in &gpu_steps {
-                out.push_str(&format!("{:.4},{:.4},{:.4},{:.4}\n", x.0, x.1, x.2, x.3));
+            let mut out = String::from("t,span_ms,vehicles_ms,frame_ms,asleep\n");
+            for (x, a) in gpu_steps.iter().zip(&gpu_asleep) {
+                out.push_str(&format!("{:.4},{:.4},{:.4},{:.4},{a}\n", x.0, x.1, x.2, x.3));
             }
             std::fs::write(path, out)?;
         }
@@ -3032,6 +3031,11 @@ fn main() -> anyhow::Result<()> {
         template.triangles.len(),
         template.nodes.iter().map(|n| n.mass).sum::<f32>()
     );
+    // `--beams I,J,…`: those beams of the template, then exit (no GPU).
+    if let Some(list) = arg("--beams") {
+        print_beams(&template, &list);
+        return Ok(());
+    }
     // `--node-masses I,J,…`: those nodes' masses and the car's mass distribution (kg), then
     // exit (no GPU).
     if let Some(list) = arg("--node-masses") {
@@ -3119,4 +3123,49 @@ fn ab_report(name: &str, runs: &[Vec<f64>], rounds: u32) -> f64 {
     each.sort_by(f64::total_cmp);
     println!("     frames ({name}): median {:.3} ms, min {:.3}, max {:.3} ({} frames)", each[each.len() / 2], each[0], each[each.len() - 1], each.len());
     ms
+}
+
+/// Measurement only (docs/hoisted-detection.md §2; tools/hoisted-detection): a header (cars;
+/// per car its node count; the template's collision triangles, self contacters and
+/// car-against-car contact points; its range and band), then every node's world position after
+/// each of HOIST_DUMP_N frames of HOIST_DUMP_STEPS steps from `snap` (f32 x, y, z; u32 words in
+/// the header) to `path`.
+fn hoist_dump(x: &mut engine_webgpu::ExplicitBeamsGpu, template: &ExplicitBeams, snap: &engine_webgpu::GpuSnapshot, path: &str) -> anyhow::Result<()> {
+    x.restore(snap);
+    let n: u32 = std::env::var("HOIST_DUMP_N").ok().and_then(|v| v.parse().ok()).unwrap_or(34);
+    let s: u32 = std::env::var("HOIST_DUMP_STEPS").ok().and_then(|v| v.parse().ok()).unwrap_or(1);
+    let mut head: Vec<u32> = Vec::new();
+    let pos0 = x.positions();
+    head.push(pos0.len() as u32);
+    head.extend(pos0.iter().map(|p| p.len() as u32));
+    head.push(template.triangles.len() as u32);
+    for t in &template.triangles {
+        head.extend(t.nodes);
+    }
+    head.push(template.candidates.len() as u32);
+    head.extend(&template.candidates);
+    head.push(template.contact_points.len() as u32);
+    head.extend(&template.contact_points);
+    head.push(template.collision_range.to_bits());
+    head.push(template.vehicle_contact_range.unwrap_or(template.collision_range).to_bits());
+    let mut out: Vec<f32> = Vec::new();
+    for k in 0..=n {
+        if k > 0 {
+            x.frame(s);
+            x.wait();
+        }
+        for p in x.positions() {
+            for q in p {
+                out.extend([q.x, q.y, q.z]);
+            }
+        }
+    }
+    let mut bytes: Vec<u8> = bytemuck::cast_slice(&head).to_vec();
+    bytes.extend_from_slice(bytemuck::cast_slice(&out));
+    std::fs::write(path, bytes)?;
+    println!("   hoist dump: {} states {s} steps apart to {path}", n + 1);
+    x.restore(snap);
+    x.wait();
+
+    Ok(())
 }
