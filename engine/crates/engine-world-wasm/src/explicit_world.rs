@@ -46,6 +46,17 @@ fn apply_schedule(g: &mut engine_webgpu::ExplicitBeamsGpu, v: &serde_json::Value
     }
 }
 
+/// A side of [`WebWorld::explicit_ab_sides`] on `g`: its perf masks against `flags`, its
+/// schedule switches, its coupling header bits.
+fn apply_side(g: &mut engine_webgpu::ExplicitBeamsGpu, s: &serde_json::Value, flags: u32) {
+    let word = |k: &str| s.get(k).and_then(|x| x.as_u64()).unwrap_or(0) as u32;
+    g.set_perf_flags((flags | word("perfOn")) & !word("perfOff"));
+    if let Some(sch) = s.get("schedule") {
+        apply_schedule(g, sch);
+    }
+    g.debug_coupling_bits(word("couplingBits"));
+}
+
 /// `{ houses, ground, centres: [[x, y, z], ...] }` of a crash town for `count` vehicles
 /// (at least one house per four).
 #[wasm_bindgen(js_name = vehicleTownLayout)]
@@ -393,15 +404,10 @@ impl WebWorld {
         let snap = g.snapshot();
         let mut staged = Vec::new();
         let mut ran = Vec::new();
-        let word = |s: &serde_json::Value, k: &str| s.get(k).and_then(|x| x.as_u64()).unwrap_or(0) as u32;
         for s in &sides {
             g.restore(&snap);
-            g.set_perf_flags((flags | word(s, "perfOn")) & !word(s, "perfOff"));
-            if let Some(sch) = s.get("schedule") {
-                apply_schedule(g, sch);
-            }
-            // (After the restore's copies: the header write is queued behind them.)
-            g.debug_coupling_bits(word(s, "couplingBits"));
+            // (After the restore's copies: the coupling header's write is queued behind them.)
+            apply_side(g, s, flags);
             for _ in 0..frames {
                 g.frame(steps);
             }
@@ -428,6 +434,17 @@ impl WebWorld {
             let lines = engine_webgpu::state_differences(&staged[0].ab_words(), &staged[1].ab_words(), 64);
             Ok(js(serde_json::json!({ "differences": lines, "sides": ran })))
         }))
+    }
+
+    /// One side of [`Self::explicit_ab_sides`] kept from the next frame on (a timing run of
+    /// that setting: `world_ab.mjs --side JSON`), its perf masks against the flags now.
+    #[wasm_bindgen(js_name = setExplicitSide)]
+    pub fn set_explicit_side(&mut self, side: JsValue) -> Result<(), JsValue> {
+        let s: serde_json::Value = serde_wasm_bindgen::from_value(side).map_err(err)?;
+        let g = self.world.explicit_vehicles_mut().ok_or_else(|| err("setExplicitSide: no explicit vehicles"))?;
+        let flags = g.perf_flags();
+        apply_side(g, &s, flags);
+        Ok(())
     }
 
     /// Measurement: [`Self::explicit_ab`]'s two sides timed by dispatch kind

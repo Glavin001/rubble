@@ -26,6 +26,8 @@
 //                           widelist, groupsplit, widefused
 //   --ab-cpl-bits MASK      the coupling header's bits clear (feature on), then set
 //   --ab-sides JSON         any two sides (world.explicitAbSides)
+//   --side JSON             one side's settings for the whole run (world.setExplicitSide): a
+//                           timing run of a switch (compare with a run of the other side)
 //   --hash                  the cars' state hashed per car (nodes + origin, beams): a
 //                           two-build comparison at fixed steps (bit-exact on)
 // Timing: every step's GPU time (the World's timestamps) is kept; the report gives median
@@ -192,6 +194,14 @@ const onErr = (e) => failNow(`uncaptured GPU error: ${e?.error?.message ?? e?.er
 if (device.addEventListener) device.addEventListener('uncapturederror', onErr);
 else device.onuncapturederror = onErr;
 
+// --side JSON: one A/B side's settings ({ perfOn, perfOff, perf2On, perf2Off, schedule,
+// couplingBits }) kept for the whole run: a timing run of that setting. With bit-exact
+// results on, runs of two lossless settings are the same physics step for step, so their
+// windows' GPU times compare directly.
+if (arg('--side', '')) {
+  out.side = JSON.parse(arg('--side'));
+  world.setExplicitSide(out.side);
+}
 const runConfig = () => { try { return JSON.parse(world.runConfig()); } catch { return null; } };
 out.runConfig = runConfig();
 out.schedule = world.setExplicitSchedule({});
