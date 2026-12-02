@@ -152,6 +152,116 @@ Notes per item:
     25 → 5 barriers): bit for bit on Metal (12 rows, kernel A/B, `engine-metal` parity
     passes), pile32 −1.8 %, pile8 −3.5 %, other rows within noise; CUDA two-build not run.
     Not shipped: another session's lanes version measured ±0.4 % on CUDA.
+  - **Where the levels kernel's time is (2026-12-02).** Each piece of
+    `explicit_beams_split_group_levels` was done twice in one build. The repeat is bit for
+    bit: the same loads, or atomic adds of operands times a runtime zero. A selector in the
+    second measurement word picks the piece (`ablate` 2^31, A2 = selector). The bound
+    selectors are saved, not committed (`out/levels-decomp/bound-selectors-full.patch`
+    in the worktree). On Metal the measure is the kernel's own time: GPU timestamps around each
+    launch, the metal profile's frame (the second from the saved state), 5 repetitions an
+    entry, rounds interleaved, median of 3–4 rounds (`vehicle_lab`, temporary
+    `AB_KSPLITS`). On CUDA it is the matrix A/B in one container
+    (`--env RUBBLE_REPLAY_PERF_SET=268435460 --env RUBBLE_REPLAY_A2=SEL`), as ms of the
+    frame. ms a frame on Metal M3 Max:
+
+    | piece (selector) | pile32 | headon | pile8 | derby20_t5 |
+    |---|---:|---:|---:|---:|
+    | kernel, the profile's frame | 14.30 | 3.84 | 1.11 | 5.29 |
+    | lane 0's member walks (open sum, prefix, top, `longest`) (5) | 0.99 | 0.09 | 0.21 | 0.17 |
+    | snapshot, a lane a node (1) | 0.40 | 0.06 | 0.00 | 0.10 |
+    | each lane's hit staged (2) | 1.20 | 0.69 | 0.00 | 1.10 |
+    | — its address chain alone (26) | 0.00 | 0.01 | – | 0.03 |
+    | — `lvTryStage` + owner-frame `vvTriangle` (27) | 0.59 | 0.44 | – | 0.38 |
+    | — `vvStagedHit` + world-frame `vvTriangle` (28) | 0.49 | 0.40 | – | 0.41 |
+    | — `lvResStage` (29) | 0.00 | 0.17 | – | 0.09 |
+    | partner masks (3) | 0.15 | 0.07 | 0.00 | 0.04 |
+    | lane 0's level assignment (4) | 0.82 | 0.00 | 0.00 | 0.09 |
+    | two-body application, `lvTryAdds` (7) | 1.56 | 0.30 | 0.01 | 0.58 |
+    | residual phase 0, `lvResOf` + `resStage` (9) | 1.60 | 0.16 | 0.01 | 0.54 |
+    | residual phase 1, `lvGuardOf` + `lvResFinal` (10) | 2.58 | 0.36 | 0.00 | 0.95 |
+    | merge, `resMerge` (11) | 0.80 | 0.08 | 0.00 | 0.30 |
+    | barriers a level (3 more a level) (12) | 0.42 | 0.06 | 0.00 | 0.07 |
+    | two-body counts cleared (13) | 0.00 | 0.05 | 0.02 | 0.04 |
+    | setup barriers (31 more, the wall bound above, scaled to ~25) | ~0.23 | ~0.25 | ~0.10 | ~0.10 |
+    | fixed launch cost (34 × the frame's shortest launch, 5–7 µs) | 0.23 | 0.18 | 0.21 | 0.22 |
+    | the last substep's frame end (`splitGroupEnd`: coupling, sleep, member end; last launch − median) | 0.38 | 0.02 | 0.10 | 0.00 |
+    | **sum** | **11.37 (79 %)** | **2.38 (62 %)** | **0.67 (60 %)** | **4.31 (81 %)** |
+    | not repeated (rest) | 2.93 | 1.46 | 0.45 | 0.98 |
+
+    Rows 26–29 split row 2 and are not added again. The phases were also repeated after a
+    barrier of their own, so a repeat could not overlap the first pass's memory traffic
+    (selectors 17, 19, 20, 21, 22). They measured the same within 0.3 ms: on Metal,
+    overlap does not hide the residual phases' cost. The rest is the work no selector
+    repeats: the gather's atomic counter, the level init and inverse-map loops, `notTwo`,
+    the ordered-application loop's skip, `flOwnerEnd` / `flArgsZero`, `splitAwake`, the
+    fused last merge, and with no hits (pile8, most of headon's substeps) the second open
+    walk in `fleetLevelsAny`. The rest also holds what a warm repeat does not pay: each
+    pass's first touch of a hit's nodes.
+
+    Levels and hits, from `AB_LEVELS=4` (each frame's last pass, all groups):
+    - headon: 2 levels, 1 owner and 1–3 hits each, then 0.
+    - pile32: 12–15 levels of 1–2 owners and 2–48 hits.
+    - pile8: none at t 8.
+    - derby20_t5: 5 levels, owners 5, 3, 3, 2, 1, hits 5–23 a level.
+
+    So headon pays ~113 µs a substep for one or two levels of a few hits. That is the
+    setup's serial chain and the launch, not the levels.
+
+    CUDA T4, the same selectors, % of the matrix frame (pile32 73.5 ms, headon 14.5 ms). In
+    Nsight, the levels kernel is 26.4 ms of pile32's profiled frame (27.8 %) and 9.1 ms of
+    headon's (22.1 %). Its last substep is 1.0 ms against ~0.57 ms for the others (frame
+    end), and its top stall is the barrier.
+    - Staging is the large piece on CUDA:
+      - each hit's staging (2): pile32 +8.6 %, headon +2.2 %;
+      - the same with the repeat made dependent on the first pass (22): +8.2 %, +2.2 %;
+      - its address chain alone (26): +0.5 %, +0.1 %.
+    - Residual phase 1 (10): +3.3 %, +0.6 %. With its own barrier (20): +3.4 %, +0.7 %.
+    - Two-body application (7): +2.3 %, +0.6 %. With its own barrier (17): +2.4 %, +0.5 %.
+    - Everything else is under 2 %:
+      - residual phase 0: 9 is +1.4 %, 19 is +1.3 %;
+      - snapshot (1): +1.3 %;
+      - level assignment (4): +1.1 %;
+      - lane-0 walks (5): +0.7 %;
+      - partner masks (3): +0.6 %;
+      - merge (11): +0.3 %;
+      - per-level barriers (12): +0.3 %;
+      - end clear (13): +0.1 %.
+    - On pile32 the CUDA rows sum to about 14.5 ms, about three quarters of the kernel's
+      ~20 ms in a steady frame.
+
+    Where a lossless change could matter, each with its bound:
+    1. The hit staging. Bound: the whole piece, CUDA pile32 8.6 %, Metal 3–4.5 % of the
+       frame on pile32, headon and derby.
+       - It is not the address chain (bound 26: ≤ 0.5 %). Handing the snapshot pass's
+         `tn` / `h` to the staging lane would save at most that.
+       - It is the hit's geometry, worked out twice: `vvTriangle` and the hit test once in
+         the owner's frame for `lvTryStage`, once in the World's for `vvStagedHit`.
+         About half each on Metal (27, 28).
+       - Doing it once would change the floats: the two frames round differently, and each
+         path's results are defined in its own frame. So it is not bit for bit and was not
+         built.
+       - What would be lossless is keeping the staged values out of local memory on CUDA.
+         `LvRes`, `LatKept` and `LvApp` live through the whole level loop, and the doubled
+         staging's 6 ms there is out of proportion to Metal's 1.2 ms. This needs a register
+         and spill read of that kernel before anyone builds it. The bound above is its
+         ceiling.
+    2. Residual phase 1. Bound: CUDA pile32 3.4 %; Metal pile32 6.6 %, derby 3 % of the
+       frame.
+       - The only lossless saving found: `lvGuardOf` reloads the `A` accumulators that
+         `lvResOf` read in phase 0. They cannot change in between: the apply and merge
+         write `A`, phase 0 writes `B`, phase 1 writes `D`.
+       - That half of the guard's 24 atomic loads, done twice (25), costs Metal pile32
+         +0.58 ms (1.5 % of the frame), derby +0.32 ms (1.0 %), headon +0.09 ms (0.6 %).
+         CUDA: pile32 +0.5 %, derby +0.3 %, headon +0.2 %. Under 2 % on both, so not
+         built.
+
+    No kernel change: nothing lossless clears 2 %.
+  - **The setup side commit on CUDA (2026-12-02).** `claude/levels-barriers-setup-side`
+    (6b6181e38) against origin/main, 29 rows, two builds, with 0x…c5: 29/29 bit for bit,
+    no row slower (largest +0.2 %, within its noise). pile32 −0.7 %, side −1.2 %,
+    mountain20_t7 −0.8 %, pile8 −0.6 %, headon −0.5 %, the rest −0.4 to +0.2 %. With
+    Metal's kernel A/B (pile32 −1.8 %, pile8 −3.5 %), it is bit for bit on both backends
+    and slower nowhere.
 - **A2.** Re-profile `pile32` and `headon` first: the line numbers in `matrix-1202` are from
   1ade04f51 and the file has moved. Expect a chain of loads where each address depends on
   the last (group header → member → hit record). The fix is to read the chain's ends once
