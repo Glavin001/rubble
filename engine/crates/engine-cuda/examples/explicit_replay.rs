@@ -348,7 +348,7 @@ fn print_peak(runs: &[Vec<f64>]) {
     );
 }
 
-/// `RUBBLE_REPLAY_SWITCHES=name=0|1:...` (or `,`) (`group_split`, `self_split`, `wide_fused`): the
+/// `RUBBLE_REPLAY_SWITCHES=name=0|1:...` (or `,`) (`group_split`, `self_split`, `wide_fused`, `wide`): the
 /// host switches both halves start from in place of the fixture's (a fixture carries its
 /// maker's; the lab's differ from the World's defaults).
 fn replay_switches(x: &mut CudaExplicitBeams) -> anyhow::Result<()> {
@@ -360,7 +360,12 @@ fn replay_switches(x: &mut CudaExplicitBeams) -> anyhow::Result<()> {
             "group_split" => x.set_group_split(on),
             "self_split" => x.set_self_split(on),
             "wide_fused" => x.set_wide_fused(on),
-            other => anyhow::bail!("RUBBLE_REPLAY_SWITCHES: {other} (group_split, self_split, wide_fused)"),
+            // The frame kind: the wide passes (1) or a workgroup a vehicle (0), as the World's
+            // coupled wide chooses it for a coupled car (coupled-wide.md).
+            "wide" => {
+                x.set_wide(on);
+            }
+            other => anyhow::bail!("RUBBLE_REPLAY_SWITCHES: {other} (group_split, self_split, wide_fused, wide)"),
         }
     }
     println!("replay switches {list} (both halves, before the A/B's switch)");

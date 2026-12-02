@@ -19,12 +19,20 @@ not merged; its schedule arrived with 4060a92af). Page: `brick-ring-drive.html`,
   the car takes the self-split frame from its first frame after those modules compile, not at
   the impact. The ring page's warm-up comment assumed the lone car runs on the wide passes;
   that is false (handed to the agent on the Chrome device losses).
-- **Built, on by default, proven:** the node phase takes the count pass's hits. A node inside
-  no proxy shape, or inside exactly one box, is not tested again. Results:
-  - **CUDA, authored sedan, slow state: −7.2 %, bit for bit.**
-  - Generated sedan: −2.2 %.
-  - No proxies: 0.
-  - CUDA scenario matrix (bit-exact): 12 rows bit for bit, none slower.
+  - Since `claude/vehicle-architecture` 1361795b0 (coupled wide, on by default), a coupled car
+    keeps the wide passes. The ring states' frames there are 5.0 to 5.9 ms on CUDA (§3).
+- **Built, on by default, proven (dd445a8f6): the node phase takes a one-shape range at once.**
+  When the count pass's per-node range holds one shape, the node phase applies that shape's
+  contact without walking the candidates or their cull tests. The count pass is unchanged, so
+  every build ratchet holds (§3).
+  - **Gain only on the per-vehicle frame kernel**, the path that has per-node ranges: authored
+    sedan −4.3 % (step 1100) and −0.9 % (step 800), generated −1.4 % and −1.2 %. Bit for bit.
+  - **On the wide passes, now the World's default for a coupled car (coupled wide), it gains
+    0**: those passes keep no per-node ranges. Browsers run with ranges off, so 0 there too.
+  - CUDA scenario matrix, all 29 rows: bit for bit, none slower.
+  - The first version (32f96cb32, a hit word from the count pass) also gained on the wide
+    passes (−1 to −6 %), but it failed the duplication ratchet on 63 kernels; §3 gives its
+    numbers.
 - **The generated sedan's frame is twice the authored car's because of its self-collision
   tests serialised in one workgroup** (about 6,000 listed node–triangle pairs against 575).
   The self split cuts its frame by 27 to 38 % on the ring's states but costs the authored car
@@ -137,47 +145,85 @@ The candidate list is not churning.
 | self-collision lists rebuilt by the wreck's deformation | lists built once a frame before and after | – |
 | contact maths for the 592 real contacts | 1.9 ms | no: the physics |
 
-### Built: the count pass's hits (32f96cb32)
+### Built: the one-shape range (dd445a8f6)
 
-The count pass already finds, every step, the shapes each node is inside, in the order the
-node phase applies their contacts.
-- It now leaves each node a hit word: word 11 of its candidate-list record. The list holds 14
-  shapes, not 16; a node with more keeps no list, as before.
-- The word says: no shape, one box and its nearest face, or many.
-- The node phase then applies no proxy contact, or that box's contact with the face's
-  normal (`cplBoxNormal`: the expression `cplFaceLocal` returns). It skips walking its list and
-  re-testing.
-- For many, it tests as before.
-- The same contacts, forces and sums come out in the same order.
-- It works without the per-node ranges, so browsers, which run with ranges off, take it too.
+The node phase (`cplContacts`) already reads the count pass's per-node range: the first and
+last shape the count found the node inside, this step, from the same position and step
+frames.
+- When that range holds exactly one shape, it now applies that shape's contact at once. It
+  skips walking the candidate list and the cull test. The count found the node inside that
+  shape after the same sphere test with the same words, so the walk would reach that shape
+  alone, and it passes.
+- The arithmetic, the sums and their order are unchanged.
 - The coupling header's bit 2048 (`COUPLING_HITS_OFF`, `--ab-switch cplhits`) turns it off.
+- The count pass, its helpers and the list cap (16) are as on `claude/vehicle-architecture`.
+  The change adds one flag and two conditions to `cplContacts`, which is inlined once per
+  kernel.
+- It needs the per-node ranges in workgroup memory. Only the per-vehicle frame kernels have
+  them: not the wide passes (`wide_nodes` clears them) and not browsers (ranges off).
 
-Evidence:
-- **Ring states**, CUDA, each frame's best of 5 rounds:
+Evidence (CUDA T4; each frame's best of 5 rounds; ms a frame):
 
-  | state | on | off | change |
-  |---|---|---|---|
-  | authored, step 1100 | 11.11 | 11.96 | −7.2 % |
-  | authored, step 800 | 10.42 | 10.86 | −4.1 % |
-  | generated, step 1100 | 13.79 | 14.11 | −2.2 % |
-  | generated, step 800 | 13.84 | 14.14 | −2.1 % |
-  | authored, step 300 (no proxies) | 6.199 | 6.202 | 0 |
+| state | per-vehicle kernel: on | off | change | wide passes: on | off | change |
+|---|---|---|---|---|---|---|
+| authored, step 1100 | 11.33 | 11.84 | −4.3 % | 5.21 | 5.21 | 0 |
+| authored, step 800 | 10.52 | 10.62 | −0.9 % | 4.99 | 5.00 | 0 |
+| generated, step 1100 | 13.71 | 13.91 | −1.4 % | 5.78 | 5.78 | 0 |
+| generated, step 800 | 13.77 | 13.94 | −1.2 % | 5.89 | 5.89 | 0 |
+| authored, step 300 (no proxies) | – | – | – | 3.02 | 3.01 | 0 |
 
-  Each halves' end states are bit for bit.
-- **Scenario matrix, CUDA, `run.sh --cuda cplhits`** (bit-exact, 12 rows): PASS, every row bit
-  for bit. None slower: pile2 −2.3 %, pile8 −2.2 %; bricks, rocks, wall and the rest within
-  ±0.3 %.
-- **Two-build A/B against 4060a92af**, which also covers the count pass's own change and the
-  list cap (CUDA, `ENGINE_CUDA_FMAD=0`, 3 processes each): PASS, all 12 rows bit for bit,
-  none slower. Faster: bricks −10.0 %, tumble −8.6 %, wall −4.4 %, piles −0.6 to −1.3 %; the
-  rest within ±0.4 %.
-- **Build checks:** `check.py`, `compile_cost.py --check` (0 failing) and `inline_budget.py`
-  (0 past) pass; no limit line raised.
-- **Not run (no Chrome for this work):** Chrome's WGSL validation of the modules
-  (`explicit-wgsl-check.mjs`) and Chrome's bit-for-bit A/B.
+How the runs were set up:
+- Per-vehicle kernel: `RUBBLE_REPLAY_SWITCHES=wide=0`.
+- Wide passes: `wide=1:wide_fused=1:self_split=1:group_split=0`.
+- Script: `out/ring-impact/cuda4.sh NAME cplhits TAG`.
+- Every half's end state is bit for bit.
 
-Keep bit 2048 as a switch while Chrome has not run this. Once Chrome's A/B passes, it can go
-together with the other test bits.
+Scenario matrix, CUDA, `run.sh --cuda cplhits`, all 29 rows (12 default, 17 more):
+- **PASS: every row bit for bit, none slower.**
+- Largest deltas: drive +3.7 % (under the 5 % threshold; that row has no rigid bodies, so the
+  change does not run in it) and pile2 −0.7 %. Every other row is within ±0.3 %.
+
+Build ratchets, on WGSL built from this tree after merging `origin/claude/vehicle-architecture`
+37617ec66 (`kernels`: `target/fast/kernel-store/5464ee5292869914/wgsl`):
+- `compile_cost.py --dup-check`: 0 failing.
+- `compile_cost.py --check`: 0 failing.
+- `inline_budget.py`: 0 past their budget.
+- `fanout.py --check`, on a fresh `kernels --closures` file: 121 files within their lines.
+- `check.py`: ok.
+- No limit line was raised.
+
+### Not merged: the count pass's hit word (32f96cb32)
+
+The first version had the count pass leave each node a hit word in its candidate-list record
+(word 11; the list cap 14, not 16): no shape, one box and its nearest face, or many. The node
+phase then skipped the walk for no shape or one box.
+- It works without per-node ranges, so it also gains on the wide passes and in browsers.
+- It grows the count helpers, which are inlined at two or three sites per kernel:
+  `cplCountShapes` +61 and `cplCountOne` +59 statements a copy, plus `cplFaceId` (276) at
+  every site.
+
+The ratchet it fails (measured on this tree with the patch applied):
+
+| kernels | over their duplication line by |
+|---|---|
+| 33 (frame, solo, wide, aero, selfsplit_step and _nocpl/_nosurf/_seg variants, `wide_aux` …) | +396 |
+| 28 (contact, contact_big, split_member, selfsplit_member_vv and their variants) | +457 |
+| 2 (`selfsplit_list`, `selfsplit_list_wide`: count helpers at 6 sites) | +4,266 |
+
+`compile_cost.py --check` and `inline_budget.py` still pass with it.
+
+Its gain on the wide passes, the World's default for a coupled car (CUDA, same setup as
+above):
+- authored, step 1100: 5.34 → 5.02 ms (−6.0 %);
+- authored, step 800: 5.10 → 5.04 ms (−1.1 %);
+- generated, step 1100: 5.90 → 5.62 ms (−4.6 %);
+- generated, step 800: 6.00 → 5.72 ms (−4.7 %);
+- every end state bit for bit.
+
+The cheapest way to get this without raising a line is to give the count helpers one call site
+per kernel. Then `coupleStep`, `coupleStepMembers`, `splitCoupleStep`, `selfsplit_frame` and the
+list kernel's fused steps would share one count call. That is a refactor of their schedules,
+not part of this change.
 
 ## 4. The generated sedan's frame
 
@@ -282,9 +328,10 @@ node over the face.
 
 - Committed:
   - 556384090, bb5f30af2 (measurement tools: no engine behaviour change);
-  - 32f96cb32 (the hits);
-  - the merge of 4060a92af;
-  - the replay fix after the merge.
+  - 32f96cb32 (the hit word), replaced by dd445a8f6 (the one-shape range);
+  - the merges of 4060a92af, c33088097 and 37617ec66;
+  - the replay fix after the merge;
+  - the `wide` key for `RUBBLE_REPLAY_SWITCHES`.
 - Mac tests (bit-exact), not run yet; the Mac GPU was unavailable from about 22:50
   (another agent's runaway replays). Native numbers from after 22:50 are not used here:
   showB's later steps, genB, showC and showD. The tests still to run:
