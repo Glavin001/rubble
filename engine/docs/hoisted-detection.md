@@ -361,3 +361,171 @@ switches; one contact pipeline remains.
 - The mountain peak's rebuild-rate rows (the analysis' time cap); its displacement and candidate
   rows are in.
 - Task 4 (build step 1): the gate (1.8x on `pile8` and the 20-car mountain at (c)) is not met.
+
+## 8. Step 1 built (`PERF_FLEET_HOIST`; on by default since §8.2; branch `claude/hoisted-fleet`, 2026-12-01)
+
+**Result: lossless (all 20 CUDA matrix rows bit for bit, with a direct invariant check), but far from the
+bound, so not turned on.** CUDA T4, `ENGINE_CUDA_FMAD=0 run.sh --cuda hoist`, 15 cm margin, on / off ms a
+frame: derby20_t5 54.5 / 59.8 (-8.8 %), clash32 47.1 / 49.2 (-4.3 %), side 15.4 / 15.7 (-2.1 %),
+mountain20_t7 69.9 / 70.9 (-1.4 %), pile32 102.8 / 103.2 (-0.4 %), mountain20_t12 85.4 / 85.7, pile8
+22.5 / 22.3 (+1.0 %), mountain20_late 83.5 / 79.8 (+4.6 %, worst frame 100 / 90), the rest within
++-1.5 %; verdict PASS (no row past 5 %). The time-only bound (§1) was pile8 -23 %, pile32 -28 %,
+mountain20_t7 -36 %, derby20_t5 -21 %.
+
+What is built (kernels `explicit_beams_fleet_hoist.slang` and the fh* parts of `_fleet_track.slang`,
+`_fleet_keep.slang`, `_fleet_plan.slang`, on the kept list's passes; host `explicit_plan/keep_pile.rs`):
+- Switch: since the merge of `claude/car-step-depth` (whose `PERF_OFFSETS_BY_TRI` took callers' bit 31 and pad
+  bit 27), the callers' **second** perf word: `PERF2_FLEET_HOIST` (bit 0; pad bit 26) and `PERF2_FLEET_KEEP_PILE`
+  (bit 1; pad bit 22). `FramePlanner::set_perf_flags2` / `perf_flags2`, `RUBBLE_PERF_FLAGS2`, `--ab-switch
+  perf2=MASK` (`hoist`, `keeppile` still work), the lab page's `perfFlags2` and `WebWorld.explicitAb2`
+  (`vehicle-lab-record.mjs --ab perf2=1`). The word's one table, and compile-time asserts that no two flags or
+  pad uses share a bit, are in `explicit_plan/carried.rs`. Margin in bits 23..24 (0: 15 cm, the default:
+  faster than 10 cm on every row measured, half the builds); invariant check in bit 25. After the merge and the
+  move: all 30 CUDA matrix rows bit for bit with the check on (`ENGINE_CUDA_FMAD=0`, commit d5e9294bc).
+- Build: a pair is kept within base + M of the triangle's raw box. Each node's slack is a third of its
+  smallest room in the shell (base + M .. base + 2M), 2M/3 with none. Per-owner regions (FK_CAP pairs), so a
+  build of some groups leaves the others' lists in place.
+- Trigger: the members' rest (the existing `fkTrackVehicle` call: no new call site in another file)
+  holds each node's motion since its build, less its contact group's reference (the group's predicted
+  mean motion), plus its travel, to its slack. Past it, the vehicle is stale. A pair not covered by both
+  lists, or with two references, is stale too. The first plan builds the stale groups only, before that
+  substep's tests; no readback.
+- Room: an owner past its region, or a triangle more than 16 m across (torn and dragged:
+  mountain20_late's is 360 m), voids that build. That pass tests exactly in the walk's boxes (FK_OVER) and
+  the switch backs off (136 passes, doubling to 16 times). Since bcaf84b83 a giant triangle is seen before
+  any build: each triangle's throttle step marks its owner when it is more than 15.9 m across (`fhGiant`,
+  fkAcc word 0, tagged with the pass), and the next first plan takes today's front, building nothing, when a
+  stale group holds such an owner (stale marks then kept: a build's section clears them). mountain20_late
+  +4.7 % -> +1.9 % (inside the gate), the other rows unchanged. No error, no dropped pair. Thrash rule: while
+  builds pass about 45 % of passes, today's front for 68 passes.
+- Invariant: `RUBBLE_FLEET_HOIST_CHECK=1` counts, every pass, the pairs inside today's box test, by
+  today's walk (its listed pairs) and by the kept list's tests, into a word `state_words` compares. A
+  missed pair then differs even when it would not have hit.
+
+Why it falls short (measured with `HOIST_STATS=1` in `explicit_replay`; builds a frame of 34 passes, the
+old translation-reference list beside it): pile8 6.0 (old 1.9), clash8 7.6 (old 0.5), derby20_t5 5.2 (old
+0.6), pile32 17 at 15 cm (33 at 10 cm: every pass). The per-node bound (the point plus twice the
+vertices, each with its absolute travel, a third of the room each) is 2-5x the design's per-pair relative
+criterion (§2), so builds stay frequent, and a build costs about today's front. On the 20-car mountain
+rows torn triangles over 16 m void every build, so those rows run today's front. A quiet pass still
+launches the plan, the throttles, the kept tests, four empty indirect launches and the post-throttles:
+step 2's folding is not built.
+
+### 8.1 Second session (2026-12-01): the trigger, the quiet pass, the mountain, the verdict
+
+**Verdict: not on by default, and stopped by the rule "under 10 % on the contact rows after tasks 1-2".**
+The hoist is lossless (30 CUDA rows bit for bit with the invariant check on, HEAD of `claude/hoisted-fleet`),
+but against today's default (`PERF_FLEET_KEEP`, the translation-reference list) it is -8.5 % on derby20_t5,
+-10.5 % on mountain20_t2, -4 % on clash32 and within +-2 % on every other contact row. What limits it is
+measured, below; neither a better trigger nor folding the quiet pass's launches can reach the bound with
+a static launch schedule.
+
+The baseline is not today's front. Every matrix "off" half runs `PERF_FLEET_KEEP`, which already reuses its
+list on most passes (builds a frame, `HOIST_STATS` off side: pile8 1.9, side 0.8, headon 0.4, clash8 0.5,
+derby20_t5 0.6; pile32, mountain20_t7/t12/late and pile8_s on today's front by its own back-off). The hoist
+can only win on (a) fewer kept pairs tested a substep and (b) staying off today's front where KEEP falls back.
+
+Where the frame goes (CUDA T4, `PROFILE_SPLIT=1`, ms a frame, on / off; the harness bug that ran both
+halves on the snapshot's flags is fixed in `explicit_replay --ab-profile`):
+
+| row | car step (`member`) | levels (`group`) | self walk+pairs | fleet tests | fleet plan | throttles | post | fleet total |
+|---|---|---|---|---|---|---|---|---|
+| pile8 | 12.7 / 12.8 | 0.9 / 0.9 | 3.6 / 3.6 | 2.0 / 1.9 | 2.4 / 2.4 | 0.6 / 0.5 | 0.3 / 0.3 | 5.3 / 5.0 of 22.2 |
+| side | 8.9 / 9.2 | 2.5 / 2.6 | 0.9 / 0.9 | 1.3 / 1.4 | 1.2 / 1.1 | 0.4 / 0.3 | 0.3 / 0.3 | 3.1 / 3.1 of 14.9 |
+| derby20_t5 | 15.7 / 15.8 | 12.1 / 12.2 | 3.7 / 3.7 | **3.9 / 8.9** | 2.2 / 2.2 | 0.6 / 0.5 | 0.3 / 0.3 | 7.0 / 11.9 of 59.4 |
+| pile32 | 23.2 / 23.1 | 48.9 / 48.9 | 10.7 / 10.7 | 16.3 / 15.8 | 2.4 / 3.6 | 1.6 / 1.7 | 0.4 / 0.4 | 20.7 / 21.5 of 105 |
+
+- The car-against-car detection that hoisting can remove is 20-23 % of the frame on pile8 and side, and it is
+  mostly launch latency (inference): 238 fleet launches a frame (7 a substep: the plan, the throttles, the
+  tests' module three times, the one-workgroup plan twice, the post), 5.0 ms on pile8, 21 us a launch on
+  average, while a pass that reuses its list does real work in three of them. It still launches all seven. The hoist changes
+  none of that: on pile8 and side its "on" column equals "off".
+- derby20_t5's gain (-4.9 ms) is all in the tests: the hoist's lists hold 44,000 pairs a build where KEEP's
+  hold 290,000 (its allowance of 5 cm a node and up to 30 cm between cars). That is the hoist's real win.
+- pile32 is levels (47 %) and the car step (22 %); the hoist builds every other pass there (33 builds, 44
+  reuses, then today's front for 263 passes by the thrash rule), so it cannot move it.
+
+Task 1, the trigger (`tools/hoisted-detection/per-vehicle-reference.diff`, measured, not kept): each
+vehicle's own reference (its sampled nodes' predicted mean motion) instead of its group's, each vehicle's
+least headroom (slack less motion) kept by the rest, and a pair of partners stale when their references'
+difference (with the origins' rounding, as KEEP's fkPairCheck computes it) is past three times either's
+headroom; a rest-pass tag so an untracked vehicle is never trusted. Sound (each node's share plus a third of
+the difference is under a third of its room) and bit for bit on 30 rows with the check on. Builds a frame
+(10 frames from each state), group reference -> per-vehicle reference: pile8 6.0 -> 9.3 (+9 % slower than
+KEEP, a FAIL), side 3.5 -> 4.2, headon 2.5 -> 2.6, clash8 1.2 -> 1.1, pile32 3.3 -> 3.6, derby20_t5 5.2 ->
+4.1, mountain20_t2 1.2 -> 0.7. The difference term is charged against the vehicle's tightest node (a
+spinning wheel's, a crumpling corner's), so it trades one coupling for another; the per-pair relative
+criterion (§2) would need a test of every shell pair each substep, a second tests pass. Kept pairs a build
+(the same 10 frames): pile8 43, side 3,100, headon 2,200, derby20_t5 44,500, pile32 108,500.
+
+Task 2, the quiet pass: not built. Folding needs the GPU to skip launches, which a static schedule cannot
+do without a readback: the build's four launches (the one-workgroup plans, the walk, the pairs) must be in
+every substep's schedule because any substep may build. Ways that would work, none lossless-cheap here:
+CUDA graph conditional nodes (engine-cuda only; WebGPU has nothing like them); building on a fixed cadence
+with an exact single-launch fallback (a brute-force walk) for the substeps between; folding the post into
+the next substep's throttle step (saves 33 launches a frame, about 0.3 ms on pile8, and needs the post's
+inputs of the pass before saved per triangle). The throttle step and the post are each a triangle's own
+state machine each substep (bit for bit), so they stay.
+
+Task 3, the mountain (`tools/hoisted-detection/oversize-exempt.diff`, `RUBBLE_REPLAY_A2=2097152`): **a
+time-only bound, results differ** (the giant triangles are left out of the hoist's half only; the KEEP half
+still walks them on today's front): mountain20_t7 68.3 / 71.5 (-4.5 %; 7.4 builds a frame, 131 passes on
+today's front by the thrash rule), mountain20_t12 70.4 / 86.0 (-18.2 %, 6.6 builds a frame), mountain20_late
+70.4 / 79.4 (-11.3 %; 4.7 builds a frame, 186 thrash passes). `origin/claude/ghost-triangles` (d8539cc18)
+has the generator fix pushed (watcher beams kill a triangle once its part's fastenings are all gone; on the
+late states the longest live edge falls from 459 m to 2.5 m). To measure on regenerated states: merge it,
+regenerate the sedan (`vehicle_gen_rig sedan --out out/gen/sedan_new`, CPU), remake the mountain and derby
+states on the Mac (`run.sh --make mountain20_t7 mountain20_t12 derby20_t5`, `BIT_EXACT=0 run.sh --make
+mountain20_late`, under the GPU lock), `matrix.py --make-portable`, then `run.sh --cuda hoist` on them.
+
+Task 4: done (the giant-triangle mark above).
+
+The kept state (HEAD, group reference, giant mark), all 30 CUDA rows with the check on, on / off ms a frame:
+PASS, every row bit for bit; derby20_t5 54.0 / 59.1 (-8.7 %), mountain20_t2 32.2 / 36.1 (-10.6 %), clash32
+47.2 / 49.2 (-4.0 %), side 15.2 / 15.5 (-2.3 %), pile8_s -1.9 %, derby20_t2 -0.9 %, pile32 -0.5 %,
+mountain20_t7 0.0 %, mountain20_t12 0.0 %, pile8 +1.0 %, headon +0.9 %, barrier +1.4 %, pile2 +1.7 %,
+mountain20_late +2.3 %; rows without contact within +-0.4 %.
+
+Not run: Chrome module validation, `compile_cost.py`, `inline_budget.py`, `fanout.py` (they need the WGSL
+built locally; the engine target was deleted for disk), and every Mac rung (no default flip). `check.py`
+passes. The wgpu crates' compile (vehicle_lab, engine-world, the wasm `explicitAb2`, the tests) was not
+built: two remote builds of that selection ran past the 10-minute cap.
+
+### 8.2 Third session (2026-12-01): merged, back under every build limit, on by default
+
+**Decision: `PERF2_FLEET_HOIST` is on by default** (`perf_bits::perf_flags2_default`, the lab page's
+"car-to-car detection hoisted" checked). Opt-out: `RUBBLE_FLEET_HOIST=0`, `RUBBLE_PERF_FLAGS2=0`, the lab's
+control or `fleetHoist=0`. The bar was the project's gate (every row bit for bit, none slower past 5 % and
+0.05 ms), not "contact rows 10 % faster" (§8.1's stop).
+
+- Merged `claude/vehicle-architecture` (levels fix, contact offsets by triangle and the kept self-collision
+  list on by default). The second word's defaults are `perf_bits.rs`'s; `carried.rs` keeps the one table of
+  the word after the beam order and its compile-time check.
+- Build limits: every line of `tools/build-time/` is vehicle-architecture's, plus one new line,
+  `kernels/explicit_beams_fleet_hoist.slang 44` (fan-out, its siblings' value; coordinator's go-ahead). The
+  branch had raised the inline budget of `split_fleetfront` and the duplication of `split_fleetplan`; both
+  now come in under the old lines: every prefix row is a run of words, so `flPrefix` takes its row's first
+  word once and `flFind` became `flFindAt(row, x)` with each caller's own row helper (the same integer
+  addresses): `split_fleetfront` 3121 -> 2896 inlined lines (vehicle-architecture: 2972), `split_fleetplan`
+  22144 -> 20160 (20126), its duplication 3686 -> under 3665. `compile_cost.py --check`, `--dup-check`,
+  `inline_budget.py`, `fanout.py --check`, `check.py`: pass. The size-allowlist lines the second word's
+  plumbing had raised are back (code moved to `explicit_fleet_keep_debug.rs`, `vehicle_lab/options.rs`,
+  `examples/vehicle_lab/ab.rs`).
+- Compile: `cargo check` of engine-webgpu, engine-world, engine-world-lab (tests, examples) and the wasm host
+  (`explicitAb2`) on wasm32.
+- CUDA T4, all 29 portable rows, `ENGINE_CUDA_FMAD=0`, `RUBBLE_FLEET_HOIST_CHECK=1`,
+  `RUBBLE_REPLAY_PERF_SET=268435460` (the levels kernel as it now runs by default), on / off ms a frame:
+  **PASS, every row bit for bit**; derby20_t5 48.5 / 54.0 (-10.3 %), mountain20_t2 33.9 / 37.8 (-10.5 %),
+  clash32 -3.7 %, side -2.6 %, pile8_s -1.9 %, derby20_t2 -1.4 %, pile32 -0.1 %; slowest barrier +1.4 %,
+  pile2 +1.3 %, pile8 +1.0 %; rows without contact within +-0.4 %.
+- Mac GPU suites with `RUBBLE_FLEET_HOIST=1` (`RUBBLE_BIT_EXACT=1`, `--profile fast`): `fleet_hoist_gpu` (its
+  first run: a pile and a head-on crash that rebuilds mid-frame, bit for bit with the check on),
+  `explicit_loop_cap`, `fleet_contact_gpu`, `group_split_gpu`, `explicit_contact_gpu`,
+  `levels_once_offsets_gpu`, `fleet_keep_pile_gpu`, and perf-verify's list (`explicit_beams_bitwise`,
+  `explicit_pair_reuse_gpu`, `explicit_beam_order_gpu`, `debris_retire_gpu`, `showcase_car_gpu`,
+  `vv_grid_gpu`, engine-world `explicit_vehicles`, `vehicle_lab_reset`, `vehicle_lab_piece_windows`): all
+  pass. `fleet_keep_pile_gpu` measures its own switch with the hoist off (the hoist covers piles the same
+  way, so with it on both halves reuse alike).
+- Not run: `fast-check.sh` on fresh fixtures (none in this worktree; the matrix's `.fx` here predate the
+  merge's layout and must not be replayed: one hung the Mac GPU). Chrome: below.
+

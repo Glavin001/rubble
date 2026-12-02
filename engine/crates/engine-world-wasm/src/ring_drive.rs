@@ -153,11 +153,14 @@ impl WebWorld {
             let mut specs =
                 engine_webgpu::ExplicitBeamsGpu::compute_specs_for(&fleet, Some(coupling.capacity), coupling.bit_exact);
             if warmup {
-                // (The lone car runs the wide passes with the coupling on, coupled-wide.md: the
-                // reused pair list's modules, the list's and the self split's walk and pairs,
-                // are compiled ahead with them. The self split's own step module stays
-                // deferred: a lone car on the wide passes never takes the split, so warming
-                // it would only lengthen the load, by about 30 s cold.)
+                // (The lone car runs the wide passes with the coupling on (coupled-wide.md;
+                // before 2026-12-02 `set_coupling_on` turned them off): the reused pair list's
+                // modules, the list's and the self split's walk and pairs, are compiled ahead
+                // with them. The self split's own step module stays deferred: a lone car on
+                // the wide passes never takes the split (only `Kernel::Frame` frames do), so
+                // warming it would only lengthen the load, by about 30 s cold. With
+                // RUBBLE_COUPLED_WIDE=0 (native only) the frames stay on the frame kernel until
+                // the split's modules are compiled (`pipeline_ready`, the same results).)
                 engine_webgpu::ExplicitBeamsGpu::ahead_reachable(&mut specs, false);
             }
             crate::warm_pipelines(&device, &specs, hear.clone()).await.map_err(err)?;

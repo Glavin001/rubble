@@ -50,7 +50,7 @@ pub use state_diff::state_differences;
 use surface_gpu::{split_entries, surface_split_for, Split};
 #[path = "explicit_vv_wide_gpu.rs"] mod vv_wide_gpu;
 #[path = "explicit_continuous_gpu.rs"] mod continuous_gpu;
-#[path = "explicit_self_census.rs"] mod self_census; #[path = "explicit_profile.rs"] mod profile; #[path = "explicit_warm.rs"] mod warm; #[path = "explicit_schedule_state.rs"] mod schedule_state;
+#[path = "explicit_self_census.rs"] mod self_census; #[path = "explicit_profile.rs"] mod profile; #[path = "explicit_warm.rs"] mod warm; #[path = "explicit_schedule_state.rs"] mod schedule_state; #[path = "explicit_fleet_keep_debug.rs"] mod fleet_keep_debug; #[path = "explicit_snapshot_check.rs"] mod snapshot_check;
 pub use profile::ProfileStaged;
 
 pub struct ExplicitBeamsGpu {
@@ -1119,6 +1119,7 @@ pub fn explicit_shader_checks_off(device: &wgpu::Device) -> u32 {
 /// An explicit module, with wgpu's runtime checks as [`explicit_shader_checks_off`] says.
 #[doc(hidden)]
 pub fn explicit_shader_module(device: &wgpu::Device, desc: wgpu::ShaderModuleDescriptor<'_>) -> wgpu::ShaderModule {
+    desc.label.inspect(|name| crate::note_pipeline_creation(name)); // (A browser host's cold creation mid-run.)
     shader_module_without(device, desc, explicit_shader_checks_off(device))
 }
 
@@ -3107,7 +3108,7 @@ impl ExplicitBeamsGpu {
         }
         let nv = self.layout.spans.len();
         // (The kept candidates' region ends before the levels'.)
-        let end = at + plan::fleet_next_words(nv, w[49] as usize, self.layout.total[2] as usize) - plan::fleet_level_words(nv);
+        let end = at + plan::fleet_next_words(nv, w[49] as usize, self.layout.total[2] as usize) - plan::fleet_level_words(nv) - plan::fleet_pile_words(nv);
         let ctl = end - plan::FLEET_CTL_WORDS;
         let next: Vec<u32> = bytemuck::cast_slice(&self.read(&self.bufs[8])).to_vec();
         // (FK_DEBUG=1: why a list is or is not kept, from the control words and the plan.)
@@ -3119,21 +3120,6 @@ impl ExplicitBeamsGpu {
         self.queue.write_buffer(&self.bufs[8], ((ctl + 5) * 4) as u64, &[0u8; 32]);
         self.queue.write_buffer(&self.bufs[8], ((ctl + 15) * 4) as u64, &[0u8; 4]);
         out
-    }
-
-    /// Measurement (FK_DEBUG=1, with [`Self::take_fleet_keep_stats`]): why a list is or is
-    /// not kept: the control words (the kernel's fkCtl), each vehicle's partners in the plan
-    /// and of the last pass against the partners a build covers, and what the last build covered.
-    fn fleet_keep_debug(&self, next: &[u32], at: usize, ctl: usize) {
-        let (w, nv, cover) = (&self.planner.words, self.layout.spans.len(), plan::FLEET_KEEP_COVER);
-        let c = &next[ctl..ctl + plan::FLEET_CTL_WORDS];
-        eprintln!("     fk ctl: mode {} valid {} epoch {} wait {} (streak {}) subs {} (over {}) pass {}", c[0], c[1], c[2], c[3] & 0xFFFF, c[3] >> 16, c[4] & 127, c[4] >> 7, c[14]);
-        // The plan's adjacency (flAdjFirst, flAdjAt) and the last pass's bits (1 partners,
-        // 4 a later copy of a pair); the build's cover (before four rows of nv + 1 and 9 · nv).
-        let (adj, bits, covered) = (at + nv + 1, at + nv + 1 + 2 * w[49] as usize, ctl - 9 * nv - 4 * (nv + 1) - nv * (cover + 1));
-        let count = |v: usize, mask: u32, want: u32| (next[at + v]..next[at + v + 1]).filter(|&e| next[bits + next[adj + e as usize] as usize] & mask == want).count();
-        let per = |f: &dyn Fn(usize) -> usize| (0..nv).map(f).collect::<Vec<_>>();
-        eprintln!("     fk partners in the plan (a build covers {cover}): {:?}; of the last pass: {:?}; covered at the last build: {:?}", per(&|v| count(v, 4, 0)), per(&|v| count(v, 5, 1)), per(&|v| next[covered + v * (cover + 1)] as usize));
     }
 
     /// Measurement: the big triangles the last walking contact pass gave threads of their
@@ -3157,7 +3143,7 @@ impl ExplicitBeamsGpu {
         }
         let nv = self.layout.spans.len();
         // (The kept candidates' region ends before the levels'.)
-        let end = at + plan::fleet_next_words(nv, w[49] as usize, self.layout.total[2] as usize) - plan::fleet_level_words(nv);
+        let end = at + plan::fleet_next_words(nv, w[49] as usize, self.layout.total[2] as usize) - plan::fleet_level_words(nv) - plan::fleet_pile_words(nv);
         let mean = end - plan::FLEET_CTL_WORDS - 6 * nv;
         let origin = mean - 3 * nv;
         let next: Vec<u32> = bytemuck::cast_slice(&self.read(&self.bufs[8])).to_vec();
@@ -3952,9 +3938,10 @@ impl ExplicitBeamsGpu {
         bytemuck::cast_slice(&out).to_vec()
     }
 
-    /// Tests only: a snapshot from [`Self::snapshot_to_bytes`] (the same fleet and layout).
+    /// Tests only: a snapshot from [`Self::snapshot_to_bytes`] (the same fleet and layout; else a panic first, [`Self::snapshot_layout_error`]).
     #[doc(hidden)]
     pub fn snapshot_from_bytes(&self, bytes: &[u8]) -> GpuSnapshot {
+        self.snapshot_layout_error(bytes).inspect(|e| panic!("explicit beams: {e}"));
         let w: Vec<u32> = bytemuck::pod_collect_to_vec(bytes);
         let state = plan::PlannerState::from_words([w[0], w[1], w[2], w[3], w[4]]);
         let n = w[5] as usize;
@@ -3963,9 +3950,6 @@ impl ExplicitBeamsGpu {
         for b in self.snapshot_sources().iter().take(n) {
             let len = w[at] as usize;
             at += 1;
-            // (A shorter buffer: the indirect arguments of a build with fewer dispatches,
-            // the rest zero.)
-            assert!(len as u64 * 4 <= b.size(), "explicit beams: a snapshot of another layout");
             let c = self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("explicit-beams-snapshot"),
                 size: b.size(),
@@ -3992,7 +3976,7 @@ impl ExplicitBeamsGpu {
         self.planner.restore(snap.state);
     }
 
-    fn snapshot_sources(&self) -> Vec<wgpu::Buffer> {
+    pub(crate) fn snapshot_sources(&self) -> Vec<wgpu::Buffer> {
         let mut v: Vec<wgpu::Buffer> = self.bufs[3..9].to_vec();
         v.push(self.contact.args.clone());
         v
