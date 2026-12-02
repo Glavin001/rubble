@@ -64,10 +64,7 @@ fn main() -> anyhow::Result<()> {
     let perf0 = replay_perf_masks(&mut x);
     let apply = |x: &mut CudaExplicitBeams, on: bool| -> anyhow::Result<()> {
         match switch.as_str() {
-            s if s.starts_with("perf=") => {
-                let mask: u32 = s["perf=".len()..].parse()?;
-                x.planner_mut().set_perf_flags(if on { perf0 | mask } else { perf0 & !mask });
-            }
+            s if s.starts_with("perf=") => x.planner_mut().set_perf_flags(perf_half(s, perf0, on)?),
             s if s.starts_with("a2=") => x.planner_mut().set_ablation2(a2_half(s, on)?),
             "groupsplit" => {
                 x.set_group_split(on);
@@ -330,6 +327,12 @@ fn print_peak(runs: &[Vec<f64>]) {
         each.len(),
         each.iter().map(|m| format!("{m:.2}")).collect::<Vec<_>>().join(" ")
     );
+}
+
+/// `--ab-switch perf=MASK`: the fixture's flags with MASK on the on half, without it on the off half.
+fn perf_half(s: &str, perf0: u32, on: bool) -> anyhow::Result<u32> {
+    let mask: u32 = s["perf=".len()..].parse()?;
+    Ok(if on { perf0 | mask } else { perf0 & !mask })
 }
 
 /// `--ab-switch a2=MASK` (measurement, time only): the second measurement word's MASK on the
