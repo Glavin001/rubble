@@ -319,6 +319,12 @@ Notes per item:
       engine-metal `explicit_parity`, `explicit_drive_parity`: pass. Build ratchets on
       fresh WGSL (`check.py`, `compile_cost.py --check` and `--dup-check`,
       `inline_budget.py`, `fanout.py --check`): pass, no limit raised.
+    - CUDA two-build against `claude/levels-barriers` (29 rows, `ENGINE_CUDA_FMAD=0`,
+      `--env RUBBLE_REPLAY_PERF_SET=268435460`, fixtures made by this branch; barrier and
+      side's `--make-portable` failed, the known tool problem, so theirs are today's from
+      another worktree): 29/29 bit for bit, PASS. pile8 −1.5 %, mountain20_t2 −1.3 %,
+      side −1.0 %, barrier −0.7 %, clash2 −0.5 %, the rest −0.4 to +0.2 % (pile32 +0.2 %,
+      tumble +0.2 %, within noise).
 - **A2.** Re-profile `pile32` and `headon` first: the line numbers in `matrix-1202` are from
   1ade04f51 and the file has moved. Expect a chain of loads where each address depends on
   the last (group header → member → hit record). The fix is to read the chain's ends once
