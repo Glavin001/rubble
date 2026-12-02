@@ -1,0 +1,234 @@
+# Applying contact hits: the self hits and the car-to-car levels, split by measurement (2026-12-01)
+
+Branch `claude/hit-application`, based on `origin/claude/vehicle-architecture`. The early
+measurements were taken before the one-pass levels (1a34845f9). The levels split was taken again
+after it, and the result is on top of it.
+
+Car: the generated sedan (`out/gen/sedan_new`). States: the scenario matrix's portable fixtures.
+Backend: CUDA on Modal (T4), strict floats (`ENGINE_CUDA_FMAD=0`), with the levels fix on in both
+halves (`RUBBLE_REPLAY_PERF_SET=268435460`) wherever the levels kernel must run.
+
+## Verdict
+
+**Built and kept, on by default with no switch: the levels' two-body slots and partners in one
+pass (`lvSlotTable` in `explicit_beams_fleet_once.slang`).**
+- It is bit for bit on all 29 matrix rows against the older levels path, which is an independent
+  implementation of the same physics.
+- It is faster where cars pile up:
+
+| row | change a frame (CUDA T4, 29 rows, table off against on in one container) |
+|---|---|
+| pile32 | 72.65 → 69.25 ms, **−4.7 %** |
+| mountain20_t7 | 64.65 → 63.21 ms, **−2.2 %** |
+| pile8_s | −1.5 % |
+| derby20_t5 | −1.0 % |
+| every other row | within ±0.4 % (noise) |
+
+**Not built: the self hits' path.** The split shows the hits' own work is short ALU chains, not
+loads, atomics, barriers or order. The lossless restructuring available removes 5 to 10 µs a
+substep, which is −0.8 to −1.6 % of pile8. That is under the 3 % bar the brief set for it.
+
+**Two side findings:**
+- `explicit_replay --ab-profile` timed its per-kernel table with the snapshot's flags on both
+  halves. It is fixed here by cherry-picking 2bf8c5453 (§4).
+- Computing a self hit's force twice leaves the force bit-identical, but changes the end state
+  repeatably per build: a defect lead, handed off (§3,
+  `tools/hit-application/force-twice-repro.md`).
+
+## 1. How it was measured
+
+**Do twice in one launch, never skip.** Each part of a dispatch was run a second time in the same
+launch. Where the part writes order-free integer sums, the second copy's values are scaled by a
+runtime 0, so it does the same atomics and leaves the same state.
+- The bits are in the second measurement word (`HA_M`), from `tools/hit-application/measure.diff`.
+- `explicit_replay`'s new switch `a2=MASK` sets the bit on one half only, so both halves run in
+  one container from one state. Three rounds of 10 frames of 34 substeps each.
+- Each part's cost is the change of its kernel in the per-kernel table, divided by 34, in µs a
+  substep.
+- The second copy runs with warm caches, so every number is a **lower bound** on the part's cost.
+- Every bound was bit for bit except the force twice (§3).
+- Scripts: `tools/hit-application/run-bound.sh`, `parse.py`, `census.py`.
+
+**Censuses.** `RUBBLE_REPLAY_SELF_CENSUS=1` with bit 2^20 (self) or 2^21 (levels) counts over 10
+frames from each row's state.
+
+## 2. The split
+
+### 2.1 Self hits: the members' rest dispatch (`selfApply` on the generated sedan)
+
+The sedan is two-body and not dissipative. Its hits run one round, with no scan and no residual
+pass (car-step-depth §10).
+
+Census, per car-substep:
+
+| row | hits (most) | (hit, role) items | distinct nodes | beam entries a node | hits with a force |
+|---|---|---|---|---|---|
+| pile8 | 32.1 (74) | 128 | 76 | 18.1 | 84 % |
+| pile32 | 18.9 (47) | 76 | 51 | 18.7 | 83 % |
+| headon | 12.6 (17) | 50 | 39 | 18.4 | 78 % |
+| clash8 | 12.1 (18) | 48 | 37 | 18.7 | 82 % |
+| mountain20_t7 | 26.1 (38) | 104 | 66 | 18.6 | 84 % |
+
+Every car-substep in a pile has hits.
+
+How the work is laid out across lanes:
+- The fill (`hitFbFill`) runs one (hit, role) a lane. Each lane walks its node's ~18 beam entries
+  4 loads at a time, about 5 dependent load rounds after 3 address loads.
+- The round runs one hit a lane, which is 1 to 3 warps. Each lane does a chain of strict-float
+  arithmetic: 4 accelerations in a loop that is not unrolled, the reduced mass, and
+  `contactResponse`.
+- The hits are spread over the lanes, not serial in a few.
+
+Do-twice bounds, µs a substep:
+
+| part | pile8 | headon | mountain20_t7 | pile32 |
+|---|---|---|---|---|
+| the beam forces' records (`hitFbFill`) | 8.0 | 7.8 | 8.0 | 10.9 |
+| the force round (`selfTwoBodyForce`) | 14.0 | 13.6 | 14.1 | 8.8 |
+|   of it: the 4 accelerations | 2.3 | 2.4 | 2.1 | 2.0 |
+|   of it: the inverse masses | 1.0 | 1.2 | 1.2 | 1.4 |
+|   of it: the surface and `contactResponse` | 4.3 | 5.2 | 4.0 | 2.8 |
+| the adds (24 atomics a hit) | ≈ 0 | ≈ 0 | ≈ 0 | ≈ 0 |
+| 4 barriers (the residual phases') | ≈ 0 | ≈ 0 | ≈ 0 | ≈ 0 |
+| the prologue (list state) and the list save | ≈ 0 | ≈ 0 | ≈ 0 | ≈ 0 |
+
+"≈ 0" means within ±0.7 µs.
+
+So the hits' own work is about 22 µs a substep on pile8 (T4) of the dispatch's 58.7 (Mac,
+car-step-depth §8.3) or 66 (T4, substep-stages). The rest of the dispatch is its cold start:
+- the launch's fixed 6–10 µs (substep-stages §0);
+- first touch of the hit records and nodes.
+
+Restructuring the work cannot remove that.
+
+The form that would reach this part's floor, and why it was not built:
+- Move each node's acceleration and inverse mass into the fill lanes, which run in parallel.
+- Have the round read one level of records.
+- Issue the fb walk's loads 8 to 12 at a time.
+
+That form is lossless and the same arithmetic in the same order. Its reach is the loop and
+inverse masses (3.3 µs), part of the record chain, and part of the fill's rounds: −5 to −10 µs, or
+−0.8 to −1.6 % on pile8, about −2 % on headon, and under 0.5 % on pile32. Under the brief's 3 % on
+pile8, so the coordinator's decision was not to build it.
+
+### 2.2 Car-to-car: the levels kernel (`fleetLevelsOnceTry`)
+
+Census, per group call:
+
+| row | hits T (most) | owners with hits H | path |
+|---|---|---|---|
+| pile32 | 167.6 | 21 | the lanes' way; never `lat` |
+| mountain20_t7 | 33.3 | 3.9 | the lanes' way |
+| clash8 | 2.9 | 1.2 | the lanes' way |
+| headon | 3.0 | 1.2 | the lanes' way |
+| pile8 (t 8) | 0 | 0 | no car-to-car hits in this state |
+
+Every hit is two-body. `vvStagedHit` returns at once because the sedan is not dissipative, so the
+residual staging does nothing.
+
+Do-twice bounds, µs a substep:
+
+| part | pile32 | mountain20_t7 |
+|---|---|---|
+| the lane's hit found and worked out (staging), whole | 152 | 53 |
+|   of it: the masses with the two-body slot (`flSlot`'s walk of the owner's adjacency, 2 dependent loads an entry) | **68.7** | **47.5** |
+|   of it: the accelerations and the response | 17 | 15 |
+|   of it: the triangle | 4.7 | 4.1 |
+|   of it: the hit test (clip or vote) | ≈ 0 | 13 |
+| the partner masks (one lane an owner walking its adjacency) | 4.2 | 12.3 |
+| the snapshot | ≈ 21 | ≈ 0 |
+| the adds | ≈ 35 | ≈ 0 |
+| relaxation rounds (before 1a34845f9; gone on this base) | 136 | 20 |
+
+The pile32 and mountain20_t7 values for the slot walk, staging and partner masks are on the
+one-pass base. The others were taken before it, and that part of the kernel did not change.
+
+Before the change, pile32's levels kernel was 17.0 ms a frame, 500 µs a substep, on the one-pass
+base. The largest lossless item is the slot walk, which every hit's lane does on its own.
+
+## 3. The force computed twice (open; handed off)
+
+Bit 2^16 makes `selfRound` compute each self hit's force a second time and store it again. The A/B
+is not bit for bit on any of the 5 rows; after 10 frames every binding differs. The other bits'
+duplicates were bit for bit: the fill, the adds, barriers, prologue and save.
+
+A census with 2^16 and 2^20 compared the two copies, and a third copy summed straight from the
+beams (no records), word for word for every hit. On pile8 and headon it found **0 differences**
+(for example car 3 of pile8: 22,687 hits computed twice, all equal). So the second copy reads
+nothing the first wrote, and the compiler does not change the values. Yet the end state differs,
+repeatably within the build.
+
+Hypothesis, not proven: a layout-dependent value elsewhere in the member module, such as a local
+read before it is written. Added code moves register allocation and changes it. If so, it could
+sit behind other unexplained mismatches.
+
+Exact commands, first differing words and leads: `tools/hit-application/force-twice-repro.md`.
+The coordinator has given it to a separate agent.
+
+## 4. The `--ab-profile` tool bug
+
+`explicit_replay`'s profile (`PROFILE_SPLIT=1` on `run.sh --cuda`) restored the fixture's snapshot
+before its timed frames and before its per-kernel table, without setting the switch again. The
+snapshot holds the planner's words, the perf flags among them, so **both halves of every
+per-kernel table, and of its GPU-frame line, ran the snapshot's flags.** The matrix's frame times,
+its verdict and its bit-for-bit check were not affected: they set the switch after every restore.
+
+- I found it here: a do-twice bit showed 0 µs in the table and +14 µs once the switch was set
+  again.
+- It was fixed independently on `claude/hoisted-fleet` (2bf8c5453). That commit is cherry-picked
+  here as 7747ac0f9, so the merge does not conflict.
+
+Void as a result: every on/off per-kernel table from `run.sh --cuda SWITCH` with `PROFILE_SPLIT=1`
+before that fix. Measurement words applied to both halves, such as `RUBBLE_REPLAY_A2` and
+`AB_PERF_BOTH`, were unaffected. Named instances:
+- car-step-depth §9.1's member-kernel on/off pair (12.680 / 12.678).
+- §10's "time-only bound of the scan" member-kernel pairs. These came from `A2` on both halves
+  compared between runs, so they stand as between-run numbers. They are not void, but they are
+  noisy.
+
+## 5. What was built: the slot table (`lvSlotTable`, `lvSlotSeed`)
+
+Before the lanes work out their hits, one pass over the listed owners' adjacency entries does the
+following:
+- It splits the entries between the lanes: `LANES / H` lanes an owner, each entry once.
+- Each entry whose partner is a group member puts its index into a workgroup table (owner j,
+  partner's member rank) by atomic minimum. So the table holds the first matching entry, the one
+  `flSlot`'s walk finds.
+- Each entry ORs its partner bit into the owner's masks, by `fleetLevelsOnceTry`'s rule.
+- Then a lane an owner writes the masks to `gsPart` as the walk did. The walk loop runs zero times
+  when the table exists.
+
+Each hit's lane then reads its partner's member rank and the table entry, and sets `flSlot`'s
+kept value to (va, vh, that entry's slot). Its `vvSplitPoint` calls read the slot without the
+walk: the same entry, the same slot. That entry's slot is clamped to the room, or 0 when there is
+no match.
+
+When it does not apply, the walk runs as before:
+- a partner that is not a member;
+- a table that does not fit (1 + H·k + 2H words of `gsCount`, which is free once the owners' count
+  is read; at most 1,184 words);
+- hits past the lanes (`lat`).
+
+Costs and limits:
+- No new workgroup storage.
+- Two functions, each called from one place.
+- The predicted Chrome compile of `split_grouplevels` goes from 8.5 / 8.7 s to 8.6 / 8.8 s
+  (the cap is 10 s).
+- `compile_cost --check`, `--dup-check`, `inline_budget.py`, `fanout.py --check` and `check.py`
+  all pass with no line raised.
+
+## 6. Proof and checks
+
+- **CUDA, bit for bit against the older levels path** (`run.sh --cuda perf=268435460`, 29 rows,
+  strict floats): PASS, every row bit for bit. The halves are the levels-once module with the
+  table against `fleetLevelsAny`.
+- **CUDA, the table's own A/B** (a temporary measurement gate, `a2=16384`, 29 rows, not
+  committed): PASS, every row bit for bit, timings as in the verdict.
+- **New permanent test:** `levels_once_offsets_gpu::levels_once_slot_table_many_partners_is_bit_for_bit`.
+  Nine cars driven together on a 3 × 3 grid, so owners have several partners. Levels-once with the
+  table, against the older path, every state word, 40 frames.
+- **Mac, wgpu suites (queued in the background):** `levels_once_offsets_gpu`,
+  `fleet_contact_gpu`, `group_split_gpu`, `explicit_contact_gpu`, `explicit_loop_cap`. Results:
+  see the report.
+- **Chrome:** module validation, and one frame-locked bit-for-bit A/B on the 8-car mountain with
+  `--ab 268435460`. Results: see the report.
