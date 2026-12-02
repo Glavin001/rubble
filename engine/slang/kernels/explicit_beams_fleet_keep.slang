@@ -584,12 +584,15 @@ void fkWalk(uint gt, uint sub, uint subs, bool test)
     // (FH_GIANT_LIST, fhGiantList: up to FH_GIANT_LIST_M listed by the walk below; a dead triangle none.)
     bool giantList = hoist && fhGiantList();
     if (giantList && fhTriDead(gt)) return;
-    if (every && hoist && !(max(ext.x, max(ext.y, ext.z)) <= (giantList ? FH_GIANT_LIST_M : 16.0)))
+    if (every && hoist && !(max(ext.x, max(ext.y, ext.z)) <= (giantList ? (fhGiantAny() ? FH_GIANT_ANY_M : FH_GIANT_LIST_M) : 16.0)))
     {
         gAcc[fkAccCtl(2u)].max(1);
         gNext[vvTriPairsAt(va) + 1u] = 0u;
         return;
     }
+    // (FH_GIANT_ANY: the pairs of a triangle past FH_GIANT_LIST_M, fhGiantCostAt.)
+    bool giantNew = giantList && fhGiantAny() && !(max(ext.x, max(ext.y, ext.z)) <= FH_GIANT_LIST_M);
+    fhKept = 0u;
     if (every)
     {
         for (uint e = sub, eStop = EB_END(376, e, cands, subs); e < eStop; e += subs)
@@ -612,6 +615,7 @@ void fkWalk(uint gt, uint sub, uint subs, bool test)
             }
             if (!fkKeepPair(va, gt, asuint(E.w))) return;
         }
+        if (giantNew && fhKept != 0u) gAcc[fhGiantCostAt()].add(int(min(fhKept, 0x3FFFFFu) << 4u));
         return;
     }
     int3 c0 = int3(f0);
