@@ -213,18 +213,89 @@ uint hullGeometry(uint v, uint base, float scale, uint at)
     return nv | (ne << 8);
 }
 
-// cpl_plan's records a lane a shape (the n shapes in gsSorted, their bodies and faces
-// in gsBody and gsFaces, every body and plane within its room): the same records the
-// serial walk writes. Shape k's body slot is its body's number in order of first
-// appearance, its planes follow the earlier shapes' faces, its body's range is the
-// body's first and last shape.
+// Shape k's records (the shapes in collider order at GS_SORTED, its body `body`): its
+// body's first shape f and last shape `last`, its body's slot (the bodies' number in
+// order of first appearance) and its planes' first record po (after the earlier shapes'
+// faces). The body's record when k is its first shape. The serial walk's records.
+void cplShapeRecord(uint v, uint k, uint body, uint f, uint last, uint slot, uint po)
+{
+    uint c = gsMem[GS_SORTED + k];
+    uint b2, kind;
+    float4 sph = colliderSphere(c, b2, kind);
+    uint j = slot;
+    if (f == k)
+    {
+        uint b = brec(v, j);
+        float4 p0 = gBodies[7u * body];
+        float4 p2 = gBodies[7u * body + 2u];
+        float4 p3 = gBodies[7u * body + 3u];
+        float4 p4 = gBodies[7u * body + 4u];
+        gMisc[b] = asuint(float4(p0.xyz - asfloat(gMisc[v].xyz), p0.w));
+        gMisc[b + 1u] = asuint(gBodies[7u * body + 1u]);
+        gMisc[b + 2u] = asuint(float4(p3.xyz, 1.0));
+        gMisc[b + 3u] = uint4(asuint(p4.xyz), body);
+        // (1/I, w): w the body's shape range, first + 1 | (last + 1) << 16.
+        uint4 r4 = asuint(float4(p0.w > 0.0 ? p2.xyz : float3(0.0), 0.0));
+        gMisc[b + 4u] = uint4(r4.xyz, (f + 1u) | ((last + 1u) << 16));
+        gWork[wShare() + body].add(1u);
+    }
+    float4 lp = asfloat(gColliders[4u * c + 1u]);
+    uint4 lq = gColliders[4u * c + 2u];
+    float4 pr = asfloat(gColliders[4u * c + 3u]);
+    uint at = srec(v, k);
+    uint span = 0u;
+    uint code = 0u;
+    uint hullCounts = 0u;
+    float3 prm = float3(0.0);
+    if (kind == 2u) { code = 0u; prm = pr.xyz; }
+    else if (kind == 0u) { code = 1u; prm = float3(pr.x, 0.0, 0.0); }
+    else if (kind == 1u) { code = 2u; prm = float3(pr.x, pr.y, 0.0); }
+    else
+    {
+        code = 3u;
+        uint base = asuint(pr.x) & HULL_MAX_BASE;
+        float scale = pr.y;
+        uint head = gHulls[4u * base];
+        uint nvh = head & 255u;
+        uint nf = (head >> 8) & 255u;
+        for (uint fi = 0u, fiStop = EB_END(580, fi, nf, 1u); fi < fiStop; fi++)
+        {
+            uint w = 4u * (base + 4u + nvh + fi);
+            float3 nn = asfloat(uint3(gHulls[w], gHulls[w + 1u], gHulls[w + 2u]));
+            float d = asfloat(gHulls[w + 3u]) * scale;
+            gMisc[prec(v, po + fi)] = asuint(float4(nn, d));
+        }
+        hullCounts = hullGeometry(v, base, scale, po + nf);
+        span = po | (nf << 16);
+    }
+    gMisc[at] = uint4(code, j, c, span);
+    gMisc[at + 1u] = asuint(float4(lp.xyz, prm.x));
+    gMisc[at + 2u] = lq;
+    gMisc[at + 3u] = uint4(asuint(prm.y), asuint(prm.z), asuint(sph.w + 0.01), hullCounts);
+    gMisc[at + 4u] = uint4(0u);
+    gMisc[at + 5u] = uint4(0u);
+    gMisc[at + 6u] = asuint(float4(sph.xyz - asfloat(gMisc[v].xyz), 0.0));
+}
+
+// The vehicle's header record and its place in the proxied list (lane 0, the shapes'
+// records written).
+void cplPlanEnd(uint v, uint lane, uint n)
+{
+    if (lane == 0u)
+    {
+        gMisc[vrec(v)] = uint4(gsBodies.load(), n, gsPlanes.load(), 0u);
+        listAppend(v, n);
+    }
+}
+
+// cpl_plan's records a lane a shape when the shapes' bodies are not in collider order
+// (a body's shapes apart): each lane finds its shape's body's first and last shape, the
+// bodies first seen before it and the planes before it by a walk over the shapes.
 void cplPlanShapes(uint v, uint lane, uint n)
 {
-    uint nb = 0u;
-    uint planes = 0u;
     for (uint k = lane, kStop = EB_END(577, k, n, 256u); k < kStop; k += 256u)
     {
-        uint body = gsBody[k];
+        uint body = gsMem[GS_BODY + k];
         // Its body's first shape, the bodies first seen before it, the planes before it.
         uint f = k;
         uint slot = 0u;
@@ -232,76 +303,137 @@ void cplPlanShapes(uint v, uint lane, uint n)
         uint last = k;
         for (uint j = 0u, jStop = EB_END(578, j, n, 1u); j < jStop; j++)
         {
-            uint bj = gsBody[j];
-            if (j < k) po += gsFaces[j] & 0xFFFFu;
+            uint bj = gsMem[GS_BODY + j];
+            if (j < k) po += gsMem[GS_FACES + j] & 0xFFFFu;
             if (bj == body)
             {
                 f = min(f, j);
                 last = j;
             }
         }
-        for (uint j = 0u, jStop = EB_END(579, j, f, 1u); j < jStop; j++) slot += gsFaces[j] >> 31;
-        uint c = gsSorted[k];
-        uint b2, kind;
-        float4 sph = colliderSphere(c, b2, kind);
-        uint j = slot;
-        if (f == k)
+        for (uint j = 0u, jStop = EB_END(579, j, f, 1u); j < jStop; j++) slot += gsMem[GS_FACES + j] >> 31;
+        cplShapeRecord(v, k, body, f, last, slot, po);
+    }
+    cplPlanEnd(v, lane, n);
+}
+
+// cpl_plan's records a lane four adjacent shapes when the bodies are in collider order (a
+// body's shapes adjacent, as the World lists colliders): one scan of each shape's
+// planes-room records and first-of-its-body bit (GS_FACES) gives every shape the planes
+// before it and its body's slot; a body's last shape is the end of its run, found by a
+// binary search. The same numbers the walk above counts (the planes within the room,
+// below 2^16, and the bodies, at most 1024, pack in one word).
+void cplPlanShapesScan(uint v, uint lane, uint n)
+{
+    uint k0 = 4u * lane;
+    uint s[4];
+    uint run = 0u;
+    for (uint t = 0u; t < 4u; t++)
+    {
+        uint k = k0 + t;
+        uint fw = k < n ? gsMem[GS_FACES + k] : 0u;
+        run += ((fw & 0xFFFFu) << 16) | (fw >> 31);
+        s[t] = run;
+    }
+    gsMem[GS_AUX + lane] = run;
+    GroupMemoryBarrierWithGroupSync();
+    // The lanes' totals scanned (inclusive; two halves of the aux room in turn).
+    uint src = GS_AUX;
+    uint dst = GS_AUX + 256u;
+    for (uint d = 0u; d < 8u; d++)
+    {
+        uint off = 1u << d;
+        uint x = gsMem[src + lane];
+        uint y = lane >= off ? gsMem[src + lane - off] : 0u;
+        gsMem[dst + lane] = x + y;
+        GroupMemoryBarrierWithGroupSync();
+        uint swap = src;
+        src = dst;
+        dst = swap;
+    }
+    uint before = gsMem[src + lane] - run;
+    for (uint t = 0u; t < 4u; t++)
+    {
+        uint k = k0 + t;
+        if (k >= n) break;
+        uint fw = gsMem[GS_FACES + k];
+        uint incl = before + s[t];
+        uint po = (incl >> 16) - (fw & 0xFFFFu);
+        uint slot = (incl & 0xFFFFu) - 1u;
+        uint body = gsMem[GS_BODY + k];
+        uint f = k;
+        uint last = k;
+        if ((fw >> 31) != 0u)
         {
-            uint b = brec(v, j);
-            float4 p0 = gBodies[7u * body];
-            float4 p2 = gBodies[7u * body + 2u];
-            float4 p3 = gBodies[7u * body + 3u];
-            float4 p4 = gBodies[7u * body + 4u];
-            gMisc[b] = asuint(float4(p0.xyz - asfloat(gMisc[v].xyz), p0.w));
-            gMisc[b + 1u] = asuint(gBodies[7u * body + 1u]);
-            gMisc[b + 2u] = asuint(float4(p3.xyz, 1.0));
-            gMisc[b + 3u] = uint4(asuint(p4.xyz), body);
-            // (1/I, w): w the body's shape range, first + 1 | (last + 1) << 16.
-            uint4 r4 = asuint(float4(p0.w > 0.0 ? p2.xyz : float3(0.0), 0.0));
-            gMisc[b + 4u] = uint4(r4.xyz, (f + 1u) | ((last + 1u) << 16));
-            gWork[wShare() + body].add(1u);
+            // The run's end: the first shape past k of a later body.
+            uint a = k + 1u;
+            uint b = n;
+            for (uint it = 0u; it < 12u; it++)
+            {
+                if (a >= b) break;
+                uint m = (a + b) >> 1;
+                if (gsMem[GS_BODY + m] > body) b = m;
+                else a = m + 1u;
+            }
+            last = a - 1u;
         }
-        float4 lp = asfloat(gColliders[4u * c + 1u]);
-        uint4 lq = gColliders[4u * c + 2u];
-        float4 pr = asfloat(gColliders[4u * c + 3u]);
-        uint at = srec(v, k);
-        uint span = 0u;
-        uint code = 0u;
-        uint hullCounts = 0u;
-        float3 prm = float3(0.0);
-        if (kind == 2u) { code = 0u; prm = pr.xyz; }
-        else if (kind == 0u) { code = 1u; prm = float3(pr.x, 0.0, 0.0); }
-        else if (kind == 1u) { code = 2u; prm = float3(pr.x, pr.y, 0.0); }
         else
         {
-            code = 3u;
-            uint base = asuint(pr.x) & HULL_MAX_BASE;
-            float scale = pr.y;
-            uint head = gHulls[4u * base];
-            uint nvh = head & 255u;
-            uint nf = (head >> 8) & 255u;
-            for (uint fi = 0u, fiStop = EB_END(580, fi, nf, 1u); fi < fiStop; fi++)
-            {
-                uint w = 4u * (base + 4u + nvh + fi);
-                float3 nn = asfloat(uint3(gHulls[w], gHulls[w + 1u], gHulls[w + 2u]));
-                float d = asfloat(gHulls[w + 3u]) * scale;
-                gMisc[prec(v, po + fi)] = asuint(float4(nn, d));
-            }
-            hullCounts = hullGeometry(v, base, scale, po + nf);
-            span = po | (nf << 16);
+            // Not its body's first: only the shape record (its body's slot and planes).
+            f = NONE;
         }
-        gMisc[at] = uint4(code, j, c, span);
-        gMisc[at + 1u] = asuint(float4(lp.xyz, prm.x));
-        gMisc[at + 2u] = lq;
-        gMisc[at + 3u] = uint4(asuint(prm.y), asuint(prm.z), asuint(sph.w + 0.01), hullCounts);
-        gMisc[at + 4u] = uint4(0u);
-        gMisc[at + 5u] = uint4(0u);
-        gMisc[at + 6u] = asuint(float4(sph.xyz - asfloat(gMisc[v].xyz), 0.0));
+        cplShapeRecord(v, k, body, f, last, slot, po);
     }
-    if (lane == 0u)
+    cplPlanEnd(v, lane, n);
+}
+
+// Lane 0's x, the same on every lane (Chrome: a uniform value, workgroupUniformLoad). A
+// barrier must come before (every lane read the last one, x's inputs written).
+uint cplUniform(uint lane, uint x)
+{
+    if (lane == 0u) gsUniformCplKeep = x;
+    GroupMemoryBarrierWithGroupSync();
+    return gsUniformCplKeep;
+}
+
+// The least power of two at least m (m at most GS_WORDS).
+uint cplPow2(uint m)
+{
+    uint p = 1u;
+    for (uint s = 0u; s < 13u; s++)
     {
-        gMisc[vrec(v)] = uint4(gsBodies.load(), n, gsPlanes.load(), 0u);
-        listAppend(v, n);
+        if (p >= m) break;
+        p <<= 1u;
+    }
+    return p;
+}
+
+// gsMem[0..p) in ascending order (p a power of two, at most GS_WORDS, the same on every
+// lane): a bitonic network, a barrier after each of its passes.
+void cplSort(uint lane, uint p)
+{
+    for (uint ks = 1u; ks < 13u; ks++)
+    {
+        uint size = 1u << ks;
+        if (size > p) break;
+        for (uint js = 0u; js < 12u; js++)
+        {
+            if (js >= ks) break;
+            uint stride = size >> (js + 1u);
+            for (uint t = lane, tStop = EB_END(1209, t, p >> 1, 256u); t < tStop; t += 256u)
+            {
+                uint lo = ((t & ~(stride - 1u)) << 1) | (t & (stride - 1u));
+                uint hi = lo + stride;
+                uint a = gsMem[lo];
+                uint b = gsMem[hi];
+                uint small = min(a, b);
+                uint large = max(a, b);
+                bool up = (lo & size) == 0u;
+                gsMem[lo] = up ? small : large;
+                gsMem[hi] = up ? large : small;
+            }
+            GroupMemoryBarrierWithGroupSync();
+        }
     }
 }
 
@@ -315,6 +447,9 @@ void cpl_plan(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
     {
         gsCount.store(0u);
         gsWake.store(0u);
+        gsOrder.store(0u);
+        gsBodies.store(0u);
+        gsPlanes.store(0u);
         gsUniformCpl = vehicleAt(v);
     }
     GroupMemoryBarrierWithGroupSync();
@@ -327,88 +462,144 @@ void cpl_plan(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
     float3 lo;
     float3 hi;
     sweptBox(v, lo, hi, false);
+    float pr = sweptReach(v);
+    // The listed colliders (each once) in collider order at GS_SORTED: up to CPL_SMALL
+    // of them by each one's rank among them (a walk over them a lane), more by a sort.
+    bool sorted = false;
     if (gP.mode == 0u)
     {
-        float pr = sweptReach(v);
         for (uint c = lane, cStop = EB_END(581, c, gP.colliders, 256u); c < cStop; c += 256u)
         {
             if (!cplAccept(c, lo, hi)) continue;
             if (!pieceAccept(v, c, pr)) continue;
             if (gP.sleepBase != 0u && bodyMoving(gColliders[4u * c].x)) gsWake.store(1u);
             uint at = gsCount.add(1u);
-            if (at < LIST_CAP) gsList[at] = c;
+            if (at < LIST_CAP) gsMem[GS_AUX + at] = c;
         }
     }
     else
     {
         // cpl_query's candidates (each passed the exact test), one copy of each: the
         // resting entry and the moving or moved list can both hold a collider.
-        uint nc = min(gWork[wCandCount(v)].load(), gP.candCap);
-        for (uint i = lane, iStop = EB_END(582, i, nc, 256u); i < iStop; i += 256u)
+        uint nc = cplUniform(lane, min(gWork[wCandCount(v)].load(), gP.candCap));
+        if (nc <= CPL_SMALL_CANDS)
         {
-            uint c = gWork[wCands(v) + i].load();
-            bool dup = false;
-            for (uint j = 0u, jStop = EB_END(583, j, i, 1u); j < jStop; j++)
+            // A few: each one against those before it.
+            for (uint i = lane, iStop = EB_END(582, i, nc, 256u); i < iStop; i += 256u) gsMem[GS_FACES + i] = gWork[wCands(v) + i].load();
+            GroupMemoryBarrierWithGroupSync();
+            for (uint i = lane, iStop = EB_END(1208, i, nc, 256u); i < iStop; i += 256u)
             {
-                if (gWork[wCands(v) + j].load() == c) { dup = true; break; }
+                uint c = gsMem[GS_FACES + i];
+                bool dup = false;
+                for (uint j = 0u, jStop = EB_END(583, j, i, 1u); j < jStop; j++)
+                {
+                    if (gsMem[GS_FACES + j] == c) { dup = true; break; }
+                }
+                if (dup) continue;
+                if (!pieceAccept(v, c, pr)) continue;
+                if (gP.sleepBase != 0u && bodyMoving(gColliders[4u * c].x)) gsWake.store(1u);
+                uint at = gsCount.add(1u);
+                if (at < LIST_CAP) gsMem[GS_AUX + at] = c;
             }
-            if (dup) continue;
-            if (!pieceAccept(v, c, sweptReach(v))) continue;
-            if (gP.sleepBase != 0u && bodyMoving(gColliders[4u * c].x)) gsWake.store(1u);
-            uint at = gsCount.add(1u);
-            if (at < LIST_CAP) gsList[at] = c;
+        }
+        else
+        {
+            // Sorted, each run of copies keeps its last; then the kept sorted to the front.
+            uint p = cplPow2(nc);
+            for (uint i = lane, iStop = EB_END(1211, i, p, 256u); i < iStop; i += 256u)
+                gsMem[i] = i < nc ? gWork[wCands(v) + i].load() : NONE;
+            GroupMemoryBarrierWithGroupSync();
+            cplSort(lane, p);
+            for (uint base = 0u; base < GS_WORDS; base += 256u)
+            {
+                if (base >= p) break;
+                uint i = base + lane;
+                uint c = i < p ? gsMem[i] : NONE;
+                uint next = i + 1u < p ? gsMem[i + 1u] : NONE;
+                bool keep = i < nc && next != c;
+                if (keep) keep = pieceAccept(v, c, pr);
+                if (keep && gP.sleepBase != 0u && bodyMoving(gColliders[4u * c].x)) gsWake.store(1u);
+                if (keep) gsCount.add(1u);
+                GroupMemoryBarrierWithGroupSync();
+                if (i < p) gsMem[i] = keep ? c : NONE;
+                GroupMemoryBarrierWithGroupSync();
+            }
+            cplSort(lane, p);
+            sorted = true;
         }
     }
     GroupMemoryBarrierWithGroupSync();
     if (lane == 0u && gP.sleepBase != 0u && gsWake.load() != 0u) gMisc[gP.sleepBase + v] = uint4(0u, 0u, 0u, 0u);
-    // The listed colliders in collider order: each one's rank among them (the indices
-    // are distinct), the list's first n (all of it within its room; a list past it is
-    // an error the status reports, as before).
-    uint total = gsCount.load();
+    // The list's first n (all of it within its room; a list past it is an error the
+    // status reports, as before).
+    uint total = cplUniform(lane, gsCount.load());
     uint n = min(total, min(gP.S, LIST_CAP));
     if (lane == 0u && (total > gP.S || total > LIST_CAP)) gWork[1].or(ST_SHAPES);
-    for (uint i = lane, iStop = EB_END(584, i, n, 256u); i < iStop; i += 256u)
+    if (!sorted && n <= CPL_SMALL)
     {
-        uint x = gsList[i];
-        uint rank = 0u;
-        for (uint j = 0u, jStop = EB_END(585, j, n, 1u); j < jStop; j++) rank += gsList[j] < x ? 1u : 0u;
-        gsSorted[rank] = x;
+        // Each one's rank among them (the indices are distinct).
+        for (uint i = lane, iStop = EB_END(584, i, n, 256u); i < iStop; i += 256u)
+        {
+            uint x = gsMem[GS_AUX + i];
+            uint rank = 0u;
+            for (uint j = 0u, jStop = EB_END(585, j, n, 1u); j < jStop; j++) rank += gsMem[GS_AUX + j] < x ? 1u : 0u;
+            gsMem[GS_SORTED + rank] = x;
+        }
+        GroupMemoryBarrierWithGroupSync();
     }
-    if (lane == 0u)
+    else if (!sorted)
     {
-        gsBodies.store(0u);
-        gsPlanes.store(0u);
+        uint p = cplPow2(n);
+        for (uint i = lane, iStop = EB_END(1210, i, p, 256u); i < iStop; i += 256u) gsMem[i] = i < n ? gsMem[GS_AUX + i] : NONE;
+        GroupMemoryBarrierWithGroupSync();
+        cplSort(lane, p);
     }
-    GroupMemoryBarrierWithGroupSync();
-    // Each shape's engine body and hull faces; its body's first appearance counted.
+    // Each shape's engine body and hull faces.
     for (uint k = lane, kStop = EB_END(586, k, n, 256u); k < kStop; k += 256u)
     {
         uint body, kind;
-        colliderSphere(gsSorted[k], body, kind);
+        colliderSphere(gsMem[GS_SORTED + k], body, kind);
         uint nf = 0u;
         if (kind != 0u && kind != 1u && kind != 2u)
         {
-            uint4 pr = gColliders[4u * gsSorted[k] + 3u];
-            uint base = pr.x & HULL_MAX_BASE;
+            uint4 pr4 = gColliders[4u * gsMem[GS_SORTED + k] + 3u];
+            uint base = pr4.x & HULL_MAX_BASE;
             nf = hullRecords(base);
         }
-        gsBody[k] = body;
-        gsFaces[k] = nf;
+        gsMem[GS_BODY + k] = body;
+        gsMem[GS_FACES + k] = nf;
         gsPlanes.add(nf);
     }
     GroupMemoryBarrierWithGroupSync();
-    // (gsFaces bit 31: the shape is its body's first.)
+    // Past CPL_SMALL shapes: whether the bodies are in collider order (a body's shapes
+    // adjacent), so that each shape's numbers come from a scan.
+    bool ordered = false;
+    if (n > CPL_SMALL)
+    {
+        for (uint k = lane + 1u, kStop = EB_END(1207, k, n, 256u); k < kStop; k += 256u)
+        {
+            if (gsMem[GS_BODY + k - 1u] > gsMem[GS_BODY + k]) gsOrder.store(1u);
+        }
+        GroupMemoryBarrierWithGroupSync();
+        ordered = cplUniform(lane, gsOrder.load()) == 0u;
+    }
+    // (GS_FACES bit 31: the shape is its body's first.)
     for (uint k = lane, kStop = EB_END(587, k, n, 256u); k < kStop; k += 256u)
     {
+        uint body = gsMem[GS_BODY + k];
         bool first = true;
-        for (uint j = 0u, jStop = EB_END(588, j, k, 1u); j < jStop; j++)
+        if (ordered) first = k == 0u || gsMem[GS_BODY + k - 1u] != body;
+        else
         {
-            if (gsBody[j] == gsBody[k]) { first = false; break; }
+            for (uint j = 0u, jStop = EB_END(588, j, k, 1u); j < jStop; j++)
+            {
+                if (gsMem[GS_BODY + j] == body) { first = false; break; }
+            }
         }
         if (first)
         {
             gsBodies.add(1u);
-            gsFaces[k] = gsFaces[k] | 0x80000000u;
+            gsMem[GS_FACES + k] = gsMem[GS_FACES + k] | 0x80000000u;
         }
     }
     GroupMemoryBarrierWithGroupSync();
@@ -416,7 +607,17 @@ void cpl_plan(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
     // overflows): every record written a lane a shape, as that walk writes it.
     // Otherwise lane 0 walks the shapes one by one as before (the status then fails
     // the step).
-    if (gsBodies.load() <= gP.B && gsPlanes.load() <= gP.planes && gP.serialPlan == 0u)
+    bool room = gsBodies.load() <= gP.B && gsPlanes.load() <= gP.planes && gP.serialPlan == 0u;
+    if (ordered)
+    {
+        // (A uniform choice: the scan's barriers.)
+        if (cplUniform(lane, room ? 1u : 0u) != 0u)
+        {
+            cplPlanShapesScan(v, lane, n);
+            return ebLoopCapFlush();
+        }
+    }
+    else if (room)
     {
         cplPlanShapes(v, lane, n);
         return ebLoopCapFlush();
@@ -425,23 +626,23 @@ void cpl_plan(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
     // Collider order: an insertion sort (the lists are short).
     for (uint a = 1u, aStop = EB_END(589, a, n, 1u); a < aStop; a++)
     {
-        uint x = gsSorted[a];
+        uint x = gsMem[GS_SORTED + a];
         uint b = a;
         uint bGuard = 0u;
-        while (b > 0u && gsSorted[b - 1u] > x)
+        while (b > 0u && gsMem[GS_SORTED + b - 1u] > x)
         {
             EB_PASS(590, bGuard);
-            gsSorted[b] = gsSorted[b - 1u];
+            gsMem[GS_SORTED + b] = gsMem[GS_SORTED + b - 1u];
             b--;
         }
-        gsSorted[b] = x;
+        gsMem[GS_SORTED + b] = x;
     }
     uint nb = 0u;
     uint planes = 0u;
     uint ns = 0u;
     for (uint k = 0u, kStop = EB_END(591, k, n, 1u); k < kStop; k++)
     {
-        uint c = gsSorted[k];
+        uint c = gsMem[GS_SORTED + k];
         uint body, kind;
         float4 sph = colliderSphere(c, body, kind);
         // Its body's slot (first appearance).

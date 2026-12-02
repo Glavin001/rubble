@@ -192,13 +192,26 @@ static const uint PIECE_BOX_RECS = 25u;
 groupshared Atomic<uint> gsBox[7u + 6u * PIECES];
 groupshared Atomic<uint> gsCount;
 static const uint LIST_CAP = 1024u;
-groupshared uint gsList[LIST_CAP];
-groupshared uint gsSorted[LIST_CAP];
-groupshared uint gsBody[LIST_CAP];
-groupshared uint gsFaces[LIST_CAP];
+// cpl_plan's workgroup memory: the shapes in collider order (GS_SORTED), each one's body
+// (GS_BODY) and planes-room records (GS_FACES, bit 31: its body's first shape), and room
+// for a scan (GS_AUX). The whole of it is the sort's room while the list is made (mode 1:
+// the candidates, duplicates included, at most candCap = 3 shapes rooms).
+static const uint GS_SORTED = 0u;
+static const uint GS_BODY = LIST_CAP;
+static const uint GS_FACES = 2u * LIST_CAP;
+static const uint GS_AUX = 3u * LIST_CAP;
+static const uint GS_WORDS = 4u * LIST_CAP;
+// Up to this many candidates or shapes, cpl_plan ranks, deduplicates and numbers them by
+// a walk over them a lane (a few passes each); past it, by a sort and a scan.
+static const uint CPL_SMALL = 128u;
+// Up to this many of cpl_query's candidates, each is checked against those before it;
+// past it, they are sorted (measured on CUDA: the sort wins from about 16 up).
+static const uint CPL_SMALL_CANDS = 16u;
+groupshared uint gsMem[GS_WORDS];
 groupshared Atomic<uint> gsBodies;
 groupshared Atomic<uint> gsPlanes;
 groupshared Atomic<uint> gsWake;
+groupshared Atomic<uint> gsOrder;
 // A vehicle's record and sleep word broadcast to its workgroup: barriers follow
 // branches on them, and Chrome's uniformity analysis needs workgroupUniformLoad
 // (engine_webgpu::uniformize_workgroup_lanes rewrites the reads).
