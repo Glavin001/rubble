@@ -164,7 +164,11 @@ if [ "$fanout" = matrix ]; then
   data+=(--data engine/tools/scenario-matrix)
   if [ -n "${CAR:-}" ]; then sedan="$CAR"; fi
   envs+=("CAR=@sedan")
-  for k in FRAMES ROUNDS RETRIES THRESHOLD NOISE_MS WARM_MS PROFILE_SPLIT SHOW_HALVES AB_STEPS PROCS ALLOW_DIFF COUNTERS COUNTER_METRICS COUNTER_TOP WORST PROFILE_SIDE PROFILE_BUILD; do
+  # (explicit_replay's RUBBLE_REPLAY_* too: without them here a matrix run that sets one
+  # in the environment replays without it, silently. The fixtures' words carry their
+  # maker's perf flags, so RUBBLE_REPLAY_PERF_SET is how a run puts a default back.)
+  for k in FRAMES ROUNDS RETRIES THRESHOLD NOISE_MS WARM_MS PROFILE_SPLIT SHOW_HALVES AB_STEPS PROCS ALLOW_DIFF COUNTERS COUNTER_METRICS COUNTER_TOP WORST PROFILE_SIDE PROFILE_BUILD \
+    RUBBLE_REPLAY_PERF_SET RUBBLE_REPLAY_PERF_CLEAR RUBBLE_REPLAY_A2; do
     v="$(printenv "$k" || true)"
     if [ -n "$v" ]; then envs+=("$k=$v"); fi
   done
