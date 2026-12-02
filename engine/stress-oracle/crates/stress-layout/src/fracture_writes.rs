@@ -192,7 +192,18 @@ pub fn shots(l: &Layout, p: &mut FractureParams, geometry_bytes: u64, shots: &[S
     if !shots.is_empty() && l.n > 0 && geometry_bytes < 48 * l.n as u64 {
         return Err("fracture: shots set without strike geometry".into());
     }
-    let words: Vec<[f32; 4]> = shots.iter().flat_map(|s| [[f32::from_bits(s.body), s.bound, s.face, s.mass], [s.modulus, f32::from_bits(s.launch), 0.0, 0.0]]).collect();
+    // `fracture.slang` `shots`: SHOT_WORDS float4 a shot.
+    let words: Vec<[f32; 4]> = shots
+        .iter()
+        .flat_map(|s| {
+            let (half, at, rotation) = match (s.at, s.body_part) {
+                (_, Some(b)) => (b.half.unwrap_or([0.0; 3]), [b.centre[0], b.centre[1], b.centre[2], if b.half.is_some() { 2.0 } else { 3.0 }], b.rotation),
+                (Some(p), None) => ([0.0; 3], [p[0], p[1], p[2], 1.0], [0.0, 0.0, 0.0, 1.0]),
+                (None, None) => ([0.0; 3], [0.0; 4], [0.0, 0.0, 0.0, 1.0]),
+            };
+            [[f32::from_bits(s.body), s.bound, s.face, s.mass], [s.modulus, f32::from_bits(s.launch), 0.0, 0.0], at, rotation, [half[0], half[1], half[2], 0.0]]
+        })
+        .collect();
     let mut out = Vec::new();
     if !words.is_empty() {
         out.push(Write::of(Buffer::Shots, 0, &words));

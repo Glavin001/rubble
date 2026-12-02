@@ -74,6 +74,13 @@ ARCHIVE_MOUNT, ARCHIVE_DAYS = "/archives", 2
 # downloaded by the local side and removed).
 states_volume = modal.Volume.from_name("rubble-scenario-states", create_if_missing=True)
 STATES_MOUNT = "/svol"
+# Large repo files the archive does not carry (gpu_run.sh --asset: the fracture lab's
+# baked GLBs, tens of MB, which the pack's size cap and the remote build skip), by SHA-256:
+# uploaded once from this machine, then linked at /repo/<path> in every run that names
+# them. A changed file has a new hash and is uploaded again. Reset:
+# modal volume delete rubble-gpu-run-assets
+asset_volume = modal.Volume.from_name("rubble-gpu-run-assets", create_if_missing=True)
+ASSET_MOUNT = "/assetvol"
 MATRIX_PY = "/repo/engine/tools/scenario-matrix/matrix.py"
 EXE_NAME = "rubble-gpu"
 MAX_SNAPSHOT_BYTES = 4 << 30
@@ -250,7 +257,8 @@ def _run(cmd: list[str], cwd: str, env: dict, deadline: float, every: int,
 FUNCTION = dict(
     gpu="T4", image=image, cpu=CPUS, memory=MEM_GIB * 1024, timeout=600, retries=0,
     single_use_containers=True,
-    volumes={CACHE_MOUNT: cache_volume, ARCHIVE_MOUNT: archive_volume, STATES_MOUNT: states_volume},
+    volumes={CACHE_MOUNT: cache_volume, ARCHIVE_MOUNT: archive_volume, STATES_MOUNT: states_volume,
+             ASSET_MOUNT: asset_volume},
 )
 
 
@@ -314,6 +322,15 @@ def _run_impl(archive_key: str, spec: dict) -> dict:
     data = Path("/work/data")
     if data.is_dir():
         subprocess.run(["cp", "-a", f"{data}/.", "/"], check=True)
+    # --asset files: linked from the asset volume at their repo paths.
+    for a in spec.get("assets", []):
+        src, dest = Path(ASSET_MOUNT) / a["sha"], Path("/repo") / a["path"]
+        if not src.is_file() or src.stat().st_size != a["size"]:
+            raise SystemExit(f"asset {a['path']}: {a['sha'][:16]} missing or short in the asset volume")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if dest.exists() or dest.is_symlink():
+            dest.unlink()
+        dest.symlink_to(src)
     manifest = json.loads(Path("/work/manifest.json").read_text())
     smi = subprocess.run(
         ["nvidia-smi", "--query-gpu=name,driver_version,memory.total", "--format=csv,noheader"],
@@ -623,6 +640,9 @@ def main(archive: str, spec: str):
         _upload(archive_volume, {key: apath}, "archive")
         with tarfile.open(apath, mode="r:gz") as tar:
             manifest = json.load(tar.extractfile("manifest.json"))  # type: ignore[arg-type]
+    if s.get("assets"):
+        _upload(asset_volume, {a["sha"]: run_dir / "assets" / a["sha"] for a in s["assets"]},
+                "assets (" + ", ".join(Path(a["path"]).name for a in s["assets"]) + ")")
     shards = _shards(s, manifest, run_dir)
     if shards and s.get("fanout") == "matrix" and s["matrix_args"][:1] != ["--make"]:
         _upload(states_volume, {r["state"]: Path(r["local"]) for sh in shards for r in sh["rows"]},

@@ -60,8 +60,8 @@ export function labSimulation(world,lab,scene){
   // The balls fired from now on: multiples of the scene's mass and speed, continuous collision.
   setBall(massScale,speedScale,ccd){lab.setBall(massScale,speedScale,!!ccd)},
   // Queue an action (engine-world-wasm lab.rs `action_of`) `delay` steps from now: a shot
-  // ray, 'row', 'volley', 'topple', 'meteor', {pack: index}, {rocket: {origin, direction, tntKg}}
-  // or {blast: {position, tntKg}}. Its balls launch, and its charges go off, at their steps.
+  // ray, 'row', 'volley', 'topple', 'meteor', {pack: index}, {launch: name},
+  // {rocket: {origin, direction, tntKg}} or {blast: {position, tntKg}}. Its balls launch, and its charges go off, at their steps.
   queue(action,delay=0){world.labQueue(lab,action,delay);capture?.push({queued:action})},
   // A ball along a ray at the next step. Returns the scene body it will be: the next ball
   // slot in order, after those already queued (Rust fires them in that order).
@@ -75,6 +75,10 @@ export function labSimulation(world,lab,scene){
   // Called with each ball's scene body as the step that fires it is taken.
   onLaunch(f){launchListeners.add(f);return()=>launchListeners.delete(f)},
   get packShots(){return lab.packShots()},
+  // The pack's launches (the stress models): their names, and one set moving at the next
+  // step ('' every launch), each its delay later.
+  get launchNames(){return lab.launchNames()},
+  launchVehicles(name=''){this.queue({launch:name})},
   // The frame loop: up to `count` due steps without waiting, then the ready frames.
   // Returns the steps taken (the rest stay due).
   tick(count){let n=0;while(n<count&&tryStep())n++;poll();return n},
