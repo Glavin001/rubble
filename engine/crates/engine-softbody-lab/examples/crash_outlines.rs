@@ -2,7 +2,7 @@
 //! with the reference footage (`engine_softbody::crash_reference::outline`,
 //! `engine/tools/crash-reference/outlines.py`).
 //!
-//! `crash_outlines -- ID [--contact edge] [--size 1280x720] [--out DIR] [--no-render] [--cameras FILE] [--params design=FILE]`
+//! `crash_outlines -- ID [--contact edge] [--size 1280x720] [--out DIR] [--no-render] [--cameras FILE] [--params design=FILE] [--set key=value ...]`
 //!
 //! Runs scenario ID (run 0, nominal) to each of its moments (ms after first contact, at the
 //! exact solver step the web recorder stops on) and writes `DIR/outlines.json`: per moment,
@@ -222,6 +222,15 @@ fn main() -> Result<(), String> {
             let id = a.first().filter(|x| !x.starts_with("--")).ok_or(usage)?;
             cr::get(id).ok_or(format!("no scenario {id}"))?
         }
+    };
+    // `--set key=value` (repeatable): the scenario's own parameters, as `crash_ref` takes
+    // them (`--set car=local:camry/car.pc --set speed=80`, with RUBBLE_LOCAL_MODS).
+    let sets: Vec<(String, String)> = a.windows(2).filter(|w| w[0] == "--set").filter_map(|w| w[1].split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    let s = if sets.is_empty() {
+        s
+    } else {
+        let (f, base) = s.family().ok_or_else(|| format!("{} has no family", s.id))?;
+        s.with_values(&f.parse_onto(base, &sets)?)?
     };
     let contact = flag("--contact").map_or(Ok(Contact::Edge), |x| {
         Contact::from_name(&x).ok_or(format!("no contact setting {x}"))
