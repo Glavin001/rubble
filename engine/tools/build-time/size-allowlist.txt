@@ -65,7 +65,7 @@ crates/engine-webgpu/src/lib.rs 1324
 crates/engine-webgpu/tests/softbody.rs 1145
 crates/engine-webgpu/tests/vehicle.rs 1922
 crates/engine-webgpu/tests/vehicle_debug.rs 1606
-crates/engine-world-lab/examples/vehicle_lab.rs 3173
+crates/engine-world-lab/examples/vehicle_lab.rs 3175
 crates/engine-world-wasm/src/explicit.rs 1498
 crates/engine-world/src/destruction.rs 1609
 crates/engine-world/src/explicit_vehicles.rs 1054
