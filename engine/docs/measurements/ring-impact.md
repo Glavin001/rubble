@@ -206,8 +206,20 @@ The halves of the slow states were not bit for bit on these fast-mode fixtures (
 node words differ, generated 29); the pre-impact halves were. This is not a proof failure in
 fast mode, but the self split's bit-exact proof should be repeated on a bit-exact ring state.
 
+**Bit-exact proof of the self split with coupling (CUDA, strict floats, `ENGINE_CUDA_FMAD=0`).**
+The frame kernel against the self-split frame, from one state each, 40 frames of 34 steps,
+every state word compared:
+- authored sedan at the first impact steps (showB step 130), wedged at steps 800 and 1100;
+- generated sedan at steps 800 and 1100.
+
+All five are bit for bit, so the fast-mode differences above are float order, not a fault of
+the split. Not covered: a generated-car state during the impact (needs the Mac to make).
+
 A per-car choice of the self split (taken only when the listed pairs are many) would gain on
-both cars. It is the self split's owners' to decide; not built here.
+both cars. It is the self split's owners' to decide; not built here. With `coupled_wide` (another branch: a lone coupled car on the wide
+passes), the frame-kernel/self-split choice reaches only non-wide frames without vehicle
+contact (sleep-listed fleets, test variants). Contact frames take the split group path, a
+separate choice. So the rule is not built.
 
 ## 5. The self-collision pair census (rest topology)
 
