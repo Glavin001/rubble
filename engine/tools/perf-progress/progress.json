@@ -262,9 +262,9 @@
   ],
   [
    "Chrome's loop counters and index clamps in the car's step",
-   "running",
-   "Opus agent; branch claude/tint-loop-checks",
-   "Chrome's compiler adds a 64-bit counter to 127 of 132 loops and 1,125 index clamps in the member kernel. Native Metal with all checks on: contact rows 9–11 % slower, the member step +2.1–2.6 ms a frame. Zero-pass guards and unrolling short loops removed 6 counters for 0–0.9 %; next is emitting a loop shape the compiler proves finite"
+   "closed",
+   "measured on native Metal with the same checks; under 2 %; branch claude/tint-loop-checks (docs only)",
+   "Chrome's compiler adds a 64-bit counter to 127 of 132 loops and 1,125 index clamps in the member kernel; all checks cost 10–12 % natively, the loop counters 4–6 % of that. A loop shape the compiler proves finite removes the counter, but only 37 of 127 loops fit it and the hot lane-strided loops do not: measured gain 0–1.5 %. No loop shape removes the index clamps (buffer lengths are runtime). All bit for bit"
   ],
   [
    "Levels: one hit per lane; fewer launches; registers on CUDA",
