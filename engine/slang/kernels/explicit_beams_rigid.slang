@@ -619,7 +619,6 @@ void cplReactBy(uint v, uint lane, uint lanes)
         uint s = acc + nb + 6u * k;
         float3 F = float3(float(gAcc[s].load()), float(gAcc[s + 1u].load()), float(gAcc[s + 2u].load())) * (1.0 / FIXED);
         float3 M = float3(float(gAcc[s + 3u].load()), float(gAcc[s + 4u].load()), float(gAcc[s + 5u].load())) * (1.0 / FIXED);
-        [ForceUnroll]
         for (uint w = 0u; w < 6u; w++) gAcc[s + w].store(0);
         float3 ref = asfloat(gMisc[at + 6u].xyz);
         cplWindowAdd(at, F, M);
@@ -668,7 +667,6 @@ void cplIntegrateBody(uint v, uint j)
         uint s = acc + nb + 6u * k;
         float3 F = float3(float(gAcc[s].load()), float(gAcc[s + 1u].load()), float(gAcc[s + 2u].load())) * (1.0 / FIXED);
         float3 M = float3(float(gAcc[s + 3u].load()), float(gAcc[s + 4u].load()), float(gAcc[s + 5u].load())) * (1.0 / FIXED);
-        [ForceUnroll]
         for (uint w = 0u; w < 6u; w++) gAcc[s + w].store(0);
         float3 ref = asfloat(gMisc[at + 6u].xyz);
         cplWindowAdd(at, F, M);
