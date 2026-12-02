@@ -1480,7 +1480,66 @@ generator must add is what a styling surface does not carry: the members inside 
 (rails, sills, pillars, the door beam, cross-members) as closed sections with their grade.
 Rules 1 to 5 are the checklist for that list.
 
-Not done here: no generator change. Open before one: the acceptance cars' runs above are
+### 30.4 Built: a generated design through the converter's back end (2026-12-02)
+
+`gen2::fe_summary` writes a design as the converter's neutral summary; `fe_convert` reduces
+it unchanged:
+
+```text
+cargo run --release -p engine-softbody-lab --example gen_summary -- sedan --out out/gen-fe/sedan/summary
+cargo run --release -p engine-softbody-lab --example fe_convert -- out/gen-fe/sedan/summary --out out/gen-fe/sedan/car --park 1
+```
+
+What is written, all from what the design states: each body-in-white member with a solid as
+sheet at its gauge and grade; the body shell's faces shared among the members that are its
+skin (pillars, rails, floor, quarters) by the nearest of their nodes, a closed section taking
+both walls and a pressed panel the outer; closures as their two panels at 0.7 mm (the one
+table: the generator has a mass for a door and no gauge), their mass the design's; glass as
+glass, covers and trim as plastic; bumper beams and subframes as sheet, their gauge from
+their mass; every other mechanical part a block of its mass; hinges, latches and bolts at
+the design's markers; mounts at the nodes they reach (only the engine and its transmission
+are one block). Added by rule, not stated by the design: a side door's intrusion beam
+(§30.2 rule 4). Meshes are refined to 25 mm edges.
+
+The sedan: 128 parts, 1,449 kg. The reduction finds the body (53 parts), four doors, hood,
+lid, both bumper beams, the engine and five other lumps, four hubs and wheels with no
+hint: 403 nodes, 3,009 beams, no hard lint failure, parked 1 s with 8.8 mm of drift and
+nothing broken. Host test `fe_summary`.
+
+| | sedan (zone table) | **sedan (back end)** | converted Camry | converted Rogue |
+|---|---|---|---|---|
+| front / cabin yield (kN), ratio | 777 / 2,058, 2.65 | **234 / 1,087, 4.65** | 393 / 1,955, 4.97 | 620 / 2,843, 4.59 |
+| S11 crush (m), stop (ms), peak (g) | 0.46, 58, 39 | **0.51, 57, 54** | 0.50, 53, 64 | 0.58, 56, 68 |
+| front beams bent | 35 % | **67 %** | 61 % | 64 % |
+| plastic work in the hood band | 33 % | **18 %** | 17 % | 19 % |
+| wheelbase shortens (mm) | 44 | **172** | 212 | 337 |
+| door opening, peak / left over (mm) | 137 / 47 | **72 / 6** | 39 / 14 | 146 / 43 |
+| cabin beams bent, plastic work in the cabin | 6 %, 3.8 % | **42 %, 19 %** | 24 %, 14 % | 30 %, 22 % |
+| restitution | 0.23 | **0.34** | 0.25 | 0.24 |
+| energy created (J) | 0 | 0 | 0 | 0 |
+
+Rules 1, 2 and 5 of §30.2 now hold with no number tuned: the step is the Camry's, the front
+crumples everywhere, the panels are skin, the wheels move. What does not: **the design
+declares half a real car's steel.** Its body-in-white sums to 200 kg of sheet (a sedan's is
+300 to 350): one wall where a real member has an outer, an inner and a reinforcement (the
+B-pillar's sheet is 1.1 kg, a real one 6 to 8; a sill 9 kg against 15 to 20; the roof panel
+has no nodes and so no sheet of its own here). So the cabin's planes carry 1,087 kN where
+the Camry's carry 1,955, the side 154 against 643, the roof 228 against 839; 42 % of the
+cabin's beams bend in the wall and the car rebounds more (0.34). The reduction says the
+same in its own rules: nine not met, of which Y5 (the least cabin station holds 0.78 of
+what the front's peak asks) and Y1 are this, C1 and C9 are the collision skin (160
+triangles where the band is 236 to 414: the generator's 25 mm refinement of large flat
+faces is not a real model's mesh), M2, M3 and N5 are mass shares within 2 % of their bands.
+
+Next, in the order the measurements give: (1) the members' real build in
+`engine_vehiclegen::structure` (outer, inner and reinforcement walls for sills, pillars,
+roof rails and the door ring; the roof panel's and floor's own sheet), which is the cabin's
+missing half; (2) the collision skin's rules C1 and C9 on a generated mesh; (3) the render
+mesh bound to these nodes (`fe_convert --visual`: the design's own `.glb` and a
+`visual.json` naming each part's group), so the car is drawn; (4) the other designs. Until
+(1) to (3) the zone-table sedan stays the shipped car.
+
+Not done in §30.1 to §30.3: no generator change (30.4 is the first). Open before one: the acceptance cars' runs above are
 one run each with the default contact (the wall-contact switches are off by default); the
 Rogue's door opening (146 mm peak) is as large as the sedan's, so rule 4's number is the
 Camry's and the Yaris's; BeamNG's cars are not consistent with each other on rules 1 to 4
