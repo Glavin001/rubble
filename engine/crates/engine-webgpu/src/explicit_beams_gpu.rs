@@ -2753,14 +2753,12 @@ impl ExplicitBeamsGpu {
     }
 
     /// Turn the rigid coupling on or off from the next frame (its header's `on` word).
-    /// Panics without [`Self::with_coupling`]. On, the frames run on the per-vehicle
-    /// workgroups (the wide passes do not run the coupling; the same steps, as
-    /// [`Self::set_wide`] off).
+    /// Panics without [`Self::with_coupling`]. The frame kind is the planner's
+    /// (`FramePlanner::set_coupling`): the wide passes run the coupling too, so a coupled
+    /// car keeps them; `RUBBLE_COUPLED_WIDE=0`: a workgroup a vehicle, as before.
     pub fn set_coupling_on(&mut self, on: bool) {
         assert!(self.layout.coupling.is_some(), "explicit beams: built without coupling room");
-        if on {
-            self.set_wide(false);
-        }
+        self.planner.set_coupling(on);
         self.coupling_on = on;
         self.write_coupling_header();
     }

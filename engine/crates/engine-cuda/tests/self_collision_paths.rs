@@ -107,3 +107,77 @@ fn frame_kernel_and_wide_passes_with_and_without_the_list_agree() {
     eprintln!("50 frames bit for bit on the five paths; frames ending with self hits {hit_frames}, most triangles hit at a frame's start {negative_at_start}");
     assert!(hit_frames > 0 && negative_at_start > 0, "the panels never met: the case is not tested");
 }
+
+/// The same sedan coupled to a rigid box (a proxy) in its path before the wall: the frame
+/// kernel against the wide passes with the coupling on (coupled-wide.md). The wide passes
+/// run the coupling in their aux pass (coupleStep, driveStep before each step's
+/// wide_nodes; the coupling's end after the last step) and the proxies' contacts in
+/// wide_nodes; fused, steps 1..'s coupling on the step before's list kernel. Every state
+/// word the same (the proxies' bodies and sums among them), frame by frame from one state.
+#[test]
+fn coupled_frame_kernel_and_wide_passes_agree() {
+    use engine_exec::explicit_plan::CouplingCapacity;
+    use engine_softbody::explicit_rigid::{ProxyGeom, ProxySet, ProxyShape, RigidProxy};
+    use glam::Quat;
+    if !gpu() {
+        return;
+    }
+    let car = sedan_into_wall();
+    let front = car.nodes.iter().map(|n| (car.origin + n.pos).z).fold(f32::MIN, f32::max);
+    let (half, mass) = (Vec3::new(1.2, 0.5, 0.4), 600.0f32);
+    let inertia = Vec3::new(
+        mass / 3.0 * (half.y * half.y + half.z * half.z),
+        mass / 3.0 * (half.x * half.x + half.z * half.z),
+        mass / 3.0 * (half.x * half.x + half.y * half.y),
+    );
+    let mut set = ProxySet {
+        bodies: vec![RigidProxy {
+            body: 3,
+            pos: Vec3::new(20.0, 0.55, front + 2.0),
+            rot: Quat::from_rotation_y(0.15),
+            vel: Vec3::ZERO,
+            ang_vel: Vec3::ZERO,
+            inv_mass: 1.0 / mass,
+            inv_inertia: Vec3::ONE / inertia,
+            share: 1.0,
+            count: 0,
+        }],
+        shapes: vec![ProxyShape::new(0, Vec3::ZERO, Quat::IDENTITY, ProxyGeom::Box { half }, 3, None)],
+        frozen: false,
+    };
+    set.begin_window();
+    let cap = CouplingCapacity { bodies: 4, shapes: 8, planes: 64 };
+    let mut g = CudaExplicitBeams::with_coupling(std::slice::from_ref(&car), Some(cap)).expect("CUDA");
+    g.set_vehicle_contact(false);
+    g.write_proxies(0, &set).unwrap();
+    g.set_coupling_on(true).unwrap();
+    let mut moving = 0u32;
+    for f in 0..40u32 {
+        let snap = g.snapshot().unwrap();
+        let mut ends = Vec::new();
+        for (label, wide, list, fused) in [
+            ("coupled, frame kernel", false, false, false),
+            ("coupled, wide, no list", true, false, false),
+            ("coupled, wide, list", true, true, false),
+            ("coupled, wide, list, fused", true, true, true),
+        ] {
+            g.restore(&snap).unwrap();
+            assert_eq!(g.set_wide(wide), wide, "{label}: the wide passes not taken");
+            g.set_wide_list(list);
+            g.set_self_split(false);
+            g.set_wide_fused(fused);
+            g.frame(34).unwrap();
+            ends.push((label, g.state_words().unwrap()));
+        }
+        for (label, w) in &ends[1..] {
+            if let Some(d) = first_diff(&ends[0].1, w) {
+                panic!("frame {f}: {label} differs from the coupled frame kernel: {d}");
+            }
+        }
+        let mut now = set.clone();
+        g.read_proxies(0, &mut now).unwrap();
+        moving += u32::from(now.bodies[0].vel.length() > 1e-4);
+    }
+    eprintln!("40 coupled frames bit for bit on the four paths; frames ending with the box moving {moving}");
+    assert!(moving > 0, "the box was never hit: the coupling is not tested");
+}

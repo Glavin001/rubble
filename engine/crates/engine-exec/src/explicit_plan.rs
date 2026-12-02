@@ -2919,6 +2919,8 @@ pub struct FramePlanner {
     loop_unit: u64,
     vv_wide: bool,
     vv_seen: Option<u32>,
+    /// [`Self::set_coupled_wide`] ([`perf_bits::coupled_wide_default`]).
+    coupled_wide: bool,
     levels_once_offsets: bool, // (PERF_LEVELS_ONCE_OFFSETS: outside the words)
     /// Continuous contact (the split path's members in two halves) and its response ([`continuous::CcMode`]).
     pub continuous: continuous::CcMode,
@@ -2949,6 +2951,7 @@ impl FramePlanner {
             loop_unit: layout.loop_unit,
             vv_wide: false,
             vv_seen: None,
+            coupled_wide: perf_bits::coupled_wide_default(),
             levels_once_offsets: perf_flags_default() & PERF_LEVELS_ONCE_OFFSETS != 0,
             continuous: Default::default(),
         }
@@ -3046,6 +3049,25 @@ impl FramePlanner {
     /// sleepMarkNode, sleepSettleOne; off: wide frames only without sleep).
     pub fn set_wide_sleep(&mut self, on: bool) {
         self.wide_sleep = on;
+    }
+
+    /// The host turned the rigid coupling on or off (every host's `set_coupling_on`):
+    /// the one place a coupled car's frame kind is decided. With [`Self::set_coupled_wide`]
+    /// on (the default) the wide choice stands: the wide passes run the coupling (the aux
+    /// pass and wide_nodes) with the same results as a workgroup a vehicle. Off, coupling
+    /// on sends the frames to a workgroup a vehicle (wide off), as before. Returns
+    /// [`Self::is_wide`].
+    pub fn set_coupling(&mut self, on: bool) -> bool {
+        if on && !self.coupled_wide {
+            self.set_wide(false);
+        }
+        self.is_wide()
+    }
+
+    /// Whether turning the coupling on keeps the wide passes
+    /// ([`perf_bits::coupled_wide_default`]; `RUBBLE_COUPLED_WIDE=0` off).
+    pub fn set_coupled_wide(&mut self, on: bool) {
+        self.coupled_wide = on;
     }
 
     /// Run frames as the wide passes or one workgroup per vehicle; returns

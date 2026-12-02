@@ -928,9 +928,7 @@ impl CudaExplicitBeams {
     /// `COUPLING_FOLD_OFF`, `COUPLING_HEADER_BITS`), as the WebGPU host writes it.
     pub fn set_coupling_header(&mut self, on: bool, bits: u32) -> Result<(), ExecError> {
         assert!(self.layout.coupling.is_some(), "explicit beams: built without coupling room");
-        if on {
-            self.set_wide(false);
-        }
+        self.planner.set_coupling(on);
         let word = u32::from(on) | if on { bits } else { 0 };
         self.upload(plan::BIND_MISC, self.layout.coupling_on_offset(), bytemuck::bytes_of(&word))
     }
@@ -950,13 +948,11 @@ impl CudaExplicitBeams {
         self.layout.coupling
     }
 
-    /// Turn the rigid coupling on or off from the next frame (frames then run per
-    /// vehicle: the wide passes do not run it).
+    /// Turn the rigid coupling on or off from the next frame (the frame kind is the
+    /// planner's, `FramePlanner::set_coupling`: the wide passes run the coupling too).
     pub fn set_coupling_on(&mut self, on: bool) -> Result<(), ExecError> {
         assert!(self.layout.coupling.is_some(), "explicit beams: built without coupling room");
-        if on {
-            self.set_wide(false);
-        }
+        self.planner.set_coupling(on);
         self.upload(plan::BIND_MISC, self.layout.coupling_on_offset(), bytemuck::bytes_of(&(on as u32)))
     }
 
