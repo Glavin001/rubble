@@ -585,7 +585,7 @@ throttle when it had none, which decides what later steps test. So a giant's sto
 box, and a count of giants bounds nothing (`mountain20_late`'s one 360 m triangle).
 
 **What it does** (`fhGiant`, `fkWalk`, `fhCand`, the build's end in `explicit_beams_fleet_plan.slang`;
-switch: the callers' second word, bit 3, pad bit 21; with `PERF2_FLEET_GIANT_LIST`):
+switch: the callers' second word, bit 3, pad bit 19; with `PERF2_FLEET_GIANT_LIST`):
 - No length limit: a live triangle of any length is listed by the every-candidate walk and marks nothing.
   The owner's share of the room is the only bound (past it the build is void and tested exactly, `FK_OVER`,
   and the streak puts back the 16 m mark, as in §8.3).

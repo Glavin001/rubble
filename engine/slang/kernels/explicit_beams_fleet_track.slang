@@ -109,12 +109,12 @@ bool fhOn()
 static const uint FH_GIANT_LIST = 0x00100000u;
 static const float FH_GIANT_LIST_M = 64.0;
 bool fhGiantList();
-// Giant triangles listed at any length (explicit_plan::PERF2_FLEET_GIANT_ANY, bit 21 of the word after
+// Giant triangles listed at any length (explicit_plan::PERF2_FLEET_GIANT_ANY, bit 19 of the word after
 // beamOrder; with FH_GIANT_LIST): no FH_GIANT_LIST_M. The walk lists every pair inside a giant's grown box,
 // as any triangle's (the throttle's had-candidate mark needs all of them), so the owner's share of the
 // room alone bounds the build; past it the build is void (FK_OVER, exact) and the hoist's streak sends
 // giants back to the FH_GIANT_M mark, its retries spaced out as the void builds repeat (fhGiantRetry).
-static const uint FH_GIANT_ANY = 0x00200000u;
+static const uint FH_GIANT_ANY = 0x00080000u;
 static const float FH_GIANT_ANY_M = 3.0e38;
 bool fhGiantAny() { return (gP.beamOrderPad0 & FH_GIANT_ANY) != 0u; }
 // The cost of listing giants (a choice of path alone). With FH_GIANT_ANY a triangle past FH_GIANT_LIST_M

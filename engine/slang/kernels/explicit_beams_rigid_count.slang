@@ -644,7 +644,7 @@ void coupleEndMembers(uint off, uint k, uint lane, uint on)
 // proxies this window; the static path's code stays as it was).
 uint nodeUpdateCoupled(uint gi, uint4 info, uint vehicle, uint local, uint step, float3 origin, uint flagsV,
                        float ground, uint boxOff, uint boxCount, uint beamOff, uint groupOff, uint groupCount, bool hits,
-                       bool solo)
+                       bool solo, float3 fBeams)
 {
     float4 P = gNodes[gi * 3u];
 #ifdef EB_VV_SOLO
@@ -660,7 +660,7 @@ uint nodeUpdateCoupled(uint gi, uint4 info, uint vehicle, uint local, uint step,
     float3 shift = shiftTake(gi, flagsV); // §37's contact position step
     float lift = 0.0; // §37's ground position step
     float selfGroup = gNodes[gi * 3u + 2u].w;
-    float3 f = beamSum(gNodes[gi * 3u + 2u].xyz, info, beamOff, groupOff, groupCount, (step + 1u) & 1u, true);
+    float3 f = fBeams; // (nodeBeams: summed before the forms' dispatch)
     if (hits)
     {
         f = f + accForce(gi);
