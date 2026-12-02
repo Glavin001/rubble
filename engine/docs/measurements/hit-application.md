@@ -259,8 +259,16 @@ Costs and limits:
 - **New permanent test:** `levels_once_offsets_gpu::levels_once_slot_table_many_partners_is_bit_for_bit`.
   Nine cars driven together on a 3 × 3 grid, so owners have several partners. Levels-once with the
   table, against the older path, every state word, 40 frames.
-- **Mac, wgpu suites (queued in the background):** `levels_once_offsets_gpu`,
-  `fleet_contact_gpu`, `group_split_gpu`, `explicit_contact_gpu`, `explicit_loop_cap`. Results:
-  see the report.
-- **Chrome:** module validation, and one frame-locked bit-for-bit A/B on the 8-car mountain with
-  `--ab 268435460`. Results: see the report.
+- **Mac, wgpu suites: not run.** These are `levels_once_offsets_gpu` (with the new test),
+  `fleet_contact_gpu`, `group_split_gpu`, `explicit_contact_gpu` and `explicit_loop_cap`.
+  - The Mac's GPU was wedged from about 22:50 local by another agent's runaway kernels, according
+    to the coordinator. Every job hung or hit its time cap waiting on the lock. Per the
+    coordinator, any Mac result from then on counts as not run.
+  - One result came in before the hangs were noticed. The new test reported a single word,
+    `misc[43936]` (0x1 against 0x0), different at frame 26 of 40 between levels-once with the
+    table and the older path, with nothing else different. It is unconfirmed: it ran in the
+    wedged window, and a control run with the table off never got the GPU.
+  - It needs a clean re-run, with the table on and off, before the default is accepted.
+- **Chrome: not run yet** (Mac GPU). Module validation is pending; the browser WGSL is generated
+  in `out/browser-wgsl`. Also pending: one frame-locked bit-for-bit A/B on the 8-car mountain
+  with `--ab 268435460`.
