@@ -292,3 +292,31 @@ Costs and limits:
 - **Chrome: not run yet** (Mac GPU). Module validation is pending; the browser WGSL is generated
   in `out/browser-wgsl`. Also pending: one frame-locked bit-for-bit A/B on the 8-car mountain
   with `--ab 268435460`.
+
+## 7. Owed: the Mac rungs (run when the Mac's GPU is clear)
+
+From `engine/`, one GPU job at a time, each under `alarm 300` (the test binaries take the GPU lock
+themselves; never wrap them in `with-gpu-lock.py`):
+
+```bash
+# the five wgpu suites, one binary per lock hold, then Chrome's module validation
+bash tools/hit-application/mac-rungs.sh          # log: out/logs/mac-final.log (EXIT lines; 142 = the 300 s cap)
+# (by hand, one of them:)
+cargo test --profile fast --no-run -p engine-webgpu --test levels_once_offsets_gpu
+cargo run -q --profile fast -p engine-webgpu --bin kernels
+(cd crates/engine-webgpu && perl -e 'alarm 300; exec @ARGV' ../../target/fast/deps/levels_once_offsets_gpu-<hash> --test-threads 1)
+# the same for fleet_contact_gpu, group_split_gpu, explicit_contact_gpu, explicit_loop_cap
+
+# Chrome's module validation (the browser WGSL: cargo run -q --profile fast -p engine-webgpu --bin kernels -- --browser-wgsl out/browser-wgsl)
+python3 scripts/with-gpu-lock.py --limit 300 -- env EXPLICIT_WGSL_DIR=out/browser-wgsl EXPLICIT_WGSL_MODULES_ONLY=1 \
+  node --experimental-websocket crates/engine-webgpu/explicit-wgsl-check.mjs
+
+# the one frame-locked bit-for-bit A/B on the 8-car mountain (after the web build:
+# RUBBLE_WEB_PROFILE=fast RUBBLE_WEB_PARTS="kernels world" bash scripts/build-web.sh, and
+# crates/engine-webgpu/__mods/sedan_new linked to out/gen/sedan_new); the mask flips the levels
+# once with offsets (the slot table) against the older levels path
+LIMIT=300 tools/vehicle-lab/run.sh --probe --locked --ab 268435460 --abUntil 40 "m8:mode=mountain&cars=8&terrain=ledges&timing=step&car=gen"
+```
+
+A failing suite or a differing A/B sample blocks the merge. A sample's state is saved to
+`out/chrome-ab/` for `tools/explicit-2khz/fast-check.sh perf=268435460 FILE`.
