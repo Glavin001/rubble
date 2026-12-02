@@ -25,13 +25,13 @@ pub use broadside_page::*;
 /// `world_viewer`).
 pub use rubble::play::stage as play;
 
-/// The large-maps city (`city.html`): `rubble::city` placed over frames.
 /// What the generated World methods cross to JavaScript with.
 mod api;
 /// The World's methods, generated from the Rust `World` (engine-api-gen).
 #[rustfmt::skip]
 #[path = "generated/world_api.rs"]
 mod world_api;
+/// The large-maps city (`city.html`): `rubble::city` placed over frames.
 mod city;
 mod compare;
 mod defs;
