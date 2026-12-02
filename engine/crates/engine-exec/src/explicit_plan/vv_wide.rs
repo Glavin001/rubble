@@ -204,6 +204,31 @@ pub fn vv_wide_default(host: bool) -> bool {
     super::schedule::host_setting::vv_wide().unwrap_or(host)
 }
 
+/// Whether a wide frame keeps the groups' front as fleet-wide dispatches
+/// (`RUBBLE_VV_WIDE_FLEET=1`, an opt-out for A/Bs and bisecting); by default it does not.
+///
+/// A wide frame is taken only after the host read a plan without a group of two or more,
+/// so its groups' dispatches serve the rare frame whose own plan makes one after all: in
+/// a frame without one every one of them is sized to nothing. The fleet-wide front is
+/// nine of them a step (the scans, three plans, three tests, the throttles, then the
+/// levels), each a launch the host and driver pay for empty: 0.84 ms of an 8-car frame of
+/// 10.9 ms on the M3 Max, about 2.7 µs a launch. Without it a wide frame takes the front
+/// in the groups' own workgroups (the tests still split): four launches a step, as a
+/// browser host's frames before the fleet-wide modules compile. The same pairs, tests and
+/// hits either way (explicit_beams_fleet.slang's head): the same results bit for bit
+/// (tests/explicit_vv_wide_gpu.rs, cars closing into a group).
+pub fn front_kept() -> bool {
+    std::env::var("RUBBLE_VV_WIDE_FLEET").as_deref() == Ok("1")
+}
+
+/// Whether module `name` is one of the fleet-wide front's ([`super::schedule::fleet_flags`]'
+/// `front`), for the fleet's variant.
+pub(super) fn fleet_front_module(name: &str, sw: &Switches) -> bool {
+    ["fleetfront", "fleetplan", "fleetpost", "fleetlevels"]
+        .iter()
+        .any(|w| super::split_module_name(w, sw.aero, sw.lanes) == name)
+}
+
 /// The modules this schedule launches beside the split group path's own.
 fn modules(sw: &Switches, vv: bool, surface: bool) -> Vec<String> {
     let mut out: Vec<String> = [VV_GATE.0, VV_WIDE_NODES.0, VV_WIDE_CLOSE.0, wide_list_module_name(sw.lanes)].map(String::from).to_vec();
