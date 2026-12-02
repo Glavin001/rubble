@@ -74,6 +74,7 @@ def cmd_kernels(row, rx=None):
 
 def cmd_frames(row):
     sys.path.insert(0, os.path.join(REPO, "engine", "tools", "scenario-matrix"))
+    sys.dont_write_bytecode = True
     import nsight
     p = row if row.endswith(".sqlite") else os.path.join(row, "timeline.sqlite")
     frames, copies = nsight.frames_from_sqlite(p)

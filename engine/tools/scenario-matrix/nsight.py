@@ -437,8 +437,10 @@ def write_kernels_md(out, row, what, side, timed, launches, rules, notes):
         best = {"rule": g[0], "speedup": g[1], "local": loc} if g else ({"rule": None, "speedup": 0, "local": loc} if loc else None)
         rec = k["ns"] * (g[1] if g else 0) / 100.0
         rows.append((rec, name, k, a, best))
-    rows.sort(key=lambda r: (-r[0], -r[2]["ns"]))
-    L = [f"# Kernels: {row} ({what})", "",
+    # Sorted by measured frame time. The rule estimate is NVIDIA's, often a generic 90+ %
+    # for a small grid: shown beside the kernel, never used to rank.
+    rows.sort(key=lambda r: -r[2]["ns"])
+    L = [f"# Kernels: {row} ({what})", "", "Sorted by measured frame time (Nsight Systems).", "",
          f"Side profiled: {side}. Times from Nsight Systems, the timed frame "
          f"({fs['launches']} launches, kernels {us(sum(k['ns'] for k in fs['kernels'].values())):.0f} µs, "
          f"GPU busy {us(fs['busy_ns']):.0f} µs of a {us(fs['span_ns']):.0f} µs span: "
@@ -446,7 +448,7 @@ def write_kernels_md(out, row, what, side, timed, launches, rules, notes):
          "Counters from Nsight Compute on the same side's untimed frame (the same launches), clocks unlocked "
          "(Modal's gVisor refuses clock control): they explain, the timed A/B judges.", ""]
     L += notes
-    L += ["| kernel | time µs | share | launches | regs | occ % (theory) | SM % | mem % | DRAM % | L1/L2 hit | bound by | top rule (est. speedup) | recoverable µs |",
+    L += ["| kernel | time µs | share | launches | regs | occ % (theory) | SM % | mem % | DRAM % | L1/L2 hit | bound by | top NVIDIA rule (its est. speedup) | NVIDIA rule estimate, recoverable µs (not a ranking) |",
           "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---:|"]
     f = lambda a, k, fmt="{:.0f}": fmt.format(a[k]) if a.get(k) is not None else "-"
     for rec, name, k, a, best in rows:
@@ -455,7 +457,7 @@ def write_kernels_md(out, row, what, side, timed, launches, rules, notes):
         L.append(f"| `{name}` | {us(k['ns']):.1f} | {100 * k['ns'] / total:.1f} % | {k['launches']} | {f(a, 'regs')} | "
                  f"{f(a, 'occ_pct')} ({f(a, 'occ_theory')}) | {f(a, 'sm_pct')} | {f(a, 'mem_pct')} | {f(a, 'dram_pct')} | "
                  f"{f(a, 'l1_hit')}/{f(a, 'l2_hit')} | {bound} | {rule} | {us(rec):.1f} |")
-    L += ["", "Recoverable µs: the kernel's frame time times the largest *global* speedup any Nsight Compute "
+    L += ["", "NVIDIA rule estimate, recoverable µs (not a ranking): the kernel's frame time times the largest *global* speedup any Nsight Compute "
           "rule estimates for it, each rule's estimate weighted by its launches' times (rules overlap, so "
           "the largest, not their sum; NVIDIA's estimate, not a promise: LaunchConfiguration on a "
           "one-block launch says the grid fills few of the 40 SMs). Local estimates (one unit's share) "
@@ -661,6 +663,6 @@ def print_table(summary):
           + (f"; ERROR {summary['error']}" if summary.get("error") else ""), flush=True)
     rows = summary.get("kernels") or []
     if rows:
-        print(f"    {'kernel':<44} {'µs':>8} {'share':>6} {'launch':>6} {'recov µs':>8}  bound by / top rule")
+        print(f"    {'kernel':<44} {'µs':>8} {'share':>6} {'launch':>6} {'rule est':>8}  bound by; top NVIDIA rule (rule est.: NVIDIA's estimate, not a ranking)")
         for name, t, share, n, bound, rule, rec in rows[:15]:
             print(f"    {name[:44]:<44} {t:>8.1f} {share:>5.1f}% {n:>6} {rec:>8.1f}  {bound}; {rule}")

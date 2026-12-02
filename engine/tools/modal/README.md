@@ -439,6 +439,7 @@ One switch for NVIDIA's whole profiler output, kept as files a later session (or
 reads and queries instead of raw dumps. From `engine/`, either form of the CUDA matrix:
 
 ```bash
+PROFILE=1 tools/scenario-matrix/run.sh --cuda perf=0 drive                    # one row: about 6 min, 10 cents
 PROFILE=1 tools/scenario-matrix/run.sh --cuda selfsplit drive pile8           # one build, a switch
 PROFILE=1 tools/scenario-matrix/run.sh --cuda --base main --head X pile8      # two builds
 ```
@@ -479,14 +480,15 @@ What happens:
 
 | File | What |
 |---|---|
-| `kernels.md` | One row per kernel, sorted by recoverable time: frame µs and share, launches, registers, achieved (theoretical) occupancy, SM / memory / DRAM throughput, L1/L2 hit, what bounds it (Speed of Light, waves, occupancy, top stall), the largest global rule estimate (and local), recoverable µs. A header line gives the frame's span, kernel time and GPU idle share; a switch also shows both halves' frames |
+| `kernels.md` | One row per kernel, sorted by measured frame time: frame µs and share, launches, registers, achieved (theoretical) occupancy, SM / memory / DRAM throughput, L1/L2 hit, what bounds it (Speed of Light, waves, occupancy, top stall), the largest global rule estimate (and local), NVIDIA's rule-estimated recoverable µs. A header line gives the frame's span, kernel time and GPU idle share; a switch also shows both halves' frames |
 | `hot-lines.md` | The top three kernels: `.slang` file:line, share of warp samples and of executed instructions, the top stall at that line, the source text (added on this machine from the working tree) |
 | `TAG/hardware.md` | Once per run: GPU, driver, clocks (the SM clock measured while profiling), SM count, L2, tool versions, the caveats |
 | `timeline.sqlite`, `timeline.nsys-rep` | The Nsight Systems trace |
 | `nsys-stats_*.csv`, `nsys-analyze.txt` | `nsys stats` and `nsys analyze` |
 | `kernels.ncu-rep`, `ncu-raw.csv`, `ncu-rules.csv`, `hot.ncu-rep`, `hot-lines.json`, `summary.json` | Nsight Compute's reports and exports; logs `nsys.log`, `ncu.log` |
 
-**Recoverable µs** is the kernel's frame time times the largest *global* speedup any rule
+**NVIDIA rule estimate, recoverable µs** is shown, never used to rank (the table is
+sorted by measured time). It is the kernel's frame time times the largest *global* speedup any rule
 estimates for it, each rule's estimate weighted by its launches' times. Rules overlap, so
 it is the largest, not a sum, and it is NVIDIA's estimate, not a promise: many small
 single-block launches read "LaunchConfiguration 9x %", which says the grid fills a few of
@@ -530,6 +532,17 @@ $0.017/min):
 |---|---:|---:|---:|---:|---:|---:|---:|
 | drive | 279 | 3 s | 302 s | 18 s | 354 s | $0.10 | 125 MB |
 | pile8 | 446 | 3 s | 529 s | 21 s | 599 s | $0.17 | 195 MB |
+| drive, two builds (head; `--run`, no off half) | 279 | 3 s | about 230 s | about 18 s | 278 s | $0.08 | 126 MB |
+
+(Kernel replay for the frame pass, `--replay-mode kernel`, was slower: past 230 s for drive's
+279 launches without finishing. Application replay stays.)
+
+Checked on these runs: `kernels.md`'s kernel times sum to the Nsight Systems frame total
+(drive 8,272 µs, pile8 48,133 µs), launches match the schedule (279 and 446 a frame), every
+kernel has its counters, `profile_query.py sql` answers on `timeline.sqlite` (1,116 kernels
+in drive's four frames), and the hot lines name `.slang` lines in the tree (the
+`GroupMemoryBarrierWithGroupSync` at `explicit_beams.slang:438` takes 28–34 % of the
+samples of `wide_list` and `split_member_gs`).
 
 The rows run at once, so the wall time is the slowest row's plus about a minute (652 s for
 these two). Almost all of it is Nsight Compute's application replay: the whole replay runs
