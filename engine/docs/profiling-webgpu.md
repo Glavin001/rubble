@@ -182,45 +182,53 @@ spans, the top span) and a verdict: `PASS` (max at most 8 ms), `FAIL: peak only`
 or fewer, page errors, statistics out of order). `--compare OLD_TAG` adds a before/now table.
 
 **Every picture timed.** The lab and the ring time the drawing's passes on the GPU: the skin,
-the shadow map and the picture. Their "Time the drawing" control sets this: every picture (the
-default, four query sets), only while no reading is out (one set, the pages before
-2026-12-02), or never. URL: `drawTimer=all|one|off`. The profiler records which frames drew
-and each timed picture's GPU interval. `peak-report.mjs` then puts the steps against the
-pictures ("The step against the drawing", the window test).
+the shadow map and the picture. Their "Time the drawing" control (URL `drawTimer`) has three
+settings:
+- `all`: every picture, with four query sets. This is the default and the gate's measurement.
+- `one`: only while no reading is out. This was the lab before 2026-12-02, and it leaves about
+  every other picture untimed.
+- `off`: never, as on a player's page.
 
-With one set, about every other picture went untimed. Then the lab's rigid `step` showed
-isolated 4–10 ms steps (median 0.3 ms), only on a frame's first step. With every picture timed
-they are gone. Rigid steps over 2 ms after the first-load window (first steps only; 0 of the
-later steps in every run):
+The configuration table prints the setting each row ran, and "The step against the drawing"
+sets the steps against the timed pictures on the GPU clock (the window test).
 
-| Run (2026-12-02, M3 Max, loaded) | Pages | lab8-gen | lab20-gen | derby8-gen |
+**Why the gate times every picture.** With a picture untimed, the next frame's first rigid
+`step` takes in part of that picture. Rigid steps over 2 ms after the 8 s first-load window
+(2026-12-02, M3 Max, one run each):
+
+| Run | Drawing timed | lab8-gen | lab20-gen | derby8-gen |
 |---|---|---:|---:|---:|
-| `main-061d29a` | main | 39 of 1,174 | 59 of 407 | 14 of 1,301 |
-| `spikes-main-ctl` (same build as below) | main | 27 of 1,137 | 79 of 579 | 14 of 1,360 |
-| `spikes-draw-on` | every picture timed, a fence before each first step | 0 of 744 | 0 of 338 | 0 of 767 |
-| `spikes-draw-off` | the same, nothing drawn (`draw=0`) | 0 | 0 | 0 |
-| `fence-off` | every picture timed, no fence | 0 of 998 | 0 | 0 |
+| `spikes-main-ctl` | main's pages (`one`) | 27 of 1,137 | 79 of 579 | 14 of 1,360 |
+| `fence-off` | `all` | 0 of 998 | 0 | 0 |
+| `timer-all` | `all` | 0 of 653 (max 0.35 ms) | 0 of 312 (max 0.35 ms) | — |
+| `timer-one` | `one` | 1 of 842 (p99 1.41, max 2.20) | 34 of 399 (p99 3.80, max 3.93) | — |
+| `timer-off` | `off` | 2 of 971 (max 3.27) | 45 of 457 (max 3.97) | — |
 
-The fence (an empty timed pass before each frame's first step) made no difference and is gone.
-In the timed runs the picture had always finished before the next frame's steps began. The GPU
-was then idle 0.65 ms or more (lab 0.95 ms p50, ring 4.9 ms). No window ran over except 3 lab20
-windows with no rigid spike. The ring's rigid steps over 2 ms are its real step (median
-1.4–2.5 ms after load): every one fits in its window.
+These counts are a frame's first steps. Later steps of a frame never went over: 0 of 26 to 125
+per run, and 0 of 1,543 on `main-061d29a`. With every picture timed, the rigid step is the same
+for first and later steps (max 0.35 ms, its median 0.3 ms). Natively (wgpu on Metal,
+`vehicle_lab --measure mountain-perf`, 8 cars) it never spikes either (max 0.77 ms).
 
-Which change removes the spikes is being bisected with `drawTimer=one|off`. On Apple GPUs a
-pass's begin tick can be taken before the GPU really starts it ("Timestamps on Apple GPUs").
-The suspect: after an untimed picture, the next frame's first rigid pass is stamped early.
-`drawTimer=one` keeps the window test (an untimed picture counts at the median drawing ms):
-- If spiking windows add up to more than their window, the time was never the step's. The
-  number with every picture timed is the step.
-- If they fit, the GPU really finished the step later behind the untimed picture. Then the
-  frame's total GPU time is the same either way, and only its attribution moves between
-  drawing and step.
+On Apple GPUs a pass's begin tick can be taken before the GPU really starts it ("Timestamps on
+Apple GPUs"). After an untimed picture, the next frame's first rigid pass is stamped while that
+picture is still finishing. Where the window test can decide this (`timer-one`, lab8), the
+spiking step still fits between the pictures around it. So the GPU does no extra work: the
+picture's time is charged to `step`.
 
-`draw=0` (lab: "draw the picture", ring: the same) draws nothing while the World steps. The
-readbacks are kept, so the physics and its inputs are the same. The ring run with it had the
-same impact time (6.7414 s) and the same final car (beams broken 33 against 31). Its later steps
-were 3.5× slower in every segment with the car at rest: GPU load or clock, not a different run.
+The limit, stated plainly: a player's page times nothing, and with `drawTimer=off` the same
+spikes appear in `step`. So timing every picture does not make a player's frame faster. Its
+total GPU time is the same; only the split between drawing and step is right. The gate's
+`step` is the physics step's own work. The drawing's cost is reported apart ("Drawing GPU ms"
+in "The step against the drawing").
+
+Lab-row `step` peaks from runs with the pages before 2026-12-02 overstate the step by up to
+about 4–10 ms on first steps. All these runs were on a loaded machine (load 20–30), so their
+absolute ms are directional. The evidence is the first-step/later-step asymmetry and its
+dependence on the drawing timer.
+
+`draw=0` (the "draw the picture" control on both pages) draws nothing while the World steps.
+The readbacks are kept, so the physics and its inputs are the same: the ring with it had the
+same impact time (6.7414 s) and final car. It measures the World alone on the GPU.
 
 The rAF assertion differs from a normal run: `--peak` refuses a page that is hidden or
 under 5 Hz (throttled, about 1 Hz) but measures a visible page that is merely slow (a

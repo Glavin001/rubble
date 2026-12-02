@@ -635,7 +635,7 @@
     };
     const renderScale = () => { const v = $('renderScale')?.value ?? 'auto'; return v === 'auto' ? (drawPacer ? drawPacer.scale() : 1) : Number(v); };
     // The profiler panel (a toggle beside "Copy perf report"): frame breakdown, GPU per step, kernel replay.
-    const prof = attachProfiler(() => W?.world, { parent: document.getElementById('perfCopy').parentElement });
+    const prof = attachProfiler(() => W?.world, { parent: document.getElementById('perfCopy').parentElement, pageConfig: () => ({ drawTimer: get('drawTimer'), draw: get('draw') }) });
     let W = null, building = false, buildAgain = false, firstLoadMs = null, lastBuildMs = 0, buildGen = 0;
     const scene = () => (mode === 'mountain' ? 'mountain' : mode === 'derby' ? 'derby' : 'flat');
     // The derby's settings (rubble::vehicle_lab::derby::DerbySpec).

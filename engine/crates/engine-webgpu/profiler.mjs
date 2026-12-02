@@ -23,7 +23,8 @@ let installed = null;
 /**
  * Attach the profiler to a page whose World is `getWorld()` (a getter: pages that restart
  * build a new World). `opts.parent`: where the panel's toggle goes (a UI control, so the
- * profiler never needs a URL flag); `opts.keep`: frames kept (default 600).
+ * profiler never needs a URL flag); `opts.keep`: frames kept (default 600); `opts.pageConfig`: a getter of
+ * the page's measurement settings, saved with the recording (the peak gate's configuration).
  */
 export function attachProfiler(getWorld, opts = {}) {
   if (installed) return installed;
@@ -136,9 +137,10 @@ export function attachProfiler(getWorld, opts = {}) {
      * frames: [{t, js, spans, dt, n, d}], calls: [[step, t (ms since t0), host ms]],
      * draws: [[frame t, skin ms, shadow ms, picture ms, picture pass GPU begin ms, its end ms,
      * the drawing's first GPU begin ms]] }` (t0: performance.now() at start; calls: each step
-     * taken; d: the frame drew, when the page reports it; draws: its timed pictures, see gpuBase).
+     * taken; d: the frame drew, when the page reports it; draws: its timed pictures, see gpuBase),
+     * and `pageConfig`: the page's own measurement settings (opts.pageConfig(), e.g. drawTimer).
      */
-    recording() { finishFrame(); return log; },
+    recording() { finishFrame(); return { ...log, pageConfig: opts.pageConfig?.() ?? null }; },
     /** The page drew a picture this frame. Returns the frame's token for drawTimes (null when not recording). */
     drawn() { if (!on || !cur) return null; cur.drew = 1; return (cur.now - logT0) / 1000; },
     /**

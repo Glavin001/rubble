@@ -229,6 +229,13 @@ function analyze(sc, dir) {
   r.pageErrors = run.pageErrors?.length ?? 0;
   r.firstError = run.pageErrors?.[0]?.split('\n')[0] ?? null;
   r.config = configOf(log.runConfig ?? run.runConfig ?? null);
+  // The page's measurement settings (profiler pageConfig): every picture timed is the gate's
+  // measurement (docs/profiling-webgpu.md, "Every picture timed"); with pictures untimed, a
+  // frame's first `step` takes in part of the picture before it.
+  const pc = log.pageConfig;
+  const timer = { all: 'every picture', one: 'only while no reading is out', off: 'never' }[pc?.drawTimer] ?? null;
+  r.config.text += pc ? `, drawing timed: ${timer ?? pc.drawTimer}, drawn: ${pc.draw === false ? 'NO (draw=0)' : 'yes'}` : ', drawing timed: not recorded (pages before 2026-12-02: the lab only while no reading was out, the ring never)';
+  if (!pc || pc.drawTimer !== 'all') r.note = `${r.note ? `${r.note}; ` : ''}not every picture timed: first steps' \`step\` takes in part of the untimed pictures`;
   r.lockedRun = log.locked ?? null;
 
   const steps = log.steps, frames = log.frames;

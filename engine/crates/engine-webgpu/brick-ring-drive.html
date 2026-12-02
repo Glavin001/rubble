@@ -210,7 +210,7 @@
     schedSel.onchange = applySched;
     applySched();
     // The profiler panel (a toggle beside the controls): frame breakdown, GPU per step, kernel replay.
-    const prof = attachProfiler(() => world, { parent: document.getElementById('controls') });
+    const prof = attachProfiler(() => world, { parent: document.getElementById('controls'), pageConfig: () => ({ drawTimer: drawTimerEl.value, draw: drawEl.checked }) });
     loading.stage('Building the renderers');
     const buildMs = performance.now() - t0;
     document.getElementById('capSub').textContent = `${N > 1 ? 'two ' + NAME[1] : 'the ' + NAME[0]} through ${layout.bricks.toLocaleString('en-US')} rigid bricks`;
