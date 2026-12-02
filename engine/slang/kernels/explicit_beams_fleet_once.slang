@@ -36,6 +36,9 @@ static const uint PERF_LEVELS_ONCE = 4u;
 // owners with hits + 1, then per level its owners' touched vehicles (two words).
 static const uint LV_INV = 640u;
 static const uint LV_UNION = 704u;
+// Bit 21 of the word after the beam order (explicit_plan/carried.rs, LEVELS_FULL_PAD): a
+// substep with no hit in the group runs the whole levels pass (measurement only).
+static const uint LV_FULL_PAD = 0x00200000u;
 bool lvOnceOn() { return (gP.perfFlags & PERF_LEVELS_ONCE) != 0u; }
 
 // A two-body hit's application as vvTry makes it, worked out ahead; its adds later.
@@ -392,6 +395,23 @@ uint fleetLevelsOnceTry(uint k, uint off, uint parity, uint lane, uint tag, bool
     }
     sync();
     uint f = gsUniformLanes;
+    // A substep with no hit in the group (no owner with hits; uniform: f is lane 0's word)
+    // ends here, with what the rest would write that is kept: each member's level word 0
+    // when an owner is open (the level loop's, and fleetLevelsAny's with no hits), each
+    // owner's end and the fleet-wide counts' zero. Everything else the rest does with no
+    // hit is workgroup memory, this invocation's privates, or loops over no hit (the
+    // snapshot, the application, the residual phases, the two-body counts); the first
+    // level's throttle loop runs only without flPostOn, so that case keeps the rest.
+    // Without an open owner the rest was fleetLevelsAny's, which with open 0 runs only the
+    // same end. LV_FULL_PAD keeps the rest (measurement: --ab-switch levelsempty).
+    if ((f & 8u) == 0u && flPostOn() && (gP.beamOrderPad0 & LV_FULL_PAD) == 0u)
+    {
+        for (uint m = lane, mStop = EB_END(1461, m, (f & 1u) != 0u ? k : 0u, LANES); m < mStop; m += LANES)
+            gNext[flLevelAt(vvMember(off, m))] = 0u;
+        for (uint m = lane, mStop = EB_END(1462, m, k, LANES); m < mStop; m += LANES) flOwnerEnd(vvMember(off, m));
+        flArgsZero(lane);
+        return 0u;
+    }
     if (scan && (f & 4u) != 0u) return 2u;  // (the caller runs fleetGroupLevels)
     if ((f & 1u) == 0u) return 1u;  // (the caller runs fleetLevelsAny)
     if ((f & 2u) != 0u || (gP.ablate & (65536u | 32768u | 16384u | 262144u)) != 0u)
