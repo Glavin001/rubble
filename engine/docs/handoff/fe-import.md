@@ -236,18 +236,24 @@ What is not done, in the order it blocks the goal:
        series rule (which moves the car by 12 mm). In flight, on the ground, rolling and
        into the wall it is bit for bit at 1, 2 and 34 steps a frame
        (`diagnose_generated_sedan_parity`).
-     - With `set_wide(false)` (one frame kernel a vehicle, not the World's path) the
-       generated sedan's crash parts from the CPU by 185 mm with every switch off. Not
-       looked into; the first version of these tests ran that path and read as a failure.
+     - With `set_wide(false)` (one frame kernel a vehicle: the path a World takes with the
+       rigid coupling on) the generated sedan parts from the CPU **on CUDA**, with every
+       switch off, from the third step, in free flight too (4.4 mm on 103 nodes; 214 mm
+       after a 0.12 s crash). It predates this work: commit 65a49efbb gives the same
+       numbers to the last digit. On this Mac's GPU (wgpu) that path is bit for bit for the
+       converted cars (below). A CUDA executor fault to look into on its own; the first
+       version of these tests ran that path and read as a failure.
    - **The five converted cars match the CPU reference on the GPU, bit for bit**
-     (2026-12-02, this Mac's GPU through wgpu with bit-exact results, the wide passes;
-     the cars stay local, so not Modal): `RUBBLE_FE_CARS=$PWD/out/fe-import/y1 cargo test
-     --release -p engine-webgpu --test fe_converted_gpu -- --nocapture` (13 minutes; it
-     skips without the folder). Surface contact, the three switches and the series bar
-     on; every node's position and velocity compared after every second step. Into a wall
-     at 56 km/h, 150 ms (300 steps): Camry 150 of 150 frames (830 beams bent), Rogue 150
-     (1,031), Silverado 150 (1,067), Taurus 150 (1,049), Yaris 150 (744 bent, 27 broken).
-     Landing one side first from 0.25 m, 0.3 s (600 steps): 300 of 300 frames each. The
+     (2026-12-02, this Mac's GPU through wgpu with bit-exact results; the cars stay
+     local, so not Modal): `RUBBLE_FE_CARS=$PWD/out/fe-import/y1 cargo test --release -p
+     engine-webgpu --test fe_converted_gpu -- --nocapture` (100 s; it skips without the
+     folder; `RUBBLE_FE_WIDE=0` runs one frame kernel a vehicle, `RUBBLE_FE_ONLY=camry` one
+     model). Surface contact, the three switches and the series bar on; every node's
+     position and velocity compared after every second step. Into a wall at 56 km/h for
+     400 ms (800 steps, the crush and the rebound): Camry 400 of 400 frames (822 beams
+     bent), Rogue 400 (1,031), Silverado 400 (1,063), Taurus 400 (1,049), Yaris 400 (737
+     bent, 27 broken). Landing one side first from 0.25 m, 0.3 s (600 steps): 300 of 300
+     each. The same on both paths, the wide passes and one frame kernel a vehicle. The
      unloading rule (`RUBBLE_YIELD_RELAX`) is not in the kernels and was off.
    - *A fault found on the way, and a latent bug behind it*: with the budgeted step on, the
      sedan ended in `CUDA_ERROR_ILLEGAL_ADDRESS`. NVIDIA's memory checker

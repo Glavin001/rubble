@@ -1,6 +1,6 @@
 //! The converted finite-element cars (`tools/fe-import`, `docs/handoff/fe-import.md`) on
-//! the GPU against the CPU reference, bit for bit: each car into a wall at 56 km/h and
-//! landing one side first, with surface contact, the three wall-contact switches
+//! the GPU against the CPU reference, bit for bit: each car into a wall at 56 km/h (400 ms)
+//! and landing one side first (0.3 s), with surface contact, the three wall-contact switches
 //! (`explicit_shift`, `explicit_guard`) and the anti-roll bar's series rule
 //! (`explicit_bar`) on, the wide passes with bit-exact results.
 //!
@@ -23,6 +23,9 @@ fn cars() -> Vec<(String, engine_softbody::desc::SoftVehicleDesc)> {
     let mut out = Vec::new();
     let mut models: Vec<_> = std::fs::read_dir(&root).expect("RUBBLE_FE_CARS").flatten().map(|e| e.path()).filter(|p| p.join("car/files.json").exists()).collect();
     models.sort();
+    // `RUBBLE_FE_ONLY=camry`: that model alone.
+    let only = std::env::var("RUBBLE_FE_ONLY").ok();
+    models.retain(|m| only.as_deref().is_none_or(|o| m.file_name().is_some_and(|n| n == o)));
     for m in models {
         let base = m.join("car");
         let list: Vec<String> = serde_json::from_slice(&std::fs::read(base.join("files.json")).unwrap()).unwrap();
@@ -53,7 +56,13 @@ fn beside(mut cpu: ExplicitBeams, frames: u32, per: u32) -> Option<(u32, Option<
     let (_, device, queue) = default_device().ok()?;
     let mut gpu = ExplicitBeamsGpu::with_settings(&device, &queue, std::slice::from_ref(&cpu), None, None, true);
     gpu.set_vehicle_contact(false);
-    assert!(gpu.set_wide(true), "the wide passes");
+    // `RUBBLE_FE_WIDE=0`: one frame kernel a vehicle (the path a World with rigid bodies
+    // takes), to measure it; the wide passes otherwise.
+    if std::env::var("RUBBLE_FE_WIDE").as_deref() == Ok("0") {
+        gpu.set_wide(false);
+    } else {
+        assert!(gpu.set_wide(true), "the wide passes");
+    }
     let bits = |a: &[Vec3], b: &[Vec3]| a.iter().zip(b).all(|(x, y)| x.to_array().map(f32::to_bits) == y.to_array().map(f32::to_bits));
     let (mut same, mut first, mut apart) = (0, None, 0.0f32);
     for f in 0..frames {
@@ -76,7 +85,7 @@ fn beside(mut cpu: ExplicitBeams, frames: u32, per: u32) -> Option<(u32, Option<
 fn converted_cars_match_the_cpu_into_a_wall_and_through_a_landing() {
     let mut failed = Vec::new();
     for (model, d) in cars() {
-        // 150 ms from 5 cm off the wall at 56 km/h: the crush's first 0.9 m of travel.
+        // 400 ms from 5 cm off the wall at 56 km/h: the crush and the rebound.
         let mut crash = spawn(&d, 0.02, Vec3::Z * (56.0 / 3.6));
         let front = crash.positions().iter().map(|p| p.z).fold(f32::MIN, f32::max);
         crash.boxes.push(StaticBox::centered(Vec3::new(0.0, 1.0, front + 0.05 + 1.0), Vec3::new(3.0, 2.0, 1.0)));
@@ -89,9 +98,9 @@ fn converted_cars_match_the_cpu_into_a_wall_and_through_a_landing() {
             n.vel.y += n.pos.x;
         }
         let mut cpu = crash.clone();
-        (0..300).for_each(|_| cpu.step());
+        (0..800).for_each(|_| cpu.step());
         let (broken, bent) = cpu.damage();
-        for (what, car, frames) in [("into the wall", crash, 150), ("landing", landing, 300)] {
+        for (what, car, frames) in [("into the wall", crash, 400), ("landing", landing, 300)] {
             let Some((same, first, apart)) = beside(car, frames, 2) else {
                 eprintln!("skipped: no GPU adapter");
                 return;

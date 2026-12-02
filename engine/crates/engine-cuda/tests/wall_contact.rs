@@ -390,9 +390,10 @@ fn diagnose_generated_sedan_parity() {
         ("into the wall, surface contact", Box::new(|| skin_crash([false; 3]))),
     ];
     for (name, make) in cases {
-      for per in [1u32, 2, 34] {
+      for (wide, per) in [(true, 1u32), (true, 2), (true, 34), (false, 1), (false, 2)] {
         let mut cpu = make();
         let mut gpu = CudaExplicitBeams::new(std::slice::from_ref(&cpu)).unwrap();
+        gpu.set_wide(wide);
         let (mut first, mut apart) = (None, 0.0f32);
         for step in 0..(238 / per) {
             gpu.frame(per).unwrap();
@@ -409,7 +410,7 @@ fn diagnose_generated_sedan_parity() {
             }
             apart = d.iter().cloned().fold(apart, f32::max);
         }
-        eprintln!("DIAG {name}, {per} steps a frame: {}; after 238 steps at most {:.3e} mm apart", first.unwrap_or_else(|| "bit for bit throughout".into()), apart * 1e3);
+        eprintln!("DIAG {name}, wide {wide}, {per} steps a frame: {}; after 238 steps at most {:.3e} mm apart", first.unwrap_or_else(|| "bit for bit throughout".into()), apart * 1e3);
       }
     }
 }
