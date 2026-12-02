@@ -373,8 +373,8 @@
   ],
   [
    "Contact offsets computed once per triangle, not per node",
-   "finishing",
-   "on by default on its branch; Mac rungs queued",
+   "kept",
+   "PR #176; on by default",
    "CUDA, 25 rows on the merged tree (my re-run): all bit for bit, none slower. Contact rows −2 to −4 % (8-car pile 21.74 → 21.23 ms, barrier −3.8 %); 32-car rows under 1 %; a single car gains nothing (its path computes no offsets)"
   ],
   [
@@ -403,14 +403,14 @@
   ],
   [
    "Substep as dependency stages: do independent dispatches overlap?",
-   "running",
-   "Opus agent; measurement on CUDA",
-   "Hypothesis from four studies: the frame is dispatches-with-work × a ~20 µs fixed start-up × 34 substeps. To be measured with CUDA streams before anything is built"
+   "closed",
+   "measured on CUDA with streams; false",
+   "Overlapping every independent pair, bit for bit: 8-car pile −2.0 %, 32-car pile −0.4 %, 20-car mountain −2.1 %, head-on +2.6 %. A substep is a chain: depth 7 of 13 launches on the 8-car pile, critical path 526 of 569 µs. An empty launch costs 6–10 µs; the time is in a few long narrow dispatches (32-car pile: car step 622 µs, levels 616, walk 462)"
   ]
  ],
  "summary": {
   "title": "Physics step in Chrome against the 8 ms target",
-  "verdict": "No scene meets 8 ms yet. Crowded scenes are 1.2–1.4× faster than main now that the levels fix is on by default; the ring and the 8-car lab are unchanged so far.",
+  "verdict": "No scene meets 8 ms yet. Crowded scenes are 1.2–1.4× faster than main with the levels fix on by default; the ring and the 8-car lab are unchanged so far. No lossless change found so far gives the 2.5–6× the crowded scenes still need.",
   "measured": "Worst GPU time of one 1/60 s physics step, WebGPU in Chrome on an M3 Max, self-collision on, surface contact off (the pages' default). Lab and derby use the generated sedan; the ring uses the authored sedan until the generated one lands. 'Now' was measured with the levels fix switched on, before it became the default: a re-run at the defaults is queued.",
   "tiles": [
    [
@@ -426,7 +426,7 @@
     "over target at worst: 32 cars on the mountain"
    ],
    [
-    "8 landed · 7 waiting",
+    "10 landed · 5 waiting",
     "changes on by default in the PRs · proven, waiting on checks"
    ]
   ],
@@ -488,6 +488,14 @@
       "late 20-car state 573 → 79 ms on CUDA; 32 cars p99 400 → 55 ms natively"
      ],
      [
+      "Ring page: half-second freeze right after load (PR #176)",
+      "worst first-load step 549–553 → 23–24 ms in Chrome; same results"
+     ],
+     [
+      "Contact offsets once per triangle (PR #176)",
+      "contact rows 2–4 % on CUDA; a single car unchanged"
+     ],
+     [
       "Kernels compiled before the first step (PR #176)",
       "no kernel is created mid-run; no peak moved, since none was a compile"
      ],
@@ -530,20 +538,12 @@
       "2 cars apart 32 → 13 ms on CUDA; helps World pages with 2+ cars, not the lab"
      ],
      [
-      "Contact offsets once per triangle",
-      "contact rows 2–4 % on CUDA"
-     ],
-     [
       "Surface-contact cull",
       "1 car with surface contact −16 %; only matters with surface contact on"
      ],
      [
       "Sleep gate stops when nothing changes",
       "at most 0.1 ms on the product path"
-     ],
-     [
-      "Self-collision: cheap tests first",
-      "1.6–2.7 %; must fit the old compile budget or be removed"
      ]
     ]
    },
@@ -562,12 +562,16 @@
     "status": "running",
     "items": [
      [
-      "Do independent dispatches of a substep overlap?",
-      "the hypothesis for a larger win: a frame is ~35 working dispatches × 34 substeps × ~20 µs each"
+      "Honest numbers at the defaults: PR #176 against main, 3 runs a scene",
+      "queued in Chrome; replaces the \"switch turned on by hand\" figures above"
      ],
      [
       "Generated sedan on the ring page",
       "it drives and breaks the wall in Chrome; GPU numbers queued"
+     ],
+     [
+      "Ring: does the plan lag behind an impact?",
+      "checking whether stale counters cause the ring's worst steps"
      ]
     ]
    },
@@ -578,6 +582,10 @@
      [
       "Car-against-car detection hoisted out of the substep loop",
       "lossless, but 0–9 % against a 21–36 % bound; parked on its branch"
+     ],
+     [
+      "Overlapping independent dispatches of a substep",
+      "measured with CUDA streams: 0.4–5 %. A substep is a chain of a few long dispatches, not a wide graph"
      ],
      [
       "Contact resolution in another order",
@@ -606,6 +614,10 @@
      [
       "Vehicle sleep in lab scenes; resting-contact store; fused colour tail",
       "no car sleeps there; not needed on the product path; no gain"
+     ],
+     [
+      "Self-collision: cheap tests first",
+      "restructured to fit the compile budget it no longer gained; removed"
      ]
     ]
    }
