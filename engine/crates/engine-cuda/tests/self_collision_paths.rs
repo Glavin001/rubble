@@ -65,6 +65,25 @@ fn hit_triangles(words: &[(&str, Vec<u32>)], tris: usize) -> usize {
     (0..tris).filter(|t| (misc[(1 + t) * 4] as i32) < 0).count()
 }
 
+/// The state words plus the rigid coupling's own records (`state_words` stops before them):
+/// vehicle 0's proxy bodies, shapes and planes in gMisc and its sums in gAcc, and with
+/// vehicle sleep its sleep record.
+fn coupled_state(g: &mut CudaExplicitBeams) -> Vec<(&'static str, Vec<u32>)> {
+    let mut w = g.state_words().unwrap();
+    let c = g.coupling().expect("coupling room");
+    let sleep = g.layout().sleep.map(|s| s.base as usize * 4);
+    let misc = g.download_words(engine_exec::explicit_plan::BIND_MISC).unwrap();
+    let acc = g.download_words(engine_exec::explicit_plan::BIND_ACC).unwrap();
+    let at = c.vehicle(0) as usize * 4;
+    w.push(("coupling records", misc[at..at + 4 * c.recs() as usize].to_vec()));
+    let at = c.acc(0) as usize;
+    w.push(("coupling sums", acc[at..at + c.acc_per_vehicle() as usize].to_vec()));
+    if let Some(at) = sleep {
+        w.push(("sleep record", misc[at..at + 4].to_vec()));
+    }
+    w
+}
+
 #[test]
 fn frame_kernel_and_wide_passes_with_and_without_the_list_agree() {
     if !gpu() {
@@ -167,7 +186,7 @@ fn coupled_frame_kernel_and_wide_passes_agree() {
             g.set_self_split(false);
             g.set_wide_fused(fused);
             g.frame(34).unwrap();
-            ends.push((label, g.state_words().unwrap()));
+            ends.push((label, coupled_state(&mut g)));
         }
         for (label, w) in &ends[1..] {
             if let Some(d) = first_diff(&ends[0].1, w) {
@@ -180,4 +199,79 @@ fn coupled_frame_kernel_and_wide_passes_agree() {
     }
     eprintln!("40 coupled frames bit for bit on the four paths; frames ending with the box moving {moving}");
     assert!(moving > 0, "the box was never hit: the coupling is not tested");
+}
+
+/// A lone coupled car with vehicle sleep (the ring page's `ring-sedan-sleep` row): the
+/// generated sedan parked, a box beside it, on the frame kernel against the wide passes,
+/// which hold sleep's rule for a lone vehicle (`FramePlanner::set_wide_sleep`, on by default
+/// on the WebGPU host). Every state word the same through the car falling asleep.
+#[test]
+fn coupled_sleeping_car_frame_kernel_and_wide_passes_agree() {
+    use engine_exec::explicit_plan::CouplingCapacity;
+    use engine_softbody::explicit_rigid::{ProxyGeom, ProxySet, ProxyShape, RigidProxy};
+    use engine_softbody::explicit_sleep::VehicleSleep;
+    use engine_softbody_authoring::authoring::{build, style, BuildParams, Resolution};
+    use glam::Quat;
+    if !gpu() {
+        return;
+    }
+    let truck = build(&style("sedan").unwrap(), &BuildParams { resolution: Resolution::Low, ..Default::default() }).unwrap().truck;
+    let settings = ExplicitBeamsSettings { triangle_throttle: false, ..Default::default() };
+    let mut car = ExplicitBeams::from_truck_config(&truck, None, Vec3::ZERO, Vec3::ZERO, settings).expect("spawn");
+    let low = car.nodes.iter().map(|n| n.pos.y).fold(f32::MAX, f32::min);
+    for n in &mut car.nodes {
+        n.pos.y += 0.005 - low;
+    }
+    car.anti_clip = true;
+    car.fixed_contact = true;
+    car.finish();
+    let mut set = ProxySet {
+        bodies: vec![RigidProxy {
+            body: 1,
+            pos: Vec3::new(3.0, 0.5, 0.0),
+            rot: Quat::IDENTITY,
+            vel: Vec3::ZERO,
+            ang_vel: Vec3::ZERO,
+            inv_mass: 1.0 / 100.0,
+            inv_inertia: Vec3::splat(0.06),
+            share: 1.0,
+            count: 0,
+        }],
+        shapes: vec![ProxyShape::new(0, Vec3::ZERO, Quat::IDENTITY, ProxyGeom::Box { half: Vec3::splat(0.5) }, 3, None)],
+        frozen: false,
+    };
+    set.begin_window();
+    let cap = CouplingCapacity { bodies: 4, shapes: 8, planes: 64 };
+    // (Looser than the default so the car sleeps within the test's two seconds.)
+    let sleep = VehicleSleep { speed: 5.0, reach: 0.5, dwell: 200 };
+    let mut g = CudaExplicitBeams::with_settings(std::slice::from_ref(&car), Some(cap), Some(sleep)).expect("CUDA");
+    g.set_vehicle_contact(false);
+    g.planner_mut().set_wide_sleep(true);
+    g.write_proxies(0, &set).unwrap();
+    g.set_coupling_on(true).unwrap();
+    assert!(g.sleep_on(), "vehicle sleep on");
+    // (Vehicle 0's sleep record: still steps, flags; bit 0 asleep.)
+    let rec_of = |w: &[(&str, Vec<u32>)]| w.iter().find(|(n, _)| *n == "sleep record").expect("sleep record").1.clone();
+    let (mut asleep, mut still) = (0u32, 0u32);
+    for f in 0..120u32 {
+        let snap = g.snapshot().unwrap();
+        let mut ends = Vec::new();
+        for (label, wide) in [("coupled, sleep, frame kernel", false), ("coupled, sleep, wide, list, fused", true)] {
+            g.restore(&snap).unwrap();
+            assert_eq!(g.set_wide(wide), wide, "{label}: the wide passes not taken");
+            g.set_wide_list(true);
+            g.set_self_split(false);
+            g.set_wide_fused(true);
+            g.frame(34).unwrap();
+            ends.push((label, coupled_state(&mut g)));
+        }
+        if let Some(d) = first_diff(&ends[0].1, &ends[1].1) {
+            panic!("frame {f}: {} differs from the frame kernel: {d}", ends[1].0);
+        }
+        let r = rec_of(&ends[0].1);
+        asleep += r[1] & 1;
+        still = still.max(r[0]);
+    }
+    eprintln!("120 coupled frames with vehicle sleep bit for bit on both paths; frames ending asleep {asleep}, most still steps {still}");
+    assert!(asleep > 0, "the car never slept: sleep's rule is not tested");
 }

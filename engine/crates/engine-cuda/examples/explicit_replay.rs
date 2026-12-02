@@ -58,7 +58,23 @@ fn main() -> anyhow::Result<()> {
     let file = arg("--fixture").ok_or_else(|| anyhow::anyhow!("--fixture FILE (a portable fixture)"))?;
     let switch = arg("--ab-switch").unwrap_or_else(|| "perf=0".into());
     let frames = arg("--ab-frames").and_then(|v| v.parse().ok()).unwrap_or(20u32).max(1);
-    let p = Portable::from_bytes(&std::fs::read(&file)?).map_err(|e| anyhow::anyhow!("{file}: {e}"))?;
+    let mut p = Portable::from_bytes(&std::fs::read(&file)?).map_err(|e| anyhow::anyhow!("{file}: {e}"))?;
+    // `RUBBLE_REPLAY_WHEELS_BODIES=1`: the raycast wheels see bodies in both halves (the
+    // drive header's bit 2 and each wheeled vehicle's FLAG_SEE_BODIES, as the WebGPU host's
+    // set_wheels_see_bodies writes them; the host then leaves the fused aux work out).
+    if std::env::var("RUBBLE_REPLAY_WHEELS_BODIES").as_deref() == Ok("1") {
+        if let Some(d) = p.header.layout.drive {
+            let misc = &mut p.bindings[engine_exec::explicit_plan::BIND_MISC as usize];
+            let mut put = |at: usize, f: &dyn Fn(u32) -> u32| {
+                let w = u32::from_le_bytes(misc[at..at + 4].try_into().unwrap());
+                misc[at..at + 4].copy_from_slice(&f(w).to_le_bytes());
+            };
+            put(d.header as usize * 16, &|_| 3);
+            for v in 0..p.header.layout.spans.len() {
+                put((d.vehicle(v) as usize + 5) * 16 + 4, &|w| if w != 0 { w | engine_exec::explicit_plan::drive::FLAG_SEE_BODIES } else { w });
+            }
+        }
+    }
     let mut x = CudaExplicitBeams::from_portable(&p)?;
     println!("{file}: {} ({} vehicles, t {:.3}) on {}", p.header.note, p.header.layout.spans.len(), p.header.t, x.device_name());
     // The coupling as saved: its header's on word and each vehicle's proxy header record
@@ -73,10 +89,17 @@ fn main() -> anyhow::Result<()> {
                 format!("{:?}", [word(r), word(r + 1), word(r + 2), word(r + 3)])
             })
             .collect();
-        println!("coupling: on word {on:#x}, wide default {}, vehicles' proxy headers {}", p.header.layout.wide_default, recs.join(" "));
+        println!(
+            "coupling: on word {on:#x}, wide default {}, vehicle sleep room {}, wide sleep {}, vehicles' proxy headers {}",
+            p.header.layout.wide_default,
+            p.header.layout.sleep.is_some(),
+            p.header.planner.wide_sleep,
+            recs.join(" ")
+        );
     } else {
         println!("coupling: no room");
     }
+    println!("vehicle sleep on: {}", x.planner_mut().sleep_on());
     replay_switches(&mut x)?;
     let perf0 = replay_perf_masks(&mut x);
     let apply = |x: &mut CudaExplicitBeams, on: bool| apply_switch(x, &switch, perf0, on);
