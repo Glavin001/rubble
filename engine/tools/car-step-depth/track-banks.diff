@@ -1,0 +1,113 @@
+diff --git a/engine/slang/kernels/explicit_beams_groups.slang b/engine/slang/kernels/explicit_beams_groups.slang
+index ff40cb034..d08d834db 100644
+--- a/engine/slang/kernels/explicit_beams_groups.slang
++++ b/engine/slang/kernels/explicit_beams_groups.slang
+@@ -100,6 +100,35 @@ void memberListTests(uint v, uint lane, uint mode, uint triOff, uint triCount, u
+ 
+ #include "explicit_beams_member_tail.slang"
+ 
++#ifdef EB_SOLO_STEP
++// A member's list tracking (pairReuseTrack's keys) without 548 x 8 lanes' atomics on the
++// same eight words: each lane's keys into bank lane % TRACK_BANKS (cleared at the step's
++// start), lane 0 folding the banks into the list's state words before pairReuseDecide.
++// Maxima ignore order, so the words are the same (docs/measurements/car-step-depth.md §9).
++static const uint TRACK_BANKS = 16u;
++groupshared Atomic<uint> gsTrackBank[8u * TRACK_BANKS];
++void memberTrackBanked(uint nodeOff, uint nodeCount, uint lane)
++{
++    uint keys[8];
++    if (!pairReuseTrackKeys(nodeOff, nodeCount, lane, keys)) return;
++    uint b = (lane % TRACK_BANKS) * 8u;
++    for (uint k = 0u; k < 8u; k++)
++    {
++        if (keys[k] > gsTrackBank[b + k].load()) gsTrackBank[b + k].max(keys[k]);
++    }
++}
++// Lane 0, after the tracking's barrier.
++void memberTrackFold()
++{
++    for (uint k = 0u; k < 8u; k++)
++    {
++        uint m = 0u;
++        for (uint b = 0u; b < TRACK_BANKS; b++) m = max(m, gsTrackBank[b * 8u + k].load());
++        if (m > gsCount[GRID_BUCKETS + k].load()) gsCount[GRID_BUCKETS + k].store(m);
++    }
++}
++#endif
++
+ // Member v's step s up to its tail (memberTail, which t and the MT_* bits returned
+ // describe; 0: no tail here).
+ // `phase` (continuous contact's seam, docs/continuous-contact-design.md): 0 the whole step;
+@@ -152,6 +181,9 @@ uint contactMemberStepHeadPhase(uint v, uint lane, uint s, bool first, uint phas
+     if (keep) memberListLoad(v, lane, s);
+ #else
+     bool keep = false;
++#endif
++#ifdef EB_SOLO_STEP
++    if (keep && lane < 8u * TRACK_BANKS) gsTrackBank[lane].store(0u);
+ #endif
+     if (lane == 0u)
+     {
+@@ -205,7 +237,9 @@ uint contactMemberStepHeadPhase(uint v, uint lane, uint s, bool first, uint phas
+     }
+     if (phase == 1u) return 0u;
+ #ifdef EB_SOLO_STEP
+-    if (keep) pairReuseTrack(nodeOff, nodeCount, lane);
++    // The list's tracking into banks (lane % TRACK_BANKS), folded by lane 0 before the
++    // decision: the same maxima (order-free) with 16 times fewer lanes on each word.
++    if (keep) memberTrackBanked(nodeOff, nodeCount, lane);
+ #endif
+     for (uint g = lane, gStop = EB_END(140, g, groupCount, LANES); g < gStop; g += LANES) gGroups[groupSlot(parity, groupOff, g)].store(NO_GROUP);
+     if (candCount > 0u)
+@@ -251,7 +285,11 @@ uint contactMemberStepHeadPhase(uint v, uint lane, uint s, bool first, uint phas
+         uint grid = cell > 0.0 && candCount > 0u && listed * candCount > BRUTE_PAIRS_PER_LANE * LANES ? 1u : 0u;
+         uint mode = 0u;
+ #ifdef EB_SOLO_STEP
+-        if (keep) mode = pairReuseDecide(v, grid, parity, origin);
++        if (keep)
++        {
++            memberTrackFold();
++            mode = pairReuseDecide(v, grid, parity, origin);
++        }
+ #endif
+         gsUniformLanes = grid | (triCount > 0u ? 2u : 0u) | (mode << 2);
+     }
+diff --git a/engine/slang/kernels/explicit_beams_pieces.slang b/engine/slang/kernels/explicit_beams_pieces.slang
+index 37e66c26d..f5c7cb3af 100644
+--- a/engine/slang/kernels/explicit_beams_pieces.slang
++++ b/engine/slang/kernels/explicit_beams_pieces.slang
+@@ -318,10 +318,13 @@ void piecesTestTriangle(uint gt, uint sub, uint subs, float3 origin, float r, fl
+ // After the node phase (its last writes to positions and velocities: the lane's own
+ // nodes, the centred correction's on the same lanes), before its barrier: the lane's
+ // tracked nodes against their build records.
+-void pairReuseTrack(uint nodeOff, uint nodeCount, uint lane)
++// (pairReuseTrackKeys: the lane's eight keys, false when it adds none; pairReuseTrack
++// puts them into the list's state words; car-step-depth.md §9's member step into banks.)
++bool pairReuseTrackKeys(uint nodeOff, uint nodeCount, uint lane, out uint keys[8])
+ {
+-    if (piecesTrack(nodeOff, nodeCount, lane)) return;
+-    if (!pairReuseOn() || gsCount[GRID_BUCKETS + RU_VALID].load() == 0u || lane >= nodeCount) return;
++    keys = { 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u };
++    if (piecesTrack(nodeOff, nodeCount, lane)) return false;
++    if (!pairReuseOn() || gsCount[GRID_BUCKETS + RU_VALID].load() == 0u || lane >= nodeCount) return false;
+     float3 dHi = float3(-3.0e38, -3.0e38, -3.0e38);
+     float3 dLo = dHi;
+     float grow = -3.0e38;
+@@ -344,9 +347,15 @@ void pairReuseTrack(uint nodeOff, uint nodeCount, uint lane)
+         grow = max(grow, g);
+         size = max(size, max(max(abs(P.x), abs(P.y)), abs(P.z)));
+     }
+-    uint keys[8] = { pairReuseKey(dHi.x), pairReuseKey(dHi.y), pairReuseKey(dHi.z), pairReuseKey(dLo.x),
+-                     pairReuseKey(dLo.y), pairReuseKey(dLo.z), pairReuseKey(grow), pairReuseKey(size) };
++    keys = { pairReuseKey(dHi.x), pairReuseKey(dHi.y), pairReuseKey(dHi.z), pairReuseKey(dLo.x),
++             pairReuseKey(dLo.y), pairReuseKey(dLo.z), pairReuseKey(grow), pairReuseKey(size) };
+     if (bad != 0u) keys[7] = 0xFFFFFFFFu;
++    return true;
++}
++void pairReuseTrack(uint nodeOff, uint nodeCount, uint lane)
++{
++    uint keys[8];
++    if (!pairReuseTrackKeys(nodeOff, nodeCount, lane, keys)) return;
+     for (uint k = 0u; k < 8u; k++)
+     {
+         if (keys[k] > gsCount[GRID_BUCKETS + k].load()) gsCount[GRID_BUCKETS + k].max(keys[k]);
