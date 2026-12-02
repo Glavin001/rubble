@@ -48,9 +48,10 @@ fn apply_schedule(g: &mut engine_webgpu::ExplicitBeamsGpu, v: &serde_json::Value
 
 /// A side of [`WebWorld::explicit_ab_sides`] on `g`: its perf masks against `flags`, its
 /// schedule switches, its coupling header bits.
-fn apply_side(g: &mut engine_webgpu::ExplicitBeamsGpu, s: &serde_json::Value, flags: u32) {
+fn apply_side(g: &mut engine_webgpu::ExplicitBeamsGpu, s: &serde_json::Value, flags: (u32, u32)) {
     let word = |k: &str| s.get(k).and_then(|x| x.as_u64()).unwrap_or(0) as u32;
-    g.set_perf_flags((flags | word("perfOn")) & !word("perfOff"));
+    g.set_perf_flags((flags.0 | word("perfOn")) & !word("perfOff"));
+    g.set_perf_flags2((flags.1 | word("perf2On")) & !word("perf2Off"));
     if let Some(sch) = s.get("schedule") {
         apply_schedule(g, sch);
     }
@@ -383,7 +384,7 @@ impl WebWorld {
             return Err(err("explicitAbSides: sides must be [a, b]"));
         }
         let g = self.world.explicit_vehicles_mut().ok_or_else(|| err("explicitAbSides: no explicit vehicles"))?;
-        let flags = g.perf_flags();
+        let flags = (g.perf_flags(), g.perf_flags2());
         let [self_split, group_split, wide, wide_list, wide_fused] = g.schedule_switches();
         let snap = g.snapshot();
         let mut staged = Vec::new();
@@ -404,7 +405,8 @@ impl WebWorld {
             staged.push(g.stage_state());
         }
         g.restore(&snap);
-        g.set_perf_flags(flags);
+        g.set_perf_flags(flags.0);
+        g.set_perf_flags2(flags.1);
         g.set_self_split(self_split);
         g.set_group_split(group_split);
         g.set_wide_list(wide_list);
@@ -426,7 +428,7 @@ impl WebWorld {
     pub fn set_explicit_side(&mut self, side: JsValue) -> Result<(), JsValue> {
         let s: serde_json::Value = serde_wasm_bindgen::from_value(side).map_err(err)?;
         let g = self.world.explicit_vehicles_mut().ok_or_else(|| err("setExplicitSide: no explicit vehicles"))?;
-        let flags = g.perf_flags();
+        let flags = (g.perf_flags(), g.perf_flags2());
         apply_side(g, &s, flags);
         Ok(())
     }
