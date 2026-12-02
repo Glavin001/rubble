@@ -425,6 +425,85 @@ Notes per item:
   candidates and shapes counted.
 - **E1.** Design for the stable store goes to the owner first (`docs/large-maps.md` §1c).
 
+### The grouped car's own step
+
+`explicit_beams_split_member` (one 512-lane workgroup per car: self split with vehicle
+contact) is the largest class of the 8-car lab: 5.24 ms a frame on lab8_t2 (wall split,
+`PROFILE_SPLIT=wall RUBBLE_WALL_CLASSES=split`), 34 substeps, so about 154 µs a substep.
+
+**Decomposition (Metal, lab8_t2; pile8 and lab8p_t17 agree within 0.1 ms).** Each line a
+same-build `--ab-switch` with a temporary selector, interleaved rounds, the end state
+compared. "Double" runs a piece twice where doing it again gives the same bits (an upper
+bound on its cost with everything else the same); "skip" leaves out a piece whose absence
+leaves the bits the same on these rows (bit for bit), or, marked time only, one whose
+absence changes them (a lower bound, its result read nowhere in the timed part).
+
+| Piece | Bound | ms/frame | µs/substep | What bounds it |
+|---|---|---|---|---|
+| drive: wheel context, rays, bars, tyres, end (lanes 0..15) | skip, bit for bit | 0.78 (pile8 0.73, t17 0.86) | ≈23 | its whole chain, other lanes idle at its barriers |
+| node phase (548 nodes on 512 lanes: lanes 0..35 two each) | skip, time only | 0.95 | ≈28 | two node updates in series on the first 36 lanes |
+| beam phase (4343 beams, ≈8.5 a lane) | double, bit for bit | 0.85 | ≈25 | its loop's latency at about 8 beams a lane |
+| contact offsets at the step's end | double (with its barrier) | 0.22 | ≈6.6 | |
+| member box, pair reuse tracking, sleep | double | ≈0.07 each | ≈2 each, sleep 0..1 | |
+| centred velocities | not measurable here: centredBeam is not idempotent; skipping it broke the run | | (peer: ≈11.5) | |
+| launch and prologue | peer data (own-step-floor.md) | | 9 + 3 | |
+| unexplained | remainder | ≈1.5 | ≈44 | triangle finish, grid counts, triGeoFill, the grid scan, the list build and keep, the barriers between them |
+
+The beam phase does not agree with the peer's one-car figure (≈4 µs a substep from the
+frame kernel): doubling it in the member costs 25 µs, so here the beams are not cheap; the
+difference is their lane count (one car's 4343 beams on 512 lanes in the member, against
+the wide pass's lanes across the fleet).
+
+**Against the floor kernel (§8.42–8.46: 31–37 µs a substep).** Node pass and gather 8 µs,
+beams 7, centred 7.4. Production does in addition: the drive's serial chain (23 µs, lanes
+0..15, everyone else waiting at its barriers), a second node on 36 lanes (the node phase
+costs two updates' latency, not one), the self-contact grid and list (most of the 44 µs
+unexplained), and contact offsets (6.6).
+
+**Built: the tyres beside the node updates they do not read** (`explicit_beams_member_step.slang`,
+on by default, `MEMBER_TYRES_SERIAL_PAD` bit 14 of the word after the beam order turns it
+off, `--ab-switch tyresbeside`). The drive reads, of its car's nodes, only the frame's three
+and the wheels' hubs, and writes only the hubs' contact sums and its own records; a node
+update reads and writes its own node. So the lanes past the drive's SIMD group (32 on) update
+every other node while lanes 0..15 run the drive, then the drive's barrier, then the first
+32 lanes' own nodes, the drive's nodes and the 36 nodes past 512 (on the last lanes). The
+same words read and written by each, in the same order per word: bit for bit. The member's
+step head is a copy of `contactMemberStepHeadPhase` for this module alone (the shared
+function is unchanged); one call site each of the drive and the node update (a loop over the
+stages), so the compile cost and duplication ratchets pass without new lines.
+- Metal, same build, on against off (`run.sh tyresbeside`): lab8_t2 −3.7 %, pile8 −5.3 %,
+  lab8p_t17 −0.9 %, bit for bit. Against the unmodified kernel in separate processes the
+  copy's own cost about cancels it (lab8_t2 −1 %, pile8 +0.4 %, lab8p_t17 +4 %, within the
+  between-process spread of these rows); the Chrome verdict is the owner's.
+- CUDA two-build (T4, strict floats, base origin/claude/wave1-integration): 29 rows bit for
+  bit, PASS; headon −5.0 %, pile2 −5.0 %, barrier −4.8 %, clash2 −4.2 %, side −3.3 %,
+  derby20 −2.0 / −2.3 %, clash8 −2.1 %, pile8 −2.0 %, mountain20_t2 −1.7 %, single cars ±0.3 %.
+- Metal matrix (`run.sh tyresbeside`, every row): bit for bit, none slower past the
+  threshold (headon −3.3 %, pile8 −1.7 %, pile32 −0.9 %); side and barrier did not run, their
+  saved states being one car against the current two (`run.sh --make side barrier`; CUDA ran
+  both bit for bit). engine-metal explicit_parity and vehicle_parity pass; the four member
+  modules compile in Chrome (`explicit-wgsl-check.mjs`, uniformity included).
+
+Learned on the way: a stage loop holding the drive inside it (the first version) cost about
+1 ms a frame on lab8_t2 with the overlap never taken; a straight-line version with two call
+sites of the node update fails the compile-cost line by 16 %; the loop over the node stages
+alone, with the drive at its last stage's start, passes both. Lanes 16..31 share the tyres'
+SIMD group, so they gain nothing beside the drive. The overlap was first gated on the drive's
+ahead schedule (`PERF_SPLIT_WHEELS_AHEAD`, not a default) and on no coupling (the lab always
+has it); neither is needed: the coupling's step ends at a barrier before the head, and the
+rays and bars read the same nodes as the tyres.
+
+**Leads, ranked by bound.**
+1. The self-contact grid and list after the beam phase (most of the ≈44 µs unexplained):
+   decompose next, by doubling the idempotent scans.
+2. The beam phase's latency (25 µs at ≈8.5 beams a lane): the beams on the lanes the node
+   phase leaves idle, or the beams' loads issued ahead; bound first by doubling at 4 beams a
+   lane on a smaller car.
+3. The rest of the drive's chain (23 µs, lanes 0..15): the beam phase cannot start before the
+   hubs' updates, which wait for the drive; the drive's rays and bars could run beside the
+   prologue's barriers. The drive's code is the peer's (wide path).
+4. Contact offsets (6.6 µs, 4 %): by triangle already; a second barrier could go.
+
 ## 4. How to work an item
 
 Rules that bind every item: lossless only (same results, bit for bit); on by default once

@@ -11,7 +11,8 @@
 //! | bit(s) | meaning | callers' bit |
 //! |---|---|---|
 //! | 0..13 | `EB_A2` second ablation mask (`set_ablation2`; measurement builds) | |
-//! | 14..19 | free | |
+//! | 14 | [`MEMBER_TYRES_SERIAL_PAD`]: a grouped member's tyres before its node phase, as before (measurement) | |
+//! | 15..19 | free | |
 //! | 20 | [`LEVELS_ONE_LANE_PAD`]: a hit's two stagings in the levels on one lane (measurement) | |
 //! | 21 | [`LEVELS_FULL_PAD`]: a substep with no hit in a group runs the whole levels pass (measurement) | |
 //! | 22 | [`PERF2_FLEET_KEEP_PILE`] | second word, bit 1 |
@@ -109,8 +110,14 @@ pub const LEVELS_FULL_PAD: u32 = 1 << 21;
 /// the same words, ordered by the same barrier, so the same results bit for bit (perf-burn-down.md,
 /// "Levels' barriers": the levels with few hits).
 pub const LEVELS_ONE_LANE_PAD: u32 = 1 << 20;
+/// Bit 14 (measurement only, off by default): a grouped member's step (self split with vehicle contact)
+/// runs its drive before its node phase, as before ([`FramePlanner::set_member_tyres_beside`]). By
+/// default the drive (rays, bars, tyres) runs beside the updates of the nodes it does not read:
+/// the same words read and written by each, so the same results bit for bit
+/// (perf-burn-down.md, "The grouped car's own step").
+pub const MEMBER_TYRES_SERIAL_PAD: u32 = 1 << 14;
 /// What [`FramePlanner::set_ablation2`] keeps: every switch and setting in the word.
-pub const PAD_KEPT: u32 = CARRIED_WORD | CARRIED2_WORD | HOIST_PAD_SETTINGS | LEVELS_FULL_PAD | LEVELS_ONE_LANE_PAD;
+pub const PAD_KEPT: u32 = CARRIED_WORD | CARRIED2_WORD | HOIST_PAD_SETTINGS | LEVELS_FULL_PAD | LEVELS_ONE_LANE_PAD | MEMBER_TYRES_SERIAL_PAD;
 
 /// [`HOIST_PAD_SETTINGS`] from the environment: `RUBBLE_FLEET_HOIST_MARGIN` = 5, 10 or 15 (default) (cm),
 /// `RUBBLE_FLEET_HOIST_CHECK=1`.
@@ -147,6 +154,7 @@ const _: () = {
         3 << 28,
         LEVELS_FULL_PAD,
         LEVELS_ONE_LANE_PAD,
+        MEMBER_TYRES_SERIAL_PAD,
     ];
     let mut used = 0u32;
     let mut j = 0;
@@ -210,6 +218,12 @@ impl FramePlanner {
     }
     /// A hit's two stagings in the levels-once pass on two lanes side by side: on (the default), or off
     /// ([`LEVELS_ONE_LANE_PAD`]: one lane, as before; measurement and `--ab-switch levelstwolanes`).
+    /// A grouped member's tyres beside its node phase: on (the default), or off ([`MEMBER_TYRES_SERIAL_PAD`]:
+    /// before it, as before; measurement and `--ab-switch tyresbeside`).
+    pub fn set_member_tyres_beside(&mut self, on: bool) {
+        let w = &mut self.words[super::W_BEAM_ORDER + 1];
+        *w = (*w & !MEMBER_TYRES_SERIAL_PAD) | if on { 0 } else { MEMBER_TYRES_SERIAL_PAD };
+    }
     pub fn set_levels_two_lanes(&mut self, on: bool) {
         let w = &mut self.words[super::W_BEAM_ORDER + 1];
         *w = (*w & !LEVELS_ONE_LANE_PAD) | if on { 0 } else { LEVELS_ONE_LANE_PAD };

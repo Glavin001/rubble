@@ -166,6 +166,9 @@ void splitWheelsAhead(uint v, uint lane, uint s)
     driveAheadPart(c, has, apart, w, 1u, step);
 }
 
+#ifdef EB_SELF_SPLIT
+#include "explicit_beams_member_step.slang"
+#endif
 // Vehicle v's step s (parameter copy s) when it is a member of a contact group this
 // frame; any other vehicle returns at once.
 uint splitMemberHead(uint v, uint lane, uint s, uint phase, out MemberTail t)
@@ -202,19 +205,26 @@ uint splitMemberHead(uint v, uint lane, uint s, uint phase, out MemberTail t)
     sync();
     uint stepBase = gMisc[vvMember(off, 0u)].w;
     // (The coupling and the drive before the node update: not in the rest's half.)
-    if (phase != 2u)
-    {
-        splitCoupleStep(v, rank, k, lane, s, coupleOn);
-        // (PERF_SPLIT_WHEELS_AHEAD: this step's rays and bars ran in the last step's rest
-        // dispatch; uniform.)
-        splitDrive(v, lane, s, driveOn, s > 0u && splitWheelsAheadOn());
-    }
+    // (PERF_SPLIT_WHEELS_AHEAD: this step's rays and bars ran in the last step's rest
+    // dispatch; uniform.)
+    bool ahead = s > 0u && splitWheelsAheadOn();
+    if (phase != 2u) splitCoupleStep(v, rank, k, lane, s, coupleOn);
+#ifndef EB_SELF_SPLIT
+    if (phase != 2u) splitDrive(v, lane, s, driveOn, ahead);
+#endif
     // Every member on the whole of its workgroup with the one member step
     // (contactMemberStep), whatever the group's size: the same results as a small
     // group's partitioned step in the groups' own workgroup (contactMembersStepAt, which
     // this module no longer holds), bit for bit (group_split_gpu, self_split_gpu).
     // (contactMemberStep up to its tail: the entry runs memberTail, then splitMemberEnd.)
+#ifdef EB_SELF_SPLIT
+    // (The drive inside the step's head, beside its node phase: explicit_beams_member_step.slang;
+    // uniform.)
+    bool ov = phase != 2u && driveOn != 0u && memberTyresBesideOn();
+    uint how = memberStepHead(v, lane, s, rank == 0u, phase, t, driveOn, ahead, ov);
+#else
     uint how = contactMemberStepHeadPhase(v, lane, s, rank == 0u, phase, t);
+#endif
     t.stepBase = stepBase;
     return phase == 1u ? 0u : how | MT_STEPPED;
 }

@@ -463,6 +463,8 @@ fn apply_switch(x: &mut CudaExplicitBeams, switch: &str, perf0: u32, perf2: u32,
         "levelsempty" => x.planner_mut().set_levels_empty(on),
         // A hit's two stagings in the levels on two lanes (on: the default).
         "levelstwolanes" => x.planner_mut().set_levels_two_lanes(on),
+        // A grouped member's tyres beside its node phase (on: the default).
+        "tyresbeside" => x.planner_mut().set_member_tyres_beside(on),
         // Measurement (time only: the halves differ by design): vehicle contact on
         // against off, where the fleet's own steps run as the wide passes.
         "vv" => x.set_vehicle_contact(on),
@@ -531,7 +533,7 @@ fn apply_switch(x: &mut CudaExplicitBeams, switch: &str, perf0: u32, perf2: u32,
             let mask: u32 = s["ablate=".len()..].parse()?;
             x.planner_mut().set_ablation(if on { mask } else { 0 });
         }
-        other => anyhow::bail!("switch {other} is not on this host (perf=MASK, perf2=MASK, keeppile, hoist, groupsplit, selfsplit, surffast, vvwide, levelsempty, levelstwolanes, vv, widelist, widelistu, wnl, wl, fused, wide, coupledwide, worldsched, labsched, devindirect, cplrec, cplon, ablate=MASK)"),
+        other => anyhow::bail!("switch {other} is not on this host (perf=MASK, perf2=MASK, keeppile, hoist, groupsplit, selfsplit, surffast, vvwide, levelsempty, levelstwolanes, tyresbeside, vv, widelist, widelistu, wnl, wl, fused, wide, coupledwide, worldsched, labsched, devindirect, cplrec, cplon, ablate=MASK)"),
     }
     Ok(())
 }
