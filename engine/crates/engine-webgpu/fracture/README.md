@@ -946,11 +946,22 @@ Why the wings stay out of the apartment block (traced natively, threshold, 60 Hz
   ±6 and ±12 m (the aim, x = 0, runs down the middle column line).
 - They get no strikes there: the strike pass gives a struck body one strike a frame
   (`fr_strike_find`, the first sphere in order that reaches its bounds), and the nose's
-  sphere is still inside the block's bounds. Their contact loads alone do not break the
-  45 cm RC columns.
-- The wings are still bonded to the fuselage, so the 35 t assembly stops from 31 m/s in
-  about 0.07 s; the nose breaks off and goes out the back. 881 of the block's bonds break,
-  17 of the jet's 46.
+  sphere is still inside the block's bounds. The in-step contact fracture has the same
+  limit (`fr_cs_contacts`: one strike per struck structure a step, its largest `m v`).
+  The jet has five strike spheres (nose, wing roots, engines); the outer wings have none.
+- Their contacts are still loaded, every chunk in contact, but only after the step
+  (`fr_loads`): the engines read 41 and 23 MN at 0.90 s and break off, and the lintels and
+  beam in front of them (26, 21, 15 MN) break. By then the step has already stopped the
+  jet against the intact block, which is anchored (infinite mass): the 35 t assembly stops
+  from 30 m/s in two frames, 1,070 to 380 kN s, and the momentum goes into the ground
+  through a structure that then breaks. The wing roots end 0.3 m past the facade at
+  0.6 MN (capacity 1.35); the outer wings' leading edges end 0.5 to 2.8 m short of it and
+  never touch (`TRACE_LOADS=0.58,1.0`, Modal). 881 of the block's bonds break, 17 of the
+  jet's 46; the nose breaks off and goes out the back.
+- The fix (not built yet): a strike for every contact that closes on a structure, not one
+  per struck body, in both the prediction and the in-step contact fracture, their Hertz
+  shares summed per bond; and strikes from the contacts themselves (continuous detection
+  finds every pair), not hand-placed spheres, so the outer wings strike too.
 - At the Pentagon (about 240 m/s into an RC facade) the outer wings did not penetrate
   either; the fuselage and engines did.
 

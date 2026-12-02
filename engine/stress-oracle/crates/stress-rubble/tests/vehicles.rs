@@ -263,7 +263,7 @@ fn airliner_tears_into_the_apartment_block_threshold() {
 /// it, part by part: where each part of the jet is along the line of attack (m past the
 /// facade's outer face) and how fast it goes, and which of the block's members break.
 /// Switches: `TRACE_KEY` (default ft_airliner_apartment), `TRACE_HZ`, `TRACE_CONTACT=0/1`, `TRACE_CRUSH=0/1/2`, `TRACE_STRIKE=0/1`, `TRACE_TOI=0/1`,
-/// `TRACE_SPEED` (m/s), `TRACE_FRAMES` (default 2.5 s).
+/// `TRACE_SPEED` (m/s), `TRACE_FRAMES` (default 2.5 s), `TRACE_LOADS=T0,T1` (each frame's contact forces against capacities in [T0, T1] s).
 ///
 ///   cargo test --release -p stress-rubble --features gpu --test vehicles airliner_apartment_trace -- --ignored --nocapture
 #[test]
@@ -338,9 +338,14 @@ fn airliner_apartment_trace() {
     let frames: u64 = std::env::var("TRACE_FRAMES").ok().and_then(|s| s.parse().ok()).unwrap_or((2.5 / w.frame_dt) as u64);
     let bonds = &scene.bodies[0].bonds;
     let mut prev: Option<Vec<([f64; 3], f64)>> = None;
+    let loads_from = var("TRACE_LOADS").map(|v| {
+        let t: Vec<f64> = v.split(',').map(|x| x.parse().unwrap()).collect();
+        ((t[0] / w.frame_dt).round() as u64, (t[1] / w.frame_dt).round() as u64)
+    });
     for _ in 0..frames {
         w.step_frame(&gpu).expect("frame");
-        if w.frame < first || w.frame % stride != 0 {
+        let in_loads = loads_from.is_some_and(|(a, b)| w.frame >= a && w.frame <= b);
+        if (w.frame < first || w.frame % stride != 0) && !in_loads {
             continue;
         }
         let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
@@ -368,6 +373,87 @@ fn airliner_apartment_trace() {
             } else {
                 line += &format!(" {n} {:+.1}m {vy:+.0};", y - face);
             }
+        }
+        if loads_from.is_some_and(|(a, b)| w.frame >= a && w.frame <= b) {
+            // `TRACE_LOADS=T0,T1`: every frame in [T0, T1] s, the contact-force rule's inputs
+            // (`fr_loads`, `fr_breaks`): each jet part's largest chunk force against the
+            // smallest capacity of its chunks' intact bonds, and the block's chunks with the
+            // highest force over capacity.
+            let n = w.tables.chunks.len();
+            let nb = w.tables.bonds.len();
+            let loads: Vec<[f32; 4]> = gpu.read_range(&w.fracture.loads, 0, n);
+            let alive: Vec<u32> = gpu.read_range(&w.fracture.work, w.fracture.layout.w_alive() as usize, nb);
+            let mut cap = vec![f64::INFINITY; n];
+            let mut intact_bonds = vec![0usize; n];
+            for (i, b) in w.tables.bonds.iter().enumerate() {
+                if alive[i] == 0 {
+                    continue;
+                }
+                let c = f32::from_bits(b[2]) as f64;
+                for &k in &[b[0] as usize, b[1] as usize] {
+                    if k < n {
+                        cap[k] = cap[k].min(c);
+                        intact_bonds[k] += 1;
+                    }
+                }
+            }
+            let mut out = format!("  loads t{:.3}:", w.frame as f64 * w.frame_dt);
+            for (nm, ks) in &parts {
+                let (mut f, mut c, mut r) = (0.0f64, f64::INFINITY, 0.0f64);
+                let mut touching = 0;
+                for &k in ks {
+                    let l = loads[k][0] as f64;
+                    if l > 0.0 {
+                        touching += 1;
+                    }
+                    f = f.max(l);
+                    c = c.min(cap[k]);
+                    if cap[k].is_finite() {
+                        r = r.max(l / cap[k]);
+                    }
+                }
+                if f > 0.0 {
+                    out += &format!(" {nm}[{touching}] F {:.2} MN cap {} ratio {r:.2};", f / 1e6, if c.is_finite() { format!("{:.2} MN", c / 1e6) } else { "free".into() });
+                }
+            }
+            // Each part's leading edge (its chunks' boxes' farthest reach along +y, as built:
+            // the jet flies level) past the facade.
+            let mut fronts = String::new();
+            for (nm, ks) in &parts {
+                let front = ks
+                    .iter()
+                    .map(|&k| {
+                        let d = &scene.bodies[0].chunks[k];
+                        let q = stress_ref::math::Quat::from_wxyz(d.orientation);
+                        let reach: f64 = (0..3).map(|a| {
+                            let mut e = [0.0; 3];
+                            e[a] = d.half_extents[a];
+                            q.rotate(Vec3::from_array(e)).y.abs()
+                        }).sum();
+                        c[k].0[1] + reach
+                    })
+                    .fold(f64::NEG_INFINITY, f64::max);
+                if nm.starts_with("wing") || nm.starts_with("engine") || nm.starts_with("pylon") {
+                    fronts += &format!(" {nm} {:+.1};", front - face);
+                }
+            }
+            out += &format!("\n    leading edges past the facade:{fronts}");
+            let mut heavy: Vec<usize> = (0..building.min(n)).filter(|&k| loads[k][0] > 1e6).collect();
+            heavy.sort_by(|&a, &b| loads[b][0].total_cmp(&loads[a][0]));
+            out += &format!("\n    block chunks over 1 MN ({}):", heavy.len());
+            for &k in heavy.iter().take(10) {
+                out += &format!(" {}@x{:+.1},y{:+.1},z{:.1} {:.1} MN/{}", kind(&scene, k), c[k].0[0], c[k].0[1] - face, c[k].0[2], loads[k][0] / 1e6, if cap[k].is_finite() { format!("{:.2}", cap[k] / 1e6) } else { "free".into() });
+            }
+            let mut block: Vec<(f64, usize)> = (0..building.min(n)).filter(|&k| loads[k][0] > 0.0 && cap[k].is_finite()).map(|k| (loads[k][0] as f64 / cap[k], k)).collect();
+            block.sort_by(|a, b| b.0.total_cmp(&a.0));
+            out += &format!("\n    block: {} chunks loaded; highest force/capacity:", block.len());
+            for &(r, k) in block.iter().take(6) {
+                out += &format!(" {}@x{:+.1},y{:+.1},z{:.1} F {:.2} MN cap {:.2} MN ({} bonds) r {r:.2};", kind(&scene, k), c[k].0[0], c[k].0[1] - face, c[k].0[2], loads[k][0] / 1e6, cap[k] / 1e6, intact_bonds[k]);
+            }
+            println!("{out}");
+        }
+        if w.frame < first || w.frame % stride != 0 {
+            continue; // a loads-only frame: the motion lines keep their stride
         }
         if w.frame % (3 * stride) == 0 {
             let intact = w.scene_bonds_intact(&gpu, 0);
