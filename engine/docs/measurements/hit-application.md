@@ -273,7 +273,22 @@ Costs and limits:
     plan's records, which are planning state: which vehicle overflowed a bucket first can differ
     between two runs of one path. The lab's verdict and the CUDA replay's both mask those records
     (`vv_record_words`), and this test did not. The test now masks them as they do (101d1ffd3).
-  - It needs a clean re-run before the default is accepted.
+  - The same nine-car scene on CUDA (`examples/many_partners.rs`, Modal T4, 300 s container cap,
+    strict floats): it terminates, with every frame's kernel status clean. All 40 frames of 17
+    steps are bit for bit between levels-once with the table and the older levels path, with the
+    plan's records masked. A frame takes 13.7–24 ms with the table and 24–95 ms on the older path.
+  - The Mac hangs in this window (blocked in `Device::poll`) were another agent's stale-layout
+    replays leaving kernels running on Metal, per the coordinator.
+  - The slot table's loops:
+    - 1202, the table's clear: q < H·k + 2H ≤ 1,183 by the fit check, step LANES.
+    - 1203, the adjacency entries: e from the owner's first entry to the next owner's, step
+      LANES / H. The same data-given bound as `flSlot`'s walk (181) and the partner loop (438)
+      it replaces.
+    - 1204, the masks: q < H ≤ 64.
+    - All three are `EB_END`, so they are capped and draw from the frame's pass budget, with the
+      loop-cap status bit. No barrier sits inside any of them.
+    - No probe or while loop.
+  - The Mac suites need a clean re-run before the default is accepted.
 - **Chrome: not run yet** (Mac GPU). Module validation is pending; the browser WGSL is generated
   in `out/browser-wgsl`. Also pending: one frame-locked bit-for-bit A/B on the 8-car mountain
   with `--ab 268435460`.
