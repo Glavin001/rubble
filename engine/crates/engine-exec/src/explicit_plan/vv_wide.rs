@@ -595,6 +595,54 @@ mod tests {
         assert!(!frame(&mut planner, &switches(&late, 3, up.layout.lanes), steps).kind.vv_wide);
     }
 
+    /// The repo sedans (vehicle contact's triangles and grid, so today's frame takes the
+    /// fleet-wide front): a wide frame leaves the front's launches out and keeps the
+    /// groups' front in their own workgroups, its tests split, every launch gated;
+    /// today's frame keeps the fleet-wide front.
+    #[test]
+    fn a_wide_frame_takes_the_groups_front_in_their_workgroups() {
+        use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitBeamsSettings};
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/explicit-beams-acceptance/vehicles/rubble_sedan_ror.truck")).expect("sedan");
+        let cars: Vec<ExplicitBeams> = (0..3)
+            .map(|k| {
+                let mut v = ExplicitBeams::from_truck(&text, glam::Vec3::new(8.0 * k as f32, 0.5, 0.0), glam::Vec3::ZERO, ExplicitBeamsSettings::default()).unwrap();
+                v.two_body_contact = true;
+                // (Self-collision on: every node a candidate, the grid that the
+                // fleet-wide front needs.)
+                v.candidates = (0..v.nodes.len() as u32).collect();
+                v.grid_cell = v.default_grid_cell();
+                v
+            })
+            .collect();
+        let up = ExplicitUpload::new(&cars, None);
+        let ready = |_: &str| true;
+        let sw = switches(&ready, 3, up.layout.lanes);
+        let steps = 4;
+        let mut planner = FramePlanner::new(&up.layout);
+        planner.set_perf_flags(super::super::perf_flags_default());
+        planner.set_wide(true);
+        planner.set_vv_wide(true);
+        planner.set_vv_wide_seen(Some(1));
+        let fleet = |f: &super::super::schedule::Frame| f.ops().filter(|o| matches!(o, Op::Group(GroupOp::Fleet { .. }))).count();
+        let today = frame(&mut planner, &sw, steps);
+        assert!(!today.kind.vv_wide && fleet(&today) > 0, "today's frame without the fleet-wide front");
+        planner.set_vv_wide_seen(Some(0));
+        let on = frame(&mut planner, &sw, steps);
+        assert!(on.kind.vv_wide);
+        if front_kept() {
+            return;
+        }
+        assert_eq!(fleet(&on), 0);
+        let groups: Vec<GroupOp> = on.ops().filter_map(|o| if let Op::Group(g @ GroupOp::Group { .. }) = o { Some(*g) } else { None }).collect();
+        // (The frame start, then per step the front, the two tests' dispatches and the levels.)
+        assert_eq!(groups.len(), 1 + 4 * steps as usize, "{groups:?}");
+        for o in on.ops() {
+            if let (Op::Group(GroupOp::Group { args, .. }), Some(l)) = (o, split_launch(o, false, up.layout.lanes, &on.kind)) {
+                assert_eq!(l.grid, Grid::Indirect(ArgBuf::Wide, gated_slot(*args).offset()), "{o:?}");
+            }
+        }
+    }
+
     /// Cars with surface contact, its pass in the kernels with vehicle contact (the wgpu
     /// host's default): on, the Solo frame's place is the wide frame's, with its own
     /// walk, pairs and surface pipelines (the prep and the plan sized by the gate) ahead
