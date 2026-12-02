@@ -625,7 +625,7 @@ pub fn fleet_flags(planner: &FramePlanner, sw: &Switches, vv: bool) -> u32 {
     // level slots ([`FLEET_LEVEL_SLOTS_SHIFT`], the kernel's lvSlots): no bit of the
     // word is free. The map is the wide hits kernel's alone, which no split module is,
     // so these copies leave it out (the same results either way).)
-    flags &= !(PERF_HIT_SLOT_MAP | super::PERF_FLEET_WALK_BOX);
+    flags &= !(PERF_HIT_SLOT_MAP | super::CARRIED_FLAGS); // (CARRIED_FLAGS: the walk box and the offsets by triangle live in the word after the beam order.)
     let rest = PERF_FLEET_FRONT | PERF_FLEET_KEEP | PERF_FLEET_FUSE | PERF_MEMBER_LIST;
     if front
         && sw.group_split_tests
@@ -789,9 +789,9 @@ fn self_split_on(planner: &FramePlanner, sw: &Switches, steps: u32, cmds: &[Cmd]
 /// Whether a wide frame (`wide`) runs with the reused pair list (the self split's list,
 /// walk and pairs kernels in the wide schedule), once its modules are compiled. (A wide
 /// frame of a fleet with surface contact has its pass as pipelines after each step's
-/// hits: [`FramePlanner::commands`].)
+/// hits: [`FramePlanner::commands`]; none without the list's build records, word 91.)
 fn wide_list_on(planner: &FramePlanner, sw: &Switches, steps: u32, wide: bool) -> bool {
-    wide && sw.wide_list && steps > 0 && sw.current && self_split_ready(planner, sw, false) && (sw.ready)(wide_list_module_name(sw.lanes))
+    wide && sw.wide_list && steps > 0 && planner.words[91] != 0 && sw.current && self_split_ready(planner, sw, false) && (sw.ready)(wide_list_module_name(sw.lanes))
 }
 
 /// A wide frame's surface pass (the planner's [`Kernel::Surf`] dispatches, a workgroup a
@@ -1232,7 +1232,7 @@ mod tests {
         planner.set_surface_fast(true);
         assert!(planner.is_wide());
         let on = frame(&mut planner, &sw, steps);
-        assert_eq!(on.kind.wide_list, steps);
+        assert_eq!(on.kind.wide_list, 0, "no triangles: no pair list");
         let ops: Vec<Op> = on.ops().copied().collect();
         let mut hits = 0;
         for (i, op) in ops.iter().enumerate() {
@@ -1263,7 +1263,7 @@ mod tests {
         let at = 4 * W_PERF_FLAGS;
         let flags = u32::from_le_bytes(on.params[at..at + 4].try_into().unwrap());
         assert_eq!(flags & PERF_WIDE_FUSED, 0);
-        assert_ne!(flags & PERF_WIDE_LIST, 0);
+        assert_eq!(flags & PERF_WIDE_LIST, 0);
     }
 
     /// Cars with surface contact and vehicle contact, the pass as pipelines: self split

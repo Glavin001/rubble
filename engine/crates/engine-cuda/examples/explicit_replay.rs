@@ -84,17 +84,20 @@ fn main() -> anyhow::Result<()> {
                 x.set_wide(true);
                 x.set_wide_list(on);
             }
+            // The kept list alone, unfused, self split off (both halves run the aux pass).
+            "widelistu" => x.set_wide_against_frame(on, true),
+            // The wide passes without (`wnl`) or with the kept list, unfused, self split off,
+            // against the frame kernel (off).
+            "wnl" | "wl" => x.set_wide_against_frame(switch == "wl", on),
             "fused" => {
                 x.set_wide(true);
                 x.set_wide_list(true);
                 x.set_wide_fused(on);
             }
-            "wide" => {
-                x.set_wide(on);
-            }
+            "wide" => _ = x.set_wide(on),
             // The host's own: indirect launches' counts read on the GPU, or read back.
             "devindirect" => x.set_device_indirect(on),
-            other => anyhow::bail!("switch {other} is not on this host (perf=MASK, groupsplit, selfsplit, surffast, vvwide, vv, widelist, fused, wide, devindirect)"),
+            other => anyhow::bail!("switch {other} is not on this host (perf=MASK, groupsplit, selfsplit, surffast, vvwide, vv, widelist, widelistu, wnl, wl, fused, wide, devindirect)"),
         }
         Ok(())
     };
@@ -129,6 +132,9 @@ fn main() -> anyhow::Result<()> {
             })
             .collect()
     };
+    if std::env::var("RUBBLE_REPLAY_SELF_CENSUS").is_ok() {
+        return self_census(&mut x, &snap, &p, frames, steps);
+    }
     if args.iter().any(|a| a == "--run") {
         // One build, no switch (matrix.py's two-build A/B runs this binary and another,
         // process by process): the frames from the state ROUNDS times, then the end state.
@@ -190,6 +196,7 @@ fn main() -> anyhow::Result<()> {
                 each.push(t.elapsed().as_secs_f64() * 1e3);
             }
             pooled[side].push(each);
+            println!("     half {}: {}", if on { "on" } else { "off" }, x.last_frame);
             let now = x.state_words()?;
             unstable |= !words[side].is_empty() && masked(&words[side]) != masked(&now) && name_unstable(on, &words[side], &now);
             words[side] = now;
@@ -328,6 +335,13 @@ fn replay_perf_masks(x: &mut CudaExplicitBeams) -> u32 {
     let mut perf0 = x.planner_mut().perf_flags();
     let clear = env_u("RUBBLE_REPLAY_PERF_CLEAR", 0);
     let set = env_u("RUBBLE_REPLAY_PERF_SET", 0);
+    // (`RUBBLE_REPLAY_A2=MASK`: the second measurement word on both halves; time only,
+    // docs/measurements/car-step-depth.md.)
+    let a2 = env_u("RUBBLE_REPLAY_A2", 0);
+    if a2 != 0 {
+        x.planner_mut().set_ablation2(a2);
+        println!("replay measurement word {a2}");
+    }
     if clear | set != 0 {
         perf0 = (perf0 & !clear) | set;
         x.planner_mut().set_perf_flags(perf0);
@@ -335,4 +349,48 @@ fn replay_perf_masks(x: &mut CudaExplicitBeams) -> u32 {
         println!("replay perf flags {perf0} (clear {clear}, set {set})");
     }
     perf0
+}
+
+/// `RUBBLE_REPLAY_SELF_CENSUS`: see the comment at its head (measurement only).
+fn self_census(x: &mut CudaExplicitBeams, snap: &engine_cuda::CudaSnapshot, p: &Portable, frames: u32, steps: u32) -> anyhow::Result<()> {
+    // Measurement (docs/measurements/car-step-depth.md §8; with tools/car-step-depth's
+    // census patch and RUBBLE_REPLAY_A2 holding 2^23): per vehicle over the frames, its
+    // member steps, tested triangles, tested-list changes, rests, listed pairs, hits.
+    x.restore(snap)?;
+    for _ in 0..frames {
+        x.frame(steps)?;
+    }
+    let beams = x.download_words(4)?;
+    let nv = p.header.layout.spans.len();
+    let base = x.planner_mut().words[91] as usize + p.header.layout.total[0] as usize + 2 * nv;
+    let mut sum = [0u64; 8];
+    for v in 0..nv {
+        let w = &beams[(base + 2 * v) * 4..(base + 2 * v) * 4 + 8];
+        let steps = f64::from(w[0].max(1));
+        let rests = f64::from(w[4].max(1));
+        println!(
+            "   census car {v}: steps {} tested tris {:.1} changes {:.2} [a.w {}] | rests {} listed pairs {:.1} hits {:.2} (most {})",
+            w[0],
+            f64::from(w[1]) / steps,
+            f64::from(w[2]) / steps,
+            w[3],
+            w[4],
+            f64::from(w[5]) / rests,
+            f64::from(w[6]) / rests,
+            w[7]
+        );
+        for k in 0..8 {
+            sum[k] = if k == 7 { sum[k].max(u64::from(w[k])) } else { sum[k] + u64::from(w[k]) };
+        }
+    }
+    let (s, r) = (sum[0].max(1) as f64, sum[4].max(1) as f64);
+    println!(
+        "   census all {nv} cars a car-step: tested tris {:.1} changes {:.2} listed pairs {:.1} hits {:.2} (most a step {})",
+        sum[1] as f64 / s,
+        sum[2] as f64 / s,
+        sum[5] as f64 / r,
+        sum[6] as f64 / r,
+        sum[7]
+    );
+    Ok(())
 }

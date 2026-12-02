@@ -320,6 +320,52 @@ pub(super) fn beam_census(template: &ExplicitBeams) {
     );
 }
 
+/// `--self-census N` (car-step-floor.md §6): N frames from the A/B's state, after each the
+/// self-collision pairs' census of its last step (`ExplicitBeamsGpu::self_pair_census`),
+/// summed and printed a step; then the state restored. Measurement only.
+pub fn self_pairs(x: &mut engine_webgpu::ExplicitBeamsGpu, snap: &engine_webgpu::GpuSnapshot, n: Option<u32>, t: f64) {
+    let Some(n) = n else { return };
+    let mut sum = [0u64; 16];
+    for _ in 0..n {
+        x.frame(34);
+        x.wait();
+        let c = x.self_pair_census();
+        for k in 0..16 {
+            sum[k] = if k == 4 { sum[k].max(c[k]) } else { sum[k] + c[k] };
+        }
+    }
+    let mut dist = [0f64; 13];
+    dist[10] = f64::MAX;
+    for _ in 0..n.min(5) {
+        x.frame(34);
+        x.wait();
+        let d = x.self_dist_census();
+        for k in 0..13 {
+            dist[k] = match k {
+                8 | 9 | 11 => dist[k].max(d[k]),
+                10 => dist[k].min(d[k]),
+                _ => dist[k] + d[k] / f64::from(n.min(5).max(1)),
+            };
+        }
+    }
+    println!(
+        "   self distance census at t {t:.1} (a step): listed {:.0}; within r {:.0}, 0.02 {:.0}, 0.05 {:.0}, 0.07 {:.0}, 0.1 {:.0}, 0.15 {:.0}, 0.2 {:.0}; \
+         r {:.4}; velocity spread {:.3} m/s; smallest altitude {:.4} m ({:.0} under 1 cm); largest (|e1|+|e2|)/2A {:.1}",
+        dist[7], dist[0], dist[1], dist[2], dist[3], dist[4], dist[5], dist[6], dist[8], dist[9], dist[10], dist[12], dist[11]
+    );
+    let st = x.take_pair_reuse_stats();
+    let a = |k: usize| sum[k] as f64 / f64::from(n.max(1));
+    println!(
+        "   self census at t {t:.1} ({n} frames, a step): triangles {:.0}, tested {:.0}; listed {:.0} on {:.0} triangles (most {}), of tested {:.0}; \
+         in box {:.1} on {:.1} triangles; |delta|<=max(r,CD) {:.1}; and over {:.1}; crossed signs {:.1}; cheap survivors {:.1} on {:.1} triangles; \
+         crossed inside {:.1}; over within r {:.1}; hits {:.1}; GPU builds {} reused {} pairs a build {:.0}",
+        a(0), a(1), a(2), a(3), sum[4], a(15), a(5), a(12), a(6), a(7), a(8), a(9), a(14), a(10), a(11), a(13),
+        st[0], st[1], st[2] as f64 / st[0].max(1) as f64
+    );
+    x.restore(snap);
+}
+
+
 /// `--beams I,J,…`: those beams of the template (nodes, kind, type, stiffness, strength,
 /// yield thresholds, bounds, detacher group).
 pub(super) fn print_beams(s: &ExplicitBeams, list: &str) {

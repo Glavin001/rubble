@@ -182,7 +182,15 @@ impl WebWorld {
             crate::warm::warm_world(&s.world, engine_webgpu::KernelGroups::NONE, &hear).await.map_err(err)?;
         }
         crate::creation_check(&s.world).await?;
-        Ok(WebWorld::of(s.world))
+        let mut world = s.world;
+        // `wideList` (default true, the engine's default): false runs the cars' wide passes
+        // without the kept self-collision pair list (the comparison's other side).
+        if spec.get("wideList").and_then(|x| x.as_bool()) == Some(false) {
+            if let Some(x) = world.explicit_vehicles_mut() {
+                x.set_wide_list(false);
+            }
+        }
+        Ok(WebWorld::of(world))
     }
 
     /// Whether explicit vehicle `vehicle` drives on raycast wheels.

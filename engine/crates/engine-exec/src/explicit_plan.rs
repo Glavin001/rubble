@@ -36,8 +36,11 @@ pub use loop_cap::{explicit_loop_cap_hit, EXPLICIT_LOOP_CAP, EXPLICIT_LOOP_CAP_T
 mod surface_fast;
 mod edge;
 mod contact_error;
+mod carried;
+pub use carried::{carried_in, carried_out, CARRIED_FLAGS, CARRIED_WORD, PERF_OFFSETS_BY_TRI};
 pub use contact_error::contact_error;
 pub use edge::{PERF_FLEET_FAMILY, PERF_LEVELS_ONCE_OFFSETS};
+pub mod perf_bits;
 pub mod vv_wide;
 
 use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitKind, StaticShape};
@@ -529,47 +532,9 @@ pub const PERF_SPLIT_WHEELS_AHEAD: u32 = 67108864;
 /// item before it, a chain that grew with the step's hits (the kernel's PERF_HIT_SLOT_MAP,
 /// `selfApplyLocal`). The same slots, so the same bits. vehicle-perf-first-principles.md §8.46.
 pub const PERF_HIT_SLOT_MAP: u32 = 134217728;
-/// For [`FramePlanner::set_perf_flags`]'s callers; kept as bit 30 of the word after [`W_BEAM_ORDER`] (the fleet
-/// copies' perf word has no free bit): the fleet-wide walk tests a candidate's position before it loads its records,
-/// its big triangles on threads of their own (flWalkBox; §8.56). On by default, in a browser too (Chrome's A/B: §8.64).
+/// Bit 30 of the word after [`W_BEAM_ORDER`] (`carried`): the fleet walk tests positions first (flWalkBox; §8.56, §8.64).
 pub const PERF_FLEET_WALK_BOX: u32 = 536870912;
-/// The switches a host starts with: [`PERF_HIT_FB`] (bit for bit and faster natively and
-/// in Chrome: vehicle-perf-first-principles.md §7), [`PERF_VV_STREAM`] (§8.13),
-/// [`PERF_VV_BIG_GRID`] (§8.14), [`PERF_MEMBER_LIST`] (§8.19), [`PERF_VV_BEAM_SUM`] (§8.21),
-/// [`PERF_HIT_ROLES`] and [`PERF_WIDE_GEO`] (§8.22), [`PERF_FLEET_STATE`] and
-/// [`PERF_FLEET_FRONT`] (§8.25), [`PERF_FLEET_ANY`] and [`PERF_FLEET_POST`] (§8.29),
-/// [`PERF_AHEAD_APART`], [`PERF_TYRE_AHEAD`] (§8.31), [`PERF_FLEET_HITLAT`] and
-/// [`PERF_FLEET_FUSE`] (§8.32), [`PERF_LEVELS_ONCE`] (§8.37), [`PERF_HITS_LOCAL`] (§8.33), [`PERF_WHEELS_APART`] (§8.35);
-/// [`PERF_FLEET_KEEP`] (§8.39: bit for bit natively and in Chrome, faster at the median
-/// with 8 cars, a tie at 32; on by the owner's decision, 2026-11-19); and
-/// [`PERF_HIT_SLOT_MAP`] (§8.46); [`PERF_FLEET_WALK_BOX`] (§8.56, §8.64); [`PERF_LEVELS_ONCE_OFFSETS`] (§8.65);
-/// `RUBBLE_PERF_FLAGS=<mask>` overrides (a measurement; 0: every switch off).
-
-pub fn perf_flags_default() -> u32 {
-    std::env::var("RUBBLE_PERF_FLAGS").ok().and_then(|v| v.parse::<u32>().ok()).map(|f| f & !PERF_KEEP_TRACK_REST).unwrap_or(
-        PERF_HIT_FB
-            | PERF_VV_STREAM
-            | PERF_VV_BIG_GRID
-            | PERF_MEMBER_LIST
-            | PERF_VV_BEAM_SUM
-            | PERF_HIT_ROLES
-            | PERF_WIDE_GEO
-            | PERF_FLEET_STATE
-            | PERF_FLEET_FRONT
-            | PERF_FLEET_ANY
-            | PERF_FLEET_POST
-            | PERF_FLEET_HITLAT
-            | PERF_LEVELS_ONCE
-            | PERF_FLEET_FUSE
-            | PERF_AHEAD_APART
-            | PERF_TYRE_AHEAD
-            | PERF_HITS_LOCAL
-            | PERF_WHEELS_APART
-            | PERF_FLEET_KEEP
-            | PERF_HIT_SLOT_MAP
-            | PERF_FLEET_WALK_BOX | PERF_LEVELS_ONCE_OFFSETS,
-    )
-}
+pub use perf_bits::{perf_flags_default, PERF_ALL};
 /// A beam-order entry's class: one beam by beamUpdate.
 pub const BEAM_ORDER_SINGLE: u32 = 0;
 /// A two-record element (its first record j, its second j + 1, which carries forces the
@@ -2739,7 +2704,7 @@ impl ExplicitUpload {
         ];
         let mut words: [u32; PARAM_WORDS] = std::array::from_fn(|i| words.get(i).copied().unwrap_or(0));
         let flags = edge::contact_flags(perf_flags_default(), any_edge, any_offset);
-        (words[W_PERF_FLAGS], words[W_BEAM_ORDER + 1]) = (flags & !PERF_FLEET_WALK_BOX, (flags & PERF_FLEET_WALK_BOX) << 1);
+        (words[W_PERF_FLAGS], words[W_BEAM_ORDER + 1]) = (flags & !CARRIED_FLAGS, carried_in(flags));
         words[W_VV_SCRATCH] = vv_scratch;
         words[W_VV_SCRATCH_OFF] = vv_scratch_off;
         words[W_VV_TRI_PAIRS] = vv_tri_pairs;
@@ -3107,17 +3072,17 @@ impl FramePlanner {
         self.levels_once_offsets = flags & PERF_LEVELS_ONCE_OFFSETS != 0;
         let flags = edge::contact_flags(flags, self.words[W_EDGE] != 0, self.words[W_OFFSET] != 0);
         // (PERF_KEEP_TRACK_REST is the host's to set, frame by frame.)
-        self.words[W_PERF_FLAGS] = flags & !(PERF_KEEP_TRACK_REST | PERF_FLEET_WALK_BOX);
-        self.words[W_BEAM_ORDER + 1] = (self.words[W_BEAM_ORDER + 1] & !(PERF_FLEET_WALK_BOX << 1)) | (flags & PERF_FLEET_WALK_BOX) << 1;
+        self.words[W_PERF_FLAGS] = flags & !(PERF_KEEP_TRACK_REST | CARRIED_FLAGS);
+        self.words[W_BEAM_ORDER + 1] = (self.words[W_BEAM_ORDER + 1] & !CARRIED_WORD) | carried_in(flags);
     }
 
     pub fn perf_flags(&self) -> u32 {
         let once_offsets = if self.levels_once_offsets { PERF_LEVELS_ONCE_OFFSETS } else { 0 };
-        self.words[W_PERF_FLAGS] | (self.words[W_BEAM_ORDER + 1] >> 1 & PERF_FLEET_WALK_BOX) | once_offsets
+        self.words[W_PERF_FLAGS] | carried_out(self.words[W_BEAM_ORDER + 1]) | once_offsets
     }
 
     pub fn set_ablation2(&mut self, mask: u32) {
-        self.words[W_BEAM_ORDER + 1] = mask | (self.words[W_BEAM_ORDER + 1] & PERF_FLEET_WALK_BOX << 1);
+        self.words[W_BEAM_ORDER + 1] = mask | (self.words[W_BEAM_ORDER + 1] & CARRIED_WORD);
     }
 
     /// The parameters for a frame of `steps` steps, from byte 0 of binding 0: copy k

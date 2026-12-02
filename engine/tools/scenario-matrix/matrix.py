@@ -785,6 +785,11 @@ def main():
             for l in r["out"].splitlines():
                 if "differ" in l or "Error" in l or "panicked" in l:
                     print("    " + l.strip())
+        if os.environ.get("SHOW_HALVES") == "1":
+            # (What each half ran: the replay's `half on|off:` lines, switches and frame kind.)
+            for l in r["out"].splitlines():
+                if "half on:" in l or "half off:" in l:
+                    print("    " + l.strip())
         if os.environ.get("PROFILE_SPLIT") == "1":
             for l in r["out"].splitlines():
                 if re.search(r"profile at|^\s{5}\S.*\d+\.\d+%$|untimed frame|self split profile", l):
