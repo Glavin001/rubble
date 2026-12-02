@@ -129,6 +129,12 @@ pub struct CuboidOptions {
     pub hulls: bool,
     /// Limits the build (diagnostics): any of `PARTS`.
     pub parts: Vec<&'static str>,
+    /// The roof's loose timbers start on their supports: the rafters on the wall tops'
+    /// outer edges and the ridge beam's top corners, the boards on the rafters, the cap on
+    /// the boards. Off (the default), each starts 1-2 mm above them and the roof lands in
+    /// the second frame, loading the ridge beam to about 3x its resting load: 97-101 % of
+    /// its end bonds' 12 kN in the threshold stress modes (engine/docs/handoff/known-bugs.md).
+    pub seated_roof: bool,
 }
 
 impl Default for CuboidOptions {
@@ -138,6 +144,7 @@ impl Default for CuboidOptions {
             pitch_deg: 12.0,
             hulls: false,
             parts: PARTS.to_vec(),
+            seated_roof: false,
         }
     }
 }
@@ -165,25 +172,12 @@ pub fn cuboid_pieces(o: &CuboidOptions) -> Vec<Piece> {
     let has = |p: &str| o.parts.contains(&p);
     let mut rand = Rng(o.seed);
     let mut pieces = Vec::new();
-    let mut boxed =
-        |center: [f64; 3], half: [f64; 3], material: Material, color: [f64; 3], angle: f64| {
-            pieces.push(Piece {
-                center,
-                half,
-                material,
-                color,
-                angle,
-            })
-        };
+    let mut boxed = |center: [f64; 3], half: [f64; 3], material: Material, color: [f64; 3], angle: f64| {
+        pieces.push(Piece { center, half, material, color, angle })
+    };
     let concrete = [0.62, 0.62, 0.6];
     let trim = [0.9, 0.88, 0.82];
-    let opening = |u0, u1, c0, c1, door| Opening {
-        u0,
-        u1,
-        c0,
-        c1,
-        door,
-    };
+    let opening = |u0, u1, c0, c1, door| Opening { u0, u1, c0, c1, door };
 
     // ---- walls ----------------------------------------------------------------
     // A wall runs along u (x for front/back, z for the sides) at a fixed
@@ -397,12 +391,15 @@ pub fn cuboid_pieces(o: &CuboidOptions) -> Vec<Piece> {
         gable_top = y1;
         c += 1;
     }
-    // Ridge beam: rests on the top gable course, its top corners just under P.
-    let mut ridge_h = plane(0.1) - 0.002 - gable_top;
+    // Ridge beam: rests on the top gable course, its top corners just under P (seated: on
+    // P less its gap, the plane through the wall tops' outer edges, which the rafters take).
+    let seat = if o.seated_roof { GAP } else { 0.0 };
+    let under = if o.seated_roof { GAP } else { 0.002 };
+    let mut ridge_h = plane(0.1) - under - gable_top;
     while ridge_h < 0.06 && !gable_courses.is_empty() {
         gable_courses.pop();
         gable_top = EAVE + gable_courses.len() as f64 * BRICK_H;
-        ridge_h = plane(0.1) - 0.002 - gable_top;
+        ridge_h = plane(0.1) - under - gable_top;
     }
     if has("gables") {
         for x in [HALF_X - WALL_T / 2.0, -HALF_X + WALL_T / 2.0] {
@@ -433,6 +430,7 @@ pub fn cuboid_pieces(o: &CuboidOptions) -> Vec<Piece> {
     }
     // Rafters and roof boards along each slope, from just off the ridge to the eave overhang.
     let (z_lo, z_hi, rafter_t, board_t, strip) = (0.02, HALF_Z + 0.35, 0.12, 0.03, 0.62);
+    let mut cap_seat = f64::NEG_INFINITY;
     if has("roof") {
         for side in [1.0, -1.0] {
             let angle = side * pitch;
@@ -443,7 +441,7 @@ pub fn cuboid_pieces(o: &CuboidOptions) -> Vec<Piece> {
                 (side * zm + side * sin * thick / 2.0, y + cos * thick / 2.0)
             };
             for x in [-3.6, -1.8, 0.0, 1.8, 3.6] {
-                let (z, y) = on_slope(z_lo, z_hi, 0.0, rafter_t);
+                let (z, y) = on_slope(z_lo, z_hi, -seat, rafter_t);
                 boxed(
                     [x, y, z],
                     [0.04, rafter_t / 2.0, (z_hi - z_lo) / cos / 2.0],
@@ -452,25 +450,23 @@ pub fn cuboid_pieces(o: &CuboidOptions) -> Vec<Piece> {
                     angle,
                 );
             }
-            let lift = rafter_t / cos + GAP;
+            let lift = rafter_t / cos + GAP - 2.0 * seat;
             let mut z0 = z_lo;
             while z0 < z_hi - 1e-6 {
                 let z1 = z_hi.min(z0 + strip * cos);
                 let (z, y) = on_slope(z0, z1, lift, board_t);
                 let shade = rand.jitter([0.33, 0.29, 0.28], 0.15);
                 for (x0, x1) in [(-HALF_X, -GAP), (GAP, HALF_X)] {
-                    boxed(
-                        [(x0 + x1) / 2.0, y, z],
-                        [(x1 - x0) / 2.0, board_t / 2.0, (z1 - z0) / cos / 2.0 - GAP],
-                        Material::Wood,
-                        shade,
-                        angle,
-                    );
+                    let (center, half) = ([(x0 + x1) / 2.0, y, z], [(x1 - x0) / 2.0, board_t / 2.0, (z1 - z0) / cos / 2.0 - GAP]);
+                    // Seated, the cap rests on the boards' highest corner under it.
+                    let top = Piece { center, half, material: Material::Wood, color: shade, angle }.corners();
+                    cap_seat = top.iter().filter(|c| c[2].abs() <= 0.18).map(|c| c[1]).fold(cap_seat, f64::max);
+                    boxed(center, half, Material::Wood, shade, angle);
                 }
                 z0 += strip * cos;
             }
         }
-        let cap_y = plane(z_lo) + rafter_t / cos + GAP + board_t / cos + 0.002;
+        let cap_y = if o.seated_roof { cap_seat } else { plane(z_lo) + rafter_t / cos + GAP + board_t / cos + 0.002 };
         boxed(
             [0.0, cap_y + 0.02, 0.0],
             [HALF_X, 0.02, 0.18],

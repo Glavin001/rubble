@@ -47,6 +47,8 @@
 //! colliders filtered out of every pair. Capacity is therefore consumed by every
 //! rebuilt body; `RubbleEngine::with_capacity` sizes it.
 
+pub mod demolition;
+pub mod launch;
 pub mod scenes;
 pub mod bench_sets;
 pub mod lost_supports;
@@ -54,6 +56,8 @@ pub mod lost_supports;
 pub mod ingest_check;
 #[cfg(feature = "gpu")]
 pub mod resident;
+#[cfg(feature = "gpu")]
+mod fx;
 #[cfg(feature = "gpu")]
 pub mod render;
 #[cfg(feature = "gpu")]

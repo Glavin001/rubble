@@ -6,7 +6,7 @@
 // Build: see fracture/README.md (wasm-pack ... --out-dir ../engine-webgpu/generated/world-wasm).
 const node=!!globalThis.process?.versions?.node;
 const mod=node?await import('../generated/fracture-wasm/engine_fracture_wasm.js'):await import('../generated/world-wasm/engine_world_wasm.js');
-const {Asset,Scene,nearMissSettings,HullArena:RustArena,hullView:rustHullView,hullBase,samples,colliderWorldVertices,colliderWorldBounds,preloadDone,scaleBondSprings,Orbit,IndexedMesh,floorVertices}=mod;
+const {Asset,Scene,nearMissSettings,HullArena:RustArena,hullView:rustHullView,hullBase,samples,packSamples,packSampleJson,colliderWorldVertices,colliderWorldBounds,preloadDone,scaleBondSprings,Orbit,IndexedMesh,floorVertices}=mod;
 if(node){const {readFileSync}=await import('node:fs');mod.initSync({module:readFileSync(new URL('../generated/fracture-wasm/engine_fracture_wasm_bg.wasm',import.meta.url))})}
 // The build Broadside also loads: its Asyncify one where the browser has no JSPI (Safari).
 else{const {JSPI}=await import('./gpu-wait.mjs');await mod.default({module_or_path:new URL(`../generated/world-wasm/engine_world_wasm_bg${JSPI?'':'.asyncify'}.wasm`,import.meta.url)})}
@@ -22,8 +22,10 @@ export const compareCatalog=()=>mod.compareCatalog();
 export const comparePack=scenario=>mod.comparePack(scenario);
 export const compareDef=(scenario,approach)=>mod.compareDef(scenario,approach);
 
-export {nearMissSettings,hullBase,preloadDone,scaleBondSprings,Orbit,IndexedMesh,floorVertices};
+export {nearMissSettings,hullBase,preloadDone,scaleBondSprings,Orbit,IndexedMesh,floorVertices,packSampleJson};
 export const SAMPLES=samples();
+// Scene packs built in Rust (the Wrecking Yard): {key, group, menu, label}; packSampleJson(key) is the pack.
+export const PACK_SAMPLES=packSamples();
 
 // A parsed fracture GLB: the Rust Asset plus the fields the lab shows.
 export function parseFractureGlb(buffer){

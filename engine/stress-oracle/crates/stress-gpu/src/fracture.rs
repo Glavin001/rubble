@@ -18,7 +18,7 @@ use crate::shaders;
 use stress_layout::plan::{self, arg, Buf, Cmd};
 use stress_layout::fracture::{CrushParams, FractureParams, BODY_WORDS, CS_STATE, LP_CHUNK};
 pub use stress_layout::fracture::{
-    Base, Capacity, ChunkRecord, Counters, CrushTables, Events, ExtTables, FractureTables, FrameRecord, Layout, PartRecord, Shot, COUNTER_WORDS, CRUSH_ERROR_EVENTS, CRUSH_ERROR_FRAGMENTS, CRUSH_EVENT_WORDS, CRUSH_POOL_SPAN, C_CRUSH_EVENTS, ERROR_EVENTS, INFO_SUPPORT, LP_BODY, LP_CHUNK as LP_CHUNK_WORDS, MAX_SHOTS,
+    Base, Capacity, ChunkRecord, Counters, CrushTables, Events, ExtTables, FractureTables, FrameRecord, Layout, PartRecord, Shot, ShotPart, COUNTER_WORDS, CRUSH_ERROR_EVENTS, CRUSH_ERROR_FRAGMENTS, CRUSH_EVENT_WORDS, CRUSH_POOL_SPAN, C_CRUSH_EVENTS, ERROR_EVENTS, INFO_SUPPORT, LP_BODY, LP_CHUNK as LP_CHUNK_WORDS, MAX_SHOTS,
 };
 use stress_layout::fracture_setup::{self as setup, Bind, Buffer};
 use stress_layout::fracture_writes::{self as writes, FrameState, Write};
@@ -389,7 +389,8 @@ const _: () = assert!(std::mem::size_of::<ViewParams>() as u64 == setup::VIEW_PA
 /// What the view kernels draw from (`fracture.slang` `fr_view_*`), set once per renderer.
 pub struct ViewTables {
     /// Per chunk 3 float4: (renderer object as bits, render centre (structure frame));
-    /// rotation (structure frame, x, y, z, w); (material colour, -).
+    /// rotation (structure frame, x, y, z, w); (material colour, surface: render.rs
+    /// `material_surface`).
     pub chunks: Vec<[[f32; 4]; 3]>,
     /// The shots' engine bodies.
     pub shot_bodies: Vec<u32>,
@@ -817,7 +818,8 @@ impl GpuFracture {
 
     /// The renderer's objects (`objects`: chunks and shots) and, with `bonds`, its bond
     /// lines (`lines`, 2 vertices per bond) from the engine's bodies as they are: recorded
-    /// into `encoder` after the frame's work. `mode`: 0 materials, 1 body state, 2 bodies.
+    /// into `encoder` after the frame's work. `mode`: 0 materials, 1 body state, 2 bodies,
+    /// 3 materials untinted.
     pub fn encode_view(
         &mut self,
         gpu: &Gpu,
@@ -1743,6 +1745,17 @@ impl GpuFracture {
             self.layout.e as usize,
         );
         w.into_iter().map(|x| x != 0).collect()
+    }
+
+    /// Diagnostic read: each body slot's strike of the last frame (`fracture.slang`
+    /// `strike_at`: the shot's centre and its number + 1, 0 for none; its velocity relative
+    /// to the body and its entry time; the contact point and force) and its strike words
+    /// (`a_strike`: bounds, entry time, distance, entry chunk).
+    pub fn strike_frames(&self, gpu: &Gpu) -> (Vec<[[f32; 4]; 3]>, Vec<[u32; 9]>) {
+        let at = 2 * self.layout.b as usize + 9 * self.layout.n as usize;
+        let f: Vec<[f32; 4]> = gpu.read_range(&self.frames, at, 3 * self.layout.b as usize);
+        let w: Vec<u32> = gpu.read_range(&self.atom, self.layout.a_strike() as usize, 9 * self.layout.b as usize);
+        (f.chunks_exact(3).map(|p| [p[0], p[1], p[2]]).collect(), w.chunks_exact(9).map(|p| std::array::from_fn(|i| p[i])).collect())
     }
 
     /// Diagnostic read: each engine body slot's frame (centre of mass and principal

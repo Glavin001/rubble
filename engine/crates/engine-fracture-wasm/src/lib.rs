@@ -480,6 +480,18 @@ impl Orbit {
     pub fn travel(&mut self, forward: f64, right: f64, up: f64, sprint: bool, dt: f64) {
         self.0.travel(forward, right, up, sprint, dt)
     }
+    /// Place the orbit camera (scripted takes): yaw, pitch (radians), distance (m) and,
+    /// unless `target` is empty, the target `[x, y, z]`. Switches to orbit mode.
+    #[wasm_bindgen(js_name = setOrbit)]
+    pub fn set_orbit(&mut self, yaw: f64, pitch: f64, distance: f64, target: &[f64]) {
+        let target = (target.len() == 3).then(|| [target[0], target[1], target[2]]);
+        self.0.set_orbit(yaw, pitch, distance, target)
+    }
+    /// `[yaw, pitch, distance, target x, y, z]`, as `setOrbit` takes them.
+    #[wasm_bindgen(js_name = orbitState)]
+    pub fn orbit_state(&self) -> Vec<f64> {
+        self.0.orbit_state().to_vec()
+    }
     /// A scripted camera: fly mode, the eye at (ex, ey, ez) looking at (tx, ty, tz).
     #[wasm_bindgen(js_name = lookAt)]
     pub fn look_at(&mut self, ex: f64, ey: f64, ez: f64, tx: f64, ty: f64, tz: f64) {
@@ -546,6 +558,18 @@ impl IndexedMesh {
 #[wasm_bindgen]
 pub fn samples() -> Result<JsValue, JsError> {
     to_js(SAMPLES)
+}
+
+/// The Scene menu's scene packs built in Rust (the Wrecking Yard; `samples::PACK_SAMPLES`).
+#[wasm_bindgen(js_name = packSamples)]
+pub fn pack_samples() -> Result<JsValue, JsError> {
+    to_js(engine_fracture::samples::PACK_SAMPLES)
+}
+
+/// A pack sample's scene pack JSON bytes (what the lab loads as any scene pack).
+#[wasm_bindgen(js_name = packSampleJson)]
+pub fn pack_sample_json(key: &str) -> Result<Vec<u8>, JsError> {
+    engine_fracture::samples::pack_sample_json(key).map_err(err)
 }
 
 /// Hull arena with an engine-wide vertex limit (tests, GPU conformance suites).

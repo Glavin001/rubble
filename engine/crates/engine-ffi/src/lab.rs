@@ -194,7 +194,7 @@ unsafe fn lab_def(d: &RbLabDef) -> anyhow::Result<LabDef> {
             level: d.level,
             max_hull_vertices: None,
         },
-        RbLabSource::RB_LAB_CUBOID => LabSource::Cuboid,
+        RbLabSource::RB_LAB_CUBOID => LabSource::Cuboid(Default::default()),
         RbLabSource::RB_LAB_PACK => LabSource::Pack { bytes: bytes()? },
         RbLabSource::RB_LAB_GLASS_TOWER => LabSource::glass_tower()?,
     };

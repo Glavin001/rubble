@@ -37,6 +37,9 @@
 #   --no-shader-cache    compile every pipeline cold (the shared NVIDIA shader cache
 #                        is neither read nor written)
 #   --data PATH          an extra repo-relative file or directory to ship (small)
+#   --asset PATH         a large repo-relative file (a baked GLB) the archive does not
+#                        carry: kept on Modal by SHA-256 (volume rubble-gpu-run-assets),
+#                        uploaded only when it changed, linked at /repo/PATH (repeatable)
 #   --sedan DIR          the generated sedan's JBeam export (default
 #                        engine/out/gen/sedan_new (the generated sedan from the current code, AGENTS.md));
 #                        shipped when an argument says @sedan, which becomes its
@@ -74,7 +77,7 @@ repo="$(cd "$here/../../.." && pwd)"
 gpu=T4 cpus="" mem="" pack="" allow_cold=0 warm=1 cap=600 queue=300 monitor=30 shader_cache=1 repeat=1 timing=0 build_only=0 keep=0
 fanout=""
 sedan="$repo/engine/out/gen/sedan_new"
-envs=() variants=() data=() pack_opts=()
+envs=() variants=() data=() pack_opts=() assets=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --gpu) gpu="$2"; shift 2 ;;
@@ -92,6 +95,7 @@ while [ $# -gt 0 ]; do
     --timing) timing=1; shift ;;
     --no-shader-cache) shader_cache=0; shift ;;
     --data) data+=(--data "$2"); shift 2 ;;
+    --asset) assets+=("$2"); shift 2 ;;
     --sedan) sedan="$2"; shift 2 ;;
     --build-only) build_only=1; shift ;;
     --keep) keep=1; shift ;;
@@ -210,6 +214,22 @@ run="$repo/engine/target/gpu-run/$id"
 mkdir -p "$run"
 cleanup() { if [ "$keep" = 0 ]; then rm -rf "$run"; fi; }
 trap cleanup EXIT
+
+# --asset: each file hard-linked (else copied) into the run directory under its SHA-256,
+# for gpu_run.py to upload when the asset volume lacks it. A Git LFS pointer is refused.
+asset_specs=()
+for a in ${assets[@]+"${assets[@]}"}; do
+  f="$repo/$a"
+  [ -f "$f" ] || { echo "gpu_run: --asset $a: no such file (repo-relative)" >&2; exit 2; }
+  if head -c 64 "$f" | grep -q '^version https://git-lfs'; then
+    echo "gpu_run: --asset $a is a Git LFS pointer: git lfs pull --include '$a' first" >&2; exit 2
+  fi
+  sha="$(shasum -a 256 "$f" | cut -c1-64)"
+  size="$(wc -c < "$f" | tr -d ' ')"
+  mkdir -p "$run/assets"
+  ln "$f" "$run/assets/$sha" 2>/dev/null || cp "$f" "$run/assets/$sha"
+  asset_specs+=("$a" "$sha" "$size")
+done
 
 # `@sedan`: stage the export's JBeam text only (files.json, *.jbeam, *.pc; never the
 # .glb/.rskin) at the container path, and point the arguments there.
@@ -348,10 +368,12 @@ fi
 
 # The run's spec (JSON) for gpu_run.py.
 python3 - "$run/spec.json" "$gpu" "$cap" "$repeat" "$timing" "$monitor" "$queue" "$shader_cache" "$id" "$cpus" "$allow_cold" "$warm" "$mem" "$pack" \
-  "$fanout" "${#matrix_args[@]}" ${matrix_args[@]+"${matrix_args[@]}"} "${#matrix_rows[@]}" ${matrix_rows[@]+"${matrix_rows[@]}"} \
+  "$fanout" "${#asset_specs[@]}" ${asset_specs[@]+"${asset_specs[@]}"} "${#matrix_args[@]}" ${matrix_args[@]+"${matrix_args[@]}"} "${#matrix_rows[@]}" ${matrix_rows[@]+"${matrix_rows[@]}"} \
   "${#envs[@]}" ${envs[@]+"${envs[@]}"} ${variants[@]+"${variants[@]}"} <<'PY'
 import json, sys
 out, gpu, cap, repeat, timing, monitor, queue, shader_cache, run_id, cpus, allow_cold, warm, mem, pack, fanout, *rest = sys.argv[1:]
+nx = int(rest.pop(0)); flat, rest = rest[:nx], rest[nx:]
+assets = [{"path": flat[i], "sha": flat[i + 1], "size": int(flat[i + 2])} for i in range(0, nx, 3)]
 na = int(rest.pop(0)); matrix_args, rest = rest[:na], rest[na:]
 nr = int(rest.pop(0)); matrix_rows, rest = rest[:nr], rest[nr:]
 n = int(rest.pop(0))
@@ -382,7 +404,7 @@ for v in rest[n:]:
 json.dump({"gpu": gpu, "cap": int(cap), "repeat": int(repeat), "timing": timing == "1", "monitor": int(monitor), "queue": int(queue),
            "shader_cache": shader_cache == "1", "id": run_id, "cpus": float(cpus), "mem": float(mem), "pack": int(pack),
            "allow_cold": allow_cold == "1", "warm": warm == "1",
-           "env": env, "variants": variants,
+           "env": env, "variants": variants, "assets": assets,
            "fanout": fanout, "matrix_args": matrix_args, "matrix_rows": matrix_rows}, open(out, "w"))
 PY
 # Profile mode (PROFILE=1, the CUDA matrix): after the timed A/B, each row under Nsight

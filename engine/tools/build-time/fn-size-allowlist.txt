@@ -140,7 +140,7 @@ crates/engine-world/src/lib.rs::step 318
 crates/engine-world/src/play/motion.rs::place 232
 crates/engine-world/src/play/softbody.rs::place 311
 crates/engine-world/src/play/vehicles.rs::place 618
-crates/engine-world/src/threshold.rs::create_threshold 735
+crates/engine-world/src/threshold.rs::create_threshold 738
 crates/engine-world/src/vehicle_lab/monitor.rs::read 279
 crates/engine-world/tests/support/reactions.rs::run 230
 crates/engine-world/tests/threshold.rs::run_world_among 361
