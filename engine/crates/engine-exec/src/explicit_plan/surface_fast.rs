@@ -82,6 +82,16 @@ impl FramePlanner {
     }
 }
 
+/// Whether the upload carries the triangles' break records (gP.triBreak, one a triangle).
+/// A vehicle with breakable triangles needs them; so does surface and edge contact, which
+/// read a triangle's record whatever its flag (surfTriangle, ccTriangle: `gP.triBreak !=
+/// 0`, and the base is never 0): "no beams" for a triangle without any. Without the
+/// records they read what follows the table as beam indices: found when the budgeted
+/// step's stiffness records came to follow it, an illegal address on CUDA.
+pub(super) fn any_tri_break(vehicles: &[engine_softbody::explicit_beams::ExplicitBeams]) -> bool {
+    vehicles.iter().any(|v| !v.tri_breaks.is_empty() || v.surface_contact || v.edge_contact)
+}
+
 /// Surface contact's segment records (`ExplicitUpload::with_sleep`'s surf_seg): per
 /// vehicle (start in gLists, count, its first segment's mask, its first node's mask), the
 /// global beams in gLists; `seg_mark` the first segment's mask in gAcc. Then, when a
