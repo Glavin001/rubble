@@ -83,3 +83,8 @@ awake bodies: about 95 before, 98 → 1,209 through steps 404–416, and 1,581�
 `tools/scenario-matrix/matrix.py` RING_ROWS says how the probe makes them. The rigid World
 is not in them: the `.pfx` holds the car's frame with the proxies as the window placed
 them. The `.wfx` (36 MB) is over Modal's data cap.
+
+On CUDA (T4, `run.sh --cuda cplon ring_impact ring_impact_411`, time only: the halves differ
+by design), the car's frame with the coupling on against off is 10.07 against 4.34 ms at
+405 and 9.88 against 4.43 at 411. The cause reproduces there, larger: 5.5–5.7 ms of
+coupling a frame. Any fix's single-build A/B runs on these rows.
