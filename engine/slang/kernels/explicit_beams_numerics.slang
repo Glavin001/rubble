@@ -665,12 +665,8 @@ float3 beamSum(float3 f, uint4 info, uint beamOff, uint groupOff, uint groupCoun
             f = sadd3(f, c);
             f = sadd3(f, d);
         }
-        // (The 0 to 3 left; entered only with any: a quarter of the nodes have none.)
-        if (k < info.z)
-        {
-            uint kStop = EB_END(3, k, info.z, 1u);
-            for (; k < kStop; k++) f = sadd3(f, gBeams[base + k].xyz);
-        }
+        uint kStop = EB_END(3, k, info.z, 1u);
+        for (; k < kStop; k++) f = sadd3(f, gBeams[base + k].xyz);
         return f;
     }
     for (uint k = 0u, kStop = EB_END(4, k, info.z, 1u); k < kStop; k++)

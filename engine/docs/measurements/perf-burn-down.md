@@ -192,3 +192,13 @@ page visible: a hidden page throttles. `demo.html` needs the scene table first: 
   lab8_t13/t18. Not rerun: the branch is 361 commits behind main (8 conflicts), its
   kernel bit (pad bit 29) collides with `PERF_SELF_BY_TRIANGLE`, and its bound is at
   best 1.4-2 ms.
+- Tint's loop counters and index clamps (branch `claude/tint-loop-checks`,
+  tint-loop-checks.md): closed 2026-12-02, measured. Bit for bit, native Metal.
+  - L1 (skip empty loops) and L2 (unroll short constant loops): within ±1 %.
+  - Every loop bound off (`checks=2`, the ceiling): −4 to −6 %.
+  - L5, a WGSL shape Tint proves finite: removes the counter.
+    - The pass wrapper costs +2.6 to +5 % itself: net about 1 %.
+    - The own-index form costs ≈0 but fits only 37 of 127 loops, not the hot lane-strided
+      passes.
+  - No shape removes the storage clamps (runtime lengths).
+  - All under the 2 % bar on lab8; nothing ships.

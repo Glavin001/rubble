@@ -426,10 +426,7 @@ uint nodeUpdateShapes(uint gi, uint4 info, uint vehicle, uint local, uint step, 
             f += c;
         }
         // The box slots: the contact of a node inside one, then (guardPasses > 1, the
-        // guard) up to three tests of its end point. (With no box slot and no guard its one
-        // pass does nothing: not entered. Every loop entry costs a browser's loop bound:
-        // Tint's PreventInfiniteLoops counter; docs: tint-loop-checks.)
-        if (boxCount != 0u || guardPasses != 1u)
+        // guard) up to three tests of its end point.
         for (uint it = 0u, itStop = EB_END(1034, it, guardPasses, 1u); it < itStop; it++)
         {
             float3 q = x;
