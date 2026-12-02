@@ -12,7 +12,7 @@
 // suspended to the event loop) is counted apart, never inside the frame's JS time.
 // Kernel replay (WgpuSim::kernel_replay) runs from here with the page's frame loop held.
 // No physics here: the numbers come from Rust; this file collects and shows them.
-import { setHostProfile, hostSpans, wasmExports } from './rubble-world.mjs';
+import { setHostProfile, hostSpans, wasmExports, setRigidPlanLog, rigidPlanLog } from './rubble-world.mjs';
 
 const median = (a) => { if (!a.length) return 0; const s = [...a].sort((x, y) => x - y); return s[(s.length - 1) >> 1]; };
 const quant = (a, q) => { if (!a.length) return 0; const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.round((s.length - 1) * q))]; };
@@ -201,8 +201,8 @@ export function attachProfiler(getWorld, opts = {}) {
      * Measurement: log per step the counters the rigid plan planned from and what it chose
      * (`setRigidPlanLog`); `planLogDrain()` returns the rows (`rigidPlanLog`).
      */
-    async planLog(on) { const wasm = await wasmExports(); wasm.setRigidPlanLog?.(on); return !!wasm.setRigidPlanLog; },
-    async planLogDrain() { const wasm = await wasmExports(); return JSON.parse(wasm.rigidPlanLog?.() ?? '[]'); },
+    planLog(on) { setRigidPlanLog(on); return true; },
+    planLogDrain() { return JSON.parse(rigidPlanLog()); },
     /** Name the step's GPU work after the plan (debug groups `phase/kernel`, for GPU traces). */
     setDebugLabels(v) { getWorld?.()?.setDebugLabels(v); },
     setGpuTiming(mode) { getWorld?.()?.setGpuTiming(mode); },

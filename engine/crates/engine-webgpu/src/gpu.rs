@@ -3479,7 +3479,7 @@ impl WgpuSim {
         };
         let modes = self.step_modes();
         let inputs = self.step_inputs();
-        let cmds = rigid_plan::encode_step(&modes, &inputs, false, true);
+        let cmds = rigid_plan::encode_step(&modes, &inputs, false, true); plan_log::record(&modes, &inputs, self.counted_steps);
         // A step that kept the resting table leaves it valid for the next.
         self.rest_stale = !rigid_plan::awake_broadphase(&modes, &inputs);
         for c in &cmds {
