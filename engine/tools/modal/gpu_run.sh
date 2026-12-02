@@ -64,6 +64,9 @@
 #                        A/B (--base/--head) builds local. --remote-build = --build modal
 #   --build-only         build and pack, do not call Modal
 #   --keep               keep the run directory (engine/target/gpu-run/<id>)
+#   PROFILE=1            (--matrix-cuda) profile mode: after the timed A/B, each row under
+#                        Nsight in a container of its own, files to <repo>/out/modal-profile/
+#                        TAG/ (PROFILE_TAG, PROFILE_SIDE=off, PROFILE_BUILD=base; README)
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../../.." && pwd)"
@@ -101,7 +104,7 @@ while [ $# -gt 0 ]; do
     --base) base_ref="$2"; shift 2 ;;
     --head) head_ref="$2"; shift 2 ;;
     --) shift; break ;;
-    -h|--help) sed -n '2,66p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,69p' "$0"; exit 0 ;;
     *) echo "gpu_run: unknown option $1 (the cargo selection goes after --)" >&2; exit 2 ;;
   esac
 done

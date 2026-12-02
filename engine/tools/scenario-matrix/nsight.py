@@ -455,8 +455,11 @@ def write_kernels_md(out, row, what, side, timed, launches, rules, notes):
         L.append(f"| `{name}` | {us(k['ns']):.1f} | {100 * k['ns'] / total:.1f} % | {k['launches']} | {f(a, 'regs')} | "
                  f"{f(a, 'occ_pct')} ({f(a, 'occ_theory')}) | {f(a, 'sm_pct')} | {f(a, 'mem_pct')} | {f(a, 'dram_pct')} | "
                  f"{f(a, 'l1_hit')}/{f(a, 'l2_hit')} | {bound} | {rule} | {us(rec):.1f} |")
-    L += ["", "Recoverable µs: the kernel's frame time times the largest speedup any Nsight Compute rule "
-          "estimates for it (rules overlap, so not their sum; an estimate, not a promise). "
+    L += ["", "Recoverable µs: the kernel's frame time times the largest *global* speedup any Nsight Compute "
+          "rule estimates for it, each rule's estimate weighted by its launches' times (rules overlap, so "
+          "the largest, not their sum; NVIDIA's estimate, not a promise: LaunchConfiguration on a "
+          "one-block launch says the grid fills few of the 40 SMs). Local estimates (one unit's share) "
+          "are shown, not counted. "
           "Rule texts: `ncu-rules.csv`; every metric of every launch: `ncu-raw.csv`, `kernels.ncu-rep`; "
           "the timeline: `timeline.sqlite` (`tools/modal/profile_query.py`).", ""]
     with open(os.path.join(out, "kernels.md"), "w") as fh:
