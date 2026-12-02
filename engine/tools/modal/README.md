@@ -494,6 +494,26 @@ it is the largest, not a sum, and it is NVIDIA's estimate, not a promise: many s
 single-block launches read "LaunchConfiguration 9x %", which says the grid fills a few of
 the T4's 40 SMs, not that the kernel can vanish.
 
+**The report** (`engine/tools/modal/profile_viz.py`, standard library only). Every
+profile-mode download ends by writing `out/modal-profile/TAG/report.html`: one self-contained
+page (data embedded, no network) with the rows' kernel time by family, the kernel × row share
+matrix, launches and idle GPU, registers against occupancy, what the hot kernels stall on, and
+each row's kernels and hot lines in full. Open it from a web server or the file system.
+
+```bash
+python3 engine/tools/modal/profile_viz.py out/modal-profile/TAG            # report.html again
+python3 engine/tools/modal/profile_viz.py out/modal-profile/TAG --check    # fail on inconsistent data
+python3 engine/tools/modal/profile_viz.py out/modal-profile/TAG --fragment # report.fragment.html, for an Artifact
+python3 engine/tools/modal/profile_viz.py out/modal-profile/TAG --json F   # the parsed data
+(cd engine && python3 -m unittest tools/modal/test_profile_viz.py)        # its tests
+```
+
+`--check` compares the parsed data with itself (kernel times against the frame total, shares
+against 100 %, launches against the frame's count, hot kernels against the row's kernels) and
+is also run, as warnings, on every render. The same input gives the same bytes. The page's
+layout is `profile_viz.template.html`; a new chart is a new section there and, if it needs a
+new number, a new field in `load()`.
+
 **Querying** (`engine/tools/modal/profile_query.py`, standard library only, so it runs on
 the Mac without Nsight):
 

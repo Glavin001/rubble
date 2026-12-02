@@ -16,6 +16,8 @@ README "Profile mode"). Standard library only: runs on the Mac without Nsight in
                                                   time-weighted per kernel, or each launch
     profile_query.py rules ROW_DIR [REGEX]        the rule results (ncu-rules.csv), with the
                                                   estimated speedups, for kernels matching REGEX
+    profile_query.py viz TAG_DIR                  TAG_DIR/report.html again (profile_viz.py: the
+                                                  charts of every row; finish writes it too)
     profile_query.py finish TAG_DIR               (gpu_run.sh runs it) the hot lines' source
                                                   text from this tree; prints paths and tables
 
@@ -37,6 +39,8 @@ import os
 import re
 import sqlite3
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
@@ -207,6 +211,12 @@ def cmd_finish(tag_dir):
         p = os.path.join(tag_dir, r, "kernels.md")
         if os.path.isfile(p):
             print("\n" + open(p).read())
+    # The run's report (profile_viz.py: every row's charts in one page).
+    try:
+        import profile_viz
+        profile_viz.main([tag_dir])
+    except (Exception, SystemExit) as e:  # the profile's files stand without it
+        print(f"profile_query: no report.html ({e})", file=sys.stderr)
 
 
 def cmd_list(root=OUT):
@@ -241,6 +251,9 @@ def main():
         return cmd_rules(rest[0], rest[1] if len(rest) > 1 else None)
     if c == "finish":
         return cmd_finish(rest[0])
+    if c == "viz":
+        import profile_viz
+        return profile_viz.main(rest)
     sys.exit(__doc__)
 
 

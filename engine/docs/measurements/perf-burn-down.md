@@ -138,7 +138,8 @@ PROFILE=1 PROFILE_TAG=mytag tools/scenario-matrix/run.sh --cuda SWITCH ROW ...
 Runs the timed A/B, then Nsight Systems and Nsight Compute on the same frame. Results land
 in `out/modal-profile/TAG/ROW/`: `kernels.md` (time, share, launches, registers, occupancy,
 what bounds each kernel), `hot-lines.md` (source lines of the top three kernels),
-`summary.json`, and the raw `timeline.sqlite` and `ncu-raw.csv` on the Modal volume
+`summary.json`, the run's charts in `out/modal-profile/TAG/report.html` (`tools/modal/profile_viz.py`),
+and the raw `timeline.sqlite` and `ncu-raw.csv` on the Modal volume
 `rubble-gpu-profiles`. Query with `tools/modal/profile_query.py`. Cost follows the launch
 count: about 2 minutes and 8 cents for a 279-launch row, 26 minutes and 44 cents for
 apart8. The 13 rows of 2026-12-02 took 27 minutes of wall time and about $2.40.
