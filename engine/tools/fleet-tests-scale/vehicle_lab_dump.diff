@@ -1,0 +1,48 @@
+diff --git a/engine/crates/engine-world-lab/examples/vehicle_lab.rs b/engine/crates/engine-world-lab/examples/vehicle_lab.rs
+index e83904d51..fbcf4ec37 100644
+--- a/engine/crates/engine-world-lab/examples/vehicle_lab.rs
++++ b/engine/crates/engine-world-lab/examples/vehicle_lab.rs
+@@ -1098,7 +1098,11 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
+     // `--ab-switch perf=MASK`: the kernels' lossless schedule switches
+     // (`ExplicitBeamsGpu::set_perf_flags`, `explicit_plan::PERF_*`): the run's flags with
+     // MASK's bits on against off.
+-    let perf_ab: Option<u32> = arg("--ab-switch").and_then(|s| s.strip_prefix("perf=").and_then(|m| m.parse().ok()));
++    // (`keeppile`: perf=PERF_FLEET_KEEP_PILE, the kept candidates on piles.)
++    let perf_ab: Option<u32> = arg("--ab-switch").and_then(|s| match s.as_str() {
++        "keeppile" => Some(engine_exec::explicit_plan::PERF_FLEET_KEEP_PILE),
++        s => s.strip_prefix("perf=").and_then(|m| m.parse().ok()),
++    });
+     // `--ab-switch wide`: the fleet-wide passes (`set_wide`) against a workgroup a vehicle.
+     let wide_ab = arg("--ab-switch").as_deref() == Some("wide");
+     // `--ab-switch widelist`: the wide passes with the reused pair list against their own
+@@ -1984,6 +1988,30 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
+             // dispatch in its own timed pass (`profile_dispatches`). The table closes: the
+             // kinds' sum + the time between passes = the timed span; the span against the
+             // untimed frame is what the timing itself costs.
++            // MEASUREMENT (not for commit): AB_DUMP=file: every node's world position after
++            // each of AB_DUMP_N frames of AB_DUMP_STEPS steps from the state (f32 x, y, z).
++            if let Ok(path) = std::env::var("AB_DUMP") {
++                x.restore(&snap);
++                let n: u32 = std::env::var("AB_DUMP_N").ok().and_then(|v| v.parse().ok()).unwrap_or(8);
++                let s: u32 = std::env::var("AB_DUMP_STEPS").ok().and_then(|v| v.parse().ok()).unwrap_or(8);
++                let mut out: Vec<f32> = Vec::new();
++                let counts: Vec<f32> = x.positions().iter().map(|p| p.len() as f32).collect();
++                out.push(counts.len() as f32);
++                out.extend(&counts);
++                for k in 0..=n {
++                    if k > 0 {
++                        x.frame(s);
++                        x.wait();
++                    }
++                    for p in x.positions() {
++                        for q in p {
++                            out.extend([q.x, q.y, q.z]);
++                        }
++                    }
++                }
++                std::fs::write(&path, bytemuck::cast_slice(&out))?;
++                println!("   dump: {} frames of {s} steps to {path}", n + 1);
++            }
+             if std::env::args().any(|a| a == "--ab-profile") {
+                 const N: u32 = 10;
+                 let mut plain = 0.0;

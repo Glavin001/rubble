@@ -31,6 +31,7 @@ use serde_json::{json, Value};
 
 #[path = "vehicle_lab/census.rs"]
 mod census;
+#[path = "vehicle_lab/ab.rs"] mod ab;
 use census::*;
 
 fn arg(k: &str) -> Option<String> {
@@ -1097,9 +1098,9 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
     // time (the snapshot's bytes, the car's retired nodes and piece labels): every state
     // word compared bit for bit, and each one's ms a frame (B's pipelines compiled
     // before its timed frames).
-    // `--ab-switch perf=MASK`: the kernels' lossless schedule
-    // switches (`ExplicitBeamsGpu::set_perf_flags`): the run's flags with MASK's bits on against off.
-    let perf_ab: Option<u32> = arg("--ab-switch").and_then(|s| s.strip_prefix("perf=").and_then(|m| m.parse().ok()));
+    // `--ab-switch perf=MASK` / `perf2=MASK` (`hoist`, `keeppile`): the kernels' lossless schedule
+    // switches (`set_perf_flags`, `set_perf_flags2`): the run's flags with MASK's bits on against off.
+    let perf_ab = ab::perf_ab(arg("--ab-switch"));
     // `--ab-switch wide`: the fleet-wide passes (`set_wide`) against a workgroup a vehicle.
     let wide_ab = arg("--ab-switch").as_deref() == Some("wide");
     // `widelist`: the wide passes' kept pair list against their walk; `wnl` / `wl`: against the frame kernel.
@@ -1170,9 +1171,8 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
             x.set_wide_list(on);
         } else if wide_ab {
             x.set_wide(on);
-        } else if let Some(mask) = perf_ab {
-            let f = x.perf_flags();
-            x.set_perf_flags(if on { f | mask } else { f & !mask });
+        } else if let Some(sw) = perf_ab {
+            ab::set_perf_ab(x, sw, on);
         } else if beams_ab {
             x.set_beam_order(on);
         } else if wheels_ab {
@@ -1211,9 +1211,9 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
         let u32_at = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
         let t = f64::from_bits(u64::from_le_bytes(bytes[0..8].try_into()?));
         let nv = u32_at(8);
-        let mut at = 12;
-        let x = world.explicit_vehicles_mut().expect("vehicles");
-        anyhow::ensure!(nv <= x.vehicle_count(), "{file}: a fixture of {nv} cars, this run has {}", x.vehicle_count());
+        let (mut at, x) = (12, world.explicit_vehicles_mut().expect("vehicles"));
+        anyhow::ensure!(nv == x.vehicle_count(), "{file}: a fixture of {nv} cars, this run has {}", x.vehicle_count()); // (Its fleet and layout on the host, before any GPU write:)
+        x.snapshot_layout_error(bytes.get((0..nv).fold(12, |a, _| (a + 4 + u32_at(a)) + 4 + u32_at(a + 4 + u32_at(a)))..).unwrap_or_default()).map_or(Ok(()), |e| Err(anyhow::anyhow!("{file}: {e}")))?;
         for v in 0..nv {
             let n = u32_at(at);
             let labels = &bytes[at + 4..at + 4 + n];
