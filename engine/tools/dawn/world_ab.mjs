@@ -123,6 +123,10 @@ await glue.default({ module_or_path: readFileSync(join(W, 'engine_world_wasm_bg.
 lap('wasm');
 console.log(`${stamp()} wasm loaded; adapter ${JSON.stringify(out.adapter)}`);
 const rw = await import(pathToFileURL(join(B, 'rubble-world.mjs')).href);
+// --in-flight N (default 4, the most): World steps kept in flight while readbacks come back.
+// Pacing only, the same steps; Node plus Dawn lands a map hundreds of ms after the GPU is
+// done, so more in flight is most of the wall time back.
+rw.setStepsInFlight?.(Number(arg('--in-flight', 4)));
 
 // The car as the pages load it: the generated sedan's every .jbeam text and its .pc
 // (beamng-mod.mjs loadMod), or the authored sedan's .truck (the ring page's default,
@@ -323,19 +327,20 @@ const stats = (list) => {
     })() };
 };
 
-// --- the deferred kernels: wait for them (stepping meanwhile) before the first moment.
+// --- the deferred kernels (compiled in the background once the frames reach them): at each
+// moment, before its A/Bs, wait for them without stepping, so the moments stay where they
+// were asked and no A/B side runs without its modules. --wait-cap S bounds the whole run's
+// waiting.
 const waitCap = Number(arg('--wait-cap', 300)) * 1000;
-const waitStart = performance.now();
-if (pending.size) console.log(stamp(), `waiting for ${[...pending].join(', ')} to finish compiling`);
-// (Stepping meanwhile up to the first moment; past it, waiting without steps, so the
-// moments stay where they were asked.)
-while (pending.size && performance.now() - waitStart < waitCap) {
-  if (world.stepCount() < at[0]) await stepTo(world.stepCount() + 1);
-  else { await new Promise((r) => setTimeout(r, 250)); rw.pollFrame(world, onFrame); }
-}
-if (pending.size) console.log(stamp(), `still compiling after the wait: ${[...pending].join(', ')}`);
-out.stillCompiling = [...pending];
-lap('kernels');
+let waited = 0;
+const waitKernels = async () => {
+  if (!pending.size) return;
+  console.log(stamp(), `waiting for ${[...pending].join(', ')} to finish compiling`);
+  const w0 = performance.now();
+  while (pending.size && waited + performance.now() - w0 < waitCap) { await rw.macrotask(); rw.pollFrame(world, onFrame); }
+  waited += performance.now() - w0;
+  if (pending.size) console.log(stamp(), `still compiling after the wait: ${[...pending].join(', ')}`);
+};
 
 const abReport = (kind, diff, ms, extra = {}) => {
   const lines = Array.isArray(diff) ? diff : diff.differences;
@@ -350,7 +355,8 @@ for (const m of at) {
   console.log(stamp(), `stepping to step ${m}`);
   await stepTo(m);
   await rw.drain(world, onFrame);
-  const mo = { step: world.stepCount(), simTime: +(world.stepCount() / RATE).toFixed(3), ab: [] };
+  await waitKernels();
+  const mo = { stillCompiling: [...pending], step: world.stepCount(), simTime: +(world.stepCount() / RATE).toFixed(3), ab: [] };
   if (lab) mo.labTime = lab.time();
   mo.timing = stats(stepTimes.filter((x) => x.step >= windowStart && x.step < m));
   windowStart = m;
