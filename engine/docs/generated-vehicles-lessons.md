@@ -1721,6 +1721,64 @@ the roots at 1.275 times the rail's gauge (the reduction's chords did not carry 
 the whole of its 1.7 points, but the panes become outer surface the skin does not cover:
 C1 0.215). Reduction rules not met: M2 and B3 as in §30.5.
 
+### 30.7 The nose grows stronger toward the cabin: the rail's root, two gauges, panel steel, bonded glass (2026-12-02)
+
+The reduction's own station forces (real sections, kN, bumper to dash) say what §30.6's
+plane count could not: the sedan's nose was 62, 113, 261, 174 and 379 at the dash, a dip
+behind the towers and a dash weaker than a cabin should be; the converted Camry's is 189,
+348, 350, 574 and 1,477. A real nose grows stronger toward the cabin, so it crushes from
+the front. Four rules, each from the converted cars' own sheet (`tools/fe-import/cut_parts.py`
+lists the steel crossing a plane by part), all on the back-end route only:
+
+- **Rule 7: the rail's root has its own gauge** (`fe_summary::RAIL_ROOT`, 1.4). The
+  converted rails are tailor-welded: 1.75 to 1.9 mm to the strut tower, 2.5 to 2.65 mm (or
+  2.1 mm at 800 MPa) from there under the toe board. From the tower back the rail is a part
+  `rail_root` at 1.4 times the tip's gauge. (A second wall inside the rail, tried first, did
+  nothing: a cell's crush force goes with gauge to the 5/3, not with area.)
+- **Rule 8: two members at the references' gauge** (`fe_summary::GAUGE`). The upper rail
+  1.5 mm (1.2: its cell was 26 kN, under the 30 kN a section needs to be a member of the
+  reduced car) and the floor longitudinal 1.7 mm (1.2: 29 kN, so the reduced rail ended at
+  the toe board and 498 of the 506 kN crossing the dash had no beam standing for it; Y1
+  0.71). With both, the reduced rail runs on under the floor on four nodes.
+- **Rule 9: closures are panel steel** (`Grade::Bh`, 240 MPa; `fe_summary::PANEL`). The
+  converted hoods, fenders, doors and lids are 0.7 to 1.1 mm at 190 to 250 MPa (flow 300 to
+  390); the table had 0.7 mm of 180 MPa throughout. A fender is its outer face alone (both
+  faces of its drawn slab were 6.1 kg; theirs weigh 3.0 to 3.5).
+- **Rule 10: the bonded panes are the body's.** Windscreen, rear window and quarter lights
+  are joined to the body. §30.6 measured this and could not adopt it (C1 failed); with
+  rules 7 and 8 the skin fits.
+
+Result: stations 61, 187, 273, 367, 451, then 1,490 in the cabin; body beams crossing the
+plane behind the towers 355 kN (146; Camry 543); the structure at the firewall 0.96 of the
+bumper's (0.53; Camry 3.0). **Every reduction rule passes** (M2 and B3 had failed since
+§30.4). Switches to measure each rule: `GEN_FE_RAIL_ROOT=1`, `GEN_FE_GAUGES=design`,
+`GEN_FE_PANEL=old`, `GEN_FE_GLASS=apart`.
+
+Scored (one run each): **58 of 61**. 80 km/h wall: pitch 8.2°, crush 0.76 m, door opening
+148 mm at its peak and **-52 mm lasting** (+18 before; converted cars -37 to -171: inside
+their range for the first time), offset block -31 mm (-14 to -168); seams open past 30 mm
+17.7 % (6.0 to 21.3). Outside:
+- 56 km/h wall, energy created 0.36 % (644 J) in run 0, none in runs 1 to 3 and none in
+  either single-rule variant. `energy_probe --ledger`: one step at 175.5 ms, the contact's
+  position step moved body node b18l (1.2 kg, inside the nose, not on the skin) 102 mm out
+  of the wall. That is a repair of a crossing, which contact must not do; open.
+- 80 km/h wall, sideways drift 0.16 m (references -0.07 to 0.03); not yet explained.
+- offset block, roof height change 1 mm (references 14 to 176; 15 before rule 10).
+
+`tools/fe-import/part_compare.py NAME=CAR,SUMMARY ...` compares cars part by part (sheet,
+collision model, strength, drawing). What it shows that no rule covers yet: a nose beam
+yields at 1.8 kN in the median against 4.3 to 8.6, a tail beam 1.1 against 3.7 to 4.4, a
+hood beam 0.5 against 0.9 to 2.2, a lid beam 0.3 against 1.9 to 3.0; the tail's sheet is
+0.87 mm at 208 MPa against 1.04 to 1.14 mm at 265 to 320; the bumper beams are 2.4 mm at
+380 MPa against 1.2 to 1.3 mm at 1,170 to 1,300; and **the cabin's floor has almost no
+collision skin** (0.2 m² against 2.9 to 3.4).
+
+A correction to §30.6's table: the references' "sharpest turn" of 108 to 166° is the jagged
+centre line of their drawn hoods, there at rest as well; it is not a fold, and the sedan
+lacking one is not a difference. What is real in that table: their hoods' rear edges rise
+94 to 234 mm (the whole hood rides up and back) and the sedan's stays at the cowl (+15 mm
+now); its surface change, -13 %, is now inside theirs (-9 to -15).
+
 Not done in §30.1 to §30.3: no generator change (30.4 is the first). Open before one: the acceptance cars' runs above are
 one run each with the default contact (the wall-contact switches are off by default); the
 Rogue's door opening (146 mm peak) is as large as the sedan's, so rule 4's number is the

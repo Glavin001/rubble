@@ -31,21 +31,33 @@ use std::collections::HashMap;
 
 /// The longest edge a written triangle has (m).
 pub const EDGE: f64 = 0.025;
-/// A closure's sheet: (name starts with, gauge m, grade, depth m). Outer panels of a steel
-/// car are 0.65 to 0.75 mm drawing steel (the converted cars' doors, hoods and fenders: 0.65
-/// to 0.8 mm, yield 150 to 220 MPa). The depth is from the outer panel to the inner: a
+/// A closure's sheet: (name starts with, gauge m, grade, depth m). The converted cars' skins
+/// are bake-hardening steel (§30.7): hoods 0.7 to 0.96 mm outside and 0.65 to 0.8 mm inside,
+/// fenders 0.8 to 1.0 mm, doors 0.8 to 1.1 mm outside and 0.7 mm up inside, lids 0.8 to
+/// 0.9 mm, all at 190 to 250 MPa yield and 300 to 390 MPa flow. (Until §30.7 this table was
+/// 0.7 mm of 180 MPa drawing steel throughout: a hood's beams yielded at 0.36 kN where the
+/// converted hoods' yield at 0.8 to 2.1, and it shortened in its own plane where theirs fold.)
+/// The depth is from the outer panel to the inner: a
 /// design draws a closure as a slab a few millimetres thick, and a real one is a box (a
 /// door's inner panel stands 0.10 m inside its skin, a hood's and a lid's ribbed inner
 /// 0.035 to 0.04 m), which is what its bending strength and its creases come from: a hood of
 /// two walls 5 mm apart reduced to beams yielding at 0.4 kN where a converted hood's yield at
-/// 1 kN, and lay flat in the wall. A fender is one skin (0: as drawn).
+/// 1 kN, and lay flat in the wall. A fender is one skin (0): its drawn slab's outer face
+/// alone is its sheet (both faces were 6.1 kg of fender where the converted cars' weigh 3.0
+/// to 3.5).
 const PANEL: [(&str, f64, Grade, f64); 5] = [
-    ("door_", 0.7e-3, Grade::Mild, 0.10),
-    ("fender_", 0.7e-3, Grade::Mild, 0.0),
-    ("hood", 0.7e-3, Grade::Mild, 0.035),
-    ("trunk_lid", 0.7e-3, Grade::Mild, 0.04),
-    ("tailgate", 0.7e-3, Grade::Mild, 0.04),
+    ("door_", 0.8e-3, Grade::Bh, 0.10),
+    ("fender_", 0.9e-3, Grade::Bh, 0.0),
+    ("hood", 0.7e-3, Grade::Bh, 0.035),
+    ("trunk_lid", 0.7e-3, Grade::Bh, 0.04),
+    ("tailgate", 0.7e-3, Grade::Bh, 0.04),
 ];
+/// `GEN_FE_PANEL=old` writes the table as it was before §30.7 (0.7 mm drawing steel), to
+/// measure the rule.
+fn panel(pn: &str) -> Option<(f64, Grade, f64)> {
+    let p = PANEL.iter().find(|p| pn.starts_with(p.0) && !pn.contains("trim"))?;
+    Some(if std::env::var("GEN_FE_PANEL").is_ok_and(|v| v == "old") { (0.7e-3, Grade::Mild, p.3) } else { (p.1, p.2, p.3) })
+}
 /// A door's intrusion beam: a round tube of press-hardened steel from its hinge edge to its
 /// latch edge (outer diameter, wall; m). The converted cars' are 28 to 35 mm by 1.8 to
 /// 2.6 mm at 1,000 to 1,500 MPa.
@@ -134,7 +146,7 @@ fn body_parts(st: &Structure, shell: &Mesh) -> Vec<Part> {
     let mut out = Vec::new();
     for (i, m) in st.members.iter().enumerate() {
         if !m.on_shell && !m.mesh.v.is_empty() {
-            let p = sheet(&m.name, &m.mesh.v, &m.mesh.triangles(), m.gauge * tried(m.kind), m.grade, 0.0);
+            let p = sheet(&m.name, &m.mesh.v, &m.mesh.triangles(), gauge(m), m.grade, 0.0);
             out.push(Part { added: (rides[i] - p.mass).max(0.0), ..p });
         }
     }
@@ -165,7 +177,7 @@ fn body_parts(st: &Structure, shell: &Mesh) -> Vec<Part> {
     }
     for (i, m) in skin {
         if let Some(t) = of.get(&i) {
-            let p = sheet(&m.name, &shell.v, t, m.gauge * tried(m.kind), m.grade, 0.0);
+            let p = sheet(&m.name, &shell.v, t, gauge(m), m.grade, 0.0);
             out.push(Part { added: (rides[i] - p.mass).max(0.0), ..p });
         }
     }
@@ -265,6 +277,40 @@ fn rail_roots(parts: &[Part]) -> Vec<Part> {
     out
 }
 
+/// A front rail's gauge behind its strut tower, times its tip's (§30.7). The converted cars'
+/// rails are tailor-welded: 1.75 to 1.9 mm from the bumper to the tower, 2.5 to 2.65 mm (or
+/// 2.1 mm of 800 MPa steel) from there under the toe board, 1.35 to 1.5 times the tip.
+const RAIL_ROOT: f64 = 1.4;
+
+/// The rail's root at its own gauge (§30.7): a rail of one gauge from the bumper to the toe
+/// board is as weak behind the axle as at its tip, so the nose folds where the bending is
+/// greatest, at the root, instead of crushing from the front (the reduced sedan's structure
+/// at the firewall held 0.53 of what it holds at the bumper, the converted Camry's 3.0). From
+/// its strut tower's front edge back (the kick-down, the extension under the toe board, the
+/// torque box) the rail is a part of its own, `rail_root`, at [`RAIL_ROOT`] times the tip's
+/// gauge; the tip stays the design's. `GEN_FE_RAIL_ROOT=1` writes one gauge (to measure the
+/// rule, never a car's tuning).
+fn rail_root_gauge(parts: &mut Vec<Part>) {
+    let f = std::env::var("GEN_FE_RAIL_ROOT").ok().and_then(|v| v.parse().ok()).unwrap_or(RAIL_ROOT);
+    for s in ["l", "r"] {
+        let Some(tower) = parts.iter().find(|p| p.name == format!("strut_tower_{s}")).map(|p| p.v.iter().map(|v| v.z).fold(f64::MIN, f64::max)) else { continue };
+        let Some(rail) = parts.iter_mut().find(|p| p.name == format!("front_rail_{s}")) else { continue };
+        let (Some(gauge), material) = (rail.thickness, rail.material.clone()) else { continue };
+        let behind = |t: &[u32; 3]| t.iter().map(|&i| rail.v[i as usize].z).sum::<f64>() / 3.0 < tower;
+        let (root, tip): (Vec<[u32; 3]>, Vec<[u32; 3]>) = rail.t.iter().partition(|t| behind(t));
+        if root.is_empty() || tip.is_empty() {
+            continue;
+        }
+        let (rv, rt) = compact(&rail.v, &root);
+        let (tv, tt) = compact(&rail.v, &tip);
+        let whole = area(&rv, &rt) + area(&tv, &tt);
+        let (mass, added) = (rail.mass, rail.added);
+        let share = area(&rv, &rt) / whole;
+        *rail = Part { name: rail.name.clone(), kind: "shell", material: material.clone(), thickness: Some(gauge), mass: mass * (1.0 - share), added: added * (1.0 - share), v: tv, t: tt };
+        parts.push(Part { name: format!("rail_root_{s}"), kind: "shell", material, thickness: Some(gauge * f), mass: mass * share * f, added: added * share, v: rv, t: rt });
+    }
+}
+
 /// A side door's intrusion beam (§30.2 rule 4): from the door's hinge edge to its latch edge
 /// at 0.4 of its height, inside its inner panel.
 fn door_beam(name: &str, door: &Mesh) -> Part {
@@ -275,10 +321,27 @@ fn door_beam(name: &str, door: &Mesh) -> Part {
     sheet(&format!("{name}_beam"), &v, &t, DOOR_BEAM.1, Grade::Boron, 0.0)
 }
 
-/// `GEN_FE_GAUGE=upper_rail=2,front_rail=0.8`: a member kind's gauge times a factor, to
-/// measure what a rule would do before it is written into the design (never a car's tuning).
-fn tried(kind: &str) -> f64 {
-    std::env::var("GEN_FE_GAUGE").ok().and_then(|v| v.split(',').filter_map(|kv| kv.split_once('=')).find(|(k, _)| *k == kind).and_then(|(_, f)| f.parse().ok())).unwrap_or(1.0)
+/// A member's gauge on the back-end route where the reference cars' is not the design's
+/// (its kind, or what its name starts with; m; §30.7). The design draws both at 1.2 mm.
+/// - The upper rail (the member from the hinge pillar forward over the wheel): 1.4 to 1.5 mm
+///   in the converted cars. At 1.2 mm its closed cell crushes at 26 kN, under the 30 kN a
+///   section needs to be a member of the reduced car, and the nose's upper load path was the
+///   apron's sheet alone.
+/// - The floor longitudinal (the rail's run under the floor): 1.6 to 2.0 mm. At 1.2 mm its
+///   cell is 29 kN, so the reduced rail ended at the toe board with no beam along its
+///   extension: nearly all the steel crossing the dash plane (498 of 506 kN) had no beam
+///   standing for it.
+const GAUGE: [(&str, f64); 2] = [("upper_rail", 1.5e-3), ("floor_longitudinal", 1.7e-3)];
+
+/// A member's gauge as written: [`GAUGE`]'s where it names the kind (`GEN_FE_GAUGES=design`
+/// keeps the design's, to measure the rule), times `GEN_FE_GAUGE=upper_rail=2,front_rail=0.8`
+/// (a member kind's gauge times a factor, to measure what a rule would do before it is
+/// written; never a car's tuning).
+fn gauge(m: &Member) -> f64 {
+    let design = std::env::var("GEN_FE_GAUGES").is_ok_and(|v| v == "design");
+    let is = |k: &str| m.kind == k || m.name.starts_with(k);
+    let g = GAUGE.iter().find(|g| is(g.0) && !design).map_or(m.gauge, |g| g.1);
+    g * std::env::var("GEN_FE_GAUGE").ok().and_then(|v| v.split(',').filter_map(|kv| kv.split_once('=')).find(|(k, _)| is(k)).and_then(|(_, f)| f.parse().ok())).unwrap_or(1.0)
 }
 
 /// A mechanical part: a sheet when it is a steel member (bumper beam, subframe: its gauge
@@ -339,6 +402,7 @@ pub fn write(name: &str, params: &str, dir: &std::path::Path) -> Result<Vec<Stri
         rail.t.extend(r.t.iter().map(|t| t.map(|i| i + o)));
         rail.mass += r.mass;
     }
+    rail_root_gauge(&mut parts);
     let body_count = parts.len();
     let mech_names: Vec<&str> = spec.mechanical.iter().flat_map(|p| std::iter::once(p.name.as_str()).chain(p.meshes.iter().map(String::as_str))).collect();
     for (pn, mesh) in &b.parts.0 {
@@ -347,7 +411,7 @@ pub fn write(name: &str, params: &str, dir: &std::path::Path) -> Result<Vec<Stri
         }
         let tris = mesh.triangles();
         // (a door's trim card is plastic on the door, not a second door)
-        if let Some(&(_, gauge, grade, depth)) = PANEL.iter().find(|p| pn.starts_with(p.0) && !pn.contains("trim")) {
+        if let Some((gauge, grade, depth)) = panel(pn) {
             let mesh = &deepened(mesh, depth);
             let whole = f64::from(match pn.as_str() {
                 n if n.starts_with("door_F") => ph.door_f,
@@ -356,7 +420,10 @@ pub fn write(name: &str, params: &str, dir: &std::path::Path) -> Result<Vec<Stri
                 "hood" => ph.hood,
                 _ => ph.decklid,
             });
-            let mut p = sheet(pn, &mesh.v, &tris, gauge, grade, 0.0);
+            // (one skin: the outer face; a slab with no face marked keeps all of it)
+            let one: Vec<[u32; 3]> = tris.iter().filter(|t| t.iter().all(|&i| mesh.surf_of(i as usize) == Surf::Outer)).copied().collect();
+            let single = depth <= 0.0 && !one.is_empty() && !std::env::var("GEN_FE_PANEL").is_ok_and(|v| v == "old");
+            let mut p = sheet(pn, &mesh.v, if single { &one } else { &tris }, gauge, grade, 0.0);
             let mut left = whole - p.mass;
             if pn.starts_with("door_") {
                 let beam = door_beam(pn, mesh);
@@ -480,6 +547,11 @@ fn joins(parts: &[Part], body_count: usize, markers: &[engine_vehiclegen::export
         let host = match p.name.as_str() {
             n if n.starts_with("headlight_") || n == "grille" => id("bumper_front"),
             n if n.starts_with("taillight_") || n.starts_with("wiper_") => Some(1),
+            // The bonded panes (windscreen, rear window, quarter lights) are glued to the body
+            // all round and are the body's (§30.7): left joined to nothing, their 27 kg rode on
+            // the body's nodes while the model counted them outside it (M2 off by 1.7 points).
+            // `GEN_FE_GLASS=apart` writes them unjoined (to measure the rule).
+            "glass_windshield" | "glass_rear" | "glass_quarter_L" | "glass_quarter_R" if !std::env::var("GEN_FE_GLASS").is_ok_and(|v| v == "apart") => Some(1),
             _ => continue,
         };
         if let Some(a) = host {

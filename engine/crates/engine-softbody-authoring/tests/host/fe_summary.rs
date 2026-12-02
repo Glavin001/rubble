@@ -57,21 +57,24 @@ fn a_generated_sedan_is_a_valid_model_and_reduces_to_a_car() {
     assert!(groups.iter().any(|g| g.starts_with("lump_subframe")), "no subframe lump in {groups:?}");
     // a lamp is fastened to what holds it (the converted cars': the front cover, the body)
     let name = |id: i64| s.model.parts.iter().find(|p| p.id == id).map_or("", |p| p.name.as_str());
-    for (lamp, host) in [("headlight_L_lens", "bumper_front"), ("grille", "bumper_front"), ("taillight_L_lens", name(1))] {
+    for (lamp, host) in [("headlight_L_lens", "bumper_front"), ("grille", "bumper_front"), ("taillight_L_lens", name(1)), ("glass_windshield", name(1)), ("glass_rear", name(1))] {
         assert!(s.model.joins.iter().any(|j| j.kind == "tied_contact" && name(j.b) == lamp && name(j.a) == host), "{lamp} is not joined to {host}");
     }
     // a bumper cover: its four bolts and four clips where it wraps
     let cover = part("bumper_front").id;
     let held: usize = s.model.joins.iter().filter(|j| j.kind == "rigid_body" && j.b == cover).map(|j| j.count as usize).sum();
     assert_eq!(held, 8, "the front cover's fastenings");
-    // a front rail runs on under the toe board into the floor member and out to the sill
-    // (as one member: its own sheet reaches behind the floor member's front end and out past
-    // the sill's inner wall)
+    // a front rail runs on under the toe board into the floor member and out to the sill: its
+    // root (from the strut tower back, at a heavier gauge than its tip) reaches behind the
+    // floor member's front end and out past the sill's inner wall
     for side in ["l", "r"] {
-        let (rail, floor, sill) = (part(&format!("front_rail_{side}")), part(&format!("floor_longitudinal_{side}")), part(&format!("sill_{side}")));
-        let (rl, rh, fh, sl, sh) = (rail.box_lo_m.unwrap(), rail.box_hi_m.unwrap(), floor.box_hi_m.unwrap(), sill.box_lo_m.unwrap(), sill.box_hi_m.unwrap());
+        let (rail, root, floor, sill) = (part(&format!("front_rail_{side}")), part(&format!("rail_root_{side}")), part(&format!("floor_longitudinal_{side}")), part(&format!("sill_{side}")));
+        let (rl, rh, fh, sl, sh) = (root.box_lo_m.unwrap(), root.box_hi_m.unwrap(), floor.box_hi_m.unwrap(), sill.box_lo_m.unwrap(), sill.box_hi_m.unwrap());
         assert!(rl[2] < fh[2] - 0.1, "{side}: the rail ends at {} m, its floor member begins at {}", rl[2], fh[2]);
         let reach = rl[0].abs().max(rh[0].abs());
         assert!(reach > sl[0].abs().min(sh[0].abs()) - 0.06, "{side}: the rail's torque box reaches {reach} m across");
+        assert!((rail.box_lo_m.unwrap()[2] - rh[2]).abs() < 0.06, "{side}: the tip meets its root");
+        let ratio = root.thickness_m.unwrap() / rail.thickness_m.unwrap();
+        assert!((1.35..=1.5).contains(&ratio), "{side}: the root's gauge is {ratio} of the tip's");
     }
 }
