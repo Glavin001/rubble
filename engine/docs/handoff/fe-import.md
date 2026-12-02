@@ -213,6 +213,11 @@ What is not done, in the order it blocks the goal:
      1.0 % slower a row, 0.5 % slower in the mean (three runs of three commits: up to
      1.9 %): the flags' branches. The matrix's rows have surface contact off, so the
      surface pass's default path is covered by the CUDA test below (switches off), not by it.
+   - *Again after main's vehicle-architecture merge (#176)*, 2026-12-02: the merged head
+     1bde7f869 against main 061d29a9e, the same matrix on Modal's T4: 12 of 12 rows bit for
+     bit, verdict PASS. The head is 0.2 % faster to 2.3 % slower a row: the one-car rows
+     0.8 to 1.3 % slower (noise 0.1 to 0.7 %), the piles and car-to-car rows within 0.5 %,
+     the truss 2.3 % (0.024 ms). A small cost that is real on the one-car rows.
    - *The duplication ratchet was raised* (`tools/build-time/duplication-allowlist.txt`, each
      line with its reason; `--dup-check` and `--check` pass): 4 `_seg` modules by 85
      statements (the centred correction's guard is a third site of `shapeNormal`), 33 kernels
