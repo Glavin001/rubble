@@ -326,28 +326,7 @@ fn build_pipe(device: &wgpu::Device, name: &str, wgsl: String, bufs: &[wgpu::Buf
 
 fn build_pipe_inner(device: &wgpu::Device, name: &str, wgsl: String, bufs: &[wgpu::Buffer]) -> Pipe {
     let binds = bindings_of(&wgsl);
-    let mut entries = Vec::new();
-    for b in &binds {
-        let dynamic = b.index == 22;
-        entries.push(wgpu::BindGroupLayoutEntry {
-            binding: b.index,
-            visibility: wgpu::ShaderStages::COMPUTE,
-            ty: wgpu::BindingType::Buffer {
-                ty: if b.uniform {
-                    wgpu::BufferBindingType::Uniform
-                } else {
-                    wgpu::BufferBindingType::Storage { read_only: false }
-                },
-                has_dynamic_offset: dynamic,
-                min_binding_size: if dynamic {
-                    std::num::NonZeroU64::new(16)
-                } else {
-                    None
-                },
-            },
-            count: None,
-        });
-    }
+    let entries = warm::layout_entries(&binds);
     let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some(name),
         entries: &entries,
@@ -642,6 +621,10 @@ pub struct WgpuSim {
     /// Steps the counters in `last_counters` describe (pipelined steps leave
     /// them stale until `drain`; the asleep skip needs current counters).
     counted_steps: u32,
+    /// Some step's counters (or plan hints) have reached the host. Until then a pipelined
+    /// host (the browser) plans with [`StepCounters::default`]: steps after the first are
+    /// planned as the first is (see `step_modes`), not as if nothing were awake.
+    counters_seen: bool,
     /// Step-start counter values, copied into binding 7 inside the step's
     /// encoder after the previous counts were forwarded to the host uniform.
     counter_upload: wgpu::Buffer,
@@ -1230,7 +1213,7 @@ impl WgpuSim {
         });
         #[allow(unused_mut)]
         let mut sim = Self {
-            counted_steps: 0,
+            counted_steps: 0, counters_seen: false,
             counter_upload,
             compact_contacts,
             persistent_contacts,
@@ -2799,6 +2782,7 @@ impl WgpuSim {
     pub fn set_plan_hints(&mut self, contacts: u32, colors: u32) {
         self.last_counters.contact_count = contacts;
         self.last_counters.color_count = colors;
+        self.counters_seen = true;
     }
 
     /// Steps run so far (`HOST_S(17)`: a moved body's generation is the step it moved in).
@@ -2821,6 +2805,7 @@ impl WgpuSim {
     pub fn drained(&mut self, counters: StepCounters) -> Result<StepCounters, ExecError> {
         self.last_counters = counters;
         self.counted_steps = self.steps_done;
+        self.counters_seen = true;
         // Wheel queries walk this step's broadphase grid, so vehicle worlds
         // never reuse a whole step's manifolds.
         self.manifolds_valid =
@@ -3568,6 +3553,7 @@ impl WgpuSim {
         self.last_timings.total_gpu = wall.elapsed().as_secs_f64() * 1000.0;
         self.last_counters = counters;
         self.counted_steps = self.steps_done;
+        self.counters_seen = true;
         self.manifolds_valid =
             counters.overflow_flags == 0 && self.vehicle_count() == 0 && self.characters.is_empty();
         if counters.overflow_flags != 0 {
@@ -3635,6 +3621,11 @@ impl WgpuSim {
 
     /// This step's resolved modes for the shared step graph.
     fn step_modes(&self) -> rigid_plan::StepModes {
+        // Before any counters arrived (a browser's second step: the first's readback is
+        // still out) `last_counters` are zeros, not a measurement: the solve loop (meant for
+        // few awake bodies) and the colour headrooms would plan from "nothing awake, no
+        // colours" (the ring's 110k bodies in one workgroup: 550 ms). Plan as step 0 does.
+        let known = self.steps_done == 0 || self.counters_seen;
         rigid_plan::StepModes {
             sleep_archive_blocks: self.sleep_archive_blocks,
             compact_contacts: self.compact_contacts,
@@ -3649,8 +3640,8 @@ impl WgpuSim {
             local_repair: self.local_repair,
             grid_split: self.grid_split,
             sparse_start: self.sparse_start,
-            color_headroom: self.color_headroom,
-            color_round_headroom: self.color_round_headroom,
+            color_headroom: self.color_headroom.filter(|_| known),
+            color_round_headroom: self.color_round_headroom.filter(|_| known),
             pose_output: self.pose_output,
             contact_events: self.contact_events,
             motion_locks: self.motion_locks,
@@ -3661,7 +3652,7 @@ impl WgpuSim {
             ccd_by_collider: self.ccd_by_collider && !self.has_colliderless_dynamic(),
             awake_body_passes: self.awake_body_passes,
             primal_tail: self.primal_tail,
-            solve_loop: self.solve_loop && self.solve_loop_built(),
+            solve_loop: self.solve_loop && self.solve_loop_built() && known,
             // Host commands that may move statics, sleepers, kinematics or colliders
             // (apply_commands, this step): every bound, and the table rebuilt.
             rest_rebuild: self.rest_stale || self.commands_move_poses,
@@ -4931,6 +4922,8 @@ impl VehicleBackend for WgpuSim {
 
 #[path = "gpu_host_state.rs"]
 mod host_state;
+#[path = "gpu_warm.rs"]
+mod warm;
 #[path = "gpu_terrain.rs"]
 mod terrain;
 pub use terrain::TerrainStepReport;

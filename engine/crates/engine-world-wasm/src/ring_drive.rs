@@ -138,15 +138,24 @@ impl WebWorld {
             Some(t) => Some(crate::defs::gpu_timing(t)?),
             None => None,
         };
+        // `warmup` (default true): every kernel the scene can reach compiled before the
+        // first step (`first-load-peaks.md`; vehicle_lab.rs). The same results either way.
+        let warmup = spec.get("warmup").and_then(|x| x.as_bool()).unwrap_or(true);
+        let hear = crate::hear_fn(progress);
         let (info, device, queue) = crate::web_device().await?;
         if count > 0 {
             // The vehicles' kernels compiled without blocking first (as `createVehicleTown`).
             let fleet: Vec<ExplicitBeams> = (0..count)
                 .map(|k| templates[k % templates.len()].clone())
                 .collect();
-            let specs =
+            let mut specs =
                 engine_webgpu::ExplicitBeamsGpu::compute_specs_for(&fleet, Some(coupling.capacity), coupling.bit_exact);
-            crate::warm_pipelines(&device, &specs, crate::hear_fn(progress)).await.map_err(err)?;
+            if warmup {
+                // (The World's vehicles run without self-collision split here: nothing sets
+                // it, and its default is off without `RUBBLE_SELF_SPLIT=1`.)
+                engine_webgpu::ExplicitBeamsGpu::ahead_reachable(&mut specs, false);
+            }
+            crate::warm_pipelines(&device, &specs, hear.clone()).await.map_err(err)?;
         }
         let s = res(brick_ring_drive(
             GpuContext::Shared {
@@ -169,8 +178,19 @@ impl WebWorld {
             &cars,
             &coupling,
         ))?;
+        if warmup {
+            crate::warm::warm_world(&s.world, engine_webgpu::KernelGroups::NONE, &hear).await.map_err(err)?;
+        }
         crate::creation_check(&s.world).await?;
-        Ok(WebWorld::of(s.world))
+        let mut world = s.world;
+        // `wideList` (default true, the engine's default): false runs the cars' wide passes
+        // without the kept self-collision pair list (the comparison's other side).
+        if spec.get("wideList").and_then(|x| x.as_bool()) == Some(false) {
+            if let Some(x) = world.explicit_vehicles_mut() {
+                x.set_wide_list(false);
+            }
+        }
+        Ok(WebWorld::of(world))
     }
 
     /// Whether explicit vehicle `vehicle` drives on raycast wheels.

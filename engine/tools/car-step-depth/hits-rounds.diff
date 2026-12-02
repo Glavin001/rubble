@@ -1,0 +1,59 @@
+diff --git a/engine/slang/kernels/explicit_beams_hit_roles.slang b/engine/slang/kernels/explicit_beams_hit_roles.slang
+index d91555bd3..59e7fad0d 100644
+--- a/engine/slang/kernels/explicit_beams_hit_roles.slang
++++ b/engine/slang/kernels/explicit_beams_hit_roles.slang
+@@ -251,6 +251,22 @@ void selfApply(uint v, bool on, uint sub, uint lanes, uint lane, float3 origin,
+         if (go == 0u) break;
+     }
+     if (go != 0u) sync();
++    // MEASURE (car-step-depth §10, 2^23): calls, rounds run, hits, longest chain.
++    if ((gP.beamOrderPad0 & 0x800000u) != 0u && on && sub == 0u && gP.pairBuild != 0u)
++    {
++        uint count = uint(gAcc[hitAcc(v)].load());
++        uint top = 0u;
++        for (uint i = 0u; i < min(count, HIT_CAP); i++) top = max(top, gNext[hitList(v) + i * HIT_WORDS + 6u]);
++        uint ran = 0u;
++        for (uint it = 1u; it <= SELF_ROUNDS; it++) ran = gsUniformOpen >= it ? it + 1u : ran;
++        uint at = gP.pairBuild + gP.totalNodes + 2u * gP.vehicles + 2u * v;
++        uint4 a = asuint(gBeams[at]);
++        a.x += 1u;
++        a.y += max(ran, 1u);
++        a.z += count;
++        a.w = max(a.w, top);
++        gBeams[at] = asfloat(a);
++    }
+     if (on && sub == 0u && uint(gAcc[hitAcc(v)].load()) > HIT_CAP)
+         selfSerial(v, origin, r, beamOff, groupOff, groupCount, parity);
+     // §37's residual pass (a listed vehicle's; selfSerial ran its own): the forces,
+diff --git a/engine/slang/kernels/explicit_beams_self_hits.slang b/engine/slang/kernels/explicit_beams_self_hits.slang
+index 2467c3ffa..cc4e77ed3 100644
+--- a/engine/slang/kernels/explicit_beams_self_hits.slang
++++ b/engine/slang/kernels/explicit_beams_self_hits.slang
+@@ -172,6 +172,27 @@ uint selfRound(uint v, uint sub, uint lanes, uint round, float3 origin, float r,
+         }
+         int3 sum = int3(0, 0, 0);
+         bool ready = true;
++        // MEASURE (car-step-depth §10): 2^20 the scan twice (the first's result dropped).
++        if ((gP.beamOrderPad0 & 0x100000u) != 0u)
++        {
++            for (uint j = 0u, jStop = EB_END(47, j, count, 1u); j < jStop; j++)
++            {
++                uint bj = base + j * HIT_WORDS;
++                uint kj = gNext[bj];
++                if (kj >= key) continue;
++                uint role = hitRoles(bj, kj, h, nodeOff);
++                if (role == 0u) continue;
++                uint rj = gNext[bj + 6u];
++                if (rj == 0u || (round != 0u && rj == round))
++                {
++                    ready = false;
++                    break;
++                }
++                sum += hitShareFixed(bj, role);
++            }
++            sum = int3(0, 0, 0);
++            ready = true;
++        }
+         for (uint j = 0u, jStop = EB_END(47, j, count, 1u); j < jStop; j++)
+         {
+             uint bj = base + j * HIT_WORDS;

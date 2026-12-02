@@ -3102,22 +3102,8 @@ impl Lab {
             }
             return Ok(json!({ "wide": got }));
         }
-        // { perfFlags: n }: the kernels' lossless schedule switches
-        // (ExplicitBeamsGpu::set_perf_flags, explicit_plan::PERF_*: the same results bit
-        // for bit either way), from the next step.
-        if let Some(n) = cmd.get("perfFlags").and_then(Value::as_u64) {
-            if let Some(x) = world.explicit_vehicles_mut() {
-                x.set_perf_flags(n as u32);
-            }
-            return Ok(json!({ "perfFlags": n }));
-        }
-        // { perfFlags2: n }: the callers' second word of them (ExplicitBeamsGpu::set_perf_flags2,
-        // explicit_plan::PERF2_*), from the next step.
-        if let Some(n) = cmd.get("perfFlags2").and_then(Value::as_u64) {
-            if let Some(x) = world.explicit_vehicles_mut() {
-                x.set_perf_flags2(n as u32);
-            }
-            return Ok(json!({ "perfFlags2": n }));
+        if let Some(v) = options::perf_flags_cmd(world, cmd) {
+            return Ok(v);
         }
         // { pieceWindows: bool }: the coupling's window per piece (LabOptions::piece_windows).
         if let Some(on) = cmd.get("pieceWindows").and_then(Value::as_bool) {

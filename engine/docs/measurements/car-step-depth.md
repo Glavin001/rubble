@@ -403,12 +403,10 @@ is moot: on today's car the switch is inert. Not flipped; by the owner's rule a 
 removal (the coordinator's call: the code still serves authored two-body dissipative cars).
 The hit slot map does not follow (it lives inside the same local path).
 
-What the 58.7 µs is instead (from the code): the generated sedan's self hits follow RoR's
-order (the one-body rule), so `selfApply` resolves them in rounds (`selfRound`, up to 32, a
-barrier each): a hit is computed once every earlier hit (smaller key) on any of its nodes is
-done, and each lane scans every hit of the step to find them (O(hits²) work a round). That is
-a dependency-depth structure inside the hits; its depth is the longest chain of hits sharing
-nodes. Next measurement (not run): rounds a step and the chain length in `pile8`.
+(Corrected by §10's measurement: the generated sedan's self hits are two-body, not
+dissipative. `selfResidual` fails on the dissipative flag alone, and the hits take
+`selfRound`'s two-body branch: one round, no scan. An earlier version of this paragraph read
+them as RoR's order in rounds; that was wrong.)
 
 ### 9.2 List tracking with banked maxima (item 2): bit for bit, no gain; removed
 
@@ -448,5 +446,41 @@ throttle state: not built.
 All three are neutral on CUDA (1 and 2 measured, 4 bounded at ≤ 3 µs), so `pile8` and
 `pile32` stay at today's 21.7 / 103.0 ms a frame (T4), and a pile's ≈ 120 µs a substep of
 self-collision (Mac) is unchanged by part: in-step phase ≈ 15–20 (of which the tracking's
-loads ≈ 12 on the T4), walk ≈ 19, pairs ≈ 25.5, hits ≈ 58.7. The largest part, the hits, is
-RoR order's rounds (§9.1); the next lever after it is fewer builds (the per-pair trigger).
+loads ≈ 12 on the T4), walk ≈ 19, pairs ≈ 25.5, hits ≈ 58.7 (what the hits are: §10).
+
+## 10. The hits' rounds measured: one round, chain length 1, no scan (2026-12-01)
+
+The question: is the members' hits dispatch (58.7 µs a substep on the Mac's `pile8`) a
+dependency-depth problem, `selfApply`'s rounds (a barrier each) with every lane scanning every
+hit, like the car-against-car levels before `claude/levels-one-pass` (1a34845f9)?
+**No.** Measured on CUDA (T4, ten frames of 34 substeps from each row's state; the patch is
+`tools/car-step-depth/hits-rounds.diff`, read by `explicit_replay`'s census mode with
+`RUBBLE_REPLAY_A2=8388608`; not in the build):
+
+| row | hits a car-substep (mean) | rounds run a call (mean / max) | longest chain (highest round of any hit) |
+|---|---|---|---|
+| pile8 | 32.1 | 1.0 / 1 | 1 |
+| pile32 | 18.4 | 1.0 / 1 | 1 |
+| headon | 12.8 | 1.0 / 1 | 1 |
+| clash8 | 12.1 | 1.0 / 1 | 1 |
+| mountain20_t7 | 26.4 | 1.0 / 1 | 1 |
+
+Every call to `selfApply` that had hits ran exactly one round, and every hit was computed in
+round 1. The reason (from the code): the generated sedan is **two-body** (`selfTwoBody`), so
+`selfRound` takes its two-body branch, which reads no other hit's force and never scans
+(spec §36, "no hit reads another's force"); RoR's order with its per-node chains applies only
+to one-body cars. Consistent with it, the time-only bound of the scan (the scan run twice,
+2^20; bit for bit) changes nothing: member kernel `pile8` 12.706 → 12.643, `pile32` 22.81 →
+22.93, `headon` 8.81 → 8.82, `clash8` 10.88 → 10.87, `mountain20_t7` 16.17 → 16.01 ms a frame
+(noise: the scan does not run).
+
+So (a) one barrier round per level actually needed is what runs today (one level), with no
+scan to remove; (b) chains are all of length 1. The one-pass levels design of 1a34845f9 has
+nothing to remove here. What the 58.7 µs a substep is, by the code's phases on this path:
+`hitFbFill` (each hit's beam-force sums, a node a lane, before its barrier), one round of
+`selfTwoBodyForce` per hit (the force from each node's beam sum and the pair's relative
+acceleration), the role adds (`PERF_HIT_ROLES`: a (hit, role) a lane), and the dispatch with
+its prologue (the list state's load, the walk's end). Its next measurement is a time-only
+split of those three phases (do each twice, bit for bit) against the floor's ≈ 22 µs for a
+pile's hits (§8.46); not run here. Not built: the bound of the brief's step 2 is 0.
+

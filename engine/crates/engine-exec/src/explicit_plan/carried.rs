@@ -99,16 +99,6 @@ pub const HOIST_PAD_SETTINGS: u32 = 7 << 23;
 /// What [`FramePlanner::set_ablation2`] keeps: every switch and setting in the word.
 pub const PAD_KEPT: u32 = CARRIED_WORD | CARRIED2_WORD | HOIST_PAD_SETTINGS;
 
-/// The callers' second word a host starts with: none on by default; `RUBBLE_PERF_FLAGS2=<mask>`, and
-/// `RUBBLE_FLEET_HOIST=1`, `RUBBLE_FLEET_KEEP_PILE=1` add to it.
-pub fn perf_flags2_default() -> u32 {
-    let on = |k: &str| std::env::var(k).as_deref() == Ok("1");
-    let env = std::env::var("RUBBLE_PERF_FLAGS2").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
-    (env & PERF2_ALL)
-        | (if on("RUBBLE_FLEET_KEEP_PILE") { PERF2_FLEET_KEEP_PILE } else { 0 })
-        | (if on("RUBBLE_FLEET_HOIST") { PERF2_FLEET_HOIST } else { 0 })
-}
-
 /// [`HOIST_PAD_SETTINGS`] from the environment: `RUBBLE_FLEET_HOIST_MARGIN` = 5, 10 or 15 (default) (cm),
 /// `RUBBLE_FLEET_HOIST_CHECK=1`.
 pub(super) fn hoist_settings_env() -> u32 {
@@ -124,29 +114,13 @@ pub(super) fn hoist_settings_env() -> u32 {
 /// The word after the beam order an upload starts with: the callers' flags' carried bits, the second
 /// word's (none with edge contact, which runs none of the fleet family), the hoist's settings.
 pub(super) fn pad_start(flags: u32, edge: bool) -> u32 {
-    let flags2 = if edge { 0 } else { perf_flags2_default() };
+    let flags2 = if edge { 0 } else { super::perf_bits::perf_flags2_default() };
     carried_in(flags) | carried2_in(flags2) | hoist_settings_env()
 }
 
-// Every caller's perf bit once, and every use of the word after the beam order once (the module's table):
-// a merge that brings a second user of a bit fails to compile here.
+// Every use of the word after the beam order once (the module's table): a merge that brings a second
+// user of a bit fails to compile here. (The callers' perf word's own check is perf_bits.rs's.)
 const _: () = {
-    use super::*;
-    let perf = [
-        PERF_HIT_FB, PERF_DRIVE_AHEAD, PERF_LEVELS_ONCE, PERF_KEEP_TRACK_REST, PERF_WIDE_LIST, PERF_WIDE_FUSED,
-        PERF_VV_STREAM, PERF_VV_BIG_GRID, PERF_MEMBER_LIST, PERF_VV_BEAM_SUM, PERF_HIT_ROLES, PERF_WIDE_GEO,
-        PERF_FLEET_STATE, PERF_FLEET_FRONT, PERF_FLEET_ANY, PERF_FLEET_KEEP, PERF_FLEET_POST, PERF_AHEAD_APART,
-        PERF_TYRE_AHEAD, PERF_FLEET_LEVELS, PERF_HITS_LOCAL, PERF_TYRE_EARLY, PERF_WHEELS_APART, PERF_FLEET_HITLAT,
-        PERF_FLEET_FUSE, PERF_SELF_HITS_LOCAL, PERF_SPLIT_WHEELS_AHEAD, PERF_HIT_SLOT_MAP, super::edge::PERF_LEVELS_ONCE_OFFSETS,
-        PERF_FLEET_WALK_BOX, PERF_OFFSETS_BY_TRI,
-    ];
-    let mut seen = 0u32;
-    let mut i = 0;
-    while i < perf.len() {
-        assert!(perf[i].count_ones() == 1 && seen & perf[i] == 0, "two PERF_ flags share a bit");
-        seen |= perf[i];
-        i += 1;
-    }
     // The word after the beam order: the ablation mask, the hoist's settings, each carried flag, the
     // tests' small-groups bit (bit 31), and bits 28 and 29, which other branches hold.
     let pad = [
@@ -166,6 +140,7 @@ const _: () = {
         used |= pad[j];
         j += 1;
     }
+    assert!(PERF2_FLEET_HOIST & PERF2_FLEET_KEEP_PILE == 0 && PERF2_ALL.count_ones() == 2);
     assert!(carried2_out(CARRIED2_WORD) == PERF2_ALL && carried_out(CARRIED_WORD) == CARRIED_FLAGS);
 };
 

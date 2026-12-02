@@ -34,12 +34,9 @@ fn sedan(text: &str, at: Vec3, vel: Vec3) -> ExplicitBeams {
         turbulence: false,
         ..Default::default()
     };
-    let mut s = ExplicitBeams::from_truck_config(text, None, at, vel, settings).expect("spawn");
-    let low = s.nodes.iter().map(|n| n.pos.y).fold(f32::MAX, f32::min);
-    for n in &mut s.nodes {
-        n.pos.y += 0.02 - low;
-    }
-    s.roll_tyres(vel);
+    // Raycast wheels (the generated cars' wheels: no tyre nodes, the drive state's rays), so
+    // the offsets run beside the wheels' own phases as they do on the pages.
+    let (mut s, _) = ExplicitBeams::from_truck_raycast(text, None, at, 0.0, vel, settings).expect("spawn");
     if s.contact_offset.is_empty() {
         s.contact_offset = vec![0.04; s.nodes.len()];
     }

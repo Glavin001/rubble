@@ -53,6 +53,9 @@
         <label class="muted" for="carSel">Car</label><select id="carSel"></select>
         <button id="again">Again</button>
       </div>
+      <div class="row">
+        <label title="Compile every GPU kernel the scene can reach before its first step (on, the default; the loading card shows progress). Off: the faster paths' kernels compile while it runs and the World's own kernels in the step that first needs them, which stalls those steps (first-load-peaks.md). The same physics either way. Reloads the page (URL: warmup=0)."><input type="checkbox" id="warmup" checked /> compile every kernel before starting</label>
+      </div>
     </div>
     <div id="stats"></div>
     <div id="about" class="muted"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> drive · <kbd>Space</kbd> handbrake · <kbd>C</kbd> camera · <kbd>T</kbd> slow motion · <kbd>I</kbd> inspect the car (bricks ghosted; <kbd>I</kbd>/<kbd>Esc</kbd> back) · <kbd>R</kbd> again. A 2 kHz node–beam car (BeamNG-style deformation) on raycast wheels and 110,440 rigid bricks act on each other both ways in one World.</div>
@@ -105,6 +108,9 @@
     const carSel = document.getElementById('carSel');
     for (const [k, v] of [['etk', 'ETK K-series'], ['sedan', 'Soft-body sedan']]) carSel.add(new Option(v, k, k === kind, k === kind));
     carSel.onchange = () => go('car', carSel.value);
+    const warmupEl = document.getElementById('warmup');
+    warmupEl.checked = qs.get('warmup') !== '0';
+    warmupEl.onchange = () => go('warmup', warmupEl.checked ? '1' : '0');
     document.getElementById('again').onclick = () => location.reload();
     statusEl.textContent = 'loading…';
     const loading = createLoading({ title: 'Loading Rubble' });
@@ -139,6 +145,9 @@
       runUp: Number(qs.get('runUp') || 100),
       speed: Number(qs.get('speed') || 0),
       sleep: qs.get('sleep') !== '0',
+      warmup: qs.get('warmup') !== '0',
+      // ?wideList=0: the cars' wide passes without the kept self-collision pair list.
+      wideList: qs.get('wideList') !== '0',
       // ?drag=0: the explicit solver's air drag and turbulence off (the authored sedan's
       // drag holds it near 41 km/h on full throttle; the ETK reaches 111 km/h with it).
       drag: qs.get('drag') !== '0',
