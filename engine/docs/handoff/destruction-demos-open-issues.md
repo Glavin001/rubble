@@ -175,6 +175,14 @@ rebuilding the stress and world parts (`RUBBLE_WEB_PARTS="stress world" bash eng
   block's 2,920 bonds in 2.85 s at 60 Hz.
 - **Chrome check:** `fracture/?scene=ft_airliner_apartment_bay&bonds=blast&hz=240`, then
   **Launch vehicles**. 556 steps on: 2,686 bonds broken, 1,166 bodies.
+- **Drawn frozen until 2026-12-02 (fixed):** the page drew World's stress modes at their
+  start poses. `lab-world.mjs` turned pose readback off for every lab run (main's
+  `2ae857748`, opt-in pose readbacks), but the stress models draw from `labPoses`, the
+  host's poses: the jet, the balls and every broken piece moved on the GPU and stood still on
+  screen (the bonds still broke, so a count of broken bonds missed it). Readback is now on
+  when the lab draws from poses (`lab.drawsPoses`) and still off for the bond models. In
+  Chrome, 240 Hz, the drawn tail covers 35 m in the first 0.5 s (70 m/s), enters the block
+  at about 0.63 s and the block is down to rubble by 2.3 s under blast_gpu.
 - **Still the separate engine's:** charges (**Detonate**) and the recorded takes.
 - **D1-D3 apply here too:** one strike per struck body, contact loads after the step, and
   the hand-placed spheres.

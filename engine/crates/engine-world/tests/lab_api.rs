@@ -393,7 +393,8 @@ fn ball_into_house_trace() {
 /// A pack's launches run on World's stress models too (the lab's **Launch vehicles** under
 /// every stress Bonds entry, not only the separate engine's): the airliner leaves its hover
 /// at its launch speed and, under the threshold and blast_gpu models, breaks the apartment
-/// block. `LAUNCH_STEPS` sets how long it runs after the launch (default 150, 2.5 s).
+/// block. `LAUNCH_STEPS` sets how long it runs after the launch (default 150, 2.5 s),
+/// `LAUNCH_HZ` the physics rate (default the lab's 60; 240 passes too).
 #[test]
 fn the_airliner_launches_under_world_stress_models() {
     let key = "ft_airliner_apartment_bay";
@@ -409,6 +410,7 @@ fn the_airliner_launches_under_world_stress_models() {
             arrangement: LabArrangement::One,
             settings: LabSettings {
                 bonds: LabBonds::Model(model),
+                physics_hz: std::env::var("LAUNCH_HZ").ok().and_then(|s| s.parse().ok()).unwrap_or(LabSettings::default().physics_hz),
                 ..LabSettings::default()
             },
         };
