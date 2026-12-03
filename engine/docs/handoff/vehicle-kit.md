@@ -1552,3 +1552,34 @@ part, `roofcmp.py` the roof's beams):
   meshes to 1-8 mm (the 80 km/h pole's struck door to 31 of 670 mm). So the twin's standing is
   54 of 67, not 44, and a change of three rows is now above the floor. Every change is judged on
   `FLOOR_FIT=1 floors.sh ... 0 2 4 6` and `ref_range.py` over the four meshes.
+- The pole's door, traced on the fitted mesh (2026-12-03). Extra local gauges round the struck
+  door's opening in the 32 km/h pole: the belt line from hinge pillar to B-pillar shortens 142
+  mm, the sill under it 72, both diagonals 104 and 76, the pillars keep their length; the
+  converted mid-size car's 55, 39, 59 and 38. So the whole side bows in and its chords shorten;
+  the opening does not rack. A static solve of the fitted springs (far side held, 10 kN at the
+  pole) shows the twin stiffer inward than that car (12.9 against 25.5 mm), so it is not soft
+  springs. The door's strength along the car at the pole's plane was 2-4 times the converted
+  cars' (639 kN against 143-330): its inner panel took the references' thickest sheet (a 5.5 mm
+  hinge plate) over its whole area. `frame_fit.py FRAME_GAUGE_AREA=1` (off) gives a panel its
+  gauge in the references' area-weighted range and lets the rest of the part's mass ride on it:
+  the door inner 5.5 -> 1.54 mm, the score unchanged at 54 of 67 (four meshes), and the pole's
+  door opening 161 -> 201 mm. The door props the opening; it does not pull it shut. Not adopted
+  on its own.
+- Parts over the references' mass (2026-12-03). The gauges at the most of the references'
+  thinnest-to-thickest sheet put several parts far over the references' mass a car: the front
+  rails 47 kg (references 10-23), upper rails 16 (3-6), front wheel houses 12 (1.3-4.7),
+  headers 4-5 each (0.6-1.8), the door inners 47 (23-35). `frame_fit.py FRAME_MASS_CAP=1` (off)
+  takes any part over the references' most down to it: a thinner gauge to their thinnest by
+  area, then a member's own rings shrink about its path (at most to half). Drawn panels whose
+  surfaces include their inner faces (fender, hood outer, wheel house) stop at the thinnest gauge
+  still over. The fit's steel 472 -> 378 kg.
+  On four fitted meshes it scores 44 of 67 (was 54): the lighter front crushes longer at lower
+  deceleration (the 64 offset's 30 g against the references' 32-62), so less reaches the cabin
+  and its door, roof and seam rows fall further below. Not adopted. The second twin's front
+  matches its own reference's crush strength along the car at q = 1, with more steel than the
+  converted cars carry, so the part table's mass bar and the twin's reference disagree there;
+  the part table is from the converted cars only.
+- The roof gauge on the references (2026-12-03): the node-beam reference's floor-to-roof gauge
+  shortens 40-51 mm in the frontals, the converted cars' 1-203; the twin's 1-2 in every crash.
+  The roof's carriers at the middle of the references' gauge dropped it 131 mm in the 56 wall
+  (past every reference), at the most 1 mm: their place in the range is swept next.
