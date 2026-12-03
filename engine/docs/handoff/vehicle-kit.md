@@ -697,6 +697,29 @@ part, `roofcmp.py` the roof's beams):
   flaps where the measured car's sags in one piece. Next: the cover's clips and bolts
   against the measured car's (connection census for the cover).
 
+### The pole folds the twin's floor; the front cover hangs on the beam (2026-12-03, night)
+
+- Node paths at the pole's deepest moment (100 ms; `crash_outlines --positions`,
+  `outl/roofpos.py`, relative to the sills' mean height): the measured car's floor centre at
+  the pole moves across with its sills and roof (453 mm against the roof's 420) and stays
+  level (+70). The twin's lags (273 mm, far sill 362, roof 442) and drops 143 mm while the
+  roof centre rises 155: its cabin floor folds between the struck sill and the tunnel instead
+  of carrying the cabin across. That is the pole's roof row. The floor's strength across
+  x = 0 is not it (`across_stations`); nor the floor nodes' masses: riding mass in 0.25 m
+  cells (`fit_lumps.py`, `RIDE_CELL=0.25`, 558 rides instead of 108) moves the floor nodes
+  little (median 2.9 kg against 2.5; measured car 4.2) and the pole gets worse (roof
+  341-359 mm). Not adopted. Next: the floor's own bending across the car (vertical, a fold
+  line along the car) at the pole: beams crossing planes x = const between sill and tunnel,
+  Σ k d² about their height, both cars.
+- The front cover's census: the measured car holds it at the top centre, at the headlights
+  and with three welds to each fender, never to the bumper beam (a foam block sits between
+  them), and two small plastic brackets (15 welds, joined only to the cover) stiffen its
+  lower corners. The kit fastens the twin's cover to the beam at eight points where the two
+  touch, and has no brackets: as the beam crushes it drags the cover, which then hangs in
+  two flaps. Next: fasten a cover where the measured car does (the fit carrying each skin
+  part's measured join partners, as `closure_places` does for closures), and the corner
+  brackets as part of the cover.
+
 ## TODO, in order
 
 1. Decide with the owner where fitted values live (see the open question).

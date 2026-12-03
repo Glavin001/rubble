@@ -43,7 +43,7 @@ RIDES = {"other_seats", "other_interior", "other_trim", "other_unnamed", "other_
 GEAR = {"other_wheels_brakes", "other_suspension"}
 MOUNTS = 8  # at most this many bolt places a block, as the reduction keeps
 BOLT_R = 0.15  # m: join points this close are one bolt place (the reduction's lump cluster radius)
-RIDE_CELL = 0.5  # m: riding mass is written per cell of this size, where the summary's nodes carry it
+RIDE_CELL = float(os.environ.get("RIDE_CELL", "0.5"))  # m: riding mass is written per cell of this size, where the summary's nodes carry it (RIDE_CELL=... to try another)
 
 
 def whole(p):
