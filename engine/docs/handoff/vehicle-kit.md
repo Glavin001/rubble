@@ -1414,3 +1414,10 @@ part, `roofcmp.py` the roof's beams):
   Outside still: the pole's door opening (108 mm at 32 km/h against 21-55; 492 at 80 against
   42-338), pitch just under in the 64 offset (1.6 against 2.5-10.2), roof drop small in the
   frontals, and the wheel in the offset block (solver).
+- With the front at the most gauge the 56 wall holds a median 415 kN (crush 553 mm), inside the
+  converted cars'. The pole: at the deepest the twin's struck side travels in less than the
+  converted mid-size car's at every height (belt 282 against 359 mm), yet its door opening
+  shrinks 108 mm where that car's stays inside 21-55. So the miss is the door ring's local flex
+  between the hinge pillar's top and the B-pillar at the belt (the gauge's two ends), not the
+  side's intrusion. In the pictures the twin's nose also swings further round the pole by rest.
+  Next: the gauge ends' own motion (which member bends between them), before any change.
