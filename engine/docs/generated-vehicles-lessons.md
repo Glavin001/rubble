@@ -2474,6 +2474,11 @@ it read 21 to 149 mm); every reduced car has some floor-to-roof beams near the c
 (four to seven). So the row measures the reduction's tie as much as the roof: the default
 sedan sits with the tied reference in nine roof rows and 9 mm short of it at offset 80.
 No generator rule follows; the tie is the reduction's, for every car.
+The tie is not a fault of the reduction either: it is the rulebook's long cabin brace (B6,
+the structure study's §3.5: each flat node gets a fourth corner along its weak axis, up to
+six long braces across the cabin, as BeamNG's cars have), made by `connect::shell_rule`
+on every reduced car. Taking it out would change every reference and a rule adopted from
+the study, to move one row by 9 mm; not done.
 
 Still outside or open: the hood's surface (-17 %, 2 points past), its middle's rise (15 mm
 past, inside as a share of its length), its dome across the car (79 mm against 124 to 146);
