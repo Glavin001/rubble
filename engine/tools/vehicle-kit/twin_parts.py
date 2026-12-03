@@ -80,6 +80,16 @@ def main():
             for label, x, y, ok in rs:
                 lines.append(f"| {p} | {label} | {x} | {y} | {'pass' if ok else 'FAIL'} |")
         lines.append("")
+    lines += ["## Sums (models draw part boundaries differently: a sum compares more fairly than its members; bar 15 %)", "",
+              "| sum | twin kg | reference kg | |", "|---|---:|---:|---|"]
+    for name, members in C.SUMS.items():
+        sa, sb = (sum(c["parts"].get(p, {}).get("mass_kg", 0) for p in members) for c in (twin, ref))
+        if "--group" in opt or max(sa, sb) == 0:
+            continue
+        ok = abs(sa - sb) <= 0.15 * sb
+        passed, total = passed + ok, total + 1
+        lines.append(f"| {name} | {sa:.1f} | {sb:.1f} | {'pass' if ok else 'FAIL'} |")
+    lines.append("")
     lines += [f"body steel sheet in all: {ta:.0f} kg against {tb:.0f} ({100 * (ta - tb) / tb:+.0f} %)", "",
               "parts with the most rows failing: " + ", ".join(f"{p} ({b})" for b, p in sorted(worst, reverse=True)[:12] if b), "",
               f"**{passed} of {total} rows pass**"]
