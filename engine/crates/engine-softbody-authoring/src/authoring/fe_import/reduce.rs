@@ -437,6 +437,13 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
         seeds[st.to].push(DVec3::from_array(st.to_at));
         tags[st.to].push(site_tag(&cls, st));
     }
+    // a kit vehicle's hard points: seeds of the group that hosts the part each is on
+    for h in &s.model.hard_points {
+        if let Some(classify::Host::Group(g)) = s.part_index.get(&h.part).map(|&i| cls.host[i]) {
+            seeds[g].push(DVec3::from_array(h.pos_m));
+            tags[g].push(format!("hard point {}", h.name));
+        }
+    }
     let carrier = cls.groups.iter().position(|g| g.kind == Kind::Frame).unwrap_or(0);
     // each hub's links land on the carrier at its FE joins (strut tops, arm bushings, leaf
     // spring hangers and shackles): seeds there on a sheet carrier; a wheel with no such join

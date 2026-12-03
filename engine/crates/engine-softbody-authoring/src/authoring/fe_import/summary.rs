@@ -34,6 +34,19 @@ pub struct Model {
     pub joins: Vec<Join>,
     #[serde(default)]
     pub notes: Vec<String>,
+    /// Points that must keep a node of their own (a kit vehicle's hinges, latches, mounts and
+    /// member joints, `engine_vehiclegen::kit::HardPoint`): seeds of the placement, so steel
+    /// added elsewhere does not move them. A converted model has none.
+    #[serde(default)]
+    pub hard_points: Vec<HardPoint>,
+}
+
+/// One hard point: its name, the id of the part it is on, its place (m).
+#[derive(Clone, Debug, Deserialize)]
+pub struct HardPoint {
+    pub name: String,
+    pub part: i64,
+    pub pos_m: [f64; 3],
 }
 
 #[derive(Clone, Debug, Deserialize)]
