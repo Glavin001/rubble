@@ -1109,3 +1109,17 @@ part, `roofcmp.py` the roof's beams):
   there is wider than its sheets, not open). On `twin_ol`, one mesh: 59 of 105 rows, 35 of 54,
   the 32 pole's roof row 429 mm (168; measured 29), stations unchanged ahead of -0.52. Not
   adopted: the open pillar ends weaken the cabin. Five tries on the front's strength now.
+- The front rail's fitted outline keeps a full 360-420 mm perimeter to its rear end (z -0.22),
+  where the measured rail is one flange: that station is cut square to the path, which turns
+  about 22° inward at its end, so its cut sweeps over sheets further forward (an end effect of
+  the path's direction, not open sides).
+- Pictures of the working twin (`twin_ol`, 45abf2bd9824) beside the shipped sedan and the
+  measured car (`sheets.sh`, 56 and 80 wall, 64 offset, 56 pole; local, sent in chat): the
+  twin's drawn panels tear at their seams and flap in every crash (roof sheets lift, the
+  fender and front skin shred, the door seams gape) where the measured car's panels stay whole
+  and bend; the pole throws roof pieces up; wheels are bare discs; the 64 offset's
+  three-quarter view sits behind the wall. The visual conversion reports the drawn surface
+  0.136 m from the skin at p99 (max 0.24; band 0.127), so part of the tearing is the drawing
+  following the wrong nodes. Next, before any more strength work: what the torn drawn pieces
+  are bound to (the bind of each drawn panel to the twin's nodes), since the pictures, not the
+  rows, are how the twin is judged.
