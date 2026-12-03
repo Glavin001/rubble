@@ -1391,3 +1391,14 @@ part, `roofcmp.py` the roof's beams):
   at the most gauge: 23.7 kg, the pole's door opening 121 -> 105 mm (reference 26), 28 of 51
   rows, parked 2.8 mm. The belt-height give is not the door inner's alone: next, how the door
   beam's ends bear on the hinge pillar and B-pillar (seals and contact only today).
+- Against the five references' range (`ref_range.py`, the five cars' 32-80 km/h crashes, 54
+  measures): the twin with the cabin at the most gauge and the door inner in range, 39 inside.
+  Its misses are mostly on the stiff side in the frontals (door openings below every
+  reference's at 56-80 km/h, peak deceleration just under, pitch near zero or negative where
+  every reference pitches forward) and on the soft side in the pole (door opening 105 mm
+  against 21-55). Members along the car (sill, roof rail, A and hinge pillars, tunnel, floor)
+  lower with those across at the most: at 0.25 of the range 42 inside but parked at 16.5 mm and
+  the pole's door 137 mm; at 0.5, 36 inside. The sills carry the pole as well as the frontals,
+  so the two pull against each other through them; not adopted. Next: the pitch (where the
+  front's force line sits against the centre of mass) and what keeps the door beam's line from
+  bowing in the pole, both measured before a change.
