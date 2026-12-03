@@ -303,6 +303,7 @@ Rows still failing, by cause (the per-part list is `twin_parts.md`, local):
 
 - Three worktrees and local branches from the last merge can be removed:
   `kit-twin-front`, `kit-twin-cabin`, `kit-twin-rear` (all merged).
-- The reference summaries live in another worktree's `out/` (path in the local notes): copy
-  them somewhere durable before that worktree is cleaned.
+- The reference summaries the tools read, the local notes, the part table and the merged
+  twin's run are copied to `~/Development/rubble-artifacts/vehicle-kit/` on the owner's
+  machine (not in the repository); the originals are in worktrees' `out/` folders.
 - `engine/tools/vehicle-kit/__pycache__/` is untracked and not ignored.
