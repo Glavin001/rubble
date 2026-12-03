@@ -11,7 +11,8 @@
 //! | bit(s) | meaning | callers' bit |
 //! |---|---|---|
 //! | 0..13 | `EB_A2` second ablation mask (`set_ablation2`; measurement builds) | |
-//! | 14..17 | free | |
+//! | 14 | [`PERF2_REST_PLAN`] (read by the host alone: which dispatches run) | second word, bit 8 |
+//! | 15..17 | free | |
 //! | 18 | [`PERF2_FLEET_GIANT_LIST`] | second word, bit 2 |
 //! | 19 | [`PERF2_FLEET_GIANT_ANY`] | second word, bit 3 |
 //! | 20 | free (`LEVELS_ONE_LANE_PAD`, PR #193) | |
@@ -67,12 +68,25 @@ pub const PERF2_FLEET_GIANT_LIST: u32 = 4;
 /// pairs tested by the same tests, so the same results bit for bit. `RUBBLE_FLEET_GIANT_ANY=1`,
 /// `--ab-switch perf2=8`.
 pub const PERF2_FLEET_GIANT_ANY: u32 = 8;
+/// The callers' second word, bit 8 (256); bit 14 of the word after the beam order, which no kernel reads
+/// (the host chooses the dispatches). Off by default. The fleet plan's first part as one more workgroup of the
+/// self split's rest dispatch (module `explicit_beams_split_restplan`, explicit_beams_rest_plan.slang) instead
+/// of a dispatch of its own after it, on the frames where both run every substep ([`super::schedule`]'s
+/// `rest_plan_on`): that workgroup tracks the kept candidates' nodes the rest's workgroups would have, then
+/// plans. The same values read in the same order, so the same results bit for bit (perf-burn-down.md, "A plan
+/// beside the rest"). `--ab-switch perf2=256`, `RUBBLE_PERF_FLAGS2`. The CUDA host leaves it off (no module).
+pub const PERF2_REST_PLAN: u32 = 256;
 
 /// The callers' perf bits kept in the word after [`super::W_BEAM_ORDER`], and where: (bit, its place there).
 const PERF_CARRIED: [(u32, u32); 2] = [(PERF_FLEET_WALK_BOX, 1 << 30), (PERF_OFFSETS_BY_TRI, 1 << 27)];
 /// The callers' second word's bits, and where the word after the beam order holds them.
-const PERF2_CARRIED: [(u32, u32); 4] =
-    [(PERF2_FLEET_HOIST, 1 << 26), (PERF2_FLEET_KEEP_PILE, 1 << 22), (PERF2_FLEET_GIANT_LIST, 1 << 18), (PERF2_FLEET_GIANT_ANY, 1 << 19)];
+const PERF2_CARRIED: [(u32, u32); 5] = [
+    (PERF2_FLEET_HOIST, 1 << 26),
+    (PERF2_FLEET_KEEP_PILE, 1 << 22),
+    (PERF2_FLEET_GIANT_LIST, 1 << 18),
+    (PERF2_FLEET_GIANT_ANY, 1 << 19),
+    (PERF2_REST_PLAN, 1 << 14),
+];
 
 const fn fold(table: &[(u32, u32)], v: u32, out: bool) -> u32 {
     let mut a = 0;
@@ -111,7 +125,8 @@ pub const CARRIED_FLAGS: u32 = PERF_FLEET_WALK_BOX | PERF_OFFSETS_BY_TRI;
 #[doc(hidden)]
 pub const CARRIED_WORD: u32 = carried_in(CARRIED_FLAGS);
 /// Every bit of the callers' second word.
-pub const PERF2_ALL: u32 = PERF2_FLEET_HOIST | PERF2_FLEET_KEEP_PILE | PERF2_FLEET_GIANT_LIST | PERF2_FLEET_GIANT_ANY;
+pub const PERF2_ALL: u32 =
+    PERF2_FLEET_HOIST | PERF2_FLEET_KEEP_PILE | PERF2_FLEET_GIANT_LIST | PERF2_FLEET_GIANT_ANY | PERF2_REST_PLAN;
 /// The word after the beam order's bits of the callers' second word.
 pub const CARRIED2_WORD: u32 = carried2_in(PERF2_ALL);
 /// [`PERF2_FLEET_HOIST`]'s settings in the same word, which no perf flag carries: the margin (bits 23..24)
@@ -158,6 +173,7 @@ const _: () = {
         PERF2_CARRIED[1].1,
         PERF2_CARRIED[2].1,
         PERF2_CARRIED[3].1,
+        PERF2_CARRIED[4].1,
         1 << 31,
         3 << 28,
         LEVELS_FULL_PAD,
@@ -169,7 +185,7 @@ const _: () = {
         used |= pad[j];
         j += 1;
     }
-    assert!(PERF2_FLEET_HOIST & PERF2_FLEET_KEEP_PILE == 0 && PERF2_ALL.count_ones() == 4);
+    assert!(PERF2_FLEET_HOIST & PERF2_FLEET_KEEP_PILE == 0 && PERF2_ALL.count_ones() == 5);
     assert!(carried2_out(CARRIED2_WORD) == PERF2_ALL && carried_out(CARRIED_WORD) == CARRIED_FLAGS);
 };
 
