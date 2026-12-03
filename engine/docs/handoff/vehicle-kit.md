@@ -1468,3 +1468,13 @@ part, `roofcmp.py` the roof's beams):
   parked 2.6 mm; the wall and pole pictures beside the reference show the cabin holding and
   the same fold. Adopted (local `best_q.json`). The pole's door is still 119 mm (references
   21-55): the elastic range is the next thing, in the fit's springs, not in gauges.
+- Fastening census (2026-12-03). `crash_ref` now reports `car.fastenings` (the car's break groups:
+  hinges, latches, bolts, mounts) and `car.fastenings_opened` (those with a broken beam at the
+  end); `ref_range.py` scores both. The twin has 85 fastenings against the five references'
+  75-110, and opens 0-2 of them per crash, inside the references' range in all six crashes
+  (their most: 4, 5, 3, 6, 6, 8). Best build: 53 of 61 rows inside. Seam opening (the closures'
+  gaps to the body after the crash) is the census's other half, not yet measured.
+- The springs against the references: the body beams' median spring × length and strength sit
+  inside the four converted cars' spread (twin k·L 4.7e5 N, Y 7.8 kN; the cars' 4.2-7.3e5, 4.0-8.7
+  kN); the twin's extra elastic range is in its upper quarter of springs (k 1.38e6 N/m against
+  1.54-2.41e6), so there is no one lossless lever in the fit.

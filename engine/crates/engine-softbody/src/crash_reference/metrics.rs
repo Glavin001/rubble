@@ -25,6 +25,7 @@
 //! | `speed_peak` | largest COM speed in any sample (m/s) |
 //! | `length0`, `crush_peak`, `crush_residual` | `gauge.length`'s rest; the most it shortened (rest − length, 0 if it never did); rest − its last value (m) |
 //! | `bent_frac`, `broken_frac` | share of its length beams (not torsion, LBEAM, coupler, pressure, aero or trigger records) bent for good (> 0.1 % set, alive) and broken, at the end |
+//! | `fastenings`, `fastenings_opened` | its break groups (hinges, latches, bolts, mounts) and how many have a broken beam at the end |
 //! | `plastic_work_j` | plastic work of its beams' yield, with the thresholds hardening as the solver hardens them ([`beams::Plastic`]; the crush law's ∫C ds), of its LBEAMs' ([`beams::LbeamPlastic`]) and its crush cells' ([`beams::CellPlastic`]) |
 //! | `zone.<s>_<side>.work_j`, `.bent_frac`, `.broken_frac` | the same per zone: s in front_lower, front_upper, cabin, door, rear, wheel, other; side left, right (a centre-line beam is half on each) |
 //! | `zone.front.work_j`, `zone.front_left.work_j`, `zone.front_right.work_j`, `zone.front_upper.work_j`, `zone.front_lower.work_j` | front = front_lower + front_upper |
@@ -818,6 +819,15 @@ fn body_metrics(m: &mut BTreeMap<String, f64>, b: &BodyRec, last: &Sample, k: us
     let total = sum(&all, &[0, 1], 3);
     put("bent_frac", frac(&all, 1));
     put("broken_frac", frac(&all, 2));
+    // Fastenings: the break groups (hinges, latches, bolts, mounts), and those with a broken beam.
+    let mut groups = std::collections::BTreeMap::<i32, bool>::new();
+    for (beam, s) in b.fleet.beams.iter().zip(st) {
+        if beam.group != 0 {
+            *groups.entry(beam.group.abs()).or_default() |= s.broken;
+        }
+    }
+    put("fastenings", groups.len() as f64);
+    put("fastenings_opened", groups.values().filter(|&&o| o).count() as f64);
     put("plastic_work_j", total);
     for (i, (_, sn)) in SECTIONS.iter().enumerate() {
         for (d, dn) in [(0, "left"), (1, "right")] {

@@ -7,16 +7,22 @@ CAR_DIR is a `car.sh` result (out/kit/NAME/HASH), each REF_DIR a reference's cac
 (out/kit/ref/REF), all with `<scenario>-<speed>.json` from `crash_ref`. Run car.sh once per
 reference with the same CRASHES (e.g. "S11:56 S01:64 S13:32 S11:80 S01:80 S13:80"). Prints,
 per crash, the car's peak deceleration, crush, pitch, door openings, roof, cabin width, side
-crush and energy created beside the references' least and most, and how many are inside.
-Energy created passes at 0.1 % or less. Standard library only; the output is local.
+crush, fastenings opened and energy created beside the references' least and most, and how many are inside.
+Energy created passes at 0.1 % or less; the fastening count (the car's break groups) is one
+row before the crashes. Standard library only; the output is local.
 """
 import json,sys,os
 tw=sys.argv[1]; refs=sys.argv[2:]
 M=[('peak decel g','car.decel_peak_g',1),('crush peak mm','car.crush_peak',1000),('pitch peak deg','car.pitch_peak_deg',1),
    ('door L peak mm','car.gauge.door_left.change_peak',1000),('door R peak mm','car.gauge.door_right.change_peak',1000),
    ('roof peak mm','car.gauge.roof_height.change_peak',1000),('cabin width peak mm','car.gauge.cabin_width.change_peak',1000),
-   ('side crush L mm','car.side_crush_left_peak',1000),('energy created %','all.energy_gain_frac',100)]
+   ('side crush L mm','car.side_crush_left_peak',1000),('fastenings opened','car.fastenings_opened',1),
+   ('energy created %','all.energy_gain_frac',100)]
 inside=total=0
+F=[json.load(open(os.path.join(d,'S11-56.json')))['metrics'].get('car.fastenings') for d in [tw]+refs if os.path.exists(os.path.join(d,'S11-56.json'))]
+if F and None not in F:
+    ok=min(F[1:])<=F[0]<=max(F[1:]); total+=1; inside+=ok
+    print(f'  fastenings             twin {F[0]:8.0f}   refs {min(F[1:]):8.0f}..{max(F[1:]):8.0f}   {"in" if ok else "OUT"}')
 for c in ('S11-56','S01-64','S13-32','S11-80','S01-80','S13-80'):
     f=os.path.join(tw,c+'.json')
     if not os.path.exists(f): continue
