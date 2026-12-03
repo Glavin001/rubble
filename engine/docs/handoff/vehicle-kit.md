@@ -1338,3 +1338,20 @@ part, `roofcmp.py` the roof's beams):
   created (bar 0.1 %, the reference itself 0.18 %). The door's own strength and its hinge and
   latch holds are the next cause to measure. (The pole stands at the same place on both cars:
   their front axles are 0.77 m behind the nose; the outline views differ by perspective.)
+- The pole's door row compared two different lines (the twin's latch end on the B-pillar at the
+  belt, the reference's 0.27 m lower). `twin_gauges.py` now takes a node-beam reference (its
+  dump and its own gauges, front axle moved to z = 0) and `car.sh TWIN_GAUGES=DUMP:CRASH_JSON`
+  (unset by default) places the twin's gauges at the reference's points and reruns the crashes.
+  Matched, the pole still shrank the twin's door opening 248 mm against 26.
+- Why: across the car (`plane_strength.py --across`, new: planes along the car at depths in
+  from the side, the beams between the axles) the twin's sides carried 0.6-0.9 MN at 0.3-0.5 m
+  in, the four references 1.1-2.3 MN and the mid-size twin 1.4-1.7; by height the shortfall was
+  the floor (0.40 MN against 0.53-1.94). Every reference has a heel kick or a second floor
+  cross member and seats with steel frames (the part table's `other_seats`, 4 of 4); the twin
+  had one cross member and its seats as riding mass. Added from the reference's own nodes: a
+  second floor cross member at the seats' rear mounts (`frame_fit.py`: `"name#2"` in `across`
+  is a second member of one catalog part) and the two front seats as lumps on their mounts.
+  Across: 1.2-1.5 MN. Rows 13 -> 20 of 51 at the part table's middle gauges (the bound's
+  count), no energy created in any crash, parked drift 4.2 mm, the 64 offset's wheelbase
+  shortening 777 -> 198 mm (reference 114), the 56 wall's 346 -> 115 (73), the pole's door
+  opening 248 -> 132 mm (26).

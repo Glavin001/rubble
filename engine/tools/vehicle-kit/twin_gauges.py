@@ -9,7 +9,14 @@ node 0.17 m off the centre line, a nose 0.26 m up against 0.73).
 TWIN_COARSE and REF_COARSE are the two cars' coarse.json (same car frame); CRASH_JSON is the
 twin's crash.json beside its .pc (in a local copy of the car), rewritten with the matched gauges
 (its parts kept). Prints each gauge's ends and how far each lies from the reference's point.
-A comparison tool: the rows then compare one place in both cars. Standard library only.
+A comparison tool: the rows then compare one place in both cars.
+
+    python3 -I tools/vehicle-kit/twin_gauges.py TWIN_COARSE REF_DUMP.json CRASH_JSON REF_CRASH_JSON
+
+A node-beam reference (a JBeam car): REF_DUMP is its `jbeam_dump`, REF_CRASH_JSON its gauges
+(`jbeam_gauges.py`); its frame is moved so its front axle is at z = 0, as `frame_fit.py` and
+`drawn_summary.py` place the twin, and each end goes on the twin's nearest body node (a hub end
+on the hub node of the same wheel). Standard library only.
 """
 import json
 import math
@@ -17,11 +24,17 @@ import sys
 
 
 def main():
-    if len(sys.argv) != 4:
+    if len(sys.argv) not in (4, 5):
         sys.exit(__doc__)
     tw, rf = json.load(open(sys.argv[1])), json.load(open(sys.argv[2]))
     cj = json.load(open(sys.argv[3]))
     TP = {n["name"]: n for n in tw["nodes"]}
+    if len(sys.argv) == 5:  # a JBeam reference: its dump and its own gauges
+        z0 = max(rf["nodes"][w["node1"]]["position"][2] for w in rf["wheels"])
+        hubs = {i for w in rf["wheels"] for i in (w["node1"], w["node2"])}
+        rf = dict(gauges=json.load(open(sys.argv[4]))["gauges"],
+                  nodes=[dict(name=n["name"], part="hub" if i in hubs else "body", pos=[n["position"][0], n["position"][1], n["position"][2] - z0])
+                         for i, n in enumerate(rf["nodes"])])
     RP = {n["name"]: n for n in rf["nodes"]}
     out = []
     for g in rf["gauges"]:
@@ -31,7 +44,7 @@ def main():
             if r["name"] in TP and TP[r["name"]]["part"] == r["part"] and r["part"].startswith("hub"):
                 ends.append((r["name"], 0.0))
                 continue
-            cand = [n for n in tw["nodes"] if n["part"] == r["part"]] or tw["nodes"]
+            cand = [n for n in tw["nodes"] if n["part"] == r["part"] or r["part"] == "hub" and n["part"].startswith("hub")] or tw["nodes"]
             n = min(cand, key=lambda n: (math.dist(n["pos"], r["pos"]), n["name"]))
             ends.append((n["name"], math.dist(n["pos"], r["pos"])))
         out.append({"name": g["name"], "a": ends[0][0], "b": ends[1][0]})

@@ -27,6 +27,13 @@ if [ ! -f "$d/car/coarse.json" ]; then
   [ "$KIT_HINTS" = 1 ] && python3 -I tools/vehicle-kit/kit_hints.py "$d/summary" > "$d/hints.json"
   env FE_SKIN_FIT=1 perl -e 'alarm 300; exec @ARGV' "$B/fe_convert" "$d/summary" --out "$d/car" --park 1 ${KIT_HINTS:+--hints "$d/hints.json"} > "$d/convert.log" 2>&1 </dev/null || echo "convert failed: see $d/convert.log"
 fi
+# TWIN_GAUGES=REF_DUMP:REF_CRASH_JSON (unset by default): a JBeam reference's gauges, each end on
+# the twin's nearest node (twin_gauges.py); a changed gauge set runs the crashes again
+if [ -n "$TWIN_GAUGES" ]; then
+  cj=$(ls "$d"/car/*/crash.json | head -1); before=$(shasum < "$cj")
+  python3 -I tools/vehicle-kit/twin_gauges.py "$d/car/coarse.json" "${TWIN_GAUGES%%:*}" "$cj" "${TWIN_GAUGES#*:}" 2> "$d/twin_gauges.log"
+  [ "$before" = "$(shasum < "$cj")" ] || rm -f "$d"/S*-*.json
+fi
 crash() { # MODS_DIR OUT_DIR : every crash not yet run, side by side
   for c in $CRASHES; do s=${c%:*}; sp=${c#*:}
     [ -s "$2/$s-$sp.json" ] || (RUBBLE_LOCAL_MODS=$1 perl -e 'alarm 300; exec @ARGV' "$B/crash_ref" "$s" --set "car=local:$(pc "$1")" --set "speed=$sp" --run 0 --json > "$2/$s-$sp.json" 2> "$2/$s-$sp.err" </dev/null) &

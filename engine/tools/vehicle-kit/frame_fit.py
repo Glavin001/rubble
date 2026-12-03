@@ -8,7 +8,8 @@ DUMP.json: `jbeam_dump`. SKIN_FIT.json: `fit.py` on the drawn summary (its panel
 copied into OUT_FIT). MAP.json (local: it names the car's own nodes and parts):
 
     {"members": {"front_rail": [["n1", "n2"], ["n3"], ...], ...},   right side, front to back;
-     "across":  {"bumper_beam_front": [[...], ...], ...},           whole members across the car;
+     "across":  {"bumper_beam_front": [[...], ...], ...},           whole members across the car
+                                                                     ("name#2": a second of one part);
      "blocks":  {"powertrain": ["part", ...], ...},                  rigid lumps by the car's parts;
      "suspension": ["part", ...],                                    running gear (hubs by wheel);
      "panels":  {"firewall_c": [[[n], [n, m], ...], ...], ...},     a panel through rows of rungs
@@ -197,7 +198,9 @@ def main():
             r = [[ix[f(n)] for n in rung] for rung in rungs]
             parts[f"{cat}_{side}"] = dict(member(cat, r, P, sec, gy, warn), side=side)
     for cat, rungs in cmap["across"].items():
-        parts[f"{cat}_c"] = dict(member(cat, [[ix[n] for n in rung] for rung in rungs], P, sec, gy, warn), side="c")
+        # (a second member of one catalog part: "floor_cross_member#2", the part floor_cross_member_2_c)
+        base, _, k = cat.partition("#")
+        parts[f"{base}_{k}_c" if k else f"{cat}_c"] = dict(member(base, [[ix[n] for n in rung] for rung in rungs], P, sec, gy, warn), side="c")
     for key, rows in cmap.get("panels", {}).items():
         if key.endswith("_c"):
             parts[key] = dict(panel(key[:-2], [[[ix[n] for n in r] for r in row] for row in rows], P, gy), side="c")
