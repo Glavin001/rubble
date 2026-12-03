@@ -100,6 +100,18 @@ pub struct Axle {
     pub track: f64,
     pub wheel_y: f64,
     pub tyre_r: f64,
+    /// the tyre's width (m)
+    pub tyre_w: f64,
+    /// one wheel (tyre and rim) and one hub with its brake and knuckle (kg)
+    pub wheel_kg: f64,
+    pub hub_kg: f64,
+}
+
+impl Axle {
+    /// An axle of passenger-car wheels: a 0.21 m tyre, 19 kg a wheel, 17 kg a hub.
+    pub fn car(z: f64, track: f64, tyre_r: f64) -> Axle {
+        Axle { z, track, wheel_y: tyre_r, tyre_r, tyre_w: 0.21, wheel_kg: 19.0, hub_kg: 17.0 }
+    }
 }
 
 /// A weld row's reach (two sheets' mid-surfaces a flange apart) and pitch (m).
@@ -174,6 +186,24 @@ impl Assembly {
         self.fastens.extend(fastens);
         self.points.extend(points);
         self
+    }
+
+    /// The running gear the axles state, as blocks: a wheel and a hub at each wheel centre
+    /// (the back end hangs each pair on the body by its own hub links; they need no
+    /// fastening here). Named `wheel_<axle><L|R>` and `hub_<axle><L|R>`, axles from the front.
+    pub fn running_gear(&self) -> Vec<Piece> {
+        let mut ax: Vec<&Axle> = self.axles.iter().collect();
+        ax.sort_by(|a, b| b.z.total_cmp(&a.z));
+        let mut out = Vec::new();
+        for (i, a) in ax.iter().enumerate() {
+            for (side, sx) in [("L", 1.0), ("R", -1.0)] {
+                let c = DVec3::new(sx * 0.5 * a.track, a.wheel_y, a.z);
+                let tag = format!("{}{side}", if i == 0 { "F".to_string() } else if i == 1 { "R".to_string() } else { format!("R{i}") });
+                out.push(Piece::block(format!("wheel_{tag}"), a.wheel_kg, prim::wheel_solid(c, a.tyre_r, a.tyre_w, 24)));
+                out.push(Piece::block(format!("hub_{tag}"), a.hub_kg, prim::wheel_solid(c - DVec3::X * (sx * 0.5 * a.tyre_w), 0.45 * a.tyre_r, 0.5 * a.tyre_w, 12)));
+            }
+        }
+        out
     }
 
     /// Where two pieces touch: points of `a` within `reach` of `b`, thinned to one every

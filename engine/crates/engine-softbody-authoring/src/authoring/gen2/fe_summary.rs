@@ -22,6 +22,8 @@
 //! The meshes are refined to [`EDGE`] (the reduction places nodes on a 2 to 3 cm lattice of
 //! the model's own nodes and builds a beam only where they lie along it).
 
+#[path = "fe_summary_asm.rs"]
+mod asm_stage;
 #[path = "fe_summary_kit.rs"]
 mod kit_stage;
 #[path = "fe_summary_measured.rs"]
@@ -553,6 +555,10 @@ fn mech_part(p: &MechPart, extra: &[&Mesh]) -> Option<Part> {
 /// The design `name` (its parameters `params`, JSON) as a summary in `dir`: `model.json`,
 /// `nodes.f32`, `tris.u32` (format 1). Returns notes on what was written.
 pub fn write(name: &str, params: &str, dir: &std::path::Path) -> Result<Vec<String>, String> {
+    // a whole kit assembly: no design under it
+    if let Some(w) = engine_vehiclegen::kit::wholes::whole(name) {
+        return asm_stage::write(w, params, dir);
+    }
     // a kit vehicle: its design's surface, closures and mechanical parts, its own body parts
     let vehicle = engine_vehiclegen::kit::find(name);
     let (design, params) = vehicle.map_or((name, params.to_string()), |v| (v.design, kit_stage::params(v.params, params)));
@@ -674,7 +680,7 @@ pub fn write(name: &str, params: &str, dir: &std::path::Path) -> Result<Vec<Stri
     kit.bolt(&mut joins, &parts);
     joins.extend(kit.joins(&parts)?);
     measured::keep_kerb_mass(&mut parts, rule_kg);
-    let files = kit_stage::files(name, &parts, &joins, &kit.hard_points, &spec)?;
+    let files = kit_stage::files(name, &parts, &joins, &kit.hard_points, &kit_stage::Wheels::from(&spec))?;
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     for (f, bytes) in files {
         std::fs::write(dir.join(f), bytes).map_err(|e| format!("{}: {e}", dir.join(f).display()))?;

@@ -118,6 +118,23 @@ pub fn cuboid(lo: DVec3, hi: DVec3) -> Tri {
     (v, q.iter().flat_map(|f| [[f[0], f[1], f[2]], [f[0], f[2], f[3]]]).collect())
 }
 
+/// A closed cylinder about the x axis: centre `c`, radius `r`, `wide` across, `n` sides.
+pub fn wheel_solid(c: DVec3, r: f64, wide: f64, n: usize) -> Tri {
+    let mut v = vec![c - DVec3::X * (0.5 * wide), c + DVec3::X * (0.5 * wide)];
+    for i in 0..n {
+        let a = std::f64::consts::TAU * i as f64 / n as f64;
+        let rim = DVec3::new(0.0, r * a.sin(), r * a.cos());
+        v.push(c - DVec3::X * (0.5 * wide) + rim);
+        v.push(c + DVec3::X * (0.5 * wide) + rim);
+    }
+    let mut t = Vec::new();
+    for i in 0..n as u32 {
+        let (a, b) = (2 + 2 * i, 2 + 2 * ((i + 1) % n as u32));
+        t.extend([[0, b, a], [1, a + 1, b + 1], [a, b, b + 1], [a, b + 1, a + 1]]);
+    }
+    (v, t)
+}
+
 /// The nearest point of triangle `a b c` to `p` (Ericson, Real-Time Collision Detection 5.1.5).
 pub fn nearest_on_triangle(p: DVec3, a: DVec3, b: DVec3, c: DVec3) -> DVec3 {
     let (ab, ac, ap) = (b - a, c - a, p - a);

@@ -91,6 +91,7 @@ fn as_sheet(p: &Part) -> Sheet {
 fn as_part(s: Sheet) -> Part {
     let material = match s.material {
         Material::Steel(g) => steel(g),
+        Material::Metal { density, e_pa, yield_pa, flow_pa } => json!({ "model": "PIECEWISE_LINEAR_PLASTICITY", "density": density, "e_pa": e_pa, "yield_pa": yield_pa, "flow_pa": flow_pa }),
         Material::Glass => json!({ "model": "ELASTIC_GLASS", "density": 2500.0, "e_pa": 7.0e10 }),
         Material::Plastic => json!({ "model": "PLASTIC", "density": 1000.0, "e_pa": 1.5e9, "yield_pa": 2.5e7 }),
     };
@@ -135,7 +136,25 @@ pub(super) fn stage(parts: &mut Vec<Part>, spec: &engine_vehiclegen::RigSpec, ve
 }
 
 /// The three files' bytes: each node's mass its part's, shared by the area of its triangles.
-pub(super) fn files(name: &str, parts: &[Part], joins: &[Value], hard: &[HardPoint], spec: &engine_vehiclegen::RigSpec) -> Result<Vec<(&'static str, Vec<u8>)>, String> {
+/// A vehicle's axles as the summary states them: (z, track, wheel centre height, tyre radius).
+pub(super) struct Wheels {
+    pub axles: Vec<(f64, f64, f64, f64)>,
+    pub wheelbase: f64,
+    pub how: &'static str,
+}
+
+impl From<&engine_vehiclegen::RigSpec> for Wheels {
+    fn from(spec: &engine_vehiclegen::RigSpec) -> Wheels {
+        let rear = spec.rear_wheel;
+        Wheels {
+            axles: vec![(spec.axle_f, spec.track, spec.wheel_y, 0.5 * spec.tyre_d), (spec.axle_r, spec.track, rear.map_or(spec.wheel_y, |w| w.wheel_y), 0.5 * rear.map_or(spec.tyre_d, |w| w.tyre_d))],
+            wheelbase: spec.wheelbase,
+            how: "the design's rig spec",
+        }
+    }
+}
+
+pub(super) fn files(name: &str, parts: &[Part], joins: &[Value], hard: &[HardPoint], wheels: &Wheels) -> Result<Vec<(&'static str, Vec<u8>)>, String> {
     let (mut nodes, mut tris, mut list) = (Vec::<u8>::new(), Vec::<u8>::new(), Vec::new());
     let (mut n0, mut t0) = (0usize, 0usize);
     let (mut m_all, mut first, mut pts) = (0.0f64, DVec3::ZERO, Vec::new());
@@ -183,13 +202,12 @@ pub(super) fn files(name: &str, parts: &[Part], joins: &[Value], hard: &[HardPoi
         i[4] -= m * r.x * r.z;
         i[5] -= m * r.y * r.z;
     }
-    let rear = spec.rear_wheel;
-    let axle = |z: f64, y: f64, r: f64| json!({ "z_m": z, "track_m": spec.track, "wheel_centres_m": [[0.5 * spec.track, y, z], [-0.5 * spec.track, y, z]], "tyre_radius_m": r, "how": "the design's rig spec" });
+    let axle = |&(z, track, y, r): &(f64, f64, f64, f64)| json!({ "z_m": z, "track_m": track, "wheel_centres_m": [[0.5 * track, y, z], [-0.5 * track, y, z]], "tyre_radius_m": r, "how": wheels.how });
     let mut model = json!({
         "format": 1, "name": name,
         "mass": { "total_kg": m_all, "cg_m": [cg.x, cg.y, cg.z], "inertia_kgm2": { "xx": i[0], "yy": i[1], "zz": i[2], "xy": i[3], "xz": i[4], "yz": i[5] } },
-        "axles": [axle(spec.axle_f, spec.wheel_y, 0.5 * spec.tyre_d), axle(spec.axle_r, rear.map_or(spec.wheel_y, |w| w.wheel_y), 0.5 * rear.map_or(spec.tyre_d, |w| w.tyre_d))],
-        "wheelbase_m": spec.wheelbase, "length_m": hi.z - lo.z, "width_m": hi.x - lo.x, "height_m": hi.y,
+        "axles": wheels.axles.iter().map(axle).collect::<Vec<Value>>(),
+        "wheelbase_m": wheels.wheelbase, "length_m": hi.z - lo.z, "width_m": hi.x - lo.x, "height_m": hi.y,
         "parts": list, "joins": joins,
         "notes": ["written from a generated design (gen2::fe_summary), not read from a finite-element deck"],
     });

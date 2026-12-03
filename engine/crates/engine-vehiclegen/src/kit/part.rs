@@ -9,6 +9,8 @@ use std::collections::HashMap;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Material {
     Steel(Grade),
+    /// any sheet metal by its own numbers (a grade the table has no name for, aluminium)
+    Metal { density: f64, e_pa: f64, yield_pa: f64, flow_pa: f64 },
     Glass,
     Plastic,
 }
@@ -18,6 +20,7 @@ impl Material {
     pub fn density(self) -> f64 {
         match self {
             Material::Steel(_) => RHO_STEEL,
+            Material::Metal { density, .. } => density,
             Material::Glass => 2500.0,
             Material::Plastic => 1000.0,
         }

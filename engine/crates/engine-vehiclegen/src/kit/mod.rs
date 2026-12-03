@@ -36,6 +36,7 @@ pub mod rear_body;
 pub mod shape;
 pub mod tower;
 pub mod vehicles;
+pub mod wholes;
 
 pub use join::{Join, JoinKind};
 pub use layout::Layout;
