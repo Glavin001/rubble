@@ -13,12 +13,12 @@
 import {
   LIMITS, SandboxError, invalid, at, isPlainObject, record, str, oneOf, vec3, id as checkId,
   objectFields, completeObject, completeJoint, worldFields, groundFields, cameraFields,
-  emptyScene, validateScene, idNumber,
+  emptyScene, validateScene, idNumber, vehicleFields, completeVehicle, groundHeight, vehicleAabb,
 } from './sandbox-validate.mjs';
 import { GENERATORS, generate } from './sandbox-generators.mjs';
 
 export { LIMITS, SandboxError, emptyScene, validateScene, GENERATORS, generate };
-export { PALETTE, RANGES } from './sandbox-validate.mjs';
+export { PALETTE, RANGES, VEHICLE_MODELS, vehicleAabb, wrapYaw } from './sandbox-validate.mjs';
 
 /** @typedef {import('./sandbox-validate.mjs').Vec3} Vec3 */
 /** @typedef {import('./sandbox-validate.mjs').Quat} Quat */
@@ -26,10 +26,11 @@ export { PALETTE, RANGES } from './sandbox-validate.mjs';
 /** @typedef {import('./sandbox-validate.mjs').SandboxObject} SandboxObject */
 /** @typedef {import('./sandbox-validate.mjs').SandboxJoint} SandboxJoint */
 /** @typedef {import('./sandbox-validate.mjs').SandboxScene} SandboxScene */
+/** @typedef {import('./sandbox-validate.mjs').SandboxVehicle} SandboxVehicle */
 /**
  * @typedef {{ revision: number, reset: boolean, added: string[], updated: string[], removed: string[],
- *   joints: boolean, world: boolean, ground: boolean, camera: boolean, name: boolean }} SandboxChange
- * @typedef {{ joints: boolean, world: boolean, ground: boolean, camera: boolean, name: boolean, reset: boolean }} Flags
+ *   joints: boolean, vehicles: boolean, world: boolean, ground: boolean, camera: boolean, name: boolean }} SandboxChange
+ * @typedef {{ joints: boolean, vehicles: boolean, world: boolean, ground: boolean, camera: boolean, name: boolean, reset: boolean }} Flags
  * @typedef {{ label: string, before: SandboxScene, after: SandboxScene, touched: Set<string>, flags: Flags }} Step
  */
 
@@ -40,6 +41,7 @@ const OP_FIELDS = {
   add: ['objects'], update: ['ids', 'patch'], transform: ['items'], remove: ['ids'], duplicate: ['ids', 'offset'],
   addJoints: ['joints'], removeJoints: ['ids'], generate: ['generator', 'params', 'at'], setWorld: ['patch'],
   setGround: ['patch'], setCamera: ['camera'], rename: ['name'], clear: [], load: ['scene'],
+  addVehicles: ['vehicles'], updateVehicles: ['ids', 'patch'], removeVehicles: ['ids'],
 };
 export const OP_NAMES = Object.keys(OP_FIELDS);
 
@@ -58,7 +60,7 @@ function indexOf(list) {
 
 /** @param {SandboxScene} s @returns {SandboxScene} */
 function freezeScene(s) {
-  Object.freeze(s.objects); Object.freeze(s.joints);
+  Object.freeze(s.objects); Object.freeze(s.joints); Object.freeze(s.vehicles);
   Object.freeze(s.world.gravity); Object.freeze(s.world); Object.freeze(s.ground);
   Object.freeze(s.camera.position); Object.freeze(s.camera.target); Object.freeze(s.camera);
   return Object.freeze(s);
@@ -80,23 +82,31 @@ function idList(v, path, index, what = 'object') {
 
 /** The state of one apply or applyAll while it runs; nothing reaches the doc unless all ops pass. */
 class Draft {
-  /** @param {SandboxScene} scene @param {number} nextObject @param {number} nextJoint */
-  constructor(scene, nextObject, nextJoint) {
+  /** @param {SandboxScene} scene @param {number} nextObject @param {number} nextJoint @param {number} nextVehicle */
+  constructor(scene, nextObject, nextJoint, nextVehicle) {
     this.scene = scene;
     this.nextObject = nextObject;
     this.nextJoint = nextJoint;
+    this.nextVehicle = nextVehicle;
     /** @type {Set<string>} */
     this.touched = new Set();
     /** @type {Flags} */
-    this.flags = { joints: false, world: false, ground: false, camera: false, name: false, reset: false };
+    this.flags = { joints: false, vehicles: false, world: false, ground: false, camera: false, name: false, reset: false };
     /** False while only the camera changed: that is not an undo step. */
     this.undoable = false;
   }
   /** @param {Partial<SandboxScene>} patch */
   set(patch) { this.scene = { ...this.scene, ...patch }; }
+  /** Objects and vehicles share one id space: a new id is free in both. */
   objectId(index, fresh) {
-    while (index.has(`o${this.nextObject}`) || fresh.has(`o${this.nextObject}`)) this.nextObject++;
+    const vehicles = indexOf(this.scene.vehicles);
+    while (index.has(`o${this.nextObject}`) || fresh.has(`o${this.nextObject}`) || vehicles.has(`o${this.nextObject}`)) this.nextObject++;
     return `o${this.nextObject++}`;
+  }
+  vehicleId(index, fresh) {
+    const objects = indexOf(this.scene.objects);
+    while (index.has(`v${this.nextVehicle}`) || fresh.has(`v${this.nextVehicle}`) || objects.has(`v${this.nextVehicle}`)) this.nextVehicle++;
+    return `v${this.nextVehicle++}`;
   }
   jointId(index, fresh) {
     while (index.has(`j${this.nextJoint}`) || fresh.has(`j${this.nextJoint}`)) this.nextJoint++;
@@ -117,7 +127,7 @@ function opAdd(d, list, path) {
     const p = at(path, i);
     const f = objectFields(raw, p);
     let oid = f.id;
-    if (oid !== undefined && (index.has(oid) || fresh.has(oid))) invalid(at(p, 'id'), `id '${oid}' is already used`);
+    if (oid !== undefined && (index.has(oid) || fresh.has(oid) || indexOf(d.scene.vehicles).has(oid))) invalid(at(p, 'id'), `id '${oid}' is already used`);
     if (oid === undefined) oid = d.objectId(index, fresh);
     fresh.add(oid);
     return completeObject(f, oid, idNumber(oid, 'o') || objects.length + i + 1, p);
@@ -183,20 +193,31 @@ function opRemove(d, op, path) {
 
 /** @param {Draft} d */
 function opDuplicate(d, op, path) {
-  const index = indexOf(d.scene.objects);
-  const ids = idList(op.ids, at(path, 'ids'), index);
+  const index = indexOf(d.scene.objects), vindex = indexOf(d.scene.vehicles);
+  // Objects and vehicles alike: one id space, so a mixed selection copies as one.
+  const both = { has: (x) => index.has(x) || vindex.has(x) };
+  const all = idList(op.ids, at(path, 'ids'), both, 'object or vehicle');
+  const ids = all.filter((x) => index.has(x));
+  const vids = all.filter((x) => vindex.has(x));
   const originals = ids.map((oid) => d.scene.objects[/** @type {number} */ (index.get(oid))]);
+  const vehicles = vids.map((vid) => d.scene.vehicles[/** @type {number} */ (vindex.get(vid))]);
   // By default the copies sit beside the originals along +X, clear of them by 0.1 m, so a
   // duplicate never starts overlapping what it was copied from.
   let offset;
   if (op.offset !== undefined) offset = vec3(op.offset, at(path, 'offset'));
   else {
-    const b = /** @type {{ min: Vec3, max: Vec3 }} */ (sceneBounds({ objects: originals }));
+    const b = /** @type {{ min: Vec3, max: Vec3 }} */ (sceneBounds({ objects: originals, vehicles }));
     offset = [b.max[0] - b.min[0] + 0.1, 0, 0];
   }
+  const shift = (p) => [p[0] + offset[0], p[1] + offset[1], p[2] + offset[2]];
+  let vehicleCopies = [];
+  if (vehicles.length) {
+    vehicleCopies = opAddVehicles(d, vehicles.map(({ id: _id, ...rest }) => ({ ...rest, position: shift(rest.position) })), at(path, 'ids')).ids;
+  }
+  if (!originals.length) return { ids: [], joints: [], vehicles: vehicleCopies };
   const parts = originals.map((o) => {
     const { id: _id, ...rest } = o;
-    return { ...rest, position: [o.position[0] + offset[0], o.position[1] + offset[1], o.position[2] + offset[2]] };
+    return { ...rest, position: shift(o.position) };
   });
   const { ids: copies } = opAdd(d, parts, at(path, 'ids'));
   const copyOf = new Map(ids.map((oid, i) => [oid, copies[i]]));
@@ -209,7 +230,55 @@ function opDuplicate(d, op, path) {
     })), at(path, 'ids'));
     joints = made.ids;
   }
-  return { ids: copies, joints };
+  return { ids: copies, joints, ...(vehicles.length ? { vehicles: vehicleCopies } : {}) };
+}
+
+/** @param {Draft} d */
+function opAddVehicles(d, list, path) {
+  if (!Array.isArray(list) || list.length === 0) invalid(path, 'expected a non-empty array of vehicles');
+  const existing = d.scene.vehicles;
+  if (existing.length + list.length > LIMITS.maxVehicles) {
+    throw new SandboxError('limit', `${existing.length} + ${list.length} vehicles; a scene holds at most ${LIMITS.maxVehicles}`, path);
+  }
+  const index = indexOf(existing), objects = indexOf(d.scene.objects);
+  const fresh = new Set();
+  const created = list.map((raw, i) => {
+    const p = at(path, i);
+    const f = vehicleFields(raw, p);
+    let vid = f.id;
+    if (vid !== undefined && (index.has(vid) || fresh.has(vid) || objects.has(vid))) invalid(at(p, 'id'), `id '${vid}' is already used`);
+    if (vid === undefined) vid = d.vehicleId(index, fresh);
+    fresh.add(vid);
+    return completeVehicle(f, vid, idNumber(vid, 'v') || existing.length + i + 1, groundHeight(d.scene.ground));
+  });
+  d.set({ vehicles: existing.concat(created) });
+  d.flags.vehicles = true;
+  return { ids: created.map((v) => v.id) };
+}
+
+/** @param {Draft} d */
+function opUpdateVehicles(d, op, path) {
+  const index = indexOf(d.scene.vehicles);
+  const ids = idList(op.ids, at(path, 'ids'), index, 'vehicle');
+  if (isPlainObject(op.patch) && 'id' in op.patch) invalid(at(at(path, 'patch'), 'id'), 'a vehicle\'s id cannot change');
+  const patch = vehicleFields(op.patch, at(path, 'patch'), { allowId: false });
+  const vehicles = d.scene.vehicles.slice();
+  for (const vid of ids) {
+    const i = /** @type {number} */ (index.get(vid));
+    vehicles[i] = completeVehicle({ ...vehicles[i], ...patch }, vid, 1, 0);
+  }
+  d.set({ vehicles });
+  d.flags.vehicles = true;
+  return { ids };
+}
+
+/** @param {Draft} d */
+function opRemoveVehicles(d, op, path) {
+  const ids = idList(op.ids, at(path, 'ids'), indexOf(d.scene.vehicles), 'vehicle');
+  const gone = new Set(ids);
+  d.set({ vehicles: d.scene.vehicles.filter((v) => !gone.has(v.id)) });
+  d.flags.vehicles = true;
+  return { ids };
 }
 
 /** @param {Draft} d */
@@ -298,13 +367,17 @@ function runOp(d, op, path) {
     case 'setCamera':
       d.set({ camera: { ...d.scene.camera, ...cameraFields(op.camera, at(path, 'camera')) } }); d.flags.camera = true; return {};
     case 'rename': d.set({ name: str(op.name, at(path, 'name')) }); d.flags.name = true; return {};
-    case 'clear': d.set({ objects: [], joints: [] }); d.flags.reset = true; return {};
+    case 'clear': d.set({ objects: [], joints: [], vehicles: [] }); d.flags.reset = true; return {};
+    case 'addVehicles': return opAddVehicles(d, op.vehicles, at(path, 'vehicles'));
+    case 'updateVehicles': return opUpdateVehicles(d, op, path);
+    case 'removeVehicles': return opRemoveVehicles(d, op, path);
     case 'load': {
       const s = validateScene(op.scene, at(path, 'scene'));
       d.scene = s;
       d.flags.reset = true;
       for (const o of s.objects) d.nextObject = Math.max(d.nextObject, idNumber(o.id, 'o') + 1);
       for (const j of s.joints) d.nextJoint = Math.max(d.nextJoint, idNumber(j.id, 'j') + 1);
+      for (const v of s.vehicles) d.nextVehicle = Math.max(d.nextVehicle, idNumber(v.id, 'v') + 1);
       return {};
     }
   }
@@ -332,6 +405,7 @@ export class SceneDoc {
     this._revision = 0;
     this._nextObject = 1;
     this._nextJoint = 1;
+    this._nextVehicle = 1;
     this._bumpCounters(this._scene);
     /** @type {Step[]} */ this._undo = [];
     /** @type {Step[]} */ this._redo = [];
@@ -346,6 +420,8 @@ export class SceneDoc {
   object(oid) { const i = indexOf(this._scene.objects).get(oid); return i === undefined ? undefined : this._scene.objects[i]; }
   /** @param {string} jid @returns {SandboxJoint | undefined} */
   joint(jid) { const i = indexOf(this._scene.joints).get(jid); return i === undefined ? undefined : this._scene.joints[i]; }
+  /** @param {string} vid @returns {SandboxVehicle | undefined} */
+  vehicle(vid) { const i = indexOf(this._scene.vehicles).get(vid); return i === undefined ? undefined : this._scene.vehicles[i]; }
 
   /** Apply one op as one undo step labelled `label ?? op.op`. Throws SandboxError and changes nothing when refused. */
   apply(op, label) {
@@ -365,12 +441,13 @@ export class SceneDoc {
   _commit(ops, label, batch) {
     if (typeof label !== 'string') label = String(label);
     const before = this._scene;
-    const d = new Draft(before, this._nextObject, this._nextJoint);
+    const d = new Draft(before, this._nextObject, this._nextJoint, this._nextVehicle);
     const results = ops.map((op, i) => runOp(d, op, batch ? `ops[${i}]` : ''));
     const after = freezeScene(d.scene === before ? { ...before } : d.scene);
     this._scene = after;
     this._nextObject = d.nextObject;
     this._nextJoint = d.nextJoint;
+    this._nextVehicle = d.nextVehicle;
     if (d.undoable) {
       this._undo.push({ label, before, after, touched: d.touched, flags: d.flags });
       if (this._undo.length > MAX_UNDO) this._undo.shift();
@@ -422,7 +499,7 @@ export class SceneDoc {
     const { added, updated, removed } = flags.reset ? { added: [], updated: [], removed: [] } : classify(from, to, touched);
     /** @type {SandboxChange} */
     const change = { revision: this._revision, reset: flags.reset, added, updated, removed, joints: flags.joints || flags.reset,
-      world: flags.world, ground: flags.ground, camera: flags.camera, name: flags.name };
+      vehicles: Boolean(flags.vehicles) || flags.reset, world: flags.world, ground: flags.ground, camera: flags.camera, name: flags.name };
     // A listener that throws must not stop the others or undo the change, which is already made.
     for (const fn of [...this._listeners]) {
       try { fn(change); } catch (e) { console.error('sandbox: a scene listener failed', e); }
@@ -432,6 +509,7 @@ export class SceneDoc {
   _bumpCounters(s) {
     for (const o of s.objects) this._nextObject = Math.max(this._nextObject, idNumber(o.id, 'o') + 1);
     for (const j of s.joints) this._nextJoint = Math.max(this._nextJoint, idNumber(j.id, 'j') + 1);
+    for (const v of s.vehicles) this._nextVehicle = Math.max(this._nextVehicle, idNumber(v.id, 'v') + 1);
   }
 
   /** @returns {SandboxScene} a deep, unfrozen, JSON-serialisable copy */
@@ -474,17 +552,21 @@ export function objectAabb(o) {
 }
 
 /**
- * Axis-aligned bounds of the scene's objects, or null when it has none.
- * @param {{ objects: readonly Pick<SandboxObject, 'position' | 'rotation' | 'shape'>[] }} scene
+ * Axis-aligned bounds of the scene's objects and vehicles (their undeformed boxes), or null
+ * when it has neither.
+ * @param {{ objects: readonly Pick<SandboxObject, 'position' | 'rotation' | 'shape'>[],
+ *   vehicles?: readonly Pick<SandboxVehicle, 'position' | 'yaw' | 'model'>[] }} scene
  * @returns {{ min: Vec3, max: Vec3 } | null}
  */
 export function sceneBounds(scene) {
-  if (!scene.objects.length) return null;
+  const vehicles = scene.vehicles ?? [];
+  if (!scene.objects.length && !vehicles.length) return null;
   /** @type {Vec3} */ const min = [Infinity, Infinity, Infinity];
   /** @type {Vec3} */ const max = [-Infinity, -Infinity, -Infinity];
-  for (const o of scene.objects) {
-    const b = objectAabb(o);
+  const grow = (b) => {
     for (let i = 0; i < 3; i++) { if (b.min[i] < min[i]) min[i] = b.min[i]; if (b.max[i] > max[i]) max[i] = b.max[i]; }
-  }
+  };
+  for (const o of scene.objects) grow(objectAabb(o));
+  for (const v of vehicles) grow(vehicleAabb(v));
   return { min, max };
 }

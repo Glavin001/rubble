@@ -4,10 +4,11 @@
 // costs a few dozen elements, not 20,000.
 import { GENERATORS, generate, objectAabb, sceneBounds } from './sandbox-doc.mjs';
 import { h, errorMessage, SHAPE_ICON } from './sandbox-ui-dom.mjs';
+import { buildVehiclePalette, VEHICLE_ICON } from './sandbox-ui-vehicles.mjs';
 
 /** @typedef {import('./sandbox-doc.mjs').SceneDoc} SceneDoc */
 /** @typedef {import('./sandbox-view.mjs').View} View */
-/** @typedef {{ doc: SceneDoc, view: View, status: (msg: string, bad?: boolean) => void }} PanelApp */
+/** @typedef {{ doc: SceneDoc, view: View, sim: import('./sandbox-world.mjs').Sim, status: (msg: string, bad?: boolean) => void }} PanelApp */
 
 /** Default shapes the palette adds. */
 const NEW_SHAPES = {
@@ -77,6 +78,7 @@ export function buildPalette(root, app) {
     h('div', { class: 'row' },
       ...Object.keys(NEW_SHAPES).map((k) => h('button', { class: 'add', title: `Add a ${k} at the camera target`, dataset: { add: k }, onclick: () => add(k) }, h('span', { class: 'icon' }, SHAPE_ICON[k]), ` ${k}`))),
   );
+  buildVehiclePalette(root, app);
 
   // The generator form is built from the generator's own parameter definitions.
   const kinds = Object.keys(GENERATORS);
@@ -135,14 +137,15 @@ export function buildOutliner(root, app) {
   const spacer = h('div', { class: 'spacer' });
   const rows = h('div', { class: 'rows' });
   const scroller = h('div', { class: 'outliner-scroll', onscroll: () => draw() }, spacer, rows);
-  root.append(h('div', { class: 'section-title' }, 'Objects ', count), filter, scroller);
+  root.append(h('div', { class: 'section-title' }, 'Scene ', count), filter, scroller);
 
   /** @type {any[]} */
   let list = [];
   let selected = new Set();
   const refilter = () => {
     const q = filter.value.trim().toLowerCase();
-    const all = doc.scene.objects;
+    // Vehicles first (a few at most), then the objects.
+    const all = [...doc.scene.vehicles, ...doc.scene.objects];
     list = q ? all.filter((o) => o.name.toLowerCase().includes(q) || o.id === q) : all;
     count.textContent = q ? `${list.length} of ${all.length}` : `${all.length}`;
     spacer.style.height = `${list.length * ROW}px`;
@@ -156,10 +159,11 @@ export function buildOutliner(root, app) {
     const out = [];
     for (let i = first; i < last; i++) {
       const o = list[i];
-      out.push(h('div', { class: `orow${selected.has(o.id) ? ' sel' : ''}`, dataset: { id: o.id }, title: `${o.id} · ${o.type}` },
-        h('span', { class: 'icon', style: `color:${o.color}` }, SHAPE_ICON[o.shape.type]),
+      const car = !o.shape;
+      out.push(h('div', { class: `orow${selected.has(o.id) ? ' sel' : ''}`, dataset: { id: o.id }, title: `${o.id} · ${car ? `vehicle (${o.model})` : o.type}` },
+        h('span', { class: 'icon', style: `color:${o.color}` }, car ? VEHICLE_ICON : SHAPE_ICON[o.shape.type]),
         h('span', { class: 'oname' }, o.name),
-        o.type !== 'dynamic' ? h('span', { class: 'muted small' }, o.type) : null));
+        car ? h('span', { class: 'muted small' }, 'vehicle') : o.type !== 'dynamic' ? h('span', { class: 'muted small' }, o.type) : null));
     }
     rows.replaceChildren(...out);
   };

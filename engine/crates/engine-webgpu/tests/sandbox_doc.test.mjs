@@ -380,3 +380,120 @@ test('one generate call can make 10,000+ objects', () => {
     assert.ok(r.ids.length >= 10000, `${kind}: ${r.ids.length}`);
   }
 });
+
+// ---------------------------------------------------------------- vehicles
+import { VEHICLE_MODELS, vehicleAabb, wrapYaw } from '../sandbox-doc.mjs';
+import { readFileSync } from 'node:fs';
+
+test('vehicles: defaults, ids shared with objects, model sizes', () => {
+  assert.deepEqual(emptyScene().vehicles, []);
+  assert.deepEqual(validateScene({}).vehicles, []);
+  const doc = new SceneDoc();
+  doc.apply({ op: 'setGround', patch: { y: 0.5 } });
+  const changes = [];
+  doc.subscribe((c) => changes.push(c));
+  const { ids } = doc.apply({ op: 'addVehicles', vehicles: [{}, { name: 'blue', position: [5, 0.5, 0], yaw: Math.PI / 2, color: '#0000ff' }] });
+  assert.deepEqual(ids, ['v1', 'v2']);
+  const v1 = doc.vehicle('v1');
+  assert.deepEqual(plain(v1), { id: 'v1', name: 'sedan 1', model: 'sedan', position: [0, 0.5, 0], yaw: 0, color: v1.color });
+  assert.match(v1.color, /^#[0-9a-f]{6}$/);
+  assert.equal(doc.vehicle('v2').yaw, Math.PI / 2);
+  assert.equal(changes.at(-1).vehicles, true);
+  // One id space: an object cannot take a vehicle's id, nor a vehicle an object's.
+  refuses(() => doc.apply({ op: 'add', objects: [box(0, 0.5, 0, { id: 'v1' })] }), 'invalid', 'objects[0].id');
+  doc.apply({ op: 'add', objects: [box(0, 0.5, 9, { id: 'crate' })] });
+  refuses(() => doc.apply({ op: 'addVehicles', vehicles: [{ id: 'crate' }] }), 'invalid', 'vehicles[0].id');
+  refuses(() => doc.apply({ op: 'addVehicles', vehicles: [{ id: 'v1' }] }), 'invalid', 'vehicles[0].id');
+  // The model's size is the real sedan's (548 nodes: 4.9 m long, 1.9 m wide, 1.4 m high).
+  const m = VEHICLE_MODELS.sedan;
+  assert.ok(m.size[0] > 4.5 && m.size[0] < 5.2 && m.size[2] > 1.7 && m.size[2] < 2.0 && m.size[1] > 1.3 && m.size[1] < 1.6, String(m.size));
+  assert.ok(m.wheels.front - m.wheels.rear > 2.6 && m.wheels.front - m.wheels.rear < 3.0, 'wheelbase');
+  const b = vehicleAabb(doc.vehicle('v2'));
+  // Turned to face +X: its length runs along x.
+  assert.ok(Math.abs(b.max[0] - b.min[0] - m.size[0]) < 1e-9 && Math.abs(b.max[2] - b.min[2] - m.size[2]) < 1e-9, JSON.stringify(b));
+  assert.equal(b.min[1], 0.5);
+  const all = sceneBounds(doc.scene);
+  assert.ok(all.max[0] >= b.max[0] && all.min[1] <= 0.5, 'sceneBounds includes the vehicles');
+});
+
+test('vehicles: refusals name the code and path', () => {
+  const doc = new SceneDoc();
+  refuses(() => doc.apply({ op: 'addVehicles', vehicles: [] }), 'invalid', 'vehicles');
+  refuses(() => doc.apply({ op: 'addVehicles', vehicles: [{ model: 'tank' }] }), 'invalid', 'vehicles[0].model');
+  refuses(() => doc.apply({ op: 'addVehicles', vehicles: [{ position: [0, NaN, 0] }] }), 'invalid', 'vehicles[0].position[1]');
+  refuses(() => doc.apply({ op: 'addVehicles', vehicles: [{}, { yaw: 'north' }] }), 'invalid', 'vehicles[1].yaw');
+  refuses(() => doc.apply({ op: 'addVehicles', vehicles: [{ color: 'red' }] }), 'invalid', 'vehicles[0].color');
+  refuses(() => doc.apply({ op: 'addVehicles', vehicles: [{ wheels: 6 }] }), 'invalid', 'vehicles[0].wheels');
+  assert.equal(doc.scene.vehicles.length, 0, 'all or nothing');
+  doc.apply({ op: 'addVehicles', vehicles: [{}] });
+  refuses(() => doc.apply({ op: 'updateVehicles', ids: ['v9'], patch: { yaw: 1 } }), 'notFound', 'ids[0]');
+  refuses(() => doc.apply({ op: 'updateVehicles', ids: ['v1'], patch: { id: 'x' } }), 'invalid', 'patch.id');
+  refuses(() => doc.apply({ op: 'removeVehicles', ids: ['v1', 'nope'] }), 'notFound', 'ids[1]');
+  refuses(() => doc.applyAll([{ op: 'removeVehicles', ids: ['v1'] }, { op: 'updateVehicles', ids: ['v1'], patch: {} }]), 'notFound', 'ops[1].ids[0]');
+  assert.equal(doc.scene.vehicles.length, 1, 'a refused batch changes nothing');
+  refuses(() => validateScene({ vehicles: [{ id: 'a' }, { id: 'a' }] }), 'invalid', 'vehicles[1].id');
+  refuses(() => validateScene({ objects: [box(0, 0.5, 0, { id: 'a' })], vehicles: [{ id: 'a' }] }), 'invalid', 'vehicles[0].id');
+});
+
+test('vehicles: update, yaw wrapping, remove, duplicate, clear, load, undo round trips', () => {
+  const doc = new SceneDoc();
+  const snaps = [plain(doc.scene)];
+  const step = (op) => { const r = doc.apply(op); snaps.push(plain(doc.scene)); return r; };
+  step({ op: 'addVehicles', vehicles: [{ position: [0, 0, 0] }] });
+  step({ op: 'updateVehicles', ids: ['v1'], patch: { position: [2, 0, -3], yaw: 7, name: 'mine' } });
+  const v = doc.vehicle('v1');
+  assert.deepEqual(plain(v.position), [2, 0, -3]);
+  assert.ok(Math.abs(v.yaw - wrapYaw(7)) < 1e-12 && v.yaw >= -Math.PI && v.yaw < Math.PI, String(v.yaw));
+  assert.equal(v.name, 'mine');
+  const dup = step({ op: 'duplicate', ids: ['v1'] });
+  assert.deepEqual(dup.ids, []);
+  assert.deepEqual(dup.vehicles, ['v2']);
+  // Placed clear of the original along +X.
+  const a = vehicleAabb(doc.vehicle('v1')), b = vehicleAabb(doc.vehicle('v2'));
+  assert.ok(b.min[0] >= a.max[0], `${a.max[0]} <= ${b.min[0]}`);
+  step({ op: 'add', objects: [box(0, 0.5, 20)] });
+  const mixed = step({ op: 'duplicate', ids: ['o1', 'v1'], offset: [0, 0, 10] });
+  assert.equal(mixed.ids.length, 1);
+  assert.equal(mixed.vehicles.length, 1);
+  step({ op: 'removeVehicles', ids: ['v1'] });
+  assert.equal(doc.vehicle('v1'), undefined);
+  step({ op: 'clear' });
+  assert.deepEqual(doc.scene.vehicles, []);
+  // Every step undoes to the scene before it and redoes to the scene after it.
+  for (let i = snaps.length - 2; i >= 0; i--) { doc.undo(); assert.deepEqual(plain(doc.scene), snaps[i], `undo to ${i}`); }
+  for (let i = 1; i < snaps.length; i++) { doc.redo(); assert.deepEqual(plain(doc.scene), snaps[i], `redo to ${i}`); }
+  // load: vehicles round trip; new ids continue after the loaded ones.
+  doc.apply({ op: 'load', scene: { vehicles: [{ id: 'v7' }, { position: [6, 0, 0] }] } });
+  assert.deepEqual(doc.scene.vehicles.map((x) => x.id), ['v7', 'v8']);
+  assert.deepEqual(doc.apply({ op: 'addVehicles', vehicles: [{ position: [0, 0, 9] }] }).ids, ['v9']);
+  assert.deepEqual(validateScene(doc.toJSON()).vehicles, plain(doc.scene.vehicles));
+});
+
+test('vehicles: undo announces the change and the limit is loud', () => {
+  const doc = new SceneDoc();
+  const seen = [];
+  doc.subscribe((c) => seen.push(c.vehicles));
+  doc.apply({ op: 'addVehicles', vehicles: [{}] });
+  doc.undo();
+  doc.redo();
+  assert.deepEqual(seen, [true, true, true]);
+  assert.equal(LIMITS.maxVehicles, 32);
+  const many = Array.from({ length: LIMITS.maxVehicles }, (_, i) => ({ position: [i * 6, 0, 0] }));
+  refuses(() => doc.apply({ op: 'addVehicles', vehicles: many }), 'limit', 'vehicles');
+  doc.apply({ op: 'addVehicles', vehicles: many.slice(1) });
+  assert.equal(doc.scene.vehicles.length, LIMITS.maxVehicles);
+  refuses(() => doc.apply({ op: 'duplicate', ids: ['v1'] }), 'limit');
+  refuses(() => validateScene({ vehicles: [...many, {}] }), 'limit', 'vehicles');
+});
+
+test('the drive example validates and its vehicles stand clear of its objects', () => {
+  const raw = JSON.parse(readFileSync(new URL('../sandbox-scenes/drive.json', import.meta.url), 'utf8'));
+  const s = validateScene(raw);
+  assert.ok(s.vehicles.length >= 1);
+  const index = JSON.parse(readFileSync(new URL('../sandbox-scenes/index.json', import.meta.url), 'utf8'));
+  assert.ok(index.examples.some((e) => e.name === 'drive'));
+  for (const v of s.vehicles) {
+    const b = vehicleAabb(v);
+    for (const o of s.objects) assert.ok(!overlaps(b, objectAabb(o)), `${v.id} overlaps ${o.id}`);
+  }
+});

@@ -8,6 +8,7 @@ import { h, errorMessage, typing, download } from './sandbox-ui-dom.mjs';
 import { buildPalette, buildOutliner } from './sandbox-ui-panels.mjs';
 import { buildInspector } from './sandbox-ui-inspector.mjs';
 import { buildAgentPanel } from './sandbox-ui-agent.mjs';
+import { bindDriving, buildDriveHud, deleteOps } from './sandbox-ui-vehicles.mjs';
 
 /** @typedef {import('./sandbox-doc.mjs').SceneDoc} SceneDoc */
 /** @typedef {import('./sandbox-world.mjs').Sim} Sim */
@@ -42,20 +43,23 @@ export function createUI(app) {
     clearTimeout(statusTimer);
     statusTimer = window.setTimeout(() => { statusEl.textContent = ''; }, bad ? 12000 : 5000);
   };
-  const panelApp = { doc, view, status };
+  const panelApp = { doc, view, sim, status };
 
   const toolbar = buildToolbar(app, status);
   buildPalette($('palette'), panelApp);
   buildOutliner($('outliner'), panelApp);
   buildInspector($('inspector'), panelApp);
   const agentPanel = buildAgentPanel($('agent'), app);
-  const hud = buildHud(app);
-  bindKeys(app, toolbar, status);
+  const driveHud = buildDriveHud(app);
+  const statsHud = buildHud(app);
+  const hud = () => { statsHud(); driveHud(); };
+  bindKeys(app, toolbar, status, bindDriving(app, status));
+  view.onSelection(() => driveHud());
 
   const info = $('status-info');
   const updateInfo = () => {
     const s = doc.scene;
-    info.textContent = `${s.objects.length} objects · ${s.joints.length} joints · rev ${doc.revision} · ${view.backend || 'no renderer'}`;
+    info.textContent = `${s.objects.length} objects · ${s.joints.length} joints · ${s.vehicles.length} vehicles · rev ${doc.revision} · ${view.backend || 'no renderer'}`;
   };
   doc.subscribe(updateInfo);
   updateInfo();
@@ -73,7 +77,7 @@ function buildToolbar(app, status) {
   const run = async (fn) => {
     try { await fn(); } catch (e) { status(errorMessage(e), true); }
   };
-  const play = h('button', { id: 'btn-play', class: 'primary', title: 'Space', onclick: () => run(() => (sim.state === 'playing' ? sim.pause() : sim.play())) }, 'Play');
+  const play = h('button', { id: 'btn-play', class: 'primary', title: 'Space or P (P while driving)', onclick: () => run(() => (sim.state === 'playing' ? sim.pause() : sim.play())) }, 'Play');
   const step = h('button', { id: 'btn-step', title: 'One 1/60 s step', onclick: () => run(() => sim.step(1)) }, 'Step');
   const reset = h('button', { id: 'btn-reset', title: 'Back to the document', onclick: () => sim.reset() }, 'Reset');
   const undo = h('button', { id: 'btn-undo', onclick: () => doc.undo() }, 'Undo');
@@ -151,6 +155,7 @@ function buildHud(app) {
       h('span', null, `step ${s.steps}`),
       h('span', null, `${s.simulatedSeconds.toFixed(2)} s`),
       h('span', null, `${s.bodies} bodies`),
+      s.vehicles ? h('span', null, `${s.vehicles} vehicles`) : null,
       h('span', null, `${s.awake} awake`),
       h('span', { class: over ? 'bad' : '', title: `GPU time of the last step against the ${STEP_BUDGET_MS} ms real-time budget` }, `${msText} / ${STEP_BUDGET_MS} ms`),
       s.lostEvents ? h('span', { class: 'bad', title: 'a World capacity ran out this frame' }, `overflow ${s.lostEvents}`) : null,
@@ -160,22 +165,31 @@ function buildHud(app) {
 }
 
 /**
- * Keyboard shortcuts (not while typing in a field).
+ * Keyboard shortcuts (not while typing in a field). While the simulation plays with vehicles
+ * in the scene, driving's keys come first (W/S/A/D, arrows, Space; P pauses).
  * @param {UIApp} app @param {{ togglePlay(): void, step(): void, sync(): void }} toolbar @param {(m: string, bad?: boolean) => void} status
+ * @param {{ handles(e: KeyboardEvent): boolean }} driving
  */
-function bindKeys(app, toolbar, status) {
+function bindKeys(app, toolbar, status, driving) {
   const { doc, view } = app;
   addEventListener('keydown', (e) => {
     if (typing(e)) return;
+    if (driving.handles(e)) return;
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
     const sel = view.selection;
     const act = (fn) => { e.preventDefault(); try { fn(); } catch (err) { status(errorMessage(err), true); } };
     if (mod && key === 'z') act(() => (e.shiftKey ? doc.redo() : doc.undo()));
     else if (mod && key === 'y') act(() => doc.redo());
-    else if (mod && key === 'd') act(() => { if (sel.length) view.select(doc.apply({ op: 'duplicate', ids: sel, offset: [0.25, 0, 0.25] }, 'Duplicate').ids); });
+    else if (mod && key === 'd') act(() => {
+      if (!sel.length) return;
+      // Vehicles are copied beside the selection (the default offset), clear of the originals.
+      const cars = sel.some((id) => doc.vehicle(id));
+      const r = doc.apply({ op: 'duplicate', ids: sel, ...(cars ? {} : { offset: [0.25, 0, 0.25] }) }, 'Duplicate');
+      view.select([...r.ids, ...(r.vehicles ?? [])]);
+    });
     else if (mod || e.altKey) return;
-    else if (key === 'delete' || key === 'backspace') act(() => { if (sel.length) doc.apply({ op: 'remove', ids: sel }, sel.length === 1 ? 'Delete object' : `Delete ${sel.length} objects`); });
+    else if (key === 'delete' || key === 'backspace') act(() => { if (sel.length) doc.applyAll(deleteOps(doc, sel), sel.length === 1 ? 'Delete' : `Delete ${sel.length}`); });
     else if (key === 'w') act(() => { view.setGizmo('translate'); toolbar.sync(); });
     else if (key === 'e') act(() => { view.setGizmo('rotate'); toolbar.sync(); });
     else if (key === 'f') act(() => view.frame(sel));

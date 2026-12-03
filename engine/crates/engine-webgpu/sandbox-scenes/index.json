@@ -14,6 +14,11 @@
       "name": "chain",
       "title": "Chain",
       "description": "Fourteen capsule links on spherical joints hanging from a static link, swinging onto a short stack."
+    },
+    {
+      "name": "drive",
+      "title": "Drive",
+      "description": "A sedan to drive (press Play, then W/A/S/D) at a brick wall, a parked sedan and a pyramid of light boxes."
     }
   ]
 }

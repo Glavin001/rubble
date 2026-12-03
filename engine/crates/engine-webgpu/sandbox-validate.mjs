@@ -33,6 +33,14 @@
  * @property {Vec3} axis
  * @property {number | null} length
  *
+ * @typedef {object} SandboxVehicle
+ * @property {string} id
+ * @property {string} name
+ * @property {'sedan'} model                a key of VEHICLE_MODELS
+ * @property {Vec3} position                the ground point under the vehicle's middle
+ * @property {number} yaw                   radians about +Y, in [-pi, pi): 0 faces +Z, forward (sin yaw, 0, cos yaw)
+ * @property {string} color
+ *
  * @typedef {{ kind: 'plane' | 'none', y: number, friction: number }} SandboxGround
  * @typedef {{ position: Vec3, target: Vec3 }} SandboxCamera
  * @typedef {object} SandboxScene
@@ -42,10 +50,36 @@
  * @property {SandboxGround} ground
  * @property {SandboxObject[]} objects
  * @property {SandboxJoint[]} joints
+ * @property {SandboxVehicle[]} vehicles
  * @property {SandboxCamera} camera
  */
 
-export const LIMITS = Object.freeze({ maxObjects: 20000, maxJoints: 4000, maxOpsPerCall: 1000 });
+// maxVehicles: the largest fleet of the generated sedan the engine builds and measures in one
+// World (the vehicle lab's multi-car run, `rubble::vehicle_lab::MAX_CARS` = 32, and the
+// fixtures of 1 to 32 cars the GPU checks replay). The solver itself takes more (one
+// workgroup a vehicle past 256), but nothing measures a bigger fleet of this car.
+export const LIMITS = Object.freeze({ maxObjects: 20000, maxJoints: 4000, maxVehicles: 32, maxOpsPerCall: 1000 });
+
+/**
+ * The vehicles a scene can place. Numbers are the generated sedan's own (`engine-vehiclegen`,
+ * rigged by `vehicle_gen_rig sedan`, as served from __mods/sedan_new): its node box 4.886 m
+ * long, 1.889 m wide and 1.433 m from the ground to its roof's top node; its nodes' mass
+ * 1447.7 kg (the rig's report); its wheel hubs 2.83 m apart, the front one 1.479 m ahead of
+ * the box's middle, 0.64 m out from the centre line plus the tyre, at 0.34 m. The size draws
+ * the editor's stand-in and bounds the vehicle; the physics loads the model's own files.
+ */
+export const VEHICLE_MODELS = Object.freeze({
+  sedan: Object.freeze({
+    title: 'Sedan',
+    description: 'Rubble\'s generated sedan: a four-door car of 548 nodes and 3,548 beams that bends, crumples and breaks, on four driven raycast wheels. Self-collision on.',
+    size: Object.freeze([4.886, 1.433, 1.889]),
+    mass: 1447.7,
+    wheels: Object.freeze({ front: 1.479, rear: -1.351, track: 1.6, radius: 0.34, width: 0.24 }),
+  }),
+});
+export const VEHICLE_FIELDS = ['id', 'name', 'model', 'position', 'yaw', 'color'];
+/** Paints new vehicles take by number. */
+export const VEHICLE_PAINT = ['#b3241c', '#1d4f91', '#e0e0e0', '#2f6b3a', '#d9a21b', '#3a3a3f'];
 
 /** Bounds that keep a number inside what the World and the viewport handle sensibly. */
 export const RANGES = Object.freeze({
@@ -65,7 +99,7 @@ export const JOINT_TYPES = /** @type {const} */ (['revolute', 'spherical', 'weld
 export const GROUND_KINDS = /** @type {const} */ (['plane', 'none']);
 export const OBJECT_FIELDS = ['id', 'name', 'type', 'position', 'rotation', 'linearVelocity', 'angularVelocity', 'shape', 'density', 'friction', 'restitution', 'color'];
 export const JOINT_FIELDS = ['id', 'type', 'a', 'b', 'anchor', 'axis', 'length'];
-const SCENE_FIELDS = ['version', 'name', 'world', 'ground', 'objects', 'joints', 'camera'];
+const SCENE_FIELDS = ['version', 'name', 'world', 'ground', 'objects', 'joints', 'vehicles', 'camera'];
 
 /** Distinct colours that read on the dark viewport; objects without a colour take one by index. */
 export const PALETTE = ['#e07a5f', '#81b29a', '#f2cc8f', '#6d9dc5', '#c08497', '#9a8c98', '#f4a261', '#90be6d'];
@@ -251,6 +285,68 @@ export function completeObject(f, objId, n, path) {
   });
 }
 
+/** A yaw in [-pi, pi). */
+export function wrapYaw(a) {
+  const t = 2 * Math.PI;
+  const w = a - t * Math.floor((a + Math.PI) / t);
+  return w >= Math.PI ? w - t : w;
+}
+
+/**
+ * The fields present in a partial vehicle (an addVehicles entry or an updateVehicles patch),
+ * checked and normalised; absent fields stay absent.
+ * @param {unknown} v @param {string} path @param {{ allowId?: boolean }} [opts]
+ * @returns {Partial<SandboxVehicle>}
+ */
+export function vehicleFields(v, path, { allowId = true } = {}) {
+  const allowed = allowId ? VEHICLE_FIELDS : VEHICLE_FIELDS.filter((f) => f !== 'id');
+  const r = record(v, path, allowed);
+  /** @type {Partial<SandboxVehicle>} */
+  const o = {};
+  if (r.id !== undefined) o.id = id(r.id, at(path, 'id'));
+  if (r.name !== undefined) o.name = str(r.name, at(path, 'name'));
+  if (r.model !== undefined) o.model = /** @type {'sedan'} */ (oneOf(r.model, at(path, 'model'), Object.keys(VEHICLE_MODELS)));
+  if (r.position !== undefined) o.position = vec3(r.position, at(path, 'position'));
+  if (r.yaw !== undefined) o.yaw = wrapYaw(num(r.yaw, at(path, 'yaw'), { min: -1000, max: 1000 }));
+  if (r.color !== undefined) o.color = color(r.color, at(path, 'color'));
+  return o;
+}
+
+/**
+ * A complete vehicle from checked fields and the defaults: the sedan, on the ground
+ * (`groundY`) at the origin, facing +Z. `n` numbers the default name and picks the paint.
+ * @param {Partial<SandboxVehicle>} f @param {string} vid @param {number} n @param {number} groundY
+ * @returns {SandboxVehicle}
+ */
+export function completeVehicle(f, vid, n, groundY) {
+  const model = f.model ?? 'sedan';
+  return /** @type {SandboxVehicle} */ (Object.freeze({
+    id: vid,
+    name: f.name ?? `${VEHICLE_MODELS[model].title.toLowerCase()} ${n}`,
+    model,
+    position: Object.freeze(f.position ?? [0, groundY, 0]),
+    yaw: f.yaw ?? 0,
+    color: f.color ?? VEHICLE_PAINT[(n - 1 + VEHICLE_PAINT.length) % VEHICLE_PAINT.length],
+  }));
+}
+
+/** The height vehicles stand on by default: the ground plane's, else 0. @param {SandboxGround} g */
+export const groundHeight = (g) => (g.kind === 'plane' ? g.y : 0);
+
+/**
+ * World-space axis-aligned bounds of a vehicle from its model's size and its yaw (its
+ * undeformed box: the edited pose).
+ * @param {Pick<SandboxVehicle, 'position' | 'yaw' | 'model'>} v
+ * @returns {{ min: Vec3, max: Vec3 }}
+ */
+export function vehicleAabb(v) {
+  const [len, height, width] = VEHICLE_MODELS[v.model].size;
+  const s = Math.abs(Math.sin(v.yaw)), c = Math.abs(Math.cos(v.yaw));
+  const ex = s * len / 2 + c * width / 2, ez = c * len / 2 + s * width / 2;
+  const p = v.position;
+  return { min: [p[0] - ex, p[1], p[2] - ez], max: [p[0] + ex, p[1] + height, p[2] + ez] };
+}
+
 /** The ground, world and camera records with defaults for what is absent. */
 export function groundFields(v, path) {
   const r = record(v, path, ['kind', 'y', 'friction']);
@@ -324,6 +420,7 @@ export function emptyScene() {
     ground: { kind: 'plane', y: 0, friction: 0.6 },
     objects: [],
     joints: [],
+    vehicles: [],
     camera: { position: [12, 8, 12], target: [0, 1, 0] },
   };
 }
@@ -391,5 +488,36 @@ export function validateScene(value, path = '') {
     else { while (explicit.has(`j${nextJ}`)) nextJ++; jid = `j${nextJ++}`; }
     return completeJoint(j, p, jid, lookup);
   });
-  return { version: 1, name, world, ground, objects, joints, camera };
+  const vehicles = validateVehicles(r.vehicles ?? [], at(path, 'vehicles'), ids, groundHeight(ground));
+  return { version: 1, name, world, ground, objects, joints, vehicles, camera };
+}
+
+/**
+ * A scene's vehicles: checked, ids unique and apart from the objects' (`objectIds`: one id
+ * space, so a selection or a tool names one thing), the missing ones given `v<n>`.
+ * @param {unknown} raw @param {string} path @param {Map<string, number>} objectIds @param {number} groundY
+ * @returns {SandboxVehicle[]}
+ */
+function validateVehicles(raw, path, objectIds, groundY) {
+  if (!Array.isArray(raw)) invalid(path, 'expected an array');
+  if (raw.length > LIMITS.maxVehicles) throw new SandboxError('limit', `${raw.length} vehicles; at most ${LIMITS.maxVehicles}`, path);
+  const fields = raw.map((v, i) => vehicleFields(v, at(path, i)));
+  const used = new Set();
+  let next = 1;
+  fields.forEach((f, i) => {
+    if (f.id === undefined) return;
+    if (used.has(f.id)) invalid(at(at(path, i), 'id'), `duplicate id '${f.id}'`);
+    if (objectIds.has(f.id)) invalid(at(at(path, i), 'id'), `id '${f.id}' is an object's`);
+    used.add(f.id);
+    next = Math.max(next, idNumber(f.id, 'v') + 1);
+  });
+  return fields.map((f, i) => {
+    let vid = f.id;
+    if (vid === undefined) {
+      while (used.has(`v${next}`) || objectIds.has(`v${next}`)) next++;
+      vid = `v${next++}`;
+      used.add(vid);
+    }
+    return completeVehicle(f, vid, i + 1, groundY);
+  });
 }
