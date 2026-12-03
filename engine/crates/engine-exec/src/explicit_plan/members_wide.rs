@@ -92,10 +92,12 @@ pub(super) fn on(planner: &FramePlanner, sw: &Switches, steps: u32, vv: bool) ->
 }
 
 /// A frame's choice between this schedule and [`super::vv_wide`]'s (on the split group
-/// path, `group`; `vv`: self split with vehicle contact).
+/// path, `group`; `vv`: self split with vehicle contact): the wide frame for a plan
+/// without a group first where the host takes it (every vehicle on the wide passes
+/// alone, cheaper still), else this one.
 pub(super) fn set_kind(kind: &mut FrameKind, planner: &FramePlanner, sw: &Switches, steps: u32, vv: bool, group: bool) {
-    kind.members_wide = group && on(planner, sw, steps, vv);
-    kind.vv_wide = !kind.members_wide && super::vv_wide::taken(planner, sw, steps, vv, group);
+    kind.vv_wide = super::vv_wide::taken(planner, sw, steps, vv, group);
+    kind.members_wide = !kind.vv_wide && group && on(planner, sw, steps, vv);
 }
 
 /// The split group path's launches of a frame: this schedule's, or [`super::vv_wide`]'s.
@@ -225,8 +227,11 @@ mod tests {
         planner.set_perf_flags2(f2 | PERF2_MEMBERS_WIDE);
         assert_ne!(planner.perf_flags2() & PERF2_MEMBERS_WIDE, 0);
         assert_eq!(planner.words[W_BEAM_ORDER + 1], carried, "host only");
-        // (Whatever the plan's last read: no hint.)
+        // (The host's read of a plan with groups; with none seen the wide frame first.)
         planner.set_vv_wide(true);
+        planner.set_vv_wide_seen(Some(0));
+        let k = frame(&mut planner, &sw, steps).kind;
+        assert!(k.vv_wide && !k.members_wide);
         planner.set_vv_wide_seen(Some(3));
         let on = frame(&mut planner, &sw, steps);
         assert!(on.kind.self_split_vv && on.kind.members_wide && !on.kind.vv_wide);

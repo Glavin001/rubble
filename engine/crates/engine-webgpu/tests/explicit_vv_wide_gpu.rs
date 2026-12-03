@@ -100,6 +100,8 @@ fn fast_paths(gpu: &mut ExplicitBeamsGpu) {
     gpu.set_wide_list(true);
     gpu.set_wide_fused(true);
     gpu.set_wide(true);
+    // (This schedule, not the members' own steps on the wide passes: members_wide_gpu.rs.)
+    gpu.set_perf_flags2(gpu.perf_flags2() & !engine_exec::explicit_plan::PERF2_MEMBERS_WIDE);
 }
 
 /// What the on halves of [`compare`]'s frames were: how many held the wide schedule,
