@@ -562,6 +562,14 @@ part, `roofcmp.py` the roof's beams):
   door 62-74 (40-44), pole roof drop 441-456 (18-24), pole driver's door 92-103 (56-69). The
   twin's roof and B-pillar were held up in the pole by a beam the measured car does not count:
   that is the pole's real gap. Working configuration now `out/kit/fit/twin_ppb_params.json`.
+- The pole, measured on that twin: its B-pillar's steel cut level at 0.5, 0.8, 1.0 and 1.2 m
+  is 1.12, 1.06, 0.76 and 0.97 of the measured car's (`out/kit/fit/cutlevel.py`), but the
+  reduced body carries 91 kN across the car at belt height in the B-pillar zone against 181.
+  The crash's work is about equal (cabin structure 13.9 kJ against 17.4, braces 3.8 against
+  2.1); the door's latch takes 0.1 kJ against 1.2 and its hinges 1.2 against 0.1: the twin's
+  door hangs on its hinges where the measured car's pushes on the B-pillar through its latch.
+  Next: the latch's place and strength against the B-pillar, then outlines from the front in
+  the pole (the roof drop is a shape difference, not an energy one).
 
 ## TODO, in order
 
