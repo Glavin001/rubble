@@ -584,6 +584,8 @@ pub fn write(name: &str, params: &str, dir: &std::path::Path) -> Result<Vec<Stri
     measured::hinge_pillar_feet(&mut parts);
     let a_reinf = measured::a_pillar_reinforcement(&parts);
     parts.extend(a_reinf);
+    let lock = measured::lock_pillars(&parts);
+    parts.extend(lock);
     let cells = measured::roof_cross_members(&parts);
     parts.extend(cells);
     let saddles = measured::tunnel_saddles(&parts);

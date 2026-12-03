@@ -8,7 +8,8 @@
 //! hood's inner ribs (`GEN_FE_HOOD_RIBS`, `=0` out).
 //! Measured and not adopted (off unless set): the tunnel's saddles (`GEN_FE_FLOOR=2..4`), the
 //! roof's cross members as closed cells (`GEN_FE_ROOF=1`), the cowl side as a post from the
-//! sill (`GEN_FE_COWL=1`).
+//! sill (`GEN_FE_COWL=1`, its foot's length `GEN_FE_COWL_FOOT`, standing on the sill `=3`),
+//! the lock pillar (`GEN_FE_LOCK=1`).
 
 use super::{area, box_tube, Part, RHO_STEEL};
 use glam::DVec3;
@@ -234,6 +235,40 @@ pub(super) fn cowl_sides(parts: &[Part]) -> Vec<Part> {
         let (x, z) = (0.5 * (lo.x + hi.x), hi.z + 0.5 * side);
         let (v, t) = box_tube(DVec3::new(x, hi.y, z), DVec3::new(x, if mode == "2" { hi.y - 0.20 } else if mode == "3" { bottom } else { bottom.min(lo.y) }, z), DVec3::X, hi.x - lo.x, side);
         out.push(Part { name: format!("cowl_side_{s}"), kind: "shell", material: hp.material.clone(), thickness: Some(gauge), mass: area(&v, &t) * gauge * RHO_STEEL, added: 0.0, v, t });
+    }
+    out
+}
+
+/// A lock pillar's section (along the car, across it; m): the B-pillar's reinforcement's
+/// across the car, 10 cm along it (the room between the door's rear edge and the wheel arch).
+const LOCK_PILLAR: (f64, f64) = (0.10, 0.06);
+
+/// The lock pillar (§30.13, `GEN_FE_LOCK=1`, measured). A real C-pillar runs on below the
+/// belt as the rear door's lock pillar, down the door's rear edge and forward over the wheel
+/// arch to the sill's rear end. A design's C-pillar ends at the belt: below it the body's
+/// side behind the rear door is its skin alone, and the reduced car carries 3 kN along the
+/// car there at 0.4 of its height where the converted cars carry 82 to 233. A box at the
+/// C-pillar's gauge and grade from the front of the C-pillar's lower edge to the sill's rear
+/// end.
+pub(super) fn lock_pillars(parts: &[Part]) -> Vec<Part> {
+    if !std::env::var("GEN_FE_LOCK").is_ok_and(|v| v == "1") {
+        return Vec::new();
+    }
+    let ext = |p: &Part| p.v.iter().fold((DVec3::splat(f64::MAX), DVec3::splat(f64::MIN)), |(lo, hi), x| (lo.min(*x), hi.max(*x)));
+    let (along, across) = LOCK_PILLAR;
+    let mut out = Vec::new();
+    for s in ["l", "r"] {
+        let Some((slo, shi)) = parts.iter().find(|p| p.name == format!("sill_{s}")).map(ext) else { continue };
+        let Some(cp) = parts.iter().find(|p| p.name == format!("c_pillar_{s}")) else { continue };
+        let ((lo, _), Some(gauge)) = (ext(cp), cp.thickness) else { continue };
+        // the C-pillar's lower edge: its front end (the rear door's rear edge at the belt)
+        let low: Vec<DVec3> = cp.v.iter().filter(|v| v.y < lo.y + 0.06).copied().collect();
+        let Some(front) = low.iter().map(|v| v.z).reduce(f64::max) else { continue };
+        let x_top = low.iter().filter(|v| v.z > front - 0.10).map(|v| v.x).sum::<f64>() / low.iter().filter(|v| v.z > front - 0.10).count() as f64;
+        let top = DVec3::new(x_top, lo.y + 0.03, front + 0.5 * along);
+        let foot = DVec3::new(0.5 * (slo.x + shi.x), slo.y, slo.z + 0.5 * along);
+        let (v, t) = box_tube(top, foot, DVec3::X, across, along);
+        out.push(Part { name: format!("lock_pillar_{s}"), kind: "shell", material: cp.material.clone(), thickness: Some(gauge), mass: area(&v, &t) * gauge * RHO_STEEL, added: 0.0, v, t });
     }
     out
 }

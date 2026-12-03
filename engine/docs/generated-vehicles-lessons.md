@@ -2508,6 +2508,19 @@ two pole roof rows, 0.25 and 0.30 m the pole 32 door row. On the full card 0.14 
 different rows out by 1 to 4 mm: at this margin the rows follow where the reduction puts
 its nodes, not the rule. Not adopted; the default car is unchanged (card byte for byte).
 
+**The lock pillar (`GEN_FE_LOCK=1`, measured, off).** Where the lower body carries less
+along the car: at 0.4 of the height the sedan's side behind the rear door carries 3 to 7 kN
+where the converted cars' carry 82 to 233 (their C-pillars run on below the belt to the
+sill; the design's ends at the belt and the side there is skin alone). Written as a box at
+the C-pillar's gauge and grade, 10 by 6 cm, from the C-pillar's lower front end to the
+sill's rear end (3.9 kg a side). With the adopted hood: the roof rows at offset 64 and 80
+read 0.001 to 0.015 m (further below the references than without it), the hood's rear
+corners and nose no longer rise (+2 and +12 mm), band rule B3 is not met, and the roof
+still travels 42 mm forward at the 56 km/h wall. A member a real car has, and the reduced
+car is worse with it on every measure it was meant for; not adopted. What it shows: the
+back-end sedan's scores at this margin turn on the reduction's node placement, which any
+added steel moves.
+
 Still outside or open: the hood's surface (-17 %, 2 points past), its middle's rise (15 mm
 past, inside as a share of its length), its dome across the car (79 mm against 124 to 146);
 the roof gauge at offset 80, which says the cabin floor between the seats gives less than
