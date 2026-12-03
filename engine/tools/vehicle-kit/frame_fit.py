@@ -238,6 +238,12 @@ def main():
     sec, gy = table()
     warn, parts = [], dict(skin["parts"])
     frame_made = set()
+    # (FRAME_GAUGE_Q reaches the drawn skin's parts too: their gauge at q of the references' range)
+    for k, q in parts.items():
+        if q.get("catalog") in GAUGE_Q and q.get("gauge_m") and q["catalog"] in RANGE:
+            lo, hi = RANGE[q["catalog"]][1]
+            g = (lo + GAUGE_Q[q["catalog"]] * (hi - lo)) * 1e-3
+            parts[k] = dict(q, gauge_m=g, mass_kg=round(q["mass_kg"] * g / q["gauge_m"], 3))
     for cat, rungs in cmap["members"].items():
         for side, f in (("r", lambda x: x), ("l", mirror)):
             r = [[ix[f(n)] for n in rung] for rung in rungs]

@@ -1387,3 +1387,7 @@ part, `roofcmp.py` the roof's beams):
   126 / 188 / 256. The twin gives more at the door beam's height and less above it; the door
   opening's row (120 against 26 mm) magnifies that difference.
 - 80 km/h (wall, offset, pole at 56 and 80): 51 of 117 rows with the 32-80 km/h crashes together.
+- `FRAME_GAUGE_Q` now reaches the drawn skin's parts. The door inner (11 kg, references 23-35)
+  at the most gauge: 23.7 kg, the pole's door opening 121 -> 105 mm (reference 26), 28 of 51
+  rows, parked 2.8 mm. The belt-height give is not the door inner's alone: next, how the door
+  beam's ends bear on the hinge pillar and B-pillar (seals and contact only today).
