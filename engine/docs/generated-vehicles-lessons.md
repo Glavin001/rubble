@@ -2480,6 +2480,34 @@ six long braces across the cabin, as BeamNG's cars have), made by `connect::shel
 on every reduced car. Taking it out would change every reference and a rule adopted from
 the study, to move one row by 9 mm; not done.
 
+**What the freed roof does: the greenhouse racks (measured on films of the 56 km/h wall, 5 ms
+a frame, in the cabin's frame; `out/structure/rack_track.py`, local).** The roof travels
+forward over the floor and, the pillars being raked, its front dips and its rear lifts:
+
+| car | roof's travel forward at its most (mm) | front dips, rear lifts (mm) |
+|---|---|---|
+| default sedan (cabin brace holding) | 31 | 12, 24 |
+| with the roof's cross members (no brace) | 65 | 45, 67 |
+| with the whole cowl side post (`GEN_FE_COWL=1`) | 12 to 18 | |
+| the four converted cars | -14 to 7 | 0 to 92, 16 to 52 |
+
+So the sedan's roof is held along the car by its cabin braces more than by its pillars; the
+converted cars' are not (theirs do not travel with or without that brace). The pillars'
+yield along the car is not short (661 to 721 kN across the glass against 273 to 959), so
+this is their elastic give. Below the belt the sedan carries less along the car than every
+reference (379 to 406 kN at 0.35 to 0.45 of the height against 437 to 1,287).
+
+**The whole cowl side post with the adopted hood (tried for the owner's "can 94 be 95").**
+On the 21 roof and door rows it brings the roof at offset 80 inside (0.061 m) and the
+hood's surface too (-14 %), and leaves the door opening at the 32 km/h pole 3 mm past
+(0.083). Standing the post on the sill's top (`GEN_FE_COWL=3`) loses the roof row again
+(0.030). Its length along the car at the foot (`GEN_FE_COWL_FOOT`, pillar and cowl side
+together; 0.17 m as written, a real one 0.2 to 0.3): 0.14 m kept all 21 rows, 0.20 m lost
+two pole roof rows, 0.25 and 0.30 m the pole 32 door row. On the full card 0.14 m is 94 of
+95 again: the cabin's width at the 20 km/h pole 0.168 m (limit 0.164). Four lengths, four
+different rows out by 1 to 4 mm: at this margin the rows follow where the reduction puts
+its nodes, not the rule. Not adopted; the default car is unchanged (card byte for byte).
+
 Still outside or open: the hood's surface (-17 %, 2 points past), its middle's rise (15 mm
 past, inside as a share of its length), its dome across the car (79 mm against 124 to 146);
 the roof gauge at offset 80, which says the cabin floor between the seats gives less than

@@ -219,17 +219,20 @@ pub(super) fn cowl_sides(parts: &[Part]) -> Vec<Part> {
     // takes the sill's node under the front door in the reduction: two side pole rows out),
     // `=0` none.
     let mode = std::env::var("GEN_FE_COWL").unwrap_or("2".into());
-    if mode != "1" && mode != "2" {
+    if mode != "1" && mode != "2" && mode != "3" {
         return Vec::new();
     }
     let ext = |p: &Part| p.v.iter().fold((DVec3::splat(f64::MAX), DVec3::splat(f64::MIN)), |(lo, hi), x| (lo.min(*x), hi.max(*x)));
     let mut out = Vec::new();
     for s in ["l", "r"] {
-        let Some(bottom) = parts.iter().find(|p| p.name == format!("sill_{s}")).map(|p| ext(p).0.y) else { continue };
+        // (`=3`, measured: the post standing on the sill's top face, not carried to its bottom)
+        let Some(bottom) = parts.iter().find(|p| p.name == format!("sill_{s}")).map(|p| if mode == "3" { ext(p).1.y } else { ext(p).0.y }) else { continue };
         let Some(hp) = parts.iter().find(|p| p.name == format!("hinge_pillar_{s}")) else { continue };
         let ((lo, hi), Some(gauge)) = (ext(hp), hp.thickness) else { continue };
-        let (x, z) = (0.5 * (lo.x + hi.x), hi.z + 0.5 * COWL_SIDE);
-        let (v, t) = box_tube(DVec3::new(x, hi.y, z), DVec3::new(x, if mode == "2" { hi.y - 0.20 } else { bottom.min(lo.y) }, z), DVec3::X, hi.x - lo.x, COWL_SIDE);
+        // (`GEN_FE_COWL_FOOT=m`, measured: the pillar and its cowl side that long along the car together)
+        let side = std::env::var("GEN_FE_COWL_FOOT").ok().and_then(|v| v.parse::<f64>().ok()).map_or(COWL_SIDE, |f| (f - (hi.z - lo.z)).max(0.02));
+        let (x, z) = (0.5 * (lo.x + hi.x), hi.z + 0.5 * side);
+        let (v, t) = box_tube(DVec3::new(x, hi.y, z), DVec3::new(x, if mode == "2" { hi.y - 0.20 } else if mode == "3" { bottom } else { bottom.min(lo.y) }, z), DVec3::X, hi.x - lo.x, side);
         out.push(Part { name: format!("cowl_side_{s}"), kind: "shell", material: hp.material.clone(), thickness: Some(gauge), mass: area(&v, &t) * gauge * RHO_STEEL, added: 0.0, v, t });
     }
     out
