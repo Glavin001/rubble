@@ -1,0 +1,301 @@
+# Vehicle kit: handoff (2026-12-03)
+
+For the next worker on the vehicle kit. Read this, then `docs/vehicle-kit.md` (what a kit car
+models), `docs/vehicle-part-table.md` (the reference ranges) and
+`docs/generated-vehicles-lessons.md` section 30.13 (the measurements behind every statement
+here). Branch: `claude/bold-snyder-bafa1d`, pushed. No pull request is open.
+
+## The goal, in the owner's words (restated 2026-12-03)
+
+"Our goal is to make vehicles that crash realistically, visually and physically, and to have a
+vehicle kit as the foundation for enabling us to very efficiently and quickly develop these
+vehicles so that you can use code to produce a vehicle model. That vehicle model will have
+everything needed for the visuals and the node beams and all the material appropriate
+strengths, etc. So it's visually and physically accurate following all the rules and best
+practices. And you get that for free so that if someone tries to make a new vehicle, ideally
+it's helping them guide towards the ideal state. So the goal is that if anyone wants to build
+a vehicle like BeamNG, but for Rubble, we should be the most efficient and realistic /
+high-quality / accurate way to do it programmatically."
+
+What follows from it:
+
+- **The kit is the product.** A vehicle written with it gets, from one definition: the drawn
+  mesh, the collision skin, nodes, beams, strengths from real sections and materials, and
+  fastening, with the rules applied without the writer asking, and a check that says what is
+  still wrong and where.
+- **It does not have to be the current generated sedan**, which has known faults. The old
+  sedan design is not a base to preserve; it stays shipped only until something better is
+  confirmed.
+- **Realism is judged against the reference cars** (the converted government cars and the
+  ETK): by generator rules only, parts fastened and deforming as theirs do, the front
+  crumpling and the cabin holding up to 80 km/h into a wall, offset block and side pole;
+  crash contours by part, seam gaps, the connection census, crash-reference numbers and
+  filmed frames; pitch, door-opening change, seam opening and fastening counts inside the
+  references' range, no energy created. Explicit 2 kHz solver only.
+- The twin (a reference car recreated in kit code) is the proof that the kit can do this: it
+  has one right answer for every number and every shape.
+
+## The design requirement the kit does not meet yet (owner, 2026-12-03)
+
+"It should be compositional and be able to make arbitrary shape and flexible because we want
+to support essentially all kinds of vehicles and even things that are not vehicles, but right
+now our focus is vehicles. So it shouldn't be that we take some generic sedan and then tweak
+its parameters. It should be that we have something that could be parameterized, but it is
+still functional code that can be changed and influenced to recreate any chosen vehicle
+accurately."
+
+Where the kit as committed falls short of that, each a thing to change:
+
+- **A vehicle names a base design** (`Vehicle::design`, `params`): its outer surface,
+  closures, mechanical parts and layout all come from one of the registry's designs, and the
+  kit's parts are swapped into it (`PartOut::replaces`). A kit vehicle must instead be a
+  whole: its own layout and every part, with no design underneath.
+- **Parts read the design's sheets** (`Ctx::base`): a rail follows the design's rail line, a
+  cowl the design's cowl box, the roof rail the design's roof edge. A part must take its
+  geometry as its own input (a centre line and sections; boundary and section curves), from
+  the vehicle's source or from a fitter.
+- **`Resheet`** (the design's sheet at another gauge) is a stopgap and goes with the base.
+- **Parts cannot see each other**: `Ctx` holds design sheets only, so a part that meets
+  another kit part is handed a copy of that part's parameters, and a join to a kit sheet
+  fails at build if that part is absent. Composition needs parts that refer to each other
+  (named points and edges a neighbour can attach to) and joins resolved after all parts are
+  built.
+- **The part types are sedan nouns** (`FrontRail`, `Cowl`, `StrutTower`). Keep them as a
+  thin vocabulary over general primitives that can make any shape: a closed or open section
+  swept along a path with a section that may change along it; a panel from boundary and
+  section curves; a solid block with mass; a join by kind and place. A truck frame, a
+  motorcycle tube or a crane boom is then the same primitives under other names.
+- **The layout is the sedan's** (`structure::Lines`): hard points must be the vehicle's own
+  named points, not a fixed struct of one body style.
+- **Left and right**: `both_sides` only renames an `_l` suffix.
+- **Materials**: no grade between about 380 and 1000 MPa yield, which a B-pillar needs.
+
+What to keep: one definition giving drawn mesh, collision skin, nodes, beams and strengths;
+the back end (neutral summary, reduction, strength from the steel between nodes); the
+measuring tools; the reference part table; the rules below.
+
+## Where it stands
+
+**The goal is not met.** Three cars exist:
+
+| Car | What it is | Crash rows passed against the mid-size reference |
+|---|---|---|
+| `sedan` | the shipped zone-table sedan, unchanged | (not on this table) |
+| `sedan_kit` | the sedan design with six kit parts in place of its own members (front rails, upper rails, rear cross member, rear wheel houses, lock pillars, rear rails) | 54 of 87 |
+| `twin_midsize` | see below | 32 of 87 (42 before the last merge: see "Last merge") |
+
+`sedan_kit`'s summary hash is `54c27f460e47`. It is the regression anchor: a change that is
+not meant to alter it must leave that hash as it is. The plain `sedan` summary must stay byte
+for byte equal to the one kept in `out/kit/anchor/sedan`.
+
+### What `twin_midsize` is today, and why the owner rejected it
+
+It is **the old sedan design stretched to a reference car's published dimensions**, with its
+body steel replaced part by part: about ten parts drawn by the kit, the rest the design's own
+sheets given the reference's gauge and grade (`Resheet`). Its outer surface, closures and
+mechanical parts are all the old design's. It does not look like the reference, and no check
+compares shape: `twin_parts.py` compares mass, gauge, yield, bounding extent and section
+force, so a part can pass every row and be a different shape.
+
+The owner's verdict (2026-12-03): **this is wrong.** The twin was asked for as a recreation of
+the reference car whose volumes and shapes can be checked part by part, and that looks the
+same (simplified parts are fine; missing or differently shaped ones are not).
+
+## The plan the owner was given (not started)
+
+The twin is built from the reference, with nothing taken from the old sedan.
+
+1. **Layout measured from the reference.** A tool reads the reference's summary and extracts
+   the hard points: axles, sill line, belt line, roof line, pillar positions, screen base and
+   top, firewall, door cut lines, wheel arches. The twin stands on that, not on the design's
+   `Lines`.
+2. **A fitter, not hand values.** For each reference part the tool extracts what the kit part
+   takes: for a member its centre line and the section's width and height along it, gauge and
+   grade; for a panel its boundary curves and a grid of section curves. The kit part is built
+   from those. Simplification (one closed section for a three-sheet pillar, a smooth panel
+   without small stampings) is allowed; position and shape come from the reference.
+3. **A shape check per part, before any crash**: distance from the twin's surface to the
+   reference's (median and 95th percentile), beside the rows `twin_parts.py` has. Overlay
+   drawings (side, top, cross sections, twin over reference) are looked at for every group.
+   Neither `shape.py` nor the overlay drawing exists yet.
+4. **A gate: no sheet from the old design.** The table prints how many of the twin's sheets
+   still come from the design (today: most). It is not a twin until that is zero.
+5. Crashes and filmed frames against the reference.
+6. Rubble's own sedan last: the same parts on our own layout and styling, each parameter
+   inside the references' range. Then the other seven registry designs.
+
+**Open question left with the owner:** fitted values are derived from a reference model, so
+by the standing rule they would live in a local, gitignored file (committed: part types, the
+fitter, the checks), and the twin could then be built only where the reference data is. The
+owner was asked whether to commit them instead and has not answered. Until they do, keep them
+local.
+
+The first thing to show the owner: a picture of the twin at rest over the reference, with
+per-part distances. Not a crash.
+
+## What is committed and usable
+
+Code, `crates/engine-vehiclegen/src/kit/`:
+
+- `part.rs`: `PartDef`, `PartOut`, `Sheet`, `Ctx { layout, base }`, `Resheet`. `base` is the
+  design's body-in-white sheets only: closures, bumper beams and mechanical parts are not in
+  it, and it is not updated by earlier kit parts.
+- The catalog's parts (see "Last merge" for the files) and `vehicles.rs` (`sedan_kit`,
+  `twin_midsize`).
+- Back end: `gen2::fe_summary` writes the neutral summary; `fe_summary_kit::stage` puts the
+  kit's parts in the place of the design's.
+
+Tools, `tools/vehicle-kit/` (standard library Python, run with `python3 -I`):
+
+| Tool | Use |
+|---|---|
+| `twin_parts.py TWIN_SUMMARY REF_SUMMARY [--out DIR] [--group NAME]` | each catalog part against the reference's own, worst first; seconds |
+| `steel_table.py SUBJECT=DIR REF=DIR ...` | body steel by group, zone, station, height |
+| `load_path.py NAME=DIR ...` | force a section can carry, along the car |
+| `part_need.py`, `part_seen.py` | which parts carry load; which can be seen |
+| `part_table.py`, `part_classify.py` | the reference part table and the classifier behind all of the above |
+| `car.sh NAME ref=DIR` | reduce and crash, cached by summary hash under `out/kit/NAME/<hash>/`; one run per NAME at a time (shared temporary folder). `CRASHES="S11:56 S01:64 S13:32 S11:80 S13:56"` |
+| `car_table.py`, `runs.py` | the crash table `car.sh` prints |
+| `sheets.sh NAME [PREV] [REF]` | stills of each crash: previous, new, reference side by side |
+
+Not built, though the approved plan names them: `shape.py`, `twin.sh`, `review.sh`,
+`floors.sh` (noise floors; every crash bar is provisional until then), `part.sh`, `body.sh`,
+the typed `Rules` in place of the `GEN_FE_*` switches, `twin_compact_exec`.
+
+## What was learned (do not redo)
+
+- **Strength comes from closed sections.** A beam's strength is cut at 1/4, 1/2 and 3/4 of
+  its chord and the weakest governs; a closed cell counts by its crush force, a flat sheet for
+  about a tenth of that (`fe_import/strength.rs`). Load must be carried by a closed section
+  that spans the node pair. A turret and a flat apron added almost nothing; a box section
+  along the car did.
+- **The node budget is zero-sum.** About 132 structure nodes; sites (hinges, latches, mounts)
+  first, then member seeds by strength rank. Making one member stronger takes nodes from
+  another. Two attempts to steer placement (a "primary members" list; extending the upper
+  rail into the pillar) each starved the sill or the roof and were removed. Placement order is
+  not a lever.
+- **The old design's faults mask correct parts**: a short strut tower, a flat inner panel, a
+  roof rail whose own piece sits well inboard, a hinge pillar a few centimetres long at its
+  foot, a cowl that stops short. A correct part added to it can lower the crash score (the
+  box tower raised the upper load path and lowered the score by starving the sill). This is
+  why patching the design was stopped.
+- **The stretched twin's crashes**: its nodes fall where the reference's do, and through the
+  cabin body and doors carry about what the reference's do. The gap is just in front of the
+  door, where it carries a small part of the reference's force, most of all in the upper
+  body. In pictures it folds at the cowl at 80 km/h and its rear lifts; the hood's rear edge
+  pops up at 56 km/h; the trunk lid and rear bumper come loose in the offset crash.
+- **Process faults to avoid**: chasing a row a few millimetres from a bar; adopting a part on
+  numbers without looking at pictures (owner's rule: pictures are always inspected, old
+  against new against reference); assuming a duration without timing it.
+
+## Rules that bind this work
+
+- No hand tuning: a value comes from the part table, a fitter or a stated physical source.
+- Converted-car and BeamNG data stay local: nothing derived from them is committed beyond
+  ranges and aggregates; per-car numbers, tables and pictures only under `out/` (gitignored).
+  Committed code, comments, docs and commit messages name no maker or car.
+- Contact never stands in for metal; no energy created; explicit 2 kHz only.
+- Main's behaviour does not change on merge; the shipped sedan stays shipped.
+- Tests and builds never read `inspiration/`.
+- `python3 tools/build-time/check.py` must pass (files at most 1000 lines, functions 200).
+- Kit tests: `cargo test --offline --release -p engine-vehiclegen kit`.
+
+## How to run
+
+```sh
+cd engine
+cargo build --offline --release -p engine-softbody-lab --example gen_summary --example fe_convert --example crash_ref --example fe_bind_check
+# a summary (seconds), then the part table against a reference summary
+python3 -I tools/vehicle-kit/twin_parts.py out/kit/twin_midsize/<hash>/summary REF_SUMMARY --out out/kit/twin_midsize
+# reduce and crash (about 1.5 min a car; cached)
+CRASHES="S11:56 S01:64 S13:32 S11:80 S13:56" sh tools/vehicle-kit/car.sh twin_midsize ref=REF_REDUCED_DIR
+sh tools/vehicle-kit/sheets.sh twin_midsize out/kit/sedan_kit/54c27f460e47/stills REF_STILLS_DIR
+```
+
+Where the reference summaries, reduced cars, crash caches and stills are on the owner's
+machine, with every per-car number: `out/kit/HANDOFF-local.md` in the worktree this was
+written in (not committed).
+
+## Last merge (2026-12-03): three part groups, and a worse crash
+
+Three workers took the stretched twin's front, cabin and rear rows of `twin_parts.py` in
+parallel, without crashing anything. Merged, the kit tests and `check.py` pass, `sedan_kit`
+is still `54c27f460e47` and `sedan` still equals its anchor.
+
+| | before | after |
+|---|---|---|
+| Part rows passing | 189 of 331 | 236 of 328 |
+| Group mass: front, cabin, rear | fail, fail, pass | pass, pass, fail (+13 %, the rear bumper beam) |
+| Sums passing | 6 of 11 | 6 of 11 |
+| **Crash rows passing** | **42 of 87** | **32 of 87** |
+
+**The parts moved toward the reference's numbers and the crashes got worse.** No energy is
+created and the cabin's velocity curve passes in the wall and offset crashes, but the roof
+now drops by more than 200 mm in every crash and the door openings change by 200 to 300 mm
+in the wall crashes. This was not diagnosed. Two leads, neither confirmed:
+
+- the front's strength roughly doubled at the first station (rail to the bumper beam, the
+  root, the upper rail on the pillar's line) while the roof's path (A-pillar, headers, roof
+  rail, B-pillar) is the least finished group, so the cabin now gets a load its upper ring
+  cannot carry;
+- the new hinge pillar's weld to the firewall and cowl spans a 9 cm gap (the front group's
+  panels end inboard of its inner wall).
+
+Diagnose it the usual way before changing anything (which part, which beam, when, and what
+the reference does there). But note the larger point: this is a second, direct measurement
+that **passing part rows on the old design's layout does not buy crash behaviour**, which
+is the case for the rebuild above rather than for more rows.
+
+What each group added (all only in `twin_parts()`; `sedan_kit` uses none of it):
+
+- **Front** (`kit/front.rs`, `kit/front/{root,upper,cross}.rs`, `kit/tower.rs`): `FrontRail`
+  in a level form that runs to the bumper beam with its root split off; `RailRoot` (the
+  kick-down, the member under the floor, two torque boxes); `Shotgun` (the upper rail as a
+  channel on the hinge pillar's line, swept down to the rail); `RadiatorSupport`; `Firewall`;
+  `Cowl` open at the front and reaching the upper rails; `StrutTower` widened to them.
+  Not checked: the upper rail against the fender skin, the low cross member against the
+  bumper cover. A torque box ahead of the sill's end came 18 mm from the tyre and sits beside
+  the sill instead.
+- **Cabin** (`kit/cabin.rs`, `cabin_side.rs`, `cabin_floor.rs`, `greenhouse.rs`):
+  `HingePillar` (one closed box from the sill to the screen's lower corner, grown forward
+  from the door line), `Sill`, `APillar`, `BPillar`, `BodySideOuter`, `FloorPan`, `Tunnel`,
+  `HeelKick`, `FloorLongitudinal`. Planned and not built: the B-pillar's foot flare, the
+  A-pillar's lap into the hinge pillar, seat cross members as hats, the headers.
+- **Rear** (`kit/rear_body.rs`, `kit/rear.rs`): `CPillarLower` (in the place of
+  `LockPillar`), `ParcelShelf` (deck and the folding seat back's frame, no bulkhead),
+  `RearPanel`, `TrunkSide`; `RearRail::tail_deep`, `RearCrossMember::reach`,
+  `RearWheelHouse::sill_leg` with the old behaviour as default.
+
+Rows still failing, by cause (the per-part list is `twin_parts.md`, local):
+
+- the old design's styling and layout: dash and screen stand further back than the
+  reference's, the roof is shorter, the heel kick further back, the tail boxier, the strut
+  mount and hood line elsewhere. No kit value fixes these; the rebuild does;
+- nested sheets drawn as one section at a by-area gauge (rail root, cowl, B-pillar): section
+  force under the reference's;
+- untouched: headers, roof bows, roof panel, roof rail, subframe, bumper beams, closures
+  (front door and hood sums fail), and about 200 kg of body steel the reference has in small
+  parts the catalog does not name.
+
+## TODO, in order
+
+1. Decide with the owner where fitted values live (see the open question).
+2. Design the compositional kit (the requirement above): primitives, named points, joins
+   resolved after all parts, a vehicle with no base design. Write it up briefly and show the
+   owner before building; keep the back end and tools.
+3. The fitter and the shape check (`shape.py`, overlay drawings), on the outer surface and
+   layout first. Show the owner the twin at rest over the reference.
+4. Rebuild the twin on it, group by group, each part fitted and shape-checked; the gate of
+   no old-design sheets.
+5. Diagnose the roof drop of the merged twin only if step 4 is far off; otherwise let the
+   rebuilt twin answer it.
+6. Noise floors (`floors.sh`), then the full crash table, stills and review.
+7. `twin_compact_exec`, then Rubble's own sedan, then the other registry designs.
+
+## Loose ends
+
+- Three worktrees and local branches from the last merge can be removed:
+  `kit-twin-front`, `kit-twin-cabin`, `kit-twin-rear` (all merged).
+- The reference summaries live in another worktree's `out/` (path in the local notes): copy
+  them somewhere durable before that worktree is cleaned.
+- `engine/tools/vehicle-kit/__pycache__/` is untracked and not ignored.
