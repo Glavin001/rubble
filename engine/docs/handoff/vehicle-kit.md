@@ -794,3 +794,24 @@ part, `roofcmp.py` the roof's beams):
   against 216; pole 127 against 285). Not adopted: the engine stop's place is not the doors'
   cause. Next: measure the door ring itself, the beams that carry the A-pillar's load past the
   door (hinge pillar, sill, roof rail) in both cars, stiffness and strength along the load path.
+- How the engine is held (`out/kit/fit/engties.py`, every beam from an engine node outward):
+  the measured car's on its subframe (21 beams, 630 kN), the right body (9, 270 kN) and 2 on
+  the left; the twin's on the left body at the battery tray's welds (14 beams, 420 kN) and the
+  right (7), none on the subframe. The measured engine's mounts: one on the right body high,
+  three on the subframe's brackets (right, front, left, low); the battery is its own lump on
+  two welds to the left body. The kit cannot bolt a block to another (the reduction merges
+  lumps joined directly; the measured car's are joined through brackets), so the twin's
+  engine took the battery's welds as its mounts.
+- `fit_lumps.py` `LUMP_SPLIT=1` (off by default; byte for byte the same without it): the
+  battery splits off as its own block on its own welds, and a block's joins to another lump's
+  brackets become mounts joined at the body's nearest point (`snap`). The engine then has
+  three mounts (right high on the body, right and left low at the subframe's places; the
+  front one is lost: its tube is fitted as body). Measured: 40 of 54 inside the range (43
+  before); the left door opens less (56 wall 17 mm against 42; measured car 38), the right
+  little more (27 against 22; 43). Not adopted. The engine's tie to the left body had been
+  opening the left door: the doors follow what loads the hinge pillars, not their own ring.
+- The ring itself is not stiffer: planes across the front door opening (`doorring.py`) carry
+  about the same strength in both cars (door 254 kN against 311 at mid-door; sill and roof
+  rail alike), and in the 56 wall the ring's lengths change alike (`outl/ring.py`: sill -9/-7
+  mm against -11/-16, belt -11/-10 against -7/-12). What differs is the racking already
+  found (above): every pillar of the twin leans forward 40-60 mm over its foot.

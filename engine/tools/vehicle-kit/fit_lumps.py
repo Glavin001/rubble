@@ -54,6 +54,13 @@ RIDE_CELL = float(os.environ.get("RIDE_CELL", "0.5"))  # m: riding mass is writt
 # engine on one mount: its others are on subframe brackets, and blocks are not fastened to
 # each other.)
 LUMP_FRAME = os.environ.get("LUMP_FRAME") == "1"
+# LUMP_SPLIT=1 (off by default; needs GROUPS.json): a rigid group splits where the reduction
+# holds part of it as a lump of its own (the battery, on its own tray), and a block is mounted
+# where its own measured lump's parts are joined: to the body, and to another lump's brackets
+# (the engine on the subframe's), those joined at the body's nearest point. Without it the
+# powertrain carried the battery and was bolted at the battery tray's welds, 14 beams to the
+# body on one side where the measured car's engine has 2, and none on the subframe's places
+LUMP_SPLIT = os.environ.get("LUMP_SPLIT") == "1"
 EXTENT_Q = (0.02, 0.98)  # the reduction's (`fe_import::mass::EXTENT_Q`)
 LUMP_HALF = 0.07  # m: the reduction's least lump half size (`fe_import::nodes::LUMP_HALF`)
 
@@ -152,6 +159,21 @@ def framed(ref, ps):
     return dict(b, cg=[round(v, 4) for v in c], half=half)
 
 
+def split_lumps(ps, lump_of, alone):
+    """a rigid group's parts by the reduction's lump each lies in (LUMP_SPLIT): [(lump, parts)],
+    the heaviest first. Only a lump no other rigid group has a part of (the battery) splits
+    off; every other part goes with the heaviest, whose lump it reports"""
+    parts = {}
+    for p in ps:
+        parts.setdefault(lump_of.get(p["name"]) if lump_of.get(p["name"]) in alone else None, []).append(p)
+    loose = parts.pop(None, [])
+    out = sorted(parts.items(), key=lambda kv: -sum(map(whole, kv[1])))
+    if not out:
+        return [(None, loose)]
+    out[0] = (out[0][0], out[0][1] + loose)
+    return out
+
+
 def rides(ref, parts):
     """the riding mass where the summary's own nodes carry it: one ride per RIDE_CELL cell (its
     mass, the box of its nodes, its mass centre). A group written as one box at its mass centre
@@ -247,8 +269,15 @@ def main():
     if len(sys.argv) > 3:
         res["closures"] = closures(m, json.load(open(sys.argv[3])))
     rides_too = []
-    for g in sorted(RIGID & set(by)):
-        ps = by[g]
+    units = [(g, None, by[g]) for g in sorted(RIGID & set(by))]
+    if LUMP_SPLIT:
+        rigid_of = {p["name"]: g for g in RIGID & set(by) for p in by[g]}
+        alone = {lp for lp in set(lump_of.values()) if len({rigid_of[q] for q, x in lump_of.items() if x == lp and q in rigid_of}) == 1}
+        units = [(g, lp, ps) for g, _, gp in units for lp, ps in split_lumps(gp, lump_of, alone)]
+    split_head = {}  # each group's heaviest unit, which keeps the group's name
+    for g, _, ps in units:
+        split_head.setdefault(g, ps)
+    for g, own, ps in units:
         # LUMP_FRAME: the box the reduction frames the measured lump with (its heaviest lump's
         # parts in this group), the group's mass and mounts kept
         heads = {}
@@ -257,11 +286,17 @@ def main():
                 heads.setdefault(lump_of[p["name"]], []).append(p)
         head = max(heads.values(), key=lambda v: sum(map(whole, v)), default=ps)
         shape = dict(box(ps), **{k: v for k, v in framed(ref, head).items() if k in ("cg", "half")}) if LUMP_FRAME else box(ps)
-        name = g[len("other_"):]
+        name = own.removeprefix("lump_") if own and ps is not split_head.get(g) else g[len("other_"):]
         pts = []
         mine = {p["id"] for p in ps}
         core = {p["id"] for p in ps if p["name"] in in_lump} or mine
         outside = body_ids | {p["id"] for p in m["parts"] if p["name"] in in_body}
+        if LUMP_SPLIT and own:
+            # its own measured lump's parts are what is mounted; a join of them to another
+            # lump (the engine on the subframe's brackets) is a mount on steel the twin does
+            # not build as body: the kit joins it at its body's nearest point (`snap`)
+            core = {p["id"] for p in ps if lump_of.get(p["name"]) == own} or mine
+            outside = outside | {p["id"] for p in m["parts"] if lump_of.get(p["name"]) not in (None, own)}
         built = {}  # a join point: whether the body steel there is steel the twin builds
         for j in m.get("joins", []):
             a, b = j.get("a"), j.get("b")
