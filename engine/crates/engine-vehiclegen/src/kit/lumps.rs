@@ -12,6 +12,10 @@ fn v3(v: &Value) -> Option<DVec3> {
 
 /// Half the side of a riding mass's box (m).
 const RIDE_HALF: f64 = 0.05;
+/// Half the side of a block's mount bracket on another block (m), and its gauge (m): a
+/// pressed engine-mount bracket.
+const MOUNT_HALF: f64 = 0.03;
+const MOUNT_GAUGE: f64 = 3.0e-3;
 
 
 /// The lumps a lumps file states (`tools/vehicle-kit/fit_lumps.py`): each block bolted at its
@@ -55,6 +59,28 @@ pub fn add_lumps(a: &mut Assembly, lumps: &Value, reach: f64) -> Result<(), Stri
         }
         for (i, pts) in by {
             a.fastens.push(Fasten { a: name.clone(), b: a.pieces[i].name.clone(), kind: JoinKind::Bolt, place: Place::Points(pts) });
+        }
+    }
+    // a block on another block (`on`, `fit_lumps.py` LUMP_ON_LUMP: the engine on the front
+    // subframe): a small steel bracket at each place, welded to the block it stands on and bolted
+    // to the one it carries, its mass taken from that block's. (Bolted straight together the
+    // two blocks were one rigid group; the measured car's engine mounts are its own parts
+    // welded to the subframe, and the reduction joins the two by mount beams there)
+    for b in lumps["blocks"].as_array().map_or(&[][..], Vec::as_slice) {
+        let name = format!("lump_{}", b["name"].as_str().unwrap_or("block"));
+        for on in b["on"].as_array().map_or(&[][..], Vec::as_slice) {
+            let base = format!("lump_{}", on["block"].as_str().unwrap_or(""));
+            let (Some(ci), Some(bi)) = (a.pieces.iter().position(|p| p.name == name), a.pieces.iter().position(|p| p.name == base)) else {
+                return Err(format!("{name}: mounted on {base}, which is not built"));
+            };
+            for (k, m) in on["points"].as_array().map_or(&[][..], Vec::as_slice).iter().filter_map(v3).enumerate() {
+                let piece = Piece::sheet(format!("{name}_mount{k}"), Role::Bolted, Material::Steel(crate::structure::Grade::Hsla), MOUNT_GAUGE, prim::cuboid(m - DVec3::splat(MOUNT_HALF), m + DVec3::splat(MOUNT_HALF)));
+                a.pieces[ci].mass = (a.pieces[ci].mass - piece.own_mass()).max(0.0);
+                let (on_base, on_carried) = (prim::nearest(m, &a.pieces[bi].mesh).1, prim::nearest(m, &a.pieces[ci].mesh).1);
+                a.fastens.push(Fasten { a: piece.name.clone(), b: base.clone(), kind: JoinKind::Weld, place: Place::Points(vec![0.5 * (m + on_base)]) });
+                a.fastens.push(Fasten { a: piece.name.clone(), b: name.clone(), kind: JoinKind::Bolt, place: Place::Points(vec![0.5 * (m + on_carried)]) });
+                a.add(piece);
+            }
         }
     }
     // every block is held by the body

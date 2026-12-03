@@ -865,3 +865,48 @@ part, `roofcmp.py` the roof's beams):
   `*_lumps_fc.json`, `LUMP_FRAME=1 CARRIED=1`). Open: the 56 wall roof (90-120 mm against
   1-3), the right door in the offsets and the 80 pole, the pole's roof at 80, the offset's
   cover corner hanging as a hook, the energy gain, and the second twin (not started).
+
+### The 56 wall's roof, and the engine on its subframe (2026-12-03, night)
+
+- Where the roof gauge's drop comes from (`roofframe.py`, `pillarpath.py`, local: each
+  node in the frame of the cabin's rear, from `crash_outlines --positions`; the positions
+  are not in the coarse file's order after the body, map them by rest position). At the 56
+  wall's peak the measured car's front rises against its rear: the floor ahead of the seats
+  +50 to +88 mm, the A-pillar's foot +60 to +83, the roof rail's front +40 to +92, its
+  front subframe's rear +80 to +115 and the engine's rear +60 to +90. The twin's front
+  dives: the floor -12 to -40, the rails' fronts -50, the subframe's front -70 to -120, its
+  rear flat, the roof rail -30, and the roof panel between the header and the first bow
+  sags 90 mm. The gauge reads that sag (the twin's top node is a skin node 0.17 m off the
+  centre line, on the panel). Same body steel by every catalog part (`steel_table.py`: the
+  front's 27 kg short is the subframe, a block in the twin as intended).
+- The skin's coverage is not the cause. The twin's C1 (0.136 against 0.127) fails at the
+  front fenders' tops (trim standing in for the body, up to 0.64 m from the skin), while
+  `FE_SKIN_FIT` adds its nodes where the gap is largest, the roof (24 of them, C1 flat after
+  the first 12). Without the fit the roof read worse (164 mm). Noted for the skin fit: it
+  could add where C1 fails rather than at the largest gap; not changed.
+- The measured car's engine sits on its front subframe: 21 mount beams there and 14 on
+  the body (its mount parts are spot-welded and share nodes with the subframe). The twin's
+  had none there: `fit_lumps.py` counted only joins to body steel, and blocks bolted
+  together become one rigid group in the reduction. `LUMP_ON_LUMP=1` (off by default)
+  writes a block's places on a lighter block (`on`: the engine's five on the subframe),
+  and the kit mounts it there through a 60 mm steel bracket welded to the subframe and
+  bolted to the engine (mass taken from the engine's). The reduction keeps two groups
+  joined by 28 mount beams, as the measured car's.
+- Four meshes, six crashes (`twin_ol` against `twin_fc`): 36-40 of 54 inside the four
+  cars' range (35-43), 67-71 of 105 rows (65-69). The 56 wall's roof 93-116 mm (92-138),
+  the 80 wall's 101-189 (87-231), the 80 offset's 55-140 (90-203); the 80 wall's pitch
+  4.6-5.4° (5.4-6.3; measured 4.3). Energy created in the 64 offset in one mesh of four,
+  239 J (three, 97-290 J): spread over 447 steps, the nodes and beams 206 J of it, no beam
+  standing out. The 64 offset's driver's door 129-140 mm (79-90; range 78-317), the 80
+  offset's 258-276 (152-197). The front still dives: the mount was not the whole cause.
+  Pictures (side, 56 wall and 64 offset) alike to `twin_fc`. Adopted, the measured car's
+  construction: working twin `out/kit/fit/twin_ol_params.json` (lumps `*_lumps_ol.json`,
+  `LUMP_ON_LUMP=1 LUMP_FRAME=1 CARRIED=1`).
+- Energy (`energy_probe --ledger`, `twin_fc`'s 64 offset): of its 97-108 J, the nodes and
+  beams make 41 J over 307 steps; the rest is the raycast wheels in one step at 1.06 s
+  (109 J, wheels included; 0 without). The self-contact pass creates none. A wheel-model
+  follow-up, outside the kit.
+- Open: why the twin's front dives where the measured car's rises (next: the front wheels
+  and hubs against the sills, and the subframe's rear mounts along the floor; the measured
+  car's reach back to 0.83 m behind the axle, the twin's to 0.59), the 32 pole's driver's
+  door (18-22 against 55), the right door in the offsets, the cover's hook, the second twin.

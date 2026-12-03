@@ -67,6 +67,13 @@ LUMP_SPLIT = os.environ.get("LUMP_SPLIT") == "1"
 # metal. On the body they left the twin's cover nodes light, and the spring each beam may
 # have at 2 kHz is set by its lighter node: the cover was softer and came apart in flaps
 CARRIED = os.environ.get("CARRIED") == "1"
+# LUMP_ON_LUMP=1 (off by default; needs GROUPS.json): a block fastened to another block in the
+# measured car (the engine on the front subframe's mount brackets: 21 mount beams there, 14 on
+# the body) is written with those places (`on`), and the kit mounts it there through a bracket.
+# Without it the twin's engine hung on the body alone, the subframe went down and back under it
+# in the wall, the front dived and the roof sagged, where the measured car's subframe and the
+# engine's rear rise and lift the floor's front
+LUMP_ON_LUMP = os.environ.get("LUMP_ON_LUMP") == "1"
 EXTENT_Q = (0.02, 0.98)  # the reduction's (`fe_import::mass::EXTENT_Q`)
 LUMP_HALF = 0.07  # m: the reduction's least lump half size (`fe_import::nodes::LUMP_HALF`)
 
@@ -119,6 +126,24 @@ def bolts(points, n, r=BOLT_R):
             cl.append([[p], list(p)])
     cl.sort(key=lambda c: -len(c[0]))
     return [c[0] for c in cl[:n]]
+
+
+def on_lumps(m, res, cores):
+    """LUMP_ON_LUMP: each block's places on another block (the summary's joins between their
+    measured lumps' parts, clustered into bolts as `bolts` does), as `on`: [{block, points}]"""
+    of = {i: n for n, c in cores for i in c}
+    for b in res["blocks"]:
+        core = next((c for n, c in cores if n == b["name"]), set())
+        at = {}
+        for j in m.get("joins", []):
+            a, c = j.get("a"), j.get("b")
+            other = c if a in core else a if c in core else None
+            if other in of and of[other] != b["name"] and b["mass_kg"] >= next(x["mass_kg"] for x in res["blocks"] if x["name"] == of[other]):
+                # (the heavier block is mounted on the lighter: the engine on its subframe)
+                at.setdefault(of[other], []).extend(list(map(float, x)) for x in j.get("points_m") or [])
+        on = [dict(block=k, points=[[round(sum(q[i] for q in cl) / len(cl), 4) for i in range(3)] for cl in bolts(v, MOUNTS)]) for k, v in sorted(at.items())]
+        if on:
+            b["on"] = on
 
 
 def box(ps):
@@ -275,6 +300,7 @@ def main():
     if len(sys.argv) > 3:
         res["closures"] = closures(m, json.load(open(sys.argv[3])))
     rides_too = []
+    cores = []  # (block, its parts' ids the measured lump holds), for LUMP_ON_LUMP
     units = [(g, None, by[g]) for g in sorted(RIGID & set(by))]
     if LUMP_SPLIT:
         rigid_of = {p["name"]: g for g in RIGID & set(by) for p in by[g]}
@@ -339,6 +365,9 @@ def main():
         mounts = [[round(sum(q[k] for q in c) / len(c), 4) for k in range(3)] for c in cl]
         snap = [i for i, c in enumerate(cl) if not any(built[tuple(q)] for q in c)]
         res["blocks"].append(dict(name=name, group=g, mounts=mounts, snap=snap, **shape))
+        cores.append((name, core))
+    if LUMP_ON_LUMP:
+        on_lumps(m, res, cores)
     # CARRIED=1: what rides on a plastic skin part in the measured car rides on it here too
     carried_by = {}
     if CARRIED and len(sys.argv) > 3:
