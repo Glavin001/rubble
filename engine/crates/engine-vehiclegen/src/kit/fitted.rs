@@ -273,9 +273,12 @@ pub fn hang_closures(a: &mut Assembly, catalog: &dyn Fn(&str) -> String, reach: 
 /// mounts to the metal piece (body or bolted frame) nearest each (an error when none is within `reach`), each riding
 /// mass on the body piece nearest its mass centre, and each axle's wheel and hub mass.
 pub fn add_lumps(a: &mut Assembly, lumps: &Value, reach: f64) -> Result<(), String> {
-    // (a lump is mounted on metal: the body, or a bolted frame such as a subframe)
+    // (a lump is mounted on metal: the body or a bolted frame, at the mounts nearest them;
+    // and on another block (a steering rack on its subframe) by that block's name, since a
+    // block's box is smaller than the parts it stands for and the mount lies on those parts)
     let body: Vec<usize> = (0..a.pieces.len()).filter(|i| matches!(a.pieces[*i].role, Role::Body | Role::Bolted) && matches!(a.pieces[*i].material, Material::Steel(_) | Material::Metal { .. })).collect();
     let nearest = |a: &Assembly, p: DVec3| body.iter().map(|i| (prim::nearest(p, &a.pieces[*i].mesh).0, *i)).min_by(|x, y| x.0.total_cmp(&y.0));
+    let mut on_blocks = Vec::new();
     for b in lumps["blocks"].as_array().map_or(&[][..], Vec::as_slice) {
         let name = format!("lump_{}", b["name"].as_str().unwrap_or("block"));
         let (lo, hi) = (v3(&b["lo"]).ok_or(format!("{name}: no box"))?, v3(&b["hi"]).ok_or(format!("{name}: no box"))?);
@@ -287,12 +290,12 @@ pub fn add_lumps(a: &mut Assembly, lumps: &Value, reach: f64) -> Result<(), Stri
         let room = (cg - lo).min(hi - cg);
         let half = v3(&b["half"]).map_or(room, |h| h.min(room)).max(DVec3::splat(0.02));
         a.add(Piece::block(&name, b["mass_kg"].as_f64().unwrap_or(0.0), prim::cuboid(cg - half, cg + half)));
-        let mounts: Vec<DVec3> = b["mounts"].as_array().map_or_else(Vec::new, |m| m.iter().filter_map(v3).collect());
-        if mounts.is_empty() {
-            return Err(format!("{name}: no mounts"));
+        let pts = |v: &Value| -> Vec<DVec3> { v.as_array().map_or_else(Vec::new, |m| m.iter().filter_map(v3).collect()) };
+        for (other, at) in b["on_blocks"].as_object().into_iter().flatten() {
+            on_blocks.push(Fasten { a: name.clone(), b: format!("lump_{other}"), kind: JoinKind::Bolt, place: Place::Points(pts(at)) });
         }
         let mut by: std::collections::BTreeMap<usize, Vec<DVec3>> = std::collections::BTreeMap::new();
-        for m in mounts {
+        for m in pts(&b["mounts"]) {
             match nearest(a, m) {
                 Some((d, i)) if d <= reach => by.entry(i).or_default().push(m),
                 Some((d, i)) => return Err(format!("{name}: its mount at {m:.2?} is {:.0} mm from the nearest body piece ({}); the body is not where the mount is", d * 1e3, a.pieces[i].name)),
@@ -301,6 +304,13 @@ pub fn add_lumps(a: &mut Assembly, lumps: &Value, reach: f64) -> Result<(), Stri
         }
         for (i, pts) in by {
             a.fastens.push(Fasten { a: name.clone(), b: a.pieces[i].name.clone(), kind: JoinKind::Bolt, place: Place::Points(pts) });
+        }
+    }
+    a.fastens.extend(on_blocks);
+    // every block is held: by the body, or by a block that is (a rack on its subframe)
+    for p in a.pieces.iter().filter(|p| p.role == Role::Block) {
+        if !a.fastens.iter().any(|f| f.a == p.name || f.b == p.name) {
+            return Err(format!("{}: no mounts", p.name));
         }
     }
     // what rides (seats, interior, trim) is a light plastic box about its mass centre, inside

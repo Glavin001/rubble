@@ -7,9 +7,8 @@ Companion to `fit.py` (which fits the body, closures and skin). Reads a neutral 
 writes, for the kit's `kit_fit` assembly:
 
 - `blocks`: each group of heavy parts that is rigid in a crash (the powertrain, the fuel
-  tank, the rear subframe, the steering, the exhaust) as one block: its mass, its extent, its
-  mass centre, `half` (the half sizes of the uniform box with the group's own second moments), and its mounts, the places where the group's parts are fastened to the body
-  (from the summary's own joins; at most eight, spread out);
+  tank, the front and rear subframes, the steering, the exhaust) as one block: its mass, its extent, its
+  mass centre, `half` (the half sizes of the uniform box with the group's own second moments), and its mounts, the places where the group's parts are fastened to the body (at most eight, spread out), and `on_blocks`, the places where they are fastened to another block (by that block's name), only for a block with no mount on the body, both from the summary's own joins;
 - `rides`: the mass that has no strength of its own and rides on the body where it is
   (seats, interior, trim, fluids): per group its mass, box and mass centre. A seat written
   as a block becomes a rigid box on the tunnel (lessons 30.10), so a seat rides;
@@ -27,7 +26,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import part_classify as C  # noqa: E402
 
-RIGID = {"other_powertrain", "other_fuel", "other_subframe_rear", "other_steering", "other_exhaust"}
+RIGID = {"other_powertrain", "other_fuel", "other_subframe_front", "other_subframe_rear", "other_steering", "other_exhaust"}
+AS_BLOCK = {"subframe_front"}  # catalog body parts fitted as blocks (bolted on, not welded in; fit.py leaves them out)
 RIDES = {"other_seats", "other_interior", "other_trim", "other_unnamed", "other_brackets"}
 GEAR = {"other_wheels_brakes", "other_suspension"}
 MOUNTS = 8
@@ -50,6 +50,8 @@ def group(p, L):
     f = C.Feat(q, L)
     if C.steel(p):
         g = C.classify(f)
+        if g in AS_BLOCK:
+            return "other_" + g
         return g if g.startswith("other_") else "body"
     if 2200 < (mt.get("density") or 0) < 2800 and (mt.get("e_pa") or 0) > 5e10 and p["kind"] == "shell":
         return "glass"
@@ -99,13 +101,23 @@ def main():
     body_ids = {i for i, g in gid.items() if g == "body"}
     res = dict(format=1, blocks=[], rides=[], axles=[])
     for g in sorted(RIGID & set(by)):
-        pts = []
+        pts, on = [], {}
         mine = {p["id"] for p in by[g]}
         for j in m.get("joins", []):
             a, b = j.get("a"), j.get("b")
-            if (a in mine and b in body_ids) or (b in mine and a in body_ids):
-                pts += [list(map(float, q)) for q in j.get("points_m") or []]
-        res["blocks"].append(dict(name=g[len("other_"):], group=g, mounts=[[round(v, 4) for v in q] for q in spread(pts, MOUNTS)], **box(by[g])))
+            other = b if a in mine else a if b in mine else None
+            q = [list(map(float, x)) for x in j.get("points_m") or []]
+            if other in body_ids:
+                pts += q
+            elif gid.get(other) in RIGID and gid[other] != g:
+                on.setdefault(gid[other][len("other_"):], []).extend(q)
+        # mounted on another block (a rack on its subframe) only when nothing of it is on the
+        # body: the reduction makes blocks fastened together one rigid group (measured: the
+        # powertrain, exhaust and both subframes became one 3.4 m lump, a wall pulse of 165 g)
+        if pts:
+            on = {}
+        res["blocks"].append(dict(name=g[len("other_"):], group=g, mounts=[[round(v, 4) for v in q] for q in spread(pts, MOUNTS)],
+                                  on_blocks={k: [[round(v, 4) for v in q] for q in spread(v, MOUNTS)] for k, v in sorted(on.items())}, **box(by[g])))
     for g in sorted(RIDES & set(by)):
         res["rides"].append(dict(group=g, **box(by[g])))
     # wheels: each axle's corners, tyre and rim against the rest of the corner
@@ -125,7 +137,7 @@ def main():
         print(f"  {g:28s} {kg:8.1f} kg  {how}")
     print(f"left out (no place, no mass, test equipment, null): {total - sum(counted.values()):.1f} kg")
     for b in res["blocks"]:
-        print(f"  block {b['name']}: {b['mass_kg']:.1f} kg, {len(b['mounts'])} mounts")
+        print(f"  block {b['name']}: {b['mass_kg']:.1f} kg, {len(b['mounts'])} mounts" + "".join(f", {len(v)} on {k}" for k, v in b["on_blocks"].items()))
 
 
 if __name__ == "__main__":

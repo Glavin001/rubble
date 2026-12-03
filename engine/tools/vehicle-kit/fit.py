@@ -62,6 +62,9 @@ FORM = {"sill": "member", "front_rail": "member", "rear_rail": "member", "roof_r
         "rail_root_torque_box": "member", "hinge_pillar": "member", "c_pillar": "member", "heel_kick": "member",
         "floor_pan": "panel", "rear_floor": "panel", "firewall": "panel", "roof_panel": "panel"}
 BY_AXIS = {"floor_cross_member", "radiator_support", "subframe_front"}  # members along and across the car in one part
+# parts bolted on below the body that carry the running gear: fitted as blocks by `fit_lumps.py`
+# (a subframe welded in as body steel takes the body's nodes and its strength joins the floor's)
+AS_BLOCK = {"subframe_front"}
 STATIONS, NRAY, NSEC = 25, 72, 16
 CELL_M, GRID_MAX = 0.05, 40
 PATCH_SHARE, PATCH_MAX = 0.02, 12  # a bent part's patches: least share of its area fitted, most fitted
@@ -567,7 +570,7 @@ def main():
     jobs = []
     for gkey in sorted(car.groups):
         cat, side = car.cat_of[gkey]
-        if want and not any(gkey.startswith(w) for w in want):
+        if (want and not any(gkey.startswith(w) for w in want)) or cat in AS_BLOCK:
             continue
         main_, extra = pieces(cat, car.groups[gkey])
         for i, g in enumerate(main_):
