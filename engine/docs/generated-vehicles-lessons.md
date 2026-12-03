@@ -2686,3 +2686,23 @@ about 130; the kit sedan 56), so the budget is not short: any member put first t
 another's. Both changes are removed. A station whose force is low is short of steel
 crossing it, and is fixed by writing that steel (here the cowl, the firewall and the front
 wheel houses), not by reordering nodes.
+
+**The towers' line, and why patching the sedan's design has stopped paying.** Cut at the
+strut towers, a reference has about the same steel area above rail height as the kit
+sedan, but as a closed housing 0.3 to 0.7 m long along the car under a thick top plate;
+the design has a 0.2 m cap and a flat inner panel, which the strength rule counts as a
+buckling plate (a tenth of the housing). The catalog now has the cowl with its tray to the
+towers, the wheel house's inner panel carried back to the cowl, and the tower as that
+housing with hard points at its ends (`kit::front::Cowl`, `kit::tower`). On the sedan's
+design they do what they are for (the body above rail height at the towers 71 to 88 kN
+before, 126 to 153 kN with them; the firewall station's force 0.54 to 0.83, inside the
+band) and the card falls (54 rows of 87 to 44): the four new nodes come out of the sill
+again (12 to 8), and the design's layout is not a reference's (its firewall stands 0.2 m
+further behind the axle, its rail lower and a third of the section). They are not in the
+sedan's part list.
+
+What this says about method: each part put into the old design is judged through that
+design's other faults, so a right part can score worse. The parts are to be proven on a
+twin of a reference (same layout, part by part against its summary: mass, gauge, extent,
+steel across each plane), where every number has one right answer, and the sedan then
+built from the proven parts.

@@ -151,3 +151,62 @@ impl PartDef for UpperRail {
         Ok(out.both_sides())
     }
 }
+
+/// The cowl: the box across the car under the screen's base, and its plenum, a tray running
+/// forward from that box to the strut towers between the upper rails. With the towers it
+/// is the front's upper cross tie: a tower's load reaches the hinge pillars through the
+/// rail and across the car through the tray. The references' cowl reaches from the firewall
+/// to the towers (its front edge within 0.03 of the wheelbase of the front axle); a design's
+/// box 0.15 m deep at the firewall left 0.3 m between cowl and towers with the upper rails
+/// alone. The references': 5.2 to 11.1 kg, 0.80 to 1.44 mm, 210 to 281 MPa.
+///
+/// The tray is open upward (the grille over it is plastic): a floor at the box's bottom and
+/// a front wall on the towers' rear.
+pub struct Cowl {
+    pub gauge: f64,
+    pub grade: Grade,
+    /// the front wall's lap onto the tower (m)
+    pub lap: f64,
+}
+
+impl Default for Cowl {
+    fn default() -> Self {
+        Cowl { gauge: 0.9e-3, grade: Grade::Bh, lap: 0.02 }
+    }
+}
+
+impl PartDef for Cowl {
+    fn slot(&self) -> &'static str {
+        "cowl"
+    }
+    fn build(&self, ctx: &Ctx) -> Result<PartOut, String> {
+        let name = "cowl";
+        let old = ctx.sheet(name).ok_or("the design has no `cowl` to build on")?;
+        let tower = ctx.sheet("strut_tower_l").ok_or("the design has no `strut_tower_l` for the cowl to reach")?;
+        let (lo, hi) = old.bbox();
+        let (tlo, thi) = tower.bbox();
+        // the kit's tower housing runs back past the design's cap
+        let z1 = super::tower::StrutTower::default().span(ctx).map_or(tlo.z, |s| s.0) + self.lap;
+        if z1 <= hi.z + 0.05 {
+            return Err("the strut towers stand at the cowl: no plenum between them".into());
+        }
+        // between the upper rails' inner faces where they pass the towers' rear (the box's
+        // own width where the design has no upper rail)
+        let xi = ctx.sheet("upper_rail_l").map_or(hi.x, |r| shape::spine(&r.v, 0.1).iter().filter(|(a, _)| a.z >= hi.z && a.z <= z1).map(|(a, _)| a.x).fold(hi.x, f64::min));
+        let p = |x: f64, y: f64, z: f64| DVec3::new(x, y, z);
+        let cell = 0.08;
+        let floor = shape::quad(p(-xi, lo.y, hi.z), p(xi, lo.y, hi.z), p(xi, lo.y, z1), p(-xi, lo.y, z1), cell);
+        let wall = shape::quad(p(-xi, lo.y, z1), p(xi, lo.y, z1), p(xi, hi.y, z1), p(-xi, hi.y, z1), cell);
+        let mesh = shape::join(shape::join((old.v.clone(), old.t.clone()), floor), wall);
+        let mut out = PartOut { sheets: vec![Sheet::steel(name, self.grade, self.gauge, mesh)], replaces: vec![name.into()], ..PartOut::default() };
+        // the front wall on each tower's rear, the tray's side edge along each upper rail
+        for (s, sx) in [("l", 1.0), ("r", -1.0)] {
+            let y = 0.5 * (lo.y + thi.y.min(hi.y));
+            out.joins.push(Join::seam(name, format!("strut_tower_{s}"), &[p(sx * tlo.x, y, z1), p(sx * thi.x.min(xi), y, z1)], PITCH));
+            if ctx.sheet("upper_rail_l").is_some() {
+                out.joins.push(Join::seam(name, format!("upper_rail_{s}"), &[p(sx * xi, lo.y, hi.z), p(sx * xi, lo.y, z1)], PITCH));
+            }
+        }
+        Ok(out)
+    }
+}

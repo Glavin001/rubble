@@ -27,6 +27,7 @@ pub mod mech;
 pub mod part;
 pub mod rear;
 pub mod shape;
+pub mod tower;
 pub mod vehicles;
 
 pub use join::{Join, JoinKind};

@@ -14,7 +14,9 @@ pub struct Vehicle {
     pub parts: fn() -> Vec<Box<dyn PartDef>>,
 }
 
-/// The sedan's kit parts so far: the front rails, upper rails and the rear structure (order matters where
+/// The sedan's kit parts so far (the cowl, strut tower and wheel-house inner of the catalog
+/// are not in it: measured on this design, lessons 30.13):
+///  the front rails, upper rails and the rear structure (order matters where
 /// a part stands on another: the cross member spans the design's rail line, the same the
 /// kit's rail follows).
 fn sedan_parts() -> Vec<Box<dyn PartDef>> {
