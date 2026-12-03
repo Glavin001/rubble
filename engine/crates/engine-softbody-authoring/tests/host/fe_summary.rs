@@ -91,6 +91,21 @@ fn a_generated_sedan_is_a_valid_model_and_reduces_to_a_car() {
             assert!(part(&format!("{n}_{side}")).is_metal_shell(), "{n}_{side}");
         }
     }
+    // the hood: held by each hinge at its rear corner and a point ahead on its side edge
+    // (not along its rear edge), on a reinforcement at the hood's own height; ribbed inside
+    let hood = part("hood");
+    let (hl, hh) = (hood.box_lo_m.unwrap(), hood.box_hi_m.unwrap());
+    let hinge = s.model.joins.iter().find(|j| j.kind == "joint" && j.b == hood.id).expect("the hood's hinges");
+    assert_eq!(hinge.points_m.len(), 4, "two bolts a hinge");
+    for q in &hinge.points_m {
+        assert!(q[0].abs() > hh[0] - 0.05 && q[2] < hl[2] + 0.30, "a hood hinge bolt at {q:?}, the hood's side edge at {} m and rear edge at {}", hh[0], hl[2]);
+    }
+    assert!(hinge.points_m.iter().any(|q| q[2] < hl[2] + 0.02), "no hinge bolt at the hood's rear corner");
+    for side in ["l", "r"] {
+        let r = part(&format!("cowl_side_{side}"));
+        assert!(r.is_metal_shell() && r.box_lo_m.unwrap()[1] > hl[1] - 0.25, "the hinge reinforcement {side} reaches down to {} m", r.box_lo_m.unwrap()[1]);
+    }
+    assert!(hood.mass_kg > 25.0, "the hood's ribs: {} kg", hood.mass_kg);
     // a bumper cover: its four bolts and four clips where it wraps
     let cover = part("bumper_front").id;
     let held: usize = s.model.joins.iter().filter(|j| j.kind == "rigid_body" && j.b == cover).map(|j| j.count as usize).sum();

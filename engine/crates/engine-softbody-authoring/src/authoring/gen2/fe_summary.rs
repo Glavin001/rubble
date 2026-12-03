@@ -672,17 +672,18 @@ pub fn write(name: &str, params: &str, dir: &std::path::Path) -> Result<Vec<Stri
     Ok(notes)
 }
 
-/// Where a hood hinge's arm is bolted to the hood, ahead of its pivot (m; lessons §30.9). A
-/// hood's hinge is a bracket on the body at the cowl with an arm that runs forward under the
-/// hood's side edge and is bolted to it twice. The converted cars' hinges hold a hood at its
-/// rear corner and at a point on its side edge 0.16 to 0.28 m ahead (0.15 to 0.42 of its length), and the middle of its
-/// rear edge is free: in a 56 km/h wall their hoods fold and the rear edge rises 94 to
-/// 234 mm. Written at the pivot alone, the reduction held the sedan's hood at four points
-/// along its rear edge (the corners and a third of the way in): the edge stayed down (-9 mm)
-/// and the hood shortened in its own plane without a fold. With the arm the reduction holds
-/// it at 0.18 and 0.43 of its length along its side edge. Its crash is not yet measured
-/// (§30.9): off unless `GEN_FE_HOOD_ARM=1` (or two distances, `0.15,0.30`).
-const HOOD_ARM: [f64; 2] = [0.15, 0.30];
+/// Where a hood hinge's arm is bolted to the hood, along the car from the design's hinge
+/// marker (m; lessons §30.9, §30.13): at the hood's rear corner and 0.24 m ahead of it, both
+/// on the hood's own side edge. A hood's hinge is a bracket on the body at the cowl's side
+/// with an arm that runs forward under the hood's side edge and is bolted to it twice. The
+/// converted cars' hinges hold a hood at its rear corner and at a point on its side edge
+/// 0.16 to 0.28 m ahead, and the middle of its rear edge is free: pushed back at its nose it
+/// domes along its centre. Written at the design's marker alone (0.11 m in from the side
+/// edge) the reduction held the sedan's hood on its rear edge a third of the way in and
+/// tied it to a firewall node 0.36 m below; it stayed flat across and low along its centre.
+/// `GEN_FE_HOOD_ARM=0` writes the marker alone, `=a,b` other distances; `GEN_FE_HOOD_EDGE=0`
+/// leaves the bolts in line with the marker.
+const HOOD_ARM: [f64; 2] = [-0.04, 0.20];
 
 /// Welds of the body-in-white (every member to the first), a closure's hinges and latch and
 /// a bolted part's bolts at the design's markers, a mechanical part's mounts at the nodes
@@ -731,17 +732,16 @@ fn joins(parts: &[Part], body_count: usize, markers: &[engine_vehiclegen::export
         let rest = rest.replace("trunk", "trunk_lid").replace("trunk_lid_lid", "trunk_lid");
         if let Some(i) = parts.iter().enumerate().filter(|(_, p)| rest.starts_with(p.name.as_str())).max_by_key(|(_, p)| p.name.len()).map(|(i, _)| i as i64 + 1) {
             // a hood's hinge holds it by its arm's two bolts, ahead of the pivot ([`HOOD_ARM`])
-            if what == "hinge" && parts[i as usize - 1].name == "hood" && std::env::var("GEN_FE_HOOD_ARM").is_ok_and(|v| v != "0") {
+            if what == "hinge" && parts[i as usize - 1].name == "hood" && std::env::var("GEN_FE_HOOD_ARM").map_or(true, |v| v != "0") {
                 let arm: Vec<f64> = std::env::var("GEN_FE_HOOD_ARM").ok().filter(|v| v.contains(',')).map_or(HOOD_ARM.to_vec(), |v| v.split(',').filter_map(|x| x.parse().ok()).collect());
-                // (`GEN_FE_HOOD_EDGE=1`, measured: on the hood's own side edge, as the converted
-                // cars' hinges hold theirs at the rear corner and a point ahead on the edge)
+                // on the hood's own side edge, as the converted cars' hinges hold theirs
                 let hood = &parts[i as usize - 1];
                 let edge = |q: DVec3| {
                     let slab: Vec<&DVec3> = hood.v.iter().filter(|v| (v.z - q.z).abs() < 0.05 && v.x * m.pos.x > 0.0).collect();
                     let far = slab.iter().map(|v| v.x.abs()).fold(0.0f64, f64::max);
                     slab.iter().filter(|v| v.x.abs() > far - 0.04).max_by(|a, b| a.y.total_cmp(&b.y)).map_or(q, |v| **v)
                 };
-                let on_edge = std::env::var("GEN_FE_HOOD_EDGE").is_ok_and(|v| v == "1");
+                let on_edge = std::env::var("GEN_FE_HOOD_EDGE").map_or(true, |v| v != "0");
                 by.entry((i, kind)).or_default().extend(arm.iter().map(|d| m.pos + DVec3::Z * *d).map(|q| pt(if on_edge { edge(q) } else { q })));
                 continue;
             }
