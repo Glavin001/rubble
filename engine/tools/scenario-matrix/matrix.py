@@ -146,6 +146,10 @@ def derby(n):
 GOAL = (
     [(f"apart{n}", n, apart(n), [], 1.0, f"{n} cars driving apart on flat ground (scaling, no contact)")
      for n in (1, 2, 4, 8, 16, 20, 32)]
+    # The cars' own step alone (docs/measurements/own-step-scaling.md): the apart rows with
+    # surface contact off, n identical generated sedans 8 m apart, never touching.
+    + [(f"own{n}", n, dict(apart(n), surface=False), [], 1.0, f"{n} cars driving apart, surface off (own-step scaling)")
+       for n in (1, 2, 4, 8, 16, 32)]
     + [(f"clash{n}", n, clash(n), [], 0.7, f"{n // 2} head-on pairs at 50 km/h each, all mid-crush at once (scaling, in contact)")
        for n in (2, 4, 8, 16, 20, 32)]
     + [(f"mountain20_t{t}", 20, mountain(20), [], float(t), f"20 cars down the mountain's ledges, t = {t} s")
@@ -187,6 +191,17 @@ GOAL = (
          "the lab's 8 cars on the ledges at t 16, the end of Chrome's mid-run plateau (surface off)"),
         ("lab8_t20", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 20.0,
          "the lab's 8 cars on the ledges at t 20, Chrome's late climb (surface off)"),
+        ("lab2_t2", 2, None, ["--cars", "2", "--terrain", "ledges", "--surface", "0"], 2.0,
+         "the lab's 2 cars on the ledges at t 2, before contact (surface off)"),
+        ("lab4_t2", 4, None, ["--cars", "4", "--terrain", "ledges", "--surface", "0"], 2.0,
+         "the lab's 4 cars on the ledges at t 2, before contact (surface off)"),
+        ("derby8_t2", 8, dict(derby(8), surface=False), [], 2.0, "8 cars in the derby arena at t 2, before contact (surface off)"),
+        ("lab8_t6", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 6.3,
+         "the lab's 8 cars on the ledges at t 6.3, their first contact (surface off)"),
+        ("lab8_t22", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 22.0,
+         "the lab's 8 cars on the ledges at t 22 (surface off)"),
+        ("lab8_t25", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 25.0,
+         "the lab's 8 cars on the ledges at t 25 (surface off)"),
         ("lab8_t26", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 26.0,
          "the lab's 8 cars on the ledges at t 26, three torn cars spread over 300-400 m (surface off)"),
     ]
