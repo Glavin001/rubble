@@ -66,6 +66,16 @@ function rayCapsule(o, d, r, hl) {
  * @returns {string | null}
  */
 export function pickRay(objects, origin, dir, poseOf) {
+  return pickRayHit(objects, origin, dir, poseOf).id;
+}
+
+/**
+ * The nearest object the ray hits and the ray parameter there (Infinity: none).
+ * @param {any[]} objects @param {Vec3} origin @param {Vec3} dir
+ * @param {(o: any) => { position: ArrayLike<number>, rotation: ArrayLike<number> }} poseOf
+ * @returns {{ id: string | null, t: number }}
+ */
+export function pickRayHit(objects, origin, dir, poseOf) {
   let best = Infinity, id = null;
   for (const obj of objects) {
     const p = poseOf(obj), s = obj.shape;
@@ -78,5 +88,28 @@ export function pickRay(objects, origin, dir, poseOf) {
     }
     if (t < best) { best = t; id = obj.id; }
   }
-  return id;
+  return { id, t: best };
+}
+
+/**
+ * The nearest vehicle the ray hits: each is its model's box (length along its heading,
+ * width across, height up from the ground point under its middle), turned by its yaw.
+ * @param {readonly { id: string, position: ArrayLike<number>, yaw: number, size: ArrayLike<number> }[]} vehicles
+ *   size: [length, height, width]
+ * @param {Vec3} origin @param {Vec3} dir
+ * @returns {{ id: string | null, t: number }}
+ */
+export function pickVehicle(vehicles, origin, dir) {
+  let best = Infinity, id = null;
+  for (const v of vehicles) {
+    const len = v.size[0], height = v.size[1], width = v.size[2];
+    const c = Math.cos(v.yaw), s = Math.sin(v.yaw);
+    // Into the vehicle's frame: x across, y up from its box centre, z along its heading.
+    const rx = origin[0] - v.position[0], ry = origin[1] - v.position[1] - height / 2, rz = origin[2] - v.position[2];
+    const o = [c * rx - s * rz, ry, s * rx + c * rz];
+    const d = [c * dir[0] - s * dir[2], dir[1], s * dir[0] + c * dir[2]];
+    const t = rayBox(o, d, [width / 2, height / 2, len / 2]);
+    if (t < best) { best = t; id = v.id; }
+  }
+  return { id, t: best };
 }

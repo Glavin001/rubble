@@ -6,14 +6,15 @@
 // component edited, so moving three objects' x does not stack them in one place.
 import { objectMass } from './sandbox-doc.mjs';
 import { h, fmt, fmt3, quatToEulerDeg, eulerDegToQuat, errorMessage } from './sandbox-ui-dom.mjs';
+import { vehicleForm } from './sandbox-ui-vehicles.mjs';
 
 /** @typedef {import('./sandbox-doc.mjs').SceneDoc} SceneDoc */
 /** @typedef {import('./sandbox-view.mjs').View} View */
-/** @typedef {{ doc: SceneDoc, view: View, status: (msg: string, bad?: boolean) => void }} InspectorApp */
+/** @typedef {{ doc: SceneDoc, view: View, sim: import('./sandbox-world.mjs').Sim, status: (msg: string, bad?: boolean) => void }} InspectorApp */
 
 /** @param {HTMLElement} root @param {InspectorApp} app */
 export function buildInspector(root, app) {
-  const { doc, view, status } = app;
+  const { doc, view, sim, status } = app;
   const body = h('div', { class: 'inspector-body' });
   root.append(body);
 
@@ -27,7 +28,12 @@ export function buildInspector(root, app) {
     const focused = /** @type {HTMLElement | null} */ (document.activeElement)?.dataset?.key;
     const ids = view.selection;
     const objs = ids.map((id) => doc.object(id)).filter(Boolean);
-    body.replaceChildren(...(objs.length ? objectForm(objs) : worldForm()));
+    const cars = ids.map((id) => doc.vehicle(id)).filter(Boolean);
+    // Objects and vehicles have different fields: a mixed selection edits the objects.
+    let form = worldForm();
+    if (objs.length) form = [...objectForm(objs), ...(cars.length ? [h('div', { class: 'muted small' }, `and ${cars.length} vehicle${cars.length > 1 ? 's' : ''} (select only vehicles to edit them)`)] : [])];
+    else if (cars.length) form = vehicleForm(cars, { doc, view, sim, commit, field, num, vec });
+    body.replaceChildren(...form);
     if (focused) /** @type {HTMLElement | null} */ (body.querySelector(`[data-key="${focused}"]`))?.focus();
   };
 
@@ -94,10 +100,10 @@ export function buildInspector(root, app) {
   }
 
   function worldForm() {
-    const { world, ground, objects, joints } = doc.scene;
+    const { world, ground, objects, joints, vehicles } = doc.scene;
     return [
       h('div', { class: 'section-title' }, 'World'),
-      h('div', { class: 'muted small' }, `${objects.length} objects, ${joints.length} joints. Click an object to edit it.`),
+      h('div', { class: 'muted small' }, `${objects.length} objects, ${joints.length} joints, ${vehicles.length} vehicles. Click one to edit it.`),
       vec('gravity', 'gravity m/s²', world.gravity, (k, v) => commit(() => doc.apply({ op: 'setWorld', patch: { gravity: world.gravity.map((c, i) => (i === k ? v : c)) } }, 'Change gravity'))),
       h('div', { class: 'section-title' }, 'Ground'),
       field('kind', h('select', { dataset: { key: 'ground' }, onchange: (e) => commit(() => doc.apply({ op: 'setGround', patch: { kind: e.target.value } }, 'Change ground')) },
@@ -110,8 +116,8 @@ export function buildInspector(root, app) {
   view.onSelection(() => render());
   doc.subscribe((c) => {
     const sel = view.selection;
-    if (c.reset || (sel.length === 0 && (c.world || c.ground || c.added?.length || c.removed?.length || c.joints))) render();
-    else if (sel.length && (c.updated?.some((id) => sel.includes(id)) || c.removed?.length)) render();
+    if (c.reset || (sel.length === 0 && (c.world || c.ground || c.added?.length || c.removed?.length || c.joints || c.vehicles))) render();
+    else if (sel.length && (c.updated?.some((id) => sel.includes(id)) || c.removed?.length || (c.vehicles && sel.some((id) => doc.vehicle(id))))) render();
   });
   render();
   return { render };

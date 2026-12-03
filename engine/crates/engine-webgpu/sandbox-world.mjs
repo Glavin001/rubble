@@ -7,18 +7,22 @@
 // `rubble-world.mjs` (the wasm) is imported lazily, inside availability() / build: a static
 // import would fail the whole page where the wasm or WebGPU is absent.
 import { SandboxError } from './sandbox-doc.mjs';
+import { loadVehicleModel, fleetSpec, VehicleRig, checkInput, NO_INPUT } from './sandbox-vehicles.mjs';
 
 /** @typedef {import('./sandbox-doc.mjs').SceneDoc} SceneDoc */
 /** @typedef {[number, number, number]} Vec3 */
 /** @typedef {[number, number, number, number]} Quat */
 /** @typedef {{ position: Vec3, rotation: Quat, asleep: boolean }} Pose */
 /** @typedef {'edit' | 'playing' | 'paused'} SimState */
+/** @typedef {import('./sandbox-vehicles.mjs').VehicleInput} VehicleInput */
+/** @typedef {import('./sandbox-vehicles.mjs').VehicleState} VehicleState */
 /**
  * @typedef {object} SimStats
  * @property {SimState} state
  * @property {number} steps             steps taken since the World was built
  * @property {number} bodies            bodies in the World (the ground included), 0 in 'edit'
  * @property {number} awake             awake bodies as of the last frame's counters
+ * @property {number} vehicles          vehicles in the World, 0 in 'edit'
  * @property {number | null} lastStepMs GPU ms of the last step (null where the adapter has no timestamp queries)
  * @property {number} simulatedSeconds  steps / 60
  * @property {number} [lostEvents]      the last frame's overflow flags, when non-zero (a capacity ran out)
@@ -166,11 +170,15 @@ export class Sim {
     this._gpuTiming = false;
     /** Set when the last run failed (shown by the UI). @type {string | null} */
     this.lastError = null;
+    /** The vehicles of the World while one exists. @type {VehicleRig | null} */
+    this._rig = null;
+    /** The driver's input per vehicle id: held until changed or reset, given to a World built later. @type {Map<string, VehicleInput>} */
+    this._inputs = new Map();
     // Any change of the document while a World exists sends the sim back to 'edit': simple
     // and always correct (the World is rebuilt on the next Play). Camera and name changes
     // do not touch physics, so they leave a running World alone.
     doc.subscribe((c) => {
-      const physical = c.reset || c.added?.length || c.updated?.length || c.removed?.length || c.joints || c.world || c.ground;
+      const physical = c.reset || c.added?.length || c.updated?.length || c.removed?.length || c.joints || c.vehicles || c.world || c.ground;
       if (physical && (this._world || this._building)) this.reset();
     });
   }
@@ -226,6 +234,9 @@ export class Sim {
     const revision = this.doc.revision;
     const scene = this.doc.scene;
     checkMaterials(scene);
+    // The vehicles' model files first: where they are missing Play fails before a World exists.
+    const models = new Map();
+    for (const m of new Set(scene.vehicles.map((v) => v.model))) models.set(m, await loadVehicleModel(m));
     const { createWorld } = await import('./rubble-world.mjs');
     const def = {
       gravity: scene.world.gravity,
@@ -236,7 +247,10 @@ export class Sim {
     try {
       if (this.doc.revision !== revision) throw new SandboxError('invalid', 'the document changed while the World was being built; press Play again');
       this._populate(world, scene);
+      if (scene.vehicles.length) await this._addVehicles(world, scene, models, revision);
     } catch (e) {
+      this._rig?.free();
+      this._rig = null;
       world.free?.();
       throw e;
     }
@@ -322,6 +336,7 @@ export class Sim {
       }
       // Behind (a slow GPU or readbacks in flight): drop the backlog instead of catching up.
       if (this._acc > dt * MAX_STEPS_PER_FRAME) this._acc = 0;
+      this._rig?.read()?.catch((e) => this._fail(e));
     } catch (e) {
       this._fail(e);
       return;
@@ -357,6 +372,12 @@ export class Sim {
       await macrotask();
       if (this._world === world) this._poll(world);
     }
+    // The vehicles' nodes as of the last step (a read already in flight may be older).
+    const rig = this._rig;
+    if (rig && this._world === world) {
+      await rig._reading?.catch(() => {});
+      if (this._world === world) await rig.read();
+    }
     this._emit();
   }
 
@@ -365,6 +386,9 @@ export class Sim {
     cancelAnimationFrame(this._raf);
     const world = this._world;
     this._world = null;
+    this._rig?.free();
+    this._rig = null;
+    this._inputs.clear();
     this._slotOf = new Map();
     this._bodyOf = new Map();
     this._pose = new Float32Array(0);
@@ -443,6 +467,7 @@ export class Sim {
       steps,
       bodies: world ? world.bodyCount() : 0,
       awake: world ? this._counters.awake : 0,
+      vehicles: this._rig ? this._rig.ids.length : 0,
       lastStepMs: this._lastStepMs,
       simulatedSeconds: steps * STEP_SECONDS,
     };
@@ -472,6 +497,86 @@ export class Sim {
       angularVelocity: read[i].angularVelocity,
       awake: read[i].awake,
     }));
+  }
+
+  // ---------------------------------------------------------------- vehicles
+  /**
+   * The driver's input for vehicle `id` from the next step on, held until changed (fields
+   * not given stay as they were) or until the simulation is reset. Set in 'edit', it is
+   * given to the World Play builds.
+   * @param {string} id @param {Partial<VehicleInput>} input @returns {VehicleInput} the input now
+   */
+  setVehicleInput(id, input) {
+    if (!this.doc.vehicle(id)) throw new SandboxError('notFound', `no vehicle '${id}'`, 'id');
+    const next = checkInput(input, this._inputs.get(id) ?? NO_INPUT());
+    this._inputs.set(id, next);
+    this._rig?.setInput(id, next);
+    return next;
+  }
+
+  /** @param {string} id @returns {VehicleInput} */
+  vehicleInput(id) { return { ...(this._inputs.get(id) ?? NO_INPUT()) }; }
+
+  /**
+   * Every vehicle's state: live (`live: true`, from the World's nodes as last read back;
+   * `step` says after which step) while a World exists, else the document's pose at rest.
+   * @returns {(VehicleState & { live: boolean })[]}
+   */
+  vehicleStates() {
+    const rig = this._rig;
+    return this.doc.scene.vehicles.map((v) => {
+      const i = rig?.index.get(v.id);
+      const s = i === undefined ? null : rig?.states[i];
+      if (s) return { ...s, live: true };
+      const forward = /** @type {Vec3} */ ([Math.sin(v.yaw), 0, Math.cos(v.yaw)]);
+      return { id: v.id, live: false, position: [...v.position], velocity: [0, 0, 0], speed: 0, forwardSpeed: 0, yaw: v.yaw, forward, step: rig ? -1 : 0, input: this.vehicleInput(v.id) };
+    });
+  }
+
+  /**
+   * What the view draws the vehicles' deformed skins from while a World exists (null
+   * otherwise): node world positions (xyz per node, every vehicle's), each vehicle's
+   * node offset and collision triangles, and a version bumped by each read.
+   */
+  vehicleSkins() {
+    const rig = this._rig;
+    if (!rig || rig.version === 0) return null;
+    return { version: rig.version, positions: rig.positions, vehicles: rig.ids.map((id, i) => ({ id, nodeOffset: rig.info[i].nodeOffset, nodes: rig.info[i].nodes, triangles: rig.info[i].triangles })) };
+  }
+
+  /**
+   * Places the scene's vehicles in a World being built. Their kernels compile without
+   * blocking first (seconds to minutes the first time). A kernel this GPU refuses (a
+   * software adapter's smaller workgroup limit, say) would fail again at every step and leave
+   * the World stuck, so the first refusal fails Play at once with `unavailable`, without
+   * waiting for the rest to compile.
+   */
+  async _addVehicles(world, scene, models, revision) {
+    if (typeof world.prepareVehicleFleet !== 'function') throw new SandboxError('unavailable', 'this build of the physics module (generated/world-wasm) cannot place vehicles: rebuild it (build-web.sh, the "world" part)');
+    /** @type {(e: Error) => void} */
+    let refuse = () => {};
+    const refused = new Promise((_, reject) => { refuse = reject; });
+    const hear = (line) => {
+      console.debug('sandbox vehicles:', line);
+      if (typeof line !== 'string' || !line.startsWith('failed ')) return;
+      refuse(new SandboxError('unavailable', `this browser's GPU cannot run the vehicles' kernels (${line.slice(7, 320).trim()}). Remove the vehicles to run the scene's objects here`));
+    };
+    const pending = world.prepareVehicleFleet(fleetSpec(scene.vehicles, models, scene.ground, scene.objects.length), hear);
+    let fleet;
+    try {
+      fleet = await Promise.race([pending, refused]);
+    } catch (e) {
+      // The warm-up goes on in the background; its fleet, if it comes, is not used.
+      pending.then((f) => f?.free?.(), () => {});
+      throw e;
+    }
+    try {
+      if (this.doc.revision !== revision) throw new SandboxError('invalid', 'the document changed while the World was being built; press Play again');
+      this._rig = new VehicleRig(world, scene.vehicles, world.addVehicleFleet(fleet));
+    } finally {
+      fleet.free?.();
+    }
+    for (const [id, inp] of this._inputs) if (this._rig.index.has(id)) this._rig.setInput(id, inp);
   }
 
   /** @param {(e: { state: SimState, poses: Map<string, Pose>, stats: SimStats }) => void} fn */

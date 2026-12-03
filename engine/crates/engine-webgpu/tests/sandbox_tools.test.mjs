@@ -3,7 +3,7 @@
 //   node --test sandbox-tools.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SceneDoc, LIMITS } from '../sandbox-doc.mjs';
+import { SceneDoc, LIMITS, SandboxError } from '../sandbox-doc.mjs';
 import { createTools, checkSchema, TOOL_NAME_RE } from '../sandbox-tools.mjs';
 import { installAgent } from '../sandbox-agent.mjs';
 
@@ -17,6 +17,16 @@ function fakeSim(doc, { ok = true, reason = 'WebGPU is not available in this bro
     async step(n) { this.calls.push(`step ${n}`); this.steps += n; this.state = 'paused'; },
     reset() { this.calls.push('reset'); this.state = 'edit'; this.steps = 0; },
     stats() { return { state: this.state, steps: this.steps, bodies: doc.scene.objects.length, awake: 0, lastStepMs: 0, simulatedSeconds: this.steps / 60 }; },
+    inputs: {},
+    setVehicleInput(id, input) {
+      if (!doc.vehicle(id)) throw new SandboxError('notFound', `no vehicle '${id}'`, 'id');
+      this.calls.push(`input ${id}`);
+      this.inputs[id] = { throttle: 0, brake: 0, steer: 0, handbrake: false, ...this.inputs[id], ...input };
+      return { ...this.inputs[id] };
+    },
+    vehicleStates() {
+      return doc.scene.vehicles.map((v) => ({ id: v.id, live: this.state !== 'edit', position: [v.position[0], 0.6, v.position[2] + this.steps * 0.1], velocity: [0, 0, 6], speed: 6, forwardSpeed: 6, yaw: v.yaw, forward: [0, 0, 1], step: this.steps, input: { ...(this.inputs[v.id] ?? {}) } }));
+    },
     async readStates(ids) { return ids.map((id) => ({ id, position: doc.object(id).position, rotation: [0, 0, 0, 1], linearVelocity: [0, 0, 0], angularVelocity: [0, 0, 0], awake: true })); },
   };
 }
@@ -148,7 +158,7 @@ test('edit tools: add, update, transform, duplicate, joints, generate, world, ap
   assert.equal((await call('sandbox_clear_scene', {})).ok, true);
   assert.equal(doc.scene.objects.length, 0);
   const load = await call('sandbox_load_scene', { scene: { name: 'x', objects: [box()] } });
-  assert.deepEqual(load, { ok: true, name: 'x', objects: 1, joints: 0, revision: doc.revision });
+  assert.deepEqual(load, { ok: true, name: 'x', objects: 1, joints: 0, vehicles: 0, revision: doc.revision });
   assert.equal((await call('sandbox_load_scene', { scene: { objects: [{ shape: { type: 'blob' } }] } })).error.path, 'scene.objects[0].shape.type');
 });
 
@@ -273,4 +283,134 @@ test('installAgent: window.sandbox, onCall from every path, WebMCP registration 
   } finally {
     for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete g[k]; else g[k] = v; }
   }
+});
+
+// ---------------------------------------------------------------- vehicles
+test('vehicle tools: list models, add (batch), update, remove, get; get_scene and apply_ops know vehicles', async () => {
+  const { doc, call } = setup();
+  const models = await call('sandbox_list_vehicle_models', {});
+  assert.equal(models.ok, true);
+  assert.deepEqual(models.models.map((m) => m.name), ['sedan']);
+  assert.equal(models.limit, LIMITS.maxVehicles);
+  assert.equal(models.models[0].size.length, 3);
+  const add = await call('sandbox_add_vehicles', { vehicles: [{}, { name: 'b', position: [6, 0, 0], yaw: 1 }] });
+  assert.deepEqual({ ok: add.ok, ids: add.ids, count: add.count }, { ok: true, ids: ['v1', 'v2'], count: 2 });
+  assert.equal(typeof add.revision, 'number');
+  const upd = await call('sandbox_update_vehicles', { ids: ['v2'], patch: { yaw: 0.5, color: '#112233' } });
+  assert.equal(upd.ok, true);
+  assert.equal(doc.vehicle('v2').color, '#112233');
+  const got = await call('sandbox_get_vehicles', {});
+  assert.equal(got.state, 'edit');
+  assert.deepEqual(got.vehicles.map((v) => v.id), ['v1', 'v2']);
+  assert.ok(got.vehicles[0].massKg > 1000 && got.vehicles[0].size[0] > 4);
+  assert.equal(got.vehicles[1].state.yaw, 0.5);
+  assert.deepEqual((await call('sandbox_get_vehicles', { ids: ['v2', 'zz'] })).missing, ['zz']);
+  const sum = await call('sandbox_get_scene', {});
+  assert.equal(sum.counts.vehicles, 2);
+  assert.deepEqual(sum.counts.vehiclesByModel, { sedan: 2 });
+  assert.ok(sum.bounds.max[0] > 6, 'bounds include vehicles');
+  const page = await call('sandbox_get_scene', { include: 'vehicles' });
+  assert.equal(page.total ?? page.vehicles?.length ?? page.items?.length, 2, JSON.stringify(Object.keys(page)));
+  const ops = await call('sandbox_apply_ops', { ops: [
+    { op: 'addVehicles', vehicles: [{ position: [0, 0, 12] }] },
+    { op: 'updateVehicles', ids: ['v3'], patch: { yaw: -1 } },
+    { op: 'removeVehicles', ids: ['v1'] },
+  ] });
+  assert.equal(ops.ok, true, JSON.stringify(ops));
+  assert.deepEqual(doc.scene.vehicles.map((v) => v.id), ['v2', 'v3']);
+  assert.equal((await call('sandbox_remove_vehicles', { ids: ['v2'] })).ok, true);
+  await call('sandbox_undo', {});
+  assert.ok(doc.vehicle('v2'));
+  // select and frame take vehicle ids.
+  assert.deepEqual((await call('sandbox_select_objects', { ids: ['v2'] })).selection, ['v2']);
+  assert.equal((await call('sandbox_frame_objects', { ids: ['v3'] })).ok, true);
+});
+
+test('vehicle tools refuse bad input with a code and path, and the limit loudly', async () => {
+  const { call } = setup();
+  const bad = async (name, input, code, path) => {
+    const r = await call(name, input);
+    assert.equal(r.ok, false, `${name} ${JSON.stringify(input)}`);
+    assert.equal(r.error.code, code, JSON.stringify(r));
+    if (path !== undefined) assert.equal(r.error.path, path, JSON.stringify(r));
+  };
+  await bad('sandbox_add_vehicles', {}, 'invalid', 'vehicles');
+  await bad('sandbox_add_vehicles', { vehicles: [] }, 'invalid', 'vehicles');
+  await bad('sandbox_add_vehicles', { vehicles: [{ model: 'bus' }] }, 'invalid', 'vehicles[0].model');
+  await bad('sandbox_add_vehicles', { vehicles: [{ seats: 4 }] }, 'invalid', 'vehicles[0].seats');
+  await bad('sandbox_add_vehicles', { vehicles: [{ yaw: '1' }] }, 'invalid', 'vehicles[0].yaw');
+  await bad('sandbox_update_vehicles', { ids: ['v1'], patch: {} }, 'notFound', 'ids[0]');
+  await bad('sandbox_remove_vehicles', { ids: ['nope'] }, 'notFound', 'ids[0]');
+  await bad('sandbox_drive_vehicle', { id: 'nope' }, 'notFound', 'id');
+  const full = Array.from({ length: LIMITS.maxVehicles }, (_, i) => ({ position: [i * 6, 0, 0] }));
+  assert.equal((await call('sandbox_add_vehicles', { vehicles: full })).ok, true);
+  await bad('sandbox_add_vehicles', { vehicles: [{}] }, 'limit', 'vehicles');
+  await bad('sandbox_drive_vehicle', { id: 'v1', throttle: 2 }, 'invalid', 'throttle');
+  await bad('sandbox_drive_vehicle', { id: 'v1', steer: -1.5 }, 'invalid', 'steer');
+  await bad('sandbox_drive_vehicle', { id: 'v1', steps: 601 }, 'invalid', 'steps');
+  await bad('sandbox_drive_vehicle', { id: 'v1', gear: 2 }, 'invalid', 'gear');
+});
+
+test('sandbox_drive_vehicle passes the input, advances the steps and returns the state', async () => {
+  const { sim, call } = setup();
+  await call('sandbox_add_vehicles', { vehicles: [{}] });
+  const r = await call('sandbox_drive_vehicle', { id: 'v1', throttle: 0.8, steer: -0.25, steps: 120 });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.deepEqual(r.input, { throttle: 0.8, brake: 0, steer: -0.25, handbrake: false });
+  assert.deepEqual(sim.calls, ['input v1', 'step 120']);
+  assert.equal(sim.steps, 120);
+  assert.equal(r.state.step, 120);
+  assert.equal(r.state.live, true);
+  assert.equal(r.sim.state, 'paused');
+  // Without steps: the input only (held), no step.
+  const r2 = await call('sandbox_drive_vehicle', { id: 'v1', brake: 1 });
+  assert.deepEqual(r2.input, { throttle: 0.8, brake: 1, steer: -0.25, handbrake: false });
+  assert.equal(sim.steps, 120);
+});
+
+test('vehicle physics unavailable: drive answers code "unavailable"; editing still works', async () => {
+  const off = setup({ ok: false });
+  assert.equal((await off.call('sandbox_add_vehicles', { vehicles: [{}] })).ok, true);
+  assert.deepEqual(await off.call('sandbox_drive_vehicle', { id: 'v1', throttle: 1, steps: 10 }),
+    { ok: false, error: { code: 'unavailable', message: 'WebGPU is not available in this browser' } });
+  // The model's files missing: the Sim's build refuses with "unavailable", passed through as is.
+  const { sim, call } = setup();
+  sim.step = async () => { throw new SandboxError('unavailable', "the vehicle model 'sedan' is not served here"); };
+  await call('sandbox_add_vehicles', { vehicles: [{}] });
+  const r = await call('sandbox_drive_vehicle', { id: 'v1', throttle: 1, steps: 10 });
+  assert.equal(r.ok, false);
+  assert.equal(r.error.code, 'unavailable');
+  assert.match(r.error.message, /not served/);
+});
+
+test('the vehicle model loader: physics files only, missing files answer "unavailable"; input checks', async () => {
+  const { loadVehicleModel, checkInput, NO_INPUT, fleetSpec, MODEL_FILES } = await import('../sandbox-vehicles.mjs');
+  const real = globalThis.fetch;
+  const asked = [];
+  try {
+    globalThis.fetch = async (url) => { asked.push(String(url)); return { ok: false, status: 404 }; };
+    await assert.rejects(loadVehicleModel('sedan'), (e) => e.code === 'unavailable' && /files\.json answered 404/.test(e.message) && /build-web\.sh/.test(e.message));
+    const files = { 'files.json': JSON.stringify(['sedan/a.jbeam', 'sedan/b.jbeam', 'sedan/sedan.pc', 'sedan/sedan.glb', 'sedan/sedan.rskin']), 'sedan/a.jbeam': 'A', 'sedan/b.jbeam': 'B', 'sedan/sedan.pc': 'PC' };
+    asked.length = 0;
+    globalThis.fetch = async (url) => {
+      asked.push(String(url));
+      const f = String(url).slice(MODEL_FILES.sedan.base.length + 1);
+      return f in files ? { ok: true, status: 200, json: async () => JSON.parse(files[f]), text: async () => files[f] } : { ok: false, status: 404 };
+    };
+    const m = await loadVehicleModel('sedan');
+    assert.deepEqual(m, { jbeam: [['sedan/a.jbeam', 'A'], ['sedan/b.jbeam', 'B']], pc: 'PC' });
+    assert.ok(!asked.some((u) => /\.(glb|rskin)$/.test(u)), 'the render model is never fetched');
+    await assert.rejects(loadVehicleModel('bus'), (e) => e.code === 'unavailable');
+  } finally {
+    globalThis.fetch = real;
+  }
+  assert.deepEqual(checkInput({ throttle: 1 }, NO_INPUT()), { throttle: 1, brake: 0, steer: 0, handbrake: false });
+  assert.throws(() => checkInput({ throttle: 1.5 }, NO_INPUT()), (e) => e.code === 'invalid' && e.path === 'throttle');
+  assert.throws(() => checkInput({ handbrake: 1 }, NO_INPUT()), (e) => e.code === 'invalid' && e.path === 'handbrake');
+  assert.throws(() => checkInput({ clutch: 1 }, NO_INPUT()), (e) => e.code === 'invalid' && e.path === 'clutch');
+  const spec = fleetSpec([{ id: 'v1', name: 'a', model: 'sedan', position: [1, 0, 2], yaw: 0.5, color: '#ffffff' }], new Map([['sedan', { jbeam: [], pc: 'PC' }]]), { kind: 'plane', y: 0 }, 55);
+  assert.deepEqual(spec.vehicles, [{ model: 0, at: [1, 0, 2], yaw: 0.5 }]);
+  assert.equal(spec.ground, 0);
+  assert.equal(spec.shapes, 128);
+  assert.equal(fleetSpec([], new Map(), { kind: 'none', y: 0 }, 0).ground, null);
 });
