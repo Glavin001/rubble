@@ -72,6 +72,7 @@ Status: `open`, `in progress (who)`, `done (commit, Chrome before → after)`, `
 | E1 | Rigid step, every brick awake | ring `sleep=0` | 17.3 ms; tail colours ~0.9 ms, sleep gate 0.7 ms, stable resting rows up to 3 ms (plan items 4, 5) | open |
 | F1 | Profile mode: cheaper and wider | all | hot lines only for the top three kernels; 26 min for apart8; `nsys` in the image is old | open |
 | G1 | Hoisted list after a tear: list giant torn triangles (`PERF2_FLEET_GIANT_LIST`, perf2=4) | lab8 after t 14, any torn car | lab8: from t 14 one car's nine 25-35 m triangles marked it giant on every pass, so every pass went to today's front (0 % reuse; the room was not the cause: ~8.5k pairs of 262k) | done (claude/lab-peak, default on; CUDA T4 31 rows + mountain20_late bit for bit with the hoist check on: lab8_t18 −12.1 %, mountain20_late +0.5 %, the rest ±0.5 %; Mac lab8_t18 −9.1 %; reuse 76-85 % from t 15; Chrome not measured). The cap is 64 m, not unbounded: mountain20_late's 360 m triangle grows a box that holds most of the field, its build ends past the room and is void every time (the reason for the 16 m mark, bcaf84b83), so past 64 m the old mark stays and that row keeps its old path (its +0.5 % is at the matrix's noise; the cost a giant up to 64 m can add is bounded to one void build before the streak restores the mark, hoisted-detection.md §8.3) |
+| H1 | Cars apart on the wide passes in the browser (`vvWide` default on in wasm) | derby while apart, any page of cars apart | Dawn: derby8 steps 0–210 median 8.06 → 5.83 ms; the default was off in wasm only | done (claude/vv-wide-wasm: on up to 32 cars like native, page control the opt-out; bit for bit under Dawn; lab8 unchanged; notes "H1") |
 
 Notes per item:
 
@@ -356,6 +357,70 @@ Notes per item:
 - **D1.** Measure before building: one fixture at the ETK's peak, `cpl_plan` timed alone,
   candidates and shapes counted.
 - **E1.** Design for the stable store goes to the owner first (`docs/large-maps.md` §1c).
+- **H1 (2026-12-03): cars apart on the wide passes in the browser.** §8.57's wide frame for a
+  plan without a group of two or more (`vvwide`) was on natively and off in wasm: it was set
+  off there in a973e8cf4 until Chrome's rung-3 A/B, and §8.64 then saw no wide frame in
+  Chrome's derby, so it stayed off. It was not a compile-cost or watchdog decision.
+  - Taken under Dawn (Chrome's WebGPU, npm `webgpu` in Node, the release World wasm, M3
+    Max). `runConfig().vvWide` now reports group frames, wide frames, the host's reads of
+    the plan's count, the last count seen, the read's state and `vv_wide::blocker`
+    (sampled every 16th group frame not taken). With the page's `vvWide=on`, derby 8: reads
+    complete (14 by step 60), wide frames from frame 4 to 211, then "no plan without a
+    group seen (seen Some(1))". So the asynchronous read works in wasm; §8.64's "never
+    taken" does not reproduce on main (a sibling's Chrome run agrees: 8.60 → 6.02 ms).
+  - Default: `default_on` is now `vehicles <= 32` on every host (wasm included); the page's
+    control (`vvWide` default/on/off, `host_setting`) stays the opt-out. Native unchanged.
+  - Bit for bit (bit-exact 1, derby 8, self split on, same build): car hashes (nodes with
+    origin, beams) equal at steps 60, 150, 200, 240, 300 between the default and
+    `vvWide=off`; `explicitAbSwitch('vvwide')`, 20 frames of 34 steps from steps 60, 150,
+    200, 240, 300, bit for bit. The A/B from step 200 holds the wide schedule in all 20
+    frames (no reads run inside an A/B) while the plan forms its first group at step ~212:
+    the case of a group forming inside a frame that started wide. The live run's frames
+    212–215 also held both schedules while the read caught up.
+  - Timing (bit-exact 0, self split on, 3 runs a side interleaved, GPU ms a step, median of
+    the runs' medians / p99 / max):
+
+    | scene, steps | off | default (on) |
+    |---|---|---|
+    | derby 8, 0–210 (apart) | 8.06 / 8.91 / 13.96 | 5.83 / 8.39 / 15.86 |
+    | derby 8, 210–640 (contact) | 13.11 / 15.40 / 16.84 | 13.57 / 15.93 / 16.97 |
+    | lab 8, 0–210 | 9.63 / 14.22 / 16.52 | 9.57 / 14.09 / 14.68 |
+    | lab 8, 210–640 | 14.09 / 18.15 / 19.07 | 14.09 / 17.76 / 18.35 |
+
+    The derby's contact window differs between runs at bit-exact 0 (different
+    trajectories); paired step by step at bit-exact 1 (same states) it is equal, median
+    ratio 1.000 over steps 220–300, and the apart window 0.692 (6.16 against 8.85 ms).
+    The lab's plan holds one group of all eight cars from the start (§8.66): no wide frame
+    in 640 steps, unchanged.
+  - Per-kernel split (`--split-time`, each dispatch in a pass of its own): derby 8 takes the
+    wide frame in steps 4–211 (208 steps: the `explicit_beams_wide_*` kernels about 3–4 ms
+    a step, `explicit_beams_selfsplit_member_vv_wide` 0.07–0.4 ms of empty launches against
+    ~5.1 ms in steps 1–3); steps 212–215 hold both schedules (~1 ms of empty wide launches
+    beside the member kernel's full cost) and from 216 today's frame. Lab 8: no wide kernel
+    time in 260 steps.
+  - Load cost: three pipelines more for a fleet of 2–32 cars without surface contact
+    (`explicit_vv_gate`, `explicit_beams_wide_nodes_vv`, `explicit_beams_wide_close_vv`;
+    the reused pair list's module was listed already). With the lab's warm-up (the page's
+    default) they compile asynchronously before the first step: 31 / 22 / 3 ms on a load
+    with Dawn's cache warm (47 / 536 / 42 ms the first time), `compile_cost.py` predicts
+    0.0 / 0.3 / 0.0 s cold. No pipeline is created after the first step before its compile
+    (`coldPipelines` empty in every run). Without warm-up they are deferred and compile
+    after the larger deferred modules (`explicit_beams_contact_wide_nosurf` first, ~25 s):
+    under Dawn the derby's apart window was over before they were ready, every frame ran
+    today's path (blocker "modules not ready"), bit for bit with `vvWide=off` at all five
+    hashes, with no stall and no cold pipeline. A fleet with surface contact lists the
+    three modules too but does not take the frame in a browser (it needs
+    `surffast_contact`, off there).
+  - The first-seconds peak is step 0, both ways (off 11.7–14.0 ms, on 12.1–19.5 ms over
+    three runs; the first frame never runs wide: no plan has been read yet). In the split
+    it is the member kernel at 8.2 ms against ~5.1 ms a step after, plus the rigid
+    solver's first `solve_primal_color_compact` (3.3 ms against ~0.4). Other single spikes
+    in the apart window (step 160 off, 176 on, 12.6–17.1 ms) appear in one run each.
+  - Gates: `cargo test --release -p engine-webgpu --test explicit_vv_wide_gpu` (6 tests,
+    native Metal) and `tools/build-time/check.py` pass. No kernel changed.
+  - Not measured: Chrome itself (the owner's number), a cold Metal shader cache, fleets
+    past 8 cars in the browser, an "apart" page. Harness and logs:
+    `~/Development/rubble-artifacts/vv-wide-wasm/` (`world_ab.mjs --ab-switch`, `runs/`).
 
 ## 4. How to work an item
 
