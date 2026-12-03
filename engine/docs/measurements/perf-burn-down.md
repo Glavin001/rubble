@@ -342,6 +342,46 @@ Notes per item:
       another worktree): 29/29 bit for bit, PASS. pile8 −1.5 %, mountain20_t2 −1.3 %,
       side −1.0 %, barrier −0.7 %, clash2 −0.5 %, the rest −0.4 to +0.2 % (pile32 +0.2 %,
       tumble +0.2 %, within noise).
+- **The fleet plan's owners' chain, 2026-12-02 (branch `claude/fleet-plan-chain`): not built,
+  every bound under 2 % of lab8_t2.** The target was `fleet_plan`'s "owners' parts" launch:
+  39.5 µs on CUDA T4 against 4.1–4.4 µs empty, one block, long-scoreboard stalls. Three
+  lossless levers were bounded in one build with time-only bits. Each was a same-build A/B
+  (`run.sh [--cuda] perf2=MASK`, 8 rows, all bit for bit). CUDA used `ENGINE_CUDA_FMAD=0` and
+  the portable fixtures from `rubble-artifacts/lab-late`; Metal M3 Max used states made by
+  this branch. The patch is kept in `tools/fleet-plan-chain/bounds-and-edges.diff`.
+  - Levers 1 and 2: spread the owners' edge walk over lanes, and issue each edge's loads
+    together.
+    - Bound: the owners' loop run twice by the same code (a loop of two passes). lab8_t2
+      +1.2 % and +1.3 % on CUDA (16.0 ms a frame), +1.2 % on Metal (9.8 ms). Elsewhere CUDA
+      was −1.0 to +0.7 % and Metal +0.6 to +2.7 % (lab8_t16 +2.7 %, pile8 +1.8 %).
+    - A first bound with the loop's code written out twice gave CUDA lab8_t2 +2.7 % and pile8
+      +2.9 %. That excess was the doubled code (instruction-cache misses are the launch's
+      second stall), not the walk. Bound twice-done work by repeating the same code.
+    - Built anyway as the bit-identical replacement (`flOwnersByEdge`), to check the bound.
+      - Before the barrier the loop already had, lane d stages directed pair d's words in
+        `gsOff`. These are the pair's bits, both parities' box keys and fastest node of
+        the partner (picked by the owner's parity once loaded), and whether the pair has
+        two-body contact. It also stages adjacency entry d in `gsPart`.
+      - Lane v also loads its owner's own words (on, resets, its box, range, edge span).
+      - After the barrier lane v folds its edges from workgroup memory in list order. The
+        min, max and ranks run in the same order with the same arithmetic.
+      - Up to 128 edges (64 pairs); past that, the old walk.
+      - Bit for bit on every row, both backends. CUDA, three runs: lab8_t2 −0.6, −0.5 and
+        −0.5 %; lab8_t16 −0.4 / −0.4 / −0.5 %; pile8 −0.8 / −0.7 / −0.8 %; derby20_t5 −1.2 /
+        +0.0 / +0.8 %; the rest −0.5 to +0.0 %.
+      - Metal: lab8_t2 −0.1 %, lab8_t16 −0.0 %, pile8 −0.3 %, derby20_t2/t5 −0.2 / −0.3 %,
+        headon +1.0 % (noise), the rest ±0.1 %.
+      - About 0.08 ms of CUDA's 0.19 ms bound on lab8_t2. Not kept: under the 2 % bar, and
+        it adds a path to a kernel near its compile limits.
+  - Lever 3: fewer barriers. The phase has `flPrefix`'s, `splitUniform`'s three
+    (its first follows `flPrefix`'s last directly), the owners' two and `fhDecide`'s.
+    - Bound: four more barriers beside the plan's own. CUDA lab8_t2 −0.1 %, the rest −0.6 to
+      +0.7 %. Metal lab8_t2 −0.7 %, the rest −0.9 to +0.8 %.
+    - Removing the three that could go saves less than that noise. Not built.
+  - What the chain is not: the owners' walk costs about 0.2 ms a frame on CUDA lab8_t2 and
+    0.12 ms on Metal. The 1.2 ms the profile gives the launch above its empty floor is
+    elsewhere: the prefix, the kept-candidate checks, `fhDecide` and the launches its
+    arguments size (section 3, "the fleet plan's floor", on `claude/fleet-plan-floor`).
 - **A2.** Re-profile `pile32` and `headon` first: the line numbers in `matrix-1202` are from
   1ade04f51 and the file has moved. Expect a chain of loads where each address depends on
   the last (group header → member → hit record). The fix is to read the chain's ends once
@@ -432,3 +472,5 @@ page visible: a hidden page throttles. `demo.html` needs the scene table first: 
 - Hoist: −10 % on CUDA, neutral in Chrome. Stays on.
 - Self split: no effect on the ETK in Chrome (its cost was the slide nodes, fixed). Stays on.
 - Coupling record cap 3 → 8: no change; overflowing nodes are not the cost.
+- Fleet plan, owners' edges a lane each (bit for bit): CUDA lab8_t2 −0.5 %, Metal −0.1 %; the
+  same-code twice bound is 1.2 %. Not kept (section 3, "The fleet plan's owners' chain").

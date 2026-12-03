@@ -1,0 +1,233 @@
+diff --git a/engine/crates/engine-exec/src/explicit_plan/carried.rs b/engine/crates/engine-exec/src/explicit_plan/carried.rs
+index 766ea1f42..8d31b50cc 100644
+--- a/engine/crates/engine-exec/src/explicit_plan/carried.rs
++++ b/engine/crates/engine-exec/src/explicit_plan/carried.rs
+@@ -71,8 +71,8 @@ pub const PERF2_FLEET_GIANT_ANY: u32 = 8;
+ /// The callers' perf bits kept in the word after [`super::W_BEAM_ORDER`], and where: (bit, its place there).
+ const PERF_CARRIED: [(u32, u32); 2] = [(PERF_FLEET_WALK_BOX, 1 << 30), (PERF_OFFSETS_BY_TRI, 1 << 27)];
+ /// The callers' second word's bits, and where the word after the beam order holds them.
+-const PERF2_CARRIED: [(u32, u32); 4] =
+-    [(PERF2_FLEET_HOIST, 1 << 26), (PERF2_FLEET_KEEP_PILE, 1 << 22), (PERF2_FLEET_GIANT_LIST, 1 << 18), (PERF2_FLEET_GIANT_ANY, 1 << 19)];
++const PERF2_CARRIED: [(u32, u32); 7] =
++    [(PERF2_FLEET_HOIST, 1 << 26), (PERF2_FLEET_KEEP_PILE, 1 << 22), (PERF2_FLEET_GIANT_LIST, 1 << 18), (PERF2_FLEET_GIANT_ANY, 1 << 19), (32, 1 << 14), (64, 1 << 15), (128, 1 << 16)];
+ 
+ const fn fold(table: &[(u32, u32)], v: u32, out: bool) -> u32 {
+     let mut a = 0;
+@@ -111,7 +111,7 @@ pub const CARRIED_FLAGS: u32 = PERF_FLEET_WALK_BOX | PERF_OFFSETS_BY_TRI;
+ #[doc(hidden)]
+ pub const CARRIED_WORD: u32 = carried_in(CARRIED_FLAGS);
+ /// Every bit of the callers' second word.
+-pub const PERF2_ALL: u32 = PERF2_FLEET_HOIST | PERF2_FLEET_KEEP_PILE | PERF2_FLEET_GIANT_LIST | PERF2_FLEET_GIANT_ANY;
++pub const PERF2_ALL: u32 = PERF2_FLEET_HOIST | PERF2_FLEET_KEEP_PILE | PERF2_FLEET_GIANT_LIST | PERF2_FLEET_GIANT_ANY | 32 | 64 | 128;
+ /// The word after the beam order's bits of the callers' second word.
+ pub const CARRIED2_WORD: u32 = carried2_in(PERF2_ALL);
+ /// [`PERF2_FLEET_HOIST`]'s settings in the same word, which no perf flag carries: the margin (bits 23..24)
+@@ -158,6 +158,9 @@ const _: () = {
+         PERF2_CARRIED[1].1,
+         PERF2_CARRIED[2].1,
+         PERF2_CARRIED[3].1,
++        PERF2_CARRIED[4].1,
++        PERF2_CARRIED[5].1,
++        PERF2_CARRIED[6].1,
+         1 << 31,
+         3 << 28,
+         LEVELS_FULL_PAD,
+@@ -169,7 +172,7 @@ const _: () = {
+         used |= pad[j];
+         j += 1;
+     }
+-    assert!(PERF2_FLEET_HOIST & PERF2_FLEET_KEEP_PILE == 0 && PERF2_ALL.count_ones() == 4);
++    assert!(PERF2_FLEET_HOIST & PERF2_FLEET_KEEP_PILE == 0 && PERF2_ALL.count_ones() == 7);
+     assert!(carried2_out(CARRIED2_WORD) == PERF2_ALL && carried_out(CARRIED_WORD) == CARRIED_FLAGS);
+ };
+ 
+diff --git a/engine/slang/kernels/explicit_beams_fleet_plan.slang b/engine/slang/kernels/explicit_beams_fleet_plan.slang
+index 98f8e74c8..da85d67a7 100644
+--- a/engine/slang/kernels/explicit_beams_fleet_plan.slang
++++ b/engine/slang/kernels/explicit_beams_fleet_plan.slang
+@@ -4,6 +4,142 @@
+ static const uint FL_WALK_THREADS = 128u * LANES;
+ uint flWorkgroups(uint threads) { return (threads + LANES - 1u) / LANES; }
+ 
++// The owners' records with their partner edges a lane each (PERF2_FLEET_PLAN_EDGES). Before
++// the barrier every lane reads one edge of the fleet's adjacency (its pair's bits, the
++// partner's box keys and fastest node, whether the two have two-body contact) into gsOff, and
++// lane v its owner's own words (on, parity, box keys, range, resets, its edges' span); after
++// it lane v folds its edges from gsOff in its list's order: the same values, min, max and
++// ranks in the same order as flOwnerPlan's walk, so the same records bit for bit. The loads
++// of every edge are issued together instead of an owner's edges' chains one after another.
++// More edges than gsOff holds, or more owners than lanes: flOwnerPlan's walk after the barrier.
++bool flEdgesOn() { return (gP.beamOrderPad0 & 0x10000u) != 0u; }
++static const uint FL_EDGE_WORDS = 8u;
++static const uint FL_EDGE_ROOM = GRID_BUCKETS / FL_EDGE_WORDS;
++// Owner v's records from its staged edges [e0, e1) (flOwnerPlan's arithmetic, in its order).
++void flOwnerFold(uint v, uint e0, uint e1, int4 klo, int4 khi, uint rangeBits, uint vmaxBits)
++{
++    float3 plo = float3(3.0e38, 3.0e38, 3.0e38);
++    float3 phi = -plo;
++    float vmaxB = 0.0;
++    uint rank = 0u;
++    for (uint e = e0, eStop = EB_END(1465, e, e1, 1u); e < eStop; e++)
++    {
++        uint d = gsPart[e];
++        uint at = d * FL_EDGE_WORDS;
++        uint f = gsOff[at + 7u];
++        if ((f & 1u) == 0u) continue;
++        plo = min(plo, float3(vvUnkey(int(gsOff[at])), vvUnkey(int(gsOff[at + 1u])), vvUnkey(int(gsOff[at + 2u]))));
++        phi = max(phi, float3(vvUnkey(int(gsOff[at + 3u])), vvUnkey(int(gsOff[at + 4u])), vvUnkey(int(gsOff[at + 5u]))));
++        if (gP.clipMem != 0u) vmaxB = max(vmaxB, asfloat(gsOff[at + 6u]));
++        if ((f & 2u) != 0u)
++        {
++            gNext[flSlotAt(d ^ 1u)] = rank;
++            if (rank >= vvRoom()) flError(FL_ERR_SLOTS);
++            rank++;
++        }
++    }
++    float range = asfloat(rangeBits);
++    float3 r3 = float3(range, range, range);
++    float3 clo = ssub3(float3(vvUnkey(klo.x), vvUnkey(klo.y), vvUnkey(klo.z)), r3);
++    float3 chi = sadd3(float3(vvUnkey(khi.x), vvUnkey(khi.y), vvUnkey(khi.z)), r3);
++    float ownerReach = gP.clipMem != 0u ? CLIP_DEPTH + asfloat(vmaxBits) * STEP + 0.001 : 0.0;
++    gBeams[flBoxAt(v)] = float4(clo, ownerReach);
++    gBeams[flBoxAt(v) + 1u] = float4(chi, 0.0);
++    gBeams[flBoxAt(v) + 2u] = float4(plo, vmaxB);
++    gBeams[flBoxAt(v) + 3u] = float4(phi, 0.0);
++}
++bool flOwnersByEdge(uint lane, uint s)
++{
++    uint nv = gP.vehicles;
++    uint edges = gNext[flAdjFirst(nv)];
++    bool fits = edges <= FL_EDGE_ROOM && FL_EDGE_ROOM <= LANES && nv <= LANES;
++    if (fits && lane < edges)
++    {
++        // (Entry `lane` of the adjacency into gsPart; directed pair d = lane's words at d in
++        // gsOff: both parities' box keys are read beside the parity, then one is kept.)
++        gsPart[lane] = gNext[flAdjAt(lane)];
++        uint d = lane;
++        uint bits = gNext[flBitsAt(d)];
++        uint va = gNext[gP.vvPairs + d];
++        uint w = flPartner(d);
++        uint parity = flParity(va, s);
++        uint k0 = vvBoxKey(w, 0u);
++        uint k1 = vvBoxKey(w, 1u);
++        int4 a0 = int4(gAcc[k0].load(), gAcc[k0 + 1u].load(), gAcc[k0 + 2u].load(), gAcc[k0 + 3u].load());
++        int2 b0 = int2(gAcc[k0 + 4u].load(), gAcc[k0 + 5u].load());
++        int4 a1 = int4(gAcc[k1].load(), gAcc[k1 + 1u].load(), gAcc[k1 + 2u].load(), gAcc[k1 + 3u].load());
++        int2 b1 = int2(gAcc[k1 + 4u].load(), gAcc[k1 + 5u].load());
++        uint m0 = 0u;
++        uint m1 = 0u;
++        if (gP.clipMem != 0u)
++        {
++            m0 = uint(gAcc[clipVmaxAt(w, 0u)].load());
++            m1 = uint(gAcc[clipVmaxAt(w, 1u)].load());
++        }
++        bool two = vvTwoBody(w, va);
++        int4 a = parity != 0u ? a1 : a0;
++        int2 b = parity != 0u ? b1 : b0;
++        uint at = d * FL_EDGE_WORDS;
++        gsOff[at] = uint(a.x);
++        gsOff[at + 1u] = uint(a.y);
++        gsOff[at + 2u] = uint(a.z);
++        gsOff[at + 3u] = uint(a.w);
++        gsOff[at + 4u] = uint(b.x);
++        gsOff[at + 5u] = uint(b.y);
++        gsOff[at + 6u] = parity != 0u ? m1 : m0;
++        gsOff[at + 7u] = (bits & 1u) | (two ? 2u : 0u);
++    }
++    bool on = false;
++    bool resets = false;
++    uint parity = 0u;
++    uint e0 = 0u;
++    uint e1 = 0u;
++    int4 klo = int4(0, 0, 0, 0);
++    int4 khi = int4(0, 0, 0, 0);
++    uint rangeBits = 0u;
++    uint vmaxBits = 0u;
++    if (fits && lane < nv)
++    {
++        on = flVehicleOn(lane);
++        resets = gAcc[flOwn(lane) + FL_RESET].load() != 0 || gAcc[flOwn(lane) + FL_FIX].load() != 0;
++        parity = flParity(lane, s);
++        e0 = gNext[flAdjFirst(lane)];
++        e1 = gNext[flAdjFirst(lane + 1u)];
++        uint k0 = vvBoxKey(lane, 0u);
++        uint k1 = vvBoxKey(lane, 1u);
++        int4 lo0 = int4(gAcc[k0].load(), gAcc[k0 + 1u].load(), gAcc[k0 + 2u].load(), 0);
++        int4 hi0 = int4(gAcc[k0 + 3u].load(), gAcc[k0 + 4u].load(), gAcc[k0 + 5u].load(), 0);
++        int4 lo1 = int4(gAcc[k1].load(), gAcc[k1 + 1u].load(), gAcc[k1 + 2u].load(), 0);
++        int4 hi1 = int4(gAcc[k1 + 3u].load(), gAcc[k1 + 4u].load(), gAcc[k1 + 5u].load(), 0);
++        rangeBits = gStatic[lane * 4u + 3u].z;
++        uint m0 = 0u;
++        uint m1 = 0u;
++        if (gP.clipMem != 0u)
++        {
++            m0 = uint(gAcc[clipVmaxAt(lane, 0u)].load());
++            m1 = uint(gAcc[clipVmaxAt(lane, 1u)].load());
++        }
++        klo = parity != 0u ? lo1 : lo0;
++        khi = parity != 0u ? hi1 : hi0;
++        vmaxBits = parity != 0u ? m1 : m0;
++    }
++    sync();
++    if (fits)
++    {
++        if (!on) return false;
++        flOwnerFold(lane, e0, e1, klo, khi, rangeBits, vmaxBits);
++        return resets;
++    }
++    bool any = false;
++    for (uint v = lane, vStop = EB_END(1464, v, nv, LANES); v < vStop; v += LANES)
++    {
++        if (!flVehicleOn(v)) continue;
++        flOwnerPlan(v, flParity(v, s));
++        if (gAcc[flOwn(v) + FL_RESET].load() != 0 || gAcc[flOwn(v) + FL_FIX].load() != 0) any = true;
++    }
++    return any;
++}
++
+ void fleetPlan(uint lane, uint word)
+ {
+     uint s = word & SPLIT_STEP;
+@@ -18,7 +154,10 @@ void fleetPlan(uint lane, uint word)
+         bool untracked = fkTrackInRest() && fkTrackIdle();
+         if (lane == 0u) gAcc[flCtl(FL_CTL_BIG)].store(0);
+         flPrefix(0u, FL_OFFERED, lane);
++        bool bSync = (gP.beamOrderPad0 & 0x8000u) != 0u;
++        if (bSync) sync();
+         uint total = splitUniform(lane, gNext[flPrefixAt(0u, nv)]);
++        if (bSync) sync();
+         if (total > vvRoomCp())
+         {
+             for (uint v = lane, vStop = EB_END(379, v, nv, LANES); v < vStop; v += LANES) gAcc[flOwn(v) + FL_OFFERED].store(0);
+@@ -28,20 +167,30 @@ void fleetPlan(uint lane, uint word)
+         // Each owner's records of the step; whether any owner resets (its triangles'
+         // throttles then change even when nothing is offered: gsUniformOpen, free here).
+         if (lane == 0u) gsUniformOpen = 0u;
+-        sync();
+         bool resets = false;
++        // (PERF2_FLEET_PLAN_EDGES: the owners' partner edges a lane each, their barrier its own.)
++        if (flEdgesOn()) resets = flOwnersByEdge(lane, s);
++        else
++        {
++        sync();
++        if (bSync) sync();
++        // (Bound, time only: the owners' loop twice, the same code.)
++        uint reps = (gP.beamOrderPad0 & 0x4000u) != 0u ? 2u : 1u;
++        for (uint rep = 0u; rep < reps; rep++)
+         for (uint v = lane, vStop = EB_END(380, v, nv, LANES); v < vStop; v += LANES)
+         {
+             if (!flVehicleOn(v)) continue;
+             flOwnerPlan(v, flParity(v, s));
+             if (gAcc[flOwn(v) + FL_RESET].load() != 0 || gAcc[flOwn(v) + FL_FIX].load() != 0) resets = true;
+         }
++        }
+         if (resets) gsUniformOpen = 1u;
+         // (The kept candidates' checks of the pass, beside the owners' records: fkDecide
+         // reads their result after this barrier.)
+         // (Nothing offered: the pass decides nothing, fkDecide.)
+         if (fkOn() && (total != 0u || fhOn())) fkCheck(lane);
+         sync();
++        if (bSync) sync();
+         uint anyReset = gsUniformOpen;
+         // The kept candidates' mode of the pass (PERF_FLEET_KEEP). A pass that reuses
+         // them runs their tests where the grids' offsets were (the tests' module, the
