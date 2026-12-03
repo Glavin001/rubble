@@ -1499,3 +1499,13 @@ part, `roofcmp.py` the roof's beams):
   1.76 (the measured car draws its fenders inside the body mesh, scale 1.41), so its vertices
   take weight from nodes farther apart, which the wheel and tower move apart in the crush. The
   cause is the missing skin node behind the arch (above); the binding is not the lever.
+- The wheel crossing in the offset (2026-12-03): with the best build the deepest any node goes into
+  the barrier is 1 mm in the 64 offset and 5 mm in the 80 (`all.box_depth_m`); the five references
+  reach 0-10 and 0-88 mm (one of the converted cars 94 in the 80 wall). Every car's hub nodes carry
+  no contact (raycast wheels), so a hub's few millimetres are the references' own behaviour.
+- Pitch and roll in the offsets: the twin 1.8° and 1.9° in the 64 (the references 2.5-10.2 and
+  2.5-12.9), 1.3° and 0.7° in the 80 (2.3-20.5, 1.4-17.6). Not its ride height: the second
+  reference, as loaded here without the shared wheel parts its tyres come from, rides on its hubs'
+  0.205 m radius, and the twin copies it (centre of mass 0.44 m in the car's frame against its
+  0.43). Its tyres are about 0.32 m: the reference itself sits about 0.1 m low until those parts
+  are loaded (the community-content skill), a gap in the reference, not the twin.
