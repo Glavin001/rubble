@@ -272,6 +272,30 @@
  },
  "ledger": [
   [
+   "Grouped cars on the wide passes (branch claude/members-wide, no PR)",
+   "parked",
+   "bit for bit; Chrome mean −3 %, peak not improved; Metal slower",
+   "CUDA 36 rows none slower: 8-car lab −4.4 to −7.9 %, pile2/head-on/side/barrier −10 to −15 %. Metal: pile8 +4.7 to +9.1 %, late lab states +2.9 to +5.2 % (wide passes 8.45 ms against the member step's 7.39 ms a frame, 446 → 652 launches). Chrome, two runs each way: lab median 12.9 vs 12.8, worst step 19.5–19.7 vs 18.9–19.0; derby worst 16.5–16.8 vs 17.2–18.0. Pays only on CUDA; the inlining ratchet would need new budget lines"
+  ],
+  [
+   "Chrome over native on the same 8-car scene",
+   "closed",
+   "measured with Dawn in Node; nothing a page can turn off",
+   "Lab, calm window: native 7.68, Dawn 8.75, Chrome 8.97 ms. Indirect-launch validation 0.70 ms (480 indirect launches a step, ~1.5 µs each on top of a 2.1 µs launch; a direct launch is 0.35 µs), bounds clamps 0.49–0.90 ms, zero-init and pipeline switches under 2 %. With both off Dawn is 0.34 ms under native: the kernels' code is not slower"
+  ],
+  [
+   "Bounds clamps in Chrome's generated shader code",
+   "closed",
+   "spread out; only typed records drop a clamp",
+   "0.52–0.90 ms a frame; the member step carries 44–48 % (0.23–0.40 ms), every other kernel 0.01–0.14 ms. Masking, min or modulo on the index do not remove the clamp (checked in the generated code); a typed record costs one clamp instead of one per word, but the hot tables share buffers. Estimated 0.1–0.2 ms, under the bar"
+  ],
+  [
+   "Worst steps under Dawn, per kernel (other session)",
+   "finding",
+   "the peak is the car-against-car levels on a member-step floor",
+   "8-car lab, ten worst vs ten median steps: member step 6.95 vs 6.33 ms, levels 3.72 vs 0.81, tests 2.55 vs 1.66; total 19.2 vs 14.4 (about 20 % timing overhead). PR #193 lowers the ten worst steps 18.71 → 18.18 (lab) and 16.85 → 15.96 (derby)"
+  ],
+  [
    "8-car frames: testing the kept car-against-car pairs on reuse substeps",
    "closed",
    "measured on CUDA, bit for bit; nothing built",
