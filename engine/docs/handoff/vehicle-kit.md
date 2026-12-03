@@ -1767,3 +1767,11 @@ part, `roofcmp.py` the roof's beams):
   and the rear seat cuts the pole's door row by about a seventh and moves two more rows
   inside the references' range. The row is still about twice the references' widest, so
   the floor is one cause, not the whole one.
+- With the floor member along the car in place, the floor's cross members at the thinnest of the
+  references' sheet range (still inside the part table) bring four more rows of the fast frontal
+  and offset crashes inside the references' range; the same change without that member made the
+  twin worse. The pictures match the previous best's; adopted as the best build. The pole's door
+  row did not move: the side still folds between the hinge pillar and a B-pillar station that
+  hardly goes in, where the references' goes in with the door. A door inner at the references'
+  area gauge (a door a third as strong along the car) made the pole's door row worse and left the
+  frontal doors as they were, so the door's strength is not the cause of either.
