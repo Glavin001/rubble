@@ -69,7 +69,9 @@ fn write_visual(name: &str, a: &engine_vehiclegen::kit::asm::Assembly, gear: &[P
     use engine_vehiclegen::mesh::{Mat, Mesh};
     let mut parts = Vec::new();
     let mut looks = serde_json::Map::new();
-    for p in a.pieces.iter().chain(gear) {
+    // (a riding mass's box only carries its mass to the body round it: it stands for seats and
+    // trim and is not drawn; drawn, it showed as grey cubes in the windows and the grille)
+    for p in a.pieces.iter().chain(gear).filter(|p| !p.name.starts_with("rides_")) {
         let mut m = Mesh::new();
         m.v = p.mesh.0.clone();
         let (mat, look) = if p.material == Material::Glass {
