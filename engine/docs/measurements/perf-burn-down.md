@@ -443,6 +443,25 @@ Notes per item:
   step: with it alone a step is within 1–2 ms of the 8 ms line, so no change to contact can
   reach 8 ms on 8 cars without about halving that kernel. Tools and runs:
   `rubble-artifacts/peak-split/` (`dawn-node/peaks.sh`, `runs/pk_lab8.json`, `pk_derby8.json`).
+- **The lab by car count under Dawn (2026-12-03, same build and settings as the split above,
+  700 steps, the World's own timestamps, no split overhead).** ms a step:
+
+  | cars | median | p90 | p99 | steps over 8 ms | launches a step |
+  |---|---|---|---|---|---|
+  | 1 | 3.34 | 3.54 | 3.93 | 1 (the first) | about 350 |
+  | 2 | 9.37 | 10.42 | 11.67 | 486 of 700 | about 520 |
+  | 4 | 10.62 | 11.80 | 14.16 | 687 of 700 | about 520 |
+  | 8 | 12.9–13.1 (Chrome) | | | all | about 520 |
+
+  The step from one car to two costs 6 ms; from two to eight, 3.5. One car runs its own step
+  on the wide passes (nodes 0.51, beams 0.37, centred 0.39, hits 0.33, self list 0.73, pairs
+  0.41, walk 0.18: 2.9 ms with the split's overhead). Two cars, before they touch (steps
+  61–120), run the member kernel: 4.97 ms for 68 launches (73 µs each), with the plan 1.02,
+  levels 0.44, tests 0.37, self pairs and walk 0.60. The member kernel is a fixed chain a car
+  on 512 lanes (5.0 ms for two cars, 6.3 for eight) where the wide passes scale with the
+  number of cars (the 8-car pile's wide nodes 1.08, beams 0.70 on Metal, `claude/members-wide`).
+  So only the one-car page is under 8 ms today, and the two-car page is the smallest scene
+  that fails (`rubble-artifacts/peak-split/runs/sc_lab{1,2,4}.json`, `pk_lab{1,2}.json`).
 - **C1.** Two changes wait on the owner (section 5); the launch count and the register
   count do not.
 - **D1.** Measure before building: one fixture at the ETK's peak, `cpl_plan` timed alone,
