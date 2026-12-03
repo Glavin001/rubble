@@ -2056,6 +2056,46 @@ A closure gets that depth from its rigidifier nodes; a body's roof gets none. **
 piece is in the reduction: a body's roof panel given its bows' depth as a closure's panel
 is, for every car, then all five reduced and scored.** No generator rule reaches it.
 
+### 30.11 The roof measure is the floor's: the tunnel snaps down under the side pole
+
+Every floor node across the gauge's section was tracked through the 56 km/h pole
+(`energy_probe --track`, local `floor_track.sh`). Between 110 and 160 ms the sedan's tunnel
+(foot and top together) drops 0.19 to 0.25 m while its sills stay; the converted Camry's
+tunnel rises 0.08 m and the Taurus's 0.13. With the roof tied to the tunnel the roof is
+dragged down with it (the gauge reads 0); without the ties the roof rises 0.2 m as the floor
+falls 0.2 m (the gauge reads 0.45). Tie strength is not the lever: at 30 kN of ties in all
+(the weak-end rule) the roof still follows the floor, where the Camry's 82 kN stretch 6 cm
+(its two gauge nodes are also joined by one beam, of 5 kN).
+
+Why it drops: a design's floor longitudinal ends under the front seat. Behind it the reduced
+floor at the gauge's section was a sill node (0.31 m up), the tunnel's foot (0.23), the
+other foot and the other sill: hinges in a shallow V that the pole's push closes downward.
+The converted cars have a floor member's nodes between sill and tunnel the cabin's whole
+length and a tunnel node at its top only.
+
+Two rules on the back-end route, measured, off by default (`GEN_FE_FLOOR`):
+- `1`: each floor member is carried on to the heel kick at its own section, gauge and grade.
+  The tunnel's drop goes from 0.22 to 0.12 m.
+- `2`: also a saddle at each seat cross member's row, from one floor member up the
+  tunnel's wall, over its top and down to the other.
+
+Roof height change (m), one run each, pole 20 / 32 / 56 / 80, offset 64 / 80 (range's top
+0.12 / 0.19 / 0.24 / 0.27, 0.18 / 0.20):
+
+| car | pole | offset |
+|---|---|---|
+| pillars alone (30.10) | 0.21 / 0.28 / 0.47 / 0.53 | 0.10 / 0.15 |
+| floor members + pillars | 0.14 / 0.19 / 0.27 / 0.36 | 0.11 / 0.16 |
+| floor members + saddle + pillars | 0.09 / 0.16 / 0.25 / 0.33 | 0.10 / 0.17 |
+| floor members, no pillars (roof tied) | 0.001 / 0.001 / 0.01 / 0.03 | 0.006 / 0.013 |
+| floor members + no ties through the air (reducer switch) | 0.06 / 0.19 / 0.30 / 0.34 | 0.07 / 0.17 |
+
+**Scored (three runs): floor members + saddle + pillars is 92 of 95, as the adopted car is,
+on different rows.** The roof is inside at offset 80 and pole 56 (it was outside); outside
+are the roof at pole 80 (0.33 against 0.28) and the door opening at pole 32 (0.102 m peak
+against 0.080, -0.063 lasting against -0.051). Not adopted yet: equal score. What is left
+is one thing, the side at the pole: the tunnel still drops 0.12 m.
+
 **The drawn mesh by strength** (`node_beam_breakdown.py --mode drawn --glb F --rskin F`):
 each drawn vertex takes the mean strength (kN/m, `surface`'s measure) of the skin nodes
 it rides on, weighted by its own binding's weights; nothing fitted. It prints a check of

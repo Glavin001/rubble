@@ -378,6 +378,71 @@ fn heel_kick(parts: &[Part]) -> Option<Part> {
     Some(Part { name: "heel_kick".into(), kind: "shell", material: cm.material.clone(), thickness: Some(gauge), mass: area(&v, &t) * gauge * RHO_STEEL, added: 0.0, v, t })
 }
 
+/// The floor members run on to the heel kick (§30.11). A design's floor longitudinal ends
+/// under the front seat; behind it the floor between a sill and the tunnel is one span with
+/// no node, and the reduced car's floor at the rear footwell was a sill node, the tunnel's
+/// foot and the other sill: three hinges in a shallow V, which the side pole's push snapped
+/// 0.2 m downward (the converted cars' floors, with a member's nodes between sill and
+/// tunnel the cabin's whole length, rose 0.08 to 0.13 m). Each member is carried on at its
+/// own section, gauge and grade to the heel kick's front wall, as part of its own sheet.
+/// `GEN_FE_FLOOR=1` turns it on (measured first).
+fn floor_members_on(parts: &mut [Part]) {
+    if !std::env::var("GEN_FE_FLOOR").is_ok_and(|v| v == "1" || v == "2") {
+        return;
+    }
+    let ext = |p: &Part| p.v.iter().fold((DVec3::splat(f64::MAX), DVec3::splat(f64::MIN)), |(lo, hi), x| (lo.min(*x), hi.max(*x)));
+    let Some(end) = parts.iter().find(|p| p.name == "heel_kick").map(|p| ext(p).1.z) else { return };
+    for p in parts.iter_mut().filter(|p| p.name.starts_with("floor_longitudinal")) {
+        let ((lo, hi), Some(gauge)) = (ext(p), p.thickness) else { continue };
+        if lo.z <= end + 0.05 {
+            continue;
+        }
+        let (x, y) = (0.5 * (lo.x + hi.x), 0.5 * (lo.y + hi.y));
+        let (v, t) = box_tube(DVec3::new(x, y, lo.z + 0.02), DVec3::new(x, y, end), DVec3::X, hi.x - lo.x, hi.y - lo.y);
+        let o = p.v.len() as u32;
+        p.mass += area(&v, &t) * gauge * RHO_STEEL;
+        p.v.extend(v);
+        p.t.extend(t.into_iter().map(|t| t.map(|i| i + o)));
+    }
+}
+
+/// A seat cross member's saddle over the tunnel (§30.11, `GEN_FE_FLOOR=2`, measured): at each
+/// cross member's row a member of its section, gauge and grade from one floor member up the
+/// tunnel's wall, over its top and down to the other, so the push of one side's cross member
+/// enters the tunnel at its top and not at its foot.
+fn tunnel_saddles(parts: &[Part]) -> Vec<Part> {
+    if !std::env::var("GEN_FE_FLOOR").is_ok_and(|v| v == "2") {
+        return Vec::new();
+    }
+    let ext = |p: &Part| p.v.iter().fold((DVec3::splat(f64::MAX), DVec3::splat(f64::MIN)), |(lo, hi), x| (lo.min(*x), hi.max(*x)));
+    let Some((tlo, thi)) = parts.iter().find(|p| p.name == "tunnel").map(ext) else { return Vec::new() };
+    let Some(reach) = parts.iter().filter(|p| p.name.starts_with("floor_longitudinal")).map(|p| { let (lo, hi) = ext(p); (0.5 * (lo.x + hi.x)).abs() }).reduce(f64::max) else { return Vec::new() };
+    let mut rows: Vec<(f64, &Part)> = Vec::new();
+    for p in parts.iter().filter(|p| p.name.starts_with("seat_crossmember")) {
+        let (lo, hi) = ext(p);
+        let z = 0.5 * (lo.z + hi.z);
+        if z > tlo.z && z < thi.z && !rows.iter().any(|r| (r.0 - z).abs() < 0.05) {
+            rows.push((z, p));
+        }
+    }
+    let mut out = Vec::new();
+    for (k, (z, cm)) in rows.into_iter().enumerate() {
+        let ((lo, hi), Some(gauge)) = (ext(cm), cm.thickness) else { continue };
+        let (wide, deep) = (hi.z - lo.z, hi.y - lo.y);
+        let (foot, top, half) = (0.5 * (lo.y + hi.y), thi.y - 0.5 * deep, 0.5 * (thi.x - tlo.x));
+        let pts = [DVec3::new(-reach, foot, z), DVec3::new(-half, top, z), DVec3::new(half, top, z), DVec3::new(reach, foot, z)];
+        let (mut v, mut t) = (Vec::new(), Vec::new());
+        for w in pts.windows(2) {
+            let (sv, st) = box_tube(w[0], w[1], DVec3::Z, wide, deep);
+            let o = v.len() as u32;
+            v.extend(sv);
+            t.extend(st.into_iter().map(|t| t.map(|i| i + o)));
+        }
+        out.push(Part { name: format!("tunnel_saddle_{k}"), kind: "shell", material: cm.material.clone(), thickness: Some(gauge), mass: area(&v, &t) * gauge * RHO_STEEL, added: 0.0, v, t });
+    }
+    out
+}
+
 /// The front rails' roots (§30.5): where a design's rail ends at the toe board and its floor
 /// longitudinal begins behind it, the rail's load crosses the dash plane through the toe
 /// board's sheet alone (the sedan: 59 kN at that station, the converted cars 1,400 to
@@ -565,6 +630,9 @@ pub fn write(name: &str, params: &str, dir: &std::path::Path) -> Result<Vec<Stri
     parts.extend(ring);
     let heel = heel_kick(&parts);
     parts.extend(heel);
+    floor_members_on(&mut parts);
+    let saddles = tunnel_saddles(&parts);
+    parts.extend(saddles);
     if !std::env::var("GEN_FE_PANE_FRAME").is_ok_and(|v| v == "0") {
         parts.extend(["glass_windshield", "glass_rear"].iter().filter_map(|n| pane_frame(n, b.parts.get(n)?)));
     }
