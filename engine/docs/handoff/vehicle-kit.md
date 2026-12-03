@@ -754,3 +754,23 @@ part, `roofcmp.py` the roof's beams):
   `fit_pt.json`). The pictures are unchanged: the front cover still hangs in two flaps in the
   offset and the pole, so the beam fastening was not their cause. Panes' measured partners
   are written by the same code once measured (`fit.py` takes bumper covers only for now).
+
+### Against the four reference cars, and at 80 km/h (2026-12-03, night)
+
+- `tools/vehicle-kit/ref_range.py`: a car's crashes against the least and most of several
+  reference cars. The working twin (`twin_pt`) in wall, offset and pole at 56, 64 and 32 km/h
+  and all three at 80, against the four converted cars: 43 of 54 measures inside their
+  range, no energy created in any crash. Against the measured car alone, 68 of 105 rows.
+- Outside, by crash: the right door opens too little at 56 wall (22 mm against 43-127), 64
+  offset (23 against 30-59), 80 wall (39 against 77-275), 80 offset (23 against 33-61) and
+  80 pole (32 against 66-153); the left door too at 80 wall (75 against 78-317) and 80
+  offset (79 against 126-423); the roof at 80 wall (216 against 3-149) and 80 pole (285
+  against 61-271); the pole's pitch at 80 (13.8° against 2.3-6.9); the pole's crush at 32
+  (53 mm against 2-48). The doors are the pattern: the twin's door rings distort less than
+  any reference's in almost every crash, while its crush is inside their range.
+- Pictures at 80 km/h (twin under the measured car): the wall crush and the cabins look
+  alike; in the offset the struck corner folds alike but the front cover comes apart in
+  flaps; in the pole both wrap into a U, the twin slightly more, its front cover in three.
+- Next: the door ring. Which beams carry the A-pillar's load past the door in the twin and
+  in the measured car (the hinge pillar's and the sill's), and why the twin's opening
+  changes less while its crush is the same.

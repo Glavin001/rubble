@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+"""A car's crashes against the range of several reference cars: is each measure inside it?
+
+    python3 -I tools/vehicle-kit/ref_range.py CAR_DIR REF_DIR [REF_DIR ...]
+
+CAR_DIR is a `car.sh` result (out/kit/NAME/HASH), each REF_DIR a reference's cached crashes
+(out/kit/ref/REF), all with `<scenario>-<speed>.json` from `crash_ref`. Run car.sh once per
+reference with the same CRASHES (e.g. "S11:56 S01:64 S13:32 S11:80 S01:80 S13:80"). Prints,
+per crash, the car's peak deceleration, crush, pitch, door openings, roof, cabin width, side
+crush and energy created beside the references' least and most, and how many are inside.
+Energy created passes at 0.1 % or less. Standard library only; the output is local.
+"""
+import json,sys,os
+tw=sys.argv[1]; refs=sys.argv[2:]
+M=[('peak decel g','car.decel_peak_g',1),('crush peak mm','car.crush_peak',1000),('pitch peak deg','car.pitch_peak_deg',1),
+   ('door L peak mm','car.gauge.door_left.change_peak',1000),('door R peak mm','car.gauge.door_right.change_peak',1000),
+   ('roof peak mm','car.gauge.roof_height.change_peak',1000),('cabin width peak mm','car.gauge.cabin_width.change_peak',1000),
+   ('side crush L mm','car.side_crush_left_peak',1000),('energy created %','all.energy_gain_frac',100)]
+inside=total=0
+for c in ('S11-56','S01-64','S13-32','S11-80','S01-80','S13-80'):
+    f=os.path.join(tw,c+'.json')
+    if not os.path.exists(f): continue
+    T=json.load(open(f))['metrics']; R=[json.load(open(os.path.join(r,c+'.json')))['metrics'] for r in refs if os.path.exists(os.path.join(r,c+'.json'))]
+    print(f'## {c} (references: {len(R)})')
+    for lab,k,s in M:
+        if k not in T or any(k not in r for r in R): continue
+        v=T[k]*s; vs=[r[k]*s for r in R]
+        if k=='all.energy_gain_frac': ok=v<=0.1
+        else: ok=min(vs)<=v<=max(vs)
+        if k!='all.energy_gain_frac' or True: total+=1; inside+=ok
+        print(f'  {lab:22s} twin {v:8.1f}   refs {min(vs):8.1f}..{max(vs):8.1f}   {"in" if ok else "OUT"}')
+print(f'{inside} of {total} inside the references\' range')
