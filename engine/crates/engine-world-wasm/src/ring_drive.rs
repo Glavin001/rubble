@@ -33,6 +33,7 @@ fn ring_of(spec: &serde_json::Value) -> RingSpec {
         rows: num(&r, "rows", d.rows as f64) as u32,
         density: num(&r, "density", d.density as f64) as f32,
         ball: r.get("ball").and_then(|b| b.as_bool()).unwrap_or(false),
+        rest_depth: d.rest_depth,
     }
 }
 

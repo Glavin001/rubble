@@ -125,3 +125,127 @@ These are medians of each half second (the half second starting at the time show
   gate's rounds have no setter.
 
 Logs: engine/out/ring-opening-*.log, CSV per step in engine/out/ring-opening/ (gitignored).
+
+## 4. Why the wall sinks
+
+Verdict: **B, a designed contact depth the builder ignores (about 92 % of the sink), plus C, load
+compression (about 8 %)**. There is no A. Measured natively on Metal/wgpu, M3 Max, at the page's
+settings (4 iterations, sleep 0.5 s below 0.15) unless stated. Probes: `brick_column_probe` (a
+column of the ring's bricks under `ring_world_def`) and `ring_sink_probe` (the drive's ring, per
+course and per interface).
+
+**From the code**
+- **A, authored gap: none.**
+  - `RingSpec::bricks` lays course c at `GROUND + s·(0.25 + 0.5·c)`.
+  - The collider is a native box (`Geometry::Box`: no hull, no shrink, no rounding) with half
+    extents `[0.5, 0.25, 0.25]·s`. The pitch equals the box height exactly.
+  - The rows 0.52 apart and the bricks 1.02 apart along a course are horizontal clearances only.
+  - The other builders do the same: `engine-scenes` `web::ring`, `web::wall` and `web::gables`
+    lay courses at `0.75 + 0.5·course`, with flags `REUSE` only.
+- **B, designed depth.**
+  - `ring_world_def` sets `solver.flags = FLAG_REUSE_CONTACTS` without `FLAG_CONTACT_GAP`.
+    `contact_offset` is the default 0.01 m.
+  - A contact's step-start offset is then `C0 = gap + contact_offset`
+    (`world_step_margins.slang` `contactC0N`). A resting contact therefore targets gap = −0.01 m:
+    **10 mm a contact**, as `params.rs` documents.
+  - The approach is α-regularized: `Ĉ = C0·(1 − α) + J·Δx` with α = 0.99. The remaining offset
+    closes by about 1 % a step (a time constant of about 100 steps, 1.7 s): the creep that lasts
+    several seconds.
+- **C, compression.**
+  - The contact is a penalty that ramps (k_start 1,000, β 10,000), and λ decays by α·γ each
+    step, so a loaded contact rests about |λ|/k deeper.
+  - That depends on the load and the iterations, so it is not a constant.
+
+**Column test** (`brick_column_probe`, 10 s, no sleep, the ring's World):
+
+| case | depth of each contact |
+|---|---|
+| 1 brick on the ground | 9.98 mm (= contact_offset) |
+| 40-high column, 4 iterations | 10.14 mm at the top contact, 17.36 mm at the ground (10 kN): +0.74 mm per kN |
+| the same at 8 / 16 iterations | ground 13.59 / 11.68 mm, top 10.06 / 10.02 mm: the load term halves per doubling |
+| contact_offset 0.005 / 0 | top 5.16 / 0.19 mm, ground 12.41 / 7.52 mm: the constant follows the offset |
+| FLAG_CONTACT_GAP | top 0.23 mm, ground 7.40 mm |
+| density 1 (or β ×100) | ground 12.87 mm (the load term scales with load/β; the two runs are identical) |
+
+Each interface is therefore **10.0 mm (B) + a load term (C)**. One unloaded brick shows B alone.
+
+**The ring per interface** (`ring_sink_probe`, 6 s). Depth is measured from the lower brick's top
+face to this brick's bottom face, along the lower brick's up axis.
+
+| course | page run: depth p50, all rows / row 0 (mm) | row 0 drop (mm) | laid at rest depth: depth p50 (mm) | no sleep, 10 s: depth p50 (mm) |
+|---|---|---|---|---|
+| 0 (ground) | 7.38 / 14.73 | 14.7 | 14.39 | 13.85 |
+| 1 | 5.57 / 10.70 | 25.5 | 11.43 | 11.40 |
+| 10 | 5.79 / 10.23 | 119.4 | 10.81 | 11.09 |
+| 20 | 8.33 / 9.58 | 218.7 | 10.39 | 10.74 |
+| 30 | 7.85 / 8.72 | 310.8 | 10.09 | 10.21 |
+| 39 | 2.44 / 2.44 | 31.0 | 10.04 | (toppled) |
+
+- **Row 0 is B.** Row 0 is the inner sheet, the only one at full height. It sinks about 10 mm an
+  interface all the way up.
+- **The load term (C) is small in the ring.** At brick–brick interfaces in the running bond it adds
+  0.1 to 1.5 mm (two supports share each brick's load). At row 0's ground contact it adds 4.9 mm.
+- **How the sink splits.** In the wall laid at rest depth, everything that still moves is C, and
+  the top of row 0 drops **28.5 mm**, against 350 mm in the page run. So B is about 92 % of the
+  sink and C about 8 %.
+- **Why the course medians grow upward.**
+  - Each radial row is its own sheet, 4·(10 − j) courses high.
+  - The low courses' medians are mostly the short outer rows. Their bricks fell asleep before
+    their contacts reached the designed depth (5.6–6 mm of 10).
+  - The high courses exist only in the tall inner rows, which kept sinking until nearly 10 mm an
+    interface.
+- **Why it flattens at the top: bricks are left in the air.**
+  - Each row's top 2–3 courses are slow at first and fall asleep early (about 0.5 s). The courses
+    under them keep sinking, and nothing wakes the sleepers.
+  - At 6 s, **2,617 bricks are asleep and hovering** above all their supports (gap p50 97 mm, max
+    374 mm). They are in courses 13–14, 17–18, … 37–38, the tops of each row.
+  - Row 0's courses 38–39 dropped 29–31 mm, while course 37 dropped 350 mm.
+  - The project's rule is that nothing is left in the air (`tests/unsupported_sleepers.rs`). That
+    rule catches a support that is removed, not one that sinks away. This is a sleep-gate defect,
+    reported as a follow-up and not fixed here.
+- **The motion is vertical.** Horizontal motion is small in the page run (by course median:
+  outward at most 8 mm, along the ring at most 24 mm, tilt p90 at most 0.65°). The wall sinks; it
+  does not spread.
+- **Without sleep the wall does not stay standing either.** With sleep off (the ring's own
+  `sleep_time` of 1e6), the inner row's top courses, one brick thick, lean inward and topple
+  within 10 s (courses 36–39 moved 3.4–4 m inward). This is an observation only, at the drive's
+  25 kg bricks.
+- **The 28k ring starts moving too** (radius 40, 20 courses, tier 2, page sleep): 222 bricks above
+  the sleep speed at 0.5 s and 659 asleep in the air at 5 s. Every step stays under 5.5 ms.
+
+**The fix: lay the ring at the designed depth** (built, off by default).
+- `RingSpec::rest_depth` is in metres; 0 is the demo's layout, bit for bit.
+- `RingSpec::resting(&WorldDef)` sets it to `solver.contact_offset` without `FLAG_CONTACT_GAP`,
+  and to 0 with it. The pitch becomes box height − offset, and the first course is set that far
+  into the ground.
+- Nothing else changes: solver, sleep, iterations and the page's default are untouched.
+- `tests/ring_rest_depth.rs`: with the option, no brick reaches the sleep speed at any step
+  (fastest 0.063 m/s), and all 110,440 are asleep at step 30, the dwell itself.
+
+| | 0.5 s | 1 s | 2 s | 3 s | steps over 5.5 ms (first 3 s) |
+|---|---|---|---|---|---|
+| default layout: ms / awake | 10.94 / 110,440 | 10.07 / 83,553 | 6.04 / 44,737 | 4.94 / 34,652 | 149, last at 2.57 s |
+| rest depth: ms / awake | 10.60 / 110,440 | 0 / 0 | 0 / 0 | 0 / 0 | 30, last at 0.50 s |
+
+The ms are the rigid step's GPU time at that step; 0 means nothing is awake. The first 30 steps
+cost the same 10.6–11 ms in both layouts: the dwell is the floor until bricks can start asleep. No
+brick hovers in the rest-depth run.
+
+**Recommended: the rest-depth layout.** It comes from the constant the solver documents, and B is
+what sets the wall moving. What it does not cover:
+- **The load term still settles.** C is 28.5 mm at the top of row 0 at 4 iterations, and it
+  settles below the sleep speed. Authoring it in too would hide a solver accuracy limit, and it
+  depends on the iterations.
+- **At 8 iterations the rest-depth ring was not quiet.** 29,575 bricks were above the sleep speed
+  at 0.5 s; all were quiet by 1.5 s. This is not explained; the page runs 4 iterations.
+- **`FLAG_CONTACT_GAP` on the ring** (measured only, not adopted):
+  - Contacts rest at the load term alone.
+  - The wall is less quiet: 57,852 bricks above the sleep speed at 0.5 s, and 295 steps over
+    5.5 ms (the last at 5.83 s).
+  - Row 0's top leans inward and falls (821 bricks off their supports).
+  - Its effect on a car's impact was not measured.
+- **The page does not use it yet.** The option is a builder setting; the page (`ring_drive.rs`)
+  keeps the default and has no control for it.
+
+Logs: `~/Development/rubble-artifacts/ring-sink/` (col_*.log, ring_*.log). CSV per step:
+`engine/out/ring-sink/` (gitignored).

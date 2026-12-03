@@ -39,6 +39,11 @@ pub struct RingSpec {
     pub density: f32,
     /// The demo's smashing ball (its rolling sphere at 30 m/s); off in the drive.
     pub ball: bool,
+    /// How deep (m) each course is laid into the one below it (and the first into the
+    /// ground). 0, the default, is the demo's layout: courses one brick height apart, every
+    /// contact at zero gap. [`RingSpec::resting`] sets it to the depth the World's
+    /// contacts rest at by design, so the wall starts where it would settle.
+    pub rest_depth: f32,
 }
 
 impl RingSpec {
@@ -52,7 +57,33 @@ impl RingSpec {
             rows: 10,
             density: 1.0,
             ball: true,
+            rest_depth: 0.0,
         }
+    }
+
+    /// This ring laid at `def`'s designed contact depth: without
+    /// `FLAG_CONTACT_GAP` a resting contact targets a signed gap of
+    /// −`solver.contact_offset` (`world_step_margins.slang` `contactC0N`: C0 = gap +
+    /// offset), so every course is laid that deep into the one below (pitch = brick height −
+    /// offset); with the flag contacts target zero gap and the layout is unchanged. Opt in:
+    /// the default layout stays the demo's. The solver's load-dependent compression (deeper
+    /// under more bricks, less with more iterations) is not included: it is not a design
+    /// constant (`engine/docs/measurements/ring-opening.md`, "Why the wall sinks").
+    pub fn resting(self, def: &WorldDef) -> Self {
+        let gap_mode = def.solver.flags & engine_schema::FLAG_CONTACT_GAP != 0;
+        Self {
+            rest_depth: if gap_mode {
+                0.0
+            } else {
+                def.solver.contact_offset
+            },
+            ..self
+        }
+    }
+
+    /// The vertical distance between course centres (m).
+    pub fn pitch(&self) -> f32 {
+        self.scale * 0.5 - self.rest_depth
     }
 
     /// The bricks' centres and yaws (about +y), in the demo's order.
@@ -73,7 +104,12 @@ impl RingSpec {
                     out.push((
                         Vec3::new(
                             s * r * a.cos(),
-                            GROUND + s * (0.25 + 0.5 * c as f32),
+                            if self.rest_depth == 0.0 {
+                                // The demo's layout, bit for bit.
+                                GROUND + s * (0.25 + 0.5 * c as f32)
+                            } else {
+                                GROUND + s * 0.25 - self.rest_depth + self.pitch() * c as f32
+                            },
                             s * r * a.sin(),
                         ),
                         a + std::f32::consts::FRAC_PI_2,
@@ -94,7 +130,11 @@ impl RingSpec {
         self.scale * self.radius
     }
     pub fn height(&self) -> f32 {
-        self.scale * 0.5 * self.courses as f32
+        if self.rest_depth == 0.0 {
+            self.scale * 0.5 * self.courses as f32
+        } else {
+            self.pitch() * self.courses as f32
+        }
     }
 }
 
@@ -327,6 +367,24 @@ mod tests {
     fn the_demo_ring_has_its_110440_bricks() {
         // demo.html's ring110k: 110,442 bodies with its ground and ball.
         assert_eq!(RingSpec::demo().bricks().len(), 110_440);
+    }
+
+    #[test]
+    fn rest_depth_is_off_by_default_and_follows_the_solver() {
+        let d = drive_ring();
+        assert_eq!(d.rest_depth, 0.0);
+        assert_eq!(d.bricks()[0].0.y, GROUND + 0.25);
+        let def = ring_world_def(110_442);
+        let r = d.resting(&def);
+        assert_eq!(r.rest_depth, def.solver.contact_offset);
+        let b = r.bricks();
+        assert!((b[0].0.y - (GROUND + 0.25 - def.solver.contact_offset)).abs() < 1e-6);
+        let top = b.last().unwrap().0.y;
+        let want = GROUND + 0.25 - 0.01 + 39.0 * (0.5 - 0.01);
+        assert!((top - want).abs() < 1e-4, "{top} vs {want}");
+        let mut gap = def.clone();
+        gap.solver.flags |= engine_schema::FLAG_CONTACT_GAP;
+        assert_eq!(d.resting(&gap).bricks(), d.bricks());
     }
 
     #[test]

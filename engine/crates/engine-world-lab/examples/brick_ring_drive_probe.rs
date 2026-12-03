@@ -148,6 +148,7 @@ fn main() -> anyhow::Result<()> {
             },
         ),
         ball: env_f("BR_BALL", if template.is_some() { 0.0 } else { 1.0 }) > 0.0,
+        rest_depth: 0.0,
     };
     let n = env_f("BR_N", 1.0) as usize;
     let mut cars = car_starts(&ring, n, env_f("BR_RUNUP", 30.0), env_f("BR_SPEED", 0.0));
