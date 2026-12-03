@@ -29,7 +29,8 @@ of the beams from its nodes to body nodes (clustered to eight), each joined at t
 nearest point (`snap`: the frame's nodes stand for steel whose brackets the kit does not build). Running gear: a suspension
 node within `HUB_R` of a wheel centre is that wheel's hub, the rest a subframe block per axle.
 Closures: a fitted closure's measured part mass beyond its fitted sheet rides on it
-(`added_kg`). The rest of the frame's node mass (body, trim, seats, exhaust, glass) less the
+(`added_kg`); with `FRAME_POINTS=1` (off by default) its nodes are declared as the part's hard
+points (`kit::stations::declared`: those within 5 cm of its sheet keep a node). The rest of the frame's node mass (body, trim, seats, exhaust, glass) less the
 fitted body steel and skin rides on the body per 0.5 m cell. Standard library only.
 """
 import json
@@ -233,6 +234,8 @@ def main():
         closure_nodes |= set(ids)
         if key in parts:
             parts[key]["added_kg"] = round(max(0.0, sum(M[i] for i in ids) - parts[key]["mass_kg"]), 3)
+            if os.environ.get("FRAME_POINTS") == "1":  # (off by default) where the car keeps its closures' nodes
+                parts[key]["points"] = [[round(v, 4) for v in P[i]] for i in ids]
     # the rest rides on the body, less the fitted body steel and skin
     rest_ids = [i for i in body if i not in closure_nodes]
     fitted = sum(p["mass_kg"] for k, p in parts.items() if not any(k == c for c in cmap["closures"]))

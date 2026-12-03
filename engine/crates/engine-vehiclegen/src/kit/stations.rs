@@ -64,3 +64,30 @@ pub fn add(a: &mut Assembly, parts: &serde_json::Map<String, Value>) -> usize {
     }
     count
 }
+
+/// Hard points a fitted part declares itself (`"points": [[x, y, z], ...]`, absent by default):
+/// where the measured car keeps a node on that part (a closure's corners and middle, so its
+/// collision skin spans the panel rather than the line of its beam). Each lands on the part's
+/// nearest piece; one farther than `points_reach` (default 0.05 m) from it is not on this
+/// sheet and is left out. Returns how many were placed.
+pub fn declared(a: &mut Assembly, parts: &serde_json::Map<String, Value>) -> usize {
+    let mut pts = Vec::new();
+    for (name, part) in parts {
+        let Some(list) = part["points"].as_array() else { continue };
+        let reach = part["points_reach"].as_f64().unwrap_or(0.05);
+        let mine = |p: &&super::asm::Piece| p.name == *name || p.name.strip_prefix(name.as_str()).and_then(|s| s.strip_prefix("_s")).is_some_and(|k| k.parse::<u32>().is_ok());
+        let pieces: Vec<&super::asm::Piece> = a.pieces.iter().filter(mine).collect();
+        for (k, q) in list.iter().enumerate() {
+            let Some(q) = (|| Some(DVec3::new(q[0].as_f64()?, q[1].as_f64()?, q[2].as_f64()?)))() else { continue };
+            let best = pieces.iter().map(|p| { let (d, at) = prim::nearest(q, &p.mesh); (d, at, p.name.clone()) }).min_by(|x, y| x.0.total_cmp(&y.0));
+            if let Some((_, at, sheet)) = best.filter(|b| b.0 <= reach) {
+                pts.push((format!("declared_{name}_{k}"), sheet, at));
+            }
+        }
+    }
+    let count = pts.len();
+    for (n, sheet, at) in pts {
+        a.point(&n, &sheet, at);
+    }
+    count
+}

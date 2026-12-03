@@ -1328,3 +1328,13 @@ part, `roofcmp.py` the roof's beams):
 - Next: the collision skin along the sides (a door's skin is 0.29 m2 against its 1.3 m2 outer;
   C1 p99 0.39 m), then each part's gauge fitted inside the references' range to the
   references' strength across each plane (not the reference's beams: those are not steel).
+- The side skin (2026-12-04): a door's outer nodes all stood on its beam's line (y 0.49-0.55),
+  so its skin was a strip. A fitted part may now declare hard points (`"points"` in the fit
+  file, absent by default; `kit::stations::declared`: each lands on the part's nearest sheet,
+  one farther than `points_reach`, 5 cm, is left out). `frame_fit.py` with `FRAME_POINTS=1`
+  (off by default) declares each closure's frame nodes (136 placed). C1 p99 0.386 -> 0.152 m,
+  parked drift 6.2 -> 4.9 mm, rows 15 -> 13: the pole now meets the door instead of passing
+  the strip, and pushes it 236 mm into the opening (reference 26 mm) with 0.11 % of the energy
+  created (bar 0.1 %, the reference itself 0.18 %). The door's own strength and its hinge and
+  latch holds are the next cause to measure. (The pole stands at the same place on both cars:
+  their front axles are 0.77 m behind the nose; the outline views differ by perspective.)
