@@ -959,7 +959,30 @@ part, `roofcmp.py` the roof's beams):
   (2939; measured 1781), the toe board 1273 (1507; 799), the front unchanged; the body
   softer: the 64 offset's wheelbase 685 mm (498; 308), its pitch 3.3° (5.7; 3.1), the 80
   pole's wheelbase 1752 mm. Not adopted.
-- Next: the nested sheets the reduction reads as weaker than the summed one are 5 mm apart
-  in the kit, welded; the measured car's rail root is two or three sheets flanged into one
-  closed section. Compare the station's cells and strips (`FE_CHORD_DEBUG=2`) of the
-  measured rail root against the kit's nested build, before any further change.
+- The nested sheets the reduction reads as weaker than the summed one are 5 mm apart in the
+  kit, welded; the measured car's rail root is two or three sheets flanged into one closed
+  section (compared below).
+- Where the strength at the toe board and rail root comes from, part by part (the station's
+  strips and cells, both cars, by a local print in the strength module, since removed):
+  besides the rail root's summed sheet, the twin's front door inner (24 measured sheets,
+  13.8 kg, on one fitted panel of 0.95 m2: 1.87 mm, where the measured door's main inner is
+  0.70 mm and its hinge face 1.50) reads 212-264 kN a side at -0.52; the measured door reads
+  nothing there. At -0.24 the twin's hood hinges (two arms of 2.8 and 3.2 mm and a body plate
+  of 1.8, fitted as one 2.6-2.8 mm panel) read 285 kN; the measured car's arms nothing.
+- `FIT_APART=part,...` (`fit.py`, off by default): each large sheet of those parts its own
+  piece at its own gauge, each small one (a bracket) joined to the large sheet nearest it.
+  `closure_whole` (kit parameter, off by default): a closure part fitted as several pieces is
+  judged whole when deciding what of it is body (without it the widest piece, a window
+  frame, left the door's inner and outer as body, welded shut: 162 welds against 6). Given
+  hinge and latch places now take the nearest piece of the lead's catalog part (one piece:
+  as before). Stations with the rail root, front door inner and hood hinges apart, kN:
+  -0.24 1150 (1507; measured 799), -0.52 2289 (2939; 1781).
+- One mesh, against `twin_ol` (67 of 105 rows): the rail root apart, 63 rows; the wall's
+  crush ahead of the axle comes to the measured car's (56: 395 mm, was 290, measured 419;
+  80: 453, 360, 521), but the 56 wall's roof 147 mm (106) and 38-41 J created in two
+  crashes. With the front door inner apart too (`closure_whole`), 56 rows: the 56 wall 482
+  mm crush, roof 70, doors 43/69 (measured 38/43), but the 32 pole's roof 519 mm (168;
+  measured 29), the 80 pole's 646 and wheelbase 2057 mm: split, the door no longer carries
+  the pole. With the hood hinges apart as well, 55 rows, the same. Not adopted; two tries
+  on this cause. Next, measured first: what in the split door gives way in the pole (its
+  pieces' welds against the measured door's own, the beam's ends at the hinge and latch).

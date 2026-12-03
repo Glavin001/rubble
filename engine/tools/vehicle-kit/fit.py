@@ -73,6 +73,11 @@ BY_AXIS = {"floor_cross_member", "radiator_support", "subframe_front", "cross_ca
 # sill; swept as one member along their spread (fore and aft) it lost the upright wall the door
 # hangs on, and with it the body's bending strength there
 BY_LONGEST = {"hinge_pillar"}
+# FIT_APART=part,... (off by default): each sheet of those parts its own piece at its own
+# gauge. Overlapping sheets merge into one piece whose wall is their summed gauge, and the
+# reduction reads one thick sheet near twice the nested ones it stands for (a rail root's
+# 2.0 mm channel and 1.4 mm closing support read 320 kN; as one 2.9 mm sheet, 590)
+APART = set(filter(None, os.environ.get("FIT_APART", "").split(",")))
 # parts bolted on below the body that carry the running gear: fitted as blocks by `fit_lumps.py`
 # (a subframe welded in as body steel takes the body's nodes and its strength joins the floor's)
 AS_BLOCK = {"subframe_front"}
@@ -528,10 +533,18 @@ def pieces(cat, sheets):
             i = par[i]
         return i
 
+    if cat in APART:
+        # the large sheets stay apart; a small one (a bracket) joins the one large sheet nearest
+        # it, so brackets do not chain the large ones back into one
+        big = [i for i, p in enumerate(sheets) if p["mass_kg"] >= max(SMALL_SHARE * sum(q["mass_kg"] for q in sheets), SMALL_KG)] or [0]
+        gap = lambda p, q: sum(max(0.0, p["box_lo_m"][k] - q["box_hi_m"][k], q["box_lo_m"][k] - p["box_hi_m"][k]) ** 2 for k in range(3))
+        for i, p in enumerate(sheets):
+            if i not in big:
+                par[i] = min(big, key=lambda j: gap(p, sheets[j]))
     for i, p in enumerate(sheets):
         for j in range(i):
             q = sheets[j]
-            if cat in BY_AXIS and long_axis(p) != long_axis(q) or cat in BY_LONGEST and long_axis(p, 1) != long_axis(q, 1):
+            if cat in BY_AXIS and long_axis(p) != long_axis(q) or cat in BY_LONGEST and long_axis(p, 1) != long_axis(q, 1) or cat in APART:
                 continue
             if all(p["box_lo_m"][k] - 0.015 <= q["box_hi_m"][k] and q["box_lo_m"][k] - 0.015 <= p["box_hi_m"][k] for k in range(3)):
                 par[find(i)] = find(j)
