@@ -2567,6 +2567,24 @@ its rows are crash outcomes of the front and the cabin's middle. This table is w
 body is rebuilt against (a part per missing load path, from the references' own part
 lists), before the card and before any film.
 
+**Where the steel is (the FE summaries' steel shells by their centres; the sedan against
+three converted cars' summaries).** The sedan writes 480 kg of steel sheet in 84 parts;
+the references 716 to 854 kg in 592 to 1,036 (theirs count running-gear steel too: rims,
+arms, exhaust; the sedan's are mostly lumps, so the totals are not like for like, the
+zones below are the body's):
+
+| kg by fifth of the length, nose first | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| low third of the height: sedan / references | 37 / 87-122 | 36 / 54-76 | 117 / 67-101 | 31 / 111-156 | 37 / 28-54 |
+| middle third | 47 / 49-69 | 8 / 58-81 | 39 / 46-55 | 46 / 86-95 | 16 / 12-30 |
+| top third | 0 / 0 | 15 / 6-7 | 22 / 23-34 | 10 / 9-31 | 19 / 2-41 |
+
+The same picture as the cuts: the sedan has the cabin's middle (and more floor there than
+the references) and lacks most of the steel around both axles: the second fifth's middle
+(wheel houses, towers, cowl and firewall, upper rails: 8 kg against 58 to 81) and the
+fourth fifth (rear floor, rear rails, rear wheel houses, the quarter's inner and the
+C-pillar's foot: 77 kg against 197 to 251). Those are the parts to write first.
+
 Still outside or open: the hood's surface (-17 %, 2 points past), its middle's rise (15 mm
 past, inside as a share of its length), its dome across the car (79 mm against 124 to 146);
 the roof gauge at offset 80, which says the cabin floor between the seats gives less than
