@@ -390,11 +390,7 @@ fn partition(pieces: &[Piece], chords: &[(usize, [f64; 2], f64)], braces: &[(usi
             // a closed member: the chords crossing inside its walls' box; with none, the nearest
             // within the reduction's steel tolerance of it (the nodes sit on its outer walls)
             let inside: Vec<_> = chords.iter().filter(|c| in_box(c.1, p.lo, p.hi, SHARE_MARGIN)).collect();
-            if inside.is_empty() {
-                nearest_chords(chords, p.lo, p.hi, RUN_NEAR)
-            } else {
-                inside
-            }
+            if inside.is_empty() { nearest_chords(chords, p.lo, p.hi, RUN_NEAR) } else { inside }
         } else if let Some(v) = on_run.get(&p.run) {
             // a strip with chords on it: shared among them once
             v.iter().map(|&k| &chords[k]).collect()
@@ -411,6 +407,7 @@ fn partition(pieces: &[Piece], chords: &[(usize, [f64; 2], f64)], braces: &[(usi
         // a holding cell shared by a truss carries its bending collapse (Measure::Collapse)
         let at: Vec<[f64; 2]> = share.iter().map(|c| c.1).collect();
         let f = p.force_for(&at) * (1.0 - b.min(BRACE_CAP));
+        super::strength_plan::couple(p, &share, chords, &mut got); // `FE_PLAN_COUPLE=1`: bending about the chords' line
         for c in share {
             *got.entry(c.0).or_insert(0.0) += f / sc;
         }

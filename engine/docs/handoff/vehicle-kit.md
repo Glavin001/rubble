@@ -1694,3 +1694,14 @@ part, `roofcmp.py` the roof's beams):
   is a design change to the measure. Either each pair of a cell's chords carries the couple in
   its own direction, or a member whose chords lie on one line gets a chord off it, at the depth
   the least beam allows. Then the converted cars' rows must hold before the twin is judged.
+- A holding cell's bending about its chords' line (`FE_PLAN_COUPLE=1`, off by default;
+  `fe_import/strength_plan.rs`, 2026-12-03). When the chords sharing a holding cell lie on one
+  line through the section, the cell's plastic moment about that line is carried as a couple
+  by the nearest chord of its group off the line (within 0.25 m) and its own chords. On the
+  twin it gives the sill its section's moment in plan at most stations between the wheel and
+  the B-pillar (from about a fifth of it). The along-car station force stays in its band. The
+  score is unchanged (51 of 67 with fitted gauge ends), and the pole door closes a little
+  (117 to 104 mm at 32 km/h), so the sill's bending was one cause but not the main one. In
+  the pole both cars do about the same plastic work, but the twin's side yields over about
+  twice the intrusion: its side holds about half the reference's force. Before this switch
+  could become a default, the converted cars' rows must be shown unmoved with it on.
