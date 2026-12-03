@@ -1994,6 +1994,22 @@ structure the reduction otherwise lacks. The rule stays a measuring switch. Ener
 created, over three runs on all three cards: none by the sedan in the wall and the pole,
 0.03 to 0.05 % of the crash's energy at the offset block (the converted cars up to 0.15 %).
 
+**With the B-pillar reinforcement as well: 82 of 95, rejected.** Seats as seats, the heel
+kick and §30.9's reinforcement, the committed reducer, three runs: the roof's height then
+changes 0.09 to 0.74 m in the wall and 0.25 to 0.55 m at the pole (outside in nine of ten
+crashes, above the range), and the cabin's width at the pole 0.28 and 0.43 m (0.03 to
+0.37). The reduction of that export has lost the roof's ties (§30.9's flip), so the roof
+is in its other state. The pillar does not hold what the seats held.
+
+**Where this leaves the roof.** Four exports, two reducer settings, three scored cards
+beside the committed one (91; 89; 84; 82): the roof's tape is either held (0 to 1 cm) or
+free (0.2 to 0.7 m) and no rule tried puts it between at every crash. What decides it
+is whether the reduction's braces out of the roof's plane land on the floor, which the
+export's unrelated details flip. The piece of work that would settle it is in the
+reduction, for every car: the roof panel braced by its own bows and rails (in its part,
+at its steel's strength) so that its state does not depend on where a brace lands; then
+the seats and the heel kick, which are right on their own evidence, can be scored again.
+
 **The drawn mesh by strength** (`node_beam_breakdown.py --mode drawn --glb F --rskin F`):
 each drawn vertex takes the mean strength (kN/m, `surface`'s measure) of the skin nodes
 it rides on, weighted by its own binding's weights; nothing fitted. It prints a check of
