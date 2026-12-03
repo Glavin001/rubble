@@ -66,6 +66,7 @@ Status: `open`, `in progress (who)`, `done (commit, Chrome before → after)`, `
 | A4 | `split_tests`: its barrier and `fleet` scan | 20–32 car rows | 14–21 % of those rows; 102 launches a frame | open |
 | B1 | Lone car: fewer launches a frame | drive, wall, rocks, ring + car | 279 launches, 0.02–0.09 waves each, GPU idle 10–15 % | open |
 | B2 | `wide_list` and `wide_aux`: the barrier | lone car, bricks_s | 33 % and 71 % of their samples on the barrier line | rejected with A1: drive −0.0 %, bricks_s −0.2 % from halving the barriers; `wide_aux` is a few lanes' serial work with the rest idle at the barrier |
+| B3 | Direct dispatch for launches of a host-known size | lab8, derby8 (Chrome/Dawn) | Dawn validates each indirect launch (~1.5 µs of ~3.6 µs empty); 477 indirect a lab8 step, 204 empty | rejected (claude/direct-dispatch, 45861e676 reverted): only 99 a step have a host count or bound; Dawn A/B lab8 −0.4 to −0.9 %, derby8 +0.4 to +0.9 %, bit for bit (notes) |
 | C1 | `surface_find`: registers, launches (11 → 7), hot loop | bricks_s, apart*, lab with surface | 24–43 % of the frame, occupancy 17 % | open |
 | D1 | `cpl_plan`: replace its quadratic scans with a sort or hash | ring + ETK peak | 0.18 ms cruising, up to 0.7 ms at the peak; cause read from the code, not yet measured | open |
 | D2 | Coupling's remaining ~0.9 ms of latency in the node pass | ring + car peak | records took 0.4 of the 1.3 ms; a time-only bound gives 0.76 ms with coupling off | open |
@@ -351,6 +352,73 @@ Notes per item:
 - **B1.** Options, each to bound first by timing the launches alone
   (`RUBBLE_SPLIT_DISPATCH_TIMING=1`): fuse passes that never run together with work, more
   substeps a launch where no host decision sits between them. Plan item 3 has the list.
+- **B3. Direct dispatch, 2026-12-03 (branch `claude/direct-dispatch`): rejected, under 2 %
+  of the lab8 frame.** Dawn validates every indirect launch with a one-workgroup pass of
+  its own and a state restore. Measured in Dawn in Node (M3 Max): an empty indirect launch
+  costs about 3.6 µs (2.1 µs the launch, 1.5 µs its validation), and a direct launch of one
+  workgroup costs 0.35 µs. Native Metal costs about 2.2 µs per empty indirect launch.
+
+  *Inventory.* A probe in the Dawn harness logs each indirect launch's arguments (a 1-thread
+  read of the args words after each one). Run: lab8, self split on, bit-exact 0, steps
+  120–149, origin/main. Per step: 477 indirect launches (204 of them empty) and 38 direct.
+
+  | Launches (args buffer @ byte) | Per step | Empty | Workgroups (median / max) | Host-known? |
+  |---|---|---|---|---|
+  | Rigid world tick (aabbs, rest, broadphase, narrowphase, csr, colours, sleep gate) | ~45 | ~45 | 0 | no: GPU counts; out of scope |
+  | `selfsplit_member_vv` @ vv args 112 (SelfMember) | 34 | 0 | 8 | yes: the vehicles, while vehicle sleep is off |
+  | `selfsplit_member_vv` @ vv args 80 (SelfRest) | 33 | 0 | 16 | no |
+  | fleet plan @ vv args 144 (front part 1) | 33 | 0 | 1 | no |
+  | fleet front @ fleet args 0 (part 2) | 33 | 0 | 9 | no |
+  | `split_tests` @ fleet args 16 (parts 3, 8) | 67 | 33 | 1 / 8 | no |
+  | fleet plan @ fleet args 48 (parts 5, 7) | 67 | 65 | 0 / 1 | bounded: one workgroup |
+  | `split_tests` @ fleet args 0 (part 6, the walk) | 33 | 33 | 0 / 126 | no |
+  | fleet post (part 9), group levels @ 64 | 33 each | 0 | 9, 1 | no |
+  | self-split walk @ 48/36 | 32 | 32 | 0 | no |
+  | self-split pairs @ 12/0 | 32 | 0 | ~1000 | no |
+  | first substep's walk @ 60, pairs @ 24; group begin; coupling's three | 1–3 each | 0 | up to 4096 | no |
+
+  *Bound.* Two candidates have a host-known count or a one-workgroup bound: SelfMember
+  (34 a step) and the later plans of parts 5 and 7 (65 empty of 67 a step). The rest have
+  counts the GPU decides, up to 126–4096 workgroups, with no useful host bound. The best
+  case was about 65 × (3.6 − 0.5) + 34 × 1.5 ≈ 0.25 ms of a ~10–12 ms frame (2–2.5 %).
+
+  *Built and measured* (commit 45861e676, reverted in the next commit). Design (a), kept
+  in the wgpu executor:
+  - SelfMember launched directly over the fleet's vehicles. The count in word 28 is nv
+    unless vehicle sleep rewrites it.
+  - Parts 5 and 7 launched directly as one workgroup, with an early exit in
+    `explicit_beams_fleet_plan.slang` when the count is zero. The exit is gated by a mark
+    word in the wgpu host's first-args buffer, which no kernel writes; the spare's mark is 0,
+    so indirect hosts never return early.
+  - The switch (`directDispatch`, `RUBBLE_DIRECT_DISPATCH=0`) defaulted to on.
+
+  Lossless checks:
+  - Dawn lab8, bit-exact 1: `--ab-sides` on vs off identical in every state word at steps
+    120, 300 and 600.
+  - Whole-run hashes of an on run and an off run identical.
+  - Fresh-WGSL ratchets all passed.
+
+  Dawn same-build alternation, A off, B on, steps 60–420 and the whole run, 3 runs each:
+
+  | Row | B/A step-time sum, whole run | B/A median | A median / max ms | B median / max ms |
+  |---|---|---|---|---|
+  | lab8 run 1 | 0.991 | 1.003 | 11.93 / 18.15 | 11.67 / 17.89 |
+  | lab8 run 2 | 0.993 | 1.000 | 12.06 / 18.55 | 11.86 / 18.61 |
+  | lab8 run 3 | 0.996 | 1.006 | 11.99 / 18.48 | 11.86 / 17.89 |
+  | derby8 run 1 | 1.004 | 1.015 | 8.78 / 19.79 | 8.85 / 15.27 |
+  | derby8 run 2 | 1.009 | 1.008 | 9.24 / 15.34 | 9.37 / 15.53 |
+  | derby8 run 3 | 1.007 | 1.013 | 8.65 / 15.20 | 8.78 / 15.01 |
+
+  On lab8 the sum moved −0.4 to −0.9 % with the medians flat, which is under the 2 % bar.
+  On derby8 it was +0.4 to +0.9 %, slower. The direct one-workgroup plan launch still pays
+  a launch and a uniform early exit (three barriers). Most of an empty indirect launch's
+  cost is the launch itself, not the validation that direct dispatch removes. Not built
+  or measured further: native matrix, CUDA, Chrome.
+
+  The remaining launch overhead is the count of launches, not their kind. That points
+  back to B1 (fewer launches: fold passes, more substeps a launch), not to direct
+  dispatch. The rigid tick's ~45 empty launches a step on a vehicle-only page (≈0.16 ms in
+  Dawn) are a separate item: skip the rigid tick when there are no rigid bodies.
 - **C1.** Two changes wait on the owner (section 5); the launch count and the register
   count do not.
 - **D1.** Measure before building: one fixture at the ETK's peak, `cpl_plan` timed alone,
