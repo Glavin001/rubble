@@ -70,6 +70,14 @@ fn a_generated_sedan_is_a_valid_model_and_reduces_to_a_car() {
     // the exhaust hangs on the body; a flex joint, not a weld, meets the engine's manifold
     let (ex, en) = (part("exhaust").id, part("engine").id);
     assert!(!s.model.joins.iter().any(|j| [j.a, j.b].contains(&ex) && [j.a, j.b].contains(&en)), "the exhaust is joined to the engine");
+    // a seat is a frame on the floor and foam that rides, not one block its own height
+    // (§30.10); the tunnel and the sills end on the heel kick
+    let (seat, back) = (part("seat_FL"), part("seat_FL_back"));
+    assert!(seat.kind == "solid" && seat.box_hi_m.unwrap()[1] - seat.box_lo_m.unwrap()[1] < 0.40 && !back.is_metal_shell() && back.kind == "shell");
+    let seat_top = r.car.nodes.iter().filter(|n| n.part == "lump_seat").map(|n| n.pos[1]).fold(f64::MIN, f64::max);
+    assert!(seat_top < 0.6, "the seat's block reaches {seat_top} m");
+    let (heel, tunnel) = (part("heel_kick"), part("tunnel"));
+    assert!(heel.is_metal_shell() && (heel.box_lo_m.unwrap()[2] - tunnel.box_lo_m.unwrap()[2]).abs() < 0.02 && heel.box_hi_m.unwrap()[0] - heel.box_lo_m.unwrap()[0] > 1.2);
     // a bumper cover: its four bolts and four clips where it wraps
     let cover = part("bumper_front").id;
     let held: usize = s.model.joins.iter().filter(|j| j.kind == "rigid_body" && j.b == cover).map(|j| j.count as usize).sum();

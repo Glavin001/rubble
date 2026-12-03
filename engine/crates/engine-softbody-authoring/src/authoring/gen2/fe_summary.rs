@@ -328,15 +328,41 @@ fn side_ring(parts: &[Part]) -> Vec<Part> {
     out
 }
 
+/// A seat's frame stands this tall on the floor (m): the cushion's pan and its rails. The
+/// converted cars that carry a seat's frame as a block have it 0.15 to 0.42 m tall.
+const SEAT_FRAME: f64 = 0.30;
+
+/// A seat as a frame and its foam (lessons §30.10; `GEN_FE_SEATS=0` writes the one block it
+/// was, `=1` the whole seat as foam, to measure the rule). The lower
+/// [`SEAT_FRAME`] of its solid is the block (the cushion's pan on its rails, bolted to the
+/// floor between the sill and the tunnel), the rest foam under a cover that rides as mass;
+/// each takes the mass of its share of the seat's surface.
+fn seat_frame(seat: &Part) -> Option<[Part; 2]> {
+    if !seat.name.starts_with("seat") || seat.kind != "solid" || std::env::var("GEN_FE_SEATS").is_ok_and(|v| v != "2") {
+        return None;
+    }
+    let base = seat.v.iter().map(|v| v.y).fold(f64::MAX, f64::min);
+    let low = |t: &[u32; 3]| t.iter().map(|&i| seat.v[i as usize].y).sum::<f64>() / 3.0 < base + SEAT_FRAME;
+    let (lt, ht): (Vec<[u32; 3]>, Vec<[u32; 3]>) = seat.t.iter().partition(|t| low(t));
+    if lt.is_empty() || ht.is_empty() {
+        return None;
+    }
+    let ((lv, lt), (hv, ht)) = (compact(&seat.v, &lt), compact(&seat.v, &ht));
+    let share = area(&lv, &lt) / (area(&lv, &lt) + area(&hv, &ht));
+    let frame = Part { name: seat.name.clone(), kind: "solid", material: seat.material.clone(), thickness: None, mass: seat.mass * share, added: 0.0, v: lv, t: lt };
+    let foam = Part { name: format!("{}_back", seat.name), kind: "shell", material: json!({ "model": "FOAM", "density": 60.0, "e_pa": 1.0e5 }), thickness: Some(2.0e-3), mass: seat.mass * (1.0 - share), added: 0.0, v: hv, t: ht };
+    Some([frame, foam])
+}
+
 /// The heel kick (lessons §30.10): the cross member the tunnel and the sills end on, under
 /// the rear seat's front edge. A design's tunnel and sills stop at the rear floor's panel
 /// with nothing across their ends, and the reduction had nodes at those ends only where the
 /// rear seat's block was mounted; with the seat written as a seat the ends had no node and
 /// the cabin's rear station carried 0.70 of its steel. From sill to sill at the tunnel's
-/// end, the tunnel's height, a seat cross member's width, gauge and grade. Off unless
-/// `GEN_FE_HEEL=1`.
+/// end, the tunnel's height, a seat cross member's width, gauge and grade.
+/// `GEN_FE_HEEL=0` leaves it out (to measure the rule).
 fn heel_kick(parts: &[Part]) -> Option<Part> {
-    if !std::env::var("GEN_FE_HEEL").is_ok_and(|v| v == "1") {
+    if std::env::var("GEN_FE_HEEL").is_ok_and(|v| v == "0") {
         return None;
     }
     let find = |n: &str| parts.iter().find(|p| p.name == n);
@@ -588,7 +614,10 @@ pub fn write(name: &str, params: &str, dir: &std::path::Path) -> Result<Vec<Stri
     for p in spec.mechanical.iter() {
         let extra: Vec<&Mesh> = p.meshes.iter().filter_map(|m| b.parts.get(m)).collect();
         match mech_part(p, &extra) {
-            Some(part) => parts.push(part),
+            Some(part) => match seat_frame(&part) {
+                Some(two) => parts.extend(two),
+                None => parts.push(part),
+            },
             None => skipped += p.mass(),
         }
     }
@@ -641,6 +670,13 @@ fn joins(parts: &[Part], body_count: usize, markers: &[engine_vehiclegen::export
     for p in parts {
         if let Some(door) = p.name.strip_suffix("_beam") {
             out.push(json!({ "a": id(door), "b": id(&p.name), "kind": "spotweld", "count": 8 }));
+        }
+    }
+    // a seat's back and foam ride on the body (joined to the frame's block they would be the
+    // block's own, and the block the seat's whole height again)
+    for p in parts {
+        if let Some(b) = p.name.strip_suffix("_back").filter(|n| n.starts_with("seat")).and_then(|_| id(&p.name)) {
+            out.push(json!({ "a": 1, "b": b, "kind": "tied_contact", "count": 4 }));
         }
     }
     // What is fastened to a door is the door's (its glass in its channel, its trim card, its

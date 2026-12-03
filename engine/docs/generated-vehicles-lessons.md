@@ -1948,8 +1948,7 @@ Also corrected: the converted cars do have ties from the roof down (20 to 42 bea
 150 kN in all, the sedan 19 and 82); what they lack is a tie between the two gauge nodes
 of any strength (0 to 5 kN; the sedan 9) and anything rigid between floor and pillar.
 
-**Two rules, in the export only, both off by default** (the default export is byte for
-byte the committed one):
+**Two rules tried first, in the export only** (measuring switches; the adopted form is below):
 
 - `GEN_FE_SEATS=1`: a seat is written as foam under a cover, a sheet that is not steel,
   so it rides on the floor as mass and its 56 kg stay where they were.
@@ -2015,6 +2014,29 @@ to what stands beside it at any lean (the roof's rails and bows). The sedan's re
 did not change at all (its roof nodes already have a steep brace that is not through the
 air), and a converted car's roof still changed 0.25 m in the 40 km/h wall with it, so that
 car's loose roof under the air rule is not a missing local brace. Its cause is not found.
+
+**Adopted: a seat as a frame and its foam, and the heel kick: 92 of 95.** Three of the four
+converted cars carry a seat as a low block (its frame, 0.15 to 0.42 m tall) between the
+sill and the tunnel, with the foam riding. Written so (`seat_frame`: the lower 0.30 m of
+the seat's solid is the block, 13 kg; the rest foam under a cover that rides on the body)
+the block no longer reaches the pillar, and it still stands between sill and tunnel, which
+is what was holding the door openings and the seams. With the heel kick, every reduction
+band passes and the score over three runs is **92 of 95** (the committed car's 91):
+
+| | as it was | frame seats + heel kick | the converted cars |
+|---|---|---|---|
+| roof height, offset 64 (m) | 0.003, outside | 0.008, inside | 0.014 to 0.18 (± 0.01) |
+| roof height, offset 80 | 0.007, outside | 0.014, outside | 0.048 to 0.20 |
+| roof height, pole 56 | 0.002, outside | 0.002, outside | 0.057 to 0.24 |
+| roof height, pole 80 | 0.014, outside | 0.006, outside | 0.061 to 0.27 |
+| every other row (pitch, drift, door openings, cabin width, seams, fastenings) | inside | inside | |
+| energy created, most of any run | 0.05 % at the offset block | 0.001 % | up to 0.15 % |
+
+Both rules are on in the export (`GEN_FE_SEATS=0` and `GEN_FE_HEEL=0` write the car as it
+was, to measure them; `GEN_FE_SEATS=1` the whole seat as foam). The three rows still
+outside are the roof held where the converted cars' gives: the reduction's tie between
+the gauge's two nodes (9 kN; theirs 0 to 5) is what is left, and it is the reduction's,
+not the generator's.
 
 **The drawn mesh by strength** (`node_beam_breakdown.py --mode drawn --glb F --rskin F`):
 each drawn vertex takes the mean strength (kN/m, `surface`'s measure) of the skin nodes
