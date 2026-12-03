@@ -2260,3 +2260,37 @@ GPU lock; the new car beside the shipped one, wall 40/56/80, offset 40/64/80, po
 **Open.** The hood's fold has no adopted rule. The far doors' frames standing clear of the
 roof at pole 56 and 80 is drawn large; whether a seal or a frame's own stiffness would hold
 them is not measured. The shipped sedan is unchanged until the owner's review.
+
+### 30.13 The hood: swept, not solved (2026-12-03)
+
+`part_shapes.py` on the adopted car's 56 km/h wall, the hood's centre line: chord -20 %,
+surface -16 %, stands 135 mm off its chord, no fold (sharpest turn 3°), rear edge -27 mm.
+The converted cars: chord -19 to -30 %, surface -9 to -15 %, 74 to 187 mm, 1 to 10 folds
+(21° to 60°), rear edge +94 to +234 mm. Chord and height are inside; the hood still loses
+a little too much surface in its own plane, does not fold and its rear edge stays down.
+
+Swept (`out/structure/hood_one.sh`, 41 combinations, each with the card's 21 roof and door
+rows): the hinge's arm (`GEN_FE_HOOD_ARM`, five positions) by the crown (40 to 120 mm), and
+inner ribs (`GEN_FE_HOOD_RIBS=N,S`, new: N hat sections along the car under the skin, left
+out about S of the length for a soft line) by the arm.
+
+| | chord | surface | off its chord (mm) | rear edge (mm) | folds | card rows outside (of 21) |
+|---|---|---|---|---|---|---|
+| adopted (no arm, 60 mm crown) | -20 % | -16 % | 135 | -27 | 0 | 0 |
+| 4 ribs | -27 % | -11 % | 322 | -45 | 0 | 0 (95 of 95 on the full card) |
+| 4 ribs, soft line at 0.33 | -19 % | -14 % | 178 | -54 | 0 | 0 |
+| arm 0.20, 0.40 | -25 % | -21 % | - | +313 | 0 | 1 (roof, offset 80) |
+| arm 0.10, 0.20, 40 mm crown | -33 % | -31 % | 61 | +18 | 3 | 1 (roof, offset 80) |
+
+- Ribs bring the surface inside (the reduced hood's beams along the car were 0.3 kN; the
+  converted cars' 0.6 to 1.9) and the hood then stands up as one arch 0.32 m tall, past the
+  references' 187: one measure in, one out. Not adopted; the switch stays.
+- Every arm position puts the roof at offset 80 under its range (0.012 to 0.036 m against
+  0.038), and none gives a fold with the surface kept.
+- No combination has more than three of the six hood measures inside.
+
+What this says: the fold is not a matter of these three knobs. The reduced hood is 24 nodes
+on 1.4 m (the converted cars' hoods are 1.0 to 1.1 m on the same 24), its rear edge is held
+at four points across, and the drawn skin between nodes is smooth, so a sharp turn cannot
+show. Next to measure, not guess: the hood's node spacing along the car against theirs, and
+where the reduction holds each reference hood's rear edge.

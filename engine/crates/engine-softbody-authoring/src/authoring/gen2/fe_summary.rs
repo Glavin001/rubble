@@ -584,7 +584,7 @@ pub fn write(name: &str, params: &str, dir: &std::path::Path) -> Result<Vec<Stri
     parts.extend(cells);
     let saddles = measured::tunnel_saddles(&parts);
     parts.extend(saddles);
-    let rule_kg = ring_kg + steel(&parts) - before;
+    let mut rule_kg = ring_kg + steel(&parts) - before;
     if !std::env::var("GEN_FE_PANE_FRAME").is_ok_and(|v| v == "0") {
         parts.extend(["glass_windshield", "glass_rear"].iter().filter_map(|n| pane_frame(n, b.parts.get(n)?)));
     }
@@ -610,6 +610,9 @@ pub fn write(name: &str, params: &str, dir: &std::path::Path) -> Result<Vec<Stri
             let single = depth <= 0.0 && !one.is_empty() && !std::env::var("GEN_FE_PANEL").is_ok_and(|v| v == "old");
             let mut p = sheet(pn, &mesh.v, if single { &one } else { &tris }, gauge, grade, 0.0);
             let mut left = whole - p.mass;
+            if pn == "hood" {
+                rule_kg += measured::hood_ribs(&mut p);
+            }
             if pn.starts_with("door_") {
                 let beam = door_beam(pn, mesh);
                 left -= beam.mass;

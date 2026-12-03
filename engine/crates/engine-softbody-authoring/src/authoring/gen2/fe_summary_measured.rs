@@ -269,3 +269,49 @@ pub(super) fn keep_kerb_mass(parts: &mut [Part], extra: f64) {
         parts.iter_mut().for_each(|p| p.added *= f);
     }
 }
+
+/// A hood rib's section (across the car, deep; m).
+const HOOD_RIB: (f64, f64) = (0.06, 0.03);
+
+/// The hood's inner ribs (§30.13, `GEN_FE_HOOD_RIBS=N,S`, measured). A production hood's inner
+/// panel is a frame of hat sections under the skin, interrupted along a line across the hood
+/// where it is made to fold. A design's hood is its two faces alone: the reduced hood's beams
+/// along the car yield at 0.3 kN (the converted cars' 0.6 to 1.9) and in the 56 km/h wall it
+/// loses 16 % of its surface in its own plane with no fold (theirs: 9 to 15 %, 1 to 10
+/// folds). `N` ribs along the car under the skin, evenly across 0.8 of its width, at the
+/// hood's gauge and grade and part of its sheet, each left out for an eighth of the hood's
+/// length about `S` of it from the nose (0: no soft line). Returns the steel added (kg).
+pub(super) fn hood_ribs(hood: &mut Part) -> f64 {
+    let Some((n, soft)) = std::env::var("GEN_FE_HOOD_RIBS").ok().and_then(|v| v.split_once(',').and_then(|(a, b)| Some((a.parse::<usize>().ok()?, b.parse::<f64>().ok()?)))) else { return 0.0 };
+    let Some(gauge) = hood.thickness else { return 0.0 };
+    let (lo, hi) = hood.v.iter().fold((DVec3::splat(f64::MAX), DVec3::splat(f64::MIN)), |(lo, hi), x| (lo.min(*x), hi.max(*x)));
+    let (half, len, (wide, deep)) = (hi.x.max(-lo.x), hi.z - lo.z, HOOD_RIB);
+    let skin = hood.v.clone();
+    let mut added = 0.0;
+    for k in 0..n {
+        let x = if n == 1 { 0.0 } else { 0.8 * half * (2.0 * k as f64 / (n - 1) as f64 - 1.0) };
+        // the skin over this rib: its highest point at nine stations nose to tail
+        let pts: Vec<Option<DVec3>> = (0..9)
+            .map(|i| {
+                let z = lo.z + len * (0.04 + 0.92 * i as f64 / 8.0);
+                let y = skin.iter().filter(|v| (v.x - x).abs() < 0.06 && (v.z - z).abs() < 0.06).map(|v| v.y).reduce(f64::max)?;
+                Some(DVec3::new(x, y - 0.5 * deep - 0.004, z))
+            })
+            .collect();
+        for w in pts.windows(2) {
+            let (Some(a), Some(b)) = (w[0], w[1]) else { continue };
+            // (nose at the hood's high z: the soft line `soft` of the length behind it)
+            let mid = (hi.z - 0.5 * (a.z + b.z)) / len;
+            if soft > 0.0 && (mid - soft).abs() < 0.0625 {
+                continue;
+            }
+            let (v, t) = box_tube(a, b, DVec3::X, wide, deep);
+            let o = hood.v.len() as u32;
+            added += area(&v, &t) * gauge * RHO_STEEL;
+            hood.v.extend(v);
+            hood.t.extend(t.into_iter().map(|t| t.map(|i| i + o)));
+        }
+    }
+    hood.mass += added;
+    added
+}
