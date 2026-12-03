@@ -263,44 +263,6 @@ jobs:
           path: engine/web-dist
           retention-days: 7
 
-  # The sandbox page on a real GPU: Chrome on a macOS runner (Metal) loads the built site's
-  # `drive` example and, only through the page's WebMCP tools, steps the World and drives a
-  # vehicle at the wall (engine-webgpu/sandbox-drive-check.mjs). The Linux runners have no
-  # GPU, and Chrome's software WebGPU refuses the vehicle kernels' workgroup size. The
-  # recording and the report are uploaded either way; timing here says nothing about the
-  # 8 ms target (a shared, virtual GPU).
-  sandbox-gpu:
-    name: Sandbox page on a GPU (Chrome, macOS)
-    needs: web
-    runs-on: macos-15
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          lfs: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - uses: actions/download-artifact@v4
-        with:
-          name: web-dist
-          path: web-dist
-      - name: Playwright (drives the runner's own Chrome)
-        run: |
-          mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw"
-          npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1.57.0
-          npx playwright install ffmpeg   # the recorder; the browser is the runner's own Chrome
-          echo "NODE_PATH=$RUNNER_TEMP/pw/node_modules" >> "$GITHUB_ENV"
-      - name: Drive the sandbox through WebMCP
-        run: node engine/crates/engine-webgpu/sandbox-drive-check.mjs web-dist sandbox-drive
-      - name: Upload the recording and the report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: sandbox-drive
-          path: sandbox-drive
-          retention-days: 14
-
   # The host tests run in parallel jobs (.github/scripts/host-tests.sh): one job took
   # 23-35 minutes, about 20 of them building 130 test binaries and examples (release,
   # thin LTO) and 13 running engine-softbody's tests. engine-softbody is split into

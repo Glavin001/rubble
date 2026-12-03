@@ -11,7 +11,9 @@
 // machine has, so it shows that the page works, not how fast it is.
 //
 // Needs the `playwright` package (resolved through NODE_PATH too) and a Chrome with WebGPU:
-// CHROME_CHANNEL (default "chrome") or CHROME (a path). CI runs it on a macOS runner.
+// CHROME_CHANNEL (default "chrome") or CHROME (a path). It is run by hand on a machine with a
+// physical GPU: GitHub's macOS runners have a virtual GPU whose Metal compiler rejects a vehicle
+// kernel (explicit_beams_wide_list), so it is not a CI job.
 import { createServer } from 'node:http';
 import { createReadStream, existsSync, mkdirSync, statSync, writeFileSync, readdirSync, renameSync } from 'node:fs';
 import { extname, join, normalize, resolve } from 'node:path';
