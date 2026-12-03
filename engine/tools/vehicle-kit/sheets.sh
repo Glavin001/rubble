@@ -11,6 +11,8 @@
 # views, columns previous / new / reference, the last frame. Cached: a crash already
 # rendered is not rendered again. Everything stays under out/ (local). Run from engine/.
 set -u
+# a kit car's own steel is drawn bending with its nodes (gen_visual.py, GEN_VISUAL_BIW)
+export GEN_VISUAL_BIW=${GEN_VISUAL_BIW:-1}
 name=$1; prev=${2:-}; ref=${3:-}
 B=${CARGO_TARGET_DIR:-target}/release/examples
 d=$(cd "out/kit/$name/latest" && pwd -P) || { echo "run car.sh $name first"; exit 1; }

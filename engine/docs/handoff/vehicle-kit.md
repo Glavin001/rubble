@@ -1120,6 +1120,15 @@ part, `roofcmp.py` the roof's beams):
   and bend; the pole throws roof pieces up; wheels are bare discs; the 64 offset's
   three-quarter view sits behind the wall. The visual conversion reports the drawn surface
   0.136 m from the skin at p99 (max 0.24; band 0.127), so part of the tearing is the drawing
-  following the wrong nodes. Next, before any more strength work: what the torn drawn pieces
-  are bound to (the bind of each drawn panel to the twin's nodes), since the pictures, not the
-  rows, are how the twin is judged.
+  following the wrong nodes.
+- What the drawn pieces are bound to (`vis/bind_report.json`): 256 of the twin's 323 meshes
+  rigid (the measured car: 2 of 97; its body-in-white volume and frame). A kit assembly marks
+  its structure "trim" in `looks.json`, and `gen_visual.py` binds trim rigid unless its name is
+  on a short list; a roof rail 794 vertices long rode nodes 0.72 m away as one solid and swung
+  out of the crushed roof. `GEN_VISUAL_BIW=1` (`gen_visual.py`, off by default; `sheets.sh`
+  sets it for the kit's pictures): a kit assembly's steel binds as a volume and bends with its
+  nodes, its lumps stay one frame (251 volume, 10 rigid). Drawing only, no physics. In the
+  pictures the pole no longer throws roof pieces and the wall's roof stays whole. Still torn:
+  the fender and front skin, and the A-pillar and door seams gape; those are the outer panels
+  bound as sheets, many with vertices out of the skin's reach (fender 85 of 311, front door
+  inner 34, rear door outer 34; V10 notes), which is next.

@@ -72,6 +72,11 @@ def main():
         spans = re.match(r"(headliner|structure_|door_trim_|wheel_well_|subframe_|impact_beam_|exhaust|driveshaft|headlight_|taillight_|grille)", name) is not None
         if name in looks:
             glass, paint = looks[name] == "glass", looks[name] == "paint" and part in groups
+            # GEN_VISUAL_BIW=1 (off by default): a kit assembly's own steel (pillars, rails,
+            # bows, the cross-car beam) bends with its nodes as the body-in-white does; bound
+            # rigid, a roof rail 0.7 m from its nodes swings out of a crushed roof whole.
+            # Its lumps (blocks) stay one frame.
+            spans = spans or os.environ.get("GEN_VISUAL_BIW") == "1" and not name.startswith("lump_")
         meshes.append({"name": name, "part": part, "look": "glass" if glass else "paint" if paint else "trim", "material": "glass" if glass else "", "rigid": not (paint or glass or spans)})
     json.dump({"glb": glb, "meshes": meshes}, open(os.path.join(vis, "visual.json"), "w"), indent=1)
     print(f"{len(meshes)} meshes -> {os.path.join(vis, 'visual.json')}; with no part of their name (on the body): {unknown}")
