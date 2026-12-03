@@ -154,7 +154,49 @@ pub fn hang_closures(a: &mut Assembly, catalog: &dyn Fn(&str) -> String, reach: 
     Ok(())
 }
 
-/// The assembly a fit file describes: parameters `{"fit": PATH}`.
+/// The lumps a lumps file states (`tools/vehicle-kit/fit_lumps.py`): each block bolted at its
+/// mounts to the body piece nearest each (an error when none is within `reach`), each riding
+/// mass on the body piece nearest its mass centre, and each axle's wheel and hub mass.
+pub fn add_lumps(a: &mut Assembly, lumps: &Value, reach: f64) -> Result<(), String> {
+    let body: Vec<usize> = (0..a.pieces.len()).filter(|i| a.pieces[*i].role == Role::Body).collect();
+    let nearest = |a: &Assembly, p: DVec3| body.iter().map(|i| (prim::nearest(p, &a.pieces[*i].mesh).0, *i)).min_by(|x, y| x.0.total_cmp(&y.0));
+    for b in lumps["blocks"].as_array().map_or(&[][..], Vec::as_slice) {
+        let name = format!("lump_{}", b["name"].as_str().unwrap_or("block"));
+        let (lo, hi) = (v3(&b["lo"]).ok_or(format!("{name}: no box"))?, v3(&b["hi"]).ok_or(format!("{name}: no box"))?);
+        a.add(Piece::block(&name, b["mass_kg"].as_f64().unwrap_or(0.0), prim::cuboid(lo, hi)));
+        let mounts: Vec<DVec3> = b["mounts"].as_array().map_or_else(Vec::new, |m| m.iter().filter_map(v3).collect());
+        if mounts.is_empty() {
+            return Err(format!("{name}: no mounts"));
+        }
+        let mut by: std::collections::BTreeMap<usize, Vec<DVec3>> = std::collections::BTreeMap::new();
+        for m in mounts {
+            match nearest(a, m) {
+                Some((d, i)) if d <= reach => by.entry(i).or_default().push(m),
+                Some((d, i)) => return Err(format!("{name}: its mount at {m:.2?} is {:.0} mm from the nearest body piece ({}); the body is not where the mount is", d * 1e3, a.pieces[i].name)),
+                None => return Err(format!("{name}: no body to mount on")),
+            }
+        }
+        for (i, pts) in by {
+            a.fastens.push(Fasten { a: name.clone(), b: a.pieces[i].name.clone(), kind: JoinKind::Bolt, place: Place::Points(pts) });
+        }
+    }
+    for r in lumps["rides"].as_array().map_or(&[][..], Vec::as_slice) {
+        let cg = v3(&r["cg"]).ok_or("a riding mass with no mass centre")?;
+        let (_, i) = nearest(a, cg).ok_or("riding mass: no body")?;
+        a.pieces[i].mass += r["mass_kg"].as_f64().unwrap_or(0.0);
+    }
+    let mut axles = a.axles.clone();
+    axles.sort_by(|p, q| q.z.total_cmp(&p.z));
+    for (ax, l) in axles.iter_mut().zip(lumps["axles"].as_array().map_or(&[][..], Vec::as_slice)) {
+        ax.wheel_kg = l["wheel_kg"].as_f64().filter(|m| *m > 0.0).unwrap_or(ax.wheel_kg);
+        ax.hub_kg = l["hub_kg"].as_f64().filter(|m| *m > 0.0).unwrap_or(ax.hub_kg);
+    }
+    a.axles = axles;
+    Ok(())
+}
+
+/// The assembly a fit file describes: parameters `{"fit": PATH, "lumps": PATH}` (the
+/// second from `fit_lumps.py`; without it the assembly is body, closures and skin only).
 pub fn from_fit(params: &str) -> Result<Assembly, String> {
     let p: Value = serde_json::from_str(if params.trim().is_empty() { "{}" } else { params }).map_err(|e| format!("parameters: {e}"))?;
     let path = p["fit"].as_str().ok_or("give the fit file: {\"fit\": \"PATH\"} (tools/vehicle-kit/fit.py writes it)")?;
@@ -190,5 +232,9 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
     weld_touching(&mut a, p["reach"].as_f64().unwrap_or(0.015), 0.045, 4);
     let cats: std::collections::HashMap<String, String> = parts.iter().map(|(n, v)| (n.clone(), v["catalog"].as_str().unwrap_or(n).to_string())).collect();
     hang_closures(&mut a, &|n: &str| cats.get(n).cloned().unwrap_or_default(), p["closure_reach"].as_f64().unwrap_or(0.06))?;
+    if let Some(lp) = p["lumps"].as_str() {
+        let lumps: Value = serde_json::from_str(&std::fs::read_to_string(lp).map_err(|e| format!("{lp}: {e}"))?).map_err(|e| format!("{lp}: {e}"))?;
+        add_lumps(&mut a, &lumps, p["mount_reach"].as_f64().unwrap_or(0.08))?;
+    }
     Ok(a)
 }
