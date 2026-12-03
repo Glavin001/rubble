@@ -491,7 +491,7 @@ def fit_panel(P, skin, centre):
     return dict(origin=to3((a0, b0, 0.0)), a=[round(x, 6) for x in a], b=[round(x, 6) for x in b], n=[round(x, 6) for x in nrm],
                 nu=nu, nv=nv, da=round(da, 5), db=round(db, 5), surface="outer" if skin else "mid",
                 grid=[[None if q is None else to3(q) for q in row] for row in grid], outline=[[round(x, 5) for x in p] for p in outline],
-                **({"draw_grid": [[None if q is None else to3(q) for q in row] for row in grid_at(DRAW_CELL, 4 * GRID_MAX)[6]]} if DRAW_CELL and skin else {}))
+                **({"draw_grid": [[None if q is None else to3(q) for q in row] for row in grid_at(DRAW_CELL, int(3.0 / DRAW_CELL) + 1)[6]]} if DRAW_CELL and skin else {}))
 
 
 def patches(P):

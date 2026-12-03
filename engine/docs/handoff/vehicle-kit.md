@@ -1151,3 +1151,7 @@ part, `roofcmp.py` the roof's beams):
   lamp and fog-lamp openings, door handles), the side is clean in the 56 wall; still thin dark
   cracks where neighbouring panels meet and some raggedness at the grille. The twin's
   pictures use it from now on (`out/kit/fit/twin_dc_params.json`).
+- At 8 mm (`FIT_DRAW_CELL=0.008`; the drawn grid's size cap is now 3 m over the cell, it was
+  160 points and clipped long panels) the cracks are down to thin lines that mostly follow the
+  real shut lines (hood to fender, fender to bumper cover, door edges). Same physics hash. The
+  twin's pictures use it (`twin_dc8_params.json`; the fit file is 11 MB, local).
