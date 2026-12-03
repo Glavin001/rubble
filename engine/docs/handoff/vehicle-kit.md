@@ -1685,3 +1685,12 @@ part, `roofcmp.py` the roof's beams):
   than the least beam its plastic moment in plan through the truss it forms with its nearest
   parallel chord (the collapse measure's 2 M_p / h, h that chord's distance), behind a switch,
   judged on the converted cars first (their rows must not move), then on the twin.
+- The collapse measure bends a holding cell in one direction only (2026-12-03). A holding cell's
+  bending couple is taken in the direction of its chords' largest separation. The twin's sill
+  has two chords, its low and high nodes stacked one above the other, so it keeps its vertical
+  bending and has none in plan. A trial that gave a one-chord holding cell a second chord
+  (`FE_NARROW_TRUSS`, the nearest chord of its group within 0.25 m) changed nothing: only about
+  60 of some 7,000 holding-cell shares had one chord, and the sill's had two. Reverted. The fix
+  is a design change to the measure. Either each pair of a cell's chords carries the couple in
+  its own direction, or a member whose chords lie on one line gets a chord off it, at the depth
+  the least beam allows. Then the converted cars' rows must hold before the twin is judged.
