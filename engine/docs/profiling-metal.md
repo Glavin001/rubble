@@ -171,6 +171,82 @@ pay no command-buffer launch. So `sum - n × floor` estimates the step without l
 `whole step - (sum - n × floor)` is what the step pays for barriers and drain between dependent
 dispatches, net of cache effects.
 
+## 6. Wall split: a vehicle frame by dispatch class
+
+The wall split times the explicit vehicle frame (wgpu on Metal) by dispatch class.
+
+```bash
+cd engine
+PROFILE_SPLIT=wall RUBBLE_WALL_CLASSES=split tools/scenario-matrix/run.sh perf=0 pile8
+# or on vehicle_lab directly: … --from-fixture F --ab-switch perf=0 --ab-frames 1 --ab-wall
+```
+
+**How it times the frame.** `ExplicitBeamsGpu::profile_wall` runs the frame's own launches in
+their own order. Consecutive launches of one class share one timed compute pass; a new pass starts
+only where the class changes. No launch is added, dropped or reordered.
+
+**Choosing the classes.** `RUBBLE_WALL_CLASSES` sets them:
+
+- `label` (the default): each launch label is its own class.
+- `split`: car, self-walk, self-pairs, self-rest, front, levels.
+- `label=class|…`: your own mapping.
+
+**What it prints.** For each class: ms a frame, passes, launches and unstamped passes. Below the
+classes it prints:
+
+- their sum;
+- the estimated timing cost: `WALL_PASS_COST_MS`, 3 µs a pass;
+- the untimed frame's wall (two untimed runs);
+- the unexplained remainder: wall − (sum − timing cost);
+- the end-state check. The split's state after 13 frames must equal an untimed run's, bit for
+  bit. The run fails otherwise, unless two untimed runs also differ ("not checkable": use
+  `--bit-exact 1`).
+
+The mode is off by default. The normal frame path takes no extra passes and runs no other kernel.
+
+**When to use which:**
+
+- **Wall split.** Use it to rank leads and to bound what removing or fusing a class could save.
+- **Per-dispatch profile** (`PROFILE_SPLIT=1`, `--ab-profile`). Use it to find which launch
+  inside a class to look at. Each dispatch runs alone in its own pass, so a one-workgroup launch
+  pays its whole latency with no overlap with its neighbours. Its row then overstates the saving:
+  that misled four perf items in 2026-12, and the table now says so on a line of its own.
+- **Kernel replay** (section 5). Use it for one kernel's own cost on an idle GPU.
+
+**Validity checks** (`lab8_t2`, 8 crumpled cars, 2026-12-02;
+`measurements/perf-burn-down.md` "The 8-car lab frame in wall time"):
+
+1. A time-only skip of the whole fleet front (bit for bit elsewhere) saved 2.57 ms a frame. The
+   wall split's front class measured 2.58 ms.
+2. The cars' own step done twice (idempotent, bit for bit) added 4.85 ms. Its class measured
+   5.23 ms. The class includes about 0.1 ms of timing for its 34 passes, and the doubled step
+   overlaps a little with its neighbours.
+
+**Sample** (`pile8`, M3 Max, `split` classes):
+
+```
+car             5.483 ms   35 passes   self-rest 1.838   front 3.778 (272 launches in 34 passes)
+= classes' sum 13.729 ms  208 passes; est. timing cost 0.624
+untimed frame (wall) 14.205; unexplained +1.100 ms (+7.7 %); end state bit for bit
+```
+
+The remainder is host time between frames and the timing estimate's error. It ran from −6 % to
++10 % on `lab8_t2`, `pile8`, `headon` and `drive`.
+
+**Stale begin stamps (fixed 2026-12).** Metal stamps every pass's end. An indirect dispatch's pass
+often keeps a stale begin instead: an earlier pass's begin, or an unwritten slot. This happens
+whether or not the dispatch had work.
+
+The old reading counted such a pass as an empty dispatch when its interval held a shorter pass.
+Real indirect work, 0.3–0.6 ms a frame on `pile8` and `headon` (fleet walk, pairs, prefixes),
+then went to "between passes". A stale begin tied with another pass's begin was kept at its full
+stale length.
+
+Every profile now reads a stale begin as the previous pass's end, since the passes run one after
+another in one command buffer. In `LaunchTiming::Alone` the passes are in separate command
+buffers, so a stale begin leaves the pass unstamped there. A pass whose end is outside the frame
+is "nothing stamped" (`explicit_profile.rs`, `stamped`).
+
 ## GPU lock
 
 `scripts/gpu-lock.sh [--limit s] -- CMD...` runs CMD as the machine's one GPU job through
