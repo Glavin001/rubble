@@ -2043,6 +2043,19 @@ On the adopted car the two reducer switches again fall either side (single runs,
 (below the range from 56 up); no hold through the air 0.15 / 0.25 / 0.49 / 0.48 (above it
 everywhere). Neither is scored further.
 
+**The B-pillar reinforcement on the adopted car: the roof goes loose again.** With
+`GEN_FE_PILLARS=1` the roof's nodes find a lean among their nearest holds (the pillars' new
+nodes just below the roof's plane), take no brace, and the roof has 2 ties of 2 kN in all
+(20 of 111 kN without): 0.21 / 0.28 / 0.47 / 0.53 m at the pole, 0.10 and 0.15 at the
+offset block, 0.17 in the 80 km/h wall. So the picture is complete: a roof in this
+reduction is a sheet of beams in one surface with no bending stiffness of its own, and it
+is what its braces make it. The converted cars' braces go to the belt at the sides (12 to
+33 of their 20 to 42 ties), the sedan's to the tunnel (16 of 20) or nowhere. What a real
+roof has and the reduction's body panels do not is depth: bows and rails under the skin.
+A closure gets that depth from its rigidifier nodes; a body's roof gets none. **The open
+piece is in the reduction: a body's roof panel given its bows' depth as a closure's panel
+is, for every car, then all five reduced and scored.** No generator rule reaches it.
+
 **The drawn mesh by strength** (`node_beam_breakdown.py --mode drawn --glb F --rskin F`):
 each drawn vertex takes the mean strength (kN/m, `surface`'s measure) of the skin nodes
 it rides on, weighted by its own binding's weights; nothing fitted. It prints a check of
