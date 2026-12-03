@@ -580,12 +580,16 @@ impl Recorder {
             let st = x.beams.get(k).map_or(&[][..], |v| &v[..]);
             let spin = x.wheel_spin.get(k).map_or(&[][..], |v| &v[..]);
             energy += b.push(t, pos, vel, st, spin);
-            for ((p, v), m) in pos.iter().zip(vel).zip(&b.mass) {
+            for (i, ((p, v), m)) in pos.iter().zip(vel).zip(&b.mass).enumerate() {
                 let m = f64::from(*m);
                 energy += 0.5 * m * f64::from(v.length_squared()) + m * G * f64::from(p.y);
                 for &(c, h) in &self.boxes {
-                    let d = h - (*p - c).abs();
-                    self.box_depth = self.box_depth.max(f64::from(d.min_element()));
+                    let d = f64::from((h - (*p - c).abs()).min_element());
+                    // (CRASH_BOX_WHO=1, off by default: name the node each time the deepest grows past 1 cm)
+                    if d > self.box_depth && d > 0.01 && std::env::var_os("CRASH_BOX_WHO").is_some() {
+                        eprintln!("box depth {d:.3} m at {t:.4} s: body {k} node {i} at {p:?} (box centre {c:?}, half {h:?})");
+                    }
+                    self.box_depth = self.box_depth.max(d);
                 }
             }
         }

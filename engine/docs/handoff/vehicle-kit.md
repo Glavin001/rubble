@@ -1374,9 +1374,16 @@ part, `roofcmp.py` the roof's beams):
   reference's 700 and crushes 600 mm against 430; with real steel the front cannot reach it
   (the most gauge: 440-530 kN). The reference's beams are 3-4 times steel's yield across its
   planes, and its 56 wall (430 mm, 53 g) is stiffer than the converted cars'.
-- Open, an invariant: in that build the offset barrier's crash puts bumper-cover corner nodes
-  (0.6-1.3 kg) 0.12 m inside the barrier's box at 64 km/h and 0.16 m at 80 (`all.box_depth_m`,
-  bar 0.05; every earlier build and the reference under 0.015). They wrap the barrier's edge
-  where the softer front crushes deepest. A crossing of a static box is the solver's to
-  prevent, so this goes to the contact work, not to the car.
+- Open, an invariant: in that build the offset crash puts a node 0.12 m inside the block at 64
+  km/h and 0.16 m at 80 (`all.box_depth_m`, bar 0.05; every earlier build and the reference
+  under 0.015). `CRASH_BOX_WHO=1` (new, off by default) names the node each time the deepest
+  grows: the struck front wheel's outer hub node (`hub_fl_ao`, no contact), from 0.17 s, once
+  the front has crushed far enough for the wheel to reach the block. The kit's and the
+  converted cars' tyres are virtual (raycast on hub nodes) and nothing stops a wheel against a
+  static box, where a real tyre (and the reference's node tyre) is stopped. A tyre against
+  static boxes is the solver's wheel model, for every car, not this one's.
+- The pole (32 km/h): the struck side's inward travel at its deepest (`side_in.py`, local),
+  2.0-2.4 m behind the nose: the twin 194 / 333 / 158 mm low / belt / upper, the reference
+  126 / 188 / 256. The twin gives more at the door beam's height and less above it; the door
+  opening's row (120 against 26 mm) magnifies that difference.
 - 80 km/h (wall, offset, pole at 56 and 80): 51 of 117 rows with the 32-80 km/h crashes together.
