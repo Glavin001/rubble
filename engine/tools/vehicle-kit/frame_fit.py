@@ -45,6 +45,10 @@ HUB_R, CELL = 0.35, 0.5
 # gauge at q of the way from the references' least to their most, for measuring what the gauge
 # does (a bound, not a fit)
 GAUGE_AT = float(os.environ["FRAME_GAUGE_AT"]) if os.environ.get("FRAME_GAUGE_AT") else None
+# FRAME_GAUGE_Q=FILE (unset by default): {"part": q, ...}, a part's own place in that range (a fit's
+# result, e.g. the cabin's parts where its strength across the planes meets the references')
+GAUGE_Q = json.load(open(os.environ["FRAME_GAUGE_Q"])) if os.environ.get("FRAME_GAUGE_Q") else {}
+RANGE = {}  # part -> ((mass least, most) kg a car, (gauge least, most) mm), from the part table
 TABLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "docs", "vehicle-part-table.md")
 
 
@@ -70,8 +74,10 @@ def table():
                 sec.setdefault(c[1].split(" ")[0], (w, h, wm, hm))
             elif " of " in c[2] and c[1] not in gy:
                 lo, hi = (float(x) for x in c[9].split(" to ")) if " to " in c[9] else (0.0, 0.0)
-                g = mid(c[7])[0] if GAUGE_AT is None else lo + GAUGE_AT * (hi - lo)
+                q = GAUGE_Q.get(c[1], GAUGE_AT)
+                g = mid(c[7])[0] if q is None else lo + q * (hi - lo)
                 gy[c[1]] = (g, mid(c[10])[0])
+                RANGE[c[1]] = (tuple(float(x) for x in c[3].split(" to ")), (lo, hi))
         except ValueError:
             pass
     return sec, gy
@@ -152,6 +158,44 @@ def panel(cat, rows, P, gy, sub=4):
                 bbox=[lo, hi], residual_mm=[0, 0], panel=dict(grid=grid, surface="mid"))
 
 
+def mass_fit(parts, made, sec, warn):
+    """FRAME_MASS_FIT=1 (off by default): each catalog part this tool made weighs the middle of the
+    references' mass range a car: its gauge scaled toward it inside their least-to-most gauge, and
+    a member still short (or over) at that bound has its box's size scaled inside the sections
+    table's range (a box's mass goes with its perimeter). A part outside after both is reported."""
+    by = {}
+    for k in made:
+        by.setdefault(parts[k]["catalog"], []).append(k)
+    for cat, keys in sorted(by.items()):
+        if cat not in RANGE:
+            continue
+        (mlo, mhi), (glo, ghi) = RANGE[cat]
+        m = sum(parts[k]["mass_kg"] for k in keys)
+        if m <= 0 or glo <= 0:
+            continue
+        f = 0.5 * (mlo + mhi) / m
+        for k in keys:
+            q = parts[k]
+            g0 = q["gauge_m"] * 1e3
+            g = min(max(g0 * f, glo), ghi)
+            rest = f * g0 / g
+            q["gauge_m"] = g * 1e-3
+            q["mass_kg"] = round(q["mass_kg"] * g / g0, 3)
+            if q["form"] == "member":
+                n = len(q["member"]["path"])
+                q["member"]["wall_m"] = [g * 1e-3] * n
+                q["member"]["layers_m"] = [[g * 1e-3, 0.0, 0.0]] * n
+                if abs(rest - 1) > 0.02 and cat in sec:
+                    w, h, wm, hm = sec[cat]
+                    # the box's size inside the table's range: from half the middle to its most
+                    s = min(max(rest, 0.5), min(wm / w, hm / h))
+                    q["member"]["sections"] = [box16(w * s, h * s)] * n
+                    q["mass_kg"] = round(q["mass_kg"] * s, 3)
+        m2 = sum(parts[k]["mass_kg"] for k in keys)
+        if not mlo <= m2 <= mhi:
+            warn.append(f"{cat}: {m2:.1f} kg after the mass fit, outside the references' {mlo}-{mhi} kg")
+
+
 def mirror(name):
     return re.sub(r"r+$", lambda m: "l" * len(m.group(0)), name)
 
@@ -193,6 +237,7 @@ def main():
     B = [(b["a"], b["b"]) for b in dump["beams"]]
     sec, gy = table()
     warn, parts = [], dict(skin["parts"])
+    frame_made = set()
     for cat, rungs in cmap["members"].items():
         for side, f in (("r", lambda x: x), ("l", mirror)):
             r = [[ix[f(n)] for n in rung] for rung in rungs]
@@ -207,6 +252,7 @@ def main():
             continue
         for side, f in (("r", lambda x: x), ("l", mirror)):
             parts[f"{key}_{side}"] = dict(panel(key, [[[ix[f(n)] for n in r] for r in row] for row in rows], P, gy), side=side)
+    frame_made |= set(parts) - set(skin["parts"])
     # lumps
     lumped = {p for ps in cmap["blocks"].values() for p in ps} | set(cmap["suspension"])
     body = {i for i in range(len(N)) if part_of.get(i) not in lumped}
@@ -231,6 +277,8 @@ def main():
             mt = mounts(rest, body, B, P)
             blocks.append(dict(name=nm, group="other_" + nm, mounts=mt, snap=list(range(len(mt))), mass_kg=round(m, 3), lo=lo, hi=hi, cg=cg, half=half))
     # closures: what their parts weigh beyond the fitted sheet rides on them
+    if os.environ.get("FRAME_MASS_FIT") == "1":
+        mass_fit(parts, frame_made, sec, warn)
     closure_nodes = set()
     for key, ps in cmap["closures"].items():
         ids = [i for i in range(len(N)) if part_of.get(i) in ps]

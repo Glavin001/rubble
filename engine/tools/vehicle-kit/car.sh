@@ -15,7 +15,7 @@ B=${CARGO_TARGET_DIR:-$PWD/target}/release/examples
 name=${1:?car.sh NAME [REF=MODS_DIR]}; ref=$2
 CRASHES=${CRASHES:-S11:56 S01:64 S13:32}
 t0=$(date +%s)
-tmp=out/kit/$name/.new; rm -rf "$tmp"; mkdir -p "$tmp"
+tmp=out/kit/$name/.new.$$; rm -rf "$tmp"; mkdir -p "$tmp"
 "$B/gen_summary" "$name" ${PARAMS:+--params "$PARAMS"} --out "$PWD/$tmp/summary" > "$tmp/gen.log" 2>&1 || { cat "$tmp/gen.log"; exit 1; }
 hash=$(cat "$tmp/summary/model.json" "$tmp/summary/nodes.f32" "$tmp/summary/tris.u32" | shasum | cut -c1-12)
 d=out/kit/$name/$hash

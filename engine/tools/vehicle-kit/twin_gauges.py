@@ -16,7 +16,8 @@ A comparison tool: the rows then compare one place in both cars.
 A node-beam reference (a JBeam car): REF_DUMP is its `jbeam_dump`, REF_CRASH_JSON its gauges
 (`jbeam_gauges.py`); its frame is moved so its front axle is at z = 0, as `frame_fit.py` and
 `drawn_summary.py` place the twin, and each end goes on the twin's nearest body node (a hub end
-on the hub node of the same wheel). Standard library only.
+on the hub node of the same wheel); the twin takes the reference's zones as well. Standard
+library only.
 """
 import json
 import math
@@ -32,7 +33,11 @@ def main():
     if len(sys.argv) == 5:  # a JBeam reference: its dump and its own gauges
         z0 = max(rf["nodes"][w["node1"]]["position"][2] for w in rf["wheels"])
         hubs = {i for w in rf["wheels"] for i in (w["node1"], w["node2"])}
-        rf = dict(gauges=json.load(open(sys.argv[4]))["gauges"],
+        rc = json.load(open(sys.argv[4]))
+        # the zones too: the reference's own (none: both cars split by position, front 30 % and
+        # rear 25 % of the length), so the work by zone compares the same regions
+        cj["parts"] = rc.get("parts", [])
+        rf = dict(gauges=rc["gauges"],
                   nodes=[dict(name=n["name"], part="hub" if i in hubs else "body", pos=[n["position"][0], n["position"][1], n["position"][2] - z0])
                          for i, n in enumerate(rf["nodes"])])
     RP = {n["name"]: n for n in rf["nodes"]}

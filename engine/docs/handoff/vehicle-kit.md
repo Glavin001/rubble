@@ -1355,3 +1355,28 @@ part, `roofcmp.py` the roof's beams):
   count), no energy created in any crash, parked drift 4.2 mm, the 64 offset's wheelbase
   shortening 777 -> 198 mm (reference 114), the 56 wall's 346 -> 115 (73), the pole's door
   opening 248 -> 132 mm (26).
+- Gauges inside the references' range (2026-12-04). `frame_fit.py` `FRAME_GAUGE_Q=FILE` (unset by
+  default): a part's own place between the references' least and most gauge. The references'
+  cabin planes are about twice their front's; the twin's were equal. Cabin parts (sills,
+  pillars, roof rails, tunnel, floor, cross members, headers, door beams) at the most: 23 of 51,
+  parked 3.4 mm, every rulebook rule but C9. Measured and not adopted: `FRAME_MASS_FIT=1`
+  (each part's gauge toward the middle of the references' mass) lightened the front rails and
+  parked at 26 mm (16 of 51); the front parts at the most as well (22 of 51, the 64 offset's
+  wheelbase 302 mm).
+- The zones: the reference has no zone list and is split by place (front 30 %, rear 25 % of its
+  length); the twin was split by the reduction's classes. `twin_gauges.py` now gives the twin
+  the reference's zones, so the work by zone compares the same regions.
+- The engine block: the map's powertrain held the radiator and the gearbox, one rigid 202 kg
+  body from 0.43 m ahead of the axle to 1.27 m behind it, a bar from the wall into the tunnel
+  (the 56 wall's force: 60-290 kN for 28 ms, then 800 kN at 36 ms). Engine and gearbox apart
+  (as the reference's parts are), the radiator riding: 28 of 51, the work by zone inside the
+  bar in every crash, no spike. The front then holds 390 kN at the wall against the
+  reference's 700 and crushes 600 mm against 430; with real steel the front cannot reach it
+  (the most gauge: 440-530 kN). The reference's beams are 3-4 times steel's yield across its
+  planes, and its 56 wall (430 mm, 53 g) is stiffer than the converted cars'.
+- Open, an invariant: in that build the offset barrier's crash puts bumper-cover corner nodes
+  (0.6-1.3 kg) 0.12 m inside the barrier's box at 64 km/h and 0.16 m at 80 (`all.box_depth_m`,
+  bar 0.05; every earlier build and the reference under 0.015). They wrap the barrier's edge
+  where the softer front crushes deepest. A crossing of a static box is the solver's to
+  prevent, so this goes to the contact work, not to the car.
+- 80 km/h (wall, offset, pole at 56 and 80): 51 of 117 rows with the 32-80 km/h crashes together.
