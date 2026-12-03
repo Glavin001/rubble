@@ -2038,6 +2038,11 @@ outside are the roof held where the converted cars' gives: the reduction's tie b
 the gauge's two nodes (9 kN; theirs 0 to 5) is what is left, and it is the reduction's,
 not the generator's.
 
+On the adopted car the two reducer switches again fall either side (single runs, pole 20 /
+32 / 56 / 80 m): braces at their weaker end's strength 0.014 / 0.008 / 0.020 / 0.021
+(below the range from 56 up); no hold through the air 0.15 / 0.25 / 0.49 / 0.48 (above it
+everywhere). Neither is scored further.
+
 **The drawn mesh by strength** (`node_beam_breakdown.py --mode drawn --glb F --rskin F`):
 each drawn vertex takes the mean strength (kN/m, `surface`'s measure) of the skin nodes
 it rides on, weighted by its own binding's weights; nothing fitted. It prints a check of
