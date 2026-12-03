@@ -1630,3 +1630,11 @@ part, `roofcmp.py` the roof's beams):
   as before (the struck corner crumples, the cabin holds, the twin swings a little further round
   by rest). Adopted as the best build: inside the part table at no cost. With the door inner in
   its area range as well: also 55; with the floor's cross members at their most: 46 (as above).
+- Where each floor is strong across (2026-12-03; a local table of yield across a plane in from
+  the side, by station along the car and by height). The node-beam reference's strength across
+  is spread along the whole door, low and at roof height (its roof bows). The twin's is lumped
+  at its floor cross member and its rear cross member, with little between them, where the pole
+  meets the door. So a stronger cross member helps the pole and squares the door ring in a
+  frontal at once. Next: the floor and roof spread like the reference's (the floor pan's own
+  strength across between the members, roof bows), within the part table's mass, measured with
+  this table before any crash. (Figures in the local notes.)
