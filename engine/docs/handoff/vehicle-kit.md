@@ -1292,3 +1292,11 @@ part, `roofcmp.py` the roof's beams):
   the size comes from the tool. Panels between members (floor, wheel houses, firewall, roof)
   take the drawn surfaces where the car draws them and the part table's gauges elsewhere, and
   their share of each plane's strength is counted before the members' walls are fitted.
+- The targets (`plane_strength.py` on its configuration): its body ends 0.55-0.75 m ahead of
+  the front axle (the mid-size twin's 0.9 m); nominal yield across the planes 0.7 and 0.6 m
+  ahead of the axle 0.19 and 0.45 MN, 1.4-1.5 MN from 0.45 m ahead to 0.15 m, 5.4-8.2 MN
+  across the cabin (the axle to 0.45 m behind it; the mid-size twin 1.1-2.9 MN, so three to
+  four times as strong there), 3.3 MN under the rear seat and 2.0-4.7 MN behind. A member's
+  wall fitted to these is thick: where the fit asks a gauge past the part table's range, the
+  member's section grows to the range's largest first, and what is left is reported, not
+  clamped.
