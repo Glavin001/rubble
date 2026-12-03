@@ -294,8 +294,13 @@ All shader checks off: -0.3 (above, item 5).
 
 **Remaining leads, ranked by wall bound.**
 
-1. Archive touch scans, 0.13 to 0.35 ms: one thread per collider over 110k; walking only the
-   listed movers' cells (as the query does) would be lossless if it finds the same touch set.
+1. Archive touch scans, 0.13 to 0.35 ms (first look): `archive_touch_spread` and
+   `archive_touch` each run a thread per collider (110k) to find the few whose body is
+   listed. A thread per listed sleeper over its own colliders runs the same
+   `touchQueryCollider` calls, but only while a body's colliders are contiguous: a threshold
+   split re-parents colliders (the kernels' own comment), so it needs the per-collider pass
+   kept for scenes with GPU re-framing. Not built: the scan-only share of the bound is
+   unmeasured (skipping both passes, -0.09 to -0.31, also skips the queries).
 2. Fixed per-body/per-collider passes, about 0.35 ms (doing five twice costs +0.12):
    `contact_hash_clear`'s 32,768 workgroups and `list_moving_colliders` are the largest.
 3. Primal colour latency, 1.0 to 1.9 ms: 40 dispatches at 25 us of launch each; fewer
