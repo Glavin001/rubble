@@ -23,9 +23,20 @@ the list dispatch's coupling workgroup, one per car (`wideCoupleApart` → `cplF
   | 416 | 2,647 (15 %) | 160 |
   | 440 | 0 | 75 |
 
-- No node's list is over the cap (16 shapes) at any of these states
-  (`coupling_list_stats`). The lists are valid sets that go stale: each node's own travel
-  passes its skin.
+- **Correction:** most rebuilds are nodes **over the cap** (16 shapes). The kernel counts
+  this, in a measurement build with counters in the list words. `coupling_list_stats` at
+  the saved state (no node over the cap) does not show it. The cause of the difference is
+  not found. Builds per car frame, and how many are over the cap:
+
+  | step | builds | over the cap | shapes a build, mean (max) |
+  |---|---|---|---|
+  | 405 | 6,165 | 3,956 | 25.6 (105) |
+  | 411 | 7,298 | 4,356 | 20.6 (90) |
+  | 416 | 2,547 | 1,649 | 15.7 (90) |
+  | 440 | 548 | 0 | 5.7 |
+
+  A node over the cap keeps no list. It scans every shape and builds again at the next
+  substep.
 - Leaving the shapes' travel `E` out of the decision gains only 0.15–0.4 ms. The skin
   (`cplListMargin`: 1.25 × the node's speed at the build over the frame's remaining steps)
   is what runs out, as the nose's nodes change speed in the crush.
@@ -88,3 +99,74 @@ On CUDA (T4, `run.sh --cuda cplon ring_impact ring_impact_411`, time only: the h
 by design), the car's frame with the coupling on against off is 10.07 against 4.34 ms at
 405 and 9.88 against 4.43 at 411. The cause reproduces there, larger: 5.5–5.7 ms of
 coupling a frame. Any fix's single-build A/B runs on these rows.
+
+## The fix: skin levels (`PERF2_CPL_LIST_SHRINK`, on by default)
+
+Perf2 bit 7, bit 17 of the word after the beam order. `explicit_beams_rigid_count.slang`
+`cplListLevels`, `cplListLevelWord`.
+
+A node's build takes the skin m / 2^L. L (0..3) is the node's level, kept in the low two bits
+of its list's validity word. That word is lowered by 3 units in the last place first, so it
+never states more validity than the build's.
+
+- An over-cap build raises the level.
+- A build whose shapes within twice its skin fit the cap lowers it.
+
+Any skin's list holds every shape the node is inside, in shape order, so the results are the
+same bit for bit.
+
+**The design differs from the brief:**
+
+- **Candidate 1 is dropped.** It took the skin from a bound that holds through the crush: the
+  fastest node, 41.9 / 24.0 / 15.1 / 9.9 m/s at 405 / 411 / 416 / 440. It put more nodes past
+  the cap: 4,823 / 4,847 / 2,590 over-cap builds at 405 / 411 / 416. It slowed 416 and 440:
+  4.87 against 4.65 ms, and 3.33 against 3.24.
+- **Candidates 2 and 3 do not fit the kernels.** `cplCountListedGr` is inlined 6 times in
+  the self-split kernels, inside further copies (selfsplit_frame calls `cplFoldC` and
+  `coupleStep` three times each). A second pass over the shapes for over-cap nodes alone, at
+  83 statements, added 1,605 to `--dup-check`'s sum, against 616 of headroom.
+- **What fits:** the levels add 2 statements to `cplCountShapes` net. The margin is no longer
+  under a branch, since only builds use it.
+
+Over-cap builds, from the levels-on run:
+
+| step | levels off | levels on |
+|---|---|---|
+| 405 | 4,053 | 308 |
+| 411 | 3,896 | 352 |
+| 416 | 1,681 | 209 |
+
+Rebuilds fall from 5,635 to 3,924 at 405 and from 6,030 to 4,448 at 411. At 416 they rise
+from 2,074 to 2,719, the smaller skins expiring sooner, but that frame is faster too.
+
+**Metal**, the car frame (34 steps, GPU ms, best of 2 × 10). The run went with the levels on
+from the start (`RUBBLE_PERF_FLAGS2=225`), and each state was toggled off from the same
+snapshot. Every state word is equal after a frame.
+
+| step | on | off | delta |
+|---|---|---|---|
+| 398 | 2.267 | 2.262 | 0 |
+| 405 | 4.998 | 5.292 | -5.6 % |
+| 411 | 4.829 | 5.337 | -9.5 % |
+| 416 | 4.168 | 4.370 | -4.6 % |
+| 440 | 3.212 | 3.228 | -0.5 % |
+
+**CUDA** (T4, `run.sh --cuda perf2=128`): ring_impact 9.33 against 10.16 ms (-8.1 %), and
+ring_impact_411 9.05 against 10.09 (-10.3 %), bit for bit. The full matrix is bit for bit on
+every row, with none slower past the gate.
+
+- drive: +4.1 % in the first run, -0.1 % when run again.
+- bricks: +1.2 % and +1.4 %, in the noise.
+- Every other row is within ±0.6 %.
+
+The ring fixtures were saved with the levels off, so their first frames run from levels that
+the saved words' low bits give. That is lossless, and those frames are slower than steady
+state.
+
+**Tests:**
+
+- `explicit_vehicles` `the_coupling_candidate_list_*` add runs with the levels on, and on at
+  the ceiling skin (4 m, nodes past the cap), compared bit for bit.
+- The probe's `BR_BOUND_P2=128` toggles the switch and compares state words after a frame.
+- UI: vehicle-lab.html "coupling list skin levels"; brick-ring-drive.html "contact list
+  skin levels" (`setExplicitKnob('couplingListLevels', on)`).

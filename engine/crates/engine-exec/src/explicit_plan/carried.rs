@@ -69,7 +69,7 @@ pub const PERF2_WIDE_RAYS_BESIDE: u32 = 32;
 /// same sums of the same values in the same order, so the same results bit for bit.
 /// engine/docs/measurements/wide-floor.md §3.
 pub const PERF2_WIDE_HUB_SUMS: u32 = 64;
-/// The callers' second word, bit 7; bit 17 of the word after the beam order. The coupling's candidate
+/// The callers' second word, bit 7; bit 17 of the word after the beam order; on by default. The coupling's candidate
 /// list (rigid shapes a node may touch): a node whose shapes within its skin pass the list's cap (16) kept
 /// no list (every shape, rebuilt each substep); with this switch it keeps the list from the largest of
 /// the skin's halvings (1/2 .. 1/64) that fits the cap and outlasts this substep, valid while the node

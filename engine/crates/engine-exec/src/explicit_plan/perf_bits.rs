@@ -76,10 +76,12 @@ pub fn perf_flags_default() -> u32 {
 /// slower past the gate's noise; the GPU suites pass with it). `RUBBLE_PERF_FLAGS2=<mask>` replaces it
 /// (0: none); `RUBBLE_FLEET_HOIST=0` turns the hoist off (the opt-out), `=1` on; `RUBBLE_FLEET_KEEP_PILE=1`
 /// adds the kept candidates on piles. And [`PERF2_WIDE_RAYS_BESIDE`] and [`PERF2_WIDE_HUB_SUMS`]
-/// (measurements/wide-floor.md: every CUDA matrix row bit for bit, none slower).
+/// (measurements/wide-floor.md: every CUDA matrix row bit for bit, none slower), and
+/// [`PERF2_CPL_LIST_SHRINK`] (measurements/ring-impact-wide.md: the ring's impact -8 % and -10 % on
+/// CUDA, -5 % to -10 % on Metal, every row bit for bit, none slower past the gate's noise).
 pub fn perf_flags2_default() -> u32 {
     let var = |k: &str| std::env::var(k).ok();
-    let on = PERF2_FLEET_HOIST | PERF2_WIDE_RAYS_BESIDE | PERF2_WIDE_HUB_SUMS;
+    let on = PERF2_FLEET_HOIST | PERF2_WIDE_RAYS_BESIDE | PERF2_WIDE_HUB_SUMS | PERF2_CPL_LIST_SHRINK;
     let base = var("RUBBLE_PERF_FLAGS2").and_then(|v| v.parse::<u32>().ok()).unwrap_or(on);
     let hoist = match var("RUBBLE_FLEET_HOIST").as_deref() {
         Some("0") => 0,
