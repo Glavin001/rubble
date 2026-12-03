@@ -445,6 +445,21 @@ a step, paired on − off median by 120-step window (falling 0–239, pile 240�
 the ten worst is lower on.) The browser host compiles the module deferred with the split path's
 others (non-aero), so the frames take it once it is ready.
 
+The ladder, switch off by default:
+- `explicit_loop_cap` (engine-webgpu): 6 passed.
+- Scenario matrix (`run.sh perf2=256`, states made from this branch's generated sedan): 10 rows
+  bit for bit, none slower past the threshold. pile2 −9.4 %, pile8 −9.2 %, headon −8.9 %,
+  pile32 −1.7 %. The one-car and rigid rows are within +0.2..+1.6 %, at most +0.03 ms:
+  tumble (falling) +0.9 %, truss +1.6 % (no vehicle). side and barrier do not run ("a fixture
+  of 1 cars, this run has 2" at `--make`, the same with any switch): a matrix bug, not this.
+- `engine-metal` `explicit_parity`, `explicit_drive_parity`: pass (that host has no split path).
+- Chrome bit for bit on the lab page (`tools/vehicle-lab/run.sh --probe --locked --ab perf2=256
+  --abUntil 40 "m8:..."`): 40 samples, 0 differ.
+- The deferred compile costs about 2.8 s predicted (`compile_cost.py`, 10653 statements). The
+  page's compile list is built from the vehicles before any perf flags reach the host. To
+  compile it only when the switch is on, the flags would need to go into `compute_specs`, or
+  the host would compile it on the switch's first use.
+
 ### The plan beside the rest in Chrome (2026-12-03)
 
 `peak-gate.sh --warm-cache`, one run a cell, same build, order off / on / off / on; on is
