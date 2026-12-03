@@ -1084,6 +1084,19 @@ part, `roofcmp.py` the roof's beams):
   front's strength. What is left is the shape: the twin's fitted outlines (a closed cell where
   the measured rail has opened to a flange, a member ending further back) differ from the
   sheets in where the steel's area is, which neither the gauge nor splitting sheets fixes.
-  Next, measured first: the fit's outline against the measured sheets' cut at each front
-  station (area, and open or closed), so the fitter's member ends and openings can follow the
-  sheets.
+- The cut steel area by part (`out/kit/fit/cutparts.py`, mm², one side, `twin_ol` against the
+  measured car): at -0.24 the parts together carry the same (about 5,000 each), but the
+  twin's strut tower 963 against 502 and front rail 900 against 518, its rail root 501 against
+  1061 and firewall 202 against 617; at +0.05 the front rail and strut tower 0.74 of the
+  measured car's. The fit's wall along the front rail is nearly flat (2.1-2.4 mm behind the
+  axle, 2.9 at it) where the measured rail's cut at -0.24 is 40 % of its cut at +0.05: the
+  steel of the front's members is spread along them evenly instead of following the sheets.
+- Tried (fourth on the front's strength, not kept): area walls (`fit.py --wall area`) on
+  `twin_ol`, one mesh, six crashes: 59 of 105 rows, 40 of 54; with no joints 58 and 32, and
+  61 J created in the 80 offset. The stations read stronger still (-0.24 1703, -0.52 2994).
+  Four tries on this cause (sheets apart, measured gauges, area walls, with and without the
+  joints) each move rows elsewhere by more than they gain; rows on one mesh spread 66-74
+  across four meshes, so changes of a few rows are inside the noise. Stopped here; what the
+  front needs is a fitted outline that ends and opens where the measured sheets do (a member
+  that is a closed cell only where the sheets close it), which is a change to how `fit.py`
+  builds a member's sections, not to its gauges.
