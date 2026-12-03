@@ -530,6 +530,30 @@ part, `roofcmp.py` the roof's beams):
   errors. Next: which catalogued parts the twin has less steel in than the measured car's same
   parts at the hinge pillar and B-pillar feet (`out/kit/fit/cuts.py` by part).
 
+### What the reduction reads, station by station (2026-12-03, evening)
+
+- The reduction's report (`reduce_report.json` `strength.stations`: `real_cut_n`, what each
+  station's steel is read as) shows where the twin differs, while its steel by catalog part
+  matches the measured car's within a few percent at the hinge pillar and B-pillar feet
+  (`out/kit/fit/cutparts.py`). The rail tip (z +0.6) read 155 kN against 403, the toe board
+  and rail root (z -0.24, -0.52) 1,575 and 3,102 against 799 and 1,781; the cabin's stations
+  agree. A front weak at its tip and strong at its root crushes into the cabin.
+- The tip: the reduction gives a part one shape and leaves out a part lying across the car.
+  The fitter built the bracket under the rail tip (walls along the car and a face across it)
+  as one piece, read as its across face, and the whole part was dropped. Fit parameter
+  `panel_pieces` (off by default): each face of a body part its own piece, welded at the
+  bends. Tip 367 kN. Four meshes: 27-30 rows (committed 28-30); offset driver's door 266-275 mm
+  (was 291-359), wall doors 88-96 and 60-70 (were 101-110 and 83-88), pole roof 237-254
+  (was 237-336), offset roof 109-149 (was 44-134, measured 11-19). It is the twin's working
+  configuration now (`out/kit/fit/twin_pp_params.json`, local); with `layers` too, 25-27.
+- The root, by part (left side, kN read): rail-root torque box 629 against 361 (the twin's
+  one thick sheet against nested thin ones), sill 205 as a closed cell against 137 as strips
+  (the measured car's flanged rocker sheets do not close a cell there), cross-car beam 93
+  against 0 (fitted pieces of it run along the car; the measured car's tubes run across).
+  Each is a fitted shape read differently from the real sheets, not steel in the wrong place.
+  Next: fit a member's nested sheets where they are nested only (the rail root), fit the
+  cross-car beam's pieces along the tubes' own axes, and the sill's flanges.
+
 ## TODO, in order
 
 1. Decide with the owner where fitted values live (see the open question).
