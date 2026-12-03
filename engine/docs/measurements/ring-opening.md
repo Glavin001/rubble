@@ -249,3 +249,21 @@ what sets the wall moving. What it does not cover:
 
 Logs: `~/Development/rubble-artifacts/ring-sink/` (col_*.log, ring_*.log). CSV per step:
 `engine/out/ring-sink/` (gitignored).
+
+## 5. Chrome: the approach row with the rest depth on (measurement, 2026-12-03)
+
+Same build, one run each, frame-locked (`peak-gate.sh --warm-cache ring-gen-approach-lock`,
+simulated 0.5 to 6.5 s, generated sedan, sleep on, M3 Max). The on half is `drive_ring()`
+with `rest_depth: 0.01` (the solver's `contact_offset`; the drive's World has no
+`FLAG_CONTACT_GAP`), changed for the run only and not committed.
+
+| Rest depth | Median | p90 | p99 | Max | Steps over 8 ms | Verdict |
+|---|---:|---:|---:|---:|---:|---|
+| 0 (default) | 5.42 | 10.57 | 12.34 | 12.39 | 84 of 360 | FAIL |
+| 10 mm | 3.05 | 3.12 | 3.15 | 3.44 | 0 of 360 | PASS |
+
+What the row does not see: it starts at 0.5 s. With the rest depth on, every brick is
+still awake for the first 30 steps (the sleep dwell), at about 10.6 ms of rigid step
+natively (section 4), so the first half second stays over 8 ms unless the bricks also
+start asleep. The layout changes where every brick starts, so it changes results: it is
+the owner's decision, and the default stays 0.
