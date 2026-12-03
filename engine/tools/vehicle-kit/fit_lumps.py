@@ -8,9 +8,10 @@ writes, for the kit's `kit_fit` assembly:
 
 - `blocks`: each group of heavy parts that is rigid in a crash (the powertrain, the fuel
   tank, the front and rear subframes, the steering) as one block: its mass, its extent, its
-  mass centre, `half` (the half sizes of the uniform box with the group's own second moments), and its mounts, the places where the group's parts are fastened to the body (at most eight, spread out), and `on_blocks`, the places where they are fastened to another block (by that block's name), only for a block with no mount on the body, both from the summary's own joins;
+  mass centre, `half` (the half sizes of the uniform box with the group's own second moments), and its mounts, the places where the group's parts are fastened to the body (at most eight, spread out) (from the summary's own joins; a group with no mount on the body rides instead);
 - `rides`: the mass that has no strength of its own and rides on the body where it is
-  (seats, interior, trim, fluids, the exhaust): per group its mass, box and mass centre. A seat written
+  (seats, interior, trim, fluids, the exhaust): per cell of `RIDE_CELL`, from the summary's
+  nodes, its mass, box and mass centre. A seat written
   as a block becomes a rigid box on the tunnel (lessons 30.10), so a seat rides;
 - `axles`: each axle's wheel mass (tyre and rim) and hub mass (brakes, knuckle, half the
   suspension), per wheel.
@@ -18,6 +19,7 @@ writes, for the kit's `kit_fit` assembly:
 The groups are `part_classify.py`'s `other_*` groups. Every part's mass is counted once;
 the totals and what was left out are printed. Standard library only; the output is local.
 """
+import array
 import json
 import math
 import os
@@ -33,6 +35,7 @@ AS_BLOCK = {"subframe_front"}  # catalog body parts fitted as blocks (bolted on,
 RIDES = {"other_seats", "other_interior", "other_trim", "other_unnamed", "other_brackets", "other_exhaust"}
 GEAR = {"other_wheels_brakes", "other_suspension"}
 MOUNTS = 8
+RIDE_CELL = 0.5  # m: riding mass is written per cell of this size, where the summary's nodes carry it
 
 
 def whole(p):
@@ -89,6 +92,39 @@ def box(ps):
                 half=[round(v, 4) for v in half])
 
 
+def rides(ref, parts):
+    """the riding mass where the summary's own nodes carry it: one ride per RIDE_CELL cell (its
+    mass, the box of its nodes, its mass centre). A group written as one box at its mass centre
+    put the trim of the whole car (carpet, headliner, door trims) in one cube mid-cabin, and the
+    reduction hung 15 kg of it on the windscreen header's node, the nearest to that cube's top"""
+    raw = array.array("f")
+    with open(os.path.join(ref, "nodes.f32"), "rb") as f:
+        raw.frombytes(f.read())
+    cells = {}
+    for p in parts:
+        n0, n = p.get("node_start", 0), p.get("node_count", 0)
+        if not n:
+            continue
+        own = sum(raw[4 * i + 3] for i in range(n0, n0 + n))
+        scale = whole(p) / own if own > 0 else 0.0
+        for i in range(n0, n0 + n):
+            x = (raw[4 * i], raw[4 * i + 1], raw[4 * i + 2])
+            w = raw[4 * i + 3] * scale if own > 0 else whole(p) / n
+            c = cells.setdefault(tuple(math.floor(v / RIDE_CELL) for v in x), [0.0, [0.0] * 3, list(x), list(x)])
+            c[0] += w
+            for k in range(3):
+                c[1][k] += w * x[k]
+                c[2][k] = min(c[2][k], x[k])
+                c[3][k] = max(c[3][k], x[k])
+    out = []
+    for key, (w, s, lo, hi) in sorted(cells.items()):
+        if w <= 0:
+            continue
+        out.append(dict(group="other_ride_" + "_".join(str(v) for v in key), mass_kg=round(w, 4), lo=[round(v, 4) for v in lo],
+                        hi=[round(v, 4) for v in hi], cg=[round(v / w, 4) for v in s]))
+    return out
+
+
 def main():
     ref, out = sys.argv[1], sys.argv[2]
     m = json.load(open(os.path.join(ref, "model.json")))
@@ -102,26 +138,24 @@ def main():
             by.setdefault(g, []).append(p)
     body_ids = {i for i, g in gid.items() if g == "body"}
     res = dict(format=1, blocks=[], rides=[], axles=[])
+    rides_too = []
     for g in sorted(RIGID & set(by)):
-        pts, on = [], {}
+        pts = []
         mine = {p["id"] for p in by[g]}
         for j in m.get("joins", []):
             a, b = j.get("a"), j.get("b")
             other = b if a in mine else a if b in mine else None
-            q = [list(map(float, x)) for x in j.get("points_m") or []]
             if other in body_ids:
-                pts += q
-            elif gid.get(other) in RIGID and gid[other] != g:
-                on.setdefault(gid[other][len("other_"):], []).extend(q)
-        # mounted on another block (a rack on its subframe) only when nothing of it is on the
-        # body: the reduction makes blocks fastened together one rigid group (measured: the
-        # powertrain, exhaust and both subframes became one 3.4 m lump, a wall pulse of 165 g)
-        if pts:
-            on = {}
-        res["blocks"].append(dict(name=g[len("other_"):], group=g, mounts=[[round(v, 4) for v in q] for q in spread(pts, MOUNTS)],
-                                  on_blocks={k: [[round(v, 4) for v in q] for q in spread(v, MOUNTS)] for k, v in sorted(on.items())}, **box(by[g])))
-    for g in sorted(RIDES & set(by)):
-        res["rides"].append(dict(group=g, **box(by[g])))
+                pts += [list(map(float, x)) for x in j.get("points_m") or []]
+        if not pts:
+            # held only by other rigid groups (a steering rack and column on the subframe):
+            # it rides. Blocks fastened to each other become one rigid group in the reduction
+            # (measured: the subframe and the steering made one lump from below the ground to
+            # the dash; the powertrain, exhaust and both subframes one 3.4 m lump, 165 g)
+            rides_too.append(g)
+            continue
+        res["blocks"].append(dict(name=g[len("other_"):], group=g, mounts=[[round(v, 4) for v in q] for q in spread(pts, MOUNTS)], **box(by[g])))
+    res["rides"] = rides(ref, [p for g in sorted((RIDES & set(by)) | set(rides_too)) for p in by[g]])
     # wheels: each axle's corners, tyre and rim against the rest of the corner
     gear = [p for g in GEAR & set(by) for p in by[g]]
     for ax in sorted(m["axles"], key=lambda a: -a["z_m"]):
@@ -135,11 +169,11 @@ def main():
     counted = {g: sum(whole(p) for p in ps) for g, ps in by.items()}
     print(f"{len(m['parts'])} parts, {total:.1f} kg with a place")
     for g, kg in sorted(counted.items(), key=lambda kv: -kv[1]):
-        how = "block" if g in RIGID else "rides" if g in RIDES else "wheels" if g in GEAR else "fit.py" if g in ("body", "glass") else "not written"
+        how = "rides" if g in RIDES or g in rides_too else "block" if g in RIGID else "wheels" if g in GEAR else "fit.py" if g in ("body", "glass") else "not written"
         print(f"  {g:28s} {kg:8.1f} kg  {how}")
     print(f"left out (no place, no mass, test equipment, null): {total - sum(counted.values()):.1f} kg")
     for b in res["blocks"]:
-        print(f"  block {b['name']}: {b['mass_kg']:.1f} kg, {len(b['mounts'])} mounts" + "".join(f", {len(v)} on {k}" for k, v in b["on_blocks"].items()))
+        print(f"  block {b['name']}: {b['mass_kg']:.1f} kg, {len(b['mounts'])} mounts")
 
 
 if __name__ == "__main__":
