@@ -465,6 +465,19 @@ contact-force group, so the order the lanes take them in changes no bit.
    without centred objectives.
 5. Contact offsets (≈8.4 µs): two barrier intervals, a triangle a lane then a node's list.
 
+**Chrome verdict for the sorted member beams (2026-12-02, M3 Max, same build, the default flipped for
+the off side; `out/chrome-peak/mt-on`, `mt-off`, two runs a row).** GPU ms per step, median / max:
+
+| Row | on | off |
+|---|---|---|
+| lab8-gen | 12.93 / 18.78, 13.07 / 18.57 | 13.22 / 18.77, 13.07 / 18.58 |
+| derby8-gen | 14.30 / 16.78, 14.49 / 17.38 | 14.22 / 17.02, 15.31 / 18.82 |
+
+No change in the peak on the 8-car lab (18.6–18.8 both sides) and a median inside the run-to-run
+spread; the derby's runs differ more from each other than the sides do. The native gain (Metal −1.1 to
+−2.8 %, CUDA −0.8 to −2.0 %) does not reach the Chrome number, so the change stays on this branch
+(`claude/member-tail`) and is not proposed for main.
+
 ## 4. How to work an item
 
 Rules that bind every item: lossless only (same results, bit for bit); on by default once
@@ -540,16 +553,3 @@ page visible: a hidden page throttles. `demo.html` needs the scene table first: 
 - Hoist: −10 % on CUDA, neutral in Chrome. Stays on.
 - Self split: no effect on the ETK in Chrome (its cost was the slide nodes, fixed). Stays on.
 - Coupling record cap 3 → 8: no change; overflowing nodes are not the cost.
-
-**Chrome verdict for the sorted member beams (2026-12-02, M3 Max, same build, the default flipped for
-the off side; `out/chrome-peak/mt-on`, `mt-off`, two runs a row).** GPU ms per step, median / max:
-
-| Row | on | off |
-|---|---|---|
-| lab8-gen | 12.93 / 18.78, 13.07 / 18.57 | 13.22 / 18.77, 13.07 / 18.58 |
-| derby8-gen | 14.30 / 16.78, 14.49 / 17.38 | 14.22 / 17.02, 15.31 / 18.82 |
-
-No change in the peak on the 8-car lab (18.6–18.8 both sides) and a median inside the run-to-run
-spread; the derby's runs differ more from each other than the sides do. The native gain (Metal −1.1 to
-−2.8 %, CUDA −0.8 to −2.0 %) does not reach the Chrome number, so the change stays on this branch
-(`claude/member-tail`) and is not proposed for main.
