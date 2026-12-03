@@ -225,6 +225,7 @@ impl ExplicitBeamsGpu {
             "levelsfull" => self.planner.set_levels_empty(!on),
             // (Process wide: an A/B's halves run in turn.)
             "vvwidefleet" => plan::vv_wide::set_front_kept(Some(!on)),
+            "directdispatch" => self.set_direct_dispatch(on),
             _ => return false,
         }
         true
@@ -239,6 +240,7 @@ impl ExplicitBeamsGpu {
             "levelsempty" => Some("the levels' early end in a substep whose group has no hit"),
             "levelsfull" => Some("the whole levels pass in a substep whose group has no hit"),
             "vvwidefleet" => Some("a wide frame without the fleet-wide front"),
+            "directdispatch" => Some("the split group path's launches of a size the host knows launched directly"),
             "surffast_wide" => Some("surface contact on the fast schedules, a wide frame's part alone"),
             "surffast_contact" => Some("surface contact on the fast schedules, its vehicle-contact part (the wide part on)"),
             _ => None,

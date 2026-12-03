@@ -25,8 +25,8 @@ fn js(v: serde_json::Value) -> JsValue {
         .unwrap_or(JsValue::NULL)
 }
 
-/// The schedule switches named in `v` (`{ selfSplit, groupSplit, wide, wideList, wideFused }`,
-/// any subset), `wide` last (it reads the others).
+/// The schedule switches named in `v` (`{ selfSplit, groupSplit, wide, wideList, wideFused,
+/// directDispatch }`, any subset), `wide` last (it reads the others).
 fn apply_schedule(g: &mut engine_webgpu::ExplicitBeamsGpu, v: &serde_json::Value) {
     let b = |k: &str| v.get(k).and_then(|x| x.as_bool());
     if let Some(on) = b("selfSplit") {
@@ -40,6 +40,9 @@ fn apply_schedule(g: &mut engine_webgpu::ExplicitBeamsGpu, v: &serde_json::Value
     }
     if let Some(on) = b("wideFused") {
         g.set_wide_fused(on);
+    }
+    if let Some(on) = b("directDispatch") {
+        g.set_direct_dispatch(on);
     }
     if let Some(on) = b("wide") {
         g.set_wide(on);
@@ -161,6 +164,7 @@ impl WebWorld {
             "wideList": wide_list,
             "wideFused": wide_fused,
             "wideNow": g.is_wide(),
+            "directDispatch": g.direct_dispatch(),
         });
         // As a plain object (to_value would give a JS Map).
         serde::Serialize::serialize(&out, &serde_wasm_bindgen::Serializer::json_compatible()).map_err(crate::err)
@@ -389,6 +393,7 @@ impl WebWorld {
         let g = self.world.explicit_vehicles_mut().ok_or_else(|| err("explicitAbSides: no explicit vehicles"))?;
         let flags = (g.perf_flags(), g.perf_flags2());
         let [self_split, group_split, wide, wide_list, wide_fused] = g.schedule_switches();
+        let direct = g.direct_dispatch();
         let snap = g.snapshot();
         let mut staged = Vec::new();
         let mut ran = Vec::new();
@@ -415,6 +420,7 @@ impl WebWorld {
         g.set_wide_list(wide_list);
         g.set_wide_fused(wide_fused);
         g.set_wide(wide);
+        g.set_direct_dispatch(direct);
         g.debug_coupling_bits(0);
         Ok(wasm_bindgen_futures::future_to_promise(async move {
             for s in &staged {

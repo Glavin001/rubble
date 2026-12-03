@@ -232,6 +232,20 @@ void fleetPlan(uint lane, uint word)
     }
 }
 
+// The later plans (SPLIT_TESTS, SPLIT_LEVELS: the listed triangles' and the listed pairs'
+// prefixes) launched directly, one workgroup, with the first arguments at binding 10 in
+// place of the spare (a WebGPU host's direct-dispatch switch: an indirect launch costs a
+// browser a validation pass, empty or not). That host marks its first arguments' buffer
+// (word FL_ARGS_ONE + 3, which no kernel writes; the spare's is 0), and the workgroup
+// returns at once where the indirect launch would have had no workgroup (FL_ARGS_ONE's
+// count 0), before anything is read or written: the same work, so the same results. Launched
+// indirectly (every other host) the spare is bound and it never returns here.
+bool fleetPlanDirectIdle(uint lane)
+{
+    uint idle = gArgs[FL_ARGS_ONE + 3u] != 0u && gArgs[FL_ARGS_ONE] == 0u ? 1u : 0u;
+    return splitUniform(lane, idle) != 0u;
+}
+
 [shader("compute")]
 [numthreads(EB_LANES, 1, 1)]
 void explicit_beams_fleet_plan(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
@@ -243,6 +257,7 @@ void explicit_beams_fleet_plan(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThrea
         ebLoopCapFlush();
         return;
     }
+    if ((gP.pad2 & (SPLIT_TESTS | SPLIT_LEVELS)) != 0u && fleetPlanDirectIdle(lid.x)) return;
     // (PERF_FLEET_FUSE: the pairs' scans in this workgroup first; not with the kept
     // candidates, whose scans' dispatch also tracks every node: fuseScansOn.)
     if (fuseScansOn() && (gP.pad2 & (SPLIT_TESTS | SPLIT_LEVELS)) == 0u) fuseScans(lid.x, gP.pad2 & SPLIT_STEP);

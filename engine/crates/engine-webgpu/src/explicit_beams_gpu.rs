@@ -50,7 +50,7 @@ pub use state_diff::state_differences;
 use surface_gpu::{split_entries, surface_split_for, Split};
 #[path = "explicit_vv_wide_gpu.rs"] mod vv_wide_gpu;
 #[path = "explicit_continuous_gpu.rs"] mod continuous_gpu;
-#[path = "explicit_self_census.rs"] mod self_census; #[path = "explicit_profile.rs"] mod profile; #[path = "explicit_warm.rs"] mod warm; #[path = "explicit_schedule_state.rs"] mod schedule_state; #[path = "explicit_fleet_keep_debug.rs"] mod fleet_keep_debug; #[path = "explicit_snapshot_check.rs"] mod snapshot_check;
+#[path = "explicit_self_census.rs"] mod self_census; #[path = "explicit_profile.rs"] mod profile; #[path = "explicit_warm.rs"] mod warm; #[path = "explicit_schedule_state.rs"] mod schedule_state; #[path = "explicit_fleet_keep_debug.rs"] mod fleet_keep_debug; #[path = "explicit_snapshot_check.rs"] mod snapshot_check; #[path = "explicit_direct_dispatch.rs"] mod direct_dispatch;
 pub use profile::{LaunchProfile, LaunchTiming, ProfileStaged};
 
 pub struct ExplicitBeamsGpu {
@@ -131,6 +131,7 @@ pub struct ExplicitBeamsGpu {
     vv_grid: bool,
     /// The groups' dispatches on the kernels of one kind each ([`Self::set_group_apart`]).
     group_apart: bool,
+    direct_dispatch: bool, // ([`Self::set_direct_dispatch`])
     group_split_pipes: std::sync::OnceLock<GroupSplit>,
     group_split_zero: bool,
     /// Self-collision's listed pairs across workgroups ([`Self::set_self_split`]): on,
@@ -676,7 +677,7 @@ impl GroupSplit {
                 mapped_at_creation: false,
             })
         };
-        let fleet_args = [args_buffer(), args_buffer()];
+        let fleet_args = [direct_dispatch::fleet_first_args(device), args_buffer()];
         let spare = [args_buffer(), args_buffer()];
         let tests = split_pipe(device, &pipeline_layout, kind, bit_exact, "tests", SPLIT_TESTS_ENTRY);
         fn entries<'a>(bufs: &'a [wgpu::Buffer; 9], args: Option<[&'a wgpu::Buffer; 2]>) -> Vec<wgpu::BindGroupEntry<'a>> {
@@ -1841,6 +1842,7 @@ impl ExplicitBeamsGpu {
             group_split_tests: group_split_tests_default(),
             vv_grid: true,
             group_apart: plan::schedule::group_apart_default(),
+            direct_dispatch: direct_dispatch::default_on(),
             group_split_pipes: std::sync::OnceLock::new(),
             group_split_zero: std::env::var("RUBBLE_GROUP_SPLIT_ZERO").as_deref() == Ok("1"),
             self_split: self_split_default(),
@@ -4549,6 +4551,7 @@ impl ExplicitBeamsGpu {
                     (1, _) => &g.bind_second,
                     _ => &g.bind,
                 };
+                if self.fleet_plan_direct(pass, g, (kernel, from, off), &at(copy)) { return }
                 pass.set_bind_group(0, bind, &at(copy));
                 if from == 0 { self.dispatch_plan_args(pass, off) } else { pass.dispatch_workgroups_indirect(&g.fleet_args[from as usize - 1], off) }
             }
@@ -4561,7 +4564,7 @@ impl ExplicitBeamsGpu {
                 let p = self.self_split_pipes();
                 pass.set_pipeline(&p.vv_pipes()[0]);
                 pass.set_bind_group(0, &p.step_bind, &at(s));
-                pass.dispatch_workgroups_indirect(args, SPLIT_ALL_ARGS);
+                self.dispatch_self_member(pass, args);
             }
             GroupOp::SelfWalk { copy, offset } | GroupOp::SelfPairs { copy, offset } => {
                 let p = self.self_split_pipes();
