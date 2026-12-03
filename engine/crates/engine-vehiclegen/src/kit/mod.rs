@@ -20,6 +20,9 @@
 //!   a cell, and long enough to reach what it is joined to;
 //! - a join names two parts and where it is; a fastening with no place is not written.
 
+pub mod cabin;
+pub mod cabin_floor;
+pub mod cabin_side;
 pub mod front;
 pub mod greenhouse;
 pub mod join;
