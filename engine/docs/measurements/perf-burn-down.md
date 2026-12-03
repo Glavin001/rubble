@@ -478,6 +478,112 @@ The derby gains within each pair (median 0.7 to 1.2 ms) but its two pairs sit at
 levels and the second off run was contended (47 Hz), so its size is not settled; it needs
 repeats on a quiet machine. Both rows still fail the 8 ms target.
 
+### Rides: inventory and bounds (2026-12-03, branch `claude/ride-inventory`)
+
+What else could ride as extra workgroups of another dispatch, as the plan rides in the rest?
+Measured only; nothing real is built.
+
+**Inventory.** One substep of the 8-car split frames with `PERF2_REST_PLAN` on
+(`RUBBLE_PERF_FLAGS2=269`: the defaults 13 plus 256), generated sedan, bit-exact, surface
+contact off, Metal (wgpu, M3 Max), `fast-check.sh perf2=256` with `EXTRA="--ab-profile"`
+(10 frames, each dispatch in its own timed pass; the timing adds ~1.2 ms a frame). µs a launch
+at t 8 (pile), with t 2 (falling) and t 3.7 (first collisions) where they differ; launches a
+frame of 34 substeps. Workgroups from the arguments' code (`explicit_beams_vv.slang`,
+`explicit_beams_selfsplit.slang`, the fleet's args) and the car (548 nodes, 590 triangles).
+
+| # | Dispatch (kernel) | Workgroups × lanes | µs (t 8; t 2 / t 3.7) | /frame | Reads | Writes |
+|---|---|---|---|---|---|---|
+| 1 | self step (`split_member`, vv) | 8 × 256 | 163 (153 / 168) | 34 | nodes, beams, the levels' velocities, last rest's list state | nodes, boxes (`gAcc` keys), self list state, **contact offsets** (7.4 µs of it, below), pairs/walk args |
+| 2 | self walk | ≤1024 × 8 rows × 64 | 39 (94 / 38) | 17 (1 / 21) | step's nodes, grid | self pair list, pairs args |
+| 3 | self pairs | X × 8 rows × 64 | 27 (21 / 25) | 34 | step's nodes, the list (walk's on a building step) | self hits |
+| 4 | rest ‖ plan (`split_rest_plan`) | 8 + 1 (row 1) × 256 | 57 (52 / 54); alone rest 53, plan 41 | 34 | self hits; plan: nodes (tracking), boxes, first nodes | list state; plan: `FH_*`, `FL_OFFERED/RESET/FIX`, partner bits, fleet args |
+| 5 | fleet triangles, points (elements) | ~19 × 256 (indirect, plan's) | 22 (15 / 21) | 34 | plan's parts, nodes, kept candidates, `vvTri`, offsets | throttle step, points, listed marks |
+| 6 | fleet grids | 8 × 256 | 23 (20 / 21) | 34 | elements' marks, nodes | grid offsets, hoist records |
+| 7 | fleet listed prefix | 1 × 256 | 18 (42 / 17) | 6 (2 / 17) | listed marks | walk args |
+| 8 | fleet walk | indirect | 123 (97 / 78) | 7 (2 / 17) | grids, nodes | listed pairs |
+| 9 | fleet pairs' prefix | 1 × 256 | 29 (82 / 19) | 7 (3 / 17) | listed pairs | pairs args |
+| 10 | fleet pairs | indirect | 42 (108 / 24) | 7 (3 / 17) | listed pairs, nodes | hit lists, `vvTri.z/w`, `FL_LISTED` |
+| 11 | fleet throttles (post) | ~19 × 256 (elements' size) | 8.4 (6.4 / 6.9) | 34 | `vvTri`, `FL_FIX` | `vvTri` |
+| 12 | split levels (levels once) | a group each (1) × 256 | 15 (14 / 168) | 34 (33) | hit lists, nodes' velocities | nodes' velocities, level words, owners' ends |
+| — | vv bounds, vv group plan, split begin | 1 each | 11, 46, 18 | 1 | | |
+| — | empty indirect dispatches (untimed) | 0 | — | ~128 | | |
+
+The step is a third of the frame and one launch long: everything after it in the substep reads
+its nodes. After the step two chains are independent: the self chain (walk → pairs → rest, the
+rest feeding the levels) and the fleet chain (plan → elements → grids → [prefix, walk, prefix,
+pairs] → throttles), joined at the levels.
+
+**Candidates.** Ceiling = min(A, B) × launches a frame, at t 8, Metal (what a free ride saves
+if B stays the longer).
+
+| Pair (A rides in B) | A / B µs | Ceiling ms/frame | Dependency | Verdict |
+|---|---|---:|---|---|
+| fleet plan in self pairs | 41 / 27 | 0.92 nominal | none (tracking reads nodes; scans the step's boxes) | already rides in the rest (57 vs 53 alone: 0.13 left); only an enabler for the next two. Plan is a 256-lane barrier kernel, pairs 64 lanes |
+| fleet elements in self pairs | 22 / 27 | 0.75 | reads the plan's parts and arguments: the plan must come first | **bounded: free** (below) |
+| fleet elements beside the rest | 22 / 53 | 0.75 | same: the plan before the rest | **bounded: free** (below) |
+| fleet grids beside the rest | 23 / 53 | 0.78 | reads the elements: both earlier | same shape as the rest's bound |
+| self walk beside the plan | 39 / 41 | 0.66 (17 a frame) | none | 64 vs 256 lanes |
+| contact offsets (in the step) in self walk or pairs | 7.4 / 27 | 0.25 | read only by the elements, later: movable | under 0.5 |
+| fleet throttles beside split levels | 8.4 / 15 | 0.29 | none while `flPostOn` (the levels skip their throttle loop) | under 0.5 |
+| fleet throttles into the next substep's elements, a thread a triangle | 8.4 / 22 | 0.29 + a launch | the elements read `vvTri`: the same thread, ordered | under 0.5 |
+| fleet throttles beside the next step | 8.4 / 163 | 0.29 | none | under 0.5 |
+| split begin beside the first step | 18 / 163 | 0.02 | | negligible |
+| listed / pairs' prefixes beside anything | 18–29, 6–7 a frame | ≤ 0.2 each | a chain through the fleet walk | under 0.5 |
+| member beams (the step) beside self walk or pairs | 163 / 27–39 | — | walk and pairs read step s's nodes; step s + 1 reads the rest and the levels | dependent |
+| split levels beside the next step | 15 / 163 | — | the step reads the levels' velocities | dependent |
+
+The offsets' 7.4 µs: the step dispatch with them skipped (`--ab-switch rideoffsets`, time only;
+`AB_PROFILE_A2=1`), 160.7 → 153.3 µs.
+
+**Bounds.** Measurement source `RUBBLE_EB_SRC=slang/kernels/explicit_beams_ride_src.slang`
+(`explicit_beams_ride_ballast.slang`; the default build's 449 WGSL and SPIR-V files are
+byte-identical to the branch's, `diff -rq` of the two kernel stores). Ballasts are switched by
+bits of the ablation mask (bits 0..13 of the word after the beam order, which shipped modules
+read only in `EB_ABLATE` builds): `--ab-switch ridepairs` (16), `riderest` (128), `rideoffsets`
+(1, time only). Each ballast lane runs a dependent chain of loads and writes nothing read.
+- *Elements in self pairs:* 8 more rows of the pairs dispatch (both halves; the empty rows cost
+  ~2 µs a dispatch, 32 rows 11 µs), columns 0–3 the ballast's: 32 workgroups × 64 lanes, 120
+  links (≈ 22 µs; calibrated 600 links 82 µs, 1200 links 158 µs).
+- *Elements beside the rest:* 2 more rows of the rest dispatch (`gArgs[21]`), 16 workgroups ×
+  256 lanes, 94 links (≈ 22 µs; 600 links 104 µs, 1200 links 201 µs).
+
+Bit for bit: `FRAMES=20 fast-check.sh ridepairs cars8` and `riderest cars8`, all six 8-car
+fixtures, and in each timed process. Timing: one binary, `AB_ROUNDS=8 AB_WARM_MS=1500
+AB_EACH=1`, 20 frames a half, two processes a cell: 16 rounds; median ms a frame by half, Δ the
+median of the paired round deltas (on − off) and their range (`tools/explicit-2khz/ride-time.sh`, `ride-paired.py`).
+
+| Fixture | pairs: off | on | Δ (range) | rest: off | on | Δ (range) |
+|---|---|---|---|---|---|---|
+| t 2.0, falling | 9.97 | 10.07 | +0.08 (−0.34..+0.13) | 9.92 | 9.91 | −0.00 (−0.05..+0.08) |
+| t 8.0, pile | 13.60 | 13.63 | −0.01 (−0.17..+0.31) | 12.94 | 12.95 | −0.00 (−0.05..+0.03) |
+| t 20, pile | 12.93 | 12.98 | +0.06 (−0.17..+0.16) | 12.86 | 12.87 | −0.01 (−0.04..+0.05) |
+
+**Verdict: both ride free** (every Δ under 0.1 ms, the 0.3 ms bar): ~16–32 workgroups of
+another role beside a dispatch of 8 (+1) workgroups cost nothing while the host dispatch is the
+longer, as the plan's one workgroup did. At t 2 the pairs dispatch (21 µs) is shorter than the
+ballast (22 µs) and the frame grows by about the difference (+0.08).
+
+**What blocks building them.** Two things, not time:
+1. *Order.* Elements and grids read the plan's output; the plan rides in the rest today, so
+   to put elements beside the rest (or in the pairs) the plan must move up one dispatch, into
+   the self pairs (or the walk on building substeps).
+2. *Workgroup size.* The plan (and the grids) are 256-lane kernels with barriers and
+   `LANES`-strided loops; the self walk and pairs are 64-lane, barrier-free. The elements, a
+   thread an element, run at any size. So "plan in pairs" needs the pairs at 256 lanes (4× fewer
+   workgroups; 64 was chosen to spread long lists over cores, so that has its own cost, to be
+   timed first) or a 64-lane plan.
+Shape worth building: [self pairs ‖ plan] (max 27, 41 = 41), [rest ‖ elements] (53),
+then grids: 117 µs against today's 27 + 57 + 22 + 23 = 129 µs a non-building substep, −12 µs ×
+34 ≈ 0.4 ms a frame, more on building substeps ([walk ‖ plan], [pairs ‖ elements], [rest ‖
+grids]: about −45 µs each), minus whatever 256-lane pairs cost, plus one launch fewer a substep.
+
+**Module size.** Each fused module holds both roles' code, as `explicit_beams_split_restplan`
+does (which already fails the duplication allowlist, inline budget and fanout lists; known, the
+owner's). [pairs ‖ plan] is a second such module (self pairs + tracking + fused scans + plan);
+[rest ‖ elements] grows restplan by the elements' front path (`explicit_beams_fleet_keep`,
+hoist): new lines in the same three lists and a larger first-load compile (restplan predicted
+2.8 s; the cap is 10 s).
+
 ## 4. How to work an item
 
 Rules that bind every item: lossless only (same results, bit for bit); on by default once

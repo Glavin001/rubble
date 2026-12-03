@@ -223,6 +223,11 @@ impl ExplicitBeamsGpu {
             "levelsempty" => self.planner.set_levels_empty(on),
             // (The same switch inverted, for the profile modes, which profile the on side.)
             "levelsfull" => self.planner.set_levels_empty(!on),
+            // (Measurement: the rides' ballasts, built only from
+            // RUBBLE_EB_SRC=slang/kernels/explicit_beams_ride_src.slang.)
+            "rideoffsets" => self.planner.set_ride_ballast(1, on),
+            "ridepairs" => self.planner.set_ride_ballast(16, on),
+            "riderest" => self.planner.set_ride_ballast(128, on),
             // (Process wide: an A/B's halves run in turn.)
             "vvwidefleet" => plan::vv_wide::set_front_kept(Some(!on)),
             _ => return false,
@@ -238,6 +243,9 @@ impl ExplicitBeamsGpu {
             "vvwide" => Some("vehicle contact's frames without a group on the wide passes"),
             "levelsempty" => Some("the levels' early end in a substep whose group has no hit"),
             "levelsfull" => Some("the whole levels pass in a substep whose group has no hit"),
+            "rideoffsets" => Some("the members' contact offsets skipped (measurement source, time only)"),
+            "ridepairs" => Some("a ballast in the self pairs dispatch's extra rows (measurement source)"),
+            "riderest" => Some("a ballast in the members' rest dispatch's extra rows (measurement source)"),
             "vvwidefleet" => Some("a wide frame without the fleet-wide front"),
             "surffast_wide" => Some("surface contact on the fast schedules, a wide frame's part alone"),
             "surffast_contact" => Some("surface contact on the fast schedules, its vehicle-contact part (the wide part on)"),

@@ -10,7 +10,7 @@
 //!
 //! | bit(s) | meaning | callers' bit |
 //! |---|---|---|
-//! | 0..13 | `EB_A2` second ablation mask (`set_ablation2`; measurement builds) | |
+//! | 0..13 | `EB_A2` second ablation mask (`set_ablation2`; measurement builds; bits 0, 4, 7 also the rides' ballasts, `set_ride_ballast`, measurement source only) | |
 //! | 14 | [`PERF2_REST_PLAN`] (read by the host alone: which dispatches run) | second word, bit 8 |
 //! | 15..17 | free | |
 //! | 18 | [`PERF2_FLEET_GIANT_LIST`] | second word, bit 2 |
@@ -237,5 +237,14 @@ impl FramePlanner {
     pub fn set_levels_empty(&mut self, on: bool) {
         let w = &mut self.words[super::W_BEAM_ORDER + 1];
         *w = (*w & !LEVELS_FULL_PAD) | if on { 0 } else { LEVELS_FULL_PAD };
+    }
+    /// Measurement only: bits of the ablation mask (bits 0..13 of the word) that the measurement source
+    /// `slang/kernels/explicit_beams_ride_src.slang` (`RUBBLE_EB_SRC`) reads as its ballasts' switches
+    /// (explicit_beams_ride_ballast.slang: 1 the offsets skipped, 16 the self pairs' ballast, 128 the rest's;
+    /// `--ab-switch rideoffsets | ridepairs | riderest`; perf-burn-down.md, "Rides: inventory and bounds").
+    /// No effect on the shipped modules, which read the mask only in EB_ABLATE builds.
+    pub fn set_ride_ballast(&mut self, bits: u32, on: bool) {
+        let w = &mut self.words[super::W_BEAM_ORDER + 1];
+        *w = (*w & !bits) | if on { bits & 0x3FFF } else { 0 };
     }
 }

@@ -28,6 +28,9 @@ static const uint SELF_LISTED = REUSE_WORDS;
 #define SELF_PAIRS_WG 64
 #define SELF_WALK_WG 64
 [[vk::binding(10, 0)]] RWStructuredBuffer<Atomic<int>> gSelfArgs;
+#ifdef EB_RIDE_BALLAST
+#include "explicit_beams_ride_ballast.slang"
+#endif
 uint selfListedAt(uint v) { return soloStepAt(v) + SELF_LISTED; }
 uint selfArgsAt(uint s) { return 3u * (s == 0u ? 2u : (s & 1u)); }
 // The walk (a building step's list, from the walk dispatch): per vehicle the pairs it
@@ -75,7 +78,11 @@ uint selfSplitTestsHow(uint v, uint lane, uint mode)
         uint at = selfArgsAt(gP.pad2);
         // (listed <= TRI_PAIR_CAP: at most TRI_PAIR_CAP / SELF_PAIRS_WG workgroups a vehicle.)
         gSelfArgs[at].max(int(min((listed + SELF_PAIRS_WG - 1u) / SELF_PAIRS_WG, (TRI_PAIR_CAP + SELF_PAIRS_WG - 1u) / SELF_PAIRS_WG)));
+#ifdef EB_RIDE_BALLAST
+        gSelfArgs[at + 1u].store(int(selfSplitRows() + RIDE_PAIRS_ROWS));
+#else
         gSelfArgs[at + 1u].store(int(selfSplitRows()));
+#endif
         gSelfArgs[at + 2u].store(1);
     }
     return 2u;
@@ -139,7 +146,11 @@ void selfSplitBuild(uint v, uint lane, uint triOff, uint triCount, uint nodeOff,
         gAcc[selfListedAt(v)].store(int(SELF_FROM_WALK));
         uint pa = selfArgsAt(gP.pad2);
         gSelfArgs[pa].max(int((TRI_PAIR_CAP + SELF_PAIRS_WG - 1u) / SELF_PAIRS_WG));
+#ifdef EB_RIDE_BALLAST
+        gSelfArgs[pa + 1u].store(int(selfSplitRows() + RIDE_PAIRS_ROWS));
+#else
         gSelfArgs[pa + 1u].store(int(selfSplitRows()));
+#endif
         gSelfArgs[pa + 2u].store(1);
     }
     bool anti = (gStatic[v * 4u + 3u].x & FLAG_ANTI_CLIP) != 0u;
@@ -364,6 +375,15 @@ void explicit_beams_self_step(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThread
 [numthreads(SELF_PAIRS_WG, 1, 1)]
 void explicit_beams_self_pairs(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
 {
+#ifdef EB_RIDE_BALLAST
+    // (Measurement: the rows past the vehicles' are the ballast's.)
+    if (gid.y >= selfSplitRows())
+    {
+        if (gid.x < RIDE_PAIRS_COLS && rideOn(RIDE_PAIRS)) rideChain(lid.x, RIDE_PAIRS_LINKS);
+        ebLoopCapFlush();
+        return;
+    }
+#endif
     uint v = selfSplitRow(gid.y);
     uint lane = lid.x;
     uint s = gP.pad2;

@@ -76,6 +76,15 @@ void explicit_beams_split_rest_plan(uint3 gid : SV_GroupID, uint3 lid : SV_Group
 {
     if (gid.y != 0u)
     {
+#ifdef EB_RIDE_BALLAST
+        // (Measurement: rows 2 on are the ballast's.)
+        if (gid.y >= 2u)
+        {
+            if (rideOn(RIDE_REST)) rideChain(lid.x, RIDE_REST_LINKS);
+            ebLoopCapFlush();
+            return;
+        }
+#endif
         if (gid.x == 0u) restPlan(lid.x);
         ebLoopCapFlush();
         return;

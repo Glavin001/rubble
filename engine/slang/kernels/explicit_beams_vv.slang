@@ -64,6 +64,9 @@ int vvKey(float f)
 }
 float vvUnkey(int k) { return asfloat(k >= 0 ? k : (k ^ 0x7FFFFFFF)); }
 
+#ifdef EB_RIDE_BALLAST
+#include "explicit_beams_ride_ballast.slang"
+#endif
 uint vvBoxKey(uint v, uint parity) { return gP.vvAcc + (v * 2u + parity) * 6u; }
 uint vvCpOff(uint v) { return gStatic[gP.vvStatic + v].x; }
 uint vvCpCount(uint v) { return gStatic[gP.vvStatic + v].y; }
@@ -275,7 +278,11 @@ void vvArgs(uint nv, uint groups, uint multi, bool big, bool larger, bool alone)
     gArgs[20] = groups == 0u ? 0u : nv;
     // (Two rows: the second the members' wheels ahead in the self split's rest dispatch,
     // PERF_SPLIT_WHEELS_AHEAD; every other use of these words returns there at once.)
+#ifdef EB_RIDE_BALLAST
+    gArgs[21] = 2u + RIDE_REST_ROWS; // (measurement: the ballast's rows, explicit_beams_ride_ballast.slang)
+#else
     gArgs[21] = 2u;
+#endif
     gArgs[22] = 1u;
     // Its triangle tests across workgroups (explicit_beams_split.slang SPLIT_TEST_WGS a
     // group; words 24..26).

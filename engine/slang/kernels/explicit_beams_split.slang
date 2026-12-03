@@ -721,6 +721,14 @@ void explicit_beams_split_member(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThr
     // PERF_SPLIT_WHEELS_AHEAD; nothing in any other dispatch of these arguments.)
 #ifdef EB_SELF_SPLIT
     if (gid.y != 0u && (gP.pad2 & SPLIT_LEVELS) == 0u) return ebLoopCapFlush();
+#ifdef EB_RIDE_BALLAST
+    // (Measurement: rows 2 on are the ballast's, explicit_beams_ride_ballast.slang.)
+    if (gid.y >= 2u)
+    {
+        if (rideOn(RIDE_REST)) rideChain(lid.x, RIDE_REST_LINKS);
+        return ebLoopCapFlush();
+    }
+#endif
 #else
     if (gid.y != 0u) return ebLoopCapFlush();
 #endif
@@ -766,7 +774,12 @@ void explicit_beams_split_member(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThr
     if ((how & MT_STEPPED) != 0u) splitMemberEnd(t, lid.x);
     // Contact offsets: the vehicle's offset vectors at its step's end, for every contact
     // path after it (the fleet-wide front reads them; the groups' pass computes the same).
+#ifdef EB_RIDE_BALLAST
+    // (Measurement, time only: RIDE_SKIP_OFFSETS times the offsets inside the step.)
+    if ((how & MT_STEPPED) != 0u && gP.offsetBase != 0u && !rideOn(RIDE_SKIP_OFFSETS))
+#else
     if ((how & MT_STEPPED) != 0u && gP.offsetBase != 0u)
+#endif
     {
         sync();
         // (PERF_OFFSETS_BY_TRI: each triangle's normal once; the same vectors.)
