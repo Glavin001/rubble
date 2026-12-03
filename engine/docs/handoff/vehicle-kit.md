@@ -1660,3 +1660,15 @@ part, `roofcmp.py` the roof's beams):
   opening changes less than the references' least (the door ring is too stiff along the car), in
   the pole about twice their most (too weak across). Spreading the strength across, in the roof
   or the floor, does not change that.
+- Where the struck side gives way in the pole (2026-12-03; local width gauges every 0.2 m along
+  the car, sill and belt height, struck side to far side). At the pole's stations the reference's
+  sill comes in about half as far as the twin's, and its belt and door come in further: the
+  reference's door takes the pole and its sill holds, the twin's sill caves in between its two
+  floor cross members. There the twin's floor carries almost nothing across: the floor's
+  diagonals get their strength from their share of the cuts across the car (the frontal rule),
+  which the straight chords take. A trial rule (each diagonal also cut normal to itself, its
+  share of the open sheet there) raised them only to 1-2 kN, as a thin floor in compression
+  should give (Winter's effective width), and pushed the along-car station force past its band;
+  reverted. The reference's strength across there is beams set by hand, not a sheet's: in the
+  converted cars it comes from members across the floor. Next: what the converted cars have
+  across the floor under the front seat, against the twin's two members.
