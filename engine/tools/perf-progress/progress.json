@@ -272,6 +272,24 @@
  },
  "ledger": [
   [
+   "Lossless floor of the 8-car frame (study, branch claude/step-floor-study)",
+   "finding",
+   "8 ms peak not reachable losslessly with 8 cars in contact; derived from measured unit costs",
+   "Native Metal floors: 8-car lab median 6.0–6.5 ms (about 7–7.5 in Chrome) against 9.5 today; its peak frame 8.5–9 (about 10 in Chrome), because the ordered car-against-car levels cost 85–109 µs a substep with hits and their order is part of the result; 8-car pile 9.5–10.5 against 13–14.3. Largest lossless item left: the front on reuse substeps running only the hit tests, about 1.5 ms a frame (derived, not built). More lanes per car, several substeps a launch and fusing wide stages measured or shown to give nothing"
+  ],
+  [
+   "Cars apart on the wide passes in the browser (PR #201, other session)",
+   "proven in Chrome",
+   "default on in the browser as natively; bit for bit",
+   "8-car derby while the cars are apart: median 8.0–8.7 → 6.10–6.48 ms, worst 6.87 (every step under 8 ms); 8-car lab unchanged (12.94 vs 12.98 with it off). It was off since an old commit waiting for a check, never for compile time"
+  ],
+  [
+   "Grouped cars on the wide passes: by car count on Metal",
+   "parked",
+   "wins only at two cars; needs two new inlining budget lines",
+   "Metal, two runs: 2 cars in contact −5.2 to −5.9 %, 2 cars near −0.2 to −0.9 %, 4 cars +0.5 to +1.1 %, 8-car lab +0.4 %, 8-car pile +4.7 to +5.0 %"
+  ],
+  [
    "Grouped cars on the wide passes (branch claude/members-wide, no PR)",
    "parked",
    "bit for bit; Chrome mean −3 %, peak not improved; Metal slower",
