@@ -2585,6 +2585,32 @@ the references) and lacks most of the steel around both axles: the second fifth'
 fourth fifth (rear floor, rear rails, rear wheel houses, the quarter's inner and the
 C-pillar's foot: 77 kg against 197 to 251). Those are the parts to write first.
 
+**Correction (2026-12-03, `tools/vehicle-kit/part_table.py`, `steel_table.py`): the table
+above is not the body's.** It counted every steel shell by its centre, and around both
+axles most of the references' steel sheet is running gear a generated car carries as
+blocks: wheels and brakes 65 to 93 kg, suspension 33 to 49, seat frames 23 to 62,
+powertrain covers 20 to 39, steering, exhaust, tank (226 to 316 kg in all against the
+sedan's 28). With every sheet classified to a catalog part (98.8 to 99.5 % of each
+reference's sheet) and the body counted alone:
+
+| body steel, kg | sedan | four references |
+|---|---|---|
+| front structure / cabin / rear structure | 85 / 183 / 64 | 74-111 / 124-189 / 65-94 |
+| body in all | 332 | 274-391 |
+| closures | 120 | 87-142 |
+
+The body's steel is inside the references' range in total; it is in the wrong places.
+Under: the tenth of the wheelbase behind the front axle (17 kg against 28 to 36: towers,
+wheel houses, the rails' roots), the rear axle's tenth and the two behind it (14, 8 and 7
+against 19-30, 12-21 and 9-21: rear wheel houses 3 kg against 12 to 24, rear rails 10
+against 15 to 24, no rear cross member), the roof's fifth of the height (30 against 32 to
+53: roof panel 7 against 11 to 17, roof rails 4 against 7 to 9), the one-piece body side
+(11 against 28 to 34). Over: the lowest fifth (112 against 68 to 95: floor pan 22 against
+7 to 14, sills 39 against 12 to 29, floor members 23 against 9 to 17), A-pillars (17
+against 5 to 9), B-pillars (23 against 12 to 18, at 1,000 MPa against 319 to 633). The
+construction cuts of the reduced cars (above) include the references' running gear the
+same way and are to be redone on body steel. `docs/vehicle-part-table.md` has every part.
+
 Still outside or open: the hood's surface (-17 %, 2 points past), its middle's rise (15 mm
 past, inside as a share of its length), its dome across the car (79 mm against 124 to 146);
 the roof gauge at offset 80, which says the cabin floor between the seats gives less than
