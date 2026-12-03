@@ -1132,3 +1132,13 @@ part, `roofcmp.py` the roof's beams):
   the fender and front skin, and the A-pillar and door seams gape; those are the outer panels
   bound as sheets, many with vertices out of the skin's reach (fender 85 of 311, front door
   inner 34, rear door outer 34; V10 notes), which is next.
+- Not the binding: the painted panels drawn as volumes instead of sheets (a copy with
+  `looks.json` paint made trim, `out/kit/pv/`) look the same in the 56 wall and the pole. The
+  first frame, before the impact, shows why: the twin's drawn front (grille, headlamps, bumper
+  cover) and the door frames' tops are already jagged at rest. The drawing is the fitted
+  panels themselves (a grid each, with the cells left out where a panel is narrower than a
+  cell), so its edges are the fit's grid, where the measured car draws its own outer surface.
+  The crash pictures' tearing is mostly this; the twin breaks no beams in the wall (`broken_frac`
+  0 against 0.013). Next for the look: the drawn surface made apart from the physics pieces
+  (the outer panels at the drawing's own resolution, trimmed to their outlines, bound to the
+  same nodes), so the twin looks like its reference at rest before it is judged in a crash.
