@@ -285,6 +285,8 @@ def main():
     # closures: what their parts weigh beyond the fitted sheet rides on them
     if os.environ.get("FRAME_MASS_FIT") == "1":
         mass_fit(parts, frame_made, sec, warn)
+    if os.environ.get("FRAME_SKIN_MASS_FIT") == "1":  # (off by default) the drawn skin's parts, as mass_fit
+        mass_fit(parts, {k for k in parts if k not in frame_made and parts[k].get("gauge_m") and parts[k].get("catalog")}, sec, warn)
     closure_nodes = set()
     for key, ps in cmap["closures"].items():
         ids = [i for i in range(len(N)) if part_of.get(i) in ps]

@@ -1402,3 +1402,15 @@ part, `roofcmp.py` the roof's beams):
   so the two pull against each other through them; not adopted. Next: the pitch (where the
   front's force line sits against the centre of mass) and what keeps the door beam's line from
   bowing in the pole, both measured before a change.
+- The front against the converted cars (not only the node-beam reference): their 56 wall holds a
+  median 290-590 kN over 10-50 ms (crush 497-643 mm); the twin with its front at the middle
+  gauge 251 kN (664 mm), below the lightest. Its pitch is low because the soft front lets the
+  rigid engine block, at the centre of mass's height, reach the wall. Front parts (rails, upper
+  rails, bumper beam, radiator support, towers, wheel houses, torque boxes, cowl) at the most
+  gauge with the cabin's: 41 of 54 inside the five references' range (was 39), parked 2.0 mm;
+  the frontal door openings inside. Measured and not adopted: `FRAME_SKIN_MASS_FIT=1` (the drawn
+  skin's parts toward the references' middle mass; the hood and fenders stop at the least gauge
+  because their drawn meshes carry inner surfaces too): 37 of 54, the pitch unchanged.
+  Outside still: the pole's door opening (108 mm at 32 km/h against 21-55; 492 at 80 against
+  42-338), pitch just under in the 64 offset (1.6 against 2.5-10.2), roof drop small in the
+  frontals, and the wheel in the offset block (solver).
