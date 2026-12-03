@@ -294,18 +294,82 @@ All shader checks off: -0.3 (above, item 5).
 
 **Remaining leads, ranked by wall bound.**
 
-1. Archive touch scans, 0.13 to 0.35 ms (first look): `archive_touch_spread` and
-   `archive_touch` each run a thread per collider (110k) to find the few whose body is
-   listed. A thread per listed sleeper over its own colliders runs the same
-   `touchQueryCollider` calls, but only while a body's colliders are contiguous: a threshold
-   split re-parents colliders (the kernels' own comment), so it needs the per-collider pass
-   kept for scenes with GPU re-framing. Not built: the scan-only share of the bound is
-   unmeasured (skipping both passes, -0.09 to -0.31, also skips the queries).
-2. Fixed per-body/per-collider passes, about 0.35 ms (doing five twice costs +0.12):
-   `contact_hash_clear`'s 32,768 workgroups and `list_moving_colliders` are the largest.
-3. Primal colour latency, 1.0 to 1.9 ms: 40 dispatches at 25 us of launch each; fewer
-   dispatches needs the solve's structure to change (colour merging is an owner decision; the
-   single-workgroup tail measured 0 here).
+These three were then bounded and tried (next heading).
+
+### Few awake bodies: the primal, the fixed passes and the touch scans
+
+Run `r8` (one process, steps 398 to 440, 11 interleaved rounds, wall ms against the
+unchanged step; a skip changes results, so it is a bound only). At step 398 no brick was
+awake in this run.
+
+| step | awake | contacts | primal skipped | primal twice | dual skipped | `contact_hash_clear` twice | `pose_pack` twice | `update_refs` twice | touch scans skipped |
+|---|---|---|---|---|---|---|---|---|---|
+| 404 | 28 | 632 | -0.73 | +0.70 | -0.04 | +0.07 | +0.03 | +0.01 | -0.18 |
+| 410 | 467 | 8,656 | -1.14 | +1.15 | -0.08 | +0.05 | +0.04 | 0.00 | -0.34 |
+| 413 | 853 | 14,278 | -1.30 | +1.21 | -0.06 | +0.17 | +0.09 | 0.00 | -0.38 |
+| 416 | 1,139 | 16,573 | -1.18 | +1.16 | -0.01 | +0.08 | +0.03 | +0.05 | -0.29 |
+| 440 | 2,340 | 24,199 | -1.18 | +1.12 | -0.01 | +0.06 | -0.01 | 0.00 | -0.26 |
+
+(`build_awake_list_bits` twice: 0.00 to +0.02. The repeat of the unchanged step moved
+-0.03 to +0.09.)
+
+**The primal colour solve (lead 1): not built.** It is 0.73 ms with 28 awake bodies and
+1.1 to 1.3 ms from 467 to 2,340: about 30 us per non-empty colour dispatch whatever its
+size, from 5 to 250 bodies a colour. The kernel replay's isolated times say why. A colour
+dispatch of one workgroup (8 bodies at 8 lanes) takes 41 to 45 us isolated, a one-thread
+args kernel 3 to 7 us, and an empty colour dispatch nothing measurable (the tail that
+removes 16 of them saved 0.00). So most of each colour's 30 us is the critical path of one
+batch of 8 bodies inside the kernel. Each lane accumulates its share of a body's rows, then
+three halving steps with barriers run before the body's update. That is not launch cost.
+
+Solving the same rows in fewer launches, bit for bit, needs the same lanes per body
+(`primalLanesForDegree` of the colour's count: 8 below 4,096 bodies) and the same colour
+order, with a barrier between colours.
+- **One workgroup:** it takes the colour's bodies 8 at a time, so a colour of 114 bodies
+  (the impact) costs 15 batches in sequence where the dispatch runs them side by side. That
+  is why `solve_loop` stops at 128 contacts (its own measurement: it loses from 192). 256
+  threads (WebGPU's limit) make 32 bodies a batch, still 4 batches a colour.
+- **Several workgroups:** they would need a barrier across workgroups between colours,
+  which WebGPU does not have (no forward-progress guarantee for a spin barrier).
+- **A workgroup per island:** this only helps when the colours split into many small
+  islands. The woken wall is one connected pile, so it is one island.
+
+The one lossless form left is the solve loop's: a contiguous suffix of colours with at
+most one batch each (their counts are GPU-known) could join the tail's single workgroup,
+their dispatches emptied. At the impact only the last colour is that small (r2's colour
+workgroups at step 398: 8, 8, 6, 5, 2, 1). That is about 4 dispatches a step, of the order
+of 0.05 to 0.1 ms; not built.
+
+**`contact_hash_clear` (lead 2): built, measured, dropped.** The record table is 524,288
+slots (4 x every body, the floor the stale pipelined manifold count needs), cleared over
+2M words. Lookups (`findWarmRecord`, a later pass) stop at an empty first word and read a
+record's other words only after this step's insert claimed it. So clearing first words
+alone (a thread a slot, a quarter of the threads) answers the same. Bodies digest equal
+in every state. Run `r9`: -0.05 to +0.05 against its own repeats' ±0.06, so it does not
+clear 0.05 and was not kept. `pose_pack`, `update_refs` and `build_awake_list_bits` bound
+under 0.05 each in median. A proportional `pose_pack` (only bodies that can change) would
+also need every host write's bodies; not tried.
+
+**The touch query over listed sleepers (lead 3): built, measured, dropped.** A thread a
+listed sleeper over its colliders, guarded off under GPU fracture (re-parented colliders).
+The spread only lists partners, which `archiveList` dedups, and the touch visits each
+listed sleeper once, so the calls are the same; bodies digest equal in every state (`r10`).
+It is slower: +0.04 (147 awake), +0.21 (160), +0.31 to +0.49 (597 to 2,539), with repeats
+within 0.08. Each thread first binary-searches its body's colliders (about 17 dependent
+loads over 110k colliders) and works in the list's atomic order, where the per-collider
+pass tested a flag in collider order and ran the query on the few that pass. The skip bound
+(-0.18 to -0.38) is the queries' own work, not the scan. A per-body first-collider table
+would remove the search; not tried.
+
+**Remaining, ranked.**
+1. Primal colour latency (1.1 to 1.3 ms at the impact): the batch's critical path inside
+   the kernel (accumulate, three reduction barriers, update) is the lever, not the launch.
+   It needs a profiler view of `solve_primal_color` (Xcode capture of MetalSim's equivalent;
+   `kernel-long-lived-values-spill` suspects the six-by-six matrix). The suffix-colour
+   fusion above is a small lossless extra.
+2. The per-collider touch scans with a first-collider table (host-maintained while
+   colliders stay sorted), only if it beats the flag scan.
+3. The fixed passes (each under 0.05).
 
 ## Not measured, and why
 
