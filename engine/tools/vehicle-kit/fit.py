@@ -59,9 +59,14 @@ FORM = {"sill": "member", "front_rail": "member", "rear_rail": "member", "roof_r
         "b_pillar": "member", "crash_box": "member", "door_front_beam": "member", "door_rear_beam": "member",
         # load-path members: a better-fitting panel form would lose the member's closed cell
         # and with it the strength the reduction reads from the section
-        "rail_root_torque_box": "member", "hinge_pillar": "member", "c_pillar": "member", "heel_kick": "member",
+        "rail_root_torque_box": "member", "hinge_pillar": "member", "cross_car_beam": "member", "c_pillar": "member", "heel_kick": "member",
         "floor_pan": "panel", "rear_floor": "panel", "firewall": "panel", "roof_panel": "panel"}
-BY_AXIS = {"floor_cross_member", "radiator_support", "subframe_front"}  # members along and across the car in one part
+BY_AXIS = {"floor_cross_member", "radiator_support", "subframe_front", "cross_car_beam"}  # members along and across the car in one part
+# parts whose sheets are pieces by the car axis each runs along most, each piece a member along
+# that axis: a hinge pillar is upright walls from the sill to the A-pillar and a foot along the
+# sill; swept as one member along their spread (fore and aft) it lost the upright wall the door
+# hangs on, and with it the body's bending strength there
+BY_LONGEST = {"hinge_pillar"}
 # parts bolted on below the body that carry the running gear: fitted as blocks by `fit_lumps.py`
 # (a subframe welded in as body steel takes the body's nodes and its strength joins the floor's)
 AS_BLOCK = {"subframe_front"}
@@ -279,13 +284,14 @@ def thin(n, cost, least, tol=None, ends=True):
     return kept
 
 
-def fit_member(P):
-    """the member form of a piece (None when it has no section to fit)"""
-    d = P.axes[0]
+def fit_member(P, axis=None):
+    """the member form of a piece (None when it has no section to fit), along `axis` when given"""
+    d = axis or P.axes[0]
     if max(d, key=abs) < 0:
         d = (-d[0], -d[1], -d[2])
     P.along(d)
-    R = 0.75 * math.hypot(P.ext[1], P.ext[2]) + 0.03
+    cross_ = sorted(range(3), key=lambda i: abs(dot(P.axes[i], d)))[:2]  # the spread square to the axis
+    R = 0.75 * math.hypot(*(P.ext[i] for i in cross_)) + 0.03
     m = min(0.01, 0.03 * (P.t1 - P.t0))
     cs = [add(P.c0, d, P.t0 + m + (P.t1 - P.t0 - 2 * m) * i / (STATIONS - 1)) for i in range(STATIONS)]
     Ts = [d] * STATIONS
@@ -480,9 +486,9 @@ def residual(f, P):
     return dict(fit_to_ref=[round(G.pct(fr, 0.5), 1), round(G.pct(fr, 0.95), 1)], ref_to_fit=[round(G.pct(rf, 0.5), 1), round(G.pct(rf, 0.95), 1)])
 
 
-def long_axis(p):
+def long_axis(p, ratio=2.2):
     d = sorted(((p["box_hi_m"][k] - p["box_lo_m"][k], "xyz"[k]) for k in range(3)), reverse=True)
-    return d[0][1] if d[0][0] >= 2.2 * d[1][0] else "p"
+    return d[0][1] if d[0][0] >= ratio * d[1][0] else "p"
 
 
 def pieces(cat, sheets):
@@ -498,7 +504,7 @@ def pieces(cat, sheets):
     for i, p in enumerate(sheets):
         for j in range(i):
             q = sheets[j]
-            if cat in BY_AXIS and long_axis(p) != long_axis(q):
+            if cat in BY_AXIS and long_axis(p) != long_axis(q) or cat in BY_LONGEST and long_axis(p, 1) != long_axis(q, 1):
                 continue
             if all(p["box_lo_m"][k] - 0.015 <= q["box_hi_m"][k] and q["box_lo_m"][k] - 0.015 <= p["box_hi_m"][k] for k in range(3)):
                 par[find(i)] = find(j)
@@ -532,7 +538,8 @@ def fit_piece(job):
     centre = (0.0, car.L["y0"] + 0.45 * car.L["H"], car.L["zf"] - 0.5 * car.L["wb"])
     best = None
     for form in (first, "panel" if first == "member" else "member", "panels"):
-        body = fit_member(P) if form == "member" else fit_panel(P, cat in SKIN, centre) if form == "panel" else fit_panels(P, cat in SKIN, centre)
+        axis = tuple(float(k == "xyz".index(long_axis(sheets[0], 1))) for k in range(3)) if cat in BY_LONGEST else None
+        body = fit_member(P, axis) if form == "member" else fit_panel(P, cat in SKIN, centre) if form == "panel" else fit_panels(P, cat in SKIN, centre)
         if body is None:
             continue
         f = dict(out, form=form, **{form: body})

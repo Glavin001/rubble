@@ -13,7 +13,7 @@ CATALOG = [
     ("Front structure", ["bumper_beam_front", "crash_box", "front_rail", "rail_root_torque_box", "upper_rail",
                          "radiator_support", "front_wheel_house", "strut_tower", "cowl", "firewall", "subframe_front"]),
     ("Cabin", ["sill", "floor_pan", "tunnel", "floor_cross_member", "heel_kick", "hinge_pillar", "a_pillar", "b_pillar",
-               "roof_rail", "header_front", "header_rear", "roof_bow", "roof_panel", "body_side_outer"]),
+               "roof_rail", "header_front", "header_rear", "roof_bow", "roof_panel", "body_side_outer", "cross_car_beam"]),
     ("Rear structure", ["c_pillar", "quarter_inner", "rear_wheel_house", "rear_floor", "rear_rail", "rear_cross_member",
                         "rear_bulkhead", "parcel_shelf", "rear_panel", "bumper_beam_rear"]),
     ("Closures", ["door_front_outer", "door_front_inner", "door_front_beam", "door_rear_outer", "door_rear_inner",
@@ -40,7 +40,7 @@ LONG = {"bumper_beam_front": "x", "bumper_beam_rear": "x", "crash_box": "z", "fr
         "rail_root_torque_box": "z", "radiator_support": "x", "cowl": "x", "sill": "z", "floor_cross_member": "xz",
         "heel_kick": "x", "tunnel": "z", "hinge_pillar": "y", "a_pillar": "y", "b_pillar": "y", "c_pillar": "y",
         "roof_rail": "z", "header_front": "x", "header_rear": "x", "roof_bow": "x", "rear_rail": "z",
-        "rear_cross_member": "x", "door_front_beam": "z", "door_rear_beam": "z"}
+        "rear_cross_member": "x", "door_front_beam": "z", "door_rear_beam": "z", "cross_car_beam": "x"}
 # our car's closures are one sheet each: compared by their sums, not by member
 ONE_SHEET = ("door_front_outer", "door_front_inner", "door_rear_outer", "door_rear_inner", "hood_outer", "hood_inner",
              "trunk_outer", "trunk_inner")
@@ -201,6 +201,10 @@ def classify(f, ours=False):
         return "other_steering"
     if (re.search(r"sub[fr][a-z]{0,3}m|cradle|suspe[ns]+ionframe", n) and not RAIL.search(n)) or raw.startswith("subframe"):
         return "subframe_front" if front else "other_subframe_rear"
+    # the cross-car beam behind the dash (its tubes, the brackets at its ends on the pillars, its
+    # legs to the tunnel): steel that ties the A-pillars across the car, body not trim
+    if W("ipbeam", "crosscar", "cockpitbeam", "dashtunnelleg"):
+        return "cross_car_beam"
     if W("ipbeam", "dash", "airbag", "console", "pedal", "emergency", "glovebox"):
         return "other_interior"
     if W("door", "dor", "window") and not W("radiator"):

@@ -385,6 +385,43 @@ Open, in order:
    paint is grey on purpose (`fe_summary_asm::write_visual`): not a bug.
 5. Shape: the remaining 21 parts (multi-sheet pillars as one outline; rear door inner).
 
+### Doors, riding mass, walls and the body's bending (2026-12-03, morning)
+
+What the door openings and the roof drop turned out to be (each fix committed with its
+floors; local tools in `out/kit/fit/`: `hinge.py` plastic bending capacity of the reduced
+body at every station, `plane.py` and `section.py` the summary's steel cut at a station by
+part, `roofcmp.py` the roof's beams):
+- Door windows were bonded to the pillars and roof rail they touch, strapping each door to
+  the ring across its shut line. The measured car holds them on the door's window rails: a
+  door's window is the door's now (`fitted::role`, `closure_of`).
+- Riding mass went to body pieces only, so a door's trim hung on the pillars and sill round
+  it (45 kg on the door ring). It now goes to the one metal piece nearest its mass centre,
+  closures included, all four corners to that piece. Wall-crash door opening 122-138 mm to
+  50-63 (measured 42-56).
+- The roof drop is not the roof: after the wall crash the twin's whole body is bent like a
+  banana (outlines, `crash_outlines` + `side.py`), and the gauge's top node sits on the
+  panel ahead of the bow. The body's plastic bending capacity through the cabin was 65 to
+  80 % of the measured car's with the same axial strength: its steel sits too near the
+  neutral axis. Two causes found in the cuts:
+  - one gauge per fitted part moved steel from where members are thick to where they are
+    thin: members are now runs of the fit's measured wall (`kit::wall_runs`). Wall-crash
+    wheelbase loss now inside the measured range; failing rows 30 to 27.
+  - the hinge pillar (a foot along the sill and two upright walls) was swept fore and aft
+    along its sheets' spread and lost its upright wall: `fit.py` `BY_LONGEST` pieces its
+    sheets by the axis each runs along most. The section at the A-pillar foot now matches.
+- The measured car's cross-car beam (the tubes behind the dash, bolted between the A- and
+  hinge pillars, legs to the tunnel, the steering column hung on it: 15 kg of steel) was
+  filed as interior and rode as mass. It is the catalog part `cross_car_beam` now, fitted
+  like the rest; the steering column becomes a block on it. (Welded as body for now; it is
+  bolted in the measured car.)
+- Joint hard points (`member_joints`) cost 32 of the body's 132 structure nodes and leave a
+  roof rail 2 member nodes against the measured car's 10; without them the cabin's bending
+  capacity matches but the doors open twice as far (floors `twin_nj`): kept, open.
+- The reduction turns the roof side's steel at the B-pillar into 40 % of its section's
+  yield on the twin, 65 % on the measured car: the cell it finds round a beam takes only the
+  walls connected to the nearest one, and the twin's rail tube and body side outer do not
+  meet as the measured car's flanges do. Open.
+
 ## TODO, in order
 
 1. Decide with the owner where fitted values live (see the open question).
