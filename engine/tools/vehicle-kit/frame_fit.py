@@ -305,6 +305,18 @@ def main():
                 sd = q.get("side") or key.rsplit("_", 1)[-1]
                 ids = [i for i in rest_ids if sd == "c" or (P[i][0] > 0.05 if sd == "l" else P[i][0] < -0.05)]
                 q["points"] = [[round(v, 4) for v in P[i]] for i in ids]
+    # FRAME_GAUGE_POINTS=CRASH_JSON (unset by default): one hard point at each gauge end, on the
+    # first part whose rungs hold that node (a member before a panel), so the gauge has a node there
+    if os.environ.get("FRAME_GAUGE_POINTS"):
+        own = [(f"{c}_{s}", n) for sec in ("members", "panels") for c, v in cmap.get(sec, {}).items() for s, f in (("r", lambda x: x), ("l", mirror)) for n in [f(x) for x in json.dumps(v).split('"')]]
+        own += [(f"{c.partition('#')[0]}_{c.partition('#')[2]}_c" if "#" in c else f"{c}_c", n) for c, v in cmap["across"].items() for n in json.dumps(v).split('"')]
+        for g in json.load(open(os.environ["FRAME_GAUGE_POINTS"]))["gauges"]:
+            for e in (g["a"], g["b"]):
+                key = next((k for k, n in own if n == e and k in parts), None) or next((k for k, q in parts.items() if part_of.get(ix[e], "").endswith("hardtop") and q.get("catalog") == "roof_panel"), None)
+                if key:
+                    parts[key].setdefault("points", []).append([round(v, 4) for v in P[ix[e]]])
+                    parts[key]["points_reach"] = 0.2
+                    warn.append(f"gauge end {e} -> {key}")
     fitted = sum(p["mass_kg"] for k, p in parts.items() if not any(k == c for c in cmap["closures"]))
     total = sum(M[i] for i in rest_ids)
     scale = max(0.0, (total - fitted) / total)

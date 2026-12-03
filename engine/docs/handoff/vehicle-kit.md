@@ -1434,3 +1434,20 @@ part, `roofcmp.py` the roof's beams):
   (one hard point each, on the member nearest it, not the panel's whole node set), then the
   roof's own drop (the cabin at the most gauge holds the roof up: 12 mm in the 64 offset
   against 14-176).
+- The pole's door change is elastic (2026-12-05). `crash_ref` with `CRASH_GAUGE_TRACE=NAME` (off by
+  default) prints one gauge's change at every sample: the door opening shrinks in one pulse from
+  first contact, 108 mm at 50 ms, and is back to 0 by 90 ms (residual -0.3 mm). The references'
+  doors keep a set (-26 to +12 mm), and their sides keep 120-382 mm of the crush against the
+  twin's 110. The gauge's rear end is a body node on the B-pillar near the latch whose beams
+  yield at 5-21 kN against 37-146 kN at the hinge end. `frame_fit.py FRAME_GAUGE_POINTS=CRASH_JSON`
+  (unset by default) declares one hard point at each gauge end on the member holding it: the
+  cabin width and roof ends land 31 and 42 mm from the reference's points (163 and 112 before), the
+  score stays 41 of 54 and the door's peak 116 mm, so the gauge's ends do not explain it. Not adopted.
+- The door's intrusion beam at the middle of the references' gauge range (q 0.5, 1.82 mm) instead
+  of the most: the pole's residual side crush 110 -> 262 mm (inside), 43 of 54 inside the five
+  cars' range (was 41), no energy created, parked 2.5 mm; the 80 offset's pitch drops just out
+  (1.8 against 2.3). The door's peak stays 115 mm (q 0: 118), so the beam is not the tie that
+  pulls the B-pillar forward. Pictures of the pole beside the reference: the same fold, a little
+  more of the side gives behind the door. Adopted as the best build (local `best_q.json`).
+  Next: the B-pillar's latch-end beams (5-21 kN) against the references' B-pillar section, and why
+  the ring springs back.

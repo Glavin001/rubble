@@ -506,9 +506,14 @@ impl BodyRec {
                 }
             }
         }
-        for (_, a, b, tr) in &mut self.gauges {
+        // (CRASH_GAUGE_TRACE=NAME, off by default: that gauge's change at every sample, to stderr)
+        let trace = std::env::var("CRASH_GAUGE_TRACE").ok();
+        for (n, a, b, tr) in &mut self.gauges {
             if let (Some(pa), Some(pb)) = (pos.get(*a), pos.get(*b)) {
                 tr.push(f64::from(pa.distance(*pb)));
+                if trace.as_deref() == Some(n.as_str()) {
+                    eprintln!("gauge {n} t {:.1} ms change {:.1} mm", t * 1e3, (tr.last - tr.rest) * 1e3);
+                }
             }
         }
         // Extents in the body's fitted frame, over its attached nodes.
