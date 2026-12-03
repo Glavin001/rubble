@@ -1,6 +1,6 @@
 """A picture of a node-beam car as the solver runs it: its nodes, beams and collision triangles.
 
-    blender -b -P tools/fe-import/node_beam_breakdown.py -- CAR.json OUT.png [--mode parts|strength] [--title TEXT] [--views front,rear,side,top] [--size 1500x1000] [--samples 48]
+    blender -b -P tools/fe-import/node_beam_breakdown.py -- CAR.json OUT.png [--mode parts|surface|section|strength] [--apart 1] [--title TEXT] [--views front,rear,side,top] [--size 1500x1000] [--samples 48]
 
 CAR.json is `jbeam_dump`'s (any JBeam folder: a generated car's, a converted FE model's, a
 BeamNG car's), so every car is drawn from what the loader made of it, on one scale.
@@ -8,6 +8,16 @@ BeamNG car's), so every car is drawn from what the loader made of it, on one sca
   parts     every node group pulled apart (doors out, hood and lid up, covers off the ends,
             drivetrain and running gear down), in the colour of its kind; collision triangles
             as sheet, beams as rods, nodes as balls
+  surface   the collision skin alone, painted smoothly by its strength: at each skin node the
+            yield forces of its part's beams there spread over the skin it owns, Σ(F·L/2) / (2·A),
+            a force per metre of width (kN/m), which is what a sheet's yield stress times its
+            gauge is (300 MPa at 1 mm = 300 kN/m). One log scale for every car; --apart 1 pulls
+            the parts apart; each part's mean (by area) is printed
+  section   the collision skin painted by what the car's cross-section there yields at when
+            pushed along the car: at each of 40 stations nose to tail, Σ yield·|cos| of the
+            beams of the body, its panels and its bumper beams that cross that plane (kN; no
+            drivetrain, wheels, trim or cabin lumps). A crush zone reads weak, a cabin strong.
+            The profile is printed
   strength  the car together, each beam in the colour of the force it yields at (its deform
             threshold; one log scale for every car), no triangles
 
@@ -45,6 +55,30 @@ VIEWS = {
     "top": ((0.0, -0.03, 1.0), 2.3, "from above (nose down the page)"),
     "under": ((0.45, -0.55, -0.60), 1.75, "from under the front"),
 }
+
+RAMP = [(3.0, (0.35, 0.10, 0.55)), (10.0, (0.10, 0.35, 0.90)), (30.0, (0.10, 0.70, 0.75)), (100.0, (0.25, 0.75, 0.25)), (300.0, (0.95, 0.80, 0.05)), (1000.0, (0.95, 0.40, 0.05)), (3000.0, (0.80, 0.04, 0.04))]
+
+def ramp(v):
+    """A strength's colour (kN/m; log between RAMP's stops)."""
+    x = np.log10(min(max(v, RAMP[0][0]), RAMP[-1][0]))
+    for (a, ca), (b, cb) in zip(RAMP, RAMP[1:]):
+        if x <= np.log10(b):
+            f = (x - np.log10(a)) / (np.log10(b) - np.log10(a))
+            return tuple(ca[i] + f * (cb[i] - ca[i]) for i in range(3))
+    return RAMP[-1][1]
+
+def skin_strength(car, P, gname):
+    """Per skin node: (kN/m, the skin area it owns)."""
+    A, W = np.zeros(len(P)), np.zeros(len(P))
+    for t in car["triangles"]:
+        a, b, c = (P[i] for i in t["nodes"])
+        A[list(t["nodes"])] += 0.5 * np.linalg.norm(np.cross(b - a, c - a)) / 3.0
+    for b in car["beams"]:
+        d = b.get("deform")
+        if str(b["kind"]).lower() != "normal" or d is None or float(d) > 1e12 or gname[b["a"]] != gname[b["b"]]:
+            continue
+        W[[b["a"], b["b"]]] += float(d) * np.linalg.norm(P[b["a"]] - P[b["b"]]) / 2.0
+    return np.where(A > 1e-4, W / np.maximum(2.0 * A, 1e-9) / 1e3, 0.0), A
 
 def opt(k, d):
     a = sys.argv[sys.argv.index("--") + 1:]
@@ -159,7 +193,8 @@ def main():
     names = sorted(set(gname))
     cent = {g: P[[i for i, x in enumerate(gname) if x == g]].mean(0) for g in names}
     kinds = {g: kind_of(g) for g in names}
-    off = {g: np.array(pull(g, kinds[g], cent[g]) if mode == "parts" else (0.0, 0.0, 0.0)) for g in names}
+    apart = mode == "parts" or opt("--apart", "0") == "1"
+    off = {g: np.array(pull(g, kinds[g], cent[g]) if apart else (0.0, 0.0, 0.0)) for g in names}
     Q = to_bl(P + np.array([off[g] for g in gname]))
     bpy.ops.wm.read_factory_settings(use_empty=True)
     sc = bpy.context.scene
@@ -185,7 +220,51 @@ def main():
             t = [t["nodes"] for t in car["triangles"] if kinds[gname[t["nodes"][0]]] == k and all((off[gname[i]] == off[gname[t["nodes"][0]]]).all() for i in t["nodes"])]
             if t:
                 sheet(f"skin{k}", Q, t, mat(kn, tuple(0.5 + 0.5 * c for c in col), 0.999), sc, 0.003)
-    else:
+    elif mode == "section":
+        zs = np.linspace(P[:, 2].max(), P[:, 2].min(), 42)[1:-1]
+        prof = np.zeros(len(zs))
+        for b in car["beams"]:
+            dfm = b.get("deform")
+            if str(b["kind"]).lower() != "normal" or dfm is None or float(dfm) > 1e12 or kinds[gname[b["a"]]] > 2 or kinds[gname[b["b"]]] > 2:
+                continue
+            p, q = P[b["a"]], P[b["b"]]
+            cross = (p[2] - zs) * (q[2] - zs) < 0
+            prof[cross] += float(dfm) * abs(p[2] - q[2]) / max(np.linalg.norm(p - q), 1e-9) / 1e3
+        S = np.interp(-P[:, 2], -zs, prof)
+        A = np.ones(len(P))
+    if mode in ("surface", "section"):
+        if mode == "surface":
+            S, A = skin_strength(car, P, gname)
+        # (the section's colours run 150 kN to 4,700 kN over the same ramp)
+        tone = (lambda v: 3.0 * (v / 150.0) ** 2) if mode == "section" else (lambda v: v)
+        tri = np.array([t["nodes"] for t in car["triangles"] if all((off[gname[i]] == off[gname[t["nodes"][0]]]).all() for i in t["nodes"])], dtype=np.int32)
+        m = bpy.data.materials.new("strength")
+        m.use_nodes = True
+        at = m.node_tree.nodes.new("ShaderNodeVertexColor")
+        at.layer_name = "strength"
+        bs = m.node_tree.nodes["Principled BSDF"]
+        m.node_tree.links.new(at.outputs["Color"], bs.inputs["Base Color"])
+        bs.inputs["Roughness"].default_value = 0.6
+        sheet("skin", Q, tri, m, sc)
+        me = bpy.data.meshes["skin"]
+        ca = me.color_attributes.new("strength", "FLOAT_COLOR", "POINT")
+        ca.data.foreach_set("color", np.array([(*ramp(tone(v)), 1.0) if v > 0 else (0.4, 0.4, 0.42, 1.0) for v in S], dtype=np.float32).ravel())
+        for pl in me.polygons:
+            pl.use_smooth = True
+        surf_rows = []
+        for g in names:
+            ids = [i for i, x in enumerate(gname) if x == g and A[i] > 1e-4 and S[i] > 0]
+            if ids:
+                surf_rows.append((g or "(no group)", float((S[ids] * A[ids]).sum() / A[ids].sum()), float(A[ids].sum())))
+        tot = [i for i in range(len(P)) if A[i] > 1e-4 and S[i] > 0]
+        srt = np.sort(S[tot])
+        if mode == "section":
+            n = len(prof) // 8
+            surf_rows = []
+            surf_note = "the section yields at (kN), by eighth of the length, nose to tail: " + " ".join(f"{prof[i * n:(i + 1) * n].mean():.0f}" for i in range(8))
+        else:
+            surf_note = f"skin strength, kN/m: median {srt[len(srt) // 2]:.0f}, weakest tenth {srt[len(srt) // 10]:.0f}, strongest tenth {srt[9 * len(srt) // 10]:.0f}"
+    if mode == "strength":
         balls("nodes", Q, 0.010, mat("nodes", (0.2, 0.2, 0.22), 0.999), sc)
         for lo, fn, col in FORCES:
             hi = min([f[0] for f in FORCES if f[0] > lo], default=float("inf"))
@@ -195,7 +274,7 @@ def main():
         sel = [(b["a"], b["b"]) for b in pulls if b.get("deform") is None or float(b["deform"]) >= 1e12]
         if sel:
             rods("never", Q, sel, 0.006, mat(*NEVER), sc)
-    if mode != "parts":
+    if mode == "strength":
         rods("stops", Q, [(b["a"], b["b"]) for b in stops], 0.0025, mat(*STOP), sc)
     lo, hi = Q.min(0), Q.max(0)
     mid, span = 0.5 * (lo + hi), float(np.linalg.norm(hi - lo))
@@ -226,9 +305,15 @@ def main():
     cols = {**{k[0]: k[1] for k in KINDS}, **{f[1]: f[2] for f in FORCES}, NEVER[0]: NEVER[1], STOP[0]: STOP[1]}
     order = [k[0] for k in KINDS] + [f[1] for f in FORCES] + [NEVER[0], STOP[0]]
     keys = [k for k in order if k in used]
+    if mode == "section":
+        keys = [f"{int(round(150.0 * (v / 3.0) ** 0.5, -1))} kN" for v, _ in RAMP]
+        cols.update({k: RAMP[i][1] for i, k in enumerate(keys)})
+    if mode == "surface":
+        keys = [f"{int(v)} kN/m" + (f" (as {int(v)} MPa sheet at 1 mm)" if i == 4 else "") for i, (v, _) in enumerate(RAMP)]
+        cols.update({k: RAMP[i][1] for i, k in enumerate(keys)})
     esc = lambda t: t.replace(chr(92), "").replace("'", "").replace(":", chr(92) + ":").replace(",", chr(92) + ",").replace("%", " percent")
     mass = sum(n["mass"] for n in car["nodes"])
-    what = "the node-beam model, parts pulled apart, by kind" if mode == "parts" else "the node-beam model, each beam by the force it yields at"
+    what = {"parts": "the node-beam model, parts pulled apart, by kind", "surface": "the collision skin by its strength (beam yield force per metre of width)" + (", parts pulled apart" if apart else ""), "section": "the skin by the force its cross-section yields at, pushed along the car"}.get(mode, "the node-beam model, each beam by the force it yields at")
     counts = f"{len(car['nodes'])} nodes, {len(pulls)} beams and {len(stops)} stops, {len(car['triangles'])} collision triangles, {len(names)} node groups, {mass:.0f} kg"
     views, made = opt("--views", "front,rear,side,top").split(","), []
     for vw in views:
@@ -249,7 +334,7 @@ def main():
             if font:
                 f.append(f"drawtext=fontfile={font}:text='{esc(k)}':x={x0 + int(fs * 3.2)}:y={y}:fontsize={fs}:fontcolor=0x222222")
         y = int(fs * 1.4)
-        for text, size in [(opt("--title", car.get("name", "car")), int(fs * 1.7)), (f"{what}; {name}", int(fs * 1.15)), (counts, fs)]:
+        for text, size in [(opt("--title", car.get("name", "car")), int(fs * 1.7)), (f"{what}; {name}", int(fs * 1.15)), (surf_note if mode in ("surface", "section") else counts, fs)]:
             if font:
                 f.append(f"drawtext=fontfile={font}:text='{esc(text)}':x={int(fs * 1.6)}:y={y}:fontsize={size}:fontcolor=0x222222")
             y += int(size * 1.5)
@@ -262,6 +347,13 @@ def main():
         lay = "|".join(f"{'w0' if i % 2 else '0'}_{'+'.join(['h0'] * (i // 2)) or '0'}" for i in range(n))
         subprocess.run(["ffmpeg", "-loglevel", "error", "-y", *ins, "-filter_complex", f"xstack=inputs={n}:layout={lay}", out], check=True)
     print(f"{out}: {counts}")
+    if mode == "section":
+        print(surf_note)
+        print("stations nose to tail (kN): " + " ".join(f"{v:.0f}" for v in prof))
+    if mode == "surface":
+        print(surf_note + "\n\n| node group | skin strength (kN/m, mean by area) | skin (m2) |\n|---|---|---|")
+        for g, v, a in sorted(surf_rows, key=lambda r: -r[2]):
+            print(f"| {g} | {v:.0f} | {a:.2f} |")
     by = {}
     for g in names:
         by.setdefault(KINDS[kinds[g]][0], []).append(g or "(no group)")
