@@ -272,6 +272,12 @@
  },
  "ledger": [
   [
+   "8-car frames: testing the kept car-against-car pairs on reuse substeps",
+   "closed",
+   "measured on CUDA, bit for bit; nothing built",
+   "The launch is 0.46 ms of a 16 ms frame. Spreading its 764 pairs from 2 workgroups to 24 changes nothing (+0.2 %, 20-car derby +21 %): the cost is each thread's chain of dependent loads, not packing. Running the whole chain twice costs +2.3 % (8-car lab) and +2.7 % (20-car derby), so the chain is worth about the 2 % bar in full, and 60 % of it is the shared triangle test. The part that could be removed losslessly is about 1 %"
+  ],
+  [
    "Ring, first two seconds: every brick is awake until it falls asleep",
    "parked",
    "found 2 December; the rigid step is the other session's",
