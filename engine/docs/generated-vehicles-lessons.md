@@ -1911,6 +1911,20 @@ hood is held at its rear corner and at a point on its side edge 0.15 to 0.42 of 
 length ahead (the hinge's arm bolts along the edge). The sedan's summary joined the hood
 at the hinge's pivot, so the reduction held two nodes of the rear edge. With the join
 written along the arm the held nodes are at 0.18 and 0.43 of the length on the side edge.
+Measured in the 56 km/h wall (`part_shapes.py`, the hood's centre line):
+
+| | chord | surface | fold height (mm) | folds | rear edge rose (mm) |
+|---|---|---|---|---|---|
+| held at the pivot (as committed) | -16 % | -13 % | 146 | 0 | -9 |
+| held along the arm | -30 % | -29 % | 60 | 0 | +148 |
+| the converted cars | -19 to -30 % | -9 to -15 % | 74 to 187 | 1 to 10 | +94 to +234 |
+
+The arm frees the rear edge and it rises as theirs do, and the chord comes inside; but the
+hood then shortens in its own surface by 29 % (it is squeezed, it does not fold across:
+it tents along the car instead, 197 mm across its middle), and the conversion fails a
+band rule on two nodes (B3). Not adopted: the hood has no node at its rear corner (the
+nearest is at 0.90 of the half width), so "the rear corner and a point ahead" cannot be
+held as the converted cars hold it, and nothing in the generated hood starts a fold across it.
 
 **Open.** The floor's across-car members at the sills' height in a form the reduction
 carries (its chords take their strength from closed cells of 30 kN and more; 256 of the
