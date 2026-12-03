@@ -336,19 +336,81 @@ pub fn add_lumps(a: &mut Assembly, lumps: &Value, reach: f64) -> Result<(), Stri
 
 /// The assembly a fit file describes: parameters `{"fit": PATH, "lumps": PATH}` (the
 /// second from `fit_lumps.py`; without it the assembly is body, closures and skin only).
+/// An open member (a hat or a channel, `k` points a section) is welded by its lips to the
+/// sheet it stands on, and with that sheet makes a closed cell (a floor cross member on the
+/// floor, a roof bow under the roof). Its lip points within `reach` of another body sheet
+/// are laid on that sheet: fitted apart, a few millimetres short, the cell stays open and
+/// the member carries a channel's strength, not a box's. Returns the points moved.
+pub fn close_open_members(a: &mut Assembly, open: &[(String, usize)], reach: f64) -> usize {
+    let mut moved = 0;
+    for (name, k) in open {
+        let Some(i) = a.pieces.iter().position(|p| &p.name == name && p.role == Role::Body) else { continue };
+        if *k < 2 {
+            continue;
+        }
+        let (lo, hi) = a.pieces[i].bbox();
+        let near: Vec<usize> = (0..a.pieces.len())
+            .filter(|&j| j != i && a.pieces[j].role == Role::Body && {
+                let (l, h) = a.pieces[j].bbox();
+                (lo - h).max(l - hi).max_element() <= reach
+            })
+            .collect();
+        let n = a.pieces[i].mesh.0.len();
+        for v in (0..n).filter(|v| v % k == 0 || v % k == k - 1) {
+            let p = a.pieces[i].mesh.0[v];
+            let best = near.iter().map(|&j| prim::nearest(p, &a.pieces[j].mesh)).min_by(|x, y| x.0.total_cmp(&y.0));
+            if let Some((_, q)) = best.filter(|b| b.0 <= reach && b.0 > 1e-6) {
+                a.pieces[i].mesh.0[v] = q;
+                moved += 1;
+            }
+        }
+    }
+    moved
+}
+
+/// Where two body members are welded, a hard point (the reduction keeps a node there): a
+/// frame's joints carry its nodes, so a member's beams run joint to joint along its own steel
+/// (a roof bow from rail to rail) instead of across the sheet beside it. One point a pair, on
+/// the first member at the middle of the welds.
+pub fn member_joints(a: &mut Assembly, members: &[String]) {
+    let is = |n: &str| members.iter().any(|m| m == n) && a.piece(n).is_some_and(|p| p.role == Role::Body);
+    let mut pts = Vec::new();
+    for f in &a.fastens {
+        if f.kind != JoinKind::Weld || !is(&f.a) || !is(&f.b) {
+            continue;
+        }
+        let Place::Points(ws) = &f.place else { continue };
+        if ws.is_empty() {
+            continue;
+        }
+        let mid = ws.iter().copied().sum::<DVec3>() / ws.len() as f64;
+        let on = a.piece(&f.a).map_or(mid, |p| prim::nearest(mid, &p.mesh).1);
+        pts.push((format!("joint_{}_{}", f.a, f.b), f.a.clone(), on));
+    }
+    for (n, sheet, at) in pts {
+        a.point(&n, &sheet, at);
+    }
+}
+
 pub fn from_fit(params: &str) -> Result<Assembly, String> {
     let p: Value = serde_json::from_str(if params.trim().is_empty() { "{}" } else { params }).map_err(|e| format!("parameters: {e}"))?;
     let path = p["fit"].as_str().ok_or("give the fit file: {\"fit\": \"PATH\"} (tools/vehicle-kit/fit.py writes it)")?;
     let fit: Value = serde_json::from_str(&std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?).map_err(|e| format!("{path}: {e}"))?;
     let mut a = Assembly::new("kit_fit");
     let mut skipped = Vec::new();
+    let mut open = Vec::new();
     let parts = fit["parts"].as_object().ok_or("fit: no parts")?;
     for (name, part) in parts {
         let catalog = part["catalog"].as_str().unwrap_or(name);
         let gauge = part["gauge_m"].as_f64().unwrap_or(1.0e-3).clamp(0.4e-3, 6.0e-3);
         let mat = if catalog.contains("glass") { Material::Glass } else if catalog.contains("cover") || catalog.contains("lamp") { Material::Plastic } else { material(part["yield_pa"].as_f64().unwrap_or(240e6)) };
         let mesh = match part["form"].as_str() {
-            Some("member") => member(&part["member"]).map(|m| m.0),
+            Some("member") => member(&part["member"]).map(|(m, closed)| {
+                if !closed {
+                    open.push((name.clone(), part["member"]["sections"][0].as_array().map_or(0, Vec::len)));
+                }
+                m
+            }),
             Some("panel") => panel(&part["panel"]),
             Some("panels") => panels(&part["panels"]),
             f => Err(format!("form {f:?}")),
@@ -380,7 +442,13 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
     a.axles = vec![Axle { wheel_y: num("wheel_centre_y").unwrap_or(tyre_r), ..Axle::car(num("axle_front_z")?, track, tyre_r) }, Axle { wheel_y: num("wheel_centre_y").unwrap_or(tyre_r), ..Axle::car(num("axle_rear_z")?, track, tyre_r) }];
     let cats: std::collections::HashMap<String, String> = parts.iter().map(|(n, v)| (n.clone(), v["catalog"].as_str().unwrap_or(n).to_string())).collect();
     apart_from_closures(&mut a, &|n: &str| cats.get(n).cloned().unwrap_or_default(), 0.03);
+    let lips = close_open_members(&mut a, &open, p["lip_reach"].as_f64().unwrap_or(0.03));
+    a.notes.push(format!("open members: {} lip points laid on the sheet beside them", lips));
     weld_touching(&mut a, p["reach"].as_f64().unwrap_or(0.015), 0.045, 4);
+    let members: Vec<String> = parts.iter().filter(|(_, v)| v["form"] == "member").map(|(n, _)| n.clone()).collect();
+    if p["member_joints"].as_bool().unwrap_or(true) {
+        member_joints(&mut a, &members);
+    }
     hang_closures(&mut a, &|n: &str| cats.get(n).cloned().unwrap_or_default(), p["closure_reach"].as_f64().unwrap_or(0.15))?;
     if let Some(lp) = p["lumps"].as_str() {
         let lumps: Value = serde_json::from_str(&std::fs::read_to_string(lp).map_err(|e| format!("{lp}: {e}"))?).map_err(|e| format!("{lp}: {e}"))?;

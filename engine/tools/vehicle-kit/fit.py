@@ -57,6 +57,9 @@ SKIN = {"door_front_outer", "door_rear_outer", "hood_outer", "trunk_outer", "fen
 # the form fixed by name, where the geometry's choice is not the one a kit part takes
 FORM = {"sill": "member", "front_rail": "member", "rear_rail": "member", "roof_rail": "member", "a_pillar": "member",
         "b_pillar": "member", "crash_box": "member", "door_front_beam": "member", "door_rear_beam": "member",
+        # load-path members: a better-fitting panel form would lose the member's closed cell
+        # and with it the strength the reduction reads from the section
+        "rail_root_torque_box": "member", "hinge_pillar": "member", "c_pillar": "member", "heel_kick": "member",
         "floor_pan": "panel", "rear_floor": "panel", "firewall": "panel", "roof_panel": "panel"}
 BY_AXIS = {"floor_cross_member", "radiator_support", "subframe_front"}  # members along and across the car in one part
 STATIONS, NRAY, NSEC = 25, 72, 16
