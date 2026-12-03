@@ -1100,3 +1100,12 @@ part, `roofcmp.py` the roof's beams):
   front needs is a fitted outline that ends and opens where the measured sheets do (a member
   that is a closed cell only where the sheets close it), which is a change to how `fit.py`
   builds a member's sections, not to its gauges.
+- `FIT_OPEN_AT=1` (`fit.py`, off by default) records, for a closed member, each station's open
+  side (the arc of its outline no ray finds steel on, at least 20 % of it: `open_at`), and the
+  kit builds the spans between two open stations open there (`wall_runs::open_runs`, data
+  only: a fit without `open_at` builds byte for byte as before). Open stretches appear in 12
+  members: the A-pillar's lower third, the hinge pillar's ends, the roof rail's ends; the
+  front rail is closed at every station but its last, so it is not open at -0.24 (its outline
+  there is wider than its sheets, not open). On `twin_ol`, one mesh: 59 of 105 rows, 35 of 54,
+  the 32 pole's roof row 429 mm (168; measured 29), stations unchanged ahead of -0.52. Not
+  adopted: the open pillar ends weaken the cabin. Five tries on the front's strength now.

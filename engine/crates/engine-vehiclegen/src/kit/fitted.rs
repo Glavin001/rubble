@@ -5,8 +5,8 @@
 //!
 //! Fastening: body pieces are welded wherever they touch ([`weld_touching`]); a bolted piece
 //! or a pane is held to the body pieces it touches; a closure hangs on two hinges and a latch
-//! at its own edges ([`hang_closures`]). A piece that touches
-//! nothing is reported by [`Assembly::resolve`], never fastened across a gap.
+//! at its own edges ([`hang_closures`]). A piece that touches nothing is reported by
+//! [`Assembly::resolve`], never fastened across a gap.
 
 use super::asm::{Assembly, Axle, Fasten, Piece, Place, Role};
 use super::{prim, JoinKind, Material};
@@ -46,8 +46,8 @@ pub fn role(catalog: &str) -> Role {
 }
 
 /// A member swept through its stations: one mesh, or with `split` one per run of its wall
-/// ([`super::wall_runs`]), each with its wall relative to the member's mean; with `layers` (all, or the catalog parts listed)
-/// each run as the nested sheets the fit measured there ([`super::wall_runs::nested`]).
+/// ([`super::wall_runs`], open where `open_at` says), each with its wall relative to the
+/// member's mean; with `layers` each run as the nested sheets measured ([`super::wall_runs::nested`]).
 fn member(m: &Value, split: bool, layers: bool) -> Result<(Vec<(super::shape::Tri, f64)>, bool), String> {
     let pts = |k: &str| -> Result<Vec<DVec3>, String> { m[k].as_array().ok_or(format!("member: no `{k}`"))?.iter().map(|p| v3(p).ok_or(format!("member: a bad point in `{k}`"))).collect() };
     let (path, u, v) = (pts("path")?, pts("u")?, pts("v")?);
@@ -66,20 +66,22 @@ fn member(m: &Value, split: bool, layers: bool) -> Result<(Vec<(super::shape::Tr
     let wall: Vec<f64> = m["wall_m"].as_array().map_or_else(Vec::new, |w| w.iter().filter_map(Value::as_f64).collect());
     let runs = if split { super::wall_runs::runs(&along, &wall) } else { vec![(0, st.len() - 1, 1.0)] };
     let lay: Vec<Vec<f64>> = m["layers_m"].as_array().map_or_else(Vec::new, |v| v.iter().map(|l| l.as_array().map_or_else(Vec::new, |l| l.iter().filter_map(Value::as_f64).collect())).collect());
+    let gaps: Vec<Option<[usize; 2]>> = m["open_at"].as_array().map_or_else(Vec::new, |g| g.iter().map(|x| Some([x.get(0)?.as_u64()? as usize, x.get(1)?.as_u64()? as usize])).collect());
+    let runs = if closed && gaps.len() == st.len() { super::wall_runs::open_runs(&runs, &gaps) } else { runs.into_iter().map(|(a, b, w)| (a, b, w, None)).collect() };
     let mut out = Vec::new();
-    for &(a, b, w) in &runs {
+    for &(a, b, w, gap) in &runs {
         let shares = if layers && lay.len() == st.len() { super::wall_runs::nested(&lay[a..=b]) } else { vec![1.0] };
         for (j, share) in shares.into_iter().enumerate() {
-            let inset: Vec<prim::Station> = st[a..=b].iter().map(|s| prim::Station { ring: super::wall_runs::inset(&s.ring, j as f64 * super::wall_runs::LAYER_GAP), ..s.clone() }).collect();
-            out.push((prim::sweep(&inset, closed)?, w * share));
+            let ring = |s: &prim::Station| super::wall_runs::inset(&s.ring, j as f64 * super::wall_runs::LAYER_GAP);
+            let inset: Vec<prim::Station> = st[a..=b].iter().map(|s| prim::Station { ring: gap.map_or_else(|| ring(s), |g| super::wall_runs::open_ring(&ring(s), g)), ..s.clone() }).collect();
+            out.push((prim::sweep(&inset, closed && gap.is_none())?, w * share));
         }
     }
     Ok((out, closed))
 }
 
-/// A part pressed round several faces: one panel per face, in one mesh (the panels meet at
-/// the bends, so one piece holds them). A patch narrower than one grid cell makes no cell
-/// and is left out (its steel stays in the part's gauge).
+/// A part pressed round several faces: one panel per face, in one mesh (the panels meet at the
+/// bends). A patch narrower than one grid cell is left out (its steel stays in the part's gauge).
 fn panels(p: &Value) -> Result<super::shape::Tri, String> {
     let mut out: super::shape::Tri = (Vec::new(), Vec::new());
     for q in p["panels"].as_array().ok_or("panels: none")? {
@@ -192,9 +194,8 @@ fn apart_from_closures(a: &mut Assembly, catalog: &dyn Fn(&str) -> String, tol: 
 
 /// How a closure opens, from what it is: the edge its hinges are on and the edge its latch
 /// is on, each as (axis, which end: +1 the larger coordinate), and the axis the two hinges
-/// stand apart along. A side door hinges at its front and latches at its rear; a hood
-/// hinges at its rear and latches at its nose; a lid hinges at its front; a tailgate at
-/// its top.
+/// stand apart along. A side door hinges at its front and latches at its rear; a hood hinges
+/// at its rear and latches at its nose; a lid hinges at its front; a tailgate at its top.
 fn opens(catalog: &str) -> Option<((usize, f64), (usize, f64), usize)> {
     let (x, y, z) = (0, 1, 2);
     if catalog.starts_with("door") {
@@ -318,11 +319,10 @@ pub fn hang_closures(a: &mut Assembly, catalog: &dyn Fn(&str) -> String, reach: 
 
 /// The assembly a fit file describes: parameters `{"fit": PATH, "lumps": PATH}` (the
 /// second from `fit_lumps.py`; without it the assembly is body, closures and skin only).
-/// An open member (a hat or a channel, `k` points a section) is welded by its lips to the
-/// sheet it stands on, and with that sheet makes a closed cell (a floor cross member on the
-/// floor, a roof bow under the roof). Its lip points within `reach` of another body sheet
-/// are laid on that sheet: fitted apart, a few millimetres short, the cell stays open and
-/// the member carries a channel's strength, not a box's. Returns the points moved.
+/// An open member (a hat or a channel, `k` points a section) welded by its lips to the sheet it
+/// stands on makes a closed cell with it (a floor cross member, a roof bow). Its lip points within
+/// `reach` of another body sheet are laid on it: fitted apart, a few millimetres short, the cell
+/// stays open and carries a channel's strength, not a box's. Returns the points moved.
 pub fn close_open_members(a: &mut Assembly, open: &[(String, usize)], reach: f64) -> usize {
     let mut moved = 0;
     for (name, k) in open {

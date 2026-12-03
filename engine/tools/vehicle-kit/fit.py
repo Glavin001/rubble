@@ -78,6 +78,10 @@ BY_LONGEST = {"hinge_pillar"}
 # reduction reads one thick sheet near twice the nested ones it stands for (a rail root's
 # 2.0 mm channel and 1.4 mm closing support read 320 kN; as one 2.9 mm sheet, 590)
 APART = set(filter(None, os.environ.get("FIT_APART", "").split(",")))
+# FIT_OPEN_AT=1 (off by default): a closed member records the stations where its sheets leave a
+# side open (`open_at`), a gap of at least this share of its outline
+OPEN_AT = os.environ.get("FIT_OPEN_AT") == "1"
+OPEN_LEAST = 0.2
 # parts bolted on below the body that carry the running gear: fitted as blocks by `fit_lumps.py`
 # (a subframe welded in as body steel takes the body's nodes and its strength joins the floor's)
 AS_BLOCK = {"subframe_front"}
@@ -368,6 +372,20 @@ def fit_member(P, axis=None):
         wall.append(round(sum(hit) / len(hit), 5) if hit else 0.0)
     out = dict(path=[r5(cs[s]) for s in st], u=[r5(us[s]) for s in st], v=[r5(vs[s]) for s in st],
                sections=[[r5(p) for p in secs[s]] for s in st], closed=arc is None, wall_m=wall, layers_m=layers)
+    if arc is None and OPEN_AT:
+        # FIT_OPEN_AT=1: where a closed member's sheets leave a side open at a station (the arc
+        # of its outline no ray finds steel on, at least OPEN_LEAST of the way round), that
+        # station's gap [first outline point, count]; the kit builds those stretches open
+        gaps = []
+        for s in st:
+            miss = [RS[s][ks[x]] is None for x in keep]
+            best, run = (0, 0), 0
+            for i in range(2 * len(keep)):
+                run = run + 1 if miss[i % len(keep)] else 0
+                if min(run, len(keep) - 1) > best[1]:
+                    best = ((i - run + 1) % len(keep), min(run, len(keep) - 1))
+            gaps.append(list(best) if best[1] >= OPEN_LEAST * len(keep) else None)
+        out["open_at"] = gaps
     if arc is not None:
         out["open_deg"] = [round(math.degrees(arc[0] * step), 1), round(math.degrees(((arc[0] + arc[1] - 1) % NRAY) * step), 1)]
     return out

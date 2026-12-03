@@ -141,3 +141,30 @@ mod tests {
         assert!((i[0][0].hypot(i[0][1]) - (0.05f64.hypot(0.05) - LAYER_GAP)).abs() < 1e-12);
     }
 }
+
+/// A closed member's runs split where its sheets leave a side open (`open_at`: each station's
+/// gap, [first outline point, count], from `fit.py` with `FIT_OPEN_AT=1`): a span is open when
+/// both its stations are, and an open stretch takes the gap of its station with the widest one.
+/// A rail that closes into a box ahead of the axle and opens into a flange behind it is built
+/// so, not as one box along its length (a closed cell reads several times the flange's strength).
+pub fn open_runs(runs: &[(usize, usize, f64)], gaps: &[Option<[usize; 2]>]) -> Vec<(usize, usize, f64, Option<[usize; 2]>)> {
+    let mut out = Vec::new();
+    for &(a, b, w) in runs {
+        let open = |i: usize| gaps[i].is_some() && gaps[i + 1].is_some();
+        let mut i0 = a;
+        for i in a..b {
+            if i + 1 == b || open(i + 1) != open(i) {
+                let gap = if open(i) { (i0..=i + 1).filter_map(|k| gaps[k]).max_by_key(|g| g[1]) } else { None };
+                out.push((i0, i + 1, w, gap));
+                i0 = i + 1;
+            }
+        }
+    }
+    out
+}
+
+/// A closed outline opened at a gap: the points from just past the gap round to just before it.
+pub fn open_ring(ring: &[[f64; 2]], gap: [usize; 2]) -> Vec<[f64; 2]> {
+    let n = ring.len();
+    (0..n.saturating_sub(gap[1])).map(|k| ring[(gap[0] + gap[1] + k) % n]).collect()
+}
