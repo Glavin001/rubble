@@ -2,6 +2,7 @@
 """A car's crashes beside a reference car's, measure by measure (the table `car.sh` prints).
 
     python3 -I tools/vehicle-kit/car_table.py CAR_DIR [REF_DIR]
+    python3 -I tools/vehicle-kit/car_table.py --spread DIR DIR ...   (`floors.sh`: one car meshed several ways)
 
 CAR_DIR holds `car/coarse.json`, `convert.log` and one `<scenario>-<speed>.json` per crash
 (`crash_ref --json`); REF_DIR the same crash files of the reference car. Prints markdown: the
@@ -80,7 +81,29 @@ def verdict(how, bar, c, r):
     return abs(diff) <= bar, diff
 
 
+def metric(j, key):
+    v = (j or {}).get("metrics", {}).get(key)
+    return v if isinstance(v, (int, float)) else None
+
+
+def spread(dirs):
+    """per crash and measure: each mesh's value, least, most and the spread (most - least)"""
+    runs = [(os.path.basename(d.rstrip("/")), crashes(d)) for d in dirs]
+    keys = sorted({k for _, cs in runs for k in cs})
+    print("# meshing noise floor: " + ", ".join(n for n, _ in runs) + "\n")
+    for k in keys:
+        print(f"## {k[0]} at {k[1]} km/h\n\n| measure | " + " | ".join(n for n, _ in runs) + " | spread |\n|---|" + "---|" * (len(runs) + 1))
+        for label, key, how, bar, scale, unit in ROWS:
+            vs = [metric(cs[k], key) if cs.get(k) else None for _, cs in runs]
+            have = [v * scale for v in vs if v is not None]
+            cells = " | ".join("" if v is None else f"{v * scale:.4g}" for v in vs)
+            print(f"| {label} | {cells} | {max(have) - min(have):.3g} {unit} |" if have else f"| {label} | {cells} | |")
+        print()
+
+
 def main():
+    if sys.argv[1] == "--spread":
+        return spread(sys.argv[2:])
     d = sys.argv[1]
     ref = sys.argv[2] if len(sys.argv) > 2 else None
     print(f"# {d}\n")
