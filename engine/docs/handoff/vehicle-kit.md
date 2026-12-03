@@ -1762,3 +1762,8 @@ part, `roofcmp.py` the roof's beams):
   cars have no such struts, and their sills still go in about two thirds as far as the
   twin's. Next: which beams yield, and where, in the pole crash, twin against a converted car
   (a per-beam plastic work map), before any further change.
+- A floor member running along the car (frame map `"floor_cross_member#long"`, the second
+  member of one catalog part, mirrored like every member) between the 1.3 m cross member
+  and the rear seat cuts the pole's door row by about a seventh and moves two more rows
+  inside the references' range. The row is still about twice the references' widest, so
+  the floor is one cause, not the whole one.

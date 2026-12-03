@@ -299,9 +299,12 @@ def main():
                     continue
             parts[k] = dict(q, gauge_m=g, mass_kg=round(m, 3))
     for cat, rungs in cmap["members"].items():
+        # (a second member of one catalog part, as across: "floor_cross_member#long", the parts
+        # floor_cross_member_long_l and _r: a floor member running along the car)
+        base, _, k = cat.partition("#")
         for side, f in (("r", lambda x: x), ("l", mirror)):
             r = [[ix[f(n)] for n in rung] for rung in rungs]
-            parts[f"{cat}_{side}"] = dict(member(cat, r, P, sec, gy, warn), side=side)
+            parts[f"{base}_{k}_{side}" if k else f"{cat}_{side}"] = dict(member(base, r, P, sec, gy, warn), side=side)
     for cat, rungs in cmap["across"].items():
         # (a second member of one catalog part: "floor_cross_member#2", the part floor_cross_member_2_c)
         base, _, k = cat.partition("#")
@@ -365,7 +368,7 @@ def main():
     # FRAME_GAUGE_POINTS=CRASH_JSON (unset by default): one hard point at each gauge end, on the
     # first part whose rungs hold that node (a member before a panel), so the gauge has a node there
     if os.environ.get("FRAME_GAUGE_POINTS"):
-        own = [(f"{c}_{s}", n) for sec in ("members", "panels") for c, v in cmap.get(sec, {}).items() for s, f in (("r", lambda x: x), ("l", mirror)) for n in [f(x) for x in json.dumps(v).split('"')]]
+        own = [(f"{c.replace('#', '_')}_{s}", n) for sec in ("members", "panels") for c, v in cmap.get(sec, {}).items() for s, f in (("r", lambda x: x), ("l", mirror)) for n in [f(x) for x in json.dumps(v).split('"')]]
         own += [(f"{c.partition('#')[0]}_{c.partition('#')[2]}_c" if "#" in c else f"{c}_c", n) for c, v in cmap["across"].items() for n in json.dumps(v).split('"')]
         for g in json.load(open(os.environ["FRAME_GAUGE_POINTS"]))["gauges"]:
             for e in (g["a"], g["b"]):
