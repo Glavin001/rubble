@@ -1590,3 +1590,23 @@ part, `roofcmp.py` the roof's beams):
   the pole's door all follow how the lower cabin (sill, floor, hinge pillar) bends, which is the
   next thing to measure against the references (the side-bow gauges above, on every reference,
   in every crash) before another change.
+- The lower cabin against every reference (2026-12-03, local gauges on copies: sill chord, belt
+  line, the door ring's diagonals, roof rail, and in the pole the sill's halves, the width at the
+  pole's station and the wheelbase split into front, sill and rear). Frontals: the twin's sill
+  shortens 13, 29 and 40 mm in the 56 wall, 64 and 80 offsets; three of the four converted cars'
+  30-192 (the offsets 116-192), so its lower cabin is too strong along the car, which is why
+  the roof and the doors barely move. The 32 pole: the twin's struck wheelbase shortens 218 mm
+  (converted cars 49-116, the node-beam reference 183): its sill 72 (reference 19, converted
+  11-39), its rear (B-pillar foot to rear hub) 97 (reference 65), its width at the pole's station
+  132 (reference 50, converted 34-313). The twin's sill keeps each half's length (4-5 mm) and
+  folds at its middle; the converted mid-size car's dents 313 mm but stretches 24 mm and keeps
+  its chord. Measured and ruled out: the door's own strength (above), the door's stops across to
+  the console that the node-beam reference carries (added to a copy of the twin: the pole's door
+  162 -> 134 mm, the belt line unchanged). What differs: strength across the car at depth. The
+  node-beam reference is weaker than the twin in its outer 0.2 m and 1.2-1.6 times stronger at
+  0.3-0.7 m in, so its side stops on its floor. The twin's rear structure is also light against
+  the converted cars (rear wheel houses 3.4 kg against 11.5-23.6, rear floor 5.1 against
+  12.8-19.9, no heel kick), though the node-beam reference has the same layout there. Next: the
+  floor's strength across at depth (cross members and floor pan) on the twin against its
+  reference, and whether the lower cabin's strength along the car (too strong in the frontals)
+  and across it (too weak at the pole) can both come from the part table's ranges.
