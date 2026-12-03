@@ -400,7 +400,10 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
         let gauge = part["gauge_m"].as_f64().unwrap_or(1.0e-3).clamp(0.4e-3, 6.0e-3);
         let mat = if catalog.contains("glass") { Material::Glass } else if catalog.contains("cover") || catalog.contains("lamp") { Material::Plastic } else { material(part["yield_pa"].as_f64().unwrap_or(240e6)) };
         let steel = matches!(mat, Material::Steel(_) | Material::Metal { .. });
-        let split = steel && role(catalog) == Role::Body && p["wall_runs"].as_bool().unwrap_or(true);
+        // `whole_across`: a member running across the car stays one sheet, so the reduction's
+        // cuts across the car (which take parts whose steel runs across) see its closed cell
+        let across = super::stations::across(part) && p["whole_across"].as_bool().unwrap_or(false);
+        let split = steel && role(catalog) == Role::Body && p["wall_runs"].as_bool().unwrap_or(true) && !across;
         let meshes = match part["form"].as_str() {
             Some("member") => member(&part["member"], split, p["layers"].as_bool().unwrap_or(false)).map(|(m, closed)| {
                 if !closed {
@@ -463,6 +466,10 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
     let members: Vec<String> = a.pieces.iter().filter(|q| parts.get(super::wall_runs::member_of(&q.name)).is_some_and(|v| v["form"] == "member")).map(|q| q.name.clone()).collect();
     if p["member_joints"].as_bool().unwrap_or(true) {
         member_joints(&mut a, &members, p["joint_ends"].as_bool().unwrap_or(false));
+    }
+    if p["across_stations"].as_bool().unwrap_or(false) {
+        let n = super::stations::add(&mut a, parts);
+        a.notes.push(format!("stations along the members across the car: {n} hard points"));
     }
     let lumps: Option<Value> = match p["lumps"].as_str() {
         Some(lp) => Some(serde_json::from_str(&std::fs::read_to_string(lp).map_err(|e| format!("{lp}: {e}"))?).map_err(|e| format!("{lp}: {e}"))?),

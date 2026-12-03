@@ -640,6 +640,25 @@ part, `roofcmp.py` the roof's beams):
   148-173 kN against 338 (the measured car's at the dash, the front floor cross member at
   z -1.0 to -1.2 and the rear seat's; the twin's at z -1.0 to -1.6 and the rear only).
 
+### The floor across the cabin is not the pole's cause (2026-12-03, night)
+
+- `across_stations` (fit parameter, off by default; `kit/stations.rs`): every body member
+  running across the car (box twice as wide as high or long) gets hard points at both ends
+  and every 0.5 m between, on the nearest of its wall-run pieces (`name`, `name_s2`, ...;
+  the first try snapped to the first piece only and bunched the heel kick's stations on one
+  side). The twin's floor across x = 0 then carries 303 kN (measured car 338, twin 173).
+- Four meshes: the pole is worse, not better: roof 263-364 mm (twin 136-143, measured
+  18-24), cabin width 374-379 (314-338; 213-277), wheelbase 116-118 (77-83; 32-39); the
+  offset's driver's door opens 261-284 (83-108; 54-67). One mesh, 28 rows (29). Not adopted.
+- `whole_across` (off by default) fits those members as one piece, not wall runs: no effect
+  on the floor's strength across. Not adopted.
+- So the floor's strength across the centre is equal enough and the pole's gap is elsewhere.
+  Two tries on this cause; next, measure before changing: where the pole's energy goes by
+  part in both cars, and the struck side's sill and B-pillar section against the pole
+  (beams crossing a plane through the pole, both cars), before any further fix. The
+  stations also fall on fitted "members" that are panels (the rear upper body side, the
+  trunk lid's ribs): `across` takes `form == member` from `fit.py` at its word.
+
 ## TODO, in order
 
 1. Decide with the owner where fitted values live (see the open question).
