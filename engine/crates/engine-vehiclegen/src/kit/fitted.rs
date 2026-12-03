@@ -304,7 +304,7 @@ pub fn add_lumps(a: &mut Assembly, lumps: &Value, reach: f64) -> Result<(), Stri
         }
     }
     // what rides (seats, interior, trim) is a light plastic box about its mass centre, inside
-    // its extent, bonded to the body piece nearest that centre: the reduction carries plastic
+    // its extent, bonded to the body at its lower corners: the reduction carries plastic
     // as mass on the nodes round it, so the mass stays where it is (spread over a whole body
     // piece, it moved to that piece's middle)
     for (k, r) in lumps["rides"].as_array().map_or(&[][..], Vec::as_slice).iter().enumerate() {
@@ -314,11 +314,14 @@ pub fn add_lumps(a: &mut Assembly, lumps: &Value, reach: f64) -> Result<(), Stri
         let half = (cg - lo).min(hi - cg).clamp(DVec3::splat(0.03), DVec3::splat(0.25));
         let mut piece = Piece::sheet(if a.piece(&name).is_some() { format!("{name}_{k}") } else { name }, Role::Bolted, Material::Plastic, 3.0e-3, prim::cuboid(cg - half, cg + half));
         piece.mass = (r["mass_kg"].as_f64().unwrap_or(0.0) - piece.own_mass()).max(0.0);
-        let (d, i) = nearest(a, cg).ok_or("riding mass: no body")?;
-        let at = prim::nearest(cg, &a.pieces[i].mesh).1;
-        let anchor = prim::nearest(at, &piece.mesh).1;
-        let _ = d;
-        a.fastens.push(Fasten { a: piece.name.clone(), b: a.pieces[i].name.clone(), kind: JoinKind::Bond, place: Place::Points(vec![0.5 * (at + anchor)]) });
+        // fastened at its four lower corners, each to the body piece nearest it (a seat
+        // bolted to the floor at its feet): one fastening put the whole mass on one node
+        for (sx, sz) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+            let corner = cg + DVec3::new(sx * half.x, -half.y, sz * half.z);
+            let (_, i) = nearest(a, corner).ok_or("riding mass: no body")?;
+            let at = prim::nearest(corner, &a.pieces[i].mesh).1;
+            a.fastens.push(Fasten { a: piece.name.clone(), b: a.pieces[i].name.clone(), kind: JoinKind::Bond, place: Place::Points(vec![0.5 * (at + corner)]) });
+        }
         a.add(piece);
     }
     let mut axles = a.axles.clone();

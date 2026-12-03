@@ -306,9 +306,55 @@ Rows still failing, by cause (the per-part list is `twin_parts.md`, local):
   changing section, grid panel, blocks). `kit::wholes::kit_frame` (a ladder-frame cart)
   goes through the back end with no design under it. See `docs/vehicle-kit.md`, "The
   compositional core".
-- **`kit_fit`** builds an assembly from a fit file. The fitter (`tools/vehicle-kit/fit.py`)
-  and the shape check (`shape.py`) were being written by a worker on branch `kit-fit`; see
-  the last section of this file for whether they landed.
+- **`kit_fit`** builds an assembly from a fit file; the fitter and the shape check landed
+  (merged from `kit-fit`). See "The fit-built twin" below.
+
+### The fit-built twin (2026-12-03, evening)
+
+The twin is now built by tool, not by hand: `fit.py` fits every reference part (member,
+panel, or panels: one panel per face of a bent part), `fit_lumps.py` fits the lumps, the
+riding mass and the running gear, and `kit_fit` (`kit/fitted.rs`) assembles them with the
+kit's rules (welds where pieces touch, closures hung by their own edges, blocks bolted at
+their measured mounts). Nothing comes from the old generated sedan. Run (from `engine/`):
+
+    python3 -I tools/vehicle-kit/fit.py REF_SUMMARY out/kit/fit/midsize/fit_panels.json
+    python3 -I tools/vehicle-kit/fit_lumps.py REF_SUMMARY out/kit/fit/lumps.json
+    # params: {"fit": ".../fit_panels.json", "lumps": ".../lumps.json"}
+    PARAMS=$PWD/out/kit/fit/twin2_params.json sh tools/vehicle-kit/car.sh kit_fit REF=MODS_DIR
+    python3 -I tools/vehicle-kit/shape.py out/kit/kit_fit/latest/summary REF_SUMMARY --out DIR
+
+Where it stands against its reference (differences only):
+- at rest: mass within 0.1 %, centre of mass 16 mm low and 3 mm rearward (bar 20), inertia
+  0.94/0.94/0.97 (bar 5 %: just outside, from blocks clamped inside their extent); body
+  steel by group, zone, station and height all within 10 %; shape 79 of 100 parts inside
+  the bars (failing: rear door inner, rear wheel house and quarter, roof rail line, cowl
+  sides, radiator support); same node count as the reduced reference (419).
+- crashes (wall 56, offset 64, pole 32): 31 of 51 rows. The cabin's share of the work and
+  the doors' opening in the wall crash are inside the bars.
+
+What each fix found (keep these):
+- Null shells carry mass (an engine's contact surface): counted with their group.
+- Riding mass placed on one body piece moved to that piece's middle: it is a light box at
+  its own mass centre.
+- A rigid block sized to its group's extent reaches the furthest light part (a coolant
+  line): the wall met a metre-long rigid 268 kg box at 16 ms (whole-car 106 g against the
+  reference's 62 g at 34 ms). Blocks are the uniform box with the group's own second
+  moments.
+- A closure's pieces are welded pair by pair where they touch; with "first piece found"
+  the door skins hung on the intrusion beams only.
+- The reduction carries plastic as mass on the nodes round it whatever its fastenings.
+
+Open, in order:
+1. The whole-car pulse is flat (about 35 g) where the reference climbs to 62 g at 34 ms,
+   and the offset crash crushes 905 mm against 710: compare which front parts fold when
+   (the break log) at 20 to 40 ms.
+2. Roof-height gauge reads 116 to 385 mm (reference 1 to 29) while the doors hold: the roof
+   centre node's beams are 0.1 to 4 kN against the reference's 25 to 34 kN with the same
+   roof steel. Find which steel the reference's roof beams are made from (the reduction's
+   strength per beam) before changing anything.
+3. The pole crash's cabin width (415 against 262 mm) and the left door.
+4. Visual: the drawn skin tears apart at seams in a crash; paint looks are not applied.
+5. Shape: the remaining 21 parts (multi-sheet pillars as one outline; rear door inner).
 
 ## TODO, in order
 
