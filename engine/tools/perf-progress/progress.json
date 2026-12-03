@@ -274,8 +274,8 @@
   [
    "Lossless floor of the 8-car frame (study, branch claude/step-floor-study)",
    "finding",
-   "8 ms peak not reachable losslessly with 8 cars in contact; derived from measured unit costs",
-   "Native Metal floors: 8-car lab median 6.0–6.5 ms (about 7–7.5 in Chrome) against 9.5 today; its peak frame 8.5–9 (about 10 in Chrome), because the ordered car-against-car levels cost 85–109 µs a substep with hits and their order is part of the result; 8-car pile 9.5–10.5 against 13–14.3. Largest lossless item left: the front on reuse substeps running only the hit tests, about 1.5 ms a frame (derived, not built). More lanes per car, several substeps a launch and fusing wide stages measured or shown to give nothing"
+   "8 ms not reachable losslessly with 8 cars in contact, median or peak; derived from measured unit costs",
+   "Native Metal floors: 8-car lab median about 7.5–8 ms (about 8.5–9 in Chrome) against 9.5 today; its peak frame about 10 ms in Chrome, because the ordered car-against-car levels cost 85–109 µs a substep with hits and their order is part of the result; 8-car pile 9.5–10.5 against 13–14.3. The study's first estimate (front on reuse substeps, 1.5 ms) was wrong: measured bit for bit, the only removable launch is the post, at most 0.9–1.3 % of the frame. More lanes per car, several substeps a launch and fusing wide stages give nothing"
   ],
   [
    "Cars apart on the wide passes in the browser (PR #201, other session)",
