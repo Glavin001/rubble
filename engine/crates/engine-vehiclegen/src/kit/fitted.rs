@@ -3,8 +3,9 @@
 //! as a grid, each at its own gauge and material. The fit file is data and stays where it
 //! was made; this code knows nothing of what it was fitted to.
 //!
-//! Fastening: body pieces are welded wherever they touch ([`weld_touching`]); a closure, a
-//! bolted piece or a pane is held to the body pieces it touches. A piece that touches
+//! Fastening: body pieces are welded wherever they touch ([`weld_touching`]); a bolted piece
+//! or a pane is held to the body pieces it touches; a closure hangs on two hinges and a latch
+//! at its own edges ([`hang_closures`]). A piece that touches
 //! nothing is reported by [`Assembly::resolve`], never fastened across a gap.
 
 use super::asm::{Assembly, Axle, Fasten, Piece, Place, Role};
@@ -79,7 +80,7 @@ pub fn weld_touching(a: &mut Assembly, reach: f64, pitch: f64, bolts: usize) {
     for i in 0..n {
         for j in i + 1..n {
             let (ri, rj) = (a.pieces[i].role, a.pieces[j].role);
-            if ri == Role::Block || rj == Role::Block || (ri != Role::Body && rj != Role::Body) {
+            if ri == Role::Block || rj == Role::Block || (ri != Role::Body && rj != Role::Body) || ri == Role::Closure || rj == Role::Closure {
                 continue;
             }
             let Some(pts) = touching(a, i, j, reach, pitch) else { continue };
@@ -95,6 +96,62 @@ pub fn weld_touching(a: &mut Assembly, reach: f64, pitch: f64, bolts: usize) {
         }
     }
     a.fastens.extend(add);
+}
+
+/// How a closure opens, from what it is: the edge its hinges are on and the edge its latch
+/// is on, each as (axis, which end: +1 the larger coordinate), and the axis the two hinges
+/// stand apart along. A side door hinges at its front and latches at its rear; a hood
+/// hinges at its rear and latches at its nose; a lid hinges at its front; a tailgate at
+/// its top.
+fn opens(catalog: &str) -> Option<((usize, f64), (usize, f64), usize)> {
+    let (x, y, z) = (0, 1, 2);
+    if catalog.starts_with("door") {
+        Some(((z, 1.0), (z, -1.0), y))
+    } else if catalog.starts_with("hood") {
+        Some(((z, -1.0), (z, 1.0), x))
+    } else if catalog.starts_with("trunk") || catalog.starts_with("decklid") {
+        Some(((z, 1.0), (z, -1.0), x))
+    } else if catalog.starts_with("tailgate") {
+        Some(((y, 1.0), (y, -1.0), x))
+    } else {
+        None
+    }
+}
+
+/// The piece's own vertex nearest `p`.
+fn on(piece: &Piece, p: DVec3) -> DVec3 {
+    piece.mesh.0.iter().copied().min_by(|a, b| (*a - p).length_squared().total_cmp(&(*b - p).length_squared())).unwrap_or(p)
+}
+
+/// Hang every closure on two hinges and one latch at its own edges, each fastened to the
+/// body piece nearest it (`catalog` names each piece's catalog part). A closure that does
+/// not say how it opens is an error, as is one with no body piece within `reach`.
+pub fn hang_closures(a: &mut Assembly, catalog: &dyn Fn(&str) -> String, reach: f64) -> Result<(), String> {
+    let body: Vec<usize> = (0..a.pieces.len()).filter(|i| a.pieces[*i].role == Role::Body).collect();
+    let mut add = Vec::new();
+    for c in a.pieces.iter().filter(|p| p.role == Role::Closure) {
+        let cat = catalog(&c.name);
+        let (hinge, latch, apart) = opens(&cat).ok_or_else(|| format!("{}: a closure ({cat}) that does not say how it opens", c.name))?;
+        let (lo, hi) = c.bbox();
+        let mid = 0.5 * (lo + hi);
+        let edge = |(axis, end): (usize, f64), f: f64| {
+            let mut p = mid;
+            p[axis] = if end > 0.0 { hi[axis] } else { lo[axis] };
+            p[apart] = lo[apart] + f * (hi[apart] - lo[apart]);
+            on(c, p)
+        };
+        let nearest_body = |p: DVec3| {
+            body.iter().map(|i| (prim::nearest(p, &a.pieces[*i].mesh).0, *i)).min_by(|x, y| x.0.total_cmp(&y.0)).filter(|b| b.0 <= reach).map(|b| a.pieces[b.1].name.clone()).ok_or_else(|| format!("{}: no body piece within {:.0} mm of its hinge or latch at {p:.2?}", c.name, reach * 1e3))
+        };
+        for f in [0.25, 0.75] {
+            let p = edge(hinge, f);
+            add.push(Fasten { a: c.name.clone(), b: nearest_body(p)?, kind: JoinKind::Hinge, place: Place::Points(vec![p]) });
+        }
+        let p = edge(latch, 0.5);
+        add.push(Fasten { a: c.name.clone(), b: nearest_body(p)?, kind: JoinKind::Latch, place: Place::Points(vec![p]) });
+    }
+    a.fastens.extend(add);
+    Ok(())
 }
 
 /// The assembly a fit file describes: parameters `{"fit": PATH}`.
@@ -131,5 +188,7 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
     let (track, tyre_r) = (num("track")?, num("tyre_radius")?);
     a.axles = vec![Axle { wheel_y: num("wheel_centre_y").unwrap_or(tyre_r), ..Axle::car(num("axle_front_z")?, track, tyre_r) }, Axle { wheel_y: num("wheel_centre_y").unwrap_or(tyre_r), ..Axle::car(num("axle_rear_z")?, track, tyre_r) }];
     weld_touching(&mut a, p["reach"].as_f64().unwrap_or(0.015), 0.045, 4);
+    let cats: std::collections::HashMap<String, String> = parts.iter().map(|(n, v)| (n.clone(), v["catalog"].as_str().unwrap_or(n).to_string())).collect();
+    hang_closures(&mut a, &|n: &str| cats.get(n).cloned().unwrap_or_default(), p["closure_reach"].as_f64().unwrap_or(0.06))?;
     Ok(a)
 }
