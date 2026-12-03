@@ -2530,6 +2530,19 @@ rise as the references' do); the picture says the rise is a rigid lip, not a dom
 cars are kept; neither is the shipped car. The rise numbers alone do not judge a hood:
 look at the filmed frames beside the previous car's before adopting.
 
+**Decision (2026-12-03): the previous hood is the back-end sedan's default again.** 95 of 95
+on the card (checked on the full card after the change; the default summary is the
+previous car byte for byte), and the better picture in all three sheets: in the offset
+crashes its hood folds where the corner-held one lifts as a sheet, and in the 56 and
+80 km/h pole the corner-held car's rear door frame and roof kink at the C-pillar where the
+previous car's hold their line. The corner hold, its hinge reinforcement and its ribs are
+switches (`GEN_FE_HOOD_ARM=1 GEN_FE_COWL=2 GEN_FE_HOOD_RIBS=4,0` writes that car byte for
+byte). Known and open on the default: the hood's hold is a point a third of the way in on
+its rear edge tied to a firewall node below it, which no real hood has; at offset 80 its
+bumper cover's struck end tears off; in the side pole the door frames open at the top.
+The rule from the owner the same day: a panel rule is never adopted from numbers; the
+frames of the old and new car are looked at side by side first.
+
 Still outside or open: the hood's surface (-17 %, 2 points past), its middle's rise (15 mm
 past, inside as a share of its length), its dome across the car (79 mm against 124 to 146);
 the roof gauge at offset 80, which says the cabin floor between the seats gives less than

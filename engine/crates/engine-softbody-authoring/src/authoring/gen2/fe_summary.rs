@@ -687,8 +687,10 @@ pub fn write(name: &str, params: &str, dir: &std::path::Path) -> Result<Vec<Stri
 /// domes along its centre. Written at the design's marker alone (0.11 m in from the side
 /// edge) the reduction held the sedan's hood on its rear edge a third of the way in and
 /// tied it to a firewall node 0.36 m below; it stayed flat across and low along its centre.
-/// `GEN_FE_HOOD_ARM=0` writes the marker alone, `=a,b` other distances; `GEN_FE_HOOD_EDGE=0`
-/// leaves the bolts in line with the marker.
+/// Off by default since the owner's review (§30.13, 2026-12-03: the corner-held hood's rear
+/// edge flicks up as a flat lip; the marker's hold folds across the middle and reads as the
+/// real crumple): the marker alone is written. `GEN_FE_HOOD_ARM=1` writes the corner hold,
+/// `=a,b` other distances; `GEN_FE_HOOD_EDGE=0` leaves its bolts in line with the marker.
 const HOOD_ARM: [f64; 2] = [-0.04, 0.20];
 
 /// Welds of the body-in-white (every member to the first), a closure's hinges and latch and
@@ -738,7 +740,7 @@ fn joins(parts: &[Part], body_count: usize, markers: &[engine_vehiclegen::export
         let rest = rest.replace("trunk", "trunk_lid").replace("trunk_lid_lid", "trunk_lid");
         if let Some(i) = parts.iter().enumerate().filter(|(_, p)| rest.starts_with(p.name.as_str())).max_by_key(|(_, p)| p.name.len()).map(|(i, _)| i as i64 + 1) {
             // a hood's hinge holds it by its arm's two bolts, ahead of the pivot ([`HOOD_ARM`])
-            if what == "hinge" && parts[i as usize - 1].name == "hood" && std::env::var("GEN_FE_HOOD_ARM").map_or(true, |v| v != "0") {
+            if what == "hinge" && parts[i as usize - 1].name == "hood" && std::env::var("GEN_FE_HOOD_ARM").is_ok_and(|v| v != "0") {
                 let arm: Vec<f64> = std::env::var("GEN_FE_HOOD_ARM").ok().filter(|v| v.contains(',')).map_or(HOOD_ARM.to_vec(), |v| v.split(',').filter_map(|x| x.parse().ok()).collect());
                 // on the hood's own side edge, as the converted cars' hinges hold theirs
                 let hood = &parts[i as usize - 1];

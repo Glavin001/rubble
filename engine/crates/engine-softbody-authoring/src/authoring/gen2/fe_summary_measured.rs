@@ -3,9 +3,10 @@
 //! carried on to the heel kick (`GEN_FE_FLOOR`), the rocker's outer (`GEN_FE_ROCKER`), the
 //! pillars' feet (`GEN_FE_FEET`), the A-pillar's reinforcement (`GEN_FE_APILLAR`); with the
 //! B-pillar's (`GEN_FE_PILLARS`, in the parent) they scored 95 of 95 on the realism card.
-//! Adopted with the hood's corner hold (§30.13; 94 of 95, the roof at offset 80 moving less
-//! than the references'): the hood hinge's reinforcement (`GEN_FE_COWL`, `=0` out) and the
-//! hood's inner ribs (`GEN_FE_HOOD_RIBS`, `=0` out).
+//! The hood's corner hold with its hinge reinforcement and ribs (§30.13: `GEN_FE_HOOD_ARM=1`,
+//! `GEN_FE_COWL=2`, `GEN_FE_HOOD_RIBS=4,0`; 94 of 95) was the default for a day and is a
+//! switch again: the owner judged its hood's rear edge flicking up worse than the previous
+//! fold, and the previous car is 95 of 95.
 //! Measured and not adopted (off unless set): the tunnel's saddles (`GEN_FE_FLOOR=2..4`), the
 //! roof's cross members as closed cells (`GEN_FE_ROOF=1`), the cowl side as a post from the
 //! sill (`GEN_FE_COWL=1`, its foot's length `GEN_FE_COWL_FOOT`, standing on the sill `=3`),
@@ -215,11 +216,11 @@ const COWL_SIDE: f64 = 0.08;
 /// cars' by 32 to 233). A second cell of the pillar's own width, gauge and grade [`COWL_SIDE`] forward
 /// of its front wall, from the sill's bottom to the pillar's top.
 pub(super) fn cowl_sides(parts: &[Part]) -> Vec<Part> {
-    // Adopted (§30.13): its top 0.20 m alone, the hood hinge's reinforcement, which gives the
-    // hinge a body node at the hood's own height. `GEN_FE_COWL=1` writes the whole post (it
+    // `GEN_FE_COWL=2` (with the hood's corner hold, §30.13): its top 0.20 m alone, the hood
+    // hinge's reinforcement, which gives the hinge a body node at the hood's own height. `GEN_FE_COWL=1` writes the whole post (it
     // takes the sill's node under the front door in the reduction: two side pole rows out),
-    // `=0` none.
-    let mode = std::env::var("GEN_FE_COWL").unwrap_or("2".into());
+    // unset or `=0` none.
+    let mode = std::env::var("GEN_FE_COWL").unwrap_or("0".into());
     if mode != "1" && mode != "2" && mode != "3" {
         return Vec::new();
     }
@@ -320,8 +321,8 @@ pub(super) fn keep_kerb_mass(parts: &mut [Part], extra: f64) {
 /// A hood rib's section (across the car, deep; m).
 const HOOD_RIB: (f64, f64) = (0.06, 0.03);
 
-/// The hood's inner ribs (§30.13; adopted: 4 ribs, no soft line; `GEN_FE_HOOD_RIBS=N,S` another
-/// count and line, `=0` none). A production hood's inner
+/// The hood's inner ribs (§30.13; off unless set: `GEN_FE_HOOD_RIBS=N,S`, `4,0` with the
+/// corner hold). A production hood's inner
 /// panel is a frame of hat sections under the skin, interrupted along a line across the hood
 /// where it is made to fold. A design's hood is its two faces alone: the reduced hood's beams
 /// along the car yield at 0.3 kN (the converted cars' 0.6 to 1.9) and in the 56 km/h wall it
@@ -330,7 +331,7 @@ const HOOD_RIB: (f64, f64) = (0.06, 0.03);
 /// hood's gauge and grade and part of its sheet, each left out for an eighth of the hood's
 /// length about `S` of it from the nose (0: no soft line). Returns the steel added (kg).
 pub(super) fn hood_ribs(hood: &mut Part) -> f64 {
-    let Some((n, soft)) = std::env::var("GEN_FE_HOOD_RIBS").ok().or(Some("4,0".into())).and_then(|v| v.split_once(',').and_then(|(a, b)| Some((a.parse::<usize>().ok()?, b.parse::<f64>().ok()?)))) else { return 0.0 };
+    let Some((n, soft)) = std::env::var("GEN_FE_HOOD_RIBS").ok().and_then(|v| v.split_once(',').and_then(|(a, b)| Some((a.parse::<usize>().ok()?, b.parse::<f64>().ok()?)))) else { return 0.0 };
     let Some(gauge) = hood.thickness else { return 0.0 };
     let (lo, hi) = hood.v.iter().fold((DVec3::splat(f64::MAX), DVec3::splat(f64::MIN)), |(lo, hi), x| (lo.min(*x), hi.max(*x)));
     let (half, len, (wide, deep)) = (hi.x.max(-lo.x), hi.z - lo.z, HOOD_RIB);
