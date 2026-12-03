@@ -4,7 +4,7 @@ from two cameras that frame the car itself: front three-quarter from the left, a
 side. Same files as `engine/tools/vehicle-gen/render_film.py` reads.
 
     Blender -b --factory-startup --python blender_fe_bind_stills.py -- FILM_DIR OUT_DIR [--size 1280x720] [--samples 16]
-        [--engine eevee|cycles] [--video] [--views front_left,right_side]
+        [--engine eevee|cycles] [--video] [--views front_left,right_side,hood_profile,hood_above]
 
 Writes OUT_DIR/<film dir name>_<frame>_<camera>.png. EEVEE (the default) renders on the GPU:
 run it under the GPU lock (engine/scripts/with-gpu-lock.py). `--engine cycles` renders on the
@@ -126,6 +126,9 @@ sc.collection.objects.link(cam)
 sc.camera = cam
 
 
+AT = {}
+
+
 def look(at, frm):
     d = np.asarray(at) - np.asarray(frm)
     cam.location = frm
@@ -143,9 +146,17 @@ def cameras(lo, hi):
     span = float(np.max(hi - lo))
     # The car's front is toward Blender -Y; its left is +X.
     at = (c[0], c[1], 0.45 * (lo[2] + hi[2]))
+    # The hood's views look at the front third from close by, the wall drawn as its footprint:
+    # `hood_profile` square on from the left at the hood's height (a fold or a lifted edge
+    # shows as the hood's line), `hood_above` down onto the hood and cowl from the front left.
+    global AT
+    front = (c[0], c[1] - 0.27 * span, 0.62 * hi[2])
+    AT = {"hood_profile": front, "hood_above": front}
     return at, {
         "front_left": (c[0] + 0.75 * span, c[1] - 0.95 * span, 0.42 * span),
         "right_side": (c[0] - 1.25 * span, c[1] + 0.05 * span, 0.22 * span),
+        "hood_profile": (c[0] + 0.80 * span, c[1] - 0.27 * span, 0.72 * hi[2]),
+        "hood_above": (c[0] + 0.42 * span, c[1] - 0.62 * span, 0.62 * span),
     }
 
 
@@ -179,8 +190,8 @@ for k in range(n):
     me.update()
     at, views = fixed if video else cameras(lo, hi)
     for v in todo:
-        look(at, views[v])
-        wall_as_footprint(video and v == "front_left")
+        look(AT.get(v, at), views[v])
+        wall_as_footprint(v.startswith("hood_") or (video and v == "front_left"))
         sc.render.filepath = os.path.join(out, v, "f%04d.png" % k) if video else os.path.join(out, "%s_%d_%s.png" % (name, k, v))
         bpy.ops.render.render(write_still=True)
 print("wrote", out)
