@@ -1583,3 +1583,10 @@ part, `roofcmp.py` the roof's beams):
   shortens 40-51 mm in the frontals, the converted cars' 1-203; the twin's 1-2 in every crash.
   The roof's carriers at the middle of the references' gauge dropped it 131 mm in the 56 wall
   (past every reference), at the most 1 mm: their place in the range is swept next.
+  Swept (A-pillar, roof rail, headers, C-pillar together at q 0.6, 0.7, 0.8, 0.9; four fitted
+  meshes each): medians 51, 51, 51 and 55 of 67 (q = 1: 54), the roof's frontal drop 2-7 mm in
+  every one. The roof's carriers do not set it; the 131 mm drop measured before came with the
+  sill, pillars and floor at the middle too. Nothing adopted: the frontal roof and door rows and
+  the pole's door all follow how the lower cabin (sill, floor, hinge pillar) bends, which is the
+  next thing to measure against the references (the side-bow gauges above, on every reference,
+  in every crash) before another change.
