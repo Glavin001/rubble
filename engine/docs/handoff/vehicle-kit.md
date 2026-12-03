@@ -465,9 +465,15 @@ part, `roofcmp.py` the roof's beams):
     but the wall crash's front share 50-51 % (was 68; measured 71-72);
   - only the door ring's joints (pillars, sill, roof rail: 16 nodes, members 54): offset door
     233-304, wall door 84-95 (was 101-110); wall front share 51-55 %, wall roof drop worse.
-  Next: which joints and which member stations the wall crash's front share needs (it fell
-  in both), before choosing what gets the nodes; or a larger body budget, which changes the
-  reduction for every car and is the owner's call.
+  - the door ring's and the front load path's joints (front rail, crash box, rail root: 22
+    nodes, members 50): wall front share back to 64 %, offset door 192-249; but the wall roof
+    drop 135-160 mm (was 44-57; measured 1-3) and the wall wheelbase 248-278 (measured 207-217).
+  Each family of joints holds up a different part of the car (front joints the wall crash's
+  front share, the others the roof), and with members first the twin spreads its member nodes
+  much as the measured car does. The 132-node budget is what is short: the measured car needs
+  no joint nodes because its members' end stations fall on its joints. Next: put the members'
+  end stations on the kit's joints (one node for both) rather than a hard point beside a
+  station; a larger body budget changes the reduction for every car and is the owner's call.
 
 ## TODO, in order
 
