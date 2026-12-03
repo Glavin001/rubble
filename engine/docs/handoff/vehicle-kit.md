@@ -1300,3 +1300,31 @@ part, `roofcmp.py` the roof's beams):
   wall fitted to these is thick: where the fit asks a gauge past the part table's range, the
   member's section grows to the range's largest first, and what is left is reported, not
   clamped.
+- Built (`tools/vehicle-kit/frame_fit.py`, new): each catalog member along the reference
+  frame's node chain for its load path (a local map names the chains), each panel through a
+  node grid (floor at the frame's floor nodes with the tunnel, firewall, rear floor, aprons,
+  strut towers, torque boxes, quarter inners, rear wheel houses), the door beams on the doors'
+  mid-height nodes; the part table's section, gauge and yield. Lumps, hubs and riding mass from
+  the frame's node masses (mounts at the frame's nodes are joined at the kit body's nearest
+  point, `snap`). The outer panels as above (`FIT_SKIN_SHEETS=1`: skin parts as panels only; a
+  door's outer swept as a member left its inner outside the door). `drawn_summary.py` puts the
+  front axle at z = 0: with it at 1.17 m the reduction read the doors as ahead of the axle.
+- The reduction's classes: the twin's fenders reach 0.8 m behind its front axle and were read
+  as doors, and its doors (31 kg with trim, glass and mirror) outweighed 0.12 of its 215 kg of
+  welded steel and were read as lumps. `kit_hints.py` (new; `car.sh KIT_HINTS=1`, off by
+  default) tells the reduction fenders are body and lets a closure weigh 0.2 of the welded steel
+  (hints `closure_share`, new; the default 0.12 is unchanged). Hinting a cover "bumper" or a
+  door "closure" left it without a group and lost its mass: the classifier places those.
+- Where it stands (part table middle gauges): parks at 6 mm, every rulebook rule but the skin's
+  coverage (C1) and triangle count (C9); 15 of 51 rows; no energy created. The front crushes
+  further than the reference's (56 wall 566 against 430 mm) and the cabin shortens (wheelbase
+  0.54-0.82 m against 0.07-0.11 in the two wall crashes; the pole inside the bar). By depth
+  band in the 56 wall: the first 0.6 m crushes 400 mm (reference 255), the cabin 160 more
+  (18), and behind the door's rear edge 160 more, where the sills ended with nothing carrying on.
+- A bound (`FRAME_GAUGE_AT=1`, unset by default: every part at the references' greatest gauge,
+  325 kg of members against 165): 20 of 51 rows, the 56 wall's cabin share inside the bar
+  (16 % against 13), wheelbase 267 mm. What remains is the front's crush: the reference's nose
+  is 0.55-0.75 m long, so past 0.6 m of crush the wall drives the front wheels back.
+- Next: the collision skin along the sides (a door's skin is 0.29 m2 against its 1.3 m2 outer;
+  C1 p99 0.39 m), then each part's gauge fitted inside the references' range to the
+  references' strength across each plane (not the reference's beams: those are not steel).

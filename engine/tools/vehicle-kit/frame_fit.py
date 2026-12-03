@@ -39,6 +39,10 @@ import re
 import sys
 
 HUB_R, CELL = 0.35, 0.5
+# FRAME_GAUGE_AT=q (unset by default: the middle of the references' gauge by area): each part's
+# gauge at q of the way from the references' least to their most, for measuring what the gauge
+# does (a bound, not a fit)
+GAUGE_AT = float(os.environ["FRAME_GAUGE_AT"]) if os.environ.get("FRAME_GAUGE_AT") else None
 TABLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "docs", "vehicle-part-table.md")
 
 
@@ -63,7 +67,9 @@ def table():
                 (w, wm), (h, hm) = mid(c[2]), mid(c[4])
                 sec.setdefault(c[1].split(" ")[0], (w, h, wm, hm))
             elif " of " in c[2] and c[1] not in gy:
-                gy[c[1]] = (mid(c[7])[0], mid(c[10])[0])
+                lo, hi = (float(x) for x in c[9].split(" to ")) if " to " in c[9] else (0.0, 0.0)
+                g = mid(c[7])[0] if GAUGE_AT is None else lo + GAUGE_AT * (hi - lo)
+                gy[c[1]] = (g, mid(c[10])[0])
         except ValueError:
             pass
     return sec, gy
