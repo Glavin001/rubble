@@ -75,13 +75,17 @@ pub fn perf_flags_default() -> u32 {
 /// CUDA matrix row bit for bit with its invariant check, -10 % on the 20-car derby and mountain, no row
 /// slower past the gate's noise; the GPU suites pass with it). `RUBBLE_PERF_FLAGS2=<mask>` replaces it
 /// (0: none); `RUBBLE_FLEET_HOIST=0` turns the hoist off (the opt-out), `=1` on; `RUBBLE_FLEET_KEEP_PILE=1`
-/// adds the kept candidates on piles. And [`PERF2_WIDE_RAYS_BESIDE`] and [`PERF2_WIDE_HUB_SUMS`]
+/// adds the kept candidates on piles. And [`PERF2_FLEET_GIANT_LIST`] (hoisted-detection.md §8.3: 32 CUDA rows
+/// bit for bit with the invariant check, the lab's torn 8-car mountain -12 %, no row slower);
+/// `RUBBLE_FLEET_GIANT_LIST=0` off. And [`PERF2_FLEET_GIANT_ANY`] (no length limit on the giant list;
+/// engine/docs/hoisted-detection.md §8.4: the CUDA matrix bit for bit with the invariant check, no row slower);
+/// `RUBBLE_FLEET_GIANT_ANY=0` off. And [`PERF2_WIDE_RAYS_BESIDE`] and [`PERF2_WIDE_HUB_SUMS`]
 /// (measurements/wide-floor.md: every CUDA matrix row bit for bit, none slower), and
 /// [`PERF2_CPL_LIST_SHRINK`] (measurements/ring-impact-wide.md: the ring's impact -8 % and -10 % on
 /// CUDA, -5 % to -10 % on Metal, every row bit for bit, none slower past the gate's noise).
 pub fn perf_flags2_default() -> u32 {
     let var = |k: &str| std::env::var(k).ok();
-    let on = PERF2_FLEET_HOIST | PERF2_WIDE_RAYS_BESIDE | PERF2_WIDE_HUB_SUMS | PERF2_CPL_LIST_SHRINK;
+    let on = PERF2_FLEET_HOIST | PERF2_FLEET_GIANT_LIST | PERF2_FLEET_GIANT_ANY | PERF2_WIDE_RAYS_BESIDE | PERF2_WIDE_HUB_SUMS | PERF2_CPL_LIST_SHRINK;
     let base = var("RUBBLE_PERF_FLAGS2").and_then(|v| v.parse::<u32>().ok()).unwrap_or(on);
     let hoist = match var("RUBBLE_FLEET_HOIST").as_deref() {
         Some("0") => 0,
@@ -89,7 +93,17 @@ pub fn perf_flags2_default() -> u32 {
         _ => base & PERF2_FLEET_HOIST,
     };
     let pile = if var("RUBBLE_FLEET_KEEP_PILE").as_deref() == Some("1") { PERF2_FLEET_KEEP_PILE } else { 0 };
-    (base & PERF2_ALL & !PERF2_FLEET_HOIST) | hoist | pile
+    let giant = match var("RUBBLE_FLEET_GIANT_LIST").as_deref() {
+        Some("0") => 0,
+        Some("1") => PERF2_FLEET_GIANT_LIST,
+        _ => base & PERF2_FLEET_GIANT_LIST,
+    };
+    let any = match var("RUBBLE_FLEET_GIANT_ANY").as_deref() {
+        Some("0") => 0,
+        Some("1") => PERF2_FLEET_GIANT_ANY,
+        _ => base & PERF2_FLEET_GIANT_ANY,
+    };
+    (base & PERF2_ALL & !(PERF2_FLEET_HOIST | PERF2_FLEET_GIANT_LIST | PERF2_FLEET_GIANT_ANY)) | hoist | pile | giant | any
 }
 
 /// [`schedule::Switches::wide_list`]'s default on every host: on (car-step-floor.md §8: the

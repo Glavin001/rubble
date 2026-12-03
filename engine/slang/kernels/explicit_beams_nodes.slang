@@ -30,12 +30,22 @@ bool contactRetired(uint4 tn, uint h)
 
 uint nodeUpdateShapes(uint gi, uint4 info, uint vehicle, uint local, uint step, float3 origin, uint flagsV,
                       float ground, uint boxOff, uint boxCount, uint beamOff, uint groupOff, uint groupCount, bool hits,
-                      bool solo);
+                      bool solo, float3 fBeams);
 // Explicit vehicles against rigid bodies (explicit_beams_rigid.slang).
 bool cplHas(uint v);
 uint nodeUpdateCoupled(uint gi, uint4 info, uint vehicle, uint local, uint step, float3 origin, uint flagsV,
                        float ground, uint boxOff, uint boxCount, uint beamOff, uint groupOff, uint groupCount, bool hits,
-                       bool solo);
+                       bool solo, float3 fBeams);
+
+// Last step's beams (with its group breaks) on node gi's force slot: the update's every form
+// starts from it, so it is summed here, once, above the forms' dispatch (one beamSum call
+// site for the update; the forms took the same sum of the same words in the same order, and
+// nothing a form does before its sum writes the incidence entries, the group words or the
+// beams' marks that the sum reads or writes).
+float3 nodeBeams(uint gi, uint4 info, uint step, uint beamOff, uint groupOff, uint groupCount)
+{
+    return beamSum(gNodes[gi * 3u + 2u].xyz, info, beamOff, groupOff, groupCount, (step + 1u) & 1u, true);
+}
 
 void nodeUpdate(uint gi, uint4 info, uint vehicle, uint local, uint step, float3 origin, uint flagsV, float ground,
                 uint boxOff, uint boxCount, uint beamOff, uint groupOff, uint groupCount, bool hits)
@@ -50,31 +60,32 @@ void nodeUpdate(uint gi, uint4 info, uint vehicle, uint local, uint step, float3
     // update adds them, in each of its forms: slideTake's sum at one call site.)
     if ((info.x >> NODE_SLOT_SHIFT) != 0u) gSlideTaken = slideTakeForce(info.x >> NODE_SLOT_SHIFT);
 #endif
+    float3 fBeams = nodeBeams(gi, info, step, beamOff, groupOff, groupCount);
     if (cplHas(vehicle))
     {
         nodeUpdateCoupled(gi, info, vehicle, local, step, origin, flagsV, ground, boxOff, boxCount, beamOff, groupOff,
-                          groupCount, hits, false);
+                          groupCount, hits, false, fBeams);
         return;
     }
     if ((flagsV & (FLAG_SHAPES | FLAG_CFORCE | FLAG_TREAD | FLAG_TWO_BODY | FLAG_CLIP_MEM | FLAG_SHIFT_MEM)) != 0u)
     {
         nodeUpdateShapes(gi, info, vehicle, local, step, origin, flagsV, ground, boxOff, boxCount, beamOff, groupOff,
-                         groupCount, hits, false);
+                         groupCount, hits, false, fBeams);
         return;
     }
 #ifdef EB_AERO
     if ((flagsV & FLAG_FUSEDRAG) != 0u)
     {
         nodeUpdateFuse(gi, info, vehicle, origin, ground, boxOff, boxCount, beamOff, groupOff, groupCount,
-                       (step + 1u) & 1u, hits);
+                       (step + 1u) & 1u, hits, fBeams);
         return;
     }
 #endif
     float4 P = gNodes[gi * 3u];
     float4 V = gNodes[gi * 3u + 1u];
-    // Last step's beams (with its group breaks) and self-collision.
+    // Last step's beams (with its group breaks, nodeBeams) and self-collision.
     float selfGroup = gNodes[gi * 3u + 2u].w; // JBeam self-collision group (kept)
-    float3 f = beamSum(gNodes[gi * 3u + 2u].xyz, info, beamOff, groupOff, groupCount, (step + 1u) & 1u, true);
+    float3 f = fBeams;
     if (hits)
     {
         f = f + accForce(gi);
@@ -120,7 +131,7 @@ void nodeUpdate(uint gi, uint4 info, uint vehicle, uint local, uint step, float3
 #ifdef EB_VV_SOLO
 #ifdef EB_AERO
 uint nodeUpdateFuseSolo(uint gi, uint4 info, uint vehicle, float3 origin, float ground, uint boxOff, uint boxCount,
-                        uint beamOff, uint groupOff, uint groupCount, uint parity, bool hits);
+                        uint beamOff, uint groupOff, uint groupCount, uint parity, bool hits, float3 fBeams);
 #endif
 // nodeUpdate for the solo frame: also whether the node left the frame bounds.
 uint nodeUpdateSolo(uint gi, uint4 info, uint vehicle, uint local, uint step, float3 origin, uint flagsV, float ground,
@@ -134,21 +145,22 @@ uint nodeUpdateSolo(uint gi, uint4 info, uint vehicle, uint local, uint step, fl
 #ifdef EB_SLIDES
     if ((info.x >> NODE_SLOT_SHIFT) != 0u) gSlideTaken = slideTakeForce(info.x >> NODE_SLOT_SHIFT);
 #endif
+    float3 fBeams = nodeBeams(gi, info, step, beamOff, groupOff, groupCount);
     if (cplHas(vehicle))
     {
         return nodeUpdateCoupled(gi, info, vehicle, local, step, origin, flagsV, ground, boxOff, boxCount, beamOff,
-                                 groupOff, groupCount, hits, true);
+                                 groupOff, groupCount, hits, true, fBeams);
     }
     if ((flagsV & (FLAG_SHAPES | FLAG_CFORCE | FLAG_TREAD | FLAG_TWO_BODY | FLAG_CLIP_MEM | FLAG_SHIFT_MEM)) != 0u)
     {
         return nodeUpdateShapes(gi, info, vehicle, local, step, origin, flagsV, ground, boxOff, boxCount, beamOff,
-                                groupOff, groupCount, hits, true);
+                                groupOff, groupCount, hits, true, fBeams);
     }
 #ifdef EB_AERO
     if ((flagsV & FLAG_FUSEDRAG) != 0u)
     {
         return nodeUpdateFuseSolo(gi, info, vehicle, origin, ground, boxOff, boxCount, beamOff, groupOff, groupCount,
-                       (step + 1u) & 1u, hits);
+                       (step + 1u) & 1u, hits, fBeams);
     }
 #endif
     float4 P = gNodes[gi * 3u];
@@ -156,9 +168,9 @@ uint nodeUpdateSolo(uint gi, uint4 info, uint vehicle, uint local, uint step, fl
     // last at its end).
     if (any(abs(P.xyz - gsVvBounds[0]) > gsVvBounds[1])) vvReportOutside(vehicle);
     float4 V = gNodes[gi * 3u + 1u];
-    // Last step's beams (with its group breaks) and self-collision.
+    // Last step's beams (with its group breaks, nodeBeams) and self-collision.
     float selfGroup = gNodes[gi * 3u + 2u].w; // JBeam self-collision group (kept)
-    float3 f = beamSum(gNodes[gi * 3u + 2u].xyz, info, beamOff, groupOff, groupCount, (step + 1u) & 1u, true);
+    float3 f = fBeams;
     if (hits)
     {
         f = f + accForce(gi);
@@ -367,7 +379,7 @@ void staticGuard(float3 x, uint boxOff, uint boxCount, inout float3 vel)
 // for a vehicle with static shapes: its box slots tested in order as above.
 uint nodeUpdateShapes(uint gi, uint4 info, uint vehicle, uint local, uint step, float3 origin, uint flagsV,
                       float ground, uint boxOff, uint boxCount, uint beamOff, uint groupOff, uint groupCount, bool hits,
-                      bool solo)
+                      bool solo, float3 fBeams)
 {
     float4 P = gNodes[gi * 3u];
 #ifdef EB_VV_SOLO
@@ -380,7 +392,7 @@ uint nodeUpdateShapes(uint gi, uint4 info, uint vehicle, uint local, uint step, 
     float3 shift = shiftTake(gi, flagsV);
     float lift = 0.0; // §37's ground position step
     float selfGroup = gNodes[gi * 3u + 2u].w; // JBeam self-collision group (kept)
-    float3 f = beamSum(gNodes[gi * 3u + 2u].xyz, info, beamOff, groupOff, groupCount, (step + 1u) & 1u, true);
+    float3 f = fBeams; // (nodeBeams: summed before the forms' dispatch)
     if (hits)
     {
         f = f + accForce(gi);

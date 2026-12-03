@@ -32,6 +32,7 @@ use serde_json::{json, Value};
 #[path = "vehicle_lab/census.rs"] mod census;
 #[path = "vehicle_lab/ab.rs"] mod ab;
 #[path = "vehicle_lab/kernel_profile.rs"] mod kernel_profile;
+#[path = "vehicle_lab/step_log.rs"] mod step_log;
 use census::*;
 
 fn arg(k: &str) -> Option<String> {
@@ -2541,6 +2542,7 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
         let frames = world.poll_blocking()?;
         let ms = t.elapsed().as_secs_f64() * 1e3;
         wall_steps.push((lab.bench.t, ms));
+        step_log::write(&frames, lab.bench.t as f64)?;
         // Vehicle sleep: each car's first sleep, its wakes, and who sleeps now.
         for e in frames.iter().flat_map(|f| f.explicit_sleep.iter()) {
             let v = e.vehicle as usize;
@@ -2753,14 +2755,9 @@ fn mountain_perf(template: &ExplicitBeams, gpu: bool) -> anyhow::Result<()> {
             if let Some(x) = world.explicit_vehicles() {
                 let all = x.positions();
                 if all.len() > 1 {
-                    let d: Vec<String> = all
-                        .iter()
-                        .map(|p| {
-                            let (lo, hi) = p.iter().fold((glam::Vec3::splat(f32::MAX), glam::Vec3::splat(f32::MIN)), |(a, b), q| (a.min(*q), b.max(*q)));
-                            format!("{:.1}", (hi - lo).length())
-                        })
-                        .collect();
-                    println!("   boxes m: {}", d.join(" "));
+                    println!("   boxes m: {}", box_diagonals(&all));
+                    // (FK_DEBUG=1: each car's giant triangles.)
+                    giant_census(template, &all);
                     // (median node speed / fastest node, km/h: a body that has blown up
                     // has nodes far faster than its own motion.)
                     let v: Vec<String> = x

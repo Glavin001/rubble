@@ -30,6 +30,29 @@ impl ExplicitBeamsGpu {
         let fk_acc = w[plan::W_VV_FLEET] as usize + nv * (plan::FLEET_OWN_WORDS + 1 + 1024) + plan::FLEET_CTL_WORDS;
         let pairs: Vec<u32> = (0..nv).map(|v| acc[fk_acc + 14 * v + 4]).collect();
         eprintln!("     fk pairs listed at the last build: {} (most an owner {})", pairs.iter().map(|&p| u64::from(p)).sum::<u64>(), pairs.iter().max().unwrap_or(&0));
+        // (PERF_FLEET_HOIST's words, explicit_beams_fleet_track.slang fhBase: after fkAccCtl(4),
+        // per node a slack, per group 8, then the check's counters. A vehicle's giant-triangle
+        // tag (FH_GIANT) is current when it holds this pass: its group, when stale, sends every
+        // pass to today's front without a build, fhDecide.)
+        let fh = fk_acc + 14 * nv + 5;
+        let check = fh + nodes + 8 * nv;
+        let giant: Vec<u8> = (0..nv).map(|v| u8::from(acc[fk_acc + 14 * v] == (0x8000_0000 | c[14]))).collect();
+        let tagged: Vec<u8> = (0..nv).map(|v| u8::from(acc[fk_acc + 14 * v] & 0x8000_0000 != 0)).collect();
+        let stale: Vec<u32> = (0..nv).map(|v| acc[fk_acc + 14 * v + 3]).collect();
+        let built: Vec<u32> = (0..nv).map(|v| acc[fk_acc + 14 * v + 2]).collect();
+        eprintln!(
+            "     fh: backoff left {} thrash {} streak {} over {}; giant now {:?} (ever {:?}); stale {:?}; built {:?}; group giant {:?} stale {:?}",
+            acc[check + 1] as i32,
+            acc[check + 2] as i32,
+            acc[check + 3] as i32,
+            acc[fk_acc + 14 * nv + 2] as i32,
+            giant,
+            tagged,
+            stale,
+            built,
+            (0..nv).map(|g| acc[fh + nodes + 8 * g + 6]).collect::<Vec<_>>(),
+            (0..nv).map(|g| acc[fh + nodes + 8 * g + 7]).collect::<Vec<_>>()
+        );
         eprintln!(
             "     fk pile: epoch {} (list's {}), covered {:?}; allowance between vehicles {:.3} m; wild nodes at the build {wild} of {nodes}",
             next[pile],

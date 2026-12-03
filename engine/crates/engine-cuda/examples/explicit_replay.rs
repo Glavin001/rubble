@@ -414,7 +414,7 @@ fn hoist_stats(
     let before = ctl(x)?;
     apply(x, on)?;
     println!(
-        "   hoist stats ({}): builds {} reused {} fell {} mode {} wait {} over {} kept {} ({frames} frames)",
+        "   hoist stats ({}): builds {} reused {} fell {} mode {} wait {} over {} kept {} most an owner {} ({frames} frames)",
         if on { "on" } else { "off" },
         after[5].wrapping_sub(before[5]),
         after[6].wrapping_sub(before[6]),
@@ -423,7 +423,9 @@ fn hoist_stats(
         after[3] & 0xFFFF,
         after[4] >> 7,
         // (Pairs kept, summed over the builds.)
-        after[7].wrapping_sub(before[7])
+        after[7].wrapping_sub(before[7]),
+        // (The most pairs one owner kept at a build, ever: FK_MOST.)
+        after[9]
     );
     for _ in 0..frames {
         x.frame(steps)?;
@@ -463,6 +465,8 @@ fn apply_switch(x: &mut CudaExplicitBeams, switch: &str, perf0: u32, perf2: u32,
         }
         // Vehicle contact's frames without a group on the wide passes.
         "vvwide" => x.planner_mut().set_vv_wide(on),
+        // The levels' early end in a substep whose group has no hit (on: the default).
+        "levelsempty" => x.planner_mut().set_levels_empty(on),
         // A wide frame without the fleet-wide front (on) against with it (vv_wide::front_kept).
         "vvwidefleet" => engine_exec::explicit_plan::vv_wide::set_front_kept(Some(!on)),
         // Measurement (time only: the halves differ by design): vehicle contact on
@@ -533,7 +537,7 @@ fn apply_switch(x: &mut CudaExplicitBeams, switch: &str, perf0: u32, perf2: u32,
             let mask: u32 = s["ablate=".len()..].parse()?;
             x.planner_mut().set_ablation(if on { mask } else { 0 });
         }
-        other => anyhow::bail!("switch {other} is not on this host (perf=MASK, perf2=MASK, keeppile, hoist, groupsplit, selfsplit, surffast, surffast_contact, vvwide, vv, widelist, widelistu, wnl, wl, fused, wide, coupledwide, worldsched, labsched, devindirect, cplrec, cplon, ablate=MASK)"),
+        other => anyhow::bail!("switch {other} is not on this host (perf=MASK, perf2=MASK, keeppile, hoist, groupsplit, selfsplit, surffast, surffast_contact, vvwide, levelsempty, vv, widelist, widelistu, wnl, wl, fused, wide, coupledwide, worldsched, labsched, devindirect, cplrec, cplon, ablate=MASK)"),
     }
     Ok(())
 }
@@ -554,6 +558,15 @@ fn replay_perf_masks(x: &mut CudaExplicitBeams) -> u32 {
         x.planner_mut().set_perf_flags(perf0);
         perf0 = x.planner_mut().perf_flags();
         println!("replay perf flags {perf0} (clear {clear}, set {set})");
+    }
+    // (`RUBBLE_REPLAY_PERF2_SET=MASK`: the callers' second word's bits added on both halves, as
+    // RUBBLE_REPLAY_PERF_SET for the first: a fixture carries its maker's second word, so a new
+    // default reaches a two-build A/B's head only this way.)
+    let set2 = env_u("RUBBLE_REPLAY_PERF2_SET", 0);
+    if set2 != 0 {
+        let p2 = x.planner_mut().perf_flags2() | set2;
+        x.planner_mut().set_perf_flags2(p2);
+        println!("replay perf flags2 {} (set {set2})", x.planner_mut().perf_flags2());
     }
     // (PERF_FLEET_HOIST's invariant check and margin: not perf flags, so a fixture's planner does not
     // carry this run's; from the environment, the same on both sides of the A/B.)

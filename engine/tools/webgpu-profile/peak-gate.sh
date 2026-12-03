@@ -6,6 +6,11 @@
 # the configuration each row really ran (read from the page's World, not from the URL) and a
 # PASS/FAIL verdict.
 #
+# The step is timed with every picture timed too (the pages' "Time the drawing", default
+# every picture). With about every other picture untimed, the lab's first steps showed 4–10 ms
+# rigid spikes (docs/profiling-webgpu.md, "Every picture timed"). The report's "step against
+# the drawing" table sets the steps against the pictures on the GPU clock (the window test).
+#
 #   tools/webgpu-profile/peak-gate.sh [--tag TAG] [--compare OLD_TAG] [--repeat N] [--warm-cache] [SCENARIO...]
 #
 # From engine/. Writes <repo>/out/chrome-peak/TAG/{summary.json,table.md} (and one folder
@@ -48,7 +53,9 @@
 # e.g. EXTRA_QUERY=levelsOnceOffsets=1; the lab's perf-flag controls mirror their URL params;
 # EXTRA_QUERY=vehicleSleep=1 turns on the lab's "vehicle sleep" control at the engine's
 # thresholds, with sleepSpeed=M/S, sleepReach=MM, sleepDwell=STEPS to change them;
-# tools/vehicle-sleep/chrome-window.sh runs the rows both ways),
+# tools/vehicle-sleep/chrome-window.sh runs the rows both ways; EXTRA_QUERY=draw=0 turns
+# off the lab's and the ring's "draw the picture" control: the World alone on the GPU;
+# EXTRA_QUERY=drawTimer=one|off times the drawing only while no reading is out, or never),
 # LOCK_WAIT (seconds the batch may wait for the GPU lock, default 3600), SITE (the page
 # folder to serve, default crates/engine-webgpu: a copy of it with another build's
 # generated/ measures that build while this tree rebuilds).
@@ -90,6 +97,7 @@ ALL=(
   "derby32-gen|vehicle-lab.html|mode=derby&car=gen&derbyCars=32&timing=step|generated sedan|demolition derby, the page's maximum|"
   "lab20-late|vehicle-lab.html|$LAB&car=gen&cars=20&timing=step|generated sedan|frame-locked, t = 25 to 30 s (natively 270-300 ms steps from t = 25 s)|25,30"
   "lab32-late|vehicle-lab.html|$LAB&car=gen&cars=32&timing=step|generated sedan|frame-locked, t = 15 to 20 s|15,20"
+  "lab8-late|vehicle-lab.html|$LAB&car=gen&cars=8&timing=step|generated sedan|frame-locked, t = 12 to 21 s (real time: +3 ms from t 16.5, +5.5 ms from 19.5)|12,21"
   "ring-gen-lock|brick-ring-drive.html|car=gen&auto=1&timing=step|generated sedan|frame-locked ring, sleep ON, t = 6.5 to 12 s (impact at 6.8 s, then the car among the bricks)|6.5,12"
 )
 PICK=("$@")
