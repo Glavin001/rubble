@@ -1189,3 +1189,16 @@ part, `roofcmp.py` the roof's beams):
   rail's middle (0.2-0.3 m: 3,199 to 1,665 mm² of fitted outline) but not its rear end: the cut
   there (888 mm² of sheet) and the fitted outline (995) already agree, so the rail's end is not an
   artefact of the cut. Not run in a crash; with the finding above it is not the front's cause.
+- Correction, the same day: the gauges compare different points, not the same depth. The front
+  overhang's nose is the body node furthest forward (`refs_and_gauges`): the twin's a low centre
+  node 0.26 m up, the measured car's the radiator support's top 0.73 m up; the roof gauge's top
+  is a panel skin node 0.17 m off the centre in the twin (above). `tools/vehicle-kit/zband.py`
+  (new; `crash_outlines --positions`) bins the nodes by depth from the nose and gives each band's
+  travel. 56 wall, deepest moment, against the measured car: the nose 653 mm (486), the band at
+  0.8-1.0 m 215 (145), the cabin's bands 1.8-2.6 m 26-37 (51-65); at rest 474 at the nose (279).
+  The twin's front crushes further than the measured car's ahead of the axle and keeps more of
+  it; its cabin shortens less. The "short crush ahead of the axle" row and the "cabin folds"
+  reading above are the gauges' placement, not the car. Next: the front's residual (474 against
+  279 mm at rest: too little springs back) and a gauge rule that picks the same depth and height
+  in every car (the references' gauges are fixed in their conversions, so it is a comparison
+  tool, not a change to the rows).
