@@ -2242,6 +2242,21 @@ roof row outside with the set). Removed: the A-pillar's stub join (superseded by
 reinforcement), the upper rail's lap onto the hinge pillar (the hinge node lost its forward
 tie with it), the hinge pillar's foot brace (door worse).
 
-**Open.** The card's 21 swept rows were single runs; the full card is three. Filmed frames
-and contours against the shipped sedan, and the hood's fold, are not redone on this car.
-The shipped sedan is unchanged.
+**Filmed frames, every crash of the card** (`out/structure/frames_all.sh`: `fe_bind_check
+--film` with `FE_FILM_SCENARIO`/`FE_FILM_SET`, stills by Cycles on the CPU, 10 s a crash, no
+GPU lock; the new car beside the shipped one, wall 40/56/80, offset 40/64/80, pole
+20/32/56/80). Looked at, end frames:
+
+- Wall: the nose crumples back to the wheels at 40, to the screen's base at 80; the hood
+  bows up; the cabin, the screen's frame and the door openings keep their shape at all three.
+- Offset: the struck corner folds, the wheel is pushed back and out, the cover hangs at 80;
+  the cabin keeps its shape. The shipped car's nose stays flatter and wider at 80.
+- Pole: 20 and 32 dent the door; at 56 and 80 the car wraps the pole to its middle (cabin
+  width shrinks 0.33 and 0.51 m; the car before these rules: 0.48 and 0.62) and the far
+  side's door frames stand clear of the roof rail, which has leaned toward the pole. No door
+  fastening breaks. The converted cars at the same speeds wrap the same way and gap at
+  the far pillar.
+
+**Open.** The hood's fold has no adopted rule. The far doors' frames standing clear of the
+roof at pole 56 and 80 is drawn large; whether a seal or a frame's own stiffness would hold
+them is not measured. The shipped sedan is unchanged until the owner's review.
