@@ -2449,6 +2449,14 @@ stays 0.029 m). The row is therefore a header against roof panels: what would cl
 a node in the middle of the sedan's roof, which is the reduction's placement, not a rule
 of the car.
 
+The roof's cross members rail to rail (`GEN_FE_ROOF=1`) with the adopted hood, on the full
+card: the roof at offset 80 comes inside (0.046 m) and the roof at the 56 km/h wall goes
+out the other way (0.14 m; the references' most 0.082, allowed 0.092): 94 of 95 again, a
+different roof row. (In seven hood variants it kept all 21 roof and door rows of the
+offset, pole and 80 km/h wall crashes; the 56 km/h wall is not among those.) Not adopted.
+The sedan's roof gauge is either a header that barely moves or a centre node that moves
+too far: the reduced roof has too few nodes for that gauge to sit between.
+
 Still outside or open: the hood's surface (-17 %, 2 points past), its middle's rise (15 mm
 past, inside as a share of its length), its dome across the car (79 mm against 124 to 146);
 the roof gauge at offset 80, which says the cabin floor between the seats gives less than
