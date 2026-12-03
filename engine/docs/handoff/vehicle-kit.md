@@ -1216,3 +1216,19 @@ part, `roofcmp.py` the roof's beams):
   on the toe board through those links in the measured car and on almost nothing in the twin.
   Next: the twin's node layout under the front rail behind the axle (whether its lower arm's rear
   pickup gets a node, as a hard point of the arm's mount), measured before any change.
+- `FE_HUB_SEED_LINKS=1` (`wheels::build`, off by default; the reduction's default output is
+  unchanged): a hub with no FE joins lands its 12 links on the carrier nodes nearest its three
+  fixed pickups (`wheels::seeds`, where the reduction seeds nodes for them), as the leaf-spring
+  path does at its joins, not on whichever carrier nodes stand nearest the hub. The measured car's
+  links already land on those pickups (its b28l is 4 mm from one) because no other body node is
+  nearer its hubs; the twin's had a node 8 cm behind the axle that took them. With it the twin's
+  beams across the car read the measured car's ahead of the axle (`plane_strength.py`: 1,207 kN at
+  0.3 m against 1,167, was 728; 1,905 at 0.15 against 1,912, was 1,579; 2,546 just behind against
+  3,304, was 1,954), the 56 wall's force at 0.4-0.5 m of crush 431-476 kN (414-428; measured
+  588-693). Four meshes, six crashes (`out/kit/floors/twin_hs` against `twin_ol`): 39-44 of 54
+  inside the four cars' range (36-40), 44-46 with the JBeam car (43-45), 65-68 of 105 rows
+  (67-71), energy created at most 68 J (239). The pictures (56 wall, sent) are alike to before:
+  the fender still tears behind the front wheel and the front door gapes at the A-pillar, where
+  the measured car's fenders stay whole. Adopted for the working twin (its reduction runs with
+  `FE_HUB_SEED_LINKS=1`; `twin_ol_params.json` unchanged): the physically faithful rule, less
+  energy created, a wider range count, rows inside their spread.

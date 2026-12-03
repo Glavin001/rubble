@@ -250,7 +250,21 @@ pub fn build(s: &Summary, cls: &Classification, d: &mut Draft, wheel_kg: &[f64])
     // the hubs' links land where the FE model joins the hub's parts to a carrier: on that
     // carrier's nodes nearest each join; a hub with no such join takes the carriers' nodes
     // inboard of it, as before
-    let joins = if !std::env::var("FE_HUB_JOINS").is_ok_and(|v| v == "1") { vec![Vec::new(); cls.wheels.len()] } else { fe_mounts(s, cls) };
+    let mut joins = if !std::env::var("FE_HUB_JOINS").is_ok_and(|v| v == "1") { vec![Vec::new(); cls.wheels.len()] } else { fe_mounts(s, cls) };
+    // FE_HUB_SEED_LINKS=1 (off by default): a hub with no FE joins lands its links on the
+    // carrier's nodes at its own fixed pickups (`seeds`, where the reduction seeded nodes for
+    // them), not on whichever carrier nodes are nearest the hub: a node 8 cm behind the axle
+    // took the links meant for the lower arm's rear pickup 26 cm behind, and the wheel driven
+    // back in a crash pushed on nothing
+    if std::env::var("FE_HUB_SEED_LINKS").is_ok_and(|v| v == "1") {
+        let carrier = cls.groups.iter().position(|g| g.kind == Kind::Frame).unwrap_or(0);
+        let fixed = seeds(cls);
+        for (w, js) in joins.iter_mut().enumerate() {
+            if js.is_empty() {
+                js.extend(fixed[3 * w..3 * w + 3].iter().map(|&p| (carrier, p)));
+            }
+        }
+    }
     for (g, gr) in cls.groups.iter().enumerate() {
         let Kind::Hub(w) = gr.kind else { continue };
         super::connect::complete(d, g);
