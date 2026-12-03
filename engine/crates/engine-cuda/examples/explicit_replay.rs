@@ -414,7 +414,7 @@ fn hoist_stats(
     let before = ctl(x)?;
     apply(x, on)?;
     println!(
-        "   hoist stats ({}): builds {} reused {} fell {} mode {} wait {} over {} kept {} ({frames} frames)",
+        "   hoist stats ({}): builds {} reused {} fell {} mode {} wait {} over {} kept {} most an owner {} ({frames} frames)",
         if on { "on" } else { "off" },
         after[5].wrapping_sub(before[5]),
         after[6].wrapping_sub(before[6]),
@@ -423,7 +423,9 @@ fn hoist_stats(
         after[3] & 0xFFFF,
         after[4] >> 7,
         // (Pairs kept, summed over the builds.)
-        after[7].wrapping_sub(before[7])
+        after[7].wrapping_sub(before[7]),
+        // (The most pairs one owner kept at a build, ever: FK_MOST.)
+        after[9]
     );
     for _ in 0..frames {
         x.frame(steps)?;
@@ -556,6 +558,15 @@ fn replay_perf_masks(x: &mut CudaExplicitBeams) -> u32 {
         x.planner_mut().set_perf_flags(perf0);
         perf0 = x.planner_mut().perf_flags();
         println!("replay perf flags {perf0} (clear {clear}, set {set})");
+    }
+    // (`RUBBLE_REPLAY_PERF2_SET=MASK`: the callers' second word's bits added on both halves, as
+    // RUBBLE_REPLAY_PERF_SET for the first: a fixture carries its maker's second word, so a new
+    // default reaches a two-build A/B's head only this way.)
+    let set2 = env_u("RUBBLE_REPLAY_PERF2_SET", 0);
+    if set2 != 0 {
+        let p2 = x.planner_mut().perf_flags2() | set2;
+        x.planner_mut().set_perf_flags2(p2);
+        println!("replay perf flags2 {} (set {set2})", x.planner_mut().perf_flags2());
     }
     // (PERF_FLEET_HOIST's invariant check and margin: not perf flags, so a fixture's planner does not
     // carry this run's; from the environment, the same on both sides of the A/B.)

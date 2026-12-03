@@ -38,6 +38,26 @@ picked by name (`run.sh perf=MASK pile wall`).
 The car is the page's generated sedan (`CAR`, as `fast-check.sh`: 548 nodes, 4,251 beams).
 The mountain rows are the lab's multi-car run at the fast-check fixtures' moments.
 
+### Goal rows and the portable fixtures
+
+`matrix.py`'s `GOAL` rows (apart*, clash*, mountain20_*, derby20_*, pole, wall_s, bricks_s,
+pile8_s and the peaks) are named on the command line (`run.sh --make goal`, or by row) and
+are not part of the default gate. Three of them follow the lab page's own trajectory and are
+made with `BIT_EXACT=0` (the replay is still bit-exact):
+
+| row | soft bodies | what | state |
+|---|---|---|---|
+| mountain20_late | 20 | the page's 20-car mountain (surface off) at a 360 m torn triangle | the mountain, 20 cars, t 25.42 |
+| lab8_t13 | 8 | the page's 8-car mountain (surface off), the second before car 4 tears | the mountain, 8 cars, t 13 |
+| lab8_t18 | 8 | the same run after the tear: nine of car 4's triangles 25-35 m across | the mountain, 8 cars, t 18 |
+
+Make them with `BIT_EXACT=0 CAR=... run.sh --make lab8_t13 lab8_t18 mountain20_late`, then
+`matrix.py --make-portable lab8_t13 lab8_t18 mountain20_late` for the CUDA set
+(`out/scenario-matrix/portable/ROW.pfx`). A portable fixture carries its maker's perf words;
+a two-build CUDA A/B whose head has a new default sets it on both halves with
+`RUBBLE_REPLAY_PERF_SET` / `RUBBLE_REPLAY_PERF2_SET` (passed to Modal with `MODAL_OPTS="--env ..."`).
+lab8_t18 is the row for the hoisted list's giant triangles (hoisted-detection.md §8.3).
+
 ### Node-beam structures (rows barrier and truss)
 
 The explicit solver and its loaders take a body with no wheels as they are:

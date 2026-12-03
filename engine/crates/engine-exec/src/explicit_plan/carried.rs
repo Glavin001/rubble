@@ -14,7 +14,10 @@
 //! | 14 | free (was `PERF2_WIDE_HITS_NONE`, removed: wide-floor.md §1) | |
 //! | 15 | [`PERF2_WIDE_RAYS_BESIDE`] | second word, bit 5 |
 //! | 16 | [`PERF2_WIDE_HUB_SUMS`] | second word, bit 6 |
-//! | 17..20 | free | |
+//! | 17 | free | |
+//! | 18 | [`PERF2_FLEET_GIANT_LIST`] | second word, bit 2 |
+//! | 19 | [`PERF2_FLEET_GIANT_ANY`] | second word, bit 3 |
+//! | 20 | free (`LEVELS_ONE_LANE_PAD`, PR #193) | |
 //! | 21 | [`LEVELS_FULL_PAD`]: a substep with no hit in a group runs the whole levels pass (measurement) | |
 //! | 22 | [`PERF2_FLEET_KEEP_PILE`] | second word, bit 1 |
 //! | 23..24 | [`PERF2_FLEET_HOIST`]'s margin: 0 15 cm, 1 5 cm, 2 10 cm (`RUBBLE_FLEET_HOIST_MARGIN`) | |
@@ -51,6 +54,22 @@ pub const PERF2_FLEET_HOIST: u32 = 1;
 /// results bit for bit. `RUBBLE_FLEET_KEEP_PILE=1`, [`FramePlanner::set_fleet_keep_pile`], `--ab-switch
 /// keeppile` or `perf2=2`.
 pub const PERF2_FLEET_KEEP_PILE: u32 = 2;
+/// The callers' second word, bit 2; bit 18 of the word after the beam order. With [`PERF2_FLEET_HOIST`], a
+/// live triangle up to 64 m across (a torn part's, stretched) is listed by a build's every-candidate walk
+/// instead of sending its stale group to today's front every pass (the kernel's `fhGiantList`); a dead one
+/// (a kill beam broken) lists nothing and marks nothing. Past 64 m, or once a build has ended past a room
+/// (until a build keeps its lists), today's 16 m mark. The pairs kept stay capped by the owner's share of
+/// the room. The same pairs tested by the same tests, so the same results bit for bit.
+/// `RUBBLE_FLEET_GIANT_LIST=1`, `--ab-switch perf2=4`.
+pub const PERF2_FLEET_GIANT_LIST: u32 = 4;
+/// The callers' second word, bit 3; bit 19 of the word after the beam order. With [`PERF2_FLEET_GIANT_LIST`],
+/// no length limit: a live triangle of any length is listed by a build's every-candidate walk, and the pairs
+/// kept, capped by the owner's share of the room, are the only bound (engine/docs/measurements/lab8-late.md:
+/// a torn part's triangles pass 64 m at t 19.3 on the lab page and its list fell back). A build past a room is
+/// void and tested exactly (`FK_OVER`), then the hoist's streak sends giants back to the 16 m mark. The same
+/// pairs tested by the same tests, so the same results bit for bit. `RUBBLE_FLEET_GIANT_ANY=1`,
+/// `--ab-switch perf2=8`.
+pub const PERF2_FLEET_GIANT_ANY: u32 = 8;
 /// The callers' second word, bit 5; bit 15 of the word after the beam order. In the wide passes' wheels
 /// workgroup on the list dispatch ([`super::PERF_WIDE_FUSED`], [`super::PERF_AHEAD_APART`],
 /// [`super::PERF_WHEELS_APART`]; that workgroup's chain is the list dispatch's longest), the next step's
@@ -73,9 +92,11 @@ pub const PERF2_WIDE_HUB_SUMS: u32 = 64;
 /// The callers' perf bits kept in the word after [`super::W_BEAM_ORDER`], and where: (bit, its place there).
 const PERF_CARRIED: [(u32, u32); 2] = [(PERF_FLEET_WALK_BOX, 1 << 30), (PERF_OFFSETS_BY_TRI, 1 << 27)];
 /// The callers' second word's bits, and where the word after the beam order holds them.
-const PERF2_CARRIED: [(u32, u32); 4] = [
+const PERF2_CARRIED: [(u32, u32); 6] = [
     (PERF2_FLEET_HOIST, 1 << 26),
     (PERF2_FLEET_KEEP_PILE, 1 << 22),
+    (PERF2_FLEET_GIANT_LIST, 1 << 18),
+    (PERF2_FLEET_GIANT_ANY, 1 << 19),
     (PERF2_WIDE_RAYS_BESIDE, 1 << 15),
     (PERF2_WIDE_HUB_SUMS, 1 << 16),
 ];
@@ -117,7 +138,8 @@ pub const CARRIED_FLAGS: u32 = PERF_FLEET_WALK_BOX | PERF_OFFSETS_BY_TRI;
 #[doc(hidden)]
 pub const CARRIED_WORD: u32 = carried_in(CARRIED_FLAGS);
 /// Every bit of the callers' second word.
-pub const PERF2_ALL: u32 = PERF2_FLEET_HOIST | PERF2_FLEET_KEEP_PILE | PERF2_WIDE_RAYS_BESIDE | PERF2_WIDE_HUB_SUMS;
+pub const PERF2_ALL: u32 =
+    PERF2_FLEET_HOIST | PERF2_FLEET_KEEP_PILE | PERF2_FLEET_GIANT_LIST | PERF2_FLEET_GIANT_ANY | PERF2_WIDE_RAYS_BESIDE | PERF2_WIDE_HUB_SUMS;
 /// The word after the beam order's bits of the callers' second word.
 pub const CARRIED2_WORD: u32 = carried2_in(PERF2_ALL);
 /// [`PERF2_FLEET_HOIST`]'s settings in the same word, which no perf flag carries: the margin (bits 23..24)
@@ -164,6 +186,8 @@ const _: () = {
         PERF2_CARRIED[1].1,
         PERF2_CARRIED[2].1,
         PERF2_CARRIED[3].1,
+        PERF2_CARRIED[4].1,
+        PERF2_CARRIED[5].1,
         1 << 31,
         3 << 28,
         LEVELS_FULL_PAD,
@@ -175,7 +199,7 @@ const _: () = {
         used |= pad[j];
         j += 1;
     }
-    assert!(PERF2_FLEET_HOIST & PERF2_FLEET_KEEP_PILE == 0 && PERF2_ALL.count_ones() == 4);
+    assert!(PERF2_FLEET_HOIST & PERF2_FLEET_KEEP_PILE == 0 && PERF2_ALL.count_ones() == 6);
     assert!(carried2_out(CARRIED2_WORD) == PERF2_ALL && carried_out(CARRIED_WORD) == CARRIED_FLAGS);
 };
 

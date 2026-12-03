@@ -183,6 +183,29 @@
     ],
     null
    ]
+  },
+  {
+   "name": "Torn-triangle list (PR #183), one run, busy machine",
+   "when": "2026-12-02",
+   "what": "hoisted list keeps a torn car's long triangles; ring row is main with every picture timed (PR #182), generated sedan",
+   "rows": [
+    [
+     4.66,
+     6.74
+    ],
+    null,
+    [
+     13.91,
+     20.38
+    ],
+    null,
+    null,
+    [
+     14.02,
+     18.14
+    ],
+    null
+   ]
   }
  ],
  "ring_runs": {
@@ -225,6 +248,30 @@
   ]
  },
  "ledger": [
+  [
+   "Hoisted car-against-car list keeps a torn car's long triangles (up to 64 m)",
+   "kept",
+   "PR #183; on by default",
+   "CUDA two builds, 32 rows bit for bit: 8-car lab after a tear 28.0 → 24.7 ms (−12 %), Mac −9 %; other rows within ±0.7 %. List reuse after the tear 0 → 76–85 % of frames. Chrome 8-car lab median 15.3 → 13.9 ms (busy machine, directional)"
+  ],
+  [
+   "Rigid step spikes of 4–10 ms on a frame's first step",
+   "kept",
+   "PR #182; the gate times every picture by default",
+   "Cause: the picture drawn before the step was not timed and its GPU work landed inside the step's stamps. With every picture timed the rigid step's worst is 0.35 ms and the ring with the generated sedan reads 4.7 median / 6.7 worst"
+  ],
+  [
+   "Chrome's loop counters and index clamps in the car's step",
+   "closed",
+   "measured on native Metal with the same checks; under 2 %; branch claude/tint-loop-checks (docs only)",
+   "Chrome's compiler adds a 64-bit counter to 127 of 132 loops and 1,125 index clamps in the member kernel; all checks cost 10–12 % natively, the loop counters 4–6 % of that. A loop shape the compiler proves finite removes the counter, but only 37 of 127 loops fit it and the hot lane-strided loops do not: measured gain 0–1.5 %. No loop shape removes the index clamps (buffer lengths are runtime). All bit for bit"
+  ],
+  [
+   "Levels: one hit per lane; fewer launches; registers on CUDA",
+   "closed",
+   "bit for bit, under 1 %",
+   "Levels lanes −0.0 to −0.8 % on CUDA; no launch can be removed without changing results (bound 0.8–1.5 ms); register pressure not the cause on CUDA"
+  ],
   [
    "300 ms steps in the 20-car mountain (pair-list overflow fallback)",
    "kept",
