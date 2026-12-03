@@ -1451,3 +1451,20 @@ part, `roofcmp.py` the roof's beams):
   more of the side gives behind the door. Adopted as the best build (local `best_q.json`).
   Next: the B-pillar's latch-end beams (5-21 kN) against the references' B-pillar section, and why
   the ring springs back.
+- The pole bends the whole body in plan, elastically (2026-12-03). Traced together: the struck
+  side's wheelbase shortens 124 mm and its door 112 mm while the far side's lengthen 70 and 74
+  mm, the cabin's width changes 25 mm, and all are back by 90 ms. That is an 8 % strain
+  difference across the car, which no steel holds elastically: the springs are soft against
+  their strength. The strain at which a body beam starts to deform (deform / spring / length):
+  the twin's median 1.9 % (upper quarter 6.2 %) against the four converted cars' 0.9-1.5 %
+  (2.6-4.1 %). The cabin parts at the most of the references' gauge raise strength while the
+  2 kHz budget holds the spring, so the ring springs back where the references' yield.
+- Gauges by load path, measured on all six crashes: the cabin all at the middle, 46 of 54, but the
+  roof drops 131 mm in the 56 wall (references to 83) and 167 at 80: the cabin no longer holds.
+  The sill, B-pillar and hinge pillar alone at the middle: 41, the roof 134 mm. The door ring's
+  lower parts and the floor (sill, B-pillar, hinge pillar, tunnel, floor cross members, floor
+  pan, firewall) at the middle, the roof's carriers (A-pillar, roof rail, headers, C-pillar) at
+  the most: 46 of 54, every miss but the pole's door one of too little, no energy created,
+  parked 2.6 mm; the wall and pole pictures beside the reference show the cabin holding and
+  the same fold. Adopted (local `best_q.json`). The pole's door is still 119 mm (references
+  21-55): the elastic range is the next thing, in the fit's springs, not in gauges.
