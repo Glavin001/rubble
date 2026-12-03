@@ -77,7 +77,8 @@ pub const PERF2_FLEET_GIANT_ANY: u32 = 8;
 /// compute only the context's first part the rays read (the frame: `drvCtx` with `frameOnly`, which
 /// stops there), and the wheel lanes go on to the bars after the barrier as before. Wheels that see bodies keep
 /// their rays on the wheel lanes. The same calls on the same values: the same results bit for bit.
-/// engine/docs/measurements/wide-floor.md §2.
+/// engine/docs/measurements/wide-floor.md §2. It also governs the grouped car's own step (`splitDrive`):
+/// wheel w's rays on lane 32 + w beside the context (engine/docs/measurements/member-wheels.md).
 pub const PERF2_WIDE_RAYS_BESIDE: u32 = 32;
 /// The callers' second word, bit 6; bit 16 of the word after the beam order. With the wheels' own workgroup
 /// on the list dispatch and the tyres split at their hubs' forces ([`super::PERF_TYRE_AHEAD`], not
@@ -86,7 +87,9 @@ pub const PERF2_WIDE_RAYS_BESIDE: u32 = 32;
 /// pending beam (the hits kernel then changes no beam), and the hits kernel's tyres (`drvTyrePost`) add
 /// the contact accumulators to them instead of summing there, on the hits dispatch's longest chain. The
 /// same sums of the same values in the same order, so the same results bit for bit.
-/// engine/docs/measurements/wide-floor.md §3.
+/// engine/docs/measurements/wide-floor.md §3. It also governs the grouped car's own step (`splitDrive`):
+/// wheel w's hub beam sums on lane 64 + w at the drive's start into the same records, read by its tyre
+/// (`drvHubForces`) and cleared after the drive (engine/docs/measurements/member-wheels.md).
 pub const PERF2_WIDE_HUB_SUMS: u32 = 64;
 /// The callers' second word, bit 7; bit 17 of the word after the beam order; on by default. The coupling's candidate
 /// list (rigid shapes a node may touch): a node whose shapes within its skin pass the list's cap (16) kept

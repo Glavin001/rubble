@@ -114,6 +114,47 @@ bool splitWheelsAheadOn()
     return false;
 #endif
 }
+// --- The member's drive chain shortened (pad bits 15 and 16: PERF2_WIDE_RAYS_BESIDE and
+// PERF2_WIDE_HUB_SUMS, which govern the wide path's same moves; measurements/member-wheels.md) ---
+// splitDrive's chain on a wheel lane: the context, the rays, a barrier, the bars (lane 0),
+// a barrier, the tyres (each with its hubs' beam sums), the end. Rays beside: a wheel's
+// rays read of the context only its frame (drvCtx's frameOnly: wideRaysBesideOn), so wheel
+// w's rays run on lane 32 + w (another SIMD group, idle in the drive) on the frame alone,
+// beside the full context on lane w; wheels that see bodies keep theirs on the wheel lanes
+// (wideRaysHere). Hub sums beside: a tyre's hub forces are drvForceNow's `beam sum +
+// accForce`; the beam sum reads the hub node's force word and its beams, which nothing
+// in the drive writes (the node phase follows it; the last step's pending beams resolved
+// before), so wheel w's sums run on lane 64 + w at the drive's start into its records
+// 8..9 (DRV_PRE, unused by the member step otherwise), the tyre adds the accumulators at
+// its time (drvHubForce), and lane 64 + w clears them after the drive's last barrier (a
+// frame leaves them zero). The same calls on the same values: the same bits.
+bool splitRaysBesideOn() { return (gP.beamOrderPad0 & WIDE_RAYS_BESIDE_PAD) != 0u; }
+bool splitHubSumsOn() { return (gP.beamOrderPad0 & HUB_SUMS_AHEAD_PAD) != 0u; }
+// Wheel w's hubs' beam sums of `step` into its records 8..9 (clear: zero them).
+void splitHubSums(uint v, uint w, uint step, bool clear)
+{
+    if (w >= DRV_MAX_WHEELS) return;
+    uint vr = driveBase(v);
+    uint nw = min(gMisc[vr + 2u].x, DRV_MAX_WHEELS);
+    if (w >= nw) return;
+    uint p = drvPreAt(vr, w);
+    if (clear)
+    {
+        DSet(p + 8u, float4(0.0, 0.0, 0.0, 0.0));
+        DSet(p + 9u, float4(0.0, 0.0, 0.0, 0.0));
+        return;
+    }
+    uint4 w0 = gMisc[vr + DRV_VEH + w * DRV_WHEEL];
+    uint nodeOff = gStatic[v * 4u].x;
+    uint beamOff = gStatic[v * 4u].z;
+    uint4 r2 = gStatic[v * 4u + 2u];
+    for (uint hb = 0u, hbStop = EB_END(1463, hb, w0.x != w0.y ? 2u : 1u, 1u); hb < hbStop; hb++)
+    {
+        uint g = nodeOff + (hb == 0u ? w0.x : w0.y);
+        float3 bs = beamSum(gNodes[g * 3u + 2u].xyz, gStatic[gP.nodeInfoBase + g], beamOff, r2.z, r2.w, (step + 1u) & 1u, false);
+        DSet(p + 8u + hb, float4(bs, 0.0));
+    }
+}
 // Member v's wheels of step s (driveStepMembers for one member: its wheels on lanes
 // 0 .. DRV_MAX_WHEELS - 1): driveWheelsSplit's work, or with `ahead` its tyres and end
 // alone, the rays and bars having run ahead (driveAheadCtx and driveAheadPart's part 2,
@@ -124,23 +165,33 @@ void splitDrive(uint v, uint lane, uint s, uint on, bool ahead)
 {
     if (on == 0u) return;
     uint step = gMisc[v].w + s;
-    uint w = lane < DRV_MAX_WHEELS ? lane : DRV_MAX_WHEELS;
+    bool beside = !ahead && splitRaysBesideOn();
+    bool hubs = !ahead && splitHubSumsOn();
+    if (hubs) splitHubSums(v, lane - 64u, step, false);
+    bool rayLane = beside && lane - 32u < DRV_MAX_WHEELS;
+    uint w = rayLane ? lane - 32u : (lane < DRV_MAX_WHEELS ? lane : DRV_MAX_WHEELS);
     DrvCtx c;
-    bool has = w < DRV_MAX_WHEELS && drvCtx(v, c);
+    bool has = w < DRV_MAX_WHEELS && drvCtx(v, c, rayLane);
     if (!ahead) c.step = step;
+    c.hubSums = hubs ? 1u : 0u;
     bool apart = has && drvWheelsApart(c);
     uint k0 = apart ? w : 0u;
     uint k1 = !has ? 0u : (apart ? min(w + 1u, c.nw) : (w == 0u ? c.nw : 0u));
     if (!ahead)
     {
-        for (uint k = k0, kStop = EB_END(647, k, k1, 1u); k < kStop; k++) drvRays(c, k);
+        if (wideRaysHere(c, beside, rayLane))
+            for (uint k = k0, kStop = EB_END(647, k, k1, 1u); k < kStop; k++) drvRays(c, k);
         sync();
-        if (has && w == 0u) drvBars(c);
+        if (has && !rayLane && w == 0u) drvBars(c);
         sync();
     }
+    // (A rays lane: no tyres.)
+    if (rayLane) has = false;
+    k1 = has ? k1 : 0u;
     for (uint k = k0, kStop = EB_END(648, k, k1, 1u); k < kStop; k++) drvTyre(c, k, step);
     if (has && w == 0u) drvEnd(c);
     sync();
+    if (hubs) splitHubSums(v, lane - 64u, step, true);
 }
 // The rest dispatch's second row: member v's rays and bars of step s + 1 (every lane;
 // uniform returns).

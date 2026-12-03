@@ -405,6 +405,22 @@ float3 drvForceFrom(float3 f, uint gi)
 {
     return f + accForce(gi);
 }
+// drvTyre's (and drvTyreBody's) hub forces of wheel k: drvForceNow of its first hub node,
+// the second's added; with c.hubSums each beam sum from the wheel's record 8 + hb
+// (splitHubSums) plus the accumulators (drvForceFrom): the same arithmetic on the same
+// bits. One call site of each.
+float3 drvHubForces(DrvCtx c, uint k, uint4 w0, uint step)
+{
+    float3 fpre = float3(0.0, 0.0, 0.0);
+    for (uint hb = 0u, hbStop = EB_END(1464, hb, w0.x != w0.y ? 2u : 1u, 1u); hb < hbStop; hb++)
+    {
+        uint g = c.nodeOff + (hb == 0u ? w0.x : w0.y);
+        float3 f = c.hubSums != 0u ? drvForceFrom(DF(drvPreAt(c.vr, k) + 8u + hb).xyz, g)
+                                   : drvForceNow(g, c.beamOff, c.groupOff, c.groupCount, step);
+        fpre = hb == 0u ? f : sadd3(fpre, f);
+    }
+    return fpre;
+}
 void drvTyreFinish(DrvPostIn d)
 {
     float h = STEP;

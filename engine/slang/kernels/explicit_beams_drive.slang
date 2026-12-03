@@ -309,6 +309,9 @@ struct DrvCtx
     float4 c4;
     float4 c5;
     float4 c6;
+    // Nonzero: the hubs' beam sums of this step are in the wheels' records 8..9
+    // (splitHubSums, the member step's drive; drvHubForce). Zero on every other path.
+    uint hubSums;
 };
 
 uint drvWheel(DrvCtx c, uint k) { return c.vr + DRV_VEH + k * DRV_WHEEL; }

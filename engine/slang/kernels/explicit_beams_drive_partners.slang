@@ -382,6 +382,7 @@ void drvBars(DrvCtx c)
 
 // Sections 3 and 4 for wheel k: tyre, spin, state records, hub forces.
 void drvTyreBody(DrvCtx c, uint k, uint step);
+float3 drvHubForces(DrvCtx c, uint k, uint4 w0, uint step);
 void drvTyre(DrvCtx c, uint k, uint step)
 {
     // On a rigid body (the ray's proxy shape in the scratch record's .z): its own function.
@@ -451,8 +452,7 @@ void drvTyre(DrvCtx c, uint k, uint step)
         float3 t = drvNrm(ssub3(fwd, sscale(n, sdot(n, fwd))));
         float3 sd = scross(n, t);
         uint g1 = c.nodeOff + w0.x;
-        float3 fpre = drvForceNow(g1, c.beamOff, c.groupOff, c.groupCount, step);
-        if (w0.x != w0.y) fpre = sadd3(fpre, drvForceNow(c.nodeOff + w0.y, c.beamOff, c.groupOff, c.groupCount, step));
+        float3 fpre = drvHubForces(c, k, w0, step);
         float vt = sdot(vh, t);
         float vs = sdot(vh, sd);
         float ft = sdot(fpre, t);
@@ -613,8 +613,7 @@ void drvTyreBody(DrvCtx c, uint k, uint step)
         float3 t = drvNrm(ssub3(fwd, sscale(n, sdot(n, fwd))));
         float3 sd = scross(n, t);
         uint g1 = c.nodeOff + w0.x;
-        float3 fpre = drvForceNow(g1, c.beamOff, c.groupOff, c.groupCount, step);
-        if (w0.x != w0.y) fpre = sadd3(fpre, drvForceNow(c.nodeOff + w0.y, c.beamOff, c.groupOff, c.groupCount, step));
+        float3 fpre = drvHubForces(c, k, w0, step);
         fpre = sscale(fpre, ms.y);
         float vt = sdot(vh, t);
         float vs = sdot(vh, sd);
