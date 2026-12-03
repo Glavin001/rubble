@@ -49,7 +49,7 @@ fn twin_parts() -> Vec<Box<dyn PartDef>> {
         re("heel_kick", &["heel_kick"], 1.15, Dp600),
         re("hinge_pillar", &["hinge_pillar_*"], 1.06, Hsla),
         re("a_pillar", &["a_pillar_*"], 1.32, Hsla),
-        re("roof_rail", &["roof_rail_*"], 1.46, Dp600),
+        Box::new(super::greenhouse::RoofRail::default()),
         re("header_front", &["windscreen_header"], 1.32, Dp600),
         re("header_rear", &["rear_header"], 0.63, Bh),
         re("roof_panel", &["roof_panel"], 1.0, Bh),

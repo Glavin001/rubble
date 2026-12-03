@@ -21,6 +21,7 @@
 //! - a join names two parts and where it is; a fastening with no place is not written.
 
 pub mod front;
+pub mod greenhouse;
 pub mod join;
 pub mod layout;
 pub mod mech;
