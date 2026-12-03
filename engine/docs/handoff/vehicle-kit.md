@@ -491,6 +491,45 @@ part, `roofcmp.py` the roof's beams):
   sharing at the rail root (`strength_wire` partition, `FE_CHORD_DEBUG=2`), and why the
   measured car's rail root reads as several weaker chords.
 
+### Why the rail root reads strong (2026-12-03, afternoon)
+
+- Not the station sharing. Printing each chord's share at the rail root (a temporary print in
+  `strength_wire::along_car`) shows the twin's cut there is read as 2,547 kN against the
+  measured car's 1,646, from less steel: 15,066 mm² of body steel against 19,636 across the
+  whole car at z -0.5 m. Force per mm²: 169 MPa against 84.
+- The cause: a strip's strength in the reduction is Winter's effective width, which grows
+  about as the gauge squared, and the kit stood one sheet at the summed gauge of the nested
+  sheets (rail root: one 2.9 mm sheet for the measured car's 2.0 + 1.2 mm and a partial
+  third). One thick sheet carries about twice what nested sheets of the same steel carry.
+- Now: `fit.py` records each station's nested sheets (`layers_m`), and the kit builds a run
+  of a member as those sheets 5 mm apart, welded, mass kept: fit parameter `layers`, off by
+  default. `fit.py --wall area` takes a station's wall as its cut steel over the fitted
+  outline (the ray mean overstated the rail root's 0.65 m outline: 3.75 mm against 2.33).
+- One mesh each (four-mesh floors in `out/kit/floors/twin_layers`, `twin_al`):
+  layers: offset driver's door 262 mm (was 359; measured 54), offset crush and pulse inside
+  their bars, wall front share 63 % (was 68; measured 72), wall roof drop 74 mm (was 44),
+  pole roof drop 411 (was 336). 27 of 51 rows (was 28). Area walls alone 31 of 51 but the
+  front's share of the work falls to 38 and 49 %.
+- Measured on the way, open: the twin's body has 321 kg of steel against the measured car's
+  416 hosted on its body. 88 kg of the difference is parts the catalog does not take
+  (exhaust 18 kg, steering column and its bracket 7, seat frames and rails about 10, sway
+  bars 4, console, airbag housing): the measured car's reduction counts them as body steel,
+  the twin carries them as riding mass. Along the car the twin's body steel is 0.55 to 0.9 of
+  the measured car's at most stations (lowest at the B-pillar foot, z -1.2 to -1.3, and the
+  hinge pillar foot, z -0.7).
+- Four meshes each (`out/kit/floors/`): nested layers 24-27 rows pass (committed twin 28-30);
+  offset door 262-302 mm (was 291-359), but the body is softer everywhere: wall wheelbase
+  loss 309-342 (measured 207-217), wall roof drop 74-182. Layers and area walls together
+  24-26. Neither adopted; `layers` stays off.
+- The measured car with those 115 kg of uncatalogued parts made non-structural (yield 0, mass
+  kept; `ref_nomisc`) still holds its cabin: offset door 39-49 mm, roofs 3-21 mm, offset
+  wheelbase 373-390 (was 302-315), pole wheelbase 75-86 (was 32-39). They are not why its
+  cabin holds; the twin's catalogued steel and how it is reduced are.
+- So, with nested sheets read honestly the twin's catalogued body is too weak, and with one
+  summed sheet its front is too strong for its steel: the single-sheet twin's balance is two
+  errors. Next: which catalogued parts the twin has less steel in than the measured car's same
+  parts at the hinge pillar and B-pillar feet (`out/kit/fit/cuts.py` by part).
+
 ## TODO, in order
 
 1. Decide with the owner where fitted values live (see the open question).
