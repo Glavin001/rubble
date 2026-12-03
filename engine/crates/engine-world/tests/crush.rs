@@ -782,7 +782,7 @@ fn particles_keep_mass_and_momentum_of_a_free_wall() {
                 assert!(d.length() < 0.35, "a particle {d:?} from its chunk's centre");
                 let shape = w.body_shapes(*b).unwrap()[0];
                 assert!(matches!(w.shape_geometry(shape).unwrap(), Geometry::Sphere { .. }));
-                assert_eq!(w.shape_filter(shape).unwrap().group, CRUSH_PARTICLE_GROUP);
+                assert_eq!(w.shape_filter(shape).unwrap().group_index, CRUSH_PARTICLE_GROUP);
             }
             assert!((m_total - mass).abs() < 1e-3 * mass, "{m_total} kg of {mass} kg");
             let expected = Vec3::from(*linear_velocity) * *mass;
@@ -911,7 +911,7 @@ fn a_fast_particle_does_not_pass_through_a_plank() {
             b,
             &ShapeDef {
                 filter: Filter {
-                    group: CRUSH_PARTICLE_GROUP,
+                    group_index: CRUSH_PARTICLE_GROUP,
                     ..Filter::default()
                 },
                 ..ShapeDef::default()

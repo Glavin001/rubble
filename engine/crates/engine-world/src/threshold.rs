@@ -1634,7 +1634,7 @@ mod imp {
                 let pool_def = if particles {
                     crate::ShapeDef {
                         filter: crate::Filter {
-                            group: crate::CRUSH_PARTICLE_GROUP,
+                            group_index: crate::CRUSH_PARTICLE_GROUP,
                             ..shape_def.filter
                         },
                         ..shape_def.clone()

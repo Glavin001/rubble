@@ -875,10 +875,10 @@ fn collision_filters_remove_pairs_and_keep_the_rest() {
             continue;
         }
         let f = match k % 5 {
-            0 => CollisionFilter { categories: 0b01, mask: 0b01, group: 0 },
-            1 => CollisionFilter { categories: 0b10, mask: 0b11, group: 0 },
-            2 => CollisionFilter { categories: 0b01, mask: 0b10, group: -3 },
-            3 => CollisionFilter { categories: 0b10, mask: 0b10, group: 4 },
+            0 => CollisionFilter { category_bits: 0b01, mask_bits: 0b01, group_index: 0 },
+            1 => CollisionFilter { category_bits: 0b10, mask_bits: 0b11, group_index: 0 },
+            2 => CollisionFilter { category_bits: 0b01, mask_bits: 0b10, group_index: -3 },
+            3 => CollisionFilter { category_bits: 0b10, mask_bits: 0b10, group_index: 4 },
             _ => CollisionFilter::default(),
         };
         f.apply(c);

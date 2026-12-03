@@ -4941,23 +4941,23 @@ fn collision_filters_drop_exactly_the_filtered_pairs_on_gpu() {
         (CollisionFilter::default(), CollisionFilter::default()), // allowed
         (
             CollisionFilter {
-                categories: 1,
-                mask: 1,
-                group: 0,
+                category_bits: 1,
+                mask_bits: 1,
+                group_index: 0,
             },
             CollisionFilter {
-                categories: 2,
-                mask: 2,
-                group: 0,
+                category_bits: 2,
+                mask_bits: 2,
+                group_index: 0,
             },
         ),
         (
             CollisionFilter {
-                group: -1,
+                group_index: -1,
                 ..Default::default()
             },
             CollisionFilter {
-                group: -1,
+                group_index: -1,
                 ..Default::default()
             },
         ),

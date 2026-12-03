@@ -249,6 +249,11 @@ jobs:
       - name: Type check (web layer)
         working-directory: engine/crates/engine-webgpu
         run: npx --no-install tsc -p tsconfig.json
+      # The generated World API's types (types/rubble-world.d.ts) accept what a page writes and
+      # refuse what they should (strict; needs no wasm build).
+      - name: Type check (generated World API types)
+        working-directory: engine/crates/engine-webgpu
+        run: npx --no-install tsc -p tsconfig.types.json
       - name: JS tests (WebGPU host, vehicle and fracture modules)
         run: node --test engine/crates/engine-webgpu/tests/*.test.mjs engine/crates/engine-webgpu/fracture/*.test.mjs
       - name: Upload the site

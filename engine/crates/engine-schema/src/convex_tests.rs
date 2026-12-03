@@ -453,19 +453,19 @@ fn collision_filter_round_trips_and_matches_box2d_rules() {
     a.material = 3;
     assert!(CollisionFilter::allows(&a, &b), "default collides");
     assert!(!CollisionFilter::is_set(&a));
-    CollisionFilter { categories: 0b01, mask: 0b10, group: 0 }.apply(&mut a);
-    CollisionFilter { categories: 0b10, mask: 0b01, group: 0 }.apply(&mut b);
+    CollisionFilter { category_bits: 0b01, mask_bits: 0b10, group_index: 0 }.apply(&mut a);
+    CollisionFilter { category_bits: 0b10, mask_bits: 0b01, group_index: 0 }.apply(&mut b);
     assert_eq!(a.material & 0xFFFF, 3, "material index kept");
     assert!(CollisionFilter::allows(&a, &b));
-    CollisionFilter { categories: 0b10, mask: 0b10, group: 0 }.apply(&mut b);
+    CollisionFilter { category_bits: 0b10, mask_bits: 0b10, group_index: 0 }.apply(&mut b);
     assert!(!CollisionFilter::allows(&a, &b), "a's category not in b's mask");
-    CollisionFilter { categories: 0b10, mask: 0b10, group: 7 }.apply(&mut b);
-    CollisionFilter { categories: 0b01, mask: 0b10, group: 7 }.apply(&mut a);
+    CollisionFilter { category_bits: 0b10, mask_bits: 0b10, group_index: 7 }.apply(&mut b);
+    CollisionFilter { category_bits: 0b01, mask_bits: 0b10, group_index: 7 }.apply(&mut a);
     assert!(CollisionFilter::allows(&a, &b), "shared positive group overrides masks");
-    CollisionFilter { categories: 0xFFFF, mask: 0xFFFF, group: -2 }.apply(&mut a);
-    CollisionFilter { categories: 0xFFFF, mask: 0xFFFF, group: -2 }.apply(&mut b);
+    CollisionFilter { category_bits: 0xFFFF, mask_bits: 0xFFFF, group_index: -2 }.apply(&mut a);
+    CollisionFilter { category_bits: 0xFFFF, mask_bits: 0xFFFF, group_index: -2 }.apply(&mut b);
     assert!(!CollisionFilter::allows(&a, &b), "shared negative group never collides");
-    assert_eq!(CollisionFilter::of(&a).group, -2);
+    assert_eq!(CollisionFilter::of(&a).group_index, -2);
 }
 
 /// A box `center ± half` (corner bit i = x | y<<1 | z<<2) as six quads, plus a

@@ -5,7 +5,8 @@
 use glam::{DMat3, DQuat, DVec3, Mat3, Quat, Vec3};
 
 /// A rigid transform: position and rotation (x, y, z, w).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct Transform {
     pub position: [f32; 3],
     pub rotation: [f32; 4],

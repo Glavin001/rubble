@@ -222,7 +222,7 @@ pub fn pack_soft(
             params: [opts.node_radius, 0.0, 0.0, 0.0],
         };
         CollisionFilter {
-            group,
+            group_index: group,
             ..Default::default()
         }
         .apply(&mut c);

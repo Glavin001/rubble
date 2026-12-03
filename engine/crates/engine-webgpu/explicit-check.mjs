@@ -188,7 +188,7 @@ const RUNS = [
     // a pose change makes stand in for steps).
     const sz = await evaluate(`(async () => {
       const w = window.__world, b = w.createBody({ position: [0, 50, 0] }), slot = w.bodySlot(b), rs = [];
-      for (let i = 0; i < 4; i++) { w.bodySetType(b, 'static', [0, 50, i], [0, 0, 0, 1], [0, 0, 0], [0, 0, 0]); rs.push(w.readBodies([slot]).then((f) => f[2])); }
+      for (let i = 0; i < 4; i++) { w.bodySetType(b, 'static', { position: [0, 50, i] }, [0, 0, 0], [0, 0, 0]); rs.push(w.readBodies([slot]).then((f) => f[2])); }
       return Promise.all(rs);
     })()`);
     const distinct = (z) => z.length >= 2 && z.every((x, i) => i === 0 || x !== z[i - 1]);

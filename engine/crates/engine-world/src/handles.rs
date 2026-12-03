@@ -11,6 +11,19 @@ macro_rules! handle {
         #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
         pub struct $name(pub(crate) u64);
 
+        /// A handle crosses to other languages as its bits, one number.
+        impl serde::Serialize for $name {
+            fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                s.serialize_u64(self.0)
+            }
+        }
+
+        impl<'de> serde::Deserialize<'de> for $name {
+            fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+                <u64 as serde::Deserialize>::deserialize(d).map(Self)
+            }
+        }
+
         impl $name {
             pub const NULL: Self = Self(0);
 

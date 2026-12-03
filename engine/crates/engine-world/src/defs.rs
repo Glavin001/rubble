@@ -11,12 +11,14 @@ use engine_schema::Material;
 use glam::{Mat3, Vec3};
 
 /// How a body moves (Box3D `b3BodyType`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum BodyType {
     /// Never moves; infinite mass. The default, as in Box3D.
     #[default]
     Static,
-    /// Moved by the user's velocity or target transform (not yet supported).
+    /// Moved by the user's velocity or target transform
+    /// ([`World::body_set_target_transform`](crate::World::body_set_target_transform)).
     Kinematic,
     /// Moved by the solver.
     Dynamic,
@@ -30,7 +32,8 @@ pub enum BodyType {
 /// [`World::set_body_move_reports`]: crate::World::set_body_move_reports
 /// [`World::export_poses`]: crate::World::export_poses
 /// [`Frame`]: crate::Frame
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum MoveReports {
     /// Every step it moves (the default).
     #[default]
@@ -41,8 +44,9 @@ pub enum MoveReports {
     None,
 }
 
-/// Axes a body may not translate along or rotate about (not yet supported).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// Axes (world frame) a body may not translate along or rotate about.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct MotionLocks {
     pub linear_x: bool,
     pub linear_y: bool,
@@ -83,8 +87,12 @@ impl MotionLocks {
 }
 
 /// A rigid body (`World::create_body`), Box3D `b3BodyDef`.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct BodyDef {
+    /// Box3D `type` (a Rust keyword, so the field is `body_type` here and `type` in every
+    /// binding).
+    #[serde(rename = "type")]
     pub body_type: BodyType,
     /// Body origin, world.
     pub position: [f32; 3],
@@ -184,7 +192,8 @@ impl BodyDef {
 /// Surface response (Box3D `b3SurfaceMaterial`), set per shape. Rubble keeps a
 /// 64-entry GPU table and interns distinct `(friction, restitution,
 /// contact_offset)` triples into it; a 65th distinct one is an error.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct SurfaceMaterial {
     pub friction: f32,
     pub restitution: f32,
@@ -244,14 +253,22 @@ impl SurfaceMaterial {
 }
 
 /// Collision geometry for `World::create_*_shape`, in the body frame.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
 pub enum Geometry {
     Sphere {
+        #[serde(default)]
         center: [f32; 3],
         radius: f32,
     },
     /// Along local +Y between `center ± half_len`.
     Capsule {
+        #[serde(default)]
         center: [f32; 3],
         radius: f32,
         half_len: f32,
@@ -259,22 +276,28 @@ pub enum Geometry {
     /// Half extents, placed by `transform`.
     Box {
         half: [f32; 3],
+        #[serde(default)]
         transform: crate::Transform,
     },
     /// A convex hull placed by `transform`.
     Hull {
         hull: ConvexHull,
+        #[serde(default)]
         transform: crate::Transform,
     },
     /// The half-space below `normal · x = offset` (body frame), on static
     /// bodies only: an infinite ground. At most 8 per world.
     Plane {
         normal: [f32; 3],
+        #[serde(default)]
         offset: f32,
     },
     /// Terrain: a grid of heights centred on `transform` (its +Y is up), on
     /// static bodies only. Heights can be edited in place
-    /// (`World::set_height_field_region`).
+    /// (`World::set_height_field_region`). Made with
+    /// `World::create_height_field_shape`: its samples are bulk data, not part of a
+    /// definition object.
+    #[serde(skip)]
     HeightField {
         field: HeightField,
         transform: crate::Transform,
@@ -282,13 +305,14 @@ pub enum Geometry {
 }
 
 /// One shape of a body (Box3D `b3ShapeDef`).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct ShapeDef {
     pub material: SurfaceMaterial,
     /// kg/m³.
     pub density: f32,
     pub filter: CollisionFilter,
-    /// Overlap events without collision response (planned P4).
+    /// Overlap events without collision response.
     pub is_sensor: bool,
     pub enable_sensor_events: bool,
     pub enable_contact_events: bool,
@@ -326,7 +350,8 @@ impl ShapeDef {
 
 /// Mass, centre of mass (body frame) and rotational inertia about the centre
 /// (body frame), Box3D `b3MassData`.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MassData {
     pub mass: f32,
     pub center: [f32; 3],

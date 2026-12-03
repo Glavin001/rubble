@@ -150,9 +150,9 @@ impl Collider {
         };
         let f = self.filter.unwrap_or_default();
         engine_schema::convex::CollisionFilter {
-            categories: f.categories,
-            mask: f.mask,
-            group: f.group,
+            category_bits: f.categories,
+            mask_bits: f.mask,
+            group_index: f.group,
         }
         .apply(&mut c);
         (c.generation, c.material)

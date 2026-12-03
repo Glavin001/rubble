@@ -200,7 +200,7 @@ impl World {
                 radius: r.radius,
                 falloff: r.falloff,
                 impulse_per_area: r.impulse_per_area,
-                mask: r.mask,
+                mask_bits: r.mask,
             })?;
         }
         self.dirty = true;

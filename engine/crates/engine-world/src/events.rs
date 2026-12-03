@@ -202,14 +202,27 @@ pub struct SensorEvents {
 }
 
 /// A batch of queued ray casts ([`crate::World::cast_rays`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+#[serde(transparent)]
 pub struct RayBatchId(pub u64);
 
+impl RayBatchId {
+    /// The ticket as one number (as a handle's `to_bits`).
+    pub fn to_bits(self) -> u64 {
+        self.0
+    }
+
+    pub fn from_bits(bits: u64) -> Self {
+        Self(bits)
+    }
+}
+
 /// A ray batch's results, traced against the step's final poses.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RayBatchResult {
     pub batch: RayBatchId,
-    /// One per ray, in the order queued.
+    /// One per ray, in the order queued: its closest hit, or none.
     pub hits: Vec<Option<crate::RayResult>>,
 }
 

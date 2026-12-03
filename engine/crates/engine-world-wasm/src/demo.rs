@@ -4,7 +4,7 @@
 //! (the drag spring, motors and servos), and raw record reads for its checks.
 
 use crate::defs::{self, Fields};
-use crate::{bits, err, handle, id, res, WebWorld};
+use crate::{err, handle, res, WebWorld};
 use rubble::*;
 use wasm_bindgen::prelude::*;
 
@@ -44,20 +44,13 @@ impl WebWorld {
     /// the body handles.
     #[wasm_bindgen(js_name = createBodies)]
     pub fn create_bodies(&mut self, records: &[f32], shape: JsValue) -> Result<Vec<f64>, JsValue> {
-        let shape = defs::shape_def(shape)?;
+        let shape: ShapeDef = crate::api::from_js("ShapeDef", shape)?;
         let ids = res(rubble::play::rigid::create_bodies(
             &mut self.world,
             records,
             &shape,
         ))?;
         Ok(ids.iter().map(|b| handle(b.to_bits())).collect())
-    }
-
-    /// Continuous collision for a static or kinematic body when it is made
-    /// dynamic (`World::body_set_bullet`).
-    #[wasm_bindgen(js_name = bodySetBullet)]
-    pub fn body_set_bullet(&mut self, body: f64, bullet: bool) -> Result<(), JsValue> {
-        res(self.world.body_set_bullet(id(body), bullet))
     }
 
     /// Time the rigid step on the GPU: `'off' | 'step' | 'phases'`
@@ -83,24 +76,6 @@ impl WebWorld {
     #[wasm_bindgen(js_name = carryRest)]
     pub fn carry_rest(&self) -> bool {
         self.world.carry_rest()
-    }
-
-    #[wasm_bindgen(js_name = destroyJoint)]
-    pub fn destroy_joint(&mut self, joint: f64) -> Result<(), JsValue> {
-        res(self.world.destroy_joint(JointId::from_bits(bits(joint))))
-    }
-
-    /// A joint's drive: motor speed and servo target (`World::joint_set_drive`).
-    #[wasm_bindgen(js_name = jointSetDrive)]
-    pub fn joint_set_drive(
-        &mut self,
-        joint: f64,
-        velocity: f32,
-        target: f32,
-    ) -> Result<(), JsValue> {
-        res(self
-            .world
-            .joint_set_drive(JointId::from_bits(bits(joint)), velocity, target))
     }
 
     /// Raw `BodyState` records (112 B each) of slots `[first, first + count)`

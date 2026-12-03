@@ -1,14 +1,15 @@
 {
   "name": "rubble-web-demos",
   "private": true,
-  "description": "The web demos' JavaScript dependencies: three.js, the renderer (vendored into generated/three by engine/scripts/build-web.sh).",
+  "description": "The web demos' JavaScript dependencies: three.js, the renderer, and the WebMCP polyfill for the sandbox page (vendored into generated/three and generated/webmcp by engine/scripts/build-web.sh).",
   "dependencies": {
     "three": "0.186.1"
   },
   "scripts": {
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.types.json"
   },
   "devDependencies": {
+    "@w3c/webmcp-polyfill": "0.2.1",
     "typescript": "5.9.3"
   }
 }

@@ -103,8 +103,8 @@ impl WebWorld {
 
 pub fn query_filter(f: &mut Fields) -> Result<QueryFilter, JsValue> {
     let d = QueryFilter::default();
-    let (mut categories, mut mask) = (u32::from(d.categories), u32::from(d.mask));
-    f.u32("categories", &mut categories)?;
-    f.u32("mask", &mut mask)?;
-    Ok(QueryFilter { categories: categories as u16, mask: mask as u16 })
+    let (mut categories, mut mask) = (u32::from(d.category_bits), u32::from(d.mask_bits));
+    f.u32("categoryBits", &mut categories)?;
+    f.u32("maskBits", &mut mask)?;
+    Ok(QueryFilter { category_bits: categories as u16, mask_bits: mask as u16 })
 }

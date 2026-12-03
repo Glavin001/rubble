@@ -1,8 +1,8 @@
 //! Scene controls: save and restore (a reset key), body type changes, fixed
 //! material slots, ball joints and the counters pages time things by.
 
-use crate::defs::{self, Fields};
-use crate::{bits, err, handle, id, res, WebWorld};
+use crate::defs::Fields;
+use crate::{bits, err, handle, res, WebWorld};
 use rubble::*;
 use wasm_bindgen::prelude::*;
 
@@ -41,15 +41,6 @@ impl WebStateMeasure {
             Ok(js_sys::Uint32Array::from(words.as_slice()).into())
         })
     }
-}
-
-fn body_type(s: &str) -> Result<BodyType, JsValue> {
-    Ok(match s {
-        "static" => BodyType::Static,
-        "kinematic" => BodyType::Kinematic,
-        "dynamic" => BodyType::Dynamic,
-        _ => return Err(err(format!("unknown body type {s}"))),
-    })
 }
 
 #[wasm_bindgen]
@@ -97,32 +88,6 @@ impl WebWorld {
         self.world.sim().has_ccd()
     }
 
-    /// The live body in slot `slot` (`undefined`: none).
-    #[wasm_bindgen(js_name = bodyAt)]
-    pub fn body_at(&self, slot: u32) -> Option<f64> {
-        self.world.body_at(slot).map(|b| handle(b.to_bits()))
-    }
-
-    /// Change a body's type (`'static' | 'kinematic' | 'dynamic'`), rewriting
-    /// it at a pose with velocities (`World::body_set_type`).
-    #[wasm_bindgen(js_name = bodySetType)]
-    pub fn body_set_type(&mut self, body: f64, kind: &str, position: &[f32], rotation: &[f32], linear: &[f32], angular: &[f32]) -> Result<(), JsValue> {
-        let t = Transform::new(crate::vec3(position)?, crate::vec4(rotation)?);
-        res(self.world.body_set_type(id(body), body_type(kind)?, t, crate::vec3(linear)?, crate::vec3(angular)?))
-    }
-
-    /// Pin GPU material slot `slot` to a `SurfaceMaterial` (`{ friction,
-    /// restitution, contactOffset, ... }`), for vehicle part colliders, wheel
-    /// rims and soft nodes, which name a slot.
-    #[wasm_bindgen(js_name = setMaterialSlot)]
-    pub fn set_material_slot(&mut self, slot: u32, material: JsValue) -> Result<(), JsValue> {
-        let mut f = Fields::of("SurfaceMaterial", material)?;
-        let mut m = SurfaceMaterial::default();
-        defs::material(&mut f, &mut m)?;
-        f.finish()?;
-        res(self.world.set_material_slot(slot, m))
-    }
-
     /// The GPU material slot a shape's collider uses.
     #[wasm_bindgen(js_name = shapeMaterialSlot)]
     pub fn shape_material_slot(&self, shape: f64) -> Result<u32, JsValue> {
@@ -164,9 +129,4 @@ impl WebWorld {
         Ok(handle(res(self.world.create_joint(&def))?.to_bits()))
     }
 
-    /// Start a joint's linear rows at stiffness `k` (N/m) instead of `kStart`.
-    #[wasm_bindgen(js_name = jointSetLinearPenalty)]
-    pub fn joint_set_linear_penalty(&mut self, joint: f64, k: f32) -> Result<(), JsValue> {
-        res(self.world.joint_set_linear_penalty(JointId::from_bits(bits(joint)), k))
-    }
 }

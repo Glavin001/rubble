@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Rubble sandbox</title>
+  <meta name="description" content="Build rigid-body scenes at runtime, by hand or through WebMCP tools, and run them on Rubble's GPU physics." />
+  <style>
+    :root { color-scheme: dark; --bg: #0d1117; --panel: #151a21; --panel2: #1b212a; --line: #2b323d; --text: #e6edf3; --muted: #8b949e;
+      --accent: #1f6feb; --ok: #3fb950; --warn: #d29922; --bad: #f85149; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 12px/1.35 system-ui, sans-serif; overflow: hidden; }
+    body { display: grid; grid-template-rows: 38px minmax(0, 1fr) 22px; grid-template-columns: 250px minmax(0, 1fr) 330px; }
+    button, select, input, textarea { background: #21262d; color: var(--text); border: 1px solid #30363d; border-radius: 5px; padding: 2px 7px; font: inherit; min-width: 0; }
+    button { cursor: pointer; white-space: nowrap; }
+    button:hover:not([disabled]) { background: #2a313b; border-color: #444c56; }
+    button[disabled] { opacity: 0.45; cursor: default; }
+    button.primary { background: #1f4f99; border-color: #2f6bc4; }
+    button.primary:hover:not([disabled]) { background: #2560b8; }
+    button.on { background: #1f6feb; border-color: #388bfd; }
+    button.danger:hover:not([disabled]) { background: #5a1d1d; border-color: var(--bad); }
+    input:focus, select:focus, textarea:focus, button:focus-visible { outline: 1px solid #388bfd; outline-offset: 0; }
+    code, pre, textarea { font: 11px/1.35 ui-monospace, Menlo, monospace; }
+    .muted { color: var(--muted); } .small { font-size: 11px; } .ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); }
+    .row { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; margin: 4px 0; }
+    .section-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 8px 0 4px; display: flex; align-items: center; gap: 6px; }
+    .section-title:first-child { margin-top: 0; }
+
+    #toolbar { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding: 0 10px; background: var(--panel); border-bottom: 1px solid var(--line); min-width: 0; overflow: hidden; }
+    #toolbar .brand { font-weight: 600; font-size: 14px; color: var(--text); text-decoration: none; margin-right: 4px; white-space: nowrap; }
+    #toolbar .brand small { color: var(--muted); font-weight: 400; }
+    #toolbar .group { display: flex; gap: 4px; padding-right: 10px; border-right: 1px solid var(--line); }
+    #scene-name { flex: 1 1 120px; max-width: 260px; background: transparent; border-color: transparent; font-weight: 600; }
+    #scene-name:hover, #scene-name:focus { border-color: #30363d; background: #0d1117; }
+
+    aside { background: var(--panel); display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+    #left { border-right: 1px solid var(--line); }
+    #right { border-left: 1px solid var(--line); }
+    .panel { padding: 8px 10px; border-bottom: 1px solid var(--line); }
+    #palette .add { flex: 1; }
+    #palette .add .icon { color: #9fb3c8; }
+    .gen-desc { margin: 2px 0 4px; }
+    .gen-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 8px; }
+    .field { display: grid; grid-template-columns: 82px minmax(0, 1fr); align-items: center; gap: 4px; margin: 3px 0; }
+    .gen-fields .field { grid-template-columns: minmax(0, 1fr) 62px; margin: 0; }
+    .gen-fields .field span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+    .field > span:first-child { color: var(--muted); }
+    .field.vec { grid-template-columns: 82px repeat(3, minmax(0, 1fr)); }
+    .field input[type=number], .field input[type=text], .field select { width: 100%; }
+    .field input[type=color] { width: 44px; height: 20px; padding: 0 2px; }
+    .field .mass { grid-column: 2; }
+    .field:has(.mass) { grid-template-columns: 82px minmax(0, 1fr) auto; }
+    .field:has(.mass) .mass { grid-column: auto; }
+    .actions { margin-top: 8px; }
+    #gen-kind { flex: 1; }
+
+    #outliner { flex: 1; display: flex; flex-direction: column; min-height: 0; border-bottom: 0; }
+    .filter { width: 100%; margin-bottom: 4px; }
+    .outliner-scroll { position: relative; flex: 1; overflow-y: auto; min-height: 0; border: 1px solid var(--line); border-radius: 5px; background: var(--bg); }
+    .outliner-scroll .rows { position: absolute; left: 0; right: 0; top: 0; }
+    .orow { height: 22px; display: flex; align-items: center; gap: 6px; padding: 0 6px; cursor: default; white-space: nowrap; overflow: hidden; }
+    .orow:hover { background: #1c2330; }
+    .orow.sel { background: #1f3a63; }
+    .orow .oname { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+
+    #viewport { position: relative; min-width: 0; min-height: 0; background: #161a22; }
+    #hud { position: absolute; left: 8px; top: 8px; display: flex; gap: 10px; padding: 4px 8px; background: rgba(13, 17, 23, 0.82); border: 1px solid var(--line); border-radius: 6px; font-variant-numeric: tabular-nums; pointer-events: none; }
+    #hud .state { font-weight: 600; text-transform: uppercase; font-size: 11px; }
+    #hud .state.playing { color: var(--ok); } #hud .state.paused { color: var(--warn); } #hud .state.edit { color: #9fb3c8; }
+    .banner { position: absolute; left: 50%; top: 40px; transform: translateX(-50%); max-width: calc(100% - 24px); padding: 6px 12px; border-radius: 6px;
+      background: rgba(60, 40, 10, 0.92); border: 1px solid #9e6a03; color: #f0d9a8; }
+    .banner.fatal { background: rgba(70, 20, 20, 0.95); border-color: var(--bad); color: #ffd0d0; }
+    #viewport .hint { position: absolute; right: 8px; bottom: 6px; color: var(--muted); font-size: 11px; pointer-events: none; text-shadow: 0 1px 2px #000; }
+
+    #inspector { flex: 0 1 auto; max-height: 58%; overflow-y: auto; }
+    #agent { flex: 1; display: flex; flex-direction: column; min-height: 0; border-bottom: 0; }
+    .badge { padding: 0 6px; border-radius: 9px; border: 1px solid; text-transform: none; letter-spacing: 0; }
+    .badge.ok { color: var(--ok); border-color: #2b6a37; } .badge.warn { color: var(--warn); border-color: #7d5b12; } .badge.bad { color: var(--bad); border-color: #7a2b2b; }
+    details.tools summary { cursor: pointer; color: var(--muted); }
+    .tool-list { max-height: 140px; overflow-y: auto; border: 1px solid var(--line); border-radius: 5px; margin: 3px 0; }
+    .tool { padding: 1px 6px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tool:hover, .call:hover { background: #1c2330; }
+    .call-log { flex: 1; min-height: 48px; overflow-y: auto; border: 1px solid var(--line); border-radius: 5px; background: var(--bg); margin: 3px 0; }
+    .call { padding: 1px 6px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .call.failed code { color: var(--bad); }
+    .try input[type=text] { flex: 1; }
+    .try textarea { width: 100%; resize: vertical; }
+    .detail-box { position: relative; }
+    .detail-box .close { position: absolute; right: 4px; top: 8px; padding: 0 6px; }
+    pre.detail { margin: 4px 0 0; max-height: 130px; overflow: auto; padding: 6px; background: var(--bg); border: 1px solid var(--line); border-radius: 5px; white-space: pre-wrap; word-break: break-word; }
+
+    #statusbar { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 0 10px; background: var(--panel); border-top: 1px solid var(--line); color: var(--muted); white-space: nowrap; overflow: hidden; }
+    #status-msg { overflow: hidden; text-overflow: ellipsis; color: var(--text); } #status-msg.bad { color: var(--bad); }
+  </style>
+  <script type="importmap">{ "imports": {
+    "rubble-gpu-wait": "./fracture/gpu-wait.mjs",
+    "three": "./generated/three/three.webgpu.js",
+    "three/webgpu": "./generated/three/three.webgpu.js",
+    "three/tsl": "./generated/three/three.tsl.js",
+    "three/addons/": "./generated/three/addons/"
+  } }</script>
+</head>
+<body>
+  <header id="toolbar"></header>
+  <aside id="left">
+    <section id="palette" class="panel"></section>
+    <section id="outliner" class="panel"></section>
+  </aside>
+  <main id="viewport">
+    <div id="hud"></div>
+    <div id="banner" class="banner" hidden></div>
+    <div class="hint">click select · shift-click add · drag orbit · W move · E rotate · F frame · Space play</div>
+  </main>
+  <aside id="right">
+    <section id="inspector" class="panel"></section>
+    <section id="agent" class="panel"></section>
+  </aside>
+  <footer id="statusbar"><span id="status-msg"></span><span id="status-info"></span></footer>
+  <script type="module" src="./sandbox.mjs"></script>
+</body>
+</html>

@@ -973,7 +973,7 @@ fn vf(i: u32) -> vec4f { return bitcast<vec4f>(vdata[i]); }
       const body = cannon[cannonNext++ % cannon.length];
       const dir = norm3(sub3(camTarget, camEye));
       const p = [camEye[0] + dir[0] * 2, camEye[1] + dir[1] * 2, camEye[2] + dir[2] * 2];
-      world.bodySetType(body, 'dynamic', p, [0, 0, 0, 1], dir.map((d) => d * 30), [0, 0, 0]);
+      world.bodySetType(body, 'dynamic', { position: p }, dir.map((d) => d * 30), [0, 0, 0]);
     }
     // A 1,500 kg car-height block at 40 km/h into the player's left side.
     function launchRam() {
@@ -986,7 +986,7 @@ fn vf(i: u32) -> vec4f { return bitcast<vec4f>(vdata[i]); }
       // until the ram arrives.
       const along = ramAt + (scene === 'tbone' ? P('carSpeed', 0) / 3.6 : 0) * (2.4 + runup - CAR_HW - 0.6) / ramSpeed;
       const p = [c[0] + right[0] * (2.4 + runup) + fwd[0] * along, 0.7, c[2] + right[2] * (2.4 + runup) + fwd[2] * along];
-      world.bodySetType(ram.body, 'dynamic', p, [0, 0, 0, 1], right.map((d) => -d * ramSpeed), [0, 0, 0]);
+      world.bodySetType(ram.body, 'dynamic', { position: p }, right.map((d) => -d * ramSpeed), [0, 0, 0]);
     }
     // Scripted events. Crusher: once the block has rested `liftAt` s, a winch lifts
     // it (its pose and velocity rewritten each frame, a nearly infinite 1e7 kg mass,
@@ -1006,11 +1006,11 @@ fn vf(i: u32) -> vec4f { return bitcast<vec4f>(vdata[i]); }
         }
         if (!crusher.start) return;
       }
-      if (!crusher.heavy) { crusher.heavy = true; world.bodySetMassData(crusher.body, 1e7, [0, 0, 0], [1e7, 1e7, 1e7]); }
+      if (!crusher.heavy) { crusher.heavy = true; world.bodySetMassData(crusher.body, { mass: 1e7, center: [0, 0, 0], rotationalInertia: [[1e7, 0, 0], [0, 1e7, 0], [0, 0, 1e7]] }); }
       const rise = Math.min(crusher.liftTo, crusher.speed * (t - crusher.liftAt));
       const moving = rise < crusher.liftTo;
       const p = [crusher.start.p[0], crusher.start.p[1] + rise, crusher.start.p[2]];
-      world.bodySetType(crusher.body, 'dynamic', p, crusher.start.q, [0, moving ? crusher.speed : 0, 0], [0, 0, 0]);
+      world.bodySetType(crusher.body, 'dynamic', { position: p, rotation: crusher.start.q }, [0, moving ? crusher.speed : 0, 0], [0, 0, 0]);
     }
     function resetScene() {
       resetGen++;

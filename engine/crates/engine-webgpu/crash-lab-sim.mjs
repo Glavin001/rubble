@@ -128,7 +128,7 @@ function installSim(page) {
   const placeBoxes = (rows) => {
     const key = JSON.stringify(rows), d = page.drawnBoxes;
     if (key === d.key) return;
-    const old = d.bodies ?? Array.from({ length: d.n }, (_, i) => page.world.bodyAt(1 + i)).filter((b) => b !== undefined);
+    const old = d.bodies ?? Array.from({ length: d.n }, (_, i) => page.world.bodyAt(1 + i)).filter((b) => b != null);
     for (const b of old) page.world.destroyBody(b);
     page.drawnBoxes = { key, bodies: page.world.placeExplicitBoxes(rows), n: rows.length };
     page.draw.colDirty = true;
@@ -220,7 +220,7 @@ function installReads(page) {
     if (opt.wheelBoxes === null) page.el.optRow.querySelector('#optWheelBoxes').checked = !own;
     if (!(opt.wheelBoxes ?? !own)) {
       // Off: boxes made earlier go out of sight (far below the ground).
-      for (const list of wheelBodies) for (const b of list ?? []) world.bodySetType(b, 'static', [0, -1000, 0], [0, 0, 0, 1], [0, 0, 0], [0, 0, 0]);
+      for (const list of wheelBodies) for (const b of list ?? []) world.bodySetType(b, 'static', { position: [0, -1000, 0] }, [0, 0, 0], [0, 0, 0]);
       return;
     }
     d.vehicles.forEach((v, i) => {
@@ -234,10 +234,10 @@ function installReads(page) {
         if (!wheelBodies[i][k]) {
           const body = world.createBody({ position: w.centre, rotation: q });
           // Render only (the prop material's friction, as the scene's static props).
-          world.createShape(body, { material: { friction: 0.6 } }, { box: { half: [w.width / 2, w.radius, w.radius] } });
+          world.createShape(body, { material: { friction: 0.6 } }, { type: 'box', half: [w.width / 2, w.radius, w.radius] });
           wheelBodies[i][k] = body;
         }
-        world.bodySetType(wheelBodies[i][k], 'static', w.centre, q, [0, 0, 0], [0, 0, 0]);
+        world.bodySetType(wheelBodies[i][k], 'static', { position: w.centre, rotation: q }, [0, 0, 0], [0, 0, 0]);
       });
     });
   };

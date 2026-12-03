@@ -1094,9 +1094,9 @@ pub fn place(world: &mut World, def: &VehicleSceneDef) -> anyhow::Result<Placed>
                     ..BodyDef::default()
                 })?;
                 let filter = Filter {
-                    categories: 0x8000,
-                    mask: 0,
-                    group: 0,
+                    category_bits: 0x8000,
+                    mask_bits: 0,
+                    group_index: 0,
                 };
                 let c = b.shape(
                     body,
@@ -1159,9 +1159,9 @@ pub fn place(world: &mut World, def: &VehicleSceneDef) -> anyhow::Result<Placed>
                         true,
                     )?;
                     let filter = Filter {
-                        categories: 0x8000,
-                        mask: 0,
-                        group: 0,
+                        category_bits: 0x8000,
+                        mask_bits: 0,
+                        group_index: 0,
                     };
                     let id = BodyId::from_bits(rock.id);
                     b.shape(

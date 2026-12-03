@@ -88,7 +88,7 @@ export function installJointControls({ world, snap, handles, canvas, camera, ccd
       const [x, y, z, w] = [-q[0], -q[1], -q[2], q[3]];
       const tx = 2 * (y * d[2] - z * d[1]), ty = 2 * (z * d[0] - x * d[2]), tz = 2 * (x * d[1] - y * d[0]);
       const local = [d[0] + w * tx + (y * tz - z * ty), d[1] + w * ty + (z * tx - x * tz), d[2] + w * tz + (x * ty - y * tx)];
-      world.bodySetTransform(mouse, hit, [0, 0, 0, 1]);
+      world.bodySetTransform(mouse, { position: hit });
       // A static mouse body never wakes a sleeper: wake the grabbed body.
       world.bodySetAwake(handles.bodies[best], true);
       const handle = world.createBallJoint({
@@ -104,7 +104,7 @@ export function installJointControls({ world, snap, handles, canvas, camera, ccd
   function moveGrab(e) {
     if (!grab || grab.id !== e.pointerId) return false;
     const { eye, dir } = ray(e);
-    world.bodySetTransform(mouse, eye.map((v, k) => v + dir[k] * grab.depth), [0, 0, 0, 1]);
+    world.bodySetTransform(mouse, { position: eye.map((v, k) => v + dir[k] * grab.depth) });
     return true;
   }
 
@@ -121,8 +121,8 @@ export function installJointControls({ world, snap, handles, canvas, camera, ccd
     const mass = 8;
     const inertia = 0.4 * mass * r * r;
     const p = eye.map((c, k) => c + dir[k] * 2);
-    world.bodySetType(projectile, 'dynamic', p, [0, 0, 0, 1], dir.map((c) => c * 30), [0, 0, 0]);
-    world.bodySetMassData(projectile, mass, [0, 0, 0], [inertia, inertia, inertia]);
+    world.bodySetType(projectile, 'dynamic', { position: p }, dir.map((c) => c * 30), [0, 0, 0]);
+    world.bodySetMassData(projectile, { mass, center: [0, 0, 0], rotationalInertia: [[inertia, 0, 0], [0, inertia, 0], [0, 0, inertia]] });
     dynamic[meta.projectile] = 1;
   }
 

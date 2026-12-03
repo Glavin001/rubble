@@ -240,8 +240,8 @@
       return out;
     });
     // Parked bodies: static until launched (bodySetType).
-    const park = (b) => world.bodySetType(b.id, 'static', b.home, [0, 0, 0, 1], [0, 0, 0], [0, 0, 0]);
-    const launch = (b, p, v, w = [0, 0, 0]) => world.bodySetType(b.id, 'dynamic', p, [0, 0, 0, 1], v, w);
+    const park = (b) => world.bodySetType(b.id, 'static', { position: b.home }, [0, 0, 0], [0, 0, 0]);
+    const launch = (b, p, v, w = [0, 0, 0]) => world.bodySetType(b.id, 'dynamic', { position: p }, v, w);
     const rocks = { list: placed.rocks, count: placed.rocks.length, radius: layout?.meteor?.radius ?? 1, mass: layout?.meteor?.mass ?? 1 };
     const blocks = { list: placed.blocks, count: placed.blocks.length, layout: layout?.blocks, parked: placed.parked, launched: new Set() };
     // Meteor range: launched meteors and their touchdown markers.

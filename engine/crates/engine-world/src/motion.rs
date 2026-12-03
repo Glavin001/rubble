@@ -106,7 +106,7 @@ pub struct CastDef {
     pub direction: [f32; 3],
     pub max_distance: f32,
     pub shape: CastShape,
-    /// Shapes whose categories meet `filter.mask` are hit.
+    /// Shapes whose categories meet `filter.mask_bits` are hit.
     pub filter: QueryFilter,
     /// A body the cast never hits (`NULL`: none), such as the caster's own.
     pub ignore_body: BodyId,
@@ -126,8 +126,20 @@ impl Default for CastDef {
 }
 
 /// A queued cast ([`World::cast`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+#[serde(transparent)]
 pub struct CastId(pub u64);
+
+impl CastId {
+    /// The ticket as one number (as a handle's `to_bits`).
+    pub fn to_bits(self) -> u64 {
+        self.0
+    }
+
+    pub fn from_bits(bits: u64) -> Self {
+        Self(bits)
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CastHit {
@@ -263,9 +275,9 @@ impl MotionState {
 const QUARANTINE_STEPS: u64 = 2;
 
 /// The GPU query mask (0: every collider). Scene queries test collider
-/// categories against it only; `filter.categories` plays no part.
+/// categories against it only; `filter.category_bits` plays no part.
 fn filter_mask(filter: QueryFilter) -> anyhow::Result<u32> {
-    match filter.mask {
+    match filter.mask_bits {
         0 => anyhow::bail!("a query filter mask of 0 hits nothing"),
         0xFFFF => Ok(0),
         m => Ok(u32::from(m)),

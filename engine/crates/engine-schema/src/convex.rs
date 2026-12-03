@@ -76,7 +76,8 @@ pub struct HullFace {
 }
 
 /// A cooked convex hull in its collider's local frame.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(try_from = "HullPoints", into = "HullPoints")]
 pub struct ConvexHull {
     pub vertices: Vec<Vec3>,
     pub faces: Vec<HullFace>,
@@ -815,54 +816,6 @@ impl HullArena {
     }
 }
 
-/// Per-collider collision filter, packed into `Collider::generation` (categories
-/// and mask, 16 bits each; 0 = every category, collides with everything) and the
-/// upper 16 bits of `Collider::material` (signed group: a shared positive group
-/// always collides, a shared negative group never does, overriding categories).
-/// Hosts enable the GPU test when any collider carries a filter.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CollisionFilter {
-    pub categories: u16,
-    pub mask: u16,
-    pub group: i16,
-}
-
-impl Default for CollisionFilter {
-    fn default() -> Self {
-        Self { categories: 0xFFFF, mask: 0xFFFF, group: 0 }
-    }
-}
-
-impl CollisionFilter {
-    pub fn apply(self, c: &mut crate::Collider) {
-        c.generation = if self.categories == 0xFFFF && self.mask == 0xFFFF {
-            0
-        } else {
-            self.categories as u32 | (self.mask as u32) << 16
-        };
-        c.material = (c.material & 0xFFFF) | ((self.group as u16 as u32) << 16);
-    }
-
-    pub fn of(c: &crate::Collider) -> Self {
-        let f = if c.generation == 0 { u32::MAX } else { c.generation };
-        Self { categories: f as u16, mask: (f >> 16) as u16, group: (c.material >> 16) as u16 as i16 }
-    }
-
-    /// Host mirror of the GPU test: true when the pair may collide.
-    pub fn allows(a: &crate::Collider, b: &crate::Collider) -> bool {
-        let (fa, fb) = (Self::of(a), Self::of(b));
-        if fa.group != 0 && fa.group == fb.group {
-            return fa.group > 0;
-        }
-        (fa.categories & fb.mask) != 0 && (fb.categories & fa.mask) != 0
-    }
-
-    /// True when the collider carries any non-default filter.
-    pub fn is_set(c: &crate::Collider) -> bool {
-        c.generation != 0 || c.material >> 16 != 0
-    }
-}
-
 // ---- rigid bodies from hulls --------------------------------------------------------
 
 /// One collider of a cooked body: a hull recentred on its own bounds, placed at
@@ -1222,6 +1175,9 @@ fn planar_convex_loop(points: &[(usize, f64, f64)]) -> Vec<usize> {
 #[cfg(test)]
 #[path = "convex_tests.rs"]
 mod tests;
+#[path = "convex_api.rs"]
+mod api;
+pub use api::{CollisionFilter, HullPoints};
 
 // ---- CPU reference (oracle) ------------------------------------------------------
 

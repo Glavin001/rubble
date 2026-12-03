@@ -88,7 +88,7 @@ fn main() -> anyhow::Result<()> {
                 },
                 density: 0.0,
                 filter: engine_schema::convex::CollisionFilter {
-                    categories: 0x8000,
+                    category_bits: 0x8000,
                     ..Default::default()
                 },
                 ..ShapeDef::default()

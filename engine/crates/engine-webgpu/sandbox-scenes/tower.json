@@ -1,0 +1,206 @@
+{
+ "version": 1,
+ "name": "Tower",
+ "world": {
+  "gravity": [0, -9.81, 0]
+ },
+ "ground": {
+  "kind": "plane",
+  "y": 0,
+  "friction": 0.6
+ },
+ "objects": [
+  {
+   "id": "o1",
+   "name": "box 1",
+   "type": "dynamic",
+   "position": [0, 0.3, 0],
+   "rotation": [0, 0, 0, 1],
+   "linearVelocity": [0, 0, 0],
+   "angularVelocity": [0, 0, 0],
+   "shape": {
+    "type": "box",
+    "half": [0.3, 0.3, 0.3]
+   },
+   "density": 1000,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#e07a5f"
+  },
+  {
+   "id": "o2",
+   "name": "box 2",
+   "type": "dynamic",
+   "position": [0, 0.901, 0],
+   "rotation": [0, 0, 0, 1],
+   "linearVelocity": [0, 0, 0],
+   "angularVelocity": [0, 0, 0],
+   "shape": {
+    "type": "box",
+    "half": [0.3, 0.3, 0.3]
+   },
+   "density": 1000,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#81b29a"
+  },
+  {
+   "id": "o3",
+   "name": "box 3",
+   "type": "dynamic",
+   "position": [0, 1.502, 0],
+   "rotation": [0, 0, 0, 1],
+   "linearVelocity": [0, 0, 0],
+   "angularVelocity": [0, 0, 0],
+   "shape": {
+    "type": "box",
+    "half": [0.3, 0.3, 0.3]
+   },
+   "density": 1000,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#f2cc8f"
+  },
+  {
+   "id": "o4",
+   "name": "box 4",
+   "type": "dynamic",
+   "position": [0, 2.103, 0],
+   "rotation": [0, 0, 0, 1],
+   "linearVelocity": [0, 0, 0],
+   "angularVelocity": [0, 0, 0],
+   "shape": {
+    "type": "box",
+    "half": [0.3, 0.3, 0.3]
+   },
+   "density": 1000,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#6d9dc5"
+  },
+  {
+   "id": "o5",
+   "name": "box 5",
+   "type": "dynamic",
+   "position": [0, 2.704, 0],
+   "rotation": [0, 0, 0, 1],
+   "linearVelocity": [0, 0, 0],
+   "angularVelocity": [0, 0, 0],
+   "shape": {
+    "type": "box",
+    "half": [0.3, 0.3, 0.3]
+   },
+   "density": 1000,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#c08497"
+  },
+  {
+   "id": "o6",
+   "name": "box 6",
+   "type": "dynamic",
+   "position": [0, 3.305, 0],
+   "rotation": [0, 0, 0, 1],
+   "linearVelocity": [0, 0, 0],
+   "angularVelocity": [0, 0, 0],
+   "shape": {
+    "type": "box",
+    "half": [0.3, 0.3, 0.3]
+   },
+   "density": 1000,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#9a8c98"
+  },
+  {
+   "id": "o7",
+   "name": "box 7",
+   "type": "dynamic",
+   "position": [0, 3.906, 0],
+   "rotation": [0, 0, 0, 1],
+   "linearVelocity": [0, 0, 0],
+   "angularVelocity": [0, 0, 0],
+   "shape": {
+    "type": "box",
+    "half": [0.3, 0.3, 0.3]
+   },
+   "density": 1000,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#f4a261"
+  },
+  {
+   "id": "o8",
+   "name": "box 8",
+   "type": "dynamic",
+   "position": [0, 4.507, 0],
+   "rotation": [0, 0, 0, 1],
+   "linearVelocity": [0, 0, 0],
+   "angularVelocity": [0, 0, 0],
+   "shape": {
+    "type": "box",
+    "half": [0.3, 0.3, 0.3]
+   },
+   "density": 1000,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#90be6d"
+  },
+  {
+   "id": "o9",
+   "name": "box 9",
+   "type": "dynamic",
+   "position": [0, 5.108, 0],
+   "rotation": [0, 0, 0, 1],
+   "linearVelocity": [0, 0, 0],
+   "angularVelocity": [0, 0, 0],
+   "shape": {
+    "type": "box",
+    "half": [0.3, 0.3, 0.3]
+   },
+   "density": 1000,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#e07a5f"
+  },
+  {
+   "id": "o10",
+   "name": "box 10",
+   "type": "dynamic",
+   "position": [0, 5.709, 0],
+   "rotation": [0, 0, 0, 1],
+   "linearVelocity": [0, 0, 0],
+   "angularVelocity": [0, 0, 0],
+   "shape": {
+    "type": "box",
+    "half": [0.3, 0.3, 0.3]
+   },
+   "density": 1000,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#81b29a"
+  },
+  {
+   "id": "o11",
+   "name": "ball",
+   "type": "dynamic",
+   "position": [-7, 0.451, 0],
+   "rotation": [0, 0, 0, 1],
+   "linearVelocity": [9, 0, 0],
+   "angularVelocity": [0, 0, 0],
+   "shape": {
+    "type": "sphere",
+    "radius": 0.45
+   },
+   "density": 3000,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#e9c46a"
+  }
+ ],
+ "joints": [],
+ "camera": {
+  "position": [7, 5, 9],
+  "target": [-1.5, 2.5, 0]
+ }
+}

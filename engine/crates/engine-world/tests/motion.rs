@@ -340,8 +340,8 @@ fn bad_definitions_are_refused() {
     def.desc.radius = 0.0;
     assert!(w.create_character(&def).is_err());
     let none = QueryFilter {
-        categories: 0xFFFF,
-        mask: 0,
+        category_bits: 0xFFFF,
+        mask_bits: 0,
     };
     assert!(w
         .cast(&CastDef {

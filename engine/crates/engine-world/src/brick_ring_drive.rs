@@ -241,7 +241,7 @@ pub fn brick_ring_drive(
             material: mat(0.5),
             density: 0.0,
             filter: CollisionFilter {
-                categories: GROUND_CATEGORY,
+                category_bits: GROUND_CATEGORY,
                 ..CollisionFilter::default()
             },
             ..ShapeDef::default()

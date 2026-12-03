@@ -1,0 +1,9 @@
+[package]
+name = "engine-api-gen"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Generates Rubble's bindings from the Rust World: reads its public methods and data types and writes the wasm glue, the TypeScript declarations, the C++ wrapper and the API reference (engine/docs/unified-bindings.md). A development tool: nothing depends on it at build time."
+
+[dependencies]
+syn = { version = "2", features = ["full"] }

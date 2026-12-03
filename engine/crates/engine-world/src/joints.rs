@@ -17,7 +17,8 @@ use engine_schema::{Dof, JointDesc, JointDrive, JointFrame, Motion, JOINT_BIG};
 use glam::{Quat, Vec3};
 
 /// Fields every joint has (Box3D `b3JointDef`).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct JointBase {
     pub body_a: BodyId,
     pub body_b: BodyId,
@@ -33,6 +34,14 @@ pub struct JointBase {
     pub break_force: f32,
     pub break_torque: f32,
     pub user_data: u64,
+}
+
+/// Null bodies and identity frames, as Box3D's `b3Default*JointDef` gives: name the
+/// bodies before creating the joint.
+impl Default for JointBase {
+    fn default() -> Self {
+        Self::new(BodyId::NULL, BodyId::NULL)
+    }
 }
 
 impl JointBase {
@@ -62,13 +71,16 @@ impl JointBase {
 }
 
 /// A spring in physical units (see the module docs).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Spring {
     pub stiffness: f32,
     pub damping: f32,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+/// A hinge about the frames' z axis (Box3D `b3RevoluteJointDef`).
+#[derive(Clone, Debug, PartialEq, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct RevoluteJointDef {
     pub base: JointBase,
     /// Joint angle that counts as zero (B relative to A), radians.
@@ -80,7 +92,9 @@ pub struct RevoluteJointDef {
     pub motor: Option<(f32, f32)>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+/// A slider along frame A's x axis (Box3D `b3PrismaticJointDef`).
+#[derive(Clone, Debug, PartialEq, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct PrismaticJointDef {
     pub base: JointBase,
     pub target_translation: f32,
@@ -90,7 +104,9 @@ pub struct PrismaticJointDef {
     pub motor: Option<(f32, f32)>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+/// A ball joint, with an optional cone and twist limit (Box3D `b3SphericalJointDef`).
+#[derive(Clone, Debug, PartialEq, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct SphericalJointDef {
     pub base: JointBase,
     /// Cone half-angle about frame-A z, radians.
@@ -98,7 +114,9 @@ pub struct SphericalJointDef {
     pub twist_limit: Option<(f32, f32)>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+/// Holds the two frames together (Box3D `b3WeldJointDef`).
+#[derive(Clone, Debug, PartialEq, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct WeldJointDef {
     pub base: JointBase,
     /// `None`: rigid. Otherwise penalty stiffnesses (N/m, N·m/rad).
@@ -110,13 +128,16 @@ pub struct WeldJointDef {
 
 /// Plastic yield of a weld: past `yield_torque` (N·m) the rest pose follows
 /// the bodies; past `break_bend` radians of accumulated bend it breaks.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Plastic {
     pub yield_torque: f32,
     pub break_bend: f32,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+/// Keeps the frames' origins `length` apart (Box3D `b3DistanceJointDef`).
+#[derive(Clone, Debug, PartialEq, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct DistanceJointDef {
     pub base: JointBase,
     pub length: f32,
@@ -127,13 +148,20 @@ pub struct DistanceJointDef {
 }
 
 /// Disables collision between two bodies and nothing else.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct FilterJointDef {
     pub base: JointBase,
 }
 
 /// Any joint `World::create_joint` accepts.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
 pub enum JointDef {
     Revolute(RevoluteJointDef),
     Prismatic(PrismaticJointDef),
@@ -143,7 +171,8 @@ pub enum JointDef {
     Filter(FilterJointDef),
     /// Rubble's full joint model (D6, bonds, cones, yield, drives): `desc`'s
     /// frames are in each body's frame from its origin; its body indices are
-    /// replaced by `body_a` / `body_b`.
+    /// replaced by `body_a` / `body_b`. Rust only: `JointDesc` is a GPU record.
+    #[serde(skip)]
     Custom {
         body_a: BodyId,
         body_b: BodyId,

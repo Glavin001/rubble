@@ -177,9 +177,9 @@ fn overlap_queries_find_the_shapes_in_a_box() {
         [0.0, 0.5, 1.5],
         &ShapeDef {
             filter: Filter {
-                categories: 2,
-                mask: 0xFFFF,
-                group: 0,
+                category_bits: 2,
+                mask_bits: 0xFFFF,
+                group_index: 0,
             },
             ..ShapeDef::default()
         },
@@ -203,8 +203,8 @@ fn overlap_queries_find_the_shapes_in_a_box() {
     w.step_sync().unwrap();
     // Above the ground slab's top (y = 0), so only the crates count.
     let filter = QueryFilter {
-        categories: 0xFFFF,
-        mask: 0xFFFF & !2,
+        category_bits: 0xFFFF,
+        mask_bits: 0xFFFF & !2,
     };
     let q = w
         .overlap_aabb([-1.0, 0.2, -1.0], [2.0, 3.0, 2.0], filter)
