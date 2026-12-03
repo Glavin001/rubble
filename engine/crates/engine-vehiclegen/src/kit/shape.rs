@@ -106,6 +106,64 @@ pub fn join(mut a: Tri, b: Tri) -> Tri {
     a
 }
 
+/// A member's sheet cut in slices of `step` along the car, front to rear: each slice's box
+/// (least and most corner) at the slice's middle. Empty slices are left out.
+pub fn spine(v: &[DVec3], step: f64) -> Vec<(DVec3, DVec3)> {
+    let (z0, z1) = v.iter().fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.z), b.max(p.z)));
+    let n = ((z1 - z0) / step).ceil().max(1.0) as usize;
+    let mut out = Vec::new();
+    for k in 0..=n {
+        let z = z1 - (z1 - z0) * k as f64 / n as f64;
+        let near = v.iter().filter(|p| (p.z - z).abs() <= 0.5 * step);
+        let (lo, hi) = near.fold((DVec3::splat(f64::MAX), DVec3::splat(f64::MIN)), |(a, b), p| (a.min(*p), b.max(*p)));
+        if lo.x <= hi.x {
+            out.push((DVec3::new(lo.x, lo.y, z), DVec3::new(hi.x, hi.y, z)));
+        }
+    }
+    out
+}
+
+/// A mesh's pieces that share no vertex, each a mesh of its own, in the order of their first
+/// triangle.
+pub fn components(mesh: &Tri) -> Vec<Tri> {
+    let (v, t) = mesh;
+    let mut root: Vec<usize> = (0..v.len()).collect();
+    fn find(r: &mut [usize], mut i: usize) -> usize {
+        while r[i] != i {
+            r[i] = r[r[i]];
+            i = r[i];
+        }
+        i
+    }
+    for tri in t {
+        let a = find(&mut root, tri[0] as usize);
+        for &i in &tri[1..] {
+            let b = find(&mut root, i as usize);
+            root[b] = a;
+        }
+    }
+    let mut out: Vec<(usize, Tri, Vec<u32>)> = Vec::new();
+    for tri in t {
+        let r = find(&mut root, tri[0] as usize);
+        let k = match out.iter().position(|o| o.0 == r) {
+            Some(k) => k,
+            None => {
+                out.push((r, (Vec::new(), Vec::new()), vec![u32::MAX; v.len()]));
+                out.len() - 1
+            }
+        };
+        let (_, (cv, ct), map) = &mut out[k];
+        ct.push(tri.map(|i| {
+            if map[i as usize] == u32::MAX {
+                map[i as usize] = cv.len() as u32;
+                cv.push(v[i as usize]);
+            }
+            map[i as usize]
+        }));
+    }
+    out.into_iter().map(|o| o.1).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -14,19 +14,7 @@ const PITCH: f64 = 0.04;
 /// The centre line of a member's sheet, front to rear: the middle of its box in each
 /// `step` of its length.
 fn centre_line(s: &Sheet, step: f64) -> Vec<DVec3> {
-    let (lo, hi) = s.bbox();
-    let n = ((hi.z - lo.z) / step).ceil().max(1.0) as usize;
-    let mut out = Vec::new();
-    for k in 0..=n {
-        let z = hi.z - (hi.z - lo.z) * k as f64 / n as f64;
-        let near: Vec<&DVec3> = s.v.iter().filter(|p| (p.z - z).abs() <= 0.5 * step).collect();
-        if near.is_empty() {
-            continue;
-        }
-        let (a, b) = near.iter().fold((DVec3::splat(f64::MAX), DVec3::splat(f64::MIN)), |(a, b), p| (a.min(**p), b.max(**p)));
-        out.push(DVec3::new(0.5 * (a.x + b.x), 0.5 * (a.y + b.y), z));
-    }
-    out
+    shape::spine(&s.v, step).iter().map(|(lo, hi)| DVec3::new(0.5 * (lo.x + hi.x), 0.5 * (lo.y + hi.y), lo.z)).collect()
 }
 
 /// A rear rail: a closed section from the sill's rear end, in under the rear seat, up over
@@ -182,5 +170,67 @@ impl PartDef for RearCrossMember {
         }
         out.joins.push(Join::seam(name, "rear_floor", &[ends[0] + DVec3::Z * 0.5 * (self.wide + self.flange), ends[1] + DVec3::Z * 0.5 * (self.wide + self.flange)], 2.0 * PITCH));
         Ok(out)
+    }
+}
+
+/// The lock pillar: the C-pillar carried down from the belt, round the front of the rear
+/// wheel arch, to the sill's rear end. The rear door latches on it, and it closes the rear
+/// door's opening into a ring (sill, B-pillar, roof rail, C-pillar, lock pillar). The
+/// references' C-pillars reach down to 0.39 to 0.54 of the roof's height and are welded to
+/// the wheel house (16 to 36 welds a side); a design whose C-pillar ends at the belt leaves
+/// the roof's rear corner on the quarter's skin. Section from the references' C-pillar: 0.03
+/// to 0.07 m across the car, 2.8 to 5.2 cm² of steel at 0.75 to 0.94 mm, 180 to 353 MPa.
+///
+/// Its joint with the C-pillar at the belt is a hard point: the corner of two rings.
+pub struct LockPillar {
+    /// the section across the car and along it (m)
+    pub wide: f64,
+    pub deep: f64,
+    pub gauge: f64,
+    pub grade: Grade,
+}
+
+impl Default for LockPillar {
+    fn default() -> Self {
+        LockPillar { wide: 0.05, deep: 0.20, gauge: 0.9e-3, grade: Grade::Bh }
+    }
+}
+
+impl PartDef for LockPillar {
+    fn slot(&self) -> &'static str {
+        "lock_pillar"
+    }
+    fn build(&self, ctx: &Ctx) -> Result<PartOut, String> {
+        let l = ctx.layout;
+        let upper = ctx.sheet("c_pillar_l").ok_or("the design has no `c_pillar_l` to carry down")?;
+        // inside the body side, behind the rear door's shut line and ahead of the arch
+        let x = l.half_width - 0.5 * self.wide - 0.03;
+        let z = l.z_cabin_rear - 0.5 * self.deep;
+        let belt = DVec3::new(x, l.y_belt, z - 0.08);
+        // the C-pillar's foot: its lowest steel nearest the belt point
+        let low = upper.bbox().0.y + 0.04;
+        let foot = upper.v.iter().filter(|p| p.y <= low && p.x > 0.0).min_by(|a, b| a.distance(belt).total_cmp(&b.distance(belt))).copied().ok_or("the C-pillar has no foot")?;
+        let top = DVec3::new(x.min(foot.x), foot.y, foot.z);
+        if top.y <= l.y_sill_top + 0.2 {
+            return Err(format!("the C-pillar's foot ({:.2} m) is not above the sill ({:.2} m)", top.y, l.y_sill_top));
+        }
+        let base = DVec3::new(x, l.y_sill_top - 0.02, z);
+        let mut path = vec![base, DVec3::new(x, 0.5 * (base.y + belt.y), z - 0.04)];
+        if belt.y < top.y - 0.05 {
+            path.push(belt);
+        }
+        path.push(top);
+        let name = "lock_pillar_l";
+        let mut out = PartOut { sheets: vec![Sheet::steel(name, self.grade, self.gauge, shape::box_section(&path, DVec3::X, self.wide, self.deep))], ..PartOut::default() };
+        let across = |p: DVec3| [p - DVec3::Z * 0.5 * self.deep, p + DVec3::Z * 0.5 * self.deep];
+        out.joins.push(Join::seam(name, "sill_l", &across(base), PITCH));
+        out.joins.push(Join::seam(name, "c_pillar_l", &across(top), PITCH));
+        let outer: Vec<DVec3> = path.iter().map(|p| *p + DVec3::X * 0.5 * self.wide).collect();
+        if ctx.sheet("quarter_l").is_some() {
+            out.joins.push(Join::seam(name, "quarter_l", &outer, PITCH));
+        }
+        out.hard_points.push(HardPoint { name: "lock_pillar_belt_l".into(), sheet: name.into(), pos: path[path.len() - 2] });
+        out.hard_points.push(HardPoint { name: "lock_pillar_top_l".into(), sheet: name.into(), pos: top });
+        Ok(out.both_sides())
     }
 }

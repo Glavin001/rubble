@@ -2636,10 +2636,35 @@ judged rows of `steel_table.py`). Three lessons:
   at the outermost points of the design's pattern: 29 nodes, the sill 14, and the hinge
   pillar a member's nodes for the first time. The cabin holds again (0.9 mm).
 - **A stiffer rear exposed the front's low load path.** At the 80 km/h wall the kit car
-  pitches 9.9 degrees and stays there (the design's own body 6.5, the references under 5).
-  It comes with the rear parts, with or without the bolts rule: the old rear bent (7 kJ of
-  work there, now 2 kJ, the references between), which hid it. The front's upper structure
-  does 10 to 14 % of the work against the references' larger share, and the front rails
-  and strut towers are lighter than every reference's. Not adopted as the sedan; the front
-  group is next. Seen in the pictures first (`tools/vehicle-kit/sheets.sh`: previous, new
-  and reference side by side), then in `car.pitch_peak_deg`.
+  with the rear parts alone pitched 9.9 degrees and stayed there (the design's own body
+  6.5, the references under 5): the old rear bent (7 kJ of work there, then 2 kJ, the
+  references between), which hid it. Seen in the pictures first
+  (`tools/vehicle-kit/sheets.sh`: previous, new and reference side by side), then in
+  `car.pitch_peak_deg`.
+- **Where a body can carry force, by height** (`tools/vehicle-kit/load_path.py`: the body
+  beams' yield crossing planes behind the nose, in three bands of height). Across the
+  planes at the strut towers the reduced sedan's body carried 40 to 70 kN above rail
+  height; a reference several times that. The upper rails were in the steel and inside the
+  references' range, but the lightest member is the last the reduction gives nodes to, and
+  steel with no node pair along the car carries nothing along it. A deeper front rail
+  alone (the references' section, 0.07 by 0.16 m in dual-phase steel: `kit/front.rs`) made
+  the pitch worse (12.7 degrees): more force, all of it low.
+- **Member joints are hard points.** The upper rail as a kit part with its ends and its
+  seat on the tower as hard points: pitch at the 80 km/h wall 12.7 to 5.8 degrees, at the
+  64 km/h offset 6.9 to 3.5 (inside the references' range), and peak deceleration rose
+  toward the references' in all three frontal crashes.
+- **Then the next weakest ring shows.** With the front carrying more, the roof kinked
+  above the rear door and the door opened at the C-pillar (pictures; the stretch report
+  named `body_shell`, `headliner`, `glass_rear`). The joint of C-pillar and belt had lost
+  its node, and the design's C-pillar ends at the belt where the references' run down to
+  the wheel house. The lock pillar (`kit/rear.rs`: the C-pillar carried down round the arch
+  to the sill, its belt joint and top hard points) closed the rear door's ring: cabin width
+  change at the 56 km/h wall 66 to 29 mm, at 80 km/h 110 to 66 mm, pitch 3.9 degrees, and
+  the roof and rear door stay shut in the pictures.
+- **Open after these parts** (five crashes against one reference: 54 of 87 rows; the
+  design's own body 49): front crush is 12 to 20 % longer than the reference's and peak
+  deceleration lower at 56 km/h; the firewall station fails the rulebook's Y1 (the reduced
+  car carries 0.54 to 0.83 of the real sections there, the weakest station of every
+  version); the side pole pushes in half as far as the reference's (the cabin's over-heavy
+  sill, floor and pillars, table above); the fender's rear flap swings out. Not adopted as
+  the sedan: `sedan_kit` is a design name of its own.

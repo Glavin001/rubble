@@ -18,7 +18,9 @@ if [ ! -f "$d/vis/files.json" ]; then
   mkdir -p "$d/vis"
   env FE_SKIN_FIT=1 perl -e 'alarm 300; exec @ARGV' "$B/fe_convert" "$d/summary" --out "$d/vis" --coarse-only > "$d/vis.log" 2>&1 </dev/null
   python3 -I tools/fe-import/gen_visual.py "$d/summary" "$d/vis" > /dev/null
-  env FE_SKIN_FIT=1 perl -e 'alarm 300; exec @ARGV' "$B/fe_convert" "$d/summary" --out "$d/vis" --park 1 --visual "$d/summary/visual" >> "$d/vis.log" 2>&1 </dev/null || { echo "visual convert failed: $d/vis.log"; exit 1; }
+  env FE_SKIN_FIT=1 perl -e 'alarm 300; exec @ARGV' "$B/fe_convert" "$d/summary" --out "$d/vis" --park 1 --visual "$d/summary/visual" >> "$d/vis.log" 2>&1 </dev/null || echo "visual convert: $(grep -a -A1 'rules not met' "$d/vis.log" | tail -1 | cut -c1-140)"
+  # (a rulebook rule not met ends the conversion with an error after the car is written)
+  [ -f "$d/vis/files.json" ] || { echo "visual convert failed: $d/vis.log"; exit 1; }
 fi
 one() { s=${1%:*}; sp=${1#*:}; o=$d/stills/$s-$sp
   [ -f "$o/film_2_front_left.png" ] && return
