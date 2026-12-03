@@ -387,7 +387,7 @@ fn heel_kick(parts: &[Part]) -> Option<Part> {
 /// own section, gauge and grade to the heel kick's front wall, as part of its own sheet.
 /// `GEN_FE_FLOOR=1` turns it on (measured first).
 fn floor_members_on(parts: &mut [Part]) {
-    if !std::env::var("GEN_FE_FLOOR").is_ok_and(|v| v == "1" || v == "2") {
+    if !std::env::var("GEN_FE_FLOOR").is_ok_and(|v| v == "1" || v == "2" || v == "4") {
         return;
     }
     let ext = |p: &Part| p.v.iter().fold((DVec3::splat(f64::MAX), DVec3::splat(f64::MIN)), |(lo, hi), x| (lo.min(*x), hi.max(*x)));
@@ -411,7 +411,7 @@ fn floor_members_on(parts: &mut [Part]) {
 /// tunnel's wall, over its top and down to the other, so the push of one side's cross member
 /// enters the tunnel at its top and not at its foot.
 fn tunnel_saddles(parts: &[Part]) -> Vec<Part> {
-    if !std::env::var("GEN_FE_FLOOR").is_ok_and(|v| v == "2") {
+    if !std::env::var("GEN_FE_FLOOR").is_ok_and(|v| v == "2" || v == "3" || v == "4") {
         return Vec::new();
     }
     let ext = |p: &Part| p.v.iter().fold((DVec3::splat(f64::MAX), DVec3::splat(f64::MIN)), |(lo, hi), x| (lo.min(*x), hi.max(*x)));
@@ -430,7 +430,17 @@ fn tunnel_saddles(parts: &[Part]) -> Vec<Part> {
         let ((lo, hi), Some(gauge)) = (ext(cm), cm.thickness) else { continue };
         let (wide, deep) = (hi.z - lo.z, hi.y - lo.y);
         let (foot, top, half) = (0.5 * (lo.y + hi.y), thi.y - 0.5 * deep, 0.5 * (thi.x - tlo.x));
-        let pts = [DVec3::new(-reach, foot, z), DVec3::new(-half, top, z), DVec3::new(half, top, z), DVec3::new(reach, foot, z)];
+        let mut pts = vec![DVec3::new(-reach, foot, z), DVec3::new(-half, top, z), DVec3::new(half, top, z), DVec3::new(reach, foot, z)];
+        // (`4`: its outer ends rise to the sills' tops as well: a cross member's end is as tall
+        // as the wall it meets)
+        if std::env::var("GEN_FE_FLOOR").is_ok_and(|v| v == "4") {
+            let sill = |n: &str| parts.iter().find(|p| p.name == n).map(ext);
+            if let (Some((rlo, rhi)), Some((llo, lhi))) = (sill("sill_r"), sill("sill_l")) {
+                pts.insert(0, DVec3::new(rhi.x, rhi.y - 0.5 * deep, z));
+                pts.push(DVec3::new(llo.x, lhi.y - 0.5 * deep, z));
+                let _ = rlo;
+            }
+        }
         let (mut v, mut t) = (Vec::new(), Vec::new());
         for w in pts.windows(2) {
             let (sv, st) = box_tube(w[0], w[1], DVec3::Z, wide, deep);

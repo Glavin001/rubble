@@ -2096,6 +2096,21 @@ are the roof at pole 80 (0.33 against 0.28) and the door opening at pole 32 (0.1
 against 0.080, -0.063 lasting against -0.051). Not adopted yet: equal score. What is left
 is one thing, the side at the pole: the tunnel still drops 0.12 m.
 
+**The shipped sedan on the same card** (three runs, the same reference runs): 85 of 92
+(its seams were not measured, three rows fewer). It misses the same three roof rows as the
+adopted back-end car (offset 80: 0.007 m; pole 56: 0.032; pole 80: 0.038) and four fastening
+rows the back-end car meets: what breaks a front door's fastenings (4,280 kN against 1,020
+to 1,180) and a rear door's (5,360 against 1,020), the front cover's count (10 against 2 to
+8) and the rear cover's strength (3,850 kN against 864 to 2,600). Every pitch, drift, door
+opening, cabin width and energy row is inside on both. So on the scored rows the back-end
+car is the better one by the fastenings, and no worse anywhere.
+
+Seat cross members' ends as tall as the walls they meet (`GEN_FE_FLOOR=4`, with the floor
+members, the saddle and the pillars; one run): roof 0.11 / 0.21 / 0.27 / 0.37 at the pole,
+the door opening at pole 32 back inside (0.073 m). The roof at the pole is the same in
+every variant without ties to the tunnel (0.33 to 0.37 at 80 km/h): what is left there is
+the roof's own rise as the cabin narrows (0.18 m at 160 ms), not the floor.
+
 **The drawn mesh by strength** (`node_beam_breakdown.py --mode drawn --glb F --rskin F`):
 each drawn vertex takes the mean strength (kN/m, `surface`'s measure) of the skin nodes
 it rides on, weighted by its own binding's weights; nothing fitted. It prints a check of
