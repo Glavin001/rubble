@@ -432,6 +432,19 @@ t16 −1.15, t20 −1.17, t30 −1.10. Build checks: compile cost 2.8 s (passes)
 lines in duplication-allowlist (8061 < its parts 3665 + 4536), inline-budget (53371 < 22082 +
 35658) and fanout (+2 compiles for every explicit kernel file), which are not added.
 
+Dawn in Node (Metal), 8 cars, `--car gen --bit-exact 0 --spec-extra '{"selfSplit":true}'`,
+steps alternated off/on A B B A (`--alternate '[{"perf2Off":256},{"perf2On":256}]'`), GPU ms
+a step, paired on − off median by 120-step window (falling 0–239, pile 240–719):
+
+| page | 0–119 | 120–239 | 240–359 | 360–479 | 480–599 | 600–719 | ten worst off | ten worst on |
+|---|---|---|---|---|---|---|---|---|
+| lab | −0.30 | −0.05 | −0.79 | −1.15 | −0.71 | −0.52 | 19.46 … 17.69 | 18.22 … 16.97 |
+| derby | −0.20 | −0.20 | −0.75 | −0.79 | −0.71 | −0.98 | 16.91 … 16.06 | 16.84 … 15.20 |
+
+(Off steps 9–15 ms. The worst step falls 1.2 ms on the lab, 0.1 ms on the derby; every one of
+the ten worst is lower on.) The browser host compiles the module deferred with the split path's
+others (non-aero), so the frames take it once it is ready.
+
 ## 4. How to work an item
 
 Rules that bind every item: lossless only (same results, bit for bit); on by default once
