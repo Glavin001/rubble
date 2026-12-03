@@ -2275,9 +2275,7 @@ The whole car's seams likewise (median 9 and 12 mm against 2 to 11 and 5 to 21; 
 the local mod is its node-beam files alone (no body mesh of it is on this machine, checked),
 so there is no drawing to bind and film; it is in the card's crash rows only. The shipped sedan is unchanged until the owner's review.
 
-#
-
-## 30.13 The hood: held at its corners (2026-12-03)
+### 30.13 The hood: held at its corners (2026-12-03)
 
 The outcome is at this section's end (the corner hold, 4 ribs and the hinge's
 reinforcement adopted, 94 of 95); what follows is how it was found, in order, with the
