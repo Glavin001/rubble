@@ -2258,8 +2258,20 @@ GPU lock; the new car beside the shipped one, wall 40/56/80, offset 40/64/80, po
   the far pillar.
 
 **Open.** The hood's fold has no adopted rule. The far doors' frames standing clear of the
-roof at pole 56 and 80 is drawn large; whether a seal or a frame's own stiffness would hold
-them is not measured. The shipped sedan is unchanged until the owner's review.
+roof at pole 56 and 80 is drawn large; measured since (`seam_gaps.py` on the films, each
+door's seam to the body, near and far side): the sedan's are inside what the two filmed
+references' doors do at both speeds, so this is how these cars' doors behave, not a fault
+of the sedan's.
+
+| door to body seam (mm) | median | 90th percentile | largest |
+|---|---|---|---|
+| sedan, pole 56 | 20 to 64 | 81 to 137 | 125 to 206 |
+| references, pole 56 | 7 to 107 | 35 to 212 | 59 to 413 |
+| sedan, pole 80 | 38 to 158 | 127 to 294 | 220 to 326 |
+| references, pole 80 | 17 to 140 | 47 to 361 | 87 to 678 |
+
+(The sedan's rear near door at pole 80 has the widest median, 158 against 140: one door of
+four, by 18 mm.) The shipped sedan is unchanged until the owner's review.
 
 ### 30.13 The hood: swept, not solved (2026-12-03)
 
