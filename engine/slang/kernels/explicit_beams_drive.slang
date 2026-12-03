@@ -337,8 +337,9 @@ void drvHub(DrvCtx c, uint k, out float m, out float3 x, out float3 vel)
     }
 }
 
-// Section 1: the frame, speed and inputs (false: no wheels).
-bool drvCtx(uint v, out DrvCtx c)
+// Section 1: the frame, speed and inputs (false: no wheels). (frameOnly: the records, the
+// frame and record 5 alone, all a wheel's ray reads of the context; wideRaysBesideOn.)
+bool drvCtx(uint v, out DrvCtx c, bool frameOnly = false)
 {
     c = (DrvCtx)0;
     uint vr = driveBase(v);
@@ -360,14 +361,17 @@ bool drvCtx(uint v, out DrvCtx c)
     c.groupCount = r2.w;
     c.ground = asfloat(r3.y);
     c.ow = asfloat(gMisc[v].xyz);
-    c.o = float3(0.0, 0.0, 0.0);
-    float h = STEP;
+    // (c.o: zero, as c is.)
     float3 xc = sadd3(c.o, gNodes[(c.nodeOff + c2.y) * 3u].xyz);
     float3 xb = sadd3(c.o, gNodes[(c.nodeOff + c2.z) * 3u].xyz);
     float3 xl = sadd3(c.o, gNodes[(c.nodeOff + c2.w) * 3u].xyz);
     c.fw = drvNrm(ssub3(xc, xb));
     c.up = drvNrm(scross(c.fw, ssub3(xl, xc)));
     c.left = scross(c.up, c.fw);
+    uint4 c5u = gMisc[vr + 5u];
+    c.c5 = asfloat(c5u);
+    c.c5y = c5u.y;
+    if (frameOnly) return true;
     float msum = 0.0;
     float3 psum = float3(0.0, 0.0, 0.0);
     for (uint k = 0u, kStop = EB_END(290, k, nw, 1u); k < kStop; k++)
@@ -385,9 +389,6 @@ bool drvCtx(uint v, out DrvCtx c)
     float4 sm = DF(vr + 1u);
     c.c3 = DF(vr + 3u);
     c.c4 = DF(vr + 4u);
-    uint4 c5u = gMisc[vr + 5u];
-    c.c5 = asfloat(c5u);
-    c.c5y = c5u.y;
     c.c6 = DF(vr + 6u);
     c.arCount = min(gMisc[vr + 6u].w, 8u);
     uint speedPts = gMisc[vr + 7u].x;
@@ -400,11 +401,11 @@ bool drvCtx(uint v, out DrvCtx c)
         bin = max(bin, abs(fin));
         fin = 0.0;
     }
-    c.forward = drvMoveToward(sm.x, fin, smul(c.c4.z, h));
-    c.brake = drvMoveToward(sm.y, bin, smul(c.c4.w, h));
-    c.hand = drvMoveToward(sm.z, hin, smul(c.c5.x, h));
+    c.forward = drvMoveToward(sm.x, fin, smul(c.c4.z, STEP));
+    c.brake = drvMoveToward(sm.y, bin, smul(c.c4.w, STEP));
+    c.hand = drvMoveToward(sm.z, hin, smul(c.c5.x, STEP));
     float target = smul(sin_, drvCurve(vr + 8u, speedPts, abs(speed)));
-    c.steer = drvMoveToward(sm.w, target, smul(c.c3.z, h));
+    c.steer = drvMoveToward(sm.w, target, smul(c.c3.z, STEP));
     float sp = abs(speed);
     c.scale = 1.0;
     c.top = c.c3.y;
