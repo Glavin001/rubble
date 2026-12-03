@@ -347,7 +347,12 @@ fn main() -> Result<(), String> {
             }
         }
         eprintln!("  {} ({} ms, step {step})", m.name, m.after_impact_ms);
-        out_moments.push(json!({ "name": m.name, "after_impact_ms": m.after_impact_ms, "step": step, "t": step as f32 * DT, "bodies": jb }));
+        let mut mo = json!({ "name": m.name, "after_impact_ms": m.after_impact_ms, "step": step, "t": step as f32 * DT, "bodies": jb });
+        // (--positions: every body's node positions in the world frame, for gauges of one's own)
+        if a.iter().any(|x| x == "--positions") {
+            mo["positions"] = json!(sample.pos.iter().map(|b| b.iter().map(|p| [p.x, p.y, p.z]).collect::<Vec<_>>()).collect::<Vec<_>>());
+        }
+        out_moments.push(mo);
     }
     let doc = json!({
         "scenario": s.id, "title": s.title, "contact": contact.name(), "run": 0,

@@ -583,6 +583,35 @@ part, `roofcmp.py` the roof's beams):
   (32-39). Worse: offset pulse 82-90 g (61-63) and crush 613-631 mm (709-713); wall doors
   open 30 and 14-16 mm (42-56). Working configuration: `out/kit/fit/twin_ppbc_params.json`.
 
+### The pole's roof, and the tunnel (2026-12-03, late)
+
+- The pole's "roof drop" is the roof rising. Node positions through the crash
+  (`crash_outlines --positions`, `out/kit/fit/outl/roofpos.py`): at 100 ms the twin's roof
+  centre stands 240 mm above its sills (measured car 81) and its roof rails close 131 mm
+  across (26). The gauge's foot was also on a different place: the twin's on a struck-side
+  floor node (x 0.42), the measured car's near the centre (x 0.09).
+- Not the roof: the summaries carry the same steel across the roof (`out/kit/fit/cutx.py`,
+  planes x = const: cabin 2.1-2.5 thousand mm² in both, bow for bow). The twin's main bow
+  was one chord broken at the roof's centre skin node (its bow ends are 1.18 m apart, past
+  the connection's 1 m reach; the measured car's 0.98 m, so it has the straight beam). One
+  straight beam added by hand as a test moved the roof only 292 to 283 mm: not the cause.
+  (Across-car cuts in `members.rs` take only parts whose dominant direction is across, so a
+  bow closed by the roof panel is never a member in either car; taking the panels too found
+  the twin's bow, but its 35 kN falls past the members' node share. Reverted.)
+- The cause: nothing tied the floor's two halves across the cabin. Beams across x = 0 below
+  0.5 m inside the cabin (`out/kit/fit/beamx.py`): measured car 338 kN, twin 46, all at the
+  rear. The measured car's tunnel and its reinforcement are a closed cell (a 42 kN member,
+  two bays, nodes on the centre at z -1.1 to -0.7); `fit.py` fitted the twin's five tunnel
+  sheets as one open panel, so the reduction found no member and put no node there.
+- Fix at the source: `fit.py` `FORM` fixes the tunnel as a member (the rule already written
+  for load-path members); `--form CAT=FORM` sets one for a run. Four meshes: 29-32 of 51 rows
+  (was 28-30). Pole roof 136-143 mm (was 268-337; measured 18-24), cabin width 314-338
+  (370-408; 213-277), wheelbase 77-83 (159-167; 32-39). Worse: the pole's driver's door
+  opens 26-35 mm (56-69), the offset's 83-108 (54-67). The roof gauge now stands on the
+  tunnel in both cars (rest 1.230 m against 1.186), and in the offset it shows the twin's
+  roof moving forward over the floor: 212-230 mm (11-19; node paths: 70-120 mm against 19).
+  That racking is the next finding. Working configuration: `out/kit/fit/twin_tm_params.json`.
+
 ## TODO, in order
 
 1. Decide with the owner where fitted values live (see the open question).

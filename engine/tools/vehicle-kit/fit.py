@@ -61,6 +61,11 @@ FORM = {"sill": "member", "front_rail": "member", "rear_rail": "member", "roof_r
         # load-path members: a better-fitting panel form would lose the member's closed cell
         # and with it the strength the reduction reads from the section
         "rail_root_torque_box": "member", "hinge_pillar": "member", "cross_car_beam": "member", "c_pillar": "member", "heel_kick": "member",
+        # the tunnel and its reinforcement are a closed cell along the floor's centre: as one
+        # panel the reduction found no member there, the floor got no node at its centre and
+        # nothing tied its halves across the cabin (the pole's cabin width 370-408 mm, 314-338
+        # as a member, the reference 213-277)
+        "tunnel": "member",
         "floor_pan": "panel", "rear_floor": "panel", "firewall": "panel", "roof_panel": "panel"}
 BY_AXIS = {"floor_cross_member", "radiator_support", "subframe_front", "cross_car_beam"}  # members along and across the car in one part
 # parts whose sheets are pieces by the car axis each runs along most, each piece a member along
@@ -592,6 +597,12 @@ def main():
     if "--wall" in a:
         i = a.index("--wall")
         WALL = a[i + 1]
+        del a[i:i + 2]
+    # --form CAT=FORM: fix a catalog part's form for this run (as `FORM` does), e.g. tunnel=member
+    while "--form" in a:
+        i = a.index("--form")
+        cat, form = a[i + 1].split("=", 1)
+        FORM[cat] = form
         del a[i:i + 2]
     want = []
     while "--part" in a:
