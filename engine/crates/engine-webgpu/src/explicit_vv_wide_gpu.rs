@@ -19,17 +19,18 @@ use plan::vv_wide::{pass_module, WideOp, WideSlot, WIDE_ARGS_BYTES};
 const DEFAULT_MOST_VEHICLES: usize = 32;
 
 /// [`FramePlanner::set_vv_wide`]'s default on this host for a fleet of `vehicles`
-/// unless `RUBBLE_VV_WIDE` says (`plan::vv_wide::vv_wide_default`): on natively up to
-/// [`DEFAULT_MOST_VEHICLES`]; off in a browser (wasm32). Chrome's A/B (AGENTS.md, rung 3)
-/// held it bit for bit wherever it ran (8 cars in the derby with surface contact's
-/// vehicle-contact part on), but with that part off, as it is there, and in the derby
-/// without surface contact, its frames were never taken in Chrome, so there is no
-/// speed to judge it by (vehicle-perf-first-principles.md §8.64). The lab's 8-car
-/// mountain never takes them either (its plan holds one group of all eight cars from the
-/// start, §8.66), and the derby's frames without a group are its first ~3.5 simulated
-/// seconds, inside a page's first load.
+/// unless `RUBBLE_VV_WIDE` (or a browser page's `vvWide` control, `host_setting`) says
+/// (`plan::vv_wide::vv_wide_default`): on up to [`DEFAULT_MOST_VEHICLES`], natively and in
+/// a browser (wasm32). In a browser it was off until its frames were seen taken there
+/// (vehicle-perf-first-principles.md §8.64 found none in the derby); under Dawn (Chrome's
+/// WebGPU, Node) the derby's 8 cars take them from their first frames to the first
+/// contact (~3.5 s), bit for bit with them off, and the lab's mountain never does (its
+/// plan holds one group of all eight cars from the start, §8.66). perf-burn-down.md,
+/// "Cars apart on the wide passes in the browser". With the lab's warm-up the gate and
+/// the two passes with the bounds check compile before the first step; without it they
+/// are deferred, and frames before they compile run today's path.
 pub(super) fn default_on(vehicles: usize) -> bool {
-    cfg!(not(target_arch = "wasm32")) && vehicles <= DEFAULT_MOST_VEHICLES
+    vehicles <= DEFAULT_MOST_VEHICLES
 }
 
 /// Vehicle contact's frames without a group on the wide passes where the host starts
@@ -213,7 +214,37 @@ pub(super) struct Seen {
     age: std::cell::Cell<u32>,
     /// Whether the last frame held the wide schedule ([`ExplicitBeamsGpu::vv_wide_used`]).
     pub(super) used: std::cell::Cell<bool>,
+    /// Counters for [`ExplicitBeamsGpu::vv_wide_stats`]: frames on the split group path,
+    /// those that held the wide schedule, reads of the plan's count handed to the planner,
+    /// and the reason the last sampled group frame did not hold it.
+    group_frames: std::cell::Cell<u32>,
+    wide_frames: std::cell::Cell<u32>,
+    reads: std::cell::Cell<u32>,
+    why: std::cell::RefCell<String>,
 }
+
+/// What [`ExplicitBeamsGpu::vv_wide_stats`] reports (a host's diagnostics: the browser
+/// World's `runConfig().vvWide`).
+#[derive(Clone, Debug, Default)]
+pub struct VvWideStats {
+    /// [`FramePlanner::vv_wide`]: the setting is on and can act.
+    pub on: bool,
+    /// Frames on the split group path, and those that held the wide schedule.
+    pub group_frames: u32,
+    pub wide_frames: u32,
+    /// Reads of the plan's group count handed to the planner, and the last one.
+    pub reads: u32,
+    pub seen: Option<u32>,
+    /// The read's state (0 idle, 1 copied, 2 map requested, 3 mapped, 4 failed).
+    pub read_state: u32,
+    /// Why the last sampled frame on the split group path did not hold the wide schedule
+    /// ([`plan::vv_wide::blocker`]; empty: none sampled).
+    pub why: String,
+}
+
+/// Group frames between samples of [`plan::vv_wide::blocker`] (it lists and checks the
+/// schedule's modules: not every frame).
+const WHY_EVERY: u32 = 16;
 
 impl ExplicitBeamsGpu {
     /// A fleet with vehicle contact runs the frames whose contact plan holds no group as
@@ -259,6 +290,38 @@ impl ExplicitBeamsGpu {
         self.vv_seen.used.get()
     }
 
+    /// Diagnostics: how often frames took the wide schedule and why not ([`VvWideStats`]).
+    #[doc(hidden)]
+    pub fn vv_wide_stats(&self) -> VvWideStats {
+        let s = &self.vv_seen;
+        VvWideStats {
+            on: self.planner.vv_wide(),
+            group_frames: s.group_frames.get(),
+            wide_frames: s.wide_frames.get(),
+            reads: s.reads.get(),
+            seen: self.planner.vv_wide_seen(),
+            read_state: s.state.load(std::sync::atomic::Ordering::Acquire),
+            why: s.why.borrow().clone(),
+        }
+    }
+
+    /// A frame's schedule chosen ([`Self::write_params`]): the counters, and every
+    /// [`WHY_EVERY`]th group frame without the wide schedule its blocker.
+    pub(super) fn vv_wide_note(&self, sw: &schedule::Switches, steps: u32, kind: &schedule::FrameKind) {
+        let s = &self.vv_seen;
+        if !kind.group_split {
+            return;
+        }
+        let n = s.group_frames.get();
+        s.group_frames.set(n.wrapping_add(1));
+        if kind.vv_wide {
+            s.wide_frames.set(s.wide_frames.get().wrapping_add(1));
+            "taken".clone_into(&mut s.why.borrow_mut());
+        } else if n % WHY_EVERY == 0 {
+            *s.why.borrow_mut() = plan::vv_wide::blocker(&self.planner, sw, steps, kind.self_split_vv).unwrap_or_default();
+        }
+    }
+
     /// Tests: the contact plan's group count as if read back
     /// ([`FramePlanner::set_vv_wide_seen`]); the host's own reads replace it.
     #[doc(hidden)]
@@ -297,6 +360,7 @@ impl ExplicitBeamsGpu {
                 b.unmap();
                 s.state.store(0, Release);
                 s.known.set(true);
+                s.reads.set(s.reads.get().wrapping_add(1));
                 self.planner.set_vv_wide_seen(Some(groups));
             }
             4 => s.state.store(0, Release),
