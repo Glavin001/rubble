@@ -352,7 +352,12 @@ pub fn close_open_members(a: &mut Assembly, open: &[(String, usize)], reach: f64
 /// frame's joints carry its nodes, so a member's beams run joint to joint along its own steel
 /// (a roof bow from rail to rail) instead of across the sheet beside it. One point a pair, on
 /// the first member at the middle of the welds.
-pub fn member_joints(a: &mut Assembly, members: &[String]) {
+/// A joint whose welds run longer than this (m; the reduction's least beam) is held at both
+/// ends of the run with `joint_ends`: a wide foot (a pillar on the sill) carries a moment only
+/// through two nodes, at one it is a hinge.
+pub const JOINT_SPAN: f64 = 0.12;
+
+pub fn member_joints(a: &mut Assembly, members: &[String], ends: bool) {
     let is = |n: &str| members.iter().any(|m| m == n) && a.piece(n).is_some_and(|p| p.role == Role::Body);
     let mut pts = Vec::new();
     for f in &a.fastens {
@@ -365,8 +370,16 @@ pub fn member_joints(a: &mut Assembly, members: &[String]) {
             continue;
         }
         let mid = ws.iter().copied().sum::<DVec3>() / ws.len() as f64;
-        let on = a.piece(&f.a).map_or(mid, |p| prim::nearest(mid, &p.mesh).1);
-        pts.push((format!("joint_{}_{}", f.a, f.b), f.a.clone(), on));
+        let on = |q: DVec3| a.piece(&f.a).map_or(q, |p| prim::nearest(q, &p.mesh).1);
+        // the run's two ends: the weld point farthest from the middle, and the one farthest from it
+        let far = |from: DVec3| ws.iter().copied().max_by(|x, y| x.distance(from).total_cmp(&y.distance(from))).unwrap_or(from);
+        let (e0, e1) = (far(mid), far(far(mid)));
+        if ends && e0.distance(e1) > JOINT_SPAN {
+            pts.push((format!("joint_{}_{}_a", f.a, f.b), f.a.clone(), on(e0)));
+            pts.push((format!("joint_{}_{}_b", f.a, f.b), f.a.clone(), on(e1)));
+        } else {
+            pts.push((format!("joint_{}_{}", f.a, f.b), f.a.clone(), on(mid)));
+        }
     }
     for (n, sheet, at) in pts {
         a.point(&n, &sheet, at);
@@ -449,7 +462,7 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
     weld_touching(&mut a, p["reach"].as_f64().unwrap_or(0.015), 0.045, 4);
     let members: Vec<String> = a.pieces.iter().filter(|q| parts.get(super::wall_runs::member_of(&q.name)).is_some_and(|v| v["form"] == "member")).map(|q| q.name.clone()).collect();
     if p["member_joints"].as_bool().unwrap_or(true) {
-        member_joints(&mut a, &members);
+        member_joints(&mut a, &members, p["joint_ends"].as_bool().unwrap_or(false));
     }
     let lumps: Option<Value> = match p["lumps"].as_str() {
         Some(lp) => Some(serde_json::from_str(&std::fs::read_to_string(lp).map_err(|e| format!("{lp}: {e}"))?).map_err(|e| format!("{lp}: {e}"))?),

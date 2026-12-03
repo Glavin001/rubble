@@ -612,6 +612,34 @@ part, `roofcmp.py` the roof's beams):
   roof moving forward over the floor: 212-230 mm (11-19; node paths: 70-120 mm against 19).
   That racking is the next finding. Working configuration: `out/kit/fit/twin_tm_params.json`.
 
+### The greenhouse racks (2026-12-03, late)
+
+- Each pillar's top against its foot, along the car (`out/kit/fit/outl/rack.py`): in the wall
+  crash at maximum crush the twin's A, B and C pillars rack 47-83 mm on both sides, the
+  measured car's 1-26; in the offset at peak 41-60 against -4 to +27. It was there before
+  the tunnel (the old gauge did not show it), and in the wall it happens on a softer pulse
+  than the measured car's, so the greenhouse is soft in shear, not overloaded. The shift is
+  spread up each pillar (`pillar.py`): the B-pillar is already 16 mm forward 0.2 m above the
+  sill. Equal: the hinge pillar's steel at level cuts, the mass above 1 m (133 kg against
+  148), the doors' 43 hinge, latch and seal beams.
+- The roots: bending stiffness of the beams crossing a level cut (Σ k d² fore and aft,
+  `out/kit/fit/root.py`): B-pillar foot at 0.55 m 78 kNm/rad against 223, hinge pillar at
+  0.8 m 177 against 599. Same steel, fewer and narrower-spread beams: the twin's member joints
+  were one hard point at the middle of each weld run, so a pillar's wide foot on the sill was
+  one node, a hinge.
+- `joint_ends` (fit parameter, off by default; `fitted.rs` `JOINT_SPAN`, the reduction's
+  least beam): a joint whose welds run longer than 0.12 m is held at both ends of the run.
+  B-pillar root 155 kNm/rad, wall racking at maximum crush 12-56 mm (was 47-83), offset pulse
+  68-81 g (83-87), offset roof 128-154 mm (212-230). But the pole breaks: roof 513-523,
+  wheelbase 157-162; the floor's centre drops 272 mm and the roof's rises 252 (the measured
+  car's floor moves with its sills). 30-32 rows, against 29-32. Not adopted.
+- Measured, not adopted: the reduction's side frame (`FE_SIDE_FRAME=1`, rulebook 12.ac)
+  moves the measured car itself far off its own crash (wall roof 311-342 mm, offset door
+  158-175), so the comparison is not kept.
+- The pole's remaining gap is the floor across its centre: beams across x = 0 below 0.55 m,
+  148-173 kN against 338 (the measured car's at the dash, the front floor cross member at
+  z -1.0 to -1.2 and the rear seat's; the twin's at z -1.0 to -1.6 and the rear only).
+
 ## TODO, in order
 
 1. Decide with the owner where fitted values live (see the open question).
