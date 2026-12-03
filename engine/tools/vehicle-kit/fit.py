@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The fitter: what a kit part takes, measured from a reference car's own part.
 
-    python3 -I tools/vehicle-kit/fit.py REFERENCE_SUMMARY_DIR OUT.json [--part NAME ...]
+    python3 -I tools/vehicle-kit/fit.py REFERENCE_SUMMARY_DIR OUT.json [--part NAME ...] [--wall rays|area]
 
 Every sheet of the summary is classified to a catalog part (`part_classify.py`, plus bumper
 covers and glass, `kit_geom.skin_class`). A part's sheets on one side (l: x > 0, r, c: across
@@ -17,6 +17,7 @@ piece is fitted with one of three forms:
   point k of one station joins point k of the next. `closed` false: the section is open over
   `open_deg` (from, to, counter-clockwise from u towards v) and the points run from one lip
   to the other. `wall_m`: the summed gauge of the sheets a ray from the centre crosses.
+  `layers_m`: at each station the gauges of those sheets as nested layers, thickest first.
 - panel: a frame (origin, a, b, n: the piece's principal axes, snapped to the car's when
   within 10 degrees, n outward) and nu x nv points, grid[i][j] near origin + i da a + j db b,
   on the piece's surface (`surface`: "outer", the sheet furthest along n, for skin parts;
@@ -71,6 +72,11 @@ BY_LONGEST = {"hinge_pillar"}
 # (a subframe welded in as body steel takes the body's nodes and its strength joins the floor's)
 AS_BLOCK = {"subframe_front"}
 STATIONS, NRAY, NSEC = 25, 72, 16
+# a member's wall at a station: "rays" (the summed gauge a ray from the centre crosses, averaged
+# over the rays) or "area" (the cut's steel over the fitted outline's length; `--wall area`)
+WALL = "rays"
+# the most sheets a member's wall is recorded as (`layers_m`, each station's nested sheets)
+LAYERS = 3
 CELL_M, GRID_MAX = 0.05, 40
 PATCH_SHARE, PATCH_MAX = 0.02, 12  # a bent part's patches: least share of its area fitted, most fitted
 SMALL_SHARE, SMALL_KG = 0.03, 0.1  # a piece lighter than both (of its side's mass; kg) is not fitted
@@ -186,8 +192,9 @@ def tangents(cs):
 
 
 def rays(segs, u, v):
-    """72 rays from the centre in the (u, v) plane: the furthest crossing's radius (None: none) and the summed gauge"""
-    R, TH = [None] * NRAY, [0.0] * NRAY
+    """72 rays from the centre in the (u, v) plane: the furthest crossing's radius (None: none), the summed gauge
+    and each crossed sheet's gauge"""
+    R, TH, TL = [None] * NRAY, [0.0] * NRAY, [[] for _ in range(NRAY)]
     step = 2 * math.pi / NRAY
     for p, q, th in segs:
         p2, q2 = (dot(p, u), dot(p, v)), (dot(q, u), dot(q, v))
@@ -206,9 +213,10 @@ def rays(segs, u, v):
             if r > 0:
                 kk = k % NRAY
                 TH[kk] += th
+                TL[kk].append(th)
                 if R[kk] is None or r > R[kk]:
                     R[kk] = r
-    return R, TH
+    return R, TH, TL
 
 
 def open_arc(RS):
@@ -303,13 +311,13 @@ def fit_member(P, axis=None):
         cs = smooth(cs)
         Ts = tangents(cs)
     u0 = min(AXES, key=lambda a: (abs(dot(a, Ts[0])) > 0.5, AXES.index(a)))
-    us, vs, RS, TH = [], [], [], []
+    us, vs, RS, TH, TLS = [], [], [], [], []
     for i in range(STATIONS):
         prev = us[-1] if us else u0
         u = unit(sub(prev, (dot(prev, Ts[i]) * Ts[i][0], dot(prev, Ts[i]) * Ts[i][1], dot(prev, Ts[i]) * Ts[i][2])))
         v = cross(Ts[i], u)
-        r, th = rays(slice_plane(P, cs[i], Ts[i], R), u, v)
-        us.append(u), vs.append(v), RS.append(r), TH.append(th)
+        r, th, tl = rays(slice_plane(P, cs[i], Ts[i], R), u, v)
+        us.append(u), vs.append(v), RS.append(r), TH.append(th), TLS.append(tl)
     arc = open_arc(RS)
     ks = list(range(NRAY)) if arc is None else [(arc[0] + arc[1] + i) % NRAY for i in range(NRAY - arc[1])]
     rad = fill(RS, ks, arc is None)
@@ -330,12 +338,26 @@ def fit_member(P, axis=None):
 
     st = thin(STATIONS, lose, 5, tol=0.0025)
     r5 = lambda p: [round(x, 5) for x in p]
-    wall = []
+    wall, layers = [], []
     for s in st:
+        # the sheets nested along a ray, thickest first: the k-th layer's gauge is the mean over
+        # the rays that cross steel of their k-th thickest sheet (0 where a ray crosses fewer;
+        # sheets past the third counted in the third)
+        hits = [sorted(TLS[s][k], reverse=True) for k in range(NRAY) if RS[s][k] is not None]
+        lay = [sum((h[:LAYERS - 1] + [sum(h[LAYERS - 1:])])[j] if len(h) > j else 0.0 for h in hits) / len(hits) if hits else 0.0 for j in range(LAYERS)]
+        layers.append([round(g, 6) for g in lay])
+        if WALL == "area":
+            # the station's steel as cut (each sheet's cut length times its gauge) over the
+            # fitted outline's length, so the outline carries the cut's own steel
+            per = sum(math.dist(secs[s][i], secs[s][i + 1]) for i in range(len(secs[s]) - 1))
+            per += math.dist(secs[s][-1], secs[s][0]) if arc is None else 0.0
+            area = sum(math.dist(p, q) * th for p, q, th in slice_plane(P, cs[s], Ts[s], R))
+            wall.append(round(area / per, 5) if per > 0 else 0.0)
+            continue
         hit = [TH[s][k] for k in range(NRAY) if RS[s][k] is not None]
         wall.append(round(sum(hit) / len(hit), 5) if hit else 0.0)
     out = dict(path=[r5(cs[s]) for s in st], u=[r5(us[s]) for s in st], v=[r5(vs[s]) for s in st],
-               sections=[[r5(p) for p in secs[s]] for s in st], closed=arc is None, wall_m=wall)
+               sections=[[r5(p) for p in secs[s]] for s in st], closed=arc is None, wall_m=wall, layers_m=layers)
     if arc is not None:
         out["open_deg"] = [round(math.degrees(arc[0] * step), 1), round(math.degrees(((arc[0] + arc[1] - 1) % NRAY) * step), 1)]
     return out
@@ -566,6 +588,11 @@ def main():
     global CAR
     t0 = time.time()
     a = sys.argv[1:]
+    global WALL
+    if "--wall" in a:
+        i = a.index("--wall")
+        WALL = a[i + 1]
+        del a[i:i + 2]
     want = []
     while "--part" in a:
         i = a.index("--part")
