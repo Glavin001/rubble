@@ -92,6 +92,9 @@ void wideCoupleApart(uint v, uint lane)
     sync();
     if (aheadFold) cplFoldC(v, lane, LANES, s + 1u, cBody, cC0, cQ, cC2, cW);
 }
+// (explicit_beams_drive_ahead.slang: perf2 bit 6, driveHubSumsAhead, the next step's hub
+// beam sums, wheel w on lane 64 + w; perf2 bit 5, wideRaysBesideOn, its rays on lane w
+// beside the context on the wheel lanes.)
 void wideWheelsApart(uint v, uint lane)
 {
     uint s = gP.pad2;
@@ -101,13 +104,20 @@ void wideWheelsApart(uint v, uint lane)
     if (s + 1u >= gP.steps || (gP.perfFlags & PERF_WIDE_FUSED) == 0u) return;
     uint driveOn = gsUniformDrive;
     bool aheadDrive = driveOn != 0u;
+    if (aheadDrive) driveHubSumsAhead(v, lane - 64u, misc.w + s + 1u);
+    bool beside = wideRaysBesideOn();
+    bool rayLane = beside && lane < DRV_MAX_WHEELS;
     DrvCtx drvC = (DrvCtx)0;
     bool drvHas = false;
     bool drvApart = false;
     if (aheadDrive)
     {
-        driveAheadCtx(v, LANES - 1u - lane, drvC, drvHas, drvApart);
-        driveAheadPart(drvC, drvHas, drvApart, LANES - 1u - lane, 0u, misc.w + s + 1u);
+        // (driveAheadCtx's two lines, a rays lane's context the frame alone.)
+        uint wl = rayLane ? lane : LANES - 1u - lane;
+        drvHas = wl < DRV_MAX_WHEELS && drvCtx(v, drvC, rayLane);
+        drvApart = drvHas && drvWheelsApart(drvC);
+        if (wideRaysHere(drvC, beside, rayLane)) driveAheadPart(drvC, drvHas, drvApart, wl, 0u, misc.w + s + 1u);
+        if (rayLane) drvHas = false;
     }
     sync();
     if (aheadDrive) driveAheadPart(drvC, drvHas, drvApart, LANES - 1u - lane, 1u, misc.w + s + 1u);

@@ -146,6 +146,10 @@ def derby(n):
 GOAL = (
     [(f"apart{n}", n, apart(n), [], 1.0, f"{n} cars driving apart on flat ground (scaling, no contact)")
      for n in (1, 2, 4, 8, 16, 20, 32)]
+    # The cars' own step alone (docs/measurements/own-step-scaling.md): the apart rows with
+    # surface contact off, n identical generated sedans 8 m apart, never touching.
+    + [(f"own{n}", n, dict(apart(n), surface=False), [], 1.0, f"{n} cars driving apart, surface off (own-step scaling)")
+       for n in (1, 2, 4, 8, 16, 32)]
     + [(f"clash{n}", n, clash(n), [], 0.7, f"{n // 2} head-on pairs at 50 km/h each, all mid-crush at once (scaling, in contact)")
        for n in (2, 4, 8, 16, 20, 32)]
     + [(f"mountain20_t{t}", 20, mountain(20), [], float(t), f"20 cars down the mountain's ledges, t = {t} s")
@@ -172,6 +176,14 @@ GOAL = (
         # bit-exact as every row's): `BIT_EXACT=0 run.sh --make mountain20_late`.
         ("mountain20_late", 20, None, ["--cars", "20", "--terrain", "ledges", "--surface", "0"], 25.42,
          "20 cars on the ledges at t 25.4, a torn triangle 360 m long across the pile (surface off)"),
+        # The vehicle lab's own one-car mountain (the Chrome gate's lab1-lock scene: ledges,
+        # surface off, one generated sedan), made as mountain20_late is (BIT_EXACT=0, the page's
+        # trajectory): in the air at t 2, resting on the ledges with self hits every step at t 6
+        # (docs/measurements/wide-floor.md, "Where the switches act").
+        ("lab1_t2", 1, None, ["--cars", "1", "--terrain", "ledges", "--surface", "0"], 2.0,
+         "the lab's one car on the mountain's ledges, in the air (t 2, surface off)"),
+        ("lab1_t6", 1, None, ["--cars", "1", "--terrain", "ledges", "--surface", "0"], 6.0,
+         "the lab's one car resting on the ledges, self hits every step (t 6, surface off)"),
         # The lab page's 8-car mountain (surface off), made as mountain20_late (BIT_EXACT=0, the
         # page's trajectory: `BIT_EXACT=0 run.sh --make lab8_t13 lab8_t18`). At t 14 car 4 tears:
         # nine collision triangles 25-35 m across, three with no kill beam (PERF2_FLEET_GIANT_LIST).
@@ -190,7 +202,29 @@ GOAL = (
         ("lab8_t26", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 26.0,
          "the lab's 8 cars on the ledges at t 26, three torn cars spread over 300-400 m (surface off)"),
     ]
+    # The brick ring's impact (docs/measurements/ring-impact-wide.md): the generated sedan
+    # into the 110,440-brick ring at 100 km/h, rigid sleep on, its car frame as the World
+    # left it (the proxies as the window placed them). Portable fixtures only (CUDA): the
+    # World that makes them is brick_ring_drive_probe's, not vehicle_lab's, so there is no
+    # Mac .fx and --make / --make-portable do not make them; see RING_ROWS.
+    + [
+        ("ring_impact", 1, None, [], 6.75, "the ring's impact, step 405: the nose in the bricks, 183 proxies, coupling lists rebuilt"),
+        ("ring_impact_411", 1, None, [], 6.85, "the ring's impact, step 411: the frame's peak, 207 proxies, first broken beam"),
+    ]
 )
+# The rows whose portable fixtures come from brick_ring_drive_probe (BR_SAVE=405 / 411,
+# copied to STATES/portable/ROW.pfx): BR_CAR=gen BR_AUTO=1 BR_SLEEP=1 BR_BALL=0
+# BR_DENSITY=100 BR_RUNUP=100 BR_SAVE=K BR_SAVE_DIR=out/ring-impact/states.
+RING_ROWS = {"ring_impact": 405, "ring_impact_411": 411}
+
+
+def skip_ring(rows, what):
+    """The rows a vehicle_lab command can make (the ring's are the probe's: say so)."""
+    for r in rows:
+        if r[0] in RING_ROWS:
+            print(f"{r[0]}: not made by {what}: brick_ring_drive_probe BR_SAVE={RING_ROWS[r[0]]} makes its "
+                  f"portable fixture (copy out/ring-impact/states/ring_{RING_ROWS[r[0]]}.pfx to {portable_file(r)})")
+    return [r for r in rows if r[0] not in RING_ROWS]
 # Edge vehicle contact on (docs/contact-design.md; off by default, so not in the default
 # gate): the car-to-car rows' scenes. Named one by one (`run.sh SWITCH headon_e side_e`).
 EDGE = [
@@ -746,7 +780,7 @@ def main():
     if args[0] == "--nsight":
         return nsight(args[1:])
     if args[0] == "--make-portable":
-        return make_portable(pick(args[1:]))
+        return make_portable(skip_ring(pick(args[1:]), "--make-portable"))
     if args[0] == "--make-world":
         return make_world(pick(args[1:]) if args[1:] else [r for r in ROWS if r[2]])
     if args[0] == "--end-state" and len(args) >= 2:
@@ -761,7 +795,7 @@ def main():
         print(" ".join(r[0] for r in pick(args[2:])))
         return 0
     if args[0] == "--make":
-        make(pick(args[1:]))
+        make(skip_ring(pick(args[1:]), "--make"))
         return 0
     if args[0] == "--world":
         return world(pick(args[1:]) if args[1:] else [r for r in ROWS if r[2]])

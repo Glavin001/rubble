@@ -179,11 +179,17 @@ impl WebWorld {
     /// Measurement knobs of the explicit frame (ablations in a browser): `coupling` (the
     /// rigid coupling in the frame; off, the vehicles no longer feel the bodies),
     /// `couplingCull`, `couplingCache`, `couplingRanges`, `surfacePairs`, `surfaceCulls`, `pairReuse`
-    /// (lossless paths on or off). Returns false for an unknown knob.
+    /// (lossless paths on or off), `couplingListLevels` (the coupling's candidate list from a
+    /// smaller skin for nodes past its cap, `PERF2_CPL_LIST_SHRINK`; lossless). Returns false
+    /// for an unknown knob.
     #[wasm_bindgen(js_name = setExplicitKnob)]
     pub fn set_explicit_knob(&mut self, name: &str, on: bool) -> bool {
         let Some(g) = self.world.explicit_vehicles_mut() else { return false };
         match name {
+            "couplingListLevels" => {
+                let f = g.perf_flags2() & !engine_exec::explicit_plan::PERF2_CPL_LIST_SHRINK;
+                g.set_perf_flags2(f | if on { engine_exec::explicit_plan::PERF2_CPL_LIST_SHRINK } else { 0 });
+            }
             "coupling" => g.set_coupling_on(on),
             "couplingCull" => g.set_coupling_cull(on),
             "couplingCache" => g.set_coupling_workgroup_cache(on),

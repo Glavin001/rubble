@@ -31,9 +31,10 @@
 //!    21, 22 scratch within a step: (length, load, proxy shape + 1 or 0, 0), hit
 //!    17..19 outputs: centre, axle, up (xyz, 0)
 //!    20 the axle's spawn direction in the vehicle frame (forward, up, left, 0)
-//! 20 + 23·W + 8·w  (W the region's wheels, [`TYRE_PRE_RECS`]) wheel w's tyre values
+//! 20 + 23·W + 10·w  (W the region's wheels, [`TYRE_PRE_RECS`]) wheel w's tyre values
 //!    between its two parts (the kernel's drvTyrePre, drvTyrePost; perf flag
-//!    `PERF_TYRE_AHEAD`), zero between steps
+//!    `PERF_TYRE_AHEAD`): 0..7 the first part's, 8..9 its hubs' beam sums ahead
+//!    ([`super::PERF2_WIDE_HUB_SUMS`]); zero between steps
 //! ```
 //! Node indices are vehicle-local.
 
@@ -51,8 +52,11 @@ pub const PARTNER_RECS: u32 = 5;
 pub const VEHICLE_RECS: u32 = 20;
 pub const WHEEL_RECS: u32 = 23;
 /// Records per wheel after a vehicle's wheels: a wheel's tyre values between the
-/// kernel's two parts of the tyre (drvTyrePre, drvTyrePost; zero between steps).
-pub const TYRE_PRE_RECS: u32 = 8;
+/// kernel's two parts of the tyre (drvTyrePre, drvTyrePost; zero between steps). 10 since
+/// [`super::PERF2_WIDE_HUB_SUMS`] (8 before: a portable state of that layout has its drive region
+/// laid out again on reading, [`super::portable::VERSION`]; a saved `.fx` state, sized exactly, is
+/// refused: remake it).
+pub const TYRE_PRE_RECS: u32 = 10;
 
 /// Where the drive records live in gMisc.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
