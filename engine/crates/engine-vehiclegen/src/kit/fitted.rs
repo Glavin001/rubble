@@ -131,6 +131,15 @@ fn panels(p: &Value) -> Result<super::shape::Tri, String> {
     Ok(out)
 }
 
+/// A part pressed round several faces as one mesh per face (the faces that make a cell).
+fn panel_faces(p: &Value) -> Result<Vec<(super::shape::Tri, f64)>, String> {
+    let out: Vec<(super::shape::Tri, f64)> = p["panels"].as_array().ok_or("panels: none")?.iter().filter_map(|q| panel(q).ok()).map(|m| (m, 1.0)).collect();
+    if out.is_empty() {
+        return Err("panels: no patch makes a cell".into());
+    }
+    Ok(out)
+}
+
 fn panel(p: &Value) -> Result<super::shape::Tri, String> {
     let rows: Vec<Vec<Option<DVec3>>> = p["grid"].as_array().ok_or("panel: no grid")?.iter().map(|r| r.as_array().map_or_else(Vec::new, |r| r.iter().map(v3).collect())).collect();
     prim::grid_trimmed(&rows)
@@ -409,6 +418,10 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
                 m
             }),
             Some("panel") => panel(&part["panel"]).map(|m| vec![(m, 1.0)]),
+            // (with `panel_pieces`, each face its own piece, welded at the bends: a reduction
+            // judges a part's load path by its whole shape, and one piece round several faces
+            // reads as the face with the most steel)
+            Some("panels") if split && p["panel_pieces"].as_bool().unwrap_or(false) => panel_faces(&part["panels"]),
             Some("panels") => panels(&part["panels"]).map(|m| vec![(m, 1.0)]),
             f => Err(format!("form {f:?}")),
         };
