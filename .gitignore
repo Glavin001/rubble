@@ -51,3 +51,4 @@ apps/reference-studio/public/rubble/
 apps/reference-studio/public/designs/
 apps/reference-studio/node_modules/
 apps/reference-studio/dist/
+__pycache__/

@@ -344,16 +344,45 @@ What each fix found (keep these):
   the door skins hung on the intrusion beams only.
 - The reduction carries plastic as mass on the nodes round it whatever its fastenings.
 
+### Noise floor, subframe and exhaust (2026-12-03, night)
+
+`floors.sh SUMMARY OUT 0 3 6 9` reduces one summary four times with a few more body skin
+nodes (`FE_BODY_SKIN_EXTRA`) and crashes each; `car_table.py --spread` prints each measure's
+spread. (`fe_convert --nodes` does not move the mesh: the budget is per part.) Measured:
+- The reference is robust to its mesh: most rows move by about a millimetre or a g; the
+  largest spreads are the pole's cabin width (64 mm) and a door opening (13 mm).
+- The twin was not: the same shift flipped its roof drop between 1 and 77 mm in the wall
+  crash, the offset pulse between 42 and 70 g. A twin row is judged against the spread of
+  both cars, and a row the twin's own mesh flips is a finding (an unstable structure), not
+  noise to average.
+
+Fixes (each committed with its numbers):
+- The front subframe was fitted as welded body members: it took 11 body nodes 0.2 m off
+  the ground (the reference reduction has 4 there) and its strength joined the floor's.
+  It is a bolted block now, like the rear one (`fit.py` AS_BLOCK, `fit_lumps.py`). The wall
+  pulse went from 38 to 54 g (reference 63) and the time to stop inside its bar; the
+  crush, pulse and wheelbase rows no longer move with the mesh.
+- Blocks fastened to each other become one rigid group in the reduction (powertrain,
+  exhaust and both subframes made one 3.4 m lump and a 165 g pulse): a block is mounted on
+  another (`on_blocks`) only when nothing of it is on the body (the steering rack).
+- The exhaust was a rigid block 3.5 m long under the floor (a pipe's mass spread is its
+  length): it rides now, as the reference's reduction carries it.
+
 Open, in order:
-1. The whole-car pulse is flat (about 35 g) where the reference climbs to 62 g at 34 ms,
-   and the offset crash crushes 905 mm against 710: compare which front parts fold when
-   (the break log) at 20 to 40 ms.
-2. Roof-height gauge reads 116 to 385 mm (reference 1 to 29) while the doors hold: the roof
-   centre node's beams are 0.1 to 4 kN against the reference's 25 to 34 kN with the same
-   roof steel. Find which steel the reference's roof beams are made from (the reduction's
-   strength per beam) before changing anything.
-3. The pole crash's cabin width (415 against 262 mm) and the left door.
-4. Visual: the drawn skin tears apart at seams in a crash; paint looks are not applied.
+1. The roof: the roof-height row is two-state with the mesh (2 to 20 mm or 66 to 128 mm in
+   a frontal; the gauge's top node is a roof skin node, at z -1.34 or -1.68 depending on the
+   mesh), and the films show the roof and header folding in the pole. Across the car at the
+   B-pillar bows (z -1.5 to -1.8) the reference's beams carry 173 kN, the twin's 53 to 74:
+   its roof nodes sit between the bows, joined by diagonals, and the reduction adds chords
+   only along members that run fore and aft. Being tried: `cross_member_pitch` (named
+   points along every member that runs across the car, so nodes lie on the bows).
+2. The pole: the car bends round the pole (wheelbase loss 144 to 180 mm against 49; cabin
+   width 367 to 400 against 262). The cabin floor's middle has 12 nodes against 17 and its
+   cross members carry 0.6 of the reference's strength across the car (same cause as 1).
+3. The front structure does 55 % of the wall crash's work against 72 % and the offset crash
+   crushes 585 mm against 710: the lumps and their mounts take 35 % (reference 12 %).
+4. Visual: the drawn skin tears apart at seams and throws spikes where the roof folds. The
+   paint is grey on purpose (`fe_summary_asm::write_visual`): not a bug.
 5. Shape: the remaining 21 parts (multi-sheet pillars as one outline; rear door inner).
 
 ## TODO, in order
@@ -379,4 +408,4 @@ Open, in order:
 - The reference summaries the tools read, the local notes, the part table and the merged
   twin's run are copied to `~/Development/rubble-artifacts/vehicle-kit/` on the owner's
   machine (not in the repository); the originals are in worktrees' `out/` folders.
-- `engine/tools/vehicle-kit/__pycache__/` is untracked and not ignored.
+- `__pycache__/` is ignored (it was untracked).
