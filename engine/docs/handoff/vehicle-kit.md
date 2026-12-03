@@ -1421,3 +1421,16 @@ part, `roofcmp.py` the roof's beams):
   between the hinge pillar's top and the B-pillar at the belt (the gauge's two ends), not the
   side's intrusion. In the pictures the twin's nose also swings further round the pole by rest.
   Next: the gauge ends' own motion (which member bends between them), before any change.
+- The pole's door gauge, traced node by node (outline positions matched to the car's nodes by
+  rest place): the gauge's rear end was an outer-panel node that moved 40 mm along the car on
+  its own (its neighbours on the pillar 75-93 mm, it 123), about half the 88 mm the opening
+  shrank. `frame_fit.py FRAME_BODY_POINTS=part,...` (unset by default) declares the reference's
+  body nodes on those skin parts as hard points. With the side panel: the pole's door 108 ->
+  66 mm (references 21-55), but the roof gauge's top end then lands on a skin node 112 mm from
+  the reference's point and reads about 1 mm; 38 of 54. With the roof panel too: 35 of 54 and
+  two rulebook rules failing. Not adopted (two tries). The best build stays the 41 of 54.
+  What it shows: the gauges' ends decide these rows as much as the structure does where the
+  twin has no node at the reference's point, so the next step is a node at each gauge point
+  (one hard point each, on the member nearest it, not the panel's whole node set), then the
+  roof's own drop (the cabin at the most gauge holds the roof up: 12 mm in the 64 offset
+  against 14-176).

@@ -297,6 +297,14 @@ def main():
                 parts[key]["points"] = [[round(v, 4) for v in P[i]] for i in ids]
     # the rest rides on the body, less the fitted body steel and skin
     rest_ids = [i for i in body if i not in closure_nodes]
+    # FRAME_BODY_POINTS=part,part (unset by default): those skin parts keep a node where the car
+    # keeps a body node on them (its side's nodes; the kit places those within 5 cm of the sheet)
+    for cat in filter(None, os.environ.get("FRAME_BODY_POINTS", "").split(",")):
+        for key, q in parts.items():
+            if q.get("catalog") == cat:
+                sd = q.get("side") or key.rsplit("_", 1)[-1]
+                ids = [i for i in rest_ids if sd == "c" or (P[i][0] > 0.05 if sd == "l" else P[i][0] < -0.05)]
+                q["points"] = [[round(v, 4) for v in P[i]] for i in ids]
     fitted = sum(p["mass_kg"] for k, p in parts.items() if not any(k == c for c in cmap["closures"]))
     total = sum(M[i] for i in rest_ids)
     scale = max(0.0, (total - fitted) / total)
