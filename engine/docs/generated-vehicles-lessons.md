@@ -2432,6 +2432,13 @@ before the change, and none at 64): 7 % of the front's beams broken, where the r
 break 0 to 3.5 %. The three switches set to 0 write the previous car byte for byte
 (checked).
 
+The cover's fastening itself is the references' (read from the reduced cars, after the
+films): seven fastenings on the front cover against their seven to eight, every beam of
+them yielding at 6.0 kN on every car, 54 to 72 kN a fastening against 54 to 102, at the
+same places (the wheel arch ends and the top edge, 0.85 to 0.95 of the car's length). So
+the tear is the load the cover's end now takes, not a missing or weak fastening; no rule
+about the cover follows from the references, and none was added.
+
 **What the roof row at offset 80 reads (measured after the adoption).** The gauge runs from
 the body's centre node at 0.2 of its height to the one at its top, both at the middle of
 the wheelbase. Its foot is alike on every car (on the tunnel, 0.23 to 0.27 of the height,
