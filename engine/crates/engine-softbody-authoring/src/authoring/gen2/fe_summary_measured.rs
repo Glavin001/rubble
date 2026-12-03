@@ -210,7 +210,9 @@ const COWL_SIDE: f64 = 0.08;
 /// cars' by 32 to 233). A second cell of the pillar's own width, gauge and grade [`COWL_SIDE`] forward
 /// of its front wall, from the sill's bottom to the pillar's top.
 pub(super) fn cowl_sides(parts: &[Part]) -> Vec<Part> {
-    if !std::env::var("GEN_FE_COWL").is_ok_and(|v| v == "1") {
+    // `GEN_FE_COWL=2` (measured): its top 0.20 m alone, the hood hinge's reinforcement
+    let mode = std::env::var("GEN_FE_COWL").unwrap_or_default();
+    if mode != "1" && mode != "2" {
         return Vec::new();
     }
     let ext = |p: &Part| p.v.iter().fold((DVec3::splat(f64::MAX), DVec3::splat(f64::MIN)), |(lo, hi), x| (lo.min(*x), hi.max(*x)));
@@ -220,7 +222,7 @@ pub(super) fn cowl_sides(parts: &[Part]) -> Vec<Part> {
         let Some(hp) = parts.iter().find(|p| p.name == format!("hinge_pillar_{s}")) else { continue };
         let ((lo, hi), Some(gauge)) = (ext(hp), hp.thickness) else { continue };
         let (x, z) = (0.5 * (lo.x + hi.x), hi.z + 0.5 * COWL_SIDE);
-        let (v, t) = box_tube(DVec3::new(x, hi.y, z), DVec3::new(x, bottom.min(lo.y), z), DVec3::X, hi.x - lo.x, COWL_SIDE);
+        let (v, t) = box_tube(DVec3::new(x, hi.y, z), DVec3::new(x, if mode == "2" { hi.y - 0.20 } else { bottom.min(lo.y) }, z), DVec3::X, hi.x - lo.x, COWL_SIDE);
         out.push(Part { name: format!("cowl_side_{s}"), kind: "shell", material: hp.material.clone(), thickness: Some(gauge), mass: area(&v, &t) * gauge * RHO_STEEL, added: 0.0, v, t });
     }
     out

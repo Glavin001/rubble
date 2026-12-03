@@ -2379,6 +2379,21 @@ saddles; `out/structure/hood_body.sh`, `hb_score.py`).**
 Decision: nothing adopted for the hood, and the 95 of 95 car stays the candidate. The
 corner hold is what a real hinge does and makes the hood dome like the references', but
 with it a door-opening row goes outside, and door opening is what the car is judged on
-first. All switches stay off as measurements. Open: why the cabin's side gives 2 to 3 mm
-more at pole 32 with the cowl side member, and the hood's hinge markers in the design,
-which belong at its rear corners.
+first. All switches stay off as measurements.
+
+**Why the cowl side member costs the pole rows (found by comparing the two reduced cars).**
+With the member (a post from the sill's bottom to the hood line) the reduction places one
+of the body's 133 structure nodes on the post and no longer places the sill's node under
+the front door, where the pole strikes: the cabin's left side has 70 beams for 78 and 7 %
+less yield force, and the cabin width change at pole 32 goes from 0.18 to 0.27 m. It is
+node placement, not the member's steel. Written as its top 0.20 m alone (`GEN_FE_COWL=2`,
+the hinge's reinforcement) the sill keeps its node and the pole rows are inside, and the
+roof at offset 80 is again under its range (0.016 to 0.033 m in six hood variants).
+
+So the choice left is between two cars, and neither is reached by another switch:
+- the adopted car, every row inside, its hood tied to the firewall and flat across;
+- the corner-held hood, doming like the references', its roof at offset 80 moving 1 to 2 cm
+  less than the stiffest reference's (the cabin holding more, not less).
+A card row whose pass depends on which sill node the reduction keeps is at the edge of what
+this card can tell apart. Open: the hood's hinge markers in the design, which belong at its
+rear corners.
