@@ -2010,6 +2010,12 @@ reduction, for every car: the roof panel braced by its own bows and rails (in it
 at its steel's strength) so that its state does not depend on where a brace lands; then
 the seats and the heel kick, which are right on their own evidence, can be scored again.
 
+**Tried after that, and removed:** with no hold through the air, a flat panel's node braced
+to what stands beside it at any lean (the roof's rails and bows). The sedan's reduction
+did not change at all (its roof nodes already have a steep brace that is not through the
+air), and a converted car's roof still changed 0.25 m in the 40 km/h wall with it, so that
+car's loose roof under the air rule is not a missing local brace. Its cause is not found.
+
 **The drawn mesh by strength** (`node_beam_breakdown.py --mode drawn --glb F --rskin F`):
 each drawn vertex takes the mean strength (kN/m, `surface`'s measure) of the skin nodes
 it rides on, weighted by its own binding's weights; nothing fitted. It prints a check of
