@@ -1735,3 +1735,14 @@ part, `roofcmp.py` the roof's beams):
   brace's share (the partition gives the outer sheet's low steel to other chords), and the
   twin has about twice the converted cars' count of chords that get no steel (265 against
   93 to 158). Next: why the partition leaves the door's bottom chord without its steel.
+- Three changes leave the twin's pole door row where it is (2026-12-03). A sill section
+  widened past the least beam, so it reduces to two lines of nodes (a measured bound, not
+  adopted), raises the score by two or three rows, but the door is unchanged. The door's thin
+  skins hold what any thin panel holds before buckling, as on the converted cars, so the door
+  bottom is not singled out either. On the converted cars the plan couple
+  (`FE_PLAN_COUPLE=1`) moves the offset crash's rows past their bars (roof drop, door
+  opening, wheelbase), with nothing moved in the side crashes, so it stays off. The sill is
+  propped across the car at the pole's station by a floor cross member. The traces show the
+  struck side swinging in as a whole behind the hinge pillar, its rear moving forward, rather
+  than folding at the pole. Next: the side's motion relative to a rigid fit of the untouched
+  structure, both cars, from the first touch.
