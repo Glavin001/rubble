@@ -1638,3 +1638,15 @@ part, `roofcmp.py` the roof's beams):
   frontal at once. Next: the floor and roof spread like the reference's (the floor pan's own
   strength across between the members, roof bows), within the part table's mass, measured with
   this table before any crash. (Figures in the local notes.)
+- Roof bows (2026-12-03): one bow at the B-pillar station, then two (B-pillar and mid-roof), each
+  a member across in the part table's gauge and inside its mass range, built on the best twin and
+  scored on four fitted meshes. Neither raises the score (one bow: three rows lower; two: equal
+  within noise). The pole door closes a little less, and the frontal cabin width at 80 km/h goes
+  past the references'. Not kept. The roof rows that seemed to come inside the range with the bows
+  were a gauge artifact. Adding the bows moved the nodes, so the roof gauge's floor end landed on
+  another node, which drops in every crash. With each gauge end taken as the centroid of the three
+  nearest nodes (`TWIN_GAUGE_SET=3`), the artifact goes and the two builds score the same. Lesson:
+  a single-node gauge end can swing a row by tens of millimetres when a change reshuffles the
+  nodes; before trusting a row that moved, check its ends with `CRASH_GAUGE_TRACE` and re-score
+  with centroid ends. The spread across the roof is not what holds the pole door open; the
+  floor's strength between the members is left to test.
