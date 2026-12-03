@@ -1202,3 +1202,17 @@ part, `roofcmp.py` the roof's beams):
   279 mm at rest: too little springs back) and a gauge rule that picks the same depth and height
   in every car (the references' gauges are fixed in their conversions, so it is a comparison
   tool, not a change to the rows).
+- The front is too soft, not too strong: the 56 wall's force at 0.4-0.5 m of crush is 414-428 kN
+  against the measured car's 588-693, and `plane_strength.py` reads the twin's beams 728 kN at
+  0.3 m ahead of the axle (1,167) and 1,954 just behind it (3,304). By part and beam role (the
+  coarse cars' `part` and `role`): the body's own structure is close (251 against 271 kN ahead,
+  456 against 543 behind); the difference is what rides on it. Behind the axle the measured car's
+  front hub links read 507 kN a side (5 of each hub's 12 links cross the plane) against the twin's
+  139 (one), and the steering rack's stops 612 against 218. Both hang each hub on 12 links of
+  155 kN by the same rule (`wheels::build`, the carriers inboard of the hub, spread; neither car
+  made with `FE_HUB_JOINS`), so the links land on whatever body nodes are near: the measured
+  car's reach the lower rail 0.26-0.40 m behind the axle (b28l, b65l: the lower arm's rear
+  pickup), the twin's stop 0.08 m behind (b46l) bar one. When the wheel is driven back it pushes
+  on the toe board through those links in the measured car and on almost nothing in the twin.
+  Next: the twin's node layout under the front rail behind the axle (whether its lower arm's rear
+  pickup gets a node, as a hard point of the arm's mount), measured before any change.
