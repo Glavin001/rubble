@@ -474,6 +474,22 @@ part, `roofcmp.py` the roof's beams):
   no joint nodes because its members' end stations fall on its joints. Next: put the members'
   end stations on the kit's joints (one node for both) rather than a hard point beside a
   station; a larger body budget changes the reduction for every car and is the owner's call.
+- Tried (reduction switch, not kept): a member station within a least beam (0.12 m) of a kit
+  joint moved onto it, and joints within a least beam of one already placed merged into it:
+  members 40 nodes (14 on joints), 30 joints alone. Wall crash better (roof drop 29-43 mm,
+  wheelbase 177-205, measured 207-217), offset and pole worse (offset door 325-379, pole roof
+  drop 336-385). Every node arrangement tried scores 27-30 passing rows over four meshes, as
+  the committed car does: node placement is not the lever.
+- The lever found next: ahead of the firewall the reduced twin is far stronger than the
+  measured car while its summary steel there is only 13 % more. At z -0.5 m the reduced cut
+  is 1010 kN against 694 (floor band 1324 against 838 for the whole car, belt 367 against 138
+  where the twin has less steel). One diagonal across the twin's rail root takes 327 kN (the
+  measured car's strongest beam there 116): the reduction shares a station's steel among the
+  chords crossing it, and fewer chords cross the twin's rail root, so one takes the whole
+  cell. A front that strong crushes less (S01 642 mm against 710), decelerates harder (70-77 g
+  against 61) and drives the load into the hinge pillar: the offset door. Next: the station
+  sharing at the rail root (`strength_wire` partition, `FE_CHORD_DEBUG=2`), and why the
+  measured car's rail root reads as several weaker chords.
 
 ## TODO, in order
 
