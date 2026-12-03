@@ -1622,3 +1622,11 @@ part, `roofcmp.py` the roof's beams):
   pole's station and the seat cross members) and where they yield in shear (the door ring's
   lower corners), measured on their meshes, before another change. Nothing adopted; the best
   build stays the 54 of 67.
+- The hinge pillar in the references' area-weighted gauge (2026-12-03). At the middle of its
+  thinnest-to-thickest sheet range it was 3.07 mm (a 5.35 mm hinge reinforcement sets the range's
+  top) and over the references' mass; at 1.57 mm (the area range's most) it is 8.6 kg (references
+  5.4-14.5). Four fitted meshes: 54, 54, 54, 55 (median 55; was 52-55, median 54), no energy
+  created; the pictures of the 56 wall, 64 offset and 32 pole beside the node-beam reference look
+  as before (the struck corner crumples, the cabin holds, the twin swings a little further round
+  by rest). Adopted as the best build: inside the part table at no cost. With the door inner in
+  its area range as well: also 55; with the floor's cross members at their most: 46 (as above).
