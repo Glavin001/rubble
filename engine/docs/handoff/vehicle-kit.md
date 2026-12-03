@@ -232,25 +232,40 @@ is still `54c27f460e47` and `sedan` still equals its anchor.
 **The parts moved toward the reference's numbers and the crashes got worse.** No energy is
 created and the cabin's velocity curve passes in the wall and offset crashes, but the roof
 now drops by more than 200 mm in every crash and the door openings change by 200 to 300 mm
-in the wall crashes. This was not diagnosed. Two leads, neither confirmed:
+in the wall crashes.
 
-- the front's strength roughly doubled at the first station (rail to the bumper beam, the
-  root, the upper rail on the pillar's line) while the roof's path (A-pillar, headers, roof
-  rail, B-pillar) is the least finished group, so the cabin now gets a load its upper ring
-  cannot carry;
-- the new hinge pillar's weld to the firewall and cowl spans a 9 cm gap (the front group's
-  panels end inboard of its inner wall).
+It was then attributed, by crashing the twin with each group's new parts alone (each
+worker's branch, same five crashes):
 
-In the stills (wall at 56 km/h, offset at 64; side and front-left views, looked at beside the
-previous twin and the reference): the merged twin's front crushes less than before and much
-less than the reference's, its doors' window frames part from the roof along the whole side,
-the rear door opens a wide gap at the quarter, and the roof line kinks above the B-pillar. The
-reference's cabin and door lines stay closed while its front folds back to the wheel. So the
-picture agrees with the first lead: a front too strong for the cabin it now stands on.
+| Twin with only this group's new parts | Crash rows | Roof drop, peak |
+|---|---|---|
+| none (before the merge) | 42 of 87 | |
+| front | **45 of 87** | about 1 mm in the wall crashes |
+| rear | 40 of 87 | 1 to 8 mm |
+| cabin | **31 of 87** | 120 to 460 mm in every crash |
+| all three | 32 of 87 | 160 to 360 mm |
 
-Diagnose it the usual way before changing anything (which part, which beam, when, and what
-the reference does there). But note the larger point: this is a second, direct measurement
-that **passing part rows on the old design's layout does not buy crash behaviour**, which
+**The cabin group's parts cause the roof drop; the front group's parts help.** My first
+guess (a front now too strong for the cabin) was wrong: the front alone is the best twin so
+far. What in the cabin group does it was not found. It replaced the sill, hinge pillar,
+A-pillar, B-pillar, body side outer, floor pan, tunnel and heel kick at once; the door
+frames parting from the roof in the stills point at the roof's side (A-pillar, B-pillar,
+roof rail and their joins, and the body side outer drawn over them). Known open items there:
+the B-pillar's section force is under half the reference's and there is no grade for it,
+its foot flare and the A-pillar's lap into the hinge pillar are not built, and the hinge
+pillar's weld to the firewall and cowl spans a 9 cm gap. Next step for whoever picks it up:
+add the cabin parts to the front-only twin one at a time (seconds each to reduce and crash)
+and find the one that opens the roof. The runs are `out/kit/try/only_{front,cabin,rear}`
+(local).
+
+In the stills of the all-three merge (wall at 56 km/h, offset at 64; side and front-left
+views beside the previous twin and the reference): the front crushes less than before and
+much less than the reference's (the front group's stiffer rail), the doors' window frames
+part from the roof along the whole side, the rear door opens a wide gap at the quarter, and
+the roof line kinks above the B-pillar (the cabin group's). The reference's cabin and door
+lines stay closed while its front folds back to the wheel.
+
+The larger point: this is a second, direct measurement that **passing part rows on the old design's layout does not buy crash behaviour**, which
 is the case for the rebuild above rather than for more rows.
 
 What each group added (all only in `twin_parts()`; `sedan_kit` uses none of it):
@@ -294,8 +309,9 @@ Rows still failing, by cause (the per-part list is `twin_parts.md`, local):
    layout first. Show the owner the twin at rest over the reference.
 4. Rebuild the twin on it, group by group, each part fitted and shape-checked; the gate of
    no old-design sheets.
-5. Diagnose the roof drop of the merged twin only if step 4 is far off; otherwise let the
-   rebuilt twin answer it.
+5. The cabin parts' roof drop (above): find the part only if the stretched twin is still
+   wanted as a test bed; otherwise let the rebuilt twin answer it. Do not carry the cabin
+   group's parts into the rebuild without that answer.
 6. Noise floors (`floors.sh`), then the full crash table, stills and review.
 7. `twin_compact_exec`, then Rubble's own sedan, then the other registry designs.
 
