@@ -123,6 +123,8 @@ void mwCentredBox(uint3 id, uint3 lid)
                 gAcc[key].max(x);
         }
     }
+    // (The close entry's own flush: mwBoxNode may report a node past its frame bounds.)
+    ebLoopCapFlush();
 }
 #endif
 

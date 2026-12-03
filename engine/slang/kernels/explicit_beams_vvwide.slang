@@ -156,16 +156,16 @@ void explicit_beams_wide_close_vv(uint3 id : SV_DispatchThreadID, uint3 lid : SV
     // (mwOn: no frame end here, the groups' end runs it; this module is the centred
     // nodes' box pass, a thread a node.)
     if (mwOn())
-    {
         mwCentredBox(id, lid);
-        return ebLoopCapFlush();
-    }
-    uint v = id.x;
-    if (v < gP.vehicles)
+    else
     {
-        uint4 r0 = gStatic[v * 4u];
-        float3 origin = asfloat(gMisc[v].xyz);
-        for (uint i = 0u, iStop = EB_END(606, i, r0.y, 1u); i < iStop; i++) wideVvBounds(r0.x + i, v, origin);
+        uint v = id.x;
+        if (v < gP.vehicles)
+        {
+            uint4 r0 = gStatic[v * 4u];
+            float3 origin = asfloat(gMisc[v].xyz);
+            for (uint i = 0u, iStop = EB_END(606, i, r0.y, 1u); i < iStop; i++) wideVvBounds(r0.x + i, v, origin);
+        }
+        explicit_beams_wide_close(id);
     }
-    explicit_beams_wide_close(id);
 }
