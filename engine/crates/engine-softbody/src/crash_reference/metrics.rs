@@ -26,6 +26,7 @@
 //! | `length0`, `crush_peak`, `crush_residual` | `gauge.length`'s rest; the most it shortened (rest − length, 0 if it never did); rest − its last value (m) |
 //! | `bent_frac`, `broken_frac` | share of its length beams (not torsion, LBEAM, coupler, pressure, aero or trigger records) bent for good (> 0.1 % set, alive) and broken, at the end |
 //! | `fastenings`, `fastenings_opened` | its break groups (hinges, latches, bolts, mounts) and how many have a broken beam at the end |
+//! | `seam.pairs`, `.open_median`, `.open_p90`, `.open_max` | its fastened parts' seams with the body ([`seams`]): pairs, and how far they opened at the end (m) |
 //! | `plastic_work_j` | plastic work of its beams' yield, with the thresholds hardening as the solver hardens them ([`beams::Plastic`]; the crush law's ∫C ds), of its LBEAMs' ([`beams::LbeamPlastic`]) and its crush cells' ([`beams::CellPlastic`]) |
 //! | `zone.<s>_<side>.work_j`, `.bent_frac`, `.broken_frac` | the same per zone: s in front_lower, front_upper, cabin, door, rear, wheel, other; side left, right (a centre-line beam is half on each) |
 //! | `zone.front.work_j`, `zone.front_left.work_j`, `zone.front_right.work_j`, `zone.front_upper.work_j`, `zone.front_lower.work_j` | front = front_lower + front_upper |
@@ -77,6 +78,7 @@
 pub mod beams;
 mod fit;
 mod graph;
+mod seams;
 pub mod series;
 pub mod signal;
 mod wheels;
@@ -150,6 +152,8 @@ struct BodyRec {
     side: Vec<i8>,
     /// The nodes of its collision triangles (not anti-clip only).
     skin: Vec<bool>,
+    /// Its parts' seams with the body ([`seams`]).
+    seams: seams::Seams,
     /// Its raycast wheels' spin inertia (kg m², `drive.config.wheels` order).
     inertia: Vec<f64>,
     gauges: Vec<(String, usize, usize, Track)>,
@@ -406,6 +410,7 @@ impl BodyRec {
             zones,
             wheel_node,
             side,
+            seams: seams::Seams::of(s, &pos, &skin),
             skin,
             inertia,
             gauges,
@@ -828,6 +833,7 @@ fn body_metrics(m: &mut BTreeMap<String, f64>, b: &BodyRec, last: &Sample, k: us
     }
     put("fastenings", groups.len() as f64);
     put("fastenings_opened", groups.values().filter(|&&o| o).count() as f64);
+    b.seams.put(&mut put, pos);
     put("plastic_work_j", total);
     for (i, (_, sn)) in SECTIONS.iter().enumerate() {
         for (d, dn) in [(0, "left"), (1, "right")] {

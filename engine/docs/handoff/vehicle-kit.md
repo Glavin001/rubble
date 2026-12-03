@@ -1478,3 +1478,13 @@ part, `roofcmp.py` the roof's beams):
   inside the four converted cars' spread (twin k·L 4.7e5 N, Y 7.8 kN; the cars' 4.2-7.3e5, 4.0-8.7
   kN); the twin's extra elastic range is in its upper quarter of springs (k 1.38e6 N/m against
   1.54-2.41e6), so there is no one lossless lever in the fit.
+- Seam opening (2026-12-03). `crash_ref` reports `car.seam.{pairs,open_median,open_p90,open_max}`
+  (`metrics/seams.rs`): the parts held by fastenings found from the structure (the body's graph
+  without break-group and support beams; the heaviest piece is the body), each part's skin node
+  paired with the nearest body skin node within 0.25 m at rest, and how much farther apart each
+  pair is at the end. Names are not needed, so the JBeam reference and the twin, which have no
+  zone list, are measured like the converted cars. `ref_range.py` scores the 90th percentile.
+  The twin's seams open 20-84 mm (90th percentile), inside the five references' range in the 56
+  wall, both 64 offset and pole crashes and the 80 pole, just under it in the 80 wall (28 against
+  35-191) and the 80 offset (41 against 45-159). Best build: 57 of 67 rows inside. Every miss but
+  the pole's door is one of too little: the twin's front holds its fastened parts tighter at 80.
