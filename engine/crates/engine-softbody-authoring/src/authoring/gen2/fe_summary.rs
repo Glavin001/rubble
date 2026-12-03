@@ -22,6 +22,8 @@
 //! The meshes are refined to [`EDGE`] (the reduction places nodes on a 2 to 3 cm lattice of
 //! the model's own nodes and builds a beam only where they lie along it).
 
+#[path = "fe_summary_kit.rs"]
+mod kit_stage;
 #[path = "fe_summary_measured.rs"]
 mod measured;
 use engine_vehiclegen::mechanical::MechPart;
@@ -66,6 +68,7 @@ fn panel(pn: &str) -> Option<(f64, Grade, f64)> {
 const DOOR_BEAM: (f64, f64) = (0.032, 0.002);
 
 /// One part being written.
+#[derive(Clone)]
 struct Part {
     name: String,
     kind: &'static str,
@@ -550,7 +553,10 @@ fn mech_part(p: &MechPart, extra: &[&Mesh]) -> Option<Part> {
 /// The design `name` (its parameters `params`, JSON) as a summary in `dir`: `model.json`,
 /// `nodes.f32`, `tris.u32` (format 1). Returns notes on what was written.
 pub fn write(name: &str, params: &str, dir: &std::path::Path) -> Result<Vec<String>, String> {
-    let d = engine_vehiclegen::design_from_json(name, &back_end_params(params)?)?;
+    // a kit vehicle: its design's surface, closures and mechanical parts, its own body parts
+    let vehicle = engine_vehiclegen::kit::find(name);
+    let (design, params) = vehicle.map_or((name, params.to_string()), |v| (v.design, kit_stage::params(v.params, params)));
+    let d = engine_vehiclegen::design_from_json(design, &back_end_params(&params)?)?;
     let opts = engine_vehiclegen::BuildOpts { posed: false, ..Default::default() };
     let (b, _) = engine_vehiclegen::build_with_body(d.as_ref(), opts);
     let rp = engine_vehiclegen::export::render_parts(&b.parts);
@@ -594,10 +600,12 @@ pub fn write(name: &str, params: &str, dir: &std::path::Path) -> Result<Vec<Stri
     if !std::env::var("GEN_FE_PANE_FRAME").is_ok_and(|v| v == "0") {
         parts.extend(["glass_windshield", "glass_rear"].iter().filter_map(|n| pane_frame(n, b.parts.get(n)?)));
     }
+    let kit = kit_stage::stage(&mut parts, &spec, vehicle)?;
+    rule_kg += kit.steel_kg;
     let body_count = parts.len();
     let mech_names: Vec<&str> = spec.mechanical.iter().flat_map(|p| std::iter::once(p.name.as_str()).chain(p.meshes.iter().map(String::as_str))).collect();
     for (pn, mesh) in &b.parts.0 {
-        if pn == "body_shell" || pn.starts_with("structure_") || mech_names.contains(&pn.as_str()) || mesh.v.is_empty() {
+        if pn == "body_shell" || pn.starts_with("structure_") || mech_names.contains(&pn.as_str()) || mesh.v.is_empty() || kit.replaces(pn) {
             continue;
         }
         let tris = mesh.triangles();
@@ -656,14 +664,16 @@ pub fn write(name: &str, params: &str, dir: &std::path::Path) -> Result<Vec<Stri
     for p in &mut parts {
         p.t = refine(&mut p.v, std::mem::take(&mut p.t));
     }
-    let (joins, bushes) = joins(&parts, body_count, &b.markers, &spec.mechanical, st);
+    parts.extend(kit.later.iter().cloned());
+    let (mut joins, bushes) = joins(&parts, body_count, &b.markers, &spec.mechanical, st);
     parts.extend(bushes.iter().enumerate().map(|(k, p)| {
         let mut b = bush(k, *p);
         b.t = refine(&mut b.v, std::mem::take(&mut b.t));
         b
     }));
+    joins.extend(kit.joins(&parts)?);
     measured::keep_kerb_mass(&mut parts, rule_kg);
-    let files = files(name, &parts, &joins, &spec)?;
+    let files = kit_stage::files(name, &parts, &joins, &kit.hard_points, &spec)?;
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     for (f, bytes) in files {
         std::fs::write(dir.join(f), bytes).map_err(|e| format!("{}: {e}", dir.join(f).display()))?;
@@ -881,66 +891,4 @@ fn bush(k: usize, p: DVec3) -> Part {
     let v: Vec<DVec3> = (0..8).map(|i| p + DVec3::new(if i & 1 == 0 { -h } else { h }, if i & 2 == 0 { -h } else { h }, if i & 4 == 0 { -h } else { h })).collect();
     let t = vec![[0, 2, 1], [1, 2, 3], [4, 5, 6], [5, 7, 6], [0, 1, 4], [1, 5, 4], [2, 6, 3], [3, 6, 7], [0, 4, 2], [2, 4, 6], [1, 3, 5], [3, 7, 5]];
     Part { name: format!("mount_bush_{k}"), kind: "solid", material: json!({ "model": "ELASTIC", "density": 1100.0, "e_pa": 1.0e7 }), thickness: None, mass: 0.3, added: 0.0, v, t }
-}
-
-/// The three files' bytes: each node's mass its part's, shared by the area of its triangles.
-fn files(name: &str, parts: &[Part], joins: &[Value], spec: &engine_vehiclegen::RigSpec) -> Result<Vec<(&'static str, Vec<u8>)>, String> {
-    let (mut nodes, mut tris, mut list) = (Vec::<u8>::new(), Vec::<u8>::new(), Vec::new());
-    let (mut n0, mut t0) = (0usize, 0usize);
-    let (mut m_all, mut first, mut pts) = (0.0f64, DVec3::ZERO, Vec::new());
-    let (mut lo, mut hi) = (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN));
-    for (i, p) in parts.iter().enumerate() {
-        let mut w = vec![0.0f64; p.v.len()];
-        for t in &p.t {
-            let a = 0.5 * (p.v[t[1] as usize] - p.v[t[0] as usize]).cross(p.v[t[2] as usize] - p.v[t[0] as usize]).length();
-            t.iter().for_each(|&k| w[k as usize] += a / 3.0);
-        }
-        let total: f64 = w.iter().sum();
-        let whole = p.mass + p.added;
-        let (mut plo, mut phi, mut c) = (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN), DVec3::ZERO);
-        let mut written = 0.0f64;
-        for (v, a) in p.v.iter().zip(&w) {
-            let m = (whole * a / total.max(1e-12)) as f32;
-            for x in [v.x as f32, v.y as f32, v.z as f32, m] {
-                nodes.extend(x.to_le_bytes());
-            }
-            written += f64::from(m);
-            (plo, phi, c) = (plo.min(*v), phi.max(*v), c + *v * f64::from(m));
-            pts.push((*v, f64::from(m)));
-        }
-        for t in &p.t {
-            t.iter().for_each(|&k| tris.extend((k + n0 as u32).to_le_bytes()));
-        }
-        (m_all, first, lo, hi) = (m_all + written, first + c, lo.min(plo), hi.max(phi));
-        let c = c / written.max(1e-12);
-        list.push(json!({
-            "id": i as i64 + 1, "name": p.name, "kind": p.kind, "material": p.material, "thickness_m": p.thickness,
-            "mass_kg": p.mass.min(written), "added_mass_kg": (written - p.mass).max(0.0),
-            "centroid_m": [c.x, c.y, c.z], "box_lo_m": [plo.x, plo.y, plo.z], "box_hi_m": [phi.x, phi.y, phi.z], "area_m2": total,
-            "node_start": n0, "node_count": p.v.len(), "tri_start": t0, "tri_count": p.t.len(),
-        }));
-        (n0, t0) = (n0 + p.v.len(), t0 + p.t.len());
-    }
-    let cg = first / m_all;
-    let mut i = [0.0f64; 6];
-    for (p, m) in &pts {
-        let r = *p - cg;
-        i[0] += m * (r.y * r.y + r.z * r.z);
-        i[1] += m * (r.x * r.x + r.z * r.z);
-        i[2] += m * (r.x * r.x + r.y * r.y);
-        i[3] -= m * r.x * r.y;
-        i[4] -= m * r.x * r.z;
-        i[5] -= m * r.y * r.z;
-    }
-    let rear = spec.rear_wheel;
-    let axle = |z: f64, y: f64, r: f64| json!({ "z_m": z, "track_m": spec.track, "wheel_centres_m": [[0.5 * spec.track, y, z], [-0.5 * spec.track, y, z]], "tyre_radius_m": r, "how": "the design's rig spec" });
-    let model = json!({
-        "format": 1, "name": name,
-        "mass": { "total_kg": m_all, "cg_m": [cg.x, cg.y, cg.z], "inertia_kgm2": { "xx": i[0], "yy": i[1], "zz": i[2], "xy": i[3], "xz": i[4], "yz": i[5] } },
-        "axles": [axle(spec.axle_f, spec.wheel_y, 0.5 * spec.tyre_d), axle(spec.axle_r, rear.map_or(spec.wheel_y, |w| w.wheel_y), 0.5 * rear.map_or(spec.tyre_d, |w| w.tyre_d))],
-        "wheelbase_m": spec.wheelbase, "length_m": hi.z - lo.z, "width_m": hi.x - lo.x, "height_m": hi.y,
-        "parts": list, "joins": joins,
-        "notes": ["written from a generated design (gen2::fe_summary), not read from a finite-element deck"],
-    });
-    Ok(vec![("model.json", serde_json::to_vec_pretty(&model).map_err(|e| e.to_string())?), ("nodes.f32", nodes), ("tris.u32", tris)])
 }
