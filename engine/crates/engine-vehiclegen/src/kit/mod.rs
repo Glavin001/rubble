@@ -24,6 +24,7 @@ pub mod asm;
 pub mod cabin;
 pub mod cabin_floor;
 pub mod cabin_side;
+pub mod drawn;
 pub mod fitted;
 pub mod lumps;
 pub mod front;

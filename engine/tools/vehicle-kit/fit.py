@@ -92,6 +92,10 @@ WALL = "rays"
 # the most sheets a member's wall is recorded as (`layers_m`, each station's nested sheets)
 LAYERS = 3
 CELL_M, GRID_MAX = 0.05, 40
+# FIT_DRAW_CELL=M (off by default): an outer panel also records its drawn surface on a grid of
+# this cell (`draw_grid`); the kit draws from it and keeps the physics on the CELL_M grid, whose
+# edges are a 5 cm staircase where the panel's outline is not square to its grid
+DRAW_CELL = float(os.environ.get("FIT_DRAW_CELL") or 0)
 PATCH_SHARE, PATCH_MAX = 0.02, 12  # a bent part's patches: least share of its area fitted, most fitted
 SMALL_SHARE, SMALL_KG = 0.03, 0.1  # a piece lighter than both (of its side's mass; kg) is not fitted
 AXES = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
@@ -418,52 +422,56 @@ def fit_panel(P, skin, centre):
             if o not in loc:
                 q = (n[o] - c0[0], n[o + 1] - c0[1], n[o + 2] - c0[2])
                 loc[o] = (dot(q, a), dot(q, b), dot(q, nrm))
-    a0, a1 = min(q[0] for q in loc.values()), max(q[0] for q in loc.values())
-    b0, b1 = min(q[1] for q in loc.values()), max(q[1] for q in loc.values())
-    nu = max(2, min(GRID_MAX, round((a1 - a0) / CELL_M) + 1))
-    nv = max(2, min(GRID_MAX, round((b1 - b0) / CELL_M) + 1))
-    da, db = max(a1 - a0, 1e-6) / (nu - 1), max(b1 - b0, 1e-6) / (nv - 1)
-    hits = {}
-    for tr in P.tris:
-        A, B, Cc = loc[tr[0]], loc[tr[1]], loc[tr[2]]
-        den = (B[1] - Cc[1]) * (A[0] - Cc[0]) + (Cc[0] - B[0]) * (A[1] - Cc[1])
-        if abs(den) < 1e-14:
-            continue
-        for i in range(math.ceil((min(A[0], B[0], Cc[0]) - a0) / da - 1e-9), math.floor((max(A[0], B[0], Cc[0]) - a0) / da + 1e-9) + 1):
-            x = a0 + i * da
-            for j in range(math.ceil((min(A[1], B[1], Cc[1]) - b0) / db - 1e-9), math.floor((max(A[1], B[1], Cc[1]) - b0) / db + 1e-9) + 1):
-                y = b0 + j * db
-                w0 = ((B[1] - Cc[1]) * (x - Cc[0]) + (Cc[0] - B[0]) * (y - Cc[1])) / den
-                w1 = ((Cc[1] - A[1]) * (x - Cc[0]) + (A[0] - Cc[0]) * (y - Cc[1])) / den
-                if w0 < -1e-6 or w1 < -1e-6 or w0 + w1 > 1 + 1e-6:
-                    continue
-                h = w0 * A[2] + w1 * B[2] + (1 - w0 - w1) * Cc[2]
-                e = hits.get((i, j))
-                hits[(i, j)] = (h, h) if e is None else (min(e[0], h), max(e[1], h))
-    grid = [[None] * nv for _ in range(nu)]
-    for (i, j), (lo, hi) in hits.items():
-        if 0 <= i < nu and 0 <= j < nv:
-            grid[i][j] = (a0 + i * da, b0 + j * db, hi if skin or hi - lo > 0.04 else (lo + hi) / 2)
-    # a point off the surface but within 0.6 of a cell of it sits on the nearest vertex (one point a vertex)
-    cell = max(da, db)
-    bins = {}
-    for o, q in loc.items():
-        bins.setdefault((int(q[0] // cell), int(q[1] // cell)), []).append(q)
-    claim = {}
-    for i in range(nu):
-        for j in range(nv):
-            if grid[i][j] is None:
-                x, y = a0 + i * da, b0 + j * db
-                near = [(math.hypot(q[0] - x, q[1] - y), q) for di in (-1, 0, 1) for dj in (-1, 0, 1)
-                        for q in bins.get((int(x // cell) + di, int(y // cell) + dj), ())]
-                near = [e for e in near if e[0] <= 0.6 * cell]
-                if near:
-                    dmin = min(e[0] for e in near)
-                    q = max((e[1] for e in near if e[0] <= dmin + 0.004), key=lambda q: q[2]) if skin else min(near)[1]
-                    if q not in claim or dmin < claim[q][0]:
-                        claim[q] = (dmin, i, j)
-    for q, (_, i, j) in claim.items():
-        grid[i][j] = q
+    def grid_at(cellm, gmax):
+        a0, a1 = min(q[0] for q in loc.values()), max(q[0] for q in loc.values())
+        b0, b1 = min(q[1] for q in loc.values()), max(q[1] for q in loc.values())
+        nu = max(2, min(gmax, round((a1 - a0) / cellm) + 1))
+        nv = max(2, min(gmax, round((b1 - b0) / cellm) + 1))
+        da, db = max(a1 - a0, 1e-6) / (nu - 1), max(b1 - b0, 1e-6) / (nv - 1)
+        hits = {}
+        for tr in P.tris:
+            A, B, Cc = loc[tr[0]], loc[tr[1]], loc[tr[2]]
+            den = (B[1] - Cc[1]) * (A[0] - Cc[0]) + (Cc[0] - B[0]) * (A[1] - Cc[1])
+            if abs(den) < 1e-14:
+                continue
+            for i in range(math.ceil((min(A[0], B[0], Cc[0]) - a0) / da - 1e-9), math.floor((max(A[0], B[0], Cc[0]) - a0) / da + 1e-9) + 1):
+                x = a0 + i * da
+                for j in range(math.ceil((min(A[1], B[1], Cc[1]) - b0) / db - 1e-9), math.floor((max(A[1], B[1], Cc[1]) - b0) / db + 1e-9) + 1):
+                    y = b0 + j * db
+                    w0 = ((B[1] - Cc[1]) * (x - Cc[0]) + (Cc[0] - B[0]) * (y - Cc[1])) / den
+                    w1 = ((Cc[1] - A[1]) * (x - Cc[0]) + (A[0] - Cc[0]) * (y - Cc[1])) / den
+                    if w0 < -1e-6 or w1 < -1e-6 or w0 + w1 > 1 + 1e-6:
+                        continue
+                    h = w0 * A[2] + w1 * B[2] + (1 - w0 - w1) * Cc[2]
+                    e = hits.get((i, j))
+                    hits[(i, j)] = (h, h) if e is None else (min(e[0], h), max(e[1], h))
+        grid = [[None] * nv for _ in range(nu)]
+        for (i, j), (lo, hi) in hits.items():
+            if 0 <= i < nu and 0 <= j < nv:
+                grid[i][j] = (a0 + i * da, b0 + j * db, hi if skin or hi - lo > 0.04 else (lo + hi) / 2)
+        # a point off the surface but within 0.6 of a cell of it sits on the nearest vertex (one point a vertex)
+        cell = max(da, db)
+        bins = {}
+        for o, q in loc.items():
+            bins.setdefault((int(q[0] // cell), int(q[1] // cell)), []).append(q)
+        claim = {}
+        for i in range(nu):
+            for j in range(nv):
+                if grid[i][j] is None:
+                    x, y = a0 + i * da, b0 + j * db
+                    near = [(math.hypot(q[0] - x, q[1] - y), q) for di in (-1, 0, 1) for dj in (-1, 0, 1)
+                            for q in bins.get((int(x // cell) + di, int(y // cell) + dj), ())]
+                    near = [e for e in near if e[0] <= 0.6 * cell]
+                    if near:
+                        dmin = min(e[0] for e in near)
+                        q = max((e[1] for e in near if e[0] <= dmin + 0.004), key=lambda q: q[2]) if skin else min(near)[1]
+                        if q not in claim or dmin < claim[q][0]:
+                            claim[q] = (dmin, i, j)
+        for q, (_, i, j) in claim.items():
+            grid[i][j] = q
+        return a0, b0, nu, nv, da, db, grid
+
+    a0, b0, nu, nv, da, db, grid = grid_at(CELL_M, GRID_MAX)
     to3 = lambda q: [round(c0[k] + q[0] * a[k] + q[1] * b[k] + q[2] * nrm[k], 5) for k in range(3)]
     # the outline: the boundary loop enclosing the most area in the panel's plane
     best, area = None, -1.0
@@ -482,7 +490,8 @@ def fit_panel(P, skin, centre):
         outline = outline[:-1]
     return dict(origin=to3((a0, b0, 0.0)), a=[round(x, 6) for x in a], b=[round(x, 6) for x in b], n=[round(x, 6) for x in nrm],
                 nu=nu, nv=nv, da=round(da, 5), db=round(db, 5), surface="outer" if skin else "mid",
-                grid=[[None if q is None else to3(q) for q in row] for row in grid], outline=[[round(x, 5) for x in p] for p in outline])
+                grid=[[None if q is None else to3(q) for q in row] for row in grid], outline=[[round(x, 5) for x in p] for p in outline],
+                **({"draw_grid": [[None if q is None else to3(q) for q in row] for row in grid_at(DRAW_CELL, 4 * GRID_MAX)[6]]} if DRAW_CELL and skin else {}))
 
 
 def patches(P):

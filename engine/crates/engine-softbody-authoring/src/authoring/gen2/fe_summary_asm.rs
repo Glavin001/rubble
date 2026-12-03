@@ -72,8 +72,13 @@ fn write_visual(name: &str, a: &engine_vehiclegen::kit::asm::Assembly, gear: &[P
     // (a riding mass's box only carries its mass to the body round it: it stands for seats and
     // trim and is not drawn; drawn, it showed as grey cubes in the windows and the grille)
     for p in a.pieces.iter().chain(gear).filter(|p| !p.name.starts_with("rides_")) {
+        // (a fitted panel drawn finer than its physics grid: `kit::drawn`)
+        let drawn = p.drawn.as_ref().unwrap_or(&p.mesh);
+        if drawn.1.is_empty() {
+            continue;
+        }
         let mut m = Mesh::new();
-        m.v = p.mesh.0.clone();
+        m.v = drawn.0.clone();
         let (mat, look) = if p.material == Material::Glass {
             (Mat::Glass, "glass")
         } else if p.outer {
@@ -83,7 +88,7 @@ fn write_visual(name: &str, a: &engine_vehiclegen::kit::asm::Assembly, gear: &[P
         } else {
             (Mat::MetalBare, "trim")
         };
-        m.push_tris(&p.mesh.1, mat);
+        m.push_tris(&drawn.1, mat);
         looks.insert(p.name.clone(), json!(look));
         parts.push((p.name.clone(), m));
     }

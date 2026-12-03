@@ -1142,3 +1142,12 @@ part, `roofcmp.py` the roof's beams):
   0 against 0.013). Next for the look: the drawn surface made apart from the physics pieces
   (the outer panels at the drawing's own resolution, trimmed to their outlines, bound to the
   same nodes), so the twin looks like its reference at rest before it is judged in a crash.
+- Done: `FIT_DRAW_CELL=M` (`fit.py`, off by default) records each outer panel's surface on a
+  grid of M as well (`draw_grid`; 0.015 used), and the kit draws a part from those
+  (`kit/drawn.rs`; `Piece::drawn`, mirrored with the piece; `fe_summary_asm::write_visual`
+  draws it in place of the mesh). Data only: a fit without `draw_grid` draws as before, and the
+  physics is the same byte for byte (the twin with `fit_dc.json` hashes 45abf2bd9824, as with
+  `fit_pt.json`). Pictures (sent): at rest the front reads like the measured car's (grille,
+  lamp and fog-lamp openings, door handles), the side is clean in the 56 wall; still thin dark
+  cracks where neighbouring panels meet and some raggedness at the grille. The twin's
+  pictures use it from now on (`out/kit/fit/twin_dc_params.json`).
