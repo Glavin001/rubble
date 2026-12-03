@@ -1048,6 +1048,21 @@ part, `roofcmp.py` the roof's beams):
   to none created, so rdw+nj stays unadopted; without the split sheets (nj) none is created.
 - The wall's short crush with the joints gone is the front's steel, not the nodes: the
   station cuts at -0.24 and -0.52 m read 1288 and 2289 kN (nj 1507 and 2939) against the
-  measured car's 799 and 1781. With the joints gone the node layout no longer hides it. Next:
-  the steel the twin carries at those two stations that the measured car does not (door
-  inner and hood hinges were the first two found), part by part from the fit.
+  measured car's 799 and 1781. With the joints gone the node layout no longer hides it.
+- By part (the station's pieces summed by catalog part, a temporary print in the strength
+  module, since removed; kN, twin against measured): at -0.24 the front rail 307 / 44, the
+  hood's hinge arms (classed hood outer) 306 / 98, the strut tower 372 / 181, the rail root
+  134 / 273; at -0.52 the A-pillar 413 / 190, the tunnel 195 / 98, the rail root 905 / 746;
+  ahead of the axle the front rail 230 / 480 and 208 / 354. The front rail's strength ends
+  further back in the twin, and the parts around the toe board read twice the measured
+  car's.
+- Tried (second on this cause, not kept): all of those parts' sheets apart
+  (`FIT_APART=rail_root_torque_box,door_front_inner,hood_outer,front_rail,strut_tower,
+  upper_rail,a_pillar,tunnel`, with `member_joints: false`). No energy created, but 70 of 105
+  rows and 30 of 54: the stations read stronger, not weaker (tip 536 against 403, -0.24 1351
+  against 798), the wall's crush ahead of the axle 138 mm (419), pitch 10.5° (4.8), the 32
+  pole's roof row 320 (29). Every part apart (`*`) leaves a rear door's inner sheet more than
+  20 mm from the rest of the door, and the kit refuses it. Splitting sheets is not what makes
+  the measured car's toe board read lower; next, measured first: how the measured car's
+  reduction reads its front rail's and A-pillar's sheets at those stations (which pieces get a
+  chord, their gauges and widths) against the twin's, piece by piece.
