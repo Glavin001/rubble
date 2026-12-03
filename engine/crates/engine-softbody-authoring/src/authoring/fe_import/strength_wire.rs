@@ -598,7 +598,11 @@ fn set_yields(d: &mut Draft, el: &[usize], masks: &[Vec<bool>], index: &CutIndex
     let mut brace_yield: BTreeMap<usize, f64> = BTreeMap::new();
     for &i in el.iter().filter(|i| !chord_yield.contains_key(i)) {
         let b = &d.beams[i];
-        let near = [b.a, b.b].iter().flat_map(|n| at.get(n).cloned().unwrap_or_default()).filter(|&j| d.beams[j].group == b.group).map(|j| force_of[&j]).fold(0.0, f64::max);
+        let end = |n: usize| at.get(&n).cloned().unwrap_or_default().into_iter().filter(|&j| d.beams[j].group == b.group).map(|j| force_of[&j]).fold(0.0, f64::max);
+        let (ea, eb) = (end(b.a), end(b.b));
+        // `FE_BRACE_WEAK_END=1`: a brace carries what its weaker end's steel can pass it (a post
+        // from a roof panel's node to the tunnel is the panel's brace, not the tunnel's; §30.9)
+        let near = if std::env::var("FE_BRACE_WEAK_END").is_ok_and(|v| v == "1") && ea > 0.0 && eb > 0.0 { ea.min(eb) } else { ea.max(eb) };
         if near > 0.0 {
             // a brace spans its bay's weakest section too (members in series)
             let wk = span_weak(&rgrid, d.p(b.a).z, d.p(b.b).z);

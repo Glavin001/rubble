@@ -275,6 +275,59 @@ fn tube(a: DVec3, b: DVec3, d: f64) -> (Vec<DVec3>, Vec<[u32; 3]>) {
     (v, t)
 }
 
+/// A rectangular tube from `a` to `b`: `wide` along `along` (made square to the tube), `deep`
+/// the other way.
+fn box_tube(a: DVec3, b: DVec3, along: DVec3, wide: f64, deep: f64) -> (Vec<DVec3>, Vec<[u32; 3]>) {
+    let ax = (b - a).normalize();
+    let u = (along - ax * along.dot(ax)).normalize();
+    let w = ax.cross(u);
+    let ring = |c: DVec3| [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)].map(|(i, j)| c + u * (0.5 * wide * i) + w * (0.5 * deep * j));
+    let v: Vec<DVec3> = ring(a).into_iter().chain(ring(b)).collect();
+    let t = (0..4u32).flat_map(|k| [[k, (k + 1) % 4, 4 + k], [(k + 1) % 4, 4 + (k + 1) % 4, 4 + k]]).collect();
+    (v, t)
+}
+
+/// A B-pillar's section (along the car, across it; m). The converted cars' B-pillars are 12
+/// to 21 cm along the car with 14 to 36 cm2 of steel between the belt and the roof.
+const B_PILLAR: (f64, f64) = (0.15, 0.06);
+
+/// The B-pillar's reinforcement (lessons §30.9). A design's B-pillar is the strip of the body
+/// shell between its door openings, both walls: 7 cm along the car with 7 to 9 cm2 of steel.
+/// A real pillar is three sheets (the body side, the inner, a reinforcement between them)
+/// that run on under the doors' frames. With the strip alone the reduction put no node on the
+/// pillar above the belt, and the cabin's side carried 250 kN upward at 0.6 of its height
+/// where the converted cars' carry 580 to 930 (920 with the reinforcement). Added by rule from
+/// the members' own ends, each side, at the pillar's own gauge and grade, from the sill's top
+/// to the roof rail. Measured, not adopted (§30.9: the roof's height change did not come inside the
+/// converted cars' range with it): off unless `GEN_FE_PILLARS=1`.
+fn side_ring(parts: &[Part]) -> Vec<Part> {
+    if !std::env::var("GEN_FE_PILLARS").is_ok_and(|v| v == "1") {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    // the middle of a part's steel between two heights
+    let slab = |p: &Part, lo: f64, hi: f64| {
+        let e: Vec<DVec3> = p.v.iter().filter(|v| v.y >= lo && v.y <= hi).copied().collect();
+        (!e.is_empty()).then(|| e.iter().sum::<DVec3>() / e.len() as f64)
+    };
+    let top = |p: &Part| p.v.iter().map(|v| v.y).fold(f64::MIN, f64::max);
+    for s in ["l", "r"] {
+        let find = |n: &str| parts.iter().find(|p| p.name == format!("{n}_{s}"));
+        let (Some(b), Some(rail), Some(sill)) = (find("b_pillar"), find("roof_rail"), find("sill")) else { continue };
+        let (tb, gauge) = (top(b), b.thickness.unwrap_or(1.6e-3));
+        // the pillar's own line: its strip above the belt, and upright from there to the sill
+        // (below the belt the shell's faces nearest its nodes spread along the sill)
+        let (Some(lo), Some(hi)) = (slab(b, tb - 0.40, tb - 0.30), slab(b, tb - 0.08, tb)) else { continue };
+        let dir = (hi - lo) / (hi.y - lo.y);
+        let (foot, head) = (DVec3::new(lo.x, top(sill), lo.z), lo + dir * (top(rail) - 0.03 - lo.y));
+        for (k, (p, q)) in [(foot, lo), (lo, head)].into_iter().enumerate() {
+            let (v, t) = box_tube(p, q, DVec3::Z, B_PILLAR.0, B_PILLAR.1);
+            out.push(Part { name: format!("b_pillar_reinforcement_{k}_{s}"), kind: "shell", material: b.material.clone(), thickness: Some(gauge), mass: area(&v, &t) * gauge * RHO_STEEL, added: 0.0, v, t });
+        }
+    }
+    out
+}
+
 /// The front rails' roots (§30.5): where a design's rail ends at the toe board and its floor
 /// longitudinal begins behind it, the rail's load crosses the dash plane through the toe
 /// board's sheet alone (the sedan: 59 kN at that station, the converted cars 1,400 to
@@ -451,6 +504,8 @@ pub fn write(name: &str, params: &str, dir: &std::path::Path) -> Result<Vec<Stri
         rail.mass += r.mass;
     }
     rail_root_gauge(&mut parts);
+    let ring = side_ring(&parts);
+    parts.extend(ring);
     if !std::env::var("GEN_FE_PANE_FRAME").is_ok_and(|v| v == "0") {
         parts.extend(["glass_windshield", "glass_rear"].iter().filter_map(|n| pane_frame(n, b.parts.get(n)?)));
     }
@@ -531,6 +586,18 @@ pub fn write(name: &str, params: &str, dir: &std::path::Path) -> Result<Vec<Stri
     Ok(notes)
 }
 
+/// Where a hood hinge's arm is bolted to the hood, ahead of its pivot (m; lessons §30.9). A
+/// hood's hinge is a bracket on the body at the cowl with an arm that runs forward under the
+/// hood's side edge and is bolted to it twice. The converted cars' hinges hold a hood at its
+/// rear corner and at a point on its side edge 0.16 to 0.28 m ahead (0.15 to 0.42 of its length), and the middle of its
+/// rear edge is free: in a 56 km/h wall their hoods fold and the rear edge rises 94 to
+/// 234 mm. Written at the pivot alone, the reduction held the sedan's hood at four points
+/// along its rear edge (the corners and a third of the way in): the edge stayed down (-9 mm)
+/// and the hood shortened in its own plane without a fold. With the arm the reduction holds
+/// it at 0.18 and 0.43 of its length along its side edge. Its crash is not yet measured
+/// (§30.9): off unless `GEN_FE_HOOD_ARM=1` (or two distances, `0.15,0.30`).
+const HOOD_ARM: [f64; 2] = [0.15, 0.30];
+
 /// Welds of the body-in-white (every member to the first), a closure's hinges and latch and
 /// a bolted part's bolts at the design's markers, a mechanical part's mounts at the nodes
 /// they reach.
@@ -570,6 +637,12 @@ fn joins(parts: &[Part], body_count: usize, markers: &[engine_vehiclegen::export
         };
         let rest = rest.replace("trunk", "trunk_lid").replace("trunk_lid_lid", "trunk_lid");
         if let Some(i) = parts.iter().enumerate().filter(|(_, p)| rest.starts_with(p.name.as_str())).max_by_key(|(_, p)| p.name.len()).map(|(i, _)| i as i64 + 1) {
+            // a hood's hinge holds it by its arm's two bolts, ahead of the pivot ([`HOOD_ARM`])
+            if what == "hinge" && parts[i as usize - 1].name == "hood" && std::env::var("GEN_FE_HOOD_ARM").is_ok_and(|v| v != "0") {
+                let arm: Vec<f64> = std::env::var("GEN_FE_HOOD_ARM").ok().filter(|v| v.contains(',')).map_or(HOOD_ARM.to_vec(), |v| v.split(',').filter_map(|x| x.parse().ok()).collect());
+                by.entry((i, kind)).or_default().extend(arm.iter().map(|d| pt(m.pos + DVec3::Z * *d)));
+                continue;
+            }
             by.entry((i, kind)).or_default().push(pt(m.pos));
         }
     }

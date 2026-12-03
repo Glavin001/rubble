@@ -1856,6 +1856,69 @@ with no new fold (theirs 1 to 10 folds of 21 to 60°), and its rear edge stays a
 (-9 mm; theirs rise 94 to 234). §30.7's list of part strengths and the cabin floor's
 missing collision skin (underside to skin 0.29 m mean; theirs 0.07 to 0.10) also stand.
 
+### 30.9 The roof's height under the pole: two states, neither the references' (2026-12-02)
+
+The score over three runs stands at **91 of 95**; the four outside are the roof's height
+change (the tape from the tunnel to the windscreen header) at the offset block, 64 and 80
+km/h, and at the pole, 56 and 80: the sedan's 0.2 to 1.4 cm against the converted cars'
+5.7 to 24 cm at the pole at 56. The gauge sits at the same place on every car (near the
+front of the roof), so it is not the gauge.
+
+**What was found.** The measure has two states and the sedan is in one or the other:
+
+| the sedan's reduction | roof ties to the tunnel | pole 20 / 32 / 56 / 80 (m) |
+|---|---|---|
+| as committed | 14 beams, 75 kN | 0.001 / 0.004 / 0.002 / 0.014 |
+| the same ties at their weaker end's strength (`FE_BRACE_WEAK_END=1`) | 14, weaker | 0.008 / 0.006 / 0.007 / 0.023 |
+| no tie through the cabin's air (`FE_HOLD_AIR=1`) | 2 beams, 4 kN | 0.21 / 0.30 / 0.59 / 0.56 |
+| the converted cars | 0.5 to 10 kN | 0.002-0.12 / 0.01-0.19 / 0.057-0.24 / 0.061-0.27 |
+
+- The ties are the skin nodes' out-of-plane braces (`skin_nodes.rs`): a roof skin node's
+  brace goes to the nearest node off its plane, which in the sedan is on the tunnel, a
+  post through the cabin. The converted cars' roof nodes at the gauge carry 0.5 to 10 kN
+  downward in total; the sedan's 18 to 26 kN.
+- Without the posts the roof is not weak, the floor is: in the pole strike the sedan's
+  floor centre goes down 17 cm (the converted cars' rise 5 to 13 cm), the car tips onto
+  the pole (far sill +24 cm; a converted car's far side goes down 14 to 16 cm) and the
+  header rises 0.20 to 0.31 m (theirs 0.10 to 0.29). The gauge's excess is the floor.
+- The floor's across-car strength sits below the sills in the sedan (at 0.27 to 0.29 m
+  with the sill's nodes at 0.34) and at or above them in every converted car (0.32 to
+  0.45 against 0.30 to 0.43). A pole pushing the sill in bends such a floor downward.
+- Whether the posts exist flips with unrelated changes to the export (the same reduction
+  switches, a different hood join: 14 ties or 2), so no result near the references' range
+  by strength of the posts is a rule: every setting tried lands at about 0 or at 0.4 to 0.6.
+
+**Tried and not adopted** (each measured over pole 20 to 80, offset 64 and 80, wall 80):
+
+- Seat cross members raised to the sills' height, by rule from the sills' tops: the
+  reduction did not carry their strength (across-car floor 163 to 76 kN), the floor still
+  dropped, and a band rule failed. Removed.
+- A B-pillar reinforcement (`side_ring`, off unless `GEN_FE_PILLARS=1`): the sedan's
+  pillar is one 7 cm strip of 7 to 9 cm2, the converted cars' 12 to 21 cm along the car
+  and 14 to 36 cm2, and the cabin's side carries 250 kN upward at 0.6 of its height where
+  theirs carry 580 to 930. With it: 920 kN, the belt's width change at pole 56 goes from
+  -0.40 to -0.59 (theirs -0.58 to -0.77). It is the right steel, but with it and the
+  hood's hinge arm the reduction loses the posts and the score is 89 of 95 (roof height
+  out at wall 40 and 56 and all four pole speeds). It waits on the floor.
+- The roof's cross members' gauge times 2 and 3, the side frame's trusses
+  (`FE_SIDE_FRAME=1`), ties at the weaker end's strength: none moves the measure between
+  the two states.
+- Checked and not the difference: the roof's crown, the roof rails' steel, the roof's own
+  across-car strength, the number of frame nodes at the roof, the share of mount nodes.
+
+**The hood's hinge arm** (`HOOD_ARM`, off unless `GEN_FE_HOOD_ARM=1`). A converted car's
+hood is held at its rear corner and at a point on its side edge 0.15 to 0.42 of its
+length ahead (the hinge's arm bolts along the edge). The sedan's summary joined the hood
+at the hinge's pivot, so the reduction held two nodes of the rear edge. With the join
+written along the arm the held nodes are at 0.18 and 0.43 of the length on the side edge.
+
+**Open.** The floor's across-car members at the sills' height in a form the reduction
+carries (its chords take their strength from closed cells of 30 kN and more; 256 of the
+sedan's chords have no steel under them against 93 in a converted car), then the pillar
+rule, then the posts' removal as a reduction rule for every car, with the references
+reconverted and rescored. The energy rows are inside over three runs; single runs of the
+trial cars showed 0 to 250 J gained at the offset block, to be watched.
+
 Not done in §30.1 to §30.3: no generator change (30.4 is the first). Open before one: the acceptance cars' runs above are
 one run each with the default contact (the wall-contact switches are off by default); the
 Rogue's door opening (146 mm peak) is as large as the sedan's, so rule 4's number is the

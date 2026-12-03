@@ -58,6 +58,30 @@ pub const OUT_OF_PLANE: f64 = 0.3;
 /// Its reach (m).
 pub const OUT_OF_PLANE_REACH: f64 = 1.2;
 
+/// A hold through the air (`FE_HOLD_AIR=1`, off by default): longer than [`AIR_SPAN`] with no
+/// other node of its part within [`AIR`] of its middle. A flat roof's skin nodes were held out
+/// of their plane by beams to the tunnel through the cabin (1.0 to 1.2 m): posts no car has.
+/// The generated sedan had 16 of them yielding at 101 kN together, and its roof could not
+/// come down on its floor (2 to 15 mm in the offset block and the pole where the converted
+/// cars' roofs came 14 to 267 mm). Measured, not adopted: without them the roof comes 0.2 to
+/// 0.6 m, because the floor drops (`docs/generated-vehicles-lessons.md` §30.9).
+pub const AIR_SPAN: f64 = 0.9;
+pub const AIR: f64 = 0.45;
+
+fn through_air(d: &Draft, g: usize, n: usize, t: usize, brace: bool) -> bool {
+    // (`2`: the one brace out of a flat node's plane may cross the air, its in-plane holds not)
+    let mode = std::env::var("FE_HOLD_AIR").unwrap_or_default();
+    if mode == "3" {
+        // a hold is local (0.8 m); only the brace out of a flat node's plane reaches farther
+        return !brace && d.len(n, t) > 0.8;
+    }
+    if !(mode == "1" || mode == "2" && !brace) || d.len(n, t) <= AIR_SPAN {
+        return false;
+    }
+    let mid = 0.5 * (d.p(n) + d.p(t));
+    d.of(g).into_iter().all(|o| o == n || o == t || d.p(o).distance(mid) >= AIR)
+}
+
 fn hold(d: &mut Draft, cls: &Classification, g: usize, n: usize) {
     let kind = d.groups[g].kind;
     let role = if matches!(kind, Kind::Body | Kind::Frame) { BeamRole::Structure } else { BeamRole::Panel };
@@ -81,7 +105,7 @@ fn hold(d: &mut Draft, cls: &Classification, g: usize, n: usize) {
         }
         (!sym || pt.x * pn.x >= 0.0) && spread(dir_tensor(v.into_iter())).0 >= HOLD_SPREAD
     };
-    let targets: Vec<usize> = d.of(g).into_iter().filter(|&t| t != n && keeps(t)).collect();
+    let targets: Vec<usize> = d.of(g).into_iter().filter(|&t| t != n && keeps(t) && !through_air(d, g, n, t, false)).collect();
     let mut picks = spread_pick(d, n, &targets, HOLD, HOLD_REACH, MIN_BEAM);
     // and its part's nearest rigidifier (behind the skin: a thin panel's depth)
     let rig = targets.iter().copied().filter(|t| d.rigid.contains(t) && !picks.contains(t)).min_by(|&a, &b| d.len(n, a).total_cmp(&d.len(n, b)).then(a.cmp(&b)));
@@ -105,7 +129,7 @@ fn hold(d: &mut Draft, cls: &Classification, g: usize, n: usize) {
         let best = side
             .iter()
             .copied()
-            .filter(|&t| !picks.contains(&t) && !d.has(n, t) && (MIN_BEAM..=OUT_OF_PLANE_REACH).contains(&d.len(n, t)))
+            .filter(|&t| !picks.contains(&t) && !d.has(n, t) && (MIN_BEAM..=OUT_OF_PLANE_REACH).contains(&d.len(n, t)) && !through_air(d, g, n, t, true))
             .map(|t| (t, ((d.p(t) - pn) / d.len(n, t)).dot(weak).abs() / (0.3 + d.len(n, t))))
             .filter(|&(t, _)| ((d.p(t) - pn) / d.len(n, t)).dot(weak).abs() >= OUT_OF_PLANE)
             .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)));
