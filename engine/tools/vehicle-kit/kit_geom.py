@@ -77,13 +77,16 @@ class Car:
         if sys.byteorder == "big":
             n.byteswap(), t.byteswap()
         s.m, s.mesh, s.L, s.dir = m, Mesh(n, t), C.layout(m), d
+        # a summary whose sheets are named by their catalog part (`drawn_summary.py`) says so
+        ours = ours or bool(m.get("source", {}).get("named_by_catalog"))
         s.groups, s.other, s.cat_of = {}, [], {}
         for p in m["parts"]:
             if C.steel(p):
                 f = C.Feat(p, s.L)
                 cat, side = C.classify(f, ours), f.side.lower()
             else:
-                cat = skin_class(p, s.L)
+                bare = re.sub(r"(_[lrc])?(_\d+)?$", "", p["name"])
+                cat = bare if ours and bare in GROUP_OF else skin_class(p, s.L)
                 if cat:
                     lo, hi, c = p["box_lo_m"], p["box_hi_m"], p["centroid_m"]
                     hw = s.L["hw"]
