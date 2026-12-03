@@ -1,0 +1,74 @@
+diff --git a/engine/crates/engine-exec/src/rigid_plan.rs b/engine/crates/engine-exec/src/rigid_plan.rs
+index 8b6edf5be..c63d6fa25 100644
+--- a/engine/crates/engine-exec/src/rigid_plan.rs
++++ b/engine/crates/engine-exec/src/rigid_plan.rs
+@@ -163,6 +163,9 @@ pub struct StepModes {
+     /// The awake-indexed uniform query a lane per cell, a workgroup per listed collider
+     /// ([`rest_query_slot`]); same candidates, in another append order.
+     pub rest_query_lanes: bool,
++    /// Measurement: `broadphase_query`'s sleeping colliders return before their bounds
++    /// while the large list is empty (host word 30 bit 15).
++    pub query_sleeper_exit: bool,
+ }
+ 
+ /// Scene sizes and last step's counters this step is planned from.
+@@ -1476,6 +1479,7 @@ pub fn host_words(c: &WorldCapacity, m: &StepModes, i: &StepInputs, h: &HostStat
+     s[30] |= u32::from(m.sleep_archive_blocks > 0 && m.archive_compact) << 9;
+     // Bit 14: the island gate's quiet rounds (world_step_sleep.slang gateQuietRounds).
+     s[30] |= u32::from(m.gate_quiet_rounds) << 14;
++    s[30] |= u32::from(m.query_sleeper_exit) << 15;
+     if awake_broadphase(m, i) {
+         // Rest tables (bit 0); bit 1 rebuilds them this step. Word 5: last step's
+         // sleep events (a pipelined step copies them on the GPU), in the uniform
+diff --git a/engine/crates/engine-webgpu/src/gpu.rs b/engine/crates/engine-webgpu/src/gpu.rs
+index 5890554d9..d33ee329e 100644
+--- a/engine/crates/engine-webgpu/src/gpu.rs
++++ b/engine/crates/engine-webgpu/src/gpu.rs
+@@ -478,6 +478,7 @@ pub struct WgpuSim {
+     gate_quiet_rounds: bool,
+     /// The uniform rest query's lanes (`EngineFeatures::rest_query_lanes`).
+     rest_query_lanes: bool,
++    pub(crate) query_sleeper_exit: bool,
+     /// The solver iterations in one workgroup while few are awake
+     /// (`EngineFeatures::solve_loop`).
+     solve_loop: bool,
+@@ -1243,6 +1244,7 @@ impl WgpuSim {
+             primal_tail: features.primal_tail,
+             gate_quiet_rounds: features.gate_quiet_rounds,
+             rest_query_lanes: features.rest_query_lanes,
++            query_sleeper_exit: false,
+             solve_loop: features.solve_loop,
+             colliderless: std::cell::Cell::new(None),
+             archive_cold: features.archive_cold,
+@@ -3646,6 +3648,7 @@ impl WgpuSim {
+             primal_tail: self.primal_tail,
+             gate_quiet_rounds: self.gate_quiet_rounds,
+             rest_query_lanes: self.rest_query_lanes,
++            query_sleeper_exit: self.query_sleeper_exit,
+             solve_loop: self.solve_loop && self.solve_loop_built() && known,
+             // Host commands that may move statics, sleepers, kinematics or colliders
+             // (apply_commands, this step): every bound, and the table rebuilt.
+diff --git a/engine/crates/engine-webgpu/src/gpu_replay_ab.rs b/engine/crates/engine-webgpu/src/gpu_replay_ab.rs
+index c15ae86fe..02bf30c19 100644
+--- a/engine/crates/engine-webgpu/src/gpu_replay_ab.rs
++++ b/engine/crates/engine-webgpu/src/gpu_replay_ab.rs
+@@ -121,6 +121,7 @@ fn set_mode(sim: &mut WgpuSim, name: &str, on: bool) -> anyhow::Result<bool> {
+         "gate_quiet_rounds" => &mut sim.gate_quiet_rounds,
+         "rest_query_lanes" => &mut sim.rest_query_lanes,
+         "awake_broadphase" => &mut sim.awake_broadphase,
++        "query_sleeper_exit" => &mut sim.query_sleeper_exit,
+         _ => anyhow::bail!("unknown mode {name}"),
+     };
+     Ok(std::mem::replace(f, on))
+diff --git a/engine/slang/kernels/world_step_oversize.slang b/engine/slang/kernels/world_step_oversize.slang
+index 399958799..b49924f40 100644
+--- a/engine/slang/kernels/world_step_oversize.slang
++++ b/engine/slang/kernels/world_step_oversize.slang
+@@ -152,6 +152,7 @@ void broadphase_query(uint3 tid : SV_DispatchThreadID)
+     if (col.shape == SHAPE_PLANE) return;
+     // Fast colliders query along their sweep (broadphase_fast).
+     if (colliderIsFast(i, col, b)) return;
++    if ((HOST_S(30) & 32768u) != 0u && bodyIsDynamic(b) && bodyIsSleeping(b) && ALOAD(gScratchAtomics[25]) == 0u) return;
+     if (!bodyIsDynamic(b))
+     {
+         // A moving kinematic finds the sleepers it may wake; awake dynamics

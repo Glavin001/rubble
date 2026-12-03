@@ -307,6 +307,83 @@ All shader checks off: -0.3 (above, item 5).
    dispatches needs the solve's structure to change (colour merging is an owner decision; the
    single-workgroup tail measured 0 here).
 
+### Many bricks awake: four lossless candidates bounded, none built (2026-12-03)
+
+The question: can the rigid step lose time losslessly (bit for bit) while tens of thousands of
+bricks are awake, at the wall impact and in the opening (t 0 to 2.5 s, every brick awake, then
+falling asleep)? Each candidate was bounded on saved states first, with a stop line of 0.15 ms
+at the impact and 0.3 ms at the opening. **None both clears its line and can be bit for bit,
+so nothing was built.**
+
+**Setup.** Native wgpu on Metal (M3 Max, release), this branch (#198 on main), the generated
+sedan, `BR_CAR=gen BR_AUTO=1 BR_SLEEP=1`, replayed by `RUBBLE_REPLAY_AB_AT` (11 interleaved
+rounds, wall ms submit to idle, median). The probe was `brick_ring_drive_probe` with
+`BR_AUTO` from `claude/ring-opening` (its log and bound passes, which need that branch's
+census API, stubbed out; not committed here). There were three kinds of state:
+
+- the opening, `BR_RUNUP=100`, steps 30 to 150 (100k to 39k awake);
+- the impact as in the table above, `BR_RUNUP=100`, steps 404 to 440 (28 to 2.6k awake, the
+  awake-indexed broadphase);
+- an early impact, `BR_RUNUP=25`: the car reaches the wall at t ≈ 3.5 s, steps 207 to 222,
+  19.5k to 12.7k awake. This is the full scan, as in the brief's "5 to 45k awake".
+
+Another job's three CPU-bound processes shared the Mac during these runs. Each table repeats
+the base (base2, base3; the order is old, new, new, old). The repeats agree within ±0.06 ms
+(2 %) at every state with 12k or more awake. At 28 to 445 awake they reach 0.12 to 0.14 ms
+(4.6 to 6.5 %), so small differences there are not trustworthy.
+
+**The shipped sleep gate is not reproducible.** At every state with more than about 10k
+awake, two replays of the same saved state end with different bodies (base against base2).
+With `sleep_island_gate` skipped, the two replays are identical (nogate against nogate2, all
+five opening states). The in-place gate (`world_step_sleep.slang`; a revocation written
+earlier in the same dispatch may be read, so its reach depends on scheduling) is the step's
+only source of run-to-run difference here. At a few hundred awake the replays reproduce
+(steps 404 to 440: every variant that should match the base does).
+
+| candidate | bound at the impact (wall ms) | bound at the opening (wall ms) | verdict |
+|---|---|---|---|
+| A. Query over awake colliders only (the full scan, >15 % awake) | about 0.1: the sleepers' query work after their body read is −0.03 to +0.05 (early impact) | about 0.1: −0.20 to +0.04 at 100k to 39k (step 30's own repeat −0.14) | under both lines; stopped |
+| B. A cheaper sleep gate with the same decisions | 0.01 to 0.14 (0.09 to 0.14 at 13k to 19k awake) | 0.19 to 0.52 | clears the opening line, but cannot be bit for bit; stopped |
+| C1. Primal tail on by default | −0.04 to +0.03 (noise) | −0.14 to +0.03 | under both lines; stopped |
+| C2. Contact rows in place for reused rows | not measured again: under 0.15 by the bound below | ~0.15 in Chrome with every brick awake (`rigid-awake-cost.md` A) | under both lines; stopped |
+| D. Narrowphase index clamps | Chrome only | Chrome only | not measurable natively; stopped (below) |
+
+- **A.** In the full scan, a sleeping collider's `broadphase_query` thread reads its collider
+  and body, then walks only the large-dynamics list and returns. The list is empty in the ring.
+  A measurement build returned such threads right after the body read, while the large list
+  was empty (host word 30 bit 15; `engine/tools/rigid-awake-cost/query-sleeper-exit.diff`,
+  not kept). Its change is −0.06 to +0.05 wall at every state but step 30 (−0.16 and −0.20, where the base's own repeat is −0.14), inside the repeat spread. What
+  is left is the threads themselves: one more full pass of 110k colliders reading the same two
+  records (`build_aabbs` done twice) costs +0.00 to +0.07. Listing the awake colliders costs
+  a pass of that kind too (`list_moving_colliders`, 0.077 ms at 110k, above). So the bound is
+  about 0.1 ms, before the listing is paid for. The earlier estimate of 0.5 ms at 45k awake
+  (`ring-opening.md`, on `claude/ring-opening`) assumed every collider's thread costs the same.
+  An awake one walks 27 cells; a sleeping one walks none.
+- **B.** Skipping the gate's 8 launches (time only, lossy) saves 0.40 to 0.52 ms at 100k to
+  83k awake, 0.30 to 0.48 at 58k to 59k, 0.24 to 0.27 at 45k and 0.19 to 0.32 at 40k. At the impact
+  it saves 0.09 to 0.14 at 13k to 19k awake and 0.01 to 0.12 at a few hundred to 2.6k.
+  Because the shipped gate's decisions differ from one run of a state to the next, no other
+  gate can be shown to decide the same: there is no fixed reference to compare it with. A
+  compacted gate (rounds over the manifolds that still hold a candidate; a manifold without one
+  stays a no-op for the whole step, since flags only fall) would be another legal schedule of
+  the same in-place rule, not a bit-for-bit copy. Either way is an owner decision: make the
+  round-exact gate (`HOST_S(25)` bit 3, opt-in, a different hop count) the reference and then
+  make it cheaper, or accept a gate that matches the shipped one only up to scheduling.
+- **C1.** `set=primal_tail` (83 to 99 dispatches against 99 to 113) runs within the repeat
+  spread at every state: the empty headroom colour dispatches cost nothing measurable on Metal,
+  as at step 398 above.
+- **D.** The clamps are the ones Tint adds in Chrome. Native naga does not add the same ones,
+  and this task ran no browser. `rigid-awake-cost.md` (B) found the same 158 clamps in Tint's
+  and naga's MSL and no construct that a reshape removes, and §8.49 found that the
+  narrowphase's results depend on the checks: some index really is out of range. Removing a
+  clamp therefore changes results unless that index is found first.
+
+What would move these windows is outside the lossless set: the colour count (an owner
+decision, `rigid-awake-cost.md` D), the gate's decision rule (B above), and the bricks' start
+(`ring-opening.md`: the wall sinks into its own contacts, so it is not at rest).
+
+Logs (not in the repository): `~/Development/rubble-artifacts/rigid-awake-lossless/bounds{1,2,3}.log`.
+
 ## Not measured, and why
 
 - **CUDA**: no CUDA run. `CudaSim` has the ring (`engine-cuda/tests/scale.rs`
