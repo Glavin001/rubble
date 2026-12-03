@@ -1063,6 +1063,27 @@ part, `roofcmp.py` the roof's beams):
   against 798), the wall's crush ahead of the axle 138 mm (419), pitch 10.5° (4.8), the 32
   pole's roof row 320 (29). Every part apart (`*`) leaves a rear door's inner sheet more than
   20 mm from the rest of the door, and the kit refuses it. Splitting sheets is not what makes
-  the measured car's toe board read lower; next, measured first: how the measured car's
-  reduction reads its front rail's and A-pillar's sheets at those stations (which pieces get a
-  chord, their gauges and widths) against the twin's, piece by piece.
+  the measured car's toe board read lower.
+- Piece by piece at -0.24 (one side, kN; the station's pieces as the reduction reads them):
+  the measured car's strut tower is two sheets of 1.08 and 1.10 mm (56), the twin's one wall of
+  1.93 (193; with the sheets apart 1.21 and 1.13, 51); its hood hinge counts as the latch plate,
+  1.82 mm (77), the twin's 2.58 (195; apart 113); its front rail is a 2.04 mm flange there (22)
+  with the rail root's 2.02 mm cell behind it (112), the twin's rail a closed cell of 2.59 mm
+  (136; apart two strips of 3.06 and 2.26, 314) beside its rail root (67).
+- The 3.06 mm is the kit's, not the measured car's: the fit measured those sheets at 2.42 mm, and
+  the kit sets each wall's gauge as the part's mass over its fitted area, so an outline smaller
+  than the sheets it stands for (no flanges) gets a thicker wall. Over the whole body the kit's
+  gauge is 0.79-1.33 times the measured one (10th to 90th percentile), up to 2.9 (a rear door
+  beam 5.25 mm against 1.82); a strip's strength goes as its gauge squared.
+- `measured_gauge` (kit parameter, off by default; `fitted.rs`): each wall keeps its sheets'
+  measured gauge and the steel its outline has no area for rides on the piece. One mesh, six
+  crashes: on `twin_ol` 55 of 105 rows (67), 40 of 54 inside the range (39); the front ahead of
+  the axle reads 338 and 423 kN (measured 661 and 854) and -0.24 still 1180 (798); the 32 pole's
+  roof 430 mm (29). With the front parts apart and no joints 63 rows, pitch 19.7° in the 80
+  wall; with the rail root and door apart and no joints 48. Not adopted: a third try on the
+  front's strength. What is left is the shape: the twin's fitted outlines (a closed cell where
+  the measured rail has opened to a flange, a member ending further back) differ from the
+  sheets in where the steel's area is, which neither the gauge nor splitting sheets fixes.
+  Next, measured first: the fit's outline against the measured sheets' cut at each front
+  station (area, and open or closed), so the fitter's member ends and openings can follow the
+  sheets.

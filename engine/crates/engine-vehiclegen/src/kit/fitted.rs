@@ -428,20 +428,20 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
         match meshes {
             Ok(meshes) => {
                 // the wall that keeps the part's steel: one fitted outline stands for nested
-                // sheets (a pillar's outer, reinforcement and inner), so its gauge is the
-                // part's mass over the fitted area (each run of a member's wall in proportion to
-                // it), which keeps the mass and the wall a section cut through it carries
-                // (within sheet gauges, 0.4 to 6 mm)
+                // sheets (a pillar's outer, reinforcement and inner), so its gauge is the part's
+                // mass over the fitted area (each run of a member's wall in proportion), within
+                // sheet gauges, 0.4 to 6 mm
                 let area = |m: &super::shape::Tri| -> f64 { m.1.iter().map(|t| 0.5 * (m.0[t[1] as usize] - m.0[t[0] as usize]).cross(m.0[t[2] as usize] - m.0[t[0] as usize]).length()).sum() };
                 let kg = part["mass_kg"].as_f64().unwrap_or(0.0);
                 let wa: f64 = meshes.iter().map(|(m, w)| area(m) * w).sum();
                 let n = meshes.len();
                 let opened = open.last().filter(|o: &&(String, usize)| &o.0 == name).cloned();
                 for (k, (mesh, w)) in meshes.into_iter().enumerate() {
-                    let gauge = if kg > 0.0 && wa > 0.0 && steel { (w * kg / (wa * mat.density())).clamp(0.4e-3, 6.0e-3) } else { gauge };
-                    // a cover or pane whose fit carries its own density keeps its measured mass:
-                    // what the kit's generic plastic or glass leaves short rides on the sheet
-                    let short = if !steel && wa > 0.0 && part["density_kg_m3"].is_number() { (w * kg * area(&mesh) / wa - area(&mesh) * gauge * mat.density()).max(0.0) } else { 0.0 };
+                    // (`measured_gauge`: the sheets' own gauge; steel the outline has no area for rides)
+                    let kept = steel && p["measured_gauge"].as_bool().unwrap_or(false);
+                    let gauge = if kept { gauge } else if kg > 0.0 && wa > 0.0 && steel { (w * kg / (wa * mat.density())).clamp(0.4e-3, 6.0e-3) } else { gauge };
+                    // a cover or pane with its own density (or a kept gauge) keeps its measured mass
+                    let short = if (kept || !steel && part["density_kg_m3"].is_number()) && wa > 0.0 { (w * kg * area(&mesh) / wa - area(&mesh) * gauge * mat.density()).max(0.0) } else { 0.0 };
                     let mut piece = Piece::sheet(if k == 0 { name.clone() } else { format!("{name}_s{}", k + 1) }, role(catalog), mat, gauge, mesh);
                     // (a catalog part the measured car bolts to the body, not welded: `bolted`)
                     if bolted.contains(&catalog) && piece.role == Role::Body {
