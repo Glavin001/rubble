@@ -206,6 +206,29 @@
     ],
     null
    ]
+  },
+  {
+   "name": "Coupling list levels (PR #199) + rest query in lanes (PR #198), ring 3 runs",
+   "when": "2026-12-02",
+   "what": "ring measured frame-locked through the wall impact (t 6.5–12 s), which earlier ring rows skipped; lab and derby one run on the same tree (main with #182, #183, #190, plus #196)",
+   "rows": [
+    [
+     5.22,
+     7.68
+    ],
+    null,
+    [
+     12.97,
+     18.39
+    ],
+    null,
+    null,
+    [
+     15.01,
+     17.79
+    ],
+    null
+   ]
   }
  ],
  "ring_runs": {
@@ -248,6 +271,36 @@
   ]
  },
  "ledger": [
+  [
+   "Ring wall impact: car nodes over the 16-brick list cap halve their search margin",
+   "kept",
+   "PR #199; on by default",
+   "Chrome frame-locked ring, 3 runs each: worst step 8.52–9.21 → 8.03–8.16 ms, steps over 8 ms 6–9 → 1. Metal car frame at impact −5 to −10 %, CUDA ring rows −8 and −10 %, bit for bit. With PR #198 (rigid rest query in lanes): 7.63–7.68 ms, 0 steps over, PASS"
+  ],
+  [
+   "Single car: wheel rays beside the context, hub sums one dispatch earlier",
+   "kept",
+   "PR #196; on by default",
+   "CUDA 38 rows bit for bit: one car driving −8.6 %, wall −7.3 %, rocks −7.6 %; Chrome ring car part −0.07 ms (2.5 %)"
+  ],
+  [
+   "Torn triangles of any length stay in the hoisted list",
+   "kept",
+   "PR #190, merged",
+   "Chrome 8-car lab from t 19 s: −1.7 to −1.8 ms a step; CUDA 36 rows bit for bit"
+  ],
+  [
+   "Peak gate judges the ring's wall impact (frame-locked row from 6.5 s)",
+   "kept",
+   "PR #199",
+   "the unlocked ring rows skipped their first 8 s and the impact is at 6.8 s; earlier 'ring passes' was only true after it"
+  ],
+  [
+   "Wheel chain in the per-car kernel (8-car scenes)",
+   "running",
+   "Opus agent",
+   "the other session bounded the drive chain at 0.78 ms a frame on the 8-car lab; bounding per row before building"
+  ],
   [
    "Hoisted car-against-car list keeps a torn car's long triangles (up to 64 m)",
    "kept",
@@ -461,20 +514,20 @@
  ],
  "summary": {
   "title": "Physics step in Chrome against the 8 ms target",
-  "verdict": "The ring now passes 8 ms in two of three Chrome runs with both test cars: the ETK K-series (7.1, 7.7, 9.6 ms worst step) and the generated sedan (7.2, 8.2, 6.9 ms). The steps that still fail are one moment: the car wedged among the bricks. The lab and derby scenes are 2 to 7 times over and cannot reach 8 ms without changing results.",
+  "verdict": "The ring with the generated sedan passes 8 ms in all three Chrome runs, now measured through the wall impact (worst step 7.63–7.68 ms), with PRs #199 and #198 together; either alone is 0.03–0.4 ms over. The 8-car lab and derby are still about twice over (worst step 18.4 and 17.8 ms, medians 13.0 and 15.0).",
   "measured": "Worst GPU time of one 1/60 s physics step, WebGPU in Chrome on an M3 Max, self-collision on, surface contact off (the pages' default). Ring rows with one car: PR #176 at 77b881527 on 2 December, three runs each, range shown; their main numbers are from 1 December, so compare loosely. Lab and derby rows: 2 December, two runs each where a range is shown. The authored sedan is no longer a test car (it is not stable); the ETK K-series and the generated sedan are.",
   "tiles": [
    [
-    "0 of 8",
-    "scenes under 8 ms in every run; the ring passes 2 of 3"
+    "1 of 8",
+    "scenes under 8 ms in every run: ring + generated sedan, with PRs #199 and #198"
    ],
    [
     "7.1–9.6 ms",
     "ring + ETK K-series, worst step, 3 runs (was 8.8–9.8)"
    ],
    [
-    "6.9–8.2 ms",
-    "ring + generated sedan, worst step, 3 runs"
+    "7.6–7.7 ms",
+    "ring + generated sedan, worst step through the wall impact, 3 runs (was 8.5–9.2)"
    ],
    [
     "23 landed · 1 building",
@@ -501,10 +554,10 @@
      10.8
     ],
     "now": [
-     6.9,
-     8.2
+     7.63,
+     7.68
     ],
-    "note": "3 runs"
+    "note": "3 runs, frame-locked through the impact, PRs #199 + #198"
    },
    {
     "name": "Ring 110k, every brick awake",
@@ -515,8 +568,8 @@
    {
     "name": "Lab mountain, 8 cars",
     "main": 21.2,
-    "now": 23.4,
-    "note": "1 run"
+    "now": 18.39,
+    "note": "1 run, 2 December evening"
    },
    {
     "name": "Lab mountain, 20 cars",
@@ -539,11 +592,8 @@
    {
     "name": "Derby, 8 cars",
     "main": 21.8,
-    "now": [
-     18.0,
-     18.6
-    ],
-    "note": "2 runs"
+    "now": 17.79,
+    "note": "1 run, 2 December evening"
    },
    {
     "name": "Derby, 32 cars",
