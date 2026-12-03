@@ -1982,6 +1982,18 @@ reduced and scored under it. That, and what holds the sedan's door openings and 
 once the seats no longer do (the B-pillar reinforcement of §30.9 is the candidate), is
 the next piece.
 
+**All five cars under the air rule: 84 of 95, rejected.** The four converted cars were
+reduced again with `FE_HOLD_AIR=1` (one misses a band by 4 mm of node spacing) and scored
+with the sedan (both rules) over three runs. The sedan's roof is inside at all four pole
+speeds (0.005 / 0.039 / 0.075 / 0.18 m), but the rule moves the references more than the
+sedan: one converted car's roof then changes 0.23 to 0.25 m in a wall at 40 to 80 km/h
+(0.001 to 0.003 before), the range's floor rises to 0.02 to 0.10, and the sedan's 0.001
+to 0.002 is outside in all six wall and offset crashes. A roof that moves a quarter of a
+metre in a 40 km/h wall is not a car's; the holds through the cabin's air stand in for
+structure the reduction otherwise lacks. The rule stays a measuring switch. Energy
+created, over three runs on all three cards: none by the sedan in the wall and the pole,
+0.03 to 0.05 % of the crash's energy at the offset block (the converted cars up to 0.15 %).
+
 **The drawn mesh by strength** (`node_beam_breakdown.py --mode drawn --glb F --rskin F`):
 each drawn vertex takes the mean strength (kN/m, `surface`'s measure) of the skin nodes
 it rides on, weighted by its own binding's weights; nothing fitted. It prints a check of
