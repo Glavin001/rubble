@@ -2521,6 +2521,15 @@ car is worse with it on every measure it was meant for; not adopted. What it sho
 back-end sedan's scores at this margin turn on the reduction's node placement, which any
 added steel moves.
 
+**The owner's reading of the two hoods side by side (2026-12-03; `out/video/ring/sheet_compare_*.jpg`,
+local).** The corner-held hood's rear edge flicks up in front of the windscreen as a flat
+lip (at 40, 56 and 80 km/h into the wall) and looks worse; the previous hood folds across
+its middle, folds onto itself and stays held at the rear, which reads as the more real
+crumple. The station numbers had called the corner hold the closer one (its rear corners
+rise as the references' do); the picture says the rise is a rigid lip, not a dome. Both
+cars are kept; neither is the shipped car. The rise numbers alone do not judge a hood:
+look at the filmed frames beside the previous car's before adopting.
+
 Still outside or open: the hood's surface (-17 %, 2 points past), its middle's rise (15 mm
 past, inside as a share of its length), its dome across the car (79 mm against 124 to 146);
 the roof gauge at offset 80, which says the cabin floor between the seats gives less than
