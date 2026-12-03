@@ -170,3 +170,25 @@ state.
 - The probe's `BR_BOUND_P2=128` toggles the switch and compares state words after a frame.
 - UI: vehicle-lab.html "coupling list skin levels"; brick-ring-drive.html "contact list
   skin levels" (`setExplicitKnob('couplingListLevels', on)`).
+
+## The approach (t 0.5–6.5 s): the first two seconds are over 8 ms
+
+Neither ring row judged the drive up to the wall: the unlocked rows count their first 8 s as first
+load, and `ring-gen-lock` starts at 6.5 s. The frame-locked row `ring-gen-approach-lock` (t 0.5–6.5 s)
+does. Chrome, M3 Max, 2 runs, this branch merged with the rest query in lanes (PR #198), no other GPU
+user seen. GPU ms per step, median of each simulated half second (run 1 / run 2):
+
+| Sim s | Step | Rigid `step` | Car frame | Steps over 8 ms (of 30) |
+|---|---|---|---|---|
+| 0.5–1.0 | 12.55 / 12.17 | 9.85 / 9.50 | 2.55 / 2.51 | 30 / 30 |
+| 1.0–1.5 | 10.38 / 10.12 | 7.75 / 7.43 | 2.51 / 2.53 | 30 / 30 |
+| 1.5–2.0 | 8.68 / 8.27 | 6.02 / 5.56 | 2.55 / 2.52 | 30 / 21 |
+| 2.0–2.5 | 8.10 / 7.70 | 5.39 / 5.05 | 2.53 / 2.49 | 20 / 2 |
+| 2.5–3.0 | 7.33 / 6.86 | 4.64 / 4.14 | 2.51 / 2.48 | 0 / 0 |
+| 3.0–3.5 | 6.38 / 6.19 | 3.70 / 3.49 | 2.54 / 2.49 | 0 / 0 |
+| 4.0–4.5 | 4.31 / 4.41 | 1.55 / 1.71 | 2.52 / 2.49 | 0 / 0 |
+| 6.0–6.5 | 3.15 / 3.96 | 0.53 / 1.39 | 2.53 / 2.48 | 0 / 0 |
+
+Worst step 13.80 / 12.63 ms, 110 / 83 steps over 8 ms, all before t 2.5 s. The car's frame is flat at
+2.5 ms; the whole excess is the rigid step while the 110,000 bricks, which start awake, fall asleep.
+The first half second is not recorded here.

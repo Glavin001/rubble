@@ -99,6 +99,7 @@ ALL=(
   "lab32-late|vehicle-lab.html|$LAB&car=gen&cars=32&timing=step|generated sedan|frame-locked, t = 15 to 20 s|15,20"
   "lab8-late|vehicle-lab.html|$LAB&car=gen&cars=8&timing=step|generated sedan|frame-locked, t = 12 to 21 s (real time: +3 ms from t 16.5, +5.5 ms from 19.5)|12,21"
   "ring-gen-lock|brick-ring-drive.html|car=gen&auto=1&timing=step|generated sedan|frame-locked ring, sleep ON, t = 6.5 to 12 s (impact at 6.8 s, then the car among the bricks)|6.5,12"
+  "ring-gen-approach-lock|brick-ring-drive.html|car=gen&auto=1&timing=step|generated sedan|frame-locked ring, sleep ON, t = 0.5 to 6.5 s (the drive up to the wall, which the unlocked rows count as first load)|0.5,6.5"
 )
 PICK=("$@")
 selected() {
