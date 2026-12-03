@@ -298,10 +298,14 @@ impl Impact {
         // ablation build's own baseline is mask 2^29 (changes nothing). BR_BOUND_A2=m1,...:
         // instead, base, the second mask
         // (`set_ablation2`, the beam order's pad word) at each value, base again: for a
-        // measurement kernel build that reads those bits (time only).
+        // measurement kernel build that reads those bits (time only). BR_BOUND_P2=m1,...: the
+        // same with the callers' second perf word's bits m toggled (drive code 5; lossless
+        // switches: each such frame's state is compared with base's, bit for bit).
+        let p2: Vec<u32> = std::env::var("BR_BOUND_P2").unwrap_or_default().split(',').filter_map(|s| s.trim().parse().ok()).collect();
+        let flags2 = x.perf_flags2();
         let a2: Vec<u32> = std::env::var("BR_BOUND_A2").unwrap_or_default().split(',').filter_map(|s| s.trim().parse().ok()).collect();
-        let a2_names: Vec<String> = a2.iter().map(|m| format!("a2={m}")).collect();
-        let vars: Vec<(&str, bool, u32, u32, u8)> = if a2.is_empty() {
+        let a2_names: Vec<String> = a2.iter().map(|m| format!("a2={m}")).chain(p2.iter().map(|m| format!("p2={m}"))).collect();
+        let vars: Vec<(&str, bool, u32, u32, u8)> = if a2.is_empty() && p2.is_empty() {
             vec![
                 ("base", false, 0, 0, 0),
                 ("cpl_off", true, 0, 0, 0),
@@ -312,7 +316,7 @@ impl Impact {
             ]
         } else {
             let mut v = vec![("base", false, 0, 0, 0)];
-            v.extend(a2.iter().zip(&a2_names).map(|(&m, n)| (n.as_str(), false, 0, m, 0)));
+            v.extend(a2.iter().chain(&p2).zip(&a2_names).enumerate().map(|(j, (&m, n))| (n.as_str(), false, 0, m, if j < a2.len() { 0 } else { 5 })));
             v.push(("cpl_off", true, 0, 0, 0));
             v.push(("cpl_list_off", false, 0, 0, 4));
             v.push(("base2", false, 0, 0, 0));
@@ -332,6 +336,7 @@ impl Impact {
         let mut passes = vec![String::new(); names.len()];
         let mut best = vec![f64::MAX; names.len()];
         let mut built = vec![[0u64; 4]; names.len()];
+        let mut base_words = Vec::new();
         for round in 0..2 {
             for i in 0..names.len() {
                 let (_, cpl_off, abl, abl2, drive) = vars[i];
@@ -349,22 +354,42 @@ impl Impact {
                         4 => x.set_coupling_candidate_list(false),
                         _ => {}
                     }
+                    x.set_perf_flags2(if drive == 5 { flags2 ^ abl2 } else { flags2 });
                 };
                 apply(x);
                 x.set_ablation(abl);
-                x.set_ablation2(abl2);
+                x.set_ablation2(if drive == 5 { 0 } else { abl2 });
                 x.take_pair_reuse_stats();
                 x.take_piece_stats();
                 let la = x.layout().coupling.as_ref().map(|c| c.list_acc as usize);
-                let before = if round == 0 && i == 0 && std::env::var("BR_BOUND_REBUILDS").is_ok() { la.map(|_| x.read_acc_words()) } else { None };
+                let before = if round == 0 && std::env::var("BR_BOUND_REBUILDS").is_ok() { la.map(|_| x.read_acc_words()) } else { None };
                 x.frame(steps);
                 x.wait();
+                if round == 0 && !p2.is_empty() {
+                    // (The perf word set back first: it is one of the words compared.)
+                    x.set_perf_flags2(flags2);
+                    let words = x.state_words();
+                    x.set_perf_flags2(if drive == 5 { flags2 ^ abl2 } else { flags2 });
+                    if i == 0 {
+                        base_words = words;
+                    } else if drive == 5 {
+                        let diff: usize = base_words.iter().zip(&words).map(|((_, a), (_, b))| a.iter().zip(b).filter(|(p, q)| p != q).count()).sum();
+                        println!("BITS {k} {}: {diff} state words differ from base after a frame", names[i]);
+                    }
+                }
                 if let (Some(a), Some(la)) = (before, la) {
-                    // (A measurement kernel build's words: list_acc + 2 the nodes that rebuilt
-                    // their candidate list past the frame's first step, + 3 node-steps counted.)
+                    // (A measurement kernel build's words after list_acc: 2 the nodes that rebuilt
+                    // their candidate list past the frame's first step, 3 node-steps counted,
+                    // 4 builds over the cap, 5 shapes listed at builds, 6 the skin's speed
+                    // bound, 7 listed shapes tested by kept lists, 8 most listed, 9 builds.)
                     let b = x.read_acc_words();
                     let d = |j: usize| b[la + j].wrapping_sub(a[la + j]);
-                    println!("RB {k} (car frame from the state): coupling list rebuilds {} of {} node-steps past the first", d(2), d(3));
+                    let builds = d(9).max(1);
+                    println!(
+                        "RB {k} {}: coupling list rebuilds {} of {} node-steps past the first; builds {} (over the cap {}), shapes a build mean {:.2} max {}; kept-list tests {} ({:.2} a node-step); builds at a level {},",
+                        names[i], d(2), d(3), d(9), d(4), d(5) as f64 / builds as f64, b[la + 8], d(7),
+                        d(7) as f64 / d(3).max(1) as f64, d(6)
+                    );
                 }
                 if round == 0 {
                     let b = x.take_pair_reuse_stats();
@@ -409,6 +434,7 @@ impl Impact {
                 }
                 x.set_ablation2(0);
                 x.set_ablation(0);
+                x.set_perf_flags2(flags2);
             }
         }
         x.restore(&snap);

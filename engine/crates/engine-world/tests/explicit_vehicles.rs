@@ -649,40 +649,50 @@ fn the_coupling_plan_in_parallel_is_the_serial_walk() {
 /// One A/B of the coupling's candidate list from the explicit solver's current state:
 /// `frames` frames of `steps` steps with the list off (every node against every shape,
 /// the old path), then on (with the folded step, `cplStepFolded`), then on with each test
-/// skin (header bits 256, 512) and on with the step unfolded (bit 1024); every
-/// state word, every proxy record (bodies as integrated in the frames) and every sum the
-/// same. Returns the list's use in the plain on run (per vehicle: nodes listing a shape,
-/// nodes keeping no list).
+/// skin (header bits 256, 512), on with the step unfolded (bit 1024), and on with the
+/// skin's levels (`PERF2_CPL_LIST_SHRINK`: a smaller skin for the nodes past the list's
+/// cap) on, then off; every state word, every proxy record (bodies as integrated in the
+/// frames) and every sum the same. Returns the list's use in the plain on run (per
+/// vehicle: nodes listing a shape, nodes keeping no list).
 fn candidate_list_ab(x: &mut engine_webgpu::ExplicitBeamsGpu, frames: u32, steps: u32, what: &str) -> Vec<(u32, u32)> {
+    use engine_exec::explicit_plan::PERF2_CPL_LIST_SHRINK;
     use engine_webgpu::{COUPLING_FOLD_OFF, COUPLING_LIST_SKIN_CEILING, COUPLING_LIST_SKIN_NODES_ONLY};
     let snap = x.snapshot();
-    let mut run = |on: bool, bits: u32| {
+    let flags2 = x.perf_flags2();
+    let mut run = |on: bool, bits: u32, levels: bool| {
         x.restore(&snap);
         x.set_coupling_candidate_list(on);
         x.debug_coupling_bits(bits);
+        x.set_perf_flags2(if levels { flags2 | PERF2_CPL_LIST_SHRINK } else { flags2 & !PERF2_CPL_LIST_SHRINK });
         for _ in 0..frames {
             x.frame(steps);
         }
         x.wait();
         let stats = x.coupling_list_stats();
-        // (The header's bits themselves are the one word the runs set apart.)
+        // (The header's bits and the perf word are the words the runs set apart.)
         x.set_coupling_candidate_list(true);
         x.debug_coupling_bits(0);
+        x.set_perf_flags2(flags2);
         let mut words = x.state_words();
         words.extend(x.coupling_words());
         (words, stats)
     };
-    let (off, _) = run(false, 0);
-    let (on, stats) = run(true, 0);
-    let (nodes_only, _) = run(true, COUPLING_LIST_SKIN_NODES_ONLY);
-    let (ceiling, _) = run(true, COUPLING_LIST_SKIN_CEILING);
-    let (unfolded, _) = run(true, COUPLING_FOLD_OFF);
+    let (off, _) = run(false, 0, false);
+    let (on, stats) = run(true, 0, false);
+    let (nodes_only, _) = run(true, COUPLING_LIST_SKIN_NODES_ONLY, false);
+    let (ceiling, _) = run(true, COUPLING_LIST_SKIN_CEILING, false);
+    let (unfolded, _) = run(true, COUPLING_FOLD_OFF, false);
+    let (levels, level_stats) = run(true, 0, true);
+    let (levels_ceiling, _) = run(true, COUPLING_LIST_SKIN_CEILING, true);
     x.restore(&snap);
+    println!("{what}: nodes listing a shape, keeping no list: {stats:?} without the levels, {level_stats:?} with");
     for (label, other) in [
         ("on", &on),
         ("skin without the shapes' speed", &nodes_only),
         ("skin at its ceiling", &ceiling),
         ("on, the step unfolded (4 barriers)", &unfolded),
+        ("on with the skin's levels", &levels),
+        ("at its ceiling with the skin's levels", &levels_ceiling),
     ] {
         for ((name, a), (_, b)) in off.iter().zip(other) {
             let diff = a.iter().zip(b).filter(|(p, q)| p != q).count();
