@@ -27,6 +27,7 @@ pub mod layout;
 pub mod mech;
 pub mod part;
 pub mod rear;
+pub mod rear_body;
 pub mod shape;
 pub mod tower;
 pub mod vehicles;
