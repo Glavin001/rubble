@@ -291,6 +291,11 @@ def main():
             if lump_of.get(p["name"]):
                 heads.setdefault(lump_of[p["name"]], []).append(p)
         head = max(heads.values(), key=lambda v: sum(map(whole, v)), default=ps)
+        # (the whole measured lump, its parts the twin fits elsewhere too: an engine mount's
+        # tube fitted as body left the box 40 mm shorter along the car than the measured one)
+        if heads:
+            lump = lump_of[head[0]["name"]]
+            head = [p for p in m["parts"] if lump_of.get(p["name"]) == lump and p.get("node_count")]
         shape = dict(box(ps), **{k: v for k, v in framed(ref, head).items() if k in ("cg", "half")}) if LUMP_FRAME else box(ps)
         name = own.removeprefix("lump_") if own and ps is not split_head.get(g) else g[len("other_"):]
         pts = []

@@ -850,3 +850,18 @@ part, `roofcmp.py` the roof's beams):
   moves the doors and the pitch together: the next step is why the engine's box, shorter
   along the car by the reduction's frame (0.47 m against 0.55), pitches the car (its stop
   against the firewall, the measured car's 0.51 m).
+- The engine's box from the whole measured lump: `LUMP_FRAME` now frames a block from every
+  part of its heaviest measured lump, those the twin fits elsewhere included (an engine mount's
+  tube fitted as body had left the box 40 mm short along the car); the twin's engine box is
+  then the measured car's exactly (across -0.479..0.357, up 0.196..0.775, along -0.06..0.45).
+  With `CARRIED` (`twin_fc`), four meshes, six crashes: 32-34 of 51 rows against the measured
+  car (33-34), 65-69 of 105 (64-65), 35-43 of 54 inside the four cars' range (37-41). The
+  pitch comes to the measured car in every crash: 64 offset 4.2-4.7° (7.2-7.6; measured 3.1),
+  80 offset 6.3-8.3 (12.1-12.3; 4.0), 80 wall 5.4-6.3 (7.2-7.5; 4.3), 80 pole 9.5-10.7
+  (16.0-16.6; 6.9). The 56 wall's doors 34 / 34 mm (measured 38 / 43). Worse: the pole's
+  driver's door at 32 km/h (22 against 55), and two meshes of the 64 offset create 97 J
+  (0.04 %; the measured car's own reduction creates 0.23 % in its pole). Pictures alike to
+  `twin_jc`. Adopted: working twin `out/kit/fit/twin_fc_params.json` (lumps
+  `*_lumps_fc.json`, `LUMP_FRAME=1 CARRIED=1`). Open: the 56 wall roof (90-120 mm against
+  1-3), the right door in the offsets and the 80 pole, the pole's roof at 80, the offset's
+  cover corner hanging as a hook, the energy gain, and the second twin (not started).
