@@ -2111,6 +2111,40 @@ the door opening at pole 32 back inside (0.073 m). The roof at the pole is the s
 every variant without ties to the tunnel (0.33 to 0.37 at 80 km/h): what is left there is
 the roof's own rise as the cabin narrows (0.18 m at 160 ms), not the floor.
 
+**Scored: floor members, saddle, cross members' ends and pillars: 91 of 95** (roof outside
+at pole 32, 56 and 80; door opening at pole 20). A card's three-run medians equalled the
+single runs to three digits, so one run a variant is enough to rank.
+
+**The roof's strength across the car** (beams of the body above 0.85 of its height crossing
+x = 0.3 m, their yield across): the sedan 32 to 42 kN, the converted cars 49 to 137, and the
+roof's rise at the 80 km/h pole follows it car by car (49 kN: 0.27 m; 97 to 137 kN: 0.06 to
+0.09 m). A design's headers and bow are patches of the roof's sheet 0.67 to 0.86 m wide
+under a roof of 1.3. `GEN_FE_ROOF=1` writes each as a closed cell (8 by 4 cm, its own gauge
+and grade) from rail to rail under the crown. Measured (roof at pole 20 / 32 / 56 / 80,
+offset 64 / 80; door opening's peak at pole 32, the range's top 0.080):
+
+| car | ties roof to floor | pole | offset | door |
+|---|---|---|---|---|
+| roof cells + floor + saddle + pillars | 2, 2 kN | 0.06 / 0.10 / 0.25 / 0.32 | 0.10 / 0.14 | 0.108 |
+| roof cells + floor + saddle | 15, 48 kN | 0.001 / 0.005 / 0.033 / 0.043 | 0.017 / 0.019 | 0.096 |
+| the same, braces at their weaker end | 15, 30 kN | 0.005 / 0.015 / 0.031 / 0.038 | 0.028 / 0.032 | 0.082 |
+| roof cells alone | 20, 79 kN | 0.004 / 0.014 / 0.017 / 0.016 | 0.007 / 0.008 | 0.088 |
+| roof cells, braces at their weaker end | 20, 45 kN | 0.002 / 0.008 / 0.032 / 0.024 | 0.009 / 0.015 | 0.087 |
+
+**Where the roof measure stands.** It has two states and a cliff between them: with 30 to
+110 kN of ties from the roof to the floor it reads 0.02 to 0.04 m at the 56 and 80 km/h
+pole (the range begins at 0.047 and 0.051 with its tolerance), with 2 kN it reads 0.25 to
+0.36 (the range ends at 0.25 and 0.28). Tie strength between 30 and 110 kN moves it by 0.01.
+Nine generator rules and three reducer switches were measured (§30.9 to here); none lands
+inside at all of pole 56, pole 80 and offset 80, and each floor rule opens the door at pole
+32 past the range (the stiffer side moves in less, 0.17 m against 0.26, so the opening's
+shortening, the B-pillar drawn 0.08 to 0.10 m toward the pole in every car and in the
+converted ones, is no longer offset). The sedan's gauge also sits where the references' do
+not: its roof node is on the windscreen header 0.13 m behind the glass (the design's
+B-pillar station is at the roof's front edge), theirs mid-roof. The adopted car stays the
+frame-seat and heel-kick car, 92 of 95; `GEN_FE_FLOOR`, `GEN_FE_ROOF` and `GEN_FE_PILLARS`
+stay off.
+
 **The drawn mesh by strength** (`node_beam_breakdown.py --mode drawn --glb F --rskin F`):
 each drawn vertex takes the mean strength (kN/m, `surface`'s measure) of the skin nodes
 it rides on, weighted by its own binding's weights; nothing fitted. It prints a check of

@@ -453,6 +453,50 @@ fn tunnel_saddles(parts: &[Part]) -> Vec<Part> {
     out
 }
 
+/// A roof cross member's section (along the car, deep; m): a header or a bow as a closed cell.
+const ROOF_CROSS: (f64, f64) = (0.08, 0.04);
+
+/// The roof's cross members as closed cells from rail to rail (§30.11, `GEN_FE_ROOF=1`,
+/// measured). A design's headers and bow are patches of the roof's own sheet, 0.67 to 0.86 m
+/// wide where the roof is 1.3: the reduced roof carried 32 to 42 kN across the car where the
+/// converted cars' carry 49 to 137, and the roof's rise in the side pole follows that
+/// strength car by car (the weakest reference roof rises most). At each such part's own
+/// station a box under the roof's skin from one side's rail to the other's, following the
+/// roof's crown, at the part's gauge and grade.
+fn roof_cross_members(parts: &[Part]) -> Vec<Part> {
+    if !std::env::var("GEN_FE_ROOF").is_ok_and(|v| v == "1") {
+        return Vec::new();
+    }
+    let ext = |p: &Part| p.v.iter().fold((DVec3::splat(f64::MAX), DVec3::splat(f64::MIN)), |(lo, hi), x| (lo.min(*x), hi.max(*x)));
+    let Some(roof) = parts.iter().find(|p| p.name == "roof_panel") else { return Vec::new() };
+    let (wide, deep) = ROOF_CROSS;
+    let mut out = Vec::new();
+    for name in ["windscreen_header", "roof_bow", "rear_header"] {
+        let Some(m) = parts.iter().find(|p| p.name == name) else { continue };
+        let ((lo, hi), Some(gauge)) = (ext(m), m.thickness) else { continue };
+        let z = 0.5 * (lo.z + hi.z);
+        // the roof's skin at this station: its highest point in each of nine strips across
+        let near: Vec<DVec3> = roof.v.iter().filter(|v| (v.z - z).abs() < 0.5 * wide).copied().collect();
+        let Some(half) = near.iter().map(|v| v.x.abs()).reduce(f64::max) else { continue };
+        let pts: Vec<DVec3> = (0..9)
+            .filter_map(|k| {
+                let x = half * (k as f64 / 4.0 - 1.0);
+                let y = near.iter().filter(|v| (v.x - x).abs() < half / 8.0 + 0.02).map(|v| v.y).reduce(f64::max)?;
+                Some(DVec3::new(x, y - 0.5 * deep - 0.004, z))
+            })
+            .collect();
+        let (mut v, mut t) = (Vec::new(), Vec::new());
+        for w in pts.windows(2) {
+            let (sv, st) = box_tube(w[0], w[1], DVec3::Z, wide, deep);
+            let o = v.len() as u32;
+            v.extend(sv);
+            t.extend(st.into_iter().map(|t| t.map(|i| i + o)));
+        }
+        out.push(Part { name: format!("{name}_cell"), kind: "shell", material: m.material.clone(), thickness: Some(gauge), mass: area(&v, &t) * gauge * RHO_STEEL, added: 0.0, v, t });
+    }
+    out
+}
+
 /// The front rails' roots (§30.5): where a design's rail ends at the toe board and its floor
 /// longitudinal begins behind it, the rail's load crosses the dash plane through the toe
 /// board's sheet alone (the sedan: 59 kN at that station, the converted cars 1,400 to
@@ -641,6 +685,8 @@ pub fn write(name: &str, params: &str, dir: &std::path::Path) -> Result<Vec<Stri
     let heel = heel_kick(&parts);
     parts.extend(heel);
     floor_members_on(&mut parts);
+    let cells = roof_cross_members(&parts);
+    parts.extend(cells);
     let saddles = tunnel_saddles(&parts);
     parts.extend(saddles);
     if !std::env::var("GEN_FE_PANE_FRAME").is_ok_and(|v| v == "0") {
