@@ -2,6 +2,10 @@
 //! (`docs/vehicle-part-table.md`, "Front structure" and "Sections"); the comments give the
 //! range.
 
+pub mod cross;
+pub mod root;
+pub mod upper;
+
 use super::shape::{self, Tri};
 use super::{Ctx, HardPoint, Join, Material, PartDef, PartOut, Sheet};
 use crate::structure::Grade;
@@ -19,6 +23,7 @@ const PITCH: f64 = 0.04;
 /// The rail keeps the design's line and its top face (the apron stands on it); the section
 /// grows downward. It is two sheets, as the design's: the tip, and the root behind the
 /// tower's front edge at the design's own heavier gauge with its extension and torque box.
+#[derive(Clone, Copy)]
 pub struct FrontRail {
     /// the section across the car and deep (m)
     pub wide: f64,
@@ -28,15 +33,53 @@ pub struct FrontRail {
     /// to 530 MPa)
     pub gauge: f64,
     pub grade: Grade,
+    /// The rail runs to the bumper beam and its tip is its own crush zone: it takes the
+    /// place of the design's crash box (the references' crash boxes are 0.1 to 4.0 kg, in 3
+    /// cars of 4: the least is the end plates of a rail that has none).
+    pub to_bumper: bool,
+    /// Where the rail ends and its root begins, as a share of the wheelbase behind the front
+    /// axle: the rail is one level section to there and its root is a part of its own
+    /// ([`root::RailRoot`]). The references' rails end 0.06 to 0.24 behind the axle and
+    /// their roots begin between 0.03 ahead of it and 0.05 behind (the root's sheet laps the
+    /// rail's end; one sheet each here, parted inside that lap). `None`: the design's split
+    /// at the tower's front edge, the root rebuilt here.
+    pub root_from: Option<f64>,
 }
 
 impl Default for FrontRail {
     fn default() -> Self {
-        FrontRail { wide: 0.07, deep: 0.16, gauge: 1.8e-3, grade: Grade::Dp600 }
+        FrontRail { wide: 0.07, deep: 0.16, gauge: 1.8e-3, grade: Grade::Dp600, to_bumper: false, root_from: None }
     }
 }
 
 impl FrontRail {
+    /// The level rail's centre line from its tip to its root ([`FrontRail::root_from`]),
+    /// front to rear: under the design's rail's top face, on its lane.
+    pub fn level_line(&self, ctx: &Ctx) -> Option<Vec<DVec3>> {
+        let (lo, hi) = ctx.sheet("front_rail_l")?.bbox();
+        let tip = if self.to_bumper { ctx.sheet("crash_box_l").map_or(hi.z, |c| c.bbox().1.z) } else { hi.z };
+        let end = ctx.layout.station(self.root_from?);
+        let n = ((tip - end) / 0.1).ceil().max(1.0) as usize;
+        Some((0..=n).map(|k| DVec3::new(0.5 * (lo.x + hi.x), hi.y - 0.5 * self.deep, tip + (end - tip) * k as f64 / n as f64)).collect())
+    }
+    /// The four corners of the section at `p`.
+    pub fn ring(&self, p: DVec3) -> Vec<DVec3> {
+        [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)].map(|(a, b)| p + DVec3::X * a * self.wide + DVec3::Y * b * self.deep).to_vec()
+    }
+    /// The rail as one level section, its root a part of its own.
+    fn level(&self, ctx: &Ctx) -> Result<PartOut, String> {
+        let line = self.level_line(ctx).ok_or("the design has no `front_rail_l` to follow")?;
+        let mut out = PartOut { sheets: vec![Sheet::steel("front_rail_l", self.grade, self.gauge, self.section(&line))], replaces: vec!["front_rail_l".into()], ..PartOut::default() };
+        if ctx.sheet("crash_box_l").is_some() {
+            if self.to_bumper {
+                out.replaces.push("crash_box_l".into());
+            } else {
+                out.joins.push(Join::seam("front_rail_l", "crash_box_l", &self.ring(line[0]), PITCH));
+            }
+        }
+        out.hard_points.push(HardPoint { name: "front_rail_tip_l".into(), sheet: "front_rail_l".into(), pos: line[0] });
+        Ok(out.both_sides())
+    }
     /// The section's centre line under a sheet's top face.
     fn line(&self, v: &[DVec3]) -> Vec<DVec3> {
         shape::spine(v, 0.1).iter().map(|(lo, hi)| DVec3::new(0.5 * (lo.x + hi.x), hi.y - 0.5 * self.deep, lo.z)).collect()
@@ -51,6 +94,9 @@ impl PartDef for FrontRail {
         "front_rail"
     }
     fn build(&self, ctx: &Ctx) -> Result<PartOut, String> {
+        if self.root_from.is_some() {
+            return self.level(ctx);
+        }
         let old = ctx.sheet("front_rail_l").ok_or("the design has no `front_rail_l` to follow")?;
         let tip = self.line(&old.v);
         if tip.len() < 2 {
@@ -167,11 +213,17 @@ pub struct Cowl {
     pub grade: Grade,
     /// the front wall's lap onto the tower (m)
     pub lap: f64,
+    /// The firewall's upper part is the box's front wall ([`cross::Firewall`]): the box is
+    /// written as the channel behind it (top, rear wall, floor).
+    pub open_front: bool,
+    /// The upper rails the tray runs out to, where they are not on the design's line
+    /// ([`upper::Shotgun`]): the references' cowls reach 0.78 to 0.84 of the half width.
+    pub upper: Option<upper::Shotgun>,
 }
 
 impl Default for Cowl {
     fn default() -> Self {
-        Cowl { gauge: 0.9e-3, grade: Grade::Bh, lap: 0.02 }
+        Cowl { gauge: 0.9e-3, grade: Grade::Bh, lap: 0.02, open_front: false, upper: None }
     }
 }
 
@@ -192,17 +244,26 @@ impl PartDef for Cowl {
         }
         // between the upper rails' inner faces where they pass the towers' rear (the box's
         // own width where the design has no upper rail)
-        let xi = ctx.sheet("upper_rail_l").map_or(hi.x, |r| shape::spine(&r.v, 0.1).iter().filter(|(a, _)| a.z >= hi.z && a.z <= z1).map(|(a, _)| a.x).fold(hi.x, f64::min));
+        let design = ctx.sheet("upper_rail_l").map_or(hi.x,|r| shape::spine(&r.v, 0.1).iter().filter(|(a, _)| a.z >= hi.z && a.z <= z1).map(|(a, _)| a.x).fold(hi.x, f64::min));
+        let xi = self.upper.and_then(|u| u.inner(ctx)).unwrap_or(design);
         let p = |x: f64, y: f64, z: f64| DVec3::new(x, y, z);
         let cell = 0.08;
         let floor = shape::quad(p(-xi, lo.y, hi.z), p(xi, lo.y, hi.z), p(xi, lo.y, z1), p(-xi, lo.y, z1), cell);
         let wall = shape::quad(p(-xi, lo.y, z1), p(xi, lo.y, z1), p(xi, hi.y, z1), p(-xi, hi.y, z1), cell);
-        let mesh = shape::join(shape::join((old.v.clone(), old.t.clone()), floor), wall);
+        let box_ = if self.open_front {
+            let (x, face) = (hi.x, |a, b, c, d| shape::quad(a, b, c, d, cell));
+            let top = face(p(-x, hi.y, lo.z), p(x, hi.y, lo.z), p(x, hi.y, hi.z), p(-x, hi.y, hi.z));
+            let rear = face(p(-x, lo.y, lo.z), p(x, lo.y, lo.z), p(x, hi.y, lo.z), p(-x, hi.y, lo.z));
+            shape::join(shape::join(top, rear), face(p(-x, lo.y, lo.z), p(x, lo.y, lo.z), p(x, lo.y, hi.z), p(-x, lo.y, hi.z)))
+        } else {
+            (old.v.clone(), old.t.clone())
+        };
+        let mesh = shape::join(shape::join(box_, floor), wall);
         let mut out = PartOut { sheets: vec![Sheet::steel(name, self.grade, self.gauge, mesh)], replaces: vec![name.into()], ..PartOut::default() };
         // the front wall on each tower's rear, the tray's side edge along each upper rail
         for (s, sx) in [("l", 1.0), ("r", -1.0)] {
             let y = 0.5 * (lo.y + thi.y.min(hi.y));
-            out.joins.push(Join::seam(name, format!("strut_tower_{s}"), &[p(sx * tlo.x, y, z1), p(sx * thi.x.min(xi), y, z1)], PITCH));
+            out.joins.push(Join::seam(name, format!("strut_tower_{s}"), &[p(sx * tlo.x, y, z1), p(sx * if self.upper.is_some() { xi } else { thi.x.min(xi) }, y, z1)], PITCH));
             if ctx.sheet("upper_rail_l").is_some() {
                 out.joins.push(Join::seam(name, format!("upper_rail_{s}"), &[p(sx * xi, lo.y, hi.z), p(sx * xi, lo.y, z1)], PITCH));
             }

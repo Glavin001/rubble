@@ -29,21 +29,26 @@ fn sedan_parts() -> Vec<Box<dyn PartDef>> {
 /// extent. A part the kit does not draw yet keeps the design's geometry at the reference's
 /// gauge and grade ([`Resheet`]); `twin_parts.py` lists what still differs, worst first.
 fn twin_parts() -> Vec<Box<dyn PartDef>> {
-    use super::front::{Cowl, FrontRail, UpperRail};
+    use super::front::{cross::Firewall, cross::RadiatorSupport, root::RailRoot, upper::Shotgun, Cowl, FrontRail};
     use super::rear::{LockPillar, RearCrossMember, RearRail, RearWheelHouse};
     use super::tower::{StrutTower, WheelHouseInner};
     use super::Resheet;
     use crate::structure::Grade::{Bh, Dp600, Hsla};
     let re = |slot, names, mm: f64, grade| -> Box<dyn PartDef> { Box::new(Resheet { slot, names, gauge: mm * 1e-3, grade }) };
+    // front: the rail runs to the bumper beam and is level to 0.10 of the wheelbase behind the
+    // axle, its root a part of its own; the upper rail is on the hinge pillars' line
+    let rail = FrontRail { wide: 0.075, deep: 0.17, gauge: 1.95e-3, to_bumper: true, root_from: Some(0.10), ..FrontRail::default() };
+    let upper = Shotgun { gauge: 1.15e-3, grade: Bh, ..Shotgun::default() };
     vec![
         // front
-        re("firewall", &["firewall"], 1.15, Bh),
-        re("radiator_support", &["rad_support_*"], 1.4, Hsla),
-        Box::new(FrontRail::default()),
-        Box::new(UpperRail { gauge: 1.15e-3, grade: Bh, ..UpperRail::default() }),
-        Box::new(Cowl::default()),
-        Box::new(WheelHouseInner::default()),
-        Box::new(StrutTower::default()),
+        Box::new(Firewall { gauge: 1.15e-3, grade: Bh }),
+        Box::new(RadiatorSupport { rail, low: 0.215, gauge: 1.4e-3, ..RadiatorSupport::default() }),
+        Box::new(rail),
+        Box::new(RailRoot { rail, to: 0.45, gauge: 1.72e-3, ..RailRoot::default() }),
+        Box::new(upper),
+        Box::new(Cowl { open_front: true, upper: Some(upper), ..Cowl::default() }),
+        Box::new(WheelHouseInner { rail_ends: rail.root_from, ..WheelHouseInner::default() }),
+        Box::new(StrutTower { gauge: 1.55e-3, upper: Some(upper), ..StrutTower::default() }),
         // cabin
         re("floor_pan", &["floor_pan"], 0.75, Bh),
         re("heel_kick", &["heel_kick"], 1.15, Dp600),

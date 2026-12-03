@@ -19,11 +19,16 @@ const PITCH: f64 = 0.04;
 pub struct WheelHouseInner {
     pub gauge: f64,
     pub grade: Grade,
+    /// Where the level front rail under it ends ([`super::front::FrontRail::root_from`], a
+    /// share of the wheelbase behind the front axle): it is welded to the rail to there, and
+    /// behind that it stands over the kick-down, clear of the rail's root. `None`: the
+    /// design's rail and root, each along its own length.
+    pub rail_ends: Option<f64>,
 }
 
 impl Default for WheelHouseInner {
     fn default() -> Self {
-        WheelHouseInner { gauge: 1.1e-3, grade: Grade::Hsla }
+        WheelHouseInner { gauge: 1.1e-3, grade: Grade::Hsla, rail_ends: None }
     }
 }
 
@@ -40,7 +45,13 @@ impl PartDef for WheelHouseInner {
         let p = |y: f64, z: f64| DVec3::new(x, y, z);
         let mesh = shape::quad(p(lo.y, z0), p(lo.y, hi.z), p(hi.y, hi.z), p(hi.y, z0), 0.08);
         let mut out = PartOut { sheets: vec![Sheet::steel(name, self.grade, self.gauge, mesh)], replaces: vec![name.into()], ..PartOut::default() };
-        for rail in ["front_rail_l", "rail_root_l"] {
+        if let Some(s) = self.rail_ends {
+            let a = ctx.layout.station(s).max(z0);
+            if hi.z > a {
+                out.joins.push(Join::seam(name, "front_rail_l", &[p(lo.y, a), p(lo.y, hi.z)], PITCH));
+            }
+        }
+        for rail in ["front_rail_l", "rail_root_l"].into_iter().filter(|_| self.rail_ends.is_none()) {
             if let Some((rlo, rhi)) = ctx.sheet(rail).map(Sheet::bbox) {
                 let (a, b) = (rlo.z.max(z0), rhi.z.min(hi.z));
                 if b > a {
@@ -73,12 +84,17 @@ pub struct StrutTower {
     pub deep: f64,
     pub gauge: f64,
     pub grade: Grade,
+    /// The upper rail its outer wall stands under, where that is not at the design's cap's
+    /// edge ([`super::front::upper::Shotgun`]): the housing spans from the wheel house's
+    /// inner panel out to the rail's inner flange (the references' housings reach from 0.48
+    /// to 0.53 of the half width out to 0.79 to 0.91).
+    pub upper: Option<super::front::upper::Shotgun>,
 }
 
 impl Default for StrutTower {
     fn default() -> Self {
         // (the references' yield by mass: bake-hardening steel's 240 MPa is the nearest grade)
-        StrutTower { ahead: 0.05, behind: 0.09, deep: 0.22, gauge: 1.6e-3, grade: Grade::Bh }
+        StrutTower { ahead: 0.05, behind: 0.09, deep: 0.22, gauge: 1.6e-3, grade: Grade::Bh, upper: None }
     }
 }
 
@@ -97,7 +113,10 @@ impl PartDef for StrutTower {
     }
     fn build(&self, ctx: &Ctx) -> Result<PartOut, String> {
         let name = "strut_tower_l";
-        let (lo, hi) = ctx.sheet(name).ok_or("the design has no `strut_tower_l` to follow")?.bbox();
+        let (lo, mut hi) = ctx.sheet(name).ok_or("the design has no `strut_tower_l` to follow")?.bbox();
+        if let Some(x) = self.upper.and_then(|u| u.inner(ctx)) {
+            hi.x = x.max(hi.x);
+        }
         let (z0, z1) = self.span(ctx).ok_or("no strut tower")?;
         let (wide, x, y) = (hi.x - lo.x, 0.5 * (lo.x + hi.x), hi.y - 0.5 * self.deep);
         let n = ((z1 - z0) / 0.1).ceil().max(2.0) as usize;
