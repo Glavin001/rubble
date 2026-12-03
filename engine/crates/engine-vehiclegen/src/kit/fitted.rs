@@ -218,7 +218,7 @@ fn on(piece: &Piece, p: DVec3) -> DVec3 {
 /// body piece nearest it (`catalog` names each piece's catalog part). A hinge and a latch are
 /// brackets, so `reach` is a bracket's length (0.15 m by default), not a weld's. A closure that does
 /// not say how it opens is an error, as is one with no body piece within `reach`.
-pub fn hang_closures(a: &mut Assembly, catalog: &dyn Fn(&str) -> String, reach: f64) -> Result<(), String> {
+pub fn hang_closures(a: &mut Assembly, catalog: &dyn Fn(&str) -> String, reach: f64, places: &Value) -> Result<(), String> {
     let body: Vec<usize> = (0..a.pieces.len()).filter(|i| a.pieces[*i].role == Role::Body).collect();
     // a closure is its pieces together (a door's outer, inner and beam): keyed by what it is
     // and its side, hung once from its inner panel (its outer when it has none), the rest
@@ -233,7 +233,7 @@ pub fn hang_closures(a: &mut Assembly, catalog: &dyn Fn(&str) -> String, reach: 
         groups.entry(key(&p.name)).or_default().push(i);
     }
     let mut add = Vec::new();
-    for ((what, _), ids) in &groups {
+    for ((what, side), ids) in &groups {
         let rank = |i: &usize| match catalog(&a.pieces[*i].name) {
             c if c.ends_with("_inner") => 0,
             c if c.ends_with("_outer") || !c.ends_with("_beam") => 1,
@@ -289,11 +289,25 @@ pub fn hang_closures(a: &mut Assembly, catalog: &dyn Fn(&str) -> String, reach: 
             }
             Ok((best.1, a.pieces[best.2].name.clone()))
         };
-        for f in [0.25, 0.75] {
-            let (p, b) = place(hinge, f)?;
+        // given places: the closure's own vertex nearest each, fastened to the body piece nearest it
+        let at = |q: DVec3| -> Result<(DVec3, String), String> {
+            let v = on(c, q);
+            let (d, i) = body.iter().map(|&i| (prim::nearest(v, &a.pieces[i].mesh).0, i)).min_by(|x, y| x.0.total_cmp(&y.0)).ok_or("no body")?;
+            if d > reach {
+                return Err(format!("{}: its place {q:.3?} is {:.0} mm from the body (a bracket reaches {:.0} mm)", c.name, d * 1e3, reach * 1e3));
+            }
+            Ok((v, a.pieces[i].name.clone()))
+        };
+        let given = &places[format!("{what}_{side}")];
+        let hs: Vec<DVec3> = given["hinges"].as_array().map_or_else(Vec::new, |v| v.iter().filter_map(v3).collect());
+        let hinges = if hs.is_empty() { [0.25, 0.75].iter().map(|&f| place(hinge, f)).collect::<Result<Vec<_>, _>>()? } else { hs.into_iter().map(at).collect::<Result<_, _>>()? };
+        for (p, b) in hinges {
             add.push(Fasten { a: c.name.clone(), b, kind: JoinKind::Hinge, place: Place::Points(vec![p]) });
         }
-        let (p, b) = place(latch, 0.5)?;
+        let (p, b) = match v3(&given["latch"]) {
+            Some(q) => at(q)?,
+            None => place(latch, 0.5)?,
+        };
         add.push(Fasten { a: c.name.clone(), b, kind: JoinKind::Latch, place: Place::Points(vec![p]) });
     }
     a.fastens.extend(add);
@@ -437,10 +451,16 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
     if p["member_joints"].as_bool().unwrap_or(true) {
         member_joints(&mut a, &members);
     }
-    hang_closures(&mut a, &|n: &str| cats.get(n).cloned().unwrap_or_default(), p["closure_reach"].as_f64().unwrap_or(0.15))?;
-    if let Some(lp) = p["lumps"].as_str() {
-        let lumps: Value = serde_json::from_str(&std::fs::read_to_string(lp).map_err(|e| format!("{lp}: {e}"))?).map_err(|e| format!("{lp}: {e}"))?;
-        super::lumps::add_lumps(&mut a, &lumps, p["mount_reach"].as_f64().unwrap_or(0.08))?;
+    let lumps: Option<Value> = match p["lumps"].as_str() {
+        Some(lp) => Some(serde_json::from_str(&std::fs::read_to_string(lp).map_err(|e| format!("{lp}: {e}"))?).map_err(|e| format!("{lp}: {e}"))?),
+        None => None,
+    };
+    // (with `closure_places`, each closure hangs where the measured car's does: the lumps
+    // file's `closures`, from its own closure-to-body joins)
+    let places = lumps.as_ref().filter(|_| p["closure_places"].as_bool().unwrap_or(false)).map_or(Value::Null, |l| l["closures"].clone());
+    hang_closures(&mut a, &|n: &str| cats.get(n).cloned().unwrap_or_default(), p["closure_reach"].as_f64().unwrap_or(0.15), &places)?;
+    if let Some(lumps) = &lumps {
+        super::lumps::add_lumps(&mut a, lumps, p["mount_reach"].as_f64().unwrap_or(0.08))?;
     }
     Ok(a)
 }

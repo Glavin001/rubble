@@ -17,6 +17,8 @@ writes, for the kit's `kit_fit` assembly:
   (seats, interior, trim, fluids, the exhaust): per cell of `RIDE_CELL`, from the summary's
   nodes, its mass, box and mass centre. A seat written
   as a block becomes a rigid box on the tunnel (lessons 30.10), so a seat rides;
+- `closures` (with GROUPS.json): each closure's hinges and latch where the measured car has
+  them (`closures`);
 - `axles`: each axle's wheel mass (tyre and rim) and hub mass (brakes, knuckle, half the
   suspension), per wheel.
 
@@ -137,6 +139,40 @@ def rides(ref, parts):
     return out
 
 
+# the reduction's closure groups and the kit's closure keys (catalog closure, side)
+CLOSURES = {"door_FL": "door_front_l", "door_FR": "door_front_r", "door_RL": "door_rear_l", "door_RR": "door_rear_r", "hood": "hood_c", "trunk": "trunk_c"}
+
+
+def closures(m, groups):
+    """each closure's hinges and latch where the measured car has them: its join points to the
+    body, split as the reduction splits them (a door's hinge edge is its front half, its two
+    hinges the upper and lower of it, its latch the mean of the rest; a hood hinges at its rear
+    and a lid at its front, split across the car)"""
+    body = set(groups.get("body", []))
+    out = {}
+    for g, key in CLOSURES.items():
+        mine = set(groups.get(g, []))
+        ps = [p for p in m["parts"] if p["name"] in mine and p.get("box_lo_m")]
+        if not ps:
+            continue
+        ids = {p["id"] for p in ps}
+        bid = {p["id"] for p in m["parts"] if p["name"] in body}
+        pts = [list(map(float, x)) for j in m.get("joins", []) if (j.get("a") in ids and j.get("b") in bid) or (j.get("b") in ids and j.get("a") in bid) for x in j.get("points_m") or []]
+        if not pts:
+            continue
+        lo = [min(p["box_lo_m"][k] for p in ps) for k in range(3)]
+        hi = [max(p["box_hi_m"][k] for p in ps) for k in range(3)]
+        mid = [(a + b) / 2 for a, b in zip(lo, hi)]
+        ext = [b - a for a, b in zip(lo, hi)]
+        ax, high, split = (2, True, 1) if g.startswith("door") else (2, False, 0) if g == "hood" else (2, True, 0) if ext[2] >= ext[1] else (1, True, 0)
+        hinge = [q for q in pts if (q[ax] > mid[ax]) == high]
+        latch = [q for q in pts if (q[ax] > mid[ax]) != high]
+        mean = lambda v: [round(sum(q[k] for q in v) / len(v), 4) for k in range(3)]
+        hs = [mean(v) for v in ([q for q in hinge if q[split] >= mid[split]], [q for q in hinge if q[split] < mid[split]]) if v]
+        out[key] = dict(hinges=hs, latch=mean(latch) if latch else None)
+    return out
+
+
 def main():
     ref, out = sys.argv[1], sys.argv[2]
     m = json.load(open(os.path.join(ref, "model.json")))
@@ -161,6 +197,8 @@ def main():
             elif name == "body":
                 in_body |= set(ps)
     res = dict(format=1, blocks=[], rides=[], axles=[])
+    if len(sys.argv) > 3:
+        res["closures"] = closures(m, json.load(open(sys.argv[3])))
     rides_too = []
     for g in sorted(RIGID & set(by)):
         pts = []

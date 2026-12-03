@@ -570,6 +570,18 @@ part, `roofcmp.py` the roof's beams):
   door hangs on its hinges where the measured car's pushes on the B-pillar through its latch.
   Next: the latch's place and strength against the B-pillar, then outlines from the front in
   the pole (the roof drop is a shape difference, not an energy one).
+- The hinges and latches: the kit hung a closure at a quarter and three quarters of its hinge
+  edge and the middle of its latch edge. The measured car's front door hinges are 235 mm
+  apart (0.61 and 0.84 m up), the kit's were 550 mm (0.43 and 0.99); its latch 100 mm higher
+  and 31 mm inboard. The reduction puts a door's hardware at the mean of its joins to the
+  body on each edge, so these were the twin's real hinges. Now `fit_lumps.py` (with GROUPS)
+  writes `closures`: each closure's hinges and latch from the measured car's own closure-body
+  joins, split as the reduction splits them; the kit hangs each closure there with the fit
+  parameter `closure_places` (off by default). Four meshes, 28-30 rows (was 26-27): offset
+  driver's door 61-72 mm (measured 54-67), offset wheelbase 321-335 (302-315), offset roof
+  64-79 (11-19), wall roof 33-44 (1-3), pole roof 268-337 (18-24), pole wheelbase 159-167
+  (32-39). Worse: offset pulse 82-90 g (61-63) and crush 613-631 mm (709-713); wall doors
+  open 30 and 14-16 mm (42-56). Working configuration: `out/kit/fit/twin_ppbc_params.json`.
 
 ## TODO, in order
 
