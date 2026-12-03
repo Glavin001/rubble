@@ -23,7 +23,9 @@ if [ -d "$d" ]; then rm -rf "$tmp"; else mv "$tmp" "$d"; fi
 ln -sfn "$hash" "out/kit/$name/latest"
 pc() { ls "$1"/car/*/*.pc 2>/dev/null | head -1 | sed "s|^$1/||"; }
 if [ ! -f "$d/car/coarse.json" ]; then
-  env FE_SKIN_FIT=1 perl -e 'alarm 300; exec @ARGV' "$B/fe_convert" "$d/summary" --out "$d/car" --park 1 > "$d/convert.log" 2>&1 </dev/null || echo "convert failed: see $d/convert.log"
+  # KIT_HINTS=1 (off by default): the parts' classes from their catalog names (kit_hints.py)
+  [ "$KIT_HINTS" = 1 ] && python3 -I tools/vehicle-kit/kit_hints.py "$d/summary" > "$d/hints.json"
+  env FE_SKIN_FIT=1 perl -e 'alarm 300; exec @ARGV' "$B/fe_convert" "$d/summary" --out "$d/car" --park 1 ${KIT_HINTS:+--hints "$d/hints.json"} > "$d/convert.log" 2>&1 </dev/null || echo "convert failed: see $d/convert.log"
 fi
 crash() { # MODS_DIR OUT_DIR : every crash not yet run, side by side
   for c in $CRASHES; do s=${c%:*}; sp=${c#*:}

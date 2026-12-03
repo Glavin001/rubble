@@ -87,6 +87,10 @@ OPEN_LEAST = 0.2
 # that belong further along (the front rail's last cut, 22 degrees off, read a full outline
 # where its sheets are one flange)
 OWN_CUT = os.environ.get("FIT_OWN_CUT") == "1"
+# FIT_SKIN_SHEETS=1 (off by default): a skin part (a door's or a lid's outer, a cover) is fitted as
+# a panel or panels only, never swept as a closed member (a short door's outer, fitted as a tube,
+# left the door's inner panel outside its closure)
+SKIN_SHEETS = os.environ.get("FIT_SKIN_SHEETS") == "1"
 # parts bolted on below the body that carry the running gear: fitted as blocks by `fit_lumps.py`
 # (a subframe welded in as body steel takes the body's nodes and its strength joins the floor's)
 AS_BLOCK = {"subframe_front"}
@@ -620,7 +624,10 @@ def fit_piece(job):
     first = FORM.get(cat) or ("member" if e[0] >= 2.5 * e[1] and e[1] <= 0.4 and e[2] >= 0.2 * e[1] else "panel")
     centre = (0.0, car.L["y0"] + 0.45 * car.L["H"], car.L["zf"] - 0.5 * car.L["wb"])
     best = None
-    for form in (first, "panel" if first == "member" else "member", "panels"):
+    forms = (first, "panel" if first == "member" else "member", "panels")
+    if SKIN_SHEETS and (cat in SKIN or cat.startswith("bumper_cover")):
+        forms = ("panel", "panels")
+    for form in forms:
         axis = tuple(float(k == "xyz".index(long_axis(sheets[0], 1))) for k in range(3)) if cat in BY_LONGEST else None
         body = fit_member(P, axis) if form == "member" else fit_panel(P, cat in SKIN, centre) if form == "panel" else fit_panels(P, cat in SKIN, centre)
         if body is None:

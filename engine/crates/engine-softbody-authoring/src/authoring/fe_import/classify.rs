@@ -210,6 +210,12 @@ pub struct Hints {
     /// Light lumps ride as mass (rulebook P17, `classify_parts::light_lump_kg`; off by default).
     #[serde(default)]
     pub light_lumps: bool,
+    /// The share of the body's welded steel a closure or bumper may weigh (default
+    /// [`super::classify_parts::CLOSURE_SHARE`]). A kit car's riding mass is its own pieces, not
+    /// part of its welded body, so a door that carries its own trim, glass and mirror outweighs
+    /// 0.12 of the steel it hangs on.
+    #[serde(default)]
+    pub closure_share: Option<f64>,
 }
 
 pub(super) struct Ctx<'a> {
@@ -298,6 +304,7 @@ pub fn classify(s: &Summary, hints: &Hints) -> Result<Classification, String> {
     let mut c = super::classify_parts::Sorter::new(&cx, wheels, class, host, reason);
     c.lump_bolts = super::classify_parts::lump_bolts_on(hints.lump_bolts);
     c.light_lumps = hints.light_lumps;
+    c.closure_share = hints.closure_share.unwrap_or(super::classify_parts::CLOSURE_SHARE);
     c.components(comps);
     c.lumps();
     c.trim();

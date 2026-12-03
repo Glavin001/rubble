@@ -59,6 +59,11 @@ def main():
     N = dump["nodes"]
     wheels = [(N[w["node1"]]["position"], N[w["node2"]]["position"], w["radius"]) for w in dump["wheels"]]
     centres = [[0.5 * (a[i] + b[i]) for i in range(3)] for a, b, _ in wheels]
+    # the summaries' convention: the front axle at z = 0 (the reduction reads zones from it)
+    z0 = max(c[2] for c in centres)
+    centres = [[c[0], c[1], c[2] - z0] for c in centres]
+    for r in flex["rows"]:
+        r["pos"] = [v - z0 if i % 3 == 2 else v for i, v in enumerate(r["pos"])]
     zs = sorted({round(c[2], 2) for c in centres})
     zr, zf = zs[0], zs[-1]
     tyre = max(r for _, _, r in wheels)
@@ -88,7 +93,7 @@ def main():
                     cat = "roof_panel"
                 else:
                     continue
-            side = "c" if cat in ("roof_panel", "rear_panel", "hood_outer", "trunk_outer", "bumper_cover_front",
+            side = "c" if cat in ("roof_panel", "rear_panel", "floor_pan", "hood_outer", "trunk_outer", "bumper_cover_front",
                                   "bumper_cover_rear", "glass_windshield", "glass_rear") else "l" if m[0] > 0 else "r"
             pos, tri = pieces.setdefault((cat, side), ([], []))
             base = len(pos)

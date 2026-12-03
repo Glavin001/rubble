@@ -77,6 +77,8 @@ pub(super) struct Sorter<'a> {
     riding: Vec<super::classify::Riding>,
     /// The hints' `light_lumps` ([`light_lump_kg`]).
     pub light_lumps: bool,
+    /// [`CLOSURE_SHARE`], or the hints' `closure_share`.
+    pub closure_share: f64,
     zf: f64,
     zr: f64,
     w: f64,
@@ -138,7 +140,7 @@ impl<'a> Sorter<'a> {
         let zr = wheels.iter().map(|w| w.centre.z).fold(f64::MAX, f64::min);
         let (w, h) = (m.width_m.max(1.0), m.height_m.max(0.8));
         let cowl_z = windscreen_base(cx.s, w, h, 0.5 * (zf + zr));
-        Sorter { cx, wheels, class, host, reason, groups: Vec::new(), lump_seeds: Vec::new(), lump_bolted: Vec::new(), lump_bolts: false, riding: Vec::new(), light_lumps: false, zf, zr, w, h, cowl_z }
+        Sorter { cx, wheels, class, host, reason, groups: Vec::new(), lump_seeds: Vec::new(), lump_bolted: Vec::new(), lump_bolts: false, riding: Vec::new(), light_lumps: false, closure_share: CLOSURE_SHARE, zf, zr, w, h, cowl_z }
     }
 
     fn ext(&self, parts: &[usize]) -> Ext {
@@ -180,7 +182,7 @@ impl<'a> Sorter<'a> {
         let c = e.cg;
         // (a closure or bumper is light against the body: a pickup's bed or a test
         // equipment plate in a bumper's place is not one)
-        let light = e.m <= CLOSURE_SHARE * body_kg;
+        let light = e.m <= self.closure_share * body_kg;
         let at = format!(
             "{:.1} kg at ({:.2}, {:.2}, {:.2}), {:.2} x {:.2} x {:.2} m",
             e.m, c.x, c.y, c.z, sz.x, sz.y, sz.z

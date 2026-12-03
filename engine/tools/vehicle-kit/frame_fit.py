@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+"""The members, lumps and riding mass of a car built as a node-beam frame (a JBeam car), for the
+kit's `kit_fit` assembly beside its outer panels (`drawn_summary.py` + `fit.py`).
+
+    python3 -I tools/vehicle-kit/frame_fit.py DUMP.json MAP.json SKIN_FIT.json OUT_FIT.json OUT_LUMPS.json
+
+DUMP.json: `jbeam_dump`. SKIN_FIT.json: `fit.py` on the drawn summary (its panels and layout are
+copied into OUT_FIT). MAP.json (local: it names the car's own nodes and parts):
+
+    {"members": {"front_rail": [["n1", "n2"], ["n3"], ...], ...},   right side, front to back;
+     "across":  {"bumper_beam_front": [[...], ...], ...},           whole members across the car;
+     "blocks":  {"powertrain": ["part", ...], ...},                  rigid lumps by the car's parts;
+     "suspension": ["part", ...],                                    running gear (hubs by wheel);
+     "panels":  {"firewall_c": [[[n], [n, m], ...], ...], ...},     a panel through rows of rungs
+                                                                     (a key without _c: right side, mirrored);
+     "closures": {"door_front_outer_l": ["part", ...], ...}}         each fitted closure's parts.
+
+A member runs through its rungs: each rung is one or more of the car's nodes and the member's
+centre line passes through each rung's centre (where the car carries that load path). A side
+member's left twin takes the mirrored names (trailing r -> l). Its section is the part table's
+for that member (`docs/vehicle-part-table.md`, "Sections of the long members": the middle of the
+references' outer size), a closed box of 16 points, at the middle of the references' gauge and
+yield: a node-beam car's beam strengths are not steel (its cabin's beams sum to three to four
+times the references' yield across a plane), so the steel is the references' and the place is
+the car's. A rung's spread wider than the part table's largest section is reported.
+
+Lumps: a block is its parts' node mass, extent and second moments; its mounts are the far ends
+of the beams from its nodes to body nodes (clustered to eight), each joined at the kit body's
+nearest point (`snap`: the frame's nodes stand for steel whose brackets the kit does not build). Running gear: a suspension
+node within `HUB_R` of a wheel centre is that wheel's hub, the rest a subframe block per axle.
+Closures: a fitted closure's measured part mass beyond its fitted sheet rides on it
+(`added_kg`). The rest of the frame's node mass (body, trim, seats, exhaust, glass) less the
+fitted body steel and skin rides on the body per 0.5 m cell. Standard library only.
+"""
+import json
+import math
+import os
+import re
+import sys
+
+HUB_R, CELL = 0.35, 0.5
+TABLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "docs", "vehicle-part-table.md")
+
+
+def mid(s):
+    a, b = (float(x) for x in s.split(" to "))
+    return 0.5 * (a + b), b
+
+
+def table():
+    """member -> (w, h, w_max, h_max) from the sections table; part -> (gauge mm, yield MPa) from the first"""
+    sec, gy, in_sec = {}, {}, False
+    for line in open(TABLE):
+        if line.startswith("## Sections of the long members"):
+            in_sec = True
+        elif line.startswith("## "):
+            in_sec = False
+        c = [x.strip() for x in line.split("|")]
+        if len(c) < 9 or not re.match(r"^[a-z_]+( \(across [xyz]\))?$", c[1]) or " to " not in c[2] + c[3]:
+            continue
+        try:
+            if in_sec:
+                (w, wm), (h, hm) = mid(c[2]), mid(c[4])
+                sec.setdefault(c[1].split(" ")[0], (w, h, wm, hm))
+            elif " of " in c[2] and c[1] not in gy:
+                gy[c[1]] = (mid(c[7])[0], mid(c[10])[0])
+        except ValueError:
+            pass
+    return sec, gy
+
+
+def sub(a, b): return [a[i] - b[i] for i in range(3)]
+sub_ = sub
+def add(a, b, s=1.0): return [a[i] + s * b[i] for i in range(3)]
+def dot(a, b): return sum(a[i] * b[i] for i in range(3))
+def cross(a, b): return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+def unit(a):
+    l = math.sqrt(dot(a, a)) or 1.0
+    return [x / l for x in a]
+
+
+def box16(w, h):
+    """16 points round a w x h box (u across, v up), counter-clockwise from +u"""
+    out = []
+    for k in range(16):
+        t = 2 * math.pi * k / 16
+        c, s = math.cos(t), math.sin(t)
+        f = 1.0 / max(abs(c) / (0.5 * w), abs(s) / (0.5 * h))
+        out.append([round(c * f, 5), round(s * f, 5)])
+    return out
+
+
+def member(cat, rungs, P, sec, gy, warn):
+    cs = [[sum(P[n][i] for n in r) / len(r) for i in range(3)] for r in rungs]
+    w, h, wm, hm = sec.get(cat, (0.08, 0.12, 0.12, 0.18))
+    g, y = gy.get(cat, (1.4, 340))
+    path, us, vs = [], [], []
+    for i, c in enumerate(cs):
+        t = unit(sub(cs[min(i + 1, len(cs) - 1)], cs[max(i - 1, 0)]))
+        up = [0, 1, 0] if abs(t[1]) < 0.8 else [0, 0, 1]
+        u = unit(cross(up, t))
+        v = cross(t, u)
+        path.append([round(x, 5) for x in c]), us.append([round(x, 5) for x in u]), vs.append([round(x, 5) for x in v])
+        spread = max((abs(dot(sub(P[n], c), d)) * 2 for n in rungs[i] for d in (u, v)), default=0)
+        if spread > max(wm, hm) + 0.02:
+            warn.append(f"{cat}: rung {i} spreads {spread:.2f} m, past the references' largest section {max(wm, hm):.2f}")
+    L = sum(math.dist(cs[i], cs[i + 1]) for i in range(len(cs) - 1))
+    perim = 2 * (w + h)
+    mass = L * perim * g * 1e-3 * 7850
+    lo = [min(c[i] for c in cs) for i in range(3)]
+    hi = [max(c[i] for c in cs) for i in range(3)]
+    n = len(cs)
+    return dict(catalog=cat, form="member", gauge_m=g * 1e-3, yield_pa=y * 1e6, density_kg_m3=7850.0, e_pa=2.1e11,
+                mass_kg=round(mass, 3), added_kg=0.0, sheets=1, dropped_sheets=0, dropped_kg=0, bbox=[lo, hi],
+                residual_mm=[0, 0], member=dict(path=path, u=us, v=vs, sections=[box16(w, h)] * n, closed=True,
+                                                wall_m=[g * 1e-3] * n, layers_m=[[g * 1e-3, 0.0, 0.0]] * n))
+
+
+def panel(cat, rows, P, gy, sub=4):
+    """a panel through a grid of rungs (rows of equal length), each cell cut sub x sub"""
+    G = [[[sum(P[n][k] for n in r) / len(r) for k in range(3)] for r in row] for row in rows]
+    g, y = gy.get(cat, (1.0, 250))
+    grid = []
+    for i in range(len(G) - 1):
+        for a in range(sub + (i == len(G) - 2)):
+            s_ = a / sub
+            row = []
+            for j in range(len(G[0]) - 1):
+                for b in range(sub + (j == len(G[0]) - 2)):
+                    t = b / sub
+                    q = [(1 - s_) * ((1 - t) * G[i][j][k] + t * G[i][j + 1][k]) + s_ * ((1 - t) * G[i + 1][j][k] + t * G[i + 1][j + 1][k]) for k in range(3)]
+                    row.append([round(x, 5) for x in q])
+            grid.append(row)
+    area = 0.0
+    for i in range(len(G) - 1):
+        for j in range(len(G[0]) - 1):
+            a, b, c, d = G[i][j], G[i][j + 1], G[i + 1][j + 1], G[i + 1][j]
+            area += 0.5 * math.sqrt(dot(cross(sub_(b, a), sub_(c, a)), cross(sub_(b, a), sub_(c, a)))) + 0.5 * math.sqrt(dot(cross(sub_(c, a), sub_(d, a)), cross(sub_(c, a), sub_(d, a))))
+    flat = [q for r in grid for q in r]
+    lo = [min(q[k] for q in flat) for k in range(3)]
+    hi = [max(q[k] for q in flat) for k in range(3)]
+    return dict(catalog=cat, form="panel", gauge_m=g * 1e-3, yield_pa=y * 1e6, density_kg_m3=7850.0, e_pa=2.1e11,
+                mass_kg=round(area * g * 1e-3 * 7850, 3), added_kg=0.0, sheets=1, dropped_sheets=0, dropped_kg=0,
+                bbox=[lo, hi], residual_mm=[0, 0], panel=dict(grid=grid, surface="mid"))
+
+
+def mirror(name):
+    return re.sub(r"r+$", lambda m: "l" * len(m.group(0)), name)
+
+
+def stats(ids, P, M):
+    m = sum(M[i] for i in ids)
+    cg = [sum(M[i] * P[i][k] for i in ids) / m for k in range(3)]
+    var = [sum(M[i] * (P[i][k] - cg[k]) ** 2 for i in ids) / m for k in range(3)]
+    lo = [min(P[i][k] for i in ids) for k in range(3)]
+    hi = [max(P[i][k] for i in ids) for k in range(3)]
+    return m, cg, [max(0.05, math.sqrt(3 * v)) for v in var], lo, hi
+
+
+def mounts(ids, body, B, P):
+    """the body ends of the beams from the block's nodes, clustered to at most eight"""
+    s = set(ids)
+    pts = [P[b] for a, b in B if a in s and b in body] + [P[a] for a, b in B if b in s and a in body]
+    while len(pts) > 8:
+        i, j = min(((i, j) for i in range(len(pts)) for j in range(i + 1, len(pts))), key=lambda ij: math.dist(pts[ij[0]], pts[ij[1]]))
+        pts[i] = [(pts[i][k] + pts[j][k]) / 2 for k in range(3)]
+        del pts[j]
+    return [[round(x, 4) for x in p] for p in pts]
+
+
+def main():
+    if len(sys.argv) != 6:
+        sys.exit(__doc__)
+    dump, cmap, skin = (json.load(open(p)) for p in sys.argv[1:4])
+    N = dump["nodes"]
+    # the front axle at z = 0, as `drawn_summary.py` puts it
+    z0 = max(0.5 * (N[w["node1"]]["position"][2] + N[w["node2"]]["position"][2]) for w in dump["wheels"])
+    P = [[n["position"][0], n["position"][1], n["position"][2] - z0] for n in N]
+    M = [n["mass"] for n in N]
+    ix = {n["name"]: i for i, n in enumerate(N)}
+    part_of = {}
+    for p in dump["parts"]:
+        for i in p["nodes"]:
+            part_of.setdefault(i, p["name"])
+    B = [(b["a"], b["b"]) for b in dump["beams"]]
+    sec, gy = table()
+    warn, parts = [], dict(skin["parts"])
+    for cat, rungs in cmap["members"].items():
+        for side, f in (("r", lambda x: x), ("l", mirror)):
+            r = [[ix[f(n)] for n in rung] for rung in rungs]
+            parts[f"{cat}_{side}"] = dict(member(cat, r, P, sec, gy, warn), side=side)
+    for cat, rungs in cmap["across"].items():
+        parts[f"{cat}_c"] = dict(member(cat, [[ix[n] for n in rung] for rung in rungs], P, sec, gy, warn), side="c")
+    for key, rows in cmap.get("panels", {}).items():
+        if key.endswith("_c"):
+            parts[key] = dict(panel(key[:-2], [[[ix[n] for n in r] for r in row] for row in rows], P, gy), side="c")
+            continue
+        for side, f in (("r", lambda x: x), ("l", mirror)):
+            parts[f"{key}_{side}"] = dict(panel(key, [[[ix[f(n)] for n in r] for r in row] for row in rows], P, gy), side=side)
+    # lumps
+    lumped = {p for ps in cmap["blocks"].values() for p in ps} | set(cmap["suspension"])
+    body = {i for i in range(len(N)) if part_of.get(i) not in lumped}
+    blocks = []
+    for name, ps in cmap["blocks"].items():
+        ids = [i for i in range(len(N)) if part_of.get(i) in ps]
+        m, cg, half, lo, hi = stats(ids, P, M)
+        mt = mounts(ids, body, B, P)
+        blocks.append(dict(name=name, group="other_" + name, mounts=mt, snap=list(range(len(mt))), mass_kg=round(m, 3), lo=lo, hi=hi, cg=cg, half=half))
+    wheels = [(0.5 * (P[w["node1"]][2] + P[w["node2"]][2]), [0.5 * (P[w["node1"]][k] + P[w["node2"]][k]) for k in range(3)], w["mass"]) for w in dump["wheels"]]
+    axz = sorted({round(z, 2) for z, _, _ in wheels}, reverse=True)
+    axles = []
+    for z in axz:
+        ws = [c for zz, c, _ in wheels if abs(zz - z) < 0.05]
+        sus = [i for i in range(len(N)) if part_of.get(i) in cmap["suspension"] and abs(P[i][2] - z) < 0.8]
+        hub = [i for i in sus if min(math.dist(P[i], c) for c in ws) < HUB_R]
+        rest = [i for i in sus if i not in hub]
+        axles.append(dict(z=z, wheel_kg=max(m for zz, _, m in wheels if abs(zz - z) < 0.05), hub_kg=round(sum(M[i] for i in hub) / len(ws), 3)))
+        if rest:
+            m, cg, half, lo, hi = stats(rest, P, M)
+            nm = "subframe_front" if z == axz[0] else "subframe_rear"
+            mt = mounts(rest, body, B, P)
+            blocks.append(dict(name=nm, group="other_" + nm, mounts=mt, snap=list(range(len(mt))), mass_kg=round(m, 3), lo=lo, hi=hi, cg=cg, half=half))
+    # closures: what their parts weigh beyond the fitted sheet rides on them
+    closure_nodes = set()
+    for key, ps in cmap["closures"].items():
+        ids = [i for i in range(len(N)) if part_of.get(i) in ps]
+        closure_nodes |= set(ids)
+        if key in parts:
+            parts[key]["added_kg"] = round(max(0.0, sum(M[i] for i in ids) - parts[key]["mass_kg"]), 3)
+    # the rest rides on the body, less the fitted body steel and skin
+    rest_ids = [i for i in body if i not in closure_nodes]
+    fitted = sum(p["mass_kg"] for k, p in parts.items() if not any(k == c for c in cmap["closures"]))
+    total = sum(M[i] for i in rest_ids)
+    scale = max(0.0, (total - fitted) / total)
+    cells = {}
+    for i in rest_ids:
+        cells.setdefault(tuple(math.floor(P[i][k] / CELL) for k in range(3)), []).append(i)
+    rides = []
+    for key, ids in sorted(cells.items()):
+        m, cg, _, lo, hi = stats(ids, P, M)
+        rides.append(dict(group="other_ride_" + "_".join(map(str, key)), mass_kg=round(m * scale, 4), lo=lo, hi=hi, cg=cg))
+    doc = dict(skin, parts=parts)
+    json.dump(doc, open(sys.argv[4], "w"), separators=(",", ":"))
+    json.dump(dict(format=1, blocks=blocks, rides=rides, axles=axles), open(sys.argv[5], "w"), indent=1)
+    steel = sum(p["mass_kg"] for p in parts.values() if p["form"] == "member")
+    print(f"{sum(p['form'] == 'member' for p in parts.values())} members ({steel:.1f} kg), {len(parts)} parts in all; "
+          f"blocks: {', '.join(f'{b['name']} {b['mass_kg']:.0f} kg ({len(b['mounts'])} mounts)' for b in blocks)}; "
+          f"axles: {axles}; rides {sum(r['mass_kg'] for r in rides):.0f} kg in {len(rides)} cells "
+          f"(frame mass {total:.0f} kg less fitted {fitted:.0f} kg); total node mass {sum(M):.0f} kg")
+    for w in warn:
+        print("  " + w)
+
+
+if __name__ == "__main__":
+    main()
