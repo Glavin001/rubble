@@ -46,7 +46,7 @@ pub fn role(catalog: &str) -> Role {
 }
 
 /// A member swept through its stations: one mesh, or with `split` one per run of its wall
-/// ([`super::wall_runs`]), each with its wall relative to the member's mean; with `layers`
+/// ([`super::wall_runs`]), each with its wall relative to the member's mean; with `layers` (all, or the catalog parts listed)
 /// each run as the nested sheets the fit measured there ([`super::wall_runs::nested`]).
 fn member(m: &Value, split: bool, layers: bool) -> Result<(Vec<(super::shape::Tri, f64)>, bool), String> {
     let pts = |k: &str| -> Result<Vec<DVec3>, String> { m[k].as_array().ok_or(format!("member: no `{k}`"))?.iter().map(|p| v3(p).ok_or(format!("member: a bad point in `{k}`"))).collect() };
@@ -409,7 +409,7 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
         let across = super::stations::across(part) && p["whole_across"].as_bool().unwrap_or(false);
         let split = steel && role(catalog) == Role::Body && p["wall_runs"].as_bool().unwrap_or(true) && !across;
         let meshes = match part["form"].as_str() {
-            Some("member") => member(&part["member"], split, p["layers"].as_bool().unwrap_or(false)).map(|(m, closed)| {
+            Some("member") => member(&part["member"], split, p["layers"].as_bool().unwrap_or(false) || p["layers"].as_array().is_some_and(|v| v.iter().any(|x| x.as_str() == Some(catalog)))).map(|(m, closed)| {
                 if !closed {
                     open.push((name.clone(), part["member"]["sections"][0].as_array().map_or(0, Vec::len)));
                 }

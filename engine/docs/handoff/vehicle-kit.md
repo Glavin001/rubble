@@ -946,3 +946,20 @@ part, `roofcmp.py` the roof's beams):
   whole story, but it is placement-sensitive. Next, measured before any change: why a
   stronger upper path pitches the car more (where the offset's pitching moment comes from,
   both cars, by part), and the tie bars fitted as members of their own.
+- Why the upper path pitched the car: in the 64 offset the measured car crushes 508 mm
+  ahead of the front axle and shortens its wheelbase 308; the working twin (`twin_ol`) 312
+  and 498, with the upper path 273 and 542. The crush goes behind the wheel, into the hinge
+  pillar, and the car noses down (pitch is + nose down). The stations the reduction reads
+  (`reduce_report.json` `strength.stations`, kN, twin against measured): +0.6 367/403,
+  +0.33 422/661, +0.05 569/853, -0.24 1507/799, -0.52 2939/1781, -0.80 2227/2244. Weak ahead
+  of the axle, 1.7-1.9 times strong at the toe board and rail root: the single summed sheet
+  (above, "Why the rail root reads strong") is still the twin's main fault.
+- `layers` now also takes a list of catalog parts (nested sheets for those only; `true` as
+  before). `layers: ["rail_root_torque_box"]` on `twin_ol`, one mesh: the rail root 2583 kN
+  (2939; measured 1781), the toe board 1273 (1507; 799), the front unchanged; the body
+  softer: the 64 offset's wheelbase 685 mm (498; 308), its pitch 3.3° (5.7; 3.1), the 80
+  pole's wheelbase 1752 mm. Not adopted.
+- Next: the nested sheets the reduction reads as weaker than the summed one are 5 mm apart
+  in the kit, welded; the measured car's rail root is two or three sheets flanged into one
+  closed section. Compare the station's cells and strips (`FE_CHORD_DEBUG=2`) of the
+  measured rail root against the kit's nested build, before any further change.
