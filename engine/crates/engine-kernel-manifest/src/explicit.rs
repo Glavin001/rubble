@@ -78,6 +78,9 @@ const fn pass(name: &'static str) -> Module {
 /// fleet whose only aero feature is slide nodes (the community ETK K-series) runs the wide
 /// passes ([`WIDE_SLIDES_PASSES`]).
 pub const SLIDES: (&str, &str) = ("EB_SLIDES", "1");
+/// The wide hits pass's build: with the end of every vehicle's own step on the wide passes
+/// (`engine_exec::explicit_plan::members_wide`; `explicit_beams_members_wide.slang`).
+pub const MW_HITS: (&str, &str) = ("EB_MW_HITS", "1");
 /// The [`WIDE_PASSES`] built with [`SLIDES`]: the node and hits passes.
 pub const WIDE_SLIDES_PASSES: [usize; 2] = [2, 7];
 const fn slides_pass(name: &'static str) -> Module {
@@ -142,7 +145,13 @@ pub const MODULES: &[Module] = &[
     pass(WIDE_PASSES[4]),
     pass(WIDE_PASSES[5]),
     pass(WIDE_PASSES[6]),
-    slides_pass(WIDE_PASSES[7]),
+    // (The hits pass also with the members' wide frame's end, EB_MW_HITS: its code in
+    // this module alone, explicit_beams_members_wide.slang.)
+    Module {
+        name: WIDE_PASSES[7],
+        entry: WIDE_PASSES[7],
+        defines: &[W, SLIDES, MW_HITS],
+    },
     pass(WIDE_PASSES[8]),
     pass(WIDE_PASSES[9]),
     Module {
@@ -563,13 +572,52 @@ pub const VV_GATE: (&str, &str) = ("explicit_vv_gate", "explicit_vv_gate");
 pub const VV_WIDE_NODES: (&str, &str) = ("explicit_beams_wide_nodes_vv", "explicit_beams_wide_nodes_vv");
 pub const VV_WIDE_CLOSE: (&str, &str) = ("explicit_beams_wide_close_vv", "explicit_beams_wide_close_vv");
 
-/// [`VV_GATE`], [`VV_WIDE_NODES`] and [`VV_WIDE_CLOSE`] with their defines, for every
-/// host's build.
+/// Every vehicle's own step on the wide passes under vehicle contact
+/// (`engine_exec::explicit_plan::members_wide`, `explicit_beams_members_wide.slang`): the
+/// members' module's entry (a member's coupling and wheels at a step's start, a workgroup a
+/// vehicle), built with the self split members' module's defines (`split_modules`' `explicit_beams_selfsplit_member_vv`) and
+/// `EB_MW`, at 256 and 512 lanes (wide fleets without wings: `members_wide_module_name`).
+pub const MEMBERS_WIDE_ENTRY: &str = "explicit_beams_members_wide";
+/// Its frame's first step's rays and bars, a module of its own (the one-call-site rule:
+/// neither module holds both the rays and the tyres), the same defines.
+pub const MEMBERS_FIRST_ENTRY: &str = "explicit_beams_members_wide_first";
+
+/// The members' wide module of a fleet at `lanes` ([`MEMBERS_WIDE_ENTRY`]).
+pub fn members_wide_module_name(lanes: u32) -> &'static str {
+    if lanes == 512 {
+        "explicit_beams_members_wide_wide"
+    } else {
+        "explicit_beams_members_wide"
+    }
+}
+
+/// The members' first step's module of a fleet at `lanes` ([`MEMBERS_FIRST_ENTRY`]).
+pub fn members_first_module_name(lanes: u32) -> &'static str {
+    if lanes == 512 {
+        "explicit_beams_members_first_wide"
+    } else {
+        "explicit_beams_members_first"
+    }
+}
+
+/// [`VV_GATE`], [`VV_WIDE_NODES`] and [`VV_WIDE_CLOSE`] with their defines, then the
+/// members' wide modules ([`MEMBERS_WIDE_ENTRY`]), for every host's build.
 pub fn vv_wide_modules() -> Vec<SplitModule> {
-    [VV_GATE, VV_WIDE_NODES, VV_WIDE_CLOSE]
+    let mut out: Vec<SplitModule> = [VV_GATE, VV_WIDE_NODES, VV_WIDE_CLOSE]
         .into_iter()
         .map(|(name, entry)| SplitModule { name: name.to_string(), entry, defines: vec![W, ("EB_VV_WIDE", "1")] })
-        .collect()
+        .collect();
+    for lanes in [256, 512] {
+        let l = if lanes == 512 { L512 } else { L256 };
+        for (name, entry) in [(members_wide_module_name(lanes), MEMBERS_WIDE_ENTRY), (members_first_module_name(lanes), MEMBERS_FIRST_ENTRY)] {
+            out.push(SplitModule {
+                name: name.to_string(),
+                entry,
+                defines: vec![W, l, SOLO, ("EB_SOLO_STEP", "1"), ("EB_SELF_SPLIT", "1"), NOSURF, ("EB_VV_SPLIT", "1"), ("EB_MW", "1")],
+            });
+        }
+    }
+    out
 }
 
 /// [`surface_fast_modules`] then [`vv_wide_modules`]: the fast schedules' small modules.

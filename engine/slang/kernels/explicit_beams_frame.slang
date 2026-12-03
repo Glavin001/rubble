@@ -16,7 +16,7 @@ void explicit_beams_frame(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
     if (EB_A2(4096u)) return ebLoopCapFlush();
 #endif
     // Vehicle sleep, awake-indexed: the workgroup's awake vehicle (or contact group).
-    bool sleepListed = gP.sleepRec != 0u && gP.sleepPad0 != 0u;
+    bool sleepListed = gP.sleepRec != 0u && (gP.sleepPad0 & 3u) != 0u;
 #if defined(EB_VV_SOLO) && defined(EB_VV_GROUPS) && !defined(EB_VV_SPLIT) && !defined(EB_SOLO_STEP)
     // The contact groups' module: the workgroups past the vehicles step the groups
     // (vvArgs' words 4..6, the same as with the solo frame here). Every vehicle is a

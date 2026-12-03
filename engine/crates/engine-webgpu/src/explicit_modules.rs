@@ -71,6 +71,16 @@ pub const EXPLICIT_BEAMS_SPLIT_GROUPS: [(&str, Kernel); 48] = [
     ("explicit_beams_split_tests_aero_wide", kernel!("explicit_beams_split_tests_aero_wide")),
 ];
 
+/// Every vehicle's own step on the wide passes (`engine_exec::explicit_plan::members_wide`,
+/// `explicit_beams_members_wide.slang`): the members' module, and the frame's first rays
+/// and bars, at 256 and 512 lanes (the self split step's bindings).
+pub const EXPLICIT_BEAMS_MEMBERS_WIDE: [(&str, Kernel); 4] = [
+    ("explicit_beams_members_wide", kernel!("explicit_beams_members_wide")),
+    ("explicit_beams_members_wide_wide", kernel!("explicit_beams_members_wide_wide")),
+    ("explicit_beams_members_first", kernel!("explicit_beams_members_first")),
+    ("explicit_beams_members_first_wide", kernel!("explicit_beams_members_first_wide")),
+];
+
 /// Measurement only: the explicit modules' WGSL read from another build's generated
 /// directory (`NAME.wgsl`, e.g. a copy of an older build's `OUT_DIR/wgsl`) instead of
 /// this build's, for the pipelines created after the call (`None`: this build's). With
@@ -139,6 +149,7 @@ pub(crate) fn module_wgsl(name: &str) -> &'static str {
             .chain(crate::EXPLICIT_BEAMS_SELF_SPLIT.iter())
             .chain(crate::EXPLICIT_BEAMS_WIDE_LIST.iter())
             .chain(crate::EXPLICIT_BEAMS_VV_WIDE.iter())
+            .chain(EXPLICIT_BEAMS_MEMBERS_WIDE.iter())
             .find(|(n, _)| *n == name)
             .map(|(_, w)| w.text())
             .unwrap_or_else(|| test_module(name)),

@@ -28,7 +28,11 @@ pub(super) fn copies(
                     .try_into()
                     .unwrap(),
             );
-            let w = super::super::vv_wide::step_flags(planner, sw, kind, w);
+            let w = if kind.members_wide {
+                super::super::members_wide::step_flags(w)
+            } else {
+                super::super::vv_wide::step_flags(planner, sw, kind, w)
+            };
             bytes[stride * k + at..stride * k + at + 4].copy_from_slice(&w.to_le_bytes());
         }
     }
@@ -103,5 +107,8 @@ pub(super) fn copies(
         put(base + 4 * slots + 2, SPLIT_LV | LV_END << 8 | slots);
     }
     super::super::continuous::copies(planner, sw, kind, steps, &mut bytes);
+    // (The kernels' mark of every vehicle's own step on the wide passes: this frame's
+    // copies alone.)
+    super::super::members_wide::mark(&mut bytes, kind.members_wide);
     bytes
 }

@@ -353,9 +353,10 @@ pub struct FrameKind {
     pub level_slots: u32,
     /// Self split's step dispatches run over the awake vehicles ([`SELF_AWAKE_ARGS`]).
     pub self_awake: bool,
-    /// The split group path with the wide frame for a plan without a group
-    /// ([`super::vv_wide`]).
+    /// The split group path's wide frame for a plan without a group ([`super::vv_wide`]).
     pub vv_wide: bool,
+    /// Every vehicle's own step on the wide passes ([`super::members_wide`]).
+    pub members_wide: bool,
 }
 
 impl FrameKind {
@@ -970,7 +971,6 @@ pub fn frame(planner: &mut FramePlanner, sw: &Switches, steps: u32) -> Frame {
     out
 }
 
-
 fn frame_with(planner: &mut FramePlanner, sw: &Switches, steps: u32) -> Frame {
     let mut bytes = planner.write_params(steps);
     let mut cmds = planner.commands(steps, sw.wide_allowed);
@@ -981,7 +981,7 @@ fn frame_with(planner: &mut FramePlanner, sw: &Switches, steps: u32) -> Frame {
     kind.self_split_vv = vv;
     let group = vv || group_split_on(planner, sw, steps);
     super::edge::edge_frame_check(planner, sw, group, steps);
-    kind.vv_wide = super::vv_wide::taken(planner, sw, steps, vv, group);
+    super::members_wide::set_kind(&mut kind, planner, sw, steps, vv, group);
     // (A wide frame's groups, if its plan makes one after all, on the front in the groups'
     // own workgroups: the fleet-wide front's modules taken as not compiled, a browser
     // host's frame before its compiles. vv_wide::front_kept.)
@@ -1106,7 +1106,7 @@ fn frame_with(planner: &mut FramePlanner, sw: &Switches, steps: u32) -> Frame {
     if group {
         let unit = cmds.len() as u32;
         let label = if vv { "explicit self split groups" } else { "explicit split groups" };
-        for op in super::vv_wide::ops(planner, sw, &kind, steps) {
+        for op in super::members_wide::frame_ops(planner, sw, &kind, steps) {
             match op {
                 Op::Group(GroupOp::SelfWalk { .. }) if sw.self_split_skip & 1 != 0 => continue,
                 Op::Group(GroupOp::SelfPairs { .. }) if sw.self_split_skip & 2 != 0 => continue,

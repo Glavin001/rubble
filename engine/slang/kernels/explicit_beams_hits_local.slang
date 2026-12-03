@@ -471,12 +471,36 @@ void wideSlideNodes(uint v, uint lane, uint flags, uint groupOff, uint parity)
 
 // After the triangles: a workgroup per vehicle resolves its deferred breaks and
 // applies its self-collision hits in order (selfApply).
+#ifdef EB_MW_HITS
+// (Every vehicle a group's member, its own step on the wide passes, mwOn:
+// explicit_beams_members_wide.slang.)
+void mwHitsEnd(uint v, uint lane);
+bool mwWheelsAhead(uint v, uint lane);
+#endif
 [shader("compute")]
 [numthreads(256, 1, 1)]
 void explicit_beams_wide_hits(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
 {
     uint v = gid.x;
     uint lane = lid.x;
+    // The next step's wheels' parts pa ..= pb (driveAheadPart) for vehicle dv, at the end,
+    // from one call site (a heavy helper: the one-call-site rule): part 2 (the tyres) with
+    // PERF_WIDE_FUSED; in the members' wide frame (mwOn) the second row of workgroups'
+    // parts 0 and 1 (the rays and the bars, mwWheelsAhead), with no hits of their own.
+    bool drive = false;
+    uint dv = v;
+    uint pa = 2u;
+#ifdef EB_MW_HITS
+    bool row2 = mwOn() && v >= gP.vehicles;
+    if (row2)
+    {
+        dv = v - gP.vehicles;
+        pa = 0u;
+        drive = mwWheelsAhead(dv, lane);
+    }
+    else
+#endif
+    {
     // Vehicle sleep: a sleeping vehicle is not stepped.
     if (gP.sleepRec != 0u)
     {
@@ -533,6 +557,11 @@ void explicit_beams_wide_hits(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThread
 #ifdef EB_SLIDES
     wideSlideNodes(v, lane, x.flags, x.groupOff, parity);
 #endif
+#ifdef EB_MW_HITS
+    // (The members' wide frame: the step's contact offsets, the kept candidates' tracking;
+    // no fused work below, PERF_WIDE_FUSED is off there.)
+    if (mwOn()) mwHitsEnd(v, lane);
+#endif
     // The next step's tyres (PERF_WIDE_FUSED), after this step's hits: their hubs'
     // accumulators are final (its rays and bars ran beside this step's list phases).
     if ((gP.perfFlags & PERF_WIDE_FUSED) != 0u && wideStep() + 1u < gP.steps && driveOn != 0u)
@@ -551,11 +580,21 @@ void explicit_beams_wide_hits(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThread
             driveTyresPost(v, 255u - lane, vehicleStep(v) + 1u);
             return ebLoopCapFlush();
         }
+        drive = true;
+    }
+    }
+    if (drive)
+    {
         DrvCtx drvC;
         bool drvHas;
         bool drvApart;
-        driveAheadCtx(v, 255u - lane, drvC, drvHas, drvApart);
-        driveAheadPart(drvC, drvHas, drvApart, 255u - lane, 2u, vehicleStep(v) + 1u);
+        driveAheadCtx(dv, 255u - lane, drvC, drvHas, drvApart);
+        uint step = vehicleStep(dv) + 1u;
+        for (uint p = pa, pStop = EB_END_UNIFORM(1501, p, 2u + pa / 2u, 1u, 2u); p < pStop; p++)
+        {
+            if (p > pa) sync();
+            driveAheadPart(drvC, drvHas, drvApart, 255u - lane, p, step);
+        }
     }
     ebLoopCapFlush();
 }

@@ -75,19 +75,23 @@ void vwPlan(uint slot, uint w, uint old)
 // step before, which gets no workgroup in a frame with a group. Zeroing every slot at a
 // frame's start changes nothing for a frame that writes them: the first step's is clear
 // then already and each later one is cleared before its step.)
+//   3  binding 10 the contact plan's arguments: every vehicle's own step on the wide
+//      passes whatever the plan holds (explicit_plan::members_wide): the wide passes'
+//      counts; the other slots as in a frame with a group (that schedule sizes its split
+//      group path's dispatches from the plan's arguments, not from these).
 [shader("compute")]
 [numthreads(64, 1, 1)]
 void explicit_vv_gate(uint3 id : SV_DispatchThreadID)
 {
     uint mode = gP.pad2;
-    if (mode != 0u)
+    if (mode == 1u || mode == 2u)
     {
         // (A thread a word: no loop.)
         if (id.x < (mode == 1u ? VW_CLEAR_SELF : VW_CLEAR_SURF)) gArgs[id.x] = 0u;
         return;
     }
     uint multi = gArgs[15] != 0u ? gArgs[15] - 1u : gArgs[3];
-    uint wide = multi == 0u ? 1u : 0u;
+    uint wide = mode == 3u || multi == 0u ? 1u : 0u;
     // (Slot VW_GROUPS + k on thread k: the plan's words 16, 20, 24, 32, 36, 44.)
     if (id.x < 6u) vwPlan(VW_GROUPS + id.x, id.x < 3u ? 16u + 4u * id.x : (id.x < 5u ? 20u + 4u * id.x : 44u), 1u - wide);
     if (id.x != 0u) return;
@@ -122,17 +126,24 @@ void wideVvBounds(uint gi, uint v, float3 origin)
 // explicit_beams_wide_nodes with the bounds check: a node's thread checks the position
 // its last step left before it updates it, as nodeUpdateSolo does (never a retired
 // node's: its node phase returns before the check).
+// (Every vehicle a group's member, its own step on the wide passes, mwOn:
+// explicit_beams_members_wide.slang.)
+void mwNodes(uint i);
+void mwCentredBox(uint3 id, uint3 lid);
 [shader("compute")]
 [numthreads(256, 1, 1)]
 void explicit_beams_wide_nodes_vv(uint3 id : SV_DispatchThreadID, uint3 lid : SV_GroupThreadID)
 {
+    // (mwOn: after the node pass the members' box, mwNodes, in place of the check before it.)
+    bool mw = mwOn();
     uint i = id.x;
-    if (i < gP.totalNodes && !(gP.retireBase != 0u && nodeRetired(i)))
+    if (!mw && i < gP.totalNodes && !(gP.retireBase != 0u && nodeRetired(i)))
     {
         uint v = gStatic[gP.nodeInfoBase + i].w;
         wideVvBounds(i, v, vehicleOrigin(v));
     }
     explicit_beams_wide_nodes(id, lid);
+    if (mw) mwNodes(i);
 }
 
 // explicit_beams_wide_close with the frame's last bounds check: every node of the
@@ -140,8 +151,15 @@ void explicit_beams_wide_nodes_vv(uint3 id : SV_DispatchThreadID, uint3 lid : SV
 // on the vehicle's thread.
 [shader("compute")]
 [numthreads(256, 1, 1)]
-void explicit_beams_wide_close_vv(uint3 id : SV_DispatchThreadID)
+void explicit_beams_wide_close_vv(uint3 id : SV_DispatchThreadID, uint3 lid : SV_GroupThreadID)
 {
+    // (mwOn: no frame end here, the groups' end runs it; this module is the centred
+    // nodes' box pass, a thread a node.)
+    if (mwOn())
+    {
+        mwCentredBox(id, lid);
+        return ebLoopCapFlush();
+    }
     uint v = id.x;
     if (v < gP.vehicles)
     {

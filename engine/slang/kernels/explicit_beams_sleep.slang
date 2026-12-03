@@ -48,7 +48,7 @@ bool sleepAsleep(uint v)
     return (gMisc[sleepVRec(v)].y & SLEEP_ASLEEP) != 0u;
 }
 // The awake-indexed dispatch is on (uniform: the parameters).
-bool sleepListedOn() { return gP.sleepRec != 0u && gP.sleepPad0 != 0u; }
+bool sleepListedOn() { return gP.sleepRec != 0u && (gP.sleepPad0 & 3u) != 0u; }
 // The awake vehicles' count, and row y of a dispatch over them (no barrier: for kernels
 // without barriers; gP.vehicles past the count).
 uint sleepRows() { return gNext[sleepList()]; }
@@ -281,7 +281,7 @@ void explicit_beams_sleep_list(uint3 lid : SV_GroupThreadID)
     // The split paths' listed dispatch (gP.sleepPad0 = 2): a contact group with an awake
     // member wakes its sleeping members here, as its frame start does (sleepGroupSkip),
     // so that the list holds them. A lane a group; a vehicle is in one group.
-    if (gP.sleepPad0 == 2u && gP.vvOn != 0u)
+    if ((gP.sleepPad0 & 3u) == 2u && gP.vvOn != 0u)
     {
         for (uint g = lane, gStop = EB_END(498, g, gArgs[3], 256u); g < gStop; g += 256u)
         {
@@ -336,7 +336,7 @@ void explicit_beams_sleep_list(uint3 lid : SV_GroupThreadID)
             gArgs[5] = 1u;
             gArgs[6] = 1u;
         }
-        if (gP.sleepPad0 == 2u)
+        if ((gP.sleepPad0 & 3u) == 2u)
         {
             // The split paths' dispatches (vvArgs' words, from the plan's values it kept
             // at words 3, 7 and 11): the vehicles' steps over the awake vehicles; the

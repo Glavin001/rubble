@@ -67,6 +67,16 @@ pub const PERF2_FLEET_GIANT_LIST: u32 = 4;
 /// pairs tested by the same tests, so the same results bit for bit. `RUBBLE_FLEET_GIANT_ANY=1`,
 /// `--ab-switch perf2=8`.
 pub const PERF2_FLEET_GIANT_ANY: u32 = 8;
+/// The callers' second word, bit 4; bit 14 of the word after the beam order. Every vehicle's own step on the
+/// wide passes under vehicle contact ([`super::members_wide`], engine/docs/measurements/
+/// vehicle-perf-first-principles.md §8.68): with self-collision split and vehicle contact a frame runs the
+/// members' steps as the wide passes (a thread an element across the GPU) beside the groups' dispatches, the
+/// member's own functions for what a wide step does not run. The same calls on the same values, so the same
+/// results bit for bit. Host only (no bit of the word after the beam order: the planner keeps it, like
+/// [`super::PERF_LEVELS_ONCE_OFFSETS`]); the kernels see a frame of it by its mark, bit 2 of the word after
+/// the sleep record (`gP.sleepPad0`, `members_wide::MW_MARK`), set in that frame's copies alone.
+/// `RUBBLE_MEMBERS_WIDE=0` off, `--ab-switch perf2=16`.
+pub const PERF2_MEMBERS_WIDE: u32 = 16;
 
 /// The callers' perf bits kept in the word after [`super::W_BEAM_ORDER`], and where: (bit, its place there).
 const PERF_CARRIED: [(u32, u32); 2] = [(PERF_FLEET_WALK_BOX, 1 << 30), (PERF_OFFSETS_BY_TRI, 1 << 27)];
@@ -111,9 +121,11 @@ pub const CARRIED_FLAGS: u32 = PERF_FLEET_WALK_BOX | PERF_OFFSETS_BY_TRI;
 #[doc(hidden)]
 pub const CARRIED_WORD: u32 = carried_in(CARRIED_FLAGS);
 /// Every bit of the callers' second word.
-pub const PERF2_ALL: u32 = PERF2_FLEET_HOIST | PERF2_FLEET_KEEP_PILE | PERF2_FLEET_GIANT_LIST | PERF2_FLEET_GIANT_ANY;
+pub const PERF2_ALL: u32 = PERF2_FLEET_HOIST | PERF2_FLEET_KEEP_PILE | PERF2_FLEET_GIANT_LIST | PERF2_FLEET_GIANT_ANY | PERF2_MEMBERS_WIDE;
+/// The callers' second word's bits the planner keeps outside the words ([`PERF2_MEMBERS_WIDE`]).
+pub const PERF2_HOST: u32 = PERF2_MEMBERS_WIDE;
 /// The word after the beam order's bits of the callers' second word.
-pub const CARRIED2_WORD: u32 = carried2_in(PERF2_ALL);
+pub const CARRIED2_WORD: u32 = carried2_in(PERF2_ALL & !PERF2_HOST);
 /// [`PERF2_FLEET_HOIST`]'s settings in the same word, which no perf flag carries: the margin (bits 23..24)
 /// and the invariant check (bit 25).
 pub const HOIST_PAD_SETTINGS: u32 = 7 << 23;
@@ -169,8 +181,8 @@ const _: () = {
         used |= pad[j];
         j += 1;
     }
-    assert!(PERF2_FLEET_HOIST & PERF2_FLEET_KEEP_PILE == 0 && PERF2_ALL.count_ones() == 4);
-    assert!(carried2_out(CARRIED2_WORD) == PERF2_ALL && carried_out(CARRIED_WORD) == CARRIED_FLAGS);
+    assert!(PERF2_FLEET_HOIST & PERF2_FLEET_KEEP_PILE == 0 && PERF2_ALL.count_ones() == 5);
+    assert!(carried2_out(CARRIED2_WORD) == PERF2_ALL & !PERF2_HOST && carried_out(CARRIED_WORD) == CARRIED_FLAGS);
 };
 
 impl FramePlanner {
@@ -179,12 +191,13 @@ impl FramePlanner {
     /// [`super::PERF_FLEET_FAMILY`]).
     pub fn set_perf_flags2(&mut self, flags2: u32) {
         let flags2 = if self.words[super::W_EDGE] != 0 { 0 } else { flags2 & PERF2_ALL };
+        self.perf2_host = flags2 & PERF2_HOST;
         let w = &mut self.words[super::W_BEAM_ORDER + 1];
         *w = (*w & !CARRIED2_WORD) | carried2_in(flags2);
     }
     /// The callers' second word now ([`Self::set_perf_flags2`]).
     pub fn perf_flags2(&self) -> u32 {
-        carried2_out(self.words[super::W_BEAM_ORDER + 1])
+        carried2_out(self.words[super::W_BEAM_ORDER + 1]) | self.perf2_host
     }
     /// [`PERF2_FLEET_KEEP_PILE`] on or off, the other switches kept.
     pub fn set_fleet_keep_pile(&mut self, on: bool) {

@@ -1613,7 +1613,7 @@ impl ExplicitBeamsGpu {
                 deferred: true,
             });
         }
-        vv_wide_gpu::push_specs(&mut specs, vehicles.len(), &u);
+        vv_wide_gpu::push_specs(&mut specs, vehicles.len(), (!surface || fast) && layout.wide_capable() && !aero, lanes, &u);
         specs.sort_by(|a, b| b.wgsl.len().cmp(&a.wgsl.len()));
         // The split group path's member module is the largest by far (209 s cold in
         // Chrome on Metal) and runs only with self-collision split off: where the self
@@ -4172,6 +4172,7 @@ impl ExplicitBeamsGpu {
         self.wide_list_frame.set(frame.kind.wide_list);
         self.level_slots.set(frame.kind.level_slots);
         self.vv_seen.used.set(frame.kind.vv_wide);
+        self.vv_seen.members.set(frame.kind.members_wide);
         self.queue.write_buffer(&self.params, 0, &frame.params);
         frame
     }
@@ -4972,6 +4973,7 @@ pub fn explicit_beams_shipped_wgsl() -> Vec<(String, &'static str, String)> {
     }
     out.push((plan::SLEEP_LIST.into(), plan::SLEEP_LIST, u(&crate::EXPLICIT_BEAMS_SLEEP_LIST_WGSL)));
     out.extend(crate::EXPLICIT_BEAMS_VV_WIDE.iter().map(|(n, w)| (n.to_string(), *n, u(w))));
+    out.extend(crate::EXPLICIT_BEAMS_MEMBERS_WIDE.iter().map(|(n, w)| (n.to_string(), vv_wide_gpu::members_entry(n), u(w))));
     for (n, w) in crate::EXPLICIT_BEAMS_SURF_SPLIT.iter() {
         let entry = plan::SURF_PASSES.iter().chain(plan::SURF_FAST_PASSES.iter()).find(|(m, _)| m == n).map_or(plan::FRAME_ENTRY, |(_, e)| *e);
         out.push((n.to_string(), entry, u(w)));

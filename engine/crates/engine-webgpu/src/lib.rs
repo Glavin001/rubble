@@ -72,7 +72,7 @@ mod soft_skin;
 #[cfg(feature = "gpu")]
 pub use compute_spec::{cold_pipeline_creations, mark_first_step, mark_pipeline_compiled, note_pipeline_creation, pipeline_gated, pipeline_ready, register_pipeline_specs, set_pipeline_gate, ComputeSpec};
 #[cfg(feature = "gpu")]
-pub use explicit_modules::{set_explicit_module_override, EXPLICIT_BEAMS_SPLIT_GROUPS};
+pub use explicit_modules::{set_explicit_module_override, EXPLICIT_BEAMS_MEMBERS_WIDE, EXPLICIT_BEAMS_SPLIT_GROUPS};
 #[cfg(feature = "gpu")]
 pub use explicit_beams_gpu::{
     explicit_beams_shipped_wgsl, group_split_default, set_explicit_shader_checks_off, explicit_shader_module, explicit_shader_checks_off, explicit_compilation_options, SHADER_CHECKS_OFF_METAL, render_scene_json, CouplingCapacity, CouplingLayout, ExplicitBeamsGpu,

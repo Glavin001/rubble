@@ -79,10 +79,11 @@ pub fn perf_flags_default() -> u32 {
 /// bit for bit with the invariant check, the lab's torn 8-car mountain -12 %, no row slower);
 /// `RUBBLE_FLEET_GIANT_LIST=0` off. And [`PERF2_FLEET_GIANT_ANY`] (no length limit on the giant list;
 /// engine/docs/hoisted-detection.md §8.4: the CUDA matrix bit for bit with the invariant check, no row slower);
-/// `RUBBLE_FLEET_GIANT_ANY=0` off.
+/// `RUBBLE_FLEET_GIANT_ANY=0` off. And [`PERF2_MEMBERS_WIDE`] (every vehicle's own step on the wide passes
+/// under vehicle contact; vehicle-perf-first-principles.md §8.68); `RUBBLE_MEMBERS_WIDE=0` off.
 pub fn perf_flags2_default() -> u32 {
     let var = |k: &str| std::env::var(k).ok();
-    let base = var("RUBBLE_PERF_FLAGS2").and_then(|v| v.parse::<u32>().ok()).unwrap_or(PERF2_FLEET_HOIST | PERF2_FLEET_GIANT_LIST | PERF2_FLEET_GIANT_ANY);
+    let base = var("RUBBLE_PERF_FLAGS2").and_then(|v| v.parse::<u32>().ok()).unwrap_or(PERF2_FLEET_HOIST | PERF2_FLEET_GIANT_LIST | PERF2_FLEET_GIANT_ANY | PERF2_MEMBERS_WIDE);
     let hoist = match var("RUBBLE_FLEET_HOIST").as_deref() {
         Some("0") => 0,
         Some("1") => PERF2_FLEET_HOIST,
@@ -99,7 +100,12 @@ pub fn perf_flags2_default() -> u32 {
         Some("1") => PERF2_FLEET_GIANT_ANY,
         _ => base & PERF2_FLEET_GIANT_ANY,
     };
-    (base & PERF2_ALL & !(PERF2_FLEET_HOIST | PERF2_FLEET_GIANT_LIST | PERF2_FLEET_GIANT_ANY)) | hoist | pile | giant | any
+    let members = match var("RUBBLE_MEMBERS_WIDE").as_deref() {
+        Some("0") => 0,
+        Some("1") => PERF2_MEMBERS_WIDE,
+        _ => base & PERF2_MEMBERS_WIDE,
+    };
+    (base & PERF2_ALL & !(PERF2_FLEET_HOIST | PERF2_FLEET_GIANT_LIST | PERF2_FLEET_GIANT_ANY | PERF2_MEMBERS_WIDE)) | hoist | pile | giant | any | members
 }
 
 /// [`schedule::Switches::wide_list`]'s default on every host: on (car-step-floor.md §8: the

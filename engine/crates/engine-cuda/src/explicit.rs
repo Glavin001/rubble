@@ -279,10 +279,11 @@ impl CudaExplicitBeams {
         }
         // (A fleet with vehicle contact on the wide passes while its plan holds no group,
         // FramePlanner::set_vv_wide: the gate, the two passes with the bounds check, and
-        // the wide passes as its launches name them.)
+        // the wide passes as its launches name them; without wings plan::members_wide's.)
         if layout.spans.len() > 1 && layout.wide_capable() {
             let vv = [plan::VV_GATE.0, plan::VV_WIDE_NODES.0, plan::VV_WIDE_CLOSE.0];
-            out.extend(vv.iter().chain(plan::WIDE_PASSES.iter()).map(|m| Key::Split(m.to_string())));
+            let mw = [plan::members_wide_module_name(lanes), plan::members_first_module_name(lanes)];
+            out.extend(vv.iter().chain(plan::WIDE_PASSES.iter()).chain(mw.iter().filter(|_| !aero)).map(|m| Key::Split(m.to_string())));
         }
         // (Surface contact on the frame modules, split: the segments and the pass's
         // pipelines, which the saving host's planner may ask for.)

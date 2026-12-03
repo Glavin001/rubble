@@ -523,7 +523,7 @@ pub(crate) fn compile_all(slang_root: &Path, out_dir: &Path) -> Result<Compiled>
     // The frame module (`ExplicitBeamsGpu`, entry `explicit_beams_frame`), the same
     // with 512 lanes per vehicle for large vehicles, and the wide passes, one module per
     // entry point (aux: a workgroup a vehicle of 512 lanes; nodes and hits with slide nodes,
-    // EB_SLIDES: explicit::WIDE_SLIDES_PASSES). Their barriers order storage only: Slang
+    // EB_SLIDES: explicit::WIDE_SLIDES_PASSES; hits with the members' wide frame's end, EB_MW_HITS). Their barriers order storage only: Slang
     // lowers DeviceMemoryBarrierWithGroupSync with a texture barrier naga rejects (and an
     // empty statement Safari's parser rejects): `explicit_post` keeps storage and workgroup ones.
     vv.push(("explicit_beams".to_string(), "explicit_beams_frame", vec![("ENGINE_WGSL", "1")]));
@@ -533,7 +533,7 @@ pub(crate) fn compile_all(slang_root: &Path, out_dir: &Path) -> Result<Compiled>
     vv.push(("explicit_beams_aero".to_string(), "explicit_beams_frame", vec![("ENGINE_WGSL", "1"), ("EB_LANES", "256"), ("EB_AERO", "1")]));
     vv.push(("explicit_beams_aero_wide".to_string(), "explicit_beams_frame", vec![("ENGINE_WGSL", "1"), ("EB_LANES", "512"), ("EB_AERO", "1")]));
     for pass in ["begin", "rebase", "nodes", "beams", "tris", "end", "close", "hits", "centred_beams", "centred_nodes", "aux"] {
-        let defines = [vec![("ENGINE_WGSL", "1")], match pass { "aux" => vec![("EB_LANES", "512")], "nodes" | "hits" => vec![("EB_SLIDES", "1")], _ => vec![] }].concat();
+        let defines = [vec![("ENGINE_WGSL", "1")], match pass { "aux" => vec![("EB_LANES", "512")], "nodes" => vec![("EB_SLIDES", "1")], "hits" => vec![("EB_SLIDES", "1"), ("EB_MW_HITS", "1")], _ => vec![] }].concat();
         vv.push((format!("explicit_beams_wide_{pass}"), "", defines));
     }
     // Vehicle sleep's awake list (engine_kernel_manifest::explicit::SLEEP_LIST).

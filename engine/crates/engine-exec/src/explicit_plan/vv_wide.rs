@@ -20,7 +20,7 @@
 
 use super::schedule::{group_split_ops, surf_args_offset, ArgBuf, FrameKind, Grid, GroupOp, Op, SelfDispatch, SplitLaunch, Switches};
 use super::{
-    self_split_module_names, solo_rest_module_name, wide_list_module_name, Cmd, FramePlanner, BIND_MISC, BIND_TABLE,
+    members_first_module_name, members_wide_module_name, self_split_module_names, solo_rest_module_name, MEMBERS_FIRST_ENTRY, MEMBERS_WIDE_ENTRY, wide_list_module_name, Cmd, FramePlanner, BIND_MISC, BIND_TABLE,
     PERF_AHEAD_APART, PERF_HIT_SLOT_MAP, PERF_WHEELS_APART, PERF_WIDE_FUSED, PERF_WIDE_LIST, SOLO_REST_ENTRY, SURF_FAST_PASSES, VV_GATE,
     VV_WIDE_CLOSE, VV_WIDE_NODES, WIDE_AUX, WIDE_BEAMS_PASS, WIDE_BEGIN, WIDE_CENTRED_BEAMS, WIDE_CENTRED_NODES,
     WIDE_CLOSE, WIDE_END, WIDE_GRID_BUCKETS, WIDE_HITS, WIDE_LIST_ENTRY, WIDE_MAX_VEHICLES, WIDE_NODES, WIDE_PASSES,
@@ -114,7 +114,8 @@ pub fn gated_slot(offset: u64) -> WideSlot {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WideOp {
     /// The gate, one thread, on parameter copy `mode`: 0 the slots from the contact
-    /// plan's group count; 1 the self split's arguments zeroed, 2 the surface pass's (a
+    /// plan's group count (3: the wide passes' counts whatever the plan holds,
+    /// [`super::members_wide`]); 1 the self split's arguments zeroed, 2 the surface pass's (a
     /// frame's start, where the wide frame's walk, pairs and surface launches are not
     /// today's path's own: in a frame with a group nothing else clears them).
     Gate { mode: u32 },
@@ -130,6 +131,11 @@ pub enum WideOp {
     /// every vehicle when the plan holds a group, none otherwise.
     SelfMember(u32),
     SoloRest { copy: u32 },
+    /// Every vehicle's own step on the wide passes ([`super::members_wide`]): the members'
+    /// module ([`MEMBERS_WIDE_ENTRY`]), a workgroup a vehicle on step `copy`'s parameter
+    /// copy (the coupling's step, the tyres, a pending reset of the throttles); with
+    /// `first` its first step's ([`MEMBERS_FIRST_ENTRY`]: the rays and the bars, copy 0).
+    Members { copy: u32, first: bool },
 }
 
 impl WideOp {
@@ -141,6 +147,7 @@ impl WideOp {
             WideOp::SurfBind { pass, .. } => SURF_FAST_PASSES[pass as usize].0,
             WideOp::SelfMember(_) => "explicit self step",
             WideOp::SoloRest { .. } => "explicit self solo hits",
+            WideOp::Members { .. } => "explicit wide members",
         }
     }
 }
@@ -491,7 +498,12 @@ pub(super) fn launch(op: &WideOp, aero: bool, lanes: u32) -> SplitLaunch {
             entry: VV_GATE.1,
             copy: mode,
             grid: Grid::Groups(1),
-            binding10: Some([ArgBuf::Plan, ArgBuf::SelfSplit, ArgBuf::Surf][mode as usize]),
+            // (Mode 3, the members' frame: the plan's arguments, as mode 0.)
+            binding10: Some(match mode {
+                1 => ArgBuf::SelfSplit,
+                2 => ArgBuf::Surf,
+                _ => ArgBuf::Plan,
+            }),
             binding11: Some(ArgBuf::Wide),
         },
         WideOp::Pass { kind, copy, slot } => l(pass_module(kind), copy, slot, None),
@@ -502,16 +514,19 @@ pub(super) fn launch(op: &WideOp, aero: bool, lanes: u32) -> SplitLaunch {
             l((&name, entry), s, WideSlot::Old, Some(ArgBuf::SelfSplit))
         }
         WideOp::SoloRest { copy } => l((&solo_rest_module_name(aero, lanes, true), SOLO_REST_ENTRY), copy, WideSlot::Old, None),
+        // (The self split step's bindings, as the members' own module and the list.)
+        WideOp::Members { copy, first: false } => l((members_wide_module_name(lanes), MEMBERS_WIDE_ENTRY), copy, WideSlot::Nv, Some(ArgBuf::SelfSplit)),
+        WideOp::Members { copy, first: true } => l((members_first_module_name(lanes), MEMBERS_FIRST_ENTRY), copy, WideSlot::Nv, Some(ArgBuf::SelfSplit)),
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::schedule::{frame, split_launch};
     use super::super::{ExplicitUpload, Kernel, W_PERF_FLAGS};
     use super::*;
 
-    fn cars(n: usize, surface: bool) -> Vec<engine_softbody::explicit_beams::ExplicitBeams> {
+    pub(crate) fn cars(n: usize, surface: bool) -> Vec<engine_softbody::explicit_beams::ExplicitBeams> {
         use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitBeamsSettings};
         let text = "nodes\n0, 0.0, 0.0, 0.0\n1, 0.3, 0.0, 0.0\n2, 0.0, 0.3, 0.0\nbeams\n0, 1\n1, 2\n2, 0\nend\n";
         (0..n)
@@ -524,7 +539,7 @@ mod tests {
             .collect()
     }
 
-    fn switches(ready: &dyn Fn(&str) -> bool, vehicles: usize, lanes: u32) -> Switches<'_> {
+    pub(crate) fn switches(ready: &dyn Fn(&str) -> bool, vehicles: usize, lanes: u32) -> Switches<'_> {
         Switches {
             group_split: true,
             group_split_tests: true,
@@ -625,6 +640,8 @@ mod tests {
         let steps = 4;
         let mut planner = FramePlanner::new(&up.layout);
         planner.set_wide(true);
+        // (This schedule, not the members' own steps on the wide passes, members_wide.)
+        planner.set_perf_flags2(planner.perf_flags2() & !super::super::PERF2_MEMBERS_WIDE);
         let off = frame(&mut planner, &sw, steps);
         assert!(off.kind.self_split_vv && !off.kind.vv_wide);
         planner.set_vv_wide(true);
@@ -718,6 +735,7 @@ mod tests {
         let steps = 4;
         let mut planner = FramePlanner::new(&up.layout);
         planner.set_perf_flags(super::super::perf_flags_default());
+        planner.set_perf_flags2(planner.perf_flags2() & !super::super::PERF2_MEMBERS_WIDE);
         planner.set_wide(true);
         planner.set_vv_wide(true);
         planner.set_vv_wide_seen(Some(1));

@@ -434,6 +434,12 @@ groupshared uint gsBlk[GRID_BLOCKS];
 #else
 #define EB_A2(b) false
 #endif
+// Every vehicle's own step on the wide passes under vehicle contact (the host's
+// explicit_plan::members_wide, PERF2_MEMBERS_WIDE): bit 2 of the word after the sleep
+// record (sleepPad0, whose values 0..2 are vehicle sleep's listed dispatch, its tests
+// masked to & 3u) in every parameter copy of such a frame, and in no other frame's
+// (explicit_beams_members_wide.slang; such a frame has no vehicle sleep).
+bool mwOn() { return (gP.sleepPad0 & 4u) != 0u; }
 // Storage and workgroup writes visible to the whole workgroup: one barrier. HLSL's
 // AllMemoryBarrierWithGroupSync orders both (device and groupshared memory) and every
 // target lowers it to one barrier that does: CUDA `__syncthreads()` (global and shared
@@ -517,3 +523,6 @@ Surface contactSurfaceV(uint v, uint w)
 #include "explicit_beams_vv_edges.slang"
 #endif
 #include "explicit_beams_vv_levels.slang"
+#if defined(EB_VV_WIDE) || defined(EB_MW) || defined(EB_MW_HITS)
+#include "explicit_beams_members_wide.slang"
+#endif

@@ -39,12 +39,13 @@ mod keep_pile;
 pub use keep_pile::{fleet_pile_words, hoist_acc_words, pad_hoist_acc};
 mod contact_error;
 mod carried;
-pub use carried::{carried2_in, carried2_out, carried_in, carried_out, CARRIED2_WORD, CARRIED_FLAGS, CARRIED_WORD, PERF2_ALL, PERF2_FLEET_GIANT_ANY, PERF2_FLEET_GIANT_LIST, PERF2_FLEET_HOIST, PERF2_FLEET_KEEP_PILE, PERF_OFFSETS_BY_TRI};
+pub use carried::{carried2_in, carried2_out, carried_in, carried_out, CARRIED2_WORD, CARRIED_FLAGS, CARRIED_WORD, PERF2_ALL, PERF2_FLEET_GIANT_ANY, PERF2_FLEET_GIANT_LIST, PERF2_FLEET_HOIST, PERF2_FLEET_KEEP_PILE, PERF2_HOST, PERF2_MEMBERS_WIDE, PERF_OFFSETS_BY_TRI};
 pub use contact_error::contact_error;
 pub use edge::{PERF_FLEET_FAMILY, PERF_LEVELS_ONCE_OFFSETS};
 pub mod perf_bits;
 pub use perf_bits::perf_flags2_default;
 pub mod vv_wide;
+pub mod members_wide;
 
 use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitKind, StaticShape};
 use glam::Vec3;
@@ -2906,6 +2907,7 @@ pub struct FramePlanner {
     /// [`Self::set_coupled_wide`] ([`perf_bits::coupled_wide_default`]).
     coupled_wide: bool,
     levels_once_offsets: bool, // (PERF_LEVELS_ONCE_OFFSETS: outside the words)
+    perf2_host: u32, // (carried::PERF2_HOST, the callers' second word's: outside the words)
     /// Continuous contact (the split path's members in two halves) and its response ([`continuous::CcMode`]).
     pub continuous: continuous::CcMode,
 }
@@ -2938,6 +2940,7 @@ impl FramePlanner {
             aero: layout.aero,
             coupled_wide: perf_bits::coupled_wide_default(),
             levels_once_offsets: perf_flags_default() & PERF_LEVELS_ONCE_OFFSETS != 0,
+            perf2_host: if layout.words[W_EDGE] != 0 { 0 } else { perf_flags2_default() & PERF2_HOST },
             continuous: Default::default(),
         }
     }
