@@ -1,10 +1,56 @@
 # The vehicle kit
 
-A vehicle written as source code: a list of typed parts on a layout
-(`engine-vehiclegen/src/kit/`), turned into a node-beam car by one back end (the parts
-are written as a neutral finite-element summary and reduced like a converted model, so
-every beam's strength is the steel between its nodes). This page is the rulebook for
-writers of vehicles; `generated-vehicles-lessons.md` is the log behind it.
+Anything that crashes, written as source code and turned into a node-beam body by one back
+end (`engine-vehiclegen/src/kit/`). The pieces are written as a neutral finite-element
+summary and reduced like a converted model, so every beam's strength is the steel between
+its nodes. This page is the rulebook for writers of vehicles;
+`generated-vehicles-lessons.md` is the log behind it.
+
+## The compositional core (`kit::asm`, `kit::prim`)
+
+A thing is an **assembly**: pieces and how they are fastened, with nothing underneath it. It
+is ordinary code, so a vehicle is a function that adds pieces, a part type is a function or
+a struct that returns pieces, and any of it can be changed, parameterised or replaced.
+
+- **Pieces** are made from general shapes (`kit::prim`), none of which knows what a vehicle
+  is:
+  - `sweep`: a section swept along a path; the outline (`rect`, `hat`, any polygon) may
+    change from station to station, closed (a cell) or open (a channel). Rails, pillars, sills,
+    frame members, tubes, booms;
+  - `grid`: a panel over a grid of points with holes. Floors, skins, bulkheads, hulls;
+  - `cuboid`, `wheel_solid`: blocks with a stated mass (engines, loads, wheels).
+- Each piece has a **role** (welded body, hinged closure, bolted part, block), a material (a
+  named steel grade, or any metal by its own density, stiffness, yield and flow), a gauge,
+  what rides on it, and whether it is painted outer surface.
+- **Fastenings** name two pieces and a kind (weld, hinge, latch, bolt, bond) and a place:
+  given points, or `Touch`, wherever the two pieces' sheets really come within a weld's reach.
+  The assembly places them itself.
+- **Axles** are data; each gives its wheels and hubs.
+- `mirror_left` makes the right side from every `_l` piece, fastening and point.
+
+What the writer gets for free (`Assembly::resolve`), each failure named with the piece and
+what to do:
+- every sheet finite, named once, at a real gauge; every block with a mass;
+- **no fastening across a gap**: two pieces told to weld that do not touch is an error that
+  says how far apart they are;
+- the body is one welded whole (a piece welded to nothing in the chain is named);
+- nothing rides on nothing (a piece fastened to nothing is named);
+- then the back end's own gates: the reduction's lint and stability checks and the
+  rulebook's bands.
+
+Whole assemblies are registered in `kit::wholes` (`gen_summary NAME --params FILE` writes one):
+
+- `kit_frame` is a ladder-frame cart: the core's proof that an assembly needs no car design.
+  It reduces to 69 nodes and 422 beams with its mass exact and lint clean. It misses only
+  bands calibrated for passenger cars (node count, skin coverage).
+- `kit_fit` is any measured object from its fit file (`tools/vehicle-kit/fit.py`, local
+  data). Members are swept and panels gridded, each at its own gauge and material. Body
+  pieces are welded where they touch, and closures and bolted pieces are held where they
+  touch.
+
+The older `kit::Vehicle` / `PartDef` layer, where kit parts stand in for a registry design's
+members (`sedan_kit`, `twin_midsize`), is kept until the assemblies replace it. New work
+goes on assemblies.
 
 ## What a kit car models, and what it leaves out
 

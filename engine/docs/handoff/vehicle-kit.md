@@ -299,12 +299,23 @@ Rows still failing, by cause (the per-part list is `twin_parts.md`, local):
   (front door and hood sums fail), and about 200 kg of body steel the reference has in small
   parts the catalog does not name.
 
+## Started since the handoff was written (2026-12-03, later)
+
+- **The compositional core exists**: `kit::asm` (assembly, pieces, fastenings placed where
+  pieces touch, the body checked as one welded whole) and `kit::prim` (sweep with a
+  changing section, grid panel, blocks). `kit::wholes::kit_frame` (a ladder-frame cart)
+  goes through the back end with no design under it. See `docs/vehicle-kit.md`, "The
+  compositional core".
+- **`kit_fit`** builds an assembly from a fit file. The fitter (`tools/vehicle-kit/fit.py`)
+  and the shape check (`shape.py`) were being written by a worker on branch `kit-fit`; see
+  the last section of this file for whether they landed.
+
 ## TODO, in order
 
 1. Decide with the owner where fitted values live (see the open question).
-2. Design the compositional kit (the requirement above): primitives, named points, joins
-   resolved after all parts, a vehicle with no base design. Write it up briefly and show the
-   owner before building; keep the back end and tools.
+2. The compositional core is built (above). Still to add: named points and edges a piece
+   exposes for a neighbour to attach to; hinges and latches placed by the closure's own
+   geometry; mechanical blocks for a car (powertrain, tank, seats) with their mounts.
 3. The fitter and the shape check (`shape.py`, overlay drawings), on the outer surface and
    layout first. Show the owner the twin at rest over the reference.
 4. Rebuild the twin on it, group by group, each part fitted and shape-checked; the gate of
