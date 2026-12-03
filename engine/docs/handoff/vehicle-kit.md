@@ -837,3 +837,16 @@ part, `roofcmp.py` the roof's beams):
   build as before). The cover then carries 14.1 kg on 20 nodes (median 278 kN/m), and stays
   one piece in the pole at 32 and 80 km/h (it was two and three flaps); in the offset its
   struck corner still hangs down as a hook, now joined.
+- `CARRIED` over four meshes (`twin_je` + `CARRIED`): 33-34 of 51 rows against the measured
+  car (32-35 without), 64-65 of 105 (63-67), 37-41 of 54 inside the four cars' range (39-44);
+  what it adds outside is the crush depth of the 80 km/h offset and the 32 km/h pole. Adopted
+  for the front cover staying whole and its mass where the measured car carries it
+  (working twin: `out/kit/fit/twin_jc_params.json`, lumps `*_lumps_car.json`).
+- The right door: both cars' door rings are mirror-symmetric (`doorring.py --side r`), so the
+  twin's right door opening half of the measured car's in every crash comes from what loads
+  it. `LUMP_FRAME` + `LUMP_SPLIT` + `CARRIED` together: the 56 wall's doors match (left 37 /
+  right 47 mm against 38 / 43), but the offset's pitch goes to 16.8° at 64 km/h and 23.9° at
+  80 (range to 10.2 and 20.5) and 38 of 54 are inside. Not adopted. The engine block's place
+  moves the doors and the pitch together: the next step is why the engine's box, shorter
+  along the car by the reduction's frame (0.47 m against 0.55), pitches the car (its stop
+  against the firewall, the measured car's 0.51 m).
