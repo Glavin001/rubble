@@ -1610,3 +1610,15 @@ part, `roofcmp.py` the roof's beams):
   floor's strength across at depth (cross members and floor pan) on the twin against its
   reference, and whether the lower cabin's strength along the car (too strong in the frontals)
   and across it (too weak at the pole) can both come from the part table's ranges.
+- The floor's cross members at the most of the references' gauge (2026-12-03, four fitted
+  meshes): the pole's door 162 -> 84-91 mm at 32 km/h and 673 -> 447 at 80, as the measurement
+  above predicts, but the frontals' door openings fall below every reference (the 56 wall's 57
+  -> 31 mm) and the score to 46-47 of 67 (was 54). With the sill and tunnel lowered to 0.25-0.35
+  of their range (inside the part table's mass) and the floor pan at its least as well: 45-47,
+  the frontals' door rows unchanged. So the frontal door openings follow the floor's cross
+  members too, not the sill along the car: a floor that holds the pole also holds the door ring
+  square in a frontal. The references do both, so the twin's floor is missing a distinction the
+  references have, not a gauge: the next step is where their floors are strong across (at the
+  pole's station and the seat cross members) and where they yield in shear (the door ring's
+  lower corners), measured on their meshes, before another change. Nothing adopted; the best
+  build stays the 54 of 67.
