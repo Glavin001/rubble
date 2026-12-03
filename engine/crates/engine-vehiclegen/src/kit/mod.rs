@@ -25,6 +25,7 @@ pub mod cabin;
 pub mod cabin_floor;
 pub mod cabin_side;
 pub mod fitted;
+pub mod lumps;
 pub mod front;
 pub mod greenhouse;
 pub mod join;

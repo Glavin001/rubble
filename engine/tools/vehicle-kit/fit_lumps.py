@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
 """What a measured car carries that is not its body: its lumps, the mass that rides, its wheels.
 
-    python3 -I tools/vehicle-kit/fit_lumps.py REF_SUMMARY OUT.json
+    python3 -I tools/vehicle-kit/fit_lumps.py REF_SUMMARY OUT.json [GROUPS.json]
+
+GROUPS.json: the reduction's groups of the reference (`fe_convert REF_SUMMARY --out DIR
+--coarse-only --groups GROUPS.json`); a block's mounts are then where its parts that the
+reduction holds in a lump meet anything outside it.
 
 Companion to `fit.py` (which fits the body, closures and skin). Reads a neutral summary and
 writes, for the kit's `kit_fit` assembly:
 
 - `blocks`: each group of heavy parts that is rigid in a crash (the powertrain, the fuel
   tank, the front and rear subframes, the steering) as one block: its mass, its extent, its
-  mass centre, `half` (the half sizes of the uniform box with the group's own second moments), and its mounts, the places where the group's parts are fastened to the body (at most eight, spread out) (from the summary's own joins; a group with no mount on the body rides instead);
+  mass centre, `half` (the half sizes of the uniform box with the group's own second moments), and its mounts, the places where the group's parts are fastened to the body (at most eight: its join points clustered into bolt places, as the reduction clusters them) (from the summary's own joins; a group with no mount on the body rides instead);
 - `rides`: the mass that has no strength of its own and rides on the body where it is
   (seats, interior, trim, fluids, the exhaust): per cell of `RIDE_CELL`, from the summary's
   nodes, its mass, box and mass centre. A seat written
@@ -34,7 +38,8 @@ AS_BLOCK = {"subframe_front"}  # catalog body parts fitted as blocks (bolted on,
 # long under the floor, sized by its mass spread, and its mounts took the front's work)
 RIDES = {"other_seats", "other_interior", "other_trim", "other_unnamed", "other_brackets", "other_exhaust"}
 GEAR = {"other_wheels_brakes", "other_suspension"}
-MOUNTS = 8
+MOUNTS = 8  # at most this many bolt places a block, as the reduction keeps
+BOLT_R = 0.15  # m: join points this close are one bolt place (the reduction's lump cluster radius)
 RIDE_CELL = 0.5  # m: riding mass is written per cell of this size, where the summary's nodes carry it
 
 
@@ -66,15 +71,22 @@ def group(p, L):
     return g if g.startswith("other_") else "other_trim"
 
 
-def spread(points, n):
-    """at most n of the points, each the farthest from those already kept"""
-    if len(points) <= n:
-        return points
-    c = [sum(p[k] for p in points) / len(points) for k in range(3)]
-    keep = [max(points, key=lambda p: math.dist(p, c))]
-    while len(keep) < n:
-        keep.append(max(points, key=lambda p: min(math.dist(p, k) for k in keep)))
-    return keep
+def bolts(points, n, r=BOLT_R):
+    """the places a group is fastened: its join points clustered within r (greedy, in order,
+    largest clusters first; at most n), as the reduction clusters a summary's joins into
+    mount sites. One bolt is many FE join points; written as single points, the eight most
+    spread out of them made eight sites where the measured car has five, and the subframe's
+    mounts took 53 kJ of the offset crash against the measured car's 29 (its rails 16 against 29)"""
+    cl = []
+    for p in points:
+        c = next((c for c in cl if math.dist(c[1], p) <= r), None)
+        if c:
+            c[0].append(p)
+            c[1] = [sum(q[k] for q in c[0]) / len(c[0]) for k in range(3)]
+        else:
+            cl.append([[p], list(p)])
+    cl.sort(key=lambda c: -len(c[0]))
+    return [c[0] for c in cl[:n]]
 
 
 def box(ps):
@@ -137,16 +149,41 @@ def main():
         if g:
             by.setdefault(g, []).append(p)
     body_ids = {i for i, g in gid.items() if g == "body"}
+    # the reduction's own lumps (`fe_convert --groups`), when given: a block is fastened where
+    # the parts the reduction holds in a lump meet anything outside it. The brackets welded to
+    # the body that a subframe is bolted to are body there; counted as the subframe's, their
+    # welds to the body (radiator corners, firewall supports) were three more mount pairs
+    in_lump, in_body = set(), set()
+    if len(sys.argv) > 3:
+        for name, ps in json.load(open(sys.argv[3])).items():
+            if name == "engine" or name.startswith("lump_") or name.startswith("subframe"):
+                in_lump |= set(ps)
+            elif name == "body":
+                in_body |= set(ps)
     res = dict(format=1, blocks=[], rides=[], axles=[])
     rides_too = []
     for g in sorted(RIGID & set(by)):
         pts = []
         mine = {p["id"] for p in by[g]}
+        core = {p["id"] for p in by[g] if p["name"] in in_lump} or mine
+        outside = body_ids | {p["id"] for p in m["parts"] if p["name"] in in_body}
+        built = {}  # a join point: whether the body steel there is steel the twin builds
         for j in m.get("joins", []):
             a, b = j.get("a"), j.get("b")
-            other = b if a in mine else a if b in mine else None
-            if other in body_ids:
-                pts += [list(map(float, x)) for x in j.get("points_m") or []]
+            other = b if a in core else a if b in core else None
+            if other in outside:
+                for x in j.get("points_m") or []:
+                    pts.append(list(map(float, x)))
+                    built[tuple(pts[-1])] = built.get(tuple(pts[-1]), False) or other in body_ids
+        lumped = [p for p in by[g] if p["name"] in in_lump]
+        if not pts and lumped:
+            # a lump the reduction finds no body join for (a steering rack on its cradle, a
+            # tank on straps) it mounts at the four lower corners of its box: so does the twin
+            # (the kit puts each on its own body's point nearest the corner, as the reduction does)
+            bx = box(lumped)
+            corners = [[x, bx["lo"][1], z] for x in (bx["lo"][0], bx["hi"][0]) for z in (bx["lo"][2], bx["hi"][2])]
+            res["blocks"].append(dict(name=g[len("other_"):], group=g, mounts=[[round(v, 4) for v in q] for q in corners], snap=[0, 1, 2, 3], **box(by[g])))
+            continue
         if not pts:
             # held only by other rigid groups (a steering rack and column on the subframe):
             # it rides. Blocks fastened to each other become one rigid group in the reduction
@@ -154,7 +191,13 @@ def main():
             # the dash; the powertrain, exhaust and both subframes one 3.4 m lump, 165 g)
             rides_too.append(g)
             continue
-        res["blocks"].append(dict(name=g[len("other_"):], group=g, mounts=[[round(v, 4) for v in q] for q in spread(pts, MOUNTS)], **box(by[g])))
+        # a bolt place on a bracket the reduction hosts in the body but the twin does not build
+        # (an engine mount's bracket, fitted as the powertrain's): the kit joins it to its own
+        # body's nearest point, as the reduction joins a mount, and says how far that was
+        cl = bolts(pts, MOUNTS)
+        mounts = [[round(sum(q[k] for q in c) / len(c), 4) for k in range(3)] for c in cl]
+        snap = [i for i, c in enumerate(cl) if not any(built[tuple(q)] for q in c)]
+        res["blocks"].append(dict(name=g[len("other_"):], group=g, mounts=mounts, snap=snap, **box(by[g])))
     res["rides"] = rides(ref, [p for g in sorted((RIDES & set(by)) | set(rides_too)) for p in by[g]])
     # wheels: each axle's corners, tyre and rim against the rest of the corner
     gear = [p for g in GEAR & set(by) for p in by[g]]

@@ -1,0 +1,100 @@
+//! A measured object's lumps on an assembly (`tools/vehicle-kit/fit_lumps.py`): each rigid
+//! group as a block bolted at its mounts, the mass that rides, each axle's wheel and hub mass.
+
+use super::asm::{Assembly, Fasten, Piece, Place, Role};
+use super::{prim, JoinKind, Material};
+use glam::DVec3;
+use serde_json::Value;
+
+fn v3(v: &Value) -> Option<DVec3> {
+    Some(DVec3::new(v.get(0)?.as_f64()?, v.get(1)?.as_f64()?, v.get(2)?.as_f64()?))
+}
+
+/// Half the side of a riding mass's box (m).
+const RIDE_HALF: f64 = 0.05;
+
+
+/// The lumps a lumps file states (`tools/vehicle-kit/fit_lumps.py`): each block bolted at its
+/// mounts to the metal piece (body or bolted frame) nearest each (an error when none is within `reach`), each riding
+/// mass on the body piece nearest its mass centre, and each axle's wheel and hub mass.
+pub fn add_lumps(a: &mut Assembly, lumps: &Value, reach: f64) -> Result<(), String> {
+    // (a lump is mounted on metal: the body or a bolted frame, at the mounts nearest them.
+    // Not on another block: the reduction makes blocks fastened together one rigid group)
+    let body: Vec<usize> = (0..a.pieces.len()).filter(|i| matches!(a.pieces[*i].role, Role::Body | Role::Bolted) && matches!(a.pieces[*i].material, Material::Steel(_) | Material::Metal { .. })).collect();
+    let nearest = |a: &Assembly, p: DVec3| body.iter().map(|i| (prim::nearest(p, &a.pieces[*i].mesh).0, *i)).min_by(|x, y| x.0.total_cmp(&y.0));
+    for b in lumps["blocks"].as_array().map_or(&[][..], Vec::as_slice) {
+        let name = format!("lump_{}", b["name"].as_str().unwrap_or("block"));
+        let (lo, hi) = (v3(&b["lo"]).ok_or(format!("{name}: no box"))?, v3(&b["hi"]).ok_or(format!("{name}: no box"))?);
+        // the block about its measured mass centre, inside its extent: a block's mass is
+        // spread over its faces, so its box's middle is where its mass is
+        let cg = v3(&b["cg"]).map_or(0.5 * (lo + hi), |c| c.clamp(lo, hi));
+        // the uniform box with the group's own mass spread (`half`), kept inside its extent;
+        // without it, the largest box about the mass centre inside the extent
+        let room = (cg - lo).min(hi - cg);
+        let half = v3(&b["half"]).map_or(room, |h| h.min(room)).max(DVec3::splat(0.02));
+        a.add(Piece::block(&name, b["mass_kg"].as_f64().unwrap_or(0.0), prim::cuboid(cg - half, cg + half)));
+        let pts = |v: &Value| -> Vec<DVec3> { v.as_array().map_or_else(Vec::new, |m| m.iter().filter_map(v3).collect()) };
+        let mut by: std::collections::BTreeMap<usize, Vec<DVec3>> = std::collections::BTreeMap::new();
+        // (`snap`: mounts the measured car makes on steel this body does not build, a bracket
+        // or a lump's box corner where it has no join to the body: each is joined at this
+        // body's point nearest it, as the reduction joins a mount, and noted with its distance)
+        let snap: Vec<usize> = b["snap"].as_array().map_or_else(Vec::new, |v| v.iter().filter_map(|x| x.as_u64().map(|x| x as usize)).collect());
+        for (k, m) in pts(&b["mounts"]).into_iter().enumerate() {
+            if let (true, Some((d, i))) = (snap.contains(&k), nearest(a, m)) {
+                if d > reach {
+                    a.notes.push(format!("{name}: mount {k} on steel this body does not build, joined {:.0} mm away on {}", d * 1e3, a.pieces[i].name));
+                }
+                by.entry(i).or_default().push(prim::nearest(m, &a.pieces[i].mesh).1);
+                continue;
+            }
+            match nearest(a, m) {
+                Some((d, i)) if d <= reach => by.entry(i).or_default().push(m),
+                Some((d, i)) => return Err(format!("{name}: its mount at {m:.2?} is {:.0} mm from the nearest body piece ({}); the body is not where the mount is", d * 1e3, a.pieces[i].name)),
+                None => return Err(format!("{name}: no body to mount on")),
+            }
+        }
+        for (i, pts) in by {
+            a.fastens.push(Fasten { a: name.clone(), b: a.pieces[i].name.clone(), kind: JoinKind::Bolt, place: Place::Points(pts) });
+        }
+    }
+    // every block is held by the body
+    for p in a.pieces.iter().filter(|p| p.role == Role::Block) {
+        if !a.fastens.iter().any(|f| f.a == p.name || f.b == p.name) {
+            return Err(format!("{}: no mounts", p.name));
+        }
+    }
+    // what rides (seats, interior, trim; per cell of the measured car, `fit_lumps.py`) is a
+    // small light plastic box at its mass centre, bonded at its lower corners to the one metal
+    // piece nearest that centre, a closure's included: the reduction carries plastic as mass on
+    // the nodes round it, so the mass stays where it is. (Body only put a door's trim on the
+    // pillars and sill round it, 45 kg on the door ring that the measured car carries in its
+    // doors; a corner each to its own nearest piece strapped a box across a shut line)
+    let carriers: Vec<usize> = (0..a.pieces.len()).filter(|i| a.pieces[*i].role != Role::Block && matches!(a.pieces[*i].material, Material::Steel(_) | Material::Metal { .. })).collect();
+    for (k, r) in lumps["rides"].as_array().map_or(&[][..], Vec::as_slice).iter().enumerate() {
+        let name = format!("rides_{}", r["group"].as_str().unwrap_or("mass").trim_start_matches("other_"));
+        let cg = v3(&r["cg"]).ok_or("a riding mass with no mass centre")?;
+        let (lo, hi) = (v3(&r["lo"]).unwrap_or(cg), v3(&r["hi"]).unwrap_or(cg));
+        // a small box: it only carries its mass at its place (a larger one's own plastic
+        // outweighed a light cell's mass, and at the car's edge it read as outer surface)
+        let half = (cg - lo).min(hi - cg).clamp(DVec3::splat(0.01), DVec3::splat(RIDE_HALF));
+        let mut piece = Piece::sheet(if a.piece(&name).is_some() { format!("{name}_{k}") } else { name }, Role::Bolted, Material::Plastic, 0.5e-3, prim::cuboid(cg - half, cg + half));
+        piece.mass = (r["mass_kg"].as_f64().unwrap_or(0.0) - piece.own_mass()).max(0.0);
+        let i = carriers.iter().map(|i| (prim::nearest(cg, &a.pieces[*i].mesh).0, *i)).min_by(|x, y| x.0.total_cmp(&y.0)).ok_or("riding mass: no metal")?.1;
+        // fastened at its four lower corners (a seat bolted to the floor at its feet): one
+        // fastening put the whole mass on one node
+        for (sx, sz) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+            let corner = cg + DVec3::new(sx * half.x, -half.y, sz * half.z);
+            let at = prim::nearest(corner, &a.pieces[i].mesh).1;
+            a.fastens.push(Fasten { a: piece.name.clone(), b: a.pieces[i].name.clone(), kind: JoinKind::Bond, place: Place::Points(vec![0.5 * (at + corner)]) });
+        }
+        a.add(piece);
+    }
+    let mut axles = a.axles.clone();
+    axles.sort_by(|p, q| q.z.total_cmp(&p.z));
+    for (ax, l) in axles.iter_mut().zip(lumps["axles"].as_array().map_or(&[][..], Vec::as_slice)) {
+        ax.wheel_kg = l["wheel_kg"].as_f64().filter(|m| *m > 0.0).unwrap_or(ax.wheel_kg);
+        ax.hub_kg = l["hub_kg"].as_f64().filter(|m| *m > 0.0).unwrap_or(ax.hub_kg);
+    }
+    a.axles = axles;
+    Ok(())
+}
