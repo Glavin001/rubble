@@ -321,7 +321,9 @@ fn side_ring(parts: &[Part]) -> Vec<Part> {
         // (below the belt the shell's faces nearest its nodes spread along the sill)
         let (Some(lo), Some(hi)) = (slab(b, tb - 0.40, tb - 0.30), slab(b, tb - 0.08, tb)) else { continue };
         let dir = (hi - lo) / (hi.y - lo.y);
-        let (foot, head) = (DVec3::new(lo.x, top(sill), lo.z), lo + dir * (top(rail) - 0.03 - lo.y));
+        // (`GEN_FE_FEET=1`, measured: a pillar's foot runs down over the sill to its bottom)
+        let foot_y = if measured::feet() { sill.v.iter().map(|v| v.y).fold(f64::MAX, f64::min) } else { top(sill) };
+        let (foot, head) = (DVec3::new(lo.x, foot_y, lo.z), lo + dir * (top(rail) - 0.03 - lo.y));
         for (k, (p, q)) in [(foot, lo), (lo, head)].into_iter().enumerate() {
             let (v, t) = box_tube(p, q, DVec3::Z, B_PILLAR.0, B_PILLAR.1);
             out.push(Part { name: format!("b_pillar_reinforcement_{k}_{s}"), kind: "shell", material: b.material.clone(), thickness: Some(gauge), mass: area(&v, &t) * gauge * RHO_STEEL, added: 0.0, v, t });
@@ -563,15 +565,28 @@ pub fn write(name: &str, params: &str, dir: &std::path::Path) -> Result<Vec<Stri
         rail.mass += r.mass;
     }
     rail_root_gauge(&mut parts);
+    let steel = |p: &[Part]| p.iter().map(|p| p.mass).sum::<f64>();
+    let before = steel(&parts);
+    measured::rocker_outer(&mut parts);
     let ring = side_ring(&parts);
     parts.extend(ring);
+    let ring_kg = steel(&parts) - before;
     let heel = heel_kick(&parts);
     parts.extend(heel);
+    let before = steel(&parts);
     measured::floor_members_on(&mut parts);
+    let cowl = measured::cowl_sides(&parts);
+    parts.extend(cowl);
+    measured::a_pillar_feet(&mut parts);
+    measured::hinge_pillar_feet(&mut parts);
+    measured::upper_rail_roots(&mut parts);
+    let a_reinf = measured::a_pillar_reinforcement(&parts);
+    parts.extend(a_reinf);
     let cells = measured::roof_cross_members(&parts);
     parts.extend(cells);
     let saddles = measured::tunnel_saddles(&parts);
     parts.extend(saddles);
+    let rule_kg = ring_kg + steel(&parts) - before;
     if !std::env::var("GEN_FE_PANE_FRAME").is_ok_and(|v| v == "0") {
         parts.extend(["glass_windshield", "glass_rear"].iter().filter_map(|n| pane_frame(n, b.parts.get(n)?)));
     }
@@ -640,6 +655,7 @@ pub fn write(name: &str, params: &str, dir: &std::path::Path) -> Result<Vec<Stri
         b.t = refine(&mut b.v, std::mem::take(&mut b.t));
         b
     }));
+    measured::keep_kerb_mass(&mut parts, rule_kg);
     let files = files(name, &parts, &joins, &spec)?;
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     for (f, bytes) in files {
