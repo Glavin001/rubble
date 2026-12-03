@@ -45,7 +45,9 @@ pub fn role(catalog: &str) -> Role {
     }
 }
 
-fn member(m: &Value) -> Result<(super::shape::Tri, bool), String> {
+/// A member swept through its stations: one mesh, or with `split` one per run of its wall
+/// ([`super::wall_runs`]), each with its wall relative to the member's mean.
+fn member(m: &Value, split: bool) -> Result<(Vec<(super::shape::Tri, f64)>, bool), String> {
     let pts = |k: &str| -> Result<Vec<DVec3>, String> { m[k].as_array().ok_or(format!("member: no `{k}`"))?.iter().map(|p| v3(p).ok_or(format!("member: a bad point in `{k}`"))).collect() };
     let (path, u, v) = (pts("path")?, pts("u")?, pts("v")?);
     let secs = m["sections"].as_array().ok_or("member: no sections")?;
@@ -59,7 +61,10 @@ fn member(m: &Value) -> Result<(super::shape::Tri, bool), String> {
         })
         .collect::<Result<_, String>>()?;
     let closed = m["closed"].as_bool().unwrap_or(true);
-    Ok((prim::sweep(&st, closed)?, closed))
+    let along: Vec<f64> = path.iter().scan((0.0, path[0]), |s, p| { s.0 += (*p - s.1).length(); s.1 = *p; Some(s.0) }).collect();
+    let wall: Vec<f64> = m["wall_m"].as_array().map_or_else(Vec::new, |w| w.iter().filter_map(Value::as_f64).collect());
+    let runs = if split { super::wall_runs::runs(&along, &wall) } else { vec![(0, st.len() - 1, 1.0)] };
+    Ok((runs.iter().map(|&(a, b, w)| prim::sweep(&st[a..=b], closed).map(|t| (t, w))).collect::<Result<_, _>>()?, closed))
 }
 
 /// A part pressed round several faces: one panel per face, in one mesh (the panels meet at
@@ -395,7 +400,8 @@ pub fn member_joints(a: &mut Assembly, members: &[String]) {
     let is = |n: &str| members.iter().any(|m| m == n) && a.piece(n).is_some_and(|p| p.role == Role::Body);
     let mut pts = Vec::new();
     for f in &a.fastens {
-        if f.kind != JoinKind::Weld || !is(&f.a) || !is(&f.b) {
+        // (a member's own segments meet at a seam, not a joint)
+        if f.kind != JoinKind::Weld || !is(&f.a) || !is(&f.b) || super::wall_runs::member_of(&f.a) == super::wall_runs::member_of(&f.b) {
             continue;
         }
         let Place::Points(ws) = &f.place else { continue };
@@ -423,31 +429,42 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
         let catalog = part["catalog"].as_str().unwrap_or(name);
         let gauge = part["gauge_m"].as_f64().unwrap_or(1.0e-3).clamp(0.4e-3, 6.0e-3);
         let mat = if catalog.contains("glass") { Material::Glass } else if catalog.contains("cover") || catalog.contains("lamp") { Material::Plastic } else { material(part["yield_pa"].as_f64().unwrap_or(240e6)) };
-        let mesh = match part["form"].as_str() {
-            Some("member") => member(&part["member"]).map(|(m, closed)| {
+        let steel = matches!(mat, Material::Steel(_) | Material::Metal { .. });
+        let split = steel && role(catalog) == Role::Body && p["wall_runs"].as_bool().unwrap_or(true);
+        let meshes = match part["form"].as_str() {
+            Some("member") => member(&part["member"], split).map(|(m, closed)| {
                 if !closed {
                     open.push((name.clone(), part["member"]["sections"][0].as_array().map_or(0, Vec::len)));
                 }
                 m
             }),
-            Some("panel") => panel(&part["panel"]),
-            Some("panels") => panels(&part["panels"]),
+            Some("panel") => panel(&part["panel"]).map(|m| vec![(m, 1.0)]),
+            Some("panels") => panels(&part["panels"]).map(|m| vec![(m, 1.0)]),
             f => Err(format!("form {f:?}")),
         };
-        match mesh {
-            Ok(mesh) => {
+        match meshes {
+            Ok(meshes) => {
                 // the wall that keeps the part's steel: one fitted outline stands for nested
                 // sheets (a pillar's outer, reinforcement and inner), so its gauge is the
-                // part's mass over the fitted area, which keeps the mass and the wall a section
-                // cut through it carries (within sheet gauges, 0.4 to 6 mm)
-                let area: f64 = mesh.1.iter().map(|t| 0.5 * (mesh.0[t[1] as usize] - mesh.0[t[0] as usize]).cross(mesh.0[t[2] as usize] - mesh.0[t[0] as usize]).length()).sum();
+                // part's mass over the fitted area (each run of a member's wall in proportion to
+                // it), which keeps the mass and the wall a section cut through it carries
+                // (within sheet gauges, 0.4 to 6 mm)
+                let area = |m: &super::shape::Tri| -> f64 { m.1.iter().map(|t| 0.5 * (m.0[t[1] as usize] - m.0[t[0] as usize]).cross(m.0[t[2] as usize] - m.0[t[0] as usize]).length()).sum() };
                 let kg = part["mass_kg"].as_f64().unwrap_or(0.0);
-                let gauge = if kg > 0.0 && area > 0.0 && matches!(mat, Material::Steel(_) | Material::Metal { .. }) { (kg / (area * mat.density())).clamp(0.4e-3, 6.0e-3) } else { gauge };
-                let mut piece = Piece::sheet(name.clone(), role(catalog), mat, gauge, mesh);
-                // (what rides on the part in the measured object: sealer, trim, wiring)
-                piece.mass = part["added_kg"].as_f64().unwrap_or(0.0);
-                piece.outer = catalog.contains("outer") || matches!(role(catalog), Role::Closure | Role::Bolted) || catalog.starts_with("roof_panel");
-                a.add(piece);
+                let wa: f64 = meshes.iter().map(|(m, w)| area(m) * w).sum();
+                let n = meshes.len();
+                let opened = open.last().filter(|o: &&(String, usize)| &o.0 == name).cloned();
+                for (k, (mesh, w)) in meshes.into_iter().enumerate() {
+                    let gauge = if kg > 0.0 && wa > 0.0 && steel { (w * kg / (wa * mat.density())).clamp(0.4e-3, 6.0e-3) } else { gauge };
+                    let mut piece = Piece::sheet(if k == 0 { name.clone() } else { format!("{name}_s{}", k + 1) }, role(catalog), mat, gauge, mesh);
+                    // (what rides on the part in the measured object: sealer, trim, wiring)
+                    piece.mass = part["added_kg"].as_f64().unwrap_or(0.0) / n as f64;
+                    piece.outer = catalog.contains("outer") || matches!(role(catalog), Role::Closure | Role::Bolted) || catalog.starts_with("roof_panel");
+                    if let Some(o) = opened.as_ref().filter(|_| k > 0) {
+                        open.push((piece.name.clone(), o.1));
+                    }
+                    a.add(piece);
+                }
             }
             Err(e) => skipped.push(format!("{name}: {e}")),
         }
@@ -459,12 +476,13 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
     let num = |k: &str| l[k]["value"].as_f64().ok_or(format!("fit layout: no `{k}`"));
     let (track, tyre_r) = (num("track")?, num("tyre_radius")?);
     a.axles = vec![Axle { wheel_y: num("wheel_centre_y").unwrap_or(tyre_r), ..Axle::car(num("axle_front_z")?, track, tyre_r) }, Axle { wheel_y: num("wheel_centre_y").unwrap_or(tyre_r), ..Axle::car(num("axle_rear_z")?, track, tyre_r) }];
-    let cats: std::collections::HashMap<String, String> = parts.iter().map(|(n, v)| (n.clone(), v["catalog"].as_str().unwrap_or(n).to_string())).collect();
+    // (a member's segments are its catalog part too)
+    let cats: std::collections::HashMap<String, String> = a.pieces.iter().filter_map(|q| parts.get(super::wall_runs::member_of(&q.name)).map(|v| (q.name.clone(), v["catalog"].as_str().unwrap_or(&q.name).to_string()))).collect();
     apart_from_closures(&mut a, &|n: &str| cats.get(n).cloned().unwrap_or_default(), 0.03);
     let lips = close_open_members(&mut a, &open, p["lip_reach"].as_f64().unwrap_or(0.03));
     a.notes.push(format!("open members: {} lip points laid on the sheet beside them", lips));
     weld_touching(&mut a, p["reach"].as_f64().unwrap_or(0.015), 0.045, 4);
-    let members: Vec<String> = parts.iter().filter(|(_, v)| v["form"] == "member").map(|(n, _)| n.clone()).collect();
+    let members: Vec<String> = a.pieces.iter().filter(|q| parts.get(super::wall_runs::member_of(&q.name)).is_some_and(|v| v["form"] == "member")).map(|q| q.name.clone()).collect();
     if p["member_joints"].as_bool().unwrap_or(true) {
         member_joints(&mut a, &members);
     }

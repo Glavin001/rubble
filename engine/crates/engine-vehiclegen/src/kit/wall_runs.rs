@@ -1,0 +1,92 @@
+//! A member's wall along its length, as runs of one gauge each.
+//!
+//! A pressed member is several sheets nested where it carries most (a B-pillar's outer,
+//! reinforcement and inner at its middle, one sheet at its top), so its wall changes along it.
+//! One gauge for the whole member (its mass over its area) moves steel from where the member
+//! is thick to where it is thin: the twin's A-pillar foot had 466 mm² of section where the
+//! measured car has 755, and its body bent there. A member is built as at most [`RUNS`] welded
+//! segments instead, each with its own gauge, as a tailored blank or a reinforcement is.
+
+/// At most this many segments a member.
+pub const RUNS: usize = 3;
+/// Neighbouring runs whose walls differ by less than this share are one run.
+pub const SAME: f64 = 0.2;
+/// The fewest spans a run has.
+pub const LEAST: usize = 2;
+
+/// The runs of a member's stations: (first station, last station, relative wall), each run at
+/// least one span, adjacent runs sharing their boundary station. `along` is each station's
+/// distance along the path, `wall` its wall (m). The runs are the split into at most [`RUNS`]
+/// pieces of least squared wall error (by length), with neighbours closer than [`SAME`] merged.
+pub fn runs(along: &[f64], wall: &[f64]) -> Vec<(usize, usize, f64)> {
+    let n = along.len();
+    if n < 2 || wall.len() != n || wall.iter().any(|w| !(*w > 0.0)) {
+        return vec![(0, n.saturating_sub(1), 1.0)];
+    }
+    // each span's length and mean wall
+    let span: Vec<(f64, f64)> = (0..n - 1).map(|i| ((along[i + 1] - along[i]).max(1e-9), 0.5 * (wall[i] + wall[i + 1]))).collect();
+    let fit = |a: usize, b: usize| -> (f64, f64) {
+        // spans a..b (exclusive): their length-weighted mean and squared error
+        let l: f64 = span[a..b].iter().map(|s| s.0).sum();
+        let m = span[a..b].iter().map(|s| s.0 * s.1).sum::<f64>() / l;
+        (m, span[a..b].iter().map(|s| s.0 * (s.1 - m).powi(2)).sum())
+    };
+    // (a run is at least LEAST spans: a single span between two walls is the seam between them)
+    let s = span.len();
+    let mut best = (fit(0, s).1, vec![0, s]);
+    for i in LEAST..=s.saturating_sub(LEAST) {
+        let e = fit(0, i).1 + fit(i, s).1;
+        if e < best.0 {
+            best = (e, vec![0, i, s]);
+        }
+        for j in (i + LEAST..=s.saturating_sub(LEAST)).take_while(|_| RUNS >= 3) {
+            let e = fit(0, i).1 + fit(i, j).1 + fit(j, s).1;
+            if e < best.0 {
+                best = (e, vec![0, i, j, s]);
+            }
+        }
+    }
+    let mut cuts = best.1;
+    // merge neighbours whose walls are nearly the same
+    loop {
+        let merge = (1..cuts.len() - 1).find(|&k| {
+            let (a, b) = (fit(cuts[k - 1], cuts[k]).0, fit(cuts[k], cuts[k + 1]).0);
+            (a - b).abs() < SAME * a.max(b)
+        });
+        match merge {
+            Some(k) => {
+                cuts.remove(k);
+            }
+            None => break,
+        }
+    }
+    let mean = fit(0, s).0;
+    cuts.windows(2).map(|w| (w[0], w[1], fit(w[0], w[1]).0 / mean)).collect()
+}
+
+/// The member a segment's piece belongs to (`a_pillar_l_s2` is `a_pillar_l`).
+pub fn member_of(name: &str) -> &str {
+    match name.rfind("_s") {
+        Some(i) if name[i + 2..].chars().all(|c| c.is_ascii_digit()) && i + 2 < name.len() => &name[..i],
+        _ => name,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kit_wall_runs_split_where_the_wall_changes() {
+        let along: Vec<f64> = (0..10).map(|i| i as f64 * 0.1).collect();
+        let wall = [1.5e-3, 1.5e-3, 1.5e-3, 1.5e-3, 3.0e-3, 3.0e-3, 3.0e-3, 3.0e-3, 3.0e-3, 3.0e-3];
+        let r = runs(&along, &wall);
+        assert_eq!(r.len(), 2, "{r:?}");
+        assert!(r[0].2 < 1.0 && r[1].2 > 1.0);
+        assert_eq!((r[0].1, r[1].0), (r[1].0, r[0].1));
+        let flat = runs(&along, &[2e-3; 10]);
+        assert_eq!(flat, vec![(0, 9, 1.0)]);
+        assert_eq!(member_of("a_pillar_l_s2"), "a_pillar_l");
+        assert_eq!(member_of("sill_l"), "sill_l");
+    }
+}
