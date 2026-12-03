@@ -2424,6 +2424,14 @@ The ETK had no roof gauge (the row read "nan"); it has one now by the converter'
 (the body's centre node at 0.2 of its height to the one at its top; local, in its
 `crash.json`): 0.049 m at offset 80, inside the converted cars' range, so the row stands.
 
+Filmed again, all ten card crashes (`out/video/ring/new_hood`, local): the front crumples
+and the cabin and door openings keep their shape at every wall and offset speed; the hood
+buckles up with its rear corners lifted. One change to know: at offset 64 the bumper
+cover's struck end now tears off with its lamp (the same fastenings broke at offset 80
+before the change, and none at 64): 7 % of the front's beams broken, where the references
+break 0 to 3.5 %. The three switches set to 0 write the previous car byte for byte
+(checked).
+
 Still outside or open: the hood's surface (-17 %, 2 points past), its middle's rise (15 mm
 past, inside as a share of its length), its dome across the car (79 mm against 124 to 146);
 the roof gauge at offset 80, which says the cabin floor between the seats gives less than
