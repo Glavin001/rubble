@@ -81,6 +81,16 @@ pub fn sweep(st: &[Station], closed: bool) -> Result<Tri, String> {
 /// A panel over a grid of points, row by row; a cell is drawn where all four of its corners
 /// are there (`None` is a hole or outside the panel's outline).
 pub fn grid(rows: &[Vec<Option<DVec3>>]) -> Result<Tri, String> {
+    grid_cells(rows, false)
+}
+
+/// A panel over a grid whose outline cuts cells across: as [`grid`], and a cell with three of
+/// its corners there is drawn as one triangle, so the edge runs diagonally instead of in steps.
+pub fn grid_trimmed(rows: &[Vec<Option<DVec3>>]) -> Result<Tri, String> {
+    grid_cells(rows, true)
+}
+
+fn grid_cells(rows: &[Vec<Option<DVec3>>], trimmed: bool) -> Result<Tri, String> {
     let nv = rows.first().map_or(0, Vec::len);
     if rows.len() < 2 || nv < 2 || rows.iter().any(|r| r.len() != nv) {
         return Err("grid: needs at least two rows of at least two points, all rows as long".into());
@@ -99,9 +109,12 @@ pub fn grid(rows: &[Vec<Option<DVec3>>]) -> Result<Tri, String> {
     for i in 0..rows.len() - 1 {
         for j in 0..nv - 1 {
             let q = [id[i * nv + j], id[i * nv + j + 1], id[(i + 1) * nv + j + 1], id[(i + 1) * nv + j]];
-            if q.iter().all(|k| *k != u32::MAX) {
+            let have: Vec<u32> = q.iter().copied().filter(|k| *k != u32::MAX).collect();
+            if have.len() == 4 {
                 t.push([q[0], q[1], q[2]]);
                 t.push([q[0], q[2], q[3]]);
+            } else if trimmed && have.len() == 3 {
+                t.push([have[0], have[1], have[2]]);
             }
         }
     }

@@ -74,7 +74,7 @@ fn panels(p: &Value) -> Result<super::shape::Tri, String> {
 
 fn panel(p: &Value) -> Result<super::shape::Tri, String> {
     let rows: Vec<Vec<Option<DVec3>>> = p["grid"].as_array().ok_or("panel: no grid")?.iter().map(|r| r.as_array().map_or_else(Vec::new, |r| r.iter().map(v3).collect())).collect();
-    prim::grid(&rows)
+    prim::grid_trimmed(&rows)
 }
 
 /// Pairs of pieces (by index) whose boxes come within `reach`, and the places they touch.
@@ -210,10 +210,29 @@ pub fn hang_closures(a: &mut Assembly, catalog: &dyn Fn(&str) -> String, reach: 
             _ => 2,
         };
         let lead = *ids.iter().min_by_key(|i| (rank(i), std::cmp::Reverse((a.pieces[**i].area() * 1e6) as i64))).ok_or("a closure with no pieces")?;
-        for &o in ids.iter().filter(|o| **o != lead) {
-            let with = ids.iter().copied().filter(|k| *k != o).find_map(|k| touching(a, o, k, 0.02, 0.06).map(|pts| (k, pts)));
-            let (k, pts) = with.ok_or_else(|| format!("{}: part of {} but touching none of its other pieces", a.pieces[o].name, what))?;
-            add.push(Fasten { a: a.pieces[o].name.clone(), b: a.pieces[k].name.clone(), kind: JoinKind::Weld, place: Place::Points(pts) });
+        // every two of its pieces that touch are welded (a skin hemmed to its inner and
+        // welded to its beam), and together they must be one whole
+        let mut whole: Vec<usize> = (0..ids.len()).collect();
+        fn root(w: &mut [usize], mut i: usize) -> usize {
+            while w[i] != i {
+                w[i] = w[w[i]];
+                i = w[i];
+            }
+            i
+        }
+        for x in 0..ids.len() {
+            for y in x + 1..ids.len() {
+                if let Some(pts) = touching(a, ids[x], ids[y], 0.02, 0.06) {
+                    add.push(Fasten { a: a.pieces[ids[x]].name.clone(), b: a.pieces[ids[y]].name.clone(), kind: JoinKind::Weld, place: Place::Points(pts) });
+                    let (rx, ry) = (root(&mut whole, x), root(&mut whole, y));
+                    whole[rx] = ry;
+                }
+            }
+        }
+        let l = ids.iter().position(|i| *i == lead).unwrap_or(0);
+        let rl = root(&mut whole, l);
+        if let Some(x) = (0..ids.len()).find(|x| root(&mut whole, *x) != rl) {
+            return Err(format!("{}: part of {} but not fastened to the rest of it (no piece of it within 20 mm)", a.pieces[ids[x]].name, what));
         }
         let c = &a.pieces[lead];
         let (hinge, latch, apart) = opens(what).ok_or_else(|| format!("{}: a closure ({what}) that does not say how it opens", c.name))?;
@@ -263,7 +282,10 @@ pub fn add_lumps(a: &mut Assembly, lumps: &Value, reach: f64) -> Result<(), Stri
         // the block about its measured mass centre, inside its extent: a block's mass is
         // spread over its faces, so its box's middle is where its mass is
         let cg = v3(&b["cg"]).map_or(0.5 * (lo + hi), |c| c.clamp(lo, hi));
-        let half = (cg - lo).min(hi - cg).max(DVec3::splat(0.02));
+        // the uniform box with the group's own mass spread (`half`), kept inside its extent;
+        // without it, the largest box about the mass centre inside the extent
+        let room = (cg - lo).min(hi - cg);
+        let half = v3(&b["half"]).map_or(room, |h| h.min(room)).max(DVec3::splat(0.02));
         a.add(Piece::block(&name, b["mass_kg"].as_f64().unwrap_or(0.0), prim::cuboid(cg - half, cg + half)));
         let mounts: Vec<DVec3> = b["mounts"].as_array().map_or_else(Vec::new, |m| m.iter().filter_map(v3).collect());
         if mounts.is_empty() {

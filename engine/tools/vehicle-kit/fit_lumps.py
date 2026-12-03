@@ -7,8 +7,8 @@ Companion to `fit.py` (which fits the body, closures and skin). Reads a neutral 
 writes, for the kit's `kit_fit` assembly:
 
 - `blocks`: each group of heavy parts that is rigid in a crash (the powertrain, the fuel
-  tank, the rear subframe, the steering, the exhaust) as one block: its mass, its box, its
-  mass centre, and its mounts, the places where the group's parts are fastened to the body
+  tank, the rear subframe, the steering, the exhaust) as one block: its mass, its extent, its
+  mass centre, `half` (the half sizes of the uniform box with the group's own second moments), and its mounts, the places where the group's parts are fastened to the body
   (from the summary's own joins; at most eight, spread out);
 - `rides`: the mass that has no strength of its own and rides on the body where it is
   (seats, interior, trim, fluids): per group its mass, box and mass centre. A seat written
@@ -75,7 +75,14 @@ def box(ps):
     hi = [max(p["box_hi_m"][k] for p in ps) for k in range(3)]
     m = sum(whole(p) for p in ps)
     cg = [sum(whole(p) * p["centroid_m"][k] for p in ps) / max(m, 1e-12) for k in range(3)]
-    return dict(mass_kg=round(m, 3), lo=[round(v, 4) for v in lo], hi=[round(v, 4) for v in hi], cg=[round(v, 4) for v in cg])
+    # the box of uniform mass with the group's own second moments about its mass centre (each
+    # part's spread: its centroid's offset and its own box, as a uniform box): half = sqrt(3 var).
+    # The group's extent reaches whatever light part lies furthest (a coolant line); a rigid
+    # block that long meets a wall before the engine would.
+    var = [sum(whole(p) * ((p["centroid_m"][k] - cg[k]) ** 2 + (p["box_hi_m"][k] - p["box_lo_m"][k]) ** 2 / 12) for p in ps) / max(m, 1e-12) for k in range(3)]
+    half = [math.sqrt(3 * v) for v in var]
+    return dict(mass_kg=round(m, 3), lo=[round(v, 4) for v in lo], hi=[round(v, 4) for v in hi], cg=[round(v, 4) for v in cg],
+                half=[round(v, 4) for v in half])
 
 
 def main():
