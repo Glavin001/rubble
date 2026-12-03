@@ -1,6 +1,7 @@
 //! Which seeds a placement takes, and a ladder frame's count from them (rulebook 12.ao).
 
-use super::classify::Kind;
+use super::classify::{self, Classification, Kind};
+use super::summary::Summary;
 use super::nodes::{Cands, GROUND_CLEAR, MIN_SEP, SNAP};
 use glam::DVec3;
 
@@ -46,4 +47,21 @@ pub fn frame_short(kind: Kind, c: &Cands, seeds: &[DVec3], st: usize, mirror: bo
     let want: usize = seed_takes(c, seeds, usize::MAX / 2, mirror).iter().sum();
     let got: usize = seed_takes(c, seeds, st, mirror).iter().sum();
     (want > got).then(|| want - got)
+}
+
+/// A kit vehicle's hard points (`Model::hard_points`): seeds of the group that hosts the part each
+/// is on; `after` says whether this call comes after the members' and the side frame's seeds.
+/// They are placed before them by default; with `FE_HARD_AFTER=1` (off by default) after, so a
+/// kit's joints take what the members leave of the count (before: 61 of the mid-size twin's 133
+/// structure nodes were joints and 14 members; the measured car's 75 members).
+pub fn hard_point_seeds(s: &Summary, cls: &Classification, seeds: &mut [Vec<DVec3>], tags: &mut [Vec<String>], after: bool) {
+    if after != std::env::var("FE_HARD_AFTER").is_ok_and(|v| v == "1") {
+        return;
+    }
+    for h in &s.model.hard_points {
+        if let Some(classify::Host::Group(g)) = s.part_index.get(&h.part).map(|&i| cls.host[i]) {
+            seeds[g].push(DVec3::from_array(h.pos_m));
+            tags[g].push(format!("hard point {}", h.name));
+        }
+    }
 }

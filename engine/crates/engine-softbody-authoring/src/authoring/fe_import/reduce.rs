@@ -418,17 +418,6 @@ pub fn share_bolts_in(seeds: &mut [DVec3], tags: &[String], on: bool) -> (Vec<f6
     (dist, shared)
 }
 
-/// A kit vehicle's hard points (`Model::hard_points`): seeds of the group that hosts the part
-/// each is on.
-fn hard_point_seeds(s: &Summary, cls: &Classification, seeds: &mut [Vec<DVec3>], tags: &mut [Vec<String>]) {
-    for h in &s.model.hard_points {
-        if let Some(classify::Host::Group(g)) = s.part_index.get(&h.part).map(|&i| cls.host[i]) {
-            seeds[g].push(DVec3::from_array(h.pos_m));
-            tags[g].push(format!("hard point {}", h.name));
-        }
-    }
-}
-
 pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     super::skin_fit::fit(s, o)
 }
@@ -447,7 +436,7 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
         seeds[st.to].push(DVec3::from_array(st.to_at));
         tags[st.to].push(site_tag(&cls, st));
     }
-    hard_point_seeds(s, &cls, &mut seeds, &mut tags);
+    super::seed_takes::hard_point_seeds(s, &cls, &mut seeds, &mut tags, false);
     let carrier = cls.groups.iter().position(|g| g.kind == Kind::Frame).unwrap_or(0);
     // each hub's links land on the carrier at its FE joins (strut tops, arm bushings, leaf
     // spring hangers and shackles): seeds there on a sheet carrier; a wheel with no such join
@@ -468,14 +457,14 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     }
     let index = CutIndex::new(s.cut_mesh());
     let surface = skin_surface::outer_samples(s, &cls);
-    // one node budget for the whole car, before any node is placed (`budget`)
+    // one node budget for the whole car, then the bumper's two counts (`bumper`), before any node is placed
     let mut budget = Budget::plan(&cls, &surface.0);
-    // the bumper beam's and cover's own counts (two parts, `bumper`), before any node is placed
     super::bumper::budget(&cls, &mut budget);
     budget.body_extra(&cls, o.body_skin_extra);
     o.part_skin_extra.iter().for_each(|(name, n)| budget.part_extra(&cls, name, *n));
     let outer: Vec<Vec<DVec3>> = surface.0.iter().map(|v| v.iter().filter(|x| x.kind != skin_surface::GLASS).map(|x| x.p).collect()).collect();
     let side = structure_seeds(&cls, &index, &outer, &budget, o.side_frame, &mut seeds, &mut tags);
+    super::seed_takes::hard_point_seeds(s, &cls, &mut seeds, &mut tags, true);
     share_bolts(&cls, &mut seeds, &tags, o.bolt_share);
     budget.shell_skin = o.shell_skin;
     // with the shell skin on (§12.af), the need is judged where the snap will put the structure:

@@ -407,8 +407,8 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
         let mat = if catalog.contains("glass") { Material::Glass } else if catalog.contains("cover") || catalog.contains("lamp") { Material::Plastic } else { light.map_or_else(|| material(yield_pa), |density| Material::Metal { density, e_pa: part["e_pa"].as_f64().unwrap_or(7.0e10), yield_pa, flow_pa: 1.25 * yield_pa }) };
         let steel = matches!(mat, Material::Steel(_) | Material::Metal { .. });
         // `whole_across`: a member running across the car stays one sheet, so the reduction's
-        // cuts across the car (which take parts whose steel runs across) see its closed cell
-        let across = super::stations::across(part) && p["whole_across"].as_bool().unwrap_or(false);
+        // cuts across the car (which take parts whose steel runs across) see its closed cell; `whole`: the catalog parts listed, too
+        let across = super::stations::across(part) && p["whole_across"].as_bool().unwrap_or(false) || p["whole"].as_array().is_some_and(|v| v.iter().any(|x| x.as_str() == Some(catalog)));
         let split = steel && role(catalog) == Role::Body && p["wall_runs"].as_bool().unwrap_or(true) && !across;
         let meshes = match part["form"].as_str() {
             Some("member") => member(&part["member"], split, p["layers"].as_bool().unwrap_or(false) || p["layers"].as_array().is_some_and(|v| v.iter().any(|x| x.as_str() == Some(catalog)))).map(|(m, closed)| {

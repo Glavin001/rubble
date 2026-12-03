@@ -1007,3 +1007,33 @@ part, `roofcmp.py` the roof's beams):
   Next, measured first: the floor's nodes and beams across the car at the pole in both cars
   as a truss (each node's height above the line through its neighbours across), so the rule
   that makes the measured car's floor an arch can be stated and checked in the reduction.
+
+### The kit's joints take the members' nodes (2026-12-04)
+
+- The floor across the cabin at the pole, node by node (`out/kit/fit/foldx.py` and the coarse
+  cars): the measured car ties its floor nodes (x ±0.41, 0.18 m up) straight to tunnel nodes on
+  the tunnel's crown (0.33 m), from the tunnel reinforcement's member (5 nodes). Both of the
+  twin's tunnel nodes are kit joint hard points (the floor cross members' joints with the
+  tunnel, mid weld run on the tunnel's low side wall, 0.23 and 0.28 m).
+- The reduction finds the twin's tunnel as a member too (closed cells of 34-45 kN where the
+  measured car's are 35-43, `FE_MEMBERS_DEBUG=2`; `whole: ["tunnel"]` keeps it one piece, new,
+  off by default), and keeps its seeds, but the placement takes none: the body's structure
+  count is spent first on the joints. The node-use table: the twin's 133 structure nodes are
+  61 joint hard points and 14 member nodes; the measured car's 132 are 75 member nodes and no
+  joints.
+- `member_joints: false` (the kit's existing parameter): 74 member nodes, the tunnel's crown
+  noded at 0.29-0.34 m, the roof gauge from the tunnel's crown to the roof's centre as in the
+  measured car (before: from the low joint node to a panel node 0.17 m off the centre). No
+  energy created in any crash. Four meshes: 33-35 of 54 inside the range, 66-69 of 105 rows
+  (adopted: 36-40, 67-71). The roof row flips: 1-2 mm in five of the six crashes, below every
+  reference (measured car 1-89); the cabin is stiff (the right door 20-57 mm against 30-77
+  at least, cabin width short). `FE_HARD_AFTER=1` (new, off by default, `seed_takes.rs`: the
+  hard points after the members and the side frame) leaves no count for the joints: the same
+  car.
+- With the sheets apart as well (`twin_rdw` + `member_joints: false`: rail root and front door
+  inner apart, `closure_whole`), one mesh 74 of 105 rows and 39 of 54; four meshes 36-39 and
+  66-74. The 32 pole's driver's door 67 mm (measured 55; adopted 22), the 64 offset's
+  wheelbase 338 (308; 498), the 80 pole's 1969 (1965). But 264-287 J created in the 80 offset
+  in every mesh, the wall's crush ahead of the axle short (56: 200 mm against 419), roofs
+  1-3 mm. Not adopted (energy). Next: where the 80 offset's energy is created (by step and
+  beam), then the front's crush with the joints gone.
