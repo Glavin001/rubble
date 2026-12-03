@@ -55,7 +55,11 @@ fn frame_cart(_params: &str) -> Result<Assembly, String> {
     Ok(a)
 }
 
-pub static WHOLES: &[Whole] = &[Whole { name: "kit_frame", title: "Ladder frame cart (kit core's test)", build: frame_cart }];
+pub static WHOLES: &[Whole] = &[
+    Whole { name: "kit_frame", title: "Ladder frame cart (kit core's test)", build: frame_cart },
+    // any measured object from its fit file (local data; `{"fit": PATH}`)
+    Whole { name: "kit_fit", title: "Built from a fit file", build: super::fitted::from_fit },
+];
 
 pub fn whole(name: &str) -> Option<&'static Whole> {
     WHOLES.iter().find(|w| w.name == name)
@@ -65,7 +69,7 @@ pub fn whole(name: &str) -> Option<&'static Whole> {
 mod tests {
     #[test]
     fn every_whole_resolves() {
-        for w in super::WHOLES {
+        for w in super::WHOLES.iter().filter(|w| w.name != "kit_fit") {
             let a = (w.build)("{}").unwrap_or_else(|e| panic!("{}: {e}", w.name));
             let r = a.resolve().unwrap_or_else(|e| panic!("{}: {e}", w.name));
             assert!(!r.joins.is_empty() && a.axles.len() >= 2, "{}", w.name);

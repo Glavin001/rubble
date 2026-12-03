@@ -197,3 +197,49 @@ pub fn nearest(p: DVec3, mesh: &Tri) -> (f64, DVec3) {
         }
     })
 }
+
+/// A mesh's triangles bucketed by cell, for nearest-point queries within one cell's reach.
+pub struct TriGrid<'a> {
+    mesh: &'a Tri,
+    cell: f64,
+    map: std::collections::HashMap<(i64, i64, i64), Vec<u32>>,
+}
+
+impl<'a> TriGrid<'a> {
+    pub fn new(mesh: &'a Tri, cell: f64) -> TriGrid<'a> {
+        let mut map: std::collections::HashMap<(i64, i64, i64), Vec<u32>> = std::collections::HashMap::new();
+        let key = |p: DVec3| ((p.x / cell).floor() as i64, (p.y / cell).floor() as i64, (p.z / cell).floor() as i64);
+        for (k, t) in mesh.1.iter().enumerate() {
+            let [a, b, c] = t.map(|i| mesh.0[i as usize]);
+            let (lo, hi) = (key(a.min(b).min(c)), key(a.max(b).max(c)));
+            for x in lo.0..=hi.0 {
+                for y in lo.1..=hi.1 {
+                    for z in lo.2..=hi.2 {
+                        map.entry((x, y, z)).or_default().push(k as u32);
+                    }
+                }
+            }
+        }
+        TriGrid { mesh, cell, map }
+    }
+    /// The nearest point of the mesh to `p` if one is within a cell of it.
+    pub fn near(&self, p: DVec3) -> Option<(f64, DVec3)> {
+        let c = ((p.x / self.cell).floor() as i64, (p.y / self.cell).floor() as i64, (p.z / self.cell).floor() as i64);
+        let mut best: Option<(f64, DVec3)> = None;
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                for dz in -1..=1 {
+                    for &k in self.map.get(&(c.0 + dx, c.1 + dy, c.2 + dz)).map_or(&[][..], Vec::as_slice) {
+                        let t = self.mesh.1[k as usize];
+                        let q = nearest_on_triangle(p, self.mesh.0[t[0] as usize], self.mesh.0[t[1] as usize], self.mesh.0[t[2] as usize]);
+                        let d = (q - p).length();
+                        if best.map_or(true, |b| d < b.0) {
+                            best = Some((d, q));
+                        }
+                    }
+                }
+            }
+        }
+        best.filter(|b| b.0 <= self.cell)
+    }
+}

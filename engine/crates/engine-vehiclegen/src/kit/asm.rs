@@ -210,6 +210,7 @@ impl Assembly {
     /// `pitch`, each moved half way to `b`. `Err` is the least distance between them.
     fn touch(a: &Piece, b: &Piece, reach: f64, pitch: f64) -> Result<Vec<DVec3>, f64> {
         let (blo, bhi) = b.bbox();
+        let grid = prim::TriGrid::new(&b.mesh, reach.max(0.02));
         let mut least = f64::MAX;
         let mut at: Vec<DVec3> = Vec::new();
         for p in prim::samples(&a.mesh, 0.5 * pitch) {
@@ -218,13 +219,21 @@ impl Assembly {
                 least = least.min(out);
                 continue;
             }
-            let (d, q) = prim::nearest(p, &b.mesh);
-            least = least.min(d);
-            if d <= reach && at.iter().all(|o| (*o - p).length() >= pitch) {
-                at.push(0.5 * (p + q));
+            match grid.near(p) {
+                Some((d, q)) => {
+                    least = least.min(d);
+                    if d <= reach && at.iter().all(|o| (*o - p).length() >= pitch) {
+                        at.push(0.5 * (p + q));
+                    }
+                }
+                None => least = least.min(reach.max(0.02)),
             }
         }
         if at.is_empty() {
+            // (how far apart they really are, for the message)
+            if least <= reach.max(0.02) {
+                least = prim::samples(&a.mesh, 2.0 * pitch).iter().map(|p| prim::nearest(*p, &b.mesh).0).fold(f64::MAX, f64::min);
+            }
             Err(least)
         } else {
             Ok(at)
