@@ -7,10 +7,10 @@ Companion to `fit.py` (which fits the body, closures and skin). Reads a neutral 
 writes, for the kit's `kit_fit` assembly:
 
 - `blocks`: each group of heavy parts that is rigid in a crash (the powertrain, the fuel
-  tank, the front and rear subframes, the steering, the exhaust) as one block: its mass, its extent, its
+  tank, the front and rear subframes, the steering) as one block: its mass, its extent, its
   mass centre, `half` (the half sizes of the uniform box with the group's own second moments), and its mounts, the places where the group's parts are fastened to the body (at most eight, spread out), and `on_blocks`, the places where they are fastened to another block (by that block's name), only for a block with no mount on the body, both from the summary's own joins;
 - `rides`: the mass that has no strength of its own and rides on the body where it is
-  (seats, interior, trim, fluids): per group its mass, box and mass centre. A seat written
+  (seats, interior, trim, fluids, the exhaust): per group its mass, box and mass centre. A seat written
   as a block becomes a rigid box on the tunnel (lessons 30.10), so a seat rides;
 - `axles`: each axle's wheel mass (tyre and rim) and hub mass (brakes, knuckle, half the
   suspension), per wheel.
@@ -26,9 +26,11 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import part_classify as C  # noqa: E402
 
-RIGID = {"other_powertrain", "other_fuel", "other_subframe_front", "other_subframe_rear", "other_steering", "other_exhaust"}
+RIGID = {"other_powertrain", "other_fuel", "other_subframe_front", "other_subframe_rear", "other_steering"}
 AS_BLOCK = {"subframe_front"}  # catalog body parts fitted as blocks (bolted on, not welded in; fit.py leaves them out)
-RIDES = {"other_seats", "other_interior", "other_trim", "other_unnamed", "other_brackets"}
+# the exhaust rides: a pipe on rubber hangers, not rigid (as one block it was a rigid strut 3.5 m
+# long under the floor, sized by its mass spread, and its mounts took the front's work)
+RIDES = {"other_seats", "other_interior", "other_trim", "other_unnamed", "other_brackets", "other_exhaust"}
 GEAR = {"other_wheels_brakes", "other_suspension"}
 MOUNTS = 8
 
