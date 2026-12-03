@@ -733,7 +733,16 @@ fn joins(parts: &[Part], body_count: usize, markers: &[engine_vehiclegen::export
             // a hood's hinge holds it by its arm's two bolts, ahead of the pivot ([`HOOD_ARM`])
             if what == "hinge" && parts[i as usize - 1].name == "hood" && std::env::var("GEN_FE_HOOD_ARM").is_ok_and(|v| v != "0") {
                 let arm: Vec<f64> = std::env::var("GEN_FE_HOOD_ARM").ok().filter(|v| v.contains(',')).map_or(HOOD_ARM.to_vec(), |v| v.split(',').filter_map(|x| x.parse().ok()).collect());
-                by.entry((i, kind)).or_default().extend(arm.iter().map(|d| pt(m.pos + DVec3::Z * *d)));
+                // (`GEN_FE_HOOD_EDGE=1`, measured: on the hood's own side edge, as the converted
+                // cars' hinges hold theirs at the rear corner and a point ahead on the edge)
+                let hood = &parts[i as usize - 1];
+                let edge = |q: DVec3| {
+                    let slab: Vec<&DVec3> = hood.v.iter().filter(|v| (v.z - q.z).abs() < 0.05 && v.x * m.pos.x > 0.0).collect();
+                    let far = slab.iter().map(|v| v.x.abs()).fold(0.0f64, f64::max);
+                    slab.iter().filter(|v| v.x.abs() > far - 0.04).max_by(|a, b| a.y.total_cmp(&b.y)).map_or(q, |v| **v)
+                };
+                let on_edge = std::env::var("GEN_FE_HOOD_EDGE").is_ok_and(|v| v == "1");
+                by.entry((i, kind)).or_default().extend(arm.iter().map(|d| m.pos + DVec3::Z * *d).map(|q| pt(if on_edge { edge(q) } else { q })));
                 continue;
             }
             by.entry((i, kind)).or_default().push(pt(m.pos));

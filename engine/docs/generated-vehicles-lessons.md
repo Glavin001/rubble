@@ -2294,3 +2294,46 @@ on 1.4 m (the converted cars' hoods are 1.0 to 1.1 m on the same 24), its rear e
 at four points across, and the drawn skin between nodes is smooth, so a sharp turn cannot
 show. Next to measure, not guess: the hood's node spacing along the car against theirs, and
 where the reduction holds each reference hood's rear edge.
+
+**Measured since (same day; 23 more combinations, 64 in all).**
+
+- Not the hinges: every car's hood hangs on 12 hinge beams of the same hardware (16 kN yield,
+  40 kN break; 83 to 151 kN along the car).
+- Not the hood's strength as a column (`out/structure/hood_column.py`: the yield force its
+  beams carry along the car across five cuts): the sedan's 10 to 21 kN is under the three
+  mid-size references' 19 to 44, but the smallest reference's is 3 to 9 and its hood folds
+  and lifts like the others. With 4 ribs the sedan's is 31 to 43.
+- Where it is held: the design's hood is a rectangle with a straight rear edge and its hinge
+  markers 0.11 m in from the side edge, so the reduction holds it on its rear edge at 0.45
+  and 0.90 of the half width, and one hinge beam reaches a firewall node 0.36 m below. The
+  references' rear edges are bowed (the centre 0.03 to 0.19 of the length ahead of the
+  corners), held at the corner itself and at a point 0.16 to 0.28 m ahead on the side edge,
+  to body nodes at the cowl side at the hood's own height.
+- The table's "rear edge" is therefore not like for like (the references' centre line ends
+  ahead of their corners). By station, in the cabin's frame, at rest after the 56 km/h wall
+  (`out/structure/hood_track.py`; rise in mm):
+
+| | rear corner | 0.3 of the length, centre | 0.3, side edge | middle, centre | nose |
+|---|---|---|---|---|---|
+| references | +23 to +143 | +129 to +227 | +87 to +201 | +136 to +223 | -5 to +153 |
+| adopted | +45 | +67 | +194 | +101 | +65 |
+| corner hold, 4 ribs | +142 | +166 | +157 | +237 | +125 |
+| corner hold, 4 ribs, cowl side | +116 | +175 | +145 | +265 | +151 |
+| corner hold 0.32 m long, cowl side | -69 | +108 | +145 | +160 | +63 |
+
+  The adopted hood rises at its side edges and stays low along its centre (three of the four
+  references are highest along the centre).
+- The references' hold, written exactly (`GEN_FE_HOOD_ARM=-0.04,0.20` with
+  `GEN_FE_HOOD_EDGE=1`, new: the arm's bolts on the hood's own side edge, from the rear
+  corner), with 4 ribs puts every station inside but the middle (14 to 42 mm past), and one
+  card row outside (roof at offset 80 without the cowl side member, door at pole 32 with
+  it). One combination of the eight keeps all 21 rows (cowl side, hold 0.32 m long, no
+  ribs); its corner drops 69 mm. No drawn fold in any (sharpest turn 3 to 10 degrees
+  against 21 to 60).
+
+Decision: nothing adopted for the hood. The corner hold is what a real hinge does, and it
+is the first change that brings the hood's rise inside at four stations of five, but each
+passing combination has failing neighbours, so adopting one would be picking a number. All
+three switches stay off as measurements. Open: the drawn fold (the skin between hood nodes
+is smooth by construction), and the hood's hinge markers in the design, which belong at
+its rear corners.
