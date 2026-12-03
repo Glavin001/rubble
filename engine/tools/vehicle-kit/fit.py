@@ -82,6 +82,11 @@ APART = set(filter(None, os.environ.get("FIT_APART", "").split(",")))
 # side open (`open_at`), a gap of at least this share of its outline
 OPEN_AT = os.environ.get("FIT_OPEN_AT") == "1"
 OPEN_LEAST = 0.2
+# FIT_OWN_CUT=1 (off by default): a station's cut keeps only the steel nearest its own stretch of
+# the member's path; a plane square to a path that turns at the member's end sweeps over sheets
+# that belong further along (the front rail's last cut, 22 degrees off, read a full outline
+# where its sheets are one flange)
+OWN_CUT = os.environ.get("FIT_OWN_CUT") == "1"
 # parts bolted on below the body that carry the running gear: fitted as blocks by `fit_lumps.py`
 # (a subframe welded in as body steel takes the body's nodes and its strength joins the floor's)
 AS_BLOCK = {"subframe_front"}
@@ -165,8 +170,9 @@ class Piece:
         s.t0, s.t1 = s.tm[0], s.tm[-1]
 
 
-def slice_plane(P, c, T, R):
-    """the piece cut by the plane through c square to T, within R of c: segments (p, q relative to c, gauge)"""
+def slice_plane(P, c, T, R, own=None):
+    """the piece cut by the plane through c square to T, within R of c: segments (p, q relative to c, gauge);
+    own(m): whether a segment's middle (relative to c) is this cut's to keep"""
     n, out = P.n, []
     cx, cy, cz = c
     tx, ty, tz = T
@@ -185,7 +191,7 @@ def slice_plane(P, c, T, R):
                 pts.append((n[i] + f * (n[j] - n[i]) - cx, n[i + 1] + f * (n[j + 1] - n[i + 1]) - cy, n[i + 2] + f * (n[j + 2] - n[i + 2]) - cz))
         if len(pts) == 2:
             m = ((pts[0][0] + pts[1][0]) / 2, (pts[0][1] + pts[1][1]) / 2, (pts[0][2] + pts[1][2]) / 2)
-            if dot(m, m) <= R * R:
+            if dot(m, m) <= R * R and (own is None or own(m)):
                 out.append((pts[0], pts[1], th))
     return out
 
@@ -294,6 +300,11 @@ def seg_d2(p, a, b):
     return sum((ap[i] - w * ab[i]) ** 2 for i in range(len(p)))
 
 
+def nearest_leg(cs, x):
+    """the leg of the path cs (k: from cs[k] to cs[k + 1]) nearest to x"""
+    return min(range(len(cs) - 1), key=lambda k: seg_d2(x, cs[k], cs[k + 1]))
+
+
 def thin(n, cost, least, tol=None, ends=True):
     """drop items of 0..n-1 one by one, the cheapest first (cost(i, j, l): what dropping j between kept i and l
     loses), down to `least` items, or until the cheapest costs more than tol; the kept indices"""
@@ -329,12 +340,13 @@ def fit_member(P, axis=None):
         cs = smooth(cs)
         Ts = tangents(cs)
     u0 = min(AXES, key=lambda a: (abs(dot(a, Ts[0])) > 0.5, AXES.index(a)))
+    owner = (lambda i: lambda m: nearest_leg(cs, add(cs[i], m, 1.0)) in (i - 1, i)) if OWN_CUT else (lambda i: None)
     us, vs, RS, TH, TLS = [], [], [], [], []
     for i in range(STATIONS):
         prev = us[-1] if us else u0
         u = unit(sub(prev, (dot(prev, Ts[i]) * Ts[i][0], dot(prev, Ts[i]) * Ts[i][1], dot(prev, Ts[i]) * Ts[i][2])))
         v = cross(Ts[i], u)
-        r, th, tl = rays(slice_plane(P, cs[i], Ts[i], R), u, v)
+        r, th, tl = rays(slice_plane(P, cs[i], Ts[i], R, owner(i)), u, v)
         us.append(u), vs.append(v), RS.append(r), TH.append(th), TLS.append(tl)
     arc = open_arc(RS)
     ks = list(range(NRAY)) if arc is None else [(arc[0] + arc[1] + i) % NRAY for i in range(NRAY - arc[1])]
@@ -369,7 +381,7 @@ def fit_member(P, axis=None):
             # fitted outline's length, so the outline carries the cut's own steel
             per = sum(math.dist(secs[s][i], secs[s][i + 1]) for i in range(len(secs[s]) - 1))
             per += math.dist(secs[s][-1], secs[s][0]) if arc is None else 0.0
-            area = sum(math.dist(p, q) * th for p, q, th in slice_plane(P, cs[s], Ts[s], R))
+            area = sum(math.dist(p, q) * th for p, q, th in slice_plane(P, cs[s], Ts[s], R, owner(s)))
             wall.append(round(area / per, 5) if per > 0 else 0.0)
             continue
         hit = [TH[s][k] for k in range(NRAY) if RS[s][k] is not None]

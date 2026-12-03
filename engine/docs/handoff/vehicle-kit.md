@@ -1155,3 +1155,37 @@ part, `roofcmp.py` the roof's beams):
   160 points and clipped long panels) the cracks are down to thin lines that mostly follow the
   real shut lines (hood to fender, fender to bumper cover, door edges). Same physics hash. The
   twin's pictures use it (`twin_dc8_params.json`; the fit file is 11 MB, local).
+
+### The JBeam reference car joins the range; where the wall's crush goes (2026-12-04)
+
+- The JBeam reference car runs in `crash_ref` as a local mod (`car=local:<folder>/<name>/<config>.pc`,
+  `RUBBLE_LOCAL_MODS` at the folder's parent; 0.4 s a crash). It had no gauges (a local mod has
+  no `crash.json`), so no door, roof or cabin rows. `tools/vehicle-kit/jbeam_gauges.py` (new)
+  writes them from `jbeam_dump`'s output by the converted cars' rules (`refs_and_gauges`): put the
+  `crash.json` in a local copy of the vehicle (symlinks to its files, the copy's `files.json`
+  listing it), never in the third-party folder. Its crashes are cached with the others'
+  (`out/kit/ref/<name>/`, local).
+- Against the four converted cars it is inside their range on 24 of 54 measures: it crushes
+  less (the 56 wall 467 mm against 604-810, the 80 offset 290 against 451-701), its doors and
+  cabin width barely change, and it creates 0.1-0.2 % energy in our solver (the 32 pole fails
+  `crash_ref`'s 0.1 % check). With it in the range the twin (`twin_ol`) is inside on 44 of 54
+  (40 with the four).
+- `tools/vehicle-kit/plane_strength.py` (new): the summed yield force of the beams crossing
+  planes across the car (kN, each times its cosine to the car's axis), for a coarse car or a
+  JBeam dump alike. The JBeam car is near the converted cars ahead of the front axle (450-1,500)
+  and three times them behind it (5,400-8,200 against 1,200-3,300): its cabin is what keeps its
+  crush short. The twin ahead of the axle is at or below the measured car (627-930 at 0.8-0.6 m,
+  728 at 0.3 against 1,167), so the front's nominal strength is not what is wrong.
+- The 56 wall's force against crush (the box's force at each cabin travel) puts the twin inside
+  the converted cars' band (330 kN at 0.25-0.3 m, 0.71 m of travel against 0.68-0.76). What
+  differs is where the crush goes: ahead of the axle 290 mm (306-419), but the roof's height
+  changes 106 mm (1-83) and the car shortens 738 mm, 264 more than its front overhang and
+  wheelbase together (the measured car: none). The twin's body folds through the cabin in the
+  wall where the references crush the front: the cabin's bending, not the front's strength, is
+  the next cause to measure (the earlier "200 mm against 419" was the unadopted `rdw` + no-joints
+  car).
+- `FIT_OWN_CUT=1` (`fit.py`, off by default; the default fit is unchanged byte for byte): each
+  station's cut keeps only the steel nearest its own stretch of the path. It changes the front
+  rail's middle (0.2-0.3 m: 3,199 to 1,665 mm² of fitted outline) but not its rear end: the cut
+  there (888 mm² of sheet) and the fitted outline (995) already agree, so the rail's end is not an
+  artefact of the cut. Not run in a crash; with the finding above it is not the front's cause.
