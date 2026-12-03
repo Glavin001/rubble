@@ -7,6 +7,7 @@ floor is a rail). Layout coordinates: z as a fraction of the wheelbase from the 
 ground, x as a fraction of the half width. What is not body goes into a named `other_*`
 group, so that no mass is lost.
 """
+import os
 import re
 
 CATALOG = [
@@ -144,6 +145,7 @@ def _rail(f):
     return "floor_cross_member" if f.z > -0.72 else "rear_rail"
 
 
+UPPER_SPELLINGS = os.environ.get("UPPER_SPELLINGS") == "1"
 RAIL = re.compile(r"r(e?a|ae?)r?il")  # rail, reail, raril
 PILLAR = re.compile(r"[abcd]pil+[ae]r")
 MEMBER = ("xmember", "cross", "support", "suprt", "supprt", "brace", "reinf", "rail", "long", "transver", "extension",
@@ -275,7 +277,14 @@ def classify(f, ours=False):
         return "rear_panel"
     if W("tunnel"):
         return "tunnel"
-    if RAIL.search(n) or W("shotgun", "longitudinal", "frameupper"):
+    if UPPER_SPELLINGS and W("tiebar"):
+        return "radiator_support"  # the tie bar from the support's top to the upper rail is its own
+    # UPPER_SPELLINGS=1 (off by default): the upper load path's members under other spellings
+    # (an upper rail written "uppertail" or "uppertaril", the tie bar from the radiator
+    # support's top to the upper rail). Left as unnamed they ride as mass, and one side's
+    # upper rail and bridge are not built; as upper rail, fit.py merges the 1 mm tie bars into
+    # the rail's member and the front came out stiffer than measured (pitch twice, handoff)
+    if RAIL.search(n) or W("shotgun", "longitudinal", "frameupper") or (UPPER_SPELLINGS and W("uppertail", "uppertaril")):
         return _rail(f)
     if W("floor", "flor"):
         return _floor(f)

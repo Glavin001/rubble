@@ -910,3 +910,39 @@ part, `roofcmp.py` the roof's beams):
   and hubs against the sills, and the subframe's rear mounts along the floor; the measured
   car's reach back to 0.83 m behind the axle, the twin's to 0.59), the 32 pole's driver's
   door (18-22 against 55), the right door in the offsets, the cover's hook, the second twin.
+
+### The front's upper load path, and the pitch (2026-12-03, night)
+
+- Where the two cars differ in the 56 wall, in the frame of the cabin's middle
+  (`pillarpath.py`, `FRAME=-2.2,-1.2`): the measured car's floor buckles in a shallow V
+  (the middle 30-48 mm down at the B-pillar, the toe-pan 60-68 up); the twin's stays
+  straight and its rail fronts drop 40-70 mm. The front hubs rise with the measured car's
+  front (+40 to +78 mm), not with the twin's.
+- The reduced bodies' bending capacity (`hinge_front.py`, the beams cut at each station)
+  ahead of the axle: the measured car's 1.4-2.6 times the twin's at z +0.3 to +0.6, its
+  yield across z +0.5 93 kN against 61 (`zcut.py`). The summary's steel cut there
+  (`planeparts.py`): the measured car's upper load path (an upper tie bar from the radiator
+  support's top to the upper rail, 1 mm; a bridge from the upper rail down to the main
+  rail; the left upper rail's rear piece) is classified `other_unnamed` by its spelling
+  ("uppertail", "uppertaril", "tiebar") and rides as mass: the twin builds the right
+  side's upper rail and bridge, not the left's, and neither tie bar.
+- `UPPER_SPELLINGS=1` (`part_classify.py`, off by default; changes only the measured
+  mid-size car's five parts, 1.2 kg, none of the other references'): the two misspelt
+  members as upper rail, the tie bar as the radiator support's. With the tie bars as upper
+  rail (first version), one mesh: the capacity at z +0.3 to +0.5 is the measured car's
+  (ratio 1.00-1.03, yield across z +0.5 91 kN against 93) but stronger at +0.6 and +0.1
+  (0.57-0.58: the tie bars merged into the rail's member). Four meshes: 38-41 of 54 inside
+  the range (36-40), but 58-65 of 105 rows (67-71) and the pitch twice: 64 offset 7.5-9.7°
+  (4.6-5.7; measured 3.1), 80 wall 10.1 (4.6-5.4; 4.3), 80 offset 12.9-16.6 (6.5-9.7; 4.0).
+  The 56 wall's roof 81-113 mm (93-116), the 64 offset's driver's door 82-85 (129-140).
+  Not adopted. The tie bar as the radiator support's (second version) does not build: the
+  support's centre pieces lose their weld chain to the body. Two tries on this cause.
+- The 56 wall's roof gauge reads the panel behind the header: its top node is the node
+  nearest the roof's centre, and in the twin a panel skin node 0.17 m off the centre line
+  (bs22l) beats the bow's centre node (bs13c, which barely moves) by 25 mm. That panel's
+  nodes are lighter than the measured car's (3.6 kg against 6.7 at the header) and carry
+  more of the converter's long cabin braces to the floor (six of 13.8-16.7 kN against
+  5.0-11.7). The panel does sag (80 mm at the header against 31), so the gauge is not the
+  whole story, but it is placement-sensitive. Next, measured before any change: why a
+  stronger upper path pitches the car more (where the offset's pitching moment comes from,
+  both cars, by part), and the tie bars fitted as members of their own.
