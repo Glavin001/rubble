@@ -1724,3 +1724,14 @@ part, `roofcmp.py` the roof's beams):
   section is narrower than the least beam keeps its two walls as lines of nodes
   (default-off, judged on the converted cars first). The door's bottom edge gets its hem and
   inner flange as a chord, and the door bottom joins the sill where the two really touch.
+- The twin's door inner took its references' thickest sheet over the whole panel (q = 1 of
+  their thinnest-to-thickest range: a hinge plate's gauge), which puts more steel in it than
+  any reference door inner carries. Held inside the part table, the twin gets worse, not
+  better. With the inner at its area-weighted gauge (`FRAME_GAUGE_AREA=1`) the score is the
+  same and the pole door moves more. With every part's mass capped at the references' most
+  (`FRAME_MASS_CAP=1`, which also cuts the front rails, hood and fenders to about half) the
+  score falls by 7. So the twin's door row is not a gauge question: the door has to carry the
+  pole, and the twin's door cannot. Its outer bottom edge, a chord along the car, gets a
+  brace's share (the partition gives the outer sheet's low steel to other chords), and the
+  twin has about twice the converted cars' count of chords that get no steel (265 against
+  93 to 158). Next: why the partition leaves the door's bottom chord without its steel.
