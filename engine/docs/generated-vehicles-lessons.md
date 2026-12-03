@@ -2258,20 +2258,22 @@ GPU lock; the new car beside the shipped one, wall 40/56/80, offset 40/64/80, po
   the far pillar.
 
 **Open.** The hood's fold has no adopted rule. The far doors' frames standing clear of the
-roof at pole 56 and 80 is drawn large; measured since (`seam_gaps.py` on the films, each
-door's seam to the body, near and far side): the sedan's are inside what the two filmed
-references' doors do at both speeds, so this is how these cars' doors behave, not a fault
-of the sedan's.
+roof at pole 56 and 80 is drawn large; measured since (`seam_gaps.py` on the pole films of
+the sedan and the four converted cars; each door's seam to the body, near and far side):
+the sedan's are inside what the references' doors do at both speeds, so this is how these
+cars' doors behave, not a fault of the sedan's.
 
-| door to body seam (mm) | median | 90th percentile | largest |
-|---|---|---|---|
-| sedan, pole 56 | 20 to 64 | 81 to 137 | 125 to 206 |
-| references, pole 56 | 7 to 107 | 35 to 212 | 59 to 413 |
-| sedan, pole 80 | 38 to 158 | 127 to 294 | 220 to 326 |
-| references, pole 80 | 17 to 140 | 47 to 361 | 87 to 678 |
+| door to body seams (mm) | medians, seam by seam | all seams' median | all seams' 90th percentile | share open past 30 mm |
+|---|---|---|---|---|
+| sedan, pole 56 | 20 to 64 | 41 | 109 | 60 % |
+| references, pole 56 | 0 to 243 | 39 to 115 | 98 to 272 | 50 to 80 % |
+| sedan, pole 80 | 38 to 158 | 72 | 219 | 78 % |
+| references, pole 80 | 3 to 204 | 57 to 91 | 148 to 249 | 59 to 80 % |
 
-(The sedan's rear near door at pole 80 has the widest median, 158 against 140: one door of
-four, by 18 mm.) The shipped sedan is unchanged until the owner's review.
+The whole car's seams likewise (median 9 and 12 mm against 2 to 11 and 5 to 21; open share
+26 and 34 % against 10 to 32 and 19 to 42). The ETK's drawn seams cannot be measured this
+way (the film tool reads our converter's binding of a drawing to nodes, which a JBeam mod
+does not have); it is in the card's crash rows only. The shipped sedan is unchanged until the owner's review.
 
 ### 30.13 The hood: swept, not solved (2026-12-03)
 
@@ -2343,9 +2345,40 @@ where the reduction holds each reference hood's rear edge.
   ribs); its corner drops 69 mm. No drawn fold in any (sharpest turn 3 to 10 degrees
   against 21 to 60).
 
-Decision: nothing adopted for the hood. The corner hold is what a real hinge does, and it
-is the first change that brings the hood's rise inside at four stations of five, but each
-passing combination has failing neighbours, so adopting one would be picking a number. All
-three switches stay off as measurements. Open: the drawn fold (the skin between hood nodes
-is smooth by construction), and the hood's hinge markers in the design, which belong at
-its rear corners.
+**What the profiles show (`out/shapes/hood_now.png`, local).** The references' drawn centre
+lines are jagged at rest (their surface is 7 to 44 % longer than its chord before the
+crash; the sedan's 1 %): their "folds" (1 to 10) and "sharpest turn" (21 to 60 degrees) are
+mostly that line's noise, not creases, and are not a target. What the references do is
+dome: held at its corners and pushed back at its nose, the hood rises along its centre
+(three of four are highest there; across the car at mid-length the rise off the chord grows
+from 65 to 85 mm to 124 to 146). The adopted sedan's goes flat across (73 to 23 mm): its
+rear edge is held a third of the way in and tied down to the firewall. With the corner hold
+and 4 ribs it domes (73 to 80 across). The sedan's hood is 1.36 m against 0.57 to 1.00, so
+for the same crush its dome is taller: as a share of the chord at rest the references' are
+0.13 to 0.19, which on the sedan is 175 to 255 mm; the corner hold with 4 ribs stands 240
+to 252.
+
+**The corner hold on the full card, and with the body's rules (54 more combinations; the
+hood's rules by A-pillar reinforcement, pillar feet, cowl side, roof members, tunnel
+saddles; `out/structure/hood_body.sh`, `hb_score.py`).**
+
+| | hood: chord, surface, off chord (mm) | stations inside (of 5) | card |
+|---|---|---|---|
+| adopted | -20 %, -16 %, 135 | 3 | 95 of 95 |
+| corner hold, 4 ribs | -26 %, -18 %, 240 | 4 | 93 of 95: roof at offset 80 (0.028 m, under 0.038), seam gap's 90th percentile (105 mm, past 95) |
+| corner hold, 4 ribs, cowl side | -24 %, -14 %, 252 | 4 | 93 of 95: door opening at pole 32 (0.083 m, past 0.080), cabin width at pole 20 (0.164, at its limit) |
+
+- Without the cowl side member every corner-hold car's roof at offset 80 moves less than
+  the references' least (0.006 to 0.031 m against 0.038); with it, the door opening at
+  pole 32 is 2 to 3 mm past. The tunnel saddles change neither.
+- One combination of the 48 keeps all 21 roof and door rows, and only without the A-pillar
+  reinforcement; its hood stands 291 mm.
+- The adopted car's roof row at offset 80 is inside with the hood tied to the firewall:
+  part of that row's pass rides on a hold no real hood has.
+
+Decision: nothing adopted for the hood, and the 95 of 95 car stays the candidate. The
+corner hold is what a real hinge does and makes the hood dome like the references', but
+with it a door-opening row goes outside, and door opening is what the car is judged on
+first. All switches stay off as measurements. Open: why the cabin's side gives 2 to 3 mm
+more at pole 32 with the cowl side member, and the hood's hinge markers in the design,
+which belong at its rear corners.
