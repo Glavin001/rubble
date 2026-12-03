@@ -44,6 +44,18 @@ GEAR = {"other_wheels_brakes", "other_suspension"}
 MOUNTS = 8  # at most this many bolt places a block, as the reduction keeps
 BOLT_R = 0.15  # m: join points this close are one bolt place (the reduction's lump cluster radius)
 RIDE_CELL = float(os.environ.get("RIDE_CELL", "0.5"))  # m: riding mass is written per cell of this size, where the summary's nodes carry it (RIDE_CELL=... to try another)
+# LUMP_FRAME=1 (off by default; needs GROUPS.json): a block's box is the reduction's frame of
+# the measured lump (`fe_import::mass::lump_frame`) of the group's parts in its heaviest lump:
+# about their mass centre, each half size the larger of half their nodes' 2-98 % mass extent
+# and their spread. The group's mass and mounts are kept. The uniform box of the whole
+# group's second moments (the battery in it, which the reduction makes a lump of its own) was
+# 150 mm wider than the measured car's engine and centred 50 mm to the other side, so its
+# stop met the other hinge pillar. (Splitting the battery off as its own block left the
+# engine on one mount: its others are on subframe brackets, and blocks are not fastened to
+# each other.)
+LUMP_FRAME = os.environ.get("LUMP_FRAME") == "1"
+EXTENT_Q = (0.02, 0.98)  # the reduction's (`fe_import::mass::EXTENT_Q`)
+LUMP_HALF = 0.07  # m: the reduction's least lump half size (`fe_import::nodes::LUMP_HALF`)
 
 
 def whole(p):
@@ -109,6 +121,35 @@ def box(ps):
     half = [math.sqrt(3 * v) for v in var]
     return dict(mass_kg=round(m, 3), lo=[round(v, 4) for v in lo], hi=[round(v, 4) for v in hi], cg=[round(v, 4) for v in cg],
                 half=[round(v, 4) for v in half])
+
+
+def framed(ref, ps):
+    """`box(ps)` with `cg` and `half` the reduction's frame of these parts' nodes (LUMP_FRAME)"""
+    b = box(ps)
+    raw = array.array("f")
+    with open(os.path.join(ref, "nodes.f32"), "rb") as f:
+        raw.frombytes(f.read())
+    pts = [((raw[4 * i], raw[4 * i + 1], raw[4 * i + 2]), raw[4 * i + 3]) for p in ps
+           for i in range(p.get("node_start", 0), p.get("node_start", 0) + p.get("node_count", 0)) if raw[4 * i + 3] > 0]
+    m = sum(w for _, w in pts)
+    if m <= 0:
+        return b
+    c = [sum(x[k] * w for x, w in pts) / m for k in range(3)]
+    half = []
+    for k in range(3):
+        sd = math.sqrt(sum(w * (x[k] - c[k]) ** 2 for x, w in pts) / m)
+        v = sorted((x[k], w) for x, w in pts)
+        q = []
+        for f in EXTENT_Q:
+            acc, at = 0.0, v[-1][0]
+            for x, w in v:
+                acc += w
+                if acc >= f * m:
+                    at = x
+                    break
+            q.append(at)
+        half.append(round(max(0.5 * (q[1] - q[0]), sd, LUMP_HALF), 4))
+    return dict(b, cg=[round(v, 4) for v in c], half=half)
 
 
 def rides(ref, parts):
@@ -194,11 +235,12 @@ def main():
     # the parts the reduction holds in a lump meet anything outside it. The brackets welded to
     # the body that a subframe is bolted to are body there; counted as the subframe's, their
     # welds to the body (radiator corners, firewall supports) were three more mount pairs
-    in_lump, in_body = set(), set()
+    in_lump, in_body, lump_of = set(), set(), {}
     if len(sys.argv) > 3:
         for name, ps in json.load(open(sys.argv[3])).items():
             if name == "engine" or name.startswith("lump_") or name.startswith("subframe"):
                 in_lump |= set(ps)
+                lump_of.update((q, name) for q in ps)
             elif name == "body":
                 in_body |= set(ps)
     res = dict(format=1, blocks=[], rides=[], axles=[])
@@ -206,9 +248,19 @@ def main():
         res["closures"] = closures(m, json.load(open(sys.argv[3])))
     rides_too = []
     for g in sorted(RIGID & set(by)):
+        ps = by[g]
+        # LUMP_FRAME: the box the reduction frames the measured lump with (its heaviest lump's
+        # parts in this group), the group's mass and mounts kept
+        heads = {}
+        for p in ps:
+            if lump_of.get(p["name"]):
+                heads.setdefault(lump_of[p["name"]], []).append(p)
+        head = max(heads.values(), key=lambda v: sum(map(whole, v)), default=ps)
+        shape = dict(box(ps), **{k: v for k, v in framed(ref, head).items() if k in ("cg", "half")}) if LUMP_FRAME else box(ps)
+        name = g[len("other_"):]
         pts = []
-        mine = {p["id"] for p in by[g]}
-        core = {p["id"] for p in by[g] if p["name"] in in_lump} or mine
+        mine = {p["id"] for p in ps}
+        core = {p["id"] for p in ps if p["name"] in in_lump} or mine
         outside = body_ids | {p["id"] for p in m["parts"] if p["name"] in in_body}
         built = {}  # a join point: whether the body steel there is steel the twin builds
         for j in m.get("joins", []):
@@ -218,14 +270,14 @@ def main():
                 for x in j.get("points_m") or []:
                     pts.append(list(map(float, x)))
                     built[tuple(pts[-1])] = built.get(tuple(pts[-1]), False) or other in body_ids
-        lumped = [p for p in by[g] if p["name"] in in_lump]
+        lumped = [p for p in ps if p["name"] in in_lump]
         if not pts and lumped:
             # a lump the reduction finds no body join for (a steering rack on its cradle, a
             # tank on straps) it mounts at the four lower corners of its box: so does the twin
             # (the kit puts each on its own body's point nearest the corner, as the reduction does)
             bx = box(lumped)
             corners = [[x, bx["lo"][1], z] for x in (bx["lo"][0], bx["hi"][0]) for z in (bx["lo"][2], bx["hi"][2])]
-            res["blocks"].append(dict(name=g[len("other_"):], group=g, mounts=[[round(v, 4) for v in q] for q in corners], snap=[0, 1, 2, 3], **box(by[g])))
+            res["blocks"].append(dict(name=name, group=g, mounts=[[round(v, 4) for v in q] for q in corners], snap=[0, 1, 2, 3], **shape))
             continue
         if not pts:
             # held only by other rigid groups (a steering rack and column on the subframe):
@@ -240,7 +292,7 @@ def main():
         cl = bolts(pts, MOUNTS)
         mounts = [[round(sum(q[k] for q in c) / len(c), 4) for k in range(3)] for c in cl]
         snap = [i for i, c in enumerate(cl) if not any(built[tuple(q)] for q in c)]
-        res["blocks"].append(dict(name=g[len("other_"):], group=g, mounts=mounts, snap=snap, **box(by[g])))
+        res["blocks"].append(dict(name=name, group=g, mounts=mounts, snap=snap, **shape))
     res["rides"] = rides(ref, [p for g in sorted((RIDES & set(by)) | set(rides_too)) for p in by[g]])
     # wheels: each axle's corners, tyre and rim against the rest of the corner
     gear = [p for g in GEAR & set(by) for p in by[g]]

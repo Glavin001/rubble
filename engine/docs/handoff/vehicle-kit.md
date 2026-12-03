@@ -774,3 +774,23 @@ part, `roofcmp.py` the roof's beams):
 - Next: the door ring. Which beams carry the A-pillar's load past the door in the twin and
   in the measured car (the hinge pillar's and the sill's), and why the twin's opening
   changes less while its crush is the same.
+
+### The engine's box is not why the doors open too little (2026-12-03, night)
+
+- In the wall crash both cars tie the engine to one hinge pillar with a compression-only stop,
+  but to opposite sides: the measured car's engine box spans x -0.48..0.36 (the reduction's
+  frame of its engine lump: mass centre ± the larger of half the nodes' 2-98 % mass extent and
+  their spread), the twin's -0.50..0.49, the uniform box of the whole powertrain group's second
+  moments with the battery in it (the reduction makes the battery a lump of its own).
+- `fit_lumps.py` `LUMP_FRAME=1` (off by default; the default output is byte for byte the same)
+  writes each block's box as the reduction's frame of the group's parts in its heaviest
+  measured lump, the group's mass and mounts kept. The twin's engine box is then -0.47..0.37.
+  (Splitting the battery off as its own block left the engine on one mount: its others are on
+  subframe brackets, and the kit fastens no block to another.)
+- Measured (four reference cars, six crashes): 36 of 54 inside their range, against 43. The
+  doors swapped sides instead of opening more (56 wall L 25 / R 30 mm against 42 / 22; the
+  references 38-143 / 43-127), and the pitch left the range in four crashes (56 wall 6.7°,
+  64 offset 12.4°, 80 wall 11.5°, 80 pole 12.2°). The 80 km/h roofs improved (wall 176 mm
+  against 216; pole 127 against 285). Not adopted: the engine stop's place is not the doors'
+  cause. Next: measure the door ring itself, the beams that carry the A-pillar's load past the
+  door (hinge pillar, sill, roof rail) in both cars, stiffness and strength along the load path.
