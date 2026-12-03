@@ -1509,3 +1509,14 @@ part, `roofcmp.py` the roof's beams):
   0.205 m radius, and the twin copies it (centre of mass 0.44 m in the car's frame against its
   0.43). Its tyres are about 0.32 m: the reference itself sits about 0.1 m low until those parts
   are loaded (the community-content skill), a gap in the reference, not the twin.
+- The second reference rode on its rims (2026-12-03): its configuration slots a tyre part from
+  shared content the local copy does not carry, so its wheels took the rim's hub radius and the
+  car sat about 0.1 m low; the twin copied that. A local overlay folder (links to the copy plus a
+  tyre part of our own written from the tyre's published size) loads it on its tyres; the copy
+  is unchanged. On its tyres the reference pitches more in the frontals and crushes alike. The
+  twin on the same tyre (layout `tyre_radius`, ground from the wheel centre less it) scores the
+  same against it as the build on the rims (55 of 67), the 64 offset's pitch now inside. Its
+  surface nodes reshuffle with the ride height and the roof and door gauges' ends land on other
+  nodes, so the roof rows read 1-5 mm: the gauges' ends again, not the structure. Pictures of
+  the 64 offset beside the reference: same ride height, the struck corner crumples, the cabin
+  holds. Adopted: the reference on its tyres is the faithful one (local notes give the paths).
