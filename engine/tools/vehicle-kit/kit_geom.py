@@ -437,6 +437,15 @@ def form_mesh(f):
                 tris += [(a, b, b + K), (a, b + K, a + K)]
         wires += [[r[k] for r in rings] for k in range(0, K, 4)]
         return build_mesh(pts, tris, wires)
+    if f["form"] == "panels":
+        pts, tris, wires = [], [], []
+        for pn in f["panels"]["panels"]:
+            m = form_mesh(dict(form="panel", panel=pn))
+            base = len(pts)
+            pts += [(m.n[k], m.n[k + 1], m.n[k + 2]) for k in range(0, len(m.n), 4)]
+            tris += [(m.t[k] + base, m.t[k + 1] + base, m.t[k + 2] + base) for k in range(0, len(m.t), 3)]
+            wires += m.wires or []
+        return build_mesh(pts, tris, wires)
     pn = f["panel"]
     g, nu, nv = pn["grid"], pn["nu"], pn["nv"]
     idx = {}

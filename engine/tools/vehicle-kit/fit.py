@@ -8,7 +8,7 @@ covers and glass, `kit_geom.skin_class`). A part's sheets on one side (l: x > 0,
 the centre) that touch (boxes within 15 mm; in a part that holds members both along and across
 the car, also the same long axis) are one piece; a piece under `SMALL_SHARE` of the side's mass
 or `SMALL_KG` is not fitted (its mass and sheet stay in the count: `dropped_kg`, `dropped_sheets`). Each
-piece is fitted with one of two forms:
+piece is fitted with one of three forms:
 
 - member: a centre line of 5 to 25 stations (more where the path or the section changes) and
   at every station the section's outer boundary, 16 points in the plane square to the path,
@@ -24,8 +24,12 @@ piece is fitted with one of two forms:
   of the piece's edge sits on the edge, so the grid reaches the outline. `outline`: the
   piece's longest boundary, closed.
 
+- panels: a pressed part bent round more than one face (a fender, a wheel house, a strut
+  tower) as several panels, one per patch of its surface facing one way (`patches`), the
+  panels meeting at the bends.
+
 The form is chosen from the geometry (long, and with a section that has depth: member), the
-other form is tried when the first misses the shape bars (`kit_geom.BAR_*`), and `FORM` fixes
+other forms are tried in turn while one misses the shape bars (`kit_geom.BAR_*`), and `FORM` fixes
 it for the catalog names listed. `residual_mm`: median and 95th percentile of the distance
 between the form triangulated (`kit_geom.form_mesh`) and the piece's own triangles, the worse
 of the two directions (`residual_detail_mm` has both). Keys: `<catalog>_<side>` for a side's
@@ -33,6 +37,7 @@ heaviest piece, `<catalog>_<side>_2`, ... for the others. `layout`: hard points
 (`fit_layout.py`). The file holds a converted car's numbers: it stays local (`engine/out/`).
 """
 import bisect
+from array import array
 import json
 import math
 import multiprocessing
@@ -56,6 +61,7 @@ FORM = {"sill": "member", "front_rail": "member", "rear_rail": "member", "roof_r
 BY_AXIS = {"floor_cross_member", "radiator_support", "subframe_front"}  # members along and across the car in one part
 STATIONS, NRAY, NSEC = 25, 72, 16
 CELL_M, GRID_MAX = 0.05, 40
+PATCH_SHARE, PATCH_MAX = 0.02, 12  # a bent part's patches: least share of its area fitted, most fitted
 SMALL_SHARE, SMALL_KG = 0.03, 0.1  # a piece lighter than both (of its side's mass; kg) is not fitted
 AXES = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
 
@@ -82,11 +88,15 @@ def eig3(m):
 
 class Piece:
     """sheets fitted as one form: their triangles, centroid, principal axes and extents"""
-    def __init__(s, mesh, sheets):
+    def __init__(s, mesh, sheets, tris=None):
         s.mesh, s.sheets, s.rs, s.n = mesh, sheets, G.ranges(sheets), mesh.n
         n, t = mesh.n, mesh.t
         s.tris = []
-        for p in sheets:
+        if tris is not None:  # a patch of another piece: its own triangles only
+            s.tris = list(tris)
+            s.mesh = G.Mesh(n, array("I", [o // 4 for tr in s.tris for o in tr[:3]]))
+            s.rs = [(0, len(s.tris))]
+        for p in sheets if tris is None else ():
             th = p.get("thickness_m") or 0.0
             for k in range(3 * p["tri_start"], 3 * (p["tri_start"] + p["tri_count"]), 3):
                 s.tris.append((4 * t[k], 4 * t[k + 1], 4 * t[k + 2], th))
@@ -413,6 +423,46 @@ def fit_panel(P, skin, centre):
                 grid=[[None if q is None else to3(q) for q in row] for row in grid], outline=[[round(x, 5) for x in p] for p in outline])
 
 
+def patches(P):
+    """a pressed part split at its bends: its triangles grouped by the car axis their normal is
+    nearest (six directions), each group cut into pieces that share corners; a patch under
+    PATCH_SHARE of the part's area is left to its neighbours (the fit's residual counts it)"""
+    n = P.n
+    lab, area = [], []
+    for a, b, c, _ in P.tris:
+        u = (n[b] - n[a], n[b + 1] - n[a + 1], n[b + 2] - n[a + 2])
+        v = (n[c] - n[a], n[c + 1] - n[a + 1], n[c + 2] - n[a + 2])
+        w = cross(u, v)
+        k = max(range(3), key=lambda i: abs(w[i]))
+        lab.append(2 * k + (w[k] < 0))
+        area.append(0.5 * math.sqrt(dot(w, w)))
+    par = list(range(len(P.tris)))
+
+    def find(i):
+        while par[i] != i:
+            par[i] = par[par[i]]
+            i = par[i]
+        return i
+
+    first = {}
+    for i, tr in enumerate(P.tris):
+        for o in tr[:3]:
+            j = first.setdefault((o, lab[i]), i)
+            par[find(i)] = find(j)
+    groups = {}
+    for i in range(len(P.tris)):
+        groups.setdefault(find(i), []).append(i)
+    total = sum(area) or 1.0
+    keep = [g for g in groups.values() if sum(area[i] for i in g) >= PATCH_SHARE * total]
+    return [Piece(P.mesh, P.sheets, [P.tris[i] for i in g]) for g in sorted(keep, key=lambda g: -sum(area[i] for i in g))[:PATCH_MAX]]
+
+
+def fit_panels(P, skin, centre):
+    """the panels form: one panel per patch (`patches`)"""
+    out = [fit_panel(q, skin, centre) for q in patches(P)]
+    return dict(panels=out) if len(out) > 1 else None
+
+
 def residual(f, P):
     """median and 95th percentile distance (mm) between the form and the piece's triangles, both directions"""
     m = G.form_mesh(f)
@@ -475,8 +525,8 @@ def fit_piece(job):
     first = FORM.get(cat) or ("member" if e[0] >= 2.5 * e[1] and e[1] <= 0.4 and e[2] >= 0.2 * e[1] else "panel")
     centre = (0.0, car.L["y0"] + 0.45 * car.L["H"], car.L["zf"] - 0.5 * car.L["wb"])
     best = None
-    for form in (first, "panel" if first == "member" else "member"):
-        body = fit_member(P) if form == "member" else fit_panel(P, cat in SKIN, centre)
+    for form in (first, "panel" if first == "member" else "member", "panels"):
+        body = fit_member(P) if form == "member" else fit_panel(P, cat in SKIN, centre) if form == "panel" else fit_panels(P, cat in SKIN, centre)
         if body is None:
             continue
         f = dict(out, form=form, **{form: body})
@@ -487,12 +537,12 @@ def fit_piece(job):
         f["residual_detail_mm"] = res
         if best is None or f["residual_mm"][1] < best["residual_mm"][1]:
             best = f
-        if G.passes(*f["residual_mm"]) or cat in FORM:
+        if G.passes(*f["residual_mm"]) or (cat in FORM and form != "panels" and FORM[cat] == form):
             break
     if best is None:
         return key, None
     order = ["catalog", "side", "form", "gauge_m", "yield_pa", "mass_kg", "added_kg", "sheets", "dropped_sheets", "dropped_kg", "bbox",
-             "residual_mm", "residual_detail_mm", "member", "panel"]
+             "residual_mm", "residual_detail_mm", "member", "panel", "panels"]
     return key, {k: best[k] for k in order if k in best}
 
 

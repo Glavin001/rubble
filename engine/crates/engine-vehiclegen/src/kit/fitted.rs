@@ -55,6 +55,23 @@ fn member(m: &Value) -> Result<(super::shape::Tri, bool), String> {
     Ok((prim::sweep(&st, closed)?, closed))
 }
 
+/// A part pressed round several faces: one panel per face, in one mesh (the panels meet at
+/// the bends, so one piece holds them). A patch narrower than one grid cell makes no cell
+/// and is left out (its steel stays in the part's gauge).
+fn panels(p: &Value) -> Result<super::shape::Tri, String> {
+    let mut out: super::shape::Tri = (Vec::new(), Vec::new());
+    for q in p["panels"].as_array().ok_or("panels: none")? {
+        let Ok((v, t)) = panel(q) else { continue };
+        let base = out.0.len() as u32;
+        out.0.extend(v);
+        out.1.extend(t.into_iter().map(|t| t.map(|i| i + base)));
+    }
+    if out.1.is_empty() {
+        return Err("panels: no patch makes a cell".into());
+    }
+    Ok(out)
+}
+
 fn panel(p: &Value) -> Result<super::shape::Tri, String> {
     let rows: Vec<Vec<Option<DVec3>>> = p["grid"].as_array().ok_or("panel: no grid")?.iter().map(|r| r.as_array().map_or_else(Vec::new, |r| r.iter().map(v3).collect())).collect();
     prim::grid(&rows)
@@ -122,8 +139,13 @@ fn apart_from_closures(a: &mut Assembly, catalog: &dyn Fn(&str) -> String, tol: 
     let mut moved = Vec::new();
     for &i in &ids {
         let (w, s) = (what(&a.pieces[i].name), side(&a.pieces[i].name));
-        // the closure's largest piece on this side, or the centre's (a hood or lid is one)
-        let lead = ids.iter().copied().filter(|k| what(&a.pieces[*k].name) == w && (side(&a.pieces[*k].name) == s || side(&a.pieces[*k].name) == "c")).max_by(|x, y| a.pieces[*x].area().total_cmp(&a.pieces[*y].area()));
+        // the closure's widest piece on this side, or the centre's (a hood or lid is one): by
+        // extent, since a door's inner reaches round the window but may be the lesser area
+        let span = |k: usize| {
+            let (lo, hi) = a.pieces[k].bbox();
+            (hi - lo).length()
+        };
+        let lead = ids.iter().copied().filter(|k| what(&a.pieces[*k].name) == w && (side(&a.pieces[*k].name) == s || side(&a.pieces[*k].name) == "c")).max_by(|x, y| span(*x).total_cmp(&span(*y)));
         let Some(lead) = lead.filter(|l| *l != i) else { continue };
         let ((lo, hi), (plo, phi)) = (a.pieces[lead].bbox(), a.pieces[i].bbox());
         if (lo - plo).max(phi - hi).max_element() > tol {
@@ -303,6 +325,7 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
         let mesh = match part["form"].as_str() {
             Some("member") => member(&part["member"]).map(|m| m.0),
             Some("panel") => panel(&part["panel"]),
+            Some("panels") => panels(&part["panels"]),
             f => Err(format!("form {f:?}")),
         };
         match mesh {

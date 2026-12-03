@@ -8,7 +8,7 @@
 # (car_table.py: nodes and beams, parked drift, rules not met, and each crash's measures beside
 # the reference's with the difference and the bar). out/kit/NAME/latest points at it.
 # REF's crashes are cached in out/kit/ref/REF/. CRASHES="S11:56 S01:64 S13:32" (scenario:speed)
-# chooses the crashes; any NAME=VALUE in the environment reaches the generator and the reduction.
+# chooses the crashes; PARAMS=FILE gives the design its parameters (gen_summary --params); any NAME=VALUE in the environment reaches the generator and the reduction.
 # Needs the lab examples built: cargo build --release -p engine-softbody-lab --example gen_summary --example fe_convert --example crash_ref
 cd "$(dirname "$0")/../.." || exit 1
 B=${CARGO_TARGET_DIR:-$PWD/target}/release/examples
@@ -16,7 +16,7 @@ name=${1:?car.sh NAME [REF=MODS_DIR]}; ref=$2
 CRASHES=${CRASHES:-S11:56 S01:64 S13:32}
 t0=$(date +%s)
 tmp=out/kit/$name/.new; rm -rf "$tmp"; mkdir -p "$tmp"
-"$B/gen_summary" "$name" --out "$PWD/$tmp/summary" > "$tmp/gen.log" 2>&1 || { cat "$tmp/gen.log"; exit 1; }
+"$B/gen_summary" "$name" ${PARAMS:+--params "$PARAMS"} --out "$PWD/$tmp/summary" > "$tmp/gen.log" 2>&1 || { cat "$tmp/gen.log"; exit 1; }
 hash=$(cat "$tmp/summary/model.json" "$tmp/summary/nodes.f32" "$tmp/summary/tris.u32" | shasum | cut -c1-12)
 d=out/kit/$name/$hash
 if [ -d "$d" ]; then rm -rf "$tmp"; else mv "$tmp" "$d"; fi
