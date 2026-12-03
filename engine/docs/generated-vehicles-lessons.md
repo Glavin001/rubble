@@ -2275,7 +2275,9 @@ The whole car's seams likewise (median 9 and 12 mm against 2 to 11 and 5 to 21; 
 the local mod is its node-beam files alone (no body mesh of it is on this machine, checked),
 so there is no drawing to bind and film; it is in the card's crash rows only. The shipped sedan is unchanged until the owner's review.
 
-### 30.13 The hood: held at its corners (2026-12-03)
+#
+
+## 30.13 The hood: held at its corners (2026-12-03)
 
 The outcome is at this section's end (the corner hold, 4 ribs and the hinge's
 reinforcement adopted, 94 of 95); what follows is how it was found, in order, with the
@@ -2616,3 +2618,30 @@ past, inside as a share of its length), its dome across the car (79 mm against 1
 the roof gauge at offset 80, which says the cabin floor between the seats gives less than
 every reference's; the hood's hinge markers in the design itself (the shipped route still
 reads them 0.11 m in from the edge).
+
+**The kit's rear structure, and what it showed (2026-12-03).** The first kit parts
+(`engine-vehiclegen/src/kit/rear.rs`: rear rails as closed sections to the sill, rear wheel
+houses with their upper panel, the cross member ahead of the axle; every value from
+`vehicle-part-table.md`) put the rear's body steel inside the references' range (28 of 31
+judged rows of `steel_table.py`). Three lessons:
+
+- **Added steel can starve other steel of nodes.** With the rear parts alone the cabin got
+  weaker (roof height change at the 56 km/h wall 0.9 to 43 mm). Cause, from the reduction's
+  node-use table: the body's structure has a fixed count (133), mounts and hardware are
+  placed first, members after them in order of strength; the longer rear rail took 12
+  nodes and the sill fell from 8 to 2, losing its lower chord. Read `node_use` in
+  `reduce_report.json` before blaming a part.
+- **A mechanical part is fastened by its real bolts** (`kit/mech.rs`). The design lists
+  every body node a mount's beam web reaches (16 for one subframe); written as fastenings
+  they took 49 of the 133 nodes, over twice a reference car's share. A kit vehicle writes
+  each part's hardware count (a subframe four bolts and two strut tops, a seat four feet)
+  at the outermost points of the design's pattern: 29 nodes, the sill 14, and the hinge
+  pillar a member's nodes for the first time. The cabin holds again (0.9 mm).
+- **A stiffer rear exposed the front's low load path.** At the 80 km/h wall the kit car
+  pitches 9.9 degrees and stays there (the design's own body 6.5, the references under 5).
+  It comes with the rear parts, with or without the bolts rule: the old rear bent (7 kJ of
+  work there, now 2 kJ, the references between), which hid it. The front's upper structure
+  does 10 to 14 % of the work against the references' larger share, and the front rails
+  and strut towers are lighter than every reference's. Not adopted as the sedan; the front
+  group is next. Seen in the pictures first (`tools/vehicle-kit/sheets.sh`: previous, new
+  and reference side by side), then in `car.pitch_peak_deg`.

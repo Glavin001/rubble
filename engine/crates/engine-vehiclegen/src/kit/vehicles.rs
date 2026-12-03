@@ -14,14 +14,16 @@ pub struct Vehicle {
     pub parts: fn() -> Vec<Box<dyn PartDef>>,
 }
 
-fn none() -> Vec<Box<dyn PartDef>> {
-    Vec::new()
+/// The sedan's kit parts so far: the rear structure (order matters where a part stands on
+/// another: the cross member spans the design's rail line, the same the kit's rail follows).
+fn sedan_parts() -> Vec<Box<dyn PartDef>> {
+    use super::rear::{RearCrossMember, RearRail, RearWheelHouse};
+    vec![Box::new(RearCrossMember::default()), Box::new(RearWheelHouse::default()), Box::new(RearRail::default())]
 }
 
 pub static VEHICLES: &[Vehicle] = &[
-    // The sedan design with the kit's parts as its body (empty until the catalog's first
-    // group: then it is the design's own body, byte for byte).
-    Vehicle { name: "sedan_kit", title: "Mid-size four-door sedan (kit body)", design: "sedan", params: "{}", parts: none },
+    // The sedan design with the kit's parts in the place of its own members, group by group.
+    Vehicle { name: "sedan_kit", title: "Mid-size four-door sedan (kit body)", design: "sedan", params: "{}", parts: sedan_parts },
 ];
 
 pub fn find(name: &str) -> Option<&'static Vehicle> {

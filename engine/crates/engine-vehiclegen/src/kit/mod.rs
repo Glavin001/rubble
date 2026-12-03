@@ -22,7 +22,9 @@
 
 pub mod join;
 pub mod layout;
+pub mod mech;
 pub mod part;
+pub mod rear;
 pub mod shape;
 pub mod vehicles;
 

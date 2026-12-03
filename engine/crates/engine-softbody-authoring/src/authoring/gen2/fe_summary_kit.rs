@@ -30,12 +30,34 @@ pub(super) struct Stage {
     pub hard_points: Vec<HardPoint>,
     joins: Vec<Join>,
     replaced: Vec<String>,
+    /// a kit vehicle with parts: its mechanical parts hang on their real bolts
+    on: bool,
 }
 
 impl Stage {
     /// Whether a kit part stands in the place of the design's part `name`.
     pub fn replaces(&self, name: &str) -> bool {
         self.replaced.iter().any(|r| r.strip_suffix('*').map_or(r == name, |pre| name.starts_with(pre)))
+    }
+    /// A mechanical part's fastenings to the body-in-white (part 1) cut to its real bolts
+    /// (`kit::mech`); nothing for a design that is not a kit vehicle.
+    pub fn bolt(&self, joins: &mut [Value], parts: &[Part]) {
+        if !self.on {
+            return;
+        }
+        for j in joins.iter_mut().filter(|j| j["kind"] == "extra_nodes") {
+            let (a, b) = (j["a"].as_i64().unwrap_or(0), j["b"].as_i64().unwrap_or(0));
+            let other = if b == 1 { a } else if a == 1 { b } else { continue };
+            let Some(n) = parts.get(other as usize - 1).and_then(|p| kit::mech::bolts(&p.name)) else { continue };
+            let Some(pts) = j["points_m"].as_array().cloned() else { continue };
+            let at: Vec<DVec3> = pts.iter().filter_map(|p| Some(DVec3::new(p[0].as_f64()?, p[1].as_f64()?, p[2].as_f64()?))).collect();
+            if at.len() != pts.len() {
+                continue;
+            }
+            let keep: Vec<Value> = kit::mech::pick(&at, n).into_iter().map(|i| pts[i].clone()).collect();
+            j["count"] = json!(keep.len());
+            j["points_m"] = json!(keep);
+        }
     }
     /// The kit's joins as the summary's, by the parts' places in `parts`.
     pub fn joins(&self, parts: &[Part]) -> Result<Vec<Value>, String> {
@@ -85,7 +107,7 @@ pub(super) fn stage(parts: &mut Vec<Part>, spec: &engine_vehiclegen::RigSpec, ve
     let base: Vec<Sheet> = parts.iter().map(as_sheet).collect();
     let layout = Layout::from_design(spec, &base)?;
     let ctx = Ctx { layout: &layout, base: &base };
-    let mut st = Stage::default();
+    let mut st = Stage { on: true, ..Stage::default() };
     let mut body = Vec::new();
     for d in &defs {
         let mut out = d.build(&ctx).map_err(|e| format!("{}: {e}", d.slot()))?;

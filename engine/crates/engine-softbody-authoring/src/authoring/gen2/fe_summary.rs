@@ -671,6 +671,7 @@ pub fn write(name: &str, params: &str, dir: &std::path::Path) -> Result<Vec<Stri
         b.t = refine(&mut b.v, std::mem::take(&mut b.t));
         b
     }));
+    kit.bolt(&mut joins, &parts);
     joins.extend(kit.joins(&parts)?);
     measured::keep_kerb_mass(&mut parts, rule_kg);
     let files = kit_stage::files(name, &parts, &joins, &kit.hard_points, &spec)?;
