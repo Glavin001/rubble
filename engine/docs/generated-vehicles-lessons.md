@@ -2146,6 +2146,34 @@ sedan's, 0.5 to 1.3 kN on three of the converted cars' and two of 5 kN on the Ca
 frame-seat and heel-kick car, 92 of 95; `GEN_FE_FLOOR`, `GEN_FE_ROOF` and `GEN_FE_PILLARS`
 stay off.
 
+**Pillars and ties together put the roof inside; the ties are the reduction's.** The one
+combination no generator rule gives: the B-pillar reinforcement (the pole's push reaches
+the roof as it does in the converted cars) with ties from the roof down (its rise is
+limited). With the pillars the reduction leaves the roof's nodes no brace (their holds
+lean on the pillars' new nodes), so a measuring switch forces one (`FE_ROOF_TIE=1`: a body
+node in the top tenth of its height always takes its brace). One run each, roof at pole
+20 / 32 / 56 / 80, offset 64 / 80:
+
+| car | pole | offset | door, pole 20 / 32 |
+|---|---|---|---|
+| floor + saddle + pillars + tie | 0.045 / 0.066 / 0.12 / 0.20 | 0.012 / 0.018 | 0.060 / 0.094 |
+| floor + saddle + ends + pillars + tie | 0.043 / 0.078 / 0.14 / 0.23 | 0.008 / 0.026 | 0.057 / 0.080 |
+| the same, braces at their weaker end | 0.035 / 0.084 / 0.17 / 0.22 | 0.036 / 0.064 | 0.064 / 0.082 |
+| the same, roof cells | 0.043 / 0.097 / 0.20 / 0.24 | 0.039 / 0.071 | 0.066 / 0.081 |
+
+All seven roof rows are inside the committed references' range on the last two (the door
+opening at pole 20 and 32 is then 1 to 13 mm past it).
+
+**But the switches change the yardstick: five cars under them score 89 of 95.** Reduced
+with `FE_ROOF_TIE=1 FE_BRACE_WEAK_END=1` the Taurus's roof gains ties (59) and its rise at
+the pole falls from 0.12 / 0.19 / 0.24 / 0.27 to 0.02 / 0.05 / 0.11 / 0.14; the range's
+top at pole 56 and 80 falls to 0.11 and 0.17, and the sedan's 0.20 and 0.24 are outside it
+again (with pole 20 and 32, and two door rows). The Rogue misses band N9 (0.224 against
+0.22). Not adopted. What it shows: the roof row's range is itself set by where the
+reduction happened to place each car's roof braces (the Taurus's 0.27 m was a roof without
+them), so the row measures the reduction more than the car. The sedan's three roof rows
+stay open on the adopted car; every rule and switch here stays off.
+
 **The drawn mesh by strength** (`node_beam_breakdown.py --mode drawn --glb F --rskin F`):
 each drawn vertex takes the mean strength (kN/m, `surface`'s measure) of the skin nodes
 it rides on, weighted by its own binding's weights; nothing fitted. It prints a check of
