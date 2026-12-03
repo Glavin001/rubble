@@ -289,6 +289,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw"
           npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1.57.0
+          npx playwright install ffmpeg   # the recorder; the browser is the runner's own Chrome
           echo "NODE_PATH=$RUNNER_TEMP/pw/node_modules" >> "$GITHUB_ENV"
       - name: Drive the sandbox through WebMCP
         run: node engine/crates/engine-webgpu/sandbox-drive-check.mjs web-dist sandbox-drive
