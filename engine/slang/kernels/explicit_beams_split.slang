@@ -711,9 +711,6 @@ void memberRestEnd(uint v, uint lane)
     fkTrackVehicle(v, lane);
 }
 #endif
-#ifdef EB_REST_BALLAST
-#include "explicit_beams_rest_ballast.slang"
-#endif
 
 #ifdef EB_SOLO_STEP
 [shader("compute")]
@@ -734,9 +731,6 @@ void explicit_beams_split_member(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThr
 #ifdef EB_SELF_SPLIT
     if ((gP.pad2 & SPLIT_LEVELS) != 0u && gid.y != 0u)
     {
-#ifdef EB_REST_BALLAST
-        if (gid.x == 0u) restBallast(lid.x);
-#endif
         splitWheelsAhead(vid.x, lid.x, gP.pad2 & SPLIT_STEP);
         ebLoopCapFlush();
         return;
@@ -895,4 +889,7 @@ void splitGroupLevelsOnce(uint g, uint lane, uint word)
 // file's own code, as explicit_beams.slang did after including this file).
 #ifdef EB_VV_FLEET
 #include "explicit_beams_fleet.slang"
+#endif
+#ifdef EB_REST_PLAN
+#include "explicit_beams_rest_plan.slang"
 #endif

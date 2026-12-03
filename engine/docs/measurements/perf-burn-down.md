@@ -415,6 +415,23 @@ in the rest, `PERF_KEEP_TRACK_REST`, and the fused scans read the nodes after it
 WebGPU has no wait between workgroups of one dispatch; the plan's reads of the rest's output
 must move to step s + 1's rest or the tracking to the step dispatch. Nothing is on by default.
 
+**The fusion (`PERF2_REST_PLAN`, `perf2=256`, off by default).** The dependency turned out to
+be the tracking alone: the rest writes no node position or velocity (its hits go to the
+accumulators; aero's slide nodes are the one exception, and aero has no module of this), so
+the tracking reads the same values at the rest's start or end. The ballast is gone; the module
+`explicit_beams_split_restplan` (explicit_beams_rest_plan.slang, non-aero only) runs the rest
+in row 0 without its tracking, and in workgroup (0, 1) tracks every vehicle the rest's
+workgroups would have (integer sums, one stale mark: order-free), then the plan from the
+rest's copy (the host checks every word but the step word equals the plan's copy). The plan's
+dispatch had a workgroup unless no group has two members under the pile/hoist flags; the
+module recomputes that from the groups' records (the host takes the path at ≤ 64 vehicles).
+Shipped modules byte-identical; CUDA builds no module of it and never takes it.
+Rung 1 bit for bit on all 23 fixtures (1, 2, 4, 8, 32 cars). Metal, 8 cars, 10 alternated
+rounds of 20 frames (ms a frame, paired median): t2 +0.15 (falling), t3.7 −1.02, t8 −1.29,
+t16 −1.15, t20 −1.17, t30 −1.10. Build checks: compile cost 2.8 s (passes); the new module needs
+lines in duplication-allowlist (8061 < its parts 3665 + 4536), inline-budget (53371 < 22082 +
+35658) and fanout (+2 compiles for every explicit kernel file), which are not added.
+
 ## 4. How to work an item
 
 Rules that bind every item: lossless only (same results, bit for bit); on by default once

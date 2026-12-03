@@ -618,6 +618,8 @@ struct GroupSplit {
     /// the buffer it runs from; a spare at the other binding); the groups' module zeroes
     /// both (`bind_args`).
     fleet: std::sync::OnceLock<[wgpu::ComputePipeline; 4]>,
+    /// The members' rest with the plan's first part beside it (`PERF2_REST_PLAN`), at first use.
+    rest_plan: std::sync::OnceLock<wgpu::ComputePipeline>,
     /// The members' wheels on each other, created at first use.
     wheels: std::sync::OnceLock<wgpu::ComputePipeline>,
     edges: std::sync::OnceLock<wgpu::ComputePipeline>,
@@ -642,6 +644,7 @@ const FLEET_FRONT_ENTRY: &str = "explicit_beams_fleet_front";
 const FLEET_PLAN_ENTRY: &str = "explicit_beams_fleet_plan";
 const FLEET_POST_ENTRY: &str = "explicit_beams_fleet_post";
 const FLEET_LEVELS_ENTRY: &str = "explicit_beams_fleet_levels";
+const REST_PLAN_ENTRY: &str = "explicit_beams_split_rest_plan";
 /// The levels across the GPU's parameter copies' step words (the kernel's SPLIT_LV,
 /// LV_*): SPLIT_LV | phase << 8 | level.
 
@@ -717,6 +720,7 @@ impl GroupSplit {
             tests,
             bind,
             fleet: std::sync::OnceLock::new(),
+            rest_plan: std::sync::OnceLock::new(),
             wheels: std::sync::OnceLock::new(),
             edges: std::sync::OnceLock::new(),
             ccvel: std::sync::OnceLock::new(),
@@ -4542,10 +4546,11 @@ impl ExplicitBeamsGpu {
                     1 => &g.fleet()[1],
                     3 => &g.fleet()[2],
                     4 => &g.fleet()[3],
+                    5 => g.rest_plan.get_or_init(|| split_pipe(&g.device, &g.args_layout, g.kind, g.bit_exact, "restplan", REST_PLAN_ENTRY)),
                     _ => &g.tests,
                 });
                 let bind = match (kernel, from) {
-                    (1, 0) => &g.bind_first,
+                    (1 | 5, 0) => &g.bind_first,
                     (1, _) => &g.bind_second,
                     _ => &g.bind,
                 };

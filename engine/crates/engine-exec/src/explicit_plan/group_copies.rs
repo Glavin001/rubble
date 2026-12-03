@@ -103,5 +103,56 @@ pub(super) fn copies(
         put(base + 4 * slots + 2, SPLIT_LV | LV_END << 8 | slots);
     }
     super::super::continuous::copies(planner, sw, kind, steps, &mut bytes);
+    kind.rest_plan = rest_plan_on(planner, sw, kind, vv, rest, flags, steps, &bytes);
     bytes
+}
+
+/// Whether this frame's members' rest dispatches run the fleet plan's first part beside them
+/// ([`super::super::PERF2_REST_PLAN`], explicit_beams_rest_plan.slang): the switch, the tracking
+/// in the rest with the scans fused into the plan, at most `VV_MAX_GROUP` (64) vehicles (the
+/// kernel's gate reads the groups' records), no aero (the slide nodes), not the wide frame, the
+/// module compiled, and each step's rest copy (steps + 2 + s) the plan's copy s but for the step
+/// word (the kernel plans from the rest's copy with its step).
+#[allow(clippy::too_many_arguments)]
+fn rest_plan_on(planner: &FramePlanner, sw: &Switches, kind: &FrameKind, vv: bool, rest: bool, flags: u32, steps: u32, bytes: &[u8]) -> bool {
+    let want = planner.perf_flags2() & super::super::PERF2_REST_PLAN != 0
+        && vv
+        && rest
+        && sw.group_split_tests
+        && sw.current
+        && !sw.ablate
+        && !sw.aero
+        && !kind.vv_wide
+        && sw.vehicles <= 64
+        && flags & (PERF_KEEP_TRACK_REST | PERF_FLEET_FRONT) == PERF_KEEP_TRACK_REST | PERF_FLEET_FRONT
+        && (sw.ready)(&format!("explicit_beams_split_restplan{}", if sw.lanes == 512 { "_wide" } else { "" }));
+    let words = |k: u32| -> &[u8] {
+        let at = (PARAM_STRIDE * u64::from(k)) as usize;
+        &bytes[at..at + 4 * super::super::PARAM_WORDS]
+    };
+    want && (0..steps).all(|s| {
+        let (a, b) = (words(s), words(steps + 2 + s));
+        (0..super::super::PARAM_WORDS).all(|i| i == 11 || a[4 * i..4 * i + 4] == b[4 * i..4 * i + 4])
+    })
+}
+
+/// A frame's split group ops with each step's rest and plan's first part as one dispatch where
+/// [`FrameKind::rest_plan`] holds and the plan's dispatch is the next after the rest's in every
+/// step (else unchanged): the rest's op becomes the fused module's (`Fleet` kernel 5, from the
+/// rest's arguments), the plan's goes.
+pub(super) fn rest_plan_ops(kind: &FrameKind, ops: Vec<GroupOp>) -> Vec<GroupOp> {
+    let plan = |op: Option<&GroupOp>| matches!(op, Some(GroupOp::Fleet { kernel: 1, part: 1, from: 0, .. }));
+    let rests: Vec<usize> = (0..ops.len()).filter(|&i| matches!(ops[i], GroupOp::SelfRest { .. })).collect();
+    if !kind.rest_plan || rests.is_empty() || !rests.iter().all(|&i| plan(ops.get(i + 1))) {
+        return ops;
+    }
+    let mut out = Vec::with_capacity(ops.len());
+    for (i, op) in ops.iter().enumerate() {
+        match *op {
+            GroupOp::SelfRest { copy } => out.push(GroupOp::Fleet { copy, kernel: 5, args: SPLIT_MEMBER_ARGS, from: 0, part: 14 }),
+            _ if i > 0 && rests.contains(&(i - 1)) => {}
+            o => out.push(o),
+        }
+    }
+    out
 }
