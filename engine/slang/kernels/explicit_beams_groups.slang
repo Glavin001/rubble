@@ -105,6 +105,62 @@ void memberListTests(uint v, uint lane, uint mode, uint triOff, uint triCount, u
 // `phase` (continuous contact's seam, docs/continuous-contact-design.md): 0 the whole step;
 // 1 up to the node update and its box (returns 0: no tail, not stepped); 2 the rest after
 // them (the node update not run again).
+#if defined(EB_SOLO_STEP) && defined(EB_VV_SPLIT)
+// A grouped car's beam phase (the split members' modules alone): beamPhaseSorted's walk
+// of the car's sorted records, the hot entries' loads issued together (jbeamHot), as the
+// frame kernel runs it, in place of a beam a lane in file order (8 beams a lane on the
+// generated sedan, its loads in series). Each beam's update reads the step's nodes and
+// writes its own records, incidence entries and contact-force group, so the order the
+// lanes take them in changes no bit. The word after the beam order's bit 14
+// (explicit_plan::carried::MEMBER_BEAMS_FILE_PAD) keeps file order, a beam a lane, as
+// before: one call site of beamUpdate either way (compile cost).
+// (perf-burn-down.md, "The grouped car's substep after the beams".)
+static const uint MEMBER_BEAMS_FILE_PAD = 0x00004000u;
+void memberBeamPhase(uint v, uint lane, uint nodeOff, uint beamOff, bool fast, uint groupOff, uint parity,
+                     uint flagsV, uint count)
+{
+    bool sorted = gP.beamOrder != 0u && (gP.beamOrderPad0 & MEMBER_BEAMS_FILE_PAD) == 0u;
+    uint4 head = sorted ? gStatic[gP.beamOrder + v] : uint4(count, 0u, 0u, 0u);
+    bool centred = gP.centredDv != 0u && (flagsV & FLAG_CENTRED) != 0u;
+    bool keep = (flagsV & FLAG_KEEP_STRENGTH) != 0u;
+    uint at = gP.beamOrder + gP.vehicles + 2u * beamOff;
+    uint hot = min(head.y, head.x);
+    uint k = lane;
+    for (uint kStop = EB_END(1463, k, hot, LANES); k < kStop; k += LANES)
+    {
+        uint4 a = gStatic[at + 2u * k];
+        jbeamHot(beamOff + a.x, a, gStatic[at + 2u * k + 1u], hotLoad(beamOff + a.x, a, nodeOff), head.z, groupOff,
+                 parity, centred, keep);
+    }
+    for (uint kStop = EB_END(1464, k, head.x, LANES); k < kStop; k += LANES)
+    {
+        uint4 a = sorted ? gStatic[at + 2u * k] : uint4(k, BEAM_ORDER_SINGLE, 0u, 0u);
+        uint cls = a.y & 3u;
+        uint gj = beamOff + a.x;
+        if (cls == BEAM_ORDER_ATRI)
+        {
+            if (gBeams[gj * 2u + 1u].z == 0.0 && gBeams[(gj + 1u) * 2u + 1u].z == 0.0)
+            {
+                cfFire(gj + 1u, groupOff, parity);
+                cfFire(gj, groupOff, parity);
+                atriHot(a, gStatic[at + 2u * k + 1u], nodeOff, head.z);
+                continue;
+            }
+        }
+        for (uint p = cls == BEAM_ORDER_PAIR || cls == BEAM_ORDER_ATRI ? 0u : 1u; p < 2u; p++)
+        {
+            uint up = 1u - p;
+            if (p == 0u && gBeams[(gj + 1u) * 2u + 1u].z == 0.0)
+            {
+                cfFire(gj + 1u, groupOff, parity);
+                continue;
+            }
+            beamUpdate(gj + up, a.x + up, fast, groupOff, parity);
+        }
+    }
+}
+#endif
+
 uint contactMemberStepHead(uint v, uint lane, uint s, bool first, out MemberTail t)
 {
     return contactMemberStepHeadPhase(v, lane, s, first, 0u, t);
@@ -282,7 +338,11 @@ uint contactMemberStepHeadPhase(uint v, uint lane, uint s, bool first, uint phas
         for (uint k = lane; k < KEYS; k += LANES) gNext[keySlot(v, parity ^ 1u, k)] = 0u;
     }
 #endif
+#if defined(EB_SOLO_STEP) && defined(EB_VV_SPLIT)
+    memberBeamPhase(v, lane, nodeOff, beamOff, fast, groupOff, parity, flagsV, beamCount);
+#else
     for (uint j = lane, jStop = EB_END(146, j, beamCount, LANES); j < jStop; j += LANES) beamUpdate(beamOff + j, j, fast, groupOff, parity);
+#endif
     // The grid this step (lane 0's decision above, from the same counts): each tested
     // triangle's geometry of this step for its walk, which loads it (triangleGridWalk,
     // triGeoLoad). Without this fill the walk read whatever the last solo or wide frame

@@ -11,7 +11,8 @@
 //! | bit(s) | meaning | callers' bit |
 //! |---|---|---|
 //! | 0..13 | `EB_A2` second ablation mask (`set_ablation2`; measurement builds) | |
-//! | 14..17 | free | |
+//! | 14 | [`MEMBER_BEAMS_FILE_PAD`]: a grouped car's beams in file order, not on the sorted records (measurement) | |
+//! | 15..17 | free | |
 //! | 18 | [`PERF2_FLEET_GIANT_LIST`] | second word, bit 2 |
 //! | 19 | [`PERF2_FLEET_GIANT_ANY`] | second word, bit 3 |
 //! | 20 | free (`LEVELS_ONE_LANE_PAD`, PR #193) | |
@@ -122,8 +123,13 @@ pub const HOIST_PAD_SETTINGS: u32 = 7 << 23;
 /// writes what that substep's pass writes and anything later reads: the same results bit for bit
 /// (perf-burn-down.md, "Levels' barriers": the levels with no hit).
 pub const LEVELS_FULL_PAD: u32 = 1 << 21;
+/// Bit 14 (measurement only, off by default): a grouped car's step (the split members' modules) updates its
+/// beams in file order, a beam a lane, as before, instead of on the sorted records as the frame kernel does
+/// (`beamPhaseSorted`). Each beam's update writes its own words, so the same results bit for bit
+/// (perf-burn-down.md, "The grouped car's substep after the beams"; [`FramePlanner::set_member_beams_sorted`]).
+pub const MEMBER_BEAMS_FILE_PAD: u32 = 1 << 14;
 /// What [`FramePlanner::set_ablation2`] keeps: every switch and setting in the word.
-pub const PAD_KEPT: u32 = CARRIED_WORD | CARRIED2_WORD | HOIST_PAD_SETTINGS | LEVELS_FULL_PAD;
+pub const PAD_KEPT: u32 = CARRIED_WORD | CARRIED2_WORD | HOIST_PAD_SETTINGS | LEVELS_FULL_PAD | MEMBER_BEAMS_FILE_PAD;
 
 /// [`HOIST_PAD_SETTINGS`] from the environment: `RUBBLE_FLEET_HOIST_MARGIN` = 5, 10 or 15 (default) (cm),
 /// `RUBBLE_FLEET_HOIST_CHECK=1`.
@@ -161,6 +167,7 @@ const _: () = {
         1 << 31,
         3 << 28,
         LEVELS_FULL_PAD,
+        MEMBER_BEAMS_FILE_PAD,
     ];
     let mut used = 0u32;
     let mut j = 0;
@@ -221,5 +228,11 @@ impl FramePlanner {
     pub fn set_levels_empty(&mut self, on: bool) {
         let w = &mut self.words[super::W_BEAM_ORDER + 1];
         *w = (*w & !LEVELS_FULL_PAD) | if on { 0 } else { LEVELS_FULL_PAD };
+    }
+    /// A grouped car's beams on the sorted records: on (the default), or off ([`MEMBER_BEAMS_FILE_PAD`]: file
+    /// order, as before; measurement and `--ab-switch memberbeams`).
+    pub fn set_member_beams_sorted(&mut self, on: bool) {
+        let w = &mut self.words[super::W_BEAM_ORDER + 1];
+        *w = (*w & !MEMBER_BEAMS_FILE_PAD) | if on { 0 } else { MEMBER_BEAMS_FILE_PAD };
     }
 }
