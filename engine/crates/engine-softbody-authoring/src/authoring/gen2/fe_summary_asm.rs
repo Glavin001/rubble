@@ -55,6 +55,40 @@ pub(super) fn write(w: &Whole, params: &str, dir: &std::path::Path) -> Result<Ve
     for (f, bytes) in files(w.name, &parts, &joins, &a.points, &wheels)? {
         std::fs::write(dir.join(f), bytes).map_err(|e| format!("{}: {e}", dir.join(f).display()))?;
     }
+    write_visual(w.name, &a, &gear, dir)?;
     let mass: Vec<String> = r.mass.iter().filter(|m| m.1 > 0).map(|(role, n, kg)| format!("{n} {role:?} {kg:.1} kg")).collect();
-    Ok(vec![format!("{} pieces ({}), {} joins with {} fasteners", parts.len(), mass.join(", "), joins.len(), r.joins.iter().map(|j| j.points.len()).sum::<usize>())])
+    let mut notes = a.notes.clone();
+    notes.insert(0, format!("{} pieces ({}), {} joins with {} fasteners", parts.len(), mass.join(", "), joins.len(), r.joins.iter().map(|j| j.points.len()).sum::<usize>()));
+    Ok(notes)
+}
+
+/// The assembly's own drawing (every piece, the running gear's too) as `visual/<name>.glb`,
+/// and `visual/looks.json`: how each is drawn (outer surface painted, panes glass, the
+/// rest bare metal), which `tools/fe-import/gen_visual.py` reads before it guesses by name.
+fn write_visual(name: &str, a: &engine_vehiclegen::kit::asm::Assembly, gear: &[Piece], dir: &std::path::Path) -> Result<(), String> {
+    use engine_vehiclegen::mesh::{Mat, Mesh};
+    let mut parts = Vec::new();
+    let mut looks = serde_json::Map::new();
+    for p in a.pieces.iter().chain(gear) {
+        let mut m = Mesh::new();
+        m.v = p.mesh.0.clone();
+        let (mat, look) = if p.material == Material::Glass {
+            (Mat::Glass, "glass")
+        } else if p.outer {
+            (Mat::Paint, "paint")
+        } else if p.name.starts_with("wheel_") {
+            (Mat::Rubber, "trim")
+        } else {
+            (Mat::MetalBare, "trim")
+        };
+        m.push_tris(&p.mesh.1, mat);
+        looks.insert(p.name.clone(), json!(look));
+        parts.push((p.name.clone(), m));
+    }
+    let rp = engine_vehiclegen::export::render_parts(&engine_vehiclegen::uvpack::Parts(parts));
+    let glb = engine_vehiclegen::export::glb(&rp, &[], [0.55, 0.57, 0.60], 0.6, 0.35);
+    let vis = dir.join("visual");
+    std::fs::create_dir_all(&vis).map_err(|e| e.to_string())?;
+    std::fs::write(vis.join(format!("{name}.glb")), glb).map_err(|e| e.to_string())?;
+    std::fs::write(vis.join("looks.json"), serde_json::to_vec_pretty(&Value::Object(looks)).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
 }

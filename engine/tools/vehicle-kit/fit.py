@@ -467,6 +467,7 @@ def fit_piece(job):
                gauge_m=round(sum(a * t for a, t in area) / sum(a for a, _ in area), 6),
                yield_pa=round(sum(m * y for m, y in ym) / sum(m for m, _ in ym)) if ym else 0.0,
                mass_kg=round(sum(p["mass_kg"] for p in sheets) + sum(p["mass_kg"] for p in extra), 4),
+               added_kg=round(sum(p.get("added_mass_kg") or 0.0 for p in sheets + extra), 4),
                sheets=len(sheets) + len(extra), dropped_sheets=len(extra), dropped_kg=round(sum(p["mass_kg"] for p in extra), 4),
                bbox=[[round(min(p["box_lo_m"][k] for p in sheets), 4) for k in range(3)],
                      [round(max(p["box_hi_m"][k] for p in sheets), 4) for k in range(3)]])
@@ -490,7 +491,7 @@ def fit_piece(job):
             break
     if best is None:
         return key, None
-    order = ["catalog", "side", "form", "gauge_m", "yield_pa", "mass_kg", "sheets", "dropped_sheets", "dropped_kg", "bbox",
+    order = ["catalog", "side", "form", "gauge_m", "yield_pa", "mass_kg", "added_kg", "sheets", "dropped_sheets", "dropped_kg", "bbox",
              "residual_mm", "residual_detail_mm", "member", "panel"]
     return key, {k: best[k] for k in order if k in best}
 

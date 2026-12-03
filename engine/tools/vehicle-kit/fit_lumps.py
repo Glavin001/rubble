@@ -42,8 +42,10 @@ def group(p, L):
     if not p.get("box_lo_m") or whole(p) <= 0 or p["kind"] == "empty":
         return None
     mt = p.get("material") or {}
-    if (mt.get("model") or "").upper() == "NULL":
-        return None
+    if p["name"].lower() == "wall":
+        return None  # the barrier, not the car
+    # a NULL shell has no strength but its mass is the car's (an engine's contact surface
+    # carries part of the engine's mass): it is counted with the group it lies in
     q = dict(p, thickness_m=p.get("thickness_m") or 0.0)
     f = C.Feat(q, L)
     if C.steel(p):

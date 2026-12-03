@@ -171,6 +171,10 @@ def classify(f, ours=False):
     """catalog part or other_* group of one steel sheet (ours: the generated car, named by our own part names)"""
     W, n, raw = f.W, f.n, f.raw
     if ours:
+        # a kit assembly's piece is named by its catalog part: <part>_<l|r|c>[_<n>]
+        bare = re.sub(r"(_[lrc])?(_\d+)?$", "", raw)
+        if bare in PARTS or bare.startswith("other_"):
+            return bare
         if raw.startswith("door_"):  # door_FL, door_RL_beam: one sheet is skin and frame together
             return ("door_front" if raw[5] == "f" else "door_rear") + ("_beam" if "beam" in raw else "_outer")
         for a, c in ALIASES:

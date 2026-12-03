@@ -124,6 +124,8 @@ pub struct Assembly {
     pub fastens: Vec<Fasten>,
     pub points: Vec<HardPoint>,
     pub axles: Vec<Axle>,
+    /// what the writer decided that a reader should know (printed with the summary)
+    pub notes: Vec<String>,
 }
 
 /// An assembly with every fastening placed.
@@ -296,8 +298,9 @@ impl Assembly {
                 return Err(format!("the body is not one welded whole: {} not welded (by any chain of welds) to {}", apart.join(", "), self.pieces[*first].name));
             }
         }
-        if let Some(i) = (0..self.pieces.len()).find(|i| !held[*i] && self.pieces.len() > 1) {
-            return Err(format!("{}: fastened to nothing", self.pieces[i].name));
+        let loose: Vec<&str> = (0..self.pieces.len()).filter(|i| !held[*i] && self.pieces.len() > 1).map(|i| self.pieces[i].name.as_str()).collect();
+        if !loose.is_empty() {
+            return Err(format!("{}: fastened to nothing", loose.join(", ")));
         }
         for h in &self.points {
             find(&h.sheet).map_err(|_| format!("point {}: no piece `{}`", h.name, h.sheet))?;

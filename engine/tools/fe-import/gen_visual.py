@@ -32,6 +32,9 @@ def main():
     report = json.load(open(os.path.join(car, "reduce_report.json")))
     groups = {g["name"] for g in report["groups"]}
     host = {d["name"]: d.get("host") for d in report["decisions"]}
+    # a kit assembly says how each piece is drawn (visual/looks.json); a design is guessed by name
+    lp = os.path.join(vis, "looks.json")
+    looks = json.load(open(lp)) if os.path.exists(lp) else {}
     meshes, unknown = [], []
     for name in names:
         corner = re.search(r"_(F|R)(L|R)$", name)
@@ -67,6 +70,8 @@ def main():
         # a lamp and the grille are thin plastic in the crush zone: they crush with the metal
         # round them (bound rigid they ride out a wall crash whole, standing proud of the wreck)
         spans = re.match(r"(headliner|structure_|door_trim_|wheel_well_|subframe_|impact_beam_|exhaust|driveshaft|headlight_|taillight_|grille)", name) is not None
+        if name in looks:
+            glass, paint = looks[name] == "glass", looks[name] == "paint" and part in groups
         meshes.append({"name": name, "part": part, "look": "glass" if glass else "paint" if paint else "trim", "material": "glass" if glass else "", "rigid": not (paint or glass or spans)})
     json.dump({"glb": glb, "meshes": meshes}, open(os.path.join(vis, "visual.json"), "w"), indent=1)
     print(f"{len(meshes)} meshes -> {os.path.join(vis, 'visual.json')}; with no part of their name (on the body): {unknown}")

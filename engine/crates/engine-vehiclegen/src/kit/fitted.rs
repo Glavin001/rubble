@@ -96,6 +96,44 @@ pub fn weld_touching(a: &mut Assembly, reach: f64, pitch: f64, bolts: usize) {
         }
     }
     a.fastens.extend(add);
+    // a bolted piece that touches nothing is held by brackets: bolted to the body or bolted
+    // pieces (a subframe's own parts) it comes within a bracket's length of (`3 reach`), at most `bolts` a pair
+    let held: std::collections::HashSet<String> = a.fastens.iter().flat_map(|f| [f.a.clone(), f.b.clone()]).collect();
+    let loose: Vec<usize> = (0..n).filter(|i| a.pieces[*i].role == Role::Bolted && !held.contains(&a.pieces[*i].name)).collect();
+    let mut more = Vec::new();
+    for i in loose {
+        for j in (0..n).filter(|j| *j != i && matches!(a.pieces[*j].role, Role::Body | Role::Bolted)) {
+            if let Some(pts) = touching(a, i, j, 3.0 * reach, pitch) {
+                let pts: Vec<DVec3> = pts.iter().step_by((pts.len() / bolts.max(1)).max(1)).take(bolts).copied().collect();
+                more.push(Fasten { a: a.pieces[i].name.clone(), b: a.pieces[j].name.clone(), kind: JoinKind::Bolt, place: Place::Points(pts) });
+            }
+        }
+    }
+    a.fastens.extend(more);
+}
+
+/// A piece the fit files under a closure but that lies outside that closure's largest piece
+/// (by more than `tol`) is not part of what opens (a hinge bracket, a striker, a bracket
+/// under the floor): it is body, and the assembly's notes say so.
+fn apart_from_closures(a: &mut Assembly, catalog: &dyn Fn(&str) -> String, tol: f64) {
+    let what = |n: &str| catalog(n).trim_end_matches("_outer").trim_end_matches("_inner").trim_end_matches("_beam").to_string();
+    let side = |n: &str| n.rsplit('_').find(|s| matches!(*s, "l" | "r" | "c")).unwrap_or("c").to_string();
+    let ids: Vec<usize> = (0..a.pieces.len()).filter(|i| a.pieces[*i].role == Role::Closure).collect();
+    let mut moved = Vec::new();
+    for &i in &ids {
+        let (w, s) = (what(&a.pieces[i].name), side(&a.pieces[i].name));
+        // the closure's largest piece on this side, or the centre's (a hood or lid is one)
+        let lead = ids.iter().copied().filter(|k| what(&a.pieces[*k].name) == w && (side(&a.pieces[*k].name) == s || side(&a.pieces[*k].name) == "c")).max_by(|x, y| a.pieces[*x].area().total_cmp(&a.pieces[*y].area()));
+        let Some(lead) = lead.filter(|l| *l != i) else { continue };
+        let ((lo, hi), (plo, phi)) = (a.pieces[lead].bbox(), a.pieces[i].bbox());
+        if (lo - plo).max(phi - hi).max_element() > tol {
+            moved.push(i);
+        }
+    }
+    for i in moved {
+        a.pieces[i].role = Role::Body;
+        a.notes.push(format!("{}: filed under a closure but outside it, fastened as body", a.pieces[i].name));
+    }
 }
 
 /// How a closure opens, from what it is: the edge its hinges are on and the edge its latch
@@ -124,46 +162,87 @@ fn on(piece: &Piece, p: DVec3) -> DVec3 {
 }
 
 /// Hang every closure on two hinges and one latch at its own edges, each fastened to the
-/// body piece nearest it (`catalog` names each piece's catalog part). A closure that does
+/// body piece nearest it (`catalog` names each piece's catalog part). A hinge and a latch are
+/// brackets, so `reach` is a bracket's length (0.15 m by default), not a weld's. A closure that does
 /// not say how it opens is an error, as is one with no body piece within `reach`.
 pub fn hang_closures(a: &mut Assembly, catalog: &dyn Fn(&str) -> String, reach: f64) -> Result<(), String> {
     let body: Vec<usize> = (0..a.pieces.len()).filter(|i| a.pieces[*i].role == Role::Body).collect();
+    // a closure is its pieces together (a door's outer, inner and beam): keyed by what it is
+    // and its side, hung once from its inner panel (its outer when it has none), the rest
+    // welded to it where they touch
+    let key = |n: &str| {
+        let cat = catalog(n);
+        let what = cat.trim_end_matches("_outer").trim_end_matches("_inner").trim_end_matches("_beam").to_string();
+        let side = n.rsplit('_').find(|s| matches!(*s, "l" | "r" | "c")).unwrap_or("c").to_string();
+        (what, side)
+    };
+    let mut groups: std::collections::BTreeMap<(String, String), Vec<usize>> = std::collections::BTreeMap::new();
+    for (i, p) in a.pieces.iter().enumerate().filter(|(_, p)| p.role == Role::Closure) {
+        groups.entry(key(&p.name)).or_default().push(i);
+    }
     let mut add = Vec::new();
-    for c in a.pieces.iter().filter(|p| p.role == Role::Closure) {
-        let cat = catalog(&c.name);
-        let (hinge, latch, apart) = opens(&cat).ok_or_else(|| format!("{}: a closure ({cat}) that does not say how it opens", c.name))?;
-        let (lo, hi) = c.bbox();
-        let mid = 0.5 * (lo + hi);
-        let edge = |(axis, end): (usize, f64), f: f64| {
-            let mut p = mid;
-            p[axis] = if end > 0.0 { hi[axis] } else { lo[axis] };
-            p[apart] = lo[apart] + f * (hi[apart] - lo[apart]);
-            on(c, p)
+    for ((what, _), ids) in &groups {
+        let rank = |i: &usize| match catalog(&a.pieces[*i].name) {
+            c if c.ends_with("_inner") => 0,
+            c if c.ends_with("_outer") || !c.ends_with("_beam") => 1,
+            _ => 2,
         };
-        let nearest_body = |p: DVec3| {
-            body.iter().map(|i| (prim::nearest(p, &a.pieces[*i].mesh).0, *i)).min_by(|x, y| x.0.total_cmp(&y.0)).filter(|b| b.0 <= reach).map(|b| a.pieces[b.1].name.clone()).ok_or_else(|| format!("{}: no body piece within {:.0} mm of its hinge or latch at {p:.2?}", c.name, reach * 1e3))
+        let lead = *ids.iter().min_by_key(|i| (rank(i), std::cmp::Reverse((a.pieces[**i].area() * 1e6) as i64))).ok_or("a closure with no pieces")?;
+        for &o in ids.iter().filter(|o| **o != lead) {
+            let with = ids.iter().copied().filter(|k| *k != o).find_map(|k| touching(a, o, k, 0.02, 0.06).map(|pts| (k, pts)));
+            let (k, pts) = with.ok_or_else(|| format!("{}: part of {} but touching none of its other pieces", a.pieces[o].name, what))?;
+            add.push(Fasten { a: a.pieces[o].name.clone(), b: a.pieces[k].name.clone(), kind: JoinKind::Weld, place: Place::Points(pts) });
+        }
+        let c = &a.pieces[lead];
+        let (hinge, latch, apart) = opens(what).ok_or_else(|| format!("{}: a closure ({what}) that does not say how it opens", c.name))?;
+        let (lo, hi) = ids.iter().map(|i| a.pieces[*i].bbox()).fold((DVec3::splat(f64::MAX), DVec3::splat(f64::MIN)), |(l, h), (bl, bh)| (l.min(bl), h.max(bh)));
+        let mid = 0.5 * (lo + hi);
+        // a hinge or a latch is where the closure's edge comes nearest the body: of the lead
+        // piece's points in the edge's band (the last eighth of its extent) and near the
+        // station along the edge, the one nearest a body piece
+        let ext = hi - lo;
+        let place = |(axis, end): (usize, f64), f: f64| -> Result<(DVec3, String), String> {
+            let edge = if end > 0.0 { hi[axis] } else { lo[axis] };
+            let at = lo[apart] + f * ext[apart];
+            let cand: Vec<DVec3> = c.mesh.0.iter().copied().filter(|v| (v[axis] - edge).abs() <= 0.125 * ext[axis] && (v[apart] - at).abs() <= 0.1 * ext[apart]).collect();
+            let cand = if cand.is_empty() { vec![{ let mut p = mid; p[axis] = edge; p[apart] = at; on(c, p) }] } else { cand };
+            let best = cand
+                .iter()
+                .flat_map(|v| body.iter().map(move |i| (*v, *i)))
+                .map(|(v, i)| (prim::nearest(v, &a.pieces[i].mesh).0, v, i))
+                .min_by(|x, y| x.0.total_cmp(&y.0))
+                .ok_or("no body")?;
+            if best.0 > reach {
+                return Err(format!("{}: its {} edge comes no nearer the body than {:.0} mm (a bracket reaches {:.0} mm)", c.name, ["x", "y", "z"][axis], best.0 * 1e3, reach * 1e3));
+            }
+            Ok((best.1, a.pieces[best.2].name.clone()))
         };
         for f in [0.25, 0.75] {
-            let p = edge(hinge, f);
-            add.push(Fasten { a: c.name.clone(), b: nearest_body(p)?, kind: JoinKind::Hinge, place: Place::Points(vec![p]) });
+            let (p, b) = place(hinge, f)?;
+            add.push(Fasten { a: c.name.clone(), b, kind: JoinKind::Hinge, place: Place::Points(vec![p]) });
         }
-        let p = edge(latch, 0.5);
-        add.push(Fasten { a: c.name.clone(), b: nearest_body(p)?, kind: JoinKind::Latch, place: Place::Points(vec![p]) });
+        let (p, b) = place(latch, 0.5)?;
+        add.push(Fasten { a: c.name.clone(), b, kind: JoinKind::Latch, place: Place::Points(vec![p]) });
     }
     a.fastens.extend(add);
     Ok(())
 }
 
 /// The lumps a lumps file states (`tools/vehicle-kit/fit_lumps.py`): each block bolted at its
-/// mounts to the body piece nearest each (an error when none is within `reach`), each riding
+/// mounts to the metal piece (body or bolted frame) nearest each (an error when none is within `reach`), each riding
 /// mass on the body piece nearest its mass centre, and each axle's wheel and hub mass.
 pub fn add_lumps(a: &mut Assembly, lumps: &Value, reach: f64) -> Result<(), String> {
-    let body: Vec<usize> = (0..a.pieces.len()).filter(|i| a.pieces[*i].role == Role::Body).collect();
+    // (a lump is mounted on metal: the body, or a bolted frame such as a subframe)
+    let body: Vec<usize> = (0..a.pieces.len()).filter(|i| matches!(a.pieces[*i].role, Role::Body | Role::Bolted) && matches!(a.pieces[*i].material, Material::Steel(_) | Material::Metal { .. })).collect();
     let nearest = |a: &Assembly, p: DVec3| body.iter().map(|i| (prim::nearest(p, &a.pieces[*i].mesh).0, *i)).min_by(|x, y| x.0.total_cmp(&y.0));
     for b in lumps["blocks"].as_array().map_or(&[][..], Vec::as_slice) {
         let name = format!("lump_{}", b["name"].as_str().unwrap_or("block"));
         let (lo, hi) = (v3(&b["lo"]).ok_or(format!("{name}: no box"))?, v3(&b["hi"]).ok_or(format!("{name}: no box"))?);
-        a.add(Piece::block(&name, b["mass_kg"].as_f64().unwrap_or(0.0), prim::cuboid(lo, hi)));
+        // the block about its measured mass centre, inside its extent: a block's mass is
+        // spread over its faces, so its box's middle is where its mass is
+        let cg = v3(&b["cg"]).map_or(0.5 * (lo + hi), |c| c.clamp(lo, hi));
+        let half = (cg - lo).min(hi - cg).max(DVec3::splat(0.02));
+        a.add(Piece::block(&name, b["mass_kg"].as_f64().unwrap_or(0.0), prim::cuboid(cg - half, cg + half)));
         let mounts: Vec<DVec3> = b["mounts"].as_array().map_or_else(Vec::new, |m| m.iter().filter_map(v3).collect());
         if mounts.is_empty() {
             return Err(format!("{name}: no mounts"));
@@ -180,10 +259,23 @@ pub fn add_lumps(a: &mut Assembly, lumps: &Value, reach: f64) -> Result<(), Stri
             a.fastens.push(Fasten { a: name.clone(), b: a.pieces[i].name.clone(), kind: JoinKind::Bolt, place: Place::Points(pts) });
         }
     }
-    for r in lumps["rides"].as_array().map_or(&[][..], Vec::as_slice) {
+    // what rides (seats, interior, trim) is a light plastic box about its mass centre, inside
+    // its extent, bonded to the body piece nearest that centre: the reduction carries plastic
+    // as mass on the nodes round it, so the mass stays where it is (spread over a whole body
+    // piece, it moved to that piece's middle)
+    for (k, r) in lumps["rides"].as_array().map_or(&[][..], Vec::as_slice).iter().enumerate() {
+        let name = format!("rides_{}", r["group"].as_str().unwrap_or("mass").trim_start_matches("other_"));
         let cg = v3(&r["cg"]).ok_or("a riding mass with no mass centre")?;
-        let (_, i) = nearest(a, cg).ok_or("riding mass: no body")?;
-        a.pieces[i].mass += r["mass_kg"].as_f64().unwrap_or(0.0);
+        let (lo, hi) = (v3(&r["lo"]).unwrap_or(cg), v3(&r["hi"]).unwrap_or(cg));
+        let half = (cg - lo).min(hi - cg).clamp(DVec3::splat(0.03), DVec3::splat(0.25));
+        let mut piece = Piece::sheet(if a.piece(&name).is_some() { format!("{name}_{k}") } else { name }, Role::Bolted, Material::Plastic, 3.0e-3, prim::cuboid(cg - half, cg + half));
+        piece.mass = (r["mass_kg"].as_f64().unwrap_or(0.0) - piece.own_mass()).max(0.0);
+        let (d, i) = nearest(a, cg).ok_or("riding mass: no body")?;
+        let at = prim::nearest(cg, &a.pieces[i].mesh).1;
+        let anchor = prim::nearest(at, &piece.mesh).1;
+        let _ = d;
+        a.fastens.push(Fasten { a: piece.name.clone(), b: a.pieces[i].name.clone(), kind: JoinKind::Bond, place: Place::Points(vec![0.5 * (at + anchor)]) });
+        a.add(piece);
     }
     let mut axles = a.axles.clone();
     axles.sort_by(|p, q| q.z.total_cmp(&p.z));
@@ -215,7 +307,16 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
         };
         match mesh {
             Ok(mesh) => {
+                // the wall that keeps the part's steel: one fitted outline stands for nested
+                // sheets (a pillar's outer, reinforcement and inner), so its gauge is the
+                // part's mass over the fitted area, which keeps the mass and the wall a section
+                // cut through it carries (within sheet gauges, 0.4 to 6 mm)
+                let area: f64 = mesh.1.iter().map(|t| 0.5 * (mesh.0[t[1] as usize] - mesh.0[t[0] as usize]).cross(mesh.0[t[2] as usize] - mesh.0[t[0] as usize]).length()).sum();
+                let kg = part["mass_kg"].as_f64().unwrap_or(0.0);
+                let gauge = if kg > 0.0 && area > 0.0 && matches!(mat, Material::Steel(_) | Material::Metal { .. }) { (kg / (area * mat.density())).clamp(0.4e-3, 6.0e-3) } else { gauge };
                 let mut piece = Piece::sheet(name.clone(), role(catalog), mat, gauge, mesh);
+                // (what rides on the part in the measured object: sealer, trim, wiring)
+                piece.mass = part["added_kg"].as_f64().unwrap_or(0.0);
                 piece.outer = catalog.contains("outer") || matches!(role(catalog), Role::Closure | Role::Bolted) || catalog.starts_with("roof_panel");
                 a.add(piece);
             }
@@ -229,9 +330,10 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
     let num = |k: &str| l[k]["value"].as_f64().ok_or(format!("fit layout: no `{k}`"));
     let (track, tyre_r) = (num("track")?, num("tyre_radius")?);
     a.axles = vec![Axle { wheel_y: num("wheel_centre_y").unwrap_or(tyre_r), ..Axle::car(num("axle_front_z")?, track, tyre_r) }, Axle { wheel_y: num("wheel_centre_y").unwrap_or(tyre_r), ..Axle::car(num("axle_rear_z")?, track, tyre_r) }];
-    weld_touching(&mut a, p["reach"].as_f64().unwrap_or(0.015), 0.045, 4);
     let cats: std::collections::HashMap<String, String> = parts.iter().map(|(n, v)| (n.clone(), v["catalog"].as_str().unwrap_or(n).to_string())).collect();
-    hang_closures(&mut a, &|n: &str| cats.get(n).cloned().unwrap_or_default(), p["closure_reach"].as_f64().unwrap_or(0.06))?;
+    apart_from_closures(&mut a, &|n: &str| cats.get(n).cloned().unwrap_or_default(), 0.03);
+    weld_touching(&mut a, p["reach"].as_f64().unwrap_or(0.015), 0.045, 4);
+    hang_closures(&mut a, &|n: &str| cats.get(n).cloned().unwrap_or_default(), p["closure_reach"].as_f64().unwrap_or(0.15))?;
     if let Some(lp) = p["lumps"].as_str() {
         let lumps: Value = serde_json::from_str(&std::fs::read_to_string(lp).map_err(|e| format!("{lp}: {e}"))?).map_err(|e| format!("{lp}: {e}"))?;
         add_lumps(&mut a, &lumps, p["mount_reach"].as_f64().unwrap_or(0.08))?;
