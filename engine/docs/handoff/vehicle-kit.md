@@ -1672,3 +1672,16 @@ part, `roofcmp.py` the roof's beams):
   reverted. The reference's strength across there is beams set by hand, not a sheet's: in the
   converted cars it comes from members across the floor. Next: what the converted cars have
   across the floor under the front seat, against the twin's two members.
+- Why the twin's sill caves in the pole (2026-12-03; a local table of each car's sill plastic
+  moment in plan, from the beams crossing a plane across the car in the sill's zone, taken about
+  their plastic neutral axis). Between the front wheel and the B-pillar the twin's sill holds a
+  fraction of what every reference's does, while its sill section itself (a 95 x 145 mm box of
+  1.6 mm steel) has a plastic moment in plan inside their range: the reduction loses it. Nodes
+  stay at least 0.12 m apart (the solver's least beam, with margin), so a member narrower than
+  that is one line of chords with no depth in plan. Hard points on both of the sill's walls
+  cannot help (the second is dropped as too near the first; tried, reverted). The converted
+  cars keep the moment because their sill zone (sill, body side, floor edge) is wider than the
+  least beam and their nodes stagger across it. Next: the reduction gives a member narrower
+  than the least beam its plastic moment in plan through the truss it forms with its nearest
+  parallel chord (the collapse measure's 2 M_p / h, h that chord's distance), behind a switch,
+  judged on the converted cars first (their rows must not move), then on the twin.
