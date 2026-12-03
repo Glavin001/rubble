@@ -411,6 +411,76 @@ Notes per item:
     - Tests: the same engine-webgpu suites as above, and engine-metal `explicit_parity`,
       `explicit_drive_parity` and `vehicle_parity`: pass. Ratchets on fresh WGSL: pass, no
       limit raised. Chrome's form (modules only): all 598 modules compile.
+  - **The levels' launch in a substep with no hit (2026-12-03, branch
+    `claude/levels-no-hit-launch`): bound clears, not built.** After the early end above, a
+    substep whose group has no hit still pays the levels launch (setup, the early end's
+    writes, the launch itself). The question was whether to skip that launch (zero
+    workgroups, sized on the GPU) and do the early end's writes in another kernel.
+    - Which substeps have no hit. Metal profile (`run.sh --metal-profile levelsempty`, 5
+      repetitions, median a launch): substeps 0–32 cost 12 µs (15 µs the first) with no hit
+      and 70–110 µs with hits. With no hit in all 33 that can be skipped (the last always
+      runs: the frame's end): lab8_t2, pile8, lab8p_t14, lab8p_t15, lab8p_t16. lab8p_t16_5:
+      14 of 33. With no hit in none: lab8_t16, derby20_t2, headon, lab8p_t17 to lab8p_t20.
+      So at the peak the saving is 0.
+    - The bound, one build, bit for bit (temporary host switches and a measurement bit, not
+      committed; `bound-switches.patch` in `rubble-artifacts/levels-no-hit-launch/`).
+      Metal M3 Max, scenario matrix (5 rounds × 10 frames of 34 substeps, each row on and off
+      in turn from its saved state, every state word compared), ms a frame added by 33 more
+      launches, one after each levels launch but the last:
+      - `levelstwice`: a second, whole levels launch. In it every owner's record is already
+        zero, so it ends early with no level word written. Its other writes are zeros: the
+        records, the fleet arguments, and the host's counts (`flVehAt` 1–4), which the next
+        substep writes again. Bit for bit on all 14 rows, so those counts are not read
+        before the frame's end. lab8_t2 +0.308 / +0.300 / +0.383 / +0.380 (four runs), pile8
+        +0.290 / +0.362 / +0.115 / +0.136, lab8p_t14 +0.394 / +0.301 / +0.320, lab8p_t15
+        +0.528 / +0.323 / +0.321, lab8p_t16 +0.301 / +0.311 / +0.310, lab8p_t16_5 +0.473 /
+        +0.307 / +0.299; lab8_t16, derby20_t2, headon and lab8p_t17 to lab8p_t20 +0.27 to
+        +0.46 (the repeat ends early there too).
+      - `levelstwice0`: the extra launch with zero workgroups (the larger groups' argument
+        word, 0 on these rows). It costs a launch and no work. lab8_t2 +0.178 / +0.049 /
+        +0.034, pile8 +0.051 / −0.030 / +0.060, lab8p_t14 −0.013 / −0.065 / +0.044,
+        lab8p_t15 +0.055 / +0.123 / +0.051, lab8p_t16 −0.081 / +0.241 / +0.052, lab8p_t16_5
+        +0.019 / +0.090 / +0.051: ~1.5 µs a launch.
+      - `levelsendtwice` (pad bit 14): the early end's writes done again inside the same
+        launch after a barrier. This is the work that would move. lab8_t2 +0.064, pile8
+        +0.052, lab8p_t14 +0.051, lab8p_t15 +0.051, lab8p_t16 +0.075, lab8p_t16_5 +0.011:
+        ~2 µs a substep.
+      - The off half's frame time varies by up to 3.7 % between processes (lab8_t2 9.36 to
+        9.71 ms), so only each run's own on/off difference counts.
+    - Bound on lab8_t2 (9.4 ms): 33 launches × ~10 µs = 0.34 ms (3.6 %). Less the empty
+      launch, 0.29 ms (3.1 %). Less the moved writes as well, ~0.22 ms (~2.3 %). lab8p_t14 to
+      lab8p_t16 are about the same; lab8p_t16_5 is about half; the peak rows get 0. This
+      clears the 1.5 % bar. Under Dawn (24 µs a launch with no hit, 3.6 µs empty) the
+      ceiling is ~0.6 ms a frame on these rows.
+    - Why it was not built. The skipped launch's writes are each owner's record set back to
+      zero, the fleet arguments' zero, and the level words. The next substep's first fleet
+      kernel (`explicit_beams_fleet_plan`, with the scans fused in it) adds into the records
+      and sizes the next passes. So those writes must run after the pairs' tests and before
+      that kernel. Only two kernels run in that window: the post pass
+      (`explicit_beams_fleet_post`) and the levels launch itself. The pairs' tests count the
+      hits with atomics while they run, so no kernel has the final count before the post
+      pass. The post pass runs a thread per triangle, and its threads read the records
+      (`FL_FIX`), so it cannot also zero them. A design that holds:
+      1. The post pass sets the levels' own indirect arguments (x = the groups' count, from
+         the plan's arguments) when one of its triangles' owners has a hit. This works
+         because a hit needs its owner to be offered a partner (`fkPairTry` returns
+         otherwise), so the post pass runs and covers that owner. The first plan clears
+         those arguments earlier in the same substep (the frame start and a plan dispatch
+         that does not run must be handled too).
+      2. The levels launches of substeps 0–32 run from those arguments, in a buffer no levels
+         launch binds (a spare). The last substep keeps today's arguments.
+      3. The first plan of the next substep, before its fused scans, does the skipped early
+         end for every awake group in its one workgroup. The fleet's second arguments are
+         zeroed in a kernel that binds them (the post pass, with the kept candidates).
+      This changes the fleet plan and post kernels, gives both new bindings
+      (`schedule::split_launch`, all three executors) and needs Chrome's barrier check on
+      the plan kernel. It is outside the files this item allowed (the levels' file, the
+      kernel that counts the hits, the levels' schedule ops, `carried.rs`). Its
+      losslessness also rests on invariants in four kernels (hits only with an offered
+      partner, the second arguments zero by induction, no stale group count at a frame's
+      start). Expected gain: ~2 % of the median frame on Metal, ~0.6 ms at most under Dawn,
+      0 at the peak, and the post pass's extra check runs in every substep. Left for the
+      owner's decision.
 - **A2.** Re-profile `pile32` and `headon` first: the line numbers in `matrix-1202` are from
   1ade04f51 and the file has moved. Expect a chain of loads where each address depends on
   the last (group header → member → hit record). The fix is to read the chain's ends once
