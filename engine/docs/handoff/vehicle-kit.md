@@ -1705,3 +1705,22 @@ part, `roofcmp.py` the roof's beams):
   the pole both cars do about the same plastic work, but the twin's side yields over about
   twice the intrusion: its side holds about half the reference's force. Before this switch
   could become a default, the converted cars' rows must be shown unmoved with it on.
+- The pole's door row is a V-fold of the sill, not the door gauge (2026-12-03). A trace of the
+  door gauge and of widths across the car (`CRASH_GAUGE_TRACE`) shows that the gauge's front
+  end hardly moves in. Its rear end moves in as far as the middle of the sill, and the
+  opening shortens by 0.13 m at 150 ms, then springs back to about 20 mm. The sill folds into
+  a V at the pole and pulls the pillars together. The bounce itself is inside the references'
+  range (kinetic energy kept after the pole, peak pole force, residual crush), and the
+  collision skin is as coarse as theirs (triangle and open-edge counts): the crash pictures
+  draw the collision skin, not the drawn body.
+- Why the sill folds (a cut across the car at the pole line, along-car beams by height and
+  lateral position). The reference's sill is carried on lines of nodes about 0.05 m apart
+  across the car. Its door's bottom edge is strong along the car and tied to the sill by
+  strong beams, so door and sill bend in plan together. The twin's door is one line of nodes
+  deep, and its bottom edge holds almost nothing along the car (the force sits at the
+  intrusion beam's height). The door reaches the sill only through compression-only stops,
+  and the sill is one vertical line of chords. Both members are narrower than the least
+  beam (0.12 m), so the reduction cannot give either of them two walls. Next: a member whose
+  section is narrower than the least beam keeps its two walls as lines of nodes
+  (default-off, judged on the converted cars first). The door's bottom edge gets its hem and
+  inner flange as a chord, and the door bottom joins the sill where the two really touch.
