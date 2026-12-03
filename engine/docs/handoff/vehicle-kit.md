@@ -1746,3 +1746,11 @@ part, `roofcmp.py` the roof's beams):
   struck side swinging in as a whole behind the hinge pillar, its rear moving forward, rather
   than folding at the pole. Next: the side's motion relative to a rigid fit of the untouched
   structure, both cars, from the first touch.
+- The references' pole door row is sound: reduced afresh as four meshes, the converted cars
+  repeat their stored values within about 12 mm. Measured with gauges across the car at sill
+  and belt height every 0.2 m: in every reference the belt line goes in at least as far as
+  the sill. In the twin the sill goes in about twice as far as the belt, over a longer
+  stretch behind the pole, and a side bent that way closes the door opening. A sill widened
+  to two lines of nodes goes in just as far, so the low side's give is not in the sill's
+  section. Next: what holds the twin's low side across the car between the floor cross
+  members, against what holds a converted car's, and why the twin's belt is stiffer.
