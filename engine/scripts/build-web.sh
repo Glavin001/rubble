@@ -383,7 +383,7 @@ for v in "$ENGINE"/scenes/vehicles/*/; do
   cp "$v/$n.glb" "$OUT/models/vehicles/$n/"
   if [[ -f "$v/renders/${n}_front34.jpg" ]]; then cp "$v/renders/${n}_front34.jpg" "$OUT/models/vehicles/$n/renders/"; fi
 done
-rm -f "$OUT"/vendor-three.mjs "$OUT"/vendor-webmcp.mjs
+rm -f "$OUT"/vendor-three.mjs "$OUT"/vendor-webmcp.mjs "$OUT"/sandbox-drive-check.mjs
 find "$OUT" \( -name '*.test.mjs' -o -name '.gitignore' -o -name '*-check.mjs' \) -delete
 rm -rf "$OUT"/generated/*/.gitignore "$OUT"/generated/*/package.json
 # Every page the landing page links to must be in the site.

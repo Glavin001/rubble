@@ -9,6 +9,7 @@
 // compact (ids and counts) unless the caller asks for records.
 
 import { SandboxError, LIMITS, GENERATORS, OP_NAMES, objectMass, sceneBounds } from './sandbox-doc.mjs';
+import { vehicleTools } from './sandbox-tools-vehicles.mjs';
 
 /** @typedef {import('./sandbox-doc.mjs').SceneDoc} SceneDoc */
 /** @typedef {import('./sandbox-doc.mjs').SandboxObject} SandboxObject */
@@ -173,9 +174,11 @@ function summary(doc) {
   }
   const jointsByType = {};
   for (const j of s.joints) jointsByType[j.type] = (jointsByType[j.type] ?? 0) + 1;
+  const vehiclesByModel = {};
+  for (const v of s.vehicles) vehiclesByModel[v.model] = (vehiclesByModel[v.model] ?? 0) + 1;
   return {
     name: s.name, revision: doc.revision,
-    counts: { objects: s.objects.length, joints: s.joints.length, ...byType, byShape, jointsByType },
+    counts: { objects: s.objects.length, joints: s.joints.length, vehicles: s.vehicles.length, ...byType, byShape, jointsByType, vehiclesByModel },
     dynamicMassKg: mass, bounds: sceneBounds(s), world: s.world, ground: s.ground, camera: s.camera,
     limits: LIMITS,
   };
@@ -185,6 +188,13 @@ function summary(doc) {
 function requireObjects(doc, list, path = 'ids') {
   list.forEach((id, i) => {
     if (!doc.object(id)) throw new SandboxError('notFound', `no object '${id}'`, `${path}[${i}]`);
+  });
+}
+
+/** The same for the view tools, which take objects and vehicles alike. */
+function requireItems(doc, list, path = 'ids') {
+  list.forEach((id, i) => {
+    if (!doc.object(id) && !doc.vehicle(id)) throw new SandboxError('notFound', `no object or vehicle '${id}'`, `${path}[${i}]`);
   });
 }
 
@@ -236,6 +246,7 @@ export function createTools(app) {
   return [
     ...readTools(doc, app, define, simInfo),
     ...editTools(doc, define),
+    ...vehicleTools({ doc, app, define, needSim, schema: { obj, num, int, str, bool, vec3, ids } }),
     ...runTools(app, define, needSim, simInfo),
     ...viewTools(doc, define, needView),
   ];
@@ -247,16 +258,16 @@ function readTools(doc, app, define, simInfo) {
   return [
     define({
       name: 'sandbox_get_scene', title: 'Get the scene', readOnly: true,
-      description: 'Describes the rigid-body scene being edited. By default a summary: name, revision (increases on every edit), counts of objects by body type and shape, joints, total dynamic mass (kg), axis-aligned bounds { min, max } of all objects (null when empty), world gravity (m/s²), ground, camera and the scene limits. With include: "objects" it also returns a page of full object records (offset, limit ≤ 500) and the total; with include: "joints", a page of joints. Units: metres, kilograms, seconds, Y up.',
+      description: 'Describes the scene being edited. By default a summary: name, revision (increases on every edit), counts of objects by body type and shape, joints and vehicles (by model), total dynamic mass of the objects (kg), axis-aligned bounds { min, max } of all objects and vehicles (null when empty), world gravity (m/s²), ground, camera and the scene limits. With include: "objects" it also returns a page of full object records (offset, limit ≤ 500) and the total; with include: "joints", a page of joints; with include: "vehicles", a page of vehicle records (sandbox_get_vehicles adds their live state). Units: metres, kilograms, seconds, Y up.',
       inputSchema: obj({
-        include: str('"summary" (default), "objects" or "joints".', { enum: ['summary', 'objects', 'joints'] }),
+        include: str('"summary" (default), "objects", "joints" or "vehicles".', { enum: ['summary', 'objects', 'joints', 'vehicles'] }),
         offset: int('First record of the page (default 0).', { minimum: 0 }),
         limit: int('Records per page, 1..500 (default 100).', { minimum: 1, maximum: 500 }),
       }),
       run: ({ include = 'summary', offset = 0, limit = 100 }) => {
         const out = summary(doc);
         if (include === 'summary') return out;
-        const list = include === 'objects' ? doc.scene.objects : doc.scene.joints;
+        const list = include === 'objects' ? doc.scene.objects : include === 'joints' ? doc.scene.joints : doc.scene.vehicles;
         return { ...out, offset, total: list.length, [include]: copy(list.slice(offset, offset + limit)) };
       },
     }),
@@ -412,22 +423,22 @@ function editTools(doc, define) {
     }),
     define({
       name: 'sandbox_clear_scene', title: 'Clear the scene', readOnly: false,
-      description: 'Removes every object and joint (one undo step; sandbox_undo brings them back). Gravity, ground, camera and name stay.',
+      description: 'Removes every object, joint and vehicle (one undo step; sandbox_undo brings them back). Gravity, ground, camera and name stay.',
       inputSchema: obj({}),
       run: () => apply({ op: 'clear' }),
     }),
     define({
       name: 'sandbox_load_scene', title: 'Load a scene', readOnly: false,
-      description: 'Replaces the whole scene with the given scene JSON (one undo step), the same format sandbox_get_scene pages out and the page saves: { version: 1, name, world: { gravity }, ground: { kind, y, friction }, objects: [...], joints: [...], camera: { position, target } }. Absent fields take defaults; unknown fields are refused. Returns the new counts.',
+      description: 'Replaces the whole scene with the given scene JSON (one undo step), the same format sandbox_get_scene pages out and the page saves: { version: 1, name, world: { gravity }, ground: { kind, y, friction }, objects: [...], joints: [...], vehicles: [...], camera: { position, target } }. Absent fields take defaults; unknown fields are refused. Returns the new counts.',
       inputSchema: obj({ scene: { type: 'object', description: 'The scene document.' } }, ['scene']),
       run: ({ scene }) => {
         apply({ op: 'load', scene }, 'load scene');
-        return { name: doc.scene.name, objects: doc.scene.objects.length, joints: doc.scene.joints.length, revision: doc.revision };
+        return { name: doc.scene.name, objects: doc.scene.objects.length, joints: doc.scene.joints.length, vehicles: doc.scene.vehicles.length, revision: doc.revision };
       },
     }),
     define({
       name: 'sandbox_apply_ops', title: 'Apply raw edit ops', readOnly: false,
-      description: `Applies a list of document ops as ONE undo step, all or nothing (nothing changes if any op is refused; the error path names it as ops[i]). Ops: { op: "add", objects } · { op: "update", ids, patch } · { op: "transform", items: [{ id, position?, rotation? }] } · { op: "remove", ids } · { op: "duplicate", ids, offset? } · { op: "addJoints", joints } · { op: "removeJoints", ids } · { op: "generate", generator, params?, at? } · { op: "setWorld", patch: { gravity } } · { op: "setGround", patch: { kind?, y?, friction? } } · { op: "setCamera", camera: { position?, target? } } · { op: "rename", name } · { op: "clear" } · { op: "load", scene }. Field formats are as in the other tools. At most ${LIMITS.maxOpsPerCall} ops. Returns { results: one result per op }.`,
+      description: `Applies a list of document ops as ONE undo step, all or nothing (nothing changes if any op is refused; the error path names it as ops[i]). Ops: { op: "add", objects } · { op: "update", ids, patch } · { op: "transform", items: [{ id, position?, rotation? }] } · { op: "remove", ids } · { op: "duplicate", ids (objects and/or vehicles), offset? } · { op: "addJoints", joints } · { op: "removeJoints", ids } · { op: "generate", generator, params?, at? } · { op: "setWorld", patch: { gravity } } · { op: "setGround", patch: { kind?, y?, friction? } } · { op: "setCamera", camera: { position?, target? } } · { op: "rename", name } · { op: "clear" } · { op: "load", scene } · { op: "addVehicles", vehicles } · { op: "updateVehicles", ids, patch } · { op: "removeVehicles", ids }. Field formats are as in the other tools. At most ${LIMITS.maxOpsPerCall} ops. Returns { results: one result per op }.`,
       inputSchema: obj({
         ops: { type: 'array', minItems: 1, maxItems: LIMITS.maxOpsPerCall, description: 'The ops, applied in order.',
           items: { type: 'object', properties: { op: { type: 'string', enum: OP_NAMES } }, required: ['op'] } },
@@ -501,22 +512,22 @@ function viewTools(doc, define, needView) {
     }),
     define({
       name: 'sandbox_frame_objects', title: 'Frame objects', readOnly: false,
-      description: 'Points the camera so the given objects (or the whole scene when ids is absent) fill the view. Returns { camera }.',
-      inputSchema: obj({ ids: ids('Objects to frame.') }),
+      description: 'Points the camera so the given objects and vehicles (or the whole scene when ids is absent) fill the view. Returns { camera }.',
+      inputSchema: obj({ ids: ids('Objects or vehicles to frame.') }),
       run: ({ ids: list }) => {
         const view = needView();
-        if (list) requireObjects(doc, list);
+        if (list) requireItems(doc, list);
         view.frame(list);
         return { camera: view.getCamera() };
       },
     }),
     define({
       name: 'sandbox_select_objects', title: 'Select objects', readOnly: false,
-      description: 'Sets the editor selection (highlighted in the viewport and shown in the inspector). An empty list clears it; additive: true adds to the current selection. Returns { selection }.',
-      inputSchema: obj({ ids: { type: 'array', items: { type: 'string' }, maxItems: LIMITS.maxObjects, description: 'Objects to select.' }, additive: bool('Add to the selection instead of replacing it.') }, ['ids']),
+      description: 'Sets the editor selection (highlighted in the viewport and shown in the inspector): objects and vehicles. An empty list clears it; additive: true adds to the current selection. While playing, the selected vehicle is the one the keyboard drives. Returns { selection }.',
+      inputSchema: obj({ ids: { type: 'array', items: { type: 'string' }, maxItems: LIMITS.maxObjects, description: 'Objects or vehicles to select.' }, additive: bool('Add to the selection instead of replacing it.') }, ['ids']),
       run: ({ ids: list, additive = false }) => {
         const view = needView();
-        requireObjects(doc, list);
+        requireItems(doc, list);
         view.select(list, { additive });
         return { selection: view.selection };
       },

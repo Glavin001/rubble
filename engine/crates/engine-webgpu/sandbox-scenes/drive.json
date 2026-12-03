@@ -1,0 +1,2147 @@
+{
+ "version": 1,
+ "name": "Drive",
+ "world": {
+  "gravity": [
+   0,
+   -9.81,
+   0
+  ]
+ },
+ "ground": {
+  "kind": "plane",
+  "y": 0,
+  "friction": 0.6
+ },
+ "objects": [
+  {
+   "id": "o1",
+   "name": "box 1",
+   "type": "dynamic",
+   "position": [
+    -2.8000000000000003,
+    0.2,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#e07a5f"
+  },
+  {
+   "id": "o2",
+   "name": "box 2",
+   "type": "dynamic",
+   "position": [
+    -2,
+    0.2,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#81b29a"
+  },
+  {
+   "id": "o3",
+   "name": "box 3",
+   "type": "dynamic",
+   "position": [
+    -1.2000000000000002,
+    0.2,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#f2cc8f"
+  },
+  {
+   "id": "o4",
+   "name": "box 4",
+   "type": "dynamic",
+   "position": [
+    -0.3999999999999999,
+    0.2,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#6d9dc5"
+  },
+  {
+   "id": "o5",
+   "name": "box 5",
+   "type": "dynamic",
+   "position": [
+    0.3999999999999999,
+    0.2,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#c08497"
+  },
+  {
+   "id": "o6",
+   "name": "box 6",
+   "type": "dynamic",
+   "position": [
+    1.1999999999999997,
+    0.2,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#9a8c98"
+  },
+  {
+   "id": "o7",
+   "name": "box 7",
+   "type": "dynamic",
+   "position": [
+    2.0000000000000004,
+    0.2,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#f4a261"
+  },
+  {
+   "id": "o8",
+   "name": "box 8",
+   "type": "dynamic",
+   "position": [
+    2.8000000000000003,
+    0.2,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#90be6d"
+  },
+  {
+   "id": "o9",
+   "name": "box 9",
+   "type": "dynamic",
+   "position": [
+    -2.4000000000000004,
+    0.601,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#e07a5f"
+  },
+  {
+   "id": "o10",
+   "name": "box 10",
+   "type": "dynamic",
+   "position": [
+    -1.6,
+    0.601,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#81b29a"
+  },
+  {
+   "id": "o11",
+   "name": "box 11",
+   "type": "dynamic",
+   "position": [
+    -0.8000000000000002,
+    0.601,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#f2cc8f"
+  },
+  {
+   "id": "o12",
+   "name": "box 12",
+   "type": "dynamic",
+   "position": [
+    1.1102230246251565e-16,
+    0.601,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#6d9dc5"
+  },
+  {
+   "id": "o13",
+   "name": "box 13",
+   "type": "dynamic",
+   "position": [
+    0.7999999999999999,
+    0.601,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#c08497"
+  },
+  {
+   "id": "o14",
+   "name": "box 14",
+   "type": "dynamic",
+   "position": [
+    1.5999999999999996,
+    0.601,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#9a8c98"
+  },
+  {
+   "id": "o15",
+   "name": "box 15",
+   "type": "dynamic",
+   "position": [
+    2.4000000000000004,
+    0.601,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#f4a261"
+  },
+  {
+   "id": "o16",
+   "name": "box 16",
+   "type": "dynamic",
+   "position": [
+    3.2,
+    0.601,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#90be6d"
+  },
+  {
+   "id": "o17",
+   "name": "box 17",
+   "type": "dynamic",
+   "position": [
+    -2.8000000000000003,
+    1.002,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#e07a5f"
+  },
+  {
+   "id": "o18",
+   "name": "box 18",
+   "type": "dynamic",
+   "position": [
+    -2,
+    1.002,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#81b29a"
+  },
+  {
+   "id": "o19",
+   "name": "box 19",
+   "type": "dynamic",
+   "position": [
+    -1.2000000000000002,
+    1.002,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#f2cc8f"
+  },
+  {
+   "id": "o20",
+   "name": "box 20",
+   "type": "dynamic",
+   "position": [
+    -0.3999999999999999,
+    1.002,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#6d9dc5"
+  },
+  {
+   "id": "o21",
+   "name": "box 21",
+   "type": "dynamic",
+   "position": [
+    0.3999999999999999,
+    1.002,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#c08497"
+  },
+  {
+   "id": "o22",
+   "name": "box 22",
+   "type": "dynamic",
+   "position": [
+    1.1999999999999997,
+    1.002,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#9a8c98"
+  },
+  {
+   "id": "o23",
+   "name": "box 23",
+   "type": "dynamic",
+   "position": [
+    2.0000000000000004,
+    1.002,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#f4a261"
+  },
+  {
+   "id": "o24",
+   "name": "box 24",
+   "type": "dynamic",
+   "position": [
+    2.8000000000000003,
+    1.002,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#90be6d"
+  },
+  {
+   "id": "o25",
+   "name": "box 25",
+   "type": "dynamic",
+   "position": [
+    -2.4000000000000004,
+    1.403,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#e07a5f"
+  },
+  {
+   "id": "o26",
+   "name": "box 26",
+   "type": "dynamic",
+   "position": [
+    -1.6,
+    1.403,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#81b29a"
+  },
+  {
+   "id": "o27",
+   "name": "box 27",
+   "type": "dynamic",
+   "position": [
+    -0.8000000000000002,
+    1.403,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#f2cc8f"
+  },
+  {
+   "id": "o28",
+   "name": "box 28",
+   "type": "dynamic",
+   "position": [
+    1.1102230246251565e-16,
+    1.403,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#6d9dc5"
+  },
+  {
+   "id": "o29",
+   "name": "box 29",
+   "type": "dynamic",
+   "position": [
+    0.7999999999999999,
+    1.403,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#c08497"
+  },
+  {
+   "id": "o30",
+   "name": "box 30",
+   "type": "dynamic",
+   "position": [
+    1.5999999999999996,
+    1.403,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#9a8c98"
+  },
+  {
+   "id": "o31",
+   "name": "box 31",
+   "type": "dynamic",
+   "position": [
+    2.4000000000000004,
+    1.403,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#f4a261"
+  },
+  {
+   "id": "o32",
+   "name": "box 32",
+   "type": "dynamic",
+   "position": [
+    3.2,
+    1.403,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#90be6d"
+  },
+  {
+   "id": "o33",
+   "name": "box 33",
+   "type": "dynamic",
+   "position": [
+    -2.8000000000000003,
+    1.804,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#e07a5f"
+  },
+  {
+   "id": "o34",
+   "name": "box 34",
+   "type": "dynamic",
+   "position": [
+    -2,
+    1.804,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#81b29a"
+  },
+  {
+   "id": "o35",
+   "name": "box 35",
+   "type": "dynamic",
+   "position": [
+    -1.2000000000000002,
+    1.804,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#f2cc8f"
+  },
+  {
+   "id": "o36",
+   "name": "box 36",
+   "type": "dynamic",
+   "position": [
+    -0.3999999999999999,
+    1.804,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#6d9dc5"
+  },
+  {
+   "id": "o37",
+   "name": "box 37",
+   "type": "dynamic",
+   "position": [
+    0.3999999999999999,
+    1.804,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#c08497"
+  },
+  {
+   "id": "o38",
+   "name": "box 38",
+   "type": "dynamic",
+   "position": [
+    1.1999999999999997,
+    1.804,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#9a8c98"
+  },
+  {
+   "id": "o39",
+   "name": "box 39",
+   "type": "dynamic",
+   "position": [
+    2.0000000000000004,
+    1.804,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#f4a261"
+  },
+  {
+   "id": "o40",
+   "name": "box 40",
+   "type": "dynamic",
+   "position": [
+    2.8000000000000003,
+    1.804,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3995,
+     0.2,
+     0.2
+    ]
+   },
+   "density": 400,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#90be6d"
+  },
+  {
+   "id": "o41",
+   "name": "box 41",
+   "type": "dynamic",
+   "position": [
+    7.798,
+    0.3,
+    6
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3,
+     0.3,
+     0.3
+    ]
+   },
+   "density": 300,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#e07a5f"
+  },
+  {
+   "id": "o42",
+   "name": "box 42",
+   "type": "dynamic",
+   "position": [
+    8.399000000000001,
+    0.3,
+    6
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3,
+     0.3,
+     0.3
+    ]
+   },
+   "density": 300,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#81b29a"
+  },
+  {
+   "id": "o43",
+   "name": "box 43",
+   "type": "dynamic",
+   "position": [
+    9,
+    0.3,
+    6
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3,
+     0.3,
+     0.3
+    ]
+   },
+   "density": 300,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#f2cc8f"
+  },
+  {
+   "id": "o44",
+   "name": "box 44",
+   "type": "dynamic",
+   "position": [
+    9.600999999999999,
+    0.3,
+    6
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3,
+     0.3,
+     0.3
+    ]
+   },
+   "density": 300,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#6d9dc5"
+  },
+  {
+   "id": "o45",
+   "name": "box 45",
+   "type": "dynamic",
+   "position": [
+    10.202,
+    0.3,
+    6
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3,
+     0.3,
+     0.3
+    ]
+   },
+   "density": 300,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#c08497"
+  },
+  {
+   "id": "o46",
+   "name": "box 46",
+   "type": "dynamic",
+   "position": [
+    8.0985,
+    0.901,
+    6
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3,
+     0.3,
+     0.3
+    ]
+   },
+   "density": 300,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#9a8c98"
+  },
+  {
+   "id": "o47",
+   "name": "box 47",
+   "type": "dynamic",
+   "position": [
+    8.6995,
+    0.901,
+    6
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3,
+     0.3,
+     0.3
+    ]
+   },
+   "density": 300,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#f4a261"
+  },
+  {
+   "id": "o48",
+   "name": "box 48",
+   "type": "dynamic",
+   "position": [
+    9.3005,
+    0.901,
+    6
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3,
+     0.3,
+     0.3
+    ]
+   },
+   "density": 300,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#90be6d"
+  },
+  {
+   "id": "o49",
+   "name": "box 49",
+   "type": "dynamic",
+   "position": [
+    9.9015,
+    0.901,
+    6
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3,
+     0.3,
+     0.3
+    ]
+   },
+   "density": 300,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#e07a5f"
+  },
+  {
+   "id": "o50",
+   "name": "box 50",
+   "type": "dynamic",
+   "position": [
+    8.399000000000001,
+    1.502,
+    6
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3,
+     0.3,
+     0.3
+    ]
+   },
+   "density": 300,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#81b29a"
+  },
+  {
+   "id": "o51",
+   "name": "box 51",
+   "type": "dynamic",
+   "position": [
+    9,
+    1.502,
+    6
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3,
+     0.3,
+     0.3
+    ]
+   },
+   "density": 300,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#f2cc8f"
+  },
+  {
+   "id": "o52",
+   "name": "box 52",
+   "type": "dynamic",
+   "position": [
+    9.600999999999999,
+    1.502,
+    6
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3,
+     0.3,
+     0.3
+    ]
+   },
+   "density": 300,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#6d9dc5"
+  },
+  {
+   "id": "o53",
+   "name": "box 53",
+   "type": "dynamic",
+   "position": [
+    8.6995,
+    2.1029999999999998,
+    6
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3,
+     0.3,
+     0.3
+    ]
+   },
+   "density": 300,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#c08497"
+  },
+  {
+   "id": "o54",
+   "name": "box 54",
+   "type": "dynamic",
+   "position": [
+    9.3005,
+    2.1029999999999998,
+    6
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3,
+     0.3,
+     0.3
+    ]
+   },
+   "density": 300,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#9a8c98"
+  },
+  {
+   "id": "o55",
+   "name": "box 55",
+   "type": "dynamic",
+   "position": [
+    9,
+    2.7039999999999997,
+    6
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "linearVelocity": [
+    0,
+    0,
+    0
+   ],
+   "angularVelocity": [
+    0,
+    0,
+    0
+   ],
+   "shape": {
+    "type": "box",
+    "half": [
+     0.3,
+     0.3,
+     0.3
+    ]
+   },
+   "density": 300,
+   "friction": 0.6,
+   "restitution": 0,
+   "color": "#f4a261"
+  }
+ ],
+ "joints": [],
+ "vehicles": [
+  {
+   "id": "v1",
+   "name": "red sedan",
+   "model": "sedan",
+   "position": [
+    0,
+    0,
+    -16
+   ],
+   "yaw": 0,
+   "color": "#c0392b"
+  },
+  {
+   "id": "v2",
+   "name": "parked sedan",
+   "model": "sedan",
+   "position": [
+    -7,
+    0,
+    4
+   ],
+   "yaw": 1.5707963267948966,
+   "color": "#2e86c1"
+  }
+ ],
+ "camera": {
+  "position": [
+   -9,
+   7,
+   -26
+  ],
+  "target": [
+   0,
+   1,
+   -6
+  ]
+ }
+}

@@ -7,7 +7,8 @@
 import * as THREE from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import { pickRay } from './sandbox-pick.mjs';
+import { pickRayHit } from './sandbox-pick.mjs';
+import { VehicleLayer } from './sandbox-view-vehicles.mjs';
 
 /** @typedef {import('./sandbox-doc.mjs').SceneDoc} SceneDoc */
 /** @typedef {import('./sandbox-world.mjs').Sim} Sim */
@@ -85,6 +86,8 @@ export class View {
     this.backend = '';
     /** @type {(() => void)[]} */
     this._off = [];
+    /** The vehicle the camera follows while playing (null: the orbit camera is free). @type {string | null} */
+    this.follow = null;
   }
 
   async init() {
@@ -124,6 +127,7 @@ export class View {
 
     this._makeGround();
     this._makeBatches();
+    this.vehicles = new VehicleLayer(scene, this.doc, this.sim);
     this._makeGizmo(canvas);
     this._makeJointLines();
     this._bindPicking(canvas);
@@ -231,7 +235,12 @@ export class View {
     }
     if (c.ground || c.reset) this._placeGround();
     if (c.joints || c.reset || c.removed?.length || c.updated?.length) this._jointsDirty = true;
-    const pruned = this._selection.filter((id) => this.doc.object(id));
+    if (c.vehicles || c.reset) {
+      this.vehicles.sync();
+      this._fitShadow();
+    }
+    if (this.follow && !this.doc.vehicle(this.follow)) this.follow = null;
+    const pruned = this._selection.filter((id) => this._has(id));
     if (pruned.length !== this._selection.length) this._setSelection(pruned);
     else this._syncGizmo();
     this._dirty = true;
@@ -264,6 +273,7 @@ export class View {
     b.capsuleBody.ids = lists.capsule;
     b.capsuleCap.ids = lists.capsule;
     for (const o of objects) this._writeObject(o, true);
+    this.vehicles.sync();
     this._flagUpdates();
     this._placeGround();
     this._fitShadow();
@@ -365,7 +375,7 @@ export class View {
   /** The sun's shadow box covers the scene's objects (at least 20 m around the origin). */
   _fitShadow() {
     let r = 20, cx = 0, cz = 0;
-    const objs = this.doc.scene.objects;
+    const objs = [...this.doc.scene.objects, ...this.doc.scene.vehicles];
     if (objs.length) {
       let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
       for (const o of objs) {
@@ -389,6 +399,8 @@ export class View {
   // ---------------------------------------------------------------- frame loop
   _frame() {
     if (!this.renderer) return;
+    if (this.vehicles.update()) this._dirty = true;
+    this._followVehicle();
     if (this.orbit.update()) this._dirty = true;
     this._syncPoses();
     this._updateJointLines();
@@ -412,9 +424,12 @@ export class View {
   /** @returns {string[]} */
   get selection() { return [...this._selection]; }
 
-  /** @param {string[]} ids @param {{ additive?: boolean }} [opts] */
+  /** An object or a vehicle of the document. */
+  _has(id) { return Boolean(this.doc.object(id) || this.doc.vehicle(id)); }
+
+  /** @param {string[]} ids objects and/or vehicles @param {{ additive?: boolean }} [opts] */
   select(ids, { additive = false } = {}) {
-    const valid = ids.filter((id) => this.doc.object(id));
+    const valid = ids.filter((id) => this._has(id));
     let next;
     if (additive) {
       next = [...this._selection];
@@ -442,6 +457,7 @@ export class View {
       const o = this.doc.object(id);
       if (o) this._writeObject(o, true, this._poseOf(o));
     }
+    this.vehicles.setSelected(this._selected);
     this._flagUpdates();
     this._syncGizmo();
     this._dirty = true;
@@ -466,14 +482,18 @@ export class View {
     });
   }
 
-  /** The id of the object under a client point (or null): analytic ray tests against each shape. */
+  /** The id of the object or vehicle under a client point (or null): analytic ray tests against each shape. */
   pick(clientX, clientY) {
     const r = this.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
     const ray = new THREE.Raycaster();
     ray.setFromCamera(ndc, this.camera);
     const o = ray.ray.origin, d = ray.ray.direction;
-    return pickRay(this.doc.scene.objects, [o.x, o.y, o.z], [d.x, d.y, d.z], (obj) => this._poseOf(obj));
+    /** @type {Vec3} */
+    const origin = [o.x, o.y, o.z], dir = /** @type {Vec3} */ ([d.x, d.y, d.z]);
+    const obj = pickRayHit(this.doc.scene.objects, origin, dir, (x) => this._poseOf(x));
+    const car = this.vehicles.pick(origin, dir);
+    return car.t < obj.t ? car.id : obj.id;
   }
 
   // ---------------------------------------------------------------- gizmo
@@ -485,23 +505,33 @@ export class View {
 
   get gizmoMode() { return this._gizmoMode; }
 
-  /** The gizmo sits on the selection's centre in edit mode (rotation: a single object's own axes). */
+  /**
+   * The gizmo sits on the selection's centre in edit mode (rotation: a single object's own
+   * axes). A vehicle stands on the ground and turns only about +Y: with one selected, the
+   * gizmo moves on the ground plane and rotates about Y alone, for the whole selection.
+   */
   _syncGizmo() {
     if (!this.gizmo || this.gizmo.dragging) return;
     const objs = this._selection.map((id) => this.doc.object(id)).filter(Boolean);
-    if (this._gizmoMode === 'none' || !objs.length || this.sim.state !== 'edit') {
+    const cars = this._selection.map((id) => this.doc.vehicle(id)).filter(Boolean);
+    const all = [...objs, ...cars];
+    if (this._gizmoMode === 'none' || !all.length || this.sim.state !== 'edit') {
       this.gizmo.detach();
       this._dirty = true;
       return;
     }
     const c = [0, 0, 0];
-    for (const o of objs) for (let k = 0; k < 3; k++) c[k] += o.position[k] / objs.length;
+    for (const o of all) for (let k = 0; k < 3; k++) c[k] += o.position[k] / all.length;
     this.pivot.position.set(c[0], c[1], c[2]);
-    if (objs.length === 1) this.pivot.quaternion.set(...objs[0].rotation);
+    if (objs.length === 1 && !cars.length) this.pivot.quaternion.set(...objs[0].rotation);
+    else if (cars.length === 1 && !objs.length) this.pivot.quaternion.setFromAxisAngle(_v.set(0, 1, 0), cars[0].yaw);
     else this.pivot.quaternion.identity();
     this.pivot.updateMatrixWorld();
+    const ground = cars.length > 0;
+    this.gizmo.showX = this.gizmo.showZ = !(ground && this._gizmoMode === 'rotate');
+    this.gizmo.showY = !(ground && this._gizmoMode === 'translate');
     this.gizmo.setMode(this._gizmoMode);
-    this.gizmo.setSpace(objs.length === 1 && this._gizmoMode === 'rotate' ? 'local' : 'world');
+    this.gizmo.setSpace(all.length === 1 && this._gizmoMode === 'rotate' ? 'local' : 'world');
     this.gizmo.attach(this.pivot);
     this._dirty = true;
   }
@@ -511,7 +541,20 @@ export class View {
       pos: this.pivot.position.clone(),
       quat: this.pivot.quaternion.clone(),
       items: this._selection.map((id) => this.doc.object(id)).filter(Boolean).map((o) => ({ id: o.id, position: o.position, rotation: o.rotation })),
+      cars: this._selection.map((id) => this.doc.vehicle(id)).filter(Boolean).map((v) => ({ id: v.id, position: v.position, yaw: v.yaw })),
     };
+  }
+
+  /** Where each dragged vehicle is: moved with the pivot, turned by its turn about Y. */
+  _dragCars() {
+    const d = this._drag;
+    const dq = this.pivot.quaternion.clone().multiply(d.quat.clone().invert());
+    // A vehicle's gizmo turns about Y only, so dq is a turn about Y: its angle is the yaw change.
+    const turn = 2 * Math.atan2(dq.y, dq.w);
+    return d.cars.map((it) => {
+      const p = new THREE.Vector3(...it.position).sub(d.pos).applyQuaternion(dq).add(this.pivot.position);
+      return { id: it.id, position: /** @type {Vec3} */ ([p.x, it.position[1] + (this.pivot.position.y - d.pos.y), p.z]), yaw: it.yaw + turn };
+    });
   }
 
   /** Where each dragged object is for the pivot's current pose. */
@@ -531,6 +574,7 @@ export class View {
       this._preview.set(it.id, it);
       this._writeObject(this.doc.object(it.id), false, it);
     }
+    for (const it of this._dragCars()) this.vehicles.setPreview(it.id, it);
     this._flagUpdates();
     this._jointsDirty = true;
     this._dirty = true;
@@ -539,13 +583,18 @@ export class View {
   /** A finished drag is one document op. */
   _endDrag() {
     if (!this._drag) return;
-    const items = this._dragItems();
-    const moved = this._preview.size > 0;
+    const items = this._dragItems(), cars = this._dragCars();
+    const moved = this._preview.size > 0 || this.vehicles.preview.size > 0;
     this._drag = null;
     this._preview.clear();
+    this.vehicles.clearPreview();
     if (!moved) return;
+    // One undo step: the objects' transform and one updateVehicles per vehicle (each has its own pose).
+    /** @type {any[]} */
+    const ops = items.length ? [{ op: 'transform', items }] : [];
+    for (const c of cars) ops.push({ op: 'updateVehicles', ids: [c.id], patch: { position: c.position, yaw: c.yaw } });
     try {
-      this.doc.apply({ op: 'transform', items }, this._gizmoMode === 'rotate' ? 'Rotate' : 'Move');
+      this.doc.applyAll(ops, this._gizmoMode === 'rotate' ? 'Rotate' : 'Move');
     } catch (e) {
       console.warn('sandbox gizmo:', e);
       this._rebuild();
@@ -591,6 +640,7 @@ export class View {
   frame(ids) {
     const objs = (ids?.length ? ids.map((id) => this.doc.object(id)) : this.doc.scene.objects).filter(Boolean);
     const box = new THREE.Box3();
+    this.vehicles.expand(box, ids?.length ? ids : undefined);
     for (const o of objs) {
       const p = this._poseOf(o).position, s = o.shape;
       const r = s.type === 'box' ? Math.hypot(...s.half) : s.type === 'sphere' ? s.radius : s.radius + s.halfLen;
@@ -608,9 +658,41 @@ export class View {
     this.setCamera({ position: /** @type {Vec3} */ (pos.toArray()), target: /** @type {Vec3} */ (sphere.center.toArray()) });
   }
 
+  /**
+   * Follow a vehicle while playing: the camera keeps its offset from the car and turns with
+   * it, so the view looks along the way it drives (the orbit still works around it).
+   * @param {string | null} id
+   */
+  setFollow(id) {
+    this.follow = id && this.doc.vehicle(id) ? id : null;
+    this._followYaw = null;
+    this._dirty = true;
+  }
+
+  _followVehicle() {
+    if (!this.follow || this.sim.state === 'edit') { this._followYaw = null; return; }
+    const pose = this.vehicles.poseOf(this.follow);
+    if (!pose) return;
+    const target = new THREE.Vector3(pose.position[0], pose.position[1] + 1, pose.position[2]);
+    if (this._followYaw == null) {
+      // First frame: put the camera behind and above the car.
+      const back = new THREE.Vector3(-Math.sin(pose.yaw), 0, -Math.cos(pose.yaw));
+      this.camera.position.copy(target).addScaledVector(back, 9).add(_v.set(0, 3.5, 0));
+    } else {
+      // Then carry it with the car: translate by the car's move, turn by its turn.
+      const turn = pose.yaw - this._followYaw;
+      const off = this.camera.position.clone().sub(this.orbit.target).applyAxisAngle(_v.set(0, 1, 0), turn);
+      this.camera.position.copy(target).add(off);
+    }
+    this.orbit.target.copy(target);
+    this._followYaw = pose.yaw;
+    this._dirty = true;
+  }
+
   /** A PNG data URL of the viewport as drawn now. */
   async screenshot() {
     // Drawn and read in one task: the canvas keeps no drawing buffer between frames.
+    this.vehicles.update();
     this._syncPoses();
     this._updateJointLines();
     this.renderer.render(this.scene, this.camera);

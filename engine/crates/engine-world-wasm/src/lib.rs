@@ -65,6 +65,9 @@ mod vehicle_lab;
 mod soft;
 mod terrain;
 mod vehicle;
+/// Drivable vehicles placed at any heading in a World a page built (`sandbox.html`).
+mod placed_vehicles;
+pub use placed_vehicles::VehicleFleet;
 
 pub use city::WebCity;
 pub use frame::WebFrame;
