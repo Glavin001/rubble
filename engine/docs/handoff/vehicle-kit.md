@@ -1035,5 +1035,19 @@ part, `roofcmp.py` the roof's beams):
   66-74. The 32 pole's driver's door 67 mm (measured 55; adopted 22), the 64 offset's
   wheelbase 338 (308; 498), the 80 pole's 1969 (1965). But 264-287 J created in the 80 offset
   in every mesh, the wall's crush ahead of the axle short (56: 200 mm against 419), roofs
-  1-3 mm. Not adopted (energy). Next: where the 80 offset's energy is created (by step and
-  beam), then the front's crush with the joints gone.
+  1-3 mm. Not adopted (energy).
+- Where that energy is created (`energy_probe S01 --set speed=80 --ledger`, mesh x0): no single
+  step. Nodes and beams climb 239 J over 486 steps of under 1.4 J each, from 600 ms to 1027 ms,
+  long after the crush. The beams that give it back are the hood's latch (`hood_latch`, a plain
+  beam with a 12 kN deform limit, hd1c to b9l/b11l/b11r/b58r), the bumper cover's left corner
+  (bpf3l) and the steering lump's mounts: loose parts rattling at the end. Contact adds
+  nothing (cshift's positive steps sum under 1 J). The same solver creates as much in the
+  references' own offsets (64 / 80 km/h: 14 / 0, 156 / 64, 400 / 296, 2 / 0 J; the third is
+  0.15 %), so this is the solver's late rattle, not the kit's sheets: a solver follow-up
+  (plain beams past their deform limit gaining energy as they cycle). The twin is still held
+  to none created, so rdw+nj stays unadopted; without the split sheets (nj) none is created.
+- The wall's short crush with the joints gone is the front's steel, not the nodes: the
+  station cuts at -0.24 and -0.52 m read 1288 and 2289 kN (nj 1507 and 2939) against the
+  measured car's 799 and 1781. With the joints gone the node layout no longer hides it. Next:
+  the steel the twin carries at those two stations that the measured car does not (door
+  inner and hood hinges were the first two found), part by part from the fit.
