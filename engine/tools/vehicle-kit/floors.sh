@@ -21,10 +21,18 @@ for x in $EXTRAS; do (
   d=$out/x$x
   if [ ! -f "$d/car/coarse.json" ]; then
     mkdir -p "$d"
-    env FE_SKIN_FIT=1 FE_BODY_SKIN_EXTRA="$x" perl -e 'alarm 400; exec @ARGV' "$B/fe_convert" "$sum" --out "$d/car" --park 1 > "$d/convert.log" 2>&1 </dev/null
+    # KIT_HINTS=1 (off by default): the parts' classes from their catalog names, as car.sh
+    [ "$KIT_HINTS" = 1 ] && python3 -I tools/vehicle-kit/kit_hints.py "$sum" > "$d/hints.json"
+    env FE_SKIN_FIT=1 FE_BODY_SKIN_EXTRA="$x" perl -e 'alarm 400; exec @ARGV' "$B/fe_convert" "$sum" --out "$d/car" --park 1 ${KIT_HINTS:+--hints "$d/hints.json"} > "$d/convert.log" 2>&1 </dev/null
   fi
   pc=$(ls "$d"/car/*/*.pc 2>/dev/null | head -1 | sed "s|^$d/||")
   [ -n "$pc" ] || { echo "x$x: no car (see $d/convert.log)"; exit 0; }
+  # TWIN_GAUGES=REF_DUMP:REF_CRASH_JSON (unset by default): the reference's gauges on each mesh, as car.sh
+  if [ -n "$TWIN_GAUGES" ]; then
+    cj=$(ls "$d"/car/*/crash.json | head -1); before=$(shasum < "$cj")
+    python3 -I tools/vehicle-kit/twin_gauges.py "$d/car/coarse.json" "${TWIN_GAUGES%%:*}" "$cj" "${TWIN_GAUGES#*:}" 2> "$d/twin_gauges.log"
+    [ "$before" = "$(shasum < "$cj")" ] || rm -f "$d"/S*-*.json
+  fi
   for c in $CRASHES; do s=${c%:*}; sp=${c#*:}
     [ -s "$d/$s-$sp.json" ] || RUBBLE_LOCAL_MODS=$PWD/$d perl -e 'alarm 300; exec @ARGV' "$B/crash_ref" "$s" --set "car=local:$pc" --set "speed=$sp" --run 0 --json > "$d/$s-$sp.json" 2> "$d/$s-$sp.err" </dev/null
   done ) &

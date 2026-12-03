@@ -1520,3 +1520,16 @@ part, `roofcmp.py` the roof's beams):
   nodes, so the roof rows read 1-5 mm: the gauges' ends again, not the structure. Pictures of
   the 64 offset beside the reference: same ride height, the struck corner crumples, the cabin
   holds. Adopted: the reference on its tyres is the faithful one (local notes give the paths).
+- The score is mostly mesh (2026-12-03). `floors.sh` now carries the twin's gauges
+  (`TWIN_GAUGES`) and the parts' classes (`KIT_HINTS`) as `car.sh` does, and `ref_range.py` takes
+  several meshes of one car (comma-joined) and scores each row on their median (energy created
+  on their most). The second twin on its tyres, the same summary reduced four times with 0, 2, 4
+  and 6 more body skin nodes, against the five references (the second on its tyres): 55, 43, 43
+  and 45 of 67; the median 44. The mesh car.sh makes is the lucky one. The rows that swing are
+  the door openings (the 64 offset's 46-65 mm on the base mesh, 19-24 on the others), the seams
+  and the roof: the gauges' and the seams' ends move with the skin nodes. So the gains above that
+  were three to five rows (the door beam's middle gauge, the cabin's gauges by load path) are
+  inside this noise and need judging on the median of four meshes, not one. Next: the twin's
+  standing on four meshes after each change (`floors.sh` + `ref_range.py x0,x2,x4,x6`, about two
+  minutes), and the reduction's sensitivity itself (plan step 3: declared hard points as seeds,
+  the 1 % gauge test), since a twin whose rows flip with two skin nodes cannot be judged closer.

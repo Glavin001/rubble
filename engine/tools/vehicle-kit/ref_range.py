@@ -3,7 +3,8 @@
 
     python3 -I tools/vehicle-kit/ref_range.py CAR_DIR REF_DIR [REF_DIR ...]
 
-CAR_DIR is a `car.sh` result (out/kit/NAME/HASH), each REF_DIR a reference's cached crashes
+CAR_DIR is a `car.sh` result (out/kit/NAME/HASH), or several meshes of one car joined by commas
+(`floors.sh`'s x* folders: each row is then their median, the reduction's noise taken out; energy created their most); each REF_DIR a reference's cached crashes
 (out/kit/ref/REF), all with `<scenario>-<speed>.json` from `crash_ref`. Run car.sh once per
 reference with the same CRASHES (e.g. "S11:56 S01:64 S13:32 S11:80 S01:80 S13:80"). Prints,
 per crash, the car's peak deceleration, crush, pitch, door openings, roof, cabin width, side
@@ -12,21 +13,23 @@ Energy created passes at 0.1 % or less; the fastening count (the car's break gro
 row before the crashes. Standard library only; the output is local.
 """
 import json,sys,os
-tw=sys.argv[1]; refs=sys.argv[2:]
+tws=sys.argv[1].split(','); tw=tws[0]; refs=sys.argv[2:]
+med=lambda v: sorted(v)[len(v)//2] if len(v)%2 else 0.5*(sorted(v)[len(v)//2-1]+sorted(v)[len(v)//2])
 M=[('peak decel g','car.decel_peak_g',1),('crush peak mm','car.crush_peak',1000),('pitch peak deg','car.pitch_peak_deg',1),
    ('door L peak mm','car.gauge.door_left.change_peak',1000),('door R peak mm','car.gauge.door_right.change_peak',1000),
    ('roof peak mm','car.gauge.roof_height.change_peak',1000),('cabin width peak mm','car.gauge.cabin_width.change_peak',1000),
    ('side crush L mm','car.side_crush_left_peak',1000),('fastenings opened','car.fastenings_opened',1),('seam open p90 mm','car.seam.open_p90',1000),
    ('energy created %','all.energy_gain_frac',100)]
 inside=total=0
-F=[json.load(open(os.path.join(d,'S11-56.json')))['metrics'].get('car.fastenings') for d in [tw]+refs if os.path.exists(os.path.join(d,'S11-56.json'))]
+F=[json.load(open(os.path.join(d,'S11-56.json')))['metrics'].get('car.fastenings') for d in tws[:1]+refs if os.path.exists(os.path.join(d,'S11-56.json'))]
 if F and None not in F:
     ok=min(F[1:])<=F[0]<=max(F[1:]); total+=1; inside+=ok
     print(f'  fastenings             twin {F[0]:8.0f}   refs {min(F[1:]):8.0f}..{max(F[1:]):8.0f}   {"in" if ok else "OUT"}')
 for c in ('S11-56','S01-64','S13-32','S11-80','S01-80','S13-80'):
     f=os.path.join(tw,c+'.json')
     if not os.path.exists(f): continue
-    T=json.load(open(f))['metrics']; R=[json.load(open(os.path.join(r,c+'.json')))['metrics'] for r in refs if os.path.exists(os.path.join(r,c+'.json'))]
+    Ts=[json.load(open(os.path.join(d,c+'.json')))['metrics'] for d in tws if os.path.exists(os.path.join(d,c+'.json'))]
+    T={k:(max if k=='all.energy_gain_frac' else med)([t[k] for t in Ts]) for k in Ts[0] if all(k in t for t in Ts)}; R=[json.load(open(os.path.join(r,c+'.json')))['metrics'] for r in refs if os.path.exists(os.path.join(r,c+'.json'))]
     print(f'## {c} (references: {len(R)})')
     for lab,k,s in M:
         if k not in T or any(k not in r for r in R): continue
