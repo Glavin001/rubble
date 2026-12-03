@@ -1264,3 +1264,31 @@ part, `roofcmp.py` the roof's beams):
   that the wheel and the strut tower move apart in the crush, where the measured car's paint
   stretches at most 1.59 times. Next for the look: which nodes the fender's drawn vertices take
   their weight from, against the measured car's fender (`vis/bind_report.json` entries).
+
+### The second twin: a node-beam reference car's outer panels, and how its structure is fitted (2026-12-04)
+
+- The second reference is a two-door coupe built as a JBeam car: 457 nodes (124 in its body
+  parts), 2,767 beams, and 89 drawn meshes bound to its nodes. It has no sheet metal, so the
+  fitter cannot read its parts from sheets as it reads a converted car's.
+- Its outer surfaces: `flex_export` (lab example, new) writes each drawn mesh in the car's
+  frame; `tools/vehicle-kit/drawn_summary.py` (new) turns the meshes a local map names into
+  catalog parts (a body shell drawn as one mesh is split by each triangle's facing and place:
+  side, rear panel, roof), with the part table's middle gauges, for shape only. `kit_geom.Car`
+  reads such a summary's parts by their catalog names (`source.named_by_catalog`). The map
+  names the car's own meshes, so it stays beside the car (local, under `out/kit/`).
+- First fit (`fit.py` on that summary, `shape.py --fit` against it): 8 of 16 parts inside the
+  shape bars, every median under 5 mm. The misses are edges at the 95th percentile: the door
+  outers 26-34 mm (their inward returns), the door glass 32-35, the body sides 28-30 (round the
+  arches), the front cover 39, the rear panel 90 (the shell split takes the tail's lamp
+  surrounds as rear panel).
+- Its structure, the design (next): the car's body beams are its steel. A beam's `deform` is
+  the axial force at which it yields; a kit member's axial yield is its section's area times its
+  grade's yield. So each catalog member is placed along the chain of the reference's body nodes
+  that carries that load path (the front rails run 1.72 to 0.67 m at |x| 0.4, the sills 0.61 to
+  -0.83 m at |x| 0.71-0.74, the rear rails at |x| 0.36), its section's shape is the part table's
+  for that member, and its wall is fitted so the member's yield across each plane equals the
+  summed `deform` x |cos| of the reference's beams crossing that plane (`plane_strength.py`
+  reads both). The node chain per member is identification (a local map, like the meshes'),
+  the size comes from the tool. Panels between members (floor, wheel houses, firewall, roof)
+  take the drawn surfaces where the car draws them and the part table's gauges elsewhere, and
+  their share of each plane's strength is counted before the members' walls are fitted.
