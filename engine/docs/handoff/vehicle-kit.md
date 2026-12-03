@@ -1488,3 +1488,14 @@ part, `roofcmp.py` the roof's beams):
   wall, both 64 offset and pole crashes and the 80 pole, just under it in the 80 wall (28 against
   35-191) and the 80 offset (41 against 45-159). Best build: 57 of 67 rows inside. Every miss but
   the pole's door is one of too little: the twin's front holds its fastened parts tighter at 80.
+- The front's gauges below the most (2026-12-03), against the 57 of 67 build: the front parts (rails,
+  upper rails, bumper beam, radiator support, towers, wheel houses, rail root, cowl) at 0.75 of
+  the references' range 53 of 67, at 0.5 49 (parked 10.5 mm). A softer front takes more of the
+  crash and the cabin, doors and seams deform less: the 80 wall's seams 18-17 mm (35-191), the
+  64 offset's doors 34-52 (54-341). Not adopted (two tries); the front stays at the most.
+- The first twin's two open items, looked at again: its energy created, at most 68 J, is 0.04 %
+  of the crash's (the bar is 0.1 %). Its fender's tear is the drawing's binding: the fender is a
+  mesh of its own, bound as a sheet over the body's 88 outer skin nodes at a kernel scale of
+  1.76 (the measured car draws its fenders inside the body mesh, scale 1.41), so its vertices
+  take weight from nodes farther apart, which the wheel and tower move apart in the crush. The
+  cause is the missing skin node behind the arch (above); the binding is not the lever.
