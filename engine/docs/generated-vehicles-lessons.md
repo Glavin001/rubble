@@ -2668,3 +2668,21 @@ judged rows of `steel_table.py`). Three lessons:
   version); the side pole pushes in half as far as the reference's (the cabin's over-heavy
   sill, floor and pillars, table above); the fender's rear flap swings out. Not adopted as
   the sedan: `sedan_kit` is a design name of its own.
+
+**Placement order is not a lever (measured, removed).** Two attempts to pass the firewall
+station's force rule by moving nodes instead of steel, then a grid of six:
+
+- The upper rail run on into the hinge pillar makes the station pass (0.54 to 0.84), but
+  the rail and the A-pillar then read as one member of twice the length, it outranks the
+  sill, and the sill's stations fall from 12 to 4: the door opening at the offset block
+  nearly triples.
+- Naming the sills "primary" (their stations placed before any other member's) gives them
+  18 and takes the B-pillar's: the roof drops 54 to 128 mm in every frontal crash.
+- The grid (rail into the pillar or not; first the sills, the B-pillar, both or neither;
+  five crashes each): 42 to 54 rows of 87, the best the order the reduction already has.
+
+The reference cars spend the same share of their structure nodes on members (30 to 75 of
+about 130; the kit sedan 56), so the budget is not short: any member put first takes
+another's. Both changes are removed. A station whose force is low is short of steel
+crossing it, and is fixed by writing that steel (here the cowl, the firewall and the front
+wheel houses), not by reordering nodes.
