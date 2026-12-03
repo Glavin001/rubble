@@ -2464,6 +2464,17 @@ offset, pole and 80 km/h wall crashes; the 56 km/h wall is not among those.) Not
 The sedan's roof gauge is either a header that barely moves or a centre node that moves
 too far: the reduced roof has too few nodes for that gauge to sit between.
 
+**Why the two readings differ (read from the reduced cars).** On the default sedan the
+reduction joins the gauge's two nodes to each other: a beam from the tunnel's node up
+through the cabin to the roof node on each side of the centre (2.6 kN each). With the
+roof's cross members written that beam is not made, and the gauge is free. One converted
+car has the same pair of beams between its gauge's nodes (5 kN each) and reads as the
+default sedan does in the walls (1 to 3 mm at 40, 56 and 80 km/h, where the three without
+it read 21 to 149 mm); every reduced car has some floor-to-roof beams near the centre
+(four to seven). So the row measures the reduction's tie as much as the roof: the default
+sedan sits with the tied reference in nine roof rows and 9 mm short of it at offset 80.
+No generator rule follows; the tie is the reduction's, for every car.
+
 Still outside or open: the hood's surface (-17 %, 2 points past), its middle's rise (15 mm
 past, inside as a share of its length), its dome across the car (79 mm against 124 to 146);
 the roof gauge at offset 80, which says the cabin floor between the seats gives less than
