@@ -479,6 +479,24 @@ job at a time on the Mac; every job under a 5–10 minute kill timer.
    A change that wins on CUDA and not in Chrome is recorded as such and not counted.
 7. **Record:** this table's status, `tools/perf-progress/progress.json`, re-render the chart.
 
+### The plan beside the rest in Chrome (2026-12-03)
+
+`peak-gate.sh --warm-cache`, one run a cell, same build, order off / on / off / on; on is
+`perfFlags2` with `| 256` in `vehicle-lab.html` for the run only. Generated sedan, M3 Max,
+GPU ms a step (first run / second run).
+
+| Row | Switch | Median | p99 | Max | rAF Hz |
+|---|---|---:|---:|---:|---|
+| lab8-gen | off | 12.95 / 13.37 | 17.40 / 17.98 | 18.50 / 19.33 | 58 / 58 |
+| lab8-gen | on | 12.21 / 12.21 | 16.45 / 16.29 | 18.05 / 17.54 | 60 / 59 |
+| derby8-gen | off | 14.12 / 14.99 | 16.48 / 17.69 | 17.84 / 19.09 | 60 / 47 |
+| derby8-gen | on | 12.94 / 14.26 | 15.21 / 16.64 | 16.08 / 18.24 | 59 / 59 |
+
+The lab gains in both pairs: median 0.7 to 1.2 ms, p99 1.0 to 1.7 ms, max 0.5 to 1.8 ms.
+The derby gains within each pair (median 0.7 to 1.2 ms) but its two pairs sit at different
+levels and the second off run was contended (47 Hz), so its size is not settled; it needs
+repeats on a quiet machine. Both rows still fail the 8 ms target.
+
 ### Re-profiling
 
 ```bash
@@ -520,21 +538,3 @@ page visible: a hidden page throttles. `demo.html` needs the scene table first: 
 - Hoist: −10 % on CUDA, neutral in Chrome. Stays on.
 - Self split: no effect on the ETK in Chrome (its cost was the slide nodes, fixed). Stays on.
 - Coupling record cap 3 → 8: no change; overflowing nodes are not the cost.
-
-### The plan beside the rest in Chrome (2026-12-03)
-
-`peak-gate.sh --warm-cache`, one run a cell, same build, order off / on / off / on; on is
-`perfFlags2` with `| 256` in `vehicle-lab.html` for the run only. Generated sedan, M3 Max,
-GPU ms a step (first run / second run).
-
-| Row | Switch | Median | p99 | Max | rAF Hz |
-|---|---|---:|---:|---:|---|
-| lab8-gen | off | 12.95 / 13.37 | 17.40 / 17.98 | 18.50 / 19.33 | 58 / 58 |
-| lab8-gen | on | 12.21 / 12.21 | 16.45 / 16.29 | 18.05 / 17.54 | 60 / 59 |
-| derby8-gen | off | 14.12 / 14.99 | 16.48 / 17.69 | 17.84 / 19.09 | 60 / 47 |
-| derby8-gen | on | 12.94 / 14.26 | 15.21 / 16.64 | 16.08 / 18.24 | 59 / 59 |
-
-The lab gains in both pairs: median 0.7 to 1.2 ms, p99 1.0 to 1.7 ms, max 0.5 to 1.8 ms.
-The derby gains within each pair (median 0.7 to 1.2 ms) but its two pairs sit at different
-levels and the second off run was contended (47 Hz), so its size is not settled; it needs
-repeats on a quiet machine. Both rows still fail the 8 ms target.
