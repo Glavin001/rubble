@@ -1251,3 +1251,16 @@ part, `roofcmp.py` the roof's beams):
   m of the car's middle; roof the top tenth, floor the bottom fifth) the twin's roof drops 33 mm
   against the floor at the 56 wall's deepest moment (measured car 20) and runs 8 mm ahead of it
   (26 behind): alike. The roof gauge's 107 mm (1) is local to its two nodes.
+- Why no skin node went behind the twin's front wheel arch: the surface placement counts the
+  part's nodes on its surface as covering the samples round them (`skin_surface`,
+  `SURFACE_GAP` 0.2 m), and the twin's hinge pillar foot (b5l, 0.89, 0.68, -0.43) stands there,
+  but the skin leaves it out of its triangles (`skin_self_crossing`: it lies under the door's
+  front edge). Tried (not kept, code removed): a second pass with the nodes the skin left out
+  counted as covering nothing. The fender's drawn points past 6 cm of the skin fell from 778 to
+  441 of 1,621 (p90 0.16 to 0.12 m) and C1 passed, but the body went to 168 nodes (N2's band
+  130-166), one mesh 67 rows and 41 of 54, 40 J created in the 32 pole; and in the 56 wall the
+  fender tears as before (586 drawn triangles past 1.6 times, 531 without). The drawing's
+  distance from the skin at rest is not what tears it: the fender's paint follows body nodes
+  that the wheel and the strut tower move apart in the crush, where the measured car's paint
+  stretches at most 1.59 times. Next for the look: which nodes the fender's drawn vertices take
+  their weight from, against the measured car's fender (`vis/bind_report.json` entries).
