@@ -20,6 +20,7 @@
 //!   a cell, and long enough to reach what it is joined to;
 //! - a join names two parts and where it is; a fastening with no place is not written.
 
+pub mod asm;
 pub mod cabin;
 pub mod cabin_floor;
 pub mod cabin_side;
@@ -29,6 +30,7 @@ pub mod join;
 pub mod layout;
 pub mod mech;
 pub mod part;
+pub mod prim;
 pub mod rear;
 pub mod rear_body;
 pub mod shape;

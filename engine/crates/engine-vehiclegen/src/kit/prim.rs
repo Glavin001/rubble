@@ -1,0 +1,182 @@
+//! The general shapes every piece of an assembly is made of ([`super::asm`]): a section
+//! swept along a path, the section free to change from station to station; a panel over a
+//! grid of points with holes; a box. Nothing here knows what a vehicle is: a rail, a pillar,
+//! a truck's frame member or a crane's boom is a sweep, a floor, a door skin or a hull plate
+//! a panel.
+
+use super::shape::Tri;
+use glam::DVec3;
+
+/// One station of a sweep: where it is, the section's own axes there (unit, square to the
+/// path) and the section's outline in them (m).
+#[derive(Clone, Debug)]
+pub struct Station {
+    pub at: DVec3,
+    pub u: DVec3,
+    pub v: DVec3,
+    pub ring: Vec<[f64; 2]>,
+}
+
+/// Axes for a section at each point of a path: `u` as near `side` as the path allows, `v`
+/// square to both. A path that turns keeps its section from twisting.
+pub fn frames(path: &[DVec3], side: DVec3) -> Vec<(DVec3, DVec3)> {
+    (0..path.len())
+        .map(|i| {
+            let t = (path[(i + 1).min(path.len() - 1)] - path[i.saturating_sub(1)]).normalize_or_zero();
+            let u = (side - t * side.dot(t)).normalize_or_zero();
+            (u, t.cross(u))
+        })
+        .collect()
+}
+
+/// Stations along `path` with one outline each from `ring(i, s)`: `i` the point, `s` its
+/// distance along the path as a fraction (0 to 1).
+pub fn stations(path: &[DVec3], side: DVec3, ring: impl Fn(usize, f64) -> Vec<[f64; 2]>) -> Vec<Station> {
+    let len: Vec<f64> = std::iter::once(0.0)
+        .chain(path.windows(2).scan(0.0, |a, w| {
+            *a += (w[1] - w[0]).length();
+            Some(*a)
+        }))
+        .collect();
+    let total = len.last().copied().unwrap_or(0.0).max(1e-12);
+    frames(path, side).into_iter().enumerate().map(|(i, (u, v))| Station { at: path[i], u, v, ring: ring(i, len[i] / total) }).collect()
+}
+
+/// A rectangle `wide` along u and `deep` along v about the path, counter-clockwise.
+pub fn rect(wide: f64, deep: f64) -> Vec<[f64; 2]> {
+    let (w, d) = (0.5 * wide, 0.5 * deep);
+    vec![[-w, -d], [w, -d], [w, d], [-w, d]]
+}
+
+/// A hat (open towards -v): flange, wall, crown, wall, flange. Five segments, six points.
+pub fn hat(wide: f64, deep: f64, flange: f64) -> Vec<[f64; 2]> {
+    let (w, d) = (0.5 * wide, 0.5 * deep);
+    vec![[-w - flange, -d], [-w, -d], [-w, d], [w, d], [w, -d], [w + flange, -d]]
+}
+
+/// A section swept through its stations: `closed` joins each outline's last point to its
+/// first (a cell); otherwise the outline is an open channel. The ends are open, as a
+/// pressed member's are. Every station must have the same number of points.
+pub fn sweep(st: &[Station], closed: bool) -> Result<Tri, String> {
+    let k = st.first().map_or(0, |s| s.ring.len());
+    if st.len() < 2 || k < 2 || (closed && k < 3) {
+        return Err(format!("sweep: {} stations of {k} points make no surface", st.len()));
+    }
+    if let Some(i) = st.iter().position(|s| s.ring.len() != k) {
+        return Err(format!("sweep: station {i} has {} points, the first {k}", st[i].ring.len()));
+    }
+    let v: Vec<DVec3> = st.iter().flat_map(|s| s.ring.iter().map(move |p| s.at + s.u * p[0] + s.v * p[1])).collect();
+    let mut t = Vec::new();
+    for r in 0..st.len() - 1 {
+        for j in 0..if closed { k } else { k - 1 } {
+            let (a, b) = ((r * k + j) as u32, (r * k + (j + 1) % k) as u32);
+            let (c, d) = (a + k as u32, b + k as u32);
+            t.push([a, b, c]);
+            t.push([b, d, c]);
+        }
+    }
+    Ok((v, t))
+}
+
+/// A panel over a grid of points, row by row; a cell is drawn where all four of its corners
+/// are there (`None` is a hole or outside the panel's outline).
+pub fn grid(rows: &[Vec<Option<DVec3>>]) -> Result<Tri, String> {
+    let nv = rows.first().map_or(0, Vec::len);
+    if rows.len() < 2 || nv < 2 || rows.iter().any(|r| r.len() != nv) {
+        return Err("grid: needs at least two rows of at least two points, all rows as long".into());
+    }
+    let mut id = vec![u32::MAX; rows.len() * nv];
+    let mut v = Vec::new();
+    for (i, r) in rows.iter().enumerate() {
+        for (j, p) in r.iter().enumerate() {
+            if let Some(p) = p {
+                id[i * nv + j] = v.len() as u32;
+                v.push(*p);
+            }
+        }
+    }
+    let mut t = Vec::new();
+    for i in 0..rows.len() - 1 {
+        for j in 0..nv - 1 {
+            let q = [id[i * nv + j], id[i * nv + j + 1], id[(i + 1) * nv + j + 1], id[(i + 1) * nv + j]];
+            if q.iter().all(|k| *k != u32::MAX) {
+                t.push([q[0], q[1], q[2]]);
+                t.push([q[0], q[2], q[3]]);
+            }
+        }
+    }
+    if t.is_empty() {
+        return Err("grid: no cell has all four corners".into());
+    }
+    Ok((v, t))
+}
+
+/// A closed box between two corners (a block's solid).
+pub fn cuboid(lo: DVec3, hi: DVec3) -> Tri {
+    let v: Vec<DVec3> = (0..8).map(|i| DVec3::new(if i & 1 == 0 { lo.x } else { hi.x }, if i & 2 == 0 { lo.y } else { hi.y }, if i & 4 == 0 { lo.z } else { hi.z })).collect();
+    let q = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
+    (v, q.iter().flat_map(|f| [[f[0], f[1], f[2]], [f[0], f[2], f[3]]]).collect())
+}
+
+/// The nearest point of triangle `a b c` to `p` (Ericson, Real-Time Collision Detection 5.1.5).
+pub fn nearest_on_triangle(p: DVec3, a: DVec3, b: DVec3, c: DVec3) -> DVec3 {
+    let (ab, ac, ap) = (b - a, c - a, p - a);
+    let (d1, d2) = (ab.dot(ap), ac.dot(ap));
+    if d1 <= 0.0 && d2 <= 0.0 {
+        return a;
+    }
+    let bp = p - b;
+    let (d3, d4) = (ab.dot(bp), ac.dot(bp));
+    if d3 >= 0.0 && d4 <= d3 {
+        return b;
+    }
+    let vc = d1 * d4 - d3 * d2;
+    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
+        return a + ab * (d1 / (d1 - d3));
+    }
+    let cp = p - c;
+    let (d5, d6) = (ab.dot(cp), ac.dot(cp));
+    if d6 >= 0.0 && d5 <= d6 {
+        return c;
+    }
+    let vb = d5 * d2 - d1 * d6;
+    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
+        return a + ac * (d2 / (d2 - d6));
+    }
+    let va = d3 * d6 - d5 * d4;
+    if va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0 {
+        return b + (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6)));
+    }
+    let denom = 1.0 / (va + vb + vc);
+    a + ab * (vb * denom) + ac * (vc * denom)
+}
+
+/// Points spread over a mesh's surface no further apart than `step` (each triangle's
+/// corners and, cut along its two longest sides, the points between).
+pub fn samples(mesh: &Tri, step: f64) -> Vec<DVec3> {
+    let mut out = Vec::new();
+    for t in &mesh.1 {
+        let [a, b, c] = t.map(|i| mesh.0[i as usize]);
+        let n = (((b - a).length().max((c - a).length()).max((c - b).length())) / step.max(1e-6)).ceil().max(1.0) as usize;
+        for i in 0..=n {
+            for j in 0..=n - i {
+                let (s, r) = (i as f64 / n as f64, j as f64 / n as f64);
+                out.push(a + (b - a) * s + (c - a) * r);
+            }
+        }
+    }
+    out
+}
+
+/// The least distance from `p` to a mesh and the point of the mesh it is to.
+pub fn nearest(p: DVec3, mesh: &Tri) -> (f64, DVec3) {
+    mesh.1.iter().fold((f64::MAX, p), |best, t| {
+        let q = nearest_on_triangle(p, mesh.0[t[0] as usize], mesh.0[t[1] as usize], mesh.0[t[2] as usize]);
+        let d = (q - p).length();
+        if d < best.0 {
+            (d, q)
+        } else {
+            best
+        }
+    })
+}
