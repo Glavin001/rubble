@@ -1232,3 +1232,22 @@ part, `roofcmp.py` the roof's beams):
   the measured car's fenders stay whole. Adopted for the working twin (its reduction runs with
   `FE_HUB_SEED_LINKS=1`; `twin_ol_params.json` unchanged): the physically faithful rule, less
   energy created, a wider range count, rows inside their spread.
+- The fender's tear in the pictures is the drawing, not the steel: in the 56 wall 425 of the
+  left fender's drawn triangles stretch past 1.6 times while the collision skin under it
+  stretches at most 1.33 (`fe_bind_check` STRETCH). 1,903 of its 6,719 drawn vertices are out of
+  the skin's reach (V10) and ride the body's nodes by the volume fit; half its drawn points
+  stand more than 6 cm from the skin, behind the wheel arch (0.3-0.5 m behind the axle, every
+  height) and along its top (`out/kit/fit/skindist.py`, local). The measured car's skin stands
+  as far from the same fender at the median (6 cm; p90 10 against 16) but has a body skin node
+  behind the arch (0.9, 0.44, -0.38) where the twin has none. Next for the look: the twin's body
+  skin behind the front wheel arch (the skin's node placement, not the binding).
+- The rows that fail most against the measured car (one mesh, `twin_hs`): roof height in all
+  six crashes, wheelbase and cabin width in five, the door openings in 12 rows of 24.
+  `tools/vehicle-kit/twin_gauges.py` (new) puts the twin's gauge ends on its nodes nearest the
+  measured car's gauge nodes (a comparison: same places in both cars; the cabin width 45 mm off,
+  the doors 24-76, the roof's top 149, the front overhang's rear end 315: the twin has no node at
+  the cowl's centre top). Same rows, 66: the failing rows are not the gauges' placement alone.
+  `tools/vehicle-kit/roofdrop.py` (new): over the cabin's middle (0.6 m of the centre line, 0.9
+  m of the car's middle; roof the top tenth, floor the bottom fifth) the twin's roof drops 33 mm
+  against the floor at the 56 wall's deepest moment (measured car 20) and runs 8 mm ahead of it
+  (26 behind): alike. The roof gauge's 107 mm (1) is local to its two nodes.
