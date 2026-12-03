@@ -1754,3 +1754,11 @@ part, `roofcmp.py` the roof's beams):
   to two lines of nodes goes in just as far, so the low side's give is not in the sill's
   section. Next: what holds the twin's low side across the car between the floor cross
   members, against what holds a converted car's, and why the twin's belt is stiffer.
+- Two more bounds leave the twin's low side as soft (2026-12-03). The door inner at its
+  area-weighted gauge brings the twin's belt line into the references' range, but the sill
+  goes in further. The floor's diagonals in the bay behind the pole, raised to the compact
+  reference's strength, change nothing. The compact reference also carries the cabin's width
+  with compression-only struts across the floor, seat to seat and door to floor. The converted
+  cars have no such struts, and their sills still go in about two thirds as far as the
+  twin's. Next: which beams yield, and where, in the pole crash, twin against a converted car
+  (a per-beam plastic work map), before any further change.
