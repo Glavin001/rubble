@@ -328,6 +328,30 @@ fn side_ring(parts: &[Part]) -> Vec<Part> {
     out
 }
 
+/// The heel kick (lessons §30.10): the cross member the tunnel and the sills end on, under
+/// the rear seat's front edge. A design's tunnel and sills stop at the rear floor's panel
+/// with nothing across their ends, and the reduction had nodes at those ends only where the
+/// rear seat's block was mounted; with the seat written as a seat the ends had no node and
+/// the cabin's rear station carried 0.70 of its steel. From sill to sill at the tunnel's
+/// end, the tunnel's height, a seat cross member's width, gauge and grade. Off unless
+/// `GEN_FE_HEEL=1`.
+fn heel_kick(parts: &[Part]) -> Option<Part> {
+    if !std::env::var("GEN_FE_HEEL").is_ok_and(|v| v == "1") {
+        return None;
+    }
+    let find = |n: &str| parts.iter().find(|p| p.name == n);
+    let (tunnel, l, r, cm) = (find("tunnel")?, find("sill_l")?, find("sill_r")?, parts.iter().find(|p| p.name.starts_with("seat_crossmember"))?);
+    let ext = |p: &Part| p.v.iter().fold((DVec3::splat(f64::MAX), DVec3::splat(f64::MIN)), |(lo, hi), x| (lo.min(*x), hi.max(*x)));
+    let ((tlo, thi), (llo, lhi), (rlo, rhi), (clo, chi)) = (ext(tunnel), ext(l), ext(r), ext(cm));
+    // the sills' inner walls (a sill is on the side its centre is on)
+    let inner = |lo: DVec3, hi: DVec3| if lo.x + hi.x > 0.0 { lo.x } else { hi.x };
+    let (wide, y) = (chi.z - clo.z, 0.5 * (tlo.y + thi.y));
+    let z = tlo.z + 0.5 * wide;
+    let (v, t) = box_tube(DVec3::new(inner(rlo, rhi), y, z), DVec3::new(inner(llo, lhi), y, z), DVec3::Z, wide, thi.y - tlo.y);
+    let gauge = cm.thickness?;
+    Some(Part { name: "heel_kick".into(), kind: "shell", material: cm.material.clone(), thickness: Some(gauge), mass: area(&v, &t) * gauge * RHO_STEEL, added: 0.0, v, t })
+}
+
 /// The front rails' roots (§30.5): where a design's rail ends at the toe board and its floor
 /// longitudinal begins behind it, the rail's load crosses the dash plane through the toe
 /// board's sheet alone (the sedan: 59 kN at that station, the converted cars 1,400 to
@@ -479,6 +503,13 @@ fn mech_part(p: &MechPart, extra: &[&Mesh]) -> Option<Part> {
         let steel_kg = area(&v, &t) * gauge * RHO_STEEL;
         return Some(Part { name: p.name.clone(), kind: "shell", material: steel(Grade::Mild), thickness: Some(gauge), mass: steel_kg, added: (mass - steel_kg).max(0.0), v, t });
     }
+    // A seat is foam on a tube frame under a cover: no part of it is a block. A converted
+    // car's seat is a dozen parts of 2 to 8 kg that ride on the floor as mass; written as one
+    // block the reduction made a rigid box 0.87 m tall on the tunnel's nodes, and a door
+    // pushed in by a pole levered the tunnel down through it (§30.10).
+    if p.name.starts_with("seat") && std::env::var("GEN_FE_SEATS").is_ok_and(|v| v == "1" || p.name.starts_with(v.as_str())) {
+        return Some(Part { name: p.name.clone(), kind: "shell", material: json!({ "model": "FOAM", "density": 60.0, "e_pa": 1.0e5 }), thickness: Some(2.0e-3), mass, added: 0.0, v, t });
+    }
     Some(Part { name: p.name.clone(), kind: "solid", material: json!({ "model": "RIGID", "density": 7000.0, "e_pa": 2.0e11 }), thickness: None, mass, added: 0.0, v, t })
 }
 
@@ -506,6 +537,8 @@ pub fn write(name: &str, params: &str, dir: &std::path::Path) -> Result<Vec<Stri
     rail_root_gauge(&mut parts);
     let ring = side_ring(&parts);
     parts.extend(ring);
+    let heel = heel_kick(&parts);
+    parts.extend(heel);
     if !std::env::var("GEN_FE_PANE_FRAME").is_ok_and(|v| v == "0") {
         parts.extend(["glass_windshield", "glass_rear"].iter().filter_map(|n| pane_frame(n, b.parts.get(n)?)));
     }

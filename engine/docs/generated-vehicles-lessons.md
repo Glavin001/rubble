@@ -1883,7 +1883,7 @@ front of the roof), so it is not the gauge.
   header rises 0.20 to 0.31 m (theirs 0.10 to 0.29). The gauge's excess is the floor.
 - The floor's across-car strength sits below the sills in the sedan (at 0.27 to 0.29 m
   with the sill's nodes at 0.34) and at or above them in every converted car (0.32 to
-  0.45 against 0.30 to 0.43). A pole pushing the sill in bends such a floor downward.
+  0.45 against 0.30 to 0.43). (Not the cause: §30.10.)
 - Whether the posts exist flips with unrelated changes to the export (the same reduction
   switches, a different hood join: 14 ties or 2), so no result near the references' range
   by strength of the posts is a rule: every setting tried lands at about 0 or at 0.4 to 0.6.
@@ -1932,6 +1932,62 @@ sedan's chords have no steel under them against 93 in a converted car), then the
 rule, then the posts' removal as a reduction rule for every car, with the references
 reconverted and rescored. The energy rows are inside over three runs; single runs of the
 trial cars showed 0 to 250 J gained at the offset block, to be watched.
+
+### 30.10 The seats were the posts: a seat as a seat, and the heel kick (2026-12-02)
+
+§30.9's lead (the floor drops) traced to its cause. In the pole strike the tunnel went
+down 16 to 20 cm at one station only, the front seats', and nowhere else. The export wrote
+each seat as one rigid block (a steel-dense solid 0.87 m tall, 19 kg), which the
+reduction made a rigid box with 29 mounts from the tunnel's nodes up to the pillar at
+1.23 m: the door pushed in by the pole turned the box and its inner foot pushed the
+tunnel down. A converted car's seat is a dozen parts of 2 to 8 kg that ride on the floor
+as mass, or a frame 0.15 to 0.4 m tall. §30.9's "a floor below its sills bends downward"
+is withdrawn: the best pole reference has the sedan's floor layout and its tunnel rises.
+
+Also corrected: the converted cars do have ties from the roof down (20 to 42 beams, 80 to
+150 kN in all, the sedan 19 and 82); what they lack is a tie between the two gauge nodes
+of any strength (0 to 5 kN; the sedan 9) and anything rigid between floor and pillar.
+
+**Two rules, in the export only, both off by default** (the default export is byte for
+byte the committed one):
+
+- `GEN_FE_SEATS=1`: a seat is written as foam under a cover, a sheet that is not steel,
+  so it rides on the floor as mass and its 56 kg stay where they were.
+- `GEN_FE_HEEL=1`: the heel kick, the cross member the tunnel and the sills end on, from
+  sill to sill at the tunnel's end, at the tunnel's height and a seat cross member's
+  width, gauge and grade (6.4 kg). Without it the tunnel's and sills' rear ends had a
+  node only where the rear seat's block was mounted, and with the seats as seats the
+  cabin's rear station carried 0.70 of its steel (band 0.75); with it every band passes.
+
+**Measured.** Roof height change (m), single runs, then the score over three runs:
+
+| | pole 20 / 32 / 56 / 80 | offset 64 / 80 | score |
+|---|---|---|---|
+| as committed | 0.001 / 0.004 / 0.002 / 0.014 | 0.003 / 0.007 | 91 of 95 |
+| both rules | 0.003 / 0.007 / 0.009 / 0.085 | 0.021 / 0.031 | 89 of 95 |
+| both rules, no hold through the cabin's air (`FE_HOLD_AIR=1`) | 0.005 / 0.039 / 0.075 / 0.18 | 0.002 / 0.003 | not scored |
+| the converted cars | 0.002-0.12 / 0.01-0.19 / 0.057-0.24 / 0.061-0.27 | 0.014-0.18 / 0.048-0.20 | |
+
+With both rules the roof's misses go from four to two (offset 80: 0.033 against 0.038 at
+least; pole 56: 0.009 against 0.047), but four measures the blocks were holding go out:
+the door opening's peak at pole 32 (0.100 m against 0.080 at most) and its lasting change
+at pole 80, the share of seam pairs open past 30 mm (0.30 against 0.26) and the seam gap's
+90th percentile (106 mm against 95). **Not adopted: 89 is fewer than 91.** The rigid seats
+were bracing the door openings and the seams as well as the roof.
+
+With the air rule as well the roof is inside at all four pole speeds and rises with speed
+as the converted cars' does, but that rule changes every car's reduction (the converted
+cars' too: their coarse models differ with it), so it is judged only with all five cars
+reduced and scored under it. That, and what holds the sedan's door openings and seams
+once the seats no longer do (the B-pillar reinforcement of §30.9 is the candidate), is
+the next piece.
+
+**The drawn mesh by strength** (`node_beam_breakdown.py --mode drawn --glb F --rskin F`):
+each drawn vertex takes the mean strength (kN/m, `surface`'s measure) of the skin nodes
+it rides on, weighted by its own binding's weights; nothing fitted. It prints a check of
+the binding it read (a vertex is 0 to 4 mm, median, from the weighted centre of its
+nodes) and a table per drawn part. The sedan's drawn mesh: median 72 kN/m; a converted
+car's 337.
 
 Not done in §30.1 to §30.3: no generator change (30.4 is the first). Open before one: the acceptance cars' runs above are
 one run each with the default contact (the wall-contact switches are off by default); the

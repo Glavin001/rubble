@@ -18,6 +18,14 @@ BeamNG car's), so every car is drawn from what the loader made of it, on one sca
             beams of the body, its panels and its bumper beams that cross that plane (kN; no
             drivetrain, wheels, trim or cabin lumps). A crush zone reads weak, a cabin strong.
             The profile is printed
+  drawn     the drawn mesh (the car's .glb, `--glb FILE --rskin FILE`: its own skin binding)
+            painted by `surface`'s strength: each drawn vertex takes the mean of the skin
+            nodes it rides on, weighted by its binding's own weights (negative weights and
+            nodes with no collision skin left out; a vertex on no skin node is grey). Nothing
+            is fitted or smoothed: the mesh, the binding and the beams are the car's files.
+            Printed: per drawn part its mean (by drawn area), its area and the share of it
+            that has a value; and how far each vertex is from the weighted centre of its
+            nodes (a check that the binding read is the mesh's)
   strength  the car together, each beam in the colour of the force it yields at (its deform
             threshold; one log scale for every car), no triangles
 
@@ -25,7 +33,7 @@ Beams that only stop (support) or bound (suspension) are drawn thin and grey. A 
 shown and a legend are drawn into the picture (ffmpeg's drawtext); the counts are printed.
 A BeamNG car's or a converted model's pictures are local data: keep them under out/.
 """
-import json, os, subprocess, sys
+import json, os, struct, subprocess, sys
 import bpy, numpy as np
 from mathutils import Vector
 
@@ -79,6 +87,99 @@ def skin_strength(car, P, gname):
             continue
         W[[b["a"], b["b"]]] += float(d) * np.linalg.norm(P[b["a"]] - P[b["b"]]) / 2.0
     return np.where(A > 1e-4, W / np.maximum(2.0 * A, 1e-9) / 1e3, 0.0), A
+
+def read_glb(path):
+    """A .glb's meshes in order: (name, world positions, triangles), a mesh's primitives joined in order."""
+    b = open(path, "rb").read()
+    n = struct.unpack("<I", b[12:16])[0]
+    j, blob = json.loads(b[20:20 + n]), b[20 + n + 8:]
+    def acc(i):
+        a = j["accessors"][i]
+        bv = j["bufferViews"][a["bufferView"]]
+        dt = np.dtype({5126: "<f4", 5123: "<u2", 5125: "<u4", 5121: "u1"}[a["componentType"]])
+        k = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}[a["type"]]
+        off, step = bv.get("byteOffset", 0) + a.get("byteOffset", 0), bv.get("byteStride") or dt.itemsize * k
+        return np.ndarray((a["count"], k), dt, blob, off, (step, dt.itemsize)).astype(np.float64 if dt.kind == "f" else np.int64)
+    def local(nd):
+        if "matrix" in nd:
+            return np.array(nd["matrix"], dtype=np.float64).reshape(4, 4).T
+        m = np.eye(4)
+        x, y, z, w = nd.get("rotation", [0, 0, 0, 1])
+        m[:3, :3] = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)], [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)], [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]]) * np.array(nd.get("scale", [1, 1, 1]))
+        m[:3, 3] = nd.get("translation", [0, 0, 0])
+        return m
+    at = {}
+    def walk(i, m):
+        m = m @ local(j["nodes"][i])
+        if "mesh" in j["nodes"][i]:
+            at[j["nodes"][i]["mesh"]] = m
+        for c in j["nodes"][i].get("children", []):
+            walk(c, m)
+    for r in j["scenes"][j.get("scene", 0)]["nodes"]:
+        walk(r, np.eye(4))
+    out = []
+    for mi, me in enumerate(j["meshes"]):
+        vs, fs, base = [], [], 0
+        for pr in me["primitives"]:
+            v = acc(pr["attributes"]["POSITION"])
+            f = acc(pr["indices"]).reshape(-1, 3) if "indices" in pr else np.arange(len(v)).reshape(-1, 3)
+            vs.append(v); fs.append(f + base); base += len(v)
+        m = at.get(mi, np.eye(4))
+        out.append((me.get("name", f"mesh{mi}"), np.concatenate(vs) @ m[:3, :3].T + m[:3, 3], np.concatenate(fs)))
+    return out
+
+def read_rskin(path):
+    """A .rskin (version 2): node names, and per mesh name its vertices' (node ids, weights)."""
+    b = open(path, "rb").read()
+    assert b[:4] == b"RSKN" and struct.unpack_from("<I", b, 4)[0] == 2, "not a version 2 .rskin"
+    at = [8]
+    def u(fmt):
+        v = struct.unpack_from("<" + fmt, b, at[0]); at[0] += struct.calcsize("<" + fmt); return v[0]
+    def text():
+        n = u("H"); t = b[at[0]:at[0] + n].decode(); at[0] += n; return t
+    nodes = [text() for _ in range(u("I"))]
+    meshes = {}
+    for _ in range(u("I")):
+        name, nv, ne = text(), u("I"), u("I")
+        head = np.frombuffer(b, np.dtype([("n", "u1"), ("f", "<f4", 6)]), nv, at[0]); at[0] += nv * 25
+        ent = np.frombuffer(b, np.dtype([("node", "<u2"), ("a", "<i2"), ("d", "<i2", 2)]), ne, at[0]); at[0] += ne * 8
+        assert int(head["n"].sum()) == ne, name
+        meshes[name] = (head["n"].astype(np.int64), ent["node"].astype(np.int64), ent["a"] / 8192.0)
+    return nodes, meshes
+
+def drawn_strength(car, P, S, A, gname, glb, rskin):
+    """The drawn mesh's vertices, triangles, strength per vertex (kN/m; 0: none), per-vertex group, and rows per drawn part."""
+    names, skins = read_rskin(rskin)
+    idx = {n["name"]: i for i, n in enumerate(car["nodes"])}
+    nid = np.array([idx.get(n, -1) for n in names])
+    V, F, C, G, rows, far, base = [], [], [], [], [], [], 0
+    for name, v, f in read_glb(glb):
+        if name not in skins or len(skins[name][0]) != len(v):
+            print(f"  (drawn part {name}: no binding of its {len(v)} vertices; left out)")
+            continue
+        cnt, node, w = skins[name]
+        node, vert = nid[node], np.repeat(np.arange(len(v)), cnt)
+        ok = node >= 0
+        # the weighted centre of each vertex's nodes (all its weights: they sum to 1), against the vertex
+        cen = np.zeros((len(v), 3)); np.add.at(cen, vert[ok], P[node[ok]] * w[ok, None])
+        far.append(np.linalg.norm(cen - v, axis=1))
+        use = ok & (w > 0) & (S[np.maximum(node, 0)] > 0) & (A[np.maximum(node, 0)] > 1e-4)
+        num, den = np.zeros(len(v)), np.zeros(len(v))
+        np.add.at(num, vert[use], w[use] * S[node[use]]); np.add.at(den, vert[use], w[use])
+        c = np.where(den > 1e-6, num / np.maximum(den, 1e-9), 0.0)
+        # the part's group: the one most of its binding's weight is on
+        tot = {}
+        for g, x in zip([gname[i] for i in node[ok]], np.abs(w[ok])):
+            tot[g] = tot.get(g, 0.0) + x
+        g = max(tot, key=tot.get) if tot else ""
+        ar = 0.5 * np.linalg.norm(np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]]), axis=1)
+        has = (c[f] > 0).all(1)
+        if ar.sum() > 0:
+            rows.append((name, g, float((ar[has] * c[f][has].mean(1)).sum() / max(ar[has].sum(), 1e-9)), float(ar.sum()), float(ar[has].sum() / ar.sum())))
+        V.append(v); F.append(f + base); C.append(c); G += [g] * len(v); base += len(v)
+    far = np.sort(np.concatenate(far))
+    print(f"binding check: a drawn vertex is {far[len(far) // 2] * 1e3:.0f} mm (median; p90 {far[9 * len(far) // 10] * 1e3:.0f} mm) from the weighted centre of its nodes; {len(far)} vertices")
+    return np.concatenate(V), np.concatenate(F), np.concatenate(C), G, rows
 
 def opt(k, d):
     a = sys.argv[sys.argv.index("--") + 1:]
@@ -232,6 +333,24 @@ def main():
             prof[cross] += float(dfm) * abs(p[2] - q[2]) / max(np.linalg.norm(p - q), 1e-9) / 1e3
         S = np.interp(-P[:, 2], -zs, prof)
         A = np.ones(len(P))
+    if mode == "drawn":
+        S, A = skin_strength(car, P, gname)
+        dv, df, dc, dg, drows = drawn_strength(car, P, S, A, gname, opt("--glb", ""), opt("--rskin", ""))
+        m = bpy.data.materials.new("strength")
+        m.use_nodes = True
+        at = m.node_tree.nodes.new("ShaderNodeVertexColor")
+        at.layer_name = "strength"
+        bs = m.node_tree.nodes["Principled BSDF"]
+        m.node_tree.links.new(at.outputs["Color"], bs.inputs["Base Color"])
+        bs.inputs["Roughness"].default_value = 0.6
+        sheet("drawn", to_bl(dv + np.array([off.get(g, np.zeros(3)) for g in dg])), df, m, sc)
+        me = bpy.data.meshes["drawn"]
+        ca = me.color_attributes.new("strength", "FLOAT_COLOR", "POINT")
+        ca.data.foreach_set("color", np.array([(*ramp(v), 1.0) if v > 0 else (0.4, 0.4, 0.42, 1.0) for v in dc], dtype=np.float32).ravel())
+        for pl in me.polygons:
+            pl.use_smooth = True
+        srt = np.sort(dc[dc > 0])
+        surf_note = f"drawn mesh, kN/m: median {srt[len(srt) // 2]:.0f}, weakest tenth {srt[len(srt) // 10]:.0f}, strongest tenth {srt[9 * len(srt) // 10]:.0f}; {100.0 * len(srt) / len(dc):.0f} percent of its vertices ride on skin nodes"
     if mode in ("surface", "section"):
         if mode == "surface":
             S, A = skin_strength(car, P, gname)
@@ -308,17 +427,17 @@ def main():
     if mode == "section":
         keys = [f"{int(round(150.0 * (v / 3.0) ** 0.5, -1))} kN" for v, _ in RAMP]
         cols.update({k: RAMP[i][1] for i, k in enumerate(keys)})
-    if mode == "surface":
+    if mode in ("surface", "drawn"):
         keys = [f"{int(v)} kN/m" + (f" (as {int(v)} MPa sheet at 1 mm)" if i == 4 else "") for i, (v, _) in enumerate(RAMP)]
         cols.update({k: RAMP[i][1] for i, k in enumerate(keys)})
     esc = lambda t: t.replace(chr(92), "").replace("'", "").replace(":", chr(92) + ":").replace(",", chr(92) + ",").replace("%", " percent")
     mass = sum(n["mass"] for n in car["nodes"])
-    what = {"parts": "the node-beam model, parts pulled apart, by kind", "surface": "the collision skin by its strength (beam yield force per metre of width)" + (", parts pulled apart" if apart else ""), "section": "the skin by the force its cross-section yields at, pushed along the car"}.get(mode, "the node-beam model, each beam by the force it yields at")
+    what = {"drawn": "the drawn mesh by the strength of the skin nodes it rides on (beam yield force per metre of width)" + (", parts pulled apart" if apart else ""), "parts": "the node-beam model, parts pulled apart, by kind", "surface": "the collision skin by its strength (beam yield force per metre of width)" + (", parts pulled apart" if apart else ""), "section": "the skin by the force its cross-section yields at, pushed along the car"}.get(mode, "the node-beam model, each beam by the force it yields at")
     counts = f"{len(car['nodes'])} nodes, {len(pulls)} beams and {len(stops)} stops, {len(car['triangles'])} collision triangles, {len(names)} node groups, {mass:.0f} kg"
     views, made = opt("--views", "front,rear,side,top").split(","), []
     for vw in views:
         d, far, name = VIEWS[vw]
-        cam.location = target + Vector(d).normalized() * span * far * 0.92
+        cam.location = target + Vector(d).normalized() * span * far * (1.2 if mode == "drawn" else 0.92)  # (the drawn mesh fills the frame: further back)
         cam.rotation_euler = (target - cam.location).to_track_quat("-Z", "Y").to_euler()
         floor.hide_render = vw == "under"
         one = out if len(views) == 1 else out[:-4] + f"_{vw}.png"
@@ -334,7 +453,7 @@ def main():
             if font:
                 f.append(f"drawtext=fontfile={font}:text='{esc(k)}':x={x0 + int(fs * 3.2)}:y={y}:fontsize={fs}:fontcolor=0x222222")
         y = int(fs * 1.4)
-        for text, size in [(opt("--title", car.get("name", "car")), int(fs * 1.7)), (f"{what}; {name}", int(fs * 1.15)), (surf_note if mode in ("surface", "section") else counts, fs)]:
+        for text, size in [(opt("--title", car.get("name", "car")), int(fs * 1.7)), (f"{what}; {name}", int(fs * 1.15)), (surf_note if mode in ("surface", "section", "drawn") else counts, fs)]:
             if font:
                 f.append(f"drawtext=fontfile={font}:text='{esc(text)}':x={int(fs * 1.6)}:y={y}:fontsize={size}:fontcolor=0x222222")
             y += int(size * 1.5)
@@ -350,6 +469,10 @@ def main():
     if mode == "section":
         print(surf_note)
         print("stations nose to tail (kN): " + " ".join(f"{v:.0f}" for v in prof))
+    if mode == "drawn":
+        print(surf_note + "\n\n| drawn part | rides on | strength (kN/m, mean by drawn area) | drawn (m2) | share with a value |\n|---|---|---|---|---|")
+        for n, g, v, a, sh in sorted(drows, key=lambda r: -r[3]):
+            print(f"| {n} | {g} | {v:.0f} | {a:.2f} | {100 * sh:.0f} % |")
     if mode == "surface":
         print(surf_note + "\n\n| node group | skin strength (kN/m, mean by area) | skin (m2) |\n|---|---|---|")
         for g, v, a in sorted(surf_rows, key=lambda r: -r[2]):
