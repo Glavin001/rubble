@@ -2543,6 +2543,30 @@ bumper cover's struck end tears off; in the side pole the door frames open at th
 The rule from the owner the same day: a panel rule is never adopted from numbers; the
 frames of the old and new car are looked at side by side first.
 
+**The construction check (`tools/fe-import/construction_check.py`; the default back-end
+sedan against the four converted cars, 2026-12-03).** What the reduced body can carry, cut
+by cut (each body beam crossing a plane adds its yield times its direction's share along
+the load), before any crash: 23 of 39 cuts inside 0.8 of the references' least to 1.25 of
+their most. Outside:
+
+| cut | sedan (kN) | references (kN) | |
+|---|---|---|---|
+| level, 0.2 / 0.3 / 0.4 of the height, along the car | 505 / 450 / 377 | 1,180-2,136 / 617-1,319 / 503-1,101 | under |
+| cross, 0.2 of the length (ahead of the firewall) | 250 | 489-726 | under |
+| cross, 0.7 / 0.8 / 0.9 of the length (the rear) | 219 / 186 / 91 | 566-1,241 / 242-335 / 225-397 | under |
+| side below the belt, rear third of the cabin | 4 | 101-256 | under |
+| level, 0.5 of the height, across / upward | 825 / 1,780 | 346-529 / 861-1,176 | over |
+| level, 0.6 / 0.7 of the height, along the car | 714 / 799 | 362-505 / 314-633 | over |
+| level, 0.7 of the height, across / upward | 651 / 1,170 | 192-402 / 340-923 | over |
+| side, middle of the cabin, below / above the belt | 200 / 124 | 40-130 / 29-80 | over |
+
+Read together: the sedan is a strong ring at its B-pillar and belt (the pillar rules of
+§30.9 to §30.12 overshoot the references there) on a lower body and a rear end that carry
+a quarter to a half of what the references' do along the car. The card did not show this:
+its rows are crash outcomes of the front and the cabin's middle. This table is what the
+body is rebuilt against (a part per missing load path, from the references' own part
+lists), before the card and before any film.
+
 Still outside or open: the hood's surface (-17 %, 2 points past), its middle's rise (15 mm
 past, inside as a share of its length), its dome across the car (79 mm against 124 to 146);
 the roof gauge at offset 80, which says the cabin floor between the seats gives less than
