@@ -202,6 +202,7 @@
     applySched();
     // The coupling list's skin levels (lossless; the checkbox starts at the engine's default).
     const levelsEl = document.getElementById('listLevels');
+    if (qs.get('listLevels') === '0') levelsEl.checked = false;
     levelsEl.onchange = () => world.setExplicitKnob('couplingListLevels', levelsEl.checked);
     levelsEl.onchange();
     // The profiler panel (a toggle beside the controls): frame breakdown, GPU per step, kernel replay.
