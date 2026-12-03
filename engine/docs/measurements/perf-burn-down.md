@@ -357,6 +357,114 @@ Notes per item:
   candidates and shapes counted.
 - **E1.** Design for the stable store goes to the owner first (`docs/large-maps.md` §1c).
 
+### The grouped car's substep after the beams
+
+The split members' kernel (`explicit_beams_selfsplit_member_vv`, one 512-lane workgroup a
+car, 34 dispatches a frame) was put at ≈154 µs a substep on lab8_t2, of which ≈44 µs
+"unexplained, after the beams" and ≈25 µs for the beams (against ≈4 µs for the same beams
+in the solo frame kernel). Measured again on Metal (M3 Max, fast profile, lab8_t2 at
+9.7 ms a frame; 2 % of the frame is 0.19 ms, ≈5.5 µs a substep), each line a same-build
+`run.sh` A/B with a temporary probe selector, 3–5 interleaved rounds, every state word
+compared at the end.
+
+**Bounds by doubling or skipping (the valid ones).** "Double": the piece run twice, its
+second run idempotent (the end state bit for bit). "Skip": left out, bit for bit unless
+marked time only.
+
+| Piece | Lanes | Longest dependent chain | Barrier intervals | Bound | ms/frame | µs/substep |
+|---|---|---|---|---|---|---|
+| beams, file order (4343 beams) | all 512 | ≈8.5 beam updates a lane in series | 1 (shared) | double, same interval | +0.85 | ≈25 |
+| the same, in an interval of their own | 512 | ≈8.5 updates | +1 | double, own interval | +0.88 | ≈26 |
+| the same beams on 256 lanes | 256 | ≈17 updates | +1 | double, own interval | +1.33 | ≈39 |
+| half the beams in an interval of their own | 512 | ≈4.3 updates | +1 | double, own interval | +0.54 | ≈16 |
+| coupling step (`splitCoupleStep`) | 64 (P = vvPartLanes(8)) | its four phases; no shape inside any node | 4 | skip, bit for bit | −0.09 | ≈2.6 |
+| the coupling on all 512 lanes instead of 64 | 512 | | 4 | replace, bit for bit | −0.02 | ≈0.6 |
+| coupling phases (react + integrate; count) | 64 | | 4 | skip each, bit for bit | ±0.03 | ≈0 |
+| grab, brake (lane 0, before the beams) | 1 | grabApply, brakeApply | 0 | skip, bit for bit (none on the sedan) | −0.01 | ≈0 |
+| triangle finish (a peek of the throttles' count) | 512 | 1 triangle a lane | 0 | double | +0.08 | ≈2.4 |
+| grid counts | 512 | 1 candidate a lane | 0 | double | +0.01 | ≈0.3 |
+| triGeoFill | 512 (reversed) | 1–2 triangles a lane | 0 | double | +0.08 | ≈2.4 |
+| grid scan | 512 | GRID_BUCKETS / 512 | 4 | double | +0.01 | ≈0.3 |
+| list build (`selfSplitBuild`) | 512 | | | double | 0.00 | 0 |
+| `selfSplitTestsHow` | 512 | | 1 | double | +0.03 | ≈0.9 |
+| pieces | | | | skip, bit for bit | 0.00 | 0 |
+| list keep | 512 | | 1 | double | +0.05 | ≈1.5 |
+| list load | 512 | | 1 | double | +0.07 | ≈2 |
+| coupling table (lane 0) | 1 | k members' bases | 0 | double | +0.03 | ≈0.9 |
+| contact offsets (by triangle) | 512 | a triangle, then a node's list | 2 | double | +0.29 | ≈8.4 |
+| 16 more empty barriers | | | +16 | add | +0.05 | ≈0.09 a barrier |
+| everything idempotent after the beams together | | | | double | +0.08 | ≈2.4 |
+
+**The ≈44 µs is not after the beams.** Every idempotent piece between the beams and the
+step's end is under 3 µs a substep (all of them doubled together, +2.4 µs), the barriers
+cost ≈0.09 µs each, and the pieces skipped bit for bit cost nothing. The remainder sits
+where the earlier ledger had no bound: the drive's chain (≈23 µs, lanes 0..15; not this
+work's to edit), the node phase's second node on lanes 0..35 (≈28 µs), centred velocities
+(≈11 µs, not idempotent, so neither doubled nor skipped), the beams' throughput (below)
+and the offsets.
+
+**Cuts do not bound.** Returning from the member at each phase boundary (a cumulative
+time-only cut, same binary) put 25.7 µs on the coupling step, which skipping outright, bit
+for bit, shows costs ≈2.6 µs; the beam interval at 45 µs against the 25 µs its doubling
+gives. A frame of 3.5 ms (cut early) and one of 9.7 ms do not run the other classes and the
+GPU alike; cut differences are not used above.
+
+**The beams' 25 µs against 4 µs.** Two different quantities. In the member one car's 4343
+beams run on one workgroup on one core, ≈8.5 a lane, and the phase is throughput-bound
+there: the same beams on half the lanes cost 1.5×, half the beams 0.6×, a second pass in
+its own interval +26 µs. The ≈4 µs came from the solo frame kernel, whose beam phase is
+the sorted walk (`beamPhaseSorted`) sharing its barrier interval with the other chains
+that bound it; there the beams' own cost hides behind those chains. On the member the
+sorted walk itself is worth ≈4 µs (below). Not checked here: the frame kernel's beams
+doubled on the same car (`vehicle_lab --wide 0 --ab-ablate`), which would show the
+throughput cost there directly.
+
+**Built: the grouped car's beams on the sorted records** (`memberBeamPhase`,
+`explicit_beams_groups.slang`, the split members' modules alone, behind
+`EB_SOLO_STEP && EB_VV_SPLIT`; on by default). The walk the frame kernel's
+`beamPhaseSorted` makes over the car's sorted records, the hot entries' loads issued
+together (`jbeamHot`), with one call site of `beamUpdate`; bit 14 of the word after the
+beam order (`MEMBER_BEAMS_FILE_PAD`, `carried.rs`) keeps file order, a beam a lane, as
+before: `--ab-switch memberbeams` (on: sorted) or `memberbeamsfile`. Each beam's update
+reads the step's nodes and writes only its own records, incidence entries and
+contact-force group, so the order the lanes take them in changes no bit.
+- Metal same build (`run.sh memberbeams`, saved states, every state word compared), on /
+  off ms: lab8_t2 9.793 / 9.986 (−1.9 %), lab8_t16 16.286 / 16.604 (−1.9 %), pile8
+  13.314 / 13.546 (−1.7 %), headon 9.004 / 9.286 (−3.0 %), pile2 −4.7 %, clash2 −2.6 %,
+  clash32 −2.2 %, clash8 −1.6 %, mountain20_t2 −1.6 %, derby20_t5 −1.3 %, derby20_t2
+  −1.2 %, pile8_s −1.2 %, the rest −0.7 to +0.7 % (no groups: drive, apart*, wall, tumble,
+  truss). 29 rows bit for bit; barrier and side did not run (their saved states hold one
+  car against the current two, the known `--make` problem).
+- Metal two builds (the kernels compile from the sources at run time: the unchanged
+  `explicit_beams_groups.slang` against the new one, each `run.sh --baseline` in its own
+  process, 3 alternations, median): lab8_t2 9.475 → 9.279 (−2.1 %), lab8_t16 15.991 →
+  15.823 (−1.1 %), pile8 12.956 → 12.759 (−1.5 %), headon 8.856 → 8.612 (−2.8 %), clash8
+  18.796 → 18.521 (−1.5 %).
+- CUDA two builds (T4, `ENGINE_CUDA_FMAD=0`, base origin/main, 29 rows in two runs):
+  29/29 bit for bit, PASS. barrier −2.0 %, pile8 −1.7 %, clash8 −1.4 %, clash32 −1.3 %,
+  mountain20_t2 −1.3 %, derby20_t2 −1.0 %, pile32 −1.0 %, headon −0.8 %, pile8_s −0.8 %,
+  the rest −0.7 to +0.3 % (apart32 +0.3 %, within its noise).
+- Build ratchets on fresh WGSL (`check.py`, `compile_cost.py --check` and `--dup-check`,
+  `inline_budget.py`, `fanout.py --check`): pass, no line raised. Two call sites of
+  `beamUpdate` (the sorted walk beside the old loop) fail compile cost and duplication on
+  the member modules, so the opt-out runs through the same walk. Chrome
+  (`explicit-wgsl-check.mjs`, modules only): 598 modules compile.
+- engine-metal `explicit_parity` and `vehicle_parity` pass; on Modal, engine-cuda
+  `explicit_parity`, `world` and `self_collision_paths` pass.
+
+**Leads left, by bound.**
+1. The beams' throughput (≈25 µs, ≈21 after sorting): they wait on the node phase's last
+   node and the drive. More lanes than 512 is not available to one workgroup; fewer loads a
+   beam (the hot records) is what sorting already took.
+2. The node phase's second node on 36 lanes (≈28 µs a substep for both nodes; the second
+   update's share is its latency, ≈10–14 µs): lossless only by overlap with work that does
+   not read those nodes (the drive, member-step-floor's tyres-beside design; drive code is
+   out of this work's scope).
+3. The drive's chain (≈23 µs, lanes 0..15): the wide path's code.
+4. Centred velocities (≈11 µs): not boundable by doubling; next, a time-only skip on a row
+   without centred objectives.
+5. Contact offsets (≈8.4 µs): two barrier intervals, a triangle a lane then a node's list.
+
 ## 4. How to work an item
 
 Rules that bind every item: lossless only (same results, bit for bit); on by default once
