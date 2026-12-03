@@ -986,3 +986,24 @@ part, `roofcmp.py` the roof's beams):
   the pole. With the hood hinges apart as well, 55 rows, the same. Not adopted; two tries
   on this cause. Next, measured first: what in the split door gives way in the pole (its
   pieces' welds against the measured door's own, the beam's ends at the hinge and latch).
+- The pole's "roof" row is the floor folding, again (`roof_height` grows: `shrink_frac`
+  -0.30 against -0.02). Width lost along the car at the pole's deepest moment (z -1.4):
+  measured car 404 mm, working twin 335, with the front door inner apart 460. The floor's
+  bending across the car between sill and tunnel (`out/kit/fit/foldx.py`, beams crossing
+  planes x = const, Σ k c² (z - z̄)²) is the twin's 126-152 kN m against 0-24: not weaker.
+- Node paths at the pole's deepest moment (`out/kit/fit/outl/xsec.py`, relative to the car's
+  median motion): the measured car's floor rolls whole (struck side down 80-100 mm, far side
+  up about 50, the tunnel's nodes up 67-107); the twin's folds in a V (the tunnel's nodes down
+  127-176, the floor beside them 53-74). The measured car's tunnel nodes stand 0.13-0.17 m
+  above every floor node they are tied to, so squeezed across they rise like an arch; the
+  twin's node at z -1.55 (b39, a hard point of the front floor cross member's joint with the
+  tunnel, at the middle of its weld run on the tunnel's low side wall) stands 0.04-0.05 m
+  above its neighbours: a flat chain across the car that snaps down.
+- Measured, not a change: that joint's hard points removed from a copy of the summary
+  (six, both sides). The pole is worse (roof 307 mm, cabin width 504, wheelbase 153 against
+  168, 363, 90; measured 29, 262, 49); the 64 offset's pitch 3.1° (5.7; measured 3.1) and no
+  energy created. The reduction re-places the floor's nodes and the fold moves: the flat node
+  is one instance, not the cause. Two tries on the pole this round (the split door, this).
+  Next, measured first: the floor's nodes and beams across the car at the pole in both cars
+  as a truss (each node's height above the line through its neighbours across), so the rule
+  that makes the measured car's floor an arch can be stated and checked in the reduction.
