@@ -89,6 +89,19 @@ pub fn add_lumps(a: &mut Assembly, lumps: &Value, reach: f64) -> Result<(), Stri
         }
         a.add(piece);
     }
+    // what rides on a plastic skin part in the measured object (`carried`, `fit_lumps.py`
+    // CARRIED: a front cover's foam and lamps) rides on its pieces, by their own mass
+    for (name, kg) in lumps["carried"].as_object().into_iter().flatten() {
+        let ids: Vec<usize> = (0..a.pieces.len()).filter(|i| a.pieces[*i].name == *name || a.pieces[*i].name.starts_with(&format!("{name}_s"))).collect();
+        let own: f64 = ids.iter().map(|i| a.pieces[*i].own_mass()).sum();
+        if ids.is_empty() || own <= 0.0 {
+            return Err(format!("carried mass on {name}: no such piece"));
+        }
+        for i in ids {
+            let share = a.pieces[i].own_mass() / own;
+            a.pieces[i].mass += kg.as_f64().unwrap_or(0.0) * share;
+        }
+    }
     let mut axles = a.axles.clone();
     axles.sort_by(|p, q| q.z.total_cmp(&p.z));
     for (ax, l) in axles.iter_mut().zip(lumps["axles"].as_array().map_or(&[][..], Vec::as_slice)) {

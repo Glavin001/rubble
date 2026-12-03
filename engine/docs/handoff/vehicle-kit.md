@@ -815,3 +815,25 @@ part, `roofcmp.py` the roof's beams):
   rail alike), and in the 56 wall the ring's lengths change alike (`outl/ring.py`: sill -9/-7
   mm against -11/-16, belt -11/-10 against -7/-12). What differs is the racking already
   found (above): every pillar of the twin leans forward 40-60 mm over its foot.
+
+### The pillar roots again, and what rides on the front cover (2026-12-03, night)
+
+- `joint_ends` (a member joint whose welds run past 0.12 m held at both ends; above) measured
+  again on the current twin (`twin_pt` + `joint_ends`), four meshes and six crashes: 32-35 of
+  51 rows against the measured car (31-35 without), 44 of 54 inside the four cars' range (43).
+  The pole no longer breaks as it did on the older twin. Closer: the pole's driver's door
+  42-50 mm (26-39; measured 56-69), the wall's right door 26-30 (18-22; 48-56), the 80 km/h
+  wall roof 96 mm (216; range 3-149), the 80 km/h offset's left door 134 (79; measured 126)
+  and the wall's right 81 (39; 77). Worse: the 56 wall roof 90-117 (42-93; measured 1-3) and
+  the 80 km/h pole's pitch 16.5° (13.8; range 2.3-6.9). Pictures alike apart from the front
+  cover. Adopted (`out/kit/fit/twin_je_params.json`).
+- The front cover's flaps: the measured car's reduction carries on the cover's 20 nodes 14.1
+  kg (the cover 5.2, its foam absorber 3.75, both headlamps 4.1, brackets and a null 0.9);
+  the twin's 17 nodes carried 5.2, the rest riding on the body's metal. The spring a beam may
+  have at 2 kHz is set by its lighter node: the twin's cover beams were softer (median 170
+  kN/m against 246) and the cover came apart in two or three flaps. `fit_lumps.py`
+  `CARRIED=1` (off by default) writes each plastic skin part's riding parts as its `carried`
+  mass; the kit (`kit/lumps.rs`) adds it to that part's pieces (lump files without the key
+  build as before). The cover then carries 14.1 kg on 20 nodes (median 278 kN/m), and stays
+  one piece in the pole at 32 and 80 km/h (it was two and three flaps); in the offset its
+  struck corner still hangs down as a hook, now joined.

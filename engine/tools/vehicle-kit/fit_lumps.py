@@ -61,6 +61,12 @@ LUMP_FRAME = os.environ.get("LUMP_FRAME") == "1"
 # powertrain carried the battery and was bolted at the battery tray's welds, 14 beams to the
 # body on one side where the measured car's engine has 2, and none on the subframe's places
 LUMP_SPLIT = os.environ.get("LUMP_SPLIT") == "1"
+# CARRIED=1 (off by default; needs GROUPS.json): the riding parts the reduction holds in a
+# plastic skin part's group (a front cover's foam absorber, headlights, brackets: 8.9 kg on
+# a 5.2 kg cover) are written as that part's `carried` mass, not as rides on the nearest
+# metal. On the body they left the twin's cover nodes light, and the spring each beam may
+# have at 2 kHz is set by its lighter node: the cover was softer and came apart in flaps
+CARRIED = os.environ.get("CARRIED") == "1"
 EXTENT_Q = (0.02, 0.98)  # the reduction's (`fe_import::mass::EXTENT_Q`)
 LUMP_HALF = 0.07  # m: the reduction's least lump half size (`fe_import::nodes::LUMP_HALF`)
 
@@ -328,7 +334,24 @@ def main():
         mounts = [[round(sum(q[k] for q in c) / len(c), 4) for k in range(3)] for c in cl]
         snap = [i for i, c in enumerate(cl) if not any(built[tuple(q)] for q in c)]
         res["blocks"].append(dict(name=name, group=g, mounts=mounts, snap=snap, **shape))
-    res["rides"] = rides(ref, [p for g in sorted((RIDES & set(by)) | set(rides_too)) for p in by[g]])
+    # CARRIED=1: what rides on a plastic skin part in the measured car rides on it here too
+    carried_by = {}
+    if CARRIED and len(sys.argv) > 3:
+        for gname, names in json.load(open(sys.argv[3])).items():
+            ps = [p for p in m["parts"] if p["name"] in set(names)]
+            keys = {G.skin_class(p, L) for p in ps} - {None}
+            covers = [k for k in keys if k.startswith("bumper_cover")]
+            if len(covers) == 1:
+                for p in ps:
+                    if gid.get(p["id"]) in RIDES:
+                        carried_by[p["name"]] = covers[0] + "_c"
+        if carried_by:
+            res["carried"] = {}
+            for p in m["parts"]:
+                if p["name"] in carried_by:
+                    k = carried_by[p["name"]]
+                    res["carried"][k] = round(res["carried"].get(k, 0.0) + whole(p), 4)
+    res["rides"] = rides(ref, [p for g in sorted((RIDES & set(by)) | set(rides_too)) for p in by[g] if p["name"] not in carried_by])
     # wheels: each axle's corners, tyre and rim against the rest of the corner
     gear = [p for g in GEAR & set(by) for p in by[g]]
     for ax in sorted(m["axles"], key=lambda a: -a["z_m"]):
