@@ -22,7 +22,12 @@ library only.
 TWIN_GAUGE_SET=K (off): each body end becomes the centroid of the twin's K nodes nearest the
 reference's point (written `n1+n2+...`), so a gauge does not depend on which one node a mesh
 puts nearest; the printed distance is the centroid's.
+
+TWIN_GAUGE_FIT=K (off): each body end becomes the subset of at most K of the twin's 8 nodes
+nearest the reference's point whose centroid lies nearest that point, so both cars measure the
+same place where the twin has no node on it.
 """
+import itertools
 import json
 import math
 import os
@@ -56,6 +61,11 @@ def main():
                 continue
             cand = [n for n in tw["nodes"] if n["part"] == r["part"] or r["part"] == "hub" and n["part"].startswith("hub")] or tw["nodes"]
             near = sorted(cand, key=lambda n: (math.dist(n["pos"], r["pos"]), n["name"]))[:1 if r["part"].startswith("hub") else max(1, int(os.environ.get("TWIN_GAUGE_SET", "1")))]
+            fit = int(os.environ.get("TWIN_GAUGE_FIT", "0"))
+            if fit and not r["part"].startswith("hub"):  # the subset of the 8 nearest whose centroid lies nearest the point
+                pool = sorted(cand, key=lambda n: (math.dist(n["pos"], r["pos"]), n["name"]))[:8]
+                cen = lambda s: [sum(n["pos"][i] for n in s) / len(s) for i in range(3)]
+                near = min((list(s) for k in range(1, fit + 1) for s in itertools.combinations(pool, k)), key=lambda s: math.dist(cen(s), r["pos"]))
             c = [sum(n["pos"][i] for n in near) / len(near) for i in range(3)]
             ends.append(("+".join(n["name"] for n in near), math.dist(c, r["pos"])))
         out.append({"name": g["name"], "a": ends[0][0], "b": ends[1][0]})

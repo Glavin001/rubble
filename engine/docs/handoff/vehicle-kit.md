@@ -1650,3 +1650,13 @@ part, `roofcmp.py` the roof's beams):
   nodes; before trusting a row that moved, check its ends with `CRASH_GAUGE_TRACE` and re-score
   with centroid ends. The spread across the roof is not what holds the pole door open; the
   floor's strength between the members is left to test.
+- Gauge ends on the reference's own points (2026-12-03): `twin_gauges.py` takes
+  `TWIN_GAUGE_FIT=K` (off). Each end becomes the subset of at most K of the twin's eight nearest
+  nodes whose centroid lies nearest the reference's point. With K = 4 the ends land within
+  25 mm of the reference's points; the nearest single node was up to 160 mm away on the door
+  gauge, which then measured another chord. Measured this way, the best twin, the twin with two
+  roof bows, and the twin with its floor cross members split into three at the same mass all
+  score alike (within noise). The rows say the same of all three: in the frontals the door
+  opening changes less than the references' least (the door ring is too stiff along the car), in
+  the pole about twice their most (too weak across). Spreading the strength across, in the roof
+  or the floor, does not change that.
