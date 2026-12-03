@@ -422,6 +422,34 @@ part, `roofcmp.py` the roof's beams):
   walls connected to the nearest one, and the twin's rail tube and body side outer do not
   meet as the measured car's flanges do. Open.
 
+## Where the offset crash's work goes (2026-12-03, midday)
+
+- `fe_crash_audit` splits a crash's plastic work by beam role and part. In the offset crash
+  the twin's front subframe mounts took 53 kJ against the measured car's 29, its lower
+  front structure 16 against 29. Every lump mount beam yields at the same 12 kN, so a mount's
+  strength is its site count: the twin had 8 sites (56 beams) where the measured car has 5
+  (35). `fit_lumps.py` wrote the 8 most spread-out single join points; the reduction
+  clusters a part's join points within 0.15 m (one bolt is many FE points) and takes the
+  lump's side and the body's side from what each group hosts (bushings and brackets too).
+- Now: `fe_convert --groups FILE` writes which summary parts each group hosts;
+  `fit_lumps.py REF OUT GROUPS` clusters by the same rule, mounts a lump with no body join at
+  its box's lower corners (as the reduction does), and marks mounts on steel the twin does
+  not build (`snap`): the kit joins those at its nearest body point and lists them with the
+  distance in the assembly notes. Open: the steering rack's corners land 180-310 mm away on
+  the sills, the tank's and the engine's third mount 190-210 mm away; the engine rides on
+  the subframe in the measured car, which the kit cannot express yet (blocks fastened to
+  each other merge into one lump in the reduction).
+- Result (four meshes each): subframe mounts 34 kJ on 28 beams; offset front share 46 %
+  (was 38; measured 58); wall front share 68 % (measured 71-72), wall driver's door 101-110 mm
+  (was 141-176; measured 42-47). The offset driver's door got worse, 291-359 mm (measured
+  54-67), and the left wheelbase 389-415 mm (measured 302-315).
+- Outlines at 40 and 60 ms: the measured car's A- and hinge pillars hold their shape and its
+  front door slides back with them; the twin's A-pillar folds down at the windscreen base,
+  the hinge pillar foot goes back and down, and the front door rotates. The reduced twin's
+  plastic bending capacity from the hinge pillar to the B-pillar (z -0.7 to -1.7 m,
+  `hinge.py`) is 74-90 % of the measured car's. Next: why (the roof-side cell above, the
+  A-pillar's section at its foot).
+
 ## TODO, in order
 
 1. Decide with the owner where fitted values live (see the open question).
