@@ -2187,3 +2187,61 @@ Rogue's door opening (146 mm peak) is as large as the sedan's, so rule 4's numbe
 Camry's and the Yaris's; BeamNG's cars are not consistent with each other on rules 1 to 4
 (the Vertex has the sedan's step and a stronger hood), so the converted cars, which come
 from real steel, are the reference and BeamNG's the cross-check.
+
+### 30.12 The door ring: 95 of 95 with five rules adopted together (2026-12-03)
+
+**Result.** The back-end sedan scores 95 of 95 on the realism card (three runs a crash;
+§30.11's adopted car scored 92, the shipped sedan 85 of 92). Its roof height change is inside
+the converted cars' range at every crash (offset 80: 0.042 m, range 0.048 to 0.20 ± 0.01;
+pole 56: 0.099, range 0.057 to 0.24; pole 80: 0.165, range 0.061 to 0.27), its door opening
+change at the pole is inside (pole 20: 0.038 m against a limit of 0.053; pole 32: 0.071
+against 0.080), every reduction band rule is met (Y1 included), and no crash creates energy
+past the tolerance (largest share 0.0009).
+
+**The rules, all on by default on the back-end route** (`fe_summary.rs`,
+`fe_summary_measured.rs`; each `=0` takes one out to measure it):
+
+| Rule | Switch | What the design had | What a car has |
+|---|---|---|---|
+| Rocker outer | `GEN_FE_ROCKER` | the sill's inner box alone, 7 cm wide, 0.13 m inboard of the pillars' outer faces | one closed section out under those faces (the converted cars' sill nodes lie within 0.05 m of them across the car) |
+| Pillar feet | `GEN_FE_FEET` | pillars standing on the sill's top face (the reduced joints: 0.1 and 3 kN) | pillars lapped down over the rocker to its bottom |
+| A-pillar reinforcement | `GEN_FE_APILLAR` | a strip of the shell 5 cm above the hinge pillar and inboard of it (upper hinge node held along the car by 16 to 41 kN; theirs 51 to 234) | a closed member from inside the hinge pillar up the A-pillar to the roof rail |
+| B-pillar reinforcement | `GEN_FE_PILLARS` | a strip 7 cm along the car (§30.9) | three sheets, 12 to 21 cm along the car |
+| Floor members to the heel kick | `GEN_FE_FLOOR` | members ending under the front seat (§30.11) | members the cabin's length |
+
+The steel these add (58 kg) comes out of what rides on the car, every part's share alike
+(`keep_kerb_mass`): the car weighs what it did, 1,489.5 kg.
+
+**How it was found, and what not to repeat.**
+
+- *A trial takes one minute, not thirty-five.* Reduction is 45 s and a crash 0.2 s. For
+  hours the rules were tried three combinations at a time on an assumed duration that was
+  never timed. All 192 combinations of the eight switches then ran in a quarter of an hour
+  (`out/structure/sweep_one.sh`, twelve at a time; `sweep_score.py` scores roof height, door
+  peak and door lasting over seven crashes against the card's ranges, 21 rows, with the band
+  rules and the energy created). Time a trial before planning around it, and sweep the
+  combinations once there are more than three switches.
+- *The rules do not add.* Of 192 combinations 2 had no row outside, 9 one, 29 two; the
+  median had four. The roof measure has two states (§30.11) and each rule moves the cliff:
+  cabin stiffeners across the car (floor members, B-pillar reinforcement, roof cells) bring
+  the roof inside and take the door at the pole out (0.09 to 0.11 m at pole 32); the rocker
+  brings the door in (0.070) and alone holds the offset roof out (0.005 m). One rule at a
+  time, each looked like a failure.
+- *The adopted set's neighbours are close.* Without the feet, with the cowl side, or with the
+  roof cells: one row outside each. It is not a lone point.
+- *The door's mechanism.* Under the pole the door between its hinge and latch pulls both
+  pillars' outer faces toward itself: the hinge node went 0.07 to 0.08 m rearward and the
+  latch node 0.05 forward while the sill under them moved 0.01 to 0.02. Holding the hinge
+  node harder along the car (48 to 69 kN with a cowl side and an A-pillar reinforcement) did
+  not move the row; putting the rocker under the pillars' outer faces did.
+
+**Measured, not adopted** (switches, off): the roof's headers and bow as closed cells
+(`GEN_FE_ROOF=1`: with the adopted set the roof at pole 80 goes past the range's top, 0.30 m
+against 0.277); the cowl side (`GEN_FE_COWL=1`: the hinge pillar 17 cm along the car; one
+roof row outside with the set). Removed: the A-pillar's stub join (superseded by the
+reinforcement), the upper rail's lap onto the hinge pillar (the hinge node lost its forward
+tie with it), the hinge pillar's foot brace (door worse).
+
+**Open.** The card's 21 swept rows were single runs; the full card is three. Filmed frames
+and contours against the shipped sedan, and the hood's fold, are not redone on this car.
+The shipped sedan is unchanged.

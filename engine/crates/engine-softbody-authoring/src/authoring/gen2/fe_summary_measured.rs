@@ -1,6 +1,10 @@
-//! Rules on the back-end route that are measured and not adopted (off unless their switch
-//! is set): the floor members carried on, the tunnel's saddles, the roof's cross members as
-//! closed cells (`docs/generated-vehicles-lessons.md` §30.11).
+//! The back-end route's cabin rules (`docs/generated-vehicles-lessons.md` §30.11, §30.12).
+//! Adopted, each with a switch that takes it out to measure it (`=0`): the floor members
+//! carried on to the heel kick (`GEN_FE_FLOOR`), the rocker's outer (`GEN_FE_ROCKER`), the
+//! pillars' feet (`GEN_FE_FEET`), the A-pillar's reinforcement (`GEN_FE_APILLAR`); with the
+//! B-pillar's (`GEN_FE_PILLARS`, in the parent) they scored 95 of 95 on the realism card.
+//! Measured and not adopted (off unless set): the tunnel's saddles (`GEN_FE_FLOOR=2..4`), the
+//! roof's cross members as closed cells (`GEN_FE_ROOF=1`), the cowl side (`GEN_FE_COWL=1`).
 
 use super::{area, box_tube, Part, RHO_STEEL};
 use glam::DVec3;
@@ -12,9 +16,9 @@ use glam::DVec3;
 /// 0.2 m downward (the converted cars' floors, with a member's nodes between sill and
 /// tunnel the cabin's whole length, rose 0.08 to 0.13 m). Each member is carried on at its
 /// own section, gauge and grade to the heel kick's front wall, as part of its own sheet.
-/// `GEN_FE_FLOOR=1` turns it on (measured first).
+/// `GEN_FE_FLOOR=0` leaves it out.
 pub(super) fn floor_members_on(parts: &mut [Part]) {
-    if !std::env::var("GEN_FE_FLOOR").is_ok_and(|v| v == "1" || v == "2" || v == "4") {
+    if !std::env::var("GEN_FE_FLOOR").map_or(true, |v| v == "1" || v == "2" || v == "4") {
         return;
     }
     let ext = |p: &Part| p.v.iter().fold((DVec3::splat(f64::MAX), DVec3::splat(f64::MIN)), |(lo, hi), x| (lo.min(*x), hi.max(*x)));
@@ -125,46 +129,13 @@ pub(super) fn roof_cross_members(parts: &[Part]) -> Vec<Part> {
 }
 
 
-/// The A-pillar stands on its hinge pillar (§30.12, `GEN_FE_APILLAR=1`, measured). A design's
-/// hinge pillar ends at the belt and its A-pillar is the strip of the body's shell beside the
-/// windscreen, beginning 5 cm higher and inboard: the reduced car's upper hinge node was held
-/// to the A-pillar's foot by one beam of 4 kN and to nothing rearward (1 kN; the converted
-/// cars' 38 to 182), and under the door's pull in the side pole it leaned 0.07 m rearward
-/// and 0.09 m inward (theirs: none, 0.01). The hinge pillar's own box is carried up from its
-/// top to the A-pillar's lower end, as part of the hinge pillar's sheet.
-pub(super) fn a_pillar_feet(parts: &mut [Part]) {
-    if !std::env::var("GEN_FE_APILLAR").is_ok_and(|v| v == "1") {
-        return;
-    }
-    let ext = |p: &Part| p.v.iter().fold((DVec3::splat(f64::MAX), DVec3::splat(f64::MIN)), |(lo, hi), x| (lo.min(*x), hi.max(*x)));
-    for s in ["l", "r"] {
-        let Some(ap) = parts.iter().find(|p| p.name == format!("a_pillar_{s}")) else { continue };
-        let Some(hp) = parts.iter().find(|p| p.name == format!("hinge_pillar_{s}")) else { continue };
-        let ((alo, _), (hlo, hhi)) = (ext(ap), ext(hp));
-        // the A-pillar's lower end: its vertices within 6 cm of its lowest, on the pillar's side
-        let foot: Vec<DVec3> = ap.v.iter().filter(|v| v.y < alo.y + 0.06 && v.x.abs() > 0.3).copied().collect();
-        if foot.is_empty() {
-            continue;
-        }
-        let b = foot.iter().sum::<DVec3>() / foot.len() as f64 + DVec3::Y * 0.10;
-        let a = DVec3::new(0.5 * (hlo.x + hhi.x), hhi.y - 0.06, 0.5 * (hlo.z + hhi.z));
-        let (v, t) = box_tube(a, b, DVec3::X, hhi.x - hlo.x, hhi.z - hlo.z);
-        let Some(hp) = parts.iter_mut().find(|p| p.name == format!("hinge_pillar_{s}")) else { continue };
-        let Some(gauge) = hp.thickness else { continue };
-        let o = hp.v.len() as u32;
-        hp.mass += area(&v, &t) * gauge * RHO_STEEL;
-        hp.v.extend(v);
-        hp.t.extend(t.into_iter().map(|t| t.map(|i| i + o)));
-    }
-}
-
-/// `GEN_FE_FEET=1` (§30.12, measured): a pillar's foot runs down over the sill to its bottom.
+/// A pillar's foot runs down over the sill to its bottom (§30.12; `GEN_FE_FEET=0` leaves it out).
 /// A design's hinge pillar and B-pillar stand on the sill's top face; the cut between a
 /// pillar's lowest node and the sill's node met no steel, and the reduced car's hinge pillar
 /// hung on its sill by a beam of 0.1 kN (its B-pillar's lower node by 3 kN): under the door's
 /// pull in the side pole both pillars leaned toward each other above the sill.
 pub(super) fn feet() -> bool {
-    std::env::var("GEN_FE_FEET").is_ok_and(|v| v == "1")
+    !std::env::var("GEN_FE_FEET").is_ok_and(|v| v == "0")
 }
 
 /// The hinge pillars' feet ([`feet`]): each pillar's own box carried down to its sill's bottom.
@@ -192,7 +163,7 @@ pub(super) fn hinge_pillar_feet(parts: &mut [Part]) {
 /// An A-pillar reinforcement's section (across the car, along it; m).
 const A_PILLAR: (f64, f64) = (0.05, 0.08);
 
-/// The A-pillar's reinforcement (§30.12, `GEN_FE_APILLAR=3`, measured). A real door ring is
+/// The A-pillar's reinforcement (§30.12; `GEN_FE_APILLAR=0` leaves it out). A real door ring is
 /// one closed section round the opening: the hinge pillar runs on as the A-pillar into the
 /// roof rail, with a reinforcement inside it. A design's A-pillar is the strip of the body's
 /// shell beside the windscreen, 5 cm above the hinge pillar and 0.1 to 0.2 m inboard of the
@@ -202,7 +173,7 @@ const A_PILLAR: (f64, f64) = (0.05, 0.08);
 /// A-pillar's gauge and grade from inside the hinge pillar's top, onto the strip's own line
 /// and up it to the roof rail.
 pub(super) fn a_pillar_reinforcement(parts: &[Part]) -> Vec<Part> {
-    if !std::env::var("GEN_FE_APILLAR").is_ok_and(|v| v == "3") {
+    if std::env::var("GEN_FE_APILLAR").is_ok_and(|v| v == "0") {
         return Vec::new();
     }
     let ext = |p: &Part| p.v.iter().fold((DVec3::splat(f64::MAX), DVec3::splat(f64::MIN)), |(lo, hi), x| (lo.min(*x), hi.max(*x)));
@@ -225,32 +196,6 @@ pub(super) fn a_pillar_reinforcement(parts: &[Part]) -> Vec<Part> {
         }
     }
     out
-}
-
-/// The upper rail laps onto its hinge pillar (§30.12, `GEN_FE_URAIL=1`, measured). A design's
-/// upper fender rail ends a centimetre in front of the hinge pillar's front wall and inboard of
-/// its middle: the beam from the upper hinge's node forward along it carried 5 to 22 kN where
-/// the rail's own tube crushes at about 50. The rail's section is carried on from its rear end
-/// through the pillar to its rear wall, as part of the rail's sheet.
-pub(super) fn upper_rail_roots(parts: &mut [Part]) {
-    if !std::env::var("GEN_FE_URAIL").is_ok_and(|v| v == "1") {
-        return;
-    }
-    let ext = |p: &Part| p.v.iter().fold((DVec3::splat(f64::MAX), DVec3::splat(f64::MIN)), |(lo, hi), x| (lo.min(*x), hi.max(*x)));
-    for s in ["l", "r"] {
-        let Some((hlo, hhi)) = parts.iter().find(|p| p.name == format!("hinge_pillar_{s}")).map(ext) else { continue };
-        let Some(rail) = parts.iter_mut().find(|p| p.name == format!("upper_rail_{s}")) else { continue };
-        let ((lo, _), Some(gauge)) = (ext(rail), rail.thickness) else { continue };
-        let end: Vec<DVec3> = rail.v.iter().filter(|v| v.z < lo.z + 0.02).copied().collect();
-        let (elo, ehi) = end.iter().fold((DVec3::splat(f64::MAX), DVec3::splat(f64::MIN)), |(a, b), x| (a.min(*x), b.max(*x)));
-        let a = 0.5 * (elo + ehi);
-        let b = DVec3::new(0.5 * (hlo.x + hhi.x), a.y.min(hhi.y - 0.5 * (ehi.y - elo.y)), hlo.z);
-        let (v, t) = box_tube(a, b, DVec3::X, ehi.x - elo.x, ehi.y - elo.y);
-        let o = rail.v.len() as u32;
-        rail.mass += area(&v, &t) * gauge * RHO_STEEL;
-        rail.v.extend(v);
-        rail.t.extend(t.into_iter().map(|t| t.map(|i| i + o)));
-    }
 }
 
 /// The cowl side's length along the car in front of its hinge pillar (m): the room to the
@@ -284,7 +229,7 @@ pub(super) fn cowl_sides(parts: &[Part]) -> Vec<Part> {
 /// The rocker's lower cell: how far it hangs under the sill's box and how far it laps up it (m).
 const ROCKER: (f64, f64) = (0.04, 0.02);
 
-/// The rocker's outer (§30.12, `GEN_FE_ROCKER=1`, measured). A real rocker is one closed
+/// The rocker's outer (§30.12; `GEN_FE_ROCKER=0` leaves it out). A real rocker is one closed
 /// section from the floor's edge out to the body's side skin, and the pillars stand on it. A
 /// design's sill is its inner box alone, 7 cm wide and 0.14 m inboard of the side skin (the
 /// doors shut outside it), so the doors' hinge and latch nodes on the pillars' outer faces
@@ -295,7 +240,7 @@ const ROCKER: (f64, f64) = (0.04, 0.02);
 /// wall out to the hinge pillar's outer face, at the sill's gauge and grade and part of its
 /// sheet, the length of the sill.
 pub(super) fn rocker_outer(parts: &mut [Part]) {
-    if !std::env::var("GEN_FE_ROCKER").is_ok_and(|v| v == "1") {
+    if std::env::var("GEN_FE_ROCKER").is_ok_and(|v| v == "0") {
         return;
     }
     let ext = |p: &Part| p.v.iter().fold((DVec3::splat(f64::MAX), DVec3::splat(f64::MIN)), |(lo, hi), x| (lo.min(*x), hi.max(*x)));

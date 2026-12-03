@@ -300,10 +300,10 @@ const B_PILLAR: (f64, f64) = (0.15, 0.06);
 /// pillar above the belt, and the cabin's side carried 250 kN upward at 0.6 of its height
 /// where the converted cars' carry 580 to 930 (920 with the reinforcement). Added by rule from
 /// the members' own ends, each side, at the pillar's own gauge and grade, from the sill's top
-/// to the roof rail. Measured, not adopted (§30.9: the roof's height change did not come inside the
-/// converted cars' range with it): off unless `GEN_FE_PILLARS=1`.
+/// to the roof rail. Adopted with the rocker, the feet and the A-pillar's reinforcement (§30.12: 95
+/// of 95 on the card together); `GEN_FE_PILLARS=0` leaves it out.
 fn side_ring(parts: &[Part]) -> Vec<Part> {
-    if !std::env::var("GEN_FE_PILLARS").is_ok_and(|v| v == "1") {
+    if std::env::var("GEN_FE_PILLARS").is_ok_and(|v| v == "0") {
         return Vec::new();
     }
     let mut out = Vec::new();
@@ -321,7 +321,7 @@ fn side_ring(parts: &[Part]) -> Vec<Part> {
         // (below the belt the shell's faces nearest its nodes spread along the sill)
         let (Some(lo), Some(hi)) = (slab(b, tb - 0.40, tb - 0.30), slab(b, tb - 0.08, tb)) else { continue };
         let dir = (hi - lo) / (hi.y - lo.y);
-        // (`GEN_FE_FEET=1`, measured: a pillar's foot runs down over the sill to its bottom)
+        // (a pillar's foot runs down over the sill to its bottom; `GEN_FE_FEET=0`: to its top)
         let foot_y = if measured::feet() { sill.v.iter().map(|v| v.y).fold(f64::MAX, f64::min) } else { top(sill) };
         let (foot, head) = (DVec3::new(lo.x, foot_y, lo.z), lo + dir * (top(rail) - 0.03 - lo.y));
         for (k, (p, q)) in [(foot, lo), (lo, head)].into_iter().enumerate() {
@@ -577,9 +577,7 @@ pub fn write(name: &str, params: &str, dir: &std::path::Path) -> Result<Vec<Stri
     measured::floor_members_on(&mut parts);
     let cowl = measured::cowl_sides(&parts);
     parts.extend(cowl);
-    measured::a_pillar_feet(&mut parts);
     measured::hinge_pillar_feet(&mut parts);
-    measured::upper_rail_roots(&mut parts);
     let a_reinf = measured::a_pillar_reinforcement(&parts);
     parts.extend(a_reinf);
     let cells = measured::roof_cross_members(&parts);

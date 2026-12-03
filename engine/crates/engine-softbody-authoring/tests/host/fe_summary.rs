@@ -78,6 +78,19 @@ fn a_generated_sedan_is_a_valid_model_and_reduces_to_a_car() {
     assert!(seat_top < 0.6, "the seat's block reaches {seat_top} m");
     let (heel, tunnel) = (part("heel_kick"), part("tunnel"));
     assert!(heel.is_metal_shell() && (heel.box_lo_m.unwrap()[2] - tunnel.box_lo_m.unwrap()[2]).abs() < 0.02 && heel.box_hi_m.unwrap()[0] - heel.box_lo_m.unwrap()[0] > 1.2);
+    // the door ring (§30.12): the rocker runs out under the pillars' outer faces, the pillars
+    // stand on its bottom, both pillars carry a reinforcement, and the floor members reach the
+    // heel kick; the steel these add comes out of what rides (the mass above)
+    for side in ["l", "r"] {
+        let (sill, hinge, floor) = (part(&format!("sill_{side}")), part(&format!("hinge_pillar_{side}")), part(&format!("floor_longitudinal_{side}")));
+        let (sl, sh, hl, hh) = (sill.box_lo_m.unwrap(), sill.box_hi_m.unwrap(), hinge.box_lo_m.unwrap(), hinge.box_hi_m.unwrap());
+        assert!(sh[0] - sl[0] > 0.15 && (sl[0].abs().max(sh[0].abs()) - hl[0].abs().max(hh[0].abs())).abs() < 0.01, "{side}: the rocker from {} to {} m, the pillar to {}", sl[0], sh[0], hh[0]);
+        assert!((hl[1] - sl[1]).abs() < 0.01, "{side}: the hinge pillar's foot at {} m, the rocker's bottom at {}", hl[1], sl[1]);
+        assert!(floor.box_lo_m.unwrap()[2] < heel.box_hi_m.unwrap()[2] + 0.02, "{side}: the floor member ends at {} m", floor.box_lo_m.unwrap()[2]);
+        for n in ["a_pillar_reinforcement_0", "a_pillar_reinforcement_1", "b_pillar_reinforcement_0", "b_pillar_reinforcement_1"] {
+            assert!(part(&format!("{n}_{side}")).is_metal_shell(), "{n}_{side}");
+        }
+    }
     // a bumper cover: its four bolts and four clips where it wraps
     let cover = part("bumper_front").id;
     let held: usize = s.model.joins.iter().filter(|j| j.kind == "rigid_body" && j.b == cover).map(|j| j.count as usize).sum();
