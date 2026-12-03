@@ -116,11 +116,14 @@ fn hold(d: &mut Draft, cls: &Classification, g: usize, n: usize) {
     // weak plane per length (|cos| at least OUT_OF_PLANE, within OUT_OF_PLANE_REACH), as
     // `connect::hold_all` braces. One hold at |cos| 0.3 among six leaves the spread near 0.015:
     // the Taurus's rear cover's wrap-round ends (`bprs4`) on its side wall were flat
-    for _ in 0..2 {
+    // (`FE_ROOF_TIE=1`, a measurement: a body's node in the top tenth of its height takes one
+    // brace out of its holds' weak plane whatever their spread; lessons §30.11)
+    let roof_tie = matches!(kind, Kind::Body) && std::env::var("FE_ROOF_TIE").is_ok_and(|v| v == "1") && pn.y > 0.9 * d.of(g).into_iter().map(|t| d.p(t).y).fold(f64::MIN, f64::max);
+    for round in 0..2 {
         let mut v: Vec<DVec3> = picks.iter().map(|&t| d.p(t) - pn).collect();
         v.extend(dirs.get(&n).cloned().unwrap_or_default());
         let (s0, weak) = spread(dir_tensor(v.into_iter()));
-        if s0 >= HOLD_SPREAD {
+        if s0 >= HOLD_SPREAD && !(roof_tie && round == 0) {
             break;
         }
         // any node of the part on the node's own side: a brace out of a plane flattens no one

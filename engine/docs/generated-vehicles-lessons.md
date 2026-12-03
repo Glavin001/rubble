@@ -2139,9 +2139,10 @@ Nine generator rules and three reducer switches were measured (§30.9 to here); 
 inside at all of pole 56, pole 80 and offset 80, and each floor rule opens the door at pole
 32 past the range (the stiffer side moves in less, 0.17 m against 0.26, so the opening's
 shortening, the B-pillar drawn 0.08 to 0.10 m toward the pole in every car and in the
-converted ones, is no longer offset). The sedan's gauge also sits where the references' do
-not: its roof node is on the windscreen header 0.13 m behind the glass (the design's
-B-pillar station is at the roof's front edge), theirs mid-roof. The adopted car stays the
+converted ones, is no longer offset). (The gauge's place is not the difference: the sedan's roof node is on its windscreen
+header, and the converted cars' are within 0 to 0.11 of a wheelbase of their roofs' front
+edges too. What differs there is the ties on that one node: 9.1, 7.3 and 2.1 kN on the
+sedan's, 0.5 to 1.3 kN on three of the converted cars' and two of 5 kN on the Camry's.) The adopted car stays the
 frame-seat and heel-kick car, 92 of 95; `GEN_FE_FLOOR`, `GEN_FE_ROOF` and `GEN_FE_PILLARS`
 stay off.
 
