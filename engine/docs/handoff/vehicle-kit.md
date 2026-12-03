@@ -449,6 +449,25 @@ part, `roofcmp.py` the roof's beams):
   plastic bending capacity from the hinge pillar to the B-pillar (z -0.7 to -1.7 m,
   `hinge.py`) is 74-90 % of the measured car's. Next: why (the roof-side cell above, the
   A-pillar's section at its foot).
+- Why, measured: the summary steel crossing the cabin is 84-100 % of the measured car's by
+  height band (the sill short at the hinge pillar foot and the B-pillar), but the reduced
+  twin has no body node on the tunnel or the inner floor from the firewall to the rear seat
+  (the measured car has three, on its tunnel reinforcement and floor rail): no beam carries
+  the inner floor fore and aft. Not the welds: the twin's summary has no weld list, but the
+  measured car reduced without its own (`FE_WELD_JOIN=0`) keeps its strength.
+- The cause is the node budget: the body has 132 structure nodes; hardware sites take 60 and
+  the joint hard points 58 (29 joints a side since the cross-car beam and the wall-run
+  segments: every member pair welded gets one), and they are seeded before the members, so
+  the members get 14 nodes against the measured car's 85. Two trials, neither adopted (four
+  meshes each):
+  - hard points after the members (all hard points then dropped, members 70 nodes): offset
+    driver's door 191-228 mm (was 291-359), pole crash's work split near the measured car's;
+    but the wall crash's front share 50-51 % (was 68; measured 71-72);
+  - only the door ring's joints (pillars, sill, roof rail: 16 nodes, members 54): offset door
+    233-304, wall door 84-95 (was 101-110); wall front share 51-55 %, wall roof drop worse.
+  Next: which joints and which member stations the wall crash's front share needs (it fell
+  in both), before choosing what gets the nodes; or a larger body budget, which changes the
+  reduction for every car and is the owner's call.
 
 ## TODO, in order
 
