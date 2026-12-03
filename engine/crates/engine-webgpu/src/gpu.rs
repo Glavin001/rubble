@@ -476,6 +476,8 @@ pub struct WgpuSim {
     primal_tail: bool,
     /// The island gate's quiet rounds (`EngineFeatures::gate_quiet_rounds`).
     gate_quiet_rounds: bool,
+    /// The uniform rest query's lanes (`EngineFeatures::rest_query_lanes`).
+    rest_query_lanes: bool,
     /// The solver iterations in one workgroup while few are awake
     /// (`EngineFeatures::solve_loop`).
     solve_loop: bool,
@@ -1046,12 +1048,11 @@ impl WgpuSim {
             anyhow::bail!("storage offset alignment {align} > {PASS_ALIGN}");
         }
 
-        let sizes = rigid_plan::buffer_sizes(&capacity, compact_contacts, persistent_contacts);
+        let mut sizes = rigid_plan::buffer_sizes(&capacity, compact_contacts, persistent_contacts);
         // Collider AABBs, then a 4-entry wheel-row block per vehicle and a
         // 4-entry ground block per wheel slot (two-body tyre rows); the vehicle
         // pool itself is binding 31.
         let aabb_tail = capacity.max_bodies + capacity.max_colliders;
-        let mut sizes = sizes;
         sizes[9] +=
             u64::from(4 * (vehicle_capacity.max_vehicles + vehicle_capacity.max_wheels)) * 32;
         sizes[31] = vehicle_capacity.bytes().max(16);
@@ -1241,6 +1242,7 @@ impl WgpuSim {
             awake_body_passes: features.awake_body_passes,
             primal_tail: features.primal_tail,
             gate_quiet_rounds: features.gate_quiet_rounds,
+            rest_query_lanes: features.rest_query_lanes,
             solve_loop: features.solve_loop,
             colliderless: std::cell::Cell::new(None),
             archive_cold: features.archive_cold,
@@ -3643,6 +3645,7 @@ impl WgpuSim {
             awake_body_passes: self.awake_body_passes,
             primal_tail: self.primal_tail,
             gate_quiet_rounds: self.gate_quiet_rounds,
+            rest_query_lanes: self.rest_query_lanes,
             solve_loop: self.solve_loop && self.solve_loop_built() && known,
             // Host commands that may move statics, sleepers, kinematics or colliders
             // (apply_commands, this step): every bound, and the table rebuilt.

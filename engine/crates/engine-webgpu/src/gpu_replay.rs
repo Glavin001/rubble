@@ -27,6 +27,10 @@
 
 use super::*;
 
+#[path = "gpu_replay_ab.rs"]
+mod ab;
+pub use ab::{env_ab_hook, AbReport, AbTimes, AbVariant};
+
 /// What [`WgpuSim::kernel_replay`] measures.
 #[derive(Clone, Copy, Debug)]
 pub struct KernelReplayOptions {
