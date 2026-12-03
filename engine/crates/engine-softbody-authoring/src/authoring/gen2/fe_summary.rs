@@ -179,7 +179,11 @@ fn body_parts(st: &Structure, shell: &Mesh) -> Vec<Part> {
     }
     for (i, m) in skin {
         if let Some(t) = of.get(&i) {
-            let p = sheet(&m.name, &shell.v, t, gauge(m), m.grade, 0.0);
+            // (`GEN_FE_ROOFSKIN=1`, measured, §30.14: the roof and quarter skins as the closures'
+            // are, 0.8 mm bake-hardening steel; the converted cars' roofs are 0.8 to 1.0 mm at
+            // 210 to 300 MPa, a design's 0.75 mm of 180 MPa drawing steel)
+            let bh = (m.kind == "roof_panel" || m.name.starts_with("quarter")) && std::env::var("GEN_FE_ROOFSKIN").is_ok_and(|v| v == "1");
+            let p = if bh { sheet(&m.name, &shell.v, t, 0.8e-3, Grade::Bh, 0.0) } else { sheet(&m.name, &shell.v, t, gauge(m), m.grade, 0.0) };
             out.push(Part { added: (rides[i] - p.mass).max(0.0), ..p });
         }
     }

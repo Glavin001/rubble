@@ -2432,6 +2432,23 @@ before the change, and none at 64): 7 % of the front's beams broken, where the r
 break 0 to 3.5 %. The three switches set to 0 write the previous car byte for byte
 (checked).
 
+**What the roof row at offset 80 reads (measured after the adoption).** The gauge runs from
+the body's centre node at 0.2 of its height to the one at its top, both at the middle of
+the wheelbase. Its foot is alike on every car (on the tunnel, 0.23 to 0.27 of the height,
+188 to 1,250 kN of beams). Its top is not: the sedan's cabin sits far back, so the middle
+of its wheelbase is under its windscreen header (a node held by 42 kN, and the reduced
+roof has no centre node between the header and the rear header), where three of the four
+converted cars' is a roof panel node 0.19 to 0.36 of the roof's length back (3 to 133 kN).
+Theirs sink and stay sunk 4 to 16 cm (the panel dents); the two cars read at the header
+lengthen instead (the sedan +2.0 cm lasting, the Rogue +4.3). Ruled out as causes, each
+measured: the ETK (0.049 m with its new gauge, inside), firewall contact behind the engine
+(no car has collision surface there), the engine to gearbox joint (201 kN along the car;
+the gearbox to the body 603), and the roof skin's steel (`GEN_FE_ROOFSKIN=1`, new and off:
+the roof and quarters at 0.8 mm bake-hardening steel as the converted cars' are; the row
+stays 0.029 m). The row is therefore a header against roof panels: what would close it is
+a node in the middle of the sedan's roof, which is the reduction's placement, not a rule
+of the car.
+
 Still outside or open: the hood's surface (-17 %, 2 points past), its middle's rise (15 mm
 past, inside as a share of its length), its dome across the car (79 mm against 124 to 146);
 the roof gauge at offset 80, which says the cabin floor between the seats gives less than
