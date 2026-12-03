@@ -357,6 +357,64 @@ Notes per item:
   candidates and shapes counted.
 - **E1.** Design for the stable store goes to the owner first (`docs/large-maps.md` §1c).
 
+### A plan beside the rest (bound, 2026-12-03, branch `claude/plan-beside-rest`)
+
+**Idea.** On the 8-car rows each substep runs the self split's rest dispatch (`SelfRest`, a
+workgroup a car) and then the fleet plan's first part (`owners' parts`, one workgroup, a
+chain of dependent loads) in series. The GPU has ~40 cores and these use 1–16. Could the plan
+ride in the rest dispatch on an idle core for free?
+
+**Bound (time only).** A measurement source,
+`RUBBLE_EB_SRC=slang/kernels/explicit_beams_ballast_src.slang`, compiles a ballast into the
+four `selfsplit_member_vv*` modules (`explicit_beams_rest_ballast.slang`, under
+`#ifdef EB_REST_BALLAST`; the default build's 447 WGSL and 279 SPIR-V files are byte-identical
+to main's). With pad bit 14 (`REST_BALLAST_PAD`, `--ab-switch restballast`,
+`RUBBLE_REST_BALLAST=1`; Dawn: `--alternate` side `{"switches":{"restballast":true}}`),
+workgroup (0, 1) of the rest dispatch (its second row is idle without
+`PERF_SPLIT_WHEELS_AHEAD`) runs 100 links of a dependent chain: lane 0 loads a member index
+at the index the last load gave, every lane takes it through `splitUniform` (three
+barriers). It writes nothing any kernel reads. Calibrated by dispatch profile (`--ab-profile`,
+the chain longer than the rest so it shows): 160 links 67 us, 320 links 138 us, so 100 links
+≈ 41–45 us, the plan's own 37–41 us on Metal.
+
+**Bit for bit:** `RUBBLE_EB_SRC=$PWD/slang/kernels/explicit_beams_ballast_src.slang
+FRAMES=20 tools/explicit-2khz/fast-check.sh restballast cars8`: all six 8-car fixtures
+(t 2, 3.7, 8, 16, 20, 30) bit for bit, and again in each of the 18 timed processes below.
+
+**Metal (wgpu, M3 Max, generated sedan, bit-exact on, surface contact off).** One binary,
+`AB_ROUNDS=6 AB_WARM_MS=1500`, 20 frames of 34 substeps a side a round, on and off in turn,
+three processes: 18 rounds a fixture. Median ms a frame; Δ is the median of the 18 paired
+round deltas (on − off) and their range.
+
+| Fixture | rest / plan alone (us) | off | on | Δ (range) |
+|---|---|---|---|---|
+| t 2.0, falling | 17 / 37 | 9.95 | 10.96 | **+1.02** (+0.95..+1.25) |
+| t 3.7, first collisions | 52 / 37 | 18.58 | 18.71 | +0.06 (−0.21..+0.23) |
+| t 8.0, pile | 53 / 41 | 14.28 | 14.03 | −0.02 (−0.38..+0.25) |
+| t 16, pile | | 14.54 | 14.52 | +0.01 (−0.48..+0.07) |
+| t 20, pile | | 14.57 | 14.60 | +0.02 (−0.10..+0.35) |
+| t 30, pile at rest | | 14.63 | 14.66 | +0.03 (−0.53..+0.31) |
+
+**Dawn in Node (Metal), the lab page's World:** `world_ab.mjs --page lab --cars 8 --car gen
+--bit-exact 0 --spec-extra '{"selfSplit":true}' --split-time --at 60,700 --alternate
+'[{"switches":{"restballast":false}},{"switches":{"restballast":true}}]'` (steps A B B A),
+two runs. Paired on − off GPU ms a step: steps 0–239 (falling, first contacts) +0.5 to +1.1;
+steps 240–700 (the pile, 115 groups) median +0.00 and −0.10, p10/p90 about −0.8/+0.6
+(the split timer's 0.033 ms steps), off median 14.7–14.8 ms. The fleet plan's kernel is
+1.4–2.1 ms a step there.
+
+**Verdict: the ride is free.** A workgroup of another role in the rest dispatch costs nothing
+beyond the dispatch lasting as long as its longest workgroup: on the pile, where the rest
+(~53 us) outlasts the plan (~41 us), the frame does not move (within ±0.05 ms, under the
+0.3 ms bar); on the falling frames, where the rest is 17 us, the frame grows by exactly the
+difference (28 us × 34 = 0.95 ms). So the fusion's ceiling a substep is min(rest, plan) plus
+one launch gap: on the 8-car pile about the plan's own 41 us × 34 ≈ 1.4 ms a frame on Metal
+(1.2–1.3 in the brief's Chrome numbers), on falling frames the rest's ~0.6 ms. What the real
+fusion must solve first: the plan reads what the rest writes (the kept candidates' tracking
+in the rest, `PERF_KEEP_TRACK_REST`, and the fused scans read the nodes after it), and
+WebGPU has no wait between workgroups of one dispatch; the plan's reads of the rest's output
+must move to step s + 1's rest or the tracking to the step dispatch. Nothing is on by default.
+
 ## 4. How to work an item
 
 Rules that bind every item: lossless only (same results, bit for bit); on by default once

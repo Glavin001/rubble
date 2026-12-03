@@ -56,6 +56,13 @@ fn apply_side(g: &mut engine_webgpu::ExplicitBeamsGpu, s: &serde_json::Value, fl
         apply_schedule(g, sch);
     }
     g.debug_coupling_bits(word("couplingBits"));
+    // (`switches: { NAME: bool }`: host switches by name, `ExplicitBeamsGpu::set_ab_switch`;
+    // e.g. the measurement `restballast`.)
+    if let Some(m) = s.get("switches").and_then(|x| x.as_object()) {
+        for (name, on) in m {
+            g.set_ab_switch(name, on.as_bool().unwrap_or(false));
+        }
+    }
 }
 
 /// `{ houses, ground, centres: [[x, y, z], ...] }` of a crash town for `count` vehicles
