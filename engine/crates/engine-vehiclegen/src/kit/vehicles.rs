@@ -30,7 +30,8 @@ fn sedan_parts() -> Vec<Box<dyn PartDef>> {
 /// gauge and grade ([`Resheet`]); `twin_parts.py` lists what still differs, worst first.
 fn twin_parts() -> Vec<Box<dyn PartDef>> {
     use super::front::{Cowl, FrontRail, UpperRail};
-    use super::rear::{LockPillar, RearCrossMember, RearRail, RearWheelHouse};
+    use super::rear::{RearCrossMember, RearRail, RearWheelHouse};
+    use super::rear_body::{CPillarLower, ParcelShelf, RearPanel, TrunkSide};
     use super::tower::{StrutTower, WheelHouseInner};
     use super::Resheet;
     use crate::structure::Grade::{Bh, Dp600, Hsla};
@@ -56,12 +57,17 @@ fn twin_parts() -> Vec<Box<dyn PartDef>> {
         re("c_pillar", &["c_pillar_*"], 0.75, Bh),
         // rear
         re("rear_floor", &["rear_floor"], 0.82, Bh),
-        re("parcel_shelf", &["parcel_shelf"], 1.07, Bh),
-        re("rear_panel", &["tail_panel"], 0.67, Bh),
-        Box::new(RearCrossMember::default()),
-        Box::new(RearWheelHouse { gauge: 0.8e-3, ..RearWheelHouse::default() }),
-        Box::new(LockPillar::default()),
-        Box::new(RearRail { gauge: 1.58e-3, grade: Dp600, ..RearRail::default() }),
+        Box::new(TrunkSide { floor_gauge: 0.82e-3, ..TrunkSide::default() }),
+        // (a folding seat back: the shelf with the opening's frame, no bulkhead)
+        Box::new(ParcelShelf { gauge: 1.07e-3, ..ParcelShelf::default() }),
+        Box::new(RearPanel { gauge: 0.67e-3, ..RearPanel::default() }),
+        // (a light hat at the floor's step, its ends on the rails' outer faces)
+        Box::new(RearCrossMember { station: 0.95, wide: 0.07, deep: 0.03, gauge: 1.3e-3, reach: 0.05, ..RearCrossMember::default() }),
+        // (the door opening's ring below the belt is the wheel house's leg and the
+        // C-pillar's lower part standing on its crown, not a lock pillar)
+        Box::new(RearWheelHouse { gauge: 0.8e-3, sill_leg: true, ..RearWheelHouse::default() }),
+        Box::new(CPillarLower::default()),
+        Box::new(RearRail { gauge: 1.58e-3, grade: Dp600, tail_deep: 0.08, ..RearRail::default() }),
     ]
 }
 
