@@ -8,14 +8,22 @@ same order per node, beam and contact, bit for bit with today's strict results.
 
 ## 0. Verdict
 
-**An 8 ms peak is not reachable losslessly for 8 cars in contact. A median of 8 ms is
-reachable on `lab8_t2`.**
+> **Corrected 2026-12-03 (§7).** Candidate (e) was wrong. Its 1.5 ms counted state machines
+> and the hit tests themselves as removable. Its lossless remainder is measured at ≤ 1.3 %
+> of the frame. Without it, the median floors below rise by about 1.5 ms: `lab8_t2` is
+> ≈ 7.5–8 ms native and ≈ 8.5–9 ms in Chrome. So an 8 ms median in Chrome is not
+> reachable with the structures in this study either. The one large lossless lead left is
+> the inside of the owners' parts kernel: one workgroup, 37 µs a substep timed (§7).
 
-- **Floor estimate (derived from the measured unit costs, §5).**
+**An 8 ms peak is not reachable losslessly for 8 cars in contact. The original verdict
+said a median of 8 ms was reachable on `lab8_t2`; §7 withdraws that.**
+
+- **Floor estimate (derived from the measured unit costs, §5; the medians before §7's
+  correction).**
 
   | row | native today | native floor | Chrome floor |
   |---|---|---|---|
-  | `lab8_t2`, median | 9.5 ms | ≈ 6.0–6.5 ms | ≈ 7–7.5 ms |
+  | `lab8_t2`, median | 9.5 ms | ≈ 6.0–6.5 ms (≈ 7.5–8 after §7) | ≈ 7–7.5 ms (≈ 8.5–9 after §7) |
   | `lab8_t2`, peak frame (car-against-car levels with hits) | — | ≈ 8.5–9 ms | ≈ 10 ms |
   | `pile8` (every substep in contact) | 13.0–14.3 ms | ≈ 10–11 ms | ≈ 11.5–12.5 ms |
 
@@ -27,8 +35,8 @@ reachable on `lab8_t2`.**
   - the ordered car-against-car levels when there are hits (Dawn worst 3.7 ms a frame);
   - 34 substeps × 3–4 launches × 5–7 µs a launch (≈ 0.6–0.9 ms native, ≈ +0.2 ms more in Chrome).
 - **Structures worth building, all lossless (§4).**
-  1. **(e) A front sized to the hit work on reuse substeps.** Bound ≈ 1.5 ms a frame on
-     `lab8_t2`. Derived, not measured. It belongs to the fleet_front owner.
+  1. ~~**(e) A front sized to the hit work on reuse substeps.** Bound ≈ 1.5 ms a frame on
+     `lab8_t2`.~~ Withdrawn: the measured lossless bound is ≤ 1.3 % (§7).
   2. **(a′) A hybrid member path:** the beam stages (A4, A8) as wide launches across 17
      workgroups a car, and the node stages kept in the member. Bound 0.2–0.6 ms a frame
      (microbenchmark plus measured stage costs). It is marginal: +2 launches a substep.
@@ -352,3 +360,90 @@ Everything is run from `engine/` in `rubble-artifacts/lab-late`, branch
   were killed by the alarm and hold no data.
 
 None of the probes is in product code. The patch was reverted after measuring.
+
+## 7. Candidate (e) reconciled, and measured (2026-12-03)
+
+**Verdict: (e) is under 2 % on every row measured, so it was not built.** Its lossless
+remainder, folding the front's post into the next substep's triangle step, has a
+bit-identical bound of at most +1.3 % of the frame. The other parts of the claimed 1.5 ms
+are not removable. Three of them are state machines or the hit tests themselves, and the
+four build launches must stay in a static schedule.
+
+### 7.1 What a reuse substep launches
+
+These are the default flags on main (03eadd1c2): `PERF_FLEET_KEEP`, `PERF_FLEET_FUSE`,
+`PERF_FLEET_POST`, `PERF2_FLEET_HOIST`; `schedule.rs` `group_split_ops`. The work on a
+reuse pass (`FK_REUSE`) is:
+
+| launch (part) | kernel | work on a reuse pass | state it writes that a later pass or build reads | removable? |
+|---|---|---|---|---|
+| owners' parts (1) | `fleetPlan`, one workgroup | the pairs' scans (`fuseScans`), the offered prefix, `flOwnerPlan` per car (`FL_RESET` / `FL_FIX`), `fkCheck`, `fkDecide` (the hoist's stale groups, reuse or build), the pass's indirect arguments | owner records, the mode `FK_MODE`, every later front launch's arguments | no: it decides reuse or build and sizes everything after it |
+| triangles / points (2) | `fleetFront` with `SPLIT_TESTS` | each triangle's throttle step `flTriangle` (`cwait` / `cidle`, near-box test, the tested list, the `fkListed` mark), `fhGiant` | the throttle record `gMisc[vvTri]`, `fkListed` (read by the tests' `fkPairTry` and the post), the giant mark (read by the next `fkDecide`) | no: it is a per-triangle state machine every pass (the earlier dissection found that skipping it changed results on `lab8_t18`) |
+| grids (3) | `fleetWideTests`, step word | `fkTest`: the kept pairs' hit tests (`fkPairTry`) | the hits, the marks, anti-clip memory | no: these are the hit tests |
+| sorted copy (4) | — | not scheduled with FUSE | — | — |
+| listed prefix (5), walk (6), pairs' prefix (7), pairs (8) | plan / tests | none: zero workgroups on reuse | — | not with a static schedule: any substep may build (hoisted-detection.md §8.1, task 2) |
+| post (9) | `fkPost` | `vvThrottleEnd` for each triangle listed this pass | the throttle record, the marks cleared | as a launch, yes, by folding it into the next pass's `flTriangle` (the same thread and triangle); the work stays |
+
+**Why folding the post is bit-identical, and what it needs.**
+- `vvThrottleEnd(t)` reads and writes only triangle t's record and marks. Nothing reads
+  them between the post and the next `flTriangle` of t (`fkListed` readers: the tests,
+  the walk and the walk's big triangles, all before the post).
+- It also reads the owner's `FL_FIX` of that pass, which the next plan rewrites before the
+  next triangle step. That bit must be saved per owner.
+- A triangle whose next element launch is empty (`any == 0`), or whose car leaves the
+  fleet passes, must still get its update before the record is next read.
+- The last substep of a frame keeps its post launch, so the state at frame end is the same.
+
+### 7.2 Its bound, measured bit for bit
+
+The measurement build (`engine/out/step-floor/post_twice.diff`, reverted after use) launches
+the post a second time. The second launch costs the launch and each triangle's prologue,
+and finds nothing to do:
+- `PERF2_POST_TWICE` (second word, bit 8, pad bit 14) adds a second launch after the post.
+- `fkPost` toggles bit 2 of `fkListed`: set by the first launch, cleared by the second.
+
+Its cost is an upper bound on what folding can save, because folding removes one such
+launch and keeps the work. Command: `ROUNDS=2 tools/scenario-matrix/run.sh perf2=256 ROW…`.
+Every row was bit for bit (`yes`), with each side twice, interleaved. All runs were under
+the third session's CPU load.
+
+| row | run 1, on / off ms | run 2, on / off ms | bound |
+|---|---|---|---|
+| `lab8_t2` (97.4 % of passes reuse) | 10.291 / 10.161 (+1.3 %) | 10.239 / 10.229 (+0.1 %) | ≤ 0.13 ms, ≤ 1.3 % |
+| `pile8` (82.4 % reuse) | 13.232 / 13.245 (−0.1 %) | 13.907 / 13.774 (+1.0 %) | ≤ 0.13 ms, ≤ 1.0 % |
+| `lab8_t18` | 13.960 / 13.841 (+0.9 %) | 13.888 / 13.818 (+0.5 %) | ≤ 0.12 ms, ≤ 0.9 % |
+| `derby20_t2` | 25.806 / 25.507 (+1.2 %) | 25.663 / 25.467 (+0.8 %) | ≤ 0.30 ms, ≤ 1.2 % |
+
+`pile8`'s two runs differ by 4–5 % from each other: the machine's load changed between
+runs. Within each run, the on and off sides agree within 1 %.
+
+The bound for fusing the triangle step, the tests and the post into one workgroup per owner
+on reuse passes is the same size: their launches stay in the schedule (builds need them
+apart) and would run empty instead.
+
+### 7.3 Candidate (d) by launch sizing alone: not bit-identical
+
+A group's levels launch on a substep with no hit takes the early end in
+`explicit_beams_fleet_once.slang`. That end still writes, for each member:
+- the level word 0 (when an owner is open);
+- `flOwnerEnd`: the per-car counts `flVehAt(1..4)` and the owner words cleared;
+- `flArgsZero`.
+
+A zero-size launch would leave all of these unwritten. They would have to move to another
+launch, and that touches the levels' kernel (PR #193), so (d) was not built.
+
+### 7.4 Where the reuse substep's time is
+
+From the §2.2 member-path profile of `lab8_t2`, µs a launch timed:
+
+| launch | µs |
+|---|---|
+| owners' parts | 37.0 |
+| grids (the kept tests) | 19.9 |
+| triangles / points | 14.9 |
+| post | 6.4 |
+
+The owners' parts are one workgroup doing per-car and per-pair serial work: the scans,
+`flOwnerPlan`, `fkCheck` and `fkDecide`. At about 1 ms a frame untimed, it is the only
+large lossless target left in the front. Speeding it up means changing the kernel's
+inside, not removing launches. It is not measured here.
