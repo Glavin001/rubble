@@ -419,6 +419,30 @@ Notes per item:
   back to B1 (fewer launches: fold passes, more substeps a launch), not to direct
   dispatch. The rigid tick's ~45 empty launches a step on a vehicle-only page (≈0.16 ms in
   Dawn) are a separate item: skip the rigid tick when there are no rigid bodies.
+- **Where the peak step goes under Dawn, by kernel (2026-12-03, main fd747ec69's build,
+  Dawn in Node on the M3 Max, the page's schedule: self split on, bit-exact off; a pass per
+  dispatch, which adds about 20 % to the frame, so read shares and differences, not totals).**
+  Ten worst steps against ten median steps, ms a frame (launches a frame):
+
+  | kernel | lab8 worst | lab8 median | derby8 worst | derby8 median |
+  |---|---|---|---|---|
+  | `selfsplit_member_vv_wide` (the cars' own step) | 6.95 (68) | 6.33 | 6.77 (68) | 6.27 |
+  | `split_grouplevels_wide` (ordered contact) | 3.72 (34) | 0.81 | 3.24 (34) | 2.78 |
+  | `split_tests_wide` | 2.55 (101) | 1.66 | 1.60 (101) | 1.11 |
+  | `split_fleetplan_wide` | 2.19 (101) | 1.99 | 1.77 (101) | 1.41 |
+  | `split_fleetfront_wide` | 0.98 (34) | 1.11 | 0.65 (34) | 0.54 |
+  | `selfsplit_walk_vv_wide` + `selfsplit_pairs_vv_wide` | 1.82 (68) | 1.56 | 1.27 (68) | 0.94 |
+  | `split_fleetpost_wide` | 0.28 (34) | 0.35 | 0.31 (34) | 0.22 |
+  | the rigid World's passes together | < 0.5 | < 0.4 | < 1.0 | < 0.3 |
+  | total (with the split's overhead) | 19.2 | 14.4 | 17.0 | 13.9 |
+
+  The lab's worst steps are 224–230 and 324–353 (t 3.7–5.9 s after the first moment at step
+  60; the page's first contact) and the derby's 446–452 and 497. What the peak adds over a
+  median step on the lab is the levels kernel (+2.9 ms, 109 µs a launch against 24) and the
+  tests (+0.9); the cars' own step moves by 0.6. The cars' own step is 6.3–7.0 ms on every
+  step: with it alone a step is within 1–2 ms of the 8 ms line, so no change to contact can
+  reach 8 ms on 8 cars without about halving that kernel. Tools and runs:
+  `rubble-artifacts/peak-split/` (`dawn-node/peaks.sh`, `runs/pk_lab8.json`, `pk_derby8.json`).
 - **C1.** Two changes wait on the owner (section 5); the launch count and the register
   count do not.
 - **D1.** Measure before building: one fixture at the ETK's peak, `cpl_plan` timed alone,
