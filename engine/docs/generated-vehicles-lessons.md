@@ -2271,9 +2271,9 @@ cars' doors behave, not a fault of the sedan's.
 | references, pole 80 | 3 to 204 | 57 to 91 | 148 to 249 | 59 to 80 % |
 
 The whole car's seams likewise (median 9 and 12 mm against 2 to 11 and 5 to 21; open share
-26 and 34 % against 10 to 32 and 19 to 42). The ETK's drawn seams cannot be measured this
-way (the film tool reads our converter's binding of a drawing to nodes, which a JBeam mod
-does not have); it is in the card's crash rows only. The shipped sedan is unchanged until the owner's review.
+26 and 34 % against 10 to 32 and 19 to 42). The ETK has no drawn seams to measure here:
+the local mod is its node-beam files alone (no body mesh of it is on this machine, checked),
+so there is no drawing to bind and film; it is in the card's crash rows only. The shipped sedan is unchanged until the owner's review.
 
 ### 30.13 The hood: held at its corners (2026-12-03)
 
