@@ -241,6 +241,13 @@ in the wall crashes. This was not diagnosed. Two leads, neither confirmed:
 - the new hinge pillar's weld to the firewall and cowl spans a 9 cm gap (the front group's
   panels end inboard of its inner wall).
 
+In the stills (wall at 56 km/h, offset at 64; side and front-left views, looked at beside the
+previous twin and the reference): the merged twin's front crushes less than before and much
+less than the reference's, its doors' window frames part from the roof along the whole side,
+the rear door opens a wide gap at the quarter, and the roof line kinks above the B-pillar. The
+reference's cabin and door lines stay closed while its front folds back to the wheel. So the
+picture agrees with the first lead: a front too strong for the cabin it now stands on.
+
 Diagnose it the usual way before changing anything (which part, which beam, when, and what
 the reference does there). But note the larger point: this is a second, direct measurement
 that **passing part rows on the old design's layout does not buy crash behaviour**, which
