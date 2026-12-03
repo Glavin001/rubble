@@ -48,6 +48,14 @@ GAUGE_AT = float(os.environ["FRAME_GAUGE_AT"]) if os.environ.get("FRAME_GAUGE_AT
 # FRAME_GAUGE_Q=FILE (unset by default): {"part": q, ...}, a part's own place in that range (a fit's
 # result, e.g. the cabin's parts where its strength across the planes meets the references')
 GAUGE_Q = json.load(open(os.environ["FRAME_GAUGE_Q"])) if os.environ.get("FRAME_GAUGE_Q") else {}
+# FRAME_GAUGE_AREA=1 (off by default): a drawn panel under FRAME_GAUGE_Q takes its gauge at q of
+# the references' area-weighted gauge range, not of their thinnest to thickest sheet. One panel
+# stands for a part's many sheets; the thickest (a 5.5 mm hinge plate in a door inner) is local,
+# and spread over the whole panel it made a door 2-4 times stronger along the car than the
+# references' and pulled the pillars together in the pole. The mass stays what the sheet range
+# gives (the references' part mass); what the thinner panel does not carry rides on it.
+GAUGE_AREA = os.environ.get("FRAME_GAUGE_AREA") == "1"
+AREA_RANGE = {}  # part -> (least, most) mm of the references' area-weighted gauge
 RANGE = {}  # part -> ((mass least, most) kg a car, (gauge least, most) mm), from the part table
 TABLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "docs", "vehicle-part-table.md")
 
@@ -78,6 +86,7 @@ def table():
                 g = mid(c[7])[0] if q is None else lo + q * (hi - lo)
                 gy[c[1]] = (g, mid(c[10])[0])
                 RANGE[c[1]] = (tuple(float(x) for x in c[3].split(" to ")), (lo, hi))
+                AREA_RANGE[c[1]] = tuple(float(x) for x in c[7].split(" to "))
         except ValueError:
             pass
     return sec, gy
@@ -156,6 +165,43 @@ def panel(cat, rows, P, gy, sub=4):
     return dict(catalog=cat, form="panel", gauge_m=g * 1e-3, yield_pa=y * 1e6, density_kg_m3=7850.0, e_pa=2.1e11,
                 mass_kg=round(area * g * 1e-3 * 7850, 3), added_kg=0.0, sheets=1, dropped_sheets=0, dropped_kg=0,
                 bbox=[lo, hi], residual_mm=[0, 0], panel=dict(grid=grid, surface="mid"))
+
+
+def mass_cap(parts, warn):
+    """FRAME_MASS_CAP=1 (off by default): no catalog part weighs more than the references' most a
+    car. A part over it (its sides together) takes a thinner gauge, down to the references'
+    thinnest by area, then a member's rings shrink about its path (a box's mass goes with its
+    perimeter; at most to half); a part at or under the most is unchanged. A part fitted at the
+    references' thickest sheet over all its area (or drawn larger than theirs) carries steel
+    they do not have, which is strength in the crash the references do not have."""
+    by = {}
+    for k, q in parts.items():
+        if q.get("catalog") in RANGE and q.get("gauge_m"):
+            by.setdefault(q["catalog"], []).append(k)
+    for cat, keys in sorted(by.items()):
+        (mlo, mhi), _ = RANGE[cat]
+        alo = AREA_RANGE.get(cat, (0.0, 0.0))[0]
+        m = sum(parts[k]["mass_kg"] for k in keys)
+        if m <= mhi or m <= 0:
+            continue
+        f = mhi / m
+        for k in keys:
+            q = parts[k]
+            g0 = q["gauge_m"] * 1e3
+            g = max(g0 * f, min(alo, g0))
+            rest = f * g0 / g
+            q["gauge_m"] = g * 1e-3
+            q["mass_kg"] = round(q["mass_kg"] * g / g0, 3)
+            if q.get("form") == "member":
+                n = len(q["member"]["path"])
+                q["member"]["wall_m"] = [g * 1e-3] * n
+                q["member"]["layers_m"] = [[g * 1e-3, 0.0, 0.0]] * n
+                if rest < 0.98:  # its own rings, scaled about the path (at most to half their size)
+                    s = max(rest, 0.5)
+                    q["member"]["sections"] = [[[round(x * s, 5), round(y * s, 5)] for x, y in r] for r in q["member"]["sections"]]
+                    q["mass_kg"] = round(q["mass_kg"] * s, 3)
+        m2 = sum(parts[k]["mass_kg"] for k in keys)
+        warn.append(f"{cat}: {m:.1f} -> {m2:.1f} kg (the references' most {mhi} kg)")
 
 
 def mass_fit(parts, made, sec, warn):
@@ -243,7 +289,15 @@ def main():
         if q.get("catalog") in GAUGE_Q and q.get("gauge_m") and q["catalog"] in RANGE:
             lo, hi = RANGE[q["catalog"]][1]
             g = (lo + GAUGE_Q[q["catalog"]] * (hi - lo)) * 1e-3
-            parts[k] = dict(q, gauge_m=g, mass_kg=round(q["mass_kg"] * g / q["gauge_m"], 3))
+            m = q["mass_kg"] * g / q["gauge_m"]
+            if GAUGE_AREA and q["catalog"] in AREA_RANGE:
+                alo, ahi = AREA_RANGE[q["catalog"]]
+                ga = (alo + GAUGE_Q[q["catalog"]] * (ahi - alo)) * 1e-3
+                if ga < g:
+                    ma = q["mass_kg"] * ga / q["gauge_m"]
+                    parts[k] = dict(q, gauge_m=ga, mass_kg=round(ma, 3), added_kg=round((q.get("added_kg") or 0.0) + m - ma, 3))
+                    continue
+            parts[k] = dict(q, gauge_m=g, mass_kg=round(m, 3))
     for cat, rungs in cmap["members"].items():
         for side, f in (("r", lambda x: x), ("l", mirror)):
             r = [[ix[f(n)] for n in rung] for rung in rungs]
@@ -285,6 +339,8 @@ def main():
     # closures: what their parts weigh beyond the fitted sheet rides on them
     if os.environ.get("FRAME_MASS_FIT") == "1":
         mass_fit(parts, frame_made, sec, warn)
+    if os.environ.get("FRAME_MASS_CAP") == "1":
+        mass_cap(parts, warn)
     if os.environ.get("FRAME_SKIN_MASS_FIT") == "1":  # (off by default) the drawn skin's parts, as mass_fit
         mass_fit(parts, {k for k in parts if k not in frame_made and parts[k].get("gauge_m") and parts[k].get("catalog")}, sec, warn)
     closure_nodes = set()
@@ -292,7 +348,8 @@ def main():
         ids = [i for i in range(len(N)) if part_of.get(i) in ps]
         closure_nodes |= set(ids)
         if key in parts:
-            parts[key]["added_kg"] = round(max(0.0, sum(M[i] for i in ids) - parts[key]["mass_kg"]), 3)
+            if ids:  # (a part listed with no nodes of the car's keeps its own riding mass)
+                parts[key]["added_kg"] = round(max(0.0, sum(M[i] for i in ids) - parts[key]["mass_kg"]), 3)
             if os.environ.get("FRAME_POINTS") == "1":  # (off by default) where the car keeps its closures' nodes
                 parts[key]["points"] = [[round(v, 4) for v in P[i]] for i in ids]
     # the rest rides on the body, less the fitted body steel and skin
