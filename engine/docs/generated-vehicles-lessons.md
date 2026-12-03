@@ -2706,3 +2706,18 @@ design's other faults, so a right part can score worse. The parts are to be prov
 twin of a reference (same layout, part by part against its summary: mass, gauge, extent,
 steel across each plane), where every number has one right answer, and the sedan then
 built from the proven parts.
+
+**The twin's first crashes, and what they separate.** `twin_midsize` with the reference's
+gauges on the design's shapes and the kit's roof rail: the reduction now puts its nodes
+where it puts the reference's (six along each sill between the pillars, seven to nine along
+each roof side; the kit sedan had twelve and five), and the car is worse than the kit
+sedan: at 80 km/h into the wall it folds at the cowl and the rear lifts (pictures:
+`out/kit/twin_midsize/<hash>/sheets`). Node placement is therefore not the difference to
+the reference; steel is. Across planes through the cabin the twin's body and doors carry
+what the reference's do, within a fifth, except in front of the door: 0.15 of the wheelbase
+behind the front axle the twin's body carries under a quarter of the reference's above a
+quarter of the roof height and 60 % below it. A reference's hinge pillar is 0.2 to 0.3 of
+the wheelbase long at its foot (the cowl side, with the upper rail landing in it); the
+design's is a 9 cm box at the door line. The kit sedan's twelve sill nodes were covering
+for that. Tool for the comparison: body and door force by height at stations through the
+cabin (to be added to `load_path.py`).
