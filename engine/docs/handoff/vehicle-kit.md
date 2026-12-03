@@ -1545,5 +1545,10 @@ part, `roofcmp.py` the roof's beams):
   skin fit, and with it the fit's own nodes (24 on the body, 8 on each front door), so those
   three meshes were the unfitted car, not the fitted car plus a few nodes: the floor above
   compared two different layouts, and the 55 against 43-45 is the fit's eight door nodes, not
-  noise. A fair floor varies the fitted car (`FE_SKIN_EXTRA` for the fit's part counts and the
-  body count from the fit's own report, then a few more).
+  noise. `floors.sh` with `FLOOR_FIT=1` now varies the fitted car: it fits once, takes the fit's
+  own counts from its report (`FE_SKIN_EXTRA` for the parts, the body's as the base) and adds
+  each EXTRA to the body (base + 0 reproduces car.sh's mesh byte for byte). On that fair floor
+  the second twin scores 55, 52, 52 and 52 of 67 (median 54), and the door openings agree across
+  meshes to 1-8 mm (the 80 km/h pole's struck door to 31 of 670 mm). So the twin's standing is
+  54 of 67, not 44, and a change of three rows is now above the floor. Every change is judged on
+  `FLOOR_FIT=1 floors.sh ... 0 2 4 6` and `ref_range.py` over the four meshes.

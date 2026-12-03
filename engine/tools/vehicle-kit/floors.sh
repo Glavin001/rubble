@@ -10,13 +10,28 @@
 # two cars inside that spread is the reduction's, not the cars'. (fe_convert's --nodes does not
 # move the mesh: the reduction's budget is set per part, from its mass and surface.) Each mesh
 # is a folder OUT_DIR/x<EXTRA>/ (car/, <crash>.json); a mesh already crashed is not redone.
-# Everything stays under out/ (local). Needs fe_convert and crash_ref built (see car.sh).
+# A skin-fitted car (FE_SKIN_FIT) needs FLOOR_FIT=1, below. Everything stays under out/ (local). Needs fe_convert and crash_ref built (see car.sh).
 cd "$(dirname "$0")/../.." || exit 1
 B=${CARGO_TARGET_DIR:-$PWD/target}/release/examples
 sum=${1:?floors.sh SUMMARY_DIR OUT_DIR [EXTRA ...]}; out=${2:?floors.sh SUMMARY_DIR OUT_DIR [EXTRA ...]}; shift 2
 EXTRAS=${*:-0 2 4 6}
 CRASHES=${CRASHES:-S11:56 S01:64 S13:32}
 mkdir -p "$out"
+# FLOOR_FIT=1 (off by default): the meshes vary the skin-fitted car. A hand count
+# (FE_BODY_SKIN_EXTRA) skips the skin fit and its nodes, so without this the meshes past the
+# first are the unfitted car. The fit runs once (OUT_DIR/fit); its own counts (its report's
+# "and K skin nodes fitted") become FE_SKIN_EXTRA for the other parts and the body's base,
+# and each EXTRA is added to that base.
+if [ "$FLOOR_FIT" = 1 ]; then
+  f=$out/fit; mkdir -p "$f"
+  [ "$KIT_HINTS" = 1 ] && python3 -I tools/vehicle-kit/kit_hints.py "$sum" > "$f/hints.json"
+  [ -f "$f/car/coarse.json" ] || env FE_SKIN_FIT=1 perl -e 'alarm 400; exec @ARGV' "$B/fe_convert" "$sum" --out "$f/car" --park 1 ${KIT_HINTS:+--hints "$f/hints.json"} > "$f/convert.log" 2>&1 </dev/null
+  base=$(sed -n 's/.*N2 body nodes: [0-9]* (and \([0-9]*\) skin nodes fitted.*/\1/p' "$f/convert.log" | head -1)
+  FE_SKIN_EXTRA=$(sed -n 's/.*N3 \([^ ]*\) nodes: [0-9]* (and \([0-9]*\) skin nodes fitted.*/\1:\2/p' "$f/convert.log" | paste -sd, -)
+  export FE_SKIN_EXTRA
+  EXTRAS=$(for x in $EXTRAS; do echo $((${base:-0} + x)); done)
+  echo "skin fit: body +${base:-0}, parts ${FE_SKIN_EXTRA:-none}; meshes x$(echo $EXTRAS | sed 's/ / x/g')"
+fi
 for x in $EXTRAS; do (
   d=$out/x$x
   if [ ! -f "$d/car/coarse.json" ]; then
