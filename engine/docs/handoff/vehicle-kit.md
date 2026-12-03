@@ -1533,3 +1533,17 @@ part, `roofcmp.py` the roof's beams):
   standing on four meshes after each change (`floors.sh` + `ref_range.py x0,x2,x4,x6`, about two
   minutes), and the reduction's sensitivity itself (plan step 3: declared hard points as seeds,
   the 1 % gauge test), since a twin whose rows flip with two skin nodes cannot be judged closer.
+- Gauge ends as node sets (2026-12-03). A gauge end may name several nodes joined by `+`; the
+  crash metrics then measure from their centroid (one-node ends read as before, byte for byte).
+  `twin_gauges.py` writes the K nearest twin nodes to the reference's point with
+  `TWIN_GAUGE_SET=K` (off by default; hub ends stay one node). On the four meshes above, K = 3
+  and 6 narrow the per-mesh scores (12 rows apart at K = 1, 10 at 3, 5 at 6) but move the end
+  off the reference's point (a roof end's centroid 105 mm away against 9 mm for its nearest
+  node), so the twin would measure a different place than the reference does: not adopted for
+  scoring. The finding that matters: meshes 2, 4 and 6 agree with each other to a few
+  millimetres at K = 1; the base mesh is the odd one. `FE_BODY_SKIN_EXTRA` set by hand skips the
+  skin fit, and with it the fit's own nodes (24 on the body, 8 on each front door), so those
+  three meshes were the unfitted car, not the fitted car plus a few nodes: the floor above
+  compared two different layouts, and the 55 against 43-45 is the fit's eight door nodes, not
+  noise. A fair floor varies the fitted car (`FE_SKIN_EXTRA` for the fit's part counts and the
+  body count from the fit's own report, then a few more).

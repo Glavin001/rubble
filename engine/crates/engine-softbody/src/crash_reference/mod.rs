@@ -77,6 +77,7 @@ pub enum Section {
 }
 
 /// A tape measure between two named nodes (door opening, wheelbase, roof height...).
+/// An end may name several nodes joined by `+` (`n1+n2+n3`): it is then their centroid.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Gauge {
     pub name: String,

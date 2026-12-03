@@ -156,7 +156,7 @@ struct BodyRec {
     seams: seams::Seams,
     /// Its raycast wheels' spin inertia (kg m², `drive.config.wheels` order).
     inertia: Vec<f64>,
-    gauges: Vec<(String, usize, usize, Track)>,
+    gauges: Vec<(String, Vec<usize>, Vec<usize>, Track)>,
     /// Robust extents ([`robust_extent`]): whole length, each side's, height.
     glength: ExtentTrack,
     gleft: ExtentTrack,
@@ -388,7 +388,7 @@ impl BodyRec {
                 }
             }
         }
-        let index = |name: &str| d.nodes.iter().position(|n| n.name == name);
+        let index = |name: &str| name.split('+').map(|s| d.nodes.iter().position(|n| n.name == s)).collect::<Option<Vec<usize>>>();
         let gauges = t.zones.gauges.iter().filter_map(|g| Some((g.name.clone(), index(&g.a)?, index(&g.b)?, Track::default()))).collect();
         let heading = b.heading();
         let ref_nodes: Vec<usize> = series::reference_nodes(t).into_iter().filter(|&i| i < pos.len()).collect();
@@ -512,11 +512,11 @@ impl BodyRec {
                 }
             }
         }
-        // (CRASH_GAUGE_TRACE=NAME, off by default: that gauge's change at every sample, to stderr)
-        let trace = std::env::var("CRASH_GAUGE_TRACE").ok();
+        let trace = std::env::var("CRASH_GAUGE_TRACE").ok(); // NAME: that gauge's change at every sample, to stderr
+        let at = |s: &[usize]| s.iter().map(|&i| pos.get(i).copied()).sum::<Option<Vec3>>().map(|p| p / s.len() as f32); // an end: its nodes' centroid
         for (n, a, b, tr) in &mut self.gauges {
-            if let (Some(pa), Some(pb)) = (pos.get(*a), pos.get(*b)) {
-                tr.push(f64::from(pa.distance(*pb)));
+            if let (Some(pa), Some(pb)) = (at(a), at(b)) {
+                tr.push(f64::from(pa.distance(pb)));
                 if trace.as_deref() == Some(n.as_str()) {
                     eprintln!("gauge {n} t {:.1} ms change {:.1} mm", t * 1e3, (tr.last - tr.rest) * 1e3);
                 }

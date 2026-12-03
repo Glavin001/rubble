@@ -18,9 +18,14 @@ A node-beam reference (a JBeam car): REF_DUMP is its `jbeam_dump`, REF_CRASH_JSO
 `drawn_summary.py` place the twin, and each end goes on the twin's nearest body node (a hub end
 on the hub node of the same wheel); the twin takes the reference's zones as well. Standard
 library only.
+
+TWIN_GAUGE_SET=K (off): each body end becomes the centroid of the twin's K nodes nearest the
+reference's point (written `n1+n2+...`), so a gauge does not depend on which one node a mesh
+puts nearest; the printed distance is the centroid's.
 """
 import json
 import math
+import os
 import sys
 
 
@@ -50,10 +55,11 @@ def main():
                 ends.append((r["name"], 0.0))
                 continue
             cand = [n for n in tw["nodes"] if n["part"] == r["part"] or r["part"] == "hub" and n["part"].startswith("hub")] or tw["nodes"]
-            n = min(cand, key=lambda n: (math.dist(n["pos"], r["pos"]), n["name"]))
-            ends.append((n["name"], math.dist(n["pos"], r["pos"])))
+            near = sorted(cand, key=lambda n: (math.dist(n["pos"], r["pos"]), n["name"]))[:1 if r["part"].startswith("hub") else max(1, int(os.environ.get("TWIN_GAUGE_SET", "1")))]
+            c = [sum(n["pos"][i] for n in near) / len(near) for i in range(3)]
+            ends.append(("+".join(n["name"] for n in near), math.dist(c, r["pos"])))
         out.append({"name": g["name"], "a": ends[0][0], "b": ends[1][0]})
-        print(f"{g['name']:16} {ends[0][0]:8} {1000 * ends[0][1]:4.0f} mm   {ends[1][0]:8} {1000 * ends[1][1]:4.0f} mm from the reference's points", file=sys.stderr)
+        print(f"{g['name']:16} {ends[0][0]:8.24} {1000 * ends[0][1]:4.0f} mm   {ends[1][0]:8.24} {1000 * ends[1][1]:4.0f} mm from the reference's points", file=sys.stderr)
     cj["gauges"] = out
     json.dump(cj, open(sys.argv[3], "w"))
 
