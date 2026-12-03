@@ -21,6 +21,11 @@ impl WgpuSim {
         self.gate_quiet_rounds = on;
     }
 
+    /// The uniform rest query's lanes (`EngineFeatures::rest_query_lanes`). Same candidates.
+    pub fn set_rest_query_lanes(&mut self, on: bool) {
+        self.rest_query_lanes = on;
+    }
+
     /// The previous step's manifold count as a planning hint beside [`Self::set_plan_hints`]:
     /// it sizes the warm-start record hash (one record per manifold), which contacts alone
     /// do not track (a collapsing pile loses contact points while manifolds rise).

@@ -2423,7 +2423,7 @@ impl World {
         }
         // Explicit vehicles: the last window's impulses, applied by the rigid step.
         part = span("world.explicit_before");
-        self.explicit_before_step(&mut enc)?;
+        self.explicit_before_rigid(&mut enc)?;
         part = span("world.rigid_encode");
         #[cfg(feature = "stress")]
         let in_step = fracture && self.fracture_in_step();

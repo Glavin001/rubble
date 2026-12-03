@@ -171,6 +171,11 @@ pub struct EngineFeatures {
     /// (default; `ENGINE_GATE=all` runs every round in full). Same flags
     /// (`docs/measurements/rigid-awake-cost.md`).
     pub gate_quiet_rounds: bool,
+    /// The awake-indexed uniform query with a lane per cell, a workgroup per listed
+    /// collider (default; `ENGINE_REST_QUERY=thread`: a thread per collider walking its
+    /// cells in turn). Same candidates (`docs/measurements/rigid-backend-gap.md`, "The
+    /// ring's wall impact").
+    pub rest_query_lanes: bool,
     /// Every solver iteration in one workgroup while at most 256 bodies were awake and
     /// 128 contacts formed last step (`ENGINE_SOLVE=dispatch` keeps a dispatch per colour
     /// and dual; same results).
@@ -229,6 +234,7 @@ impl Default for EngineFeatures {
             awake_body_passes: true,
             primal_tail: false,
             gate_quiet_rounds: true,
+            rest_query_lanes: true,
             solve_loop: true,
             archive_cold: true,
             archive_spread_rounds: 0,
@@ -282,6 +288,11 @@ impl EngineFeatures {
                 Some("quiet") => true,
                 Some("all") => false,
                 _ => d.gate_quiet_rounds,
+            },
+            rest_query_lanes: match env_str("ENGINE_REST_QUERY").as_deref() {
+                Some("lanes") => true,
+                Some("thread") => false,
+                _ => d.rest_query_lanes,
             },
             solve_loop: env_default_on("ENGINE_SOLVE", &["dispatch"]),
             archive_cold: env_str("ENGINE_ARCHIVE").as_deref() != Some("warm"),
