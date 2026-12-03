@@ -33,6 +33,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import part_classify as C  # noqa: E402
+import kit_geom as G  # noqa: E402
 
 RIGID = {"other_powertrain", "other_fuel", "other_subframe_front", "other_subframe_rear", "other_steering"}
 AS_BLOCK = {"subframe_front"}  # catalog body parts fitted as blocks (bolted on, not welded in; fit.py leaves them out)
@@ -67,6 +68,10 @@ def group(p, L):
         return g if g.startswith("other_") else "body"
     if 2200 < (mt.get("density") or 0) < 2800 and (mt.get("e_pa") or 0) > 5e10 and p["kind"] == "shell":
         return "glass"
+    # the outer skin that is not steel (bumper covers) is fit.py's, with its own mass: counted
+    # here too as riding trim, it was carried twice
+    if p.get("tri_count") and p.get("box_lo_m") and p.get("centroid_m") and G.skin_class(p, L):
+        return "skin"
     g = C.classify(f)
     if g == "other_test_equipment":
         return None
@@ -250,7 +255,7 @@ def main():
     counted = {g: sum(whole(p) for p in ps) for g, ps in by.items()}
     print(f"{len(m['parts'])} parts, {total:.1f} kg with a place")
     for g, kg in sorted(counted.items(), key=lambda kv: -kv[1]):
-        how = "rides" if g in RIDES or g in rides_too else "block" if g in RIGID else "wheels" if g in GEAR else "fit.py" if g in ("body", "glass") else "not written"
+        how = "rides" if g in RIDES or g in rides_too else "block" if g in RIGID else "wheels" if g in GEAR else "fit.py" if g in ("body", "glass", "skin") else "not written"
         print(f"  {g:28s} {kg:8.1f} kg  {how}")
     print(f"left out (no place, no mass, test equipment, null): {total - sum(counted.values()):.1f} kg")
     for b in res["blocks"]:

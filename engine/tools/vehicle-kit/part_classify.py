@@ -61,8 +61,12 @@ ALIASES = sorted({
 
 
 def steel(p):
+    """a sheet of the body's metal: steel, or aluminium by its modulus (an aluminium bumper beam is
+    structure; models give extrusions a density below 2,700, measured 2,255), not plastic or glass
+    (glass: 2,500 kg/m3 and 70 GPa like aluminium, but it yields near 30 MPa, aluminium past 100)"""
     mt = p.get("material") or {}
-    return (p["kind"] == "shell" and not p.get("excluded") and (mt.get("density") or 0) > 2600
+    d = mt.get("density") or 0
+    return (p["kind"] == "shell" and not p.get("excluded") and (d > 2600 or (d > 2000 and (mt.get("yield_pa") or 0) >= 1e8))
             and (mt.get("e_pa") or 0) > 5e10 and (p.get("thickness_m") or 0) > 0 and p.get("box_lo_m"))
 
 

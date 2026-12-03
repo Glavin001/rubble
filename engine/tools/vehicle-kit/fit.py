@@ -555,6 +555,10 @@ def fit_piece(job):
     out = dict(catalog=cat, side=side, form=None,
                gauge_m=round(sum(a * t for a, t in area) / sum(a for a, _ in area), 6),
                yield_pa=round(sum(m * y for m, y in ym) / sum(m for m, _ in ym)) if ym else 0.0,
+               # the material's own density and modulus (mass-weighted): aluminium and plastic are
+               # not steel, and a cover drawn at a generic plastic's density loses half its mass
+               density_kg_m3=round(sum(p["mass_kg"] * p["material"]["density"] for p in sheets) / max(1e-9, sum(p["mass_kg"] for p in sheets)), 1),
+               e_pa=round(sum(p["mass_kg"] * (p["material"].get("e_pa") or 0) for p in sheets) / max(1e-9, sum(p["mass_kg"] for p in sheets))),
                mass_kg=round(sum(p["mass_kg"] for p in sheets) + sum(p["mass_kg"] for p in extra), 4),
                added_kg=round(sum(p.get("added_mass_kg") or 0.0 for p in sheets + extra), 4),
                sheets=len(sheets) + len(extra), dropped_sheets=len(extra), dropped_kg=round(sum(p["mass_kg"] for p in extra), 4),
@@ -581,7 +585,7 @@ def fit_piece(job):
             break
     if best is None:
         return key, None
-    order = ["catalog", "side", "form", "gauge_m", "yield_pa", "mass_kg", "added_kg", "sheets", "dropped_sheets", "dropped_kg", "bbox",
+    order = ["catalog", "side", "form", "gauge_m", "yield_pa", "density_kg_m3", "e_pa", "mass_kg", "added_kg", "sheets", "dropped_sheets", "dropped_kg", "bbox",
              "residual_mm", "residual_detail_mm", "member", "panel", "panels"]
     return key, {k: best[k] for k in order if k in best}
 

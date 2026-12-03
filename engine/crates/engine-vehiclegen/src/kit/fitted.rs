@@ -398,7 +398,11 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
     for (name, part) in parts {
         let catalog = part["catalog"].as_str().unwrap_or(name);
         let gauge = part["gauge_m"].as_f64().unwrap_or(1.0e-3).clamp(0.4e-3, 6.0e-3);
-        let mat = if catalog.contains("glass") { Material::Glass } else if catalog.contains("cover") || catalog.contains("lamp") { Material::Plastic } else { material(part["yield_pa"].as_f64().unwrap_or(240e6)) };
+        let yield_pa = part["yield_pa"].as_f64().unwrap_or(240e6);
+        // a fit that carries the material's own density (`fit.py` `density_kg_m3`): a light
+        // metal (aluminium) is a metal by its own numbers, not steel of the nearest grade
+        let light = part["density_kg_m3"].as_f64().filter(|d| *d < 5000.0 && !catalog.contains("glass") && !catalog.contains("cover") && !catalog.contains("lamp"));
+        let mat = if catalog.contains("glass") { Material::Glass } else if catalog.contains("cover") || catalog.contains("lamp") { Material::Plastic } else { light.map_or_else(|| material(yield_pa), |density| Material::Metal { density, e_pa: part["e_pa"].as_f64().unwrap_or(7.0e10), yield_pa, flow_pa: 1.25 * yield_pa }) };
         let steel = matches!(mat, Material::Steel(_) | Material::Metal { .. });
         // `whole_across`: a member running across the car stays one sheet, so the reduction's
         // cuts across the car (which take parts whose steel runs across) see its closed cell
@@ -433,13 +437,16 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
                 let opened = open.last().filter(|o: &&(String, usize)| &o.0 == name).cloned();
                 for (k, (mesh, w)) in meshes.into_iter().enumerate() {
                     let gauge = if kg > 0.0 && wa > 0.0 && steel { (w * kg / (wa * mat.density())).clamp(0.4e-3, 6.0e-3) } else { gauge };
+                    // a cover or pane whose fit carries its own density keeps its measured mass:
+                    // what the kit's generic plastic or glass leaves short rides on the sheet
+                    let short = if !steel && wa > 0.0 && part["density_kg_m3"].is_number() { (w * kg * area(&mesh) / wa - area(&mesh) * gauge * mat.density()).max(0.0) } else { 0.0 };
                     let mut piece = Piece::sheet(if k == 0 { name.clone() } else { format!("{name}_s{}", k + 1) }, role(catalog), mat, gauge, mesh);
                     // (a catalog part the measured car bolts to the body, not welded: `bolted`)
                     if bolted.contains(&catalog) && piece.role == Role::Body {
                         piece.role = Role::Bolted;
                     }
                     // (what rides on the part in the measured object: sealer, trim, wiring)
-                    piece.mass = part["added_kg"].as_f64().unwrap_or(0.0) / n as f64;
+                    piece.mass = part["added_kg"].as_f64().unwrap_or(0.0) / n as f64 + short;
                     piece.outer = catalog.contains("outer") || matches!(role(catalog), Role::Closure | Role::Bolted) || catalog.starts_with("roof_panel");
                     if let Some(o) = opened.as_ref().filter(|_| k > 0) {
                         open.push((piece.name.clone(), o.1));

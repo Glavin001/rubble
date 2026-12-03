@@ -658,6 +658,44 @@ part, `roofcmp.py` the roof's beams):
   (beams crossing a plane through the pole, both cars), before any further fix. The
   stations also fall on fitted "members" that are panels (the rear upper body side, the
   trunk lid's ribs): `across` takes `form == member` from `fit.py` at its word.
+- Pole measures, measured car against twin, run 0: the same work (28.9 against 28.7 kJ, the
+  cabin's 22 against 25), but the struck side goes in 598 mm at peak against 477 (residual
+  414 against 270) and the car wraps round the pole (struck side shortens 77 against 35).
+  The struck side's own beams along the car, cut across at the pole (`out/kit/fit/sidecut.py`),
+  match; the whole body's bending about a vertical axis at the floor is 75-80 % of the
+  measured car's at the pole (its roof band 70 %), and with `across_stations` half (which is
+  why it made the pole worse: its hard points took node share from the floor's spread).
+  The same floor support (1.6 mm, along the car at x 0.40-0.51) reduces to beams a quarter
+  to a third as stiff in the twin, at similar yields: the spring fit or the node masses
+  there, not the steel. Next to measure.
+
+### The skin's mass, and the aluminium rear beam (2026-12-03, night)
+
+- Picture check at rest: the twin's bumper covers were missing from the drawing's colours.
+  Three faults at the source, all in tools and the fit, none in the defaults:
+  - `part_classify.steel`: body metal was density above 2,600 kg/m³, so the measured car's
+    aluminium rear bumper beam (2,255 kg/m³, 70 GPa, 310 MPa, 3.5 kg) was not structure;
+    `kit_geom.skin_class` then took it as the rear cover (cover 7.1 kg at 163 MPa, no
+    beam). Now metal also means density above 2,000 with a yield of 100 MPa or more (glass
+    has the same density and modulus but yields near 30 MPa).
+  - `fit.py` writes each part's own density and modulus (`density_kg_m3`, `e_pa`); the kit
+    makes a light metal a metal by its own numbers, and a cover or pane keeps its measured
+    mass (the kit's generic plastic and glass left the front cover 2.6 kg of 5.1, the
+    windshield 5.6 of 15.9, the rear window 3.5 of 9.7). Fits without the fields build as
+    before (the working twin's hash is unchanged).
+  - `fit_lumps.py` counted the outer skin that `fit.py` fits (door windows, laminate
+    midlayers, covers: 25.7 kg) again as riding trim. Now left to `fit.py`.
+- Result (`out/kit/fit/twin_skin_params.json`, fit `fit_mat.json`, lumps
+  `*_lumps_skin.json`): 1,437.6 kg (measured 1,435.6; was 1,438.0 only because the
+  double count hid the short glass). Four meshes, 31 rows each (was 29-32). Better: offset
+  wheelbase 300-321 mm (302-315; was 231-234), wall wheelbase 171-181 (207-217; 121-146),
+  pole driver's door 44-56 (56-69; 26-35). Worse: wall roof 72-208 (1-3; 56-77), pole cabin
+  width 346-365 (213-277; 314-338). Adopted as the working twin: the mass by part is now
+  the measured car's.
+- Pictures (twin under the measured car, wall, offset, pole): the covers now draw; in the
+  offset and the pole the twin's front cover, now at its measured mass, hangs down in two
+  flaps where the measured car's sags in one piece. Next: the cover's clips and bolts
+  against the measured car's (connection census for the cover).
 
 ## TODO, in order
 
