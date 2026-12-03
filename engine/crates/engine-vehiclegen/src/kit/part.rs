@@ -148,6 +148,30 @@ pub trait PartDef {
     fn build(&self, ctx: &Ctx) -> Result<PartOut, String>;
 }
 
+/// A design's own sheets at a stated gauge and grade: the part keeps the geometry the design
+/// drew (until the kit draws it) and takes its steel from the part table. `names` are the
+/// design's sheets (a name ending `*` is a prefix).
+pub struct Resheet {
+    pub slot: &'static str,
+    pub names: &'static [&'static str],
+    pub gauge: f64,
+    pub grade: crate::structure::Grade,
+}
+
+impl PartDef for Resheet {
+    fn slot(&self) -> &'static str {
+        self.slot
+    }
+    fn build(&self, ctx: &Ctx) -> Result<PartOut, String> {
+        let is = |n: &str| self.names.iter().any(|r| r.strip_suffix('*').map_or(*r == n, |pre| n.starts_with(pre)));
+        let sheets: Vec<Sheet> = ctx.base.iter().filter(|s| is(&s.name)).map(|s| Sheet { rides: 0.0, ..Sheet::steel(s.name.clone(), self.grade, self.gauge, (s.v.clone(), s.t.clone())) }).collect();
+        if sheets.is_empty() {
+            return Err(format!("the design has none of {:?}", self.names));
+        }
+        Ok(PartOut { replaces: sheets.iter().map(|s| s.name.clone()).collect(), sheets, ..PartOut::default() })
+    }
+}
+
 /// The checks every part's output passes (the kit's rules; the messages name the sheet).
 pub fn check(out: &PartOut) -> Result<(), String> {
     for s in &out.sheets {

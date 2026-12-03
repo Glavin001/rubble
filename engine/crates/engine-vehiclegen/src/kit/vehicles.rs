@@ -25,21 +25,43 @@ fn sedan_parts() -> Vec<Box<dyn PartDef>> {
     vec![Box::new(FrontRail::default()), Box::new(UpperRail::default()), Box::new(RearCrossMember::default()), Box::new(RearWheelHouse::default()), Box::new(LockPillar::default()), Box::new(RearRail::default())]
 }
 
-/// The mid-size twin's parts: every part of the catalog, each at its reference's extent.
+/// The mid-size twin's parts: every part of the catalog, each at its reference's steel and
+/// extent. A part the kit does not draw yet keeps the design's geometry at the reference's
+/// gauge and grade ([`Resheet`]); `twin_parts.py` lists what still differs, worst first.
 fn twin_parts() -> Vec<Box<dyn PartDef>> {
     use super::front::{Cowl, FrontRail, UpperRail};
     use super::rear::{LockPillar, RearCrossMember, RearRail, RearWheelHouse};
     use super::tower::{StrutTower, WheelHouseInner};
+    use super::Resheet;
+    use crate::structure::Grade::{Bh, Dp600, Hsla};
+    let re = |slot, names, mm: f64, grade| -> Box<dyn PartDef> { Box::new(Resheet { slot, names, gauge: mm * 1e-3, grade }) };
     vec![
+        // front
+        re("firewall", &["firewall"], 1.15, Bh),
+        re("radiator_support", &["rad_support_*"], 1.4, Hsla),
         Box::new(FrontRail::default()),
-        Box::new(UpperRail::default()),
+        Box::new(UpperRail { gauge: 1.15e-3, grade: Bh, ..UpperRail::default() }),
         Box::new(Cowl::default()),
         Box::new(WheelHouseInner::default()),
         Box::new(StrutTower::default()),
+        // cabin
+        re("floor_pan", &["floor_pan"], 0.75, Bh),
+        re("heel_kick", &["heel_kick"], 1.15, Dp600),
+        re("hinge_pillar", &["hinge_pillar_*"], 1.06, Hsla),
+        re("a_pillar", &["a_pillar_*"], 1.32, Hsla),
+        re("roof_rail", &["roof_rail_*"], 1.46, Dp600),
+        re("header_front", &["windscreen_header"], 1.32, Dp600),
+        re("header_rear", &["rear_header"], 0.63, Bh),
+        re("roof_panel", &["roof_panel"], 1.0, Bh),
+        re("c_pillar", &["c_pillar_*"], 0.75, Bh),
+        // rear
+        re("rear_floor", &["rear_floor"], 0.82, Bh),
+        re("parcel_shelf", &["parcel_shelf"], 1.07, Bh),
+        re("rear_panel", &["tail_panel"], 0.67, Bh),
         Box::new(RearCrossMember::default()),
-        Box::new(RearWheelHouse::default()),
+        Box::new(RearWheelHouse { gauge: 0.8e-3, ..RearWheelHouse::default() }),
         Box::new(LockPillar::default()),
-        Box::new(RearRail::default()),
+        Box::new(RearRail { gauge: 1.58e-3, grade: Dp600, ..RearRail::default() }),
     ]
 }
 

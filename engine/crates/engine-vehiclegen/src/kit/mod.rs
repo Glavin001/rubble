@@ -32,5 +32,5 @@ pub mod vehicles;
 
 pub use join::{Join, JoinKind};
 pub use layout::Layout;
-pub use part::{Class, Ctx, HardPoint, Material, PartDef, PartOut, Sheet};
+pub use part::{Class, Ctx, HardPoint, Material, PartDef, PartOut, Resheet, Sheet};
 pub use vehicles::{find, Vehicle, VEHICLES};
