@@ -418,6 +418,17 @@ pub fn share_bolts_in(seeds: &mut [DVec3], tags: &[String], on: bool) -> (Vec<f6
     (dist, shared)
 }
 
+/// A kit vehicle's hard points (`Model::hard_points`): seeds of the group that hosts the part
+/// each is on.
+fn hard_point_seeds(s: &Summary, cls: &Classification, seeds: &mut [Vec<DVec3>], tags: &mut [Vec<String>]) {
+    for h in &s.model.hard_points {
+        if let Some(classify::Host::Group(g)) = s.part_index.get(&h.part).map(|&i| cls.host[i]) {
+            seeds[g].push(DVec3::from_array(h.pos_m));
+            tags[g].push(format!("hard point {}", h.name));
+        }
+    }
+}
+
 pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
     super::skin_fit::fit(s, o)
 }
@@ -428,22 +439,15 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     for gr in &cls.groups {
         d.groups.push(DGroup { name: gr.name.clone(), kind: gr.kind, zone: zone_of(gr.kind, &gr.name), mirror: gr.mirror, prefix: nodes::prefix(&gr.name, gr.kind) });
     }
-    let mut seeds: Vec<Vec<DVec3>> = vec![Vec::new(); cls.groups.len()];
-    // what each seed stands for (the node-use table, [`node_use`])
-    let mut tags: Vec<Vec<String>> = vec![Vec::new(); cls.groups.len()];
+    // each group's seeds, and what each stands for (the node-use table, [`node_use`])
+    let (mut seeds, mut tags): (Vec<Vec<DVec3>>, Vec<Vec<String>>) = (vec![Vec::new(); cls.groups.len()], vec![Vec::new(); cls.groups.len()]);
     for st in &sites {
         seeds[st.g].push(DVec3::from_array(st.at));
         tags[st.g].push(format!("own site {:?}", st.kind));
         seeds[st.to].push(DVec3::from_array(st.to_at));
         tags[st.to].push(site_tag(&cls, st));
     }
-    // a kit vehicle's hard points: seeds of the group that hosts the part each is on
-    for h in &s.model.hard_points {
-        if let Some(classify::Host::Group(g)) = s.part_index.get(&h.part).map(|&i| cls.host[i]) {
-            seeds[g].push(DVec3::from_array(h.pos_m));
-            tags[g].push(format!("hard point {}", h.name));
-        }
-    }
+    hard_point_seeds(s, &cls, &mut seeds, &mut tags);
     let carrier = cls.groups.iter().position(|g| g.kind == Kind::Frame).unwrap_or(0);
     // each hub's links land on the carrier at its FE joins (strut tops, arm bushings, leaf
     // spring hangers and shackles): seeds there on a sheet carrier; a wheel with no such join
