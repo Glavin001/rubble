@@ -72,6 +72,43 @@ pub fn member_of(name: &str) -> &str {
     }
 }
 
+/// The gap between a member's nested sheets (m; an estimate: a reinforcement sits a few
+/// millimetres inside the sheet over it, and spot welds join them).
+pub const LAYER_GAP: f64 = 0.005;
+/// A nested layer thinner than this share of the thickest is left out (its steel stays in the
+/// others, the run's mass is kept).
+pub const LAYER_LEAST: f64 = 0.25;
+
+/// A run's nested sheets as shares of its wall, thickest first: each layer's mean gauge over
+/// the run's stations (`layers_m`, the fit's measure), those under [`LAYER_LEAST`] of the
+/// thickest left out. Nested sheets are kept apart because a section's strength is not its
+/// summed gauge: a sheet's buckling load grows as its gauge squared (Winter), so one sheet as
+/// thick as two nested ones carries about twice their load.
+pub fn nested(lay: &[Vec<f64>]) -> Vec<f64> {
+    let n = lay.iter().map(Vec::len).max().unwrap_or(0);
+    let g: Vec<f64> = (0..n).map(|j| lay.iter().map(|l| l.get(j).copied().unwrap_or(0.0)).sum::<f64>() / lay.len() as f64).collect();
+    let top = g.iter().copied().fold(0.0, f64::max);
+    let keep: Vec<f64> = g.into_iter().filter(|&x| top > 0.0 && x >= LAYER_LEAST * top).collect();
+    let sum: f64 = keep.iter().sum();
+    if sum > 0.0 { keep.iter().map(|x| x / sum).collect() } else { vec![1.0] }
+}
+
+/// A section's outline moved `d` towards its centre (point by point).
+pub fn inset(ring: &[[f64; 2]], d: f64) -> Vec<[f64; 2]> {
+    if d <= 0.0 || ring.is_empty() {
+        return ring.to_vec();
+    }
+    let c = ring.iter().fold([0.0, 0.0], |c, p| [c[0] + p[0], c[1] + p[1]]).map(|x| x / ring.len() as f64);
+    ring.iter()
+        .map(|p| {
+            let (dx, dy) = (p[0] - c[0], p[1] - c[1]);
+            let r = dx.hypot(dy);
+            let k = if r > 2.0 * d { (r - d) / r } else { 0.5 };
+            [c[0] + dx * k, c[1] + dy * k]
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -88,5 +125,19 @@ mod tests {
         assert_eq!(flat, vec![(0, 9, 1.0)]);
         assert_eq!(member_of("a_pillar_l_s2"), "a_pillar_l");
         assert_eq!(member_of("sill_l"), "sill_l");
+    }
+
+    #[test]
+    fn kit_nested_layers_keep_the_wall_and_drop_slivers() {
+        // two sheets of 2 and 1 mm and a 0.2 mm sliver (a third sheet on few rays)
+        let s = nested(&[vec![2e-3, 1e-3, 0.2e-3], vec![2e-3, 1e-3, 0.2e-3]]);
+        assert_eq!(s.len(), 2, "{s:?}");
+        assert!((s.iter().sum::<f64>() - 1.0).abs() < 1e-12 && (s[0] / s[1] - 2.0).abs() < 1e-9);
+        assert_eq!(nested(&[]), vec![1.0]);
+        // an inset outline lies `d` inside a square's corners' radius and keeps its point count
+        let sq = [[0.05, 0.05], [-0.05, 0.05], [-0.05, -0.05], [0.05, -0.05]];
+        let i = inset(&sq, LAYER_GAP);
+        assert_eq!(i.len(), 4);
+        assert!((i[0][0].hypot(i[0][1]) - (0.05f64.hypot(0.05) - LAYER_GAP)).abs() < 1e-12);
     }
 }

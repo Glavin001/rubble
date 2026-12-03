@@ -553,6 +553,15 @@ part, `roofcmp.py` the roof's beams):
   Each is a fitted shape read differently from the real sheets, not steel in the wrong place.
   Next: fit a member's nested sheets where they are nested only (the rail root), fit the
   cross-car beam's pieces along the tubes' own axes, and the sill's flanges.
+- The cross-car beam: the measured car's reduction hosts it as "joined to the body by
+  rigid_body" and gives it no body strength, as the real beam is bolted. The kit welded it as
+  body. Fit parameter `bolted` (catalog parts bolted to the body, not welded; empty by
+  default). With `bolted: ["cross_car_beam"]` on the face-split twin, four meshes, 26-27 rows:
+  offset driver's door 106-129 mm (was 266-275; measured 54-67), offset crush 706-718 (709-713),
+  offset pulse 60-75 g (61-63), wall doors 49-69 and 48-77 (42-56); worse: offset passenger's
+  door 62-74 (40-44), pole roof drop 441-456 (18-24), pole driver's door 92-103 (56-69). The
+  twin's roof and B-pillar were held up in the pole by a beam the measured car does not count:
+  that is the pole's real gap. Working configuration now `out/kit/fit/twin_ppb_params.json`.
 
 ## TODO, in order
 

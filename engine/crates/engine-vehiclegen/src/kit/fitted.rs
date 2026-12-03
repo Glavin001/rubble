@@ -47,7 +47,7 @@ pub fn role(catalog: &str) -> Role {
 
 /// A member swept through its stations: one mesh, or with `split` one per run of its wall
 /// ([`super::wall_runs`]), each with its wall relative to the member's mean; with `layers`
-/// each run as the nested sheets the fit measured there ([`nested`]).
+/// each run as the nested sheets the fit measured there ([`super::wall_runs::nested`]).
 fn member(m: &Value, split: bool, layers: bool) -> Result<(Vec<(super::shape::Tri, f64)>, bool), String> {
     let pts = |k: &str| -> Result<Vec<DVec3>, String> { m[k].as_array().ok_or(format!("member: no `{k}`"))?.iter().map(|p| v3(p).ok_or(format!("member: a bad point in `{k}`"))).collect() };
     let (path, u, v) = (pts("path")?, pts("u")?, pts("v")?);
@@ -68,50 +68,13 @@ fn member(m: &Value, split: bool, layers: bool) -> Result<(Vec<(super::shape::Tr
     let lay: Vec<Vec<f64>> = m["layers_m"].as_array().map_or_else(Vec::new, |v| v.iter().map(|l| l.as_array().map_or_else(Vec::new, |l| l.iter().filter_map(Value::as_f64).collect())).collect());
     let mut out = Vec::new();
     for &(a, b, w) in &runs {
-        let shares = if layers && lay.len() == st.len() { nested(&lay[a..=b]) } else { vec![1.0] };
+        let shares = if layers && lay.len() == st.len() { super::wall_runs::nested(&lay[a..=b]) } else { vec![1.0] };
         for (j, share) in shares.into_iter().enumerate() {
-            let inset: Vec<prim::Station> = st[a..=b].iter().map(|s| prim::Station { ring: inset(&s.ring, j as f64 * LAYER_GAP), ..s.clone() }).collect();
+            let inset: Vec<prim::Station> = st[a..=b].iter().map(|s| prim::Station { ring: super::wall_runs::inset(&s.ring, j as f64 * super::wall_runs::LAYER_GAP), ..s.clone() }).collect();
             out.push((prim::sweep(&inset, closed)?, w * share));
         }
     }
     Ok((out, closed))
-}
-
-/// The gap between a member's nested sheets (m; an estimate: a reinforcement sits a few
-/// millimetres inside the sheet over it, and spot welds join them).
-pub const LAYER_GAP: f64 = 0.005;
-/// A nested layer thinner than this share of the thickest is left out (its steel stays in the
-/// others, the run's mass is kept).
-pub const LAYER_LEAST: f64 = 0.25;
-
-/// A run's nested sheets as shares of its wall, thickest first: each layer's mean gauge over
-/// the run's stations (`layers_m`, the fit's measure), those under [`LAYER_LEAST`] of the
-/// thickest left out. Nested sheets are kept apart because a section's strength is not its
-/// summed gauge: a sheet's buckling load grows as its gauge squared (Winter), so one sheet as
-/// thick as two nested ones carries about twice their load.
-fn nested(lay: &[Vec<f64>]) -> Vec<f64> {
-    let n = lay.iter().map(Vec::len).max().unwrap_or(0);
-    let g: Vec<f64> = (0..n).map(|j| lay.iter().map(|l| l.get(j).copied().unwrap_or(0.0)).sum::<f64>() / lay.len() as f64).collect();
-    let top = g.iter().copied().fold(0.0, f64::max);
-    let keep: Vec<f64> = g.into_iter().filter(|&x| top > 0.0 && x >= LAYER_LEAST * top).collect();
-    let sum: f64 = keep.iter().sum();
-    if sum > 0.0 { keep.iter().map(|x| x / sum).collect() } else { vec![1.0] }
-}
-
-/// A section's outline moved `d` towards its centre (point by point).
-fn inset(ring: &[[f64; 2]], d: f64) -> Vec<[f64; 2]> {
-    if d <= 0.0 || ring.is_empty() {
-        return ring.to_vec();
-    }
-    let c = ring.iter().fold([0.0, 0.0], |c, p| [c[0] + p[0], c[1] + p[1]]).map(|x| x / ring.len() as f64);
-    ring.iter()
-        .map(|p| {
-            let (dx, dy) = (p[0] - c[0], p[1] - c[1]);
-            let r = dx.hypot(dy);
-            let k = if r > 2.0 * d { (r - d) / r } else { 0.5 };
-            [c[0] + dx * k, c[1] + dy * k]
-        })
-        .collect()
 }
 
 /// A part pressed round several faces: one panel per face, in one mesh (the panels meet at
@@ -404,6 +367,7 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
     let mut skipped = Vec::new();
     let mut open = Vec::new();
     let parts = fit["parts"].as_object().ok_or("fit: no parts")?;
+    let bolted: Vec<&str> = p["bolted"].as_array().map_or_else(Vec::new, |v| v.iter().filter_map(Value::as_str).collect());
     for (name, part) in parts {
         let catalog = part["catalog"].as_str().unwrap_or(name);
         let gauge = part["gauge_m"].as_f64().unwrap_or(1.0e-3).clamp(0.4e-3, 6.0e-3);
@@ -440,6 +404,10 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
                 for (k, (mesh, w)) in meshes.into_iter().enumerate() {
                     let gauge = if kg > 0.0 && wa > 0.0 && steel { (w * kg / (wa * mat.density())).clamp(0.4e-3, 6.0e-3) } else { gauge };
                     let mut piece = Piece::sheet(if k == 0 { name.clone() } else { format!("{name}_s{}", k + 1) }, role(catalog), mat, gauge, mesh);
+                    // (a catalog part the measured car bolts to the body, not welded: `bolted`)
+                    if bolted.contains(&catalog) && piece.role == Role::Body {
+                        piece.role = Role::Bolted;
+                    }
                     // (what rides on the part in the measured object: sealer, trim, wiring)
                     piece.mass = part["added_kg"].as_f64().unwrap_or(0.0) / n as f64;
                     piece.outer = catalog.contains("outer") || matches!(role(catalog), Role::Closure | Role::Bolted) || catalog.starts_with("roof_panel");
@@ -477,21 +445,3 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
     Ok(a)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn kit_nested_layers_keep_the_wall_and_drop_slivers() {
-        // two sheets of 2 and 1 mm and a 0.2 mm sliver (a third sheet on few rays)
-        let s = nested(&[vec![2e-3, 1e-3, 0.2e-3], vec![2e-3, 1e-3, 0.2e-3]]);
-        assert_eq!(s.len(), 2, "{s:?}");
-        assert!((s.iter().sum::<f64>() - 1.0).abs() < 1e-12 && (s[0] / s[1] - 2.0).abs() < 1e-9);
-        assert_eq!(nested(&[]), vec![1.0]);
-        // an inset outline lies `d` inside a square's corners' radius and keeps its point count
-        let sq = [[0.05, 0.05], [-0.05, 0.05], [-0.05, -0.05], [0.05, -0.05]];
-        let i = inset(&sq, LAYER_GAP);
-        assert_eq!(i.len(), 4);
-        assert!((i[0][0].hypot(i[0][1]) - (0.05f64.hypot(0.05) - LAYER_GAP)).abs() < 1e-12);
-    }
-}
