@@ -631,6 +631,16 @@ def main():
     except ValueError:
         res = [fit_piece(j) for j in jobs]
     parts = {k: f for k, f in sorted(res) if f}
+    # a skin part's measured partners: the catalog parts its sheets are joined to (the kit
+    # holds it only to those; a cover bracketed to the beam behind it hung off in a crash)
+    cat_of_id = {p["id"]: car.cat_of[g][0] for g, ps in car.groups.items() for p in ps}
+    for key, cat, side, g, extra in jobs:
+        if cat.startswith("bumper_cover") and key in parts:  # (panes: not yet measured with it)
+            ids = {p["id"] for p in g + extra}
+            got = {cat_of_id.get(j["b"] if j["a"] in ids else j["a"]) for j in car.m.get("joins", []) if (j["a"] in ids) != (j["b"] in ids)}
+            got = sorted(c for c in got if c and c != cat)
+            if got:  # (none measured: the kit's own rule holds it)
+                parts[key]["fastened_to"] = got
     L = car.L
     doc = dict(format=1, frame={k: round(L[k], 5) for k in ("zf", "wb", "y0", "H")}, layout=fit_layout.layout(car), parts=parts)
     os.makedirs(os.path.dirname(os.path.abspath(a[1])), exist_ok=True)

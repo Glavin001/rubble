@@ -470,6 +470,10 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
     let lips = close_open_members(&mut a, &open, p["lip_reach"].as_f64().unwrap_or(0.03));
     a.notes.push(format!("open members: {} lip points laid on the sheet beside them", lips));
     weld_touching(&mut a, p["reach"].as_f64().unwrap_or(0.015), 0.045, 4);
+    let dropped = super::partners::keep_measured(&mut a, parts, &cats);
+    if dropped > 0 {
+        a.notes.push(format!("skin held only where the measured object holds it: {dropped} fastenings dropped"));
+    }
     let members: Vec<String> = a.pieces.iter().filter(|q| parts.get(super::wall_runs::member_of(&q.name)).is_some_and(|v| v["form"] == "member")).map(|q| q.name.clone()).collect();
     if p["member_joints"].as_bool().unwrap_or(true) {
         member_joints(&mut a, &members, p["joint_ends"].as_bool().unwrap_or(false));

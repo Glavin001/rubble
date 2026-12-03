@@ -744,3 +744,13 @@ part, `roofcmp.py` the roof's beams):
   twin's run are copied to `~/Development/rubble-artifacts/vehicle-kit/` on the owner's
   machine (not in the repository); the originals are in worktrees' `out/` folders.
 - `__pycache__/` is ignored (it was untracked).
+- Done (`fit.py` writes `fastened_to` for bumper covers, the catalog parts the measured car
+  joins them to; `kit/partners.rs` drops any other fastening of them; fits without the
+  field build as before): the front cover is held by the fenders and the radiator support
+  only, the rear by the body sides. Four meshes 35, 31, 33, 32 rows (was 31 each). Better:
+  wall roof 42-93 mm (72-208; measured 1-3), wall cabin width 29-47 (54-70; 33-42), offset
+  driver's door 73-76 (98-108; 54-67). Worse: offset wheelbase 356-376 (300-321; 302-315),
+  pole wheelbase 90-125 (74-82; 32-39). Adopted (`out/kit/fit/twin_pt_params.json`, fit
+  `fit_pt.json`). The pictures are unchanged: the front cover still hangs in two flaps in the
+  offset and the pole, so the beam fastening was not their cause. Panes' measured partners
+  are written by the same code once measured (`fit.py` takes bumper covers only for now).
