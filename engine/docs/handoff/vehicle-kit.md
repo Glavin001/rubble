@@ -2356,3 +2356,20 @@ part, `roofcmp.py` the roof's beams):
     give. Heights compare only at the nose: the reference's nodes are its structure, not its
     paint (its roof nodes stand 0.1 m under the twin's fitted skin). Next: the force each
     car's upper front (0.4-0.7 m) carries into the upper rails through the first 40 ms.
+  - How each car's front gives (nodes within 0.35 m of the nose, moved back relative to the
+    cabin, 56 wall): the reference's upper band (0.45-0.75 m) holds 40 mm behind its lower
+    (286 against 326 mm at 40 ms); the twin's move together and further (357 and 364). The
+    twin's lower path is too strong for its upper: its front rails weigh 47 kg (references
+    10-23) and its upper rail is one line with no node at the strut tower.
+  - Masses into the references' range, sections right way up:
+    - `FRAME_MASS_FIT=1 FRAME_SKIN_MASS_FIT=1` (each part to the middle of the references'
+      mass): the dive comes back (56 wall 4.3, 80 wall 4.7, offsets 1.1 and 1.0 degrees), but
+      38-41 of 67: the front too soft (peak deceleration under the references' in three
+      frontals) and the frontal doors and seams open too little.
+    - `FRAME_SKIN_MASS_FIT=1` alone (the panels): 45-46, the pitch as before.
+    - `FRAME_MASS_CAP=1` (only parts over the references' most, down to it): dives in every
+      frontal (1.0-1.9, the offsets just under 2.3-2.5), 37-39 of 67: the cabin hardly moves
+      (doors, roofs and seams all under the references').
+    Not adopted. The pitch follows the front rails' mass; the cabin rows then need the cabin's
+    own parts at the references' range as well (the door inners stand at 47 kg against
+    23-35, the upper rails 16 against 3-6), which the cap reaches only for parts over it.
