@@ -3638,3 +3638,17 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
   80 offset's seam note above): split into door and body travel, the frame does not peel, the
   door is pushed back along the rail. It extends the windshield note (door frame, hood peak and
   windshield on one place) from the offset to the 80 wall.
+
+### The second twin's pole is struck where its reference is (2026-12-04)
+
+- Checked because the hinge pillar and B-pillar move in opposite order in the two cars in the 32
+  pole (the twin's hinge pillar goes in first, the reference's B-pillar): the pole stands 2.07 m
+  behind the twin's front and 2.06 m behind its reference's (the scenario aims from each car's own
+  front axle and side plane; the pole box in `crash_outlines` output). Placement is not the
+  difference. Where each side goes in furthest (relative to the far side): the twin at sill and
+  low-door height (0.37-0.58 m, 446 mm at 60 ms), the reference at belt height (0.84-0.94 m, 310
+  mm). That is the finding above (the reference's door takes the pole and its sill holds; the
+  twin's sill caves in), now seen from the deepest point rather than from gauges. The door ring's
+  length between hinge pillar and B-pillar at 0.35, 0.7 and 1.1 m changes by under 40 mm in the
+  twin and up to 99 in the reference at 60 ms, and both come back within 15 mm: the pole row is
+  the side's shape across the car, not the ring's length.
