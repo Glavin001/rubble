@@ -35,6 +35,10 @@ def main():
     out = {"class": cls, "closure_share": CLOSURE_SHARE}
     if BODY_HOST:
         out["body_host"] = True
+        # KIT_BODY_JOINED=1 (off): the hosted parts bolted on, as the reference's fender
+        # (`Hints::body_joined`): their steel out of the body's strength
+        if os.environ.get("KIT_BODY_JOINED") == "1":
+            out["body_joined"] = True
     json.dump(out, sys.stdout, indent=1)
 
 

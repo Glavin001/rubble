@@ -3206,3 +3206,36 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
   own B-pillar and hinge-pillar parts are vertical members not counted along the car, so
   judging the runs whole is the faithful reading; the next step is to find which member
   chords the twin's cabin lost under it, against the reference's chords at the same places.
+
+### The offset's wheel, and the fender the reduction counts as rail (2026-12-04)
+
+- A review of every crash in pictures (drawn body and collision panels, twin beside
+  reference) put the door rows second. The twin's drawn body is open at its seams, ragged at
+  its edges and shows carried boxes through its bumper covers at rest. In the offsets its front
+  engages the block differently. The door rows move 150 mm on the node layout alone.
+- The offset's front, measured (80 offset, struck side, travel back relative to the cabin): in
+  the reference the rail ahead of the axle crushes before the wheel moves (at 40 ms the rail's
+  middle 264 mm, the hub 144); in the twin they go together (234 and 222), the wheel ends 50 to
+  55 % further back (686-732 mm against 467) and drives the hinge pillar's foot back 90-145 mm
+  (the reference's 12). The rail's tip crushes less (769 against 904 mm at 60 ms).
+- At the cut ahead of the axle (z 0.33) the twin's upper outer steel (y 0.6-0.9) holds 109 kN
+  of beam strength against 59 and barely shortens. The raw steel there is equal (304 against
+  299 kN). By piece (`FE_SHARE_DEBUG`): the twin's fender gives the upper rail's chords 104-110
+  kN; the reference's gives nothing at any cut. The reduction reads a reference fender as a
+  welded group bolted to the body and keeps it out of the body's strength
+  (`strength_wire::assign` masks out a group's `joined` parts). The kit hints its fender
+  `body` and `body_host` puts it in the body's welded component, so its steel counts.
+- Change: `Hints::body_joined` (`KIT_BODY_JOINED=1` in `kit_hints.py`, off by default): the
+  hosted parts are the body's joined parts, as the reference's fender is.
+- Measured (eight layouts re-reduced with the hint, six crashes; a control re-reduction
+  without it reproduced the adopted car byte for byte): not adopted. The 80 offset's door
+  232 mm (261; the reference's 105), the 64 offset's 123 (140; 66); crush unchanged (312
+  against 308; 447); the 80 offset's seam p90 238 (212; 75), so that crash fails its bar
+  (0.292 against the nearest other car's 0.282). Distance 0.095 (0.127), without the noise
+  allowance 0.220 (equal), 53 of 60 in range (54). The struck wheel's travel did not move
+  (750 mm against 732; the reference's 467); the upper beams ahead of the axle went from 109 to
+  78 kN (the reference's 59) and still barely shorten. The fender is not what sends the block
+  into the wheel. Two tries at the front's strength (this and the runs judged whole) have
+  not moved the wheel: the next measurement is what the block touches first and what holds
+  the wheel back in the reference (the beams at the hub nodes, `crash_trace.py node=`), not
+  another strength change.

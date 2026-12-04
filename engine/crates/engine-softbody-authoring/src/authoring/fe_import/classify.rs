@@ -223,6 +223,13 @@ pub struct Hints {
     /// dropped).
     #[serde(default)]
     pub body_host: bool,
+    /// With `body_host`, the hosted parts are the body's joined parts (off by default): bolted
+    /// on, as the classifier reads a reference's fender (a welded group joined to the body by
+    /// bolts), so they carry the body's mass, skin and nodes but not its strength
+    /// (`strength_wire::assign`'s masks). Hosted as welded body, a kit fender's steel went into
+    /// the upper rail's chords ahead of the axle (about 100 kN that the reference's never gets).
+    #[serde(default)]
+    pub body_joined: bool,
 }
 
 pub(super) struct Ctx<'a> {
@@ -307,12 +314,10 @@ pub fn classify(s: &Summary, hints: &Hints) -> Result<Classification, String> {
     if comps.is_empty() {
         return Err("no welded metal sheet in the model: no body".into());
     }
-    if hints.body_host {
-        let hinted: Vec<usize> = (0..n).filter(|&p| class[p] == Some(Class::Body) && reason[p].starts_with("hint:")).collect();
-        for pi in hinted {
-            class[pi] = None;
-            comps[0].push(pi);
-        }
+    let hinted: Vec<usize> = if hints.body_host { (0..n).filter(|&p| class[p] == Some(Class::Body) && reason[p].starts_with("hint:")).collect() } else { Vec::new() };
+    for &pi in &hinted {
+        class[pi] = None;
+        comps[0].push(pi);
     }
     super::classify_gear::suspension(&cx, &comps, &wheels, &mut class, &mut host, &mut reason);
     let mut c = super::classify_parts::Sorter::new(&cx, wheels, class, host, reason);
@@ -323,7 +328,11 @@ pub fn classify(s: &Summary, hints: &Hints) -> Result<Classification, String> {
     c.lumps();
     c.trim();
     c.ride_light();
-    Ok(c.finish())
+    let mut out = c.finish();
+    if let Some(g) = out.groups.iter_mut().find(|g| g.kind == Kind::Body).filter(|_| hints.body_joined) {
+        g.joined.extend(hinted);
+    }
+    Ok(out)
 }
 
 /// Box and mass-weighted centroid of parts.
