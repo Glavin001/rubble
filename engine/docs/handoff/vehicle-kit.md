@@ -1930,3 +1930,19 @@ part, `roofcmp.py` the roof's beams):
     widens 167 mm at the 80 wall (to 111).
   - The old build's gauges were found by a search on the turned sections, and on the corrected
     ones they score 43-47. A grid over the roof carriers and the side ring follows.
+  - The grid (roof carriers at 0, 0.25 and 0.5 of the range; sill, B-pillar, hinge pillar and
+    door at 0.5, 0.75 and 1.0): every build scores 44-50, inside the placement noise. The roof
+    drops 1-3 mm in all of them, whatever the roof's gauge; the compact reference drops 40-64 mm
+    in every frontal crash, the converted cars 1-203. The roof is not loaded, so its strength is
+    not the lever.
+  - Strength along the car (`plane_strength.py`): the corrected twin carries 744, 865 and 907 kN
+    at 0.45, 0.30 and 0 m ahead of the front axle, and about 1,300-1,600 kN behind it. Its
+    reference carries 1,511, 1,355 and 5,395 kN, and about 8,000 behind. The reference's sums
+    are its beams' own deform values, not steel, so the ratio is a direction, not a target. The
+    twin crushes 0.75 m into the wall against 0.47: its front takes the crash before the cabin
+    and roof are loaded.
+  - The corrected build with every gauge at the middle is the new baseline: no part is set by
+    hand, pitch is inside in every crash, and no energy is created. The old best (58 of 67) was
+    found on turned sections and is retired. Next: the load path from the front rails and
+    cowl into the hinge pillar and A-pillar, the strength between the front axle and the
+    firewall.
