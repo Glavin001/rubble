@@ -2502,3 +2502,10 @@ part, `roofcmp.py` the roof's beams):
     and 149, with skin nodes in pairs 6-17 cm either side of the centreline (1.34, 2.10 m):
     a line along the centre for the roof to fold on. Next to test: the twin's roof skin
     node count and placement against the reference's (the skin fit adds 12 body nodes).
+  - The roof's extra nodes are not it (two tries). The centre pairs come from the shared
+    snapping rule (`nodes::SNAP`, 6 cm: the twin's pair stands just past it), not a twin-only
+    rule. The reference was converted without the skin fit, the twin with it (12 body skin
+    nodes); the working build converted without it (`FLOOR_FIT=0`, meshes of 0-6 extra body
+    skin nodes as the reference's): 55-56 of 67, the pole's roof worse (378 mm at 32 km/h,
+    503 at 80). Next: the cabin section's own bending at the pole, the B-pillar's and roof
+    rail's joint (the tent's corner), before another change.
