@@ -5147,3 +5147,30 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
     new folds or tears, and the front cover still swings down and off at the 64 offset's peak
     where the reference's stays on. The places moved the shape a little, not the cover's
     hold; the cover's hold is the next finding (its clips' strength against the reference's).
+- Measured on the second twin (2026-12-04, local builds `rpcr`, `rphi`; none adopted):
+  - Its cover places bolted at the reference's own tie reach (`cover_reach` 0.45 m, no place
+    left out): distance 0.347 against 0.341, nothing visible. The cover does not come off in the
+    64 offset (no detached part in either car); both covers fold down under the barrier. Two tries
+    on the cover; closed.
+  - A hood inner carried from the first twin's measured hood (`tools/vehicle-kit/closure_inner.py`:
+    the donor inner's cut-outs and depth below its outer by place across the hood; 0.65 mm,
+    6.7 kg out of the outer's riding mass): 54 of 73, the 64 offset fails its per-crash bar
+    (0.314 / 0.278). Not adopted.
+  - The 32 pole's largest seam (297 mm; the reference's 52) is the struck front door's lower rear
+    corner and the sill at the B-pillar foot (`CRASH_SEAM_TRACE`); the reference's corner bears on
+    its B-pillar through a push-only stop, as the twin's does.
+  - At 1.0-1.7 m behind the axle the twin's front door carries 4-10 kN along the car above 0.55 m,
+    the reference's 68-88 (below 0.55 m 81-172 against 90-118): the door with no belt or sash, as
+    found above (`rpbf`, `rpup`, `rpx3f`), each of which traded the frontal door rows.
+- An outside review of this log (2026-12-04) concluded that the second twin's per-crash bar asks
+  for its reference's authored beams (tower brace, stiff cover ties, door-to-tunnel struts, long
+  ties), which the kit may not copy, and proposed for the owner: the first twin met; the second
+  judged by no energy created, overall distance under the nearest car (met), and every row inside
+  the five cars' range or on a written exemption list naming the authored beam or the wheel model;
+  a second finite-element car of another body style as the next twin. Pending the owner.
+- The first twin's drawn sheets (`drawn6`, all six crashes) reviewed: front and cabin deform as its
+  reference's in every crash. The 80 km/h pole's roof "tears" into spikes and the 80 km/h offset's
+  windscreen stands up off the body, yet no beam breaks in that crash (`broken_frac` 0 in both
+  builds): the drawn skin's affine weights extrapolate under a metre of crush (bind.rs: no bound is
+  proved for affine weights; `FE_BIND_CONVEX=1` proves one and was measured worse). A drawing
+  finding, not steel.
