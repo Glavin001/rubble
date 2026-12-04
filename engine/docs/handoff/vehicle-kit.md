@@ -4022,3 +4022,16 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
       80's peak deceleration (43 g, refs from 50) and its struck side's crush (40 mm, refs from
       48), the offset 80's seam opening (220 mm, refs to 159), and the offset 64's far door
       (25 mm, refs from 30).
+    - Filmed (the best build's 32 km/h pole, its drawn body bound to the crashed car's own
+      nodes: the reduction again with the build's switches gives the same 433 nodes and 3,399
+      beams; binding error at rest about 1 µm; local film, 8 ms a frame, top and front-left).
+      By eye: the side bends round the pole in a V and comes back, as the outlines said. But
+      the car does not look like a car before it moves, and that comes first. The kit's drawn
+      body on its own (the summary's glb, rendered at rest) is broken: the C-pillar members
+      stand up out of the roof as two slabs, the B-pillar and roof members are drawn as boxes
+      outside the paint, a member crosses the screen's base above the hood, the doors' and
+      body side's edges are saw-toothed with holes between panels, and the front bumper and
+      fenders are ragged. (Hiding the body's own steel in the binding, `GEN_VISUAL_BIW=0`,
+      changes nothing: the paint itself is ragged.) Next: the second twin's drawing, part by
+      part against the reference's at rest, before any further crash work: members drawn
+      inside the skin (the C-pillar's rungs run to the trunk's corner), and the panels' edges.
