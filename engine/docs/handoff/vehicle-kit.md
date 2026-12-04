@@ -4752,3 +4752,20 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
     tries on it, both the wrong sign); the next is where the pitch moment comes from in the
     reference's offset crash (the moment of the barrier's force and of the wheel's load about
     the centre of mass, sampled in time) before another structural change.
+  - Where the 64 km/h offset's pitch comes from, sampled in time (`CRASH_PITCH_TRACE`,
+    `CRASH_WHEEL_TRACE`; the second reference on its tyres, 4.15 degrees, centre of mass 0.507 m
+    as the twin's 0.510). The references pitch two different ways and the twin neither. The
+    second reference: from 130 ms the struck front wheel's suspension closes from 0.23 to 0.05 m,
+    the other front wheel stays, the centre of mass drops 53 mm and up to seven body nodes touch
+    the ground; the nose sinks onto the struck wheel. Its crushed bumper bears on that wheel
+    through compression-only support beams to the hub (and a node tyre the block stops). The
+    converted mid-size (3.2 degrees): the nose first climbs the block (-0.36 degrees, the centre
+    of mass up 57 mm, both front wheels off the ground), then the rear rises as it comes down.
+    The twin (`rpt0`, 1.9): both front wheels close evenly by about 55 mm (the deceleration's
+    load transfer), the centre of mass drops 15 mm, nothing climbs or sinks. Its raycast tyres
+    carry no contact and nothing in front bears on a hub, so the crushed front cannot load the
+    struck wheel as the second reference's does; the stronger low line (`rplrs`) made it climb
+    (centre of mass up 50 mm, -5.6 degrees) without the fall back. So the pitch row is set by
+    what the crush does to the struck wheel and to the nose's height, not by the strength's
+    height: the next is the wheel against the crushed front (the support the reference carries
+    from bumper to hub, as a kit join), measured the same way.
