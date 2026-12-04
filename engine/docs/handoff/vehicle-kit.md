@@ -2712,6 +2712,33 @@ part, `roofcmp.py` the roof's beams):
     way crash models are validated against tests, beside the best other real car's rating as
     the bar. On the last crash run (declared nodes): mean 0.73 ("fair"), above the best other
     car on 3 of 6 crashes; the slope score is the weakest part (0.25-0.56).
+  - Body modes paired by shape (`KIT_MODE_SHAPES`, `mode_pairs.py`, MAC on the nodes matched in
+    the rest layout): the declared-node twin's lowest body modes are global (each moves 40-60 %
+    of the nodes) yet none pairs with its reference's above MAC 0.47, so the twin's stiffness
+    and mass were in different places though torsion and bending matched. Mass by region: the
+    rear 28 kg light high and 20 kg heavy low.
+  - The rear strut's top, cap, rod and tube as a body part (`STRUT_TOP=1`, part_classify, off
+    by default: the measured model welds them into a group rigidly joined to the body, and its
+    reduction makes them body) and the upper load path's spellings (`UPPER_SPELLINGS=1`, judged
+    before only by crash rows, while the layout was not the reference's) at rest, each alone and
+    together: together 119 of 132 nodes within 5 cm (113), the 90th percentile 49 mm (109),
+    planes outside the band 11 (14), mass equal, the first body mode paired (MAC 0.83, was
+    0.35), torsion -7 %, bending +16 %. Six crashes on it: distance 0.250 (0.276), 49 of 60
+    rows in the range, energy created none, ISO 18571 mean 0.72; the offset crashes still fail
+    the bar (the struck front door's opening closes 418 mm at 80, the reference 105).
+  - The door opening's cause, measured: the gauge's nodes are the same places on both cars;
+    the twin's hinge-pillar top is held by beams of about half the reference's (up the A-pillar
+    39 kN against 80, down the hinge pillar 35 against 65). The parts' sections at their middle:
+    the hinge pillar 5.2 cm2 against 7.6 (232 kN against 382), the A-pillar 5.5 against 6.4,
+    the front rail 5.9 against 8.1, with the parts' masses equal: one fitted outline is smaller
+    than the nested sheets' (153 mm deep against 189), and the steel it has no area for is
+    spread along the member. Members built as nested layers (`layers`) do not change it; the
+    fitter's area walls (`fit.py --wall area`) bring the A-pillar to 290 kN (319) and the hinge
+    pillar to 280 (382). A refit of the front rail does not reproduce the working fit's rail.
+  - Rejected at rest: measured gauges (`measured_gauge`): beam yield median 0.85, the cabin
+    0.6-0.8 across, 13 planes out. The rear plane's excess (z -2.8, 2.1x) is the rear rail's
+    member holding 7 sheets as one 2.6 mm wall (the reference's rail 1.55 mm) and the parcel
+    shelf's fitted edge crossing the cut over its width: fit shapes, three tries, left named.
   - Not the cause there: a member's wall averaged over at most three runs (`wall_runs_most`,
     a fit parameter, default 3; past three an exact split) moved no plane at the rear.
   - The reference's front-upper nodes (fender apron, upper rail) have no kit steel within
