@@ -24,6 +24,11 @@ import part_classify as C  # noqa: E402
 
 SKIN_GROUP = ("Outer skin (not steel)", ["bumper_cover_front", "bumper_cover_rear", "glass_windshield", "glass_rear",
                                          "glass_door_front", "glass_door_rear", "glass_quarter"])
+# LAMPS=1 (off by default): the head and tail lamps' shells as skin parts of their own, fitted
+# like any other, so the drawn car has their shape where the bumper cover's carried boxes stood
+LAMPS = os.environ.get("LAMPS") == "1"
+if LAMPS:
+    SKIN_GROUP[1].extend(["headlamp", "tail_lamp"])
 GROUPS = C.CATALOG + [SKIN_GROUP]
 PARTS = [p for _, ps in GROUPS for p in ps]
 GROUP_OF = {p: g for g, ps in GROUPS for p in ps}
@@ -46,6 +51,10 @@ def skin_class(p, L):
     lo, hi, c = p["box_lo_m"], p["box_hi_m"], p["centroid_m"]
     central = (lo[0] < -0.12 * L["hw"] and hi[0] > 0.12 * L["hw"]) or abs(c[0]) < 0.08 * L["hw"]
     z = (c[2] - L["zf"]) / L["wb"]
+    if LAMPS and re.search(r"head(light|lamp)", n) and not re.search(r"null|bracket|brkt", n):
+        return "headlamp"
+    if LAMPS and re.search(r"tail(light|lamp)", n) and not re.search(r"null|bracket|brkt", n):
+        return "tail_lamp"
     if re.search(r"trim|frame|regulator|motor|wiper|washer|null|lens|housing|seal|rubber", n):
         return None
     if re.search(r"windshield|windscreen", n):

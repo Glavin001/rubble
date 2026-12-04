@@ -177,12 +177,17 @@ pub fn bolt_covers(a: &mut Assembly, lumps: &Value, reach: f64) -> Result<(), St
 /// `fit_lumps.py` CARRIED=parts: a front cover's foam absorber, lamps and corner brackets),
 /// each a light plastic box over its measured extent with its mass, bonded to the cover at
 /// the box's four corners nearest it: one group with the cover, as the measured car's is, so
-/// the reduction places the cover's nodes with them where they are.
+/// the reduction places the cover's nodes with them where they are. A box that holds a fitted
+/// lamp's centre is left out: the lamp is a part of its own, with its own shape.
 fn cover_parts(a: &mut Assembly, lumps: &Value) -> Result<(), String> {
+    let lamps: Vec<DVec3> = a.pieces.iter().filter(|q| q.name.contains("lamp") && !q.mesh.0.is_empty()).map(|q| q.mesh.0.iter().fold(DVec3::ZERO, |s, v| s + *v) / q.mesh.0.len() as f64).collect();
     for (name, parts) in lumps["cover_parts"].as_object().into_iter().flatten() {
         let c = a.pieces.iter().position(|p| p.name == *name).ok_or_else(|| format!("cover parts for {name}: no such piece"))?;
         for (k, p) in parts.as_array().map_or(&[][..], Vec::as_slice).iter().enumerate() {
             let (lo, hi) = (v3(&p["lo"]).ok_or("a cover part with no box")?, v3(&p["hi"]).ok_or("a cover part with no box")?);
+            if lamps.iter().any(|c| c.cmpge(lo).all() && c.cmple(hi).all()) {
+                continue;
+            }
             // (a flat part's box keeps a 1 cm depth: a box needs three sides)
             let mid = 0.5 * (lo + hi);
             let half = (0.5 * (hi - lo)).max(DVec3::splat(0.005));
