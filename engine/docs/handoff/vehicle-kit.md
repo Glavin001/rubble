@@ -3967,3 +3967,20 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
     - A bound on the seat: the twin's seat lumps given a box of triangles (local copy) bring the
       32 km/h pole door to 120 mm (crush 0.378 m, 253 kN), but at 80 km/h it is 385 mm and the
       run creates 210 J. Not adopted.
+    - A bound on those links (local copy): five compression-only struts, 400 kN/m, from the
+      struck door's inner nodes to the inboard face of its seat (which stands on the floor
+      beside the tunnel), as the reference's door-to-tunnel struts. The pole door: 96 mm at 32
+      km/h (149 without; range 21-55), 393 at 80 (368 without; the references reach 338); side
+      crush 0.377 m (0.416), force 263 kN (248), no energy created at 32 (169 J at 80, 164
+      without). It moves the row and does not bring it in, and at 80 it is worse. Not adopted.
+    - The side's shape at the pole (each car's struck-side nodes, in the frame of its unstruck
+      half; local script): at 100 ms the twin's side is a V around the pole, 345 mm in at belt
+      height with 205 and 254 mm 0.2 m either side and nothing past 0.8 m; by 160 ms it has
+      sprung back to 164. The reference's is a flat plateau, 202-274 mm over 0.6 m of the door,
+      and it stays (244 at 160 ms). The reference's side moves in as a block and keeps its
+      bend; the twin's wraps elastically round the pole and pulls the pillars toward it, which
+      is what the door gauge (hinge-pillar to lock-pillar diagonal) reads. The difference is
+      in the side's bending, not in what holds the door: the twin's door, sill and belt bend
+      round 0.25 m of pole and come back, the reference's bend over the door's length and
+      yield. Next: the twin's door's own bending strength and stiffness against the reference's
+      (a three-point bend of the door alone, both cars, slow), before any further change.
