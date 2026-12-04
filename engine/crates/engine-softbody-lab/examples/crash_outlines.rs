@@ -370,6 +370,23 @@ fn main() -> Result<(), String> {
     // design's, which is not the reduced car's `coarse.json` order)
     if a.iter().any(|x| x == "--positions") {
         doc["node_names"] = json!(built.layout.bodies.iter().map(|b| templates[&b.design].desc.nodes.iter().map(|n| n.name.as_str()).collect::<Vec<_>>()).collect::<Vec<_>>());
+        // the static boxes (centre, half extents) and each body's collision triangles with their group, to draw the positions
+        doc["boxes"] = json!(built.layout.boxes.iter().map(|(c, hh)| [[c.x, c.y, c.z], [hh.x, hh.y, hh.z]]).collect::<Vec<_>>());
+        doc["triangles"] = json!(bodies
+            .iter()
+            .zip(&built.fleet)
+            .map(|(bp, f)| {
+                let mut owner = vec![""; f.nodes.len()];
+                for g in &bp.parts.groups {
+                    for &i in &g.nodes {
+                        if owner[i].is_empty() || owner[i] == "greenhouse" {
+                            owner[i] = g.name.as_str();
+                        }
+                    }
+                }
+                (0..f.triangles.len()).filter(|t| !f.tri_anti_only(*t)).map(|t| f.triangles[t].nodes.map(|i| i as usize)).map(|ids| json!([ids[0], ids[1], ids[2], if ids.iter().all(|&i| owner[i] == owner[ids[0]]) { owner[ids[0]] } else { "" }])).collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>());
     }
     let path = format!("{out}/outlines.json");
     std::fs::write(
