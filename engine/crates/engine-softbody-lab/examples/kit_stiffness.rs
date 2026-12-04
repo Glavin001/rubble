@@ -20,6 +20,8 @@
 //! - Modes: the body's nodes (parts named `…body`) free-free, springs to other parts dropped:
 //!   the lowest six frequencies of 1 Hz or more, and how many fall under 1 Hz (rigid motions
 //!   are six; more is a mechanism).
+//!   `KIT_MODE_SHAPES=DIR` writes each car's body modes with their shapes to `DIR/label.json`
+//!   (`tools/vehicle-kit/mode_pairs.py` pairs a twin's with its reference's by shape).
 //!
 //! ```bash
 //! RUBBLE_COMPARE_MODS=DIR cargo run --release -p engine-softbody-lab --example kit_stiffness -- label=vehicle,config.pc ...
@@ -147,8 +149,48 @@ fn statics(km: &[f64], n: usize, held: &[(usize, usize)], load: &[(usize, usize,
     (b, weak)
 }
 
-/// Lowest generalized eigenvalues of K x = w^2 M x (shift-invert subspace iteration).
-fn modes(km: &[f64], n: usize, mass: &[f64], count: usize) -> Vec<f64> {
+/// Eigen-pairs of a small symmetric matrix (cyclic Jacobi): values, vectors as columns.
+fn jacobi(mut h: Vec<f64>, p: usize) -> (Vec<f64>, Vec<f64>) {
+    let mut v = vec![0.0; p * p];
+    (0..p).for_each(|i| v[i * p + i] = 1.0);
+    for _ in 0..100 {
+        let off: f64 = (0..p).flat_map(|i| (0..p).filter(move |&j| j != i).map(move |j| (i, j))).map(|(i, j)| h[i * p + j].powi(2)).sum();
+        if off < 1e-24 {
+            break;
+        }
+        for i in 0..p {
+            for j in i + 1..p {
+                if h[i * p + j].abs() < 1e-300 {
+                    continue;
+                }
+                let th = 0.5 * (h[j * p + j] - h[i * p + i]) / h[i * p + j];
+                let t = th.signum() / (th.abs() + (th * th + 1.0).sqrt());
+                let t = if th == 0.0 { 1.0 } else { t };
+                let (c, sn) = (1.0 / (t * t + 1.0).sqrt(), t / (t * t + 1.0).sqrt());
+                for k in 0..p {
+                    let (a, b) = (h[k * p + i], h[k * p + j]);
+                    h[k * p + i] = c * a - sn * b;
+                    h[k * p + j] = sn * a + c * b;
+                }
+                for k in 0..p {
+                    let (a, b) = (h[i * p + k], h[j * p + k]);
+                    h[i * p + k] = c * a - sn * b;
+                    h[j * p + k] = sn * a + c * b;
+                }
+                for k in 0..p {
+                    let (a, b) = (v[k * p + i], v[k * p + j]);
+                    v[k * p + i] = c * a - sn * b;
+                    v[k * p + j] = sn * a + c * b;
+                }
+            }
+        }
+    }
+    ((0..p).map(|i| h[i * p + i]).collect(), v)
+}
+
+/// Lowest modes of K x = w^2 M x (shift-invert subspace iteration, then Rayleigh-Ritz):
+/// (Hz, displacement shape per dof), lowest first.
+fn modes(km: &[f64], n: usize, mass: &[f64], count: usize) -> Vec<(f64, Vec<f64>)> {
     let ms: Vec<f64> = (0..n).map(|r| mass[r / 3].max(1e-3).sqrt()).collect();
     let sigma = (std::f64::consts::TAU * 0.3).powi(2);
     let mut l = vec![0.0; n * n];
@@ -162,8 +204,7 @@ fn modes(km: &[f64], n: usize, mass: &[f64], count: usize) -> Vec<f64> {
     cholesky(&mut l, n, 1e-12);
     let p = (count + 8).min(n);
     let mut x: Vec<Vec<f64>> = (0..p).map(|j| (0..n).map(|i| (((i * 7919 + j * 104729) % 1000) as f64 / 1000.0) - 0.5).collect()).collect();
-    let mut lam = vec![0.0; p];
-    for _ in 0..60 {
+    for _ in 0..40 {
         for v in x.iter_mut() {
             solve(&l, n, v);
         }
@@ -177,14 +218,19 @@ fn modes(km: &[f64], n: usize, mass: &[f64], count: usize) -> Vec<f64> {
             let nr = x[j].iter().map(|v| v * v).sum::<f64>().sqrt().max(1e-300);
             x[j].iter_mut().for_each(|v| *v /= nr);
         }
-        for j in 0..p {
-            let ax: Vec<f64> = (0..n).map(|r| (0..n).map(|c| a[r * n + c] * x[j][c]).sum()).collect();
-            lam[j] = (0..n).map(|i| ax[i] * x[j][i]).sum::<f64>() - sigma;
-        }
     }
-    let mut hz: Vec<f64> = lam.iter().map(|&v| v.max(0.0).sqrt() / std::f64::consts::TAU).collect();
-    hz.sort_by(|a, b| a.total_cmp(b));
-    hz
+    let ax: Vec<Vec<f64>> = x.iter().map(|xj| (0..n).map(|r| (0..n).map(|c| a[r * n + c] * xj[c]).sum()).collect()).collect();
+    let h: Vec<f64> = (0..p * p).map(|q| (0..n).map(|i| x[q / p][i] * ax[q % p][i]).sum()).collect();
+    let (lam, v) = jacobi(h, p);
+    let mut out: Vec<(f64, Vec<f64>)> = (0..p)
+        .map(|k| {
+            let hz = (lam[k] - sigma).max(0.0).sqrt() / std::f64::consts::TAU;
+            let shape: Vec<f64> = (0..n).map(|i| (0..p).map(|j| v[j * p + k] * x[j][i]).sum::<f64>() / ms[i]).collect();
+            (hz, shape)
+        })
+        .collect();
+    out.sort_by(|a, b| a.0.total_cmp(&b.0));
+    out
 }
 
 fn main() {
@@ -246,9 +292,20 @@ fn main() {
         let bending = 2e3 / (defl * 1e3);
         let mass: Vec<f64> = body.iter().map(|&i| s.nodes[i].mass as f64).collect();
         let (kb, nb) = assemble(&sp, &body, nn);
-        let hz = modes(&kb, nb, &mass, 12);
-        let under = hz.iter().filter(|&&v| v < 1.0).count();
-        let six: Vec<String> = hz.iter().filter(|&&v| v >= 1.0).take(6).map(|v| format!("{v:.1}")).collect();
+        let md = modes(&kb, nb, &mass, 12);
+        let under = md.iter().filter(|m| m.0 < 1.0).count();
+        let six: Vec<String> = md.iter().filter(|m| m.0 >= 1.0).take(6).map(|m| format!("{:.1}", m.0)).collect();
+        if let Ok(dir) = std::env::var("KIT_MODE_SHAPES") {
+            // the body's nodes (name, position) and every mode >= 1 Hz's shape, for `mode_pairs.py`
+            // positions from the axles' middle and the skin box (as the load points), so two cars line up
+            let nodes: Vec<_> = body.iter().map(|&i| {
+                let p = s.nodes[i].pos;
+                serde_json::json!([car.node_name(i), [p.x - cx, p.y - f.lo.y, p.z - mid]])
+            }).collect();
+            let shapes: Vec<_> = md.iter().filter(|m| m.0 >= 1.0).map(|m| serde_json::json!({"hz": m.0, "shape": m.1})).collect();
+            let doc = serde_json::json!({"car": label, "nodes": nodes, "modes": shapes});
+            std::fs::write(format!("{dir}/{label}.json"), doc.to_string()).expect("KIT_MODE_SHAPES: write");
+        }
         // rung 4: every node's mass (tyres too), the centre of mass from the axles' middle and the
         // ground, the inertia about it (pitch about x, yaw about y, roll about z)
         let kg: f64 = s.nodes.iter().map(|q| q.mass as f64).sum();

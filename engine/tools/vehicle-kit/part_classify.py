@@ -20,6 +20,9 @@ CATALOG = [
     ("Closures", ["door_front_outer", "door_front_inner", "door_front_beam", "door_rear_outer", "door_rear_inner",
                   "door_rear_beam", "hood_outer", "hood_inner", "trunk_outer", "trunk_inner", "fender"]),
 ]
+STRUT_TOP = os.environ.get("STRUT_TOP") == "1"
+if STRUT_TOP:
+    CATALOG[2][1].append("rear_strut")
 PARTS = [p for _, ps in CATALOG for p in ps]
 # sums that compare where models (and our car) draw a boundary differently
 SUMS = {
@@ -193,6 +196,13 @@ def classify(f, ours=False):
         return "other_test_equipment"
     if re.match(r"in\s*-", raw):
         return "other_seats" if W("seat") else "other_interior"
+    # STRUT_TOP=1 (off by default): a rear strut's top, cap, rod and tube as a body part of their
+    # own. The measured car's model welds them into one group joined to the body by a rigid
+    # link, so its reduction makes them body (a node on the rod's top, 5 mm off); as suspension
+    # the twin had no steel within 9 cm of that node. (With the wheel house they touch, they
+    # became one piece and the house's fit went from 37 to 99 mm at the 95th percentile.)
+    if STRUT_TOP and not front and re.search(r"strut\w*(top|cap|rod|tube)", n):
+        return "rear_strut"
     if re.search(r"(strut|ock)hous|struttower|housingsupport", n) and not W("susp"):
         return "strut_tower" if front else "rear_wheel_house"
     if W("seat", "headrest", "armrest") and not W("xmember", "crossmember"):
