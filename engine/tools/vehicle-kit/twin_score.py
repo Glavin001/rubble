@@ -115,6 +115,12 @@ def main():
         every &= t < o
         print(f"    {c}  {t:.3f} / {o:.3f}  {'pass' if t < o else 'FAIL'}")
     print(f"  {'PASS' if every else 'FAIL'}: on every crash")
+    # TWIN_SCORE_ROWS=CRASH (off): every row of that crash, the twin's gap beside each other car's
+    for c in [x for x in os.environ.get("TWIN_SCORE_ROWS", "").split(",") if x]:
+        for i in [i for i, r in enumerate(rows) if r[0] == c]:
+            _, lab, m, sp, rv, sc = rows[i]
+            print(f"      {c} {lab:18} twin {m:9.1f} ref {rv[ref]:9.1f} gap {tw[i]:5.2f}  others "
+                  + " ".join(f"{gap(rv[o], rv[ref], 0.0, sc):5.2f}" for o in others))
     per_row = sum(1 for i, r in enumerate(rows) if tw[i] <= min(gap(r[4][o], r[4][ref], 0.0, r[5]) for o in others))
     print(f"  rows where the twin is at least as near as every other car: {per_row} of {len(rows)}")
 
