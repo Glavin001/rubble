@@ -1997,3 +1997,23 @@ part, `roofcmp.py` the roof's beams):
     where the reference's side stays whole. Not adopted: the score is inside the placement
     noise and the pictures do not decide it. Next: where the twin's side panels separate
     (seams and fastening at the door ring), against the reference's.
+- Why the pole's door opening is large (traces: `CRASH_GAUGE_TRACE=door_left` now prints both
+  ends, `CRASH_SEAM_TRACE=1` each seam pair, both off by default). The twin's opening closes
+  164 mm at 160 ms and springs back to 20 mm by 224 ms: an elastic swing, not a fold that
+  stays. The B-pillar's end slides 83 mm forward with the car while the pole holds it across;
+  in the compact reference it moves 20 mm and the opening rings within 25 mm. No fastening
+  opens in either car; the seam p90 is the struck door's lower rear corner pushed in (134 mm)
+  and two collision-skin nodes (101, 117).
+  - The door's own hinges and latch are the converted cars' in kind and within 60-70 % in
+    spring. The aperture is not: across a plane at mid-door, struck side, the band 0-0.4 m above
+    the ground (sill and floor edge) carries 4-5 MN of axial stiffness (spring times length) in
+    the twin, 9-17 in the converted car and 20-29 in the compact reference; the door's band
+    carries as much as theirs. The twin's sill is one node line (b29-b30-b31, 0.48 m apart, one
+    beam of 3.6 MN/m across the plane) with an inboard line of light nodes (0.9-1.6 kg, 13 cm
+    apart, 17-24 beams each, so the 2 kHz budget gives each beam 0.5-0.6 MN/m); the converted
+    car's sill is about ten nodes of 2-6 kg in two or three lines, 22 beams across the plane at
+    1.2-2 MN/m. Node mass in the band is alike in all three cars (39-51 kg).
+  - Nodes on the sill's walls raise the band only to 5.1 MN; their gain in the pole came from
+    bending across the car. The axial path along the low side is the open question: what the
+    references' extra lines are (sill inner and outer, floor edge, seat cross-member feet) and
+    whether the twin's sill and floor-edge parts give the reduction steel for them.
