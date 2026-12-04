@@ -19,6 +19,8 @@
 //! - a section is real sheet: closed where the real one is closed, with no free edge inside
 //!   a cell, and long enough to reach what it is joined to;
 //! - a join names two parts and where it is; a fastening with no place is not written.
+//! - a twin built from a fit (`fitted`) stands on the kit's general shapes alone: no registry
+//!   design or design-route part underneath (`no_base.rs`).
 
 pub mod asm;
 pub mod cabin;
@@ -32,6 +34,8 @@ pub mod greenhouse;
 pub mod join;
 pub mod layout;
 pub mod mech;
+#[cfg(test)]
+mod no_base;
 pub mod part;
 pub mod prim;
 pub mod rear;
