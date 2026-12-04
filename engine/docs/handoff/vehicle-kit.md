@@ -3999,3 +3999,19 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
       seam opening (15.6 mm, refs from 15.9) and offset 64's far door (24.6, refs from 29.7)
       go just out; the pole door is unchanged (150 mm at 32, 360 at 80). Kept, as a part the
       references have. A light roof bow is not what holds the side at the pole either.
+    - The pinned nodes (`FRAME_PIN_NODES`, the measurement the second twin's best build uses:
+      the reference's body nodes declared on the fitted parts) mostly do not land: 92 of 166
+      are missing from the reduced car, every floor and tunnel pin among them, so the cabin's
+      floor has no node inside the sills (4 nodes within 0.5 m of the centre line between the
+      axles) and its floor is chords from sill to sill. The cause: each pin goes to the part
+      whose box is nearest, and the body side's box reaches the centre line, so the floor's
+      pins went to the side sheet, beyond its reach. Two fixes measured (the tightest box
+      that holds the pin; every part whose box holds it, the kit keeping the nearest sheet):
+      the floor gets 11 nodes and 70-73 pins are still missing (the sheets are more than 8 cm
+      from the reference's nodes); pitch and crush come into range in every crash, and the pole
+      door goes from 150 mm to 105 and 63 at 32 km/h. But the cabin holds too well in frontal
+      crashes (door openings 14-52 mm against the references' 30-126 and up), the 80 km/h
+      pole door goes to 358-482, and the gauges' ends move off the reference's points (now
+      averages of four nodes 25-34 mm off, against 0-8 mm), so the card falls to 52 and 49 of
+      67. Neither is kept. The pin option needs its gauge points kept as nodes before it can be
+      judged.
