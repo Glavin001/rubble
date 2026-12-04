@@ -3652,3 +3652,11 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
   length between hinge pillar and B-pillar at 0.35, 0.7 and 1.1 m changes by under 40 mm in the
   twin and up to 99 in the reference at 60 ms, and both come back within 15 mm: the pole row is
   the side's shape across the car, not the ring's length.
+- The second twin's struck door against the converted mid-size car's (beams crossing the door's
+  middle, yield x |cos| along the car, by height; joins to the body): the twin's door carries
+  170 kN at 0.4 m and 377 at 0.6 m, 35 at 0.8 and none above; the converted car's 128, 36, 64,
+  43, 40 from 0.4 to 1.2 m. Hinges and latch carry the same hardware strengths in both (144,
+  144, 120 kN), the twin's at 0.47-0.76 m against 0.49-1.11. The twin follows its node-beam
+  reference here (that car's door nodes stand at 0.30-0.74 m), so the door's height is not a
+  fitting error; the reference's side goes in deepest at 0.84-0.94 m, above its door, on body
+  nodes. Not changed.
