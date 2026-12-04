@@ -3028,3 +3028,38 @@ part, `roofcmp.py` the roof's beams):
   - Also tried: the reference's skin nodes declared as well (`fit_points.py`, its `bs` nodes,
     fenders included): with the fender unhosted they were dropped (distance 0.067, 49 of 60);
     with it hosted, 0.126, 51 of 60 and no closer skin than hosting alone. Not kept.
+
+### The 80 offset's door is not the door (2026-12-04)
+
+The hosted twin's front-door opening closes 250-272 mm at the 80 offset against the
+reference's 104-106, and its top frame seams open 380-406 mm against 166. Two tries on the
+door, both not kept:
+
+- The reference's skin nodes declared (`--skin-nodes`, above): the upper A-pillar holds (+6 mm
+  against -46 at 20 cm ahead of the door), and the weakness moves into the door's upper half
+  (2.4 kN carried at mid-door against 61.5).
+- The reference's own door nodes declared on the twin's front doors (`fit_points.py
+  --closures`, with the fender hosted; `vdrlC`): 91 nodes on 40 parts, reference to twin node
+  p90 47 mm (187 before), 94 % of the reference's beams. The seams come close (80 offset p90
+  95-210 mm against 200-238; 64 offset 66-115 against 100-176; reference 48-100), but the
+  door gauge gets worse (80 offset 326-423 mm, 64 offset 169-271, 32 pole 96-161) and so
+  does the pitch at the 80 pole (5.8-11.0°). Distance 0.168 (0.142), 51 of 60 (54).
+  Not adopted.
+
+What was then measured, the reference's door against the twin's (left front, x > 0):
+
+- Lengthwise strength through the door by height (the sum of each lengthwise beam's yield
+  along the car): about 580 kN in both. The twin has more at the intrusion beam's height and
+  about 40 % less at 0.8-0.9 m; nowhere is it missing.
+- Its joins to the body: six hinge clusters at 16 / 40 kN and two latches at 20 / 50 kN in
+  both, the same counts. One artifact with `--closures`: the twin's second latch takes the
+  declared belt node at 1.07 m (the reference's is at 0.49 m), the latch's join snapping to
+  the nearest declared node. The build without it had both latches low and the same 260 mm.
+
+So the door's steel, its nodes and its joins are the reference's, and the opening still
+closes 2.5 times as much: what closes it is the body around the door (hinge pillar, A-pillar
+root, sill and B-pillar), which is where the pole's door finding pointed too (the front
+turning about the pole as a piece, the A-pillar leaning back). Next: compare the opening's
+four corners' paths (hinge pillar top and foot, B-pillar at the belt and the sill) through
+the 80 offset, twin against reference (`crash_outlines --positions`), and the steel and
+beams of whichever corner moves most.
