@@ -2042,3 +2042,20 @@ part, `roofcmp.py` the roof's beams):
     80 km/h comes inside (112 against 111), and the frontal crashes' doors now open less than
     the references'. Not adopted. The strut towers (2.1 kg against 4.9-7.7) and torque boxes
     (1.7 against 13-20) remain under the references' range.
+- The front's steel by group is inside the references' range (rail with crash box and root
+  31.7 kg against 29-37.5; wheel house with strut tower 10.7 against 6.1-11.6), but placed
+  otherwise: the twin's rail runs on under the floor to 1.3 m behind the axle (30 kg against
+  10-22) and its torque box is a plate (1.7 against 13-20), so the front's load turns inboard
+  under the floor where the references' turns out into the sill.
+  - Rail ended at its root, the run under the floor kept as the floor's longitudinal, the
+    torque box as a member to the sill: 52-55 of 67 (rail 18.7 kg, torque box 7.3, but the
+    floor members 28.6 against 8.7-16.8). Without the run under the floor: 49-51. With every
+    part's mass fitted to the middle of the references' range as well: 42-43 (the doors then
+    hardly move in any crash). The pole's door opening stays 107-127 mm in all of them, the
+    roof is loaded in some (115-242 mm, past the references' most). Not adopted.
+  - The door's gauge ends lie within a few cm of the compact reference's, and the door beam
+    follows its nodes (0.83-1.85 m behind the axle at the outer skin). Every change to the
+    front, sill or pillars tried so far leaves the pole's door opening at 70-170 mm against
+    21-55. Next: the door's own compression path between the hinge pillar and the B-pillar
+    (where the door beam's ends bear on the pillars), which the compact reference makes with
+    hinge beams spanning the door.
