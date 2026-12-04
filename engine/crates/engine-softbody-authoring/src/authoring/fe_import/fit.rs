@@ -225,9 +225,16 @@ pub fn car_of(cc: &CoarseCar) -> (Rig, HashMap<usize, f32>) {
     r.car.centred_damping = true;
     r.car.stops_in_bound = false;
     r.car.row_cap_contact_only = false;
-    r.car.node_budget = build::NODE_BUDGET;
+    r.car.node_budget = node_budget();
     r.car.omega_limit = Some(build::OMEGA_H);
     (r, hub_extra)
+}
+
+/// The nodes' Σk/m budget (s⁻²): `build::NODE_BUDGET`, or `FE_NODE_BUDGET` (off by default), a
+/// reference's own level for a twin (its body nodes' median Σk/m, `kit_stiffness`). The step's
+/// bound (ω·h ≤ `build::OMEGA_H`) still softens whatever the budget lets past it.
+pub fn node_budget() -> f32 {
+    build::env_f("FE_NODE_BUDGET", build::NODE_BUDGET).max(1.0)
 }
 
 /// Fit a (validated) coarse car: see the module docs.
@@ -372,7 +379,7 @@ impl FitReport {
             "  sum k/m: largest {:.3e} s^-2 at {} over the NORMAL beams (budget {:.2e}), {:.3e} at {} over all beams\n",
             self.max_k_over_m.1,
             self.max_k_over_m.0,
-            build::NODE_BUDGET,
+            node_budget(),
             self.max_k_over_m_all.1,
             self.max_k_over_m_all.0
         );

@@ -72,6 +72,35 @@ fn springs(s: &ExplicitBeams) -> Vec<Spring> {
     out
 }
 
+/// ω_max·h at the 2 kHz step of these springs on every node (power iteration on M⁻¹K, damping
+/// not counted; the lint's measure, on the springs this rig reads).
+fn omega_h(s: &ExplicitBeams, sp: &[Spring]) -> f64 {
+    let n = s.nodes.len();
+    let m: Vec<f64> = s.nodes.iter().map(|q| (q.mass as f64).max(1e-3)).collect();
+    let mut x: Vec<DVec3> = (0..n).map(|i| {
+        let h = (i as f64 * 12.9898).sin() * 43758.5453;
+        DVec3::new(h.fract(), (h * 1.7).fract(), (h * 2.3).fract()) - 0.5
+    }).collect();
+    let mut lam = 0.0;
+    for _ in 0..400 {
+        let mut y = vec![DVec3::ZERO; n];
+        for q in sp {
+            let du = x[q.a] - x[q.b];
+            let f = if q.iso { du * q.k } else { q.d * (q.k * q.d.dot(du)) };
+            y[q.a] += f;
+            y[q.b] -= f;
+        }
+        for i in 0..n {
+            y[i] /= m[i];
+        }
+        let norm = y.iter().map(|v| v.length_squared()).sum::<f64>().sqrt();
+        let xn = x.iter().map(|v| v.length_squared()).sum::<f64>().sqrt();
+        lam = norm / xn.max(1e-30);
+        x = y.into_iter().map(|v| v / norm.max(1e-30)).collect();
+    }
+    lam.sqrt() / 2000.0
+}
+
 /// Dense stiffness on the nodes `free` (springs with an end outside dropped).
 fn assemble(sp: &[Spring], free: &[usize], nn: usize) -> (Vec<f64>, usize) {
     let mut at = vec![usize::MAX; nn];
@@ -290,6 +319,7 @@ fn main() {
             eprintln!("{label}: {nm}: {} ({:.0} mm from the place)", car.node_name(free[i]), 1e3 * (rel(i) - q).length());
         }
         let sp = springs(s);
+        eprintln!("{label}: omega_max*h {:.3} (these springs, every node)", omega_h(s, &sp));
         let (km, n) = assemble(&sp, &free, nn);
         let rear: Vec<(usize, usize)> = [rl, rr].iter().flat_map(|&i| (0..3).map(move |ax| (i, ax))).collect();
         let (ut, wt) = statics(&km, n, &[rear.clone(), vec![(fc, 1)]].concat(), &[(fl, 1, 1e3), (fr, 1, -1e3)]);
@@ -304,7 +334,26 @@ fn main() {
         let (ur, _) = statics(&km, n, &floor, &[(ol, 2, 1e3), (or, 2, 1e3)]);
         let racking = 1e3 / (0.5 * (ur[3 * ol + 2] + ur[3 * or + 2]) * 1e3);
         let back: Vec<(usize, usize)> = (0..free.len()).filter(|&i| rel(i).z < 0.0 && pick_from.contains(&free[i])).flat_map(|i| (0..3).map(move |ax| (i, ax))).collect();
-        let fore: Vec<usize> = (0..free.len()).filter(|&i| s.nodes[free[i]].pos.z > f.front_axle && pick_from.contains(&free[i])).collect();
+        // `KIT_AXIAL_DEPTH=M`: the plate takes every body node within M metres of the body's
+        // front instead of every one ahead of the axle (what a wall reaches at that crush), so
+        // two cars are pushed on the same depth of their fronts
+        let nose = pick_from.iter().map(|&i| s.nodes[i].pos.z).fold(f32::MIN, f32::max);
+        let cut = std::env::var("KIT_AXIAL_DEPTH").ok().and_then(|v| v.parse::<f32>().ok()).map_or(f.front_axle, |d| nose - d);
+        let fore: Vec<usize> = (0..free.len()).filter(|&i| s.nodes[free[i]].pos.z > cut && pick_from.contains(&free[i])).collect();
+        eprintln!("{label}: axial plate: {} body nodes ahead of {:.0} mm behind the nose", fore.len(), 1e3 * (nose - cut));
+        {
+            // the plate's nodes: their mass and each one's Σk/m over its springs (the 2 kHz
+            // budget the fit shares), median and largest
+            let mut skm: Vec<f64> = fore.iter().map(|&i| {
+                let g = free[i];
+                sp.iter().filter(|q| q.a == g || q.b == g).map(|q| q.k).sum::<f64>() / s.nodes[g].mass as f64
+            }).collect();
+            skm.sort_by(f64::total_cmp);
+            let kg: f64 = fore.iter().map(|&i| s.nodes[free[i]].mass as f64).sum();
+            if let Some(&top) = skm.last() {
+                eprintln!("{label}: plate nodes {:.1} kg, sum k/m median {:.2e} largest {top:.2e} s^-2", kg, skm[skm.len() / 2]);
+            }
+        }
         // the plate: each front node's travel along the car held at -1 mm by the same penalty
         // `statics` holds with; the plate's force is those penalty springs' pull
         let big = 1e6 * (0..n).map(|i| km[i * n + i]).fold(0.0, f64::max);
