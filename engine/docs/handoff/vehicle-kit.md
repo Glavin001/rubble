@@ -4128,3 +4128,11 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
       degrees against -5.1), so the hub links are not what throws it. Open: what holds the
       reference's front down after the dive (its front structure set lower, or its wheels
       held back by the crushed front) and lets the twin's spring back.
+    - Seen (`crash_outlines`, the best true-section build beside the node-beam reference,
+      before / peak / rest; local stills). 64 offset: both struck corners crumple to a similar
+      depth, both hoods fold up and both bumpers wrap round the block. The twin's collision
+      skin is open where the reference's is closed: no door or fender panels on the struck
+      side, so its side shows as a frame of members. 32 pole from above: both swing round the
+      pole alike, the twin a little further. The open side skin may also be the pole door's
+      cause (nothing between the pillars to spread the pole's load): next, the collision
+      skin's open edges on the side (`collision_skin_open_edges`) against the reference's.
