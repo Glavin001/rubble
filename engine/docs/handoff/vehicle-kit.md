@@ -1864,3 +1864,15 @@ part, `roofcmp.py` the roof's beams):
   joined to the door inner and resting on the roof rail and both pillars) is the next catalog
   part the mid-size twin needs; it is not a fix to try on the compact twin, whose reference has
   none.
+- The offset crash at 64 km/h shows the pole's signature. Above 0.9 m (A-pillar, cowl top, roof
+  rail) the twin yields almost nothing, where the converted cars yield 0.6-4 kJ a 0.25 m station
+  from 0.5 to 2.25 m behind the front; low on the struck side the twin puts 56 kJ into two
+  stations, the references spread it over three or four. Its yaw is inside the references'
+  (31 degrees against 10-45). The twin's upper beams are two to four times as strong in sum as
+  the converted cars' (its A-pillar, roof rail, headers and C-pillar at the thickest of the
+  references' sheet range, the roof rail a 100 mm box), but all five at the middle of the range,
+  or at its thinnest, lose three to eight rows and leave the pole's door row where it was: the
+  upper structure is hardly loaded, so its strength is not the cause. Next: the joins and paths
+  that carry load from the front structure and the door ring into the A-pillar and roof rail
+  (where the upper rail, cowl and hinge pillar meet the A-pillar, and the door's ties above the
+  belt), twin against a converted car.
