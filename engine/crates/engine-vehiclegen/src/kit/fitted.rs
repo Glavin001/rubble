@@ -493,6 +493,7 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
     if let Some(lumps) = &lumps {
         super::lumps::add_lumps(&mut a, lumps, p["mount_reach"].as_f64().unwrap_or(0.08), p["cover_places"].as_bool().unwrap_or(false).then_some(p["cover_reach"].as_f64().unwrap_or(0.2)))?;
     }
+    super::cover_lip::add_if(&mut a, &p, &cats); // (`cover_lip`, off: the covers' lower lips in the skin)
     Ok(a)
 }
 
