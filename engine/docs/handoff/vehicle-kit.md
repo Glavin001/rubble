@@ -4607,3 +4607,14 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
     in its sill, 179 at the belt, 15 at the roof; `rpt0` 264, 85 (its door), 208. Next, measured
     before a change: what holds the reference's struck point on the pole (which of its surfaces
     meet the pole's edges, and how deep the pole sits in its side) against the twin's.
+  - The dent's shape (positions at 40 and 60 ms after impact, each node's inward move less the
+    far side's travel, in 0.2 m bins along the struck side, 0.3-1.0 m up): the reference's is
+    broad and shallow, 150-311 mm in over about 1.6 m; the twin's narrower and deeper, 350-400 mm
+    over about 1 m round the pole, and one place half a metre behind it 511-567 mm in (the
+    front door's lower rear corner, as found before). Both cars' fronts stop travelling forward
+    while their rears carry on (the car turns about the pole), so the turn is not the
+    difference; the twin's side spreads the pole's load over less length, which shortens the
+    door's chord more. The side's strength along the car at the pole (above) is the
+    reference's in its sill and less at its belt (the door), so the next thing to measure is the
+    side's plan bending at the pole (sill, belt, roof rail as a beam across the door opening)
+    in both cars, and whether the door's lower rear corner is held on the B-pillar.
