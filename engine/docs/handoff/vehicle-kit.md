@@ -3941,3 +3941,16 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
       scale they do not show the foot's 156 mm. Next: sill and belt gauges every 0.2 m on this
       twin and its reference (as done for the first twin), to see whether its low side swings
       in as a whole behind the hinge pillar.
+    - The door's bottom edge is not the lever here either. The twin's outer bottom chords take
+      no steel (0.3 kN; at the pole's station the outer's bottom is a curl of skin whose strips
+      carry about nothing by Winter, and the inner panel ends 9 cm above it, 0.378 m against
+      the outer's 0.286, so the door's bottom is not a closed hemmed edge); the reference's
+      bottom row carries 25 kN and its front-bottom node is tied to the sill and floor by eight
+      30 kN beams. A bound, the twin's two bottom chords at 25 kN in its JBeam (local copy):
+      the pole door 151 mm at 32 km/h (149 without) and 359 at 80 (358). The sill's section
+      and the door's bottom do not overlap (outer down to 0.286 m, sill top 0.287; the summary's
+      `nodes.f32` holds four floats a node). Two tries on the door; stepping back: the twin
+      pushes the pole with 248 kN at 0.416 m where the reference reaches 429 kN at 0.345, so the
+      next measure is which of the reference's links carry its side's force at the peak (door
+      to body ties, the door-to-tunnel strut, the sill) against the twin's hinges, latch and
+      stops.
