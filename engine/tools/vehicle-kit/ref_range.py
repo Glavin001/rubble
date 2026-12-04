@@ -10,6 +10,9 @@ reference with the same CRASHES (e.g. "S11:56 S01:64 S13:32 S11:80 S01:80 S13:80
 per crash, the car's peak deceleration, crush, pitch, door openings, roof, cabin width, side
 crush, fastenings opened, seam opening (90th percentile), rebound (leaving speed over arriving speed
 along the travel: the share of the crash the structure gives back) and energy created beside the references' least and most, and how many are inside.
+With several meshes, a row whose median is out but one of whose meshes is inside is marked
+`noise` (the difference is inside the reduction's own layout spread) and counted apart: the
+strict count is unchanged.
 Energy created passes at 0.1 % or less; the fastening count (the car's break groups) is one
 row before the crashes. Standard library only; the output is local.
 """
@@ -26,7 +29,7 @@ def load(path):
     m=json.load(open(path))['metrics']; a0,a1=m.get('all.momentum_along_start'),m.get('all.momentum_along_end')
     if a0 and a1 is not None: m['x.rebound']=-a1/a0
     return m
-inside=total=0
+inside=total=noise=0
 F=[json.load(open(os.path.join(d,'S11-56.json')))['metrics'].get('car.fastenings') for d in tws[:1]+refs if os.path.exists(os.path.join(d,'S11-56.json'))]
 if F and None not in F:
     ok=min(F[1:])<=F[0]<=max(F[1:]); total+=1; inside+=ok
@@ -42,6 +45,9 @@ for c in ('S11-56','S01-64','S13-32','S11-80','S01-80','S13-80'):
         v=T[k]*s; vs=[r[k]*s for r in R]
         if k=='all.energy_gain_frac': ok=v<=0.1
         else: ok=min(vs)<=v<=max(vs)
-        if k!='all.energy_gain_frac' or True: total+=1; inside+=ok
-        print(f'  {lab:22s} twin {v:8.1f}   refs {min(vs):8.1f}..{max(vs):8.1f}   {"in" if ok else "OUT"}')
-print(f'{inside} of {total} inside the references\' range')
+        total+=1; inside+=ok
+        # (a mesh inside where the median is out: the layouts' spread covers the difference)
+        nz=not ok and k!='all.energy_gain_frac' and len(Ts)>1 and any(min(vs)<=t[k]*s<=max(vs) for t in Ts if k in t)
+        noise+=nz
+        print(f'  {lab:22s} twin {v:8.1f}   refs {min(vs):8.1f}..{max(vs):8.1f}   {"in" if ok else ("OUT noise" if nz else "OUT")}')
+print(f'{inside} of {total} inside the references\' range' + (f'; {inside+noise} counting {noise} out by less than the meshes\' own spread' if noise else ''))
