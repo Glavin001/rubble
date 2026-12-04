@@ -4511,3 +4511,26 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
     back to the floor, in the twin 28-43 kN (its front rail is already at the thickest gauge).
     Next, measured before any change: the twin's rail kick-down section and its node stations
     against the references' (the section, not the gauge, is what is short).
+- Why the second twin's kick-down is short: its frame map files the whole run from the bumper's
+  mounts to 1.3 m behind the axle (eight node rungs, under the toe pan and on along the floor) as
+  one front rail, a constant box of 59 by 140 mm. The references' front rail ends 0.06-0.24 of the
+  wheelbase behind the axle, and their rail root (13-20 kg a car, 1.72-2.10 mm by area, 9-15 cm2)
+  carries on to 0.37-0.46; the twin's rail root was a 2.4 kg panel. `FRAME_MASS_CAP` then holds
+  the over-long rail to the references' most front-rail mass (47.3 -> 22.5 kg), thinning it to
+  7.1 cm2 over its whole length, below the references' 8.1-9.7, and so the kick-down too.
+  A map that ends the front rail at the rung 0.50 m behind the axle (0.21 of the wheelbase) and
+  makes the rest a rail-root member (`rail_root_torque_box#member`, local `frame_map12`) is
+  built as `rprr` (both parts under the cap) and `rprs` (the same, the front rail's gauge at
+  q 0.40, about the references' 1.9 mm by area, so the rail ahead keeps its strength).
+  - Result: `rprr` 51 of 67 (the 80 km/h offset's pitch and the 64 offset's right door come
+    inside), but the 32 km/h pole creates 0.14 % energy (bar 0.1 %; 0.0 before), and the frontal
+    door rows do not move (56 wall 25 / 26 mm). `rprs` (front rail at q 0.40): 48. The toe pan's
+    strength rises to 2.5-2.7 MN (was 1.8-2.1); in the 56 wall the work behind the axle falls
+    (10.5 -> 3.6 kJ low, 0.3 m back) and rises at it (30 -> 34 kJ, the subframe's and engine's
+    mounts and the rail at the axle), and under the door it stays 0.4 kJ. Not adopted (the
+    energy row); the split is closer to the references' parts and the map is kept locally.
+  - So the twin's cabin is not loaded where the references' gives: its front stops on the
+    engine and subframe at the axle before the floor under the door takes enough load to
+    fold. Two tries on the toe pan (gauges; the split rail) leave the door rows where they
+    were; the next thing to measure is the force through the hinge pillar and floor at the
+    door's front end over time in both cars, not another change.
