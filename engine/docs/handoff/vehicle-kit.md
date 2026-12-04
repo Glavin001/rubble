@@ -1971,3 +1971,15 @@ part, `roofcmp.py` the roof's beams):
     crashes (references to 142) and the decelerations fall just under range. Not adopted. It
     adds plain points (the whole car is placed again, a band of about twelve rows), so the next
     try places it as local points and checks the cabin width's trace first.
+- Correction (gauge placement). `TWIN_GAUGE_FIT=4`, given as an argument to the variant script,
+  went only to the frame fit and never reached the crash scoring, so the grid, the rail points
+  and the torque box above were scored with one-node gauges, often on the collision skin's own
+  nodes, which flap (a cabin-width end swung 50 mm between samples). Scored again with it set
+  for scoring: every gauge at the middle 50-52 of 67; with rail points 55-57; with rail points
+  and gauge ends on structure nodes only (`TWIN_GAUGE_FRAME=1`, new, off by default) 55-57; the
+  torque box as a member, same ends, 49-52. Rail points with structure-only ends are the
+  baseline. The 47-49 and 52-54 above were measured on the flapping ends.
+  - Still out on the baseline (first mesh, 57 of 67): the pole's door openings (168 and 79 mm
+    against 21-55 and 14-69), crush (76 mm, to 48) and seams (102, to 55); the cabin widens 146
+    mm at the 80 wall (to 111); the 64 offset's pitch 1.8 (from 2.5); at 80 km/h the side's
+    door opening 511 (to 338) and seams 184 (to 151).
