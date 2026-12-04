@@ -3514,3 +3514,29 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
   still the one crash past its bar. Splitting the sheet does not change which chords its cells
   fall among: the nodes there stay where they were. That leaves the layout itself (the twin
   reduced on the reference's node places, a measurement the reduction cannot make today).
+
+### The reference's skin nodes declared (fit_points --skin-nodes)
+
+- `fit_points.py --skin-nodes[=Z]` (new, off by default): the reference's body skin nodes
+  (`bs...`) are declared on the twin's parts too (only those ahead of z = Z when given), so the
+  twin's node layout is the reference's at the skin as well as at the frame.
+- All of them, on the exhaust-as-body build (75 declared, 13 out of reach): distance 0.060 (the
+  adopted build 0.127), raw 0.168, every crash inside its bar; the 80 offset's seam row enters
+  the range (115 mm against 212) and on layout x4 the tower top runs back 127 mm (reference 83),
+  the cowl 89 (65) and the dash top and A-pillar base go back with it, 35 and 15 mm (41, 40), the
+  reference's direction for the first time. Layout x4d does not follow (252 mm). 50 of 60 rows
+  in range: the roof rows leave.
+- Seen (`drawn_sheets.sh`, 56 wall and 80 offset): the windshield's corner no longer stands up
+  and the hood folds across as the reference's does; but the roof tears across in both crashes,
+  more and longer than the earlier build's, where the reference's roof stays smooth. Not adopted.
+- Only those ahead of the cabin (`--skin-nodes=-1.0`, 64 declared): distance 0.107, 50 of 60;
+  the tower top 165 / 213 mm and the dash and A-pillar base come forward again. What helped is
+  the skin nodes behind z -1.0 (the A-pillar's upper part, header, roof rails): the dash is held
+  back or pushed back by what lies above it, not by the nodes at the tower.
+- The roof row is a gauge artefact as much as a roof: the reduction picks its lower end as the
+  body node nearest a point on the centre line at a fifth of the height, which lands on a tunnel
+  node (x 0.10) on some layouts and on a floor-pan node (x 0.41) on others; vdrlX reads 1 to
+  18 mm on the first and 84 to 257 mm on the second in the same crashes. The score skips it for
+  this reason; the pictures judge the roof. Next: why the declared roof skin nodes tear the
+  twin's roof (which beams break, and the roof's chords' strength against the reference's on
+  the same nodes), then the skin nodes declared everywhere but the roof panel.
