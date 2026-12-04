@@ -3954,3 +3954,16 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
       next measure is which of the reference's links carry its side's force at the peak (door
       to body ties, the door-to-tunnel strut, the sill) against the twin's hinges, latch and
       stops.
+    - Which links carry the side's force at the pole's peak (32 km/h, struck-side outer nodes
+      at t0, each link's force k(L−L0) capped at its yield, supports in compression only; a
+      local script over the outlines): the reference's door is held inward by its door-to-body
+      links, about 250 kN in all: two compression-only struts from the door to the tunnel
+      (infinite deform) carry 116 kN, and the door's front and rear edge nodes' 30 kN beams to
+      the floor and sill about 210. The twin's door-to-body links (hinges, latch, stops) carry
+      about 9 kN. Its door stops are compression-only links of 0.13-0.21 m chosen as nearest
+      pairs, and they point mostly up, down or along the car (the bottom three straight down);
+      four at the rear face inward. A door that closes against its opening's flange is stopped
+      going further in by that flange, so its stops should point across the car.
+    - A bound on the seat: the twin's seat lumps given a box of triangles (local copy) bring the
+      32 km/h pole door to 120 mm (crush 0.378 m, 253 kN), but at 80 km/h it is 385 mm and the
+      run creates 210 J. Not adopted.
