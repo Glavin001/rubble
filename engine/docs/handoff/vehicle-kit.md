@@ -3988,3 +3988,14 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
       both ends. The twin's V spans 1.6 m, past the door's ends (the lock pillar goes in with
       it), so what is missing is what holds the side's middle across the car, at and around
       the lock pillar, not the door.
+    - What crosses the roof at the lock pillar: the reference's roof is a grid of 24 kN beams
+      across at every station (its roof edge moves in about 28 mm at the pole); the twin's roof
+      panel's chords carry 0.1-1 kN across there, and its only bow stands 0.35 m ahead (58 kN;
+      its roof edge moves in 111 mm). The frame map had front and rear headers but no bow,
+      where three of the four converted cars have one at the lock pillar, so the map (local)
+      now names one through the reference's roof row at its lock pillars' tops. The fit makes it
+      at the part table's middle (0.76 mm, 1.4 kg), and the reduction gives it about 10 kN
+      across. The card is 59 of 67 (58 without): offset 80 km/h's pitch comes in; wall 56's
+      seam opening (15.6 mm, refs from 15.9) and offset 64's far door (24.6, refs from 29.7)
+      go just out; the pole door is unchanged (150 mm at 32, 360 at 80). Kept, as a part the
+      references have. A light roof bow is not what holds the side at the pole either.
