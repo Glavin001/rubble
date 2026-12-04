@@ -4035,3 +4035,29 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
       changes nothing: the paint itself is ragged.) Next: the second twin's drawing, part by
       part against the reference's at rest, before any further crash work: members drawn
       inside the skin (the C-pillar's rungs run to the trunk's corner), and the panels' edges.
+    - The drawing, part by part (rendered at rest from each build's own summary glb). Two
+      causes, two fixes, both drawing-first:
+      - The ragged panels were the drawing grid: a fit of the skin on the fine grid
+        (`SKIN=` a finer skin fit) smooths the paint and the panels' edges and changes no
+        number on the card (identical, 59 of 67: the skin is drawing-only).
+      - The members outside the paint were their sections: every frame member was a square
+        box centred on its path, which runs along the reference's surface nodes, so half of
+        each pillar and rail stood outside the body. `FRAME_SECTION_TRUE=1` (off by default)
+        draws each member as its true rectangle, a pillar's depth taken along its lean, and
+        hangs the body side's ring (sill, pillars, roof rail) inboard of its path. The
+        pillars and roof rail now sit inside the paint and the C-pillar slabs are gone: the
+        car reads as a car for the first time. Left: a bar above the hood's front edge,
+        thin cracks at the seams, and the door inners seen through the glass.
+      - Its card: 57 of 67 (59 without), the 32 km/h pole door 104 mm (150 without). Out:
+        pitch in four crashes (the offset 64 and 80 tip nose up, -2.5 and -5.2 degrees
+        against the references' 2.3 and up), the offset 80's roof (26 mm, refs from 48), the
+        wall 80's deceleration (45 g). Inboard only for rungs of one node (a rung that
+        already spans the section keeps it centred) was tried: 58 of 67 but the pole door
+        back to 152 and the B-pillar drawn outside the door again; not kept.
+      - One conversion with the true sections failed: a small bolted beam whose rigidifiers
+        took its share left its group too light to floor its own nodes. The floor now takes
+        from the nearest node of any group that has mass (`fe_import/mass.rs`); that case
+        ended the conversion before, so no car that converted changes.
+      Next: why the true sections tip the offset crashes nose up (the ring's steel moved
+      inboard changes the front's and cabin's load paths: pitch by cut strength along the
+      car, against the centred build).
