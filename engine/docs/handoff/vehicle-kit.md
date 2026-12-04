@@ -3777,3 +3777,12 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
       ways. Those 56 rising diagonals at 0.37 and 0.15 of their yield (same nodes): the lift
       falls (wall 80 -3.0 -> -2.7 / -2.3, offset 64 -1.7 -> -1.3 / -0.9, wall 56 -3.4 ->
       -2.9 / -2.2) but the twin still does not dive. A contributor, not the whole cause.
+    - Where the reference's low load path comes from: its front subframe is a structural
+      cradle (nodes at 0.18-0.23 m, tied by 156 kN beams to the nose and the rail roots),
+      filed under running gear, so the frame fit made it a 32 kg rigid lump on mounts and the
+      twin has no node below 0.28 m under its nose. Tried: the cradle as a kit member
+      (nose -> two low cradle nodes -> rail root, the part table's middle gauge 2.21 mm, 15.3
+      kg a pair inside its 10.4-26.6), its nodes' mass moved from the lump to the body so the
+      car's mass is unchanged. The static crush line falls 15-35 mm at the cuts behind the
+      axle; the crashes do not change their sign (walls -3.2 / -6.5, offsets -2.2 / -3.1) and
+      the rows fall to 46-48 of 67 (47-51). Not adopted; the switch removed.
