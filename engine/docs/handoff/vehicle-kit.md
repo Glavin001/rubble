@@ -3507,3 +3507,10 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
   chords its own steel lies along; and, as a measurement only, the twin reduced on the
   reference's node positions (not available today: `--nodes` sets a count, not places), which
   would separate the parts' steel from the layout for every row.
+- Measured, not adopted: the A-pillar fitted apart (FIT_APART=a_pillar: three members a side at
+  their own gauges instead of one four-sheet member) on top of the exhaust as body. Tower top at
+  60 ms 162 / 115 mm (layouts x4 / x4d) against 161 / 117 without it; the dash top and A-pillar
+  base still come forward (-39, -48 on x4d). Score 0.131, raw 0.261, 53 of 60 in range; S01-80
+  still the one crash past its bar. Splitting the sheet does not change which chords its cells
+  fall among: the nodes there stay where they were. That leaves the layout itself (the twin
+  reduced on the reference's node places, a measurement the reduction cannot make today).
