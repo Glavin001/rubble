@@ -3709,3 +3709,15 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
   door nodes at 0.40 and 0.56 m). Fable's fourth rule (the plan couple moved, not added) can only
   be smaller than the adding version's 117 -> 104 mm; not built. Left: its third (staggered sill
   walls with the axial capacity held), which carries the low band.
+- Fable's third rule on the second twin's pole (2026-12-04): the sill's two walls kept as a
+  Warren truss in plan (local section points every 0.25 m, one wall each, alternating 9 cm
+  across, so both lines survive the 12 cm least spacing), with and without a reduction switch
+  holding a cell's axial collapse force when its chords lie apart in plan (so the couple's
+  2 M_p / h does not raise the sill's strength along the car). Four meshes, six crashes, the
+  same binary, against the working build (47-51 of 67, 17 rows out on the median):
+  staggered 42-44 (25 out), staggered with the axial force held 43-46 (24 out), the axial
+  hold alone 44-48 (19 out). The 32 km/h pole's door opening grows in each (60 -> 74, 81,
+  89 mm against 21-55): the truss in plan does not stop the door ring closing, and holding
+  the axial force weakens the cabin elsewhere. Not adopted; both switches removed (an off
+  switch that cannot become the default is not kept). Fable's four rules are now tried or set
+  aside; the pole's door opening stays the second twin's open finding.
