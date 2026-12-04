@@ -2974,3 +2974,19 @@ part, `roofcmp.py` the roof's beams):
     spreads onto shorter beams along the rail. Matching steel, different chords: rung 2 again,
     now at one named place. (Seen in passing: the reference's own 32 pole run creates 0.3 % of
     its energy, 142 J, over the 0.1 % rule; the twin creates none.)
+  - Why the twin's chord is weak, measured (`FE_SHARE_DEBUG` at z -0.1, the same rail cell in both,
+    121 kN in the reference and 167 kN in the twin): the reference's cell holds one chord and
+    gives it all (221 kN at that cut); the twin's holds three from the rail root, to the tower
+    top, to the A-pillar's battery mount (0.47, 0.54, 0.38) and to a node at (0.53, 0.61, 0.22),
+    70 kN each. That last node is the battery's second mount: the measured car hangs the battery
+    from a hold-down rod up to the tie bar, which the twin does not build, so the kit joins the
+    mount at the body's nearest point, 186 mm away on the rail. One try, data only (that mount
+    moved to the rod's join to the tie bar, both layouts, `vdrlB`): the node is gone, but the
+    chord falls to 27 kN, not up; the rail's steel goes to other beams at the root. The 32
+    pole's door 91-101 mm on the first layout (80-89), 141-147 on the second (142-148); the 80
+    pole's pitch 7.9-11.1 (7.7-10.0); distance 0.144 (0.121), 0.204 without the noise
+    allowance (0.217). Not adopted; the share split is not the cause. Two tries at this
+    finding are spent (the side's members and springs, then this), so it stops here. What
+    stays measured: on the second node layout the door reads 142-148 mm in every build,
+    so a fix has to move both layouts, and the twin's gauge end at the latch is 66 mm from the
+    reference's.
