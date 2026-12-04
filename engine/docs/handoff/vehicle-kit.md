@@ -2858,3 +2858,9 @@ part, `roofcmp.py` the roof's beams):
     the references' range 21-56) and its pitch 3.0 deg (2.3); distance 0.248 (0.172), 50 of 60
     rows in range, energy created none. Not adopted: the 32 pole fails. A whole rear door moves
     the 80 crashes the right way, so its pole response is the next thing to trace.
+    The two door changes apart (first mesh; `closure_main` on both): the front door's refit
+    alone (`FIT_BEST_FORM=1`, 2.5 cm cells; local `vdf`) is what fails the pole: distance 0.204,
+    44 of 60 rows in range, the 80 pole's pitch 15.5 deg, its door 277 mm. The rear door's split
+    alone (`vdr`): distance 0.174 (0.172), 53 of 60 rows in range (51), the 80 offset door
+    142 mm (215), the 80 pole's pitch 9.9 deg (12.4), the 32 pole's pitch 1.5 (2.3, in range);
+    the 32 pole's door 81 mm (56; range 21-56) still out. `vdr` is the best build so far.
