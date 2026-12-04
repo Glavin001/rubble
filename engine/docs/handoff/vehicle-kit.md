@@ -3416,3 +3416,36 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
   front door's frame (sash) and its hold to the opening, part by part against the reference's
   door (`twin_parts.py`, `part_shape.py` on the door's inner and frame, `crash_trace.py node=`
   on the door's top hinge and the frame's top nodes), and the hood's rear hold.
+
+### The hood peaks where the reference's folds: the inner's ribs (2026-12-04)
+
+- Seen (80 offset sheets, twin beside reference, 60 ms and the end): the twin's hood buckles
+  into a peak and its rear corner lifts off the cowl (a sheet stands up by the A-pillar at the
+  end; the seam there opens 236 mm); the reference's hood folds down across its middle and its
+  rear stays down. Hinges and latch are the same in both reduced cars.
+- Measured: the hood's own strength along the car (yield x |cos| of its beams across planes)
+  is half the reference's at every plane (9-26 kN against 22-43) while its steel matches within
+  3 % (cut areas 1,537 against 1,529 mm² at z 0.45). The inner is a near-full 0.65 mm sheet in
+  both; what the fit lost is its stamped ribs: on the 5 cm grid the fitted inner is 12 mm off
+  its sheet at the 95th percentile (about a rib's depth), and a smooth sheet reads as thin plate
+  where a ribbed one reads as channels.
+- Change (fit only, `FIT_CELL` is existing): the hood inner fitted on a finer grid (local
+  `parts/hood_inner_c015.json`, 1.5 cm: 0.4 mm median, 1.8 at the 95th percentile). The hood's
+  strength by plane at rest: 22, 27, 43, 44, 35, 35, 16 kN against the reference's 24, 32, 40,
+  43, 42, 38, 22 (2.5 cm: 14, 24, 41, 45, 34, 34, 17). Local `vdrlI015`, being crashed.
+- Measured (`vdrlI015`, both layout families, six crashes): distance 0.127 (the same), without
+  the allowance 0.229 against 0.220; 54 of 60 rows inside the range, none left or entered; the
+  64 offset nearer (0.040 against its earlier gap), the 80 wall farther (0.212). The hood's rear
+  corner seam in the 80 offset closes from 236 to 194 mm (declared first 223 → 162); a hood side
+  pair at the fender opens 387 mm on the declared-first layout. Judged by the pictures (below).
+- Seen (`drawn_sheets.sh`, 80 offset and 56 wall, `vdrlI015` beside the reference; drawn on the
+  5 cm grid, so the roof's cracks are the drawing's staircase): the hood still buckles into a
+  peak at 60 ms, as in the adopted build; the dark sheet standing up by the struck A-pillar at
+  the end is glass-coloured, the windshield's lower corner, in both builds. Not adopted: the
+  numbers are neutral and the picture does not change.
+- Open: the windshield's corner. Both cars bind the windshield to body nodes (twin 12, reference
+  14), and the nodes rise about the same (twin +128 mm at 60 ms at the cowl's skin node,
+  reference +80 to +180 at its own); the twin binds to a cowl skin node at x 0.32 that the
+  hood's rear stops against, the reference to its A-pillar base. Next: the bound vertices'
+  weights by node at that corner (`bind_report.json`, `fe_import/bind.rs`) beside the
+  reference's, and a still of the windshield alone at 60 ms.
