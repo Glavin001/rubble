@@ -2941,3 +2941,18 @@ part, `roofcmp.py` the roof's beams):
     rail being weaker at the pole: what holds the gauge's ends (the A-pillar's hinge node and
     the B-pillar's latch node, and their joints to the sill and rail) is the next place to
     measure, at the same cuts, before any change.
+  - The 32 pole's door gauge, traced at its ends (`vdrl2`, mesh x0, positions every 5 ms): the
+    latch end moves alike on both cars (about 180 mm across, 45-65 along); the hinge end moves
+    rearward 104-124 mm by 100-120 ms on the twin against 52 on the reference, as a rigid piece
+    (the beams at the hinge node change under 10 mm). The roof rail at 100 ms: the reference's
+    is pushed in most at the pole (429 mm; 356-418 either side), the twin's least at the pole
+    (315) and most ahead of it (452): the twin's front turns about the pole where the
+    reference's side is pushed in at it. Ruled out at the pole's stations: strength along the
+    car of the door (315 kN against 304), sill and rail (above), and the whole section's bending
+    in plan (sum of yield times lever squared: 477 kN m2 against 426 at z -1.2, 539/482 at -0.9,
+    547/512 at -1.5); the contact by height (each car's nodes reach the pole's face alike at
+    every height to 40 ms; door skin triangles span the station on both). A node at the
+    twin's sill front (z -0.42) that swings 530 mm is a front suspension arm's mount moving with
+    the wheel, not the sill. Left to measure: the elastic stiffness (springs, not yield) of the
+    side between the pillars, and the A-pillar's joint to the cowl and front structure (what
+    lets the front turn as a piece).
