@@ -492,7 +492,7 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
     let places = lumps.as_ref().filter(|_| p["closure_places"].as_bool().unwrap_or(false)).map_or(Value::Null, |l| l["closures"].clone());
     hang_closures(&mut a, &|n: &str| cats.get(n).cloned().unwrap_or_default(), p["closure_reach"].as_f64().unwrap_or(0.15), &places)?;
     if let Some(lumps) = &lumps {
-        super::lumps::add_lumps(&mut a, lumps, p["mount_reach"].as_f64().unwrap_or(0.08))?;
+        super::lumps::add_lumps(&mut a, lumps, p["mount_reach"].as_f64().unwrap_or(0.08), p["cover_places"].as_bool().unwrap_or(false).then_some(p["cover_reach"].as_f64().unwrap_or(0.2)))?;
     }
     Ok(a)
 }

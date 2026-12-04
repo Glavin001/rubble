@@ -2073,3 +2073,25 @@ part, `roofcmp.py` the roof's beams):
     energy except the 80 km/h offset, 57-67 J (0.02 %, under the bar; 250-300 J without the
     series bar). Not the twin's structure: the row passes with the series bar, which stays
     off by default here.
+- The mid-size twin's fastenings, 66 against the references' 75-110 (the measured car's 75).
+  Break groups compared one for one: the twin's bumper covers had 2 front and 5 rear bolt
+  places (the measured car 7 and 8: its cover is held at the radiator support's middle, both
+  lamps, both fenders), its engine 3 mounts (5), its steering 3 (4), no battery (2 mounts),
+  and 4 more subframe mounts. The twin's cover was bolted only where it touches the body.
+  - `fit_lumps.py` with GROUPS.json now also writes `covers`: each bumper cover's group's join
+    points to the body clustered within 0.2 m, as the reduction makes a bumper's bolts. Fit
+    parameter `cover_places` (off by default; `cover_reach`, 0.2 m, spans the lamps the
+    measured car holds there) bolts the twin's cover at those places too (`kit::lumps::bolt_covers`).
+    Alone: 5 front and 8 rear places, 72 fastenings, 50-51 of 67 (52-53). The roof rows moved
+    most, but the roof over the cabin's middle measured without gauges (`roofdrop.py`) moved
+    20-50 mm at most: the added places moved the reduction's nodes and the roof gauge's end
+    with them (b42l to b45l).
+  - With the lumps fitted from the reduction's own groups as well (GROUPS.json; one powertrain
+    of 3 mounts, steering 2, each subframe 4): 53-54 of 67, the pitch now inside or at the edge
+    in the frontals (56 wall 6.6 degrees against 10.3; range to 6.2; the 64 offset inside), and
+    66 fastenings again (fewer lump mounts). After the 56 wall it sits nearly level, as the
+    measured car does, where the previous build sat nose-down with its rear raised. Adopted
+    as the working build. The front cover still parts in two flaps where the measured car's
+    crumples whole.
+  - Not adopted: closure places as well, 52-54 (the misses turn to too little: seams, doors);
+    LUMP_SPLIT (the battery its own block, 68 fastenings), 48-49.

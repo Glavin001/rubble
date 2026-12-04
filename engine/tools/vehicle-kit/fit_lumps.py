@@ -18,7 +18,7 @@ writes, for the kit's `kit_fit` assembly:
   nodes, its mass, box and mass centre. A seat written
   as a block becomes a rigid box on the tunnel (lessons 30.10), so a seat rides;
 - `closures` (with GROUPS.json): each closure's hinges and latch where the measured car has
-  them (`closures`);
+  them (`closures`), and each bumper cover's bolt places (`covers`, `cover_bolts`);
 - `axles`: each axle's wheel mass (tyre and rim) and hub mass (brakes, knuckle, half the
   suspension), per wheel.
 
@@ -272,6 +272,23 @@ def closures(m, groups):
     return out
 
 
+COVERS = {"bumper_F": "bumper_cover_front_c", "bumper_R": "bumper_cover_rear_c"}
+
+
+def cover_bolts(m, groups):
+    """each bumper's bolt and clip places where the measured car has them: its group's join
+    points to the body clustered within 0.2 m, as the reduction makes a bumper's bolts (the
+    group holds what the reduction holds with the cover: its brackets, foam, lamps)"""
+    bid = {p["id"] for p in m["parts"] if p["name"] in set(groups.get("body", []))}
+    out = {}
+    for g, key in COVERS.items():
+        ids = {p["id"] for p in m["parts"] if p["name"] in set(groups.get(g, []))}
+        pts = [list(map(float, x)) for j in m.get("joins", []) if (j.get("a") in ids and j.get("b") in bid) or (j.get("b") in ids and j.get("a") in bid) for x in j.get("points_m") or []]
+        if pts:
+            out[key] = [[round(sum(q[k] for q in c) / len(c), 4) for k in range(3)] for c in bolts(pts, MOUNTS, 0.2)]
+    return out
+
+
 def main():
     ref, out = sys.argv[1], sys.argv[2]
     m = json.load(open(os.path.join(ref, "model.json")))
@@ -299,6 +316,7 @@ def main():
     res = dict(format=1, blocks=[], rides=[], axles=[])
     if len(sys.argv) > 3:
         res["closures"] = closures(m, json.load(open(sys.argv[3])))
+        res["covers"] = cover_bolts(m, json.load(open(sys.argv[3])))
     rides_too = []
     cores = []  # (block, its parts' ids the measured lump holds), for LUMP_ON_LUMP
     units = [(g, None, by[g]) for g in sorted(RIGID & set(by))]

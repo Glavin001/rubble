@@ -20,8 +20,14 @@ const MOUNT_GAUGE: f64 = 3.0e-3;
 
 /// The lumps a lumps file states (`tools/vehicle-kit/fit_lumps.py`): each block bolted at its
 /// mounts to the metal piece (body or bolted frame) nearest each (an error when none is within `reach`), each riding
-/// mass on the body piece nearest its mass centre, and each axle's wheel and hub mass.
-pub fn add_lumps(a: &mut Assembly, lumps: &Value, reach: f64) -> Result<(), String> {
+/// mass on the body piece nearest its mass centre, and each axle's wheel and hub mass. With
+/// `covers` (fit parameter `cover_places`, off; `cover_reach`, 0.2 m: the reduction's bumper
+/// cluster radius, spanning the lamps the measured car holds there), each bumper cover is
+/// also bolted where the measured car's is ([`bolt_covers`]).
+pub fn add_lumps(a: &mut Assembly, lumps: &Value, reach: f64, covers: Option<f64>) -> Result<(), String> {
+    if let Some(r) = covers {
+        bolt_covers(a, lumps, r)?;
+    }
     // (a lump is mounted on metal: the body or a bolted frame, at the mounts nearest them.
     // Not on another block: the reduction makes blocks fastened together one rigid group)
     let body: Vec<usize> = (0..a.pieces.len()).filter(|i| matches!(a.pieces[*i].role, Role::Body | Role::Bolted) && matches!(a.pieces[*i].material, Material::Steel(_) | Material::Metal { .. })).collect();
@@ -135,5 +141,26 @@ pub fn add_lumps(a: &mut Assembly, lumps: &Value, reach: f64) -> Result<(), Stri
         ax.hub_kg = l["hub_kg"].as_f64().filter(|m| *m > 0.0).unwrap_or(ax.hub_kg);
     }
     a.axles = axles;
+    Ok(())
+}
+
+/// Each bumper cover bolted at the measured car's bolt and clip places (the lumps file's
+/// `covers`: per cover piece, its group's join points to the body clustered as the reduction
+/// clusters a bumper's): at each, the cover's point nearest it, to the nearest body piece (an
+/// error when none is within `reach`, a bracket's length). The covers' own touching bolts stay.
+pub fn bolt_covers(a: &mut Assembly, lumps: &Value, reach: f64) -> Result<(), String> {
+    let body: Vec<usize> = (0..a.pieces.len()).filter(|i| a.pieces[*i].role == Role::Body).collect();
+    for (name, places) in lumps["covers"].as_object().into_iter().flatten() {
+        let c = a.pieces.iter().position(|p| p.name == *name).ok_or_else(|| format!("cover places for {name}: no such piece"))?;
+        for q in places.as_array().map_or(&[][..], Vec::as_slice).iter().filter_map(v3) {
+            let v = prim::nearest(q, &a.pieces[c].mesh).1;
+            let (d, b) = body.iter().map(|i| (prim::nearest(v, &a.pieces[*i].mesh).0, *i)).min_by(|x, y| x.0.total_cmp(&y.0)).ok_or("no body")?;
+            if d > reach {
+                return Err(format!("{name}: its bolt place {q:.3?} is {:.0} mm from the body (a bracket reaches {:.0} mm)", d * 1e3, reach * 1e3));
+            }
+            let f = Fasten { a: name.clone(), b: a.pieces[b].name.clone(), kind: JoinKind::Bolt, place: Place::Points(vec![v]) };
+            a.fastens.push(f);
+        }
+    }
     Ok(())
 }
