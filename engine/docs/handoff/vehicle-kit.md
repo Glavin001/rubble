@@ -2017,3 +2017,14 @@ part, `roofcmp.py` the roof's beams):
     bending across the car. The axial path along the low side is the open question: what the
     references' extra lines are (sill inner and outer, floor edge, seat cross-member feet) and
     whether the twin's sill and floor-edge parts give the reduction steel for them.
+  - Where the low lines come from. The converted car's low side has four lines along the car,
+    nodes every 0.35-0.4 m: the sill's two walls 13 cm apart (its box closed by the body side
+    outer) and two floor lines. The twin's sill is 9.5 cm across its walls; its body side outer
+    lies on the sill's outer wall (0.73-0.79 m out against the wall's 0.76-0.79), so the closed
+    box is about 11 cm, under the reduction's 12 cm least spacing, and the walls merge into one
+    line whether placed on the sill or on the body side (tried: walls on the body side's sheet,
+    51-54 of 67, the band's stiffness unchanged; with the B-pillar and hinge pillar's walls too,
+    44-49). The twin's side-ring steel is inside the references' range (101 kg against
+    87-127). Not adopted; the option was removed. The narrower box follows the compact
+    reference's sill, whose own stiffness along the low side comes from long hinge and floor
+    beams spanning the door opening, which a reduction from steel does not make.
