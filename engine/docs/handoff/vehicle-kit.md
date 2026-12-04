@@ -4226,3 +4226,12 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
       deceleration drops to 44.5 g again and seven fastenings open there (the engine's mounts
       tear). The converted references were made with the old mounts, so the rule changes them
       too: before it is adopted they are converted again with it and the range re-measured.
+    - Outline sheets of the second twin beside its reference in all six crashes (local,
+      `out/kit/diag/outl_sheets.sh`). What they show, with the wall's friction above: in the
+      64 km/h offset the reference's hood buckles up into a peak across its middle and its
+      fender folds with it, so its front rides up the barrier, while the twin's hood crumples
+      only at its front edge and its bumper cover is pushed down and hangs under the car,
+      sliding down the barrier. In the 56 km/h wall the reference noses down at maximum crush
+      and the twin stays level. The parts that set the wall's friction (and so the dive) are
+      the hood's fold and the bumper cover's hold: next, the hood's inner frame and the cover's
+      clips against the reference's at the moment the cover lets go.
