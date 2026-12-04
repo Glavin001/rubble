@@ -3460,3 +3460,27 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
   tower top's travel itself as the measure (`group_travel.py`, `crash_trace.py node=` on the
   twin's and the reference's tower top every 5 ms), with each candidate judged by it in the 80
   offset first, before the six crashes.
+
+### The tower top's travel as the measure (80 offset, seconds a build)
+
+- `out/kit/diag/tower_travel.sh BUILD...` (local; `crash_outlines S01 --speed 80 --positions
+  --no-render` at 0 to 60 ms, cached a build): for four places named on the reference (the
+  struck tower top, the cowl behind it, the dash top, the A-pillar base) it takes the twin's
+  nearest body node and prints its travel back against the cabin's mean (mm). A candidate is
+  judged by it first; only one that moves the tower top gets the six crashes.
+- At 60 ms, tower top back, layouts x4 / x4d: reference 83; adopted twin 247 / 177; exhaust as
+  body 161 / 117 (the least); battery bracket 215; tower apart 231 / 163; front measured gauge
+  281 / 195; hood inner 1.5 cm 243 / 178. None reaches the reference; the two layouts differ by
+  70 mm on the same parts, so the reduction's choice of nodes there matters as much as any part.
+- The cabin side moves the other way: the reference's dash top and A-pillar base go back 40 mm
+  with the cowl; the twins' stay put or come forward (exhaust as body, x4d: -50 and -57 mm), so
+  the twin's tower top runs back into a cowl that does not yield with it and the A-pillar base is
+  levered up instead.
+- The joints there (reduced beams' yield): the reference's tower top joins the rail below
+  (31 kN), the apron (17 kN) and the cowl (19 kN), and the cowl joins the dash top and A-pillar
+  base only weakly (about 2 kN each). The twin's tower top is two nodes joined 26 to 29 kN to
+  the rail and apron and 15 to 20 kN to a node behind and below; the cowl-to-dash link is as weak
+  as the reference's. The difference is not one weak or strong beam at the tower; it is where the
+  load goes after it. Next: the cowl's and the dash's own travel every 5 ms
+  (`crash_trace.py node=`) on both cars, to find which member carries the reference's cowl back
+  with the dash and which holds the twin's.
