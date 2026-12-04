@@ -3563,3 +3563,19 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
   this finding: the matched beams' strength by place (which of the twin's chords on the
   reference's own nodes are far from the reference's, and which parts feed them), with every
   declared node standing, so the layout is no longer a variable.
+- What holds the reference's tower top (`twin_graph.py --near 0.02` on the held layout, then
+  FE_SHARE_DEBUG over z -0.25..0.03 on both cars): the worst matched beam is the diagonal from the
+  strut tower's top down and back to the front rail's root (0.55 m): 166 kN in the reference,
+  35 kN in the twin. The reference's diagonal is fed by its front rail's rear part (2.65 mm; a
+  cell of 215 to 234 kN that falls in no other chord's box) and its rail's own chord to the root
+  carries 21 kN: the rail cells above y 0.45 lie outside that chord's box. The twin's rail
+  (2.88 mm, the same cut strength) has its own chords there, a node 22 mm higher at the rail's
+  front and one 47 mm from any reference node, and they share the cells: 50 to 83 % to the
+  diagonal at a few cuts, 36 to 50 % at the rest.
+- So the reference's tower top stands on its reduction's partition (a cell goes to the chords
+  whose boxes hold it), and two centimetres of node place move 130 kN between the rail and the
+  diagonal. The twin can only match it on the reference's own node set, every node and no other.
+  Next: a measurement reduction that takes exactly the declared nodes (no structure seeds, sites
+  or skin of its own), so the twin's chords are its steel on the reference's nodes; and a note for
+  the reduction's rulebook that a chord's share should not hang on a node's place within its
+  noise (a change to every reference car, so the owner's).
