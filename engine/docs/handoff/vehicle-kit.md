@@ -3684,3 +3684,20 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
   spreads its low side's work from 1.0 to 2.5 m behind the front and does more across the car's
   middle (6.5 kJ against 4.5). The door that bends into a V is the same local collapse the sill
   measurements found.
+- Fable's design review of the pole (2026-12-04) ranked four rules: a staggered second node layer
+  on a door shallower than the least spacing; the door bearing across the car on its opening's
+  flanges; staggered sill walls (a Warren truss in plan, axial capacity held); `FE_PLAN_COUPLE`
+  moving M_p/h onto the off-line chord instead of adding it (each cut's axial sum unchanged). Its
+  first check, the door stops' directions: at the pole's stations no stop on the door's lower edge
+  runs across the car (the nearest pairs run along the shut line or down).
+- Tried (local switch, removed): each door node also gets a push-only stop to the nearest body
+  node inboard of it, at least half across the car. Within the seals' 0.6 m reach these went to
+  floor nodes 0.3-0.5 m in: the pole's door 113 -> 67 mm (reference 27), side crush 431 -> 395
+  (345), but the walls' roof drop rose and 44 of 60 rows stayed inside (50). Held to 0.3 m (the
+  flange just inside the door): the pole's door 13 mm, but the frontals' doors lock in their
+  frames (56 wall 17 and 25 mm, range from 35), the pole pitch leaves, 38 of 60; the new stops
+  also displace the door's ordinary seals under the support share's cap. Two tries, not adopted.
+  A stop engages at its rest length, so a short stop across the car is a strut from the first
+  millimetre; the real flange bears only once the door has closed its gap. Next of Fable's list:
+  the staggered second layer on the door (geometry, no new beam kind), judged first by the plan
+  moment at a cut through the door at the pole (no simulation).
