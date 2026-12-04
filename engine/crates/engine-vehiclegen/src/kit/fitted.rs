@@ -164,8 +164,9 @@ pub fn weld_touching(a: &mut Assembly, reach: f64, pitch: f64, bolts: usize) {
 
 /// A piece the fit files under a closure but that lies outside that closure's largest piece
 /// (by more than `tol`) is not part of what opens (a hinge bracket, a striker, a bracket
-/// under the floor): it is body. With `whole` (`closure_whole`), the lead's whole catalog part on its side.
-fn apart_from_closures(a: &mut Assembly, catalog: &dyn Fn(&str) -> String, tol: f64, whole: bool) {
+/// under the floor): it is body. With `whole` (`closure_whole`), the lead's whole catalog part on its side; with `main`
+/// (`closure_main`), each of the closure's pieces on that side at least half the lead's span (a split inner's sash passes the skin).
+fn apart_from_closures(a: &mut Assembly, catalog: &dyn Fn(&str) -> String, tol: f64, whole: bool, main: bool) {
     let what = |n: &str| closure_of(&catalog(n));
     let side = |n: &str| n.rsplit('_').find(|s| matches!(*s, "l" | "r" | "c")).unwrap_or("c").to_string();
     let ids: Vec<usize> = (0..a.pieces.len()).filter(|i| a.pieces[*i].role == Role::Closure).collect();
@@ -180,7 +181,7 @@ fn apart_from_closures(a: &mut Assembly, catalog: &dyn Fn(&str) -> String, tol: 
         };
         let lead = ids.iter().copied().filter(|k| what(&a.pieces[*k].name) == w && (side(&a.pieces[*k].name) == s || side(&a.pieces[*k].name) == "c")).max_by(|x, y| span(*x).total_cmp(&span(*y)));
         let Some(lead) = lead.filter(|l| *l != i) else { continue };
-        let same = |k: &usize| *k == lead || whole && catalog(&a.pieces[*k].name) == catalog(&a.pieces[lead].name) && side(&a.pieces[*k].name) == side(&a.pieces[lead].name);
+        let same = |k: &usize| *k == lead || whole && catalog(&a.pieces[*k].name) == catalog(&a.pieces[lead].name) && side(&a.pieces[*k].name) == side(&a.pieces[lead].name) || main && what(&a.pieces[*k].name) == w && side(&a.pieces[*k].name) == side(&a.pieces[lead].name) && span(*k) >= 0.5 * span(lead);
         let ((lo, hi), (plo, phi)) = (ids.iter().filter(|k| same(k)).map(|k| a.pieces[*k].bbox()).fold((DVec3::MAX, DVec3::MIN), |(l, h), (bl, bh)| (l.min(bl), h.max(bh))), a.pieces[i].bbox());
         if (lo - plo).max(phi - hi).max_element() > tol {
             moved.push(i);
@@ -246,34 +247,33 @@ pub fn hang_closures(a: &mut Assembly, catalog: &dyn Fn(&str) -> String, reach: 
         // welded to its beam), and together they must be one whole
         let mut whole: Vec<usize> = (0..ids.len()).collect();
         fn root(w: &mut [usize], mut i: usize) -> usize {
-            while w[i] != i {
-                w[i] = w[w[i]];
-                i = w[i];
-            }
+            while w[i] != i { w[i] = w[w[i]]; i = w[i]; }
             i
         }
-        for x in 0..ids.len() {
+        // (a second pass, the other way round, for pieces still apart, sampled every 1 cm: a small bracket meeting its panel at a corner fell between samples 3 cm apart)
+        for late in [false, true] { for x in 0..ids.len() {
             for y in x + 1..ids.len() {
-                if let Some(pts) = touching(a, ids[x], ids[y], 0.02, 0.06) {
+                if late && root(&mut whole, x) == root(&mut whole, y) { continue; }
+                if let Some(pts) = if late { touching(a, ids[y], ids[x], 0.02, 0.02) } else { touching(a, ids[x], ids[y], 0.02, 0.06) } {
                     let pane = a.pieces[ids[x]].material == Material::Glass || a.pieces[ids[y]].material == Material::Glass;
                     add.push(Fasten { a: a.pieces[ids[x]].name.clone(), b: a.pieces[ids[y]].name.clone(), kind: if pane { JoinKind::Bond } else { JoinKind::Weld }, place: Place::Points(pts) });
                     let (rx, ry) = (root(&mut whole, x), root(&mut whole, y));
                     whole[rx] = ry;
                 }
             }
-        }
+        } }
         let l = ids.iter().position(|i| *i == lead).unwrap_or(0);
         let rl = root(&mut whole, l);
         if let Some(x) = (0..ids.len()).find(|x| root(&mut whole, *x) != rl) {
-            return Err(format!("{}: part of {} but not fastened to the rest of it (no piece of it within 20 mm)", a.pieces[ids[x]].name, what));
+            let (d, near) = ids.iter().filter(|j| **j != ids[x]).map(|j| (prim::samples(&a.pieces[ids[x]].mesh, 0.01).iter().map(|p| prim::nearest(*p, &a.pieces[*j].mesh).0).fold(f64::MAX, f64::min), a.pieces[*j].name.as_str())).fold((f64::MAX, ""), |m, v| if v.0 < m.0 { v } else { m });
+            return Err(format!("{}: part of {} but not fastened to the rest of it (no piece of it within 20 mm; nearest {near}, {:.0} mm)", a.pieces[ids[x]].name, what, 1e3 * d));
         }
         let c = &a.pieces[lead];
         let (hinge, latch, apart) = opens(what).ok_or_else(|| format!("{}: a closure ({what}) that does not say how it opens", c.name))?;
         let (lo, hi) = ids.iter().map(|i| a.pieces[*i].bbox()).fold((DVec3::splat(f64::MAX), DVec3::splat(f64::MIN)), |(l, h), (bl, bh)| (l.min(bl), h.max(bh)));
-        let mid = 0.5 * (lo + hi);
+        let (mid, ext) = (0.5 * (lo + hi), hi - lo);
         // a hinge or a latch is where the closure's edge comes nearest the body: of the lead's points
         // in the edge's band (its last eighth) near the station along the edge, the one nearest the body
-        let ext = hi - lo;
         // the lead's catalog part, all its pieces when fitted as several (`fit.py` FIT_APART; a split door inner's hinges on its largest piece alone sat 15 cm behind its front)
         let mine: Vec<&Piece> = ids.iter().map(|k| &a.pieces[*k]).filter(|q| catalog(&q.name) == catalog(&c.name)).collect();
         let place = |(axis, end): (usize, f64), f: f64| -> Result<(DVec3, String, String), String> {
@@ -468,7 +468,7 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
     a.axles = vec![Axle { wheel_y: num("wheel_centre_y").unwrap_or(tyre_r), ..Axle::car(num("axle_front_z")?, track, tyre_r) }, Axle { wheel_y: num("wheel_centre_y").unwrap_or(tyre_r), ..Axle::car(num("axle_rear_z")?, track, tyre_r) }];
     // (a member's segments are its catalog part too)
     let cats: std::collections::HashMap<String, String> = a.pieces.iter().filter_map(|q| parts.get(super::wall_runs::member_of(&q.name)).map(|v| (q.name.clone(), v["catalog"].as_str().unwrap_or(&q.name).to_string()))).collect();
-    apart_from_closures(&mut a, &|n: &str| cats.get(n).cloned().unwrap_or_default(), 0.03, p["closure_whole"].as_bool().unwrap_or(false));
+    apart_from_closures(&mut a, &|n: &str| cats.get(n).cloned().unwrap_or_default(), 0.03, p["closure_whole"].as_bool().unwrap_or(false), p["closure_main"].as_bool().unwrap_or(false));
     let lips = close_open_members(&mut a, &open, p["lip_reach"].as_f64().unwrap_or(0.03));
     a.notes.push(format!("open members: {} lip points laid on the sheet beside them", lips));
     weld_touching(&mut a, p["reach"].as_f64().unwrap_or(0.015), 0.045, 4);

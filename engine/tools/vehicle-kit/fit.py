@@ -91,6 +91,11 @@ OWN_CUT = os.environ.get("FIT_OWN_CUT") == "1"
 # a panel or panels only, never swept as a closed member (a short door's outer, fitted as a tube,
 # left the door's inner panel outside its closure)
 SKIN_SHEETS = os.environ.get("FIT_SKIN_SHEETS") == "1"
+# FIT_BEST_FORM=1 (off by default): a piece whose first form passes the bars yet lies more than
+# BEST_FORM_MM off its sheets at the median tries the other forms too, and keeps the passing form
+# nearest its sheets (a 2 mm latch bracket bent round three faces, one 4 x 4 grid, sat 10 mm off
+# its sheet at the median and so out of touch with the rest of its door; as patches, 0.0 mm)
+BEST_FORM, BEST_FORM_MM = os.environ.get("FIT_BEST_FORM") == "1", 5.0
 # parts bolted on below the body that carry the running gear: fitted as blocks by `fit_lumps.py`
 # (a subframe welded in as body steel takes the body's nodes and its strength joins the floor's)
 AS_BLOCK = {"subframe_front"}
@@ -644,9 +649,13 @@ def fit_piece(job):
             continue
         f["residual_mm"] = [max(res["fit_to_ref"][0], res["ref_to_fit"][0]), max(res["fit_to_ref"][1], res["ref_to_fit"][1])]
         f["residual_detail_mm"] = res
+        if BEST_FORM and best is not None and G.passes(*best["residual_mm"]):
+            if G.passes(*f["residual_mm"]) and f["residual_mm"][0] < best["residual_mm"][0]:
+                best = f
+            continue
         if best is None or f["residual_mm"][1] < best["residual_mm"][1]:
             best = f
-        if G.passes(*f["residual_mm"]) or (cat in FORM and form != "panels" and FORM[cat] == form):
+        if G.passes(*f["residual_mm"]) and not (BEST_FORM and f["residual_mm"][0] > BEST_FORM_MM) or (cat in FORM and form != "panels" and FORM[cat] == form):
             break
     if best is None:
         return key, None
