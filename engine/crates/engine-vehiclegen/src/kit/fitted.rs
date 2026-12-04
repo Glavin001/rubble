@@ -48,7 +48,7 @@ pub fn role(catalog: &str) -> Role {
 /// A member swept through its stations: one mesh, or with `split` one per run of its wall
 /// ([`super::wall_runs`], open where `open_at` says), each with its wall relative to the
 /// member's mean; with `layers` each run as the nested sheets measured ([`super::wall_runs::nested`]).
-fn member(m: &Value, split: bool, layers: bool) -> Result<(Vec<(super::shape::Tri, f64)>, bool), String> {
+fn member(m: &Value, split: usize, layers: bool) -> Result<(Vec<(super::shape::Tri, f64)>, bool), String> {
     let pts = |k: &str| -> Result<Vec<DVec3>, String> { m[k].as_array().ok_or(format!("member: no `{k}`"))?.iter().map(|p| v3(p).ok_or(format!("member: a bad point in `{k}`"))).collect() };
     let (path, u, v) = (pts("path")?, pts("u")?, pts("v")?);
     let secs = m["sections"].as_array().ok_or("member: no sections")?;
@@ -64,7 +64,7 @@ fn member(m: &Value, split: bool, layers: bool) -> Result<(Vec<(super::shape::Tr
     let closed = m["closed"].as_bool().unwrap_or(true);
     let along: Vec<f64> = path.iter().scan((0.0, path[0]), |s, p| { s.0 += (*p - s.1).length(); s.1 = *p; Some(s.0) }).collect();
     let wall: Vec<f64> = m["wall_m"].as_array().map_or_else(Vec::new, |w| w.iter().filter_map(Value::as_f64).collect());
-    let runs = if split { super::wall_runs::runs(&along, &wall) } else { vec![(0, st.len() - 1, 1.0)] };
+    let runs = if split > 0 { super::wall_runs::runs_most(&along, &wall, split) } else { vec![(0, st.len() - 1, 1.0)] };
     let lay: Vec<Vec<f64>> = m["layers_m"].as_array().map_or_else(Vec::new, |v| v.iter().map(|l| l.as_array().map_or_else(Vec::new, |l| l.iter().filter_map(Value::as_f64).collect())).collect());
     let gaps: Vec<Option<[usize; 2]>> = m["open_at"].as_array().map_or_else(Vec::new, |g| g.iter().map(|x| Some([x.get(0)?.as_u64()? as usize, x.get(1)?.as_u64()? as usize])).collect());
     let runs = if closed && gaps.len() == st.len() { super::wall_runs::open_runs(&runs, &gaps) } else { runs.into_iter().map(|(a, b, w)| (a, b, w, None)).collect() };
@@ -411,7 +411,7 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
         let across = super::stations::across(part) && p["whole_across"].as_bool().unwrap_or(false) || p["whole"].as_array().is_some_and(|v| v.iter().any(|x| x.as_str() == Some(catalog)));
         let split = steel && role(catalog) == Role::Body && p["wall_runs"].as_bool().unwrap_or(true) && !across;
         let meshes = match part["form"].as_str() {
-            Some("member") => member(&part["member"], split, p["layers"].as_bool().unwrap_or(false) || p["layers"].as_array().is_some_and(|v| v.iter().any(|x| x.as_str() == Some(catalog)))).map(|(m, closed)| {
+            Some("member") => member(&part["member"], if split { p["wall_runs_most"].as_u64().map_or(super::wall_runs::RUNS, |v| v as usize) } else { 0 }, /* `wall_runs_most`, default 3 */ p["layers"].as_bool().unwrap_or(false) || p["layers"].as_array().is_some_and(|v| v.iter().any(|x| x.as_str() == Some(catalog)))).map(|(m, closed)| {
                 if !closed {
                     open.push((name.clone(), part["member"]["sections"][0].as_array().map_or(0, Vec::len)));
                 }

@@ -19,6 +19,19 @@ pub const LEAST: usize = 2;
 /// distance along the path, `wall` its wall (m). The runs are the split into at most [`RUNS`]
 /// pieces of least squared wall error (by length), with neighbours closer than [`SAME`] merged.
 pub fn runs(along: &[f64], wall: &[f64]) -> Vec<(usize, usize, f64)> {
+    runs_most(along, wall, RUNS)
+}
+
+/// [`runs`] with at most `most` runs (the fit parameter `wall_runs_most`, default [`RUNS`]).
+/// Past three the split is the exact least squared wall error over every split into at most
+/// `most` runs of at least [`LEAST`] spans (dynamic programming); three or fewer keep the
+/// search below, so a default build is unchanged. A member whose wall changes more often than
+/// three runs can follow (a rear rail thin, doubled, thin, reinforced, thin) otherwise has a
+/// thin span averaged into a thick run.
+pub fn runs_most(along: &[f64], wall: &[f64], most: usize) -> Vec<(usize, usize, f64)> {
+    if most > RUNS {
+        return runs_dp(along, wall, most);
+    }
     let n = along.len();
     if n < 2 || wall.len() != n || wall.iter().any(|w| !(*w > 0.0)) {
         return vec![(0, n.saturating_sub(1), 1.0)];
@@ -48,6 +61,60 @@ pub fn runs(along: &[f64], wall: &[f64]) -> Vec<(usize, usize, f64)> {
     }
     let mut cuts = best.1;
     // merge neighbours whose walls are nearly the same
+    loop {
+        let merge = (1..cuts.len() - 1).find(|&k| {
+            let (a, b) = (fit(cuts[k - 1], cuts[k]).0, fit(cuts[k], cuts[k + 1]).0);
+            (a - b).abs() < SAME * a.max(b)
+        });
+        match merge {
+            Some(k) => {
+                cuts.remove(k);
+            }
+            None => break,
+        }
+    }
+    let mean = fit(0, s).0;
+    cuts.windows(2).map(|w| (w[0], w[1], fit(w[0], w[1]).0 / mean)).collect()
+}
+
+/// The split into at most `most` runs of least squared wall error (by length), each at least
+/// [`LEAST`] spans, then neighbours within [`SAME`] merged as in [`runs`].
+fn runs_dp(along: &[f64], wall: &[f64], most: usize) -> Vec<(usize, usize, f64)> {
+    let n = along.len();
+    if n < 2 || wall.len() != n || wall.iter().any(|w| !(*w > 0.0)) {
+        return vec![(0, n.saturating_sub(1), 1.0)];
+    }
+    let span: Vec<(f64, f64)> = (0..n - 1).map(|i| ((along[i + 1] - along[i]).max(1e-9), 0.5 * (wall[i] + wall[i + 1]))).collect();
+    let fit = |a: usize, b: usize| -> (f64, f64) {
+        let l: f64 = span[a..b].iter().map(|s| s.0).sum();
+        let m = span[a..b].iter().map(|s| s.0 * s.1).sum::<f64>() / l;
+        (m, span[a..b].iter().map(|s| s.0 * (s.1 - m).powi(2)).sum())
+    };
+    let s = span.len();
+    // best[k][j]: the least error of spans 0..j in k runs, and where its last run starts
+    let mut best = vec![vec![(f64::INFINITY, 0usize); s + 1]; most + 1];
+    best[0][0] = (0.0, 0);
+    for k in 1..=most {
+        for j in LEAST.min(s)..=s {
+            for i in 0..=j.saturating_sub(LEAST.min(s)) {
+                if best[k - 1][i].0.is_finite() && (j - i >= LEAST || (i == 0 && j == s)) {
+                    let e = best[k - 1][i].0 + fit(i, j).1;
+                    if e < best[k][j].0 {
+                        best[k][j] = (e, i);
+                    }
+                }
+            }
+        }
+    }
+    let k = (1..=most).filter(|&k| best[k][s].0.is_finite()).min_by(|&a, &b| best[a][s].0.total_cmp(&best[b][s].0)).unwrap_or(1);
+    let mut cuts = vec![s];
+    let (mut kk, mut j) = (k, s);
+    while kk > 0 && j > 0 {
+        j = best[kk][j].1;
+        kk -= 1;
+        cuts.push(j);
+    }
+    cuts.reverse();
     loop {
         let merge = (1..cuts.len() - 1).find(|&k| {
             let (a, b) = (fit(cuts[k - 1], cuts[k]).0, fit(cuts[k], cuts[k + 1]).0);
@@ -123,6 +190,14 @@ mod tests {
         assert_eq!((r[0].1, r[1].0), (r[1].0, r[0].1));
         let flat = runs(&along, &[2e-3; 10]);
         assert_eq!(flat, vec![(0, 9, 1.0)]);
+        // a wall thin, doubled, thin, reinforced, thin: three runs average a thin span into a
+        // thick one; five follow it, and three by the search keep today's split
+        let along: Vec<f64> = (0..21).map(|i| i as f64 * 0.1).collect();
+        let w: Vec<f64> = (0..21).map(|i| match i { 4..=7 => 3e-3, 12..=16 => 2.8e-3, _ => 1.5e-3 }).collect();
+        assert_eq!(runs_most(&along, &w, 3), runs(&along, &w));
+        let five = runs_most(&along, &w, 5);
+        assert_eq!(five.len(), 5, "{five:?}");
+        assert!(five[2].2 < 1.0 && five[1].2 > 1.0 && five[3].2 > 1.0, "{five:?}");
         assert_eq!(member_of("a_pillar_l_s2"), "a_pillar_l");
         assert_eq!(member_of("sill_l"), "sill_l");
     }

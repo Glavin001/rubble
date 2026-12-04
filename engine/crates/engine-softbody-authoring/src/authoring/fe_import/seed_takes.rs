@@ -58,7 +58,24 @@ pub fn hard_point_seeds(s: &Summary, cls: &Classification, seeds: &mut [Vec<DVec
     if after != std::env::var("FE_HARD_AFTER").is_ok_and(|v| v == "1") {
         return;
     }
-    for h in s.model.hard_points.iter().filter(|h| !super::local_points::is_local(&h.name)) {
+    let first = std::env::var("FE_DECLARED_FIRST").is_ok_and(|v| v == "1");
+    for h in s.model.hard_points.iter().filter(|h| !super::local_points::is_local(&h.name) && !(first && h.name.starts_with("declared_"))) {
+        if let Some(classify::Host::Group(g)) = s.part_index.get(&h.part).map(|&i| cls.host[i]) {
+            seeds[g].push(DVec3::from_array(h.pos_m));
+            tags[g].push(format!("hard point {}", h.name));
+        }
+    }
+}
+
+/// With `FE_DECLARED_FIRST=1` (off by default) the declared hard points alone (`declared_*`, a
+/// twin's reference node sites), seeded before every hardware site, which then share them: the
+/// sites first left 24 of the mid-size twin's 63 declared nodes to a hinge or mount at the
+/// kit's own place (reference nodes a median 13 mm from the twin's; first, 8 mm).
+pub fn declared_seeds(s: &Summary, cls: &Classification, seeds: &mut [Vec<DVec3>], tags: &mut [Vec<String>]) {
+    if !std::env::var("FE_DECLARED_FIRST").is_ok_and(|v| v == "1") {
+        return;
+    }
+    for h in s.model.hard_points.iter().filter(|h| h.name.starts_with("declared_")) {
         if let Some(classify::Host::Group(g)) = s.part_index.get(&h.part).map(|&i| cls.host[i]) {
             seeds[g].push(DVec3::from_array(h.pos_m));
             tags[g].push(format!("hard point {}", h.name));
