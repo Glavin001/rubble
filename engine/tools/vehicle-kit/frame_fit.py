@@ -317,9 +317,21 @@ def stats(ids, P, M):
     return m, cg, [max(0.05, math.sqrt(3 * v)) for v in var], lo, hi
 
 
+MOUNT_NO_STOPS = os.environ.get("FRAME_MOUNT_NO_STOPS") == "1"
+KINDS = []
+MOUNT_HOLD_N = 5e3
+
+
 def mounts(ids, body, B, P):
     """the body ends of the beams from the block's nodes, clustered to at most eight"""
     s = set(ids)
+    # FRAME_MOUNT_NO_STOPS=1 (off by default): a push-only beam is a stop (the block bears on
+    # the body when it is pushed into it, contact) and not a fastening: only the beams that hold
+    # in both directions are mounts (with the stops, the engine was bolted to the crush zone)
+    # nor is a tie that yields under MOUNT_HOLD_N (a hose or a clip to the radiator or the
+    # intake: 1.5-3 kN; the measured car's mounts yield at 1 MN): it does not carry the block
+    if MOUNT_NO_STOPS:
+        B = [(a, b) for (a, b), (k, y) in zip(B, KINDS) if k != "support" and not (isinstance(y, (int, float)) and y < MOUNT_HOLD_N)]
     pts = [P[b] for a, b in B if a in s and b in body] + [P[a] for a, b in B if b in s and a in body]
     while len(pts) > 8:
         i, j = min(((i, j) for i in range(len(pts)) for j in range(i + 1, len(pts))), key=lambda ij: math.dist(pts[ij[0]], pts[ij[1]]))
@@ -343,6 +355,7 @@ def main():
         for i in p["nodes"]:
             part_of.setdefault(i, p["name"])
     B = [(b["a"], b["b"]) for b in dump["beams"]]
+    KINDS[:] = [(b.get("kind", ""), b.get("deform")) for b in dump["beams"]]
     sec, gy = table()
     warn, parts = [], dict(skin["parts"])
     frame_made = set()
