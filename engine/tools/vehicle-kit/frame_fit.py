@@ -196,7 +196,10 @@ def mass_cap(parts, warn):
     for k, q in parts.items():
         if q.get("catalog") in RANGE and q.get("gauge_m"):
             by.setdefault(q["catalog"], []).append(k)
+    only = [c for c in os.environ.get("FRAME_MASS_CAP_ONLY", "").split(",") if c]  # (a list: only these)
     for cat, keys in sorted(by.items()):
+        if only and cat not in only:
+            continue
         (mlo, mhi), _ = RANGE[cat]
         alo = AREA_RANGE.get(cat, (0.0, 0.0))[0]
         m = sum(parts[k]["mass_kg"] for k in keys)

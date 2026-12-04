@@ -2373,3 +2373,13 @@ part, `roofcmp.py` the roof's beams):
     Not adopted. The pitch follows the front rails' mass; the cabin rows then need the cabin's
     own parts at the references' range as well (the door inners stand at 47 kg against
     23-35, the upper rails 16 against 3-6), which the cap reaches only for parts over it.
+  - `FRAME_MASS_CAP_ONLY` (a list, with `FRAME_MASS_CAP=1`): the cap on the listed parts only.
+    - Front rails only (47.3 to 22.5 kg, the references' most): 48-52 of 67 (44-46). The
+      walls still lift (56 -3.4, 80 -3.1 degrees), the 64 offset less (-1.8), the 80 pole
+      dives 5.6. Pictures (baseline / capped / reference, 56 wall side at 80 and 120 ms, 64
+      offset front quarter): the baseline's hood flicks up in the wall and stands upright at
+      the barrier in the offset; the capped twin's hood lies lower and folds at the barrier,
+      nearer the reference's ridge. Adopted as the compact twin's working build (local; a
+      part brought inside the part table's range).
+    - Front rails, upper rails and front wheel houses: 44-45, the dive back in five of six
+      frontal measures (56 wall -1.1). Not adopted.
