@@ -2340,3 +2340,12 @@ part, `roofcmp.py` the roof's beams):
     the front's force by height band through the crash, twin against its reference (beam
     work and forces as for the mid-size twin), to find what carries the reference's load above
     the beam.
+  - Where each car meets the 56 km/h wall (node positions every 5 ms, nodes within 3 cm of the
+    farthest any node reaches, by height above the car's lowest node): to 30 ms the twin's
+    contact centre is 0.29-0.31 m up, its reference's 0.36-0.38; the reference has 9-13 nodes
+    on the wall 0.4-0.6 m up, the twin 2-7. At rest the twin's front above 0.4 m stands 65-71
+    mm behind its nose (reference 31-51) with half the nodes within 0.15 m of it (2-3 against
+    5-6). So the twin is pushed low first, under its centre of mass, and lifts. Next: the
+    front above the bumper beam (the cover's upper half and what stands behind it: the
+    reference's frame nodes at the beam's top and the cover's upper row), placed where the
+    reference's are.
