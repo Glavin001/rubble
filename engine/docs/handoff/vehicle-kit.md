@@ -4985,3 +4985,13 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
   corner. Still out: the 64 offset's crush (205 mm against at least 246), the 32 km/h pole's
   crush (1.3 against 1.7) and door (61 against 56; the declared-first layouts 75-83), and the
   80 km/h pole's peak deceleration (24.6 g against 25.2).
+  - The 64 offset's crush row on that twin (205 mm against at least 246) is its cover, not its
+    steel. `crush_peak` is the shortening of the attached nodes' extent along the car; in the
+    offset it is set by the unstruck side (the twin's struck side shortens 681-713 mm, its
+    reference's 707; the unstruck side 220-226 against 281). The unstruck side's foremost node is
+    a cover node in both cars (`crash_outlines --positions`): in the reference one near the cover's
+    middle, which the struck side drags back; in the twin the cover's outboard corner over the
+    fender, which stays forward. The reference also opens its struck-side cover bolt group (ten
+    beams at the lamp and fender places break at 12 kN; `CRASH_BROKEN_LIST`); the twin opens none.
+    Before the headlamp bolt the same corner left the row at 237-250 (inside). Not a structure
+    change to make: the cover's node layout and its struck-side hold decide it.
