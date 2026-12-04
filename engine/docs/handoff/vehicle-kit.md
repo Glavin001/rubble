@@ -5109,3 +5109,26 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
     hinge pillar and the B-pillar, twin against reference (cuts at each 0.1 m, axial strength
     and bending about the car's width), and the seats' mounting as the seat rails' own
     stiffness (a block bonded through a rail's spring, not a rigid box at its corners).
+- Correction to the three entries above (2026-12-04): every rebuild in them (the budget variants
+  `nb*` and `nbf`, the control `rpcc`, the seat build `rpns` and `rpns8`) was reduced without
+  the flags the second twin is built with (`FE_JOINED_CELLS=1 FE_DECLARED_FIRST=1
+  FE_DECLARED_HOLD=1`; local `seat_ab.sh` sets them). Without them the reduction drops
+  declared reference nodes past the body's count, among them the tunnel's front node at the
+  firewall: the inner floor 1.1 m behind the axle then carried 52 kN (two 6 kN chords) where
+  the twin as built carries 315 (the tunnel's chord 163 kN), the references 297-366. Each
+  variant was judged against a control reduced the same way, so the budget's effect stands as
+  measured on that reduction; the seat build's cabin fold does not: it was the missing tunnel.
+  - Reduced as built (`sbk`, the control: 59 of 73, distance 0.386; `snr`, the seats as riding
+    mass): rebound comes in at the 56 and 80 km/h walls (38 -> in, 27 -> in) and falls at both
+    offsets (22 -> 19, 17 -> 12 %); no cabin fold (roof 1.5-13 mm); but the 32 km/h pole's crush
+    goes to 122 mm (references at most 48) and its struck door to 194 mm (117), pitch turns
+    negative in both offsets, the fastening count falls to 71 (the seats' bolts), 56 of 73, and
+    the distance to the reference doubles (0.386 -> 0.666, worse in every crash). Not adopted:
+    the seat blocks carry the cabin across the car in the pole and set the frontal pitch as
+    well as storing the floor's load.
+  - The second twin as built is already nearer its reference than the nearest other real car
+    over all crashes (0.386 against 0.436) and per crash in both 80 km/h offsets; it fails the
+    per-crash bar at the 56 wall (0.315 against 0.256), the 64 offset (0.338 / 0.278), the 32
+    pole (0.696 / 0.373) and the 80 wall (0.291 / 0.264).
+  - Floor plastic moment about the car's width (local `plane_moment.py`, lumps out), as built:
+    417 kN·m 1.1 m behind the axle, the reference 572, the mid-size car 700.
