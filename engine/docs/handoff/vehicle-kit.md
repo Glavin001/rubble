@@ -2028,3 +2028,17 @@ part, `roofcmp.py` the roof's beams):
     87-127). Not adopted; the option was removed. The narrower box follows the compact
     reference's sill, whose own stiffness along the low side comes from long hinge and floor
     beams spanning the door opening, which a reduction from steel does not make.
+- The pole's swing is the whole side bending, not a local crush: along the struck side each
+  sill and roof-rail segment changes 4-9 mm while the whole sill shortens 75 mm and the whole
+  roof rail 88 mm. Bending stiffness across planes (sum of spring times length times the
+  offset squared): the twin's cabin is like its compact reference's in plan (30-37 against
+  35-40 MN m2), its front from 0.2 to 0.8 m behind the axle a third to a half (8-10 against
+  21-25), its vertical bending a third to a half everywhere ahead of the B-pillar. Both are
+  weak behind the B-pillar. The reference ties the strut tower to the hinge pillar's top and
+  the cowl with stiff beams; the twin's upper rail (twice the references' steel) is one line
+  with no node at the strut tower, and its beams yield at 8 kN.
+  - Nodes on the upper rail's walls as well (local): 50-51 of 67; with the A-pillar and hinge
+    pillar too, 51-54. The pole's door opening falls only to 102-119 mm, the cabin width at
+    80 km/h comes inside (112 against 111), and the frontal crashes' doors now open less than
+    the references'. Not adopted. The strut towers (2.1 kg against 4.9-7.7) and torque boxes
+    (1.7 against 13-20) remain under the references' range.
