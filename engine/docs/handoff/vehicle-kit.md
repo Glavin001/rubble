@@ -3603,8 +3603,11 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
 - Where this leaves the 80 offset: the reference's tower top is held by a 166 kN diagonal that
   its reduction made from its rail's rear cells; the twin's steel there is the same within 10 %,
   but none of the layouts or node sets tried gives that diagonal more than 35 kN. Matching it
-  through the twin's layout is closed (seven builds this session). What would close the gap is a
-  partition that gives a cell to chords by how well each runs along the steel (its direction and
-  distance to the sheet), not by bounding boxes, applied to the references and the twin alike;
-  that changes every reference car's crashes, so it is the owner's decision, to be measured
-  behind a switch with every reference re-scored against its crash data first.
+  through the twin's layout is closed (seven builds this session). A partition weighted by how
+  well each chord runs along the member does not close it either: the cut is square to the
+  member, so |cos| already says that; weighting by it would move the twin's rail cells further
+  off the diagonal (|cos| 0.55 against the rail chords' 0.96), while the reference's diagonal,
+  alone inside its cell, keeps all of it. The reference's held tower top is its own reduction's
+  artefact (a rail's strength on a diagonal because no rail chord crosses that cell); the twin
+  matches it only where its chords happen to cross where the reference's do. Left open, as the
+  80 offset's one crash past its bar; the work moves to the second twin.
