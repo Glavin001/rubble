@@ -2223,3 +2223,27 @@ part, `roofcmp.py` the roof's beams):
     measured side by side) show the same folds as before. No part folds, tears or flicks
     differently.
   - Skipping the crash boxes' joints too scores 53-54 of 67, so they keep their hard points.
+- The walls' pitch, followed every 10 ms (`crash_outlines --moments`, positions mapped to
+  names; 56 km/h wall, the adopted twin):
+  - During the crush (30-90 ms) the measured car's front lifts: subframe +62 mm, engine +49,
+    front hubs +122 (off the ground), cabin front (firewall, toe pan, every height) +135 to
+    +205, centre of mass +52. The twin's front sinks: engine -108, subframe -56, cabin front
+    -60 to +30. Its rear then rises 250 mm against 110.
+  - Not the wall: in both cars the face at the wall sticks from 30 to 70 ms. Not geometry:
+    engine, bumper beam, subframe and hubs sit within a few cm of the measured car's.
+  - The push into the cabin across the plane 0.1 m behind the front axle (springs times
+    strain, capped at yield) peaks alike (373 and 390 kN). Its height does not: 0.57-0.60 m
+    in the measured car, level with its mass centre; 0.38-0.41 m in the twin. The twin's
+    subframe carries 215-281 kN at 0.23 m; the measured car's 104-133 kN, its height rising
+    from 0.25 to 0.53 m as the subframe's rear lifts 180 mm and the cabin moves 114 mm past
+    it. In the twin the cabin stops with the subframe's rear.
+  - The subframe's springs are 1.8 times the measured car's (1175 against 640 kN/m): the kit
+    builds the block as a box shell, so its mass sits on the top and bottom faces (sigma up
+    0.073 m against 0.037) and the reduction's frame gives it 2.1 kg corners against 1.2.
+  - Tried as measurements (local jbeam edits, not fixes): the subframe's springs at the
+    measured car's, pitch 8.2 degrees (7.8; peak deceleration 43.7 g against 47.2, the
+    measured car's 42.2); its two upward rear ties removed, 7.9. Splitting the battery from
+    the engine block on the adopted twin: 54 of 67, pitch 8.3. None is the cause.
+  Next: what lifts the measured car's subframe rear in the crush (the measured car's engine
+  mounts to the subframe and their direction, the rails' fold under the floor), followed
+  node by node with `out/kit/diag/pitch/` style traces.
