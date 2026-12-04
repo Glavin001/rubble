@@ -3063,3 +3063,29 @@ turning about the pole as a piece, the A-pillar leaning back). Next: compare the
 four corners' paths (hinge pillar top and foot, B-pillar at the belt and the sill) through
 the 80 offset, twin against reference (`crash_outlines --positions`), and the steel and
 beams of whichever corner moves most.
+
+The four corners of the opening through the 80 offset (hosted twin, first layout, against
+the reference; `crash_outlines S01 --positions`, rearward travel relative to the rear body,
+at 60 / 80 / 100 ms):
+
+- The opening closes from the bottom. Hinge pillar to B-pillar at 0.5-0.8 m: 120-262 mm
+  against 57-132; at 0.95-1.1 m: 66-98 against 87-157 (the twin's top closes less). The
+  gauge's hinge node sits at the twin's upper hinge (1.00 m; the reference's at 0.85 m).
+- The hinge pillar's middle and foot go back 1.5 times as far (0.85 m: 246-338 mm against
+  126-222), and so does the floor beside the tunnel ahead of the seat cross member, which
+  folds over 20 cm (z -1.0 to -1.2 at x 0.4-0.5: 289 to 85 mm against 162 to 110).
+- Not the steel or the beams there: across that fold, the floor's and sill's steel
+  (floor 0.75-0.77 mm, the rail's extension under the floor, the cross member; sill area
+  about 830 mm² in both) and the beams crossing it (174 kN along the car against 189, same
+  node pairs) match. The seats' steel is not it either: the reference's reduction carries
+  all but 8.7 kg of its 68 kg of seats as trim (mass, no strength). One weak link: the
+  floor-to-sill diagonal, 2 kN against 11-12.
+- What pushes them: the struck front wheel goes back 768-1056 mm by 100 ms against
+  532-766, and 370-590 mm inboard against 280-330. Its mounts are the reference's (12
+  beams, 1860 kN). The body nodes it hangs from are not held: the strut tower's top goes
+  back 301-462 mm against 145-273 and the cowl at the hinge pillar's top 287-326 against
+  121-210. That is the front's upper load path, where the 32 pole's entries already found
+  a cowl-to-rail-root chord the reduction gives the reference and not the twin.
+
+Next: the strut tower and cowl at the struck corner, twin against reference (steel at cuts
+through the tower and cowl, the beams between tower top, cowl and rail root, the chord).
