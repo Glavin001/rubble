@@ -2160,3 +2160,33 @@ part, `roofcmp.py` the roof's beams):
   km/h offset's seams (57.5 against 64) left. Pictures: at rest the cover's front is closed as
   the measured car's, where the twin's was an open frame with two flaps; a smaller notch
   remains at its lower edge by the wheel arch. Adopted.
+- Fastenings, 72 (75-110), by kind against the measured car: the covers' places now match;
+  engine mounts 7 (5), front subframe 4 (5), steering 2 (4), battery none (2). Of these:
+  - The steering is the measured reduction's fallback for a loose rack (four box corners).
+  - The fifth subframe mount is a third rear cluster 7 cm from another.
+  The twin carries the same physical mounts, so neither is mimicked. The physical difference
+  is the battery: the twin's powertrain block holds it, and so is bolted to the body at the
+  battery tray. `fit_lumps.py LUMP_SPLIT=alone` (off) splits off only a wholly separate
+  lump: battery 2 mounts, powertrain 1 to the body, the engine's other mounts as without the
+  split. 53-55 of 67 (54-58), fastenings still 72: the 64 offset's deceleration 65.5 g
+  (31.7-62.3) and the 80 wall's side crush left. Not adopted.
+- The pole's roof row, 350 mm (up to 188), measured:
+  - Part is where the gauge lands. Its floor end is the body node nearest the cabin's
+    centre: 1.55 m behind the axle in the twin, right at the pole's station, where the floor
+    drops most. In the measured car it is 1.11 m behind, 0.36 m ahead of the pole.
+  - Part is real. At the pole's station both floors roll about 10 degrees (struck side
+    down). The measured car's roof follows (roof centre +0.21 m toward the pole against the
+    far sill, 85 mm down). The twin's roof stays behind: its rails close 127 mm and its
+    centre rises up to 200 mm.
+  - Neither car is stiffer across: the roof band 17.7 against 12.8 MN, the floor band
+    17-21 against 13-20.
+  - Total plastic work is alike (29.7 against 29.9 kJ), and so is the floor's (10.7 against
+    11.5). On the struck side the twin's belt-to-sill band yields 4.65 kJ (2.63) and its
+    greenhouse 1.33 (2.83).
+  - The twin's struck greenhouse beams are weaker, not stronger (yield 217 and 357 kN up and
+    along, measured car 351 and 537). Its floor across is stronger (423 kN, 285: the sill
+    corners).
+  So the measured car's struck side goes in as a whole, roof rail included, and the roof
+  follows. The twin's side bends at the belt below a weaker rail held by the roof across.
+  Next: what holds the twin's roof across at the pole's station (roof bows and header
+  against the rails), static and in the run.

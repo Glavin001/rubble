@@ -60,7 +60,13 @@ LUMP_FRAME = os.environ.get("LUMP_FRAME") == "1"
 # (the engine on the subframe's), those joined at the body's nearest point. Without it the
 # powertrain carried the battery and was bolted at the battery tray's welds, 14 beams to the
 # body on one side where the measured car's engine has 2, and none on the subframe's places
-LUMP_SPLIT = os.environ.get("LUMP_SPLIT") == "1"
+LUMP_SPLIT = os.environ.get("LUMP_SPLIT") in ("1", "alone")
+# LUMP_SPLIT=alone: only what splits off (the battery) is mounted by its own lump's joins; the
+# heaviest unit (the powertrain) keeps the group's mounts as without the split. The whole split
+# also moved the engine onto the subframe's places (48-49 of 67); this keeps the battery's own
+# two mounts to the body apart from that, where the powertrain carried it and was bolted to the
+# body at the battery tray's welds
+SPLIT_ALONE = os.environ.get("LUMP_SPLIT") == "alone"
 # CARRIED=1 (off by default; needs GROUPS.json): the riding parts the reduction holds in a
 # plastic skin part's group (a front cover's foam absorber, headlights, brackets: 8.9 kg on
 # a 5.2 kg cover) are written as that part's `carried` mass, not as rides on the nearest
@@ -352,7 +358,7 @@ def main():
         mine = {p["id"] for p in ps}
         core = {p["id"] for p in ps if p["name"] in in_lump} or mine
         outside = body_ids | {p["id"] for p in m["parts"] if p["name"] in in_body}
-        if LUMP_SPLIT and own:
+        if LUMP_SPLIT and own and not (SPLIT_ALONE and ps is split_head.get(g)):
             # its own measured lump's parts are what is mounted; a join of them to another
             # lump (the engine on the subframe's brackets) is a mount on steel the twin does
             # not build as body: the kit joins it at its body's nearest point (`snap`)
