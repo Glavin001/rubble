@@ -4640,3 +4640,28 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
     and window frame carry no steel. (Correction: the outlines' positions follow their own
     `node_names`, not the car's node order; a listing that assumed the car's order named hood
     and trunk nodes. The door-corner finding above was made with the names and stands.)
+  - Tries on the door (from `rpt0`, 56 of 67; 32 km/h pole door 119 mm against at most 55, 80
+    km/h 428 against at most 338). The door inner at 1.29 mm, mid the references' by-area range
+    (`rpdi`, and `rpga5` the same through `FRAME_GAUGE_AREA`): 119 and 382 mm, 52 of 67; the
+    door's strength along the car rises only 20-30 kN (one flat sheet in one plane adds little
+    plan bending). The reference's belt (its door's three belt nodes) as a door-inner member
+    (`rpbl`): 91 and 387 mm, 52. Belt and window frame (`rpbf`): 80 and 370 mm, 54 of 67, the
+    first change that has moved the 32 km/h door. Each side's door inner is then 15.5 kg,
+    inside the references' (11.5-17.5 kg a side; it was 5.6 at 1.29 mm, 2.2 in `rpt0`). The
+    belt and frame took the fit's default box (80 x 120 mm: the part table has no section for
+    a door inner), so these two are bounds, not candidates. Three frontal door rows go under
+    their range with them (the opening changes 51 mm against at least 53 at 64 km/h offset,
+    55 against 65 at 80 km/h wall, 89 against 126 at 80 km/h offset): the door now carries the
+    front's load into the B-pillar along its belt. The pole wants plan depth, the frontals the
+    door's axial strength no higher; a thin-walled member's axial strength follows its steel
+    and its plan bending its depth, so the section's shape is the next thing to take from the
+    references (their door inner's belt and sash sections, measured), not to choose.
+  - Gauge quantiles on drawn panels: q maps onto the references' thinnest to thickest single
+    sheet, so a low q puts a panel under every reference's by-area gauge (door inner 0.51
+    against 1.04-1.54, floor and rear cross members too), and `FRAME_GAUGE_AREA` only thins,
+    never raises. By steel mass, 17 of `rpt0`'s parts are outside the references' range (door
+    inner, rear floor, rear wheel house, roof panel, body side outer, strut tower, rear panel
+    under; fender, hood outer, front wheel house, upper rail, headers, radiator support, roof
+    rail, floor pan, door outer over). The twin follows its reference's geometry, which puts
+    steel elsewhere than the converted cars do, so a part out of range is a finding to explain
+    part by part, not by itself a fault; the door inner is the one shown to matter.
