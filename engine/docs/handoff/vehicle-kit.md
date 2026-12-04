@@ -3823,3 +3823,17 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
       as the instrument for judging a part change on one placement (both builds under it).
       Next: the body's count against the reference's own body nodes (the reference has 457
       nodes in all), so the rails and the ring both stand.
+    - On the reference's own body nodes (its 162 body, roof and sill-skirt nodes pinned,
+      `FRAME_PIN_NODES` with `FE_DECLARED_FIRST=1 FE_DECLARED_HOLD=1`, 160 standing): rows
+      51-55 of 67 (the best median on this twin), and the nose still lifts (-3.3 / -1.8 /
+      -4.1 / -2.2 deg in the frontals). So pitch is not where the nodes are.
+    - Where the crush force runs, by height (each plane's beams' yield x |cos|, its
+      strength-weighted height against the centre of mass; local script): with body beams only
+      the two cars agree (133-406 kN ahead of the firewall on the reference, 154-610 on the
+      twin, both lines at or above the centre of mass). The reference's low path is in its front
+      suspension part: eight 156 kN beams from its subframe (0.13-0.17 m up at the axle) forward
+      and up to the low front cross node (0.27 m, 0.52 m ahead of the axle) carry 927 kN about
+      0.2 m below its centre of mass, and its subframe ties to the body across the axle with
+      3110 kN. The twin carries that subframe as a rigid lump on mounts, so its low front node
+      has no path back: the wall's force goes up the rails at the centre of mass's height.
+      This is the nose-down lever the twin lacks.
