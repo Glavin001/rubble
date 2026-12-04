@@ -4466,3 +4466,13 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
     rack mounts and the twin's two are the same fallback seen twice; neither is a bolt. With the
     fifth front subframe mount (a cluster 7 cm from another) and one cover bolt, three of the
     four fastenings the twin lacks are the reference's conversion, not its steel.
+- The door's bearing, compared (2026-12-04, front left door, three reduced cars): the seals
+  are laid alike (push-only stops along the car 9 / 10 / 11, diagonal 7 / 7 / 7, across 3 / 2 / 1
+  in the second twin, the first twin and the converted mid-size reference), so the door does
+  not bear on its pillars otherwise in the second twin. Its strength along the car (beams of
+  the door crossing planes at 30, 50 and 70 % of its length): 360-399 kN against the first
+  twin's 217-251 and the converted reference's 304-337, whose opening still shortens 38 mm in
+  the 56 wall against the second twin's 22. The second twin's door weighs 53 kg (steel 37, its
+  inner at the thickest gauge, and 16 riding) against its node-beam reference's 39.8; at half
+  the inner's gauge (`rpdA`, about 42 kg) the card stays at 50. Neither the bearing nor the
+  door's strength or mass alone explains the frontal door rows.
