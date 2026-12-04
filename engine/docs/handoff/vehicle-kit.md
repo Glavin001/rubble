@@ -2782,6 +2782,14 @@ part, `roofcmp.py` the roof's beams):
     on the belt that the twin's does not. Not a fit fault: the next step is the reduction's
     door layout (a door's long sheets as member seeds, a measured change for every car), not
     the twin.
+    Measured and rejected: a door's members as seeds (a one-line switch on `members::seeds`,
+    reverted). Both cars then get 5 front-door member seeds and the twin's belt band at -1.3
+    holds 42 kN (the reference so reduced 51), but six crashes on four meshes: distance 0.178
+    against the usual reference (0.189 against the reference reduced the same way), 47 of 60
+    rows in range, ISO 0.73; the 80 offset door 240 mm (that reference 93), the 80 pole's pitch
+    15 deg. Three changes that strengthen the struck door (its nodes declared, all doors or the
+    front; its members) each raised the 80 pole's late pitch: the pole and the door are one
+    finding, and the door's own strength is not what holds the opening in the reference.
   - Rejected at rest: measured gauges (`measured_gauge`): beam yield median 0.85, the cabin
     0.6-0.8 across, 13 planes out. The rear plane's excess (z -2.8, 2.1x) is the rear rail's
     member holding 7 sheets as one 2.6 mm wall (the reference's rail 1.55 mm) and the parcel
