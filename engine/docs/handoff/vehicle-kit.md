@@ -4386,3 +4386,12 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
   member's reduced beams carry against its section (about 260 kN a side as a box of 80 by 120
   mm at 2.21 mm, against 103 kN a side reported for its cell), and the 32.5 kg subframe lump
   riding beside it on 12 kN mounts.
+- Measured (the same day): the subframe's left arm in the reduced car (`rppm` x0) is five body
+  nodes and two of the lump's along its path. Across 0.35 m ahead of the axle it is two body
+  chords (20.5 and 11.6 kN) and one push-only stop from the lump (20.5): 52 kN, half the 103 kN
+  its cell is given. As a section that is not low: a box of 80 by 120 mm at 2.21 mm and 299 MPa
+  folds at a mean of about 50 kN (Wierzbicki's square-tube mean crush force, 9.56 σ t^(5/3)
+  C^(1/3), C the mean side), peaks near twice that, and squashes at 264. The reference's 465 kN
+  an arm is past what that steel can hold, so its low path cannot be matched in real steel; the
+  converted cars, in real steel, still pitch +2.5 to +10 in the 64 offset, so the twin's pitch is
+  to be found in how its front folds, not in more strength there.
