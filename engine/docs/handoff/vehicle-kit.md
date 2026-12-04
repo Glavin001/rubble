@@ -3668,3 +3668,13 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
   144, 120 kN), the twin's at 0.47-0.76 m against 0.49-1.11. The twin follows its node-beam
   reference here (that car's door nodes stand at 0.30-0.74 m), so the door's height is not a
   fitting error. Not changed.
+- Why the second twin's opening closes in the 32 pole (door-to-body beam lengths and door chords
+  from `crash_outlines --positions`): the door's compression stops to the B-pillar at 0.53 and
+  0.72 m stay at their rest length (engaged), the lowest one opens 161 mm as the door's lower
+  rear edge swings in, and the hinge beams shorten 10-30 mm. The door's own chords between its
+  hinge and latch edges shorten 64-80 mm at 60-80 ms, nearly the opening's 94-103: the pole bends
+  the door into a V and the opening follows its chord. So the twin's door is softer in bending
+  across the car than its reference's (which goes in 190-217 mm at the same heights against the
+  twin's 375-446). Next: the door's bending resistance in plan, twin against reference (the
+  beams crossing a cut through the door at the pole, their yield and lever arm about the door's
+  middle plane), before any change.
