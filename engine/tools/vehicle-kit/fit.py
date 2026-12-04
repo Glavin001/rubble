@@ -43,6 +43,7 @@ import json
 import math
 import multiprocessing
 import os
+import re
 import sys
 import time
 
@@ -99,6 +100,32 @@ BEST_FORM, BEST_FORM_MM = os.environ.get("FIT_BEST_FORM") == "1", 5.0
 # parts bolted on below the body that carry the running gear: fitted as blocks by `fit_lumps.py`
 # (a subframe welded in as body steel takes the body's nodes and its strength joins the floor's)
 AS_BLOCK = {"subframe_front"}
+# FIT_CROSS_BRACKETS=1 (off by default): a bracket sheet named for the sill (a rocker bracket) that
+# touches a floor cross member is the cross member's, and joins its piece whatever its own long
+# axis. In the sill's sweep only steel along the car is kept, so the bracket that ties the seat
+# cross member to the sill's inner wall was lost: the member stopped 12 cm short of the sill, the
+# beams from it to the sill read 1 kN against 27 kN, and a pole's load stayed in the struck side's
+# floor instead of crossing the car (handoff, "the pole door")
+CROSS_BRACKETS = os.environ.get("FIT_CROSS_BRACKETS") == "1"
+BRACKET_IDS = set()
+
+
+def rehome_brackets(car):
+    """moves bracket sheets from a side's sill group to the floor cross member group they touch"""
+    touch = lambda p, q: all(p["box_lo_m"][k] - 0.015 <= q["box_hi_m"][k] and q["box_lo_m"][k] - 0.015 <= p["box_hi_m"][k] for k in range(3))
+    for gkey, (cat, side) in list(car.cat_of.items()):
+        if cat != "sill":
+            continue
+        xm = [g for g, cs in car.cat_of.items() if cs == ("floor_cross_member", side)]
+        if not xm:
+            continue
+        for p in list(car.groups[gkey]):
+            if not re.search(r"brkt|bracket", p["name"].lower()) or not any(touch(p, q) for q in car.groups[xm[0]]):
+                continue
+            car.groups[gkey].remove(p)
+            car.groups[xm[0]].append(p)
+            BRACKET_IDS.add(p["id"])
+            print(f"  bracket {p['name']} ({p['mass_kg']:.2f} kg): {gkey} -> {xm[0]}")
 STATIONS, NRAY, NSEC = 25, 72, 16
 # a member's wall at a station: "rays" (the summed gauge a ray from the centre crosses, averaged
 # over the rays) or "area" (the cut's steel over the fitted outline's length; `--wall area`)
@@ -598,7 +625,7 @@ def pieces(cat, sheets):
     for i, p in enumerate(sheets):
         for j in range(i):
             q = sheets[j]
-            if cat in BY_AXIS and long_axis(p) != long_axis(q) or cat in BY_LONGEST and long_axis(p, 1) != long_axis(q, 1) or cat in APART:
+            if cat in BY_AXIS and long_axis(p) != long_axis(q) and not BRACKET_IDS & {p["id"], q["id"]} or cat in BY_LONGEST and long_axis(p, 1) != long_axis(q, 1) or cat in APART:
                 continue
             if all(p["box_lo_m"][k] - 0.015 <= q["box_hi_m"][k] and q["box_lo_m"][k] - 0.015 <= p["box_hi_m"][k] for k in range(3)):
                 par[find(i)] = find(j)
@@ -690,6 +717,8 @@ def main():
     if len(a) != 2:
         sys.exit(__doc__)
     CAR = car = G.Car(a[0])
+    if CROSS_BRACKETS:
+        rehome_brackets(car)
     jobs = []
     for gkey in sorted(car.groups):
         cat, side = car.cat_of[gkey]

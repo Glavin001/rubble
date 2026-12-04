@@ -4266,3 +4266,25 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
     - Tried: the second twin's floor cross members at the middle and the top of the references'
       gauge range (the recipe has them at the bottom, 0.89 mm): the pole's door 101 and 115 mm
       (was 101), side crush 476-478 (484), 49 and 50 of 67. Not the cross members' gauge.
+    - Tried: holding the declared tunnel node (`FE_DECLARED_FIRST=1 FE_DECLARED_HOLD=1` on the
+      first twin, `vdrlOH`). The node stands (2 cm from the reference's) and the floor band's
+      strength across the car rises (55 kN against 121 at x = 0.3, 209 against 244, 273 against
+      340), yet the pole is worse (door 195 mm, side crush 734 against at most 609) and the card
+      falls to 53 of 67. Strength summed across a plane does not predict the pole: not adopted.
+    - Measured instead in the 32 km/h pole, both cars in one frame (`pole_grid.py`,
+      `pole_width.py`, `floor_fold.py`, beam work by side and level; local): the struck sides go
+      in alike (deepest 529 mm against 515), by part and height alike except the roof rail,
+      but the sills close 386 mm on each other against 270, and the pole's plastic work stays
+      on the struck side. The reference puts 7.2 kJ in the centre floor and tunnel and 8.6 kJ
+      on the far side; the twin 1.1 and 3.5, and 12.3 kJ in the struck side's floor band
+      (against 3.1), most of it in a few long floor diagonals near the front seat cross
+      member, each 0.9-1.5 kJ (the reference's largest is 0.44).
+    - The cause: with the same nodes, the beams from the front seat cross member to the sill's
+      inner wall read 1.2 kN against 26.8 (and their neighbours 1-3 against 11-22). The
+      reference's cross member reaches the sill through a 1.5 mm rocker bracket; the fitter
+      classifies the bracket by its name as sill and merges it into the sill's sweep, which
+      keeps only steel along the car, so the twin's member stopped at x = 0.69 m, 12 cm short
+      of the sill. `FIT_CROSS_BRACKETS=1` (fit.py, off by default) gives a bracket sheet named
+      for the sill that touches a floor cross member to the cross member: the front seat cross
+      member then runs to x = 0.81 m on each side (inside the fit bars, p95 21.5 mm), nothing
+      else changes. Built as `vdrlX`; result below.
