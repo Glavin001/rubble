@@ -4995,3 +4995,9 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
     beams at the lamp and fender places break at 12 kN; `CRASH_BROKEN_LIST`); the twin opens none.
     Before the headlamp bolt the same corner left the row at 237-250 (inside). Not a structure
     change to make: the cover's node layout and its struck-side hold decide it.
+  - Which bolt tears in the reference (`CRASH_ELASTIC_DUMP` every 4-5 ms, the cover bolt
+    groups' largest elastic energy a beam): the struck-side headlamp place, its last group,
+    loads from 12 ms and stores 278 J a beam at 25 ms, then breaks; the twin's same place (the
+    bolt just adopted) peaks at 104 J and holds, every other cover bolt within a factor of two of
+    the reference's. The twin's lamp moves with the body where the reference's is pulled off it:
+    the next measurement is the lamp's own travel against the radiator support in both cars.
