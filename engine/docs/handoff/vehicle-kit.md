@@ -2798,3 +2798,36 @@ part, `roofcmp.py` the roof's beams):
     a fit parameter, default 3; past three an exact split) moved no plane at the rear.
   - The reference's front-upper nodes (fender apron, upper rail) have no kit steel within
     10 cm: missing parts, also for the fitter.
+  - Correction (2026-12-04): `crash_trace.py` read `crash_outlines --positions` in
+    `coarse.json`'s order; the positions are in the spawned design's order (the body mostly in
+    place, every other group shuffled, as noted above). `crash_outlines` now writes
+    `node_names` with the positions and `crash_trace.py` maps by them (and refuses a file
+    without). Yields were read right; the changes of length at doors and other non-body groups
+    were not. Re-measured: the twin's struck front door does not fold in the 80 offset (every
+    band at z -0.7, -1.0, -1.3 shortens 16 mm or less, as the reference's), so "the door's band
+    folds from the first 15 ms" and "shortened 368 mm" above are withdrawn. The door rides; the
+    opening closes because the hinge pillar is pushed back.
+  - The struck door's cause, traced (80 offset, `vdh` against the reference, nodes in the
+    frame of the floor and sills): the twin's hinge pillar moves back 130-170 mm by 45 ms (the
+    reference's within 40) while both B-pillars move alike. In front of it the twin's strut
+    tower top and cowl side go back 190-200 mm (the reference's 40 and then forward), and the
+    front hub with them (at 45 ms 280 mm behind its place against 152), reaching the hinge
+    pillar from 35-45 ms. The hub's own beams match the reference's one for one; it goes back
+    with the body nodes it hangs on. What holds the tower top back in the reference is one
+    diagonal from the tower top down and back to the rail behind the wheel house: 166 kN in
+    the reference, 33 kN in the twin (55 with the reference's layout). The steel there is the
+    same (the rail's closed cell, 117 kN against 149 at z -0.15): in the reference the cell
+    goes to that one chord, in the twin it is shared with a chord from a node the reference
+    does not have where the twin's is. The reference's nodes there (and one more at the fender
+    apron) stand on its battery tray and its brackets, 0.07-0.42 kg sheets its reduction keeps
+    as body and the fitter drops (under `SMALL_KG`, filed as powertrain), so the twin's node
+    lands 4-5 cm away on the rail with a beam the reference lacks. Next: the tray and brackets
+    as kit parts (fitted, not hand-made).
+  - The crash builds' layout: `floors.sh` reduces without `FE_DECLARED_FIRST` (the rest ladder,
+    `rest.sh`, with it), so `vdh`'s crashes ran on the reduction's own layout (reference body
+    nodes within 20 mm of a twin node: 86 of 165, against 109 declared). With the reference's
+    layout on the crash builds (local `vdhd`): distance 0.214 (0.172), 51 of 60 rows in range,
+    ISO 18571 mean 0.75, energy created none; the 80 offset door 337-346 mm (261-290; reference
+    105), the 32 pole's pitch 1.1-1.2 deg (2.1-2.4; reference 1.5), the 80 pole's 10.5-11.1
+    (11-14; 6.1) and its door 293-301 mm (216-256; 317-333). The layout alone does not hold the
+    hinge pillar; `vdh` stays the working build.

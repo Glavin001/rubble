@@ -6,9 +6,9 @@ how far they shortened, twin beside reference.
             [--at 15,25,45,95] [--bands 0.3,0.6,0.9,1.2] [--beams N]
 
 CUT is `z=-0.7` (a plane across the car, z along it) or `node=NAME` (the beams at one node).
-Each RUN is `LABEL:CAR_DIR:OUTLINES_JSON`: the reduced car (`coarse.json` in CAR_DIR) and a
-`crash_outlines ... --positions --moments ...` file of the same car in a crash (positions in
-the coarse file's node order). For a plane, every normal beam crossing it on the side asked
+Each RUN is `LABEL:CAR_DIR:OUTLINES_JSON`: the reduced car (`coarse.json` in CAR_DIR, for beams and rest) and a
+`crash_outlines ... --positions --moments ...` file of the same car in a crash (positions
+named by its `node_names`, the spawned order). For a plane, every normal beam crossing it on the side asked
 (x > 0.25 m is left), grouped by part and by the height where it crosses: the axial strength
 (sum of yield x |cos| to the cut's normal, kN) and the strength-weighted change of length at
 each moment (mm; negative is shorter). With --beams N, the N strongest beams of --part (or of
@@ -28,12 +28,16 @@ def load(spec):
     label, car, outl = spec.split(":", 2)
     c = json.load(open(f"{car}/coarse.json"))
     d = json.load(open(outl))
-    names = [q["name"] for q in c["nodes"]]
+    if "node_names" not in d:
+        sys.exit(f"{outl}: no node_names (rerun crash_outlines --positions): positions are not in coarse.json order")
+    names = d["node_names"][0]
     M = d["moments"]
     P = [m["positions"][0] for m in M]
-    if len(P[0]) != len(names):
-        sys.exit(f"{label}: {len(P[0])} positions, {len(names)} nodes: not the same car")
-    return label, c, {n: i for i, n in enumerate(names)}, P, [m["after_impact_ms"] for m in M]
+    idx = {n: i for i, n in enumerate(names)}
+    missing = [q["name"] for q in c["nodes"] if q["name"] not in idx]
+    if len(P[0]) != len(names) or missing:
+        sys.exit(f"{label}: {len(P[0])} positions, {len(names)} names, {len(missing)} coarse nodes unnamed: not the same car")
+    return label, c, idx, P, [m["after_impact_ms"] for m in M]
 
 
 def main():

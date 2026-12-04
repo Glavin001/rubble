@@ -359,13 +359,18 @@ fn main() -> Result<(), String> {
         }
         out_moments.push(mo);
     }
-    let doc = json!({
+    let mut doc = json!({
         "scenario": s.id, "title": s.title, "contact": contact.name(), "run": 0,
         "projection": { "width": w, "height": h, "fov_y_deg": outline::FOV_Y_DEG, "up": "+Y", "pixels": "x right, y down, from the top-left corner" },
         "car_frame": "x along the car's current heading (horizontal, its rear's turn), y up, metres; origin the rear axle's centre on the ground (y = 0)",
         "ghost": "rest shape carried rigidly with the cabin and rear (mass-weighted robust fit over cabin and rear section nodes)",
         "cameras": s.cameras, "explicit_cameras": extra, "moments": out_moments,
     });
+    // (--positions: each body's node names, in the order of its positions: the spawned
+    // design's, which is not the reduced car's `coarse.json` order)
+    if a.iter().any(|x| x == "--positions") {
+        doc["node_names"] = json!(built.layout.bodies.iter().map(|b| templates[&b.design].desc.nodes.iter().map(|n| n.name.as_str()).collect::<Vec<_>>()).collect::<Vec<_>>());
+    }
     let path = format!("{out}/outlines.json");
     std::fs::write(
         &path,
