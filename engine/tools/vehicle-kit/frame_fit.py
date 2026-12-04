@@ -114,6 +114,25 @@ def box16(w, h):
     return out
 
 
+# FRAME_SECTION_TRUE=1 (off by default): a member's box is a rectangle (its four corners and three
+# points along each side; `box16` samples it at 16 equal angles, which draws a tall thin box as a
+# diamond with spikes), and a pillar's size along the car, read from a level cut (the sections
+# table: "a leaning pillar reads larger than its true section"), is its true section's: times the
+# share of the pillar's axis that is vertical. A C-pillar's 0.49 m level cut stood up out of the
+# roof as a slab, half of it above the roof rail its rungs follow.
+SECTION_TRUE = os.environ.get("FRAME_SECTION_TRUE") == "1"
+RING = {"sill", "hinge_pillar", "a_pillar", "b_pillar", "c_pillar", "roof_rail"}
+
+
+def rect16(w, h):
+    """16 points round a w x h rectangle (u across, v up), counter-clockwise from +u: the corners and
+    three points along each side"""
+    a, b = 0.5 * w, 0.5 * h
+    side = [(a, 0.0), (a, b / 2), (a, b), (a / 2, b), (0.0, b), (-a / 2, b), (-a, b), (-a, b / 2),
+            (-a, 0.0), (-a, -b / 2), (-a, -b), (-a / 2, -b), (0.0, -b), (a / 2, -b), (a, -b), (a, -b / 2)]
+    return [[round(x, 5), round(y, 5)] for x, y in side]
+
+
 def uv(sec, cat, path):
     """the sections table's (w, h, w most, h most) for a member along `path`, as the size along the
     box's u and v (`member`'s frame). The table cuts a member across the axis it runs along; a cut
@@ -146,6 +165,28 @@ def member(cat, rungs, P, sec, gy, warn):
         if spread > max(wm, hm) + 0.02:
             warn.append(f"{cat}: rung {i} spreads {spread:.2f} m, past the references' largest section {max(wm, hm):.2f}")
     L = sum(math.dist(cs[i], cs[i + 1]) for i in range(len(cs) - 1))
+    sections = [box16(w, h)] * len(cs)
+    if SECTION_TRUE:
+        span = [abs(cs[-1][i] - cs[0][i]) for i in range(3)]
+        lean = 1.0
+        if span.index(max(span)) != 0 and cat.endswith("_pillar"):
+            # a pillar (cut level): its true depth along the car is the level cut's times the
+            # vertical share of its axis
+            lean = max(0.2, abs(cs[-1][1] - cs[0][1]) / max(math.dist(cs[0], cs[-1]), 1e-9))
+        h = h * lean
+        sections = [rect16(w, h)] * len(cs)
+        if cat in RING:
+            # the body side's ring (sill, pillars, roof rail): a node-beam car's nodes there are on
+            # its outer surface, so the box hangs inboard of them (the rung line its outer corner,
+            # toward the cabin's middle) instead of half outside the paint
+            mid = [0.0, 0.6, 0.5 * (cs[0][2] + cs[-1][2])]
+            sections = []
+            for c, u, v in zip(cs, us, vs):
+                d = sub(mid, c)
+                # (only across the car and up or down: along the car the rung line is not an edge)
+                du = 0.5 * w * (1 if dot(u, d) > 0 else -1) * (abs(u[0]) > 0.5 or abs(u[1]) > 0.5)
+                dv = 0.5 * h * (1 if dot(v, d) > 0 else -1) * (abs(v[0]) > 0.5 or abs(v[1]) > 0.5)
+                sections.append([[round(x + du, 5), round(y + dv, 5)] for x, y in rect16(w, h)])
     perim = 2 * (w + h)
     mass = L * perim * g * 1e-3 * 7850
     lo = [min(c[i] for c in cs) for i in range(3)]
@@ -153,7 +194,7 @@ def member(cat, rungs, P, sec, gy, warn):
     n = len(cs)
     return dict(catalog=cat, form="member", gauge_m=g * 1e-3, yield_pa=y * 1e6, density_kg_m3=7850.0, e_pa=2.1e11,
                 mass_kg=round(mass, 3), added_kg=0.0, sheets=1, dropped_sheets=0, dropped_kg=0, bbox=[lo, hi],
-                residual_mm=[0, 0], member=dict(path=path, u=us, v=vs, sections=[box16(w, h)] * n, closed=True,
+                residual_mm=[0, 0], member=dict(path=path, u=us, v=vs, sections=sections, closed=True,
                                                 wall_m=[g * 1e-3] * n, layers_m=[[g * 1e-3, 0.0, 0.0]] * n))
 
 
