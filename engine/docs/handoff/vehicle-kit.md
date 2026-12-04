@@ -3634,4 +3634,7 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
   places: in the 80 wall the twin's tower top goes back 177 mm against the cabin at 60 ms (the
   reference 40), the cowl behind it 185 (41); in the 80 offset 247 (83). So the seam rows and the
   door rows are the tower-top cause above, not the doors' or the roof's own steel; no change was
-  made for them.
+  made for them. This corrects "the door's window frame peels off the body's opening" (the
+  80 offset's seam note above): split into door and body travel, the frame does not peel, the
+  door is pushed back along the rail. It extends the windshield note (door frame, hood peak and
+  windshield on one place) from the offset to the 80 wall.
