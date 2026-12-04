@@ -487,8 +487,9 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
         None => None,
     };
     // (with `closure_places`, each closure hangs where the measured car's does: the lumps
-    // file's `closures`, from its own closure-to-body joins)
-    let places = lumps.as_ref().filter(|_| p["closure_places"].as_bool().unwrap_or(false)).map_or(Value::Null, |l| l["closures"].clone());
+    // file's `closures`, from its own closure-to-body joins; a list names the closures that do)
+    let cp = &p["closure_places"];
+    let places = lumps.as_ref().filter(|_| cp.as_bool().unwrap_or(cp.is_array())).map_or(Value::Null, |l| match (cp.as_array(), l["closures"].as_object()) { (Some(k), Some(o)) => Value::Object(o.iter().filter(|(n, _)| k.iter().any(|x| x == *n)).map(|(n, v)| (n.clone(), v.clone())).collect()), _ => l["closures"].clone() });
     hang_closures(&mut a, &|n: &str| cats.get(n).cloned().unwrap_or_default(), p["closure_reach"].as_f64().unwrap_or(0.15), &places)?;
     if let Some(lumps) = &lumps {
         super::lumps::add_lumps(&mut a, lumps, p["mount_reach"].as_f64().unwrap_or(0.08), p["cover_places"].as_bool().unwrap_or(false).then_some(p["cover_reach"].as_f64().unwrap_or(0.2)))?;
