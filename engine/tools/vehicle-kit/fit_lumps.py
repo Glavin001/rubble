@@ -42,7 +42,9 @@ AS_BLOCK = {"subframe_front"}  # catalog body parts fitted as blocks (bolted on,
 RIDES = {"other_seats", "other_interior", "other_trim", "other_unnamed", "other_brackets", "other_exhaust"}
 GEAR = {"other_wheels_brakes", "other_suspension"}
 MOUNTS = 8  # at most this many bolt places a block, as the reduction keeps
-BOLT_R = 0.15  # m: join points this close are one bolt place (the reduction's lump cluster radius)
+# m: join points this close are one bolt place (the reduction's lump cluster radius, its
+# FE_MOUNT_CLUSTER_M when set)
+BOLT_R = float(os.environ.get("FE_MOUNT_CLUSTER_M", "0.15"))
 RIDE_CELL = float(os.environ.get("RIDE_CELL", "0.5"))  # m: riding mass is written per cell of this size, where the summary's nodes carry it (RIDE_CELL=... to try another)
 # LUMP_FRAME=1 (off by default; needs GROUPS.json): a block's box is the reduction's frame of
 # the measured lump (`fe_import::mass::lump_frame`) of the group's parts in its heaviest lump:

@@ -4450,3 +4450,12 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
     The seal rule costs the first twin four rows (58 -> 54), and one row is within the
     meshes' noise: not adopted. What stands: the door's bearing (its seals' direction) and its
     inner's gauge each free the opening part of the way, and together most of it at 56 km/h.
+- Fastenings, the mount radius (2026-12-04). `FE_MOUNT_CLUSTER_M=R` (new, `fe_import/hardware.rs`
+  and `fit_lumps.py`'s `BOLT_R`; unset, 0.15 m as before): a lump's join points within R are one
+  mount. At 0.08 m the converted references gain six fastenings each (mid-size 75 -> 81, the
+  others 104-111), so the range's floor rises to 81. The first twin (`vdrlXC`) keeps 71: its
+  rack's four places in the lumps file (13 cm apart a side) reach its summary as four join
+  points snapped two a side onto the body at one station (0.416 m behind the axle), which any
+  radius keeps as two mounts. 58 of 67 against the reconverted references. Not adopted; the
+  rack's places snapping together is the kit's to look at if the fastenings row is taken up
+  again, and it is worth two fastenings at most.
