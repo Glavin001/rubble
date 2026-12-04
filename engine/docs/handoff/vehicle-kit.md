@@ -4718,3 +4718,19 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
     hold in the pole and give in the frontals. So the next measure is how the references' cabin
     takes the frontal load (which members carry it back past the hinge pillar, and how much
     each shortens) against the twin's, before any further side change.
+  - Why the second twin does not pitch in the frontals (56 km/h wall: the reference's rear
+    lifts 5.6 degrees, the twin's 1.1-1.4; masses, pitch inertia and centre-of-mass height
+    alike, 1357/1413 kg, 1721 kg m2 each, 0.50 m). The height of the front's lengthwise
+    strength through planes 0.23 and 0.43 m ahead of the front axle, against the centre of
+    mass: the mid-size reference 0.11-0.13 m below it, the first twin 0.10-0.16, the second
+    twin's reference 0.10-0.11, the second twin 0.06 below to 0.03 above. The reference carries
+    about 1000 kN below 0.30 m (its low rail, 150 kN beams from the axle to the bumper); the
+    twin 275-350 kN there, its front rail fitted between that rail's nodes and the ones above
+    (0.32-0.38 m), and its subframe member on the low line reducing to about 65 kN a side,
+    the rest through the bumper braces, the wheel uprights' mounts and the engine's. The rail
+    on the low nodes alone (`rplr`, on `rpt0`): the 64 km/h offset pitch and the pole pitch
+    inside, the 80 km/h wall pitch past the references' other end (-7.5 against at least -5.1)
+    and the offset's peak deceleration under (28 g against at least 32), 54 of 67; on `rpx3f`
+    (`rplrf`): 52. A trade, not a step; the measure stands (the twin's front path is the
+    outlier against every reference) and the next is the low line's own strength, which the
+    reference carries in one member and the twin splits between rail and subframe.
