@@ -4952,3 +4952,18 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
   is its own way of building a bumper; copying its ties would make the twin's cover carry
   crash load a real cover does not. The rebound stays open on the force the twin holds at its
   stop, not on its first 15 ms.
+- A smooth share of each closed cell among the chords near it (`FE_SHARE_SMOOTH=SIGMA`, new,
+  off by default and byte for byte without it; weight exp(-(d / SIGMA)^2), d the chord's
+  crossing from the cell's box), the reduction-rule change the tower-top note left open. The
+  mid-size reference barely moves under it (its rows within 1-8 %); the first twin's struck
+  doors come toward it (64 offset 128-165 mm to 70-97, the reference 66-70; 80 offset 244-287 to
+  140-192, 105-113; 80 wall 89-193 to 64-148, 69-71), and its distance to the references with
+  only the mid-size one re-reduced falls from 0.153 to 0.133. Judged with every converted
+  reference reduced under the same rule (`out/kit/ref_base` and `ref_s03`, six crashes each;
+  note these plain reductions do not reproduce the stored reference runs, whose seam range is
+  wider, so the comparison is between the two new sets only): today's rule 58 of 73 and
+  distance 0.172, SIGMA 3 cm 56 and 0.192, 6 cm 56 and 0.259. The other references' seam
+  openings narrow under the smooth share (the 64 offset's range 25-78 mm to 24-48), so the
+  twin's seams sit further outside. Not adopted: the switch stays, a measurement. The doors'
+  sensitivity to a node's place is real (the twin tracks its reference better without it), but
+  the rule as a whole moves the references too.
