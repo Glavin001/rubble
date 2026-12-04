@@ -4396,3 +4396,20 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
   C the mean side), peaks near twice that, and squashes at 264. The reference's 465 kN an arm is past what that steel can hold, so its low path cannot be matched in real steel; the
   converted cars, in real steel, still pitch +2.5 to +10 in the 64 offset, so the twin's pitch is
   to be found in how its front folds, not in more strength there.
+- `FE_SUBFRAME_LUMP_MOUNTS=1` (new, `fe_import/hardware.rs`, off by default; off, the reduction is
+  unchanged): a lump named as a subframe (a kit's fitted cradle; a converted car's front subframe
+  that the classifier files as a lump) takes the subframe slot's mounts, 157 kN to yield and 400
+  to break, instead of a trim lump's 12 and 45. The converted mid-size reference's own front
+  subframe was on those 12-30 kN mounts, its rear subframe (classed a subframe) on 157. It moves
+  the converted references, so each twin is judged against them reconverted under it
+  (`out/kit/ref_sm`, `ref_smsb`; local `ref_sub.sh`, `bh_XM.sh`, `sub_all.sh`).
+  - The second twin (`rpsm`) dives as the cause above predicts: frontal pitch +2.0 / +1.0 /
+    +3.1 / +2.2 deg (56 wall, 64 offset, 80 wall, 80 offset) against -1.1 / -0.3 / +2.2 /
+    -0.4 without. But 49 of 67 against the reconverted references (50 without the switch
+    against the references as they were; 48 with it against those).
+  - The first twin (`vdrlXM`): 56 of 67 against the reconverted references with the series bar,
+    59 for `vdrlX` against the references as they were. Its offset and wall crush, side crush
+    and seams move out.
+  - Not adopted; the switch stays off. What it showed: the subframe's mounts do set the nose
+    dive, so the pitch rows are a fastening question, not a strength one; the rows it moved
+    out are next to read before another change.
