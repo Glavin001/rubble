@@ -37,6 +37,7 @@ pub mod prim;
 pub mod rear;
 pub mod rear_body;
 pub mod shape;
+pub mod sill_corners;
 pub mod partners;
 pub mod stations;
 pub mod tower;

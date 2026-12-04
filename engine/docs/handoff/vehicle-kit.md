@@ -2113,3 +2113,21 @@ part, `roofcmp.py` the roof's beams):
   car: alike in the wall, offset and pole, except the front cover, which parts in two and
   drops where the measured car's holds whole, and the front door, which leans in its opening
   after the pole.
+- The 32 pole's floor fold, measured (`fold_x.py`, local: axial stiffness and bending, sum of
+  k L cos^2 and of k L cos^2 (y - yc)^2, of the beams crossing planes x = const over the cabin
+  below 0.55 m). Between the sill's walls (0.7-0.8 m out) the twin carried 6.0 and 3.9 MN
+  against the measured car's 11.0 and 8.1, and bent a third to a half as stiffly. Both have the
+  sill's steel there (the twin's sill 0.19-0.47 m up); the twin's nodes were not: the measured
+  car has a node line along the sill's outer bottom (0.24 m up), the twin's outer line sat at
+  mid height (0.32-0.46), and member joints seeded only the sill's inner wall.
+  - `joint_ends` (both ends of each joint's weld run): 46-48 of 67. Not adopted.
+  - Fit parameter `sill_corners` (off by default; `kit::sill_corners`): at each member joint on
+    the sill, a hard point at the sill's outermost, lowest point at that station (19, at
+    0.80 m out, 0.22-0.25 up). The planes now carry 12.0 and 7.7 MN and bend 0.078 and 0.044
+    MN m2 (measured car 11.0 and 8.1; 0.049 and 0.060). The pole's crush comes inside (99 to
+    inside 48 mm) and its side crush too; the floor's drop against the roof at the deepest
+    moment, measured without gauges, 207 mm (243; measured car 72). 54-55 of 67 (56-57): what
+    left the range sits at its edge (80 offset 80.3 g against 78.8, the pole's door 21.2 mm
+    against 21.4, the 56 wall's side crush 15.8 against 19.6). Adopted: the floor's steel now
+    has its nodes where the measured car's does. Pictures: alike to the eye at this scale; the
+    front cover's two flaps remain the plainest difference in every crash.
