@@ -4788,3 +4788,21 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
   buckles across its middle, as before the stops. Adopted for both twins' builds (a tyre is a
   solid the crushed structure meets; the first twin's losses are rows at the ends of the range);
   the switch stays off for every other car.
+- The second twin's roof rows (out in five crashes: 1.5-7.5 mm against at least 9-61). The gauge
+  is placed right (its ends within 1 cm of the reference's: the floor's centre under the B-pillar
+  to the roof's centre line); what it reads is the cabin's shape, not the roof's drop. In the 64
+  offset (`CRASH_GAUGE_TRACE=roof_height`): the second reference's roof moves 70 mm forward of
+  its floor at 176 ms and back, and its floor's centre drops 22 mm for good, so the gauge
+  lengthens 38 mm at its peak and keeps 22; the first twin's roof moves 120 mm forward of its
+  floor and stays (inside the range); the second twin's 35 mm and springs back, its floor's
+  centre never drops. Tried: the tunnel at the references' thinnest (`rptn`) and the floor pan
+  as well (`rptnf`), 56 each; the greenhouse members (A-pillar, roof rail, C-pillar, headers)
+  at the middle of the range instead of the fit's most (`rptg`, 57; the A-pillar alone `rptga`
+  59 by rows at the range's ends, noise): the roof rows do not move. Measured beside it: the
+  mid-cabin's along-car strength (push-only stops left out) is 2224 kN against 1688-1795 in
+  the first twin and the converted mid-size, the excess in the tunnel's line (the floor's
+  centre node held by 105-163 kN beams where the reference's are 24-32 kN), and the
+  transmission block bears on that node through four gapped stops of 261 kN; the mass above
+  1 m in the cabin is the reference's (45 against 47 kg; the first twin and the mid-size 120).
+  The next is the floor's centre under the transmission: what holds it up against the
+  reference's 22 mm sink (the block's stops or the tunnel's own section), measured by node.
