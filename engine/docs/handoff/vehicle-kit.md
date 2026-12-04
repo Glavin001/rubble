@@ -4099,3 +4099,21 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
       behind it; the converter has the soft bushing and no stop. Next: a stop on the
       converter's mounts (stiff past the bushing's travel), behind a switch, applied to the
       twin and the converted references alike and judged on all of them.
+    - Mounts without the stops (tried, not kept; the switch was commit d9a230450, reverted).
+      The lumps fit took a block's mounts from the body ends of every beam from the block,
+      the reference's push-only stops and its hoses to the radiator and intake (yielding at
+      1.5-3 kN) among them, so the twin's engine was bolted at points ahead of the front axle.
+      Taking only the beams that hold both ways and above 5 kN puts the engine's mounts where
+      the reference's are (on the crossmember beside and behind the axle). The rebound barely
+      moves (64 offset 21 % to 18-20 %) and the card falls: stops dropped, 57 of 67; hoses
+      dropped too, 52. Two tries on the rebound; stepping back.
+    - What is measured instead (frontal pitch, every crash): the twin's rebound in the wall
+      crashes is inside the references' (15-25 %); what differs everywhere is the dive. In
+      the 56 km/h wall the node-beam reference dives 5.6 degrees and comes back slowly; the
+      twin dives 2.4 and swings back through level within 50 ms to 4-5 degrees nose up. The
+      height of the crush work does not explain it (the reference's lies higher, 0.66 m
+      against the twin's 0.55). The reference pitches on a real suspension (springs, dampers,
+      bounded travel); the twin's and the converted cars' hubs are held by stiff links (1-4
+      MN/m, the converter's), and the twin's hub links hold 7 kJ at peak against 0-2 kJ. Next:
+      the twin's pitch support (the hub links' and the wheel springs' share of the dive's
+      moment) against the converted cars', which dive with the same links.
