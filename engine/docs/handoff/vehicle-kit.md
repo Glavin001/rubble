@@ -3407,3 +3407,12 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
   front's strength; next, trace what the door's gauge nodes are pushed by in the 80 offset
   (`crash_trace.py node=` on the door's hinge and latch nodes, `group_travel.py`) and which
   seam pairs open (`CRASH_SEAM_TRACE=1`), before another change to the front.
+- Which seams open in the 80 offset (`CRASH_SEAM_TRACE=1`, adopted build x4 against the
+  reference, struck side): the twin's largest are the front door's upper frame against the roof
+  rail and pillars, three pairs from the A- to the B-pillar at 216-246 mm (the reference's same
+  places 93 and 166, the rest near 75), the hood's rear corner at the cowl 236 mm (not among the
+  reference's large ones) and the fender's rear foot 166 (22). The front's crush is not where
+  the seam row comes from: the door's window frame peels off the body's opening. Next: the
+  front door's frame (sash) and its hold to the opening, part by part against the reference's
+  door (`twin_parts.py`, `part_shape.py` on the door's inner and frame, `crash_trace.py node=`
+  on the door's top hinge and the frame's top nodes), and the hood's rear hold.
