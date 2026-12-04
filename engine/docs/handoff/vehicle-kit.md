@@ -2479,3 +2479,10 @@ part, `roofcmp.py` the roof's beams):
   - Next: the floor's bending across the car between the struck sill and the tunnel (the
     fold measured on 2026-12-03), with `cut_strength.py --across` on floor bands at the
     pole's station, both cars.
+  - Measured (working build, 1.3-1.9 m behind the axle, below 0.6 m): the twin's floor is
+    stronger and stiffer across than the reference's between tunnel and sill (yield 133 kN
+    against 54-69; 8-12 body beams, k·L 14-15 MN, against 0-1 beams and 0-2 MN; at 0.45 m
+    out both about 15-16 MN). So the floor's own section across is not why the twin's floor
+    centre drops at the pole. Left to check: the roof gauge itself, whose floor end is the
+    body node nearest the cabin's centre (in the twin at the pole's station, in the
+    reference 0.36 m ahead of it), measured on both cars at the same station.
