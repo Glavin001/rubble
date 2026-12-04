@@ -3239,3 +3239,25 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
   not moved the wheel: the next measurement is what the block touches first and what holds
   the wheel back in the reference (the beams at the hub nodes, `crash_trace.py node=`), not
   another strength change.
+
+### The drawn body at rest: grooves measured, carried boxes not drawn (2026-12-04)
+
+- What the pictures showed at rest (painted twin beside its reference, four views): white
+  blocks standing out of both bumpers, dark cracks along the hood, fenders, roof edges and
+  doors, and a jagged front. The bind is exact at rest, so all of it is the drawn mesh.
+- The blocks are a cover's carried parts (`kit::lumps::cover_parts`, `{cover}_part_{k}`: a
+  plastic box over a foam absorber's or a bracket's extent, carrying its mass). They are drawn
+  no more (`fe_summary_asm::write_visual`, as the riding-mass boxes): drawing only, the summary's
+  physics files are the same byte for byte.
+- The cracks are the 5 cm physics grid's staircase edges: the build the crash films used was
+  made from a fit without drawn grids (`FIT_DRAW_CELL`). The 8 mm drawn grids of an earlier fit
+  grafted onto the adopted fit (27 outer parts; 26 have the same physics panels, one, the hood's
+  right outer, was refitted as several sheets since and takes the old single drawn grid on its
+  first): nodes, triangles and model the same byte for byte.
+- `tools/vehicle-kit/seam_gaps.py` (new) measures it, the same way for any car: depth images
+  from six views, a ray every 5 mm, and a crack is a pixel deeper than both pixels across it
+  (row, column or diagonal, one to four pixels away) by over 15 mm. It reads no names, so the
+  kit's open sheets and a converted car's closed panels are measured alike; shut lines and
+  wheels are grooves too, so a car is judged against its reference, not zero. Seen from above
+  (the view where the twin differed most): 2,134 cm² on the 5 cm grid, 1,611 with the drawn
+  grids, the reference 913. What is left is along the hood's edges and the roof's sides.

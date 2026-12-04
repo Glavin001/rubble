@@ -70,8 +70,11 @@ fn write_visual(name: &str, a: &engine_vehiclegen::kit::asm::Assembly, gear: &[P
     let mut parts = Vec::new();
     let mut looks = serde_json::Map::new();
     // (a riding mass's box only carries its mass to the body round it: it stands for seats and
-    // trim and is not drawn; drawn, it showed as grey cubes in the windows and the grille)
-    for p in a.pieces.iter().chain(gear).filter(|p| !p.name.starts_with("rides_")) {
+    // trim and is not drawn; drawn, it showed as grey cubes in the windows and the grille. A
+    // cover's carried part, `kit::lumps` `{cover}_part_{k}`, is the same: a box over a foam
+    // absorber's or a bracket's extent, behind the cover; drawn, it stood out of the bumpers as
+    // white blocks)
+    for p in a.pieces.iter().chain(gear).filter(|p| !p.name.starts_with("rides_") && !p.name.contains("_part_")) {
         // (a fitted panel drawn finer than its physics grid: `kit::drawn`)
         let drawn = p.drawn.as_ref().unwrap_or(&p.mesh);
         if drawn.1.is_empty() {
