@@ -295,6 +295,7 @@ fn site_tag(cls: &Classification, st: &Site) -> String {
 /// centre plane and its image count two): each seed the placement took ([`nodes::seed_takes`])
 /// by what it stands for, then the fill and the skin's share.
 fn node_use(cls: &Classification, seeds: &[Vec<DVec3>], tags: &[Vec<String>], budget: &Budget, cands: &[Option<Cands>]) -> Vec<report::NodeUse> {
+    super::place_dump::flush(cls.groups.iter().map(|g| g.name.clone()).zip(tags.iter().cloned()));
     let mut out = Vec::new();
     for (g, gr) in cls.groups.iter().enumerate() {
         let (Some(c), Some(pb)) = (&cands[g], budget.parts.get(g).and_then(|p| p.as_ref())) else { continue };

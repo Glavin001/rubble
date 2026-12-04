@@ -542,6 +542,7 @@ pub fn place(s: &Summary, cls: &Classification, seeds: &[Vec<DVec3>], budget: &m
                 if let Some(b) = budget.parts[g].as_mut() {
                     (b.structure, b.skin) = (st, sk);
                 }
+                super::place_dump::record(&gr.name, &pts, &seeds[g], &c);
                 for (k, p) in pts.iter().enumerate() {
                     if !sym {
                         d.node(g, format!("{pre}{k}"), *p, true);

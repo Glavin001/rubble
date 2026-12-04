@@ -3793,3 +3793,17 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
       reduction's placement is global), and pitch swings by up to 7 deg across builds that
       differ by little. No part change can be judged on this twin until placement is local:
       the next step is the plan's step 3 (a node away from a changed part stays where it was).
+    - Why placement is global (`FE_PLACE_DUMP`, `tools/vehicle-kit/place_takes.py`): the
+      second twin's body is all seeds (184 sites, hinges, mounts, joints, members; the weighted
+      sample never runs) and they overrun its count, which cuts them in list order with the
+      members last: the front rails keep 1 of 6 stations, the sills and tunnel none. The
+      front subframe build (also 24 more front points) moved the cut, and the rear rails lost 5
+      stations: that, not the sample, moved nodes at the rear. Every seed held (the count grows
+      as a frame's does, rulebook 12.ao; tried as `FE_BODY_SEEDS=1`): body placement becomes
+      local (nothing behind z -1.5 moves for the front change), but the body takes 198 nodes
+      (band 130-166, car 441 against the reference's 457), the rows are 48-51 (47-51), the
+      nose lifts more (offset 64 -4.4 deg) and the pole door opens 126.6 mm (59.7). Not
+      adopted; the switch removed. The skin fit is a second global step (12 against 42 skin
+      nodes for the two builds). Next: a cut that keeps the count and is local (the seeds
+      past the count dropped where the seeds are densest, not at the list's end), then the
+      skin fit the same way.

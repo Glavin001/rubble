@@ -34,6 +34,7 @@ pub mod mass;
 pub mod members;
 pub mod mount_check;
 pub mod nodes;
+pub mod place_dump;
 pub mod reduce;
 pub mod rule_gate;
 pub mod report;
