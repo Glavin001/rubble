@@ -2569,3 +2569,12 @@ part, `roofcmp.py` the roof's beams):
   reads 62-63 g in that wall where the cached reference the range score uses reads 53:
   the conversion moves a row more than the meshes do, so a twin and its reference are
   compared only when converted alike.
+- The fair measure exists: `twin_score.py` (distance to the twin's own reference, each row
+  scaled by the spread of the real cars; bar: nearer than the nearest other real car, on
+  every crash; the range count beside each reference's own leave-one-out count). The
+  mid-size working build against its reference converted alike (`floors/ref_camry/x0`):
+  distance 0.340 against the nearest other car's 0.427 (PASS overall); per crash 2 of 6
+  (S11-56 0.308/0.291, S01-64 0.325/0.264, S13-32 0.591/0.378, S11-80 0.303/0.294 fail;
+  S01-80, S13-80 pass); range 49 of 60 against the best reference's own 48 (PASS); energy
+  PASS. Worst rows: the 32 km/h pole's pitch, roof and struck door. This, not "N of 67",
+  is the target; gauges are still at each car's own stations (`twin_gauges.py` not used).
