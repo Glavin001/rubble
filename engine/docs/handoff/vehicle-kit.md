@@ -4442,3 +4442,11 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
     how the door bears on the pillars (its seals are push-only stops of unlimited strength, the
     reference's door-to-body beams yield) and the floor members under the seats that buckle in
     the reference. Not adopted.
+  - Seals inward and the door inner at half its gauge together (`rpsdA`, intrusion beam at the
+    most; `rpsdB`, at the middle), against the references reconverted under the seal rule
+    (`ref_si`): 51 and 50 of 67 (seals alone, `rpsi`, 49). The 56 wall's door rows come inside
+    for the first time; the 64 and 80 offsets' and the 80 wall's still fall short (80 wall
+    49-57 against at least 65), and the pole's side crush moves out (293 against at least 345).
+    The seal rule costs the first twin four rows (58 -> 54), and one row is within the
+    meshes' noise: not adopted. What stands: the door's bearing (its seals' direction) and its
+    inner's gauge each free the opening part of the way, and together most of it at 56 km/h.
