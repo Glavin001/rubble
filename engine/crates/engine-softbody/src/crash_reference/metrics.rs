@@ -873,6 +873,18 @@ fn body_metrics(m: &mut BTreeMap<String, f64>, b: &BodyRec, last: &Sample, k: us
             *groups.entry(beam.group.abs()).or_default() |= s.broken;
         }
     }
+    // CRASH_BROKEN_LIST=FILE (unset by default, a measurement): every beam broken at the end,
+    // its kind, break group, zone section and end names (what a crash sheds, and where)
+    if let Ok(path) = std::env::var("CRASH_BROKEN_LIST") {
+        let nm = |i: u32| b.names.get(i as usize).map_or("-", String::as_str);
+        let mut out = String::from("kind group section name_a name_b\n");
+        for (j, (beam, s)) in b.fleet.beams.iter().zip(st).enumerate().filter(|(_, (_, s))| s.broken) {
+            let sec = SECTIONS[zones::section_index(b.zones[j].section)].1;
+            out += &format!("{:?} {} {sec} {} {}\n", beam.kind, beam.group, nm(beam.a), nm(beam.b));
+            let _ = s;
+        }
+        let _ = std::fs::write(&path, out);
+    }
     put("fastenings", groups.len() as f64);
     put("fastenings_opened", groups.values().filter(|&&o| o).count() as f64);
     b.seams.put(&mut put, pos);

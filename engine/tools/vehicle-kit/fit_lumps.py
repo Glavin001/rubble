@@ -96,6 +96,13 @@ LUMP_ON_LUMP = os.environ.get("LUMP_ON_LUMP") == "1"
 # the measured car gives the strut tower's diagonal (37-56 kN against 166), and in the offset
 # the tower, and the wheel hung on it, went back four times as far
 LUMP_VIA = os.environ.get("LUMP_VIA") == "1"
+# LUMP_GROUP_JOINS=1 (off by default): a block whose measured lump meets no body steel (a
+# steering rack, bolted to the front subframe, its column to the dash) is fastened where its
+# whole group meets the body (`mounts`) and the other blocks (`on`), as the measured car's is.
+# Without it the rack took its box's four lower corners, snapped to the body nearest them: two
+# a side 0.13 m apart along the car, which the reduction bolts as one place each side (two
+# fastenings where the measured car's reduction has four), on the sills 18-31 cm away
+LUMP_GROUP_JOINS = os.environ.get("LUMP_GROUP_JOINS") == "1"
 EXTENT_Q = (0.02, 0.98)  # the reduction's (`fe_import::mass::EXTENT_Q`)
 LUMP_HALF = 0.07  # m: the reduction's least lump half size (`fe_import::nodes::LUMP_HALF`)
 
@@ -196,6 +203,37 @@ def on_lumps(m, res, cores):
         on = [dict(block=k, points=[[round(sum(q[i] for q in cl) / len(cl), 4) for i in range(3)] for cl in bolts(v, MOUNTS)]) for k, v in sorted(at.items())]
         if on:
             b["on"] = on
+
+
+def group_mounts(m, res, g, name, ps, gid, body_ids, shape):
+    """LUMP_GROUP_JOINS: a block fastened where its whole group meets the body (`mounts`, bolt
+    places; on steel the twin does not build, `snap`) and the other rigid groups (`on`, by the
+    block each group is written as): whether it found any"""
+    mine = {p["id"] for p in ps}
+    body, on = [], {}
+    built = {}
+    for j in m.get("joins", []):
+        a, b = j.get("a"), j.get("b")
+        other = b if a in mine else a if b in mine else None
+        if other is None or other in mine:
+            continue
+        xs = [list(map(float, x)) for x in j.get("points_m") or []]
+        if other in body_ids:
+            body.extend(xs)
+            for x in xs:
+                built[tuple(x)] = True
+        elif gid.get(other) in RIGID and gid.get(other) != g:
+            on.setdefault(gid[other][len("other_"):], []).extend(xs)
+    if not body and not on:
+        return False
+    cl = bolts(body, MOUNTS) if body else []
+    mounts = [[round(sum(q[k] for q in c) / len(c), 4) for k in range(3)] for c in cl]
+    blk = dict(name=name, group=g, mounts=mounts, snap=[], **shape)
+    places = [dict(block=k, points=[[round(sum(q[i] for q in c) / len(c), 4) for i in range(3)] for c in bolts(v, MOUNTS)]) for k, v in sorted(on.items())]
+    if places:
+        blk["on"] = places
+    res["blocks"].append(blk)
+    return True
 
 
 def box(ps):
@@ -415,6 +453,8 @@ def main():
                     built[tuple(pts[-1])] = built.get(tuple(pts[-1]), False) or other in body_ids
                     held.setdefault(tuple(pts[-1]), set()).add(other)
         lumped = [p for p in ps if p["name"] in in_lump]
+        if not pts and lumped and LUMP_GROUP_JOINS and group_mounts(m, res, g, name, ps, gid, body_ids, shape):
+            continue
         if not pts and lumped:
             # a lump the reduction finds no body join for (a steering rack on its cradle, a
             # tank on straps) it mounts at the four lower corners of its box: so does the twin
