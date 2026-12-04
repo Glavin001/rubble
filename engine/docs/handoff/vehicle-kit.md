@@ -1965,3 +1965,9 @@ part, `roofcmp.py` the roof's beams):
     side crush and seams, and the 64 offset's pitch (1.8 against 2.5). Next: the rail root and
     torque boxes as their own part at the references' mass, so the rail's load reaches the
     sills and floor.
+  - The torque box as a member from the rail root out to the sill's front end, through the same
+    frame nodes, with the parts table's section (3.6 kg a side, 7.3 a pair against 13-20; the
+    plate it replaced 0.9 a side): 41-43 of 67. The cabin widens 155-257 mm in the frontal
+    crashes (references to 142) and the decelerations fall just under range. Not adopted. It
+    adds plain points (the whole car is placed again, a band of about twelve rows), so the next
+    try places it as local points and checks the cabin width's trace first.
