@@ -3484,3 +3484,26 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
   load goes after it. Next: the cowl's and the dash's own travel every 5 ms
   (`crash_trace.py node=`) on both cars, to find which member carries the reference's cowl back
   with the dash and which holds the twin's.
+- Where the tower top's load goes (`crash_trace.py z=-0.6 --bands 0.9,1.2 --part body
+  --beams 14`, exhaust-as-body build, declared-first layout, beside the reference): at the
+  A-pillar's lower end, 0.9 to 1.2 m up, the reference's chords from the upper rail's rear to the
+  A-pillar base and the dash top carry 18 to 28 kN each and shorten 3 to 11 mm by 60 ms; the
+  twin's matching chords carry 12.6 to 13.7 kN and shorten 81 to 93 mm. The band's total is
+  114 kN against 142. The reference's held chords push its A-pillar base back with the cowl; the
+  twin's give way instead, so its tower top runs back alone.
+- The steel there is close; the reduction's split is not. `steel_cut.py` (new: STEEL_CUT_BAND,
+  STEEL_CUT_TOP pick the band and how many sheets to list) at z -0.45 to -0.75: in the 0.9-1.2 m
+  band the twin has 712 / 1422 / 750 mm2 against 853 (without the steering column) / 1453 / 824;
+  the reference's extra steel lower down is its steering column and pedal brackets, inboard
+  (x 0.2-0.47), which feed none of these chords. FE_SHARE_DEBUG over z -0.75..-0.35 on both: the
+  cuts feeding the chord are alike (twin 91-128 kN past the tower, reference 105-151), but the
+  twin's A-pillar cell falls in the boxes of nine chords and each gets 13 to 17 % of it, the
+  reference's in five or six and each gets 20 to 46 %. The twin's A-pillar lower is one merged
+  sheet (`a_pillar_l_s2`, 0.67 m long) where the reference has four stacked (side panel, pillar
+  outer, inner support, inner); the merged sheet's box spans more chords.
+- So the tower top's travel is the reduction's partition of a merged sheet, not missing steel.
+  Two candidates follow from it, each judged by `tower_travel.sh` first: fit the A-pillar's lower
+  part apart (FIT_APART on the A-pillar catalog, as the tower was), so each sheet's cell spans the
+  chords its own steel lies along; and, as a measurement only, the twin reduced on the
+  reference's node positions (not available today: `--nodes` sets a count, not places), which
+  would separate the parts' steel from the layout for every row.

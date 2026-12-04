@@ -7,7 +7,8 @@ Each summary is `DIR:ours` (ours 1 for a kit build, named by catalog part; 0 for
 classified by `part_classify.py`). For every plane z (metres, the car's axis), the sheets of the
 catalog parts starting with PART_PREFIX on SIDE (L, R or C) are cut (`part_table.cut`) and summed
 by height above the ground in bands (under 0.6, 0.6-0.9, 0.9-1.2, over 1.2 m): steel area (mm2)
-and its yield force (kN), with the five sheets that carry most of the 0.9-1.2 m band. Read beside
+and its yield force (kN), with the sheets that carry most of one band (STEEL_CUT_BAND, default
+0.9-1.2; STEEL_CUT_TOP of them, default 5). Read beside
 `crash_trace.py` (the same cut in the reduced car): where the steel matches and the beams do not,
 the reduction's nodes are the cause, not the fit. Standard library only; prints one car's numbers,
 so they stay local.
@@ -27,6 +28,7 @@ def band(y):
 
 def main():
     a = sys.argv[1:]
+    focus, ntop = os.environ.get("STEEL_CUT_BAND", "0.9-1.2"), int(os.environ.get("STEEL_CUT_TOP", "5"))
     if len(a) < 4:
         sys.exit(__doc__)
     prefix, side, zs = a[0], a[1], [float(z) for z in a[2].split(",")]
@@ -46,12 +48,12 @@ def main():
                 k = band(v - L["y0"])
                 b[k][0] += ln * th * 1e6
                 b[k][1] += ln * th * fl / 1e3
-                if k == "0.9-1.2":
+                if k == focus:
                     who[name[pid]] += ln * th * 1e6
             print(f"  z {z:+.2f}: " + "  ".join(f"{k} {s:.0f} mm2 {f:.0f} kN" for k, (s, f) in sorted(b.items())))
-            top = sorted(who.items(), key=lambda kv: -kv[1])[:5]
+            top = sorted(who.items(), key=lambda kv: -kv[1])[:ntop]
             if top:
-                print("     0.9-1.2 m: " + ", ".join(f"{k} {v:.0f}" for k, v in top))
+                print(f"     {focus} m: " + ", ".join(f"{k} {v:.0f}" for k, v in top))
 
 
 if __name__ == "__main__":
