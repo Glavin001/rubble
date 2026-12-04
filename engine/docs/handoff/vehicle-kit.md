@@ -5187,3 +5187,20 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
   tried draws the bows without spikes under a metre of crush; `GEN_VISUAL_BIW=1` stays the
   sheets' setting. The windscreen that stands up in the 80 offset does so in every binding (its
   ring-node glass fit): a separate finding.
+
+### The first twin's windscreen in the 80 km/h offset is its opening bending (2026-12-04)
+
+- The drawn windscreen is fitted over the eleven nodes round its opening (cowl, A-pillars, roof
+  header; `glass` binding). `fe_bind_check --crash` with `FE_TRACE_NODES` (off: those nodes
+  every 4 ms) traced them in the 80 km/h offset, and the best rigid motion was removed (a
+  quaternion fit), leaving how far the opening itself bends. It bends up to 266 mm by 88 ms;
+  the reference's own opening, traced the same way (its fourteen ring nodes), bends up to
+  497 mm. Both laminated units break at 24 ms. The pane follows a frame that really bends,
+  so the binding is not the fault, and the reference's pane has more to follow.
+- The way it bends differs. Largest bending on each axis (across, up, along the car): twin
+  240, 238, 186 mm; reference 242, 180, 483 mm. The reference's cowl and A-pillar tops go
+  back towards the roof (the opening shortens); the twin's opening shortens less than half as
+  much and lifts more: its roof-header corners move up and sideways against the cowl. That
+  is the "stands up" in the films: a greenhouse that racks and lifts where the reference's
+  crushes along the car. A finding about the twin's A-pillar and cowl load path, for the
+  structure, not the drawing; nothing changed.

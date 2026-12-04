@@ -505,6 +505,17 @@ fn crash(dir: &Path, car: &Car) -> Result<(Vec<(String, f32, Vec<Vec3>)>, Vec<(V
                 }
             }
         }
+        // `FE_TRACE_NODES=i,j,...` (off): those nodes' positions every 4 ms from 20 ms before
+        // impact to 200 ms after it, one `TRACE` line each
+        if let Ok(ids) = std::env::var("FE_TRACE_NODES") {
+            let k = ((x.t - impact) * 1e3).round();
+            if (-20.0..=200.0).contains(&k) && k as i32 % 4 == 0 && ((x.t - impact) * 1e3 - k).abs() < 0.26 {
+                for i in ids.split(',').filter_map(|s| s.parse::<usize>().ok()) {
+                    let q = p[i];
+                    println!("TRACE {k:.0} {i} {:.4} {:.4} {:.4}", q.x, q.y, q.z);
+                }
+            }
+        }
         if let Some(e) = every {
             if x.t >= next && x.t <= impact + 0.200 {
                 MOVIE.lock().unwrap().push(p.clone());
