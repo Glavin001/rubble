@@ -20,8 +20,9 @@
   <select id="crash"></select>
   <button id="play">Pause</button>
   <select id="speed"><option value="0.05">1/20 speed</option><option value="0.1" selected>1/10 speed</option><option value="0.25">1/4 speed</option></select>
-  <label><input type="checkbox" id="beams" checked> beams</label>
-  <label><input type="checkbox" id="skin" checked> panels</label>
+  <label><input type="checkbox" id="body" checked> drawn body</label>
+  <label><input type="checkbox" id="beams"> beams</label>
+  <label><input type="checkbox" id="skin"> collision panels</label>
   <input type="range" id="t" min="0" max="1000" value="0">
   <span id="ms" style="width:70px;text-align:right"></span>
   <select id="view"><option value="three-quarter">three-quarter</option><option value="side">along the travel</option><option value="top">top</option><option value="front">facing the barrier</option></select>
@@ -55,6 +56,37 @@ const sel = document.getElementById('crash');
 for (const k of Object.keys(RUNS)) sel.add(new Option(k.replace('S11','Full wall').replace('S01','Offset block').replace('S13','Side pole').replace('-',' ')+' km/h', k));
 sel.value = RUNS['S01-80'] ? 'S01-80' : Object.keys(RUNS)[0];
 function dec(b64){const s=atob(b64),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return new Float32Array(u.buffer);}
+const meshes = {};
+async function fetchBin(u){ const r = await fetch(u); if (!r.ok) throw new Error(u); return r.arrayBuffer(); }
+async function loadFilm(n, key, s){
+  // the drawn body: the car's mesh (once) and this crash's frames, skinned by the engine
+  if (!meshes[n]) {
+    const b = await fetchBin(`vis/${encodeURIComponent(n)}.mesh.bin`), [nv, nt] = new Uint32Array(b, 0, 2);
+    const col = new Uint8Array(b, 8, nv*3), idx = new Uint32Array(b, 8 + nv*3 + ((4 - (nv*3) % 4) % 4), nt*3);
+    meshes[n] = {nv, col, idx};
+  }
+  const m = meshes[n], b = await fetchBin(`vis/${encodeURIComponent(n)}-${key}.bin`);
+  const [F, nv] = new Uint32Array(b, 0, 2), box = new Float32Array(b, 8, 6), q = new Int16Array(b, 32, F*nv*3);
+  const g = new THREE.BufferGeometry(), pos = new Float32Array(nv*3);
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(m.col, 3, true));
+  g.setIndex(new THREE.BufferAttribute(m.idx, 1));
+  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(box[0]+box[3]/2, box[1]+box[4]/2, box[2]+box[5]/2), 6);
+  const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({vertexColors:true, side:THREE.DoubleSide, roughness:0.45, metalness:0.15}));
+  mesh.frustumCulled = false;
+  return {mesh, F, nv, box, q, pos, last: -1};
+}
+function filmFrame(v, film, t){
+  const f = Math.max(0, Math.min(v.F - 1.0001, (t - film.t0) / film.every)), k = Math.floor(f), a = f - k;
+  const key = Math.round(f * 4);  // re-skin only when the time has moved a quarter frame
+  if (key === v.last) return; v.last = key;
+  const {q, pos, box, nv} = v, o0 = k*nv*3, o1 = (k+1)*nv*3, s = (x, j) => box[j] + (x + 32767) / 65534 * box[3+j];
+  for (let i = 0; i < nv*3; i += 3) {
+    if (q[o0+i] === -32768 || q[o1+i] === -32768) { pos[i] = pos[i+1] = pos[i+2] = NaN; continue; }
+    for (let j = 0; j < 3; j++) pos[i+j] = s(q[o0+i+j], j) * (1-a) + s(q[o1+i+j], j) * a;
+  }
+  v.mesh.geometry.attributes.position.needsUpdate = true; v.mesh.geometry.computeVertexNormals();
+}
 function load(key){
   for (const [s,o] of objs) s.remove(o); objs=[];
   const c = RUNS[key]; cur = {key, cars:{}};
@@ -75,6 +107,7 @@ function load(key){
       b.position.set(...cc); s.add(b); objs.push([s,b]);
     }
     cur.cars[n] = {d,P,N,F,tm,bm,tp,bp};
+    if (d.film) { const want = cur; loadFilm(n, key, s).then(v => { if (cur !== want) return; s.add(v.mesh); objs.push([s, v.mesh]); cur.cars[n].vis = v; }).catch(e => console.error(e)); }
   }
   // centre on the cars' start
   const r = cur.cars[L]; let cx=0,cy=0,cz=0; for(let i=0;i<r.N;i++){cx+=r.P[i*3];cy+=r.P[i*3+1];cz+=r.P[i*3+2];}
@@ -97,6 +130,7 @@ function frame(car, f){
   for(let i=0;i<d.beam.length;i++)for(let j=0;j<3;j++)bp[i*3+j]=at(d.beam[i],j);
   tm.geometry.attributes.position.needsUpdate=true; tm.geometry.computeVertexNormals(); bm.geometry.attributes.position.needsUpdate=true;
   tm.visible=document.getElementById('skin').checked; bm.visible=document.getElementById('beams').checked;
+  if (car.vis) { car.vis.mesh.visible = document.getElementById('body').checked; if (car.vis.mesh.visible) filmFrame(car.vis, d.film, t); }
 }
 function resize(){ renderer.setSize(innerWidth, innerHeight-48); camera.aspect=(innerWidth/2)/(innerHeight-48); camera.updateProjectionMatrix(); }
 addEventListener('resize', resize); resize();
