@@ -2465,3 +2465,17 @@ part, `roofcmp.py` the roof's beams):
   build and the reference): the pole's station and the struck side's intrusion look the same
   as the previous build's. Adopted as the mid-size working build on the score and the
   measured parts.
+- The roof across is not the pole's roof drop (two tries, neither adopted). Across the roof
+  each car keeps one body beam: the reference's on its main roof bow over the B-pillars
+  (54 kN, 3.5 MN/m), the twin's on a small bow 0.21 m behind it (13 kN, 0.84 MN/m). The
+  twin's main bow has no node of its own: a joint at the B-pillar's top on the rail, 8 cm
+  below the bow, is seeded first and the bow's joint and stations fall within the 0.12 m
+  spacing (`reduce_report.json` `node_use` lists the hard points taken).
+  - `member_stations` with `roof_bow`: the summary gains 16 points, the reduced car and every
+    row are unchanged.
+  - `stations_first` (fit parameter, off by default; stations seed before the joints): the
+    roof across carries 100 kN (reference 54), and the pole is worse: roof 386 mm at 32 km/h
+    (322), 534 at 80 (373); the 56 and 80 walls' roofs go out; 52-53 of 67.
+  - Next: the floor's bending across the car between the struck sill and the tunnel (the
+    fold measured on 2026-12-03), with `cut_strength.py --across` on floor bands at the
+    pole's station, both cars.
