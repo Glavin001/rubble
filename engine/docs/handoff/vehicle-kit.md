@@ -35,6 +35,42 @@ What follows from it:
 - The twin (a reference car recreated in kit code) is the proof that the kit can do this: it
   has one right answer for every number and every shape.
 
+## The score and the bar (owner asked for a fair, unambiguous one, 2026-12-04)
+
+"N of 67 inside the references' range" is not a target: the reference cars fail it
+themselves. Each reference against a range built from the other four passes 44, 37, 34, 47
+and 26 of 60 rows, so "every row inside" is unattainable, and a row can pass while the twin
+is far from its own reference (the range is wide). It also compared gauges at different
+places on the two cars. Replaced by `tools/vehicle-kit/twin_score.py`
+(`TWIN_DIRS REF_DIR OTHER_REF_DIRS...`), with the bars fixed here before further tuning:
+
+- **The number to make smaller: the distance.** Per crash and measure (six crashes, ten
+  measures): |twin median over its meshes - its own reference| divided by the widest spread
+  of the five reference cars on that row (at least 2 g, 20 mm crush, 1°, 10 mm, 1
+  fastening); a gap inside the twin's own spread across its meshes counts 0. Mean over rows;
+  lower is better, 0 is equal. It is continuous, so a real gain shows and nothing flips at a
+  margin.
+- **The bar: nearer to its reference than any other real car, on every crash.** For each
+  crash, the twin's distance must be below the nearest other reference car's distance to
+  the same reference, measured the same way. Reachable for a twin, not for a different car.
+  The overall mean against the nearest car is printed too (a milestone, not the bar: a good
+  frontal crash can hide a bad pole).
+- **Hard rules, never averaged:** energy created at most 0.1 % on every crash and mesh;
+  gauges at the reference's places (`twin_gauges.py`, the 4-argument form for a converted
+  car; say which gauges a number used).
+- **Sanity, not the target:** rows inside the five cars' range at least the best
+  reference's own leave-one-out count (47 of 60). The fastening count is not a row
+  (sources count break groups differently).
+- **Pictures still decide** what is adopted; the score says whether it is closer.
+
+Starting point (`jrr`, four meshes, matched gauges): distance 0.409 against the nearest
+other car's 0.428 overall, but the bar fails on five of six crashes (56 wall 0.54 / 0.28,
+64 offset 0.33 / 0.27, 32 pole 0.61 / 0.39, 80 wall 0.41 / 0.28, 80 offset 0.32 / 0.27;
+80 pole passes 0.25 / 0.34). Worst rows: 56 wall roof drop (2.3 widths too much), 32 pole
+pitch (2.0 too much) and roof (1.7), 80 wall roof (1.6), 32 pole driver's door (1.3 too
+little). With the twin's own gauges the distance read 0.352: unmatched gauges hid the
+wall's roof drop. 50 of 60 rows inside the range (sanity passes); no energy created.
+
 ## The design requirement the kit does not meet yet (owner, 2026-12-03)
 
 "It should be compositional and be able to make arbitrary shape and flexible because we want
@@ -2525,3 +2561,11 @@ part, `roofcmp.py` the roof's beams):
   stations on two cars (`roof_height`, above). The plan's twin table (each row against its
   own reference, bars from measured noise floors, the reference's gauges on the twin via
   `floors.sh TWIN_GAUGES`) is the measure to adopt.
+- The mid-size reference's own noise floor (`floors.sh` on its summary, four meshes, the six
+  crashes, series bar; local `out/kit/floors/ref_camry.log`): peak deceleration spreads
+  0.2-1.7 g, crush 1-14 mm, door openings 2-22 mm, roof drop 1.5-15 mm, cabin width 6-28 mm
+  (64 mm in the 32 km/h pole). The twin differs from it by far more than that (56 km/h wall:
+  34 g against 62-63, doors 88-93 mm against 42-56). Converted this way the reference
+  reads 62-63 g in that wall where the cached reference the range score uses reads 53:
+  the conversion moves a row more than the meshes do, so a twin and its reference are
+  compared only when converted alike.
