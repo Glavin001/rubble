@@ -352,7 +352,12 @@ pub const TYRE_STOP_GAP_MIN: f64 = 0.005;
 /// length shortened, precompression `1 - gap / L`) by its clearance to the tread, so it
 /// pushes only once that clearance has closed: the tyre's own surface, nothing held apart
 /// beyond it. Elastic, unbroken (a tyre on its rim), on the hub's group.
+/// `FE_TYRE_STOP_REACH=M` (unset: [`TYRE_STOP_REACH`]): how far beyond the tread a node may stand
+/// and take a stop. A crushed front reaches the tyre from well ahead of it: a node 0.5 m ahead,
+/// on the tyre's line, is met by the tread once it has travelled its own gap, which its stop's
+/// precompression is.
 fn tyre_stops(cls: &Classification, d: &mut Draft) {
+    let reach = std::env::var("FE_TYRE_STOP_REACH").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(TYRE_STOP_REACH);
     let cs = centres(cls);
     for (g, gr) in cls.groups.iter().enumerate() {
         let Kind::Hub(w) = gr.kind else { continue };
@@ -364,7 +369,7 @@ fn tyre_stops(cls: &Classification, d: &mut Draft) {
                 let p = d.p(i);
                 let radial = ((p.y - c.y).powi(2) + (p.z - c.z).powi(2)).sqrt();
                 let gap = radial - wd.radius;
-                ((p.x - c.x).abs() < 0.5 * wd.width + 0.08 && gap < TYRE_STOP_REACH && radial > 0.5 * wd.radius).then_some((i, gap.max(TYRE_STOP_GAP_MIN)))
+                ((p.x - c.x).abs() < 0.5 * wd.width + 0.08 && gap < reach && radial > 0.5 * wd.radius).then_some((i, gap.max(TYRE_STOP_GAP_MIN)))
             })
             .collect();
         for (t, gap) in near {

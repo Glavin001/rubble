@@ -4840,3 +4840,15 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
     reference's 0.05). The next is the struck wheel's travel: what stops the twin's hub
     rising into the wheel house (its mounts, 155 kN links, against the reference's 128-168 kN
     arms that let the knuckle swing up).
+  - The struck wheel's load, measured (64 offset, `CRASH_BEAM_WORK` and `CRASH_ELASTIC_DUMP`):
+    the reference's two supports from its bumper corner to the struck hub yield 4.2 and 2.5 kJ
+    (its crushed corner drives the wheel); the twin's hub mounts yield nothing and its tyre stops
+    hold 7 J at the peak (they reach 0.12 m beyond the tread: the bumper cover's nodes, which
+    move around the tyre, while the crushed structure arriving from farther ahead had none).
+    `FE_TYRE_STOP_REACH=M` (new, with `FE_TYRE_STOPS`; default 0.12) gives every carrier node
+    within M of the tread its gapped stop. 0.3 m (`rpts3`): 57 of 67; 0.5 m (`rpts5`): 58; the
+    64 offset's pitch 1.8 and 1.7 (2.0 at 0.12), no energy created, parked 4.7 mm. More load
+    into the hub does not dive the nose: a raycast wheel pushed back has no suspension geometry
+    to turn that push into its travel up, where the reference's knuckle swings up on its arms
+    (128-168 kN) and its nose comes down onto the wheel. Two tries; what remains is the wheel
+    model's (the raycast suspension's travel driven only by the ground), for every car.
