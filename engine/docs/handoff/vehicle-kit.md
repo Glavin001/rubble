@@ -2210,3 +2210,16 @@ part, `roofcmp.py` the roof's beams):
   Next: what lifts the measured car's subframe and lower front in the crush. Compare the
   subframe's mounts and the rails' fold direction, and how the front wheels are pushed (its
   front hubs +131 mm at the deepest crush, the twin's +57).
+- No hard points at the radiator support's joints (`joint_skip`, a fit parameter: catalog
+  prefixes whose member joints get no hard point; empty by default). Adopted for the
+  mid-size twin: 57-59 of 67 inside on four meshes, against 54-58.
+  - The pole's roof drop is 303 mm (350 before) and 477 at 80 km/h (619). The 56 wall's
+    pitch is 7.8 degrees (8.2), and the 80 offset's deceleration comes inside.
+  - Worse: the 80 offset's door opening on the struck side is 497 mm, outside the range (up
+    to 423).
+  - Still out: fastenings 72 (75-110); the 56 wall's side crush 13.2; the 64 offset's seam
+    p90 32.4; the 80 wall's side crush 25.6; the 80 offset's seams 49.6.
+  - The pictures (wall 56 and 80, offset 64 and 80, pole 32 and 80; previous, new and
+    measured side by side) show the same folds as before. No part folds, tears or flicks
+    differently.
+  - Skipping the crash boxes' joints too scores 53-54 of 67, so they keep their hard points.
