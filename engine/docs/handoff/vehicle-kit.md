@@ -2247,3 +2247,11 @@ part, `roofcmp.py` the roof's beams):
   Next: what lifts the measured car's subframe rear in the crush (the measured car's engine
   mounts to the subframe and their direction, the rails' fold under the floor), followed
   node by node with `out/kit/diag/pitch/` style traces.
+- The adopted twin measured at the reference's own gauge points (`twin_gauges.py`,
+  `TWIN_GAUGE_FIT=4`, every mesh; a comparison, not a new bar): 57-60 of 67 (58 on the
+  median), against 57-59 with its own gauges. The 80 km/h offset's struck door comes inside
+  (its own gauge's 497-525 mm was the gauge's end); the pole's roof reads 193 mm (up to 188)
+  and 352 at 80 km/h (341). Still out at the same points: fastenings 72; the 56 wall's pitch
+  7.8 degrees; the walls' side crush (left 12-16 mm against 20-112 at 56 km/h, 24-32 against
+  47-285 at 80; right 26-29 against 19-64); the offsets' seams (p90 32 and 50 mm, from 35
+  and 64); the 80 km/h pole's far door 60 (from 66).
