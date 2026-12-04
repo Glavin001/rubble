@@ -4702,3 +4702,19 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
     stepping back: the 32 km/h row is the side folding at the pole (the gauge's ends pulled
     together), and the next measure is what spreads the pole's load along the reference's side
     (its floor and sill moving in as one over 1.75 m) against the twin's.
+  - What holds the sill across the car between pillars (beams crossing a plane along the car
+    0.65 m and 0.50 m out, by station from the pole): the reference's floor is a grid whose rows
+    are 0.2-0.5 m apart with 20-32 kN beams and diagonals between them, 112-184 kN a quarter
+    metre bin behind the pole; the twin 42-96 kN there, its cross members at 0.54 and 0.77 of
+    the wheelbase and its 0.87 mm floor pan between, so the pole (0.61 of a coupe's wheelbase)
+    strikes between them. Three converted references put their floor cross members at 0.38-0.40,
+    0.51-0.54 and 0.70-0.73 of the wheelbase; the twin lacks the first. Adding it on the
+    reference's floor row there (`rpx3`): 105 mm, 48 of 67; with the door belt-and-frame bound
+    (`rpx3f`): 68 mm (the closest yet; at most 55), the 80 km/h door inside, 54 of 67.
+  - The trade every one of these meets: what holds the side in the pole also stiffens the cabin
+    along the car, and the frontal rows that measure the cabin giving (door opening change at
+    56, 64 and 80 km/h, roof drop, pitch) go under the references' least (`rpx3f`: the
+    opening 33-93 mm against at least 35-126). The converted references have both: their cabins
+    hold in the pole and give in the frontals. So the next measure is how the references' cabin
+    takes the frontal load (which members carry it back past the hinge pillar, and how much
+    each shortens) against the twin's, before any further side change.
