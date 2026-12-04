@@ -4567,3 +4567,13 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
     reference's door ring stays square; both wrap the 80 km/h pole at mid-cabin alike. `rpt0`
     is the second twin's best build (local recipe: `frame_map13`, the rail root under the cap,
     `door_front_inner=0`); the pole's door is next (the thinner inner gives in the pole).
+  - The pole door after `rpt0`, two tries: the intrusion beam at the thickest (`rpt0b`, 55; the 32
+    km/h pole's door 117 mm) and seals inward (`rpt0s`, 56 against the references reconverted
+    under that rule, `ref_si`; the door 109; at half the inner `rpt5s` 53). Neither holds it.
+    By eye (outline sheets, the 32 km/h pole): the twin's front door folds inward around the
+    pole by the deepest moment, where the reference's side takes a local dent and holds; and
+    in the 80 km/h offset the twin's front bumper cover hangs down off the struck corner by the
+    peak and the car rebounds out of frame, where the reference's cover stays on and its car
+    in frame. Next, measured before a change: what the reference's door bears on across the car
+    in the pole (its intrusion beam's ends and the pillars' and sill's flanges) against the
+    twin's, by the same force-across-plane measure (`plane_force.py`, planes along the car).
