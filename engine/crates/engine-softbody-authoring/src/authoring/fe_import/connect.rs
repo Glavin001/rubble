@@ -1,6 +1,6 @@
 //! Beams inside each group.
 //!
-//! **Sheet groups**: (1) a beam between two of the group's nodes (each node's 12 nearest
+//! **Sheet groups**: (1) a beam between two of the group's nodes (each node's 12 nearest, `FE_SHEET_NEAR` to measure another count,
 //! within 1 m) wherever the group's own FE steel runs between them: seven points along it
 //! each within max(0.035, min(0.08, 0.22 L)) of the group's surface. Openings (door
 //! apertures, glass, the cabin) have no steel, so no beam crosses them. (2) A closure's
@@ -176,7 +176,7 @@ pub fn sheet(d: &mut Draft, cls: &Classification, g: usize, own: &Cands, foreign
     for &a in &solid {
         let mut near: Vec<(f64, usize)> = solid.iter().filter(|&&b| b != a).map(|&b| (d.len(a, b), b)).filter(|x| x.0 <= 1.0).collect();
         near.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)));
-        for &(_, b) in near.iter().take(12) {
+        for &(_, b) in near.iter().take(std::env::var("FE_SHEET_NEAR").ok().and_then(|v| v.parse().ok()).unwrap_or(12)) {
             if !d.has(a, b) && gg.steel(d.p(a), d.p(b)) {
                 let y = yf(d, a, b, role);
                 t.steel += gg.add(d, a, b, g, role, y) as usize;

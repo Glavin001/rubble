@@ -3131,3 +3131,40 @@ adopted build beside the reference (wall and offset 80, pole 32; part outlines a
 folds behind the block and a front panel sweeps back under the front door, which is crushed
 at its lower front by 120 ms; the reference's hood holds as a wedge and its door keeps its
 shape. The wall is alike.
+
+### The diagonal does not hold the reference's door (2026-12-04)
+
+`FE_SHEET_NEAR=N` (`connect.rs`, measuring only, default 12): the sheet pass's neighbour count.
+Re-reduced at 12 both cars come out byte for byte as stored; at 14:
+
+| | diagonal kN | 80 offset door mm | 64 offset door | 32 pole door | 80 pole pitch ° | 80 offset seams p90 | 80 offset crush |
+|---|---|---|---|---|---|---|---|
+| reference, 12 | 166 | 105 | 66 | 56 | 6.1 | 75 | 447 |
+| reference, 14 | 78 | 94 | 58 | 59 | 7.0 | 145 | 499 |
+| twin, 12 (two layouts) | 37 / 56 | 265 / 261 | 142 / 145 | 88 / 163 | 7.4 / 7.3 | 216 / 223 | 295 / 329 |
+| twin, 14 | 25 / 27 | 302 / 351 | 202 / 236 | 44 / 93 | 8.3 / 11.3 | 213 / 239 | 265 / 303 |
+
+- The reference's own diagonal halves and its door does not move: the diagonal is not what
+  holds the reference's door, and the four tries on it (layout, tray, fender nodes, booster)
+  aimed at the wrong lever. The chain above (tower top, wheel, hinge pillar foot) is how the
+  twin's door closes, not why the reference's does not.
+- The reference's own reduction moves its seams p90 from 75 to 145 mm and its 80 pole pitch
+  from 6.1 to 7.0 deg on one neighbour rank: rows at that size are inside the reduction's
+  noise, for the reference as for the twin.
+- What does differ: the 80 offset crushes the twin's front 265-330 mm against the reference's
+  447-499. Station strengths across the car (`strength.stations`): the twin's front is 15-27 %
+  stronger at z 0.33 and 0.05 (419-443 / 397-414 kN against 348 / 350) and 43 % at the dash
+  (z -0.52: 2088-2120 against 1477), weaker only at the nose (z 0.63: 82-106 against 189).
+  At z 0.33 the struck rail is one 2.88 mm sheet, 1140 mm² (the reference's inner and outer
+  893 mm²): the kit cuts a member into at most three runs of one gauge and merges runs whose
+  walls differ under 20 %, so the rail's 2.35-2.67 mm front is averaged into its 2.8-3.2 mm
+  root (`wall_runs`).
+- Tried: a smaller merge share (0.08) with six runs (a fit parameter, the default build byte
+  for byte unchanged, checked): the rail's front run 2.62 mm, but its 0.3-0.49 run 2.93 (the
+  reinforcement there). Own layout: the 80 offset door 228-241 mm (250-265), seams 154-189;
+  declared layout: door 381-399 (261-272), crush 417-449 (the reference's 447). Distance 0.156,
+  50 of 60. Not adopted, parameter removed.
+- The two node layouts of the same steel now differ by 150 mm on the 80 offset door, more
+  than any change tried moves it. Next is not another change to the door's load path: it is
+  the twin's dash and cabin front (the 43 % at z -0.52), measured part by part against the
+  reference, and the noise of both layouts as a bar on that row.
