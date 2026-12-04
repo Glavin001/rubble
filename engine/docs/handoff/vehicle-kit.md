@@ -4476,3 +4476,10 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
   inner at the thickest gauge, and 16 riding) against its node-beam reference's 39.8; at half
   the inner's gauge (`rpdA`, about 42 kg) the card stays at 50. Neither the bearing nor the
   door's strength or mass alone explains the frontal door rows.
+- The floor's gauge and the door ring (2026-12-04, `rpft`): the second twin with its floor pan
+  and tunnel at the thinnest of the references' range (`floor_pan=0,tunnel=0`, sills as they
+  are; fit masses about 9 and 7 kg) stays at 50 of 67, and the 56 km/h wall's door openings
+  hardly move (22.5 / 27.1 mm against at least 34.9 / 34.6). The floor's gauge under the seats
+  is not what holds the second twin's door ring short of the references' shortening. Not
+  adopted. Measured so far for the frontal door rows, none alone enough: the front load path's
+  height (lump mounts), the door's bearing and inner gauge, and now the floor.
