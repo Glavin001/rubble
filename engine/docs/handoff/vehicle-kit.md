@@ -3119,3 +3119,15 @@ fitter keeps (they are under its least mass; the battery tray part brought the n
 3 mm and the beam still came, from a node nearby), or a reduction rule that does not depend
 on a twelve-neighbour rank (it would change every converted car, the references included,
 and their measured range with them).
+
+A tighter reach for declared nodes (`fit_points.py --reach 0.04`, local `vdrlT`: a reference
+node more than 4 cm from the twin's steel is left to the reduction): only the declared
+layouts change; the diagonal stays (54 kN); their 80 offset door 200-215 mm (250-272) and 64
+offset door 97-113 (129-173), distance 0.138 (0.142) but 51 of 60 rows (54): side crush and
+the pole's peak deceleration fall just under the range and the 80 offset's crush with them.
+Not adopted (it does not act through the diagonal, and rows went out). Pictures of the
+adopted build beside the reference (wall and offset 80, pole 32; part outlines at 0, 60,
+120 ms) show the offset finding by eye: the twin's struck corner goes deeper, its hood
+folds behind the block and a front panel sweeps back under the front door, which is crushed
+at its lower front by 120 ms; the reference's hood holds as a wedge and its door keeps its
+shape. The wall is alike.
