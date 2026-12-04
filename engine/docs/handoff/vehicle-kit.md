@@ -4073,3 +4073,16 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
       crash nose up where the government cars end nose down. The true sections only made
       the excess visible in pitch. Next: where the twin stores the energy it gives back
       (elastic energy by zone at peak crush, against the reference), before any pitch work.
+    - Where the twin keeps what it gives back (64 km/h offset; `CRASH_ELASTIC_TRACE=1`, off
+      by default: each sample's elastic energy by zone; `CRASH_ELASTIC_DUMP=MS:FILE`: every
+      beam's at one moment). At peak crush the twin's beams hold 53 kJ, the converted mid-size
+      reference's 41, the compact one's 37, the node-beam reference's 32. The body's zones
+      hold the same as the references' (front lower 9.6 kJ against 10.7); the excess is in the
+      mechanical parts: the engine's links 9.3 kJ (mid-size reference 3.9), the subframe
+      10 (7.4), the front hubs' links 7.1 (2.1). Their links are the converter's own and
+      match the reference's one for one (89 engine links against 75, the same 0.5 MN/m
+      median spring, the same yield forces), so they are not mounted differently: the crush
+      drives into them harder (the twin's front crushes 0.43 m, the references' 0.25-0.50,
+      and its subframe now carries section steel). Next: the moment the engine and wheel
+      meet the barrier's load in the twin against the reference, by node travel, before any
+      change.

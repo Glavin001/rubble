@@ -533,7 +533,34 @@ impl BodyRec {
         self.gleft.push(pos, |i| att[i] && side[i] >= 0, h);
         self.gright.push(pos, |i| att[i] && side[i] <= 0, h);
         self.gheight.push(pos, |i| att[i] && !wheel[i], up);
-        let beams: f64 = (0..self.fleet.beams.len().min(st.len())).map(|j| beams::elastic(&self.fleet.beams, Some(&self.fleet), j, st[j].rest, st[j].broken, pos)).sum();
+        let each: Vec<f64> = (0..self.fleet.beams.len().min(st.len())).map(|j| beams::elastic(&self.fleet.beams, Some(&self.fleet), j, st[j].rest, st[j].broken, pos)).collect();
+        let beams: f64 = each.iter().sum();
+        // CRASH_ELASTIC_TRACE=1 (off by default, a measurement): the elastic energy its beams
+        // store by zone section at every sample, to stderr (where a body keeps what it gives back)
+        if std::env::var_os("CRASH_ELASTIC_TRACE").is_some() {
+            let mut by = [0.0f64; 7];
+            for (j, e) in each.iter().enumerate() {
+                if let Some(z) = self.zones.get(j) {
+                    by[zones::section_index(z.section)] += e;
+                }
+            }
+            let cols: Vec<String> = SECTIONS.iter().zip(by).map(|((_, n), e)| format!("{n} {e:.0}")).collect();
+            eprintln!("elastic t {:.1} ms {} susp {:.0}", t * 1e3, cols.join(" "), wheels::suspension_energy(&self.fleet, pos));
+        }
+        // CRASH_ELASTIC_DUMP=MS:FILE (unset by default, a measurement): every beam's elastic
+        // energy, kind, section and end names at the first sample at or after MS
+        if let Some((ms, path)) = std::env::var("CRASH_ELASTIC_DUMP").ok().and_then(|v| v.split_once(':').map(|(a, b)| (a.parse::<f64>().ok(), b.to_string()))) {
+            if ms.is_some_and(|ms| t * 1e3 >= ms) && !std::path::Path::new(&path).exists() {
+                let nm = |i: u32| self.names.get(i as usize).map_or("-", String::as_str);
+                let mut s = String::from("elastic_j kind section name_a name_b\n");
+                for (j, e) in each.iter().enumerate() {
+                    let b = &self.fleet.beams[j];
+                    let sec = self.zones.get(j).map_or("-", |z| SECTIONS[zones::section_index(z.section)].1);
+                    s += &format!("{e:.2} {:?} {sec} {} {}\n", b.kind, nm(b.a), nm(b.b));
+                }
+                let _ = std::fs::write(&path, s);
+            }
+        }
         let spin: f64 = self.inertia.iter().zip(spin).map(|(i, w)| 0.5 * i * f64::from(*w).powi(2)).sum();
         beams + wheels::suspension_energy(&self.fleet, pos) + spin
     }
