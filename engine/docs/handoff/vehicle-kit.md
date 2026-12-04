@@ -2283,3 +2283,21 @@ part, `roofcmp.py` the roof's beams):
   barrier. Not adopted; the parameter stays off. The pitch's cause is the subframe's front
   reaching the wall (above), not yet a fix: a node on the lip alone moves load into the
   cabin.
+- The walls' side crush is mostly the hood: the door band (0.25-0.95 m above the wheels'
+  bottom, outer quarter of the width) takes in the hood's rear corners, and in the 56 km/h
+  wall the measured car's pull in 56-75 mm as its hood folds (the twin's 21-24). The
+  measured hood hangs on two hinge nodes along each outer edge (0.28 m apart); the kit hung
+  it at a quarter and three quarters of its rear edge, 0.37 m inboard of each side.
+  `closure_places` now takes a list (`["hood_c"]`: only the hood hangs at the measured
+  car's hinges and latch).
+  - Every closure at the measured places: 53-56 of 67. The walls' pitch (4.2 degrees) and
+    side crush come inside, but the doors on the measured hinges lift the roofs and open the
+    seams (pole roof 525 mm at 80 km/h).
+  - The hood alone: 57-58 of 67 (57-59 before). In: the 56 wall's pitch (6.2), the
+    offsets' seams. Out instead: the 64 offset's pitch (2.7, up to 2.3) and its side crush
+    (647, up to 609). The walls' side crush stays low (11, 20 mm): it follows the doors'
+    hinges, not the hood's.
+  - Pictures (previous / hood at measured hinges / measured, wall 56 side and top, offset
+    64 front quarter and top, 60-150 ms): in the offset the hood slides back nearly flat as
+    the measured one does, where the previous twin's folded into a V; in the wall all three
+    fold the same way. Adopted on the pictures with the score unchanged.
