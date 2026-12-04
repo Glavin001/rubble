@@ -4665,3 +4665,25 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
     rail, floor pan, door outer over). The twin follows its reference's geometry, which puts
     steel elsewhere than the converted cars do, so a part out of range is a finding to explain
     part by part, not by itself a fault; the door inner is the one shown to matter.
+  - Where the door's strength goes (each car's front door cut across at its stations, from the
+    neutral summary's own steel: local `door_cut.py`, force = length x gauge x flow stress).
+    By source steel `rpt0`'s door is already the references' (640-730 kN, 38-45 kN·m against
+    the mid-size reference's 740-840 and 28-33, another reference's 920-1280 and 56-66); after
+    reduction the reference keeps its plan moment (30 to 28 kN·m) and the twin a tenth (41 to
+    5). The reduction treats both alike (the shared cut, `FE_SHARE_DEBUG`: a 0.9 mm skin gives
+    about 13 kN at a station in both cars); the difference is where the steel is. The twin's
+    door has nearly all of it in the intrusion beam on the outer skin (325 kN at height 0.30,
+    0 m in) and the reduction spreads that over a dozen chords along the same line, so the
+    door keeps its strength along the car and loses its depth. Both references carry 120-200
+    kN at 0.72-0.91 of the door's height, 0.07-0.14 m in from the skin (an upper rod or cross
+    member, a mid bracket), and their inner panel 100-170 kN 0.11-0.14 m in; the twin has
+    nothing above 0.31. With the belt and frame (`rpbf`) the twin's reduced door is the
+    reference's or more (400-480 kN and 31-46 kN·m mid-door; the reference's 300-390, 25-33).
+  - What the 32 km/h door gauge does (its ends in the car's own frame, from the far side):
+    the reference's door turns in as one plate (its rear end 146 mm in, the gauge 14-26 mm
+    shorter, both ends drifting rearward 16-29 mm); the twin's folds, its ends pulled together
+    along the car (`rpt0` the front 55 mm back and the rear 51 mm forward, 117 mm shorter;
+    `rpbf` 24 back and 55 forward, 69 shorter). The rear end goes in as far in both (135 and
+    146 mm), so the difference is the side folding at the pole, not the pillar holding. The
+    twin's B-pillar is not weaker along the car at latch height (139-284 kN, 2-10 kN·m against
+    the reference's 27-143 and 1-8).
