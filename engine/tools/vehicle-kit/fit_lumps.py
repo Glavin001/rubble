@@ -66,7 +66,13 @@ LUMP_SPLIT = os.environ.get("LUMP_SPLIT") == "1"
 # a 5.2 kg cover) are written as that part's `carried` mass, not as rides on the nearest
 # metal. On the body they left the twin's cover nodes light, and the spring each beam may
 # have at 2 kHz is set by its lighter node: the cover was softer and came apart in flaps
-CARRIED = os.environ.get("CARRIED") == "1"
+CARRIED = os.environ.get("CARRIED") in ("1", "parts")
+# CARRIED=parts: each of those parts is written at its own box (`cover_parts`), and the kit
+# makes it a plastic box bonded to the cover, as the measured group holds it. Spread over the
+# cover as mass, the foam and lamps gave the reduction nothing there: it placed the cover's
+# fill nodes by the cover's own shape (its lower sides, far back) where the measured car's
+# stand at the foam's ends and the cover's lower front edge
+CARRIED_PARTS = os.environ.get("CARRIED") == "parts"
 # LUMP_ON_LUMP=1 (off by default; needs GROUPS.json): a block fastened to another block in the
 # measured car (the engine on the front subframe's mount brackets: 21 mount beams there, 14 on
 # the body) is written with those places (`on`), and the kit mounts it there through a bracket.
@@ -397,7 +403,19 @@ def main():
                 for p in ps:
                     if gid.get(p["id"]) in RIDES:
                         carried_by[p["name"]] = covers[0] + "_c"
-        if carried_by:
+        if carried_by and CARRIED_PARTS:
+            res["cover_parts"] = {}
+            for p in m["parts"]:
+                if p["name"] in carried_by and p.get("box_lo_m"):
+                    k = carried_by[p["name"]]
+                    have = res["cover_parts"].setdefault(k, [])
+                    # (a part and its null shell share one box: one part)
+                    same = [h for h in have if h["lo"] == p["box_lo_m"] and h["hi"] == p["box_hi_m"]]
+                    if same:
+                        same[0]["mass_kg"] = round(same[0]["mass_kg"] + whole(p), 4)
+                    else:
+                        have.append(dict(lo=p["box_lo_m"], hi=p["box_hi_m"], mass_kg=round(whole(p), 4)))
+        elif carried_by:
             res["carried"] = {}
             for p in m["parts"]:
                 if p["name"] in carried_by:

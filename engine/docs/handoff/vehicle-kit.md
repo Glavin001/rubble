@@ -2144,3 +2144,19 @@ part, `roofcmp.py` the roof's beams):
   corners of its box as mounts unclustered, while the twin's rack, bolted at the same four
   corners, has its joins clustered within 0.15 m, and the corners 0.13 m apart along the car
   become two. The kit holds every block, so it is not matched by leaving the rack loose.
+- The front cover's flaps, found: the measured car's cover group holds its foam absorber,
+  lamps and two corner brackets (8.9 kg), and the reduction places the cover's fill nodes by
+  the group's shape (a candidate where two parts meet weighs 1.4 times one on the cover alone).
+  The twin's `CARRIED=1` spread that mass evenly over its cover, so its group was the cover's
+  shape alone and the fill went to the lower sides, far back. The fitted cover itself matches:
+  1.18 m2 in both, by region within 0.03 m2. `fit_lumps.py CARRIED=parts` writes each carried
+  part's box and mass (`cover_parts`). The kit (`lumps::cover_parts`) makes each a light
+  plastic box over its measured extent, bonded to the cover at its four nearest corners. The
+  cover's bolt places then take the nearest of the cover and its parts (a lamp is bolted where
+  it is). Off unless a lumps file has `cover_parts`. Cover nodes: one at the foam's lower
+  front corner (0.40 m out, 0.41 m up; measured car 0.51 and 0.39), none far back; 24 nodes
+  (20), the lamp boxes' tops taking four. 54-58 of 67 (54-55). The 56 wall's side crush, the
+  pole's door and the 80 km/h wall's side crush came inside. Fastenings 72 (75-110). The 80
+  km/h offset's seams (57.5 against 64) left. Pictures: at rest the cover's front is closed as
+  the measured car's, where the twin's was an open frame with two flaps; a smaller notch
+  remains at its lower edge by the wheel arch. Adopted.

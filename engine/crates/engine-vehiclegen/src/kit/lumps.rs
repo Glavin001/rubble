@@ -25,6 +25,7 @@ const MOUNT_GAUGE: f64 = 3.0e-3;
 /// cluster radius, spanning the lamps the measured car holds there), each bumper cover is
 /// also bolted where the measured car's is ([`bolt_covers`]).
 pub fn add_lumps(a: &mut Assembly, lumps: &Value, reach: f64, covers: Option<f64>) -> Result<(), String> {
+    cover_parts(a, lumps)?;
     if let Some(r) = covers {
         bolt_covers(a, lumps, r)?;
     }
@@ -151,15 +152,53 @@ pub fn add_lumps(a: &mut Assembly, lumps: &Value, reach: f64, covers: Option<f64
 pub fn bolt_covers(a: &mut Assembly, lumps: &Value, reach: f64) -> Result<(), String> {
     let body: Vec<usize> = (0..a.pieces.len()).filter(|i| a.pieces[*i].role == Role::Body).collect();
     for (name, places) in lumps["covers"].as_object().into_iter().flatten() {
-        let c = a.pieces.iter().position(|p| p.name == *name).ok_or_else(|| format!("cover places for {name}: no such piece"))?;
+        // the cover and the parts it holds ([`cover_parts`]: a lamp is bolted where it is)
+        let mine: Vec<usize> = (0..a.pieces.len()).filter(|i| a.pieces[*i].name == *name || a.pieces[*i].name.starts_with(&format!("{name}_part_"))).collect();
+        if mine.is_empty() {
+            return Err(format!("cover places for {name}: no such piece"));
+        }
         for q in places.as_array().map_or(&[][..], Vec::as_slice).iter().filter_map(v3) {
-            let v = prim::nearest(q, &a.pieces[c].mesh).1;
+            let (_, v, c) = mine.iter().map(|i| {
+                let (d, v) = prim::nearest(q, &a.pieces[*i].mesh);
+                (d, v, *i)
+            }).min_by(|x, y| x.0.total_cmp(&y.0)).ok_or("no cover")?;
             let (d, b) = body.iter().map(|i| (prim::nearest(v, &a.pieces[*i].mesh).0, *i)).min_by(|x, y| x.0.total_cmp(&y.0)).ok_or("no body")?;
             if d > reach {
                 return Err(format!("{name}: its bolt place {q:.3?} is {:.0} mm from the body (a bracket reaches {:.0} mm)", d * 1e3, reach * 1e3));
             }
-            let f = Fasten { a: name.clone(), b: a.pieces[b].name.clone(), kind: JoinKind::Bolt, place: Place::Points(vec![v]) };
+            let f = Fasten { a: a.pieces[c].name.clone(), b: a.pieces[b].name.clone(), kind: JoinKind::Bolt, place: Place::Points(vec![v]) };
             a.fastens.push(f);
+        }
+    }
+    Ok(())
+}
+
+/// What a plastic skin part holds in the measured object (the lumps file's `cover_parts`,
+/// `fit_lumps.py` CARRIED=parts: a front cover's foam absorber, lamps and corner brackets),
+/// each a light plastic box over its measured extent with its mass, bonded to the cover at
+/// the box's four corners nearest it: one group with the cover, as the measured car's is, so
+/// the reduction places the cover's nodes with them where they are.
+fn cover_parts(a: &mut Assembly, lumps: &Value) -> Result<(), String> {
+    for (name, parts) in lumps["cover_parts"].as_object().into_iter().flatten() {
+        let c = a.pieces.iter().position(|p| p.name == *name).ok_or_else(|| format!("cover parts for {name}: no such piece"))?;
+        for (k, p) in parts.as_array().map_or(&[][..], Vec::as_slice).iter().enumerate() {
+            let (lo, hi) = (v3(&p["lo"]).ok_or("a cover part with no box")?, v3(&p["hi"]).ok_or("a cover part with no box")?);
+            // (a flat part's box keeps a 1 cm depth: a box needs three sides)
+            let mid = 0.5 * (lo + hi);
+            let half = (0.5 * (hi - lo)).max(DVec3::splat(0.005));
+            let mut piece = Piece::sheet(format!("{name}_part_{k}"), Role::Bolted, Material::Plastic, 0.5e-3, prim::cuboid(mid - half, mid + half));
+            piece.mass = (p["mass_kg"].as_f64().unwrap_or(0.0) - piece.own_mass()).max(0.0);
+            let mut corners: Vec<(f64, DVec3, DVec3)> = (0..8)
+                .map(|b| {
+                    let q = mid + DVec3::new(if b & 1 == 0 { -half.x } else { half.x }, if b & 2 == 0 { -half.y } else { half.y }, if b & 4 == 0 { -half.z } else { half.z });
+                    let (d, v) = prim::nearest(q, &a.pieces[c].mesh);
+                    (d, q, v)
+                })
+                .collect();
+            corners.sort_by(|x, y| x.0.total_cmp(&y.0));
+            let at: Vec<DVec3> = corners.iter().take(4).map(|(_, q, v)| 0.5 * (*q + *v)).collect();
+            a.fastens.push(Fasten { a: piece.name.clone(), b: name.clone(), kind: JoinKind::Bond, place: Place::Points(at) });
+            a.add(piece);
         }
     }
     Ok(())
