@@ -426,8 +426,7 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     for gr in &cls.groups {
         d.groups.push(DGroup { name: gr.name.clone(), kind: gr.kind, zone: zone_of(gr.kind, &gr.name), mirror: gr.mirror, prefix: nodes::prefix(&gr.name, gr.kind) });
     }
-    // each group's seeds, and what each stands for (the node-use table, [`node_use`])
-    let (mut seeds, mut tags): (Vec<Vec<DVec3>>, Vec<Vec<String>>) = (vec![Vec::new(); cls.groups.len()], vec![Vec::new(); cls.groups.len()]);
+    let (mut seeds, mut tags): (Vec<Vec<DVec3>>, Vec<Vec<String>>) = (vec![Vec::new(); cls.groups.len()], vec![Vec::new(); cls.groups.len()]); // each group's seeds, and what each stands for (the node-use table, [`node_use`])
     super::seed_takes::declared_seeds(s, &cls, &mut seeds, &mut tags); // (`FE_DECLARED_FIRST=1` only)
     for st in &sites {
         seeds[st.g].push(DVec3::from_array(st.at));
