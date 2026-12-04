@@ -4459,3 +4459,10 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
   radius keeps as two mounts. 58 of 67 against the reconverted references. Not adopted; the
   rack's places snapping together is the kit's to look at if the fastenings row is taken up
   again, and it is worth two fastenings at most.
+  - Why the rack's places land together: in the lumps file all four steering places are `snap`
+    (the measured car's rack has no join to the body, so they are its box's corners, the
+    reduction's fallback), and the kit joins each snapped place at the body's point nearest it
+    (`kit/lumps.rs`), which is the same point for both corners of a side. The reference's four
+    rack mounts and the twin's two are the same fallback seen twice; neither is a bolt. With the
+    fifth front subframe mount (a cluster 7 cm from another) and one cover bolt, three of the
+    four fastenings the twin lacks are the reference's conversion, not its steel.
