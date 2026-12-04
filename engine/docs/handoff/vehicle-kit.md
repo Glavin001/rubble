@@ -3261,3 +3261,33 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
   wheels are grooves too, so a car is judged against its reference, not zero. Seen from above
   (the view where the twin differed most): 2,134 cm² on the 5 cm grid, 1,611 with the drawn
   grids, the reference 913. What is left is along the hood's edges and the roof's sides.
+
+### What holds the offset's wheel: the strut tower's diagonal to the rail's rear (2026-12-04)
+
+- Measured (80 offset, positions every 5 ms, `group_travel.py`, `crash_trace.py node=`): the two
+  cars match to 30 ms; then the twin's struck hub runs back faster (373 mm against 237 at 50 ms).
+  The suspension links do not change length: the hub follows the body nodes it hangs on, and the
+  difference is the strut tower's top (51 mm back at 50 ms in the reference, 197 in the twin).
+  The reference holds its tower top by one beam down and back to the rail's rear at the dash
+  (166 kN, the yield cap; it shortens 7 mm); the twin's same beam is 37 kN in its eight layouts
+  (56 with declared nodes first) and shortens 62 mm. Behind the tower the cowl, dash top and
+  A-pillar base then give in the twin (110-210 mm at 50 ms against 32-48).
+- The steel is there (the rail's rear at z -0.1: 1,201 mm² in the twin, 1,017 in the reference);
+  the reduction shares it differently (`FE_SHARE_DEBUG`). In the reference every share of the
+  rail's rear at those cuts goes to the tower diagonal (98 %); in the twin it was split three
+  ways, 39 % to the diagonal, the rest to chords from the rail's rear to two other nodes, one of
+  them a node the reference does not have: the battery's top mount, snapped 18 cm from its
+  measured bracket onto the upper rail.
+- Change: `fit_lumps.py` LUMP_VIA=1 (off by default) writes, for a mount on a bracket the twin
+  does not build, where the bracket is fastened to the structure and its own steel (`via`: place,
+  gauge, area; within 0.5 m); the kit builds that bracket (`kit::lumps::bracket`: body steel
+  welded there, the block bolted to it, its mass taken off the block's). Three brackets: the
+  battery's two and the engine's right mount.
+- Measured (four layouts, six crashes): the battery's node now sits where the reference's does
+  and the extra chord is gone, but the tower's diagonal only rose to 51 kN, and the offset did not
+  improve (80 offset door 281 mm against 261; distance 0.218 against 0.127 on a different layout
+  set, without the noise allowance 0.231 against 0.220). Not adopted.
+- Next: the rail's rear. The twin's fitted rail section ends at z -0.19; the reference's rail rear
+  runs to -0.26/-0.28 and the steel at -0.2 is 816 mm² against 1,008. Fit the rail's rear to its
+  measured extent (`steel_cut.py front_rail L`, `shape.py` on the rail parts), then the tower's
+  diagonal (`crash_trace.py node=` on the tower top) before any crash.
