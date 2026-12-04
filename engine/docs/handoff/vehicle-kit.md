@@ -2497,3 +2497,8 @@ part, `roofcmp.py` the roof's beams):
   A roof stronger across did not stop it (`stations_first`, above). Next: the roof panel's
   and the bows' bending (up, about an axis along the car) at the pole's station, the
   roof's nodes against the reference's.
+  - The roof's reduced layout (above 1.25 m, 1.0-2.9 m behind the axle): the reference's
+    25 nodes and 56 beams (single centre skin nodes at 1.53, 2.25, 2.55 m); the twin's 41
+    and 149, with skin nodes in pairs 6-17 cm either side of the centreline (1.34, 2.10 m):
+    a line along the centre for the roof to fold on. Next to test: the twin's roof skin
+    node count and placement against the reference's (the skin fit adds 12 body nodes).
