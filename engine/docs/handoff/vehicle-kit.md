@@ -4483,3 +4483,21 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
   is not what holds the second twin's door ring short of the references' shortening. Not
   adopted. Measured so far for the frontal door rows, none alone enough: the front load path's
   height (lump mounts), the door's bearing and inner gauge, and now the floor.
+- Where the 56 km/h wall's work goes, by station (2026-12-04; `CRASH_BEAM_WORK`, local
+  `work_station.py`, the second twin `rppm` mesh x4 beside the node-beam reference and the
+  converted mid-size reference). Ahead of 0.3 m before the front axle the references absorb 38
+  and 60 kJ, the twin 30; the twin's largest work is low at the axle and just behind it (its
+  rail at the axle and the rail's kick-down under the toe pan, 0-0.7 m behind the axle: about
+  50 kJ), and halfway along the front door (0.9-1.3 m behind the axle, inside the door gauge's
+  span) it does 0.4 kJ against the references' 3-5 (the node-beam reference's floor members
+  there buckle, 0.9 kJ each). The twin's front folds behind its crush zone, at its toe pan,
+  ahead of the door gauge's front end; the references' cabins give in the middle of the floor.
+  - The cause in nominal strength along the car: toe pan (0.3 m behind the axle) against
+    mid-door (1.2 m): node-beam reference 8.0 against 4.7 MN, mid-size 2.8 against 1.8, the
+    twin 1.8 against 4.1 (2.7 without the transmission lump's mounts, which reach the tunnel
+    there; its doors carry 0.74 MN of it against the mid-size car's 0.38). In both references
+    the mid-floor is the weaker place; in the twin it is the toe pan. Its toe-pan region
+    (0.15-0.3 m behind the axle) is about 60 % of the mid-size car's.
+  - Ahead of the frame (0.6-0.7 m before the axle) the node-beam reference carries 190-450 kN in
+    hood and bumper-cover beams against the twin's 30-70; below 0.5 m all three carry 0.9-1.5
+    MN, so the front's nominal strength is not short.
