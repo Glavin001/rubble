@@ -3925,3 +3925,19 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
       1,601 (body) and 1,001 (door). Next: the side's lateral stiffness itself (a static push at
       the pole's point, both cars), and whether the twin's floor-to-sill beams at the pole are
       long chords that bend the sill elastically.
+    - The side's stiffness at the pole, from slow pole runs (force peak / side crush peak, both
+      cars, `--set speed`): the twin is a near-linear spring, 711 kN/m at 8 km/h (69 kN, 0.097
+      m, 19 mm kept), 679 at 16, 596 at 32; the reference is soft first and then stiff, 485
+      kN/m at 8 km/h (91 kN, 0.188 m, 120 mm kept), 1,106 at 16 (263 kN, 0.238 m), 1,244 at 32.
+      The reference's door ends at 9, 21 and 27 mm; the twin's at 13, 41 and 149. Across the car
+      (beams crossing a plane at x = 0.2 and 0.45 m, 0.6-2.1 m behind the axle) the low floor
+      band carries alike once the reference's subframe arms are left out (about 390 kN against
+      443): the floor's cross members are not the gap. What stiffens the reference past 0.2 m is
+      its compression-only struts from the door to the floor's centre (door to tunnel, rear
+      cross diagonals: the largest plastic work at the pole). The twin's seats are touchable
+      (their outboard face at x 0.63 m, 1.3-2.0 m behind the axle, on 112 mounts at 12 kN), but
+      the struck corner that moves is the B-pillar foot at sill height, below them. Top-view
+      outlines every 40 ms (local) show both cars yawing alike with a notch at the pole; at that
+      scale they do not show the foot's 156 mm. Next: sill and belt gauges every 0.2 m on this
+      twin and its reference (as done for the first twin), to see whether its low side swings
+      in as a whole behind the hinge pillar.
