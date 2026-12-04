@@ -31,6 +31,11 @@ import sys
 from array import array
 
 LUMPS_CLAIM = "--lumps-claim" in sys.argv
+# --skin-nodes (off by default): the reference's body skin nodes (`bs...`) are declared too. The
+# reduction lays the twin's skin nodes by its own skin, and where they fall decides how many
+# chords share a sheet's cells (80 offset: the A-pillar's lower chords took 13 % of their cells
+# on the twin's layout, 20 to 46 % on the reference's)
+SKIN_NODES = "--skin-nodes" in sys.argv
 CLOSURES = next((x.split("=", 1)[1].split(",") if "=" in x else ["door_FL", "door_RL"] for x in sys.argv if x.startswith("--closures")), None)
 # a reference closure group -> the twin's catalog prefix and side suffix its nodes go on
 CLOSURE_OF = {"door_FL": ("door_front", "_l"), "door_RL": ("door_rear", "_l")}
@@ -50,7 +55,7 @@ def load(d):
 
 
 def main():
-    a = [x for x in sys.argv[1:] if x != "--lumps-claim" and not x.startswith("--closures")]
+    a = [x for x in sys.argv[1:] if x not in ("--lumps-claim", "--skin-nodes") and not x.startswith("--closures")]
     reach = 0.05
     if "--reach" in a:
         i = a.index("--reach")
@@ -99,7 +104,8 @@ def main():
     got, far, other = {}, [], []
     for nd in ref["nodes"]:
         want = CLOSURE_OF.get(nd.get("part")) if CLOSURES else None
-        if not (want or nd["name"][:1] == "b" and nd["name"][1:2].isdigit()) or nd["pos"][0] < -0.02:
+        body = nd["name"][:1] == "b" and (nd["name"][1:2].isdigit() or SKIN_NODES and nd["name"][1:2] == "s" and nd["name"][2:3].isdigit())
+        if not (want or body) or nd["pos"][0] < -0.02:
             continue
         d, own = nearest(nd["pos"], want)
         own = own and own.lstrip("#")
