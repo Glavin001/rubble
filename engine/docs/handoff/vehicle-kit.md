@@ -4150,3 +4150,18 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
       structure deforms upward (its hood peaks, as found before) and pushes on the wall high,
       against the dive. Next: which of the twin's upper front members rise and which beams
       give way to let them, against the reference's at the same moment.
+    - The dive's cause found (56 km/h wall; node heights along the car at 20-80 ms after
+      contact, `crash_outlines --moments --positions`). The front's rise up the wall is the
+      same in both (both hoods buckle up 14-17 cm). What differs is the tail: by 80 ms the
+      reference's last fifth rises 10 cm (a dive), the twin's falls 8 cm, its rear bumper
+      13-21 cm and trunk 9 cm, while its rear hubs rise as the reference's do. The twin's
+      tail folds down at the rear axle. Across the rear axle's plane (`out/kit/diag/rear_cuts.py`,
+      local) the twin holds 336 kN of vertical shear and 52 kN m of bending, the reference
+      1,038 and 349: a hinge. The reference carries that plane in its rear subframe (993 kN
+      along the car, on bushings of 15-26 kN to the body) and its body's rear rails, wheel
+      houses and sides (about 700 kN); the twin's rear subframe is a rigid lump (the frame map
+      gives the front subframe members, the rear none) and its body carries 276 kN there,
+      every crossing high (0.73 m against 0.49). Its rear rails are 9.7 kg a side against the
+      part table's 14.6-24.0. Tried next: the rear subframe as members along the reference's
+      own subframe nodes, as the front one is (`frame_map11`; the table has its gauge but no
+      section, so the 80 x 120 mm default box, lighter than the reference's 0.21-0.23 m spread).
