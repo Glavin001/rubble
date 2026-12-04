@@ -5009,3 +5009,14 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
     site's beams join is the reduction's choice near the site, and a tie spanning the crush zone
     is the reference's own; the row is left there (the struck structure shortens as the
     reference's). Closed as a finding, not a change.
+- Where the second twin holds its energy at the stop (56 km/h wall, 40 ms after contact,
+  `CRASH_ELASTIC_DUMP` by beam kind and end parts): 51.7 kJ elastic against its reference's 38.7.
+  Body beams 25.1 kJ against the reference's frame 18.6 (`f`, `fx` and between); the engine's
+  mount beams 4.5 against 2.2 (its supports and bounded links); the seats' lump mounts 3.1 (the
+  reference has no seat lumps; its seat mass rides on body nodes); hood and bumper beam to body
+  2.8. About 13 kJ more held, half the springback difference (25 kJ against 6). The seats' share
+  is the riding mass the twin carries on mounts between the hinge pillar and the B-pillar (+66
+  kg against the reference there, measured earlier); the engine's is its mounts' stiffness under
+  the same deceleration. Next: the same split at the 80 wall, and whether the reference's body
+  frame stores less because its front folds out of line (its frame's beams after the peak) or
+  because it is softer along the line.
