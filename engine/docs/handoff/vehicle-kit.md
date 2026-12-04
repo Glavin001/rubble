@@ -2644,11 +2644,16 @@ part, `roofcmp.py` the roof's beams):
     reference's yield ahead of the axle: 643 kN against 331 at 0.3 m, 669 against 353 at 0.1 m.
     Single beams carry 103 kN (a 0.6 m diagonal from the strut tower's top down to the rail root
     behind the axle) where the reference's strongest carries 23.
-  - It is not the reduction failing to follow the steel: at each station its beams match the
-    strength rule's own measure of the summary (`reduce_report.json` `strength.stations`, ratio
-    0.94-0.98). That measure reads the twin's steel stronger: 528 kN against 348 at 0.33 m,
-    572 against 350 at 0.05 m, though the twin's front carries 85 kg of body steel against 111
-    (its subframe is a block).
+  - The station check (`reduce_report.json` `strength.stations`) matches the beams to `real_n`
+    (ratio 0.94-0.98), but `real_n` sums the member force of the chords the layout has, so it
+    follows the layout: twin 528 kN against 348 at 0.33 m. The layout-free cut of the whole
+    section (`real_cut_n`) is 911 against 661 at 0.33 m, 809 against 853 at 0.05 m and 1967
+    against 799 at 0.24 m behind the axle. The body steel crossing those planes by part
+    (local `out/kit/diag/part_cut.py`, squash load) is near equal: front rails 969 against
+    1074 kN, upper rails 363 against 173, hood and fenders equal. The reference's further
+    steel there is its subframe, powertrain, wheels and suspension, which are lumps in both.
+    So the twin's front beams are stronger because its chords catch closed cells (a 0.6 m
+    diagonal reads 103 kN) where the reference's chords run along open walls.
   - `twin_parts.py --group front`: the section force is higher for the torque box (787 kN
     against 630; one merged wall of 2.79 mm against 1.72), radiator support (479 against 328),
     crash boxes (65 against 47), upper rails (83 against 69) and bumper beam (449 against 398).
@@ -2657,7 +2662,7 @@ part, `roofcmp.py` the roof's beams):
   - Try 1, joint subsets (above). Try 2, the rail roots fitted apart (`FIT_APART` +
     `rail_root_torque_box`, five sheets a side): 0.266 (0.216), 3 of 6, and the offset's crush
     is unchanged (196 mm against 281); its door opening doubles (195 mm against 127).
-  - Next, before another change: the strength rule per part at the stations 0.0-0.4 m ahead of
-    the axle on both summaries (which part's section reads closed where the reference's reads
-    open, or the reverse), since a closed Abramowicz-Jones tube and an open strip of Winter's
-    width differ by up to 3x for the same steel.
+  - Next, before another change: each front beam's governing station and kind (closed, channel,
+    panel; `strength::member_between`) printed for both cars (no tool prints it yet), to name the
+    chords that read a closed cell in the twin. A closed Abramowicz-Jones tube and an open strip
+    of Winter's width differ by up to 3x for the same steel.
