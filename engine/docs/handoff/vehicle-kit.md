@@ -1806,3 +1806,20 @@ part, `roofcmp.py` the roof's beams):
   change) and twelve rows leave the references' range. Four corners change neither. Not
   adopted. Two tries, so the next step is the measurement named above: which beams yield, and
   where, in the pole crash, twin against a converted car.
+- Where each car yields in the pole crash (`CRASH_BEAM_WORK=FILE`, off by default: every beam's
+  ends, names and plastic work at the end of a `crash_ref` run). The twin's struck side does two
+  thirds of its work in one 0.25 m station at the pole, low and mid height, and almost none above
+  the belt; the converted cars' spreads over 1.25-1.5 m along the low side, and their roof rails
+  and upper pillars yield over six stations. The twin's hardest-working beams are the floor's,
+  from one sill node at the pole: the sill is one line of nodes, three segments through the
+  cabin (the converted cars' 9-13, on two or three lines), so it pushes the floor across the car
+  at that node instead of carrying the pole's load along to the pillars. The sill-to-floor
+  strength matches in total but is held by a few strong beams (median 1.5 kN against 5-8).
+  Node counts by region match the converted cars', so the cause is the sill's lines and how its
+  strength is shared, not the count. The sill held on two lines (above) does not raise its
+  capacity across a cut, so the stiffer frontal crashes it brings are not the sill's own
+  strength: whether they are the node reshuffle (the robustness test of the plan's step 3) is
+  the next check.
+- The crash metrics' zones of the twin follow the compact reference's (none: front 30 % and rear
+  25 % of the length by position), so the twin's door and other zones are always empty; compare
+  the twin with a converted car by zone only after giving both the same zones.

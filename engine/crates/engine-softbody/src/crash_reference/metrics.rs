@@ -142,6 +142,8 @@ struct BodyRec {
     /// The vehicle as spawned (its beams' rates, its raycast wheels).
     fleet: ExplicitBeams,
     zones: Vec<Zone>,
+    /// The desc's node names (for `CRASH_BEAM_WORK`; a node past the desc's has none).
+    names: Vec<String>,
     plastic: Vec<Option<beams::Plastic>>,
     /// LBEAMs' yield ([`beams::LbeamPlastic`]).
     lplastic: Vec<Option<beams::LbeamPlastic>>,
@@ -408,6 +410,7 @@ impl BodyRec {
             lplastic: s.beams.iter().map(beams::LbeamPlastic::new).collect(),
             fleet: s.clone(),
             zones,
+            names: d.nodes.iter().map(|n| n.name.clone()).collect(),
             wheel_node,
             side,
             seams: seams::Seams::of(s, &pos, &skin),
@@ -810,6 +813,18 @@ fn body_metrics(m: &mut BTreeMap<String, f64>, b: &BodyRec, last: &Sample, k: us
             c[2] += f * f64::from(u8::from(length && s.broken));
             c[3] += f * w;
         }
+    }
+    // CRASH_BEAM_WORK=FILE (unset by default, a measurement): every beam's ends (node indices and
+    // places at the end) and its plastic work, one line a beam, for a map of where a body yields
+    if let Ok(path) = std::env::var("CRASH_BEAM_WORK") {
+        let mut s = String::from("a b work_j ax ay az bx by bz broken name_a name_b\n");
+        let nm = |i: u32| b.names.get(i as usize).map_or("-", String::as_str);
+        for (j, (beam, st)) in b.fleet.beams.iter().zip(st).enumerate() {
+            let w = b.plastic[j].map_or(0.0, |p| p.work) + b.lplastic[j].map_or(0.0, |p| p.work) + b.cplastic.iter().filter(|(m, _)| *m == j).map(|(_, c)| c.work).sum::<f64>();
+            let (pa, pb) = (pos.get(beam.a as usize).copied().unwrap_or_default(), pos.get(beam.b as usize).copied().unwrap_or_default());
+            s += &format!("{} {} {:.3} {:.4} {:.4} {:.4} {:.4} {:.4} {:.4} {} {} {}\n", beam.a, beam.b, w, pa.x, pa.y, pa.z, pb.x, pb.y, pb.z, u8::from(st.broken), nm(beam.a), nm(beam.b));
+        }
+        let _ = std::fs::write(&path, s);
     }
     let sum = |secs: &[usize], sides: &[usize], q: usize| -> f64 { secs.iter().flat_map(|&s| sides.iter().map(move |&d| (s, d))).map(|(s, d)| z[s][d][q]).sum() };
     let frac = |secs: &[usize], q: usize| -> f64 {
