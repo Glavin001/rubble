@@ -411,6 +411,10 @@ fn spec(d: &Draft, site: &Site) -> (usize, usize, f64, f64, BeamKind, BeamRole) 
         (Kind::Subframe, _) => (2, 3, 157e3, 400e3, normal, BeamRole::Mount),
         (Kind::Body | Kind::Frame, _) => (3, 3, 100e3, 200e3, normal, BeamRole::Mount),
         (Kind::Lump, _) if d.groups[site.g].name == "engine" => (2, 3, 30e3, 90e3, BeamKind::Normal, BeamRole::Mount),
+        // `FE_SUBFRAME_LUMP_MOUNTS=1` (off by default): a lump that is a subframe (named so: a
+        // kit's fitted cradle, a converted car's subframe the classifier filed as a lump) is
+        // bolted as the subframe slot is, not on a trim lump's 12 kN mounts
+        (Kind::Lump, _) if subframe_lump_mounts() && d.groups[site.g].name.contains("subframe") => (2, 3, 157e3, 400e3, normal, BeamRole::Mount),
         _ => (2, 3, 12e3, 45e3, normal, BeamRole::Mount),
     }
 }
@@ -541,6 +545,11 @@ fn stop_pairs(d: &Draft, own: &[usize], targets: &[usize], per: usize, reach: f6
 /// seals at most 0.51 inward, the rest across or outward): a compression-only beam resists only
 /// along its line, so once the corner had moved 10 cm in, each seal stretched and went slack,
 /// and in a 32 km/h pole that corner went 43 cm further in than the body beside it.
+/// `FE_SUBFRAME_LUMP_MOUNTS=1` (off by default): see [`spec`].
+pub fn subframe_lump_mounts() -> bool {
+    std::env::var("FE_SUBFRAME_LUMP_MOUNTS").is_ok_and(|v| v == "1")
+}
+
 pub fn seal_inward() -> bool {
     std::env::var("FE_SEAL_INWARD").is_ok_and(|v| v == "1")
 }
