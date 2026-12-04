@@ -332,5 +332,49 @@ pub fn build(s: &Summary, cls: &Classification, d: &mut Draft, wheel_kg: &[f64])
             steered: wd.front,
         });
     }
+    if std::env::var("FE_TYRE_STOPS").is_ok_and(|v| v == "1") {
+        tyre_stops(cls, d);
+    }
     why
+}
+
+/// How far (m) beyond the tyre's tread a carrier node may stand and take a tyre stop.
+pub const TYRE_STOP_REACH: f64 = 0.12;
+/// Least gap (m) a tyre stop keeps before it pushes.
+pub const TYRE_STOP_GAP_MIN: f64 = 0.005;
+
+/// FE_TYRE_STOPS=1 (off by default): the tyre as the solid it is. A raycast tyre has no
+/// surface, so a crushed front, a wheel house or a sill reaches the hub's line without
+/// meeting it, where a real tyre is met and driven back and up (the reference's crushed
+/// bumper bears on its struck wheel and its nose sinks onto it). Each carrier node (body,
+/// frame, subframe, bumper) within the tyre's width and within [`TYRE_STOP_REACH`] of its
+/// tread at rest gets one push-only stop to the hub node nearest it, gapped (its rest
+/// length shortened, precompression `1 - gap / L`) by its clearance to the tread, so it
+/// pushes only once that clearance has closed: the tyre's own surface, nothing held apart
+/// beyond it. Elastic, unbroken (a tyre on its rim), on the hub's group.
+fn tyre_stops(cls: &Classification, d: &mut Draft) {
+    let cs = centres(cls);
+    for (g, gr) in cls.groups.iter().enumerate() {
+        let Kind::Hub(w) = gr.kind else { continue };
+        let (c, wd) = (cs[w], &cls.wheels[w]);
+        let hub = d.of(g);
+        let near: Vec<(usize, f64)> = (0..d.nodes.len())
+            .filter(|&i| matches!(d.groups[d.nodes[i].group].kind, Kind::Body | Kind::Frame | Kind::Subframe | Kind::Bumper) && !d.rigid.contains(&i))
+            .filter_map(|i| {
+                let p = d.p(i);
+                let radial = ((p.y - c.y).powi(2) + (p.z - c.z).powi(2)).sqrt();
+                let gap = radial - wd.radius;
+                ((p.x - c.x).abs() < 0.5 * wd.width + 0.08 && gap < TYRE_STOP_REACH && radial > 0.5 * wd.radius).then_some((i, gap.max(TYRE_STOP_GAP_MIN)))
+            })
+            .collect();
+        for (t, gap) in near {
+            let Some(&h) = hub.iter().min_by(|&&a, &&b| d.len(a, t).total_cmp(&d.len(b, t)).then(a.cmp(&b))) else { continue };
+            let l = d.len(h, t);
+            let role = BeamRole::Stop;
+            if d.beam(DBeam { a: h, b: t, group: g, kind: super::coarse::BeamKind::Support, role, yield_n: None, break_n: None, k: None, break_group: None }) {
+                let j = d.beams.len() - 1;
+                d.precomp.insert(j, (1.0 - gap / l).max(super::hardware::PRECOMP_MIN));
+            }
+        }
+    }
 }

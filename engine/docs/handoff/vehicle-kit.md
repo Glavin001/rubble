@@ -4769,3 +4769,20 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
     what the crush does to the struck wheel and to the nose's height, not by the strength's
     height: the next is the wheel against the crushed front (the support the reference carries
     from bumper to hub, as a kit join), measured the same way.
+- The tyre as a solid (`FE_TYRE_STOPS=1`, off by default; `fe_import/wheels.rs`): each carrier
+  node within the tyre's width and 0.12 m of its tread at rest takes one push-only stop to the
+  hub node nearest it, gapped by its clearance to the tread (precompression `1 - gap / L`), so
+  the crushed front, the wheel house or the sill pushes the wheel only once it reaches the
+  tyre's surface, as the reference's crushed bumper bears on its struck wheel. Elastic and
+  unbroken; 32 stops on the second twin. The second twin (`rpts`, on `rpt0`): 58 of 67 (56),
+  the 80 km/h offset's pitch inside, the 64's 2.0 against at least 2.5 (1.9); the struck
+  wheel's suspension closes to 0.148 m (0.163), no energy created in any crash, parked 4.5 mm
+  (2.0, bar 5). With the subframe fitted like the rails as well (`rptsf`): 53. The first twin
+  (`vdrlXts`, its summary unchanged, eight meshes): 57 of 67 (58), rows at the range's ends
+  trade (the 80 offset's crush 245 against at least 246, the 64 wall's deceleration 12.2 at the
+  least), the 80 pole's pitch 6.9 to 8.5 against at most 6.8 and the 32 pole's door 69 to 76 mm.
+  Pictures of the second twin beside the reference (all six crashes): the struck corner crumples
+  at the block at the same moments; the hood folds up at the corner where the reference's
+  buckles across its middle, as before the stops. Kept off: a physical rule (a tyre is met)
+  that helps one twin and costs the other its pole rows; the pole's wheels are next (what the
+  stops do when the side, not the front, reaches a tyre).
