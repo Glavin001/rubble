@@ -2174,19 +2174,39 @@ part, `roofcmp.py` the roof's beams):
   - Part is where the gauge lands. Its floor end is the body node nearest the cabin's
     centre: 1.55 m behind the axle in the twin, right at the pole's station, where the floor
     drops most. In the measured car it is 1.11 m behind, 0.36 m ahead of the pole.
-  - Part is real. At the pole's station both floors roll about 10 degrees (struck side
-    down). The measured car's roof follows (roof centre +0.21 m toward the pole against the
-    far sill, 85 mm down). The twin's roof stays behind: its rails close 127 mm and its
-    centre rises up to 200 mm.
+  - At the pole's station the two cars' sections move alike at the deepest moment (by
+    band against the far side: struck side in 383 mm against 358, struck roof in 148
+    against 136, far roof up 67 against 54). The twin's floor centre drops 80 mm there,
+    which the gauge's floor end reads. The roof centre's rise is the gauge trace's: up to
+    200 mm at 160 ms, 0.21 m behind the pole.
   - Neither car is stiffer across: the roof band 17.7 against 12.8 MN, the floor band
     17-21 against 13-20.
-  - Total plastic work is alike (29.7 against 29.9 kJ), and so is the floor's (10.7 against
-    11.5). On the struck side the twin's belt-to-sill band yields 4.65 kJ (2.63) and its
-    greenhouse 1.33 (2.83).
-  - The twin's struck greenhouse beams are weaker, not stronger (yield 217 and 357 kN up and
-    along, measured car 351 and 537). Its floor across is stronger (423 kN, 285: the sill
-    corners).
-  So the measured car's struck side goes in as a whole, roof rail included, and the roof
-  follows. The twin's side bends at the belt below a weaker rail held by the roof across.
-  Next: what holds the twin's roof across at the pole's station (roof bows and header
-  against the rails), static and in the run.
+  - Total plastic work is alike (29.7 against 29.9 kJ), and so is the floor's (10.7
+    against 11.5). On the struck side the twin's belt-to-sill band yields 4.65 kJ (2.63) and
+    its greenhouse 1.33 (2.83).
+  - The twin's roof rail is one fitted member at the mass-weighted gauge (1.46 mm); the
+    measured rail is six nested sheets (0.6-2.4 mm), the same mass. Its yield forces near the
+    pole come out lower (217 and 357 kN up and along, 351 and 537), with fewer beams there.
+  - Reading positions: `crash_outlines --positions` lists nodes in the solver's order, not
+    `coarse.json`'s (body 132 of 165 in place, every other group shuffled). Map them by the
+    index and name columns of a `CRASH_BEAM_WORK` file of the same car.
+- The walls' pitch (56: 8.2 degrees, up to 6.5; 80: 11.8, up to 11.2; the measured car 4.8
+  and 4.4), measured:
+  - The twin's peak comes after the crush, as its rear rises: the rear wheels are 0.23-0.25 m
+    off the ground at 350 ms (the measured car's 13 mm), so its end pitch (5.6 degrees) is
+    mid-air, not set.
+  - Over time, from the wheelbase gauge's ends (56 wall): during the crush the measured
+    car's front rises 94 mm (nose up, 1.8 degrees), the twin's 35 mm. Then both rears rise:
+    the twin's 276 mm, the measured car's 106.
+  - At the deepest crush the measured car's front rises as a whole: subframe +74 mm, engine
+    +39, the low structure at the axle +56 to +103, the cowl +110 to +190. The twin's
+    subframe and engine go down (-14, -12) and the low structure 0.4-0.6 m ahead of the axle
+    drops 40-60 mm.
+  - Not the force line's height: the front's plastic work sits at 0.54 m in the twin, 0.52
+    in the measured car (mass centres 0.56 and 0.58). Not the engine stopping late: the wall
+    pushes it back 273 mm against the cabin, 187 in the measured car.
+  - The lumps' boxes match. Their masses: the twin's engine 273.9 kg (the battery's 20.8
+    in it), 250.7 measured; steering 18.8 against 9.6.
+  Next: what lifts the measured car's subframe and lower front in the crush. Compare the
+  subframe's mounts and the rails' fold direction, and how the front wheels are pushed (its
+  front hubs +131 mm at the deepest crush, the twin's +57).
