@@ -4354,3 +4354,35 @@ stay local). What differs, before any number:
 
 What these leave to fix is in the crashes, not the skin: the bumper's fastening in the offset
 and the cabin's response (frontal doors and roof too small, pole door too large; the card).
+
+### The second twin's frontal door rows are real, and where its front's load runs (2026-12-04)
+
+- The door gauge is not what keeps the frontal door rows low. Its front end is the centroid of
+  four twin nodes up to 0.4 m apart (`TWIN_GAUGE_FIT=4`); each of the four alone, as its own
+  gauge end on a copy of the car (`rppm`, mesh x0): 20-25 mm in the 56 km/h wall (centroid 22,
+  reference 35), 27-36 in the 64 offset (30; reference 75), 29-36 in the 80 wall (29;
+  reference 65). The twin's door rings really do move less.
+- Where the twin shortens (gauges from a rear node to stations along the left side, 56 km/h
+  wall): 41 mm to the hinge pillar's foot (0.25 m behind the front axle), 136 to the cowl at
+  the axle, 365 to the nose; the front hub moves 164 mm back. The wheelbase shortens 180 mm
+  against the reference's 70 while the front overhang shortens 117 against 190: the twin's
+  front wheels are driven back into a cabin that holds, the reference's front folds ahead of
+  them and its cabin gives.
+- Mass, centre of mass and pitch inertia are not the pitch: 1,456 kg against 1,357, the centre
+  of mass 0.448 m up against 0.433, pitch inertia 1,728 against 1,721 kg m².
+- The front's load path by height (`force_line.py`, local: strength along the car times
+  height at planes ahead of the axle): the reference's lies 0.24-0.33 m up (71-86 % of it
+  below 0.35 m), under its centre of mass, so the wall pitches it nose-down; the twin's lies
+  0.37-0.47 m, level with its centre of mass. The reference's low path is its eight subframe
+  arms (930 kN of beam deform, 0.13-0.17 m up, to the rail tips; above, under "Why the cradle
+  did nothing"); the twin's subframe member, real steel with its cells counted
+  (`FE_JOINED_CELLS`), carries 23-64 kN across the same planes in the reduced car, the rest of
+  its low band being body steel at about 0.3 m. Nominal strength along the cabin is not the
+  door rows either: behind the axle the twin carries less than the reference (1.8-2.3 MN
+  against 3.3-8.2), and still its rings move less.
+- So the frontal door, roof and pitch rows follow the front, not the cabin's gauge: the
+  reference's subframe stops its front wheels early and low, and loads its cabin through the
+  hinge pillar with the nose diving. Next, measured before a change: what the twin's subframe
+  member's reduced beams carry against its section (about 260 kN a side as a box of 80 by 120
+  mm at 2.21 mm, against 103 kN a side reported for its cell), and the 32.5 kg subframe lump
+  riding beside it on 12 kN mounts.
