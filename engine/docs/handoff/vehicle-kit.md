@@ -4086,3 +4086,16 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
       and its subframe now carries section steel). Next: the moment the engine and wheel
       meet the barrier's load in the twin against the reference, by node travel, before any
       change.
+    - When it is stored: the references' mechanical parts take their load early (the mid-size
+      one's engine and subframe peak 30 ms after contact) and it fades before the car stops;
+      the twin's peak 70 ms after contact, as the car comes to rest (hubs at 64 ms), so what
+      they hold comes back as rebound. Not the engine's place: the twin's engine sits 0.82 to
+      1.32 m behind the front, the node-beam reference's 0.84 to 1.32 (both behind the front
+      axle). The mount differs: the node-beam reference holds its 160 kg engine with 127
+      links, four times the twin's total spring (238 MN/m against 58), many of them yielding
+      at 1 to 3 kN, so its engine stores 0.6 kJ; the converter's mounts (the twin's and the
+      converted cars' alike: 0.5 MN/m links yielding at 30 kN) are soft springs that hold up
+      to about 1 kJ each before they yield. A mount is a soft bushing with a travel stop
+      behind it; the converter has the soft bushing and no stop. Next: a stop on the
+      converter's mounts (stiff past the bushing's travel), behind a switch, applied to the
+      twin and the converted references alike and judged on all of them.
