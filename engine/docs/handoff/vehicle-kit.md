@@ -3372,3 +3372,38 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
   the ladder on the front (`twin_graph.py`: the reference's beams between matched nodes, yield
   per beam) to list every front chord the twin has that the reference lacks and the reverse,
   and whether the kit's panel fit keeps a sheet's holes (`shape.py` on the tower cap).
+
+### Rung 3 on the front: the kit's gauges, not the layout (2026-12-04)
+
+- The eight layouts `floors.sh` makes of a build with declared nodes are two: x4, x6, x8 and
+  x10 reduce to the same body layout, and so do the four declared-first ones (`twin_nodes.py`
+  prints the same numbers for each). A build's spread over "eight layouts" is the spread over
+  two node layouts and their four skin budgets; the noise allowance is narrower than counted.
+- `twin_graph.py` on the adopted build (declared first, 119 of 132 nodes matched, 94 % of the
+  reference's beams present): along the car the front reads 1.31 at z +0.2, 1.25 at +0.4, 1.42
+  at -0.6 of the reference's, and per beam only 166 of 580 are within 20 % of the reference's
+  yield. Beam by beam the excess is where overlapping sheets were fitted as one wall at the
+  part's mass over its fitted area: the rail root's lower chords 97 kN against 40 and 111
+  against 61, the apron above the strut tower 2-3x. With the nodes matched, it is the gauges.
+- `measured_gauge` (kit parameter, existing; each wall at its sheets' measured gauge, the steel
+  its outline lacks riding on the piece), checked at rung 3 in a minute each (`rest.sh`):
+  every part: -0.6 1.07, -0.4 0.99, -0.2 0.77, +0.2 1.15, +0.4 1.10, per-beam median 0.86;
+  the front's parts only (strut tower, rail root, upper rail, front rail, radiator support,
+  front wheel house, cowl, firewall; local `vdrlmgF`): 1.16, 1.01, 0.81, 1.22, 1.16, median
+  0.99. It was measured before only on the old layout (nodes a median 109 mm from the
+  reference's), where every row was an accident of placement. The front's parts only are
+  being crashed.
+- Measured (`vdrlmgF`, both layout families, six crashes): the front crushes more, toward the
+  reference (80 offset 339 mm against 307, reference 447; 64 offset 272 against 256, reference
+  281), but the 80 offset's struck door barely moves (249 against 261, reference 105) and the
+  seams do not (209 against 212). Distance 0.183 against 0.127 (the 32 pole's door row is the
+  largest gap, unchanged at 129 mm), without the allowance 0.235 against 0.220; 52 of 60 rows
+  inside the range, the side crush of both wall crashes LEFT (18 and 44 mm, the references'
+  least 20 and 47). Not adopted.
+- What the front's tries show together (exhaust nodes, tower apart, measured gauges on the
+  front): each moves the front's strength and crush where it was aimed, and none moves the
+  struck door (249-277 mm in every build, reference 105, inside the references' range 105-423)
+  or the seams (200-260, reference 75, range 64-161). The door and the seams do not follow the
+  front's strength; next, trace what the door's gauge nodes are pushed by in the 80 offset
+  (`crash_trace.py node=` on the door's hinge and latch nodes, `group_travel.py`) and which
+  seam pairs open (`CRASH_SEAM_TRACE=1`), before another change to the front.
