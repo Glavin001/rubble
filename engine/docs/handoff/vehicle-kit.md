@@ -3261,6 +3261,10 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
   wheels are grooves too, so a car is judged against its reference, not zero. Seen from above
   (the view where the twin differed most): 2,134 cm² on the 5 cm grid, 1,611 with the drawn
   grids, the reference 913. What is left is along the hood's edges and the roof's sides.
+- The six crash sheets redrawn with the grafted grids (same physics, same runs), viewed beside the
+  earlier set: no cover blocks in any crash, fewer and shorter cracks along the doors and sills,
+  the front reads like the reference's. Thin dark lines stay along the hood, bumper and door
+  edges at rest. This is the drawing to film from; the physics fit is unchanged.
 
 ### What holds the offset's wheel: the strut tower's diagonal to the rail's rear (2026-12-04)
 
