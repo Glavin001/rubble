@@ -4235,3 +4235,19 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
       and the twin stays level. The parts that set the wall's friction (and so the dive) are
       the hood's fold and the bumper cover's hold: next, the hood's inner frame and the cover's
       clips against the reference's at the moment the cover lets go.
+    - The pole's door, in both twins (first twin 118 mm, second 101-105, references 21-56).
+      The second twin's struck front door against its reference's, at the door's middle plane
+      (beams crossing it, yield x |cos| along the car, and their plastic moment about the
+      plane's mean lateral place, by height): at 0.4-0.6 m the twin's door carries 203 kN along
+      the car and 18.4 kN m in plan, the reference's 81 kN and 9.5 kN m; at 0.6-0.8 m 157 and
+      2.6 against 46 and 1.3. So the door that folds into a V is not weaker than its
+      reference's: more of the pole reaches it, because the side under and around it goes in
+      twice as far (375-446 mm against 190-217 at the same heights). The next measure is the
+      sill and floor in plan at the pole's station, the same way, before any change.
+- The first twin (built by tool from the converted mid-size car, `vdrlO`) scores 62 of 67:
+  out are the pole door (118 mm against 21-56), the offsets' seam opening (136 and 212 mm
+  against at most 113 and 161), the 80 km/h pole's pitch (7.4 deg against at most 6.8) and
+  its fastening count (71 against 75-110). Drawn beside its reference at rest and in each
+  crash (local sheets, `out/kit/diag/fable/sheets/drawn6_*`): the shapes match at rest, the
+  fronts crumple alike, and in the 32 km/h pole the twin's roof creases twice across and its
+  hood tears where the reference's stay smooth.
