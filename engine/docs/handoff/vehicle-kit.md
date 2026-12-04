@@ -3174,3 +3174,35 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
   twin's a heavier rail root (1919 mm² against about 1550) and its hinge pillar in five runs.
   The 43 % is in what each reduction makes chords of, not in the steel: the next measurement
   is the station's chords by part (`FE_SHARE_DEBUG` at z -0.52) in both cars.
+
+### A wall run is judged as its member (2026-12-04)
+
+- The station's chords by part (`FE_SHARE_DEBUG` at the dash, left, every piece): the
+  reference's cut gives its chords 2367 kN, the twin's 3529. The twin's extra comes from its
+  cross-car beam's end bracket (615 kN) and hinge pillar (532 kN); the reference's matching
+  bracket and its instrument-panel beam give nothing.
+- The cause is in how parts are judged, not in the steel. The reduction counts a part's steel
+  at a cut across the car only when the part runs along the car: a member (elongated steel)
+  whose axis is within 60 degrees of the car's, or a panel whose normal is not along the car
+  (`strength_wire::PartShape`). The reference is judged by whole parts. The kit splits a
+  member into up to three gauge runs (`NAME_s2`, `NAME_s3`, `kit::wall_runs`), and each run was
+  judged alone. The bracket as a whole is a vertical member (axis 0.03, 0.96, 0.28; ratio
+  5.9), like the reference's (0.06, 0.93, 0.36; ratio 4.5), and is not counted; its three runs
+  are stubby plates facing across the car, and each was counted. Judged whole instead of by
+  run, 24 of the twin's runs change: hinge pillars, B-pillars and the bracket become vertical
+  members, and two front-rail runs and a radiator-support run become members along the car.
+- Change: a summary part may name the part it is judged with (`shape_of`, data; the
+  reduction's `CutMesh::part_shape_of`), and the kit's writer names each run's member under
+  `KIT_RUN_SHAPE=1` (off by default). The reference's reduction is byte for byte unchanged
+  (checked: `coarse.json` and every share line).
+- Measured (six crashes, eight node layouts): not adopted. The twin moves nearer its
+  reference on the score (0.127 to 0.080 with the noise allowance, 43 to 51 rows nearest), and
+  the offset seams come into range (80 offset p90 212 to 45 mm, 64 offset 136 to 51). But the
+  cabin gives way: the 80 offset's roof drops 470-500 mm on the twin's own layouts (the
+  reference's 60) and its door opens 340-460 mm on the declared ones (105); without the noise
+  allowance 0.266 against 0.220, and 49 of 60 rows in range against 54. The station strengths
+  hardly move (the dash 1997-2088 kN against 2023-2120), so the change acts through the member
+  chords (`members.rs` also reads `part_shapes`), not through the stations. The reference's
+  own B-pillar and hinge-pillar parts are vertical members not counted along the car, so
+  judging the runs whole is the faithful reading; the next step is to find which member
+  chords the twin's cabin lost under it, against the reference's chords at the same places.

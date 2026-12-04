@@ -8,9 +8,7 @@
 //! segments chained into walls (one polyline per run of a part's mesh, exact where two
 //! triangles share an edge), per part its wall length, gauge, steel area, flow and yield
 //! stress; for the whole cut its steel area, area-weighted gauge and stresses, centroid,
-//! second moments, extents, squash load, and its closed cells ([`super::cut_graph`]).
-//!
-//! A vertex exactly on the plane counts as on the positive side, so two triangles sharing an
+//! second moments, extents, squash load, and its closed cells ([`super::cut_graph`]). A vertex exactly on the plane counts as on the positive side, so two triangles sharing an
 //! edge always agree on where the plane crosses it. Segments are clipped to the window.
 
 use super::cut_graph::{self, Graph};
@@ -38,6 +36,8 @@ pub struct CutMesh {
     /// The cuts count this part's steel: a deformable metal shell, not excluded, with a gauge
     /// and a flow stress.
     pub part_steel: Vec<bool>,
+    /// Each part's shape group (`FePart::shape_of`, its own index when none or empty).
+    pub part_shape_of: Vec<u32>,
     /// The deck's welds (point, the gap it spans in m, the two parts a < b): where two parts'
     /// walls are joined beyond `CutOptions::tol` ([`CutIndex::join_tol`]).
     pub welds: Vec<([f32; 3], f32, [u32; 2])>,

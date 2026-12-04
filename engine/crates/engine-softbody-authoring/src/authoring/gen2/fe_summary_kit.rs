@@ -154,6 +154,16 @@ impl From<&engine_vehiclegen::RigSpec> for Wheels {
     }
 }
 
+/// `KIT_RUN_SHAPE=1` (off by default): a kit member's wall run (`NAME_sK`, `kit::fitted`) names
+/// its member as `shape_of`, so the reduction judges the run's steel as a member or a panel with
+/// the whole member's, as a reference's whole part is judged (a bracket split into stubby runs
+/// read as plates lying along the car and counted at a cut across it).
+fn run_of(name: &str, parts: &[Part]) -> Option<String> {
+    let (base, k) = name.rsplit_once("_s")?;
+    let on = std::env::var("KIT_RUN_SHAPE").is_ok_and(|v| v == "1");
+    (on && k.parse::<u32>().is_ok() && parts.iter().any(|q| q.name == base)).then(|| base.to_string())
+}
+
 pub(super) fn files(name: &str, parts: &[Part], joins: &[Value], hard: &[HardPoint], wheels: &Wheels) -> Result<Vec<(&'static str, Vec<u8>)>, String> {
     let (mut nodes, mut tris, mut list) = (Vec::<u8>::new(), Vec::<u8>::new(), Vec::new());
     let (mut n0, mut t0) = (0usize, 0usize);
@@ -187,7 +197,7 @@ pub(super) fn files(name: &str, parts: &[Part], joins: &[Value], hard: &[HardPoi
             "id": i as i64 + 1, "name": p.name, "kind": p.kind, "material": p.material, "thickness_m": p.thickness,
             "mass_kg": p.mass.min(written), "added_mass_kg": (written - p.mass).max(0.0),
             "centroid_m": [c.x, c.y, c.z], "box_lo_m": [plo.x, plo.y, plo.z], "box_hi_m": [phi.x, phi.y, phi.z], "area_m2": total,
-            "node_start": n0, "node_count": p.v.len(), "tri_start": t0, "tri_count": p.t.len(),
+            "node_start": n0, "node_count": p.v.len(), "tri_start": t0, "tri_count": p.t.len(), "shape_of": run_of(&p.name, parts),
         }));
         (n0, t0) = (n0 + p.v.len(), t0 + p.t.len());
     }

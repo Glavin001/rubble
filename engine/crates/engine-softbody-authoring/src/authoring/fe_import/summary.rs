@@ -125,6 +125,10 @@ pub struct FePart {
     pub tri_count: usize,
     #[serde(default)]
     pub excluded: Option<String>,
+    /// The part whose steel this part's is judged with as a member or a panel (a kit member's
+    /// wall run names its member); none: its own.
+    #[serde(default)]
+    pub shape_of: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -393,6 +397,7 @@ impl Summary {
             part_e_pa: ps.iter().map(|p| mat(p, |m| m.e_pa)).collect(),
             part_cs: ps.iter().map(|p| [mat(p, |m| m.cs_c), mat(p, |m| m.cs_p)]).collect(),
             part_steel: ps.iter().map(steel).collect(),
+            part_shape_of: ps.iter().enumerate().map(|(i, p)| p.shape_of.as_ref().and_then(|s| ps.iter().position(|q| &q.name == s)).unwrap_or(i) as u32).collect(),
             welds: self.welds.iter().map(|w| (w.pos, w.gap_m, w.parts)).collect(),
         }
     }

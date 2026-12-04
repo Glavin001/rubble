@@ -151,37 +151,31 @@ pub fn part_shapes(index: &CutIndex) -> Vec<PartShape> {
 }
 
 /// [`part_shapes`] with a part a member when its variance ratio is at least `elongation`
-/// (infinite: every part a panel with its normal, the axis of least spread).
+/// (infinite: every part a panel with its normal, the axis of least spread). A part with a
+/// shape group (`CutMesh::part_shape_of`) takes the group's shape, judged on all its steel.
 pub fn part_shapes_with(index: &CutIndex, elongation: f64) -> Vec<PartShape> {
     let m = &index.mesh;
     let np = m.part_steel.len();
+    let g = |p: usize| m.part_shape_of.get(p).map_or(p, |&q| q as usize);
     let (mut w, mut s1, mut s2) = (vec![0.0f64; np], vec![DVec3::ZERO; np], vec![[[0.0f64; 3]; 3]; np]);
     for (t, tri) in m.triangles.iter().enumerate() {
-        let p = m.tri_part[t] as usize;
+        let p = g(m.tri_part[t] as usize);
         let v = tri.map(|i| DVec3::from_array(m.positions[i as usize].map(f64::from)));
         let aw = (v[1] - v[0]).cross(v[2] - v[0]).length() / 6.0;
         for q in v {
             w[p] += aw;
             s1[p] += q * aw;
-            for i in 0..3 {
-                for j in 0..3 {
-                    s2[p][i][j] += aw * q[i] * q[j];
-                }
-            }
+            (0..9).for_each(|k| s2[p][k / 3][k % 3] += aw * q[k / 3] * q[k % 3]);
         }
     }
-    (0..np)
+    let s: Vec<PartShape> = (0..np)
         .map(|p| {
             if w[p] <= 0.0 {
                 return PartShape::Empty;
             }
             let c = s1[p] / w[p];
             let mut cov = [[0.0f64; 3]; 3];
-            for i in 0..3 {
-                for j in 0..3 {
-                    cov[i][j] = s2[p][i][j] / w[p] - c[i] * c[j];
-                }
-            }
+            (0..9).for_each(|k| cov[k / 3][k % 3] = s2[p][k / 3][k % 3] / w[p] - c[k / 3] * c[k % 3]);
             let (val, vec) = crate::authoring::node_frames::jacobi3(cov);
             let mut k = [0usize, 1, 2];
             k.sort_by(|&a, &b| val[b].total_cmp(&val[a]));
@@ -192,7 +186,8 @@ pub fn part_shapes_with(index: &CutIndex, elongation: f64) -> Vec<PartShape> {
                 PartShape::Panel(axis(2))
             }
         })
-        .collect()
+        .collect();
+    (0..np).map(|p| s[g(p)]).collect()
 }
 
 /// A cut's pieces at measure `m`: a holding cut's free edges judged against the same plane cut
