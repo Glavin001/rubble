@@ -607,8 +607,9 @@ impl Recorder {
             }
         }
         if energy.is_finite() {
-            self.e_gain = self.e_gain.max(energy - self.e_min);
-            self.e_min = self.e_min.min(energy);
+            // CRASH_ENERGY_TRACE=1 (off, a measurement): each new largest rise above the running minimum, when, and the total
+            if std::env::var_os("CRASH_ENERGY_TRACE").is_some() && energy - self.e_min > self.e_gain.max(1.0) { eprintln!("energy gain {:.1} J at {:.4} s (total {energy:.1} J, least before {:.1} J)", energy - self.e_min, t, self.e_min); }
+            (self.e_gain, self.e_min) = (self.e_gain.max(energy - self.e_min), self.e_min.min(energy));
         }
         for (&(a, b), pr) in &mut self.pairs {
             let (Some(pa), Some(pb)) = (x.pos.get(a), x.pos.get(b)) else { continue };

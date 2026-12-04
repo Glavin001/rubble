@@ -2059,3 +2059,17 @@ part, `roofcmp.py` the roof's beams):
     21-55. Next: the door's own compression path between the hinge pillar and the B-pillar
     (where the door beam's ends bear on the pillars), which the compact reference makes with
     hinge beams spanning the door.
+- The mid-size twin refitted by the current `fit.py` and `fit_lumps.py` (its old fit no
+  longer builds: the steering lump had no mounts): 52-53 of 67 on four meshes. Out of range:
+  pitch in the frontals (10-15 degrees, past the references'); the 32 km/h pole too soft (roof
+  drop, cabin width, side crush, crush); fastenings 66 against 75-110; the 80 km/h offset's
+  right door.
+  - Energy created, 127 J (0.23 % of the initial energy) in the 32 km/h pole on one mesh.
+    `CRASH_ENERGY_TRACE=1` (off, a measurement) prints each new largest rise and when: 67 J
+    at 0.348 s and 127 J at 0.352 s, the samples where the two right wheels land with their
+    axle partners compressed 91-93 mm. That is the anti-roll bar switched on at a landing,
+    its energy appearing in one step (`explicit_bar.rs`; the same mechanism measured on the
+    converted car). With the series bar (`RUBBLE_SERIES_BAR=1`) no crash on any mesh gains
+    energy except the 80 km/h offset, 57-67 J (0.02 %, under the bar; 250-300 J without the
+    series bar). Not the twin's structure: the row passes with the series bar, which stays
+    off by default here.
