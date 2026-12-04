@@ -2740,6 +2740,27 @@ part, `roofcmp.py` the roof's beams):
     231-427 mm as before (244-423). The pillars' section is not what closes it: two tries on the
     door (pillar walls by layers, by area); next, the beams that yield round the A-pillar's base
     in the 80 offset, twin against reference, by millisecond.
+    The trace (`crash_trace.py`: the beams crossing a cut or at a node, by part and height,
+    their strength and shortening at each moment, from `crash_outlines --positions`) names
+    the cause: not the pillars but the front door. Just behind the hinge pillar, 0.9-1.2 m up,
+    the reference's door holds 105 kN along the car and does not shorten in the 80 offset; the
+    twin's held 45 kN and shortened 368 mm. The door inner is 24 sheets of 0.7-2.0 mm (an
+    inner front of 1.5 mm and a frame support of 1.9 at the hinge end); the fitter made them
+    one panel at their mean, 1.13 mm. Fitted apart (`FIT_APART=door_front_inner`, each large
+    sheet its own piece at its own gauge, 16 pieces) the door's upper front holds 111 kN.
+    Two kit faults this exposed, both fixed or switched: the door's outline for "filed under
+    a closure but outside it" is its widest piece, the window frame once split, so the lower
+    pieces went to the body (46 kg; `closure_whole`, on for this build, takes the catalog
+    part's pieces together); and hinges and latch were placed on the largest piece alone, 15
+    cm behind the door's front (now on all the catalog part's pieces, `hang_closures`; one
+    piece places as before, the working build's summary byte for byte). With both (local
+    build `vdh`), six crashes on four meshes: distance 0.172 (0.245), every crash nearer than
+    the nearest other car (4 of 6 before), 51 of 60 rows in range (49), ISO 18571 mean 0.76
+    (0.72; above the best other car on 5 of 6), energy created none. The struck door's
+    opening at 80 offset 261-290 mm (244-423; the reference 105), pitch 5.6-7.1 deg (10.7;
+    4.7). The split without the hinge fix raised the 32 pole's pitch to 4.4-5.0 deg (the
+    reference 1.5); with it 2.1-2.4. Open: the rear door inner split leaves one 0.67 kg piece
+    20 mm from the rest of its door (not split yet); the 80 pole's pitch 11-14 deg (6.1).
   - Rejected at rest: measured gauges (`measured_gauge`): beam yield median 0.85, the cabin
     0.6-0.8 across, 13 planes out. The rear plane's excess (z -2.8, 2.1x) is the rear rail's
     member holding 7 sheets as one 2.6 mm wall (the reference's rail 1.55 mm) and the parcel

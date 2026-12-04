@@ -274,25 +274,25 @@ pub fn hang_closures(a: &mut Assembly, catalog: &dyn Fn(&str) -> String, reach: 
         // a hinge or a latch is where the closure's edge comes nearest the body: of the lead's points
         // in the edge's band (its last eighth) near the station along the edge, the one nearest the body
         let ext = hi - lo;
+        // the lead's catalog part, all its pieces when fitted as several (`fit.py` FIT_APART; a split door inner's hinges on its largest piece alone sat 15 cm behind its front)
+        let mine: Vec<&Piece> = ids.iter().map(|k| &a.pieces[*k]).filter(|q| catalog(&q.name) == catalog(&c.name)).collect();
         let place = |(axis, end): (usize, f64), f: f64| -> Result<(DVec3, String, String), String> {
             let edge = if end > 0.0 { hi[axis] } else { lo[axis] };
             let at = lo[apart] + f * ext[apart];
-            let cand: Vec<DVec3> = c.mesh.0.iter().copied().filter(|v| (v[axis] - edge).abs() <= 0.125 * ext[axis] && (v[apart] - at).abs() <= 0.1 * ext[apart]).collect();
-            let cand = if cand.is_empty() { vec![{ let mut p = mid; p[axis] = edge; p[apart] = at; on(c, p) }] } else { cand };
+            let cand: Vec<(DVec3, &str)> = mine.iter().flat_map(|q| q.mesh.0.iter().map(move |v| (*v, q.name.as_str()))).filter(|(v, _)| (v[axis] - edge).abs() <= 0.125 * ext[axis] && (v[apart] - at).abs() <= 0.1 * ext[apart]).collect();
+            let cand = if cand.is_empty() { vec![({ let mut p = mid; p[axis] = edge; p[apart] = at; on(c, p) }, c.name.as_str())] } else { cand };
             let best = cand
                 .iter()
-                .flat_map(|v| body.iter().map(move |i| (*v, *i)))
-                .map(|(v, i)| (prim::nearest(v, &a.pieces[i].mesh).0, v, i))
+                .flat_map(|(v, q)| body.iter().map(move |i| (*v, *q, *i)))
+                .map(|(v, q, i)| (prim::nearest(v, &a.pieces[i].mesh).0, v, q, i))
                 .min_by(|x, y| x.0.total_cmp(&y.0))
                 .ok_or("no body")?;
             if best.0 > reach {
                 return Err(format!("{}: its {} edge comes no nearer the body than {:.0} mm (a bracket reaches {:.0} mm)", c.name, ["x", "y", "z"][axis], best.0 * 1e3, reach * 1e3));
             }
-            Ok((best.1, a.pieces[best.2].name.clone(), c.name.clone()))
+            Ok((best.1, a.pieces[best.3].name.clone(), best.2.to_string()))
         };
-        // given places: the vertex nearest each of the lead's catalog part (all its pieces, when
-        // fitted as several: `fit.py` FIT_APART), fastened to the body piece nearest it
-        let mine: Vec<&Piece> = ids.iter().map(|k| &a.pieces[*k]).filter(|q| catalog(&q.name) == catalog(&c.name)).collect();
+        // given places: the vertex nearest each of the lead's catalog part, fastened to the body piece nearest it
         let at = |q: DVec3| -> Result<(DVec3, String, String), String> {
             let (v, cp) = mine.iter().map(|cp| (on(cp, q), cp)).min_by(|x, y| (x.0 - q).length().total_cmp(&(y.0 - q).length())).unwrap_or((on(c, q), &c));
             let (d, i) = body.iter().map(|&i| (prim::nearest(v, &a.pieces[i].mesh).0, i)).min_by(|x, y| x.0.total_cmp(&y.0)).ok_or("no body")?;
