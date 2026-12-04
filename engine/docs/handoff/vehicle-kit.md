@@ -1946,3 +1946,22 @@ part, `roofcmp.py` the roof's beams):
     found on turned sections and is retired. Next: the load path from the front rails and
     cowl into the hinge pillar and A-pillar, the strength between the front axle and the
     firewall.
+- Where the front is weak (strength across planes, body steel only, the same reduction rule for
+  every car). From 0.15 to 0.45 m behind the front axle, in the front rails' band (0.25-0.50 m
+  out from the centre line, 0.2-0.4 m up), the twin carries 113-151 kN, the converted cars
+  463-998. The twin's rail beams each carry 10-30 kN, together about the rail's own
+  Abramowicz-Jones crush force (about 70 kN at its section), which is right for that section.
+  The converted cars' rails there are rail and torque box together: the references' torque
+  boxes weigh 13-20 kg a pair, the twin's 1.7 kg (a small panel through four frame nodes). The
+  twin's front rail weighs 30 kg (references 10-23) because its member runs on under the floor
+  at the rail's own small section.
+  - Nodes along the front rails (`FRAME_SECTION_POINTS=front_rail FRAME_SECTION_LOCAL=1`,
+    every 0.5 m; the two walls are 6.5 cm apart, inside the 12 cm least spacing, so they merge
+    into one line): 52-54 of 67 (47-49 without), no energy created. Pictures beside the
+    reference: in the 64 offset the front folds up at the hood as the reference's does, and at
+    the 80 wall it ends nose low as the reference's does. Adopted as the baseline (local).
+    With all four corners (`FRAME_SECTION_CORNERS=1`) 48-50; as plain points (not local) 46-53.
+  - Still out: the roof (3-24 mm against 14-341), the pole's doors (196 and 99 mm), the pole's
+    side crush and seams, and the 64 offset's pitch (1.8 against 2.5). Next: the rail root and
+    torque boxes as their own part at the references' mass, so the rail's load reaches the
+    sills and floor.
