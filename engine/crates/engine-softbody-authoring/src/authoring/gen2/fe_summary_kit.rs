@@ -216,5 +216,76 @@ pub(super) fn files(name: &str, parts: &[Part], joins: &[Value], hard: &[HardPoi
         let at = |h: &HardPoint| parts.iter().position(|p| p.name == h.sheet).map(|i| json!({ "name": h.name, "part": i + 1, "pos_m": [h.pos.x, h.pos.y, h.pos.z] }));
         model["hard_points"] = hard.iter().map(|h| at(h).ok_or_else(|| format!("hard point {}: no sheet `{}`", h.name, h.sheet))).collect::<Result<Vec<Value>, String>>()?.into();
     }
-    Ok(vec![("model.json", serde_json::to_vec_pretty(&model).map_err(|e| e.to_string())?), ("nodes.f32", nodes), ("tris.u32", tris)])
+    let welds = std::env::var("KIT_WELD_FILES").is_ok_and(|v| v == "1").then(|| weld_files(parts, joins));
+    if welds.is_some() {
+        model["format"] = 2.into();
+    }
+    let mut out = vec![("model.json", serde_json::to_vec_pretty(&model).map_err(|e| e.to_string())?), ("nodes.f32", nodes), ("tris.u32", tris)];
+    if let Some((f, u)) = welds {
+        out.extend([("welds.f32", f), ("welds.u32", u)]);
+    }
+    Ok(out)
+}
+
+/// With `KIT_WELD_FILES=1` (off by default) the summary is format 2: every spot weld of the
+/// kit's joins as a weld record (`fe_import::summary::Weld`: its point, the gap it spans, its two
+/// parts, kind 0), the gap being the distance between the two sheets' nearest points to it, as a
+/// deck's weld spans its two sheets' mid-surfaces. Without them the cuts join two walls only
+/// within 4 mm, so a hat welded to the floor that closes it (a rear rail, a rail ahead of the
+/// axle) is read as open walls, up to four times the closed section's crush force, where the
+/// measured car's welds close the cell.
+fn weld_files(parts: &[Part], joins: &[Value]) -> (Vec<u8>, Vec<u8>) {
+    let near = |p: &Part, q: DVec3| -> DVec3 {
+        p.t.iter().map(|t| closest_on_tri(q, p.v[t[0] as usize], p.v[t[1] as usize], p.v[t[2] as usize])).min_by(|a, b| a.distance_squared(q).total_cmp(&b.distance_squared(q))).unwrap_or(q)
+    };
+    let (mut f, mut u) = (Vec::new(), Vec::new());
+    for j in joins.iter().filter(|j| j["kind"] == "spotweld") {
+        let (Some(a), Some(b)) = (j["a"].as_i64(), j["b"].as_i64()) else { continue };
+        let (Some(pa), Some(pb)) = (parts.get(a as usize - 1), parts.get(b as usize - 1)) else { continue };
+        for w in j["points_m"].as_array().into_iter().flatten() {
+            let Some(q) = (|| Some(DVec3::new(w[0].as_f64()?, w[1].as_f64()?, w[2].as_f64()?)))() else { continue };
+            // (`KIT_WELD_PAD=M`, a measurement only: every gap M wider)
+            let gap = near(pa, q).distance(near(pb, q)) + std::env::var("KIT_WELD_PAD").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
+            for x in [q.x as f32, q.y as f32, q.z as f32, gap as f32] {
+                f.extend(x.to_le_bytes());
+            }
+            for x in [(a - 1).min(b - 1) as u32, (a - 1).max(b - 1) as u32, 0] {
+                u.extend(x.to_le_bytes());
+            }
+        }
+    }
+    (f, u)
+}
+
+/// The point of triangle a b c nearest `p` (Ericson, Real-Time Collision Detection 5.1.5).
+fn closest_on_tri(p: DVec3, a: DVec3, b: DVec3, c: DVec3) -> DVec3 {
+    let (ab, ac, ap) = (b - a, c - a, p - a);
+    let (d1, d2) = (ab.dot(ap), ac.dot(ap));
+    if d1 <= 0.0 && d2 <= 0.0 {
+        return a;
+    }
+    let bp = p - b;
+    let (d3, d4) = (ab.dot(bp), ac.dot(bp));
+    if d3 >= 0.0 && d4 <= d3 {
+        return b;
+    }
+    let vc = d1 * d4 - d3 * d2;
+    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
+        return a + ab * (d1 / (d1 - d3));
+    }
+    let cp = p - c;
+    let (d5, d6) = (ab.dot(cp), ac.dot(cp));
+    if d6 >= 0.0 && d5 <= d6 {
+        return c;
+    }
+    let vb = d5 * d2 - d1 * d6;
+    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
+        return a + ac * (d2 / (d2 - d6));
+    }
+    let va = d3 * d6 - d5 * d4;
+    if va <= 0.0 && d4 - d3 >= 0.0 && d5 - d6 >= 0.0 {
+        return b + (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6)));
+    }
+    let d = 1.0 / (va + vb + vc);
+    a + ab * (vb * d) + ac * (vc * d)
 }

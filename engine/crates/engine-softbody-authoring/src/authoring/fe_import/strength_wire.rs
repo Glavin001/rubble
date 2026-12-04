@@ -430,7 +430,7 @@ fn along_car(d: &Draft, by_group: &BTreeMap<usize, (Vec<usize>, Vec<usize>)>, ma
     let mut rate = Vec::new();
     for (k, &z) in zs.iter().enumerate() {
         let pl = Plane::new(DVec3::new(w.c[0], w.c[1], z), DVec3::Z);
-        let sec = index.cut(&pl, &copt);
+        let sec = index.cut(&pl, &copt); walls_debug(&sec, z);
         let ps = measured(index, &pl, &copt, &sec, cab.measure(z));
         rz.push(ps.iter().map(|p| p.force_n).sum::<f64>());
         rate.push(section_rate(index, &sec));
@@ -485,6 +485,25 @@ fn share_debug(d: &Draft, pl: &Plane, z: f64, pieces: &[Piece], cs: &[(usize, [f
         let (got, _) = partition(std::slice::from_ref(p), cs, &[]);
         let to: Vec<String> = got.iter().map(|(&i, f)| { let b = &d.beams[i]; format!("{}-{} {:.1}", d.nodes[b.a].name, d.nodes[b.b].name, f * 1e-3) }).collect();
         eprintln!("share z {z:.3} part {} {} {:.1} kN {:.3?} {:.3?} -> {}", p.part, if p.cell { "cell" } else { "strip" }, p.force_n * 1e-3, pl.at(p.lo), pl.at(p.hi), to.join("; "));
+    }
+}
+
+/// `FE_WALL_DEBUG=Z0,Z1,X0,X1,Y0,Y1` (measuring only): at each along-car cut between Z0 and Z1,
+/// every wall reaching into the box x X0..X1, y Y0..Y1: its part, its ends and each segment's
+/// cell (`-` open), to see why a section does or does not close.
+fn walls_debug(sec: &super::cut::Section, z: f64) {
+    let Ok(v) = std::env::var("FE_WALL_DEBUG") else { return };
+    let r: Vec<f64> = v.split(',').filter_map(|x| x.parse().ok()).collect();
+    if r.len() != 6 || z < r[0] || z > r[1] {
+        return;
+    }
+    for (k, w) in sec.walls.iter().enumerate() {
+        let pts: Vec<DVec3> = w.pts.iter().map(|q| sec.plane.at(*q)).collect();
+        if !pts.iter().any(|p| p.x >= r[2] && p.x <= r[3] && p.y >= r[4] && p.y <= r[5]) {
+            continue;
+        }
+        let cells: String = sec.graph.seg_cell.get(k).map_or(String::new(), |c| c.iter().map(|x| x.map_or("-".to_string(), |i| i.to_string())).collect::<Vec<_>>().join(""));
+        eprintln!("wall z {z:.3} part {} closed {} {} pts {:.3?} .. {:.3?} cells {cells}", w.part, w.closed, pts.len(), pts.first().map(|p| [p.x, p.y]), pts.last().map(|p| [p.x, p.y]));
     }
 }
 
