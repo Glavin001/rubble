@@ -418,9 +418,7 @@ pub fn share_bolts_in(seeds: &mut [DVec3], tags: &[String], on: bool) -> (Vec<f6
     (dist, shared)
 }
 
-pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
-    super::skin_fit::fit(s, o)
-}
+pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> { super::skin_fit::fit(s, o) }
 pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     let cls = classify::classify(s, &o.hints)?;
     let sites = hardware::sites(s, &cls);
@@ -471,7 +469,6 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     // a body node within its reach of the surface or the bottom (not a mount's or a hub link's)
     let low: Vec<Vec<DVec3>> = (0..cls.groups.len()).map(|g| surface.0[g].iter().chain(&surface.2[g]).chain(&surface.3[g]).filter(|x| x.kind != skin_surface::GLASS).map(|x| x.p).collect()).collect();
     let fixed: Vec<Vec<DVec3>> = (0..cls.groups.len()).map(|g| (0..seeds[g].len()).filter(|&k| tags[g][k].starts_with("mount") || tags[g][k] == "hub links").map(|k| seeds[g][k]).collect()).collect();
-
     // a bumper beam's nodes on its outer wall after its bolt sites (`bumper::front_seeds`)
     for g in 0..cls.groups.len() {
         let sites = seeds[g].clone();
@@ -486,6 +483,7 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
         let pts = skin_surface::surface_nodes(&surface.0[g], &at, &cls, g, sym, draft::MIN_BEAM, nodes::GROUND_CLEAR, nodes::SNAP);
         pts.iter().map(|p| if sym && p.x != 0.0 { 2 } else { 1 }).sum()
     };
+    super::local_points::second_pass(s, &cls, &d, &mut seeds, &mut tags, &mut budget, |sd, bd, dd| drop(nodes::place(s, &cls, sd, bd, &outer, &surface.0, &need, dd)));
     let cands = nodes::place(s, &cls, &seeds, &mut budget, &outer, &surface.0, &need, &mut d);
     let node_use = node_use(&cls, &seeds, &tags, &budget, &cands);
     rigidifiers(&cls, &mut d);

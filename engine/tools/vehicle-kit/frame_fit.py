@@ -405,7 +405,9 @@ def main():
                 offs = [(a * hu, b * hv) for a in (-1, 1) for b in (-1, 1)] if os.environ.get("FRAME_SECTION_CORNERS") == "1" else [(-hu, 0.0), (hu, 0.0)]
                 for a, b in offs:
                     pts.append([round(c[d] + a * u[d] + b * v[d], 4) for d in range(3)])
-            q.setdefault("points", []).extend(pts)
+            # FRAME_SECTION_LOCAL=1 (off by default): as the part's `local_points`, which the reduction
+            # adds without moving the car's other nodes (fe_import::local_points)
+            q.setdefault("local_points" if os.environ.get("FRAME_SECTION_LOCAL") == "1" else "points", []).extend(pts)
             q["points_reach"] = max(q.get("points_reach", 0.05), 0.05)
             warn.append(f"section points {key}: {len(pts)}")
     # FRAME_PIN_NODES=COARSE_JSON (unset by default, a measurement): every body node of an earlier

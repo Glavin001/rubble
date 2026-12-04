@@ -58,7 +58,7 @@ pub fn hard_point_seeds(s: &Summary, cls: &Classification, seeds: &mut [Vec<DVec
     if after != std::env::var("FE_HARD_AFTER").is_ok_and(|v| v == "1") {
         return;
     }
-    for h in &s.model.hard_points {
+    for h in s.model.hard_points.iter().filter(|h| !super::local_points::is_local(&h.name)) {
         if let Some(classify::Host::Group(g)) = s.part_index.get(&h.part).map(|&i| cls.host[i]) {
             seeds[g].push(DVec3::from_array(h.pos_m));
             tags[g].push(format!("hard point {}", h.name));

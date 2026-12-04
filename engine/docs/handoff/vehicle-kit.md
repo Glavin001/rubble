@@ -1834,3 +1834,19 @@ part, `roofcmp.py` the roof's beams):
   placement has to be made local (the plan's step 3: a change at one place leaves the nodes
   elsewhere where they were) before rows are compared again. Pinning is not that: snapped onto the
   fitted sheets, about a third of the earlier build's body nodes are not kept.
+- Correction: the "sill on two lines" never had two lines. The placement keeps nodes at least
+  0.12 m apart (`MIN_SEP`) and the sill is 95 mm wide, so of the two walls' points one is always
+  skipped; what the section points added were nodes on the sill's outer wall halfway between its
+  stations, bays of about 0.24 m under the door instead of 0.48 m. A 1 % gauge change on any of
+  four parts moves no node and the rows by no more than the four meshes' own spread (55-59), so
+  the gauges are robust; only added seeds reshuffle.
+- Local hard points (`fe_import::local_points`): a kit hard point named `local_...` (a fitted
+  part's `local_points`; `FRAME_SECTION_LOCAL=1` puts the section points there) is added without
+  moving the car's other nodes. The nodes are placed once without them, then again with them
+  first and the first placement's nodes after, and the group's count grows by the points taken.
+  A car without local points is placed as before. The sill's stations added this way change
+  only the sill (two nodes added under the door, its end nodes 9-11 cm onto its end stations).
+  With the placement held, the finer sill shortens the pole's door row from about 100 to 75 mm
+  and loses about five rows elsewhere: in the frontal and offset crashes the far door's
+  opening, the pitch and the seams then change less than the references'. The finer sill is
+  not adopted; the pole needs a cause that does not stiffen the cabin in a frontal crash.

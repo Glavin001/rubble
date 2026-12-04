@@ -72,8 +72,10 @@ pub fn add(a: &mut Assembly, parts: &serde_json::Map<String, Value>) -> usize {
 /// sheet and is left out. Returns how many were placed.
 pub fn declared(a: &mut Assembly, parts: &serde_json::Map<String, Value>) -> usize {
     let mut pts = Vec::new();
-    for (name, part) in parts {
-        let Some(list) = part["points"].as_array() else { continue };
+    // a part's `local_points` are placed the same way, named `local_...`: the reduction adds them
+    // without moving the car's other nodes (`fe_import::local_points`)
+    for (name, part, tag) in parts.iter().flat_map(|(n, p)| [(n, p, "declared"), (n, p, "local")]) {
+        let Some(list) = part[if tag == "local" { "local_points" } else { "points" }].as_array() else { continue };
         let reach = part["points_reach"].as_f64().unwrap_or(0.05);
         let mine = |p: &&super::asm::Piece| p.name == *name || p.name.strip_prefix(name.as_str()).and_then(|s| s.strip_prefix("_s")).is_some_and(|k| k.parse::<u32>().is_ok());
         let pieces: Vec<&super::asm::Piece> = a.pieces.iter().filter(mine).collect();
@@ -81,7 +83,7 @@ pub fn declared(a: &mut Assembly, parts: &serde_json::Map<String, Value>) -> usi
             let Some(q) = (|| Some(DVec3::new(q[0].as_f64()?, q[1].as_f64()?, q[2].as_f64()?)))() else { continue };
             let best = pieces.iter().map(|p| { let (d, at) = prim::nearest(q, &p.mesh); (d, at, p.name.clone()) }).min_by(|x, y| x.0.total_cmp(&y.0));
             if let Some((_, at, sheet)) = best.filter(|b| b.0 <= reach) {
-                pts.push((format!("declared_{name}_{k}"), sheet, at));
+                pts.push((format!("{tag}_{name}_{k}"), sheet, at));
             }
         }
     }
