@@ -4734,3 +4734,21 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
     (`rplrf`): 52. A trade, not a step; the measure stands (the twin's front path is the
     outlier against every reference) and the next is the low line's own strength, which the
     reference carries in one member and the twin splits between rail and subframe.
+  - The second twin's low front line, beam by beam (planes 0.23 and 0.43 m ahead of the front
+    axle): the reference carries about 930 kN at 0.25-0.31 m above the ground in four beams, its
+    subframe's arms from the subframe's nodes to the bumper's lowest node (two of about 150 kN,
+    two of about 85 kN a side); its rail at 0.33-0.37 m carries under 10 kN a beam. The twin's
+    subframe member lies on those same nodes but is the only front member the gauge fit left
+    out (the rails and torque box at the references' most, the subframe at the middle of their
+    by-area gauge: 2.2 mm, 7.7 kg a side, about 60 kN a side after the reduction); above 0.55 m
+    it carries about 430 kN where the reference carries about 240 (the wheel uprights' top
+    mounts, 127 kN a side, and the engine's ties). The subframe through the same fit (q 1,
+    capped at the references' heaviest subframe: 3.8 mm, 13.3 kg a side; `rpsf`): 56 of 67, the
+    offset pitch rows move the wrong way (1.9 to -0.6 degrees against at least 2.3), the wall
+    pitch goes from +1.4 to -3.5, and the 32 km/h pole creates 0.2 % (against at most 0.3 % in
+    the references, marked out by the zero bar). With the rail on the low nodes as well
+    (`rplrs`): offset pitch -5.6 and -4.7, 56. A stronger low line pitches the car's rear down,
+    not up, so the height of the front's strength is not what holds the twin's pitch low (two
+    tries on it, both the wrong sign); the next is where the pitch moment comes from in the
+    reference's offset crash (the moment of the barrier's force and of the wheel's load about
+    the centre of mass, sampled in time) before another structural change.
