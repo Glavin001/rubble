@@ -3701,3 +3701,11 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
   millimetre; the real flange bears only once the door has closed its gap. Next of Fable's list:
   the staggered second layer on the door (geometry, no new beam kind), judged first by the plan
   moment at a cut through the door at the pole (no simulation).
+- The door's plastic moment in plan at the pole's station (beams crossing z -1.43, yield x |cos|
+  along the car, about their plastic neutral axis, by height): 2.9 kNm at 0.25-0.45 m, 40.9 at
+  0.45-0.65 (417 kN over 0.36 m across), 2.6 at 0.65-0.85, none above. So the twin's door is not
+  a one-layer mechanism at mid height (Fable's first rule, the staggered second layer, would add
+  little there); it is weak below 0.45 m and above 0.65 m, where the pole also bears (deepest
+  door nodes at 0.40 and 0.56 m). Fable's fourth rule (the plan couple moved, not added) can only
+  be smaller than the adding version's 117 -> 104 mm; not built. Left: its third (staggered sill
+  walls with the axial capacity held), which carries the low band.
