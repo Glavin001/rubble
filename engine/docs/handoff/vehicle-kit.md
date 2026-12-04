@@ -2842,3 +2842,6 @@ part, `roofcmp.py` the roof's beams):
     tries on the diagonal (the layout, the tray): the remaining difference is which beams the
     reduction makes from the same steel round the rail root, a rung-2 finding (the twin has 34
     beams between matched nodes the reference lacks), not a part's shape.
+    A third try, the reference's fender nodes declared (`fit_points.py`, fenders as body; both
+    reductions make the fender body): the declared seed does not survive the reduction (the
+    nearest twin node stays 128 mm away) and the diagonal is unchanged (60 kN); reverted.
