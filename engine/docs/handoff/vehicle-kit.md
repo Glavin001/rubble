@@ -4555,3 +4555,15 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
     left 30 -> 41 (right inside), the 80 wall 29 / 34 -> 36 / 46, the 80 offset's left 33 -> 42.
     The 80 wall's roof goes just out (2.4 against 3.2 mm). First change in this series that
     moves the door rows; still short in the offsets (references from 53, 65 and 126 mm).
+  - With the door's inner panel at the thinnest of the references' gauge range (`rpt0`,
+    `door_front_inner=0`; the second twin's door was 53 kg against its reference's 39.8): 56
+    of 67, up from 50. The frontal door rows of the 56 wall, the 64 offset and the 80 wall come
+    inside (the 80 offset's left 100 mm against at least 126); no energy created. Out: the
+    pole's door (32 km/h 119 mm against at most 55; 80 km/h 428 against 338), the frontal roof
+    and pitch rows, the 32 km/h pole's front crush. At half the inner's gauge (`rptd`) 51; with
+    the intrusion beam at the thickest as well (`rpt0b`) 55 (the 80 km/h pole's door 403).
+    Outline sheets beside the reference, by eye: both fronts fold ahead of the cabin in the 56
+    wall, the twin's door creasing at its upper front corner at the most crush where the
+    reference's door ring stays square; both wrap the 80 km/h pole at mid-cabin alike. `rpt0`
+    is the second twin's best build (local recipe: `frame_map13`, the rail root under the cap,
+    `door_front_inner=0`); the pole's door is next (the thinner inner gives in the pole).
