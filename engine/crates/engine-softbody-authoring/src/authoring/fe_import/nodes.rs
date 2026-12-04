@@ -112,6 +112,7 @@ pub fn fps(c: &Cands, seeds: &[DVec3], budget: usize, mirror: bool) -> Vec<DVec3
 /// was given 6, and its skin's last unit then had no centre-plane place: 11 nodes against 12).
 #[allow(clippy::too_many_arguments)]
 pub fn fps_in(c: &Cands, seeds: &[DVec3], budget: usize, mirror: bool, allowed: Option<&[bool]>, stop: f64, exact: bool) -> Vec<DVec3> {
+    let seeds = &super::seed_cut::cut(c, seeds, budget, mirror);
     let pts = &c.grid.pts;
     let ok: Vec<bool> = pts.iter().map(|p| (!mirror || p.x > -SNAP) && p.y >= GROUND_CLEAR).collect();
     let snap = |p: DVec3| if mirror && p.x.abs() < SNAP { DVec3::new(0.0, p.y, p.z) } else { p };
@@ -503,6 +504,7 @@ pub fn place(s: &Summary, cls: &Classification, seeds: &[Vec<DVec3>], budget: &m
                     }
                     r
                 };
+                super::seed_cut::set_current((gr.kind == Kind::Body).then_some(g));
                 let (mut pts, mut st, mut sk) = settle_c(&sd, n);
                 if let Some((k, why)) = seed_takes::count_short(s, cls, g, &c, &sd, st, sym) {
                     n += k;
@@ -542,6 +544,7 @@ pub fn place(s: &Summary, cls: &Classification, seeds: &[Vec<DVec3>], budget: &m
                 if let Some(b) = budget.parts[g].as_mut() {
                     (b.structure, b.skin) = (st, sk);
                 }
+                super::seed_cut::set_current(None);
                 super::place_dump::record(&gr.name, &pts, &seeds[g], &c);
                 for (k, p) in pts.iter().enumerate() {
                     if !sym {

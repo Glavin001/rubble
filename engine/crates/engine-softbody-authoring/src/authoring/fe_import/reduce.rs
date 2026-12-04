@@ -333,6 +333,7 @@ fn node_use(cls: &Classification, seeds: &[Vec<DVec3>], tags: &[Vec<String>], bu
 fn structure_seeds(cls: &Classification, index: &CutIndex, outer: &[Vec<DVec3>], budget: &Budget, side_frame: bool, seeds: &mut [Vec<DVec3>], tags: &mut [Vec<String>]) -> Vec<super::members::SideFrame> {
     // members first, with depth (rulebook N8-N10): after the mounts, the real members' stations
     // (inner, then their ends), within members::MEMBER_SHARE of the group's count
+    super::seed_cut::set_member_start(seeds.iter().map(Vec::len).collect());
     let counts: Vec<Option<usize>> = (0..cls.groups.len()).map(|g| budget.count(g)).collect();
     // the side frame's members (sills, pillars, roof rails: rulebook §1 "The side frame") get
     // their two rows below; a member seed on their sections is theirs, not another member's

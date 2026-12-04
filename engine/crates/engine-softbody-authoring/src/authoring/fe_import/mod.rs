@@ -38,6 +38,7 @@ pub mod place_dump;
 pub mod reduce;
 pub mod rule_gate;
 pub mod report;
+pub mod seed_cut;
 pub mod seed_takes;
 pub mod skin;
 pub mod skin_checks;

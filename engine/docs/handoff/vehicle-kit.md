@@ -3807,3 +3807,19 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
       nodes for the two builds). Next: a cut that keeps the count and is local (the seeds
       past the count dropped where the seeds are densest, not at the list's end), then the
       skin fit the same way.
+    - A local cut that keeps the count (`FE_SEED_CUT=dense`, `seed_cut.rs`, off by default:
+      the sites and joints in order, then every member station that stands apart, the densest
+      dropped until the count holds). Byte for byte with it off; with it on the body keeps
+      140 / 151 nodes and the front subframe build moves no node behind z -1.5 (before: to
+      the rear bumper). The base twin under it keeps 3 front rail, 2 sill and 1 cowl station
+      (none before) and loses the roof rail's 3 and 3 of the A-pillar's 5: it dives for the
+      first time (pitch +1.9 / +1.6 / +0.8 / +2.9 / +1.1 / +0.9, walls in range, offsets
+      under the references' +2.5 / +2.3), but the rows fall to 45-49, the pole door opens
+      99.6 mm and the left side crushes 190-293 mm in the frontals. Under the same cut the
+      front subframe as a member reads 52-53 of 67 (the best on this twin) with the nose
+      lifting again (-0.6 / -0.7 in the offsets) and the pole door 107 mm. So pitch follows
+      which stations stand (rail stations low ahead of the firewall make it dive; the
+      greenhouse ring's hold the cabin), and the count cannot hold both. Not a default; kept
+      as the instrument for judging a part change on one placement (both builds under it).
+      Next: the body's count against the reference's own body nodes (the reference has 457
+      nodes in all), so the rails and the ring both stand.
