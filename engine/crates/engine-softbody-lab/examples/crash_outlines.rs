@@ -226,12 +226,17 @@ fn main() -> Result<(), String> {
     // `--set key=value` (repeatable): the scenario's own parameters, as `crash_ref` takes
     // them (`--set car=local:camry/car.pc --set speed=80`, with RUBBLE_LOCAL_MODS).
     let sets: Vec<(String, String)> = a.windows(2).filter(|w| w[0] == "--set").filter_map(|w| w[1].split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect();
-    let s = if sets.is_empty() {
+    let mut s = if sets.is_empty() {
         s
     } else {
         let (f, base) = s.family().ok_or_else(|| format!("{} has no family", s.id))?;
         s.with_values(&f.parse_onto(base, &sets)?)?
     };
+    // `--moments 0,20,40`: these moments (ms after first contact, named `tN`) in place of the
+    // scenario's, for time histories of positions with `--positions`.
+    if let Some(list) = flag("--moments") {
+        s.moments = list.split(',').map(|x| x.trim().parse::<f32>().map(|t| cr::Moment { name: format!("t{t}"), after_impact_ms: t })).collect::<Result<_, _>>().map_err(|e| format!("--moments: {e}"))?;
+    }
     let contact = flag("--contact").map_or(Ok(Contact::Edge), |x| {
         Contact::from_name(&x).ok_or(format!("no contact setting {x}"))
     })?;
