@@ -372,6 +372,12 @@ def main():
         # (a second member of one catalog part: "floor_cross_member#2", the part floor_cross_member_2_c)
         base, _, k = cat.partition("#")
         parts[f"{base}_{k}_c" if k else f"{cat}_c"] = dict(member(base, [[ix[n] for n in rung] for rung in rungs], P, sec, gy, warn), side="c")
+    if os.environ.get("FRAME_DOOR_UPPER") == "1":  # (off by default) door_upper.py
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("door_upper", os.path.join(os.path.dirname(os.path.abspath(__file__)), "door_upper.py"))
+        du = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(du)
+        du.add(parts, rect16, warn)
     for key, rows in cmap.get("panels", {}).items():
         if key.endswith("_c"):
             parts[key] = dict(panel(key[:-2], [[[ix[n] for n in r] for r in row] for row in rows], P, gy), side="c")

@@ -4687,3 +4687,18 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
     146 mm), so the difference is the side folding at the pole, not the pillar holding. The
     twin's B-pillar is not weaker along the car at latch height (139-284 kN, 2-10 kN·m against
     the reference's 27-143 and 1-8).
+  - The door's upper reinforcement from the references' measurement (`FRAME_DOOR_UPPER=1`,
+    `tools/vehicle-kit/door_upper.py`, off by default: one tube the door inner's length at 0.815
+    of the door's height, 0.105 m in, 160 kN along the car), with the three parts under every
+    reference's by-area gauge brought to its middle (door inner, floor and rear cross members;
+    those alone, `rpin`: 116 mm). At the door inner's steel the tube came to 148 mm square
+    (`rpup`, 53 of 67: the 32 km/h pole door 94 mm, the 80 km/h one inside its range for the
+    first time); at the intrusion beam's steel (1.82 mm, 751 MPa) to 29 mm (`rpu2`, 52: 120 mm,
+    and five frontal door rows under, the stiff rod carrying the front's load to the B-pillar).
+    With the reference's window frame as well (`rpuf` 57 of 67, `rpf2` 55). The belt-and-frame
+    bound with the parts brought into range (`rpbr`): 77 mm, 54. So the door's structure moves
+    the 80 km/h pole door into range and the 32 km/h one to 77-94, not to 55, and every door
+    strong enough for the pole takes frontal door rows under. Two tries on the measured rule;
+    stepping back: the 32 km/h row is the side folding at the pole (the gauge's ends pulled
+    together), and the next measure is what spreads the pole's load along the reference's side
+    (its floor and sill moving in as one over 1.75 m) against the twin's.
