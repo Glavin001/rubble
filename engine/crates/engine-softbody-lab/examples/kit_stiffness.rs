@@ -15,6 +15,10 @@
 //!   front left tower and down at the right. kN·m per degree of the front patches' roll.
 //! - Bending: the rear towers held (x, y, z), the front towers held vertically; 1 kN down at
 //!   each sill. N/mm of the sills' mean deflection.
+//! - Racking: every body node in the lowest 35 % of the skin box's height held (x, y, z); 1 kN
+//!   forward at each of two roof points (25 % of the width out each side, 98 % of the height up,
+//!   mid-wheelbase), the load a frontal crash's deceleration puts on the greenhouse. N/mm of the
+//!   roof points' mean travel along the car.
 //! - Mass: the total, the centre of mass (ahead of the axles' middle; above the lowest node,
 //!   a tyre's bottom) and the inertia about it (the vehicle kit's rung 4).
 //! - Modes: the body's nodes (parts named `…body`) free-free, springs to other parts dropped:
@@ -235,8 +239,8 @@ fn modes(km: &[f64], n: usize, mass: &[f64], count: usize) -> Vec<(f64, Vec<f64>
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    println!("| car | kg | COM ahead of mid-wheelbase, up mm | pitch, yaw, roll kg·m² | torsion kN·m/deg | bending N/mm | weak pivots (t, b) | body nodes | body modes < 1 Hz | lowest six ≥ 1 Hz |");
-    println!("|---|---|---|---|---|---|---|---|---|---|");
+    println!("| car | kg | COM ahead of mid-wheelbase, up mm | pitch, yaw, roll kg·m² | torsion kN·m/deg | bending N/mm | racking N/mm | weak pivots (t, b) | body nodes | body modes < 1 Hz | lowest six ≥ 1 Hz |");
+    println!("|---|---|---|---|---|---|---|---|---|---|---|");
     let mut places: Option<Vec<Vec3>> = None;
     for a in args {
         let (label, rest) = a.split_once('=').unwrap_or((&a, &a));
@@ -273,9 +277,10 @@ fn main() {
             let half = 0.5 * (f.front_axle - f.rear_axle);
             let l = [rel(at(Vec3::new(0.30 * w, 0.55 * h, half))), rel(at(Vec3::new(0.30 * w, 0.55 * h, -half))), rel(at(Vec3::new(0.40 * w, 0.15 * h, 0.0)))];
             let m = |v: Vec3| Vec3::new(-v.x, v.y, v.z);
-            vec![l[0], m(l[0]), l[1], m(l[1]), rel(at(Vec3::new(0.0, 0.55 * h, half))), l[2], m(l[2])]
+            let roof = rel(at(Vec3::new(0.25 * w, 0.98 * h, 0.0)));
+            vec![l[0], m(l[0]), l[1], m(l[1]), rel(at(Vec3::new(0.0, 0.55 * h, half))), l[2], m(l[2]), roof, m(roof)]
         });
-        let [fl, fr, rl, rr, fc, sl, sr] = std::array::from_fn(|k| at(places[k]));
+        let [fl, fr, rl, rr, fc, sl, sr, ol, or] = std::array::from_fn(|k| at(places[k]));
         for (nm, i, q) in [("front L", fl, places[0]), ("front R", fr, places[1]), ("rear L", rl, places[2]), ("rear R", rr, places[3]), ("front centre", fc, places[4]), ("sill L", sl, places[5]), ("sill R", sr, places[6])] {
             eprintln!("{label}: {nm}: {} ({:.0} mm from the place)", car.node_name(free[i]), 1e3 * (rel(i) - q).length());
         }
@@ -290,6 +295,9 @@ fn main() {
         let (ub, wb) = statics(&km, n, &[rear, vec![(fl, 1), (fr, 1)]].concat(), &[(sl, 1, -1e3), (sr, 1, -1e3)]);
         let defl = -0.5 * (ub[3 * sl + 1] + ub[3 * sr + 1]);
         let bending = 2e3 / (defl * 1e3);
+        let floor: Vec<(usize, usize)> = (0..free.len()).filter(|&i| rel(i).y < 0.35 * h && pick_from.contains(&free[i])).flat_map(|i| (0..3).map(move |ax| (i, ax))).collect();
+        let (ur, _) = statics(&km, n, &floor, &[(ol, 2, 1e3), (or, 2, 1e3)]);
+        let racking = 1e3 / (0.5 * (ur[3 * ol + 2] + ur[3 * or + 2]) * 1e3);
         let mass: Vec<f64> = body.iter().map(|&i| s.nodes[i].mass as f64).collect();
         let (kb, nb) = assemble(&sp, &body, nn);
         let md = modes(&kb, nb, &mass, 12);
@@ -320,6 +328,6 @@ fn main() {
         }
         let ground = s.nodes.iter().map(|q| q.pos.y).fold(f32::MAX, f32::min) as f64;
         print!("| {label} | {kg:.0} | {:.0}, {:.0} | {ip:.0}, {iy:.0}, {ir:.0} ", 1e3 * (com.z - mid as f64), 1e3 * (com.y - ground));
-        println!("| {torsion:.2} | {bending:.0} | {wt}, {wb} | {} | {under} | {} |", body.len(), six.join(", "));
+        println!("| {torsion:.2} | {bending:.0} | {racking:.0} | {wt}, {wb} | {} | {under} | {} |", body.len(), six.join(", "));
     }
 }

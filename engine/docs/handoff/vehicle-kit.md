@@ -4817,3 +4817,14 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
     racking is not held by any one of those parts. Kept off. Next: which beams carry the roof's
     forward shear in the 64 offset (the elastic work by part at the racking's peak,
     `CRASH_ELASTIC_DUMP`), against the first twin's, whose roof stays 120 mm forward.
+  - What racks the reference's roof (64 offset). Plastic work by zone (`CRASH_BEAM_WORK`): the
+    second reference's greenhouse (cabin span, above 0.95 m) yields 1.0 kJ, the second twin's 1.6,
+    the first twin's 10.4 (its struck A-pillar foot, 0.6-0.7 m behind the axle, in 12-15 kN
+    beams; the coupe's A-pillar foot stands 1.0 m back, and the second twin's is where its
+    reference's is). Static racking (`kit_stiffness`, new case: the lowest 35 % of the body held,
+    1 kN forward at two roof points mid-wheelbase): the second reference 1835 N/mm, the second
+    twin 1770, the first twin 2951, the converted mid-size 2424. So the second twin's greenhouse
+    is neither stronger nor stiffer than its reference's: its roof's own inertia (about 47 kg at
+    30 g) racks either by about 8 mm, and the reference's 70 mm comes from below the greenhouse
+    (the floor under the roof pushed back and its centre sinking 22 mm), not from the pillars.
+    The next is the cabin floor's motion under the roof in both cars, node by node.
