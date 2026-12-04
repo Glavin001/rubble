@@ -378,6 +378,22 @@ def main():
         du = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(du)
         du.add(parts, rect16, warn)
+    # FRAME_TUNNEL_OPEN=1 (off by default): the tunnel as it is built, an inverted U welded to the
+    # floor along its flanges and open below (the driveshaft's and exhaust's way), not a closed box:
+    # the box carried the floor's centre in bending and crush as a tube of its full outline.
+    if os.environ.get("FRAME_TUNNEL_OPEN") == "1":
+        for p in parts.values():
+            if p.get("catalog") != "tunnel" or p.get("form") != "member":
+                continue
+            m = p["member"]
+            xs = [q[0] for q in m["sections"][0]]
+            ys = [q[1] for q in m["sections"][0]]
+            a, b, y0 = 0.5 * (max(xs) - min(xs)), max(ys), min(ys)
+            u = [(a, y0), (a, 0.5 * (y0 + b)), (a, b), (a / 2, b), (0.0, b), (-a / 2, b), (-a, b), (-a, 0.5 * (y0 + b)), (-a, y0)]
+            m["sections"] = [[[round(x, 5), round(y, 5)] for x, y in u]] * len(m["path"])
+            m["closed"] = False
+            L = sum(math.dist(m["path"][i], m["path"][i + 1]) for i in range(len(m["path"]) - 1))
+            p["mass_kg"] = round(L * (2 * a + 2 * (b - y0)) * p["gauge_m"] * 7850.0, 3)
     for key, rows in cmap.get("panels", {}).items():
         if key.endswith("_c"):
             parts[key] = dict(panel(key[:-2], [[[ix[n] for n in r] for r in row] for row in rows], P, gy), side="c")

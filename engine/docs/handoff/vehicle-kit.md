@@ -4806,3 +4806,14 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
   1 m in the cabin is the reference's (45 against 47 kg; the first twin and the mid-size 120).
   The next is the floor's centre under the transmission: what holds it up against the
   reference's 22 mm sink (the block's stops or the tunnel's own section), measured by node.
+  - The tunnel's section: the fit draws every member as a closed box, so the tunnel was a closed
+    350 x 115 mm tube on the floor's centre line; a tunnel is an inverted U welded to the floor
+    along its flanges and open below. `FRAME_TUNNEL_OPEN=1` (off by default, `frame_fit.py`): the
+    tunnel an open U (its mass follows the three sides, 7.2 kg; the rest rides). With the tyre
+    stops (`rpto`): 56 of 67; the 80 pole's roof row 7 to 54 mm (the references at least 61), the
+    first roof row to move, and the pole's cabin width just past the references' most (115
+    against 111); the frontal roof rows stay 2-7 mm and their racking springs back. Three tries
+    on the roof rows (tunnel gauge, greenhouse gauge, tunnel section): the frontal cabin's
+    racking is not held by any one of those parts. Kept off. Next: which beams carry the roof's
+    forward shear in the 64 offset (the elastic work by part at the racking's peak,
+    `CRASH_ELASTIC_DUMP`), against the first twin's, whose roof stays 120 mm forward.
