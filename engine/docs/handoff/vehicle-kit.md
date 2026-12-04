@@ -2255,3 +2255,20 @@ part, `roofcmp.py` the roof's beams):
   7.8 degrees; the walls' side crush (left 12-16 mm against 20-112 at 56 km/h, 24-32 against
   47-285 at 80; right 26-29 against 19-64); the offsets' seams (p90 32 and 50 mm, from 35
   and 64); the 80 km/h pole's far door 60 (from 66).
+- The walls' pitch, continued (56 km/h wall, forces from springs times strain, capped at
+  yield):
+  - The forces on the subframe from its mounts (body front, middle and rear; engine) are
+    alike in both cars. The twin's subframe carries 281 kN across the plane behind the axle
+    at 40 ms against about 126 kN through all its beams, so about 150 kN reach it by
+    contact. Four of its front nodes touch the wall itself; the measured car's press on its
+    crushed cover's lower lip (8-18 mm from the cover's triangles).
+  - The fitted cover's lower lip matches the measured one station by station (down to 0.20
+    m, the same crease at 0.28 m). The reduction puts a node on it in the measured car (0.27
+    m up, 0.51 m out) and none in the twin (lowest 0.41 m: the carried foam box's corner).
+    The plastic work ahead of the cabin is alike (92.0 against 91.6 kJ, by height band and
+    group). Open: whether that lip node, the subframe's load and the pitch are one cause.
+- Fastenings, 72 (75-110), counted again: the engine on its subframe at 4 places (the
+  measured car 3) and the subframe on the body at 4 (5) come from the same clustering
+  (0.15 m, greedy) fed with different join points: the measured reduction's are its own
+  classes' joins, the twin's the summary's join list through `fit_lumps.py`. No physical
+  fastener is missing; the row stays out by 3 and is not mimicked.
