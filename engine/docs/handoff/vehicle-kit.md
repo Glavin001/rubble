@@ -2953,6 +2953,8 @@ part, `roofcmp.py` the roof's beams):
     547/512 at -1.5); the contact by height (each car's nodes reach the pole's face alike at
     every height to 40 ms; door skin triangles span the station on both). A node at the
     twin's sill front (z -0.42) that swings 530 mm is a front suspension arm's mount moving with
-    the wheel, not the sill. Left to measure: the elastic stiffness (springs, not yield) of the
-    side between the pillars, and the A-pillar's joint to the cowl and front structure (what
-    lets the front turn as a piece).
+    the wheel, not the sill. The side's springs (the emitted beamSpring times cos2 times
+    length, along the car) are no softer either: sill 8.4 MN against 6.6 at z -1.2, roof 10.8
+    against 8.3, mid 0.5 against 0.5. Left to measure: the A-pillar's joint to the cowl and front
+    structure, the far side, and the front's yaw inertia about the pole (what lets the front turn
+    as a piece).
