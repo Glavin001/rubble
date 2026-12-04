@@ -5020,3 +5020,13 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
   the same deceleration. Next: the same split at the 80 wall, and whether the reference's body
   frame stores less because its front folds out of line (its frame's beams after the peak) or
   because it is softer along the line.
+  - At the 80 wall the force at the stop is the same in both cars (37 g, the twin at 53 ms, its
+    reference at 50); what differs is the unloading: the reference's force falls within about
+    10 ms and 45 mm of springback, the twin's over about 100 mm, so the same force returns more
+    energy through a softer stack (F^2/2k). That is the plate rig's ratio (the twin 10.0 kN/mm,
+    its reference 18.0). Where the rig's 1 mm stores its energy (`ax_bins.py` over
+    `KIT_AXIAL_ENERGY`): the reference's extra is in its high band at the windscreen base (0.94 J
+    against 0.05), its mid band 1.25 m ahead of mid-wheelbase (1.24 against 0.37) and its floor at
+    mid-wheelbase (1.55 against 0.44). The rig pushes the body nodes ahead of the axle, a
+    different set in each car, so this names where the stacks differ, not yet what to change; the
+    next is the same rig with the plate on the nodes the crash's wall touches at the stop.
