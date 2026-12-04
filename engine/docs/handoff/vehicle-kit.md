@@ -2631,8 +2631,11 @@ part, `roofcmp.py` the roof's beams):
 - The twin at rest, measured against the reference in one frame (local `out/kit/diag/skin_dist.py`):
   collision skins are a median 14-15 mm apart. The hood is 6 mm apart (p90 13), the doors
   10-13 (p90 26-37), and the roof and upper body p90 8-24. The front bumper cover is
-  60 mm apart. The body around the wheels is p90 140-475 mm apart: the reference's skin has
-  wheel-house surfaces where the twin has no triangle near. Body nodes number 238 against
+  60 mm apart. Only 9 of the reference's 289 skin triangles lie more than 12 cm from the
+  twin's skin: the fender tops over the front wheels (21 cm), the rear and centre floor
+  underside (15-23 cm) and the bumper cover's corners (15 cm). They are large triangles, so
+  they dominate sampled percentiles near the wheels. Open skin edges: twin 157 (65.4 m),
+  reference 163 (66.7 m), so the twin has no gaps the reference lacks. Body nodes number 238 against
   220, but lie a median 94 mm from the reference's (p90 208): one steel, reduced to a
   different layout. The drawn (painted) mesh is the kit's own drawing, not fitted to the
   reference's surface: blocks at the nose, ragged panel edges.
