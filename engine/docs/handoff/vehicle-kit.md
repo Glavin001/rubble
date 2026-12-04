@@ -3649,10 +3649,13 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
   low-door height (0.37-0.58 m, 446 mm at 60 ms). Correction: the reference's deepest nodes at
   0.84-0.94 m (310 mm) are its side mirror (the outermost point, 0.91 m out), not its body; its
   door nodes go in 190-217 mm at 0.37-0.81 m and its sill 180-208. So at the same heights the
-  twin's door goes in about twice as far as the reference's (375-446 mm). The door ring's
-  length between hinge pillar and B-pillar at 0.35, 0.7 and 1.1 m changes by under 40 mm in the
-  twin and up to 99 in the reference at 60 ms, and both come back within 15 mm: the pole row is
-  the side's shape across the car, not the ring's length.
+  twin's door goes in about twice as far as the reference's (375-446 mm). On the struck side
+  (probes on the hinge pillar and B-pillar at 0.35, 0.7 and 1.1 m, relative to the far side) the
+  door ring shortens alike at 60 ms (twin 94, 104, 50 mm; reference 122, 85, -24), so the ring's
+  length is not the difference. What differs: the twin's B-pillar goes in 59-152 mm by 60 ms
+  (176 at 0.7 m by 80) where the reference's moves out 28-42 mm, and the twin's hinge pillar
+  stays put where the reference's lower half goes in 83-124 mm. (An earlier version of this note
+  read the far side.)
 - The second twin's struck door against the converted mid-size car's (beams crossing the door's
   middle, yield x |cos| along the car, by height; joins to the body): the twin's door carries
   170 kN at 0.4 m and 377 at 0.6 m, 35 at 0.8 and none above; the converted car's 128, 36, 64,
