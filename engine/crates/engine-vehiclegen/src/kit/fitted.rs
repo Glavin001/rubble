@@ -437,7 +437,7 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
                 let n = meshes.len();
                 let opened = open.last().filter(|o: &&(String, usize)| &o.0 == name).cloned();
                 for (k, (mesh, w)) in meshes.into_iter().enumerate() {
-                    let kept = steel && p["measured_gauge"].as_bool().unwrap_or(false); // the sheets' gauge; what the outline lacks rides
+                    let kept = steel && (p["measured_gauge"] == true || p["measured_gauge"].as_array().is_some_and(|v| v.iter().any(|x| x == catalog))); // the sheets' gauge (all, or the catalog parts listed); what the outline lacks rides
                     let gauge = if kept { gauge } else if kg > 0.0 && wa > 0.0 && steel { (w * kg / (wa * mat.density())).clamp(0.4e-3, 6.0e-3) } else { gauge };
                     // a cover or pane with its own density (or a kept gauge) keeps its measured mass
                     let short = if (kept || !steel && part["density_kg_m3"].is_number()) && wa > 0.0 { (w * kg * area(&mesh) / wa - area(&mesh) * gauge * mat.density()).max(0.0) } else { 0.0 };

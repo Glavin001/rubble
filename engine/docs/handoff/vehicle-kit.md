@@ -2390,3 +2390,18 @@ part, `roofcmp.py` the roof's beams):
       Not adopted. Both builds miss the same way as the mid-size twin: in the frontals the
       cabin hardly moves (doors, roofs and seams under the references'), in the pole the
       struck door opens too far.
+  - A fitted sheet's gauge is its part's mass over its fitted area (one outline stands for
+    nested sheets), capped at 6 mm. The compact twin's door inner is one flat panel carrying
+    the whole inner's mass, so it was 6 mm steel whatever gauge the fit gave (5.5 or 4.1 mm:
+    the same summary, the same car hash; earlier door inner trials on this twin did not reach
+    the car). A real inner is about 1 mm (the references' area mean 1.04-1.54). `measured_gauge`
+    now also takes a list of catalog parts: those keep the fit's gauge and what the outline
+    lacks rides as mass.
+    - Front rails capped, the door inner kept at 1.3 mm: 52-53 of 67 (48-52). The frontals'
+      door rows come inside (56 wall, 64 offset, 80 wall); the 32 pole's pitch and the 56
+      wall's side crush and seams go out. Pictures (offset front quarter at 120 ms, pole
+      behind the pole at 80 ms, wall side): alike the capped build's. Adopted as the compact
+      twin's working build (local). In the 32 pole both twins' struck side folds deep round
+      the pole where the reference's side stays nearly flat: the next finding.
+    - Every fitted panel's gauge by mass over area is worth the same check (a part drawn
+      smaller than the references' carries their mass as thick steel).
