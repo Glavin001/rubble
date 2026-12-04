@@ -4288,3 +4288,19 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
       for the sill that touches a floor cross member to the cross member: the front seat cross
       member then runs to x = 0.81 m on each side (inside the fit bars, p95 21.5 mm), nothing
       else changes. Built as `vdrlX`; result below.
+    - Result (`vdrlX`, the first twin with `FIT_CROSS_BRACKETS=1`): the beam from the front seat
+      cross member to the sill reads 29.7 kN (was 1.2; the reference's 26.8), the floor band's
+      strength across the car 315 kN at x = 0.6 (was 243; reference 340) and 223 at 0.45 (179;
+      244). In the 32 km/h pole the door opening changes 69 mm (was 118; references 21-56) and,
+      across the eight meshes, 71-87 mm where it was 88-169 (it swung with the node layout);
+      side crush 500 mm (558), the 80 km/h pole's pitch 6.9 deg (7.4; at most 6.8). Card 58 of
+      67 (was 62): four rows now sit at the references' least by a hair (the pole's front crush
+      1.7 mm against 1.7, its pitch 1.2 against 1.2, the 80 km/h offset's door 125 against 126,
+      the 80 km/h pole's 24.2 g against 25.2), against one row gained. Adopted in the first
+      twin's recipe for its physics (the bracket is the reference's, and the pole's door stops
+      depending on the mesh); the remaining gap at the pole is the tunnel side (10 kN across at
+      x = 0.3 against 121), where the reference's tunnel node is still not placed.
+    - Pipeline fault found on the way: `floors.sh` kept an OUT_DIR's meshes whenever they
+      existed, so a name reused for a new build scored the old car (the first `vdrlX` card was
+      a build from the morning). It now records the summary each folder was made from and starts
+      the folder afresh when it changes.

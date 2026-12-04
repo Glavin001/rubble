@@ -17,6 +17,13 @@ sum=${1:?floors.sh SUMMARY_DIR OUT_DIR [EXTRA ...]}; out=${2:?floors.sh SUMMARY_
 EXTRAS=${*:-0 2 4 6}
 CRASHES=${CRASHES:-S11:56 S01:64 S13:32}
 mkdir -p "$out"
+# The meshes and their crashes are kept for the summary they were made from (OUT_DIR/summary.txt):
+# an OUT_DIR reused for another summary is started afresh. Before this, a name reused for a new
+# build kept every mesh of the old one and scored that car instead.
+if [ "$(cat "$out/summary.txt" 2>/dev/null)" != "$(cd "$sum" && pwd)" ]; then
+  rm -rf "${out:?}"/fit "${out:?}"/x*
+  (cd "$sum" && pwd) > "$out/summary.txt"
+fi
 # FLOOR_FIT=1 (off by default): the meshes vary the skin-fitted car. A hand count
 # (FE_BODY_SKIN_EXTRA) skips the skin fit and its nodes, so without this the meshes past the
 # first are the unfitted car. The fit runs once (OUT_DIR/fit); its own counts (its report's
