@@ -125,7 +125,10 @@ def uv(sec, cat, path):
     if row is None:
         return None
     w, h, wm, hm = row
-    return (h, w, hm, wm) if ax == "x" else row
+    # FRAME_UV_OLD (a measurement, off): the listed catalog parts ("all": every one) keep the
+    # quarter-turned cut the fit used before
+    old = os.environ.get("FRAME_UV_OLD", "").split(",")
+    return (h, w, hm, wm) if ax == "x" and cat not in old and "all" not in old else row
 
 
 def member(cat, rungs, P, sec, gy, warn):

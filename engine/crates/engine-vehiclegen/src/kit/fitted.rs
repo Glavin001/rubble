@@ -303,7 +303,7 @@ pub fn hang_closures(a: &mut Assembly, catalog: &dyn Fn(&str) -> String, reach: 
         };
         let given = &places[format!("{what}_{side}")];
         let hs: Vec<DVec3> = given["hinges"].as_array().map_or_else(Vec::new, |v| v.iter().filter_map(v3).collect());
-        let hinges = if hs.is_empty() { [0.25, 0.75].iter().map(|&f| place(hinge, f)).collect::<Result<Vec<_>, _>>()? } else { hs.into_iter().map(at).collect::<Result<_, _>>()? };
+        let hinges = if hs.is_empty() { (if apart == 0 && places["_side"] == true { [0.04, 0.96] } else { [0.25, 0.75] }).iter().map(|&f| place(hinge, f)).collect::<Result<Vec<_>, _>>()? } else { hs.into_iter().map(at).collect::<Result<_, _>>()? };
         for (p, b, on_c) in hinges {
             add.push(Fasten { a: on_c, b, kind: JoinKind::Hinge, place: Place::Points(vec![p]) });
         }
@@ -486,10 +486,10 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
         Some(lp) => Some(serde_json::from_str(&std::fs::read_to_string(lp).map_err(|e| format!("{lp}: {e}"))?).map_err(|e| format!("{lp}: {e}"))?),
         None => None,
     };
-    // (with `closure_places`, each closure hangs where the measured car's does: the lumps
-    // file's `closures`, from its own closure-to-body joins; a list names the closures that do)
+    // (`closure_places`: closures hang at the lumps file's measured `closures`; a list names which)
     let cp = &p["closure_places"];
-    let places = lumps.as_ref().filter(|_| cp.as_bool().unwrap_or(cp.is_array())).map_or(Value::Null, |l| match (cp.as_array(), l["closures"].as_object()) { (Some(k), Some(o)) => Value::Object(o.iter().filter(|(n, _)| k.iter().any(|x| x == *n)).map(|(n, v)| (n.clone(), v.clone())).collect()), _ => l["closures"].clone() });
+    let mut places = lumps.as_ref().filter(|_| cp.as_bool().unwrap_or(cp.is_array())).map_or(Value::Null, |l| match (cp.as_array(), l["closures"].as_object()) { (Some(k), Some(o)) => Value::Object(o.iter().filter(|(n, _)| k.iter().any(|x| x == *n)).map(|(n, v)| (n.clone(), v.clone())).collect()), _ => l["closures"].clone() });
+    if p["side_hinges"] == true { if !places.is_object() { places = serde_json::json!({}); } places["_side"] = true.into(); } // (`side_hinges`, off: a hood or lid hinges at its sides)
     hang_closures(&mut a, &|n: &str| cats.get(n).cloned().unwrap_or_default(), p["closure_reach"].as_f64().unwrap_or(0.15), &places)?;
     if let Some(lumps) = &lumps {
         super::lumps::add_lumps(&mut a, lumps, p["mount_reach"].as_f64().unwrap_or(0.08), p["cover_places"].as_bool().unwrap_or(false).then_some(p["cover_reach"].as_f64().unwrap_or(0.2)))?;

@@ -2307,3 +2307,17 @@ part, `roofcmp.py` the roof's beams):
     crush in (13-21 and 36 mm): only all four doors together do. Not adopted; the doors keep
     the kit's own hinges. Two tries on the doors' hinges: next is the pole's roof itself
     (the twin's roof rails close 131 mm across in the 32 km/h pole, the measured car's 26).
+- The compact twin rebuilt on today's code (2026-12-04): its working build (the frame fit with
+  hinge pillar, floor and rear cross member settings of the 1 % gauge test) scored 55-59 of 67
+  when made; the same command now scores 44-46, and it pitches nose up (-3 degrees) in every
+  frontal crash. Its own saved fit files built with today's Rust score 52-54 (pitch 1.7-2.4), so
+  the drop is in the fit, not the kit: the frame fit's sections across the car are now the
+  right way up (a front bumper beam had stood 0.14 m deep and 0.045 m tall). `FRAME_UV_OLD`
+  (a measurement, off; a list of catalog parts or `all`) keeps the old quarter turn: all 47-51,
+  bumper beams only 47-49, headers 44-47, cowl and radiator support 42. The rest of the gap is
+  the long floor members, whose section the fix also looks up by direction now. The sections
+  stay the right way up; the compact twin is refitted from them next, not turned back.
+  - `side_hinges` (fit parameter, off): a hood or lid whose hinges stand apart across the car
+    hangs at its sides (4 % and 96 % of its width), as the measured hoods do, instead of at a
+    quarter and three quarters. On the compact twin's rebuilt baseline: 43 of 67 (44-46); the
+    nose-up pitch stays. Not adopted.
