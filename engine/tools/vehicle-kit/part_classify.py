@@ -23,6 +23,9 @@ CATALOG = [
 STRUT_TOP = os.environ.get("STRUT_TOP") == "1"
 if STRUT_TOP:
     CATALOG[2][1].append("rear_strut")
+BATTERY_TRAY = os.environ.get("BATTERY_TRAY") == "1"
+if BATTERY_TRAY:
+    CATALOG[0][1].append("battery_tray")
 PARTS = [p for _, ps in CATALOG for p in ps]
 # sums that compare where models (and our car) draw a boundary differently
 SUMS = {
@@ -203,6 +206,13 @@ def classify(f, ours=False):
     # became one piece and the house's fit went from 37 to 99 mm at the 95th percentile.)
     if STRUT_TOP and not front and re.search(r"strut\w*(top|cap|rod|tube)", n):
         return "rear_strut"
+    # BATTERY_TRAY=1 (off by default): the battery's tray and the brackets that hold it to the
+    # front rail as a body part of their own. The measured car's model welds them to the rail,
+    # so its reduction makes them body and stands nodes on them; filed as powertrain (and under
+    # the fitter's least mass) the twin had none there, and its node nearest landed 4-5 cm away
+    # on the rail with a beam that shared the rail's strength with the strut tower's diagonal.
+    if BATTERY_TRAY and front and W("battery") and re.search(r"plate|tray|br?a?c?kt|bracket|support", n):
+        return "battery_tray"
     if re.search(r"(strut|ock)hous|struttower|housingsupport", n) and not W("susp"):
         return "strut_tower" if front else "rear_wheel_house"
     if W("seat", "headrest", "armrest") and not W("xmember", "crossmember"):
