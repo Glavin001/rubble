@@ -4828,3 +4828,15 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
     30 g) racks either by about 8 mm, and the reference's 70 mm comes from below the greenhouse
     (the floor under the roof pushed back and its centre sinking 22 mm), not from the pillars.
     The next is the cabin floor's motion under the roof in both cars, node by node.
+  - The cabin floor under the roof (64 offset; local copies of both cars with centreline floor
+    gauges traced, the reference's through a link overlay): in neither car does the floor's
+    centre line shorten by more than 10 mm or bow out of its line by more than 20 mm. What
+    differs is the whole floor's motion: the reference's front floor drops 141 mm at 170 ms
+    and its rear 49 mm (the cabin pitching nose down onto the struck wheel), the twin's front
+    floor 40 mm. The reference's roof gauge (roof 70 mm forward of the floor at that moment)
+    is the roof lagging that fast nose dive. So the roof rows in the frontals and the offset's
+    pitch row are one finding: the twin's nose does not dive onto the struck wheel (the tyre
+    stops carry part of it: the struck wheel's suspension closes to 0.148 m against the
+    reference's 0.05). The next is the struck wheel's travel: what stops the twin's hub
+    rising into the wheel house (its mounts, 155 kN links, against the reference's 128-168 kN
+    arms that let the knuckle swing up).
