@@ -4413,3 +4413,11 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
   - Not adopted; the switch stays off. What it showed: the subframe's mounts do set the nose
     dive, so the pitch rows are a fastening question, not a strength one; the rows it moved
     out are next to read before another change.
+  - Row by row (second twin, without against with, each against its own references): the
+    references dive more under the switch too (the 80 offset's least pitch 2.3 -> 4.1 deg), so
+    the twin's pitch rows stay just below range (1.0 against 2.4 at 64, 2.1 against 4.1 at 80);
+    its frontal door rows do not move (56 wall 20-22 mm against at least 35; 80 offset 38
+    against at least 114). Three changes have now been aimed at those door rows (the cabin's
+    gauges swept, the seals' direction, the subframe's mounts); by the two-tries rule the next
+    step is a measurement of the door ring itself in the reference (which of its beams yield in
+    the 56 wall, by `CRASH_BEAM_WORK` with rest positions), not another change.
