@@ -5132,3 +5132,18 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
     pole (0.696 / 0.373) and the 80 wall (0.291 / 0.264).
   - Floor plastic moment about the car's width (local `plane_moment.py`, lumps out), as built:
     417 kN·m 1.1 m behind the axle, the reference 572, the mid-size car 700.
+- The second twin's bumper covers at its reference's own bolt places (2026-12-04): the
+  places read from the reference (its cover nodes with beams to body, fender or hood, clustered
+  at 0.2 m) into the lumps file's `covers`, with `cover_places: true`; the new lumps switch
+  `covers_skip_far` (off) leaves out, and says, a place the twin's body does not reach within a
+  bracket's 0.2 m instead of failing the build (8 front places, where the reference's body stands
+  forward of the twin's). Reduced with the twin's flags.
+  - Distance to the reference 0.386 -> 0.341; the per-crash bar (nearer than the nearest other
+    real car) now met in 4 of 6 crashes (the 64 offset and the 80 wall join the two 80 offsets);
+    still failed at the 56 wall (0.295 against 0.256) and the 32 pole (0.658 / 0.373).
+    Fastenings 75, inside. 56 of 73 strict: the offset's crush rows go out, the crush measured
+    at the cover's corner.
+  - The outline sheets (old | new | reference, every crash) show the two twins alike: nothing
+    new folds or tears, and the front cover still swings down and off at the 64 offset's peak
+    where the reference's stays on. The places moved the shape a little, not the cover's
+    hold; the cover's hold is the next finding (its clips' strength against the reference's).

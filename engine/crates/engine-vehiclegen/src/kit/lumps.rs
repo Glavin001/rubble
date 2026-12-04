@@ -198,6 +198,13 @@ pub fn bolt_covers(a: &mut Assembly, lumps: &Value, reach: f64, lamps: bool) -> 
                 (d, v, *i)
             }).min_by(|x, y| x.0.total_cmp(&y.0)).ok_or("no cover")?;
             let (d, b) = body.iter().map(|i| (prim::nearest(v, &a.pieces[*i].mesh).0, *i)).min_by(|x, y| x.0.total_cmp(&y.0)).ok_or("no body")?;
+            // (the lumps file's `covers_skip_far`, off: a place the twin's body does not reach
+            // is left out and said, not bridged: a measured car's body that stands where the
+            // twin's has none)
+            if d > reach && lumps["covers_skip_far"] == true {
+                a.notes.push(format!("{name}: bolt place {q:.3?} left out, {:.0} mm from the body", d * 1e3));
+                continue;
+            }
             if d > reach {
                 return Err(format!("{name}: its bolt place {q:.3?} is {:.0} mm from the body (a bracket reaches {:.0} mm)", d * 1e3, reach * 1e3));
             }
