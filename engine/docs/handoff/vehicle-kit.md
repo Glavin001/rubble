@@ -2864,3 +2864,19 @@ part, `roofcmp.py` the roof's beams):
     alone (`vdr`): distance 0.174 (0.172), 53 of 60 rows in range (51), the 80 offset door
     142 mm (215), the 80 pole's pitch 9.9 deg (12.4), the 32 pole's pitch 1.5 (2.3, in range);
     the 32 pole's door 81 mm (56; range 21-56) still out. `vdr` is the best build so far.
+  - The doors at the measured hinges again, on `vdr` (`closure_places` with the doors; the kit's
+    own hinges stand 16-30 cm higher and 5-14 cm inboard of the measured ones): all four doors
+    (`vdrh`) distance 0.190, 48 of 60 rows, the 32 pole's door 105 mm, both 80 doors 337-342;
+    the front pair alone (`vdrf`) 0.297, 47 of 60, the 32 pole's door 196. Third try on the
+    hinges, rejected again; the kit's hinges stay.
+  - The 32 pole's door gauge on `vdr` (upper hinge's body node to the latch's): both sides fold
+    into a V round the pole, the reference's opening closes 56 mm by 86 ms and springs back to
+    25; the twin's 82 mm by 100-110 ms, back only to 68. Neither gauge node's own beams change
+    (under 10 mm). Across the pole's station the twin's front door has the reference's steel
+    (`steel_cut.py`, 0.6-1.2 m: 320-380 kN of yield against 308-384) but half its beams
+    (`crash_trace.py`, 48-56 kN against 103-121) and none in the belt band (1-2 kN against
+    14-22): its reduced door has no node on the belt between the hinge and latch ends, 5 flat
+    nodes (1) and no braces (9). This is the door layout finding above, now in the pole.
+  - `tools/vehicle-kit/crash_viewer/` (committed; runs and data local): two reduced cars crashed
+    side by side in 3D on one camera with a time slider; `crash_outlines --positions` now
+    writes the static boxes and each body's collision triangles by group for it.
