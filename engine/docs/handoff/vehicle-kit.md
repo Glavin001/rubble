@@ -1775,3 +1775,11 @@ part, `roofcmp.py` the roof's beams):
   hardly goes in, where the references' goes in with the door. A door inner at the references'
   area gauge (a door a third as strong along the car) made the pole's door row worse and left the
   frontal doors as they were, so the door's strength is not the cause of either.
+- A one-part gauge sweep from the best build (sill, B-pillar, roof rail, A-pillar and floor pan, each
+  at the references' thinnest or thickest) moves the pole's door row by at most a few millimetres
+  and never inside the references' range: the pole is not a gauge question. A sill narrower than the
+  reduction's least beam length is one line of nodes across, so it carries no bending in plan (about
+  a tenth of its section's plastic moment); the references' sides go in as a whole while the twin's
+  bends between held ends. The reduction's plan couple (`FE_PLAN_COUPLE`, off) gives that bending
+  back but also moves the converted cars' offset rows, so it is to be judged against real crash-test
+  data on the converted cars before it is used for anything.
