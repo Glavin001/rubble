@@ -2639,3 +2639,25 @@ part, `roofcmp.py` the roof's beams):
   220, but lie a median 94 mm from the reference's (p90 208): one steel, reduced to a
   different layout. The drawn (painted) mesh is the kit's own drawing, not fitted to the
   reference's surface: blocks at the nose, ragged panel edges.
+- The front in the 64 offset (no-joint build): measured, two tries, neither adopted.
+  - Reduced cuts across the car (`cut_strength.py`, body beams, |x| > 0.15) carry twice the
+    reference's yield ahead of the axle: 643 kN against 331 at 0.3 m, 669 against 353 at 0.1 m.
+    Single beams carry 103 kN (a 0.6 m diagonal from the strut tower's top down to the rail root
+    behind the axle) where the reference's strongest carries 23.
+  - It is not the reduction failing to follow the steel: at each station its beams match the
+    strength rule's own measure of the summary (`reduce_report.json` `strength.stations`, ratio
+    0.94-0.98). That measure reads the twin's steel stronger: 528 kN against 348 at 0.33 m,
+    572 against 350 at 0.05 m, though the twin's front carries 85 kg of body steel against 111
+    (its subframe is a block).
+  - `twin_parts.py --group front`: the section force is higher for the torque box (787 kN
+    against 630; one merged wall of 2.79 mm against 1.72), radiator support (479 against 328),
+    crash boxes (65 against 47), upper rails (83 against 69) and bumper beam (449 against 398).
+    The front rails are lower (264 against 400). Gauges are thicker by area for the crash box,
+    torque box, strut tower and firewall.
+  - Try 1, joint subsets (above). Try 2, the rail roots fitted apart (`FIT_APART` +
+    `rail_root_torque_box`, five sheets a side): 0.266 (0.216), 3 of 6, and the offset's crush
+    is unchanged (196 mm against 281); its door opening doubles (195 mm against 127).
+  - Next, before another change: the strength rule per part at the stations 0.0-0.4 m ahead of
+    the axle on both summaries (which part's section reads closed where the reference's reads
+    open, or the reverse), since a closed Abramowicz-Jones tube and an open strip of Winter's
+    width differ by up to 3x for the same steel.
