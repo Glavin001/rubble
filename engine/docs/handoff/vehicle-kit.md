@@ -3747,3 +3747,27 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
     90 kN) and the transmission; its firewall and frame are reached through compression-only
     support beams that engage on contact. The twin's rigid block has stiff two-way links to
     body nodes from the cowl top (0.86 m) to the floor 1.2 m behind it.
+  - Follow-up, Fable's diagnosis tested (80 km/h wall unless stated; the same reduced car):
+    - The rear corner does not collapse: the rear hub stays with the body node above it
+      (within 3 cm, axle tilt at most 5 degrees). The whole car pivots: front hubs rise 4-5 cm,
+      off the ground; the rear tyres are squashed by up to 12 cm (hub centre 325 -> 190 mm).
+    - Fitted on body nodes alone, the cabin turns nose up 2-4 degrees: rigid motion, not a fit
+      artefact.
+    - Wall friction is not it: friction 0 on the front's nodes lifts the nose more (-5.7), the
+      reference's 0.5 on every node changes nothing (-3.8); the twin's nodes carry 0.7, the
+      reference's 0.5. The powertrain block reaches the wall only at 60 ms (one node).
+    - Strengthening the front's beams below the centre of mass (24 beams, x1.6 and x2.5) lifts
+      the nose more (-3.6, -5.8): where the strength sits does not set the sign.
+    - Angular momentum about the centre of mass, by group, from positions every 10 ms: the
+      reference gains +3700 kg m2/s nose down in its first 40 ms (an outside moment of about
+      90 kNm, the wall's force about 20 cm below the centre of mass), nearly all in its body;
+      the twin gains -400 to -570 (nose up, the force at or just above it).
+    - The two fronts fold opposite ways. Slope of the front end's height change against the
+      cabin's over the first 60 ms (+ front up): reference front +17, cabin -6; twin front -6,
+      cabin +2. The reference's crush zone folds up and its contacts slide up the wall
+      (+0.3 to +0.9 m/s); the twin's folds down and its contacts slide down (-0.6 to -0.9).
+    - The rail lines are close: both step down 22 cm at the firewall; ahead of it the
+      reference's rail climbs going back (0.31 m at 0.2 m ahead of the axle, 0.43 m at
+      0.5 m behind), the twin's runs nearly level (0.37-0.43 m). Next: why the twin's nose
+      folds down, from the crush zone's node lines and diagonals side by side with the
+      reference's (which way each bay's diagonal runs sets which way it folds).
