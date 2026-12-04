@@ -2451,3 +2451,17 @@ part, `roofcmp.py` the roof's beams):
     build's offset door folded to a diamond. Adopted as the mid-size working build. A new
     finding to follow: at 56 km/h the roof's rear corner over the C-pillar notches down,
     which the reference's does not.
+- `cut_strength.py --across LO,HI` cuts along the car (a plane x = const between LO and HI
+  behind the front axle): what carries a side impact across. On the working build, against
+  the reference: the roof across 17 kN against 54, the floor near the sides 294 against 570.
+  (`across_stations` was tried on that before and made the pole worse; not repeated.)
+- The roof rail's nested sheets fitted apart (`FIT_APART=door_rear_beam,front_rail,roof_rail`,
+  `FIT_MIRROR=1`, `member_stations` A-pillar and roof rail; four pieces a side at 1.3-1.6 mm
+  where one tube took the mass-weighted gauge): 54-57 of 67 (53-55). Every wall row is now
+  inside; the 80 km/h pole's roof drop 373 mm (405; the references' most 341). The 32 km/h
+  pole's is unchanged (322, up to 188). Out: fastenings 72, the 64 offset's far door and
+  seams, the pole's pitch and its small door openings, the frontals' seams at 80.
+  Pictures (32 km/h pole at 100 ms, behind the pole and from above, against the previous
+  build and the reference): the pole's station and the struck side's intrusion look the same
+  as the previous build's. Adopted as the mid-size working build on the score and the
+  measured parts.

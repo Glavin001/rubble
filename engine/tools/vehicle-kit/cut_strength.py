@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Where a reduced car's strength runs: the beams that cross cuts across the car, by height.
 
-    python3 -I tools/vehicle-kit/cut_strength.py [--all] [--xmin M] [--band M] CAR_DIR[=LABEL] ... -- CUT ...
+    python3 -I tools/vehicle-kit/cut_strength.py [--all] [--xmin M] [--band M] [--across LO,HI] CAR_DIR[=LABEL] ... -- CUT ...
 
 CAR_DIR holds a reduced car's `.jbeam` files (`fe_convert --out`, the folder with the `.pc`).
 A cut is a plane across the car at CUT metres behind the front axle line's origin (the summary's
@@ -9,6 +9,10 @@ z = -CUT; jbeam y = CUT). For each cut and car it prints the yield force (`beamD
 beams crossing it on the outer sides (|x| > --xmin, default 0.15 m), summed in height bands
 (--band, default 0.1 m), and the total. Only body beams count (both nodes named `b<digit>...`)
 unless --all: a cut at an axle otherwise reads the wheel mounts' links, not the body's steel.
+
+`--across LO,HI` cuts along the car instead: a plane at x = CUT (left +), counting the beams
+that cross it between LO and HI metres behind the front axle line, by height (what carries a
+side impact across the car: floor members, roof bows, headers).
 
 Two reduced cars with the same steel by part can carry it very differently: the reduction
 places nodes by the parts' shapes and joins, and a member with no node along it is one long
@@ -48,8 +52,9 @@ def load(d):
     return nodes, beams
 
 
-def cut(nodes, beams, y, xmin, band, body):
-    """{height band: (beams, kN)} of the beams crossing jbeam y = `y`"""
+def cut(nodes, beams, y, xmin, band, body, across=None):
+    """{height band: (beams, kN)} of the beams crossing jbeam y = `y` (with `across`, x = `y`
+    between jbeam y `across[0]` and `across[1]`)"""
     out = collections.defaultdict(lambda: [0, 0.0])
     for a, b, o in beams:
         if a not in nodes or b not in nodes:
@@ -57,9 +62,16 @@ def cut(nodes, beams, y, xmin, band, body):
         if body and not (re.match(r"b\d", a) and re.match(r"b\d", b)):
             continue
         pa, pb = nodes[a], nodes[b]
-        if (pa[1] - y) * (pb[1] - y) >= 0 or min(abs(pa[0]), abs(pb[0])) <= xmin:
+        k = 0 if across else 1
+        if (pa[k] - y) * (pb[k] - y) >= 0:
             continue
-        t = (y - pa[1]) / (pb[1] - pa[1])
+        t = (y - pa[k]) / (pb[k] - pa[k])
+        if across:
+            at = pa[1] + t * (pb[1] - pa[1])
+            if not across[0] <= at <= across[1]:
+                continue
+        elif min(abs(pa[0]), abs(pb[0])) <= xmin:
+            continue
         h = round((pa[2] + t * (pb[2] - pa[2])) / band) * band
         s = o.get("beamDeform", 0)
         out[round(h, 3)][0] += 1
@@ -69,8 +81,12 @@ def cut(nodes, beams, y, xmin, band, body):
 
 def main():
     a = sys.argv[1:]
-    body, xmin, band = "--all" not in a, 0.15, 0.1
+    body, xmin, band, across = "--all" not in a, 0.15, 0.1, None
     a = [x for x in a if x != "--all"]
+    if "--across" in a:
+        i = a.index("--across")
+        across = tuple(float(v) for v in a[i + 1].split(","))
+        del a[i:i + 2]
     for flag in ("--xmin", "--band"):
         if flag in a:
             i = a.index(flag)
@@ -84,7 +100,7 @@ def main():
     cuts = [float(x) for x in a[i + 1:]]
     loaded = [(label, load(d)) for d, label in cars]
     for y in cuts:
-        res = [(label, cut(n, b, y, xmin, band, body)) for label, (n, b) in loaded]
+        res = [(label, cut(n, b, y, xmin, band, body, across)) for label, (n, b) in loaded]
         hs = sorted({h for _, r in res for h in r})
         print(f"cut {y:+.2f} m (kN by height, m)" + "".join(f"{label:>12}" for label, _ in res))
         for h in hs:
