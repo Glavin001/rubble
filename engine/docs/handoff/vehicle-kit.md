@@ -2095,3 +2095,21 @@ part, `roofcmp.py` the roof's beams):
     crumples whole.
   - Not adopted: closure places as well, 52-54 (the misses turn to too little: seams, doors);
     LUMP_SPLIT (the battery its own block, 68 fastenings), 48-49.
+  - The engine on the subframe as the measured car's is (four low mounts and one to the body;
+    the twin's hung from the body by three high ones): `LUMP_ON_LUMP=1 LUMP_FRAME=1` with the
+    covers, 56-57 of 67, 70 fastenings; the 80 offset comes inside whole. Without the frame,
+    52-53.
+- The card is now scored with the anti-roll bar's series rule on for every car, the references
+  included (`RUBBLE_SERIES_BAR=1`; the bar's default stays off elsewhere). With the bar off, a
+  wheel landing with its axle's other wheel compressed switches the bar on with its energy
+  in one step: 456-473 J (0.2 %) in this twin's 64 offset on every mesh, 0.07-0.09 % in two of
+  the converted cars. With the rule the converted cars' rows move a few mm at most and their
+  created energy is 0-0.01 %; the compact reference keeps 0.10-0.26 % (not the bar). The twin
+  above, on the same four meshes: 56-57 of 67, no energy created in any crash (most 0.02 %).
+  Out: fastenings 70 (75-110); pitch in the 56 and 80 walls (8.8 and 13.7 against 6.5 and
+  11.2); the 32 pole too soft (crush 99 against 48, roof gauge 451 against 188, side crush 624
+  against 609; the roof over the cabin's middle rises against the floor: the floor folds
+  down); the 80 wall's side crush and the 80 pole's roof gauge. Pictures beside the measured
+  car: alike in the wall, offset and pole, except the front cover, which parts in two and
+  drops where the measured car's holds whole, and the front door, which leans in its opening
+  after the pole.
