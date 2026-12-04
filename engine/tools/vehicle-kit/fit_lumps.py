@@ -101,8 +101,12 @@ LUMP_VIA = os.environ.get("LUMP_VIA") == "1"
 # whole group meets the body (`mounts`) and the other blocks (`on`), as the measured car's is.
 # Without it the rack took its box's four lower corners, snapped to the body nearest them: two
 # a side 0.13 m apart along the car, which the reduction bolts as one place each side (two
-# fastenings where the measured car's reduction has four), on the sills 18-31 cm away
-LUMP_GROUP_JOINS = os.environ.get("LUMP_GROUP_JOINS") == "1"
+# fastenings where the measured car's reduction has four), on the sills 18-31 cm away.
+# LUMP_GROUP_JOINS=steering,... does so for the named blocks only (the fuel tank by its straps'
+# places doubled the first twin's 32 km/h pole door on two layouts of four: not adopted)
+_GJ = os.environ.get("LUMP_GROUP_JOINS", "")
+LUMP_GROUP_JOINS = _GJ == "1" or bool(_GJ and _GJ != "0")
+GROUP_JOINS_ONLY = set() if _GJ in ("", "0", "1") else set(_GJ.split(","))
 EXTENT_Q = (0.02, 0.98)  # the reduction's (`fe_import::mass::EXTENT_Q`)
 LUMP_HALF = 0.07  # m: the reduction's least lump half size (`fe_import::nodes::LUMP_HALF`)
 
@@ -453,7 +457,7 @@ def main():
                     built[tuple(pts[-1])] = built.get(tuple(pts[-1]), False) or other in body_ids
                     held.setdefault(tuple(pts[-1]), set()).add(other)
         lumped = [p for p in ps if p["name"] in in_lump]
-        if not pts and lumped and LUMP_GROUP_JOINS and group_mounts(m, res, g, name, ps, gid, body_ids, shape):
+        if not pts and lumped and LUMP_GROUP_JOINS and (not GROUP_JOINS_ONLY or name in GROUP_JOINS_ONLY) and group_mounts(m, res, g, name, ps, gid, body_ids, shape):
             continue
         if not pts and lumped:
             # a lump the reduction finds no body join for (a steering rack on its cradle, a

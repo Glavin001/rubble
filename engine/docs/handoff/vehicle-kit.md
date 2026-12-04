@@ -4888,3 +4888,30 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
     breaks is not handed back. The next measurement is which fastenings and beams break in
     the reference and in `rpms` at that wall, and whether `rpts` holds the same joints
     unbroken.
+  - Which beams break at the 56 km/h wall (`CRASH_BROKEN_LIST=FILE`, new, off): the second
+    reference breaks nine beams a side at its door pieces, a radiator mount, a differential
+    mount and one coupler, nothing in the front's load path, so its force falls after its peak
+    by how its front folds, not by what breaks. `rpms` tore its left front subframe lump off
+    its rails: its mount beams then broke at 10 kN (an older per-beam share of the lump mount's
+    strength; today's rule gives each beam 12 kN yield and 45 kN break, six a place), a weaker
+    mount, not a construction to return to. Open: why the second twin's front keeps its force
+    to the stop.
+- The first twin's fastenings (71 against 75-110): against the mid-size reference's reduction
+  (76 break groups to the twin's 72) it is short of two steering rack mounts, one front
+  subframe mount and one front cover bolt. The rack's: the measured rack is bolted to the
+  front subframe at two places (x = +/-0.245 m) and its column to the dash at three; the
+  fitter (`LUMP_SPLIT=alone`) looked only at the rack's own lump, which meets no body steel, so
+  it gave the rack its box's four lower corners, snapped to the twin's body nearest them: two
+  a side 0.13 m apart along the car, on the sills 18-31 cm away, which the reduction bolts as
+  one place a side. `fit_lumps.py LUMP_GROUP_JOINS=1` (off by default; byte for byte the same
+  without it) fastens such a block where its whole group meets the body (`mounts`) and the
+  other blocks (`on`); `LUMP_GROUP_JOINS=steering` for the named blocks only.
+  - On the first twin (`vdrlXts`'s recipe, meshes x4, x4d, x6, x6d, against the five
+    references with the rebound rows): 63 of 73 before; the steering on its measured places
+    (`vdrlXst`) 64, fastenings 74, the 32 km/h pole door 49-50 mm on the two plain layouts
+    (was 70-73; references 21-56) and 82-85 on the others (85-88), the 80 km/h pole pitch
+    inside; the 32 km/h pole's rebound 28.8 % (at most 28.4) and the 80 wall's side crush
+    44.9 mm (at least 47) move out. The fuel tank too (`vdrlXg`, `=1`; its straps' four
+    places instead of its box corners): 65, but the 32 km/h pole door 176 mm on the two plain
+    layouts. Adopted for the first twin: the steering alone. The tank's door is a finding to
+    measure (its corners had been fastened at x = +/-0.5, near the sills behind the pole).
