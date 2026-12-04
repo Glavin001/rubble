@@ -353,6 +353,20 @@ fn main() {
             if let Some(&top) = skm.last() {
                 eprintln!("{label}: plate nodes {:.1} kg, sum k/m median {:.2e} largest {top:.2e} s^-2", kg, skm[skm.len() / 2]);
             }
+            if let Ok(dir) = std::env::var("KIT_NODE_TABLE") {
+                // every body node: name, place (as the load points), mass, springs, Σk/m
+                let mut out = String::from("name x y z kg springs sum_k_over_m\n");
+                for i in 0..free.len() {
+                    let g = free[i];
+                    if !pick_from.contains(&g) {
+                        continue;
+                    }
+                    let mine: Vec<&Spring> = sp.iter().filter(|q| q.a == g || q.b == g).collect();
+                    let (p, m) = (rel(i), s.nodes[g].mass as f64);
+                    out += &format!("{} {:.3} {:.3} {:.3} {m:.3} {} {:.4e}\n", car.node_name(g), p.x, p.y, p.z, mine.len(), mine.iter().map(|q| q.k).sum::<f64>() / m);
+                }
+                std::fs::write(format!("{dir}/{label}_nodes.txt"), out).expect("KIT_NODE_TABLE: write");
+            }
         }
         // the plate: each front node's travel along the car held at -1 mm by the same penalty
         // `statics` holds with; the plate's force is those penalty springs' pull

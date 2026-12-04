@@ -5064,3 +5064,22 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
     the same mass, and a budget cannot fix it without stiffening the rest. Open: whether the
     reference's front frame nodes carry fewer beams each (less sharing) or heavier nodes on
     the rails (the same mass on fewer load-path nodes), measured per node along the rails.
+  - Where the two stacks give, per node and per spring (`KIT_NODE_TABLE=DIR`, new: every body
+    node's place, mass, spring count and Σk/m; `KIT_AXIAL_ENERGY` at `KIT_AXIAL_DEPTH=0.8`). The
+    reference's 0.8 m push stores 11.8 J (23.6 kN/mm), the twin's 5.0 (10.1). In the reference a
+    third of it sits in three diagonals from the strut tower's top (0.66 m up, 0.58 m ahead of
+    the front axle's line): to the cowl at the A-pillar's foot (0.44 J a side), down and back to
+    the floor rail at the axle line (0.36 J, a 0.93 m brace) and to the outer apron (0.34 J).
+    The twin has the cowl diagonal (0.32 J) and a node where the reference's floor-rail node is,
+    but no spring from its tower down to it: its tower's load goes to the cowl and into the
+    rail below it, and the rest of its push runs low along the sill (sill front to the arch,
+    0.18 J a side). The reference's tower-to-floor brace is drawn across the wheel house, not a
+    sheet's edge; the converted mid-size car has none and is as soft as the twin (9.7 kN/mm).
+    The kit draws springs only from steel between nodes, so this brace is not one to add: the
+    twin's front is soft where its reference has an authored brace, and that is a difference
+    in how the reference was built, not missing steel. The twin also carries four 0.5-1 kg
+    nodes at the sill's front end (0.9 m behind the nose) that the reference has none of; they
+    cap their beams (a beam takes its lighter end's share) but carry 0.02 J of the push.
+  - So rebound is not to be closed through the stack's stiffness. The lever left is the force
+    still on the wall at the stop (538 kN against 340, and the mid-size car's 168 with the same
+    stiffness as the twin): why the twin's front keeps its crush force to the stop.
