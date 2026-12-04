@@ -2845,3 +2845,16 @@ part, `roofcmp.py` the roof's beams):
     A third try, the reference's fender nodes declared (`fit_points.py`, fenders as body; both
     reductions make the fender body): the declared seed does not survive the reduction (the
     nearest twin node stays 128 mm away) and the diagonal is unchanged (60 kN); reverted.
+  - The rear door's inner fitted as several pieces (`FIT_APART` on both doors, `FIT_BEST_FORM=1`,
+    local build `vdb`) failed to build: "not fastened to the rest of it". The cause was not the
+    touch test: `apart_from_closures` judged every closure piece against the widest piece (the
+    outer skin) plus 3 cm, and the inner's sash (up to the roof rail) and its deep lower panel
+    (5 cm inboard of the skin) lie past it, so four of the seven inner pieces were filed as
+    body and the door was left as fragments. `closure_main` (param, off) makes a closure's
+    extent the union of its pieces on that side at least half the lead's span; brackets are
+    still judged against it. Off, the anchor build is byte-identical. Six crashes, first mesh
+    (against `vdh`): the 80 offset door 151 mm (215), the 80 pole's pitch 8.1 deg (12.4; the
+    references' range to 6.8), the 64 offset door 81 (122); but the 32 pole's door 129 mm (56;
+    the references' range 21-56) and its pitch 3.0 deg (2.3); distance 0.248 (0.172), 50 of 60
+    rows in range, energy created none. Not adopted: the 32 pole fails. A whole rear door moves
+    the 80 crashes the right way, so its pole response is the next thing to trace.
