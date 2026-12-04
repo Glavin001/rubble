@@ -2301,3 +2301,9 @@ part, `roofcmp.py` the roof's beams):
     64 front quarter and top, 60-150 ms): in the offset the hood slides back nearly flat as
     the measured one does, where the previous twin's folded into a V; in the wall all three
     fold the same way. Adopted on the pictures with the score unchanged.
+  - The doors at the measured places, a pair at a time with the hood: front doors 56-57 of
+    67, rear doors 55-57. Each lifts the pole's roof (32 km/h 364 and 409 mm, 80 km/h 609
+    and 625, against 323 and 492 with the hood alone) and neither brings the walls' side
+    crush in (13-21 and 36 mm): only all four doors together do. Not adopted; the doors keep
+    the kit's own hinges. Two tries on the doors' hinges: next is the pole's roof itself
+    (the twin's roof rails close 131 mm across in the 32 km/h pole, the measured car's 26).
