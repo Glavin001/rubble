@@ -3089,3 +3089,15 @@ at 60 / 80 / 100 ms):
 
 Next: the strut tower and cowl at the struck corner, twin against reference (steel at cuts
 through the tower and cowl, the beams between tower top, cowl and rail root, the chord).
+
+That chain is the one traced before the fender was hosted (the tower diagonal, 166 kN against
+33, three tries spent: the layout, the battery tray, the fender nodes). Hosted, the diagonal
+is 37 kN. One more candidate found this time: the cut 25 cm behind the struck tower
+(z -0.18) holds 1028 kN of body steel in the reference against 734 in the twin, the
+difference the brake booster's shells (192 kN; bolted to the dash by a rigid link, so its
+reduction makes them body; the classifier filed them as powertrain mass) and the cowl tray
+(79). Fitted as a kit part (`part_classify` `brake_booster`, one member, 4 sheets, 1.53 kg,
+median 1.6 mm), local `vdrlK`: the diagonal 58 kN, the 80 offset door 262-282 mm (250-272),
+distance 0.147 (0.142), 54 of 60. Not adopted, switch removed. Four tries on the diagonal
+now; it is the reduction's sharing of the rail root's steel between beams (the rung-2
+finding above), not a missing part.
