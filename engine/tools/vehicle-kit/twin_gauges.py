@@ -27,6 +27,11 @@ TWIN_GAUGE_FIT=K (off): each body end becomes the subset of at most K of the twi
 nearest the reference's point whose centroid lies nearest that point, so both cars measure the
 same place where the twin has no node on it.
 
+TWIN_GAUGE_REACH=M (off): with TWIN_GAUGE_FIT, the subset is drawn only from nodes within M metres
+of the reference's point (the nearest one alone when none is): a centroid of nodes 0.2-0.45 m apart
+put a roof gauge's floor end on a node under the floor, and the roof "dropped" 45-235 mm in crashes
+where the cabin held, after a change at the bumpers moved one floor node.
+
 TWIN_GAUGE_FRAME=1 (off): ends only on structure nodes, never on the collision skin's own nodes
 (a group's prefix then `s` and a number, `skin_nodes.rs`). A skin node flaps: a cabin-width gauge
 on one swung 50 mm from one sample to the next in a frontal crash, where the reference's ends are
@@ -73,6 +78,8 @@ def main():
             fit = int(os.environ.get("TWIN_GAUGE_FIT", "0"))
             if fit and not r["part"].startswith("hub"):  # the subset of the 8 nearest whose centroid lies nearest the point
                 pool = sorted(cand, key=lambda n: (math.dist(n["pos"], r["pos"]), n["name"]))[:8]
+                if os.environ.get("TWIN_GAUGE_REACH"):
+                    pool = [n for n in pool if math.dist(n["pos"], r["pos"]) <= float(os.environ["TWIN_GAUGE_REACH"])] or pool[:1]
                 cen = lambda s: [sum(n["pos"][i] for n in s) / len(s) for i in range(3)]
                 near = min((list(s) for k in range(1, fit + 1) for s in itertools.combinations(pool, k)), key=lambda s: math.dist(cen(s), r["pos"]))
             c = [sum(n["pos"][i] for n in near) / len(near) for i in range(3)]

@@ -178,21 +178,19 @@ pub fn bolt_covers(a: &mut Assembly, lumps: &Value, reach: f64) -> Result<(), St
 /// each a light plastic box over its measured extent with its mass, bonded to the cover at
 /// the box's four corners nearest it: one group with the cover, as the measured car's is, so
 /// the reduction places the cover's nodes with them where they are. A box that holds a fitted
-/// lamp's centre is left out: the lamp is a part of its own, with its own shape.
+/// lamp's centre is left out: the lamp is a part of its own, with its own shape, and takes the
+/// box's bond to the cover (the measured car joins its lamps to the cover; bolted only where
+/// they touch the body, a lamp rode on body nodes far from it and left the skin a gap there).
 fn cover_parts(a: &mut Assembly, lumps: &Value) -> Result<(), String> {
-    let lamps: Vec<DVec3> = a.pieces.iter().filter(|q| q.name.contains("lamp") && !q.mesh.0.is_empty()).map(|q| q.mesh.0.iter().fold(DVec3::ZERO, |s, v| s + *v) / q.mesh.0.len() as f64).collect();
+    let lamps: Vec<(String, DVec3)> = a.pieces.iter().filter(|q| q.name.contains("lamp") && !q.mesh.0.is_empty()).map(|q| (q.name.clone(), q.mesh.0.iter().fold(DVec3::ZERO, |s, v| s + *v) / q.mesh.0.len() as f64)).collect();
     for (name, parts) in lumps["cover_parts"].as_object().into_iter().flatten() {
         let c = a.pieces.iter().position(|p| p.name == *name).ok_or_else(|| format!("cover parts for {name}: no such piece"))?;
         for (k, p) in parts.as_array().map_or(&[][..], Vec::as_slice).iter().enumerate() {
             let (lo, hi) = (v3(&p["lo"]).ok_or("a cover part with no box")?, v3(&p["hi"]).ok_or("a cover part with no box")?);
-            if lamps.iter().any(|c| c.cmpge(lo).all() && c.cmple(hi).all()) {
-                continue;
-            }
+            let lamp = lamps.iter().find(|(_, c)| c.cmpge(lo).all() && c.cmple(hi).all()).map(|(n, _)| n.clone());
             // (a flat part's box keeps a 1 cm depth: a box needs three sides)
             let mid = 0.5 * (lo + hi);
             let half = (0.5 * (hi - lo)).max(DVec3::splat(0.005));
-            let mut piece = Piece::sheet(format!("{name}_part_{k}"), Role::Bolted, Material::Plastic, 0.5e-3, prim::cuboid(mid - half, mid + half));
-            piece.mass = (p["mass_kg"].as_f64().unwrap_or(0.0) - piece.own_mass()).max(0.0);
             let mut corners: Vec<(f64, DVec3, DVec3)> = (0..8)
                 .map(|b| {
                     let q = mid + DVec3::new(if b & 1 == 0 { -half.x } else { half.x }, if b & 2 == 0 { -half.y } else { half.y }, if b & 4 == 0 { -half.z } else { half.z });
@@ -202,6 +200,12 @@ fn cover_parts(a: &mut Assembly, lumps: &Value) -> Result<(), String> {
                 .collect();
             corners.sort_by(|x, y| x.0.total_cmp(&y.0));
             let at: Vec<DVec3> = corners.iter().take(4).map(|(_, q, v)| 0.5 * (*q + *v)).collect();
+            if let Some(lamp) = lamp {
+                a.fastens.push(Fasten { a: lamp, b: name.clone(), kind: JoinKind::Bond, place: Place::Points(at) });
+                continue;
+            }
+            let mut piece = Piece::sheet(format!("{name}_part_{k}"), Role::Bolted, Material::Plastic, 0.5e-3, prim::cuboid(mid - half, mid + half));
+            piece.mass = (p["mass_kg"].as_f64().unwrap_or(0.0) - piece.own_mass()).max(0.0);
             a.fastens.push(Fasten { a: piece.name.clone(), b: name.clone(), kind: JoinKind::Bond, place: Place::Points(at) });
             a.add(piece);
         }
